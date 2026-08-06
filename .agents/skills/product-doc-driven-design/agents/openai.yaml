@@ -1,0 +1,4 @@
+interface:
+  display_name: "产品文档驱动设计"
+  short_description: "从完整需求梳理到编码就绪评审的全流程项目文档驱动工作流"
+  default_prompt: "Use $product-doc-driven-design to review the current project documents and drive them to coding readiness."

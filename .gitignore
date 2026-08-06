@@ -1,0 +1,50 @@
+# 本地环境变量与密钥
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+# Node.js 依赖与构建产物
+node_modules/
+dist/
+build/
+.next/
+.nuxt/
+.turbo/
+coverage/
+
+# Python 虚拟环境与缓存
+.venv/
+venv/
+.conda/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# 日志、临时文件与测试产物
+*.log
+*.tmp
+*.temp
+*.swp
+*.swo
+.cache/
+test-results/
+playwright-report/
+
+# 编辑器与操作系统文件
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# 本地 Codex/Claude 运行状态，不忽略项目级规则与 Skill
+.codex/
+.claude/settings.local.json
