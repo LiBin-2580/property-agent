@@ -14,6 +14,7 @@ related_documents:
   - docs/04-domain-model.md
   - docs/05-system-design.md
   - docs/09-delivery-plan.md
+  - docs/decisions/ADR-009-postgresql-multitenancy.md
 ---
 
 # ADR-001 采用多租户逻辑底座并限制 V1 为单 Tenant 单小区
@@ -54,7 +55,7 @@ related_documents:
 2. V1 每个 Tenant 只允许一个有效 Community。
 3. V1 不提供多小区创建、切换、集团统计或跨小区管理界面。
 4. 适用的业务数据必须归属 Tenant 和 Community，并在服务端校验租户上下文。
-5. 具体物理数据库隔离方式、租户字段实现、索引、唯一约束和安全防线在 `docs/05-system-design.md` 中确认。
+5. 物理数据库隔离方式、租户字段、索引、唯一约束和安全防线后续已由 `ADR-009` 确认为 PostgreSQL 共享 Schema、显式 Tenant/Community 字段、应用授权与 `FORCE RLS`。
 
 ## 选择理由
 

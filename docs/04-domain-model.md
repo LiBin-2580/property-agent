@@ -1,0 +1,242 @@
+---
+title: 物业 Agent V1 领域模型
+status: Active
+version: 1.0.0
+owner: 李彬
+reviewers:
+  - Codex（受李彬委托执行独立 Review）
+last_updated: 2026-08-06
+last_reviewed: 2026-08-06
+source_of_truth_for:
+  - V1 领域实体、关系与术语
+  - 业务状态机与转换条件
+  - 权限、数据归属与业务不变量
+  - 审计、幂等与归档规则
+related_documents:
+  - docs/01-project-context.md
+  - docs/02-v1-prd.md
+  - docs/03-product-design.md
+  - docs/05-system-design.md
+  - docs/06-api-contract.yaml
+  - docs/07-ai-agent-spec.md
+---
+
+# 物业 Agent V1 领域模型
+
+## 1. 文档目的与边界
+
+本文档把 Active V1 PRD 转为领域实体、状态机、权限不变量和审计规则，不选择数据库、ORM 或物理表结构。本版已完成独立 Review 并转为 `Active`，可以作为 System Design、API Contract 和 Agent Spec 的领域依据；产品整体仍须通过编码就绪门禁。
+
+## 2. 统一术语与数据归属
+
+- Tenant：物业组织或客户，是可信身份和数据隔离的最高业务边界。
+- Community：小区；V1 每个 Tenant 只允许一个有效 Community。
+- 内部账号：经理、客服、财务或维修人员使用的账号，可拥有多个显式角色。
+- 业主联系人：与房屋存在关系的自然人资料；业主账号是其登录身份。
+- 主要缴费责任人：同一房屋同一时刻唯一、可查看敏感缴费信息的业主账号。
+- 业务事件：串联对话、工单、账单、争议、催缴、审批和审计的关联标识，不改变各聚合自身生命周期。
+
+除 Tenant 自身外，所有适用实体必须归属 Tenant 和 Community。客户端不得自行指定可信 Tenant；跨 Tenant 引用一律无效并记录安全事件。
+
+## 3. 领域实体
+
+| 实体编号 | 实体 | 核心职责与关系 |
+|---|---|---|
+| `ENTITY-TEN-001` | Tenant | 拥有一个 V1 有效 Community、账号、配置和所有业务数据。 |
+| `ENTITY-COM-001` | Community | 归属 Tenant；聚合楼栋、房屋和运营配置。 |
+| `ENTITY-IDN-001` | InternalAccount | 归属 Tenant/Community；关联一个或多个 RoleAssignment。 |
+| `ENTITY-IDN-002` | OwnerAccount | 归属 Tenant/Community；关联 OwnerContact 与房屋关系。 |
+| `ENTITY-IDN-003` | RoleAssignment | 记录账号、角色、生效与失效时间，不以兼岗隐式扩权。 |
+| `ENTITY-PROP-001` | Building | 归属 Community；包含房屋。 |
+| `ENTITY-PROP-002` | PropertyUnit | 房屋；承载定位、面积和收费关联。 |
+| `ENTITY-PROP-003` | OwnerContact | 业主联系人资料，可关联一个或多个业主账号。 |
+| `ENTITY-PROP-004` | PropertyOwnerBinding | 房屋与业主账号的时态关系，包含是否主要缴费责任人及生效期间。 |
+| `ENTITY-IMP-001` | ImportBatch | 一次 Excel 上传、校验、确认与结果。 |
+| `ENTITY-KB-001` | KnowledgeArticle | 知识库条目，只有已发布版本可用于自动回答。 |
+| `ENTITY-CS-001` | Conversation | 业主与物业围绕一个或多个诉求的对话容器。 |
+| `ENTITY-CS-002` | Message | 不可变原始消息，记录发送方、渠道、时间与关联对象。 |
+| `ENTITY-CS-003` | Intent | Agent 或人工确认的意图，可一条消息对应多个意图。 |
+| `ENTITY-WO-001` | WorkOrder | 报修聚合，拥有风险、状态、指派、预计完成时间和时间线。 |
+| `ENTITY-WO-002` | WorkOrderAssignment | 工单指派记录；改派不得覆盖历史指派。 |
+| `ENTITY-WO-003` | WorkOrderEvent | 工单分类、派单、处理、完工、验收、关闭和重开事件。 |
+| `ENTITY-BILL-001` | ChargeStandard | 有生效期间的物业费或停车费收费标准。 |
+| `ENTITY-BILL-002` | Bill | 已确认应收账单，记录计算快照和余额。 |
+| `ENTITY-BILL-003` | Payment | 一次人工登记的线下收款事实，不可直接删除。 |
+| `ENTITY-BILL-004` | PaymentAllocation | Payment 到一张 Bill 的明确分配。 |
+| `ENTITY-BILL-005` | PaymentAdjustment | 关联原记录的冲销或更正事实。 |
+| `ENTITY-COL-001` | CollectionTask | 一张欠费账单当前催缴阶段的唯一有效任务。 |
+| `ENTITY-COL-002` | PaymentPromise | 缴费承诺及到期跟进，不改变账单余额。 |
+| `ENTITY-COL-003` | ServiceDispute | 房屋范围内的服务争议与催缴暂停。 |
+| `ENTITY-AGT-001` | ApprovalRequest | L2 待执行动作及审批快照。 |
+| `ENTITY-AGT-002` | AgentControl | Agent、业主自动动作、对话或催缴的暂停/接管控制。 |
+| `ENTITY-OPS-001` | WorkItem | 分配给人工的对话、工单、验收、催缴、审批或失败待办。 |
+| `ENTITY-OPS-002` | AuditEvent | 只追加的安全、业务、Agent、工具与审批审计事件。 |
+
+## 4. 核心关系与基数
+
+1. Tenant 1:1 有效 Community；历史 Community 是否保留由归档规则处理，V1 不提供切换入口。
+2. Community 1:N Building，Building 1:N PropertyUnit。
+3. PropertyUnit N:M OwnerAccount，通过 PropertyOwnerBinding 建模；任一时刻最多一个有效主要缴费责任人。
+4. Conversation 1:N Message；Message 1:N Intent；Intent 可关联 WorkOrder、CollectionTask 或 ServiceDispute。
+5. PropertyUnit 1:N WorkOrder、Bill、ServiceDispute；ServiceDispute 可关联多个消息与工单。
+6. Payment 1:N PaymentAllocation；每个分配只指向一张 Bill。
+7. Bill 1:N CollectionTask 历史记录，但同一催缴阶段最多一个有效任务。
+8. ApprovalRequest 只引用一个待执行动作及其目标对象快照；批准记录不替代业务对象自身事件。
+
+## 5. 状态机
+
+### `STATE-IMP-001` 导入批次
+
+`UPLOADED → VALIDATING → INVALID | READY → CONFIRMED | FAILED`
+
+- `INVALID → VALIDATING`：经理修正后重新上传或重新校验。
+- `READY → CONFIRMED`：仅经理确认；整批写入成功后完成。
+- 任一写入失败进入 `FAILED`，不得留下部分业务数据。
+
+### `STATE-KB-001` 知识条目
+
+`DRAFT → PUBLISHED → DISABLED`；`DISABLED → PUBLISHED` 必须产生新发布事件。只有 `PUBLISHED` 可作为 Agent 自动回答依据。
+
+### `STATE-CS-001` 对话控制
+
+业务处理状态：`OPEN → WAITING_OWNER | WAITING_STAFF | RESOLVED`，新消息可使 `WAITING_*` 或 `RESOLVED` 返回 `OPEN`。
+
+控制状态独立记录：`AGENT_ACTIVE ↔ HUMAN_TAKEOVER`，以及可叠加的 `PAUSED`。人工接管或暂停时 Agent 不得执行该范围内写操作。
+
+### `STATE-WO-001` 工单
+
+主状态：`PENDING_INFO → PENDING_ASSIGNMENT → PENDING_ACCEPTANCE → IN_PROGRESS → PENDING_INSPECTION → CLOSED`。
+
+关键转换：
+
+- `PENDING_INFO → PENDING_ASSIGNMENT`：必填信息完整。
+- `PENDING_ASSIGNMENT → PENDING_ACCEPTANCE`：L1 条件全部满足自动派单，或有权限人工/获批 L2 派单。
+- `PENDING_ACCEPTANCE → PENDING_ASSIGNMENT`：维修人员拒绝并填写原因。
+- `PENDING_ACCEPTANCE → IN_PROGRESS`：维修人员接单并开始处理；接单和开始可记录为两个事件，但页面主状态不新增私有枚举。
+- `IN_PROGRESS → PENDING_INSPECTION`：维修人员提交完工结果。
+- `PENDING_INSPECTION → IN_PROGRESS`：客服或经理验收不通过。
+- `PENDING_INSPECTION → CLOSED`：客服或经理验收通过并关闭。
+- `CLOSED → IN_PROGRESS`：业主反馈未解决，经 PRD 允许的确认动作重开并保留前次记录。
+
+取消和驳回规则：
+
+- 业主只能创建取消申请，不直接改变工单状态。
+- `PENDING_INFO`、`PENDING_ASSIGNMENT`、`PENDING_ACCEPTANCE` 可由客服或经理确认取消并进入 `CANCELLED`。
+- `IN_PROGRESS`、`PENDING_INSPECTION` 仅经理可以取消，必须填写原因并通知相关人员。
+- `PENDING_INFO`、`PENDING_ASSIGNMENT` 可由客服或经理因无效、重复或不属于物业服务范围进入 `REJECTED`，必须填写依据。
+- `CANCELLED`、`REJECTED` 均为终止状态，不允许重开；后续仍需处理时创建新工单并关联原工单。
+- L3 风险不进入自动派单转换。
+
+### `STATE-BILL-001` 账单
+
+`DRAFT_PREVIEW → CONFIRMED_UNPAID → PARTIALLY_PAID → PAID`，另有终止状态 `CANCELLED`。
+
+- 预览不是正式账单，不参与应缴统计。
+- PaymentAllocation 成功后按余额原子地进入 `PARTIALLY_PAID` 或 `PAID`。
+- PaymentAdjustment 通过关联记录重算余额，不覆盖原 Payment。
+- 只有 `CONFIRMED_UNPAID` 且不存在任何 Payment、PaymentAllocation 或 PaymentAdjustment 的账单，才允许 `ROLE-003` 人工取消并进入 `CANCELLED`。
+- 取消账单必须在同一业务事务中终止有效 CollectionTask，并将目标为该账单的 `PENDING` ApprovalRequest 置为 `INVALIDATED`。
+- 存在任何缴费相关记录时禁止取消，只能通过关联更正轨迹修正。
+- `CANCELLED` 不进入收缴率分母。
+
+### `STATE-COL-001` 催缴任务
+
+`ACTIVE ↔ PAUSED → COMPLETED | CANCELLED`。
+
+- ServiceDispute 生效后争议房屋范围内所有自动催缴必须进入或保持 `PAUSED`。
+- 服务问题验收不会自动恢复；只有 `ROLE-003` 批准恢复后才回到 `ACTIVE`。
+- 缴清后进入 `COMPLETED`；同账单同阶段不得重复存在有效任务。
+
+### `STATE-PROM-001` 缴费承诺
+
+`RECORDED → DUE → FULFILLED | BROKEN | CANCELLED`。只有真实 Payment 可使承诺进入 `FULFILLED`；承诺本身不改变账单。
+
+### `STATE-DSP-001` 服务争议
+
+`OPEN → SERVICE_RESOLVED → RECOVERY_PENDING → CLOSED`。
+
+- `OPEN` 自动暂停争议房屋催缴。
+- 工单验收或人工确认服务完成后进入 `SERVICE_RESOLVED`，仍保持暂停。
+- Agent 提出恢复建议后进入 `RECOVERY_PENDING`。
+- `ROLE-003` 批准恢复后进入 `CLOSED` 并解除该争议造成的暂停；拒绝后返回 `SERVICE_RESOLVED`。
+
+### `STATE-APR-001` L2 审批
+
+`PENDING → APPROVED | REJECTED | RETURNED | WITHDRAWN | EXPIRED | INVALIDATED`。
+
+- `APPROVED` 仅表示审批成立；实际执行结果必须另写业务事件和审计事件。
+- 目标对象版本或状态变化导致前置条件不再满足时进入 `INVALIDATED`，不得执行旧动作。
+- 财务领域 L2 只有 `ROLE-003` 可转换为 `APPROVED`；经理无该角色时必须拒绝授权。
+- 创建 24 小时后仍为 `PENDING` 的请求进入 `EXPIRED`；目标对象先发生状态或版本变化时立即进入 `INVALIDATED`。
+- 发起人只可将本人发起且仍为 `PENDING` 的请求撤回为 `WITHDRAWN`。
+- `RETURNED` 请求不可原地修改；发起人必须创建新 ApprovalRequest，并通过 `previous_request_id` 关联原请求。
+
+## 6. 权限与业务不变量
+
+1. `INV-001`：所有读取、写入、后台任务和 Agent 工具必须同时校验 Tenant、Community、账号状态、角色和数据范围。
+2. `INV-002`：每个 V1 Tenant 最多一个有效 Community；页面与 API 不提供跨 Community 操作。
+3. `INV-003`：同一房屋同一时刻最多一个有效主要缴费责任人；关系变更保留生效历史。
+4. `INV-004`：没有 `ROLE-003` 的账号不得确认账单、登记或更正缴费，也不得批准恢复催缴或发送催缴函。
+5. `INV-005`：维修人员只读写分配给自己的工单和最小必要业主信息，不得读取账单。
+6. `INV-006`：人工确认信息优先于 Agent 推断，Agent 不得静默覆盖。
+7. `INV-007`：L2 批准前不得产生业务副作用；L3 不存在自动执行或批量批准入口。
+8. `INV-008`：同一房屋、费用类型和计费期间最多一张有效正式账单。
+9. `INV-009`：Payment、PaymentAdjustment、已确认 Bill 和 AuditEvent 不允许直接删除或覆盖。
+10. `INV-010`：争议房屋暂停期间，所有自动提醒、催缴函和自动升级均被拒绝。
+11. `INV-011`：后台任务、人工和 Agent 使用相同状态转换与不变量，不因入口不同绕过规则。
+12. `INV-012`：业主不能直接取消工单；取消或驳回的终止工单不可重开。
+13. `INV-013`：存在任何缴费、分配或更正记录的正式账单不可取消。
+14. `INV-014`：过期、失效、撤回、拒绝或退回的审批不得执行；退回后必须创建关联的新请求。
+
+## 7. 幂等、并发与审计
+
+- 账单确认、缴费登记、付款分配、派单、提醒发送、审批执行和导入确认必须携带幂等标识；具体传输方式由 API Contract 定义。
+- 状态转换必须校验对象当前版本；冲突时不做部分写入，返回最新状态供重新决策。
+- 一笔 Payment 及其全部 PaymentAllocation 原子成功或整体失败。
+- 自动提醒以账单、催缴阶段和计划节点建立唯一业务键。
+- AuditEvent 只追加，至少记录 Tenant、Community、对象、操作者或 Agent、动作、风险等级、前后状态、时间、结果、原因和关联上下文。
+
+## 8. 删除与归档
+
+- 账号停用、知识条目停用、收费标准停用代替物理删除。
+- 业主与房屋关系通过失效时间结束，不覆盖历史主要缴费责任人。
+- 工单、账单、缴费、催缴、审批和审计不提供普通业务用户物理删除入口。
+- 比赛 V1 的具体保留期限和长期归档方案不在本阶段臆定，进入真实试点前完成合规 Review。
+
+## 9. 页面与转换入口
+
+| 领域转换 | 入口 |
+|---|---|
+| 导入校验与确认 | PAGE-ADM-004 / 人工 |
+| 对话接管与归还 | PAGE-CS-002 / 人工 |
+| 普通自动派单 | Agent 工具 / L1 |
+| 冲突或紧急派单 | PAGE-AGT-001 / L2；L3 不提供派单入口 |
+| 接单、处理、完工 | PAGE-WO-003 / 维修人员 |
+| 验收、关闭、重开 | PAGE-WO-002、PAGE-OWN-004 / 人工与业主反馈 |
+| 账单确认、缴费、更正 | PAGE-BILL-002、PAGE-BILL-003 / ROLE-003 人工 |
+| 争议暂停 | Agent 工具 / L1，或 PAGE-COL-001 / ROLE-003 人工 |
+| 恢复催缴、发送催缴函 | PAGE-AGT-001 / ROLE-003 L2 |
+| Agent 暂停与恢复 | PAGE-AGT-002 / 对应有权限人工 |
+
+## 10. 独立 Review 结果
+
+- `BLK-DOM-001`（Closed）：业主只申请取消；客服或经理可在处理前确认，处理后仅经理可取消；派单前可由客服或经理驳回无效、重复或非服务范围报修；终止后不可重开。
+- `BLK-DOM-002`（Closed）：仅 `ROLE-003` 可取消没有任何缴费相关记录的未缴正式账单；取消原子终止催缴并使相关待审批失效。
+- `BLK-DOM-003`（Closed）：L2 审批 24 小时过期，对象变化立即失效；发起人可撤回待审批请求；退回后创建关联的新请求。
+
+独立 Review 已检查实体归属、状态可达性、角色权限、页面入口、幂等与审计规则，未发现其他 Blocking。
+
+## 11. 转为 Active 的条件
+
+- [x] PRD 要求的核心实体、关系和数据归属已覆盖。
+- [x] 工单、账单、催缴、承诺、争议和审批状态机已建立。
+- [x] 财务领域 L2 仅允许 `ROLE-003` 的规则已形成不变量。
+- [x] 页面、人工、后台任务和 Agent 入口已建立映射。
+- [x] `BLK-DOM-001` 至 `BLK-DOM-003` 已关闭。
+- [x] 与 Product Design 完成交叉校准。
+- [x] 独立 Review 完成，Blocking 为零。
+
+## 12. 修订记录
+
+- 2026-08-06：依据 Active V1 PRD v1.0.0 与 ADR-001、ADR-002 创建 Draft v0.1.0，建立实体关系、九类状态机、权限不变量、审计幂等规则和三项 Review Blocking。
+- 2026-08-06：项目负责人确认工单终止、正式账单取消和 L2 审批生命周期规则；关闭三项 Blocking，与 Product Design 完成交叉校准并通过独立 Review，转为 Active v1.0.0。
