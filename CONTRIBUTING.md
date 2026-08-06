@@ -1,11 +1,11 @@
 ---
 title: 双人协作规范
 status: Active
-version: 1.0.0
+version: 1.1.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-05
+last_updated: 2026-08-06
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 双人职责和协作方式
@@ -35,10 +35,27 @@ related_documents:
 - 功能使用 `feature/<scope>-<description>` 分支。
 - 修复使用 `fix/<scope>-<description>` 分支。
 - 文档使用 `docs/<scope>-<description>` 分支。
+- Codex 桌面任务使用 `codex/<scope>-<description>` 分支，并保持一个分支只服务一个明确任务。
 - 所有代码改动通过 Pull Request 合并。
 - API、Migration、状态机、权限、Agent 和核心文档变更必须由另一名成员 Review。
 - Review 通过且全部必需检查通过后，允许 PR 作者自行合并。
 - 不得在 Review 意见尚未解决、文档尚未同步或检查失败时合并。
+
+当前仓库为 GitHub 免费账号下的私有仓库，GitHub 不提供可用的服务端 Branch Protection 或 Repository Ruleset。仓库使用以下软约束，待账号能力允许后再升级为服务端强制规则：
+
+1. `.github/CODEOWNERS` 为全部变更自动请求李彬和曾旭辉 Review。
+2. `.github/pull_request_template.md` 统一 PR 的影响、验证、风险和验收信息。
+3. `.githooks/pre-push` 在本地拒绝直接推送 `main`。
+
+每位协作者首次克隆仓库后必须执行：
+
+    git config core.hooksPath .githooks
+
+并使用以下命令确认输出为 `.githooks`：
+
+    git config --get core.hooksPath
+
+本地 Hook 可以被人为绕过，因此不能替代另一名成员 Review。发现绕过行为时，应停止合并并在 PR 中记录原因。
 
 ## 3. 提交信息
 

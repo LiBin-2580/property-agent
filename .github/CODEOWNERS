@@ -1,0 +1,8 @@
+# 当前为 GitHub 免费私有仓库，CODEOWNERS 只能自动请求 Review，不能替代服务端分支保护。
+* @LiBin-2580 @zxh123456-source
+
+# 核心治理、产品和工程文档必须由另一名成员 Review。
+/AGENTS.md @LiBin-2580 @zxh123456-source
+/CONTRIBUTING.md @LiBin-2580 @zxh123456-source
+/docs/ @LiBin-2580 @zxh123456-source
+/.agents/ @LiBin-2580 @zxh123456-source
