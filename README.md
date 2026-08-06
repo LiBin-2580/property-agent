@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent 项目说明与运行入口
 status: Active
-version: 0.4.0
+version: 1.5.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -12,6 +12,7 @@ source_of_truth_for:
   - 开发环境和常用命令入口
 related_documents:
   - AGENTS.md
+  - CLAUDE.md
   - docs/00-index.md
   - docs/01-project-context.md
   - docs/05-system-design.md
@@ -36,12 +37,21 @@ GitHub 私有仓库：`git@github.com:LiBin-2580/property-agent.git`。
 - V1 每个 Tenant 只开放一个有效小区，不提供多小区管理界面。
 - 产品通过 Web 页面使用，不开发独立 App 或小程序。
 - 大模型使用小米 `mimo-v2.5` 托管 API。
+- 多 Agent 编排采用独立 Python LangGraph Runtime；客服、维修和财务追缴三个 Agent 作为同一 Runtime 内的 Subgraph，业务写入仍由 Java 系统授权和执行。
+- Java 业务系统运行时使用 JDK 17，Python Agent Runtime 使用 Python 3.13.14。
+- V1 不引入 Redis；Session、任务状态与 Agent Checkpoint 使用 PostgreSQL，服务间异步投递不引入消息 Broker。
+- 一个 Vue 项目承载 `/admin` 物业管理端、`/repair` 维修移动端和 `/owner` 业主移动端；三端不直接通信，共用一个 Java API 并由服务端强制授权。
+- 前端采用 Vue 3 + TypeScript + Vite、Vue Router、Pinia、Element Plus 和 npm；OpenAPI 生成 TypeScript API Client，严格类型检查作为 AI Coding 和 CI 门禁。
+- Java 后端采用 JDK 17 + Spring Boot 4.1.x、Maven Wrapper、Spring Modulith 2.1.x、MyBatis-Plus 和 Flyway；常规 CRUD 使用 Mapper，复杂统计、任务领取与 RLS 相关路径使用显式 SQL。
+- 数据库采用 PostgreSQL 18.x；单实例内分离 `property_app` 业务库与 `agent_runtime` Checkpoint 库，业务表使用显式 Tenant/Community、应用授权与 `FORCE RLS` 多层隔离。
+- Java 与 Agent Runtime 使用 PostgreSQL Outbox、`SKIP LOCKED`、至少一次投递和幂等内部 HTTPS/REST；V1 不引入 RabbitMQ/Kafka。
+- 比赛环境采用单台 Linux VM + Docker Compose + Nginx；文件进入私有 S3-compatible 对象存储，认证采用同源服务端 Session + HttpOnly Cookie + CSRF。
 - Agent 动作采用 `L1 自动执行 / L2 人工审批 / L3 人工处理` 的风险分级；未完成分级的写操作不得自动执行。
-- 具体前端框架、后端框架、数据库、ORM、包管理器、测试框架和部署平台在 `docs/05-system-design.md` 阶段评审确认。
+- 精确依赖 patch、锁文件、统一验证命令和部署供应商在对应实现或交付阶段冻结，不改变已确认的系统架构。
 
 ## 当前状态
 
-项目治理基线和 GitHub 双人协作入口已经建立；Project Context 已 Active，V1 PRD 正在 Review。后续产品与工程文档尚未完成，因此核心业务编码仍处于 `Not Ready`。
+项目治理基线和 GitHub 双人协作入口已经建立；Project Context、V1 PRD、Product Design、Domain Model 和 System Design 均已 Active。System Design v1.0.0 已关闭全部架构 Blocking 并通过独立 Review；API Contract、AI Agent Spec、Quality Spec 和追踪矩阵尚未完成，核心业务编码仍处于 `Not Ready`。
 
 当前活跃计划：`docs/plans/active/P001-full-project-documentation-system.md`。
 
@@ -52,22 +62,23 @@ GitHub 私有仓库：`git@github.com:LiBin-2580/property-agent.git`。
 - 前后端分离；
 - Web 产品；
 - 小米 `mimo-v2.5`；
-- OpenAI-compatible 模型接入方式；
-- 模型调用必须经过统一 Model Gateway 和 Agent Orchestrator。
+- Vue 3 + TypeScript + Vite 前端；
+- JDK 17 + Spring Boot 4.1.x + MyBatis-Plus 后端；
+- PostgreSQL 18.x；
+- Python 3.13.14 + LangGraph Agent Runtime；
+- OpenAI-compatible 模型接入方式，模型调用必须经过统一 Model Gateway 和 Agent Orchestrator；
+- PostgreSQL Outbox、私有 S3-compatible 对象存储和单机 Docker Compose 比赛拓扑。
 
-待 System Design 阶段确认：
+待后续文档或实现阶段冻结：
 
-- 前端框架；
-- 后端框架；
-- 数据库与 ORM；
-- 包管理器；
-- 异步任务和文件存储；
-- 测试框架；
-- 部署平台和统一验证命令。
+- HTTP API 字段、错误码与幂等协议；
+- Agent 工具 Schema、提示词、评测集与降级细则；
+- 精确依赖 patch、锁文件与统一验证命令；
+- 云厂商、域名、TLS 证书、对象存储提供商与备份工具。
 
 ## 安装、启动与验证
 
-产品代码尚未初始化。具体技术栈确认后，本节必须补充安装依赖、初始化数据库、启动开发环境、类型检查、Lint、测试、Build 和统一验证命令。
+产品代码尚未初始化。代码初始化时，本节必须补充安装依赖、初始化数据库、启动开发环境、类型检查、Lint、测试、Build 和统一验证命令。
 
 在此之前不得虚构或固化具体命令。
 
@@ -90,6 +101,7 @@ GitHub 私有仓库：`git@github.com:LiBin-2580/property-agent.git`。
 ## 文档入口
 
 - Codex 工作规则：`AGENTS.md`
+- Claude Code 工作入口：`CLAUDE.md`
 - 项目文档地图：`docs/00-index.md`
 - 当前项目状态：`docs/CURRENT.md`
 - 活跃执行计划：`docs/plans/active/`

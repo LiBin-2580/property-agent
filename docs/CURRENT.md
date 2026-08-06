@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.2.0
+version: 1.15.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -17,6 +17,16 @@ related_documents:
   - docs/plans/active/P001-full-project-documentation-system.md
   - docs/decisions/ADR-001-multitenant-foundation.md
   - docs/decisions/ADR-002-agent-risk-levels.md
+  - docs/decisions/ADR-003-langgraph-agent-runtime.md
+  - docs/decisions/ADR-004-runtime-version-baseline.md
+  - docs/decisions/ADR-005-no-redis-v1.md
+  - docs/decisions/ADR-006-multi-end-web-architecture.md
+  - docs/decisions/ADR-007-frontend-stack.md
+  - docs/decisions/ADR-008-java-backend-stack.md
+  - docs/decisions/ADR-009-postgresql-multitenancy.md
+  - docs/decisions/ADR-010-outbox-internal-http.md
+  - docs/decisions/ADR-011-mybatis-plus-data-access.md
+  - docs/decisions/ADR-012-infrastructure-security-reliability.md
 ---
 
 # 当前项目状态
@@ -27,7 +37,7 @@ related_documents:
 
 ## 当前里程碑
 
-P001 里程碑 3“产品设计与领域设计”已经完成；`docs/03-product-design.md` 与 `docs/04-domain-model.md` 已关闭全部 Review Blocking，完成交叉校准和独立 Review，并转为 `Active` v1.0.0。当前进入里程碑 4“系统与接口设计”。
+P001 里程碑 3“产品设计与领域设计”已经完成；当前处于里程碑 4“系统与接口设计”。项目负责人已确认多 Agent Runtime、运行时基线、无 Redis、多端 Web、前后端技术栈、MyBatis-Plus、PostgreSQL 与租户隔离、Outbox + 幂等内部 HTTP，以及部署、文件、安全和恢复基线。`docs/05-system-design.md` 已关闭全部架构 Blocking，完成交叉校准与独立 Review 并转为 Active v1.0.0；API Contract 和后续文档尚未完成，核心编码仍未开放。
 
 ## 当前负责人
 
@@ -62,22 +72,22 @@ P001 里程碑 3“产品设计与领域设计”已经完成；`docs/03-product
 - [x] 建立仓库级 `.gitignore` 并完成敏感文件扫描，未发现真实密钥、Token、私钥或本地 `.env`。
 - [x] 完成 V1 PRD 独立 Review，关闭财务领域 L2 审批权限冲突 `BLK-PRD-009`，将 PRD 转为 Active v1.0.0。
 - [x] 完成 Product Design 与 Domain Model，确认工单终止、账单取消和 L2 审批生命周期规则，交叉校准后转为 Active v1.0.0。
+- [x] 完成 System Design 独立 Review（opencode 受李彬委托代曾旭辉执行），未发现新增 Blocking，`docs/05-system-design.md` 转为 Active v1.0.0。
 
 ## 进行中
 
-- [ ] 编写并评审 `docs/05-system-design.md`，确定技术栈、模块、数据隔离、异步任务、文件存储、Model Gateway、测试与部署方案。
+- [ ] 编写并校验完整 OpenAPI 契约 `docs/06-api-contract.yaml`。
 
 ## 下一步
 
-1. 依据 Active Product Design 与 Domain Model 开展技术方案评估，形成 System Design 推荐方案与 Blocking 清单。
-2. 由项目负责人确认具体前后端框架、数据库、ORM、包管理器、异步任务、文件存储、测试框架和部署平台。
-3. 激活 System Design 后编写并校验完整 OpenAPI 契约。
+1. 编写并校验完整 OpenAPI 契约。
+2. 继续编写 AI Agent Spec，冻结三个 Subgraph 的状态、工具权限、降级与评测规则。
 
 ## 当前阻塞
 
-- 系统架构、技术栈、数据持久化、文件存储、异步任务、模型网关、部署和统一验证命令尚未在 System Design 中确认，当前不得开始核心编码。
+- API Contract、AI Agent Spec、Quality Spec 和 Traceability Matrix 尚未创建或激活；当前不得开始核心编码。
 - 无可靠来源的行业数字已排除出项目事实；效率和收益数字仅作为试点假设，不进入 V1 硬性验收。
-- 具体前端框架、后端框架、数据库、ORM、包管理器、测试框架、部署平台和统一验证命令明确延后到 System Design 阶段，不属于当前阻塞。
+- 精确依赖、锁文件、真实 PostgreSQL 集成、MiMo 联调和统一验证命令属于后续实现门禁，不再作为 System Design 架构决策；仍须在代码初始化和对应功能实现前完成。
 
 ## 活跃计划
 
@@ -96,6 +106,7 @@ P001 里程碑 3“产品设计与领域设计”已经完成；`docs/03-product
 - V1 PRD：已关闭 `BLK-PRD-001` 至 `BLK-PRD-009`，通过独立 Review 并形成 `Active` v1.0.0；财务领域 L2 动作仅允许 `ROLE-003` 审批。
 - Product Design：已关闭三项 Review Blocking，覆盖 24 个页面、8 条核心流程和通用页面状态，与 Domain Model 交叉校准并形成 `Active` v1.0.0。
 - Domain Model：已关闭三项 Review Blocking，覆盖 29 个实体、核心状态机、14 条权限与业务不变量、幂等与审计规则，形成 `Active` v1.0.0。
+- System Design：已通过独立 Review（opencode 受李彬委托代曾旭辉执行）并转为 Active v1.0.0；`BLK-SYS-001` 至 `BLK-SYS-009` 已全部关闭，ADR-003 至 ADR-012 已记录架构决策。
 - Agent 风险治理：`ADR-002` 已生效，`AGENTS.md`、`README.md` 和 Project Context 已统一为 L1/L2/L3 混合模式。
 - 产品代码检查：尚无产品代码，不适用。
 

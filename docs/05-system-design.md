@@ -1,0 +1,661 @@
+---
+title: 物业 Agent V1 系统设计
+status: Active
+version: 1.0.0
+owner: 李彬
+reviewers:
+  - opencode（受李彬委托代曾旭辉执行独立 Review）
+last_updated: 2026-08-06
+last_reviewed: 2026-08-06
+source_of_truth_for:
+  - V1 系统架构、模块边界与依赖方向
+  - 技术栈、数据隔离、持久化与工程约束
+  - 认证授权、文件存储、异步任务与部署结构
+  - Model Gateway、Agent Orchestrator 与业务工具执行边界
+related_documents:
+  - docs/01-project-context.md
+  - docs/02-v1-prd.md
+  - docs/03-product-design.md
+  - docs/04-domain-model.md
+  - docs/06-api-contract.yaml
+  - docs/07-ai-agent-spec.md
+  - docs/08-quality-spec.md
+  - docs/decisions/ADR-001-multitenant-foundation.md
+  - docs/decisions/ADR-002-agent-risk-levels.md
+  - docs/decisions/ADR-003-langgraph-agent-runtime.md
+  - docs/decisions/ADR-004-runtime-version-baseline.md
+  - docs/decisions/ADR-005-no-redis-v1.md
+  - docs/decisions/ADR-006-multi-end-web-architecture.md
+  - docs/decisions/ADR-007-frontend-stack.md
+  - docs/decisions/ADR-008-java-backend-stack.md
+  - docs/decisions/ADR-009-postgresql-multitenancy.md
+  - docs/decisions/ADR-010-outbox-internal-http.md
+  - docs/decisions/ADR-011-mybatis-plus-data-access.md
+  - docs/decisions/ADR-012-infrastructure-security-reliability.md
+---
+
+# 物业 Agent V1 系统设计
+
+## 1. 文档目的与状态
+
+本文档把 Active 的 Project Context、V1 PRD、Product Design、Domain Model 和 ADR 转换为可实施的系统架构、模块边界和工程约束，不重新定义产品范围、页面行为、领域状态机或 Agent 风险等级。
+
+项目负责人已确认全部 System Design 架构决策：`ADR-003` 与 `ADR-004` 固定独立 Python LangGraph Agent Runtime、JDK 17 和 Python 3.13.14；`ADR-005` 至 `ADR-011` 固定无 Redis、多端 Web、前后端技术栈、PostgreSQL RLS、Outbox 内部 HTTP 和 MyBatis-Plus；`ADR-012` 固定比赛部署、文件、安全与恢复基线。本文档已完成与 Active Product Design、Domain Model 的交叉校准，并由 opencode 受李彬委托代曾旭辉完成独立 Review，未发现新增 Blocking，当前为 `Active`，可以作为 API Contract、AI Agent Spec 与后续编码的架构依据；产品整体仍须通过编码就绪门禁。
+
+## 2. 设计目标与约束
+
+### 2.1 已确认输入
+
+1. 产品采用前后端分离的 Web 形态，管理端以桌面为主，业主端和维修入口适配手机浏览器。
+2. V1 面向一个 200—500 户小区、1000 名业主联系人和 20 个内部账号；比赛后继续产品化。
+3. 系统采用多租户逻辑底座，V1 每个 Tenant 最多一个有效 Community，不提供多小区产品入口。
+4. 所有人工、后台任务和 Agent 工具必须遵守相同的权限、状态机、不变量、幂等和审计规则。
+5. Agent 使用小米 `mimo-v2.5`，业务模块只能通过统一 Model Gateway 和 Agent Orchestrator 调用模型。
+6. Agent 写操作执行 `L1 自动执行 / L2 人工审批 / L3 人工处理` 风险门禁。
+7. 模型或 Agent 不可用时，核心人工业务必须继续可用。
+8. 2026 年 9 月 5 日前完成比赛交付，开发团队为两人，不允许用不必要的分布式复杂度换“架构看起来高级”。
+9. 多 Agent 编排采用独立 Python LangGraph Runtime；客服、维修和财务追缴三个 Agent 作为同一 Runtime 内的 Subgraph，可信业务执行仍由 Java 系统负责。
+
+### 2.2 系统设计目标
+
+- 在一套可部署、可测试的代码基线上覆盖管理端、业主端、维修移动入口、Java 后台任务和独立多 Agent Runtime。
+- 以数据库约束、应用授权和 PostgreSQL RLS（Row-Level Security，行级安全策略）共同保护 Tenant 边界。
+- 关键业务写入原子完成；网络重试、后台重试和模型重复调用不产生重复副作用。
+- 业务模块不依赖模型供应商，不把大模型输出直接当作可信业务命令。
+- 比赛环境可单机部署，后续可独立扩容 API、Worker、Agent Runtime、数据库和对象存储。
+
+### 2.3 明确不采用
+
+- Java 业务后端采用模块化单体；仅将职责和故障边界不同的 Agent Runtime 拆为一个独立服务，不把三个 Agent 分别拆成微服务。
+- V1 不引入 Kubernetes、RabbitMQ、Kafka、服务网格或分布式事务。
+- V1 不用 Redis 作为必需基础设施；会话、任务状态和幂等记录先使用 PostgreSQL。
+- V1 不允许前端、Agent 或后台任务绕过应用服务直接修改业务表。
+- V1 不把 JWT 存入 `localStorage`，不信任客户端提交的 Tenant、Community、角色或数据范围。
+- V1 不建设通用低代码工作流、任意规则编排器或通用 Agent 平台。
+
+## 3. 总体架构
+
+### 3.1 已确认架构：模块化业务单体加独立 Agent Runtime
+
+Java 业务后端采用模块化单体，并按运行角色启动为 API 与业务 Worker。账单取消、催缴终止、审批失效等跨模块动作仍在一个数据库事务中完成。Python Agent Runtime 使用 LangGraph 运行顶层 Orchestrator 与三个 Agent Subgraph，通过内部 Tool API 请求 Java 执行业务动作，不直接访问业务表。
+
+```mermaid
+flowchart LR
+    U1["物业管理端"] --> RP["Nginx / TLS / 同源入口"]
+    U2["业主手机 Web"] --> RP
+    U3["维修手机 Web"] --> RP
+    RP --> WEB["Vue Web 静态资源"]
+    RP --> API["Spring Boot API"]
+    API --> BDB[("PostgreSQL property_app")]
+    API --> OBJ[("S3 兼容对象存储")]
+    BDB --> JOB["任务 / 事件 / Outbox 表（property_app 内）"]
+    WORKER["Java 业务 Worker"] --> JOB
+    WORKER --> BDB
+    WORKER --> OBJ
+    JOB --> DISPATCH["Outbox Dispatcher"]
+    DISPATCH --> AR["Python LangGraph Runtime"]
+    AR --> ADB[("PostgreSQL agent_runtime")]
+    AR --> CS["客服 Agent Subgraph"]
+    AR --> WO["维修 Agent Subgraph"]
+    AR --> COL["财务 Agent Subgraph"]
+    AR --> TOOL["Java Agent Tool API"]
+    TOOL --> API
+    AR --> GW["Model Gateway"]
+    GW --> MIMO["小米 MiMo API"]
+```
+
+### 3.2 运行单元
+
+| 运行单元 | 职责 | 扩展方式 |
+|---|---|---|
+| Web | 管理端、业主端和维修移动入口的同一 Vue 应用，按身份和布局分区 | 静态资源由 Nginx 提供 |
+| API | 认证、授权、REST API、事务、状态转换、文件授权和任务提交 | 无状态横向扩容；会话在 `property_app` |
+| Java Worker | 定时扫描、审批过期、超时提醒、Excel 校验、Outbox 投递和业务失败重试 | 使用数据库租约，多实例竞争领取任务 |
+| Agent Runtime | LangGraph 多 Agent 编排、Checkpoint、L2 暂停恢复、Model Gateway 和工具计划 | 独立容器；三个 Agent 不分别拆服务 |
+| PostgreSQL 18.x | 单实例内的 `property_app` 保存业务事实、会话、任务、幂等、审计和模块事件；`agent_runtime` 保存 LangGraph Checkpoint | 两个逻辑数据库、独立运行角色；后续可迁移到托管 PostgreSQL |
+| 对象存储 | 报修图片、Excel 原文件、导入错误报告等私有对象 | 使用 S3-compatible 接口替换实现 |
+| Nginx | TLS、同源反向代理、静态资源、上传大小和基础限流 | 单机部署；后续可由云负载均衡替代 |
+
+### 3.3 已确认多端 Web 架构
+
+根据 `ADR-006`，V1 的“多端”是一个 Vue 工程内的三个访问分区，不是三套后端或三套数据库：
+
+| 分区 | 路由 | 账号与 Principal | 布局 | 服务端数据边界 |
+|---|---|---|---|---|
+| 物业管理端 | `/admin/*` | 内部账号 `InternalPrincipal`，主要使用 `ROLE-001` 至 `ROLE-003` | 桌面优先管理布局 | 按角色、Tenant、业务范围和审批资格授权 |
+| 维修移动端 | `/repair/*` | 内部账号 `InternalPrincipal`，要求 `ROLE-004` | 手机优先任务布局 | 只返回分配给本人的工单和维修必要字段 |
+| 业主移动端 | `/owner/*` | 独立登录端点与 `OwnerPrincipal` | 手机优先自助布局 | 只返回本人绑定房屋及相关业务数据 |
+
+三端共享设计 Token、基础组件、请求基础设施和 OpenAPI 生成的 Client，但不共享业务页面、导航、权限路由或敏感业务 Store。浏览器端之间不直接通信；维修提交、物业验收、业主查看等跨端变化都先由 Java API 原子更新业务事实，其他端再查询最新状态。前端路由守卫只改善交互，Java API 的 Session、对象归属、角色、字段和状态校验才是安全边界。
+
+## 4. 已确认技术栈
+
+JDK 17 与 Python 3.13.14 已由 `ADR-004` 确认，前端技术栈已由 `ADR-007` 确认，Java 后端与数据访问技术栈已由 `ADR-011` 确认，数据库与租户隔离已由 `ADR-009` 确认。精确 patch、锁文件和兼容测试在代码初始化时冻结，不改变本节已经确认的架构组件。
+
+| 层次 | 已确认方案 | 选择理由 |
+|---|---|---|
+| 前端 | Vue 3 + TypeScript + Vite（已确认） | 严格类型与 OpenAPI 生成 Client 支撑多端、权限 DTO、复杂状态及 AI Coding |
+| 前端状态与路由 | Vue Router + Pinia（已确认） | 只管理页面路由、登录态和跨页 UI 状态；服务端数据不重复塞入全局 Store |
+| UI | Element Plus + 项目内响应式样式（已确认） | 提高管理端交付速度；业主端和维修入口使用同一设计 Token，避免再引入第二套大型 UI 库 |
+| Node.js 与包管理 | npm 已确认；Node.js 精确版本和 workspace 布局待初始化 Spike | 依赖版本依据官方兼容要求、锁文件和 CI 结果固定，不凭推荐稿提前钉死 |
+| 后端 | JDK 17 + Spring Boot 4.1.x（已确认） | JDK 17 为已确认 LTS 基线；Spring Boot 4.1 官方最低要求为 Java 17 |
+| 后端构建 | Maven Wrapper（已确认） | Windows 与 CI 使用相同 Maven 版本；不依赖开发机全局 Maven |
+| 模块治理 | Spring Modulith 2.1.x（已确认） | 校验模块依赖无环、限制内部实现泄露，并支持模块级集成测试和可靠事件记录 |
+| Agent Runtime | Python 3.13.14 + LangGraph + FastAPI + Pydantic（已确认） | Python 版本已确认；LangGraph 已由 ADR-003 确认，FastAPI/Pydantic 作为其 HTTP 与 Schema 依赖；提供显式多 Agent 状态图、Subgraph、Checkpoint 和人工中断恢复 |
+| Agent HTTP | HTTPX + 版本化内部 REST/JSON（已确认） | 调用 MiMo 与 Java Agent Tool API；统一超时、相关 ID 和幂等键 |
+| 数据访问 | MyBatis-Plus 3.5.x；复杂与安全关键查询使用显式 Mapper SQL/XML（已确认） | 常规 CRUD 减少样板；账务统计、任务领取、RLS 设置等关键路径保留显式 SQL 控制 |
+| 数据库 | PostgreSQL 18.x（已确认） | 支持事务、约束、JSONB、`SKIP LOCKED` 和 RLS；单实例内分离业务库与 Agent Checkpoint 库 |
+| Migration | Flyway（已确认） | 所有结构、索引、约束、数据库角色、RLS Policy 和种子配置通过版本化 Migration 落地 |
+| API | REST + JSON + OpenAPI 3.1 | 与页面、Worker 和 Agent 工具建立明确契约；从契约生成前端类型和 Client |
+| 测试 | JUnit 5、Testcontainers、Spring Modulith Test、Vitest、Playwright | 覆盖领域、真实 PostgreSQL 集成、模块边界、前端单测和端到端黄金场景 |
+| 部署 | 单台 Linux VM + Docker Compose + Nginx | 满足比赛容量和两人运维能力；保留拆分 API/Worker/数据库的演进路径 |
+
+版本规则：锁定大版本和基线小版本，初始化代码时记录精确版本及锁文件；补丁版本通过 CI 后可升级，不在本设计里长期钉死具体 patch。
+
+### 4.1 TypeScript 工程约束
+
+- 启用严格类型检查，使用 `vue-tsc` 独立执行类型门禁。
+- OpenAPI 生成 TypeScript 类型和 API Client；页面不手工复制请求与响应 DTO。
+- 禁止无说明扩散 `any`、非空断言或双重类型断言；第三方无类型数据在适配层完成运行时校验和类型收窄。
+- Pinia 只存登录态和必要的跨页 UI 状态，服务端列表、详情和任务结果由页面查询生命周期管理。
+- `/admin`、`/repair`、`/owner` 使用独立懒加载路由和布局，CI 分别执行冒烟与权限负向测试。
+
+### 4.2 Java 工程约束
+
+- Spring Boot 4.1.x 与 Spring Modulith 2.1.x 的精确补丁版本通过官方兼容矩阵和最小启动测试锁定。
+- Maven Wrapper 是唯一受支持的 Java 构建入口，开发机、CI 和容器统一使用 JDK 17。
+- 常规单表 CRUD 使用 MyBatis-Plus `BaseMapper` 与 Lambda Wrapper；任务领取、租户上下文、RLS、复杂统计和性能关键路径使用参数化显式 Mapper SQL/XML。
+- 不使用 MyBatis-Plus 租户插件替代 PostgreSQL `FORCE RLS`；动态字段、排序和 SQL 片段必须经过服务端白名单，禁止直接接收前端 SQL 表达式。
+- Spring Modulith 结构验证必须进入 CI，阻止模块环依赖、跨模块引用内部实现和共享模块业务化。
+- Flyway 是共享环境唯一 Schema 变更入口；应用启动不得自动建表或静默修改结构。
+
+## 5. 代码库与模块边界
+
+### 5.1 推荐目录
+
+```text
+apps/
+  web/                    # 单一 Vue 工程
+    src/
+      admin/              # /admin：物业管理端页面、路由与布局
+      repair/             # /repair：维修移动端页面、路由与布局
+      owner/              # /owner：业主移动端页面、路由与布局
+      shared/             # 设计 Token、基础组件和请求基础设施
+  server/                 # Spring Boot API 与 Worker 共用代码
+    src/main/java/.../
+      identity/           # 身份、账号、角色、会话授权
+      property/           # Tenant、Community、楼栋、房屋、业主关系
+      importjob/          # Excel 上传、校验和整批确认
+      knowledge/          # 知识库版本与发布
+      customerservice/    # 对话、消息、意图和接管
+      workorder/          # 报修、指派、维修和验收
+      billing/            # 收费标准、账单、缴费、分配和更正
+      collection/         # 欠费任务、承诺和服务争议
+      approval/           # L2 审批与动作快照
+      agentbridge/        # Agent Run 注册、Outbox、Tool API、恢复回调和工具门禁
+      operations/         # WorkItem、看板、审计查询和通知
+      workflow/           # 需要跨聚合原子完成的应用级流程
+      shared/             # 只放技术基础类型，不放业务“大杂烩”
+  agent-runtime/          # Python、LangGraph、FastAPI 与三个 Agent Subgraph
+    src/
+      orchestrator/       # 顶层 Graph 与路由
+      agents/             # 客服、维修和财务追缴 Subgraph
+      model_gateway/      # MiMo 统一适配
+      tool_client/        # Java Agent Tool API Client
+      checkpoints/        # Checkpoint 配置与持久化适配
+packages/
+  api-client/             # OpenAPI 生成的 TypeScript Client
+infra/
+  compose/                # 本地和比赛部署编排
+  nginx/                  # 反向代理配置
+docs/
+```
+
+目录在技术栈确认和 System Design 激活后创建，本轮不初始化产品代码。
+
+### 5.2 依赖规则
+
+1. 每个业务模块只暴露应用服务接口、命令/查询 DTO 和已发布领域事件；其他模块不得引用其 `internal` 实现或 Repository。
+2. `identity` 和 `property` 是基础模块；业务纵向模块只依赖它们公开的只读能力或标识类型。
+3. `workflow` 负责需要单事务跨模块完成的动作，例如取消账单时同时终止催缴和失效审批。
+4. `agentbridge` 只负责 Runtime 连接、Tool API 和风险门禁；Python Agent Runtime 不拥有业务 Repository 或业务数据库权限。
+5. 业务模块不得依赖 Python Agent Runtime；需要触发 Agent 时在业务事务内写入 Outbox，投递失败不回滚已成立的业务事实。
+6. `operations` 通过已提交事件构建待办、看板和审计视图，不反向控制业务状态机。
+7. CI 使用 Spring Modulith 结构验证阻止模块环依赖和未声明依赖。
+
+## 6. 请求、身份与授权
+
+### 6.1 认证方案
+
+- 内部账号与业主账号使用不同登录端点和 Principal 类型，业主身份不能进入管理端授权链。维修人员仍是拥有 `ROLE-004` 的内部账号，通过 `/repair/*` 独立访问分区进入，不新增第三套账号体系。
+- 采用服务端 Session；浏览器只持有 `Secure`、`HttpOnly`、`SameSite=Lax` Cookie。
+- Session 存入 PostgreSQL `property_app`，支持账号停用后撤销全部会话；Cookie 中不保存 Tenant、角色或业务权限。只有出现多实例高并发 Session 读写瓶颈时才评估 Redis。
+- 密码使用 Spring Security 支持的自适应哈希，推荐 Argon2id；禁止明文、可逆加密和日志记录密码。
+- 所有状态修改接口启用 CSRF 防护；登录端点同时采用反向代理限流、账号/IP 失败计数和安全审计。
+- API 与 Web 通过同一站点入口部署，减少跨域、Cookie 和 CSRF 配置复杂度。
+
+### 6.2 可信上下文
+
+认证成功后，服务端从账号记录建立：
+
+```text
+actor_type + account_id + tenant_id + community_id + active_roles + data_scope
+```
+
+客户端传入的 Tenant、Community、角色只可作为普通筛选值，不得覆盖可信上下文。对象查询先绑定 Tenant/Community，再校验角色、对象归属、字段范围、对象状态、暂停/接管控制和风险等级。
+
+### 6.3 字段级授权
+
+- Controller 不直接返回持久化实体，按使用场景映射响应 DTO。
+- 客服账单摘要、主要缴费责任人账单详情、维修人员工单详情使用不同响应 Schema。
+- 无权字段不返回 `null` 占位，避免客户端从字段存在推断敏感信息。
+- 对不存在和无权访问的跨 Tenant 对象采用不泄露存在性的统一响应，并写安全审计。
+
+## 7. 多租户与数据隔离
+
+### 7.1 物理模型
+
+根据 `ADR-009`，V1 使用一个 PostgreSQL 18.x 实例。Java 业务事实位于 `property_app`，采用共享数据库、共享 Schema，每行适用业务数据显式携带 `tenant_id` 与 `community_id`；LangGraph Checkpoint 位于独立 `agent_runtime` 数据库。两个逻辑数据库使用独立连接池和运行权限。后续若客户要求独立数据库，可保留同一领域模型迁移，不改变 V1 产品入口。
+
+### 7.2 四层防线
+
+1. **可信身份层**：Tenant/Community 只从认证身份或受控 Worker 任务建立。
+2. **应用层**：所有 Repository 和应用服务显式使用 Tenant/Community 作用域；对象 ID 不构成授权。
+3. **数据库层**：适用表启用并强制 RLS；`application_role` 不是表 Owner、没有 `BYPASSRLS`，`migration_role` 使用独立权限；`agent_role` 只能访问 `agent_runtime`。
+4. **测试层**：人工、后台任务、Agent 工具、批量导入和 ID 猜测分别执行跨 Tenant 负向测试。
+
+每个事务开始时通过参数化 SQL 使用 `set_config(..., true)` 设置局部 `app.tenant_id` 和 `app.community_id`。连接归还连接池时局部设置随事务结束失效，禁止使用跨事务 Session 变量。
+
+### 7.3 约束与索引
+
+- 所有适用的唯一约束包含 Tenant 或 Community 维度，例如房屋编号、手机号登录标识和有效账单业务键。
+- 外键优先携带租户维度，防止跨 Tenant 引用；Migration 必须为高风险表补充约束测试。
+- V1 单 Community 规则由数据库部分唯一索引或等价约束与应用校验共同保证。
+- 审计、任务、幂等和 Agent Run 同样携带 Tenant/Community，不设“系统任务默认全租户”后门。
+
+### 7.4 数据库与角色边界
+
+| 数据库/角色 | 允许范围 | 禁止范围 |
+|---|---|---|
+| `property_app` | Java 业务事实、Spring Session、Outbox、任务、幂等与审计 | LangGraph Graph State 不作为业务表写入 |
+| `agent_runtime` | LangGraph Checkpoint 与恢复所需索引 | 不保存账单、缴费、房屋等业务权威事实 |
+| `migration_role` | Flyway、表、索引、约束、角色和 RLS 变更 | 不作为 API、Worker 或 Agent 运行身份 |
+| `application_role` | `property_app` 必要 DML | 不是 Owner，无 `BYPASSRLS`，不能访问 Agent Checkpoint |
+| `agent_role` | `agent_runtime` Checkpoint 必要 DML | 不能连接或读取 `property_app` |
+
+两个逻辑数据库统一进入备份和恢复演练。`property_app` 是唯一业务事实来源；Checkpoint 丢失或落后时只能把相关 Run 降级为人工任务，不得从 Checkpoint 倒灌业务状态。
+
+## 8. 数据持久化与事务
+
+### 8.1 类型基线
+
+- 主键使用 UUID；外部 API 不暴露数据库自增序号。
+- 时间使用 UTC `timestamptz`，API 使用 ISO 8601；页面按配置时区显示。
+- 金额使用固定精度十进制，禁止 `float`/`double`；币种 V1 固定为 CNY，但字段和计算服务保留明确币种语义。
+- 所有可并发修改的聚合包含 `version`，通过乐观锁和 API 条件更新拒绝陈旧写入。
+- 模型输出、审批快照等可使用 JSONB 保存版本化结构；核心查询、金额、状态和权限字段必须是强类型列。
+
+### 8.2 事务边界
+
+- 一个命令对应一个应用事务；事务内重新读取并校验权限、状态、版本和不变量。
+- Payment 与全部 PaymentAllocation 原子提交；失败不更新任何账单余额。
+- 账单取消、有效催缴终止和待审批失效由 `workflow` 在同一事务完成。
+- Excel 确认按 ImportBatch 整批事务写入；解析和校验不占用长事务。
+- 模型调用和对象存储网络请求不放在数据库事务中；先持久化意图，Worker 调用外部服务，再用新事务提交受门禁保护的结果。
+
+### 8.3 不可变记录
+
+Message 原文、Payment、PaymentAdjustment、已确认 Bill 计算快照、WorkOrderEvent、ApprovalRequest 快照和 AuditEvent 不提供普通更新/删除。修正通过追加关联记录完成；通用“软删除”不得代替领域停用、取消或失效状态。
+
+### 8.4 Migration
+
+- Flyway Migration 只前进，不在已共享环境修改历史脚本。
+- 表、索引、约束、RLS Policy、数据库角色和必要参考数据均进入 Migration。
+- 生产变更先备份，在与生产同版本 PostgreSQL 上验证升级和回滚方案。
+- 破坏性 Schema 变更采用 expand/contract（先扩展兼容、迁移数据、再收缩）流程。
+
+## 9. 幂等、并发与一致性
+
+### 9.1 API 幂等
+
+账单确认、缴费登记与分配、导入确认、派单、提醒发送和审批执行等命令要求 `Idempotency-Key`。服务端按 Tenant、账号/Agent、操作类型和 Key 保存请求摘要与结果：
+
+- 同 Key、同请求返回首次结果；
+- 同 Key、不同请求返回冲突；
+- 处理中重试返回可查询的执行状态；
+- 幂等记录的保留期在 API Contract 和 Quality Spec 中确定。
+
+### 9.2 乐观并发
+
+修改业务对象必须携带版本，推荐通过请求字段或 `If-Match` 传输。版本不一致返回 `409 Conflict`，同时给出最新版本和安全错误码，不自动覆盖。
+
+### 9.3 业务唯一键
+
+- 有效正式账单：Tenant + Community + 房屋 + 费用类型 + 计费期间。
+- 有效催缴任务/提醒：Tenant + Bill + 阶段/计划节点 + 有效状态。
+- 审批执行：ApprovalRequest ID + 已批准版本 + 执行动作类型。
+- 工单指派：WorkOrder + 当前版本；历史指派只追加。
+
+数据库唯一约束是最后防线，应用层先返回可理解的业务错误。
+
+## 10. 异步任务与领域事件
+
+### 10.1 已确认方案
+
+根据 `ADR-010`，V1 不引入独立消息中间件。业务数据库保存领域事件、定时任务、Agent Outbox 和执行租约，API 负责在业务事务内原子写入业务事实与任务意图，事务内不发起网络调用。Java Worker 使用 `FOR UPDATE SKIP LOCKED` 竞争领取；Agent Dispatcher 通过幂等内部 HTTPS/REST 把 Agent Run 投递给 LangGraph Runtime。Runtime 不可用时 Outbox 保留并退避重试。
+
+任务至少记录：Tenant/Community、类型、载荷版本、业务唯一键、计划时间、状态、尝试次数、租约截止时间、最后错误、关联对象、相关 ID 和创建来源。
+
+### 10.2 任务语义
+
+- 状态：`PENDING → RUNNING → SUCCEEDED | RETRY_WAIT | FAILED | CANCELLED`。
+- Worker 崩溃后，租约过期的 `RUNNING` 任务可重新领取；业务副作用仍由幂等键和业务约束保护。
+- 指数退避只用于瞬时错误；权限、状态冲突、无效模型输出等业务错误直接安全失败或转人工。
+- 达到最大尝试次数后进入失败任务页面，不静默丢弃。
+- 每日欠费扫描、1/7/15/30 天节点、30 分钟接单超时、24 小时验收超时和审批 24 小时过期均由同一任务机制承载。
+- 投递语义是 at-least-once；每条任务携带稳定 `event_id`、`agent_run_id`、载荷版本、业务唯一键、`correlation_id` 和幂等键，不宣称 Exactly-once。
+- Agent Runtime 对重复 `agent_run_id` 返回同一 Run；Java Tool API 对同幂等键同载荷返回首次结果，对同键不同载荷返回冲突。
+
+### 10.3 事件一致性
+
+模块内事务事件与业务写入同事务登记；事务提交后由 Worker 更新看板、待办或触发 Agent。需要与业务事实原子一致的规则直接在应用事务内完成，不能依赖最终一致事件“以后补上”。
+
+### 10.4 已确认不引入 RabbitMQ/Kafka
+
+- 当前只有 Java 与一个 Agent Runtime 两个服务边界，事件吞吐远低于消息队列的能力下限。
+- Outbox 与业务事实同事务写入，解决“业务成功但消息丢失”；Dispatcher 的租约、重试和幂等解决 Agent 服务暂时不可用。
+- RabbitMQ 或 Kafka 会额外引入 Broker 部署、权限、重试、死信、监控和消息 Schema 运维，不能替代业务幂等与数据库事务。
+- 当出现多个独立消费者、高事件吞吐、跨系统广播、严格流式处理、长期事件回放或 Agent Runtime 需要独立大规模扩容时，再通过 ADR 升级；普通任务优先评估 RabbitMQ，事件流与长期回放再评估 Kafka。
+
+### 10.5 Redis 适用性结论
+
+Redis 能用于 Session、缓存、限流、分布式锁、任务队列和 Agent Memory，但 V1 对应能力已有更简单的权威实现：
+
+| 候选用途 | V1 方案 | 何时再引入 Redis |
+|---|---|---|
+| Session | Spring Session JDBC 存业务关系数据库 | API 多实例且 Session 查询成为数据库瓶颈 |
+| 业务缓存 | 首版不缓存，以数据库索引和分页满足 500 户容量 | 压测证明热点读无法满足 P95 目标 |
+| 限流 | Nginx 基础限流 + Java 登录失败策略 | 多 API 实例需要严格共享计数 |
+| 分布式锁 | 数据库行锁、唯一约束、乐观版本和任务租约 | 出现无法用业务约束表达的跨资源协调 |
+| 任务队列 | 数据库 Outbox + `SKIP LOCKED` | 高吞吐、多消费者或跨系统广播成为实际需求 |
+| Agent Checkpoint | LangGraph PostgreSQL Checkpointer 推荐方案 | 明确改用 Redis Checkpointer 并通过恢复测试 |
+| Agent 语义缓存/长期记忆 | V1 不做；业务事实从 Java Tool API 查询 | Token 成本或延迟数据证明收益，且隐私边界明确 |
+
+根据 `ADR-005`，Redis 不属于 V1 基础设施，也不预留“先装上以后再说”的空依赖。达到任一触发条件后必须用压测或故障证据创建新 ADR，再决定引入用途和数据一致性边界。
+
+## 11. 文件与 Excel 导入
+
+### 11.1 对象存储
+
+- 采用私有 S3-compatible Bucket，不允许公开读。
+- 对象 Key 由服务端生成并包含不可伪造的 Tenant 分区、用途和随机 ID；原文件名只作为元数据保存。
+- 上传经 API 流式转发或受控临时凭证完成；服务端校验声明类型、文件头、大小、数量和业务权限后才创建业务关联。
+- 下载先执行对象级授权，再签发短时效预签名 URL 或由 API 流式返回。
+- 上传失败、数据库提交失败和孤儿对象由补偿任务清理；对象删除也采用可审计的延迟清理。
+
+报修图片只允许 JPEG、PNG、WebP，单文件不超过 10 MiB、单次不超过 9 张；Excel 只允许 `.xlsx`，单文件不超过 10 MiB。前端、Nginx、API 与安全测试必须使用同一限制，服务端校验是最终边界。
+
+### 11.2 Excel 导入
+
+1. API 接收文件并创建 ImportBatch，原文件进入私有对象存储。
+2. Worker 流式解析 `.xlsx`，对模板版本、字段、手机号、楼栋、房屋、重复项和现有冲突逐行校验。
+3. 错误结果写入结构化 ImportError，并生成可下载报告；校验阶段不修改业务台账。
+4. 全部通过后状态进入 `READY`，经理查看新增、更新和冲突摘要。
+5. 经理以 Idempotency-Key 和批次版本确认，单事务整批写入；失败进入 `FAILED` 且不留部分数据。
+
+## 12. HTTP API 与前端通信
+
+- API 统一前缀 `/api/v1`，使用 JSON；文件上传和下载使用专用端点。
+- OpenAPI 3.1 是 HTTP 字段与协议唯一事实来源；Controller、前端 Client 和 Mock 不手写重复类型。
+- 错误采用 RFC 9457 Problem Details 风格，包含稳定业务错误码、相关 ID 和安全中文提示，不返回堆栈或 SQL。
+- 列表使用游标或稳定分页；审计和时间线按时间加唯一 ID 排序。
+- 长任务创建返回 `202 Accepted` 与任务资源 URL；前端每 2 秒轮询状态，确保 Agent 请求 10 秒内展示处理、审批、降级或失败状态。V1 不为此引入 WebSocket。
+- 所有写接口明确声明所需角色、数据范围、允许状态、幂等要求和并发版本。
+- API Contract 必须覆盖页面、后台任务管理入口和 Agent 工具所需契约，但内部 Worker 不通过公开 HTTP 回调自己。
+
+### 12.1 端间通信
+
+| 通信双方 | 方式 | 可靠性与安全 |
+|---|---|---|
+| 浏览器 → Java API | 同源 HTTPS REST/JSON；文件使用 multipart 或授权下载 | Session Cookie + CSRF；Tenant 从可信身份建立 |
+| 浏览器 ← 长任务状态 | 首版轮询任务资源；普通回答需要逐字展示时可使用 SSE | 任务 ID、版本和相关 ID；断线后可继续查询 |
+| Java → Agent Runtime | Outbox Dispatcher 调用内部 HTTPS/REST，提交幂等 Agent Run | 服务身份、时间戳、相关 ID、超时、重试；重复提交返回同一 Run |
+| Agent Runtime → Java Tool API | 内部 HTTPS/REST/JSON | 只暴露白名单 Tool；Java 重新校验 Tenant、权限、状态、版本和风险等级 |
+| Java → Agent Runtime 恢复 | 审批完成后调用 Run Resume，或由 Runtime 查询已授权恢复结果 | ApprovalRequest ID、Run ID 和对象版本必须匹配 |
+| Agent Runtime → MiMo | 官方 HTTPS OpenAI-compatible API | Model Gateway 管理密钥、超时、限流、结构化输出和脱敏日志 |
+
+服务间认证使用独立服务身份、私有网络、内部 HTTPS 和可轮换签名凭证；仍不得仅凭“端口没暴露”视为可信。精确 Header、签名格式、时间窗口、重放防护和错误 Schema 进入 API Contract。
+
+三个浏览器端不互相调用或推送消息。跨端可见状态以 Java 数据库中的业务事实为准：普通列表在进入页面、用户操作完成和窗口重新激活时重新查询；Agent、Excel 导入等长任务按任务资源轮询；只有普通回答确需逐字展示时使用 SSE。V1 不为多端状态同步引入 WebSocket 或消息 Broker。
+
+## 13. Model Gateway 与 Agent Orchestrator
+
+### 13.1 Model Gateway
+
+Model Gateway 位于 Python Agent Runtime，是唯一模型出口，封装小米 MiMo 的 OpenAI-compatible 协议，负责：
+
+- Provider、模型 ID、超时、重试、限流和熔断；
+- Prompt 模板版本、结构化输出、完整 JSON 拼接与 Schema 校验；
+- Token、时延、结束原因、错误分类和脱敏观测；
+- 将供应商响应转换为内部稳定 DTO，不向业务模块泄露 SDK 类型；
+- 只对未产生业务副作用的模型请求重试。
+
+MiMo 官方文档显示 `mimo-v2.5` 支持 JSON mode、函数调用和 OpenAI-compatible Chat Completions。V1 推荐先使用非流式结构化响应完成分类与计划；面向用户的普通回答可在后续评估流式输出。所有 JSON 输出仍须本地 Schema、枚举、长度和权限校验。
+
+### 13.2 Agent Orchestrator
+
+LangGraph 顶层 Orchestrator 管理一次 Agent Run，客服、维修和财务追缴能力分别实现为 Subgraph。业务状态与 Graph Checkpoint 分离，Checkpoint 只描述编排进度，不替代业务事实。
+
+一次 Agent Run 的显式状态为：
+
+```text
+QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN | SUCCEEDED | FAILED | CANCELLED
+```
+
+每一步保存输入引用、Prompt 版本、模型结果、工具请求、风险判定、业务对象版本、执行结果和相关 ID。Agent 之间只通过版本化 Graph State、已授权业务对象和显式事件协作，不共享不可审计的内存黑箱。L2 使用 LangGraph interrupt 暂停；Java 审批成立后才能恢复对应 Run。
+
+### 13.3 工具执行管线
+
+```text
+模型建议
+→ JSON Schema 校验
+→ 工具白名单与参数校验
+→ Tenant/角色/数据范围校验
+→ 当前业务状态与对象版本校验
+→ 暂停/接管检查
+→ L1/L2/L3 风险门禁
+→ 幂等业务命令
+→ 结果与审计
+```
+
+- L1：全部条件满足后调用与人工入口相同的应用服务。
+- L2：只创建包含对象快照和版本的 ApprovalRequest；批准后重新校验当前状态，再执行原子业务命令。
+- L3：只创建 WorkItem 和材料摘要，不生成可自动执行的工具调用。
+- 人工专属财务动作不进入 Agent 写工具集合。
+- 模型看到的是最小必要、已脱敏上下文；密钥、密码、跨 Tenant 数据和无权财务字段永不进入 Prompt。
+
+## 14. 审计、日志与可观测性
+
+### 14.1 AuditEvent 与技术日志分离
+
+- AuditEvent 是不可变业务/安全事实，存于 PostgreSQL，面向有权限用户查询。
+- 技术日志用于排错和运行监控，不替代 AuditEvent；日志默认 JSON，包含 `trace_id`、`correlation_id`、Tenant、运行单元、错误码和耗时。
+- 日志不记录密码、Session、API Key、完整手机号、缴费凭据正文或未经脱敏的模型上下文。
+- HTTP 请求、后台任务、Agent Run、工具调用、审批和领域事件沿用同一 `correlation_id`。
+
+### 14.2 最小运行观测
+
+- Spring Boot Actuator 提供存活和就绪探针；就绪检查区分数据库、对象存储和 MiMo。
+- MiMo 不可用只降低 Agent 自动化状态，不让核心人工 API 整体失去就绪。
+- 看板展示任务积压、失败任务、Agent 暂停、审批积压和外部依赖状态。
+- V1 先使用结构化日志与健康检查；Prometheus/OpenTelemetry 等外部平台在部署环境确定后评估，不作为首版强依赖。
+
+## 15. 性能、可靠性与安全基线
+
+### 15.1 性能
+
+- 以 PRD 验收容量构造数据集，代表性非 AI API 的 P95 服务端响应目标不超过 1 秒，为网络和渲染保留余量以满足 2 秒可见结果。
+- 列表、审计、欠费、工单状态和任务领取按真实查询建立组合索引；禁止无分页全表读取。
+- Excel 校验、统计重算、模型调用和批量提醒进入 Worker；在线请求不等待它们完成。
+- 首版不使用业务缓存；500 户规模下优先保证权限和一致性。只有压测证明需要时再引入缓存。
+
+### 15.2 可靠性
+
+- API、Worker 和 Migration 均支持安全重启；数据库是唯一业务事实来源。
+- 外部依赖调用使用连接、响应和总时限；重试带抖动并有上限。
+- 对象存储或 MiMo 失败时保留原业务状态，创建可见失败任务或人工待办。
+- 每日自动备份 PostgreSQL 和对象存储元数据；比赛环境执行 `RPO ≤ 24 小时、RTO ≤ 4 小时`，交付前至少完成一次恢复演练并记录结果。
+
+### 15.3 安全
+
+- 所有公网流量使用 HTTPS；数据库、对象存储管理端口不暴露公网。
+- 密钥只来自环境变量或部署平台 Secret，不进入 Git、镜像、前端和日志。
+- 容器使用非 root 用户、只读根文件系统（需要写入的临时目录单独挂载）和固定镜像版本。
+- 上传文件使用随机对象名、内容类型校验和下载时 `Content-Disposition`；不执行上传内容。
+- 数据库应用角色最小权限，Migration、备份和运行角色分离。
+- 依赖锁定并在 CI 执行依赖漏洞与密钥扫描；高危问题阻止发布。
+
+## 16. 部署与环境
+
+### 16.1 环境
+
+| 环境 | 数据 | 用途 |
+|---|---|---|
+| local | 虚构数据 | 日常开发，Docker Compose 启动 PostgreSQL 和对象存储模拟实现 |
+| test/CI | 每次隔离生成 | 单元、集成、契约、RLS 和 Migration 测试 |
+| demo | 固定脱敏/虚构种子 | 比赛演示和人工验收，不与开发库混用 |
+
+进入真实试点前必须增加独立生产环境、隐私授权、保留期限、备份恢复演练和正式安全 Review。
+
+### 16.2 已确认比赛部署
+
+- 一台 4 vCPU、8 GiB RAM、SSD Linux VM 作为容量起点，Docker Compose 运行 Nginx、API、Worker、Agent Runtime 和 PostgreSQL；业务文件使用私有 S3-compatible 对象存储，商务试点前重新评审数据库、对象存储与故障域。
+- Web 与 API 通过同一域名；Nginx 将 `/api` 转发到 API，其余路径提供静态资源。
+- 只有 Nginx 暴露 80/443；SSH 限制来源并使用密钥。
+- 发布流程依次执行备份、Migration、API/Worker 滚动替换、健康检查和黄金冒烟；失败使用上一个不可变镜像恢复，数据库按已评审恢复方案处理。
+
+云厂商、地域、域名、TLS 证书与具体 S3-compatible 提供商作为交付配置，在 Delivery Plan 中指定，不重新打开架构 Blocking。
+
+## 17. 验证与统一命令
+
+System Design 只规定验证能力，不在产品代码初始化前虚构可执行命令。代码初始化时必须在仓库根目录落地跨平台统一入口，并由 README、CI 和本文件共同引用同一组真实命令。Java 使用 Maven Wrapper，前端使用 npm Script，Python Agent 使用项目内隔离环境和锁文件；精确命令、patch 版本和依赖锁属于实现基线，不作为架构方案是否成立的替代证据。
+
+验证范围至少包括：
+
+1. Spring Modulith 模块依赖和无环检查；
+2. Flyway 从空库升级及已发布版本升级；
+3. Testcontainers 真实 PostgreSQL 下的事务、唯一约束和 RLS；
+4. 内部账号、业主、维修、Worker 和 Agent 工具跨 Tenant 越权；
+5. 工单、账单、催缴、争议和审批状态机；
+6. 幂等重放、并发版本冲突、Worker 崩溃重领和外部依赖超时；
+7. OpenAPI 校验和前端 Client 生成无差异；
+8. Playwright 黄金场景及手机视口关键流程；
+9. 备份恢复与 demo 环境冒烟。
+
+## 18. Blocking 关闭记录
+
+| 编号 | 决策事项 | 已确认方案 | 关闭依据 |
+|---|---|---|---|
+| `BLK-SYS-001`（Closed） | 主技术栈架构 | Vue 3 TypeScript、npm、JDK 17、Spring Boot 4.1.x、Maven Wrapper、Spring Modulith 2.1.x、MyBatis-Plus 3.5.x、Flyway、PostgreSQL 18.x、Python 3.13.14、LangGraph、FastAPI、Pydantic 与 HTTPX | 已由 ADR-004、ADR-007、ADR-009、ADR-011 及本文档确认；精确 patch、锁文件与兼容测试转为代码初始化门禁，不再冒充架构 Blocking |
+| `BLK-SYS-002`（Closed） | 架构形态 | Java 模块化业务单体 + API/Worker；独立 Python LangGraph Agent Runtime；三个 Agent 不分别拆服务 | 已由项目负责人确认并形成 ADR-003 |
+| `BLK-SYS-003`（Closed） | 多租户物理隔离 | PostgreSQL 单实例内分离 `property_app` 与 `agent_runtime`；业务库共享 Schema，显式 Tenant/Community 字段 + 应用校验 + `FORCE RLS`；Migration、应用和 Agent 角色分离 | 已由项目负责人确认并形成 ADR-009 |
+| `BLK-SYS-004`（Closed） | 比赛部署拓扑与存储边界 | 单台 Linux VM + Docker Compose + Nginx；PostgreSQL 与应用容器同机但不暴露公网；文件进入私有 S3-compatible 对象存储。云厂商、地域、域名和证书属于部署配置 | 已由项目负责人确认并形成 ADR-012 |
+| `BLK-SYS-005`（Closed） | 文件限制 | 报修 JPEG/PNG/WebP，10 MiB/张、最多 9 张；Excel 仅 `.xlsx`、10 MiB | 已由项目负责人确认并形成 ADR-012 |
+| `BLK-SYS-006`（Closed） | 可靠性目标 | 比赛环境 RPO 不超过 24 小时、RTO 不超过 4 小时；每日备份，交付前做一次恢复演练 | 已由项目负责人确认并形成 ADR-012 |
+| `BLK-SYS-007`（Closed） | MiMo 架构接入基线 | Model Gateway 独占官方 OpenAI-compatible API 与 `mimo-v2.5`；结构化输出和 Tool Calling 必须经本地 Schema 与风险门禁；失败降级为人工任务。真实密钥下的图片、超时、限流和错误响应验证进入 Agent 实现门禁 | 架构边界已由已确认模型选择、Model Gateway 和 Agent Runtime 设计覆盖；联调证据不再作为 System Design Blocking |
+| `BLK-SYS-008`（Closed） | 认证方案 | 同源服务端 Session + PostgreSQL Session + HttpOnly Cookie + CSRF；不使用前端持久化 JWT | 已由项目负责人确认并形成 ADR-012 |
+| `BLK-SYS-009`（Closed） | 服务通信与中间件 | PostgreSQL Outbox + 数据库租约 + `SKIP LOCKED` + at-least-once + 幂等内部 HTTPS/REST；V1 不引入 Redis、RabbitMQ 或 Kafka | 已由项目负责人确认并形成 ADR-005、ADR-010 |
+
+`BLK-SYS-001` 至 `BLK-SYS-009` 已全部关闭。精确依赖、锁文件、真实数据库集成和 MiMo 联调属于后续实现门禁，不再混入架构决策。部署供应商、域名、证书和备份工具属于 Delivery Plan 的交付配置。
+
+## 19. Assumption 与后续边界
+
+以下为不改变业务含义的保守假设，Review 时需确认或修订：
+
+1. 比赛 demo 同一时间在线用户远低于 20 个内部账号与 1000 名业主联系人总量，不按突发公网流量设计自动扩缩容。
+2. V1 只有 Web 端站内消息，不需要短信、微信、邮件或推送服务。
+3. 比赛环境只使用虚构或脱敏数据，因此精确保留期限不阻塞比赛交付；真实试点前另做合规设计。
+4. V1 已确认使用单 PostgreSQL 实例；不建设读写分离仍作为保守假设，备份不是高可用替代品。
+5. V1 不引入 Redis、RabbitMQ 或 Kafka 已由 `ADR-005`、`ADR-010` 确认，不再属于 Assumption；达到 ADR 中的实测触发条件后再评审升级。
+
+## 20. 编码就绪检查
+
+    编码就绪：Not Ready
+
+已确认：
+
+- Project Context、V1 PRD、Product Design 和 Domain Model 均为 Active。
+- 产品范围、页面入口、核心状态机、权限不变量、审计和幂等要求已经明确。
+- 本文档已形成覆盖技术栈、模块、隔离、异步、文件、Model Gateway、测试和部署的已确认方案，并已完成独立 Review 转为 `Active`。
+
+Blocking：
+
+- `docs/06-api-contract.yaml`、`docs/07-ai-agent-spec.md`、`docs/08-quality-spec.md` 和 `docs/traceability-matrix.md` 尚未创建或激活。
+- 统一验证脚本、产品代码、Migration 和自动化测试尚未初始化。
+
+达到 Ready 的条件：
+
+1. 按文档地图继续完成 API Contract、AI Agent Spec、Quality Spec 和 Traceability Matrix。
+3. 在 Delivery Plan 中冻结部署供应商、域名、证书、备份工具和演练安排。
+4. 为首个实现里程碑创建独立 ExecPlan，并通过完整编码就绪评审。
+
+## 21. 外部依据
+
+- [Spring Boot System Requirements](https://docs.spring.io/spring-boot/system-requirements.html)：Spring Boot 4.1 的 Java 与构建工具基线。
+- [Python 3.13.14 Release](https://www.python.org/downloads/release/python-31314/)：Python 3.13.14 正式维护版本与发布日期。
+- [Spring Modulith Reference](https://docs.spring.io/spring-modulith/reference/index.html)：模块边界、结构验证和模块测试能力。
+- [LangGraph Overview](https://docs.langchain.com/oss/python/langgraph/overview)：持久执行、Human-in-the-loop 与 Agent 编排 Runtime。
+- [LangGraph Subgraphs](https://docs.langchain.com/oss/python/langgraph/use-subgraphs)：多 Agent Subgraph 与 Checkpoint 边界。
+- [PostgreSQL Row Security Policies](https://www.postgresql.org/docs/current/ddl-rowsecurity.html)：RLS 默认拒绝、Policy 与绕过条件。
+- [Vue with TypeScript](https://vuejs.org/guide/typescript/overview)：Vue 3、Vite、TypeScript 与 `vue-tsc` 官方工具链。
+- [Xiaomi MiMo OpenAI-compatible API](https://mimo.mi.com/docs/zh-CN/api/chat/openai-api)：`mimo-v2.5` 的 OpenAI-compatible、函数调用与多模态接口。
+- [Xiaomi MiMo Structured Output](https://mimo.mi.com/docs/en-US/quick-start/usage-guide/text-generation/structured-output)：`mimo-v2.5` 的 JSON mode 与结构化输出要求。
+- [Amazon S3 Presigned URLs](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html)：私有对象的时效访问和上传授权机制。
+
+外部资料只用于验证技术能力，不替代本项目的产品、权限、状态机和验收事实。引入具体依赖时仍需检查许可证、版本兼容和安全公告。
+
+## 22. Review 与转为 Active 的条件
+
+- [x] 覆盖前后端、模块、认证、授权、租户隔离和数据访问。
+- [x] 覆盖事务、幂等、并发、异步任务、文件和 Excel 导入。
+- [x] 覆盖 Model Gateway、Agent Orchestrator、风险门禁和人工降级。
+- [x] 覆盖性能、安全、审计、部署、备份和统一验证方案。
+- [x] 项目负责人确认 `BLK-SYS-002`，形成 `ADR-003`。
+- [x] 项目负责人确认 V1 不引入 Redis，形成 `ADR-005`。
+- [x] 项目负责人确认单一 Vue 项目与三个 Web 端分区，形成 `ADR-006`。
+- [x] 项目负责人确认 Vue 3 + TypeScript 前端技术栈，形成 `ADR-007`。
+- [x] 项目负责人确认 Spring Boot 模块化 Java 后端与 MyBatis-Plus 数据访问技术栈，形成 `ADR-011` 并替代 `ADR-008`。
+- [x] 项目负责人确认 PostgreSQL 18.x、业务/Checkpoint 数据库边界与共享 Schema RLS，关闭 `BLK-SYS-003` 并形成 `ADR-009`。
+- [x] 项目负责人确认 Outbox、at-least-once、幂等内部 HTTP 与 V1 不引入 RabbitMQ/Kafka，关闭 `BLK-SYS-009` 并形成 `ADR-010`。
+- [x] 将精确 patch、锁文件、真实数据库测试与 MiMo 联调归入实现门禁，关闭架构层 `BLK-SYS-001`、`BLK-SYS-007`。
+- [x] 项目负责人确认其余 System Design Blocking。
+- [x] 核心技术选择形成 ADR。
+- [x] 与 Active Product Design、Domain Model 完成交叉校准。
+- [x] 独立 Review 完成，未发现新增 Blocking。
+
+## 22.1 独立 Review 结果
+
+2026 年 8 月 6 日，opencode 受李彬委托代曾旭辉执行独立 Review，检查范围包括：全文与 `ADR-003` 至 `ADR-012` 逐项一致性，与 Active 的 Project Context、V1 PRD、Product Design、Domain Model 交叉校准，以及与 P001 ExecPlan 里程碑 4 验收条件的比对。已确认以下事实无冲突：
+
+- 独立 Python LangGraph Agent Runtime、Subgraph、Java Tool API 与 L2 interrupt 恢复边界（ADR-003）。
+- JDK 17、Python 3.13.14 与前端、后端、数据访问、数据库隔离、Outbox 通信、部署安全恢复基线（ADR-004 至 ADR-012）。
+- PRD 容量与性能目标（500 户、1000 名联系人、20 个内部账号；95% 2 秒可见结果；Agent 请求 10 秒内显示状态）、超时规则（30 分钟接单、24 小时验收、24 小时审批过期）与 Domain Model 账单取消同事务语义均已在本文档落实。
+- 财务领域 L2 仅允许 `ROLE-003` 审批等权限不变量已由 Active Domain Model 承载，不在此重复定义。
+
+已顺手修正不改变既有架构决策的表述问题：技术栈表补齐 Agent Runtime 与 Agent HTTP 行的"（已确认）"标注；架构图中明确任务、事件与 Outbox 表位于 `property_app` 内。独立 Review 未发现新增 Blocking，本文档满足转为 `Active` 的条件。
+
+## 23. 修订记录
+
+- 2026-08-06：依据 Active Project Context、V1 PRD、Product Design、Domain Model、ADR-001 和 ADR-002 创建 Draft v0.1.0；形成模块化单体、共享库 RLS、多层授权、PostgreSQL 持久化任务、S3-compatible 文件、统一 Model Gateway、单机 Docker Compose 部署等推荐方案，登记八项 System Design Blocking。
+- 2026-08-06：项目负责人确认独立多 Agent Runtime；创建并激活 ADR-003，将架构修订为 Java 模块化业务单体加 Python LangGraph Agent Runtime，补充 Subgraph、内部 Tool API、Outbox + HTTP 通信及消息中间件延后条件，形成 Draft v0.2.0。
+- 2026-08-06：项目负责人确认 JDK 17 与 Python 3.13.14，创建并激活 ADR-004；补充 Redis 各候选用途、V1 替代方案与引入触发条件，形成 Draft v0.3.0。
+- 2026-08-06：项目负责人确认 V1 不引入 Redis，创建并激活 ADR-005；将 Redis 从通信中间件 Assumption 中移出，保留 Outbox + HTTP 与 RabbitMQ/Kafka 取舍为 `BLK-SYS-009`，形成 Draft v0.4.0。
+- 2026-08-06：项目负责人确认一个 Vue 工程承载 `/admin`、`/repair`、`/owner` 三个路由与布局分区，创建并激活 ADR-006；补充 Principal、授权、共享代码和跨端状态同步边界，形成 Draft v0.5.0。
+- 2026-08-06：项目负责人确认 TypeScript 更利于多端 OpenAPI 契约和 AI Coding，创建并激活 ADR-007；确认 Vue 3、Vite、Vue Router、Pinia、Element Plus 与 npm，补充严格类型和生成 Client 约束，形成 Draft v0.6.0。
+- 2026-08-06：项目负责人确认 JDK 17 + Spring Boot 4.1.x、Maven Wrapper、Spring Modulith 2.1.x、JPA/Hibernate 和 Flyway，创建并激活 ADR-008；补充 Java 模块、数据访问与 Migration 工程约束，形成 Draft v0.7.0。
+- 2026-08-06：项目负责人确认 PostgreSQL 18.x、单实例双逻辑数据库、共享 Schema、显式 Tenant/Community 字段、应用授权与 `FORCE RLS`，创建并激活 ADR-009，关闭 `BLK-SYS-003`，形成 Draft v0.8.0。
+- 2026-08-06：项目负责人确认 PostgreSQL Outbox、数据库租约、`SKIP LOCKED`、at-least-once、幂等内部 HTTPS/REST 与 V1 不引入 RabbitMQ/Kafka，创建并激活 ADR-010，关闭 `BLK-SYS-009`，形成 Draft v0.9.0。
+- 2026-08-06：项目负责人将 Java 数据访问方案由 JPA/Hibernate 调整为 MyBatis-Plus；创建并激活 ADR-011，替代 ADR-008，保留 Flyway 与 PostgreSQL `FORCE RLS` 边界，形成 Draft v0.10.0。
+- 2026-08-06：按项目负责人“当前只确定系统架构”的边界，移除架构文档中的虚构验证命令，将精确 patch、锁文件、真实数据库测试与 MiMo 联调下沉为实现门禁；关闭 `BLK-SYS-001`、`BLK-SYS-007`，形成 Draft v0.11.0。
+- 2026-08-06：项目负责人确认部署拓扑、文件限制、RPO/RTO 与服务端 Session 方案；创建并激活 ADR-012，关闭全部 System Design Blocking，完成与 Active Product Design、Domain Model 的交叉校准，进入 Review v0.12.0。
+- 2026-08-06：opencode 受李彬委托代曾旭辉完成独立 Review，未发现新增 Blocking；顺手修正技术栈表标注与架构图任务表归属表述；文档转为 Active v1.0.0。

@@ -2,7 +2,7 @@
 title: 完整项目文档驱动体系落地计划
 plan_id: P001
 status: Active
-version: 1.2.0
+version: 1.15.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -396,6 +396,17 @@ Traceability Matrix 必须把每个 `FR` 映射到相关 `BR`、`PAGE/FLOW`、`E
 - [x] 完成里程碑 2：产品定义。
 - [x] 2026-08-06：创建 Product Design 与 Domain Model，项目负责人确认工单终止、正式账单取消和 L2 审批生命周期规则；关闭三组对应 Blocking，完成交叉校准与独立 Review，两份文档转为 Active v1.0.0。
 - [x] 完成里程碑 3：产品与领域设计。
+- [x] 2026-08-06：创建 System Design Draft v0.1.0，完成技术栈、模块边界、认证授权、RLS 租户隔离、事务幂等、异步任务、文件、Model Gateway、测试和部署推荐方案，登记 `BLK-SYS-001` 至 `BLK-SYS-008`。
+- [x] 2026-08-06：项目负责人确认独立多 Agent Runtime；创建并激活 `ADR-003`，System Design 修订为 Draft v0.2.0，关闭 `BLK-SYS-002`，补充 LangGraph Subgraph、Java Tool API、Outbox + HTTP 通信和消息中间件延后边界。
+- [x] 2026-08-06：项目负责人确认 JDK 17 与 Python 3.13.14，创建并激活 `ADR-004`；System Design 修订为 Draft v0.3.0，补充 Redis 候选用途、V1 替代方案和后续引入触发条件。
+- [x] 2026-08-06：项目负责人确认 V1 不引入 Redis，创建并激活 `ADR-005`；System Design 修订为 Draft v0.4.0，Redis 不再属于 `BLK-SYS-009` 的待确认项。
+- [x] 2026-08-06：项目负责人确认一个 Vue 项目承载物业管理、维修和业主三个 Web 路由分区，创建并激活 `ADR-006`；System Design 修订为 Draft v0.5.0。
+- [x] 2026-08-06：项目负责人确认 Vue 3 TypeScript 前端技术栈以支持 AI Coding，创建并激活 `ADR-007`；System Design 修订为 Draft v0.6.0。
+- [x] 2026-08-06：项目负责人确认 Spring Boot 模块化 Java 后端栈，创建并激活 `ADR-008`；System Design 修订为 Draft v0.7.0。
+- [x] 2026-08-06：项目负责人确认 PostgreSQL 18.x 与共享 Schema RLS 租户隔离，创建并激活 `ADR-009`；System Design 修订为 Draft v0.8.0，关闭 `BLK-SYS-003`。
+- [x] 2026-08-06：项目负责人确认 Outbox、幂等内部 HTTP 与 V1 不引入 RabbitMQ/Kafka，创建并激活 `ADR-010`；System Design 修订为 Draft v0.9.0，关闭 `BLK-SYS-009`。
+- [x] 2026-08-06：项目负责人确认比赛部署、文件限制、RPO/RTO 与服务端 Session 方案，创建并激活 `ADR-012`；关闭全部 System Design Blocking，完成交叉校准并进入 Review v0.12.0。
+- [x] 2026-08-06：opencode 受李彬委托代曾旭辉完成 System Design 独立 Review，未发现新增 Blocking，顺手修正技术栈表标注与架构图任务表归属表述，文档转为 Active v1.0.0；里程碑 4 剩余 OpenAPI 契约编写。
 - [ ] 完成里程碑 4：系统与接口设计。
 - [ ] 完成里程碑 5：Agent 规格。
 - [ ] 完成里程碑 6：质量体系与需求追踪。
@@ -428,6 +439,14 @@ Traceability Matrix 必须把每个 `FR` 映射到相关 `BR`、`PAGE/FLOW`、`E
   当前影响：项目负责人已确认财务领域 L2 动作仅允许 `ROLE-003` 审批，冲突已在 PRD 和 Domain Model 中关闭；后续 API 授权不得降低该边界。
 - 发现：Active PRD 已定义工单支持取消/驳回、账单存在取消统计口径、L2 审批会过期或退回，但没有确定这些动作的完整操作者、前置状态和后续处理。
   当前影响：项目负责人已确认三组规则，Product Design 与 Domain Model 已关闭对应 Blocking、完成交叉校准并转为 Active。
+- 发现：V1 验收容量和双人交付周期不需要微服务、独立消息队列或强制缓存；账单取消等规则反而要求可靠的跨模块单事务。
+  影响：System Design 采用模块化单体，同一后端制品以 API/Worker 两种角色运行，以 PostgreSQL 承载事务、会话和持久化任务；架构选择已确认，精确依赖和锁文件下沉到代码初始化门禁。
+- 发现：MiMo 官方文档已明确 `mimo-v2.5` 支持 OpenAI-compatible Chat Completions、函数调用和 JSON mode，但项目尚未使用真实密钥验证图片输入、超时、限流和错误响应。
+  影响：System Design 固定 Model Gateway、结构化输出校验和人工降级边界；真实密钥联调保留为 Agent 实现门禁，不再阻塞架构文档激活。
+- 发现：单纯在 Java Worker 内自研 Orchestrator 无法直接获得多 Agent Subgraph、持久化 Checkpoint 和 L2 人工中断恢复能力；LangChain4j Agentic 官方仍标记为 experimental。
+  影响：项目负责人确认使用独立 Python LangGraph Runtime；Java 保留可信业务执行权，Agent Runtime 不直接访问业务表。
+- 发现：Spring Boot 4.1 官方最低支持 Java 17；Python 3.13.14 是 2026 年 6 月 10 日发布的正式维护版本。
+  影响：项目负责人指定的 JDK 17 与 Python 3.13.14 版本基线成立；Python Agent 依赖仍须通过安装和最小运行 Spike 验证。
 
 ## 13. 决策日志
 
@@ -476,12 +495,39 @@ Traceability Matrix 必须把每个 `FR` 映射到相关 `BR`、`PAGE/FLOW`、`E
 - 决策：L2 审批默认 24 小时过期，对象变化立即失效；发起人可撤回待审批请求；退回后创建关联的新请求。
   理由：避免基于陈旧业务快照执行副作用，并保留完整的审批版本和审计链。
   日期：2026-08-06。
+- 决策：采用独立 Python LangGraph Runtime 承载客服、维修和财务追缴三个 Agent Subgraph；Java 模块化业务系统通过内部 Tool API 保留权限、状态机、事务和风险门禁。
+  理由：获得显式状态图、持久化 Checkpoint、Human-in-the-loop 和崩溃恢复，同时避免把三个 Agent 过早拆成微服务或让 Agent 直接控制业务数据库。
+  日期：2026-08-06；详见 `ADR-003`。
+- 决策：V1 Java 业务系统使用 JDK 17，Python Agent Runtime 使用 Python 3.13.14。
+  理由：采用项目负责人指定且经官方兼容信息验证的稳定运行时基线，统一开发、CI 和部署环境。
+  日期：2026-08-06；详见 `ADR-004`。
+- 决策：V1 不引入 Redis。
+  理由：当前 Session、任务、并发控制和 Agent Checkpoint 均可由关系数据库承担，避免在两人团队和比赛交付期增加无实测必要性的有状态基础设施。
+  日期：2026-08-06；详见 `ADR-005`。
+- 决策：V1 使用一个 Vue 项目承载物业管理、维修和业主三个 Web 端分区。
+  理由：共享基础设施和 API 契约以控制两人团队的重复成本，同时通过独立路由、布局、账号边界和服务端授权保证端间隔离。
+  日期：2026-08-06；详见 `ADR-006`。
+- 决策：前端采用 Vue 3 + TypeScript + Vite、Vue Router、Pinia、Element Plus 和 npm。
+  理由：严格类型与 OpenAPI 生成 Client 可以降低多端契约漂移，并提高 AI Coding 生成、修改和重构代码时的一致性。
+  日期：2026-08-06；详见 `ADR-007`。
+- 决策：Java 后端采用 Spring Boot 4.1.x、Maven Wrapper、Spring Modulith 2.1.x、MyBatis-Plus 3.5.x 和 Flyway；`ADR-011` 替代原 `ADR-008` 数据访问选择。
+  理由：与 JDK 17 和模块化单体边界兼容，为常规 CRUD 减少样板，同时保留复杂 SQL、PostgreSQL RLS、结构校验和数据库版本化的显式控制。
+  日期：2026-08-06；详见 `ADR-011`。
+- 决策：V1 使用 PostgreSQL 18.x；单实例分离业务库与 Agent Checkpoint 库，业务库使用共享 Schema、显式 Tenant/Community、应用授权与 `FORCE RLS`。
+  理由：用原生行级隔离、`SKIP LOCKED` 和 LangGraph PostgreSQL Checkpointer 在一套数据库技术内满足租户安全、任务领取和 Agent 恢复。
+  日期：2026-08-06；详见 `ADR-009`。
+- 决策：V1 使用 PostgreSQL Outbox、数据库租约、至少一次投递和幂等内部 HTTPS/REST，不引入 RabbitMQ/Kafka。
+  理由：以业务事务原子保存任务意图，通过租约、重试和幂等处理网络失败，在当前两个服务边界下避免不必要的 Broker 运维。
+  日期：2026-08-06；详见 `ADR-010`。
+- 决策：比赛环境采用单机 Linux VM + Docker Compose + Nginx，文件进入私有 S3-compatible 对象存储；认证使用同源服务端 Session + PostgreSQL + HttpOnly Cookie + CSRF；执行既定文件上限及 `RPO ≤ 24 小时、RTO ≤ 4 小时` 恢复基线。
+  理由：以可验证的安全、文件和恢复边界支撑比赛交付，同时避免把云厂商配置或未经证明的高可用复杂度固化为 V1 架构。
+  日期：2026-08-06；详见 `ADR-012`。
 
 ## 14. 结果与复盘
 
 当前已经完成里程碑 1 项目治理基线，建立了文档入口、协作规则、ExecPlan 规范、索引、状态文档、过程模板和项目级 Skill，并确认了项目名称、交付目标、成员职责、Git/PR 规则、前后端分离、多租户逻辑底座和模型供应商。
 
-项目仍处于“未达到核心编码就绪”状态。Project Context、V1 PRD、Product Design 与 Domain Model 已完成独立 Review 并转为 Active，里程碑 3 已完成；当前进入里程碑 4，需要确定系统架构与技术栈并完成 System Design 和 API Contract。
+项目仍处于“未达到核心编码就绪”状态。Project Context、V1 PRD、Product Design、Domain Model 与 System Design 已完成独立 Review 并转为 Active；System Design 已关闭全部架构 Blocking 并转为 Active v1.0.0，里程碑 4 剩余 OpenAPI 契约编写，之后继续 AI Agent Spec。
 
 ## 15. 修订记录
 
@@ -502,3 +548,16 @@ Traceability Matrix 必须把每个 `FR` 映射到相关 `BR`、`PAGE/FLOW`、`E
 - 2026-08-06：项目负责人确认财务领域 L2 动作仅允许 `ROLE-003` 审批；关闭 `BLK-PRD-009`，完成 PRD 独立 Review 与里程碑 2，进入产品设计和领域设计阶段。
 - 2026-08-06：创建 Product Design 与 Domain Model Draft v0.1.0，建立页面、流程、实体、状态机、权限不变量及入口映射，登记工单、账单和审批三组 Review Blocking。
 - 2026-08-06：项目负责人确认三组状态机规则；完成 Product Design 与 Domain Model 交叉校准和独立 Review，两份文档转为 Active v1.0.0，里程碑 3 完成。
+- 2026-08-06：创建 System Design Draft v0.1.0，形成完整技术推荐方案和八项 Blocking，更新文档地图与当前状态，进入项目负责人技术决策阶段。
+- 2026-08-06：确认独立 Python LangGraph 多 Agent Runtime，创建 ADR-003 并修订 System Design、README、索引、当前状态和计划；数据库、前端语言和服务通信等其余技术选择继续评审。
+- 2026-08-06：确认 JDK 17 与 Python 3.13.14，创建 ADR-004；补充 Redis 适用性评估，保持通信与中间件方案为待确认 Blocking。
+- 2026-08-06：确认 V1 不引入 Redis，创建 ADR-005；System Design 升级为 Draft v0.4.0，通信 Blocking 继续保留 Outbox + HTTP 与 RabbitMQ/Kafka 取舍。
+- 2026-08-06：确认一个 Vue 项目内的物业管理、维修和业主三个 Web 端分区，创建 ADR-006；System Design 升级为 Draft v0.5.0，补充多端代码、身份、授权与同步边界。
+- 2026-08-06：确认 Vue 3 TypeScript 前端栈，创建 ADR-007；System Design 升级为 Draft v0.6.0，补充严格类型、OpenAPI Client 和 AI Coding 约束。
+- 2026-08-06：确认 Spring Boot 模块化 Java 后端栈，创建 ADR-008；System Design 升级为 Draft v0.7.0，补充模块检查、JPA/显式 SQL 与 Flyway 约束。
+- 2026-08-06：确认 PostgreSQL 18.x 与共享 Schema RLS 租户隔离，创建 ADR-009；System Design 升级为 Draft v0.8.0，关闭 `BLK-SYS-003`。
+- 2026-08-06：确认 Outbox、at-least-once、幂等内部 HTTP 和 V1 不引入 RabbitMQ/Kafka，创建 ADR-010；System Design 升级为 Draft v0.9.0，关闭 `BLK-SYS-009`。
+- 2026-08-06：项目负责人将数据访问方案由 JPA/Hibernate 调整为 MyBatis-Plus，创建 ADR-011 并替代 ADR-008；System Design 升级为 Draft v0.10.0，MyBatis-Plus 与 Spring Boot 4.1.x 的精确兼容组合继续纳入 `BLK-SYS-001` 验证。
+- 2026-08-06：项目负责人明确当前只确定系统架构；将精确 patch、锁文件、真实数据库测试与 MiMo 联调从架构 Blocking 下沉为实现门禁，关闭 `BLK-SYS-001`、`BLK-SYS-007`，System Design 升级为 Draft v0.11.0。
+- 2026-08-06：项目负责人确认其余四项 System Design 推荐方案；创建 ADR-012，关闭 `BLK-SYS-004`、`BLK-SYS-005`、`BLK-SYS-006`、`BLK-SYS-008`，完成交叉校准并将 System Design 推进到 Review v0.12.0。
+- 2026-08-06：opencode 受李彬委托代曾旭辉完成 System Design 独立 Review，确认无新增 Blocking 并转为 Active v1.0.0，里程碑 4 进入 OpenAPI 契约编写。

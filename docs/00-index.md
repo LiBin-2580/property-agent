@@ -1,7 +1,7 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.0.0
+version: 1.13.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -14,6 +14,7 @@ source_of_truth_for:
   - 文档权威范围和阅读顺序
 related_documents:
   - AGENTS.md
+  - CLAUDE.md
   - docs/CURRENT.md
 ---
 
@@ -33,6 +34,7 @@ related_documents:
 | 文档 | 作用 | 状态 | 负责人 |
 |---|---|---|---|
 | `AGENTS.md` | Codex 工作规则、任务路由和完成门禁 | Active | 李彬 |
+| `CLAUDE.md` | Claude Code 适配入口，复用 `AGENTS.md` 和项目级 Skill | Active | 李彬 |
 | `README.md` | 项目说明、安装、运行和文档入口 | Active | 李彬 |
 | `CONTRIBUTING.md` | 双人协作、分支、PR 和 Review 规则 | Active | 李彬 |
 | `.env.example` | 环境变量契约 | Active | 李彬 |
@@ -48,7 +50,7 @@ related_documents:
 | `docs/02-v1-prd.md` | 完整 V1 范围、需求和产品验收目标 | Active | 李彬 |
 | `docs/03-product-design.md` | 页面、流程、交互和页面状态 | Active | 李彬 |
 | `docs/04-domain-model.md` | 实体、状态机和业务不变量 | Active | 李彬 |
-| `docs/05-system-design.md` | 架构、模块、依赖和工程约束 | Not Created | 李彬 |
+| `docs/05-system-design.md` | 架构、模块、依赖和工程约束 | Active | 李彬 |
 | `docs/06-api-contract.yaml` | HTTP API 字段和协议 | Not Created | 李彬 |
 | `docs/07-ai-agent-spec.md` | Agent 行为、工具权限、降级和评测 | Not Created | 李彬 |
 | `docs/08-quality-spec.md` | 测试、质量门禁和验收方法 | Not Created | 李彬 |
@@ -72,6 +74,16 @@ related_documents:
 
 - `docs/decisions/ADR-001-multitenant-foundation.md`：采用多租户逻辑底座，V1 单 Tenant 单小区；物理数据库隔离方式延后到 System Design 确认。
 - `docs/decisions/ADR-002-agent-risk-levels.md`：采用 L1 自动执行、L2 人工审批、L3 人工处理的 Agent 风险分级；具体动作等级延后到正式业务与 Agent 设计共同确认。
+- `docs/decisions/ADR-003-langgraph-agent-runtime.md`：采用独立 Python LangGraph Agent Runtime；三个业务 Agent 作为同一 Runtime 内的 Subgraph，Java 系统保留可信业务执行权。
+- `docs/decisions/ADR-004-runtime-version-baseline.md`：V1 使用 JDK 17 与 Python 3.13.14，开发、CI 和容器保持一致运行时基线。
+- `docs/decisions/ADR-005-no-redis-v1.md`：V1 不引入 Redis；Session、任务与 Agent Checkpoint 使用关系数据库方案，达到实测触发条件后再以新 ADR 评审。
+- `docs/decisions/ADR-006-multi-end-web-architecture.md`：一个 Vue 项目承载物业管理、维修和业主三个路由分区；端间不直连，安全边界由 Java API 强制执行。
+- `docs/decisions/ADR-007-frontend-stack.md`：前端采用 Vue 3 + TypeScript + Vite、Vue Router、Pinia、Element Plus 和 npm，以严格类型及 OpenAPI 生成 Client 支撑多端与 AI Coding。
+- `docs/decisions/ADR-008-java-backend-stack.md`：已被 `ADR-011` 替代；保留原 Spring Data JPA / Hibernate 选择的历史背景。
+- `docs/decisions/ADR-009-postgresql-multitenancy.md`：采用 PostgreSQL 18.x；业务库共享 Schema 并使用 Tenant/Community、应用授权和 `FORCE RLS`，Agent Checkpoint 使用独立逻辑数据库与角色。
+- `docs/decisions/ADR-010-outbox-internal-http.md`：采用 PostgreSQL Outbox、数据库租约、至少一次投递和幂等内部 HTTPS/REST；V1 不引入 RabbitMQ/Kafka。
+- `docs/decisions/ADR-011-mybatis-plus-data-access.md`：Java 数据访问采用 MyBatis-Plus；Flyway 继续管理 Schema，PostgreSQL `FORCE RLS` 继续作为租户隔离安全边界。
+- `docs/decisions/ADR-012-infrastructure-security-reliability.md`：确认单机 Docker Compose 比赛拓扑、私有对象存储与文件上限、服务端 Session + CSRF，以及 RPO/RTO 和恢复演练基线。
 
 ## 基础阅读顺序
 
