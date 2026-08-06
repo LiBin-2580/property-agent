@@ -1,12 +1,12 @@
 ---
 title: 项目文档地图
 status: Active
-version: 0.7.0
+version: 1.0.0
 owner: 李彬
 reviewers:
   - 曾旭辉
 last_updated: 2026-08-06
-last_reviewed: 2026-08-05
+last_reviewed: 2026-08-06
 source_of_truth_for:
   - 文档清单
   - 文档状态
@@ -45,9 +45,9 @@ related_documents:
 | 文档 | 权威范围 | 状态 | 负责人 |
 |---|---|---|---|
 | `docs/01-project-context.md` | 产品定位、用户、问题、长期边界和约束 | Active | 李彬 |
-| `docs/02-v1-prd.md` | 完整 V1 范围、需求和产品验收目标 | Review | 李彬 |
-| `docs/03-product-design.md` | 页面、流程、交互和页面状态 | Not Created | 李彬 |
-| `docs/04-domain-model.md` | 实体、状态机和业务不变量 | Not Created | 李彬 |
+| `docs/02-v1-prd.md` | 完整 V1 范围、需求和产品验收目标 | Active | 李彬 |
+| `docs/03-product-design.md` | 页面、流程、交互和页面状态 | Active | 李彬 |
+| `docs/04-domain-model.md` | 实体、状态机和业务不变量 | Active | 李彬 |
 | `docs/05-system-design.md` | 架构、模块、依赖和工程约束 | Not Created | 李彬 |
 | `docs/06-api-contract.yaml` | HTTP API 字段和协议 | Not Created | 李彬 |
 | `docs/07-ai-agent-spec.md` | Agent 行为、工具权限、降级和评测 | Not Created | 李彬 |

@@ -1,12 +1,12 @@
 ---
 title: 当前项目状态
 status: Active
-version: 0.9.0
+version: 1.2.0
 owner: 李彬
 reviewers:
   - 曾旭辉
 last_updated: 2026-08-06
-last_reviewed: 2026-08-05
+last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
   - 当前任务和下一步
@@ -27,7 +27,7 @@ related_documents:
 
 ## 当前里程碑
 
-P001 里程碑 2“完成产品定义”进行中，`docs/02-v1-prd.md` 已关闭全部 Blocking 并进入 Review v0.2.0，当前等待独立复核。
+P001 里程碑 3“产品设计与领域设计”已经完成；`docs/03-product-design.md` 与 `docs/04-domain-model.md` 已关闭全部 Review Blocking，完成交叉校准和独立 Review，并转为 `Active` v1.0.0。当前进入里程碑 4“系统与接口设计”。
 
 ## 当前负责人
 
@@ -60,21 +60,22 @@ P001 里程碑 2“完成产品定义”进行中，`docs/02-v1-prd.md` 已关�
 - [x] 确认并关闭 `BLK-PRD-001` 至 `BLK-PRD-008`，将结果传播到具体需求、业务规则和验收标准，V1 PRD 进入 Review v0.2.0。
 - [x] 创建 GitHub 私有仓库 `LiBin-2580/property-agent`，配置 SSH `origin`；`zxh123456-source` 已接受邀请并获得 `write` 权限。
 - [x] 建立仓库级 `.gitignore` 并完成敏感文件扫描，未发现真实密钥、Token、私钥或本地 `.env`。
+- [x] 完成 V1 PRD 独立 Review，关闭财务领域 L2 审批权限冲突 `BLK-PRD-009`，将 PRD 转为 Active v1.0.0。
+- [x] 完成 Product Design 与 Domain Model，确认工单终止、账单取消和 L2 审批生命周期规则，交叉校准后转为 Active v1.0.0。
 
 ## 进行中
 
-- [ ] 编写完整 `docs/02-v1-prd.md` 并进行双方 Review。
+- [ ] 编写并评审 `docs/05-system-design.md`，确定技术栈、模块、数据隔离、异步任务、文件存储、Model Gateway、测试与部署方案。
 
 ## 下一步
 
-1. 对 V1 PRD 执行独立 Review，确认范围、权限、流程、风险分级和验收不存在冲突。
-2. 处理 Review 意见并将 V1 PRD 转为 Active。
-3. 将 Active PRD 传播到产品设计和领域模型。
+1. 依据 Active Product Design 与 Domain Model 开展技术方案评估，形成 System Design 推荐方案与 Blocking 清单。
+2. 由项目负责人确认具体前后端框架、数据库、ORM、包管理器、异步任务、文件存储、测试框架和部署平台。
+3. 激活 System Design 后编写并校验完整 OpenAPI 契约。
 
 ## 当前阻塞
 
-- V1 详细功能范围、角色权限、业务状态、渠道、数据来源和具体 Agent 动作分级留待 PRD 与后续设计确认，当前不得开始核心编码。
-- V1 PRD 当前没有未解决的 Blocking；独立 Review 是转为 Active 的流程门禁。
+- 系统架构、技术栈、数据持久化、文件存储、异步任务、模型网关、部署和统一验证命令尚未在 System Design 中确认，当前不得开始核心编码。
 - 无可靠来源的行业数字已排除出项目事实；效率和收益数字仅作为试点假设，不进入 V1 硬性验收。
 - 具体前端框架、后端框架、数据库、ORM、包管理器、测试框架、部署平台和统一验证命令明确延后到 System Design 阶段，不属于当前阻塞。
 
@@ -92,7 +93,9 @@ P001 里程碑 2“完成产品定义”进行中，`docs/02-v1-prd.md` 已关�
 - Agent 上下文负担：基础读取已收敛为 `AGENTS.md`、本文件和 Git 状态，其他文档按任务需要加载。
 - Agent 路由完整性：产品、设计、领域、系统、API、Agent、质量、交付、追踪、计划和实现事实均有唯一入口；跨类型任务读取全部相关来源。
 - Project Context：已通过独立 Review 并形成 `Active` v1.0.0；评审由 Codex 受李彬委托代曾旭辉执行，未发现 Blocking。
-- V1 PRD：已形成 `Review` v0.2.0，八项 Blocking 已关闭并传播，等待独立复核。
+- V1 PRD：已关闭 `BLK-PRD-001` 至 `BLK-PRD-009`，通过独立 Review 并形成 `Active` v1.0.0；财务领域 L2 动作仅允许 `ROLE-003` 审批。
+- Product Design：已关闭三项 Review Blocking，覆盖 24 个页面、8 条核心流程和通用页面状态，与 Domain Model 交叉校准并形成 `Active` v1.0.0。
+- Domain Model：已关闭三项 Review Blocking，覆盖 29 个实体、核心状态机、14 条权限与业务不变量、幂等与审计规则，形成 `Active` v1.0.0。
 - Agent 风险治理：`ADR-002` 已生效，`AGENTS.md`、`README.md` 和 Project Context 已统一为 L1/L2/L3 混合模式。
 - 产品代码检查：尚无产品代码，不适用。
 
