@@ -2,7 +2,7 @@
 title: 完整项目文档驱动体系落地计划
 plan_id: P001
 status: Active
-version: 0.8.0
+version: 0.9.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -391,7 +391,7 @@ Traceability Matrix 必须把每个 `FR` 映射到相关 `BR`、`PAGE/FLOW`、`E
 - [x] 2026-08-06：Codex 受李彬委托代曾旭辉完成 Project Context 独立 Review，修正显式假设的使用边界，确认无 Blocking 并转为 Active v1.0.0。
 - [x] 2026-08-06：项目负责人接受业主入口、账单、报修、催缴、客服、权限、数据和容量八项推荐方案，创建 V1 PRD Draft v0.1.0。
 - [x] 2026-08-06：项目负责人确认 `BLK-PRD-001` 至 `BLK-PRD-008` 的推荐方案，完成需求与验收传播，V1 PRD 进入 Review v0.2.0。
-- [x] 2026-08-06：创建 GitHub 私有仓库 `LiBin-2580/property-agent`，配置 SSH `origin`，向 `zxh123456-source` 发出 `write` 协作邀请，并建立仓库级 `.gitignore`。
+- [x] 2026-08-06：创建 GitHub 私有仓库 `LiBin-2580/property-agent`，配置 SSH `origin`，建立仓库级 `.gitignore`；`zxh123456-source` 已接受邀请并获得 `write` 权限。
 - [ ] 完成里程碑 2：产品定义。
 - [ ] 完成里程碑 3：产品与领域设计。
 - [ ] 完成里程碑 4：系统与接口设计。
@@ -482,4 +482,4 @@ Traceability Matrix 必须把每个 `FR` 映射到相关 `BR`、`PAGE/FLOW`、`E
 - 2026-08-06：Codex 受李彬委托代曾旭辉完成 Project Context 独立 Review，确认无 Blocking，将其激活为 v1.0.0，并进入完整 V1 PRD 编写阶段。
 - 2026-08-06：依据已确认的八项推荐方案创建 V1 PRD Draft v0.1.0，完成编号化主体内容并登记八项业务 Blocking。
 - 2026-08-06：确认并关闭 V1 PRD 八项业务 Blocking，将决策传播到具体需求、规则和验收，文档推进到 Review v0.2.0。
-- 2026-08-06：建立 GitHub 私有远程仓库和曾旭辉协作邀请；完成首次提交前敏感文件扫描，并明确空仓库初始化后所有修改通过分支和 PR 协作。
+- 2026-08-06：建立 GitHub 私有远程仓库和曾旭辉协作权限；完成首次提交前敏感文件扫描，并明确空仓库初始化后所有修改通过分支和 PR 协作。

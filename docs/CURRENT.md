@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 0.8.0
+version: 0.9.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -58,7 +58,7 @@ P001 里程碑 2“完成产品定义”进行中，`docs/02-v1-prd.md` 已关�
 - [x] 确认业主入口、账单与缴费、报修验收、催缴、客服 Agent、角色权限、数据和容量八项 PRD 推荐方案。
 - [x] 创建完整 V1 PRD Draft v0.1.0，建立角色、场景、功能、规则、NFR、验收和 Blocking 编号。
 - [x] 确认并关闭 `BLK-PRD-001` 至 `BLK-PRD-008`，将结果传播到具体需求、业务规则和验收标准，V1 PRD 进入 Review v0.2.0。
-- [x] 创建 GitHub 私有仓库 `LiBin-2580/property-agent`，配置 SSH `origin`，并向 `zxh123456-source` 发出 `write` 协作邀请。
+- [x] 创建 GitHub 私有仓库 `LiBin-2580/property-agent`，配置 SSH `origin`；`zxh123456-source` 已接受邀请并获得 `write` 权限。
 - [x] 建立仓库级 `.gitignore` 并完成敏感文件扫描，未发现真实密钥、Token、私钥或本地 `.env`。
 
 ## 进行中
@@ -85,7 +85,7 @@ P001 里程碑 2“完成产品定义”进行中，`docs/02-v1-prd.md` 已关�
 ## 当前验证状态
 
 - Git：已初始化，`origin` 为 `git@github.com:LiBin-2580/property-agent.git`；首次基线提交用于初始化空仓库的 `main`，此后按协作规范通过分支和 PR 修改。
-- GitHub 协作：已向 `zxh123456-source` 发出 `write` 邀请，等待对方接受。
+- GitHub 协作：`zxh123456-source` 已接受邀请并获得 `write` 权限，可以按 `CONTRIBUTING.md` 使用分支和 PR 协作。
 - 文档结构：里程碑 1 治理基线已完成。
 - 项目级 Skill：校验通过。
 - Agent 治理规则：已加入外部成熟方案检索、评估、溯源和验证要求。
