@@ -35,6 +35,7 @@ related_documents:
 - 功能使用 `feature/<scope>-<description>` 分支。
 - 修复使用 `fix/<scope>-<description>` 分支。
 - 文档使用 `docs/<scope>-<description>` 分支。
+- Codex 桌面任务使用 `codex/<scope>-<description>` 分支，并保持一个分支只服务一个明确任务。
 - 所有代码改动通过 Pull Request 合并。
 - API、Migration、状态机、权限、Agent 和核心文档变更必须由另一名成员 Review。
 - Review 通过且全部必需检查通过后，允许 PR 作者自行合并。
