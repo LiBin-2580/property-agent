@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.0.0
+version: 1.0.1
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -278,7 +278,7 @@ related_documents:
 | AC-029 | TEST-BILL-005 | 集成测试：收款分配校验 |
 | AC-030 | TEST-COL-007 | 集成测试：1/7/15/30 天节点 |
 | AC-031 | TEST-SEC-010 | 集成测试：客服账单摘要字段 |
-| AC-032 | TEST-WO-005、TEST-AGENT-004 | 集成测试 + eval：L3 报修转人工 |
+| AC-032 | TEST-WO-005、TEST-AGENT-003 | 集成测试 + eval：L3 报修转人工 |
 | AC-033 | TEST-WO-006 | 集成测试：超时提醒与阈值调整 |
 | AC-034 | TEST-BILL-006 | 集成测试：收缴率口径 |
 | AC-035 | TEST-COL-008、TEST-SM-008 | 集成测试：争议暂停按房屋隔离 |
@@ -320,7 +320,7 @@ related_documents:
 | TEST-SEC-xxx | 安全与租户隔离 | TEST-SEC-001~012 |
 | TEST-REL-xxx | 可靠性与幂等 | TEST-REL-001~003 |
 | TEST-PERF-xxx | 性能与容量 | TEST-PERF-001、TEST-PERF-002 |
-| TEST-CON-xxx | 契约 | TEST-CON-001~004 |
+| TEST-CON-xxx | 契约 | TEST-CON-001~005 |
 | TEST-MIG-xxx | Migration | TEST-MIG-001~005 |
 | TEST-AGENT-xxx | Agent eval 用例组 | TEST-AGENT-001~005（对应 Agent Spec §12.1 七类用例组，可扩展） |
 | TEST-E2E-xxx | 端到端 | TEST-E2E-001~003 |
@@ -358,3 +358,4 @@ related_documents:
 
 - 2026-08-07：依据 Active PRD、Product Design、Domain Model、System Design、API Contract 与 AI Agent Spec 创建 Draft v0.1.0，建立 DoD、测试层级、状态机/权限/Migration/Agent eval/异常降级测试责任、AC/NFR 到 TEST 的映射、人工验收流程与测试编号体系，登记 `BLK-QS-001` 至 `BLK-QS-003`。
 - 2026-08-07：Claude Code 受李彬委托代曾旭辉完成独立 Review，未发现新增 Blocking；关闭 `BLK-QS-001`，本文档转为 `Active` v1.0.0。
+- 2026-08-07：Delivery Plan 独立 Review 发现两处一致性修正（bump v1.0.1）：§19 `AC-032` 的 eval 责任由 `TEST-AGENT-004`（承诺争议与催缴函草稿）更正为 `TEST-AGENT-003`（报修分类与派单决策，含全部 L3）；§21 契约测试索引由 `TEST-CON-001~004` 补齐为 `TEST-CON-001~005`（含 §8 已定义的 Agent 工具契约与人工专属负向）。

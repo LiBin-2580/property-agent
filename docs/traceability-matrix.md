@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.0.0
+version: 1.0.1
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -88,7 +88,7 @@ related_documents:
 | FR-WO-003 | BR-009、BR-010 | PAGE-WO-002、FLOW-004 | ENTITY-WO-003 | agentQueryContext | AGENT-002（分类与风险）；query-context | AC-009、AC-010 | TEST-AGENT-003 | Ready |
 | FR-WO-004 | BR-010、INV-012 | PAGE-WO-002、FLOW-004 | ENTITY-WO-001、STATE-WO-001 | getWorkOrder、listWorkOrders、cancelWorkOrder、rejectWorkOrder、submitOwnerFeedback | 不适用（状态机为系统行为） | AC-011、AC-012 | TEST-SM-004 | Ready |
 | FR-WO-005 | BR-010、INV-011 | PAGE-WO-002、FLOW-004 | ENTITY-WO-001、STATE-WO-001 | agentAutoAssign | AGENT-002（L1 自动派单）；auto-assign-work-order | AC-009 | TEST-WO-001、TEST-AGENT-003 | Ready |
-| FR-WO-006 | BR-010、BR-019 | PAGE-WO-002、FLOW-004 | ENTITY-WO-001、STATE-WO-001 | agentCreateWorkItem、agentRequestApproval | AGENT-002（L3 转人工 / L2 审批）；create-work-item、request-approval | AC-010、AC-032 | TEST-WO-002、TEST-WO-005、TEST-AGENT-004 | Ready |
+| FR-WO-006 | BR-010、BR-019 | PAGE-WO-002、FLOW-004 | ENTITY-WO-001、STATE-WO-001 | agentCreateWorkItem、agentRequestApproval | AGENT-002（L3 转人工 / L2 审批）；create-work-item、request-approval | AC-010、AC-032 | TEST-WO-002、TEST-WO-005、TEST-AGENT-003 | Ready |
 | FR-WO-007 | BR-003、BR-011 | PAGE-WO-003、FLOW-004 | ENTITY-WO-001、ENTITY-WO-002、STATE-WO-001 | acceptWorkOrder、rejectAssignment、addRepairProgress、completeWorkOrder、setExpectedCompletion | 不适用（维修人员人工操作） | AC-004、AC-011 | TEST-WO-003 | Ready |
 | FR-WO-008 | BR-011 | PAGE-WO-002、FLOW-004 | ENTITY-WO-001、STATE-WO-001 | inspectWorkOrder | 不适用（客服/经理人工验收） | AC-011 | TEST-WO-003、TEST-SM-004 | Ready |
 | FR-WO-009 | BR-012、INV-012 | PAGE-OWN-004、PAGE-WO-002 | ENTITY-WO-001、STATE-WO-001 | submitOwnerFeedback | 不适用（业主反馈） | AC-012 | TEST-WO-004 | Ready |
@@ -164,7 +164,7 @@ related_documents:
 | US-001 初始化物业组织与基础台账 | FR-ADM-001~010 | AC-001、AC-002 | TEST-IMP-001、TEST-IMP-002、TEST-IDN-001 |
 | US-002 业主登录与自助查询 | FR-ADM-006、FR-BILL-006/007、FR-OPS-005 | AC-005、AC-028 | TEST-SEC-005、TEST-SEC-009 |
 | US-003 业主消息与客服接管 | FR-CS-001~010 | AC-006、AC-007、AC-008、AC-031 | TEST-AGENT-001、TEST-AGENT-002、TEST-CS-001、TEST-SEC-010 |
-| US-004 报修工单闭环 | FR-WO-001~012 | AC-004、AC-009~012、AC-032、AC-033 | TEST-WO-001~006、TEST-SM-004、TEST-AGENT-003、TEST-AGENT-004 |
+| US-004 报修工单闭环 | FR-WO-001~012 | AC-004、AC-009~012、AC-032、AC-033 | TEST-WO-001~006、TEST-SM-004、TEST-AGENT-003 |
 | US-005 账单生成与查询 | FR-BILL-001~007、FR-BILL-014 | AC-013、AC-014、AC-034 | TEST-BILL-001、TEST-BILL-002、TEST-BILL-006 |
 | US-006 人工登记缴费与更正 | FR-BILL-008~010、FR-BILL-012/013 | AC-015、AC-016、AC-029 | TEST-BILL-003~005 |
 | US-007 欠费提醒、承诺和服务争议 | FR-COL-001~011 | AC-017~022、AC-030、AC-035 | TEST-COL-001~008、TEST-SM-007、TEST-SM-008 |
@@ -230,3 +230,4 @@ related_documents:
 
 - 2026-08-07：依据 Active PRD、Product Design、Domain Model、System Design、API Contract、AI Agent Spec 与 Quality Spec Draft 创建 Draft v0.1.0，建立 73 个 `FR`、10 个 `US`、14 个 `NFR` 的完整追踪，登记 `BLK-TM-001` 至 `BLK-TM-003`。
 - 2026-08-07：项目负责人确认 `BLK-TM-002` 采用人工验收覆盖；Claude Code 受李彬委托代曾旭辉完成独立 Review，未发现新增 Blocking；关闭 `BLK-TM-001` 与 `BLK-TM-003`，87 行状态更新为 `Ready`，本文档转为 `Active` v1.0.0。
+- 2026-08-07：Delivery Plan 独立 Review 发现两处 eval 责任错配（bump v1.0.1）：`FR-WO-006` 行与 `US-004` 行的 `TEST-AGENT-004` 更正/移除，L3 报修判定责任统一为 `TEST-AGENT-003`，与 Quality Spec §19 `AC-032` 同步修正。

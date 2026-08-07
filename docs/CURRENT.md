@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.21.0
+version: 1.23.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -14,7 +14,9 @@ source_of_truth_for:
   - 活跃执行计划
 related_documents:
   - docs/00-index.md
+  - docs/09-delivery-plan.md
   - docs/plans/active/P001-full-project-documentation-system.md
+  - docs/plans/active/P002-m1-engineering-foundation.md
   - docs/decisions/ADR-001-multitenant-foundation.md
   - docs/decisions/ADR-002-agent-risk-levels.md
   - docs/decisions/ADR-003-langgraph-agent-runtime.md
@@ -38,7 +40,7 @@ related_documents:
 
 ## 当前里程碑
 
-P001 里程碑 3”产品设计与领域设计”、里程碑 4”系统与接口设计”、里程碑 5”Agent 规格”、里程碑 6”质量体系与需求追踪”均已完成。项目负责人已确认多 Agent Runtime、运行时基线、无 Redis、多端 Web、前后端技术栈、MyBatis-Plus、PostgreSQL 与租户隔离、Outbox + 幂等内部 HTTP，以及部署、文件、安全和恢复基线。`docs/05-system-design.md`、`docs/07-ai-agent-spec.md`、`docs/06-api-contract.yaml`、`docs/08-quality-spec.md`、`docs/traceability-matrix.md` 均已完成独立 Review 并转为 Active v1.0.0；当前进入里程碑 7（Delivery Plan 与编码就绪评审），核心编码仍未开放。
+P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 `docs/09-delivery-plan.md` 全部 Active。2026-08-07 完成里程碑 7：创建 `docs/09-delivery-plan.md`（M1—M9 纵向业务增量拆分，含业务目标、前置依赖、范围、负责人、影响文件、API、Migration、交付物、自动检查、人工验收、回归范围与完成定义），项目负责人确认拆分、按业务纵向链路分工与 4 周排期，独立 Review 无 Blocking（修正 7 处一致性级问题并同步 Quality Spec/矩阵两处源头编号）；执行编码就绪评审（稳定文档全部 Active、链接与编号唯一、追踪矩阵 87 行 Ready、页面/状态机/API/Agent 权限一致、无未关闭阻塞级问题），创建首个实现 ExecPlan `P002-m1-engineering-foundation.md`（M1 工程底座，含代码初始化门禁）。当前进入 M1 实施阶段，核心编码以 P002 为入口开始。
 
 ## 当前负责人
 
@@ -83,25 +85,33 @@ P001 里程碑 3”产品设计与领域设计”、里程碑 4”系统与接�
 - [x] 创建 `docs/traceability-matrix.md` Draft v0.1.0：73 个 `FR` 全部映射到 `BR`、`PAGE/FLOW`、`ENTITY/STATE`、`API`、`AGENT`、`AC`、`TEST`，并覆盖 10 个 `US` 与 14 个 `NFR`；全部“不适用”显式声明；登记 `BLK-TM-001` 至 `BLK-TM-003`（其中 `BLK-TM-002` 涉及三个无独立 AC 的 FR 处理方式，需项目负责人确认）。
 - [x] 项目负责人确认 `BLK-TM-002`（2026-08-07）：`FR-WO-010`、`FR-OPS-004`、`FR-OPS-006` 采用人工验收与端到端抽查覆盖，不补充独立 AC。
 - [x] Claude Code 受李彬委托代曾旭辉完成 Quality Spec 与 Traceability Matrix 独立 Review，未发现新增 Blocking；关闭 `BLK-QS-001`、`BLK-TM-001`、`BLK-TM-003`，矩阵 87 行状态更新为 `Ready`，两份文档转为 Active v1.0.0；里程碑 6 完成。
+- [x] 创建 `docs/09-delivery-plan.md` Draft v0.1.0：把完整 V1 拆分为 M1—M9 纵向业务增量里程碑（工程底座、7 个业务增量、交付收尾），每里程碑含业务目标、前置依赖、范围、负责人、影响文件、API、Migration、交付物、自动检查、人工验收、回归范围与完成定义；登记 `BLK-DEL-001` 至 `BLK-DEL-003`。
+- [x] 项目负责人确认（2026-08-07）：里程碑拆分、按业务纵向链路分工（李彬：基础与账单+催缴链路及 Agent 底座；曾旭辉：客服+报修链路）与 4 周排期；关闭 `BLK-DEL-002`，Delivery Plan 推进到 Review v0.2.0。
+- [x] 完成 Delivery Plan 独立 Review（opencode 受李彬委托代曾旭辉执行）：73 FR/35 AC/10 US 全覆盖、状态机归属正确、API tag 与 TEST 编号引用有效、无 Blocking；修正 7 处一致性级问题，并同步修正 Quality Spec §19/§21 与 Traceability Matrix 两处源头编号（v1.0.1）；关闭 `BLK-DEL-001`，`docs/09-delivery-plan.md` 转为 Active v1.0.0。
+- [x] 完成编码就绪评审（P001 里程碑 7）：稳定文档全部 Active、文档链接与编号唯一、追踪矩阵 87 行 `Ready`、页面/状态机/API/Agent 权限一致、无未关闭的阻塞级问题；仅剩实现门禁（`BLK-QS-002/003`、`BLK-DEL-003`）由 M1/P002 关闭。
+- [x] 创建首个实现 ExecPlan `docs/plans/active/P002-m1-engineering-foundation.md`（M1 工程底座）：目录骨架、Docker Compose、Flyway 基线与 RLS 框架、三服务骨架、统一验证命令、CI、浏览器兼容性与性能基准冻结、serviceAuth 与 Model Gateway 最小验证；P002-M1-1 至 P002-M1-6 六个步骤。
 
 ## 进行中
 
-（无）
+- 里程碑 7 已完成，进入 Delivery Plan M1（工程底座）实施：按 `docs/plans/active/P002-m1-engineering-foundation.md` 执行 P002-M1-1 至 P002-M1-6。
 
 ## 下一步
 
-1. 启动里程碑 7：编写 `docs/09-delivery-plan.md`（把完整 V1 拆分为可独立验收的纵向业务增量里程碑），随后执行编码就绪评审（P001 里程碑 7 验收条件）。
+1. 按 P002 执行 M1 工程底座（仓库骨架、Docker Compose、Java 后端与 Flyway 基线、Web 前端与生成 Client、Agent Runtime 与 serviceAuth、统一验证命令与 CI、冻结记录与验收）。
+2. M1 验收通过后启动 M2（身份与基础台账），为 M2 创建独立 ExecPlan。
+3. 按 Delivery Plan 第 6.2 节并行安排推进后续里程碑（M3/M4 与 M6 并行窗口）。
 
 ## 当前阻塞
 
-- Delivery Plan 尚未创建；编码就绪评审与首个实现 ExecPlan 尚未执行，当前不得开始核心编码。
-- `BLK-QS-002`、`BLK-QS-003`（实现门禁）：浏览器兼容性冻结版本与性能测试基准在代码初始化时确认。
+- `BLK-QS-002`、`BLK-QS-003`（实现门禁）：浏览器兼容性冻结版本与性能测试基准在 M1（P002-M1-6）确认并关闭。
+- `BLK-DEL-003`（实现门禁）：M2 起的具体 Migration 表名与字段在对应 ExecPlan 中按 System Design/API Contract 细化。
+- 精确依赖、锁文件、真实 PostgreSQL 集成、MiMo 联调属于 M1 实现门禁，随 P002 落地。
 - 无可靠来源的行业数字已排除出项目事实；效率和收益数字仅作为试点假设，不进入 V1 硬性验收。
-- 精确依赖、锁文件、真实 PostgreSQL 集成、MiMo 联调和统一验证命令属于后续实现门禁，不再作为 System Design 架构决策；仍须在代码初始化和对应功能实现前完成。
 
 ## 活跃计划
 
-- `docs/plans/active/P001-full-project-documentation-system.md`
+- `docs/plans/active/P001-full-project-documentation-system.md`（里程碑 7 已完成，待 M1 实施后归档）
+- `docs/plans/active/P002-m1-engineering-foundation.md`（当前执行）
 
 ## 当前验证状态
 
@@ -119,11 +129,13 @@ P001 里程碑 3”产品设计与领域设计”、里程碑 4”系统与接�
 - System Design：已通过独立 Review（opencode 受李彬委托代曾旭辉执行）并转为 Active v1.0.0；`BLK-SYS-001` 至 `BLK-SYS-009` 已全部关闭，ADR-003 至 ADR-012 已记录架构决策。
 - API Contract：`docs/06-api-contract.yaml` Active v1.0.0，覆盖 123 个路径、140 个操作与内部 Agent 工具/Runtime 契约，73 个 FR 全部显式引用，OpenAPI 3.1 规范校验通过；`BLK-API-001` 至 `BLK-API-003` 已全部关闭，展示级假设 API-ASM-001~005 已确认，已完成独立 Review（opencode 受李彬委托代曾旭辉执行）。
 - AI Agent Spec：`docs/07-ai-agent-spec.md` Active v1.0.0，覆盖三个 Subgraph 规格、工具权限总表、固定 eval 与版本管理；`BLK-AGT-001` 至 `BLK-AGT-005` 已全部关闭，已完成独立 Review（opencode 受李彬委托代曾旭辉执行）。
-- Quality Spec：`docs/08-quality-spec.md` Active v1.0.0，DoD、测试层级、门禁、AC/NFR 到 TEST 映射与人工验收已建立，`BLK-QS-001` 已关闭，`BLK-QS-002/003` 为实现门禁。
-- Traceability Matrix：`docs/traceability-matrix.md` Active v1.0.0，73 个 FR 双向追踪完整，87 行状态全部为 `Ready`，`BLK-TM-001` 至 `BLK-TM-003` 已全部关闭。
+- Quality Spec：`docs/08-quality-spec.md` Active v1.0.1，DoD、测试层级、门禁、AC/NFR 到 TEST 映射与人工验收已建立，`BLK-QS-001` 已关闭，`BLK-QS-002/003` 为实现门禁；v1.0.1 修正 AC-032 eval 责任与 TEST-CON 索引。
+- Traceability Matrix：`docs/traceability-matrix.md` Active v1.0.1，73 个 FR 双向追踪完整，87 行状态全部为 `Ready`，`BLK-TM-001` 至 `BLK-TM-003` 已全部关闭；v1.0.1 修正两处 eval 责任编号。
 - Agent 决策记录：`ADR-013` 已创建并激活（内部服务间认证 HMAC 签名方案）。
 - Agent 风险治理：`ADR-002` 已生效，`AGENTS.md`、`README.md` 和 Project Context 已统一为 L1/L2/L3 混合模式。
-- 产品代码检查：尚无产品代码，不适用。
+- Delivery Plan：`docs/09-delivery-plan.md` Active v1.0.0，M1—M9 纵向业务增量拆分完成，73 个 FR 全部落入 M2—M8，依赖链与并行窗口已确认，`BLK-DEL-001/002` 已关闭，`BLK-DEL-003` 为实现门禁。
+- 编码就绪评审：已完成（P001 里程碑 7），全部稳定文档 Active、无未关闭阻塞级问题、追踪矩阵 `Ready`；首个实现 ExecPlan（P002，M1 工程底座）已创建并可独立执行。里程碑 7 全部文档变更经 Claude Code 第二次独立 Review，结论通过、无 Blocking、无一致性级问题，P002 可开始执行。
+- 产品代码检查：尚无产品代码，M1 开始实施。
 
 ## 接手提示
 
