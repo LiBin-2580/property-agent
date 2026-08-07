@@ -1,0 +1,181 @@
+---
+title: M1 工程底座与验证基线落地计划
+plan_id: P002
+status: Active
+version: 0.1.0
+owner: 李彬
+reviewers:
+  - 曾旭辉
+created_at: 2026-08-07
+last_updated: 2026-08-07
+scope:
+  - 按 System Design 建立 monorepo 工程骨架
+  - Docker Compose 本地环境（PostgreSQL 18.x、对象存储、Nginx）
+  - Flyway 基线 Migration、数据库角色与 RLS 基础框架
+  - 三服务（Web/API/Agent Runtime）最小可启动骨架
+  - 统一验证命令、CI 流水线、浏览器兼容性与性能基准冻结
+  - serviceAuth（HMAC）与 Model Gateway 最小连通验证
+out_of_scope:
+  - 任何业务实体、业务 API、业务页面的实现
+  - 身份、台账、客服、工单、账单、催缴等业务功能
+  - 具体业务 Migration 表结构
+governing_document: docs/09-delivery-plan.md（M1 里程碑）
+---
+
+# M1 工程底座与验证基线落地计划
+
+## 1. 目标与最终结果
+
+本计划执行 Delivery Plan 的 M1 里程碑（代码初始化），把当前"只有文档、没有代码"的工作区推进到"三服务可启动、数据库可迁移、验证命令统一、CI 绿色"的工程底座状态，关闭代码初始化门禁（`BLK-QS-002`、`BLK-QS-003`、`BLK-DEL-003` 的 M1 部分）。
+
+完成后应当达到以下可观察结果：
+
+1. `infra/compose` 一条命令启动 PostgreSQL 18.x（`property_app` 业务库 + `agent_runtime` Checkpoint 库）、S3-compatible 对象存储与 Nginx。
+2. `apps/server`（Spring Boot 4.1.x）与 `agent-runtime`（Python 3.13.14 FastAPI）通过健康检查；`apps/web`（Vue 3 + TypeScript）可本地启动并访问登录占位页。
+3. Flyway 空库升级成功：Tenant/Community 种子、数据库角色（`application_role`/`migration_role`/`agent_role`）、`FORCE RLS` 基础 Policy 生效。
+4. 统一验证命令可一键执行静态检查与构建（前端类型检查、Java 编译与 Modulith 结构验证、Python 静态检查、OpenAPI 规范校验）。
+5. CI 流水线首个绿色构建；浏览器兼容性冻结版本与性能测试基准记录在案（关闭 `BLK-QS-002`、`BLK-QS-003`）。
+6. `serviceAuth`（HMAC，ADR-013）签名/验签通过最小契约测试；Model Gateway 对 MiMo 完成最小连通验证（可用 mock 网关占位）。
+
+## 2. 当前工作区状态
+
+工作区仅包含文档体系（`docs/` 下全部 Active 文档）与治理文件，无任何产品代码目录。Git 当前分支为 `docs/delivery-plan-coding-readiness`。技术栈已由 ADR-004、ADR-006、ADR-007、ADR-009、ADR-011、ADR-012、ADR-013 确认；精确 patch 版本、锁文件与统一验证命令在本计划落地。
+
+## 3. 工作范围和明确不包含内容
+
+### 3.1 包含
+
+- 目录骨架（System Design §3.1）：`apps/web/{admin,repair,owner,shared}`、`apps/server`、`agent-runtime/{orchestrator,agents,model_gateway,tool_client,checkpoints}`、`packages/api-client`、`infra/{compose,nginx}`。
+- `infra/compose`：PostgreSQL 18.x、MinIO（或等价 S3-compatible 模拟）、Nginx 配置（同源反代、TLS 占位）。
+- `apps/server`：Spring Boot + Maven Wrapper、Spring Modulith 模块骨架（模块注册与结构验证）、MyBatis-Plus 与 Flyway 集成、Spring Session JDBC、Argon2id 依赖、CSRF 与安全配置骨架、健康检查与 RFC 9457 Problem Details 错误处理骨架。
+- Flyway 基线：角色创建与授权、Tenant/Community 种子、RLS 基础 Policy（`FORCE RLS`、`application_role` 无 `BYPASSRLS`）。
+- `apps/web`：Vue 3 + TypeScript + Vite、Vue Router、Pinia、Element Plus、OpenAPI 生成 Client（`packages/api-client`）接入、三端路由分区骨架与登录占位页。
+- `agent-runtime`：FastAPI 骨架、服务间认证（`X-Service-Id + X-Timestamp + X-Nonce + X-Body-Hash + HMAC-SHA256`，ADR-013）签名/验签中间件、Model Gateway 最小客户端（超时/重试框架，可用 mock 网关）、LangGraph 依赖引入与空图骨架。
+- 统一验证命令：跨平台单一入口，覆盖 Quality Spec §5 全部静态检查与构建项；README 安装运行节同步。
+- CI：GitHub Actions 流水线（静态检查 → 构建 → OpenAPI 校验 → 依赖与密钥扫描）。
+- 冻结记录：浏览器兼容性版本（`NFR-UX-003`）与性能测试工具/数据集基准（`TEST-PERF-001/002`），写入 Quality Spec 或 README 指定位置。
+- 契约测试最小集：`TEST-CON-001`（OpenAPI 规范校验）、`TEST-CON-004`（serviceAuth）、`TEST-MIG-001`（空库升级）。
+
+### 3.2 明确不包含
+
+- 任何业务实体、业务表、业务 API、业务页面与业务流程。
+- 真实 MiMo 业务联调（仅最小连通验证；业务级联调属于 M4）。
+- 性能测试执行（仅工具与基准冻结；执行属于 M9）。
+- Excel 导入、对话、工单、账单、催缴等任何业务逻辑。
+
+## 4. 关键约束和权威事实来源
+
+- 技术栈与运行时：ADR-004、ADR-006、ADR-007、ADR-009、ADR-011；精确 patch 在本计划执行时冻结并记录。
+- 数据库与租户隔离：ADR-009（PG 18、共享 Schema、`FORCE RLS`）、ADR-005（无 Redis）。
+- 服务通信：ADR-010（Outbox、at-least-once、幂等内部 HTTP，本计划只搭骨架）、ADR-013（HMAC serviceAuth）。
+- 部署与安全基线：ADR-012（单机 Docker Compose、服务端 Session、文件上限、RPO/RTO）。
+- 质量与验证：`docs/08-quality-spec.md` §5（构建与静态检查）、§7（集成测试）、§11（Migration 测试）、`docs/09-delivery-plan.md` M1 节。
+- 统一验证命令：以 Quality Spec §5 与 System Design §17 为验收依据，不虚构与最终技术栈不符的命令。
+
+## 5. 目标目录或受影响文件
+
+- 新增：`apps/**`、`agent-runtime/**`、`packages/api-client/**`、`infra/**`、`.github/workflows/**`、锁文件（`package-lock.json`、`pom.xml` 相关、`requirements.txt`/`pyproject.toml` 相关）。
+- 修改：`README.md`（安装运行节）、`.env.example`（补齐）、`docs/08-quality-spec.md`（冻结版本/基准记录）、`docs/CURRENT.md`、`docs/00-index.md`（如需）。
+- 不修改：任何 Active 业务文档的业务事实。
+
+## 6. 里程碑与实施顺序
+
+### P002-M1-1 仓库骨架与本地环境
+
+1. 建立第 3.1 节目录结构与各服务初始化文件（`.gitignore` 已有，补充各子目录规则）。
+2. 编写 `infra/compose`：PostgreSQL 18.x 双库、MinIO、Nginx；提供一键启动脚本与健康检查。
+3. 验证：`docker compose up` 后两库可达，健康检查通过。
+
+### P002-M1-2 Java 后端骨架与数据库基线
+
+1. 初始化 `apps/server`：Spring Boot 4.1.x、Maven Wrapper、Spring Modulith 注册与结构验证、MyBatis-Plus、Flyway、Spring Session JDBC、Argon2id、CSRF、安全配置骨架、Problem Details 错误处理。
+2. Flyway 基线 Migration：角色（`application_role`/`migration_role`/`agent_role`）、授权、Tenant/Community 种子、RLS Policy（`FORCE RLS`、`application_role` 无 `BYPASSRLS`）。
+3. 健康检查端点与内部服务认证验证端点骨架。
+4. 验证：空库 Flyway 升级成功（`TEST-MIG-001`）；`application_role` 连接无法绕过 RLS；Modulith 结构验证通过。
+
+### P002-M1-3 Web 前端骨架与生成 Client
+
+1. 初始化 `apps/web`：Vue 3 + TypeScript + Vite、Vue Router 三端路由分区（admin/repair/owner）、Pinia、Element Plus、ESLint 与 `vue-tsc` 严格类型配置。
+2. `packages/api-client`：OpenAPI 生成 Client（基于 `docs/06-api-contract.yaml`）与生成脚本；生成结果纳入 CI 差异检查。
+3. 登录占位页与三端布局骨架。
+4. 验证：`vue-tsc` 与 ESLint 通过；生成 Client 与契约无差异（`TEST-CON-002`）。
+
+### P002-M1-4 Agent Runtime 骨架与 serviceAuth
+
+1. 初始化 `agent-runtime`：Python 3.13.14、FastAPI、ruff/mypy 配置、LangGraph 依赖引入与空图骨架、Model Gateway 最小客户端（超时/重试框架，mock 网关优先）。
+2. `serviceAuth` 中间件：HMAC 签名/验签、时间窗口（±5 分钟）、Nonce 去重（最小实现）、失败统一 401。
+3. 验证：`serviceAuth` 最小契约测试通过（`TEST-CON-004`）；mock 网关连通；健康检查通过。
+
+### P002-M1-5 统一验证命令与 CI
+
+1. 统一验证命令：跨平台单一入口，覆盖前端类型检查、Java 编译与测试、Modulith 结构验证、Python 静态检查、OpenAPI 规范校验（`TEST-CON-001`）、依赖漏洞与密钥扫描；写入 README。
+2. CI：GitHub Actions 流水线按 Quality Spec §18 顺序编排，任一阻塞失败阻止合并。
+3. 验证：本地执行统一验证命令全部通过；CI 首个构建绿色。
+
+### P002-M1-6 冻结记录与里程碑验收
+
+1. 冻结并记录浏览器兼容性版本（`NFR-UX-003`，关闭 `BLK-QS-002`）。
+2. 冻结并记录性能测试工具与数据集基准（`TEST-PERF-001/002`，关闭 `BLK-QS-003`）。
+3. MiMo 最小连通验证记录（真实密钥或 mock 网关，注明验证级别）。
+4. 按 Delivery Plan M1 完成定义与人工验收清单执行验收；更新 `docs/CURRENT.md`、P001/P002 进度与 `CHANGELOG.md`。
+
+## 7. 编码或实施就绪门禁
+
+本里程碑开始前：
+
+1. `docs/09-delivery-plan.md` 已转 `Active`（已完成）。
+2. 编码就绪评审通过（P001 里程碑 7，已完成：无未关闭 Blocking，仅剩实现门禁）。
+3. 本 ExecPlan 经项目负责人确认。
+
+每步完成必须满足 Quality Spec §5 对应静态检查与构建门禁；涉及 Migration 的步骤必须通过空库升级测试（`TEST-MIG-001`）；涉及契约的步骤必须通过 OpenAPI 校验（`TEST-CON-001`）。
+
+## 8. 变更传播规则
+
+- 技术栈、目录或验证命令与 Active 文档冲突时：停止并请求项目负责人决策，按 P001 §8 传播，先更新 System Design/ADR 再继续。
+- 冻结的浏览器版本与性能基准：记录到 `docs/08-quality-spec.md` 对应位置并更新版本与修订记录。
+- 本计划范围调整：经项目负责人确认后修订本文件并更新 `docs/CURRENT.md`。
+
+## 9. 验证和人工验收方案
+
+- 自动：统一验证命令一键执行（Quality Spec §5 全项）；`TEST-MIG-001`、`TEST-CON-001/002/004`；CI 绿色。
+- 人工（Delivery Plan M1 人工验收）：
+  1. 两名成员各自从零按 README 启动 local 环境成功；
+  2. 浏览器打开 Web 骨架页，确认 Nginx 同源代理与登录占位页可访问；
+  3. 查看 Flyway 迁移历史与 RLS Policy 生效（数据库侧检查）；
+  4. Agent Runtime 健康检查与 serviceAuth 验签演示。
+
+## 10. 风险与恢复方式
+
+| 风险 | 影响 | 应对 |
+|---|---|---|
+| Spring Boot 4.1.x 与 MyBatis-Plus 3.5.x 精确兼容组合未验证 | 后端骨架失败 | Maven 依赖解析与最小编译 Spike 先行；失败则记录组合问题并请求决策（不擅自更换技术栈） |
+| Windows 本地 Docker 环境差异 | compose 启动失败 | 提供启动前置检查脚本；以 Docker Compose 为唯一标准环境，本地差异记录到发现与意外 |
+| 前端生成 Client 与契约体积大 | 构建缓慢 | 生成脚本按 tag 分区或按需生成；纳入 CI 差异检查 |
+| MiMo 真实密钥不可用 | 连通验证受阻 | mock 网关先行（Quality Spec 假设 1），真实密钥验证延后到 M4，不阻塞本里程碑 |
+| 统一验证命令跨平台差异 | 命令不可复现 | 以 PowerShell/批处理与 Bash 双入口或容器内执行方式保证一致性，写入 README |
+
+## 11. 进度
+
+- [ ] 2026-08-07：创建本 ExecPlan（P002-M1）。
+- [ ] P002-M1-1：仓库骨架与本地环境。
+- [ ] P002-M1-2：Java 后端骨架与数据库基线。
+- [ ] P002-M1-3：Web 前端骨架与生成 Client。
+- [ ] P002-M1-4：Agent Runtime 骨架与 serviceAuth。
+- [ ] P002-M1-5：统一验证命令与 CI。
+- [ ] P002-M1-6：冻结记录与里程碑验收。
+
+## 12. 发现与意外
+
+（待执行时记录）
+
+## 13. 决策日志
+
+（待执行时记录；影响架构的决策必须创建正式 Decision）
+
+## 14. 结果与复盘
+
+（待执行时记录）
+
+## 15. 修订记录
+
+- 2026-08-07：创建初版计划，作为 Delivery Plan M1 里程碑的实施 ExecPlan（P002）。

@@ -1,7 +1,7 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.18.0
+version: 1.19.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -54,7 +54,7 @@ related_documents:
 | `docs/06-api-contract.yaml` | HTTP API 字段和协议 | Active | 李彬 |
 | `docs/07-ai-agent-spec.md` | Agent 行为、工具权限、降级和评测 | Active | 李彬 |
 | `docs/08-quality-spec.md` | 测试、质量门禁和验收方法 | Active | 李彬 |
-| `docs/09-delivery-plan.md` | 完整 V1 里程碑和交付顺序 | Not Created | 李彬 |
+| `docs/09-delivery-plan.md` | 完整 V1 里程碑和交付顺序 | Active | 李彬 |
 | `docs/traceability-matrix.md` | 需求到设计、API、验收和测试的映射 | Active | 李彬 |
 
 ## 过程文档
@@ -69,6 +69,7 @@ related_documents:
 ## 当前活跃计划
 
 - `docs/plans/active/P001-full-project-documentation-system.md`
+- `docs/plans/active/P002-m1-engineering-foundation.md`
 
 ## 当前关键决策
 

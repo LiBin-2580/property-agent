@@ -2,7 +2,7 @@
 title: 完整项目文档驱动体系落地计划
 plan_id: P001
 status: Active
-version: 1.19.0
+version: 1.21.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -418,8 +418,14 @@ Traceability Matrix 必须把每个 `FR` 映射到相关 `BR`、`PAGE/FLOW`、`E
 - [x] 2026-08-07：创建 `docs/traceability-matrix.md` Draft v0.1.0：73 个 `FR` 全部映射 `BR`、`PAGE/FLOW`、`ENTITY/STATE`、`API`、`AGENT`、`AC`、`TEST`，覆盖 10 个 `US` 与 14 个 `NFR`，全部“不适用”显式声明；登记 `BLK-TM-001` 至 `BLK-TM-003`。
 - [x] 2026-08-07：项目负责人确认 `BLK-TM-002`（三个无独立 AC 的 FR 采用人工验收与端到端抽查覆盖）；Claude Code 受李彬委托代曾旭辉完成 Quality Spec 与 Traceability Matrix 独立 Review，未发现新增 Blocking；关闭 `BLK-QS-001`、`BLK-TM-001`、`BLK-TM-003`，矩阵 87 行状态更新为 `Ready`，两份文档转为 Active v1.0.0。
 - [x] 完成里程碑 6：质量体系与需求追踪。
-- [ ] 完成里程碑 7：交付计划和编码就绪评审。
-- [ ] 为第一个产品实现里程碑创建独立 ExecPlan。
+- [x] 2026-08-07：创建 `docs/09-delivery-plan.md` Draft v0.1.0（M1—M9 纵向业务增量拆分，含业务目标、前置依赖、范围、负责人、影响文件、API、Migration、交付物、自动检查、人工验收、回归范围与完成定义），登记 `BLK-DEL-001` 至 `BLK-DEL-003`。
+- [x] 2026-08-07：项目负责人确认里程碑拆分、按业务纵向链路分工（李彬：基础与账单+催缴链路及 Agent 底座；曾旭辉：客服+报修链路）与 4 周排期，关闭 `BLK-DEL-002`；Delivery Plan 推进到 Review v0.2.0。
+- [x] 2026-08-07：opencode 受李彬委托代曾旭辉完成 Delivery Plan 独立 Review：73 FR/35 AC/10 US 全覆盖、状态机归属正确、API tag 与 TEST 编号引用有效、无 Blocking；修正 7 处一致性级问题并同步修正 Quality Spec §19/§21 与 Traceability Matrix 两处源头编号（两份文档 bump v1.0.1）；关闭 `BLK-DEL-001`，`docs/09-delivery-plan.md` 转为 Active v1.0.0。
+- [x] 2026-08-07：完成编码就绪评审（里程碑 7 步骤 1—5）：全部稳定文档 Active 且 Review 记录完整、文档链接与编号唯一、追踪矩阵 87 行 `Ready`、页面/状态机/API/Agent 权限一致、无未关闭的阻塞级问题（仅剩实现门禁 `BLK-QS-002/003`、`BLK-DEL-003`）。
+- [x] 2026-08-07：创建首个实现 ExecPlan `P002-m1-engineering-foundation.md`（M1 工程底座，P002-M1-1 至 P002-M1-6），更新 `docs/CURRENT.md` 与 `docs/00-index.md`。
+- [x] 2026-08-07：Claude Code 独立 Review 里程碑 7 全部文档变更（Delivery Plan v1.0.0、Quality Spec/矩阵 v1.0.1、CURRENT v1.22.0、00-index v1.19.0、P001 v1.20.0、P002）：73 FR/35 AC/10 US 全覆盖、九个状态机归属正确、TEST 编号引用有效、v1.0.1 修正彻底、进度表述一致、元数据合规、无未传播变更；结论为通过，无 Blocking、无一致性级问题。
+- [x] 完成里程碑 7：交付计划和编码就绪评审。
+- [x] 为第一个产品实现里程碑创建独立 ExecPlan（P002，M1 工程底座）。
 
 ## 12. 发现与意外
 
@@ -453,6 +459,10 @@ Traceability Matrix 必须把每个 `FR` 映射到相关 `BR`、`PAGE/FLOW`、`E
   影响：System Design 固定 Model Gateway、结构化输出校验和人工降级边界；真实密钥联调保留为 Agent 实现门禁，不再阻塞架构文档激活。
 - 发现：API Contract 编写时确认服务间认证（Header/签名格式、时间窗口、重放防护）与催缴函草稿资源形态属于 Agent Spec 与契约交叉区域，已登记为 `BLK-API-002` 与 `BLK-API-003`，不自行冻结。
   影响：契约 Draft 已通过规范校验，但转 Active 前需项目负责人 Review 与 Agent Spec 交叉校准。
+- 发现：Delivery Plan 独立 Review 时发现 `TEST-AGENT-004`（承诺争议与催缴函草稿）被误引到报修链路（Quality Spec §19 AC-032、矩阵 FR-WO-006/US-004 行），而财务追缴里程碑漏引；同时 Quality Spec §21 契约测试索引遗漏 `TEST-CON-005`。
+  影响：已同步修正 Quality Spec 与 Traceability Matrix（bump v1.0.1），Delivery Plan M5/M7 的 eval 引用一并纠正；后续任何文档引用 TEST 编号必须以 Quality Spec §21 为唯一来源复核。
+- 发现：交付计划负责人分工初稿建议按模块拆分，项目负责人反馈后改为按业务纵向链路分工（曾旭辉：客服+报修；李彬：基础+账单+催缴+Agent 底座），更符合 CONTRIBUTING.md 纵向模块原则。
+  影响：M3—M5 归属曾旭辉，M2/M6/M7 与 Agent 底座归属李彬；并行窗口（M6∥M3—M5）保持不变。
 - 发现：Agent Spec 编写时确认催缴函草稿可承载于 CollectionTask 的 DAY_30 提醒记录（ReminderStatus 新增 `DRAFT_LETTER`），无需新增领域实体或公开端点；服务间认证采用 `X-Service-Id + X-Timestamp + X-Nonce + HMAC-SHA256` 推荐方案（±5 分钟窗口、Nonce 去重、双密钥轮换）。
   影响：契约已同步补充枚举并重新通过校验；两项方案均登记为 `BLK-AGT-002`、`BLK-AGT-003` 等待项目负责人确认，确认前不冻结。
 - 发现：2026-08-07 项目负责人确认 `BLK-AGT-002` 至 `BLK-AGT-005` 全部四项方案；HMAC 服务间认证形成 `ADR-013`，催缴函草稿承载与指标基线冻结进契约与 Agent Spec。
@@ -545,6 +555,8 @@ Traceability Matrix 必须把每个 `FR` 映射到相关 `BR`、`PAGE/FLOW`、`E
 
 项目仍处于"未达到核心编码就绪"状态。Project Context、V1 PRD、Product Design、Domain Model、System Design、API Contract、AI Agent Spec、Quality Spec 与 Traceability Matrix 均已完成独立 Review 并转为 Active v1.0.0；里程碑 4 至里程碑 6 均已完成，下一步进入里程碑 7（Delivery Plan 与编码就绪评审）。
 
+里程碑 7 已完成：Delivery Plan 转 Active v1.0.0（M1—M9 纵向业务增量），编码就绪评审通过（无未关闭阻塞级问题），首个实现 ExecPlan P002（M1 工程底座）已创建。本 P001 计划的功能性目标（完整 V1 文档驱动体系 + 编码就绪）已经达成；后续 P001 仅维护进度与复盘，产品实施由 P002 及后续 ExecPlan 驱动，P001 在 M1 验收后可归档。
+
 ## 15. 修订记录
 
 - 2026-08-04：创建初版计划。根据已确认方向，采用完整 V1 文档驱动体系，加入追踪矩阵、状态管理和编码就绪门禁。
@@ -584,3 +596,8 @@ Traceability Matrix 必须把每个 `FR` 映射到相关 `BR`、`PAGE/FLOW`、`E
 - 2026-08-07：opencode 受李彬委托代曾旭辉完成 API Contract 独立 Review，逐项校准 Active PRD、Domain Model、System Design、Agent Spec、ADR-002/003/013，确认权限、状态机、幂等、serviceAuth 全部一致，展示级假设 API-ASM-001~005 已确认；关闭 BLK-API-001，docs/06-api-contract.yaml 转为 Active v1.0.0；里程碑 4 完成。
 - 2026-08-07：创建 Quality Spec Draft v0.1.0（DoD、测试层级、门禁、AC/NFR 到 TEST 映射、人工验收与 TEST 编号体系，登记 BLK-QS-001~003）与 Traceability Matrix Draft v0.1.0（73 个 FR 双向追踪，登记 BLK-TM-001~003），进入里程碑 6 Review 阶段。
 - 2026-08-07：项目负责人确认 BLK-TM-002（人工验收覆盖）；Claude Code 受李彬委托代曾旭辉完成独立 Review，未发现新增 Blocking；关闭 BLK-QS-001、BLK-TM-001、BLK-TM-003，Quality Spec 与 Traceability Matrix 转为 Active v1.0.0，里程碑 6 完成。
+- 2026-08-07：创建 Delivery Plan Draft v0.1.0（M1—M9 纵向业务增量拆分），登记 BLK-DEL-001 至 BLK-DEL-003。
+- 2026-08-07：项目负责人确认里程碑拆分、按业务纵向链路分工与 4 周排期，关闭 BLK-DEL-002，Delivery Plan 推进到 Review v0.2.0。
+- 2026-08-07：opencode 受李彬委托代曾旭辉完成 Delivery Plan 独立 Review，无 Blocking；修正 7 处一致性级问题，同步修正 Quality Spec/矩阵源头编号（v1.0.1），关闭 BLK-DEL-001，Delivery Plan 转为 Active v1.0.0。
+- 2026-08-07：完成编码就绪评审与 P002（M1 工程底座）ExecPlan 创建，里程碑 7 完成，进入 M1 实施阶段。
+- 2026-08-07：Claude Code 独立 Review 里程碑 7 全部文档变更，结论通过（无 Blocking、无一致性级问题），确认项目具备进入 M1 实施条件。
