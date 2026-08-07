@@ -1,11 +1,11 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.13.0
+version: 1.18.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-06
+last_updated: 2026-08-07
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 文档清单
@@ -51,8 +51,8 @@ related_documents:
 | `docs/03-product-design.md` | 页面、流程、交互和页面状态 | Active | 李彬 |
 | `docs/04-domain-model.md` | 实体、状态机和业务不变量 | Active | 李彬 |
 | `docs/05-system-design.md` | 架构、模块、依赖和工程约束 | Active | 李彬 |
-| `docs/06-api-contract.yaml` | HTTP API 字段和协议 | Not Created | 李彬 |
-| `docs/07-ai-agent-spec.md` | Agent 行为、工具权限、降级和评测 | Not Created | 李彬 |
+| `docs/06-api-contract.yaml` | HTTP API 字段和协议 | Active | 李彬 |
+| `docs/07-ai-agent-spec.md` | Agent 行为、工具权限、降级和评测 | Active | 李彬 |
 | `docs/08-quality-spec.md` | 测试、质量门禁和验收方法 | Not Created | 李彬 |
 | `docs/09-delivery-plan.md` | 完整 V1 里程碑和交付顺序 | Not Created | 李彬 |
 | `docs/traceability-matrix.md` | 需求到设计、API、验收和测试的映射 | Not Created | 李彬 |
@@ -84,6 +84,7 @@ related_documents:
 - `docs/decisions/ADR-010-outbox-internal-http.md`：采用 PostgreSQL Outbox、数据库租约、至少一次投递和幂等内部 HTTPS/REST；V1 不引入 RabbitMQ/Kafka。
 - `docs/decisions/ADR-011-mybatis-plus-data-access.md`：Java 数据访问采用 MyBatis-Plus；Flyway 继续管理 Schema，PostgreSQL `FORCE RLS` 继续作为租户隔离安全边界。
 - `docs/decisions/ADR-012-infrastructure-security-reliability.md`：确认单机 Docker Compose 比赛拓扑、私有对象存储与文件上限、服务端 Session + CSRF，以及 RPO/RTO 和恢复演练基线。
+- `docs/decisions/ADR-013-internal-service-auth.md`：确认内部服务间认证采用 `X-Service-Id + X-Timestamp + X-Nonce + X-Body-Hash + HMAC-SHA256` 签名，±5 分钟时间窗口、Nonce 去重、双密钥轮换（宽限期 24 小时），失败统一 401。
 
 ## 基础阅读顺序
 

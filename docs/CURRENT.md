@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.15.0
+version: 1.20.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-06
+last_updated: 2026-08-07
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -37,7 +37,7 @@ related_documents:
 
 ## 当前里程碑
 
-P001 里程碑 3“产品设计与领域设计”已经完成；当前处于里程碑 4“系统与接口设计”。项目负责人已确认多 Agent Runtime、运行时基线、无 Redis、多端 Web、前后端技术栈、MyBatis-Plus、PostgreSQL 与租户隔离、Outbox + 幂等内部 HTTP，以及部署、文件、安全和恢复基线。`docs/05-system-design.md` 已关闭全部架构 Blocking，完成交叉校准与独立 Review 并转为 Active v1.0.0；API Contract 和后续文档尚未完成，核心编码仍未开放。
+P001 里程碑 3”产品设计与领域设计”、里程碑 4”系统与接口设计”、里程碑 5”Agent 规格”均已完成。项目负责人已确认多 Agent Runtime、运行时基线、无 Redis、多端 Web、前后端技术栈、MyBatis-Plus、PostgreSQL 与租户隔离、Outbox + 幂等内部 HTTP，以及部署、文件、安全和恢复基线。`docs/05-system-design.md`、`docs/07-ai-agent-spec.md`、`docs/06-api-contract.yaml` 均已完成独立 Review 并转为 Active v1.0.0；当前进入里程碑 6（Quality Spec 与 Traceability Matrix），核心编码仍未开放。
 
 ## 当前负责人
 
@@ -73,19 +73,23 @@ P001 里程碑 3“产品设计与领域设计”已经完成；当前处于里�
 - [x] 完成 V1 PRD 独立 Review，关闭财务领域 L2 审批权限冲突 `BLK-PRD-009`，将 PRD 转为 Active v1.0.0。
 - [x] 完成 Product Design 与 Domain Model，确认工单终止、账单取消和 L2 审批生命周期规则，交叉校准后转为 Active v1.0.0。
 - [x] 完成 System Design 独立 Review（opencode 受李彬委托代曾旭辉执行），未发现新增 Blocking，`docs/05-system-design.md` 转为 Active v1.0.0。
+- [x] 创建 `docs/06-api-contract.yaml` Draft v0.1.0：123 个路径、140 个操作，覆盖管理端/维修端/业主端、后台任务管理入口与内部 Agent 工具/Runtime 契约；73 个 FR 全部显式引用，OpenAPI 3.1 规范校验通过；登记 `BLK-API-001` 至 `BLK-API-003` 与五项展示级假设。
+- [x] 创建 `docs/07-ai-agent-spec.md` Draft v0.1.0：统一运行时策略与 L1/L2/L3 风险门禁、三个 Subgraph 规格（客服/维修/财务追缴）、Orchestrator 顶层路由与 US-010 黄金场景流转、工具权限总表、固定 eval 清单与效果指标、成本时延基线、模型/Prompt/Schema 版本管理；提出内部服务认证方案（HMAC + 时间戳 + Nonce）与催缴函草稿承载方案（DAY_30 提醒记录 `DRAFT_LETTER`）解决 `BLK-API-002/003`，登记 `BLK-AGT-001` 至 `BLK-AGT-005` 等待项目负责人确认。
+- [x] 项目负责人确认 `BLK-AGT-002` 至 `BLK-AGT-005` 四项方案：服务间认证 HMAC 方案（创建并激活 `ADR-013`）、催缴函草稿承载方案、效果指标与成本时延基线、`send-reminder` 双入口语义；契约升级 v0.2.0 冻结 `serviceAuth` 描述与催缴函审批载荷（关闭 `BLK-API-002/003`，登记 x-resolved，OpenAPI 校验通过），AI Agent Spec 升级 Review v0.2.0。
+- [x] 完成 AI Agent Spec 独立 Review（opencode 受李彬委托代曾旭辉执行），逐项校准 PRD、Domain Model、System Design、ADR-002/003/013 及 API Contract，未发现新增 Blocking；关闭 `BLK-AGT-001`，`docs/07-ai-agent-spec.md` 转为 Active v1.0.0。
+- [x] 完成 API Contract 独立 Review（opencode 受李彬委托代曾旭辉执行），逐项校准 Active PRD、Domain Model、System Design、Agent Spec、ADR-002/003/013，确认权限、状态机、幂等、serviceAuth 全部一致，展示级假设 API-ASM-001~005 已确认；关闭 `BLK-API-001`，`docs/06-api-contract.yaml` 转为 Active v1.0.0。
 
 ## 进行中
 
-- [ ] 编写并校验完整 OpenAPI 契约 `docs/06-api-contract.yaml`。
+（无）
 
 ## 下一步
 
-1. 编写并校验完整 OpenAPI 契约。
-2. 继续编写 AI Agent Spec，冻结三个 Subgraph 的状态、工具权限、降级与评测规则。
+1. 启动里程碑 6：编写 `docs/08-quality-spec.md` 与 `docs/traceability-matrix.md`（AC-025/026/027 等验收口径在此阶段落地）。
 
 ## 当前阻塞
 
-- API Contract、AI Agent Spec、Quality Spec 和 Traceability Matrix 尚未创建或激活；当前不得开始核心编码。
+- Quality Spec 和 Traceability Matrix 尚未创建或激活；当前不得开始核心编码。
 - 无可靠来源的行业数字已排除出项目事实；效率和收益数字仅作为试点假设，不进入 V1 硬性验收。
 - 精确依赖、锁文件、真实 PostgreSQL 集成、MiMo 联调和统一验证命令属于后续实现门禁，不再作为 System Design 架构决策；仍须在代码初始化和对应功能实现前完成。
 
@@ -107,6 +111,9 @@ P001 里程碑 3“产品设计与领域设计”已经完成；当前处于里�
 - Product Design：已关闭三项 Review Blocking，覆盖 24 个页面、8 条核心流程和通用页面状态，与 Domain Model 交叉校准并形成 `Active` v1.0.0。
 - Domain Model：已关闭三项 Review Blocking，覆盖 29 个实体、核心状态机、14 条权限与业务不变量、幂等与审计规则，形成 `Active` v1.0.0。
 - System Design：已通过独立 Review（opencode 受李彬委托代曾旭辉执行）并转为 Active v1.0.0；`BLK-SYS-001` 至 `BLK-SYS-009` 已全部关闭，ADR-003 至 ADR-012 已记录架构决策。
+- API Contract：`docs/06-api-contract.yaml` Active v1.0.0，覆盖 123 个路径、140 个操作与内部 Agent 工具/Runtime 契约，73 个 FR 全部显式引用，OpenAPI 3.1 规范校验通过；`BLK-API-001` 至 `BLK-API-003` 已全部关闭，展示级假设 API-ASM-001~005 已确认，已完成独立 Review（opencode 受李彬委托代曾旭辉执行）。
+- AI Agent Spec：`docs/07-ai-agent-spec.md` Active v1.0.0，覆盖三个 Subgraph 规格、工具权限总表、固定 eval 与版本管理；`BLK-AGT-001` 至 `BLK-AGT-005` 已全部关闭，已完成独立 Review（opencode 受李彬委托代曾旭辉执行）。
+- Agent 决策记录：`ADR-013` 已创建并激活（内部服务间认证 HMAC 签名方案）。
 - Agent 风险治理：`ADR-002` 已生效，`AGENTS.md`、`README.md` 和 Project Context 已统一为 L1/L2/L3 混合模式。
 - 产品代码检查：尚无产品代码，不适用。
 
