@@ -414,7 +414,10 @@ Traceability Matrix 必须把每个 `FR` 映射到相关 `BR`、`PAGE/FLOW`、`E
 - [x] 2026-08-07：opencode 受李彬委托代曾旭辉完成 API Contract 独立 Review，逐项校准 Active PRD、Domain Model、System Design、Agent Spec、ADR-002/003/013，确认权限、状态机、幂等、serviceAuth 全部一致，展示级假设 API-ASM-001~005 已确认；关闭 `BLK-API-001`，`docs/06-api-contract.yaml` 转为 Active v1.0.0；里程碑 4 完成。
 - [x] 完成里程碑 4：系统与接口设计。
 - [x] 完成里程碑 5：Agent 规格。
-- [ ] 完成里程碑 6：质量体系与需求追踪。
+- [x] 2026-08-07：创建 `docs/08-quality-spec.md` Draft v0.1.0：DoD 三级（变更/功能/里程碑）、测试层级与 CI 门禁、九个状态机测试、权限与租户隔离测试、Migration 测试、Agent eval 门禁、异常降级测试、端到端与黄金场景、性能容量、人工验收流程、AC/NFR 到 TEST 映射与测试编号体系；登记 `BLK-QS-001` 至 `BLK-QS-003`（其中 QS-002/003 为实现门禁）。
+- [x] 2026-08-07：创建 `docs/traceability-matrix.md` Draft v0.1.0：73 个 `FR` 全部映射 `BR`、`PAGE/FLOW`、`ENTITY/STATE`、`API`、`AGENT`、`AC`、`TEST`，覆盖 10 个 `US` 与 14 个 `NFR`，全部“不适用”显式声明；登记 `BLK-TM-001` 至 `BLK-TM-003`。
+- [x] 2026-08-07：项目负责人确认 `BLK-TM-002`（三个无独立 AC 的 FR 采用人工验收与端到端抽查覆盖）；Claude Code 受李彬委托代曾旭辉完成 Quality Spec 与 Traceability Matrix 独立 Review，未发现新增 Blocking；关闭 `BLK-QS-001`、`BLK-TM-001`、`BLK-TM-003`，矩阵 87 行状态更新为 `Ready`，两份文档转为 Active v1.0.0。
+- [x] 完成里程碑 6：质量体系与需求追踪。
 - [ ] 完成里程碑 7：交付计划和编码就绪评审。
 - [ ] 为第一个产品实现里程碑创建独立 ExecPlan。
 
@@ -540,7 +543,7 @@ Traceability Matrix 必须把每个 `FR` 映射到相关 `BR`、`PAGE/FLOW`、`E
 
 当前已经完成里程碑 1 项目治理基线，建立了文档入口、协作规则、ExecPlan 规范、索引、状态文档、过程模板和项目级 Skill，并确认了项目名称、交付目标、成员职责、Git/PR 规则、前后端分离、多租户逻辑底座和模型供应商。
 
-项目仍处于”未达到核心编码就绪”状态。Project Context、V1 PRD、Product Design、Domain Model、System Design、API Contract 与 AI Agent Spec 均已完成独立 Review 并转为 Active v1.0.0；里程碑 4（系统与接口设计）和里程碑 5（Agent 规格）均已完成，下一步进入里程碑 6（Quality Spec 与 Traceability Matrix）。
+项目仍处于"未达到核心编码就绪"状态。Project Context、V1 PRD、Product Design、Domain Model、System Design、API Contract、AI Agent Spec、Quality Spec 与 Traceability Matrix 均已完成独立 Review 并转为 Active v1.0.0；里程碑 4 至里程碑 6 均已完成，下一步进入里程碑 7（Delivery Plan 与编码就绪评审）。
 
 ## 15. 修订记录
 
@@ -579,3 +582,5 @@ Traceability Matrix 必须把每个 `FR` 映射到相关 `BR`、`PAGE/FLOW`、`E
 - 2026-08-07：项目负责人确认 BLK-AGT-002 至 BLK-AGT-005 四项方案；创建并激活 ADR-013；契约升级 v0.2.0 冻结 serviceAuth HMAC 方案与催缴函审批载荷，关闭 BLK-API-002/003 并登记 x-resolved，OpenAPI 校验通过；AI Agent Spec 升级 Review v0.2.0。
 - 2026-08-07：opencode 受李彬委托代曾旭辉完成 AI Agent Spec 独立 Review，逐项校准 PRD、Domain Model、System Design、ADR-002/003/013 及 API Contract，未发现新增 Blocking；关闭 BLK-AGT-001，docs/07-ai-agent-spec.md 转为 Active v1.0.0；里程碑 5 完成。
 - 2026-08-07：opencode 受李彬委托代曾旭辉完成 API Contract 独立 Review，逐项校准 Active PRD、Domain Model、System Design、Agent Spec、ADR-002/003/013，确认权限、状态机、幂等、serviceAuth 全部一致，展示级假设 API-ASM-001~005 已确认；关闭 BLK-API-001，docs/06-api-contract.yaml 转为 Active v1.0.0；里程碑 4 完成。
+- 2026-08-07：创建 Quality Spec Draft v0.1.0（DoD、测试层级、门禁、AC/NFR 到 TEST 映射、人工验收与 TEST 编号体系，登记 BLK-QS-001~003）与 Traceability Matrix Draft v0.1.0（73 个 FR 双向追踪，登记 BLK-TM-001~003），进入里程碑 6 Review 阶段。
+- 2026-08-07：项目负责人确认 BLK-TM-002（人工验收覆盖）；Claude Code 受李彬委托代曾旭辉完成独立 Review，未发现新增 Blocking；关闭 BLK-QS-001、BLK-TM-001、BLK-TM-003，Quality Spec 与 Traceability Matrix 转为 Active v1.0.0，里程碑 6 完成。

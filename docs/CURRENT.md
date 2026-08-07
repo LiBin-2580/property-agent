@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.20.0
+version: 1.21.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -27,6 +27,7 @@ related_documents:
   - docs/decisions/ADR-010-outbox-internal-http.md
   - docs/decisions/ADR-011-mybatis-plus-data-access.md
   - docs/decisions/ADR-012-infrastructure-security-reliability.md
+  - docs/decisions/ADR-013-internal-service-auth.md
 ---
 
 # 当前项目状态
@@ -37,7 +38,7 @@ related_documents:
 
 ## 当前里程碑
 
-P001 里程碑 3”产品设计与领域设计”、里程碑 4”系统与接口设计”、里程碑 5”Agent 规格”均已完成。项目负责人已确认多 Agent Runtime、运行时基线、无 Redis、多端 Web、前后端技术栈、MyBatis-Plus、PostgreSQL 与租户隔离、Outbox + 幂等内部 HTTP，以及部署、文件、安全和恢复基线。`docs/05-system-design.md`、`docs/07-ai-agent-spec.md`、`docs/06-api-contract.yaml` 均已完成独立 Review 并转为 Active v1.0.0；当前进入里程碑 6（Quality Spec 与 Traceability Matrix），核心编码仍未开放。
+P001 里程碑 3”产品设计与领域设计”、里程碑 4”系统与接口设计”、里程碑 5”Agent 规格”、里程碑 6”质量体系与需求追踪”均已完成。项目负责人已确认多 Agent Runtime、运行时基线、无 Redis、多端 Web、前后端技术栈、MyBatis-Plus、PostgreSQL 与租户隔离、Outbox + 幂等内部 HTTP，以及部署、文件、安全和恢复基线。`docs/05-system-design.md`、`docs/07-ai-agent-spec.md`、`docs/06-api-contract.yaml`、`docs/08-quality-spec.md`、`docs/traceability-matrix.md` 均已完成独立 Review 并转为 Active v1.0.0；当前进入里程碑 7（Delivery Plan 与编码就绪评审），核心编码仍未开放。
 
 ## 当前负责人
 
@@ -78,6 +79,10 @@ P001 里程碑 3”产品设计与领域设计”、里程碑 4”系统与接�
 - [x] 项目负责人确认 `BLK-AGT-002` 至 `BLK-AGT-005` 四项方案：服务间认证 HMAC 方案（创建并激活 `ADR-013`）、催缴函草稿承载方案、效果指标与成本时延基线、`send-reminder` 双入口语义；契约升级 v0.2.0 冻结 `serviceAuth` 描述与催缴函审批载荷（关闭 `BLK-API-002/003`，登记 x-resolved，OpenAPI 校验通过），AI Agent Spec 升级 Review v0.2.0。
 - [x] 完成 AI Agent Spec 独立 Review（opencode 受李彬委托代曾旭辉执行），逐项校准 PRD、Domain Model、System Design、ADR-002/003/013 及 API Contract，未发现新增 Blocking；关闭 `BLK-AGT-001`，`docs/07-ai-agent-spec.md` 转为 Active v1.0.0。
 - [x] 完成 API Contract 独立 Review（opencode 受李彬委托代曾旭辉执行），逐项校准 Active PRD、Domain Model、System Design、Agent Spec、ADR-002/003/013，确认权限、状态机、幂等、serviceAuth 全部一致，展示级假设 API-ASM-001~005 已确认；关闭 `BLK-API-001`，`docs/06-api-contract.yaml` 转为 Active v1.0.0。
+- [x] 创建 `docs/08-quality-spec.md` Draft v0.1.0：建立 Definition of Done、测试层级与门禁、状态机/权限/Migration/Agent eval/异常降级测试责任、AC/NFR 到 TEST 的映射、人工验收流程与测试编号体系（TEST-IDN/IMP/KB/CS/WO/BILL/COL/AGT/SM/SEC/REL/PERF/CON/MIG/AGENT/E2E/UAT），登记 `BLK-QS-001` 至 `BLK-QS-003`。
+- [x] 创建 `docs/traceability-matrix.md` Draft v0.1.0：73 个 `FR` 全部映射到 `BR`、`PAGE/FLOW`、`ENTITY/STATE`、`API`、`AGENT`、`AC`、`TEST`，并覆盖 10 个 `US` 与 14 个 `NFR`；全部“不适用”显式声明；登记 `BLK-TM-001` 至 `BLK-TM-003`（其中 `BLK-TM-002` 涉及三个无独立 AC 的 FR 处理方式，需项目负责人确认）。
+- [x] 项目负责人确认 `BLK-TM-002`（2026-08-07）：`FR-WO-010`、`FR-OPS-004`、`FR-OPS-006` 采用人工验收与端到端抽查覆盖，不补充独立 AC。
+- [x] Claude Code 受李彬委托代曾旭辉完成 Quality Spec 与 Traceability Matrix 独立 Review，未发现新增 Blocking；关闭 `BLK-QS-001`、`BLK-TM-001`、`BLK-TM-003`，矩阵 87 行状态更新为 `Ready`，两份文档转为 Active v1.0.0；里程碑 6 完成。
 
 ## 进行中
 
@@ -85,11 +90,12 @@ P001 里程碑 3”产品设计与领域设计”、里程碑 4”系统与接�
 
 ## 下一步
 
-1. 启动里程碑 6：编写 `docs/08-quality-spec.md` 与 `docs/traceability-matrix.md`（AC-025/026/027 等验收口径在此阶段落地）。
+1. 启动里程碑 7：编写 `docs/09-delivery-plan.md`（把完整 V1 拆分为可独立验收的纵向业务增量里程碑），随后执行编码就绪评审（P001 里程碑 7 验收条件）。
 
 ## 当前阻塞
 
-- Quality Spec 和 Traceability Matrix 尚未创建或激活；当前不得开始核心编码。
+- Delivery Plan 尚未创建；编码就绪评审与首个实现 ExecPlan 尚未执行，当前不得开始核心编码。
+- `BLK-QS-002`、`BLK-QS-003`（实现门禁）：浏览器兼容性冻结版本与性能测试基准在代码初始化时确认。
 - 无可靠来源的行业数字已排除出项目事实；效率和收益数字仅作为试点假设，不进入 V1 硬性验收。
 - 精确依赖、锁文件、真实 PostgreSQL 集成、MiMo 联调和统一验证命令属于后续实现门禁，不再作为 System Design 架构决策；仍须在代码初始化和对应功能实现前完成。
 
@@ -113,6 +119,8 @@ P001 里程碑 3”产品设计与领域设计”、里程碑 4”系统与接�
 - System Design：已通过独立 Review（opencode 受李彬委托代曾旭辉执行）并转为 Active v1.0.0；`BLK-SYS-001` 至 `BLK-SYS-009` 已全部关闭，ADR-003 至 ADR-012 已记录架构决策。
 - API Contract：`docs/06-api-contract.yaml` Active v1.0.0，覆盖 123 个路径、140 个操作与内部 Agent 工具/Runtime 契约，73 个 FR 全部显式引用，OpenAPI 3.1 规范校验通过；`BLK-API-001` 至 `BLK-API-003` 已全部关闭，展示级假设 API-ASM-001~005 已确认，已完成独立 Review（opencode 受李彬委托代曾旭辉执行）。
 - AI Agent Spec：`docs/07-ai-agent-spec.md` Active v1.0.0，覆盖三个 Subgraph 规格、工具权限总表、固定 eval 与版本管理；`BLK-AGT-001` 至 `BLK-AGT-005` 已全部关闭，已完成独立 Review（opencode 受李彬委托代曾旭辉执行）。
+- Quality Spec：`docs/08-quality-spec.md` Active v1.0.0，DoD、测试层级、门禁、AC/NFR 到 TEST 映射与人工验收已建立，`BLK-QS-001` 已关闭，`BLK-QS-002/003` 为实现门禁。
+- Traceability Matrix：`docs/traceability-matrix.md` Active v1.0.0，73 个 FR 双向追踪完整，87 行状态全部为 `Ready`，`BLK-TM-001` 至 `BLK-TM-003` 已全部关闭。
 - Agent 决策记录：`ADR-013` 已创建并激活（内部服务间认证 HMAC 签名方案）。
 - Agent 风险治理：`ADR-002` 已生效，`AGENTS.md`、`README.md` 和 Project Context 已统一为 L1/L2/L3 混合模式。
 - 产品代码检查：尚无产品代码，不适用。
