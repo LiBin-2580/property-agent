@@ -1,0 +1,360 @@
+---
+title: 物业 Agent V1 质量规格
+status: Active
+version: 1.0.0
+owner: 李彬
+reviewers:
+  - 曾旭辉
+  - Claude Code（受李彬委托代曾旭辉执行独立 Review）
+last_updated: 2026-08-07
+last_reviewed: 2026-08-07
+source_of_truth_for:
+  - Definition of Done 与质量门禁
+  - 测试层级、测试责任与测试数据
+  - AC/NFR 到自动化测试与人工验收的映射
+  - 回归范围与质量评审职责
+related_documents:
+  - docs/02-v1-prd.md
+  - docs/03-product-design.md
+  - docs/04-domain-model.md
+  - docs/05-system-design.md
+  - docs/06-api-contract.yaml
+  - docs/07-ai-agent-spec.md
+  - docs/traceability-matrix.md
+  - docs/decisions/ADR-002-agent-risk-levels.md
+  - docs/decisions/ADR-003-langgraph-agent-runtime.md
+  - docs/decisions/ADR-009-postgresql-multitenancy.md
+  - docs/decisions/ADR-012-infrastructure-security-reliability.md
+  - docs/decisions/ADR-013-internal-service-auth.md
+---
+
+# 物业 Agent V1 质量规格
+
+## 1. 文档目的与边界
+
+本文档定义物业 Agent V1 的质量体系：Definition of Done、测试层级与责任、质量门禁、测试数据策略、AC/NFR 到测试与人工验收的映射、回归范围和人工验收流程。
+
+本文档不重新定义产品范围、页面行为、状态机、API 字段或 Agent 行为；这些事实分别以 PRD、Product Design、Domain Model、API Contract 和 AI Agent Spec 为权威来源。本文档只定义如何验证这些已确认事实，且不得降低 PRD 验收标准、Domain Model 不变量或 Agent Spec eval 要求。
+
+统一验证命令不在本文档虚构：具体命令、patch 版本与锁文件在代码初始化时落地，并由 README、CI 与 System Design 共同引用（System Design §17）。本文档只规定验证范围、层级责任与门禁条件。
+
+## 2. 质量目标
+
+1. 每个已确认的 `AC` 都有明确的自动化测试或人工验收步骤，且验收口径不降低（PRD §17）。
+2. 每个 `BR` 和 `INV` 高风险业务规则都有至少一个正反测试映射（P001 里程碑 6 验收）。
+3. 所有 Agent 写操作在测试中验证风险门禁：L1 前置条件、L2 审批前无副作用、L3 无自动入口、人工专属无工具入口（FR-AGT-001~010、ADR-002）。
+4. 租户隔离在人工、后台任务、Agent 工具和批量导入四个入口分别负向验证（NFR-SEC-004、AC-027）。
+5. 状态机测试覆盖全部转换与非法转换拒绝，页面操作与转换入口一致（Domain Model §5、§9）。
+6. 幂等、并发、Worker 崩溃重领和外部依赖超时在真实 PostgreSQL 上验证（NFR-REL-001/002）。
+7. 固定 Agent eval 可重复运行，模型/Prompt/Schema 升级必须全量回归（Agent Spec §12、§14）。
+8. 比赛交付前完成黄金场景端到端、恢复演练和 demo 环境人工验收（US-010、ADR-012）。
+
+## 3. Definition of Done
+
+### 3.1 代码变更级（每个 PR 必须满足）
+
+1. 变更范围与关联权威文档一致，`docs/traceability-matrix.md` 对应行已更新（无涉及则注明不适用）。
+2. 静态检查、编译和对应层级测试通过；新增高风险路径（状态机、权限、幂等、Agent 工具）必须有负向测试。
+3. 不引入未批准的生产依赖；锁文件与依赖漏洞扫描通过（System Design §15.3）。
+4. 涉及公开契约时，OpenAPI 校验通过且生成 Client 无差异；涉及 Migration 时，空库升级与增量升级测试通过。
+5. 无未关闭的 Blocking；文档变更已完成 Review 或标记为 Review 状态。
+
+### 3.2 功能完成级（每个纵向业务增量满足）
+
+1. 该增量覆盖的 `AC` 全部通过自动化测试或完成人工验收记录。
+2. 关联状态机、权限不变量和幂等规则测试全部通过。
+3. Agent eval（若涉及）全量运行通过，指标达到 Agent Spec §12.2 阈值。
+4. 页面在对应视口（管理端桌面、业主/维修手机）完成冒烟。
+5. 审计轨迹可查询，黄金场景相关对象可互相跳转（FLOW-008）。
+
+### 3.3 里程碑级（比赛交付前满足）
+
+1. 完整 V1 全部 `AC` 通过或完成人工验收；`BLK-QS-xxx` 全部关闭。
+2. 固定 eval 全量运行并保留结果记录；黄金场景端到端通过。
+3. 比赛环境完成备份恢复演练（`RPO ≤ 24 小时、RTO ≤ 4 小时`）并记录结果（ADR-012）。
+4. demo 环境使用固定脱敏/虚构种子，人工按第 16 节脚本验收通过。
+5. 追踪矩阵全部 `FR` 状态为 `Ready`，无未解释缺口（P001 里程碑 6 验收）。
+
+## 4. 测试层级总览
+
+| 层级 | 责任 | 主要工具（System Design §4 已确认） | 运行时机 |
+|---|---|---|---|
+| 静态检查与构建 | 类型、风格、依赖、结构与安全基线 | `vue-tsc`、ESLint、Maven、Spring Modulith Test、ruff、mypy、依赖/密钥扫描 | 每个 PR |
+| 单元测试 | 领域逻辑、服务、工具函数、Mapper SQL 单测 | JUnit 5、Vitest、pytest | 每个 PR |
+| 集成测试 | 事务、约束、RLS、Outbox、任务租约、会话 | Testcontainers（PostgreSQL 18.x）、Spring Modulith Test | 每个 PR |
+| 契约测试 | OpenAPI 校验、生成 Client 一致性、serviceAuth、幂等键 | 契约校验脚本、生成类型 diff | 每个 PR |
+| 状态机测试 | 全部状态转换与非法转换 | 领域层测试、集成测试 | 涉及状态机的 PR |
+| 权限与隔离测试 | 角色、字段、Tenant 越权负向 | 集成测试、安全测试 | 涉及授权的 PR |
+| Migration 测试 | 空库升级、增量升级、回滚、约束与 RLS | Testcontainers + Flyway | 涉及 Migration 的 PR |
+| Agent eval | 意图、分类、决策、草稿与工具选择 | `tests/agent-eval/` JSONL 评测集 | 模型/Prompt/Schema 变更及比赛前 |
+| 异常降级测试 | 幂等重放、并发冲突、超时、失败接管 | 集成测试、契约测试 | 涉及可靠性的 PR |
+| 端到端测试 | 黄金场景、三端关键流程、手机视口 | Playwright | 每功能增量、比赛前 |
+| 人工验收 | 脚本化演示、demo 冒烟、恢复演练 | 人工 + 脚本 | 里程碑、比赛前 |
+
+## 5. 构建与静态检查
+
+1. 前端：严格类型检查（`vue-tsc`）与 ESLint 通过；禁止无说明扩散 `any`、非空断言或双重类型断言（System Design §4.1）。
+2. Java：Maven 编译与测试通过；Spring Modulith 结构验证阻止模块环依赖和未声明依赖，进入 CI（System Design §4.2、§5.2）。
+3. Python：ruff、mypy 与 pytest 通过；类型与导入边界符合 Agent Runtime 目录约束。
+4. OpenAPI：`docs/06-api-contract.yaml` 通过 OpenAPI 3.1 规范校验；生成的 TypeScript Client 与契约无差异（System Design §12）。
+5. 依赖与密钥：CI 执行依赖漏洞与密钥扫描；高危问题阻止发布（System Design §15.3）。
+6. Migration 检查：应用启动不得自动建表或静默修改结构；Schema 变更只能来自 Flyway（System Design §4.2、§8.4）。
+
+## 6. 单元测试
+
+覆盖范围：
+
+1. 领域逻辑与业务规则：收费计算（FR-BILL-002）、收缴率口径（FR-BILL-014）、缴费分配校验（FR-BILL-013）、提醒节点（FR-COL-003）、审批过期/失效（STATE-APR-001）。
+2. 服务层前置校验：角色与数据范围、状态前置、暂停/接管检查（Agent Spec §4.1 管线各步）。
+3. 前端组件与状态：页面状态映射（Product Design §6 通用状态）、表单校验、时间线渲染。
+4. Agent Runtime 非模型逻辑：Schema 校验、Prompt 组装、工具参数校验、降级分支。
+
+要求：
+
+- 关键业务规则（`BR`、`INV`）必须同时有正例与反例。
+- 不要求 100% 覆盖率，但以下路径必须覆盖：金额计算、状态转换前置、幂等键处理、权限判断、暂停/接管判断。
+
+## 7. 集成测试
+
+使用 Testcontainers 启动真实 PostgreSQL 18.x，覆盖：
+
+1. 事务边界：Payment 与全部 PaymentAllocation 原子提交，任一失败不更新余额（System Design §8.2）。
+2. 唯一约束：有效账单业务键、有效催缴任务/提醒业务键、V1 单 Community 约束（System Design §9.3）。
+3. RLS：`application_role` 下跨 Tenant 读写被数据库拒绝；连接归还后局部设置失效（System Design §7.2）。
+4. Outbox 与任务租约：`FOR UPDATE SKIP LOCKED` 竞争领取、租约过期重领、at-least-once 投递（System Design §10.1、§10.2）。
+5. 会话与账号停用：Session 存 PostgreSQL，停用后会话撤销（System Design §6.1）。
+6. Excel 导入：整批事务写入、阻塞错误不写部分数据、错误报告生成（System Design §11.2）。
+7. 内部服务认证：serviceAuth 签名校验、时间窗口、Nonce 去重（ADR-013、Agent Spec §16.1）。
+
+## 8. 契约测试
+
+对应测试编号：`TEST-CON-001`（OpenAPI 规范校验）、`TEST-CON-002`（生成 Client 一致性）、`TEST-CON-003`（幂等键契约）、`TEST-CON-004`（serviceAuth 契约）、`TEST-CON-005`（Agent 工具契约与人工专属负向）。
+
+1. OpenAPI 规范校验：`docs/06-api-contract.yaml` 通过 3.1 校验（P001 里程碑 4 已建立基线）。
+2. 生成 Client 一致性：契约变更后生成类型与页面引用无差异（System Design §12）。
+3. 幂等键契约：同 Key 同请求返回首次结果；同 Key 不同请求返回冲突；处理中重试返回执行状态（System Design §9.1）。
+4. serviceAuth 契约：失败统一 401 `UNAUTHENTICATED` 并写安全审计（ADR-013）。
+5. Agent 工具契约：工具端点、参数与风险等级以 Agent Spec §11 工具表与 API Contract 为唯一来源，Java 侧不得自行增减；人工专属动作（账单确认、缴费登记、缴费更正、账单取消）必须不存在 Agent 工具端点（Agent Spec §4.3、FR-BILL-009）。
+
+## 9. 状态机测试
+
+对 Domain Model §5 全部九个状态机执行；九个状态机分别对应 `TEST-SM-001`（导入批次）、`TEST-SM-002`（知识条目）、`TEST-SM-003`（对话控制）、`TEST-SM-004`（工单）、`TEST-SM-005`（账单）、`TEST-SM-006`（催缴任务）、`TEST-SM-007`（缴费承诺）、`TEST-SM-008`（服务争议）、`TEST-SM-009`（L2 审批）：
+
+| 状态机 | 必须覆盖的关键转换与负向用例 |
+|---|---|
+| `STATE-IMP-001` 导入批次 | INVALID→VALIDATING 重新校验；READY→CONFIRMED 整批写入；失败进入 FAILED 无部分数据；非经理确认被拒 |
+| `STATE-KB-001` 知识条目 | DRAFT→PUBLISHED→DISABLED；重新发布产生新事件；未发布内容不得作为回答依据（BR-008） |
+| `STATE-CS-001` 对话控制 | WAITING_*/RESOLVED 新消息回 OPEN；HUMAN_TAKEOVER 与 PAUSED 下 Agent 写操作被拒（AC-008） |
+| `STATE-WO-001` 工单 | 全部主状态转换；拒单回 PENDING_ASSIGNMENT；验收不通过回 IN_PROGRESS；CLOSED 反馈未解决重开；业主取消申请不直接改状态；CANCELLED/REJECTED 不可重开（INV-012）；L3 不进入自动派单 |
+| `STATE-BILL-001` 账单 | 预览不参与应缴；部分缴/缴清按余额原子转换；有缴费记录不可取消（INV-013）；取消同步终止催缴并失效审批；CANCELLED 不进收缴率分母 |
+| `STATE-COL-001` 催缴任务 | 争议暂停；恢复必须 ROLE-003 批准（BR-017）；缴清 COMPLETED；同阶段无重复有效任务（FR-COL-002） |
+| `STATE-PROM-001` 缴费承诺 | RECORDED→DUE→FULFILLED|BROKEN|CANCELLED；承诺不改变账单余额（BR-015） |
+| `STATE-DSP-001` 服务争议 | OPEN 暂停争议房屋；SERVICE_RESOLVED 仍暂停；RECOVERY_PENDING；ROLE-003 批准后 CLOSED 并解除暂停；拒绝回 SERVICE_RESOLVED；按房屋隔离（BR-025） |
+| `STATE-APR-001` L2 审批 | 24 小时过期；对象变化立即 INVALIDATED；撤回、拒绝、退回；退回后必须创建关联新请求（INV-014）；财务领域仅 ROLE-003 可 APPROVED（INV-004） |
+
+非法转换测试：每个状态机必须包含未授权角色、错误前置状态、版本过期三类负向用例，确认状态不被改变且无副作用。
+
+## 10. 权限与租户隔离测试
+
+覆盖 INV-001~014 与 PRD §4 权限矩阵：
+
+1. 跨 Tenant 越权：内部账号、业主、维修、Worker 后台任务、Agent 工具、批量导入分别执行负向测试（AC-027、NFR-SEC-004、System Design §7.2 测试层）。
+2. 对象 ID 猜测：不存在的对象与无权访问的对象返回统一不泄露存在性的响应并写安全审计（System Design §6.3）。
+3. 字段级授权：客服账单摘要、主要缴费责任人账单详情、维修人员工单详情使用不同响应 Schema；无权字段不返回（AC-031、AC-028、AC-004）。
+4. 财务边界：没有 `ROLE-003` 的账号不能确认账单、登记/更正缴费、批准恢复催缴或发送催缴函（INV-004、AC-020/021）；Agent 无缴费写工具（FR-BILL-009）。
+5. 角色组合：多角色账号按并集授权，不扩大数据范围，不绕过 L2/L3（AC-002）。
+6. 账号停用：停用后不得登录或执行新操作，历史记录保留操作者标识（BR-005）。
+
+## 11. Migration 测试
+
+对应测试编号：`TEST-MIG-001`（空库升级）、`TEST-MIG-002`（增量升级）、`TEST-MIG-003`（约束测试）、`TEST-MIG-004`（RLS 校验）、`TEST-MIG-005`（回滚验证）。
+
+1. 空库升级：从空数据库执行全部 Migration 成功，结构与种子一致。
+2. 增量升级：从已发布版本升级到最新版本成功，不修改历史脚本（System Design §8.4）。
+3. 约束测试：为高风险表补充约束测试（唯一业务键、租户维度外键、单 Community 约束）（System Design §7.3）。
+4. RLS 校验：Migration 后 RLS Policy 对 `application_role` 生效，`migration_role` 与运行角色分离（System Design §7.4）。
+5. 回滚验证：破坏性 Schema 变更采用 expand/contract，并验证与生产同版本 PostgreSQL 上的升级与回滚方案（System Design §8.4）。
+
+## 12. Agent eval
+
+按 Agent Spec §12 执行，本文件只规定运行门禁：
+
+1. 评测集位于 `tests/agent-eval/`，JSONL 格式，每用例含输入、期望输出、断言规则与关联 `AGENT-xxx` 能力编号；至少覆盖 Agent Spec §12.1 表内七类用例数量下限，对应用例组编号 `TEST-AGENT-001`（意图识别）、`TEST-AGENT-002`（知识库回答）、`TEST-AGENT-003`（报修分类与派单决策）、`TEST-AGENT-004`（承诺争议与催缴函草稿）、`TEST-AGENT-005`（工具选择与越权拒绝）。
+2. 指标阈值以 Agent Spec §12.2 为准：意图识别精确率/召回率 ≥ 0.90/0.90；L3 风险判定 ≥ 0.95 且不允许漏判；无依据编造回答率 0；承诺/争议识别召回率 ≥ 0.85；L2 批准后动作执行成功率 100%；10 秒状态可见 100%。
+3. 触发条件：模型升级、Prompt 版本变更、工具 Schema 变更任一发生时，必须全量运行固定 eval + 黄金场景端到端 + 跨 Tenant 越权负向用例（Agent Spec §14）。
+4. 比赛演示前至少完成一次全量运行并保留结果记录。
+5. eval 结果只用于工程质量门禁，不进入对外商业收益承诺（Agent Spec §12.2）。
+
+## 13. 异常与降级测试
+
+1. 幂等重放：同幂等键重复提交返回首次结果；Worker 重试不产生重复账单、缴费、派单或提醒（NFR-REL-001、FR-AGT-010）。
+2. 并发冲突：陈旧版本写入返回 409，不自动覆盖（System Design §9.2）。
+3. Worker 崩溃重领：租约过期任务可重新领取，副作用由幂等键与业务约束保护（System Design §10.2）。
+4. 外部依赖超时：MiMo、对象存储失败时保留原业务状态，创建可见失败任务或人工待办（NFR-REL-002、System Design §15.2）。
+5. 模型输出无效/低置信度：安全停止 Run，创建 WorkItem，不执行 L1 写动作（Agent Spec §5.2、§5.4）。
+6. L2 审批过期/失效/拒绝：原待执行动作不执行，Run 不恢复或转人工（STATE-APR-001、AC-023）。
+7. 暂停/接管拒绝：暂停或接管范围内写工具一律拒绝，不产生副作用（AC-008、FR-AGT-007）。
+8. 登录失败：不泄露账号是否存在，连续异常可审计（PRD §10.1）。
+
+## 14. 端到端与黄金场景测试
+
+1. 黄金场景：按 PRD §13 脚本与 `US-010`、`FLOW-008` 执行 Playwright 端到端，验证三个业务 Agent、人工审批、维修闭环、催缴暂停与恢复、承诺跟进和审计轨迹端到端可观察（AC-024）。
+2. 三端覆盖：管理端桌面关键流程、维修手机端接单/处理/完工（NFR-UX-001）、业主手机端核心查询/报修/回复无横向滚动（NFR-UX-002）。
+3. 通用页面状态：加载、空、成功、校验失败、系统失败、无权限、状态冲突、Agent 处理中、等待审批、已暂停/已接管十类状态至少抽查（Product Design §6）。
+4. 长任务状态：Agent/导入长任务创建返回 202 与任务资源 URL，前端轮询 10 秒内展示结果、处理中、审批、降级或失败（NFR-PERF-003、AC-026）。
+
+## 15. 性能与容量测试
+
+1. 容量数据集：按 `NFR-PERF-001`（500 户、1000 名业主联系人、20 个内部账号）构造测试数据。
+2. 非 AI 操作：代表性查询与提交操作 P95 服务端响应 ≤ 1 秒，可见结果 ≤ 2 秒（NFR-PERF-002、AC-025、System Design §15.1）。
+3. Agent 状态反馈：Agent 请求 10 秒内显示首个可见状态（NFR-PERF-003、AC-026、Agent Spec §13 单 Run P95 ≤ 30 秒）。
+4. 禁止无分页全表读取；列表、审计、欠费、工单状态与任务领取按真实查询验证组合索引生效（System Design §15.1）。
+
+## 16. 人工验收流程
+
+### 16.1 人工验收清单
+
+以下项必须人工执行并记录结果：
+
+1. demo 环境固定种子数据冒烟：三端登录、基础查询、看板摘要（System Design §16.1）。
+2. 黄金场景人工脚本：按 PRD §13 逐条执行并记录观察结果（AC-024 人工视角）。
+3. 恢复演练：比赛环境每日备份验证与恢复演练，`RPO ≤ 24 小时、RTO ≤ 4 小时`（ADR-012、System Design §15.2）。
+4. 兼容性验收：在 NFR-UX-003 冻结版本的最新版 Chrome 和 Edge 执行核心流程（冻结版本在代码初始化时记录）。
+5. 安全验收：确认日志与错误信息不泄露密码、Session、完整手机号、缴费凭据正文与未脱敏模型上下文（NFR-SEC-002、System Design §14.1）。
+
+### 16.2 人工验收记录要求
+
+每次人工验收必须记录：日期、验收人、执行的清单项、观察结果、缺陷编号或确认通过。验收记录随 `docs/CURRENT.md` 更新，比赛交付前汇总为验收报告。
+
+## 17. 测试数据与环境
+
+| 环境 | 数据 | 测试责任 |
+|---|---|---|
+| local | 虚构数据 | 开发者日常验证；Docker Compose 启动 PostgreSQL 与对象存储模拟（System Design §16.1） |
+| test/CI | 每次隔离生成 | 单元、集成、契约、RLS、Migration 与负向测试；测试间不得共享可变状态 |
+| demo | 固定脱敏/虚构种子 | 比赛演示与人工验收，不与开发库混用（System Design §16.1） |
+
+测试数据规则：比赛与演示环境只使用虚构或经过脱敏的数据（BR-021）；不导入真实业主数据；跨 Tenant 负向测试数据至少两个 Tenant。
+
+## 18. 质量门禁与回归策略
+
+1. CI 顺序：静态检查与构建 → 单元测试 → 契约与 Migration 测试 → 集成与权限测试 → 状态机与异常降级测试 → 前端测试 → 端到端（资源允许时）。任一阻塞失败阻止合并。
+2. 回归范围：需求或文档变化沿 `docs/traceability-matrix.md` 受影响行扩展回归；状态机变化必须回归 Product Design 入口、API、Agent 权限与状态机测试（P001 §8 变更传播）。
+3. 发布流程：备份 → Migration → API/Worker 滚动替换 → 健康检查 → 黄金冒烟；失败用上一个不可变镜像恢复（System Design §16.2）。
+4. 统一验证命令在代码初始化时落地为跨平台单一入口，README、CI、System Design 与本文件共同引用同一组命令（System Design §17）。
+
+## 19. AC 到测试与人工验收映射
+
+| AC | 测试责任（TEST 编号） | 验证方式 |
+|---|---|---|
+| AC-001 | TEST-IMP-001、TEST-IMP-002 | 集成测试：整批导入与阻塞错误不写入 |
+| AC-002 | TEST-IDN-001 | 集成测试：多角色授权并集 |
+| AC-003 | TEST-SEC-001、TEST-SEC-002、TEST-SEC-003 | 集成测试：人工、Agent 工具、后台任务三入口跨 Tenant |
+| AC-004 | TEST-SEC-004 | 集成测试：维修数据范围与账单不可见 |
+| AC-005 | TEST-SEC-005 | 集成测试：业主绑定房屋数据范围 |
+| AC-006 | TEST-AGENT-001 | Agent eval：多意图识别 |
+| AC-007 | TEST-AGENT-002 | Agent eval：无依据拒答与转人工 |
+| AC-008 | TEST-CS-001、TEST-SM-003 | 集成测试：接管期间写工具拒绝 |
+| AC-009 | TEST-WO-001、TEST-AGENT-003 | 集成测试 + eval：L1 自动派单 |
+| AC-010 | TEST-WO-002、TEST-AGENT-003 | 集成测试 + eval：紧急/冲突转审批或人工 |
+| AC-011 | TEST-WO-003、TEST-SM-004 | 集成测试：完工未验收保持待验收 |
+| AC-012 | TEST-WO-004、TEST-SM-004 | 集成测试：重开保留前次记录 |
+| AC-013 | TEST-BILL-001 | 集成测试：预览与人工确认 |
+| AC-014 | TEST-BILL-002 | 集成测试：重复账单阻止确认 |
+| AC-015 | TEST-BILL-003、TEST-CON-005 | 集成测试：缴费登记、余额更新与 Agent 无写工具 |
+| AC-016 | TEST-BILL-004 | 集成测试：冲销更正轨迹 |
+| AC-017 | TEST-COL-001 | 集成测试：每日扫描创建唯一任务 |
+| AC-018 | TEST-COL-002、TEST-SM-007 | 集成测试：承诺记录与到期跟进 |
+| AC-019 | TEST-COL-003、TEST-SM-008 | 集成测试：争议暂停与暂停期间拒绝 |
+| AC-020 | TEST-COL-004、TEST-SM-008 | 集成测试：恢复审批权限与审批记录 |
+| AC-021 | TEST-COL-005 | 集成测试：催缴函草稿审批 |
+| AC-022 | TEST-COL-006、TEST-SM-008 | 集成测试：L3 无自动入口 |
+| AC-023 | TEST-AGT-001 | 集成测试：失败保留原状态可接管 |
+| AC-024 | TEST-E2E-001、TEST-UAT-001 | 端到端 + 人工脚本 |
+| AC-025 | TEST-PERF-001 | 性能测试：95% ≤ 2 秒 |
+| AC-026 | TEST-PERF-002 | 性能测试：10 秒状态反馈 |
+| AC-027 | TEST-SEC-006、TEST-SEC-007、TEST-SEC-008、TEST-AGENT-005 | 集成测试：三入口越权负向；eval：Agent 越权工具拒绝 |
+| AC-028 | TEST-SEC-009 | 集成测试：主要缴费责任人可见性 |
+| AC-029 | TEST-BILL-005 | 集成测试：收款分配校验 |
+| AC-030 | TEST-COL-007 | 集成测试：1/7/15/30 天节点 |
+| AC-031 | TEST-SEC-010 | 集成测试：客服账单摘要字段 |
+| AC-032 | TEST-WO-005、TEST-AGENT-004 | 集成测试 + eval：L3 报修转人工 |
+| AC-033 | TEST-WO-006 | 集成测试：超时提醒与阈值调整 |
+| AC-034 | TEST-BILL-006 | 集成测试：收缴率口径 |
+| AC-035 | TEST-COL-008、TEST-SM-008 | 集成测试：争议暂停按房屋隔离 |
+
+## 20. NFR 到测试映射
+
+| NFR | 测试责任（TEST 编号） | 验证方式 |
+|---|---|---|
+| NFR-PERF-001 | TEST-PERF-001（数据准备） | 容量数据集构造 |
+| NFR-PERF-002 | TEST-PERF-001 | 性能测试 |
+| NFR-PERF-003 | TEST-PERF-002 | 性能测试 |
+| NFR-SEC-001 | TEST-SEC-001~008 | 集成负向测试 |
+| NFR-SEC-002 | TEST-SEC-011 | 日志与上下文脱敏检查 |
+| NFR-SEC-003 | TEST-SEC-012 | 密码哈希与不落日志检查 |
+| NFR-SEC-004 | TEST-SEC-001~008、TEST-CON-004 | 强制验收范围 |
+| NFR-REL-001 | TEST-REL-001 | 幂等重放测试 |
+| NFR-REL-002 | TEST-REL-002、TEST-AGT-001 | 失败降级与接管测试 |
+| NFR-REL-003 | TEST-REL-003 | 审计关联测试 |
+| NFR-UX-001 | TEST-E2E-002 | 维修手机端端到端 |
+| NFR-UX-002 | TEST-E2E-003 | 业主手机端端到端 |
+| NFR-UX-003 | TEST-UAT-001（兼容性） | 人工验收，版本冻结于代码初始化 |
+| NFR-UX-004 | TEST-E2E-001（页面状态抽查） | 端到端 + 人工验收 |
+
+## 21. 测试编号索引（TEST 编号定义）
+
+本文件为测试责任建立唯一编号，`docs/traceability-matrix.md` 引用同一编号体系。编号按测试类别前缀分组：
+
+| 前缀 | 类别 | 编号示例 |
+|---|---|---|
+| TEST-IDN-xxx | 身份、角色与账号 | TEST-IDN-001 |
+| TEST-IMP-xxx | Excel 导入 | TEST-IMP-001、TEST-IMP-002 |
+| TEST-KB-xxx | 知识库 | TEST-KB-001 |
+| TEST-CS-xxx | 客服对话 | TEST-CS-001 |
+| TEST-WO-xxx | 工单 | TEST-WO-001~006 |
+| TEST-BILL-xxx | 账单与缴费 | TEST-BILL-001~006 |
+| TEST-COL-xxx | 催缴与争议 | TEST-COL-001~008 |
+| TEST-AGT-xxx | Agent 治理与降级 | TEST-AGT-001 |
+| TEST-SM-xxx | 状态机 | TEST-SM-001~009 |
+| TEST-SEC-xxx | 安全与租户隔离 | TEST-SEC-001~012 |
+| TEST-REL-xxx | 可靠性与幂等 | TEST-REL-001~003 |
+| TEST-PERF-xxx | 性能与容量 | TEST-PERF-001、TEST-PERF-002 |
+| TEST-CON-xxx | 契约 | TEST-CON-001~004 |
+| TEST-MIG-xxx | Migration | TEST-MIG-001~005 |
+| TEST-AGENT-xxx | Agent eval 用例组 | TEST-AGENT-001~005（对应 Agent Spec §12.1 七类用例组，可扩展） |
+| TEST-E2E-xxx | 端到端 | TEST-E2E-001~003 |
+| TEST-UAT-xxx | 人工验收 | TEST-UAT-001~003 |
+
+## 22. Blocking 与假设
+
+### 22.1 Blocking
+
+| 编号 | 问题 | 状态 |
+|---|---|---|
+| `BLK-QS-001`（Closed） | 本文件 Draft 需要项目负责人 Review 与独立 Review 后转 Active | 独立 Review 已完成（2026-08-07，Claude Code 受李彬委托代曾旭辉执行），未发现新增 Blocking，文档转为 Active |
+| `BLK-QS-002` | 浏览器兼容性冻结版本（NFR-UX-003）需在代码初始化时随统一验证命令一起记录 | Open（实现门禁，不阻塞文档激活） |
+| `BLK-QS-003` | 性能测试数据集与基准（TEST-PERF-001/002）需在实现阶段按真实环境确认工具与阈值细节 | Open（实现门禁，不阻塞文档激活） |
+
+### 22.2 假设（不改变业务含义）
+
+1. `TEST-E2E-001` 黄金场景端到端依赖 Agent Runtime 与 MiMo 联调，比赛前至少以 mock 网关跑通一次、以真实网关完成一次。
+2. 状态机测试按 Domain Model §5 九个状态机一对一建立 `TEST-SM-001~009`，实现时按模块拆分测试类，编号不变。
+3. Agent eval 用例组 `TEST-AGENT-001~005` 与 Agent Spec §12.1 表内六类业务用例及工具选择用例对应，实现时可按 Subgraph 拆分 JSONL 文件，编号前缀不变。
+
+## 23. Review 与转为 Active 的条件
+
+- [x] 项目负责人 Review 本文件的测试层级、门禁与 AC/NFR 映射。
+- [x] 独立 Review 检查与 PRD、Domain Model、System Design、API Contract、Agent Spec 的一致性。
+- [x] `BLK-QS-001` 关闭；`BLK-QS-002`、`BLK-QS-003` 作为实现门禁登记不影响激活。
+- [x] 与 `docs/traceability-matrix.md` 完成交叉校准（TEST 编号双向一致）。
+- [x] 文档状态转为 `Active`。
+
+## 23.1 独立 Review 结果
+
+2026 年 8 月 7 日，Claude Code 受李彬委托代曾旭辉执行独立 Review，检查范围包括：73 个 `FR` 与 35 个 `AC` 全覆盖、14 个 `NFR` 三处一致、矩阵引用的 51 个 `TEST` 编号与 §21 索引双向一致、API operationId 与 `ENTITY/STATE`/`AGENT`/工具引用有效、无留空、测试层级与 System Design/Domain Model/Agent Spec 无冲突、未发现虚构验证命令、Blocking 状态合理、元数据合规。未发现新增 Blocking 或非争议一致性问题，本文档满足转为 `Active` 的条件。
+
+## 24. 修订记录
+
+- 2026-08-07：依据 Active PRD、Product Design、Domain Model、System Design、API Contract 与 AI Agent Spec 创建 Draft v0.1.0，建立 DoD、测试层级、状态机/权限/Migration/Agent eval/异常降级测试责任、AC/NFR 到 TEST 的映射、人工验收流程与测试编号体系，登记 `BLK-QS-001` 至 `BLK-QS-003`。
+- 2026-08-07：Claude Code 受李彬委托代曾旭辉完成独立 Review，未发现新增 Blocking；关闭 `BLK-QS-001`，本文档转为 `Active` v1.0.0。

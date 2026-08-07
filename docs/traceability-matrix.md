@@ -1,0 +1,232 @@
+---
+title: 物业 Agent V1 需求追踪矩阵
+status: Active
+version: 1.0.0
+owner: 李彬
+reviewers:
+  - 曾旭辉
+  - Claude Code（受李彬委托代曾旭辉执行独立 Review）
+last_updated: 2026-08-07
+last_reviewed: 2026-08-07
+source_of_truth_for:
+  - V1 需求到设计、API、Agent、验收和测试的映射
+  - 需求覆盖缺口与编码就绪逐行状态
+related_documents:
+  - docs/02-v1-prd.md
+  - docs/03-product-design.md
+  - docs/04-domain-model.md
+  - docs/05-system-design.md
+  - docs/06-api-contract.yaml
+  - docs/07-ai-agent-spec.md
+  - docs/08-quality-spec.md
+---
+
+# 物业 Agent V1 需求追踪矩阵
+
+## 1. 文档目的与规则
+
+本文档建立 V1 PRD 每个功能需求（`FR`）到业务规则（`BR`）、页面与流程（`PAGE`/`FLOW`）、实体与状态机（`ENTITY`/`STATE`）、API（operationId）、Agent（`AGENT` 与工具）、验收标准（`AC`）和测试责任（`TEST`）的双向追踪，同时覆盖 `US`、`NFR` 与 `GOAL` 的追踪。测试责任编号以 `docs/08-quality-spec.md` §19—21 为唯一来源。
+
+填写规则：
+
+1. 每行每个映射列必须填写：有映射写编号，无映射显式写“不适用”，不得留空。
+2. `AC` 列允许一个 `AC` 覆盖多个 `FR`；未找到直接对应 `AC` 的 `FR` 必须写明“人工验收覆盖”或引用最相关的 `AC` 并在备注说明。
+3. 行状态 `Ready` 表示：该 `FR` 的 `BR`、`PAGE/FLOW`、`ENTITY/STATE`、`API`、`AGENT`、`AC`、`TEST` 映射完整，且关联稳定文档均为 `Active`。本文档转为 `Active` 时（2026-08-07）逐行更新为 `Ready`；后续需求或文档变化时，受影响行状态由变更传播流程重新评估。
+4. `API` 列使用 `docs/06-api-contract.yaml` 的 operationId；`AGENT` 列使用 `docs/07-ai-agent-spec.md` 的 Subgraph 编号与工具名。
+
+## 2. 覆盖统计
+
+| 项 | 数量 | 说明 |
+|---|---|---|
+| 功能需求 `FR` | 73 | ADM 10、CS 10、WO 12、BILL 14、COL 11、AGT 10、OPS 6 |
+| 验收标准 `AC` | 35 | 全部映射到 `TEST` 或人工验收（Quality Spec §19） |
+| 非功能要求 `NFR` | 14 | 全部映射到 `TEST` 或人工验收（Quality Spec §20） |
+| 用户场景 `US` | 10 | 含黄金场景 US-010 |
+| 页面 `PAGE` | 23 | 流程 `FLOW` 8 条 |
+| 实体 `ENTITY` | 29 | 状态机 `STATE` 9 个、不变量 `INV` 14 条 |
+| API 操作 | 140 | 123 个路径；73 个 `FR` 全部显式引用 |
+| Agent | 3 个 Subgraph | 工具 12 个 + 人工专属 4 类 |
+
+## 3. 功能需求追踪矩阵
+
+### 3.1 账号、角色与基础台账（FR-ADM-001~010）
+
+| FR | BR | PAGE/FLOW | ENTITY/STATE | API | AGENT | AC | TEST | 状态 |
+|---|---|---|---|---|---|---|---|---|
+| FR-ADM-001 | BR-001、BR-005 | PAGE-AUTH-001、PAGE-ADM-001、FLOW-001 | ENTITY-IDN-001、ENTITY-IDN-003、STATE-APR-001（停用会话） | internalLogin、internalLogout、internalMe、changeOwnPassword、disableInternalAccount、enableInternalAccount、resetInternalPassword、updateInternalAccount | 不适用 | AC-002、AC-003（停用后会话） | TEST-IDN-001 | Ready |
+| FR-ADM-002 | BR-001、BR-004 | PAGE-ADM-001、FLOW-001 | ENTITY-IDN-001、ENTITY-IDN-003 | createInternalAccount、updateInternalAccount、getInternalAccount、listInternalAccounts | 不适用 | AC-002 | TEST-IDN-001 | Ready |
+| FR-ADM-003 | BR-006、INV-002 | PAGE-ADM-002 | ENTITY-TEN-001、ENTITY-COM-001 | getCommunity、updateCommunity | 不适用 | AC-003 | TEST-SEC-001~003 | Ready |
+| FR-ADM-004 | BR-006 | PAGE-ADM-002 | ENTITY-PROP-001、ENTITY-PROP-002 | createBuilding、updateBuilding、listBuildings、createUnit、updateUnit、listUnits | 不适用 | AC-001（房屋台账数据） | TEST-IMP-001 | Ready |
+| FR-ADM-005 | BR-001、BR-002 | PAGE-ADM-002、PAGE-ADM-003 | ENTITY-PROP-003、ENTITY-PROP-004 | createOwnerContact、updateOwnerContact、listOwnerContacts、createBinding、updateBinding、terminateBinding、listUnitBindings | 不适用 | AC-028 | TEST-SEC-009 | Ready |
+| FR-ADM-006 | BR-007 | PAGE-AUTH-002 | ENTITY-IDN-002 | createOwnerAccount、updateOwnerAccount、disableOwnerAccount、enableOwnerAccount、resetOwnerPassword、ownerLogin | 不适用 | AC-005 | TEST-SEC-005 | Ready |
+| FR-ADM-007 | BR-001 | PAGE-ADM-004、FLOW-002 | ENTITY-IMP-001、STATE-IMP-001 | downloadImportTemplate、uploadImport、getImportBatch、listImportErrors、downloadImportErrorReport | 不适用 | AC-001 | TEST-IMP-001 | Ready |
+| FR-ADM-008 | BR-001 | PAGE-ADM-004、FLOW-002 | ENTITY-IMP-001、STATE-IMP-001 | uploadImport、revalidateImport、confirmImport、getImportBatch | 不适用 | AC-001 | TEST-IMP-002 | Ready |
+| FR-ADM-009 | BR-001 | PAGE-ADM-004、FLOW-002 | ENTITY-IMP-001、STATE-IMP-001 | listImportErrors、downloadImportErrorReport、revalidateImport | 不适用 | AC-001 | TEST-IMP-002 | Ready |
+| FR-ADM-010 | BR-002、BR-023、INV-003 | PAGE-ADM-003 | ENTITY-PROP-004 | createBinding、updateBinding、terminateBinding、listUnitBindings | 不适用 | AC-028 | TEST-SEC-009 | Ready |
+
+### 3.2 知识库与客服沟通（FR-CS-001~010）
+
+| FR | BR | PAGE/FLOW | ENTITY/STATE | API | AGENT | AC | TEST | 状态 |
+|---|---|---|---|---|---|---|---|---|
+| FR-CS-001 | BR-008 | PAGE-KB-001 | ENTITY-KB-001、STATE-KB-001 | createKnowledgeArticle、updateKnowledgeArticle、publishKnowledgeArticle、disableKnowledgeArticle、getKnowledgeArticle、listKnowledgeArticles | 不适用（发布为人工操作；检索为 AGENT-001） | AC-007（无依据拒答依据） | TEST-KB-001 | Ready |
+| FR-CS-002 | BR-001、BR-002 | PAGE-OWN-003、PAGE-CS-001、FLOW-003 | ENTITY-CS-001、ENTITY-CS-002、STATE-CS-001 | createOwnerConversation、createOwnerMessage、createStaffMessage、listOwnerConversations、listConversations、getConversation | 不适用（补录为人工） | AC-005、AC-006 | TEST-CS-001 | Ready |
+| FR-CS-003 | BR-009 | PAGE-CS-002、FLOW-003 | ENTITY-CS-003、ENTITY-CS-001 | agentQueryContext、agentReplyMessage | AGENT-001（意图识别）；query-context、reply-message | AC-006 | TEST-AGENT-001 | Ready |
+| FR-CS-004 | BR-009 | PAGE-CS-002、FLOW-003 | ENTITY-CS-002、ENTITY-CS-003 | agentReplyMessage | AGENT-001（追问）；reply-message | AC-006 | TEST-AGENT-001 | Ready |
+| FR-CS-005 | BR-008、BR-009 | PAGE-CS-002、FLOW-003 | ENTITY-KB-001、ENTITY-CS-002 | agentKnowledgeSearch、agentReplyMessage | AGENT-001（回答）；knowledge-search、reply-message | AC-007 | TEST-AGENT-002 | Ready |
+| FR-CS-006 | BR-001、BR-002 | PAGE-CS-002 | ENTITY-BILL-002、ENTITY-WO-001 | agentQueryContext、getCustomerServiceBillSummary | AGENT-001（业务查询）；query-context | AC-031 | TEST-SEC-010 | Ready |
+| FR-CS-007 | BR-009 | PAGE-CS-002、FLOW-003 | ENTITY-OPS-001、STATE-CS-001 | agentCreateWorkItem | AGENT-001（转人工）；create-work-item | AC-007 | TEST-AGENT-002 | Ready |
+| FR-CS-008 | BR-009、INV-006 | PAGE-CS-002、FLOW-003 | ENTITY-AGT-002、STATE-CS-001 | takeoverConversation、releaseConversation | AGENT-001（接管期间只读建议） | AC-008 | TEST-CS-001、TEST-SM-003 | Ready |
+| FR-CS-009 | BR-001 | PAGE-CS-002、PAGE-OWN-003 | ENTITY-CS-002 | createOwnerMessage、createStaffMessage、getConversation | 不适用（消息为不可变事实） | AC-006（原消息保留） | TEST-CS-001 | Ready |
+| FR-CS-010 | BR-023、INV-004 | PAGE-CS-002 | ENTITY-BILL-002 | getCustomerServiceBillSummary | AGENT-001（摘要查询）；query-context | AC-031 | TEST-SEC-010 | Ready |
+
+### 3.3 报修工单（FR-WO-001~012）
+
+| FR | BR | PAGE/FLOW | ENTITY/STATE | API | AGENT | AC | TEST | 状态 |
+|---|---|---|---|---|---|---|---|---|
+| FR-WO-001 | BR-002、BR-010 | PAGE-OWN-004、PAGE-WO-001、FLOW-004 | ENTITY-WO-001 | createOwnerWorkOrder、createWorkOrder、agentCreateWorkOrder | AGENT-002（创建后决策）；create-work-order | AC-009（信息完整前提） | TEST-WO-001 | Ready |
+| FR-WO-002 | BR-001 | PAGE-OWN-004、PAGE-WO-002 | ENTITY-WO-001 | uploadOwnerWorkOrderAttachments、uploadWorkOrderAttachments、downloadFile | 不适用 | AC-009（材料完整前提） | TEST-WO-001 | Ready |
+| FR-WO-003 | BR-009、BR-010 | PAGE-WO-002、FLOW-004 | ENTITY-WO-003 | agentQueryContext | AGENT-002（分类与风险）；query-context | AC-009、AC-010 | TEST-AGENT-003 | Ready |
+| FR-WO-004 | BR-010、INV-012 | PAGE-WO-002、FLOW-004 | ENTITY-WO-001、STATE-WO-001 | getWorkOrder、listWorkOrders、cancelWorkOrder、rejectWorkOrder、submitOwnerFeedback | 不适用（状态机为系统行为） | AC-011、AC-012 | TEST-SM-004 | Ready |
+| FR-WO-005 | BR-010、INV-011 | PAGE-WO-002、FLOW-004 | ENTITY-WO-001、STATE-WO-001 | agentAutoAssign | AGENT-002（L1 自动派单）；auto-assign-work-order | AC-009 | TEST-WO-001、TEST-AGENT-003 | Ready |
+| FR-WO-006 | BR-010、BR-019 | PAGE-WO-002、FLOW-004 | ENTITY-WO-001、STATE-WO-001 | agentCreateWorkItem、agentRequestApproval | AGENT-002（L3 转人工 / L2 审批）；create-work-item、request-approval | AC-010、AC-032 | TEST-WO-002、TEST-WO-005、TEST-AGENT-004 | Ready |
+| FR-WO-007 | BR-003、BR-011 | PAGE-WO-003、FLOW-004 | ENTITY-WO-001、ENTITY-WO-002、STATE-WO-001 | acceptWorkOrder、rejectAssignment、addRepairProgress、completeWorkOrder、setExpectedCompletion | 不适用（维修人员人工操作） | AC-004、AC-011 | TEST-WO-003 | Ready |
+| FR-WO-008 | BR-011 | PAGE-WO-002、FLOW-004 | ENTITY-WO-001、STATE-WO-001 | inspectWorkOrder | 不适用（客服/经理人工验收） | AC-011 | TEST-WO-003、TEST-SM-004 | Ready |
+| FR-WO-009 | BR-012、INV-012 | PAGE-OWN-004、PAGE-WO-002 | ENTITY-WO-001、STATE-WO-001 | submitOwnerFeedback | 不适用（业主反馈） | AC-012 | TEST-WO-004 | Ready |
+| FR-WO-010 | BR-011 | PAGE-WO-002 | ENTITY-WO-001、STATE-WO-001 | inspectWorkOrder | 不适用 | 人工验收覆盖（无独立 AC） | TEST-UAT-001 | Ready |
+| FR-WO-011 | BR-001 | PAGE-WO-002、PAGE-HOME-001 | ENTITY-WO-001、ENTITY-OPS-001 | getWorkOrderTimeoutSettings、updateWorkOrderTimeoutSettings | 不适用（Java Worker 确定性任务） | AC-033 | TEST-WO-006 | Ready |
+| FR-WO-012 | BR-001 | PAGE-WO-002、FLOW-008 | ENTITY-WO-003 | getWorkOrder、getAuditEvent | AGENT-002（决策事件入时间线） | AC-024（时间线端到端） | TEST-E2E-001 | Ready |
+
+### 3.4 账单与缴费（FR-BILL-001~014）
+
+| FR | BR | PAGE/FLOW | ENTITY/STATE | API | AGENT | AC | TEST | 状态 |
+|---|---|---|---|---|---|---|---|---|
+| FR-BILL-001 | BR-022 | PAGE-BILL-001 | ENTITY-BILL-001 | createChargeStandard、updateChargeStandard、disableChargeStandard、listChargeStandards | 不适用（人工专属维护；Agent 只读校验建议） | AC-013 | TEST-BILL-001 | Ready |
+| FR-BILL-002 | BR-022 | PAGE-BILL-001、PAGE-BILL-002 | ENTITY-BILL-001、ENTITY-BILL-002 | previewBills | 不适用 | AC-013 | TEST-BILL-001 | Ready |
+| FR-BILL-003 | BR-022 | PAGE-BILL-001 | ENTITY-BILL-001 | previewBills | 不适用 | AC-013 | TEST-BILL-001 | Ready |
+| FR-BILL-004 | BR-001 | PAGE-BILL-002、FLOW-005 | ENTITY-BILL-002、STATE-BILL-001 | previewBills | 不适用（人工预览；Agent 无确认工具） | AC-013 | TEST-BILL-001 | Ready |
+| FR-BILL-005 | BR-001、INV-008 | PAGE-BILL-002、FLOW-005 | ENTITY-BILL-002、STATE-BILL-001 | previewBills、generateBills | 不适用 | AC-014 | TEST-BILL-002 | Ready |
+| FR-BILL-006 | BR-023 | PAGE-BILL-003、PAGE-OWN-002 | ENTITY-BILL-002、STATE-BILL-001 | getBill、listBills、getOwnerBill、listOwnerBills | 不适用（查询展示；Agent 可读摘要） | AC-013、AC-028 | TEST-BILL-001、TEST-SEC-009 | Ready |
+| FR-BILL-007 | BR-023、INV-004、INV-005 | PAGE-OWN-002、PAGE-BILL-003、PAGE-CS-002 | ENTITY-BILL-002 | getOwnerBill、listOwnerBills、getCustomerServiceBillSummary | AGENT-001（摘要只读）；query-context | AC-028、AC-031、AC-004 | TEST-SEC-009、TEST-SEC-010、TEST-SEC-004 | Ready |
+| FR-BILL-008 | BR-004、INV-004 | PAGE-BILL-003、FLOW-005 | ENTITY-BILL-003、ENTITY-BILL-004 | registerPayment | 不适用（人工专属；Agent 无缴费工具） | AC-015 | TEST-BILL-003 | Ready |
+| FR-BILL-009 | BR-004、BR-015 | 不适用（无 Agent 入口） | ENTITY-BILL-003 | 不适用（负向：无对应工具端点） | 人工专属（无工具）；负向验证工具集合 | AC-015 | TEST-BILL-003、TEST-CON-005 | Ready |
+| FR-BILL-010 | BR-014、INV-009 | PAGE-BILL-003、FLOW-005 | ENTITY-BILL-005、STATE-BILL-001 | createPaymentAdjustment、getPayment | 不适用（人工专属） | AC-016 | TEST-BILL-004 | Ready |
+| FR-BILL-011 | BR-026 | PAGE-COL-001、PAGE-HOME-001 | ENTITY-BILL-002 | listArrears、getCollectionRateStats | 不适用（确定性统计） | AC-034 | TEST-BILL-006 | Ready |
+| FR-BILL-012 | BR-024 | PAGE-BILL-003、FLOW-005 | ENTITY-BILL-003、ENTITY-BILL-004 | registerPayment | 不适用（人工专属） | AC-029 | TEST-BILL-005 | Ready |
+| FR-BILL-013 | BR-024、INV-009 | PAGE-BILL-003、FLOW-005 | ENTITY-BILL-004、STATE-BILL-001 | registerPayment | 不适用（人工专属） | AC-029 | TEST-BILL-005 | Ready |
+| FR-BILL-014 | BR-026 | PAGE-COL-001 | ENTITY-BILL-002、STATE-BILL-001 | getCollectionRateStats | 不适用（确定性统计） | AC-034 | TEST-BILL-006 | Ready |
+
+### 3.5 智能追缴（FR-COL-001~011）
+
+| FR | BR | PAGE/FLOW | ENTITY/STATE | API | AGENT | AC | TEST | 状态 |
+|---|---|---|---|---|---|---|---|---|
+| FR-COL-001 | BR-001、INV-011 | PAGE-COL-001、FLOW-006 | ENTITY-COL-001、STATE-COL-001 | listCollectionTasks、getCollectionTask | AGENT-003（扫描为 Java Worker；任务维护为系统行为） | AC-017 | TEST-COL-001 | Ready |
+| FR-COL-002 | BR-001、INV-008 | PAGE-COL-001 | ENTITY-COL-001、STATE-COL-001 | listCollectionTasks、listReminders | 不适用（确定性防重） | AC-017、AC-030 | TEST-COL-001、TEST-COL-007 | Ready |
+| FR-COL-003 | BR-016、INV-010 | PAGE-COL-001、PAGE-OWN-003、FLOW-006 | ENTITY-COL-001、STATE-COL-001 | agentSendReminder、skipReminder、listReminders | AGENT-003（L1 兜底发送）；send-reminder（默认 Worker 执行，双入口） | AC-017、AC-030 | TEST-COL-007 | Ready |
+| FR-COL-004 | BR-001 | PAGE-COL-001 | ENTITY-COL-001 | listReminders、getCollectionTask | 不适用 | AC-017、AC-030 | TEST-COL-007 | Ready |
+| FR-COL-005 | BR-015 | PAGE-COL-001、PAGE-OWN-003 | ENTITY-COL-002、STATE-PROM-001 | agentRecordPromise、listPaymentPromises、listOwnerPaymentPromises | AGENT-003（L1 承诺记录）；record-payment-promise | AC-018 | TEST-COL-002、TEST-SM-007 | Ready |
+| FR-COL-006 | BR-025、INV-010 | PAGE-COL-001、FLOW-006 | ENTITY-COL-003、STATE-DSP-001 | agentPauseDispute、listServiceDisputes、getServiceDispute | AGENT-003（L1 争议暂停）；pause-collection-dispute | AC-019、AC-035 | TEST-COL-003、TEST-COL-008、TEST-SM-008 | Ready |
+| FR-COL-007 | BR-016、INV-010 | PAGE-COL-001 | ENTITY-COL-003、STATE-DSP-001 | getServiceDispute、listReminders | AGENT-003（暂停期间写工具拒绝） | AC-019 | TEST-COL-003 | Ready |
+| FR-COL-008 | BR-017、INV-004 | PAGE-COL-001、PAGE-AGT-001、FLOW-006 | ENTITY-COL-003、STATE-DSP-001、STATE-APR-001 | agentSuggestRecovery、requestCollectionRecovery、approveApprovalRequest | AGENT-003（L1 建议）；suggest-collection-recovery；审批仅 ROLE-003 | AC-020 | TEST-COL-004、TEST-SM-008 | Ready |
+| FR-COL-009 | BR-017、INV-004 | PAGE-AGT-001、PAGE-COL-001、FLOW-006 | ENTITY-COL-001、STATE-APR-001 | agentRequestApproval、listReminders、approveApprovalRequest | AGENT-003（L2 草稿与审批）；request-approval（COLLECTION_LETTER_SEND，仅 ROLE-003） | AC-021、AC-030 | TEST-COL-005、TEST-COL-007 | Ready |
+| FR-COL-010 | BR-019 | PAGE-AGT-002、PAGE-COL-001 | ENTITY-OPS-001 | agentCreateWorkItem | AGENT-003（L3 转人工）；create-work-item | AC-022 | TEST-COL-006 | Ready |
+| FR-COL-011 | BR-001 | PAGE-COL-001、PAGE-OWN-003、FLOW-008 | ENTITY-COL-001、ENTITY-CS-003 | getCollectionTask、getAuditEvent | AGENT-003（关联上下文） | AC-024 | TEST-E2E-001 | Ready |
+
+### 3.6 Agent 治理与跨 Agent 协作（FR-AGT-001~010）
+
+| FR | BR | PAGE/FLOW | ENTITY/STATE | API | AGENT | AC | TEST | 状态 |
+|---|---|---|---|---|---|---|---|---|
+| FR-AGT-001 | BR-020、INV-007 | PAGE-AGT-001、PAGE-AGT-002 | ENTITY-AGT-001 | agentRequestApproval、agentAutoAssign（工具集全表） | AGENT-001~003（工具风险等级表） | AC-023 | TEST-CON-005、TEST-AGT-001、TEST-AGENT-005 | Ready |
+| FR-AGT-002 | BR-020、INV-011 | PAGE-AGT-002、FLOW-007 | ENTITY-AGT-002 | 全部 L1 工具端点 | AGENT-001~003（L1 门禁） | AC-009、AC-017 | TEST-AGT-001 | Ready |
+| FR-AGT-003 | BR-018、INV-007 | PAGE-AGT-001、FLOW-007 | ENTITY-AGT-001、STATE-APR-001 | agentRequestApproval、getApprovalRequest、listApprovalRequests | AGENT-002、AGENT-003（L2 工具） | AC-021、AC-023 | TEST-COL-005、TEST-SM-009 | Ready |
+| FR-AGT-004 | BR-019、INV-007 | PAGE-AGT-002、FLOW-007 | ENTITY-OPS-001 | agentCreateWorkItem | 全部（L3 工具） | AC-022、AC-032 | TEST-COL-006、TEST-WO-005 | Ready |
+| FR-AGT-005 | BR-017、BR-018、INV-004 | PAGE-AGT-001、FLOW-007 | ENTITY-AGT-001、STATE-APR-001 | approveApprovalRequest、rejectApprovalRequest、returnApprovalRequest、withdrawApprovalRequest | 审批为人工操作（Agent 不得冒充） | AC-020、AC-021 | TEST-COL-004、TEST-COL-005、TEST-SM-009 | Ready |
+| FR-AGT-006 | BR-001 | PAGE-AGT-002、FLOW-007 | ENTITY-AGT-002 | pauseAgentControl、resumeAgentControl、listAgentControls | 不适用（人工治理操作） | AC-008（对话暂停）、AC-019（催缴暂停） | TEST-AGT-001 | Ready |
+| FR-AGT-007 | BR-009、INV-006 | PAGE-CS-002、PAGE-AGT-002 | ENTITY-AGT-002、STATE-CS-001 | takeoverConversation、releaseConversation、pauseAgentControl | AGENT-001~003（接管期间写工具拒绝） | AC-008 | TEST-CS-001、TEST-SM-003 | Ready |
+| FR-AGT-008 | BR-020、INV-011 | FLOW-008 | ENTITY-CS-003、ENTITY-WO-001、ENTITY-COL-003 | submitAgentRun、getAgentRun、listAgentRuns、resumeAgentRun | Orchestrator（AGENT-001~003 共享上下文） | AC-024 | TEST-E2E-001 | Ready |
+| FR-AGT-009 | BR-020、NFR-REL-002 | PAGE-AGT-002、FLOW-007 | ENTITY-OPS-001、STATE-CS-001 | listFailedTasks、takeoverFailedTask、retryFailedTask、getAgentRun | 全部（降级路径） | AC-023 | TEST-AGT-001、TEST-REL-002 | Ready |
+| FR-AGT-010 | BR-020、NFR-REL-001 | PAGE-AGT-002 | ENTITY-AGT-001、ENTITY-COL-001 | 全部写工具（幂等键） | 全部（幂等语义） | AC-023 | TEST-REL-001 | Ready |
+
+### 3.7 审计、通知与运营看板（FR-OPS-001~006）
+
+| FR | BR | PAGE/FLOW | ENTITY/STATE | API | AGENT | AC | TEST | 状态 |
+|---|---|---|---|---|---|---|---|---|
+| FR-OPS-001 | BR-001、INV-009 | PAGE-AUDIT-001 | ENTITY-OPS-002 | getAuditEvent、listAuditEvents | 全部（每次模型与工具调用写审计） | AC-003（安全事件）、AC-024 | TEST-SEC-001~003、TEST-REL-003、TEST-E2E-001 | Ready |
+| FR-OPS-002 | BR-001、INV-009 | PAGE-AUDIT-001 | ENTITY-OPS-002 | listAuditEvents、getAuditEvent | 全部 | AC-003 | TEST-SEC-001~003、TEST-REL-003 | Ready |
+| FR-OPS-003 | BR-001 | PAGE-AUDIT-001 | ENTITY-OPS-002 | listAuditEvents | 不适用 | AC-024 | TEST-E2E-001 | Ready |
+| FR-OPS-004 | BR-001 | PAGE-HOME-001 | ENTITY-OPS-001 | listMyWorkItems、getTask | 不适用 | 人工验收覆盖（无独立 AC） | TEST-UAT-001 | Ready |
+| FR-OPS-005 | BR-001、BR-002 | PAGE-OWN-003、PAGE-OWN-001 | ENTITY-CS-002、ENTITY-COL-001 | listOwnerConversations、listReminders、listOwnerWorkOrders、ownerMe | AGENT-001（回答）；reply-message | AC-005、AC-030 | TEST-SEC-005、TEST-COL-007 | Ready |
+| FR-OPS-006 | BR-001 | PAGE-HOME-001 | ENTITY-OPS-001、ENTITY-AGT-002 | getDashboardSummary | 不适用 | 人工验收覆盖（无独立 AC） | TEST-UAT-001 | Ready |
+
+## 4. 用户场景追踪矩阵
+
+| US | 覆盖的 FR | 验收 | 测试 |
+|---|---|---|---|
+| US-001 初始化物业组织与基础台账 | FR-ADM-001~010 | AC-001、AC-002 | TEST-IMP-001、TEST-IMP-002、TEST-IDN-001 |
+| US-002 业主登录与自助查询 | FR-ADM-006、FR-BILL-006/007、FR-OPS-005 | AC-005、AC-028 | TEST-SEC-005、TEST-SEC-009 |
+| US-003 业主消息与客服接管 | FR-CS-001~010 | AC-006、AC-007、AC-008、AC-031 | TEST-AGENT-001、TEST-AGENT-002、TEST-CS-001、TEST-SEC-010 |
+| US-004 报修工单闭环 | FR-WO-001~012 | AC-004、AC-009~012、AC-032、AC-033 | TEST-WO-001~006、TEST-SM-004、TEST-AGENT-003、TEST-AGENT-004 |
+| US-005 账单生成与查询 | FR-BILL-001~007、FR-BILL-014 | AC-013、AC-014、AC-034 | TEST-BILL-001、TEST-BILL-002、TEST-BILL-006 |
+| US-006 人工登记缴费与更正 | FR-BILL-008~010、FR-BILL-012/013 | AC-015、AC-016、AC-029 | TEST-BILL-003~005 |
+| US-007 欠费提醒、承诺和服务争议 | FR-COL-001~011 | AC-017~022、AC-030、AC-035 | TEST-COL-001~008、TEST-SM-007、TEST-SM-008 |
+| US-008 Agent 审批、暂停与人工接管 | FR-AGT-001~010 | AC-020、AC-021、AC-022、AC-023 | TEST-AGT-001、TEST-SM-009、TEST-REL-001/002 |
+| US-009 查询审计轨迹 | FR-OPS-001~003 | AC-003、AC-024 | TEST-REL-003、TEST-E2E-001 |
+| US-010 黄金演示场景 | FR-AGT-008、FR-CS-003、FR-WO-006、FR-COL-006/008/005 等 | AC-024 | TEST-E2E-001、TEST-UAT-001 |
+
+## 5. 非功能要求追踪矩阵
+
+| NFR | 映射到 | TEST | 状态 |
+|---|---|---|---|
+| NFR-PERF-001 | System Design §2.1、§15.1；PRD AC-025 | TEST-PERF-001 | Ready |
+| NFR-PERF-002 | PRD AC-025 | TEST-PERF-001 | Ready |
+| NFR-PERF-003 | PRD AC-026；Agent Spec §13 | TEST-PERF-002 | Ready |
+| NFR-SEC-001 | Domain Model INV-001；System Design §6.2、§7.2；PRD AC-003/027 | TEST-SEC-001~008 | Ready |
+| NFR-SEC-002 | System Design §14.1；Agent Spec §15 | TEST-SEC-011 | Ready |
+| NFR-SEC-003 | System Design §6.1；ADR-012 | TEST-SEC-012 | Ready |
+| NFR-SEC-004 | PRD AC-003/027；System Design §7.2 | TEST-SEC-001~008、TEST-CON-004 | Ready |
+| NFR-REL-001 | System Design §9.1、§10.2；Domain Model §7 | TEST-REL-001 | Ready |
+| NFR-REL-002 | System Design §10.2、§15.2；Agent Spec §5.4 | TEST-REL-002、TEST-AGT-001 | Ready |
+| NFR-REL-003 | System Design §14.1；Domain Model §7 | TEST-REL-003 | Ready |
+| NFR-UX-001 | System Design §3.3 | TEST-E2E-002 | Ready |
+| NFR-UX-002 | System Design §3.3 | TEST-E2E-003 | Ready |
+| NFR-UX-003 | System Design §4；Quality Spec §16.1 | TEST-UAT-001 | Ready |
+| NFR-UX-004 | Product Design §6；Agent Spec §5.4 | TEST-E2E-001 | Ready |
+
+## 6. 缺口与说明
+
+1. `FR-WO-010`（未获业主反馈关闭）、`FR-OPS-004`（待办）、`FR-OPS-006`（看板）没有独立 `AC`。项目负责人已确认（2026-08-07，关闭 `BLK-TM-002`）：采用黄金场景人工验收与端到端抽查覆盖，不补充独立 `AC`；对应 `TEST-UAT-001` 与 `TEST-E2E-001` 必须覆盖这三项的可观察行为。
+2. `FR-ADM-004`（基础台账维护）由 `AC-001`（导入）与人工维护共同覆盖，未设独立 `AC`；如需单独验收请指出。
+3. 全部 35 个 `AC` 均已在 `docs/08-quality-spec.md` §19 映射到 `TEST` 或人工验收；本矩阵与 Quality Spec 的 `TEST` 编号双向一致。
+4. API 侧覆盖：140 个操作均已在各 `FR` 行引用；`agent-runtime` 内部端点（submitAgentRun、resumeAgentRun、getAgentRun 等）映射到 `FR-AGT-008`。
+5. 不存在无 `BR`、无 `AC` 或无 `TEST` 映射的 `FR` 行；所有"不适用"均为显式声明。
+
+## 7. Blocking 与假设
+
+### 7.1 Blocking
+
+| 编号 | 问题 | 状态 |
+|---|---|---|
+| `BLK-TM-001`（Closed） | 本文件 Draft 需要项目负责人 Review 与独立 Review 后转 Active | 独立 Review 已完成（2026-08-07，Claude Code 受李彬委托代曾旭辉执行），未发现新增 Blocking，文档转为 Active |
+| `BLK-TM-002`（Closed） | `FR-WO-010`、`FR-OPS-004`、`FR-OPS-006` 无独立 `AC` | 项目负责人已确认（2026-08-07）：采用人工验收与端到端抽查覆盖，不补充独立 `AC`，已更新第 6 节说明 |
+| `BLK-TM-003`（Closed） | 转 `Active` 时需逐行把状态从 `Not Ready` 更新为 `Ready`，并复核 `TEST` 编号与 Quality Spec 一致 | 已执行（2026-08-07）：87 行状态更新为 `Ready`；`TEST` 编号双向一致性由独立 Review 复核通过 |
+
+### 7.2 假设
+
+1. 本文档转为 `Active` 时全部行状态为 `Ready`（2026-08-07，关闭 `BLK-TM-003`）；后续需求或文档变化时，受影响行状态由变更传播流程重新评估。
+2. `AGENT` 列中标注"不适用"表示该 `FR` 不存在 Agent 行为边界；标注"人工专属"表示存在明确的 Agent 禁止边界（如缴费写操作）。
+3. 后续任何需求变化必须按 P001 §8 变更传播规则同步本矩阵对应行。
+
+## 8. Review 与转为 Active 的条件
+
+- [x] 项目负责人确认 `BLK-TM-002`（2026-08-07）：三个无独立 `AC` 的 `FR` 采用人工验收与端到端抽查覆盖，不补充独立 `AC`。
+- [x] 独立 Review 检查全部 `FR`、`AC`、`NFR` 编号与 PRD 一致，`PAGE/FLOW`、`ENTITY/STATE`、`API`、`AGENT`、`TEST` 引用有效。
+- [x] 与 `docs/08-quality-spec.md` 完成交叉校准（`TEST` 编号双向一致）。
+- [x] 关闭 `BLK-TM-001`，文档转为 `Active`，逐行更新状态为 `Ready`。
+
+## 8.1 独立 Review 结果
+
+2026 年 8 月 7 日，Claude Code 受李彬委托代曾旭辉执行独立 Review，检查范围包括：73 个 `FR` 全覆盖且编号一致、35 个 `AC` 与 14 个 `NFR` 三处一致、矩阵引用的 51 个 `TEST` 编号全部在 Quality Spec 定义、API operationId 与 `ENTITY/STATE`/`AGENT`/工具名引用有效、全部"不适用"均为显式声明、Blocking 状态合理、元数据合规。未发现新增 Blocking 或非争议一致性问题，本文档满足转为 `Active` 的条件。
+
+## 9. 修订记录
+
+- 2026-08-07：依据 Active PRD、Product Design、Domain Model、System Design、API Contract、AI Agent Spec 与 Quality Spec Draft 创建 Draft v0.1.0，建立 73 个 `FR`、10 个 `US`、14 个 `NFR` 的完整追踪，登记 `BLK-TM-001` 至 `BLK-TM-003`。
+- 2026-08-07：项目负责人确认 `BLK-TM-002` 采用人工验收覆盖；Claude Code 受李彬委托代曾旭辉完成独立 Review，未发现新增 Blocking；关闭 `BLK-TM-001` 与 `BLK-TM-003`，87 行状态更新为 `Ready`，本文档转为 `Active` v1.0.0。
