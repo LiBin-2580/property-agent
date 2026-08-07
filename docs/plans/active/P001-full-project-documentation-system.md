@@ -2,12 +2,12 @@
 title: 完整项目文档驱动体系落地计划
 plan_id: P001
 status: Active
-version: 1.15.0
+version: 1.19.0
 owner: 李彬
 reviewers:
   - 曾旭辉
 created_at: 2026-08-04
-last_updated: 2026-08-06
+last_updated: 2026-08-07
 scope:
   - 完整 V1 项目文档体系
   - Codex 工作规则
@@ -407,8 +407,13 @@ Traceability Matrix 必须把每个 `FR` 映射到相关 `BR`、`PAGE/FLOW`、`E
 - [x] 2026-08-06：项目负责人确认 Outbox、幂等内部 HTTP 与 V1 不引入 RabbitMQ/Kafka，创建并激活 `ADR-010`；System Design 修订为 Draft v0.9.0，关闭 `BLK-SYS-009`。
 - [x] 2026-08-06：项目负责人确认比赛部署、文件限制、RPO/RTO 与服务端 Session 方案，创建并激活 `ADR-012`；关闭全部 System Design Blocking，完成交叉校准并进入 Review v0.12.0。
 - [x] 2026-08-06：opencode 受李彬委托代曾旭辉完成 System Design 独立 Review，未发现新增 Blocking，顺手修正技术栈表标注与架构图任务表归属表述，文档转为 Active v1.0.0；里程碑 4 剩余 OpenAPI 契约编写。
-- [ ] 完成里程碑 4：系统与接口设计。
-- [ ] 完成里程碑 5：Agent 规格。
+- [x] 2026-08-07：创建 `docs/06-api-contract.yaml` Draft v0.1.0：覆盖管理端、维修端、业主端、后台任务管理入口与内部 Agent 工具/Runtime 共 123 个路径、140 个操作；73 个 FR 全部显式引用，OpenAPI 3.1 规范校验通过；登记 `BLK-API-001` 至 `BLK-API-003` 与五项展示级假设。
+- [x] 2026-08-07：创建 `docs/07-ai-agent-spec.md` Draft v0.1.0：定义统一模型约束、工具执行管线与 L1/L2/L3 风险门禁、超时重试低置信度降级、客服/维修/财务追缴三个 Subgraph 规格、Orchestrator 顶层路由与 US-010 黄金场景流转、工具权限总表、固定 eval 清单与效果指标、成本时延基线、模型/Prompt/Schema 版本管理；提出内部服务认证方案（HMAC + 时间戳 + Nonce）与催缴函草稿承载方案（DAY_30 提醒记录 `DRAFT_LETTER`）以解决 `BLK-API-002` 与 `BLK-API-003`；契约同步补充 `DRAFT_LETTER` 枚举。
+- [x] 2026-08-07：项目负责人确认 `BLK-AGT-002` 至 `BLK-AGT-005` 四项方案：服务间认证 HMAC 方案（创建并激活 `ADR-013`）、催缴函草稿承载方案、效果指标与成本时延基线、`send-reminder` 双入口语义；契约升级 v0.2.0 冻结 `serviceAuth` 描述与催缴函审批载荷，关闭 `BLK-API-002/003`（登记 x-resolved）并通过 OpenAPI 校验；AI Agent Spec 升级 Review v0.2.0。
+- [x] 2026-08-07：opencode 受李彬委托代曾旭辉完成 AI Agent Spec 独立 Review，逐项校准 PRD、Domain Model、System Design、ADR-002/003/013 及 API Contract，未发现新增 Blocking；关闭 `BLK-AGT-001`，`docs/07-ai-agent-spec.md` 转为 Active v1.0.0；里程碑 5 完成。
+- [x] 2026-08-07：opencode 受李彬委托代曾旭辉完成 API Contract 独立 Review，逐项校准 Active PRD、Domain Model、System Design、Agent Spec、ADR-002/003/013，确认权限、状态机、幂等、serviceAuth 全部一致，展示级假设 API-ASM-001~005 已确认；关闭 `BLK-API-001`，`docs/06-api-contract.yaml` 转为 Active v1.0.0；里程碑 4 完成。
+- [x] 完成里程碑 4：系统与接口设计。
+- [x] 完成里程碑 5：Agent 规格。
 - [ ] 完成里程碑 6：质量体系与需求追踪。
 - [ ] 完成里程碑 7：交付计划和编码就绪评审。
 - [ ] 为第一个产品实现里程碑创建独立 ExecPlan。
@@ -443,6 +448,14 @@ Traceability Matrix 必须把每个 `FR` 映射到相关 `BR`、`PAGE/FLOW`、`E
   影响：System Design 采用模块化单体，同一后端制品以 API/Worker 两种角色运行，以 PostgreSQL 承载事务、会话和持久化任务；架构选择已确认，精确依赖和锁文件下沉到代码初始化门禁。
 - 发现：MiMo 官方文档已明确 `mimo-v2.5` 支持 OpenAI-compatible Chat Completions、函数调用和 JSON mode，但项目尚未使用真实密钥验证图片输入、超时、限流和错误响应。
   影响：System Design 固定 Model Gateway、结构化输出校验和人工降级边界；真实密钥联调保留为 Agent 实现门禁，不再阻塞架构文档激活。
+- 发现：API Contract 编写时确认服务间认证（Header/签名格式、时间窗口、重放防护）与催缴函草稿资源形态属于 Agent Spec 与契约交叉区域，已登记为 `BLK-API-002` 与 `BLK-API-003`，不自行冻结。
+  影响：契约 Draft 已通过规范校验，但转 Active 前需项目负责人 Review 与 Agent Spec 交叉校准。
+- 发现：Agent Spec 编写时确认催缴函草稿可承载于 CollectionTask 的 DAY_30 提醒记录（ReminderStatus 新增 `DRAFT_LETTER`），无需新增领域实体或公开端点；服务间认证采用 `X-Service-Id + X-Timestamp + X-Nonce + HMAC-SHA256` 推荐方案（±5 分钟窗口、Nonce 去重、双密钥轮换）。
+  影响：契约已同步补充枚举并重新通过校验；两项方案均登记为 `BLK-AGT-002`、`BLK-AGT-003` 等待项目负责人确认，确认前不冻结。
+- 发现：2026-08-07 项目负责人确认 `BLK-AGT-002` 至 `BLK-AGT-005` 全部四项方案；HMAC 服务间认证形成 `ADR-013`，催缴函草稿承载与指标基线冻结进契约与 Agent Spec。
+  影响：`BLK-API-002/003` 与 `BLK-AGT-002~005` 全部关闭；契约 v0.2.0 与 Agent Spec v0.2.0（Review）交叉校准完成，等待独立 Review 后转 Active。
+- 发现：模板提醒存在 Java Worker 默认执行与 Agent `send-reminder` 兜底入口的双入口语义，同一幂等服务防重。
+  影响：已登记 `BLK-AGT-005` 等待项目负责人确认双入口语义。
 - 发现：单纯在 Java Worker 内自研 Orchestrator 无法直接获得多 Agent Subgraph、持久化 Checkpoint 和 L2 人工中断恢复能力；LangChain4j Agentic 官方仍标记为 experimental。
   影响：项目负责人确认使用独立 Python LangGraph Runtime；Java 保留可信业务执行权，Agent Runtime 不直接访问业务表。
 - 发现：Spring Boot 4.1 官方最低支持 Java 17；Python 3.13.14 是 2026 年 6 月 10 日发布的正式维护版本。
@@ -527,7 +540,7 @@ Traceability Matrix 必须把每个 `FR` 映射到相关 `BR`、`PAGE/FLOW`、`E
 
 当前已经完成里程碑 1 项目治理基线，建立了文档入口、协作规则、ExecPlan 规范、索引、状态文档、过程模板和项目级 Skill，并确认了项目名称、交付目标、成员职责、Git/PR 规则、前后端分离、多租户逻辑底座和模型供应商。
 
-项目仍处于“未达到核心编码就绪”状态。Project Context、V1 PRD、Product Design、Domain Model 与 System Design 已完成独立 Review 并转为 Active；System Design 已关闭全部架构 Blocking 并转为 Active v1.0.0，里程碑 4 剩余 OpenAPI 契约编写，之后继续 AI Agent Spec。
+项目仍处于”未达到核心编码就绪”状态。Project Context、V1 PRD、Product Design、Domain Model、System Design、API Contract 与 AI Agent Spec 均已完成独立 Review 并转为 Active v1.0.0；里程碑 4（系统与接口设计）和里程碑 5（Agent 规格）均已完成，下一步进入里程碑 6（Quality Spec 与 Traceability Matrix）。
 
 ## 15. 修订记录
 
@@ -561,3 +574,8 @@ Traceability Matrix 必须把每个 `FR` 映射到相关 `BR`、`PAGE/FLOW`、`E
 - 2026-08-06：项目负责人明确当前只确定系统架构；将精确 patch、锁文件、真实数据库测试与 MiMo 联调从架构 Blocking 下沉为实现门禁，关闭 `BLK-SYS-001`、`BLK-SYS-007`，System Design 升级为 Draft v0.11.0。
 - 2026-08-06：项目负责人确认其余四项 System Design 推荐方案；创建 ADR-012，关闭 `BLK-SYS-004`、`BLK-SYS-005`、`BLK-SYS-006`、`BLK-SYS-008`，完成交叉校准并将 System Design 推进到 Review v0.12.0。
 - 2026-08-06：opencode 受李彬委托代曾旭辉完成 System Design 独立 Review，确认无新增 Blocking 并转为 Active v1.0.0，里程碑 4 进入 OpenAPI 契约编写。
+- 2026-08-07：创建 OpenAPI 契约 Draft v0.1.0（123 路径、140 操作、73 个 FR 全部显式引用、规范校验通过），登记 BLK-API-001 至 BLK-API-003 与五项展示级假设，等待项目负责人 Review。
+- 2026-08-07：创建 AI Agent Spec Draft v0.1.0，建立统一运行时策略、三个 Subgraph 规格、工具权限总表、固定 eval 与版本管理；提出内部服务认证与催缴函草稿承载方案解决 BLK-API-002/003（待项目负责人确认），契约补充 DRAFT_LETTER 枚举，登记 BLK-AGT-001 至 BLK-AGT-005。
+- 2026-08-07：项目负责人确认 BLK-AGT-002 至 BLK-AGT-005 四项方案；创建并激活 ADR-013；契约升级 v0.2.0 冻结 serviceAuth HMAC 方案与催缴函审批载荷，关闭 BLK-API-002/003 并登记 x-resolved，OpenAPI 校验通过；AI Agent Spec 升级 Review v0.2.0。
+- 2026-08-07：opencode 受李彬委托代曾旭辉完成 AI Agent Spec 独立 Review，逐项校准 PRD、Domain Model、System Design、ADR-002/003/013 及 API Contract，未发现新增 Blocking；关闭 BLK-AGT-001，docs/07-ai-agent-spec.md 转为 Active v1.0.0；里程碑 5 完成。
+- 2026-08-07：opencode 受李彬委托代曾旭辉完成 API Contract 独立 Review，逐项校准 Active PRD、Domain Model、System Design、Agent Spec、ADR-002/003/013，确认权限、状态机、幂等、serviceAuth 全部一致，展示级假设 API-ASM-001~005 已确认；关闭 BLK-API-001，docs/06-api-contract.yaml 转为 Active v1.0.0；里程碑 4 完成。

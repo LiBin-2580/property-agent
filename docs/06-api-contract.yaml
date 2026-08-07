@@ -1,0 +1,5128 @@
+x-doc:
+  title: 物业 Agent V1 HTTP API 契约
+  status: Active
+  version: 1.0.0
+  owner: 李彬
+  reviewers:
+    - 曾旭辉
+    - opencode（受李彬委托代曾旭辉执行独立 Review）
+  last_updated: 2026-08-07
+  last_reviewed: 2026-08-07
+  source_of_truth_for:
+    - HTTP API 字段与协议
+    - 权限、状态、幂等与并发约定
+    - 页面、后台任务与 Agent 工具所需契约
+  related_documents:
+    - docs/02-v1-prd.md
+    - docs/03-product-design.md
+    - docs/04-domain-model.md
+    - docs/05-system-design.md
+    - docs/07-ai-agent-spec.md
+openapi: 3.1.0
+info:
+  title: 物业 Agent V1 API
+  version: 1.0.0
+  description: |
+    物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
+    业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
+
+    权威事实来源：
+    - 需求与验收：docs/02-v1-prd.md
+    - 页面与流程：docs/03-product-design.md
+    - 实体、状态机与权限不变量：docs/04-domain-model.md
+    - 架构、认证、存储与任务：docs/05-system-design.md
+
+    通用约定：
+    1. 统一前缀 /api/v1，JSON 交互；文件上传使用 multipart，下载为流式响应。
+    2. 错误采用 RFC 9457 Problem Details 风格（见 ProblemDetails Schema），包含稳定业务
+       错误码 code、安全中文提示 detail 和关联 ID（instance）。返回体不包含堆栈或 SQL。
+    3. 列表使用 offset/limit 稳定分页（limit 默认 20，最大 100），排序字段由服务端白名单
+       控制，sort 取值如 createdAt、-createdAt（- 表示倒序），非法值返回 400。
+    4. 写命令使用 Idempotency-Key 请求头（见通用参数）。同 Key 同载荷返回首次结果并在
+       Idempotency-Replayed 响应头标记 true；同 Key 不同载荷返回 409 code=IDEMPOTENCY_CONFLICT；
+       处理中重试返回 409 code=TASK_IN_PROGRESS 且 detail 携带任务资源。
+    5. 并发控制使用 If-Match 请求头携带对象 version；不一致返回 409 code=VERSION_CONFLICT，
+       并在 detail 中给出最新版本，不自动覆盖。
+    6. 金额为固定精度十进制字符串（元，两位小数），禁止浮点；时间一律 ISO 8601 UTC（date-time）。
+    7. 每个写操作通过 x-roles 声明所需角色，x-allow-states 声明允许的目标状态；服务端是
+       唯一授权边界，前端路由守卫只改善交互。
+    8. 内部端点（x-internal: true）只允许服务身份访问（serviceAuth），不暴露到公网。
+    9. 未决假设与待确认问题见文件底部 x-assumptions 与 x-blocking；已由项目负责人确认并关闭的问题见 x-resolved。
+
+    角色（ROLE-001 经理/管理员、ROLE-002 客服、ROLE-003 财务、ROLE-004 维修、ROLE-005 业主）。
+    财务领域 L2 审批（恢复催缴、催缴函发送）仅允许拥有 ROLE-003 的人工账号批准，见
+    FR-AGT-005 / BR-017 / INV-004。
+servers:
+  - url: /api/v1
+tags:
+  - name: auth
+    description: 内部与业主登录、登出、当前身份与密码
+  - name: admin-accounts
+    description: 内部账号与角色管理（ROLE-001）
+  - name: community
+    description: Community、楼栋、房屋、业主联系人、业主账号与房屋绑定
+  - name: imports
+    description: Excel 台账导入向导（ROLE-001）
+  - name: knowledge
+    description: 知识库管理（ROLE-001）
+  - name: conversations
+    description: 管理端对话与人工接管
+  - name: owner-conversations
+    description: 业主端对话
+  - name: work-orders
+    description: 管理端报修工单
+  - name: repair-work-orders
+    description: 维修移动端工单（ROLE-004）
+  - name: owner-work-orders
+    description: 业主端报修
+  - name: billing
+    description: 收费标准、账单、缴费、更正与统计（财务字段 ROLE-003）
+  - name: owner-billing
+    description: 业主端账单（ROLE-005，BR-023 字段裁剪）
+  - name: collection
+    description: 催缴任务、缴费承诺与服务争议
+  - name: approvals
+    description: L2 审批队列与决策
+  - name: agent-controls
+    description: Agent 暂停/接管控制与失败任务
+  - name: work-items
+    description: 个人待办
+  - name: dashboard
+    description: 管理看板
+  - name: audit
+    description: 审计查询
+  - name: tasks
+    description: 长任务资源（导入、Agent Run 等）
+  - name: files
+    description: 文件上传与授权下载
+  - name: agent-tools
+    description: 内部 Agent 工具契约（x-internal，仅服务身份）
+  - name: agent-runtime
+    description: Java 与 LangGraph Runtime 的内部契约（x-internal，仅服务身份）
+security:
+  - sessionAuth: []
+paths:
+  /auth/internal/login:
+    post:
+      operationId: internalLogin
+      tags: [auth]
+      summary: 内部账号登录
+      description: 管理端、维修端共用入口（FLOW-001、FR-ADM-001）。登录失败统一返回"账号或密码错误"，不泄露账号是否存在；连续异常尝试写安全审计。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InternalLoginRequest'
+      responses:
+        '200':
+          description: 登录成功，建立服务端 Session（Secure、HttpOnly、SameSite=Lax Cookie）
+          headers:
+            Set-Cookie:
+              description: SESSION Cookie
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalMeResponse'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401':
+          description: 账号或密码错误，或账号已停用（BR-005）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '429': { $ref: '#/components/responses/ProblemResponse' }
+  /auth/internal/logout:
+    post:
+      operationId: internalLogout
+      tags: [auth]
+      summary: 内部账号登出
+      description: 结束当前 Session。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003, ROLE-004]
+      responses:
+        '204':
+          description: 登出成功
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+  /auth/internal/me:
+    get:
+      operationId: internalMe
+      tags: [auth]
+      summary: 当前内部账号信息
+      description: 返回账号、角色与可信上下文（tenant/community），供前端渲染导航与路由守卫。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003, ROLE-004]
+      responses:
+        '200':
+          description: 当前身份
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalMeResponse'
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+  /auth/internal/password:
+    post:
+      operationId: changeOwnPassword
+      tags: [auth]
+      summary: 本人修改密码
+      description: 内部账号修改自己的密码；旧密码校验失败返回 400 code=INVALID_OLD_PASSWORD。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003, ROLE-004]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordChangeRequest'
+      responses:
+        '204':
+          description: 修改成功，其余会话失效
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+  /auth/owner/login:
+    post:
+      operationId: ownerLogin
+      tags: [auth]
+      summary: 业主登录
+      description: 业主手机 Web 端独立登录端点（PAGE-AUTH-002，US-002，BR-007）。业主身份不能进入管理端授权链。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OwnerLoginRequest'
+      responses:
+        '200':
+          description: 登录成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerMeResponse'
+        '401':
+          description: 手机号或密码错误，或账号停用
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '429': { $ref: '#/components/responses/ProblemResponse' }
+  /auth/owner/logout:
+    post:
+      operationId: ownerLogout
+      tags: [auth]
+      summary: 业主登出
+      x-roles: [ROLE-005]
+      responses:
+        '204':
+          description: 登出成功
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+  /auth/owner/me:
+    get:
+      operationId: ownerMe
+      tags: [auth]
+      summary: 当前业主信息
+      description: 返回业主本人及绑定房屋摘要（AC-005）。
+      x-roles: [ROLE-005]
+      responses:
+        '200':
+          description: 当前业主身份
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerMeResponse'
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+  /admin/accounts:
+    get:
+      operationId: listInternalAccounts
+      tags: [admin-accounts]
+      summary: 内部账号列表
+      description: 支持按角色与状态筛选；默认不返回密码类字段。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - { $ref: '#/components/parameters/SortParam' }
+        - name: role
+          in: query
+          description: 按角色筛选
+          schema:
+            $ref: '#/components/schemas/Role'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/AccountStatus'
+      responses:
+        '200':
+          description: 账号分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalAccountPage'
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+    post:
+      operationId: createInternalAccount
+      tags: [admin-accounts]
+      summary: 创建内部账号
+      description: 初始密码由管理员设置；账号停用后不得登录（BR-005）。
+      x-roles: [ROLE-001]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InternalAccountCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalAccountResponse'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '409':
+          description: 用户名重复 code=DUPLICATE_KEY
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /admin/accounts/{accountId}:
+    get:
+      operationId: getInternalAccount
+      tags: [admin-accounts]
+      summary: 内部账号详情
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/AccountIdParam' }
+      responses:
+        '200':
+          description: 账号详情（含角色分配）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalAccountResponse'
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+    put:
+      operationId: updateInternalAccount
+      tags: [admin-accounts]
+      summary: 更新内部账号
+      description: 更新显示名与角色分配（FR-ADM-002）；角色取显式角色并集，不因兼岗隐式扩权。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/AccountIdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InternalAccountUpdateRequest'
+      responses:
+        '200':
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalAccountResponse'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+  /admin/accounts/{accountId}/reset-password:
+    post:
+      operationId: resetInternalPassword
+      tags: [admin-accounts]
+      summary: 管理员重置密码
+      description: 重置后该账号全部会话失效；结果写安全审计。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/AccountIdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetPasswordRequest'
+      responses:
+        '204':
+          description: 重置成功
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+  /admin/accounts/{accountId}/disable:
+    post:
+      operationId: disableInternalAccount
+      tags: [admin-accounts]
+      summary: 停用内部账号
+      description: 停用后撤销全部会话并禁止新操作（BR-005）；历史记录保留原操作者标识。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/AccountIdParam' }
+      responses:
+        '204':
+          description: 已停用
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+  /admin/accounts/{accountId}/enable:
+    post:
+      operationId: enableInternalAccount
+      tags: [admin-accounts]
+      summary: 启用内部账号
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/AccountIdParam' }
+      responses:
+        '204':
+          description: 已启用
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+  /community:
+    get:
+      operationId: getCommunity
+      tags: [community]
+      summary: 当前 Tenant 的 Community 信息
+      description: V1 每 Tenant 一个有效 Community（INV-002、FR-ADM-003），不提供切换入口。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003, ROLE-004]
+      responses:
+        '200':
+          description: Community 信息
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommunityResponse'
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+    put:
+      operationId: updateCommunity
+      tags: [community]
+      summary: 更新 Community 基础信息
+      x-roles: [ROLE-001]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommunityUpdateRequest'
+      responses:
+        '200':
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommunityResponse'
+  /buildings:
+    get:
+      operationId: listBuildings
+      tags: [community]
+      summary: 楼栋列表
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      responses:
+        '200':
+          description: 楼栋列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/BuildingResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+    post:
+      operationId: createBuilding
+      tags: [community]
+      summary: 新建楼栋
+      description: 楼栋名与编码在同一 Community 内唯一（FR-ADM-004）。
+      x-roles: [ROLE-001]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BuildingCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BuildingResponse'
+        '409':
+          description: 名称或编码重复 code=DUPLICATE_KEY
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /buildings/{buildingId}:
+    put:
+      operationId: updateBuilding
+      tags: [community]
+      summary: 更新楼栋
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/BuildingIdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BuildingUpdateRequest'
+      responses:
+        '200':
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BuildingResponse'
+  /units:
+    get:
+      operationId: listUnits
+      tags: [community]
+      summary: 房屋列表
+      description: 支持按楼栋、关键词筛选；返回面积与定位信息（FR-ADM-004）。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - name: buildingId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: keyword
+          in: query
+          description: 房屋编号关键词
+          schema: { type: string }
+      responses:
+        '200':
+          description: 房屋分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnitPage'
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+    post:
+      operationId: createUnit
+      tags: [community]
+      summary: 新建房屋
+      description: 房屋编号在 Community 内唯一；面积与收费关联信息必填（FR-ADM-004）。
+      x-roles: [ROLE-001]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UnitCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnitResponse'
+        '409':
+          description: 编号重复 code=DUPLICATE_KEY
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /units/{unitId}:
+    put:
+      operationId: updateUnit
+      tags: [community]
+      summary: 更新房屋
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/UnitIdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UnitUpdateRequest'
+      responses:
+        '200':
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnitResponse'
+  /owner-contacts:
+    get:
+      operationId: listOwnerContacts
+      tags: [community]
+      summary: 业主联系人列表
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - name: keyword
+          in: query
+          description: 姓名或手机号关键词
+          schema: { type: string }
+      responses:
+        '200':
+          description: 联系人分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerContactPage'
+    post:
+      operationId: createOwnerContact
+      tags: [community]
+      summary: 新建业主联系人
+      description: 手机号在 Tenant 内唯一（FR-ADM-005）。
+      x-roles: [ROLE-001, ROLE-002]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OwnerContactCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerContactResponse'
+        '409':
+          description: 手机号重复 code=DUPLICATE_KEY
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /owner-contacts/{contactId}:
+    put:
+      operationId: updateOwnerContact
+      tags: [community]
+      summary: 更新业主联系人
+      description: 财务仅可维护收费责任所需信息（FR-ADM-005）。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/ContactIdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OwnerContactUpdateRequest'
+      responses:
+        '200':
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerContactResponse'
+  /owner-accounts:
+    get:
+      operationId: listOwnerAccounts
+      tags: [community]
+      summary: 业主账号列表
+      x-roles: [ROLE-001, ROLE-002]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - name: keyword
+          in: query
+          description: 手机号或姓名关键词
+          schema: { type: string }
+      responses:
+        '200':
+          description: 业主账号分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerAccountPage'
+    post:
+      operationId: createOwnerAccount
+      tags: [community]
+      summary: 创建业主账号
+      description: 物业人员创建或导入生成（FR-ADM-006）；手机号作为登录标识，Tenant 内唯一。
+      x-roles: [ROLE-001, ROLE-002]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OwnerAccountCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerAccountResponse'
+        '409':
+          description: 手机号重复 code=DUPLICATE_KEY
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /owner-accounts/{ownerAccountId}:
+    get:
+      operationId: getOwnerAccount
+      tags: [community]
+      summary: 业主账号详情
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/OwnerAccountIdParam' }
+      responses:
+        '200':
+          description: 业主账号与绑定关系
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerAccountResponse'
+    put:
+      operationId: updateOwnerAccount
+      tags: [community]
+      summary: 更新业主账号
+      description: 修改显示信息与初始密码（ROLE-001）；停用账号见 disable 端点。
+      x-roles: [ROLE-001, ROLE-002]
+      parameters:
+        - { $ref: '#/components/parameters/OwnerAccountIdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OwnerAccountUpdateRequest'
+      responses:
+        '200':
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerAccountResponse'
+  /owner-accounts/{ownerAccountId}/reset-password:
+    post:
+      operationId: resetOwnerPassword
+      tags: [community]
+      summary: 重置业主密码
+      description: 忘记密码由物业管理员重置（US-002），结果写安全审计。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/OwnerAccountIdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetPasswordRequest'
+      responses:
+        '204':
+          description: 重置成功
+  /owner-accounts/{ownerAccountId}/disable:
+    post:
+      operationId: disableOwnerAccount
+      tags: [community]
+      summary: 停用业主账号
+      description: 停用后撤销全部会话并禁止登录（BR-005）。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/OwnerAccountIdParam' }
+      responses:
+        '204':
+          description: 已停用
+  /owner-accounts/{ownerAccountId}/enable:
+    post:
+      operationId: enableOwnerAccount
+      tags: [community]
+      summary: 启用业主账号
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/OwnerAccountIdParam' }
+      responses:
+        '204':
+          description: 已启用
+  /units/{unitId}/bindings:
+    get:
+      operationId: listUnitBindings
+      tags: [community]
+      summary: 房屋绑定关系列表
+      description: 含历史关系与主要缴费责任人标识（FR-ADM-010、AC-028）。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/UnitIdParam' }
+      responses:
+        '200':
+          description: 绑定关系列表（有效与历史）
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/BindingResponse' }
+    post:
+      operationId: createBinding
+      tags: [community]
+      summary: 绑定业主账号到房屋
+      description: 任一时刻同一房屋最多一个有效主要缴费责任人（INV-003）；设置 isPrimaryPayer=true 时
+        原责任人自动结束生效（保留历史）。
+      x-roles: [ROLE-001, ROLE-002]
+      parameters:
+        - { $ref: '#/components/parameters/UnitIdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BindingCreateRequest'
+      responses:
+        '201':
+          description: 绑定成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BindingResponse'
+        '409':
+          description: 责任人变更冲突 code=PRIMARY_PAYER_CONFLICT
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /bindings/{bindingId}:
+    put:
+      operationId: updateBinding
+      tags: [community]
+      summary: 变更绑定关系
+      description: 用于设置/取消主要缴费责任人（AC-028）；生效时间与历史保留。
+      x-roles: [ROLE-001, ROLE-002]
+      parameters:
+        - { $ref: '#/components/parameters/BindingIdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BindingUpdateRequest'
+      responses:
+        '200':
+          description: 变更成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BindingResponse'
+  /bindings/{bindingId}/terminate:
+    post:
+      operationId: terminateBinding
+      tags: [community]
+      summary: 结束房屋绑定关系
+      description: 通过失效时间结束，不物理删除（Domain Model 删除与归档规则）。
+      x-roles: [ROLE-001, ROLE-002]
+      parameters:
+        - { $ref: '#/components/parameters/BindingIdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BindingTerminateRequest'
+      responses:
+        '200':
+          description: 关系已结束
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BindingResponse'
+  /imports/template:
+    get:
+      operationId: downloadImportTemplate
+      tags: [imports]
+      summary: 下载台账导入模板
+      description: 下载标准 Excel 模板（.xlsx），携带模板版本号（FR-ADM-007）。
+      x-roles: [ROLE-001]
+      responses:
+        '200':
+          description: Excel 模板文件（application/vnd.openxmlformats-officedocument.spreadsheetml.sheet）
+          headers:
+            Content-Disposition:
+              description: attachment; filename=...
+              schema: { type: string }
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+  /imports:
+    post:
+      operationId: uploadImport
+      tags: [imports]
+      summary: 上传台账 Excel
+      description: multipart 上传 .xlsx（≤10 MiB）。创建 ImportBatch 并返回 202；解析校验在后台进行
+        （STATE-IMP-001 UPLOADED → VALIDATING）。原文件进入私有对象存储（FR-ADM-007）。
+      x-roles: [ROLE-001]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: .xlsx 文件，不超过 10 MiB
+      responses:
+        '202':
+          description: 批次已创建，任务处理中
+          headers:
+            Location:
+              description: 批次资源地址
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportBatchResponse'
+        '400':
+          description: 文件类型或大小不符合限制 code=INVALID_FILE
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /imports/{importBatchId}:
+    get:
+      operationId: getImportBatch
+      tags: [imports]
+      summary: 导入批次详情
+      description: 状态、行数、错误摘要与新增/更新/冲突统计（FLOW-002）。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/ImportBatchIdParam' }
+      responses:
+        '200':
+          description: 批次详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportBatchResponse'
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+  /imports/{importBatchId}/errors:
+    get:
+      operationId: listImportErrors
+      tags: [imports]
+      summary: 批次逐行错误列表
+      description: 按行号、字段与错误码返回（FR-ADM-009）；重新上传或重新校验不覆盖历史报告。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/ImportBatchIdParam' }
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+      responses:
+        '200':
+          description: 错误分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportErrorPage'
+  /imports/{importBatchId}/errors/report:
+    get:
+      operationId: downloadImportErrorReport
+      tags: [imports]
+      summary: 下载错误报告
+      description: 生成可下载的逐行错误报告（.xlsx），含修复建议。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/ImportBatchIdParam' }
+      responses:
+        '200':
+          description: 错误报告文件
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+  /imports/{importBatchId}/revalidate:
+    post:
+      operationId: revalidateImport
+      tags: [imports]
+      summary: 重新校验批次
+      description: INVALID 状态批次修正后重新校验（STATE-IMP-001 INVALID → VALIDATING）；返回 202。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/ImportBatchIdParam' }
+      responses:
+        '202':
+          description: 重新校验已提交
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportBatchResponse'
+        '409':
+          description: 状态不允许重新校验 code=STATE_CONFLICT
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /imports/{importBatchId}/confirm:
+    post:
+      operationId: confirmImport
+      tags: [imports]
+      summary: 经理确认整批写入
+      description: 仅 READY 状态可确认（STATE-IMP-001 READY → CONFIRMED）；单事务整批写入，失败进入
+        FAILED 且不留部分数据（FR-ADM-008、AC-001）。需要 Idempotency-Key。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/ImportBatchIdParam' }
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+      responses:
+        '200':
+          description: 确认成功（CONFIRMED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportBatchResponse'
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+  /knowledge/articles:
+    get:
+      operationId: listKnowledgeArticles
+      tags: [knowledge]
+      summary: 知识库条目列表
+      description: 默认包含 DRAFT 与 PUBLISHED；已发布内容可被 ROLE-002、ROLE-003 查看（FR-CS-001）。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/KnowledgeArticleStatus'
+      responses:
+        '200':
+          description: 知识条目分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeArticlePage'
+    post:
+      operationId: createKnowledgeArticle
+      tags: [knowledge]
+      summary: 创建知识条目
+      description: 新条目进入 DRAFT（STATE-KB-001）；只有 PUBLISHED 可用于 Agent 自动回答（BR-008）。
+      x-roles: [ROLE-001]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KnowledgeArticleCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeArticleResponse'
+  /knowledge/articles/{articleId}:
+    get:
+      operationId: getKnowledgeArticle
+      tags: [knowledge]
+      summary: 知识条目详情
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/ArticleIdParam' }
+      responses:
+        '200':
+          description: 条目详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeArticleResponse'
+    put:
+      operationId: updateKnowledgeArticle
+      tags: [knowledge]
+      summary: 编辑知识条目
+      description: 已发布条目编辑后版本递增；停用后重新发布必须产生新发布事件（STATE-KB-001）。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/ArticleIdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KnowledgeArticleUpdateRequest'
+      responses:
+        '200':
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeArticleResponse'
+  /knowledge/articles/{articleId}/publish:
+    post:
+      operationId: publishKnowledgeArticle
+      tags: [knowledge]
+      summary: 发布知识条目
+      description: DRAFT → PUBLISHED（STATE-KB-001）。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/ArticleIdParam' }
+      responses:
+        '200':
+          description: 已发布
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeArticleResponse'
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+  /knowledge/articles/{articleId}/disable:
+    post:
+      operationId: disableKnowledgeArticle
+      tags: [knowledge]
+      summary: 停用知识条目
+      description: PUBLISHED → DISABLED（STATE-KB-001）；停用内容不得用于自动回答。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/ArticleIdParam' }
+      responses:
+        '200':
+          description: 已停用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeArticleResponse'
+  /conversations:
+    get:
+      operationId: listConversations
+      tags: [conversations]
+      summary: 对话列表（管理端）
+      description: 支持状态、接管状态与关键词筛选；ROLE-001 全部可见，ROLE-002 可见本人处理范围。
+      x-roles: [ROLE-001, ROLE-002]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/ConversationStatus'
+        - name: controlState
+          in: query
+          schema:
+            $ref: '#/components/schemas/ConversationControlState'
+        - name: keyword
+          in: query
+          description: 业主姓名/房屋/消息关键词
+          schema: { type: string }
+      responses:
+        '200':
+          description: 对话分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationPage'
+  /conversations/{conversationId}:
+    get:
+      operationId: getConversation
+      tags: [conversations]
+      summary: 对话详情（管理端）
+      description: 含消息、业务处理状态、控制状态与关联对象（工单/账单/催缴/争议）时间线。
+      x-roles: [ROLE-001, ROLE-002]
+      parameters:
+        - { $ref: '#/components/parameters/ConversationIdParam' }
+      responses:
+        '200':
+          description: 对话详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationDetailResponse'
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+  /conversations/{conversationId}/messages:
+    post:
+      operationId: createStaffMessage
+      tags: [conversations]
+      summary: 客服补录/发送消息
+      description: 客服补录其他渠道诉求并标明来源（FR-CS-002、FR-CS-009）；接管期间 Agent 不得自动发送
+        （AC-008），人工消息不受影响。消息原文不可变。
+      x-roles: [ROLE-001, ROLE-002]
+      parameters:
+        - { $ref: '#/components/parameters/ConversationIdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffMessageCreateRequest'
+      responses:
+        '201':
+          description: 消息已记录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+  /conversations/{conversationId}/takeover:
+    post:
+      operationId: takeoverConversation
+      tags: [conversations]
+      summary: 客服接管对话
+      description: 接管后 Agent 不得执行该对话范围内写操作，仅可提供只读建议（FR-CS-008、FR-AGT-007）。
+      x-roles: [ROLE-001, ROLE-002]
+      parameters:
+        - { $ref: '#/components/parameters/ConversationIdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TakeoverRequest'
+      responses:
+        '200':
+          description: 接管成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationControlStateResponse'
+        '409':
+          description: 已由他人接管 code=STATE_CONFLICT
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /conversations/{conversationId}/release:
+    post:
+      operationId: releaseConversation
+      tags: [conversations]
+      summary: 归还对话控制权
+      description: 归还后恢复 Agent 自动处理（FR-CS-008）。
+      x-roles: [ROLE-001, ROLE-002]
+      parameters:
+        - { $ref: '#/components/parameters/ConversationIdParam' }
+      responses:
+        '200':
+          description: 已归还
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationControlStateResponse'
+  /owner/conversations:
+    get:
+      operationId: listOwnerConversations
+      tags: [owner-conversations]
+      summary: 我的对话列表（业主端）
+      description: 仅返回本人对话（AC-005、FR-OPS-005 站内消息与业务状态变化）；列表在页面激活时重新查询。
+      x-roles: [ROLE-005]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+      responses:
+        '200':
+          description: 对话分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerConversationPage'
+    post:
+      operationId: createOwnerConversation
+      tags: [owner-conversations]
+      summary: 新建对话
+      description: 业主发起首条消息（FR-CS-002）；Agent 回复立即显示"处理中"状态（FLOW-003）。
+      x-roles: [ROLE-005]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OwnerConversationCreateRequest'
+      responses:
+        '201':
+          description: 对话已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerConversationResponse'
+  /owner/conversations/{conversationId}:
+    get:
+      operationId: getOwnerConversation
+      tags: [owner-conversations]
+      summary: 我的对话详情（业主端）
+      x-roles: [ROLE-005]
+      parameters:
+        - { $ref: '#/components/parameters/ConversationIdParam' }
+      responses:
+        '200':
+          description: 对话详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerConversationResponse'
+        '403':
+          description: 非本人对话 code=FORBIDDEN
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /owner/conversations/{conversationId}/messages:
+    post:
+      operationId: createOwnerMessage
+      tags: [owner-conversations]
+      summary: 发送消息（业主端）
+      description: 仅本人对话可发；发送后页面立即展示处理中（NFR-PERF-003）。
+      x-roles: [ROLE-005]
+      parameters:
+        - { $ref: '#/components/parameters/ConversationIdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OwnerMessageCreateRequest'
+      responses:
+        '201':
+          description: 消息已发送
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+  /work-orders:
+    get:
+      operationId: listWorkOrders
+      tags: [work-orders]
+      summary: 工单列表（管理端）
+      description: 支持状态、风险、楼栋与关键词筛选（FR-WO-004 全阶段覆盖）；维修人员使用 /repair
+        端点，不访问本端点。
+      x-roles: [ROLE-001, ROLE-002]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/WorkOrderStatus'
+        - name: riskLevel
+          in: query
+          schema:
+            $ref: '#/components/schemas/WorkOrderRisk'
+        - name: buildingId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: keyword
+          in: query
+          description: 工单号/房屋/业主关键词
+          schema: { type: string }
+      responses:
+        '200':
+          description: 工单分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkOrderPage'
+    post:
+      operationId: createWorkOrder
+      tags: [work-orders]
+      summary: 客服创建工单
+      description: 客服补录或代为创建报修（FLOW-004）；创建后由维修 Agent 分类与风险判定。L3 高风险
+        直接转人工（FR-WO-006）。
+      x-roles: [ROLE-001, ROLE-002]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkOrderCreateRequest'
+      responses:
+        '201':
+          description: 工单已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkOrderResponse'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+  /work-orders/{workOrderId}:
+    get:
+      operationId: getWorkOrder
+      tags: [work-orders]
+      summary: 工单详情（管理端）
+      description: 含创建、分类、推荐、派单、接单、处理、完工、验收、关闭与重开的完整时间线（FR-WO-012）、
+        指派记录、验收与业主反馈；字段按角色裁剪（客服不返回财务类字段）。
+      x-roles: [ROLE-001, ROLE-002]
+      parameters:
+        - { $ref: '#/components/parameters/WorkOrderIdParam' }
+      responses:
+        '200':
+          description: 工单详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkOrderDetailResponse'
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+  /work-orders/{workOrderId}/attachments:
+    post:
+      operationId: uploadWorkOrderAttachments
+      tags: [work-orders]
+      summary: 上传工单附件
+      description: 报修文字与图片材料（FR-WO-002）。图片 JPEG/PNG/WebP，单文件 ≤10 MiB、单次 ≤9 张
+        （ADR-012）；服务端校验类型、文件头与大小。附件对象 Key 由服务端生成。
+      x-roles: [ROLE-001, ROLE-002]
+      parameters:
+        - { $ref: '#/components/parameters/WorkOrderIdParam' }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [files]
+              properties:
+                files:
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+                  description: 1-9 张图片
+      responses:
+        '201':
+          description: 上传成功
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FileReference'
+        '400':
+          description: 文件类型或数量/大小超限 code=INVALID_FILE
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /work-orders/{workOrderId}/assignments:
+    post:
+      operationId: assignWorkOrder
+      tags: [work-orders]
+      summary: 派单
+      description: 统一派单入口：服务端按 FR-WO-005 与 FR-WO-006 风险门禁判定——满足 L1 条件的普通
+        工单直接指派（STATE-WO-001 → PENDING_ACCEPTANCE）；紧急、冲突、无人可派、低置信度或 L3
+        场景不自动执行：L3 创建人工任务（202 + workItem），其余创建 L2 审批（202 + approvalRequest）。
+        需要 Idempotency-Key。
+      x-roles: [ROLE-001, ROLE-002]
+      parameters:
+        - { $ref: '#/components/parameters/WorkOrderIdParam' }
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignmentRequest'
+      responses:
+        '200':
+          description: 已直接派单（L1 路径）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkOrderResponse'
+        '202':
+          description: 已创建 L2 审批或 L3 人工任务，待决策
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignmentDeferredResponse'
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+  /work-orders/{workOrderId}/inspection:
+    post:
+      operationId: inspectWorkOrder
+      tags: [work-orders]
+      summary: 物业验收
+      description: 客服或经理验收完工结果（FR-WO-008、FR-WO-010）：passed=true 时 PENDING_INSPECTION →
+        CLOSED；passed=false 时 → IN_PROGRESS 并记录原因。长期未获业主反馈时按已记录验收关闭并保留
+        "未获得业主确认"标识（FR-WO-010）。需要 If-Match 版本。
+      x-roles: [ROLE-001, ROLE-002]
+      parameters:
+        - { $ref: '#/components/parameters/WorkOrderIdParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InspectionRequest'
+      responses:
+        '200':
+          description: 验收完成
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkOrderResponse'
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+  /work-orders/{workOrderId}/cancel:
+    post:
+      operationId: cancelWorkOrder
+      tags: [work-orders]
+      summary: 确认取消工单
+      description: 状态规则（BLK-DOM-001）：PENDING_INFO、PENDING_ASSIGNMENT、PENDING_ACCEPTANCE 由
+        客服或经理确认取消；IN_PROGRESS、PENDING_INSPECTION 仅经理可取消并必须填写原因；业主只能通过
+        /owner 取消申请。终止状态不可重开（INV-012）。
+      x-roles: [ROLE-001, ROLE-002]
+      parameters:
+        - { $ref: '#/components/parameters/WorkOrderIdParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancelWorkOrderRequest'
+      responses:
+        '200':
+          description: 工单已取消（CANCELLED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkOrderResponse'
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+  /work-orders/{workOrderId}/reject:
+    post:
+      operationId: rejectWorkOrder
+      tags: [work-orders]
+      summary: 驳回工单
+      description: 仅 PENDING_INFO、PENDING_ASSIGNMENT 可由客服或经理因无效、重复或非物业服务范围驳回，
+        必须填写依据（BLK-DOM-001）；REJECTED 为终止状态不可重开。
+      x-roles: [ROLE-001, ROLE-002]
+      parameters:
+        - { $ref: '#/components/parameters/WorkOrderIdParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RejectWorkOrderRequest'
+      responses:
+        '200':
+          description: 工单已驳回（REJECTED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkOrderResponse'
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+  /work-orders/{workOrderId}/expected-completion:
+    put:
+      operationId: setExpectedCompletion
+      tags: [work-orders]
+      summary: 设置/调整预计完成时间
+      description: 经理调整单个工单预计完成时间（FR-WO-011），调整记录保留；超时提醒按新阈值执行（AC-033）。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/WorkOrderIdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExpectedCompletionRequest'
+      responses:
+        '200':
+          description: 已更新
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkOrderResponse'
+  /work-orders/{workOrderId}/timeout-settings:
+    get:
+      operationId: getWorkOrderTimeoutSettings
+      tags: [work-orders]
+      summary: 工单超时阈值设置（管理端）
+      description: 返回待接单/待验收默认阈值（FR-WO-011）。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/WorkOrderIdParam' }
+      responses:
+        '200':
+          description: 阈值设置
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimeoutSettingsResponse'
+    put:
+      operationId: updateWorkOrderTimeoutSettings
+      tags: [work-orders]
+      summary: 更新超时阈值
+      description: 经理配置默认值或单工单调整（FR-WO-011、AC-033）；调整写审计。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/WorkOrderIdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TimeoutSettingsRequest'
+      responses:
+        '200':
+          description: 已更新
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimeoutSettingsResponse'
+  /repair/work-orders:
+    get:
+      operationId: listMyRepairWorkOrders
+      tags: [repair-work-orders]
+      summary: 我的维修工单
+      description: 维修移动端入口（PAGE-WO-003）；只返回分配给本人的工单与最小必要信息（BR-003、AC-004），
+        不返回账单类字段。
+      x-roles: [ROLE-004]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/WorkOrderStatus'
+      responses:
+        '200':
+          description: 我的工单分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RepairWorkOrderPage'
+  /repair/work-orders/{workOrderId}:
+    get:
+      operationId: getRepairWorkOrder
+      tags: [repair-work-orders]
+      summary: 维修工单详情
+      description: 仅分配给本人（ROLE-004）；含定位与最小联系信息，不含账单（AC-004）。
+      x-roles: [ROLE-004]
+      parameters:
+        - { $ref: '#/components/parameters/WorkOrderIdParam' }
+      responses:
+        '200':
+          description: 维修工单详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RepairWorkOrderResponse'
+        '403':
+          description: 非分配给本人的工单 code=FORBIDDEN
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /repair/work-orders/{workOrderId}/accept:
+    post:
+      operationId: acceptWorkOrder
+      tags: [repair-work-orders]
+      summary: 接单
+      description: PENDING_ACCEPTANCE → IN_PROGRESS（STATE-WO-001）。
+      x-roles: [ROLE-004]
+      parameters:
+        - { $ref: '#/components/parameters/WorkOrderIdParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
+      responses:
+        '200':
+          description: 接单成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RepairWorkOrderResponse'
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+  /repair/work-orders/{workOrderId}/reject:
+    post:
+      operationId: rejectAssignment
+      tags: [repair-work-orders]
+      summary: 拒绝接单
+      description: 拒绝并填写原因，工单返回 PENDING_ASSIGNMENT（STATE-WO-001）；原因保留（异常降级 5）。
+      x-roles: [ROLE-004]
+      parameters:
+        - { $ref: '#/components/parameters/WorkOrderIdParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RepairRejectRequest'
+      responses:
+        '200':
+          description: 已拒绝，返回待派单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RepairWorkOrderResponse'
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+  /repair/work-orders/{workOrderId}/progress:
+    post:
+      operationId: addRepairProgress
+      tags: [repair-work-orders]
+      summary: 提交过程记录
+      description: 处理中补充处理记录（FR-WO-007）；写时间线。
+      x-roles: [ROLE-004]
+      parameters:
+        - { $ref: '#/components/parameters/WorkOrderIdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RepairProgressRequest'
+      responses:
+        '201':
+          description: 记录已写入
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RepairProgressResponse'
+  /repair/work-orders/{workOrderId}/complete:
+    post:
+      operationId: completeWorkOrder
+      tags: [repair-work-orders]
+      summary: 提交完工结果
+      description: IN_PROGRESS → PENDING_INSPECTION（STATE-WO-001）；完工不等于关闭（BR-011、AC-011）。
+      x-roles: [ROLE-004]
+      parameters:
+        - { $ref: '#/components/parameters/WorkOrderIdParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RepairCompleteRequest'
+      responses:
+        '200':
+          description: 已提交完工，进入待验收
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RepairWorkOrderResponse'
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+  /owner/work-orders:
+    post:
+      operationId: createOwnerWorkOrder
+      tags: [owner-work-orders]
+      summary: 业主创建报修
+      description: 创建前至少确认房屋、问题与联系信息（FR-WO-001）；材料可稍后补充（FLOW-004）。
+      x-roles: [ROLE-005]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OwnerWorkOrderCreateRequest'
+      responses:
+        '201':
+          description: 报修已提交
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerWorkOrderResponse'
+    get:
+      operationId: listOwnerWorkOrders
+      tags: [owner-work-orders]
+      summary: 我的报修列表（业主端）
+      description: 仅本人绑定房屋范围内的报修（AC-005）。
+      x-roles: [ROLE-005]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+      responses:
+        '200':
+          description: 报修分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerWorkOrderPage'
+  /owner/work-orders/{workOrderId}:
+    get:
+      operationId: getOwnerWorkOrder
+      tags: [owner-work-orders]
+      summary: 报修详情（业主端）
+      description: 进度、处理记录与时间线；不返回内部备注。
+      x-roles: [ROLE-005]
+      parameters:
+        - { $ref: '#/components/parameters/WorkOrderIdParam' }
+      responses:
+        '200':
+          description: 报修详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerWorkOrderDetailResponse'
+        '403':
+          description: 非本人房屋工单 code=FORBIDDEN
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /owner/work-orders/{workOrderId}/cancel-request:
+    post:
+      operationId: requestCancelWorkOrder
+      tags: [owner-work-orders]
+      summary: 提交取消申请
+      description: 业主只能创建取消申请，不直接改变工单状态（STATE-WO-001、INV-012）；由客服或经理确认取消。
+      x-roles: [ROLE-005]
+      parameters:
+        - { $ref: '#/components/parameters/WorkOrderIdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OwnerCancelRequest'
+      responses:
+        '202':
+          description: 取消申请已提交，等待物业确认
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerWorkOrderResponse'
+  /owner/work-orders/{workOrderId}/feedback:
+    post:
+      operationId: submitOwnerFeedback
+      tags: [owner-work-orders]
+      summary: 提交验收反馈
+      description: 满意/未解决/补充说明（FR-WO-009）；选择未解决时工单重新打开并通知物业（BR-012、AC-012）。
+      x-roles: [ROLE-005]
+      parameters:
+        - { $ref: '#/components/parameters/WorkOrderIdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OwnerFeedbackRequest'
+      responses:
+        '200':
+          description: 反馈已记录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerWorkOrderResponse'
+  /owner/work-orders/{workOrderId}/attachments:
+    post:
+      operationId: uploadOwnerWorkOrderAttachments
+      tags: [owner-work-orders]
+      summary: 补充报修材料
+      description: 图片 JPEG/PNG/WebP，单文件 ≤10 MiB、单次 ≤9 张（ADR-012）。
+      x-roles: [ROLE-005]
+      parameters:
+        - { $ref: '#/components/parameters/WorkOrderIdParam' }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [files]
+              properties:
+                files:
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+      responses:
+        '201':
+          description: 上传成功
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FileReference'
+        '400':
+          description: 文件类型或数量/大小超限 code=INVALID_FILE
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /charge-standards:
+    get:
+      operationId: listChargeStandards
+      tags: [billing]
+      summary: 收费标准列表
+      description: 财务维护、经理查看与停用（FR-BILL-001）；收费周期支持月、季和年（FR-BILL-003）。
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - name: feeType
+          in: query
+          schema:
+            $ref: '#/components/schemas/FeeType'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/ChargeStandardStatus'
+      responses:
+        '200':
+          description: 收费标准分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChargeStandardPage'
+    post:
+      operationId: createChargeStandard
+      tags: [billing]
+      summary: 创建收费标准
+      description: 物业费为月单价 × 面积；停车费为周期固定金额（FR-BILL-002）；必须带生效期间（BR-022）。
+      x-roles: [ROLE-003]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChargeStandardCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChargeStandardResponse'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+  /charge-standards/{standardId}:
+    put:
+      operationId: updateChargeStandard
+      tags: [billing]
+      summary: 更新收费标准
+      description: 修改不得追溯改变已确认账单（BR-022）。
+      x-roles: [ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/StandardIdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChargeStandardUpdateRequest'
+      responses:
+        '200':
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChargeStandardResponse'
+  /charge-standards/{standardId}/disable:
+    post:
+      operationId: disableChargeStandard
+      tags: [billing]
+      summary: 停用收费标准
+      description: 停用代替物理删除（BR-022）；不影响已确认账单。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/StandardIdParam' }
+      responses:
+        '200':
+          description: 已停用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChargeStandardResponse'
+  /bills/preview:
+    post:
+      operationId: previewBills
+      tags: [billing]
+      summary: 批量生成账单预览
+      description: 财务选择费用类型、计费期间与房屋范围生成预览（FR-BILL-004）；识别重复计费、缺失面积、
+        缺失标准与无责任人并阻止确认（FR-BILL-005、AC-013、AC-014）。预览不是正式账单。
+      x-roles: [ROLE-003]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillPreviewRequest'
+      responses:
+        '200':
+          description: 预览结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillPreviewResponse'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+  /bills/generate:
+    post:
+      operationId: generateBills
+      tags: [billing]
+      summary: 确认生成正式账单
+      description: 仅财务（ROLE-003）可确认（BR-004、INV-004）；异常项不得确认；DRAFT_PREVIEW →
+        CONFIRMED_UNPAID。需要 Idempotency-Key；同房屋费用类型计费期间唯一（INV-008、AC-014）。
+      x-roles: [ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillGenerateRequest'
+      responses:
+        '201':
+          description: 账单已生成
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/BillResponse' }
+        '409':
+          description: 含重复等异常项 code=BILL_GENERATION_CONFLICT
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /bills:
+    get:
+      operationId: listBills
+      tags: [billing]
+      summary: 账单列表（财务/经理）
+      description: 支持房屋、费用类型、账期与状态筛选（FR-BILL-011）。
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - name: feeType
+          in: query
+          schema:
+            $ref: '#/components/schemas/FeeType'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/BillStatus'
+        - name: unitId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: periodStart
+          in: query
+          schema: { type: string, format: date }
+        - name: periodEnd
+          in: query
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: 账单分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillPage'
+  /bills/{billId}:
+    get:
+      operationId: getBill
+      tags: [billing]
+      summary: 账单详情（财务）
+      description: 含缴费、分配、更正、催缴任务与服务争议关联（FR-BILL-006）。客服使用
+        /customer-service/bills/{billId} 摘要端点。
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/BillIdParam' }
+      responses:
+        '200':
+          description: 账单详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillDetailResponse'
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+  /bills/{billId}/cancel:
+    post:
+      operationId: cancelBill
+      tags: [billing]
+      summary: 取消未缴正式账单
+      description: 仅 ROLE-003 可取消没有任何缴费/分配/更正记录的 CONFIRMED_UNPAID 账单（INV-013、
+        BLK-DOM-002）；同一业务事务内终止有效催缴任务并使相关待审批失效（STATE-BILL-001、AC-020 边界）。
+        需要 Idempotency-Key 与 If-Match。CANCELLED 不进入收缴率分母（FR-BILL-014）。
+      x-roles: [ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/BillIdParam' }
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillCancelRequest'
+      responses:
+        '200':
+          description: 账单已取消（CANCELLED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillResponse'
+        '403':
+          description: 无 ROLE-003 code=FORBIDDEN
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+  /customer-service/bills/{billId}:
+    get:
+      operationId: getCustomerServiceBillSummary
+      tags: [billing]
+      summary: 账单摘要（客服答疑）
+      description: 客服仅可见应缴、已缴、未缴、到期日、欠费时长、承诺与争议状态（FR-CS-010、AC-031），
+        不返回付款方式、凭据、冲销与财务内部备注。
+      x-roles: [ROLE-001, ROLE-002]
+      parameters:
+        - { $ref: '#/components/parameters/BillIdParam' }
+      responses:
+        '200':
+          description: 客服账单摘要
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerServiceBillSummary'
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+  /payments:
+    post:
+      operationId: registerPayment
+      tags: [billing]
+      summary: 登记线下缴费
+      description: 财务依据线下凭据登记（FR-BILL-008、AC-015）；Payment 与其全部 Allocation 原子提交
+        （Domain Model 幂等并发）；分配总额必须等于收款金额且不超过各账单未缴余额（FR-BILL-012、
+        FR-BILL-013、AC-029）。需要 Idempotency-Key。Agent 不得调用本端点（FR-BILL-009）。
+      x-roles: [ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentCreateRequest'
+      responses:
+        '201':
+          description: 缴费登记成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResponse'
+        '400':
+          description: 分配不平或超余额 code=ALLOCATION_MISMATCH
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+  /payments/{paymentId}:
+    get:
+      operationId: getPayment
+      tags: [billing]
+      summary: 缴费记录详情
+      x-roles: [ROLE-003, ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/PaymentIdParam' }
+      responses:
+        '200':
+          description: 缴费详情（含分配）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResponse'
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+  /payments/{paymentId}/adjustments:
+    post:
+      operationId: createPaymentAdjustment
+      tags: [billing]
+      summary: 缴费更正/冲销
+      description: 通过关联记录更正，原记录不可删除（FR-BILL-010、AC-016、INV-009）；重算账单余额。
+        需要 Idempotency-Key。
+      x-roles: [ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/PaymentIdParam' }
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentAdjustmentCreateRequest'
+      responses:
+        '201':
+          description: 更正已记录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentAdjustmentResponse'
+  /billing/arrears:
+    get:
+      operationId: listArrears
+      tags: [billing]
+      summary: 欠费清单
+      description: 按房屋、业主、费用类型、账期与欠费时长筛选（FR-BILL-011）。
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - name: feeType
+          in: query
+          schema:
+            $ref: '#/components/schemas/FeeType'
+        - name: unitId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: minArrearsDays
+          in: query
+          schema: { type: integer, minimum: 0 }
+      responses:
+        '200':
+          description: 欠费分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArrearsPage'
+  /billing/stats/collection-rate:
+    get:
+      operationId: getCollectionRateStats
+      tags: [billing]
+      summary: 账期收缴率与现金收款统计
+      description: 两个独立口径（FR-BILL-014、BR-026、AC-034）：账期收缴率 = 累计实缴 ÷ 已确认应缴；
+        取消账单不进分母，部分缴费进分子，未到期不参与；另展示按实际收款日期统计的现金收款金额。
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+        - name: periodStart
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: periodEnd
+          in: query
+          required: true
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: 统计结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectionRateStats'
+  /owner/bills:
+    get:
+      operationId: listOwnerBills
+      tags: [owner-billing]
+      summary: 我的账单（业主端）
+      description: 仅本人绑定房屋账单（BR-002、AC-005、FR-BILL-007）；金额与状态对全部绑定业主可见，付款方式与凭据
+        仅主要缴费责任人可见（BR-023、AC-028）——本端点不返回敏感字段，敏感字段见详情端点并按责任人裁剪。
+      x-roles: [ROLE-005]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/BillStatus'
+      responses:
+        '200':
+          description: 账单分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerBillPage'
+  /owner/bills/{billId}:
+    get:
+      operationId: getOwnerBill
+      tags: [owner-billing]
+      summary: 账单详情（业主端）
+      description: 仅本人绑定房屋；非主要缴费责任人访问时响应不包含 paymentMethod、voucherReference、
+        adjustmentNotes 字段（BR-023、AC-028），服务端按责任人裁剪而非返回 null 占位。
+      x-roles: [ROLE-005]
+      parameters:
+        - { $ref: '#/components/parameters/BillIdParam' }
+      responses:
+        '200':
+          description: 账单详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerBillDetailResponse'
+        '403':
+          description: 非本人房屋账单 code=FORBIDDEN
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /collection-tasks:
+    get:
+      operationId: listCollectionTasks
+      tags: [collection]
+      summary: 催缴任务列表
+      description: 欠费催缴任务（PAGE-COL-001、FR-COL-001 每日扫描产物）；支持状态与房屋筛选。
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/CollectionTaskStatus'
+        - name: unitId
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 催缴任务分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectionTaskPage'
+  /collection-tasks/{taskId}:
+    get:
+      operationId: getCollectionTask
+      tags: [collection]
+      summary: 催缴任务详情
+      description: 含提醒记录、承诺、争议与关联工单（FR-COL-011）。
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/CollectionTaskIdParam' }
+      responses:
+        '200':
+          description: 催缴任务详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectionTaskResponse'
+  /collection-tasks/{taskId}/reminders:
+    get:
+      operationId: listReminders
+      tags: [collection]
+      summary: 提醒记录
+      description: 记录每次提醒的对象、模板、内容、触发规则、发送时间与结果（FR-COL-002、FR-COL-004、
+        AC-030）；每节点最多一次有效提醒。
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/CollectionTaskIdParam' }
+      responses:
+        '200':
+          description: 提醒记录列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ReminderRecord'
+  /collection-tasks/{taskId}/reminders/{reminderId}/skip:
+    post:
+      operationId: skipReminder
+      tags: [collection]
+      summary: 暂停/跳过单次提醒
+      description: 财务可暂停或跳过单次提醒（FR-COL-003）；跳过后该节点不再自动发送。
+      x-roles: [ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/CollectionTaskIdParam' }
+        - { $ref: '#/components/parameters/ReminderIdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReminderSkipRequest'
+      responses:
+        '200':
+          description: 已跳过
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReminderRecord'
+  /payment-promises:
+    get:
+      operationId: listPaymentPromises
+      tags: [collection]
+      summary: 缴费承诺列表
+      description: 承诺不是缴费事实（BR-015、AC-018）；展示跟进状态。
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/PaymentPromiseStatus'
+      responses:
+        '200':
+          description: 承诺分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentPromisePage'
+  /owner/payment-promises:
+    get:
+      operationId: listOwnerPaymentPromises
+      tags: [collection]
+      summary: 我的缴费承诺（业主端）
+      description: 业主查看本人承诺与跟进状态（FR-COL-005）。
+      x-roles: [ROLE-005]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+      responses:
+        '200':
+          description: 承诺分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerPaymentPromisePage'
+  /service-disputes:
+    get:
+      operationId: listServiceDisputes
+      tags: [collection]
+      summary: 服务争议列表
+      description: 争议与催缴暂停状态（PAGE-COL-001）。
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/ServiceDisputeStatus'
+      responses:
+        '200':
+          description: 争议分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceDisputePage'
+  /service-disputes/{disputeId}:
+    get:
+      operationId: getServiceDispute
+      tags: [collection]
+      summary: 服务争议详情
+      description: 关联消息、工单与催缴状态（FR-COL-011）。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/DisputeIdParam' }
+      responses:
+        '200':
+          description: 争议详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceDisputeResponse'
+  /service-disputes/{disputeId}/recovery:
+    post:
+      operationId: requestCollectionRecovery
+      tags: [collection]
+      summary: 提交恢复催缴
+      description: 服务问题验收后恢复催缴为财务领域 L2（FR-COL-008、BR-017、AC-020）；本端点创建
+        ApprovalRequest（STATE-DSP-001 RECOVERY_PENDING），仅拥有 ROLE-003 的人工账号可批准。
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/DisputeIdParam' }
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecoveryRequest'
+      responses:
+        '202':
+          description: 恢复建议已提交审批
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequestResponse'
+        '403':
+          description: 无 ROLE-003 审批资格 code=FORBIDDEN
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /approval-requests:
+    get:
+      operationId: listApprovalRequests
+      tags: [approvals]
+      summary: L2 审批列表
+      description: 待审批与历史（PAGE-AGT-001）；财务领域动作仅 ROLE-003 可审批，其他动作 ROLE-001 可审批
+        （FR-AGT-005）。
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/ApprovalRequestStatus'
+        - name: scope
+          in: query
+          description: mine=只看可审批或本人发起
+          schema:
+            type: string
+            enum: [pending, all, mine]
+      responses:
+        '200':
+          description: 审批分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequestPage'
+  /approval-requests/{requestId}:
+    get:
+      operationId: getApprovalRequest
+      tags: [approvals]
+      summary: 审批详情
+      description: 对象快照、建议动作、风险等级、预计副作用与有效状态（FLOW-007）。
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/ApprovalRequestIdParam' }
+      responses:
+        '200':
+          description: 审批详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequestResponse'
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+  /approval-requests/{requestId}/approve:
+    post:
+      operationId: approveApprovalRequest
+      tags: [approvals]
+      summary: 批准审批
+      description: PENDING → APPROVED（STATE-APR-001）；批准前重新校验对象当前状态与版本（INV-014、
+        FR-AGT-003）；财务领域动作（COLLECTION_RESUME、COLLECTION_LETTER_SEND）仅 ROLE-003 可批准
+        （FR-AGT-005、AC-020/021）。执行结果另写业务事件与审计（Domain Model 状态机）。
+        需要 Idempotency-Key 与 If-Match（审批版本）。
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/ApprovalRequestIdParam' }
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalDecisionRequest'
+      responses:
+        '200':
+          description: 批准成功，动作已执行或已提交执行
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequestResponse'
+        '403':
+          description: 财务领域无 ROLE-003 code=FORBIDDEN
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '409':
+          description: 已过期/已失效/对象状态变化 code=STATE_CONFLICT
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /approval-requests/{requestId}/reject:
+    post:
+      operationId: rejectApprovalRequest
+      tags: [approvals]
+      summary: 拒绝审批
+      description: PENDING → REJECTED（STATE-APR-001）；需填写意见。
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/ApprovalRequestIdParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalDecisionRequest'
+      responses:
+        '200':
+          description: 已拒绝
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequestResponse'
+  /approval-requests/{requestId}/return:
+    post:
+      operationId: returnApprovalRequest
+      tags: [approvals]
+      summary: 退回审批
+      description: PENDING → RETURNED（STATE-APR-001）；退回后不可原地修改，发起人必须创建关联
+        previous_request_id 的新请求（BLK-DOM-003、INV-014）。
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/ApprovalRequestIdParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalDecisionRequest'
+      responses:
+        '200':
+          description: 已退回
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequestResponse'
+  /approval-requests/{requestId}/withdraw:
+    post:
+      operationId: withdrawApprovalRequest
+      tags: [approvals]
+      summary: 撤回审批
+      description: 仅发起人可撤回本人发起的 PENDING 请求（STATE-APR-001、BLK-DOM-003）。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/ApprovalRequestIdParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
+      responses:
+        '200':
+          description: 已撤回（WITHDRAWN）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequestResponse'
+        '403':
+          description: 非发起人 code=FORBIDDEN
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /agent-controls:
+    get:
+      operationId: listAgentControls
+      tags: [agent-controls]
+      summary: Agent 控制列表
+      description: Agent、业主自动动作、对话或催缴的暂停状态（PAGE-AGT-002、FR-AGT-006）。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - name: scopeType
+          in: query
+          schema:
+            $ref: '#/components/schemas/AgentControlScope'
+      responses:
+        '200':
+          description: 控制项分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentControlPage'
+  /agent-controls/{controlId}/pause:
+    post:
+      operationId: pauseAgentControl
+      tags: [agent-controls]
+      summary: 暂停自动动作
+      description: 经理暂停 Agent 或指定业主全部自动动作；客服暂停业主对话；财务人工暂停催缴（FR-AGT-006）。
+        暂停不删除任务与审计（US-008）。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/AgentControlIdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentControlActionRequest'
+      responses:
+        '200':
+          description: 已暂停
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentControlResponse'
+  /agent-controls/{controlId}/resume:
+    post:
+      operationId: resumeAgentControl
+      tags: [agent-controls]
+      summary: 恢复自动动作
+      description: 恢复必须校验对应业务权限并记录原因（FR-AGT-006）。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/AgentControlIdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentControlActionRequest'
+      responses:
+        '200':
+          description: 已恢复
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentControlResponse'
+  /failed-tasks:
+    get:
+      operationId: listFailedTasks
+      tags: [agent-controls]
+      summary: 失败任务列表
+      description: 工具失败、模型失败与权限失败任务（FR-AGT-009、FR-AGT-010、FLOW-007）；达到最大尝试
+        次数后进入本列表，不静默丢弃（System Design 任务语义）；失败不得造成重复派单、重复提醒或重复
+        账务记录。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - name: retryable
+          in: query
+          schema: { type: boolean }
+      responses:
+        '200':
+          description: 失败任务分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FailedTaskPage'
+  /failed-tasks/{taskId}/takeover:
+    post:
+      operationId: takeoverFailedTask
+      tags: [agent-controls]
+      summary: 接管失败任务
+      description: 人工接管后在业务页面处理（FLOW-007）。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/FailedTaskIdParam' }
+      responses:
+        '200':
+          description: 已接管
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FailedTaskResponse'
+  /failed-tasks/{taskId}/retry:
+    post:
+      operationId: retryFailedTask
+      tags: [agent-controls]
+      summary: 重试失败任务
+      description: 业务状态仍有效时人工请求重试（FLOW-007）；需要 Idempotency-Key。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/FailedTaskIdParam' }
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+      responses:
+        '202':
+          description: 重试已提交
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskResponse'
+        '409':
+          description: 业务状态已变化不可重试 code=STATE_CONFLICT
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /my-work-items:
+    get:
+      operationId: listMyWorkItems
+      tags: [work-items]
+      summary: 我的待办
+      description: 待处理对话、工单、验收、催缴与审批（FR-OPS-004、PAGE-HOME-001）。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003, ROLE-004]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/WorkItemStatus'
+      responses:
+        '200':
+          description: 待办分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkItemPage'
+  /dashboard/summary:
+    get:
+      operationId: getDashboardSummary
+      tags: [dashboard]
+      summary: 管理看板摘要
+      description: 待处理工单、超时工单、欠费摘要、待审批、服务争议与 Agent 暂停状态（FR-OPS-006）。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      responses:
+        '200':
+          description: 看板摘要
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardSummary'
+  /audit-events:
+    get:
+      operationId: listAuditEvents
+      tags: [audit]
+      summary: 审计查询
+      description: 按时间、业务对象、人员、Agent、风险等级与结果查询（FR-OPS-003、US-009）。审计覆盖
+        登录安全事件、导入、关键业务变更、Agent 决策、工具调用、审批与暂停接管（FR-OPS-001），且普通
+        业务用户不得修改或删除（FR-OPS-002）。ROLE-001 全部查询；其他角色仅本人业务范围（PRD 权限矩阵）。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003, ROLE-004]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - name: objectType
+          in: query
+          schema: { type: string }
+        - name: objectId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: riskLevel
+          in: query
+          schema:
+            $ref: '#/components/schemas/RiskLevel'
+        - name: actorId
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 审计分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEventPage'
+  /audit-events/{eventId}:
+    get:
+      operationId: getAuditEvent
+      tags: [audit]
+      summary: 审计详情
+      x-roles: [ROLE-001, ROLE-002, ROLE-003, ROLE-004]
+      parameters:
+        - { $ref: '#/components/parameters/AuditEventIdParam' }
+      responses:
+        '200':
+          description: 审计详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEventResponse'
+  /tasks/{taskId}:
+    get:
+      operationId: getTask
+      tags: [tasks]
+      summary: 长任务状态
+      description: 导入校验、重试、Agent Run 等长任务统一资源（System Design 轮询约定，前端每 2 秒轮询）。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003, ROLE-004, ROLE-005]
+      parameters:
+        - { $ref: '#/components/parameters/TaskIdParam' }
+      responses:
+        '200':
+          description: 任务状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskResponse'
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+  /files/{fileId}:
+    get:
+      operationId: downloadFile
+      tags: [files]
+      summary: 授权下载文件
+      description: 先执行对象级授权再流式返回（System Design 文件方案）；响应带 Content-Disposition；
+        无权或不存在统一 404 不泄露存在性。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003, ROLE-004, ROLE-005]
+      parameters:
+        - { $ref: '#/components/parameters/FileIdParam' }
+      responses:
+        '200':
+          description: 文件流
+          headers:
+            Content-Disposition:
+              description: attachment
+              schema: { type: string }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+  /internal/agent-tools/query-context:
+    post:
+      operationId: agentQueryContext
+      tags: [agent-tools]
+      x-internal: true
+      summary: Agent 只读上下文查询
+      description: 供 Agent 获取对话、房屋、客服账单摘要与工单状态（FR-CS-006）；返回字段已按租户与
+        数据范围裁剪并脱敏（NFR-SEC-002）。L1 只读。
+      security:
+        - serviceAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/AgentRunHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentContextQueryRequest'
+      responses:
+        '200':
+          description: 上下文结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentContextResponse'
+        '403':
+          description: 暂停/接管状态拒绝 code=FORBIDDEN
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /internal/agent-tools/knowledge-search:
+    post:
+      operationId: agentKnowledgeSearch
+      tags: [agent-tools]
+      x-internal: true
+      summary: 知识库检索
+      description: 仅检索 PUBLISHED 条目（BR-008）；无依据时返回空集，不编造答案（FR-CS-005）。
+      security:
+        - serviceAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/AgentRunHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KnowledgeSearchRequest'
+      responses:
+        '200':
+          description: 检索结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeSearchResponse'
+  /internal/agent-tools/reply-message:
+    post:
+      operationId: agentReplyMessage
+      tags: [agent-tools]
+      x-internal: true
+      summary: Agent 自动回复/追问
+      description: L1 写：基于已发布知识库或业务查询结果回复；追问缺失信息（FR-CS-003/004/005）。
+        人工接管或对话暂停时拒绝（AC-008、FR-AGT-007）；不得覆盖人工确认信息（BR-009）。
+      security:
+        - serviceAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/AgentRunHeader' }
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentReplyRequest'
+      responses:
+        '200':
+          description: 回复已发送
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ToolResult'
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+  /internal/agent-tools/create-work-order:
+    post:
+      operationId: agentCreateWorkOrder
+      tags: [agent-tools]
+      x-internal: true
+      summary: Agent 创建普通报修
+      description: L1 写：信息完整、人工未覆盖时创建普通报修（风险基线、FR-AGT-001 已分级动作）；L3
+        高风险分类不得通过本工具创建（FR-WO-006）。
+      security:
+        - serviceAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/AgentRunHeader' }
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentWorkOrderCreateRequest'
+      responses:
+        '201':
+          description: 报修已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ToolResult'
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+  /internal/agent-tools/auto-assign-work-order:
+    post:
+      operationId: agentAutoAssign
+      tags: [agent-tools]
+      x-internal: true
+      summary: Agent 普通自动派单
+      description: L1 写：仅当前置条件、权限、Tenant 范围、业务状态与暂停状态全部满足时执行（FR-AGT-002、
+        FR-WO-005、AC-009）；否则返回需人工决策结果（AC-010）。需要 Idempotency-Key。
+      security:
+        - serviceAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/AgentRunHeader' }
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentAutoAssignRequest'
+      responses:
+        '200':
+          description: 已派单或需人工决策
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ToolResult'
+  /internal/agent-tools/pause-collection-dispute:
+    post:
+      operationId: agentPauseDispute
+      tags: [agent-tools]
+      x-internal: true
+      summary: 识别服务争议并暂停催缴
+      description: L1 写：按房屋暂停自动催缴（FR-COL-006、FR-COL-007、AC-019、BR-025）；只允许暂停，
+        不允许自动恢复（风险基线）；暂停期间争议房屋自动提醒、催缴函与升级均被拒绝（AC-019）。
+      security:
+        - serviceAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/AgentRunHeader' }
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentPauseDisputeRequest'
+      responses:
+        '200':
+          description: 已暂停或已存在争议
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ToolResult'
+  /internal/agent-tools/send-reminder:
+    post:
+      operationId: agentSendReminder
+      tags: [agent-tools]
+      x-internal: true
+      summary: 发送已批准模板温和提醒
+      description: L1 写：未暂停、未接管、未命中风险条件时按节点发送（FR-COL-003、AC-030）；同节点最多
+        一次（FR-COL-002）。需要 Idempotency-Key。
+      security:
+        - serviceAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/AgentRunHeader' }
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentSendReminderRequest'
+      responses:
+        '200':
+          description: 提醒已发送或已跳过
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ToolResult'
+  /internal/agent-tools/record-payment-promise:
+    post:
+      operationId: agentRecordPromise
+      tags: [agent-tools]
+      x-internal: true
+      summary: 记录缴费承诺
+      description: L1 写：识别明确承诺并记录（FR-COL-005、AC-018）；承诺不改变账单余额（BR-015）。
+      security:
+        - serviceAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/AgentRunHeader' }
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentRecordPromiseRequest'
+      responses:
+        '200':
+          description: 承诺已记录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ToolResult'
+  /internal/agent-tools/suggest-collection-recovery:
+    post:
+      operationId: agentSuggestRecovery
+      tags: [agent-tools]
+      x-internal: true
+      summary: 提出恢复催缴建议
+      description: L1 写：服务问题验收后只能提出建议（FR-COL-008），恢复必须由 ROLE-003 审批（AC-020）。
+      security:
+        - serviceAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/AgentRunHeader' }
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentSuggestRecoveryRequest'
+      responses:
+        '200':
+          description: 建议已记录，等待人工审批
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ToolResult'
+  /internal/agent-tools/request-approval:
+    post:
+      operationId: agentRequestApproval
+      tags: [agent-tools]
+      x-internal: true
+      summary: Agent 创建 L2 审批
+      description: L2 写：紧急/冲突派单、催缴恢复、催缴函发送（含逾期 30 天催缴函草稿，FR-COL-009）等
+        动作只创建 ApprovalRequest（FR-AGT-003），批准前不产生业务副作用（INV-007）；财务领域动作审批
+        资格由 Java 重新校验（FR-AGT-005）。
+      security:
+        - serviceAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/AgentRunHeader' }
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentRequestApprovalRequest'
+      responses:
+        '202':
+          description: 审批已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ToolResult'
+  /internal/agent-tools/create-work-item:
+    post:
+      operationId: agentCreateWorkItem
+      tags: [agent-tools]
+      x-internal: true
+      summary: Agent 创建人工任务
+      description: L3 写：投诉、威胁、法律诉求、L3 报修与降级场景只创建 WorkItem 和材料摘要（FR-AGT-004、
+        FR-CS-007、FR-COL-010、AC-007/022）；不存在自动执行入口（BR-019）。
+      security:
+        - serviceAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/AgentRunHeader' }
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentCreateWorkItemRequest'
+      responses:
+        '201':
+          description: 人工任务已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ToolResult'
+  /internal/runtime/runs:
+    post:
+      operationId: submitAgentRun
+      tags: [agent-runtime]
+      x-internal: true
+      summary: 提交 Agent Run（Java → Runtime）
+      description: Outbox Dispatcher 幂等提交（ADR-010）；重复 agent_run_id 返回同一 Run。任务状态
+        QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN | SUCCEEDED | FAILED | CANCELLED。
+        三个业务 Agent 通过统一 Orchestrator 共享已授权业务上下文（FR-AGT-008）。
+      security:
+        - serviceAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/AgentRunHeader' }
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentRunCreateRequest'
+      responses:
+        '202':
+          description: Run 已入队
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentRunResponse'
+        '409':
+          description: 同键不同载荷 code=IDEMPOTENCY_CONFLICT
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+    get:
+      operationId: listAgentRuns
+      tags: [agent-runtime]
+      x-internal: true
+      summary: Run 列表（Java → Runtime）
+      description: 供 Dispatcher 查询未确认投递状态。
+      security:
+        - serviceAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/AgentRunState'
+      responses:
+        '200':
+          description: Run 分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentRunPage'
+  /internal/runtime/runs/{runId}:
+    get:
+      operationId: getAgentRun
+      tags: [agent-runtime]
+      x-internal: true
+      summary: Run 详情
+      security:
+        - serviceAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/AgentRunIdParam' }
+      responses:
+        '200':
+          description: Run 状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentRunResponse'
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+  /internal/runtime/runs/{runId}/resume:
+    post:
+      operationId: resumeAgentRun
+      tags: [agent-runtime]
+      x-internal: true
+      summary: 恢复暂停的 Run（Java → Runtime）
+      description: L2 审批成立且对象版本匹配后调用（ADR-003）；ApprovalRequest ID、Run ID 与目标对象
+        版本必须匹配（System Design 端间通信）。
+      security:
+        - serviceAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/AgentRunIdParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentRunResumeRequest'
+      responses:
+        '202':
+          description: 恢复已提交
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentRunResponse'
+        '409':
+          description: 版本或审批不匹配 code=STATE_CONFLICT
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+components:
+  securitySchemes:
+    sessionAuth:
+      type: apiKey
+      in: cookie
+      name: SESSION
+      description: 服务端 Session Cookie（Secure、HttpOnly、SameSite=Lax）；Tenant/Community/角色
+        由服务端从可信身份建立，不信任客户端传入（NFR-SEC-001）。
+    serviceAuth:
+      type: http
+      scheme: bearer
+      description: |
+        内部服务身份认证（已确认，2026-08-07，ADR-013）：请求头必须携带
+        X-Service-Id（java-api / agent-runtime）、X-Timestamp（Unix 秒）、X-Nonce（UUID）、
+        X-Body-Hash（SHA-256(body) 十六进制）与 Authorization: HMAC-SHA256(secret, "METHOD\nPATH\nX-Timestamp\nX-Nonce\nX-Body-Hash")。
+        校验规则：时间窗口 ±5 分钟；Nonce 去重表保留 ≥10 分钟，重复即拒绝；密钥按服务对分配，
+        由环境变量注入，支持双密钥轮换（宽限期 24 小时）；认证失败统一 401 code=UNAUTHENTICATED
+        并写安全审计（NFR-SEC-002、AI Agent Spec §16.1）。仅用于 x-internal 端点。
+  parameters:
+    OffsetParam:
+      name: offset
+      in: query
+      description: 分页偏移（稳定分页）
+      schema: { type: integer, minimum: 0, default: 0 }
+    LimitParam:
+      name: limit
+      in: query
+      description: 每页数量
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    SortParam:
+      name: sort
+      in: query
+      description: 排序字段（服务端白名单），- 前缀表示倒序，如 createdAt、-createdAt
+      schema: { type: string }
+    IdempotencyKeyParam:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 幂等键（≤64 字符）；同键同载荷返回首次结果，同键不同载荷 409
+      schema: { type: string, maxLength: 64 }
+    IfMatchParam:
+      name: If-Match
+      in: header
+      description: 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
+      schema: { type: string }
+    AgentRunHeader:
+      name: X-Agent-Run-Id
+      in: header
+      required: true
+      description: Agent Run 唯一标识，用于审计与幂等关联
+      schema: { type: string, format: uuid }
+    AccountIdParam:
+      name: accountId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    OwnerAccountIdParam:
+      name: ownerAccountId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    BuildingIdParam:
+      name: buildingId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    UnitIdParam:
+      name: unitId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ContactIdParam:
+      name: contactId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    BindingIdParam:
+      name: bindingId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ImportBatchIdParam:
+      name: importBatchId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ArticleIdParam:
+      name: articleId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ConversationIdParam:
+      name: conversationId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    WorkOrderIdParam:
+      name: workOrderId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    StandardIdParam:
+      name: standardId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    BillIdParam:
+      name: billId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    PaymentIdParam:
+      name: paymentId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    CollectionTaskIdParam:
+      name: taskId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ReminderIdParam:
+      name: reminderId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    DisputeIdParam:
+      name: disputeId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ApprovalRequestIdParam:
+      name: requestId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    AgentControlIdParam:
+      name: controlId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    FailedTaskIdParam:
+      name: taskId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    TaskIdParam:
+      name: taskId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    FileIdParam:
+      name: fileId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    AuditEventIdParam:
+      name: eventId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    AgentRunIdParam:
+      name: runId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    ProblemResponse:
+      description: RFC 9457 错误响应
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+  schemas:
+    Role:
+      type: string
+      enum: [ROLE-001, ROLE-002, ROLE-003, ROLE-004, ROLE-005]
+    AccountStatus:
+      type: string
+      enum: [ACTIVE, DISABLED]
+    Money:
+      type: string
+      pattern: '^\d+(\.\d{1,2})?$'
+      description: 金额（元），固定精度十进制字符串，禁止浮点；如 128.50
+    ProblemDetails:
+      type: object
+      required: [type, title, status, detail]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+          description: 错误类型标识，如 urn:problem:validation
+        title:
+          type: string
+          description: 错误标题
+        status:
+          type: integer
+          format: int32
+          description: HTTP 状态码
+        detail:
+          type: string
+          description: 安全中文提示，不含堆栈或 SQL
+        instance:
+          type: string
+          description: 相关 ID 或资源引用（关联 ID）
+        code:
+          type: string
+          description: 稳定业务错误码：VALIDATION_FAILED / UNAUTHENTICATED / FORBIDDEN / NOT_FOUND /
+            VERSION_CONFLICT / STATE_CONFLICT / IDEMPOTENCY_CONFLICT / TASK_IN_PROGRESS /
+            DUPLICATE_KEY / INVALID_FILE / INVALID_OLD_PASSWORD / ALLOCATION_MISMATCH /
+            BILL_GENERATION_CONFLICT / PRIMARY_PAYER_CONFLICT / RATE_LIMITED / INTERNAL_ERROR
+        traceId:
+          type: string
+          description: 技术日志关联 ID
+    InternalLoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          maxLength: 64
+        password:
+          type: string
+          maxLength: 128
+          format: password
+    OwnerLoginRequest:
+      type: object
+      required: [phone, password]
+      properties:
+        phone:
+          type: string
+          pattern: '^1[3-9]\d{9}$'
+        password:
+          type: string
+          maxLength: 128
+          format: password
+    PasswordChangeRequest:
+      type: object
+      required: [oldPassword, newPassword]
+      properties:
+        oldPassword:
+          type: string
+          format: password
+        newPassword:
+          type: string
+          minLength: 8
+          maxLength: 128
+          format: password
+    ResetPasswordRequest:
+      type: object
+      required: [newPassword]
+      properties:
+        newPassword:
+          type: string
+          minLength: 8
+          maxLength: 128
+          format: password
+    InternalMeResponse:
+      type: object
+      required: [accountId, username, displayName, roles, tenantId, communityId]
+      properties:
+        accountId: { type: string, format: uuid }
+        username: { type: string }
+        displayName: { type: string }
+        roles:
+          type: array
+          items: { $ref: '#/components/schemas/Role' }
+        tenantId: { type: string, format: uuid }
+        communityId: { type: string, format: uuid }
+        communityName: { type: string }
+    OwnerMeResponse:
+      type: object
+      required: [ownerAccountId, name, phone, units]
+      properties:
+        ownerAccountId: { type: string, format: uuid }
+        name: { type: string }
+        phone: { type: string }
+        units:
+          type: array
+          items:
+            type: object
+            required: [unitId, unitName, isPrimaryPayer]
+            properties:
+              unitId: { type: string, format: uuid }
+              unitName: { type: string }
+              isPrimaryPayer: { type: boolean, description: 是否当前主要缴费责任人（BR-023） }
+    InternalAccountCreateRequest:
+      type: object
+      required: [username, displayName, password, roles]
+      properties:
+        username: { type: string, maxLength: 64 }
+        displayName: { type: string, maxLength: 64 }
+        password: { type: string, minLength: 8, maxLength: 128, format: password }
+        phone: { type: string, pattern: '^1[3-9]\d{9}$' }
+        roles:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/Role' }
+    InternalAccountUpdateRequest:
+      type: object
+      required: [displayName]
+      properties:
+        displayName: { type: string, maxLength: 64 }
+        roles:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/Role' }
+        version: { type: string, description: 并发版本（也可用 If-Match） }
+    InternalAccountResponse:
+      type: object
+      required: [id, username, displayName, status, roles, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        username: { type: string }
+        displayName: { type: string }
+        phone: { type: string }
+        status: { $ref: '#/components/schemas/AccountStatus' }
+        roles:
+          type: array
+          items: { $ref: '#/components/schemas/Role' }
+        createdAt: { type: string, format: date-time }
+        version: { type: string }
+    InternalAccountPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/InternalAccountResponse' }
+    PageInfo:
+      type: object
+      required: [offset, limit, total]
+      properties:
+        offset: { type: integer, minimum: 0 }
+        limit: { type: integer, minimum: 1 }
+        total: { type: integer, minimum: 0 }
+    CommunityResponse:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        address: { type: string }
+    CommunityUpdateRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 128 }
+        address: { type: string, maxLength: 256 }
+    BuildingCreateRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 64 }
+        code: { type: string, maxLength: 32 }
+    BuildingUpdateRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 64 }
+        code: { type: string, maxLength: 32 }
+    BuildingResponse:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        code: { type: string }
+    UnitCreateRequest:
+      type: object
+      required: [buildingId, name, area]
+      properties:
+        buildingId: { type: string, format: uuid }
+        name: { type: string, maxLength: 64, description: 房屋编号（Community 内唯一） }
+        area:
+          type: number
+          description: 面积（平方米），保留两位小数
+        remark: { type: string, maxLength: 256 }
+    UnitUpdateRequest:
+      type: object
+      required: [name, area]
+      properties:
+        name: { type: string, maxLength: 64 }
+        area: { type: number }
+        remark: { type: string, maxLength: 256 }
+    UnitResponse:
+      type: object
+      required: [id, buildingId, name, area]
+      properties:
+        id: { type: string, format: uuid }
+        buildingId: { type: string, format: uuid }
+        buildingName: { type: string }
+        name: { type: string }
+        area: { type: number }
+        remark: { type: string }
+        version: { type: string }
+    UnitPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/UnitResponse' }
+    OwnerContactCreateRequest:
+      type: object
+      required: [name, phone]
+      properties:
+        name: { type: string, maxLength: 64 }
+        phone: { type: string, pattern: '^1[3-9]\d{9}$' }
+        unitIds:
+          type: array
+          items: { type: string, format: uuid }
+    OwnerContactUpdateRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 64 }
+        phone: { type: string, pattern: '^1[3-9]\d{9}$' }
+    OwnerContactResponse:
+      type: object
+      required: [id, name, phone, units]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        phone: { type: string }
+        units:
+          type: array
+          items:
+            type: object
+            required: [unitId, unitName]
+            properties:
+              unitId: { type: string, format: uuid }
+              unitName: { type: string }
+        version: { type: string }
+    OwnerContactPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/OwnerContactResponse' }
+    OwnerAccountCreateRequest:
+      type: object
+      required: [contactId, phone, password]
+      properties:
+        contactId: { type: string, format: uuid }
+        phone: { type: string, pattern: '^1[3-9]\d{9}$' }
+        password: { type: string, minLength: 8, maxLength: 128, format: password }
+    OwnerAccountUpdateRequest:
+      type: object
+      required: [phone]
+      properties:
+        phone: { type: string, pattern: '^1[3-9]\d{9}$' }
+    OwnerAccountResponse:
+      type: object
+      required: [id, contactId, phone, status]
+      properties:
+        id: { type: string, format: uuid }
+        contactId: { type: string, format: uuid }
+        contactName: { type: string }
+        phone: { type: string }
+        status: { $ref: '#/components/schemas/AccountStatus' }
+        units:
+          type: array
+          items:
+            $ref: '#/components/schemas/BindingResponse'
+        version: { type: string }
+    OwnerAccountPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/OwnerAccountResponse' }
+    BindingCreateRequest:
+      type: object
+      required: [ownerAccountId, isPrimaryPayer]
+      properties:
+        ownerAccountId: { type: string, format: uuid }
+        isPrimaryPayer:
+          type: boolean
+          description: 是否主要缴费责任人；同一房屋同时最多一个有效（INV-003）
+    BindingUpdateRequest:
+      type: object
+      required: [isPrimaryPayer]
+      properties:
+        isPrimaryPayer: { type: boolean }
+    BindingTerminateRequest:
+      type: object
+      required: [effectiveTo]
+      properties:
+        effectiveTo: { type: string, format: date, description: 关系失效日期，保留历史 }
+        reason: { type: string, maxLength: 256 }
+    BindingResponse:
+      type: object
+      required: [id, unitId, unitName, ownerAccountId, ownerName, isPrimaryPayer, effectiveFrom]
+      properties:
+        id: { type: string, format: uuid }
+        unitId: { type: string, format: uuid }
+        unitName: { type: string }
+        ownerAccountId: { type: string, format: uuid }
+        ownerName: { type: string }
+        isPrimaryPayer: { type: boolean }
+        effectiveFrom: { type: string, format: date }
+        effectiveTo: { type: string, format: date, nullable: true }
+        version: { type: string }
+    ImportBatchStatus:
+      type: string
+      enum: [UPLOADED, VALIDATING, INVALID, READY, CONFIRMED, FAILED]
+    ImportBatchSummary:
+      type: object
+      properties:
+        created: { type: integer, minimum: 0 }
+        updated: { type: integer, minimum: 0 }
+        conflicts: { type: integer, minimum: 0 }
+    ImportBatchResponse:
+      type: object
+      required: [id, fileName, templateVersion, status, totalRows, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        fileName: { type: string }
+        templateVersion: { type: string }
+        status: { $ref: '#/components/schemas/ImportBatchStatus' }
+        totalRows: { type: integer, minimum: 0 }
+        validRows: { type: integer, minimum: 0 }
+        errorCount: { type: integer, minimum: 0 }
+        summary: { $ref: '#/components/schemas/ImportBatchSummary' }
+        taskId: { type: string, format: uuid, description: 长任务资源（202 轮询） }
+        createdAt: { type: string, format: date-time }
+        confirmedAt: { type: string, format: date-time, nullable: true }
+    ImportErrorItem:
+      type: object
+      required: [rowNumber, field, code, message]
+      properties:
+        rowNumber: { type: integer, minimum: 1 }
+        field: { type: string }
+        code: { type: string, description: 如 REQUIRED_FIELD / INVALID_PHONE / DUPLICATE_UNIT / NO_BUILDING }
+        message: { type: string }
+        suggestion: { type: string, description: 修复建议 }
+    ImportErrorPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/ImportErrorItem' }
+    KnowledgeArticleStatus:
+      type: string
+      enum: [DRAFT, PUBLISHED, DISABLED]
+    KnowledgeArticleCreateRequest:
+      type: object
+      required: [title, content]
+      properties:
+        title: { type: string, maxLength: 200 }
+        content: { type: string }
+        category: { type: string, maxLength: 64 }
+    KnowledgeArticleUpdateRequest:
+      type: object
+      required: [title, content]
+      properties:
+        title: { type: string, maxLength: 200 }
+        content: { type: string }
+        category: { type: string, maxLength: 64 }
+    KnowledgeArticleResponse:
+      type: object
+      required: [id, title, content, status, version, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        content: { type: string }
+        category: { type: string }
+        status: { $ref: '#/components/schemas/KnowledgeArticleStatus' }
+        version: { type: string }
+        publishedAt: { type: string, format: date-time, nullable: true }
+        publishedBy: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+    KnowledgeArticlePage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/KnowledgeArticleResponse' }
+    ConversationStatus:
+      type: string
+      enum: [OPEN, WAITING_OWNER, WAITING_STAFF, RESOLVED]
+    ConversationControlState:
+      type: string
+      enum: [AGENT_ACTIVE, HUMAN_TAKEOVER, PAUSED]
+      description: PAUSED 可与 AGENT_ACTIVE/HUMAN_TAKEOVER 叠加（独立控制状态）
+    SenderType:
+      type: string
+      enum: [OWNER, STAFF, AGENT, SYSTEM]
+    MessageChannel:
+      type: string
+      enum: [OWNER_WEB, PHONE, WECHAT, OFFLINE, OTHER]
+      description: 消息来源渠道（Assumption：渠道枚举待项目负责人确认）
+    ConversationSummaryResponse:
+      type: object
+      required: [id, status, controlState, lastMessageAt]
+      properties:
+        id: { type: string, format: uuid }
+        ownerName: { type: string }
+        unitName: { type: string }
+        status: { $ref: '#/components/schemas/ConversationStatus' }
+        controlState: { $ref: '#/components/schemas/ConversationControlState' }
+        lastMessageAt: { type: string, format: date-time }
+        lastMessagePreview: { type: string, maxLength: 100 }
+    ConversationPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/ConversationSummaryResponse' }
+    MessageResponse:
+      type: object
+      required: [id, conversationId, senderType, channel, content, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        conversationId: { type: string, format: uuid }
+        senderType: { $ref: '#/components/schemas/SenderType' }
+        senderName: { type: string }
+        channel: { $ref: '#/components/schemas/MessageChannel' }
+        content: { type: string }
+        attachmentIds:
+          type: array
+          items: { type: string, format: uuid }
+        relatedObjectIds:
+          type: array
+          items: { type: string }
+          description: 关联业务对象（工单/账单/争议/催缴）标识
+        createdAt: { type: string, format: date-time }
+    RelatedObjects:
+      type: object
+      properties:
+        workOrderIds:
+          type: array
+          items: { type: string, format: uuid }
+        billIds:
+          type: array
+          items: { type: string, format: uuid }
+        collectionTaskIds:
+          type: array
+          items: { type: string, format: uuid }
+        disputeIds:
+          type: array
+          items: { type: string, format: uuid }
+    ConversationDetailResponse:
+      type: object
+      required: [id, status, controlState, messages]
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/ConversationStatus' }
+        controlState: { $ref: '#/components/schemas/ConversationControlState' }
+        ownerName: { type: string }
+        unitName: { type: string }
+        messages:
+          type: array
+          items: { $ref: '#/components/schemas/MessageResponse' }
+        relatedObjects: { $ref: '#/components/schemas/RelatedObjects' }
+    StaffMessageCreateRequest:
+      type: object
+      required: [content, channel]
+      properties:
+        content: { type: string, minLength: 1, maxLength: 4000 }
+        channel: { $ref: '#/components/schemas/MessageChannel' }
+        attachmentIds:
+          type: array
+          items: { type: string, format: uuid }
+    TakeoverRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    ConversationControlStateResponse:
+      type: object
+      required: [conversationId, controlState]
+      properties:
+        conversationId: { type: string, format: uuid }
+        controlState: { $ref: '#/components/schemas/ConversationControlState' }
+        operatedBy: { type: string }
+        operatedAt: { type: string, format: date-time }
+    OwnerConversationCreateRequest:
+      type: object
+      required: [content]
+      properties:
+        unitId: { type: string, format: uuid, description: 可选；涉及具体房屋诉求时提供 }
+        content: { type: string, minLength: 1, maxLength: 4000 }
+        attachmentIds:
+          type: array
+          items: { type: string, format: uuid }
+    OwnerMessageCreateRequest:
+      type: object
+      required: [content]
+      properties:
+        content: { type: string, minLength: 1, maxLength: 4000 }
+        attachmentIds:
+          type: array
+          items: { type: string, format: uuid }
+    OwnerConversationResponse:
+      type: object
+      required: [id, status, controlState, messages]
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/ConversationStatus' }
+        controlState: { $ref: '#/components/schemas/ConversationControlState' }
+        processingState:
+          type: string
+          enum: [PROCESSING, RESULT, WAITING_HUMAN, DEGRADED, FAILED]
+          description: 页面 10 秒内展示的 Agent 处理状态（NFR-PERF-003）
+        messages:
+          type: array
+          items: { $ref: '#/components/schemas/MessageResponse' }
+    OwnerConversationPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/OwnerConversationResponse' }
+    WorkOrderStatus:
+      type: string
+      enum: [PENDING_INFO, PENDING_ASSIGNMENT, PENDING_ACCEPTANCE, IN_PROGRESS, PENDING_INSPECTION, CLOSED, CANCELLED, REJECTED]
+    WorkOrderRisk:
+      type: string
+      enum: [NORMAL, EMERGENCY, L3_RISK]
+      description: NORMAL 普通；EMERGENCY 紧急；L3_RISK 高风险（FR-WO-006）
+    WorkOrderCreateRequest:
+      type: object
+      required: [unitId, description, contactPhone]
+      properties:
+        unitId: { type: string, format: uuid }
+        category: { type: string, maxLength: 64, description: 维修分类（Agent 判定或人工指定） }
+        description: { type: string, minLength: 1, maxLength: 2000 }
+        contactPhone: { type: string, pattern: '^1[3-9]\d{9}$' }
+        attachmentIds:
+          type: array
+          items: { type: string, format: uuid }
+    WorkOrderResponse:
+      type: object
+      required: [id, unitId, status, riskLevel, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        no: { type: string, description: 工单号 }
+        unitId: { type: string, format: uuid }
+        unitName: { type: string }
+        ownerName: { type: string }
+        category: { type: string }
+        description: { type: string }
+        status: { $ref: '#/components/schemas/WorkOrderStatus' }
+        riskLevel: { $ref: '#/components/schemas/WorkOrderRisk' }
+        assignedRepairerName: { type: string, nullable: true }
+        expectedCompletionAt: { type: string, format: date-time, nullable: true }
+        cancelRequested: { type: boolean, description: 业主取消申请待确认 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        version: { type: string }
+    WorkOrderPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/WorkOrderResponse' }
+    TimelineEvent:
+      type: object
+      required: [id, at, actorType, action]
+      properties:
+        id: { type: string, format: uuid }
+        at: { type: string, format: date-time }
+        actorType:
+          type: string
+          enum: [STAFF, OWNER, AGENT, SYSTEM]
+        actorName: { type: string }
+        action: { type: string, description: 事件动作（创建/分类/推荐/派单/接单/处理/完工/验收/关闭/重开/取消/驳回/反馈/审批/工具调用） }
+        fromState: { $ref: '#/components/schemas/WorkOrderStatus' }
+        toState: { $ref: '#/components/schemas/WorkOrderStatus' }
+        comment: { type: string }
+        approvalRequestId: { type: string, format: uuid, nullable: true }
+    WorkOrderDetailResponse:
+      type: object
+      required: [id, unitId, status, riskLevel, timeline, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        no: { type: string }
+        unitId: { type: string, format: uuid }
+        unitName: { type: string }
+        ownerName: { type: string }
+        category: { type: string }
+        description: { type: string }
+        status: { $ref: '#/components/schemas/WorkOrderStatus' }
+        riskLevel: { $ref: '#/components/schemas/WorkOrderRisk' }
+        assignedRepairerId: { type: string, format: uuid, nullable: true }
+        assignedRepairerName: { type: string, nullable: true }
+        expectedCompletionAt: { type: string, format: date-time, nullable: true }
+        cancelRequested: { type: boolean }
+        cancelRequestReason: { type: string, nullable: true }
+        rejectReason: { type: string, nullable: true }
+        ownerFeedback: { type: string, nullable: true }
+        timeline:
+          type: array
+          items: { $ref: '#/components/schemas/TimelineEvent' }
+        createdAt: { type: string, format: date-time }
+        version: { type: string }
+    FileReference:
+      type: object
+      required: [fileId]
+      properties:
+        fileId: { type: string, format: uuid }
+        fileName: { type: string }
+        mimeType: { type: string }
+        sizeBytes: { type: integer, minimum: 0 }
+    AssignmentRequest:
+      type: object
+      required: [reason]
+      properties:
+        repairerId: { type: string, format: uuid, description: 指定维修人员（可空，服务端按推荐决策） }
+        expectedCompletionAt: { type: string, format: date-time, description: 预计完成时间 }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    AssignmentDeferredResponse:
+      type: object
+      required: [outcome]
+      properties:
+        outcome:
+          type: string
+          enum: [PENDING_APPROVAL, WORK_ITEM_CREATED]
+        approvalRequestId: { type: string, format: uuid, nullable: true }
+        workItemId: { type: string, format: uuid, nullable: true }
+        reason: { type: string, description: 未直接派单的原因（紧急/冲突/无人可派/低置信度/L3） }
+    InspectionRequest:
+      type: object
+      required: [passed]
+      properties:
+        passed: { type: boolean }
+        comment: { type: string, maxLength: 500 }
+    CancelWorkOrderRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    RejectWorkOrderRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500, description: 无效/重复/非物业服务范围依据 }
+    ExpectedCompletionRequest:
+      type: object
+      required: [expectedCompletionAt]
+      properties:
+        expectedCompletionAt: { type: string, format: date-time }
+        reason: { type: string, maxLength: 500 }
+    TimeoutSettingsResponse:
+      type: object
+      required: [acceptanceTimeoutMinutes, inspectionTimeoutHours]
+      properties:
+        acceptanceTimeoutMinutes: { type: integer, minimum: 1, description: 待接单默认阈值（默认 30 分钟） }
+        inspectionTimeoutHours: { type: integer, minimum: 1, description: 待验收默认阈值（默认 24 小时） }
+        overrides:
+          type: object
+          description: 单工单覆盖（workOrderId → 阈值）
+    TimeoutSettingsRequest:
+      type: object
+      required: [acceptanceTimeoutMinutes, inspectionTimeoutHours]
+      properties:
+        acceptanceTimeoutMinutes: { type: integer, minimum: 1 }
+        inspectionTimeoutHours: { type: integer, minimum: 1 }
+    RepairWorkOrderResponse:
+      type: object
+      required: [id, unitId, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        no: { type: string }
+        unitId: { type: string, format: uuid }
+        unitName: { type: string }
+        unitAddress: { type: string, description: 最小必要定位信息 }
+        category: { type: string }
+        description: { type: string }
+        status: { $ref: '#/components/schemas/WorkOrderStatus' }
+        riskLevel: { $ref: '#/components/schemas/WorkOrderRisk' }
+        contactPhone: { type: string, description: 最小必要联系方式 }
+        expectedCompletionAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        version: { type: string }
+    RepairWorkOrderPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/RepairWorkOrderResponse' }
+    RepairRejectRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    RepairProgressRequest:
+      type: object
+      required: [content]
+      properties:
+        content: { type: string, minLength: 1, maxLength: 2000 }
+        attachmentIds:
+          type: array
+          items: { type: string, format: uuid }
+    RepairProgressResponse:
+      type: object
+      required: [id, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        content: { type: string }
+        createdAt: { type: string, format: date-time }
+    RepairCompleteRequest:
+      type: object
+      required: [summary]
+      properties:
+        summary: { type: string, minLength: 1, maxLength: 2000 }
+        attachmentIds:
+          type: array
+          items: { type: string, format: uuid }
+    OwnerWorkOrderCreateRequest:
+      type: object
+      required: [unitId, description, contactPhone]
+      properties:
+        unitId: { type: string, format: uuid, description: 必须为本人绑定房屋 }
+        category: { type: string, maxLength: 64 }
+        description: { type: string, minLength: 1, maxLength: 2000 }
+        contactPhone: { type: string, pattern: '^1[3-9]\d{9}$' }
+        attachmentIds:
+          type: array
+          items: { type: string, format: uuid }
+    OwnerWorkOrderResponse:
+      type: object
+      required: [id, unitId, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        no: { type: string }
+        unitId: { type: string, format: uuid }
+        unitName: { type: string }
+        category: { type: string }
+        description: { type: string }
+        status: { $ref: '#/components/schemas/WorkOrderStatus' }
+        cancelRequested: { type: boolean }
+        canCancel: { type: boolean, description: 当前状态是否允许提交取消申请 }
+        createdAt: { type: string, format: date-time }
+        completedAt: { type: string, format: date-time, nullable: true }
+    OwnerWorkOrderDetailResponse:
+      type: object
+      required: [id, unitId, status, timeline, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        no: { type: string }
+        unitId: { type: string, format: uuid }
+        unitName: { type: string }
+        category: { type: string }
+        description: { type: string }
+        status: { $ref: '#/components/schemas/WorkOrderStatus' }
+        repairerNote: { type: string, nullable: true }
+        completionSummary: { type: string, nullable: true }
+        cancelRequested: { type: boolean }
+        timeline:
+          type: array
+          items: { $ref: '#/components/schemas/TimelineEvent' }
+        createdAt: { type: string, format: date-time }
+    OwnerWorkOrderPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/OwnerWorkOrderResponse' }
+    OwnerCancelRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    OwnerFeedbackRequest:
+      type: object
+      required: [satisfied]
+      properties:
+        satisfied: { type: boolean, description: true=满意，false=未解决（重开工单） }
+        comment: { type: string, maxLength: 1000, description: 补充说明 }
+    FeeType:
+      type: string
+      enum: [PROPERTY_FEE, PARKING_FEE]
+    BillingPeriod:
+      type: string
+      enum: [MONTH, QUARTER, YEAR]
+    ChargeStandardStatus:
+      type: string
+      enum: [ACTIVE, DISABLED]
+    ChargeStandardCreateRequest:
+      type: object
+      required: [name, feeType, unitPrice, billingPeriod, effectiveFrom]
+      properties:
+        name: { type: string, maxLength: 64 }
+        feeType: { $ref: '#/components/schemas/FeeType' }
+        unitPrice:
+          $ref: '#/components/schemas/Money'
+          description: PROPERTY_FEE 为月单价（元/㎡·月）；PARKING_FEE 为周期固定金额
+        billingPeriod: { $ref: '#/components/schemas/BillingPeriod' }
+        effectiveFrom: { type: string, format: date }
+        effectiveTo: { type: string, format: date, nullable: true }
+    ChargeStandardUpdateRequest:
+      type: object
+      required: [name, unitPrice, billingPeriod, effectiveTo]
+      properties:
+        name: { type: string, maxLength: 64 }
+        unitPrice: { $ref: '#/components/schemas/Money' }
+        billingPeriod: { $ref: '#/components/schemas/BillingPeriod' }
+        effectiveTo: { type: string, format: date, nullable: true }
+    ChargeStandardResponse:
+      type: object
+      required: [id, name, feeType, unitPrice, billingPeriod, status, effectiveFrom]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        feeType: { $ref: '#/components/schemas/FeeType' }
+        unitPrice: { $ref: '#/components/schemas/Money' }
+        billingPeriod: { $ref: '#/components/schemas/BillingPeriod' }
+        status: { $ref: '#/components/schemas/ChargeStandardStatus' }
+        effectiveFrom: { type: string, format: date }
+        effectiveTo: { type: string, format: date, nullable: true }
+        version: { type: string }
+    ChargeStandardPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/ChargeStandardResponse' }
+    BillPreviewRequest:
+      type: object
+      required: [feeType, periodStart, periodEnd]
+      properties:
+        feeType: { $ref: '#/components/schemas/FeeType' }
+        periodStart: { type: string, format: date }
+        periodEnd: { type: string, format: date }
+        unitIds:
+          type: array
+          description: 房屋范围；缺省表示全部房屋
+          items: { type: string, format: uuid }
+    BillPreviewItem:
+      type: object
+      required: [unitId, ok]
+      properties:
+        unitId: { type: string, format: uuid }
+        unitName: { type: string }
+        basis: { type: string, description: 计算依据（面积 × 单价 × 月数 / 周期固定金额） }
+        amount: { $ref: '#/components/schemas/Money' }
+        ok: { type: boolean }
+        errorCode:
+          type: string
+          enum: [DUPLICATE_BILL, MISSING_AREA, MISSING_STANDARD, NO_PAYER]
+        errorMessage: { type: string }
+    BillPreviewResponse:
+      type: object
+      required: [previewId, items, errorCount, expiresAt]
+      properties:
+        previewId: { type: string, format: uuid }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/BillPreviewItem' }
+        errorCount: { type: integer, minimum: 0 }
+        summary:
+          type: object
+          properties:
+            unitCount: { type: integer, minimum: 0 }
+            totalAmount: { $ref: '#/components/schemas/Money' }
+        expiresAt: { type: string, format: date-time, description: 预览有效期（Assumption：30 分钟） }
+    BillGenerateRequest:
+      type: object
+      required: [previewId]
+      properties:
+        previewId: { type: string, format: uuid }
+    BillStatus:
+      type: string
+      enum: [DRAFT_PREVIEW, CONFIRMED_UNPAID, PARTIALLY_PAID, PAID, CANCELLED]
+    BillResponse:
+      type: object
+      required: [id, unitId, feeType, status, amount, paidAmount, unpaidAmount, dueDate, confirmedAt]
+      properties:
+        id: { type: string, format: uuid }
+        no: { type: string }
+        unitId: { type: string, format: uuid }
+        unitName: { type: string }
+        ownerName: { type: string }
+        feeType: { $ref: '#/components/schemas/FeeType' }
+        periodStart: { type: string, format: date }
+        periodEnd: { type: string, format: date }
+        basis: { type: string }
+        amount: { $ref: '#/components/schemas/Money' }
+        paidAmount: { $ref: '#/components/schemas/Money' }
+        unpaidAmount: { $ref: '#/components/schemas/Money' }
+        dueDate: { type: string, format: date }
+        status: { $ref: '#/components/schemas/BillStatus' }
+        confirmedAt: { type: string, format: date-time }
+        cancelledAt: { type: string, format: date-time, nullable: true }
+        version: { type: string }
+    BillPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/BillResponse' }
+    PaymentAllocationSummary:
+      type: object
+      required: [id, billId, billNo, amount]
+      properties:
+        id: { type: string, format: uuid }
+        billId: { type: string, format: uuid }
+        billNo: { type: string }
+        amount: { $ref: '#/components/schemas/Money' }
+    PaymentSummary:
+      type: object
+      required: [id, amount, paidAt, method, allocations]
+      properties:
+        id: { type: string, format: uuid }
+        amount: { $ref: '#/components/schemas/Money' }
+        paidAt: { type: string, format: date-time }
+        method: { $ref: '#/components/schemas/PaymentMethod' }
+        reference: { type: string, description: 凭据标识 }
+        allocations:
+          type: array
+          items: { $ref: '#/components/schemas/PaymentAllocationSummary' }
+    AdjustmentSummary:
+      type: object
+      required: [id, type, amount, reason, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        type:
+          type: string
+          enum: [REVERSAL, CORRECTION]
+        amount: { $ref: '#/components/schemas/Money' }
+        reason: { type: string }
+        operatorName: { type: string }
+        createdAt: { type: string, format: date-time }
+    BillDetailResponse:
+      allOf:
+        - $ref: '#/components/schemas/BillResponse'
+        - type: object
+          properties:
+            payments:
+              type: array
+              items: { $ref: '#/components/schemas/PaymentSummary' }
+            adjustments:
+              type: array
+              items: { $ref: '#/components/schemas/AdjustmentSummary' }
+            collectionTaskId: { type: string, format: uuid, nullable: true }
+            disputeId: { type: string, format: uuid, nullable: true }
+    BillCancelRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    CustomerServiceBillSummary:
+      type: object
+      required: [billId, feeType, amount, paidAmount, unpaidAmount, dueDate, status]
+      properties:
+        billId: { type: string, format: uuid }
+        unitName: { type: string }
+        feeType: { $ref: '#/components/schemas/FeeType' }
+        periodStart: { type: string, format: date }
+        periodEnd: { type: string, format: date }
+        amount: { $ref: '#/components/schemas/Money' }
+        paidAmount: { $ref: '#/components/schemas/Money' }
+        unpaidAmount: { $ref: '#/components/schemas/Money' }
+        dueDate: { type: string, format: date }
+        status: { $ref: '#/components/schemas/BillStatus' }
+        arrearsDays: { type: integer, minimum: 0 }
+        paymentPromise:
+          type: object
+          properties:
+            promisedDate: { type: string, format: date }
+            status: { $ref: '#/components/schemas/PaymentPromiseStatus' }
+        disputeStatus: { $ref: '#/components/schemas/ServiceDisputeStatus' }
+    PaymentMethod:
+      type: string
+      enum: [CASH, BANK_TRANSFER, WECHAT, ALIPAY, OTHER]
+      description: 线下收款方式（Assumption：枚举待项目负责人确认）
+    PaymentCreateRequest:
+      type: object
+      required: [amount, paidAt, method, allocations]
+      properties:
+        amount: { $ref: '#/components/schemas/Money' }
+        paidAt: { type: string, format: date-time }
+        method: { $ref: '#/components/schemas/PaymentMethod' }
+        reference: { type: string, maxLength: 128, description: 凭据标识 }
+        note: { type: string, maxLength: 500 }
+        allocations:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [billId, amount]
+            properties:
+              billId: { type: string, format: uuid }
+              amount: { $ref: '#/components/schemas/Money' }
+    PaymentResponse:
+      type: object
+      required: [id, amount, paidAt, method, allocations]
+      properties:
+        id: { type: string, format: uuid }
+        amount: { $ref: '#/components/schemas/Money' }
+        paidAt: { type: string, format: date-time }
+        method: { $ref: '#/components/schemas/PaymentMethod' }
+        reference: { type: string }
+        note: { type: string }
+        allocations:
+          type: array
+          items: { $ref: '#/components/schemas/PaymentAllocationSummary' }
+        version: { type: string }
+    PaymentAdjustmentCreateRequest:
+      type: object
+      required: [type, amount, reason]
+      properties:
+        type:
+          type: string
+          enum: [REVERSAL, CORRECTION]
+        amount: { $ref: '#/components/schemas/Money' }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    PaymentAdjustmentResponse:
+      type: object
+      required: [id, type, amount, reason, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        paymentId: { type: string, format: uuid }
+        type: { type: string, enum: [REVERSAL, CORRECTION] }
+        amount: { $ref: '#/components/schemas/Money' }
+        reason: { type: string }
+        createdAt: { type: string, format: date-time }
+    ArrearsItemResponse:
+      type: object
+      required: [billId, unitName, feeType, unpaidAmount, dueDate, arrearsDays]
+      properties:
+        billId: { type: string, format: uuid }
+        billNo: { type: string }
+        unitName: { type: string }
+        ownerName: { type: string }
+        feeType: { $ref: '#/components/schemas/FeeType' }
+        dueDate: { type: string, format: date }
+        unpaidAmount: { $ref: '#/components/schemas/Money' }
+        arrearsDays: { type: integer, minimum: 0 }
+        collectionStatus: { $ref: '#/components/schemas/CollectionTaskStatus' }
+        disputeStatus: { $ref: '#/components/schemas/ServiceDisputeStatus' }
+    ArrearsPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/ArrearsItemResponse' }
+    CollectionRateStats:
+      type: object
+      required: [periodStart, periodEnd, confirmedAmount, collectedAmount, rate, cashReceivedAmount]
+      properties:
+        periodStart: { type: string, format: date }
+        periodEnd: { type: string, format: date }
+        confirmedAmount: { $ref: '#/components/schemas/Money', description: 已确认应缴（取消账单不进分母） }
+        collectedAmount: { $ref: '#/components/schemas/Money', description: 累计实缴（部分缴费进分子） }
+        rate:
+          type: number
+          description: 账期收缴率 = collectedAmount / confirmedAmount（百分数，如 92.5）
+        cashReceivedAmount:
+          $ref: '#/components/schemas/Money'
+          description: 按实际收款日期统计的现金收款金额（独立口径，BR-026）
+        cancelledAmount: { $ref: '#/components/schemas/Money' }
+        notDueAmount: { $ref: '#/components/schemas/Money', description: 未到期账单，不参与计算 }
+    OwnerBillResponse:
+      type: object
+      required: [id, feeType, status, amount, paidAmount, unpaidAmount, dueDate]
+      properties:
+        id: { type: string, format: uuid }
+        feeType: { $ref: '#/components/schemas/FeeType' }
+        periodStart: { type: string, format: date }
+        periodEnd: { type: string, format: date }
+        amount: { $ref: '#/components/schemas/Money' }
+        paidAmount: { $ref: '#/components/schemas/Money' }
+        unpaidAmount: { $ref: '#/components/schemas/Money' }
+        dueDate: { type: string, format: date }
+        status: { $ref: '#/components/schemas/BillStatus' }
+    OwnerBillDetailResponse:
+      allOf:
+        - $ref: '#/components/schemas/OwnerBillResponse'
+        - type: object
+          properties:
+            basis: { type: string }
+            paymentMethod:
+              $ref: '#/components/schemas/PaymentMethod'
+              description: 仅主要缴费责任人可见（BR-023、AC-028），非责任人响应不包含
+            voucherReference:
+              type: string
+              description: 缴费凭据标识，仅主要缴费责任人可见
+            adjustmentNotes:
+              type: array
+              description: 更正备注，仅主要缴费责任人可见
+              items: { type: string }
+    OwnerBillPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/OwnerBillResponse' }
+    CollectionTaskStatus:
+      type: string
+      enum: [ACTIVE, PAUSED, COMPLETED, CANCELLED]
+    ReminderStatus:
+      type: string
+      enum: [PENDING, SENT, SKIPPED, FAILED, DRAFT_LETTER]
+      description: DRAFT_LETTER 为 DAY_30 催缴函草稿已生成待审批状态（FR-COL-009、AI Agent Spec §8.4）；审批通过发送后进入 SENT，人工跳过进入 SKIPPED。
+    ReminderRecord:
+      type: object
+      required: [id, sequence, scheduledDay, status]
+      properties:
+        id: { type: string, format: uuid }
+        sequence:
+          type: integer
+          minimum: 1
+          description: 节点序号（1/7/15/30）
+        scheduledDay:
+          type: integer
+          minimum: 1
+          description: 逾期第几天
+        templateId: { type: string }
+        content: { type: string }
+        sentAt: { type: string, format: date-time, nullable: true }
+        status: { $ref: '#/components/schemas/ReminderStatus' }
+        skipReason: { type: string, nullable: true }
+    CollectionTaskResponse:
+      type: object
+      required: [id, billId, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        billId: { type: string, format: uuid }
+        billNo: { type: string }
+        unitName: { type: string }
+        ownerName: { type: string }
+        status: { $ref: '#/components/schemas/CollectionTaskStatus' }
+        pausedReason: { type: string, nullable: true }
+        reminders:
+          type: array
+          items: { $ref: '#/components/schemas/ReminderRecord' }
+        nextActionAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        version: { type: string }
+    CollectionTaskPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/CollectionTaskResponse' }
+    ReminderSkipRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    PaymentPromiseStatus:
+      type: string
+      enum: [RECORDED, DUE, FULFILLED, BROKEN, CANCELLED]
+    PaymentPromiseResponse:
+      type: object
+      required: [id, promisedDate, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        billId: { type: string, format: uuid, nullable: true }
+        billNo: { type: string, nullable: true }
+        unitName: { type: string }
+        ownerName: { type: string }
+        promisedDate: { type: string, format: date }
+        amount: { $ref: '#/components/schemas/Money' }
+        sourceMessageId: { type: string, format: uuid, description: 原始消息（FR-COL-005） }
+        status: { $ref: '#/components/schemas/PaymentPromiseStatus' }
+        followUpTaskId: { type: string, format: uuid, nullable: true, description: 到期跟进任务 }
+        createdAt: { type: string, format: date-time }
+    PaymentPromisePage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/PaymentPromiseResponse' }
+    OwnerPaymentPromiseResponse:
+      type: object
+      required: [id, promisedDate, status]
+      properties:
+        id: { type: string, format: uuid }
+        billId: { type: string, format: uuid, nullable: true }
+        promisedDate: { type: string, format: date }
+        amount: { $ref: '#/components/schemas/Money' }
+        status: { $ref: '#/components/schemas/PaymentPromiseStatus' }
+        followUpTaskId: { type: string, format: uuid, nullable: true }
+    OwnerPaymentPromisePage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/OwnerPaymentPromiseResponse' }
+    ServiceDisputeStatus:
+      type: string
+      enum: [OPEN, SERVICE_RESOLVED, RECOVERY_PENDING, CLOSED]
+    ServiceDisputeResponse:
+      type: object
+      required: [id, unitId, reason, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        unitId: { type: string, format: uuid }
+        unitName: { type: string }
+        reason: { type: string }
+        status: { $ref: '#/components/schemas/ServiceDisputeStatus' }
+        sourceMessageId: { type: string, format: uuid, nullable: true }
+        relatedWorkOrderId: { type: string, format: uuid, nullable: true }
+        pausedAt: { type: string, format: date-time, nullable: true }
+        pausedBy: { type: string, nullable: true }
+        recoverySuggestion: { type: string, nullable: true }
+        recoverySuggestedAt: { type: string, format: date-time, nullable: true }
+        decision:
+          type: object
+          properties:
+            outcome:
+              type: string
+              enum: [APPROVED, REJECTED]
+            decidedBy: { type: string }
+            decidedAt: { type: string, format: date-time }
+        version: { type: string }
+    ServiceDisputePage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/ServiceDisputeResponse' }
+    RecoveryRequest:
+      type: object
+      required: [comment]
+      properties:
+        comment: { type: string, minLength: 1, maxLength: 500 }
+    ApprovalActionType:
+      type: string
+      enum: [WORK_ORDER_ASSIGNMENT, WORK_ORDER_PRIORITY_CHANGE, COLLECTION_RESUME, COLLECTION_LETTER_SEND]
+    ApprovalRequestStatus:
+      type: string
+      enum: [PENDING, APPROVED, REJECTED, RETURNED, WITHDRAWN, EXPIRED, INVALIDATED]
+    RiskLevel:
+      type: string
+      enum: [L1, L2, L3]
+    ApprovalRequestResponse:
+      type: object
+      required: [id, actionType, targetType, targetId, status, riskLevel, requesterId, reason, createdAt, expiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        actionType: { $ref: '#/components/schemas/ApprovalActionType' }
+        targetType: { type: string, description: 目标对象类型（workOrder/bill/collectionTask/serviceDispute） }
+        targetId: { type: string, format: uuid }
+        targetSummary: { type: string, description: 对象快照摘要（FLOW-007） }
+        targetVersion: { type: string, description: 快照版本（批准前重新校验） }
+        status: { $ref: '#/components/schemas/ApprovalRequestStatus' }
+        riskLevel: { $ref: '#/components/schemas/RiskLevel' }
+        requiresRole003:
+          type: boolean
+          description: 财务领域动作（COLLECTION_RESUME/COLLECTION_LETTER_SEND）仅 ROLE-003 可批准
+        requesterId: { type: string, format: uuid }
+        requesterName: { type: string }
+        reason: { type: string }
+        expectedSideEffects: { type: string, description: 预计副作用 }
+        comment: { type: string, nullable: true }
+        agentRunId: { type: string, format: uuid, nullable: true, description: 关联 Agent Run }
+        previousRequestId: { type: string, format: uuid, nullable: true, description: 退回后关联原请求 }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time, description: 24 小时过期（BLK-DOM-003） }
+        decidedById: { type: string, format: uuid, nullable: true }
+        decidedByName: { type: string, nullable: true }
+        decidedAt: { type: string, format: date-time, nullable: true }
+        version: { type: string }
+    ApprovalRequestPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/ApprovalRequestResponse' }
+    ApprovalDecisionRequest:
+      type: object
+      required: [comment]
+      properties:
+        comment: { type: string, maxLength: 1000 }
+    AgentControlScope:
+      type: string
+      enum: [AGENT, OWNER, CONVERSATION, COLLECTION]
+    AgentControlState:
+      type: string
+      enum: [ACTIVE, PAUSED]
+    AgentControlResponse:
+      type: object
+      required: [id, scopeType, scopeId, state, operatedBy, operatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        scopeType: { $ref: '#/components/schemas/AgentControlScope' }
+        scopeId: { type: string, format: uuid }
+        scopeName: { type: string }
+        state: { $ref: '#/components/schemas/AgentControlState' }
+        reason: { type: string }
+        operatedBy: { type: string }
+        operatedAt: { type: string, format: date-time }
+        version: { type: string }
+    AgentControlPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/AgentControlResponse' }
+    AgentControlActionRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    FailedTaskResponse:
+      type: object
+      required: [id, taskType, status, attempts, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        taskType: { type: string }
+        status: { $ref: '#/components/schemas/TaskState' }
+        attempts: { type: integer, minimum: 0 }
+        maxAttempts: { type: integer, minimum: 1 }
+        lastErrorCode: { type: string }
+        lastErrorMessage: { type: string }
+        retryable: { type: boolean }
+        correlationId: { type: string }
+        createdAt: { type: string, format: date-time }
+    FailedTaskPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/FailedTaskResponse' }
+    WorkItemType:
+      type: string
+      enum: [CONVERSATION, WORK_ORDER_INSPECTION, COLLECTION, APPROVAL, FAILED_TASK, L3_CASE, AGENT_RECOVERY]
+    WorkItemStatus:
+      type: string
+      enum: [PENDING, IN_PROGRESS, DONE, CANCELLED]
+    WorkItemResponse:
+      type: object
+      required: [id, type, status, objectId, summary, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/WorkItemType' }
+        status: { $ref: '#/components/schemas/WorkItemStatus' }
+        objectId: { type: string, format: uuid, description: 关联业务对象（对话/工单/审批/失败任务） }
+        summary: { type: string }
+        assignedToId: { type: string, format: uuid, nullable: true }
+        assignedToName: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        dueAt: { type: string, format: date-time, nullable: true }
+    WorkItemPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/WorkItemResponse' }
+    DashboardSummary:
+      type: object
+      required: [pendingWorkItems, pendingApprovals, arrearsSummary]
+      properties:
+        pendingWorkItems: { type: integer, minimum: 0 }
+        overdueWorkOrders: { type: integer, minimum: 0 }
+        pendingApprovals: { type: integer, minimum: 0 }
+        activeDisputes: { type: integer, minimum: 0 }
+        pausedAgents:
+          type: array
+          items:
+            type: object
+            properties:
+              scopeName: { type: string }
+              reason: { type: string }
+        arrearsSummary:
+          type: object
+          required: [count, amount]
+          properties:
+            count: { type: integer, minimum: 0 }
+            amount: { $ref: '#/components/schemas/Money' }
+    AuditEventResponse:
+      type: object
+      required: [id, occurredAt, actorType, action, objectType, objectId, result]
+      properties:
+        id: { type: string, format: uuid }
+        occurredAt: { type: string, format: date-time }
+        actorType:
+          type: string
+          enum: [STAFF, OWNER, AGENT, SYSTEM, WORKER]
+        actorId: { type: string, format: uuid }
+        actorName: { type: string }
+        action: { type: string }
+        riskLevel: { $ref: '#/components/schemas/RiskLevel' }
+        objectType: { type: string }
+        objectId: { type: string, format: uuid }
+        fromState: { type: string }
+        toState: { type: string }
+        result: { type: string, description: 成功/拒绝/失败/审批等结果 }
+        reason: { type: string }
+        correlationId: { type: string }
+    AuditEventPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/AuditEventResponse' }
+    TaskState:
+      type: string
+      enum: [PENDING, RUNNING, SUCCEEDED, RETRY_WAIT, FAILED, CANCELLED]
+    TaskResponse:
+      type: object
+      required: [id, type, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string, description: 任务类型（导入校验/提醒发送/审批过期/Agent Run 等） }
+        status: { $ref: '#/components/schemas/TaskState' }
+        attempts: { type: integer, minimum: 0 }
+        lastError: { type: string }
+        resultSummary: { type: string }
+        createdAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time, nullable: true }
+    AgentRunState:
+      type: string
+      enum: [QUEUED, RUNNING, WAITING_APPROVAL, WAITING_HUMAN, SUCCEEDED, FAILED, CANCELLED]
+    AgentRunCreateRequest:
+      type: object
+      required: [agentRunId, agentType, tenantId, communityId, payloadVersion, payload]
+      properties:
+        agentRunId: { type: string, format: uuid, description: 稳定幂等标识，重复提交返回同一 Run }
+        agentType:
+          type: string
+          enum: [CUSTOMER_SERVICE, WORK_ORDER, COLLECTION, ORCHESTRATOR]
+        tenantId: { type: string, format: uuid }
+        communityId: { type: string, format: uuid }
+        payloadVersion: { type: string }
+        payload:
+          type: object
+          description: 版本化 Run 载荷（关联对象、消息引用、业务上下文）
+        correlationId: { type: string }
+    AgentRunResponse:
+      type: object
+      required: [id, agentType, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        agentRunId: { type: string, format: uuid }
+        agentType:
+          type: string
+          enum: [CUSTOMER_SERVICE, WORK_ORDER, COLLECTION, ORCHESTRATOR]
+        status: { $ref: '#/components/schemas/AgentRunState' }
+        waitingFor: { type: string, description: 等待审批/等待人工说明 }
+        currentSubgraph: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    AgentRunPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/AgentRunResponse' }
+    AgentRunResumeRequest:
+      type: object
+      required: [approvedRequestId, actionType, targetId, targetVersion]
+      properties:
+        approvedRequestId: { type: string, format: uuid }
+        actionType: { $ref: '#/components/schemas/ApprovalActionType' }
+        targetId: { type: string, format: uuid }
+        targetVersion: { type: string }
+    AgentContextQueryRequest:
+      type: object
+      required: [tenantId, communityId]
+      properties:
+        tenantId: { type: string, format: uuid }
+        communityId: { type: string, format: uuid }
+        conversationId: { type: string, format: uuid }
+        ownerAccountId: { type: string, format: uuid }
+        unitId: { type: string, format: uuid }
+        workOrderId: { type: string, format: uuid }
+    AgentContextResponse:
+      type: object
+      properties:
+        conversation:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            status: { $ref: '#/components/schemas/ConversationStatus' }
+            controlState: { $ref: '#/components/schemas/ConversationControlState' }
+        owner:
+          type: object
+          description: 最小必要业主信息（脱敏）
+          properties:
+            name: { type: string }
+            units:
+              type: array
+              items: { type: string }
+        bills:
+          type: array
+          description: 客服账单摘要（FR-CS-010）
+          items: { $ref: '#/components/schemas/CustomerServiceBillSummary' }
+        workOrders:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string, format: uuid }
+              status: { $ref: '#/components/schemas/WorkOrderStatus' }
+              category: { type: string }
+              description: { type: string }
+              riskLevel: { $ref: '#/components/schemas/WorkOrderRisk' }
+        disputes:
+          type: array
+          items: { $ref: '#/components/schemas/ServiceDisputeResponse' }
+    KnowledgeSearchRequest:
+      type: object
+      required: [query]
+      properties:
+        query: { type: string, minLength: 1, maxLength: 500 }
+        limit: { type: integer, minimum: 1, maximum: 10, default: 5 }
+    KnowledgeSearchResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [articleId, title, snippet]
+            properties:
+              articleId: { type: string, format: uuid }
+              title: { type: string }
+              snippet: { type: string }
+              score: { type: number }
+    AgentReplyRequest:
+      type: object
+      required: [conversationId, content]
+      properties:
+        conversationId: { type: string, format: uuid }
+        content: { type: string, minLength: 1, maxLength: 4000 }
+        kind:
+          type: string
+          enum: [ANSWER, CLARIFY]
+          description: ANSWER 回答 / CLARIFY 追问缺失信息（FR-CS-004）
+        followUpQuestions:
+          type: array
+          description: 追问问题列表
+          items: { type: string }
+        sources:
+          type: array
+          description: 引用依据（知识条目或业务查询结果，FR-CS-005）
+          items: { type: string }
+    AgentWorkOrderCreateRequest:
+      type: object
+      required: [unitId, description, contactPhone]
+      properties:
+        unitId: { type: string, format: uuid }
+        category: { type: string, maxLength: 64 }
+        description: { type: string, minLength: 1, maxLength: 2000 }
+        contactPhone: { type: string, pattern: '^1[3-9]\d{9}$' }
+        conversationId: { type: string, format: uuid }
+        messageId: { type: string, format: uuid }
+    AgentAutoAssignRequest:
+      type: object
+      required: [workOrderId, repairerId, reason]
+      properties:
+        workOrderId: { type: string, format: uuid }
+        repairerId: { type: string, format: uuid }
+        reason: { type: string, minLength: 1, maxLength: 500, description: 分类、风险与推荐理由（FR-WO-003） }
+    AgentPauseDisputeRequest:
+      type: object
+      required: [unitId, reason]
+      properties:
+        unitId: { type: string, format: uuid }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        sourceMessageId: { type: string, format: uuid }
+        relatedWorkOrderId: { type: string, format: uuid }
+    AgentSendReminderRequest:
+      type: object
+      required: [collectionTaskId, scheduledDay]
+      properties:
+        collectionTaskId: { type: string, format: uuid }
+        scheduledDay: { type: integer, enum: [1, 7, 15], description: 逾期节点（30 天为催缴函，走审批） }
+        templateId: { type: string }
+    AgentRecordPromiseRequest:
+      type: object
+      required: [promisedDate]
+      properties:
+        conversationId: { type: string, format: uuid }
+        messageId: { type: string, format: uuid }
+        unitId: { type: string, format: uuid }
+        billId: { type: string, format: uuid }
+        promisedDate: { type: string, format: date }
+        amount: { $ref: '#/components/schemas/Money' }
+    AgentSuggestRecoveryRequest:
+      type: object
+      required: [disputeId, message]
+      properties:
+        disputeId: { type: string, format: uuid }
+        message: { type: string, minLength: 1, maxLength: 500 }
+    AgentRequestApprovalRequest:
+      type: object
+      required: [actionType, targetType, targetId, reason]
+      properties:
+        actionType: { $ref: '#/components/schemas/ApprovalActionType' }
+        targetType: { type: string }
+        targetId: { type: string, format: uuid }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+        expectedSideEffects: { type: string, maxLength: 1000 }
+        payload:
+          type: object
+          description: |
+            动作载荷（审批通过后重新校验当前状态与版本再执行）。COLLECTION_LETTER_SEND 时必含
+            collectionTaskId 与 reminderId（引用该任务 DAY_30 的 DRAFT_LETTER 催缴函草稿，FR-COL-009）；
+            批准后 Java 校验草稿版本后发送并标记 SENT（AI Agent Spec §8.4，已确认 2026-08-07）。
+    AgentCreateWorkItemRequest:
+      type: object
+      required: [type, summary]
+      properties:
+        type: { $ref: '#/components/schemas/WorkItemType' }
+        objectId: { type: string, format: uuid }
+        summary: { type: string, minLength: 1, maxLength: 2000 }
+        attachmentIds:
+          type: array
+          items: { type: string, format: uuid }
+    ToolOutcome:
+      type: string
+      enum: [EXECUTED, PENDING_APPROVAL, WORK_ITEM_CREATED, REJECTED, NEEDS_HUMAN, FAILED]
+    ToolResult:
+      type: object
+      required: [requestId, outcome]
+      properties:
+        requestId: { type: string, format: uuid }
+        outcome: { $ref: '#/components/schemas/ToolOutcome' }
+        result:
+          type: object
+          description: 执行结果（对象 ID、状态等）
+        approvalRequestId: { type: string, format: uuid, nullable: true }
+        workItemId: { type: string, format: uuid, nullable: true }
+        error:
+          type: object
+          properties:
+            code: { type: string }
+            message: { type: string }
+x-assumptions:
+  - 编号: API-ASM-001
+    内容: 消息来源渠道枚举（OWNER_WEB/PHONE/WECHAT/OFFLINE/OTHER）与线下收款方式枚举
+      （CASH/BANK_TRANSFER/WECHAT/ALIPAY/OTHER）为展示级假设，不改变业务含义。
+      已确认（2026-08-07 独立 Review）。
+    依据: FR-CS-002 要求补录标明来源、FR-BILL-008 要求记录缴费方式，但枚举项未在 PRD/Domain Model 定义。
+  - 编号: API-ASM-002
+    内容: 账单预览结果 previewId 有效期 30 分钟。已确认（2026-08-07 独立 Review）。
+    依据: 预览必须防止异常项确认，但保留期未定义；30 分钟为保守假设，过期后需重新预览。
+  - 编号: API-ASM-003
+    内容: 列表分页采用 offset/limit 稳定分页，排序字段由服务端白名单控制。已确认（2026-08-07 独立 Review）。
+    依据: System Design 允许"游标或稳定分页"二选一；offset/limit 与前端表格交互更直接。
+  - 编号: API-ASM-004
+    内容: 派单端点 /work-orders/{id}/assignments 为统一入口，由服务端按 FR-WO-005/FR-WO-006 风险门禁
+      判定直接执行（L1）或创建审批/人工任务（L2/L3），不在契约层暴露分叉动作。
+      已确认（2026-08-07 独立 Review）。
+    依据: 风险判定是服务端责任（System Design 工具执行管线），契约只描述结果形态。
+  - 编号: API-ASM-005
+    内容: 客服/经理人工派单的普通场景也复用同一派单端点，由服务端判定是否命中审批条件。
+      已确认（2026-08-07 独立 Review）。
+    依据: Domain Model 允许"有权限人工/获批 L2 派单"，具体等级由服务端门禁执行，不降低 FR-WO-006 边界。
+x-blocking: []
+x-resolved:
+  - 编号: BLK-API-001
+    内容: 本契约 Draft 需要项目负责人 Review 确认后转为 Active。
+    解决: opencode 受李彬委托代曾旭辉完成独立 Review（2026-08-07），逐项校准 PRD、Domain Model、
+      System Design、Agent Spec、ADR-002/003/013，确认权限、状态机、幂等、serviceAuth 全部一致，
+      展示级假设 API-ASM-001~005 已确认，未发现新增 Blocking。
+  - 编号: BLK-API-002
+    内容: 内部服务间认证方案未冻结，仅以 bearer serviceAuth 占位。
+    解决: 项目负责人确认 HMAC-SHA256 方案（2026-08-07），已冻结在 securitySchemes.serviceAuth 描述与
+      ADR-013、AI Agent Spec §16.1。
+  - 编号: BLK-API-003
+    内容: 催缴函（COLLECTION_LETTER_SEND）草稿资源形态未完全展开。
+    解决: 项目负责人确认催缴函草稿承载于 CollectionTask DAY_30 提醒记录（ReminderStatus=DRAFT_LETTER），
+      审批载荷必含 collectionTaskId 与 reminderId（2026-08-07），已冻结在 AgentRequestApprovalRequest.payload
+      与 AI Agent Spec §8.4。
+x-revisions:
+  - 版本: 0.1.0
+    日期: 2026-08-07
+    内容: 创建契约 Draft：123 个路径、140 个操作，73 个 FR 全部显式引用，OpenAPI 3.1 校验通过。
+  - 版本: 0.2.0
+    日期: 2026-08-07
+    内容: 项目负责人确认四项方案：serviceAuth 冻结 HMAC 服务间认证（ADR-013）；催缴函审批载荷冻结
+      collectionTaskId/reminderId 引用 DRAFT_LETTER 草稿；关闭 BLK-API-002/003（登记 x-resolved）。
+  - 版本: 1.0.0
+    日期: 2026-08-07
+    内容: opencode 受李彬委托代曾旭辉完成独立 Review，逐项校准 Active PRD、Domain Model、System
+      Design、Agent Spec、ADR-002/003/013；确认权限（x-roles）、状态机引用、幂等、serviceAuth
+      与 §16.1 一致；确认展示级假设 API-ASM-001~005；关闭 BLK-API-001，转为 Active。

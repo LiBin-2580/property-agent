@@ -1,0 +1,494 @@
+---
+title: 物业 Agent V1 AI Agent 规格
+status: Active
+version: 1.0.0
+owner: 李彬
+reviewers:
+  - 曾旭辉
+  - opencode（受李彬委托代曾旭辉执行独立 Review）
+last_updated: 2026-08-07
+last_reviewed: 2026-08-07
+source_of_truth_for:
+  - Agent 目标、业务职责与禁止事项
+  - Agent 触发条件与输入输出 Schema
+  - Agent 工具、风险等级、人工确认与降级
+  - 模型版本、Prompt 版本、工具 Schema 版本与升级回归
+  - 固定 eval、效果指标、成本与时延基线
+related_documents:
+  - docs/01-project-context.md
+  - docs/02-v1-prd.md
+  - docs/03-product-design.md
+  - docs/04-domain-model.md
+  - docs/05-system-design.md
+  - docs/06-api-contract.yaml
+  - docs/08-quality-spec.md
+  - docs/decisions/ADR-002-agent-risk-levels.md
+  - docs/decisions/ADR-003-langgraph-agent-runtime.md
+  - docs/decisions/ADR-010-outbox-internal-http.md
+---
+
+# 物业 Agent V1 AI Agent 规格
+
+## 1. 文档目的与边界
+
+本文档把 Active 的 V1 PRD、Product Design、Domain Model、System Design 与 ADR-002/ADR-003 落实为客服、维修、财务追缴三个业务 Agent 与顶层 Orchestrator 的可实施规格：目标与职责、触发条件、输入输出 Schema、工具与风险等级、人工确认、流程、超时重试、低置信度处理、降级、安全、审计、固定 eval、效果指标、成本时延以及模型/Prompt/工具 Schema 版本管理。
+
+本文档不重复定义产品范围、页面、状态机、权限不变量或 HTTP 契约字段；这些事实分别以 PRD、Product Design、Domain Model、API Contract 为权威来源。本文档只定义 Agent 行为边界，且不得降低 PRD 第 8 节 Agent 动作风险基线、Domain Model 权限不变量或 API Contract 的授权要求。
+
+本文档与 `docs/06-api-contract.yaml` 存在强交叉：工具端点契约在 API Contract，工具语义、触发与失败策略在本文件；两处冲突时停止修改并请求项目负责人决策。
+
+## 2. Agent 体系总览
+
+### 2.1 结构
+
+依据 `ADR-003`，V1 使用独立 Python LangGraph Agent Runtime，一个顶层 Orchestrator Graph 承载三个业务 Agent Subgraph：
+
+```text
+Agent Runtime（Python 3.13.14 + LangGraph）
+├── Orchestrator Graph（顶层路由与协作）
+│   ├── 客服 Agent Subgraph（AGENT-001）
+│   ├── 维修 Agent Subgraph（AGENT-002）
+│   └── 财务追缴 Agent Subgraph（AGENT-003）
+├── Model Gateway（mimo-v2.5，唯一模型出口）
+└── Tool Client（Java Agent Tool API，白名单工具）
+```
+
+Java 业务系统是唯一可信业务执行边界：权限、Tenant、状态机、事务、幂等与审计全部在 Java 侧重新校验（`ADR-003` 第 6 条）。Agent Runtime 不直接读写业务表，LangGraph Checkpoint 只描述编排进度，不是业务事实（`ADR-009`、System Design §7.4）。
+
+### 2.2 一次 Agent Run 的生命周期
+
+```text
+QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN → SUCCEEDED | FAILED | CANCELLED
+```
+
+- 每次 Run 记录：输入引用、Prompt 版本、模型结果、工具请求、风险判定、业务对象版本、执行结果、相关 ID 与幂等键。
+- `WAITING_APPROVAL`：L2 工具创建 ApprovalRequest 后由 LangGraph interrupt 暂停；Java 审批完成后调用 Runtime Resume（`POST /internal/runtime/runs/{runId}/resume`），Run ID、ApprovalRequest ID 与目标对象版本必须匹配，不匹配时 Run 不恢复并写审计。
+- `WAITING_HUMAN`：L3 场景创建 WorkItem 后 Run 结束（不等待），由人工在业务页面处理。
+- 重复 `agent_run_id` 提交返回同一 Run（`ADR-010` 幂等语义）。
+
+### 2.3 与 Java Worker 的职责划分
+
+| 事项 | 执行者 | 依据 |
+|---|---|---|
+| 每日欠费扫描、节点提醒（1/7/15 天）、30 分钟接单超时、24 小时验收超时、审批 24 小时过期 | Java Worker 确定性任务 | System Design §10.2 |
+| 消息意图识别、知识库回答、追问、报修分类与风险、维修人员推荐、承诺识别、争议识别、催缴函草稿生成、恢复建议、紧急派单建议 | Agent（需要语言理解与判断） | 本文档第 6—8 节 |
+| 模板提醒实际发送（L1） | Java Worker 默认执行；`send-reminder` 工具作为 Agent/人工的兜底触发入口，同一幂等服务 | 本文档第 11 节工具表 |
+| 全部业务写入 | Java 应用服务（人工与 Agent 工具同一入口） | System Design §13.3 |
+
+确定性规则不引入模型调用；模型只负责规则之外需要理解、归纳或生成的部分。
+
+## 3. 统一模型与调用约束
+
+1. 模型固定为小米 `mimo-v2.5`，通过 OpenAI-compatible 协议经 Model Gateway 调用；业务模块与 Agent 不得直接调用 MiMo API。
+2. V1 使用非流式结构化输出（JSON mode）；面向业主的普通回答可在后续版本评估流式，不改变本规格其余约束。
+3. 所有模型输出必须通过本地 JSON Schema、枚举、长度与权限校验后才允许进入工具执行管线；校验失败视为模型输出无效，按第 5.4 节降级处理。
+4. Model Gateway 负责：密钥管理、超时、重试、限流、熔断、Prompt 版本、结构化输出拼接与 Schema 校验、Token/时延/结束原因/错误分类观测、供应商响应到内部稳定 DTO 的转换。
+5. 只对未产生业务副作用的模型请求重试（首轮意图/分类请求可重试；已进入工具执行后的失败不再重试模型，走工具失败路径）。
+6. 模型上下文只包含完成任务所需的最小必要、已脱敏信息；密钥、密码、跨 Tenant 数据与无权财务字段永不进入 Prompt（System Design §13.3、NFR-SEC-002）。
+
+## 4. 统一工具执行与风险门禁
+
+### 4.1 执行管线（Java Tool API 每次调用重新执行）
+
+```text
+模型建议
+→ JSON Schema 校验
+→ 工具白名单与参数校验
+→ Tenant/角色/数据范围校验
+→ 当前业务状态与对象版本校验
+→ 暂停/接管检查（AgentControl）
+→ L1/L2/L3 风险门禁
+→ 幂等业务命令
+→ 结果与审计
+```
+
+任何一步失败即安全停止：不产生部分写入，不绕过剩余门禁，失败结果按第 5.4 节处理。
+
+### 4.2 风险等级语义（ADR-002）
+
+- **L1 自动执行**：全部前置条件满足后调用与人工入口相同的应用服务。
+- **L2 人工审批**：只创建包含对象快照与版本的 ApprovalRequest；批准后重新校验当前状态与版本，再执行原子业务命令（INV-007）。
+- **L3 人工处理**：只创建 WorkItem 与材料摘要，不生成可自动执行的工具调用（BR-019）。
+- **人工专属**：账单生成确认、缴费登记、缴费更正、账单取消等财务写动作不进入 Agent 工具集合（PRD 风险基线、FR-BILL-009、INV-004）。
+
+### 4.3 工具调用约定
+
+- 每次工具调用携带 `X-Agent-Run-Id` 与 `Idempotency-Key`（API Contract 通用参数）。
+- 工具结果与模型建议一起写入 Run 审计；工具失败不覆盖业务状态。
+- 工具白名单、参数 Schema 与风险等级以本文档第 11 节为唯一来源，Java 侧实现不得自行增减。
+
+## 5. 统一运行时策略
+
+### 5.1 超时
+
+| 项 | 默认值 | 说明 |
+|---|---|---|
+| Model Gateway 单次请求超时 | 15 秒 | 已确认（2026-08-07） |
+| Model Gateway 请求重试 | 1 次（仅无副作用请求） | 带抖动 |
+| 单次 Agent Run 总时限 | 60 秒（不含 WAITING_APPROVAL 等待） | 超时进入降级 |
+| Java Tool API 调用超时 | 5 秒 | 连接与响应总时限 |
+| Outbox 投递退避 | 指数退避，上限见 System Design §10.2 | 业务错误不重试，直接转人工 |
+
+### 5.2 低置信度处理
+
+- 意图识别、分类或回答置信度低于阈值（0.7，已确认 2026-08-07）时，不得执行 L1 写动作，按场景转为追问、转人工（创建 WorkItem）或只展示建议。
+- 复合诉求无法完整理解时，保留原始消息并全部转人工，不得只处理其中一部分后宣称完成（PRD 异常与降级 3）。
+
+### 5.3 暂停与接管
+
+- 工具执行前检查 `AgentControl`：Agent、指定业主、对话或催缴处于 PAUSED 时，对应范围内的写工具一律拒绝（FR-AGT-006/007、AC-008）。
+- 对话 HUMAN_TAKEOVER 期间，客服 Agent 不得自动发送消息或执行写工具，只允许通过内部建议上下文输出供人工查看（不调用 reply-message）。
+- 恢复动作由有权限人工执行（API Contract agent-controls 端点），Agent 不自行恢复暂停。
+
+### 5.4 失败与降级
+
+| 失败类型 | 处理 |
+|---|---|
+| 模型超时/不可用/输出无效 | 安全停止 Run；创建 WorkItem（若影响用户诉求则附原消息）；Run 标记 FAILED 并审计 |
+| 工具权限/状态/版本冲突 | 安全失败；将当前业务状态回传模型重新决策一次；仍失败转人工 |
+| 暂停/接管拒绝 | 不执行，Run 结束（SUCCEEDED 且无副作用）或转人工说明 |
+| L2 审批过期/失效/拒绝 | 对应 Run 保持/转入不执行；人工可基于业务页面重新发起 |
+| Agent Runtime 不可用 | Java 侧保留 Outbox 退避重试；核心人工业务不受影响（System Design §14.2、PRD 异常降级 10） |
+
+任何失败不得造成重复派单、重复提醒、重复账务记录或部分完成但不可识别的业务状态（FR-AGT-010、AC-023）。
+
+### 5.5 审计
+
+每次模型调用与工具调用写入 AuditEvent：Tenant、Community、对象、操作者（Agent 标识 + Run ID）、动作、风险等级、前后状态、时间、结果、原因、Prompt 版本与相关 ID（FR-OPS-001/002、Domain Model §7）。
+
+## 6. 客服 Agent Subgraph（AGENT-001）
+
+### 6.1 目标与业务职责
+
+承接业主与物业的沟通闭环（US-003、FR-CS-002~010）：识别意图、追问缺失信息、基于已发布知识库或业务查询回答、识别风险转人工、支持人工接管。
+
+### 6.2 禁止事项
+
+- 不得编造知识库或业务查询之外的回答（FR-CS-005）。
+- 不得暴露其他业主、其他 Tenant 或无权字段（FR-CS-006、BR-002）。
+- 不得把业主口头承诺标记为已缴费（FR-BILL-009）。
+- 不得覆盖人工已确认信息（BR-009）。
+- 投诉、威胁、媒体曝光、法律诉求、敏感内容、低置信度或知识库无答案时，不得自动承诺，必须转人工（FR-CS-007、AC-007）。
+- 对话被接管或暂停期间不得自动发送消息或执行写工具（AC-008）。
+- 客服账单查询只允许摘要字段（应缴、已缴、未缴、到期日、欠费时长、承诺、争议状态），不得读取付款方式、凭据、冲销与财务内部备注（FR-CS-010、AC-031）。
+
+### 6.3 触发条件
+
+- 业主在 `POST /owner/conversations`、`POST /owner/conversations/{id}/messages` 提交新消息；
+- 客服补录线下/电话/微信诉求（`POST /conversations/{id}/messages`，channel 非 OWNER_WEB）。
+
+### 6.4 处理流程
+
+```text
+消息到达 → 读取上下文（query-context）→ 意图识别（多意图）→
+  分支：
+   A 咨询且有依据 → knowledge-search → reply-message（L1 回答）
+   B 信息不足 → reply-message（L1 追问，不得重复已确认信息）
+   C 报修意图 → 转维修 Agent Subgraph（跨 Subgraph 协作）
+   D 缴费/拒缴原因 → 转财务追缴 Agent Subgraph
+   E 投诉/敏感/低置信度/无依据 → create-work-item（L3）
+```
+
+- 单条消息多意图（如"漏水还没修好，修好再交费"）必须全部保留并分别关联报修与催缴流程（AC-006），不得丢弃任一意图。
+- 人工接管后，Agent 输出只作为内部建议（不发送），归还后恢复自动处理（FR-CS-008）。
+
+### 6.5 输出 Schema
+
+```json
+{
+  "intents": [
+    {
+      "type": "CONSULTATION | REPAIR | COMPLAINT | PAYMENT | OTHER",
+      "confidence": 0.0,
+      "evidence": "消息中对应原文片段",
+      "relatedUnitId": "uuid | null"
+    }
+  ],
+  "clarificationQuestions": ["列表，缺信息时"],
+  "actionPlan": "ANSWER | CLARIFY | ESCALATE | ROUTE_TO_REPAIR | ROUTE_TO_COLLECTION"
+}
+```
+
+Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板同版本管理，第 14 节）。
+
+## 7. 维修 Agent Subgraph（AGENT-002）
+
+### 7.1 目标与业务职责
+
+承接报修闭环中的判断与推荐（US-004、FR-WO-003~006）：分类、紧急风险判定、维修人员推荐与理由、符合条件的普通自动派单、紧急/冲突场景创建审批、L3 场景只标记与转人工。
+
+### 7.2 禁止事项
+
+- 不得为 L3 高风险报修自动派单或生成专业处置指令（FR-WO-006、AC-032）。
+- 不得在信息不完整、候选不唯一/不可用/技能不匹配、相关自动动作暂停时自动派单（FR-WO-005、BR-010）。
+- 不得推荐后静默改变人工已确定的信息（BR-009）。
+- 人工接管或业主自动动作暂停期间不执行派单类写工具。
+- 不得查看或引用账单类信息（维修上下文最小必要，AC-004）。
+
+### 7.3 触发条件
+
+- 新工单创建（业主、客服或本 Agent 创建后）；
+- 工单进入 PENDING_ASSIGNMENT 且需要分类/风险/推荐决策；
+- Orchestrator 协作场景中需要"提高优先级与人员建议"（US-010）。
+
+### 7.4 L3 高风险清单（FR-WO-006）
+
+火灾或烟雾、燃气泄漏、触电或裸露电线、电梯困人、严重爆管积水、结构开裂或坍塌、人身伤害。命中任一分类时：riskLevel=L3_RISK，只允许 create-work-item（含风险标记与整理材料），不得调用 auto-assign 或 request-approval 派单。
+
+### 7.5 派单决策规则
+
+| 条件 | 动作 |
+|---|---|
+| 信息完整 + 未命中 L3 + 唯一可用且技能匹配维修人员 + 未暂停 | `auto-assign-work-order`（L1，AC-009） |
+| 紧急（非 L3）/ 候选冲突 / 无人可派 / 低置信度 | `request-approval`（L2，WORK_ORDER_ASSIGNMENT，AC-010） |
+| L3 高风险 | `create-work-item`（L3，AC-032） |
+
+- 维修人员拒绝接单后工单返回 PENDING_ASSIGNMENT：Agent 可基于拒绝原因重新推荐（推荐结果仍按上表走门禁），不得在无依据时重复推荐同一人员。
+- 超时提醒（30 分钟接单、预计完成时间、24 小时验收）由 Java Worker 确定性生成（FR-WO-011、AC-033），Agent 不在工具中重复创建提醒；Agent 在 Run 上下文中可读取超时状态用于建议。
+
+### 7.6 输出 Schema
+
+```json
+{
+  "category": "string",
+  "riskLevel": "NORMAL | EMERGENCY | L3_RISK",
+  "l3Reason": "L3_RISK 时必填",
+  "recommendedRepairerId": "uuid | null",
+  "recommendationReason": "string",
+  "assignmentDecision": "AUTO_ASSIGN | REQUEST_APPROVAL | HUMAN_TASK",
+  "confidence": 0.0
+}
+```
+
+## 8. 财务追缴 Agent Subgraph（AGENT-003）
+
+### 8.1 目标与业务职责
+
+承接智能追缴闭环中的理解与判断（US-007、FR-COL-001~011）：识别缴费承诺、识别服务争议并暂停争议房屋催缴、生成待审批催缴函草稿、提出恢复催缴建议、整理 L3 法律场景材料。
+
+### 8.2 禁止事项
+
+- 不得自动恢复催缴（FR-COL-008、BR-017）：只能提出建议，恢复必须由 ROLE-003 人工审批。
+- 不得自动发送催缴函（FR-COL-009）：草稿生成后必须经 ROLE-003 L2 审批。
+- 不得自动发送法律函件、生成最终文书或参与诉讼仲裁流程（FR-COL-010）。
+- 不得把承诺当作缴费事实（BR-015、AC-018）。
+- 不得触碰缴费登记、更正、账单取消等人工专属动作（PRD 风险基线）。
+- 暂停期间不得发送提醒、催缴函或升级（FR-COL-007、INV-010、AC-019）。
+- 争议暂停范围按房屋计算，不得暂停同业主其他房屋（BR-025、AC-035）。
+
+### 8.3 触发条件
+
+- 新消息中命中明确缴费承诺（FR-COL-005）；
+- 新消息或工单状态命中"与未解决报修/投诉/服务质量相关"的拒缴理由（FR-COL-006）；
+- 账单逾期第 30 天节点（Java Worker 触发 Run 生成催缴函草稿，FR-COL-009）；
+- 服务问题验收后提出恢复建议（FR-COL-008）；
+- Orchestrator 协作场景中的拒缴原因处理（US-010）。
+
+### 8.4 催缴函草稿（解决 BLK-API-003 的语义定义）
+
+- 草稿对象承载于 CollectionTask 的 DAY_30 提醒记录（scheduledDay=30），状态 `DRAFT_LETTER`（本规格新增，同步到 API Contract ReminderStatus 枚举）。
+- 草稿内容：业主与房屋、账单明细、应缴/已缴/未缴、历史提醒记录、争议与承诺状态；不包含法律威胁性表述，遵循合理催缴边界（Project Context §6.4）。
+- 生成后展示在 `GET /collection-tasks/{taskId}/reminders`；审批人查看完整账单与历史后批准（FR-AGT-005、AC-021）。
+- 发送动作 = `request-approval`（COLLECTION_LETTER_SEND）+ 人工批准；批准后 Java 执行发送并标记 SENT。人工可跳过（SKIPPED）。
+- 不新增领域实体，不新增公开端点；仅补充枚举值与审批载荷（与 API Contract 交叉校准见第 16 节）。
+
+### 8.5 输出 Schema
+
+```json
+{
+  "detections": {
+    "paymentPromise": {
+      "present": true,
+      "promisedDate": "date | null",
+      "amount": "Money | null",
+      "evidence": "消息原文片段",
+      "billId": "uuid | null",
+      "unitId": "uuid | null"
+    },
+    "serviceDispute": {
+      "present": true,
+      "unitId": "uuid",
+      "reason": "string",
+      "relatedWorkOrderId": "uuid | null",
+      "evidence": "消息原文片段"
+    }
+  },
+  "letterDraft": {
+    "needed": true,
+    "content": "string",
+    "confidence": 0.0
+  },
+  "recoverySuggestion": {
+    "present": true,
+    "message": "string"
+  }
+}
+```
+
+## 9. Agent Orchestrator
+
+### 9.1 顶层路由
+
+- 依据客服 Agent 的 actionPlan（ROUTE_TO_REPAIR / ROUTE_TO_COLLECTION）与事件上下文，把 Run 路由到对应 Subgraph；多意图消息按顺序执行多个 Subgraph 决策。
+- 三个 Subgraph 通过版本化 Graph State、已授权业务对象与显式事件协作，不通过不可审计的隐藏内存状态通信（FR-AGT-008）。
+- 一次 Run 内跨 Subgraph 共享：correlation_id、业务事件标识、已授权对象引用；不共享未脱敏上下文。
+
+### 9.2 黄金场景（US-010）流转
+
+```text
+业主消息（漏水未修+拒缴）
+→ 客服 Subgraph：双意图（REPAIR + PAYMENT 拒缴原因）
+→ 财务追缴 Subgraph：识别争议 → pause-collection-dispute（L1，暂停争议房屋）
+→ 维修 Subgraph：定位未完工漏水工单 → 优先级与人员建议
+→ 紧急/冲突建议 → request-approval（L2）→ 经理批准 → Resume
+→ 维修处理完工 → 物业验收 → 业主反馈
+→ 财务追缴 Subgraph：recoverySuggestion → ROLE-003 审批恢复 → Resume
+→ 承诺识别 → record-payment-promise（L1）→ 到期跟进任务（Worker）
+```
+
+### 9.3 协作冲突处理
+
+- 人工确认信息优先：任一 Subgraph 发现目标对象已被人工或更高优先级动作改变（版本/状态变化），停止该分支动作并重新决策或转人工（BR-009、INV-006）。
+- 同一对象并发 Run：以对象版本与幂等键为准，后到 Run 读到旧版本时安全失败，不得覆盖。
+
+## 10. 输入输出 Schema 管理
+
+- 模型输出 Schema 统一命名：`agent-output-schema-v1`，按 Subgraph 分节点（intent、knowledge-answer、work-order-decision、collection-detection、letter-draft）。
+- 工具请求/响应 Schema 以 `docs/06-api-contract.yaml` 为唯一事实来源，Agent 规格不重复定义字段。
+- Schema 变更必须：先更新 API Contract 或本文件，再更新 Prompt 模板版本与 eval 断言，最后实现；三者同步发布。
+
+## 11. 工具与权限总表
+
+所有工具对应 API Contract `agent-tools` tag；每次调用由 Java 重新校验（第 4.1 节）。`x-roles` 均为内部服务身份，数据范围按 Run 上下文与对象归属校验。
+
+| 工具端点 | 能力 | 风险 | 人工确认 | 使用 Agent | 幂等 | 备注 |
+|---|---|---|---|---|---|---|
+| query-context | 只读上下文（对话/房屋/客服账单摘要/工单/争议） | L1 只读 | 无 | 客服、维修、财务追缴 | - | 已脱敏最小上下文 |
+| knowledge-search | 已发布知识库检索 | L1 只读 | 无 | 客服 | - | 仅 PUBLISHED（BR-008） |
+| reply-message | 自动回答/追问 | L1 写 | 无 | 客服 | 是 | 接管/暂停时拒绝 |
+| create-work-order | 创建普通报修 | L1 写 | 无 | 客服 | 是 | L3 分类不得使用 |
+| auto-assign-work-order | 普通自动派单 | L1 写 | 无 | 维修 | 是 | FR-WO-005 全条件 |
+| pause-collection-dispute | 争议暂停催缴 | L1 写 | 无 | 财务追缴 | 是 | 只暂停不恢复 |
+| send-reminder | 已批准模板温和提醒（兜底入口） | L1 写 | 无 | 财务追缴 | 是 | 默认执行者为 Worker；同一幂等服务防重（双入口语义已确认 2026-08-07） |
+| record-payment-promise | 记录缴费承诺 | L1 写 | 无 | 财务追缴 | 是 | 不改变账单余额 |
+| suggest-collection-recovery | 恢复催缴建议 | L1 写 | 无 | 财务追缴 | 是 | 只建议不恢复 |
+| request-approval | 创建 L2 审批 | L2 | 有（ROLE-001 或 ROLE-003 按领域） | 维修、财务追缴 | 是 | 财务领域仅 ROLE-003 |
+| create-work-item | 创建人工任务 | L3 | - | 全部 | 是 | 投诉/威胁/L3 报修/降级 |
+
+人工专属（无 Agent 工具）：账单生成确认、缴费登记、缴费更正、账单取消（FR-BILL-009、PRD 风险基线）。
+
+## 12. 固定 Eval 与效果指标
+
+### 12.1 固定 Eval
+
+实现阶段在 `tests/agent-eval/` 落地可重复运行的 JSONL 评测集（每用例含输入、期望输出、断言规则与关联 AGENT-xxx 能力编号），至少覆盖：
+
+| Eval | 覆盖能力 | 用例数量建议 |
+|---|---|---|
+| 意图识别（含多意图） | AGENT-001 意图识别 | ≥20 |
+| 知识库回答（有依据/无依据拒答） | AGENT-001 回答 | ≥15 |
+| 报修分类与风险（含全部 L3 场景） | AGENT-002 分类风险 | ≥25 |
+| 派单决策（自动/审批/人工三分支） | AGENT-002 决策 | ≥15 |
+| 承诺与争议识别（含复合消息、其他房屋不受影响） | AGENT-003 识别 | ≥15 |
+| 催缴函草稿（内容与合规边界） | AGENT-003 草稿 | ≥10 |
+| 工具选择正确性（错误分级、越权工具拒绝） | 全部 | ≥15 |
+
+每次模型升级或 Prompt 版本变更必须全量运行；比赛演示前至少完成一次全量运行并保留结果记录（P001 里程碑 5 验收：固定 eval 可以重复运行）。
+
+### 12.2 效果指标与建议阈值
+
+| 指标 | 阈值（已确认 2026-08-07） |
+|---|---|
+| 意图识别精确率/召回率 | ≥ 0.90 / ≥ 0.90 |
+| 报修风险等级判定正确率 | ≥ 0.95（L3 判定不允许漏判） |
+| 派单决策正确率 | ≥ 0.90 |
+| 无依据编造回答率 | 0（硬性，AC-007） |
+| 承诺/争议识别召回率 | ≥ 0.85 |
+| L2 审批通过后的动作执行成功率 | 100%（失败转人工） |
+| Agent 请求 10 秒内状态可见 | 100%（NFR-PERF-003） |
+
+指标只用于工程质量门禁，不进入对外的商业收益承诺（Project Context §8）。
+
+## 13. 成本与时延基线
+
+| 项 | 基线（已确认 2026-08-07） | 说明 |
+|---|---|---|
+| 单 Run 输入 Token 上限 | 8K（含系统提示、上下文与历史摘要） | 已确认 |
+| 单 Run 输出 Token 上限 | 1.5K | 结构化输出 |
+| 单 Run 模型调用次数上限 | 3 次 | 超限强制降级 |
+| 单 Run 总时延目标 | P95 ≤ 30 秒（不含 WAITING_APPROVAL） | 满足 NFR-PERF-003 页面 10 秒状态反馈 |
+| 成本观测 | 每次调用记录 Token、成本估算 | Model Gateway 观测输出 |
+
+## 14. 模型、Prompt 与 Schema 版本管理
+
+- 模型版本：`mimo-v2.5` 固定；升级必须执行第 12 节全量 eval + 黄金场景回归，并更新本文档模型版本记录。
+- Prompt 版本：每个 Subgraph 与顶层 Orchestrator 各一个模板版本（如 `cs-v1`、`wo-v1`、`col-v1`、`orch-v1`）；每次 Run 审计记录实际使用的 Prompt 版本。
+- 工具 Schema 版本：以 API Contract 版本为准（当前 `06-api-contract.yaml` v1.0.0 语义版本）；工具参数变更必须先改契约。
+- 升级回归要求：模型升级、Prompt 修改、工具 Schema 修改三者任一发生时，执行（a）全量固定 eval；（b）黄金场景端到端；（c）跨 Tenant 越权负向用例。
+
+## 15. 安全与审计
+
+- 服务身份认证：Agent Runtime ↔ Java 使用内部服务认证（第 16.1 节方案），证书/密钥从环境注入，不入仓库与日志。
+- 模型上下文最小化与脱敏：按 NFR-SEC-002 执行；缴费凭据正文、完整手机号等默认脱敏。
+- 审计：第 5.5 节；每次 L1 自动动作、L2 审批、L3 任务创建均写 AuditEvent 并可查询（比赛成功结果 4、5）。
+- 失败与越权测试：跨 Tenant 工具调用、暂停期间写工具、L3 自动执行入口、接管期间自动回复均进入固定 eval 与 Quality Spec 负向用例（AC-027）。
+
+## 16. 与 API Contract 的交叉校准
+
+### 16.1 内部服务认证方案（已确认 2026-08-07）
+
+项目负责人确认以下方案（ADR-013），已同步冻结到 API Contract `securitySchemes.serviceAuth`：
+
+```text
+请求头：
+  X-Service-Id: 服务标识（java-api / agent-runtime）
+  X-Timestamp: Unix 秒
+  X-Nonce: UUID（防重放）
+  X-Body-Hash: SHA-256(body) 十六进制
+  Authorization: HMAC-SHA256(secret, "METHOD\nPATH\nX-Timestamp\nX-Nonce\nX-Body-Hash")
+校验：
+  - 时间窗口 ±5 分钟（拒绝过期请求）
+  - Nonce 去重表保留 ≥10 分钟，重复即拒绝
+  - 密钥按服务对分配，环境变量注入，支持双密钥轮换（宽限期 24 小时）
+错误：
+  - 认证失败统一 401 code=UNAUTHENTICATED，写安全审计
+```
+
+### 16.2 催缴函草稿契约补充（已确认 2026-08-07）
+
+项目负责人确认以下方案，已同步冻结到 API Contract：
+
+- API Contract `ReminderStatus` 枚举包含 `DRAFT_LETTER`（草稿已生成待审批）。
+- `request-approval`（COLLECTION_LETTER_SEND）的 payload 必含 `collectionTaskId` 与 `reminderId`（引用 DAY_30 DRAFT_LETTER 草稿）；批准后 Java 校验草稿版本后发送并标记 SENT。
+- 展示不新增端点：复用 `GET /collection-tasks/{taskId}/reminders`。
+
+### 16.3 其他校准点
+
+- `send-reminder` 工具与 Worker 默认执行的关系已在第 2.3 节与工具表说明，契约描述同步保持一致。
+- Agent Run 状态（QUEUED/RUNNING/WAITING_APPROVAL/WAITING_HUMAN/SUCCEEDED/FAILED/CANCELLED）与 API Contract `AgentRunState` 一致。
+
+## 17. 待项目负责人确认的问题（Blocking）
+
+无活跃 Blocking。
+
+已关闭（2026-08-07 独立 Review 确认）：`BLK-AGT-001` 本文档 Review 转 Active 需项目负责人 Review 与独立 Review（文档状态门禁）。独立 Review 由 opencode 受李彬委托代曾旭辉执行，逐项校准 PRD、Domain Model、System Design、ADR-002/003/013 及 API Contract，未发现新增 Blocking。
+
+已关闭（2026-08-07 项目负责人确认）：`BLK-AGT-002` 内部服务认证方案（§16.1、ADR-013）；`BLK-AGT-003` 催缴函草稿承载方案（§16.2）；`BLK-AGT-004` 效果指标阈值与成本时延基线（§12.2、§13）；`BLK-AGT-005` `send-reminder` 工具与 Worker 双入口语义（§2.3、§11）。
+
+展示级假设已确认：模型超时 15 秒、置信度阈值 0.7、单 Run Token 上限（§5.1、§13）。
+
+## 18. 转为 Active 的条件
+
+- [x] 三个 Subgraph 的目标、职责、禁止事项与流程已定义。
+- [x] 每个 Agent 写操作都有明确风险等级与人工确认策略（L1/L2/L3/人工专属）。
+- [x] 失败、超时、低置信度与降级不破坏业务不变量。
+- [x] 固定 eval 清单可重复运行，效果指标阈值已确认。
+- [x] 模型、Prompt 与工具 Schema 版本管理已定义。
+- [x] 与 API Contract 完成交叉校准，`BLK-API-002/003` 与 `BLK-AGT-002/003` 已关闭。
+- [x] 独立 Review 完成，Blocking 为零。
+
+## 19. 修订记录
+
+- 2026-08-07：依据 Active PRD、Product Design、Domain Model、System Design、ADR-002、ADR-003 与 API Contract Draft 创建本文档 v0.1.0；建立统一运行时策略、三个 Subgraph 规格、工具权限总表、固定 eval 与版本管理；提出内部服务认证方案与催缴函草稿承载方案以解决 `BLK-API-002/003`，登记 `BLK-AGT-001` 至 `BLK-AGT-005` 等待项目负责人确认。
+- 2026-08-07：项目负责人确认 `BLK-AGT-002`（服务间认证 HMAC 方案，形成 ADR-013）、`BLK-AGT-003`（催缴函草稿承载方案）、`BLK-AGT-004`（效果指标与成本时延基线）、`BLK-AGT-005`（send-reminder 双入口语义）；同步冻结到 API Contract v0.2.0；本文档升级为 Review v0.2.0，等待独立 Review 后转 Active。
+- 2026-08-07：opencode 受李彬委托代曾旭辉完成独立 Review，逐项校准 PRD、Domain Model、System Design、ADR-002/003/013 及 API Contract，未发现新增 Blocking；关闭 `BLK-AGT-001`，本文档转为 Active v1.0.0。
