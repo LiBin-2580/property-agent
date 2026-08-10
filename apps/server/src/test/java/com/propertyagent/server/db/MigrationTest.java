@@ -1,0 +1,184 @@
+package com.propertyagent.server.db;
+
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.MigrationInfo;
+import org.flywaydb.core.api.output.MigrateResult;
+import org.junit.jupiter.api.Test;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Migration 测试（Quality Spec §11）：TEST-MIG-001 空库升级 + TEST-MIG-004 RLS 校验。
+ *
+ * <p>Testcontainers 启动 PostgreSQL 18 空库，Flyway 执行全部 Migration 后断言：
+ * 结构与种子一致、三角色与权限边界、FORCE RLS 生效、application_role 无法绕过 RLS、
+ * agent_role 无法连接业务库（ADR-009 §6）。</p>
+ */
+@Testcontainers(disabledWithoutDocker = true)
+class MigrationTest {
+
+    /** 与 V3 种子一致的固定 ID。 */
+    private static final String SEED_TENANT_ID = "11111111-1111-1111-1111-111111111111";
+    private static final String SEED_COMMUNITY_ID = "22222222-2222-2222-2222-222222222222";
+
+    @Container
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.4")
+            .withDatabaseName("property_app")
+            .withUsername("postgres")
+            .withPassword("test");
+
+    @Test
+    void emptyDatabaseMigratesSuccessfully() {
+        MigrateResult result = Flyway.configure()
+                .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+                .locations("classpath:db/migration")
+                .load()
+                .migrate();
+
+        assertEquals(3, result.migrationsExecuted, "V1~V3 全部执行");
+        for (MigrationInfo info : Flyway.configure()
+                .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+                .load()
+                .info().all()) {
+            assertNotNull(info.getVersion(), "迁移记录版本号非空");
+        }
+    }
+
+    @Test
+    void tablesAndRolesCreated() throws SQLException {
+        migrate();
+
+        try (Connection conn = superUserConnection();
+             Statement st = conn.createStatement()) {
+            assertTableExists(st, "tenant");
+            assertTableExists(st, "community");
+            assertTableExists(st, "spring_session");
+            assertTableExists(st, "spring_session_attributes");
+
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT count(*) FROM pg_roles WHERE rolname IN "
+                            + "('application_role', 'migration_role', 'agent_role')")) {
+                assertTrue(rs.next());
+                assertEquals(3, rs.getInt(1), "三角色必须存在");
+            }
+
+            assertRlsForced(st, "tenant");
+            assertRlsForced(st, "community");
+        }
+    }
+
+    @Test
+    void applicationRoleCannotBypassRls() throws SQLException {
+        migrate();
+
+        try (Connection conn = appRoleConnection()) {
+            // 事务局部上下文（System Design §7.2）：set_config 必须与查询同事务，
+            // 模拟真实业务事务；JDBC autocommit 下独立语句无法保留事务变量。
+            conn.setAutoCommit(false);
+            Statement st = conn.createStatement();
+
+            // 1. 未设置租户上下文：无任何可见行
+            try (ResultSet rs = st.executeQuery("SELECT count(*) FROM tenant")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1), "未设置 app.tenant_id 时 tenant 必须 0 行");
+            }
+            try (ResultSet rs = st.executeQuery("SELECT count(*) FROM community")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1), "未设置上下文时 community 必须 0 行");
+            }
+            conn.commit();
+
+            // 2. 设置本租户上下文：可见种子行
+            setContext(st, SEED_TENANT_ID, SEED_COMMUNITY_ID);
+            try (ResultSet rs = st.executeQuery("SELECT count(*) FROM tenant")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.getInt(1), "本租户可见种子 Tenant");
+            }
+            try (ResultSet rs = st.executeQuery("SELECT count(*) FROM community")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.getInt(1), "本租户可见种子 Community");
+            }
+            conn.commit();
+
+            // 3. 跨租户 ID：0 行（AC-003 / TEST-MIG-004 负向）
+            setContext(st, "99999999-9999-9999-9999-999999999999", SEED_COMMUNITY_ID);
+            try (ResultSet rs = st.executeQuery("SELECT count(*) FROM tenant")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1), "跨租户必须 0 行");
+            }
+            conn.commit();
+            setContext(st, SEED_TENANT_ID, "99999999-9999-9999-9999-999999999999");
+            try (ResultSet rs = st.executeQuery("SELECT count(*) FROM community")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1), "跨 Community 必须 0 行");
+            }
+            conn.commit();
+
+            st.close();
+        }
+    }
+
+    @Test
+    void agentRoleCannotConnectBusinessDatabase() throws SQLException {
+        migrate();
+        assertThrows(SQLException.class, () -> {
+            try (Connection ignored = DriverManager.getConnection(
+                    POSTGRES.getJdbcUrl(), "agent_role", "agent_placeholder_2026")) {
+                // 不应到达这里
+            }
+        }, "agent_role 必须无法连接 property_app（ADR-009 §6）");
+    }
+
+    private static void migrate() {
+        Flyway.configure()
+                .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+                .locations("classpath:db/migration")
+                .load()
+                .migrate();
+    }
+
+    private static Connection superUserConnection() throws SQLException {
+        return DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+    }
+
+    private static Connection appRoleConnection() throws SQLException {
+        return DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), "application_role", "app_placeholder_2026");
+    }
+
+    private static void setContext(Statement st, String tenantId, String communityId) throws SQLException {
+        st.execute("SELECT set_config('app.tenant_id', '" + tenantId + "', true)");
+        st.execute("SELECT set_config('app.community_id', '" + communityId + "', true)");
+    }
+
+    private static void assertTableExists(Statement st, String table) throws SQLException {
+        try (ResultSet rs = st.executeQuery(
+                "SELECT to_regclass('public." + table + "')")) {
+            assertTrue(rs.next());
+            assertNotNull(rs.getObject(1), "表 " + table + " 必须存在");
+        }
+    }
+
+    private static void assertRlsForced(Statement st, String table) throws SQLException {
+        try (ResultSet rs = st.executeQuery(
+                "SELECT relrowsecurity, relforcerowsecurity FROM pg_class "
+                        + "WHERE relname = '" + table + "'")) {
+            assertTrue(rs.next(), "表 " + table + " 必须存在");
+            assertTrue(rs.getBoolean(1), table + " 必须 ENABLE ROW LEVEL SECURITY");
+            assertTrue(rs.getBoolean(2), table + " 必须 FORCE ROW LEVEL SECURITY");
+        }
+    }
+}

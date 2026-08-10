@@ -163,7 +163,12 @@ governing_document: docs/09-delivery-plan.md（M1 里程碑）
   - 发现：MinIO 原定 `RELEASE.2025-10-15T17-29-55Z` tag 在 Docker Hub 不存在（社区版转 source-only），改用 `RELEASE.2025-09-07T16-13-09Z`；nginx 初次缺 healthcheck、`localhost` 解析 IPv6 导致健康检查失败，已修复。
   - 任务 spec：`tasks/P002-M1-1-repo-skeleton.md`、`tasks/P002-M1-1-docker-compose.md`
   - 验证证据：`evidence/P002-M1-1-evidence.md`
-- [ ] P002-M1-2：Java 后端骨架与数据库基线。
+- [x] P002-M1-2：Java 后端骨架与数据库基线。
+  - 完成时间：2026-08-10
+  - 结果：`apps/server` Spring Boot 4.1.0 骨架完成（Java 17、Maven Wrapper 锁定 3.9.9、Modulith 13 模块注册与结构验证、MyBatis-Plus 3.5.17、Argon2id、CSRF、Problem Details、白名单健康检查）；Flyway V1~V3 基线（三角色、授权、Session 表、Tenant/Community 种子 + FORCE RLS）空库升级与真实库均成功；`TEST-MIG-001/004` 与 Modulith 验证全绿；健康检查端点与真实库 RLS 手工验证通过。
+  - 发现：Spring Boot 4.1 自动配置模块化拆分（Flyway/Session JDBC 需显式依赖）、Boot BOM 不再托管 Testcontainers（显式 2.0.5 + artifact 改名）、migration_role 须为库 Owner 且带 CREATEROLE（否则 `permission denied for schema public` / `permission denied to create role`）、`set_config` 为事务局部变量（RLS 测试须 `setAutoCommit(false)`）、PG 18 无 `CREATE ROLE IF NOT EXISTS`。
+  - 任务 spec：`tasks/P002-M1-2-spring-boot.md`、`tasks/P002-M1-2-flyway-rls.md`
+  - 验证证据：`evidence/P002-M1-2-evidence.md`
 - [ ] P002-M1-3：Web 前端骨架与生成 Client。
 - [ ] P002-M1-4：Agent Runtime 骨架与 serviceAuth。
 - [ ] P002-M1-5：统一验证命令与 CI。
@@ -171,15 +176,20 @@ governing_document: docs/09-delivery-plan.md（M1 里程碑）
 
 ## 12. 发现与意外
 
-（待执行时记录）
+- Spring Boot 4.1.0 的 `spring-boot-autoconfigure` 不再包含 Flyway/Session JDBC 自动配置类（模块化拆分到 `spring-boot-flyway`、`spring-boot-session-jdbc`），不显式引入则 Flyway 完全不执行。
+- Spring Boot 4.1 BOM 不再托管 Testcontainers 版本；Testcontainers 2.0.5 起 artifact 改名（`testcontainers-postgresql`、`testcontainers-junit-jupiter`），`PostgreSQLContainer` 移至 `org.testcontainers.postgresql` 包且为非泛型类。
+- `migration_role` 仅 LOGIN 时 V1 报 `permission denied for schema public`；补建角色还要求 `CREATEROLE`。最终方案：pg-init 创建三角色并 `ALTER DATABASE ... OWNER TO migration_role`（CREATEDB/CREATEROLE/BYPASSRLS）。
+- `set_config(..., true)` 是事务局部变量：JDBC autocommit 下独立语句设置即失效（且 custom GUC 残留空串导致 `uuid: ""` 报错），RLS 测试必须 `setAutoCommit(false)` 并在事务内提交，印证 System Design §7.2 事务规则。
+- PostgreSQL 18 无 `CREATE ROLE IF NOT EXISTS`，角色幂等改用 PL/pgSQL DO 块。
+- `spring-modulith-docs` 的 `Documenter` 不在 test artifact 中，骨架阶段移除文档生成测试（延后）。
 
 ## 13. 决策日志
 
-（待执行时记录；影响架构的决策必须创建正式 Decision）
+（本步骤无影响架构的新决策；migration_role 属性配置按既有 ADR-009 落地）
 
 ## 14. 结果与复盘
 
-（待执行时记录）
+（里程碑验收时统一填写）
 
 ## 15. 修订记录
 
