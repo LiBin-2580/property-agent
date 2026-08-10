@@ -156,8 +156,13 @@ governing_document: docs/09-delivery-plan.md（M1 里程碑）
 
 ## 11. 进度
 
-- [ ] 2026-08-07：创建本 ExecPlan（P002-M1）。
-- [ ] P002-M1-1：仓库骨架与本地环境。
+- [x] 2026-08-07：创建本 ExecPlan（P002-M1）。
+- [x] P002-M1-1：仓库骨架与本地环境。
+  - 完成时间：2026-08-10
+  - 结果：目录骨架按 System Design §5.1 建立；`infra/compose` 三服务（PostgreSQL 18.4 双库、MinIO、Nginx）启动并全部 healthy；一键启动脚本（PowerShell 验证通过，Bash 待 CI）与 `.env.example` 就绪。
+  - 发现：MinIO 原定 `RELEASE.2025-10-15T17-29-55Z` tag 在 Docker Hub 不存在（社区版转 source-only），改用 `RELEASE.2025-09-07T16-13-09Z`；nginx 初次缺 healthcheck、`localhost` 解析 IPv6 导致健康检查失败，已修复。
+  - 任务 spec：`tasks/P002-M1-1-repo-skeleton.md`、`tasks/P002-M1-1-docker-compose.md`
+  - 验证证据：`evidence/P002-M1-1-evidence.md`
 - [ ] P002-M1-2：Java 后端骨架与数据库基线。
 - [ ] P002-M1-3：Web 前端骨架与生成 Client。
 - [ ] P002-M1-4：Agent Runtime 骨架与 serviceAuth。

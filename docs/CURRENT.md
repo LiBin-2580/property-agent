@@ -90,14 +90,15 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 - [x] 完成 Delivery Plan 独立 Review（opencode 受李彬委托代曾旭辉执行）：73 FR/35 AC/10 US 全覆盖、状态机归属正确、API tag 与 TEST 编号引用有效、无 Blocking；修正 7 处一致性级问题，并同步修正 Quality Spec §19/§21 与 Traceability Matrix 两处源头编号（v1.0.1）；关闭 `BLK-DEL-001`，`docs/09-delivery-plan.md` 转为 Active v1.0.0。
 - [x] 完成编码就绪评审（P001 里程碑 7）：稳定文档全部 Active、文档链接与编号唯一、追踪矩阵 87 行 `Ready`、页面/状态机/API/Agent 权限一致、无未关闭的阻塞级问题；仅剩实现门禁（`BLK-QS-002/003`、`BLK-DEL-003`）由 M1/P002 关闭。
 - [x] 创建首个实现 ExecPlan `docs/plans/active/P002-m1-engineering-foundation.md`（M1 工程底座）：目录骨架、Docker Compose、Flyway 基线与 RLS 框架、三服务骨架、统一验证命令、CI、浏览器兼容性与性能基准冻结、serviceAuth 与 Model Gateway 最小验证；P002-M1-1 至 P002-M1-6 六个步骤。
+- [x] 完成 P002-M1-1（仓库骨架与本地环境，2026-08-10）：按 System Design §5.1 建立 monorepo 目录骨架并补充 `.gitignore`；`infra/compose` 编排 PostgreSQL 18.4（property_app + agent_runtime 双库）、MinIO（RELEASE.2025-09-07，Docker Hub 社区版最后可用 tag）、Nginx（1.30.4-alpine，TLS 占位）三服务，`docker compose up` 全部 healthy；`scripts/start-local.ps1/sh` 一键启动脚本（90 秒健康检查超时，PowerShell 验证通过，Bash 待 CI）与 `.env.example` 本地变量就绪；发现并修复 nginx 健康检查两个问题（缺 healthcheck、localhost IPv6 解析）。
 
 ## 进行中
 
-- 里程碑 7 已完成，进入 Delivery Plan M1（工程底座）实施：按 `docs/plans/active/P002-m1-engineering-foundation.md` 执行 P002-M1-1 至 P002-M1-6。
+- 里程碑 7 已完成，进入 Delivery Plan M1（工程底座）实施：P002-M1-1（仓库骨架与本地环境）已完成，下一步按 `docs/plans/active/P002-m1-engineering-foundation.md` 执行 P002-M1-2（Java 后端骨架与数据库基线）。
 
 ## 下一步
 
-1. 按 P002 执行 M1 工程底座（仓库骨架、Docker Compose、Java 后端与 Flyway 基线、Web 前端与生成 Client、Agent Runtime 与 serviceAuth、统一验证命令与 CI、冻结记录与验收）。
+1. 按 P002 执行 M1 工程底座：P002-M1-1 已完成（仓库骨架 + 本地 compose 环境），继续 P002-M1-2（Spring Boot + Flyway 基线 + RLS 框架）、P002-M1-3（Web 前端与生成 Client）、P002-M1-4（Agent Runtime 与 serviceAuth）、P002-M1-5（统一验证命令与 CI）、P002-M1-6（冻结记录与验收）。
 2. M1 验收通过后启动 M2（身份与基础台账），为 M2 创建独立 ExecPlan。
 3. 按 Delivery Plan 第 6.2 节并行安排推进后续里程碑（M3/M4 与 M6 并行窗口）。
 
