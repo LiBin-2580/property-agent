@@ -1,0 +1,23 @@
+{
+  "name": "@property-agent/api-client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/generated/index.ts",
+  "types": "./src/generated/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/generated/index.ts",
+      "default": "./src/generated/index.ts"
+    }
+  },
+  "scripts": {
+    "generate": "openapi-ts",
+    "check": "npm run generate && git diff --exit-code -- src/generated"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@hey-api/openapi-ts": "0.99.0",
+    "typescript": "~5.9.3"
+  }
+}

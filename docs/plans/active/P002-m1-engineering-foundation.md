@@ -170,12 +170,22 @@ governing_document: docs/09-delivery-plan.md（M1 里程碑）
   - 任务 spec：`tasks/P002-M1-2-spring-boot.md`、`tasks/P002-M1-2-flyway-rls.md`
   - 验证证据：`evidence/P002-M1-2-evidence.md`
 - [ ] P002-M1-3：Web 前端骨架与生成 Client。
+  - 完成时间：2026-08-10
+  - 结果：根 npm workspaces（`apps/*` + `packages/*`）+ `.gitattributes`（LF 统一）；`apps/web` Vue 3.5.41 + Vite 7.3.6 + vue-router 4.6.4 + pinia 4.0.2 + Element Plus 2.14.4（按需引入），严格 TS 5.9.3 + ESLint 10 门禁，三端懒加载分区 + 登录占位页（引用契约 `InternalLoginRequest` 类型）；`packages/api-client` 基于 `docs/06-api-contract.yaml` 用 @hey-api/openapi-ts 0.99.0 生成 16 文件（types/sdk/client，全量 140 操作，产物入 Git），`check:client` 落地 TEST-CON-002（正例 exit=0、契约改字段反例 exit=1）；`vue-tsc`/ESLint/build 全绿，dev server 四路径 200。
+  - 发现：openapi-ts 0.99 手动 plugins 必须显式含 `@hey-api/sdk`；0.73+ 内置 client-fetch（无需外部依赖，已移除）；x- 扩展字段不进入生成产物（反例须用真实字段）；Windows 行尾须 .gitattributes 固定。
+  - 任务 spec：`tasks/P002-M1-3-vue-frontend.md`、`tasks/P002-M1-3-api-client.md`
+  - 验证证据：`evidence/P002-M1-3-evidence.md`
 - [ ] P002-M1-4：Agent Runtime 骨架与 serviceAuth。
 - [ ] P002-M1-5：统一验证命令与 CI。
 - [ ] P002-M1-6：冻结记录与里程碑验收。
 
 ## 12. 发现与意外
 
+- @hey-api/openapi-ts 0.99 手动定义 `plugins` 时必须显式包含默认插件 `@hey-api/sdk`，否则只生成类型、不生成 SDK 函数。
+- @hey-api/openapi-ts 0.73+ 已内置 client-fetch（生成物自包含 `core/`），无需再依赖外部 `@hey-api/client-fetch` 包。
+- openapi-ts 忽略 x- 扩展字段（不进 TS 类型）；TEST-CON-002 反例必须用真实 schema 字段变更才能检出差异。
+- Windows 下生成物 LF/CRLF 差异会污染 `git diff`，必须用 `.gitattributes` 固定生成目录 `eol=lf`，避免 CI 误报。
+- pinia 4.0.2 已 GA（peer 需 vue ^3.5.11、TS >=5.6）；typescript-eslint 8.66 peer 要求 TS <6.1，TS 7 暂不可用，前端锁定 TS 5.9.3。
 - Spring Boot 4.1.0 的 `spring-boot-autoconfigure` 不再包含 Flyway/Session JDBC 自动配置类（模块化拆分到 `spring-boot-flyway`、`spring-boot-session-jdbc`），不显式引入则 Flyway 完全不执行。
 - Spring Boot 4.1 BOM 不再托管 Testcontainers 版本；Testcontainers 2.0.5 起 artifact 改名（`testcontainers-postgresql`、`testcontainers-junit-jupiter`），`PostgreSQLContainer` 移至 `org.testcontainers.postgresql` 包且为非泛型类。
 - `migration_role` 仅 LOGIN 时 V1 报 `permission denied for schema public`；补建角色还要求 `CREATEROLE`。最终方案：pg-init 创建三角色并 `ALTER DATABASE ... OWNER TO migration_role`（CREATEDB/CREATEROLE/BYPASSRLS）。

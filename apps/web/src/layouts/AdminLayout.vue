@@ -1,0 +1,47 @@
+<script setup lang="ts">
+import { RouterView } from 'vue-router'
+</script>
+
+<template>
+  <el-container class="admin-layout">
+    <el-aside width="220px" class="admin-aside">
+      <div class="admin-brand">物业 Agent 管理端</div>
+      <el-menu router default-active="admin-home" class="admin-menu">
+        <el-menu-item index="/admin">工作台</el-menu-item>
+      </el-menu>
+    </el-aside>
+    <el-container>
+      <el-header class="admin-header">物业管理端（骨架）</el-header>
+      <el-main>
+        <RouterView />
+      </el-main>
+    </el-container>
+  </el-container>
+</template>
+
+<style scoped>
+.admin-layout {
+  min-height: 100vh;
+}
+
+.admin-aside {
+  background: var(--color-surface);
+  border-right: 1px solid var(--color-border);
+}
+
+.admin-brand {
+  padding: var(--spacing-md);
+  font-weight: 600;
+}
+
+.admin-menu {
+  border-right: none;
+}
+
+.admin-header {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+</style>
