@@ -49,8 +49,11 @@ Desktop.ini
 .codex/
 .claude/settings.local.json
 
-# 任务级 spec 与验证证据（个人/agent 工作记录，不上交）
-tasks/
+# 任务级 spec（个人/agent 工作记录，不上交）
+# 已完成的任务归档到 tasks/completed/ 会提交到 GitHub
+tasks/*
+!tasks/completed/
+!tasks/completed/**
 evidence/
 
 # Java 构建产物（apps/server）
