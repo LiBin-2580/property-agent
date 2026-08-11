@@ -9,8 +9,8 @@ import java.util.Map;
 /**
  * 内部服务端点骨架。
  *
- * <p>{@code /internal/healthz} 供 Agent Runtime 等内部服务做连通占位验证；
- * HMAC serviceAuth 验签由 P002-M1-4 落地，当前仅返回服务标识。</p>
+ * <p>{@code /internal/healthz} 供 Agent Runtime 等内部服务做连通验证，
+ * 由 {@code HmacServiceAuthFilter} 强制 serviceAuth 验签（ADR-013）。</p>
  */
 @RestController
 @RequestMapping("/internal")

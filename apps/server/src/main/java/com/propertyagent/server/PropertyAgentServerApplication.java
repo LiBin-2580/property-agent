@@ -3,6 +3,7 @@ package com.propertyagent.server;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.modulith.Modulith;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * 物业 Agent V1 业务后端入口。
@@ -12,6 +13,7 @@ import org.springframework.modulith.Modulith;
  */
 @SpringBootApplication
 @Modulith
+@EnableScheduling
 public class PropertyAgentServerApplication {
 
     public static void main(String[] args) {

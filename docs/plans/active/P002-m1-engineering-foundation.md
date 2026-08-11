@@ -100,11 +100,13 @@ governing_document: docs/09-delivery-plan.md（M1 里程碑）
 3. 登录占位页与三端布局骨架。
 4. 验证：`vue-tsc` 与 ESLint 通过；生成 Client 与契约无差异（`TEST-CON-002`）。
 
-### P002-M1-4 Agent Runtime 骨架与 serviceAuth
+### P002-M1-4 Agent Runtime 骨架与 serviceAuth ✅（2026-08-11）
 
-1. 初始化 `agent-runtime`：Python 3.13.14、FastAPI、ruff/mypy 配置、LangGraph 依赖引入与空图骨架、Model Gateway 最小客户端（超时/重试框架，mock 网关优先）。
-2. `serviceAuth` 中间件：HMAC 签名/验签、时间窗口（±5 分钟）、Nonce 去重（最小实现）、失败统一 401。
-3. 验证：`serviceAuth` 最小契约测试通过（`TEST-CON-004`）；mock 网关连通；健康检查通过。
+1. ✅ 初始化 `agent-runtime`：Python 3.13.14、FastAPI、ruff/mypy 配置、LangGraph 依赖引入与空图骨架、Model Gateway 最小客户端（超时/重试框架，mock 网关优先）。
+2. ✅ `serviceAuth` 中间件：HMAC 签名/验签、时间窗口（±5 分钟）、Nonce 去重（最小实现）、失败统一 401。
+3. ✅ 验证：`serviceAuth` 最小契约测试通过（`TEST-CON-004`）；mock 网关连通；健康检查通过。
+4. ℹ️ 偏差记录：Python 实际 3.13.12（uv standalone 最新支持），LangGraph 1.2.10（无 FastAPI 版本）、Starlette 0.55.2（带 FastAPI 版本）；V1 内部端点实现为独立 filter（服务端默认不加 application/json 安全头，客户端签名不受影响）。
+5. ✅ 证据：`evidence/P002-M1-4-agent-runtime-evidence.md`、`evidence/P002-M1-4-service-auth-evidence.md`
 
 ### P002-M1-5 统一验证命令与 CI
 
@@ -169,13 +171,18 @@ governing_document: docs/09-delivery-plan.md（M1 里程碑）
   - 发现：Spring Boot 4.1 自动配置模块化拆分（Flyway/Session JDBC 需显式依赖）、Boot BOM 不再托管 Testcontainers（显式 2.0.5 + artifact 改名）、migration_role 须为库 Owner 且带 CREATEROLE（否则 `permission denied for schema public` / `permission denied to create role`）、`set_config` 为事务局部变量（RLS 测试须 `setAutoCommit(false)`）、PG 18 无 `CREATE ROLE IF NOT EXISTS`。
   - 任务 spec：`tasks/P002-M1-2-spring-boot.md`、`tasks/P002-M1-2-flyway-rls.md`
   - 验证证据：`evidence/P002-M1-2-evidence.md`
-- [ ] P002-M1-3：Web 前端骨架与生成 Client。
+- [x] P002-M1-3：Web 前端骨架与生成 Client。
   - 完成时间：2026-08-10
   - 结果：根 npm workspaces（`apps/*` + `packages/*`）+ `.gitattributes`（LF 统一）；`apps/web` Vue 3.5.41 + Vite 7.3.6 + vue-router 4.6.4 + pinia 4.0.2 + Element Plus 2.14.4（按需引入），严格 TS 5.9.3 + ESLint 10 门禁，三端懒加载分区 + 登录占位页（引用契约 `InternalLoginRequest` 类型）；`packages/api-client` 基于 `docs/06-api-contract.yaml` 用 @hey-api/openapi-ts 0.99.0 生成 16 文件（types/sdk/client，全量 140 操作，产物入 Git），`check:client` 落地 TEST-CON-002（正例 exit=0、契约改字段反例 exit=1）；`vue-tsc`/ESLint/build 全绿，dev server 四路径 200。
   - 发现：openapi-ts 0.99 手动 plugins 必须显式含 `@hey-api/sdk`；0.73+ 内置 client-fetch（无需外部依赖，已移除）；x- 扩展字段不进入生成产物（反例须用真实字段）；Windows 行尾须 .gitattributes 固定。
   - 任务 spec：`tasks/P002-M1-3-vue-frontend.md`、`tasks/P002-M1-3-api-client.md`
   - 验证证据：`evidence/P002-M1-3-evidence.md`
-- [ ] P002-M1-4：Agent Runtime 骨架与 serviceAuth。
+- [x] P002-M1-4：Agent Runtime 骨架与 serviceAuth。
+  - 完成时间：2026-08-11
+  - 结果：`agent-runtime`（Python 3.13.12 + FastAPI + LangGraph 1.2.10 空图 + Model Gateway 最小客户端）三端服务端口/健康检查就绪；`serviceAuth` 契约两端落地（Python 签名/验签/Nonce/审计 + Java filter/NonceStore/双密钥），TEST-CON-004 两端自动化通过（Python 21 个 + Java 9 个，全绿），跨服务手工冒烟通过（无头 401、合法 200、错误密钥 401）。
+  - 发现：Python 3.13.14 不可用（uv standalone 最高 3.13.12，已确认采用）；LangGraph 1.2.10 无 FastAPI 版本、Starlette 0.55.2 才带 FastAPI 版本；服务端默认不添加 application/json 安全头，V1 内部端点实现为独立 filter（客户端签名不受影响）；PowerShell `Set-Content -Encoding UTF8` 会破坏 UTF-8 无 BOM 文件（本次修复 4 个 Java + 1 个 Python 文件，后续禁用）。
+  - 任务 spec：`tasks/P002-M1-4-agent-runtime.md`、`tasks/P002-M1-4-service-auth.md`
+  - 验证证据：`evidence/P002-M1-4-agent-runtime-evidence.md`、`evidence/P002-M1-4-service-auth-evidence.md`
 - [ ] P002-M1-5：统一验证命令与 CI。
 - [ ] P002-M1-6：冻结记录与里程碑验收。
 

@@ -37,3 +37,9 @@ management:
 logging:
   level:
     root: INFO
+
+# 内部服务认证（ADR-013 / serviceAuth）：共享对称密钥，两端一致；
+# ACTIVE 必填，PREVIOUS 可选（24 小时轮换宽限期内的旧密钥）。
+service-auth:
+  active-secret: ${SERVICE_AUTH_KEY_ACTIVE:dev-placeholder-key}
+  previous-secret: ${SERVICE_AUTH_KEY_PREVIOUS:}

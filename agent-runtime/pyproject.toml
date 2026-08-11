@@ -1,0 +1,38 @@
+[project]
+name = "agent-runtime"
+version = "0.1.0"
+description = "物业 Agent：Python LangGraph Agent Runtime（Orchestrator + 三 Subgraph + Model Gateway）"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "fastapi>=0.141.1",
+    "httpx>=0.28.1",
+    "uvicorn>=0.52.1",
+    "pydantic>=2.13.4",
+    "langgraph>=1.2.10",
+]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.16.2",
+    "mypy>=2.3.0",
+    "pytest>=9.1.1",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+warn_unused_ignores = true
+explicit_package_bases = true
+mypy_path = "src"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -W ignore::starlette.exceptions.StarletteDeprecationWarning"
+pythonpath = ["src"]

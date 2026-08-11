@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.25.0
+version: 1.26.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-10
+last_updated: 2026-08-11
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -93,14 +93,15 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 - [x] 完成 P002-M1-1（仓库骨架与本地环境，2026-08-10）：按 System Design §5.1 建立 monorepo 目录骨架并补充 `.gitignore`；`infra/compose` 编排 PostgreSQL 18.4（property_app + agent_runtime 双库）、MinIO（RELEASE.2025-09-07，Docker Hub 社区版最后可用 tag）、Nginx（1.30.4-alpine，TLS 占位）三服务，`docker compose up` 全部 healthy；`scripts/start-local.ps1/sh` 一键启动脚本（90 秒健康检查超时，PowerShell 验证通过，Bash 待 CI）与 `.env.example` 本地变量就绪；发现并修复 nginx 健康检查两个问题（缺 healthcheck、localhost IPv6 解析）。
 - [x] 完成 P002-M1-2（Java 后端骨架与数据库基线，2026-08-10）：`apps/server` 初始化（Spring Boot 4.1.0、Java 17、Maven Wrapper 锁定 3.9.9、Spring Modulith 13 模块注册、MyBatis-Plus 3.5.17、Argon2id、CSRF、Problem Details、健康检查白名单）；Flyway 基线 V1~V3（三角色与授权、Session 表、Tenant/Community 种子 + FORCE RLS）在 Testcontainers 空库与真实库均迁移成功；`TEST-MIG-001/004`（空库升级、RLS 不可绕过、agent_role 不可连接业务库）与 Modulith 结构验证全绿，`clean verify` 打包成功；真实库手工验证（未设上下文 0 行、设上下文见种子、agent_role 拒绝连接）通过；`.env.example` 补充应用/迁移角色变量；pg-init 改为创建三角色并将库 Owner 交给 migration_role（解决 `permission denied for schema public` 与缺 CREATEROLE 两个真实库问题）。
 - [x] 完成 P002-M1-3（Web 前端骨架与生成 Client，2026-08-10）：根 npm workspaces + `.gitattributes`；`apps/web`（Vue 3.5.41 + Vite 7.3.6 + vue-router 4.6.4 + pinia 4.0.2 + Element Plus 2.14.4 按需引入，TS 5.9.3 严格模式 + ESLint 10 门禁）三端懒加载分区骨架与登录占位页，`vue-tsc`/ESLint/build 全绿，dev server 四路径 200；`packages/api-client` 用 @hey-api/openapi-ts 0.99.0 从 `docs/06-api-contract.yaml` 全量生成 16 文件（types/sdk/client，产物入 Git），`check:client` 落地 TEST-CON-002（正例 exit=0、契约变更反例 exit=1）。
+- [x] 完成 P002-M1-4（Agent Runtime 骨架与 serviceAuth，2026-08-11）：`agent-runtime` 初始化（Python 3.13.12 + FastAPI + LangGraph 1.2.10 空图 + Model Gateway 最小客户端，uv 管理，ruff/mypy strict/pytest 全绿 21 个）；`serviceAuth` 契约两端落地（Python signing/verifier/nonce_store/audit 与 Java HmacServiceAuthFilter/NonceStore/双密钥注入，时间窗 ±5 分钟、Nonce 去重 ≥10 分钟、失败统一 401 code=UNAUTHENTICATED + 审计日志），TEST-CON-004 两端自动化通过（Python 11 个 + Java 9 个），跨服务手工冒烟通过（无头 401、Python 签名客户端 → Java 200、错误密钥 401、审计日志含 service_auth_rejected 且无密钥泄露）；Python 版本采用 3.13.12（uv standalone 最高支持，ADR-004 的 3.13.14 待 M1-6 冻结记录同步修订）。
 
 ## 进行中
 
-- 里程碑 7 已完成，进入 Delivery Plan M1（工程底座）实施：P002-M1-1、P002-M1-2、P002-M1-3 已完成，下一步按 `docs/plans/active/P002-m1-engineering-foundation.md` 执行 P002-M1-4（Agent Runtime 骨架与 serviceAuth）。
+- 里程碑 7 已完成，进入 Delivery Plan M1（工程底座）实施：P002-M1-1、P002-M1-2、P002-M1-3、P002-M1-4 已完成，下一步按 `docs/plans/active/P002-m1-engineering-foundation.md` 执行 P002-M1-5（统一验证命令与 CI）。
 
 ## 下一步
 
-1. 按 P002 执行 M1 工程底座：P002-M1-1、P002-M1-2、P002-M1-3 已完成，继续 P002-M1-4（Agent Runtime 与 serviceAuth）、P002-M1-5（统一验证命令与 CI）、P002-M1-6（冻结记录与验收）。
+1. 按 P002 执行 M1 工程底座：P002-M1-1 至 P002-M1-4 已完成，继续 P002-M1-5（统一验证命令与 CI）、P002-M1-6（冻结记录与验收）。
 2. M1 验收通过后启动 M2（身份与基础台账），为 M2 创建独立 ExecPlan。
 3. 按 Delivery Plan 第 6.2 节并行安排推进后续里程碑（M3/M4 与 M6 并行窗口）。
 
@@ -140,6 +141,7 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 - 编码就绪评审：已完成（P001 里程碑 7），全部稳定文档 Active、无未关闭阻塞级问题、追踪矩阵 `Ready`；首个实现 ExecPlan（P002，M1 工程底座）已创建并可独立执行。里程碑 7 全部文档变更经 Claude Code 第二次独立 Review，结论通过、无 Blocking、无一致性级问题，P002 可开始执行。
 - 产品代码检查：`apps/server` Spring Boot 4.1.0 骨架已就绪（P002-M1-2），Java 17 + Maven Wrapper 3.9.9，Modulith 结构验证与 `TEST-MIG-001/004` 全绿；Flyway V1~V3 基线已在真实库生效（三角色、Session 表、Tenant/Community 种子 + FORCE RLS），`application_role` 无 BYPASSRLS 受 RLS 约束。
 - 前端骨架：`apps/web`（Vue 3.5.41 + Vite 7.3.6 + vue-router 4.6.4 + pinia 4.0.2 + Element Plus 2.14.4）三端懒加载分区与登录占位页就绪，`vue-tsc`/ESLint/build 全绿；`packages/api-client` 生成 Client（@hey-api/openapi-ts 0.99.0）16 文件入 Git，`check:client` 通过（TEST-CON-002）。
+- Agent Runtime：`agent-runtime`（Python 3.13.12 + FastAPI + LangGraph 1.2.10 + Model Gateway 最小客户端）就绪，`ruff`/`mypy`/`pytest`（21 个）全绿；`serviceAuth` 契约两端落地（TEST-CON-004），Python 侧 11 个、Java 侧 9 个自动化测试通过，跨服务手工冒烟 3 场景通过（无头 401、合法签名 200、错误密钥 401 code=UNAUTHENTICATED），审计日志确认无密钥泄露。
 
 ## 接手提示
 
