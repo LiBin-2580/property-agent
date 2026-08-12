@@ -78,9 +78,47 @@ GitHub 私有仓库：`git@github.com:LiBin-2580/property-agent.git`。
 
 ## 安装、启动与验证
 
-产品代码尚未初始化。代码初始化时，本节必须补充安装依赖、初始化数据库、启动开发环境、类型检查、Lint、测试、Build 和统一验证命令。
+### 依赖
 
-在此之前不得虚构或固化具体命令。
+- Docker Desktop（PostgreSQL 18、MinIO、Nginx 本地容器）
+- JDK 17（`apps/server`，通过 `JAVA_HOME` 定位，可用 `D:\JAVA\JDK_17`）
+- uv（Agent Runtime，Python 3.13，首次运行自动创建 `.venv`）
+- Node.js（`apps/web`，可选，仅前端开发时需要）
+
+### 一键启动（推荐）
+
+```powershell
+.\start-dev.ps1          # 拉起数据库容器 + Java API + Agent Runtime，并等待健康检查
+.\start-dev.ps1 -Status  # 查看当前服务状态
+.\start-dev.ps1 -Stop    # 停止两个后端服务进程（Docker 容器保留）
+```
+
+本地变量（数据库账号密码、serviceAuth 密钥等）默认取 `.env.example`；如需覆盖，复制为根目录 `.env`（不入库）后修改。
+
+### 手动启动（等价命令）
+
+```powershell
+# 1. 数据库与中间件
+docker compose -f infra/compose/docker-compose.yml up -d
+
+# 2. Agent Runtime（端口 8081；--app-dir src 必须带，否则报 service_auth 模块缺失）
+uv run uvicorn main:app --app-dir src --port 8081   # 在 agent-runtime/ 下执行
+
+# 3. Java API（端口 8080；密码来自 .env 或手动导出）
+$env:POSTGRES_APP_PASSWORD = "app_placeholder_2026"
+$env:POSTGRES_MIGRATION_PASSWORD = "mig_placeholder_2026"
+mvnw.cmd spring-boot:run                            # 在 apps/server/ 下执行
+```
+
+健康检查：`http://127.0.0.1:8080/actuator/health`（Java）、`http://127.0.0.1:8081/healthz`（Agent Runtime）、`http://127.0.0.1/healthz`（Nginx）。
+
+### 验证
+
+```powershell
+npm run typecheck:web; npm run lint:web; npm run build:web   # 前端
+uv run ruff check .; uv run mypy src; uv run pytest          # Agent Runtime（agent-runtime/）
+mvnw.cmd verify                                                # Java（apps/server/，含测试）
+```
 
 ## 环境变量
 
