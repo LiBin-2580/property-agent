@@ -108,11 +108,12 @@ governing_document: docs/09-delivery-plan.md（M1 里程碑）
 4. ℹ️ 偏差记录：Python 实际 3.13.12（uv standalone 最新支持），LangGraph 1.2.10（无 FastAPI 版本）、Starlette 0.55.2（带 FastAPI 版本）；V1 内部端点实现为独立 filter（服务端默认不加 application/json 安全头，客户端签名不受影响）。
 5. ✅ 证据：`evidence/P002-M1-4-agent-runtime-evidence.md`、`evidence/P002-M1-4-service-auth-evidence.md`
 
-### P002-M1-5 统一验证命令与 CI
+### P002-M1-5 统一验证命令与 CI ✅（2026-08-12）
 
-1. 统一验证命令：跨平台单一入口，覆盖前端类型检查、Java 编译与测试、Modulith 结构验证、Python 静态检查、OpenAPI 规范校验（`TEST-CON-001`）、依赖漏洞与密钥扫描；写入 README。
-2. CI：GitHub Actions 流水线按 Quality Spec §18 顺序编排，任一阻塞失败阻止合并。
-3. 验证：本地执行统一验证命令全部通过；CI 首个构建绿色。
+1. ✅ 统一验证命令：`scripts/verify.mjs` 跨平台单一入口（fail-fast），覆盖前端类型/Lint/构建/测试、OpenAPI 校验（`TEST-CON-001`）、生成 Client 一致性（`TEST-CON-002`）、Java 构建测试（含 Modulith/Testcontainers）、Python ruff/mypy/pytest；`verify:security` 走 osv-scanner（锁 v2.5.0）+ gitleaks（锁 v8.30.1）；写入 README 并冻结。发现问题并修复：osv-scanner v2.4+ 移除 `--exit-code-on-vulnerability`（发现漏洞默认退出码 1）；js-yaml 4.2.0 高危漏洞（`GHSA-52cp-r559-cp3m`/`GHSA-5p4m-2wfm-xmqj`，openapi-ts 传递依赖 ref-parser 固定 4.2.0）经 overrides 强制 4.3.1 修复；gitleaks 对 6 个本地占位/测试假密钥误报，`.gitleaks.toml` 白名单化。
+2. ✅ CI：`.github/workflows/ci.yml` 按 Quality Spec §18 顺序编排（verify 与 security 独立 job，统一引用 `npm run verify`/`verify:security`），push main / PR 触发，任一阻塞失败阻止合并。
+3. ✅ 验证：本地执行统一验证命令全部通过（前端 4 项、TEST-CON-001/002、Java 14 测试 BUILD SUCCESS、ruff/mypy/21 pytest）；`verify:security` 通过（312 包无漏洞、19 提交无密钥）；`docs/06-api-contract.yaml` v1.0.1 语法修复（`nullable` 改 3.1 `type` 数组、reset-password 补 4XX、YAML 缩进）并同步重新生成 Client。CI 首个构建绿色待 PR 推送后确认。
+4. ✅ 证据：`evidence/P002-M1-5-verify-evidence.md`
 
 ### P002-M1-6 冻结记录与里程碑验收
 
@@ -183,7 +184,11 @@ governing_document: docs/09-delivery-plan.md（M1 里程碑）
   - 发现：Python 3.13.14 不可用（uv standalone 最高 3.13.12，已确认采用）；LangGraph 1.2.10 无 FastAPI 版本、Starlette 0.55.2 才带 FastAPI 版本；服务端默认不添加 application/json 安全头，V1 内部端点实现为独立 filter（客户端签名不受影响）；PowerShell `Set-Content -Encoding UTF8` 会破坏 UTF-8 无 BOM 文件（本次修复 4 个 Java + 1 个 Python 文件，后续禁用）。
   - 任务 spec：`tasks/P002-M1-4-agent-runtime.md`、`tasks/P002-M1-4-service-auth.md`
   - 验证证据：`evidence/P002-M1-4-agent-runtime-evidence.md`、`evidence/P002-M1-4-service-auth-evidence.md`
-- [ ] P002-M1-5：统一验证命令与 CI。
+- [x] P002-M1-5：统一验证命令与 CI。
+  - 完成时间：2026-08-12
+  - 结果：`scripts/verify.mjs` 统一验证入口（fail-fast：前端 4 项 + TEST-CON-001/002 + Java mvnw verify + Python ruff/mypy/pytest，`--security` 走 osv-scanner v2.5.0 + gitleaks v8.30.1）；`package.json` 冻结 `verify`/`verify:security`/`check:openapi`，README 同步；`.github/workflows/ci.yml` 按 Quality Spec §18 编排（verify/security 两 job，push main/PR 触发）；`apps/web` 补 vitest 4.1.10 与 auth-store 测试；契约 v1.0.1 语法修复（nullable→3.1 type 数组、reset-password 补 4XX、YAML 缩进）；本地 `npm run verify` 与 `verify:security` 全绿（312 包无漏洞、19 提交无密钥）；CI 首个构建待 PR 推送确认。
+  - 发现：osv-scanner v2.4+ 移除 `--exit-code-on-vulnerability`（发现漏洞默认退出码 1）；js-yaml 4.2.0 高危漏洞（`GHSA-52cp-r559-cp3m`/`GHSA-5p4m-2wfm-xmqj`）来自 openapi-ts 传递依赖 ref-parser 精确固定 4.2.0，npm overrides 对已锁定精确依赖不生效（需删 lock 重装），overrides 强制 4.3.1 后 osv 扫描 0 漏洞；gitleaks 对本地占位/测试假密钥（`*_placeholder_2026`、`*-secret-2026`、`dev-placeholder-key`）的 generic-api-key 误报，用 `.gitleaks.toml` allowlist 精确白名单化；Windows shell:true 有 DEP0190 告警但 cmd.exe 手工拼接与 npm.cmd 引号规则不兼容，保留 shell:true（CI Node 22 无此告警）。
+  - 验证证据：`evidence/P002-M1-5-verify-evidence.md`
 - [ ] P002-M1-6：冻结记录与里程碑验收。
 
 ## 12. 发现与意外
