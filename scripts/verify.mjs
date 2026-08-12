@@ -21,11 +21,12 @@ const gitleaks = isWindows ? 'gitleaks.exe' : 'gitleaks'
 function run(step, cmd, args, cwd = ROOT) {
   const label = `[${step.name}] ${cmd} ${args.join(' ')}`
   console.log(`\n>>> ${label}`)
-  // Windows 上 .cmd/.bat 包装器（npm.cmd/mvnw.cmd）必须经 cmd.exe 执行，避免 shell 拼接告警
-  const isCmdWrapper = isWindows && /\.(cmd|bat)$/i.test(cmd)
-  const res = isCmdWrapper
-    ? spawnSync('cmd.exe', ['/d', '/s', '/c', `"${cmd}" ${args.map((a) => `"${a}"`).join(' ')}`], { cwd, stdio: 'inherit' })
-    : spawnSync(cmd, args, { cwd, stdio: 'inherit' })
+  // Windows 上 .cmd/.bat 包装器（npm.cmd/mvnw.cmd）必须经 shell 执行；参数均为简单 token，无引号风险
+  const res = spawnSync(cmd, args, {
+    cwd,
+    stdio: 'inherit',
+    shell: isWindows,
+  })
   if (res.error) {
     console.error(`\n[FAILED] ${label}（${res.error.message}）`)
     process.exit(1)
