@@ -16,6 +16,7 @@ build/
 .next/
 .nuxt/
 .turbo/
+.vite/
 coverage/
 
 # Python 虚拟环境与缓存
