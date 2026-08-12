@@ -100,17 +100,20 @@ governing_document: docs/09-delivery-plan.md（M1 里程碑）
 3. 登录占位页与三端布局骨架。
 4. 验证：`vue-tsc` 与 ESLint 通过；生成 Client 与契约无差异（`TEST-CON-002`）。
 
-### P002-M1-4 Agent Runtime 骨架与 serviceAuth
+### P002-M1-4 Agent Runtime 骨架与 serviceAuth ✅（2026-08-11）
 
-1. 初始化 `agent-runtime`：Python 3.13.14、FastAPI、ruff/mypy 配置、LangGraph 依赖引入与空图骨架、Model Gateway 最小客户端（超时/重试框架，mock 网关优先）。
-2. `serviceAuth` 中间件：HMAC 签名/验签、时间窗口（±5 分钟）、Nonce 去重（最小实现）、失败统一 401。
-3. 验证：`serviceAuth` 最小契约测试通过（`TEST-CON-004`）；mock 网关连通；健康检查通过。
+1. ✅ 初始化 `agent-runtime`：Python 3.13.14、FastAPI、ruff/mypy 配置、LangGraph 依赖引入与空图骨架、Model Gateway 最小客户端（超时/重试框架，mock 网关优先）。
+2. ✅ `serviceAuth` 中间件：HMAC 签名/验签、时间窗口（±5 分钟）、Nonce 去重（最小实现）、失败统一 401。
+3. ✅ 验证：`serviceAuth` 最小契约测试通过（`TEST-CON-004`）；mock 网关连通；健康检查通过。
+4. ℹ️ 偏差记录：Python 实际 3.13.12（uv standalone 最新支持），LangGraph 1.2.10（无 FastAPI 版本）、Starlette 0.55.2（带 FastAPI 版本）；V1 内部端点实现为独立 filter（服务端默认不加 application/json 安全头，客户端签名不受影响）。
+5. ✅ 证据：`evidence/P002-M1-4-agent-runtime-evidence.md`、`evidence/P002-M1-4-service-auth-evidence.md`
 
-### P002-M1-5 统一验证命令与 CI
+### P002-M1-5 统一验证命令与 CI ✅（2026-08-12）
 
-1. 统一验证命令：跨平台单一入口，覆盖前端类型检查、Java 编译与测试、Modulith 结构验证、Python 静态检查、OpenAPI 规范校验（`TEST-CON-001`）、依赖漏洞与密钥扫描；写入 README。
-2. CI：GitHub Actions 流水线按 Quality Spec §18 顺序编排，任一阻塞失败阻止合并。
-3. 验证：本地执行统一验证命令全部通过；CI 首个构建绿色。
+1. ✅ 统一验证命令：`scripts/verify.mjs` 跨平台单一入口（fail-fast），覆盖前端类型/Lint/构建/测试、OpenAPI 校验（`TEST-CON-001`）、生成 Client 一致性（`TEST-CON-002`）、Java 构建测试（含 Modulith/Testcontainers）、Python ruff/mypy/pytest；`verify:security` 走 osv-scanner（锁 v2.5.0）+ gitleaks（锁 v8.30.1）；写入 README 并冻结。发现问题并修复：osv-scanner v2.4+ 移除 `--exit-code-on-vulnerability`（发现漏洞默认退出码 1）；js-yaml 4.2.0 高危漏洞（`GHSA-52cp-r559-cp3m`/`GHSA-5p4m-2wfm-xmqj`，openapi-ts 传递依赖 ref-parser 固定 4.2.0）经 overrides 强制 4.3.1 修复；gitleaks 对 6 个本地占位/测试假密钥误报，`.gitleaks.toml` 白名单化。
+2. ✅ CI：`.github/workflows/ci.yml` 按 Quality Spec §18 顺序编排（verify 与 security 独立 job，统一引用 `npm run verify`/`verify:security`），push main / PR 触发，任一阻塞失败阻止合并。
+3. ✅ 验证：本地执行统一验证命令全部通过（前端 4 项、TEST-CON-001/002、Java 14 测试 BUILD SUCCESS、ruff/mypy/21 pytest）；`verify:security` 通过（312 包无漏洞、19 提交无密钥）；`docs/06-api-contract.yaml` v1.0.1 语法修复（`nullable` 改 3.1 `type` 数组、reset-password 补 4XX、YAML 缩进）并同步重新生成 Client。CI 首个构建绿色待 PR 推送后确认。
+4. ✅ 证据：`evidence/P002-M1-5-verify-evidence.md`
 
 ### P002-M1-6 冻结记录与里程碑验收
 
@@ -156,25 +159,59 @@ governing_document: docs/09-delivery-plan.md（M1 里程碑）
 
 ## 11. 进度
 
-- [ ] 2026-08-07：创建本 ExecPlan（P002-M1）。
-- [ ] P002-M1-1：仓库骨架与本地环境。
-- [ ] P002-M1-2：Java 后端骨架与数据库基线。
-- [ ] P002-M1-3：Web 前端骨架与生成 Client。
-- [ ] P002-M1-4：Agent Runtime 骨架与 serviceAuth。
-- [ ] P002-M1-5：统一验证命令与 CI。
+- [x] 2026-08-07：创建本 ExecPlan（P002-M1）。
+- [x] P002-M1-1：仓库骨架与本地环境。
+  - 完成时间：2026-08-10
+  - 结果：目录骨架按 System Design §5.1 建立；`infra/compose` 三服务（PostgreSQL 18.4 双库、MinIO、Nginx）启动并全部 healthy；一键启动脚本（PowerShell 验证通过，Bash 待 CI）与 `.env.example` 就绪。
+  - 发现：MinIO 原定 `RELEASE.2025-10-15T17-29-55Z` tag 在 Docker Hub 不存在（社区版转 source-only），改用 `RELEASE.2025-09-07T16-13-09Z`；nginx 初次缺 healthcheck、`localhost` 解析 IPv6 导致健康检查失败，已修复。
+  - 任务 spec：`tasks/P002-M1-1-repo-skeleton.md`、`tasks/P002-M1-1-docker-compose.md`
+  - 验证证据：`evidence/P002-M1-1-evidence.md`
+- [x] P002-M1-2：Java 后端骨架与数据库基线。
+  - 完成时间：2026-08-10
+  - 结果：`apps/server` Spring Boot 4.1.0 骨架完成（Java 17、Maven Wrapper 锁定 3.9.9、Modulith 13 模块注册与结构验证、MyBatis-Plus 3.5.17、Argon2id、CSRF、Problem Details、白名单健康检查）；Flyway V1~V3 基线（三角色、授权、Session 表、Tenant/Community 种子 + FORCE RLS）空库升级与真实库均成功；`TEST-MIG-001/004` 与 Modulith 验证全绿；健康检查端点与真实库 RLS 手工验证通过。
+  - 发现：Spring Boot 4.1 自动配置模块化拆分（Flyway/Session JDBC 需显式依赖）、Boot BOM 不再托管 Testcontainers（显式 2.0.5 + artifact 改名）、migration_role 须为库 Owner 且带 CREATEROLE（否则 `permission denied for schema public` / `permission denied to create role`）、`set_config` 为事务局部变量（RLS 测试须 `setAutoCommit(false)`）、PG 18 无 `CREATE ROLE IF NOT EXISTS`。
+  - 任务 spec：`tasks/P002-M1-2-spring-boot.md`、`tasks/P002-M1-2-flyway-rls.md`
+  - 验证证据：`evidence/P002-M1-2-evidence.md`
+- [x] P002-M1-3：Web 前端骨架与生成 Client。
+  - 完成时间：2026-08-10
+  - 结果：根 npm workspaces（`apps/*` + `packages/*`）+ `.gitattributes`（LF 统一）；`apps/web` Vue 3.5.41 + Vite 7.3.6 + vue-router 4.6.4 + pinia 4.0.2 + Element Plus 2.14.4（按需引入），严格 TS 5.9.3 + ESLint 10 门禁，三端懒加载分区 + 登录占位页（引用契约 `InternalLoginRequest` 类型）；`packages/api-client` 基于 `docs/06-api-contract.yaml` 用 @hey-api/openapi-ts 0.99.0 生成 16 文件（types/sdk/client，全量 140 操作，产物入 Git），`check:client` 落地 TEST-CON-002（正例 exit=0、契约改字段反例 exit=1）；`vue-tsc`/ESLint/build 全绿，dev server 四路径 200。
+  - 发现：openapi-ts 0.99 手动 plugins 必须显式含 `@hey-api/sdk`；0.73+ 内置 client-fetch（无需外部依赖，已移除）；x- 扩展字段不进入生成产物（反例须用真实字段）；Windows 行尾须 .gitattributes 固定。
+  - 任务 spec：`tasks/P002-M1-3-vue-frontend.md`、`tasks/P002-M1-3-api-client.md`
+  - 验证证据：`evidence/P002-M1-3-evidence.md`
+- [x] P002-M1-4：Agent Runtime 骨架与 serviceAuth。
+  - 完成时间：2026-08-11
+  - 结果：`agent-runtime`（Python 3.13.12 + FastAPI + LangGraph 1.2.10 空图 + Model Gateway 最小客户端）三端服务端口/健康检查就绪；`serviceAuth` 契约两端落地（Python 签名/验签/Nonce/审计 + Java filter/NonceStore/双密钥），TEST-CON-004 两端自动化通过（Python 21 个 + Java 9 个，全绿），跨服务手工冒烟通过（无头 401、合法 200、错误密钥 401）。
+  - 发现：Python 3.13.14 不可用（uv standalone 最高 3.13.12，已确认采用）；LangGraph 1.2.10 无 FastAPI 版本、Starlette 0.55.2 才带 FastAPI 版本；服务端默认不添加 application/json 安全头，V1 内部端点实现为独立 filter（客户端签名不受影响）；PowerShell `Set-Content -Encoding UTF8` 会破坏 UTF-8 无 BOM 文件（本次修复 4 个 Java + 1 个 Python 文件，后续禁用）。
+  - 任务 spec：`tasks/P002-M1-4-agent-runtime.md`、`tasks/P002-M1-4-service-auth.md`
+  - 验证证据：`evidence/P002-M1-4-agent-runtime-evidence.md`、`evidence/P002-M1-4-service-auth-evidence.md`
+- [x] P002-M1-5：统一验证命令与 CI。
+  - 完成时间：2026-08-12
+  - 结果：`scripts/verify.mjs` 统一验证入口（fail-fast：前端 4 项 + TEST-CON-001/002 + Java mvnw verify + Python ruff/mypy/pytest，`--security` 走 osv-scanner v2.5.0 + gitleaks v8.30.1）；`package.json` 冻结 `verify`/`verify:security`/`check:openapi`，README 同步；`.github/workflows/ci.yml` 按 Quality Spec §18 编排（verify/security 两 job，push main/PR 触发）；`apps/web` 补 vitest 4.1.10 与 auth-store 测试；契约 v1.0.1 语法修复（nullable→3.1 type 数组、reset-password 补 4XX、YAML 缩进）；本地 `npm run verify` 与 `verify:security` 全绿（312 包无漏洞、19 提交无密钥）；CI 首个构建待 PR 推送确认。
+  - 发现：osv-scanner v2.4+ 移除 `--exit-code-on-vulnerability`（发现漏洞默认退出码 1）；js-yaml 4.2.0 高危漏洞（`GHSA-52cp-r559-cp3m`/`GHSA-5p4m-2wfm-xmqj`）来自 openapi-ts 传递依赖 ref-parser 精确固定 4.2.0，npm overrides 对已锁定精确依赖不生效（需删 lock 重装），overrides 强制 4.3.1 后 osv 扫描 0 漏洞；gitleaks 对本地占位/测试假密钥（`*_placeholder_2026`、`*-secret-2026`、`dev-placeholder-key`）的 generic-api-key 误报，用 `.gitleaks.toml` allowlist 精确白名单化；Windows shell:true 有 DEP0190 告警但 cmd.exe 手工拼接与 npm.cmd 引号规则不兼容，保留 shell:true（CI Node 22 无此告警）。
+  - 验证证据：`evidence/P002-M1-5-verify-evidence.md`
 - [ ] P002-M1-6：冻结记录与里程碑验收。
 
 ## 12. 发现与意外
 
-（待执行时记录）
+- @hey-api/openapi-ts 0.99 手动定义 `plugins` 时必须显式包含默认插件 `@hey-api/sdk`，否则只生成类型、不生成 SDK 函数。
+- @hey-api/openapi-ts 0.73+ 已内置 client-fetch（生成物自包含 `core/`），无需再依赖外部 `@hey-api/client-fetch` 包。
+- openapi-ts 忽略 x- 扩展字段（不进 TS 类型）；TEST-CON-002 反例必须用真实 schema 字段变更才能检出差异。
+- Windows 下生成物 LF/CRLF 差异会污染 `git diff`，必须用 `.gitattributes` 固定生成目录 `eol=lf`，避免 CI 误报。
+- pinia 4.0.2 已 GA（peer 需 vue ^3.5.11、TS >=5.6）；typescript-eslint 8.66 peer 要求 TS <6.1，TS 7 暂不可用，前端锁定 TS 5.9.3。
+- Spring Boot 4.1.0 的 `spring-boot-autoconfigure` 不再包含 Flyway/Session JDBC 自动配置类（模块化拆分到 `spring-boot-flyway`、`spring-boot-session-jdbc`），不显式引入则 Flyway 完全不执行。
+- Spring Boot 4.1 BOM 不再托管 Testcontainers 版本；Testcontainers 2.0.5 起 artifact 改名（`testcontainers-postgresql`、`testcontainers-junit-jupiter`），`PostgreSQLContainer` 移至 `org.testcontainers.postgresql` 包且为非泛型类。
+- `migration_role` 仅 LOGIN 时 V1 报 `permission denied for schema public`；补建角色还要求 `CREATEROLE`。最终方案：pg-init 创建三角色并 `ALTER DATABASE ... OWNER TO migration_role`（CREATEDB/CREATEROLE/BYPASSRLS）。
+- `set_config(..., true)` 是事务局部变量：JDBC autocommit 下独立语句设置即失效（且 custom GUC 残留空串导致 `uuid: ""` 报错），RLS 测试必须 `setAutoCommit(false)` 并在事务内提交，印证 System Design §7.2 事务规则。
+- PostgreSQL 18 无 `CREATE ROLE IF NOT EXISTS`，角色幂等改用 PL/pgSQL DO 块。
+- `spring-modulith-docs` 的 `Documenter` 不在 test artifact 中，骨架阶段移除文档生成测试（延后）。
 
 ## 13. 决策日志
 
-（待执行时记录；影响架构的决策必须创建正式 Decision）
+（本步骤无影响架构的新决策；migration_role 属性配置按既有 ADR-009 落地）
 
 ## 14. 结果与复盘
 
-（待执行时记录）
+（里程碑验收时统一填写）
 
 ## 15. 修订记录
 

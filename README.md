@@ -51,9 +51,9 @@ GitHub 私有仓库：`git@github.com:LiBin-2580/property-agent.git`。
 
 ## 当前状态
 
-项目治理基线和 GitHub 双人协作入口已经建立；Project Context、V1 PRD、Product Design、Domain Model 和 System Design 均已 Active。System Design v1.0.0 已关闭全部架构 Blocking 并通过独立 Review；API Contract、AI Agent Spec、Quality Spec 和追踪矩阵尚未完成，核心业务编码仍处于 `Not Ready`。
+项目治理基线、GitHub 双人协作入口与工程基础已经建立：Project Context、V1 PRD、Product Design、Domain Model、System Design、API Contract、AI Agent Spec、Quality Spec 和追踪矩阵均已 Active；Java 后端骨架、数据库基线、前端三端骨架、Agent Runtime 骨架和统一验证命令已交付，核心业务编码按 P002 里程碑推进。
 
-当前活跃计划：`docs/plans/active/P001-full-project-documentation-system.md`。
+当前活跃计划：`docs/plans/active/P002-m1-engineering-foundation.md`。
 
 ## 技术栈
 
@@ -73,14 +73,66 @@ GitHub 私有仓库：`git@github.com:LiBin-2580/property-agent.git`。
 
 - HTTP API 字段、错误码与幂等协议；
 - Agent 工具 Schema、提示词、评测集与降级细则；
-- 精确依赖 patch、锁文件与统一验证命令；
+- 精确依赖 patch 与锁文件；
 - 云厂商、域名、TLS 证书、对象存储提供商与备份工具。
+
+已冻结：统一验证命令 `npm run verify`（含 `verify:security`，锁 osv-scanner v2.5.0 / gitleaks v8.30.1）。
 
 ## 安装、启动与验证
 
-产品代码尚未初始化。代码初始化时，本节必须补充安装依赖、初始化数据库、启动开发环境、类型检查、Lint、测试、Build 和统一验证命令。
+### 依赖
 
-在此之前不得虚构或固化具体命令。
+- Docker Desktop（PostgreSQL 18、MinIO、Nginx 本地容器）
+- JDK 17（`apps/server`，通过 `JAVA_HOME` 定位，可用 `D:\JAVA\JDK_17`）
+- uv（Agent Runtime，Python 3.13，首次运行自动创建 `.venv`）
+- Node.js（前端与统一验证命令需要）
+- osv-scanner（`verify:security` 依赖漏洞扫描，锁定 v2.5.0，需加入 PATH）
+- gitleaks（`verify:security` 密钥扫描，锁定 v8.30.1，需加入 PATH）
+
+### 一键启动（推荐）
+
+```powershell
+.\start-dev.ps1          # 拉起数据库容器 + Java API + Agent Runtime，并等待健康检查
+.\start-dev.ps1 -Status  # 查看当前服务状态
+.\start-dev.ps1 -Stop    # 停止两个后端服务进程（Docker 容器保留）
+```
+
+本地变量（数据库账号密码、serviceAuth 密钥等）默认取 `.env.example`；如需覆盖，复制为根目录 `.env`（不入库）后修改。
+
+### 手动启动（等价命令）
+
+```powershell
+# 1. 数据库与中间件
+docker compose -f infra/compose/docker-compose.yml up -d
+
+# 2. Agent Runtime（端口 8081；--app-dir src 必须带，否则报 service_auth 模块缺失）
+uv run uvicorn main:app --app-dir src --port 8081   # 在 agent-runtime/ 下执行
+
+# 3. Java API（端口 8080；密码来自 .env 或手动导出）
+$env:POSTGRES_APP_PASSWORD = "app_placeholder_2026"
+$env:POSTGRES_MIGRATION_PASSWORD = "mig_placeholder_2026"
+mvnw.cmd spring-boot:run                            # 在 apps/server/ 下执行
+```
+
+健康检查：`http://127.0.0.1:8080/actuator/health`（Java）、`http://127.0.0.1:8081/healthz`（Agent Runtime）、`http://127.0.0.1/healthz`（Nginx）。
+
+### 验证
+
+统一验证命令（P002-M1-5 交付物，System Design §17）：
+
+```powershell
+npm run verify           # 全部日常检查：前端类型/Lint/构建/测试 + OpenAPI 契约与生成 Client 一致性 + Java 构建测试 + Python ruff/mypy/pytest
+npm run verify:security  # 依赖漏洞扫描（osv-scanner）+ 密钥扫描（gitleaks）
+```
+
+任一检查失败立即非零退出（fail-fast）；不降级。单独执行等价命令：
+
+```powershell
+npm run typecheck:web; npm run lint:web; npm run build:web; npm run test:web   # 前端
+npm run check:openapi; npm run check:client                                     # 契约与生成 Client
+mvnw.cmd verify                                                # Java（apps/server/，含测试）
+uv run ruff check .; uv run mypy src; uv run pytest           # Agent Runtime（agent-runtime/）
+```
 
 ## 环境变量
 
