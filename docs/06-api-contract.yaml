@@ -1,12 +1,12 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.0.0
+  version: 1.0.1
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
-  last_updated: 2026-08-07
+  last_updated: 2026-08-12
   last_reviewed: 2026-08-07
   source_of_truth_for:
     - HTTP API 字段与协议
@@ -3688,7 +3688,7 @@ components:
         ownerName: { type: string }
         isPrimaryPayer: { type: boolean }
         effectiveFrom: { type: string, format: date }
-        effectiveTo: { type: string, format: date, nullable: true }
+        effectiveTo: { type: [string, "null"], format: date }
         version: { type: string }
     ImportBatchStatus:
       type: string
@@ -3713,7 +3713,7 @@ components:
         summary: { $ref: '#/components/schemas/ImportBatchSummary' }
         taskId: { type: string, format: uuid, description: 长任务资源（202 轮询） }
         createdAt: { type: string, format: date-time }
-        confirmedAt: { type: string, format: date-time, nullable: true }
+        confirmedAt: { type: [string, "null"], format: date-time }
     ImportErrorItem:
       type: object
       required: [rowNumber, field, code, message]
@@ -3759,8 +3759,8 @@ components:
         category: { type: string }
         status: { $ref: '#/components/schemas/KnowledgeArticleStatus' }
         version: { type: string }
-        publishedAt: { type: string, format: date-time, nullable: true }
-        publishedBy: { type: string, nullable: true }
+        publishedAt: { type: [string, "null"], format: date-time }
+        publishedBy: { type: [string, "null"] }
         createdAt: { type: string, format: date-time }
     KnowledgeArticlePage:
       allOf:
@@ -3944,8 +3944,8 @@ components:
         description: { type: string }
         status: { $ref: '#/components/schemas/WorkOrderStatus' }
         riskLevel: { $ref: '#/components/schemas/WorkOrderRisk' }
-        assignedRepairerName: { type: string, nullable: true }
-        expectedCompletionAt: { type: string, format: date-time, nullable: true }
+        assignedRepairerName: { type: [string, "null"] }
+        expectedCompletionAt: { type: [string, "null"], format: date-time }
         cancelRequested: { type: boolean, description: 业主取消申请待确认 }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
@@ -3973,7 +3973,7 @@ components:
         fromState: { $ref: '#/components/schemas/WorkOrderStatus' }
         toState: { $ref: '#/components/schemas/WorkOrderStatus' }
         comment: { type: string }
-        approvalRequestId: { type: string, format: uuid, nullable: true }
+        approvalRequestId: { type: [string, "null"], format: uuid }
     WorkOrderDetailResponse:
       type: object
       required: [id, unitId, status, riskLevel, timeline, createdAt]
@@ -3987,13 +3987,13 @@ components:
         description: { type: string }
         status: { $ref: '#/components/schemas/WorkOrderStatus' }
         riskLevel: { $ref: '#/components/schemas/WorkOrderRisk' }
-        assignedRepairerId: { type: string, format: uuid, nullable: true }
-        assignedRepairerName: { type: string, nullable: true }
-        expectedCompletionAt: { type: string, format: date-time, nullable: true }
+        assignedRepairerId: { type: [string, "null"], format: uuid }
+        assignedRepairerName: { type: [string, "null"] }
+        expectedCompletionAt: { type: [string, "null"], format: date-time }
         cancelRequested: { type: boolean }
-        cancelRequestReason: { type: string, nullable: true }
-        rejectReason: { type: string, nullable: true }
-        ownerFeedback: { type: string, nullable: true }
+        cancelRequestReason: { type: [string, "null"] }
+        rejectReason: { type: [string, "null"] }
+        ownerFeedback: { type: [string, "null"] }
         timeline:
           type: array
           items: { $ref: '#/components/schemas/TimelineEvent' }
@@ -4021,8 +4021,8 @@ components:
         outcome:
           type: string
           enum: [PENDING_APPROVAL, WORK_ITEM_CREATED]
-        approvalRequestId: { type: string, format: uuid, nullable: true }
-        workItemId: { type: string, format: uuid, nullable: true }
+        approvalRequestId: { type: [string, "null"], format: uuid }
+        workItemId: { type: [string, "null"], format: uuid }
         reason: { type: string, description: 未直接派单的原因（紧急/冲突/无人可派/低置信度/L3） }
     InspectionRequest:
       type: object
@@ -4075,7 +4075,7 @@ components:
         status: { $ref: '#/components/schemas/WorkOrderStatus' }
         riskLevel: { $ref: '#/components/schemas/WorkOrderRisk' }
         contactPhone: { type: string, description: 最小必要联系方式 }
-        expectedCompletionAt: { type: string, format: date-time, nullable: true }
+        expectedCompletionAt: { type: [string, "null"], format: date-time }
         createdAt: { type: string, format: date-time }
         version: { type: string }
     RepairWorkOrderPage:
@@ -4140,7 +4140,7 @@ components:
         cancelRequested: { type: boolean }
         canCancel: { type: boolean, description: 当前状态是否允许提交取消申请 }
         createdAt: { type: string, format: date-time }
-        completedAt: { type: string, format: date-time, nullable: true }
+        completedAt: { type: [string, "null"], format: date-time }
     OwnerWorkOrderDetailResponse:
       type: object
       required: [id, unitId, status, timeline, createdAt]
@@ -4152,8 +4152,8 @@ components:
         category: { type: string }
         description: { type: string }
         status: { $ref: '#/components/schemas/WorkOrderStatus' }
-        repairerNote: { type: string, nullable: true }
-        completionSummary: { type: string, nullable: true }
+        repairerNote: { type: [string, "null"] }
+        completionSummary: { type: [string, "null"] }
         cancelRequested: { type: boolean }
         timeline:
           type: array
@@ -4199,7 +4199,7 @@ components:
           description: PROPERTY_FEE 为月单价（元/㎡·月）；PARKING_FEE 为周期固定金额
         billingPeriod: { $ref: '#/components/schemas/BillingPeriod' }
         effectiveFrom: { type: string, format: date }
-        effectiveTo: { type: string, format: date, nullable: true }
+        effectiveTo: { type: [string, "null"], format: date }
     ChargeStandardUpdateRequest:
       type: object
       required: [name, unitPrice, billingPeriod, effectiveTo]
@@ -4207,7 +4207,7 @@ components:
         name: { type: string, maxLength: 64 }
         unitPrice: { $ref: '#/components/schemas/Money' }
         billingPeriod: { $ref: '#/components/schemas/BillingPeriod' }
-        effectiveTo: { type: string, format: date, nullable: true }
+        effectiveTo: { type: [string, "null"], format: date }
     ChargeStandardResponse:
       type: object
       required: [id, name, feeType, unitPrice, billingPeriod, status, effectiveFrom]
@@ -4219,7 +4219,7 @@ components:
         billingPeriod: { $ref: '#/components/schemas/BillingPeriod' }
         status: { $ref: '#/components/schemas/ChargeStandardStatus' }
         effectiveFrom: { type: string, format: date }
-        effectiveTo: { type: string, format: date, nullable: true }
+        effectiveTo: { type: [string, "null"], format: date }
         version: { type: string }
     ChargeStandardPage:
       allOf:
@@ -4296,7 +4296,7 @@ components:
         dueDate: { type: string, format: date }
         status: { $ref: '#/components/schemas/BillStatus' }
         confirmedAt: { type: string, format: date-time }
-        cancelledAt: { type: string, format: date-time, nullable: true }
+        cancelledAt: { type: [string, "null"], format: date-time }
         version: { type: string }
     BillPage:
       allOf:
@@ -4350,8 +4350,8 @@ components:
             adjustments:
               type: array
               items: { $ref: '#/components/schemas/AdjustmentSummary' }
-            collectionTaskId: { type: string, format: uuid, nullable: true }
-            disputeId: { type: string, format: uuid, nullable: true }
+            collectionTaskId: { type: [string, "null"], format: uuid }
+            disputeId: { type: [string, "null"], format: uuid }
     BillCancelRequest:
       type: object
       required: [reason]
@@ -4532,9 +4532,9 @@ components:
           description: 逾期第几天
         templateId: { type: string }
         content: { type: string }
-        sentAt: { type: string, format: date-time, nullable: true }
+        sentAt: { type: [string, "null"], format: date-time }
         status: { $ref: '#/components/schemas/ReminderStatus' }
-        skipReason: { type: string, nullable: true }
+        skipReason: { type: [string, "null"] }
     CollectionTaskResponse:
       type: object
       required: [id, billId, status, createdAt]
@@ -4545,11 +4545,11 @@ components:
         unitName: { type: string }
         ownerName: { type: string }
         status: { $ref: '#/components/schemas/CollectionTaskStatus' }
-        pausedReason: { type: string, nullable: true }
+        pausedReason: { type: [string, "null"] }
         reminders:
           type: array
           items: { $ref: '#/components/schemas/ReminderRecord' }
-        nextActionAt: { type: string, format: date-time, nullable: true }
+        nextActionAt: { type: [string, "null"], format: date-time }
         createdAt: { type: string, format: date-time }
         version: { type: string }
     CollectionTaskPage:
@@ -4574,15 +4574,15 @@ components:
       required: [id, promisedDate, status, createdAt]
       properties:
         id: { type: string, format: uuid }
-        billId: { type: string, format: uuid, nullable: true }
-        billNo: { type: string, nullable: true }
+        billId: { type: [string, "null"], format: uuid }
+        billNo: { type: [string, "null"] }
         unitName: { type: string }
         ownerName: { type: string }
         promisedDate: { type: string, format: date }
         amount: { $ref: '#/components/schemas/Money' }
         sourceMessageId: { type: string, format: uuid, description: 原始消息（FR-COL-005） }
         status: { $ref: '#/components/schemas/PaymentPromiseStatus' }
-        followUpTaskId: { type: string, format: uuid, nullable: true, description: 到期跟进任务 }
+        followUpTaskId: { type: [string, "null"], format: uuid, description: 到期跟进任务 }
         createdAt: { type: string, format: date-time }
     PaymentPromisePage:
       allOf:
@@ -4598,11 +4598,11 @@ components:
       required: [id, promisedDate, status]
       properties:
         id: { type: string, format: uuid }
-        billId: { type: string, format: uuid, nullable: true }
+        billId: { type: [string, "null"], format: uuid }
         promisedDate: { type: string, format: date }
         amount: { $ref: '#/components/schemas/Money' }
         status: { $ref: '#/components/schemas/PaymentPromiseStatus' }
-        followUpTaskId: { type: string, format: uuid, nullable: true }
+        followUpTaskId: { type: [string, "null"], format: uuid }
     OwnerPaymentPromisePage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
@@ -4624,12 +4624,12 @@ components:
         unitName: { type: string }
         reason: { type: string }
         status: { $ref: '#/components/schemas/ServiceDisputeStatus' }
-        sourceMessageId: { type: string, format: uuid, nullable: true }
-        relatedWorkOrderId: { type: string, format: uuid, nullable: true }
-        pausedAt: { type: string, format: date-time, nullable: true }
-        pausedBy: { type: string, nullable: true }
-        recoverySuggestion: { type: string, nullable: true }
-        recoverySuggestedAt: { type: string, format: date-time, nullable: true }
+        sourceMessageId: { type: [string, "null"], format: uuid }
+        relatedWorkOrderId: { type: [string, "null"], format: uuid }
+        pausedAt: { type: [string, "null"], format: date-time }
+        pausedBy: { type: [string, "null"] }
+        recoverySuggestion: { type: [string, "null"] }
+        recoverySuggestedAt: { type: [string, "null"], format: date-time }
         decision:
           type: object
           properties:
@@ -4681,14 +4681,14 @@ components:
         requesterName: { type: string }
         reason: { type: string }
         expectedSideEffects: { type: string, description: 预计副作用 }
-        comment: { type: string, nullable: true }
-        agentRunId: { type: string, format: uuid, nullable: true, description: 关联 Agent Run }
-        previousRequestId: { type: string, format: uuid, nullable: true, description: 退回后关联原请求 }
+        comment: { type: [string, "null"] }
+        agentRunId: { type: [string, "null"], format: uuid, description: 关联 Agent Run }
+        previousRequestId: { type: [string, "null"], format: uuid, description: 退回后关联原请求 }
         createdAt: { type: string, format: date-time }
         expiresAt: { type: string, format: date-time, description: 24 小时过期（BLK-DOM-003） }
-        decidedById: { type: string, format: uuid, nullable: true }
-        decidedByName: { type: string, nullable: true }
-        decidedAt: { type: string, format: date-time, nullable: true }
+        decidedById: { type: [string, "null"], format: uuid }
+        decidedByName: { type: [string, "null"] }
+        decidedAt: { type: [string, "null"], format: date-time }
         version: { type: string }
     ApprovalRequestPage:
       allOf:
@@ -4775,10 +4775,10 @@ components:
         status: { $ref: '#/components/schemas/WorkItemStatus' }
         objectId: { type: string, format: uuid, description: 关联业务对象（对话/工单/审批/失败任务） }
         summary: { type: string }
-        assignedToId: { type: string, format: uuid, nullable: true }
-        assignedToName: { type: string, nullable: true }
+        assignedToId: { type: [string, "null"], format: uuid }
+        assignedToName: { type: [string, "null"] }
         createdAt: { type: string, format: date-time }
-        dueAt: { type: string, format: date-time, nullable: true }
+        dueAt: { type: [string, "null"], format: date-time }
     WorkItemPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
@@ -4852,7 +4852,7 @@ components:
         lastError: { type: string }
         resultSummary: { type: string }
         createdAt: { type: string, format: date-time }
-        finishedAt: { type: string, format: date-time, nullable: true }
+        finishedAt: { type: [string, "null"], format: date-time }
     AgentRunState:
       type: string
       enum: [QUEUED, RUNNING, WAITING_APPROVAL, WAITING_HUMAN, SUCCEEDED, FAILED, CANCELLED]
@@ -5069,8 +5069,8 @@ components:
         result:
           type: object
           description: 执行结果（对象 ID、状态等）
-        approvalRequestId: { type: string, format: uuid, nullable: true }
-        workItemId: { type: string, format: uuid, nullable: true }
+        approvalRequestId: { type: [string, "null"], format: uuid }
+        workItemId: { type: [string, "null"], format: uuid }
         error:
           type: object
           properties:
@@ -5126,3 +5126,8 @@ x-revisions:
     内容: opencode 受李彬委托代曾旭辉完成独立 Review，逐项校准 Active PRD、Domain Model、System
       Design、Agent Spec、ADR-002/003/013；确认权限（x-roles）、状态机引用、幂等、serviceAuth
       与 §16.1 一致；确认展示级假设 API-ASM-001~005；关闭 BLK-API-001，转为 Active。
+  - 版本: 1.0.1
+    日期: 2026-08-12
+    内容: OpenAPI 3.1 语法修复：52 处可空字段由 3.0 写法（nullable 键）改为 3.1 写法
+      （type 数组含 null 值），语义不变；重新生成 TypeScript Client（字段类型由 string
+      修正为 string or null）；落地 TEST-CON-001（redocly lint 规范校验，P002-M1-5）。

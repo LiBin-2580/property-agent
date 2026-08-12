@@ -16,6 +16,12 @@
     "lint:web": "npm run lint -w @property-agent/web",
     "test:web": "npm run test -w @property-agent/web",
     "generate:client": "npm run generate -w @property-agent/api-client",
-    "check:client": "npm run check -w @property-agent/api-client"
+    "check:client": "npm run check -w @property-agent/api-client",
+    "check:openapi": "redocly lint docs/06-api-contract.yaml",
+    "verify": "node scripts/verify.mjs",
+    "verify:security": "node scripts/verify.mjs --security"
+  },
+  "devDependencies": {
+    "@redocly/cli": "2.46.1"
   }
 }

@@ -263,7 +263,7 @@ export type BindingResponse = {
     ownerName: string;
     isPrimaryPayer: boolean;
     effectiveFrom: string;
-    effectiveTo?: string;
+    effectiveTo?: string | null;
     version?: string;
 };
 
@@ -289,7 +289,7 @@ export type ImportBatchResponse = {
      */
     taskId?: string;
     createdAt: string;
-    confirmedAt?: string;
+    confirmedAt?: string | null;
 };
 
 export type ImportErrorItem = {
@@ -331,8 +331,8 @@ export type KnowledgeArticleResponse = {
     category?: string;
     status: KnowledgeArticleStatus;
     version: string;
-    publishedAt?: string;
-    publishedBy?: string;
+    publishedAt?: string | null;
+    publishedBy?: string | null;
     createdAt: string;
 };
 
@@ -477,8 +477,8 @@ export type WorkOrderResponse = {
     description?: string;
     status: WorkOrderStatus;
     riskLevel: WorkOrderRisk;
-    assignedRepairerName?: string;
-    expectedCompletionAt?: string;
+    assignedRepairerName?: string | null;
+    expectedCompletionAt?: string | null;
     /**
      * 业主取消申请待确认
      */
@@ -504,7 +504,7 @@ export type TimelineEvent = {
     fromState?: WorkOrderStatus;
     toState?: WorkOrderStatus;
     comment?: string;
-    approvalRequestId?: string;
+    approvalRequestId?: string | null;
 };
 
 export type WorkOrderDetailResponse = {
@@ -517,13 +517,13 @@ export type WorkOrderDetailResponse = {
     description?: string;
     status: WorkOrderStatus;
     riskLevel: WorkOrderRisk;
-    assignedRepairerId?: string;
-    assignedRepairerName?: string;
-    expectedCompletionAt?: string;
+    assignedRepairerId?: string | null;
+    assignedRepairerName?: string | null;
+    expectedCompletionAt?: string | null;
     cancelRequested?: boolean;
-    cancelRequestReason?: string;
-    rejectReason?: string;
-    ownerFeedback?: string;
+    cancelRequestReason?: string | null;
+    rejectReason?: string | null;
+    ownerFeedback?: string | null;
     timeline: Array<TimelineEvent>;
     createdAt: string;
     version?: string;
@@ -550,8 +550,8 @@ export type AssignmentRequest = {
 
 export type AssignmentDeferredResponse = {
     outcome: 'PENDING_APPROVAL' | 'WORK_ITEM_CREATED';
-    approvalRequestId?: string;
-    workItemId?: string;
+    approvalRequestId?: string | null;
+    workItemId?: string | null;
     /**
      * 未直接派单的原因（紧急/冲突/无人可派/低置信度/L3）
      */
@@ -618,7 +618,7 @@ export type RepairWorkOrderResponse = {
      * 最小必要联系方式
      */
     contactPhone?: string;
-    expectedCompletionAt?: string;
+    expectedCompletionAt?: string | null;
     createdAt: string;
     version?: string;
 };
@@ -672,7 +672,7 @@ export type OwnerWorkOrderResponse = {
      */
     canCancel?: boolean;
     createdAt: string;
-    completedAt?: string;
+    completedAt?: string | null;
 };
 
 export type OwnerWorkOrderDetailResponse = {
@@ -683,8 +683,8 @@ export type OwnerWorkOrderDetailResponse = {
     category?: string;
     description?: string;
     status: WorkOrderStatus;
-    repairerNote?: string;
-    completionSummary?: string;
+    repairerNote?: string | null;
+    completionSummary?: string | null;
     cancelRequested?: boolean;
     timeline: Array<TimelineEvent>;
     createdAt: string;
@@ -724,14 +724,14 @@ export type ChargeStandardCreateRequest = {
     unitPrice: Money;
     billingPeriod: BillingPeriod;
     effectiveFrom: string;
-    effectiveTo?: string;
+    effectiveTo?: string | null;
 };
 
 export type ChargeStandardUpdateRequest = {
     name: string;
     unitPrice: Money;
     billingPeriod: BillingPeriod;
-    effectiveTo: string;
+    effectiveTo: string | null;
 };
 
 export type ChargeStandardResponse = {
@@ -742,7 +742,7 @@ export type ChargeStandardResponse = {
     billingPeriod: BillingPeriod;
     status: ChargeStandardStatus;
     effectiveFrom: string;
-    effectiveTo?: string;
+    effectiveTo?: string | null;
     version?: string;
 };
 
@@ -809,7 +809,7 @@ export type BillResponse = {
     dueDate: string;
     status: BillStatus;
     confirmedAt: string;
-    cancelledAt?: string;
+    cancelledAt?: string | null;
     version?: string;
 };
 
@@ -848,8 +848,8 @@ export type AdjustmentSummary = {
 export type BillDetailResponse = BillResponse & {
     payments?: Array<PaymentSummary>;
     adjustments?: Array<AdjustmentSummary>;
-    collectionTaskId?: string;
-    disputeId?: string;
+    collectionTaskId?: string | null;
+    disputeId?: string | null;
 };
 
 export type BillCancelRequest = {
@@ -1015,9 +1015,9 @@ export type ReminderRecord = {
     scheduledDay: number;
     templateId?: string;
     content?: string;
-    sentAt?: string;
+    sentAt?: string | null;
     status: ReminderStatus;
-    skipReason?: string;
+    skipReason?: string | null;
 };
 
 export type CollectionTaskResponse = {
@@ -1027,9 +1027,9 @@ export type CollectionTaskResponse = {
     unitName?: string;
     ownerName?: string;
     status: CollectionTaskStatus;
-    pausedReason?: string;
+    pausedReason?: string | null;
     reminders?: Array<ReminderRecord>;
-    nextActionAt?: string;
+    nextActionAt?: string | null;
     createdAt: string;
     version?: string;
 };
@@ -1046,8 +1046,8 @@ export type PaymentPromiseStatus = 'RECORDED' | 'DUE' | 'FULFILLED' | 'BROKEN' |
 
 export type PaymentPromiseResponse = {
     id: string;
-    billId?: string;
-    billNo?: string;
+    billId?: string | null;
+    billNo?: string | null;
     unitName?: string;
     ownerName?: string;
     promisedDate: string;
@@ -1060,7 +1060,7 @@ export type PaymentPromiseResponse = {
     /**
      * 到期跟进任务
      */
-    followUpTaskId?: string;
+    followUpTaskId?: string | null;
     createdAt: string;
 };
 
@@ -1070,11 +1070,11 @@ export type PaymentPromisePage = PageInfo & {
 
 export type OwnerPaymentPromiseResponse = {
     id: string;
-    billId?: string;
+    billId?: string | null;
     promisedDate: string;
     amount?: Money;
     status: PaymentPromiseStatus;
-    followUpTaskId?: string;
+    followUpTaskId?: string | null;
 };
 
 export type OwnerPaymentPromisePage = PageInfo & {
@@ -1089,12 +1089,12 @@ export type ServiceDisputeResponse = {
     unitName?: string;
     reason: string;
     status: ServiceDisputeStatus;
-    sourceMessageId?: string;
-    relatedWorkOrderId?: string;
-    pausedAt?: string;
-    pausedBy?: string;
-    recoverySuggestion?: string;
-    recoverySuggestedAt?: string;
+    sourceMessageId?: string | null;
+    relatedWorkOrderId?: string | null;
+    pausedAt?: string | null;
+    pausedBy?: string | null;
+    recoverySuggestion?: string | null;
+    recoverySuggestedAt?: string | null;
     decision?: {
         outcome?: 'APPROVED' | 'REJECTED';
         decidedBy?: string;
@@ -1146,23 +1146,23 @@ export type ApprovalRequestResponse = {
      * 预计副作用
      */
     expectedSideEffects?: string;
-    comment?: string;
+    comment?: string | null;
     /**
      * 关联 Agent Run
      */
-    agentRunId?: string;
+    agentRunId?: string | null;
     /**
      * 退回后关联原请求
      */
-    previousRequestId?: string;
+    previousRequestId?: string | null;
     createdAt: string;
     /**
      * 24 小时过期（BLK-DOM-003）
      */
     expiresAt: string;
-    decidedById?: string;
-    decidedByName?: string;
-    decidedAt?: string;
+    decidedById?: string | null;
+    decidedByName?: string | null;
+    decidedAt?: string | null;
     version?: string;
 };
 
@@ -1228,10 +1228,10 @@ export type WorkItemResponse = {
      */
     objectId: string;
     summary: string;
-    assignedToId?: string;
-    assignedToName?: string;
+    assignedToId?: string | null;
+    assignedToName?: string | null;
     createdAt: string;
-    dueAt?: string;
+    dueAt?: string | null;
 };
 
 export type WorkItemPage = PageInfo & {
@@ -1290,7 +1290,7 @@ export type TaskResponse = {
     lastError?: string;
     resultSummary?: string;
     createdAt: string;
-    finishedAt?: string;
+    finishedAt?: string | null;
 };
 
 export type AgentRunState = 'QUEUED' | 'RUNNING' | 'WAITING_APPROVAL' | 'WAITING_HUMAN' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED';
@@ -1488,8 +1488,8 @@ export type ToolResult = {
     result?: {
         [key: string]: unknown;
     };
-    approvalRequestId?: string;
-    workItemId?: string;
+    approvalRequestId?: string | null;
+    workItemId?: string | null;
     error?: {
         code?: string;
         message?: string;
