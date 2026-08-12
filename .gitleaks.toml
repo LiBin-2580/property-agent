@@ -1,0 +1,19 @@
+# property-agent gitleaks 配置（verify:security 使用）
+# 允许清单仅含本地开发占位值与测试假密钥，不含任何真实凭据。
+# 任何真实密钥一旦写入历史，必须轮换后从 git 历史清理，不得加入此清单。
+
+title = "property-agent gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "本地开发占位值与测试假密钥（非真实凭据）"
+regexes = [
+    "dev-placeholder-key",
+    "app_placeholder_2026",
+    "mig_placeholder_2026",
+    "agent_placeholder_2026",
+    "active-secret-2026",
+    "previous-secret-2026",
+]

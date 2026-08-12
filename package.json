@@ -23,5 +23,8 @@
   },
   "devDependencies": {
     "@redocly/cli": "2.46.1"
+  },
+  "overrides": {
+    "js-yaml": "4.3.1"
   }
 }

@@ -21,12 +21,11 @@ const gitleaks = isWindows ? 'gitleaks.exe' : 'gitleaks'
 function run(step, cmd, args, cwd = ROOT) {
   const label = `[${step.name}] ${cmd} ${args.join(' ')}`
   console.log(`\n>>> ${label}`)
-  // Windows 上 .cmd 包装器（npm.cmd/mvnw.cmd）必须经 shell 执行；参数均为简单 token，无引号风险
-  const res = spawnSync(cmd, args, {
-    cwd,
-    stdio: 'inherit',
-    shell: isWindows,
-  })
+  // Windows 上 .cmd/.bat 包装器（npm.cmd/mvnw.cmd）必须经 cmd.exe 执行，避免 shell 拼接告警
+  const isCmdWrapper = isWindows && /\.(cmd|bat)$/i.test(cmd)
+  const res = isCmdWrapper
+    ? spawnSync('cmd.exe', ['/d', '/s', '/c', `"${cmd}" ${args.map((a) => `"${a}"`).join(' ')}`], { cwd, stdio: 'inherit' })
+    : spawnSync(cmd, args, { cwd, stdio: 'inherit' })
   if (res.error) {
     console.error(`\n[FAILED] ${label}（${res.error.message}）`)
     process.exit(1)
@@ -77,11 +76,11 @@ function verifySecurity() {
     process.exit(1)
   }
 
-  // 依赖漏洞扫描：根 package-lock.json、apps/server/pom.xml、agent-runtime/uv.lock
-  run({ name: '依赖漏洞扫描（osv-scanner）' }, osvScanner, ['scan', '--exit-code-on-vulnerability', '.'], ROOT)
+  // 依赖漏洞扫描：根 package-lock.json、apps/server/pom.xml、agent-runtime/uv.lock（v2.4+ 发现漏洞默认退出码 1）
+  run({ name: '依赖漏洞扫描（osv-scanner）' }, osvScanner, ['scan', '.'], ROOT)
 
-  // 密钥扫描：当前 Git 仓库全部提交与工作区
-  run({ name: '密钥扫描（gitleaks）' }, gitleaks, ['detect', '--source', '.', '--redact', '--no-banner'], ROOT)
+  // 密钥扫描：当前 Git 仓库全部提交与工作区（占位值/测试假密钥白名单见 .gitleaks.toml）
+  run({ name: '密钥扫描（gitleaks）' }, gitleaks, ['detect', '--source', '.', '--config', '.gitleaks.toml', '--redact', '--no-banner'], ROOT)
 
   console.log('\n========================================')
   console.log('SECURITY CHECKS PASSED（扫描未发现高危漏洞与密钥）')
