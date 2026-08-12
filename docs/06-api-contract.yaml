@@ -341,6 +341,7 @@ paths:
       responses:
         '204':
           description: 重置成功
+        '400': { $ref: '#/components/responses/ProblemResponse' }
         '404': { $ref: '#/components/responses/ProblemResponse' }
   /admin/accounts/{accountId}/disable:
     post:
@@ -694,6 +695,8 @@ paths:
       responses:
         '204':
           description: 重置成功
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
   /owner-accounts/{ownerAccountId}/disable:
     post:
       operationId: disableOwnerAccount

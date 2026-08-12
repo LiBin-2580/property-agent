@@ -1918,6 +1918,10 @@ export type ResetInternalPasswordErrors = {
     /**
      * RFC 9457 错误响应
      */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
     404: ProblemDetails;
 };
 
@@ -2347,6 +2351,19 @@ export type ResetOwnerPasswordData = {
     query?: never;
     url: '/owner-accounts/{ownerAccountId}/reset-password';
 };
+
+export type ResetOwnerPasswordErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+};
+
+export type ResetOwnerPasswordError = ResetOwnerPasswordErrors[keyof ResetOwnerPasswordErrors];
 
 export type ResetOwnerPasswordResponses = {
     /**
