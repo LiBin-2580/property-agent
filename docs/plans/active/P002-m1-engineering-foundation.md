@@ -208,6 +208,7 @@ governing_document: docs/09-delivery-plan.md（M1 里程碑）
 - `set_config(..., true)` 是事务局部变量：JDBC autocommit 下独立语句设置即失效（且 custom GUC 残留空串导致 `uuid: ""` 报错），RLS 测试必须 `setAutoCommit(false)` 并在事务内提交，印证 System Design §7.2 事务规则。
 - PostgreSQL 18 无 `CREATE ROLE IF NOT EXISTS`，角色幂等改用 PL/pgSQL DO 块。
 - `spring-modulith-docs` 的 `Documenter` 不在 test artifact 中，骨架阶段移除文档生成测试（延后）。
+- CI 首个构建（2026-08-13，PR #9）：verify（1m16s）与 security（21s）两个 job 均绿色。非阻塞告警：① GitHub 强制弃用 Node 20 运行 Node 24 运行旧版 actions（checkout/setup-node/setup-java/setup-uv 被强制）；② `setup-java@v4` 已弃用，建议迁移 `actions/setup-java@v5`。均不阻塞合并，留待后续里程碑升级 actions 时处理。
 
 ## 13. 决策日志
 
@@ -221,7 +222,7 @@ governing_document: docs/09-delivery-plan.md（M1 里程碑）
 - 三服务（Web/API/Agent Runtime）本地可启动并通过健康检查；Nginx 同源代理四路径 200。
 - Flyway V1~V3 基线在 Testcontainers 空库与真实库均迁移成功，三角色授权与 `FORCE RLS`（tenant/community Policy）生效，`application_role` 未设上下文 0 行、正确上下文见种子。
 - 统一验证命令 `npm run verify` / `verify:security` 为 README、CI、System Design §17 共同引用的单一入口，本地全绿（前端 4 项、契约 2 项、Java 14 测试、Python 23 个、漏洞/密钥扫描通过）。
-- CI 流水线按 Quality Spec §18 编排，首个绿色构建待本分支 PR 推送确认。
+- CI 流水线按 Quality Spec §18 编排，首个绿色构建已确认（2026-08-13，PR #9：verify + security 双 job 通过）。
 - 浏览器兼容性冻结版本与性能测试工具/数据集基准记录在案，关闭 `BLK-QS-002`、`BLK-QS-003`。
 - serviceAuth 契约两端落地并通过自动化与跨服务手工验证；Model Gateway 完成真实 HTTP mock 网关最小连通验证（验证级别 mock，真实密钥延后 M4）。
 - Agent Runtime Python 3.13.12 版本基线全仓库同步；SecurityContext 决策（A 方案）登记，实现延后 M2。
@@ -230,7 +231,7 @@ governing_document: docs/09-delivery-plan.md（M1 里程碑）
 
 - **文档与实现偏差在里程碑内收口**：P002 落实过程中 Python 版本、浏览器/性能基准、精确版本、统一命令等多处"文档期望 vs 实现证据"偏差，在归档 P001 前通过 docs-calibration 一次性校准，避免带病进入 M2。
 - **AI 代验收有效性**：opencode 真实运行命令并留存输出（健康检查、psql 查询、签名客户端），避免"理论上通过"的空口断言；曾旭辉独立复核机制保留。
-- **遗留事项**：CI 首个构建绿色、push main 触发路径待 PR 推送/合入后确认；真实 MiMo 密钥联调延后 M4；k6 版本在首次压测时锁定。
+- **遗留事项**：push main 触发路径待 PR 合入后观察；真实 MiMo 密钥联调延后 M4；k6 版本在首次压测时锁定；CI actions 弃用告警（Node 20 强制、setup-java v4→v5）留待后续升级。
 
 ## 15. 修订记录
 
