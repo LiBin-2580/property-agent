@@ -23,7 +23,7 @@ related_documents:
   - docs/traceability-matrix.md
   - docs/PLANS.md
   - docs/CURRENT.md
-  - docs/plans/active/P001-full-project-documentation-system.md
+  - docs/plans/completed/P001-full-project-documentation-system.md
   - docs/decisions/ADR-002-agent-risk-levels.md
   - docs/decisions/ADR-003-langgraph-agent-runtime.md
   - docs/decisions/ADR-006-multi-end-web-architecture.md
@@ -90,7 +90,9 @@ related_documents:
 
 ## 4. 里程碑详细定义
 
-### M1 工程底座与验证基线（代码初始化）
+### M1 工程底座与验证基线（代码初始化）——已完成（2026-08-12）
+
+> 状态：✅ 已完成。P002 执行完毕，交付物全部验证，`BLK-QS-002`、`BLK-QS-003` 已关闭。详见 `docs/plans/active/P002-m1-engineering-foundation.md` 与 `docs/CURRENT.md`。
 
 #### 业务目标
 
@@ -789,3 +791,4 @@ M6 与 M3/M4/M5 无依赖关系，是主要并行窗口；M8 的 operations 部�
 - 2026-08-07：依据全部 Active 文档与 P001 里程碑 7 要求创建 Draft v0.1.0，建立 M1—M9 纵向业务增量拆分、依赖与并行策略、覆盖对照、风险与变更传播规则，登记 `BLK-DEL-001` 至 `BLK-DEL-003`。
 - 2026-08-07：项目负责人确认里程碑拆分、按业务纵向链路分工与 4 周排期；关闭 `BLK-DEL-002`，更新各里程碑负责人与并行安排，文档推进到 Review v0.2.0。
 - 2026-08-07：独立 Review 完成，修正一致性级与建议级问题并同步源头文档；关闭 `BLK-DEL-001`，文档转为 `Active` v1.0.0。
+- 2026-08-12：M1 里程碑完成（P002 落地）：三服务可启动、Flyway/RLS 基线、统一验证命令与 CI、浏览器兼容性冻结版本与性能基准记录在案，关闭 `BLK-QS-002`、`BLK-QS-003`；M1 节标记已完成。

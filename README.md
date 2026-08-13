@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent 项目说明与运行入口
 status: Active
-version: 1.5.0
+version: 1.6.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-06
+last_updated: 2026-08-12
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 项目安装与运行入口
@@ -38,7 +38,7 @@ GitHub 私有仓库：`git@github.com:LiBin-2580/property-agent.git`。
 - 产品通过 Web 页面使用，不开发独立 App 或小程序。
 - 大模型使用小米 `mimo-v2.5` 托管 API。
 - 多 Agent 编排采用独立 Python LangGraph Runtime；客服、维修和财务追缴三个 Agent 作为同一 Runtime 内的 Subgraph，业务写入仍由 Java 系统授权和执行。
-- Java 业务系统运行时使用 JDK 17，Python Agent Runtime 使用 Python 3.13.14。
+- Java 业务系统运行时使用 JDK 17，Python Agent Runtime 使用 Python 3.13.12。
 - V1 不引入 Redis；Session、任务状态与 Agent Checkpoint 使用 PostgreSQL，服务间异步投递不引入消息 Broker。
 - 一个 Vue 项目承载 `/admin` 物业管理端、`/repair` 维修移动端和 `/owner` 业主移动端；三端不直接通信，共用一个 Java API 并由服务端强制授权。
 - 前端采用 Vue 3 + TypeScript + Vite、Vue Router、Pinia、Element Plus 和 npm；OpenAPI 生成 TypeScript API Client，严格类型检查作为 AI Coding 和 CI 门禁。
@@ -65,7 +65,7 @@ GitHub 私有仓库：`git@github.com:LiBin-2580/property-agent.git`。
 - Vue 3 + TypeScript + Vite 前端；
 - JDK 17 + Spring Boot 4.1.x + MyBatis-Plus 后端；
 - PostgreSQL 18.x；
-- Python 3.13.14 + LangGraph Agent Runtime；
+- Python 3.13.12 + LangGraph Agent Runtime；
 - OpenAI-compatible 模型接入方式，模型调用必须经过统一 Model Gateway 和 Agent Orchestrator；
 - PostgreSQL Outbox、私有 S3-compatible 对象存储和单机 Docker Compose 比赛拓扑。
 
@@ -73,10 +73,13 @@ GitHub 私有仓库：`git@github.com:LiBin-2580/property-agent.git`。
 
 - HTTP API 字段、错误码与幂等协议；
 - Agent 工具 Schema、提示词、评测集与降级细则；
-- 精确依赖 patch 与锁文件；
 - 云厂商、域名、TLS 证书、对象存储提供商与备份工具。
 
-已冻结：统一验证命令 `npm run verify`（含 `verify:security`，锁 osv-scanner v2.5.0 / gitleaks v8.30.1）。
+已冻结：
+
+- 统一验证命令 `npm run verify`（含 `verify:security`，锁 osv-scanner v2.5.0 / gitleaks v8.30.1）；
+- 精确依赖 patch 与锁文件（P002-M1，2026-08）；
+- 浏览器兼容性冻结版本与性能测试基准（见 `docs/08-quality-spec.md` §15、§16.1，2026-08）。
 
 ## 安装、启动与验证
 

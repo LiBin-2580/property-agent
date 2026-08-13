@@ -54,7 +54,7 @@ related_documents:
 采用方案 C：
 
 1. JDK 17 + Spring Boot 业务系统负责全部可信业务事实、权限、状态机、事务、幂等和审计。
-2. Python 3.13.14 Agent Runtime 使用 LangGraph，包含一个顶层 Orchestrator Graph，以及客服、维修、财务追缴三个 Agent Subgraph。
+2. Python 3.13.12 Agent Runtime 使用 LangGraph，包含一个顶层 Orchestrator Graph，以及客服、维修、财务追缴三个 Agent Subgraph。
 3. 三个逻辑 Agent 共用一个 Agent Runtime 服务，V1 不拆成三个微服务。
 4. Model Gateway 位于 Agent Runtime，统一接入小米 `mimo-v2.5`。
 5. Agent Runtime 不直接读写业务表，只能调用 Java 提供的内部 Agent Tool API。
@@ -83,3 +83,7 @@ related_documents:
 5. Agent Runtime 不可用时，人工登录、查询、工单、账单和审批仍可使用。
 
 如果后续 Agent 负载、团队或合规边界明显分化，再评估把单个 Agent 拆成独立服务；不得仅为“多 Agent”名称提前拆分。
+
+## 修订记录
+
+- 2026-08-12：Python 运行时版本随 `ADR-004` 同步为 3.13.12（Agent Runtime 实际采用，uv standalone 最高支持）。

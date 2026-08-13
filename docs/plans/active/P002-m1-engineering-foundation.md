@@ -31,7 +31,7 @@ governing_document: docs/09-delivery-plan.md（M1 里程碑）
 完成后应当达到以下可观察结果：
 
 1. `infra/compose` 一条命令启动 PostgreSQL 18.x（`property_app` 业务库 + `agent_runtime` Checkpoint 库）、S3-compatible 对象存储与 Nginx。
-2. `apps/server`（Spring Boot 4.1.x）与 `agent-runtime`（Python 3.13.14 FastAPI）通过健康检查；`apps/web`（Vue 3 + TypeScript）可本地启动并访问登录占位页。
+2. `apps/server`（Spring Boot 4.1.x）与 `agent-runtime`（Python 3.13.12 FastAPI）通过健康检查；`apps/web`（Vue 3 + TypeScript）可本地启动并访问登录占位页。
 3. Flyway 空库升级成功：Tenant/Community 种子、数据库角色（`application_role`/`migration_role`/`agent_role`）、`FORCE RLS` 基础 Policy 生效。
 4. 统一验证命令可一键执行静态检查与构建（前端类型检查、Java 编译与 Modulith 结构验证、Python 静态检查、OpenAPI 规范校验）。
 5. CI 流水线首个绿色构建；浏览器兼容性冻结版本与性能测试基准记录在案（关闭 `BLK-QS-002`、`BLK-QS-003`）。
@@ -102,7 +102,7 @@ governing_document: docs/09-delivery-plan.md（M1 里程碑）
 
 ### P002-M1-4 Agent Runtime 骨架与 serviceAuth ✅（2026-08-11）
 
-1. ✅ 初始化 `agent-runtime`：Python 3.13.14、FastAPI、ruff/mypy 配置、LangGraph 依赖引入与空图骨架、Model Gateway 最小客户端（超时/重试框架，mock 网关优先）。
+1. ✅ 初始化 `agent-runtime`：Python 3.13.12、FastAPI、ruff/mypy 配置、LangGraph 依赖引入与空图骨架、Model Gateway 最小客户端（超时/重试框架，mock 网关优先）。
 2. ✅ `serviceAuth` 中间件：HMAC 签名/验签、时间窗口（±5 分钟）、Nonce 去重（最小实现）、失败统一 401。
 3. ✅ 验证：`serviceAuth` 最小契约测试通过（`TEST-CON-004`）；mock 网关连通；健康检查通过。
 4. ℹ️ 偏差记录：Python 实际 3.13.12（uv standalone 最新支持），LangGraph 1.2.10（无 FastAPI 版本）、Starlette 0.55.2（带 FastAPI 版本）；V1 内部端点实现为独立 filter（服务端默认不加 application/json 安全头，客户端签名不受影响）。
@@ -189,7 +189,11 @@ governing_document: docs/09-delivery-plan.md（M1 里程碑）
   - 结果：`scripts/verify.mjs` 统一验证入口（fail-fast：前端 4 项 + TEST-CON-001/002 + Java mvnw verify + Python ruff/mypy/pytest，`--security` 走 osv-scanner v2.5.0 + gitleaks v8.30.1）；`package.json` 冻结 `verify`/`verify:security`/`check:openapi`，README 同步；`.github/workflows/ci.yml` 按 Quality Spec §18 编排（verify/security 两 job，push main/PR 触发）；`apps/web` 补 vitest 4.1.10 与 auth-store 测试；契约 v1.0.1 语法修复（nullable→3.1 type 数组、reset-password 补 4XX、YAML 缩进）；本地 `npm run verify` 与 `verify:security` 全绿（312 包无漏洞、19 提交无密钥）；CI 首个构建待 PR 推送确认。
   - 发现：osv-scanner v2.4+ 移除 `--exit-code-on-vulnerability`（发现漏洞默认退出码 1）；js-yaml 4.2.0 高危漏洞（`GHSA-52cp-r559-cp3m`/`GHSA-5p4m-2wfm-xmqj`）来自 openapi-ts 传递依赖 ref-parser 精确固定 4.2.0，npm overrides 对已锁定精确依赖不生效（需删 lock 重装），overrides 强制 4.3.1 后 osv 扫描 0 漏洞；gitleaks 对本地占位/测试假密钥（`*_placeholder_2026`、`*-secret-2026`、`dev-placeholder-key`）的 generic-api-key 误报，用 `.gitleaks.toml` allowlist 精确白名单化；Windows shell:true 有 DEP0190 告警但 cmd.exe 手工拼接与 npm.cmd 引号规则不兼容，保留 shell:true（CI Node 22 无此告警）。
   - 验证证据：`evidence/P002-M1-5-verify-evidence.md`
-- [ ] P002-M1-6：冻结记录与里程碑验收。
+- [x] P002-M1-6：冻结记录与里程碑验收。
+  - 完成时间：2026-08-12
+  - 结果：Quality Spec v1.1.0 冻结浏览器兼容性版本（Chrome/Edge 最新稳定版及上一稳定版，Chromium 151/150 基线）与性能测试工具/数据集基准（k6），关闭 `BLK-QS-002/003`；Agent Runtime Python 3.13.12 全仓库文档同步；新增 Model Gateway 真实 HTTP mock 网关连通测试（验证级别 mock，Python 23 用例全绿）；System Design §17 统一验证命令回填与 ADR-007/009/011 精确版本锁定回填；SecurityContext 决策（A 方案）登记 §13；M1 人工验收 A—D 全部通过（三服务健康检查、Nginx 四路径 200、Flyway V1~V3 + RLS 生效、serviceAuth 401/200/401）；`npm run verify` 全绿；P001 归档到 `docs/plans/completed/`。M1 工程底座里程碑完成。
+  - 任务 spec：`tasks/P002-M1-6-browser-perf-freeze.md`、`tasks/P002-M1-6-python-version-sync.md`、`tasks/P002-M1-6-mimo-connectivity.md`、`tasks/P002-M1-6-docs-calibration.md`、`tasks/P002-M1-6-m1-acceptance.md`
+  - 验证证据：`evidence/P002-M1-6-*-evidence.md`（4 份，验收见 m1-acceptance-evidence）
 
 ## 12. 发现与意外
 
@@ -204,15 +208,32 @@ governing_document: docs/09-delivery-plan.md（M1 里程碑）
 - `set_config(..., true)` 是事务局部变量：JDBC autocommit 下独立语句设置即失效（且 custom GUC 残留空串导致 `uuid: ""` 报错），RLS 测试必须 `setAutoCommit(false)` 并在事务内提交，印证 System Design §7.2 事务规则。
 - PostgreSQL 18 无 `CREATE ROLE IF NOT EXISTS`，角色幂等改用 PL/pgSQL DO 块。
 - `spring-modulith-docs` 的 `Documenter` 不在 test artifact 中，骨架阶段移除文档生成测试（延后）。
+- CI 首个构建（2026-08-13，PR #9）：verify（1m16s）与 security（21s）两个 job 均绿色。非阻塞告警：① GitHub 强制弃用 Node 20 运行 Node 24 运行旧版 actions（checkout/setup-node/setup-java/setup-uv 被强制）；② `setup-java@v4` 已弃用，建议迁移 `actions/setup-java@v5`。均不阻塞合并，留待后续里程碑升级 actions 时处理。
 
 ## 13. 决策日志
 
-（本步骤无影响架构的新决策；migration_role 属性配置按既有 ADR-009 落地）
+- **SecurityContext 决策（2026-08-12，项目负责人拍板）**：`HmacServiceAuthFilter` 验签通过后不建立 Spring SecurityContext（P002-M1-4 遗留，M1-5 evidence 记录）。M2+ 新增 `/internal/*` 端点（ADR-010 outbox 投递等）时会被 `anyRequest().authenticated()` 拒绝。**采用 A 方案（filter 验签后写认证）**：验签成功后把服务身份（serviceId）写入 SecurityContext，`/internal/**` 授权层按已认证放行。理由：默认拒绝的安全兜底更稳（新 `/internal/*` 未配好即 401，而非裸奔放行）、支持后续基于服务主体的细粒度授权与审计。实现随 M2+ `/internal/*` 端点落地，本里程碑不改代码。
+- migration_role 属性配置按既有 ADR-009 落地（无新架构决策）。
 
 ## 14. 结果与复盘
 
-（里程碑验收时统一填写）
+### 已实现结果（2026-08-12，M1 完成）
+
+- 三服务（Web/API/Agent Runtime）本地可启动并通过健康检查；Nginx 同源代理四路径 200。
+- Flyway V1~V3 基线在 Testcontainers 空库与真实库均迁移成功，三角色授权与 `FORCE RLS`（tenant/community Policy）生效，`application_role` 未设上下文 0 行、正确上下文见种子。
+- 统一验证命令 `npm run verify` / `verify:security` 为 README、CI、System Design §17 共同引用的单一入口，本地全绿（前端 4 项、契约 2 项、Java 14 测试、Python 23 个、漏洞/密钥扫描通过）。
+- CI 流水线按 Quality Spec §18 编排，首个绿色构建已确认（2026-08-13，PR #9：verify + security 双 job 通过）。
+- 浏览器兼容性冻结版本与性能测试工具/数据集基准记录在案，关闭 `BLK-QS-002`、`BLK-QS-003`。
+- serviceAuth 契约两端落地并通过自动化与跨服务手工验证；Model Gateway 完成真实 HTTP mock 网关最小连通验证（验证级别 mock，真实密钥延后 M4）。
+- Agent Runtime Python 3.13.12 版本基线全仓库同步；SecurityContext 决策（A 方案）登记，实现延后 M2。
+
+### 复盘要点
+
+- **文档与实现偏差在里程碑内收口**：P002 落实过程中 Python 版本、浏览器/性能基准、精确版本、统一命令等多处"文档期望 vs 实现证据"偏差，在归档 P001 前通过 docs-calibration 一次性校准，避免带病进入 M2。
+- **AI 代验收有效性**：opencode 真实运行命令并留存输出（健康检查、psql 查询、签名客户端），避免"理论上通过"的空口断言；曾旭辉独立复核机制保留。
+- **遗留事项**：push main 触发路径待 PR 合入后观察；真实 MiMo 密钥联调延后 M4；k6 版本在首次压测时锁定；CI actions 弃用告警（Node 20 强制、setup-java v4→v5）留待后续升级。
 
 ## 15. 修订记录
 
 - 2026-08-07：创建初版计划，作为 Delivery Plan M1 里程碑的实施 ExecPlan（P002）。
+- 2026-08-12：M1 完成，P002-M1-6 勾选并记录验证摘要；§13 登记 SecurityContext 决策（A 方案）；§14 结果与复盘完成。

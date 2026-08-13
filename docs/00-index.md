@@ -1,11 +1,11 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.19.0
+version: 1.20.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-07
+last_updated: 2026-08-12
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 文档清单
@@ -68,15 +68,15 @@ related_documents:
 
 ## 当前活跃计划
 
-- `docs/plans/active/P001-full-project-documentation-system.md`
-- `docs/plans/active/P002-m1-engineering-foundation.md`
+- `docs/plans/active/P002-m1-engineering-foundation.md`（M1 工程底座，2026-08-12 已完成，待归档）
+- `docs/plans/completed/P001-full-project-documentation-system.md`（已完成，2026-08-12 归档）
 
 ## 当前关键决策
 
 - `docs/decisions/ADR-001-multitenant-foundation.md`：采用多租户逻辑底座，V1 单 Tenant 单小区；物理数据库隔离方式延后到 System Design 确认。
 - `docs/decisions/ADR-002-agent-risk-levels.md`：采用 L1 自动执行、L2 人工审批、L3 人工处理的 Agent 风险分级；具体动作等级延后到正式业务与 Agent 设计共同确认。
 - `docs/decisions/ADR-003-langgraph-agent-runtime.md`：采用独立 Python LangGraph Agent Runtime；三个业务 Agent 作为同一 Runtime 内的 Subgraph，Java 系统保留可信业务执行权。
-- `docs/decisions/ADR-004-runtime-version-baseline.md`：V1 使用 JDK 17 与 Python 3.13.14，开发、CI 和容器保持一致运行时基线。
+- `docs/decisions/ADR-004-runtime-version-baseline.md`：V1 使用 JDK 17 与 Python 3.13.12，开发、CI 和容器保持一致运行时基线。
 - `docs/decisions/ADR-005-no-redis-v1.md`：V1 不引入 Redis；Session、任务与 Agent Checkpoint 使用关系数据库方案，达到实测触发条件后再以新 ADR 评审。
 - `docs/decisions/ADR-006-multi-end-web-architecture.md`：一个 Vue 项目承载物业管理、维修和业主三个路由分区；端间不直连，安全边界由 Java API 强制执行。
 - `docs/decisions/ADR-007-frontend-stack.md`：前端采用 Vue 3 + TypeScript + Vite、Vue Router、Pinia、Element Plus 和 npm，以严格类型及 OpenAPI 生成 Client 支撑多端与 AI Coding。
