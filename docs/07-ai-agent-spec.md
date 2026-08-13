@@ -44,7 +44,7 @@ related_documents:
 依据 `ADR-003`，V1 使用独立 Python LangGraph Agent Runtime，一个顶层 Orchestrator Graph 承载三个业务 Agent Subgraph：
 
 ```text
-Agent Runtime（Python 3.13.14 + LangGraph）
+Agent Runtime（Python 3.13.12 + LangGraph）
 ├── Orchestrator Graph（顶层路由与协作）
 │   ├── 客服 Agent Subgraph（AGENT-001）
 │   ├── 维修 Agent Subgraph（AGENT-002）

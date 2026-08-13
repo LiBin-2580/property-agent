@@ -53,3 +53,7 @@ related_documents:
 3. 三个路由分区分别完成权限、懒加载和桌面/手机视口测试。
 4. ESLint 阻止未使用代码、危险 Promise、明显类型逃逸和不受控依赖方向。
 5. 依赖锁文件可在开发机和 CI 重复安装，并输出锁定的 Node.js 与 npm 版本。
+
+## 修订记录
+
+- 2026-08-12：npm workspaces 已启用（P002-M1-3），前端精确版本已锁定：Vue 3.5.41 + Vite 7.3.6 + vue-router 4.6.4 + pinia 4.0.2 + Element Plus 2.14.4 + TS 5.9.3；CI 固定 Node 22 LTS（本地 Node 24.14.0），`package-lock.json` 入 Git。

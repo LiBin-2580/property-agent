@@ -60,3 +60,7 @@ V1 需要确定 PostgreSQL/MySQL、业务与 Agent Checkpoint 的物理边界，
 4. Outbox 与任务表在多 Worker 下使用 `SKIP LOCKED` 无重复副作用，并通过崩溃重领测试。
 5. LangGraph PostgreSQL Checkpointer 完成中断恢复、进程重启和 Checkpoint 保留/清理测试。
 6. 同时备份并恢复 `property_app` 与 `agent_runtime`，验证业务事实不会由陈旧 Checkpoint 覆盖。
+
+## 修订记录
+
+- 2026-08-12：精确版本已锁定（P002-M1-1）：PostgreSQL 18.4，`property_app` 与 `agent_runtime` 双库由 `infra/compose` 编排，`FORCE RLS` 基线 V1~V3 迁移与角色（application/migration/agent）已落地（TEST-MIG-001/004 通过）。

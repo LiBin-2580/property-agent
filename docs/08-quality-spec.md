@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.0.1
+version: 1.1.0
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-08-07
+last_updated: 2026-08-12
 last_reviewed: 2026-08-07
 source_of_truth_for:
   - Definition of Done 与质量门禁
@@ -205,8 +205,13 @@ related_documents:
 
 ## 15. 性能与容量测试
 
-1. 容量数据集：按 `NFR-PERF-001`（500 户、1000 名业主联系人、20 个内部账号）构造测试数据。
-2. 非 AI 操作：代表性查询与提交操作 P95 服务端响应 ≤ 1 秒，可见结果 ≤ 2 秒（NFR-PERF-002、AC-025、System Design §15.1）。
+**冻结记录（2026-08-12，P002-M1-6，关闭 `BLK-QS-003`）**：
+
+- 性能测试工具：Grafana k6（脚本化、CI 可集成、跨平台）。具体 k6 版本在首次实际压测时（预计 M5+）锁定 GitHub Releases latest 并记录当次证据；M1 阶段只冻结工具选型与基准，不安装不运行。
+- 容量数据集：按 `NFR-PERF-001`（500 户、1000 名业主联系人、20 个内部账号）构造。
+
+1. 容量数据集：按 `NFR-PERF-001`（500 户、1000 名业主联系人、20 个内部账号）构造测试数据，数据构造脚本与生成规则随首次压测（TEST-PERF-001 数据准备）落地。
+2. 非 AI 操作：代表性查询与提交操作 P95 服务端响应 ≤ 1 秒，可见结果 ≤ 2 秒（NFR-PERF-002、AC-025、System Design §15.1），使用 k6 执行脚本化压测。
 3. Agent 状态反馈：Agent 请求 10 秒内显示首个可见状态（NFR-PERF-003、AC-026、Agent Spec §13 单 Run P95 ≤ 30 秒）。
 4. 禁止无分页全表读取；列表、审计、欠费、工单状态与任务领取按真实查询验证组合索引生效（System Design §15.1）。
 
@@ -219,7 +224,7 @@ related_documents:
 1. demo 环境固定种子数据冒烟：三端登录、基础查询、看板摘要（System Design §16.1）。
 2. 黄金场景人工脚本：按 PRD §13 逐条执行并记录观察结果（AC-024 人工视角）。
 3. 恢复演练：比赛环境每日备份验证与恢复演练，`RPO ≤ 24 小时、RTO ≤ 4 小时`（ADR-012、System Design §15.2）。
-4. 兼容性验收：在 NFR-UX-003 冻结版本的最新版 Chrome 和 Edge 执行核心流程（冻结版本在代码初始化时记录）。
+4. 兼容性验收：在 NFR-UX-003 冻结版本的最新版 Chrome 和 Edge 执行核心流程（冻结版本在代码初始化时记录）。**冻结版本（2026-08，关闭 `BLK-QS-002`）**：Chrome 与 Edge 采用冻结时最新稳定版及上一稳定版（Chromium 151/150 基线，2026-08-12 经 endoflife.date 查证）；验收时以冻结日当时的最新版 Chrome 和 Edge 执行。
 5. 安全验收：确认日志与错误信息不泄露密码、Session、完整手机号、缴费凭据正文与未脱敏模型上下文（NFR-SEC-002、System Design §14.1）。
 
 ### 16.2 人工验收记录要求
@@ -333,8 +338,8 @@ related_documents:
 | 编号 | 问题 | 状态 |
 |---|---|---|
 | `BLK-QS-001`（Closed） | 本文件 Draft 需要项目负责人 Review 与独立 Review 后转 Active | 独立 Review 已完成（2026-08-07，Claude Code 受李彬委托代曾旭辉执行），未发现新增 Blocking，文档转为 Active |
-| `BLK-QS-002` | 浏览器兼容性冻结版本（NFR-UX-003）需在代码初始化时随统一验证命令一起记录 | Open（实现门禁，不阻塞文档激活） |
-| `BLK-QS-003` | 性能测试数据集与基准（TEST-PERF-001/002）需在实现阶段按真实环境确认工具与阈值细节 | Open（实现门禁，不阻塞文档激活） |
+| `BLK-QS-002`（Closed） | 浏览器兼容性冻结版本（NFR-UX-003）需在代码初始化时随统一验证命令一起记录 | 已冻结（2026-08-12，P002-M1-6）：Chrome/Edge 采用冻结时最新稳定版及上一稳定版（Chromium 151/150 基线），记录于 §16.1 |
+| `BLK-QS-003`（Closed） | 性能测试数据集与基准（TEST-PERF-001/002）需在实现阶段按真实环境确认工具与阈值细节 | 已冻结（2026-08-12，P002-M1-6）：工具冻结为 Grafana k6，数据集与阈值记录于 §15（k6 版本待首次压测时锁定） |
 
 ### 22.2 假设（不改变业务含义）
 
@@ -359,3 +364,4 @@ related_documents:
 - 2026-08-07：依据 Active PRD、Product Design、Domain Model、System Design、API Contract 与 AI Agent Spec 创建 Draft v0.1.0，建立 DoD、测试层级、状态机/权限/Migration/Agent eval/异常降级测试责任、AC/NFR 到 TEST 的映射、人工验收流程与测试编号体系，登记 `BLK-QS-001` 至 `BLK-QS-003`。
 - 2026-08-07：Claude Code 受李彬委托代曾旭辉完成独立 Review，未发现新增 Blocking；关闭 `BLK-QS-001`，本文档转为 `Active` v1.0.0。
 - 2026-08-07：Delivery Plan 独立 Review 发现两处一致性修正（bump v1.0.1）：§19 `AC-032` 的 eval 责任由 `TEST-AGENT-004`（承诺争议与催缴函草稿）更正为 `TEST-AGENT-003`（报修分类与派单决策，含全部 L3）；§21 契约测试索引由 `TEST-CON-001~004` 补齐为 `TEST-CON-001~005`（含 §8 已定义的 Agent 工具契约与人工专属负向）。
+- 2026-08-12：M1/P002 冻结记录（bump v1.1.0）：§15 冻结性能测试工具（Grafana k6）与数据集/阈值基准、§16.1 冻结浏览器兼容性版本（Chrome/Edge 最新稳定版及上一稳定版，Chromium 151/150 基线），关闭 `BLK-QS-002`、`BLK-QS-003`。

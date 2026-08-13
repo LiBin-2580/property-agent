@@ -58,6 +58,10 @@ related_documents:
 5. 动态排序、筛选和批量更新经过白名单与参数化测试，禁止任意 SQL 片段注入和无条件全表更新。
 6. Spring Modulith 结构检查证明 Mapper 未跨模块泄漏，Controller 未直接依赖 Mapper 或返回持久化对象。
 
+## 修订记录
+
+- 2026-08-12：精确版本已锁定（P002-M1-2）：Spring Boot 4.1.0 + MyBatis-Plus 3.5.17 + Maven Wrapper 3.9.9 在 JDK 17 下完成最小启动、测试与打包；Testcontainers PostgreSQL 18 空库 Flyway 迁移与 Modulith 结构验证通过。
+
 ## 外部依据
 
 - [MyBatis-Plus 官方仓库](https://github.com/baomidou/mybatis-plus)：提供 `mybatis-plus-spring-boot4-starter`，许可证为 Apache-2.0。

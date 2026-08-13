@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.0.0
+version: 1.0.1
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-08-06
+last_updated: 2026-08-12
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - V1 系统架构、模块边界与依赖方向
@@ -40,7 +40,7 @@ related_documents:
 
 本文档把 Active 的 Project Context、V1 PRD、Product Design、Domain Model 和 ADR 转换为可实施的系统架构、模块边界和工程约束，不重新定义产品范围、页面行为、领域状态机或 Agent 风险等级。
 
-项目负责人已确认全部 System Design 架构决策：`ADR-003` 与 `ADR-004` 固定独立 Python LangGraph Agent Runtime、JDK 17 和 Python 3.13.14；`ADR-005` 至 `ADR-011` 固定无 Redis、多端 Web、前后端技术栈、PostgreSQL RLS、Outbox 内部 HTTP 和 MyBatis-Plus；`ADR-012` 固定比赛部署、文件、安全与恢复基线。本文档已完成与 Active Product Design、Domain Model 的交叉校准，并由 opencode 受李彬委托代曾旭辉完成独立 Review，未发现新增 Blocking，当前为 `Active`，可以作为 API Contract、AI Agent Spec 与后续编码的架构依据；产品整体仍须通过编码就绪门禁。
+项目负责人已确认全部 System Design 架构决策：`ADR-003` 与 `ADR-004` 固定独立 Python LangGraph Agent Runtime、JDK 17 和 Python 3.13.12；`ADR-005` 至 `ADR-011` 固定无 Redis、多端 Web、前后端技术栈、PostgreSQL RLS、Outbox 内部 HTTP 和 MyBatis-Plus；`ADR-012` 固定比赛部署、文件、安全与恢复基线。本文档已完成与 Active Product Design、Domain Model 的交叉校准，并由 opencode 受李彬委托代曾旭辉完成独立 Review，未发现新增 Blocking，当前为 `Active`，可以作为 API Contract、AI Agent Spec 与后续编码的架构依据；产品整体仍须通过编码就绪门禁。
 
 ## 2. 设计目标与约束
 
@@ -130,18 +130,18 @@ flowchart LR
 
 ## 4. 已确认技术栈
 
-JDK 17 与 Python 3.13.14 已由 `ADR-004` 确认，前端技术栈已由 `ADR-007` 确认，Java 后端与数据访问技术栈已由 `ADR-011` 确认，数据库与租户隔离已由 `ADR-009` 确认。精确 patch、锁文件和兼容测试在代码初始化时冻结，不改变本节已经确认的架构组件。
+JDK 17 与 Python 3.13.12 已由 `ADR-004` 确认，前端技术栈已由 `ADR-007` 确认，Java 后端与数据访问技术栈已由 `ADR-011` 确认，数据库与租户隔离已由 `ADR-009` 确认。精确 patch、锁文件和兼容测试在代码初始化时冻结（P002 已落地，见 §17），不改变本节已经确认的架构组件。
 
 | 层次 | 已确认方案 | 选择理由 |
 |---|---|---|
 | 前端 | Vue 3 + TypeScript + Vite（已确认） | 严格类型与 OpenAPI 生成 Client 支撑多端、权限 DTO、复杂状态及 AI Coding |
 | 前端状态与路由 | Vue Router + Pinia（已确认） | 只管理页面路由、登录态和跨页 UI 状态；服务端数据不重复塞入全局 Store |
 | UI | Element Plus + 项目内响应式样式（已确认） | 提高管理端交付速度；业主端和维修入口使用同一设计 Token，避免再引入第二套大型 UI 库 |
-| Node.js 与包管理 | npm 已确认；Node.js 精确版本和 workspace 布局待初始化 Spike | 依赖版本依据官方兼容要求、锁文件和 CI 结果固定，不凭推荐稿提前钉死 |
+| Node.js 与包管理 | npm workspaces 已启用；Node.js CI 固定 22（本地 24.14.0），2026-08 已锁定 | 依赖版本依据官方兼容要求、锁文件和 CI 结果固定，不凭推荐稿提前钉死 |
 | 后端 | JDK 17 + Spring Boot 4.1.x（已确认） | JDK 17 为已确认 LTS 基线；Spring Boot 4.1 官方最低要求为 Java 17 |
 | 后端构建 | Maven Wrapper（已确认） | Windows 与 CI 使用相同 Maven 版本；不依赖开发机全局 Maven |
 | 模块治理 | Spring Modulith 2.1.x（已确认） | 校验模块依赖无环、限制内部实现泄露，并支持模块级集成测试和可靠事件记录 |
-| Agent Runtime | Python 3.13.14 + LangGraph + FastAPI + Pydantic（已确认） | Python 版本已确认；LangGraph 已由 ADR-003 确认，FastAPI/Pydantic 作为其 HTTP 与 Schema 依赖；提供显式多 Agent 状态图、Subgraph、Checkpoint 和人工中断恢复 |
+| Agent Runtime | Python 3.13.12 + LangGraph + FastAPI + Pydantic（已确认） | Python 版本已确认；LangGraph 已由 ADR-003 确认，FastAPI/Pydantic 作为其 HTTP 与 Schema 依赖；提供显式多 Agent 状态图、Subgraph、Checkpoint 和人工中断恢复 |
 | Agent HTTP | HTTPX + 版本化内部 REST/JSON（已确认） | 调用 MiMo 与 Java Agent Tool API；统一超时、相关 ID 和幂等键 |
 | 数据访问 | MyBatis-Plus 3.5.x；复杂与安全关键查询使用显式 Mapper SQL/XML（已确认） | 常规 CRUD 减少样板；账务统计、任务领取、RLS 设置等关键路径保留显式 SQL 控制 |
 | 数据库 | PostgreSQL 18.x（已确认） | 支持事务、约束、JSONB、`SKIP LOCKED` 和 RLS；单实例内分离业务库与 Agent Checkpoint 库 |
@@ -150,7 +150,7 @@ JDK 17 与 Python 3.13.14 已由 `ADR-004` 确认，前端技术栈已由 `ADR-0
 | 测试 | JUnit 5、Testcontainers、Spring Modulith Test、Vitest、Playwright | 覆盖领域、真实 PostgreSQL 集成、模块边界、前端单测和端到端黄金场景 |
 | 部署 | 单台 Linux VM + Docker Compose + Nginx | 满足比赛容量和两人运维能力；保留拆分 API/Worker/数据库的演进路径 |
 
-版本规则：锁定大版本和基线小版本，初始化代码时记录精确版本及锁文件；补丁版本通过 CI 后可升级，不在本设计里长期钉死具体 patch。
+版本规则：锁定大版本和基线小版本，初始化代码时记录精确版本及锁文件（P002-M1 已落地：PostgreSQL 18.4、Spring Boot 4.1.0、MyBatis-Plus 3.5.17、Python 3.13.12、Node 22 等，见证据与 §17）；补丁版本通过 CI 后可升级，不在本设计里长期钉死具体 patch。
 
 ### 4.1 TypeScript 工程约束
 
@@ -540,6 +540,8 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN | SUCCEEDED | FAILED | C
 
 System Design 只规定验证能力，不在产品代码初始化前虚构可执行命令。代码初始化时必须在仓库根目录落地跨平台统一入口，并由 README、CI 和本文件共同引用同一组真实命令。Java 使用 Maven Wrapper，前端使用 npm Script，Python Agent 使用项目内隔离环境和锁文件；精确命令、patch 版本和依赖锁属于实现基线，不作为架构方案是否成立的替代证据。
 
+**统一验证命令已落地（2026-08，P002-M1-5）**：`npm run verify`（日常：前端类型/Lint/构建/测试 + OpenAPI 契约校验 TEST-CON-001 + 生成 Client 一致性 TEST-CON-002 + Java `mvnw verify` + Python ruff/mypy/pytest）与 `npm run verify:security`（osv-scanner 依赖漏洞扫描 + gitleaks 密钥扫描）。README、CI（`.github/workflows/ci.yml`）与本文件共同引用，Quality Spec §18.4 同步。
+
 验证范围至少包括：
 
 1. Spring Modulith 模块依赖和无环检查；
@@ -556,7 +558,7 @@ System Design 只规定验证能力，不在产品代码初始化前虚构可执
 
 | 编号 | 决策事项 | 已确认方案 | 关闭依据 |
 |---|---|---|---|
-| `BLK-SYS-001`（Closed） | 主技术栈架构 | Vue 3 TypeScript、npm、JDK 17、Spring Boot 4.1.x、Maven Wrapper、Spring Modulith 2.1.x、MyBatis-Plus 3.5.x、Flyway、PostgreSQL 18.x、Python 3.13.14、LangGraph、FastAPI、Pydantic 与 HTTPX | 已由 ADR-004、ADR-007、ADR-009、ADR-011 及本文档确认；精确 patch、锁文件与兼容测试转为代码初始化门禁，不再冒充架构 Blocking |
+| `BLK-SYS-001`（Closed） | 主技术栈架构 | Vue 3 TypeScript、npm、JDK 17、Spring Boot 4.1.x、Maven Wrapper、Spring Modulith 2.1.x、MyBatis-Plus 3.5.x、Flyway、PostgreSQL 18.x、Python 3.13.12、LangGraph、FastAPI、Pydantic 与 HTTPX | 已由 ADR-004、ADR-007、ADR-009、ADR-011 及本文档确认；精确 patch、锁文件与兼容测试已由 P002 代码初始化冻结 |
 | `BLK-SYS-002`（Closed） | 架构形态 | Java 模块化业务单体 + API/Worker；独立 Python LangGraph Agent Runtime；三个 Agent 不分别拆服务 | 已由项目负责人确认并形成 ADR-003 |
 | `BLK-SYS-003`（Closed） | 多租户物理隔离 | PostgreSQL 单实例内分离 `property_app` 与 `agent_runtime`；业务库共享 Schema，显式 Tenant/Community 字段 + 应用校验 + `FORCE RLS`；Migration、应用和 Agent 角色分离 | 已由项目负责人确认并形成 ADR-009 |
 | `BLK-SYS-004`（Closed） | 比赛部署拓扑与存储边界 | 单台 Linux VM + Docker Compose + Nginx；PostgreSQL 与应用容器同机但不暴露公网；文件进入私有 S3-compatible 对象存储。云厂商、地域、域名和证书属于部署配置 | 已由项目负责人确认并形成 ADR-012 |
@@ -602,7 +604,7 @@ Blocking：
 ## 21. 外部依据
 
 - [Spring Boot System Requirements](https://docs.spring.io/spring-boot/system-requirements.html)：Spring Boot 4.1 的 Java 与构建工具基线。
-- [Python 3.13.14 Release](https://www.python.org/downloads/release/python-31314/)：Python 3.13.14 正式维护版本与发布日期。
+- [Python 3.13.12 Release](https://www.python.org/downloads/release/python-31312/)：Python 3.13.12 正式维护版本与发布日期（Agent Runtime 实际采用，uv standalone 最高支持）。
 - [Spring Modulith Reference](https://docs.spring.io/spring-modulith/reference/index.html)：模块边界、结构验证和模块测试能力。
 - [LangGraph Overview](https://docs.langchain.com/oss/python/langgraph/overview)：持久执行、Human-in-the-loop 与 Agent 编排 Runtime。
 - [LangGraph Subgraphs](https://docs.langchain.com/oss/python/langgraph/use-subgraphs)：多 Agent Subgraph 与 Checkpoint 边界。
@@ -638,7 +640,7 @@ Blocking：
 2026 年 8 月 6 日，opencode 受李彬委托代曾旭辉执行独立 Review，检查范围包括：全文与 `ADR-003` 至 `ADR-012` 逐项一致性，与 Active 的 Project Context、V1 PRD、Product Design、Domain Model 交叉校准，以及与 P001 ExecPlan 里程碑 4 验收条件的比对。已确认以下事实无冲突：
 
 - 独立 Python LangGraph Agent Runtime、Subgraph、Java Tool API 与 L2 interrupt 恢复边界（ADR-003）。
-- JDK 17、Python 3.13.14 与前端、后端、数据访问、数据库隔离、Outbox 通信、部署安全恢复基线（ADR-004 至 ADR-012）。
+- JDK 17、Python 3.13.12 与前端、后端、数据访问、数据库隔离、Outbox 通信、部署安全恢复基线（ADR-004 至 ADR-012）。
 - PRD 容量与性能目标（500 户、1000 名联系人、20 个内部账号；95% 2 秒可见结果；Agent 请求 10 秒内显示状态）、超时规则（30 分钟接单、24 小时验收、24 小时审批过期）与 Domain Model 账单取消同事务语义均已在本文档落实。
 - 财务领域 L2 仅允许 `ROLE-003` 审批等权限不变量已由 Active Domain Model 承载，不在此重复定义。
 
@@ -659,3 +661,4 @@ Blocking：
 - 2026-08-06：按项目负责人“当前只确定系统架构”的边界，移除架构文档中的虚构验证命令，将精确 patch、锁文件、真实数据库测试与 MiMo 联调下沉为实现门禁；关闭 `BLK-SYS-001`、`BLK-SYS-007`，形成 Draft v0.11.0。
 - 2026-08-06：项目负责人确认部署拓扑、文件限制、RPO/RTO 与服务端 Session 方案；创建并激活 ADR-012，关闭全部 System Design Blocking，完成与 Active Product Design、Domain Model 的交叉校准，进入 Review v0.12.0。
 - 2026-08-06：opencode 受李彬委托代曾旭辉完成独立 Review，未发现新增 Blocking；顺手修正技术栈表标注与架构图任务表归属表述；文档转为 Active v1.0.0。
+- 2026-08-12：M1/P002 落实后的版本基线同步：Python 3.13.14 → 3.13.12（Agent Runtime 实际采用，uv standalone 最高支持，见 ADR-004 修订记录）；§17 统一验证命令回填为已落地命令（`npm run verify` / `verify:security`）；ADR-007/009/011 精确版本锁定补充。

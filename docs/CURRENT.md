@@ -1,7 +1,7 @@
----
+﻿---
 title: 当前项目状态
 status: Active
-version: 1.27.0
+version: 1.28.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -15,7 +15,7 @@ source_of_truth_for:
 related_documents:
   - docs/00-index.md
   - docs/09-delivery-plan.md
-  - docs/plans/active/P001-full-project-documentation-system.md
+  - docs/plans/completed/P001-full-project-documentation-system.md
   - docs/plans/active/P002-m1-engineering-foundation.md
   - docs/decisions/ADR-001-multitenant-foundation.md
   - docs/decisions/ADR-002-agent-risk-levels.md
@@ -95,28 +95,28 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 - [x] 完成 P002-M1-3（Web 前端骨架与生成 Client，2026-08-10）：根 npm workspaces + `.gitattributes`；`apps/web`（Vue 3.5.41 + Vite 7.3.6 + vue-router 4.6.4 + pinia 4.0.2 + Element Plus 2.14.4 按需引入，TS 5.9.3 严格模式 + ESLint 10 门禁）三端懒加载分区骨架与登录占位页，`vue-tsc`/ESLint/build 全绿，dev server 四路径 200；`packages/api-client` 用 @hey-api/openapi-ts 0.99.0 从 `docs/06-api-contract.yaml` 全量生成 16 文件（types/sdk/client，产物入 Git），`check:client` 落地 TEST-CON-002（正例 exit=0、契约变更反例 exit=1）。
 - [x] 完成 P002-M1-4（Agent Runtime 骨架与 serviceAuth，2026-08-11）：`agent-runtime` 初始化（Python 3.13.12 + FastAPI + LangGraph 1.2.10 空图 + Model Gateway 最小客户端，uv 管理，ruff/mypy strict/pytest 全绿 21 个）；`serviceAuth` 契约两端落地（Python signing/verifier/nonce_store/audit 与 Java HmacServiceAuthFilter/NonceStore/双密钥注入，时间窗 ±5 分钟、Nonce 去重 ≥10 分钟、失败统一 401 code=UNAUTHENTICATED + 审计日志），TEST-CON-004 两端自动化通过（Python 11 个 + Java 9 个），跨服务手工冒烟通过（无头 401、Python 签名客户端 → Java 200、错误密钥 401、审计日志含 service_auth_rejected 且无密钥泄露）；Python 版本采用 3.13.12（uv standalone 最高支持，ADR-004 的 3.13.14 待 M1-6 冻结记录同步修订）。
 - [x] 完成 P002-M1-5（统一验证命令与 CI，2026-08-12）：`scripts/verify.mjs` 跨平台单一验证入口（fail-fast，前端类型/Lint/构建/测试 + TEST-CON-001/002 + Java mvnw verify + Python ruff/mypy/pytest；`--security` 走 osv-scanner 锁 v2.5.0 + gitleaks 锁 v8.30.1）并冻结到 `package.json`（verify/verify:security/check:openapi）与 README；`.github/workflows/ci.yml` 按 Quality Spec §18 编排（verify/security 独立 job，统一引用 verify 命令，push main/PR 触发，任一阻塞失败阻止合并）；`docs/06-api-contract.yaml` 升级 v1.0.1（nullable 改 OpenAPI 3.1 type 数组、reset-password 补 4XX、YAML 缩进），生成 Client 同步更新（TEST-CON-002 通过）；修复 js-yaml 4.2.0 高危漏洞（GHSA-52cp-r559-cp3m/GHSA-5p4m-2wfm-xmqj，overrides 强制 4.3.1）；`.gitleaks.toml` 白名单仅含 6 个本地占位/测试假密钥；本地 `npm run verify` 全绿（前端 4 项、契约 2 项、Java 14 测试含 Testcontainers、ruff/mypy/pytest 21 个），`verify:security` 全绿（312 包无漏洞、19 提交无密钥）。CI 首个构建绿色待 PR 推送后确认。
+- [x] 完成 P002-M1-6（冻结记录与里程碑验收，2026-08-12）：Quality Spec v1.1.0 冻结浏览器兼容性版本（Chrome/Edge 最新稳定版及上一稳定版，Chromium 151/150 基线）与性能测试工具/数据集基准（Grafana k6，数据集 500 户/1000 联系人/20 账号，阈值 P95≤1s/可见≤2s/Agent 10s），关闭 `BLK-QS-002/003`；Agent Runtime Python 版本 3.13.12 全仓库同步（ADR-003/004、System Design、AI Agent Spec、00-index、README、P002 正文）；新增 Model Gateway 真实 HTTP mock 网关连通测试（验证级别 mock，Python 23 用例全绿，真实密钥延后 M4）；System Design §17 统一验证命令回填、ADR-007/009/011 精确版本锁定回填、README/CURRENT/Delivery Plan/00-index 校准，SecurityContext 决策（A 方案：filter 验签后写认证）登记 P002 §13；M1 人工验收 A—D 全部通过（三服务健康检查、Nginx 同源代理四路径 200、Flyway V1~V3 + RLS 生效、serviceAuth 无签名 401/合法 200/错误密钥 401 且审计含 service_auth_rejected）；`npm run verify` 全绿；P001 归档到 `docs/plans/completed/`。M1 工程底座里程碑完成。CI 首个构建绿色待 PR 推送后确认。
 
 ## 进行中
 
-- 进入 Delivery Plan M1（工程底座）实施：P002-M1-1 至 P002-M1-5 已完成，下一步按 `docs/plans/active/P002-m1-engineering-foundation.md` 执行 P002-M1-6（冻结记录与里程碑验收，含 CI 首个构建确认）。
+- Delivery Plan M1（工程底座）已完成（P002 全部六个步骤交付）。下一步启动 M2（身份与基础台账）：为 M2 创建独立 ExecPlan 后开始编码。CI 首个绿色构建待本分支 PR 推送后确认，push main 触发路径在合入后观察。
 
 ## 下一步
 
-1. 按 P002 执行 M1 工程底座：P002-M1-1 至 P002-M1-5 已完成，继续 P002-M1-6（冻结浏览器兼容性版本与性能基准、MiMo 最小连通验证、M1 验收）。
-2. M1 验收通过后启动 M2（身份与基础台账），为 M2 创建独立 ExecPlan。
+1. 为 M2（身份与基础台账）创建独立 ExecPlan（US-001/US-002 人工部分、Excel 整批导入、管理端/业主端登录入口），编码前完成编码就绪门禁检查。
+2. 确认 M1 验收复核（曾旭辉独立复核验收记录，结论记入 evidence）；本分支 PR 推送后确认 CI 首个构建绿色、合入后观察 push main 触发。
 3. 按 Delivery Plan 第 6.2 节并行安排推进后续里程碑（M3/M4 与 M6 并行窗口）。
 
 ## 当前阻塞
 
-- `BLK-QS-002`、`BLK-QS-003`（实现门禁）：浏览器兼容性冻结版本与性能测试基准在 M1（P002-M1-6）确认并关闭。
 - `BLK-DEL-003`（实现门禁）：M2 起的具体 Migration 表名与字段在对应 ExecPlan 中按 System Design/API Contract 细化。
-- 精确依赖、锁文件、真实 PostgreSQL 集成、MiMo 联调属于 M1 实现门禁，随 P002 落地。
+- 真实 MiMo 网关联调（图片、超时、限流、错误响应）属于实现门禁，延后到 M4 验证；M1 已以 mock 网关完成最小连通验证（验证级别 mock）。
 - 无可靠来源的行业数字已排除出项目事实；效率和收益数字仅作为试点假设，不进入 V1 硬性验收。
 
 ## 活跃计划
 
-- `docs/plans/active/P001-full-project-documentation-system.md`（里程碑 7 已完成，待 M1 实施后归档）
-- `docs/plans/active/P002-m1-engineering-foundation.md`（当前执行）
+- `docs/plans/completed/P001-full-project-documentation-system.md`（已完成并归档，2026-08-12）
+- `docs/plans/active/P002-m1-engineering-foundation.md`（已完成，M1 工程底座交付；待 M2 ExecPlan 创建后归档）
 
 ## 当前验证状态
 
@@ -131,19 +131,20 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 - V1 PRD：已关闭 `BLK-PRD-001` 至 `BLK-PRD-009`，通过独立 Review 并形成 `Active` v1.0.0；财务领域 L2 动作仅允许 `ROLE-003` 审批。
 - Product Design：已关闭三项 Review Blocking，覆盖 24 个页面、8 条核心流程和通用页面状态，与 Domain Model 交叉校准并形成 `Active` v1.0.0。
 - Domain Model：已关闭三项 Review Blocking，覆盖 29 个实体、核心状态机、14 条权限与业务不变量、幂等与审计规则，形成 `Active` v1.0.0。
-- System Design：已通过独立 Review（opencode 受李彬委托代曾旭辉执行）并转为 Active v1.0.0；`BLK-SYS-001` 至 `BLK-SYS-009` 已全部关闭，ADR-003 至 ADR-012 已记录架构决策。
-- API Contract：`docs/06-api-contract.yaml` Active v1.0.0，覆盖 123 个路径、140 个操作与内部 Agent 工具/Runtime 契约，73 个 FR 全部显式引用，OpenAPI 3.1 规范校验通过；`BLK-API-001` 至 `BLK-API-003` 已全部关闭，展示级假设 API-ASM-001~005 已确认，已完成独立 Review（opencode 受李彬委托代曾旭辉执行）。
+- System Design：已通过独立 Review（opencode 受李彬委托代曾旭辉执行）并转为 Active v1.0.1；`BLK-SYS-001` 至 `BLK-SYS-009` 已全部关闭，ADR-003 至 ADR-012 已记录架构决策；v1.0.1（2026-08-12）同步 Python 3.13.12、回填统一验证命令与精确版本锁定。
+- API Contract：`docs/06-api-contract.yaml` Active v1.0.1，覆盖 123 个路径、140 个操作与内部 Agent 工具/Runtime 契约，73 个 FR 全部显式引用，OpenAPI 3.1 规范校验通过；`BLK-API-001` 至 `BLK-API-003` 已全部关闭，展示级假设 API-ASM-001~005 已确认，已完成独立 Review（opencode 受李彬委托代曾旭辉执行）；v1.0.1 修正 nullable 语法、reset-password 补 4XX 与 YAML 缩进（P002-M1-5）。
 - AI Agent Spec：`docs/07-ai-agent-spec.md` Active v1.0.0，覆盖三个 Subgraph 规格、工具权限总表、固定 eval 与版本管理；`BLK-AGT-001` 至 `BLK-AGT-005` 已全部关闭，已完成独立 Review（opencode 受李彬委托代曾旭辉执行）。
-- Quality Spec：`docs/08-quality-spec.md` Active v1.0.1，DoD、测试层级、门禁、AC/NFR 到 TEST 映射与人工验收已建立，`BLK-QS-001` 已关闭，`BLK-QS-002/003` 为实现门禁；v1.0.1 修正 AC-032 eval 责任与 TEST-CON 索引。
+- Quality Spec：`docs/08-quality-spec.md` Active v1.1.0，DoD、测试层级、门禁、AC/NFR 到 TEST 映射与人工验收已建立，`BLK-QS-001` 至 `BLK-QS-003` 全部关闭；v1.1.0（2026-08-12）冻结浏览器兼容性版本与性能测试工具/数据集基准。
 - Traceability Matrix：`docs/traceability-matrix.md` Active v1.0.1，73 个 FR 双向追踪完整，87 行状态全部为 `Ready`，`BLK-TM-001` 至 `BLK-TM-003` 已全部关闭；v1.0.1 修正两处 eval 责任编号。
 - Agent 决策记录：`ADR-013` 已创建并激活（内部服务间认证 HMAC 签名方案）。
 - Agent 风险治理：`ADR-002` 已生效，`AGENTS.md`、`README.md` 和 Project Context 已统一为 L1/L2/L3 混合模式。
-- Delivery Plan：`docs/09-delivery-plan.md` Active v1.0.0，M1—M9 纵向业务增量拆分完成，73 个 FR 全部落入 M2—M8，依赖链与并行窗口已确认，`BLK-DEL-001/002` 已关闭，`BLK-DEL-003` 为实现门禁。
+- Delivery Plan：`docs/09-delivery-plan.md` Active v1.0.0，M1—M9 纵向业务增量拆分完成，73 个 FR 全部落入 M2—M8，依赖链与并行窗口已确认，`BLK-DEL-001/002` 已关闭，`BLK-DEL-003` 为实现门禁；M1 里程碑已完成（2026-08-12）。
 - 编码就绪评审：已完成（P001 里程碑 7），全部稳定文档 Active、无未关闭阻塞级问题、追踪矩阵 `Ready`；首个实现 ExecPlan（P002，M1 工程底座）已创建并可独立执行。里程碑 7 全部文档变更经 Claude Code 第二次独立 Review，结论通过、无 Blocking、无一致性级问题，P002 可开始执行。
 - 产品代码检查：`apps/server` Spring Boot 4.1.0 骨架已就绪（P002-M1-2），Java 17 + Maven Wrapper 3.9.9，Modulith 结构验证与 `TEST-MIG-001/004` 全绿；Flyway V1~V3 基线已在真实库生效（三角色、Session 表、Tenant/Community 种子 + FORCE RLS），`application_role` 无 BYPASSRLS 受 RLS 约束。
 - 前端骨架：`apps/web`（Vue 3.5.41 + Vite 7.3.6 + vue-router 4.6.4 + pinia 4.0.2 + Element Plus 2.14.4）三端懒加载分区与登录占位页就绪，`vue-tsc`/ESLint/build 全绿；`packages/api-client` 生成 Client（@hey-api/openapi-ts 0.99.0）16 文件入 Git，`check:client` 通过（TEST-CON-002）。
-- Agent Runtime：`agent-runtime`（Python 3.13.12 + FastAPI + LangGraph 1.2.10 + Model Gateway 最小客户端）就绪，`ruff`/`mypy`/`pytest`（21 个）全绿；`serviceAuth` 契约两端落地（TEST-CON-004），Python 侧 11 个、Java 侧 9 个自动化测试通过，跨服务手工冒烟 3 场景通过（无头 401、合法签名 200、错误密钥 401 code=UNAUTHENTICATED），审计日志确认无密钥泄露。
-- 统一验证命令：`npm run verify`（前端 4 项 + TEST-CON-001/002 + Java 14 测试 + ruff/mypy/pytest）与 `npm run verify:security`（osv-scanner v2.5.0 + gitleaks v8.30.1）本地全绿；CI 流水线（`.github/workflows/ci.yml`）按 Quality Spec §18 编排，verify/security 独立 job，PR/主干阻塞失败阻止合并；js-yaml 高危漏洞已修复（overrides 4.3.1），gitleaks 白名单仅含本地占位/测试假密钥。
+- Agent Runtime：`agent-runtime`（Python 3.13.12 + FastAPI + LangGraph 1.2.10 + Model Gateway 最小客户端）就绪，`ruff`/`mypy`/`pytest`（23 个）全绿；`serviceAuth` 契约两端落地（TEST-CON-004），Python 侧 11 个、Java 侧 9 个自动化测试通过，跨服务手工冒烟 3 场景通过（无头 401、合法签名 200、错误密钥 401 code=UNAUTHENTICATED），审计日志确认无密钥泄露；Model Gateway 完成真实 HTTP mock 网关最小连通验证（验证级别 mock，真实密钥延后 M4）。
+- 统一验证命令：`npm run verify`（前端 4 项 + TEST-CON-001/002 + Java 14 测试 + ruff/mypy/pytest 23 个）与 `npm run verify:security`（osv-scanner v2.5.0 + gitleaks v8.30.1）本地全绿；CI 流水线（`.github/workflows/ci.yml`）按 Quality Spec §18 编排，verify/security 独立 job，PR/主干阻塞失败阻止合并；js-yaml 高危漏洞已修复（overrides 4.3.1），gitleaks 白名单仅含本地占位/测试假密钥。
+- M1 验收（2026-08-12）：P002-M1-6 人工验收清单 A—D 全部通过——A 三服务从零启动健康检查正常（Docker 全 healthy、Java/Agent Runtime/Nginx health 200）；B Nginx 同源代理与登录占位页四路径 200；C Flyway V1~V3 迁移成功 + RLS Policy（tenant/community）生效（application_role 未设上下文 0 行、正确上下文见种子）；D serviceAuth 验签演示通过（无签名 401、合法签名 200、错误密钥 401 code=UNAUTHENTICATED，审计含 service_auth_rejected）；`BLK-QS-002/003` 关闭；M1 工程底座完成，P001 归档。
 
 ## 接手提示
 
