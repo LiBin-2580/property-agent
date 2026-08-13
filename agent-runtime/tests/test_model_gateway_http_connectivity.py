@@ -7,6 +7,7 @@ ModelGatewayClient 走真实网络栈的 HTTP 连通、鉴权头与 DTO 解析�
 验证级别：mock 网关占位（Quality Spec 假设 1）；真实 MiMo 密钥联调延后 M4。
 """
 
+import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -36,7 +37,7 @@ class _MockMiMoHandler(BaseHTTPRequestHandler):
 
     auth_header: str = "Bearer test-key"
 
-    def do_POST(self) -> None:  # noqa: N802（http.server 协议方法名）
+    def do_POST(self) -> None:  # http.server 协议方法名固定为 do_POST
         if not self.path.endswith("/chat/completions"):
             self.send_response(404)
             self.end_headers()
@@ -52,7 +53,6 @@ class _MockMiMoHandler(BaseHTTPRequestHandler):
             self.send_response(400)
             self.end_headers()
             return
-        import json
 
         payload = json.dumps(_MOCK_RESPONSE, ensure_ascii=False).encode("utf-8")
         self.send_response(200)
@@ -60,7 +60,7 @@ class _MockMiMoHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
-    def log_message(self, format: str, *args: object) -> None:  # noqa: A002（基类签名）
+    def log_message(self, format: str, *args: object) -> None:  # 基类签名固定
         pass
 
 

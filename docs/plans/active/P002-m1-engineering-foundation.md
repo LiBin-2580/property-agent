@@ -1,4 +1,4 @@
-﻿---
+---
 title: M1 工程底座与验证基线落地计划
 plan_id: P002
 status: Active
@@ -189,7 +189,7 @@ governing_document: docs/09-delivery-plan.md（M1 里程碑）
   - 结果：`scripts/verify.mjs` 统一验证入口（fail-fast：前端 4 项 + TEST-CON-001/002 + Java mvnw verify + Python ruff/mypy/pytest，`--security` 走 osv-scanner v2.5.0 + gitleaks v8.30.1）；`package.json` 冻结 `verify`/`verify:security`/`check:openapi`，README 同步；`.github/workflows/ci.yml` 按 Quality Spec §18 编排（verify/security 两 job，push main/PR 触发）；`apps/web` 补 vitest 4.1.10 与 auth-store 测试；契约 v1.0.1 语法修复（nullable→3.1 type 数组、reset-password 补 4XX、YAML 缩进）；本地 `npm run verify` 与 `verify:security` 全绿（312 包无漏洞、19 提交无密钥）；CI 首个构建待 PR 推送确认。
   - 发现：osv-scanner v2.4+ 移除 `--exit-code-on-vulnerability`（发现漏洞默认退出码 1）；js-yaml 4.2.0 高危漏洞（`GHSA-52cp-r559-cp3m`/`GHSA-5p4m-2wfm-xmqj`）来自 openapi-ts 传递依赖 ref-parser 精确固定 4.2.0，npm overrides 对已锁定精确依赖不生效（需删 lock 重装），overrides 强制 4.3.1 后 osv 扫描 0 漏洞；gitleaks 对本地占位/测试假密钥（`*_placeholder_2026`、`*-secret-2026`、`dev-placeholder-key`）的 generic-api-key 误报，用 `.gitleaks.toml` allowlist 精确白名单化；Windows shell:true 有 DEP0190 告警但 cmd.exe 手工拼接与 npm.cmd 引号规则不兼容，保留 shell:true（CI Node 22 无此告警）。
   - 验证证据：`evidence/P002-M1-5-verify-evidence.md`
-- [ ] P002-M1-6：冻结记录与里程碑验收。
+- [x] P002-M1-6：冻结记录与里程碑验收。
   - 完成时间：2026-08-12
   - 结果：Quality Spec v1.1.0 冻结浏览器兼容性版本（Chrome/Edge 最新稳定版及上一稳定版，Chromium 151/150 基线）与性能测试工具/数据集基准（k6），关闭 `BLK-QS-002/003`；Agent Runtime Python 3.13.12 全仓库文档同步；新增 Model Gateway 真实 HTTP mock 网关连通测试（验证级别 mock，Python 23 用例全绿）；System Design §17 统一验证命令回填与 ADR-007/009/011 精确版本锁定回填；SecurityContext 决策（A 方案）登记 §13；M1 人工验收 A—D 全部通过（三服务健康检查、Nginx 四路径 200、Flyway V1~V3 + RLS 生效、serviceAuth 401/200/401）；`npm run verify` 全绿；P001 归档到 `docs/plans/completed/`。M1 工程底座里程碑完成。
   - 任务 spec：`tasks/P002-M1-6-browser-perf-freeze.md`、`tasks/P002-M1-6-python-version-sync.md`、`tasks/P002-M1-6-mimo-connectivity.md`、`tasks/P002-M1-6-docs-calibration.md`、`tasks/P002-M1-6-m1-acceptance.md`
