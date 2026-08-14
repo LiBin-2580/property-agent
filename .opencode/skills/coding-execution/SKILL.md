@@ -61,7 +61,7 @@ description: 编码阶段的任务执行管理。当执行任何 ExecPlan（如 
 #### 1.1 读取上下文
 
 读取以下文档，理解任务背景：
-- 当前 ExecPlan（如 `docs/plans/active/P002-m1-engineering-foundation.md`）
+- 当前 ExecPlan（如 `docs/plans/active/P003-m2-identity-and-ledger.md`）
 - 相关 Active 文档（根据任务类型读取，参见 `AGENTS.md` 任务路由）
 - `tasks/` 目录下已有的 spec（避免重复）
 

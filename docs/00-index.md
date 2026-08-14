@@ -1,11 +1,11 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.20.0
+version: 1.21.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-12
+last_updated: 2026-08-13
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 文档清单
@@ -68,8 +68,9 @@ related_documents:
 
 ## 当前活跃计划
 
-- `docs/plans/active/P002-m1-engineering-foundation.md`（M1 工程底座，2026-08-12 已完成，待归档）
+- `docs/plans/active/P003-m2-identity-and-ledger.md`（M2 身份与基础台账，2026-08-13 创建，项目负责人已批准，待执行）
 - `docs/plans/completed/P001-full-project-documentation-system.md`（已完成，2026-08-12 归档）
+- `docs/plans/completed/P002-m1-engineering-foundation.md`（已完成，2026-08-13 归档）
 
 ## 当前关键决策
 
