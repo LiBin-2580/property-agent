@@ -47,7 +47,7 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(4, result.migrationsExecuted, "V1~V4 全部执行");
+        assertEquals(5, result.migrationsExecuted, "V1~V5 全部执行");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()
@@ -80,6 +80,11 @@ class MigrationTest {
             assertRlsForced(st, "community");
             assertRlsForced(st, "internal_account");
             assertRlsForced(st, "role_assignment");
+
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT username FROM internal_account WHERE username = 'seed-admin'")) {
+                assertTrue(rs.next(), "V5 种子管理员必须存在");
+            }
         }
     }
 

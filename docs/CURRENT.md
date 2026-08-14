@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.32.0
+version: 1.33.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -101,7 +101,7 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 ## 进行中
 
 - M2（身份与基础台账）已批准启动：ExecPlan `docs/plans/active/P003-m2-identity-and-ledger.md` 已创建（2026-08-13，分支 `feat/m2-identity-and-ledger`），编码就绪检查无未解决 Blocking；项目负责人已批准整体计划与三项决策（新增依赖 POI + MinIO SDK、最小 Outbox/Worker 骨架提前到 M2、AC-028 与 TEST-SEC-004/005 的 M2 阶段口径）。2026-08-14 完成 M2-1 前置步骤（决策 4）：视觉基线采用 Zapier 风格设计系统（`docs/design-system.md`，Active）与编码约定（`docs/coding-conventions.md`，Active）单独立档，`tokens.css` 演进为设计 token 并新增 `theme.css`（Element Plus 主题覆盖 + Inter 自托管字体），前端 lint/build 全绿。
-- 2026-08-14 完成 P003-M2-1（identity 模块与内部账号认证）：Migration V4（internal_account + role_assignment + RLS）、11 个认证/账号 API（login/logout/me/改密/重置/创建/查询/列表/更新/停用/启用，多角色并集授权，登录建立 Tenant/Community/角色可信上下文）、真登录页（PAGE-AUTH-001）与账号管理页（PAGE-ADM-001）；TEST-IDN-001 9/9、server 全量 23/23 绿，前端 typecheck/lint/test/build 绿。实施中发现并修复两个根因级问题：MP 3.5.6 `selectOne` 不触发 TenantSqlInterceptor（登录后 GUC 残留空串 `''` 导致 RLS `''::uuid` 崩溃，仓库查询改 `selectList` 覆盖）与乐观锁插件未注册（`@Version` 更新抛 BindingException，注册 `OptimisticLockerInnerInterceptor`），详见 P003 §12/§13。下一步开始 P003-M2-2（property 模块与基础台账）。
+- 2026-08-14 完成 P003-M2-1（identity 模块与内部账号认证）：Migration V4（internal_account + role_assignment + RLS）、11 个认证/账号 API（login/logout/me/改密/重置/创建/查询/列表/更新/停用/启用，多角色并集授权，登录建立 Tenant/Community/角色可信上下文）、真登录页（PAGE-AUTH-001）与账号管理页（PAGE-ADM-001）；TEST-IDN-001 9/9、server 全量 23/23 绿，前端 typecheck/lint/test/build 绿。实施中发现并修复两个根因级问题：MP 3.5.6 `selectOne` 不触发 TenantSqlInterceptor（登录后 GUC 残留空串 `''` 导致 RLS `''::uuid` 崩溃，仓库查询改 `selectList` 覆盖）与乐观锁插件未注册（`@Version` 更新抛 BindingException，注册 `OptimisticLockerInnerInterceptor`），详见 P003 §12/§13。V1 无自注册功能，为解决引导死锁新增 Migration V5 种子管理员（`seed-admin`/`Admin@2026` 本地占位/ROLE-001，决策 6），真实库验证登录→建号→列表闭环，M2-2 台账 Migration 编号顺延为 V6。下一步开始 P003-M2-2（property 模块与基础台账）。
 
 ## 下一步
 

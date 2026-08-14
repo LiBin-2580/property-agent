@@ -37,6 +37,7 @@ import java.util.Deque;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -194,6 +195,7 @@ public class InternalAccountApplicationService {
         account.setPhone(request.phone());
         account.setPasswordHash(passwordEncoder.encode(request.password()));
         account.setStatus(InternalAccount.STATUS_ACTIVE);
+        account.setVersion(0L);
         account.setCreatedBy(operator.accountId());
         account.setCreatedAt(Instant.now());
         account.setUpdatedBy(operator.accountId());
@@ -395,6 +397,6 @@ public class InternalAccountApplicationService {
                 account.getStatus(),
                 roles,
                 account.getCreatedAt(),
-                String.valueOf(account.getVersion()));
+                Objects.toString(account.getVersion(), null));
     }
 }

@@ -1,7 +1,7 @@
 ---
 title: 变更日志
 status: Active
-version: 1.3.0
+version: 1.3.1
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -24,6 +24,7 @@ related_documents:
 ### Added
 
 - M2-1 identity 模块与内部账号认证交付（P003-M2-1，2026-08-14）：
+  - 种子管理员 `seed-admin`（Migration V5，密码 `Admin@2026` 本地占位）：任何环境初始化后即可登录系统并创建其余账号，解决"无注册功能 + 无账号"的引导死锁。
   - 内部账号认证与账号管理 API 全量落地（`apps/server` identity 模块）：登录/登出/当前用户/改密/管理员重置密码/账号创建/查询/列表/更新/停用/启用，多角色并集授权，登录失败统一提示"账号或密码错误"，停用账号自动撤销全部会话。
   - 真登录页（`PAGE-AUTH-001`，替换占位页）与账号管理页（`PAGE-ADM-001`：列表/创建/角色分配/停用/启用/重置密码）。
   - Migration V4：`internal_account` + `role_assignment`（V1 五角色）与 RLS Policy，账号数据受租户隔离。
