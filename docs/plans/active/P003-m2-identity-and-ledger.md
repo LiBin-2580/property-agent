@@ -82,6 +82,7 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 - 决策：ADR-005（无 Redis）、ADR-009（RLS）、ADR-010（Outbox）、ADR-011（MyBatis-Plus）、ADR-012（单机拓扑/服务端 Session）、ADR-013（serviceAuth）。
 - API：`docs/06-api-contract.yaml` v1.0.1 tag `auth`/`admin-accounts`/`community`/`imports`/`files`，共 39 个操作（§6 各步骤列出）；Controller 与前端类型不得手写重复契约。
 - 质量：Quality Spec §3.2（功能完成级 DoD）、§5~11 对应测试层级与编号。
+- 编码与视觉：`docs/coding-conventions.md`（Java/前端命名、分层、组件、状态）、`docs/design-system.md`（视觉 token 与 EP 主题映射；token 一律从 tokens.css 取值，禁止硬编码色值/间距/字号）。
 - 交付：Delivery Plan M2 节（范围、交付物、自动检查、人工验收、回归范围、完成定义）。
 
 ## 5. 目标目录或受影响文件
@@ -95,6 +96,8 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 ## 6. 里程碑与实施顺序
 
 每步必须满足 §7 门禁；涉及 Migration 的步骤通过 `TEST-MIG-001`（空库）与 `TEST-MIG-004`（RLS）；涉及 API 的步骤通过 `TEST-CON-001/002`；每步完成执行 `npm run verify` 并保持全绿。
+
+所有步骤的代码与样式实现遵循 `docs/coding-conventions.md` 与 `docs/design-system.md`（均 Active，自 M2-1 起生效）。
 
 ### P003-M2-1 identity 模块与内部账号认证
 
@@ -207,3 +210,4 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 - 2026-08-13：项目负责人批准整体计划与 §13 三项决策；§7 门禁与 §13 决策日志更新为已确认状态。
 - 2026-08-14：登记决策 4（视觉基线 + 编码约定单独立档），新增 `docs/design-system.md`、`docs/coding-conventions.md` 与 `apps/web/src/shared/styles/theme.css`（tokens.css 演进为设计 token），作为 M2-1 前置步骤。
 - 2026-08-14：项目负责人确认 `docs/design-system.md` 与 `docs/coding-conventions.md` 转 Active（v1.0.0，不经独立 Review）；Docker 就绪后补验 MigrationTest 全绿。
+- 2026-08-14：加固编码入口：§4 权威来源与 §6 步骤开头显式引用 `docs/coding-conventions.md`、`docs/design-system.md`；coding-execution skill（.opencode/.claude）任务 spec 模板新增"编码约定与视觉基线"必填字段。

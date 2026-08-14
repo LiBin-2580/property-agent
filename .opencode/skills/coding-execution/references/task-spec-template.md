@@ -119,6 +119,8 @@
 - System Design：`docs/05-system-design.md` §[章节]
 - API Contract：`docs/06-api-contract.yaml` [operationId]
 - Domain Model：`docs/04-domain-model.md` §[章节]
+- 编码约定：`docs/coding-conventions.md` §[章节]（编码任务必填）
+- 视觉基线：`docs/design-system.md` §[章节]（前端任务必填；token 一律从 tokens.css 取值）
 ```
 
 ## 使用说明

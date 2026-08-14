@@ -63,6 +63,7 @@ description: 编码阶段的任务执行管理。当执行任何 ExecPlan（如 
 读取以下文档，理解任务背景：
 - 当前 ExecPlan（如 `docs/plans/active/P003-m2-identity-and-ledger.md`）
 - 相关 Active 文档（根据任务类型读取，参见 `AGENTS.md` 任务路由）
+- 编码约定与视觉基线：编码类任务必须读取 `docs/coding-conventions.md`；前端任务另读 `docs/design-system.md`
 - `tasks/` 目录下已有的 spec（避免重复）
 
 #### 1.2 领取任务并拆分
@@ -92,6 +93,7 @@ tasks/P002-M1-2-rls-policy.md
 - 文件清单
 - 依赖版本
 - 关键配置
+- 编码约定与视觉基线（引用的 Active 文档与遵循项；前端任务列明 token 取值规则）
 - 验收标准
 - 测试标准
 - 边界
