@@ -47,7 +47,7 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(3, result.migrationsExecuted, "V1~V3 全部执行");
+        assertEquals(4, result.migrationsExecuted, "V1~V4 全部执行");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()
@@ -66,6 +66,8 @@ class MigrationTest {
             assertTableExists(st, "community");
             assertTableExists(st, "spring_session");
             assertTableExists(st, "spring_session_attributes");
+            assertTableExists(st, "internal_account");
+            assertTableExists(st, "role_assignment");
 
             try (ResultSet rs = st.executeQuery(
                     "SELECT count(*) FROM pg_roles WHERE rolname IN "
@@ -76,6 +78,8 @@ class MigrationTest {
 
             assertRlsForced(st, "tenant");
             assertRlsForced(st, "community");
+            assertRlsForced(st, "internal_account");
+            assertRlsForced(st, "role_assignment");
         }
     }
 
@@ -98,6 +102,14 @@ class MigrationTest {
                 assertTrue(rs.next());
                 assertEquals(0, rs.getInt(1), "未设置上下文时 community 必须 0 行");
             }
+            try (ResultSet rs = st.executeQuery("SELECT count(*) FROM internal_account")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1), "未设置上下文时 internal_account 必须 0 行");
+            }
+            try (ResultSet rs = st.executeQuery("SELECT count(*) FROM role_assignment")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1), "未设置上下文时 role_assignment 必须 0 行");
+            }
             conn.commit();
 
             // 2. 设置本租户上下文：可见种子行
@@ -117,6 +129,10 @@ class MigrationTest {
             try (ResultSet rs = st.executeQuery("SELECT count(*) FROM tenant")) {
                 assertTrue(rs.next());
                 assertEquals(0, rs.getInt(1), "跨租户必须 0 行");
+            }
+            try (ResultSet rs = st.executeQuery("SELECT count(*) FROM internal_account")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1), "跨租户 internal_account 必须 0 行");
             }
             conn.commit();
             setContext(st, SEED_TENANT_ID, "99999999-9999-9999-9999-999999999999");

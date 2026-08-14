@@ -1,8 +1,10 @@
 package com.propertyagent.server.config;
 
 import com.propertyagent.server.shared.HmacServiceAuthFilter;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
@@ -10,12 +12,16 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+
 /**
- * 安全配置骨架（System Design §6.1）。
+ * 安全配置（System Design §6.1、P003-M2-1 实现注记 6）。
  *
- * <p>骨架阶段只放行健康检查；{@code /internal/*} 由 {@link HmacServiceAuthFilter}
- * 完成服务身份认证（ADR-013），不进入匿名白名单语义；状态修改接口启用 CSRF；
- * 密码哈希采用 Argon2id（BouncyCastle 实现）。</p>
+ * <p>内部登录端点匿名 + CSRF 豁免（登录前无 token）；其余 {@code /admin/**}、
+ * {@code /auth/internal/**} 保持登录态 + 角色门禁（AC-002 服务端为唯一授权边界）；
+ * CSRF 使用 CookieCsrfTokenRepository（HttpOnly=false，前端回传 X-XSRF-TOKEN）；
+ * 401/403 统一输出 RFC 9457 Problem Details（code=UNAUTHENTICATED / FORBIDDEN）。</p>
  */
 @Configuration
 @EnableWebSecurity
@@ -23,12 +29,14 @@ public class SecurityConfig {
 
     private static final String[] ANONYMOUS_WHITELIST = {
             "/actuator/health",
-            "/internal/healthz"
+            "/internal/healthz",
+            "/api/v1/auth/internal/login"
     };
 
     private static final String[] CSRF_IGNORE = {
             "/actuator/health",
-            "/internal/healthz"
+            "/internal/healthz",
+            "/api/v1/auth/internal/login"
     };
 
     private final HmacServiceAuthFilter hmacServiceAuthFilter;
@@ -41,13 +49,21 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
                 .csrf(csrf -> csrf
-                        .ignoringRequestMatchers(CSRF_IGNORE))
+                        .ignoringRequestMatchers(CSRF_IGNORE)
+                        // Security 7 官方 SPA 方案（P003-M2-1 实现注记 6 修正）：
+                        // CookieCsrfTokenRepository + SPA handler，认证成功后自动重新种 cookie
+                        .spa())
                 .addFilterBefore(hmacServiceAuthFilter, UsernamePasswordAuthenticationFilter.class)
                 .authorizeHttpRequests(auth -> auth
                         // /internal/healthz 的 permitAll 仅是授权层放行：
                         // 真正的认证门禁由 HmacServiceAuthFilter 在授权前强制执行。
                         .requestMatchers(ANONYMOUS_WHITELIST).permitAll()
+                        // 内部账号管理仅限 ROLE-001（契约 admin-accounts 全部端点 x-roles）
+                        .requestMatchers("/api/v1/admin/accounts/**").hasAuthority("ROLE-001")
                         .anyRequest().authenticated())
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint((req, res, e) -> writeProblem(res, 401, "UNAUTHENTICATED", "未登录或会话已过期"))
+                        .accessDeniedHandler((req, res, e) -> writeProblem(res, 403, "FORBIDDEN", "无权限执行该操作")))
                 .formLogin(form -> form.disable())
                 .httpBasic(basic -> basic.disable());
         return http.build();
@@ -56,5 +72,16 @@ public class SecurityConfig {
     @Bean
     public PasswordEncoder passwordEncoder() {
         return Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8();
+    }
+
+    private void writeProblem(HttpServletResponse response, int status, String code, String detail)
+            throws IOException {
+        response.setStatus(status);
+        response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        response.getWriter().write(
+                "{\"type\":\"urn:problem:" + code.toLowerCase() + "\",\"title\":\"" + code
+                        + "\",\"status\":" + status + ",\"detail\":\"" + detail
+                        + "\",\"code\":\"" + code + "\"}");
     }
 }

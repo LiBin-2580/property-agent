@@ -38,6 +38,13 @@ logging:
   level:
     root: INFO
 
+# V1 单 Tenant 单 Community（BR-006/INV-002）：登录事务需要种子上下文
+# 才能在 FORCE RLS 下查询账号（P003-M2-1 假设 1）
+app:
+  seed:
+    tenant-id: 11111111-1111-1111-1111-111111111111
+    community-id: 22222222-2222-2222-2222-222222222222
+
 # 内部服务认证（ADR-013 / serviceAuth）：共享对称密钥，两端一致；
 # ACTIVE 必填，PREVIOUS 可选（24 小时轮换宽限期内的旧密钥）。
 service-auth:
