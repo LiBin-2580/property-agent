@@ -1,0 +1,213 @@
+---
+title: M2 身份与基础台账落地计划
+plan_id: P003
+status: Active
+version: 0.1.0
+owner: 李彬
+reviewers:
+  - 曾旭辉
+created_at: 2026-08-13
+last_updated: 2026-08-13
+scope:
+  - identity/property/importjob 三个后端模块（内部账号、台账、Excel 导入）
+  - 业主账号与业主端登录入口
+  - 管理端账号/台账/导入页面与业主端房屋摘要骨架
+  - 租户隔离四层防线前三层完整落地、第四层跨 Tenant 负向测试启动
+out_of_scope:
+  - 任何 Agent、客服对话、工单、账单、催缴功能
+  - 业主端消息/账单/报修功能（PAGE-OWN-001 仅房屋摘要骨架）
+  - L2 审批、Outbox 定时调度、Agent Tool API
+  - 性能压测执行、真实 MiMo 联调
+governing_document: docs/09-delivery-plan.md（M2 里程碑）
+---
+
+# M2 身份与基础台账落地计划
+
+## 1. 目标与最终结果
+
+本计划执行 Delivery Plan 的 M2 里程碑，完成 US-001（初始化物业组织与基础台账）与 US-002（业主登录与自助查询）的人工部分，把 M1 的工程底座推进为第一个可观察的业务闭环。
+
+完成后应当达到以下可观察结果：
+
+1. 经理登录管理端后可以：创建内部账号并授予一个或多个角色、维护 Community/楼栋/房屋台账、维护业主联系人与房屋绑定及唯一主要缴费责任人、下载模板 → 上传 Excel → 查看逐行错误报告 → 整批确认导入，全部通过页面完成（`AC-001`、`AC-002`）。
+2. 业主使用手机号与密码登录业主端，看到本人绑定房屋摘要（骨架）；业主账号由物业人员创建或导入生成（`AC-005`）。
+3. 账号停用后会话立即撤销且不能登录或执行新操作（`BR-005`）；多角色账号按显式角色并集授权（`AC-002`）。
+4. 租户隔离四层防线前三层完整落地：内部账号/业主跨 Tenant 访问被拒绝并写安全审计；`application_role` 下 RLS 覆盖 M2 全部新表；维修人员（`ROLE-004`）读取台账与账号数据被拒（`TEST-SEC-004` M2 阶段负向）。
+5. 导入批次状态机 `STATE-IMP-001` 全部转换落地；任何阻塞错误不写入部分数据；经理确认携带 `Idempotency-Key`（`TEST-IMP-001/002`、`TEST-SM-001`、`TEST-CON-003`）。
+6. `FR-ADM-001~010` 矩阵行满足，`AC-001~005`、`AC-028`（绑定与责任人部分）通过，功能完成级 DoD（Quality Spec §3.2）满足。
+
+## 2. 当前工作区状态
+
+- M1 工程底座已完成（P002，2026-08-12）：三服务可启动、Flyway V1~V3（三角色、Session 表、Tenant/Community 种子 + FORCE RLS）、`npm run verify` 与 CI 绿色（PR #9 合入 main，2026-08-13）。
+- Git 分支：`feat/m2-identity-and-ledger`（2026-08-13 从 main 创建），工作区干净。
+- `apps/server`：13 个 Spring Modulith 骨架模块已注册（含 `identity`、`property`、`importjob`、`workflow`、`shared`、`config`、`web`），Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9 + MyBatis-Plus 3.5.17 + Flyway + Spring Session JDBC + Argon2id + CSRF + Problem Details 就绪；`TEST-MIG-001/004` 与 Modulith 结构验证全绿。
+- `apps/web`：Vue 3.5.41 三端分区骨架 + `LoginPlaceholder.vue`、`admin/AdminHome.vue`、`owner/OwnerHome.vue` 占位页；`packages/api-client` 已从契约 v1.0.1 生成 16 文件。
+- `infra/compose`：PostgreSQL 18.4 双库、MinIO、Nginx 就绪（MinIO 服务已起，Java 侧尚未接入 SDK）。
+- P002 §13 遗留：SecurityContext A 方案（filter 验签后写认证）随 M2 `/internal/*` 端点落地。
+
+## 3. 工作范围和明确不包含内容
+
+### 3.1 包含
+
+- `apps/server`：
+  - `identity`：内部账号登录/退出/me/改密/管理员重置/停用/启用/多角色授权、停用撤销会话（`FR-ADM-001/002`，`FLOW-001`）；业主账号创建/更新/停用/启用/重置/登录（`FR-ADM-006`）；`/internal/*` serviceAuth 端点与 SecurityContext A 方案落地。
+  - `property`：Community 查询与更新（`FR-ADM-003`）、楼栋与房屋维护（`FR-ADM-004`）、业主联系人与房屋绑定、主要缴费责任人唯一与时态历史（`FR-ADM-005/010`，`INV-003`）。
+  - `importjob`：模板下载、上传（multipart、`.xlsx` ≤10 MiB、文件头校验）、私有对象存储存取、异步逐行校验、错误报告生成与下载、整批确认（`FR-ADM-007/008/009`，`STATE-IMP-001`，System Design §11）。
+  - 最小 Outbox + Worker 任务领取骨架（ADR-010/System Design §10 最小子集）：用于导入异步校验；无定时调度（定时骨架按 Delivery Plan 在 M5 建立，本里程碑只做任务表、租约领取与 at-least-once 投递执行）。
+  - 字段级授权框架：业主绑定范围、维修人员负向（`BR-002/003`，System Design §6.3）。
+- Migration（`BLK-DEL-003` M2 部分，表名与关键字段见 §6 里程碑步骤）：
+  - `identity`：内部账号、角色分配、业主账号；
+  - `property`：楼栋、房屋、业主联系人、房屋绑定（时态关系）；
+  - `importjob`：导入批次、逐行错误；
+  - 全部新表启用 RLS Policy；唯一约束（登录标识 Tenant 内唯一、房屋编号 Community 内唯一、单 Community、主要缴费责任人唯一）与索引。
+- `apps/web`：管理端 `PAGE-AUTH-001`（真登录）、`PAGE-ADM-001`（内部账号与角色）、`PAGE-ADM-002`（Community/楼栋/房屋）、`PAGE-ADM-003`（业主与房屋绑定）、`PAGE-ADM-004`（Excel 导入向导）、`PAGE-HOME-001`（骨架）；业主端 `PAGE-AUTH-002`（业主登录）、`PAGE-OWN-001`（房屋摘要骨架）。
+- 测试：`TEST-IDN-001`、`TEST-IMP-001/002`、`TEST-SM-001`、`TEST-SEC-001~005`（M2 阶段口径见 §6）、`TEST-MIG-001~005`、`TEST-CON-001/002/003`。
+- 文档：`docs/CURRENT.md`、`docs/00-index.md`、`CHANGELOG.md`（用户可见变化）、追踪矩阵状态同步。
+
+### 3.2 明确不包含
+
+- Agent 行为、客服对话、知识库（M3/M4）、工单（M5）、账单与缴费（M6）、催缴（M7）、审批与审计页面（M8）。
+- 业主端消息、账单、报修页面（后续里程碑交付；`PAGE-OWN-001` 仅骨架）。
+- 维修工单数据范围的正向验证（工单实体 M5 建立；M2 只做台账/账号读负向）。
+- `AC-028` 的账单字段可见性（账单实体 M6 建立；M2 只验收绑定与责任人部分：唯一性、切换可追溯）。
+- 定时调度、真实 MiMo 联调、性能压测执行。
+- 契约变更：M2 按 Active 契约 v1.0.1 实现，不修改 `docs/06-api-contract.yaml`；如实现中发现契约冲突，按 §8 变更传播规则处理。
+
+## 4. 关键约束和权威事实来源
+
+- 需求与场景：PRD `US-001/US-002`、`FR-ADM-001~010`、`AC-001~005`、`AC-028`、`BR-001~007`、`BR-023`。
+- 领域：Domain Model `ENTITY-IDN-001~003`、`ENTITY-PROP-001~004`、`ENTITY-IMP-001`、`STATE-IMP-001`、`INV-001~003`、`INV-005`、§7 幂等并发审计、§8 删除与归档（账号停用代替删除、绑定失效代替删除）。
+- 流程与页面：Product Design `FLOW-001/002`、`PAGE-AUTH-001/002`、`PAGE-ADM-001~004`、`PAGE-HOME-001`、`PAGE-OWN-001`、§6 通用页面状态。
+- 架构与工程：System Design §6（服务端 Session/Argon2id/CSRF/可信上下文/字段级授权）、§7（四层防线/约束索引/角色边界）、§8（UUID 主键/UTC/金额精度/version/事务/不可变/Migration 只前进）、§9（幂等键/乐观并发/业务唯一键）、§10（Outbox/任务租约）、§11（对象存储/Excel 导入限制）、§12（API 前缀/轮询/Problem Details）。
+- 决策：ADR-005（无 Redis）、ADR-009（RLS）、ADR-010（Outbox）、ADR-011（MyBatis-Plus）、ADR-012（单机拓扑/服务端 Session）、ADR-013（serviceAuth）。
+- API：`docs/06-api-contract.yaml` v1.0.1 tag `auth`/`admin-accounts`/`community`/`imports`/`files`，共 39 个操作（§6 各步骤列出）；Controller 与前端类型不得手写重复契约。
+- 质量：Quality Spec §3.2（功能完成级 DoD）、§5~11 对应测试层级与编号。
+- 编码与视觉：`docs/coding-conventions.md`（Java/前端命名、分层、组件、状态）、`docs/design-system.md`（视觉 token 与 EP 主题映射；token 一律从 tokens.css 取值，禁止硬编码色值/间距/字号）。
+- 交付：Delivery Plan M2 节（范围、交付物、自动检查、人工验收、回归范围、完成定义）。
+
+## 5. 目标目录或受影响文件
+
+- 新增/实现：`apps/server/src/main/java/com/propertyagent/server/{identity,property,importjob,workflow,shared,config,web}/**`、`apps/server/src/main/resources/db/migration/V4~V6`、`apps/server/src/test/**`（对应测试类）。
+- 前端：`apps/web/src/{admin,owner,shared,stores,router}/**`（登录页、账号/台账/导入页、业主首页骨架）。
+- 依赖（新增生产依赖，需项目负责人确认，见 §13）：Apache POI（xlsx 流式读写）、MinIO Java SDK（对象存储客户端）。
+- 文档：`docs/CURRENT.md`、`docs/00-index.md`、`CHANGELOG.md`、本文件；`docs/traceability-matrix.md` 仅当矩阵行状态需要更新时同步（预期保持 Ready）。
+- 不修改：`docs/06-api-contract.yaml`（除非按 §8 触发变更传播）、`infra/**`（除非发现环境缺陷）、任何其他 Active 文档的业务事实。
+
+## 6. 里程碑与实施顺序
+
+每步必须满足 §7 门禁；涉及 Migration 的步骤通过 `TEST-MIG-001`（空库）与 `TEST-MIG-004`（RLS）；涉及 API 的步骤通过 `TEST-CON-001/002`；每步完成执行 `npm run verify` 并保持全绿。
+
+所有步骤的代码与样式实现遵循 `docs/coding-conventions.md` 与 `docs/design-system.md`（均 Active，自 M2-1 起生效）。
+
+### P003-M2-1 identity 模块与内部账号认证
+
+1. Migration `V4__identity_internal_accounts.sql`：`internal_account`（UUID 主键、tenant_id、community_id、username Tenant 内唯一、display_name、password_hash Argon2id、status ACTIVE/DISABLED、version、审计时间）、`role_assignment`（account_id、role V1 五角色枚举、effective_from、effective_to）；RLS Policy + 索引；`TEST-MIG-001/003/004`。
+2. 实现 `internalLogin`（失败统一"账号或密码错误"、连续异常写安全审计、成功后建立 Tenant/Community/角色可信上下文）、`internalLogout`、`internalMe`、`changeOwnPassword`（校验旧密码）、`resetInternalPassword`、`createInternalAccount`、`getInternalAccount`、`listInternalAccounts`、`updateInternalAccount`、`disableInternalAccount`（事务内撤销该账号全部 Session）、`enableInternalAccount`。
+3. 多角色显式并集授权；`FLOW-001` 全链路（登录失败提示/首页授权导航/无权页面 403 状态）。
+4. 前端：`PAGE-AUTH-001` 真登录页（替换占位）、`PAGE-ADM-001` 账号列表/创建/角色分配/停用/重置密码。
+5. 验证：`TEST-IDN-001`（多角色并集正反例、停用撤销会话、改密/重置语义）；手工冒烟：经理登录 → 建号 → 授权 → 退出 → 停用后登录被拒。
+
+### P003-M2-2 property 模块与基础台账
+
+1. Migration `V5__property_ledger.sql`：`building`（name、code Community 内唯一、排序）、`property_unit`（unit_no Community 内唯一、floor、area numeric 固定精度、location 描述、收费关联字段、building_id 携带租户维度外键）、`owner_contact`（name、phone、财务可维护字段边界）、`property_owner_binding`（unit_id、owner_account_id、is_primary_payer、effective_from、effective_to，同房屋同刻唯一主要缴费责任人部分唯一索引）；RLS Policy + 索引；`TEST-MIG-001/003/004`。
+2. 实现 `getCommunity`、`updateCommunity`（V1 单 Community，不提供切换）、`createBuilding/updateBuilding/listBuildings`、`createUnit/updateUnit/listUnits`、`createOwnerContact/updateOwnerContact/listOwnerContacts`、`createBinding/updateBinding/terminateBinding/listUnitBindings`；绑定变更记录生效时间与历史（`INV-003`，历史不覆盖）。
+3. 字段级授权：维修人员（`ROLE-004`）调用台账接口一律 403（`BR-003`，`TEST-SEC-004` M2 阶段负向）。
+4. 前端：`PAGE-ADM-002`（Community 信息/楼栋/房屋树形维护）、`PAGE-ADM-003`（业主联系人、绑定关系、主要缴费责任人指定与切换展示历史）。
+5. 验证：绑定唯一性/时态切换集成测试；手工冒烟：建楼栋房屋 → 建联系人 → 绑定两个业主账号 → 指定主要责任人 → 切换后历史保留。
+
+### P003-M2-3 importjob 模块与 Excel 导入
+
+1. Migration `V6__import_batch.sql`：`import_batch`（status UPLOADED/VALIDATING/INVALID/READY/CONFIRMED/FAILED、template_version、object_key、行数/错误数/新增更新冲突摘要 JSONB、created_by、version、Idempotency-Key 幂等表）、`import_error`（batch_id、row_no、field、error_code、message）；RLS Policy；幂等表按 System Design §9.1（同 Key 同请求返首次结果、不同请求冲突、处理中返回执行状态）。
+2. 最小 Outbox + Worker 任务领取骨架：任务表（`FOR UPDATE SKIP LOCKED` 租约领取、过期重领）、Dispatcher 线程；`uploadImport` 创建批次 + 登记任务返回 202 与批次资源 URL（`STATE-IMP-001` UPLOADED → VALIDATING）。
+3. 实现 `downloadImportTemplate`（POI 生成模板、携带模板版本号）、`uploadImport`（multipart、扩展名/文件头/MIME、≤10 MiB）、`getImportBatch`、`listImportErrors`、`downloadImportErrorReport`、`revalidateImport`（INVALID → VALIDATING）、`confirmImport`（仅 READY、仅经理、携带 `Idempotency-Key` 与批次 version；单事务整批写入，任一失败 FAILED 且无部分数据）。
+4. 校验规则：模板版本、必填字段、非法手机号、无归属楼栋、重复房屋（Community 内）、重复账号（Tenant 内）、现有冲突；逐行错误结构化存储；校验阶段不修改台账；原文件进入私有对象存储（服务端生成不可伪造 Key，MinIO SDK）。
+5. 前端：`PAGE-ADM-004` 导入向导（下载模板 → 上传 → 轮询 2 秒 → 错误报告行级展示 → 阻塞错误禁用确认 → 摘要 → 二次确认 → 成功页批次与审计入口；`FLOW-002` 全链路与通用页面状态）。
+6. 验证：`TEST-IMP-001`（合法数据整批导入）、`TEST-IMP-002`（阻塞错误不写入部分数据、重复项明确标出）、`TEST-SM-001`（全部转换 + 非法转换负向：非经理确认被拒、非 READY 确认被拒、FAILED 无部分数据）、`TEST-CON-003`（幂等键三态）；Worker 租约集成测试（`FOR UPDATE SKIP LOCKED`、at-least-once）。
+
+### P003-M2-4 业主账号与业主端入口
+
+1. 实现 `createOwnerAccount`、`updateOwnerAccount`、`disableOwnerAccount`（撤销会话）、`enableOwnerAccount`、`resetOwnerPassword`、`ownerLogin`（`BR-007`：业主身份不可进入管理端授权链；手机号 Tenant 内唯一为登录标识）。
+2. 业主端可信上下文与数据范围：`ownerMe` 等查询仅返回绑定房屋（`BR-002`，客户端参数不扩大范围）。
+3. 前端：`PAGE-AUTH-002` 业主登录页（手机号 + 密码）、`PAGE-OWN-001` 房屋摘要骨架（绑定房屋列表，账单/消息/报修摘要占位，后续里程碑接线）。
+4. 验证：`TEST-SEC-005`（业主绑定范围：仅本人绑定房屋、ID 猜测统一不泄露存在性响应 + 安全审计）；手工冒烟：物业人员创建业主账号 → 业主登录 → 看到绑定房屋骨架。
+
+### P003-M2-5 安全与隔离测试收口
+
+1. `TEST-SEC-001~003`：内部账号、业主、导入入口跨 Tenant 越权负向（`AC-003`，审计事件含安全事件）；对象 ID 猜测统一响应。
+2. `TEST-MIG-002/005`：增量升级（V3 → V6）与回滚验证（expand/contract 检查）。
+3. `PAGE-HOME-001` 管理工作台骨架（授权导航分区，数据摘要 M8 接线）。
+4. 前端冒烟：管理端五页 + 业主端两页加载/空/错误/无权限通用状态抽查；Nginx 同源代理下全链路 200。
+5. 全量回归：`npm run verify`（含 CI 触发）全绿；`TEST-MIG-001~005` 全量通过。
+
+### P003-M2-6 M2 人工验收与文档传播
+
+1. 按 Delivery Plan M2 人工验收执行并记录证据：US-001 完整链路（建账号 → 维护台账 → 下载模板 → 导入 → 错误报告 → 整批确认）、US-002 业主登录查看本人房屋、经理查看导入批次与审计入口。
+2. 验收 `AC-001~005`、`AC-028`（绑定与责任人部分）并形成验收记录；曾旭辉独立复核。
+3. 更新 `docs/CURRENT.md`（M2 完成、下一步 M3/M6 并行窗口）、`docs/00-index.md`（活跃计划）、`CHANGELOG.md`（M2 用户可见变化）；P002 归档到 `docs/plans/completed/`；`BLK-DEL-003` 记录 M2 部分关闭状态。
+
+## 7. 编码或实施就绪门禁
+
+1. 关联 Active 文档全部就绪：PRD（US-001/002、FR-ADM-001~010、AC-001~005、AC-028）、Product Design（FLOW-001/002、7 个页面）、Domain Model（9 个实体、STATE-IMP-001、INV-001~003/005）、System Design（§6~§12 对应约束）、API Contract v1.0.1（39 个操作）、Quality Spec（TEST 编号映射），追踪矩阵 87 行 Ready。
+2. M2 不含 Agent 行为，Agent 相关检查不适用；无未解决 Blocking（`BLK-DEL-003` M2 部分由本计划 §6 Migration 细化关闭）。
+3. 本 ExecPlan 经项目负责人确认（2026-08-13 批准）；§13 决策 1/2/3 经项目负责人确认（2026-08-13 批准）。
+4. 每步完成满足 Quality Spec §5 门禁与 `npm run verify` 全绿；Migration 步骤通过空库/增量/RLS 测试；契约步骤通过 `TEST-CON-001/002`。
+
+## 8. 变更传播规则
+
+- 实现中发现契约与 Active 文档冲突：停止扩大修改，按 P001 §8 先更新权威文档（API 先改 `docs/06-api-contract.yaml` 再重新生成 Client），经项目负责人确认后继续。
+- 状态机/权限/数据范围与 Domain Model 冲突：改 Domain Model → Product Design → API → 测试，顺序传播。
+- 本计划范围调整：经项目负责人确认后修订本文件并更新 `docs/CURRENT.md`。
+- 新依赖仅限 §13 已确认清单；任何追加依赖必须先记录决策并经项目负责人批准。
+
+## 9. 验证和人工验收方案
+
+- 自动：`TEST-IDN-001`、`TEST-IMP-001/002`、`TEST-SM-001`、`TEST-SEC-001~005`、`TEST-MIG-001~005`、`TEST-CON-001/002/003`；`npm run verify` 全绿；CI 绿色。
+- 人工（Delivery Plan M2 人工验收 + Quality Spec §16）：
+  1. 按 `US-001` 完整走一遍：建账号 → 维护台账 → 下载模板 → 导入 → 错误报告 → 整批确认；
+  2. 按 `US-002` 业主登录查看本人房屋；经理查看导入批次与审计入口；
+  3. 账号停用后会话撤销演示；跨 Tenant 越权负向演示。
+- 回归范围：M1 全部（登录会话/RLS/验证命令/CI）；M2 变更影响后续全部里程碑，M3 起每个里程碑回归登录与台账基础查询。
+
+## 10. 风险与恢复方式
+
+| 风险 | 影响 | 应对 |
+|---|---|---|
+| Apache POI 解析 10 MiB 大文件内存占用高 | 导入卡顿/超时 | 采用 XSSF SAX 流式解析；数据行分页处理；恢复：回退任务 spec 重试 |
+| 异步校验 Worker 与事务边界复杂 | 状态机/幂等缺陷 | 校验不占长事务（System Design §8.2）；Worker 副作用全部带幂等键；集成测试覆盖租约与 at-least-once |
+| 主要缴费责任人唯一约束与时态切换竞争 | 唯一性破坏 | 部分唯一索引 + 事务内版本校验；负向测试覆盖并发切换 |
+| 新依赖（POI/MinIO SDK）与 Spring Boot 4.1 兼容未验证 | 构建失败 | 依赖解析 Spike 先行；失败记录组合并请求决策，不擅自更换技术栈 |
+| 前端轮询与通用页面状态实现偏差 | 验收不符 | 按 Product Design §6 十类状态逐页自查；页面随业务步骤交付时即验收 |
+| MinIO 本地环境与对象 Key 策略缺陷 | 上传/下载失败 | 复用 M1 已就绪 compose 环境；Key 生成策略单元测试；失败重试幂等 |
+
+## 11. 进度
+
+- [x] 2026-08-13：创建本 ExecPlan（P003-M2），完成编码就绪检查（无未解决 Blocking）；创建分支 `feat/m2-identity-and-ledger`；项目负责人批准整体计划与 §13 三项决策（POI + MinIO SDK、最小 Outbox/Worker 骨架提前、AC-028/TEST-SEC 阶段口径）。
+- [ ] P003-M2-1：identity 模块与内部账号认证。
+- [ ] P003-M2-2：property 模块与基础台账。
+- [ ] P003-M2-3：importjob 模块与 Excel 导入。
+- [ ] P003-M2-4：业主账号与业主端入口。
+- [ ] P003-M2-5：安全与隔离测试收口。
+- [ ] P003-M2-6：M2 人工验收与文档传播。
+
+## 12. 发现与意外
+
+（执行过程中记录与原假设不一致的代码行为、Bug、环境限制或工具错误，附简短证据。）
+
+## 13. 决策日志
+
+- **决策 1（已确认，2026-08-13 项目负责人批准）：新增生产依赖 Apache POI + MinIO Java SDK**。理由：System Design §11 要求 Excel 模板生成/流式解析与私有对象存储，M1 只搭建 MinIO 服务未接 SDK；POI 是 xlsx 读写的事实标准，MinIO Java SDK 与 compose 中 MinIO 服务对应。精确版本在实施时锁定并记录，不引入其他依赖。注意：MinIO SDK 带 OkHttp 传递依赖，实施时留意版本冲突并记录。
+- **决策 2（已确认，2026-08-13 项目负责人批准）：M2 落地最小 Outbox + Worker 任务领取骨架**。理由：System Design §11.2 明确"Worker 流式解析 .xlsx"，导入校验为异步（API Contract `STATE-IMP-001` UPLOADED → VALIDATING 返回 202）；Delivery Plan 把"Java Worker 定时任务骨架"放在 M5，本决策仅把异步任务执行最小集提前到 M2（任务表、租约领取、at-least-once 执行），定时调度与重试退避策略仍按 Delivery Plan 在 M5 及后续建立，两者不冲突。
+- **决策 3（已确认，2026-08-13 项目负责人批准）：`AC-028` 与 `TEST-SEC-004/005` 的 M2 阶段口径**。账单实体 M6、工单实体 M5 建立；M2 验收 `AC-028` 的绑定与责任人部分（唯一性、切换可追溯），`TEST-SEC-004` 只做维修角色台账/账号读负向，`TEST-SEC-005` 验证业主绑定房屋范围（含房屋摘要骨架），账单/工单字段可见性在 M5/M6 收口。验收记录措辞必须精确（"AC-028 绑定与责任人部分通过"），不得写全量通过。
+- **决策 4（已确认，2026-08-14 项目负责人批准）：V1 视觉基线采用 Zapier 风格设计系统，编码约定单独立档**。来源：`VoltAgent/awesome-design-md`（getdesign，MIT 许可，美学参考非官方资产）；字体用 Inter + Inter Tight 自托管（@fontsource，禁商业字体）；橙色 `#ff4f00` 为唯一主色，奶油底 `#fffefb`、沙色边框 `#c5c0b1`、暖黑文本 `#201515`，边框优先替代阴影。落地为 `docs/design-system.md`（视觉基线）+ `docs/coding-conventions.md`（编码约定）+ `apps/web/src/shared/styles/{tokens,theme}.css`；作为 P003-M2-1 前置步骤并入 M2 分支，两份文档 2026-08-14 经项目负责人确认转 Active（不经独立 Review）。
+
+## 14. 结果与复盘
+
+（里程碑完成时记录已实现结果、剩余差距、验证证据和经验。）
+
+## 15. 修订记录
+
+- 2026-08-13：创建初版计划，作为 Delivery Plan M2 里程碑的实施 ExecPlan（P003）；完成编码就绪检查并登记三项决策（新增依赖、最小 Worker 骨架、AC-028/TEST-SEC 阶段口径）待项目负责人确认。
+- 2026-08-13：项目负责人批准整体计划与 §13 三项决策；§7 门禁与 §13 决策日志更新为已确认状态。
+- 2026-08-14：登记决策 4（视觉基线 + 编码约定单独立档），新增 `docs/design-system.md`、`docs/coding-conventions.md` 与 `apps/web/src/shared/styles/theme.css`（tokens.css 演进为设计 token），作为 M2-1 前置步骤。
+- 2026-08-14：项目负责人确认 `docs/design-system.md` 与 `docs/coding-conventions.md` 转 Active（v1.0.0，不经独立 Review）；Docker 就绪后补验 MigrationTest 全绿。
+- 2026-08-14：加固编码入口：§4 权威来源与 §6 步骤开头显式引用 `docs/coding-conventions.md`、`docs/design-system.md`；coding-execution skill（.opencode/.claude）任务 spec 模板新增"编码约定与视觉基线"必填字段。

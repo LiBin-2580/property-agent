@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.28.0
+version: 1.31.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-12
+last_updated: 2026-08-14
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -16,7 +16,8 @@ related_documents:
   - docs/00-index.md
   - docs/09-delivery-plan.md
   - docs/plans/completed/P001-full-project-documentation-system.md
-  - docs/plans/active/P002-m1-engineering-foundation.md
+  - docs/plans/completed/P002-m1-engineering-foundation.md
+  - docs/plans/active/P003-m2-identity-and-ledger.md
   - docs/decisions/ADR-001-multitenant-foundation.md
   - docs/decisions/ADR-002-agent-risk-levels.md
   - docs/decisions/ADR-003-langgraph-agent-runtime.md
@@ -99,13 +100,13 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 
 ## 进行中
 
-- Delivery Plan M1（工程底座）已完成（P002 全部六个步骤交付）。下一步启动 M2（身份与基础台账）：为 M2 创建独立 ExecPlan 后开始编码。CI 首个绿色构建待本分支 PR 推送后确认，push main 触发路径在合入后观察。
+- M2（身份与基础台账）已批准启动：ExecPlan `docs/plans/active/P003-m2-identity-and-ledger.md` 已创建（2026-08-13，分支 `feat/m2-identity-and-ledger`），编码就绪检查无未解决 Blocking；项目负责人已批准整体计划与三项决策（新增依赖 POI + MinIO SDK、最小 Outbox/Worker 骨架提前到 M2、AC-028 与 TEST-SEC-004/005 的 M2 阶段口径）。2026-08-14 完成 M2-1 前置步骤（决策 4）：视觉基线采用 Zapier 风格设计系统（`docs/design-system.md`，Active）与编码约定（`docs/coding-conventions.md`，Active）单独立档，`tokens.css` 演进为设计 token 并新增 `theme.css`（Element Plus 主题覆盖 + Inter 自托管字体），前端 lint/build 全绿。下一步开始 P003-M2-1（identity 模块与内部账号认证）。
 
 ## 下一步
 
-1. 为 M2（身份与基础台账）创建独立 ExecPlan（US-001/US-002 人工部分、Excel 整批导入、管理端/业主端登录入口），编码前完成编码就绪门禁检查。
-2. 确认 M1 验收复核（曾旭辉独立复核验收记录，结论记入 evidence）；本分支 PR 推送后确认 CI 首个构建绿色、合入后观察 push main 触发。
-3. 按 Delivery Plan 第 6.2 节并行安排推进后续里程碑（M3/M4 与 M6 并行窗口）。
+1. 开始 M2 编码：P003-M2-1（identity 模块与内部账号认证，Migration V4 + 登录/账号 API + 登录页与账号管理页）。
+2. M1 验收复核（曾旭辉独立复核验收记录，结论记入 evidence）。
+3. M2 完成后按 Delivery Plan 第 6.2 节并行安排推进（M3/M4 与 M6 并行窗口）。
 
 ## 当前阻塞
 
@@ -116,7 +117,8 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 ## 活跃计划
 
 - `docs/plans/completed/P001-full-project-documentation-system.md`（已完成并归档，2026-08-12）
-- `docs/plans/active/P002-m1-engineering-foundation.md`（已完成，M1 工程底座交付；待 M2 ExecPlan 创建后归档）
+- `docs/plans/completed/P002-m1-engineering-foundation.md`（已完成并归档，2026-08-13；M1 工程底座交付）
+- `docs/plans/active/P003-m2-identity-and-ledger.md`（M2 身份与基础台账，2026-08-13 创建，项目负责人已批准，待执行）
 
 ## 当前验证状态
 

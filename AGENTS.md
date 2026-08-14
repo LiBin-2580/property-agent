@@ -37,6 +37,8 @@
 | HTTP API 字段和协议 | `docs/06-api-contract.yaml` |
 | Agent 行为、模型、工具权限和降级 | `docs/07-ai-agent-spec.md` |
 | 测试、质量门禁和人工验收 | `docs/08-quality-spec.md` |
+| 编码细则（命名、分层、组件、状态） | `docs/coding-conventions.md` |
+| 视觉基线（色彩、字体、主题映射） | `docs/design-system.md` |
 | 里程碑、分工和交付顺序 | `docs/09-delivery-plan.md` |
 | 需求覆盖情况 | `docs/traceability-matrix.md` |
 | 当前进度 | `docs/CURRENT.md` |

@@ -92,7 +92,7 @@ related_documents:
 
 ### M1 工程底座与验证基线（代码初始化）——已完成（2026-08-12）
 
-> 状态：✅ 已完成。P002 执行完毕，交付物全部验证，`BLK-QS-002`、`BLK-QS-003` 已关闭。详见 `docs/plans/active/P002-m1-engineering-foundation.md` 与 `docs/CURRENT.md`。
+> 状态：✅ 已完成。P002 执行完毕，交付物全部验证，`BLK-QS-002`、`BLK-QS-003` 已关闭。详见 `docs/plans/completed/P002-m1-engineering-foundation.md` 与 `docs/CURRENT.md`。
 
 #### 业务目标
 
@@ -171,7 +171,7 @@ M1。
 
 #### 范围
 
-- `apps/server`：`identity`、`property`、`importjob` 三个 Spring Modulith 模块；
+- `apps/server`：`identity`、`property`、`importjob` 三个 Spring Modulith 模块；最小 Outbox + Worker 任务领取骨架（ADR-010/System Design §10.1 最小集：任务表、租约领取、at-least-once 执行，用于 Excel 导入异步校验；定时调度与重试退避仍属 M5 及后续）；
 - 内部账号登录/退出/停用/密码重置、多角色授权、业主账号创建与登录（`FR-ADM-001/002/003/006`）；
 - Community/楼栋/房屋维护、业主联系人、房屋与业主绑定与主要缴费责任人（`FR-ADM-004/005/010`）；
 - Excel 模板、上传、逐行校验、预览、错误报告与整批确认（`FR-ADM-007/008/009`，状态机 `STATE-IMP-001`）；
@@ -792,3 +792,4 @@ M6 与 M3/M4/M5 无依赖关系，是主要并行窗口；M8 的 operations 部�
 - 2026-08-07：项目负责人确认里程碑拆分、按业务纵向链路分工与 4 周排期；关闭 `BLK-DEL-002`，更新各里程碑负责人与并行安排，文档推进到 Review v0.2.0。
 - 2026-08-07：独立 Review 完成，修正一致性级与建议级问题并同步源头文档；关闭 `BLK-DEL-001`，文档转为 `Active` v1.0.0。
 - 2026-08-12：M1 里程碑完成（P002 落地）：三服务可启动、Flyway/RLS 基线、统一验证命令与 CI、浏览器兼容性冻结版本与性能基准记录在案，关闭 `BLK-QS-002`、`BLK-QS-003`；M1 节标记已完成。
+- 2026-08-13：M2 范围细化（项目负责人批准，P003 §13 决策 2）：最小 Outbox + Worker 任务领取骨架（任务表、租约领取、at-least-once 执行）提前到 M2，用于 Excel 导入异步校验（System Design §11.2）；定时调度骨架仍属 M5。

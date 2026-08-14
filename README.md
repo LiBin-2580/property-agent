@@ -51,9 +51,9 @@ GitHub 私有仓库：`git@github.com:LiBin-2580/property-agent.git`。
 
 ## 当前状态
 
-项目治理基线、GitHub 双人协作入口与工程基础已经建立：Project Context、V1 PRD、Product Design、Domain Model、System Design、API Contract、AI Agent Spec、Quality Spec 和追踪矩阵均已 Active；Java 后端骨架、数据库基线、前端三端骨架、Agent Runtime 骨架和统一验证命令已交付，核心业务编码按 P002 里程碑推进。
+项目治理基线、GitHub 双人协作入口与工程基础已经建立：Project Context、V1 PRD、Product Design、Domain Model、System Design、API Contract、AI Agent Spec、Quality Spec 和追踪矩阵均已 Active；Java 后端骨架、数据库基线、前端三端骨架、Agent Runtime 骨架和统一验证命令已交付，核心业务编码按 P003 里程碑推进（M2 身份与基础台账）。
 
-当前活跃计划：`docs/plans/active/P002-m1-engineering-foundation.md`。
+当前活跃计划：`docs/plans/active/P003-m2-identity-and-ledger.md`。
 
 ## 技术栈
 
