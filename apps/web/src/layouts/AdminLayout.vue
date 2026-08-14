@@ -8,6 +8,7 @@ import { RouterView } from 'vue-router'
       <div class="admin-brand">物业 Agent 管理端</div>
       <el-menu router default-active="admin-home" class="admin-menu">
         <el-menu-item index="/admin">工作台</el-menu-item>
+        <el-menu-item index="/admin/accounts">账号管理</el-menu-item>
       </el-menu>
     </el-aside>
     <el-container>
