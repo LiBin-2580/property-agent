@@ -195,7 +195,7 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 - **决策 1（已确认，2026-08-13 项目负责人批准）：新增生产依赖 Apache POI + MinIO Java SDK**。理由：System Design §11 要求 Excel 模板生成/流式解析与私有对象存储，M1 只搭建 MinIO 服务未接 SDK；POI 是 xlsx 读写的事实标准，MinIO Java SDK 与 compose 中 MinIO 服务对应。精确版本在实施时锁定并记录，不引入其他依赖。注意：MinIO SDK 带 OkHttp 传递依赖，实施时留意版本冲突并记录。
 - **决策 2（已确认，2026-08-13 项目负责人批准）：M2 落地最小 Outbox + Worker 任务领取骨架**。理由：System Design §11.2 明确"Worker 流式解析 .xlsx"，导入校验为异步（API Contract `STATE-IMP-001` UPLOADED → VALIDATING 返回 202）；Delivery Plan 把"Java Worker 定时任务骨架"放在 M5，本决策仅把异步任务执行最小集提前到 M2（任务表、租约领取、at-least-once 执行），定时调度与重试退避策略仍按 Delivery Plan 在 M5 及后续建立，两者不冲突。
 - **决策 3（已确认，2026-08-13 项目负责人批准）：`AC-028` 与 `TEST-SEC-004/005` 的 M2 阶段口径**。账单实体 M6、工单实体 M5 建立；M2 验收 `AC-028` 的绑定与责任人部分（唯一性、切换可追溯），`TEST-SEC-004` 只做维修角色台账/账号读负向，`TEST-SEC-005` 验证业主绑定房屋范围（含房屋摘要骨架），账单/工单字段可见性在 M5/M6 收口。验收记录措辞必须精确（"AC-028 绑定与责任人部分通过"），不得写全量通过。
-- **决策 4（已确认，2026-08-14 项目负责人批准）：V1 视觉基线采用 Zapier 风格设计系统，编码约定单独立档**。来源：`VoltAgent/awesome-design-md`（getdesign，MIT 许可，美学参考非官方资产）；字体用 Inter + Inter Tight 自托管（@fontsource，禁商业字体）；橙色 `#ff4f00` 为唯一主色，奶油底 `#fffefb`、沙色边框 `#c5c0b1`、暖黑文本 `#201515`，边框优先替代阴影。落地为 `docs/design-system.md`（视觉基线）+ `docs/coding-conventions.md`（编码约定）+ `apps/web/src/shared/styles/{tokens,theme}.css`；作为 P003-M2-1 前置步骤并入 M2 分支，文档状态 Draft，经项目负责人确认后转 Active，不经独立 Review。
+- **决策 4（已确认，2026-08-14 项目负责人批准）：V1 视觉基线采用 Zapier 风格设计系统，编码约定单独立档**。来源：`VoltAgent/awesome-design-md`（getdesign，MIT 许可，美学参考非官方资产）；字体用 Inter + Inter Tight 自托管（@fontsource，禁商业字体）；橙色 `#ff4f00` 为唯一主色，奶油底 `#fffefb`、沙色边框 `#c5c0b1`、暖黑文本 `#201515`，边框优先替代阴影。落地为 `docs/design-system.md`（视觉基线）+ `docs/coding-conventions.md`（编码约定）+ `apps/web/src/shared/styles/{tokens,theme}.css`；作为 P003-M2-1 前置步骤并入 M2 分支，两份文档 2026-08-14 经项目负责人确认转 Active（不经独立 Review）。
 
 ## 14. 结果与复盘
 
@@ -206,3 +206,4 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 - 2026-08-13：创建初版计划，作为 Delivery Plan M2 里程碑的实施 ExecPlan（P003）；完成编码就绪检查并登记三项决策（新增依赖、最小 Worker 骨架、AC-028/TEST-SEC 阶段口径）待项目负责人确认。
 - 2026-08-13：项目负责人批准整体计划与 §13 三项决策；§7 门禁与 §13 决策日志更新为已确认状态。
 - 2026-08-14：登记决策 4（视觉基线 + 编码约定单独立档），新增 `docs/design-system.md`、`docs/coding-conventions.md` 与 `apps/web/src/shared/styles/theme.css`（tokens.css 演进为设计 token），作为 M2-1 前置步骤。
+- 2026-08-14：项目负责人确认 `docs/design-system.md` 与 `docs/coding-conventions.md` 转 Active（v1.0.0，不经独立 Review）；Docker 就绪后补验 MigrationTest 全绿。

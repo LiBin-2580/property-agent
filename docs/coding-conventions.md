@@ -1,9 +1,12 @@
 ---
 title: 物业 Agent V1 编码约定
-status: Draft
-version: 0.1.0
+status: Active
+version: 1.0.0
 owner: 李彬
+reviewers:
+  - 曾旭辉
 last_updated: 2026-08-14
+last_reviewed: 2026-08-14
 source_of_truth_for:
   - Java 与前端代码的命名、分层、组织与实现约定
   - 测试编写约定（不重复测试方法与门禁细节）
@@ -113,3 +116,4 @@ related_documents:
 | 版本 | 日期 | 变更 | 状态 |
 |---|---|---|---|
 | 0.1.0 | 2026-08-14 | 首版：Java（P3C 适配）与前端（Vue 官方 A 级 + 社区实践适配）编码约定 | Draft |
+| 1.0.0 | 2026-08-14 | 项目负责人确认定稿，转 Active（不经独立 Review，P003 决策 4） | Active |
