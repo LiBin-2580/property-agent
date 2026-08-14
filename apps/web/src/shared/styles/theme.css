@@ -1,0 +1,41 @@
+:root {
+  --el-color-primary: #ff4f00;
+  --el-color-primary-light-3: #ff844d;
+  --el-color-primary-light-5: #ffa780;
+  --el-color-primary-light-7: #ffcab3;
+  --el-color-primary-light-8: #ffdccc;
+  --el-color-primary-light-9: #ffede6;
+  --el-color-primary-dark-2: #cc3f00;
+
+  --el-bg-color: #fffefb;
+  --el-bg-color-page: #fffefb;
+  --el-bg-color-overlay: #fffefb;
+  --el-fill-color-blank: #fffefb;
+  --el-fill-color: #eceae3;
+  --el-fill-color-light: #eceae3;
+  --el-fill-color-lighter: #eceae3;
+  --el-fill-color-extra-light: #fffdf9;
+  --el-fill-color-dark: #d3cfc2;
+
+  --el-border-color: #c5c0b1;
+  --el-border-color-light: #d3cfc2;
+  --el-border-color-lighter: #e2dfd4;
+  --el-border-color-extra-light: #eceae3;
+  --el-border-color-dark: #b5b2aa;
+  --el-border-color-hover: #b5b2aa;
+
+  --el-text-color-primary: #201515;
+  --el-text-color-regular: #36342e;
+  --el-text-color-secondary: #939084;
+  --el-text-color-placeholder: #939084;
+  --el-text-color-disabled: #b5b2aa;
+
+  --el-border-radius-base: 4px;
+  --el-border-radius-small: 4px;
+  --el-border-radius-round: 20px;
+
+  --el-font-family: var(--font-family-base);
+
+  --el-card-border-color: var(--el-border-color);
+  --el-card-box-shadow: 0 0 0 1px var(--el-border-color);
+}

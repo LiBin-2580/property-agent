@@ -1,11 +1,11 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.21.0
+version: 1.22.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-13
+last_updated: 2026-08-14
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 文档清单
@@ -56,6 +56,8 @@ related_documents:
 | `docs/08-quality-spec.md` | 测试、质量门禁和验收方法 | Active | 李彬 |
 | `docs/09-delivery-plan.md` | 完整 V1 里程碑和交付顺序 | Active | 李彬 |
 | `docs/traceability-matrix.md` | 需求到设计、API、验收和测试的映射 | Active | 李彬 |
+| `docs/design-system.md` | V1 视觉基线：设计 token、字体、Element Plus 主题映射 | Draft | 李彬 |
+| `docs/coding-conventions.md` | Java 与前端编码约定（命名、分层、组件、状态） | Draft | 李彬 |
 
 ## 过程文档
 

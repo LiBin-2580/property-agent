@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.29.0
+version: 1.30.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-13
+last_updated: 2026-08-14
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -100,13 +100,14 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 
 ## 进行中
 
-- M2（身份与基础台账）已批准启动：ExecPlan `docs/plans/active/P003-m2-identity-and-ledger.md` 已创建（2026-08-13，分支 `feat/m2-identity-and-ledger`），编码就绪检查无未解决 Blocking；项目负责人已批准整体计划与三项决策（新增依赖 POI + MinIO SDK、最小 Outbox/Worker 骨架提前到 M2、AC-028 与 TEST-SEC-004/005 的 M2 阶段口径）。下一步开始 P003-M2-1（identity 模块与内部账号认证）。
+- M2（身份与基础台账）已批准启动：ExecPlan `docs/plans/active/P003-m2-identity-and-ledger.md` 已创建（2026-08-13，分支 `feat/m2-identity-and-ledger`），编码就绪检查无未解决 Blocking；项目负责人已批准整体计划与三项决策（新增依赖 POI + MinIO SDK、最小 Outbox/Worker 骨架提前到 M2、AC-028 与 TEST-SEC-004/005 的 M2 阶段口径）。2026-08-14 完成 M2-1 前置步骤（决策 4）：视觉基线采用 Zapier 风格设计系统（`docs/design-system.md`，Draft）与编码约定（`docs/coding-conventions.md`，Draft）单独立档，`tokens.css` 演进为设计 token 并新增 `theme.css`（Element Plus 主题覆盖 + Inter 自托管字体），前端 lint/build 全绿。下一步开始 P003-M2-1（identity 模块与内部账号认证），两份新文档待项目负责人确认后转 Active。
 
 ## 下一步
 
-1. 开始 M2 编码：P003-M2-1（identity 模块与内部账号认证，Migration V4 + 登录/账号 API + 登录页与账号管理页）。
-2. M1 验收复核（曾旭辉独立复核验收记录，结论记入 evidence）。
-3. M2 完成后按 Delivery Plan 第 6.2 节并行安排推进（M3/M4 与 M6 并行窗口）。
+1. 项目负责人确认 `docs/coding-conventions.md` 与 `docs/design-system.md` 后转 Active（Draft → Active，不经独立 Review）。
+2. 开始 M2 编码：P003-M2-1（identity 模块与内部账号认证，Migration V4 + 登录/账号 API + 登录页与账号管理页）。
+3. M1 验收复核（曾旭辉独立复核验收记录，结论记入 evidence）。
+4. M2 完成后按 Delivery Plan 第 6.2 节并行安排推进（M3/M4 与 M6 并行窗口）。
 
 ## 当前阻塞
 

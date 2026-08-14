@@ -1,26 +1,41 @@
 :root {
-  --color-primary: #2563eb;
+  --color-primary: #ff4f00;
+  --color-primary-dark: #cc3f00;
   --color-success: #16a34a;
   --color-warning: #d97706;
   --color-danger: #dc2626;
-  --color-text: #1f2937;
-  --color-text-secondary: #6b7280;
-  --color-border: #e5e7eb;
-  --color-bg: #f9fafb;
-  --color-surface: #ffffff;
+
+  --color-text: #201515;
+  --color-text-secondary: #36342e;
+  --color-text-muted: #939084;
+  --color-border: #c5c0b1;
+  --color-border-strong: #36342e;
+  --color-bg: #fffefb;
+  --color-surface: #fffefb;
+  --color-surface-alt: #eceae3;
 
   --spacing-xs: 4px;
   --spacing-sm: 8px;
   --spacing-md: 16px;
   --spacing-lg: 24px;
   --spacing-xl: 32px;
+  --spacing-2xl: 40px;
+  --spacing-3xl: 48px;
 
   --radius-sm: 4px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
+  --radius-md: 5px;
+  --radius-lg: 8px;
+  --radius-xl: 20px;
 
   --font-size-sm: 12px;
   --font-size-base: 14px;
   --font-size-lg: 16px;
   --font-size-xl: 20px;
+  --font-size-xxl: 24px;
+  --font-size-display: 32px;
+
+  --font-family-base: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC',
+    'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+  --font-family-display: 'Inter Tight', 'Inter', -apple-system, BlinkMacSystemFont,
+    'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
 }
