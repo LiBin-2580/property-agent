@@ -117,6 +117,15 @@ $env:POSTGRES_MIGRATION_PASSWORD = "mig_placeholder_2026"
 mvnw.cmd spring-boot:run                            # 在 apps/server/ 下执行
 ```
 
+### IDE 启动 Java 后端（IntelliJ IDEA / VS Code）
+
+IDE 不读取 `.env`，直接运行 `main` 会报 `SCRAM-based authentication, but the password is an empty string`（数据库密码为空）。二选一：
+
+- **推荐：激活本地 profile**（`application-local.yml` 已内置占位密码）——IDEA：Run Configuration → Active profiles 填 `local`；命令行等价：`mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=local`
+- 或在 Run Configuration 的 Environment variables 手动配置 `POSTGRES_APP_PASSWORD=app_placeholder_2026`、`POSTGRES_MIGRATION_PASSWORD=mig_placeholder_2026`
+
+前置条件：先 `docker compose -f infra/compose/docker-compose.yml up -d` 保证 PostgreSQL 在 `127.0.0.1:5432`。
+
 健康检查：`http://127.0.0.1:8080/actuator/health`（Java）、`http://127.0.0.1:8081/healthz`（Agent Runtime）、`http://127.0.0.1/healthz`（Nginx）。
 
 ### 验证

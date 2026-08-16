@@ -1,0 +1,16 @@
+# 本地开发专用 profile（IDE / 命令行直接启动用）：
+# 提供与 .env.example 一致的占位数据库密码（禁止提交真实凭据）。
+# 生产与测试环境不得激活本 profile（生产密码走安全渠道注入）。
+#
+# 用法：
+#   IDE：Run Configuration → Active profiles = local
+#   命令行：mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=local
+# 前置条件：docker compose up -d（PostgreSQL 在 127.0.0.1:5432）
+
+spring:
+  datasource:
+    username: application_role
+    password: app_placeholder_2026
+  flyway:
+    user: migration_role
+    password: mig_placeholder_2026
