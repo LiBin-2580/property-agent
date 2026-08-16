@@ -47,7 +47,7 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(5, result.migrationsExecuted, "V1~V5 全部执行");
+        assertEquals(6, result.migrationsExecuted, "V1~V6 全部执行");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()
@@ -68,6 +68,12 @@ class MigrationTest {
             assertTableExists(st, "spring_session_attributes");
             assertTableExists(st, "internal_account");
             assertTableExists(st, "role_assignment");
+            assertTableExists(st, "owner_contact");
+            assertTableExists(st, "owner_account");
+            assertTableExists(st, "building");
+            assertTableExists(st, "property_unit");
+            assertTableExists(st, "owner_contact_unit");
+            assertTableExists(st, "property_owner_binding");
 
             try (ResultSet rs = st.executeQuery(
                     "SELECT count(*) FROM pg_roles WHERE rolname IN "
@@ -80,11 +86,27 @@ class MigrationTest {
             assertRlsForced(st, "community");
             assertRlsForced(st, "internal_account");
             assertRlsForced(st, "role_assignment");
+            assertRlsForced(st, "owner_contact");
+            assertRlsForced(st, "owner_account");
+            assertRlsForced(st, "building");
+            assertRlsForced(st, "property_unit");
+            assertRlsForced(st, "owner_contact_unit");
+            assertRlsForced(st, "property_owner_binding");
 
             try (ResultSet rs = st.executeQuery(
                     "SELECT username FROM internal_account WHERE username = 'seed-admin'")) {
                 assertTrue(rs.next(), "V5 种子管理员必须存在");
             }
+
+            // TEST-MIG-003：V6 唯一约束与部分唯一索引（房屋编号 Community 唯一、手机号 Tenant 唯一、
+            // 楼栋名/编码 Community 唯一、同房屋同刻唯一主要缴费责任人）
+            assertUniqueIndex(st, "uq_building_name_community");
+            assertUniqueIndex(st, "uq_building_code_community");
+            assertUniqueIndex(st, "uq_unit_name_community");
+            assertUniqueIndex(st, "uq_owner_contact_phone_tenant");
+            assertUniqueIndex(st, "uq_owner_account_phone_tenant");
+            assertUniqueIndex(st, "uq_contact_unit");
+            assertPartialUniqueIndex(st, "uq_binding_primary_payer");
         }
     }
 
@@ -200,6 +222,28 @@ class MigrationTest {
             assertTrue(rs.next(), "表 " + table + " 必须存在");
             assertTrue(rs.getBoolean(1), table + " 必须 ENABLE ROW LEVEL SECURITY");
             assertTrue(rs.getBoolean(2), table + " 必须 FORCE ROW LEVEL SECURITY");
+        }
+    }
+
+    private static void assertUniqueIndex(Statement st, String index) throws SQLException {
+        try (ResultSet rs = st.executeQuery(
+                "SELECT i.indisunique FROM pg_index i "
+                        + "JOIN pg_class c ON c.oid = i.indexrelid "
+                        + "WHERE c.relname = '" + index + "'")) {
+            assertTrue(rs.next(), "唯一索引 " + index + " 必须存在");
+            assertTrue(rs.getBoolean(1), index + " 必须是唯一索引");
+        }
+    }
+
+    /** 部分唯一索引（INV-003）：indexpred 非空。 */
+    private static void assertPartialUniqueIndex(Statement st, String index) throws SQLException {
+        try (ResultSet rs = st.executeQuery(
+                "SELECT i.indisunique, i.indpred FROM pg_index i "
+                        + "JOIN pg_class c ON c.oid = i.indexrelid "
+                        + "WHERE c.relname = '" + index + "'")) {
+            assertTrue(rs.next(), "部分唯一索引 " + index + " 必须存在");
+            assertTrue(rs.getBoolean(1), index + " 必须是唯一索引");
+            assertNotNull(rs.getObject(2), index + " 必须是部分索引（带 WHERE 谓词）");
         }
     }
 }

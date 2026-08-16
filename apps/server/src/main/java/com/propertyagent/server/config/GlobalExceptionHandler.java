@@ -59,6 +59,15 @@ public class GlobalExceptionHandler {
         return pd;
     }
 
+    @ExceptionHandler(org.springframework.dao.DuplicateKeyException.class)
+    public ProblemDetail handleDuplicateKey(org.springframework.dao.DuplicateKeyException ex) {
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "数据重复，请检查唯一字段");
+        pd.setType(URI.create("urn:problem:duplicate_key"));
+        pd.setTitle("DUPLICATE_KEY");
+        pd.setProperty("code", "DUPLICATE_KEY");
+        return pd;
+    }
+
     @ExceptionHandler(Exception.class)
     public ProblemDetail handleGeneric(Exception ex) {
         log.error("未处理异常", ex);

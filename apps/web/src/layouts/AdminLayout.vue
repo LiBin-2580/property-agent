@@ -9,6 +9,8 @@ import { RouterView } from 'vue-router'
       <el-menu router default-active="admin-home" class="admin-menu">
         <el-menu-item index="/admin">工作台</el-menu-item>
         <el-menu-item index="/admin/accounts">账号管理</el-menu-item>
+        <el-menu-item index="/admin/community">小区台账</el-menu-item>
+        <el-menu-item index="/admin/owner-contacts">业主联系人</el-menu-item>
       </el-menu>
     </el-aside>
     <el-container>

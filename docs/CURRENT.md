@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.33.0
+version: 1.34.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-14
+last_updated: 2026-08-16
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -101,11 +101,12 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 ## 进行中
 
 - M2（身份与基础台账）已批准启动：ExecPlan `docs/plans/active/P003-m2-identity-and-ledger.md` 已创建（2026-08-13，分支 `feat/m2-identity-and-ledger`），编码就绪检查无未解决 Blocking；项目负责人已批准整体计划与三项决策（新增依赖 POI + MinIO SDK、最小 Outbox/Worker 骨架提前到 M2、AC-028 与 TEST-SEC-004/005 的 M2 阶段口径）。2026-08-14 完成 M2-1 前置步骤（决策 4）：视觉基线采用 Zapier 风格设计系统（`docs/design-system.md`，Active）与编码约定（`docs/coding-conventions.md`，Active）单独立档，`tokens.css` 演进为设计 token 并新增 `theme.css`（Element Plus 主题覆盖 + Inter 自托管字体），前端 lint/build 全绿。
-- 2026-08-14 完成 P003-M2-1（identity 模块与内部账号认证）：Migration V4（internal_account + role_assignment + RLS）、11 个认证/账号 API（login/logout/me/改密/重置/创建/查询/列表/更新/停用/启用，多角色并集授权，登录建立 Tenant/Community/角色可信上下文）、真登录页（PAGE-AUTH-001）与账号管理页（PAGE-ADM-001）；TEST-IDN-001 9/9、server 全量 23/23 绿，前端 typecheck/lint/test/build 绿。实施中发现并修复两个根因级问题：MP 3.5.6 `selectOne` 不触发 TenantSqlInterceptor（登录后 GUC 残留空串 `''` 导致 RLS `''::uuid` 崩溃，仓库查询改 `selectList` 覆盖）与乐观锁插件未注册（`@Version` 更新抛 BindingException，注册 `OptimisticLockerInnerInterceptor`），详见 P003 §12/§13。V1 无自注册功能，为解决引导死锁新增 Migration V5 种子管理员（`seed-admin`/`Admin@2026` 本地占位/ROLE-001，决策 6），真实库验证登录→建号→列表闭环，M2-2 台账 Migration 编号顺延为 V6。下一步开始 P003-M2-2（property 模块与基础台账）。
+- 2026-08-14 完成 P003-M2-1（identity 模块与内部账号认证）：Migration V4（internal_account + role_assignment + RLS）、11 个认证/账号 API（login/logout/me/改密/重置/创建/查询/列表/更新/停用/启用，多角色并集授权，登录建立 Tenant/Community/角色可信上下文）、真登录页（PAGE-AUTH-001）与账号管理页（PAGE-ADM-001）；TEST-IDN-001 9/9、server 全量 23/23 绿，前端 typecheck/lint/test/build 绿。实施中发现并修复两个根因级问题：MP 3.5.6 `selectOne` 不触发 TenantSqlInterceptor（登录后 GUC 残留空串 `''` 导致 RLS `''::uuid` 崩溃，仓库查询改 `selectList` 覆盖）与乐观锁插件未注册（`@Version` 更新抛 BindingException，注册 `OptimisticLockerInnerInterceptor`），详见 P003 §12/§13。V1 无自注册功能，为解决引导死锁新增 Migration V5 种子管理员（`seed-admin`/`Admin@2026` 本地占位/ROLE-001，决策 6），真实库验证登录→建号→列表闭环，M2-2 台账 Migration 编号顺延为 V6。
+- 2026-08-16 完成 P003-M2-2（property 模块与基础台账）：Migration V6（台账六表 + community.address + binding.terminated_reason，FORCE RLS + 唯一/部分唯一索引）、property 模块 14 个台账 API（Community/楼栋/房屋/联系人/绑定）与 identity 2 个只读业主账号 API（listOwnerAccounts/getOwnerAccount）、责任人唯一与切换语义（INV-003：切换同事务结束原责任人、历史保留、部分唯一索引冲突 409 PRIMARY_PAYER_CONFLICT）、terminateBinding 幂等、ROLE-004 台账负向 403（BR-003）、前端 PAGE-ADM-002（小区台账：Community/楼栋/房屋）与 PAGE-ADM-003（业主联系人/绑定面板：选号绑定/指定责任人/切换/终止/历史展示）；PropertyLedgerIntegrationTest 6/6、MigrationTest 4/4、Modulith 结构验证与 `npm run verify` 全绿。模块边界落地 `identity.api` 命名空间（@NamedInterface 暴露 OwnerAccountQueryService，发现 3/决策 7）。下一步开始 P003-M2-3（importjob 模块与 Excel 导入）。
 
 ## 下一步
 
-1. 开始 M2-2：P003-M2-2（property 模块与基础台账，Migration V5 + 台账 API + 楼栋/房屋/联系人/绑定页面）。
+1. 开始 M2-3：P003-M2-3（importjob 模块与 Excel 导入，Migration V7 + POI/MinIO 依赖 + 最小 Outbox/Worker 骨架 + 导入向导页）。
 2. M1 验收复核（曾旭辉独立复核验收记录，结论记入 evidence）。
 3. M2 完成后按 Delivery Plan 第 6.2 节并行安排推进（M3/M4 与 M6 并行窗口）。
 
@@ -149,6 +150,7 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 - 统一验证命令：`npm run verify`（前端 4 项 + TEST-CON-001/002 + Java 14 测试 + ruff/mypy/pytest 23 个）与 `npm run verify:security`（osv-scanner v2.5.0 + gitleaks v8.30.1）本地全绿；CI 流水线（`.github/workflows/ci.yml`）按 Quality Spec §18 编排，verify/security 独立 job，PR/主干阻塞失败阻止合并；js-yaml 高危漏洞已修复（overrides 4.3.1），gitleaks 白名单仅含本地占位/测试假密钥。
 - M1 验收（2026-08-12）：P002-M1-6 人工验收清单 A—D 全部通过——A 三服务从零启动健康检查正常（Docker 全 healthy、Java/Agent Runtime/Nginx health 200）；B Nginx 同源代理与登录占位页四路径 200；C Flyway V1~V3 迁移成功 + RLS Policy（tenant/community）生效（application_role 未设上下文 0 行、正确上下文见种子）；D serviceAuth 验签演示通过（无签名 401、合法签名 200、错误密钥 401 code=UNAUTHENTICATED，审计含 service_auth_rejected）；`BLK-QS-002/003` 关闭；M1 工程底座完成，P001 归档。
 - M2-1（2026-08-14）：identity 模块与内部账号认证完成——Migration V4（internal_account + role_assignment + RLS Policy）、11 个认证/账号 API 全量落地（登录/登出/Me/改密/重置/账号 CRUD 与启停，失败统一"账号或密码错误"、连续异常写安全审计、停用撤销全部 Session、多角色并集授权、登录建立 Tenant/Community/角色可信上下文）、真登录页与账号管理页（PAGE-AUTH-001/PAGE-ADM-001，含 CSRF `csrf.spa()` + 前端 XSRF-TOKEN 回传）；TEST-IDN-001 9/9 绿、server 全量 23/23 绿（含 TEST-MIG-001/003/004）、前端 typecheck/lint/test/build 绿；修复 MP `selectOne` 绕过 RLS 注入与乐观锁插件缺失两个根因（P003 §12）；TEST-CON-002 依赖生成 Client 产物提交后全绿。
+- M2-2（2026-08-16）：property 模块与基础台账完成——Migration V6（building/property_unit/owner_contact/owner_contact_unit/property_owner_binding/owner_account 六表 + community.address + binding.terminated_reason 扩展，FORCE RLS + 唯一/部分唯一索引）、property 模块 14 个台账 API（Community 读写、楼栋/房屋/联系人 CRUD 与列表、绑定创建/更新/终止/列表）与 identity 2 个只读业主账号 API（listOwnerAccounts/getOwnerAccount）；责任人唯一与切换（INV-003：切换同事务结束原责任人、历史保留可追溯、部分唯一索引冲突 409 PRIMARY_PAYER_CONFLICT）、terminateBinding 重复终止幂等 200、ROLE-004 台账一律 403（getCommunity 除外，BR-003）、乐观锁（unit/contact/binding）与 409 DUPLICATE_KEY/VERSION_CONFLICT/NOT_FOUND 语义全量落地；前端 PAGE-ADM-002（小区台账：Community 信息/楼栋/房屋分页维护）与 PAGE-ADM-003（业主联系人：列表/新建/绑定面板选号/指定责任人/切换/终止/历史展示）；PropertyLedgerIntegrationTest 6/6、MigrationTest 4/4、Modulith 结构验证与 `npm run verify` 全绿（前端 4 项 + TEST-CON-001/002 + Java 全量 + Python 23 个）；模块边界新增 `identity.api` @NamedInterface 命名空间（发现 3/决策 7）。
 
 ## 接手提示
 

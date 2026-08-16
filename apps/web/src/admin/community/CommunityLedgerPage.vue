@@ -1,0 +1,138 @@
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import { getCommunity, updateCommunity, type CommunityResponse } from '@property-agent/api-client'
+import { useAuthStore } from '@/stores/auth'
+import BuildingSection from './components/BuildingSection.vue'
+import UnitSection from './components/UnitSection.vue'
+
+const auth = useAuthStore()
+const canEdit = auth.hasAnyRole(['ROLE-001'])
+
+const loading = ref(false)
+const community = ref<CommunityResponse | null>(null)
+
+const editVisible = ref(false)
+const form = ref({ name: '', address: '' })
+const submitting = ref(false)
+
+async function load() {
+  loading.value = true
+  try {
+    const { data } = await getCommunity()
+    community.value = data ?? null
+  } catch {
+    ElMessage.error('加载小区信息失败')
+  } finally {
+    loading.value = false
+  }
+}
+
+function openEdit() {
+  if (!community.value) return
+  form.value = { name: community.value.name, address: community.value.address ?? '' }
+  editVisible.value = true
+}
+
+async function submitEdit() {
+  submitting.value = true
+  try {
+    const { data } = await updateCommunity({
+      body: { name: form.value.name, address: form.value.address || undefined },
+    })
+    community.value = data ?? null
+    editVisible.value = false
+    ElMessage.success('小区信息已更新')
+  } catch {
+    ElMessage.error('保存失败，请检查输入')
+  } finally {
+    submitting.value = false
+  }
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <div class="ledger-page">
+    <div class="community-card">
+      <div class="card-header">
+        <h2 class="card-title">小区信息</h2>
+        <el-button v-if="canEdit" size="small" type="primary" plain @click="openEdit">编辑</el-button>
+      </div>
+      <el-skeleton v-if="loading" :rows="2" animated />
+      <template v-else-if="community">
+        <div class="card-field">
+          <span class="field-label">小区名称</span>
+          <span class="field-value">{{ community.name }}</span>
+        </div>
+        <div class="card-field">
+          <span class="field-label">地址</span>
+          <span class="field-value">{{ community.address || '未填写' }}</span>
+        </div>
+      </template>
+      <el-empty v-else description="小区信息加载失败" />
+    </div>
+
+    <BuildingSection />
+    <UnitSection />
+
+    <el-dialog v-model="editVisible" title="编辑小区信息" width="480px">
+      <el-form label-width="90px">
+        <el-form-item label="小区名称">
+          <el-input v-model="form.name" maxlength="128" placeholder="小区名称" />
+        </el-form-item>
+        <el-form-item label="地址">
+          <el-input v-model="form.address" maxlength="256" placeholder="小区地址" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="editVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitEdit">保存</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<style scoped>
+.ledger-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-lg);
+}
+
+.community-card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--spacing-lg);
+  background: var(--color-surface);
+}
+
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: var(--spacing-md);
+}
+
+.card-title {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+}
+
+.card-field {
+  display: flex;
+  gap: var(--spacing-md);
+  padding: var(--spacing-sm) 0;
+}
+
+.field-label {
+  width: 80px;
+  color: var(--color-text-muted);
+}
+
+.field-value {
+  color: var(--color-text);
+}
+</style>

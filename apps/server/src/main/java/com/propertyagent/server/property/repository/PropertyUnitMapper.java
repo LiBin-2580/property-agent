@@ -1,0 +1,35 @@
+package com.propertyagent.server.property.repository;
+
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.propertyagent.server.property.domain.PropertyUnit;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * property_unit 数据访问（MyBatis-Plus，ADR-011）。
+ *
+ * <p>SQL 显式携带租户条件（编码约定 §2.6，RLS 之外的双保险）；
+ * 房屋名称批量查询供联系人关联展示与 unitIds 存在性校验。</p>
+ */
+@Mapper
+public interface PropertyUnitMapper extends BaseMapper<PropertyUnit> {
+
+    /** 按房屋 ID 批量返回名称（tenant 内，供 OwnerContactResponse.units 组装与 unitIds 校验）。 */
+    @Select("""
+            <script>
+            SELECT id, name FROM property_unit
+            WHERE tenant_id = #{tenantId} AND id IN
+            <foreach collection="ids" item="id" open="(" separator="," close=")">
+                #{id}
+            </foreach>
+            </script>
+            """)
+    List<Map<String, Object>> selectNamesByIds(@Param("tenantId") Object tenantId,
+                                               @Param("ids") Collection<UUID> ids);
+}
