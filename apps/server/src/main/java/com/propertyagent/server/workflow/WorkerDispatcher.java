@@ -1,0 +1,91 @@
+package com.propertyagent.server.workflow;
+
+import com.propertyagent.server.shared.TenantContext;
+import com.propertyagent.server.workflow.api.TaskHandler;
+import com.propertyagent.server.workflow.domain.WorkflowTask;
+import com.propertyagent.server.workflow.repository.WorkflowTaskRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Component;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 任务领取与执行调度（System Design §10.1，P003 决策 2 最小集）。
+ *
+ * <p>固定频率轮询（{@code @Scheduled fixedDelay}，M2 无独立调度框架）：
+ * {@code FOR UPDATE SKIP LOCKED} 领取 PENDING 或租约过期 RUNNING 任务
+ * （at-least-once），按任务 type 路由到业务模块实现的 {@link TaskHandler}。
+ * 执行前用任务记录重建 RLS 租户上下文（P003-M2-3 发现 4：Worker 无 HTTP
+ * Session，必须手动 set_config，否则 FORCE RLS 下查询 0 行或 GUC 空串崩溃）。
+ * 失败标记 FAILED 并记录错误（最小集无退避，M5 建立定时/退避框架）。</p>
+ */
+@Component
+public class WorkerDispatcher {
+
+    private static final Logger log = LoggerFactory.getLogger(WorkerDispatcher.class);
+
+    /** 单批领取上限。 */
+    private static final int CLAIM_LIMIT = 10;
+
+    /** 租约时长（RUNNING 任务崩溃后过期可重领）。 */
+    private static final java.time.Duration LEASE_DURATION = java.time.Duration.ofSeconds(30);
+
+    private final WorkflowTaskRepository taskRepository;
+    private final Map<String, TaskHandler> handlers;
+
+    public WorkerDispatcher(WorkflowTaskRepository taskRepository, List<TaskHandler> handlerBeans) {
+        this.taskRepository = taskRepository;
+        // 按 TaskHandler.type() 建路由表（bean 名不可靠，P003-M2-3 发现 9）
+        this.handlers = handlerBeans.stream()
+                .collect(java.util.stream.Collectors.toMap(TaskHandler::type, h -> h));
+    }
+
+    /** 固定频率轮询入口（Spring 调度，fixedDelay 2 秒；M2 最小集，无任务时轻量返回）。 */
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 2000)
+    public void poll() {
+        try {
+            Instant now = Instant.now();
+            List<WorkflowTask> claimed = taskRepository.claim(CLAIM_LIMIT, now, now.plus(LEASE_DURATION));
+            for (WorkflowTask task : claimed) {
+                execute(task);
+            }
+        } catch (Exception ex) {
+            log.error("任务领取轮询失败", ex);
+        }
+    }
+
+    private void execute(WorkflowTask task) {
+        TaskHandler handler = handlers.get(task.getType());
+        if (handler == null) {
+            fail(task, "无对应 TaskHandler：type=" + task.getType());
+            return;
+        }
+        // 重建租户上下文（RLS 注入依赖 SecurityContextHolder，见 TenantSqlInterceptor）
+        UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
+                "worker-" + task.getId(), null, java.util.List.of());
+        authentication.setDetails(new TenantContext(task.getTenantId(), task.getCommunityId(), null));
+        SecurityContextHolder.getContext().setAuthentication(authentication);
+        try {
+            log.info("执行任务 taskId={} type={} businessKey={}",
+                    task.getId(), task.getType(), task.getBusinessKey());
+            handler.handle(task.getPayload());
+            taskRepository.markSucceeded(task.getId(), Instant.now());
+            log.info("任务成功 taskId={} type={}", task.getId(), task.getType());
+        } catch (Exception ex) {
+            log.error("任务执行失败 taskId={} type={}", task.getId(), task.getType(), ex);
+            fail(task, ex.getMessage());
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private void fail(WorkflowTask task, String error) {
+        taskRepository.markFailed(task.getId(),
+                error == null ? "未知错误" : error, Instant.now());
+    }
+}

@@ -41,10 +41,11 @@ ALTER TABLE tenant    FORCE ROW LEVEL SECURITY;
 ALTER TABLE community ENABLE ROW LEVEL SECURITY;
 ALTER TABLE community FORCE ROW LEVEL SECURITY;
 
--- 5. RLS Policy：未设置 app.tenant_id 时 current_setting 返回 NULL，任何行都不匹配 → 0 行
+-- 5. RLS Policy：无租户上下文时 0 行。custom GUC 一旦在会话/事务中 SET 过，
+-- 之后"未激活"状态为空串而非 NULL（P003-M2-3 发现 10），故用 NULLIF 归一为 NULL。
 CREATE POLICY tenant_rls ON tenant
-    USING (id = current_setting('app.tenant_id', true)::uuid);
+    USING (id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
 
 CREATE POLICY community_rls ON community
-    USING (tenant_id = current_setting('app.tenant_id', true)::uuid
-       AND id = current_setting('app.community_id', true)::uuid);
+    USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+       AND id = NULLIF(current_setting('app.community_id', true), '')::uuid);

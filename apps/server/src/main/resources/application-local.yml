@@ -14,3 +14,9 @@ spring:
   flyway:
     user: migration_role
     password: mig_placeholder_2026
+
+# 本地 MinIO 占位凭据（docker compose 默认 root/root123，禁止提交真实凭据）
+app:
+  object-storage:
+    access-key: root
+    secret-key: root123

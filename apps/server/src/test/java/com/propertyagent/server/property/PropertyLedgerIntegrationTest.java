@@ -22,6 +22,8 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import jakarta.servlet.http.Cookie;
+import io.minio.MinioClient;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.UUID;
@@ -92,6 +94,10 @@ class PropertyLedgerIntegrationTest {
 
     @Autowired
     private PasswordEncoder passwordEncoder;
+
+    /** MinIO mock：M2-3 importjob 引入的依赖 bean（本测试不涉及导入，仅需存在）。 */
+    @MockitoBean
+    private MinioClient minioClient;
 
     private final JdbcTemplate seedJdbc = new JdbcTemplate(new DriverManagerDataSource(
             POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));

@@ -54,8 +54,8 @@ ALTER TABLE role_assignment FORCE ROW LEVEL SECURITY;
 
 -- 4. RLS Policy：同时校验 Tenant 与 Community（INV-001，未设上下文时 0 行）
 CREATE POLICY internal_account_rls ON internal_account
-    USING (tenant_id = current_setting('app.tenant_id', true)::uuid
-       AND community_id = current_setting('app.community_id', true)::uuid);
+    USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+       AND community_id = NULLIF(current_setting('app.community_id', true), '')::uuid);
 
 CREATE POLICY role_assignment_rls ON role_assignment
-    USING (tenant_id = current_setting('app.tenant_id', true)::uuid);
+    USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);

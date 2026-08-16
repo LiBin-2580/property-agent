@@ -107,11 +107,11 @@
             <artifactId>spring-session-jdbc</artifactId>
         </dependency>
 
-        <!-- PostgreSQL 驱动（ADR-009） -->
+        <!-- PostgreSQL 驱动（ADR-009；compile：shared/JsonbStringTypeHandler 引用
+             PGobject 处理 JSONB 列，P003-M2-3 发现 8） -->
         <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
-            <scope>runtime</scope>
         </dependency>
 
         <!-- Argon2id 实现依赖（System Design §6.1） -->
@@ -119,6 +119,20 @@
             <groupId>org.bouncycastle</groupId>
             <artifactId>bcprov-jdk18on</artifactId>
             <version>${bcprov.version}</version>
+        </dependency>
+
+        <!-- Excel 模板/解析/错误报告（P003 决策 1，XSSF SAX 流式 + SXSSF 流式写） -->
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-ooxml</artifactId>
+            <version>5.4.0</version>
+        </dependency>
+
+        <!-- 对象存储原文件（P003 决策 1，私有 bucket，服务端 Key） -->
+        <dependency>
+            <groupId>io.minio</groupId>
+            <artifactId>minio</artifactId>
+            <version>8.5.17</version>
         </dependency>
 
         <!-- 测试 -->

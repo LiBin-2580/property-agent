@@ -106,7 +106,7 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 
 ## 下一步
 
-1. 开始 M2-3：P003-M2-3（importjob 模块与 Excel 导入，Migration V7 + POI/MinIO 依赖 + 最小 Outbox/Worker 骨架 + 导入向导页）。
+1. M2 里程碑验收与证据记录（含独立 Review）。
 2. M1 验收复核（曾旭辉独立复核验收记录，结论记入 evidence）。
 3. M2 完成后按 Delivery Plan 第 6.2 节并行安排推进（M3/M4 与 M6 并行窗口）。
 
@@ -153,6 +153,7 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 - M2-2（2026-08-16）：property 模块与基础台账完成——Migration V6（building/property_unit/owner_contact/owner_contact_unit/property_owner_binding/owner_account 六表 + community.address + binding.terminated_reason 扩展，FORCE RLS + 唯一/部分唯一索引）、property 模块 14 个台账 API（Community 读写、楼栋/房屋/联系人 CRUD 与列表、绑定创建/更新/终止/列表）与 identity 2 个只读业主账号 API（listOwnerAccounts/getOwnerAccount）；责任人唯一与切换（INV-003：切换同事务结束原责任人、历史保留可追溯、部分唯一索引冲突 409 PRIMARY_PAYER_CONFLICT）、terminateBinding 重复终止幂等 200、ROLE-004 台账一律 403（getCommunity 除外，BR-003）、乐观锁（unit/contact/binding）与 409 DUPLICATE_KEY/VERSION_CONFLICT/NOT_FOUND 语义全量落地；前端 PAGE-ADM-002（小区台账：Community 信息/楼栋/房屋分页维护）与 PAGE-ADM-003（业主联系人：列表/新建/绑定面板选号/指定责任人/切换/终止/历史展示）；PropertyLedgerIntegrationTest 6/6、MigrationTest 4/4、Modulith 结构验证与 `npm run verify` 全绿（前端 4 项 + TEST-CON-001/002 + Java 全量 + Python 23 个）；模块边界新增 `identity.api` @NamedInterface 命名空间（发现 3/决策 7）。
 - M2-2 Review（2026-08-16）：后端实现完整，满足 ExecPlan 和 P003 决策 3 定义的 M2 阶段口径。前端发现 5 个技术债务：① Bug—PAGE-ADM-003 路由 meta.roles 缺少 ROLE-003（财务无法进入页面）；② PAGE-ADM-002 设计要求"树形维护"但实际为扁平结构；③ 错误提示硬编码中文未走错误码映射；④ ROLE-003 编辑权限过大；⑤ 绑定历史缺少责任人变更时间线视图。以上记录为技术债务，不阻塞 M2-3 启动。
 - M2-2 前端债务修复（2026-08-16）：5 个技术债务统一修复完成（任务 spec：`tasks/P003-M2-2-frontend-debt-fixes.md`）——① 路由补 ROLE-003 + AdminLayout 菜单按角色过滤（账号管理 ROLE-001、小区台账 ROLE-001/002、业主联系人 ROLE-001/002/003）；② 房屋区改"楼栋-房屋树"（楼栋父节点懒加载、关键字搜索分页拉满分组挂树）；③ 新建 `shared/api/errors.ts` 错误码映射（16 契约错误码 → 中文文案，映射→detail→fallback 回退链）替换 5 个组件硬编码提示；④ ContactList 编辑入口收紧为 ROLE-001/002（ROLE-003 只读，契约能力保留）；⑤ BindingPanel 新增责任人变更时间线（el-timeline，当前责任人高亮）。仅改前端展示层，后端/契约/依赖未动；typecheck/lint/verify 全绿。
+- 2026-08-16 完成 P003-M2-3（importjob 模块与 Excel 导入）：Migration V7（import_batch + import_error + idempotency_record，FORCE RLS + 幂等键唯一约束）、7 个契约操作（模板下载/上传/校验状态查询/错误分页/错误报告下载/确认/批次详情，上传 202 + Worker 异步校验）、最小 Outbox/Worker 骨架（workflow_task + SKIP LOCKED 租约领取 + at-least-once + TaskHandler 路由，决策 2）、POI 流式 SAX 解析与模板往返、MinIO 对象存储接入（ObjectStorageConfig，依赖决策 1）、幂等键三态（TEST-CON-003）、前端导入向导页（PAGE-ADM-004）；ImportIntegrationTest 5/5、MigrationTest 4/4、Modulith 与 `npm run verify` 全绿。实施修复 7 项根因：RLS 策略空串强转崩溃（custom GUC 未激活回退 `''` 非 NULL，V3/V4/V6/V7 全部改 `NULLIF(..., '')::uuid`）、Worker/校验/确认非事务路径无 RLS 注入（validate/confirm 补 @Transactional）、TenantSqlInterceptor 改为每事务注入（REQUIRES_NEW 场景短路失效）、markFailed 自调用事务失效迁移独立 bean（ImportBatchStateService）、幂等 RUNNING 与 response NOT NULL 冲突（V7 改可空 + complete 原生 SQL typeHandler）、JSONB 绑定（JsonbStringTypeHandler）、MinIO SDK 引入后 M2-2 测试回归（@MockitoBean 修复），详见 P003 §12 发现 4—10。M2 里程碑完成。
 
 ## 接手提示
 

@@ -155,25 +155,25 @@ ALTER TABLE property_owner_binding FORCE ROW LEVEL SECURITY;
 
 -- 8. RLS Policy：同时校验 Tenant 与 Community（INV-001，未设上下文时 0 行）
 CREATE POLICY owner_contact_rls ON owner_contact
-    USING (tenant_id = current_setting('app.tenant_id', true)::uuid
-       AND community_id = current_setting('app.community_id', true)::uuid);
+    USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+       AND community_id = NULLIF(current_setting('app.community_id', true), '')::uuid);
 
 CREATE POLICY owner_account_rls ON owner_account
-    USING (tenant_id = current_setting('app.tenant_id', true)::uuid
-       AND community_id = current_setting('app.community_id', true)::uuid);
+    USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+       AND community_id = NULLIF(current_setting('app.community_id', true), '')::uuid);
 
 CREATE POLICY building_rls ON building
-    USING (tenant_id = current_setting('app.tenant_id', true)::uuid
-       AND community_id = current_setting('app.community_id', true)::uuid);
+    USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+       AND community_id = NULLIF(current_setting('app.community_id', true), '')::uuid);
 
 CREATE POLICY property_unit_rls ON property_unit
-    USING (tenant_id = current_setting('app.tenant_id', true)::uuid
-       AND community_id = current_setting('app.community_id', true)::uuid);
+    USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+       AND community_id = NULLIF(current_setting('app.community_id', true), '')::uuid);
 
 CREATE POLICY owner_contact_unit_rls ON owner_contact_unit
-    USING (tenant_id = current_setting('app.tenant_id', true)::uuid
-       AND community_id = current_setting('app.community_id', true)::uuid);
+    USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+       AND community_id = NULLIF(current_setting('app.community_id', true), '')::uuid);
 
 CREATE POLICY property_owner_binding_rls ON property_owner_binding
-    USING (tenant_id = current_setting('app.tenant_id', true)::uuid
-       AND community_id = current_setting('app.community_id', true)::uuid);
+    USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+       AND community_id = NULLIF(current_setting('app.community_id', true), '')::uuid);

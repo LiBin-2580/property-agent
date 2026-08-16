@@ -2,6 +2,9 @@ package com.propertyagent.server.property.application;
 
 import com.propertyagent.server.identity.api.OwnerAccountBrief;
 import com.propertyagent.server.identity.api.OwnerAccountQueryService;
+import com.propertyagent.server.property.api.PropertyLedgerBriefs;
+import com.propertyagent.server.property.api.PropertyLedgerImportService;
+import com.propertyagent.server.property.api.PropertyLedgerQueryService;
 import com.propertyagent.server.property.domain.Building;
 import com.propertyagent.server.property.domain.Community;
 import com.propertyagent.server.property.domain.OwnerContact;
@@ -34,6 +37,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collection;
@@ -41,6 +45,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -55,7 +60,8 @@ import java.util.stream.Collectors;
  * 公开服务获取（System Design §5.2 规则 1，假设 2），property 不直查该表。</p>
  */
 @Service
-public class PropertyLedgerApplicationService {
+public class PropertyLedgerApplicationService
+        implements PropertyLedgerQueryService, PropertyLedgerImportService {
 
     private static final Logger log = LoggerFactory.getLogger(PropertyLedgerApplicationService.class);
 
@@ -481,5 +487,184 @@ public class PropertyLedgerApplicationService {
 
     private List<UUID> distinct(Collection<UUID> ids) {
         return ids == null ? List.of() : List.copyOf(new LinkedHashSet<>(ids));
+    }
+
+    // ---------- property.api 公开查询（P003-M2-3 假设 3：importjob 校验/确认用） ----------
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<PropertyLedgerBriefs.BuildingBrief> findBuildingByName(UUID tenantId, String name) {
+        return repository.findBuildingByName(tenantId, name)
+                .map(b -> new PropertyLedgerBriefs.BuildingBrief(b.getId(), b.getName(), b.getCode()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<PropertyLedgerBriefs.BuildingBrief> findBuildingByCode(UUID tenantId, String code) {
+        return repository.findBuildingByCode(tenantId, code)
+                .map(b -> new PropertyLedgerBriefs.BuildingBrief(b.getId(), b.getName(), b.getCode()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<PropertyLedgerBriefs.UnitBrief> findUnitByCode(UUID tenantId, String unitNo) {
+        return repository.findUnitByName(tenantId, unitNo)
+                .map(u -> new PropertyLedgerBriefs.UnitBrief(u.getId(), u.getBuildingId(), u.getName()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<PropertyLedgerBriefs.ContactBrief> findContactByPhone(UUID tenantId, String phone) {
+        return repository.findContactByPhone(tenantId, phone)
+                .map(c -> new PropertyLedgerBriefs.ContactBrief(c.getId(), c.getName(), c.getPhone()));
+    }
+
+    // ---------- property.api 导入写入（P003-M2-3 发现 5：confirmImport 跨模块写入） ----------
+
+    /** 参与调用方事务（confirmImport 单事务整批写入，失败整体回滚）。 */
+    @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public WriteResult upsertBuildingByName(UUID tenantId, UUID communityId, String name,
+                                            String code, UUID operatorId) {
+        Building building = repository.findBuildingByName(tenantId, name)
+                .orElse(null);
+        if (building != null) {
+            if (code != null && !code.isBlank() && !code.equals(building.getCode())) {
+                building.setCode(code);
+                building.setUpdatedBy(operatorId);
+                building.setUpdatedAt(Instant.now());
+                repository.updateBuilding(building);
+            }
+            return new WriteResult(building.getId(), false);
+        }
+        if (code != null && !code.isBlank()
+                && repository.findBuildingByCode(tenantId, code).isPresent()) {
+            throw new BusinessException("DUPLICATE_BUILDING_CODE", HttpStatus.CONFLICT,
+                    "楼栋编码已被其他楼栋占用：" + code);
+        }
+        building = new Building();
+        building.setId(UUID.randomUUID());
+        building.setTenantId(tenantId);
+        building.setCommunityId(communityId);
+        building.setName(name);
+        building.setCode(code);
+        building.setCreatedBy(operatorId);
+        building.setCreatedAt(Instant.now());
+        building.setUpdatedBy(operatorId);
+        building.setUpdatedAt(Instant.now());
+        repository.insertBuilding(building);
+        return new WriteResult(building.getId(), true);
+    }
+
+    @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public WriteResult upsertUnit(UUID tenantId, UUID communityId, UUID buildingId,
+                                  String unitNo, BigDecimal area, String remark, UUID operatorId) {
+        PropertyUnit unit = repository.findUnitByName(tenantId, unitNo).orElse(null);
+        if (unit != null) {
+            boolean changed = false;
+            if (!Objects.equals(unit.getArea(), area)) {
+                unit.setArea(area);
+                changed = true;
+            }
+            if (!Objects.equals(unit.getRemark(), remark)) {
+                unit.setRemark(remark);
+                changed = true;
+            }
+            if (changed) {
+                unit.setUpdatedBy(operatorId);
+                unit.setUpdatedAt(Instant.now());
+                repository.updateUnit(unit);
+            }
+            return new WriteResult(unit.getId(), false);
+        }
+        unit = new PropertyUnit();
+        unit.setId(UUID.randomUUID());
+        unit.setTenantId(tenantId);
+        unit.setCommunityId(communityId);
+        unit.setBuildingId(buildingId);
+        unit.setName(unitNo);
+        unit.setArea(area);
+        unit.setRemark(remark);
+        unit.setCreatedBy(operatorId);
+        unit.setCreatedAt(Instant.now());
+        unit.setUpdatedBy(operatorId);
+        unit.setUpdatedAt(Instant.now());
+        repository.insertUnit(unit);
+        return new WriteResult(unit.getId(), true);
+    }
+
+    @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public WriteResult upsertContactByPhone(UUID tenantId, UUID communityId, String name,
+                                            String phone, UUID operatorId) {
+        OwnerContact contact = repository.findContactByPhone(tenantId, phone).orElse(null);
+        if (contact != null) {
+            if (!Objects.equals(contact.getName(), name)) {
+                contact.setName(name);
+                contact.setUpdatedBy(operatorId);
+                contact.setUpdatedAt(Instant.now());
+                repository.updateContact(contact);
+            }
+            return new WriteResult(contact.getId(), false);
+        }
+        contact = new OwnerContact();
+        contact.setId(UUID.randomUUID());
+        contact.setTenantId(tenantId);
+        contact.setCommunityId(communityId);
+        contact.setName(name);
+        contact.setPhone(phone);
+        contact.setCreatedBy(operatorId);
+        contact.setCreatedAt(Instant.now());
+        contact.setUpdatedBy(operatorId);
+        contact.setUpdatedAt(Instant.now());
+        repository.insertContact(contact);
+        return new WriteResult(contact.getId(), true);
+    }
+
+    @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void linkContactUnit(UUID tenantId, UUID communityId, UUID contactId,
+                                UUID unitId, UUID operatorId) {
+        List<UUID> existing = repository.findContactUnitIds(tenantId, contactId);
+        if (existing.contains(unitId)) {
+            return;
+        }
+        repository.insertContactUnits(tenantId, communityId, contactId, List.of(unitId));
+    }
+
+    @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public WriteResult upsertBinding(UUID tenantId, UUID communityId, UUID unitId,
+                                     UUID ownerAccountId, boolean isPrimaryPayer, UUID operatorId) {
+        PropertyOwnerBinding binding = repository.listBindingsByUnit(tenantId, unitId).stream()
+                .filter(b -> b.getOwnerAccountId().equals(ownerAccountId))
+                .findFirst()
+                .orElse(null);
+        if (binding != null) {
+            if (binding.getIsPrimaryPayer() != null
+                    && binding.getIsPrimaryPayer() != isPrimaryPayer) {
+                binding.setIsPrimaryPayer(isPrimaryPayer);
+                binding.setUpdatedBy(operatorId);
+                binding.setUpdatedAt(Instant.now());
+                repository.updateBinding(binding);
+            }
+            return new WriteResult(binding.getId(), false);
+        }
+        binding = new PropertyOwnerBinding();
+        binding.setId(UUID.randomUUID());
+        binding.setTenantId(tenantId);
+        binding.setCommunityId(communityId);
+        binding.setUnitId(unitId);
+        binding.setOwnerAccountId(ownerAccountId);
+        binding.setIsPrimaryPayer(isPrimaryPayer);
+        binding.setEffectiveFrom(LocalDate.now());
+        binding.setEffectiveTo(null);
+        binding.setCreatedBy(operatorId);
+        binding.setCreatedAt(Instant.now());
+        binding.setUpdatedBy(operatorId);
+        binding.setUpdatedAt(Instant.now());
+        repository.insertBinding(binding);
+        return new WriteResult(binding.getId(), true);
     }
 }
