@@ -113,8 +113,9 @@ public class InternalAccountApplicationService {
         UsernamePasswordAuthenticationToken authentication =
                 new UsernamePasswordAuthenticationToken(principal, null, authorities);
         // 可信租户上下文写入 details（TenantContext 约定，System Design §6.2）：
-        // 后续请求经 TenantSqlInterceptor 读取并注入 RLS 事务局部变量
-        authentication.setDetails(new TenantContext(seedTenantId, seedCommunityId));
+        // 后续请求经 TenantSqlInterceptor 读取并注入 RLS 事务局部变量；
+        // operatorId 供审计字段（created_by/updated_by）使用（P003-M2-2）
+        authentication.setDetails(new TenantContext(seedTenantId, seedCommunityId, account.getId()));
 
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(authentication);

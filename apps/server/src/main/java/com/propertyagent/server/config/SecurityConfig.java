@@ -4,6 +4,7 @@ import com.propertyagent.server.shared.HmacServiceAuthFilter;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -60,6 +61,33 @@ public class SecurityConfig {
                         .requestMatchers(ANONYMOUS_WHITELIST).permitAll()
                         // 内部账号管理仅限 ROLE-001（契约 admin-accounts 全部端点 x-roles）
                         .requestMatchers("/api/v1/admin/accounts/**").hasAuthority("ROLE-001")
+                        // 台账角色门禁（契约 community tag x-roles，P003-M2-2 假设 5）：
+                        // getCommunity 全员（ROLE-001~004），其余读写按契约，ROLE-004 一律 403
+                        .requestMatchers(HttpMethod.GET, "/api/v1/community")
+                        .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003", "ROLE-004")
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/community").hasAuthority("ROLE-001")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/buildings", "/api/v1/buildings/**",
+                                "/api/v1/units", "/api/v1/units/**",
+                                "/api/v1/owner-contacts", "/api/v1/owner-contacts/**")
+                        .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/buildings", "/api/v1/buildings/**")
+                        .hasAuthority("ROLE-001")
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/buildings/**").hasAuthority("ROLE-001")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/units", "/api/v1/units/**")
+                        .hasAnyAuthority("ROLE-001", "ROLE-002")
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/units/**").hasAuthority("ROLE-001")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/owner-contacts", "/api/v1/owner-contacts/**")
+                        .hasAnyAuthority("ROLE-001", "ROLE-002")
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/owner-contacts/**")
+                        .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/owner-accounts")
+                        .hasAnyAuthority("ROLE-001", "ROLE-002")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/owner-accounts/**")
+                        .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/bindings/**")
+                        .hasAnyAuthority("ROLE-001", "ROLE-002")
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/bindings/**")
+                        .hasAnyAuthority("ROLE-001", "ROLE-002")
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((req, res, e) -> writeProblem(res, 401, "UNAUTHENTICATED", "未登录或会话已过期"))

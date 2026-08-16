@@ -1,0 +1,43 @@
+package com.propertyagent.server.identity.repository;
+
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.propertyagent.server.identity.domain.OwnerAccount;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * owner_account 数据访问（MyBatis-Plus，ADR-011）。
+ *
+ * <p>SQL 显式携带租户条件（编码约定 §2.6，RLS 之外的双保险）；
+ * brief 查询 JOIN owner_contact 取展示名（identity 只读引用联系人资料表，
+ * 仅用于响应组装，不写该表；P003-M2-2 假设 2：ownerName/contactName 由 identity 公开服务提供）。</p>
+ */
+@Mapper
+public interface OwnerAccountMapper extends BaseMapper<OwnerAccount> {
+
+    /** 批量返回账号摘要（含联系人姓名，供绑定响应与账号列表组装）。 */
+    @Select("""
+            <script>
+            SELECT oa.id          AS account_id,
+                   oa.contact_id  AS contact_id,
+                   oc.name        AS contact_name,
+                   oa.phone       AS phone,
+                   oa.status      AS status
+            FROM owner_account oa
+            LEFT JOIN owner_contact oc ON oc.id = oa.contact_id
+            WHERE oa.tenant_id = #{tenantId} AND oa.id IN
+            <foreach collection="ids" item="id" open="(" separator="," close=")">
+                #{id}
+            </foreach>
+            ORDER BY oa.phone
+            </script>
+            """)
+    List<Map<String, Object>> selectBriefs(@Param("tenantId") Object tenantId,
+                                           @Param("ids") Collection<UUID> ids);
+}

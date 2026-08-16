@@ -1,0 +1,55 @@
+import type { ProblemDetails } from '@property-agent/api-client'
+
+/**
+ * 后端错误码 → 展示文案映射（编码约定 §3.4：错误提示统一走错误码映射，禁止组件内硬编码）。
+ *
+ * <p>api-client 配置 throwOnError 后，非 2xx 响应直接抛出解析后的
+ * ProblemDetails JSON（client.gen.ts），此处按稳定业务错误码取文案；
+ * 未登记的错误码回退 detail（服务端安全中文提示），再回退调用方 fallback。</p>
+ */
+const CODE_MESSAGES: Record<string, string> = {
+  VALIDATION_FAILED: '输入校验失败，请检查填写内容',
+  UNAUTHENTICATED: '登录已过期，请重新登录',
+  FORBIDDEN: '当前账号无权执行此操作',
+  NOT_FOUND: '对象不存在或已被删除',
+  VERSION_CONFLICT: '数据已被他人修改，请刷新后重试',
+  STATE_CONFLICT: '当前状态不允许此操作',
+  IDEMPOTENCY_CONFLICT: '重复请求，请勿重复提交',
+  TASK_IN_PROGRESS: '任务处理中，请稍后重试',
+  DUPLICATE_KEY: '重复数据：名称、编号或手机号已存在',
+  INVALID_FILE: '文件无效，请检查格式后重试',
+  INVALID_OLD_PASSWORD: '原密码错误',
+  ALLOCATION_MISMATCH: '分配金额与账单不匹配',
+  BILL_GENERATION_CONFLICT: '账单生成冲突，请检查重复项',
+  PRIMARY_PAYER_CONFLICT: '该房屋已存在有效的主要缴费责任人',
+  RATE_LIMITED: '操作过于频繁，请稍后重试',
+  INTERNAL_ERROR: '系统繁忙，请稍后重试',
+}
+
+/** 从抛出的错误中提取 ProblemDetails（非 2xx 时 api-client 直接抛出该对象）。 */
+function toProblemDetails(err: unknown): ProblemDetails | null {
+  if (err && typeof err === 'object') {
+    const candidate = err as Partial<ProblemDetails>
+    if (typeof candidate.type === 'string' && typeof candidate.status === 'number') {
+      return candidate as ProblemDetails
+    }
+  }
+  return null
+}
+
+/**
+ * 错误提示文案：优先错误码映射 → 服务端 detail → fallback。
+ *
+ * @example
+ * catch (err) {
+ *   ElMessage.error(errorMessage(err, '加载失败'))
+ * }
+ */
+export function errorMessage(err: unknown, fallback: string): string {
+  const problem = toProblemDetails(err)
+  if (!problem) return fallback
+  if (problem.code) {
+    return CODE_MESSAGES[problem.code] ?? problem.detail ?? fallback
+  }
+  return problem.detail || fallback
+}
