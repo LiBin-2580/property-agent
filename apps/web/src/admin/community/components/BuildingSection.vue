@@ -8,6 +8,7 @@ import {
   type BuildingResponse,
 } from '@property-agent/api-client'
 import { useAuthStore } from '@/stores/auth'
+import { errorMessage } from '@/shared/api/errors'
 
 const auth = useAuthStore()
 const canEdit = auth.hasAnyRole(['ROLE-001'])
@@ -25,8 +26,8 @@ async function load() {
   try {
     const { data } = await listBuildings()
     items.value = data ?? []
-  } catch {
-    ElMessage.error('加载楼栋列表失败')
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '加载楼栋列表失败'))
   } finally {
     loading.value = false
   }
@@ -65,8 +66,8 @@ async function submitForm() {
     }
     dialogVisible.value = false
     await load()
-  } catch {
-    ElMessage.error(editing.value ? '更新失败，名称或编码可能已存在' : '创建失败，名称或编码可能已存在')
+  } catch (err) {
+    ElMessage.error(errorMessage(err, editing.value ? '更新楼栋失败' : '创建楼栋失败'))
   } finally {
     submitting.value = false
   }

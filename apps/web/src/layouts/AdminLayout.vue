@@ -1,5 +1,11 @@
 <script setup lang="ts">
 import { RouterView } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
+
+const auth = useAuthStore()
+const showAccounts = auth.hasAnyRole(['ROLE-001'])
+const showCommunity = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
+const showOwnerContacts = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003'])
 </script>
 
 <template>
@@ -8,9 +14,9 @@ import { RouterView } from 'vue-router'
       <div class="admin-brand">物业 Agent 管理端</div>
       <el-menu router default-active="admin-home" class="admin-menu">
         <el-menu-item index="/admin">工作台</el-menu-item>
-        <el-menu-item index="/admin/accounts">账号管理</el-menu-item>
-        <el-menu-item index="/admin/community">小区台账</el-menu-item>
-        <el-menu-item index="/admin/owner-contacts">业主联系人</el-menu-item>
+        <el-menu-item v-if="showAccounts" index="/admin/accounts">账号管理</el-menu-item>
+        <el-menu-item v-if="showCommunity" index="/admin/community">小区台账</el-menu-item>
+        <el-menu-item v-if="showOwnerContacts" index="/admin/owner-contacts">业主联系人</el-menu-item>
       </el-menu>
     </el-aside>
     <el-container>

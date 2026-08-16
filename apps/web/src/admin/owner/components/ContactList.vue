@@ -10,10 +10,11 @@ import {
   type UnitResponse,
 } from '@property-agent/api-client'
 import { useAuthStore } from '@/stores/auth'
+import { errorMessage } from '@/shared/api/errors'
 
 const auth = useAuthStore()
 const canCreate = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
-const canEdit = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003'])
+const canEdit = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
 
 const loading = ref(false)
 const items = ref<OwnerContactResponse[]>([])
@@ -43,8 +44,8 @@ async function load() {
       items.value = data.items
       total.value = data.total
     }
-  } catch {
-    ElMessage.error('加载联系人列表失败')
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '加载联系人列表失败'))
   } finally {
     loading.value = false
   }
@@ -103,8 +104,8 @@ async function submitForm() {
     }
     dialogVisible.value = false
     await load()
-  } catch {
-    ElMessage.error(editing.value ? '更新失败，手机号可能已存在' : '创建失败，手机号可能已存在')
+  } catch (err) {
+    ElMessage.error(errorMessage(err, editing.value ? '更新失败' : '创建失败'))
   } finally {
     submitting.value = false
   }

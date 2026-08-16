@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getCommunity, updateCommunity, type CommunityResponse } from '@property-agent/api-client'
 import { useAuthStore } from '@/stores/auth'
+import { errorMessage } from '@/shared/api/errors'
 import BuildingSection from './components/BuildingSection.vue'
 import UnitSection from './components/UnitSection.vue'
 
@@ -21,8 +22,8 @@ async function load() {
   try {
     const { data } = await getCommunity()
     community.value = data ?? null
-  } catch {
-    ElMessage.error('加载小区信息失败')
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '加载小区信息失败'))
   } finally {
     loading.value = false
   }
@@ -43,8 +44,8 @@ async function submitEdit() {
     community.value = data ?? null
     editVisible.value = false
     ElMessage.success('小区信息已更新')
-  } catch {
-    ElMessage.error('保存失败，请检查输入')
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '保存失败，请检查输入'))
   } finally {
     submitting.value = false
   }

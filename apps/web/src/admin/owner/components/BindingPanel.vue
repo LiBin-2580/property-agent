@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   createBinding,
@@ -13,9 +13,17 @@ import {
   type UnitResponse,
 } from '@property-agent/api-client'
 import { useAuthStore } from '@/stores/auth'
+import { errorMessage } from '@/shared/api/errors'
 
 const auth = useAuthStore()
 const canBind = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
+
+/** 责任人变更历史（时间线视图，P003-M2-2 Review #5）。 */
+const primaryHistory = computed(() =>
+  [...bindings.value]
+    .filter((b) => b.isPrimaryPayer)
+    .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom)),
+)
 
 const units = ref<UnitResponse[]>([])
 const unitTotal = ref(0)
@@ -50,8 +58,8 @@ async function loadUnits() {
     })
     units.value = data?.items ?? []
     unitTotal.value = data?.total ?? 0
-  } catch {
-    ElMessage.error('加载房屋列表失败')
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '加载房屋列表失败'))
   } finally {
     unitLoading.value = false
   }
@@ -66,8 +74,8 @@ async function loadBindings() {
   try {
     const { data } = await listUnitBindings({ path: { unitId: selectedUnit.value.id } })
     bindings.value = data ?? []
-  } catch {
-    ElMessage.error('加载绑定关系失败')
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '加载绑定关系失败'))
   } finally {
     bindingLoading.value = false
   }
@@ -78,8 +86,8 @@ async function loadAccounts() {
   try {
     const { data } = await listOwnerAccounts({ query: { offset: 0, limit: 100 } })
     accounts.value = data?.items ?? []
-  } catch {
-    ElMessage.error('加载业主账号失败')
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '加载业主账号失败'))
   } finally {
     accountLoading.value = false
   }
@@ -108,8 +116,8 @@ async function submitBind() {
     ElMessage.success('绑定成功')
     bindVisible.value = false
     await loadBindings()
-  } catch {
-    ElMessage.error('绑定失败，可能已存在有效的主要缴费责任人')
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '绑定失败'))
   } finally {
     bindingSubmit.value = false
   }
@@ -128,8 +136,8 @@ async function confirmMakePrimary(binding: BindingResponse) {
     })
     ElMessage.success('责任人已切换')
     await loadBindings()
-  } catch {
-    ElMessage.error('切换失败，请重试')
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '切换失败，请重试'))
   }
 }
 
@@ -141,8 +149,8 @@ async function confirmCancelPrimary(binding: BindingResponse) {
     })
     ElMessage.success('已取消责任人')
     await loadBindings()
-  } catch {
-    ElMessage.error('操作失败，请重试')
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '操作失败，请重试'))
   }
 }
 
@@ -169,8 +177,8 @@ async function submitTerminate() {
     ElMessage.success('绑定已终止，历史保留')
     terminateVisible.value = false
     await loadBindings()
-  } catch {
-    ElMessage.error('终止失败，请重试')
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '终止失败，请重试'))
   } finally {
     terminateSubmit.value = false
   }
@@ -260,6 +268,28 @@ onMounted(() => {
         </el-table-column>
       </el-table>
       <el-empty v-if="!bindingLoading && bindings.length === 0" description="该房屋暂无绑定关系" :image-size="60" />
+
+      <div v-if="primaryHistory.length > 0" class="history-section">
+        <h4 class="history-title">责任人变更时间线</h4>
+        <el-timeline class="history-timeline">
+          <el-timeline-item
+            v-for="(b, idx) in primaryHistory"
+            :key="b.id"
+            :timestamp="`${b.effectiveFrom}${b.effectiveTo ? ' ~ ' + b.effectiveTo : ' ~ 至今'}`"
+            :type="idx === primaryHistory.length - 1 && isEffective(b as BindingResponse) ? 'danger' : 'primary'"
+          >
+            {{ b.ownerName || b.ownerAccountId }}
+            <el-tag
+              v-if="idx === primaryHistory.length - 1 && isEffective(b as BindingResponse)"
+              type="danger"
+              size="small"
+              class="history-current"
+            >
+              当前责任人
+            </el-tag>
+          </el-timeline-item>
+        </el-timeline>
+      </div>
     </template>
     <el-empty v-else description="请先选择房屋" :image-size="60" />
 
@@ -358,5 +388,25 @@ onMounted(() => {
   margin-left: var(--spacing-sm);
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
+}
+
+.history-section {
+  margin-top: var(--spacing-lg);
+  padding-top: var(--spacing-md);
+  border-top: 1px dashed var(--color-border);
+}
+
+.history-title {
+  margin: 0 0 var(--spacing-sm);
+  font-size: var(--font-size-md);
+  font-weight: 600;
+}
+
+.history-timeline {
+  padding-left: var(--spacing-sm);
+}
+
+.history-current {
+  margin-left: var(--spacing-sm);
 }
 </style>

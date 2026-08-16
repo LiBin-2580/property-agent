@@ -235,6 +235,20 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 
 以上 5 个问题记录为技术债务，不阻塞 M2-3 启动，后续统一处理。
 
+#### 修复记录（2026-08-16）
+
+5 个技术债务已统一修复（仅前端展示层，后端/契约/依赖未动，任务 spec：`tasks/P003-M2-2-frontend-debt-fixes.md`）：
+
+| # | 修复内容 | 文件 |
+|---|---|---|
+| 1 | 路由 meta.roles 补 ROLE-003；AdminLayout 菜单按角色过滤（账号管理 ROLE-001、小区台账 ROLE-001/002、业主联系人 ROLE-001/002/003，顺带修复 M2-1 遗留的 FLOW-001 导航可见性） | `router/index.ts`、`layouts/AdminLayout.vue` |
+| 2 | 房屋区改为"楼栋-房屋树"：楼栋父节点 + 展开懒加载房屋（单栋 ≤100 户）；关键字搜索循环分页拉满（≤500 户 ≤5 次请求）按楼栋分组挂树 | `admin/community/components/UnitSection.vue` |
+| 3 | 新建 `shared/api/errors.ts` 错误码映射（16 个契约错误码 → 中文文案 + errorMessage 回退链：映射 → detail → fallback），替换 5 个组件硬编码文案（编码约定 §3.4） | `shared/api/errors.ts` + 5 个组件 |
+| 4 | ContactList canEdit 收紧为 ROLE-001/002（ROLE-003 只读；契约 updateOwnerContact 能力保留不动，前端入口裁剪） | `admin/owner/components/ContactList.vue` |
+| 5 | BindingPanel 增加"责任人变更时间线"（el-timeline，过滤 isPrimaryPayer 按生效时间升序，当前责任人高亮） | `admin/owner/components/BindingPanel.vue` |
+
+验证：`npm run typecheck`、`npm run lint`（apps/web）、`npm run verify`（含 server 29 测试 / MigrationTest / Python 23）全绿。
+
 ## 15. 修订记录
 
 - 2026-08-13：创建初版计划，作为 Delivery Plan M2 里程碑的实施 ExecPlan（P003）；完成编码就绪检查并登记三项决策（新增依赖、最小 Worker 骨架、AC-028/TEST-SEC 阶段口径）待项目负责人确认。
@@ -245,3 +259,4 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 - 2026-08-14：P003-M2-1 完成：Migration V4、identity 模块（登录/登出/Me/改密/重置/账号 CRUD 与启停、多角色并集授权）、前端登录页与账号管理页、TEST-IDN-001 9/9 与 server 全量 23/23 绿；登记 §12 发现 1/2（MP selectOne 不触发 InnerInterceptor 导致 RLS 空串强转崩溃、乐观锁插件缺失）与 §13 决策 5（csrf.spa() + includeInEntry）。
 - 2026-08-14：登记 §13 决策 6（种子管理员引导账号）：新增 Migration `V5__seed_internal_admin.sql`（seed-admin/Admin@2026 占位/ROLE-001，固定 UUID），M2-2 台账 Migration 编号顺延为 V6；修复创建账号响应 version 序列化 "null"（setVersion(0L)）；真实库验证登录/建号/列表闭环；MigrationTest 补种子断言并全量 23/23 绿。
 - 2026-08-16：P003-M2-2 完成——Migration V6（台账六表、community.address、binding.terminated_reason、FORCE RLS + 唯一/部分唯一索引）、property 14 个台账 API + identity 2 个只读业主账号 API、绑定切换/终止幂等（INV-003、假设 7/11）、ROLE-004 台账负向 403、前端 PAGE-ADM-002/003；PropertyLedgerIntegrationTest 6/6、MigrationTest 4/4、Modulith 结构验证与 `npm run verify` 全绿；登记 §12 发现 3 与 §13 决策 7（identity.api 命名空间暴露面）。
+- 2026-08-16：M2-2 Review 登记的 5 个前端技术债务统一修复完成（见 §14 修复记录）：路由角色 Bug、树形维护、错误码映射、ROLE-003 只读裁剪、责任人变更时间线；`npm run verify` 全绿。

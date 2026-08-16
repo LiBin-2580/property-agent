@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.34.0
+version: 1.35.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -152,6 +152,7 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 - M2-1（2026-08-14）：identity 模块与内部账号认证完成——Migration V4（internal_account + role_assignment + RLS Policy）、11 个认证/账号 API 全量落地（登录/登出/Me/改密/重置/账号 CRUD 与启停，失败统一"账号或密码错误"、连续异常写安全审计、停用撤销全部 Session、多角色并集授权、登录建立 Tenant/Community/角色可信上下文）、真登录页与账号管理页（PAGE-AUTH-001/PAGE-ADM-001，含 CSRF `csrf.spa()` + 前端 XSRF-TOKEN 回传）；TEST-IDN-001 9/9 绿、server 全量 23/23 绿（含 TEST-MIG-001/003/004）、前端 typecheck/lint/test/build 绿；修复 MP `selectOne` 绕过 RLS 注入与乐观锁插件缺失两个根因（P003 §12）；TEST-CON-002 依赖生成 Client 产物提交后全绿。
 - M2-2（2026-08-16）：property 模块与基础台账完成——Migration V6（building/property_unit/owner_contact/owner_contact_unit/property_owner_binding/owner_account 六表 + community.address + binding.terminated_reason 扩展，FORCE RLS + 唯一/部分唯一索引）、property 模块 14 个台账 API（Community 读写、楼栋/房屋/联系人 CRUD 与列表、绑定创建/更新/终止/列表）与 identity 2 个只读业主账号 API（listOwnerAccounts/getOwnerAccount）；责任人唯一与切换（INV-003：切换同事务结束原责任人、历史保留可追溯、部分唯一索引冲突 409 PRIMARY_PAYER_CONFLICT）、terminateBinding 重复终止幂等 200、ROLE-004 台账一律 403（getCommunity 除外，BR-003）、乐观锁（unit/contact/binding）与 409 DUPLICATE_KEY/VERSION_CONFLICT/NOT_FOUND 语义全量落地；前端 PAGE-ADM-002（小区台账：Community 信息/楼栋/房屋分页维护）与 PAGE-ADM-003（业主联系人：列表/新建/绑定面板选号/指定责任人/切换/终止/历史展示）；PropertyLedgerIntegrationTest 6/6、MigrationTest 4/4、Modulith 结构验证与 `npm run verify` 全绿（前端 4 项 + TEST-CON-001/002 + Java 全量 + Python 23 个）；模块边界新增 `identity.api` @NamedInterface 命名空间（发现 3/决策 7）。
 - M2-2 Review（2026-08-16）：后端实现完整，满足 ExecPlan 和 P003 决策 3 定义的 M2 阶段口径。前端发现 5 个技术债务：① Bug—PAGE-ADM-003 路由 meta.roles 缺少 ROLE-003（财务无法进入页面）；② PAGE-ADM-002 设计要求"树形维护"但实际为扁平结构；③ 错误提示硬编码中文未走错误码映射；④ ROLE-003 编辑权限过大；⑤ 绑定历史缺少责任人变更时间线视图。以上记录为技术债务，不阻塞 M2-3 启动。
+- M2-2 前端债务修复（2026-08-16）：5 个技术债务统一修复完成（任务 spec：`tasks/P003-M2-2-frontend-debt-fixes.md`）——① 路由补 ROLE-003 + AdminLayout 菜单按角色过滤（账号管理 ROLE-001、小区台账 ROLE-001/002、业主联系人 ROLE-001/002/003）；② 房屋区改"楼栋-房屋树"（楼栋父节点懒加载、关键字搜索分页拉满分组挂树）；③ 新建 `shared/api/errors.ts` 错误码映射（16 契约错误码 → 中文文案，映射→detail→fallback 回退链）替换 5 个组件硬编码提示；④ ContactList 编辑入口收紧为 ROLE-001/002（ROLE-003 只读，契约能力保留）；⑤ BindingPanel 新增责任人变更时间线（el-timeline，当前责任人高亮）。仅改前端展示层，后端/契约/依赖未动；typecheck/lint/verify 全绿。
 
 ## 接手提示
 

@@ -10,49 +10,123 @@ import {
   type UnitResponse,
 } from '@property-agent/api-client'
 import { useAuthStore } from '@/stores/auth'
+import { errorMessage } from '@/shared/api/errors'
 
 const auth = useAuthStore()
 const canEdit = auth.hasAnyRole(['ROLE-001'])
 
+/** 楼栋-房屋树节点（树形维护，P003-M2-2 Review #2）。 */
+interface UnitTreeNode {
+  id: string
+  type: 'building' | 'unit'
+  label: string
+  building?: BuildingResponse
+  unit?: UnitResponse
+  children?: UnitTreeNode[]
+  /** 楼栋节点房屋是否已加载（node-expand 懒加载，搜索模式预置）。 */
+  loaded?: boolean
+}
+
 const loading = ref(false)
-const items = ref<UnitResponse[]>([])
-const total = ref(0)
-const buildings = ref<BuildingResponse[]>([])
-const query = reactive({
-  buildingId: undefined as string | undefined,
-  keyword: '',
-  offset: 0,
-  limit: 20,
-})
-const page = ref(1)
+const searching = ref(false)
+const treeData = ref<UnitTreeNode[]>([])
+const keyword = ref('')
+const expandedKeys = ref<string[]>([])
 
 const dialogVisible = ref(false)
 const editing = ref<UnitResponse | null>(null)
 const form = reactive({ buildingId: '', name: '', area: undefined as number | undefined, remark: '' })
 const submitting = ref(false)
 
-async function loadBuildings() {
-  const { data } = await listBuildings()
-  buildings.value = data ?? []
+function toUnitNode(unit: UnitResponse): UnitTreeNode {
+  return {
+    id: unit.id,
+    type: 'unit',
+    label: unit.name,
+    unit,
+  }
 }
 
-async function load() {
+/** 非搜索模式：楼栋为父节点，房屋按需懒加载。 */
+async function loadTree() {
   loading.value = true
   try {
-    const { data } = await listUnits({
-      query: {
-        buildingId: query.buildingId,
-        keyword: query.keyword || undefined,
-        offset: (page.value - 1) * query.limit,
-        limit: query.limit,
-      },
-    })
-    if (data) {
-      items.value = data.items
-      total.value = data.total
+    const { data } = await listBuildings()
+    treeData.value = (data ?? []).map((b) => ({
+      id: b.id,
+      type: 'building',
+      label: b.name,
+      building: b,
+      children: [],
+    }))
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '加载楼栋列表失败'))
+  } finally {
+    loading.value = false
+  }
+}
+
+/** 展开楼栋节点时懒加载该楼栋房屋（单栋 ≤100 户，契约 limit 上限 100）。 */
+async function onNodeExpand(node: UnitTreeNode) {
+  if (node.type !== 'building' || node.loaded || searching.value) return
+  node.loaded = true
+  try {
+    const { data } = await listUnits({ query: { buildingId: node.id, offset: 0, limit: 100 } })
+    node.children = (data?.items ?? []).map(toUnitNode)
+    treeData.value = [...treeData.value]
+  } catch (err) {
+    node.loaded = false
+    ElMessage.error(errorMessage(err, '加载房屋列表失败'))
+  }
+}
+
+/** 搜索模式：循环分页拉满命中房屋（小区 ≤500 户，≤5 次请求），按楼栋分组挂树。 */
+async function search() {
+  if (!keyword.value.trim()) {
+    searching.value = false
+    expandedKeys.value = []
+    await loadTree()
+    return
+  }
+  searching.value = true
+  loading.value = true
+  try {
+    const hits: UnitResponse[] = []
+    let offset = 0
+    let total = Infinity
+    while (offset < total) {
+      const { data } = await listUnits({
+        query: { keyword: keyword.value.trim(), offset, limit: 100 },
+      })
+      if (!data) break
+      hits.push(...data.items)
+      total = data.total
+      offset += data.items.length
+      if (data.items.length === 0) break
     }
-  } catch {
-    ElMessage.error('加载房屋列表失败')
+    const byBuilding = new Map<string, UnitResponse[]>()
+    for (const unit of hits) {
+      const list = byBuilding.get(unit.buildingId) ?? []
+      list.push(unit)
+      byBuilding.set(unit.buildingId, list)
+    }
+    const buildings = treeData.value.map((n) => n.building).filter((b): b is BuildingResponse => !!b)
+    treeData.value = [...byBuilding.entries()].map(([buildingId, units]) => {
+      const building = buildings.find((b) => b.id === buildingId)
+      return {
+        id: buildingId,
+        type: 'building',
+        label: building?.name ?? units[0]?.buildingName ?? buildingId,
+        building,
+        loaded: true,
+        children: units.map(toUnitNode),
+      }
+    })
+    if (treeData.value.length > 0) {
+      expandedKeys.value = treeData.value.map((n) => n.id)
+    }
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '搜索房屋失败'))
   } finally {
     loading.value = false
   }
@@ -100,79 +174,88 @@ async function submitForm() {
       ElMessage.success('房屋已创建')
     }
     dialogVisible.value = false
-    await load()
-  } catch {
-    ElMessage.error(editing.value ? '更新失败，编号可能已存在或版本冲突' : '创建失败，编号可能已存在')
+    if (searching.value) {
+      await search()
+    } else {
+      await loadTree()
+    }
+  } catch (err) {
+    ElMessage.error(errorMessage(err, editing.value ? '更新房屋失败' : '创建房屋失败'))
   } finally {
     submitting.value = false
   }
 }
 
-const asUnit = (row: unknown) => row as UnitResponse
-
-onMounted(() => {
-  loadBuildings()
-  load()
-})
+onMounted(loadTree)
 </script>
 
 <template>
   <div class="unit-section">
     <div class="section-header">
-      <h3 class="section-title">房屋</h3>
+      <h3 class="section-title">房屋（楼栋-房屋树）</h3>
       <div class="header-actions">
-        <el-select
-          v-model="query.buildingId"
-          placeholder="全部楼栋"
-          clearable
-          class="filter-item"
-          @change="page = 1; load()"
-        >
-          <el-option v-for="b in buildings" :key="b.id" :label="b.name" :value="b.id" />
-        </el-select>
         <el-input
-          v-model="query.keyword"
+          v-model="keyword"
           placeholder="房屋编号关键字"
           clearable
-          class="filter-item keyword"
-          @keyup.enter="page = 1; load()"
-          @clear="page = 1; load()"
+          class="filter-item"
+          @keyup.enter="search()"
+          @clear="search()"
         />
-        <el-button @click="page = 1; load()">搜索</el-button>
+        <el-button :loading="loading" @click="search()">搜索</el-button>
         <el-button v-if="canEdit" type="primary" @click="openCreate">新建房屋</el-button>
       </div>
     </div>
-    <el-table v-loading="loading" :data="items" border stripe size="small">
-      <el-table-column prop="name" label="房屋编号" min-width="140" />
-      <el-table-column prop="buildingName" label="楼栋" min-width="120">
-        <template #default="{ row }">{{ row.buildingName || '—' }}</template>
-      </el-table-column>
-      <el-table-column prop="area" label="面积（㎡）" width="110" />
-      <el-table-column prop="remark" label="备注" min-width="160">
-        <template #default="{ row }">{{ row.remark || '—' }}</template>
-      </el-table-column>
-      <el-table-column v-if="canEdit" label="操作" width="90" fixed="right">
-        <template #default="{ row }">
-          <el-button size="small" @click="openEdit(asUnit(row))">编辑</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
-    <el-empty v-if="!loading && items.length === 0" description="暂无房屋" :image-size="60" />
-    <el-pagination
-      v-if="total > 0"
-      v-model:current-page="page"
-      :page-size="query.limit"
-      :total="total"
-      layout="total, prev, pager, next"
-      class="pager"
-      @current-change="load"
+
+    <el-tree
+      v-loading="loading"
+      :data="treeData"
+      :props="{ children: 'children', label: 'label' }"
+      :expand-on-click-node="false"
+      node-key="id"
+      class="unit-tree"
+      @node-expand="onNodeExpand"
+    >
+      <template #default="{ data: node }">
+        <div class="tree-node" :class="`tree-node-${node.type}`">
+          <template v-if="node.type === 'building'">
+            <span class="node-label">{{ node.label }}</span>
+            <span v-if="node.building?.code" class="node-meta">{{ node.building.code }}</span>
+            <span v-if="node.children?.length" class="node-meta">{{ node.children.length }} 户</span>
+          </template>
+          <template v-else>
+            <span class="node-label">{{ node.label }}</span>
+            <span class="node-meta">{{ node.unit?.area }} ㎡</span>
+            <span v-if="node.unit?.remark" class="node-meta muted">{{ node.unit.remark }}</span>
+            <el-button
+              v-if="canEdit"
+              size="small"
+              text
+              type="primary"
+              @click.stop="openEdit(node.unit!)"
+            >
+              编辑
+            </el-button>
+          </template>
+        </div>
+      </template>
+    </el-tree>
+    <el-empty
+      v-if="!loading && treeData.length === 0"
+      :description="searching ? '未找到匹配的房屋' : '暂无房屋'"
+      :image-size="60"
     />
 
     <el-dialog v-model="dialogVisible" :title="editing ? '编辑房屋' : '新建房屋'" width="480px">
       <el-form label-width="100px">
         <el-form-item label="所属楼栋">
           <el-select v-model="form.buildingId" :disabled="!!editing" placeholder="选择楼栋" style="width: 100%">
-            <el-option v-for="b in buildings" :key="b.id" :label="b.name" :value="b.id" />
+            <el-option
+              v-for="b in treeData"
+              :key="b.id"
+              :label="b.label"
+              :value="b.id"
+            />
           </el-select>
         </el-form-item>
         <el-form-item label="房屋编号">
@@ -223,15 +306,37 @@ onMounted(() => {
 }
 
 .filter-item {
-  width: 150px;
+  width: 220px;
 }
 
-.filter-item.keyword {
-  width: 180px;
+.unit-tree {
+  background: transparent;
 }
 
-.pager {
-  margin-top: var(--spacing-md);
-  justify-content: flex-end;
+.tree-node {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  min-width: 320px;
+}
+
+.tree-node-unit {
+  padding-right: var(--spacing-sm);
+}
+
+.node-label {
+  font-weight: 500;
+}
+
+.node-meta {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.node-meta.muted {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>
