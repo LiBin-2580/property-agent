@@ -209,7 +209,31 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 
 ## 14. 结果与复盘
 
-（里程碑完成时记录已实现结果、剩余差距、验证证据和经验。）
+### M2-2 Review 结论（2026-08-16）
+
+**总体评估：M2-2 已完成，后端实现完整，前端有 5 个需关注的问题（1 个 Bug + 4 个优化项）。**
+
+#### 后端实现 ✅ 完整
+
+- Migration V6：6 张表（owner_contact、owner_account、building、property_unit、owner_contact_unit、property_owner_binding）+ RLS Policy + 唯一索引，全部正确
+- 14 个 API 全部实现：getCommunity/updateCommunity/CRUD 楼栋/房屋/联系人/绑定
+- 业务逻辑完整：INV-003 责任人切换（同事务结束原责任人 + 历史保留）、terminateBinding 幂等、ROLE-004 endpoint-level 403
+- 测试：PropertyLedgerIntegrationTest 6/6、MigrationTest 4/4、npm run verify 全绿
+- 文档一致性：CURRENT.md、Traceability Matrix、API Contract 全部一致，无新增 Blocking
+
+#### 前端发现的问题（5 个）
+
+| # | 严重度 | 问题 | 位置 |
+|---|---|---|---|
+| 1 | Bug | PAGE-ADM-003 路由 meta.roles 缺少 ROLE-003，财务角色无法进入页面 | `apps/web/src/router/index.ts` |
+| 2 | 偏差 | PAGE-ADM-002 设计要求"树形维护"，实际为扁平三个独立区域 | `CommunityLedgerPage.vue` |
+| 3 | 不合规 | 错误提示硬编码中文，未走错误码映射（编码约定 3.4 节） | 多个组件 |
+| 4 | 偏差 | ROLE-003 编辑权限过大，不应能编辑联系人姓名/手机号 | `ContactList.vue` canEdit |
+| 5 | 偏差 | 绑定历史缺少责任人变更时间线视图 | `BindingPanel.vue` |
+
+#### 决策
+
+以上 5 个问题记录为技术债务，不阻塞 M2-3 启动，后续统一处理。
 
 ## 15. 修订记录
 
