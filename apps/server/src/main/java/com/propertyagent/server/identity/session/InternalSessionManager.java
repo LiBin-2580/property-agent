@@ -1,0 +1,45 @@
+package com.propertyagent.server.identity.session;
+
+import org.springframework.session.FindByIndexNameSessionRepository;
+import org.springframework.session.Session;
+import org.springframework.stereotype.Component;
+
+import java.util.Map;
+
+/**
+ * 内部账号会话管理（实现注记 3）。
+ *
+ * <p>基于 Spring Session 的 principal 索引（登录时 SecurityContext 属性
+ * {@code SPRING_SECURITY_CONTEXT} 自动建立，principal = username）：
+ * 停用/重置时撤销该账号全部会话（BR-005）；改密时撤销除当前会话外的其余会话。</p>
+ */
+@Component
+public class InternalSessionManager {
+
+    private final FindByIndexNameSessionRepository<? extends Session> sessionRepository;
+
+    public InternalSessionManager(FindByIndexNameSessionRepository<? extends Session> sessionRepository) {
+        this.sessionRepository = sessionRepository;
+    }
+
+    /** 撤销指定账号全部会话（停用、管理员重置密码）。 */
+    public void revokeAll(String username) {
+        Map<String, ? extends Session> sessions = sessionRepository.findByPrincipalName(username);
+        sessions.keySet().forEach(sessionRepository::deleteById);
+    }
+
+    /** 撤销指定账号除当前会话外的其余会话（本人改密）。 */
+    public void revokeOthers(String username, String currentSessionId) {
+        Map<String, ? extends Session> sessions = sessionRepository.findByPrincipalName(username);
+        sessions.keySet().stream()
+                .filter(sessionId -> !sessionId.equals(currentSessionId))
+                .forEach(sessionRepository::deleteById);
+    }
+
+    /** 撤销指定账号全部会话并返回受影响数量（测试断言用）。 */
+    public int revokeAllAndCount(String username) {
+        Map<String, ? extends Session> sessions = sessionRepository.findByPrincipalName(username);
+        sessions.keySet().forEach(sessionRepository::deleteById);
+        return sessions.size();
+    }
+}

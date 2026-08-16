@@ -1,5 +1,6 @@
 package com.propertyagent.server.config;
 
+import com.propertyagent.server.shared.BusinessException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -12,18 +13,29 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.net.URI;
+import java.util.Locale;
 import java.util.stream.Collectors;
 
 /**
  * 全局异常处理骨架：统一返回 RFC 9457 Problem Details。
  *
  * <p>所有 API 错误响应使用 {@code application/problem+json}（System Design §6.3）；
- * 500 级错误记录服务端日志，客户端只收到通用信息。</p>
+ * 业务异常映射稳定错误码（编码约定 §2.4）；500 级错误记录服务端日志，
+ * 客户端只收到通用信息。</p>
  */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    @ExceptionHandler(BusinessException.class)
+    public ProblemDetail handleBusiness(BusinessException ex) {
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(ex.getStatus(), ex.getMessage());
+        pd.setType(URI.create("urn:problem:" + ex.getCode().toLowerCase(Locale.ROOT)));
+        pd.setTitle(ex.getCode());
+        pd.setProperty("code", ex.getCode());
+        return pd;
+    }
 
     @ExceptionHandler(NoResourceFoundException.class)
     public ProblemDetail handleNotFound(NoResourceFoundException ex) {

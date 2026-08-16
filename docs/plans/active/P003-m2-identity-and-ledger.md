@@ -109,7 +109,7 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 
 ### P003-M2-2 property 模块与基础台账
 
-1. Migration `V5__property_ledger.sql`：`building`（name、code Community 内唯一、排序）、`property_unit`（unit_no Community 内唯一、floor、area numeric 固定精度、location 描述、收费关联字段、building_id 携带租户维度外键）、`owner_contact`（name、phone、财务可维护字段边界）、`property_owner_binding`（unit_id、owner_account_id、is_primary_payer、effective_from、effective_to，同房屋同刻唯一主要缴费责任人部分唯一索引）；RLS Policy + 索引；`TEST-MIG-001/003/004`。
+1. Migration `V6__property_ledger.sql`：`building`（name、code Community 内唯一、排序）、`property_unit`（unit_no Community 内唯一、floor、area numeric 固定精度、location 描述、收费关联字段、building_id 携带租户维度外键）、`owner_contact`（name、phone、财务可维护字段边界）、`property_owner_binding`（unit_id、owner_account_id、is_primary_payer、effective_from、effective_to，同房屋同刻唯一主要缴费责任人部分唯一索引）；RLS Policy + 索引；`TEST-MIG-001/003/004`。
 2. 实现 `getCommunity`、`updateCommunity`（V1 单 Community，不提供切换）、`createBuilding/updateBuilding/listBuildings`、`createUnit/updateUnit/listUnits`、`createOwnerContact/updateOwnerContact/listOwnerContacts`、`createBinding/updateBinding/terminateBinding/listUnitBindings`；绑定变更记录生效时间与历史（`INV-003`，历史不覆盖）。
 3. 字段级授权：维修人员（`ROLE-004`）调用台账接口一律 403（`BR-003`，`TEST-SEC-004` M2 阶段负向）。
 4. 前端：`PAGE-ADM-002`（Community 信息/楼栋/房屋树形维护）、`PAGE-ADM-003`（业主联系人、绑定关系、主要缴费责任人指定与切换展示历史）。
@@ -182,7 +182,7 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 ## 11. 进度
 
 - [x] 2026-08-13：创建本 ExecPlan（P003-M2），完成编码就绪检查（无未解决 Blocking）；创建分支 `feat/m2-identity-and-ledger`；项目负责人批准整体计划与 §13 三项决策（POI + MinIO SDK、最小 Outbox/Worker 骨架提前、AC-028/TEST-SEC 阶段口径）。
-- [ ] P003-M2-1：identity 模块与内部账号认证。
+- [x] 2026-08-14：P003-M2-1 完成——Migration V4（internal_account + role_assignment + RLS）、11 个认证/账号 API、真登录页（PAGE-AUTH-001）、账号管理页（PAGE-ADM-001）；TEST-IDN-001 9/9、server 全量 23/23 绿，前端 typecheck/lint/test/build 绿。
 - [ ] P003-M2-2：property 模块与基础台账。
 - [ ] P003-M2-3：importjob 模块与 Excel 导入。
 - [ ] P003-M2-4：业主账号与业主端入口。
@@ -193,12 +193,17 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 
 （执行过程中记录与原假设不一致的代码行为、Bug、环境限制或工具错误，附简短证据。）
 
+- **发现 1（RLS 注入缺失根因，2026-08-14）**：MyBatis-Plus 3.5.6 `BaseMapper.selectOne(wrapper)` default 方法路径**不触发** `MybatisPlusInterceptor`（`InnerInterceptor.beforeQuery` 仅被 `selectList` 等 `executeForMany` 路径调用，诊断栈证：`MybatisMapperMethod.executeForMany` → `DefaultSqlSession.selectList` → `Plugin.invoke`）。登录事务内 `set_config('app.tenant_id', ..., true)`（事务局部）结束后，PostgreSQL 自定义 GUC 回退为**空串 `''` 而非 NULL**（实验：登录前 `current_setting(..., true)`=`[null]`，登录后=`[]`）；HikariCP 复用该连接处理后续请求，若查询未走 TSI 注入（如 `findByUsername` 用 `selectOne`），RLS policy `tenant_id = current_setting('app.tenant_id', true)::uuid` 对空串强转抛 `invalid input syntax for type uuid: ""`（实验复现与 createAccount 完全一致）。修复：仓库查询改 `selectList(...).last("LIMIT 1") + stream().findFirst()` 触发 TSI 注入；全部主代码查询禁用 `selectOne`（grep 校验清零）。另注：pgjdbc 42.7.11 `setObject(UUID)` 正确走 `setUuid` 私有路径（javap 验证），`setString` 绑定 uuid 列抛 `operator does not exist`，已排除该方向。
+- **发现 2（乐观锁插件缺失，2026-08-14）**：`internal_account.version` 带 `@Version`（乐观锁），未注册 `OptimisticLockerInnerInterceptor` 时 `updateById` 抛 `BindingException: Parameter 'MP_OPTLOCK_VERSION_ORIGINAL' not found`。修复：`MybatisPlusConfig` 注册该插件（bean 顺序 tenantSqlInterceptor 在前）。
+
 ## 13. 决策日志
 
 - **决策 1（已确认，2026-08-13 项目负责人批准）：新增生产依赖 Apache POI + MinIO Java SDK**。理由：System Design §11 要求 Excel 模板生成/流式解析与私有对象存储，M1 只搭建 MinIO 服务未接 SDK；POI 是 xlsx 读写的事实标准，MinIO Java SDK 与 compose 中 MinIO 服务对应。精确版本在实施时锁定并记录，不引入其他依赖。注意：MinIO SDK 带 OkHttp 传递依赖，实施时留意版本冲突并记录。
 - **决策 2（已确认，2026-08-13 项目负责人批准）：M2 落地最小 Outbox + Worker 任务领取骨架**。理由：System Design §11.2 明确"Worker 流式解析 .xlsx"，导入校验为异步（API Contract `STATE-IMP-001` UPLOADED → VALIDATING 返回 202）；Delivery Plan 把"Java Worker 定时任务骨架"放在 M5，本决策仅把异步任务执行最小集提前到 M2（任务表、租约领取、at-least-once 执行），定时调度与重试退避策略仍按 Delivery Plan 在 M5 及后续建立，两者不冲突。
 - **决策 3（已确认，2026-08-13 项目负责人批准）：`AC-028` 与 `TEST-SEC-004/005` 的 M2 阶段口径**。账单实体 M6、工单实体 M5 建立；M2 验收 `AC-028` 的绑定与责任人部分（唯一性、切换可追溯），`TEST-SEC-004` 只做维修角色台账/账号读负向，`TEST-SEC-005` 验证业主绑定房屋范围（含房屋摘要骨架），账单/工单字段可见性在 M5/M6 收口。验收记录措辞必须精确（"AC-028 绑定与责任人部分通过"），不得写全量通过。
 - **决策 4（已确认，2026-08-14 项目负责人批准）：V1 视觉基线采用 Zapier 风格设计系统，编码约定单独立档**。来源：`VoltAgent/awesome-design-md`（getdesign，MIT 许可，美学参考非官方资产）；字体用 Inter + Inter Tight 自托管（@fontsource，禁商业字体）；橙色 `#ff4f00` 为唯一主色，奶油底 `#fffefb`、沙色边框 `#c5c0b1`、暖黑文本 `#201515`，边框优先替代阴影。落地为 `docs/design-system.md`（视觉基线）+ `docs/coding-conventions.md`（编码约定）+ `apps/web/src/shared/styles/{tokens,theme}.css`；作为 P003-M2-1 前置步骤并入 M2 分支，两份文档 2026-08-14 经项目负责人确认转 Active（不经独立 Review）。
+- **决策 5（实施中记录，2026-08-14）**：Spring Security 7.1 采用 `csrf.spa()`（SPA 适配：CookieCsrfTokenRepository 下发 HttpOnly=false 的 `XSRF-TOKEN` cookie，前端 `http.ts` 请求拦截器为非安全方法自动回传 `X-XSRF-TOKEN`）；生成 Client 配置 `includeInEntry: true`，使 `import { client } from '@property-agent/api-client'` 可配置 `baseUrl: '/api/v1'` 与凭据。理由：前后端分离 + Nginx 同源代理 + cookie 会话下需要 CSRF 防护（ADR-012），SPA 方案免额外暴露 CsrfToken 端点；实现约束：生成 Client 产物改动必须同步提交（TEST-CON-002 门禁）。
+- **决策 6（实施中记录，2026-08-14）**：V1 无自注册功能（PRD `FR-ADM-001`：账号由管理员创建），而 `createInternalAccount` 需要已认证 ROLE-001，系统存在"第一个账号"引导死锁。解决：新增 Migration `V5__seed_internal_admin.sql` 以 migration_role（BYPASSRLS）插入种子管理员 `seed-admin`（固定 UUID、Argon2id 哈希、ROLE-001），任何环境初始化后立即可登录并建号；密码 `Admin@2026` 为本地/演示占位（与 IdentityIntegrationTest 种子一致），部署环境必须通过 `resetInternalPassword` 立即改密。连带：M2-2 的台账 Migration 编号由 V5 顺延为 V6；`InternalAccountApplicationService` 创建账号时显式 `setVersion(0L)`（否则 insert 后实体 version 为 null，响应序列化成字符串 "null"，破坏 If-Match 乐观锁契约语义）。
 
 ## 14. 结果与复盘
 
@@ -211,3 +216,5 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 - 2026-08-14：登记决策 4（视觉基线 + 编码约定单独立档），新增 `docs/design-system.md`、`docs/coding-conventions.md` 与 `apps/web/src/shared/styles/theme.css`（tokens.css 演进为设计 token），作为 M2-1 前置步骤。
 - 2026-08-14：项目负责人确认 `docs/design-system.md` 与 `docs/coding-conventions.md` 转 Active（v1.0.0，不经独立 Review）；Docker 就绪后补验 MigrationTest 全绿。
 - 2026-08-14：加固编码入口：§4 权威来源与 §6 步骤开头显式引用 `docs/coding-conventions.md`、`docs/design-system.md`；coding-execution skill（.opencode/.claude）任务 spec 模板新增"编码约定与视觉基线"必填字段。
+- 2026-08-14：P003-M2-1 完成：Migration V4、identity 模块（登录/登出/Me/改密/重置/账号 CRUD 与启停、多角色并集授权）、前端登录页与账号管理页、TEST-IDN-001 9/9 与 server 全量 23/23 绿；登记 §12 发现 1/2（MP selectOne 不触发 InnerInterceptor 导致 RLS 空串强转崩溃、乐观锁插件缺失）与 §13 决策 5（csrf.spa() + includeInEntry）。
+- 2026-08-14：登记 §13 决策 6（种子管理员引导账号）：新增 Migration `V5__seed_internal_admin.sql`（seed-admin/Admin@2026 占位/ROLE-001，固定 UUID），M2-2 台账 Migration 编号顺延为 V6；修复创建账号响应 version 序列化 "null"（setVersion(0L)）；真实库验证登录/建号/列表闭环；MigrationTest 补种子断言并全量 23/23 绿。

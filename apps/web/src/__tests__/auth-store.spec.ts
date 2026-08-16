@@ -3,16 +3,27 @@ import { describe, expect, it } from 'vitest'
 import { useAuthStore } from '@/stores/auth'
 
 describe('auth store（登录态骨架 smoke）', () => {
-  it('初始 user 为 null，setUser 写入后清空可复原', () => {
+  it('初始 user 为 null、status 为 idle', () => {
     setActivePinia(createPinia())
     const auth = useAuthStore()
 
     expect(auth.user).toBeNull()
+    expect(auth.status).toBe('idle')
+  })
 
-    auth.setUser({ account: 'admin@test.local', roles: ['ROLE-001'] })
-    expect(auth.user).toEqual({ account: 'admin@test.local', roles: ['ROLE-001'] })
+  it('clear 后恢复初始状态', () => {
+    setActivePinia(createPinia())
+    const auth = useAuthStore()
 
-    auth.setUser(null)
+    auth.clear()
     expect(auth.user).toBeNull()
+    expect(auth.status).toBe('idle')
+  })
+
+  it('hasAnyRole 在未登录时恒为 false', () => {
+    setActivePinia(createPinia())
+    const auth = useAuthStore()
+
+    expect(auth.hasAnyRole(['ROLE-001'])).toBe(false)
   })
 })
