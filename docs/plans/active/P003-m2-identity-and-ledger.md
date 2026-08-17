@@ -184,7 +184,7 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 - [x] 2026-08-13：创建本 ExecPlan（P003-M2），完成编码就绪检查（无未解决 Blocking）；创建分支 `feat/m2-identity-and-ledger`；项目负责人批准整体计划与 §13 三项决策（POI + MinIO SDK、最小 Outbox/Worker 骨架提前、AC-028/TEST-SEC 阶段口径）。
 - [x] 2026-08-14：P003-M2-1 完成——Migration V4（internal_account + role_assignment + RLS）、11 个认证/账号 API、真登录页（PAGE-AUTH-001）、账号管理页（PAGE-ADM-001）；TEST-IDN-001 9/9、server 全量 23/23 绿，前端 typecheck/lint/test/build 绿。
 - [x] 2026-08-16：P003-M2-2 完成——Migration V6（台账六表 + community.address + binding.terminated_reason，FORCE RLS + 唯一/部分唯一索引）、property 模块 14 个台账 API + identity 2 个只读业主账号 API（listOwnerAccounts/getOwnerAccount）、绑定唯一责任人切换与终止幂等（INV-003）、ROLE-004 台账负向 403、前端 PAGE-ADM-002/003（小区台账 + 业主联系人/绑定页）；PropertyLedgerIntegrationTest 6/6、Modulith 结构验证、server 全量测试与 `npm run verify` 全绿；登记 §12 发现 3（Modulith 命名空间）与 §13 决策 7（identity.api 暴露面）。
-- [ ] P003-M2-3：importjob 模块与 Excel 导入。
+- [x] 2026-08-16：P003-M2-3 完成——Migration V7（import_batch + import_error + idempotency_record，FORCE RLS + 幂等键唯一约束）、7 个契约操作（模板下载/上传/校验状态/错误分页/错误报告下载/确认/批次详情，上传 202 + Worker 异步校验）、最小 Outbox/Worker 骨架（workflow_task + SKIP LOCKED 租约 + at-least-once + TaskHandler 路由）、POI 流式 SAX 解析与模板往返、MinIO 对象存储接入、幂等键三态、前端导入向导页（PAGE-ADM-004）；ImportIntegrationTest 5/5、MigrationTest 4/4、Modulith 与 `npm run verify` 全绿；登记 §12 发现 4—10。2026-08-17 完成真实环境联调与遗留修复（发现 11—15：数值单元格 NPE、模板唯一性批注、http.ts 从未引用、MinIO 凭证缺省、local profile 凭据错配），全链路端到端验证通过；§14 补 M2-3 Review 结论。
 - [ ] P003-M2-4：业主账号与业主端入口。
 - [ ] P003-M2-5：安全与隔离测试收口。
 - [ ] P003-M2-6：M2 人工验收与文档传播。
@@ -267,6 +267,39 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 
 验证：`npm run typecheck`、`npm run lint`（apps/web）、`npm run verify`（含 server 29 测试 / MigrationTest / Python 23）全绿。
 
+### M2-3 Review 结论（2026-08-17）
+
+**总体评估：M2-3 已完成并通过真实环境端到端验证（上传 → 异步校验 → 确认导入 → 台账落库），实现完整；真实环境联调暴露 5 个配置/兼容性问题（发现 11—15）已全部修复并验证。**
+
+#### 后端实现 ✅ 完整
+
+- Migration V7：import_batch + import_error + idempotency_record（FORCE RLS + 幂等键唯一约束，response 可空适配 RUNNING 态）
+- 7 个契约操作全部实现：模板下载/上传（202 + 硬校验）/校验状态查询/错误分页/错误报告下载/确认（幂等键三态）/批次详情
+- 最小 Outbox/Worker 骨架：workflow_task + SKIP LOCKED 租约领取 + at-least-once + TaskHandler 路由，markSucceeded/markFailed 状态前置条件防重放
+- POI 流式 SAX 解析（XSSFSheetXMLHandler + DataFormatter）、模板往返（版本单元格 v1）、MinIO 私有 bucket 存取（Key 服务端生成）
+- 跨模块边界：confirm 经 `property.api` 命名空间写台账（发现 5）
+- 测试：ImportIntegrationTest 5/5（含 Worker 租约、幂等、6 类阻塞错误、数值单元格）、MigrationTest 4/4、Modulith 结构验证与 `npm run verify` 全绿
+
+#### 真实环境联调发现的问题（5 个，已全部修复）
+
+| # | 问题 | 根因 | 修复 |
+|---|---|---|---|
+| 11 | 真实数值单元格（面积 89.5）解析 NPE，批次卡 VALIDATING | XSSFSheetXMLHandler 第 4 参 DataFormatter 传 null | 传 `new DataFormatter(Locale.ROOT)`；测试 fillTemplate 补数值单元格覆盖 |
+| 12 | 用户按楼栋习惯重复编号（每栋都有 101）整批 DUPLICATE_UNIT | 模板未说明"房屋编号小区内唯一（跨楼栋也不得重复）"（契约与 V6 索引语义） | 模板表头"房屋编号"列补批注提示 |
+| 13 | 前端上传无反应（403 被静默吞掉） | `shared/api/http.ts`（CSRF 回传 + throwOnError）自创建起从未被引用 | `main.ts` 补全局 import |
+| 14 | 上传 400"对象存储 bucket 不可用" | MinIO 凭证无默认值（application.yml/start-dev.ps1/.env.example 三处缺省）；存储故障误包装 INVALID_FILE | 三处补 minioadmin 占位；IOException 改 INTERNAL_ERROR 500 |
+| 15 | IDE（local profile）上传 500"系统繁忙" | application-local.yml 写死 root/root123 与 compose 实际 minioadmin/minioadmin 不符 | local 文件对齐 compose 默认并更正注释 |
+
+#### 真实环境验证证据
+
+- 登录 → 上传 202 → Worker 校验 READY（13 行 0 错误）→ confirm CONFIRMED created=13 → 台账 3 楼栋/13 房屋/13 联系人/13 账号/13 绑定（migration_role 直查确认）
+- 错误路径：无 CSRF token 上传 403（证明 CSRF 防护生效）；损坏/重复数据整批 INVALID 且不落库（含与存量重复的 DUPLICATE_UNIT/DUPLICATE_ACCOUNT）
+
+#### 遗留注意
+
+- 导入向导页（PAGE-ADM-004）已随功能交付，真实浏览器实操由用户在后续使用中验收；数据文件长期策略（每次全量重传 vs 增量新行）按导入规则执行，不属代码缺陷。
+- local profile 占位凭据与部署环境覆盖规则已在 application.yml/application-local.yml 注释声明，部署环境必须走环境变量注入真实凭证。
+
 ## 15. 修订记录
 
 - 2026-08-13：创建初版计划，作为 Delivery Plan M2 里程碑的实施 ExecPlan（P003）；完成编码就绪检查并登记三项决策（新增依赖、最小 Worker 骨架、AC-028/TEST-SEC 阶段口径）待项目负责人确认。
@@ -278,3 +311,5 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 - 2026-08-14：登记 §13 决策 6（种子管理员引导账号）：新增 Migration `V5__seed_internal_admin.sql`（seed-admin/Admin@2026 占位/ROLE-001，固定 UUID），M2-2 台账 Migration 编号顺延为 V6；修复创建账号响应 version 序列化 "null"（setVersion(0L)）；真实库验证登录/建号/列表闭环；MigrationTest 补种子断言并全量 23/23 绿。
 - 2026-08-16：P003-M2-2 完成——Migration V6（台账六表、community.address、binding.terminated_reason、FORCE RLS + 唯一/部分唯一索引）、property 14 个台账 API + identity 2 个只读业主账号 API、绑定切换/终止幂等（INV-003、假设 7/11）、ROLE-004 台账负向 403、前端 PAGE-ADM-002/003；PropertyLedgerIntegrationTest 6/6、MigrationTest 4/4、Modulith 结构验证与 `npm run verify` 全绿；登记 §12 发现 3 与 §13 决策 7（identity.api 命名空间暴露面）。
 - 2026-08-16：M2-2 Review 登记的 5 个前端技术债务统一修复完成（见 §14 修复记录）：路由角色 Bug、树形维护、错误码映射、ROLE-003 只读裁剪、责任人变更时间线；`npm run verify` 全绿。
+- 2026-08-16：P003-M2-3 完成——Migration V7、importjob 模块 7 个契约操作、最小 Outbox/Worker 骨架（决策 2）、POI 流式解析与模板往返、MinIO 接入、导入向导页（PAGE-ADM-004）；ImportIntegrationTest 5/5、MigrationTest 4/4、Modulith 与 `npm run verify` 全绿；登记 §12 发现 4—10（Worker 无 HTTP 上下文/property.api 命名空间/claim 事务 + SKIP LOCKED/SAX 版本单元格/JSONB PGobject/handler 路由表/RLS 空串 GUC 四连根因）与 §13 决策 2。
+- 2026-08-17：M2-3 真实环境联调与遗留修复——用户报告"导入无反应"，定位并修复 5 个问题（登记 §12 发现 11—15）：数值单元格 NPE（DataFormatter）、模板房屋编号唯一性批注、http.ts 从未被引用（CSRF/throwOnError 静默）、MinIO 凭证缺省三处补齐 + 存储故障错误分类、application-local.yml 凭据错配；真实环境全链路验证通过（上传 202 → READY → confirm CONFIRMED → 台账核对）；§11 勾选 M2-3 完成、§14 补 M2-3 Review 结论、CHANGELOG 补 M2-3 交付记录。
