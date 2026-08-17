@@ -1,4 +1,5 @@
 # 任务级 Spec: P002-M1-4-B serviceAuth 契约（HMAC 签名/验签 + TEST-CON-004）
+> 状态：已完成 | 2026-08-11
 
 > 状态：已完成 | 2026-08-11（验证证据：evidence/P002-M1-4-service-auth-evidence.md）
 

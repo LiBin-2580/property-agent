@@ -1,4 +1,5 @@
 # 任务级 Spec: P002-M1-4-A Agent Runtime 骨架（FastAPI + LangGraph + Model Gateway）
+> 状态：已完成 | 2026-08-11
 
 > 状态：已完成 | 2026-08-11（验证证据：evidence/P002-M1-4-agent-runtime-evidence.md）
 
