@@ -1,7 +1,7 @@
 ---
 title: 变更日志
 status: Active
-version: 1.5.0
+version: 1.5.1
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -23,6 +23,26 @@ related_documents:
 
 ### Added
 
+- M1 工程底座交付（P002，2026-08-12）：
+  - 本地一键启动三服务（PostgreSQL 18.4 双库 + MinIO + Nginx，Docker Compose）与健康检查（`infra/compose`、`start-dev.ps1`/`start-dev.sh`）。
+  - Java 后端骨架（`apps/server`：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9 + MyBatis-Plus 3.5.17 + Spring Modulith 13 模块）与 Flyway 基线（三角色、Session 表、Tenant/Community 种子 + `FORCE RLS`）。
+  - Web 三端骨架（`apps/web`：Vue 3.5.41 + Vite 7.3.6 + Element Plus，/admin、/repair、/owner 懒加载分区与登录占位页）与 OpenAPI 生成 Client（`packages/api-client`）。
+  - Agent Runtime 骨架（`agent-runtime`：Python 3.13.12 + FastAPI + LangGraph 1.2.10 + Model Gateway 最小客户端）与 `serviceAuth` 内部服务认证（HMAC 签名，ADR-013，两端契约测试 TEST-CON-004 通过）。
+  - 统一验证命令 `npm run verify` 与 `npm run verify:security`（`scripts/verify.mjs`，P002-M1-5）：一键覆盖前端类型/Lint/构建/测试、OpenAPI 契约校验、生成 Client 一致性、Java 构建与测试、Python ruff/mypy/pytest；安全扫描走 osv-scanner 与 gitleaks。
+  - GitHub Actions CI 流水线（`.github/workflows/ci.yml`）：verify 与 security 独立 job，PR 与主干推送自动运行，任一阻塞检查失败阻止合并。
+  - 前端单元测试（vitest 4.1.10 + auth-store 测试）。
+  - Model Gateway 最小连通验证：真实 HTTP mock 网关测试（验证级别 mock，真实密钥延后 M4）。
+- M2-2 property 模块与基础台账交付（P003-M2-2，2026-08-16）：
+  - Migration V6：`building`（楼栋，name/code 小区内唯一）、`property_unit`（房屋，房屋编号小区内唯一、面积固定精度）、`owner_contact`（业主联系人，手机号租户内唯一）、`owner_contact_unit`（联系人↔房屋关联）、`property_owner_binding`（绑定关系，同一房屋同时仅一位主要缴费责任人，部分唯一索引）、`owner_account`（业主账号，身份事实）；`community` 表补充地址字段；全部表 FORCE RLS。
+  - 台账 API 全量落地（`apps/server` property 模块 15 个 + identity 模块 2 个只读）：小区信息查看/编辑（仅经理）、楼栋/房屋/联系人增改查、绑定业主账号/指定与切换主要缴费责任人/终止绑定（切换自动结束原责任人且历史保留可追溯，重复终止幂等）、业主账号只读列表与详情（供绑定选号）。
+  - 权限收口：维修人员访问台账接口一律 403（小区信息只读除外）；房屋/联系人/绑定带乐观锁版本校验。
+  - 小区台账页（`PAGE-ADM-002`）：小区信息展示/编辑、楼栋列表/新建/编辑、房屋分页/搜索/新建/编辑。
+  - 业主联系人页（`PAGE-ADM-003`）：联系人列表/新建（可关联房屋）/编辑、房屋绑定面板（选择房屋 → 查看有效与历史绑定 → 绑定账号/设为责任人/取消责任人/终止，责任人徽标与生效区间展示）。
+  - 种子管理员 `seed-admin`（Migration V5，密码 `Admin@2026` 本地占位）：任何环境初始化后即可登录系统并创建其余账号，解决"无注册功能 + 无账号"的引导死锁。
+  - 内部账号认证与账号管理 API 全量落地（`apps/server` identity 模块）：登录/登出/当前用户/改密/管理员重置密码/账号创建/查询/列表/更新/停用/启用，多角色并集授权，登录失败统一提示"账号或密码错误"，停用账号自动撤销全部会话。
+  - 真登录页（`PAGE-AUTH-001`，替换占位页）与账号管理页（`PAGE-ADM-001`：列表/创建/角色分配/停用/启用/重置密码）。
+  - Migration V4：`internal_account` + `role_assignment`（V1 五角色）与 RLS Policy，账号数据受租户隔离。
+  - 安全加固：CSRF 双因子防护（Spring Security `csrf.spa()` + 前端 `XSRF-TOKEN` 回传）；登录上下文仅服务端可信（租户/小区/角色注入查询）。
 - M2-3 Excel 台账导入交付（P003-M2-3，2026-08-16）：
   - 导入向导页（`PAGE-ADM-004`）：下载 Excel 模板 → 上传文件（xlsx，≤10 MiB，202 异步受理）→ 校验进度与结果（READY/INVALID + 逐行错误列表，可下载错误报告 xlsx）→ 确认导入（幂等键防重复确认，同批重复确认返回首次结果）。
   - 台账导入 API 全量落地（`apps/server` importjob 模块）：模板下载、上传、校验状态查询、错误分页、错误报告下载、确认导入、批次详情；房屋/联系人/账号/绑定经 `property.api` 命名空间写入（Modulith 边界）。
@@ -37,35 +57,6 @@ related_documents:
 
 - 错误提示统一走错误码映射（新增 `shared/api/errors.ts`，覆盖 16 个契约错误码 → 中文文案，未命中回退服务端提示）：楼栋/房屋/联系人/绑定/小区信息各操作不再硬编码后端错误文案。
 - 业主联系人编辑入口收紧：财务角色（ROLE-003）仅可查看列表与绑定历史，不再显示新建/编辑入口（后端契约能力保留）。
-
-### Fixed
-
-- 台账导入真实环境联调修复（2026-08-17）：上传后无反应（前端 `http.ts` 的 CSRF 回传与抛错配置从未生效，403 被静默吞掉，现全局生效）；对象存储不可用时明确提示"服务暂不可用"而非误导性文件格式错误；真实数值单元格（面积列）解析 NPE 导致批次停滞已修复；MinIO 本地占位凭据与 Docker Compose 默认对齐（本地开发配置），部署环境仍须注入真实凭证。
-- 财务角色（ROLE-003）此前无法进入业主联系人页面（路由角色缺失），已补齐。
-
-- M2-2 property 模块与基础台账交付（P003-M2-2，2026-08-16）：
-  - Migration V6：`building`（楼栋，name/code 小区内唯一）、`property_unit`（房屋，房屋编号小区内唯一、面积固定精度）、`owner_contact`（业主联系人，手机号租户内唯一）、`owner_contact_unit`（联系人↔房屋关联）、`property_owner_binding`（绑定关系，同一房屋同时仅一位主要缴费责任人，部分唯一索引）、`owner_account`（业主账号，身份事实）；`community` 表补充地址字段；全部表 FORCE RLS。
-  - 台账 API 全量落地（`apps/server` property 模块 14 个 + identity 模块 2 个只读）：小区信息查看/编辑（仅经理）、楼栋/房屋/联系人增改查、绑定业主账号/指定与切换主要缴费责任人/终止绑定（切换自动结束原责任人且历史保留可追溯，重复终止幂等）、业主账号只读列表与详情（供绑定选号）。
-  - 权限收口：维修人员访问台账接口一律 403（小区信息只读除外）；房屋/联系人/绑定带乐观锁版本校验。
-  - 小区台账页（`PAGE-ADM-002`）：小区信息展示/编辑、楼栋列表/新建/编辑、房屋分页/搜索/新建/编辑。
-  - 业主联系人页（`PAGE-ADM-003`）：联系人列表/新建（可关联房屋）/编辑、房屋绑定面板（选择房屋 → 查看有效与历史绑定 → 绑定账号/设为责任人/取消责任人/终止，责任人徽标与生效区间展示）。
-  - 种子管理员 `seed-admin`（Migration V5，密码 `Admin@2026` 本地占位）：任何环境初始化后即可登录系统并创建其余账号，解决"无注册功能 + 无账号"的引导死锁。
-  - 内部账号认证与账号管理 API 全量落地（`apps/server` identity 模块）：登录/登出/当前用户/改密/管理员重置密码/账号创建/查询/列表/更新/停用/启用，多角色并集授权，登录失败统一提示"账号或密码错误"，停用账号自动撤销全部会话。
-  - 真登录页（`PAGE-AUTH-001`，替换占位页）与账号管理页（`PAGE-ADM-001`：列表/创建/角色分配/停用/启用/重置密码）。
-  - Migration V4：`internal_account` + `role_assignment`（V1 五角色）与 RLS Policy，账号数据受租户隔离。
-  - 安全加固：CSRF 双因子防护（Spring Security `csrf.spa()` + 前端 `XSRF-TOKEN` 回传）；登录上下文仅服务端可信（租户/小区/角色注入查询）。
-- M1 工程底座交付（P002，2026-08-12）：
-  - 本地一键启动三服务（PostgreSQL 18.4 双库 + MinIO + Nginx，Docker Compose）与健康检查（`infra/compose`、`start-dev.ps1`/`start-dev.sh`）。
-  - Java 后端骨架（`apps/server`：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9 + MyBatis-Plus 3.5.17 + Spring Modulith 13 模块）与 Flyway 基线（三角色、Session 表、Tenant/Community 种子 + `FORCE RLS`）。
-  - Web 三端骨架（`apps/web`：Vue 3.5.41 + Vite 7.3.6 + Element Plus，/admin、/repair、/owner 懒加载分区与登录占位页）与 OpenAPI 生成 Client（`packages/api-client`）。
-  - Agent Runtime 骨架（`agent-runtime`：Python 3.13.12 + FastAPI + LangGraph 1.2.10 + Model Gateway 最小客户端）与 `serviceAuth` 内部服务认证（HMAC 签名，ADR-013，两端契约测试 TEST-CON-004 通过）。
-  - 统一验证命令 `npm run verify` 与 `npm run verify:security`（`scripts/verify.mjs`，P002-M1-5）：一键覆盖前端类型/Lint/构建/测试、OpenAPI 契约校验、生成 Client 一致性、Java 构建与测试、Python ruff/mypy/pytest；安全扫描走 osv-scanner 与 gitleaks。
-  - GitHub Actions CI 流水线（`.github/workflows/ci.yml`）：verify 与 security 独立 job，PR 与主干推送自动运行，任一阻塞检查失败阻止合并。
-  - 前端单元测试（vitest 4.1.10 + auth-store 测试）。
-  - Model Gateway 最小连通验证：真实 HTTP mock 网关测试（验证级别 mock，真实密钥延后 M4）。
-
-### Changed
-
 - OpenAPI 契约升级 v1.0.1：`nullable: true` 改为 OpenAPI 3.1 `type` 数组写法，`POST /reset-password` 补充 4XX 响应，修正 YAML 缩进；生成 TypeScript Client 同步更新。
 - README 验证与依赖章节改为引用统一验证命令。
 - 浏览器兼容性冻结版本（Chrome/Edge 最新稳定版及上一稳定版，Chromium 151/150 基线）与性能测试工具/数据集基准（Grafana k6）记录到 `docs/08-quality-spec.md`（v1.1.0）。
@@ -73,6 +64,8 @@ related_documents:
 
 ### Fixed
 
+- 台账导入真实环境联调修复（2026-08-17）：上传后无反应（前端 `http.ts` 的 CSRF 回传与抛错配置从未生效，403 被静默吞掉，现全局生效）；对象存储不可用时明确提示"服务暂不可用"而非误导性文件格式错误；真实数值单元格（面积列）解析 NPE 导致批次停滞已修复；MinIO 本地占位凭据与 Docker Compose 默认对齐（本地开发配置），部署环境仍须注入真实凭证。
+- 财务角色（ROLE-003）此前无法进入业主联系人页面（路由角色缺失），已补齐。
 - js-yaml 4.2.0 高危漏洞（GHSA-52cp-r559-cp3m、GHSA-5p4m-2wfm-xmqj）：overrides 强制 4.3.1（openapi-ts 传递依赖）。
 
 ### Removed

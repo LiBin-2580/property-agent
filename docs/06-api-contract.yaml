@@ -26,6 +26,9 @@ info:
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
 
+    版本口径：`info.version`（1.0.0）为 API 语义版本，V1 阶段保持不变；`x-doc.version`（1.0.1）
+    为本文档修订版本，每次契约修订递增，两者不同义。
+
     权威事实来源：
     - 需求与验收：docs/02-v1-prd.md
     - 页面与流程：docs/03-product-design.md

@@ -7,7 +7,7 @@ owner: 李彬
 reviewers:
   - 曾旭辉
 created_at: 2026-08-13
-last_updated: 2026-08-13
+last_updated: 2026-08-17
 scope:
   - identity/property/importjob 三个后端模块（内部账号、台账、Excel 导入）
   - 业主账号与业主端登录入口
@@ -80,7 +80,7 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 - 流程与页面：Product Design `FLOW-001/002`、`PAGE-AUTH-001/002`、`PAGE-ADM-001~004`、`PAGE-HOME-001`、`PAGE-OWN-001`、§6 通用页面状态。
 - 架构与工程：System Design §6（服务端 Session/Argon2id/CSRF/可信上下文/字段级授权）、§7（四层防线/约束索引/角色边界）、§8（UUID 主键/UTC/金额精度/version/事务/不可变/Migration 只前进）、§9（幂等键/乐观并发/业务唯一键）、§10（Outbox/任务租约）、§11（对象存储/Excel 导入限制）、§12（API 前缀/轮询/Problem Details）。
 - 决策：ADR-005（无 Redis）、ADR-009（RLS）、ADR-010（Outbox）、ADR-011（MyBatis-Plus）、ADR-012（单机拓扑/服务端 Session）、ADR-013（serviceAuth）。
-- API：`docs/06-api-contract.yaml` v1.0.1 tag `auth`/`admin-accounts`/`community`/`imports`/`files`，共 39 个操作（§6 各步骤列出）；Controller 与前端类型不得手写重复契约。
+- API：`docs/06-api-contract.yaml` v1.0.1 tag `auth`/`admin-accounts`/`community`/`imports`/`files`，共 44 个操作（tag 统计口径：auth 7、admin-accounts 7、community 22、imports 7、files 1；M2 各步骤计划实现其中 39 个，另在 M2-2 落地契约 community tag 下的只读业主账号 2 个 `listOwnerAccounts/getOwnerAccount`，`ownerLogout/ownerMe/downloadFile` 3 个端点随后续里程碑落地；§6 各步骤列出）；Controller 与前端类型不得手写重复契约。
 - 质量：Quality Spec §3.2（功能完成级 DoD）、§5~11 对应测试层级与编号。
 - 编码与视觉：`docs/coding-conventions.md`（Java/前端命名、分层、组件、状态）、`docs/design-system.md`（视觉 token 与 EP 主题映射；token 一律从 tokens.css 取值，禁止硬编码色值/间距/字号）。
 - 交付：Delivery Plan M2 节（范围、交付物、自动检查、人工验收、回归范围、完成定义）。
@@ -147,7 +147,7 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 
 ## 7. 编码或实施就绪门禁
 
-1. 关联 Active 文档全部就绪：PRD（US-001/002、FR-ADM-001~010、AC-001~005、AC-028）、Product Design（FLOW-001/002、7 个页面）、Domain Model（9 个实体、STATE-IMP-001、INV-001~003/005）、System Design（§6~§12 对应约束）、API Contract v1.0.1（39 个操作）、Quality Spec（TEST 编号映射），追踪矩阵 87 行 Ready。
+1. 关联 Active 文档全部就绪：PRD（US-001/002、FR-ADM-001~010、AC-001~005、AC-028）、Product Design（FLOW-001/002、7 个页面）、Domain Model（9 个实体、STATE-IMP-001、INV-001~003/005）、System Design（§6~§12 对应约束）、API Contract v1.0.1（5 个 tag 共 44 个操作，M2 计划实现其中 39 个）、Quality Spec（TEST 编号映射），追踪矩阵 87 行 Ready。
 2. M2 不含 Agent 行为，Agent 相关检查不适用；无未解决 Blocking（`BLK-DEL-003` M2 部分由本计划 §6 Migration 细化关闭）。
 3. 本 ExecPlan 经项目负责人确认（2026-08-13 批准）；§13 决策 1/2/3 经项目负责人确认（2026-08-13 批准）。
 4. 每步完成满足 Quality Spec §5 门禁与 `npm run verify` 全绿；Migration 步骤通过空库/增量/RLS 测试；契约步骤通过 `TEST-CON-001/002`。
@@ -183,7 +183,7 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 
 - [x] 2026-08-13：创建本 ExecPlan（P003-M2），完成编码就绪检查（无未解决 Blocking）；创建分支 `feat/m2-identity-and-ledger`；项目负责人批准整体计划与 §13 三项决策（POI + MinIO SDK、最小 Outbox/Worker 骨架提前、AC-028/TEST-SEC 阶段口径）。
 - [x] 2026-08-14：P003-M2-1 完成——Migration V4（internal_account + role_assignment + RLS）、11 个认证/账号 API、真登录页（PAGE-AUTH-001）、账号管理页（PAGE-ADM-001）；TEST-IDN-001 9/9、server 全量 23/23 绿，前端 typecheck/lint/test/build 绿。
-- [x] 2026-08-16：P003-M2-2 完成——Migration V6（台账六表 + community.address + binding.terminated_reason，FORCE RLS + 唯一/部分唯一索引）、property 模块 14 个台账 API + identity 2 个只读业主账号 API（listOwnerAccounts/getOwnerAccount）、绑定唯一责任人切换与终止幂等（INV-003）、ROLE-004 台账负向 403、前端 PAGE-ADM-002/003（小区台账 + 业主联系人/绑定页）；PropertyLedgerIntegrationTest 6/6、Modulith 结构验证、server 全量测试与 `npm run verify` 全绿；登记 §12 发现 3（Modulith 命名空间）与 §13 决策 7（identity.api 暴露面）。
+- [x] 2026-08-16：P003-M2-2 完成——Migration V6（台账六表 + community.address + binding.terminated_reason，FORCE RLS + 唯一/部分唯一索引）、property 模块 15 个台账 API + identity 2 个只读业主账号 API（listOwnerAccounts/getOwnerAccount）、绑定唯一责任人切换与终止幂等（INV-003）、ROLE-004 台账负向 403、前端 PAGE-ADM-002/003（小区台账 + 业主联系人/绑定页）；PropertyLedgerIntegrationTest 6/6、Modulith 结构验证、server 全量测试与 `npm run verify` 全绿；登记 §12 发现 3（Modulith 命名空间）与 §13 决策 7（identity.api 暴露面）。
 - [x] 2026-08-16：P003-M2-3 完成——Migration V7（import_batch + import_error + idempotency_record，FORCE RLS + 幂等键唯一约束）、7 个契约操作（模板下载/上传/校验状态/错误分页/错误报告下载/确认/批次详情，上传 202 + Worker 异步校验）、最小 Outbox/Worker 骨架（workflow_task + SKIP LOCKED 租约 + at-least-once + TaskHandler 路由）、POI 流式 SAX 解析与模板往返、MinIO 对象存储接入、幂等键三态、前端导入向导页（PAGE-ADM-004）；ImportIntegrationTest 5/5、MigrationTest 4/4、Modulith 与 `npm run verify` 全绿；登记 §12 发现 4—10。2026-08-17 完成真实环境联调与遗留修复（发现 11—15：数值单元格 NPE、模板唯一性批注、http.ts 从未引用、MinIO 凭证缺省、local profile 凭据错配），全链路端到端验证通过；§14 补 M2-3 Review 结论。
 - [ ] P003-M2-4：业主账号与业主端入口。
 - [ ] P003-M2-5：安全与隔离测试收口。
@@ -223,7 +223,7 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 - **决策 4（已确认，2026-08-14 项目负责人批准）：V1 视觉基线采用 Zapier 风格设计系统，编码约定单独立档**。来源：`VoltAgent/awesome-design-md`（getdesign，MIT 许可，美学参考非官方资产）；字体用 Inter + Inter Tight 自托管（@fontsource，禁商业字体）；橙色 `#ff4f00` 为唯一主色，奶油底 `#fffefb`、沙色边框 `#c5c0b1`、暖黑文本 `#201515`，边框优先替代阴影。落地为 `docs/design-system.md`（视觉基线）+ `docs/coding-conventions.md`（编码约定）+ `apps/web/src/shared/styles/{tokens,theme}.css`；作为 P003-M2-1 前置步骤并入 M2 分支，两份文档 2026-08-14 经项目负责人确认转 Active（不经独立 Review）。
 - **决策 5（实施中记录，2026-08-14）**：Spring Security 7.1 采用 `csrf.spa()`（SPA 适配：CookieCsrfTokenRepository 下发 HttpOnly=false 的 `XSRF-TOKEN` cookie，前端 `http.ts` 请求拦截器为非安全方法自动回传 `X-XSRF-TOKEN`）；生成 Client 配置 `includeInEntry: true`，使 `import { client } from '@property-agent/api-client'` 可配置 `baseUrl: '/api/v1'` 与凭据。理由：前后端分离 + Nginx 同源代理 + cookie 会话下需要 CSRF 防护（ADR-012），SPA 方案免额外暴露 CsrfToken 端点；实现约束：生成 Client 产物改动必须同步提交（TEST-CON-002 门禁）。
 - **决策 6（实施中记录，2026-08-14）**：V1 无自注册功能（PRD `FR-ADM-001`：账号由管理员创建），而 `createInternalAccount` 需要已认证 ROLE-001，系统存在"第一个账号"引导死锁。解决：新增 Migration `V5__seed_internal_admin.sql` 以 migration_role（BYPASSRLS）插入种子管理员 `seed-admin`（固定 UUID、Argon2id 哈希、ROLE-001），任何环境初始化后立即可登录并建号；密码 `Admin@2026` 为本地/演示占位（与 IdentityIntegrationTest 种子一致），部署环境必须通过 `resetInternalPassword` 立即改密。连带：M2-2 的台账 Migration 编号由 V5 顺延为 V6；`InternalAccountApplicationService` 创建账号时显式 `setVersion(0L)`（否则 insert 后实体 version 为 null，响应序列化成字符串 "null"，破坏 If-Match 乐观锁契约语义）。
-- **决策 7（实施中记录，2026-08-16）**：跨模块依赖统一走 `@NamedInterface` 标注的 `api` 命名空间（发现 3）。`identity/api/` 为 identity 对外的唯一暴露面（`OwnerAccountQueryService` + `OwnerAccountBrief`），property 经接口取账号摘要组装绑定响应（§5.2 规则 1：不直查 owner_account 表）；后续模块（workorder/billing 等）对外暴露同样在各自 `api` 包加 `@NamedInterface("api")`，禁止跨模块引用未标注包。
+- **决策 7（实施中记录，2026-08-16）**：跨模块依赖统一走 `@NamedInterface` 标注的 `api` 命名空间（发现 3）。`identity/api/` 为 identity 对外的唯一暴露面（`OwnerAccountQueryService` 只读查询 + `OwnerAccountWriteService` 导入确认侧写通道 + `OwnerAccountBrief` 传输 DTO），property 经接口取账号摘要组装绑定响应（§5.2 规则 1：不直查 owner_account 表）；后续模块（workorder/billing 等）对外暴露同样在各自 `api` 包加 `@NamedInterface("api")`，禁止跨模块引用未标注包。
 
 ## 14. 结果与复盘
 
@@ -261,7 +261,7 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 |---|---|---|
 | 1 | 路由 meta.roles 补 ROLE-003；AdminLayout 菜单按角色过滤（账号管理 ROLE-001、小区台账 ROLE-001/002、业主联系人 ROLE-001/002/003，顺带修复 M2-1 遗留的 FLOW-001 导航可见性） | `router/index.ts`、`layouts/AdminLayout.vue` |
 | 2 | 房屋区改为"楼栋-房屋树"：楼栋父节点 + 展开懒加载房屋（单栋 ≤100 户）；关键字搜索循环分页拉满（≤500 户 ≤5 次请求）按楼栋分组挂树 | `admin/community/components/UnitSection.vue` |
-| 3 | 新建 `shared/api/errors.ts` 错误码映射（16 个契约错误码 → 中文文案 + errorMessage 回退链：映射 → detail → fallback），替换 5 个组件硬编码文案（编码约定 §3.4） | `shared/api/errors.ts` + 5 个组件 |
+| 3 | 新建 `shared/api/errors.ts` 错误码映射（契约 16 个稳定业务错误码全覆盖 + 9 个导入行级/扩展错误码，共 25 条映射 + errorMessage 回退链：映射 → detail → fallback），替换 5 个组件硬编码文案（编码约定 §3.4） | `shared/api/errors.ts` + 5 个组件 |
 | 4 | ContactList canEdit 收紧为 ROLE-001/002（ROLE-003 只读；契约 updateOwnerContact 能力保留不动，前端入口裁剪） | `admin/owner/components/ContactList.vue` |
 | 5 | BindingPanel 增加"责任人变更时间线"（el-timeline，过滤 isPrimaryPayer 按生效时间升序，当前责任人高亮） | `admin/owner/components/BindingPanel.vue` |
 
@@ -309,7 +309,8 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 - 2026-08-14：加固编码入口：§4 权威来源与 §6 步骤开头显式引用 `docs/coding-conventions.md`、`docs/design-system.md`；coding-execution skill（.opencode/.claude）任务 spec 模板新增"编码约定与视觉基线"必填字段。
 - 2026-08-14：P003-M2-1 完成：Migration V4、identity 模块（登录/登出/Me/改密/重置/账号 CRUD 与启停、多角色并集授权）、前端登录页与账号管理页、TEST-IDN-001 9/9 与 server 全量 23/23 绿；登记 §12 发现 1/2（MP selectOne 不触发 InnerInterceptor 导致 RLS 空串强转崩溃、乐观锁插件缺失）与 §13 决策 5（csrf.spa() + includeInEntry）。
 - 2026-08-14：登记 §13 决策 6（种子管理员引导账号）：新增 Migration `V5__seed_internal_admin.sql`（seed-admin/Admin@2026 占位/ROLE-001，固定 UUID），M2-2 台账 Migration 编号顺延为 V6；修复创建账号响应 version 序列化 "null"（setVersion(0L)）；真实库验证登录/建号/列表闭环；MigrationTest 补种子断言并全量 23/23 绿。
-- 2026-08-16：P003-M2-2 完成——Migration V6（台账六表、community.address、binding.terminated_reason、FORCE RLS + 唯一/部分唯一索引）、property 14 个台账 API + identity 2 个只读业主账号 API、绑定切换/终止幂等（INV-003、假设 7/11）、ROLE-004 台账负向 403、前端 PAGE-ADM-002/003；PropertyLedgerIntegrationTest 6/6、MigrationTest 4/4、Modulith 结构验证与 `npm run verify` 全绿；登记 §12 发现 3 与 §13 决策 7（identity.api 命名空间暴露面）。
+- 2026-08-16：P003-M2-2 完成——Migration V6（台账六表、community.address、binding.terminated_reason、FORCE RLS + 唯一/部分唯一索引）、property 15 个台账 API + identity 2 个只读业主账号 API、绑定切换/终止幂等（INV-003、假设 7/11）、ROLE-004 台账负向 403、前端 PAGE-ADM-002/003；PropertyLedgerIntegrationTest 6/6、MigrationTest 4/4、Modulith 结构验证与 `npm run verify` 全绿；登记 §12 发现 3 与 §13 决策 7（identity.api 命名空间暴露面）。
 - 2026-08-16：M2-2 Review 登记的 5 个前端技术债务统一修复完成（见 §14 修复记录）：路由角色 Bug、树形维护、错误码映射、ROLE-003 只读裁剪、责任人变更时间线；`npm run verify` 全绿。
 - 2026-08-16：P003-M2-3 完成——Migration V7、importjob 模块 7 个契约操作、最小 Outbox/Worker 骨架（决策 2）、POI 流式解析与模板往返、MinIO 接入、导入向导页（PAGE-ADM-004）；ImportIntegrationTest 5/5、MigrationTest 4/4、Modulith 与 `npm run verify` 全绿；登记 §12 发现 4—10（Worker 无 HTTP 上下文/property.api 命名空间/claim 事务 + SKIP LOCKED/SAX 版本单元格/JSONB PGobject/handler 路由表/RLS 空串 GUC 四连根因）与 §13 决策 2。
 - 2026-08-17：M2-3 真实环境联调与遗留修复——用户报告"导入无反应"，定位并修复 5 个问题（登记 §12 发现 11—15）：数值单元格 NPE（DataFormatter）、模板房屋编号唯一性批注、http.ts 从未被引用（CSRF/throwOnError 静默）、MinIO 凭证缺省三处补齐 + 存储故障错误分类、application-local.yml 凭据错配；真实环境全链路验证通过（上传 202 → READY → confirm CONFIRMED → 台账核对）；§11 勾选 M2-3 完成、§14 补 M2-3 Review 结论、CHANGELOG 补 M2-3 交付记录。
+- 2026-08-17：与代码实际一致性核对后修正数字口径——§4 契约 tag 操作数 39 改 44（tag 统计口径 + M2 计划实现 39 个与 M2-2 额外落地 2 个只读的说明）；§11 M2-2 条目 property 台账 API 14 改 15（与 §6 步骤清单及代码一致）；§13 决策 7 补充 `identity/api` 实际暴露面（OwnerAccountQueryService/OwnerAccountWriteService/OwnerAccountBrief）；§14 修复记录 errors.ts 映射条数补全（16 契约码 + 9 扩展码 = 25 条）。

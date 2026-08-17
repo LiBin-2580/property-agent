@@ -51,7 +51,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * 台账应用服务（P003-M2-2：契约 tag community 的 14 个台账操作）。
+ * 台账应用服务（P003-M2-2：契约 tag community 的 15 个台账操作）。
  *
  * <p>事务与领域规则全部在本层（编码约定 §2.2）：责任人唯一（INV-003，切换同事务结束
  * 原责任人并保留历史）、房屋编号/楼栋名/编码/联系人手机号唯一预检 + 数据库约束兜底
