@@ -1,4 +1,5 @@
 # 任务级 Spec: P003-M2-2 前端技术债务修复（M2-2 Review 5 项）
+> 状态：已完成 | 2026-08-16
 
 ## 来源
 - ExecPlan：`docs/plans/active/P003-m2-identity-and-ledger.md` §14 M2-2 Review 结论（2026-08-16 登记 5 个前端技术债务，不阻塞 M2-3，本次统一处理）

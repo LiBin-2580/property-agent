@@ -1,4 +1,5 @@
 # 任务级 Spec: P003-M2-2 property 模块与基础台账
+> 状态：已完成 | 2026-08-16
 
 ## 来源
 - ExecPlan：`docs/plans/active/P003-m2-identity-and-ledger.md` §6 `P003-M2-2`

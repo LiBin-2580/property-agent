@@ -1,4 +1,5 @@
 # 任务级 Spec: P003-M2-1 identity 模块与内部账号认证
+> 状态：已完成 | 2026-08-14
 
 ## 来源
 - ExecPlan：`docs/plans/active/P003-m2-identity-and-ledger.md` §6 `P003-M2-1`
