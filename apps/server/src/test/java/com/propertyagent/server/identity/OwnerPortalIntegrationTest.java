@@ -311,6 +311,23 @@ class OwnerPortalIntegrationTest {
     }
 
     @Test
+    void repeatedOwnerLoginFailuresTriggerRateLimit() throws Exception {
+        // 专用手机号：不与其他用例共享失败窗口（failureWindow 是单例 bean 字段）
+        String lockedPhone = "13900000999";
+        // 连续 5 次错误密码 → 前 5 次均 401（统一失败文案）
+        for (int i = 0; i < 5; i++) {
+            assertEquals(401, ownerLogin(lockedPhone, "wrong-password").getResponse().getStatus());
+        }
+        // 第 6 次 → 429 RATE_LIMITED（限流期内即使密码正确也不放行）
+        MockHttpServletResponse sixth = ownerLogin(lockedPhone, OWNER_PASSWORD).getResponse();
+        assertEquals(429, sixth.getStatus());
+        JsonNode problem = objectMapper.readTree(sixth.getContentAsString());
+        assertEquals("urn:problem:rate_limited", problem.get("type").asText());
+        assertEquals("RATE_LIMITED", problem.get("code").asText());
+        assertEquals("登录尝试过于频繁，请稍后重试", problem.get("detail").asText());
+    }
+
+    @Test
     void ownerMeWithoutLoginReturns401() throws Exception {
         mockMvc.perform(get("/api/v1/auth/owner/me"))
                 .andExpect(status().isUnauthorized());

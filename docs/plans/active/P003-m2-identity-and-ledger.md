@@ -216,6 +216,7 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 - **发现 15（application-local.yml 写死错误 MinIO 凭据，IDE 启动即 500，2026-08-17）**：IDE（IntelliJ，`-Dspring.profiles.active=local`）启动时 `application-local.yml` 的 `app.object-storage.access-key: root / secret-key: root123` 覆盖主配置默认值，与 MinIO 容器实际 root 凭证（`MINIO_ROOT_USER/PASSWORD` 默认 minioadmin/minioadmin）不符 → bucketExists 认证失败 → 上传 500（发现 14 改造的 INTERNAL_ERROR 分支精确命中）→ 前端"系统繁忙，请稍后重试"。根因：local 文件注释假设"compose 默认 root/root123"与 compose 实际默认不一致（`.env` 无覆盖时取 compose 默认 minioadmin）。修复：local 文件改 minioadmin/minioadmin 并更正注释；验证：local profile 起 8082 实例 → 登录 200 → 上传 202（修复前同环境 500）→ Worker 正常校验（INVALID 因数据与台账存量重复，契约预期）。提醒：IDE 启动的开发者需重启应用（或 IDE 热更新配置）后生效。
 - **发现 16（P003 §4 与 §6 M2-4 步骤 2 口径矛盾 + OwnerUnitQueryService 接口下沉，2026-08-17）**：两点。① §4 第 83 行原口径"`ownerLogout/ownerMe/downloadFile` 3 个端点随后续里程碑落地"与 §6 M2-4 步骤 2"`ownerMe` 等查询仅返回绑定房屋"矛盾；按 §6 执行，`ownerMe`/`ownerLogout` 在 M2-4 实现，`downloadFile`（files tag，工单附件）留后续里程碑，§4 已同步修订。② 任务 spec 假设 3 原案 `OwnerUnitQueryService` 放 `property/api/`，实现后 `ModulithStructureTest` 报 identity ↔ property 循环依赖（property 已依赖 `identity/api/OwnerAccountQueryService`，identity 再依赖 `property/api` 成环）。修复：依赖倒置——接口下沉至 `identity/api/OwnerUnitQueryService.java`（消费者定义契约，Javadoc 注明由 property 实现），实现仍在 `property/application/OwnerUnitQueryServiceImpl.java`（implements identity.api 接口，与 property→identity 既有方向一致）；模块依赖恢复单向，Modulith 验证通过，契约与行为不变。
 - **发现 17（P002-M1-6 Mock 网关测试 WinError 10053 偶发，2026-08-17）**：`agent-runtime/tests/test_model_gateway_http_connectivity.py` 在 `npm run verify` 全量链路下偶发失败（约 30% 复现率，单独跑亦偶发）：`test_real_http_connectivity_rejects_bad_key` 预期 401，实际 `WinError 10053`（连接被软件中止）。根因：mock handler 在 401/404 分支未读完请求体即关闭连接，Windows 下客户端写 body 时收到 RST。修复：响应前先读 body + 显式 `Connection: close`（`_close_after` 助手），修复后连跑 6 次 + 全量 23 passed 稳定。非生产代码，不影响契约与行为。
+- **发现 18（登录 429 限流落地，2026-08-17）**：契约 `internalLogin`/`ownerLogin` 均声明 429 响应（`RATE_LIMITED`），M2-1/M2-4 实现仅记录失败窗口日志不返回 429（登记为观察）。本次落地：两个登录 Service 密码校验前检查 `failureWindow`（10 分钟滑动窗口）≥5 次即抛 `BusinessException("RATE_LIMITED", 429, "登录尝试过于频繁，请稍后重试")`，限流期内不再记录失败（窗口自然滑动过期恢复）；`IdentityIntegrationTest`/`OwnerPortalIntegrationTest` 各补 1 个用例（连续 5 次 401 → 第 6 次 429，code/type/detail 精确断言，用独立 username/phone 避免污染其他用例窗口）。观察关闭。
 
 ## 13. 决策日志
 
@@ -321,9 +322,10 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 
 #### 遗留注意
 
-- ownerLogin 未实现 429 限流返回（与 M2-1 internalLogin 保持一致，登记为观察，后续里程碑统一处理）
-- updateOwnerAccount 无乐观锁（契约无 version 字段，最后写入获胜风险已评估，登记为观察）
-- 业主端账单/消息/报修占位卡片接线在后续里程碑；M2-5 跨 Tenant 负向测试收口未在本步骤实现（按边界）
+- ~~ownerLogin 未实现 429 限流返回（与 M2-1 internalLogin 保持一致，登记为观察）~~ **已解决（2026-08-17，发现 18）**：internal/owner 两个登录入口均落地 429 `RATE_LIMITED`（10 分钟窗口 ≥5 次失败），契约-实现对齐，测试补齐。
+- **updateOwnerAccount 无乐观锁**（契约无 version 字段，最后写入获胜风险已评估）：两个管理员并发改同一业主手机号时后提交者静默覆盖前提交者；V1 单小区 3—8 人物业团队并发概率极低，接受此风险，登记为观察（如需加固需契约加 version，走 P003 §8 变更传播）。
+- **业主端账单/消息/报修占位卡片**：接线在后续里程碑（M5 报修/M6 账单），非本次范围。
+- **跨 Tenant 负向测试收口**：归 P003-M2-5（`TEST-SEC-001~003`），非本次范围。
 
 ## 15. 修订记录
 
@@ -340,3 +342,4 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 - 2026-08-17：M2-3 真实环境联调与遗留修复——用户报告"导入无反应"，定位并修复 5 个问题（登记 §12 发现 11—15）：数值单元格 NPE（DataFormatter）、模板房屋编号唯一性批注、http.ts 从未被引用（CSRF/throwOnError 静默）、MinIO 凭证缺省三处补齐 + 存储故障错误分类、application-local.yml 凭据错配；真实环境全链路验证通过（上传 202 → READY → confirm CONFIRMED → 台账核对）；§11 勾选 M2-3 完成、§14 补 M2-3 Review 结论、CHANGELOG 补 M2-3 交付记录。
 - 2026-08-17：与代码实际一致性核对后修正数字口径——§4 契约 tag 操作数 39 改 44（tag 统计口径 + M2 计划实现 39 个与 M2-2 额外落地 2 个只读的说明）；§11 M2-2 条目 property 台账 API 14 改 15（与 §6 步骤清单及代码一致）；§13 决策 7 补充 `identity/api` 实际暴露面（OwnerAccountQueryService/OwnerAccountWriteService/OwnerAccountBrief）；§14 修复记录 errors.ts 映射条数补全（16 契约码 + 9 扩展码 = 25 条）。
 - 2026-08-17：修订 §4，`ownerMe`/`ownerLogout` 归 M2-4、`downloadFile` 留后续里程碑（原口径"3 个端点随后续里程碑落地"与 §6 M2-4 步骤 2 矛盾，见 §12 发现 16）；P003-M2-4 完成（§11 勾选、§12 发现 16/17、§14 补 M2-4 Review 结论）；附带修复 P002-M1-6 Mock 网关测试 Windows 偶发连接中止。
+- 2026-08-17：登录 429 限流落地（发现 18）：`internalLogin`/`ownerLogin` 连续失败 ≥5 次（10 分钟窗口）后返回 429 `RATE_LIMITED`，与契约声明的 429 响应对齐；两个集成测试各补 1 用例，`npm run verify` 全绿。

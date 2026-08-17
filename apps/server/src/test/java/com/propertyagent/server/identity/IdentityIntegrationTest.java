@@ -158,6 +158,23 @@ class IdentityIntegrationTest {
         }
     }
 
+    @Test
+    void repeatedLoginFailuresTriggerRateLimit() throws Exception {
+        // 专用账号名：不与其他用例共享失败窗口（failureWindow 是单例 bean 字段）
+        String lockedUser = "rate-limit-victim";
+        // 连续 5 次错误密码 → 前 5 次均 401（统一失败文案）
+        for (int i = 0; i < 5; i++) {
+            assertEquals(401, login(lockedUser, "wrong-password").getResponse().getStatus());
+        }
+        // 第 6 次 → 429 RATE_LIMITED（限流期内即使密码正确也不放行）
+        MockHttpServletResponse sixth = login(lockedUser, "whatever").getResponse();
+        assertEquals(429, sixth.getStatus());
+        JsonNode problem = objectMapper.readTree(sixth.getContentAsString());
+        assertEquals("urn:problem:rate_limited", problem.get("type").asText());
+        assertEquals("RATE_LIMITED", problem.get("code").asText());
+        assertEquals("登录尝试过于频繁，请稍后重试", problem.get("detail").asText());
+    }
+
     // ---------- 多角色并集授权（AC-002） ----------
 
     @Test

@@ -100,6 +100,12 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
     @Transactional
     public OwnerMeResponse login(OwnerLoginRequest request, HttpServletRequest servletRequest) {
         injectSeedContext();
+        if (isRateLimited(request.phone())) {
+            // 10 分钟窗口内连续失败 ≥5 次进入限流（契约 429 RATE_LIMITED）；
+            // 限流期间不再记录失败（窗口自然滑动过期后恢复）
+            throw new BusinessException("RATE_LIMITED", HttpStatus.TOO_MANY_REQUESTS,
+                    "登录尝试过于频繁，请稍后重试");
+        }
         OwnerAccount account = accountRepository.findByPhone(seedTenantId, request.phone())
                 .orElse(null);
         boolean valid = account != null
@@ -380,6 +386,20 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
     private static String maskPhone(String phone) {
         return phone != null && phone.length() == 11
                 ? phone.replaceAll("(\\d{3})\\d{4}(\\d{4})", "$1****$2") : phone;
+    }
+
+    /** 限流判定：10 分钟窗口内连续失败 ≥5 次（滑动窗口，契约 429 RATE_LIMITED）。 */
+    private boolean isRateLimited(String phone) {
+        Instant now = Instant.now();
+        Deque<Instant> window = failureWindow.get(phone);
+        if (window == null) {
+            return false;
+        }
+        while (!window.isEmpty()
+                && window.peekFirst().isBefore(now.minusSeconds(FAILURE_WINDOW_SECONDS))) {
+            window.removeFirst();
+        }
+        return window.size() >= FAILURE_THRESHOLD;
     }
 
     private void recordFailure(String phone) {
