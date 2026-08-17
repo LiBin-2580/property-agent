@@ -185,7 +185,7 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 - [x] 2026-08-14：P003-M2-1 完成——Migration V4（internal_account + role_assignment + RLS）、11 个认证/账号 API、真登录页（PAGE-AUTH-001）、账号管理页（PAGE-ADM-001）；TEST-IDN-001 9/9、server 全量 23/23 绿，前端 typecheck/lint/test/build 绿。
 - [x] 2026-08-16：P003-M2-2 完成——Migration V6（台账六表 + community.address + binding.terminated_reason，FORCE RLS + 唯一/部分唯一索引）、property 模块 15 个台账 API + identity 2 个只读业主账号 API（listOwnerAccounts/getOwnerAccount）、绑定唯一责任人切换与终止幂等（INV-003）、ROLE-004 台账负向 403、前端 PAGE-ADM-002/003（小区台账 + 业主联系人/绑定页）；PropertyLedgerIntegrationTest 6/6、Modulith 结构验证、server 全量测试与 `npm run verify` 全绿；登记 §12 发现 3（Modulith 命名空间）与 §13 决策 7（identity.api 暴露面）。
 - [x] 2026-08-16：P003-M2-3 完成——Migration V7（import_batch + import_error + idempotency_record，FORCE RLS + 幂等键唯一约束）、7 个契约操作（模板下载/上传/校验状态/错误分页/错误报告下载/确认/批次详情，上传 202 + Worker 异步校验）、最小 Outbox/Worker 骨架（workflow_task + SKIP LOCKED 租约 + at-least-once + TaskHandler 路由）、POI 流式 SAX 解析与模板往返、MinIO 对象存储接入、幂等键三态、前端导入向导页（PAGE-ADM-004）；ImportIntegrationTest 5/5、MigrationTest 4/4、Modulith 与 `npm run verify` 全绿；登记 §12 发现 4—10。2026-08-17 完成真实环境联调与遗留修复（发现 11—15：数值单元格 NPE、模板唯一性批注、http.ts 从未引用、MinIO 凭证缺省、local profile 凭据错配），全链路端到端验证通过；§14 补 M2-3 Review 结论。
-- [x] 2026-08-17：P003-M2-4 完成——业主账号全生命周期（create/update/disable/enable/reset）、业主登录体系（ownerLogin/ownerLogout/ownerMe，BR-007 收口：/auth/internal/** ROLE-001~004、/auth/owner/** ROLE-005、/owner-accounts 写端点按契约 x-roles 门禁）、ownerMe 仅返回本人绑定房屋（BR-002，身份域消费 property 绑定数据）；前端 PAGE-AUTH-002 业主登录页、PAGE-OWN-001 房屋摘要骨架、ownerAuth store 与双身份会话互斥路由守卫；OwnerPortalIntegrationTest 15/15（TEST-SEC-005：绑定范围/存在性不泄露/会话撤销/BR-007 负向/CSRF 精确断言/并发幂等）、Modulith 结构验证与 `npm run verify` 全绿；ownerMe/ownerLogout 在 M2-4 落地（修订 §4 口径，见 §12 发现 16）；登记 §12 发现 16（OwnerUnitQueryService 接口下沉破环，偏离假设 3）与 17（P002-M1-6 Mock 网关测试 WinError 10053 偶发，修复后稳定）。
+- [x] 2026-08-17：P003-M2-4 完成——业主账号全生命周期（create/update/disable/enable/reset）、业主登录体系（ownerLogin/ownerLogout/ownerMe，BR-007 收口：/auth/internal/** ROLE-001~004、/auth/owner/** ROLE-005、/owner-accounts 写端点按契约 x-roles 门禁）、ownerMe 仅返回本人绑定房屋（BR-002，身份域消费 property 绑定数据）；前端 PAGE-AUTH-002 业主登录页、PAGE-OWN-001 房屋摘要骨架、ownerAuth store 与双身份会话互斥路由守卫；OwnerPortalIntegrationTest 16/16（TEST-SEC-005：绑定范围/存在性不泄露/会话撤销/BR-007 负向/CSRF 精确断言/并发幂等/429 限流）、IdentityIntegrationTest 10/10、server 全量 50/50、Modulith 结构验证与 `npm run verify` 全绿；ownerMe/ownerLogout 在 M2-4 落地（修订 §4 口径，见 §12 发现 16）；登记 §12 发现 16（OwnerUnitQueryService 接口下沉破环，偏离假设 3）、17（P002-M1-6 Mock 网关测试 WinError 10053 偶发，修复后稳定）与 18（登录 429 限流落地，假设 8 观察关闭）。
 - [ ] P003-M2-5：安全与隔离测试收口。
 - [ ] P003-M2-6：M2 人工验收与文档传播。
 
@@ -305,15 +305,15 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 
 ### M2-4 Review 结论（2026-08-17）
 
-**总体评估：M2-4 已完成，后端实现完整、安全收口到位，前端双身份互斥与路由守卫正确，集成测试 15/15 与 `npm run verify` 全绿。**
+**总体评估：M2-4 已完成，后端实现完整、安全收口到位，前端双身份互斥与路由守卫正确，集成测试 16/16 与 `npm run verify` 全绿。**
 
 #### 后端实现 ✅ 完整
 
-- 业主认证三端点（ownerLogin/ownerLogout/ownerMe）：OwnerAccountPrincipal（getName=手机号、恒 ROLE-005）+ TenantContext 可信上下文 + 事务内种子上下文注入；登录失败统一 401"手机号或密码错误"（不泄露存在性）+ failureWindow 连续异常安全审计（与 internalLogin 一致，无 429 返回，登记为观察）
+- 业主认证三端点（ownerLogin/ownerLogout/ownerMe）：OwnerAccountPrincipal（getName=手机号、恒 ROLE-005）+ TenantContext 可信上下文 + 事务内种子上下文注入；登录失败统一 401"手机号或密码错误"（不泄露存在性）+ failureWindow 连续异常安全审计；429 限流已落地（10 分钟窗口 ≥5 次失败返回 429 RATE_LIMITED，与 internalLogin 一致，见发现 18）
 - 业主账号全生命周期 5 端点：create（contactId 同 Tenant 校验 404、手机号唯一 409、setVersion(0L)）/update（改手机号撤销旧号全部会话）/disable/enable（幂等 204）/reset-password（撤销全部会话）；密码 Argon2id、结构化安全审计
 - BR-007 收口（SecurityConfig）：`/auth/internal/**` ROLE-001~004、`/auth/owner/logout|me` ROLE-005、owner-accounts 写端点按契约 x-roles；CSRF 精确语义（login 豁免、logout 受检、GET 不受检）由集成测试锁定
 - 模块边界：OwnerUnitQueryService 接口下沉 identity/api（依赖倒置破环，发现 16），实现留 property 模块；Modulith 验证通过
-- 测试：OwnerPortalIntegrationTest 15/15（BR-002 绑定范围 + Tenant B 隔离、存在性不泄露三合一、disable 撤销会话、BR-007 正负向、CSRF 三断言、并发 disable 幂等）、server 全量 49/49、`npm run verify` 全绿
+- 测试：OwnerPortalIntegrationTest 16/16（BR-002 绑定范围 + Tenant B 隔离、存在性不泄露三合一、disable 撤销会话、BR-007 正负向、CSRF 三断言、并发 disable 幂等、429 限流）、IdentityIntegrationTest 10/10、server 全量 50/50、`npm run verify` 全绿
 
 #### 前端实现 ✅ 完整
 
