@@ -9,6 +9,7 @@ import com.propertyagent.server.property.api.PropertyLedgerBriefs;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
 import org.apache.poi.openxml4j.opc.OPCPackage;
+import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.xssf.eventusermodel.ReadOnlySharedStringsTable;
 import org.apache.poi.xssf.eventusermodel.XSSFReader;
 import org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler;
@@ -27,6 +28,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -311,9 +313,11 @@ public class ImportValidationService {
             InputStream sheetStream = firstSheet(reader);
             try (sheetStream) {
                 // formulasNotResults=true：公式单元格按公式文本处理（模板为纯值填写，
-                // 公式文本会被字段校验判非法；null evaluator 避免 NPE）
+                // 公式文本会被字段校验判非法）；DataFormatter(Locale.ROOT) 必须显式传入：
+                // 数值单元格（如面积 89.5）经 formatRawCellContents 格式化，
+                // null 会触发 NPE（P003-M2-3 发现 11：真实数值单元格复现）
                 XSSFSheetXMLHandler handler = new XSSFSheetXMLHandler(styles, strings, contents,
-                        null, true);
+                        new DataFormatter(Locale.ROOT), true);
                 XMLReader parser = org.apache.poi.util.XMLHelper.newXMLReader();
                 parser.setContentHandler(handler);
                 parser.parse(new InputSource(sheetStream));

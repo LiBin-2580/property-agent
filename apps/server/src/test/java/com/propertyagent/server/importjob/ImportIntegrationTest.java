@@ -593,7 +593,13 @@ class ImportIntegrationTest {
                 row.createCell(0).setCellValue(d.buildingName());
                 row.createCell(1).setCellValue(d.buildingCode());
                 row.createCell(2).setCellValue(d.unitNo());
-                row.createCell(3).setCellValue(d.area());
+                // 面积：数字写数值单元格（真实用户输入，覆盖 DataFormatter 路径，
+                // P003-M2-3 发现 11）；非数字文本（如 "x"）保持文本单元格
+                try {
+                    row.createCell(3).setCellValue(Double.parseDouble(d.area()));
+                } catch (NumberFormatException ex) {
+                    row.createCell(3).setCellValue(d.area());
+                }
                 row.createCell(4).setCellValue(d.remark());
                 row.createCell(5).setCellValue(d.contactName());
                 row.createCell(6).setCellValue(d.phone());

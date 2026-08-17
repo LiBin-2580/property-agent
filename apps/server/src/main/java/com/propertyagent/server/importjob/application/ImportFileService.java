@@ -180,6 +180,16 @@ public class ImportFileService {
             // 模板版本单元格（表头区外，解析时读取）
             header.createCell(TEMPLATE_HEADERS.length).setCellValue(TEMPLATE_VERSION);
 
+            // 房屋编号唯一性说明（批注不参与解析）：小区内唯一，跨楼栋也不能重复
+            //（P003-M2-3 发现 12：真实用户按楼栋习惯重复编号导致整批 DUPLICATE_UNIT）
+            org.apache.poi.ss.usermodel.Drawing<?> drawing = sheet.createDrawingPatriarch();
+            org.apache.poi.ss.usermodel.Comment note = drawing.createCellComment(
+                    new org.apache.poi.xssf.usermodel.XSSFClientAnchor(0, 0, 0, 0, 2, 0, 4, 3));
+            note.setString(new org.apache.poi.xssf.usermodel.XSSFRichTextString(
+                    "房屋编号在小区内必须唯一（不同楼栋也不能重复），建议形如 1-101、2-101"));
+            note.setAuthor("物业 Agent");
+            header.getCell(2).setCellComment(note);
+
             wb.write(out);
             return out.toByteArray();
         }

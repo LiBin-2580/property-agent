@@ -36,6 +36,9 @@ $env:SERVICE_AUTH_KEY_ACTIVE = "dev-placeholder-key"
 $env:SERVICE_AUTH_KEY_PREVIOUS = ""
 $env:SERVER_PORT = "8080"
 $env:AGENT_RUNTIME_PORT = "8081"
+# MinIO 默认凭证与 infra/compose 的 MINIO_ROOT_USER/PASSWORD 一致（本地占位）
+$env:MINIO_ACCESS_KEY = "minioadmin"
+$env:MINIO_SECRET_KEY = "minioadmin"
 
 # 加载 .env（若存在）覆盖默认值
 $envFile = Join-Path $Root ".env"

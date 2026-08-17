@@ -73,8 +73,9 @@ public class ImportApplicationService {
         try (InputStream in = file.getInputStream()) {
             objectKey = importFileService.storeOriginal(ctx.tenantId(), file.getOriginalFilename(), in);
         } catch (IOException ex) {
-            throw new BusinessException("INVALID_FILE", HttpStatus.BAD_REQUEST,
-                    "读取上传文件失败：" + ex.getMessage());
+            // 对象存储故障是服务端问题，不是文件问题（INVALID_FILE 仅限文件格式/大小，契约 400）
+            throw new BusinessException("INTERNAL_ERROR", HttpStatus.INTERNAL_SERVER_ERROR,
+                    "对象存储服务暂不可用，请稍后重试");
         }
 
         ImportBatch batch = new ImportBatch();
