@@ -15,7 +15,7 @@ spring:
     user: migration_role
     password: mig_placeholder_2026
 
-# 本地 MinIO 占位凭据（与 infra/docker-compose.yml 默认 MINIO_ROOT_USER/PASSWORD 一致，
+# 本地 MinIO 占位凭据（与 infra/compose/docker-compose.yml 默认 MINIO_ROOT_USER/PASSWORD 一致，
 # P003-M2-3 发现 15：旧值 root/root123 与 compose 实际 minioadmin/minioadmin 不符，
 # 导致 local profile（IDE 启动）下 bucketExists 认证失败、上传 500；部署环境走环境变量覆盖）
 app:
