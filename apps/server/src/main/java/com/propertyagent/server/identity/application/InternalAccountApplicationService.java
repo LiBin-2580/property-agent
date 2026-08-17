@@ -91,6 +91,12 @@ public class InternalAccountApplicationService {
     @Transactional
     public InternalMeResponse login(InternalLoginRequest request, HttpServletRequest servletRequest) {
         injectSeedContext();
+        if (isRateLimited(request.username())) {
+            // 10 分钟窗口内连续失败 ≥5 次进入限流（契约 429 RATE_LIMITED）；
+            // 限流期间不再记录失败（窗口自然滑动过期后恢复）
+            throw new BusinessException("RATE_LIMITED", HttpStatus.TOO_MANY_REQUESTS,
+                    "登录尝试过于频繁，请稍后重试");
+        }
         InternalAccount account = accountRepository.findByUsername(seedTenantId, request.username())
                 .orElse(null);
         boolean valid = account != null
@@ -338,8 +344,21 @@ public class InternalAccountApplicationService {
         return names.isEmpty() ? null : names.get(0);
     }
 
-    private void recordFailure(String username) {
+    /** 限流判定：10 分钟窗口内连续失败 ≥5 次（滑动窗口，契约 429 RATE_LIMITED）。 */
+    private boolean isRateLimited(String username) {
         Instant now = Instant.now();
+        Deque<Instant> window = failureWindow.get(username);
+        if (window == null) {
+            return false;
+        }
+        while (!window.isEmpty()
+                && window.peekFirst().isBefore(now.minusSeconds(FAILURE_WINDOW_SECONDS))) {
+            window.removeFirst();
+        }
+        return window.size() >= FAILURE_THRESHOLD;
+    }
+
+    private void recordFailure(String username) {        Instant now = Instant.now();
         Deque<Instant> window = failureWindow.computeIfAbsent(username, k -> new ArrayDeque<>());
         window.addLast(now);
         while (!window.isEmpty()

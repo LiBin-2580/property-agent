@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { useOwnerAuthStore } from '@/stores/ownerAuth'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -14,6 +15,11 @@ const routes: RouteRecordRaw[] = [
     path: '/login',
     name: 'login',
     component: () => import('@/views/login/LoginPlaceholder.vue'),
+  },
+  {
+    path: '/owner/login',
+    name: 'owner-login',
+    component: () => import('@/views/login/OwnerLoginPage.vue'),
   },
   {
     path: '/forbidden',
@@ -74,6 +80,7 @@ const routes: RouteRecordRaw[] = [
         path: '',
         name: 'owner-home',
         component: () => import('@/owner/OwnerHome.vue'),
+        meta: { roles: ['ROLE-005'] },
       },
     ],
   },
@@ -93,16 +100,39 @@ const router = createRouter({
 })
 
 /**
- * 路由守卫（FLOW-001）：以 /auth/internal/me 为登录态唯一来源
- * （SESSION 是 HttpOnly Cookie，前端 JS 读不到，禁止用 cookie 判断）。
+ * 路由守卫（FLOW-001）：内部账号分区以 /auth/internal/me、业主分区以 /auth/owner/me
+ * 为登录态唯一来源（SESSION 是 HttpOnly Cookie，前端 JS 读不到，禁止用 cookie 判断）；
+ * 双身份共用 SESSION Cookie 互斥（假设 9）：已登录访问错误分区登录页 → 跳本分区首页，
+ * 不做隐式切换。
  */
 router.beforeEach(async (to) => {
   const auth = useAuthStore()
+  const ownerAuth = useOwnerAuthStore()
 
+  // ---- 业主分区 ----
+  if (to.name === 'owner-login') {
+    if (ownerAuth.status === 'idle' ? await ownerAuth.fetchMe() : ownerAuth.user) {
+      return { name: 'owner-home' }
+    }
+    if (auth.status === 'idle' ? await auth.fetchMe() : auth.user) {
+      return auth.user?.roles.includes('ROLE-004') ? { name: 'repair-home' } : { name: 'admin-home' }
+    }
+    return true
+  }
+  if (to.path.startsWith('/owner')) {
+    if (ownerAuth.status === 'idle' ? await ownerAuth.fetchMe() : ownerAuth.user) {
+      return true
+    }
+    return { name: 'owner-login', query: { redirect: to.fullPath } }
+  }
+
+  // ---- 内部账号分区 ----
   if (to.name === 'login') {
-    // 已登录访问登录页：按角色进入对应首页
-    if (auth.user) {
-      return auth.user.roles.includes('ROLE-004') ? { name: 'repair-home' } : { name: 'admin-home' }
+    if (auth.status === 'idle' ? await auth.fetchMe() : auth.user) {
+      return auth.user?.roles.includes('ROLE-004') ? { name: 'repair-home' } : { name: 'admin-home' }
+    }
+    if (ownerAuth.status === 'idle' ? await ownerAuth.fetchMe() : ownerAuth.user) {
+      return { name: 'owner-home' }
     }
     return true
   }
