@@ -15,6 +15,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -47,7 +48,7 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(6, result.migrationsExecuted, "V1~V6 全部执行");
+        assertEquals(7, result.migrationsExecuted, "V1~V7 全部执行");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()
@@ -74,6 +75,10 @@ class MigrationTest {
             assertTableExists(st, "property_unit");
             assertTableExists(st, "owner_contact_unit");
             assertTableExists(st, "property_owner_binding");
+            assertTableExists(st, "import_batch");
+            assertTableExists(st, "import_error");
+            assertTableExists(st, "workflow_task");
+            assertTableExists(st, "idempotency_record");
 
             try (ResultSet rs = st.executeQuery(
                     "SELECT count(*) FROM pg_roles WHERE rolname IN "
@@ -92,6 +97,20 @@ class MigrationTest {
             assertRlsForced(st, "property_unit");
             assertRlsForced(st, "owner_contact_unit");
             assertRlsForced(st, "property_owner_binding");
+            // V7：import_error/import_batch/idempotency_record 强制 RLS；workflow_task 为
+            // 基础设施表不启用 RLS（P003-M2-3 发现 4：Worker 跨租户领取）
+            assertRlsForced(st, "import_batch");
+            assertRlsForced(st, "import_error");
+            assertRlsForced(st, "idempotency_record");
+
+            // workflow_task 明确不启用 RLS（负向断言：允许 Worker 跨租户领取）
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT relrowsecurity, relforcerowsecurity FROM pg_class "
+                            + "WHERE relname = 'workflow_task'")) {
+                assertTrue(rs.next(), "workflow_task 必须存在");
+                assertFalse(rs.getBoolean(1), "workflow_task 必须不启用 RLS");
+                assertFalse(rs.getBoolean(2), "workflow_task 必须不 FORCE RLS");
+            }
 
             try (ResultSet rs = st.executeQuery(
                     "SELECT username FROM internal_account WHERE username = 'seed-admin'")) {
@@ -107,6 +126,20 @@ class MigrationTest {
             assertUniqueIndex(st, "uq_owner_account_phone_tenant");
             assertUniqueIndex(st, "uq_contact_unit");
             assertPartialUniqueIndex(st, "uq_binding_primary_payer");
+
+            // TEST-MIG-003（V7）：幂等记录复合主键 (tenant_id, key)
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT count(*) FROM pg_constraint WHERE conname = 'idempotency_record_pkey'"
+                            + " AND contype = 'p'")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.getInt(1), "idempotency_record 复合主键必须存在");
+            }
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
+                            + "WHERE c.relname = 'idempotency_record_pkey'")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.getInt(1));
+            }
         }
     }
 
@@ -136,6 +169,14 @@ class MigrationTest {
             try (ResultSet rs = st.executeQuery("SELECT count(*) FROM role_assignment")) {
                 assertTrue(rs.next());
                 assertEquals(0, rs.getInt(1), "未设置上下文时 role_assignment 必须 0 行");
+            }
+            try (ResultSet rs = st.executeQuery("SELECT count(*) FROM import_batch")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1), "未设置上下文时 import_batch 必须 0 行");
+            }
+            try (ResultSet rs = st.executeQuery("SELECT count(*) FROM idempotency_record")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1), "未设置上下文时 idempotency_record 必须 0 行");
             }
             conn.commit();
 

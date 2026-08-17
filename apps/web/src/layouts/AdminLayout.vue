@@ -6,6 +6,7 @@ const auth = useAuthStore()
 const showAccounts = auth.hasAnyRole(['ROLE-001'])
 const showCommunity = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
 const showOwnerContacts = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003'])
+const showImports = auth.hasAnyRole(['ROLE-001'])
 </script>
 
 <template>
@@ -17,6 +18,7 @@ const showOwnerContacts = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003'])
         <el-menu-item v-if="showAccounts" index="/admin/accounts">账号管理</el-menu-item>
         <el-menu-item v-if="showCommunity" index="/admin/community">小区台账</el-menu-item>
         <el-menu-item v-if="showOwnerContacts" index="/admin/owner-contacts">业主联系人</el-menu-item>
+        <el-menu-item v-if="showImports" index="/admin/imports">台账导入</el-menu-item>
       </el-menu>
     </el-aside>
     <el-container>

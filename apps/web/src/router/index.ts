@@ -47,6 +47,12 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/admin/owner/OwnerContactPage.vue'),
         meta: { roles: ['ROLE-001', 'ROLE-002', 'ROLE-003'] },
       },
+      {
+        path: 'imports',
+        name: 'admin-imports',
+        component: () => import('@/admin/imports/ImportWizardPage.vue'),
+        meta: { roles: ['ROLE-001'] },
+      },
     ],
   },
   {

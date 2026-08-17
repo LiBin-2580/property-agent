@@ -184,7 +184,7 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 - [x] 2026-08-13：创建本 ExecPlan（P003-M2），完成编码就绪检查（无未解决 Blocking）；创建分支 `feat/m2-identity-and-ledger`；项目负责人批准整体计划与 §13 三项决策（POI + MinIO SDK、最小 Outbox/Worker 骨架提前、AC-028/TEST-SEC 阶段口径）。
 - [x] 2026-08-14：P003-M2-1 完成——Migration V4（internal_account + role_assignment + RLS）、11 个认证/账号 API、真登录页（PAGE-AUTH-001）、账号管理页（PAGE-ADM-001）；TEST-IDN-001 9/9、server 全量 23/23 绿，前端 typecheck/lint/test/build 绿。
 - [x] 2026-08-16：P003-M2-2 完成——Migration V6（台账六表 + community.address + binding.terminated_reason，FORCE RLS + 唯一/部分唯一索引）、property 模块 14 个台账 API + identity 2 个只读业主账号 API（listOwnerAccounts/getOwnerAccount）、绑定唯一责任人切换与终止幂等（INV-003）、ROLE-004 台账负向 403、前端 PAGE-ADM-002/003（小区台账 + 业主联系人/绑定页）；PropertyLedgerIntegrationTest 6/6、Modulith 结构验证、server 全量测试与 `npm run verify` 全绿；登记 §12 发现 3（Modulith 命名空间）与 §13 决策 7（identity.api 暴露面）。
-- [ ] P003-M2-3：importjob 模块与 Excel 导入。
+- [x] 2026-08-16：P003-M2-3 完成——Migration V7（import_batch + import_error + idempotency_record，FORCE RLS + 幂等键唯一约束）、7 个契约操作（模板下载/上传/校验状态/错误分页/错误报告下载/确认/批次详情，上传 202 + Worker 异步校验）、最小 Outbox/Worker 骨架（workflow_task + SKIP LOCKED 租约 + at-least-once + TaskHandler 路由）、POI 流式 SAX 解析与模板往返、MinIO 对象存储接入、幂等键三态、前端导入向导页（PAGE-ADM-004）；ImportIntegrationTest 5/5、MigrationTest 4/4、Modulith 与 `npm run verify` 全绿；登记 §12 发现 4—10。2026-08-17 完成真实环境联调与遗留修复（发现 11—15：数值单元格 NPE、模板唯一性批注、http.ts 从未引用、MinIO 凭证缺省、local profile 凭据错配），全链路端到端验证通过；§14 补 M2-3 Review 结论。
 - [ ] P003-M2-4：业主账号与业主端入口。
 - [ ] P003-M2-5：安全与隔离测试收口。
 - [ ] P003-M2-6：M2 人工验收与文档传播。
@@ -196,6 +196,24 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 - **发现 1（RLS 注入缺失根因，2026-08-14）**：MyBatis-Plus 3.5.6 `BaseMapper.selectOne(wrapper)` default 方法路径**不触发** `MybatisPlusInterceptor`（`InnerInterceptor.beforeQuery` 仅被 `selectList` 等 `executeForMany` 路径调用，诊断栈证：`MybatisMapperMethod.executeForMany` → `DefaultSqlSession.selectList` → `Plugin.invoke`）。登录事务内 `set_config('app.tenant_id', ..., true)`（事务局部）结束后，PostgreSQL 自定义 GUC 回退为**空串 `''` 而非 NULL**（实验：登录前 `current_setting(..., true)`=`[null]`，登录后=`[]`）；HikariCP 复用该连接处理后续请求，若查询未走 TSI 注入（如 `findByUsername` 用 `selectOne`），RLS policy `tenant_id = current_setting('app.tenant_id', true)::uuid` 对空串强转抛 `invalid input syntax for type uuid: ""`（实验复现与 createAccount 完全一致）。修复：仓库查询改 `selectList(...).last("LIMIT 1") + stream().findFirst()` 触发 TSI 注入；全部主代码查询禁用 `selectOne`（grep 校验清零）。另注：pgjdbc 42.7.11 `setObject(UUID)` 正确走 `setUuid` 私有路径（javap 验证），`setString` 绑定 uuid 列抛 `operator does not exist`，已排除该方向。
 - **发现 2（乐观锁插件缺失，2026-08-14）**：`internal_account.version` 带 `@Version`（乐观锁），未注册 `OptimisticLockerInnerInterceptor` 时 `updateById` 抛 `BindingException: Parameter 'MP_OPTLOCK_VERSION_ORIGINAL' not found`。修复：`MybatisPlusConfig` 注册该插件（bean 顺序 tenantSqlInterceptor 在前）。
 - **发现 3（Modulith 跨模块访问需显式命名空间，2026-08-16）**：property 模块经 Application Service 互调 identity（P003 §6 M2-2 步骤 2 第 2 条、coding-conventions §2.1"只经 Application Service 互调"），Spring Modulith 2.1 `verify()` 报 `Module 'property' depends on non-exposed type`：2.x 已移除 1.x 的 `api`/`spi`/`public` 包名推断，跨模块类型必须显式 `@NamedInterface` 标注（`identity/api/package-info.java` 标 `@NamedInterface("api")`）。修复：新增 `identity/api/` 命名空间（`OwnerAccountQueryService` 接口 + `OwnerAccountBrief` record），property 只依赖该命名空间，identity 内部实现与 DTO 不暴露。
+- **发现 4（Worker 无 HTTP Session，须手动重建 RLS 上下文，2026-08-16）**：Worker 定时领取执行不走 HTTP 认证过滤器，`TenantContext` 不在 SecurityContextHolder；`workflow_task` 表不启用 RLS（Worker 跨租户领取，无需显式租户条件）。修复：任务记录冗余 `tenant_id/community_id`，WorkerDispatcher 执行 handler 前用其重建 `TenantContext`（SecurityContextHolder.setAuthentication）供 `TenantSqlInterceptor` 注入。
+- **发现 5（confirmImport 跨模块写入，2026-08-16）**：导入确认要写台账（building/property_unit/owner_contact/绑定）与账号（owner_account），按 Modulith 规则须经 `property.api` 命名空间暴露写入接口。修复：新增 `property/api/PropertyLedgerImportService`（`@NamedInterface("api")`），importjob 只依赖该接口。
+- **发现 6（Worker 领取必须事务内 SELECT FOR UPDATE SKIP LOCKED + 置 RUNNING，2026-08-16）**：行锁随 SELECT 语句提交立即释放；若领取与置 RUNNING 不在同一事务，并发 Worker 可重复领取同一任务（提交后锁释放、状态仍是 PENDING）。修复：`claim` 加 `@Transactional`，`claimBatch`（原生 SQL `FOR UPDATE SKIP LOCKED`）与 `markRunning`（带 RUNNING 前置条件的 UPDATE）同事务执行，updated==0 视为已被并发领走。
+- **发现 7（XSSF SAX 解析会跳过表头行，模板版本单元格漏读，2026-08-16）**：`XSSFSheetXMLHandler` 的 `SheetContentsHandler` 若在 `endRow` 里先判断 `currentRow <= 0` 跳过，模板版本单元格（Row 0 / Excel 第 1 行 I 列）会漏读，`TEMPLATE_VERSION_UNSUPPORTED` 误报。修复：`endRow` 必须先读取版本单元格再执行跳过逻辑。
+- **发现 8（JSONB 列经 MP String 绑定报类型错误，需 PGobject 显式 jsonb，2026-08-16）**：`import_batch.summary`、`workflow_task.payload`、`idempotency_record.response` 为 jsonb；MyBatis-Plus 对 String 参数按 `varchar` 绑定，报 `column ... is of type jsonb but expression is of type character varying`。修复：新增 `JsonbStringTypeHandler`（PGobject 显式 `setType("jsonb")`），JSONB 实体字段标注 `@TableField(typeHandler=...)`。
+- **发现 9（handler 路由不能靠 bean 名，2026-08-16）**：`WorkerDispatcher` 按 `TaskHandler.type()` 建路由表（`getBeansOfType` 遍历取 `type()`），依赖 bean 名不可靠（Spring 代理/命名策略会改变 bean 名）。
+- **发现 10（RLS 空串强转崩溃 + 事务注入边界 + 自调用事务失效 + 幂等 RUNNING 与 NOT NULL 冲突，2026-08-17）**：四连根因，ImportIntegrationTest 定位：
+  1. **custom GUC 未激活是空串不是 NULL**：PG 语义——custom GUC（`app.tenant_id`）一旦在会话/事务中被 `set_config`/`SET` 过，之后"未激活"状态回退为空串 `''`（非 NULL）；连接池复用该连接后，任何未注入上下文的 SQL 遇 RLS policy `current_setting('app.tenant_id', true)::uuid` 抛 `invalid input syntax for type uuid: ""`（裸 JDBC `setObject(UUID)`/`PGobject` 复现均指向该错，一度误导为参数绑定问题；pgjdbc 反编译排除绑定因素）。修复：V3/V4/V6/V7 全部 RLS policy 改 `NULLIF(current_setting(..., true), '')::uuid`；`TenantSqlInterceptor` 注释同步更正（原"未设置返回 NULL"假设错误）。
+  2. **注入只在活动事务生效**：`TenantSqlInterceptor` 仅当 `isSynchronizationActive()` 时注入；Worker/导入校验等非 HTTP 路径的查询若不开启事务，池化连接上遇空串 RLS 静默 0 行。修复：`ImportValidationService.validate`、`ImportApplicationService.confirm` 加 `@Transactional`。
+  3. **REQUIRES_NEW 自调用失效**：`ImportConfirmService.confirm`（非事务）同 class 直调 `markFailed`（`@Transactional(REQUIRES_NEW)`），代理不生效，FAILED 更新落在外层已 rollback-only 事务内随回滚丢失（批次停留在 READY）。修复：`markFailed` 迁移至独立 bean `ImportBatchStateService`（REQUIRES_NEW 真正生效）。
+  4. **幂等 RUNNING 记录与 NOT NULL 冲突**：`tryInsertRunning` 插入 RUNNING 时 `response` 为空，违反 V7 的 `response JSONB NOT NULL`，幂等抢占事务 aborted。修复：V7 改 `response JSONB`（可空，RUNNING 为空、COMPLETED 写入快照）；`complete` 改用 Mapper 原生 `@Update` SQL（`#{response, typeHandler=JsonbStringTypeHandler}`）——MP `Update.set(column, value, mapping)` 的 mapping 参数不支持 typeHandler 类名写法（解析为 `#{...,类名}` 语法错误）。
+  5. **测试回归**：M2-3 引入 MinIO SDK 后，`PropertyLedgerIntegrationTest`/`IdentityIntegrationTest` 上下文启动失败（`AccessKey and SecretKey must not be empty`）——新增依赖触发的既有测试回归，两测试类加 `@MockitoBean MinioClient`。
+  6. **FAILED 终态可验证**：修复后 `confirmNegativeCases` 的损坏文件场景（400 INVALID_FILE + 批次 FAILED + 零部分数据）、`blockingErrors` 6 类错误码（预置存量账号触发 DUPLICATE_ACCOUNT）全部按契约断言通过。
+- **发现 11（XSSFSheetXMLHandler null DataFormatter 遇数值单元格 NPE，2026-08-17）**：真实用户 Excel（面积列 `type=n` 数值单元格，如 89.5）在 Worker 解析时抛 `Cannot invoke "DataFormatter.formatRawCellContents(...)" because "this.formatter" is null`，批次停在 VALIDATING、用户侧"无反应"。根因：`XSSFSheetXMLHandler(styles, strings, contents, null, true)` 第 4 参传 null。测试未抓到：`fillTemplate` 助手把面积写为字符串单元格（type=s），与真实用户输入行为不符。修复：传 `new DataFormatter(Locale.ROOT)`；`fillTemplate` 改为数字写数值单元格、非数字文本保持文本单元格（同时覆盖两条路径）。
+- **发现 12（模板未说明房屋编号小区内唯一，用户按楼栋习惯重复编号，2026-08-17）**：真实用户按"每栋楼都有 101"的习惯填模板（1 号楼 101 与 2 号楼 101 并存），整批 8 行 DUPLICATE_UNIT（契约与 V6 `uq_unit_name_community` 要求 Community 内唯一）。校验行为符合契约、非 Bug；修复：模板表头"房屋编号"列单元格批注补充唯一性提示（"小区内必须唯一，不同楼栋也不能重复，建议形如 1-101"），批注不参与解析。
+- **发现 13（前端 CSRF/throwOnError 配置从未生效——http.ts 未被引用，2026-08-17）**：`apps/web/src/shared/api/http.ts`（决策 5 的拦截器与 `throwOnError: true` 配置）自创建起从未被任何模块 import（`git log -S "shared/api/http"` 无命中、全 src 无匹配、main.ts 无）。后果：① 默认 `createConfig` 无 `throwOnError`（false）→ 403/404 等非 2xx 不抛错、`data` 为 undefined → 页面静默无反应；② POST 不带 `X-XSRF-TOKEN` → `csrf.spa()` 拒绝 → 所有写操作 403 被吞。登录能通过（`/api/v1/auth/internal/login` 在 CSRF_IGNORE 白名单）造成"能进系统但功能全失灵"的假象。修复：`main.ts` 顶部 `import '@/shared/api/http'` 使配置全局生效；真实环境 curl 复现（无 token 403 → 有 token 通过）后全链路验证通过。约束：生成 Client 产物提交 + http.ts 全局生效需保持（TEST-CON-002 门禁）。
+- **发现 14（MinIO 凭证无默认值导致真实环境 bucket 不可用，2026-08-17）**：`application.yml` 的 `MINIO_ACCESS_KEY/MINIO_SECRET_KEY` 默认空串、`start-dev.ps1` 未注入、`.env.example` 缺项 → 后端空凭证连 MinIO，`bucketExists` 认证失败，上传一律 400。修复：application.yml 默认 `minioadmin/minioadmin`（与 compose root 凭证一致，注释声明本地/演示占位、部署必须覆盖）、start-dev.ps1 注入、.env.example 补项。连带发现存储故障被误包装为 `INVALID_FILE`（用户误导），`upload` 的 IOException 改为 `INTERNAL_ERROR` 500（"对象存储服务暂不可用"）。
+- **发现 15（application-local.yml 写死错误 MinIO 凭据，IDE 启动即 500，2026-08-17）**：IDE（IntelliJ，`-Dspring.profiles.active=local`）启动时 `application-local.yml` 的 `app.object-storage.access-key: root / secret-key: root123` 覆盖主配置默认值，与 MinIO 容器实际 root 凭证（`MINIO_ROOT_USER/PASSWORD` 默认 minioadmin/minioadmin）不符 → bucketExists 认证失败 → 上传 500（发现 14 改造的 INTERNAL_ERROR 分支精确命中）→ 前端"系统繁忙，请稍后重试"。根因：local 文件注释假设"compose 默认 root/root123"与 compose 实际默认不一致（`.env` 无覆盖时取 compose 默认 minioadmin）。修复：local 文件改 minioadmin/minioadmin 并更正注释；验证：local profile 起 8082 实例 → 登录 200 → 上传 202（修复前同环境 500）→ Worker 正常校验（INVALID 因数据与台账存量重复，契约预期）。提醒：IDE 启动的开发者需重启应用（或 IDE 热更新配置）后生效。
 
 ## 13. 决策日志
 
@@ -249,6 +267,39 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 
 验证：`npm run typecheck`、`npm run lint`（apps/web）、`npm run verify`（含 server 29 测试 / MigrationTest / Python 23）全绿。
 
+### M2-3 Review 结论（2026-08-17）
+
+**总体评估：M2-3 已完成并通过真实环境端到端验证（上传 → 异步校验 → 确认导入 → 台账落库），实现完整；真实环境联调暴露 5 个配置/兼容性问题（发现 11—15）已全部修复并验证。**
+
+#### 后端实现 ✅ 完整
+
+- Migration V7：import_batch + import_error + idempotency_record（FORCE RLS + 幂等键唯一约束，response 可空适配 RUNNING 态）
+- 7 个契约操作全部实现：模板下载/上传（202 + 硬校验）/校验状态查询/错误分页/错误报告下载/确认（幂等键三态）/批次详情
+- 最小 Outbox/Worker 骨架：workflow_task + SKIP LOCKED 租约领取 + at-least-once + TaskHandler 路由，markSucceeded/markFailed 状态前置条件防重放
+- POI 流式 SAX 解析（XSSFSheetXMLHandler + DataFormatter）、模板往返（版本单元格 v1）、MinIO 私有 bucket 存取（Key 服务端生成）
+- 跨模块边界：confirm 经 `property.api` 命名空间写台账（发现 5）
+- 测试：ImportIntegrationTest 5/5（含 Worker 租约、幂等、6 类阻塞错误、数值单元格）、MigrationTest 4/4、Modulith 结构验证与 `npm run verify` 全绿
+
+#### 真实环境联调发现的问题（5 个，已全部修复）
+
+| # | 问题 | 根因 | 修复 |
+|---|---|---|---|
+| 11 | 真实数值单元格（面积 89.5）解析 NPE，批次卡 VALIDATING | XSSFSheetXMLHandler 第 4 参 DataFormatter 传 null | 传 `new DataFormatter(Locale.ROOT)`；测试 fillTemplate 补数值单元格覆盖 |
+| 12 | 用户按楼栋习惯重复编号（每栋都有 101）整批 DUPLICATE_UNIT | 模板未说明"房屋编号小区内唯一（跨楼栋也不得重复）"（契约与 V6 索引语义） | 模板表头"房屋编号"列补批注提示 |
+| 13 | 前端上传无反应（403 被静默吞掉） | `shared/api/http.ts`（CSRF 回传 + throwOnError）自创建起从未被引用 | `main.ts` 补全局 import |
+| 14 | 上传 400"对象存储 bucket 不可用" | MinIO 凭证无默认值（application.yml/start-dev.ps1/.env.example 三处缺省）；存储故障误包装 INVALID_FILE | 三处补 minioadmin 占位；IOException 改 INTERNAL_ERROR 500 |
+| 15 | IDE（local profile）上传 500"系统繁忙" | application-local.yml 写死 root/root123 与 compose 实际 minioadmin/minioadmin 不符 | local 文件对齐 compose 默认并更正注释 |
+
+#### 真实环境验证证据
+
+- 登录 → 上传 202 → Worker 校验 READY（13 行 0 错误）→ confirm CONFIRMED created=13 → 台账 3 楼栋/13 房屋/13 联系人/13 账号/13 绑定（migration_role 直查确认）
+- 错误路径：无 CSRF token 上传 403（证明 CSRF 防护生效）；损坏/重复数据整批 INVALID 且不落库（含与存量重复的 DUPLICATE_UNIT/DUPLICATE_ACCOUNT）
+
+#### 遗留注意
+
+- 导入向导页（PAGE-ADM-004）已随功能交付，真实浏览器实操由用户在后续使用中验收；数据文件长期策略（每次全量重传 vs 增量新行）按导入规则执行，不属代码缺陷。
+- local profile 占位凭据与部署环境覆盖规则已在 application.yml/application-local.yml 注释声明，部署环境必须走环境变量注入真实凭证。
+
 ## 15. 修订记录
 
 - 2026-08-13：创建初版计划，作为 Delivery Plan M2 里程碑的实施 ExecPlan（P003）；完成编码就绪检查并登记三项决策（新增依赖、最小 Worker 骨架、AC-028/TEST-SEC 阶段口径）待项目负责人确认。
@@ -260,3 +311,5 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 - 2026-08-14：登记 §13 决策 6（种子管理员引导账号）：新增 Migration `V5__seed_internal_admin.sql`（seed-admin/Admin@2026 占位/ROLE-001，固定 UUID），M2-2 台账 Migration 编号顺延为 V6；修复创建账号响应 version 序列化 "null"（setVersion(0L)）；真实库验证登录/建号/列表闭环；MigrationTest 补种子断言并全量 23/23 绿。
 - 2026-08-16：P003-M2-2 完成——Migration V6（台账六表、community.address、binding.terminated_reason、FORCE RLS + 唯一/部分唯一索引）、property 14 个台账 API + identity 2 个只读业主账号 API、绑定切换/终止幂等（INV-003、假设 7/11）、ROLE-004 台账负向 403、前端 PAGE-ADM-002/003；PropertyLedgerIntegrationTest 6/6、MigrationTest 4/4、Modulith 结构验证与 `npm run verify` 全绿；登记 §12 发现 3 与 §13 决策 7（identity.api 命名空间暴露面）。
 - 2026-08-16：M2-2 Review 登记的 5 个前端技术债务统一修复完成（见 §14 修复记录）：路由角色 Bug、树形维护、错误码映射、ROLE-003 只读裁剪、责任人变更时间线；`npm run verify` 全绿。
+- 2026-08-16：P003-M2-3 完成——Migration V7、importjob 模块 7 个契约操作、最小 Outbox/Worker 骨架（决策 2）、POI 流式解析与模板往返、MinIO 接入、导入向导页（PAGE-ADM-004）；ImportIntegrationTest 5/5、MigrationTest 4/4、Modulith 与 `npm run verify` 全绿；登记 §12 发现 4—10（Worker 无 HTTP 上下文/property.api 命名空间/claim 事务 + SKIP LOCKED/SAX 版本单元格/JSONB PGobject/handler 路由表/RLS 空串 GUC 四连根因）与 §13 决策 2。
+- 2026-08-17：M2-3 真实环境联调与遗留修复——用户报告"导入无反应"，定位并修复 5 个问题（登记 §12 发现 11—15）：数值单元格 NPE（DataFormatter）、模板房屋编号唯一性批注、http.ts 从未被引用（CSRF/throwOnError 静默）、MinIO 凭证缺省三处补齐 + 存储故障错误分类、application-local.yml 凭据错配；真实环境全链路验证通过（上传 202 → READY → confirm CONFIRMED → 台账核对）；§11 勾选 M2-3 完成、§14 补 M2-3 Review 结论、CHANGELOG 补 M2-3 交付记录。

@@ -88,6 +88,14 @@ public class SecurityConfig {
                         .hasAnyAuthority("ROLE-001", "ROLE-002")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/bindings/**")
                         .hasAnyAuthority("ROLE-001", "ROLE-002")
+                        // 台账导入角色门禁（契约 imports tag x-roles，P003-M2-3 关键配置）：
+                        // template/upload/errors/report/revalidate/confirm 仅 ROLE-001；
+                        // getImportBatch/listImportErrors 例外 ROLE-001/002/003
+                        .requestMatchers(HttpMethod.GET, "/api/v1/imports/template").hasAuthority("ROLE-001")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/imports/*",
+                                "/api/v1/imports/*/errors")
+                        .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003")
+                        .requestMatchers("/api/v1/imports/**").hasAuthority("ROLE-001")
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((req, res, e) -> writeProblem(res, 401, "UNAUTHENTICATED", "未登录或会话已过期"))

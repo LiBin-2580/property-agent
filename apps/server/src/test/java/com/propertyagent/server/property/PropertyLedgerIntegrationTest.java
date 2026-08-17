@@ -22,7 +22,10 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import jakarta.servlet.http.Cookie;
+import io.minio.MinioClient;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -92,6 +95,10 @@ class PropertyLedgerIntegrationTest {
 
     @Autowired
     private PasswordEncoder passwordEncoder;
+
+    /** MinIO mock：M2-3 importjob 引入的依赖 bean（本测试不涉及导入，仅需存在）。 */
+    @MockitoBean
+    private MinioClient minioClient;
 
     private final JdbcTemplate seedJdbc = new JdbcTemplate(new DriverManagerDataSource(
             POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
@@ -251,24 +258,28 @@ class PropertyLedgerIntegrationTest {
     void terminateBindingIsIdempotentAndRemovesPrimary() throws Exception {
         Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
         String bindingId = createBinding(admin, UNIT_A_ID, ACCOUNT_A_ID, true);
+        // effectiveFrom 为创建当天（LocalDate.now()），日期用相对值避免"日期炸弹"：
+        // 写死 2026-08-16 在 2026-08-17 之后运行必 400（CI 复现：terminate 校验
+        // effectiveTo 不得早于 effectiveFrom）
+        LocalDate today = LocalDate.now();
 
         // 终止：200 + 返回当前 BindingResponse
         mockMvc.perform(post("/api/v1/bindings/" + bindingId + "/terminate")
                         .with(withXsrf(admin))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"effectiveTo\":\"2026-08-16\",\"reason\":\"搬离\"}"))
+                        .content("{\"effectiveTo\":\"" + today + "\",\"reason\":\"搬离\"}"))
                 .andExpect(status().isOk());
 
         // 重复终止：幂等 200（假设 11）
         mockMvc.perform(post("/api/v1/bindings/" + bindingId + "/terminate")
                         .with(withXsrf(admin))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"effectiveTo\":\"2026-08-17\"}"))
+                        .content("{\"effectiveTo\":\"" + today.plusDays(1) + "\"}"))
                 .andExpect(status().isOk());
 
         JsonNode bindings = listBindings(admin, UNIT_A_ID);
         assertEquals(1, bindings.size());
-        assertEquals("2026-08-16", findBinding(bindings, bindingId).get("effectiveTo").asText(),
+        assertEquals(today.toString(), findBinding(bindings, bindingId).get("effectiveTo").asText(),
                 "幂等重复终止不得覆盖首次终止日期");
     }
 

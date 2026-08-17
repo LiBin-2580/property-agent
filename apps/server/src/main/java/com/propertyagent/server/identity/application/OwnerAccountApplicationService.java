@@ -2,6 +2,7 @@ package com.propertyagent.server.identity.application;
 
 import com.propertyagent.server.identity.api.OwnerAccountBrief;
 import com.propertyagent.server.identity.api.OwnerAccountQueryService;
+import com.propertyagent.server.identity.api.OwnerAccountWriteService;
 import com.propertyagent.server.identity.domain.OwnerAccount;
 import com.propertyagent.server.identity.dto.OwnerAccountPage;
 import com.propertyagent.server.identity.dto.OwnerAccountResponse;
@@ -11,20 +12,26 @@ import com.propertyagent.server.shared.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.security.SecureRandom;
+import java.time.Instant;
+import java.util.Base64;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * 业主账号应用服务（P003-M2-2 假设 2/4：identity 模块归属，M2-2 只实现只读）。
+ * 业主账号应用服务（P003-M2-2 假设 2/4：identity 模块归属，M2-2 只实现只读；
+ * P003-M2-3 假设 2：扩展 owner_account 创建暴露面供 importjob confirmImport）。
  *
  * <p>只读查询供契约 OwnerAccountController 与 property 模块公开调用
  * （System Design §5.2 规则 1：property 不直查 owner_account 表）；
@@ -32,14 +39,17 @@ import java.util.stream.Collectors;
  * 响应不含密码类字段（NFR-SEC-003）；units 恒为空列表（绑定信息接线 M2-4 收口）。</p>
  */
 @Service
-public class OwnerAccountApplicationService implements OwnerAccountQueryService {
+public class OwnerAccountApplicationService implements OwnerAccountQueryService, OwnerAccountWriteService {
 
     private static final Logger log = LoggerFactory.getLogger(OwnerAccountApplicationService.class);
 
     private final OwnerAccountRepository accountRepository;
+    private final PasswordEncoder passwordEncoder;
 
-    public OwnerAccountApplicationService(OwnerAccountRepository accountRepository) {
+    public OwnerAccountApplicationService(OwnerAccountRepository accountRepository,
+                                          PasswordEncoder passwordEncoder) {
         this.accountRepository = accountRepository;
+        this.passwordEncoder = passwordEncoder;
     }
 
     /** 查询单个业主账号（契约 GET /owner-accounts/{ownerAccountId}）。 */
@@ -77,6 +87,44 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService 
             return Map.of();
         }
         return accountRepository.findBriefs(tenantId, new LinkedHashSet<>(ownerAccountIds));
+    }
+
+    // ---------- owner_account 写（P003-M2-3 假设 2：importjob confirmImport 创建账号） ----------
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<OwnerAccountBrief> findByPhone(UUID tenantId, String phone) {
+        return accountRepository.findByPhone(tenantId, phone)
+                .map(a -> new OwnerAccountBrief(a.getId(), a.getContactId(), null, a.getPhone(), a.getStatus()));
+    }
+
+    @Override
+    @Transactional
+    public OwnerAccountBrief createWithPlaceholderPassword(UUID tenantId, UUID communityId,
+                                                           UUID contactId, String phone, UUID operatorId) {
+        OwnerAccount account = new OwnerAccount();
+        account.setId(UUID.randomUUID());
+        account.setTenantId(tenantId);
+        account.setCommunityId(communityId);
+        account.setContactId(contactId);
+        account.setPhone(phone);
+        // 随机占位密码（Argon2id 哈希，不可直接登录；M2-4 resetOwnerPassword 后可用）
+        account.setPasswordHash(passwordEncoder.encode(randomPlaceholderPassword()));
+        account.setStatus(OwnerAccount.STATUS_ACTIVE);
+        account.setCreatedBy(operatorId);
+        account.setCreatedAt(Instant.now());
+        account.setUpdatedBy(operatorId);
+        account.setUpdatedAt(Instant.now());
+        accountRepository.insert(account);
+        log.info("导入创建业主账号 accountId={} phone={} tenantId={}",
+                account.getId(), phone, tenantId);
+        return new OwnerAccountBrief(account.getId(), contactId, null, phone, account.getStatus());
+    }
+
+    private static String randomPlaceholderPassword() {
+        byte[] bytes = new byte[24];
+        new SecureRandom().nextBytes(bytes);
+        return "ph-" + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     // ---------- 私有辅助 ----------

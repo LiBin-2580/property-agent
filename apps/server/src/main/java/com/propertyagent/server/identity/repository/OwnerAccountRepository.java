@@ -29,4 +29,11 @@ public interface OwnerAccountRepository {
 
     /** 批量返回账号摘要（含联系人姓名，展示组装；identity 只读 JOIN owner_contact）。 */
     Map<UUID, OwnerAccountBrief> findBriefs(UUID tenantId, Collection<UUID> accountIds);
+
+    // ---- 写（P003-M2-3 假设 2：importjob confirmImport 经 identity.api 创建账号） ----
+
+    /** 按手机号查找账号（导入"重复账号"检查，Tenant 内唯一登录标识）。 */
+    Optional<OwnerAccount> findByPhone(UUID tenantId, String phone);
+
+    void insert(OwnerAccount account);
 }

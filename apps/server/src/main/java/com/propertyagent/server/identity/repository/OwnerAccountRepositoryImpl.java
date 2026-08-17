@@ -74,6 +74,20 @@ public class OwnerAccountRepositoryImpl implements OwnerAccountRepository {
     }
 
     @Override
+    public Optional<OwnerAccount> findByPhone(UUID tenantId, String phone) {
+        return accountMapper.selectList(new LambdaQueryWrapper<OwnerAccount>()
+                        .eq(OwnerAccount::getTenantId, tenantId)
+                        .eq(OwnerAccount::getPhone, phone)
+                        .last("LIMIT 1"))
+                .stream().findFirst();
+    }
+
+    @Override
+    public void insert(OwnerAccount account) {
+        accountMapper.insert(account);
+    }
+
+    @Override
     public Map<UUID, OwnerAccountBrief> findBriefs(UUID tenantId, Collection<UUID> accountIds) {
         if (accountIds.isEmpty()) {
             return Map.of();
