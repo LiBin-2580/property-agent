@@ -31,13 +31,15 @@ public class SecurityConfig {
     private static final String[] ANONYMOUS_WHITELIST = {
             "/actuator/health",
             "/internal/healthz",
-            "/api/v1/auth/internal/login"
+            "/api/v1/auth/internal/login",
+            "/api/v1/auth/owner/login"
     };
 
     private static final String[] CSRF_IGNORE = {
             "/actuator/health",
             "/internal/healthz",
-            "/api/v1/auth/internal/login"
+            "/api/v1/auth/internal/login",
+            "/api/v1/auth/owner/login"
     };
 
     private final HmacServiceAuthFilter hmacServiceAuthFilter;
@@ -61,6 +63,14 @@ public class SecurityConfig {
                         .requestMatchers(ANONYMOUS_WHITELIST).permitAll()
                         // 内部账号管理仅限 ROLE-001（契约 admin-accounts 全部端点 x-roles）
                         .requestMatchers("/api/v1/admin/accounts/**").hasAuthority("ROLE-001")
+                        // 内部账号会话端点角色门禁（BR-007 收口，假设 2：M2-1 遗留
+                        // /auth/internal/me|logout|password 无分级，落入 anyRequest 兜底）
+                        .requestMatchers("/api/v1/auth/internal/me",
+                                "/api/v1/auth/internal/logout", "/api/v1/auth/internal/password")
+                        .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003", "ROLE-004")
+                        // 业主会话端点仅 ROLE-005（login 匿名已在白名单，BR-007 隔离）
+                        .requestMatchers("/api/v1/auth/owner/logout", "/api/v1/auth/owner/me")
+                        .hasAuthority("ROLE-005")
                         // 台账角色门禁（契约 community tag x-roles，P003-M2-2 假设 5）：
                         // getCommunity 全员（ROLE-001~004），其余读写按契约，ROLE-004 一律 403
                         .requestMatchers(HttpMethod.GET, "/api/v1/community")
@@ -84,6 +94,15 @@ public class SecurityConfig {
                         .hasAnyAuthority("ROLE-001", "ROLE-002")
                         .requestMatchers(HttpMethod.GET, "/api/v1/owner-accounts/**")
                         .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003")
+                        // 业主账号写端点门禁（BR-007 收口，假设 2，契约 x-roles）：
+                        // create/update ROLE-001/002；reset-password/disable/enable ROLE-001
+                        .requestMatchers(HttpMethod.POST, "/api/v1/owner-accounts")
+                        .hasAnyAuthority("ROLE-001", "ROLE-002")
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/owner-accounts/**")
+                        .hasAnyAuthority("ROLE-001", "ROLE-002")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/owner-accounts/*/reset-password",
+                                "/api/v1/owner-accounts/*/disable", "/api/v1/owner-accounts/*/enable")
+                        .hasAuthority("ROLE-001")
                         .requestMatchers(HttpMethod.POST, "/api/v1/bindings/**")
                         .hasAnyAuthority("ROLE-001", "ROLE-002")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/bindings/**")

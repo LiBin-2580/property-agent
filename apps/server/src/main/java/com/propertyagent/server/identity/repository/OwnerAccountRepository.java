@@ -36,4 +36,12 @@ public interface OwnerAccountRepository {
     Optional<OwnerAccount> findByPhone(UUID tenantId, String phone);
 
     void insert(OwnerAccount account);
+
+    // ---- 写（P003-M2-4：业主账号全生命周期，FR-ADM-006） ----
+
+    /** 乐观锁更新（MyBatis-Plus @Version），返回受影响行数（0 = 版本冲突）。 */
+    int update(OwnerAccount account);
+
+    /** 校验联系人存在并返回姓名（identity 只读引用 owner_contact，与 findBriefs 同模式，假设 7）。 */
+    Optional<String> findContactName(UUID tenantId, UUID contactId);
 }

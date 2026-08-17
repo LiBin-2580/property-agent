@@ -1,17 +1,30 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
+import { useOwnerAuthStore } from '@/stores/ownerAuth'
 
 const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
+const ownerAuth = useOwnerAuthStore()
 
 const form = reactive({ username: '', password: '' })
 const submitting = ref(false)
+/** 双身份互斥（假设 9）：已登录业主账号时禁用内部登录，需先退出业主端。 */
+const conflict = ref(false)
+
+onMounted(async () => {
+  // 静默探测业主登录态（401 时 fetchMe 内部已清空，状态回 idle）
+  if (ownerAuth.status === 'idle') {
+    await ownerAuth.fetchMe()
+  }
+  conflict.value = ownerAuth.status === 'authenticated' && ownerAuth.user !== null
+})
 
 async function submit() {
+  if (conflict.value) return
   if (!form.username || !form.password) {
     ElMessage.warning('请输入账号和密码')
     return
@@ -28,6 +41,10 @@ async function submit() {
     submitting.value = false
   }
 }
+
+function goOwnerLogin() {
+  router.replace({ name: 'owner-login' })
+}
 </script>
 
 <template>
@@ -37,6 +54,13 @@ async function submit() {
         <h1 class="login-title">物业 Agent</h1>
         <p class="login-subtitle">物业管理端 / 维修端登录</p>
       </template>
+      <el-alert
+        v-if="conflict"
+        type="warning"
+        :closable="false"
+        class="login-conflict"
+        title="您已登录业主端账号，请先退出后再登录物业管理端"
+      />
       <el-form :model="form" label-position="top" @submit.prevent="submit">
         <el-form-item label="账号">
           <el-input
@@ -60,11 +84,15 @@ async function submit() {
           type="primary"
           class="login-submit"
           :loading="submitting"
+          :disabled="conflict"
           native-type="submit"
         >
           登录
         </el-button>
       </el-form>
+      <div class="login-switch">
+        <el-button link type="primary" @click="goOwnerLogin">前往业主端登录</el-button>
+      </div>
     </el-card>
   </div>
 </template>
@@ -92,8 +120,17 @@ async function submit() {
   color: var(--color-text-secondary);
 }
 
+.login-conflict {
+  margin-bottom: var(--spacing-sm);
+}
+
 .login-submit {
   width: 100%;
   margin-top: var(--spacing-sm);
+}
+
+.login-switch {
+  margin-top: var(--spacing-sm);
+  text-align: center;
 }
 </style>

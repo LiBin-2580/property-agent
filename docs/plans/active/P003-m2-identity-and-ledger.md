@@ -80,7 +80,7 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 - 流程与页面：Product Design `FLOW-001/002`、`PAGE-AUTH-001/002`、`PAGE-ADM-001~004`、`PAGE-HOME-001`、`PAGE-OWN-001`、§6 通用页面状态。
 - 架构与工程：System Design §6（服务端 Session/Argon2id/CSRF/可信上下文/字段级授权）、§7（四层防线/约束索引/角色边界）、§8（UUID 主键/UTC/金额精度/version/事务/不可变/Migration 只前进）、§9（幂等键/乐观并发/业务唯一键）、§10（Outbox/任务租约）、§11（对象存储/Excel 导入限制）、§12（API 前缀/轮询/Problem Details）。
 - 决策：ADR-005（无 Redis）、ADR-009（RLS）、ADR-010（Outbox）、ADR-011（MyBatis-Plus）、ADR-012（单机拓扑/服务端 Session）、ADR-013（serviceAuth）。
-- API：`docs/06-api-contract.yaml` v1.0.1 tag `auth`/`admin-accounts`/`community`/`imports`/`files`，共 44 个操作（tag 统计口径：auth 7、admin-accounts 7、community 22、imports 7、files 1；M2 各步骤计划实现其中 39 个，另在 M2-2 落地契约 community tag 下的只读业主账号 2 个 `listOwnerAccounts/getOwnerAccount`，`ownerLogout/ownerMe/downloadFile` 3 个端点随后续里程碑落地；§6 各步骤列出）；Controller 与前端类型不得手写重复契约。
+- API：`docs/06-api-contract.yaml` v1.0.1 tag `auth`/`admin-accounts`/`community`/`imports`/`files`，共 44 个操作（tag 统计口径：auth 7、admin-accounts 7、community 22、imports 7、files 1；M2 各步骤计划实现其中 39 个，另在 M2-2 落地契约 community tag 下的只读业主账号 2 个 `listOwnerAccounts/getOwnerAccount`；`ownerMe`/`ownerLogout` 在 M2-4 实现（修订：原口径"随后续里程碑"已改，见 §12 发现）；`downloadFile`（files tag，工单附件）留后续里程碑；§6 各步骤列出）；Controller 与前端类型不得手写重复契约。
 - 质量：Quality Spec §3.2（功能完成级 DoD）、§5~11 对应测试层级与编号。
 - 编码与视觉：`docs/coding-conventions.md`（Java/前端命名、分层、组件、状态）、`docs/design-system.md`（视觉 token 与 EP 主题映射；token 一律从 tokens.css 取值，禁止硬编码色值/间距/字号）。
 - 交付：Delivery Plan M2 节（范围、交付物、自动检查、人工验收、回归范围、完成定义）。
@@ -185,7 +185,7 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 - [x] 2026-08-14：P003-M2-1 完成——Migration V4（internal_account + role_assignment + RLS）、11 个认证/账号 API、真登录页（PAGE-AUTH-001）、账号管理页（PAGE-ADM-001）；TEST-IDN-001 9/9、server 全量 23/23 绿，前端 typecheck/lint/test/build 绿。
 - [x] 2026-08-16：P003-M2-2 完成——Migration V6（台账六表 + community.address + binding.terminated_reason，FORCE RLS + 唯一/部分唯一索引）、property 模块 15 个台账 API + identity 2 个只读业主账号 API（listOwnerAccounts/getOwnerAccount）、绑定唯一责任人切换与终止幂等（INV-003）、ROLE-004 台账负向 403、前端 PAGE-ADM-002/003（小区台账 + 业主联系人/绑定页）；PropertyLedgerIntegrationTest 6/6、Modulith 结构验证、server 全量测试与 `npm run verify` 全绿；登记 §12 发现 3（Modulith 命名空间）与 §13 决策 7（identity.api 暴露面）。
 - [x] 2026-08-16：P003-M2-3 完成——Migration V7（import_batch + import_error + idempotency_record，FORCE RLS + 幂等键唯一约束）、7 个契约操作（模板下载/上传/校验状态/错误分页/错误报告下载/确认/批次详情，上传 202 + Worker 异步校验）、最小 Outbox/Worker 骨架（workflow_task + SKIP LOCKED 租约 + at-least-once + TaskHandler 路由）、POI 流式 SAX 解析与模板往返、MinIO 对象存储接入、幂等键三态、前端导入向导页（PAGE-ADM-004）；ImportIntegrationTest 5/5、MigrationTest 4/4、Modulith 与 `npm run verify` 全绿；登记 §12 发现 4—10。2026-08-17 完成真实环境联调与遗留修复（发现 11—15：数值单元格 NPE、模板唯一性批注、http.ts 从未引用、MinIO 凭证缺省、local profile 凭据错配），全链路端到端验证通过；§14 补 M2-3 Review 结论。
-- [ ] P003-M2-4：业主账号与业主端入口。
+- [x] 2026-08-17：P003-M2-4 完成——业主账号全生命周期（create/update/disable/enable/reset）、业主登录体系（ownerLogin/ownerLogout/ownerMe，BR-007 收口：/auth/internal/** ROLE-001~004、/auth/owner/** ROLE-005、/owner-accounts 写端点按契约 x-roles 门禁）、ownerMe 仅返回本人绑定房屋（BR-002，身份域消费 property 绑定数据）；前端 PAGE-AUTH-002 业主登录页、PAGE-OWN-001 房屋摘要骨架、ownerAuth store 与双身份会话互斥路由守卫；OwnerPortalIntegrationTest 15/15（TEST-SEC-005：绑定范围/存在性不泄露/会话撤销/BR-007 负向/CSRF 精确断言/并发幂等）、Modulith 结构验证与 `npm run verify` 全绿；ownerMe/ownerLogout 在 M2-4 落地（修订 §4 口径，见 §12 发现 16）；登记 §12 发现 16（OwnerUnitQueryService 接口下沉破环，偏离假设 3）与 17（P002-M1-6 Mock 网关测试 WinError 10053 偶发，修复后稳定）。
 - [ ] P003-M2-5：安全与隔离测试收口。
 - [ ] P003-M2-6：M2 人工验收与文档传播。
 
@@ -214,6 +214,8 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 - **发现 13（前端 CSRF/throwOnError 配置从未生效——http.ts 未被引用，2026-08-17）**：`apps/web/src/shared/api/http.ts`（决策 5 的拦截器与 `throwOnError: true` 配置）自创建起从未被任何模块 import（`git log -S "shared/api/http"` 无命中、全 src 无匹配、main.ts 无）。后果：① 默认 `createConfig` 无 `throwOnError`（false）→ 403/404 等非 2xx 不抛错、`data` 为 undefined → 页面静默无反应；② POST 不带 `X-XSRF-TOKEN` → `csrf.spa()` 拒绝 → 所有写操作 403 被吞。登录能通过（`/api/v1/auth/internal/login` 在 CSRF_IGNORE 白名单）造成"能进系统但功能全失灵"的假象。修复：`main.ts` 顶部 `import '@/shared/api/http'` 使配置全局生效；真实环境 curl 复现（无 token 403 → 有 token 通过）后全链路验证通过。约束：生成 Client 产物提交 + http.ts 全局生效需保持（TEST-CON-002 门禁）。
 - **发现 14（MinIO 凭证无默认值导致真实环境 bucket 不可用，2026-08-17）**：`application.yml` 的 `MINIO_ACCESS_KEY/MINIO_SECRET_KEY` 默认空串、`start-dev.ps1` 未注入、`.env.example` 缺项 → 后端空凭证连 MinIO，`bucketExists` 认证失败，上传一律 400。修复：application.yml 默认 `minioadmin/minioadmin`（与 compose root 凭证一致，注释声明本地/演示占位、部署必须覆盖）、start-dev.ps1 注入、.env.example 补项。连带发现存储故障被误包装为 `INVALID_FILE`（用户误导），`upload` 的 IOException 改为 `INTERNAL_ERROR` 500（"对象存储服务暂不可用"）。
 - **发现 15（application-local.yml 写死错误 MinIO 凭据，IDE 启动即 500，2026-08-17）**：IDE（IntelliJ，`-Dspring.profiles.active=local`）启动时 `application-local.yml` 的 `app.object-storage.access-key: root / secret-key: root123` 覆盖主配置默认值，与 MinIO 容器实际 root 凭证（`MINIO_ROOT_USER/PASSWORD` 默认 minioadmin/minioadmin）不符 → bucketExists 认证失败 → 上传 500（发现 14 改造的 INTERNAL_ERROR 分支精确命中）→ 前端"系统繁忙，请稍后重试"。根因：local 文件注释假设"compose 默认 root/root123"与 compose 实际默认不一致（`.env` 无覆盖时取 compose 默认 minioadmin）。修复：local 文件改 minioadmin/minioadmin 并更正注释；验证：local profile 起 8082 实例 → 登录 200 → 上传 202（修复前同环境 500）→ Worker 正常校验（INVALID 因数据与台账存量重复，契约预期）。提醒：IDE 启动的开发者需重启应用（或 IDE 热更新配置）后生效。
+- **发现 16（P003 §4 与 §6 M2-4 步骤 2 口径矛盾 + OwnerUnitQueryService 接口下沉，2026-08-17）**：两点。① §4 第 83 行原口径"`ownerLogout/ownerMe/downloadFile` 3 个端点随后续里程碑落地"与 §6 M2-4 步骤 2"`ownerMe` 等查询仅返回绑定房屋"矛盾；按 §6 执行，`ownerMe`/`ownerLogout` 在 M2-4 实现，`downloadFile`（files tag，工单附件）留后续里程碑，§4 已同步修订。② 任务 spec 假设 3 原案 `OwnerUnitQueryService` 放 `property/api/`，实现后 `ModulithStructureTest` 报 identity ↔ property 循环依赖（property 已依赖 `identity/api/OwnerAccountQueryService`，identity 再依赖 `property/api` 成环）。修复：依赖倒置——接口下沉至 `identity/api/OwnerUnitQueryService.java`（消费者定义契约，Javadoc 注明由 property 实现），实现仍在 `property/application/OwnerUnitQueryServiceImpl.java`（implements identity.api 接口，与 property→identity 既有方向一致）；模块依赖恢复单向，Modulith 验证通过，契约与行为不变。
+- **发现 17（P002-M1-6 Mock 网关测试 WinError 10053 偶发，2026-08-17）**：`agent-runtime/tests/test_model_gateway_http_connectivity.py` 在 `npm run verify` 全量链路下偶发失败（约 30% 复现率，单独跑亦偶发）：`test_real_http_connectivity_rejects_bad_key` 预期 401，实际 `WinError 10053`（连接被软件中止）。根因：mock handler 在 401/404 分支未读完请求体即关闭连接，Windows 下客户端写 body 时收到 RST。修复：响应前先读 body + 显式 `Connection: close`（`_close_after` 助手），修复后连跑 6 次 + 全量 23 passed 稳定。非生产代码，不影响契约与行为。
 
 ## 13. 决策日志
 
@@ -300,6 +302,29 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 - 导入向导页（PAGE-ADM-004）已随功能交付，真实浏览器实操由用户在后续使用中验收；数据文件长期策略（每次全量重传 vs 增量新行）按导入规则执行，不属代码缺陷。
 - local profile 占位凭据与部署环境覆盖规则已在 application.yml/application-local.yml 注释声明，部署环境必须走环境变量注入真实凭证。
 
+### M2-4 Review 结论（2026-08-17）
+
+**总体评估：M2-4 已完成，后端实现完整、安全收口到位，前端双身份互斥与路由守卫正确，集成测试 15/15 与 `npm run verify` 全绿。**
+
+#### 后端实现 ✅ 完整
+
+- 业主认证三端点（ownerLogin/ownerLogout/ownerMe）：OwnerAccountPrincipal（getName=手机号、恒 ROLE-005）+ TenantContext 可信上下文 + 事务内种子上下文注入；登录失败统一 401"手机号或密码错误"（不泄露存在性）+ failureWindow 连续异常安全审计（与 internalLogin 一致，无 429 返回，登记为观察）
+- 业主账号全生命周期 5 端点：create（contactId 同 Tenant 校验 404、手机号唯一 409、setVersion(0L)）/update（改手机号撤销旧号全部会话）/disable/enable（幂等 204）/reset-password（撤销全部会话）；密码 Argon2id、结构化安全审计
+- BR-007 收口（SecurityConfig）：`/auth/internal/**` ROLE-001~004、`/auth/owner/logout|me` ROLE-005、owner-accounts 写端点按契约 x-roles；CSRF 精确语义（login 豁免、logout 受检、GET 不受检）由集成测试锁定
+- 模块边界：OwnerUnitQueryService 接口下沉 identity/api（依赖倒置破环，发现 16），实现留 property 模块；Modulith 验证通过
+- 测试：OwnerPortalIntegrationTest 15/15（BR-002 绑定范围 + Tenant B 隔离、存在性不泄露三合一、disable 撤销会话、BR-007 正负向、CSRF 三断言、并发 disable 幂等）、server 全量 49/49、`npm run verify` 全绿
+
+#### 前端实现 ✅ 完整
+
+- PAGE-AUTH-002 业主登录页（手机号+密码、错误码映射文案、token 取值）；PAGE-OWN-001 房屋摘要骨架（绑定房屋 + isPrimaryPayer 标识 + 空态 + 占位卡片）
+- ownerAuth store + 路由守卫：`/owner/**` 用 ownerMe、`/admin|/repair/**` 用 internalMe；跨身份访问对方登录页 → 提示 + 禁用按钮（不强制登出，假设 9）；两个登录页均加对方会话冲突兜底
+
+#### 遗留注意
+
+- ownerLogin 未实现 429 限流返回（与 M2-1 internalLogin 保持一致，登记为观察，后续里程碑统一处理）
+- updateOwnerAccount 无乐观锁（契约无 version 字段，最后写入获胜风险已评估，登记为观察）
+- 业主端账单/消息/报修占位卡片接线在后续里程碑；M2-5 跨 Tenant 负向测试收口未在本步骤实现（按边界）
+
 ## 15. 修订记录
 
 - 2026-08-13：创建初版计划，作为 Delivery Plan M2 里程碑的实施 ExecPlan（P003）；完成编码就绪检查并登记三项决策（新增依赖、最小 Worker 骨架、AC-028/TEST-SEC 阶段口径）待项目负责人确认。
@@ -314,3 +339,4 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 - 2026-08-16：P003-M2-3 完成——Migration V7、importjob 模块 7 个契约操作、最小 Outbox/Worker 骨架（决策 2）、POI 流式解析与模板往返、MinIO 接入、导入向导页（PAGE-ADM-004）；ImportIntegrationTest 5/5、MigrationTest 4/4、Modulith 与 `npm run verify` 全绿；登记 §12 发现 4—10（Worker 无 HTTP 上下文/property.api 命名空间/claim 事务 + SKIP LOCKED/SAX 版本单元格/JSONB PGobject/handler 路由表/RLS 空串 GUC 四连根因）与 §13 决策 2。
 - 2026-08-17：M2-3 真实环境联调与遗留修复——用户报告"导入无反应"，定位并修复 5 个问题（登记 §12 发现 11—15）：数值单元格 NPE（DataFormatter）、模板房屋编号唯一性批注、http.ts 从未被引用（CSRF/throwOnError 静默）、MinIO 凭证缺省三处补齐 + 存储故障错误分类、application-local.yml 凭据错配；真实环境全链路验证通过（上传 202 → READY → confirm CONFIRMED → 台账核对）；§11 勾选 M2-3 完成、§14 补 M2-3 Review 结论、CHANGELOG 补 M2-3 交付记录。
 - 2026-08-17：与代码实际一致性核对后修正数字口径——§4 契约 tag 操作数 39 改 44（tag 统计口径 + M2 计划实现 39 个与 M2-2 额外落地 2 个只读的说明）；§11 M2-2 条目 property 台账 API 14 改 15（与 §6 步骤清单及代码一致）；§13 决策 7 补充 `identity/api` 实际暴露面（OwnerAccountQueryService/OwnerAccountWriteService/OwnerAccountBrief）；§14 修复记录 errors.ts 映射条数补全（16 契约码 + 9 扩展码 = 25 条）。
+- 2026-08-17：修订 §4，`ownerMe`/`ownerLogout` 归 M2-4、`downloadFile` 留后续里程碑（原口径"3 个端点随后续里程碑落地"与 §6 M2-4 步骤 2 矛盾，见 §12 发现 16）；P003-M2-4 完成（§11 勾选、§12 发现 16/17、§14 补 M2-4 Review 结论）；附带修复 P002-M1-6 Mock 网关测试 Windows 偶发连接中止。

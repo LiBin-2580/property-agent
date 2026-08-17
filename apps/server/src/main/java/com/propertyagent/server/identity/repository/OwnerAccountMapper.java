@@ -40,4 +40,9 @@ public interface OwnerAccountMapper extends BaseMapper<OwnerAccount> {
             """)
     List<Map<String, Object>> selectBriefs(@Param("tenantId") Object tenantId,
                                            @Param("ids") Collection<UUID> ids);
+
+    /** 联系人姓名校验查询（创建账号校验 contactId 存在且同 Tenant，假设 7；identity 只读引用）。 */
+    @Select("SELECT name FROM owner_contact WHERE id = #{contactId} AND tenant_id = #{tenantId} LIMIT 1")
+    String selectContactName(@Param("tenantId") Object tenantId,
+                             @Param("contactId") UUID contactId);
 }

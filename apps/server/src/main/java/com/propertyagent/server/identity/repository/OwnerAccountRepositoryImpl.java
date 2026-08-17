@@ -88,6 +88,16 @@ public class OwnerAccountRepositoryImpl implements OwnerAccountRepository {
     }
 
     @Override
+    public int update(OwnerAccount account) {
+        return accountMapper.updateById(account);
+    }
+
+    @Override
+    public Optional<String> findContactName(UUID tenantId, UUID contactId) {
+        return Optional.ofNullable(accountMapper.selectContactName(tenantId, contactId));
+    }
+
+    @Override
     public Map<UUID, OwnerAccountBrief> findBriefs(UUID tenantId, Collection<UUID> accountIds) {
         if (accountIds.isEmpty()) {
             return Map.of();

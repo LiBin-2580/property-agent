@@ -37,26 +37,31 @@ class _MockMiMoHandler(BaseHTTPRequestHandler):
 
     auth_header: str = "Bearer test-key"
 
+    protocol_version = "HTTP/1.1"
+
+    def _close_after(self, status: int) -> None:
+        # Windows 下 keep-alive 复用偶发 RST（WinError 10053），显式声明关闭连接
+        self.send_response(status)
+        self.send_header("Connection", "close")
+        self.end_headers()
+
     def do_POST(self) -> None:  # http.server 协议方法名固定为 do_POST
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         if not self.path.endswith("/chat/completions"):
-            self.send_response(404)
-            self.end_headers()
+            self._close_after(404)
             return
         if self.headers.get("Authorization") != self.auth_header:
-            self.send_response(401)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
+            self._close_after(401)
             self.wfile.write(b'{"error":"unauthorized"}')
             return
-        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         if b"messages" not in body:
-            self.send_response(400)
-            self.end_headers()
+            self._close_after(400)
             return
 
         payload = json.dumps(_MOCK_RESPONSE, ensure_ascii=False).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
+        self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(payload)
 
