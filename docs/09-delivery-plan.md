@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 交付计划
 status: Active
-version: 1.0.0
+version: 1.0.1
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-07
+last_updated: 2026-08-18
 last_reviewed: 2026-08-07
 source_of_truth_for:
   - 完整 V1 的交付里程碑与总体顺序
@@ -176,7 +176,7 @@ M1。
 - Community/楼栋/房屋维护、业主联系人、房屋与业主绑定与主要缴费责任人（`FR-ADM-004/005/010`）；
 - Excel 模板、上传、逐行校验、预览、错误报告与整批确认（`FR-ADM-007/008/009`，状态机 `STATE-IMP-001`）；
 - RLS 与字段级授权：维修人员数据范围、业主绑定范围、账号停用会话撤销；
-- 管理端页面：PAGE-AUTH-001、PAGE-ADM-001~004、PAGE-HOME-001（骨架）；业主端：PAGE-AUTH-002、PAGE-OWN-001（房屋摘要骨架）。
+- 管理端页面：PAGE-AUTH-001、PAGE-ADM-001~005、PAGE-HOME-001（骨架）；业主端：PAGE-AUTH-002、PAGE-OWN-001（房屋摘要骨架）。
 
 #### 负责人
 
@@ -793,3 +793,4 @@ M6 与 M3/M4/M5 无依赖关系，是主要并行窗口；M8 的 operations 部�
 - 2026-08-07：独立 Review 完成，修正一致性级与建议级问题并同步源头文档；关闭 `BLK-DEL-001`，文档转为 `Active` v1.0.0。
 - 2026-08-12：M1 里程碑完成（P002 落地）：三服务可启动、Flyway/RLS 基线、统一验证命令与 CI、浏览器兼容性冻结版本与性能基准记录在案，关闭 `BLK-QS-002`、`BLK-QS-003`；M1 节标记已完成。
 - 2026-08-13：M2 范围细化（项目负责人批准，P003 §13 决策 2）：最小 Outbox + Worker 任务领取骨架（任务表、租约领取、at-least-once 执行）提前到 M2，用于 Excel 导入异步校验（System Design §11.2）；定时调度骨架仍属 M5。
+- 2026-08-18：M2 范围管理端页面列表补 `PAGE-ADM-005`（业主账号管理，FR-ADM-006 管理端入口，P003-M2-5a 前置步骤）（v1.0.1）。

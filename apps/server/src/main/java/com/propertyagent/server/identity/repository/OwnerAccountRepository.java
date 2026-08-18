@@ -35,6 +35,9 @@ public interface OwnerAccountRepository {
     /** 按手机号查找账号（导入"重复账号"检查，Tenant 内唯一登录标识）。 */
     Optional<OwnerAccount> findByPhone(UUID tenantId, String phone);
 
+    /** 按联系人查找账号（决策 8：一个联系人最多一个业主账号，含停用；createOwnerAccount 校验）。 */
+    Optional<OwnerAccount> findByContactId(UUID tenantId, UUID contactId);
+
     void insert(OwnerAccount account);
 
     // ---- 写（P003-M2-4：业主账号全生命周期，FR-ADM-006） ----

@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 产品设计
 status: Active
-version: 1.0.0
+version: 1.0.1
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-08-06
+last_updated: 2026-08-18
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - V1 信息架构与导航
@@ -72,6 +72,7 @@ related_documents:
 | `PAGE-ADM-002` | Community、楼栋与房屋 | ROLE-001、ROLE-002 | FR-ADM-003～005 |
 | `PAGE-ADM-003` | 业主与房屋绑定 | ROLE-001、ROLE-002、ROLE-003 | FR-ADM-005、FR-ADM-010 |
 | `PAGE-ADM-004` | Excel 导入向导 | ROLE-001 | FR-ADM-007～009、AC-001 |
+| `PAGE-ADM-005` | 业主账号管理 | ROLE-001、ROLE-002 | FR-ADM-006、AC-005 |
 | `PAGE-KB-001` | 知识库管理 | ROLE-001 | FR-CS-001 |
 | `PAGE-CS-001` | 对话列表 | ROLE-001、ROLE-002 | FR-CS-002～009 |
 | `PAGE-CS-002` | 对话详情与接管 | ROLE-001、ROLE-002 | FR-CS-003～010、AC-006～008 |
@@ -203,3 +204,4 @@ related_documents:
 
 - 2026-08-06：依据 Active V1 PRD v1.0.0 创建 Draft v0.1.0，建立信息架构、页面目录、八条核心流程、通用页面状态和三项 Review Blocking。
 - 2026-08-06：项目负责人确认工单终止、正式账单取消和 L2 审批生命周期规则；关闭三项 Blocking，与 Domain Model 完成交叉校准并通过独立 Review，转为 Active v1.0.0。
+- 2026-08-18：页面目录新增 `PAGE-ADM-005`（业主账号管理，ROLE-001/002，FR-ADM-006、AC-005）；§3.1 导航既有"账号"项落位（v1.0.1，P003-M2-5a）。

@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.0.1
+version: 1.0.2
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-08-07
+last_updated: 2026-08-18
 last_reviewed: 2026-08-07
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
@@ -42,7 +42,7 @@ related_documents:
 | 验收标准 `AC` | 35 | 全部映射到 `TEST` 或人工验收（Quality Spec §19） |
 | 非功能要求 `NFR` | 14 | 全部映射到 `TEST` 或人工验收（Quality Spec §20） |
 | 用户场景 `US` | 10 | 含黄金场景 US-010 |
-| 页面 `PAGE` | 23 | 流程 `FLOW` 8 条 |
+| 页面 `PAGE` | 24 | 流程 `FLOW` 8 条 |
 | 实体 `ENTITY` | 29 | 状态机 `STATE` 9 个、不变量 `INV` 14 条 |
 | API 操作 | 140 | 123 个路径；73 个 `FR` 全部显式引用 |
 | Agent | 3 个 Subgraph | 工具 12 个 + 人工专属 4 类 |
@@ -58,7 +58,7 @@ related_documents:
 | FR-ADM-003 | BR-006、INV-002 | PAGE-ADM-002 | ENTITY-TEN-001、ENTITY-COM-001 | getCommunity、updateCommunity | 不适用 | AC-003 | TEST-SEC-001~003 | Ready |
 | FR-ADM-004 | BR-006 | PAGE-ADM-002 | ENTITY-PROP-001、ENTITY-PROP-002 | createBuilding、updateBuilding、listBuildings、createUnit、updateUnit、listUnits | 不适用 | AC-001（房屋台账数据） | TEST-IMP-001 | Ready |
 | FR-ADM-005 | BR-001、BR-002 | PAGE-ADM-002、PAGE-ADM-003 | ENTITY-PROP-003、ENTITY-PROP-004 | createOwnerContact、updateOwnerContact、listOwnerContacts、createBinding、updateBinding、terminateBinding、listUnitBindings | 不适用 | AC-028 | TEST-SEC-009 | Ready |
-| FR-ADM-006 | BR-007 | PAGE-AUTH-002 | ENTITY-IDN-002 | createOwnerAccount、updateOwnerAccount、disableOwnerAccount、enableOwnerAccount、resetOwnerPassword、ownerLogin | 不适用 | AC-005 | TEST-SEC-005 | Ready |
+| FR-ADM-006 | BR-007 | PAGE-AUTH-002、PAGE-ADM-005 | ENTITY-IDN-002 | createOwnerAccount、updateOwnerAccount、disableOwnerAccount、enableOwnerAccount、resetOwnerPassword、ownerLogin | 不适用 | AC-005 | TEST-SEC-005 | Ready |
 | FR-ADM-007 | BR-001 | PAGE-ADM-004、FLOW-002 | ENTITY-IMP-001、STATE-IMP-001 | downloadImportTemplate、uploadImport、getImportBatch、listImportErrors、downloadImportErrorReport | 不适用 | AC-001 | TEST-IMP-001 | Ready |
 | FR-ADM-008 | BR-001 | PAGE-ADM-004、FLOW-002 | ENTITY-IMP-001、STATE-IMP-001 | uploadImport、revalidateImport、confirmImport、getImportBatch | 不适用 | AC-001 | TEST-IMP-002 | Ready |
 | FR-ADM-009 | BR-001 | PAGE-ADM-004、FLOW-002 | ENTITY-IMP-001、STATE-IMP-001 | listImportErrors、downloadImportErrorReport、revalidateImport | 不适用 | AC-001 | TEST-IMP-002 | Ready |
@@ -231,3 +231,4 @@ related_documents:
 - 2026-08-07：依据 Active PRD、Product Design、Domain Model、System Design、API Contract、AI Agent Spec 与 Quality Spec Draft 创建 Draft v0.1.0，建立 73 个 `FR`、10 个 `US`、14 个 `NFR` 的完整追踪，登记 `BLK-TM-001` 至 `BLK-TM-003`。
 - 2026-08-07：项目负责人确认 `BLK-TM-002` 采用人工验收覆盖；Claude Code 受李彬委托代曾旭辉完成独立 Review，未发现新增 Blocking；关闭 `BLK-TM-001` 与 `BLK-TM-003`，87 行状态更新为 `Ready`，本文档转为 `Active` v1.0.0。
 - 2026-08-07：Delivery Plan 独立 Review 发现两处 eval 责任错配（bump v1.0.1）：`FR-WO-006` 行与 `US-004` 行的 `TEST-AGENT-004` 更正/移除，L3 报修判定责任统一为 `TEST-AGENT-003`，与 Quality Spec §19 `AC-032` 同步修正。
+- 2026-08-18：`FR-ADM-006` 行 `PAGE/FLOW` 列补 `PAGE-ADM-005`（业主账号管理，P003-M2-5a）；§2 覆盖统计页面 23→24（v1.0.2）。

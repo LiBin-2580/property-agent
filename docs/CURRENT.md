@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.38.0
+version: 1.39.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-17
+last_updated: 2026-08-18
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -104,10 +104,11 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 - 2026-08-14 完成 P003-M2-1（identity 模块与内部账号认证）：Migration V4（internal_account + role_assignment + RLS）、11 个认证/账号 API（login/logout/me/改密/重置/创建/查询/列表/更新/停用/启用，多角色并集授权，登录建立 Tenant/Community/角色可信上下文）、真登录页（PAGE-AUTH-001）与账号管理页（PAGE-ADM-001）；TEST-IDN-001 9/9、server 全量 23/23 绿，前端 typecheck/lint/test/build 绿。实施中发现并修复两个根因级问题：MP 3.5.6 `selectOne` 不触发 TenantSqlInterceptor（登录后 GUC 残留空串 `''` 导致 RLS `''::uuid` 崩溃，仓库查询改 `selectList` 覆盖）与乐观锁插件未注册（`@Version` 更新抛 BindingException，注册 `OptimisticLockerInnerInterceptor`），详见 P003 §12/§13。V1 无自注册功能，为解决引导死锁新增 Migration V5 种子管理员（`seed-admin`/`Admin@2026` 本地占位/ROLE-001，决策 6），真实库验证登录→建号→列表闭环，M2-2 台账 Migration 编号顺延为 V6。
 - 2026-08-16 完成 P003-M2-2（property 模块与基础台账）：Migration V6（台账六表 + community.address + binding.terminated_reason，FORCE RLS + 唯一/部分唯一索引）、property 模块 15 个台账 API（Community/楼栋/房屋/联系人/绑定）与 identity 2 个只读业主账号 API（listOwnerAccounts/getOwnerAccount）、责任人唯一与切换语义（INV-003：切换同事务结束原责任人、历史保留、部分唯一索引冲突 409 PRIMARY_PAYER_CONFLICT）、terminateBinding 幂等、ROLE-004 台账负向 403（BR-003）、前端 PAGE-ADM-002（小区台账：Community/楼栋/房屋）与 PAGE-ADM-003（业主联系人/绑定面板：选号绑定/指定责任人/切换/终止/历史展示）；PropertyLedgerIntegrationTest 6/6、MigrationTest 4/4、Modulith 结构验证与 `npm run verify` 全绿。模块边界落地 `identity.api` 命名空间（@NamedInterface 暴露 OwnerAccountQueryService，发现 3/决策 7）。下一步开始 P003-M2-3（importjob 模块与 Excel 导入）。
 - 2026-08-17 完成 P003-M2-4（业主账号与业主端入口）：业主账号写端点 5 个 + 业主登录体系 3 个（ownerLogin/ownerLogout/ownerMe，BR-007 角色门禁收口、BR-002 仅本人绑定房屋、BR-005 停用/重置撤销会话、登录 429 限流落地）、前端 PAGE-AUTH-002 业主登录页 + PAGE-OWN-001 房屋摘要骨架 + ownerAuth store 与双身份互斥路由守卫、OwnerPortalIntegrationTest 16/16 与 `npm run verify` 全绿；修订 §4 口径并登记发现 16/17/18（详见「已完成」）。下一步开始 P003-M2-5（安全与隔离测试收口）。
+- 2026-08-18 完成 P003-M2-5a（PAGE-ADM-005 业主账号管理页，M2-5 前置步骤，文档驱动先行）：前端 `OwnerAccountsPage.vue`（列表/关键词搜索/分页/绑定房屋 hover 展开/创建选联系人自动带入手机号/重置/停用/启用，操作按钮仅 ROLE-001）、路由 `admin-owner-accounts`（ROLE-001/002）与 AdminLayout 菜单接线；后端决策 8 方案 B（`createOwnerAccount` 加 `findByContactId` 联系人唯一校验，409 DUPLICATE_KEY）；`OwnerPortalIntegrationTest` 补负例并新增无账号联系人夹具（修复旧用例误用已建账号联系人），16/16 全绿、server 全量 51/51、`npm run verify` 全绿。决策 8 ②（Migration V8 唯一索引 + 契约错误码升级 + 导入路径对齐）留 M2-5 第 6 步。
 
 ## 下一步
 
-1. P003-M2-5 安全与隔离测试收口：`TEST-SEC-001~003` 跨 Tenant 越权负向、`TEST-MIG-002/005` 增量升级与回滚、`PAGE-HOME-001` 管理工作台骨架、前端通用状态抽查。
+1. P003-M2-5 安全与隔离测试收口：`TEST-SEC-001~003` 跨 Tenant 越权负向、`TEST-MIG-002/005` 增量升级与回滚、第 6 步决策 8 彻底强制（Migration V8 唯一索引 + 契约错误码 `CONTACT_ACCOUNT_EXISTS` 升级 + 导入路径对齐）、`PAGE-HOME-001` 管理工作台骨架、前端通用状态抽查。
 2. P003-M2-6 M2 人工验收与文档传播（含独立 Review）；M1 验收复核（曾旭辉独立复核验收记录，结论记入 evidence）。
 3. M2 完成后按 Delivery Plan 第 6.2 节并行安排推进（M3/M4 与 M6 并行窗口）。
 
@@ -121,7 +122,7 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 
 - `docs/plans/completed/P001-full-project-documentation-system.md`（已完成并归档，2026-08-12）
 - `docs/plans/completed/P002-m1-engineering-foundation.md`（已完成并归档，2026-08-13；M1 工程底座交付）
-- `docs/plans/active/P003-m2-identity-and-ledger.md`（M2 身份与基础台账，2026-08-13 创建，项目负责人已批准；M2-1~M2-4 已完成，M2-5 尚未执行）
+- `docs/plans/active/P003-m2-identity-and-ledger.md`（M2 身份与基础台账，2026-08-13 创建，项目负责人已批准；M2-1~M2-4 与 M2-5a 已完成，M2-5/M2-6 尚未执行）
 
 ## 当前验证状态
 

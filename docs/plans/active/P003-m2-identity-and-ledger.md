@@ -7,7 +7,7 @@ owner: 李彬
 reviewers:
   - 曾旭辉
 created_at: 2026-08-13
-last_updated: 2026-08-17
+last_updated: 2026-08-18
 scope:
   - identity/property/importjob 三个后端模块（内部账号、台账、Excel 导入）
   - 业主账号与业主端登录入口
@@ -77,7 +77,7 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 
 - 需求与场景：PRD `US-001/US-002`、`FR-ADM-001~010`、`AC-001~005`、`AC-028`、`BR-001~007`、`BR-023`。
 - 领域：Domain Model `ENTITY-IDN-001~003`、`ENTITY-PROP-001~004`、`ENTITY-IMP-001`、`STATE-IMP-001`、`INV-001~003`、`INV-005`、§7 幂等并发审计、§8 删除与归档（账号停用代替删除、绑定失效代替删除）。
-- 流程与页面：Product Design `FLOW-001/002`、`PAGE-AUTH-001/002`、`PAGE-ADM-001~004`、`PAGE-HOME-001`、`PAGE-OWN-001`、§6 通用页面状态。
+- 流程与页面：Product Design `FLOW-001/002`、`PAGE-AUTH-001/002`、`PAGE-ADM-001~005`、`PAGE-HOME-001`、`PAGE-OWN-001`、§6 通用页面状态。
 - 架构与工程：System Design §6（服务端 Session/Argon2id/CSRF/可信上下文/字段级授权）、§7（四层防线/约束索引/角色边界）、§8（UUID 主键/UTC/金额精度/version/事务/不可变/Migration 只前进）、§9（幂等键/乐观并发/业务唯一键）、§10（Outbox/任务租约）、§11（对象存储/Excel 导入限制）、§12（API 前缀/轮询/Problem Details）。
 - 决策：ADR-005（无 Redis）、ADR-009（RLS）、ADR-010（Outbox）、ADR-011（MyBatis-Plus）、ADR-012（单机拓扑/服务端 Session）、ADR-013（serviceAuth）。
 - API：`docs/06-api-contract.yaml` v1.0.1 tag `auth`/`admin-accounts`/`community`/`imports`/`files`，共 44 个操作（tag 统计口径：auth 7、admin-accounts 7、community 22、imports 7、files 1；M2 各步骤计划实现其中 39 个，另在 M2-2 落地契约 community tag 下的只读业主账号 2 个 `listOwnerAccounts/getOwnerAccount`；`ownerMe`/`ownerLogout` 在 M2-4 实现（修订：原口径"随后续里程碑"已改，见 §12 发现）；`downloadFile`（files tag，工单附件）留后续里程碑；§6 各步骤列出）；Controller 与前端类型不得手写重复契约。
@@ -131,13 +131,22 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 3. 前端：`PAGE-AUTH-002` 业主登录页（手机号 + 密码）、`PAGE-OWN-001` 房屋摘要骨架（绑定房屋列表，账单/消息/报修摘要占位，后续里程碑接线）。
 4. 验证：`TEST-SEC-005`（业主绑定范围：仅本人绑定房屋、ID 猜测统一不泄露存在性响应 + 安全审计）；手工冒烟：物业人员创建业主账号 → 业主登录 → 看到绑定房屋骨架。
 
+### P003-M2-5a PAGE-ADM-005 业主账号管理页
+
+1. 前端新增 `PAGE-ADM-005`（业主账号管理）：列表（`listOwnerAccounts` 分页 + `keyword` 手机号/姓名搜索）、创建（联系人下拉复用 `listOwnerContacts`，选中自动带入手机号可改，`createOwnerAccount` 提交 contactId/phone/password）、重置密码（`resetOwnerPassword`）、停用/启用（`disableOwnerAccount`/`enableOwnerAccount`，停用/启用均 confirm，停用提示撤销全部会话）。
+2. 权限：路由 `meta.roles: [ROLE-001, ROLE-002]`；重置/停用/启用按钮仅 `ROLE-001` 渲染（契约 `x-roles` 细粒度，`FR-ADM-006` 管理端入口由本页补齐）。
+3. 复用：生成 Client 既有操作（不改契约、不重新生成产物）、`shared/api/errors.ts` 错误码映射、`PAGE-ADM-001` 列表/创建/重置交互模式。
+4. 防呆校验 + 后端应用层校验（决策 8）：创建时选中联系人后调 `listOwnerAccounts(keyword=联系人手机号)` 检查该联系人是否已有账号，命中则阻塞提交并提示；`createOwnerAccount` 同步加 `findByContactId` 校验（409 `DUPLICATE_KEY`，复用现有错误码，方案 B）；数据库唯一索引、契约错误码升级与导入路径对齐归 P003-M2-5 第 6 步。
+5. 验证：前端 typecheck/lint/test/build 全绿；`npm run verify` 全绿；手工冒烟——ROLE-001 全功能可用、ROLE-002 无重置/停用/启用按钮、停用后业主登录被拒、已有账号联系人创建被阻塞。
+
 ### P003-M2-5 安全与隔离测试收口
 
 1. `TEST-SEC-001~003`：内部账号、业主、导入入口跨 Tenant 越权负向（`AC-003`，审计事件含安全事件）；对象 ID 猜测统一响应。
-2. `TEST-MIG-002/005`：增量升级（V3 → V6）与回滚验证（expand/contract 检查）。
+2. `TEST-MIG-002/005`：增量升级（V3 → V6/V7/V8）与回滚验证（expand/contract 检查）。
 3. `PAGE-HOME-001` 管理工作台骨架（授权导航分区，数据摘要 M8 接线）。
-4. 前端冒烟：管理端五页 + 业主端两页加载/空/错误/无权限通用状态抽查；Nginx 同源代理下全链路 200。
+4. 前端冒烟：管理端六页 + 业主端两页加载/空/错误/无权限通用状态抽查；Nginx 同源代理下全链路 200。
 5. 全量回归：`npm run verify`（含 CI 触发）全绿；`TEST-MIG-001~005` 全量通过。
+6. 服务端彻底强制"一个联系人最多一个业主账号"（决策 8，文档驱动先行）：Migration `V8` 唯一索引（tenant_id, contact_id 全状态，兜底应用层并发窗口）；API Contract `createOwnerAccount` 错误码由 `DUPLICATE_KEY` 升级为 `CONTACT_ACCOUNT_EXISTS`（409）并重新生成 Client（`TEST-CON-001/002`），替换 M2-5a 方案 B 校验；PRD `FR-ADM-006` 与 Domain Model 登记不变量；导入校验（ImportValidationService 行级错误）/确认路径（ImportConfirmService 手机号复用逻辑）对齐新规则（"联系人不同但手机号相同"与"同一联系人不同手机号"两类冲突语义）；补集成测试（正例 + 负例 + 导入冲突）。
 
 ### P003-M2-6 M2 人工验收与文档传播
 
@@ -147,7 +156,7 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 
 ## 7. 编码或实施就绪门禁
 
-1. 关联 Active 文档全部就绪：PRD（US-001/002、FR-ADM-001~010、AC-001~005、AC-028）、Product Design（FLOW-001/002、7 个页面）、Domain Model（9 个实体、STATE-IMP-001、INV-001~003/005）、System Design（§6~§12 对应约束）、API Contract v1.0.1（5 个 tag 共 44 个操作，M2 计划实现其中 39 个）、Quality Spec（TEST 编号映射），追踪矩阵 87 行 Ready。
+1. 关联 Active 文档全部就绪：PRD（US-001/002、FR-ADM-001~010、AC-001~005、AC-028）、Product Design（FLOW-001/002，M2 页面 9 个：PAGE-AUTH-001/002、PAGE-ADM-001~005、PAGE-HOME-001 骨架、PAGE-OWN-001）、Domain Model（9 个实体、STATE-IMP-001、INV-001~003/005）、System Design（§6~§12 对应约束）、API Contract v1.0.1（5 个 tag 共 44 个操作，M2 计划实现其中 39 个）、Quality Spec（TEST 编号映射），追踪矩阵 87 行 Ready。
 2. M2 不含 Agent 行为，Agent 相关检查不适用；无未解决 Blocking（`BLK-DEL-003` M2 部分由本计划 §6 Migration 细化关闭）。
 3. 本 ExecPlan 经项目负责人确认（2026-08-13 批准）；§13 决策 1/2/3 经项目负责人确认（2026-08-13 批准）。
 4. 每步完成满足 Quality Spec §5 门禁与 `npm run verify` 全绿；Migration 步骤通过空库/增量/RLS 测试；契约步骤通过 `TEST-CON-001/002`。
@@ -186,6 +195,7 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 - [x] 2026-08-16：P003-M2-2 完成——Migration V6（台账六表 + community.address + binding.terminated_reason，FORCE RLS + 唯一/部分唯一索引）、property 模块 15 个台账 API + identity 2 个只读业主账号 API（listOwnerAccounts/getOwnerAccount）、绑定唯一责任人切换与终止幂等（INV-003）、ROLE-004 台账负向 403、前端 PAGE-ADM-002/003（小区台账 + 业主联系人/绑定页）；PropertyLedgerIntegrationTest 6/6、Modulith 结构验证、server 全量测试与 `npm run verify` 全绿；登记 §12 发现 3（Modulith 命名空间）与 §13 决策 7（identity.api 暴露面）。
 - [x] 2026-08-16：P003-M2-3 完成——Migration V7（import_batch + import_error + idempotency_record，FORCE RLS + 幂等键唯一约束）、7 个契约操作（模板下载/上传/校验状态/错误分页/错误报告下载/确认/批次详情，上传 202 + Worker 异步校验）、最小 Outbox/Worker 骨架（workflow_task + SKIP LOCKED 租约 + at-least-once + TaskHandler 路由）、POI 流式 SAX 解析与模板往返、MinIO 对象存储接入、幂等键三态、前端导入向导页（PAGE-ADM-004）；ImportIntegrationTest 5/5、MigrationTest 4/4、Modulith 与 `npm run verify` 全绿；登记 §12 发现 4—10。2026-08-17 完成真实环境联调与遗留修复（发现 11—15：数值单元格 NPE、模板唯一性批注、http.ts 从未引用、MinIO 凭证缺省、local profile 凭据错配），全链路端到端验证通过；§14 补 M2-3 Review 结论。
 - [x] 2026-08-17：P003-M2-4 完成——业主账号全生命周期（create/update/disable/enable/reset）、业主登录体系（ownerLogin/ownerLogout/ownerMe，BR-007 收口：/auth/internal/** ROLE-001~004、/auth/owner/** ROLE-005、/owner-accounts 写端点按契约 x-roles 门禁）、ownerMe 仅返回本人绑定房屋（BR-002，身份域消费 property 绑定数据）；前端 PAGE-AUTH-002 业主登录页、PAGE-OWN-001 房屋摘要骨架、ownerAuth store 与双身份会话互斥路由守卫；OwnerPortalIntegrationTest 16/16（TEST-SEC-005：绑定范围/存在性不泄露/会话撤销/BR-007 负向/CSRF 精确断言/并发幂等/429 限流）、IdentityIntegrationTest 10/10、server 全量 50/50、Modulith 结构验证与 `npm run verify` 全绿；ownerMe/ownerLogout 在 M2-4 落地（修订 §4 口径，见 §12 发现 16）；登记 §12 发现 16（OwnerUnitQueryService 接口下沉破环，偏离假设 3）、17（P002-M1-6 Mock 网关测试 WinError 10053 偶发，修复后稳定）与 18（登录 429 限流落地，假设 8 观察关闭）。
+- [x] 2026-08-18：P003-M2-5a 完成（PAGE-ADM-005 业主账号管理页 + 决策 8 方案 B 后端校验）——前端 `OwnerAccountsPage.vue`（列表/关键词搜索/分页/绑定房屋 hover 展开/创建选联系人自动带入手机号/重置/停用/启用，按钮级权限 ROLE-001）、路由 `admin-owner-accounts`（ROLE-001/002）与 AdminLayout 菜单接线；后端 `createOwnerAccount` 增加 `findByContactId` 联系人唯一校验（409 DUPLICATE_KEY，方案 B，决策 8 ①）；`OwnerPortalIntegrationTest` 补负例并新增无账号联系人夹具（CONTACT_4，修复旧用例误用已建账号联系人），16/16 全绿；server 全量 51/51、`npm run verify` 全绿。决策 8 ②（Migration V8 唯一索引 + 契约错误码 CONTACT_ACCOUNT_EXISTS + 导入对齐）留在 M2-5 第 6 步。
 - [ ] P003-M2-5：安全与隔离测试收口。
 - [ ] P003-M2-6：M2 人工验收与文档传播。
 
@@ -227,6 +237,7 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 - **决策 5（实施中记录，2026-08-14）**：Spring Security 7.1 采用 `csrf.spa()`（SPA 适配：CookieCsrfTokenRepository 下发 HttpOnly=false 的 `XSRF-TOKEN` cookie，前端 `http.ts` 请求拦截器为非安全方法自动回传 `X-XSRF-TOKEN`）；生成 Client 配置 `includeInEntry: true`，使 `import { client } from '@property-agent/api-client'` 可配置 `baseUrl: '/api/v1'` 与凭据。理由：前后端分离 + Nginx 同源代理 + cookie 会话下需要 CSRF 防护（ADR-012），SPA 方案免额外暴露 CsrfToken 端点；实现约束：生成 Client 产物改动必须同步提交（TEST-CON-002 门禁）。
 - **决策 6（实施中记录，2026-08-14）**：V1 无自注册功能（PRD `FR-ADM-001`：账号由管理员创建），而 `createInternalAccount` 需要已认证 ROLE-001，系统存在"第一个账号"引导死锁。解决：新增 Migration `V5__seed_internal_admin.sql` 以 migration_role（BYPASSRLS）插入种子管理员 `seed-admin`（固定 UUID、Argon2id 哈希、ROLE-001），任何环境初始化后立即可登录并建号；密码 `Admin@2026` 为本地/演示占位（与 IdentityIntegrationTest 种子一致），部署环境必须通过 `resetInternalPassword` 立即改密。连带：M2-2 的台账 Migration 编号由 V5 顺延为 V6；`InternalAccountApplicationService` 创建账号时显式 `setVersion(0L)`（否则 insert 后实体 version 为 null，响应序列化成字符串 "null"，破坏 If-Match 乐观锁契约语义）。
 - **决策 7（实施中记录，2026-08-16）**：跨模块依赖统一走 `@NamedInterface` 标注的 `api` 命名空间（发现 3）。`identity/api/` 为 identity 对外的唯一暴露面（`OwnerAccountQueryService` 只读查询 + `OwnerAccountWriteService` 导入确认侧写通道 + `OwnerAccountBrief` 传输 DTO），property 经接口取账号摘要组装绑定响应（§5.2 规则 1：不直查 owner_account 表）；后续模块（workorder/billing 等）对外暴露同样在各自 `api` 包加 `@NamedInterface("api")`，禁止跨模块引用未标注包。
+- **决策 8（已确认，2026-08-18 项目负责人批准）：一个联系人最多一个业主账号（含停用账号）**。理由：`owner_account.contact_id` 当前无唯一约束，手工创建可给同一联系人建多个账号，导致同一业主多个登录身份、绑定与账单归属混乱。规则：联系人与账号 1:1，账号停用代替删除（Domain Model §8）语义下停用账号仍占用名额，只能启用原账号，不得重建。落地分三步——① P003-M2-5a（本步骤）：前端防呆（选中联系人查询已有账号，命中阻塞提示）+ 后端应用层校验（`createOwnerAccount` 加 `findByContactId`，409 `DUPLICATE_KEY` 复用现有错误码，方案 B，改动约 15 行，不改契约/Migration）；② P003-M2-5 第 6 步：Migration V8 唯一索引（tenant_id, contact_id 全状态）彻底兜底并发窗口，契约错误码升级 `CONTACT_ACCOUNT_EXISTS`（替换方案 B 校验），导入校验/确认两路径对齐（注意导入现按手机号复用账号 ImportConfirmService，须梳理"联系人不同但手机号相同"与"同一联系人不同手机号"两类冲突语义）；③ 文档驱动：PRD/Domain Model 登记不变量、契约、矩阵、Quality Spec 同步。
 
 ## 14. 结果与复盘
 
@@ -343,3 +354,6 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 - 2026-08-17：与代码实际一致性核对后修正数字口径——§4 契约 tag 操作数 39 改 44（tag 统计口径 + M2 计划实现 39 个与 M2-2 额外落地 2 个只读的说明）；§11 M2-2 条目 property 台账 API 14 改 15（与 §6 步骤清单及代码一致）；§13 决策 7 补充 `identity/api` 实际暴露面（OwnerAccountQueryService/OwnerAccountWriteService/OwnerAccountBrief）；§14 修复记录 errors.ts 映射条数补全（16 契约码 + 9 扩展码 = 25 条）。
 - 2026-08-17：修订 §4，`ownerMe`/`ownerLogout` 归 M2-4、`downloadFile` 留后续里程碑（原口径"3 个端点随后续里程碑落地"与 §6 M2-4 步骤 2 矛盾，见 §12 发现 16）；P003-M2-4 完成（§11 勾选、§12 发现 16/17、§14 补 M2-4 Review 结论）；附带修复 P002-M1-6 Mock 网关测试 Windows 偶发连接中止。
 - 2026-08-17：登录 429 限流落地（发现 18）：`internalLogin`/`ownerLogin` 连续失败 ≥5 次（10 分钟窗口）后返回 429 `RATE_LIMITED`，与契约声明的 429 响应对齐；两个集成测试各补 1 用例，`npm run verify` 全绿。
+- 2026-08-18：新增 §6 `P003-M2-5a`（PAGE-ADM-005 业主账号管理页，M2-5 前置步骤，文档驱动先行）：PRD `FR-ADM-006` 扩展管理端操作描述（v1.0.1）、Product Design 页面目录新增 `PAGE-ADM-005`（v1.0.1）、Delivery Plan M2 范围页面列表补全（v1.0.1）、追踪矩阵 `FR-ADM-006` 行补页面与统计 23→24（v1.0.2）；同步 §4 页面清单与 §7 门禁 M2 页面数（原"7 个页面"漏算 `PAGE-HOME-001` 骨架，改为显式枚举 9 个）、§11 进度新增条目。
+- 2026-08-18：任务 spec（`tasks/P003-M2-5a-owner-account-management.md`）经项目负责人 Review 后修订：绑定房屋列展示细化（0 显示"未绑定"、hover 展开房屋列表）、创建对话框手机号自动带入可改、创建成功行为、启用加 confirm、联系人重复账号校验；登记决策 8（一个联系人最多一个业主账号，含停用状态；前端防呆 + 后端应用层校验（方案 B，DUPLICATE_KEY 兜底）归 M2-5a，Migration V8 唯一索引 + 契约错误码升级 + 导入对齐归 M2-5 第 6 步，文档驱动先行）。
+- 2026-08-18：P003-M2-5a 实现完成（§11 勾选）——前端 `OwnerAccountsPage.vue` + 路由/菜单接线；后端决策 8 方案 B 校验（`findByContactId`，409 DUPLICATE_KEY）；`OwnerPortalIntegrationTest` 补负例并新增 CONTACT_4 夹具（修复旧用例误用已建账号联系人导致 409 回归）；server 全量 51/51、`npm run verify` 全绿；task spec 归档 `tasks/completed/`、evidence 与 CHANGELOG 已更新。

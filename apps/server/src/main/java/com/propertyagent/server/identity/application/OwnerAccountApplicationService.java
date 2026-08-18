@@ -162,6 +162,10 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
         if (accountRepository.findByPhone(operator.tenantId(), request.phone()).isPresent()) {
             throw new BusinessException("DUPLICATE_KEY", HttpStatus.CONFLICT, "手机号已存在业主账号");
         }
+        // 决策 8：一个联系人最多一个业主账号（含停用，停用代替删除语义下不重建）
+        if (accountRepository.findByContactId(operator.tenantId(), request.contactId()).isPresent()) {
+            throw new BusinessException("DUPLICATE_KEY", HttpStatus.CONFLICT, "该联系人已有业主账号");
+        }
         // contactId 必须存在且同 Tenant（假设 7）：identity 只读引用 owner_contact（findBriefs 同模式）
         String contactName = accountRepository
                 .findContactName(operator.tenantId(), request.contactId())

@@ -83,6 +83,15 @@ public class OwnerAccountRepositoryImpl implements OwnerAccountRepository {
     }
 
     @Override
+    public Optional<OwnerAccount> findByContactId(UUID tenantId, UUID contactId) {
+        return accountMapper.selectList(new LambdaQueryWrapper<OwnerAccount>()
+                        .eq(OwnerAccount::getTenantId, tenantId)
+                        .eq(OwnerAccount::getContactId, contactId)
+                        .last("LIMIT 1"))
+                .stream().findFirst();
+    }
+
+    @Override
     public void insert(OwnerAccount account) {
         accountMapper.insert(account);
     }
