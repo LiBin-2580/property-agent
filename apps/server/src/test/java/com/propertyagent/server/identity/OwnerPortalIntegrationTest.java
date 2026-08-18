@@ -78,6 +78,7 @@ class OwnerPortalIntegrationTest {
     private static final String CONTACT_1_ID = "77777777-7777-7777-7777-777777777777";
     private static final String CONTACT_2_ID = "88888888-8888-8888-8888-888888888888";
     private static final String CONTACT_3_ID = "99999999-9999-9999-9999-999999999999";
+    private static final String CONTACT_4_ID = "abcd0001-0000-4000-8000-000000000001";
     private static final String ACCOUNT_A_ID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
     private static final String ACCOUNT_B_ID2 = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
     private static final String ACCOUNT_NO_BINDING_ID = "cccccccc-cccc-cccc-cccc-cccccccccccc";
@@ -175,6 +176,7 @@ class OwnerPortalIntegrationTest {
         insertContact(CONTACT_1_ID, "张三", OWNER_A_PHONE);
         insertContact(CONTACT_2_ID, "李四", OWNER_B_PHONE);
         insertContact(CONTACT_3_ID, "王五", "13800000009");
+        insertContact(CONTACT_4_ID, "陈六", "13800000030");
         insertOwnerAccount(ACCOUNT_A_ID, CONTACT_1_ID, OWNER_A_PHONE, "ACTIVE");
         insertOwnerAccount(ACCOUNT_B_ID2, CONTACT_2_ID, OWNER_B_PHONE, "ACTIVE");
         insertOwnerAccount(ACCOUNT_NO_BINDING_ID, CONTACT_3_ID, OWNER_NO_BINDING_PHONE, "ACTIVE");
@@ -496,14 +498,14 @@ class OwnerPortalIntegrationTest {
                                 + "\",\"phone\":\"" + newPhone + "\",\"password\":\"Owner@2026\"}"))
                 .andExpect(status().isNotFound());
 
-        // 成功 → 201
+        // 成功 → 201（决策 8：联系人无账号才可创建）
         MvcResult created = mockMvc.perform(post("/api/v1/owner-accounts").with(withXsrf(admin))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"contactId\":\"" + CONTACT_3_ID
+                        .content("{\"contactId\":\"" + CONTACT_4_ID
                                 + "\",\"phone\":\"" + newPhone + "\",\"password\":\"Owner@2026\"}"))
                 .andExpect(status().isCreated()).andReturn();
         JsonNode body = readJson(created);
-        assertEquals("王五", body.get("contactName").asText());
+        assertEquals("陈六", body.get("contactName").asText());
         assertEquals("ACTIVE", body.get("status").asText());
         assertNotNull(body.get("id").asText());
 
@@ -514,6 +516,13 @@ class OwnerPortalIntegrationTest {
                                 + "\",\"phone\":\"" + newPhone + "\",\"password\":\"Owner@2026\"}"))
                 .andExpect(status().isConflict());
 
+        // 决策 8：同一联系人（已建账号）换手机号再创建 → 409 DUPLICATE_KEY
+        mockMvc.perform(post("/api/v1/owner-accounts").with(withXsrf(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"contactId\":\"" + CONTACT_3_ID
+                                + "\",\"phone\":\"13800000011\",\"password\":\"Owner@2026\"}"))
+                .andExpect(status().isConflict());
+
         // 新账号可直接登录
         assertEquals(200, ownerLogin(newPhone, OWNER_PASSWORD).getResponse().getStatus());
     }
@@ -521,10 +530,10 @@ class OwnerPortalIntegrationTest {
     @Test
     void ownerAccountWriteRoleGates() throws Exception {
         Auth cs = authenticate(CS_USERNAME, CS_PASSWORD);
-        // ROLE-002 可创建账号（契约 x-roles）
+        // ROLE-002 可创建账号（契约 x-roles；决策 8：换用无账号联系人）
         mockMvc.perform(post("/api/v1/owner-accounts").with(withXsrf(cs))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"contactId\":\"" + CONTACT_3_ID
+                        .content("{\"contactId\":\"" + CONTACT_4_ID
                                 + "\",\"phone\":\"13800000012\",\"password\":\"Owner@2026\"}"))
                 .andExpect(status().isCreated());
         // ROLE-002 不可重置密码/停用（契约 x-roles 仅 ROLE-001）
