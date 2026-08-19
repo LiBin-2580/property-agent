@@ -380,6 +380,78 @@ class ImportIntegrationTest {
                 .andExpect(status().isConflict());
     }
 
+    // ---------- 决策 8：联系人 1:1 账号（P003-M2-5，TEST-SEC-003 导入侧） ----------
+
+    @Test
+    void contactConflictDetectedAtValidationEvenWithDifferentAccountPhone() throws Exception {
+        // 行级校验联系人维度：账号 phone 与联系人 phone 不同（管理员改过手机号）时，
+        // phone 重复检查不命中，但联系人维度检查必须命中（决策 8 INV-015）
+        seedJdbc.update("INSERT INTO owner_contact (id, tenant_id, community_id, name, phone, created_at)"
+                        + " VALUES (?, ?, ?, '存量联系人', '13800000050', now())",
+                UUID.randomUUID(), UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID));
+        seedJdbc.update("INSERT INTO owner_account (id, tenant_id, community_id, contact_id, phone,"
+                        + " password_hash, status, created_at)"
+                        + " VALUES (?, ?, ?, (SELECT id FROM owner_contact WHERE phone = '13800000050'),"
+                        + " '13900000002', 'x', 'ACTIVE', now())",
+                UUID.randomUUID(), UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID));
+
+        byte[] filled = fillTemplate(downloadTemplate(), List.of(
+                new RowData("冲突楼", "C-01", "C-101", "80", "", "李四", "13800000050", "Y")));
+
+        JsonNode batch = uploadAndDriveTo(filled, "contact_conflict.xlsx", "INVALID");
+        MvcResult errors = mockMvc.perform(get("/api/v1/imports/" + batch.get("id").asText() + "/errors")
+                        .with(withXsrf(admin)))
+                .andExpect(status().isOk()).andReturn();
+        List<String> codes = new ArrayList<>();
+        for (JsonNode item : readJson(errors).get("items")) {
+            codes.add(item.get("code").asText());
+        }
+        assertTrue(codes.contains("DUPLICATE_ACCOUNT"), "联系人维度冲突必须行级报 DUPLICATE_ACCOUNT");
+        assertEquals(0, count("building", "name = '冲突楼'"), "校验失败零部分写入");
+    }
+
+    @Test
+    void confirmFailsBatchWhenContactSlotTakenBetweenValidationAndConfirm() throws Exception {
+        // 决策 8 防御层级（P003-M2-5 假设 7）：
+        // 1) confirm 事务内重校验先拦截新冲突 → 409 STATE_CONFLICT，批次保留 READY 可重新校验；
+        // 2) createWithPlaceholderPassword 的 findByContactId 兜底（CONTACT_ACCOUNT_EXISTS →
+        //    FAILED）仅并发窗口（重校验与写入之间）可达，行级校验存在时不可稳定构造；
+        // 3) 重新校验后行级 DUPLICATE_ACCOUNT 落 INVALID。
+        byte[] filled = fillTemplate(downloadTemplate(), List.of(
+                new RowData("窗口楼", "W-01", "W-101", "80", "", "王五", "13800000061", "Y")));
+        JsonNode batch = uploadAndDriveTo(filled, "window.xlsx", "READY");
+        String batchId = batch.get("id").asText();
+
+        // 并发窗口：同手机号联系人被建号（账号 phone 不同，模拟其他入口创建）
+        seedJdbc.update("INSERT INTO owner_contact (id, tenant_id, community_id, name, phone, created_at)"
+                        + " VALUES (?, ?, ?, '窗口联系人', '13800000061', now())",
+                UUID.randomUUID(), UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID));
+        seedJdbc.update("INSERT INTO owner_account (id, tenant_id, community_id, contact_id, phone,"
+                        + " password_hash, status, created_at)"
+                        + " VALUES (?, ?, ?, (SELECT id FROM owner_contact WHERE phone = '13800000061'),"
+                        + " '13900000004', 'x', 'ACTIVE', now())",
+                UUID.randomUUID(), UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID));
+
+        MvcResult confirmResult = mockMvc.perform(post("/api/v1/imports/" + batchId + "/confirm")
+                        .with(withXsrf(admin))
+                        .header("Idempotency-Key", "confirm:" + batchId + ":slot")
+                        .contentType("application/json"))
+                .andExpect(status().isConflict()).andReturn();
+        assertEquals("STATE_CONFLICT", readJson(confirmResult).get("code").asText(),
+                "confirm 重校验必须先拦截新冲突（防御层 1）");
+        assertEquals("READY", getBatch(batchId).get("status").asText(),
+                "STATE_CONFLICT 语义：批次保留 READY 可重试（非 FAILED）");
+        assertEquals(0, count("building", "name = '窗口楼'"), "冲突拦截零部分写入");
+
+        // 再次 confirm 依然被拦截（防御层持续有效，无部分数据累积）
+        mockMvc.perform(post("/api/v1/imports/" + batchId + "/confirm")
+                        .with(withXsrf(admin))
+                        .header("Idempotency-Key", "confirm:" + batchId + ":slot2")
+                        .contentType("application/json"))
+                .andExpect(status().isConflict());
+        assertEquals(0, count("owner_account", "phone != '13900000004'"), "不新增任何账号");
+    }
+
     // ---------- TEST-CON-003：幂等键三态 ----------
 
     @Test

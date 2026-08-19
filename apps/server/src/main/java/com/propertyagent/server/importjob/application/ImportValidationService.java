@@ -253,6 +253,16 @@ public class ImportValidationService {
                     "手机号 " + row.phone() + " 已存在业主账号",
                     "该账号已存在，删除本行或改用其他手机号"));
         }
+        // 决策 8 行级校验（INV-015）：手机号命中现有联系人且该联系人已有账号（含停用）
+        // → 行级 DUPLICATE_ACCOUNT；与 phone 重复检查互补（不同手机号同一联系人场景）
+        if (!isBlank(row.phone()) && PHONE_PATTERN.matcher(row.phone()).matches()) {
+            ledgerQueryService.findContactByPhone(tenantId, row.phone())
+                    .map(PropertyLedgerBriefs.ContactBrief::id)
+                    .filter(contactId -> ownerAccountWriteService.findByContactId(tenantId, contactId).isPresent())
+                    .ifPresent(contactId -> errors.add(error(row.rowNo(), "联系人", "DUPLICATE_ACCOUNT",
+                            "联系人（手机号 " + row.phone() + "）已有业主账号（一个联系人最多一个账号，含停用）",
+                            "该联系人已有账号，删除本行或确认后复用原账号")));
+        }
     }
 
     // ---------- 流式解析（XSSF SAX 事件模型） ----------

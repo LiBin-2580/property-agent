@@ -1,0 +1,446 @@
+package com.propertyagent.server.security;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+
+import jakarta.servlet.http.Cookie;
+import io.minio.MinioClient;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * 跨 Tenant 越权负向收口（TEST-SEC-001~003，Quality Spec §10，P003-M2-5 步骤 6）。
+ *
+ * <p>三入口（内部账号 / 业主 / 导入）对 B 租户对象全部返回统一不泄露存在性响应，
+ * 与"对象不存在"响应逐字段一致（status/code/type/detail）；越权拒绝路径输出
+ * 结构化安全日志（M2 口径：warn 日志，审计表 M8 落地，假设 1）。</p>
+ *
+ * <p>实现注记（与契约/实现核对结果）：业主（ROLE-005）没有任何携带对象 ID 的业务端点
+ * （仅 owner/me、owner/logout），访问内部端点被 SecurityConfig 授权层 403 拦截
+ * （先于 Service 层，无 RLS 查询）；因此 TEST-SEC-002 按"相同角色路径下
+ * 越权对象与不存在对象响应逐字段一致（403）"验证不泄露存在性，
+ * 404 语义的逐字段一致性由 TEST-SEC-001/003（ROLE-001 有端点权限）覆盖。</p>
+ */
+@Testcontainers(disabledWithoutDocker = true)
+@SpringBootTest
+@AutoConfigureMockMvc
+@ExtendWith(OutputCaptureExtension.class)
+class SecurityIsolationIntegrationTest {
+
+    private static final String SEED_TENANT_ID = "11111111-1111-1111-1111-111111111111";
+    private static final String SEED_COMMUNITY_ID = "22222222-2222-2222-2222-222222222222";
+
+    /** Tenant B：隔离断言对象（AC-003，NFR-SEC-004）。 */
+    private static final String TENANT_B_ID = "dddddddd-dddd-dddd-dddd-dddddddddddd";
+    private static final String COMMUNITY_B_ID = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee";
+    private static final String BUILDING_B_ID = "ffffffff-ffff-ffff-ffff-ffffffffffff";
+    private static final String UNIT_B_ID = "11111111-2222-3333-4444-555555555555";
+    private static final String CONTACT_B_ID = "11111111-3333-4444-5555-666666666666";
+    private static final String ACCOUNT_B_ID = "11111111-4444-5555-6666-777777777777";
+    private static final String BATCH_B_ID = "11111111-5555-6666-7777-888888888888";
+
+    /** Tenant A 夹具（对象 ID 用于对照"不存在"）。 */
+    private static final String BUILDING_A_ID = "33333333-3333-3333-3333-333333333333";
+    private static final String UNIT_A_ID = "44444444-4444-4444-4444-444444444444";
+    private static final String CONTACT_A_ID = "77777777-7777-7777-7777-777777777777";
+    private static final String ACCOUNT_A_ID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+
+    private static final String ADMIN_USERNAME = "seed-admin";
+    private static final String ADMIN_PASSWORD = "Admin@2026";
+    private static final String OWNER_A_PHONE = "13800000001";
+    private static final String OWNER_PASSWORD = "Owner@2026";
+
+    /** Argon2 生成慢，同密码只编码一次。 */
+    private static final Map<String, String> HASH_CACHE = new ConcurrentHashMap<>();
+
+    @Container
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.4")
+            .withDatabaseName("property_app")
+            .withUsername("postgres")
+            .withPassword("test");
+
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", () -> "application_role");
+        registry.add("spring.datasource.password", () -> "app_placeholder_2026");
+        registry.add("spring.flyway.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.flyway.user", POSTGRES::getUsername);
+        registry.add("spring.flyway.password", POSTGRES::getPassword);
+        // 关闭 @Scheduled：本测试只做 HTTP 越权断言，不驱动 Worker
+        registry.add("spring.task.scheduling.enabled", () -> "false");
+    }
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    /** MinIO mock：importjob 依赖 bean（本测试仅访问元数据，不触发对象读写）。 */
+    @MockitoBean
+    private MinioClient minioClient;
+
+    private final JdbcTemplate seedJdbc = new JdbcTemplate(new DriverManagerDataSource(
+            POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
+
+    @BeforeEach
+    void seedFixture() {
+        // 业务表（FORCE RLS）：夹具由超级用户写入（与 OwnerPortalIntegrationTest 同哲学）
+        seedJdbc.update("DELETE FROM property_owner_binding");
+        seedJdbc.update("DELETE FROM owner_contact_unit");
+        seedJdbc.update("DELETE FROM owner_account");
+        seedJdbc.update("DELETE FROM owner_contact");
+        seedJdbc.update("DELETE FROM property_unit");
+        seedJdbc.update("DELETE FROM building");
+        seedJdbc.update("DELETE FROM import_error");
+        seedJdbc.update("DELETE FROM import_batch");
+        seedJdbc.update("DELETE FROM community WHERE id = ?", UUID.fromString(COMMUNITY_B_ID));
+        seedJdbc.update("DELETE FROM tenant WHERE id = ?", UUID.fromString(TENANT_B_ID));
+        seedJdbc.update("DELETE FROM role_assignment");
+        seedJdbc.update("DELETE FROM internal_account");
+        seedJdbc.update("DELETE FROM spring_session_attributes");
+        seedJdbc.update("DELETE FROM spring_session");
+
+        // Tenant A：ROLE-001 管理员 + 台账夹具 + 业主账号/绑定
+        seedJdbc.update(
+                "INSERT INTO internal_account (id, tenant_id, community_id, username, display_name,"
+                        + " password_hash, status, version) VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', 0)",
+                UUID.randomUUID(), UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID),
+                ADMIN_USERNAME, "种子管理员", hash(ADMIN_PASSWORD));
+        seedJdbc.update(
+                "INSERT INTO role_assignment (id, account_id, tenant_id, role)"
+                        + " VALUES (?, (SELECT id FROM internal_account WHERE username = ?), ?, 'ROLE-001')",
+                UUID.randomUUID(), ADMIN_USERNAME, UUID.fromString(SEED_TENANT_ID));
+        seedJdbc.update(
+                "INSERT INTO building (id, tenant_id, community_id, name, code)"
+                        + " VALUES (?, ?, ?, 'A 楼', 'A01')",
+                UUID.fromString(BUILDING_A_ID), UUID.fromString(SEED_TENANT_ID),
+                UUID.fromString(SEED_COMMUNITY_ID));
+        seedJdbc.update(
+                "INSERT INTO property_unit (id, tenant_id, community_id, building_id, name, area, version)"
+                        + " VALUES (?, ?, ?, ?, 'A-101', 89.50, 0)",
+                UUID.fromString(UNIT_A_ID), UUID.fromString(SEED_TENANT_ID),
+                UUID.fromString(SEED_COMMUNITY_ID), UUID.fromString(BUILDING_A_ID));
+        seedJdbc.update(
+                "INSERT INTO owner_contact (id, tenant_id, community_id, name, phone, version)"
+                        + " VALUES (?, ?, ?, '张三', '13800000001', 0)",
+                UUID.fromString(CONTACT_A_ID), UUID.fromString(SEED_TENANT_ID),
+                UUID.fromString(SEED_COMMUNITY_ID));
+        seedJdbc.update(
+                "INSERT INTO owner_account (id, tenant_id, community_id, contact_id, phone,"
+                        + " password_hash, status, version) VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', 0)",
+                UUID.fromString(ACCOUNT_A_ID), UUID.fromString(SEED_TENANT_ID),
+                UUID.fromString(SEED_COMMUNITY_ID), UUID.fromString(CONTACT_A_ID),
+                OWNER_A_PHONE, hash(OWNER_PASSWORD));
+        seedJdbc.update(
+                "INSERT INTO property_owner_binding (id, tenant_id, community_id, unit_id,"
+                        + " owner_account_id, is_primary_payer, effective_from, version)"
+                        + " VALUES (?, ?, ?, ?, ?, TRUE, ?, 0)",
+                UUID.randomUUID(), UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID),
+                UUID.fromString(UNIT_A_ID), UUID.fromString(ACCOUNT_A_ID), LocalDate.of(2026, 1, 1));
+        seedJdbc.update(
+                "INSERT INTO import_batch (id, tenant_id, community_id, file_name, template_version,"
+                        + " status, object_key, total_rows, version)"
+                        + " VALUES (?, ?, ?, 'a.xlsx', 'v1', 'READY', 'tenant/a/imports/a.xlsx', 1, 0)",
+                UUID.randomUUID(), UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID));
+
+        // Tenant B：隔离断言对象（各资源独立 UUID，AC-003）
+        seedJdbc.update("INSERT INTO tenant (id, name, status) VALUES (?, '租户 B', 'ACTIVE')",
+                UUID.fromString(TENANT_B_ID));
+        seedJdbc.update("INSERT INTO community (id, tenant_id, name, status) VALUES (?, ?, 'B 小区', 'ACTIVE')",
+                UUID.fromString(COMMUNITY_B_ID), UUID.fromString(TENANT_B_ID));
+        seedJdbc.update(
+                "INSERT INTO building (id, tenant_id, community_id, name, code)"
+                        + " VALUES (?, ?, ?, 'B 楼', 'BB01')",
+                UUID.fromString(BUILDING_B_ID), UUID.fromString(TENANT_B_ID),
+                UUID.fromString(COMMUNITY_B_ID));
+        seedJdbc.update(
+                "INSERT INTO property_unit (id, tenant_id, community_id, building_id, name, area, version)"
+                        + " VALUES (?, ?, ?, ?, 'B-101', 80.00, 0)",
+                UUID.fromString(UNIT_B_ID), UUID.fromString(TENANT_B_ID),
+                UUID.fromString(COMMUNITY_B_ID), UUID.fromString(BUILDING_B_ID));
+        seedJdbc.update(
+                "INSERT INTO owner_contact (id, tenant_id, community_id, name, phone, version)"
+                        + " VALUES (?, ?, ?, '赵六', '13800000020', 0)",
+                UUID.fromString(CONTACT_B_ID), UUID.fromString(TENANT_B_ID),
+                UUID.fromString(COMMUNITY_B_ID));
+        seedJdbc.update(
+                "INSERT INTO owner_account (id, tenant_id, community_id, contact_id, phone,"
+                        + " password_hash, status, version) VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', 0)",
+                UUID.fromString(ACCOUNT_B_ID), UUID.fromString(TENANT_B_ID),
+                UUID.fromString(COMMUNITY_B_ID), UUID.fromString(CONTACT_B_ID),
+                "13800000020", hash(OWNER_PASSWORD));
+        seedJdbc.update(
+                "INSERT INTO import_batch (id, tenant_id, community_id, file_name, template_version,"
+                        + " status, object_key, total_rows, version)"
+                        + " VALUES (?, ?, ?, 'b.xlsx', 'v1', 'READY', 'tenant/b/imports/b.xlsx', 1, 0)",
+                UUID.fromString(BATCH_B_ID), UUID.fromString(TENANT_B_ID),
+                UUID.fromString(COMMUNITY_B_ID));
+    }
+
+    private String hash(String password) {
+        return HASH_CACHE.computeIfAbsent(password, passwordEncoder::encode);
+    }
+
+    // ---------- TEST-SEC-001：内部账号入口跨 Tenant 越权 ----------
+
+    @Test
+    void internalAccountCannotReadTenantBObjects(CapturedOutput output) throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+
+        // A 租户 ROLE-001 访问 B 租户对象 → 全部 404 NOT_FOUND（RLS 0 行，不泄露存在性）
+        assertNotFound(getOwnerAccount(admin, ACCOUNT_B_ID), "getOwnerAccount(B)");
+        assertNotFound(getOwnerAccount(admin, UUID.randomUUID().toString()), "getOwnerAccount(不存在)");
+        assertNotFound(getInternalAccount(admin, ACCOUNT_B_ID), "getInternalAccount(B)");
+        assertNotFound(listUnitBindings(admin, UNIT_B_ID), "listUnitBindings(B)");
+
+        // B 租户对象与不存在对象响应逐字段一致（AC-003）
+        JsonNode bResponse = readJson(getOwnerAccount(admin, ACCOUNT_B_ID));
+        JsonNode missingResponse = readJson(getOwnerAccount(admin, UUID.randomUUID().toString()));
+        assertEqualsFields(bResponse, missingResponse, "越权与不存在必须逐字段一致");
+        assertEquals("NOT_FOUND", bResponse.get("code").asText());
+        assertEquals("urn:problem:not_found", bResponse.get("type").asText());
+        assertEquals(404, bResponse.get("status").asInt());
+
+        // 安全事件日志（M2 口径结构化日志，假设 1）：含 operatorId/targetId/action/result=DENIED
+        assertTrue(output.getOut().contains("security_event"),
+                "越权拒绝必须输出 security_event 日志");
+        assertTrue(output.getOut().contains("result=DENIED"), "日志必须含 result=DENIED");
+        assertTrue(output.getOut().contains("targetId=" + ACCOUNT_B_ID),
+                "日志 targetId 必须为请求传入的 B 账号 UUID");
+        assertTrue(output.getOut().contains("action=getOwnerAccount"), "日志必须含 action");
+    }
+
+    @Test
+    void internalAccountCannotWriteTenantBObjects(CapturedOutput output) throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+
+        assertNotFound(updateOwnerAccount(admin, ACCOUNT_B_ID, "13800000033"), "updateOwnerAccount(B)");
+        assertNotFound(disableOwnerAccount(admin, ACCOUNT_B_ID), "disableOwnerAccount(B)");
+        // createOwnerAccount 引用 B 租户联系人 → 404（identity 只读引用 owner_contact）
+        assertNotFound(createOwnerAccount(admin, CONTACT_B_ID, "13800000034"), "createOwnerAccount(contact=B)");
+
+        assertTrue(output.getOut().contains("security_event")
+                && output.getOut().contains("result=DENIED"),
+                "写路径越权拒绝必须输出 security_event 日志");
+        assertTrue(output.getOut().contains("targetType=owner_contact")
+                && output.getOut().contains("targetId=" + CONTACT_B_ID),
+                "createOwnerAccount 拒绝日志必须含 B 联系人 targetId");
+    }
+
+    // ---------- TEST-SEC-002：业主入口（无对象 ID 端点，403 统一不泄露） ----------
+
+    @Test
+    void ownerCannotProbeTenantBObjectsAndGetsUniformForbidden() throws Exception {
+        Auth owner = authenticateOwner(OWNER_A_PHONE, OWNER_PASSWORD);
+
+        // 业主没有任何携带对象 ID 的业务端点（实现注记）；内部端点授权层 403 先于 RLS
+        MockHttpServletResponse bResponse = getOwnerAccount(owner, ACCOUNT_B_ID);
+        MockHttpServletResponse missingResponse = getOwnerAccount(owner, UUID.randomUUID().toString());
+        assertEquals(403, bResponse.getStatus());
+        assertEqualsFields(readJson(bResponse), readJson(missingResponse),
+                "业主越权与不存在的 403 响应必须逐字段一致（不泄露对象存在性）");
+        assertEquals("FORBIDDEN", readJson(bResponse).get("code").asText());
+
+        // 对照：me() 只返回本人数据（B 租户数据不可见，BR-002/BR-007）
+        MvcResult me = mockMvc.perform(get("/api/v1/auth/owner/me").with(withXsrf(owner)))
+                .andExpect(status().isOk()).andReturn();
+        JsonNode meBody = readJson(me);
+        assertEquals(ACCOUNT_A_ID, meBody.get("ownerAccountId").asText());
+        assertEquals(1, meBody.get("units").size());
+        assertEquals(UNIT_A_ID, meBody.get("units").get(0).get("unitId").asText(),
+                "不得返回 B 租户房屋");
+    }
+
+    // ---------- TEST-SEC-003：导入入口跨 Tenant 越权 ----------
+
+    @Test
+    void importEntryCannotTouchTenantBBatches() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+
+        assertNotFound(getImportBatch(admin, BATCH_B_ID), "getImportBatch(B)");
+        assertNotFound(listImportErrors(admin, BATCH_B_ID), "listImportErrors(B)");
+        assertNotFound(confirmImport(admin, BATCH_B_ID), "confirmImport(B)");
+        assertNotFound(revalidateImport(admin, BATCH_B_ID), "revalidateImport(B)");
+
+        // 越权与不存在逐字段一致
+        JsonNode bResponse = readJson(getImportBatch(admin, BATCH_B_ID));
+        JsonNode missingResponse = readJson(getImportBatch(admin, UUID.randomUUID().toString()));
+        assertEqualsFields(bResponse, missingResponse, "导入越权与不存在必须逐字段一致");
+        assertEquals("NOT_FOUND", bResponse.get("code").asText());
+
+        // 对照：A 租户自己的批次可读（200，隔离不误伤）
+        String aBatchId = seedJdbc.queryForObject(
+                "SELECT id FROM import_batch WHERE tenant_id = ? LIMIT 1",
+                String.class, UUID.fromString(SEED_TENANT_ID));
+        assertNotNull(aBatchId);
+        assertEquals(200, getImportBatch(admin, aBatchId).getStatus());
+    }
+
+    // ---------- 辅助 ----------
+
+    private void assertNotFound(MockHttpServletResponse response, String label) throws Exception {
+        assertEquals(404, response.getStatus(), label + " 必须 404 NOT_FOUND");
+        JsonNode body = readJson(response);
+        assertEquals("NOT_FOUND", body.get("code").asText());
+        assertEquals("urn:problem:not_found", body.get("type").asText());
+    }
+
+    /** 逐字段一致（status/code/type/detail，AC-003：禁止只断言 status）。 */
+    private void assertEqualsFields(JsonNode a, JsonNode b, String message) {
+        for (String field : List.of("status", "code", "type", "detail")) {
+            assertEquals(a.get(field).asText(), b.get(field).asText(), message + "：" + field);
+        }
+    }
+
+    private MockHttpServletResponse getOwnerAccount(Auth auth, String id) throws Exception {
+        return mockMvc.perform(get("/api/v1/owner-accounts/" + id).with(withXsrf(auth)))
+                .andReturn().getResponse();
+    }
+
+    private MockHttpServletResponse updateOwnerAccount(Auth auth, String id, String phone) throws Exception {
+        return mockMvc.perform(put("/api/v1/owner-accounts/" + id).with(withXsrf(auth))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phone\":\"" + phone + "\"}"))
+                .andReturn().getResponse();
+    }
+
+    private MockHttpServletResponse disableOwnerAccount(Auth auth, String id) throws Exception {
+        return mockMvc.perform(post("/api/v1/owner-accounts/" + id + "/disable").with(withXsrf(auth)))
+                .andReturn().getResponse();
+    }
+
+    private MockHttpServletResponse createOwnerAccount(Auth auth, String contactId, String phone)
+            throws Exception {
+        return mockMvc.perform(post("/api/v1/owner-accounts").with(withXsrf(auth))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"contactId\":\"" + contactId + "\",\"phone\":\"" + phone
+                                + "\",\"password\":\"Owner@2026\"}"))
+                .andReturn().getResponse();
+    }
+
+    private MockHttpServletResponse getInternalAccount(Auth auth, String id) throws Exception {
+        return mockMvc.perform(get("/api/v1/admin/accounts/" + id).with(withXsrf(auth)))
+                .andReturn().getResponse();
+    }
+
+    private MockHttpServletResponse listUnitBindings(Auth auth, String id) throws Exception {
+        return mockMvc.perform(get("/api/v1/units/" + id + "/bindings").with(withXsrf(auth)))
+                .andReturn().getResponse();
+    }
+
+    private MockHttpServletResponse getImportBatch(Auth auth, String id) throws Exception {
+        return mockMvc.perform(get("/api/v1/imports/" + id).with(withXsrf(auth)))
+                .andReturn().getResponse();
+    }
+
+    private MockHttpServletResponse listImportErrors(Auth auth, String id) throws Exception {
+        return mockMvc.perform(get("/api/v1/imports/" + id + "/errors").with(withXsrf(auth)))
+                .andReturn().getResponse();
+    }
+
+    private MockHttpServletResponse confirmImport(Auth auth, String id) throws Exception {
+        return mockMvc.perform(post("/api/v1/imports/" + id + "/confirm").with(withXsrf(auth))
+                        .header("Idempotency-Key", "confirm:" + id)
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andReturn().getResponse();
+    }
+
+    private MockHttpServletResponse revalidateImport(Auth auth, String id) throws Exception {
+        return mockMvc.perform(post("/api/v1/imports/" + id + "/revalidate").with(withXsrf(auth)))
+                .andReturn().getResponse();
+    }
+
+    private MvcResult ownerLogin(String phone, String password) throws Exception {
+        return mockMvc.perform(post("/api/v1/auth/owner/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phone\":\"" + phone + "\",\"password\":\"" + password + "\"}"))
+                .andReturn();
+    }
+
+    /** 内部账号登录并建立 Auth（SESSION + XSRF-TOKEN）。 */
+    private Auth authenticate(String username, String password) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/v1/auth/internal/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}"))
+                .andReturn();
+        assertEquals(200, result.getResponse().getStatus(), "登录必须成功: " + username);
+        return new Auth(sessionIdFrom(result),
+                result.getResponse().getCookie("XSRF-TOKEN").getValue());
+    }
+
+    /** 业主登录并建立 Auth。 */
+    private Auth authenticateOwner(String phone, String password) throws Exception {
+        MvcResult result = ownerLogin(phone, password);
+        assertEquals(200, result.getResponse().getStatus(), "登录必须成功: " + phone);
+        return new Auth(sessionIdFrom(result),
+                result.getResponse().getCookie("XSRF-TOKEN").getValue());
+    }
+
+    private static String sessionIdFrom(MvcResult result) {
+        Cookie cookie = result.getResponse().getCookie("SESSION");
+        assertNotNull(cookie, "响应必须带 SESSION cookie");
+        return cookie.getValue();
+    }
+
+    private static RequestPostProcessor withXsrf(Auth auth) {
+        return request -> {
+            request.setCookies(new Cookie("SESSION", auth.sessionId()),
+                    new Cookie("XSRF-TOKEN", auth.xsrfToken()));
+            request.addHeader("X-XSRF-TOKEN", auth.xsrfToken());
+            return request;
+        };
+    }
+
+    private JsonNode readJson(MockHttpServletResponse response) throws Exception {
+        return objectMapper.readTree(response.getContentAsString(StandardCharsets.UTF_8));
+    }
+
+    private JsonNode readJson(MvcResult result) throws Exception {
+        return objectMapper.readTree(
+                result.getResponse().getContentAsString(StandardCharsets.UTF_8));
+    }
+
+    /** 已认证上下文：SESSION cookie + CSRF token。 */
+    private record Auth(String sessionId, String xsrfToken) {
+    }
+}

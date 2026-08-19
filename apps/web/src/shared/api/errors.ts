@@ -17,6 +17,7 @@ const CODE_MESSAGES: Record<string, string> = {
   IDEMPOTENCY_CONFLICT: '重复请求，请勿重复提交',
   TASK_IN_PROGRESS: '任务处理中，请稍后重试',
   DUPLICATE_KEY: '重复数据：名称、编号或手机号已存在',
+  CONTACT_ACCOUNT_EXISTS: '该联系人已存在业主账号',
   INVALID_FILE: '文件无效，请检查格式后重试',
   INVALID_PHONE: '手机号格式不正确',
   INVALID_AREA: '面积格式不正确（正数、最多 2 位小数）',
