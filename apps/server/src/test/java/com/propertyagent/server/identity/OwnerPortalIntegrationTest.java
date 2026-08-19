@@ -516,15 +516,40 @@ class OwnerPortalIntegrationTest {
                                 + "\",\"phone\":\"" + newPhone + "\",\"password\":\"Owner@2026\"}"))
                 .andExpect(status().isConflict());
 
-        // 决策 8：同一联系人（已建账号）换手机号再创建 → 409 DUPLICATE_KEY
-        mockMvc.perform(post("/api/v1/owner-accounts").with(withXsrf(admin))
+        // 决策 8：同一联系人（已建账号）换手机号再创建 → 409 CONTACT_ACCOUNT_EXISTS
+        MvcResult conflict = mockMvc.perform(post("/api/v1/owner-accounts").with(withXsrf(admin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"contactId\":\"" + CONTACT_3_ID
                                 + "\",\"phone\":\"13800000011\",\"password\":\"Owner@2026\"}"))
-                .andExpect(status().isConflict());
+                .andExpect(status().isConflict()).andReturn();
+        JsonNode problem = readJson(conflict);
+        assertEquals("CONTACT_ACCOUNT_EXISTS", problem.get("code").asText(),
+                "联系人重复必须返回 CONTACT_ACCOUNT_EXISTS（契约 v1.0.2，区别于手机号 DUPLICATE_KEY）");
 
         // 新账号可直接登录
         assertEquals(200, ownerLogin(newPhone, OWNER_PASSWORD).getResponse().getStatus());
+    }
+
+    @Test
+    void disabledAccountStillOccupiesContactSlot() throws Exception {
+        // 决策 8（INV-015）：停用代替删除，停用账号仍占用联系人名额，不得重建；
+        // 只能启用原账号。V8 唯一索引兜底并发窗口。
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        // 停用 B 业主账号（CONTACT_2_ID 持有者）
+        mockMvc.perform(post("/api/v1/owner-accounts/" + ACCOUNT_B_ID2 + "/disable").with(withXsrf(admin)))
+                .andExpect(status().isNoContent());
+        // 同一联系人换手机号重建 → 409 CONTACT_ACCOUNT_EXISTS（含停用）
+        MvcResult disabledConflict = mockMvc.perform(post("/api/v1/owner-accounts").with(withXsrf(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"contactId\":\"" + CONTACT_2_ID
+                                + "\",\"phone\":\"13800000013\",\"password\":\"Owner@2026\"}"))
+                .andExpect(status().isConflict()).andReturn();
+        assertEquals("CONTACT_ACCOUNT_EXISTS", readJson(disabledConflict).get("code").asText(),
+                "停用账号仍占用联系人名额，必须返回 CONTACT_ACCOUNT_EXISTS");
+        // 启用原账号 → 原手机号可登录（不重建）
+        mockMvc.perform(post("/api/v1/owner-accounts/" + ACCOUNT_B_ID2 + "/enable").with(withXsrf(admin)))
+                .andExpect(status().isNoContent());
+        assertEquals(200, ownerLogin(OWNER_B_PHONE, OWNER_PASSWORD).getResponse().getStatus());
     }
 
     @Test

@@ -45,7 +45,7 @@ related_documents:
 | `ENTITY-TEN-001` | Tenant | 拥有一个 V1 有效 Community、账号、配置和所有业务数据。 |
 | `ENTITY-COM-001` | Community | 归属 Tenant；聚合楼栋、房屋和运营配置。 |
 | `ENTITY-IDN-001` | InternalAccount | 归属 Tenant/Community；关联一个或多个 RoleAssignment。 |
-| `ENTITY-IDN-002` | OwnerAccount | 归属 Tenant/Community；关联 OwnerContact 与房屋关系。 |
+| `ENTITY-IDN-002` | OwnerAccount | 归属 Tenant/Community；关联 OwnerContact 与房屋关系；与联系人 1:1（INV-015，一个联系人最多一个账号，含停用）。 |
 | `ENTITY-IDN-003` | RoleAssignment | 记录账号、角色、生效与失效时间，不以兼岗隐式扩权。 |
 | `ENTITY-PROP-001` | Building | 归属 Community；包含房屋。 |
 | `ENTITY-PROP-002` | PropertyUnit | 房屋；承载定位、面积和收费关联。 |
@@ -77,11 +77,12 @@ related_documents:
 1. Tenant 1:1 有效 Community；历史 Community 是否保留由归档规则处理，V1 不提供切换入口。
 2. Community 1:N Building，Building 1:N PropertyUnit。
 3. PropertyUnit N:M OwnerAccount，通过 PropertyOwnerBinding 建模；任一时刻最多一个有效主要缴费责任人。
-4. Conversation 1:N Message；Message 1:N Intent；Intent 可关联 WorkOrder、CollectionTask 或 ServiceDispute。
-5. PropertyUnit 1:N WorkOrder、Bill、ServiceDispute；ServiceDispute 可关联多个消息与工单。
-6. Payment 1:N PaymentAllocation；每个分配只指向一张 Bill。
-7. Bill 1:N CollectionTask 历史记录，但同一催缴阶段最多一个有效任务。
-8. ApprovalRequest 只引用一个待执行动作及其目标对象快照；批准记录不替代业务对象自身事件。
+4. OwnerContact 1:1 OwnerAccount（INV-015，含停用账号；账号停用代替删除，不解除名额）。
+5. Conversation 1:N Message；Message 1:N Intent；Intent 可关联 WorkOrder、CollectionTask 或 ServiceDispute。
+6. PropertyUnit 1:N WorkOrder、Bill、ServiceDispute；ServiceDispute 可关联多个消息与工单。
+7. Payment 1:N PaymentAllocation；每个分配只指向一张 Bill。
+8. Bill 1:N CollectionTask 历史记录，但同一催缴阶段最多一个有效任务。
+9. ApprovalRequest 只引用一个待执行动作及其目标对象快照；批准记录不替代业务对象自身事件。
 
 ## 5. 状态机
 
@@ -187,6 +188,7 @@ related_documents:
 12. `INV-012`：业主不能直接取消工单；取消或驳回的终止工单不可重开。
 13. `INV-013`：存在任何缴费、分配或更正记录的正式账单不可取消。
 14. `INV-014`：过期、失效、撤回、拒绝或退回的审批不得执行；退回后必须创建关联的新请求。
+15. `INV-015`：一个业主联系人最多一个业主账号（含停用账号）；停用代替删除语义下停用账号仍占用名额，只能启用原账号，不得为同一联系人重建（决策 8，2026-08-18 项目负责人批准）。
 
 ## 7. 幂等、并发与审计
 
@@ -198,7 +200,7 @@ related_documents:
 
 ## 8. 删除与归档
 
-- 账号停用、知识条目停用、收费标准停用代替物理删除。
+- 账号停用、知识条目停用、收费标准停用代替物理删除。停用账号仍占用"联系人 1:1 账号"名额（INV-015），只能启用原账号，不得重建。
 - 业主与房屋关系通过失效时间结束，不覆盖历史主要缴费责任人。
 - 工单、账单、缴费、催缴、审批和审计不提供普通业务用户物理删除入口。
 - 比赛 V1 的具体保留期限和长期归档方案不在本阶段臆定，进入真实试点前完成合规 Review。
@@ -240,3 +242,4 @@ related_documents:
 
 - 2026-08-06：依据 Active V1 PRD v1.0.0 与 ADR-001、ADR-002 创建 Draft v0.1.0，建立实体关系、九类状态机、权限不变量、审计幂等规则和三项 Review Blocking。
 - 2026-08-06：项目负责人确认工单终止、正式账单取消和 L2 审批生命周期规则；关闭三项 Blocking，与 Product Design 完成交叉校准并通过独立 Review，转为 Active v1.0.0。
+- 2026-08-19：登记 `INV-015`（一个业主联系人最多一个业主账号，含停用；停用代替删除语义下不得重建，决策 8）；同步 `ENTITY-IDN-002` 描述、§4 核心关系与 §8 删除归档口径（v1.0.1，P003-M2-5 第 6 步）。

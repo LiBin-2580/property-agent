@@ -164,12 +164,15 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
         }
         // 决策 8：一个联系人最多一个业主账号（含停用，停用代替删除语义下不重建）
         if (accountRepository.findByContactId(operator.tenantId(), request.contactId()).isPresent()) {
-            throw new BusinessException("DUPLICATE_KEY", HttpStatus.CONFLICT, "该联系人已有业主账号");
+            throw new BusinessException("CONTACT_ACCOUNT_EXISTS", HttpStatus.CONFLICT, "该联系人已有业主账号");
         }
         // contactId 必须存在且同 Tenant（假设 7）：identity 只读引用 owner_contact（findBriefs 同模式）
         String contactName = accountRepository
                 .findContactName(operator.tenantId(), request.contactId())
-                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "联系人不存在"));
+                .orElseThrow(() -> {
+                    denied(operator.accountId(), "owner_contact", request.contactId(), "createOwnerAccount");
+                    return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "联系人不存在");
+                });
 
         OwnerAccount account = new OwnerAccount();
         account.setId(UUID.randomUUID());
@@ -199,7 +202,10 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
         InternalAccountPrincipal operator = currentInternalPrincipal();
         OwnerAccount account = accountRepository
                 .findById(operator.tenantId(), ownerAccountId)
-                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "业主账号不存在"));
+                .orElseThrow(() -> {
+                    denied(operator.accountId(), "owner_account", ownerAccountId, "updateOwnerAccount");
+                    return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "业主账号不存在");
+                });
         if (!account.getPhone().equals(request.phone())
                 && accountRepository.findByPhone(operator.tenantId(), request.phone()).isPresent()) {
             throw new BusinessException("DUPLICATE_KEY", HttpStatus.CONFLICT, "手机号已存在业主账号");
@@ -229,7 +235,10 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
         InternalAccountPrincipal operator = currentInternalPrincipal();
         OwnerAccount account = accountRepository
                 .findById(operator.tenantId(), ownerAccountId)
-                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "业主账号不存在"));
+                .orElseThrow(() -> {
+                    denied(operator.accountId(), "owner_account", ownerAccountId, "resetOwnerPassword");
+                    return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "业主账号不存在");
+                });
         account.setPasswordHash(passwordEncoder.encode(request.newPassword()));
         account.setUpdatedBy(operator.accountId());
         account.setUpdatedAt(Instant.now());
@@ -245,7 +254,10 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
         InternalAccountPrincipal operator = currentInternalPrincipal();
         OwnerAccount account = accountRepository
                 .findById(operator.tenantId(), ownerAccountId)
-                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "业主账号不存在"));
+                .orElseThrow(() -> {
+                    denied(operator.accountId(), "owner_account", ownerAccountId, "disableOwnerAccount");
+                    return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "业主账号不存在");
+                });
         if (OwnerAccount.STATUS_ACTIVE.equals(account.getStatus())) {
             account.setStatus(OwnerAccount.STATUS_DISABLED);
             account.setUpdatedBy(operator.accountId());
@@ -263,7 +275,10 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
         InternalAccountPrincipal operator = currentInternalPrincipal();
         OwnerAccount account = accountRepository
                 .findById(operator.tenantId(), ownerAccountId)
-                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "业主账号不存在"));
+                .orElseThrow(() -> {
+                    denied(operator.accountId(), "owner_account", ownerAccountId, "enableOwnerAccount");
+                    return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "业主账号不存在");
+                });
         if (OwnerAccount.STATUS_DISABLED.equals(account.getStatus())) {
             account.setStatus(OwnerAccount.STATUS_ACTIVE);
             account.setUpdatedBy(operator.accountId());
@@ -281,7 +296,10 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
     public OwnerAccountResponse getOwnerAccount(UUID ownerAccountId) {
         TenantContext ctx = requireContext();
         OwnerAccount account = accountRepository.findById(ctx.tenantId(), ownerAccountId)
-                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "业主账号不存在"));
+                .orElseThrow(() -> {
+                    denied(ctx.operatorId(), "owner_account", ownerAccountId, "getOwnerAccount");
+                    return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "业主账号不存在");
+                });
         OwnerAccountBrief brief = accountRepository
                 .findBriefs(ctx.tenantId(), List.of(ownerAccountId))
                 .get(ownerAccountId);
@@ -323,9 +341,21 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public Optional<OwnerAccountBrief> findByContactId(UUID tenantId, UUID contactId) {
+        return accountRepository.findByContactId(tenantId, contactId)
+                .map(a -> new OwnerAccountBrief(a.getId(), a.getContactId(), null, a.getPhone(), a.getStatus()));
+    }
+
+    @Override
     @Transactional
     public OwnerAccountBrief createWithPlaceholderPassword(UUID tenantId, UUID communityId,
                                                            UUID contactId, String phone, UUID operatorId) {
+        // 决策 8 兜底（确认路径，含联系人已停用账号）：联系人 1:1 账号 → 整批失败
+        if (accountRepository.findByContactId(tenantId, contactId).isPresent()) {
+            throw new BusinessException("CONTACT_ACCOUNT_EXISTS", HttpStatus.CONFLICT,
+                    "导入确认失败：联系人已有业主账号（一个联系人最多一个业主账号，含停用）");
+        }
         OwnerAccount account = new OwnerAccount();
         account.setId(UUID.randomUUID());
         account.setTenantId(tenantId);
@@ -352,6 +382,16 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
     }
 
     // ---------- 私有辅助 ----------
+
+    /**
+     * 越权/对象不可达拒绝安全日志（TEST-SEC-002，M2 口径结构化日志，审计表 M8 落地）。
+     * RLS 下越权访问与不存在同表现为 404，本日志只记录操作尝试，
+     * 不泄露目标是否存在；targetId 始终写请求传入的 UUID。
+     */
+    private void denied(UUID operatorId, String targetType, UUID targetId, String action) {
+        log.warn("security_event operatorId={} targetType={} targetId={} action={} result=DENIED",
+                operatorId, targetType, targetId, action);
+    }
 
     /** 登录事务内注入种子上下文（仿 internalLogin 假设 1）：FORCE RLS 下未认证查询的唯一放行路径。 */
     private void injectSeedContext() {

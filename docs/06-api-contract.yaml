@@ -1,12 +1,12 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.0.1
+  version: 1.0.2
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
-  last_updated: 2026-08-12
+  last_updated: 2026-08-19
   last_reviewed: 2026-08-07
   source_of_truth_for:
     - HTTP API 字段与协议
@@ -26,7 +26,7 @@ info:
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
 
-    版本口径：`info.version`（1.0.0）为 API 语义版本，V1 阶段保持不变；`x-doc.version`（1.0.1）
+    版本口径：`info.version`（1.0.0）为 API 语义版本，V1 阶段保持不变；`x-doc.version`（1.0.2）
     为本文档修订版本，每次契约修订递增，两者不同义。
 
     权威事实来源：
@@ -640,7 +640,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/OwnerAccountResponse'
         '409':
-          description: 手机号重复 code=DUPLICATE_KEY
+          description: 手机号重复 code=DUPLICATE_KEY；联系人已有业主账号（决策 8：一个联系人最多一个业主账号，含停用）code=CONTACT_ACCOUNT_EXISTS
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -3391,8 +3391,9 @@ components:
           type: string
           description: 稳定业务错误码：VALIDATION_FAILED / UNAUTHENTICATED / FORBIDDEN / NOT_FOUND /
             VERSION_CONFLICT / STATE_CONFLICT / IDEMPOTENCY_CONFLICT / TASK_IN_PROGRESS /
-            DUPLICATE_KEY / INVALID_FILE / INVALID_OLD_PASSWORD / ALLOCATION_MISMATCH /
-            BILL_GENERATION_CONFLICT / PRIMARY_PAYER_CONFLICT / RATE_LIMITED / INTERNAL_ERROR
+            DUPLICATE_KEY / CONTACT_ACCOUNT_EXISTS / INVALID_FILE / INVALID_OLD_PASSWORD /
+            ALLOCATION_MISMATCH / BILL_GENERATION_CONFLICT / PRIMARY_PAYER_CONFLICT /
+            RATE_LIMITED / INTERNAL_ERROR
         traceId:
           type: string
           description: 技术日志关联 ID
@@ -5137,3 +5138,9 @@ x-revisions:
     内容: OpenAPI 3.1 语法修复：52 处可空字段由 3.0 写法（nullable 键）改为 3.1 写法
       （type 数组含 null 值），语义不变；重新生成 TypeScript Client（字段类型由 string
       修正为 string or null）；落地 TEST-CON-001（redocly lint 规范校验，P002-M1-5）。
+  - 版本: 1.0.2
+    日期: 2026-08-19
+    内容: 决策 8 彻底强制（P003-M2-5）：`createOwnerAccount` 409 升级为双码——手机号重复
+      `DUPLICATE_KEY`（不变）、联系人已有业主账号 `CONTACT_ACCOUNT_EXISTS`（新增，一个联系人
+      最多一个业主账号，含停用）；ProblemDetails code 枚举追加 `CONTACT_ACCOUNT_EXISTS`；
+      重新生成 TypeScript Client；导入校验/确认路径按 1:1 规则对齐。

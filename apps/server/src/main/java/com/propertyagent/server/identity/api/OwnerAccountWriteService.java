@@ -19,6 +19,12 @@ public interface OwnerAccountWriteService {
     Optional<OwnerAccountBrief> findByPhone(UUID tenantId, String phone);
 
     /**
+     * 按联系人查询账号（决策 8 INV-015：一个联系人最多一个业主账号，含停用；
+     * 导入行级校验"联系人已有账号"与确认路径共用，P003-M2-5 假设 7）。
+     */
+    Optional<OwnerAccountBrief> findByContactId(UUID tenantId, UUID contactId);
+
+    /**
      * 创建业主账号（ACTIVE + 随机占位密码），返回账号摘要。
      * 调用方须保证同 Tenant 手机号唯一（校验阶段已检查）。
      *

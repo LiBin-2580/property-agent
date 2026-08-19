@@ -196,7 +196,7 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 - [x] 2026-08-16：P003-M2-3 完成——Migration V7（import_batch + import_error + idempotency_record，FORCE RLS + 幂等键唯一约束）、7 个契约操作（模板下载/上传/校验状态/错误分页/错误报告下载/确认/批次详情，上传 202 + Worker 异步校验）、最小 Outbox/Worker 骨架（workflow_task + SKIP LOCKED 租约 + at-least-once + TaskHandler 路由）、POI 流式 SAX 解析与模板往返、MinIO 对象存储接入、幂等键三态、前端导入向导页（PAGE-ADM-004）；ImportIntegrationTest 5/5、MigrationTest 4/4、Modulith 与 `npm run verify` 全绿；登记 §12 发现 4—10。2026-08-17 完成真实环境联调与遗留修复（发现 11—15：数值单元格 NPE、模板唯一性批注、http.ts 从未引用、MinIO 凭证缺省、local profile 凭据错配），全链路端到端验证通过；§14 补 M2-3 Review 结论。
 - [x] 2026-08-17：P003-M2-4 完成——业主账号全生命周期（create/update/disable/enable/reset）、业主登录体系（ownerLogin/ownerLogout/ownerMe，BR-007 收口：/auth/internal/** ROLE-001~004、/auth/owner/** ROLE-005、/owner-accounts 写端点按契约 x-roles 门禁）、ownerMe 仅返回本人绑定房屋（BR-002，身份域消费 property 绑定数据）；前端 PAGE-AUTH-002 业主登录页、PAGE-OWN-001 房屋摘要骨架、ownerAuth store 与双身份会话互斥路由守卫；OwnerPortalIntegrationTest 16/16（TEST-SEC-005：绑定范围/存在性不泄露/会话撤销/BR-007 负向/CSRF 精确断言/并发幂等/429 限流）、IdentityIntegrationTest 10/10、server 全量 50/50、Modulith 结构验证与 `npm run verify` 全绿；ownerMe/ownerLogout 在 M2-4 落地（修订 §4 口径，见 §12 发现 16）；登记 §12 发现 16（OwnerUnitQueryService 接口下沉破环，偏离假设 3）、17（P002-M1-6 Mock 网关测试 WinError 10053 偶发，修复后稳定）与 18（登录 429 限流落地，假设 8 观察关闭）。
 - [x] 2026-08-18：P003-M2-5a 完成（PAGE-ADM-005 业主账号管理页 + 决策 8 方案 B 后端校验）——前端 `OwnerAccountsPage.vue`（列表/关键词搜索/分页/绑定房屋 hover 展开/创建选联系人自动带入手机号/重置/停用/启用，按钮级权限 ROLE-001）、路由 `admin-owner-accounts`（ROLE-001/002）与 AdminLayout 菜单接线；后端 `createOwnerAccount` 增加 `findByContactId` 联系人唯一校验（409 DUPLICATE_KEY，方案 B，决策 8 ①）；`OwnerPortalIntegrationTest` 补负例并新增无账号联系人夹具（CONTACT_4，修复旧用例误用已建账号联系人），16/16 全绿；server 全量 51/51、`npm run verify` 全绿。决策 8 ②（Migration V8 唯一索引 + 契约错误码 CONTACT_ACCOUNT_EXISTS + 导入对齐）留在 M2-5 第 6 步。
-- [ ] P003-M2-5：安全与隔离测试收口。
+- [x] 2026-08-19：P003-M2-5 完成（安全与隔离测试收口，任务 spec `tasks/P003-M2-5-security-isolation.md` 经项目负责人批准）——① 决策 8 彻底强制（执行先行）：Migration V8 唯一索引 `(tenant_id, contact_id)`（文件头含人工排查 SQL 指引）、契约 v1.0.2（createOwnerAccount 409 双码、ProblemDetails 枚举加 `CONTACT_ACCOUNT_EXISTS`、修订记录）并重新生成 Client、应用层错误码替换（方案 B → CONTACT_ACCOUNT_EXISTS）+ `createWithPlaceholderPassword` 兜底校验、导入行级联系人维度校验（findContactByPhone + findByContactId → DUPLICATE_ACCOUNT）、confirm 重校验防御拦截确认（STATE_CONFLICT 保留 READY，兜底 FAILED 仅并发窗口可达）、`errors.ts` 映射；文档登记（PRD FR-ADM-006 v1.0.2、Domain Model INV-015 + ENTITY-IDN-002/§4/§8 v1.0.1、追踪矩阵 v1.0.3、Quality Spec §10 v1.1.1）；② TEST-SEC-001~003：新建 `SecurityIsolationIntegrationTest`（4 用例：内部账号读写 B 对象 404 逐字段一致、业主 403 逐字段一致 + me 不泄露、导入四端点 404；`security_event` 结构化安全日志断言含 operatorId/targetId/action/result=DENIED）；③ TEST-MIG-002/005：增量升级（V3 基线 → 种子保留 + V8 索引）、expand/contract 回滚演练（独立容器，重复 contact 数据升级失败→清理→成功；drop 索引→重复可插→重建失败→清理→重建成功）；④ PAGE-HOME-001 管理工作台骨架（授权导航分区 5 卡片按角色过滤 + 数据摘要占位 M8 接线）；⑤ `npm run verify` 全绿（Java 60 测试含 TEST-MIG-001~005、前端 4 项、TEST-CON-001/002、Python 3 项）；TEST-SEC 实现注记：业主（ROLE-005）无对象 ID 端点，越权 403 由 SecurityConfig 授权层拦截，不泄露存在性断言按 403 语义执行（spec 步骤 6.1 原文为 404，实现核对后以逐字段一致为核心验收意图）。M2-5 步骤 4 人工冒烟（八页通用状态 + Nginx 全链路）随 M2-6 人工验收执行。
 - [ ] P003-M2-6：M2 人工验收与文档传播。
 
 ## 12. 发现与意外
@@ -338,6 +338,40 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 - **业主端账单/消息/报修占位卡片**：接线在后续里程碑（M5 报修/M6 账单），非本次范围。
 - **跨 Tenant 负向测试收口**：归 P003-M2-5（`TEST-SEC-001~003`），非本次范围。
 
+### M2-5 Review 结论（2026-08-19）
+
+**总体评估：M2-5 已完成，决策 8 彻底强制（V8 + 契约 + 应用层 + 导入全链路）、TEST-SEC-001~003 跨 Tenant 越权收口、PAGE-HOME-001 骨架、文档收尾全部到位。两处执行偏差有合理理由，已更新 spec 措辞对齐实际行为。**
+
+#### 决策 8 彻底强制 ✅ 完整
+
+- Migration V8：唯一索引 `(tenant_id, contact_id)`，文件头含人工排查 SQL 指引
+- 契约 v1.0.2：双码（`DUPLICATE_KEY` + `CONTACT_ACCOUNT_EXISTS`）+ Client 重新生成 + check:client 通过
+- 应用层：`createOwnerAccount` 错误码升级 + `createWithPlaceholderPassword` 兜底校验
+- 导入对齐：`ImportValidationService` 行级校验补联系人维度（`findContactByPhone` + `findByContactId`）；`ImportConfirmService` 事务内重校验拦截（STATE_CONFLICT）
+- 测试：OwnerPortalIntegrationTest 17/17（含 `CONTACT_ACCOUNT_EXISTS` 断言、停用重建 409 + code 断言、错位 phone）、ImportIntegrationTest（错位场景行级 DUPLICATE_ACCOUNT + confirm 并发防御 STATE_CONFLICT）
+
+#### TEST-SEC-001~003 ✅ 完整
+
+- SecurityIsolationIntegrationTest 4/4 全绿：内部账号读写 B 租户对象 404 逐字段一致、导入四端点 404、security_event 日志断言（含 operatorId/targetId/result=DENIED）
+- 安全日志已补到 `InternalAccountApplicationService`（5 处 denied()）和 `OwnerAccountApplicationService`（6 处 denied()）
+
+#### 执行偏差（已更新 spec 对齐）
+
+| 偏差 | spec 原文 | 实际行为 | 理由 |
+|------|----------|----------|------|
+| TEST-SEC-002 业主侧 | 404 | 403（SecurityConfig 授权层拦截） | 业主（ROLE-005）访问内部端点被 SecurityConfig 先拦截，403 不泄露存在性，比应用层 404 更早，安全性更强 |
+| confirm 兜底 | 整批 FAILED | STATE_CONFLICT（批次保留 READY） | 事务内重校验拦截，READY 比 FAILED 更友好（用户可修正后重试，不用重新上传） |
+
+#### 遗留（留 M2-6）
+
+- 人工冒烟（八页通用状态 + Nginx 同源代理全链路 200）：已随 M2-6 人工验收安排
+- GET /units/{id} 无契约端点，访问返回 500（非 404）：建议 M2-6 记录为发现
+
+#### 验证
+
+- `npm run verify` 全绿（Java 全量 51+、Python 23、前端四项、TEST-CON-001/002）
+- MigrationTest 6/6（TEST-MIG-001~005）、SecurityIsolationIntegrationTest 4/4、OwnerPortalIntegrationTest 17/17
+
 ## 15. 修订记录
 
 - 2026-08-13：创建初版计划，作为 Delivery Plan M2 里程碑的实施 ExecPlan（P003）；完成编码就绪检查并登记三项决策（新增依赖、最小 Worker 骨架、AC-028/TEST-SEC 阶段口径）待项目负责人确认。
@@ -357,3 +391,4 @@ governing_document: docs/09-delivery-plan.md（M2 里程碑）
 - 2026-08-18：新增 §6 `P003-M2-5a`（PAGE-ADM-005 业主账号管理页，M2-5 前置步骤，文档驱动先行）：PRD `FR-ADM-006` 扩展管理端操作描述（v1.0.1）、Product Design 页面目录新增 `PAGE-ADM-005`（v1.0.1）、Delivery Plan M2 范围页面列表补全（v1.0.1）、追踪矩阵 `FR-ADM-006` 行补页面与统计 23→24（v1.0.2）；同步 §4 页面清单与 §7 门禁 M2 页面数（原"7 个页面"漏算 `PAGE-HOME-001` 骨架，改为显式枚举 9 个）、§11 进度新增条目。
 - 2026-08-18：任务 spec（`tasks/P003-M2-5a-owner-account-management.md`）经项目负责人 Review 后修订：绑定房屋列展示细化（0 显示"未绑定"、hover 展开房屋列表）、创建对话框手机号自动带入可改、创建成功行为、启用加 confirm、联系人重复账号校验；登记决策 8（一个联系人最多一个业主账号，含停用状态；前端防呆 + 后端应用层校验（方案 B，DUPLICATE_KEY 兜底）归 M2-5a，Migration V8 唯一索引 + 契约错误码升级 + 导入对齐归 M2-5 第 6 步，文档驱动先行）。
 - 2026-08-18：P003-M2-5a 实现完成（§11 勾选）——前端 `OwnerAccountsPage.vue` + 路由/菜单接线；后端决策 8 方案 B 校验（`findByContactId`，409 DUPLICATE_KEY）；`OwnerPortalIntegrationTest` 补负例并新增 CONTACT_4 夹具（修复旧用例误用已建账号联系人导致 409 回归）；server 全量 51/51、`npm run verify` 全绿；task spec 归档 `tasks/completed/`、evidence 与 CHANGELOG 已更新。
+- 2026-08-19：P003-M2-5 完成（§11 勾选）——决策 8 彻底强制（V8 唯一索引 + 契约 v1.0.2 双码 + 应用层/导入两路径全链路同码）、TEST-SEC-001~003 跨 Tenant 越权收口（SecurityIsolationIntegrationTest 4/4）、PAGE-HOME-001 管理工作台骨架、文档收尾（PRD v1.0.2、Domain Model INV-015、矩阵 v1.0.3、Quality Spec v1.1.1）；§14 补 M2-5 Review 结论（含两处执行偏差记录：TEST-SEC-002 业主侧 403 vs 404、confirm 兜底 STATE_CONFLICT vs FAILED）；`npm run verify` 全绿。

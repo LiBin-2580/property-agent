@@ -1,6 +1,7 @@
 package com.propertyagent.server.db;
 
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.FlywayException;
 import org.flywaydb.core.api.MigrationInfo;
 import org.flywaydb.core.api.output.MigrateResult;
 import org.junit.jupiter.api.Test;
@@ -17,6 +18,7 @@ import java.sql.Statement;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -40,6 +42,20 @@ class MigrationTest {
             .withUsername("postgres")
             .withPassword("test");
 
+    /** TEST-MIG-002 独立容器：增量升级（V3 基线 → 最新）需要从未升级的干净库开始。 */
+    @Container
+    static final PostgreSQLContainer POSTGRES_INCR = new PostgreSQLContainer("postgres:18.4")
+            .withDatabaseName("property_app")
+            .withUsername("postgres")
+            .withPassword("test");
+
+    /** TEST-MIG-005 独立容器：V8 唯一索引 expand/contract 演练，不污染共享容器。 */
+    @Container
+    static final PostgreSQLContainer POSTGRES_EXPAND_CONTRACT = new PostgreSQLContainer("postgres:18.4")
+            .withDatabaseName("property_app")
+            .withUsername("postgres")
+            .withPassword("test");
+
     @Test
     void emptyDatabaseMigratesSuccessfully() {
         MigrateResult result = Flyway.configure()
@@ -48,7 +64,7 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(7, result.migrationsExecuted, "V1~V7 全部执行");
+        assertEquals(8, result.migrationsExecuted, "V1~V8 全部执行");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()
@@ -124,6 +140,7 @@ class MigrationTest {
             assertUniqueIndex(st, "uq_unit_name_community");
             assertUniqueIndex(st, "uq_owner_contact_phone_tenant");
             assertUniqueIndex(st, "uq_owner_account_phone_tenant");
+            assertUniqueIndex(st, "uq_owner_account_contact_tenant");
             assertUniqueIndex(st, "uq_contact_unit");
             assertPartialUniqueIndex(st, "uq_binding_primary_payer");
 
@@ -225,6 +242,115 @@ class MigrationTest {
         }, "agent_role 必须无法连接 property_app（ADR-009 §6）");
     }
 
+    @Test
+    void incrementalUpgradeFromV3PreservesSeedAndReachesV8() throws SQLException {
+        // TEST-MIG-002（Quality Spec §11.2）：从已发布版本 V3 增量升级到最新，
+        // 不修改历史脚本（历史脚本 checksum 不匹配由 Flyway 拒绝）。
+        String url = POSTGRES_INCR.getJdbcUrl();
+        String user = POSTGRES_INCR.getUsername();
+        String pass = POSTGRES_INCR.getPassword();
+
+        // 1. 迁移到 V3（已发布基线）
+        Flyway.configure().dataSource(url, user, pass)
+                .target("3").load().migrate();
+        try (Connection conn = DriverManager.getConnection(url, user, pass);
+             Statement st = conn.createStatement()) {
+            assertSeedPresent(st);
+            try (ResultSet rs = st.executeQuery("SELECT to_regclass('public.owner_contact')")) {
+                assertTrue(rs.next());
+                assertNull(rs.getObject(1), "V3 基线不应存在 V4+ 表");
+            }
+        }
+
+        // 2. 继续升级到最新：种子保留、V4~V8 表与索引存在
+        Flyway.configure().dataSource(url, user, pass).load().migrate();
+        try (Connection conn = DriverManager.getConnection(url, user, pass);
+             Statement st = conn.createStatement()) {
+            assertSeedPresent(st);
+            assertUniqueIndex(st, "uq_owner_account_contact_tenant");
+            assertTableExists(st, "internal_account");
+            assertTableExists(st, "import_batch");
+        }
+    }
+
+    @Test
+    void v8UniqueIndexExpandContractRollback() throws SQLException {
+        // TEST-MIG-005（Quality Spec §11.5）：V8 唯一索引 expand/contract 演练。
+        // expand：存量重复数据使升级失败（快速失败暴露，人工清理后重试）；
+        // contract 回滚：drop 索引后数据完好、可重建，重建后约束恢复。
+        String url = POSTGRES_EXPAND_CONTRACT.getJdbcUrl();
+        String user = POSTGRES_EXPAND_CONTRACT.getUsername();
+        String pass = POSTGRES_EXPAND_CONTRACT.getPassword();
+        Flyway flyway = Flyway.configure().dataSource(url, user, pass).load();
+
+        // 1. 迁移到 V7（V8 前基线）
+        Flyway.configure().dataSource(url, user, pass).target("7").load().migrate();
+
+        // 2. 插入联系人 X + 两个重复 contact 账号（phone 必须不同 138/139，
+        //    否则被 V6 uq_owner_account_phone_tenant 挡掉，与 V8 无关）
+        try (Connection conn = DriverManager.getConnection(url, user, pass);
+             Statement st = conn.createStatement()) {
+            st.execute("INSERT INTO owner_contact (id, tenant_id, community_id, name, phone)"
+                    + " VALUES ('33333333-3333-3333-3333-333333333333', '" + SEED_TENANT_ID
+                    + "', '" + SEED_COMMUNITY_ID + "', '演练联系人', '13800000000')");
+            st.execute("INSERT INTO owner_account (id, tenant_id, community_id, contact_id,"
+                    + " phone, password_hash, status) VALUES ('44444444-4444-4444-4444-444444444444',"
+                    + " '" + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "',"
+                    + " '33333333-3333-3333-3333-333333333333', '13800000000', 'x', 'ACTIVE')");
+            st.execute("INSERT INTO owner_account (id, tenant_id, community_id, contact_id,"
+                    + " phone, password_hash, status) VALUES ('55555555-5555-5555-5555-555555555555',"
+                    + " '" + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "',"
+                    + " '33333333-3333-3333-3333-333333333333', '13900000000', 'x', 'ACTIVE')");
+        }
+
+        // 3. 升级到 V8 → 唯一索引拒绝存量重复（快速失败）
+        assertThrows(FlywayException.class, flyway::migrate,
+                "V8 唯一索引必须拒绝同 (tenant_id, contact_id) 的存量重复");
+
+        // 4. repair 清 failed 记录 + 人工清理重复（保留 phone 138）→ 升级成功
+        flyway.repair();
+        try (Connection conn = DriverManager.getConnection(url, user, pass);
+             Statement st = conn.createStatement()) {
+            st.executeUpdate("DELETE FROM owner_account WHERE phone = '13900000000'");
+        }
+        flyway.migrate();
+
+        // 5. contract 回滚演练：drop 唯一索引（模拟回滚 V8）→ 重复可插入（回滚窗口期行为）
+        try (Connection conn = DriverManager.getConnection(url, user, pass);
+             Statement st = conn.createStatement()) {
+            st.execute("DROP INDEX uq_owner_account_contact_tenant");
+            st.execute("INSERT INTO owner_account (id, tenant_id, community_id, contact_id,"
+                    + " phone, password_hash, status) VALUES ('66666666-6666-6666-6666-666666666666',"
+                    + " '" + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "',"
+                    + " '33333333-3333-3333-3333-333333333333', '13900000000', 'x', 'DISABLED')");
+        }
+
+        // 6. 重新升级（contract 恢复）：回滚期间产生的重复会使重建失败（快速失败）→
+        //    按 V8 头部指引人工清理后重建成功 → 约束恢复，新重复被拒
+        try (Connection conn = DriverManager.getConnection(url, user, pass);
+             Statement st = conn.createStatement()) {
+            assertThrows(SQLException.class, () -> st.execute(
+                    "CREATE UNIQUE INDEX uq_owner_account_contact_tenant"
+                            + " ON owner_account (tenant_id, contact_id)"),
+                    "回滚期间产生的重复数据必须使重建唯一索引失败（快速失败，暴露需清理）");
+            st.executeUpdate("DELETE FROM owner_account WHERE phone = '13900000000'");
+            st.execute("CREATE UNIQUE INDEX uq_owner_account_contact_tenant"
+                    + " ON owner_account (tenant_id, contact_id)");
+            assertThrows(SQLException.class, () -> st.execute(
+                    "INSERT INTO owner_account (id, tenant_id, community_id, contact_id,"
+                            + " phone, password_hash, status) VALUES ('77777777-7777-7777-7777-777777777777',"
+                            + " '" + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "',"
+                            + " '33333333-3333-3333-3333-333333333333', '14000000000', 'x', 'ACTIVE')"),
+                    "重建后的唯一索引必须拒绝重复 contact_id");
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT count(*) FROM owner_account WHERE contact_id"
+                            + " = '33333333-3333-3333-3333-333333333333'")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.getInt(1), "清理后既有数据（138 ACTIVE）完好");
+            }
+        }
+    }
+
     private static void migrate() {
         Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
@@ -246,6 +372,20 @@ class MigrationTest {
     private static void setContext(Statement st, String tenantId, String communityId) throws SQLException {
         st.execute("SELECT set_config('app.tenant_id', '" + tenantId + "', true)");
         st.execute("SELECT set_config('app.community_id', '" + communityId + "', true)");
+    }
+
+    /** V3 种子数据必须存在（TEST-MIG-002 增量升级不丢数据）。 */
+    private static void assertSeedPresent(Statement st) throws SQLException {
+        try (ResultSet rs = st.executeQuery(
+                "SELECT count(*) FROM tenant WHERE id = '" + SEED_TENANT_ID + "'")) {
+            assertTrue(rs.next());
+            assertEquals(1, rs.getInt(1), "种子 Tenant 必须存在");
+        }
+        try (ResultSet rs = st.executeQuery(
+                "SELECT count(*) FROM community WHERE id = '" + SEED_COMMUNITY_ID + "'")) {
+            assertTrue(rs.next());
+            assertEquals(1, rs.getInt(1), "种子 Community 必须存在");
+        }
     }
 
     private static void assertTableExists(Statement st, String table) throws SQLException {

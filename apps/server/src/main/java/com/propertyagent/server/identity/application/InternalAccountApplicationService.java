@@ -175,7 +175,10 @@ public class InternalAccountApplicationService {
         InternalAccountPrincipal operator = currentPrincipal();
         InternalAccount account = accountRepository
                 .findById(operator.tenantId(), accountId)
-                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "账号不存在"));
+                .orElseThrow(() -> {
+                    denied(operator.accountId(), "internal_account", accountId, "resetInternalPassword");
+                    return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "账号不存在");
+                });
         account.setPasswordHash(passwordEncoder.encode(request.newPassword()));
         account.setUpdatedAt(Instant.now());
         accountRepository.update(account);
@@ -221,7 +224,10 @@ public class InternalAccountApplicationService {
         InternalAccountPrincipal operator = currentPrincipal();
         InternalAccount account = accountRepository
                 .findById(operator.tenantId(), accountId)
-                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "账号不存在"));
+                .orElseThrow(() -> {
+                    denied(operator.accountId(), "internal_account", accountId, "getInternalAccount");
+                    return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "账号不存在");
+                });
         return toAccountResponse(account,
                 accountRepository.findEffectiveRoles(operator.tenantId(), accountId));
     }
@@ -247,7 +253,10 @@ public class InternalAccountApplicationService {
         InternalAccountPrincipal operator = currentPrincipal();
         InternalAccount account = accountRepository
                 .findById(operator.tenantId(), accountId)
-                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "账号不存在"));
+                .orElseThrow(() -> {
+                    denied(operator.accountId(), "internal_account", accountId, "updateInternalAccount");
+                    return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "账号不存在");
+                });
 
         if (request.version() != null && !request.version().isBlank()) {
             long expected = Long.parseLong(request.version());
@@ -288,7 +297,10 @@ public class InternalAccountApplicationService {
         InternalAccountPrincipal operator = currentPrincipal();
         InternalAccount account = accountRepository
                 .findById(operator.tenantId(), accountId)
-                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "账号不存在"));
+                .orElseThrow(() -> {
+                    denied(operator.accountId(), "internal_account", accountId, "disableInternalAccount");
+                    return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "账号不存在");
+                });
         if (InternalAccount.STATUS_ACTIVE.equals(account.getStatus())) {
             account.setStatus(InternalAccount.STATUS_DISABLED);
             account.setUpdatedBy(operator.accountId());
@@ -306,7 +318,10 @@ public class InternalAccountApplicationService {
         InternalAccountPrincipal operator = currentPrincipal();
         InternalAccount account = accountRepository
                 .findById(operator.tenantId(), accountId)
-                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "账号不存在"));
+                .orElseThrow(() -> {
+                    denied(operator.accountId(), "internal_account", accountId, "enableInternalAccount");
+                    return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "账号不存在");
+                });
         if (InternalAccount.STATUS_DISABLED.equals(account.getStatus())) {
             account.setStatus(InternalAccount.STATUS_ACTIVE);
             account.setUpdatedBy(operator.accountId());
@@ -318,6 +333,16 @@ public class InternalAccountApplicationService {
     }
 
     // ---------- 私有辅助 ----------
+
+    /**
+     * 越权/对象不可达拒绝安全日志（TEST-SEC-001，M2 口径结构化日志，审计表 M8 落地）。
+     * RLS 下越权访问与不存在同表现为 404，本日志只记录操作尝试，
+     * 不泄露目标是否存在；targetId 始终写请求传入的 UUID。
+     */
+    private void denied(UUID operatorId, String targetType, UUID targetId, String action) {
+        log.warn("security_event operatorId={} targetType={} targetId={} action={} result=DENIED",
+                operatorId, targetType, targetId, action);
+    }
 
     /** 登录事务内注入种子上下文（假设 1）：FORCE RLS 下未认证查询的唯一放行路径。 */
     private void injectSeedContext() {
