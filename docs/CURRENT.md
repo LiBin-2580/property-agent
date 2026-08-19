@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.40.1
+version: 1.40.2
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -107,12 +107,12 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 - 2026-08-18 完成 P003-M2-5a（PAGE-ADM-005 业主账号管理页，M2-5 前置步骤，文档驱动先行）：前端 `OwnerAccountsPage.vue`（列表/关键词搜索/分页/绑定房屋 hover 展开/创建选联系人自动带入手机号/重置/停用/启用，操作按钮仅 ROLE-001）、路由 `admin-owner-accounts`（ROLE-001/002）与 AdminLayout 菜单接线；后端决策 8 方案 B（`createOwnerAccount` 加 `findByContactId` 联系人唯一校验，409 DUPLICATE_KEY）；`OwnerPortalIntegrationTest` 补负例并新增无账号联系人夹具（修复旧用例误用已建账号联系人），16/16 全绿、server 全量 51/51、`npm run verify` 全绿。决策 8 ②（Migration V8 唯一索引 + 契约错误码升级 + 导入路径对齐）留 M2-5 第 6 步。
 - 2026-08-19 完成 P003-M2-5（安全与隔离测试收口）：决策 8 彻底强制——Migration V8 唯一索引 `(tenant_id, contact_id)`（含人工排查 SQL 指引）+ 契约 v1.0.2 错误码 `CONTACT_ACCOUNT_EXISTS`（createOwnerAccount 409 双码、ProblemDetails 枚举、Client 重新生成）+ 应用层替换（方案 B 错误码升级、`createWithPlaceholderPassword` 兜底校验）+ 导入两路径对齐（行级联系人维度校验、confirm 重校验防御拦截、`errors.ts` 映射）；文档登记不变量（PRD FR-ADM-006 v1.0.2、Domain Model INV-015/ENTITY-IDN-002/§4/§8、追踪矩阵 v1.0.3、Quality Spec §10 v1.1.1）；TEST-SEC-001~003 新建 `SecurityIsolationIntegrationTest`（三入口跨 Tenant 越权 404/403 逐字段一致 + `security_event` 结构化安全日志断言）；TEST-MIG-002/005 增量升级与 expand/contract 回滚演练；TEST-SEC 实现注记：业主（ROLE-005）无对象 ID 端点，403 统一不泄露由 SecurityConfig 拦截（详见 spec）；`PAGE-HOME-001` 管理工作台骨架（授权导航分区 + 数据摘要占位 M8 接线）；`npm run verify` 全绿（Java 60 测试、前端 4 项、TEST-CON-001/002、Python 3 项）；M2-5 步骤 4/8 前端冒烟同日人工执行完成——接线启用 Nginx 同源代理（`infra/nginx/nginx.conf` 启用 `/api` 反代 → `host.docker.internal:8080`，`docker-compose.yml` 挂载 `apps/web/dist`），八页四态逐页抽查全部通过、Nginx 同源全链路无 4xx/5xx、无 CORS（记录 `evidence/P003-M2-5-evidence.md`）。下一步 P003-M2-6（M2 人工验收与文档传播，含 Nginx 部署形态注记与 `GET /units/{id}` 500 观察项评估）。
 - 2026-08-19 完成 P003-M2-6（M2 人工验收与文档传播）：US-001 完整链路 HTTP 层真实执行通过（建客服账号 → 维护台账 → 下载模板 → 坏批次 INVALID 含 DUPLICATE_UNIT 精确命中且零落库 → 错误列表/报告下载 → 修正批次 READY → confirm CONFIRMED created=2 → 落库核对 2 楼栋/2 房屋/2 联系人/2 账号）；US-002 业主登录 + ownerMe 房屋摘要（isPrimaryPayer）通过；BR-005 停用撤销会话演示通过（reset-password → 登录 200 → disable 204 → 会话立即 401 → 重登录 401）；AC-003 跨 Tenant 越权负向抽查通过（契约端点 4 项随机 ID 全部 404 不泄露）；AC-001~005、AC-028（绑定与责任人部分）验收记录完成；观察项 `GET /units/{id}` 500 扩大登记发现 19（`GET /buildings/{id}`、`GET /owner-contacts/{id}` 同族无契约端点，评估为容错瑕疵不修、排期处理）；文档传播完成（CURRENT/00-index/Delivery Plan/CHANGELOG/System Design §16.2 五处同步，P003 归档 completed/，`BLK-DEL-003` M2 部分关闭）。**M2 里程碑完成（验收证据 `evidence/P003-M2-6-evidence.md`）；曾旭辉独立复核（M2 验收 + M1 验收复核）2026-08-19 完成：opencode 受李彬委托代执行，独立实测抽查全部通过、无 Blocking，结论入档（见证据文件「复核结论」区）。**
+- 2026-08-19 完成发现 19 修复（P003-FIX19，专项收尾）：根因（`GET /buildings/{id}` 等路径命中既有 PUT 端点模式、方法不匹配被 `GlobalExceptionHandler` 兜底 500）已修复——新增 `HttpRequestMethodNotSupportedException → 405` 处理器（带 RFC 9110 Allow 头），无模式路径保持 404；回归用例入 `SecurityIsolationIntegrationTest`（5/5 绿），`npm run verify` Java 61 测试全绿，真实环境（独立 8082 实例）冒烟通过；契约零变更、无新依赖、无 SecurityConfig 改动；P003 §12 发现 19 处置状态更新为已关闭（`feat/m2-6-acceptance-docs` 合并后以 `fix/method-not-allowed-405` 分支提交推送）。
 
 ## 下一步
 
-1. 曾旭辉独立复核（M2 验收记录 + M1 验收复核）已完成（2026-08-19，无 Blocking，结论见 `evidence/P003-M2-6-evidence.md`）。
-2. 提交 `feat/m2-6-acceptance-docs` 分支（文档变更 + P003 归档）推送 PR 合入 main，观察 CI 绿色。
-3. 按 Delivery Plan §6.2 并行安排推进（M3/M4 与 M6 并行窗口）：李彬负责 M3（Agent 底座与客服基础）与 M6（账单与缴费）Agent 底座/账单链路，曾旭辉负责 M4（客服）与 M5（报修）客服+报修链路；下一步先启动 M3/M4/M6 的前置工作（文档就绪评估与 ExecPlan 创建，另行启动，不在本任务范围）。
+1. M2 验收完成 + 曾旭辉独立复核（M2 + M1）完成 + 发现 19 修复完成，均已在 2026-08-19 落地；`feat/m2-6-acceptance-docs` 已合入 main（PR #19），`fix/method-not-allowed-405`（发现 19 修复）待推送合入。
+2. 按 Delivery Plan §6.2 并行安排推进（M3/M4 与 M6 并行窗口）：李彬负责 M3（Agent 底座与客服基础）与 M6（账单与缴费）Agent 底座/账单链路，曾旭辉负责 M4（客服）与 M5（报修）客服+报修链路；下一步先启动 M3/M4/M6 的前置工作（文档就绪评估与 ExecPlan 创建，另行启动）。
 
 ## 当前阻塞
 

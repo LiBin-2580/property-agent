@@ -1,7 +1,7 @@
 ---
 title: 变更日志
 status: Active
-version: 1.7.0
+version: 1.7.1
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -20,6 +20,10 @@ related_documents:
 格式遵循 Added、Changed、Fixed、Removed、Security 分类。
 
 ## Unreleased
+
+### Fixed
+
+- 无契约 GET 路径返回 500 修复（发现 19，P003-FIX19，2026-08-19）：`GET /api/v1/buildings/{id}`、`/units/{id}`、`/owner-contacts/{id}` 等仅契约 PUT 的端点路径在方法不匹配时统一返回 **405**（含 RFC 9110 `Allow` 头），不再落入 500 兜底；完全无模式的路径保持 404 不变。
 
 ### Added
 
