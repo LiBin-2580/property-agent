@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.0.2
+version: 1.0.3
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-08-18
+last_updated: 2026-08-19
 last_reviewed: 2026-08-07
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
@@ -58,7 +58,7 @@ related_documents:
 | FR-ADM-003 | BR-006、INV-002 | PAGE-ADM-002 | ENTITY-TEN-001、ENTITY-COM-001 | getCommunity、updateCommunity | 不适用 | AC-003 | TEST-SEC-001~003 | Ready |
 | FR-ADM-004 | BR-006 | PAGE-ADM-002 | ENTITY-PROP-001、ENTITY-PROP-002 | createBuilding、updateBuilding、listBuildings、createUnit、updateUnit、listUnits | 不适用 | AC-001（房屋台账数据） | TEST-IMP-001 | Ready |
 | FR-ADM-005 | BR-001、BR-002 | PAGE-ADM-002、PAGE-ADM-003 | ENTITY-PROP-003、ENTITY-PROP-004 | createOwnerContact、updateOwnerContact、listOwnerContacts、createBinding、updateBinding、terminateBinding、listUnitBindings | 不适用 | AC-028 | TEST-SEC-009 | Ready |
-| FR-ADM-006 | BR-007 | PAGE-AUTH-002、PAGE-ADM-005 | ENTITY-IDN-002 | createOwnerAccount、updateOwnerAccount、disableOwnerAccount、enableOwnerAccount、resetOwnerPassword、ownerLogin | 不适用 | AC-005 | TEST-SEC-005 | Ready |
+| FR-ADM-006 | BR-007、INV-015 | PAGE-AUTH-002、PAGE-ADM-005 | ENTITY-IDN-002 | createOwnerAccount、updateOwnerAccount、disableOwnerAccount、enableOwnerAccount、resetOwnerPassword、ownerLogin | 不适用 | AC-005 | TEST-SEC-005 | Ready |
 | FR-ADM-007 | BR-001 | PAGE-ADM-004、FLOW-002 | ENTITY-IMP-001、STATE-IMP-001 | downloadImportTemplate、uploadImport、getImportBatch、listImportErrors、downloadImportErrorReport | 不适用 | AC-001 | TEST-IMP-001 | Ready |
 | FR-ADM-008 | BR-001 | PAGE-ADM-004、FLOW-002 | ENTITY-IMP-001、STATE-IMP-001 | uploadImport、revalidateImport、confirmImport、getImportBatch | 不适用 | AC-001 | TEST-IMP-002 | Ready |
 | FR-ADM-009 | BR-001 | PAGE-ADM-004、FLOW-002 | ENTITY-IMP-001、STATE-IMP-001 | listImportErrors、downloadImportErrorReport、revalidateImport | 不适用 | AC-001 | TEST-IMP-002 | Ready |
@@ -232,3 +232,4 @@ related_documents:
 - 2026-08-07：项目负责人确认 `BLK-TM-002` 采用人工验收覆盖；Claude Code 受李彬委托代曾旭辉完成独立 Review，未发现新增 Blocking；关闭 `BLK-TM-001` 与 `BLK-TM-003`，87 行状态更新为 `Ready`，本文档转为 `Active` v1.0.0。
 - 2026-08-07：Delivery Plan 独立 Review 发现两处 eval 责任错配（bump v1.0.1）：`FR-WO-006` 行与 `US-004` 行的 `TEST-AGENT-004` 更正/移除，L3 报修判定责任统一为 `TEST-AGENT-003`，与 Quality Spec §19 `AC-032` 同步修正。
 - 2026-08-18：`FR-ADM-006` 行 `PAGE/FLOW` 列补 `PAGE-ADM-005`（业主账号管理，P003-M2-5a）；§2 覆盖统计页面 23→24（v1.0.2）。
+- 2026-08-19：`FR-ADM-006` 行 `BR` 列补 `INV-015`（一个联系人最多一个业主账号，含停用；决策 8 彻底强制，P003-M2-5 第 6 步，v1.0.3）。

@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.1.0
+version: 1.1.1
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-08-12
+last_updated: 2026-08-19
 last_reviewed: 2026-08-07
 source_of_truth_for:
   - Definition of Done 与质量门禁
@@ -156,14 +156,15 @@ related_documents:
 
 ## 10. 权限与租户隔离测试
 
-覆盖 INV-001~014 与 PRD §4 权限矩阵：
+覆盖 INV-001~015 与 PRD §4 权限矩阵：
 
-1. 跨 Tenant 越权：内部账号、业主、维修、Worker 后台任务、Agent 工具、批量导入分别执行负向测试（AC-027、NFR-SEC-004、System Design §7.2 测试层）。
-2. 对象 ID 猜测：不存在的对象与无权访问的对象返回统一不泄露存在性的响应并写安全审计（System Design §6.3）。
+1. 跨 Tenant 越权：内部账号、业主、维修、Worker 后台任务、Agent 工具、批量导入分别执行负向测试（AC-027、NFR-SEC-004、System Design §7.2 测试层）。M2 阶段（P003 决策 3）只覆盖内部账号、业主、批量导入三入口（`TEST-SEC-001~003`）；维修读负向由 `TEST-SEC-004` 覆盖，Worker 与 Agent 工具入口在 M4+ 收口。
+2. 对象 ID 猜测：不存在的对象与无权访问的对象返回统一不泄露存在性的响应并写安全审计（System Design §6.3）。M2 阶段安全审计以结构化日志落地（coding-conventions §2.5），审计事件表在 M8 落地。
 3. 字段级授权：客服账单摘要、主要缴费责任人账单详情、维修人员工单详情使用不同响应 Schema；无权字段不返回（AC-031、AC-028、AC-004）。
 4. 财务边界：没有 `ROLE-003` 的账号不能确认账单、登记/更正缴费、批准恢复催缴或发送催缴函（INV-004、AC-020/021）；Agent 无缴费写工具（FR-BILL-009）。
 5. 角色组合：多角色账号按并集授权，不扩大数据范围，不绕过 L2/L3（AC-002）。
 6. 账号停用：停用后不得登录或执行新操作，历史记录保留操作者标识（BR-005）。
+7. 联系人 1:1 账号（INV-015）：同一联系人二次创建账号被拒（应用层 409 `CONTACT_ACCOUNT_EXISTS`、数据库唯一索引兜底）；停用账号仍占用名额，不得重建；导入校验/确认路径与手工创建同规则。
 
 ## 11. Migration 测试
 
@@ -364,3 +365,4 @@ related_documents:
 - 2026-08-07：Claude Code 受李彬委托代曾旭辉完成独立 Review，未发现新增 Blocking；关闭 `BLK-QS-001`，本文档转为 `Active` v1.0.0。
 - 2026-08-07：Delivery Plan 独立 Review 发现两处一致性修正（bump v1.0.1）：§19 `AC-032` 的 eval 责任由 `TEST-AGENT-004`（承诺争议与催缴函草稿）更正为 `TEST-AGENT-003`（报修分类与派单决策，含全部 L3）；§21 契约测试索引由 `TEST-CON-001~004` 补齐为 `TEST-CON-001~005`（含 §8 已定义的 Agent 工具契约与人工专属负向）。
 - 2026-08-12：M1/P002 冻结记录（bump v1.1.0）：§15 冻结性能测试工具（Grafana k6）与数据集/阈值基准、§16.1 冻结浏览器兼容性版本（Chrome/Edge 最新稳定版及上一稳定版，Chromium 151/150 基线），关闭 `BLK-QS-002`、`BLK-QS-003`。
+- 2026-08-19：§10 补 `INV-015`（联系人 1:1 账号，决策 8）测试说明、M2 越权测试三入口口径（决策 3）与 M2 安全审计结构化日志口径（v1.1.1，P003-M2-5）。
