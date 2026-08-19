@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 交付计划
 status: Active
-version: 1.0.1
+version: 1.0.2
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-18
+last_updated: 2026-08-19
 last_reviewed: 2026-08-07
 source_of_truth_for:
   - 完整 V1 的交付里程碑与总体顺序
@@ -159,7 +159,9 @@ related_documents:
 - 未引入未批准的生产依赖；
 - 精确依赖与锁文件已提交，README 安装运行节与实际命令一致。
 
-### M2 身份与基础台账
+### M2 身份与基础台账——已完成（2026-08-19）
+
+> 状态：✅ 已完成。P003 执行完毕，交付物全部验证，人工验收通过（US-001/US-002 + 安全演示），`BLK-DEL-003` M2 部分关闭。详见 `docs/plans/completed/P003-m2-identity-and-ledger.md` 与 `evidence/P003-M2-6-evidence.md`。
 
 #### 业务目标
 
@@ -794,3 +796,4 @@ M6 与 M3/M4/M5 无依赖关系，是主要并行窗口；M8 的 operations 部�
 - 2026-08-12：M1 里程碑完成（P002 落地）：三服务可启动、Flyway/RLS 基线、统一验证命令与 CI、浏览器兼容性冻结版本与性能基准记录在案，关闭 `BLK-QS-002`、`BLK-QS-003`；M1 节标记已完成。
 - 2026-08-13：M2 范围细化（项目负责人批准，P003 §13 决策 2）：最小 Outbox + Worker 任务领取骨架（任务表、租约领取、at-least-once 执行）提前到 M2，用于 Excel 导入异步校验（System Design §11.2）；定时调度骨架仍属 M5。
 - 2026-08-18：M2 范围管理端页面列表补 `PAGE-ADM-005`（业主账号管理，FR-ADM-006 管理端入口，P003-M2-5a 前置步骤）（v1.0.1）。
+- 2026-08-19：M2 里程碑完成（P003 落地，2026-08-19）——人工验收通过（US-001 完整链路、US-002、账号停用会话撤销、跨 Tenant 越权负向抽查）、AC-001~005 与 AC-028（绑定与责任人部分）验收记录完成、`BLK-DEL-003` M2 部分关闭；M2 节标记已完成（v1.0.2）。

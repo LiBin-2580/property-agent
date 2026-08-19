@@ -61,7 +61,7 @@ description: 编码阶段的任务执行管理。当执行任何 ExecPlan（如 
 #### 1.1 读取上下文
 
 读取以下文档，理解任务背景：
-- 当前 ExecPlan（如 `docs/plans/active/P003-m2-identity-and-ledger.md`）
+- 当前 ExecPlan（如 `docs/plans/active/Pxxx-short-description.md`，无活跃计划时为 `docs/plans/completed/` 中最近归档的 ExecPlan）
 - 相关 Active 文档（根据任务类型读取，参见 `AGENTS.md` 任务路由）
 - 编码约定与视觉基线：编码类任务必须读取 `docs/coding-conventions.md`；前端任务另读 `docs/design-system.md`
 - `tasks/` 目录下已有的 spec（避免重复）
