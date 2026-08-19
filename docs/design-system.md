@@ -5,7 +5,7 @@ version: 1.0.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-14
+last_updated: 2026-08-19
 last_reviewed: 2026-08-14
 source_of_truth_for:
   - V1 前端视觉基线（色彩、字体、间距、圆角、组件样式）
@@ -16,7 +16,6 @@ related_documents:
   - docs/03-product-design.md
   - docs/05-system-design.md
   - docs/09-delivery-plan.md
-  - docs/plans/active/P003-m2-identity-and-ledger.md
   - docs/coding-conventions.md
 ---
 
@@ -138,3 +137,4 @@ Token 命名遵循既有前缀约定（`--color-*`、`--spacing-*`、`--radius-*
 |---|---|---|---|
 | 0.1.0 | 2026-08-14 | 首版：确立 Zapier 风格视觉基线、token 体系与 EP 覆盖层 | Draft |
 | 1.0.0 | 2026-08-14 | 项目负责人确认定稿，转 Active（不经独立 Review，P003 决策 4） | Active |
+| 1.0.0 | 2026-08-19 | 元数据修正：related_documents 移除已归档 ExecPlan 引用（P003 归档 completed/） | Active |

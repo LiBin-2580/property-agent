@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.0.1
+version: 1.0.2
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-08-12
+last_updated: 2026-08-19
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - V1 系统架构、模块边界与依赖方向
@@ -534,6 +534,8 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN | SUCCEEDED | FAILED | C
 - 只有 Nginx 暴露 80/443；SSH 限制来源并使用密钥。
 - 发布流程依次执行备份、Migration、API/Worker 滚动替换、健康检查和黄金冒烟；失败使用上一个不可变镜像恢复，数据库按已评审恢复方案处理。
 
+**部署形态注记（2026-08-19，P003-M2-6）**：当前 `infra/nginx/nginx.conf` 的 `/api` 反代目标为 `host.docker.internal:8080`，这是 Windows/Mac Docker Desktop 的本地开发形态（Nginx 容器经宿主机回连宿主侧 API）；比赛部署（Linux VM 单机 Docker Compose，API 与 Nginx 同 Compose 网络）必须改为 compose 服务名 `http://server:8080` 并回归同源链路（八页全链路 + 登录 + 导入），改动仅部署配置，不涉及代码与契约。
+
 云厂商、地域、域名、TLS 证书与具体 S3-compatible 提供商作为交付配置，在 Delivery Plan 中指定，不重新打开架构 Blocking。
 
 ## 17. 验证与统一命令
@@ -662,3 +664,4 @@ Blocking：
 - 2026-08-06：项目负责人确认部署拓扑、文件限制、RPO/RTO 与服务端 Session 方案；创建并激活 ADR-012，关闭全部 System Design Blocking，完成与 Active Product Design、Domain Model 的交叉校准，进入 Review v0.12.0。
 - 2026-08-06：opencode 受李彬委托代曾旭辉完成独立 Review，未发现新增 Blocking；顺手修正技术栈表标注与架构图任务表归属表述；文档转为 Active v1.0.0。
 - 2026-08-12：M1/P002 落实后的版本基线同步：Python 3.13.14 → 3.13.12（Agent Runtime 实际采用，uv standalone 最高支持，见 ADR-004 修订记录）；§17 统一验证命令回填为已落地命令（`npm run verify` / `verify:security`）；ADR-007/009/011 精确版本锁定补充。
+- 2026-08-19：§16.2 补 Nginx 部署形态注记——本地开发（`host.docker.internal:8080`）与比赛部署（compose 服务名 `http://server:8080`）差异与回归要求（v1.0.2，P003-M2-6）。
