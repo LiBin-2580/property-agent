@@ -208,7 +208,8 @@ P004-M3-1（knowledge）与 P004-M3-2（customerservice）无依赖（不同模�
 ## 11. 进度
 
 - [x] 2026-08-20：创建本 ExecPlan（P004-M3），完成编码就绪检查（无未解决 Blocking）；创建分支 `feat/m3-knowledge-customer-service`；项目负责人人工确认 ExecPlan 审查修正（P0×3/P1×4/P2×3 全部采纳）后批准整体计划与 §14 决策 1/2/3（bill 最小表、意图建表不建 API、M3 负责人同步李彬，同步动作随批准执行）；状态转 Active v0.2.0；Delivery Plan §2.5 分工与 M3 节负责人同步为李彬；`BLK-DEL-003` M3 部分关闭。
-- [ ] P004-M3-1：knowledge 模块与知识库管理（Migration V9 + 6 API + PAGE-KB-001 + TEST-KB-001/TEST-SM-002）。
+- [x] P004-M3-1：knowledge 模块与知识库管理（Migration V9 + 6 API + PAGE-KB-001 + TEST-KB-001/TEST-SM-002）。
+- [x] 2026-08-20：P004-M3-1 完成。实施记录：契约 `KnowledgeArticleUpdateRequest` 无 version 字段（实现按契约，服务端乐观锁防御保留，与 P003-M2-4 同哲学登记为观察；乐观锁 0 行经 Repository 层双实体测试验证，HTTP 层无版本参数无法稳定构造并发窗口；同事务 MyBatis 一级缓存复用对象，并发实体须独立构造）；publish 允许 DRAFT/DISABLED→PUBLISHED（STATE-KB-001 含 DISABLED 重新发布）；`KnowledgeArticleResponse` 无 updatedAt（契约定义，DTO 已对齐）。验证：MigrationTest 6 项、KnowledgeArticleIntegrationTest 6 项（TEST-KB-001/TEST-SM-002/TEST-SM-003 事件审计）、前端 typecheck/lint/build/test、openapi/client 一致性、mvnw verify 67 测试全绿、Python 3 项全绿。
 - [ ] P004-M3-2：customerservice 模块与对话消息（Migration V10 + 9 个对话/消息 API + PAGE-OWN-003 + TEST-CS-001）。
 - [ ] P004-M3-3：接管控制与 AC-008 框架（takeover/release + 控制状态机 + ConversationControlQueryService + PAGE-CS-001/PAGE-CS-002 + TEST-SM-003）。
 - [ ] P004-M3-4：客服账单摘要（Migration V11 bill 最小表 + getCustomerServiceBillSummary + TEST-SEC-010 + 摘要组件）。
