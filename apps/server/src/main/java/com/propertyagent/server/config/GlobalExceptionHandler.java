@@ -1,11 +1,14 @@
 package com.propertyagent.server.config;
 
 import com.propertyagent.server.shared.BusinessException;
+import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -40,6 +43,18 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(NoResourceFoundException.class)
     public ProblemDetail handleNotFound(NoResourceFoundException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, "资源不存在");
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ProblemDetail handleMethodNotAllowed(HttpRequestMethodNotSupportedException ex,
+                                                HttpServletResponse response) {
+        if (ex.getSupportedHttpMethods() != null) {
+            String allow = ex.getSupportedHttpMethods().stream()
+                    .map(HttpMethod::name)
+                    .collect(Collectors.joining(", "));
+            response.setHeader("Allow", allow);
+        }
+        return ProblemDetail.forStatusAndDetail(HttpStatus.METHOD_NOT_ALLOWED, "请求方法不支持");
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

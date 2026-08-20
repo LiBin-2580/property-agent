@@ -316,6 +316,34 @@ class SecurityIsolationIntegrationTest {
         assertEquals(200, getImportBatch(admin, aBatchId).getStatus());
     }
 
+    // ---------- 发现 19 回归：无契约 GET 路径返回 405（P003-FIX19） ----------
+
+    @Test
+    void uncontractedGetPathsReturnMethodNotAllowed() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+
+        // 发现 19 回归：GET 访问仅契约 PUT 的端点路径（模式命中、方法不匹配），
+        // 此前被 GlobalExceptionHandler 的 Exception 兜底成 500；现应统一 405。
+        for (String path : List.of(
+                "/api/v1/buildings/" + UUID.randomUUID(),
+                "/api/v1/units/" + UUID.randomUUID(),
+                "/api/v1/owner-contacts/" + UUID.randomUUID())) {
+            MockHttpServletResponse response = mockMvc.perform(get(path).with(withXsrf(admin)))
+                    .andExpect(status().isMethodNotAllowed())
+                    .andReturn().getResponse();
+            assertEquals(405, readJson(response).get("status").asInt(), path + " 必须 405");
+            assertEquals("请求方法不支持", readJson(response).get("detail").asText(), path + " detail 统一文案");
+            assertTrue(response.getHeader("Allow") != null
+                    && response.getHeader("Allow").contains("PUT"), path + " 必须带 Allow 头");
+        }
+
+        // 对照：完全无模式的路径仍 404（NoResourceFound 分支不受影响）
+        MockHttpServletResponse missing = mockMvc.perform(get("/api/v1/no-such-path").with(withXsrf(admin)))
+                .andExpect(status().isNotFound())
+                .andReturn().getResponse();
+        assertEquals("资源不存在", readJson(missing).get("detail").asText(), "无模式路径必须保持 404");
+    }
+
     // ---------- 辅助 ----------
 
     private void assertNotFound(MockHttpServletResponse response, String label) throws Exception {
