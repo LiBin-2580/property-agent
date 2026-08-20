@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.40.2
+version: 1.40.4
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-19
+last_updated: 2026-08-20
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -100,6 +100,7 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 
 ## 进行中
 
+- M3（知识库与客服对话人工闭环）ExecPlan 已批准（2026-08-20）：`docs/plans/active/P004-m3-knowledge-and-customer-service.md`（Active v0.2.0，分支 `feat/m3-knowledge-customer-service`），编码就绪检查无未解决 Blocking；项目负责人确认三项决策（M3 建最小 bill 表供 FR-CS-010/AC-031 使用、intent 表建表不建 API、M3 负责人同步为李彬）并采纳 ExecPlan 审查修正（P0×3/P1×4/P2×3）；Delivery Plan §2.5 分工与 M3 节负责人已同步为李彬（v1.0.3），`BLK-DEL-003` M3 部分关闭。开始执行 P004-M3-1（knowledge 模块与知识库管理）。
 - M2（身份与基础台账）已批准启动：ExecPlan `docs/plans/active/P003-m2-identity-and-ledger.md` 已创建（2026-08-13，分支 `feat/m2-identity-and-ledger`），编码就绪检查无未解决 Blocking；项目负责人已批准整体计划与三项决策（新增依赖 POI + MinIO SDK、最小 Outbox/Worker 骨架提前到 M2、AC-028 与 TEST-SEC-004/005 的 M2 阶段口径）。2026-08-14 完成 M2-1 前置步骤（决策 4）：视觉基线采用 Zapier 风格设计系统（`docs/design-system.md`，Active）与编码约定（`docs/coding-conventions.md`，Active）单独立档，`tokens.css` 演进为设计 token 并新增 `theme.css`（Element Plus 主题覆盖 + Inter 自托管字体），前端 lint/build 全绿。
 - 2026-08-14 完成 P003-M2-1（identity 模块与内部账号认证）：Migration V4（internal_account + role_assignment + RLS）、11 个认证/账号 API（login/logout/me/改密/重置/创建/查询/列表/更新/停用/启用，多角色并集授权，登录建立 Tenant/Community/角色可信上下文）、真登录页（PAGE-AUTH-001）与账号管理页（PAGE-ADM-001）；TEST-IDN-001 9/9、server 全量 23/23 绿，前端 typecheck/lint/test/build 绿。实施中发现并修复两个根因级问题：MP 3.5.6 `selectOne` 不触发 TenantSqlInterceptor（登录后 GUC 残留空串 `''` 导致 RLS `''::uuid` 崩溃，仓库查询改 `selectList` 覆盖）与乐观锁插件未注册（`@Version` 更新抛 BindingException，注册 `OptimisticLockerInnerInterceptor`），详见 P003 §12/§13。V1 无自注册功能，为解决引导死锁新增 Migration V5 种子管理员（`seed-admin`/`Admin@2026` 本地占位/ROLE-001，决策 6），真实库验证登录→建号→列表闭环，M2-2 台账 Migration 编号顺延为 V6。
 - 2026-08-16 完成 P003-M2-2（property 模块与基础台账）：Migration V6（台账六表 + community.address + binding.terminated_reason，FORCE RLS + 唯一/部分唯一索引）、property 模块 15 个台账 API（Community/楼栋/房屋/联系人/绑定）与 identity 2 个只读业主账号 API（listOwnerAccounts/getOwnerAccount）、责任人唯一与切换语义（INV-003：切换同事务结束原责任人、历史保留、部分唯一索引冲突 409 PRIMARY_PAYER_CONFLICT）、terminateBinding 幂等、ROLE-004 台账负向 403（BR-003）、前端 PAGE-ADM-002（小区台账：Community/楼栋/房屋）与 PAGE-ADM-003（业主联系人/绑定面板：选号绑定/指定责任人/切换/终止/历史展示）；PropertyLedgerIntegrationTest 6/6、MigrationTest 4/4、Modulith 结构验证与 `npm run verify` 全绿。模块边界落地 `identity.api` 命名空间（@NamedInterface 暴露 OwnerAccountQueryService，发现 3/决策 7）。下一步开始 P003-M2-3（importjob 模块与 Excel 导入）。
@@ -112,20 +113,21 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 ## 下一步
 
 1. M2 验收完成 + 曾旭辉独立复核（M2 + M1）完成 + 发现 19 修复完成，均已在 2026-08-19 落地；`feat/m2-6-acceptance-docs` 已合入 main（PR #19），`fix/method-not-allowed-405`（发现 19 修复）待推送合入。
-2. 按 Delivery Plan §6.2 并行安排推进（M3/M4 与 M6 并行窗口）：李彬负责 M3（Agent 底座与客服基础）与 M6（账单与缴费）Agent 底座/账单链路，曾旭辉负责 M4（客服）与 M5（报修）客服+报修链路；下一步先启动 M3/M4/M6 的前置工作（文档就绪评估与 ExecPlan 创建，另行启动）。
+2. 按 Delivery Plan §6.2 并行安排推进（M3/M4 与 M6 并行窗口）：李彬负责 M3（Agent 底座与客服基础）与 M6（账单与缴费），曾旭辉负责 M4（客服）与 M5（报修）；M3 ExecPlan（P004）已批准（2026-08-20，Active v0.2.0，分支 `feat/m3-knowledge-customer-service`），下一步执行 P004-M3-1（knowledge 模块与知识库管理）；M4/M6 的 ExecPlan 另行创建。
 
 ## 当前阻塞
 
-- `BLK-DEL-003`（实现门禁）：M2 起的具体 Migration 表名与字段在对应 ExecPlan 中按 System Design/API Contract 细化——**M2 部分已关闭（2026-08-19）**，M3/M6 的 Migration 由对应 ExecPlan 细化时关闭。
+- `BLK-DEL-003`（实现门禁）：M2 起的具体 Migration 表名与字段在对应 ExecPlan 中按 System Design/API Contract 细化——**M2 部分已关闭（2026-08-19）**，**M3 部分已关闭（2026-08-20，P004 §6 细化并批准）**；M6 部分由对应 ExecPlan 细化时关闭。
 - 真实 MiMo 网关联调（图片、超时、限流、错误响应）属于实现门禁，延后到 M4 验证；M1 已以 mock 网关完成最小连通验证（验证级别 mock）。
 - 无可靠来源的行业数字已排除出项目事实；效率和收益数字仅作为试点假设，不进入 V1 硬性验收。
 
 ## 活跃计划
 
+- `docs/plans/active/P004-m3-knowledge-and-customer-service.md`（Active v0.2.0，2026-08-20 批准；M3 知识库与客服对话人工闭环，执行中：P004-M3-1）
 - `docs/plans/completed/P001-full-project-documentation-system.md`（已完成并归档，2026-08-12）
 - `docs/plans/completed/P002-m1-engineering-foundation.md`（已完成并归档，2026-08-13；M1 工程底座交付）
 - `docs/plans/completed/P003-m2-identity-and-ledger.md`（已完成并归档，2026-08-19；M2 身份与基础台账交付，验收通过）
-- 下一里程碑（M3/M4/M6）ExecPlan 待创建
+- M4/M6 ExecPlan 待创建
 
 ## 当前验证状态
 
