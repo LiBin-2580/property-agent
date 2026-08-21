@@ -49,9 +49,9 @@ async function logout() {
         <template #header>报修服务</template>
         <p class="placeholder-text">报修提交与进度（后续里程碑）</p>
       </el-card>
-      <el-card class="placeholder-card">
-        <template #header>通知消息</template>
-        <p class="placeholder-text">物业通知与消息（后续里程碑）</p>
+      <el-card class="placeholder-card" shadow="hover" @click="router.push('/owner/conversations')">
+        <template #header>物业服务</template>
+        <p class="placeholder-text">物业咨询与诉求消息，点击进入</p>
       </el-card>
     </div>
   </div>

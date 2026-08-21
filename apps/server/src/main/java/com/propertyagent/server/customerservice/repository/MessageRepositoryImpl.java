@@ -1,0 +1,48 @@
+package com.propertyagent.server.customerservice.repository;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.propertyagent.server.customerservice.domain.Message;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+/**
+ * 消息仓库实现（MyBatis-Plus，ADR-011）。
+ *
+ * <p>查询一律 selectList（P003 §12 发现 1）；最后一条消息经
+ * MessageMapper.selectLastByConversationIds（DISTINCT ON，PG 18.x 特性）。</p>
+ */
+@Repository
+public class MessageRepositoryImpl implements MessageRepository {
+
+    private final MessageMapper messageMapper;
+
+    public MessageRepositoryImpl(MessageMapper messageMapper) {
+        this.messageMapper = messageMapper;
+    }
+
+    @Override
+    public void insert(Message message) {
+        messageMapper.insert(message);
+    }
+
+    @Override
+    public List<Message> listByConversation(UUID tenantId, UUID conversationId) {
+        return messageMapper.selectList(new LambdaQueryWrapper<Message>()
+                .eq(Message::getTenantId, tenantId)
+                .eq(Message::getConversationId, conversationId)
+                .orderByAsc(Message::getCreatedAt));
+    }
+
+    @Override
+    public Map<UUID, Message> findLastByConversationIds(UUID tenantId, List<UUID> conversationIds) {
+        if (conversationIds == null || conversationIds.isEmpty()) {
+            return Map.of();
+        }
+        return messageMapper.selectLastByConversationIds(tenantId, conversationIds).stream()
+                .collect(Collectors.toMap(Message::getConversationId, m -> m, (a, b) -> a));
+    }
+}

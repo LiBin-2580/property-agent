@@ -64,7 +64,7 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(8, result.migrationsExecuted, "V1~V8 全部执行");
+        assertEquals(10, result.migrationsExecuted, "V1~V10 全部执行");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()
@@ -95,6 +95,14 @@ class MigrationTest {
             assertTableExists(st, "import_error");
             assertTableExists(st, "workflow_task");
             assertTableExists(st, "idempotency_record");
+            // V9：知识库条目与发布/停用事件表（ENTITY-KB-001，STATE-KB-001 审计）
+            assertTableExists(st, "knowledge_article");
+            assertTableExists(st, "knowledge_article_event");
+            // V10：对话/消息/意图/控制事件四表（ENTITY-CS-001/002/003，STATE-CS-001）
+            assertTableExists(st, "conversation");
+            assertTableExists(st, "message");
+            assertTableExists(st, "intent");
+            assertTableExists(st, "conversation_control_event");
 
             try (ResultSet rs = st.executeQuery(
                     "SELECT count(*) FROM pg_roles WHERE rolname IN "
@@ -118,6 +126,21 @@ class MigrationTest {
             assertRlsForced(st, "import_batch");
             assertRlsForced(st, "import_error");
             assertRlsForced(st, "idempotency_record");
+            assertRlsForced(st, "knowledge_article");
+            assertRlsForced(st, "knowledge_article_event");
+            // V10：对话四表强制 RLS（System Design §7.1/§7.2，TEST-MIG-004 扩展）
+            assertRlsForced(st, "conversation");
+            assertRlsForced(st, "message");
+            assertRlsForced(st, "intent");
+            assertRlsForced(st, "conversation_control_event");
+
+            // V10：消息不可变触发器（FR-CS-009，System Design §8.3）
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT count(*) FROM pg_trigger WHERE tgname = 'message_immutable'"
+                            + " AND NOT tgisinternal")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.getInt(1), "message_immutable 触发器必须存在");
+            }
 
             // workflow_task 明确不启用 RLS（负向断言：允许 Worker 跨租户领取）
             try (ResultSet rs = st.executeQuery(
@@ -195,6 +218,22 @@ class MigrationTest {
                 assertTrue(rs.next());
                 assertEquals(0, rs.getInt(1), "未设置上下文时 idempotency_record 必须 0 行");
             }
+            try (ResultSet rs = st.executeQuery("SELECT count(*) FROM knowledge_article")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1), "未设置上下文时 knowledge_article 必须 0 行（TEST-MIG-004）");
+            }
+            try (ResultSet rs = st.executeQuery("SELECT count(*) FROM knowledge_article_event")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1), "未设置上下文时 knowledge_article_event 必须 0 行");
+            }
+            try (ResultSet rs = st.executeQuery("SELECT count(*) FROM conversation")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1), "未设置上下文时 conversation 必须 0 行（TEST-MIG-004）");
+            }
+            try (ResultSet rs = st.executeQuery("SELECT count(*) FROM message")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1), "未设置上下文时 message 必须 0 行");
+            }
             conn.commit();
 
             // 2. 设置本租户上下文：可见种子行
@@ -243,7 +282,7 @@ class MigrationTest {
     }
 
     @Test
-    void incrementalUpgradeFromV3PreservesSeedAndReachesV8() throws SQLException {
+    void incrementalUpgradeFromV3PreservesSeedAndReachesV9() throws SQLException {
         // TEST-MIG-002（Quality Spec §11.2）：从已发布版本 V3 增量升级到最新，
         // 不修改历史脚本（历史脚本 checksum 不匹配由 Flyway 拒绝）。
         String url = POSTGRES_INCR.getJdbcUrl();
@@ -262,7 +301,7 @@ class MigrationTest {
             }
         }
 
-        // 2. 继续升级到最新：种子保留、V4~V8 表与索引存在
+        // 2. 继续升级到最新：种子保留、V4~V9 表与索引存在
         Flyway.configure().dataSource(url, user, pass).load().migrate();
         try (Connection conn = DriverManager.getConnection(url, user, pass);
              Statement st = conn.createStatement()) {
@@ -270,6 +309,12 @@ class MigrationTest {
             assertUniqueIndex(st, "uq_owner_account_contact_tenant");
             assertTableExists(st, "internal_account");
             assertTableExists(st, "import_batch");
+            assertTableExists(st, "knowledge_article");
+            assertTableExists(st, "knowledge_article_event");
+            assertTableExists(st, "conversation");
+            assertTableExists(st, "message");
+            assertTableExists(st, "intent");
+            assertTableExists(st, "conversation_control_event");
         }
     }
 

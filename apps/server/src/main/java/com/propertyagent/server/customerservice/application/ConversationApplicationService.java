@@ -1,0 +1,147 @@
+package com.propertyagent.server.customerservice.application;
+
+import com.propertyagent.server.customerservice.domain.Conversation;
+import com.propertyagent.server.customerservice.domain.Message;
+import com.propertyagent.server.customerservice.dto.ConversationDetailResponse;
+import com.propertyagent.server.customerservice.dto.ConversationPage;
+import com.propertyagent.server.customerservice.dto.ConversationResponseAssembler;
+import com.propertyagent.server.customerservice.dto.ConversationSummaryResponse;
+import com.propertyagent.server.customerservice.dto.StaffMessageCreateRequest;
+import com.propertyagent.server.customerservice.repository.ConversationRepository;
+import com.propertyagent.server.customerservice.repository.MessageRepository;
+import com.propertyagent.server.identity.api.ConversationOwnerQueryService;
+import com.propertyagent.server.identity.api.CurrentActorService;
+import com.propertyagent.server.identity.api.OwnerAccountBrief;
+import com.propertyagent.server.identity.api.OwnerAccountQueryService;
+import com.propertyagent.server.property.api.ConversationUnitQueryService;
+import com.propertyagent.server.shared.BusinessException;
+import com.propertyagent.server.shared.TenantContext;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+/**
+ * 客服对话应用服务（P004-M3-2 步骤 4，管理端 3 个操作，ROLE-001/002 门禁）。
+ *
+ * <p>keyword 三段并集（假设 1）：姓名段/房屋段经跨模块只读接口预查集合，
+ * 消息内容段经 Repository 的 EXISTS 子查询；ROLE-001 与 ROLE-002 均可见全部对话
+ * （ExecPlan 假设 3）。客服姓名经 {@link CurrentActorService} 取当前内部账号
+ * displayName（审查建议 6）。</p>
+ */
+@Service
+public class ConversationApplicationService {
+
+    private final ConversationRepository conversationRepository;
+    private final MessageRepository messageRepository;
+    private final ConversationOwnerQueryService conversationOwnerQueryService;
+    private final ConversationUnitQueryService conversationUnitQueryService;
+    private final OwnerAccountQueryService ownerAccountQueryService;
+    private final CurrentActorService currentActorService;
+    private final MessageSendService messageSendService;
+
+    public ConversationApplicationService(ConversationRepository conversationRepository,
+                                          MessageRepository messageRepository,
+                                          ConversationOwnerQueryService conversationOwnerQueryService,
+                                          ConversationUnitQueryService conversationUnitQueryService,
+                                          OwnerAccountQueryService ownerAccountQueryService,
+                                          CurrentActorService currentActorService,
+                                          MessageSendService messageSendService) {
+        this.conversationRepository = conversationRepository;
+        this.messageRepository = messageRepository;
+        this.conversationOwnerQueryService = conversationOwnerQueryService;
+        this.conversationUnitQueryService = conversationUnitQueryService;
+        this.ownerAccountQueryService = ownerAccountQueryService;
+        this.currentActorService = currentActorService;
+        this.messageSendService = messageSendService;
+    }
+
+    /** GET /conversations：客服视角列表（status/controlState 精确过滤 + keyword 三段并集）。 */
+    @Transactional(readOnly = true)
+    public ConversationPage listConversations(String status, String controlState, String keyword,
+                                              long offset, int limit) {
+        TenantContext ctx = requireContext();
+        List<UUID> ownerAccountIds = List.of();
+        List<UUID> unitIds = List.of();
+        if (keyword != null && !keyword.isBlank()) {
+            ownerAccountIds = conversationOwnerQueryService
+                    .findOwnerAccountIdsByContactNameKeyword(ctx.tenantId(), keyword);
+            unitIds = conversationUnitQueryService.findUnitIdsByUnitNameKeyword(ctx.tenantId(), keyword);
+        }
+
+        long total = conversationRepository.countForStaff(ctx.tenantId(), status, controlState,
+                ownerAccountIds, unitIds, keyword);
+        List<Conversation> conversations = conversationRepository.pageForStaff(ctx.tenantId(), status,
+                controlState, ownerAccountIds, unitIds, keyword, offset, limit);
+
+        List<UUID> conversationIds = conversations.stream().map(Conversation::getId).toList();
+        Map<UUID, Message> lastMessages = messageRepository
+                .findLastByConversationIds(ctx.tenantId(), conversationIds);
+        Map<UUID, String> ownerNames = ownerNames(ctx.tenantId(),
+                conversations.stream().map(Conversation::getOwnerAccountId).distinct().toList());
+        Map<UUID, String> unitNames = conversationUnitQueryService.findUnitNames(ctx.tenantId(),
+                conversations.stream().map(Conversation::getUnitId)
+                        .filter(u -> u != null).distinct().toList());
+
+        List<ConversationSummaryResponse> items = conversations.stream()
+                .map(c -> ConversationResponseAssembler.summary(c.getId(),
+                        ownerNames.getOrDefault(c.getOwnerAccountId(), ""),
+                        c.getUnitId() == null ? "" : unitNames.getOrDefault(c.getUnitId(), ""),
+                        c, lastMessages.get(c.getId())))
+                .toList();
+        return new ConversationPage(offset, limit, total, items);
+    }
+
+    /** GET /conversations/{id}：客服视角详情（relatedObjects M3 恒空）。 */
+    @Transactional(readOnly = true)
+    public ConversationDetailResponse getConversation(UUID conversationId) {
+        TenantContext ctx = requireContext();
+        Conversation conversation = conversationRepository.findById(ctx.tenantId(), conversationId)
+                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "对话不存在"));
+        String ownerName = ownerNames(ctx.tenantId(), List.of(conversation.getOwnerAccountId()))
+                .getOrDefault(conversation.getOwnerAccountId(), "");
+        String unitName = conversation.getUnitId() == null ? "" :
+                conversationUnitQueryService.findUnitNames(ctx.tenantId(), List.of(conversation.getUnitId()))
+                        .getOrDefault(conversation.getUnitId(), "");
+        return ConversationResponseAssembler.detail(conversation, ownerName, unitName,
+                messageRepository.listByConversation(ctx.tenantId(), conversationId));
+    }
+
+    /** POST /conversations/{id}/messages：客服补录/发送（幂等，状态置 WAITING_OWNER）。 */
+    @Transactional
+    public MessageSendService.SendResult createStaffMessage(UUID conversationId,
+                                                            StaffMessageCreateRequest request,
+                                                            String idempotencyKey) {
+        TenantContext ctx = requireContext();
+        CurrentActorService.InternalActor actor = currentActorService.currentInternalActor()
+                .orElseThrow(() -> new BusinessException("UNAUTHENTICATED", HttpStatus.UNAUTHORIZED,
+                        "未登录或会话已过期"));
+        Conversation conversation = conversationRepository.findById(ctx.tenantId(), conversationId)
+                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "对话不存在"));
+        return messageSendService.send(ctx, conversation, Message.SENDER_STAFF, actor.accountId(),
+                actor.displayName(), request.channel(), request.content(),
+                Conversation.STATUS_WAITING_OWNER, idempotencyKey);
+    }
+
+    private TenantContext requireContext() {
+        TenantContext ctx = TenantContext.current();
+        if (ctx == null) {
+            throw new BusinessException("UNAUTHENTICATED", HttpStatus.UNAUTHORIZED, "未登录或会话已过期");
+        }
+        return ctx;
+    }
+
+    private Map<UUID, String> ownerNames(UUID tenantId, List<UUID> ownerAccountIds) {
+        if (ownerAccountIds.isEmpty()) {
+            return Map.of();
+        }
+        return ownerAccountQueryService.findBriefs(tenantId, ownerAccountIds).entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey,
+                        e -> e.getValue().contactName() == null ? "" : e.getValue().contactName(),
+                        (a, b) -> a));
+    }
+}

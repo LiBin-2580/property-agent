@@ -65,6 +65,12 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/admin/imports/ImportWizardPage.vue'),
         meta: { roles: ['ROLE-001'] },
       },
+      {
+        path: 'knowledge',
+        name: 'admin-knowledge',
+        component: () => import('@/admin/knowledge/KnowledgeBasePage.vue'),
+        meta: { roles: ['ROLE-001', 'ROLE-002', 'ROLE-003'] },
+      },
     ],
   },
   {
@@ -86,6 +92,12 @@ const routes: RouteRecordRaw[] = [
         path: '',
         name: 'owner-home',
         component: () => import('@/owner/OwnerHome.vue'),
+        meta: { roles: ['ROLE-005'] },
+      },
+      {
+        path: 'conversations',
+        name: 'owner-conversations',
+        component: () => import('@/owner/conversations/OwnerConversationsPage.vue'),
         meta: { roles: ['ROLE-005'] },
       },
     ],

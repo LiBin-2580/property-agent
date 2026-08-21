@@ -1,11 +1,11 @@
 ---
 title: 变更日志
 status: Active
-version: 1.7.1
+version: 1.8.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-19
+last_updated: 2026-08-20
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 已交付用户可见变化
@@ -27,6 +27,12 @@ related_documents:
 
 ### Added
 
+- M3-2 对话消息模块与业主消息页交付（P004-M3-2，2026-08-20）：
+  - 对话消息 API 全量落地（`apps/server` customerservice 模块，Migration V10 四表 `conversation`/`message`/`intent`/`conversation_control_event`，FORCE RLS）：业主端发起对话（`POST /api/v1/owner/conversations`，可关联本人绑定房屋）、我的对话列表与详情（`GET` 两接口，含消息时间线）、发送消息（`POST /api/v1/owner/conversations/{id}/messages`）；管理端对话列表/详情（`/api/v1/conversations`，支持房屋/业主姓名/消息内容三段关键词搜索）、客服补录消息（`POST /api/v1/conversations/{id}/messages`，channel 枚举校验）。
+  - 消息不可变：数据库触发器拒绝任何 UPDATE/DELETE 消息；状态自动流转：业主新消息使对话回 `OPEN`（含 `WAITING_*`/`RESOLVED` 时），客服消息置 `WAITING_OWNER` 且不打断业主消息的等待语义。
+  - 幂等防重：发送消息带 `Idempotency-Key`（24 小时内同会话同内容同发送方重放返回首次结果并附 `Idempotency-Replayed` 头，异载荷 409），前端自动生成 UUID 键；对话带乐观锁版本校验（冲突 409 提示刷新）。
+  - 权限隔离：业主仅可见本人对话（非本人对话统一 404/403 不泄露存在性），管理端对话接口按角色门禁（经理/客服 ROLE-001/002）。
+  - 业主消息页（`PAGE-OWN-003`）：业主首页"物业服务"卡片进入对话页——对话列表（状态标签、最后消息摘要）、会话详情气泡（本人/物业消息左右分列、时间戳）、发起诉求弹窗（主题 + 内容 + 可选关联房屋）、发送消息（发送中"处理中…"过渡、失败重试）。
 - M1 工程底座交付（P002，2026-08-12）：
   - 本地一键启动三服务（PostgreSQL 18.4 双库 + MinIO + Nginx，Docker Compose）与健康检查（`infra/compose`、`start-dev.ps1`/`start-dev.sh`）。
   - Java 后端骨架（`apps/server`：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9 + MyBatis-Plus 3.5.17 + Spring Modulith 13 模块）与 Flyway 基线（三角色、Session 表、Tenant/Community 种子 + `FORCE RLS`）。

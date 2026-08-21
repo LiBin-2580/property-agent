@@ -1,0 +1,30 @@
+package com.propertyagent.server.knowledge.repository;
+
+import com.propertyagent.server.knowledge.domain.KnowledgeArticle;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * 知识库仓库接口（knowledge 模块内部使用）。
+ *
+ * <p>所有查询显式携带租户条件（编码约定 §2.6，RLS 之外的双保险）；
+ * 查询一律 selectList（P003 §12 发现 1，spec Always do）。</p>
+ */
+public interface KnowledgeArticleRepository {
+
+    Optional<KnowledgeArticle> findArticleById(UUID tenantId, UUID articleId);
+
+    List<KnowledgeArticle> listArticles(UUID tenantId, String status, long offset, int limit);
+
+    long countArticles(UUID tenantId, String status);
+
+    void insertArticle(KnowledgeArticle article);
+
+    /** 乐观锁更新（@Version，返回受影响行数，0 表示版本冲突）。 */
+    int updateArticle(KnowledgeArticle article);
+
+    /** 仅返回 PUBLISHED 条目（BR-008：Agent 自动回答依据；M4 检索端点复用）。 */
+    List<KnowledgeArticle> findPublishedByTenant(UUID tenantId);
+}
