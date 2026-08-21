@@ -56,6 +56,13 @@ class MigrationTest {
             .withUsername("postgres")
             .withPassword("test");
 
+    /** TEST-MIG-005 独立容器：V11 bill 表 expand/contract 演练，不污染共享容器。 */
+    @Container
+    static final PostgreSQLContainer POSTGRES_V11_EXPAND_CONTRACT = new PostgreSQLContainer("postgres:18.4")
+            .withDatabaseName("property_app")
+            .withUsername("postgres")
+            .withPassword("test");
+
     @Test
     void emptyDatabaseMigratesSuccessfully() {
         MigrateResult result = Flyway.configure()
@@ -290,33 +297,77 @@ class MigrationTest {
     }
 
     @Test
-    void incrementalUpgradeFromV3PreservesSeedAndReachesV9() throws SQLException {
-        // TEST-MIG-002（Quality Spec §11.2）：从已发布版本 V3 增量升级到最新，
+    void incrementalUpgradeFromV8PreservesSeedAndReachesLatest() throws SQLException {
+        // TEST-MIG-002（Quality Spec §11.2）：从 M2 发布基线 V8 增量升级到最新，
         // 不修改历史脚本（历史脚本 checksum 不匹配由 Flyway 拒绝）。
         String url = POSTGRES_INCR.getJdbcUrl();
         String user = POSTGRES_INCR.getUsername();
         String pass = POSTGRES_INCR.getPassword();
 
-        // 1. 迁移到 V3（已发布基线）
+        // 1. 迁移到 V8（M2 发布基线）
         Flyway.configure().dataSource(url, user, pass)
-                .target("3").load().migrate();
+                .target("8").load().migrate();
         try (Connection conn = DriverManager.getConnection(url, user, pass);
              Statement st = conn.createStatement()) {
             assertSeedPresent(st);
-            try (ResultSet rs = st.executeQuery("SELECT to_regclass('public.owner_contact')")) {
+            // V8 时代无 V9+ 表
+            try (ResultSet rs = st.executeQuery("SELECT to_regclass('public.knowledge_article')")) {
                 assertTrue(rs.next());
-                assertNull(rs.getObject(1), "V3 基线不应存在 V4+ 表");
+                assertNull(rs.getObject(1), "V8 基线不应存在 V9+ 表");
             }
         }
 
-        // 2. 继续升级到最新：种子保留、V4~V9 表与索引存在
+        // 2. 插入 V8 时代业务数据（用种子 tenant/community）
+        try (Connection conn = DriverManager.getConnection(url, user, pass);
+             Statement st = conn.createStatement()) {
+            // internal_account（非 seed-admin，避免与 V5 种子冲突）
+            st.execute("INSERT INTO internal_account (id, tenant_id, community_id, username, display_name,"
+                    + " password_hash, status, version) VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-111111111111', '"
+                    + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "', 'test-user', '测试用户', 'x', 'ACTIVE', 0)");
+            // owner_contact（phone 使用 "13800000099"，避免与种子数据唯一约束冲突）
+            st.execute("INSERT INTO owner_contact (id, tenant_id, community_id, name, phone, version)"
+                    + " VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-222222222222', '" + SEED_TENANT_ID + "', '"
+                    + SEED_COMMUNITY_ID + "', '测试联系人', '13800000099', 0)");
+            // owner_account（contact 引用、phone 唯一）
+            st.execute("INSERT INTO owner_account (id, tenant_id, community_id, contact_id, phone,"
+                    + " password_hash, status, version) VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-333333333333', '"
+                    + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "', 'aaaaaaaa-aaaa-aaaa-aaaa-222222222222',"
+                    + " '13800000099', 'x', 'ACTIVE', 0)");
+            // import_batch
+            st.execute("INSERT INTO import_batch (id, tenant_id, community_id, file_name, template_version,"
+                    + " status, object_key, total_rows, version) VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-444444444444', '"
+                    + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "', 'test.xlsx', 'v1', 'READY',"
+                    + " 'tenant/a/imports/test.xlsx', 1, 0)");
+        }
+
+        // 3. 继续升级到最新：种子保留、V8 时代业务数据保留、V9~V11 表与索引存在
         Flyway.configure().dataSource(url, user, pass).load().migrate();
         try (Connection conn = DriverManager.getConnection(url, user, pass);
              Statement st = conn.createStatement()) {
             assertSeedPresent(st);
+            // V8 时代业务数据保留
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT count(*) FROM internal_account WHERE id = 'aaaaaaaa-aaaa-aaaa-aaaa-111111111111'")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.getInt(1), "V8 时代 internal_account 必须保留");
+            }
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT count(*) FROM owner_contact WHERE id = 'aaaaaaaa-aaaa-aaaa-aaaa-222222222222'")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.getInt(1), "V8 时代 owner_contact 必须保留");
+            }
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT count(*) FROM owner_account WHERE id = 'aaaaaaaa-aaaa-aaaa-aaaa-333333333333'")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.getInt(1), "V8 时代 owner_account 必须保留");
+            }
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT count(*) FROM import_batch WHERE id = 'aaaaaaaa-aaaa-aaaa-aaaa-444444444444'")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.getInt(1), "V8 时代 import_batch 必须保留");
+            }
+            // V9~V11 表存在
             assertUniqueIndex(st, "uq_owner_account_contact_tenant");
-            assertTableExists(st, "internal_account");
-            assertTableExists(st, "import_batch");
             assertTableExists(st, "knowledge_article");
             assertTableExists(st, "knowledge_article_event");
             assertTableExists(st, "conversation");
@@ -405,6 +456,127 @@ class MigrationTest {
         }
     }
 
+    @Test
+    void v11BillTableExpandContractRollback() throws SQLException {
+        // TEST-MIG-005（Quality Spec §11.5）：V11 bill 表 expand/contract 演练。
+        // 验证 V11 破坏性 Schema（建表）可回滚（drop 表不伤数据）、
+        // V11 脚本可完整重放（无对既有对象依赖）、Flyway 不重复执行已验证版本。
+        String url = POSTGRES_V11_EXPAND_CONTRACT.getJdbcUrl();
+        String user = POSTGRES_V11_EXPAND_CONTRACT.getUsername();
+        String pass = POSTGRES_V11_EXPAND_CONTRACT.getPassword();
+
+        // 1. 迁移到 V10（V11 前基线）
+        Flyway.configure().dataSource(url, user, pass).target("10").load().migrate();
+        try (Connection conn = DriverManager.getConnection(url, user, pass);
+             Statement st = conn.createStatement()) {
+            assertTableExists(st, "conversation");
+            assertTableExists(st, "message");
+            // 插入 V10 时代数据（先插入 owner_contact 和 owner_account 以满足外键约束）
+            st.execute("INSERT INTO owner_contact (id, tenant_id, community_id, name, phone, version)"
+                    + " VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-555555555555', '" + SEED_TENANT_ID + "', '"
+                    + SEED_COMMUNITY_ID + "', '演练联系人', '13800000098', 0)");
+            st.execute("INSERT INTO owner_account (id, tenant_id, community_id, contact_id, phone,"
+                    + " password_hash, status, version) VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '"
+                    + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "', 'aaaaaaaa-aaaa-aaaa-aaaa-555555555555',"
+                    + " '13800000098', 'x', 'ACTIVE', 0)");
+            st.execute("INSERT INTO conversation (id, tenant_id, community_id, owner_account_id, status, control_state, version, created_at, updated_at)"
+                    + " VALUES ('bbbbbbbb-bbbb-bbbb-bbbb-111111111111', '" + SEED_TENANT_ID + "', '"
+                    + SEED_COMMUNITY_ID + "', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'OPEN', 'AGENT_ACTIVE', 0, NOW(), NOW())");
+            st.execute("INSERT INTO message (id, tenant_id, community_id, conversation_id, sender_type, sender_id, sender_name, channel, content, created_at)"
+                    + " VALUES ('bbbbbbbb-bbbb-bbbb-bbbb-222222222222', '" + SEED_TENANT_ID + "', '"
+                    + SEED_COMMUNITY_ID + "', 'bbbbbbbb-bbbb-bbbb-bbbb-111111111111', 'SYSTEM', NULL, '系统', 'OTHER', 'V10 演练消息', NOW())");
+        }
+
+        // 2. 迁移到最新 → 断言 bill 表存在 + FORCE RLS + 索引 + V10 数据保留
+        Flyway.configure().dataSource(url, user, pass).load().migrate();
+        try (Connection conn = DriverManager.getConnection(url, user, pass);
+             Statement st = conn.createStatement()) {
+            assertTableExists(st, "bill");
+            assertRlsForced(st, "bill");
+            assertIndexExists(st, "idx_bill_unit");
+            // V10 数据保留
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT count(*) FROM conversation WHERE id = 'bbbbbbbb-bbbb-bbbb-bbbb-111111111111'")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.getInt(1), "V10 时代 conversation 必须保留");
+            }
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT count(*) FROM message WHERE id = 'bbbbbbbb-bbbb-bbbb-bbbb-222222222222'")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.getInt(1), "V10 时代 message 必须保留");
+            }
+        }
+
+        // 3. contract 回滚演练：DROP TABLE bill（模拟回滚 V11）
+        try (Connection conn = DriverManager.getConnection(url, user, pass);
+             Statement st = conn.createStatement()) {
+            st.execute("DROP TABLE bill");
+            // conversation/message 数据完好
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT count(*) FROM conversation WHERE id = 'bbbbbbbb-bbbb-bbbb-bbbb-111111111111'")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.getInt(1), "drop bill 后 conversation 数据必须完好");
+            }
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT count(*) FROM message WHERE id = 'bbbbbbbb-bbbb-bbbb-bbbb-222222222222'")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.getInt(1), "drop bill 后 message 数据必须完好");
+            }
+            // 种子 tenant/community 完好
+            assertSeedPresent(st);
+        }
+
+        // 4. 重放 V11 脚本（contract 恢复）：直接执行 V11 SQL 关键语句
+        try (Connection conn = DriverManager.getConnection(url, user, pass);
+             Statement st = conn.createStatement()) {
+            // 先插入 property_unit 以满足 bill 的外键约束
+            st.execute("INSERT INTO building (id, tenant_id, community_id, name, code)"
+                    + " VALUES ('dddddddd-dddd-dddd-dddd-111111111111', '" + SEED_TENANT_ID + "', '"
+                    + SEED_COMMUNITY_ID + "', '演练楼栋', 'YLB01')");
+            st.execute("INSERT INTO property_unit (id, tenant_id, community_id, building_id, name, area, version)"
+                    + " VALUES ('dddddddd-dddd-dddd-dddd-222222222222', '" + SEED_TENANT_ID + "', '"
+                    + SEED_COMMUNITY_ID + "', 'dddddddd-dddd-dddd-dddd-111111111111', 'YLB-101', 100.00, 0)");
+
+            st.execute("CREATE TABLE bill ("
+                    + "id UUID PRIMARY KEY,"
+                    + "tenant_id UUID NOT NULL,"
+                    + "community_id UUID NOT NULL,"
+                    + "unit_id UUID NOT NULL,"
+                    + "fee_type VARCHAR(32) NOT NULL,"
+                    + "amount NUMERIC(12,2) NOT NULL,"
+                    + "paid_amount NUMERIC(12,2) NOT NULL DEFAULT 0,"
+                    + "unpaid_amount NUMERIC(12,2) NOT NULL,"
+                    + "period_start DATE NOT NULL,"
+                    + "period_end DATE NOT NULL,"
+                    + "due_date DATE NOT NULL,"
+                    + "status VARCHAR(32) NOT NULL,"
+                    + "arrears_days INT,"
+                    + "created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),"
+                    + "updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),"
+                    + "version BIGINT NOT NULL DEFAULT 0"
+                    + ")");
+            st.execute("CREATE INDEX idx_bill_unit ON bill (unit_id)");
+            st.execute("CREATE INDEX idx_bill_status ON bill (status)");
+            st.execute("CREATE INDEX idx_bill_due_date ON bill (due_date)");
+            st.execute("ALTER TABLE bill ENABLE ROW LEVEL SECURITY");
+            st.execute("ALTER TABLE bill FORCE ROW LEVEL SECURITY");
+            st.execute("CREATE POLICY bill_rls ON bill USING (tenant_id = current_setting('app.tenant_id')::uuid)");
+
+            // 断言 RLS 生效
+            assertRlsForced(st, "bill");
+            // 以超级用户插入 bill 行成功
+            st.execute("INSERT INTO bill (id, tenant_id, community_id, unit_id, fee_type, amount, paid_amount, unpaid_amount, period_start, period_end, due_date, status, version)"
+                    + " VALUES ('cccccccc-cccc-cccc-cccc-111111111111', '" + SEED_TENANT_ID + "', '"
+                    + SEED_COMMUNITY_ID + "', 'dddddddd-dddd-dddd-dddd-222222222222', 'PROPERTY_FEE', 1000.00, 0.00, 1000.00,"
+                    + " '2026-01-01', '2026-01-31', '2026-02-15', 'CONFIRMED_UNPAID', 0)");
+        }
+
+        // 5. 重复执行保护：再次 migrate → migrationsExecuted == 0
+        Flyway flyway = Flyway.configure().dataSource(url, user, pass).load();
+        MigrateResult result = flyway.migrate();
+        assertEquals(0, result.migrationsExecuted, "已是最新，Flyway 不重复执行");
+    }
+
     private static void migrate() {
         Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
@@ -467,6 +639,14 @@ class MigrationTest {
                         + "WHERE c.relname = '" + index + "'")) {
             assertTrue(rs.next(), "唯一索引 " + index + " 必须存在");
             assertTrue(rs.getBoolean(1), index + " 必须是唯一索引");
+        }
+    }
+
+    private static void assertIndexExists(Statement st, String index) throws SQLException {
+        try (ResultSet rs = st.executeQuery(
+                "SELECT to_regclass('public." + index + "')")) {
+            assertTrue(rs.next());
+            assertNotNull(rs.getObject(1), "索引 " + index + " 必须存在");
         }
     }
 
