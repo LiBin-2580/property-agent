@@ -1,0 +1,438 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import {
+  createStaffMessage,
+  getConversation,
+  releaseConversation,
+  takeoverConversation,
+  type ConversationDetailResponse,
+  type MessageChannel,
+  type MessageResponse,
+} from '@property-agent/api-client'
+import { errorMessage } from '@/shared/api/errors'
+
+const STATUS_TEXT: Record<string, string> = {
+  OPEN: '待处理',
+  WAITING_OWNER: '等待业主',
+  WAITING_STAFF: '客服处理中',
+  RESOLVED: '已解决',
+}
+
+const STATUS_TAG: Record<string, 'primary' | 'warning' | 'success' | 'info'> = {
+  OPEN: 'primary',
+  WAITING_OWNER: 'warning',
+  WAITING_STAFF: 'warning',
+  RESOLVED: 'success',
+}
+
+const CHANNEL_TEXT: Record<MessageChannel, string> = {
+  OWNER_WEB: '业主端',
+  PHONE: '电话',
+  WECHAT: '微信',
+  OFFLINE: '线下',
+  OTHER: '其他',
+}
+
+const CHANNEL_OPTIONS: { label: string; value: MessageChannel }[] = [
+  { label: '业主端', value: 'OWNER_WEB' },
+  { label: '电话', value: 'PHONE' },
+  { label: '微信', value: 'WECHAT' },
+  { label: '线下', value: 'OFFLINE' },
+  { label: '其他', value: 'OTHER' },
+]
+
+const route = useRoute()
+const router = useRouter()
+
+const conversationId = computed(() => String(route.params.id))
+const loading = ref(false)
+const detail = ref<ConversationDetailResponse | null>(null)
+const error = ref('')
+
+// ---- 消息发送 ----
+const newContent = ref('')
+const channel = ref<MessageChannel>('OWNER_WEB')
+const sending = ref(false)
+
+// ---- 接管/归还 ----
+const takeoverVisible = ref(false)
+const takeoverReason = ref('')
+const takeoverSubmitting = ref(false)
+
+const isTakeover = computed(() => detail.value?.controlState === 'HUMAN_TAKEOVER')
+
+async function load() {
+  loading.value = true
+  error.value = ''
+  try {
+    const { data } = await getConversation({ path: { conversationId: conversationId.value } })
+    detail.value = data ?? null
+  } catch (err) {
+    error.value = errorMessage(err, '加载对话详情失败')
+  } finally {
+    loading.value = false
+  }
+}
+
+function backToList() {
+  router.push('/admin/conversations')
+}
+
+function formatTime(iso: string | undefined) {
+  if (!iso) {
+    return ''
+  }
+  return new Date(iso).toLocaleString()
+}
+
+const isStaff = (m: MessageResponse) => m.senderType === 'STAFF'
+
+async function sendMessage() {
+  const content = newContent.value.trim()
+  if (!content) {
+    return
+  }
+  if (content.length > 4000) {
+    ElMessage.warning('内容最长 4000 字')
+    return
+  }
+  sending.value = true
+  try {
+    const { data } = await createStaffMessage({
+      path: { conversationId: conversationId.value },
+      body: { content, channel: channel.value },
+      headers: { 'Idempotency-Key': globalThis.crypto.randomUUID() },
+    })
+    newContent.value = ''
+    if (data && detail.value) {
+      detail.value.messages.push(data)
+    }
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '发送失败，请重试'))
+  } finally {
+    sending.value = false
+  }
+}
+
+function openTakeover() {
+  takeoverReason.value = ''
+  takeoverVisible.value = true
+}
+
+async function submitTakeover() {
+  const reason = takeoverReason.value.trim()
+  if (!reason) {
+    ElMessage.warning('请填写接管原因')
+    return
+  }
+  if (reason.length > 500) {
+    ElMessage.warning('接管原因最长 500 字')
+    return
+  }
+  takeoverSubmitting.value = true
+  try {
+    await takeoverConversation({
+      path: { conversationId: conversationId.value },
+      body: { reason },
+    })
+    takeoverVisible.value = false
+    await load()
+    ElMessage.success('已接管该对话')
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '接管失败'))
+    await load()
+  } finally {
+    takeoverSubmitting.value = false
+  }
+}
+
+async function submitRelease() {
+  try {
+    await ElMessageBox.confirm('确认归还对话控制权？归还后恢复 Agent 自动处理。', '归还确认', {
+      confirmButtonText: '确认归还',
+      cancelButtonText: '取消',
+      type: 'warning',
+    })
+    await releaseConversation({ path: { conversationId: conversationId.value } })
+    await load()
+    ElMessage.success('已归还对话控制权')
+  } catch (err) {
+    if (err === 'cancel' || err === 'close') {
+      return
+    }
+    ElMessage.error(errorMessage(err, '归还失败'))
+    await load()
+  }
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <div class="conversation-detail-page">
+    <div class="detail-toolbar">
+      <el-button link @click="backToList">&lt; 返回列表</el-button>
+      <h3 class="page-title">对话详情</h3>
+      <span />
+    </div>
+
+    <div v-loading="loading" class="detail-body">
+      <template v-if="error">
+        <el-result icon="error" title="加载失败" :sub-title="error">
+          <template #extra>
+            <el-button type="primary" @click="load">重试</el-button>
+            <el-button @click="backToList">返回列表</el-button>
+          </template>
+        </el-result>
+      </template>
+
+      <template v-else-if="detail">
+        <div class="detail-header">
+          <div class="header-info">
+            <span class="owner-name">{{ detail.ownerName || '—' }}</span>
+            <span class="unit-name">{{ detail.unitName || '未关联房屋' }}</span>
+            <el-tag :type="STATUS_TAG[detail.status] ?? 'info'" size="small">
+              {{ STATUS_TEXT[detail.status] ?? detail.status }}
+            </el-tag>
+            <el-tag
+              :type="isTakeover ? 'warning' : 'info'"
+              size="small"
+              effect="plain"
+            >
+              {{ isTakeover ? '人工接管中' : '自动处理' }}
+            </el-tag>
+          </div>
+          <div class="header-actions">
+            <el-button v-if="!isTakeover" type="warning" @click="openTakeover">接管</el-button>
+            <el-button v-else type="info" @click="submitRelease">归还</el-button>
+          </div>
+        </div>
+
+        <el-alert
+          v-if="isTakeover"
+          class="takeover-banner"
+          type="warning"
+          :closable="false"
+          show-icon
+          title="人工控制中：客服已接管，Agent 自动处理已暂停"
+          description="接管期间 Agent 仅可提供只读建议，人工消息不受影响；归还后恢复自动处理。"
+        />
+
+        <div class="message-list">
+          <div
+            v-for="message in detail.messages"
+            :key="message.id"
+            class="message-row"
+            :class="isStaff(message) ? 'staff' : 'owner'"
+          >
+            <div class="bubble">
+              <div class="bubble-meta">
+                <span class="sender-name">{{ message.senderName }}</span>
+                <span v-if="isStaff(message)" class="channel-tag">
+                  {{ CHANNEL_TEXT[message.channel as MessageChannel] ?? message.channel }}
+                </span>
+              </div>
+              <p class="bubble-text">{{ message.content }}</p>
+              <span class="bubble-time">{{ formatTime(message.createdAt) }}</span>
+            </div>
+          </div>
+          <el-empty v-if="detail.messages.length === 0" description="暂无消息" />
+        </div>
+
+        <div class="composer">
+          <el-form inline class="composer-form">
+            <el-form-item label="渠道">
+              <el-select v-model="channel" class="channel-select">
+                <el-option
+                  v-for="option in CHANNEL_OPTIONS"
+                  :key="option.value"
+                  :label="option.label"
+                  :value="option.value"
+                />
+              </el-select>
+            </el-form-item>
+          </el-form>
+          <el-input
+            v-model="newContent"
+            type="textarea"
+            :rows="2"
+            maxlength="4000"
+            placeholder="输入客服回复或补录其他渠道收到的诉求内容"
+            @keydown.enter.exact.prevent="sendMessage"
+          />
+          <el-button
+            class="send-button"
+            type="primary"
+            :loading="sending"
+            :disabled="!newContent.trim()"
+            @click="sendMessage"
+          >
+            发送
+          </el-button>
+        </div>
+      </template>
+
+      <el-skeleton v-else :rows="6" animated />
+    </div>
+
+    <el-dialog v-model="takeoverVisible" title="接管对话" width="480px">
+      <p class="takeover-tip">接管后 Agent 将停止自动处理该对话，由人工全程处理。</p>
+      <el-input
+        v-model="takeoverReason"
+        type="textarea"
+        :rows="3"
+        maxlength="500"
+        show-word-limit
+        placeholder="请填写接管原因（必填）"
+      />
+      <template #footer>
+        <el-button @click="takeoverVisible = false">取消</el-button>
+        <el-button type="warning" :loading="takeoverSubmitting" @click="submitTakeover">
+          确认接管
+        </el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<style scoped>
+.detail-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: var(--spacing-md);
+}
+
+.page-title {
+  margin: 0;
+  font-size: var(--font-size-lg);
+}
+
+.detail-body {
+  min-height: 60vh;
+}
+
+.detail-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: var(--spacing-md);
+}
+
+.header-info {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+
+.owner-name {
+  font-weight: 600;
+  font-size: var(--font-size-base);
+}
+
+.unit-name {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.takeover-banner {
+  margin-bottom: var(--spacing-md);
+}
+
+.message-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  max-height: 46vh;
+  overflow-y: auto;
+  padding: var(--spacing-sm);
+  background: var(--color-surface-alt);
+  border-radius: var(--radius-lg);
+}
+
+.message-row {
+  display: flex;
+}
+
+.message-row.staff {
+  justify-content: flex-end;
+}
+
+.message-row.owner {
+  justify-content: flex-start;
+}
+
+.bubble {
+  max-width: 72%;
+  padding: var(--spacing-sm) var(--spacing-md);
+  background: var(--color-surface);
+  border-radius: var(--radius-lg);
+}
+
+.message-row.staff .bubble {
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.bubble-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  margin-bottom: var(--spacing-xs);
+}
+
+.sender-name {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.channel-tag {
+  font-size: var(--font-size-sm);
+  opacity: 0.85;
+}
+
+.bubble-text {
+  margin: 0;
+  font-size: var(--font-size-base);
+  word-break: break-word;
+}
+
+.bubble-time {
+  display: block;
+  margin-top: var(--spacing-xs);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.message-row.staff .bubble-time,
+.message-row.staff .bubble-meta {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.composer {
+  margin-top: var(--spacing-md);
+  padding-top: var(--spacing-md);
+  border-top: 1px solid var(--color-border);
+}
+
+.composer-form {
+  margin-bottom: var(--spacing-xs);
+}
+
+.channel-select {
+  width: 140px;
+}
+
+.send-button {
+  margin-top: var(--spacing-sm);
+  width: 100%;
+}
+
+.takeover-tip {
+  margin: 0 0 var(--spacing-sm);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-base);
+}
+</style>

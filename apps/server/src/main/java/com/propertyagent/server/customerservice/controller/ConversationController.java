@@ -2,10 +2,12 @@ package com.propertyagent.server.customerservice.controller;
 
 import com.propertyagent.server.customerservice.application.ConversationApplicationService;
 import com.propertyagent.server.customerservice.application.MessageSendService;
+import com.propertyagent.server.customerservice.dto.ConversationControlStateResponse;
 import com.propertyagent.server.customerservice.dto.ConversationDetailResponse;
 import com.propertyagent.server.customerservice.dto.ConversationPage;
 import com.propertyagent.server.customerservice.dto.MessageResponse;
 import com.propertyagent.server.customerservice.dto.StaffMessageCreateRequest;
+import com.propertyagent.server.customerservice.dto.TakeoverRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -29,7 +31,7 @@ import java.util.UUID;
  * 客服对话端点（契约 tag：conversations，ROLE-001/002）。
  *
  * <p>只做协议适配（编码约定 §2.3）；路由角色门禁见 SecurityConfig
- * （/api/v1/conversations** → ROLE-001/002）；takeover/release 属 M3-3。</p>
+ * （/api/v1/conversations** → ROLE-001/002）；接管/归还属 P004-M3-3。</p>
  */
 @RestController
 @RequestMapping("/api/v1/conversations")
@@ -70,5 +72,17 @@ public class ConversationController {
                     .body(result.response());
         }
         return ResponseEntity.status(HttpStatus.CREATED).body(result.response());
+    }
+
+    @PostMapping("/{conversationId}/takeover")
+    public ConversationControlStateResponse takeoverConversation(
+            @PathVariable UUID conversationId,
+            @Valid @RequestBody TakeoverRequest request) {
+        return applicationService.takeoverConversation(conversationId, request);
+    }
+
+    @PostMapping("/{conversationId}/release")
+    public ConversationControlStateResponse releaseConversation(@PathVariable UUID conversationId) {
+        return applicationService.releaseConversation(conversationId);
     }
 }

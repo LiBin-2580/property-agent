@@ -9,6 +9,7 @@ const showOwnerContacts = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003'])
 const showOwnerAccounts = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
 const showImports = auth.hasAnyRole(['ROLE-001'])
 const showKnowledge = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003'])
+const showConversations = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
 </script>
 
 <template>
@@ -23,6 +24,10 @@ const showKnowledge = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003'])
         <el-menu-item v-if="showOwnerAccounts" index="/admin/owner-accounts">业主账号</el-menu-item>
         <el-menu-item v-if="showImports" index="/admin/imports">台账导入</el-menu-item>
         <el-menu-item v-if="showKnowledge" index="/admin/knowledge">知识库</el-menu-item>
+        <el-sub-menu v-if="showConversations" index="customerservice">
+          <template #title>客服中心</template>
+          <el-menu-item index="/admin/conversations">对话列表</el-menu-item>
+        </el-sub-menu>
       </el-menu>
     </el-aside>
     <el-container>
