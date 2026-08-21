@@ -2,6 +2,8 @@ package com.propertyagent.server.agentbridge.repository;
 
 import com.propertyagent.server.agentbridge.domain.AgentRun;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -46,4 +48,53 @@ public interface AgentRunRepository {
      * @return AgentRun（可空）
      */
     Optional<AgentRun> findByRegistrationKey(UUID tenantId, String agentType, String registrationKey);
+
+    /**
+     * 领取一批待投递 Run（QUEUED 或租约过期的 RUNNING）。
+     *
+     * @param now   当前时间
+     * @param limit 单批领取上限
+     * @return 领取到的 Run 列表
+     */
+    List<AgentRun> claimForDispatch(Instant now, int limit);
+
+    /**
+     * 领取后将 Run 置为 RUNNING 并写入租约。
+     *
+     * @param id       Run ID
+     * @param now      当前时间
+     * @param leaseEnd 新租约截止时间
+     * @return 更新行数（0 表示被并发抢走）
+     */
+    int markRunning(UUID id, Instant now, Instant leaseEnd);
+
+    /**
+     * 查询一批待轮询 Run（RUNNING 且租约未过期）。
+     *
+     * @param now   当前时间
+     * @param limit 单批查询上限
+     * @return 待轮询 Run 列表
+     */
+    List<AgentRun> claimForPoll(Instant now, int limit);
+
+    /**
+     * 续租（非终态 Run 延长租约）。
+     *
+     * @param id       Run ID
+     * @param now      当前时间
+     * @param leaseEnd 新租约截止时间
+     * @return 更新行数
+     */
+    int extendLease(UUID id, Instant now, Instant leaseEnd);
+
+    /**
+     * 标记终态（条件更新，终态只写一次，幂等）。
+     *
+     * @param id        Run ID
+     * @param status    终态（SUCCEEDED/WAITING_HUMAN/FAILED/CANCELLED）
+     * @param lastError 最后错误信息（可空）
+     * @param now       当前时间
+     * @return 更新行数（0 表示已为终态）
+     */
+    int markTerminal(UUID id, String status, String lastError, Instant now);
 }

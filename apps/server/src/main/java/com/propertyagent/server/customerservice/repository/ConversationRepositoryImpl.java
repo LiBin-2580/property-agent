@@ -1,9 +1,11 @@
 package com.propertyagent.server.customerservice.repository;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.propertyagent.server.customerservice.domain.Conversation;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -43,6 +45,15 @@ public class ConversationRepositoryImpl implements ConversationRepository {
     @Override
     public int update(Conversation conversation) {
         return conversationMapper.updateById(conversation);
+    }
+
+    @Override
+    public int updateProcessingState(UUID tenantId, UUID conversationId, String processingState, Instant updatedAt) {
+        return conversationMapper.update(null, new LambdaUpdateWrapper<Conversation>()
+                .eq(Conversation::getTenantId, tenantId)
+                .eq(Conversation::getId, conversationId)
+                .set(Conversation::getProcessingState, processingState)
+                .set(Conversation::getUpdatedAt, updatedAt));
     }
 
     @Override

@@ -2,6 +2,7 @@ package com.propertyagent.server.customerservice.repository;
 
 import com.propertyagent.server.customerservice.domain.Conversation;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -17,6 +18,17 @@ public interface ConversationRepository {
 
     /** 乐观锁更新（version 匹配失败返回 0，调用方抛 VERSION_CONFLICT）。 */
     int update(Conversation conversation);
+
+    /**
+     * 条件更新 processing_state（不经乐观锁，假设 9）。
+     *
+     * @param tenantId        租户 ID
+     * @param conversationId  对话 ID
+     * @param processingState 新状态
+     * @param updatedAt       更新时间
+     * @return 更新行数（0 表示对话不存在）
+     */
+    int updateProcessingState(UUID tenantId, UUID conversationId, String processingState, Instant updatedAt);
 
     long countByOwner(UUID tenantId, UUID ownerAccountId);
 

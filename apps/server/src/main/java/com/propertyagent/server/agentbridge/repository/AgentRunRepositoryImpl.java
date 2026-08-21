@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.propertyagent.server.agentbridge.domain.AgentRun;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -47,5 +49,30 @@ public class AgentRunRepositoryImpl implements AgentRunRepository {
                 .eq(AgentRun::getAgentType, agentType)
                 .eq(AgentRun::getRegistrationKey, registrationKey);
         return agentRunMapper.selectList(wrapper).stream().findFirst();
+    }
+
+    @Override
+    public List<AgentRun> claimForDispatch(Instant now, int limit) {
+        return agentRunMapper.claimForDispatch(now, limit);
+    }
+
+    @Override
+    public int markRunning(UUID id, Instant now, Instant leaseEnd) {
+        return agentRunMapper.markRunning(id, now, leaseEnd);
+    }
+
+    @Override
+    public List<AgentRun> claimForPoll(Instant now, int limit) {
+        return agentRunMapper.claimForPoll(now, limit);
+    }
+
+    @Override
+    public int extendLease(UUID id, Instant now, Instant leaseEnd) {
+        return agentRunMapper.extendLease(id, now, leaseEnd);
+    }
+
+    @Override
+    public int markTerminal(UUID id, String status, String lastError, Instant now) {
+        return agentRunMapper.markTerminal(id, status, lastError, now);
     }
 }

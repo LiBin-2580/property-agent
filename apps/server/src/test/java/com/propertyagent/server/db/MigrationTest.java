@@ -71,7 +71,7 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(12, result.migrationsExecuted, "V1~V12 全部执行");
+        assertEquals(13, result.migrationsExecuted, "V1~V12_1 全部执行（含 V12_1 RLS 修正）");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()
@@ -146,8 +146,14 @@ class MigrationTest {
             assertRlsForced(st, "conversation_control_event");
             // V11：账单表强制 RLS（System Design §7.1/§7.2，TEST-MIG-004 扩展）
             assertRlsForced(st, "bill");
-            // V12：agent_run 表强制 RLS（System Design §7.1/§7.2，TEST-MIG-004 扩展）
-            assertRlsForced(st, "agent_run");
+            // V12_1：agent_run 移除 RLS（基础设施表，Dispatcher 跨租户领取，参照 workflow_task 先例）
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT relrowsecurity, relforcerowsecurity FROM pg_class "
+                            + "WHERE relname = 'agent_run'")) {
+                assertTrue(rs.next(), "agent_run 必须存在");
+                assertFalse(rs.getBoolean(1), "agent_run 必须不启用 RLS（V12_1 移除）");
+                assertFalse(rs.getBoolean(2), "agent_run 必须不 FORCE RLS（V12_1 移除）");
+            }
 
             // V10：消息不可变触发器（FR-CS-009，System Design §8.3）
             try (ResultSet rs = st.executeQuery(
@@ -266,10 +272,7 @@ class MigrationTest {
                 assertTrue(rs.next());
                 assertEquals(0, rs.getInt(1), "未设置上下文时 bill 必须 0 行（TEST-MIG-004）");
             }
-            try (ResultSet rs = st.executeQuery("SELECT count(*) FROM agent_run")) {
-                assertTrue(rs.next());
-                assertEquals(0, rs.getInt(1), "未设置上下文时 agent_run 必须 0 行（TEST-MIG-004）");
-            }
+            // agent_run 无 RLS（V12_1 移除），不在此断言（参照 workflow_task）
             conn.commit();
 
             // 2. 设置本租户上下文：可见种子行
