@@ -45,4 +45,14 @@ public interface OwnerAccountMapper extends BaseMapper<OwnerAccount> {
     @Select("SELECT name FROM owner_contact WHERE id = #{contactId} AND tenant_id = #{tenantId} LIMIT 1")
     String selectContactName(@Param("tenantId") Object tenantId,
                              @Param("contactId") UUID contactId);
+
+    /** 按联系人姓名关键词模糊匹配返回账号 ID（customerservice 对话关键词姓名段，P004-M3-2 假设 1；keyword 已转义）。 */
+    @Select("""
+            SELECT DISTINCT oa.id
+            FROM owner_account oa
+            JOIN owner_contact oc ON oc.id = oa.contact_id
+            WHERE oa.tenant_id = #{tenantId} AND oc.name LIKE '%' || #{keyword} || '%' ESCAPE '\\'
+            """)
+    List<UUID> selectAccountIdsByContactNameKeyword(@Param("tenantId") Object tenantId,
+                                                    @Param("keyword") String keyword);
 }

@@ -64,7 +64,7 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(9, result.migrationsExecuted, "V1~V9 全部执行");
+        assertEquals(10, result.migrationsExecuted, "V1~V10 全部执行");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()
@@ -98,6 +98,11 @@ class MigrationTest {
             // V9：知识库条目与发布/停用事件表（ENTITY-KB-001，STATE-KB-001 审计）
             assertTableExists(st, "knowledge_article");
             assertTableExists(st, "knowledge_article_event");
+            // V10：对话/消息/意图/控制事件四表（ENTITY-CS-001/002/003，STATE-CS-001）
+            assertTableExists(st, "conversation");
+            assertTableExists(st, "message");
+            assertTableExists(st, "intent");
+            assertTableExists(st, "conversation_control_event");
 
             try (ResultSet rs = st.executeQuery(
                     "SELECT count(*) FROM pg_roles WHERE rolname IN "
@@ -123,6 +128,19 @@ class MigrationTest {
             assertRlsForced(st, "idempotency_record");
             assertRlsForced(st, "knowledge_article");
             assertRlsForced(st, "knowledge_article_event");
+            // V10：对话四表强制 RLS（System Design §7.1/§7.2，TEST-MIG-004 扩展）
+            assertRlsForced(st, "conversation");
+            assertRlsForced(st, "message");
+            assertRlsForced(st, "intent");
+            assertRlsForced(st, "conversation_control_event");
+
+            // V10：消息不可变触发器（FR-CS-009，System Design §8.3）
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT count(*) FROM pg_trigger WHERE tgname = 'message_immutable'"
+                            + " AND NOT tgisinternal")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.getInt(1), "message_immutable 触发器必须存在");
+            }
 
             // workflow_task 明确不启用 RLS（负向断言：允许 Worker 跨租户领取）
             try (ResultSet rs = st.executeQuery(
@@ -208,6 +226,14 @@ class MigrationTest {
                 assertTrue(rs.next());
                 assertEquals(0, rs.getInt(1), "未设置上下文时 knowledge_article_event 必须 0 行");
             }
+            try (ResultSet rs = st.executeQuery("SELECT count(*) FROM conversation")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1), "未设置上下文时 conversation 必须 0 行（TEST-MIG-004）");
+            }
+            try (ResultSet rs = st.executeQuery("SELECT count(*) FROM message")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1), "未设置上下文时 message 必须 0 行");
+            }
             conn.commit();
 
             // 2. 设置本租户上下文：可见种子行
@@ -285,6 +311,10 @@ class MigrationTest {
             assertTableExists(st, "import_batch");
             assertTableExists(st, "knowledge_article");
             assertTableExists(st, "knowledge_article_event");
+            assertTableExists(st, "conversation");
+            assertTableExists(st, "message");
+            assertTableExists(st, "intent");
+            assertTableExists(st, "conversation_control_event");
         }
     }
 

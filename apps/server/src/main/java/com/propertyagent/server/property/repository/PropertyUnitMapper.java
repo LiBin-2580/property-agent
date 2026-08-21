@@ -32,4 +32,12 @@ public interface PropertyUnitMapper extends BaseMapper<PropertyUnit> {
             """)
     List<Map<String, Object>> selectNamesByIds(@Param("tenantId") Object tenantId,
                                                @Param("ids") Collection<UUID> ids);
+
+    /** 按房屋名称关键词模糊匹配返回房屋 ID（customerservice 对话关键词房屋段，P004-M3-2 假设 1；keyword 已转义）。 */
+    @Select("""
+            SELECT id FROM property_unit
+            WHERE tenant_id = #{tenantId} AND name LIKE '%' || #{keyword} || '%' ESCAPE '\\'
+            """)
+    List<UUID> selectIdsByNameKeyword(@Param("tenantId") Object tenantId,
+                                      @Param("keyword") String keyword);
 }

@@ -122,6 +122,14 @@ public class SecurityConfig {
                                 "/api/v1/knowledge/articles/**")
                         .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003")
                         .requestMatchers("/api/v1/knowledge/articles/**").hasAuthority("ROLE-001")
+                        // 业主对话门禁（契约 owner-conversations tag x-roles：ROLE-005，P004-M3-2）
+                        .requestMatchers("/api/v1/owner/conversations",
+                                "/api/v1/owner/conversations/**")
+                        .hasAuthority("ROLE-005")
+                        // 客服对话门禁（契约 conversations tag x-roles：ROLE-001/002，
+                        // P004-M3-2；takeover/release 路由 M3-3 再加）
+                        .requestMatchers("/api/v1/conversations", "/api/v1/conversations/**")
+                        .hasAnyAuthority("ROLE-001", "ROLE-002")
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((req, res, e) -> writeProblem(res, 401, "UNAUTHENTICATED", "未登录或会话已过期"))

@@ -210,7 +210,8 @@ P004-M3-1（knowledge）与 P004-M3-2（customerservice）无依赖（不同模�
 - [x] 2026-08-20：创建本 ExecPlan（P004-M3），完成编码就绪检查（无未解决 Blocking）；创建分支 `feat/m3-knowledge-customer-service`；项目负责人人工确认 ExecPlan 审查修正（P0×3/P1×4/P2×3 全部采纳）后批准整体计划与 §14 决策 1/2/3（bill 最小表、意图建表不建 API、M3 负责人同步李彬，同步动作随批准执行）；状态转 Active v0.2.0；Delivery Plan §2.5 分工与 M3 节负责人同步为李彬；`BLK-DEL-003` M3 部分关闭。
 - [x] P004-M3-1：knowledge 模块与知识库管理（Migration V9 + 6 API + PAGE-KB-001 + TEST-KB-001/TEST-SM-002）。
 - [x] 2026-08-20：P004-M3-1 完成。实施记录：契约 `KnowledgeArticleUpdateRequest` 无 version 字段（实现按契约，服务端乐观锁防御保留，与 P003-M2-4 同哲学登记为观察；乐观锁 0 行经 Repository 层双实体测试验证，HTTP 层无版本参数无法稳定构造并发窗口；同事务 MyBatis 一级缓存复用对象，并发实体须独立构造）；publish 允许 DRAFT/DISABLED→PUBLISHED（STATE-KB-001 含 DISABLED 重新发布）；`KnowledgeArticleResponse` 无 updatedAt（契约定义，DTO 已对齐）。验证：MigrationTest 6 项、KnowledgeArticleIntegrationTest 6 项（TEST-KB-001/TEST-SM-002/TEST-SM-003 事件审计）、前端 typecheck/lint/build/test、openapi/client 一致性、mvnw verify 67 测试全绿、Python 3 项全绿。
-- [ ] P004-M3-2：customerservice 模块与对话消息（Migration V10 + 9 个对话/消息 API + PAGE-OWN-003 + TEST-CS-001）。
+- [x] P004-M3-2：customerservice 模块与对话消息（Migration V10 + 9 个对话/消息 API + PAGE-OWN-003 + TEST-CS-001）。
+- [x] 2026-08-20：P004-M3-2 完成。实施记录：V10 四表（conversation/message/intent/conversation_control_event，FORCE RLS + message_immutable 触发器 + reject_message_mutation）；7 个契约操作（业主 4：create/list/get/createOwnerMessage，客服 3：list/get/createStaffMessage，channel 枚举 OWNER_WEB/PHONE/WECHAT/OFFLINE/OTHER；takeover/release 归 M3-3）；keyword 三段并集（姓名经 identity JOIN owner_contact / 房屋经 property_unit / 消息内容 EXISTS 子查询，ESCAPE 转义）；幂等三态复用共享表 idempotency_record（SHA-256(conversationId|senderType|content)，重放 200 + Idempotency-Replayed 头）；状态驱动（业主消息回 OPEN、客服消息置 WAITING_OWNER 且保持）；乐观锁 version 冲突 409；SecurityConfig 门禁（owner/conversations → ROLE-005，conversations → ROLE-001/002）；Modulith 合规（customerservice 仅经 identity.api/property.api 新增 ConversationOwnerQueryService/ConversationUnitQueryService/CurrentActorService 三个 @NamedInterface 接口）。根因修复 4 项：①两模块同名 `IdempotencyRepositoryImpl`/`IdempotencyMapper` bean 冲突（显式 bean 名 + 重命名 ConversationIdempotencyMapper）；②`createOwnerMessage`/`createStaffMessage` 缺 @Transactional 导致 TenantSqlInterceptor 不注入 GUC、RLS 0 行 404（P003 发现 10 同族，补事务）；③JdbcTemplate 无法绑定 Instant 参数（夹具改 Timestamp）；④测试幂等首响断言 assertNotNull/assertNull 写反。验证：ConversationIntegrationTest 9/9（TEST-CS-001 全量：正例/归属负向/权限正反例/channel 必填与 WAITING_OWNER/消息不可变/状态驱动/幂等重放/keyword 三段并集/乐观锁双实体）、MigrationTest 6/6、ModulithStructureTest 1/1、mvnw verify 76 测试全绿、前端 typecheck/lint/test/build 全绿、`npm run verify` 全绿（Java 76 + TEST-CON-001/002 + Python 23）。
 - [ ] P004-M3-3：接管控制与 AC-008 框架（takeover/release + 控制状态机 + ConversationControlQueryService + PAGE-CS-001/PAGE-CS-002 + TEST-SM-003）。
 - [ ] P004-M3-4：客服账单摘要（Migration V11 bill 最小表 + getCustomerServiceBillSummary + TEST-SEC-010 + 摘要组件）。
 - [ ] P004-M3-5：安全隔离与回归收口（跨 Tenant 负向扩展 + 前端状态抽查 + 全量 verify）。
@@ -219,6 +220,10 @@ P004-M3-1（knowledge）与 P004-M3-2（customerservice）无依赖（不同模�
 ## 12. 发现与意外
 
 （执行过程中记录与原假设不一致的代码行为、Bug、环境限制或工具错误，附简短证据。）
+
+- **发现 20（P004-M3-2）**：Spring 容器中不同包的同名 `@Repository`/`@Mapper` 类冲突（importjob 与 customerservice 各有 IdempotencyRepositoryImpl/IdempotencyMapper），`ConflictingBeanDefinitionException` 启动失败。处置：customerservice 侧 IdempotencyRepositoryImpl 显式 bean 名、IdempotencyMapper 重命名 ConversationIdempotencyMapper（@Mapper 无 value 属性）。启示：跨模块共享表访问避免同名类。
+- **发现 21（P004-M3-2）**：无 @Transactional 的 Repository 查询在 FORCE RLS 下表返回 0 行——TenantSqlInterceptor 仅在活动事务内注入 GUC（P003 发现 10 同族），`createOwnerMessage`/`createStaffMessage` 缺事务导致 findById 空、404。处置：写操作统一 @Transactional（findOwned + 发送同事务）。
+- **发现 22（P004-M3-2）**：JdbcTemplate.update 无法推断 `java.time.Instant` 的 SQL 类型（驱动 setObject 需显式类型）。处置：测试夹具传 `Timestamp.from(...)`。
 
 ## 13. 决策日志
 

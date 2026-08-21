@@ -19,9 +19,12 @@
     "check:client": "npm run check -w @property-agent/api-client",
     "check:openapi": "redocly lint docs/06-api-contract.yaml",
     "verify": "node scripts/verify.mjs",
-    "verify:security": "node scripts/verify.mjs --security"
+    "verify:security": "node scripts/verify.mjs --security",
+    "test:e2e": "npx playwright test",
+    "test:e2e:ui": "npx playwright test --ui"
   },
   "devDependencies": {
+    "@playwright/test": "^1.62.1",
     "@redocly/cli": "2.46.1"
   },
   "overrides": {

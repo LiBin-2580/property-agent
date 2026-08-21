@@ -1,0 +1,74 @@
+package com.propertyagent.server.customerservice.controller;
+
+import com.propertyagent.server.customerservice.application.ConversationApplicationService;
+import com.propertyagent.server.customerservice.application.MessageSendService;
+import com.propertyagent.server.customerservice.dto.ConversationDetailResponse;
+import com.propertyagent.server.customerservice.dto.ConversationPage;
+import com.propertyagent.server.customerservice.dto.MessageResponse;
+import com.propertyagent.server.customerservice.dto.StaffMessageCreateRequest;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.UUID;
+
+/**
+ * 客服对话端点（契约 tag：conversations，ROLE-001/002）。
+ *
+ * <p>只做协议适配（编码约定 §2.3）；路由角色门禁见 SecurityConfig
+ * （/api/v1/conversations** → ROLE-001/002）；takeover/release 属 M3-3。</p>
+ */
+@RestController
+@RequestMapping("/api/v1/conversations")
+@Validated
+public class ConversationController {
+
+    private final ConversationApplicationService applicationService;
+
+    public ConversationController(ConversationApplicationService applicationService) {
+        this.applicationService = applicationService;
+    }
+
+    @GetMapping
+    public ConversationPage listConversations(
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String controlState,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(defaultValue = "0") @Min(0) long offset,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int limit) {
+        return applicationService.listConversations(status, controlState, keyword, offset, limit);
+    }
+
+    @GetMapping("/{conversationId}")
+    public ConversationDetailResponse getConversation(@PathVariable UUID conversationId) {
+        return applicationService.getConversation(conversationId);
+    }
+
+    @PostMapping("/{conversationId}/messages")
+    public ResponseEntity<MessageResponse> createStaffMessage(
+            @PathVariable UUID conversationId,
+            @Valid @RequestBody StaffMessageCreateRequest request,
+            @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 64) String idempotencyKey) {
+        MessageSendService.SendResult result =
+                applicationService.createStaffMessage(conversationId, request, idempotencyKey);
+        if (result.replayed()) {
+            return ResponseEntity.ok()
+                    .header("Idempotency-Replayed", "true")
+                    .body(result.response());
+        }
+        return ResponseEntity.status(HttpStatus.CREATED).body(result.response());
+    }
+}

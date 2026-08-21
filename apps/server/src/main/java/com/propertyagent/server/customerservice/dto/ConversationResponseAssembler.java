@@ -1,0 +1,58 @@
+package com.propertyagent.server.customerservice.dto;
+
+import com.propertyagent.server.customerservice.domain.Conversation;
+import com.propertyagent.server.customerservice.domain.Message;
+
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * 对话响应组装器（契约字段对齐，P004-M3-2 步骤 4 操作 8）。
+ */
+public final class ConversationResponseAssembler {
+
+    private ConversationResponseAssembler() {
+    }
+
+    /** 消息响应（attachmentIds/relatedObjectIds M3 恒空数组，M4+ 接线）。 */
+    public static MessageResponse message(Message m) {
+        return new MessageResponse(m.getId(), m.getConversationId(), m.getSenderType(),
+                m.getSenderName(), m.getChannel(), m.getContent(),
+                List.of(), List.of(), m.getCreatedAt());
+    }
+
+    /** 客服视角列表项（preview 截断 100 字符，假设 5）。 */
+    public static ConversationSummaryResponse summary(UUID conversationId, String ownerName,
+                                                      String unitName, Conversation conversation,
+                                                      Message lastMessage) {
+        String preview = lastMessage == null ? "" : truncate(lastMessage.getContent(), 100);
+        return new ConversationSummaryResponse(conversationId, ownerName, unitName,
+                conversation.getStatus(), conversation.getControlState(),
+                lastMessage == null ? conversation.getUpdatedAt() : lastMessage.getCreatedAt(),
+                preview);
+    }
+
+    /** 客服视角详情（relatedObjects M3 恒空，契约字段保留）。 */
+    public static ConversationDetailResponse detail(Conversation conversation, String ownerName,
+                                                    String unitName, List<Message> messages) {
+        return new ConversationDetailResponse(conversation.getId(), conversation.getStatus(),
+                conversation.getControlState(), ownerName, unitName,
+                messages.stream().map(ConversationResponseAssembler::message).toList(),
+                new RelatedObjects(List.of(), List.of(), List.of(), List.of()));
+    }
+
+    /** 业主视角详情（processingState 恒 RESULT，假设 6）。 */
+    public static OwnerConversationResponse owner(Conversation conversation, List<Message> messages) {
+        return new OwnerConversationResponse(conversation.getId(), conversation.getStatus(),
+                conversation.getControlState(), "RESULT",
+                messages.stream().map(ConversationResponseAssembler::message).toList());
+    }
+
+    /** 按 UTF-16 码元截断（契约无明确截断单位，采用 Java 字符串语义）。 */
+    private static String truncate(String text, int max) {
+        if (text == null || text.length() <= max) {
+            return text == null ? "" : text;
+        }
+        return text.substring(0, max);
+    }
+}
