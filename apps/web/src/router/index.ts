@@ -71,6 +71,18 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/admin/knowledge/KnowledgeBasePage.vue'),
         meta: { roles: ['ROLE-001', 'ROLE-002', 'ROLE-003'] },
       },
+      {
+        path: 'conversations',
+        name: 'admin-conversations',
+        component: () => import('@/admin/customerservice/ConversationListPage.vue'),
+        meta: { roles: ['ROLE-001', 'ROLE-002'] },
+      },
+      {
+        path: 'conversations/:id',
+        name: 'admin-conversation-detail',
+        component: () => import('@/admin/customerservice/ConversationDetailPage.vue'),
+        meta: { roles: ['ROLE-001', 'ROLE-002'] },
+      },
     ],
   },
   {
