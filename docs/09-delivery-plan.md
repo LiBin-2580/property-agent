@@ -225,7 +225,9 @@ API Contract tag：`auth`、`admin-accounts`、`community`、`imports`、`files`
 - 覆盖 `AC-001、002、003、004、005、028`（绑定与责任人部分）通过自动化测试或人工验收记录；
 - 功能完成级 DoD（Quality Spec §3.2）满足。
 
-### M3 知识库与客服对话人工闭环
+### M3 知识库与客服对话人工闭环——已完成（2026-08-21）
+
+> 状态：✅ 已完成。P004 执行完毕，交付物全部验证，人工验收通过（US-003 人工链路 + AC-008 框架 + AC-031），`BLK-DEL-003` M3 部分关闭。详见 `docs/plans/completed/P004-m3-knowledge-and-customer-service.md` 与 `evidence/P004-M3-6-evidence.md`。
 
 #### 业务目标
 

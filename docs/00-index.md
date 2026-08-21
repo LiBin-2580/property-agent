@@ -70,10 +70,10 @@ related_documents:
 
 ## 当前活跃计划
 
-- `docs/plans/active/P004-m3-knowledge-and-customer-service.md`（Active v0.2.0，2026-08-20 批准；M3 知识库与客服对话人工闭环，执行中：P004-M3-1）
-- `docs/plans/completed/P003-m2-identity-and-ledger.md`（已完成并归档，2026-08-19；M2 身份与基础台账交付，人工验收通过）
 - `docs/plans/completed/P001-full-project-documentation-system.md`（已完成，2026-08-12 归档）
 - `docs/plans/completed/P002-m1-engineering-foundation.md`（已完成，2026-08-13 归档）
+- `docs/plans/completed/P003-m2-identity-and-ledger.md`（已完成并归档，2026-08-19；M2 身份与基础台账交付，人工验收通过）
+- `docs/plans/completed/P004-m3-knowledge-and-customer-service.md`（已完成并归档，2026-08-21；M3 知识库与客服对话人工闭环交付，人工验收通过）
 - M4/M6 ExecPlan 待创建，见 `docs/09-delivery-plan.md` §6.2
 
 ## 当前关键决策

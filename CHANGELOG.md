@@ -27,6 +27,13 @@ related_documents:
 
 ### Added
 
+- M3 知识库与客服对话人工闭环交付（P004，2026-08-21）：
+  - 知识库发布管理（`FR-CS-001`）：知识条目创建/编辑/发布/停用/列表（Migration V9，`knowledge_article` + `knowledge_article_event` 双表，FORCE RLS）；状态机 STATE-KB-001（DRAFT→PUBLISHED→DISABLED，DISABLED 可重新发布产生新事件）；管理端知识库管理页（`PAGE-KB-001`，状态筛选/分页/创建/编辑/发布/停用）。
+  - 对话消息模块（`FR-CS-002/009`）：业主发起对话/发消息/查看历史（业主端 API 4 个）；客服补录消息带渠道标记（channel 枚举：OWNER_WEB/PHONE/WECHAT/OFFLINE/OTHER）；消息不可变（数据库触发器拒绝 UPDATE/DELETE）；状态消息驱动（业主消息→OPEN，客服消息→WAITING_OWNER）；管理端对话列表/详情页（`PAGE-CS-001/002`，三段关键词搜索）。
+  - 客服接管与归还（`FR-CS-008`、`AC-008` 框架）：takeover/release 操作（控制状态机 AGENT_ACTIVE↔HUMAN_TAKEOVER）；接管后界面明确显示人工控制状态（横幅）；`ConversationControlQueryService` 接管检查组件（M4 agentbridge 复用）。
+  - 客服账单摘要字段级授权（`FR-CS-010`、`AC-031`）：`getCustomerServiceBillSummary` 端点（Migration V11 最小 bill 表，FORCE RLS）；白名单裁剪 13 字段（不含付款方式/凭据/冲销/财务内部备注）；金额 stripTrailingZeros 格式。
+  - 业主消息页（`PAGE-OWN-003`）：对话列表（状态标签、最近消息预览）、会话气泡（本人/物业消息左右分列）、发送消息（Idempotency-Key 防重）。
+  - 安全隔离与回归收口：M3 三模块越权拒绝路径 security_event 日志补全（14 处）；跨 Tenant 负向测试扩展（8 用例）；Migration 增量升级与回滚演练通过；`npm run verify` 全绿（Java 97 测试、前端 4 项、TEST-CON-001/002/003、Python 23）。
 - M3-2 对话消息模块与业主消息页交付（P004-M3-2，2026-08-20）：
   - 对话消息 API 全量落地（`apps/server` customerservice 模块，Migration V10 四表 `conversation`/`message`/`intent`/`conversation_control_event`，FORCE RLS）：业主端发起对话（`POST /api/v1/owner/conversations`，可关联本人绑定房屋）、我的对话列表与详情（`GET` 两接口，含消息时间线）、发送消息（`POST /api/v1/owner/conversations/{id}/messages`）；管理端对话列表/详情（`/api/v1/conversations`，支持房屋/业主姓名/消息内容三段关键词搜索）、客服补录消息（`POST /api/v1/conversations/{id}/messages`，channel 枚举校验）。
   - 消息不可变：数据库触发器拒绝任何 UPDATE/DELETE 消息；状态自动流转：业主新消息使对话回 `OPEN`（含 `WAITING_*`/`RESOLVED` 时），客服消息置 `WAITING_OWNER` 且不打断业主消息的等待语义。
@@ -102,4 +109,5 @@ related_documents:
 
 ## 完成状态注记
 
+- M3 知识库与客服对话人工闭环里程碑验收完成（2026-08-21）：US-003 人工链路（知识库发布→业主消息→客服补录 channel=OFFLINE→接管归还）完整验证通过；AC-008 接管拒绝框架建立（M4 全链路收口）；AC-031 客服账单摘要字段级授权通过；FR-CS-001/002/008/009/010 矩阵行全部满足；验收证据 `evidence/P004-M3-6-evidence.md`。
 - M2 身份与基础台账里程碑验收完成（2026-08-19）：US-001 完整链路（建账号 → 维护台账 → 下载模板 → 导入 → 错误报告 → 整批确认）、US-002 业主登录查看本人房屋、账号停用会话撤销演示、跨 Tenant 越权负向抽查全部通过；`AC-001~005` 与 `AC-028`（绑定与责任人部分）验收记录完成；曾旭辉独立复核（含 M1 验收复核）同日完成，无 Blocking；验收证据 `evidence/P003-M2-6-evidence.md`（版本 v1.7.0，无新增功能条目）。
