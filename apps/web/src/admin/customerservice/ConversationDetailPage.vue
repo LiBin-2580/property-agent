@@ -12,6 +12,7 @@ import {
   type MessageResponse,
 } from '@property-agent/api-client'
 import { errorMessage } from '@/shared/api/errors'
+import BillSummaryCard from './components/BillSummaryCard.vue'
 
 const STATUS_TEXT: Record<string, string> = {
   OPEN: '待处理',
@@ -219,6 +220,15 @@ onMounted(load)
           title="人工控制中：客服已接管，Agent 自动处理已暂停"
           description="接管期间 Agent 仅可提供只读建议，人工消息不受影响；归还后恢复自动处理。"
         />
+
+        <!-- 账单摘要卡片（relatedObjects.billIds 非空时展示，M3 恒空，M6/M7 数据接线后自然可见） -->
+        <template v-if="detail.relatedObjects?.billIds?.length">
+          <BillSummaryCard
+            v-for="billId in detail.relatedObjects.billIds"
+            :key="billId"
+            :bill-id="billId"
+          />
+        </template>
 
         <div class="message-list">
           <div
