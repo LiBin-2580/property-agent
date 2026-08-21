@@ -64,7 +64,7 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(10, result.migrationsExecuted, "V1~V10 全部执行");
+        assertEquals(11, result.migrationsExecuted, "V1~V11 全部执行");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()
@@ -103,6 +103,8 @@ class MigrationTest {
             assertTableExists(st, "message");
             assertTableExists(st, "intent");
             assertTableExists(st, "conversation_control_event");
+            // V11：账单最小表（ENTITY-BILL-002，FR-CS-010、AC-031、TEST-SEC-010）
+            assertTableExists(st, "bill");
 
             try (ResultSet rs = st.executeQuery(
                     "SELECT count(*) FROM pg_roles WHERE rolname IN "
@@ -133,6 +135,8 @@ class MigrationTest {
             assertRlsForced(st, "message");
             assertRlsForced(st, "intent");
             assertRlsForced(st, "conversation_control_event");
+            // V11：账单表强制 RLS（System Design §7.1/§7.2，TEST-MIG-004 扩展）
+            assertRlsForced(st, "bill");
 
             // V10：消息不可变触发器（FR-CS-009，System Design §8.3）
             try (ResultSet rs = st.executeQuery(
@@ -234,6 +238,10 @@ class MigrationTest {
                 assertTrue(rs.next());
                 assertEquals(0, rs.getInt(1), "未设置上下文时 message 必须 0 行");
             }
+            try (ResultSet rs = st.executeQuery("SELECT count(*) FROM bill")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1), "未设置上下文时 bill 必须 0 行（TEST-MIG-004）");
+            }
             conn.commit();
 
             // 2. 设置本租户上下文：可见种子行
@@ -315,6 +323,7 @@ class MigrationTest {
             assertTableExists(st, "message");
             assertTableExists(st, "intent");
             assertTableExists(st, "conversation_control_event");
+            assertTableExists(st, "bill");
         }
     }
 
