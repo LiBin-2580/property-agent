@@ -20,6 +20,8 @@ import com.propertyagent.server.identity.api.OwnerAccountQueryService;
 import com.propertyagent.server.property.api.ConversationUnitQueryService;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,6 +42,8 @@ import java.util.stream.Collectors;
  */
 @Service
 public class ConversationApplicationService {
+
+    private static final Logger log = LoggerFactory.getLogger(ConversationApplicationService.class);
 
     private final ConversationRepository conversationRepository;
     private final MessageRepository messageRepository;
@@ -109,7 +113,11 @@ public class ConversationApplicationService {
     public ConversationDetailResponse getConversation(UUID conversationId) {
         TenantContext ctx = requireContext();
         Conversation conversation = conversationRepository.findById(ctx.tenantId(), conversationId)
-                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "对话不存在"));
+                .orElseThrow(() -> {
+                    log.warn("security_event operatorId={} targetType={} targetId={} action={} result=DENIED",
+                            ctx.operatorId(), "conversation", conversationId, "getConversation");
+                    return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "对话不存在");
+                });
         String ownerName = ownerNames(ctx.tenantId(), List.of(conversation.getOwnerAccountId()))
                 .getOrDefault(conversation.getOwnerAccountId(), "");
         String unitName = conversation.getUnitId() == null ? "" :
@@ -129,7 +137,11 @@ public class ConversationApplicationService {
                 .orElseThrow(() -> new BusinessException("UNAUTHENTICATED", HttpStatus.UNAUTHORIZED,
                         "未登录或会话已过期"));
         Conversation conversation = conversationRepository.findById(ctx.tenantId(), conversationId)
-                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "对话不存在"));
+                .orElseThrow(() -> {
+                    log.warn("security_event operatorId={} targetType={} targetId={} action={} result=DENIED",
+                            ctx.operatorId(), "conversation", conversationId, "createStaffMessage");
+                    return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "对话不存在");
+                });
         return messageSendService.send(ctx, conversation, Message.SENDER_STAFF, actor.accountId(),
                 actor.displayName(), request.channel(), request.content(),
                 Conversation.STATUS_WAITING_OWNER, idempotencyKey);
@@ -144,7 +156,11 @@ public class ConversationApplicationService {
                 .orElseThrow(() -> new BusinessException("UNAUTHENTICATED", HttpStatus.UNAUTHORIZED,
                         "未登录或会话已过期"));
         Conversation conversation = conversationRepository.findById(ctx.tenantId(), conversationId)
-                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "对话不存在"));
+                .orElseThrow(() -> {
+                    log.warn("security_event operatorId={} targetType={} targetId={} action={} result=DENIED",
+                            ctx.operatorId(), "conversation", conversationId, "takeoverConversation");
+                    return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "对话不存在");
+                });
         Instant now = Instant.now();
         if (Conversation.CONTROL_AGENT_ACTIVE.equals(conversation.getControlState())) {
             writeControlEvent(ctx, conversationId, Conversation.CONTROL_AGENT_ACTIVE,
@@ -178,7 +194,11 @@ public class ConversationApplicationService {
                 .orElseThrow(() -> new BusinessException("UNAUTHENTICATED", HttpStatus.UNAUTHORIZED,
                         "未登录或会话已过期"));
         Conversation conversation = conversationRepository.findById(ctx.tenantId(), conversationId)
-                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "对话不存在"));
+                .orElseThrow(() -> {
+                    log.warn("security_event operatorId={} targetType={} targetId={} action={} result=DENIED",
+                            ctx.operatorId(), "conversation", conversationId, "releaseConversation");
+                    return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "对话不存在");
+                });
         Instant now = Instant.now();
         if (Conversation.CONTROL_HUMAN_TAKEOVER.equals(conversation.getControlState())) {
             writeControlEvent(ctx, conversationId, Conversation.CONTROL_HUMAN_TAKEOVER,

@@ -6,6 +6,8 @@ import com.propertyagent.server.billing.repository.BillRepository;
 import com.propertyagent.server.property.api.ConversationUnitQueryService;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +28,8 @@ import java.util.UUID;
 @Service
 public class BillSummaryApplicationService {
 
+    private static final Logger log = LoggerFactory.getLogger(BillSummaryApplicationService.class);
+
     private final BillRepository billRepository;
     private final ConversationUnitQueryService conversationUnitQueryService;
 
@@ -42,7 +46,11 @@ public class BillSummaryApplicationService {
     public CustomerServiceBillSummaryResponse getSummary(UUID billId) {
         TenantContext ctx = requireContext();
         Bill bill = billRepository.findBill(ctx.tenantId(), billId)
-                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "账单不存在"));
+                .orElseThrow(() -> {
+                    log.warn("security_event operatorId={} targetType={} targetId={} action={} result=DENIED",
+                            ctx.operatorId(), "bill", billId, "getCustomerServiceBillSummary");
+                    return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "账单不存在");
+                });
 
         String unitName = resolveUnitName(ctx.tenantId(), bill.getUnitId());
         return toResponse(bill, unitName);

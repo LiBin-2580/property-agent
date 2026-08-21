@@ -73,12 +73,26 @@ class SecurityIsolationIntegrationTest {
     private static final String CONTACT_B_ID = "11111111-3333-4444-5555-666666666666";
     private static final String ACCOUNT_B_ID = "11111111-4444-5555-6666-777777777777";
     private static final String BATCH_B_ID = "11111111-5555-6666-7777-888888888888";
+    private static final String ARTICLE_B_ID = "11111111-6666-7777-8888-999999999999";
+    private static final String CONV_B_ID = "11111111-7777-8888-9999-aaaaaaaaaaaa";
+    private static final String MSG_B_ID = "11111111-8888-9999-aaaa-bbbbbbbbbbbb";
+    private static final String BILL_B_ID = "11111111-9999-aaaa-bbbb-cccccccccccc";
 
     /** Tenant A 夹具（对象 ID 用于对照"不存在"）。 */
     private static final String BUILDING_A_ID = "33333333-3333-3333-3333-333333333333";
     private static final String UNIT_A_ID = "44444444-4444-4444-4444-444444444444";
     private static final String CONTACT_A_ID = "77777777-7777-7777-7777-777777777777";
     private static final String ACCOUNT_A_ID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+    private static final String ARTICLE_A_ID = "55555555-5555-5555-5555-555555555555";
+    private static final String CONV_A_ID = "66666666-6666-6666-6666-666666666666";
+    private static final String MSG_A_ID = "88888888-8888-8888-8888-888888888888";
+    private static final String BILL_A_ID = "99999999-9999-9999-9999-999999999999";
+
+    /** Tenant A 第二业主（同租户非本人越权测试）。 */
+    private static final String CONTACT_A2_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeee1";
+    private static final String ACCOUNT_A2_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeee2";
+    private static final String CONV_A2_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeee3";
+    private static final String MSG_A2_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeee4";
 
     private static final String ADMIN_USERNAME = "seed-admin";
     private static final String ADMIN_PASSWORD = "Admin@2026";
@@ -124,23 +138,55 @@ class SecurityIsolationIntegrationTest {
 
     @BeforeEach
     void seedFixture() {
-        // 业务表（FORCE RLS）：夹具由超级用户写入（与 OwnerPortalIntegrationTest 同哲学）
-        seedJdbc.update("DELETE FROM property_owner_binding");
-        seedJdbc.update("DELETE FROM owner_contact_unit");
-        seedJdbc.update("DELETE FROM owner_account");
-        seedJdbc.update("DELETE FROM owner_contact");
-        seedJdbc.update("DELETE FROM property_unit");
-        seedJdbc.update("DELETE FROM building");
-        seedJdbc.update("DELETE FROM import_error");
-        seedJdbc.update("DELETE FROM import_batch");
-        seedJdbc.update("DELETE FROM community WHERE id = ?", UUID.fromString(COMMUNITY_B_ID));
+        // DDL 清表（CASCADE 级联清子表；不触发 message 不可变 DML 触发器）；
+        // 不动 tenant/community 种子行（V3）。
+        seedJdbc.execute("TRUNCATE TABLE conversation_control_event, intent, message, conversation,"
+                + " knowledge_article_event, knowledge_article, bill,"
+                + " idempotency_record, property_owner_binding, owner_contact_unit, property_unit,"
+                + " building, owner_account, owner_contact, role_assignment, internal_account,"
+                + " import_error, import_batch,"
+                + " spring_session_attributes, spring_session CASCADE");
+
+        // 跨租户场景所需的 Tenant B（RLS 下超级用户写入不受限）。
+        // tenant 表不在 TRUNCATE 列表（V3 基线种子需保留），故显式清理自建的 Tenant B。
+        seedJdbc.update("DELETE FROM community WHERE tenant_id = ?", UUID.fromString(TENANT_B_ID));
         seedJdbc.update("DELETE FROM tenant WHERE id = ?", UUID.fromString(TENANT_B_ID));
-        seedJdbc.update("DELETE FROM role_assignment");
-        seedJdbc.update("DELETE FROM internal_account");
-        seedJdbc.update("DELETE FROM spring_session_attributes");
-        seedJdbc.update("DELETE FROM spring_session");
+        seedJdbc.update("INSERT INTO tenant (id, name, status) VALUES (?, '租户 B', 'ACTIVE')",
+                UUID.fromString(TENANT_B_ID));
+        seedJdbc.update("INSERT INTO community (id, tenant_id, name, status) VALUES (?, ?, 'B 小区', 'ACTIVE')",
+                UUID.fromString(COMMUNITY_B_ID), UUID.fromString(TENANT_B_ID));
+        seedJdbc.update(
+                "INSERT INTO building (id, tenant_id, community_id, name, code)"
+                        + " VALUES (?, ?, ?, 'B 楼', 'BB01')",
+                UUID.fromString(BUILDING_B_ID), UUID.fromString(TENANT_B_ID),
+                UUID.fromString(COMMUNITY_B_ID));
+        seedJdbc.update(
+                "INSERT INTO property_unit (id, tenant_id, community_id, building_id, name, area, version)"
+                        + " VALUES (?, ?, ?, ?, 'B-101', 80.00, 0)",
+                UUID.fromString(UNIT_B_ID), UUID.fromString(TENANT_B_ID),
+                UUID.fromString(COMMUNITY_B_ID), UUID.fromString(BUILDING_B_ID));
+        seedJdbc.update(
+                "INSERT INTO owner_contact (id, tenant_id, community_id, name, phone, version)"
+                        + " VALUES (?, ?, ?, '赵六', '13800000020', 0)",
+                UUID.fromString(CONTACT_B_ID), UUID.fromString(TENANT_B_ID),
+                UUID.fromString(COMMUNITY_B_ID));
+        seedJdbc.update(
+                "INSERT INTO owner_account (id, tenant_id, community_id, contact_id, phone,"
+                        + " password_hash, status, version) VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', 0)",
+                UUID.fromString(ACCOUNT_B_ID), UUID.fromString(TENANT_B_ID),
+                UUID.fromString(COMMUNITY_B_ID), UUID.fromString(CONTACT_B_ID),
+                "13800000020", hash(OWNER_PASSWORD));
+        seedJdbc.update(
+                "INSERT INTO import_batch (id, tenant_id, community_id, file_name, template_version,"
+                        + " status, object_key, total_rows, version)"
+                        + " VALUES (?, ?, ?, 'b.xlsx', 'v1', 'READY', 'tenant/b/imports/b.xlsx', 1, 0)",
+                UUID.fromString(BATCH_B_ID), UUID.fromString(TENANT_B_ID),
+                UUID.fromString(COMMUNITY_B_ID));
 
         // Tenant A：ROLE-001 管理员 + 台账夹具 + 业主账号/绑定
+        seedJdbc.update("INSERT INTO community (id, tenant_id, name, status) VALUES (?, ?, 'A 小区', 'ACTIVE')"
+                        + " ON CONFLICT (id) DO UPDATE SET name = 'A 小区', status = 'ACTIVE'",
+                UUID.fromString(SEED_COMMUNITY_ID), UUID.fromString(SEED_TENANT_ID));
         seedJdbc.update(
                 "INSERT INTO internal_account (id, tenant_id, community_id, username, display_name,"
                         + " password_hash, status, version) VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', 0)",
@@ -183,38 +229,72 @@ class SecurityIsolationIntegrationTest {
                         + " VALUES (?, ?, ?, 'a.xlsx', 'v1', 'READY', 'tenant/a/imports/a.xlsx', 1, 0)",
                 UUID.randomUUID(), UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID));
 
-        // Tenant B：隔离断言对象（各资源独立 UUID，AC-003）
-        seedJdbc.update("INSERT INTO tenant (id, name, status) VALUES (?, '租户 B', 'ACTIVE')",
-                UUID.fromString(TENANT_B_ID));
-        seedJdbc.update("INSERT INTO community (id, tenant_id, name, status) VALUES (?, ?, 'B 小区', 'ACTIVE')",
-                UUID.fromString(COMMUNITY_B_ID), UUID.fromString(TENANT_B_ID));
+        // Tenant A M3 资源：知识条目、对话、消息、账单
         seedJdbc.update(
-                "INSERT INTO building (id, tenant_id, community_id, name, code)"
-                        + " VALUES (?, ?, ?, 'B 楼', 'BB01')",
-                UUID.fromString(BUILDING_B_ID), UUID.fromString(TENANT_B_ID),
-                UUID.fromString(COMMUNITY_B_ID));
+                "INSERT INTO knowledge_article (id, tenant_id, community_id, title, content, status, version, created_by, created_at, updated_by, updated_at)"
+                        + " VALUES (?, ?, ?, 'A 知识条目', 'A 内容', 'PUBLISHED', 1, ?, NOW(), ?, NOW())",
+                UUID.fromString(ARTICLE_A_ID), UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID),
+                UUID.fromString(ACCOUNT_A_ID), UUID.fromString(ACCOUNT_A_ID));
         seedJdbc.update(
-                "INSERT INTO property_unit (id, tenant_id, community_id, building_id, name, area, version)"
-                        + " VALUES (?, ?, ?, ?, 'B-101', 80.00, 0)",
-                UUID.fromString(UNIT_B_ID), UUID.fromString(TENANT_B_ID),
-                UUID.fromString(COMMUNITY_B_ID), UUID.fromString(BUILDING_B_ID));
+                "INSERT INTO conversation (id, tenant_id, community_id, owner_account_id, status, control_state, version, created_at, updated_at)"
+                        + " VALUES (?, ?, ?, ?, 'OPEN', 'AGENT_ACTIVE', 0, NOW(), NOW())",
+                UUID.fromString(CONV_A_ID), UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID),
+                UUID.fromString(ACCOUNT_A_ID));
+        seedJdbc.update(
+                "INSERT INTO message (id, tenant_id, community_id, conversation_id, sender_type, sender_id, sender_name, channel, content, created_at)"
+                        + " VALUES (?, ?, ?, ?, 'OWNER', ?, '张三', 'OWNER_WEB', 'A 消息内容', NOW())",
+                UUID.fromString(MSG_A_ID), UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID),
+                UUID.fromString(CONV_A_ID), UUID.fromString(ACCOUNT_A_ID));
+        seedJdbc.update(
+                "INSERT INTO bill (id, tenant_id, community_id, unit_id, fee_type, amount, paid_amount, unpaid_amount, period_start, period_end, due_date, status, version, created_at, updated_at)"
+                        + " VALUES (?, ?, ?, ?, 'PROPERTY_FEE', 1000.00, 500.00, 500.00, '2026-01-01', '2026-01-31', '2026-02-15', 'CONFIRMED_UNPAID', 0, NOW(), NOW())",
+                UUID.fromString(BILL_A_ID), UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID),
+                UUID.fromString(UNIT_A_ID));
+
+        // Tenant A 第二业主（同租户非本人越权测试）
         seedJdbc.update(
                 "INSERT INTO owner_contact (id, tenant_id, community_id, name, phone, version)"
-                        + " VALUES (?, ?, ?, '赵六', '13800000020', 0)",
-                UUID.fromString(CONTACT_B_ID), UUID.fromString(TENANT_B_ID),
-                UUID.fromString(COMMUNITY_B_ID));
+                        + " VALUES (?, ?, ?, '李四', '13800000002', 0)",
+                UUID.fromString(CONTACT_A2_ID), UUID.fromString(SEED_TENANT_ID),
+                UUID.fromString(SEED_COMMUNITY_ID));
         seedJdbc.update(
                 "INSERT INTO owner_account (id, tenant_id, community_id, contact_id, phone,"
-                        + " password_hash, status, version) VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', 0)",
-                UUID.fromString(ACCOUNT_B_ID), UUID.fromString(TENANT_B_ID),
-                UUID.fromString(COMMUNITY_B_ID), UUID.fromString(CONTACT_B_ID),
-                "13800000020", hash(OWNER_PASSWORD));
+                        + " password_hash, status, version) VALUES (?, ?, ?, ?, '13800000002', ?, 'ACTIVE', 0)",
+                UUID.fromString(ACCOUNT_A2_ID), UUID.fromString(SEED_TENANT_ID),
+                UUID.fromString(SEED_COMMUNITY_ID), UUID.fromString(CONTACT_A2_ID),
+                hash(OWNER_PASSWORD));
         seedJdbc.update(
-                "INSERT INTO import_batch (id, tenant_id, community_id, file_name, template_version,"
-                        + " status, object_key, total_rows, version)"
-                        + " VALUES (?, ?, ?, 'b.xlsx', 'v1', 'READY', 'tenant/b/imports/b.xlsx', 1, 0)",
-                UUID.fromString(BATCH_B_ID), UUID.fromString(TENANT_B_ID),
-                UUID.fromString(COMMUNITY_B_ID));
+                "INSERT INTO conversation (id, tenant_id, community_id, owner_account_id, status, control_state, version, created_at, updated_at)"
+                        + " VALUES (?, ?, ?, ?, 'OPEN', 'AGENT_ACTIVE', 0, NOW(), NOW())",
+                UUID.fromString(CONV_A2_ID), UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID),
+                UUID.fromString(ACCOUNT_A2_ID));
+        seedJdbc.update(
+                "INSERT INTO message (id, tenant_id, community_id, conversation_id, sender_type, sender_id, sender_name, channel, content, created_at)"
+                        + " VALUES (?, ?, ?, ?, 'OWNER', ?, '李四', 'OWNER_WEB', 'A2 消息内容', NOW())",
+                UUID.fromString(MSG_A2_ID), UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID),
+                UUID.fromString(CONV_A2_ID), UUID.fromString(ACCOUNT_A2_ID));
+
+        // Tenant B M3 资源：知识条目、对话、消息、账单
+        seedJdbc.update(
+                "INSERT INTO knowledge_article (id, tenant_id, community_id, title, content, status, version, created_by, created_at, updated_by, updated_at)"
+                        + " VALUES (?, ?, ?, 'B 知识条目', 'B 内容', 'PUBLISHED', 1, ?, NOW(), ?, NOW())",
+                UUID.fromString(ARTICLE_B_ID), UUID.fromString(TENANT_B_ID), UUID.fromString(COMMUNITY_B_ID),
+                UUID.fromString(ACCOUNT_B_ID), UUID.fromString(ACCOUNT_B_ID));
+        seedJdbc.update(
+                "INSERT INTO conversation (id, tenant_id, community_id, owner_account_id, status, control_state, version, created_at, updated_at)"
+                        + " VALUES (?, ?, ?, ?, 'OPEN', 'AGENT_ACTIVE', 0, NOW(), NOW())",
+                UUID.fromString(CONV_B_ID), UUID.fromString(TENANT_B_ID), UUID.fromString(COMMUNITY_B_ID),
+                UUID.fromString(ACCOUNT_B_ID));
+        seedJdbc.update(
+                "INSERT INTO message (id, tenant_id, community_id, conversation_id, sender_type, sender_id, sender_name, channel, content, created_at)"
+                        + " VALUES (?, ?, ?, ?, 'OWNER', ?, '赵六', 'OWNER_WEB', 'B 消息内容', NOW())",
+                UUID.fromString(MSG_B_ID), UUID.fromString(TENANT_B_ID), UUID.fromString(COMMUNITY_B_ID),
+                UUID.fromString(CONV_B_ID), UUID.fromString(ACCOUNT_B_ID));
+        seedJdbc.update(
+                "INSERT INTO bill (id, tenant_id, community_id, unit_id, fee_type, amount, paid_amount, unpaid_amount, period_start, period_end, due_date, status, version, created_at, updated_at)"
+                        + " VALUES (?, ?, ?, ?, 'PROPERTY_FEE', 800.00, 0.00, 800.00, '2026-01-01', '2026-01-31', '2026-02-15', 'CONFIRMED_UNPAID', 0, NOW(), NOW())",
+                UUID.fromString(BILL_B_ID), UUID.fromString(TENANT_B_ID), UUID.fromString(COMMUNITY_B_ID),
+                UUID.fromString(UNIT_B_ID));
     }
 
     private String hash(String password) {
@@ -466,6 +546,173 @@ class SecurityIsolationIntegrationTest {
     private JsonNode readJson(MvcResult result) throws Exception {
         return objectMapper.readTree(
                 result.getResponse().getContentAsString(StandardCharsets.UTF_8));
+    }
+
+    // ---------- TEST-SEC-001 扩展：M3 内部入口跨 Tenant 越权 ----------
+
+    @Test
+    void m3InternalCannotReadTenantBKnowledgeAndConversations(CapturedOutput output) throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+
+        // 知识库：GET/PUT/publish/disable B 文章 → 全部 404
+        assertNotFound(getKnowledgeArticle(admin, ARTICLE_B_ID), "getKnowledgeArticle(B)");
+        assertNotFound(updateKnowledgeArticle(admin, ARTICLE_B_ID, "新标题", "新内容"), "updateKnowledgeArticle(B)");
+        assertNotFound(publishKnowledgeArticle(admin, ARTICLE_B_ID), "publishKnowledgeArticle(B)");
+        assertNotFound(disableKnowledgeArticle(admin, ARTICLE_B_ID), "disableKnowledgeArticle(B)");
+
+        // 对话：GET/messages/takeover/release B 对话 → 全部 404
+        assertNotFound(getConversation(admin, CONV_B_ID), "getConversation(B)");
+        assertNotFound(createStaffMessage(admin, CONV_B_ID, "PHONE", "补录内容"), "createStaffMessage(B)");
+        assertNotFound(takeoverConversation(admin, CONV_B_ID, "测试接管"), "takeoverConversation(B)");
+        assertNotFound(releaseConversation(admin, CONV_B_ID), "releaseConversation(B)");
+
+        // 账单：GET B bill → 404
+        assertNotFound(getCustomerServiceBillSummary(admin, BILL_B_ID), "getCustomerServiceBillSummary(B)");
+
+        // B 租户对象与不存在对象响应逐字段一致
+        JsonNode bArticle = readJson(getKnowledgeArticle(admin, ARTICLE_B_ID));
+        JsonNode missingArticle = readJson(getKnowledgeArticle(admin, UUID.randomUUID().toString()));
+        assertEqualsFields(bArticle, missingArticle, "知识条目越权与不存在必须逐字段一致");
+
+        JsonNode bConv = readJson(getConversation(admin, CONV_B_ID));
+        JsonNode missingConv = readJson(getConversation(admin, UUID.randomUUID().toString()));
+        assertEqualsFields(bConv, missingConv, "对话越权与不存在必须逐字段一致");
+
+        JsonNode bBill = readJson(getCustomerServiceBillSummary(admin, BILL_B_ID));
+        JsonNode missingBill = readJson(getCustomerServiceBillSummary(admin, UUID.randomUUID().toString()));
+        assertEqualsFields(bBill, missingBill, "账单越权与不存在必须逐字段一致");
+
+        // 对照：GET/PUT 本租户 A 文章 200
+        assertEquals(200, getKnowledgeArticle(admin, ARTICLE_A_ID).getStatus(), "本租户知识条目可读");
+        assertEquals(200, getConversation(admin, CONV_A_ID).getStatus(), "本租户对话可读");
+        assertEquals(200, getCustomerServiceBillSummary(admin, BILL_A_ID).getStatus(), "本租户账单可读");
+
+        // 日志断言
+        assertTrue(output.getOut().contains("security_event"), "越权拒绝必须输出 security_event 日志");
+        assertTrue(output.getOut().contains("result=DENIED"), "日志必须含 result=DENIED");
+        assertTrue(output.getOut().contains("targetId=" + ARTICLE_B_ID), "日志 targetId 必须为请求传入的 B 知识条目 UUID");
+        assertTrue(output.getOut().contains("action=getKnowledgeArticle"), "日志必须含 action");
+    }
+
+    // ---------- TEST-SEC-002 扩展：M3 业主入口跨 Tenant 越权 ----------
+
+    @Test
+    void m3OwnerCannotProbeTenantBConversations(CapturedOutput output) throws Exception {
+        Auth owner = authenticateOwner(OWNER_A_PHONE, OWNER_PASSWORD);
+
+        // GET B 对话 → 404
+        assertNotFound(getOwnerConversation(owner, CONV_B_ID), "getOwnerConversation(B)");
+
+        // POST messages（B 对话）→ 404
+        assertNotFound(createOwnerMessage(owner, CONV_B_ID, "业主消息"), "createOwnerMessage(B)");
+
+        // POST create（body 带 B 租户 unitId）→ 404「房屋不存在或未绑定」
+        MockHttpServletResponse createB = createOwnerConversationWithUnit(owner, UNIT_B_ID, "新对话");
+        assertEquals(404, createB.getStatus(), "createOwnerConversation(B unitId) 必须 404");
+        JsonNode createBBody = readJson(createB);
+        assertEquals("NOT_FOUND", createBBody.get("code").asText());
+
+        // 对照：GET 本人 A 对话 200
+        assertEquals(200, getOwnerConversation(owner, CONV_A_ID).getStatus(), "本人对话可读");
+
+        // 日志断言
+        assertTrue(output.getOut().contains("security_event"), "业主越权拒绝必须输出 security_event 日志");
+        assertTrue(output.getOut().contains("result=DENIED"), "日志必须含 result=DENIED");
+    }
+
+    @Test
+    void m3OwnerCannotAccessOtherOwnersConversationInSameTenant(CapturedOutput output) throws Exception {
+        Auth owner = authenticateOwner(OWNER_A_PHONE, OWNER_PASSWORD);
+
+        // A 租户另一业主的对话 → GET 403（契约明确非本人 403）
+        MockHttpServletResponse getOther = getOwnerConversation(owner, CONV_A2_ID);
+        assertEquals(403, getOther.getStatus(), "非本人对话必须 403");
+        JsonNode getOtherBody = readJson(getOther);
+        assertEquals("FORBIDDEN", getOtherBody.get("code").asText());
+
+        // POST messages（非本人对话）→ 404（findOwned 非本人 404）
+        assertNotFound(createOwnerMessage(owner, CONV_A2_ID, "业主消息"), "createOwnerMessage(非本人)");
+
+        // 日志断言
+        assertTrue(output.getOut().contains("security_event"), "同租户非本人越权必须输出 security_event 日志");
+        assertTrue(output.getOut().contains("result=DENIED"), "日志必须含 result=DENIED");
+    }
+
+    // ---------- M3 辅助方法 ----------
+
+    private MockHttpServletResponse getKnowledgeArticle(Auth auth, String id) throws Exception {
+        return mockMvc.perform(get("/api/v1/knowledge/articles/" + id).with(withXsrf(auth)))
+                .andReturn().getResponse();
+    }
+
+    private MockHttpServletResponse updateKnowledgeArticle(Auth auth, String id, String title, String content) throws Exception {
+        return mockMvc.perform(put("/api/v1/knowledge/articles/" + id).with(withXsrf(auth))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"" + title + "\",\"content\":\"" + content + "\"}"))
+                .andReturn().getResponse();
+    }
+
+    private MockHttpServletResponse publishKnowledgeArticle(Auth auth, String id) throws Exception {
+        return mockMvc.perform(post("/api/v1/knowledge/articles/" + id + "/publish").with(withXsrf(auth))
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andReturn().getResponse();
+    }
+
+    private MockHttpServletResponse disableKnowledgeArticle(Auth auth, String id) throws Exception {
+        return mockMvc.perform(post("/api/v1/knowledge/articles/" + id + "/disable").with(withXsrf(auth))
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andReturn().getResponse();
+    }
+
+    private MockHttpServletResponse getConversation(Auth auth, String id) throws Exception {
+        return mockMvc.perform(get("/api/v1/conversations/" + id).with(withXsrf(auth)))
+                .andReturn().getResponse();
+    }
+
+    private MockHttpServletResponse createStaffMessage(Auth auth, String conversationId, String channel, String content) throws Exception {
+        return mockMvc.perform(post("/api/v1/conversations/" + conversationId + "/messages").with(withXsrf(auth))
+                        .header("Idempotency-Key", "sec-m3-msg:" + conversationId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"channel\":\"" + channel + "\",\"content\":\"" + content + "\"}"))
+                .andReturn().getResponse();
+    }
+
+    private MockHttpServletResponse takeoverConversation(Auth auth, String conversationId, String reason) throws Exception {
+        return mockMvc.perform(post("/api/v1/conversations/" + conversationId + "/takeover").with(withXsrf(auth))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"" + reason + "\"}"))
+                .andReturn().getResponse();
+    }
+
+    private MockHttpServletResponse releaseConversation(Auth auth, String conversationId) throws Exception {
+        return mockMvc.perform(post("/api/v1/conversations/" + conversationId + "/release").with(withXsrf(auth))
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andReturn().getResponse();
+    }
+
+    private MockHttpServletResponse getCustomerServiceBillSummary(Auth auth, String billId) throws Exception {
+        return mockMvc.perform(get("/api/v1/customer-service/bills/" + billId).with(withXsrf(auth)))
+                .andReturn().getResponse();
+    }
+
+    private MockHttpServletResponse getOwnerConversation(Auth auth, String conversationId) throws Exception {
+        return mockMvc.perform(get("/api/v1/owner/conversations/" + conversationId).with(withXsrf(auth)))
+                .andReturn().getResponse();
+    }
+
+    private MockHttpServletResponse createOwnerMessage(Auth auth, String conversationId, String content) throws Exception {
+        return mockMvc.perform(post("/api/v1/owner/conversations/" + conversationId + "/messages").with(withXsrf(auth))
+                        .header("Idempotency-Key", "sec-m3-owner-msg:" + conversationId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"content\":\"" + content + "\"}"))
+                .andReturn().getResponse();
+    }
+
+    private MockHttpServletResponse createOwnerConversationWithUnit(Auth auth, String unitId, String content) throws Exception {
+        return mockMvc.perform(post("/api/v1/owner/conversations").with(withXsrf(auth))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"unitId\":\"" + unitId + "\",\"content\":\"" + content + "\"}"))
+                .andReturn().getResponse();
     }
 
     /** 已认证上下文：SESSION cookie + CSRF token。 */

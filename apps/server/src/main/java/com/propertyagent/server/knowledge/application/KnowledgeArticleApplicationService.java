@@ -70,7 +70,11 @@ public class KnowledgeArticleApplicationService {
     public KnowledgeArticleResponse updateKnowledgeArticle(UUID articleId, KnowledgeArticleUpdateRequest request) {
         TenantContext ctx = requireContext();
         KnowledgeArticle article = repository.findArticleById(ctx.tenantId(), articleId)
-                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "知识条目不存在"));
+                .orElseThrow(() -> {
+                    log.warn("security_event operatorId={} targetType={} targetId={} action={} result=DENIED",
+                            ctx.operatorId(), "knowledge_article", articleId, "updateKnowledgeArticle");
+                    return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "知识条目不存在");
+                });
         article.setTitle(request.title().trim());
         article.setContent(request.content().trim());
         article.setCategory(blankToNull(request.category()));
@@ -94,7 +98,11 @@ public class KnowledgeArticleApplicationService {
     public KnowledgeArticleResponse publishKnowledgeArticle(UUID articleId) {
         TenantContext ctx = requireContext();
         KnowledgeArticle article = repository.findArticleById(ctx.tenantId(), articleId)
-                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "知识条目不存在"));
+                .orElseThrow(() -> {
+                    log.warn("security_event operatorId={} targetType={} targetId={} action={} result=DENIED",
+                            ctx.operatorId(), "knowledge_article", articleId, "publishKnowledgeArticle");
+                    return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "知识条目不存在");
+                });
         if (!STATUS_DRAFT.equals(article.getStatus()) && !STATUS_DISABLED.equals(article.getStatus())) {
             throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "仅草稿或已停用状态可发布");
         }
@@ -118,7 +126,11 @@ public class KnowledgeArticleApplicationService {
     public KnowledgeArticleResponse disableKnowledgeArticle(UUID articleId) {
         TenantContext ctx = requireContext();
         KnowledgeArticle article = repository.findArticleById(ctx.tenantId(), articleId)
-                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "知识条目不存在"));
+                .orElseThrow(() -> {
+                    log.warn("security_event operatorId={} targetType={} targetId={} action={} result=DENIED",
+                            ctx.operatorId(), "knowledge_article", articleId, "disableKnowledgeArticle");
+                    return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "知识条目不存在");
+                });
         if (!STATUS_PUBLISHED.equals(article.getStatus())) {
             throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "仅已发布状态可停用");
         }
@@ -141,7 +153,11 @@ public class KnowledgeArticleApplicationService {
         TenantContext ctx = requireContext();
         return repository.findArticleById(ctx.tenantId(), articleId)
                 .map(this::toResponse)
-                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "知识条目不存在"));
+                .orElseThrow(() -> {
+                    log.warn("security_event operatorId={} targetType={} targetId={} action={} result=DENIED",
+                            ctx.operatorId(), "knowledge_article", articleId, "getKnowledgeArticle");
+                    return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "知识条目不存在");
+                });
     }
 
     /** 知识条目分页列表（契约 listKnowledgeArticles，ROLE-001/002/003；假设 1/4）。 */

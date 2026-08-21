@@ -14,6 +14,8 @@ import com.propertyagent.server.identity.api.OwnerAccountQueryService;
 import com.propertyagent.server.identity.api.OwnerUnitQueryService;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,6 +34,8 @@ import java.util.UUID;
  */
 @Service
 public class OwnerConversationApplicationService {
+
+    private static final Logger log = LoggerFactory.getLogger(OwnerConversationApplicationService.class);
 
     private final ConversationRepository conversationRepository;
     private final MessageRepository messageRepository;
@@ -61,6 +65,8 @@ public class OwnerConversationApplicationService {
             boolean bound = ownerUnitQueryService.listBoundUnits(ctx.tenantId(), ownerAccountId).stream()
                     .anyMatch(b -> b.unitId().equals(request.unitId()));
             if (!bound) {
+                log.warn("security_event operatorId={} targetType={} targetId={} action={} result=DENIED",
+                        ownerAccountId, "property_unit", request.unitId(), "createOwnerConversation");
                 throw new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "房屋不存在或未绑定");
             }
         }
@@ -130,8 +136,14 @@ public class OwnerConversationApplicationService {
         TenantContext ctx = requireOwnerContext();
         UUID ownerAccountId = ctx.operatorId();
         Conversation conversation = conversationRepository.findById(ctx.tenantId(), conversationId)
-                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "对话不存在"));
+                .orElseThrow(() -> {
+                    log.warn("security_event operatorId={} targetType={} targetId={} action={} result=DENIED",
+                            ownerAccountId, "conversation", conversationId, "getOwnerConversation");
+                    return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "对话不存在");
+                });
         if (!ownerAccountId.equals(conversation.getOwnerAccountId())) {
+            log.warn("security_event operatorId={} targetType={} targetId={} action={} result=DENIED",
+                    ownerAccountId, "conversation", conversationId, "getOwnerConversation");
             throw new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN, "无权访问该对话");
         }
         return ConversationResponseAssembler.owner(conversation,
@@ -141,8 +153,14 @@ public class OwnerConversationApplicationService {
     /** 归属校验（非本人 404 不泄露，假设 3）。 */
     private Conversation findOwned(UUID tenantId, UUID conversationId, UUID ownerAccountId) {
         Conversation conversation = conversationRepository.findById(tenantId, conversationId)
-                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "对话不存在"));
+                .orElseThrow(() -> {
+                    log.warn("security_event operatorId={} targetType={} targetId={} action={} result=DENIED",
+                            ownerAccountId, "conversation", conversationId, "createOwnerMessage");
+                    return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "对话不存在");
+                });
         if (!ownerAccountId.equals(conversation.getOwnerAccountId())) {
+            log.warn("security_event operatorId={} targetType={} targetId={} action={} result=DENIED",
+                    ownerAccountId, "conversation", conversationId, "createOwnerMessage");
             throw new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "对话不存在");
         }
         return conversation;
