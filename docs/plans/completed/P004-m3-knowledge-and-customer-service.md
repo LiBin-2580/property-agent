@@ -1,13 +1,13 @@
 ---
 title: M3 知识库与客服对话人工闭环落地计划
 plan_id: P004
-status: Active
+status: Archived
 version: 0.2.0
 owner: 李彬
 reviewers:
   - 曾旭辉
 created_at: 2026-08-20
-last_updated: 2026-08-20
+last_updated: 2026-08-21
 scope:
   - knowledge/customerservice 两个后端模块（知识库、对话、消息、接管控制）
   - 客服账单摘要接口与字段级授权（最小 bill 表，M6 扩展）

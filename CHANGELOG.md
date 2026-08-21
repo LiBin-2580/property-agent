@@ -5,7 +5,7 @@ version: 1.8.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-20
+last_updated: 2026-08-21
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 已交付用户可见变化
