@@ -244,8 +244,11 @@ api-client 已按契约 v1.0.2 生成且含 M4 全部 8 个操作类型（M2-5 �
 
 （执行过程中使用带日期的复选框，任务部分完成时拆成"已完成"和"剩余"。）
 
-- [ ] 2026-08-21：创建本 ExecPlan（P006-M4）Draft v0.1.0；完成编码就绪检查（无未解决 Blocking）；登记决策 1/2/3/4 与假设 1~10 待项目负责人确认；建议新建分支 `feat/m4-agent-runtime`（与 `feat/m5-repair-and-dispatch` 并行）。
-- [ ] P006-M4-1a：Migration V12 + agentbridge 模块骨架 + Run 登记服务（processing_state 列 + AgentRunRegistrationService + customerservice 接线 + TEST-CS-001 扩展）。
+- [x] 2026-08-21：创建本 ExecPlan（P006-M4）Draft v0.1.0；完成编码就绪检查（无未解决 Blocking）；登记决策 1/2/3/4 与假设 1~10 待项目负责人确认；建议新建分支 `feat/m4-agent-runtime`（与 `feat/m5-repair-and-dispatch` 并行）。
+- [x] P006-M4-1a：Migration V12 + agentbridge 模块骨架 + Run 登记服务（processing_state 列 + AgentRunRegistrationService + customerservice 接线 + TEST-CS-001 扩展）。
+  - 验证：MigrationTest 12 迁移 + agent_run RLS/约束断言 + ConversationIntegrationTest 10 用例全绿 + ModulithStructureTest 通过 + npm run verify 全绿
+  - 任务 spec：`tasks/P006-M4-1a-migration-and-registration.md`
+  - 验证证据：`evidence/P006-M4-1a-evidence.md`
 - [ ] P006-M4-1b：AgentRunDispatcher + RuntimeClient（Java 签名客户端）+ 状态回写 + workflow Run 生命周期（AgentBridgeIntegrationTest 端到端 + TEST-REL-001/002 并发与恢复）。
 - [ ] P006-M4-2：Tool API 与 L1/L2/L3 门禁管线（4 工具端点 + 门禁组件 + TEST-AGT-001）。
 - [ ] P006-M4-3：AgentControl 与暂停/接管门禁收口（Migration V13 + 检查服务 + WorkItem/FailedTask 最小服务 + AC-008 全链路）。

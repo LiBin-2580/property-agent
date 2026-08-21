@@ -41,10 +41,14 @@ public final class ConversationResponseAssembler {
                 new RelatedObjects(List.of(), List.of(), List.of(), List.of()));
     }
 
-    /** 业主视角详情（processingState 恒 RESULT，假设 6）。 */
+    /** 业主视角详情（processingState 读取列值，默认 RESULT，M3 行为不变）。 */
     public static OwnerConversationResponse owner(Conversation conversation, List<Message> messages) {
+        String processingState = conversation.getProcessingState();
+        if (processingState == null) {
+            processingState = "RESULT";  // 默认值，M3 行为不变
+        }
         return new OwnerConversationResponse(conversation.getId(), conversation.getStatus(),
-                conversation.getControlState(), "RESULT",
+                conversation.getControlState(), processingState,
                 messages.stream().map(ConversationResponseAssembler::message).toList());
     }
 
