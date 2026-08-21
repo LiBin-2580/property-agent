@@ -5,7 +5,7 @@ version: 1.0.3
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-20
+last_updated: 2026-08-21
 last_reviewed: 2026-08-07
 source_of_truth_for:
   - 完整 V1 的交付里程碑与总体顺序
@@ -225,7 +225,9 @@ API Contract tag：`auth`、`admin-accounts`、`community`、`imports`、`files`
 - 覆盖 `AC-001、002、003、004、005、028`（绑定与责任人部分）通过自动化测试或人工验收记录；
 - 功能完成级 DoD（Quality Spec §3.2）满足。
 
-### M3 知识库与客服对话人工闭环
+### M3 知识库与客服对话人工闭环——已完成（2026-08-21）
+
+> 状态：✅ 已完成。P004 执行完毕，交付物全部验证，人工验收通过（US-003 人工链路 + AC-008 框架 + AC-031），`BLK-DEL-003` M3 部分关闭。详见 `docs/plans/completed/P004-m3-knowledge-and-customer-service.md` 与 `evidence/P004-M3-6-evidence.md`。
 
 #### 业务目标
 
@@ -767,7 +769,7 @@ M6 与 M3/M4/M5 无依赖关系，是主要并行窗口；M8 的 operations 部�
 |---|---|---|
 | `BLK-DEL-001` | 本文件 Draft 需要项目负责人 Review 与独立 Review 后转 Active | Closed（2026-08-07：项目负责人确认拆分、分工与排期；独立 Review 未发现 Blocking，完成 7 处一致性修正后转 Active） |
 | `BLK-DEL-002` | 各里程碑负责人与排期需要项目负责人确认（不改变业务范围） | Closed（2026-08-07 项目负责人确认：按业务纵向链路分工） |
-| `BLK-DEL-003` | M2 起的具体 Migration 表名与字段在对应 ExecPlan 中按 System Design/API Contract 细化，本文件不冻结表结构 | Open（实现门禁） |
+| `BLK-DEL-003` | M2 起的具体 Migration 表名与字段在对应 ExecPlan 中按 System Design/API Contract 细化，本文件不冻结表结构 | M2 部分 Closed（2026-08-19）、M3 部分 Closed（2026-08-20）、M6 部分 Open（实现门禁） |
 
 ### 10.2 假设（不改变业务含义）
 
@@ -798,3 +800,4 @@ M6 与 M3/M4/M5 无依赖关系，是主要并行窗口；M8 的 operations 部�
 - 2026-08-18：M2 范围管理端页面列表补 `PAGE-ADM-005`（业主账号管理，FR-ADM-006 管理端入口，P003-M2-5a 前置步骤）（v1.0.1）。
 - 2026-08-19：M2 里程碑完成（P003 落地，2026-08-19）——人工验收通过（US-001 完整链路、US-002、账号停用会话撤销、跨 Tenant 越权负向抽查）、AC-001~005 与 AC-028（绑定与责任人部分）验收记录完成、`BLK-DEL-003` M2 部分关闭；M2 节标记已完成（v1.0.2）。
 - 2026-08-20：M3 负责人由曾旭辉变更为李彬（团队调整，M3 单人执行，含管理端与业主端页面；P004 §14 决策 3，随 P004 批准执行）——§2.5 分工、§4-M3 负责人与 §6.2 并行表同步；`BLK-DEL-003` M3 部分关闭（v1.0.3）。
+- 2026-08-21：M3 里程碑完成（P004 落地，2026-08-21）——人工验收通过（US-003 人工链路：知识库发布→业主消息→客服补录→接管归还）、AC-008 接管拒绝框架建立、AC-031 客服账单摘要字段级授权通过、FR-CS-001/002/008/009/010 矩阵行全部满足；P004 归档 completed/；M3 节标记已完成。
