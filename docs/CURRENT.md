@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.43.0
+version: 1.44.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -103,13 +103,14 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 
 ## 进行中
 
-- P006-M4-3（AgentControl 与暂停/接管门禁收口）：已完成（2026-08-22），验证通过（37 个测试全绿 + Modulith 验证）。
+- P006-M4-4a（Model Gateway、tool_client、Checkpoint 与 Runtime 端点）：已完成（2026-08-22），验证通过（Python 25 测试全绿 + ruff + mypy --strict）。
 
 ## 下一步
 
-1. P006-M4-3 已完成（2026-08-22）；下一步 P006-M4 全量验证与收尾，或进入 M5（P007）。
+1. P006-M4-4a 已完成（2026-08-22）；下一步 P006-M4-4b（客服 Agent Subgraph 与 Orchestrator）或进入 M5（P007）。
 2. M4/M5/M6 并行窗口：李彬负责 M4（P006）与 M5（P007），曾旭辉负责 M6（P005）；P006 状态已转 Active v1.0.0（三决策已确认），P005/P007 待确认。
-3. 测试基线：Java 159 测试（+37）、前端 4 项、TEST-CON-001/002/003/004、Python 23、Modulith 16 模块。
+3. 测试基线：Java 159 测试、前端 4 项、TEST-CON-001/002/003/004、Python 25 测试（+2）、Modulith 16 模块。
+4. Python 新增依赖：langgraph-checkpoint-postgres 3.1.2、psycopg[binary] 3.3.4（决策 2 批准）。
 
 ## 当前阻塞
 

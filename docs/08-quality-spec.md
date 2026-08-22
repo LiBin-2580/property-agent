@@ -196,6 +196,7 @@ related_documents:
 6. L2 审批过期/失效/拒绝：原待执行动作不执行，Run 不恢复或转人工（STATE-APR-001、AC-023）。
 7. 暂停/接管拒绝：暂停或接管范围内写工具一律拒绝，不产生副作用（AC-008、FR-AGT-007）。
 8. 登录失败：不泄露账号是否存在，连续异常可审计（PRD §10.1）。
+9. Checkpoint 丢失/不可用：Runtime 将相关 Run 降级为 FAILED/WAITING_HUMAN，日志带 correlation/run ID，不从 Checkpoint 倒灌业务状态（System Design §7.4、NFR-REL-002）。PostgresSaver 幂等 setup（重复执行不报错、不删已有 checkpoint）和空图 Checkpoint 往返（invoke → 恢复 → 幂等）由 Python 集成测试覆盖（M4-4a）。
 
 ## 14. 端到端与黄金场景测试
 

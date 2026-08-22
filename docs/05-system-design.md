@@ -141,7 +141,7 @@ JDK 17 与 Python 3.13.12 已由 `ADR-004` 确认，前端技术栈已由 `ADR-0
 | 后端 | JDK 17 + Spring Boot 4.1.x（已确认） | JDK 17 为已确认 LTS 基线；Spring Boot 4.1 官方最低要求为 Java 17 |
 | 后端构建 | Maven Wrapper（已确认） | Windows 与 CI 使用相同 Maven 版本；不依赖开发机全局 Maven |
 | 模块治理 | Spring Modulith 2.1.x（已确认） | 校验模块依赖无环、限制内部实现泄露，并支持模块级集成测试和可靠事件记录 |
-| Agent Runtime | Python 3.13.12 + LangGraph + FastAPI + Pydantic（已确认） | Python 版本已确认；LangGraph 已由 ADR-003 确认，FastAPI/Pydantic 作为其 HTTP 与 Schema 依赖；提供显式多 Agent 状态图、Subgraph、Checkpoint 和人工中断恢复 |
+| Agent Runtime | Python 3.13.12 + LangGraph 1.2.10 + langgraph-checkpoint-postgres 3.1.2 + psycopg 3.3.4 + FastAPI + Pydantic + HTTPX（已确认） | Python 版本已确认；LangGraph 已由 ADR-003 确认，Checkpoint 依赖由决策 2 批准（P006-M4-4a 实现）；FastAPI/Pydantic 作为其 HTTP 与 Schema 依赖；提供显式多 Agent 状态图、Subgraph、PostgresSaver Checkpoint 和人工中断恢复 |
 | Agent HTTP | HTTPX + 版本化内部 REST/JSON（已确认） | 调用 MiMo 与 Java Agent Tool API；统一超时、相关 ID 和幂等键 |
 | 数据访问 | MyBatis-Plus 3.5.x；复杂与安全关键查询使用显式 Mapper SQL/XML（已确认） | 常规 CRUD 减少样板；账务统计、任务领取、RLS 设置等关键路径保留显式 SQL 控制 |
 | 数据库 | PostgreSQL 18.x（已确认） | 支持事务、约束、JSONB、`SKIP LOCKED` 和 RLS；单实例内分离业务库与 Agent Checkpoint 库 |
@@ -475,6 +475,8 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN | SUCCEEDED | FAILED | C
 - 人工专属财务动作不进入 Agent 写工具集合。
 - **暂停/接管检查**（V13 ControlGate）：`assertWritable` 联合检查 HUMAN_TAKEOVER（M3）与三范围 PAUSED——CONVERSATION(conversationId)、OWNER(ownerAccountId，经 `ConversationContextQueryService`)、AGENT(AgentScopeConstants 预置 UUID)；任一命中返回 409 STATE_CONFLICT。只读工具（query-context/knowledge-search）不经过 ControlGate。`agent_control` 表（FORCE RLS，部分唯一索引防重复 PAUSED）存储暂停记录，`AgentControlQueryService`（`agentbridge.api` @NamedInterface）提供 `isPaused(scopeType, scopeId)` 查询。
 - 模型看到的是最小必要、已脱敏上下文；密钥、密码、跨 Tenant 数据和无权财务字段永不进入 Prompt。
+- **tool_client（M4-4a）**：Python Agent Runtime 通过 `tool_client` 模块调用 Java Tool API 的四个白名单端点（query-context、knowledge-search、reply-message、create-work-item）。每次调用携带 `X-Agent-Run-Id`，写工具携带 `Idempotency-Key`（SHA-256 确定性生成，前缀 `agent-tool:`），使用现有 serviceAuth HMAC 签名，总超时 5 秒。错误映射为稳定结构化结果（SERVICE_UNAVAILABLE / UNAUTHENTICATED / FORBIDDEN / STATE_CONFLICT / INVALID_INPUT / IDEMPOTENCY_CONFLICT），不把原始异常交给模型猜测。tool_client 不自动重试，Runtime/Orchestrator 作为唯一重试决策层。
+- **PostgresSaver Checkpoint（M4-4a）**：LangGraph Checkpoint 使用 `langgraph-checkpoint-postgres` 接入独立 `agent_runtime` 库（psycopg 3.3.4），幂等 setup 建表。Checkpoint 只描述编排进度（RuntimeState TypedDict：当前节点/Subgraph、工具结果引用、审批恢复元数据），不保存业务事实。Checkpoint 丢失时将相关 Run 降级为人工处理，不从 Checkpoint 倒灌业务状态。
 
 ## 14. 审计、日志与可观测性
 

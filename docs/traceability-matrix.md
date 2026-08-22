@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.0.4
+version: 1.0.5
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -184,7 +184,7 @@ related_documents:
 | NFR-SEC-003 | System Design §6.1；ADR-012 | TEST-SEC-012 | Ready |
 | NFR-SEC-004 | PRD AC-003/027；System Design §7.2 | TEST-SEC-001~008、TEST-CON-004 | Ready |
 | NFR-REL-001 | System Design §9.1、§10.2；Domain Model §7 | TEST-REL-001 | Ready |
-| NFR-REL-002 | System Design §10.2、§15.2；Agent Spec §5.4 | TEST-REL-002、TEST-AGT-001 | Ready |
+| NFR-REL-002 | System Design §7.4、§10.2、§15.2；Agent Spec §5.4 | TEST-REL-002、TEST-AGT-001、test_checkpoints.py | Ready |
 | NFR-REL-003 | System Design §14.1；Domain Model §7 | TEST-REL-003 | Ready |
 | NFR-UX-001 | System Design §3.3 | TEST-E2E-002 | Ready |
 | NFR-UX-002 | System Design §3.3 | TEST-E2E-003 | Ready |
@@ -198,6 +198,7 @@ related_documents:
 3. 全部 35 个 `AC` 均已在 `docs/08-quality-spec.md` §19 映射到 `TEST` 或人工验收；本矩阵与 Quality Spec 的 `TEST` 编号双向一致。
 4. API 侧覆盖：140 个操作均已在各 `FR` 行引用；`agent-runtime` 内部端点（submitAgentRun、resumeAgentRun、getAgentRun 等）映射到 `FR-AGT-008`。
 5. 不存在无 `BR`、无 `AC` 或无 `TEST` 映射的 `FR` 行；所有"不适用"均为显式声明。
+6. **Checkpoint 追踪（M4-4a）**：PostgresSaver Checkpoint 持久化（langgraph-checkpoint-postgres + psycopg）映射到 `NFR-REL-002`（失败降级）和 `FR-AGT-008`（Runtime 端点），测试由 `test_checkpoints.py` 覆盖（幂等 setup、空图往返、恢复、重复 invoke）。Checkpoint 丢失降级策略在 Quality Spec §13 第 9 条定义。
 
 ## 7. Blocking 与假设
 
