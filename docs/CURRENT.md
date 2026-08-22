@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.42.0
+version: 1.44.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-21
+last_updated: 2026-08-22
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 `docs/09-delivery-plan.md` 全部 Active。2026-08-07 完成里程碑 7：创建 `docs/09-delivery-plan.md`（M1—M9 纵向业务增量拆分，含业务目标、前置依赖、范围、负责人、影响文件、API、Migration、交付物、自动检查、人工验收、回归范围与完成定义），项目负责人确认拆分、按业务纵向链路分工与 4 周排期，独立 Review 无 Blocking（修正 7 处一致性级问题并同步 Quality Spec/矩阵两处源头编号）；执行编码就绪评审（稳定文档全部 Active、链接与编号唯一、追踪矩阵 87 行 Ready、页面/状态机/API/Agent 权限一致、无未关闭阻塞级问题），创建首个实现 ExecPlan `P002-m1-engineering-foundation.md`（M1 工程底座，含代码初始化门禁）。当前进入 M1 实施阶段，核心编码以 P002 为入口开始。
+M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环已完成并通过验收；M6 账单与缴费实现与自验完成，等待项目负责人 Review。M4 Agent 运行时底座已完成 Run 登记与 Dispatcher，下一步继续 Tool API 与 L1/L2/L3 门禁；M5 报修与审批计划待确认，M7 智能追缴在 M5/M6 基础上接续。稳定产品与工程文档保持 Active，追踪矩阵相关行保持 Ready。
 
 ## 当前负责人
 
@@ -103,17 +103,18 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 
 ## 进行中
 
+- P005-M6（账单与缴费）：M6-1~M6-8 实现与自验完成，统一验证全绿，本地演示数据就绪；状态 Review，等待项目负责人复核后归档。证据 `evidence/P005-M6-8-evidence.md`。
 - P006-M4-2（Tool API 与 L1/L2/L3 门禁管线）：待执行，分支 `feat/m4-2-tool-api-and-gate` 已创建。
 
 ## 下一步
 
 1. P006-M4-1a/1b 已完成（2026-08-22），PR #28 已合入 main；下一步 P006-M4-2（Tool API 与 L1/L2/L3 门禁管线），分支 `feat/m4-2-tool-api-and-gate` 已创建。
-2. M4/M5/M6 并行窗口：李彬负责 M4（P006）与 M5（P007），曾旭辉负责 M6（P005）；P006 状态已转 Active v1.0.0（三决策已确认），P005/P007 待确认。
-3. 测试基线：Java 119 测试、前端 4 项、TEST-CON-001/002/003/004、Python 23、Modulith 16 模块。
+2. Review P005-M6；通过后归档。后续 M7 接入 collection 模块，并完成 cancelBill 的催缴终止联动；M5 approval 合入后补取消账单的待审批失效接线。
+3. 当前测试基线：Java 111 测试、前端 16 项、TEST-CON-001/002/003/004/005、Python 23、Modulith 16 模块。
 
 ## 当前阻塞
 
-- `BLK-DEL-003`（实现门禁）：M2 起的具体 Migration 表名与字段在对应 ExecPlan 中按 System Design/API Contract 细化——**M2 部分已关闭（2026-08-19）**，**M3 部分已关闭（2026-08-20，P004 §6 细化并批准）**；M6 部分由对应 ExecPlan 细化时关闭。
+- `BLK-DEL-003`（实现门禁）：M2 起的具体 Migration 表名与字段在对应 ExecPlan 中按 System Design/API Contract 细化——**M2 部分已关闭（2026-08-19）**，**M3 部分已关闭（2026-08-20，P004 §6 细化并批准）**，**M6 部分已关闭（2026-08-22，P005 §6 细化并批准）**。
 - 真实 MiMo 网关联调（图片、超时、限流、错误响应）属于实现门禁，延后到 M4 验证；M1 已以 mock 网关完成最小连通验证（验证级别 mock）。
 - 无可靠来源的行业数字已排除出项目事实；效率和收益数字仅作为试点假设，不进入 V1 硬性验收。
 
@@ -123,7 +124,7 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 - `docs/plans/completed/P002-m1-engineering-foundation.md`（已完成并归档，2026-08-13；M1 工程底座交付）
 - `docs/plans/completed/P003-m2-identity-and-ledger.md`（已完成并归档，2026-08-19；M2 身份与基础台账交付，验收通过）
 - `docs/plans/completed/P004-m3-knowledge-and-customer-service.md`（已完成并归档，2026-08-21；M3 知识库与客服对话人工闭环交付，验收通过）
-- `docs/plans/active/P005-m6-billing-and-payments.md`（Draft，2026-08-21 创建；M6 账单与缴费，负责人曾旭辉）
+- `docs/plans/active/P005-m6-billing-and-payments.md`（Review v1.1.0，2026-08-22；M6 实现与自验完成，等待项目负责人 Review）
 - `docs/plans/active/P006-m4-agent-runtime-and-customer-service-agent.md`（Active v1.0.0，2026-08-21；M4 Agent 运行时底座与客服 Agent，负责人李彬，三决策已确认，P006-M4-1a/1b 已完成，PR #28 已合入 main）
 - `docs/plans/active/P007-m5-workorder-and-approval.md`（Draft，2026-08-21 创建；M5 报修工单闭环与 L2 审批，负责人李彬）
 

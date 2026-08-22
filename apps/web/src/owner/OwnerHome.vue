@@ -41,9 +41,9 @@ async function logout() {
     </div>
 
     <div class="placeholder-grid">
-      <el-card class="placeholder-card">
+      <el-card class="placeholder-card" shadow="hover" @click="router.push('/owner/bills')">
         <template #header>物业账单</template>
-        <p class="placeholder-text">账单查询与缴费（后续里程碑）</p>
+        <p class="placeholder-text">查看应缴、已缴、未缴金额与账单详情</p>
       </el-card>
       <el-card class="placeholder-card">
         <template #header>报修服务</template>

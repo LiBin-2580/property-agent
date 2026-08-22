@@ -1,0 +1,675 @@
+package com.propertyagent.server.billing.application;
+
+import com.propertyagent.server.billing.domain.Bill;
+import com.propertyagent.server.billing.dto.BillingDtos;
+import com.propertyagent.server.billing.repository.BillingRepository;
+import com.propertyagent.server.billing.repository.BillingRepository.AdjustmentRow;
+import com.propertyagent.server.billing.repository.BillingRepository.AllocationRow;
+import com.propertyagent.server.billing.repository.BillingRepository.ChargeStandardRow;
+import com.propertyagent.server.billing.repository.BillingRepository.PaymentRow;
+import com.propertyagent.server.billing.repository.BillingRepository.PreviewRow;
+import com.propertyagent.server.property.api.BillingPropertyQueryService;
+import com.propertyagent.server.property.api.BillingPropertyQueryService.OwnerUnitAccess;
+import com.propertyagent.server.property.api.BillingPropertyQueryService.UnitBillingBrief;
+import com.propertyagent.server.shared.BusinessException;
+import com.propertyagent.server.shared.TenantContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/** M6 收费标准、账单、缴费与业主账单应用服务。 */
+@Service
+public class BillingApplicationService {
+
+    private static final Logger log = LoggerFactory.getLogger(BillingApplicationService.class);
+    private static final Set<String> FEE_TYPES = Set.of("PROPERTY_FEE", "PARKING_FEE");
+    private static final Set<String> BILLING_PERIODS = Set.of("MONTH", "QUARTER", "YEAR");
+    private static final Set<String> STANDARD_STATUSES = Set.of("ACTIVE", "DISABLED");
+    private static final Set<String> BILL_STATUSES = Set.of(
+            "DRAFT_PREVIEW", "CONFIRMED_UNPAID", "PARTIALLY_PAID", "PAID", "CANCELLED");
+    private static final Set<String> PAYMENT_METHODS = Set.of(
+            "CASH", "BANK_TRANSFER", "WECHAT", "ALIPAY", "OTHER");
+    private static final Set<String> ADJUSTMENT_TYPES = Set.of("REVERSAL", "CORRECTION");
+
+    private final BillingRepository repository;
+    private final BillingPropertyQueryService propertyQueryService;
+    private final ObjectMapper objectMapper;
+
+    public BillingApplicationService(BillingRepository repository,
+                                     BillingPropertyQueryService propertyQueryService,
+                                     ObjectMapper objectMapper) {
+        this.repository = repository;
+        this.propertyQueryService = propertyQueryService;
+        this.objectMapper = objectMapper;
+    }
+
+    @Transactional
+    public BillingDtos.ChargeStandardResponse createChargeStandard(
+            BillingDtos.ChargeStandardCreateRequest request) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx);
+        validateFeeType(request.feeType());
+        validateBillingPeriod(request.billingPeriod());
+        validateDates(request.effectiveFrom(), request.effectiveTo());
+        Instant now = Instant.now();
+        ChargeStandardRow row = new ChargeStandardRow(UUID.randomUUID(), ctx.tenantId(), ctx.communityId(),
+                request.name().trim(), request.feeType(), money(request.unitPrice()), request.billingPeriod(),
+                request.effectiveFrom(), request.effectiveTo(), "ACTIVE", 0L,
+                ctx.operatorId(), now, ctx.operatorId(), now);
+        repository.insertChargeStandard(row);
+        return standardResponse(row);
+    }
+
+    @Transactional
+    public BillingDtos.ChargeStandardResponse updateChargeStandard(
+            UUID standardId, BillingDtos.ChargeStandardUpdateRequest request) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx);
+        validateBillingPeriod(request.billingPeriod());
+        ChargeStandardRow current = standard(ctx, standardId);
+        validateDates(current.effectiveFrom(), request.effectiveTo());
+        ChargeStandardRow updated = new ChargeStandardRow(current.id(), current.tenantId(), current.communityId(),
+                request.name().trim(), current.feeType(), money(request.unitPrice()), request.billingPeriod(),
+                current.effectiveFrom(), request.effectiveTo(), current.status(), current.version(),
+                current.createdBy(), current.createdAt(), ctx.operatorId(), Instant.now());
+        if (repository.updateChargeStandard(updated) != 1) {
+            throw conflict("VERSION_CONFLICT", "收费标准已被其他操作更新");
+        }
+        return standardResponse(repository.findChargeStandard(ctx.tenantId(), standardId).orElseThrow());
+    }
+
+    @Transactional
+    public BillingDtos.ChargeStandardResponse disableChargeStandard(UUID standardId) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx);
+        ChargeStandardRow current = standard(ctx, standardId);
+        if ("DISABLED".equals(current.status())) {
+            return standardResponse(current);
+        }
+        ChargeStandardRow disabled = new ChargeStandardRow(current.id(), current.tenantId(), current.communityId(),
+                current.name(), current.feeType(), current.unitPrice(), current.billingPeriod(),
+                current.effectiveFrom(), current.effectiveTo(), "DISABLED", current.version(),
+                current.createdBy(), current.createdAt(), ctx.operatorId(), Instant.now());
+        if (repository.updateChargeStandard(disabled) != 1) {
+            throw conflict("VERSION_CONFLICT", "收费标准已被其他操作更新");
+        }
+        return standardResponse(repository.findChargeStandard(ctx.tenantId(), standardId).orElseThrow());
+    }
+
+    @Transactional(readOnly = true)
+    public BillingDtos.ChargeStandardPage listChargeStandards(String feeType, String status,
+                                                               long offset, int limit) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx);
+        if (feeType != null) validateFeeType(feeType);
+        if (status != null && !STANDARD_STATUSES.contains(status)) {
+            throw bad("INVALID_STATUS", "收费标准状态无效");
+        }
+        return new BillingDtos.ChargeStandardPage(offset, limit,
+                repository.countChargeStandards(ctx.tenantId(), feeType, status),
+                repository.listChargeStandards(ctx.tenantId(), feeType, status, offset, limit)
+                        .stream().map(this::standardResponse).toList());
+    }
+
+    @Transactional
+    public BillingDtos.BillPreviewResponse previewBills(BillingDtos.BillPreviewRequest request) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx);
+        validateFeeType(request.feeType());
+        if (request.periodEnd().isBefore(request.periodStart())) {
+            throw bad("INVALID_PERIOD", "计费结束日期不得早于开始日期");
+        }
+        List<UnitBillingBrief> units = propertyQueryService.listUnits(ctx.tenantId(), request.unitIds());
+        OptionalStandard standard = new OptionalStandard(repository.findApplicableStandard(
+                ctx.tenantId(), request.feeType(), request.periodStart(), request.periodEnd()).orElse(null));
+        List<BillingDtos.BillPreviewItem> items = new ArrayList<>();
+        List<Bill> draftBills = new ArrayList<>();
+        BigDecimal total = BigDecimal.ZERO;
+        UUID previewId = UUID.randomUUID();
+        Instant now = Instant.now();
+        for (UnitBillingBrief unit : units) {
+            BillingDtos.BillPreviewItem item = previewItem(ctx, request, unit, standard.value());
+            items.add(item);
+            if (item.ok()) {
+                BigDecimal amount = new BigDecimal(item.amount());
+                total = total.add(amount);
+                Bill draft = new Bill();
+                draft.setId(UUID.randomUUID()); draft.setTenantId(ctx.tenantId());
+                draft.setCommunityId(ctx.communityId()); draft.setUnitId(unit.unitId());
+                draft.setFeeType(request.feeType()); draft.setAmount(amount);
+                draft.setPaidAmount(BigDecimal.ZERO.setScale(2)); draft.setUnpaidAmount(amount);
+                draft.setPeriodStart(request.periodStart()); draft.setPeriodEnd(request.periodEnd());
+                draft.setDueDate(request.periodEnd().plusDays(15)); draft.setStatus(Bill.STATUS_DRAFT_PREVIEW);
+                draft.setBasis(item.basis()); draft.setPreviewId(previewId); draft.setCreatedAt(now); draft.setUpdatedAt(now);
+                draftBills.add(draft);
+            }
+        }
+        int errors = (int) items.stream().filter(item -> !item.ok()).count();
+        BillingDtos.BillPreviewSummary summary = new BillingDtos.BillPreviewSummary(items.size(), formatMoney(total));
+        Instant expiresAt = now.plusSeconds(1800);
+        repository.insertPreview(new PreviewRow(previewId, ctx.tenantId(), ctx.communityId(), request.feeType(),
+                request.periodStart(), request.periodEnd(), json(request.unitIds()), json(items), errors,
+                json(summary), expiresAt, "ACTIVE", ctx.operatorId(), now));
+        draftBills.forEach(repository::insertDraftBill);
+        return new BillingDtos.BillPreviewResponse(previewId, items, errors, summary, expiresAt);
+    }
+
+    @Transactional
+    public List<BillingDtos.BillResponse> generateBills(BillingDtos.BillGenerateRequest request,
+                                                        String idempotencyKey) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx);
+        String key = "generateBills:" + requiredKey(idempotencyKey);
+        String hash = hash(json(request));
+        var replay = claimOrReplay(ctx, key, hash);
+        if (replay != null) {
+            return List.of(read(replay, BillingDtos.BillResponse[].class));
+        }
+        PreviewRow preview = repository.findPreview(ctx.tenantId(), request.previewId())
+                .orElseThrow(() -> notFound("账单预览不存在"));
+        Instant now = Instant.now();
+        if (preview.expiresAt().isBefore(now)) {
+            repository.expirePreview(ctx.tenantId(), preview.id());
+            throw conflict("PREVIEW_EXPIRED", "账单预览已过期，请重新预览");
+        }
+        if (!"ACTIVE".equals(preview.status()) || preview.errorCount() > 0) {
+            throw conflict("BILL_GENERATION_CONFLICT", "预览已确认或包含异常项");
+        }
+        List<Bill> drafts = repository.findBillsByPreviewForUpdate(ctx.tenantId(), preview.id());
+        if (drafts.isEmpty()) {
+            throw conflict("BILL_GENERATION_CONFLICT", "预览没有可确认账单");
+        }
+        try {
+            for (Bill bill : drafts) {
+                String no = "BILL-" + now.atZone(ZoneOffset.UTC).toLocalDate().format(DateTimeFormatter.BASIC_ISO_DATE)
+                        + "-" + String.format("%06d", repository.nextBillSequence());
+                if (repository.confirmDraftBill(ctx.tenantId(), bill.getId(), no, now) != 1) {
+                    throw conflict("BILL_GENERATION_CONFLICT", "账单状态已变化");
+                }
+            }
+        } catch (DataIntegrityViolationException ex) {
+            throw conflict("BILL_GENERATION_CONFLICT", "同房屋、费用类型和账期已存在有效账单");
+        }
+        repository.consumePreview(ctx.tenantId(), preview.id());
+        List<Bill> confirmed = drafts.stream().map(bill -> repository.findBill(ctx.tenantId(), bill.getId()).orElseThrow()).toList();
+        Map<UUID, UnitBillingBrief> units = unitMap(ctx, confirmed.stream().map(Bill::getUnitId).toList());
+        List<BillingDtos.BillResponse> response = confirmed.stream().map(b -> billResponse(b, units.get(b.getUnitId()))).toList();
+        repository.completeIdempotency(ctx.tenantId(), key, json(response));
+        return response;
+    }
+
+    @Transactional(readOnly = true)
+    public BillingDtos.BillPage listBills(String feeType, String status, UUID unitId,
+                                           LocalDate periodStart, LocalDate periodEnd,
+                                           long offset, int limit) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx);
+        if (feeType != null) validateFeeType(feeType);
+        if (status != null) validateBillStatus(status);
+        List<Bill> bills = repository.listBills(ctx.tenantId(), feeType, status, unitId,
+                periodStart, periodEnd, offset, limit);
+        Map<UUID, UnitBillingBrief> units = unitMap(ctx, bills.stream().map(Bill::getUnitId).toList());
+        return new BillingDtos.BillPage(offset, limit,
+                repository.countBills(ctx.tenantId(), feeType, status, unitId, periodStart, periodEnd),
+                bills.stream().map(b -> billResponse(b, units.get(b.getUnitId()))).toList());
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> getBill(UUID billId) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx);
+        Bill bill = bill(ctx, billId);
+        UnitBillingBrief unit = unitMap(ctx, List.of(bill.getUnitId())).get(bill.getUnitId());
+        Map<String, Object> body = billMap(billResponse(bill, unit));
+        List<PaymentRow> payments = repository.listPaymentsByBill(ctx.tenantId(), billId);
+        body.put("payments", payments.stream().map(payment -> paymentSummary(ctx, payment)).toList());
+        body.put("adjustments", repository.listAdjustmentsByBill(ctx.tenantId(), billId)
+                .stream().map(this::adjustmentSummary).toList());
+        body.put("collectionTaskId", null);
+        body.put("disputeId", null);
+        return body;
+    }
+
+    @Transactional
+    public BillingDtos.PaymentResponse registerPayment(BillingDtos.PaymentCreateRequest request,
+                                                        String idempotencyKey) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx);
+        if (!PAYMENT_METHODS.contains(request.method())) {
+            throw bad("INVALID_PAYMENT_METHOD", "收款方式无效");
+        }
+        String key = "registerPayment:" + requiredKey(idempotencyKey);
+        String requestJson = json(request);
+        var replay = claimOrReplay(ctx, key, hash(requestJson));
+        if (replay != null) return read(replay, BillingDtos.PaymentResponse.class);
+
+        BigDecimal amount = money(request.amount());
+        BigDecimal allocated = request.allocations().stream().map(BillingDtos.PaymentAllocationRequest::amount)
+                .map(this::money).reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (allocated.compareTo(amount) != 0) {
+            throw bad("ALLOCATION_MISMATCH", "分配金额之和必须等于收款金额");
+        }
+        List<UUID> ids = request.allocations().stream().map(BillingDtos.PaymentAllocationRequest::billId).toList();
+        if (new LinkedHashSet<>(ids).size() != ids.size()) {
+            throw bad("ALLOCATION_MISMATCH", "同一账单不能重复分配");
+        }
+        List<Bill> bills = repository.findBillsForUpdate(ctx.tenantId(), ids);
+        if (bills.size() != ids.size()) throw notFound("账单不存在");
+        Map<UUID, Bill> byId = bills.stream().collect(Collectors.toMap(Bill::getId, Function.identity()));
+        for (var allocation : request.allocations()) {
+            Bill target = byId.get(allocation.billId());
+            if (!Set.of(Bill.STATUS_CONFIRMED_UNPAID, Bill.STATUS_PARTIALLY_PAID).contains(target.getStatus())
+                    || money(allocation.amount()).compareTo(target.getUnpaidAmount()) > 0) {
+                throw bad("ALLOCATION_MISMATCH", "分配金额超过账单未缴余额或账单状态不可缴费");
+            }
+        }
+        Instant now = Instant.now();
+        PaymentRow payment = new PaymentRow(UUID.randomUUID(), ctx.tenantId(), ctx.communityId(), amount,
+                request.paidAt(), request.method(), blank(request.reference()), blank(request.note()),
+                ctx.operatorId(), now, 0L);
+        repository.insertPayment(payment);
+        List<BillingDtos.PaymentAllocationSummary> summaries = new ArrayList<>();
+        for (var allocation : request.allocations()) {
+            Bill target = byId.get(allocation.billId());
+            BigDecimal value = money(allocation.amount());
+            AllocationRow row = new AllocationRow(UUID.randomUUID(), ctx.tenantId(), ctx.communityId(),
+                    payment.id(), target.getId(), value, now);
+            repository.insertAllocation(row);
+            BigDecimal paid = target.getPaidAmount().add(value);
+            BigDecimal unpaid = target.getAmount().subtract(paid);
+            repository.updateBillAmounts(ctx.tenantId(), target.getId(), paid, unpaid,
+                    unpaid.signum() == 0 ? Bill.STATUS_PAID : Bill.STATUS_PARTIALLY_PAID, now);
+            summaries.add(new BillingDtos.PaymentAllocationSummary(row.id(), target.getId(), target.getNo(), formatMoney(value)));
+        }
+        BillingDtos.PaymentResponse response = paymentResponse(payment, summaries);
+        repository.completeIdempotency(ctx.tenantId(), key, json(response));
+        log.info("payment_registered tenantId={} paymentId={} amount={} method={} operatorId={} paidAt={} allocations={}",
+                ctx.tenantId(), payment.id(), amount, payment.method(), ctx.operatorId(), payment.paidAt(), summaries);
+        return response;
+    }
+
+    @Transactional(readOnly = true)
+    public BillingDtos.PaymentResponse getPayment(UUID paymentId) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx);
+        PaymentRow payment = repository.findPayment(ctx.tenantId(), paymentId)
+                .orElseThrow(() -> notFound("缴费记录不存在"));
+        return paymentResponse(payment, allocationSummaries(ctx, payment.id()));
+    }
+
+    @Transactional
+    public BillingDtos.PaymentAdjustmentResponse createPaymentAdjustment(
+            UUID paymentId, BillingDtos.PaymentAdjustmentCreateRequest request, String idempotencyKey) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx);
+        if (!ADJUSTMENT_TYPES.contains(request.type())) {
+            throw bad("INVALID_ADJUSTMENT_TYPE", "更正类型无效");
+        }
+        String key = "adjustPayment:" + requiredKey(idempotencyKey);
+        var replay = claimOrReplay(ctx, key, hash(json(request)));
+        if (replay != null) return read(replay, BillingDtos.PaymentAdjustmentResponse.class);
+        PaymentRow payment = repository.findPayment(ctx.tenantId(), paymentId)
+                .orElseThrow(() -> notFound("缴费记录不存在"));
+        List<AllocationRow> allocations = repository.listAllocations(ctx.tenantId(), paymentId);
+        BigDecimal remaining = money(request.amount());
+        BigDecimal available = allocations.stream()
+                .map(row -> row.amount().subtract(repository.adjustedAmount(ctx.tenantId(), paymentId, row.billId())))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (remaining.compareTo(available) > 0) {
+            throw bad("ADJUSTMENT_EXCEEDS_PAID", "冲销或更正金额超过可调整实缴金额");
+        }
+        Instant now = Instant.now();
+        UUID responseId = UUID.randomUUID();
+        boolean first = true;
+        for (AllocationRow allocation : allocations) {
+            if (remaining.signum() == 0) break;
+            BigDecimal rowAvailable = allocation.amount()
+                    .subtract(repository.adjustedAmount(ctx.tenantId(), paymentId, allocation.billId()));
+            BigDecimal chunk = remaining.min(rowAvailable);
+            if (chunk.signum() <= 0) continue;
+            Bill target = repository.findBillsForUpdate(ctx.tenantId(), List.of(allocation.billId()))
+                    .stream().findFirst().orElseThrow(() -> notFound("账单不存在"));
+            if (target.getPaidAmount().compareTo(chunk) < 0) {
+                throw bad("ADJUSTMENT_EXCEEDS_PAID", "调整后账单实缴金额不得为负");
+            }
+            UUID adjustmentId = first ? responseId : UUID.randomUUID();
+            first = false;
+            repository.insertAdjustment(new AdjustmentRow(adjustmentId, ctx.tenantId(), ctx.communityId(),
+                    paymentId, target.getId(), request.type(), chunk, request.reason().trim(),
+                    ctx.operatorId(), now, 0L));
+            BigDecimal paid = target.getPaidAmount().subtract(chunk);
+            BigDecimal unpaid = target.getAmount().subtract(paid);
+            repository.updateBillAmounts(ctx.tenantId(), target.getId(), paid, unpaid,
+                    paid.signum() == 0 ? Bill.STATUS_CONFIRMED_UNPAID : Bill.STATUS_PARTIALLY_PAID, now);
+            remaining = remaining.subtract(chunk);
+        }
+        BillingDtos.PaymentAdjustmentResponse response = new BillingDtos.PaymentAdjustmentResponse(
+                responseId, paymentId, request.type(), formatMoney(request.amount()), request.reason().trim(), now);
+        repository.completeIdempotency(ctx.tenantId(), key, json(response));
+        log.info("payment_adjusted tenantId={} adjustmentId={} paymentId={} type={} amount={} reason={} operatorId={}",
+                ctx.tenantId(), responseId, paymentId, request.type(), request.amount(), request.reason(), ctx.operatorId());
+        return response;
+    }
+
+    @Transactional
+    public BillingDtos.BillResponse cancelBill(UUID billId, BillingDtos.BillCancelRequest request,
+                                                String idempotencyKey, String ifMatch) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx);
+        String key = "cancelBill:" + requiredKey(idempotencyKey);
+        var replay = claimOrReplay(ctx, key, hash(json(request) + ":" + ifMatch));
+        if (replay != null) return read(replay, BillingDtos.BillResponse.class);
+        Bill current = repository.findBillsForUpdate(ctx.tenantId(), List.of(billId)).stream()
+                .findFirst().orElseThrow(() -> notFound("账单不存在"));
+        long version = parseVersion(ifMatch);
+        if (!Bill.STATUS_CONFIRMED_UNPAID.equals(current.getStatus()) || repository.billHasPaymentHistory(ctx.tenantId(), billId)) {
+            throw conflict("BILL_CANNOT_CANCEL", "仅无缴费记录的未缴正式账单可以取消");
+        }
+        if (repository.cancelBill(ctx.tenantId(), billId, version, request.reason().trim(), Instant.now()) != 1) {
+            throw conflict("VERSION_CONFLICT", "账单已被其他操作更新");
+        }
+        // TODO: M5 approval 合入后接线审批失效（P005 决策 1）。
+        // M7 collection 表建立后在同一 workflow 事务接线催缴终止。
+        Bill cancelled = bill(ctx, billId);
+        UnitBillingBrief unit = unitMap(ctx, List.of(cancelled.getUnitId())).get(cancelled.getUnitId());
+        BillingDtos.BillResponse response = billResponse(cancelled, unit);
+        repository.completeIdempotency(ctx.tenantId(), key, json(response));
+        return response;
+    }
+
+    @Transactional(readOnly = true)
+    public BillingDtos.ArrearsPage listArrears(String feeType, UUID unitId, int minDays,
+                                                long offset, int limit) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx);
+        if (feeType != null) validateFeeType(feeType);
+        List<Bill> bills = repository.listArrears(ctx.tenantId(), feeType, unitId, minDays, offset, limit);
+        Map<UUID, UnitBillingBrief> units = unitMap(ctx, bills.stream().map(Bill::getUnitId).toList());
+        List<BillingDtos.ArrearsItemResponse> items = bills.stream().map(bill -> {
+            UnitBillingBrief unit = units.get(bill.getUnitId());
+            return new BillingDtos.ArrearsItemResponse(bill.getId(), bill.getNo(),
+                    unit == null ? "" : unit.unitName(), unit == null ? null : unit.primaryPayerName(),
+                    bill.getFeeType(), bill.getDueDate(), formatMoney(bill.getUnpaidAmount()),
+                    Math.max(0, (int) java.time.temporal.ChronoUnit.DAYS.between(bill.getDueDate(), LocalDate.now())),
+                    null, null);
+        }).toList();
+        return new BillingDtos.ArrearsPage(offset, limit,
+                repository.countArrears(ctx.tenantId(), feeType, unitId, minDays), items);
+    }
+
+    @Transactional(readOnly = true)
+    public BillingDtos.CollectionRateStats collectionRate(LocalDate start, LocalDate end) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx);
+        if (end.isBefore(start)) throw bad("INVALID_PERIOD", "统计结束日期不得早于开始日期");
+        var stats = repository.stats(ctx.tenantId(), start, end);
+        BigDecimal rate = stats.confirmed().signum() == 0 ? BigDecimal.ZERO
+                : stats.collected().multiply(new BigDecimal("100"))
+                .divide(stats.confirmed(), 2, RoundingMode.HALF_UP).stripTrailingZeros();
+        return new BillingDtos.CollectionRateStats(start, end, formatMoney(stats.confirmed()),
+                formatMoney(stats.collected()), rate, formatMoney(repository.cashReceived(ctx.tenantId(), start, end)),
+                formatMoney(stats.cancelled()), formatMoney(stats.notDue()));
+    }
+
+    @Transactional(readOnly = true)
+    public BillingDtos.OwnerBillPage listOwnerBills(String status, long offset, int limit) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx);
+        if (status != null) validateBillStatus(status);
+        List<OwnerUnitAccess> access = propertyQueryService.listOwnerUnits(ctx.tenantId(), ctx.operatorId());
+        List<UUID> unitIds = access.stream().map(OwnerUnitAccess::unitId).toList();
+        List<Bill> bills = repository.listOwnerBills(ctx.tenantId(), unitIds, status, offset, limit);
+        return new BillingDtos.OwnerBillPage(offset, limit,
+                repository.countOwnerBills(ctx.tenantId(), unitIds, status),
+                bills.stream().map(this::ownerBillResponse).toList());
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> getOwnerBill(UUID billId) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx);
+        Bill bill = repository.findBill(ctx.tenantId(), billId).orElseThrow(() -> forbidden("无权访问该账单"));
+        OwnerUnitAccess access = propertyQueryService.listOwnerUnits(ctx.tenantId(), ctx.operatorId()).stream()
+                .filter(item -> item.unitId().equals(bill.getUnitId())).findFirst()
+                .orElseThrow(() -> forbidden("无权访问该账单"));
+        Map<String, Object> body = ownerBillMap(ownerBillResponse(bill));
+        body.put("basis", bill.getBasis());
+        if (access.primaryPayer()) {
+            List<PaymentRow> payments = repository.listPaymentsByBill(ctx.tenantId(), billId);
+            PaymentRow latest = payments.stream().max(Comparator.comparing(PaymentRow::paidAt)).orElse(null);
+            if (latest != null) {
+                body.put("paymentMethod", latest.method());
+                body.put("voucherReference", latest.reference());
+            }
+            body.put("adjustmentNotes", repository.listAdjustmentsByBill(ctx.tenantId(), billId)
+                    .stream().map(AdjustmentRow::reason).toList());
+        }
+        return body;
+    }
+
+    private BillingDtos.BillPreviewItem previewItem(TenantContext ctx, BillingDtos.BillPreviewRequest request,
+                                                     UnitBillingBrief unit, ChargeStandardRow standard) {
+        if (repository.activeBillExists(ctx.tenantId(), unit.unitId(), request.feeType(),
+                request.periodStart(), request.periodEnd())) {
+            return errorItem(unit, "DUPLICATE_BILL", "同一房屋、费用类型和账期已存在有效账单");
+        }
+        if (standard == null) return errorItem(unit, "MISSING_STANDARD", "目标账期没有适用的收费标准");
+        if (unit.primaryPayerId() == null) return errorItem(unit, "NO_PAYER", "房屋没有有效主要缴费责任人");
+        BigDecimal amount;
+        String basis;
+        if ("PROPERTY_FEE".equals(request.feeType())) {
+            if (unit.area() == null) return errorItem(unit, "MISSING_AREA", "房屋缺少面积");
+            int months = months(request.periodStart(), request.periodEnd());
+            amount = unit.area().multiply(standard.unitPrice()).multiply(BigDecimal.valueOf(months));
+            basis = decimal(unit.area()) + "㎡ × " + standard.unitPrice().setScale(2).toPlainString()
+                    + "元/㎡·月 × " + months + "月";
+        } else {
+            amount = standard.unitPrice();
+            basis = "周期固定金额 " + standard.unitPrice().setScale(2).toPlainString() + "元/"
+                    + periodLabel(standard.billingPeriod());
+        }
+        amount = money(amount);
+        return new BillingDtos.BillPreviewItem(unit.unitId(), unit.unitName(), basis,
+                formatMoney(amount), true, null, null);
+    }
+
+    private BillingDtos.BillPreviewItem errorItem(UnitBillingBrief unit, String code, String message) {
+        return new BillingDtos.BillPreviewItem(unit.unitId(), unit.unitName(), null, null,
+                false, code, message);
+    }
+
+    private int months(LocalDate start, LocalDate end) {
+        YearMonth a = YearMonth.from(start); YearMonth b = YearMonth.from(end);
+        return (int) java.time.temporal.ChronoUnit.MONTHS.between(a, b) + 1;
+    }
+
+    private String periodLabel(String period) {
+        return switch (period) { case "MONTH" -> "月"; case "QUARTER" -> "季"; default -> "年"; };
+    }
+
+    private Map<UUID, UnitBillingBrief> unitMap(TenantContext ctx, Collection<UUID> ids) {
+        if (ids.isEmpty()) return Map.of();
+        return propertyQueryService.listUnits(ctx.tenantId(), new LinkedHashSet<>(ids)).stream()
+                .collect(Collectors.toMap(UnitBillingBrief::unitId, Function.identity()));
+    }
+
+    private BillingDtos.BillResponse billResponse(Bill bill, UnitBillingBrief unit) {
+        return new BillingDtos.BillResponse(bill.getId(), bill.getNo(), bill.getUnitId(),
+                unit == null ? "" : unit.unitName(), unit == null ? null : unit.primaryPayerName(),
+                bill.getFeeType(), bill.getPeriodStart(), bill.getPeriodEnd(), bill.getBasis(),
+                formatMoney(bill.getAmount()), formatMoney(bill.getPaidAmount()), formatMoney(bill.getUnpaidAmount()),
+                bill.getDueDate(), bill.getStatus(), bill.getConfirmedAt(), bill.getCancelledAt(),
+                String.valueOf(bill.getVersion()));
+    }
+
+    private BillingDtos.OwnerBillResponse ownerBillResponse(Bill bill) {
+        return new BillingDtos.OwnerBillResponse(bill.getId(), bill.getFeeType(), bill.getPeriodStart(),
+                bill.getPeriodEnd(), formatMoney(bill.getAmount()), formatMoney(bill.getPaidAmount()),
+                formatMoney(bill.getUnpaidAmount()), bill.getDueDate(), bill.getStatus());
+    }
+
+    private BillingDtos.PaymentSummary paymentSummary(TenantContext ctx, PaymentRow payment) {
+        return new BillingDtos.PaymentSummary(payment.id(), formatMoney(payment.amount()), payment.paidAt(),
+                payment.method(), payment.reference(), allocationSummaries(ctx, payment.id()));
+    }
+
+    private BillingDtos.AdjustmentSummary adjustmentSummary(AdjustmentRow row) {
+        return new BillingDtos.AdjustmentSummary(row.id(), row.type(), formatMoney(row.amount()),
+                row.reason(), null, row.createdAt());
+    }
+
+    private List<BillingDtos.PaymentAllocationSummary> allocationSummaries(TenantContext ctx, UUID paymentId) {
+        return repository.listAllocations(ctx.tenantId(), paymentId).stream().map(row -> {
+            Bill bill = repository.findBill(ctx.tenantId(), row.billId()).orElseThrow();
+            return new BillingDtos.PaymentAllocationSummary(row.id(), row.billId(), bill.getNo(), formatMoney(row.amount()));
+        }).toList();
+    }
+
+    private BillingDtos.PaymentResponse paymentResponse(PaymentRow row,
+                                                         List<BillingDtos.PaymentAllocationSummary> allocations) {
+        return new BillingDtos.PaymentResponse(row.id(), formatMoney(row.amount()), row.paidAt(), row.method(),
+                row.reference(), row.note(), allocations, String.valueOf(row.version()));
+    }
+
+    private Map<String, Object> billMap(BillingDtos.BillResponse response) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("id", response.id()); map.put("no", response.no()); map.put("unitId", response.unitId());
+        map.put("unitName", response.unitName()); map.put("ownerName", response.ownerName());
+        map.put("feeType", response.feeType()); map.put("periodStart", response.periodStart());
+        map.put("periodEnd", response.periodEnd()); map.put("basis", response.basis());
+        map.put("amount", response.amount()); map.put("paidAmount", response.paidAmount());
+        map.put("unpaidAmount", response.unpaidAmount()); map.put("dueDate", response.dueDate());
+        map.put("status", response.status()); map.put("confirmedAt", response.confirmedAt());
+        map.put("cancelledAt", response.cancelledAt()); map.put("version", response.version());
+        return map;
+    }
+
+    private Map<String, Object> ownerBillMap(BillingDtos.OwnerBillResponse response) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("id", response.id()); map.put("feeType", response.feeType());
+        map.put("periodStart", response.periodStart()); map.put("periodEnd", response.periodEnd());
+        map.put("amount", response.amount()); map.put("paidAmount", response.paidAmount());
+        map.put("unpaidAmount", response.unpaidAmount()); map.put("dueDate", response.dueDate());
+        map.put("status", response.status()); return map;
+    }
+
+    private ChargeStandardRow standard(TenantContext ctx, UUID id) {
+        return repository.findChargeStandard(ctx.tenantId(), id)
+                .orElseThrow(() -> notFound("收费标准不存在"));
+    }
+
+    private Bill bill(TenantContext ctx, UUID id) {
+        return repository.findBill(ctx.tenantId(), id).orElseThrow(() -> notFound("账单不存在"));
+    }
+
+    private BillingDtos.ChargeStandardResponse standardResponse(ChargeStandardRow row) {
+        return new BillingDtos.ChargeStandardResponse(row.id(), row.name(), row.feeType(),
+                formatMoney(row.unitPrice()), row.billingPeriod(), row.status(), row.effectiveFrom(),
+                row.effectiveTo(), String.valueOf(row.version()));
+    }
+
+    private String claimOrReplay(TenantContext ctx, String key, String requestHash) {
+        if (repository.tryClaimIdempotency(ctx.tenantId(), key, requestHash, Instant.now())) return null;
+        var row = repository.findIdempotency(ctx.tenantId(), key)
+                .orElseThrow(() -> conflict("TASK_IN_PROGRESS", "请求正在处理中"));
+        if (!row.requestHash().equals(requestHash)) {
+            throw conflict("IDEMPOTENCY_CONFLICT", "相同幂等键对应了不同请求");
+        }
+        if (!"COMPLETED".equals(row.status()) || row.response() == null) {
+            throw conflict("TASK_IN_PROGRESS", "请求正在处理中");
+        }
+        return row.response();
+    }
+
+    private String requiredKey(String value) {
+        if (value == null || value.isBlank() || value.length() > 128) {
+            throw bad("INVALID_IDEMPOTENCY_KEY", "Idempotency-Key 必填且不超过 128 字符");
+        }
+        return value.trim();
+    }
+
+    private long parseVersion(String ifMatch) {
+        if (ifMatch == null || ifMatch.isBlank()) throw bad("INVALID_VERSION", "If-Match 必填");
+        String value = ifMatch.replace("W/", "").replace("\"", "").trim();
+        try { return Long.parseLong(value); } catch (NumberFormatException ex) {
+            throw bad("INVALID_VERSION", "If-Match 版本格式无效");
+        }
+    }
+
+    private void validateFeeType(String value) {
+        if (!FEE_TYPES.contains(value)) throw bad("INVALID_FEE_TYPE", "费用类型无效");
+    }
+
+    private void validateBillingPeriod(String value) {
+        if (!BILLING_PERIODS.contains(value)) throw bad("INVALID_BILLING_PERIOD", "收费周期无效");
+    }
+
+    private void validateBillStatus(String value) {
+        if (!BILL_STATUSES.contains(value)) throw bad("INVALID_STATUS", "账单状态无效");
+    }
+
+    private void validateDates(LocalDate start, LocalDate end) {
+        if (end != null && end.isBefore(start)) throw bad("INVALID_PERIOD", "生效结束日期不得早于开始日期");
+    }
+
+    private TenantContext context() {
+        TenantContext ctx = TenantContext.current();
+        if (ctx == null) throw new BusinessException("UNAUTHENTICATED", HttpStatus.UNAUTHORIZED, "未登录或会话已过期");
+        return ctx;
+    }
+
+    private BigDecimal money(BigDecimal value) { return value.setScale(2, RoundingMode.HALF_UP); }
+    private String formatMoney(BigDecimal value) { return value == null ? "0" : value.stripTrailingZeros().toPlainString(); }
+    private String decimal(BigDecimal value) { return value.stripTrailingZeros().toPlainString(); }
+    private String blank(String value) { return value == null || value.isBlank() ? null : value.trim(); }
+
+    private String json(Object value) {
+        try { return objectMapper.writeValueAsString(value); }
+        catch (Exception ex) { throw new IllegalStateException("账务响应序列化失败", ex); }
+    }
+
+    private <T> T read(String value, Class<T> type) {
+        try { return objectMapper.readValue(value, type); }
+        catch (Exception ex) { throw new IllegalStateException("账务幂等响应反序列化失败", ex); }
+    }
+
+    private String hash(String value) {
+        try {
+            return java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception ex) { throw new IllegalStateException(ex); }
+    }
+
+    private BusinessException bad(String code, String message) { return new BusinessException(code, HttpStatus.BAD_REQUEST, message); }
+    private BusinessException conflict(String code, String message) { return new BusinessException(code, HttpStatus.CONFLICT, message); }
+    private BusinessException notFound(String message) { return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, message); }
+    private BusinessException forbidden(String message) { return new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN, message); }
+
+    private record OptionalStandard(ChargeStandardRow value) { }
+}

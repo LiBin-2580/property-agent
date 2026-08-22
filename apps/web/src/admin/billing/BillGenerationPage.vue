@@ -1,0 +1,55 @@
+<script setup lang="ts">
+import { reactive, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import { generateBills, previewBills, type BillPreviewResponse } from '@property-agent/api-client'
+import { errorMessage } from '@/shared/api/errors'
+
+const form = reactive({ feeType: 'PROPERTY_FEE', periodStart: '', periodEnd: '' })
+const preview = ref<BillPreviewResponse | null>(null)
+const loading = ref(false)
+const generating = ref(false)
+
+async function createPreview() {
+  if (!form.periodStart || !form.periodEnd) { ElMessage.warning('请选择计费期间'); return }
+  loading.value = true
+  try {
+    const { data } = await previewBills({ body: {
+      feeType: form.feeType as 'PROPERTY_FEE' | 'PARKING_FEE', periodStart: form.periodStart, periodEnd: form.periodEnd,
+    } })
+    preview.value = data || null
+  } catch (err) { ElMessage.error(errorMessage(err, '生成预览失败')) }
+  finally { loading.value = false }
+}
+
+async function confirmGenerate() {
+  if (!preview.value || preview.value.errorCount > 0) return
+  generating.value = true
+  try {
+    const { data } = await generateBills({ body: { previewId: preview.value.previewId }, headers: { 'Idempotency-Key': globalThis.crypto.randomUUID() } })
+    ElMessage.success(`已确认生成 ${data?.length || 0} 张账单`)
+    preview.value = null
+  } catch (err) { ElMessage.error(errorMessage(err, '确认生成失败，请重新预览')) }
+  finally { generating.value = false }
+}
+</script>
+
+<template>
+  <section class="generation-page">
+    <header><h2>账单生成</h2><p>预览不形成正式应收，确认后才生成账单。</p></header>
+    <el-card>
+      <el-form :inline="true">
+        <el-form-item label="费用类型"><el-select v-model="form.feeType"><el-option label="物业费" value="PROPERTY_FEE" /><el-option label="停车费" value="PARKING_FEE" /></el-select></el-form-item>
+        <el-form-item label="开始日期"><el-date-picker v-model="form.periodStart" value-format="YYYY-MM-DD" /></el-form-item><el-form-item label="结束日期"><el-date-picker v-model="form.periodEnd" value-format="YYYY-MM-DD" /></el-form-item>
+        <el-form-item><el-button type="primary" :loading="loading" @click="createPreview">生成预览</el-button></el-form-item>
+      </el-form>
+    </el-card>
+    <template v-if="preview">
+      <div class="summary"><el-card><b>{{ preview.summary?.unitCount || 0 }}</b><span>房屋</span></el-card><el-card><b>{{ preview.summary?.totalAmount || '0' }}</b><span>总金额</span></el-card><el-card><b>{{ preview.errorCount }}</b><span>异常项</span></el-card></div>
+      <el-alert v-if="preview.errorCount" title="存在异常房屋，修正后请重新预览；异常项不会形成草稿账单。" type="warning" :closable="false" />
+      <el-table :data="preview.items" border><el-table-column prop="unitName" label="房屋" /><el-table-column prop="basis" label="计算依据" min-width="240" /><el-table-column prop="amount" label="金额" /><el-table-column label="结果"><template #default="{row}"><el-tag :type="row.ok?'success':'danger'">{{ row.ok?'可生成':row.errorCode }}</el-tag></template></el-table-column><el-table-column prop="errorMessage" label="异常说明" min-width="220" /></el-table>
+      <el-button type="primary" :disabled="preview.errorCount>0" :loading="generating" @click="confirmGenerate">确认生成正式账单</el-button>
+    </template>
+  </section>
+</template>
+<style scoped>.generation-page{display:grid;gap:var(--spacing-md)}header h2{margin:0}header p{color:var(--color-text-secondary)}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--spacing-sm)}.summary :deep(.el-card__body){display:flex;justify-content:space-between}.summary b{font-size:var(--font-size-xl)}</style>
+
