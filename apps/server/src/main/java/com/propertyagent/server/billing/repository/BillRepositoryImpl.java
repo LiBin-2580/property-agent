@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.propertyagent.server.billing.domain.Bill;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -29,5 +30,13 @@ public class BillRepositoryImpl implements BillRepository {
                         .eq(Bill::getId, billId)
                         .last("LIMIT 1"))
                 .stream().findFirst();
+    }
+
+    @Override
+    public List<Bill> findByUnitId(UUID tenantId, UUID unitId) {
+        return billMapper.selectList(new LambdaQueryWrapper<Bill>()
+                .eq(Bill::getTenantId, tenantId)
+                .eq(Bill::getUnitId, unitId)
+                .orderByDesc(Bill::getCreatedAt));
     }
 }

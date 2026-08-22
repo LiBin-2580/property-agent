@@ -43,6 +43,13 @@ public class AgentRunRepositoryImpl implements AgentRunRepository {
     }
 
     @Override
+    public List<AgentRun> selectByAgentRunId(UUID agentRunId) {
+        LambdaQueryWrapper<AgentRun> wrapper = new LambdaQueryWrapper<AgentRun>()
+                .eq(AgentRun::getAgentRunId, agentRunId);
+        return agentRunMapper.selectList(wrapper);
+    }
+
+    @Override
     public Optional<AgentRun> findByRegistrationKey(UUID tenantId, String agentType, String registrationKey) {
         LambdaQueryWrapper<AgentRun> wrapper = new LambdaQueryWrapper<AgentRun>()
                 .eq(AgentRun::getTenantId, tenantId)

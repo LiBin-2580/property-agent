@@ -1,0 +1,47 @@
+package com.propertyagent.server.customerservice.application;
+
+import com.propertyagent.server.customerservice.api.ConversationContextQueryService;
+import com.propertyagent.server.customerservice.domain.Conversation;
+import com.propertyagent.server.customerservice.repository.ConversationRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * 对话上下文只读查询服务实现。
+ *
+ * <p>查询 conversation 表（id/status/controlState）+ 业主基本信息（脱敏）。
+ * 事务边界：只读查询，@Transactional(readOnly = true)；跨模块查询采用最终一致性。</p>
+ */
+@Service
+@Transactional(readOnly = true)
+public class ConversationContextQueryServiceImpl implements ConversationContextQueryService {
+
+    private final ConversationRepository conversationRepository;
+
+    public ConversationContextQueryServiceImpl(ConversationRepository conversationRepository) {
+        this.conversationRepository = conversationRepository;
+    }
+
+    @Override
+    public ConversationContext getContext(UUID tenantId, UUID conversationId) {
+        // selectList 纪律
+        List<Conversation> conversations = conversationRepository.findByConversationId(tenantId, conversationId);
+        if (conversations.isEmpty()) {
+            return null;
+        }
+
+        Conversation conversation = conversations.get(0);
+
+        return new ConversationContext(
+                conversation.getId(),
+                conversation.getStatus(),
+                conversation.getControlState(),
+                conversation.getOwnerAccountId(),
+                null, // ownerName 需要跨模块查询 identity.api（M4 阶段暂不实现）
+                conversation.getUnitId()
+        );
+    }
+}

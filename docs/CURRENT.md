@@ -103,13 +103,13 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 
 ## 进行中
 
-- P006-M4-2（Tool API 与 L1/L2/L3 门禁管线）：待执行，分支 `feat/m4-2-tool-api-and-gate` 已创建。
+- P006-M4-2（Tool API 与 L1/L2/L3 门禁管线）：已完成（2026-08-22），验证通过（33 个测试全绿 + Modulith 验证）。
 
 ## 下一步
 
-1. P006-M4-1a/1b 已完成（2026-08-22），PR #28 已合入 main；下一步 P006-M4-2（Tool API 与 L1/L2/L3 门禁管线），分支 `feat/m4-2-tool-api-and-gate` 已创建。
+1. P006-M4-2 已完成（2026-08-22）；下一步 P006-M4-3（AgentControl 与暂停/接管门禁收口）。
 2. M4/M5/M6 并行窗口：李彬负责 M4（P006）与 M5（P007），曾旭辉负责 M6（P005）；P006 状态已转 Active v1.0.0（三决策已确认），P005/P007 待确认。
-3. 测试基线：Java 119 测试、前端 4 项、TEST-CON-001/002/003/004、Python 23、Modulith 16 模块。
+3. 测试基线：Java 152 测试（+33）、前端 4 项、TEST-CON-001/002/003/004、Python 23、Modulith 16 模块。
 
 ## 当前阻塞
 

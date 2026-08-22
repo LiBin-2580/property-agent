@@ -38,6 +38,13 @@ public class ConversationRepositoryImpl implements ConversationRepository {
     }
 
     @Override
+    public List<Conversation> findByConversationId(UUID tenantId, UUID conversationId) {
+        return conversationMapper.selectList(new LambdaQueryWrapper<Conversation>()
+                .eq(Conversation::getTenantId, tenantId)
+                .eq(Conversation::getId, conversationId));
+    }
+
+    @Override
     public void insert(Conversation conversation) {
         conversationMapper.insert(conversation);
     }

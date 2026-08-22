@@ -77,4 +77,21 @@ public class KnowledgeArticleRepositoryImpl implements KnowledgeArticleRepositor
                 .eq(KnowledgeArticle::getStatus, "PUBLISHED")
                 .orderByDesc(KnowledgeArticle::getUpdatedAt));
     }
+
+    @Override
+    public List<KnowledgeArticle> searchPublished(UUID tenantId, String keyword, int limit) {
+        // 转义 LIKE 通配符（% 和 _）
+        String escaped = keyword.replace("%", "\\%").replace("_", "\\_");
+        String pattern = "%" + escaped + "%";
+
+        return articleMapper.selectList(new LambdaQueryWrapper<KnowledgeArticle>()
+                .eq(KnowledgeArticle::getTenantId, tenantId)
+                .eq(KnowledgeArticle::getStatus, "PUBLISHED")
+                .and(w -> w
+                        .like(KnowledgeArticle::getTitle, pattern)
+                        .or()
+                        .like(KnowledgeArticle::getContent, pattern))
+                .orderByDesc(KnowledgeArticle::getUpdatedAt)
+                .last("LIMIT " + Math.min(limit, 10)));
+    }
 }

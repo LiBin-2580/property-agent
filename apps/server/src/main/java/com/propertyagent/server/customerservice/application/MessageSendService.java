@@ -125,13 +125,14 @@ public class MessageSendService {
     /**
      * 统一方法：登记条件满足时置 PROCESSING + 发布 MessageSentEvent（事件发布点唯一化）。
      *
-     * <p>登记条件：channel != OWNER_WEB 且 control_state != HUMAN_TAKEOVER；
+     * <p>登记条件：channel != OWNER_WEB 且 senderType != AGENT 且 control_state != HUMAN_TAKEOVER；
      * PAUSED 检查留 TODO 至 M4-3（P006 假设 4 分阶段口径）。</p>
      */
     public void publishMessageSentAndSetProcessing(TenantContext ctx, Conversation conversation,
                                                    Message message, String channel) {
-        // 登记条件判断
+        // 登记条件判断（P006-M4-2 假设 3：Agent 消息不触发新 Run，防死循环）
         boolean shouldRegister = !"OWNER_WEB".equals(channel)
+                && !"AGENT".equals(message.getSenderType())
                 && !Conversation.CONTROL_HUMAN_TAKEOVER.equals(conversation.getControlState());
 
         // TODO: M4-3 AgentControl 接线后补 PAUSED 检查（P006 假设 4）

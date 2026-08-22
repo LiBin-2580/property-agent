@@ -14,6 +14,15 @@ public interface ConversationRepository {
 
     Optional<Conversation> findById(UUID tenantId, UUID conversationId);
 
+    /**
+     * 按 conversationId 查询（selectList 纪律，P006-M4-2 ConversationContextQueryService 用）。
+     *
+     * @param tenantId       租户 ID
+     * @param conversationId 对话 ID
+     * @return Conversation 列表（0 或 1 条）
+     */
+    List<Conversation> findByConversationId(UUID tenantId, UUID conversationId);
+
     void insert(Conversation conversation);
 
     /** 乐观锁更新（version 匹配失败返回 0，调用方抛 VERSION_CONFLICT）。 */

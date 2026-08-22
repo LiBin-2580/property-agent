@@ -253,7 +253,10 @@ api-client 已按契约 v1.0.2 生成且含 M4 全部 8 个操作类型（M2-5 �
   - 验证：V12_1 RLS 修正 + ServiceAuthSigner 固定向量测试 + RuntimeClient 三方法 + Dispatcher 双阶段 + ConversationProcessingStateUpdater 回写 + AgentBridgeIntegrationTest 6 用例全绿 + MigrationTest 13 迁移 + InternalServiceAuthTest 12 用例 + ModulithStructureTest 通过 + npm run verify 全绿
   - 任务 spec：`tasks/P006-M4-1b-dispatcher-and-runtime-client.md`
   - 验证证据：`evidence/P006-M4-1b-evidence.md`
-- [ ] P006-M4-2：Tool API 与 L1/L2/L3 门禁管线（4 工具端点 + 门禁组件 + TEST-AGT-001）。
+- [x] P006-M4-2：Tool API 与 L1/L2/L3 门禁管线（4 工具端点 + 门禁组件 + TEST-AGT-001）。
+  - 验证：ReusableBodyRequestWrapper + HmacServiceAuthFilter body 改造 + SecurityConfig 白名单 + 门禁管线组件（ToolContext/AgentRunContextResolver/ToolWhitelist/ControlGate/IdempotentCommand/ToolAuditLogger/ToolPipeline）+ 只读工具端点（ConversationContextQueryService/KnowledgeSearchService/BillSummaryQueryService）+ 写工具端点（MessageSendService 排除 AGENT）+ AgentToolGateIntegrationTest 10 用例 + InternalServiceAuthTest 12 用例 + ModulithStructureTest 通过 + npm run verify 全绿
+  - 任务 spec：`tasks/P006-M4-2-tool-api-and-gate-pipeline.md`
+  - 验证证据：待提交
 - [ ] P006-M4-3：AgentControl 与暂停/接管门禁收口（Migration V13 + 检查服务 + WorkItem/FailedTask 最小服务 + AC-008 全链路）。
 - [ ] P006-M4-4a：Model Gateway 完整能力 + tool_client + Checkpoint + Runtime 端点（Python 基础设施）。
 - [ ] P006-M4-4b：客服 Agent Subgraph + Orchestrator 顶层图（Python 业务逻辑，依赖 4a）。

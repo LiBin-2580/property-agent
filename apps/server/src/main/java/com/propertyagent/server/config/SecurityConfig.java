@@ -31,6 +31,7 @@ public class SecurityConfig {
     private static final String[] ANONYMOUS_WHITELIST = {
             "/actuator/health",
             "/internal/healthz",
+            "/internal/agent-tools/**",  // P006-M4-2：认证由 HmacServiceAuthFilter 强制执行（与 /internal/healthz 同模式）
             "/api/v1/auth/internal/login",
             "/api/v1/auth/owner/login"
     };
@@ -38,6 +39,7 @@ public class SecurityConfig {
     private static final String[] CSRF_IGNORE = {
             "/actuator/health",
             "/internal/healthz",
+            "/internal/agent-tools/**",  // P006-M4-2：内部端点无需 CSRF
             "/api/v1/auth/internal/login",
             "/api/v1/auth/owner/login"
     };
