@@ -243,6 +243,7 @@ api-client 已按契约 v1.0.2 生成且含 M6 全部 16 个操作类型（M2-5 
 - [x] 2026-08-22 P005-M6-7：Migration、Modulith、契约、前后端与全量回归收口完成。
 - [x] 2026-08-22 P005-M6-8：本地真实 HTTP 验收、证据与文档传播完成。
 - [ ] P005-M6-8 剩余：项目负责人 Review；通过后转 Archived 并移动到 `docs/plans/completed/`。
+- [x] 2026-08-22 PR #30 Review 修复：完成幂等过期接管、adjustment 批量有序加锁、批量序列、强类型 DTO、统计日期参数化与前端整数分金额校验；累计冲销与 409 刷新提示补边界测试；`npm run verify` 全绿，待项目负责人复审。
 
 ## 12. 发现与意外
 
@@ -251,6 +252,10 @@ api-client 已按契约 v1.0.2 生成且含 M6 全部 16 个操作类型（M2-5 
 3. 既有 MigrationTest 固定断言 13 个迁移且回滚 V11 时直接 DROP bill；升级为 15 个迁移，并在回滚演练前按依赖顺序移除 V17 表。
 4. Windows 系统代理会把 Python 回环 mock HTTP 请求转为 502；验证环境设置 `NO_PROXY=127.0.0.1,localhost` 后 23/23 通过，未修改运行时代码。
 5. Redocly 在一次验证退出阶段触发 libuv `UV_HANDLE_CLOSING`，单独重试契约仍有效且 exit 0，属于工具偶发退出问题。
+6. 两份 Review 中“多次冲销会因未减历史 adjustment 使 paid_amount 为负”和“未限制累计冲销超过原 Payment”不成立：`bill.paid_amount` 每次调整后已持久化为净额，且 available 按 allocation 减历史 adjustment 计算；新增“先冲销 80、再冲销 30”集成测试证明第二次返回 400、余额保持 20。
+7. 幂等记录已有 `expires_at`，但冲突分支原先不会接管过期 RUNNING；改为单条 `INSERT ... ON CONFLICT ... DO UPDATE ... WHERE expires_at <= now` 原子接管并补恢复测试。
+8. adjustment 原先循环内逐账单加锁，已改为循环外提取去重 billId 后按 Repository 的 `ORDER BY id FOR UPDATE` 一次性加锁；预览确认路径也统一按 id 排序。
+9. 前端金额风险不需要新增 decimal.js/big.js：在 `numeric(12,2)` 范围内转为安全整数分即可精确求和、比较并规范化 API 提交字符串。
 
 ## 13. 决策日志
 
@@ -269,7 +274,7 @@ api-client 已按契约 v1.0.2 生成且含 M6 全部 16 个操作类型（M2-5 
 
 ## 14. 结果与复盘
 
-M6 实现与自验已完成：V16/V17、收费标准、预览/确认、缴费分配、冲销/更正、取消、欠费与双口径统计、业主字段裁剪、四个页面和导航全部交付。自动验证为前端 16 测试、Java 111 测试、Python 23 测试全绿；本地库增量迁移到 V17，四个页面和登录后 API 均 200。验收证据见 `evidence/P005-M6-8-evidence.md`。M5 approval 与 M7 collection 的跨里程碑接线按既定范围顺延。当前等待项目负责人 Review，未提前归档。
+M6 实现、自验与 PR #30 Review 修复已完成：V16/V17、收费标准、预览/确认、缴费分配、冲销/更正、取消、欠费与双口径统计、业主字段裁剪、四个页面和导航全部交付；Review 成立项均已修复，不成立项由累计冲销边界测试证明。自动验证为前端 20 测试、Java 113 测试、Python 23 测试全绿；本地库增量迁移到 V17，四个页面和登录后 API 均 200。验收证据见 `evidence/P005-M6-8-evidence.md`，修复结论见本计划 §11/§12/§15。M5 approval 与 M7 collection 的跨里程碑接线按既定范围顺延。当前等待项目负责人复审，未提前归档。
 
 ## 15. 修订记录
 
@@ -279,3 +284,4 @@ M6 实现与自验已完成：V16/V17、收费标准、预览/确认、缴费分
 - 2026-08-21：**M6 负责人变更登记（项目负责人确认 2026-08-21）：M6 由曾旭辉独立开发（原记载李彬）；M4/M5 由李彬独立开发（P006 决策 1/P007 决策 1 已确认）**；本文件 owner 同步为曾旭辉；Delivery Plan §2.5/§6.2/M6 节负责人同步随 ExecPlan 批准时执行（决策 1）。
 - 2026-08-22：项目负责人确认 P005 全部待确认决策与假设；编码就绪复核 Ready，计划转为 Active v1.0.0，并确认在 `feature/m6-billing-and-payments` 分支持续实施至 M6 完成。
 - 2026-08-22：M6-1~M6-8 实现与自验完成，计划升级 v1.1.0、状态转 Review；按项目负责人“稍后 Review”要求保留在 active，Review 通过后再归档。
+- 2026-08-22：完成 PR #30 两份 Code Review 的逐项裁定与修复：过期幂等接管、批量有序加锁/序列申请、统计日期参数化、场景化强类型 DTO、前端整数分金额校验与 409 提示测试；累计冲销边界用例锁定争议结论；`npm run verify` 全绿（Java 113、前端 20、Python 23），进入复审。

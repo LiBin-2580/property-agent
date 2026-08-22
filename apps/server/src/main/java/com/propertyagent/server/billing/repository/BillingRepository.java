@@ -157,13 +157,16 @@ public class BillingRepository {
 
     public List<Bill> findBillsByPreviewForUpdate(UUID tenantId, UUID previewId) {
         return jdbc.query("""
-                SELECT * FROM bill WHERE tenant_id=? AND preview_id=? ORDER BY unit_id FOR UPDATE
+                SELECT * FROM bill WHERE tenant_id=? AND preview_id=? ORDER BY id FOR UPDATE
                 """, BillingRepository::mapBill, tenantId, previewId);
     }
 
-    public long nextBillSequence() {
-        Long value = jdbc.queryForObject("SELECT nextval('bill_no_seq')", Long.class);
-        return value == null ? 0 : value;
+    public List<Long> nextBillSequences(int count) {
+        if (count <= 0) {
+            return List.of();
+        }
+        return jdbc.query("SELECT nextval('bill_no_seq') AS value FROM generate_series(1, ?)",
+                (rs, rowNum) -> rs.getLong("value"), count);
     }
 
     public int confirmDraftBill(UUID tenantId, UUID billId, String no, Instant confirmedAt) {
@@ -371,16 +374,17 @@ public class BillingRepository {
         return value == null ? 0 : value;
     }
 
-    public StatsRow stats(UUID tenantId, LocalDate start, LocalDate end) {
+    public StatsRow stats(UUID tenantId, LocalDate start, LocalDate end, LocalDate today) {
         return jdbc.queryForObject("""
                 SELECT
-                  COALESCE(sum(amount) FILTER (WHERE status IN ('CONFIRMED_UNPAID','PARTIALLY_PAID','PAID') AND due_date<=CURRENT_DATE),0) confirmed,
-                  COALESCE(sum(paid_amount) FILTER (WHERE status IN ('CONFIRMED_UNPAID','PARTIALLY_PAID','PAID') AND due_date<=CURRENT_DATE),0) collected,
+                  COALESCE(sum(amount) FILTER (WHERE status IN ('CONFIRMED_UNPAID','PARTIALLY_PAID','PAID') AND due_date<=?),0) confirmed,
+                  COALESCE(sum(paid_amount) FILTER (WHERE status IN ('CONFIRMED_UNPAID','PARTIALLY_PAID','PAID') AND due_date<=?),0) collected,
                   COALESCE(sum(amount) FILTER (WHERE status='CANCELLED'),0) cancelled,
-                  COALESCE(sum(amount) FILTER (WHERE status IN ('CONFIRMED_UNPAID','PARTIALLY_PAID','PAID') AND due_date>CURRENT_DATE),0) not_due
+                  COALESCE(sum(amount) FILTER (WHERE status IN ('CONFIRMED_UNPAID','PARTIALLY_PAID','PAID') AND due_date>?),0) not_due
                 FROM bill WHERE tenant_id=? AND period_end>=? AND period_start<=?
                 """, (rs, n) -> new StatsRow(rs.getBigDecimal("confirmed"), rs.getBigDecimal("collected"),
-                        rs.getBigDecimal("cancelled"), rs.getBigDecimal("not_due")), tenantId, start, end);
+                        rs.getBigDecimal("cancelled"), rs.getBigDecimal("not_due")),
+                today, today, today, tenantId, start, end);
     }
 
     public BigDecimal cashReceived(UUID tenantId, LocalDate start, LocalDate end) {
@@ -395,7 +399,13 @@ public class BillingRepository {
         return jdbc.update("""
                 INSERT INTO idempotency_record(tenant_id,key,request_hash,status,created_at,expires_at)
                 VALUES (?, ?, ?, 'RUNNING', ?, ?)
-                ON CONFLICT (tenant_id,key) DO NOTHING
+                ON CONFLICT (tenant_id,key) DO UPDATE
+                   SET request_hash=EXCLUDED.request_hash,
+                       response=NULL,
+                       status='RUNNING',
+                       created_at=EXCLUDED.created_at,
+                       expires_at=EXCLUDED.expires_at
+                 WHERE idempotency_record.expires_at <= EXCLUDED.created_at
                 """, tenantId, key, requestHash, timestamp(now), timestamp(now.plusSeconds(86400))) == 1;
     }
 

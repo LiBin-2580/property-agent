@@ -213,6 +213,53 @@ class BillingIntegrationTest {
     }
 
     @Test
+    void expiredRunningIdempotencyRecordCanBeClaimedAgain() throws Exception {
+        UUID billId = insertConfirmedBill("BILL-TEST-EXPIRED", "2026-01-01", "2026-01-31");
+        seed.update("INSERT INTO idempotency_record(tenant_id,key,request_hash,status,created_at,expires_at)"
+                        + " VALUES(?, 'registerPayment:expired-key', 'stale', 'RUNNING', NOW()-INTERVAL '2 days', NOW()-INTERVAL '1 day')",
+                TENANT);
+        Auth finance = loginInternal("finance");
+
+        mockMvc.perform(post("/api/v1/payments").with(auth(finance))
+                        .header("Idempotency-Key", "expired-key").contentType(MediaType.APPLICATION_JSON)
+                        .content(paymentJson(billId.toString(), "50")))
+                .andExpect(status().isCreated());
+
+        assertEquals("COMPLETED", seed.queryForObject(
+                "SELECT status FROM idempotency_record WHERE tenant_id=? AND key='registerPayment:expired-key'",
+                String.class, TENANT));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM payment", Integer.class));
+    }
+
+    @Test
+    void cumulativeAdjustmentCannotExceedOriginalPayment() throws Exception {
+        UUID billId = insertConfirmedBill("BILL-TEST-ADJUST-LIMIT", "2026-01-01", "2026-01-31");
+        Auth finance = loginInternal("finance");
+        JsonNode payment = json(mockMvc.perform(post("/api/v1/payments").with(auth(finance))
+                        .header("Idempotency-Key", "adjust-limit-payment")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(paymentJson(billId.toString(), "100")))
+                .andExpect(status().isCreated()).andReturn());
+        String paymentId = payment.get("id").asText();
+
+        mockMvc.perform(post("/api/v1/payments/" + paymentId + "/adjustments")
+                        .with(auth(finance)).header("Idempotency-Key", "adjust-limit-80")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"REVERSAL\",\"amount\":80,\"reason\":\"首次冲销\"}"))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(post("/api/v1/payments/" + paymentId + "/adjustments")
+                        .with(auth(finance)).header("Idempotency-Key", "adjust-limit-30")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"REVERSAL\",\"amount\":30,\"reason\":\"累计超额\"}"))
+                .andExpect(status().isBadRequest());
+
+        assertEquals(20, seed.queryForObject("SELECT paid_amount::int FROM bill WHERE id=?", Integer.class, billId));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM payment_adjustment WHERE payment_id=?", Integer.class,
+                UUID.fromString(paymentId)));
+    }
+
+    @Test
     void unpaidBillCanBeCancelledAndIsExcludedFromCollectionRate() throws Exception {
         UUID billId = insertConfirmedBill("BILL-TEST-000002", "2026-01-01", "2026-01-31");
         Auth finance = loginInternal("finance");

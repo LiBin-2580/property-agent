@@ -103,14 +103,14 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 
 ## 进行中
 
-- P005-M6（账单与缴费）：M6-1~M6-8 实现与自验完成，统一验证全绿，本地演示数据就绪；状态 Review，等待项目负责人复核后归档。证据 `evidence/P005-M6-8-evidence.md`。
+- P005-M6（账单与缴费）：M6-1~M6-8 实现与自验完成；PR #30 两份 Review 已逐项核验，成立项已修复、不成立项已用边界测试锁定，完整 `npm run verify` 全绿，等待项目负责人复审。证据 `evidence/P005-M6-8-evidence.md`，修复结论见 P005 §11/§12/§15。
 - P006-M4-2（Tool API 与 L1/L2/L3 门禁管线）：待执行，分支 `feat/m4-2-tool-api-and-gate` 已创建。
 
 ## 下一步
 
 1. P006-M4-1a/1b 已完成（2026-08-22），PR #28 已合入 main；下一步 P006-M4-2（Tool API 与 L1/L2/L3 门禁管线），分支 `feat/m4-2-tool-api-and-gate` 已创建。
 2. Review P005-M6；通过后归档。后续 M7 接入 collection 模块，并完成 cancelBill 的催缴终止联动；M5 approval 合入后补取消账单的待审批失效接线。
-3. 当前测试基线：Java 111 测试、前端 16 项、TEST-CON-001/002/003/004/005、Python 23、Modulith 16 模块。
+3. 当前测试基线：Java 113 测试、前端 20 项、TEST-CON-001/002/003/004/005、Python 23、Modulith 16 模块。
 
 ## 当前阻塞
 

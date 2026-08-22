@@ -21,7 +21,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 /** M6 billing 与 owner-billing 契约适配。 */
@@ -91,7 +90,7 @@ public class BillingController {
     }
 
     @GetMapping("/bills/{billId}")
-    public Map<String, Object> getBill(@PathVariable UUID billId) {
+    public BillingDtos.BillDetailResponse getBill(@PathVariable UUID billId) {
         return service.getBill(billId);
     }
 
@@ -152,8 +151,7 @@ public class BillingController {
     }
 
     @GetMapping("/owner/bills/{billId}")
-    public Map<String, Object> getOwnerBill(@PathVariable UUID billId) {
+    public BillingDtos.OwnerBillDetailResponse getOwnerBill(@PathVariable UUID billId) {
         return service.getOwnerBill(billId);
     }
 }
-

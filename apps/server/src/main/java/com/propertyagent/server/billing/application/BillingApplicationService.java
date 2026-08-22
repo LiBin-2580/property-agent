@@ -34,7 +34,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -205,10 +204,12 @@ public class BillingApplicationService {
         if (drafts.isEmpty()) {
             throw conflict("BILL_GENERATION_CONFLICT", "预览没有可确认账单");
         }
+        List<Long> sequences = repository.nextBillSequences(drafts.size());
         try {
-            for (Bill bill : drafts) {
+            for (int index = 0; index < drafts.size(); index++) {
+                Bill bill = drafts.get(index);
                 String no = "BILL-" + now.atZone(ZoneOffset.UTC).toLocalDate().format(DateTimeFormatter.BASIC_ISO_DATE)
-                        + "-" + String.format("%06d", repository.nextBillSequence());
+                        + "-" + String.format("%06d", sequences.get(index));
                 if (repository.confirmDraftBill(ctx.tenantId(), bill.getId(), no, now) != 1) {
                     throw conflict("BILL_GENERATION_CONFLICT", "账单状态已变化");
                 }
@@ -241,19 +242,22 @@ public class BillingApplicationService {
     }
 
     @Transactional(readOnly = true)
-    public Map<String, Object> getBill(UUID billId) {
+    public BillingDtos.BillDetailResponse getBill(UUID billId) {
         TenantContext ctx = context();
         repository.activateContext(ctx);
         Bill bill = bill(ctx, billId);
         UnitBillingBrief unit = unitMap(ctx, List.of(bill.getUnitId())).get(bill.getUnitId());
-        Map<String, Object> body = billMap(billResponse(bill, unit));
+        BillingDtos.BillResponse response = billResponse(bill, unit);
         List<PaymentRow> payments = repository.listPaymentsByBill(ctx.tenantId(), billId);
-        body.put("payments", payments.stream().map(payment -> paymentSummary(ctx, payment)).toList());
-        body.put("adjustments", repository.listAdjustmentsByBill(ctx.tenantId(), billId)
-                .stream().map(this::adjustmentSummary).toList());
-        body.put("collectionTaskId", null);
-        body.put("disputeId", null);
-        return body;
+        return new BillingDtos.BillDetailResponse(
+                response.id(), response.no(), response.unitId(), response.unitName(), response.ownerName(),
+                response.feeType(), response.periodStart(), response.periodEnd(), response.basis(),
+                response.amount(), response.paidAmount(), response.unpaidAmount(), response.dueDate(),
+                response.status(), response.confirmedAt(), response.cancelledAt(), response.version(),
+                payments.stream().map(payment -> paymentSummary(ctx, payment)).toList(),
+                repository.listAdjustmentsByBill(ctx.tenantId(), billId)
+                        .stream().map(this::adjustmentSummary).toList(),
+                null, null);
     }
 
     @Transactional
@@ -337,6 +341,13 @@ public class BillingApplicationService {
         PaymentRow payment = repository.findPayment(ctx.tenantId(), paymentId)
                 .orElseThrow(() -> notFound("缴费记录不存在"));
         List<AllocationRow> allocations = repository.listAllocations(ctx.tenantId(), paymentId);
+        List<UUID> billIds = allocations.stream().map(AllocationRow::billId).distinct().toList();
+        List<Bill> lockedBills = repository.findBillsForUpdate(ctx.tenantId(), billIds);
+        if (lockedBills.size() != billIds.size()) {
+            throw notFound("账单不存在");
+        }
+        Map<UUID, Bill> lockedById = lockedBills.stream()
+                .collect(Collectors.toMap(Bill::getId, Function.identity()));
         BigDecimal remaining = money(request.amount());
         BigDecimal available = allocations.stream()
                 .map(row -> row.amount().subtract(repository.adjustedAmount(ctx.tenantId(), paymentId, row.billId())))
@@ -353,8 +364,7 @@ public class BillingApplicationService {
                     .subtract(repository.adjustedAmount(ctx.tenantId(), paymentId, allocation.billId()));
             BigDecimal chunk = remaining.min(rowAvailable);
             if (chunk.signum() <= 0) continue;
-            Bill target = repository.findBillsForUpdate(ctx.tenantId(), List.of(allocation.billId()))
-                    .stream().findFirst().orElseThrow(() -> notFound("账单不存在"));
+            Bill target = lockedById.get(allocation.billId());
             if (target.getPaidAmount().compareTo(chunk) < 0) {
                 throw bad("ADJUSTMENT_EXCEEDS_PAID", "调整后账单实缴金额不得为负");
             }
@@ -367,7 +377,13 @@ public class BillingApplicationService {
             BigDecimal unpaid = target.getAmount().subtract(paid);
             repository.updateBillAmounts(ctx.tenantId(), target.getId(), paid, unpaid,
                     paid.signum() == 0 ? Bill.STATUS_CONFIRMED_UNPAID : Bill.STATUS_PARTIALLY_PAID, now);
+            target.setPaidAmount(paid);
+            target.setUnpaidAmount(unpaid);
+            target.setStatus(paid.signum() == 0 ? Bill.STATUS_CONFIRMED_UNPAID : Bill.STATUS_PARTIALLY_PAID);
             remaining = remaining.subtract(chunk);
+        }
+        if (remaining.signum() != 0) {
+            throw bad("ADJUSTMENT_EXCEEDS_PAID", "冲销或更正金额超过可调整实缴金额");
         }
         BillingDtos.PaymentAdjustmentResponse response = new BillingDtos.PaymentAdjustmentResponse(
                 responseId, paymentId, request.type(), formatMoney(request.amount()), request.reason().trim(), now);
@@ -428,7 +444,7 @@ public class BillingApplicationService {
         TenantContext ctx = context();
         repository.activateContext(ctx);
         if (end.isBefore(start)) throw bad("INVALID_PERIOD", "统计结束日期不得早于开始日期");
-        var stats = repository.stats(ctx.tenantId(), start, end);
+        var stats = repository.stats(ctx.tenantId(), start, end, LocalDate.now());
         BigDecimal rate = stats.confirmed().signum() == 0 ? BigDecimal.ZERO
                 : stats.collected().multiply(new BigDecimal("100"))
                 .divide(stats.confirmed(), 2, RoundingMode.HALF_UP).stripTrailingZeros();
@@ -451,26 +467,31 @@ public class BillingApplicationService {
     }
 
     @Transactional(readOnly = true)
-    public Map<String, Object> getOwnerBill(UUID billId) {
+    public BillingDtos.OwnerBillDetailResponse getOwnerBill(UUID billId) {
         TenantContext ctx = context();
         repository.activateContext(ctx);
         Bill bill = repository.findBill(ctx.tenantId(), billId).orElseThrow(() -> forbidden("无权访问该账单"));
         OwnerUnitAccess access = propertyQueryService.listOwnerUnits(ctx.tenantId(), ctx.operatorId()).stream()
                 .filter(item -> item.unitId().equals(bill.getUnitId())).findFirst()
                 .orElseThrow(() -> forbidden("无权访问该账单"));
-        Map<String, Object> body = ownerBillMap(ownerBillResponse(bill));
-        body.put("basis", bill.getBasis());
+        BillingDtos.OwnerBillResponse response = ownerBillResponse(bill);
+        String paymentMethod = null;
+        String voucherReference = null;
+        List<String> adjustmentNotes = null;
         if (access.primaryPayer()) {
             List<PaymentRow> payments = repository.listPaymentsByBill(ctx.tenantId(), billId);
             PaymentRow latest = payments.stream().max(Comparator.comparing(PaymentRow::paidAt)).orElse(null);
             if (latest != null) {
-                body.put("paymentMethod", latest.method());
-                body.put("voucherReference", latest.reference());
+                paymentMethod = latest.method();
+                voucherReference = latest.reference();
             }
-            body.put("adjustmentNotes", repository.listAdjustmentsByBill(ctx.tenantId(), billId)
-                    .stream().map(AdjustmentRow::reason).toList());
+            adjustmentNotes = repository.listAdjustmentsByBill(ctx.tenantId(), billId)
+                    .stream().map(AdjustmentRow::reason).toList();
         }
-        return body;
+        return new BillingDtos.OwnerBillDetailResponse(
+                response.id(), response.feeType(), response.periodStart(), response.periodEnd(),
+                response.amount(), response.paidAmount(), response.unpaidAmount(), response.dueDate(),
+                response.status(), bill.getBasis(), paymentMethod, voucherReference, adjustmentNotes);
     }
 
     private BillingDtos.BillPreviewItem previewItem(TenantContext ctx, BillingDtos.BillPreviewRequest request,
@@ -555,28 +576,6 @@ public class BillingApplicationService {
                                                          List<BillingDtos.PaymentAllocationSummary> allocations) {
         return new BillingDtos.PaymentResponse(row.id(), formatMoney(row.amount()), row.paidAt(), row.method(),
                 row.reference(), row.note(), allocations, String.valueOf(row.version()));
-    }
-
-    private Map<String, Object> billMap(BillingDtos.BillResponse response) {
-        Map<String, Object> map = new LinkedHashMap<>();
-        map.put("id", response.id()); map.put("no", response.no()); map.put("unitId", response.unitId());
-        map.put("unitName", response.unitName()); map.put("ownerName", response.ownerName());
-        map.put("feeType", response.feeType()); map.put("periodStart", response.periodStart());
-        map.put("periodEnd", response.periodEnd()); map.put("basis", response.basis());
-        map.put("amount", response.amount()); map.put("paidAmount", response.paidAmount());
-        map.put("unpaidAmount", response.unpaidAmount()); map.put("dueDate", response.dueDate());
-        map.put("status", response.status()); map.put("confirmedAt", response.confirmedAt());
-        map.put("cancelledAt", response.cancelledAt()); map.put("version", response.version());
-        return map;
-    }
-
-    private Map<String, Object> ownerBillMap(BillingDtos.OwnerBillResponse response) {
-        Map<String, Object> map = new LinkedHashMap<>();
-        map.put("id", response.id()); map.put("feeType", response.feeType());
-        map.put("periodStart", response.periodStart()); map.put("periodEnd", response.periodEnd());
-        map.put("amount", response.amount()); map.put("paidAmount", response.paidAmount());
-        map.put("unpaidAmount", response.unpaidAmount()); map.put("dueDate", response.dueDate());
-        map.put("status", response.status()); return map;
     }
 
     private ChargeStandardRow standard(TenantContext ctx, UUID id) {

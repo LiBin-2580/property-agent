@@ -1,5 +1,6 @@
 package com.propertyagent.server.billing.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
@@ -111,8 +112,12 @@ public final class BillingDtos {
     }
 
     public record BillDetailResponse(
-            BillResponse bill, List<PaymentSummary> payments,
-            List<AdjustmentSummary> adjustments, UUID collectionTaskId, UUID disputeId) {
+            UUID id, String no, UUID unitId, String unitName, String ownerName,
+            String feeType, LocalDate periodStart, LocalDate periodEnd, String basis,
+            String amount, String paidAmount, String unpaidAmount, LocalDate dueDate,
+            String status, Instant confirmedAt, Instant cancelledAt, String version,
+            List<PaymentSummary> payments, List<AdjustmentSummary> adjustments,
+            UUID collectionTaskId, UUID disputeId) {
     }
 
     public record PaymentAdjustmentCreateRequest(
@@ -152,5 +157,12 @@ public final class BillingDtos {
 
     public record OwnerBillPage(long offset, long limit, long total, List<OwnerBillResponse> items) {
     }
-}
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record OwnerBillDetailResponse(
+            UUID id, String feeType, LocalDate periodStart, LocalDate periodEnd,
+            String amount, String paidAmount, String unpaidAmount, LocalDate dueDate,
+            String status, String basis, String paymentMethod, String voucherReference,
+            List<String> adjustmentNotes) {
+    }
+}
