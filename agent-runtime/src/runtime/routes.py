@@ -1,0 +1,112 @@
+"""Runtime 四个内部端点（步骤 5）。
+
+审查修订第 7 条：Pydantic 入参/出参，serviceAuth 依赖，
+路由层不创建客户端/数据库连接，全部通过 Depends/lifespan 注入。
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi.responses import JSONResponse
+
+from runtime.models import (
+    AgentRunCreateRequest,
+    AgentRunPage,
+    AgentRunResponse,
+    AgentRunResumeRequest,
+    AgentRunState,
+    ProblemDetails,
+)
+from runtime.service import RuntimeService, RuntimeServiceError
+
+router = APIRouter(prefix="/internal/runtime", tags=["runtime"])
+
+
+def _problem_response(exc: RuntimeServiceError) -> JSONResponse:
+    """将 RuntimeServiceError 转为 RFC 9457 Problem Details。"""
+    problem = ProblemDetails(
+        title=exc.code,
+        status=exc.status_code,
+        detail=exc.message,
+        code=exc.code,
+    )
+    return JSONResponse(
+        status_code=exc.status_code,
+        content=problem.model_dump(exclude_none=True),
+    )
+
+
+@router.post(
+    "/runs",
+    response_model=AgentRunResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="提交 Agent Run（Java → Runtime）",
+)
+async def submit_agent_run(
+    request: Request,
+    body: AgentRunCreateRequest,
+    svc: RuntimeService = Depends(),  
+) -> AgentRunResponse | JSONResponse:
+    """submitAgentRun：幂等 agent_run_id 去重返回同一 Run。"""
+    try:
+        agent_run_id_header = request.headers.get("X-Agent-Run-Id", "")
+        idempotency_key = request.headers.get("Idempotency-Key", "")
+        return await svc.submit(
+            body,
+            idempotency_key=idempotency_key,
+            agent_run_id_header=agent_run_id_header,
+        )
+    except RuntimeServiceError as exc:
+        return _problem_response(exc)
+
+
+@router.get(
+    "/runs",
+    response_model=AgentRunPage,
+    summary="Run 列表（Java → Runtime）",
+)
+async def list_agent_runs(
+    svc: RuntimeService = Depends(),  
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=20, ge=1, le=100),
+    status_filter: AgentRunState | None = Query(default=None, alias="status"),
+) -> AgentRunPage | JSONResponse:
+    """listAgentRuns：分页和 status 过滤。"""
+    try:
+        return await svc.list_runs(offset=offset, limit=limit, status_filter=status_filter)
+    except RuntimeServiceError as exc:
+        return _problem_response(exc)
+
+
+@router.get(
+    "/runs/{run_id}",
+    response_model=AgentRunResponse,
+    summary="Run 详情",
+)
+async def get_agent_run(
+    run_id: str,
+    svc: RuntimeService = Depends(),  
+) -> AgentRunResponse | JSONResponse:
+    """getAgentRun：存在返回 200，不存在 404。"""
+    try:
+        return await svc.get_run(run_id)
+    except RuntimeServiceError as exc:
+        return _problem_response(exc)
+
+
+@router.post(
+    "/runs/{run_id}/resume",
+    response_model=AgentRunResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="恢复暂停的 Run（Java → Runtime）",
+)
+async def resume_agent_run(
+    run_id: str,
+    body: AgentRunResumeRequest,
+    svc: RuntimeService = Depends(),  
+) -> AgentRunResponse | JSONResponse:
+    """resumeAgentRun：校验五项字段匹配后恢复。"""
+    try:
+        return await svc.resume(run_id, body)
+    except RuntimeServiceError as exc:
+        return _problem_response(exc)

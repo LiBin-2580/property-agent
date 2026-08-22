@@ -1,42 +1,113 @@
 """Agent Runtime FastAPI 应用入口。
 
 服务边界：Python LangGraph Agent Runtime（ADR-003）。
-本模块只组装应用与运维端点，业务能力按目录挂载（orchestrator/agents/model_gateway/tool_client/checkpoints）。
+本模块只组装应用与运维端点，业务能力按目录挂载。
+
+审查修订第 8 条：lifespan 管理共享 HTTP/Checkpoint 资源，退出时释放；
+路由通过依赖注入获取服务，不在路由内 new 客户端。
 """
 
 from __future__ import annotations
 
+import logging
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import Depends, FastAPI
 
+from checkpoints.config import CheckpointConfig
+from checkpoints.saver import CheckpointManager
+from model_gateway.client import ModelGatewayClient
+from runtime.routes import router as runtime_router
+from runtime.service import RuntimeService
 from service_auth.dependencies import require_service_auth
 from service_auth.verifier import ServiceAuthVerifier
+from tool_client.client import ToolClient
+from tool_client.registry import ToolRegistry
 
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.2.0"
 SERVICE_ID = "agent-runtime"
+
+logger = logging.getLogger("main")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """应用生命周期：创建/释放共享资源。
+
+    审查修订第 8 条：不在路由内手动 new 客户端。
+    """
+    # HTTP 客户端（复用连接池）
+    http_client = httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=5.0))
+
+    # Model Gateway
+    model_gateway = ModelGatewayClient(
+        client=http_client,
+        base_url=os.environ.get("MODEL_GATEWAY_BASE_URL", "http://localhost:8000"),
+        api_key=os.environ.get("MODEL_GATEWAY_API_KEY", "dev-placeholder"),
+        model=os.environ.get("MODEL_GATEWAY_MODEL", "mimo-v2.5"),
+    )
+
+    # Tool Client
+    tool_client = ToolClient(
+        http_client,
+        base_url=os.environ.get("JAVA_TOOL_API_BASE_URL", "http://localhost:8080"),
+        service_id=SERVICE_ID,
+        secret=os.environ.get("SERVICE_AUTH_KEY_ACTIVE", "dev-placeholder-key"),
+    )
+
+    # Checkpoint Manager
+    checkpoint_config = CheckpointConfig(
+        dsn=os.environ.get("AGENT_RUNTIME_DATABASE_URL", ""),
+        enabled=bool(os.environ.get("AGENT_RUNTIME_DATABASE_URL")),
+    )
+    checkpoint_manager = CheckpointManager(checkpoint_config)
+    if checkpoint_config.enabled:
+        try:
+            checkpoint_manager.setup()
+            logger.info("checkpoint_setup_success")
+        except Exception:
+            logger.warning("checkpoint_setup_failed", exc_info=True)
+
+    # Runtime Service
+    runtime_service = RuntimeService(checkpoint_manager)
+
+    # 存入 app.state 供路由 Depends 注入
+    app.state.model_gateway = model_gateway
+    app.state.tool_client = tool_client
+    app.state.tool_registry = ToolRegistry()
+    app.state.checkpoint_manager = checkpoint_manager
+    app.state.runtime_service = runtime_service
+
+    logger.info("lifespan_started version=%s", APP_VERSION)
+    yield
+
+    # 释放资源
+    await http_client.aclose()
+    checkpoint_manager.close()
+    logger.info("lifespan_stopped")
 
 
 def create_app(auth_verifier: ServiceAuthVerifier | None = None) -> FastAPI:
-    """创建 Agent Runtime 应用（工厂，便于测试注入与后续模块挂载）。
-
-    认证密钥从环境变量注入（SERVICE_AUTH_KEY_ACTIVE 必填、SERVICE_AUTH_KEY_PREVIOUS
-    可选），缺省时使用本地开发占位值，生产必须显式配置。
-    """
+    """创建 Agent Runtime 应用（工厂，便于测试注入与后续模块挂载）。"""
     verifier = auth_verifier or ServiceAuthVerifier(
         active_secret=os.environ.get("SERVICE_AUTH_KEY_ACTIVE", "dev-placeholder-key"),
         previous_secret=os.environ.get("SERVICE_AUTH_KEY_PREVIOUS"),
     )
+
     app = FastAPI(
         title="Property Agent Runtime",
         version=APP_VERSION,
         docs_url="/docs",
         redoc_url=None,
+        lifespan=lifespan,
     )
 
     @app.get("/healthz", tags=["ops"])
     def healthz() -> dict[str, str]:
-        """存活与就绪探针：返回服务标识与版本，供 Nginx/编排系统检查。"""
+        """存活与就绪探针。"""
         return {"service": SERVICE_ID, "version": APP_VERSION, "status": "ok"}
 
     @app.get(
@@ -45,8 +116,11 @@ def create_app(auth_verifier: ServiceAuthVerifier | None = None) -> FastAPI:
         dependencies=[Depends(require_service_auth(verifier))],
     )
     def internal_healthz() -> dict[str, str]:
-        """内部服务认证验证端点（serviceAuth，ADR-013）：验签通过返回服务标识。"""
+        """内部服务认证验证端点（serviceAuth，ADR-013）。"""
         return {"service": SERVICE_ID, "status": "ok"}
+
+    # 挂载 Runtime router（serviceAuth 依赖在路由层处理）
+    app.include_router(runtime_router)
 
     return app
 
