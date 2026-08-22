@@ -163,7 +163,6 @@ public class AgentToolController {
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
         return (Map<String, Object>) toolPipeline.run(ctx, "create-work-item", request, idempotencyKey, null, () -> {
-            // TODO: M4-3 实现实际创建逻辑
             UUID workItemId = workItemService.createWorkItem(
                     ctx.tenantId(), ctx.communityId(), request.type(),
                     request.objectId(), request.summary(), null);

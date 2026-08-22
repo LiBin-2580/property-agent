@@ -71,7 +71,7 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(13, result.migrationsExecuted, "V1~V12_1 全部执行（含 V12_1 RLS 修正）");
+        assertEquals(14, result.migrationsExecuted, "V1~V13 全部执行（含 V12_1 RLS 修正、V13 AgentControl/WorkItem/FailedTask）");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()
@@ -114,6 +114,10 @@ class MigrationTest {
             assertTableExists(st, "bill");
             // V12：Agent Run 登记载体（P006-M4-1a，System Design §10.1）
             assertTableExists(st, "agent_run");
+            // V13：AgentControl/WorkItem/FailedTask（P006-M4-3，ENTITY-AGT-002/ENTITY-OPS-001）
+            assertTableExists(st, "agent_control");
+            assertTableExists(st, "work_item");
+            assertTableExists(st, "failed_task");
 
             try (ResultSet rs = st.executeQuery(
                     "SELECT count(*) FROM pg_roles WHERE rolname IN "
@@ -154,6 +158,17 @@ class MigrationTest {
                 assertFalse(rs.getBoolean(1), "agent_run 必须不启用 RLS（V12_1 移除）");
                 assertFalse(rs.getBoolean(2), "agent_run 必须不 FORCE RLS（V12_1 移除）");
             }
+
+            // V13：三表强制 RLS（P006-M4-3，业务表）
+            assertRlsForced(st, "agent_control");
+            assertRlsForced(st, "work_item");
+            assertRlsForced(st, "failed_task");
+
+            // V13：failed_task 唯一约束 uq_failed_task_task（tenant_id, task_id）
+            assertUniqueIndex(st, "uq_failed_task_task");
+
+            // V13：agent_control 部分唯一索引 uq_agent_control_paused
+            assertPartialUniqueIndex(st, "uq_agent_control_paused");
 
             // V10：消息不可变触发器（FR-CS-009，System Design §8.3）
             try (ResultSet rs = st.executeQuery(

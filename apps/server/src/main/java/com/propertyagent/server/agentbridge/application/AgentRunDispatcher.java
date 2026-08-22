@@ -3,9 +3,13 @@ package com.propertyagent.server.agentbridge.application;
 import com.propertyagent.server.agentbridge.domain.AgentRun;
 import com.propertyagent.server.agentbridge.repository.AgentRunRepository;
 import com.propertyagent.server.customerservice.api.ConversationProcessingStateUpdater;
+import com.propertyagent.server.operations.api.FailedTaskService;
+import com.propertyagent.server.shared.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
@@ -22,6 +26,9 @@ import java.util.UUID;
  * <p>退避 = 租约：瞬时失败续租 lease_until=now+min(300, 2^attempts) 秒；
  * 业务错误 markTerminal(FAILED) 不重试；Runtime 不可用退避保留，
  * 核心人工业务不受影响（PRD 异常降级 10）。</p>
+ *
+ * <p>每 Run 处理前重建租户上下文（参照 WorkerDispatcher.execute），
+ * processing_state 回写与 failed_task 登记在上下文内执行（FORCE RLS 依赖 GUC）。</p>
  */
 @Component
 public class AgentRunDispatcher {
@@ -31,17 +38,21 @@ public class AgentRunDispatcher {
     private static final int BATCH_SIZE = 10;
     private static final int LEASE_SECONDS = 30;
     private static final int MAX_BACKOFF_SECONDS = 300;
+    private static final int MAX_ATTEMPTS_DEFAULT = 10;
 
     private final AgentRunRepository agentRunRepository;
     private final RuntimeClient runtimeClient;
     private final ConversationProcessingStateUpdater processingStateUpdater;
+    private final FailedTaskService failedTaskService;
 
     public AgentRunDispatcher(AgentRunRepository agentRunRepository,
                               RuntimeClient runtimeClient,
-                              ConversationProcessingStateUpdater processingStateUpdater) {
+                              ConversationProcessingStateUpdater processingStateUpdater,
+                              FailedTaskService failedTaskService) {
         this.agentRunRepository = agentRunRepository;
         this.runtimeClient = runtimeClient;
         this.processingStateUpdater = processingStateUpdater;
+        this.failedTaskService = failedTaskService;
     }
 
     @Scheduled(fixedDelay = 2000)
@@ -78,6 +89,19 @@ public class AgentRunDispatcher {
     }
 
     private void processDispatch(AgentRun run, Instant now) {
+        // 重建租户上下文（WorkerDispatcher 模式，FORCE RLS 依赖 SecurityContextHolder）
+        UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
+                "worker-agent-run-" + run.getAgentRunId(), null, List.of());
+        authentication.setDetails(new TenantContext(run.getTenantId(), run.getCommunityId(), null));
+        SecurityContextHolder.getContext().setAuthentication(authentication);
+        try {
+            doProcessDispatch(run, now);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private void doProcessDispatch(AgentRun run, Instant now) {
         Instant leaseEnd = now.plusSeconds(LEASE_SECONDS);
         int rows = agentRunRepository.markRunning(run.getId(), now, leaseEnd);
         if (rows == 0) {
@@ -96,21 +120,34 @@ public class AgentRunDispatcher {
             log.warn("dispatch_unavailable agentRunId={} attempts={} backoff={}s",
                     run.getAgentRunId(), run.getAttempts(), backoff);
         } catch (RuntimeBusinessException ex) {
-            // 业务错误：标记 FAILED 不重试
+            // 业务错误：标记 FAILED 不重试 + 登记 failed_task
             agentRunRepository.markTerminal(run.getId(), AgentRun.STATUS_FAILED, ex.getMessage(), now);
+            registerFailedTask(run, ex);
             log.warn("dispatch_business_error agentRunId={} status={} body={}",
                     run.getAgentRunId(), ex.getStatusCode(), ex.getResponseBody());
-            // TODO: M4-3 failed_task 表接线后登记 FailedTaskService（P006-M4-3）
         }
     }
 
     private void processPoll(AgentRun run, Instant now) {
+        // 重建租户上下文（WorkerDispatcher 模式）
+        UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
+                "worker-agent-run-" + run.getAgentRunId(), null, List.of());
+        authentication.setDetails(new TenantContext(run.getTenantId(), run.getCommunityId(), null));
+        SecurityContextHolder.getContext().setAuthentication(authentication);
+        try {
+            doProcessPoll(run, now);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private void doProcessPoll(AgentRun run, Instant now) {
         try {
             RuntimeClient.AgentRunResponse response = runtimeClient.getAgentRun(run.getAgentRunId());
             String runtimeStatus = response.status();
 
             if (isTerminal(runtimeStatus)) {
-                // 终态回写
+                // 终态回写（在租户上下文内）
                 agentRunRepository.markTerminal(run.getId(), runtimeStatus, null, now);
                 updateProcessingState(run, runtimeStatus);
                 log.info("poll_terminal agentRunId={} runtimeStatus={}", run.getAgentRunId(), runtimeStatus);
@@ -126,11 +163,33 @@ public class AgentRunDispatcher {
             agentRunRepository.extendLease(run.getId(), now, leaseEnd);
             log.warn("poll_unavailable agentRunId={} error={}", run.getAgentRunId(), ex.getMessage());
         } catch (RuntimeBusinessException ex) {
-            // 业务错误：标记 FAILED
+            // 业务错误：标记 FAILED + 登记 failed_task + 回写 processing_state
             agentRunRepository.markTerminal(run.getId(), AgentRun.STATUS_FAILED, ex.getMessage(), now);
+            registerFailedTask(run, ex);
             updateProcessingState(run, AgentRun.STATUS_FAILED);
             log.warn("poll_business_error agentRunId={} status={}", run.getAgentRunId(), ex.getStatusCode());
-            // TODO: M4-3 failed_task 表接线后登记 FailedTaskService（P006-M4-3）
+        }
+    }
+
+    /**
+     * 登记失败任务（幂等：唯一约束 (tenant_id, task_id) 兜底）。
+     */
+    private void registerFailedTask(AgentRun run, RuntimeBusinessException ex) {
+        try {
+            failedTaskService.register(
+                    run.getTenantId(),
+                    run.getCommunityId(),
+                    run.getAgentRunId(),
+                    "agent_run",
+                    run.getAttempts(),
+                    MAX_ATTEMPTS_DEFAULT,
+                    false,
+                    String.valueOf(ex.getStatusCode()),
+                    ex.getMessage(),
+                    run.getCorrelationId());
+        } catch (Exception registerEx) {
+            log.error("failed_task_register_error agentRunId={} error={}",
+                    run.getAgentRunId(), registerEx.getMessage(), registerEx);
         }
     }
 
@@ -170,8 +229,6 @@ public class AgentRunDispatcher {
      * 从 AgentRun 获取 conversationId（payload JSON 中提取）。
      */
     private UUID getConversationId(AgentRun run) {
-        // payload 为 JSON 字符串，需解析提取 conversationId
-        // 简化实现：假设 payload 格式固定
         try {
             com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
             java.util.Map<String, Object> payload = mapper.readValue(run.getPayload(), java.util.Map.class);

@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 领域模型
 status: Active
-version: 1.0.0
+version: 1.0.2
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-08-06
+last_updated: 2026-08-22
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - V1 领域实体、关系与术语
@@ -68,7 +68,7 @@ related_documents:
 | `ENTITY-COL-002` | PaymentPromise | 缴费承诺及到期跟进，不改变账单余额。 |
 | `ENTITY-COL-003` | ServiceDispute | 房屋范围内的服务争议与催缴暂停。 |
 | `ENTITY-AGT-001` | ApprovalRequest | L2 待执行动作及审批快照。 |
-| `ENTITY-AGT-002` | AgentControl | Agent、业主自动动作、对话或催缴的暂停/接管控制。 |
+| `ENTITY-AGT-002` | AgentControl | Agent、业主自动动作、对话或催缴的暂停/接管控制。scope_id 取值约定：AGENT 级使用预置 UUID 常量（AgentScopeConstants 映射 CUSTOMER_SERVICE/WORK_ORDER/COLLECTION），OWNER=owner_account_id、CONVERSATION=conversation_id、COLLECTION=collection_task_id。 |
 | `ENTITY-OPS-001` | WorkItem | 分配给人工的对话、工单、验收、催缴、审批或失败待办。 |
 | `ENTITY-OPS-002` | AuditEvent | 只追加的安全、业务、Agent、工具与审批审计事件。 |
 
@@ -243,3 +243,4 @@ related_documents:
 - 2026-08-06：依据 Active V1 PRD v1.0.0 与 ADR-001、ADR-002 创建 Draft v0.1.0，建立实体关系、九类状态机、权限不变量、审计幂等规则和三项 Review Blocking。
 - 2026-08-06：项目负责人确认工单终止、正式账单取消和 L2 审批生命周期规则；关闭三项 Blocking，与 Product Design 完成交叉校准并通过独立 Review，转为 Active v1.0.0。
 - 2026-08-19：登记 `INV-015`（一个业主联系人最多一个业主账号，含停用；停用代替删除语义下不得重建，决策 8）；同步 `ENTITY-IDN-002` 描述、§4 核心关系与 §8 删除归档口径（v1.0.1，P003-M2-5 第 6 步）。
+- 2026-08-22：`ENTITY-AGT-002` 补充 scope_id 取值约定（AGENT 级预置 UUID 常量，OWNER/CONVERSATION/COLLECTION 分别取 owner_account_id/conversation_id/collection_task_id）；v1.0.2，P006-M4-3 步骤 0。

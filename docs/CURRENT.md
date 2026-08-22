@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.42.0
+version: 1.43.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-21
+last_updated: 2026-08-22
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -103,13 +103,13 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 
 ## 进行中
 
-- P006-M4-2（Tool API 与 L1/L2/L3 门禁管线）：已完成（2026-08-22），验证通过（33 个测试全绿 + Modulith 验证）。
+- P006-M4-3（AgentControl 与暂停/接管门禁收口）：已完成（2026-08-22），验证通过（37 个测试全绿 + Modulith 验证）。
 
 ## 下一步
 
-1. P006-M4-2 已完成（2026-08-22）；下一步 P006-M4-3（AgentControl 与暂停/接管门禁收口）。
+1. P006-M4-3 已完成（2026-08-22）；下一步 P006-M4 全量验证与收尾，或进入 M5（P007）。
 2. M4/M5/M6 并行窗口：李彬负责 M4（P006）与 M5（P007），曾旭辉负责 M6（P005）；P006 状态已转 Active v1.0.0（三决策已确认），P005/P007 待确认。
-3. 测试基线：Java 152 测试（+33）、前端 4 项、TEST-CON-001/002/003/004、Python 23、Modulith 16 模块。
+3. 测试基线：Java 159 测试（+37）、前端 4 项、TEST-CON-001/002/003/004、Python 23、Modulith 16 模块。
 
 ## 当前阻塞
 
