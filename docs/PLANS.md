@@ -1,11 +1,11 @@
 ---
 title: ExecPlan 编写与维护规范
 status: Active
-version: 1.0.0
+version: 1.1.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-05
+last_updated: 2026-08-21
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - ExecPlan 创建条件
@@ -47,6 +47,15 @@ ExecPlan 是复杂任务从设计到验证的自包含执行文档。读者只�
     docs/plans/completed/Pxxx-short-description.md
 
 计划编号必须唯一。文件名使用英文小写和连字符，文档内容使用简体中文。
+
+### 2.1 并行计划的 Migration 编号纪律（2026-08-21 建立）
+
+Flyway Migration 编号必须全局唯一且单调递增（Flyway 默认禁止 out-of-order），并行分支若各自从同一编号开始，合入 `main` 时必然冲突。因此：
+
+1. 每个 ExecPlan 创建时，其 Migration 编号区间在创建时全局登记占用（登记在 `docs/00-index.md` 当前活跃计划节），不与既有与并行的计划重叠。
+2. 当前占用：P006（M4）→ V12~V13（agent_run/agent_control/work_item/failed_task）、P007（M5）→ V14~V15（work_order/approval_request）、P005（M6）→ V16~V17（billing）。
+3. 若未来出现乱序合入（编号小者后合入），由合入 PR 在合并前重命名低版本 Migration 文件保持单调，不启用 `flyway.outOfOrder`。
+4. 计划内多个 Migration 文件编号连续分配；后续计划顺延占用。
 
 ## 3. 强制章节
 
@@ -127,3 +136,8 @@ ExecPlan 是复杂任务从设计到验证的自包含执行文档。读者只�
 - 结果与复盘已完成。
 
 归档时从 `docs/plans/active/` 移动到 `docs/plans/completed/`，并在 `docs/00-index.md` 中保留必要索引。
+
+## 8. 修订记录
+
+- 2026-08-05：创建规范。
+- 2026-08-21：新增 §2.1 并行计划的 Migration 编号纪律（P006→V12~13、P007→V14~15、P005→V16~17 全局占用登记，乱序合入由 PR 重命名，不启用 flyway outOfOrder）；当前占用登记于 `docs/00-index.md`（v1.1.0）。

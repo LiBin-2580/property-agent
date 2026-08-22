@@ -71,7 +71,7 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(11, result.migrationsExecuted, "V1~V11 全部执行");
+        assertEquals(13, result.migrationsExecuted, "V1~V12_1 全部执行（含 V12_1 RLS 修正）");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()
@@ -112,6 +112,8 @@ class MigrationTest {
             assertTableExists(st, "conversation_control_event");
             // V11：账单最小表（ENTITY-BILL-002，FR-CS-010、AC-031、TEST-SEC-010）
             assertTableExists(st, "bill");
+            // V12：Agent Run 登记载体（P006-M4-1a，System Design §10.1）
+            assertTableExists(st, "agent_run");
 
             try (ResultSet rs = st.executeQuery(
                     "SELECT count(*) FROM pg_roles WHERE rolname IN "
@@ -144,6 +146,14 @@ class MigrationTest {
             assertRlsForced(st, "conversation_control_event");
             // V11：账单表强制 RLS（System Design §7.1/§7.2，TEST-MIG-004 扩展）
             assertRlsForced(st, "bill");
+            // V12_1：agent_run 移除 RLS（基础设施表，Dispatcher 跨租户领取，参照 workflow_task 先例）
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT relrowsecurity, relforcerowsecurity FROM pg_class "
+                            + "WHERE relname = 'agent_run'")) {
+                assertTrue(rs.next(), "agent_run 必须存在");
+                assertFalse(rs.getBoolean(1), "agent_run 必须不启用 RLS（V12_1 移除）");
+                assertFalse(rs.getBoolean(2), "agent_run 必须不 FORCE RLS（V12_1 移除）");
+            }
 
             // V10：消息不可变触发器（FR-CS-009，System Design §8.3）
             try (ResultSet rs = st.executeQuery(
@@ -190,6 +200,19 @@ class MigrationTest {
                             + "WHERE c.relname = 'idempotency_record_pkey'")) {
                 assertTrue(rs.next());
                 assertEquals(1, rs.getInt(1));
+            }
+
+            // TEST-MIG-003（V12）：agent_run 唯一约束
+            assertUniqueIndex(st, "uq_agent_run_id");
+            assertUniqueIndex(st, "uq_agent_run_registration");
+
+            // V12：conversation.processing_state 列存在且默认 'RESULT'
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT column_default FROM information_schema.columns"
+                            + " WHERE table_name = 'conversation' AND column_name = 'processing_state'")) {
+                assertTrue(rs.next(), "conversation.processing_state 列必须存在");
+                assertEquals("'RESULT'::character varying", rs.getString(1),
+                        "conversation.processing_state 默认值必须为 'RESULT'");
             }
         }
     }
@@ -249,6 +272,7 @@ class MigrationTest {
                 assertTrue(rs.next());
                 assertEquals(0, rs.getInt(1), "未设置上下文时 bill 必须 0 行（TEST-MIG-004）");
             }
+            // agent_run 无 RLS（V12_1 移除），不在此断言（参照 workflow_task）
             conn.commit();
 
             // 2. 设置本租户上下文：可见种子行

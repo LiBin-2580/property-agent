@@ -85,6 +85,7 @@ public class OwnerConversationApplicationService {
         conversation.setUpdatedAt(now);
         conversationRepository.insert(conversation);
 
+        // 首条消息：直接创建 Message（不走 send() 幂等逻辑，因为 createOwnerConversation 无幂等键）
         Message message = new Message();
         message.setId(UUID.randomUUID());
         message.setTenantId(ctx.tenantId());
@@ -99,6 +100,9 @@ public class OwnerConversationApplicationService {
         message.setRelatedObjectIds(null);
         message.setCreatedAt(now);
         messageRepository.insert(message);
+
+        // 发布事件（channel=OWNER_WEB 时不触发 Agent Run，但需调用统一方法）
+        messageSendService.publishMessageSentAndSetProcessing(ctx, conversation, message, "OWNER_WEB");
 
         return ConversationResponseAssembler.owner(conversation, List.of(message));
     }

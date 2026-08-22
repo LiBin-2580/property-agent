@@ -1,5 +1,6 @@
 package com.propertyagent.server.customerservice.application;
 
+import com.propertyagent.server.customerservice.api.MessageSentEvent;
 import com.propertyagent.server.customerservice.domain.Conversation;
 import com.propertyagent.server.customerservice.domain.IdempotencyRecord;
 import com.propertyagent.server.customerservice.domain.Message;
@@ -9,6 +10,9 @@ import com.propertyagent.server.customerservice.repository.IdempotencyRepository
 import com.propertyagent.server.customerservice.repository.MessageRepository;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,21 +38,25 @@ import java.util.UUID;
 @Service
 public class MessageSendService {
 
+    private static final Logger log = LoggerFactory.getLogger(MessageSendService.class);
     private static final Duration IDEMPOTENCY_TTL = Duration.ofHours(24);
 
     private final ConversationRepository conversationRepository;
     private final MessageRepository messageRepository;
     private final IdempotencyRepository idempotencyRepository;
     private final ObjectMapper objectMapper;
+    private final ApplicationEventPublisher eventPublisher;
 
     public MessageSendService(ConversationRepository conversationRepository,
                               MessageRepository messageRepository,
                               IdempotencyRepository idempotencyRepository,
-                              ObjectMapper objectMapper) {
+                              ObjectMapper objectMapper,
+                              ApplicationEventPublisher eventPublisher) {
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
         this.idempotencyRepository = idempotencyRepository;
         this.objectMapper = objectMapper;
+        this.eventPublisher = eventPublisher;
     }
 
     /** 发送结果（response 供响应体；replayed 供 Controller 设置 Idempotency-Replayed 头）。 */
@@ -107,7 +115,45 @@ public class MessageSendService {
 
         MessageResponse response = toResponse(message);
         idempotencyRepository.complete(ctx.tenantId(), idempotencyKey, toJson(response), now);
+
+        // 非重放成功路径：置 PROCESSING + 发布事件（M4-1a 事件驱动登记）
+        publishMessageSentAndSetProcessing(ctx, conversation, message, channel);
+
         return new SendResult(response, false);
+    }
+
+    /**
+     * 统一方法：登记条件满足时置 PROCESSING + 发布 MessageSentEvent（事件发布点唯一化）。
+     *
+     * <p>登记条件：channel != OWNER_WEB 且 control_state != HUMAN_TAKEOVER；
+     * PAUSED 检查留 TODO 至 M4-3（P006 假设 4 分阶段口径）。</p>
+     */
+    public void publishMessageSentAndSetProcessing(TenantContext ctx, Conversation conversation,
+                                                   Message message, String channel) {
+        // 登记条件判断
+        boolean shouldRegister = !"OWNER_WEB".equals(channel)
+                && !Conversation.CONTROL_HUMAN_TAKEOVER.equals(conversation.getControlState());
+
+        // TODO: M4-3 AgentControl 接线后补 PAUSED 检查（P006 假设 4）
+
+        if (shouldRegister) {
+            conversation.setProcessingState(Conversation.PROCESSING_STATE_PROCESSING);
+            conversation.setUpdatedAt(Instant.now());
+            conversationRepository.update(conversation);
+
+            MessageSentEvent event = new MessageSentEvent(
+                    ctx.tenantId(),
+                    ctx.communityId(),
+                    conversation.getId(),
+                    message.getId(),
+                    message.getSenderType(),
+                    channel,
+                    message.getContent()
+            );
+            eventPublisher.publishEvent(event);
+            log.debug("MessageSentEvent published: conversationId={}, messageId={}",
+                    conversation.getId(), message.getId());
+        }
     }
 
     private SendResult handleExisting(UUID tenantId, IdempotencyRecord existing, String requestHash) {

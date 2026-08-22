@@ -28,6 +28,13 @@ public class Conversation {
     public static final String CONTROL_AGENT_ACTIVE = "AGENT_ACTIVE";
     public static final String CONTROL_HUMAN_TAKEOVER = "HUMAN_TAKEOVER";
 
+    // ==================== Agent 处理状态常量（M4 processing_state） ====================
+    public static final String PROCESSING_STATE_PROCESSING = "PROCESSING";
+    public static final String PROCESSING_STATE_RESULT = "RESULT";
+    public static final String PROCESSING_STATE_WAITING_HUMAN = "WAITING_HUMAN";
+    public static final String PROCESSING_STATE_DEGRADED = "DEGRADED";
+    public static final String PROCESSING_STATE_FAILED = "FAILED";
+
     @TableId(type = IdType.INPUT)
     private UUID id;
 
@@ -45,6 +52,9 @@ public class Conversation {
 
     /** AGENT_ACTIVE/HUMAN_TAKEOVER（STATE-CS-001 控制状态）。 */
     private String controlState;
+
+    /** Agent 处理状态：PROCESSING/RESULT/WAITING_HUMAN/DEGRADED/FAILED（M4 起由 agentbridge 更新）。 */
+    private String processingState;
 
     @Version
     private Long version;
@@ -107,6 +117,14 @@ public class Conversation {
 
     public void setControlState(String controlState) {
         this.controlState = controlState;
+    }
+
+    public String getProcessingState() {
+        return processingState;
+    }
+
+    public void setProcessingState(String processingState) {
+        this.processingState = processingState;
     }
 
     public Long getVersion() {
