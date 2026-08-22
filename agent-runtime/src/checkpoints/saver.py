@@ -2,16 +2,19 @@
 
 审查修订第 6 条：Checkpoint 依赖 uv add 时机在步骤 1 已确认。
 本模块只创建 Saver、幂等建表和连接管理；不读写 property_app。
+
+P006-M4-4b 前置：新增 Run metadata 读写能力，支持进程重启恢复。
 """
 
 from __future__ import annotations
 
 import logging
-from typing import Protocol
+from typing import Any, Protocol
 
 from langgraph.checkpoint.postgres import PostgresSaver
 
 from checkpoints.config import CheckpointConfig
+from checkpoints.runtime_state import RUN_METADATA_KEY, RunMetadata
 
 logger = logging.getLogger("checkpoints.saver")
 
@@ -28,6 +31,7 @@ class CheckpointManager:
     - 幂等 setup（重复执行不报错、不删已有 checkpoint）
     - lifespan 管理连接池，退出时释放
     - 暴露 PostgresSaver 实例供 LangGraph 使用
+    - Run metadata 读写（P006-M4-4b 前置）
     """
 
     def __init__(self, config: CheckpointConfig) -> None:
@@ -66,3 +70,88 @@ class CheckpointManager:
         """释放连接资源。"""
         self._saver = None
         logger.info("checkpoint_closed")
+
+    def save_run_metadata(
+        self,
+        agent_run_id: str,
+        metadata: RunMetadata,
+    ) -> None:
+        """保存 Run metadata 到 Checkpoint metadata dict。
+
+        使用 agent_run_id 作为 thread_id，创建一个最小 Checkpoint。
+        """
+        saver = self.get_saver()
+        config = {"configurable": {"thread_id": agent_run_id, "checkpoint_ns": ""}}
+
+        # 构造最小 Checkpoint（空 channel_values）
+        checkpoint: dict[str, Any] = {
+            "id": agent_run_id,  # 使用 agent_run_id 作为 checkpoint_id
+            "ts": metadata.get("created_at", ""),
+            "channel_values": {},
+            "channel_versions": {},
+            "versions_seen": {},
+        }
+
+        # 构造 metadata（包含 run_metadata）
+        checkpoint_metadata: dict[str, Any] = {
+            "source": "input",
+            "step": -1,
+            RUN_METADATA_KEY: metadata,
+        }
+
+        saver.put(config, checkpoint, checkpoint_metadata, {})  # type: ignore[arg-type]
+        logger.info("save_run_metadata agent_run_id=%s", agent_run_id)
+
+    def load_run_metadata(self, agent_run_id: str) -> RunMetadata | None:
+        """从 Checkpoint metadata dict 加载 Run metadata。"""
+        saver = self.get_saver()
+        config: dict[str, Any] = {"configurable": {"thread_id": agent_run_id, "checkpoint_ns": ""}}
+
+        tuple_result = saver.get_tuple(config)  # type: ignore[arg-type]
+        if tuple_result is None:
+            return None
+
+        metadata = tuple_result.metadata
+        run_metadata = metadata.get(RUN_METADATA_KEY)
+        if run_metadata is None:
+            return None
+
+        logger.info("load_run_metadata agent_run_id=%s", agent_run_id)
+        return run_metadata  # type: ignore[return-value]
+
+    def list_run_metadata(self) -> list[RunMetadata]:
+        """列出所有 Run metadata（重启恢复用）。
+
+        遍历所有 Checkpoint，提取 run_metadata。
+        注意：如果 Run 数量很大，可能需要优化（如只加载最近 24 小时）。
+        """
+        saver = self.get_saver()
+
+        # 使用 SQL 查询所有包含 run_metadata 的 Checkpoint
+        # PostgresSaver 没有直接提供 list 方法，需要通过 SQL 查询
+        results: list[RunMetadata] = []
+
+        # 方案：遍历所有 thread_id（通过 SQL 查询）
+        # 由于 PostgresSaver 没有提供 list_threads 方法，我们需要直接查询数据库
+        # 但为了保持模块边界，我们使用 saver 的内部连接
+        try:
+            with saver._cursor() as cur:
+                cur.execute(
+                    "SELECT DISTINCT thread_id FROM checkpoints WHERE thread_id IS NOT NULL"
+                )
+                rows = cur.fetchall()
+
+                for row in rows:
+                    # row 是 dict[str, Any] 类型，thread_id 是键
+                    thread_id = str(row.get("thread_id", ""))
+                    if not thread_id:
+                        continue
+                    run_meta = self.load_run_metadata(thread_id)
+                    if run_meta is not None:
+                        results.append(run_meta)
+
+        except Exception as ex:
+            logger.warning("list_run_metadata_failed error=%s", ex)
+
+        logger.info("list_run_metadata count=%d", len(results))
+        return results

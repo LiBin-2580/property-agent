@@ -7,7 +7,8 @@ import java.util.UUID;
 /**
  * 消息响应（契约 MessageResponse）。
  *
- * <p>attachment_ids / related_object_ids M3 恒空数组（字段保留，M4+ 接线）。</p>
+ * <p>attachment_ids / related_object_ids M3 恒空数组（字段保留，M4+ 接线）。
+ * kind / followUpQuestions / sources 为 Agent 回复元数据（V13_1），人工/业主消息为 null。</p>
  */
 public record MessageResponse(
         UUID id,
@@ -18,5 +19,17 @@ public record MessageResponse(
         String content,
         List<UUID> attachmentIds,
         List<String> relatedObjectIds,
-        Instant createdAt) {
+        Instant createdAt,
+        String kind,
+        List<String> followUpQuestions,
+        List<AgentReplySource> sources) {
+
+    /**
+     * Agent 来源引用（契约 AgentReplySource）。
+     */
+    public record AgentReplySource(
+            String reference,
+            String title,
+            String snippet) {
+    }
 }

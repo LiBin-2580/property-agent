@@ -1,5 +1,6 @@
 package com.propertyagent.server.customerservice.application;
 
+import com.propertyagent.server.customerservice.api.AgentMessageService;
 import com.propertyagent.server.customerservice.api.MessageSentEvent;
 import com.propertyagent.server.customerservice.domain.Conversation;
 import com.propertyagent.server.customerservice.domain.IdempotencyRecord;
@@ -24,6 +25,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -36,7 +38,7 @@ import java.util.UUID;
  * 写入与状态更新同事务；状态更新乐观锁（version 冲突 409 VERSION_CONFLICT，假设 8）。</p>
  */
 @Service
-public class MessageSendService {
+public class MessageSendService implements AgentMessageService {
 
     private static final Logger log = LoggerFactory.getLogger(MessageSendService.class);
     private static final Duration IDEMPOTENCY_TTL = Duration.ofHours(24);
@@ -123,6 +125,121 @@ public class MessageSendService {
     }
 
     /**
+     * Agent 回复消息写入（API 接口实现）。
+     */
+    @Override
+    @Transactional
+    public UUID sendAgentReply(UUID tenantId, UUID conversationId,
+                               String content, String kind,
+                               List<String> followUpQuestions,
+                               List<AgentMessageService.AgentReplySource> sourceRefs,
+                               String idempotencyKey) {
+        // 转换 API DTO → 内部 DTO
+        List<MessageResponse.AgentReplySource> sources = null;
+        if (sourceRefs != null) {
+            sources = sourceRefs.stream()
+                    .map(s -> new MessageResponse.AgentReplySource(s.reference(), s.title(), s.snippet()))
+                    .toList();
+        }
+
+        SendResult result = sendAgentReplyInternal(tenantId, conversationId, content, kind,
+                followUpQuestions, sources, idempotencyKey);
+        return result.response().id();
+    }
+
+    /**
+     * Agent 回复消息写入（内部方法，按 conversationId 查询）。
+     */
+    @Transactional
+    public SendResult sendAgentReplyInternal(UUID tenantId, UUID conversationId,
+                                             String content, String kind,
+                                             List<String> followUpQuestions,
+                                             List<MessageResponse.AgentReplySource> sources,
+                                             String idempotencyKey) {
+        Conversation conversation = conversationRepository.findById(tenantId, conversationId)
+                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "对话不存在"));
+        TenantContext ctx = new TenantContext(tenantId, conversation.getCommunityId(), null);
+        return sendAgentReply(ctx, conversation, content, kind, followUpQuestions, sources, idempotencyKey);
+    }
+
+    /**
+     * Agent 回复消息写入（内部方法，调用方已持有 Conversation 对象）。
+     *
+     * <p>与 {@link #send} 的区别：
+     * <ul>
+     *   <li>senderType 固定为 AGENT</li>
+     *   <li>持久化 kind/followUpQuestions/sources 到 message 新增字段</li>
+     *   <li>conversation.status 按 kind 更新（ANSWER→WAITING_OWNER、CLARIFY→WAITING_STAFF）</li>
+     *   <li>不触发 Agent Run 登记（publishMessageSentAndSetProcessing 已排除 AGENT）</li>
+     * </ul>
+     *
+     * <p>幂等登记、消息写入、状态更新、幂等完成处于同一事务（消除重复发送窗口）。</p>
+     */
+    @Transactional
+    public SendResult sendAgentReply(TenantContext ctx, Conversation conversation,
+                                     String content, String kind,
+                                     List<String> followUpQuestions,
+                                     List<MessageResponse.AgentReplySource> sources,
+                                     String idempotencyKey) {
+        Instant now = Instant.now();
+        idempotencyRepository.deleteExpired(now);
+
+        String requestHash = hash(conversation.getId(), Message.SENDER_AGENT, content);
+        IdempotencyRecord existing = idempotencyRepository.findByKey(ctx.tenantId(), idempotencyKey)
+                .orElse(null);
+        if (existing != null) {
+            return handleExisting(ctx.tenantId(), existing, requestHash);
+        }
+        boolean acquired = idempotencyRepository.tryInsertRunning(ctx.tenantId(), idempotencyKey,
+                requestHash, now, now.plus(IDEMPOTENCY_TTL));
+        if (!acquired) {
+            IdempotencyRecord record = idempotencyRepository.findByKey(ctx.tenantId(), idempotencyKey)
+                    .orElseThrow(() -> new BusinessException("TASK_IN_PROGRESS", HttpStatus.CONFLICT,
+                            "该请求正在处理中，请稍后重试"));
+            return handleExisting(ctx.tenantId(), record, requestHash);
+        }
+
+        // 按 kind 决定目标状态
+        String targetStatus = "ANSWER".equals(kind)
+                ? Conversation.STATUS_WAITING_OWNER
+                : Conversation.STATUS_WAITING_STAFF;
+
+        // 写入消息（含 agent 回复元数据）
+        Message message = new Message();
+        message.setId(UUID.randomUUID());
+        message.setTenantId(ctx.tenantId());
+        message.setCommunityId(ctx.communityId());
+        message.setConversationId(conversation.getId());
+        message.setSenderType(Message.SENDER_AGENT);
+        message.setSenderId(null);
+        message.setSenderName("Agent");
+        message.setChannel("AGENT");
+        message.setContent(content);
+        message.setAttachmentIds(null);
+        message.setRelatedObjectIds(null);
+        message.setReplyKind(kind);
+        message.setFollowUpQuestions(toJson(followUpQuestions));
+        message.setSources(toJson(sources));
+        message.setCreatedAt(now);
+        messageRepository.insert(message);
+
+        conversation.setStatus(targetStatus);
+        conversation.setUpdatedAt(now);
+        int rows = conversationRepository.update(conversation);
+        if (rows == 0) {
+            throw new BusinessException("VERSION_CONFLICT", HttpStatus.CONFLICT,
+                    "对话已被并发修改，请刷新后重试");
+        }
+
+        MessageResponse response = toResponse(message);
+        idempotencyRepository.complete(ctx.tenantId(), idempotencyKey, toJson(response), now);
+
+        // AGENT 消息不触发 Agent Run（publishMessageSentAndSetProcessing 已排除）
+
+        return new SendResult(response, false);
+    }
+
+    /**
      * 统一方法：登记条件满足时置 PROCESSING + 发布 MessageSentEvent（事件发布点唯一化）。
      *
      * <p>登记条件：channel != OWNER_WEB 且 senderType != AGENT 且 control_state != HUMAN_TAKEOVER；
@@ -188,7 +305,44 @@ public class MessageSendService {
     private static MessageResponse toResponse(Message message) {
         return new MessageResponse(message.getId(), message.getConversationId(),
                 message.getSenderType(), message.getSenderName(), message.getChannel(),
-                message.getContent(), List.of(), List.of(), message.getCreatedAt());
+                message.getContent(), List.of(), List.of(), message.getCreatedAt(),
+                message.getReplyKind(),
+                parseFollowUpQuestions(message.getFollowUpQuestions()),
+                parseSources(message.getSources()));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<String> parseFollowUpQuestions(String json) {
+        if (json == null || json.isBlank()) {
+            return null;
+        }
+        try {
+            return new ObjectMapper().readValue(json, List.class);
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<MessageResponse.AgentReplySource> parseSources(String json) {
+        if (json == null || json.isBlank()) {
+            return null;
+        }
+        try {
+            List<Object> raw = new ObjectMapper().readValue(json, List.class);
+            return raw.stream()
+                    .filter(item -> item instanceof Map)
+                    .map(item -> {
+                        Map<String, Object> m = (Map<String, Object>) item;
+                        return new MessageResponse.AgentReplySource(
+                                m.get("reference") != null ? m.get("reference").toString() : null,
+                                m.get("title") != null ? m.get("title").toString() : null,
+                                m.get("snippet") != null ? m.get("snippet").toString() : null);
+                    })
+                    .toList();
+        } catch (Exception ex) {
+            return null;
+        }
     }
 
     private String toJson(MessageResponse response) {
@@ -196,6 +350,17 @@ public class MessageSendService {
             return objectMapper.writeValueAsString(response);
         } catch (Exception ex) {
             throw new IllegalStateException("序列化消息响应失败", ex);
+        }
+    }
+
+    private <T> String toJson(List<T> list) {
+        if (list == null) {
+            return null;
+        }
+        try {
+            return objectMapper.writeValueAsString(list);
+        } catch (Exception ex) {
+            throw new IllegalStateException("序列化列表失败", ex);
         }
     }
 

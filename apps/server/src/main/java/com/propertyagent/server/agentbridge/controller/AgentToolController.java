@@ -6,6 +6,7 @@ import com.propertyagent.server.agentbridge.application.ToolContext;
 import com.propertyagent.server.agentbridge.application.ToolPipeline;
 import com.propertyagent.server.agentbridge.application.ToolWhitelist;
 import com.propertyagent.server.billing.api.BillSummaryQueryService;
+import com.propertyagent.server.customerservice.api.AgentMessageService;
 import com.propertyagent.server.customerservice.api.ConversationContextQueryService;
 import com.propertyagent.server.knowledge.api.KnowledgeSearchService;
 import com.propertyagent.server.operations.api.WorkItemService;
@@ -44,19 +45,22 @@ public class AgentToolController {
     private final KnowledgeSearchService knowledgeSearchService;
     private final BillSummaryQueryService billSummaryQueryService;
     private final WorkItemService workItemService;
+    private final AgentMessageService agentMessageService;
 
     public AgentToolController(AgentRunContextResolver contextResolver,
                                ToolPipeline toolPipeline,
                                ConversationContextQueryService conversationContextQueryService,
                                KnowledgeSearchService knowledgeSearchService,
                                BillSummaryQueryService billSummaryQueryService,
-                               WorkItemService workItemService) {
+                               WorkItemService workItemService,
+                               AgentMessageService agentMessageService) {
         this.contextResolver = contextResolver;
         this.toolPipeline = toolPipeline;
         this.conversationContextQueryService = conversationContextQueryService;
         this.knowledgeSearchService = knowledgeSearchService;
         this.billSummaryQueryService = billSummaryQueryService;
         this.workItemService = workItemService;
+        this.agentMessageService = agentMessageService;
     }
 
     /**
@@ -133,7 +137,7 @@ public class AgentToolController {
     }
 
     /**
-     * reply-message（L1 写）：自动回答/追问。
+     * reply-message（L1 写）：自动回答/追问（P006-M4-4b 前置，方案 A′）。
      */
     @PostMapping("/reply-message")
     public Map<String, Object> agentReplyMessage(
@@ -144,10 +148,30 @@ public class AgentToolController {
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
         return (Map<String, Object>) toolPipeline.run(ctx, "reply-message", request, idempotencyKey, request.conversationId(), () -> {
-            // TODO: 实际发送消息逻辑（M4-2 暂时返回成功）
-            Map<String, Object> result = new HashMap<>();
-            result.put("outcome", "EXECUTED");
-            return result;
+            // 组装来源引用
+            List<AgentMessageService.AgentReplySource> sources = null;
+            if (request.sources() != null) {
+                sources = request.sources().stream()
+                        .map(s -> new AgentMessageService.AgentReplySource(
+                                s.get("reference"), s.get("title"), s.get("snippet")))
+                        .toList();
+            }
+
+            // 调用消息写入服务（幂等 + 消息写入 + 状态更新在同一事务）
+            UUID messageId = agentMessageService.sendAgentReply(
+                    ctx.tenantId(),
+                    request.conversationId(),
+                    request.content(),
+                    request.kind(),
+                    request.followUpQuestions(),
+                    sources,
+                    idempotencyKey);
+
+            // 构建 ToolResult
+            Map<String, Object> toolResult = new HashMap<>();
+            toolResult.put("outcome", "EXECUTED");
+            toolResult.put("result", Map.of("messageId", messageId.toString()));
+            return toolResult;
         });
     }
 

@@ -1,13 +1,14 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
-  status: Active
-  version: 1.0.2
+  status: Review
+  version: 1.0.4
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
-  last_updated: 2026-08-19
-  last_reviewed: 2026-08-07
+    - ZCode（受李彬委托执行 v1.0.3 Review）
+  last_updated: 2026-08-22
+  last_reviewed: 2026-08-22
   source_of_truth_for:
     - HTTP API 字段与协议
     - 权限、状态、幂等与并发约定
@@ -21,12 +22,12 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.0.0
+  version: 1.0.4
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
 
-    版本口径：`info.version`（1.0.0）为 API 语义版本，V1 阶段保持不变；`x-doc.version`（1.0.2）
+    版本口径：`info.version`（1.0.3）为 API 语义版本，V1 阶段保持不变；`x-doc.version`（1.0.3）
     为本文档修订版本，每次契约修订递增，两者不同义。
 
     权威事实来源：
@@ -3830,6 +3831,18 @@ components:
           items: { type: string }
           description: 关联业务对象（工单/账单/争议/催缴）标识
         createdAt: { type: string, format: date-time }
+        kind:
+          type: string
+          enum: [ANSWER, CLARIFY]
+          description: Agent 回复类型（V13_1）；人工/业主消息不返回此字段
+        followUpQuestions:
+          type: array
+          items: { type: string }
+          description: 追问问题列表（仅 kind=CLARIFY，V13_1）；人工/业主消息不返回此字段
+        sources:
+          type: array
+          items: { $ref: '#/components/schemas/AgentReplySource' }
+          description: 来源引用（知识条目或业务查询结果，V13_1）；人工/业主消息不返回此字段
     RelatedObjects:
       type: object
       properties:
@@ -4911,14 +4924,13 @@ components:
         targetVersion: { type: string }
     AgentContextQueryRequest:
       type: object
-      required: [tenantId, communityId]
+      description: |
+        仅提交对话 ID；Tenant、Community、业主和业务对象范围由 X-Agent-Run-Id 对应的
+        Java agent_run 可信上下文解析，不信任请求体自行声明的租户字段。
+      required: [conversationId]
+      additionalProperties: false
       properties:
-        tenantId: { type: string, format: uuid }
-        communityId: { type: string, format: uuid }
         conversationId: { type: string, format: uuid }
-        ownerAccountId: { type: string, format: uuid }
-        unitId: { type: string, format: uuid }
-        workOrderId: { type: string, format: uuid }
     AgentContextResponse:
       type: object
       properties:
@@ -4975,7 +4987,8 @@ components:
               score: { type: number }
     AgentReplyRequest:
       type: object
-      required: [conversationId, content]
+      required: [conversationId, content, kind]
+      additionalProperties: false
       properties:
         conversationId: { type: string, format: uuid }
         content: { type: string, minLength: 1, maxLength: 4000 }
@@ -4990,7 +5003,15 @@ components:
         sources:
           type: array
           description: 引用依据（知识条目或业务查询结果，FR-CS-005）
-          items: { type: string }
+          items: { $ref: '#/components/schemas/AgentReplySource' }
+    AgentReplySource:
+      type: object
+      additionalProperties: false
+      required: [reference]
+      properties:
+        reference: { type: string, minLength: 1, maxLength: 200 }
+        title: { type: string, maxLength: 200 }
+        snippet: { type: string, maxLength: 1000 }
     AgentWorkOrderCreateRequest:
       type: object
       required: [unitId, description, contactPhone]
@@ -5144,3 +5165,13 @@ x-revisions:
       `DUPLICATE_KEY`（不变）、联系人已有业主账号 `CONTACT_ACCOUNT_EXISTS`（新增，一个联系人
       最多一个业主账号，含停用）；ProblemDetails code 枚举追加 `CONTACT_ACCOUNT_EXISTS`；
       重新生成 TypeScript Client；导入校验/确认路径按 1:1 规则对齐。
+  - 版本: 1.0.3
+    日期: 2026-08-22
+    内容: P006-M4-4b Blocking 收口（ADR-014）：`AgentReplyRequest` 增强（kind ANSWER/CLARIFY、
+      followUpQuestions、sources 结构化引用）；新增 `AgentReplySource` Schema；`AgentContextQueryRequest`
+      安全增强（仅提交 conversationId，租户范围由 agent_run 可信上下文解析，additionalProperties false）；
+      Tool 端点安全语义描述增强（query-context/reply-message/create-work-order 等）；转为 Active。
+  - 版本: 1.0.4
+    日期: 2026-08-22
+    内容: P006-M4-4b 前置（方案 A′）：`MessageResponse` 新增 `kind`、`followUpQuestions`、`sources`
+      可选字段（V13_1 Migration，Agent 回复元数据）；人工/业主消息不返回这些字段；Review 待转 Active。

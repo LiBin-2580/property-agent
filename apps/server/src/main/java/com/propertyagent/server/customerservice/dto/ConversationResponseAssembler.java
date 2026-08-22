@@ -1,9 +1,12 @@
 package com.propertyagent.server.customerservice.dto;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.propertyagent.server.customerservice.domain.Conversation;
 import com.propertyagent.server.customerservice.domain.Message;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -11,14 +14,19 @@ import java.util.UUID;
  */
 public final class ConversationResponseAssembler {
 
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+
     private ConversationResponseAssembler() {
     }
 
-    /** 消息响应（attachmentIds/relatedObjectIds M3 恒空数组，M4+ 接线）。 */
+    /** 消息响应（attachmentIds/relatedObjectIds M3 恒空数组，M4+ 接线；kind/followUpQuestions/sources V13_1）。 */
     public static MessageResponse message(Message m) {
         return new MessageResponse(m.getId(), m.getConversationId(), m.getSenderType(),
                 m.getSenderName(), m.getChannel(), m.getContent(),
-                List.of(), List.of(), m.getCreatedAt());
+                List.of(), List.of(), m.getCreatedAt(),
+                m.getReplyKind(),
+                parseFollowUpQuestions(m.getFollowUpQuestions()),
+                parseSources(m.getSources()));
     }
 
     /** 客服视角列表项（preview 截断 100 字符，假设 5）。 */
@@ -50,6 +58,34 @@ public final class ConversationResponseAssembler {
         return new OwnerConversationResponse(conversation.getId(), conversation.getStatus(),
                 conversation.getControlState(), processingState,
                 messages.stream().map(ConversationResponseAssembler::message).toList());
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<String> parseFollowUpQuestions(String json) {
+        if (json == null || json.isBlank()) {
+            return null;
+        }
+        try {
+            return OBJECT_MAPPER.readValue(json, new TypeReference<>() {});
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<MessageResponse.AgentReplySource> parseSources(String json) {
+        if (json == null || json.isBlank()) {
+            return null;
+        }
+        try {
+            List<Map<String, String>> raw = OBJECT_MAPPER.readValue(json, new TypeReference<>() {});
+            return raw.stream()
+                    .map(m -> new MessageResponse.AgentReplySource(
+                            m.get("reference"), m.get("title"), m.get("snippet")))
+                    .toList();
+        } catch (Exception ex) {
+            return null;
+        }
     }
 
     /** 按 UTF-16 码元截断（契约无明确截断单位，采用 Java 字符串语义）。 */

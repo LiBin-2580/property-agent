@@ -49,3 +49,24 @@ METADATA_KEY_UPDATED_AT = "updated_at"
 METADATA_KEY_AGENT_TYPE = "agent_type"
 METADATA_KEY_TENANT_ID = "tenant_id"
 METADATA_KEY_COMMUNITY_ID = "community_id"
+
+
+class RunMetadata(TypedDict, total=False):
+    """Run metadata，持久化到 Checkpoint metadata dict。
+
+    P006-M4-4b 前置：进程重启后从 Checkpoint metadata 重建进程内缓存。
+    """
+
+    agent_run_id: str
+    agent_type: str
+    tenant_id: str
+    community_id: str
+    status: str
+    payload_hash: str
+    thread_id: str
+    created_at: str
+    updated_at: str
+
+
+# Run metadata 在 CheckpointMetadata 中的键
+RUN_METADATA_KEY = "run_metadata"

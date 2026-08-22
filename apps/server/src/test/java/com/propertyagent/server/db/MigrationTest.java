@@ -71,7 +71,7 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(14, result.migrationsExecuted, "V1~V13 全部执行（含 V12_1 RLS 修正、V13 AgentControl/WorkItem/FailedTask）");
+        assertEquals(15, result.migrationsExecuted, "V1~V13 全部执行（含 V12_1 RLS 修正、V13 AgentControl/WorkItem/FailedTask、V13_1 Agent 回复消息元数据）");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()

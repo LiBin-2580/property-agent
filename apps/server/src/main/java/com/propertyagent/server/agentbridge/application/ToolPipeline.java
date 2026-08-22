@@ -96,7 +96,7 @@ public class ToolPipeline {
                 throw new BusinessException("INVALID_TOOL_ARGUMENT", HttpStatus.BAD_REQUEST, "写工具必须提供 Idempotency-Key");
             }
             String requestHash = IdempotentCommand.generateRequestHash(ctx.agentRunId(), toolName, request.toString());
-            Object result = idempotentCommand.execute(idempotencyKey, requestHash, () -> {
+            Object result = idempotentCommand.execute(ctx.tenantId(), idempotencyKey, requestHash, () -> {
                 Object r = executor.get();
                 toolAuditLogger.log(ctx, toolName, "EXECUTED", Map.of("riskLevel", spec.riskLevel()));
                 return r;
