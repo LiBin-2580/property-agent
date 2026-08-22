@@ -11,10 +11,16 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+import httpx
 import pytest
 
 from model_gateway.client import ModelGatewayClient, ModelGatewayError
-from model_gateway.schemas import ChatCompletionRequest, ModelMessage
+from model_gateway.schemas import (
+    ErrorCategory,
+    ModelMessage,
+    ResponseFormat,
+    StructuredRequest,
+)
 
 _MOCK_RESPONSE = {
     "id": "chatcmpl-http-mock-1",
@@ -23,7 +29,7 @@ _MOCK_RESPONSE = {
         {
             "message": {
                 "role": "assistant",
-                "content": "您好，物业费线上缴纳相关问题可以帮您查询。",
+                "content": '{"reply": "您好，物业费线上缴纳相关问题可以帮您查询。"}',
             },
             "finish_reason": "stop",
         }
@@ -36,16 +42,14 @@ class _MockMiMoHandler(BaseHTTPRequestHandler):
     """模拟 OpenAI-compatible Chat Completions 端点（POST /v1/chat/completions）。"""
 
     auth_header: str = "Bearer test-key"
-
     protocol_version = "HTTP/1.1"
 
     def _close_after(self, status: int) -> None:
-        # Windows 下 keep-alive 复用偶发 RST（WinError 10053），显式声明关闭连接
         self.send_response(status)
         self.send_header("Connection", "close")
         self.end_headers()
 
-    def do_POST(self) -> None:  # http.server 协议方法名固定为 do_POST
+    def do_POST(self) -> None:
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         if not self.path.endswith("/chat/completions"):
             self._close_after(404)
@@ -65,7 +69,7 @@ class _MockMiMoHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
-    def log_message(self, format: str, *args: object) -> None:  # 基类签名固定
+    def log_message(self, format: str, *args: object) -> None:
         pass
 
 
@@ -85,21 +89,25 @@ class _Server:
         self._server.server_close()
 
 
-def _request() -> ChatCompletionRequest:
-    return ChatCompletionRequest(
-        messages=[ModelMessage(role="user", content="物业费怎么交？")]
+def _request() -> StructuredRequest:
+    return StructuredRequest(
+        messages=[ModelMessage(role="user", content="物业费怎么交？")],
+        response_format=ResponseFormat(type="json_object"),
     )
 
 
-def test_real_http_connectivity_to_mock_gateway() -> None:
+@pytest.mark.asyncio
+async def test_real_http_connectivity_to_mock_gateway() -> None:
     """真实 HTTP 回环连通：成功路径返回正确 DTO。"""
     with _Server() as base_url:
-        client = ModelGatewayClient(
-            base_url=base_url,
-            api_key="test-key",
-            model="mimo-v2.5",
-        )
-        resp = client.chat(_request())
+        async with httpx.AsyncClient() as client:
+            gw = ModelGatewayClient(
+                client=client,
+                base_url=base_url,
+                api_key="test-key",
+                model="mimo-v2.5",
+            )
+            resp = await gw.chat_structured(_request(), agent_run_id="test-run")
 
     assert resp.id == "chatcmpl-http-mock-1"
     assert resp.model == "mimo-v2.5"
@@ -109,13 +117,17 @@ def test_real_http_connectivity_to_mock_gateway() -> None:
     assert resp.usage.completion_tokens == 14
 
 
-def test_real_http_connectivity_rejects_bad_key() -> None:
+@pytest.mark.asyncio
+async def test_real_http_connectivity_rejects_bad_key() -> None:
     """真实 HTTP 回环连通：错误密钥返回 401 并抛 ModelGatewayError。"""
     with _Server() as base_url:
-        client = ModelGatewayClient(
-            base_url=base_url,
-            api_key="wrong-key",
-            model="mimo-v2.5",
-        )
-        with pytest.raises(ModelGatewayError, match="非预期状态码 401"):
-            client.chat(_request())
+        async with httpx.AsyncClient() as client:
+            gw = ModelGatewayClient(
+                client=client,
+                base_url=base_url,
+                api_key="wrong-key",
+                model="mimo-v2.5",
+            )
+            with pytest.raises(ModelGatewayError) as exc_info:
+                await gw.chat_structured(_request(), agent_run_id="test-run")
+            assert exc_info.value.category == ErrorCategory.PROVIDER_ERROR

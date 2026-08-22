@@ -160,9 +160,7 @@ def _error_result(code: ToolErrorCode, message: str) -> ToolResult:
     )
 
 
-def _generate_idempotency_key(
-    agent_run_id: str, tool_name: str, payload: dict[str, object]
-) -> str:
+def _generate_idempotency_key(agent_run_id: str, tool_name: str, payload: dict[str, object]) -> str:
     """确定性幂等键生成（SHA-256(agentRunId|toolName|payload)，ExecPlan 假设 10）。
 
     格式：agent-tool:<hash>，与业务幂等键命名隔离。

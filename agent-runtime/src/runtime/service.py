@@ -202,9 +202,7 @@ class _RunRecord:
 
 def _compute_payload_hash(request: AgentRunCreateRequest) -> str:
     """计算规范化载荷 hash（SHA-256）。"""
-    content = json.dumps(
-        request.model_dump(), sort_keys=True, ensure_ascii=False
-    ).encode("utf-8")
+    content = json.dumps(request.model_dump(), sort_keys=True, ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(content).hexdigest()
 
 

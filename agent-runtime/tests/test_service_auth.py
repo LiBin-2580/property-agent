@@ -1,4 +1,4 @@
-﻿"""serviceAuth 契约测试（TEST-CON-004，ADR-013 验证条件 1）。
+"""serviceAuth 契约测试（TEST-CON-004，ADR-013 验证条件 1）。
 
 覆盖：合法签名 200；过期时间戳、重复 Nonce、错误密钥、篡改 Body、篡改 PATH、
 缺头 → 401 UNAUTHENTICATED；每次失败写安全审计；双密钥轮换宽限期语义。
@@ -72,13 +72,9 @@ def test_future_timestamp_returns_401(client: TestClient) -> None:
 
 def test_duplicate_nonce_returns_401(client: TestClient) -> None:
     fixed_nonce = "11111111-2222-3333-4444-555555555555"
-    first = sign_headers(
-        "GET", INTERNAL_PATH, b"", SERVICE_ID, ACTIVE_SECRET, nonce=fixed_nonce
-    )
+    first = sign_headers("GET", INTERNAL_PATH, b"", SERVICE_ID, ACTIVE_SECRET, nonce=fixed_nonce)
     assert client.get(INTERNAL_PATH, headers=first).status_code == 200
-    repeat = sign_headers(
-        "GET", INTERNAL_PATH, b"", SERVICE_ID, ACTIVE_SECRET, nonce=fixed_nonce
-    )
+    repeat = sign_headers("GET", INTERNAL_PATH, b"", SERVICE_ID, ACTIVE_SECRET, nonce=fixed_nonce)
     resp = client.get(INTERNAL_PATH, headers=repeat)
     assert resp.status_code == 401
     assert resp.json()["detail"]["code"] == "UNAUTHENTICATED"

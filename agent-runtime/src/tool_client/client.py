@@ -86,9 +86,7 @@ class ToolClient:
 
         try:
             if method.upper() == "GET":
-                response = await self._client.get(
-                    url, headers=headers, timeout=self._timeout
-                )
+                response = await self._client.get(url, headers=headers, timeout=self._timeout)
             else:
                 response = await self._client.post(
                     url, content=body_bytes, headers=headers, timeout=self._timeout

@@ -112,31 +112,35 @@ class ModelGatewayClient:
                 result = await self._chat_once(request, agent_run_id, attempt)
                 self._circuit.record_success()
                 latency_ms = int((time.monotonic() - start_time) * 1000)
-                emit_call_observation(ModelCallObservation(
-                    agent_run_id=agent_run_id,
-                    model=self._model,
-                    prompt_version=request.prompt_version,
-                    schema_version=request.schema_version,
-                    prompt_tokens=result.usage.prompt_tokens,
-                    completion_tokens=result.usage.completion_tokens,
-                    latency_ms=latency_ms,
-                    finish_reason=result.finish_reason,
-                    attempt=attempt,
-                ))
+                emit_call_observation(
+                    ModelCallObservation(
+                        agent_run_id=agent_run_id,
+                        model=self._model,
+                        prompt_version=request.prompt_version,
+                        schema_version=request.schema_version,
+                        prompt_tokens=result.usage.prompt_tokens,
+                        completion_tokens=result.usage.completion_tokens,
+                        latency_ms=latency_ms,
+                        finish_reason=result.finish_reason,
+                        attempt=attempt,
+                    )
+                )
                 return result
             except ModelGatewayError as exc:
                 last_error = exc
                 self._circuit.record_failure()
                 latency_ms = int((time.monotonic() - start_time) * 1000)
-                emit_call_observation(ModelCallObservation(
-                    agent_run_id=agent_run_id,
-                    model=self._model,
-                    prompt_version=request.prompt_version,
-                    schema_version=request.schema_version,
-                    latency_ms=latency_ms,
-                    error_category=exc.category,
-                    attempt=attempt,
-                ))
+                emit_call_observation(
+                    ModelCallObservation(
+                        agent_run_id=agent_run_id,
+                        model=self._model,
+                        prompt_version=request.prompt_version,
+                        schema_version=request.schema_version,
+                        latency_ms=latency_ms,
+                        error_category=exc.category,
+                        attempt=attempt,
+                    )
+                )
                 if not exc.retryable or attempt > self._max_retries:
                     break
                 await _async_jitter()
@@ -230,9 +234,7 @@ def _parse_and_validate(
             # TODO: M4-4b 用具体 Schema 校验 parsed；M4-4a 只验证 JSON 可解析
 
         finish_reason_raw = first.get("finish_reason")
-        finish_reason = (
-            finish_reason_raw if isinstance(finish_reason_raw, str) else None
-        )
+        finish_reason = finish_reason_raw if isinstance(finish_reason_raw, str) else None
 
         usage_raw = raw.get("usage")
         prompt_tokens = 0
@@ -240,9 +242,7 @@ def _parse_and_validate(
         if isinstance(usage_raw, dict):
             prompt_tokens = usage_raw.get("prompt_tokens", 0)
             completion_tokens = usage_raw.get("completion_tokens", 0)
-            if not isinstance(prompt_tokens, int) or not isinstance(
-                completion_tokens, int
-            ):
+            if not isinstance(prompt_tokens, int) or not isinstance(completion_tokens, int):
                 raise TypeError("usage token 字段类型非法")
 
         return ChatCompletionResponse(
