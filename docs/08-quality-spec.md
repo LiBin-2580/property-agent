@@ -144,7 +144,7 @@ related_documents:
 |---|---|
 | `STATE-IMP-001` 导入批次 | INVALID→VALIDATING 重新校验；READY→CONFIRMED 整批写入；失败进入 FAILED 无部分数据；非经理确认被拒 |
 | `STATE-KB-001` 知识条目 | DRAFT→PUBLISHED→DISABLED；重新发布产生新事件；未发布内容不得作为回答依据（BR-008） |
-| `STATE-CS-001` 对话控制 | WAITING_*/RESOLVED 新消息回 OPEN；HUMAN_TAKEOVER 与 PAUSED 下 Agent 写操作被拒（AC-008） |
+| `STATE-CS-001` 对话控制 | WAITING_*/RESOLVED 新消息回 OPEN；HUMAN_TAKEOVER 与 PAUSED 下 Agent 写操作被拒（AC-008）；PAUSED 三范围检查：CONVERSATION/OWNER/AGENT（AgentControlIntegrationTest） |
 | `STATE-WO-001` 工单 | 全部主状态转换；拒单回 PENDING_ASSIGNMENT；验收不通过回 IN_PROGRESS；CLOSED 反馈未解决重开；业主取消申请不直接改状态；CANCELLED/REJECTED 不可重开（INV-012）；L3 不进入自动派单 |
 | `STATE-BILL-001` 账单 | 预览不参与应缴；部分缴/缴清按余额原子转换；有缴费记录不可取消（INV-013）；取消同步终止催缴并失效审批；CANCELLED 不进收缴率分母 |
 | `STATE-COL-001` 催缴任务 | 争议暂停；恢复必须 ROLE-003 批准（BR-017）；缴清 COMPLETED；同阶段无重复有效任务（FR-COL-002） |
@@ -259,7 +259,7 @@ related_documents:
 | AC-005 | TEST-SEC-005 | 集成测试：业主绑定房屋数据范围 |
 | AC-006 | TEST-AGENT-001 | Agent eval：多意图识别 |
 | AC-007 | TEST-AGENT-002 | Agent eval：无依据拒答与转人工 |
-| AC-008 | TEST-CS-001、TEST-SM-003 | 集成测试：接管期间写工具拒绝 |
+| AC-008 | TEST-CS-001、TEST-SM-003、AgentControlIntegrationTest | 集成测试：接管期间写工具拒绝（ControlGate 三范围 PAUSED + HUMAN_TAKEOVER） |
 | AC-009 | TEST-WO-001、TEST-AGENT-003 | 集成测试 + eval：L1 自动派单 |
 | AC-010 | TEST-WO-002、TEST-AGENT-003 | 集成测试 + eval：紧急/冲突转审批或人工 |
 | AC-011 | TEST-WO-003、TEST-SM-004 | 集成测试：完工未验收保持待验收 |

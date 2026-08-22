@@ -355,6 +355,7 @@ Message 原文、Payment、PaymentAdjustment、已确认 Bill 计算快照、Wor
 - 每日欠费扫描、1/7/15/30 天节点、30 分钟接单超时、24 小时验收超时和审批 24 小时过期均由同一任务机制承载。
 - 投递语义是 at-least-once；每条任务携带稳定 `event_id`、`agent_run_id`、载荷版本、业务唯一键、`correlation_id` 和幂等键，不宣称 Exactly-once。
 - Agent Runtime 对重复 `agent_run_id` 返回同一 Run；Java Tool API 对同幂等键同载荷返回首次结果，对同键不同载荷返回冲突。
+- **V13 失败任务登记**：`failed_task` 表（FORCE RLS，唯一约束 `(tenant_id, task_id)` 幂等）由 `AgentRunDispatcher` 业务错误路径写入，`FailedTaskService`（`operations.api` @NamedInterface）提供 `register` 方法。M4 阶段仅登记，M8 实现接管/重试界面。
 
 ### 10.3 事件一致性
 
@@ -472,6 +473,7 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN | SUCCEEDED | FAILED | C
 - L2：只创建包含对象快照和版本的 ApprovalRequest；批准后重新校验当前状态，再执行原子业务命令。
 - L3：只创建 WorkItem 和材料摘要，不生成可自动执行的工具调用。
 - 人工专属财务动作不进入 Agent 写工具集合。
+- **暂停/接管检查**（V13 ControlGate）：`assertWritable` 联合检查 HUMAN_TAKEOVER（M3）与三范围 PAUSED——CONVERSATION(conversationId)、OWNER(ownerAccountId，经 `ConversationContextQueryService`)、AGENT(AgentScopeConstants 预置 UUID)；任一命中返回 409 STATE_CONFLICT。只读工具（query-context/knowledge-search）不经过 ControlGate。`agent_control` 表（FORCE RLS，部分唯一索引防重复 PAUSED）存储暂停记录，`AgentControlQueryService`（`agentbridge.api` @NamedInterface）提供 `isPaused(scopeType, scopeId)` 查询。
 - 模型看到的是最小必要、已脱敏上下文；密钥、密码、跨 Tenant 数据和无权财务字段永不进入 Prompt。
 
 ## 14. 审计、日志与可观测性

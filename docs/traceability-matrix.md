@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.0.3
+version: 1.0.4
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-08-19
+last_updated: 2026-08-22
 last_reviewed: 2026-08-07
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
@@ -75,7 +75,7 @@ related_documents:
 | FR-CS-005 | BR-008、BR-009 | PAGE-CS-002、FLOW-003 | ENTITY-KB-001、ENTITY-CS-002 | agentKnowledgeSearch、agentReplyMessage | AGENT-001（回答）；knowledge-search、reply-message | AC-007 | TEST-AGENT-002 | Ready |
 | FR-CS-006 | BR-001、BR-002 | PAGE-CS-002 | ENTITY-BILL-002、ENTITY-WO-001 | agentQueryContext、getCustomerServiceBillSummary | AGENT-001（业务查询）；query-context | AC-031 | TEST-SEC-010 | Ready |
 | FR-CS-007 | BR-009 | PAGE-CS-002、FLOW-003 | ENTITY-OPS-001、STATE-CS-001 | agentCreateWorkItem | AGENT-001（转人工）；create-work-item | AC-007 | TEST-AGENT-002 | Ready |
-| FR-CS-008 | BR-009、INV-006 | PAGE-CS-002、FLOW-003 | ENTITY-AGT-002、STATE-CS-001 | takeoverConversation、releaseConversation | AGENT-001（接管期间只读建议） | AC-008 | TEST-CS-001、TEST-SM-003 | Ready |
+| FR-CS-008 | BR-009、INV-006 | PAGE-CS-002、FLOW-003 | ENTITY-AGT-002、STATE-CS-001 | takeoverConversation、releaseConversation | AGENT-001（接管期间只读建议） | AC-008 | TEST-CS-001、TEST-SM-003、AgentControlIntegrationTest | Ready |
 | FR-CS-009 | BR-001 | PAGE-CS-002、PAGE-OWN-003 | ENTITY-CS-002 | createOwnerMessage、createStaffMessage、getConversation | 不适用（消息为不可变事实） | AC-006（原消息保留） | TEST-CS-001 | Ready |
 | FR-CS-010 | BR-023、INV-004 | PAGE-CS-002 | ENTITY-BILL-002 | getCustomerServiceBillSummary | AGENT-001（摘要查询）；query-context | AC-031 | TEST-SEC-010 | Ready |
 
@@ -140,8 +140,8 @@ related_documents:
 | FR-AGT-003 | BR-018、INV-007 | PAGE-AGT-001、FLOW-007 | ENTITY-AGT-001、STATE-APR-001 | agentRequestApproval、getApprovalRequest、listApprovalRequests | AGENT-002、AGENT-003（L2 工具） | AC-021、AC-023 | TEST-COL-005、TEST-SM-009 | Ready |
 | FR-AGT-004 | BR-019、INV-007 | PAGE-AGT-002、FLOW-007 | ENTITY-OPS-001 | agentCreateWorkItem | 全部（L3 工具） | AC-022、AC-032 | TEST-COL-006、TEST-WO-005 | Ready |
 | FR-AGT-005 | BR-017、BR-018、INV-004 | PAGE-AGT-001、FLOW-007 | ENTITY-AGT-001、STATE-APR-001 | approveApprovalRequest、rejectApprovalRequest、returnApprovalRequest、withdrawApprovalRequest | 审批为人工操作（Agent 不得冒充） | AC-020、AC-021 | TEST-COL-004、TEST-COL-005、TEST-SM-009 | Ready |
-| FR-AGT-006 | BR-001 | PAGE-AGT-002、FLOW-007 | ENTITY-AGT-002 | pauseAgentControl、resumeAgentControl、listAgentControls | 不适用（人工治理操作） | AC-008（对话暂停）、AC-019（催缴暂停） | TEST-AGT-001 | Ready |
-| FR-AGT-007 | BR-009、INV-006 | PAGE-CS-002、PAGE-AGT-002 | ENTITY-AGT-002、STATE-CS-001 | takeoverConversation、releaseConversation、pauseAgentControl | AGENT-001~003（接管期间写工具拒绝） | AC-008 | TEST-CS-001、TEST-SM-003 | Ready |
+| FR-AGT-006 | BR-001 | PAGE-AGT-002、FLOW-007 | ENTITY-AGT-002 | pauseAgentControl、resumeAgentControl、listAgentControls | 不适用（人工治理操作） | AC-008（对话暂停）、AC-019（催缴暂停） | TEST-AGT-001、AgentControlIntegrationTest | Ready |
+| FR-AGT-007 | BR-009、INV-006 | PAGE-CS-002、PAGE-AGT-002 | ENTITY-AGT-002、STATE-CS-001 | takeoverConversation、releaseConversation、pauseAgentControl | AGENT-001~003（接管期间写工具拒绝） | AC-008 | TEST-CS-001、TEST-SM-003、AgentControlIntegrationTest | Ready |
 | FR-AGT-008 | BR-020、INV-011 | FLOW-008 | ENTITY-CS-003、ENTITY-WO-001、ENTITY-COL-003 | submitAgentRun、getAgentRun、listAgentRuns、resumeAgentRun | Orchestrator（AGENT-001~003 共享上下文） | AC-024 | TEST-E2E-001 | Ready |
 | FR-AGT-009 | BR-020、NFR-REL-002 | PAGE-AGT-002、FLOW-007 | ENTITY-OPS-001、STATE-CS-001 | listFailedTasks、takeoverFailedTask、retryFailedTask、getAgentRun | 全部（降级路径） | AC-023 | TEST-AGT-001、TEST-REL-002 | Ready |
 | FR-AGT-010 | BR-020、NFR-REL-001 | PAGE-AGT-002 | ENTITY-AGT-001、ENTITY-COL-001 | 全部写工具（幂等键） | 全部（幂等语义） | AC-023 | TEST-REL-001 | Ready |
