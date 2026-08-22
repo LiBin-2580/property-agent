@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.47.0
+version: 1.48.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -106,20 +106,21 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 - P006-M4-4a（Model Gateway、tool_client、Checkpoint 与 Runtime 端点）：已完成（2026-08-22），验证通过（Python 25 测试全绿 + ruff + mypy --strict）。
 - P006-M4-4b 前置——Java reply-message 消息落库能力：已完成（2026-08-22），验证通过（Java 130 测试全绿 + Modulith 结构验证）。方案 A′：Message 新增 reply_kind/follow_up_questions/sources 三个可空字段（V13_1），幂等 Mapper 对齐 (tenant_id, key) 表结构，修复 JSON 序列化和统一事务边界。API Contract 升级到 v1.0.4（Review）。
 - P006-M4-4b 前置——Checkpoint metadata 重启恢复：已完成（2026-08-22），验证通过（Python 34 测试全绿 + ruff + mypy --strict）。Run metadata 持久化到 Checkpoint metadata dict，支持进程重启后从 Checkpoint 重建进程内缓存。证据 `evidence/P006-M4-4b-pre-checkpoint-metadata-recovery-evidence.md`。
+- P006-M4-4b（客服 Agent Subgraph 与 Orchestrator 顶层图）：已完成（2026-08-23），验证通过（Python 37 测试全绿 + ruff + mypy --strict）。实现客服 Subgraph（AGENT-001）、Orchestrator 顶层图、Runtime 异步执行接线。证据 `evidence/P006-M4-4b-evidence.md`。
 
 ## 下一步
 
-1. P006-M4-4b 前置任务全部完成，重新跑编码就绪评审。
+1. P006-M4-4b 已完成，进入 M4-5（eval 首批与前端 Agent 状态）或 M4-6（MiMo 真实联调）。
 2. API Contract v1.0.4 独立 Review 后转 Active。
 3. M4/M5/M6 并行窗口：李彬负责 M4（P006）与 M5（P007），曾旭辉负责 M6（P005）；P006 状态已转 Active v1.0.0（三决策已确认），P005/P007 待确认。
-4. 测试基线：Java 130 测试、前端 4 项、TEST-CON-001/002/003/004、Python 34 测试（+9）、Modulith 16 模块。
+4. 测试基线：Java 130 测试、前端 4 项、TEST-CON-001/002/003/004、Python 37 测试（+3）、Modulith 16 模块。
 5. Python 新增依赖：langgraph-checkpoint-postgres 3.1.2、psycopg[binary] 3.3.4（决策 2 批准）。
 
 ## 当前阻塞
 
 - `BLK-DEL-003`（实现门禁）：M2 起的具体 Migration 表名与字段在对应 ExecPlan 中按 System Design/API Contract 细化——**M2 部分已关闭（2026-08-19）**，**M3 部分已关闭（2026-08-20，P004 §6 细化并批准）**；M6 部分由对应 ExecPlan 细化时关闭。
 - 真实 MiMo 网关联调（图片、超时、限流、错误响应）属于实现门禁，延后到 M4 验证；M1 已以 mock 网关完成最小连通验证（验证级别 mock）。
-- P006-M4-4b Blocking：四个 Tool 契约已按 ADR-014 收敛，`docs/06-api-contract.yaml` v1.0.4（Review）与 `docs/07-ai-agent-spec.md` v1.1.0 已 Review 转 Active（2026-08-22）；Java `reply-message` 前置任务已完成（方案 A′，2026-08-22，证据 `evidence/P006-M4-4b-pre-java-reply-message-evidence.md`）；Checkpoint metadata 重启恢复已完成（2026-08-22，证据 `evidence/P006-M4-4b-pre-checkpoint-metadata-recovery-evidence.md`）。**前置任务全部完成，可以重新跑编码就绪评审。**
+- P006-M4-4b：已完成（2026-08-23），验证通过（Python 37 测试全绿 + ruff + mypy --strict）。客服 Subgraph、Orchestrator 顶层图、Runtime 异步执行接线全部实现。证据 `evidence/P006-M4-4b-evidence.md`。**M4 里程碑核心编码完成。**
 - 无可靠来源的行业数字已排除出项目事实；效率和收益数字仅作为试点假设，不进入 V1 硬性验收。
 
 ## 活跃计划

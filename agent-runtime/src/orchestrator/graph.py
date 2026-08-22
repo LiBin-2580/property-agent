@@ -1,67 +1,114 @@
-"""Orchestrator 顶层图（占位骨架）。
+"""Orchestrator 顶层图。
 
-ADR-003 / System Design §13.2：一次 Agent Run 由顶层 Orchestrator 管理，
-按意图路由到三个业务 Subgraph。M1 只建空图骨架；意图识别、L2 interrupt、
-Checkpoint 持久化在 M4 起落地。
+P006-M4-4b 步骤 3：按 Spec §7 接线客服 Subgraph 和 M4 人工降级路由。
 """
 
 from __future__ import annotations
 
-from typing import TypedDict
+import logging
+from typing import Any
 
 from langgraph.graph import END, START, StateGraph
-from langgraph.graph.state import CompiledStateGraph
 
-from agents.builders import (
-    build_collection_graph,
-    build_customer_service_graph,
-    build_repair_graph,
-)
+from agents.customerservice.graph import build_customer_service_graph
+from agents.customerservice.state import CustomerServiceState
+from model_gateway.client import ModelGatewayClient
+from orchestrator.routing import route_by_agent_type
+from orchestrator.state import OrchestratorState
+from tool_client.tools import ToolExecutor
 
-SUBGRAPH_CUSTOMER_SERVICE = "customer_service"
-SUBGRAPH_REPAIR = "repair"
-SUBGRAPH_COLLECTION = "collection"
+logger = logging.getLogger("orchestrator.graph")
 
 
-class OrchestratorState(TypedDict):
-    """一次 Agent Run 的顶层状态（M1 最小字段；M4 按 Agent Spec §5 扩展）。"""
+async def create_recovery_work_item(state: OrchestratorState) -> dict[str, object]:
+    """创建 AGENT_RECOVERY 人工任务。
 
-    agent_run_id: str
-    intent: str
-    next: str
+    Spec §7.1：未知 agentType、未知 actionPlan 和未来 Subgraph 名称统一创建人工任务。
+    """
+    logger.info("create_recovery_work_item agent_run_id=%s", state.get("agent_run_id"))
 
-
-def _route(state: OrchestratorState) -> dict[str, str]:
-    """按意图分发到对应 Subgraph；未知意图走客服兜底（M1 占位，M4 实现降级路由）。"""
-    intent = state["intent"]
-    if intent == "repair":
-        return {"next": SUBGRAPH_REPAIR}
-    if intent == "collection":
-        return {"next": SUBGRAPH_COLLECTION}
-    return {"next": SUBGRAPH_CUSTOMER_SERVICE}
+    # 这里只是占位，实际实现在 RuntimeService 中
+    return {
+        "last_error_code": "UNSUPPORTED_AGENT_TYPE",
+        "escalation_reason": f"M4 阶段不支持 {state.get('agent_type', '')} 类型",
+    }
 
 
-type GraphT = CompiledStateGraph[OrchestratorState, None, OrchestratorState, OrchestratorState]
+def build_orchestrator_graph(
+    model_gateway: ModelGatewayClient,
+    tool_executor: ToolExecutor,
+) -> StateGraph[OrchestratorState]:
+    """构建顶层 Orchestrator 图。
 
+    Spec §7.1：
+    - CUSTOMER_SERVICE 进入客服 Subgraph
+    - WORK_ORDER、COLLECTION 在 4b 不执行真实业务图，统一创建人工任务
+    - ORCHESTRATOR 只有 payload 显式包含 targetAgentType=CUSTOMER_SERVICE 时才允许进入
+    """
+    graph: StateGraph[OrchestratorState] = StateGraph(OrchestratorState)
 
-def build_orchestrator_graph() -> GraphT:
-    """构建顶层 Orchestrator 图：start → route → Subgraph → END。"""
-    builder = StateGraph(OrchestratorState)
-    builder.add_node("route", _route)
-    builder.add_node(SUBGRAPH_CUSTOMER_SERVICE, build_customer_service_graph())
-    builder.add_node(SUBGRAPH_REPAIR, build_repair_graph())
-    builder.add_node(SUBGRAPH_COLLECTION, build_collection_graph())
-    builder.add_edge(START, "route")
-    builder.add_conditional_edges(
-        "route",
-        lambda state: state["next"],
+    # 添加节点
+    cs_subgraph = _build_customer_service_subgraph(model_gateway, tool_executor)
+    graph.add_node("customer_service", cs_subgraph)
+    graph.add_node("create_recovery_work_item", create_recovery_work_item)
+
+    # 条件边：按 agentType 路由
+    graph.add_conditional_edges(
+        START,
+        route_by_agent_type,
         {
-            SUBGRAPH_CUSTOMER_SERVICE: SUBGRAPH_CUSTOMER_SERVICE,
-            SUBGRAPH_REPAIR: SUBGRAPH_REPAIR,
-            SUBGRAPH_COLLECTION: SUBGRAPH_COLLECTION,
+            "customer_service": "customer_service",
+            "create_recovery_work_item": "create_recovery_work_item",
         },
     )
-    builder.add_edge(SUBGRAPH_CUSTOMER_SERVICE, END)
-    builder.add_edge(SUBGRAPH_REPAIR, END)
-    builder.add_edge(SUBGRAPH_COLLECTION, END)
-    return builder.compile(name="orchestrator")
+
+    # 固定边：customer_service → END
+    graph.add_edge("customer_service", END)
+
+    # 固定边：create_recovery_work_item → END
+    graph.add_edge("create_recovery_work_item", END)
+
+    return graph
+
+
+def _build_customer_service_subgraph(
+    model_gateway: ModelGatewayClient,
+    tool_executor: ToolExecutor,
+) -> Any:
+    """构建客服 Subgraph 包装函数。"""
+
+    async def customer_service_node(state: OrchestratorState) -> dict[str, object]:
+        """客服 Subgraph 节点。"""
+        logger.info("customer_service_node agent_run_id=%s", state.get("agent_run_id"))
+
+        # 构建客服 Subgraph
+        cs_graph = build_customer_service_graph(model_gateway, tool_executor)
+        compiled_cs_graph = cs_graph.compile()
+
+        # 转换状态
+        cs_state: CustomerServiceState = {
+            "agent_run_id": state.get("agent_run_id", ""),
+            "tenant_id": state.get("tenant_id", ""),
+            "community_id": state.get("community_id", ""),
+            "conversation_id": state.get("conversation_id", ""),
+            "message_id": state.get("message_id", ""),
+            "correlation_id": state.get("correlation_id", ""),
+            "payload_version": state.get("payload_version", "agent-run-v1"),
+            "raw_message": state.get("raw_message", ""),
+            "sender_type": state.get("sender_type", ""),
+            "channel": state.get("channel", ""),
+        }
+
+        # 执行客服 Subgraph
+        result = await compiled_cs_graph.ainvoke(cs_state)
+
+        # 返回结果
+        return {
+            "current_subgraph": "customer_service",
+            "current_node": result.get("current_node", ""),
+            "state_version": result.get("state_version", 0),
+            "last_error_code": result.get("last_error_code", ""),
+            "escalation_reason": result.get("escalation_reason", ""),
+        }
+
+    return customer_service_node

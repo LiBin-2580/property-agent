@@ -1,0 +1,95 @@
+"""客服 Agent Subgraph 图定义。
+
+P006-M4-4b 步骤 2：构建客服 Subgraph，按 Spec §6.1 节点顺序组装。
+"""
+
+from __future__ import annotations
+
+import logging
+
+from langgraph.graph import END, StateGraph
+
+from agents.customerservice.nodes import (
+    classify_intent,
+    compose_answer,
+    compose_clarify,
+    create_work_item,
+    finalize,
+    knowledge_search,
+    normalize_input,
+    query_context,
+    reply_message,
+    validate_decision_node,
+)
+from agents.customerservice.routing import route_action
+from agents.customerservice.state import CustomerServiceState
+from model_gateway.client import ModelGatewayClient
+from tool_client.tools import ToolExecutor
+
+logger = logging.getLogger("customerservice.graph")
+
+
+def build_customer_service_graph(
+    model_gateway: ModelGatewayClient,
+    tool_executor: ToolExecutor,
+) -> StateGraph[CustomerServiceState]:
+    """构建客服 Subgraph。
+
+    Spec §6.1：固定主流程如下，条件分支只能通过 add_conditional_edges 表达。
+    """
+    graph: StateGraph[CustomerServiceState] = StateGraph(CustomerServiceState)
+
+    # 添加节点
+    graph.add_node("normalize_input", normalize_input)
+    graph.add_node("query_context", lambda state: query_context(state, tool_executor))
+    graph.add_node("classify_intent", lambda state: classify_intent(state, model_gateway))
+    graph.add_node("validate_decision", validate_decision_node)
+    graph.add_node("knowledge_search", lambda state: knowledge_search(state, tool_executor))
+    graph.add_node("compose_answer", compose_answer)
+    graph.add_node("compose_clarify", compose_clarify)
+    graph.add_node("reply_message", lambda state: reply_message(state, tool_executor))
+    graph.add_node("create_work_item", lambda state: create_work_item(state, tool_executor))
+    graph.add_node("finalize", finalize)
+
+    # 设置入口
+    graph.set_entry_point("normalize_input")
+
+    # 固定边：normalize_input → query_context
+    graph.add_edge("normalize_input", "query_context")
+
+    # 固定边：query_context → classify_intent
+    graph.add_edge("query_context", "classify_intent")
+
+    # 固定边：classify_intent → validate_decision
+    graph.add_edge("classify_intent", "validate_decision")
+
+    # 条件边：validate_decision → route_action
+    graph.add_conditional_edges(
+        "validate_decision",
+        route_action,
+        {
+            "knowledge_search": "knowledge_search",
+            "compose_clarify": "compose_clarify",
+            "create_work_item": "create_work_item",
+        },
+    )
+
+    # 固定边：knowledge_search → compose_answer
+    graph.add_edge("knowledge_search", "compose_answer")
+
+    # 固定边：compose_answer → reply_message
+    graph.add_edge("compose_answer", "reply_message")
+
+    # 固定边：compose_clarify → reply_message
+    graph.add_edge("compose_clarify", "reply_message")
+
+    # 固定边：reply_message → finalize
+    graph.add_edge("reply_message", "finalize")
+
+    # 固定边：create_work_item → finalize
+    graph.add_edge("create_work_item", "finalize")
+
+    # 固定边：finalize → END
+    graph.add_edge("finalize", END)
+
+    return graph

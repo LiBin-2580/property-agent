@@ -23,15 +23,25 @@ class KnowledgeSearchRequest(BaseModel):
     """agentKnowledgeSearch 请求（L1 只读）。"""
 
     query: str = Field(min_length=1, max_length=500, description="搜索关键词")
-    conversationId: str | None = Field(default=None, description="对话 ID（可选上下文）")
+    limit: int = Field(default=5, ge=1, le=10, description="返回结果数量")
+
+
+class AgentReplySource(BaseModel):
+    """来源引用（契约 AgentReplySource）。"""
+
+    reference: str = Field(min_length=1, max_length=200, description="引用标识")
+    title: str | None = Field(default=None, max_length=200, description="标题")
+    snippet: str | None = Field(default=None, max_length=1000, description="片段")
 
 
 class AgentReplyRequest(BaseModel):
     """agentReplyMessage 请求（L1 写，需幂等键）。"""
 
     conversationId: str = Field(description="对话 ID（UUID）")
-    content: str = Field(min_length=1, max_length=2000, description="回复内容")
-    channel: str = Field(default="AGENT_REPLY", description="消息渠道")
+    content: str = Field(min_length=1, max_length=4000, description="回复内容")
+    kind: str = Field(description="回复类型：ANSWER | CLARIFY")
+    followUpQuestions: list[str] = Field(default_factory=list, description="追问问题列表")
+    sources: list[AgentReplySource] = Field(default_factory=list, description="来源引用")
 
 
 class AgentCreateWorkItemRequest(BaseModel):

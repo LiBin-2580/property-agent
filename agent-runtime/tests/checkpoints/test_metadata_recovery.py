@@ -145,9 +145,9 @@ async def test_submit_idempotent_from_checkpoint(
     mock_checkpoint_manager.load_run_metadata.return_value = stored_metadata
 
     # 计算正确的 payload hash
-    content = json.dumps(
-        sample_request.model_dump(), sort_keys=True, ensure_ascii=False
-    ).encode("utf-8")
+    content = json.dumps(sample_request.model_dump(), sort_keys=True, ensure_ascii=False).encode(
+        "utf-8"
+    )
     correct_hash = hashlib.sha256(content).hexdigest()
     stored_metadata["payload_hash"] = correct_hash
 

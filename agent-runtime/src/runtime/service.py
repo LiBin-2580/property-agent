@@ -4,18 +4,22 @@
 审查修订第 8 条：单 Run 配额 enforcement 由 RuntimeService 负责。
 
 P006-M4-4b 前置：将 Run metadata 持久化到 Checkpoint metadata，支持进程重启恢复。
+P006-M4-4b：接线 Orchestrator 异步执行与恢复。
 """
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 
 from checkpoints.runtime_state import RunMetadata
 from checkpoints.saver import CheckpointManager
+from model_gateway.client import ModelGatewayClient
 from runtime.models import (
     AgentRunCreateRequest,
     AgentRunPage,
@@ -24,6 +28,7 @@ from runtime.models import (
     AgentRunState,
     AgentType,
 )
+from tool_client.tools import ToolExecutor
 
 logger = logging.getLogger("runtime.service")
 
@@ -44,12 +49,22 @@ class RuntimeService:
     依赖 CheckpointManager Protocol，不直接访问业务库。
     审查修订第 1 条：进程内缓存作为性能层，权威来源是 Checkpoint metadata。
     P006-M4-4b 前置：submit 时写入 Checkpoint metadata，重启时从 Checkpoint 重建缓存。
+    P006-M4-4b：接线 Orchestrator 异步执行与恢复。
     """
 
-    def __init__(self, checkpoint_manager: CheckpointManager) -> None:
+    def __init__(
+        self,
+        checkpoint_manager: CheckpointManager,
+        model_gateway: ModelGatewayClient | None = None,
+        tool_executor: ToolExecutor | None = None,
+    ) -> None:
         self._checkpoint_manager = checkpoint_manager
+        self._model_gateway = model_gateway
+        self._tool_executor = tool_executor
         # 进程内缓存（性能层，审查修订第 1 条）
         self._runs: dict[str, _RunRecord] = {}
+        # 异步任务注册表（Spec §8.1：task registry）
+        self._tasks: dict[str, asyncio.Task[None]] = {}
         # 从 Checkpoint 重建缓存
         self._rebuild_cache_from_checkpoint()
 
@@ -181,7 +196,22 @@ class RuntimeService:
             request.agentType.value,
         )
 
-        # TODO: M4-4b 异步 invoke graph
+        # 异步 invoke graph（Spec §8.1：submit 返回 202 后后台执行）
+        if self._model_gateway and self._tool_executor:
+            task = asyncio.create_task(
+                self._execute_run(run_id, request),
+                name=f"agent-run-{run_id}",
+            )
+            self._tasks[run_id] = task
+
+            # 添加完成回调
+            def _done_callback(t: asyncio.Task[None], rid: str = run_id) -> None:
+                self._on_task_done(rid, t)
+
+            task.add_done_callback(_done_callback)
+        else:
+            logger.warning("submit_skip_async: model_gateway or tool_executor not set")
+
         return _to_response(record)
 
     async def list_runs(
@@ -296,6 +326,110 @@ class RuntimeService:
         self._checkpoint_manager.save_run_metadata(run_id, run_metadata)
 
         return _to_response(record)
+
+    async def _execute_run(self, run_id: str, request: AgentRunCreateRequest) -> None:
+        """异步执行 Agent Run。
+
+        Spec §8.1：submit 返回 202 后后台执行，异常必须回写稳定状态。
+        """
+        from orchestrator.graph import build_orchestrator_graph
+
+        logger.info("_execute_run_start agentRunId=%s", run_id)
+
+        record = self._runs.get(run_id)
+        if record is None:
+            logger.error("_execute_run_not_found agentRunId=%s", run_id)
+            return
+
+        # 更新状态为 RUNNING
+        record.status = AgentRunState.RUNNING
+        record.updated_at = datetime.now(UTC)
+        self._update_checkpoint_status(run_id, record, "RUNNING")
+
+        try:
+            # 构建 Orchestrator 图
+            if not self._model_gateway or not self._tool_executor:
+                logger.error("_execute_run_missing_dependencies agentRunId=%s", run_id)
+                record.status = AgentRunState.FAILED
+                return
+
+            graph = build_orchestrator_graph(self._model_gateway, self._tool_executor)
+            compiled_graph = graph.compile()
+
+            # 构造初始状态
+            from orchestrator.state import OrchestratorState
+
+            payload = request.payload or {}
+            initial_state: OrchestratorState = {
+                "agent_run_id": run_id,
+                "tenant_id": request.tenantId,
+                "community_id": request.communityId,
+                "conversation_id": str(payload.get("conversationId", "")),
+                "message_id": str(payload.get("messageId", "")),
+                "correlation_id": request.correlationId or "",
+                "payload_version": request.payloadVersion,
+                "raw_message": str(payload.get("content", "")),
+                "sender_type": str(payload.get("senderType", "")),
+                "channel": str(payload.get("channel", "")),
+                "agent_type": request.agentType.value,
+            }
+
+            # 执行图
+            result: dict[str, Any] = await compiled_graph.ainvoke(initial_state)
+
+            # 根据结果更新状态
+            last_error = result.get("last_error_code", "")
+            if last_error:
+                record.status = AgentRunState.FAILED
+                logger.warning("_execute_run_failed agentRunId=%s error=%s", run_id, last_error)
+            else:
+                record.status = AgentRunState.SUCCEEDED
+                logger.info("_execute_run_succeeded agentRunId=%s", run_id)
+
+        except Exception as ex:
+            logger.error("_execute_run_exception agentRunId=%s error=%s", run_id, ex)
+            record.status = AgentRunState.FAILED
+
+        finally:
+            record.updated_at = datetime.now(UTC)
+            self._update_checkpoint_status(run_id, record, record.status.value)
+            # 从任务注册表移除
+            self._tasks.pop(run_id, None)
+
+    def _on_task_done(self, run_id: str, task: asyncio.Task[None]) -> None:
+        """任务完成回调。
+
+        Spec §8.1：使用 done callback 回写异常。
+        """
+        if task.cancelled():
+            logger.warning("_on_task_done_cancelled agentRunId=%s", run_id)
+            record = self._runs.get(run_id)
+            if record:
+                record.status = AgentRunState.CANCELLED
+                record.updated_at = datetime.now(UTC)
+                self._update_checkpoint_status(run_id, record, "CANCELLED")
+        elif task.exception():
+            logger.error("_on_task_done_exception agentRunId=%s error=%s", run_id, task.exception())
+            record = self._runs.get(run_id)
+            if record:
+                record.status = AgentRunState.FAILED
+                record.updated_at = datetime.now(UTC)
+                self._update_checkpoint_status(run_id, record, "FAILED")
+
+    def _update_checkpoint_status(self, run_id: str, record: _RunRecord, status: str) -> None:
+        """更新 Checkpoint metadata 中的状态。"""
+        run_metadata: RunMetadata = {
+            "agent_run_id": run_id,
+            "agent_type": record.agent_type,
+            "tenant_id": record.tenant_id,
+            "community_id": record.community_id,
+            "status": status,
+            "payload_hash": record.payload_hash,
+            "thread_id": record.id,
+            "created_at": record.created_at.isoformat(),
+            "updated_at": record.updated_at.isoformat(),
+        }
+        self._checkpoint_manager.save_run_metadata(run_id, run_metadata)
 
 
 class _RunRecord:
