@@ -108,19 +108,20 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 - P006-M4-4b 前置——Checkpoint metadata 重启恢复：已完成（2026-08-22），验证通过（Python 34 测试全绿 + ruff + mypy --strict）。Run metadata 持久化到 Checkpoint metadata dict，支持进程重启后从 Checkpoint 重建进程内缓存。证据 `evidence/P006-M4-4b-pre-checkpoint-metadata-recovery-evidence.md`。
 - P006-M4-4b（客服 Agent Subgraph 与 Orchestrator 顶层图）：已完成（2026-08-23），验证通过（Python 37 测试全绿 + ruff + mypy --strict）。实现客服 Subgraph（AGENT-001）、Orchestrator 顶层图、Runtime 异步执行接线。证据 `evidence/P006-M4-4b-evidence.md`。
 - P006-M4-5（eval 首批与前端 Agent 状态）：已完成（2026-08-23），验证通过。TEST-AGENT-001 23 例全过（P/R = 1.000/1.000）、TEST-AGENT-002 16 例全过（P/R = 1.000/1.000）、编造率 0.000；前端 typecheck/lint/build 全绿；Java 130 测试全绿；契约增量（ConversationDetailResponse.processingState）+ api-client 重新生成 + check:client 通过；PAGE-AGT-002 骨架 + 路由 + 菜单。发现并修复 4b graph.py async lambda bug。证据 `evidence/P006-M4-5-evidence.md`。任务 spec `tasks/P006-M4-5-eval-and-frontend-agent-state.md`。
+- P006-M4-6（MiMo 真实联调、安全收口与 M4 人工验收传播）：已完成（2026-08-23）。MiMo 真实网关联调一次成功（连通 + eval live 39 用例完成 + 错误密钥 401 验证）；安全收口（SecurityIsolation M4 工具端点跨 Tenant 负向 + MigrationTest V11 基线增量升级 V11→V13_1）；全量回归（Java 132 + 前端 16 + Python 37 + eval mock 39 全绿）；M4 人工验收记录（黄金脚本前 3 步 + AC-006/007/008 + FR 矩阵核对）。eval live P/R = 0.692/0.667 未达标（如实记录，不降阈值），编造率 0.000 达标。证据 `evidence/P006-M4-6-evidence.md`。**M4 里程碑完成。**
 
 ## 下一步
 
-1. P006-M4-5 已完成，进入 M4-6（MiMo 真实联调、安全收口与 M4 人工验收传播）。
+1. P006-M4-6 已完成，**M4 里程碑完成**。进入 M5/M6 并行窗口。
 2. API Contract v1.0.4 独立 Review 后转 Active（含 processingState 增量）。
-3. M4/M5/M6 并行窗口：李彬负责 M4（P006）与 M5（P007），曾旭辉负责 M6（P005）；P006 状态已转 Active v1.0.0（三决策已确认），P005/P007 待确认。
-4. 测试基线：Java 130 测试、前端 16 测试、TEST-CON-001/002/003/004、Python 37 测试 + eval 39 用例、Modulith 16 模块。
+3. M5/M6 并行：李彬负责 M5（P007），曾旭辉负责 M6（P005）；P005/P007 待确认。
+4. 测试基线：Java 132 测试、前端 16 测试、TEST-CON-001/002/003/004/005、Python 37 测试 + eval 39 用例 mock 全绿 + eval live 结果记录、Modulith 16 模块。
 5. Python 新增依赖：langgraph-checkpoint-postgres 3.1.2、psycopg[binary] 3.3.4（决策 2 批准）。
 
 ## 当前阻塞
 
-- `BLK-DEL-003`（实现门禁）：M2 起的具体 Migration 表名与字段在对应 ExecPlan 中按 System Design/API Contract 细化——**M2 部分已关闭（2026-08-19）**，**M3 部分已关闭（2026-08-20，P004 §6 细化并批准）**；M6 部分由对应 ExecPlan 细化时关闭。
-- 真实 MiMo 网关联调（图片、超时、限流、错误响应）属于实现门禁，延后到 M4 验证；M1 已以 mock 网关完成最小连通验证（验证级别 mock）。
+- `BLK-DEL-003`（实现门禁）：M2 部分已关闭（2026-08-19），M3 部分已关闭（2026-08-20），**M4 部分已关闭（2026-08-23，P006-M4-6 MigrationTest V11→V13_1 增量升级通过）**；M6 部分由对应 ExecPlan 细化时关闭。
+- `BLK-SYS-007`（真实 MiMo 联调）：**部分关闭（2026-08-23）**——网关连通成功 + 编造率 0 + 错误路径验证通过；P/R 未达标如实记录（精确率 0.692/召回率 0.667 < 0.90），不降阈值。图片多模态验证留 M9。
 - P006-M4-4b：已完成（2026-08-23），验证通过（Python 37 测试全绿 + ruff + mypy --strict）。客服 Subgraph、Orchestrator 顶层图、Runtime 异步执行接线全部实现。证据 `evidence/P006-M4-4b-evidence.md`。**M4 里程碑核心编码完成。**
 - P006-M4-5：已完成（2026-08-23），验证通过。eval 首批 39 用例全绿（P/R ≥ 0.90/0.90，编造率 0）、前端 processingState 轮询与 Agent 气泡、PAGE-AGT-002 骨架。契约增量（ConversationDetailResponse.processingState）并入 v1.0.4。证据 `evidence/P006-M4-5-evidence.md`。**M4 里程碑 eval 与前端状态完成。**
 - 无可靠来源的行业数字已排除出项目事实；效率和收益数字仅作为试点假设，不进入 V1 硬性验收。

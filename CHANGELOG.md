@@ -31,7 +31,8 @@ related_documents:
   - Java reply-message 消息落库（方案 A′）：Message 新增 reply_kind/follow_up_questions/sources 三个可空字段（V13_1）；AgentMessageService @NamedInterface API 接口；MessageSendService.sendAgentReply（统一事务边界）；幂等 Mapper 对齐 (tenant_id, key) 表结构；API Contract 升级 v1.0.4。
   - Checkpoint metadata 重启恢复：RunMetadata TypedDict；CheckpointManager 新增 save_run_metadata/load_run_metadata/list_run_metadata；RuntimeService 支持进程重启后从 Checkpoint 重建进程内缓存。
   - eval 首批与前端 Agent 状态（P006-M4-5）：固定 eval 首批（TEST-AGENT-001 意图识别 23 例 + TEST-AGENT-002 知识库回答 16 例，JSONL 评测集与独立 runner，mock 模式 39/39 全绿，P/R ≥ 0.90/0.90，编造率 0）；管理端/业主端对话详情展示 Agent 处理状态（processingState 五态：处理中/等待人工/已降级/失败/正常，PROCESSING 期间 2 秒轮询，10 秒内可见 NFR-PERF-003）；Agent 消息气泡标识（客服 Agent + 回答/追问类型 + 追问问题列表 + 引用依据折叠展示）；管理端新增「Agent 中心 → 控制与失败任务」菜单与骨架页（PAGE-AGT-002）；契约增量（ConversationDetailResponse 加可选 processingState，API Contract v1.0.4 Review）。
-  - 测试基线：Java 130 测试全绿、Python 37 测试全绿 + eval 39 用例全绿、Modulith 16 模块。
+  - MiMo 真实联调与安全收口（P006-M4-6）：真实 MiMo 网关联调一次成功（连通 + eval live 39 用例完成，编造率 0，P/R 如实记录）；安全收口（SecurityIsolation M4 工具端点跨 Tenant 负向 + MigrationTest V11→V13_1 增量升级）；M4 人工验收（黄金脚本前 3 步 + AC-006/007/008 + FR 矩阵核对）；BLK-DEL-003 M4 部分关闭、BLK-SYS-007 部分关闭。**M4 里程碑完成。**
+  - 测试基线：Java 132 测试全绿、Python 37 测试全绿 + eval mock 39 用例全绿 + eval live 结果记录、前端 16 测试全绿、Modulith 16 模块。
 
 ### Fixed
 

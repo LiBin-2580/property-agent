@@ -63,6 +63,13 @@ class MigrationTest {
             .withUsername("postgres")
             .withPassword("test");
 
+    /** TEST-MIG-002 独立容器：V11 基线增量升级到 V13_1，不污染共享容器。 */
+    @Container
+    static final PostgreSQLContainer POSTGRES_V11_INCREMENTAL = new PostgreSQLContainer("postgres:18.4")
+            .withDatabaseName("property_app")
+            .withUsername("postgres")
+            .withPassword("test");
+
     @Test
     void emptyDatabaseMigratesSuccessfully() {
         MigrateResult result = Flyway.configure()
@@ -614,6 +621,102 @@ class MigrationTest {
         Flyway flyway = Flyway.configure().dataSource(url, user, pass).load();
         MigrateResult result = flyway.migrate();
         assertEquals(0, result.migrationsExecuted, "已是最新，Flyway 不重复执行");
+    }
+
+    // ---------- TEST-MIG-002 扩展：V11 基线增量升级到 V13_1 ----------
+
+    @Test
+    void incrementalUpgradeFromV11PreservesSeedAndReachesV13() throws SQLException {
+        // 从 V11（M3 发布基线）增量升级到 V13_1，断言：
+        // 1. V3 种子（tenant/community）保留
+        // 2. V11 时代业务数据（conversation/message）保留
+        // 3. V12 新表 agent_run 存在且 RLS 不启用（V12_1 移除）
+        // 4. V12 conversation.processing_state 列存在且默认 'RESULT'
+        // 5. V13 三表（agent_control/work_item/failed_task）存在且 RLS 强制
+        // 6. V13 索引存在
+
+        String url = POSTGRES_V11_INCREMENTAL.getJdbcUrl();
+        String user = POSTGRES_V11_INCREMENTAL.getUsername();
+        String pass = POSTGRES_V11_INCREMENTAL.getPassword();
+
+        // 1. 迁移到 V11（M3 发布基线）
+        Flyway.configure().dataSource(url, user, pass).target("11").load().migrate();
+
+        // 2. 插入 V11 时代数据（先插入 owner_contact/owner_account 以满足外键约束）
+        try (Connection conn = DriverManager.getConnection(url, user, pass);
+             Statement st = conn.createStatement()) {
+            assertTableExists(st, "conversation");
+            assertTableExists(st, "message");
+            assertTableExists(st, "knowledge_article");
+            assertTableExists(st, "bill");
+
+            st.execute("INSERT INTO owner_contact (id, tenant_id, community_id, name, phone, version)"
+                    + " VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-666666666666', '" + SEED_TENANT_ID + "', '"
+                    + SEED_COMMUNITY_ID + "', 'V11 演练联系人', '13800000097', 0)");
+            st.execute("INSERT INTO owner_account (id, tenant_id, community_id, contact_id, phone,"
+                    + " password_hash, status, version) VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-bbbbbbbbbbbb', '"
+                    + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "', 'aaaaaaaa-aaaa-aaaa-aaaa-666666666666',"
+                    + " '13800000097', 'x', 'ACTIVE', 0)");
+            st.execute("INSERT INTO conversation (id, tenant_id, community_id, owner_account_id, status, control_state, version, created_at, updated_at)"
+                    + " VALUES ('bbbbbbbb-bbbb-bbbb-bbbb-333333333333', '" + SEED_TENANT_ID + "', '"
+                    + SEED_COMMUNITY_ID + "', 'aaaaaaaa-aaaa-aaaa-aaaa-bbbbbbbbbbbb', 'OPEN', 'AGENT_ACTIVE', 0, NOW(), NOW())");
+            st.execute("INSERT INTO message (id, tenant_id, community_id, conversation_id, sender_type, sender_id, sender_name, channel, content, created_at)"
+                    + " VALUES ('bbbbbbbb-bbbb-bbbb-bbbb-444444444444', '" + SEED_TENANT_ID + "', '"
+                    + SEED_COMMUNITY_ID + "', 'bbbbbbbb-bbbb-bbbb-bbbb-333333333333', 'SYSTEM', NULL, '系统', 'OTHER', 'V11 演练消息', NOW())");
+        }
+
+        // 3. 继续升级到 V13_1（最新）
+        Flyway.configure().dataSource(url, user, pass).load().migrate();
+
+        // 4. 断言 V12 新表与列
+        try (Connection conn = DriverManager.getConnection(url, user, pass);
+             Statement st = conn.createStatement()) {
+            // V12：agent_run 表存在
+            assertTableExists(st, "agent_run");
+            // V12_1：agent_run 无 RLS（基础设施表，参照 workflow_task 先例）
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT relrowsecurity, relforcerowsecurity FROM pg_class "
+                            + "WHERE relname = 'agent_run'")) {
+                assertTrue(rs.next(), "agent_run 表必须存在");
+                assertFalse(rs.getBoolean(1), "agent_run 必须不启用 RLS（V12_1 移除）");
+                assertFalse(rs.getBoolean(2), "agent_run 必须不 FORCE RLS（V12_1 移除）");
+            }
+            // V12：conversation.processing_state 列存在且默认 'RESULT'
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT column_default FROM information_schema.columns "
+                            + "WHERE table_name = 'conversation' AND column_name = 'processing_state'")) {
+                assertTrue(rs.next(), "conversation.processing_state 列必须存在");
+                assertTrue(rs.getString(1).contains("RESULT"), "processing_state 默认值必须为 RESULT");
+            }
+
+            // V13：三表存在且 RLS 强制
+            assertTableExists(st, "agent_control");
+            assertTableExists(st, "work_item");
+            assertTableExists(st, "failed_task");
+            assertRlsForced(st, "agent_control");
+            assertRlsForced(st, "work_item");
+            assertRlsForced(st, "failed_task");
+
+            // V13：索引存在
+            assertIndexExists(st, "idx_agent_control_scope");
+            assertIndexExists(st, "idx_work_item_tenant_status");
+            assertIndexExists(st, "idx_failed_task_tenant_status");
+
+            // V11 时代数据保留
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT count(*) FROM conversation WHERE id = 'bbbbbbbb-bbbb-bbbb-bbbb-333333333333'")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.getInt(1), "V11 时代 conversation 必须保留");
+            }
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT count(*) FROM message WHERE id = 'bbbbbbbb-bbbb-bbbb-bbbb-444444444444'")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.getInt(1), "V11 时代 message 必须保留");
+            }
+
+            // V3 种子保留
+            assertSeedPresent(st);
+        }
     }
 
     private static void migrate() {

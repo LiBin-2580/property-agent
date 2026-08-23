@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -18,6 +19,7 @@ from agents.customerservice.graph import build_customer_service_graph
 from agents.customerservice.state import CustomerServiceState
 
 from .assertions import run_assertions
+from .live_gateway import LiveModelGateway
 from .metrics import (
     EvalMetrics,
     check_thresholds,
@@ -89,12 +91,21 @@ def build_initial_state(case: dict) -> CustomerServiceState:
     )
 
 
-async def run_case(case: dict) -> dict[str, Any]:
+async def run_case(
+    case: dict,
+    *,
+    gateway_mode: str = "mock",
+    live_gateway: LiveModelGateway | None = None,
+) -> dict[str, Any]:
     """执行单个用例，返回结果字典。"""
-    mock_response = case["mockModelResponse"]
     mock_tool_results = case.get("mockToolResults")
 
-    gateway = MockModelGateway(mock_response)
+    if gateway_mode == "live" and live_gateway is not None:
+        gateway = live_gateway
+    else:
+        mock_response = case["mockModelResponse"]
+        gateway = MockModelGateway(mock_response)
+
     tool_executor = FakeToolExecutor(mock_tool_results)
 
     graph = build_customer_service_graph(gateway, tool_executor)
@@ -145,12 +156,21 @@ async def run_case(case: dict) -> dict[str, Any]:
     }
 
 
-async def run_suite(cases: list[dict[str, Any]]) -> EvalMetrics:
+async def run_suite(
+    cases: list[dict[str, Any]],
+    *,
+    gateway_mode: str = "mock",
+    live_gateway: LiveModelGateway | None = None,
+) -> EvalMetrics:
     """执行一组用例，返回汇总指标。"""
     metrics = EvalMetrics()
 
     for case in cases:
-        result = await run_case(case)
+        result = await run_case(
+            case,
+            gateway_mode=gateway_mode,
+            live_gateway=live_gateway,
+        )
         metrics.total_cases += 1
         metrics.case_results.append(result)
 
@@ -226,9 +246,15 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    live_gw: LiveModelGateway | None = None
     if args.gateway == "live":
-        print("ERROR: live 模式在 M4-6 启用，当前不支持", file=sys.stderr)
-        sys.exit(1)
+        try:
+            live_gw = LiveModelGateway.from_env()
+            base_url = os.environ.get("MODEL_GATEWAY_BASE_URL", "")
+            print(f"live 模式：MODEL_GATEWAY_BASE_URL={base_url}")
+        except RuntimeError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            sys.exit(1)
 
     cases_dir = Path(__file__).parent / "cases"
 
@@ -242,7 +268,11 @@ def main() -> None:
         for name, path in suite_files.items():
             cases = load_cases(path)
             print(f"\n加载 {name}: {len(cases)} 例")
-            metrics = asyncio.run(run_suite(cases))
+            metrics = asyncio.run(run_suite(
+                cases,
+                gateway_mode=args.gateway,
+                live_gateway=live_gw,
+            ))
             print_report(metrics, f"TEST-AGENT-{'001' if name == 'intent' else '002'}")
             # 合并指标
             all_metrics.total_cases += metrics.total_cases
@@ -296,7 +326,11 @@ def main() -> None:
         path = suite_files[args.suite]
         cases = load_cases(path)
         print(f"加载 {args.suite}: {len(cases)} 例")
-        metrics = asyncio.run(run_suite(cases))
+        metrics = asyncio.run(run_suite(
+            cases,
+            gateway_mode=args.gateway,
+            live_gateway=live_gw,
+        ))
         suite_label = f"TEST-AGENT-{'001' if args.suite == 'intent' else '002'}"
         print_report(metrics, suite_label)
 

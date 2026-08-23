@@ -257,7 +257,9 @@ api-client 已按契约 v1.0.2 生成且含 M4 全部 8 个操作类型（M2-5 �
   - 验证：ReusableBodyRequestWrapper + HmacServiceAuthFilter body 改造 + SecurityConfig 白名单 + 门禁管线组件（ToolContext/AgentRunContextResolver/ToolWhitelist/ControlGate/IdempotentCommand/ToolAuditLogger/ToolPipeline）+ 只读工具端点（ConversationContextQueryService/KnowledgeSearchService/BillSummaryQueryService）+ 写工具端点（MessageSendService 排除 AGENT）+ AgentToolGateIntegrationTest 10 用例 + InternalServiceAuthTest 12 用例 + ModulithStructureTest 通过 + npm run verify 全绿
   - 任务 spec：`tasks/P006-M4-2-tool-api-and-gate-pipeline.md`
   - 验证证据：`evidence/P006-M4-2-evidence.md`
-- [ ] P006-M4-3：AgentControl 与暂停/接管门禁收口（Migration V13 + 检查服务 + WorkItem/FailedTask 最小服务 + AC-008 全链路）。
+- [x] P006-M4-3：AgentControl 与暂停/接管门禁收口（Migration V13 + 检查服务 + WorkItem/FailedTask 最小服务 + AC-008 全链路）。
+  - 验证：Migration V13（agent_control/work_item/failed_task 三表 + RLS）+ AgentControlQueryService + WorkItemService + FailedTaskService + AC-008 全链路（TEST-SM-003）
+  - 验证证据：`evidence/P006-M4-3-evidence.md`
 - [x] P006-M4-4a：Model Gateway 完整能力 + tool_client + Checkpoint + Runtime 端点（Python 基础设施）。
   - 验证：Python 25 测试全绿 + ruff + mypy --strict
   - 任务 spec：`tasks/P006-M4-4a-model-gateway-tool-client-checkpoint-runtime.md`
@@ -270,7 +272,10 @@ api-client 已按契约 v1.0.2 生成且含 M4 全部 8 个操作类型（M2-5 �
   - 验证：TEST-AGENT-001 23 例全过（P/R = 1.000/1.000）、TEST-AGENT-002 16 例全过（P/R = 1.000/1.000）、编造率 0.000、前端 typecheck/lint/build 全绿、Java 130 测试全绿、契约增量（ConversationDetailResponse.processingState）+ api-client 重新生成 + check:client 通过、PAGE-AGT-002 骨架 + 路由 + 菜单、发现并修复 4b graph.py async lambda bug
   - 任务 spec：`tasks/P006-M4-5-eval-and-frontend-agent-state.md`
   - 验证证据：`evidence/P006-M4-5-evidence.md`
-- [ ] P006-M4-6：MiMo 真实联调、安全收口与 M4 人工验收传播（SecurityIsolation 扩展 + 全量 verify + 黄金脚本前 3 步 + 文档同步 + P006 归档）。
+- [x] P006-M4-6：MiMo 真实联调、安全收口与 M4 人工验收传播（SecurityIsolation 扩展 + 全量 verify + 黄金脚本前 3 步 + 文档同步 + P006 归档）。
+  - 验证：MiMo 真实连通成功 + eval live 39 用例完成（编造率 0，P/R 如实记录）+ SecurityIsolation M4 负向 + MigrationTest V11→V13_1 + Java 132 全绿 + 前端 16 全绿 + eval mock 39/39 + M4 人工验收记录
+  - 任务 spec：`tasks/P006-M4-6-mimo-live-security-and-m4-acceptance.md`
+  - 验证证据：`evidence/P006-M4-6-evidence.md`、`evidence/eval-live-2026-08-23.json`
 
 ## 12. 发现与意外
 
