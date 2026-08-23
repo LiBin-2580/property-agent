@@ -202,8 +202,8 @@ api-client 已按契约 v1.0.2 生成且含 M4 全部 8 个操作类型（M2-5 �
 
 ## 7. 编码或实施就绪门禁
 
-1. 关联文档需满足编码门禁：PRD（US-003 Agent 部分、FR-CS-003~007、FR-AGT-001~004 基础、AC-006/007/008、BR-008/009/019/020、NFR-PERF-003/NFR-REL-001/002/NFR-SEC-002）、Product Design（FLOW-003、PAGE-CS-002、PAGE-AGT-002）、Domain Model（ENTITY-CS-003、ENTITY-AGT-002、ENTITY-OPS-001、STATE-CS-001、INV-001/006/007/010/011）、System Design（§3.2/§5.2/§7.4/§9.1/§10/§12.1/§13/§14）、API Contract v1.0.2（8 个操作）、Agent Spec（AGENT-001、工具表、§5 运行时策略、§12 eval、§13 基线）、Quality Spec（TEST-AGT-001/TEST-SM-003/TEST-REL-001/002/TEST-CON-004/005/TEST-AGENT-001/002 映射），追踪矩阵相关行 Ready；4b 当前依赖 API Contract v1.0.3 与 AI Agent Spec v1.1.0 完成 Review 后转 Active。
-2. 前置依赖：M3（已完成：对话/消息/接管/知识库/账单摘要）与 M1（Runtime 骨架、serviceAuth、agent_runtime 库与 agent_role）；4b 仍有两个执行前置：`tasks/P006-M4-4b-pre-java-reply-message.md` 完成真实 Java `reply-message` 落库能力并通过集成测试；CheckpointManager 支持 metadata 读取与同一 `agent_run_id` 重建。API Contract/AI Agent Spec 当前处于 Review，完成 Review 传播后方可转 Ready。
+1. 关联文档需满足编码门禁：PRD（US-003 Agent 部分、FR-CS-003~007、FR-AGT-001~004 基础、AC-006/007/008、BR-008/009/019/020、NFR-PERF-003/NFR-REL-001/002/NFR-SEC-002）、Product Design（FLOW-003、PAGE-CS-002、PAGE-AGT-002）、Domain Model（ENTITY-CS-003、ENTITY-AGT-002、ENTITY-OPS-001、STATE-CS-001、INV-001/006/007/010/011）、System Design（§3.2/§5.2/§7.4/§9.1/§10/§12.1/§13/§14）、API Contract v1.0.4（Review）、Agent Spec v1.1.0（Active）、Quality Spec（TEST-AGT-001/TEST-SM-003/TEST-REL-001/002/TEST-CON-004/005/TEST-AGENT-001/002 映射），追踪矩阵相关行 Ready。
+2. 前置依赖：M3（已完成：对话/消息/接管/知识库/账单摘要）与 M1（Runtime 骨架、serviceAuth、agent_runtime 库与 agent_role）；4b 前置任务已完成：Java reply-message 消息落库（方案 A′，2026-08-22）和 Checkpoint metadata 重启恢复（2026-08-22）。API Contract v1.0.4 当前为 Review，AI Agent Spec v1.1.0 已转 Active。
 3. 本 ExecPlan 经项目负责人确认（2026-08-21 批准）；§13 决策 1/2/3 与 ADR-014 已确认；决策 4 仍按原状态等待确认。
 4. 每步完成满足 Quality Spec §5 门禁与 `npm run verify` 全绿；Migration 步骤通过空库/增量/RLS 测试；契约步骤通过 `TEST-CON-001/002`；涉及 Agent 的步骤通过 `TEST-AGENT-001/002` eval 阈值与 Python 全量测试。
 
@@ -258,8 +258,14 @@ api-client 已按契约 v1.0.2 生成且含 M4 全部 8 个操作类型（M2-5 �
   - 任务 spec：`tasks/P006-M4-2-tool-api-and-gate-pipeline.md`
   - 验证证据：`evidence/P006-M4-2-evidence.md`
 - [ ] P006-M4-3：AgentControl 与暂停/接管门禁收口（Migration V13 + 检查服务 + WorkItem/FailedTask 最小服务 + AC-008 全链路）。
-- [ ] P006-M4-4a：Model Gateway 完整能力 + tool_client + Checkpoint + Runtime 端点（Python 基础设施）。
-- [ ] P006-M4-4b：客服 Agent Subgraph + Orchestrator 顶层图（Python 业务逻辑，依赖 4a）。
+- [x] P006-M4-4a：Model Gateway 完整能力 + tool_client + Checkpoint + Runtime 端点（Python 基础设施）。
+  - 验证：Python 25 测试全绿 + ruff + mypy --strict
+  - 任务 spec：`tasks/P006-M4-4a-model-gateway-tool-client-checkpoint-runtime.md`
+  - 验证证据：`evidence/P006-M4-4a-evidence.md`
+- [x] P006-M4-4b：客服 Agent Subgraph + Orchestrator 顶层图（Python 业务逻辑，依赖 4a）。
+  - 验证：Python 37 测试全绿 + ruff + mypy --strict + 修复 Python DTO 与 OpenAPI 一致性
+  - 任务 spec：`tasks/P006-M4-4b-customer-service-subgraph-orchestrator.md`
+  - 验证证据：`evidence/P006-M4-4b-evidence.md`
 - [ ] P006-M4-5：eval 首批与前端 Agent 状态（TEST-AGENT-001/002 + PAGE-CS-002/PAGE-OWN-003 状态轮询 + PAGE-AGT-002 骨架）。
 - [ ] P006-M4-6：MiMo 真实联调、安全收口与 M4 人工验收传播（SecurityIsolation 扩展 + 全量 verify + 黄金脚本前 3 步 + 文档同步 + P006 归档）。
 
@@ -275,9 +281,10 @@ api-client 已按契约 v1.0.2 生成且含 M4 全部 8 个操作类型（M2-5 �
 - **决策 2（项目负责人已确认，2026-08-21）**：新增 Python 生产依赖 `langgraph-checkpoint-postgres`（含 psycopg），用于 `agent_runtime` 库 LangGraph Checkpoint 持久化（System Design §7.4 与 §10.5 已确认 PostgreSQL Checkpointer 为推荐方案）；Checkpoint 表经 PostgresSaver setup 幂等建立（不进入 Flyway，agent_runtime 库由 Python 侧管理）。理由：LangGraph 持久化恢复（L2 interrupt/人工恢复）依赖 Checkpoint 存储，关系库方案符合 ADR-005/010 不引入 Redis 的边界。
 - **决策 3（项目负责人已确认，2026-08-21）**：M4 阶段客服 Agent 识别到报修（ROUTE_TO_REPAIR）或缴费/拒缴（ROUTE_TO_COLLECTION）意图时创建人工任务转人工（create-work-item），不接线跨 Subgraph 路由；M5 接入维修 Subgraph、M7 接入财务 Subgraph 后改为跨 Subgraph 协作（Agent Spec §9.1 分阶段口径，与 AC-008 分阶段验收风格一致）。理由：维修/财务 Subgraph 与对应业务模块在 M5/M7 建立，M4 不存在可路由目标；转人工保证业务不丢且符合"多意图全部保留并分别关联流程"。
 - **决策 4（待项目负责人确认）**：`AgentRunDispatcher` 采用独立调度组件（`@Scheduled fixedDelay=2000`），不复用 `WorkerDispatcher` 的 workflow_task 领取路径。理由：agent_run 表自带 Run 专属状态机（QUEUED→RUNNING→WAITING_APPROVAL/WAITING_HUMAN→SUCCEEDED/FAILED/CANCELLED）与 Runtime 交互语义（提交 + 轮询回写），与 workflow_task（PENDING→RUNNING→SUCCEEDED/RETRY_WAIT/FAILED）语义不同；两者共享同一领取模式（SKIP LOCKED + 数据库租约 + at-least-once，System Design §10.2），workflow_task 仍承载业务任务（导入/扫描等）。轮询间隔 fixedDelay=2000 毫秒：登记 Run 时同步置 processing_state=PROCESSING（页面 10 秒内可见处理中），投递与状态回写各约 2 秒延迟，满足 NFR-PERF-003（问题 8/9/20）。
-- **决策 5（已确认，2026-08-22，ADR-014）**：四个 Agent Tool 采用安全语义优先的唯一契约：query-context 只传 conversationId；knowledge-search 使用 query + limit（默认 5，范围 1~10）；reply-message 使用 conversationId/content/kind，可选 followUpQuestions/sources；create-work-item 保留 type/objectId/summary/attachmentIds。Java/Python/OpenAPI 不得各自兼容冲突格式。
-- **决策 6（已确认，2026-08-22，ADR-014）**：Runtime 重启恢复以 Checkpoint metadata 为权威，必须读取并校验 pending_approval_request_id、pending_action_type、pending_target_id、pending_target_version 后复用同一 thread_id/agent_run_id；无 metadata 读取能力时停止，不退化为重建 Run。
-- **前置任务（已登记，待执行）**：真实 Java reply-message 消息落库由 `tasks/P006-M4-4b-pre-java-reply-message.md` 独立完成；4b 在该任务通过前只能做 mock 契约验收。
+- **决策 5（已确认，2026-08-22，ADR-014）**：四个 Agent Tool 采用安全语义优先的唯一契约：query-context 只传 conversationId；knowledge-search 使用 query + limit（默认 5，范围 1~10）；reply-message 使用 conversationId/content/kind，可选 followUpQuestions/sources；create-work-item 保留 type/objectId/summary/attachmentIds。Java/Python/OpenAPI 不得各自兼容冲突格式。**已落地：API Contract v1.0.4、Python DTO 已修复。**
+- **决策 6（已确认，2026-08-22，ADR-014）**：Runtime 重启恢复以 Checkpoint metadata 为权威，必须读取并校验 pending_approval_request_id、pending_action_type、pending_target_id、pending_target_version 后复用同一 thread_id/agent_run_id；无 metadata 读取能力时停止，不退化为重建 Run。**已落地：Checkpoint metadata 重启恢复已完成。**
+- **前置任务 1（已完成，2026-08-22）**：真实 Java reply-message 消息落库由 `tasks/P006-M4-4b-pre-java-reply-message.md` 独立完成；方案 A′：Message 新增 reply_kind/follow_up_questions/sources 三个可空字段（V13_1），幂等 Mapper 对齐 (tenant_id, key) 表结构，修复 JSON 序列化和统一事务边界。验证证据：`evidence/P006-M4-4b-pre-java-reply-message-evidence.md`。
+- **前置任务 2（已完成，2026-08-22）**：Checkpoint metadata 重启恢复由 `tasks/P006-M4-4b-pre-checkpoint-metadata-recovery.md` 独立完成；Run metadata 持久化到 Checkpoint metadata dict，支持进程重启后从 Checkpoint 重建进程内缓存。验证证据：`evidence/P006-M4-4b-pre-checkpoint-metadata-recovery-evidence.md`。
 - **假设 1**：`create-work-order` 工具端点（agentCreateWorkOrder）依赖 workorder 模块（M5），M4 不实现该端点；Agent 工具端点按依赖分阶段接线——M4 实现 query-context/knowledge-search/reply-message/create-work-item 四个，M5 实现 create-work-order/auto-assign-work-order/request-approval 三个；TEST-CON-005 相应分阶段断言。
 - **假设 2**：意图（intent）落库方式：Agent Run 模型输出（intents 数组）由 agentbridge 在 Run 结束时内部写入 intent 表（M3 建表预留，字段为 M4 预留；无公开端点，符合 M3 决策 2"意图标注 API/UI 不在 M3 建立"）；AC-006 多意图关联以 intent 记录 + Run 载荷体现。
 - **假设 3**：Agent 消息业务状态驱动：reply-message kind=ANSWER → conversation status=WAITING_OWNER；kind=CLARIFY → WAITING_STAFF（M3 假设 4 口径："WAITING_STAFF 由 M4 Agent 追问产生"）。

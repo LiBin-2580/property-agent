@@ -1,11 +1,11 @@
 ---
 title: 变更日志
 status: Active
-version: 1.8.0
+version: 1.9.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-21
+last_updated: 2026-08-23
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 已交付用户可见变化
@@ -20,6 +20,17 @@ related_documents:
 格式遵循 Added、Changed、Fixed、Removed、Security 分类。
 
 ## Unreleased
+
+### Added
+
+- M4 Agent 运行时底座与客服 Agent 交付（P006，2026-08-22/23）：
+  - Agent Run 登记与 Dispatcher（P006-M4-1a/1b）：Migration V12（`agent_run` 表 + `conversation.processing_state` 列）+ V12_1（agent_run 移除 RLS）；AgentRunRegistrationService（幂等登记）；AgentRunDispatcher（SKIP LOCKED + 租约/退避 + 终态只写一次）；RuntimeClient（submitAgentRun/getAgentRun/resumeAgentRun）；ServiceAuthSigner（签名器，算法与 Python signing.py 一致）。
+  - Tool API 与 L1/L2/L3 门禁管线（P006-M4-2）：4 个 Agent 工具端点（query-context/knowledge-search/reply-message/create-work-item）；门禁管线组件（ToolSchemaValidator/ToolWhitelist/TenantScopeValidator/StateVersionValidator/ControlGate/RiskGate/IdempotentCommand）；AgentToolGateIntegrationTest 10 用例。
+  - Model Gateway 完整能力与 tool_client（P006-M4-4a）：结构化输出（JSON mode + Schema 校验）、超时/重试/限流/熔断；4 工具 HTTP 客户端（serviceAuth 签名 + 5 秒超时 + 错误分类）；PostgresSaver Checkpoint 连通验证；Runtime 端点（submitAgentRun/listAgentRuns/getAgentRun/resumeAgentRun）。
+  - 客服 Agent Subgraph 与 Orchestrator 顶层图（P006-M4-4b）：CustomerServiceState/OrchestratorState TypedDict 定义；AgentOutputSchemaV1 Schema；cs-v1.txt Prompt 模板；10 个客服节点实现；Orchestrator 顶层图（CUSTOMER_SERVICE 进入客服 Subgraph，WORK_ORDER/COLLECTION M4 阶段转人工）；RuntimeService 异步执行接线。
+  - Java reply-message 消息落库（方案 A′）：Message 新增 reply_kind/follow_up_questions/sources 三个可空字段（V13_1）；AgentMessageService @NamedInterface API 接口；MessageSendService.sendAgentReply（统一事务边界）；幂等 Mapper 对齐 (tenant_id, key) 表结构；API Contract 升级 v1.0.4。
+  - Checkpoint metadata 重启恢复：RunMetadata TypedDict；CheckpointManager 新增 save_run_metadata/load_run_metadata/list_run_metadata；RuntimeService 支持进程重启后从 Checkpoint 重建进程内缓存。
+  - 测试基线：Java 130 测试全绿、Python 37 测试全绿（+12 新增）、Modulith 16 模块。
 
 ### Fixed
 

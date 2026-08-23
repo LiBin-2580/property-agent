@@ -75,7 +75,7 @@ related_documents:
 - `docs/plans/completed/P003-m2-identity-and-ledger.md`（已完成并归档，2026-08-19；M2 身份与基础台账交付，人工验收通过）
 - `docs/plans/completed/P004-m3-knowledge-and-customer-service.md`（已完成并归档，2026-08-21；M3 知识库与客服对话人工闭环交付，人工验收通过）
 - `docs/plans/active/P005-m6-billing-and-payments.md`（Draft，2026-08-21；M6 账单与缴费，负责人曾旭辉，待批准）
-- `docs/plans/active/P006-m4-agent-runtime-and-customer-service-agent.md`（Active v1.0.0，2026-08-21；M4 Agent 运行时底座与客服 Agent，负责人李彬，三决策已确认，P006-M4-1a/1b/2 已完成）
+- `docs/plans/active/P006-m4-agent-runtime-and-customer-service-agent.md`（Active v1.0.0，2026-08-21；M4 Agent 运行时底座与客服 Agent，负责人李彬，三决策已确认，P006-M4-1a/1b/2/4a/4b 已完成）
 - `docs/plans/active/P007-m5-workorder-and-approval.md`（Draft，2026-08-21；M5 报修工单闭环与 L2 审批，负责人李彬，待批准）
 
 Migration 编号占用（并行计划纪律）：P006→V12~13、P007→V14~15、P005→V16~17，见 `docs/PLANS.md` §2。
