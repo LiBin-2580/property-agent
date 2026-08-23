@@ -381,6 +381,18 @@ export type MessageResponse = {
      */
     relatedObjectIds?: Array<string>;
     createdAt: string;
+    /**
+     * Agent 回复类型（V13_1）；人工/业主消息不返回此字段
+     */
+    kind?: 'ANSWER' | 'CLARIFY';
+    /**
+     * 追问问题列表（仅 kind=CLARIFY，V13_1）；人工/业主消息不返回此字段
+     */
+    followUpQuestions?: Array<string>;
+    /**
+     * 来源引用（知识条目或业务查询结果，V13_1）；人工/业主消息不返回此字段
+     */
+    sources?: Array<AgentReplySource>;
 };
 
 export type RelatedObjects = {
@@ -398,6 +410,10 @@ export type ConversationDetailResponse = {
     unitName?: string;
     messages: Array<MessageResponse>;
     relatedObjects?: RelatedObjects;
+    /**
+     * 页面 10 秒内展示的 Agent 处理状态（NFR-PERF-003）；管理端对话详情可见
+     */
+    processingState?: 'PROCESSING' | 'RESULT' | 'WAITING_HUMAN' | 'DEGRADED' | 'FAILED';
 };
 
 export type StaffMessageCreateRequest = {
@@ -1338,13 +1354,13 @@ export type AgentRunResumeRequest = {
     targetVersion: string;
 };
 
+/**
+ * 仅提交对话 ID；Tenant、Community、业主和业务对象范围由 X-Agent-Run-Id 对应的
+ * Java agent_run 可信上下文解析，不信任请求体自行声明的租户字段。
+ *
+ */
 export type AgentContextQueryRequest = {
-    tenantId: string;
-    communityId: string;
-    conversationId?: string;
-    ownerAccountId?: string;
-    unitId?: string;
-    workOrderId?: string;
+    conversationId: string;
 };
 
 export type AgentContextResponse = {
@@ -1394,7 +1410,7 @@ export type AgentReplyRequest = {
     /**
      * ANSWER 回答 / CLARIFY 追问缺失信息（FR-CS-004）
      */
-    kind?: 'ANSWER' | 'CLARIFY';
+    kind: 'ANSWER' | 'CLARIFY';
     /**
      * 追问问题列表
      */
@@ -1402,7 +1418,13 @@ export type AgentReplyRequest = {
     /**
      * 引用依据（知识条目或业务查询结果，FR-CS-005）
      */
-    sources?: Array<string>;
+    sources?: Array<AgentReplySource>;
+};
+
+export type AgentReplySource = {
+    reference: string;
+    title?: string;
+    snippet?: string;
 };
 
 export type AgentWorkOrderCreateRequest = {

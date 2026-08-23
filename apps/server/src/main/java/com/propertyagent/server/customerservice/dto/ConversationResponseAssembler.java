@@ -40,13 +40,18 @@ public final class ConversationResponseAssembler {
                 preview);
     }
 
-    /** 客服视角详情（relatedObjects M3 恒空，契约字段保留）。 */
+    /** 客服视角详情（relatedObjects M3 恒空，契约字段保留；processingState M4-5 默认 RESULT）。 */
     public static ConversationDetailResponse detail(Conversation conversation, String ownerName,
                                                     String unitName, List<Message> messages) {
+        String processingState = conversation.getProcessingState();
+        if (processingState == null) {
+            processingState = "RESULT";
+        }
         return new ConversationDetailResponse(conversation.getId(), conversation.getStatus(),
                 conversation.getControlState(), ownerName, unitName,
                 messages.stream().map(ConversationResponseAssembler::message).toList(),
-                new RelatedObjects(List.of(), List.of(), List.of(), List.of()));
+                new RelatedObjects(List.of(), List.of(), List.of(), List.of()),
+                processingState);
     }
 
     /** 业主视角详情（processingState 读取列值，默认 RESULT，M3 行为不变）。 */

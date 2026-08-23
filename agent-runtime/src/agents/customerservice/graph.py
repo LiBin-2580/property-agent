@@ -39,16 +39,33 @@ def build_customer_service_graph(
     """
     graph: StateGraph[CustomerServiceState] = StateGraph(CustomerServiceState)
 
-    # 添加节点
+    # 添加节点（async 节点必须用 async def 包装，不能用 lambda——lambda 不是 async 的，
+    # LangGraph ainvoke 时不会自动 await coroutine，会报 INVALID_GRAPH_NODE_RETURN_VALUE）
     graph.add_node("normalize_input", normalize_input)
-    graph.add_node("query_context", lambda state: query_context(state, tool_executor))
-    graph.add_node("classify_intent", lambda state: classify_intent(state, model_gateway))
+
+    async def _query_context(state: CustomerServiceState) -> dict[str, object]:
+        return await query_context(state, tool_executor)
+
+    async def _classify_intent(state: CustomerServiceState) -> dict[str, object]:
+        return await classify_intent(state, model_gateway)
+
+    async def _knowledge_search(state: CustomerServiceState) -> dict[str, object]:
+        return await knowledge_search(state, tool_executor)
+
+    async def _reply_message(state: CustomerServiceState) -> dict[str, object]:
+        return await reply_message(state, tool_executor)
+
+    async def _create_work_item(state: CustomerServiceState) -> dict[str, object]:
+        return await create_work_item(state, tool_executor)
+
+    graph.add_node("query_context", _query_context)
+    graph.add_node("classify_intent", _classify_intent)
     graph.add_node("validate_decision", validate_decision_node)
-    graph.add_node("knowledge_search", lambda state: knowledge_search(state, tool_executor))
+    graph.add_node("knowledge_search", _knowledge_search)
     graph.add_node("compose_answer", compose_answer)
     graph.add_node("compose_clarify", compose_clarify)
-    graph.add_node("reply_message", lambda state: reply_message(state, tool_executor))
-    graph.add_node("create_work_item", lambda state: create_work_item(state, tool_executor))
+    graph.add_node("reply_message", _reply_message)
+    graph.add_node("create_work_item", _create_work_item)
     graph.add_node("finalize", finalize)
 
     # 设置入口

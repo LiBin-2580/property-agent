@@ -3871,6 +3871,10 @@ components:
           type: array
           items: { $ref: '#/components/schemas/MessageResponse' }
         relatedObjects: { $ref: '#/components/schemas/RelatedObjects' }
+        processingState:
+          type: string
+          enum: [PROCESSING, RESULT, WAITING_HUMAN, DEGRADED, FAILED]
+          description: 页面 10 秒内展示的 Agent 处理状态（NFR-PERF-003）；管理端对话详情可见
     StaffMessageCreateRequest:
       type: object
       required: [content, channel]

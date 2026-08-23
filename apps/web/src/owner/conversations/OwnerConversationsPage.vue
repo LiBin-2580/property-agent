@@ -11,6 +11,7 @@ import {
 } from '@property-agent/api-client'
 import { useOwnerAuthStore } from '@/stores/ownerAuth'
 import { errorMessage } from '@/shared/api/errors'
+import { useProcessingPolling } from '@/shared/composables/useProcessingPolling'
 
 const STATUS_TEXT: Record<string, string> = {
   OPEN: '待处理',
@@ -64,6 +65,8 @@ async function openDetail(id: string) {
   try {
     const { data } = await getOwnerConversation({ path: { conversationId: id } })
     detail.value = data ?? null
+    // M4-5：加载后评估轮询条件（processingState === PROCESSING 时启动轮询）
+    await loadAndEvaluate()
   } catch (err) {
     ElMessage.error(errorMessage(err, '加载对话详情失败'))
   } finally {
@@ -78,6 +81,32 @@ function backToList() {
 }
 
 const isMine = (m: MessageResponse) => m.senderType === 'OWNER'
+const isAgent = (m: MessageResponse) => m.senderType === 'AGENT'
+
+const PROCESSING_STATE_TEXT: Record<string, string> = {
+  PROCESSING: '处理中',
+  WAITING_HUMAN: '等待人工',
+  DEGRADED: '已降级',
+  FAILED: '处理失败',
+}
+
+const PROCESSING_STATE_TYPE: Record<string, 'warning' | 'danger'> = {
+  PROCESSING: 'warning',
+  WAITING_HUMAN: 'danger',
+  DEGRADED: 'warning',
+  FAILED: 'danger',
+}
+
+// ---- 轮询（M4-5 §5.3）----
+const { loadAndEvaluate, startPollingAfterSend } = useProcessingPolling(
+  async () => {
+    if (currentId.value) {
+      const { data } = await getOwnerConversation({ path: { conversationId: currentId.value } })
+      detail.value = data ?? null
+    }
+  },
+  () => detail.value?.processingState,
+)
 
 // ---- 发送消息 ----
 const newMessage = ref('')
@@ -103,7 +132,8 @@ async function sendMessage() {
     if (data && detail.value) {
       detail.value.messages.push(data)
     }
-    await load()
+    // M4-5：发送消息后启动轮询（预期 processingState 变为 PROCESSING）
+    await startPollingAfterSend()
   } catch (err) {
     ElMessage.error(errorMessage(err, '发送失败，请重试'))
   } finally {
@@ -206,9 +236,20 @@ onMounted(load)
       <div v-loading="detailLoading" class="detail-view">
         <div class="detail-header">
           <el-button link @click="backToList">&lt; 返回列表</el-button>
-          <el-tag v-if="detail" :type="STATUS_TAG[detail.status]" size="small">
-            {{ STATUS_TEXT[detail.status] ?? detail.status }}
-          </el-tag>
+          <div class="header-tags">
+            <el-tag v-if="detail" :type="STATUS_TAG[detail.status]" size="small">
+              {{ STATUS_TEXT[detail.status] ?? detail.status }}
+            </el-tag>
+            <!-- M4-5：processingState 标签（非 RESULT 时显示） -->
+            <el-tag
+              v-if="detail?.processingState && detail.processingState !== 'RESULT'"
+              :type="PROCESSING_STATE_TYPE[detail.processingState] ?? 'warning'"
+              size="small"
+              effect="plain"
+            >
+              {{ PROCESSING_STATE_TEXT[detail.processingState] ?? detail.processingState }}
+            </el-tag>
+          </div>
         </div>
 
         <div v-if="detail" class="message-list">
@@ -219,7 +260,29 @@ onMounted(load)
             :class="isMine(message) ? 'mine' : 'theirs'"
           >
             <div class="bubble">
+              <!-- M4-5：Agent 消息标识 -->
+              <div v-if="isAgent(message)" class="bubble-meta">
+                <span class="sender-name">客服 Agent</span>
+                <el-tag v-if="message.kind" size="small" effect="plain" type="info">
+                  {{ message.kind === 'ANSWER' ? '回答' : '追问' }}
+                </el-tag>
+              </div>
               <p class="bubble-text">{{ message.content }}</p>
+              <!-- M4-5：追问问题列表 -->
+              <ul v-if="isAgent(message) && message.followUpQuestions?.length" class="follow-up-list">
+                <li v-for="(q, i) in message.followUpQuestions" :key="i">{{ q }}</li>
+              </ul>
+              <!-- M4-5：引用依据 -->
+              <div v-if="isAgent(message) && message.sources?.length" class="sources-block">
+                <el-collapse>
+                  <el-collapse-item title="引用依据">
+                    <div v-for="(s, i) in message.sources" :key="i" class="source-item">
+                      <strong>{{ s.title ?? s.reference }}</strong>
+                      <p v-if="s.snippet" class="source-snippet">{{ s.snippet }}</p>
+                    </div>
+                  </el-collapse-item>
+                </el-collapse>
+              </div>
               <span class="bubble-time">{{ formatTime(message.createdAt) }}</span>
             </div>
           </div>
@@ -414,5 +477,48 @@ onMounted(load)
 
 .unit-select {
   width: 100%;
+}
+
+.header-tags {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+}
+
+.bubble-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  margin-bottom: var(--spacing-xs);
+}
+
+.sender-name {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.follow-up-list {
+  margin: var(--spacing-xs) 0 0;
+  padding-left: var(--spacing-md);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.follow-up-list li {
+  margin-bottom: 2px;
+}
+
+.sources-block {
+  margin-top: var(--spacing-xs);
+}
+
+.source-item {
+  margin-bottom: var(--spacing-xs);
+}
+
+.source-snippet {
+  margin: 2px 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
 }
 </style>

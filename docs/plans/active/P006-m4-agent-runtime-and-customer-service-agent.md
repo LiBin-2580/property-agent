@@ -266,7 +266,10 @@ api-client 已按契约 v1.0.2 生成且含 M4 全部 8 个操作类型（M2-5 �
   - 验证：Python 37 测试全绿 + ruff + mypy --strict + 修复 Python DTO 与 OpenAPI 一致性
   - 任务 spec：`tasks/P006-M4-4b-customer-service-subgraph-orchestrator.md`
   - 验证证据：`evidence/P006-M4-4b-evidence.md`
-- [ ] P006-M4-5：eval 首批与前端 Agent 状态（TEST-AGENT-001/002 + PAGE-CS-002/PAGE-OWN-003 状态轮询 + PAGE-AGT-002 骨架）。
+- [x] P006-M4-5：eval 首批与前端 Agent 状态（TEST-AGENT-001/002 + PAGE-CS-002/PAGE-OWN-003 状态轮询 + PAGE-AGT-002 骨架）。
+  - 验证：TEST-AGENT-001 23 例全过（P/R = 1.000/1.000）、TEST-AGENT-002 16 例全过（P/R = 1.000/1.000）、编造率 0.000、前端 typecheck/lint/build 全绿、Java 130 测试全绿、契约增量（ConversationDetailResponse.processingState）+ api-client 重新生成 + check:client 通过、PAGE-AGT-002 骨架 + 路由 + 菜单、发现并修复 4b graph.py async lambda bug
+  - 任务 spec：`tasks/P006-M4-5-eval-and-frontend-agent-state.md`
+  - 验证证据：`evidence/P006-M4-5-evidence.md`
 - [ ] P006-M4-6：MiMo 真实联调、安全收口与 M4 人工验收传播（SecurityIsolation 扩展 + 全量 verify + 黄金脚本前 3 步 + 文档同步 + P006 归档）。
 
 ## 12. 发现与意外
