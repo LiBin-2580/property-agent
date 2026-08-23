@@ -5,6 +5,7 @@ import com.propertyagent.server.identity.domain.RoleAssignment;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -20,6 +21,8 @@ public interface InternalAccountRepository {
 
     /** 按登录标识（username）查询，username 在 Tenant 内唯一（ENTITY-IDN-001）。 */
     Optional<InternalAccount> findByUsername(UUID tenantId, String username);
+
+    Map<UUID, String> findDisplayNames(UUID tenantId, List<UUID> accountIds);
 
     /** 分页查询，role/status 为可选筛选；sort 为服务端白名单字段（契约 SortParam）。 */
     List<InternalAccount> list(UUID tenantId, String role, String status, String sort, long offset, int limit);

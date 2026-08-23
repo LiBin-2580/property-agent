@@ -1,13 +1,25 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { generateBills, previewBills, type BillPreviewResponse } from '@property-agent/api-client'
+import { generateBills, listUnits, previewBills, type BillPreviewResponse, type UnitResponse } from '@property-agent/api-client'
 import { errorMessage } from '@/shared/api/errors'
 
-const form = reactive({ feeType: 'PROPERTY_FEE', periodStart: '', periodEnd: '' })
+const form = reactive({ feeType: 'PROPERTY_FEE', periodStart: '', periodEnd: '', unitIds: [] as string[] })
 const preview = ref<BillPreviewResponse | null>(null)
+const units = ref<UnitResponse[]>([])
 const loading = ref(false)
 const generating = ref(false)
+
+async function loadUnits() {
+  const loaded: UnitResponse[] = []
+  for (let offset = 0; ; offset += 100) {
+    const { data } = await listUnits({ query: { offset, limit: 100 } })
+    if (!data) break
+    loaded.push(...data.items)
+    if (loaded.length >= data.total || data.items.length === 0) break
+  }
+  units.value = loaded
+}
 
 async function createPreview() {
   if (!form.periodStart || !form.periodEnd) { ElMessage.warning('请选择计费期间'); return }
@@ -15,6 +27,7 @@ async function createPreview() {
   try {
     const { data } = await previewBills({ body: {
       feeType: form.feeType as 'PROPERTY_FEE' | 'PARKING_FEE', periodStart: form.periodStart, periodEnd: form.periodEnd,
+      unitIds: form.unitIds.length ? form.unitIds : undefined,
     } })
     preview.value = data || null
   } catch (err) { ElMessage.error(errorMessage(err, '生成预览失败')) }
@@ -31,6 +44,7 @@ async function confirmGenerate() {
   } catch (err) { ElMessage.error(errorMessage(err, '确认生成失败，请重新预览')) }
   finally { generating.value = false }
 }
+onMounted(() => loadUnits().catch(err => ElMessage.error(errorMessage(err, '加载房屋范围失败'))))
 </script>
 
 <template>
@@ -39,6 +53,7 @@ async function confirmGenerate() {
     <el-card>
       <el-form :inline="true">
         <el-form-item label="费用类型"><el-select v-model="form.feeType"><el-option label="物业费" value="PROPERTY_FEE" /><el-option label="停车费" value="PARKING_FEE" /></el-select></el-form-item>
+        <el-form-item label="房屋范围"><el-select v-model="form.unitIds" multiple collapse-tags collapse-tags-tooltip clearable placeholder="全部房屋"><el-option v-for="unit in units" :key="unit.id" :label="`${unit.buildingName || ''}${unit.buildingName ? ' / ' : ''}${unit.name}`" :value="unit.id" /></el-select></el-form-item>
         <el-form-item label="开始日期"><el-date-picker v-model="form.periodStart" value-format="YYYY-MM-DD" /></el-form-item><el-form-item label="结束日期"><el-date-picker v-model="form.periodEnd" value-format="YYYY-MM-DD" /></el-form-item>
         <el-form-item><el-button type="primary" :loading="loading" @click="createPreview">生成预览</el-button></el-form-item>
       </el-form>
@@ -52,4 +67,3 @@ async function confirmGenerate() {
   </section>
 </template>
 <style scoped>.generation-page{display:grid;gap:var(--spacing-md)}header h2{margin:0}header p{color:var(--color-text-secondary)}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--spacing-sm)}.summary :deep(.el-card__body){display:flex;justify-content:space-between}.summary b{font-size:var(--font-size-xl)}</style>
-

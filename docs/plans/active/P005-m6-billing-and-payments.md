@@ -122,7 +122,7 @@ api-client 已按契约 v1.0.2 生成且含 M6 全部 16 个操作类型（M2-5 
    - `bill_preview`（id、tenant_id、community_id、fee_type、period_start date、period_end date、unit_ids jsonb 可空（请求房屋范围快照）、items jsonb（预览结果快照，BillPreviewItem[]）、error_count int、summary jsonb 可空、expires_at timestamptz（created_at + 30 分钟，API-ASM-002）、status ACTIVE/CONSUMED/EXPIRED、created_by uuid、created_at）；FORCE RLS Policy；
    - `bill` 表扩展（M3 V11 扩展点，P004 决策 1 声明）：`no` varchar(32)（账单号，**数据库唯一约束 UNIQUE (tenant_id, no) 兜底，应用层序列生成器保证唯一（假设 2）**）、`basis` varchar(500) 可空（计算依据）、`confirmed_at` timestamptz 可空、`cancelled_at` timestamptz 可空、`preview_id` uuid 可空（关联 bill_preview）；**部分唯一索引 `(tenant_id, unit_id, fee_type, period_start, period_end) WHERE status IN ('CONFIRMED_UNPAID','PARTIALLY_PAID','PAID')`（INV-008 兜底；DRAFT_PREVIEW 与 CANCELLED 不占唯一键，允许重复预览与取消后重建；**索引省略 community_id 说明：V1 单 Community 规则下 tenant_id 已足够唯一性约束，与 System Design §7.3 一致**）**；**查询支撑索引（性能，System Design §15.1）：`(tenant_id, status, period_start)`（收缴率统计与账单列表账期筛选）、`(tenant_id, status, due_date)`（欠费清单查询）；V1 500 户数据量不需要物化视图，M9 性能压测验证（TEST-PERF-001）**；FORCE RLS 已有，补索引；
    - `TEST-MIG-001/003/004`。
-2. 实现契约操作（tag `billing`）：`createChargeStandard`（ROLE-003；effectiveFrom 必填、effectiveTo 可空）、`updateChargeStandard`（ROLE-003；修改不追溯已确认账单——生成时按快照 basis，标准修改只影响未来生成）、`disableChargeStandard`（ROLE-001；停用代替删除，不影响已确认账单）、`listChargeStandards`（ROLE-001/003，feeType/status 筛选、分页）。**生效期间重叠校验口径（假设 3）：允许同 feeType 多条 ACTIVE 标准（生成时取生效期间覆盖目标账期的标准）；后端不阻断不返回 warning（契约 ChargeStandardResponse 无 warning 字段，不加契约字段）；重叠提示由前端基于 listChargeStandards 数据自查实现（创建表单提示"与现有标准生效期间重叠"）**。
+2. 实现契约操作（tag `billing`）：`createChargeStandard`（ROLE-003；effectiveFrom 必填、effectiveTo 可空）、`updateChargeStandard`（ROLE-003；`If-Match` 必填，修改不追溯已确认账单——生成时按快照 basis，标准修改只影响未来生成）、`disableChargeStandard`（ROLE-001；`If-Match` 必填，停用代替删除，不影响已确认账单）、`listChargeStandards`（ROLE-001/003，feeType/status 筛选、分页）。**生效期间重叠校验口径（假设 3）：允许同 feeType 多条 ACTIVE 标准（生成时取生效期间覆盖目标账期的标准）；后端不阻断不返回 warning（契约 ChargeStandardResponse 无 warning 字段，不加契约字段）；重叠提示由前端基于 listChargeStandards 数据自查实现（创建表单提示"与现有标准生效期间重叠"）**。
 3. 前端 `PAGE-BILL-001`（收费标准，路由 ROLE-001/003，管理端）：列表（feeType/status 筛选、状态标签、生效期间展示）、创建/编辑对话框（名称/费用类型/单价/周期/生效期间）、停用操作（confirm；ROLE-001）；AdminLayout 收费菜单接线（收费 → 收费标准）。
 4. 验证：`TEST-BILL-001` 前半（收费标准 CRUD：创建/更新/停用/列表筛选；ROLE-003 写、ROLE-001 停用、ROLE-002/004/005 403；生效期间必填校验；停用幂等；**重叠期间标准可创建（200，后端不阻断，假设 3）且生成时按生效期间取用正确标准**）；MigrationTest 补 V16 断言（charge_standard/bill_preview 表、bill 新列、部分唯一索引与 UNIQUE (tenant_id, no) 存在）；手工冒烟：创建物业费标准 → 列表可见 → 停用。
 
@@ -161,7 +161,7 @@ api-client 已按契约 v1.0.2 生成且含 M6 全部 16 个操作类型（M2-5 
 
 ### P005-M6-5 欠费清单与收缴率统计（TEST-BILL-006 + AC-034）
 
-1. 实现 `listArrears`（ROLE-001/003）：status IN（CONFIRMED_UNPAID/PARTIALLY_PAID）且 unpaid_amount > 0 且 due_date < 当前日期；筛选 feeType/unitId/minArrearsDays；arrearsDays = 当前日期 - due_date（>=0）；collectionStatus/disputeStatus 恒 null（M7）；分页。
+1. 实现 `listArrears`（ROLE-001/003）：status IN（CONFIRMED_UNPAID/PARTIALLY_PAID）且 unpaid_amount > 0 且 due_date < 当前日期；筛选 feeType/unitId/ownerAccountId（当前主要缴费责任人）/periodStart/periodEnd/minArrearsDays；arrearsDays = 当前日期 - due_date（>=0）；collectionStatus/disputeStatus 恒 null（M7）；分页。
 2. 实现 `getCollectionRateStats`（ROLE-001/003，periodStart/periodEnd 必填）：
    - **账期收缴率口径（FR-BILL-014、BR-026）**：confirmedAmount = period 区间内（账单 period_start/period_end 与查询区间相交）的 CONFIRMED_UNPAID/PARTIALLY_PAID/PAID 账单 amount 总和（**CANCELLED 不进分母、DRAFT_PREVIEW 不参与**）；collectedAmount = 上述账单 paidAmount 总和（**部分缴费进分子**）；rate = collectedAmount / confirmedAmount × 100（百分数）；notDueAmount = 上述账单中 due_date > 当前日期者金额（未到期不参与计算）；cancelledAmount 单独展示；
    - **现金收款口径（独立展示，BR-026）**：cashReceivedAmount = payment.paid_at 落在 [periodStart, periodEnd] 的 Payment amount 总和（按实际收款日期统计，与账期口径不混称）。
@@ -244,6 +244,12 @@ api-client 已按契约 v1.0.2 生成且含 M6 全部 16 个操作类型（M2-5 
 - [x] 2026-08-22 P005-M6-8：本地真实 HTTP 验收、证据与文档传播完成。
 - [ ] P005-M6-8 剩余：项目负责人 Review；通过后转 Archived 并移动到 `docs/plans/completed/`。
 - [x] 2026-08-22 PR #30 Review 修复：完成幂等过期接管、adjustment 批量有序加锁、批量序列、强类型 DTO、统计日期参数化与前端整数分金额校验；累计冲销与 409 刷新提示补边界测试；`npm run verify` 全绿，待项目负责人复审。
+- [ ] 2026-08-23 PR #30 遗漏审计修复：
+  - [ ] S1：OpenAPI v1.0.3（欠费筛选 + 收费标准 If-Match）与生成 Client。
+  - [ ] S2：幂等作用域、乐观锁、欠费日期/筛选、操作者展示与批量 SQL。
+  - [ ] S3：房屋范围、账单筛选、逐行金额提示与取消入口前端行为。
+  - [ ] S4：TEST-BILL/SM/SEC/REL/CON 缺失用例与前端组件测试。
+  - [ ] S5：针对性/全量验证、证据校准、提交并推送。
 
 ## 12. 发现与意外
 

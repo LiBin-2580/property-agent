@@ -77,7 +77,7 @@ async function save() {
       await updateChargeStandard({ path: { standardId: editing.value.id }, body: {
         name: form.name.trim(), unitPrice: String(form.unitPrice), billingPeriod: form.billingPeriod as 'MONTH' | 'QUARTER' | 'YEAR',
         effectiveTo: form.effectiveTo || null,
-      } })
+      }, headers: { 'If-Match': editing.value.version || '0' } })
     } else {
       await createChargeStandard({ body: {
         name: form.name.trim(), feeType: form.feeType as 'PROPERTY_FEE' | 'PARKING_FEE', unitPrice: String(form.unitPrice),
@@ -95,7 +95,7 @@ async function save() {
 async function disable(row: ChargeStandardResponse) {
   try {
     await ElMessageBox.confirm(`确定停用「${row.name}」？已确认账单不会改变。`, '停用收费标准', { type: 'warning' })
-    await disableChargeStandard({ path: { standardId: row.id } })
+    await disableChargeStandard({ path: { standardId: row.id }, headers: { 'If-Match': row.version || '0' } })
     ElMessage.success('已停用')
     await load()
   } catch (err) {

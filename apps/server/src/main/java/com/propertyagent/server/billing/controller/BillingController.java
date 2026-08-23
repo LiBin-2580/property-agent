@@ -54,13 +54,16 @@ public class BillingController {
     @PutMapping("/charge-standards/{standardId}")
     public BillingDtos.ChargeStandardResponse updateChargeStandard(
             @PathVariable UUID standardId,
-            @Valid @RequestBody BillingDtos.ChargeStandardUpdateRequest request) {
-        return service.updateChargeStandard(standardId, request);
+            @Valid @RequestBody BillingDtos.ChargeStandardUpdateRequest request,
+            @RequestHeader("If-Match") String ifMatch) {
+        return service.updateChargeStandard(standardId, request, ifMatch);
     }
 
     @PostMapping("/charge-standards/{standardId}/disable")
-    public BillingDtos.ChargeStandardResponse disableChargeStandard(@PathVariable UUID standardId) {
-        return service.disableChargeStandard(standardId);
+    public BillingDtos.ChargeStandardResponse disableChargeStandard(
+            @PathVariable UUID standardId,
+            @RequestHeader("If-Match") String ifMatch) {
+        return service.disableChargeStandard(standardId, ifMatch);
     }
 
     @PostMapping("/bills/preview")
@@ -129,10 +132,14 @@ public class BillingController {
     public BillingDtos.ArrearsPage listArrears(
             @RequestParam(required = false) String feeType,
             @RequestParam(required = false) UUID unitId,
+            @RequestParam(required = false) UUID ownerAccountId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate periodStart,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate periodEnd,
             @RequestParam(defaultValue = "0") @Min(0) int minArrearsDays,
             @RequestParam(defaultValue = "0") @Min(0) long offset,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int limit) {
-        return service.listArrears(feeType, unitId, minArrearsDays, offset, limit);
+        return service.listArrears(feeType, unitId, ownerAccountId,
+                periodStart, periodEnd, minArrearsDays, offset, limit);
     }
 
     @GetMapping("/billing/stats/collection-rate")

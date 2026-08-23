@@ -14,6 +14,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collection;
+import java.util.Map;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -155,6 +156,20 @@ public class BillingRepository {
                 bill.getArrearsDays(), bill.getBasis(), bill.getPreviewId(), timestamp(bill.getCreatedAt()), timestamp(bill.getUpdatedAt()));
     }
 
+    public int[] insertDraftBills(List<Bill> bills) {
+        return jdbc.batchUpdate("""
+                INSERT INTO bill
+                  (id, tenant_id, community_id, unit_id, fee_type, amount, paid_amount, unpaid_amount,
+                   period_start, period_end, due_date, status, arrears_days, basis, preview_id,
+                   version, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+                """, bills.stream().map(bill -> new Object[]{bill.getId(), bill.getTenantId(),
+                bill.getCommunityId(), bill.getUnitId(), bill.getFeeType(), bill.getAmount(),
+                bill.getPaidAmount(), bill.getUnpaidAmount(), bill.getPeriodStart(), bill.getPeriodEnd(),
+                bill.getDueDate(), bill.getStatus(), bill.getArrearsDays(), bill.getBasis(), bill.getPreviewId(),
+                timestamp(bill.getCreatedAt()), timestamp(bill.getUpdatedAt())}).toList());
+    }
+
     public List<Bill> findBillsByPreviewForUpdate(UUID tenantId, UUID previewId) {
         return jdbc.query("""
                 SELECT * FROM bill WHERE tenant_id=? AND preview_id=? ORDER BY id FOR UPDATE
@@ -176,9 +191,28 @@ public class BillingRepository {
                 """, no, timestamp(confirmedAt), timestamp(confirmedAt), tenantId, billId);
     }
 
+    public int[] confirmDraftBills(UUID tenantId, List<BillNumberAssignment> assignments, Instant confirmedAt) {
+        Timestamp now = timestamp(confirmedAt);
+        return jdbc.batchUpdate("""
+                UPDATE bill SET no=?, status='CONFIRMED_UNPAID', confirmed_at=?, updated_at=?, version=version+1
+                 WHERE tenant_id=? AND id=? AND status='DRAFT_PREVIEW'
+                """, assignments.stream().map(assignment -> new Object[]{assignment.no(), now, now,
+                tenantId, assignment.billId()}).toList());
+    }
+
     public Optional<Bill> findBill(UUID tenantId, UUID billId) {
         return jdbc.query("SELECT * FROM bill WHERE tenant_id=? AND id=? LIMIT 1",
                 BillingRepository::mapBill, tenantId, billId).stream().findFirst();
+    }
+
+    public List<Bill> findBills(UUID tenantId, Collection<UUID> billIds) {
+        if (billIds.isEmpty()) {
+            return List.of();
+        }
+        return namedJdbc.query("""
+                SELECT * FROM bill WHERE tenant_id=:tenantId AND id IN (:ids) ORDER BY id
+                """, new MapSqlParameterSource("tenantId", tenantId).addValue("ids", billIds),
+                BillingRepository::mapBill);
     }
 
     public List<Bill> findBillsForUpdate(UUID tenantId, Collection<UUID> billIds) {
@@ -197,6 +231,15 @@ public class BillingRepository {
                 UPDATE bill SET paid_amount=?, unpaid_amount=?, status=?, updated_at=?, version=version+1
                  WHERE tenant_id=? AND id=?
                 """, paid, unpaid, status, timestamp(updatedAt), tenantId, billId);
+    }
+
+    public int[] updateBillAmounts(UUID tenantId, List<BillAmountUpdate> updates, Instant updatedAt) {
+        Timestamp now = timestamp(updatedAt);
+        return jdbc.batchUpdate("""
+                UPDATE bill SET paid_amount=?, unpaid_amount=?, status=?, updated_at=?, version=version+1
+                 WHERE tenant_id=? AND id=?
+                """, updates.stream().map(update -> new Object[]{update.paidAmount(), update.unpaidAmount(),
+                update.status(), now, tenantId, update.billId()}).toList());
     }
 
     public int cancelBill(UUID tenantId, UUID billId, long version, String reason, Instant now) {
@@ -253,6 +296,15 @@ public class BillingRepository {
                 row.amount(), timestamp(row.createdAt()));
     }
 
+    public int[] insertAllocations(List<AllocationRow> rows) {
+        return jdbc.batchUpdate("""
+                INSERT INTO payment_allocation
+                  (id, tenant_id, community_id, payment_id, bill_id, amount, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, rows.stream().map(row -> new Object[]{row.id(), row.tenantId(), row.communityId(),
+                row.paymentId(), row.billId(), row.amount(), timestamp(row.createdAt())}).toList());
+    }
+
     public Optional<PaymentRow> findPayment(UUID tenantId, UUID paymentId) {
         return jdbc.query("SELECT * FROM payment WHERE tenant_id=? AND id=? LIMIT 1",
                 BillingRepository::mapPayment, tenantId, paymentId).stream().findFirst();
@@ -286,6 +338,17 @@ public class BillingRepository {
                 row.type(), row.amount(), row.reason(), row.operatorId(), timestamp(row.createdAt()));
     }
 
+    public int[] insertAdjustments(List<AdjustmentRow> rows) {
+        return jdbc.batchUpdate("""
+                INSERT INTO payment_adjustment
+                  (id, tenant_id, community_id, payment_id, bill_id, type, amount, reason,
+                   operator_id, created_at, version)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+                """, rows.stream().map(row -> new Object[]{row.id(), row.tenantId(), row.communityId(),
+                row.paymentId(), row.billId(), row.type(), row.amount(), row.reason(), row.operatorId(),
+                timestamp(row.createdAt())}).toList());
+    }
+
     public List<AdjustmentRow> listAdjustmentsByBill(UUID tenantId, UUID billId) {
         return jdbc.query("SELECT * FROM payment_adjustment WHERE tenant_id=? AND bill_id=? ORDER BY created_at",
                 BillingRepository::mapAdjustment, tenantId, billId);
@@ -306,6 +369,26 @@ public class BillingRepository {
         return value == null ? BigDecimal.ZERO : value;
     }
 
+    public Map<UUID, BigDecimal> adjustedAmounts(UUID tenantId, UUID paymentId, Collection<UUID> billIds) {
+        if (billIds.isEmpty()) {
+            return Map.of();
+        }
+        return namedJdbc.query("""
+                SELECT bill_id, COALESCE(sum(amount),0) adjusted
+                  FROM payment_adjustment
+                 WHERE tenant_id=:tenantId AND payment_id=:paymentId AND bill_id IN (:billIds)
+                 GROUP BY bill_id
+                """, new MapSqlParameterSource("tenantId", tenantId)
+                        .addValue("paymentId", paymentId).addValue("billIds", billIds),
+                rs -> {
+                    java.util.HashMap<UUID, BigDecimal> result = new java.util.HashMap<>();
+                    while (rs.next()) {
+                        result.put(rs.getObject("bill_id", UUID.class), rs.getBigDecimal("adjusted"));
+                    }
+                    return result;
+                });
+    }
+
     public boolean billHasPaymentHistory(UUID tenantId, UUID billId) {
         Integer value = jdbc.queryForObject("""
                 SELECT count(*) FROM payment_allocation WHERE tenant_id=? AND bill_id=?
@@ -313,34 +396,58 @@ public class BillingRepository {
         return value != null && value > 0;
     }
 
-    public List<Bill> listArrears(UUID tenantId, String feeType, UUID unitId, int minDays,
-                                  long offset, int limit) {
+    public List<Bill> listArrears(UUID tenantId, String feeType, Collection<UUID> unitIds,
+                                  LocalDate periodStart, LocalDate periodEnd, int minDays,
+                                  LocalDate today, long offset, int limit) {
         StringBuilder sql = new StringBuilder("""
                 SELECT b.* FROM bill b WHERE b.tenant_id=:tenantId
                   AND b.status IN ('CONFIRMED_UNPAID','PARTIALLY_PAID')
-                  AND b.unpaid_amount>0 AND b.due_date<CURRENT_DATE
-                  AND (CURRENT_DATE-b.due_date)>=:minDays
+                  AND b.unpaid_amount>0 AND b.due_date<:today
+                  AND (:today-b.due_date)>=:minDays
                 """);
         MapSqlParameterSource params = new MapSqlParameterSource("tenantId", tenantId)
-                .addValue("minDays", minDays).addValue("offset", offset).addValue("limit", limit);
+                .addValue("today", today).addValue("minDays", minDays)
+                .addValue("offset", offset).addValue("limit", limit);
         if (feeType != null) { sql.append(" AND b.fee_type=:feeType"); params.addValue("feeType", feeType); }
-        if (unitId != null) { sql.append(" AND b.unit_id=:unitId"); params.addValue("unitId", unitId); }
+        appendArrearsFilters(sql, params, unitIds, periodStart, periodEnd);
         sql.append(" ORDER BY b.due_date LIMIT :limit OFFSET :offset");
         return namedJdbc.query(sql.toString(), params, BillingRepository::mapBill);
     }
 
-    public long countArrears(UUID tenantId, String feeType, UUID unitId, int minDays) {
+    public long countArrears(UUID tenantId, String feeType, Collection<UUID> unitIds,
+                             LocalDate periodStart, LocalDate periodEnd, int minDays, LocalDate today) {
         StringBuilder sql = new StringBuilder("""
                 SELECT count(*) FROM bill b WHERE b.tenant_id=:tenantId
                   AND b.status IN ('CONFIRMED_UNPAID','PARTIALLY_PAID')
-                  AND b.unpaid_amount>0 AND b.due_date<CURRENT_DATE
-                  AND (CURRENT_DATE-b.due_date)>=:minDays
+                  AND b.unpaid_amount>0 AND b.due_date<:today
+                  AND (:today-b.due_date)>=:minDays
                 """);
-        MapSqlParameterSource params = new MapSqlParameterSource("tenantId", tenantId).addValue("minDays", minDays);
+        MapSqlParameterSource params = new MapSqlParameterSource("tenantId", tenantId)
+                .addValue("today", today).addValue("minDays", minDays);
         if (feeType != null) { sql.append(" AND b.fee_type=:feeType"); params.addValue("feeType", feeType); }
-        if (unitId != null) { sql.append(" AND b.unit_id=:unitId"); params.addValue("unitId", unitId); }
+        appendArrearsFilters(sql, params, unitIds, periodStart, periodEnd);
         Long value = namedJdbc.queryForObject(sql.toString(), params, Long.class);
         return value == null ? 0 : value;
+    }
+
+    private void appendArrearsFilters(StringBuilder sql, MapSqlParameterSource params,
+                                      Collection<UUID> unitIds, LocalDate periodStart, LocalDate periodEnd) {
+        if (unitIds != null) {
+            if (unitIds.isEmpty()) {
+                sql.append(" AND 1=0");
+            } else {
+                sql.append(" AND b.unit_id IN (:unitIds)");
+                params.addValue("unitIds", unitIds);
+            }
+        }
+        if (periodStart != null) {
+            sql.append(" AND b.period_end>=:periodStart");
+            params.addValue("periodStart", periodStart);
+        }
+        if (periodEnd != null) {
+            sql.append(" AND b.period_start<=:periodEnd");
+            params.addValue("periodEnd", periodEnd);
+        }
     }
 
     public List<Bill> listOwnerBills(UUID tenantId, Collection<UUID> unitIds, String status,
@@ -510,5 +617,7 @@ public class BillingRepository {
     public record StatsRow(BigDecimal confirmed, BigDecimal collected,
                            BigDecimal cancelled, BigDecimal notDue) { }
     public record IdempotencyRow(String requestHash, String response, String status) { }
+    public record BillNumberAssignment(UUID billId, String no) { }
+    public record BillAmountUpdate(UUID billId, BigDecimal paidAmount, BigDecimal unpaidAmount, String status) { }
     private record Query(StringBuilder sql, MapSqlParameterSource params) { }
 }
