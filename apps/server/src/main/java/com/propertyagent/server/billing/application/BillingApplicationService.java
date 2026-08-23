@@ -211,11 +211,11 @@ public class BillingApplicationService {
         if (replay != null) {
             return List.of(read(replay, BillingDtos.BillResponse[].class));
         }
-        PreviewRow preview = repository.findPreview(ctx.tenantId(), request.previewId())
+        PreviewRow preview = repository.findPreviewForUpdate(ctx.tenantId(), request.previewId())
                 .orElseThrow(() -> notFound("账单预览不存在"));
         Instant now = Instant.now();
         if (preview.expiresAt().isBefore(now)) {
-            repository.expirePreview(ctx.tenantId(), preview.id());
+            repository.expirePreview(ctx.tenantId(), preview.id(), ctx.communityId());
             throw conflict("PREVIEW_EXPIRED", "账单预览已过期，请重新预览");
         }
         if (!"ACTIVE".equals(preview.status()) || preview.errorCount() > 0) {
@@ -240,6 +240,8 @@ public class BillingApplicationService {
         } catch (DataIntegrityViolationException ex) {
             throw conflict("BILL_GENERATION_CONFLICT", "同房屋、费用类型和账期已存在有效账单");
         }
+        // uk_bill_active_period 部分唯一索引已保证同一 unit/fee_type/period 只有一张有效账单，
+        // 并发生成时 DataIntegrityViolationException 会捕获冲突，无需额外逐单检查（消除 N+1）。
         repository.consumePreview(ctx.tenantId(), preview.id());
         List<Bill> confirmed = repository.findBills(ctx.tenantId(), drafts.stream().map(Bill::getId).toList());
         Map<UUID, UnitBillingBrief> units = unitMap(ctx, confirmed.stream().map(Bill::getUnitId).toList());
@@ -335,7 +337,8 @@ public class BillingApplicationService {
             BigDecimal paid = target.getPaidAmount().add(value);
             BigDecimal unpaid = target.getAmount().subtract(paid);
             billUpdates.add(new BillAmountUpdate(target.getId(), paid, unpaid,
-                    unpaid.signum() == 0 ? Bill.STATUS_PAID : Bill.STATUS_PARTIALLY_PAID));
+                    unpaid.signum() == 0 ? Bill.STATUS_PAID : Bill.STATUS_PARTIALLY_PAID,
+                    target.getVersion()));
             summaries.add(new BillingDtos.PaymentAllocationSummary(row.id(), target.getId(), target.getNo(), formatMoney(value)));
         }
         repository.insertAllocations(allocationRows);
@@ -410,7 +413,8 @@ public class BillingApplicationService {
             BigDecimal paid = target.getPaidAmount().subtract(chunk);
             BigDecimal unpaid = target.getAmount().subtract(paid);
             String status = paid.signum() == 0 ? Bill.STATUS_CONFIRMED_UNPAID : Bill.STATUS_PARTIALLY_PAID;
-            billUpdates.add(new BillAmountUpdate(target.getId(), paid, unpaid, status));
+            billUpdates.add(new BillAmountUpdate(target.getId(), paid, unpaid, status,
+                    target.getVersion()));
             target.setPaidAmount(paid);
             target.setUnpaidAmount(unpaid);
             target.setStatus(status);
@@ -564,7 +568,7 @@ public class BillingApplicationService {
         BigDecimal amount;
         String basis;
         if ("PROPERTY_FEE".equals(request.feeType())) {
-            if (unit.area() == null) return errorItem(unit, "MISSING_AREA", "房屋缺少面积");
+            if (unit.area() == null || unit.area().signum() == 0) return errorItem(unit, "MISSING_AREA", "房屋缺少面积");
             int months = months(request.periodStart(), request.periodEnd());
             amount = unit.area().multiply(standard.unitPrice()).multiply(BigDecimal.valueOf(months));
             basis = decimal(unit.area()) + "㎡ × " + standard.unitPrice().setScale(2).toPlainString()

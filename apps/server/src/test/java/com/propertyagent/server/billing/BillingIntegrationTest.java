@@ -24,6 +24,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -72,7 +74,7 @@ class BillingIntegrationTest {
 
     @BeforeEach
     void seedFixture() {
-        seed.execute("TRUNCATE TABLE payment_adjustment,payment_allocation,payment,bill,bill_preview,charge_standard,"
+        seed.execute("TRUNCATE TABLE payment_adjustment,payment_allocation,payment,bill_preview,bill,charge_standard,"
                 + "agent_run,conversation_control_event,intent,message,conversation,idempotency_record,"
                 + "property_owner_binding,owner_contact_unit,property_unit,building,owner_account,owner_contact,"
                 + "role_assignment,internal_account,spring_session_attributes,spring_session CASCADE");
@@ -215,19 +217,23 @@ class BillingIntegrationTest {
     @Test
     void expiredRunningIdempotencyRecordCanBeClaimedAgain() throws Exception {
         UUID billId = insertConfirmedBill("BILL-TEST-EXPIRED", "2026-01-01", "2026-01-31");
+        // Compute the correct scoped key: registerPayment:SHA256(operatorId + ":" + rawKey)
+        UUID financeAccountId = getInternalAccountId("finance");
+        String rawKey = "expired-key";
+        String scopedKey = "registerPayment:" + sha256(financeAccountId + ":" + rawKey);
         seed.update("INSERT INTO idempotency_record(tenant_id,key,request_hash,status,created_at,expires_at)"
-                        + " VALUES(?, 'registerPayment:expired-key', 'stale', 'RUNNING', NOW()-INTERVAL '2 days', NOW()-INTERVAL '1 day')",
-                TENANT);
+                        + " VALUES(?, ?, 'stale', 'RUNNING', NOW()-INTERVAL '2 days', NOW()-INTERVAL '1 day')",
+                TENANT, scopedKey);
         Auth finance = loginInternal("finance");
 
         mockMvc.perform(post("/api/v1/payments").with(auth(finance))
-                        .header("Idempotency-Key", "expired-key").contentType(MediaType.APPLICATION_JSON)
+                        .header("Idempotency-Key", rawKey).contentType(MediaType.APPLICATION_JSON)
                         .content(paymentJson(billId.toString(), "50")))
                 .andExpect(status().isCreated());
 
         assertEquals("COMPLETED", seed.queryForObject(
-                "SELECT status FROM idempotency_record WHERE tenant_id=? AND key='registerPayment:expired-key'",
-                String.class, TENANT));
+                "SELECT status FROM idempotency_record WHERE tenant_id=? AND key=?",
+                String.class, TENANT, scopedKey));
         assertEquals(1, seed.queryForObject("SELECT count(*) FROM payment", Integer.class));
     }
 
@@ -337,5 +343,16 @@ class BillingIntegrationTest {
 
     private JsonNode json(MvcResult result) throws Exception {
         return objectMapper.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8));
+    }
+
+    private String sha256(String value) throws Exception {
+        return HexFormat.of().formatHex(
+                MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private UUID getInternalAccountId(String username) {
+        return seed.queryForObject(
+                "SELECT id FROM internal_account WHERE tenant_id=? AND username=?",
+                UUID.class, TENANT, username);
     }
 }

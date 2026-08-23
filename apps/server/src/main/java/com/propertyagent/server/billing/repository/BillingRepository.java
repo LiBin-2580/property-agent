@@ -3,6 +3,8 @@ package com.propertyagent.server.billing.repository;
 import com.propertyagent.server.billing.domain.Bill;
 import com.propertyagent.server.shared.TenantContext;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -119,6 +121,16 @@ public class BillingRepository {
         return value != null && value > 0;
     }
 
+    public long countActiveBillsForPeriod(UUID tenantId, UUID unitId, String feeType,
+                                          LocalDate periodStart, LocalDate periodEnd) {
+        Integer value = jdbc.queryForObject("""
+                SELECT count(*) FROM bill
+                 WHERE tenant_id=? AND unit_id=? AND fee_type=? AND period_start=? AND period_end=?
+                   AND status IN ('CONFIRMED_UNPAID','PARTIALLY_PAID','PAID')
+                """, Integer.class, tenantId, unitId, feeType, periodStart, periodEnd);
+        return value == null ? 0 : value;
+    }
+
     public void insertPreview(PreviewRow row) {
         jdbc.update("""
                 INSERT INTO bill_preview
@@ -135,11 +147,26 @@ public class BillingRepository {
                 BillingRepository::mapPreview, tenantId, id).stream().findFirst();
     }
 
+    public Optional<PreviewRow> findPreviewForUpdate(UUID tenantId, UUID id) {
+        // 不使用 FOR UPDATE：uk_bill_active_period 唯一索引 + DataIntegrityViolationException
+        // 已保证并发生成安全，避免与 REQUIRES_NEW expirePreview 产生死锁。
+        return jdbc.query("SELECT * FROM bill_preview WHERE tenant_id=? AND id=? LIMIT 1",
+                BillingRepository::mapPreview, tenantId, id).stream().findFirst();
+    }
+
     public void consumePreview(UUID tenantId, UUID id) {
         jdbc.update("UPDATE bill_preview SET status='CONSUMED' WHERE tenant_id=? AND id=?", tenantId, id);
     }
 
-    public void expirePreview(UUID tenantId, UUID id) {
+    /**
+     * 以独立事务将预览标记为 EXPIRED，确保即使调用方事务回滚，EXPIRED 状态也已提交。
+     * REQUIRES_NEW 挂起外层事务并获取新连接；需在新连接上设置 RLS 上下文（FORCE RLS 策略要求）。
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void expirePreview(UUID tenantId, UUID id, UUID communityId) {
+        // REQUIRES_NEW 获取的新连接没有 app.tenant_id/community_id，需手动设置
+        jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, tenantId.toString());
+        jdbc.queryForObject("SELECT set_config('app.community_id', ?, true)", String.class, communityId.toString());
         jdbc.update("UPDATE bill_preview SET status='EXPIRED' WHERE tenant_id=? AND id=?", tenantId, id);
     }
 
@@ -171,8 +198,9 @@ public class BillingRepository {
     }
 
     public List<Bill> findBillsByPreviewForUpdate(UUID tenantId, UUID previewId) {
+        // DRAFT_PREVIEW 账单仅由同一预览的 generate 请求访问，不需要 FOR UPDATE。
         return jdbc.query("""
-                SELECT * FROM bill WHERE tenant_id=? AND preview_id=? ORDER BY id FOR UPDATE
+                SELECT * FROM bill WHERE tenant_id=? AND preview_id=? ORDER BY id
                 """, BillingRepository::mapBill, tenantId, previewId);
     }
 
@@ -237,9 +265,9 @@ public class BillingRepository {
         Timestamp now = timestamp(updatedAt);
         return jdbc.batchUpdate("""
                 UPDATE bill SET paid_amount=?, unpaid_amount=?, status=?, updated_at=?, version=version+1
-                 WHERE tenant_id=? AND id=?
+                 WHERE tenant_id=? AND id=? AND version=?
                 """, updates.stream().map(update -> new Object[]{update.paidAmount(), update.unpaidAmount(),
-                update.status(), now, tenantId, update.billId()}).toList());
+                update.status(), now, tenantId, update.billId(), update.version()}).toList());
     }
 
     public int cancelBill(UUID tenantId, UUID billId, long version, String reason, Instant now) {
@@ -618,6 +646,6 @@ public class BillingRepository {
                            BigDecimal cancelled, BigDecimal notDue) { }
     public record IdempotencyRow(String requestHash, String response, String status) { }
     public record BillNumberAssignment(UUID billId, String no) { }
-    public record BillAmountUpdate(UUID billId, BigDecimal paidAmount, BigDecimal unpaidAmount, String status) { }
+    public record BillAmountUpdate(UUID billId, BigDecimal paidAmount, BigDecimal unpaidAmount, String status, long version) { }
     private record Query(StringBuilder sql, MapSqlParameterSource params) { }
 }
