@@ -40,4 +40,22 @@ public interface PropertyUnitMapper extends BaseMapper<PropertyUnit> {
             """)
     List<UUID> selectIdsByNameKeyword(@Param("tenantId") Object tenantId,
                                       @Param("keyword") String keyword);
+
+    /** 账单预览读取全部房屋（租户显式双保险）。 */
+    @Select("SELECT * FROM property_unit WHERE tenant_id = #{tenantId} ORDER BY name")
+    List<PropertyUnit> selectAllForBilling(@Param("tenantId") UUID tenantId);
+
+    /** 账单预览读取指定房屋集合。 */
+    @Select("""
+            <script>
+            SELECT * FROM property_unit
+            WHERE tenant_id = #{tenantId} AND id IN
+            <foreach collection="ids" item="id" open="(" separator="," close=")">
+                #{id}
+            </foreach>
+            ORDER BY name
+            </script>
+            """)
+    List<PropertyUnit> selectByIdsForBilling(@Param("tenantId") UUID tenantId,
+                                              @Param("ids") Collection<UUID> ids);
 }

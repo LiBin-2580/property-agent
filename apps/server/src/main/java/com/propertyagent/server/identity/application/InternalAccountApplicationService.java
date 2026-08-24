@@ -1,6 +1,7 @@
 package com.propertyagent.server.identity.application;
 
 import com.propertyagent.server.identity.domain.InternalAccount;
+import com.propertyagent.server.identity.api.InternalAccountQueryService;
 import com.propertyagent.server.identity.dto.InternalAccountCreateRequest;
 import com.propertyagent.server.identity.dto.InternalAccountPage;
 import com.propertyagent.server.identity.dto.InternalAccountResponse;
@@ -50,7 +51,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * 存于服务端 Session（ADR-012）；停用/重置密码撤销全部会话（BR-005）。</p>
  */
 @Service
-public class InternalAccountApplicationService {
+public class InternalAccountApplicationService implements InternalAccountQueryService {
 
     private static final Logger log = LoggerFactory.getLogger(InternalAccountApplicationService.class);
 
@@ -85,6 +86,15 @@ public class InternalAccountApplicationService {
         this.jdbcTemplate = jdbcTemplate;
         this.seedTenantId = seedTenantId;
         this.seedCommunityId = seedCommunityId;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<UUID, String> findDisplayNames(UUID tenantId, java.util.Collection<UUID> accountIds) {
+        if (accountIds == null || accountIds.isEmpty()) {
+            return Map.of();
+        }
+        return accountRepository.findDisplayNames(tenantId, accountIds.stream().distinct().toList());
     }
 
     /** 内部账号登录（契约 POST /auth/internal/login）。 */

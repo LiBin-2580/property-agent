@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { RouterView } from 'vue-router'
+import { useRouter } from 'vue-router'
+const router = useRouter()
 </script>
 
 <template>
@@ -9,9 +11,9 @@ import { RouterView } from 'vue-router'
       <RouterView />
     </main>
     <nav class="owner-tabbar">
-      <span>首页</span>
+      <span @click="router.push('/owner')">首页</span>
       <span>报修</span>
-      <span>账单</span>
+      <span @click="router.push('/owner/bills')">账单</span>
       <span>我的</span>
     </nav>
   </div>
@@ -46,4 +48,5 @@ import { RouterView } from 'vue-router'
   background: var(--color-surface);
   border-top: 1px solid var(--color-border);
 }
+.owner-tabbar span { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
 </style>
