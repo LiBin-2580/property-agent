@@ -503,6 +503,28 @@ class BillingSecurityIntegrationTest {
 
     // ---------- 10. 安全日志（跨 Tenant 拒绝路径输出 security_event 结构化日志，P005 line 179） ----------
 
+    /** 连续跨 Tenant 请求不串线：每条 security_event 携带各自真实 targetId。 */
+    @Test
+    void securityEvent_consecutiveRequests_doNotLeakContext(CapturedOutput output) throws Exception {
+        Auth finance = loginInternal("a-finance");
+
+        // 请求 1：GET Tenant B bill → targetId = BILL_B
+        assertNotFound(authGet(finance, "/api/v1/bills/" + BILL_B), "getBill(B)");
+        // 请求 2：GET Tenant B payment → targetId = PAYMENT_B
+        assertNotFound(authGet(finance, "/api/v1/payments/" + PAYMENT_B), "getPayment(B)");
+
+        // 断言：BILL_B 出现在 bill 类型日志中，PAYMENT_B 出现在 payment 类型日志中
+        assertSecurityEventLog(output, FINANCE_A_ID, "bill", BILL_B, "get");
+        assertSecurityEventLog(output, FINANCE_A_ID, "payment", PAYMENT_B, "get");
+
+        // 反向断言：bill 日志不得出现 PAYMENT_B，payment 日志不得出现 BILL_B
+        String logs = output.getOut();
+        assertFalse(logs.contains("targetType=bill targetId=" + PAYMENT_B),
+                "bill 类型日志不得携带 PAYMENT_B 的 targetId（串线）");
+        assertFalse(logs.contains("targetType=payment targetId=" + BILL_B),
+                "payment 类型日志不得携带 BILL_B 的 targetId（串线）");
+    }
+
     // =====================================================================
     //  Item B: 业主安全测试（TEST-SEC-009）
     // =====================================================================

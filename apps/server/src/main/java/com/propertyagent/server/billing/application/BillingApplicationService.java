@@ -97,9 +97,8 @@ public class BillingApplicationService {
             UUID standardId, BillingDtos.ChargeStandardUpdateRequest request, String ifMatch) {
         TenantContext ctx = context();
         repository.activateContext(ctx);
-        setAuditContext("charge_standard", standardId, "update");
         validateBillingPeriod(request.billingPeriod());
-        ChargeStandardRow current = standard(ctx, standardId);
+        ChargeStandardRow current = standard(ctx, standardId, "update");
         long version = parseVersion(ifMatch);
         if (current.version() != version) {
             throw conflict("VERSION_CONFLICT", "收费标准已被其他操作更新");
@@ -119,8 +118,7 @@ public class BillingApplicationService {
     public BillingDtos.ChargeStandardResponse disableChargeStandard(UUID standardId, String ifMatch) {
         TenantContext ctx = context();
         repository.activateContext(ctx);
-        setAuditContext("charge_standard", standardId, "disable");
-        ChargeStandardRow current = standard(ctx, standardId);
+        ChargeStandardRow current = standard(ctx, standardId, "disable");
         long version = parseVersion(ifMatch);
         if (current.version() != version) {
             throw conflict("VERSION_CONFLICT", "收费标准已被其他操作更新");
@@ -164,7 +162,7 @@ public class BillingApplicationService {
         List<UnitBillingBrief> units = propertyQueryService.listUnits(ctx.tenantId(), request.unitIds());
         if (request.unitIds() != null && !request.unitIds().isEmpty()
                 && units.size() != new LinkedHashSet<>(request.unitIds()).size()) {
-            throw notFound("房屋不存在");
+            throw notFound(ctx, "bill_preview", null, "preview", "房屋不存在");
         }
         OptionalStandard standard = new OptionalStandard(repository.findApplicableStandard(
                 ctx.tenantId(), request.feeType(), request.periodStart(), request.periodEnd()).orElse(null));
@@ -207,7 +205,6 @@ public class BillingApplicationService {
                                                         String idempotencyKey) {
         TenantContext ctx = context();
         repository.activateContext(ctx);
-        setAuditContext("bill_preview", request.previewId(), "generate");
         String key = scopedKey(ctx, "generateBills", idempotencyKey);
         String hash = hash(json(request));
         var replay = claimOrReplay(ctx, key, hash);
@@ -215,7 +212,7 @@ public class BillingApplicationService {
             return List.of(read(replay, BillingDtos.BillResponse[].class));
         }
         PreviewRow preview = repository.findPreviewForUpdate(ctx.tenantId(), request.previewId())
-                .orElseThrow(() -> notFound("账单预览不存在"));
+                .orElseThrow(() -> notFound(ctx, "bill_preview", request.previewId(), "generate", "账单预览不存在"));
         Instant now = Instant.now();
         if (preview.expiresAt().isBefore(now)) {
             repository.expirePreview(ctx.tenantId(), preview.id(), ctx.communityId());
@@ -273,8 +270,7 @@ public class BillingApplicationService {
     public BillingDtos.BillDetailResponse getBill(UUID billId) {
         TenantContext ctx = context();
         repository.activateContext(ctx);
-        setAuditContext("bill", billId, "get");
-        Bill bill = bill(ctx, billId);
+        Bill bill = bill(ctx, billId, "get");
         UnitBillingBrief unit = unitMap(ctx, List.of(bill.getUnitId())).get(bill.getUnitId());
         BillingDtos.BillResponse response = billResponse(bill, unit);
         List<PaymentRow> payments = repository.listPaymentsByBill(ctx.tenantId(), billId);
@@ -296,7 +292,6 @@ public class BillingApplicationService {
                                                         String idempotencyKey) {
         TenantContext ctx = context();
         repository.activateContext(ctx);
-        setAuditContext("payment", null, "register");
         if (!PAYMENT_METHODS.contains(request.method())) {
             throw bad("INVALID_PAYMENT_METHOD", "收款方式无效");
         }
@@ -316,7 +311,7 @@ public class BillingApplicationService {
             throw bad("ALLOCATION_MISMATCH", "同一账单不能重复分配");
         }
         List<Bill> bills = repository.findBillsForUpdate(ctx.tenantId(), ids);
-        if (bills.size() != ids.size()) throw notFound("账单不存在");
+        if (bills.size() != ids.size()) throw notFound(ctx, "bill", null, "register", "账单不存在");
         Map<UUID, Bill> byId = bills.stream().collect(Collectors.toMap(Bill::getId, Function.identity()));
         for (var allocation : request.allocations()) {
             Bill target = byId.get(allocation.billId());
@@ -361,9 +356,8 @@ public class BillingApplicationService {
     public BillingDtos.PaymentResponse getPayment(UUID paymentId) {
         TenantContext ctx = context();
         repository.activateContext(ctx);
-        setAuditContext("payment", paymentId, "get");
         PaymentRow payment = repository.findPayment(ctx.tenantId(), paymentId)
-                .orElseThrow(() -> notFound("缴费记录不存在"));
+                .orElseThrow(() -> notFound(ctx, "payment", paymentId, "get", "缴费记录不存在"));
         return paymentResponse(payment, allocationSummaries(ctx, payment.id()));
     }
 
@@ -372,7 +366,6 @@ public class BillingApplicationService {
             UUID paymentId, BillingDtos.PaymentAdjustmentCreateRequest request, String idempotencyKey) {
         TenantContext ctx = context();
         repository.activateContext(ctx);
-        setAuditContext("payment", paymentId, "adjustment");
         if (!ADJUSTMENT_TYPES.contains(request.type())) {
             throw bad("INVALID_ADJUSTMENT_TYPE", "更正类型无效");
         }
@@ -380,12 +373,12 @@ public class BillingApplicationService {
         var replay = claimOrReplay(ctx, key, hash(paymentId + ":" + json(request)));
         if (replay != null) return read(replay, BillingDtos.PaymentAdjustmentResponse.class);
         PaymentRow payment = repository.findPayment(ctx.tenantId(), paymentId)
-                .orElseThrow(() -> notFound("缴费记录不存在"));
+                .orElseThrow(() -> notFound(ctx, "payment", paymentId, "adjustment", "缴费记录不存在"));
         List<AllocationRow> allocations = repository.listAllocations(ctx.tenantId(), paymentId);
         List<UUID> billIds = allocations.stream().map(AllocationRow::billId).distinct().toList();
         List<Bill> lockedBills = repository.findBillsForUpdate(ctx.tenantId(), billIds);
         if (lockedBills.size() != billIds.size()) {
-            throw notFound("账单不存在");
+            throw notFound(ctx, "bill", null, "adjustment", "账单不存在");
         }
         Map<UUID, Bill> lockedById = lockedBills.stream()
                 .collect(Collectors.toMap(Bill::getId, Function.identity()));
@@ -447,12 +440,11 @@ public class BillingApplicationService {
                                                 String idempotencyKey, String ifMatch) {
         TenantContext ctx = context();
         repository.activateContext(ctx);
-        setAuditContext("bill", billId, "cancel");
         String key = scopedKey(ctx, "cancelBill", idempotencyKey);
         var replay = claimOrReplay(ctx, key, hash(billId + ":" + json(request) + ":" + ifMatch));
         if (replay != null) return read(replay, BillingDtos.BillResponse.class);
         Bill current = repository.findBillsForUpdate(ctx.tenantId(), List.of(billId)).stream()
-                .findFirst().orElseThrow(() -> notFound("账单不存在"));
+                .findFirst().orElseThrow(() -> notFound(ctx, "bill", billId, "cancel", "账单不存在"));
         long version = parseVersion(ifMatch);
         if (!Bill.STATUS_CONFIRMED_UNPAID.equals(current.getStatus()) || repository.billHasPaymentHistory(ctx.tenantId(), billId)) {
             throw conflict("BILL_CANNOT_CANCEL", "仅无缴费记录的未缴正式账单可以取消");
@@ -462,7 +454,7 @@ public class BillingApplicationService {
         }
         // TODO: M5 approval 合入后接线审批失效（P005 决策 1）。
         // M7 collection 表建立后在同一 workflow 事务接线催缴终止。
-        Bill cancelled = bill(ctx, billId);
+        Bill cancelled = bill(ctx, billId, "cancel");
         UnitBillingBrief unit = unitMap(ctx, List.of(cancelled.getUnitId())).get(cancelled.getUnitId());
         BillingDtos.BillResponse response = billResponse(cancelled, unit);
         repository.completeIdempotency(ctx.tenantId(), key, json(response));
@@ -541,11 +533,11 @@ public class BillingApplicationService {
     public BillingDtos.OwnerBillDetailResponse getOwnerBill(UUID billId) {
         TenantContext ctx = context();
         repository.activateContext(ctx);
-        setAuditContext("owner_bill", billId, "get");
-        Bill bill = repository.findBill(ctx.tenantId(), billId).orElseThrow(() -> forbidden("无权访问该账单"));
+        Bill bill = repository.findBill(ctx.tenantId(), billId)
+                .orElseThrow(() -> forbidden(ctx, "owner_bill", billId, "get", "无权访问该账单"));
         OwnerUnitAccess access = propertyQueryService.listOwnerUnits(ctx.tenantId(), ctx.operatorId()).stream()
                 .filter(item -> item.unitId().equals(bill.getUnitId())).findFirst()
-                .orElseThrow(() -> forbidden("无权访问该账单"));
+                .orElseThrow(() -> forbidden(ctx, "owner_bill", billId, "get", "无权访问该账单"));
         BillingDtos.OwnerBillResponse response = ownerBillResponse(bill);
         String paymentMethod = null;
         String voucherReference = null;
@@ -650,13 +642,14 @@ public class BillingApplicationService {
                 row.reference(), row.note(), allocations, String.valueOf(row.version()));
     }
 
-    private ChargeStandardRow standard(TenantContext ctx, UUID id) {
+    private ChargeStandardRow standard(TenantContext ctx, UUID id, String action) {
         return repository.findChargeStandard(ctx.tenantId(), id)
-                .orElseThrow(() -> notFound("收费标准不存在"));
+                .orElseThrow(() -> notFound(ctx, "charge_standard", id, action, "收费标准不存在"));
     }
 
-    private Bill bill(TenantContext ctx, UUID id) {
-        return repository.findBill(ctx.tenantId(), id).orElseThrow(() -> notFound("账单不存在"));
+    private Bill bill(TenantContext ctx, UUID id, String action) {
+        return repository.findBill(ctx.tenantId(), id)
+                .orElseThrow(() -> notFound(ctx, "bill", id, action, "账单不存在"));
     }
 
     private BillingDtos.ChargeStandardResponse standardResponse(ChargeStandardRow row) {
@@ -744,39 +737,34 @@ public class BillingApplicationService {
 
     private BusinessException bad(String code, String message) { return new BusinessException(code, HttpStatus.BAD_REQUEST, message); }
     private BusinessException conflict(String code, String message) { return new BusinessException(code, HttpStatus.CONFLICT, message); }
-    private BusinessException notFound(String message) {
-        TenantContext ctx = TenantContext.current();
-        AuditContext audit = AUDIT_CONTEXT.get();
+
+    /**
+     * 拒绝并记录结构化安全日志（security_event）。所有参数显式传入，不依赖 ThreadLocal。
+     *
+     * @param ctx        当前租户上下文（用于提取 operatorId）
+     * @param targetType 被拒绝访问的资源类型（bill/payment/charge_standard/owner_bill/bill_preview）
+     * @param targetId   被拒绝访问的资源 ID（不存在时传 null，日志输出 "n/a"）
+     * @param action     执行的动作（get/cancel/adjustment/register/update/disable/generate）
+     * @param message    业务错误消息
+     */
+    private BusinessException notFound(TenantContext ctx, String targetType, UUID targetId,
+                                       String action, String message) {
+        String tid = targetId == null ? "n/a" : targetId.toString();
         if (ctx != null) {
             log.warn("security_event operatorId={} targetType={} targetId={} action={} result=DENIED reason=not_found",
-                    ctx.operatorId(), audit.targetType, audit.targetId, audit.action);
+                    ctx.operatorId(), targetType, tid, action);
         }
         return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, message);
     }
-    private BusinessException forbidden(String message) {
-        TenantContext ctx = TenantContext.current();
-        AuditContext audit = AUDIT_CONTEXT.get();
+
+    private BusinessException forbidden(TenantContext ctx, String targetType, UUID targetId,
+                                        String action, String message) {
+        String tid = targetId == null ? "n/a" : targetId.toString();
         if (ctx != null) {
             log.warn("security_event operatorId={} targetType={} targetId={} action={} result=DENIED reason=forbidden",
-                    ctx.operatorId(), audit.targetType, audit.targetId, audit.action);
+                    ctx.operatorId(), targetType, tid, action);
         }
         return new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN, message);
-    }
-
-    // ---- Audit context for structured security_event logging ----
-    private static final ThreadLocal<AuditContext> AUDIT_CONTEXT = ThreadLocal.withInitial(AuditContext::new);
-
-    private static void setAuditContext(String targetType, UUID targetId, String action) {
-        AuditContext a = AUDIT_CONTEXT.get();
-        a.targetType = targetType;
-        a.targetId = targetId == null ? "n/a" : targetId.toString();
-        a.action = action;
-    }
-
-    private static class AuditContext {
-        String targetType = "billing";
-        String targetId = "n/a";
-        String action = "access";
     }
 
     private record OptionalStandard(ChargeStandardRow value) { }
