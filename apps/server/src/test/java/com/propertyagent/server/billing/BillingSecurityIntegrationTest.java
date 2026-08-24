@@ -58,6 +58,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest
 @AutoConfigureMockMvc
+@ExtendWith(OutputCaptureExtension.class)
 class BillingSecurityIntegrationTest {
 
     // ---------- Tenant A（种子租户，与 V3 基线一致） ----------
@@ -258,7 +259,7 @@ class BillingSecurityIntegrationTest {
     // ---------- 1. 收费标准 ----------
 
     @Test
-    void chargeStandard_updateDisableList_tenantB_returns404OrEmpty() throws Exception {
+    void chargeStandard_updateDisableList_tenantB_returns404OrEmpty(CapturedOutput output) throws Exception {
         Auth finance = loginInternal("a-finance");
         Auth manager = loginInternal("a-manager");
 
@@ -291,7 +292,8 @@ class BillingSecurityIntegrationTest {
                     "Tenant B 与不存在标准响应必须逐字段一致：" + field);
         }
 
-        // billing RLS 不触发 security_event 日志（只有 identity/import 显式安全检查才输出）
+        // 跨 Tenant 拒绝路径输出结构化安全日志（P005 line 179 / System Design §6.3）
+        assertSecurityEventLog(output, FINANCE_A_ID, "charge_standard", STANDARD_B, "update");
     }
 
     // ---------- 2. 预览/生成 ----------
@@ -354,15 +356,18 @@ class BillingSecurityIntegrationTest {
     // ---------- 5. Adjustment ----------
 
     @Test
-    void adjustment_tenantB_returns404BalanceUnchanged() throws Exception {
+    void adjustment_tenantB_returns404BalanceUnchanged(CapturedOutput output) throws Exception {
         Auth finance = loginInternal("a-finance");
 
-        // 调整 Tenant B payment → 404，余额不变化
-        double unpaidBefore = billUnpaidAmount(BILL_A);
+        // 调整 Tenant B payment → 404，Tenant B 账单余额不变化
+        double unpaidBefore = billUnpaidAmount(BILL_B);
         assertNotFound(postJsonWithKey(finance, "/api/v1/payments/" + PAYMENT_B + "/adjustments",
                 "{\"type\":\"REVERSAL\",\"amount\":100,\"reason\":\"跨租户调整\"}", "sec-adj-b"),
                 "adjustment(B payment)");
-        assertEquals(unpaidBefore, billUnpaidAmount(BILL_A), "跨 Tenant 调整不得影响 Tenant A 余额");
+        assertEquals(unpaidBefore, billUnpaidAmount(BILL_B), "跨 Tenant 调整不得影响 Tenant B 账单余额");
+
+        // 跨 Tenant 拒绝路径输出结构化安全日志（P005 line 179 / System Design §6.3）
+        assertSecurityEventLog(output, FINANCE_A_ID, "payment", PAYMENT_B, "adjustment");
     }
 
     // ---------- 6. Cancel ----------
@@ -370,6 +375,11 @@ class BillingSecurityIntegrationTest {
     @Test
     void cancelBill_tenantB_returns404StatusUnchanged() throws Exception {
         Auth finance = loginInternal("a-finance");
+
+        // 取消前查询 BILL_B 状态与版本
+        String statusBefore = billStatus(BILL_B);
+        long versionBefore = billVersion(BILL_B);
+        assertEquals("CONFIRMED_UNPAID", statusBefore, "BILL_B 取消前应为 CONFIRMED_UNPAID");
 
         // cancelBill 需要 Idempotency-Key + If-Match
         MockHttpServletResponse cancelResp = mockMvc.perform(post("/api/v1/bills/" + BILL_B + "/cancel")
@@ -395,6 +405,10 @@ class BillingSecurityIntegrationTest {
             assertEquals(bBody.get(field).asText(), randomBody.get(field).asText(),
                     "Tenant B cancel 与不存在 ID 响应必须逐字段一致：" + field);
         }
+
+        // 取消后 BILL_B 状态与版本不变
+        assertEquals(statusBefore, billStatus(BILL_B), "跨 Tenant 取消后 BILL_B 状态必须不变");
+        assertEquals(versionBefore, billVersion(BILL_B), "跨 Tenant 取消后 BILL_B 版本必须不变");
     }
 
     // ---------- 7. Arrears/stats ----------
@@ -487,7 +501,7 @@ class BillingSecurityIntegrationTest {
         }
     }
 
-    // ---------- 10. 安全日志（billing RLS 不触发 security_event；仅 identity/import 显式安全检查输出） ----------
+    // ---------- 10. 安全日志（跨 Tenant 拒绝路径输出 security_event 结构化日志，P005 line 179） ----------
 
     // =====================================================================
     //  Item B: 业主安全测试（TEST-SEC-009）
@@ -539,7 +553,7 @@ class BillingSecurityIntegrationTest {
 
     /** 4. 跨 Tenant：getOwnerBill → 403，且不泄露存在性。 */
     @Test
-    void ownerBill_crossTenant_403DoesNotLeakExistence() throws Exception {
+    void ownerBill_crossTenant_403DoesNotLeakExistence(CapturedOutput output) throws Exception {
         Auth ownerA = loginOwner("13800000001");
 
         MockHttpServletResponse bResp = mockMvc.perform(get("/api/v1/owner/bills/" + BILL_B)
@@ -555,6 +569,9 @@ class BillingSecurityIntegrationTest {
             assertEquals(bBody.get(field).asText(), randomBody.get(field).asText(),
                     "跨 Tenant 与不存在 ID 响应逐字段一致：" + field);
         }
+
+        // 跨 Tenant 拒绝路径输出结构化安全日志（P005 line 179）
+        assertSecurityEventLog(output, OWNER_A, "owner_bill", BILL_B, "get");
     }
 
     /**
@@ -599,28 +616,51 @@ class BillingSecurityIntegrationTest {
         assertTrue(afterSwitchA2.has("adjustmentNotes"), "新责任人应包含 adjustmentNotes");
     }
 
-    /** 6. listOwnerBills 只返回当前账号有效绑定房屋。 */
+    /** 6. listOwnerBills 只返回当前账号有效绑定房屋，精确断言总数与 ID。 */
     @Test
     void listOwnerBills_onlyReturnsBoundUnitBills() throws Exception {
-        // OWNER_A 只绑定 UNIT_A → 应只看到 BILL_A，看不到 BILL_A2
+        // OWNER_A 只绑定 UNIT_A → 应只看到 BILL_A，精确断言 total 和 items
         Auth ownerA = loginOwner("13800000001");
         JsonNode listA = json(mockMvc.perform(get("/api/v1/owner/bills").with(auth(ownerA)))
                 .andExpect(status().isOk()).andReturn());
-        for (JsonNode item : listA.get("items")) {
-            assertEquals(BILL_A, item.get("id").asText(),
-                    "OWNER_A 只绑定 UNIT_A，不得看到 UNIT_A2 的账单");
-        }
+        assertEquals(1, listA.get("total").asInt(), "OWNER_A total 应为 1");
+        assertEquals(1, listA.get("items").size(), "OWNER_A items 应为 1");
+        assertEquals(BILL_A, listA.get("items").get(0).get("id").asText(),
+                "OWNER_A 唯一账单应为 BILL_A");
 
         // OWNER_A2 绑定 UNIT_A + UNIT_A2 → 应看到 BILL_A 和 BILL_A2
         Auth ownerA2 = loginOwner("13800000010");
         JsonNode listA2 = json(mockMvc.perform(get("/api/v1/owner/bills").with(auth(ownerA2)))
                 .andExpect(status().isOk()).andReturn());
-        assertTrue(listA2.get("total").asInt() >= 2, "OWNER_A2 应看到至少 2 张账单");
-        for (JsonNode item : listA2.get("items")) {
-            String id = item.get("id").asText();
-            assertTrue(BILL_A.equals(id) || BILL_A2.equals(id),
-                    "listOwnerBills 只返回绑定房屋账单，不得包含: " + id);
-        }
+        assertEquals(2, listA2.get("total").asInt(), "OWNER_A2 total 应为 2");
+        assertEquals(2, listA2.get("items").size(), "OWNER_A2 items 应为 2");
+        List<String> ids = listA2.get("items").values().stream()
+                .map(n -> n.get("id").asText()).toList();
+        assertTrue(ids.contains(BILL_A), "OWNER_A2 应包含 BILL_A");
+        assertTrue(ids.contains(BILL_A2), "OWNER_A2 应包含 BILL_A2");
+    }
+
+    /** 7. listOwnerBills 不返回已终止绑定房屋的账单。 */
+    @Test
+    void listOwnerBills_excludesTerminatedBinding() throws Exception {
+        // OWNER_A2 绑定 UNIT_A + UNIT_A2 → 看到 2 张账单
+        Auth ownerA2 = loginOwner("13800000010");
+        JsonNode before = json(mockMvc.perform(get("/api/v1/owner/bills").with(auth(ownerA2)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(2, before.get("total").asInt(), "终止前 OWNER_A2 应有 2 张账单");
+
+        // 终止 OWNER_A2 对 UNIT_A 的绑定（effective_to 设为当前日期 = 已失效）
+        seed.update("UPDATE property_owner_binding SET effective_to=CURRENT_DATE, terminated_reason='测试终止', version=version+1"
+                + " WHERE tenant_id=? AND unit_id=? AND owner_account_id=?",
+                uuid(TENANT_A), uuid(UNIT_A), uuid(OWNER_A2));
+
+        // 终止后：OWNER_A2 只剩 UNIT_A2 绑定，只看 BILL_A2
+        JsonNode after = json(mockMvc.perform(get("/api/v1/owner/bills").with(auth(ownerA2)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(1, after.get("total").asInt(), "终止后 OWNER_A2 total 应为 1");
+        assertEquals(1, after.get("items").size(), "终止后 OWNER_A2 items 应为 1");
+        assertEquals(BILL_A2, after.get("items").get(0).get("id").asText(),
+                "终止后唯一账单应为 BILL_A2（UNIT_A2 绑定）");
     }
 
     // =====================================================================
@@ -632,6 +672,15 @@ class BillingSecurityIntegrationTest {
         JsonNode body = readJson(response);
         assertEquals("NOT_FOUND", body.get("code").asText());
         assertEquals("urn:problem:not_found", body.get("type").asText());
+    }
+
+    /** 断言输出中包含精确匹配的 security_event 日志行。 */
+    private void assertSecurityEventLog(CapturedOutput output, String operatorId,
+                                        String targetType, String targetId, String action) {
+        String expected = String.format("security_event operatorId=%s targetType=%s targetId=%s action=%s result=DENIED",
+                operatorId, targetType, targetId, action);
+        assertTrue(output.getOut().contains(expected),
+                "安全日志必须包含精确匹配: " + expected);
     }
 
     /** 断言 Tenant B ID 与随机不存在 ID 的 Problem Details 逐字段一致。 */
@@ -705,6 +754,14 @@ class BillingSecurityIntegrationTest {
     private double billUnpaidAmount(String billId) {
         return seed.queryForObject("SELECT unpaid_amount::double precision FROM bill WHERE id=?",
                 Double.class, uuid(billId));
+    }
+
+    private String billStatus(String billId) {
+        return seed.queryForObject("SELECT status FROM bill WHERE id=?", String.class, uuid(billId));
+    }
+
+    private long billVersion(String billId) {
+        return seed.queryForObject("SELECT version FROM bill WHERE id=?", Long.class, uuid(billId));
     }
 
     private Auth loginInternal(String username) throws Exception {

@@ -97,6 +97,7 @@ public class BillingApplicationService {
             UUID standardId, BillingDtos.ChargeStandardUpdateRequest request, String ifMatch) {
         TenantContext ctx = context();
         repository.activateContext(ctx);
+        setAuditContext("charge_standard", standardId, "update");
         validateBillingPeriod(request.billingPeriod());
         ChargeStandardRow current = standard(ctx, standardId);
         long version = parseVersion(ifMatch);
@@ -118,6 +119,7 @@ public class BillingApplicationService {
     public BillingDtos.ChargeStandardResponse disableChargeStandard(UUID standardId, String ifMatch) {
         TenantContext ctx = context();
         repository.activateContext(ctx);
+        setAuditContext("charge_standard", standardId, "disable");
         ChargeStandardRow current = standard(ctx, standardId);
         long version = parseVersion(ifMatch);
         if (current.version() != version) {
@@ -205,6 +207,7 @@ public class BillingApplicationService {
                                                         String idempotencyKey) {
         TenantContext ctx = context();
         repository.activateContext(ctx);
+        setAuditContext("bill_preview", request.previewId(), "generate");
         String key = scopedKey(ctx, "generateBills", idempotencyKey);
         String hash = hash(json(request));
         var replay = claimOrReplay(ctx, key, hash);
@@ -270,6 +273,7 @@ public class BillingApplicationService {
     public BillingDtos.BillDetailResponse getBill(UUID billId) {
         TenantContext ctx = context();
         repository.activateContext(ctx);
+        setAuditContext("bill", billId, "get");
         Bill bill = bill(ctx, billId);
         UnitBillingBrief unit = unitMap(ctx, List.of(bill.getUnitId())).get(bill.getUnitId());
         BillingDtos.BillResponse response = billResponse(bill, unit);
@@ -292,6 +296,7 @@ public class BillingApplicationService {
                                                         String idempotencyKey) {
         TenantContext ctx = context();
         repository.activateContext(ctx);
+        setAuditContext("payment", null, "register");
         if (!PAYMENT_METHODS.contains(request.method())) {
             throw bad("INVALID_PAYMENT_METHOD", "收款方式无效");
         }
@@ -356,6 +361,7 @@ public class BillingApplicationService {
     public BillingDtos.PaymentResponse getPayment(UUID paymentId) {
         TenantContext ctx = context();
         repository.activateContext(ctx);
+        setAuditContext("payment", paymentId, "get");
         PaymentRow payment = repository.findPayment(ctx.tenantId(), paymentId)
                 .orElseThrow(() -> notFound("缴费记录不存在"));
         return paymentResponse(payment, allocationSummaries(ctx, payment.id()));
@@ -366,6 +372,7 @@ public class BillingApplicationService {
             UUID paymentId, BillingDtos.PaymentAdjustmentCreateRequest request, String idempotencyKey) {
         TenantContext ctx = context();
         repository.activateContext(ctx);
+        setAuditContext("payment", paymentId, "adjustment");
         if (!ADJUSTMENT_TYPES.contains(request.type())) {
             throw bad("INVALID_ADJUSTMENT_TYPE", "更正类型无效");
         }
@@ -440,6 +447,7 @@ public class BillingApplicationService {
                                                 String idempotencyKey, String ifMatch) {
         TenantContext ctx = context();
         repository.activateContext(ctx);
+        setAuditContext("bill", billId, "cancel");
         String key = scopedKey(ctx, "cancelBill", idempotencyKey);
         var replay = claimOrReplay(ctx, key, hash(billId + ":" + json(request) + ":" + ifMatch));
         if (replay != null) return read(replay, BillingDtos.BillResponse.class);
@@ -533,6 +541,7 @@ public class BillingApplicationService {
     public BillingDtos.OwnerBillDetailResponse getOwnerBill(UUID billId) {
         TenantContext ctx = context();
         repository.activateContext(ctx);
+        setAuditContext("owner_bill", billId, "get");
         Bill bill = repository.findBill(ctx.tenantId(), billId).orElseThrow(() -> forbidden("无权访问该账单"));
         OwnerUnitAccess access = propertyQueryService.listOwnerUnits(ctx.tenantId(), ctx.operatorId()).stream()
                 .filter(item -> item.unitId().equals(bill.getUnitId())).findFirst()
@@ -735,8 +744,40 @@ public class BillingApplicationService {
 
     private BusinessException bad(String code, String message) { return new BusinessException(code, HttpStatus.BAD_REQUEST, message); }
     private BusinessException conflict(String code, String message) { return new BusinessException(code, HttpStatus.CONFLICT, message); }
-    private BusinessException notFound(String message) { return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, message); }
-    private BusinessException forbidden(String message) { return new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN, message); }
+    private BusinessException notFound(String message) {
+        TenantContext ctx = TenantContext.current();
+        AuditContext audit = AUDIT_CONTEXT.get();
+        if (ctx != null) {
+            log.warn("security_event operatorId={} targetType={} targetId={} action={} result=DENIED reason=not_found",
+                    ctx.operatorId(), audit.targetType, audit.targetId, audit.action);
+        }
+        return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, message);
+    }
+    private BusinessException forbidden(String message) {
+        TenantContext ctx = TenantContext.current();
+        AuditContext audit = AUDIT_CONTEXT.get();
+        if (ctx != null) {
+            log.warn("security_event operatorId={} targetType={} targetId={} action={} result=DENIED reason=forbidden",
+                    ctx.operatorId(), audit.targetType, audit.targetId, audit.action);
+        }
+        return new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN, message);
+    }
+
+    // ---- Audit context for structured security_event logging ----
+    private static final ThreadLocal<AuditContext> AUDIT_CONTEXT = ThreadLocal.withInitial(AuditContext::new);
+
+    private static void setAuditContext(String targetType, UUID targetId, String action) {
+        AuditContext a = AUDIT_CONTEXT.get();
+        a.targetType = targetType;
+        a.targetId = targetId == null ? "n/a" : targetId.toString();
+        a.action = action;
+    }
+
+    private static class AuditContext {
+        String targetType = "billing";
+        String targetId = "n/a";
+        String action = "access";
+    }
 
     private record OptionalStandard(ChargeStandardRow value) { }
 }

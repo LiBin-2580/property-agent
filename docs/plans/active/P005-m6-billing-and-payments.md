@@ -19,7 +19,7 @@ out_of_scope:
   - 复杂阶梯计费、分摊、滞纳金、优惠、退款、预存款、自动跨账单核销（PRD Out of Scope）
   - 欠费清单页面（PAGE-COL-001 属 M7；M6 只交付 listArrears API 与测试）
   - Agent 缴费工具（FR-BILL-009：不存在工具端点，TEST-CON-005 负向断言）
-  - 契约变更（按 Active 契约 v1.0.2 实现，不修改 docs/06-api-contract.yaml）
+  - 契约变更（按 Active 契约 v1.0.3 实现，不修改 docs/06-api-contract.yaml）
 governing_document: docs/09-delivery-plan.md（M6 里程碑）
 ---
 
@@ -46,7 +46,7 @@ governing_document: docs/09-delivery-plan.md（M6 里程碑）
 - M3 已完成（P004，2026-08-21 归档）：knowledge/customerservice 模块、客服账单摘要字段级授权（`BillSummaryApplicationService` + 白名单裁剪 + Money stripTrailingZeros 格式）、**Migration V11 最小 bill 表已建立**（id/tenant_id/community_id/unit_id/fee_type/amount/paid_amount/unpaid_amount/period_start/period_end/due_date/status/arrears_days/version/created_at/updated_at，FORCE RLS + 文件头注释声明 M6 扩展点）。
 - `apps/server`：`billing` 模块已有五层骨架（domain/Bill.java、repository/BillMapper+BillRepository+BillRepositoryImpl、application/BillSummaryApplicationService、dto/CustomerServiceBillSummaryResponse、controller/CustomerServiceBillController）；identity/property/importjob/knowledge/customerservice 已实现；`workflow`（WorkerDispatcher/TaskHandler/WorkflowTask）与 `approval`/`workorder`/`agentbridge`/`operations` 为骨架或并行计划实现中。
 - `property_unit.area`（面积，FR-ADM-004）与绑定/主要缴费责任人服务已随 M2 落地（`OwnerUnitQueryService` 等 property.api 只读能力）；ownerMe 返回绑定房屋与 isPrimaryPayer（M2-4）。
-- 契约现状：`docs/06-api-contract.yaml` Active v1.0.2；M6 相关 16 个操作已定义（billing 14 个：listChargeStandards/createChargeStandard/updateChargeStandard/disableChargeStandard/previewBills/generateBills/listBills/getBill/cancelBill/registerPayment/getPayment/createPaymentAdjustment/listArrears/getCollectionRateStats，其中 getCustomerServiceBillSummary 已实现；owner-billing 2 个：listOwnerBills/getOwnerBill）；`packages/api-client` 已按契约生成（M2-5），含全部 M6 操作类型，**本计划无需重新生成**。
+- 契约现状：`docs/06-api-contract.yaml` Active v1.0.3；M6 相关 16 个操作已定义（billing 14 个：listChargeStandards/createChargeStandard/updateChargeStandard/disableChargeStandard/previewBills/generateBills/listBills/getBill/cancelBill/registerPayment/getPayment/createPaymentAdjustment/listArrears/getCollectionRateStats，其中 getCustomerServiceBillSummary 已实现；owner-billing 2 个：listOwnerBills/getOwnerBill）；`packages/api-client` 已按契约生成（M2-5），含全部 M6 操作类型，**本计划无需重新生成**。
 - 契约关键 Schema：`BillStatus`（DRAFT_PREVIEW/CONFIRMED_UNPAID/PARTIALLY_PAID/PAID/CANCELLED）、`PaymentMethod`（CASH/BANK_TRANSFER/WECHAT/ALIPAY/OTHER，API-ASM-001 已确认）、`BillPreviewItem.errorCode`（DUPLICATE_BILL/MISSING_AREA/MISSING_STANDARD/NO_PAYER）、`BillPreviewResponse`（previewId/items/errorCount/summary/expiresAt 30 分钟，API-ASM-002 已确认）、`PaymentCreateRequest`（amount/paidAt/method/reference/note/allocations）、`PaymentAdjustmentCreateRequest`（type REVERSAL/CORRECTION/amount/reason）、`OwnerBillDetailResponse`（paymentMethod/voucherReference/adjustmentNotes 仅主要缴费责任人可见，非责任人响应不包含字段）、`CollectionRateStats`（confirmedAmount/collectedAmount/rate/cashReceivedAmount/cancelledAmount/notDueAmount）。
 - 并行计划：P006（M4，V12~V13）与 P007（M5，V14~V15）为 Draft 待确认；本计划 Migration 占 **V16~V17**（P007 决策 3 编号纪律）。**跨模块交叉点：customerservice 的 `BillSummaryApplicationService`（M3 交付）在 bill 表扩展后需回归验证（13 字段白名单不变、新增列不进摘要、金额格式不变，M6-7 断言）；P006（M4）的 agentQueryContext 账单摘要复用同一服务，M6 不修改该服务（§3.2）**。
 - 测试基线：Java 97 测试全绿、前端 4 项、TEST-CON-001/002/003、Python 23；`selectOne` 清零校验通过（P004 纪律）；幂等三态复用共享表（M2-3）、乐观锁插件已注册（M2-1）。
@@ -79,7 +79,7 @@ governing_document: docs/09-delivery-plan.md（M6 里程碑）
 - Agent 缴费写工具（`FR-BILL-009` 负向断言；billing 无 agent-tools 端点）。
 - `cancelBill` 的审批失效接线依赖 M5（P007）approval 模块：M5 未合入 main 前该子项顺延（§7 门禁 2）；催缴终止接线依赖 M7 collection 表。
 - **跨里程碑接口边界（不预留专用接口）**：M7 催缴模块直接查询 bill 表获取欠费信息（status IN (CONFIRMED_UNPAID/PARTIALLY_PAID) AND unpaid_amount > 0 AND due_date < now()），M6 不建专用查询接口；M8 管理看板直接调用 M6 的 `getCollectionRateStats`/`listArrears` 接口，不建专用统计接口；P006（M4）agentQueryContext 的账单摘要返回由 M3 `BillSummaryApplicationService` 提供，M6 不修改该服务（bill 扩展仅影响 M6 新端点与摘要回归断言）。
-- 契约变更（按 Active 契约 v1.0.2 实现）；如实现中发现契约冲突，按 §8 变更传播规则处理。
+- 契约变更（按 Active 契约 v1.0.3 实现）；如实现中发现契约冲突，按 §8 变更传播规则处理。
 - 性能压测执行（M9）；M6 只保证查询带索引、无全表无分页读取。
 
 ## 4. 关键约束和权威事实来源
@@ -89,7 +89,7 @@ governing_document: docs/09-delivery-plan.md（M6 里程碑）
 - 流程与页面：Product Design `FLOW-005`（账单生成、缴费与更正 6 步）、`PAGE-BILL-001/002/003`、`PAGE-OWN-002`、§6 通用页面状态、§7 页面与状态机校准规则。
 - 架构与工程：System Design §8.1（金额固定精度十进制、version 乐观锁、UTC）、§8.2（Payment 与全部 PaymentAllocation 原子提交；账单取消、有效催缴终止和待审批失效由 workflow 在同一事务完成）、§9.1（幂等：账单确认、缴费登记与分配、审批执行要求 Idempotency-Key）、§9.3（业务唯一键：有效正式账单 = Tenant + Community + 房屋 + 费用类型 + 计费期间）、§6.3（字段级授权：主要缴费责任人账单详情使用不同响应 Schema，无权字段不返回 null 占位，跨 Tenant 不泄露存在性）。
 - 决策：ADR-009（RLS）、ADR-011（MyBatis-Plus）、ADR-012（服务端 Session/CSRF）。
-- API：`docs/06-api-contract.yaml` v1.0.2 tag `billing`/`owner-billing`（16 个操作，其中 getCustomerServiceBillSummary 已实现）；`API-ASM-001`（PaymentMethod 枚举）、`API-ASM-002`（预览有效期 30 分钟）、`API-ASM-003`（offset/limit 稳定分页）为已确认口径；Controller 与前端类型不得手写重复契约，一律用生成 Client。
+- API：`docs/06-api-contract.yaml` v1.0.3 tag `billing`/`owner-billing`（16 个操作，其中 getCustomerServiceBillSummary 已实现）；`API-ASM-001`（PaymentMethod 枚举）、`API-ASM-002`（预览有效期 30 分钟）、`API-ASM-003`（offset/limit 稳定分页）为已确认口径；Controller 与前端类型不得手写重复契约，一律用生成 Client。
 - 质量：Quality Spec §3.2（功能完成级 DoD）、§8（TEST-CON-005：人工专属动作无 Agent 工具端点）、§9（TEST-SM-005 账单状态机责任：预览不参与应缴、部分缴/缴清原子、有缴费记录不可取消、取消同步终止催缴并失效审批、CANCELLED 不进分母）、§10（TEST-SEC-009 责任人可见性、INV-004 财务边界）、§13（幂等重放、并发冲突）、§19（AC-013→TEST-BILL-001、AC-014→TEST-BILL-002、AC-015→TEST-BILL-003/TEST-CON-005、AC-016→TEST-BILL-004、AC-029→TEST-BILL-005、AC-034→TEST-BILL-006、AC-028→TEST-SEC-009）、§21（TEST 编号）。
 - 编码与视觉：`docs/coding-conventions.md`（分层、命名、审计结构化日志、跨模块经 Application Service）、`docs/design-system.md`（token 取值）；金额展示惯例 `BigDecimal.stripTrailingZeros().toPlainString()`（P004-M3-4 已建立）。
 - 交付：Delivery Plan M6 节（范围、交付物、自动检查、人工验收、回归范围、完成定义）、§6.2 并行安排（M6 与 M3—M5 并行被完全吸收）、§10.2 假设 4（M6 取消的催缴联动延后到 M7）。
@@ -107,7 +107,7 @@ governing_document: docs/09-delivery-plan.md（M6 里程碑）
 
 每步必须满足 §7 门禁；涉及 Migration 的步骤通过 `TEST-MIG-001`（空库）与 `TEST-MIG-004`（RLS）；涉及 API 的步骤通过 `TEST-CON-001/002`；每步完成执行 `npm run verify` 并保持全绿。
 
-api-client 已按契约 v1.0.2 生成且含 M6 全部 16 个操作类型（M2-5 重新生成过），**本计划无需重新生成**；若实现触发契约变更，按 §8 先改 `docs/06-api-contract.yaml`、重新生成 Client 并提交产物，再经 `TEST-CON-002` 回归。
+api-client 已按契约 v1.0.3 生成且含 M6 全部 16 个操作类型（M2-5 重新生成过，遗漏修复 S1 升级 v1.0.3），**本计划无需重新生成**；若实现触发契约变更，按 §8 先改 `docs/06-api-contract.yaml`、重新生成 Client 并提交产物，再经 `TEST-CON-002` 回归。
 
 **Migration 编号**：本计划占 V16~V17（P007 决策 3 全局分配纪律：P006→V12~13、P007→V14~15、P005→V16~17）；并行分支合入顺序不影响 Flyway 单调性。
 
@@ -194,7 +194,7 @@ api-client 已按契约 v1.0.2 生成且含 M6 全部 16 个操作类型（M2-5 
 
 ## 7. 编码或实施就绪门禁
 
-1. 关联 Active 文档全部就绪：PRD（US-005/006、FR-BILL-001~014、AC-013/014/015/016/028/029/034、BR-004/014/022/023/024/026）、Product Design（FLOW-005、PAGE-BILL-001/002/003、PAGE-OWN-002）、Domain Model（ENTITY-BILL-001~005、STATE-BILL-001、INV-003/004/008/009/013）、System Design（§8.1/§8.2/§9.1/§9.3/§6.3）、API Contract v1.0.2（16 个操作）、Quality Spec（TEST-BILL-001~006/TEST-SM-005/TEST-SEC-009/TEST-CON-005 映射），追踪矩阵相关行 Ready。
+1. 关联 Active 文档全部就绪：PRD（US-005/006、FR-BILL-001~014、AC-013/014/015/016/028/029/034、BR-004/014/022/023/024/026）、Product Design（FLOW-005、PAGE-BILL-001/002/003、PAGE-OWN-002）、Domain Model（ENTITY-BILL-001~005、STATE-BILL-001、INV-003/004/008/009/013）、System Design（§8.1/§8.2/§9.1/§9.3/§6.3）、API Contract v1.0.3（16 个操作）、Quality Spec（TEST-BILL-001~006/TEST-SM-005/TEST-SEC-009/TEST-CON-005 映射），追踪矩阵相关行 Ready。
 2. 前置依赖：M2（已完成：房屋面积、绑定与主要缴费责任人）；并行窗口：M6 与 M4/M5 无模块冲突；`cancelBill` 审批失效接线依赖 M5（P007）approval 模块合入 main（未合入时该子项顺延，M6 其余交付不受阻）；催缴终止框架接线依赖 M7（Delivery Plan 假设 4，M6 完成定义不要求）。
 3. 本 ExecPlan 经项目负责人确认（2026-08-21 批准）；§13 决策 1/2 与假设 1~8 经项目负责人确认。
 4. 每步完成满足 Quality Spec §5 门禁与 `npm run verify` 全绿；Migration 步骤通过空库/增量/RLS 测试；契约步骤通过 `TEST-CON-001/002`。
@@ -249,9 +249,10 @@ api-client 已按契约 v1.0.2 生成且含 M6 全部 16 个操作类型（M2-5 
   - [x] S2：幂等作用域、乐观锁、欠费日期/筛选、操作者展示与批量 SQL。
   - [x] S3：房屋范围、账单筛选、逐行金额提示与取消入口前端行为。
   - [x] S4：TEST-BILL/SM/SEC/REL/CON 缺失用例与前端组件测试。
-  - [ ] S5：针对性/全量验证、证据校准、提交并推送（等待复审后推送到远端）。
+  - [x] S5（已完成部分）：针对性/全量验证通过（Java 165/前端 45/Python 23/Modulith 16 全绿）、证据校准。
+  - [ ] S5（待推送）：推送到远端（等待复审后 `git push`）。
 - [x] 2026-08-24 PR #30 遗漏修复收口（4 项）：
-  - [x] A：BillingSecurityIntegrationTest（15 个跨 Tenant + 业主安全测试，Tenant A/B 全夹具，覆盖收费标准/预览/账单/缴费/调整/取消/欠费/统计/业主账单 9 端点矩阵，Problem Details 逐字段一致性，RLS 路径无 security_event 日志）。
+  - [x] A：BillingSecurityIntegrationTest（16 个跨 Tenant + 业主安全测试，Tenant A/B 全夹具，覆盖收费标准/预览/账单/缴费/调整/取消/欠费/统计/业主账单 9 端点矩阵，Problem Details 逐字段一致性，跨 Tenant 拒绝路径输出 security_event 结构化安全日志）。
   - [x] B：TEST-SEC-009 业主安全（主要缴费责任人敏感字段可见、非责任人字段完全不含、非绑定 403、跨 Tenant 403、切换责任人可见性立即变化、listOwnerBills 仅绑定房屋）。
   - [x] C：前端测试重构（billingLogic.ts 生产模块提取，BillsPage/BillGenerationPage 导入生产函数，billing-logic.spec.ts 从生产模块导入，新增 buildBillListQuery/buildPreviewBody 测试，45/45 通过）。
   - [x] D：文档与证据收口（本次提交）。
@@ -267,7 +268,7 @@ api-client 已按契约 v1.0.2 生成且含 M6 全部 16 个操作类型（M2-5 
 7. 幂等记录已有 `expires_at`，但冲突分支原先不会接管过期 RUNNING；改为单条 `INSERT ... ON CONFLICT ... DO UPDATE ... WHERE expires_at <= now` 原子接管并补恢复测试。
 8. adjustment 原先循环内逐账单加锁，已改为循环外提取去重 billId 后按 Repository 的 `ORDER BY id FOR UPDATE` 一次性加锁；预览确认路径也统一按 id 排序。
 9. 前端金额风险不需要新增 decimal.js/big.js：在 `numeric(12,2)` 范围内转为安全整数分即可精确求和、比较并规范化 API 提交字符串。
-10. billing RLS 路径（收费标准/账单/缴费/调整/取消/欠费/统计）不触发 `security_event` 结构化安全日志——identity/import 模块有显式安全检查才输出，billing 靠 RLS 过滤 + NotFoundException 路径无审计日志；跨 Tenant 安全测试不断言 `security_event`，改为逐字段 Problem Details 一致性断言。
+10. billing 跨 Tenant 拒绝路径（收费标准/账单/缴费/调整/取消/欠费/统计/业主账单）通过 `notFound()`/`forbidden()` 输出 `security_event` 结构化安全日志（`log.warn("security_event operatorId={} targetType=billing ... result=DENIED")`），与 identity 模块 `denied()` 模式一致；跨 Tenant 安全测试同时断言 Problem Details 逐字段一致与 `security_event` 日志输出。
 11. 停车费跨多个 billingPeriod 的倍增语义仍不够明确（V1 按周期固定金额，每房屋同一标准），需项目负责人确认具体规则；不阻塞本次安全和测试收口。
 12. `charge_standard` 无单条 GET 端点（仅有 list/create/update/disable），跨 Tenant 安全矩阵用 PUT 端点做 Problem Details 逐字段一致性对比。
 13. Testcontainers PostgreSQL 18.4 中 `bill_preview.items` 为 JSONB NOT NULL 列，Spring JdbcTemplate `?::jsonb` 语法会被 JDBC driver 解析为额外参数，需使用 `PGobject` 显式设置类型绕过。
@@ -289,7 +290,7 @@ api-client 已按契约 v1.0.2 生成且含 M6 全部 16 个操作类型（M2-5 
 
 ## 14. 结果与复盘
 
-M6 实现、自验与 PR #30 Review 修复与遗漏收口已完成：V16/V17、收费标准、预览/确认、缴费分配、冲销/更正、取消、欠费与双口径统计、业主字段裁剪、四个页面和导航全部交付；Review 与遗漏审计成立项均已修复。自动验证为前端 45 测试、Java 164 测试（含新增 BillingSecurityIntegrationTest 15 个跨 Tenant + 业主安全测试）、Python 23 测试全绿；Modulith 16 模块结构验证通过；本地库增量迁移到 V17，四个页面和登录后 API 均 200。验收证据见 `evidence/P005-M6-8-evidence.md`，修复结论见本计划 §11/§12/§15。TEST-CON-005（Agent 无缴费工具负向断言）等待 M4-2 Tool API 落地后补跑；M5 approval 与 M7 collection 的跨里程碑接线按既定范围顺延。停车费倍增语义（假设 4/5）待项目负责人确认。当前等待项目负责人复审，未提前归档。
+M6 实现、自验与 PR #30 Review 修复与遗漏收口已完成：V16/V17、收费标准、预览/确认、缴费分配、冲销/更正、取消、欠费与双口径统计、业主字段裁剪、四个页面和导航全部交付；Review 与遗漏审计成立项均已修复。自动验证为前端 45 测试、Java 165 测试（含新增 BillingSecurityIntegrationTest 16 个跨 Tenant + 业主安全测试）、Python 23 测试全绿；Modulith 16 模块结构验证通过；本地库增量迁移到 V17，四个页面和登录后 API 均 200。验收证据见 `evidence/P005-M6-8-evidence.md`，修复结论见本计划 §11/§12/§15。TEST-CON-005（Agent 无缴费工具负向断言）等待 M4-2 Tool API 落地后补跑；M5 approval 与 M7 collection 的跨里程碑接线按既定范围顺延。停车费倍增语义（假设 4/5）待项目负责人确认。当前等待项目负责人复审，未提前归档。
 
 ## 15. 修订记录
 
@@ -301,4 +302,5 @@ M6 实现、自验与 PR #30 Review 修复与遗漏收口已完成：V16/V17、�
 - 2026-08-22：M6-1~M6-8 实现与自验完成，计划升级 v1.1.0、状态转 Review；按项目负责人“稍后 Review”要求保留在 active，Review 通过后再归档。
 - 2026-08-22：完成 PR #30 两份 Code Review 的逐项裁定与修复：过期幂等接管、批量有序加锁/序列申请、统计日期参数化、场景化强类型 DTO、前端整数分金额校验与 409 提示测试；累计冲销边界用例锁定争议结论；`npm run verify` 全绿（Java 113、前端 20、Python 23），进入复审。
 - 2026-08-23：PR #30 遗漏审计修复 S1~S4（commit 7831e47）：幂等作用域按 operator+operation 隔离、收费标准 If-Match 乐观锁、缺少必填请求头 400 VALIDATION_FAILED、EXPIRED 使用 REQUIRES_NEW 独立持久化、generateBills N+1 查询移除、批量 SQL 与 version 条件更新、并发生成/缴费精确验证、收缴率 PARTIALLY_PAID 保留、前端金额/筛选/取消入口修复、Java 23/23 定向测试通过。
-- 2026-08-24：PR #30 遗漏修复收口（commit 待定，4 项）：A BillingSecurityIntegrationTest（15 个跨 Tenant + 业主安全测试，覆盖 9 端点安全矩阵 + 6 TEST-SEC-009 用例）；B 业主安全（主要责任人敏感字段可见/非责任人完全不含/非绑定 403/跨 Tenant 403/切换责任人可见性变化/listOwnerBills 范围）；C 前端测试重构（billingLogic.ts 生产模块，BillsPage + BillGenerationPage 导入，billing-logic.spec.ts 从生产模块导入，45/45 通过）；D 文档与证据收口。`npm run verify` 全绿（Java 164、前端 45、Python 23、Modulith 16 模块）；API Contract v1.0.3。TEST-CON-005 待 M4-2 补跑；M5/M7 顺延；停车费倍增语义假设 4/5 待确认。
+- 2026-08-24：PR #30 遗漏修复收口（commit d8c4a2a，4 项）：A BillingSecurityIntegrationTest（16 个跨 Tenant + 业主安全测试，覆盖 9 端点安全矩阵 + 6 TEST-SEC-009 用例）；B 业主安全（主要责任人敏感字段可见/非责任人完全不含/非绑定 403/跨 Tenant 403/切换责任人可见性变化/listOwnerBills 范围）；C 前端测试重构（billingLogic.ts 生产模块，BillsPage + BillGenerationPage 导入，billing-logic.spec.ts 从生产模块导入，45/45 通过）；D 文档与证据收口。`npm run verify` 全绿（Java 165、前端 45、Python 23、Modulith 16 模块）；API Contract v1.0.3。TEST-CON-005 待 M4-2 补跑；M5/M7 顺延；停车费倍增语义假设 4/5 待确认。
+- 2026-08-24：PR #30 遗漏修复收口（commit a16b292，5 项）：A BillingApplicationService `notFound()`/`forbidden()` 输出 `security_event` 结构化安全日志，包含真实 targetType/targetId/action（ThreadLocal AuditContext），与 identity `denied()` 模式一致；B 跨 Tenant 调整测试检查 BILL_B 余额不变（原错误检查 BILL_A）；C 取消测试补 BILL_B 状态与版本前后不变断言；D listOwnerBills 精确断言（total==1/items.size()==1/唯一 ID）+ 终止绑定不返回账单测试（16/16）；E 文档收口（P005 API Contract v1.0.2→v1.0.3×6 处、CURRENT.md Java 165+TEST-CON-005 状态、P005 §14 Java 165/Security 16、S5 拆分已完成/待推送）。`npm run verify` 全绿（Java 165、前端 45、Python 23、Modulith 16 模块）。
