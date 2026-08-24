@@ -9,6 +9,14 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import { errorMessage } from '@/shared/api/errors'
 import { centsToMoney, moneyToCents } from '@/shared/money'
+import {
+  allocationError as calcAllocationError,
+  allocationTotalCents as calcAllocationTotalCents,
+  allocationValid as calcAllocationValid,
+  canCancelDetail as calcCanCancelDetail,
+  buildBillListQuery,
+  moneyForSubmission,
+} from './billingLogic'
 
 const auth = useAuthStore()
 const canFinance = auth.hasAnyRole(['ROLE-003'])
@@ -28,21 +36,13 @@ const adjustment = reactive({ paymentId: '', type: 'REVERSAL', amount: 0, reason
 
 const STATUS_TEXT: Record<string,string> = { CONFIRMED_UNPAID:'未缴', PARTIALLY_PAID:'部分缴费', PAID:'已缴清', CANCELLED:'已取消', DRAFT_PREVIEW:'预览' }
 const STATUS_TAG: Record<string,'warning'|'primary'|'success'|'info'> = { CONFIRMED_UNPAID:'warning', PARTIALLY_PAID:'primary', PAID:'success', CANCELLED:'info', DRAFT_PREVIEW:'info' }
-const allocationTotalCents = computed(() => {
-  let total = 0
-  for (const row of payment.allocations) {
-    const cents = moneyToCents(row.amount)
-    if (cents === null) return null
-    total += cents
-  }
-  return Number.isSafeInteger(total) ? total : null
-})
+const allocationTotalCents = computed(() => calcAllocationTotalCents(payment.allocations))
 const paymentAmountCents = computed(() => moneyToCents(payment.amount))
 const allocationTotalText = computed(() => centsToMoney(allocationTotalCents.value ?? 0))
 const paymentAmountText = computed(() => centsToMoney(paymentAmountCents.value ?? 0))
-const allocationValid = computed(() => paymentAmountCents.value !== null && paymentAmountCents.value > 0
-  && allocationTotalCents.value === paymentAmountCents.value && payment.allocations.length > 0
-  && payment.allocations.every((row, index) => !allocationError(row, index)))
+const hasAllocationErrors = computed(() => payment.allocations.some((row, index) => !!allocationError(row, index)))
+const allocationValid = computed(() => calcAllocationValid(
+  paymentAmountCents.value, allocationTotalCents.value, payment.allocations.length, hasAllocationErrors.value))
 
 async function loadUnits() {
   const loaded: UnitResponse[] = []
@@ -69,28 +69,26 @@ async function loadPayableBills() {
 }
 
 function allocationError(row:{billId:string;amount:number},index:number){
-  if(!row.billId)return '请选择账单'
-  if(payment.allocations.some((item,itemIndex)=>itemIndex!==index&&item.billId===row.billId))return '同一账单不能重复分配'
-  const allocated=moneyToCents(row.amount),bill=payableBills.value.find(item=>item.id===row.billId),unpaid=moneyToCents(bill?.unpaidAmount)
-  if(allocated===null||allocated<=0)return '分配金额必须大于 0'
-  if(unpaid===null)return '账单余额不可用'
-  return allocated>unpaid?`最多可分配 ${centsToMoney(unpaid)}`:''
+  return calcAllocationError(row, index, payment.allocations, payableBills.value)
 }
 
 async function load() {
   loading.value = true
-  try { const {data}=await listBills({query:{feeType:(query.feeType||undefined) as FeeType|undefined,status:(query.status||undefined) as BillStatus|undefined,unitId:query.unitId||undefined,periodStart:query.periodStart||undefined,periodEnd:query.periodEnd||undefined,offset:(page.value-1)*query.limit,limit:query.limit}}); if(data){items.value=data.items;total.value=data.total} }
-  catch(err){ElMessage.error(errorMessage(err,'加载账单失败'))} finally{loading.value=false}
+  try {
+    const q = buildBillListQuery({ ...query, offset: (page.value - 1) * query.limit })
+    const { data } = await listBills({ query: q as { feeType?: FeeType; status?: BillStatus; unitId?: string; periodStart?: string; periodEnd?: string; offset: number; limit: number } })
+    if (data) { items.value = data.items; total.value = data.total }
+  } catch (err) { ElMessage.error(errorMessage(err, '加载账单失败')) } finally { loading.value = false }
 }
 async function openDetail(row: BillResponse) { try { const {data}=await getBill({path:{billId:row.id}}); detail.value=data||null; detailVisible.value=true } catch(err){ElMessage.error(errorMessage(err,'加载账单详情失败'))} }
 async function openPayment(row?: BillResponse) { const target=row||detail.value; if(!target)return;try{await loadPayableBills();Object.assign(payment,{amount:Number(target.unpaidAmount),paidAt:new Date().toISOString().slice(0,16),method:'BANK_TRANSFER',reference:'',note:'',allocations:[{billId:target.id,amount:Number(target.unpaidAmount)}]});paymentVisible.value=true}catch(err){ElMessage.error(errorMessage(err,'加载可缴账单失败'))} }
 function addAllocation(){payment.allocations.push({billId:'',amount:0})}
 function removeAllocation(index:number){payment.allocations.splice(index,1)}
-function moneyForSubmission(value:number){const cents=moneyToCents(value);if(cents===null)throw new Error('Invalid money amount');return centsToMoney(cents)}
+// moneyForSubmission imported from billingLogic
 async function submitPayment(){if(!allocationValid.value||paymentAmountCents.value===null){ElMessage.warning('请确认分配总额等于收款金额，且不超过各账单未缴余额');return}try{await registerPayment({headers:{'Idempotency-Key':globalThis.crypto.randomUUID()},body:{amount:centsToMoney(paymentAmountCents.value),paidAt:new Date(payment.paidAt).toISOString(),method:payment.method as 'CASH'|'BANK_TRANSFER'|'WECHAT'|'ALIPAY'|'OTHER',reference:payment.reference||undefined,note:payment.note||undefined,allocations:payment.allocations.map(row=>({billId:row.billId,amount:moneyForSubmission(row.amount)}))}});ElMessage.success('缴费登记成功');paymentVisible.value=false;await load();if(detail.value)await openDetail(detail.value)}catch(err){ElMessage.error(errorMessage(err,'缴费登记失败'))}}
 function openAdjustment(paymentId:string){Object.assign(adjustment,{paymentId,type:'REVERSAL',amount:0,reason:''});adjustmentVisible.value=true}
 async function submitAdjustment(){try{await createPaymentAdjustment({path:{paymentId:adjustment.paymentId},headers:{'Idempotency-Key':globalThis.crypto.randomUUID()},body:{type:adjustment.type as 'REVERSAL'|'CORRECTION',amount:moneyForSubmission(adjustment.amount),reason:adjustment.reason}});ElMessage.success('更正轨迹已记录');adjustmentVisible.value=false;if(detail.value)await openDetail(detail.value);await load()}catch(err){ElMessage.error(errorMessage(err,'更正失败'))}}
-const canCancelDetail=computed(()=>!!detail.value&&canFinance&&detail.value.status==='CONFIRMED_UNPAID'&&!detail.value.payments?.length&&!detail.value.adjustments?.length)
+const canCancelDetail=computed(()=>calcCanCancelDetail(detail.value, canFinance))
 async function doCancel(row:BillResponse){try{const {value}=await ElMessageBox.prompt('请输入取消原因','取消账单',{inputValidator:v=>!!v.trim()||'请输入原因'});await cancelBill({path:{billId:row.id},headers:{'Idempotency-Key':globalThis.crypto.randomUUID(),'If-Match':row.version||'0'},body:{reason:value}});ElMessage.success('账单已取消');detailVisible.value=false;await load()}catch(err){if(err instanceof Error&&err.name==='CanceledError')return;ElMessage.error(errorMessage(err,'取消失败'))}}
 const asBill=(row:unknown)=>row as BillResponse
 onMounted(()=>{load();loadUnits().catch(err=>ElMessage.error(errorMessage(err,'加载房屋列表失败')))})

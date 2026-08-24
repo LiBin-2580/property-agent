@@ -1,30 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import { centsToMoney, moneyToCents } from '../shared/money'
+import {
+  allocationError,
+  allocationTotalCents,
+  allocationValid,
+  canCancelDetail,
+  buildBillListQuery,
+  buildPreviewBody,
+  moneyForSubmission,
+} from '../admin/billing/billingLogic'
 
 /**
- * 纯逻辑测试：从 BillsPage.vue / BillGenerationPage.vue 提取的核心校验逻辑。
- * 不依赖 Vue 组件或 API Client，仅验证函数行为。
+ * 纯逻辑测试：从 billingLogic.ts 生产模块导入，不复制实现。
+ * BillsPage.vue 和 BillGenerationPage.vue 均导入同一模块。
  */
 
-// ---------- allocationError 逻辑 ----------
-
-/** 模拟 BillsPage.vue allocationError 的核心判断 */
-function allocationError(
-  row: { billId: string; amount: number },
-  index: number,
-  allocations: Array<{ billId: string; amount: number }>,
-  payableBills: Array<{ id: string; unpaidAmount: string }>,
-): string {
-  if (!row.billId) return '请选择账单'
-  if (allocations.some((item, i) => i !== index && item.billId === row.billId))
-    return '同一账单不能重复分配'
-  const allocated = moneyToCents(row.amount)
-  const bill = payableBills.find((b) => b.id === row.billId)
-  const unpaid = moneyToCents(bill?.unpaidAmount ?? null)
-  if (allocated === null || allocated <= 0) return '分配金额必须大于 0'
-  if (unpaid === null) return '账单余额不可用'
-  return allocated > unpaid ? `最多可分配 ${centsToMoney(unpaid)}` : ''
-}
+// ---------- allocationError ----------
 
 describe('allocationError', () => {
   const bills = [
@@ -63,21 +53,7 @@ describe('allocationError', () => {
   })
 })
 
-// ---------- canCancelDetail 逻辑 ----------
-
-/** 模拟 BillsPage.vue canCancelDetail computed */
-function canCancelDetail(
-  detail: { status: string; payments?: unknown[]; adjustments?: unknown[] } | null,
-  canFinance: boolean,
-): boolean {
-  return (
-    !!detail &&
-    canFinance &&
-    detail.status === 'CONFIRMED_UNPAID' &&
-    (!detail.payments || detail.payments.length === 0) &&
-    (!detail.adjustments || detail.adjustments.length === 0)
-  )
-}
+// ---------- canCancelDetail ----------
 
 describe('canCancelDetail', () => {
   it('allows cancel for CONFIRMED_UNPAID with no payments/adjustments', () => {
@@ -105,17 +81,7 @@ describe('canCancelDetail', () => {
   })
 })
 
-// ---------- allocationTotalCents 逻辑 ----------
-
-function allocationTotalCents(allocations: Array<{ amount: number }>): number | null {
-  let total = 0
-  for (const row of allocations) {
-    const cents = moneyToCents(row.amount)
-    if (cents === null) return null
-    total += cents
-  }
-  return Number.isSafeInteger(total) ? total : null
-}
+// ---------- allocationTotalCents ----------
 
 describe('allocationTotalCents', () => {
   it('sums multiple allocations in integer cents', () => {
@@ -131,22 +97,7 @@ describe('allocationTotalCents', () => {
   })
 })
 
-// ---------- allocationValid 逻辑 ----------
-
-function allocationValid(
-  paymentAmountCents: number | null,
-  allocationTotalCents: number | null,
-  allocationCount: number,
-  hasErrors: boolean,
-): boolean {
-  return (
-    paymentAmountCents !== null &&
-    paymentAmountCents > 0 &&
-    allocationTotalCents === paymentAmountCents &&
-    allocationCount > 0 &&
-    !hasErrors
-  )
-}
+// ---------- allocationValid ----------
 
 describe('allocationValid', () => {
   it('valid when total matches amount and no errors', () => {
@@ -170,31 +121,67 @@ describe('allocationValid', () => {
   })
 })
 
-// ---------- BillGenerationPage: confirm disabled when errors ----------
+// ---------- buildBillListQuery ----------
 
-describe('BillGenerationPage confirm logic', () => {
-  it('confirm button disabled when errorCount > 0', () => {
-    const preview = { errorCount: 2, items: [] }
-    const canConfirm = preview.errorCount === 0
-    expect(canConfirm).toBe(false)
+describe('buildBillListQuery', () => {
+  it('passes through non-empty filter values', () => {
+    const q = buildBillListQuery({
+      feeType: 'PROPERTY_FEE', status: 'CONFIRMED_UNPAID', unitId: 'u1',
+      periodStart: '2026-01-01', periodEnd: '2026-03-31', offset: 20, limit: 10,
+    })
+    expect(q.feeType).toBe('PROPERTY_FEE')
+    expect(q.status).toBe('CONFIRMED_UNPAID')
+    expect(q.unitId).toBe('u1')
+    expect(q.periodStart).toBe('2026-01-01')
+    expect(q.periodEnd).toBe('2026-03-31')
+    expect(q.offset).toBe(20)
+    expect(q.limit).toBe(10)
   })
 
-  it('confirm button enabled when errorCount is 0', () => {
-    const preview = { errorCount: 0, items: [{ ok: true }] }
-    const canConfirm = preview.errorCount === 0
-    expect(canConfirm).toBe(true)
+  it('converts empty strings to undefined', () => {
+    const q = buildBillListQuery({
+      feeType: '', status: '', unitId: '', periodStart: '', periodEnd: '', offset: 0, limit: 20,
+    })
+    expect(q.feeType).toBeUndefined()
+    expect(q.status).toBeUndefined()
+    expect(q.unitId).toBeUndefined()
+    expect(q.periodStart).toBeUndefined()
+    expect(q.periodEnd).toBeUndefined()
+    expect(q.offset).toBe(0)
+    expect(q.limit).toBe(20)
+  })
+})
+
+// ---------- buildPreviewBody ----------
+
+describe('buildPreviewBody', () => {
+  it('includes unitIds when non-empty', () => {
+    const body = buildPreviewBody({
+      feeType: 'PROPERTY_FEE', periodStart: '2026-01-01', periodEnd: '2026-03-31', unitIds: ['u1', 'u2'],
+    })
+    expect(body.unitIds).toEqual(['u1', 'u2'])
+  })
+
+  it('omits unitIds when empty array (means all units)', () => {
+    const body = buildPreviewBody({
+      feeType: 'PROPERTY_FEE', periodStart: '2026-01-01', periodEnd: '2026-03-31', unitIds: [],
+    })
+    expect(body).not.toHaveProperty('unitIds')
+  })
+
+  it('passes feeType and date range through', () => {
+    const body = buildPreviewBody({
+      feeType: 'PARKING_FEE', periodStart: '2026-04-01', periodEnd: '2026-06-30', unitIds: [],
+    })
+    expect(body.feeType).toBe('PARKING_FEE')
+    expect(body.periodStart).toBe('2026-04-01')
+    expect(body.periodEnd).toBe('2026-06-30')
   })
 })
 
 // ---------- moneyForSubmission ----------
 
 describe('moneyForSubmission', () => {
-  function moneyForSubmission(value: number): string {
-    const cents = moneyToCents(value)
-    if (cents === null) throw new Error('Invalid money amount')
-    return centsToMoney(cents)
-  }
-
   it('converts number to exact money string', () => {
     expect(moneyForSubmission(100)).toBe('100.00')
     expect(moneyForSubmission(0.1)).toBe('0.10')

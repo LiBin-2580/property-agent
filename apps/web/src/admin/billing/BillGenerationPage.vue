@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { generateBills, listUnits, previewBills, type BillPreviewResponse, type UnitResponse } from '@property-agent/api-client'
+import { generateBills, listUnits, previewBills, type BillPreviewRequest, type BillPreviewResponse, type UnitResponse } from '@property-agent/api-client'
 import { errorMessage } from '@/shared/api/errors'
+import { buildPreviewBody } from './billingLogic'
 
 const form = reactive({ feeType: 'PROPERTY_FEE', periodStart: '', periodEnd: '', unitIds: [] as string[] })
 const preview = ref<BillPreviewResponse | null>(null)
@@ -25,10 +26,8 @@ async function createPreview() {
   if (!form.periodStart || !form.periodEnd) { ElMessage.warning('请选择计费期间'); return }
   loading.value = true
   try {
-    const { data } = await previewBills({ body: {
-      feeType: form.feeType as 'PROPERTY_FEE' | 'PARKING_FEE', periodStart: form.periodStart, periodEnd: form.periodEnd,
-      unitIds: form.unitIds.length ? form.unitIds : undefined,
-    } })
+    const body = buildPreviewBody({ feeType: form.feeType, periodStart: form.periodStart, periodEnd: form.periodEnd, unitIds: form.unitIds })
+    const { data } = await previewBills({ body: body as BillPreviewRequest })
     preview.value = data || null
   } catch (err) { ElMessage.error(errorMessage(err, '生成预览失败')) }
   finally { loading.value = false }
