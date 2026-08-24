@@ -162,7 +162,9 @@ public class BillingApplicationService {
         List<UnitBillingBrief> units = propertyQueryService.listUnits(ctx.tenantId(), request.unitIds());
         if (request.unitIds() != null && !request.unitIds().isEmpty()
                 && units.size() != new LinkedHashSet<>(request.unitIds()).size()) {
-            throw notFound(ctx, "bill_preview", null, "preview", "房屋不存在");
+            Set<UUID> foundIds = units.stream().map(UnitBillingBrief::unitId).collect(Collectors.toSet());
+            UUID missingUnit = request.unitIds().stream().filter(id -> !foundIds.contains(id)).findFirst().orElse(null);
+            throw notFound(ctx, "bill_preview", missingUnit, "preview", "房屋不存在");
         }
         OptionalStandard standard = new OptionalStandard(repository.findApplicableStandard(
                 ctx.tenantId(), request.feeType(), request.periodStart(), request.periodEnd()).orElse(null));
@@ -311,7 +313,11 @@ public class BillingApplicationService {
             throw bad("ALLOCATION_MISMATCH", "同一账单不能重复分配");
         }
         List<Bill> bills = repository.findBillsForUpdate(ctx.tenantId(), ids);
-        if (bills.size() != ids.size()) throw notFound(ctx, "bill", null, "register", "账单不存在");
+        if (bills.size() != ids.size()) {
+            Set<UUID> foundIds = bills.stream().map(Bill::getId).collect(Collectors.toSet());
+            UUID missingBill = ids.stream().filter(id -> !foundIds.contains(id)).findFirst().orElse(null);
+            throw notFound(ctx, "bill", missingBill, "register", "账单不存在");
+        }
         Map<UUID, Bill> byId = bills.stream().collect(Collectors.toMap(Bill::getId, Function.identity()));
         for (var allocation : request.allocations()) {
             Bill target = byId.get(allocation.billId());
@@ -378,7 +384,9 @@ public class BillingApplicationService {
         List<UUID> billIds = allocations.stream().map(AllocationRow::billId).distinct().toList();
         List<Bill> lockedBills = repository.findBillsForUpdate(ctx.tenantId(), billIds);
         if (lockedBills.size() != billIds.size()) {
-            throw notFound(ctx, "bill", null, "adjustment", "账单不存在");
+            Set<UUID> foundIds = lockedBills.stream().map(Bill::getId).collect(Collectors.toSet());
+            UUID missingBill = billIds.stream().filter(id -> !foundIds.contains(id)).findFirst().orElse(null);
+            throw notFound(ctx, "bill", missingBill, "adjustment", "账单不存在");
         }
         Map<UUID, Bill> lockedById = lockedBills.stream()
                 .collect(Collectors.toMap(Bill::getId, Function.identity()));

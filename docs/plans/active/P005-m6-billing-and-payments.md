@@ -249,10 +249,10 @@ api-client 已按契约 v1.0.3 生成且含 M6 全部 16 个操作类型（M2-5 
   - [x] S2：幂等作用域、乐观锁、欠费日期/筛选、操作者展示与批量 SQL。
   - [x] S3：房屋范围、账单筛选、逐行金额提示与取消入口前端行为。
   - [x] S4：TEST-BILL/SM/SEC/REL/CON 缺失用例与前端组件测试。
-  - [x] S5（已完成部分）：针对性/全量验证通过（Java 165/前端 45/Python 23/Modulith 16 全绿）、证据校准。
+  - [x] S5（已完成部分）：针对性/全量验证通过（Java 166/前端 45/Python 23/Modulith 16 全绿）、证据校准。
   - [ ] S5（待推送）：推送到远端（等待复审后 `git push`）。
 - [x] 2026-08-24 PR #30 遗漏修复收口（4 项）：
-  - [x] A：BillingSecurityIntegrationTest（16 个跨 Tenant + 业主安全测试，Tenant A/B 全夹具，覆盖收费标准/预览/账单/缴费/调整/取消/欠费/统计/业主账单 9 端点矩阵，Problem Details 逐字段一致性，跨 Tenant 拒绝路径输出 security_event 结构化安全日志）。
+  - [x] A：BillingSecurityIntegrationTest（17 个跨 Tenant + 业主安全测试，Tenant A/B 全夹具，覆盖收费标准/预览/账单/缴费/调整/取消/欠费/统计/业主账单 9 端点矩阵，Problem Details 逐字段一致性，跨 Tenant 拒绝路径输出 security_event 结构化安全日志）。
   - [x] B：TEST-SEC-009 业主安全（主要缴费责任人敏感字段可见、非责任人字段完全不含、非绑定 403、跨 Tenant 403、切换责任人可见性立即变化、listOwnerBills 仅绑定房屋）。
   - [x] C：前端测试重构（billingLogic.ts 生产模块提取，BillsPage/BillGenerationPage 导入生产函数，billing-logic.spec.ts 从生产模块导入，新增 buildBillListQuery/buildPreviewBody 测试，45/45 通过）。
   - [x] D：文档与证据收口（本次提交）。
@@ -290,7 +290,7 @@ api-client 已按契约 v1.0.3 生成且含 M6 全部 16 个操作类型（M2-5 
 
 ## 14. 结果与复盘
 
-M6 实现、自验与 PR #30 Review 修复与遗漏收口已完成：V16/V17、收费标准、预览/确认、缴费分配、冲销/更正、取消、欠费与双口径统计、业主字段裁剪、四个页面和导航全部交付；Review 与遗漏审计成立项均已修复。自动验证为前端 45 测试、Java 166 测试（含 BillingSecurityIntegrationTest 18 个跨 Tenant + 业主安全 + 审计隔离测试）、Python 23 测试全绿；Modulith 16 模块结构验证通过；本地库增量迁移到 V17，四个页面和登录后 API 均 200。验收证据见 `evidence/P005-M6-8-evidence.md`，修复结论见本计划 §11/§12/§15。TEST-CON-005（Agent 无缴费工具负向断言）等待 M4-2 Tool API 落地后补跑；M5 approval 与 M7 collection 的跨里程碑接线按既定范围顺延。停车费倍增语义（假设 4/5）待项目负责人确认。当前等待项目负责人复审，未提前归档。
+M6 实现、自验与 PR #30 Review 修复与遗漏收口已完成：V16/V17、收费标准、预览/确认、缴费分配、冲销/更正、取消、欠费与双口径统计、业主字段裁剪、四个页面和导航全部交付；Review 与遗漏审计成立项均已修复。自动验证为前端 45 测试、Java 166 测试（含 BillingSecurityIntegrationTest 17 个跨 Tenant + 业主安全 + 审计隔离测试）、Python 23 测试全绿；Modulith 16 模块结构验证通过；本地库增量迁移到 V17，四个页面和登录后 API 均 200。验收证据见 `evidence/P005-M6-8-evidence.md`，修复结论见本计划 §11/§12/§15。TEST-CON-005（Agent 无缴费工具负向断言）等待 M4-2 Tool API 落地后补跑；M5 approval 与 M7 collection 的跨里程碑接线按既定范围顺延。停车费倍增语义（假设 4/5）待项目负责人确认。当前等待项目负责人复审，未提前归档。
 
 ## 15. 修订记录
 
@@ -304,4 +304,4 @@ M6 实现、自验与 PR #30 Review 修复与遗漏收口已完成：V16/V17、�
 - 2026-08-23：PR #30 遗漏审计修复 S1~S4（commit 7831e47）：幂等作用域按 operator+operation 隔离、收费标准 If-Match 乐观锁、缺少必填请求头 400 VALIDATION_FAILED、EXPIRED 使用 REQUIRES_NEW 独立持久化、generateBills N+1 查询移除、批量 SQL 与 version 条件更新、并发生成/缴费精确验证、收缴率 PARTIALLY_PAID 保留、前端金额/筛选/取消入口修复、Java 23/23 定向测试通过。
 - 2026-08-24：PR #30 遗漏修复收口（commit d8c4a2a，4 项）：A BillingSecurityIntegrationTest（15 个跨 Tenant + 业主安全测试，覆盖 9 端点安全矩阵 + 6 TEST-SEC-009 用例）；B 业主安全（主要责任人敏感字段可见/非责任人完全不含/非绑定 403/跨 Tenant 403/切换责任人可见性变化/listOwnerBills 范围）；C 前端测试重构（billingLogic.ts 生产模块，BillsPage + BillGenerationPage 导入，billing-logic.spec.ts 从生产模块导入，45/45 通过）；D 文档与证据收口。`npm run verify` 全绿（Java 164、前端 45、Python 23、Modulith 16 模块）；API Contract v1.0.3。TEST-CON-005 待 M4-2 补跑；M5/M7 顺延；停车费倍增语义假设 4/5 待确认。
 - 2026-08-24：PR #30 遗漏修复收口（commit f1ce490，5 项）：A BillingApplicationService `notFound()`/`forbidden()` 输出 `security_event` 结构化安全日志，ThreadLocal AuditContext（后改为显式传递）；B 跨 Tenant 调整测试检查 BILL_B 余额不变；C 取消测试补 BILL_B 状态与版本断言；D listOwnerBills 精确断言 + 终止绑定测试（16/16）；E 文档收口（P005 v1.0.3×6 处、CURRENT.md Java 165、§14 Java 165/Security 16、S5 拆分）。
-- 2026-08-24：PR #30 安全日志修复（commit 3ad067b）：移除 ThreadLocal，改为显式上下文传递（`notFound(ctx,targetType,targetId,action,message)`），消除跨请求串线风险；新增连续请求审计隔离测试；修正 P005 commit 归属（d8c4a2a=15 测试、f1ce490=16+ThreadLocal）。Java 166/166。
+- 2026-08-24：PR #30 安全日志修复（commit b5c817a）：移除 ThreadLocal，改为显式上下文传递（`notFound(ctx,targetType,targetId,action,message)`），消除跨请求串线风险；新增连续请求审计隔离测试；修正 P005 commit 归属（d8c4a2a=15 测试、f1ce490=16+ThreadLocal）。Java 166/166。
