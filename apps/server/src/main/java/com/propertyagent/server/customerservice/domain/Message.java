@@ -55,6 +55,17 @@ public class Message {
     @TableField(typeHandler = JsonbStringTypeHandler.class)
     private String relatedObjectIds;
 
+    /** Agent 回复类型：ANSWER/CLARIFY（V13_1，人工/业主消息为 null）。 */
+    private String replyKind;
+
+    /** 追问问题列表（仅 kind=CLARIFY 有业务意义，V13_1）。 */
+    @TableField(typeHandler = JsonbStringTypeHandler.class)
+    private String followUpQuestions;
+
+    /** 来源引用（知识条目或业务查询结果，V13_1）。 */
+    @TableField(typeHandler = JsonbStringTypeHandler.class)
+    private String sources;
+
     private Instant createdAt;
 
     public UUID getId() {
@@ -143,6 +154,30 @@ public class Message {
 
     public void setRelatedObjectIds(String relatedObjectIds) {
         this.relatedObjectIds = relatedObjectIds;
+    }
+
+    public String getReplyKind() {
+        return replyKind;
+    }
+
+    public void setReplyKind(String replyKind) {
+        this.replyKind = replyKind;
+    }
+
+    public String getFollowUpQuestions() {
+        return followUpQuestions;
+    }
+
+    public void setFollowUpQuestions(String followUpQuestions) {
+        this.followUpQuestions = followUpQuestions;
+    }
+
+    public String getSources() {
+        return sources;
+    }
+
+    public void setSources(String sources) {
+        this.sources = sources;
     }
 
     public Instant getCreatedAt() {

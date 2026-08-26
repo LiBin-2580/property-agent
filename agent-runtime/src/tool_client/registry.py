@@ -1,0 +1,81 @@
+"""tool_client 白名单注册表（Agent Spec §11）。
+
+审查修订第 4 条：只注册四个 M4 工具，拒绝未注册工具和人工专属动作。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from tool_client.schemas import ToolRiskLevel
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    """工具规格。"""
+
+    name: str
+    risk_level: ToolRiskLevel
+    writable: bool
+    requires_idempotency_key: bool
+    endpoint: str
+
+
+# 四个 M4 工具（Agent Spec §11）
+_TOOLS: dict[str, ToolSpec] = {
+    "query-context": ToolSpec(
+        name="query-context",
+        risk_level=ToolRiskLevel.L1_READ,
+        writable=False,
+        requires_idempotency_key=False,
+        endpoint="/internal/tools/query-context",
+    ),
+    "knowledge-search": ToolSpec(
+        name="knowledge-search",
+        risk_level=ToolRiskLevel.L1_READ,
+        writable=False,
+        requires_idempotency_key=False,
+        endpoint="/internal/tools/knowledge-search",
+    ),
+    "reply-message": ToolSpec(
+        name="reply-message",
+        risk_level=ToolRiskLevel.L1_WRITE,
+        writable=True,
+        requires_idempotency_key=True,
+        endpoint="/internal/tools/reply-message",
+    ),
+    "create-work-item": ToolSpec(
+        name="create-work-item",
+        risk_level=ToolRiskLevel.L3,
+        writable=True,
+        requires_idempotency_key=True,
+        endpoint="/internal/tools/create-work-item",
+    ),
+}
+
+# 人工专属动作（不进入 Agent 工具集合，Agent Spec §11 末尾）
+_HUMAN_ONLY = {"register-payment", "generate-bills", "confirm-bills", "cancel-bill"}
+
+
+class ToolRegistry:
+    """工具白名单注册表。"""
+
+    def is_registered(self, tool_name: str) -> bool:
+        """工具是否已注册。"""
+        return tool_name in _TOOLS
+
+    def get(self, tool_name: str) -> ToolSpec | None:
+        """获取工具规格，未注册返回 None。"""
+        return _TOOLS.get(tool_name)
+
+    def is_human_only(self, tool_name: str) -> bool:
+        """是否为人工专属动作。"""
+        return tool_name in _HUMAN_ONLY
+
+    def list_tools(self) -> list[ToolSpec]:
+        """列出所有已注册工具。"""
+        return list(_TOOLS.values())
+
+    def get_writable_tools(self) -> list[ToolSpec]:
+        """列出所有写工具。"""
+        return [t for t in _TOOLS.values() if t.writable]

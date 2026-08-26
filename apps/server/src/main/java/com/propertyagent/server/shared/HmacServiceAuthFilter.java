@@ -28,8 +28,9 @@ import java.util.Set;
  * 双密钥：ACTIVE 必填、PREVIOUS 用于 24 小时轮换宽限期）。失败统一
  * 401 {@code code=UNAUTHENTICATED} 并写安全审计，不泄露内部细节。</p>
  *
- * <p>M1 说明：读取 body 会消费输入流，当前内部端点均为无 body 的 GET；
- * 后续带 body 的内部端点需换用 ContentCachingRequestWrapper。</p>
+ * <p>P002 预告、P006-M4-2 正式落地：带 body 的内部端点（如 POST 工具端点）验签时
+ * 会读取输入流。使用 {@link ReusableBodyRequestWrapper} 包装请求，确保验签读 body
+ * 后 controller 仍可正常读取。GET 等无 body 请求不受影响。</p>
  */
 @Component
 public class HmacServiceAuthFilter extends OncePerRequestFilter {
@@ -70,15 +71,17 @@ public class HmacServiceAuthFilter extends OncePerRequestFilter {
             HttpServletRequest request,
             HttpServletResponse response,
             FilterChain filterChain) throws ServletException, IOException {
+        // 包装请求，确保验签读 body 后 controller 仍可正常读取
+        ReusableBodyRequestWrapper wrapper = new ReusableBodyRequestWrapper(request);
         try {
-            verify(request);
+            verify(wrapper);
         } catch (ServiceAuthException ex) {
             AUDIT.warn("service_auth_rejected service={} reason={} path={}",
                     first(request.getHeader("X-Service-Id")), ex.reason(), request.getRequestURI());
             writeUnauthenticated(response);
             return;
         }
-        filterChain.doFilter(request, response);
+        filterChain.doFilter(wrapper, response);
     }
 
     private void verify(HttpServletRequest request) throws IOException {

@@ -27,4 +27,14 @@ public interface KnowledgeArticleRepository {
 
     /** 仅返回 PUBLISHED 条目（BR-008：Agent 自动回答依据；M4 检索端点复用）。 */
     List<KnowledgeArticle> findPublishedByTenant(UUID tenantId);
+
+    /**
+     * 按关键词搜索已发布知识库条目（P006-M4-2 agentKnowledgeSearch 工具）。
+     *
+     * @param tenantId 租户 ID
+     * @param keyword  关键词（title/content LIKE %keyword%，转义 %/_）
+     * @param limit    返回条目上限（≤10）
+     * @return 匹配的知识库条目列表（可能为空）
+     */
+    List<KnowledgeArticle> searchPublished(UUID tenantId, String keyword, int limit);
 }

@@ -141,7 +141,7 @@ JDK 17 与 Python 3.13.12 已由 `ADR-004` 确认，前端技术栈已由 `ADR-0
 | 后端 | JDK 17 + Spring Boot 4.1.x（已确认） | JDK 17 为已确认 LTS 基线；Spring Boot 4.1 官方最低要求为 Java 17 |
 | 后端构建 | Maven Wrapper（已确认） | Windows 与 CI 使用相同 Maven 版本；不依赖开发机全局 Maven |
 | 模块治理 | Spring Modulith 2.1.x（已确认） | 校验模块依赖无环、限制内部实现泄露，并支持模块级集成测试和可靠事件记录 |
-| Agent Runtime | Python 3.13.12 + LangGraph + FastAPI + Pydantic（已确认） | Python 版本已确认；LangGraph 已由 ADR-003 确认，FastAPI/Pydantic 作为其 HTTP 与 Schema 依赖；提供显式多 Agent 状态图、Subgraph、Checkpoint 和人工中断恢复 |
+| Agent Runtime | Python 3.13.12 + LangGraph 1.2.10 + langgraph-checkpoint-postgres 3.1.2 + psycopg 3.3.4 + FastAPI + Pydantic + HTTPX（已确认） | Python 版本已确认；LangGraph 已由 ADR-003 确认，Checkpoint 依赖由决策 2 批准（P006-M4-4a 实现）；FastAPI/Pydantic 作为其 HTTP 与 Schema 依赖；提供显式多 Agent 状态图、Subgraph、PostgresSaver Checkpoint 和人工中断恢复 |
 | Agent HTTP | HTTPX + 版本化内部 REST/JSON（已确认） | 调用 MiMo 与 Java Agent Tool API；统一超时、相关 ID 和幂等键 |
 | 数据访问 | MyBatis-Plus 3.5.x；复杂与安全关键查询使用显式 Mapper SQL/XML（已确认） | 常规 CRUD 减少样板；账务统计、任务领取、RLS 设置等关键路径保留显式 SQL 控制 |
 | 数据库 | PostgreSQL 18.x（已确认） | 支持事务、约束、JSONB、`SKIP LOCKED` 和 RLS；单实例内分离业务库与 Agent Checkpoint 库 |
@@ -355,6 +355,7 @@ Message 原文、Payment、PaymentAdjustment、已确认 Bill 计算快照、Wor
 - 每日欠费扫描、1/7/15/30 天节点、30 分钟接单超时、24 小时验收超时和审批 24 小时过期均由同一任务机制承载。
 - 投递语义是 at-least-once；每条任务携带稳定 `event_id`、`agent_run_id`、载荷版本、业务唯一键、`correlation_id` 和幂等键，不宣称 Exactly-once。
 - Agent Runtime 对重复 `agent_run_id` 返回同一 Run；Java Tool API 对同幂等键同载荷返回首次结果，对同键不同载荷返回冲突。
+- **V13 失败任务登记**：`failed_task` 表（FORCE RLS，唯一约束 `(tenant_id, task_id)` 幂等）由 `AgentRunDispatcher` 业务错误路径写入，`FailedTaskService`（`operations.api` @NamedInterface）提供 `register` 方法。M4 阶段仅登记，M8 实现接管/重试界面。
 
 ### 10.3 事件一致性
 
@@ -472,7 +473,10 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN | SUCCEEDED | FAILED | C
 - L2：只创建包含对象快照和版本的 ApprovalRequest；批准后重新校验当前状态，再执行原子业务命令。
 - L3：只创建 WorkItem 和材料摘要，不生成可自动执行的工具调用。
 - 人工专属财务动作不进入 Agent 写工具集合。
+- **暂停/接管检查**（V13 ControlGate）：`assertWritable` 联合检查 HUMAN_TAKEOVER（M3）与三范围 PAUSED——CONVERSATION(conversationId)、OWNER(ownerAccountId，经 `ConversationContextQueryService`)、AGENT(AgentScopeConstants 预置 UUID)；任一命中返回 409 STATE_CONFLICT。只读工具（query-context/knowledge-search）不经过 ControlGate。`agent_control` 表（FORCE RLS，部分唯一索引防重复 PAUSED）存储暂停记录，`AgentControlQueryService`（`agentbridge.api` @NamedInterface）提供 `isPaused(scopeType, scopeId)` 查询。
 - 模型看到的是最小必要、已脱敏上下文；密钥、密码、跨 Tenant 数据和无权财务字段永不进入 Prompt。
+- **tool_client（M4-4a）**：Python Agent Runtime 通过 `tool_client` 模块调用 Java Tool API 的四个白名单端点（query-context、knowledge-search、reply-message、create-work-item）。每次调用携带 `X-Agent-Run-Id`，写工具携带 `Idempotency-Key`（SHA-256 确定性生成，前缀 `agent-tool:`），使用现有 serviceAuth HMAC 签名，总超时 5 秒。错误映射为稳定结构化结果（SERVICE_UNAVAILABLE / UNAUTHENTICATED / FORBIDDEN / STATE_CONFLICT / INVALID_INPUT / IDEMPOTENCY_CONFLICT），不把原始异常交给模型猜测。tool_client 不自动重试，Runtime/Orchestrator 作为唯一重试决策层。
+- **PostgresSaver Checkpoint（M4-4a）**：LangGraph Checkpoint 使用 `langgraph-checkpoint-postgres` 接入独立 `agent_runtime` 库（psycopg 3.3.4），幂等 setup 建表。Checkpoint 只描述编排进度（RuntimeState TypedDict：当前节点/Subgraph、工具结果引用、审批恢复元数据），不保存业务事实。Checkpoint 丢失时将相关 Run 降级为人工处理，不从 Checkpoint 倒灌业务状态。
 
 ## 14. 审计、日志与可观测性
 

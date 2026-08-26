@@ -1,0 +1,76 @@
+package com.propertyagent.server.operations.application;
+
+import com.propertyagent.server.operations.api.WorkItemService;
+import com.propertyagent.server.operations.domain.WorkItem;
+import com.propertyagent.server.operations.repository.WorkItemRepository;
+import com.propertyagent.server.shared.BusinessException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * WorkItemService 实现（M4-3，假设 5）。
+ *
+ * <p>参数校验 → insert（status=PENDING）→ 返回 ID。
+ * 幂等由工具端点 IdempotentCommand 保证（M4-2）。</p>
+ */
+@Service
+public class WorkItemServiceImpl implements WorkItemService {
+
+    private static final Logger log = LoggerFactory.getLogger(WorkItemServiceImpl.class);
+
+    private static final Set<String> VALID_TYPES = Set.of(
+            "CONVERSATION", "WORK_ORDER_INSPECTION", "COLLECTION",
+            "APPROVAL", "FAILED_TASK", "L3_CASE", "AGENT_RECOVERY"
+    );
+
+    private static final int MAX_SUMMARY_LENGTH = 2000;
+
+    private final WorkItemRepository workItemRepository;
+
+    public WorkItemServiceImpl(WorkItemRepository workItemRepository) {
+        this.workItemRepository = workItemRepository;
+    }
+
+    @Override
+    @Transactional
+    public UUID createWorkItem(UUID tenantId, UUID communityId, String type,
+                               UUID objectId, String summary, UUID assignedToId) {
+        // 参数校验
+        if (type == null || !VALID_TYPES.contains(type)) {
+            throw new BusinessException("INVALID_WORK_ITEM_TYPE", HttpStatus.BAD_REQUEST,
+                    "无效的工单类型: " + type);
+        }
+        if (summary == null || summary.isBlank()) {
+            throw new BusinessException("INVALID_SUMMARY", HttpStatus.BAD_REQUEST,
+                    "工单摘要不能为空");
+        }
+        if (summary.length() > MAX_SUMMARY_LENGTH) {
+            throw new BusinessException("SUMMARY_TOO_LONG", HttpStatus.BAD_REQUEST,
+                    "工单摘要长度不能超过 " + MAX_SUMMARY_LENGTH + " 字符");
+        }
+
+        WorkItem workItem = new WorkItem();
+        workItem.setId(UUID.randomUUID());
+        workItem.setTenantId(tenantId);
+        workItem.setCommunityId(communityId);
+        workItem.setType(type);
+        workItem.setStatus(WorkItem.STATUS_PENDING);
+        workItem.setObjectId(objectId);
+        workItem.setSummary(summary);
+        workItem.setAssignedToId(assignedToId);
+        workItem.setCreatedAt(Instant.now());
+        workItem.setUpdatedAt(Instant.now());
+
+        workItemRepository.insert(workItem);
+
+        log.info("work_item_created id={} type={} tenantId={}", workItem.getId(), type, tenantId);
+        return workItem.getId();
+    }
+}

@@ -51,8 +51,8 @@ related_documents:
 | `docs/03-product-design.md` | 页面、流程、交互和页面状态 | Active | 李彬 |
 | `docs/04-domain-model.md` | 实体、状态机和业务不变量 | Active | 李彬 |
 | `docs/05-system-design.md` | 架构、模块、依赖和工程约束 | Active | 李彬 |
-| `docs/06-api-contract.yaml` | HTTP API 字段和协议 | Active | 李彬 |
-| `docs/07-ai-agent-spec.md` | Agent 行为、工具权限、降级和评测 | Active | 李彬 |
+| `docs/06-api-contract.yaml` | HTTP API 字段和协议（Active v1.0.3） | Active | 李彬 |
+| `docs/07-ai-agent-spec.md` | Agent 行为、工具权限、降级和评测（Active v1.1.0） | Active | 李彬 |
 | `docs/08-quality-spec.md` | 测试、质量门禁和验收方法 | Active | 李彬 |
 | `docs/09-delivery-plan.md` | 完整 V1 里程碑和交付顺序 | Active | 李彬 |
 | `docs/traceability-matrix.md` | 需求到设计、API、验收和测试的映射 | Active | 李彬 |
@@ -75,7 +75,7 @@ related_documents:
 - `docs/plans/completed/P003-m2-identity-and-ledger.md`（已完成并归档，2026-08-19；M2 身份与基础台账交付，人工验收通过）
 - `docs/plans/completed/P004-m3-knowledge-and-customer-service.md`（已完成并归档，2026-08-21；M3 知识库与客服对话人工闭环交付，人工验收通过）
 - `docs/plans/active/P005-m6-billing-and-payments.md`（Review v1.1.0，2026-08-24 更新；M6 实现、Review 修复与遗漏收口完成，等待项目负责人复审）
-- `docs/plans/active/P006-m4-agent-runtime-and-customer-service-agent.md`（Draft，2026-08-21；M4 Agent 运行时底座与客服 Agent，负责人李彬，待批准）
+- `docs/plans/active/P006-m4-agent-runtime-and-customer-service-agent.md`（Active v1.0.0，2026-08-21；M4 Agent 运行时底座与客服 Agent，负责人李彬，三决策已确认，P006-M4-1a/1b/2/3/4a/4b/5/6 已完成，M4 里程碑完成）
 - `docs/plans/active/P007-m5-workorder-and-approval.md`（Draft，2026-08-21；M5 报修工单闭环与 L2 审批，负责人李彬，待批准）
 
 Migration 编号占用（并行计划纪律）：P006→V12~13、P007→V14~15、P005→V16~17，见 `docs/PLANS.md` §2。
@@ -95,6 +95,7 @@ Migration 编号占用（并行计划纪律）：P006→V12~13、P007→V14~15�
 - `docs/decisions/ADR-011-mybatis-plus-data-access.md`：Java 数据访问采用 MyBatis-Plus；Flyway 继续管理 Schema，PostgreSQL `FORCE RLS` 继续作为租户隔离安全边界。
 - `docs/decisions/ADR-012-infrastructure-security-reliability.md`：确认单机 Docker Compose 比赛拓扑、私有对象存储与文件上限、服务端 Session + CSRF，以及 RPO/RTO 和恢复演练基线。
 - `docs/decisions/ADR-013-internal-service-auth.md`：确认内部服务间认证采用 `X-Service-Id + X-Timestamp + X-Nonce + X-Body-Hash + HMAC-SHA256` 签名，±5 分钟时间窗口、Nonce 去重、双密钥轮换（宽限期 24 小时），失败统一 401。
+- `docs/decisions/ADR-014-m4-customer-service-runtime-boundaries.md`：冻结 M4 客服 Tool 安全语义、M4 报修/缴费转人工、Java `reply-message` 前置任务和 Checkpoint metadata 重启恢复边界。
 
 ## 基础阅读顺序
 

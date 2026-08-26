@@ -1,13 +1,14 @@
 ---
 title: 物业 Agent V1 AI Agent 规格
 status: Active
-version: 1.0.0
+version: 1.1.0
 owner: 李彬
 reviewers:
   - 曾旭辉
   - opencode（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-08-07
-last_reviewed: 2026-08-07
+  - ZCode（受李彬委托执行 v1.1.0 Review）
+last_updated: 2026-08-22
+last_reviewed: 2026-08-22
 source_of_truth_for:
   - Agent 目标、业务职责与禁止事项
   - Agent 触发条件与输入输出 Schema
@@ -144,9 +145,10 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN → SUCCEEDED | FAILED |
 
 | 失败类型 | 处理 |
 |---|---|
-| 模型超时/不可用/输出无效 | 安全停止 Run；创建 WorkItem（若影响用户诉求则附原消息）；Run 标记 FAILED 并审计 |
-| 工具权限/状态/版本冲突 | 安全失败；将当前业务状态回传模型重新决策一次；仍失败转人工 |
-| 暂停/接管拒绝 | 不执行，Run 结束（SUCCEEDED 且无副作用）或转人工说明 |
+| 模型超时/不可用/输出无效 | 安全停止 Run；创建 `AGENT_RECOVERY` WorkItem（若影响用户诉求则附原消息引用）；Run 标记 FAILED 并审计 |
+| 只读 Tool 超时/连接错误/502/503/SERVICE_UNAVAILABLE | Runtime/Orchestrator 最多补偿 1 次，复用相同载荷；仍失败创建 `AGENT_RECOVERY`，不得调用写工具 |
+| Tool 401/403/404/409/422/429 | 不重试；按权限、对象不存在或状态冲突进入人工/稳定失败路径，不绕过 Java 门禁 |
+| 暂停/接管拒绝 | 不执行写工具；Run 可安全结束或转 WAITING_HUMAN，conversation.processingState 按运行时映射为 WAITING_HUMAN/DEGRADED |
 | L2 审批过期/失效/拒绝 | 对应 Run 保持/转入不执行；人工可基于业务页面重新发起 |
 | Agent Runtime 不可用 | Java 侧保留 Outbox 退避重试；核心人工业务不受影响（System Design §14.2、PRD 异常降级 10） |
 
@@ -184,12 +186,13 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN → SUCCEEDED | FAILED |
   分支：
    A 咨询且有依据 → knowledge-search → reply-message（L1 回答）
    B 信息不足 → reply-message（L1 追问，不得重复已确认信息）
-   C 报修意图 → 转维修 Agent Subgraph（跨 Subgraph 协作）
-   D 缴费/拒缴原因 → 转财务追缴 Agent Subgraph
+   C 报修意图 → M4 创建 `create-work-item(type=L3_CASE/CONVERSATION)` 转人工；M5 接入维修 Subgraph
+   D 缴费/拒缴原因 → M4 创建 `create-work-item(type=CONVERSATION/AGENT_RECOVERY)` 转人工；M7 接入财务追缴 Subgraph
    E 投诉/敏感/低置信度/无依据 → create-work-item（L3）
 ```
 
-- 单条消息多意图（如"漏水还没修好，修好再交费"）必须全部保留并分别关联报修与催缴流程（AC-006），不得丢弃任一意图。
+- M4 阶段不接入未来维修/财务 Subgraph，不产生假成功；M5/M7 完成对应 Subgraph 后，再按新的里程碑决策切换真实跨 Subgraph 路由。
+- 单条消息多意图（如"漏水还没修好，修好再交费"）必须全部保留并生成等长的内部动作计划；只有所有意图都通过证据、置信度和控制状态校验才允许回复，任一意图不安全则整条消息转人工，不得部分处理。
 - 人工接管后，Agent 输出只作为内部建议（不发送），归还后恢复自动处理（FR-CS-008）。
 
 ### 6.5 输出 Schema
@@ -329,7 +332,8 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 
 ### 9.1 顶层路由
 
-- 依据客服 Agent 的 actionPlan（ROUTE_TO_REPAIR / ROUTE_TO_COLLECTION）与事件上下文，把 Run 路由到对应 Subgraph；多意图消息按顺序执行多个 Subgraph 决策。
+- M4 顶层 Orchestrator 只接线客服 Subgraph：`CUSTOMER_SERVICE` 正常进入客服图；`ROUTE_TO_REPAIR`/`ROUTE_TO_COLLECTION` 统一创建人工任务，不连接未交付的未来 Subgraph。
+- `WORK_ORDER`、`COLLECTION` 只有在对应里程碑完成并通过独立编码就绪评审后才能接入；M5/M7 的路由规则必须另行更新本节和对应 Task Spec。
 - 三个 Subgraph 通过版本化 Graph State、已授权业务对象与显式事件协作，不通过不可审计的隐藏内存状态通信（FR-AGT-008）。
 - 一次 Run 内跨 Subgraph 共享：correlation_id、业务事件标识、已授权对象引用；不共享未脱敏上下文。
 
@@ -354,7 +358,7 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 ## 10. 输入输出 Schema 管理
 
 - 模型输出 Schema 统一命名：`agent-output-schema-v1`，按 Subgraph 分节点（intent、knowledge-answer、work-order-decision、collection-detection、letter-draft）。
-- 工具请求/响应 Schema 以 `docs/06-api-contract.yaml` 为唯一事实来源，Agent 规格不重复定义字段。
+- 工具请求/响应 Schema 以 `docs/06-api-contract.yaml` 为唯一事实来源，Agent 规格不重复定义字段；客服 `reply-message.sources` 使用 `AgentReplySource` 结构化引用。
 - Schema 变更必须：先更新 API Contract 或本文件，再更新 Prompt 模板版本与 eval 断言，最后实现；三者同步发布。
 
 ## 11. 工具与权限总表
@@ -492,3 +496,4 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 - 2026-08-07：依据 Active PRD、Product Design、Domain Model、System Design、ADR-002、ADR-003 与 API Contract Draft 创建本文档 v0.1.0；建立统一运行时策略、三个 Subgraph 规格、工具权限总表、固定 eval 与版本管理；提出内部服务认证方案与催缴函草稿承载方案以解决 `BLK-API-002/003`，登记 `BLK-AGT-001` 至 `BLK-AGT-005` 等待项目负责人确认。
 - 2026-08-07：项目负责人确认 `BLK-AGT-002`（服务间认证 HMAC 方案，形成 ADR-013）、`BLK-AGT-003`（催缴函草稿承载方案）、`BLK-AGT-004`（效果指标与成本时延基线）、`BLK-AGT-005`（send-reminder 双入口语义）；同步冻结到 API Contract v0.2.0；本文档升级为 Review v0.2.0，等待独立 Review 后转 Active。
 - 2026-08-07：opencode 受李彬委托代曾旭辉完成独立 Review，逐项校准 PRD、Domain Model、System Design、ADR-002/003/013 及 API Contract，未发现新增 Blocking；关闭 `BLK-AGT-001`，本文档转为 Active v1.0.0。
+- 2026-08-22：P006-M4-4b Blocking 收口（ADR-014）：§6.4 处理流程细化（M4 报修/缴费转人工、M5/M7 接入 Subgraph 前置条件）；新增多意图原子处理规则（任一意图不安全则整条消息转人工）；§6.5 输出 Schema 增强（actionPlan 枚举）；§5.4 失败与降级补充 processingState 映射；与 API Contract v1.0.3 交叉校准通过；升级 v1.1.0 并转为 Active。

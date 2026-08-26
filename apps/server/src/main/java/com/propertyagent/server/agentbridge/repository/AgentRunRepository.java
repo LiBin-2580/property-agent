@@ -40,6 +40,14 @@ public interface AgentRunRepository {
     Optional<AgentRun> findByAgentRunId(UUID tenantId, UUID agentRunId);
 
     /**
+     * 按 agentRunId 查询（selectList 纪律，P006-M4-2 AgentRunContextResolver 用）。
+     *
+     * @param agentRunId Agent Run ID
+     * @return AgentRun 列表（0 或 1 条）
+     */
+    List<AgentRun> selectByAgentRunId(UUID agentRunId);
+
+    /**
      * 按 registrationKey 查询（业务去重）。
      *
      * @param tenantId        租户 ID

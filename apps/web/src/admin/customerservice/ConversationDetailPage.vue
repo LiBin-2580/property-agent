@@ -12,6 +12,7 @@ import {
   type MessageResponse,
 } from '@property-agent/api-client'
 import { errorMessage } from '@/shared/api/errors'
+import { useProcessingPolling } from '@/shared/composables/useProcessingPolling'
 import BillSummaryCard from './components/BillSummaryCard.vue'
 
 const STATUS_TEXT: Record<string, string> = {
@@ -63,6 +64,27 @@ const takeoverReason = ref('')
 const takeoverSubmitting = ref(false)
 
 const isTakeover = computed(() => detail.value?.controlState === 'HUMAN_TAKEOVER')
+const isAgent = (m: MessageResponse) => m.senderType === 'AGENT'
+
+const PROCESSING_STATE_TEXT: Record<string, string> = {
+  PROCESSING: '处理中',
+  WAITING_HUMAN: '等待人工',
+  DEGRADED: '已降级',
+  FAILED: '处理失败',
+}
+
+const PROCESSING_STATE_TYPE: Record<string, 'warning' | 'danger'> = {
+  PROCESSING: 'warning',
+  WAITING_HUMAN: 'danger',
+  DEGRADED: 'warning',
+  FAILED: 'danger',
+}
+
+// M4-5：轮询 composable
+const { loadAndEvaluate, startPollingAfterSend } = useProcessingPolling(
+  async () => { await load() },
+  () => detail.value?.processingState,
+)
 
 async function load() {
   loading.value = true
@@ -110,6 +132,8 @@ async function sendMessage() {
     if (data && detail.value) {
       detail.value.messages.push(data)
     }
+    // M4-5：发送消息后启动轮询
+    await startPollingAfterSend()
   } catch (err) {
     ElMessage.error(errorMessage(err, '发送失败，请重试'))
   } finally {
@@ -168,7 +192,11 @@ async function submitRelease() {
   }
 }
 
-onMounted(load)
+onMounted(async () => {
+  await load()
+  // M4-5：加载后评估轮询条件
+  await loadAndEvaluate()
+})
 </script>
 
 <template>
@@ -203,6 +231,15 @@ onMounted(load)
               effect="plain"
             >
               {{ isTakeover ? '人工接管中' : '自动处理' }}
+            </el-tag>
+            <!-- M4-5：processingState 标签（非 RESULT 时显示） -->
+            <el-tag
+              v-if="detail.processingState && detail.processingState !== 'RESULT'"
+              :type="PROCESSING_STATE_TYPE[detail.processingState] ?? 'warning'"
+              size="small"
+              effect="plain"
+            >
+              {{ PROCESSING_STATE_TEXT[detail.processingState] ?? detail.processingState }}
             </el-tag>
           </div>
           <div class="header-actions">
@@ -239,12 +276,32 @@ onMounted(load)
           >
             <div class="bubble">
               <div class="bubble-meta">
-                <span class="sender-name">{{ message.senderName }}</span>
+                <!-- M4-5：Agent 消息标识 -->
+                <span v-if="isAgent(message)" class="sender-name">客服 Agent</span>
+                <span v-else class="sender-name">{{ message.senderName }}</span>
+                <el-tag v-if="isAgent(message) && message.kind" size="small" effect="plain" type="info">
+                  {{ message.kind === 'ANSWER' ? '回答' : '追问' }}
+                </el-tag>
                 <span v-if="isStaff(message)" class="channel-tag">
                   {{ CHANNEL_TEXT[message.channel as MessageChannel] ?? message.channel }}
                 </span>
               </div>
               <p class="bubble-text">{{ message.content }}</p>
+              <!-- M4-5：追问问题列表 -->
+              <ul v-if="isAgent(message) && message.followUpQuestions?.length" class="follow-up-list">
+                <li v-for="(q, i) in message.followUpQuestions" :key="i">{{ q }}</li>
+              </ul>
+              <!-- M4-5：引用依据 -->
+              <div v-if="isAgent(message) && message.sources?.length" class="sources-block">
+                <el-collapse>
+                  <el-collapse-item title="引用依据">
+                    <div v-for="(s, i) in message.sources" :key="i" class="source-item">
+                      <strong>{{ s.title ?? s.reference }}</strong>
+                      <p v-if="s.snippet" class="source-snippet">{{ s.snippet }}</p>
+                    </div>
+                  </el-collapse-item>
+                </el-collapse>
+              </div>
               <span class="bubble-time">{{ formatTime(message.createdAt) }}</span>
             </div>
           </div>
@@ -444,5 +501,30 @@ onMounted(load)
   margin: 0 0 var(--spacing-sm);
   color: var(--color-text-secondary);
   font-size: var(--font-size-base);
+}
+
+.follow-up-list {
+  margin: var(--spacing-xs) 0 0;
+  padding-left: var(--spacing-md);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.follow-up-list li {
+  margin-bottom: 2px;
+}
+
+.sources-block {
+  margin-top: var(--spacing-xs);
+}
+
+.source-item {
+  margin-bottom: var(--spacing-xs);
+}
+
+.source-snippet {
+  margin: 2px 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
 }
 </style>

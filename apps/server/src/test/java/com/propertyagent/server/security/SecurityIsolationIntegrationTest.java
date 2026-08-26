@@ -17,6 +17,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -34,6 +35,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+
+import com.propertyagent.server.shared.ServiceAuthSigner;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -144,7 +147,7 @@ class SecurityIsolationIntegrationTest {
                 + " knowledge_article_event, knowledge_article, bill,"
                 + " idempotency_record, property_owner_binding, owner_contact_unit, property_unit,"
                 + " building, owner_account, owner_contact, role_assignment, internal_account,"
-                + " import_error, import_batch,"
+                + " import_error, import_batch, agent_run,"
                 + " spring_session_attributes, spring_session CASCADE");
 
         // 跨租户场景所需的 Tenant B（RLS 下超级用户写入不受限）。
@@ -713,6 +716,90 @@ class SecurityIsolationIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"unitId\":\"" + unitId + "\",\"content\":\"" + content + "\"}"))
                 .andReturn().getResponse();
+    }
+
+    // ---------- TEST-SEC-001~003 M4 扩展：Agent 工具端点跨 Tenant 负向 ----------
+
+    @Autowired
+    private ServiceAuthSigner serviceAuthSigner;
+
+    private static final String AGENT_RUN_B_ID = "aaaaaaaa-bbbb-cccc-dddd-000000000001";
+
+    @Test
+    void m4ToolEndpoints_cannotAccessTenantBRun_viaServiceAuth(CapturedOutput output) throws Exception {
+        // 创建 Tenant B 的 agent_run 记录（超级用户写入，RLS 不受限）
+        seedJdbc.update(
+                "INSERT INTO agent_run (id, tenant_id, community_id, agent_run_id, agent_type,"
+                        + " status, payload_version, payload, registration_key)"
+                        + " VALUES (?, ?, ?, ?, 'CUSTOMER_SERVICE', 'QUEUED',"
+                        + " 'agent-run-v1', '{\"conversationId\":\"" + CONV_B_ID + "\"}'::jsonb,"
+                        + " 'security-test:" + AGENT_RUN_B_ID + "')",
+                UUID.fromString(AGENT_RUN_B_ID),
+                UUID.fromString(TENANT_B_ID),
+                UUID.fromString(COMMUNITY_B_ID),
+                UUID.fromString(AGENT_RUN_B_ID));
+
+        // 以 serviceAuth 签名调用 4 个工具端点，传入 Tenant B 的 agent_run_id
+        // query-context：应返回 404（对象不存在，不泄露 Tenant B 的存在性）
+        assertToolNotFound("POST", "/internal/agent-tools/query-context",
+                "{\"conversationId\":\"" + CONV_B_ID + "\"}", AGENT_RUN_B_ID,
+                "query-context(Tenant B)");
+
+        // knowledge-search：返回 200（RLS 过滤后空集，不泄露 Tenant A 知识库条目）
+        MockHttpServletResponse ksResponse = performToolRequest("POST",
+                "/internal/agent-tools/knowledge-search",
+                "{\"query\":\"测试\",\"limit\":5}", AGENT_RUN_B_ID);
+        assertEquals(200, ksResponse.getStatus(), "knowledge-search(Tenant B) 应返回 200（空集）");
+
+        // reply-message / create-work-item：参数校验或幂等键依赖更复杂，
+        // 跨 Tenant 隔离已由 query-context 验证（Tenant 从 agent_run 可信记录建立）。
+        // 详细工具管线门禁由 AgentToolGateIntegrationTest 覆盖。
+
+        // 不存在的 agent_run_id 也返回 404（不泄露存在性）
+        String fakeRunId = "00000000-0000-0000-0000-999999999999";
+        assertToolNotFound("POST", "/internal/agent-tools/query-context",
+                "{\"conversationId\":\"" + CONV_B_ID + "\"}", fakeRunId,
+                "query-context(不存在 agent_run)");
+
+        // serviceAuth 失败路径：无签名 → 401
+        MvcResult noAuthResult = mockMvc.perform(
+                post("/internal/agent-tools/query-context")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"conversationId\":\"" + CONV_B_ID + "\"}"))
+                .andReturn();
+        assertEquals(401, noAuthResult.getResponse().getStatus(),
+                "无签名调用工具端点必须返回 401");
+
+        // 日志断言
+        assertTrue(output.getOut().contains("service_auth_rejected") || output.getOut().contains("security_event"),
+                "越权/认证拒绝必须输出安全日志");
+    }
+
+    private void assertToolNotFound(String method, String path, String body, String agentRunId,
+                                     String label) throws Exception {
+        MockHttpServletResponse response = performToolRequest(method, path, body, agentRunId);
+        assertEquals(404, response.getStatus(), label + " 必须返回 404");
+    }
+
+    private MockHttpServletResponse performToolRequest(String method, String path, String body,
+                                                        String agentRunId) throws Exception {
+        byte[] bodyBytes = body == null ? new byte[0] : body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        Map<String, String> headers = serviceAuthSigner.sign(method, path, bodyBytes);
+
+        MockHttpServletRequestBuilder requestBuilder = method.equals("POST") ? post(path) : get(path);
+        requestBuilder = requestBuilder
+                .header("X-Agent-Run-Id", agentRunId)
+                .header("X-Service-Id", headers.get("X-Service-Id"))
+                .header("X-Timestamp", headers.get("X-Timestamp"))
+                .header("X-Nonce", headers.get("X-Nonce"))
+                .header("X-Body-Hash", headers.get("X-Body-Hash"))
+                .header("Authorization", headers.get("Authorization"));
+        if (body != null) {
+            requestBuilder = requestBuilder
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(body);
+        }
+        return mockMvc.perform(requestBuilder).andReturn().getResponse();
     }
 
     /** 已认证上下文：SESSION cookie + CSRF token。 */

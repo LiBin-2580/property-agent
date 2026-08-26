@@ -13,5 +13,6 @@ public record ConversationDetailResponse(
         String ownerName,
         String unitName,
         List<MessageResponse> messages,
-        RelatedObjects relatedObjects) {
+        RelatedObjects relatedObjects,
+        String processingState) {
 }

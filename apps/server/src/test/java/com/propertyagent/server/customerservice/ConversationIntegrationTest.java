@@ -623,6 +623,13 @@ class ConversationIntegrationTest {
         assertEquals("PROCESSING", ownerDetail.get("processingState").asText(),
                 "ownerConversation 响应 processingState 必须为 PROCESSING");
 
+        // M4-5：验证管理端 getConversation 响应 processingState = PROCESSING
+        JsonNode adminDetail = readJson(mockMvc.perform(get("/api/v1/conversations/" + C1)
+                        .with(withXsrf(cs)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("PROCESSING", adminDetail.get("processingState").asText(),
+                "管理端 getConversation 响应 processingState 必须为 PROCESSING（M4-5）");
+
         // 用例 B：幂等重放（同 Key 同请求）→ agent_run 计数仍 1
         mockMvc.perform(post("/api/v1/conversations/" + C1 + "/messages")
                         .with(withXsrf(cs))
@@ -713,6 +720,13 @@ class ConversationIntegrationTest {
                 .andExpect(status().isOk()).andReturn());
         assertEquals("RESULT", ownerDetailResult.get("processingState").asText(),
                 "ownerConversation 响应 processingState 必须为列值 RESULT");
+
+        // M4-5：验证管理端 getConversation 响应 processingState = RESULT（默认值）
+        JsonNode adminDetailResult = readJson(mockMvc.perform(get("/api/v1/conversations/" + C1)
+                        .with(withXsrf(cs)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("RESULT", adminDetailResult.get("processingState").asText(),
+                "管理端 getConversation 响应 processingState 必须为列值 RESULT（M4-5）");
     }
 
     // ---------- 辅助 ----------

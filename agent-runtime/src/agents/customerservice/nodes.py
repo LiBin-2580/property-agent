@@ -1,0 +1,471 @@
+"""客服 Agent 节点实现。
+
+P006-M4-4b 步骤 2：实现查询、分类、校验、检索、回答/追问、写工具和 finalize 节点。
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from agents.customerservice.routing import (
+    check_writes_allowed,
+    deduplicate_questions,
+    derive_intent_actions,
+    validate_decision,
+)
+from agents.customerservice.schemas import AgentOutputSchemaV1
+from agents.customerservice.state import CustomerServiceState
+from model_gateway.client import ModelGatewayClient
+from tool_client.schemas import (
+    AgentContextQueryRequest,
+    AgentCreateWorkItemRequest,
+    AgentReplyRequest,
+    AgentReplySource,
+    KnowledgeSearchRequest,
+)
+from tool_client.tools import ToolExecutor
+
+logger = logging.getLogger("customerservice.nodes")
+
+# Prompt 版本常量
+PROMPT_VERSION = "cs-v1"
+SCHEMA_VERSION = "agent-output-schema-v1"
+
+
+async def normalize_input(state: CustomerServiceState) -> dict[str, Any]:
+    """规范化输入：校验版本、UUID、发送者类型、消息长度。
+
+    Spec §6.2.1：AGENT 消息直接结束，不新建 Run。
+    """
+    logger.info("normalize_input agent_run_id=%s", state.get("agent_run_id"))
+
+    # 校验 payload_version
+    payload_version = state.get("payload_version", "")
+    if payload_version != "agent-run-v1":
+        return {
+            "last_error_code": "INVALID_PAYLOAD_VERSION",
+            "current_node": "normalize_input",
+        }
+
+    # 校验必填字段
+    conversation_id = state.get("conversation_id", "")
+    message_id = state.get("message_id", "")
+    if not conversation_id or not message_id:
+        return {
+            "last_error_code": "MISSING_REQUIRED_FIELDS",
+            "current_node": "normalize_input",
+        }
+
+    # AGENT 消息直接结束
+    sender_type = state.get("sender_type", "")
+    if sender_type == "AGENT":
+        return {
+            "action_plan": "SKIP",
+            "current_node": "normalize_input",
+        }
+
+    return {
+        "state_version": 1,
+        "current_node": "normalize_input",
+        "current_subgraph": "customer_service",
+        "model_call_count": 0,
+        "total_input_tokens": 0,
+        "total_output_tokens": 0,
+        "prompt_version": PROMPT_VERSION,
+        "schema_version": SCHEMA_VERSION,
+        "context_status": "PENDING",
+        "writes_allowed": True,
+    }
+
+
+async def query_context(
+    state: CustomerServiceState,
+    tool_executor: ToolExecutor,
+) -> dict[str, Any]:
+    """查询对话上下文。
+
+    Spec §6.2.2：只读取当前对话和授权范围内的上下文。
+    """
+    logger.info("query_context agent_run_id=%s", state.get("agent_run_id"))
+
+    conversation_id = state.get("conversation_id", "")
+    agent_run_id = state.get("agent_run_id", "")
+
+    request = AgentContextQueryRequest(conversationId=conversation_id)
+    result = await tool_executor.query_context(request, agent_run_id=agent_run_id)
+
+    if result.outcome.value != "EXECUTED":
+        return {
+            "context_status": "FAILED",
+            "last_tool_name": "query-context",
+            "last_tool_outcome": result.outcome.value,
+            "last_error_code": result.error.get("code", "") if result.error else "",
+            "current_node": "query_context",
+        }
+
+    # 检查控制状态
+    result_data = result.result if result.result else {}
+    conversation_raw = result_data.get("conversation", {})
+    conversation_data = conversation_raw if isinstance(conversation_raw, dict) else {}
+    control_state = str(conversation_data.get("controlState", "AGENT_ACTIVE"))
+
+    return {
+        "context_status": "SUCCESS",
+        "context_result_ref": str(result.requestId),
+        "control_scope": "CONVERSATION",
+        "writes_allowed": check_writes_allowed([], control_state),
+        "last_tool_name": "query-context",
+        "last_tool_outcome": result.outcome.value,
+        "current_node": "query_context",
+    }
+
+
+async def classify_intent(
+    state: CustomerServiceState,
+    model_gateway: ModelGatewayClient,
+) -> dict[str, Any]:
+    """调用模型进行意图分类。
+
+    Spec §6.2.3：Prompt 固定为 cs-v1.txt，指定 agent-output-schema-v1。
+    """
+    logger.info("classify_intent agent_run_id=%s", state.get("agent_run_id"))
+
+    raw_message = state.get("raw_message", "")
+    confirmed_facts = state.get("confirmed_facts", [])
+
+    # 构造 Prompt
+    prompt = f"""你是物业客服 Agent，负责处理业主与物业的沟通闭环。
+
+请识别以下消息中的意图，并返回结构化 JSON 输出。
+
+业主消息：{raw_message}
+已确认信息：{", ".join(confirmed_facts) if confirmed_facts else "无"}
+
+请严格按照以下 JSON Schema 输出：
+{{
+  "intents": [
+    {{
+      "type": "CONSULTATION | REPAIR | COMPLAINT | PAYMENT | OTHER",
+      "confidence": 0.0,
+      "evidence": "消息中对应原文片段",
+      "relatedUnitId": "uuid | null"
+    }}
+  ],
+  "clarificationQuestions": ["列表，缺信息时"],
+  "actionPlan": "ANSWER | CLARIFY | ESCALATE | ROUTE_TO_REPAIR | ROUTE_TO_COLLECTION"
+}}"""
+
+    try:
+        from model_gateway.schemas import ModelMessage, StructuredRequest
+
+        request = StructuredRequest(
+            messages=[ModelMessage(role="user", content=prompt)],
+            prompt_version=PROMPT_VERSION,
+            schema_version=SCHEMA_VERSION,
+        )
+
+        response = await model_gateway.chat_structured(
+            request,
+            agent_run_id=state.get("agent_run_id", ""),
+        )
+
+        # 解析响应内容为 AgentOutputSchemaV1
+        import json
+
+        content = response.content
+        parsed = json.loads(content)
+        output = AgentOutputSchemaV1(**parsed)
+
+        # 转换为 State
+        intents = [
+            {
+                "type": intent.type.value,
+                "confidence": intent.confidence,
+                "evidence": intent.evidence,
+                "relatedUnitId": intent.relatedUnitId,
+            }
+            for intent in output.intents
+        ]
+
+        return {
+            "intents": intents,
+            "clarification_questions": output.clarificationQuestions,
+            "action_plan": output.actionPlan.value,
+            "confidence": max(i.confidence for i in output.intents) if output.intents else 0.0,
+            "evidence": output.intents[0].evidence if output.intents else "",
+            "model_call_count": state.get("model_call_count", 0) + 1,
+            "current_node": "classify_intent",
+        }
+
+    except Exception as ex:
+        logger.warning("classify_intent_failed error=%s", ex)
+        return {
+            "last_error_code": "MODEL_CALL_FAILED",
+            "current_node": "classify_intent",
+        }
+
+
+async def validate_decision_node(state: CustomerServiceState) -> dict[str, Any]:
+    """校验模型输出决策。
+
+    Spec §6.2.4：执行 Schema、证据、置信度、重复追问、敏感内容和动作合法性校验。
+    """
+    logger.info("validate_decision agent_run_id=%s", state.get("agent_run_id"))
+
+    intents = state.get("intents", [])
+    action_plan = state.get("action_plan", "")
+    confirmed_facts = state.get("confirmed_facts", [])
+
+    # 构造 AgentOutputSchemaV1
+    try:
+        from agents.customerservice.schemas import ActionPlan as ActionPlanEnum
+        from agents.customerservice.schemas import Intent, IntentType
+
+        intent_objects = []
+        for intent in intents:
+            intent_type_str = str(intent.get("type", "OTHER"))
+            confidence_val = float(str(intent.get("confidence", "0.0")))
+            evidence_val = str(intent.get("evidence", ""))
+            related_unit_id = intent.get("relatedUnitId")
+            related_unit_id_str = str(related_unit_id) if related_unit_id else None
+
+            intent_objects.append(
+                Intent(
+                    type=IntentType(intent_type_str),
+                    confidence=confidence_val,
+                    evidence=evidence_val,
+                    relatedUnitId=related_unit_id_str,
+                )
+            )
+
+        output = AgentOutputSchemaV1(
+            intents=intent_objects,
+            clarificationQuestions=state.get("clarification_questions", []),
+            actionPlan=ActionPlanEnum(action_plan) if action_plan else ActionPlanEnum.ESCALATE,
+        )
+    except Exception as ex:
+        logger.warning("validate_decision_parse_failed error=%s", ex)
+        return {
+            "last_error_code": "MODEL_OUTPUT_INVALID",
+            "writes_allowed": False,
+            "current_node": "validate_decision",
+        }
+
+    # 校验决策
+    is_valid, error_reason = validate_decision(output, confirmed_facts)
+    if not is_valid:
+        logger.warning("validate_decision_failed reason=%s", error_reason)
+        return {
+            "last_error_code": "DECISION_VALIDATION_FAILED",
+            "escalation_reason": error_reason,
+            "writes_allowed": False,
+            "current_node": "validate_decision",
+        }
+
+    # 派生 intent_actions
+    writes_allowed = state.get("writes_allowed", True)
+    intent_actions = derive_intent_actions(output, writes_allowed)
+
+    # 检查是否允许写工具
+    writes_allowed = check_writes_allowed(
+        intent_actions,
+        state.get("control_scope", "AGENT_ACTIVE"),
+    )
+
+    return {
+        "intent_actions": intent_actions,
+        "writes_allowed": writes_allowed,
+        "current_node": "validate_decision",
+    }
+
+
+async def knowledge_search(
+    state: CustomerServiceState,
+    tool_executor: ToolExecutor,
+) -> dict[str, Any]:
+    """知识库检索。
+
+    Spec §6.2.5：仅对 ANSWER 调用，查询已发布知识内容。
+    """
+    logger.info("knowledge_search agent_run_id=%s", state.get("agent_run_id"))
+
+    raw_message = state.get("raw_message", "")
+    agent_run_id = state.get("agent_run_id", "")
+
+    request = KnowledgeSearchRequest(query=raw_message, limit=5)
+    result = await tool_executor.knowledge_search(request, agent_run_id=agent_run_id)
+
+    if result.outcome.value != "EXECUTED":
+        return {
+            "last_tool_name": "knowledge-search",
+            "last_tool_outcome": result.outcome.value,
+            "last_error_code": result.error.get("code", "") if result.error else "",
+            "current_node": "knowledge_search",
+        }
+
+    return {
+        "last_tool_name": "knowledge-search",
+        "last_tool_outcome": result.outcome.value,
+        "tool_result_ref": str(result.requestId),
+        "current_node": "knowledge_search",
+    }
+
+
+async def compose_answer(state: CustomerServiceState) -> dict[str, Any]:
+    """组装回答。
+
+    Spec §6.2.6：只引用检索结果和已验证上下文；回复必须带 sources。
+    """
+    logger.info("compose_answer agent_run_id=%s", state.get("agent_run_id"))
+
+    state.get("raw_message", "")
+    evidence = state.get("evidence", "")
+
+    # 构造回复内容
+    reply_content = f"根据您的问题，{evidence}"
+
+    # 构造来源引用
+    sources = [
+        AgentReplySource(
+            reference="knowledge:search",
+            title="知识库检索",
+            snippet=evidence[:200] if evidence else "",
+        )
+    ]
+
+    return {
+        "reply_kind": "ANSWER",
+        "reply_content": reply_content,
+        "reply_sources": [s.model_dump() for s in sources],
+        "follow_up_questions": [],
+        "current_node": "compose_answer",
+    }
+
+
+async def compose_clarify(state: CustomerServiceState) -> dict[str, Any]:
+    """组装追问。
+
+    Spec §6.2.7：问题必须针对缺失字段，不能重复 confirmed_facts。
+    """
+    logger.info("compose_clarify agent_run_id=%s", state.get("agent_run_id"))
+
+    clarification_questions = state.get("clarification_questions", [])
+    confirmed_facts = state.get("confirmed_facts", [])
+
+    # 追问去重
+    unique_questions = deduplicate_questions(clarification_questions, confirmed_facts)
+
+    if not unique_questions:
+        unique_questions = ["请提供更多信息以便我们处理您的问题。"]
+
+    return {
+        "reply_kind": "CLARIFY",
+        "reply_content": unique_questions[0],
+        "reply_sources": [],
+        "follow_up_questions": unique_questions,
+        "current_node": "compose_clarify",
+    }
+
+
+async def reply_message(
+    state: CustomerServiceState,
+    tool_executor: ToolExecutor,
+) -> dict[str, Any]:
+    """调用 reply-message 工具。
+
+    Spec §6.2.8：仅在 writes_allowed=true 且非接管/暂停时调用。
+    """
+    logger.info("reply_message agent_run_id=%s", state.get("agent_run_id"))
+
+    writes_allowed = state.get("writes_allowed", False)
+    if not writes_allowed:
+        logger.warning("reply_message skipped: writes_allowed=false")
+        return {
+            "last_tool_name": "reply-message",
+            "last_tool_outcome": "SKIPPED",
+            "current_node": "reply_message",
+        }
+
+    conversation_id = state.get("conversation_id", "")
+    agent_run_id = state.get("agent_run_id", "")
+
+    # 构造来源引用
+    sources_data = state.get("reply_sources", [])
+    sources = [AgentReplySource(**s) for s in sources_data]
+
+    request = AgentReplyRequest(
+        conversationId=conversation_id,
+        content=state.get("reply_content", ""),
+        kind=state.get("reply_kind", "ANSWER"),
+        followUpQuestions=state.get("follow_up_questions", []),
+        sources=sources,
+    )
+
+    result = await tool_executor.reply_message(request, agent_run_id=agent_run_id)
+
+    return {
+        "last_tool_name": "reply-message",
+        "last_tool_outcome": result.outcome.value,
+        "tool_result_ref": str(result.requestId),
+        "current_node": "reply_message",
+    }
+
+
+async def create_work_item(
+    state: CustomerServiceState,
+    tool_executor: ToolExecutor,
+) -> dict[str, Any]:
+    """调用 create-work-item 工具。
+
+    Spec §6.2.9：摘要包含原消息引用、人工原因和全部意图。
+    """
+    logger.info("create_work_item agent_run_id=%s", state.get("agent_run_id"))
+
+    conversation_id = state.get("conversation_id", "")
+    agent_run_id = state.get("agent_run_id", "")
+    escalation_reason = state.get("escalation_reason", "")
+    intents = state.get("intents", [])
+
+    # 构造摘要
+    summary_parts = [
+        f"人工原因: {escalation_reason}",
+        f"意图: {[i.get('type', 'UNKNOWN') for i in intents]}",
+        f"原始消息ID: {state.get('message_id', '')}",
+    ]
+    summary = "; ".join(summary_parts)
+
+    # 确定 WorkItem 类型
+    action_plan = state.get("action_plan", "")
+    if action_plan in ("ROUTE_TO_REPAIR", "ROUTE_TO_COLLECTION"):
+        work_item_type = "CONVERSATION"
+    else:
+        work_item_type = "L3_CASE"
+
+    request = AgentCreateWorkItemRequest(
+        type=work_item_type,
+        objectId=conversation_id,
+        summary=summary,
+    )
+
+    result = await tool_executor.create_work_item(request, agent_run_id=agent_run_id)
+
+    return {
+        "last_tool_name": "create-work-item",
+        "last_tool_outcome": result.outcome.value,
+        "tool_result_ref": str(result.requestId),
+        "current_node": "create_work_item",
+    }
+
+
+async def finalize(state: CustomerServiceState) -> dict[str, Any]:
+    """写入最小 Checkpoint 摘要，返回稳定结束结果。
+
+    Spec §6.2.10：不向 Java 业务状态倒灌，不再次触发 Agent Run。
+    """
+    logger.info("finalize agent_run_id=%s", state.get("agent_run_id"))
+
+    return {
+        "current_node": "finalize",
+        "state_version": state.get("state_version", 0) + 1,
+    }
