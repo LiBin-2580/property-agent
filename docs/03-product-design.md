@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 产品设计
 status: Active
-version: 1.0.1
+version: 1.0.2
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-08-18
+last_updated: 2026-08-26
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - V1 信息架构与导航
@@ -205,3 +205,4 @@ related_documents:
 - 2026-08-06：依据 Active V1 PRD v1.0.0 创建 Draft v0.1.0，建立信息架构、页面目录、八条核心流程、通用页面状态和三项 Review Blocking。
 - 2026-08-06：项目负责人确认工单终止、正式账单取消和 L2 审批生命周期规则；关闭三项 Blocking，与 Domain Model 完成交叉校准并通过独立 Review，转为 Active v1.0.0。
 - 2026-08-18：页面目录新增 `PAGE-ADM-005`（业主账号管理，ROLE-001/002，FR-ADM-006、AC-005）；§3.1 导航既有"账号"项落位（v1.0.1，P003-M2-5a）。
+- 2026-08-26：FLOW-004 步骤 7 更新（v1.0.2）：业主反馈未解决→reopenRequested→物业确认→IN_PROGRESS（与 API Contract v1.0.5 submitOwnerFeedback/confirmWorkOrderReopen 对齐）。

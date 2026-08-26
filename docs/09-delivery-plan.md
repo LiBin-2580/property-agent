@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 交付计划
 status: Active
-version: 1.0.5
+version: 1.0.6
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-22
+last_updated: 2026-08-26
 last_reviewed: 2026-08-07
 source_of_truth_for:
   - 完整 V1 的交付里程碑与总体顺序
@@ -67,7 +67,8 @@ related_documents:
 
 项目负责人已于 2026-08-07 确认按业务纵向链路分工（关闭 `BLK-DEL-002`），2026-08-21 团队调整后当前分工：
 
-- **李彬**：工程底座（后端与数据库）、基础链路（M2、M3，已完成）、Agent 运行时底座与客服 Agent（M4 全部，含 Subgraph 与 eval）、报修链路与维修 Agent 及 L2 审批（M5 全部，含 approval）、智能追缴（M7）、operations/审计/看板（M8 公共部分）、性能与恢复演练（M9）。
+- **李彬**：工程底座（后端与数据库）、基础链路（M2、M3，已完成）、Agent 运行时底座与客服 Agent（M4 全部，含 Subgraph 与 eval）、智能追缴（M7）、operations/审计/看板（M8 公共部分）、性能与恢复演练（M9）。
+- **曾旭辉**：账单与缴费（M6，已完成）、报修链路与维修 Agent 及 L2 审批（M5 全部，含 approval，2026-08-26 从李彬接手）、Agent 治理页面与黄金场景脚本（M8）、人工验收与演示（M9）。
 - **曾旭辉**：账单与缴费（M6）、Agent 治理页面与黄金场景脚本（M8）、人工验收与演示（M9）。
 
 各里程碑内的具体任务拆分与先后顺序由对应 ExecPlan 确认，不改变本文档的业务范围。排期按 4 周倒排：串行总量约 38—53 人日，关键路径（依赖链）约 34—47 人日，双人并行下可压缩至 4 周（约 58 人日容量）内完成。
@@ -378,7 +379,7 @@ M4（Agent 底座与门禁）。
 
 #### 负责人
 
-李彬（M5 全部范围统一执行：approval 审批模块、workorder 与维修 Agent、维修端页面；2026-08-21 团队调整，P007 决策 1）。
+曾旭辉（M5 全部范围：approval 审批模块、workorder 与维修 Agent、维修端页面；2026-08-26 从李彬接手，P007 决策 1 更新）。
 
 #### 影响文件
 
@@ -722,7 +723,8 @@ M6 与 M3/M4/M5 无依赖关系，是主要并行窗口；M8 的 operations 部�
 | M1 | 后端与数据库骨架、Testcontainers 基线 | 前端骨架、CI 与统一验证命令 |
 | M2 | identity/property/importjob 及页面 | （等待 M2 交付） |
 | M3—M4 | Agent 运行时底座、agentbridge 门禁管线、客服 Agent 与 eval、knowledge/customerservice 及页面（M3）（2026-08-21 团队调整：M4 全部由李彬执行） | （准备 M6 账单与缴费） |
-| M4—M5 | approval 审批模块、workorder 状态机与维修 Agent、维修端页面（2026-08-21 团队调整：M4/M5 全部由李彬执行） | billing 及收费页面（M6） |
+| M4—M5 | Agent 运行时底座（M4，李彬） | billing 及收费页面（M6，曾旭辉） |
+| M5—M6 | 报修工单闭环与 L2 审批（M5，曾旭辉，2026-08-26 接手） | billing 及收费页面收尾（M6，曾旭辉） |
 | M5—M6 | （并行）维修链路收尾与回归 | billing 及收费页面（M6，并行推进） |
 | M6—M7 | collection、Worker 与财务追缴 Agent | 催缴与审批页面、黄金场景脚本 |
 | M8 | operations/审计/看板 | Agent 治理页面、失败任务接管界面 |
@@ -806,3 +808,4 @@ M6 与 M3/M4/M5 无依赖关系，是主要并行窗口；M8 的 operations 部�
 - 2026-08-21：团队调整与 M4/M5/M6 ExecPlan 创建（v1.0.4）——§2.5 分工、§4-M4/M5/M6 负责人与 §6.2 并行表同步（李彬统一执行 M4/M5；曾旭辉执行 M6，P005 决策 1/P006 决策 1/P007 决策 1）；三份 ExecPlan 创建（P005-M6 账单与缴费、P006-M4 Agent 运行时底座与客服 Agent、P007-M5 报修工单闭环与 L2 审批，均为 Draft 待批准），Migration 编号全局分配（P006→V12~13、P007→V14~15、P005→V16~17）；`BLK-DEL-003` M4/M5/M6 部分随对应 ExecPlan 批准时关闭。
 - 2026-08-22：P005-M6 经项目负责人确认全部决策与假设并转 Active v1.0.0；Migration V16~V17、表名、关键字段、状态机、权限与测试门禁完成细化，`BLK-DEL-003` M6 部分关闭。
 - 2026-08-22：M6 实现与自验完成（v1.0.5）——收费标准、批量账单、线下缴费与分配、更正/取消、欠费与收缴率统计、业主字段级授权和四个页面交付；P005 转 Review，待项目负责人复核后归档，验收证据 `evidence/P005-M6-8-evidence.md`。
+- 2026-08-26：M5 负责人从李彬变更为曾旭辉（v1.0.6）——§2.5 分工、§4-M5 负责人与 §6.2 并行表同步（P007 决策 1 更新）；P007 Active v1.0.0，API Contract v1.0.5 Active；`BLK-DEL-003` M5 部分关闭。

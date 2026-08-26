@@ -1,6 +1,6 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
-  status: Review
+  status: Active
   version: 1.0.5
   owner: 李彬
   reviewers:
@@ -5435,3 +5435,14 @@ x-revisions:
     日期: 2026-08-22
     内容: P006-M4-4b 前置（方案 A′）：`MessageResponse` 新增 `kind`、`followUpQuestions`、`sources`
       可选字段（V13_1 Migration，Agent 回复元数据）；人工/业主消息不返回这些字段；Review 待转 Active。
+  - 版本: 1.0.5
+    日期: 2026-08-26
+    内容: P007-M5 契约升级：新增 query-work-order-context（L1 只读）、classify-work-order（L1 写幂等）、
+      confirmWorkOrderReopen（物业确认重开）、维修附件上传端点；Schema 补全（attachments/assignmentHistory/
+      timeline/reopenRequested/closedWithoutOwnerConfirmation）；创建请求移除 attachmentIds（先创建后上传）；
+      assignWorkOrder/setExpectedCompletion/requestCancelWorkOrder/submitOwnerFeedback 补 If-Match；
+      createWorkOrder/createOwnerWorkOrder 补 Idempotency-Key；Agent 请求 targetVersion 改为 required；
+      AssignmentRequest 增加 previousRequestId；RepairWorkOrderResponse 增加 timeline；
+      TimeoutSettingsResponse 重构（effective*+source+version 替代 overrides）；WorkItemType 增加
+      WORK_ORDER_TIMEOUT；审批端点 ROLE-002 可读取 scope=mine；WORK_ORDER_ASSIGNMENT 仅 ROLE-001 批准；
+      submitOwnerFeedback 语义改为 reopenRequested 流程（不直接改变主状态）；转为 Active。

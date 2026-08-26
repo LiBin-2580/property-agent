@@ -1,13 +1,13 @@
 ---
 title: 物业 Agent V1 AI Agent 规格
 status: Active
-version: 1.1.0
+version: 1.2.0
 owner: 李彬
 reviewers:
   - 曾旭辉
   - opencode（受李彬委托代曾旭辉执行独立 Review）
   - ZCode（受李彬委托执行 v1.1.0 Review）
-last_updated: 2026-08-22
+last_updated: 2026-08-26
 last_reviewed: 2026-08-22
 source_of_truth_for:
   - Agent 目标、业务职责与禁止事项
@@ -433,7 +433,7 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 
 - 模型版本：`mimo-v2.5` 固定；升级必须执行第 12 节全量 eval + 黄金场景回归，并更新本文档模型版本记录。
 - Prompt 版本：每个 Subgraph 与顶层 Orchestrator 各一个模板版本（如 `cs-v1`、`wo-v1`、`col-v1`、`orch-v1`）；每次 Run 审计记录实际使用的 Prompt 版本。
-- 工具 Schema 版本：以 API Contract 版本为准（当前 `06-api-contract.yaml` v1.0.0 语义版本）；工具参数变更必须先改契约。
+- 工具 Schema 版本：以 API Contract 版本为准（当前 `06-api-contract.yaml` v1.0.5 语义版本）；工具参数变更必须先改契约。
 - 升级回归要求：模型升级、Prompt 修改、工具 Schema 修改三者任一发生时，执行（a）全量固定 eval；（b）黄金场景端到端；（c）跨 Tenant 越权负向用例。
 
 ## 15. 安全与审计
@@ -503,3 +503,4 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 - 2026-08-07：项目负责人确认 `BLK-AGT-002`（服务间认证 HMAC 方案，形成 ADR-013）、`BLK-AGT-003`（催缴函草稿承载方案）、`BLK-AGT-004`（效果指标与成本时延基线）、`BLK-AGT-005`（send-reminder 双入口语义）；同步冻结到 API Contract v0.2.0；本文档升级为 Review v0.2.0，等待独立 Review 后转 Active。
 - 2026-08-07：opencode 受李彬委托代曾旭辉完成独立 Review，逐项校准 PRD、Domain Model、System Design、ADR-002/003/013 及 API Contract，未发现新增 Blocking；关闭 `BLK-AGT-001`，本文档转为 Active v1.0.0。
 - 2026-08-22：P006-M4-4b Blocking 收口（ADR-014）：§6.4 处理流程细化（M4 报修/缴费转人工、M5/M7 接入 Subgraph 前置条件）；新增多意图原子处理规则（任一意图不安全则整条消息转人工）；§6.5 输出 Schema 增强（actionPlan 枚举）；§5.4 失败与降级补充 processingState 映射；与 API Contract v1.0.3 交叉校准通过；升级 v1.1.0 并转为 Active。
+- 2026-08-26：M5 工具与路由更新（v1.2.0）：§11 工具表新增 query-work-order-context（L1 只读）和 classify-work-order（L1 写幂等）；§7.5 分类与派单分离（先 classify 再 assign，EMERGENCY 必须 L2，L3 禁止 auto-assign/request-approval）；§9.1 WORK_ORDER 路由接入维修 Subgraph（完整顺序：query-work-order-context→模型→classify→三分支）；API Contract 版本引用更新为 v1.0.5。

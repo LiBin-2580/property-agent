@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.0.5
+version: 1.0.6
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-08-22
+last_updated: 2026-08-26
 last_reviewed: 2026-08-07
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
@@ -234,3 +234,4 @@ related_documents:
 - 2026-08-07：Delivery Plan 独立 Review 发现两处 eval 责任错配（bump v1.0.1）：`FR-WO-006` 行与 `US-004` 行的 `TEST-AGENT-004` 更正/移除，L3 报修判定责任统一为 `TEST-AGENT-003`，与 Quality Spec §19 `AC-032` 同步修正。
 - 2026-08-18：`FR-ADM-006` 行 `PAGE/FLOW` 列补 `PAGE-ADM-005`（业主账号管理，P003-M2-5a）；§2 覆盖统计页面 23→24（v1.0.2）。
 - 2026-08-19：`FR-ADM-006` 行 `BR` 列补 `INV-015`（一个联系人最多一个业主账号，含停用；决策 8 彻底强制，P003-M2-5 第 6 步，v1.0.3）。
+- 2026-08-26：`FR-WO-009` 行 `API` 列补 `confirmWorkOrderReopen`（M5 重开流程变更，v1.0.6）。
