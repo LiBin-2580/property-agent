@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环已完成并通过验收；M6 账单与缴费实现与自验完成，等待项目负责人 Review。M4 Agent 运行时底座已完成 Run 登记与 Dispatcher，下一步继续 Tool API 与 L1/L2/L3 门禁；M5 报修与审批计划待确认，M7 智能追缴在 M5/M6 基础上接续。稳定产品与工程文档保持 Active，追踪矩阵相关行保持 Ready。
+M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环已完成并通过验收；M4 Agent 运行时底座与客服 Agent 已完成（PR #31 合入 2026-08-23）；M6 账单与缴费已完成（PR #30 合入 2026-08-24）。M5 报修与审批（P007）Active v1.0.0，负责人曾旭辉，M5-0 契约升级已完成，正在实施；M7 智能追缴在 M5 完成后接续。稳定产品与工程文档保持 Active，追踪矩阵相关行保持 Ready。
 
 ## 当前负责人
 
@@ -108,15 +108,14 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 
 ## 下一步
 
-1. P006-M4-6 已完成，**M4 里程碑完成**。进入 M5/M6 并行窗口。
-2. API Contract v1.0.4 独立 Review 后转 Active（含 processingState 增量）。
-3. M5/M6 并行：李彬负责 M5（P007），曾旭辉负责 M6（P005）；P005/P007 待确认。
-4. 测试基线：Java 211 测试、前端 45 测试、TEST-CON-001/002/003/004/005、Python 37 测试 + eval 39 用例 mock 全绿 + eval live 结果记录、Modulith 13 业务模块。
-5. Python 新增依赖：langgraph-checkpoint-postgres 3.1.2、psycopg[binary] 3.3.4（决策 2 批准）。
+1. **M5 实施中**：P007 Active v1.0.0，负责人曾旭辉，M5-0 契约升级已完成（v1.0.5），正在实施 M5-1~M5-8。
+2. M6（P005）已完成，等待项目负责人复审。
+3. API Contract v1.0.5 已升级（M5-0），含新增端点和字段补全。
+4. 测试基线：Java 211 测试、前端 45 测试、TEST-CON-001/002/003/004/005、Python 37 测试 + eval 39 用例 mock 全绿 + eval live 结果记录、Modulith 16 模块。
 
 ## 当前阻塞
 
-- `BLK-DEL-003`（实现门禁）：M2 部分已关闭（2026-08-19），M3 部分已关闭（2026-08-20），M4 部分已关闭（2026-08-23），M6 部分已关闭（2026-08-22）；无未关闭阻塞。
+- `BLK-DEL-003`（实现门禁）：M2 部分已关闭（2026-08-19），M3 部分已关闭（2026-08-20），M4 部分已关闭（2026-08-23），M5 部分已关闭（2026-08-26，P007 Active，Migration V18~V19 确定），M6 部分已关闭（2026-08-22）；无未关闭阻塞。
 - `BLK-SYS-007`（真实 MiMo 联调）：**部分关闭（2026-08-23）**——网关连通成功 + 编造率 0 + 错误路径验证通过；P/R 未达标如实记录（精确率 0.692/召回率 0.667 < 0.90），不降阈值。图片多模态验证留 M9。
 - 无可靠来源的行业数字已排除出项目事实；效率和收益数字仅作为试点假设，不进入 V1 硬性验收。
 
@@ -128,7 +127,7 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 - `docs/plans/completed/P004-m3-knowledge-and-customer-service.md`（已完成并归档，2026-08-21；M3 知识库与客服对话人工闭环交付，验收通过）
 - `docs/plans/active/P005-m6-billing-and-payments.md`（Review v1.1.0，2026-08-24 更新；M6 实现、Review 修复与遗漏收口完成，等待项目负责人复审）
 - `docs/plans/active/P006-m4-agent-runtime-and-customer-service-agent.md`（Active v1.0.0，2026-08-21；M4 Agent 运行时底座与客服 Agent，负责人李彬，三决策已确认，P006-M4-1a/1b/2/3/4a/4b/5/6 已完成，M4 里程碑完成）
-- `docs/plans/active/P007-m5-workorder-and-approval.md`（Draft，2026-08-21 创建；M5 报修工单闭环与 L2 审批，负责人李彬）
+- `docs/plans/active/P007-m5-workorder-and-approval.md`（Active v1.0.0，2026-08-26；M5 报修工单闭环与 L2 审批，负责人曾旭辉，M5-0 契约升级已完成）
 
 ## 当前验证状态
 

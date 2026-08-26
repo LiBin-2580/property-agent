@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { AcceptWorkOrderData, AcceptWorkOrderErrors, AcceptWorkOrderResponses, AddRepairProgressData, AddRepairProgressResponses, AgentAutoAssignData, AgentAutoAssignResponses, AgentCreateWorkItemData, AgentCreateWorkItemResponses, AgentCreateWorkOrderData, AgentCreateWorkOrderErrors, AgentCreateWorkOrderResponses, AgentKnowledgeSearchData, AgentKnowledgeSearchResponses, AgentPauseDisputeData, AgentPauseDisputeResponses, AgentQueryContextData, AgentQueryContextErrors, AgentQueryContextResponses, AgentRecordPromiseData, AgentRecordPromiseResponses, AgentReplyMessageData, AgentReplyMessageErrors, AgentReplyMessageResponses, AgentRequestApprovalData, AgentRequestApprovalResponses, AgentSendReminderData, AgentSendReminderResponses, AgentSuggestRecoveryData, AgentSuggestRecoveryResponses, ApproveApprovalRequestData, ApproveApprovalRequestErrors, ApproveApprovalRequestResponses, AssignWorkOrderData, AssignWorkOrderErrors, AssignWorkOrderResponses, CancelBillData, CancelBillErrors, CancelBillResponses, CancelWorkOrderData, CancelWorkOrderErrors, CancelWorkOrderResponses, ChangeOwnPasswordData, ChangeOwnPasswordErrors, ChangeOwnPasswordResponses, CompleteWorkOrderData, CompleteWorkOrderErrors, CompleteWorkOrderResponses, ConfirmImportData, ConfirmImportErrors, ConfirmImportResponses, CreateBindingData, CreateBindingErrors, CreateBindingResponses, CreateBuildingData, CreateBuildingErrors, CreateBuildingResponses, CreateChargeStandardData, CreateChargeStandardErrors, CreateChargeStandardResponses, CreateInternalAccountData, CreateInternalAccountErrors, CreateInternalAccountResponses, CreateKnowledgeArticleData, CreateKnowledgeArticleResponses, CreateOwnerAccountData, CreateOwnerAccountErrors, CreateOwnerAccountResponses, CreateOwnerContactData, CreateOwnerContactErrors, CreateOwnerContactResponses, CreateOwnerConversationData, CreateOwnerConversationResponses, CreateOwnerMessageData, CreateOwnerMessageResponses, CreateOwnerWorkOrderData, CreateOwnerWorkOrderResponses, CreatePaymentAdjustmentData, CreatePaymentAdjustmentResponses, CreateStaffMessageData, CreateStaffMessageResponses, CreateUnitData, CreateUnitErrors, CreateUnitResponses, CreateWorkOrderData, CreateWorkOrderErrors, CreateWorkOrderResponses, DisableChargeStandardData, DisableChargeStandardErrors, DisableChargeStandardResponses, DisableInternalAccountData, DisableInternalAccountErrors, DisableInternalAccountResponses, DisableKnowledgeArticleData, DisableKnowledgeArticleResponses, DisableOwnerAccountData, DisableOwnerAccountResponses, DownloadFileData, DownloadFileErrors, DownloadFileResponses, DownloadImportErrorReportData, DownloadImportErrorReportResponses, DownloadImportTemplateData, DownloadImportTemplateResponses, EnableInternalAccountData, EnableInternalAccountErrors, EnableInternalAccountResponses, EnableOwnerAccountData, EnableOwnerAccountResponses, GenerateBillsData, GenerateBillsErrors, GenerateBillsResponses, GetAgentRunData, GetAgentRunErrors, GetAgentRunResponses, GetApprovalRequestData, GetApprovalRequestErrors, GetApprovalRequestResponses, GetAuditEventData, GetAuditEventResponses, GetBillData, GetBillErrors, GetBillResponses, GetCollectionRateStatsData, GetCollectionRateStatsResponses, GetCollectionTaskData, GetCollectionTaskResponses, GetCommunityData, GetCommunityErrors, GetCommunityResponses, GetConversationData, GetConversationErrors, GetConversationResponses, GetCustomerServiceBillSummaryData, GetCustomerServiceBillSummaryErrors, GetCustomerServiceBillSummaryResponses, GetDashboardSummaryData, GetDashboardSummaryResponses, GetImportBatchData, GetImportBatchErrors, GetImportBatchResponses, GetInternalAccountData, GetInternalAccountErrors, GetInternalAccountResponses, GetKnowledgeArticleData, GetKnowledgeArticleResponses, GetOwnerAccountData, GetOwnerAccountResponses, GetOwnerBillData, GetOwnerBillErrors, GetOwnerBillResponses, GetOwnerConversationData, GetOwnerConversationErrors, GetOwnerConversationResponses, GetOwnerWorkOrderData, GetOwnerWorkOrderErrors, GetOwnerWorkOrderResponses, GetPaymentData, GetPaymentErrors, GetPaymentResponses, GetRepairWorkOrderData, GetRepairWorkOrderErrors, GetRepairWorkOrderResponses, GetServiceDisputeData, GetServiceDisputeResponses, GetTaskData, GetTaskErrors, GetTaskResponses, GetWorkOrderData, GetWorkOrderErrors, GetWorkOrderResponses, GetWorkOrderTimeoutSettingsData, GetWorkOrderTimeoutSettingsResponses, InspectWorkOrderData, InspectWorkOrderErrors, InspectWorkOrderResponses, InternalLoginData, InternalLoginErrors, InternalLoginResponses, InternalLogoutData, InternalLogoutErrors, InternalLogoutResponses, InternalMeData, InternalMeErrors, InternalMeResponses, ListAgentControlsData, ListAgentControlsResponses, ListAgentRunsData, ListAgentRunsResponses, ListApprovalRequestsData, ListApprovalRequestsResponses, ListArrearsData, ListArrearsResponses, ListAuditEventsData, ListAuditEventsResponses, ListBillsData, ListBillsResponses, ListBuildingsData, ListBuildingsErrors, ListBuildingsResponses, ListChargeStandardsData, ListChargeStandardsResponses, ListCollectionTasksData, ListCollectionTasksResponses, ListConversationsData, ListConversationsResponses, ListFailedTasksData, ListFailedTasksResponses, ListImportErrorsData, ListImportErrorsResponses, ListInternalAccountsData, ListInternalAccountsErrors, ListInternalAccountsResponses, ListKnowledgeArticlesData, ListKnowledgeArticlesResponses, ListMyRepairWorkOrdersData, ListMyRepairWorkOrdersResponses, ListMyWorkItemsData, ListMyWorkItemsResponses, ListOwnerAccountsData, ListOwnerAccountsResponses, ListOwnerBillsData, ListOwnerBillsResponses, ListOwnerContactsData, ListOwnerContactsResponses, ListOwnerConversationsData, ListOwnerConversationsResponses, ListOwnerPaymentPromisesData, ListOwnerPaymentPromisesResponses, ListOwnerWorkOrdersData, ListOwnerWorkOrdersResponses, ListPaymentPromisesData, ListPaymentPromisesResponses, ListRemindersData, ListRemindersResponses, ListServiceDisputesData, ListServiceDisputesResponses, ListUnitBindingsData, ListUnitBindingsResponses, ListUnitsData, ListUnitsErrors, ListUnitsResponses, ListWorkOrdersData, ListWorkOrdersResponses, OwnerLoginData, OwnerLoginErrors, OwnerLoginResponses, OwnerLogoutData, OwnerLogoutErrors, OwnerLogoutResponses, OwnerMeData, OwnerMeErrors, OwnerMeResponses, PauseAgentControlData, PauseAgentControlResponses, PreviewBillsData, PreviewBillsErrors, PreviewBillsResponses, PublishKnowledgeArticleData, PublishKnowledgeArticleErrors, PublishKnowledgeArticleResponses, RegisterPaymentData, RegisterPaymentErrors, RegisterPaymentResponses, RejectApprovalRequestData, RejectApprovalRequestResponses, RejectAssignmentData, RejectAssignmentErrors, RejectAssignmentResponses, RejectWorkOrderData, RejectWorkOrderErrors, RejectWorkOrderResponses, ReleaseConversationData, ReleaseConversationResponses, RequestCancelWorkOrderData, RequestCancelWorkOrderResponses, RequestCollectionRecoveryData, RequestCollectionRecoveryErrors, RequestCollectionRecoveryResponses, ResetInternalPasswordData, ResetInternalPasswordErrors, ResetInternalPasswordResponses, ResetOwnerPasswordData, ResetOwnerPasswordErrors, ResetOwnerPasswordResponses, ResumeAgentControlData, ResumeAgentControlResponses, ResumeAgentRunData, ResumeAgentRunErrors, ResumeAgentRunResponses, RetryFailedTaskData, RetryFailedTaskErrors, RetryFailedTaskResponses, ReturnApprovalRequestData, ReturnApprovalRequestResponses, RevalidateImportData, RevalidateImportErrors, RevalidateImportResponses, SetExpectedCompletionData, SetExpectedCompletionResponses, SkipReminderData, SkipReminderResponses, SubmitAgentRunData, SubmitAgentRunErrors, SubmitAgentRunResponses, SubmitOwnerFeedbackData, SubmitOwnerFeedbackResponses, TakeoverConversationData, TakeoverConversationErrors, TakeoverConversationResponses, TakeoverFailedTaskData, TakeoverFailedTaskResponses, TerminateBindingData, TerminateBindingResponses, UpdateBindingData, UpdateBindingResponses, UpdateBuildingData, UpdateBuildingResponses, UpdateChargeStandardData, UpdateChargeStandardErrors, UpdateChargeStandardResponses, UpdateCommunityData, UpdateCommunityResponses, UpdateInternalAccountData, UpdateInternalAccountErrors, UpdateInternalAccountResponses, UpdateKnowledgeArticleData, UpdateKnowledgeArticleResponses, UpdateOwnerAccountData, UpdateOwnerAccountResponses, UpdateOwnerContactData, UpdateOwnerContactResponses, UpdateUnitData, UpdateUnitResponses, UpdateWorkOrderTimeoutSettingsData, UpdateWorkOrderTimeoutSettingsResponses, UploadImportData, UploadImportErrors, UploadImportResponses, UploadOwnerWorkOrderAttachmentsData, UploadOwnerWorkOrderAttachmentsErrors, UploadOwnerWorkOrderAttachmentsResponses, UploadWorkOrderAttachmentsData, UploadWorkOrderAttachmentsErrors, UploadWorkOrderAttachmentsResponses, WithdrawApprovalRequestData, WithdrawApprovalRequestErrors, WithdrawApprovalRequestResponses } from './types.gen';
+import type { AcceptWorkOrderData, AcceptWorkOrderErrors, AcceptWorkOrderResponses, AddRepairProgressData, AddRepairProgressResponses, AgentAutoAssignData, AgentAutoAssignResponses, AgentClassifyWorkOrderData, AgentClassifyWorkOrderErrors, AgentClassifyWorkOrderResponses, AgentCreateWorkItemData, AgentCreateWorkItemResponses, AgentCreateWorkOrderData, AgentCreateWorkOrderErrors, AgentCreateWorkOrderResponses, AgentKnowledgeSearchData, AgentKnowledgeSearchResponses, AgentPauseDisputeData, AgentPauseDisputeResponses, AgentQueryContextData, AgentQueryContextErrors, AgentQueryContextResponses, AgentQueryWorkOrderContextData, AgentQueryWorkOrderContextResponses, AgentRecordPromiseData, AgentRecordPromiseResponses, AgentReplyMessageData, AgentReplyMessageErrors, AgentReplyMessageResponses, AgentRequestApprovalData, AgentRequestApprovalResponses, AgentSendReminderData, AgentSendReminderResponses, AgentSuggestRecoveryData, AgentSuggestRecoveryResponses, ApproveApprovalRequestData, ApproveApprovalRequestErrors, ApproveApprovalRequestResponses, AssignWorkOrderData, AssignWorkOrderErrors, AssignWorkOrderResponses, CancelBillData, CancelBillErrors, CancelBillResponses, CancelWorkOrderData, CancelWorkOrderErrors, CancelWorkOrderResponses, ChangeOwnPasswordData, ChangeOwnPasswordErrors, ChangeOwnPasswordResponses, CompleteWorkOrderData, CompleteWorkOrderErrors, CompleteWorkOrderResponses, ConfirmImportData, ConfirmImportErrors, ConfirmImportResponses, ConfirmWorkOrderReopenData, ConfirmWorkOrderReopenErrors, ConfirmWorkOrderReopenResponses, CreateBindingData, CreateBindingErrors, CreateBindingResponses, CreateBuildingData, CreateBuildingErrors, CreateBuildingResponses, CreateChargeStandardData, CreateChargeStandardErrors, CreateChargeStandardResponses, CreateInternalAccountData, CreateInternalAccountErrors, CreateInternalAccountResponses, CreateKnowledgeArticleData, CreateKnowledgeArticleResponses, CreateOwnerAccountData, CreateOwnerAccountErrors, CreateOwnerAccountResponses, CreateOwnerContactData, CreateOwnerContactErrors, CreateOwnerContactResponses, CreateOwnerConversationData, CreateOwnerConversationResponses, CreateOwnerMessageData, CreateOwnerMessageResponses, CreateOwnerWorkOrderData, CreateOwnerWorkOrderResponses, CreatePaymentAdjustmentData, CreatePaymentAdjustmentResponses, CreateStaffMessageData, CreateStaffMessageResponses, CreateUnitData, CreateUnitErrors, CreateUnitResponses, CreateWorkOrderData, CreateWorkOrderErrors, CreateWorkOrderResponses, DisableChargeStandardData, DisableChargeStandardErrors, DisableChargeStandardResponses, DisableInternalAccountData, DisableInternalAccountErrors, DisableInternalAccountResponses, DisableKnowledgeArticleData, DisableKnowledgeArticleResponses, DisableOwnerAccountData, DisableOwnerAccountResponses, DownloadFileData, DownloadFileErrors, DownloadFileResponses, DownloadImportErrorReportData, DownloadImportErrorReportResponses, DownloadImportTemplateData, DownloadImportTemplateResponses, EnableInternalAccountData, EnableInternalAccountErrors, EnableInternalAccountResponses, EnableOwnerAccountData, EnableOwnerAccountResponses, GenerateBillsData, GenerateBillsErrors, GenerateBillsResponses, GetAgentRunData, GetAgentRunErrors, GetAgentRunResponses, GetApprovalRequestData, GetApprovalRequestErrors, GetApprovalRequestResponses, GetAuditEventData, GetAuditEventResponses, GetBillData, GetBillErrors, GetBillResponses, GetCollectionRateStatsData, GetCollectionRateStatsResponses, GetCollectionTaskData, GetCollectionTaskResponses, GetCommunityData, GetCommunityErrors, GetCommunityResponses, GetConversationData, GetConversationErrors, GetConversationResponses, GetCustomerServiceBillSummaryData, GetCustomerServiceBillSummaryErrors, GetCustomerServiceBillSummaryResponses, GetDashboardSummaryData, GetDashboardSummaryResponses, GetImportBatchData, GetImportBatchErrors, GetImportBatchResponses, GetInternalAccountData, GetInternalAccountErrors, GetInternalAccountResponses, GetKnowledgeArticleData, GetKnowledgeArticleResponses, GetOwnerAccountData, GetOwnerAccountResponses, GetOwnerBillData, GetOwnerBillErrors, GetOwnerBillResponses, GetOwnerConversationData, GetOwnerConversationErrors, GetOwnerConversationResponses, GetOwnerWorkOrderData, GetOwnerWorkOrderErrors, GetOwnerWorkOrderResponses, GetPaymentData, GetPaymentErrors, GetPaymentResponses, GetRepairWorkOrderData, GetRepairWorkOrderErrors, GetRepairWorkOrderResponses, GetServiceDisputeData, GetServiceDisputeResponses, GetTaskData, GetTaskErrors, GetTaskResponses, GetWorkOrderData, GetWorkOrderErrors, GetWorkOrderResponses, GetWorkOrderTimeoutSettingsData, GetWorkOrderTimeoutSettingsResponses, InspectWorkOrderData, InspectWorkOrderErrors, InspectWorkOrderResponses, InternalLoginData, InternalLoginErrors, InternalLoginResponses, InternalLogoutData, InternalLogoutErrors, InternalLogoutResponses, InternalMeData, InternalMeErrors, InternalMeResponses, ListAgentControlsData, ListAgentControlsResponses, ListAgentRunsData, ListAgentRunsResponses, ListApprovalRequestsData, ListApprovalRequestsResponses, ListArrearsData, ListArrearsResponses, ListAuditEventsData, ListAuditEventsResponses, ListBillsData, ListBillsResponses, ListBuildingsData, ListBuildingsErrors, ListBuildingsResponses, ListChargeStandardsData, ListChargeStandardsResponses, ListCollectionTasksData, ListCollectionTasksResponses, ListConversationsData, ListConversationsResponses, ListFailedTasksData, ListFailedTasksResponses, ListImportErrorsData, ListImportErrorsResponses, ListInternalAccountsData, ListInternalAccountsErrors, ListInternalAccountsResponses, ListKnowledgeArticlesData, ListKnowledgeArticlesResponses, ListMyRepairWorkOrdersData, ListMyRepairWorkOrdersResponses, ListMyWorkItemsData, ListMyWorkItemsResponses, ListOwnerAccountsData, ListOwnerAccountsResponses, ListOwnerBillsData, ListOwnerBillsResponses, ListOwnerContactsData, ListOwnerContactsResponses, ListOwnerConversationsData, ListOwnerConversationsResponses, ListOwnerPaymentPromisesData, ListOwnerPaymentPromisesResponses, ListOwnerWorkOrdersData, ListOwnerWorkOrdersResponses, ListPaymentPromisesData, ListPaymentPromisesResponses, ListRemindersData, ListRemindersResponses, ListServiceDisputesData, ListServiceDisputesResponses, ListUnitBindingsData, ListUnitBindingsResponses, ListUnitsData, ListUnitsErrors, ListUnitsResponses, ListWorkOrdersData, ListWorkOrdersResponses, OwnerLoginData, OwnerLoginErrors, OwnerLoginResponses, OwnerLogoutData, OwnerLogoutErrors, OwnerLogoutResponses, OwnerMeData, OwnerMeErrors, OwnerMeResponses, PauseAgentControlData, PauseAgentControlResponses, PreviewBillsData, PreviewBillsErrors, PreviewBillsResponses, PublishKnowledgeArticleData, PublishKnowledgeArticleErrors, PublishKnowledgeArticleResponses, RegisterPaymentData, RegisterPaymentErrors, RegisterPaymentResponses, RejectApprovalRequestData, RejectApprovalRequestResponses, RejectAssignmentData, RejectAssignmentErrors, RejectAssignmentResponses, RejectWorkOrderData, RejectWorkOrderErrors, RejectWorkOrderResponses, ReleaseConversationData, ReleaseConversationResponses, RequestCancelWorkOrderData, RequestCancelWorkOrderResponses, RequestCollectionRecoveryData, RequestCollectionRecoveryErrors, RequestCollectionRecoveryResponses, RequestOwnerReopenData, RequestOwnerReopenResponses, ResetInternalPasswordData, ResetInternalPasswordErrors, ResetInternalPasswordResponses, ResetOwnerPasswordData, ResetOwnerPasswordErrors, ResetOwnerPasswordResponses, ResumeAgentControlData, ResumeAgentControlResponses, ResumeAgentRunData, ResumeAgentRunErrors, ResumeAgentRunResponses, RetryFailedTaskData, RetryFailedTaskErrors, RetryFailedTaskResponses, ReturnApprovalRequestData, ReturnApprovalRequestResponses, RevalidateImportData, RevalidateImportErrors, RevalidateImportResponses, SetExpectedCompletionData, SetExpectedCompletionResponses, SkipReminderData, SkipReminderResponses, SubmitAgentRunData, SubmitAgentRunErrors, SubmitAgentRunResponses, SubmitOwnerFeedbackData, SubmitOwnerFeedbackResponses, TakeoverConversationData, TakeoverConversationErrors, TakeoverConversationResponses, TakeoverFailedTaskData, TakeoverFailedTaskResponses, TerminateBindingData, TerminateBindingResponses, UpdateBindingData, UpdateBindingResponses, UpdateBuildingData, UpdateBuildingResponses, UpdateChargeStandardData, UpdateChargeStandardErrors, UpdateChargeStandardResponses, UpdateCommunityData, UpdateCommunityResponses, UpdateInternalAccountData, UpdateInternalAccountErrors, UpdateInternalAccountResponses, UpdateKnowledgeArticleData, UpdateKnowledgeArticleResponses, UpdateOwnerAccountData, UpdateOwnerAccountResponses, UpdateOwnerContactData, UpdateOwnerContactResponses, UpdateUnitData, UpdateUnitResponses, UpdateWorkOrderTimeoutSettingsData, UpdateWorkOrderTimeoutSettingsResponses, UploadImportData, UploadImportErrors, UploadImportResponses, UploadOwnerWorkOrderAttachmentsData, UploadOwnerWorkOrderAttachmentsErrors, UploadOwnerWorkOrderAttachmentsResponses, UploadRepairWorkOrderAttachmentsData, UploadRepairWorkOrderAttachmentsErrors, UploadRepairWorkOrderAttachmentsResponses, UploadWorkOrderAttachmentsData, UploadWorkOrderAttachmentsErrors, UploadWorkOrderAttachmentsResponses, WithdrawApprovalRequestData, WithdrawApprovalRequestErrors, WithdrawApprovalRequestResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -1137,9 +1137,9 @@ export const getWorkOrderTimeoutSettings = <ThrowOnError extends boolean = false
 });
 
 /**
- * 更新超时阈值
+ * 更新单工单超时阈值覆盖
  *
- * 经理配置默认值或单工单调整（FR-WO-011、AC-033）；调整写审计。
+ * 经理对单个工单设置超时阈值覆盖（FR-WO-011、AC-033）；未配置时使用租户默认值（30分钟/24小时）； 调整写审计并按新阈值执行。
  */
 export const updateWorkOrderTimeoutSettings = <ThrowOnError extends boolean = false>(options: Options<UpdateWorkOrderTimeoutSettingsData, ThrowOnError>): RequestResult<UpdateWorkOrderTimeoutSettingsResponses, unknown, ThrowOnError> => (options.client ?? client).put<UpdateWorkOrderTimeoutSettingsResponses, unknown, ThrowOnError>({
     security: [{
@@ -1258,6 +1258,26 @@ export const completeWorkOrder = <ThrowOnError extends boolean = false>(options:
 });
 
 /**
+ * 维修人员上传附件
+ *
+ * 维修人员上传处理过程或完工附件，图片 JPEG/PNG/WebP，单文件 ≤10 MiB、单次 ≤9 张。 仅分配给本人的工单可上传。
+ */
+export const uploadRepairWorkOrderAttachments = <ThrowOnError extends boolean = false>(options: Options<UploadRepairWorkOrderAttachmentsData, ThrowOnError>): RequestResult<UploadRepairWorkOrderAttachmentsResponses, UploadRepairWorkOrderAttachmentsErrors, ThrowOnError> => (options.client ?? client).post<UploadRepairWorkOrderAttachmentsResponses, UploadRepairWorkOrderAttachmentsErrors, ThrowOnError>({
+    ...formDataBodySerializer,
+    security: [{
+            in: 'cookie',
+            name: 'SESSION',
+            type: 'apiKey'
+        }],
+    url: '/repair/work-orders/{workOrderId}/attachments',
+    ...options,
+    headers: {
+        'Content-Type': null,
+        ...options.headers
+    }
+});
+
+/**
  * 我的报修列表（业主端）
  *
  * 仅本人绑定房屋范围内的报修（AC-005）。
@@ -1326,9 +1346,47 @@ export const requestCancelWorkOrder = <ThrowOnError extends boolean = false>(opt
 });
 
 /**
+ * 业主申请重开工单
+ *
+ * 业主反馈未解决时只登记 reopenRequested 并创建人工提醒，不直接改变主状态；ROLE-001/002 确认后才 CLOSED/PENDING_INSPECTION → IN_PROGRESS。业主不能直接改变主状态。
+ */
+export const requestOwnerReopen = <ThrowOnError extends boolean = false>(options: Options<RequestOwnerReopenData, ThrowOnError>): RequestResult<RequestOwnerReopenResponses, unknown, ThrowOnError> => (options.client ?? client).post<RequestOwnerReopenResponses, unknown, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'SESSION',
+            type: 'apiKey'
+        }],
+    url: '/owner/work-orders/{workOrderId}/reopen-request',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * 物业确认重开工单
+ *
+ * ROLE-001/002 确认业主重开申请后，工单从 CLOSED/PENDING_INSPECTION 进入 IN_PROGRESS。 确认前工单状态不变。
+ */
+export const confirmWorkOrderReopen = <ThrowOnError extends boolean = false>(options: Options<ConfirmWorkOrderReopenData, ThrowOnError>): RequestResult<ConfirmWorkOrderReopenResponses, ConfirmWorkOrderReopenErrors, ThrowOnError> => (options.client ?? client).post<ConfirmWorkOrderReopenResponses, ConfirmWorkOrderReopenErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'SESSION',
+            type: 'apiKey'
+        }],
+    url: '/owner/work-orders/{workOrderId}/confirm-reopen',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * 提交验收反馈
  *
- * 满意/未解决/补充说明（FR-WO-009）；选择未解决时工单重新打开并通知物业（BR-012、AC-012）。
+ * 满意/未解决/补充说明（FR-WO-009）；选择未解决时记录反馈（BR-012、AC-012），不直接改变主状态。
  */
 export const submitOwnerFeedback = <ThrowOnError extends boolean = false>(options: Options<SubmitOwnerFeedbackData, ThrowOnError>): RequestResult<SubmitOwnerFeedbackResponses, unknown, ThrowOnError> => (options.client ?? client).post<SubmitOwnerFeedbackResponses, unknown, ThrowOnError>({
     security: [{
@@ -1791,7 +1849,7 @@ export const requestCollectionRecovery = <ThrowOnError extends boolean = false>(
 /**
  * L2 审批列表
  *
- * 待审批与历史（PAGE-AGT-001）；财务领域动作仅 ROLE-003 可审批，其他动作 ROLE-001 可审批 （FR-AGT-005）。
+ * 待审批与历史（PAGE-AGT-001）；ROLE-002 可读取本人发起的审批（scope=mine）；财务领域 动作仅 ROLE-003 可审批，WORK_ORDER_ASSIGNMENT 仅 ROLE-001 可审批（FR-AGT-005）。
  */
 export const listApprovalRequests = <ThrowOnError extends boolean = false>(options?: Options<ListApprovalRequestsData, ThrowOnError>): RequestResult<ListApprovalRequestsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListApprovalRequestsResponses, unknown, ThrowOnError>({
     security: [{
@@ -2114,6 +2172,36 @@ export const agentKnowledgeSearch = <ThrowOnError extends boolean = false>(optio
 export const agentReplyMessage = <ThrowOnError extends boolean = false>(options: Options<AgentReplyMessageData, ThrowOnError>): RequestResult<AgentReplyMessageResponses, AgentReplyMessageErrors, ThrowOnError> => (options.client ?? client).post<AgentReplyMessageResponses, AgentReplyMessageErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/internal/agent-tools/reply-message',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * 查询工单上下文（维修 Agent 用）
+ *
+ * L1 只读：返回工单、房屋最小信息、有效 ROLE-004 候选、历史拒单人员、当前版本，供维修 Subgraph 分类与推荐决策使用。不含账单字段（AC-004）。
+ */
+export const agentQueryWorkOrderContext = <ThrowOnError extends boolean = false>(options: Options<AgentQueryWorkOrderContextData, ThrowOnError>): RequestResult<AgentQueryWorkOrderContextResponses, unknown, ThrowOnError> => (options.client ?? client).post<AgentQueryWorkOrderContextResponses, unknown, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/internal/agent-tools/query-work-order-context',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * 分类工单（维修 Agent 用）
+ *
+ * L1 写，幂等：只落分类、风险、推荐人与理由、置信度和时间线，不产生派单副作用。 分类与派单必须拆开：先 classify，再按结果决定 auto-assign / request-approval / create-work-item。
+ */
+export const agentClassifyWorkOrder = <ThrowOnError extends boolean = false>(options: Options<AgentClassifyWorkOrderData, ThrowOnError>): RequestResult<AgentClassifyWorkOrderResponses, AgentClassifyWorkOrderErrors, ThrowOnError> => (options.client ?? client).post<AgentClassifyWorkOrderResponses, AgentClassifyWorkOrderErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/internal/agent-tools/classify-work-order',
     ...options,
     headers: {
         'Content-Type': 'application/json',
