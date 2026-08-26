@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 `docs/09-delivery-plan.md` 全部 Active。2026-08-07 完成里程碑 7：创建 `docs/09-delivery-plan.md`（M1—M9 纵向业务增量拆分，含业务目标、前置依赖、范围、负责人、影响文件、API、Migration、交付物、自动检查、人工验收、回归范围与完成定义），项目负责人确认拆分、按业务纵向链路分工与 4 周排期，独立 Review 无 Blocking（修正 7 处一致性级问题并同步 Quality Spec/矩阵两处源头编号）；执行编码就绪评审（稳定文档全部 Active、链接与编号唯一、追踪矩阵 87 行 Ready、页面/状态机/API/Agent 权限一致、无未关闭阻塞级问题），创建首个实现 ExecPlan `P002-m1-engineering-foundation.md`（M1 工程底座，含代码初始化门禁）。当前进入 M1 实施阶段，核心编码以 P002 为入口开始。
+M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环已完成并通过验收；M6 账单与缴费实现与自验完成，等待项目负责人 Review。M4 Agent 运行时底座已完成 Run 登记与 Dispatcher，下一步继续 Tool API 与 L1/L2/L3 门禁；M5 报修与审批计划待确认，M7 智能追缴在 M5/M6 基础上接续。稳定产品与工程文档保持 Active，追踪矩阵相关行保持 Ready。
 
 ## 当前负责人
 
@@ -103,12 +103,8 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 
 ## 进行中
 
-- P006-M4-4a（Model Gateway、tool_client、Checkpoint 与 Runtime 端点）：已完成（2026-08-22），验证通过（Python 25 测试全绿 + ruff + mypy --strict）。
-- P006-M4-4b 前置——Java reply-message 消息落库能力：已完成（2026-08-22），验证通过（Java 130 测试全绿 + Modulith 结构验证）。方案 A′：Message 新增 reply_kind/follow_up_questions/sources 三个可空字段（V13_1），幂等 Mapper 对齐 (tenant_id, key) 表结构，修复 JSON 序列化和统一事务边界。API Contract 升级到 v1.0.4（Review）。
-- P006-M4-4b 前置——Checkpoint metadata 重启恢复：已完成（2026-08-22），验证通过（Python 34 测试全绿 + ruff + mypy --strict）。Run metadata 持久化到 Checkpoint metadata dict，支持进程重启后从 Checkpoint 重建进程内缓存。证据 `evidence/P006-M4-4b-pre-checkpoint-metadata-recovery-evidence.md`。
-- P006-M4-4b（客服 Agent Subgraph 与 Orchestrator 顶层图）：已完成（2026-08-23），验证通过（Python 37 测试全绿 + ruff + mypy --strict）。实现客服 Subgraph（AGENT-001）、Orchestrator 顶层图、Runtime 异步执行接线。证据 `evidence/P006-M4-4b-evidence.md`。
-- P006-M4-5（eval 首批与前端 Agent 状态）：已完成（2026-08-23），验证通过。TEST-AGENT-001 23 例全过（P/R = 1.000/1.000）、TEST-AGENT-002 16 例全过（P/R = 1.000/1.000）、编造率 0.000；前端 typecheck/lint/build 全绿；Java 130 测试全绿；契约增量（ConversationDetailResponse.processingState）+ api-client 重新生成 + check:client 通过；PAGE-AGT-002 骨架 + 路由 + 菜单。发现并修复 4b graph.py async lambda bug。证据 `evidence/P006-M4-5-evidence.md`。任务 spec `tasks/P006-M4-5-eval-and-frontend-agent-state.md`。
-- P006-M4-6（MiMo 真实联调、安全收口与 M4 人工验收传播）：已完成（2026-08-23）。MiMo 真实网关联调一次成功（连通 + eval live 39 用例完成 + 错误密钥 401 验证）；安全收口（SecurityIsolation M4 工具端点跨 Tenant 负向 + MigrationTest V11 基线增量升级 V11→V13_1）；全量回归（Java 132 + 前端 16 + Python 37 + eval mock 39 全绿）；M4 人工验收记录（黄金脚本前 3 步 + AC-006/007/008 + FR 矩阵核对）。eval live P/R = 0.692/0.667 未达标（如实记录，不降阈值），编造率 0.000 达标。证据 `evidence/P006-M4-6-evidence.md`。**M4 里程碑完成。**
+- P005-M6（账单与缴费）：M6-1~M6-8 主链路已实现；2026-08-23 遗漏审计 S1~S4 修复完成；2026-08-24 遗漏修复收口完成（跨 Tenant 安全矩阵17测试、security_event 显式上下文安全日志、业主安全 TEST-SEC-009、前端 billingLogic.ts 提取重构、测试断言与文档修正）；遗漏修复和本地验证完成，等待复审。
+- P006-M4（Agent 运行时底座与客服 Agent）：**M4 里程碑已完成（2026-08-23）**。P006-M4-1a/1b（Agent Run 登记与 Dispatcher）、M4-2（Tool API 与 L1/L2/L3 门禁管线）、M4-3（AgentControl 与暂停/接管门禁收口）、M4-4a（Model Gateway、tool_client、Checkpoint 与 Runtime 端点）、M4-4b（客服 Agent Subgraph 与 Orchestrator 顶层图）、M4-5（eval 首批与前端 Agent 状态）、M4-6（MiMo 真实联调、安全收口与 M4 人工验收传播）全部完成。eval live P/R = 0.692/0.667 未达标（如实记录，不降阈值），编造率 0.000 达标。证据 `evidence/P006-M4-6-evidence.md`。
 
 ## 下一步
 
@@ -120,10 +116,8 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 
 ## 当前阻塞
 
-- `BLK-DEL-003`（实现门禁）：M2 部分已关闭（2026-08-19），M3 部分已关闭（2026-08-20），**M4 部分已关闭（2026-08-23，P006-M4-6 MigrationTest V11→V13_1 增量升级通过）**；M6 部分由对应 ExecPlan 细化时关闭。
+- `BLK-DEL-003`（实现门禁）：M2 部分已关闭（2026-08-19），M3 部分已关闭（2026-08-20），M4 部分已关闭（2026-08-23），M6 部分已关闭（2026-08-22）；无未关闭阻塞。
 - `BLK-SYS-007`（真实 MiMo 联调）：**部分关闭（2026-08-23）**——网关连通成功 + 编造率 0 + 错误路径验证通过；P/R 未达标如实记录（精确率 0.692/召回率 0.667 < 0.90），不降阈值。图片多模态验证留 M9。
-- P006-M4-4b：已完成（2026-08-23），验证通过（Python 37 测试全绿 + ruff + mypy --strict）。客服 Subgraph、Orchestrator 顶层图、Runtime 异步执行接线全部实现。证据 `evidence/P006-M4-4b-evidence.md`。**M4 里程碑核心编码完成。**
-- P006-M4-5：已完成（2026-08-23），验证通过。eval 首批 39 用例全绿（P/R ≥ 0.90/0.90，编造率 0）、前端 processingState 轮询与 Agent 气泡、PAGE-AGT-002 骨架。契约增量（ConversationDetailResponse.processingState）并入 v1.0.4。证据 `evidence/P006-M4-5-evidence.md`。**M4 里程碑 eval 与前端状态完成。**
 - 无可靠来源的行业数字已排除出项目事实；效率和收益数字仅作为试点假设，不进入 V1 硬性验收。
 
 ## 活跃计划
@@ -132,8 +126,8 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 - `docs/plans/completed/P002-m1-engineering-foundation.md`（已完成并归档，2026-08-13；M1 工程底座交付）
 - `docs/plans/completed/P003-m2-identity-and-ledger.md`（已完成并归档，2026-08-19；M2 身份与基础台账交付，验收通过）
 - `docs/plans/completed/P004-m3-knowledge-and-customer-service.md`（已完成并归档，2026-08-21；M3 知识库与客服对话人工闭环交付，验收通过）
-- `docs/plans/active/P005-m6-billing-and-payments.md`（Draft，2026-08-21 创建；M6 账单与缴费，负责人曾旭辉）
-- `docs/plans/active/P006-m4-agent-runtime-and-customer-service-agent.md`（Active v1.0.0，2026-08-21；M4 Agent 运行时底座与客服 Agent，负责人李彬，ADR-014 已登记，P006-M4-1a/1b/2/4a 已完成，4b 处于前置 Blocking）
+- `docs/plans/active/P005-m6-billing-and-payments.md`（Review v1.1.0，2026-08-24 更新；M6 实现、Review 修复与遗漏收口完成，等待项目负责人复审）
+- `docs/plans/active/P006-m4-agent-runtime-and-customer-service-agent.md`（Active v1.0.0，2026-08-21；M4 Agent 运行时底座与客服 Agent，负责人李彬，三决策已确认，P006-M4-1a/1b/2/3/4a/4b/5/6 已完成，M4 里程碑完成）
 - `docs/plans/active/P007-m5-workorder-and-approval.md`（Draft，2026-08-21 创建；M5 报修工单闭环与 L2 审批，负责人李彬）
 
 ## 当前验证状态
@@ -150,7 +144,7 @@ P001 里程碑 3 至里程碑 6 均已完成，`docs/01-project-context.md` 至 
 - Product Design：已关闭三项 Review Blocking，覆盖 24 个页面、8 条核心流程和通用页面状态，与 Domain Model 交叉校准并形成 `Active` v1.0.0。
 - Domain Model：已关闭三项 Review Blocking，覆盖 29 个实体、核心状态机、14 条权限与业务不变量、幂等与审计规则，形成 `Active` v1.0.0。
 - System Design：已通过独立 Review（opencode 受李彬委托代曾旭辉执行）并转为 Active v1.0.1；`BLK-SYS-001` 至 `BLK-SYS-009` 已全部关闭，ADR-003 至 ADR-012 已记录架构决策；v1.0.1（2026-08-12）同步 Python 3.13.12、回填统一验证命令与精确版本锁定。
-- API Contract：`docs/06-api-contract.yaml` Active v1.0.3，覆盖 123 个路径、140 个操作与内部 Agent 工具/Runtime 契约；v1.0.3 补齐 4b Tool 安全语义、AgentReplySource 与可信 Run 上下文约束，Review 通过转 Active（2026-08-22）。
+- API Contract：`docs/06-api-contract.yaml` Active v1.0.4（Review），覆盖 123 个路径、140 个操作与内部 Agent 工具/Runtime 契约；v1.0.3 补齐 4b Tool 安全语义、AgentReplySource 与可信 Run 上下文约束；v1.0.4 补 processingState 增量（M4-5）；Review 通过后转 Active。
 - AI Agent Spec：`docs/07-ai-agent-spec.md` Active v1.1.0，已同步 M4 报修/缴费转人工、多意图原子处理和失败降级口径；Review 通过转 Active（2026-08-22）。
 - Quality Spec：`docs/08-quality-spec.md` Active v1.1.0，DoD、测试层级、门禁、AC/NFR 到 TEST 映射与人工验收已建立，`BLK-QS-001` 至 `BLK-QS-003` 全部关闭；v1.1.0（2026-08-12）冻结浏览器兼容性版本与性能测试工具/数据集基准。
 - Traceability Matrix：`docs/traceability-matrix.md` Active v1.0.1，73 个 FR 双向追踪完整，87 行状态全部为 `Ready`，`BLK-TM-001` 至 `BLK-TM-003` 已全部关闭；v1.0.1 修正两处 eval 责任编号。

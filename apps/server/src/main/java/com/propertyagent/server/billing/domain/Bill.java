@@ -39,6 +39,8 @@ public class Bill {
     /** 涉及具体房屋关联（tenant 维度 FK，M2 风格，RESTRICT 防止删除有账单的房屋）。 */
     private UUID unitId;
 
+    private String no;
+
     /** PROPERTY_FEE/PARKING_FEE（契约 FeeType）。 */
     private String feeType;
 
@@ -54,11 +56,21 @@ public class Bill {
 
     private LocalDate dueDate;
 
+    private String basis;
+
     /** DRAFT_PREVIEW/CONFIRMED_UNPAID/PARTIALLY_PAID/PAID/CANCELLED（契约 BillStatus）。 */
     private String status;
 
     /** 欠费时长，可空（未欠费/未到期无值）。 */
     private Integer arrearsDays;
+
+    private Instant confirmedAt;
+
+    private Instant cancelledAt;
+
+    private String cancelledReason;
+
+    private UUID previewId;
 
     @Version
     private Long version;
@@ -93,6 +105,14 @@ public class Bill {
 
     public UUID getUnitId() {
         return unitId;
+    }
+
+    public String getNo() {
+        return no;
+    }
+
+    public void setNo(String no) {
+        this.no = no;
     }
 
     public void setUnitId(UUID unitId) {
@@ -151,6 +171,14 @@ public class Bill {
         return dueDate;
     }
 
+    public String getBasis() {
+        return basis;
+    }
+
+    public void setBasis(String basis) {
+        this.basis = basis;
+    }
+
     public void setDueDate(LocalDate dueDate) {
         this.dueDate = dueDate;
     }
@@ -165,6 +193,38 @@ public class Bill {
 
     public Integer getArrearsDays() {
         return arrearsDays;
+    }
+
+    public Instant getConfirmedAt() {
+        return confirmedAt;
+    }
+
+    public void setConfirmedAt(Instant confirmedAt) {
+        this.confirmedAt = confirmedAt;
+    }
+
+    public Instant getCancelledAt() {
+        return cancelledAt;
+    }
+
+    public void setCancelledAt(Instant cancelledAt) {
+        this.cancelledAt = cancelledAt;
+    }
+
+    public String getCancelledReason() {
+        return cancelledReason;
+    }
+
+    public void setCancelledReason(String cancelledReason) {
+        this.cancelledReason = cancelledReason;
+    }
+
+    public UUID getPreviewId() {
+        return previewId;
+    }
+
+    public void setPreviewId(UUID previewId) {
+        this.previewId = previewId;
     }
 
     public void setArrearsDays(Integer arrearsDays) {

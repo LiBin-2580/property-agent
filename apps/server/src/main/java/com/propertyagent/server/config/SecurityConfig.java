@@ -135,6 +135,27 @@ public class SecurityConfig {
                         // 客服账单摘要门禁（契约 billing tag x-roles：ROLE-001/002，P004-M3-4）
                         .requestMatchers(HttpMethod.GET, "/api/v1/customer-service/bills/**")
                         .hasAnyAuthority("ROLE-001", "ROLE-002")
+                        // M6 收费与账单：人工财务写，经理/财务只读（BR-004、INV-004）
+                        .requestMatchers(HttpMethod.POST, "/api/v1/charge-standards/*/disable")
+                        .hasAuthority("ROLE-001")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/charge-standards", "/api/v1/charge-standards/**")
+                        .hasAnyAuthority("ROLE-001", "ROLE-003")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/charge-standards")
+                        .hasAuthority("ROLE-003")
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/charge-standards/**")
+                        .hasAuthority("ROLE-003")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/bills/preview", "/api/v1/bills/generate",
+                                "/api/v1/bills/*/cancel")
+                        .hasAuthority("ROLE-003")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/bills", "/api/v1/bills/**",
+                                "/api/v1/billing/arrears", "/api/v1/billing/stats/collection-rate")
+                        .hasAnyAuthority("ROLE-001", "ROLE-003")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/payments", "/api/v1/payments/*/adjustments")
+                        .hasAuthority("ROLE-003")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/payments/**")
+                        .hasAnyAuthority("ROLE-001", "ROLE-003")
+                        .requestMatchers("/api/v1/owner/bills", "/api/v1/owner/bills/**")
+                        .hasAuthority("ROLE-005")
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((req, res, e) -> writeProblem(res, 401, "UNAUTHENTICATED", "未登录或会话已过期"))

@@ -78,7 +78,7 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(15, result.migrationsExecuted, "V1~V13 全部执行（含 V12_1 RLS 修正、V13 AgentControl/WorkItem/FailedTask、V13_1 Agent 回复消息元数据）");
+        assertEquals(15, result.migrationsExecuted, "V1~V17 全部执行（含 V12_1、V13、V13_1、V16、V17）");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()
@@ -125,6 +125,12 @@ class MigrationTest {
             assertTableExists(st, "agent_control");
             assertTableExists(st, "work_item");
             assertTableExists(st, "failed_task");
+            // V16/V17：M6 收费标准、预览、缴费、分配与更正。
+            assertTableExists(st, "charge_standard");
+            assertTableExists(st, "bill_preview");
+            assertTableExists(st, "payment");
+            assertTableExists(st, "payment_allocation");
+            assertTableExists(st, "payment_adjustment");
 
             try (ResultSet rs = st.executeQuery(
                     "SELECT count(*) FROM pg_roles WHERE rolname IN "
@@ -157,6 +163,13 @@ class MigrationTest {
             assertRlsForced(st, "conversation_control_event");
             // V11：账单表强制 RLS（System Design §7.1/§7.2，TEST-MIG-004 扩展）
             assertRlsForced(st, "bill");
+            assertRlsForced(st, "charge_standard");
+            assertRlsForced(st, "bill_preview");
+            assertRlsForced(st, "payment");
+            assertRlsForced(st, "payment_allocation");
+            assertRlsForced(st, "payment_adjustment");
+            assertPartialUniqueIndex(st, "uk_bill_active_period");
+            assertUniqueIndex(st, "uk_bill_tenant_no");
             // V12_1：agent_run 移除 RLS（基础设施表，Dispatcher 跨租户领取，参照 workflow_task 先例）
             try (ResultSet rs = st.executeQuery(
                     "SELECT relrowsecurity, relforcerowsecurity FROM pg_class "
@@ -553,10 +566,10 @@ class MigrationTest {
             }
         }
 
-        // 3. contract 回滚演练：DROP TABLE bill（模拟回滚 V11）
+        // 3. contract 回滚演练：先移除 V17 对 bill 的依赖，再 DROP bill（模拟回滚 V11）。
         try (Connection conn = DriverManager.getConnection(url, user, pass);
              Statement st = conn.createStatement()) {
-            st.execute("DROP TABLE bill");
+            st.execute("DROP TABLE payment_adjustment, payment_allocation, payment, bill");
             // conversation/message 数据完好
             try (ResultSet rs = st.executeQuery(
                     "SELECT count(*) FROM conversation WHERE id = 'bbbbbbbb-bbbb-bbbb-bbbb-111111111111'")) {

@@ -9,8 +9,10 @@ import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * 内部账号仓库实现（MyBatis-Plus，ADR-011）。
@@ -46,6 +48,19 @@ public class InternalAccountRepositoryImpl implements InternalAccountRepository 
                 .eq(InternalAccount::getUsername, username)
                 .last("LIMIT 1"));
         return accounts.stream().findFirst();
+    }
+
+    @Override
+    public Map<UUID, String> findDisplayNames(UUID tenantId, List<UUID> accountIds) {
+        if (accountIds.isEmpty()) {
+            return Map.of();
+        }
+        return accountMapper.selectList(new LambdaQueryWrapper<InternalAccount>()
+                        .eq(InternalAccount::getTenantId, tenantId)
+                        .in(InternalAccount::getId, accountIds))
+                .stream().collect(Collectors.toMap(InternalAccount::getId,
+                        account -> account.getDisplayName() == null ? account.getUsername() : account.getDisplayName(),
+                        (left, right) -> left));
     }
 
     @Override

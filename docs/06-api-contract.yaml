@@ -7,7 +7,7 @@ x-doc:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-08-22
+  last_updated: 2026-08-23
   last_reviewed: 2026-08-22
   source_of_truth_for:
     - HTTP API 字段与协议
@@ -27,7 +27,7 @@ info:
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
 
-    版本口径：`info.version`（1.0.3）为 API 语义版本，V1 阶段保持不变；`x-doc.version`（1.0.3）
+    版本口径：`info.version`（1.0.4）为 API 语义版本，V1 阶段保持不变；`x-doc.version`（1.0.4）
     为本文档修订版本，每次契约修订递增，两者不同义。
 
     权威事实来源：
@@ -1856,6 +1856,7 @@ paths:
       x-roles: [ROLE-003]
       parameters:
         - { $ref: '#/components/parameters/StandardIdParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
       requestBody:
         required: true
         content:
@@ -1869,6 +1870,11 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ChargeStandardResponse'
+        '409':
+          description: 版本冲突 code=VERSION_CONFLICT
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
   /charge-standards/{standardId}/disable:
     post:
       operationId: disableChargeStandard
@@ -1878,6 +1884,7 @@ paths:
       x-roles: [ROLE-001]
       parameters:
         - { $ref: '#/components/parameters/StandardIdParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
       responses:
         '200':
           description: 已停用
@@ -1885,6 +1892,11 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ChargeStandardResponse'
+        '409':
+          description: 版本冲突 code=VERSION_CONFLICT
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
   /bills/preview:
     post:
       operationId: previewBills
@@ -2113,7 +2125,7 @@ paths:
       operationId: listArrears
       tags: [billing]
       summary: 欠费清单
-      description: 按房屋、业主、费用类型、账期与欠费时长筛选（FR-BILL-011）。
+      description: 按房屋、当前主要缴费责任人、费用类型、账期与欠费时长筛选（FR-BILL-011）。
       x-roles: [ROLE-001, ROLE-003]
       parameters:
         - { $ref: '#/components/parameters/OffsetParam' }
@@ -2125,6 +2137,18 @@ paths:
         - name: unitId
           in: query
           schema: { type: string, format: uuid }
+        - name: ownerAccountId
+          in: query
+          description: 当前主要缴费责任人业主账号 ID
+          schema: { type: string, format: uuid }
+        - name: periodStart
+          in: query
+          description: 与账单账期相交的起始日期
+          schema: { type: string, format: date }
+        - name: periodEnd
+          in: query
+          description: 与账单账期相交的结束日期
+          schema: { type: string, format: date }
         - name: minArrearsDays
           in: query
           schema: { type: integer, minimum: 0 }
@@ -3226,6 +3250,7 @@ components:
     IfMatchParam:
       name: If-Match
       in: header
+      required: true
       description: 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
       schema: { type: string }
     AgentRunHeader:
@@ -5170,11 +5195,12 @@ x-revisions:
       最多一个业主账号，含停用）；ProblemDetails code 枚举追加 `CONTACT_ACCOUNT_EXISTS`；
       重新生成 TypeScript Client；导入校验/确认路径按 1:1 规则对齐。
   - 版本: 1.0.3
-    日期: 2026-08-22
+    日期: 2026-08-23
     内容: P006-M4-4b Blocking 收口（ADR-014）：`AgentReplyRequest` 增强（kind ANSWER/CLARIFY、
       followUpQuestions、sources 结构化引用）；新增 `AgentReplySource` Schema；`AgentContextQueryRequest`
       安全增强（仅提交 conversationId，租户范围由 agent_run 可信上下文解析，additionalProperties false）；
-      Tool 端点安全语义描述增强（query-context/reply-message/create-work-order 等）；转为 Active。
+      Tool 端点安全语义描述增强（query-context/reply-message/create-work-order 等）；P005-M6 遗漏审计修复
+      （收费标准 If-Match、listArrears 筛选参数）；转为 Active。
   - 版本: 1.0.4
     日期: 2026-08-22
     内容: P006-M4-4b 前置（方案 A′）：`MessageResponse` 新增 `kind`、`followUpQuestions`、`sources`

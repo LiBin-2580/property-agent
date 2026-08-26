@@ -3176,11 +3176,11 @@ export type AssignWorkOrderResponse = AssignWorkOrderResponses[keyof AssignWorkO
 
 export type InspectWorkOrderData = {
     body: InspectionRequest;
-    headers?: {
+    headers: {
         /**
          * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
          */
-        'If-Match'?: string;
+        'If-Match': string;
     };
     path: {
         workOrderId: string;
@@ -3209,11 +3209,11 @@ export type InspectWorkOrderResponse = InspectWorkOrderResponses[keyof InspectWo
 
 export type CancelWorkOrderData = {
     body: CancelWorkOrderRequest;
-    headers?: {
+    headers: {
         /**
          * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
          */
-        'If-Match'?: string;
+        'If-Match': string;
     };
     path: {
         workOrderId: string;
@@ -3246,11 +3246,11 @@ export type CancelWorkOrderResponse = CancelWorkOrderResponses[keyof CancelWorkO
 
 export type RejectWorkOrderData = {
     body: RejectWorkOrderRequest;
-    headers?: {
+    headers: {
         /**
          * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
          */
-        'If-Match'?: string;
+        'If-Match': string;
     };
     path: {
         workOrderId: string;
@@ -3386,11 +3386,11 @@ export type GetRepairWorkOrderResponse = GetRepairWorkOrderResponses[keyof GetRe
 
 export type AcceptWorkOrderData = {
     body?: never;
-    headers?: {
+    headers: {
         /**
          * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
          */
-        'If-Match'?: string;
+        'If-Match': string;
     };
     path: {
         workOrderId: string;
@@ -3419,11 +3419,11 @@ export type AcceptWorkOrderResponse = AcceptWorkOrderResponses[keyof AcceptWorkO
 
 export type RejectAssignmentData = {
     body: RepairRejectRequest;
-    headers?: {
+    headers: {
         /**
          * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
          */
-        'If-Match'?: string;
+        'If-Match': string;
     };
     path: {
         workOrderId: string;
@@ -3470,11 +3470,11 @@ export type AddRepairProgressResponse = AddRepairProgressResponses[keyof AddRepa
 
 export type CompleteWorkOrderData = {
     body: RepairCompleteRequest;
-    headers?: {
+    headers: {
         /**
          * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
          */
-        'If-Match'?: string;
+        'If-Match': string;
     };
     path: {
         workOrderId: string;
@@ -3688,12 +3688,27 @@ export type CreateChargeStandardResponse = CreateChargeStandardResponses[keyof C
 
 export type UpdateChargeStandardData = {
     body: ChargeStandardUpdateRequest;
+    headers: {
+        /**
+         * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
+         */
+        'If-Match': string;
+    };
     path: {
         standardId: string;
     };
     query?: never;
     url: '/charge-standards/{standardId}';
 };
+
+export type UpdateChargeStandardErrors = {
+    /**
+     * 版本冲突 code=VERSION_CONFLICT
+     */
+    409: ProblemDetails;
+};
+
+export type UpdateChargeStandardError = UpdateChargeStandardErrors[keyof UpdateChargeStandardErrors];
 
 export type UpdateChargeStandardResponses = {
     /**
@@ -3706,12 +3721,27 @@ export type UpdateChargeStandardResponse = UpdateChargeStandardResponses[keyof U
 
 export type DisableChargeStandardData = {
     body?: never;
+    headers: {
+        /**
+         * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
+         */
+        'If-Match': string;
+    };
     path: {
         standardId: string;
     };
     query?: never;
     url: '/charge-standards/{standardId}/disable';
 };
+
+export type DisableChargeStandardErrors = {
+    /**
+     * 版本冲突 code=VERSION_CONFLICT
+     */
+    409: ProblemDetails;
+};
+
+export type DisableChargeStandardError = DisableChargeStandardErrors[keyof DisableChargeStandardErrors];
 
 export type DisableChargeStandardResponses = {
     /**
@@ -3845,7 +3875,7 @@ export type CancelBillData = {
         /**
          * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
          */
-        'If-Match'?: string;
+        'If-Match': string;
     };
     path: {
         billId: string;
@@ -4003,6 +4033,18 @@ export type ListArrearsData = {
         limit?: number;
         feeType?: FeeType;
         unitId?: string;
+        /**
+         * 当前主要缴费责任人业主账号 ID
+         */
+        ownerAccountId?: string;
+        /**
+         * 与账单账期相交的起始日期
+         */
+        periodStart?: string;
+        /**
+         * 与账单账期相交的结束日期
+         */
+        periodEnd?: string;
         minArrearsDays?: number;
     };
     url: '/billing/arrears';
@@ -4366,7 +4408,7 @@ export type ApproveApprovalRequestData = {
         /**
          * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
          */
-        'If-Match'?: string;
+        'If-Match': string;
     };
     path: {
         requestId: string;
@@ -4399,11 +4441,11 @@ export type ApproveApprovalRequestResponse = ApproveApprovalRequestResponses[key
 
 export type RejectApprovalRequestData = {
     body: ApprovalDecisionRequest;
-    headers?: {
+    headers: {
         /**
          * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
          */
-        'If-Match'?: string;
+        'If-Match': string;
     };
     path: {
         requestId: string;
@@ -4423,11 +4465,11 @@ export type RejectApprovalRequestResponse = RejectApprovalRequestResponses[keyof
 
 export type ReturnApprovalRequestData = {
     body: ApprovalDecisionRequest;
-    headers?: {
+    headers: {
         /**
          * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
          */
-        'If-Match'?: string;
+        'If-Match': string;
     };
     path: {
         requestId: string;
@@ -4447,11 +4489,11 @@ export type ReturnApprovalRequestResponse = ReturnApprovalRequestResponses[keyof
 
 export type WithdrawApprovalRequestData = {
     body?: never;
-    headers?: {
+    headers: {
         /**
          * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
          */
-        'If-Match'?: string;
+        'If-Match': string;
     };
     path: {
         requestId: string;

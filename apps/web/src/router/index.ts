@@ -89,6 +89,24 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/admin/agent/AgentControlPage.vue'),
         meta: { roles: ['ROLE-001', 'ROLE-002', 'ROLE-003'] },
       },
+      {
+        path: 'billing/standards',
+        name: 'admin-billing-standards',
+        component: () => import('@/admin/billing/ChargeStandardPage.vue'),
+        meta: { roles: ['ROLE-001', 'ROLE-003'] },
+      },
+      {
+        path: 'billing/generate',
+        name: 'admin-billing-generate',
+        component: () => import('@/admin/billing/BillGenerationPage.vue'),
+        meta: { roles: ['ROLE-003'] },
+      },
+      {
+        path: 'billing/bills',
+        name: 'admin-billing-bills',
+        component: () => import('@/admin/billing/BillsPage.vue'),
+        meta: { roles: ['ROLE-001', 'ROLE-003'] },
+      },
     ],
   },
   {
@@ -116,6 +134,12 @@ const routes: RouteRecordRaw[] = [
         path: 'conversations',
         name: 'owner-conversations',
         component: () => import('@/owner/conversations/OwnerConversationsPage.vue'),
+        meta: { roles: ['ROLE-005'] },
+      },
+      {
+        path: 'bills',
+        name: 'owner-bills',
+        component: () => import('@/owner/bills/OwnerBillsPage.vue'),
         meta: { roles: ['ROLE-005'] },
       },
     ],
