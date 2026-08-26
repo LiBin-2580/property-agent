@@ -26,13 +26,14 @@ related_documents:
 - M4 Agent 运行时底座与客服 Agent 交付（P006，2026-08-22/23）：
   - Agent Run 登记与 Dispatcher（P006-M4-1a/1b）：Migration V12（`agent_run` 表 + `conversation.processing_state` 列）+ V12_1（agent_run 移除 RLS）；AgentRunRegistrationService（幂等登记）；AgentRunDispatcher（SKIP LOCKED + 租约/退避 + 终态只写一次）；RuntimeClient（submitAgentRun/getAgentRun/resumeAgentRun）；ServiceAuthSigner（签名器，算法与 Python signing.py 一致）。
   - Tool API 与 L1/L2/L3 门禁管线（P006-M4-2）：4 个 Agent 工具端点（query-context/knowledge-search/reply-message/create-work-item）；门禁管线组件（ToolSchemaValidator/ToolWhitelist/TenantScopeValidator/StateVersionValidator/ControlGate/RiskGate/IdempotentCommand）；AgentToolGateIntegrationTest 10 用例。
+  - AgentControl 与暂停/接管门禁收口（P006-M4-3）：Migration V13（`agent_control` + `work_item` + `failed_task` 三表，FORCE RLS）；AgentControlQueryService（暂停/接管检查，AGENT/OWNER/CONVERSATION 三范围）；operations 最小服务（WorkItemService.createWorkItem、FailedTaskService.register）；AC-008 全链路收口（HUMAN_TAKEOVER/PAUSED 时写工具被门禁拒绝，ToolResult outcome=REJECTED）；TEST-SM-003 完整收口。
   - Model Gateway 完整能力与 tool_client（P006-M4-4a）：结构化输出（JSON mode + Schema 校验）、超时/重试/限流/熔断；4 工具 HTTP 客户端（serviceAuth 签名 + 5 秒超时 + 错误分类）；PostgresSaver Checkpoint 连通验证；Runtime 端点（submitAgentRun/listAgentRuns/getAgentRun/resumeAgentRun）。
   - 客服 Agent Subgraph 与 Orchestrator 顶层图（P006-M4-4b）：CustomerServiceState/OrchestratorState TypedDict 定义；AgentOutputSchemaV1 Schema；cs-v1.txt Prompt 模板；10 个客服节点实现；Orchestrator 顶层图（CUSTOMER_SERVICE 进入客服 Subgraph，WORK_ORDER/COLLECTION M4 阶段转人工）；RuntimeService 异步执行接线。
   - Java reply-message 消息落库（方案 A′）：Message 新增 reply_kind/follow_up_questions/sources 三个可空字段（V13_1）；AgentMessageService @NamedInterface API 接口；MessageSendService.sendAgentReply（统一事务边界）；幂等 Mapper 对齐 (tenant_id, key) 表结构；API Contract 升级 v1.0.4。
   - Checkpoint metadata 重启恢复：RunMetadata TypedDict；CheckpointManager 新增 save_run_metadata/load_run_metadata/list_run_metadata；RuntimeService 支持进程重启后从 Checkpoint 重建进程内缓存。
   - eval 首批与前端 Agent 状态（P006-M4-5）：固定 eval 首批（TEST-AGENT-001 意图识别 23 例 + TEST-AGENT-002 知识库回答 16 例，JSONL 评测集与独立 runner，mock 模式 39/39 全绿，P/R ≥ 0.90/0.90，编造率 0）；管理端/业主端对话详情展示 Agent 处理状态（processingState 五态：处理中/等待人工/已降级/失败/正常，PROCESSING 期间 2 秒轮询，10 秒内可见 NFR-PERF-003）；Agent 消息气泡标识（客服 Agent + 回答/追问类型 + 追问问题列表 + 引用依据折叠展示）；管理端新增「Agent 中心 → 控制与失败任务」菜单与骨架页（PAGE-AGT-002）；契约增量（ConversationDetailResponse 加可选 processingState，API Contract v1.0.4 Review）。
   - MiMo 真实联调与安全收口（P006-M4-6）：真实 MiMo 网关联调一次成功（连通 + eval live 39 用例完成，编造率 0，P/R 如实记录）；安全收口（SecurityIsolation M4 工具端点跨 Tenant 负向 + MigrationTest V11→V13_1 增量升级）；M4 人工验收（黄金脚本前 3 步 + AC-006/007/008 + FR 矩阵核对）；BLK-DEL-003 M4 部分关闭、BLK-SYS-007 部分关闭。**M4 里程碑完成。**
-  - 测试基线：Java 132 测试全绿、Python 37 测试全绿 + eval mock 39 用例全绿 + eval live 结果记录、前端 16 测试全绿、Modulith 16 模块。
+  - 测试基线：Java 211 测试全绿、Python 37 测试全绿 + eval mock 39 用例全绿 + eval live 结果记录、前端 45 测试全绿、Modulith 13 业务模块。
 
 ### Fixed
 

@@ -111,7 +111,7 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 1. P006-M4-6 已完成，**M4 里程碑完成**。进入 M5/M6 并行窗口。
 2. API Contract v1.0.4 独立 Review 后转 Active（含 processingState 增量）。
 3. M5/M6 并行：李彬负责 M5（P007），曾旭辉负责 M6（P005）；P005/P007 待确认。
-4. 测试基线：Java 132 测试、前端 16 测试、TEST-CON-001/002/003/004/005、Python 37 测试 + eval 39 用例 mock 全绿 + eval live 结果记录、Modulith 16 模块。
+4. 测试基线：Java 211 测试、前端 45 测试、TEST-CON-001/002/003/004/005、Python 37 测试 + eval 39 用例 mock 全绿 + eval live 结果记录、Modulith 13 业务模块。
 5. Python 新增依赖：langgraph-checkpoint-postgres 3.1.2、psycopg[binary] 3.3.4（决策 2 批准）。
 
 ## 当前阻塞
