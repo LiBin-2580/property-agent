@@ -143,7 +143,7 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 - Product Design：已关闭三项 Review Blocking，覆盖 24 个页面、8 条核心流程和通用页面状态，与 Domain Model 交叉校准并形成 `Active` v1.0.0。
 - Domain Model：已关闭三项 Review Blocking，覆盖 29 个实体、核心状态机、14 条权限与业务不变量、幂等与审计规则，形成 `Active` v1.0.0。
 - System Design：已通过独立 Review（opencode 受李彬委托代曾旭辉执行）并转为 Active v1.0.1；`BLK-SYS-001` 至 `BLK-SYS-009` 已全部关闭，ADR-003 至 ADR-012 已记录架构决策；v1.0.1（2026-08-12）同步 Python 3.13.12、回填统一验证命令与精确版本锁定。
-- API Contract：`docs/06-api-contract.yaml` Active v1.0.5，覆盖 M5 新增端点（query-work-order-context/classify-work-order/confirmWorkOrderReopen/维修附件上传）、Schema 补全（attachments/assignmentHistory/timeline/reopenRequested/closedWithoutOwnerConfirmation）、If-Match/Idempotency-Key 补全、WorkItemType WORK_ORDER_TIMEOUT；Review 通过后转 Active。
+- API Contract：`docs/06-api-contract.yaml` Active v1.0.5，覆盖 M5 新增端点（query-work-order-context/classify-work-order/confirmWorkOrderReopen/维修附件上传）、Schema 补全（attachments/assignmentHistory/timeline/reopenRequested/closedWithoutOwnerConfirmation）、If-Match/Idempotency-Key 补全、WorkItemType WORK_ORDER_TIMEOUT。
 - AI Agent Spec：`docs/07-ai-agent-spec.md` Active v1.1.0，已同步 M4 报修/缴费转人工、多意图原子处理和失败降级口径；Review 通过转 Active（2026-08-22）。
 - Quality Spec：`docs/08-quality-spec.md` Active v1.1.0，DoD、测试层级、门禁、AC/NFR 到 TEST 映射与人工验收已建立，`BLK-QS-001` 至 `BLK-QS-003` 全部关闭；v1.1.0（2026-08-12）冻结浏览器兼容性版本与性能测试工具/数据集基准。
 - Traceability Matrix：`docs/traceability-matrix.md` Active v1.0.1，73 个 FR 双向追踪完整，87 行状态全部为 `Ready`，`BLK-TM-001` 至 `BLK-TM-003` 已全部关闭；v1.0.1 修正两处 eval 责任编号。
