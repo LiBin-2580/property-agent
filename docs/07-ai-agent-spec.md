@@ -240,11 +240,13 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 
 ### 7.5 派单决策规则
 
+**分类与派单必须拆开**：先调用 `classify-work-order` 落分类、风险、推荐人、理由和置信度（只写时间线，不产生派单副作用），再按分类结果决定派单动作。
+
 | 条件 | 动作 |
 |---|---|
-| 信息完整 + 未命中 L3 + 唯一可用且技能匹配维修人员 + 未暂停 | `auto-assign-work-order`（L1，AC-009） |
-| 紧急（非 L3）/ 候选冲突 / 无人可派 / 低置信度 | `request-approval`（L2，WORK_ORDER_ASSIGNMENT，AC-010） |
-| L3 高风险 | `create-work-item`（L3，AC-032） |
+| 信息完整 + 未命中 L3 + 唯一可用且技能匹配维修人员 + 未暂停 | `classify-work-order` → `auto-assign-work-order`（L1，AC-009） |
+| 紧急（非 L3）/ 候选冲突 / 无人可派 / 低置信度 | `classify-work-order` → `request-approval`（L2，WORK_ORDER_ASSIGNMENT，AC-010） |
+| L3 高风险 | `classify-work-order` → `create-work-item`（L3，AC-032）；**禁止** auto-assign 或 request-approval |
 
 - 维修人员拒绝接单后工单返回 PENDING_ASSIGNMENT：Agent 可基于拒绝原因重新推荐（推荐结果仍按上表走门禁），不得在无依据时重复推荐同一人员。
 - 超时提醒（30 分钟接单、预计完成时间、24 小时验收）由 Java Worker 确定性生成（FR-WO-011、AC-033），Agent 不在工具中重复创建提醒；Agent 在 Run 上下文中可读取超时状态用于建议。
@@ -332,8 +334,10 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 
 ### 9.1 顶层路由
 
-- M4 顶层 Orchestrator 只接线客服 Subgraph：`CUSTOMER_SERVICE` 正常进入客服图；`ROUTE_TO_REPAIR`/`ROUTE_TO_COLLECTION` 统一创建人工任务，不连接未交付的未来 Subgraph。
-- `WORK_ORDER`、`COLLECTION` 只有在对应里程碑完成并通过独立编码就绪评审后才能接入；M5/M7 的路由规则必须另行更新本节和对应 Task Spec。
+- M4 顶层 Orchestrator 接线客服 Subgraph：`CUSTOMER_SERVICE` 正常进入客服图。
+- **M5 更新**：`WORK_ORDER` 路由接入维修 Subgraph（不再创建人工任务）。客服 Agent 的 `ROUTE_TO_REPAIR` 分支：信息不完整继续追问；明显 L3 转人工（create-work-item）；信息完整的普通报修调用 `create-work-order`。工单创建后发布 `WorkOrderCreatedEvent`，由 agentbridge 登记 WORK_ORDER Agent Run，Orchestrator 路由到维修 Subgraph。
+- 维修 Subgraph 顺序：`query-work-order-context` → 模型分类推荐 → `classify-work-order` → 按决策分支调用 `auto-assign-work-order`（AUTO_ASSIGN）/ `request-approval`（REQUEST_APPROVAL）/ `create-work-item`（HUMAN_TASK）。分类与派单必须拆开：先 classify 落分类和推荐，再按结果决定派单动作。
+- `COLLECTION` 待 M7 接入。
 - 三个 Subgraph 通过版本化 Graph State、已授权业务对象与显式事件协作，不通过不可审计的隐藏内存状态通信（FR-AGT-008）。
 - 一次 Run 内跨 Subgraph 共享：correlation_id、业务事件标识、已授权对象引用；不共享未脱敏上下文。
 
@@ -368,10 +372,12 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 | 工具端点 | 能力 | 风险 | 人工确认 | 使用 Agent | 幂等 | 备注 |
 |---|---|---|---|---|---|---|
 | query-context | 只读上下文（对话/房屋/客服账单摘要/工单/争议） | L1 只读 | 无 | 客服、维修、财务追缴 | - | 已脱敏最小上下文 |
+| query-work-order-context | 工单维修上下文（工单、房屋、有效 ROLE-004 候选、历史拒单、版本） | L1 只读 | 无 | 维修 | - | 不含账单（AC-004） |
 | knowledge-search | 已发布知识库检索 | L1 只读 | 无 | 客服 | - | 仅 PUBLISHED（BR-008） |
 | reply-message | 自动回答/追问 | L1 写 | 无 | 客服 | 是 | 接管/暂停时拒绝 |
 | create-work-order | 创建普通报修 | L1 写 | 无 | 客服 | 是 | L3 分类不得使用 |
-| auto-assign-work-order | 普通自动派单 | L1 写 | 无 | 维修 | 是 | FR-WO-005 全条件 |
+| classify-work-order | 分类工单（分类、风险、推荐人、理由、置信度） | L1 写 | 无 | 维修 | 是 | 只落分类不派单，分类与派单必须拆开 |
+| auto-assign-work-order | 普通自动派单 | L1 写 | 无 | 维修 | 是 | FR-WO-005 全条件，classify 后才调用 |
 | pause-collection-dispute | 争议暂停催缴 | L1 写 | 无 | 财务追缴 | 是 | 只暂停不恢复 |
 | send-reminder | 已批准模板温和提醒（兜底入口） | L1 写 | 无 | 财务追缴 | 是 | 默认执行者为 Worker；同一幂等服务防重（双入口语义已确认 2026-08-07） |
 | record-payment-promise | 记录缴费承诺 | L1 写 | 无 | 财务追缴 | 是 | 不改变账单余额 |

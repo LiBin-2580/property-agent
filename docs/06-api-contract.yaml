@@ -1426,6 +1426,36 @@ paths:
               schema:
                 $ref: '#/components/schemas/WorkOrderResponse'
         '409': { $ref: '#/components/responses/ProblemResponse' }
+  /work-orders/{workOrderId}/confirm-reopen:
+    post:
+      operationId: confirmWorkOrderReopen
+      tags: [work-orders]
+      summary: 物业确认重开工单
+      description: ROLE-001/002 确认业主重开申请后，工单从 CLOSED/PENDING_INSPECTION 进入 IN_PROGRESS；
+        驳回则清除 reopenRequested 并保留时间线。确认前工单状态不变。
+      x-roles: [ROLE-001, ROLE-002]
+      parameters:
+        - { $ref: '#/components/parameters/WorkOrderIdParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [approved]
+              properties:
+                approved: { type: boolean, description: true=确认重开，false=驳回重开申请 }
+                comment: { type: string, maxLength: 500 }
+      responses:
+        '200':
+          description: 工单已重开或重开申请已驳回
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkOrderResponse'
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
   /work-orders/{workOrderId}/cancel:
     post:
       operationId: cancelWorkOrder
@@ -1526,6 +1556,7 @@ paths:
       x-roles: [ROLE-001]
       parameters:
         - { $ref: '#/components/parameters/WorkOrderIdParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
       requestBody:
         required: true
         content:
@@ -1789,67 +1820,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerWorkOrderResponse'
-  /owner/work-orders/{workOrderId}/reopen-request:
-    post:
-      operationId: requestOwnerReopen
-      tags: [owner-work-orders]
-      summary: 业主申请重开工单
-      description: 业主反馈未解决时只登记 reopenRequested 并创建人工提醒，不直接改变主状态；ROLE-001/002
-        确认后才 CLOSED/PENDING_INSPECTION → IN_PROGRESS。业主不能直接改变主状态。
-      x-roles: [ROLE-005]
-      parameters:
-        - { $ref: '#/components/parameters/WorkOrderIdParam' }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [reason]
-              properties:
-                reason: { type: string, minLength: 1, maxLength: 1000, description: 未解决说明 }
-      responses:
-        '202':
-          description: 重开申请已提交，等待物业确认
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/OwnerWorkOrderResponse'
-  /owner/work-orders/{workOrderId}/confirm-reopen:
-    post:
-      operationId: confirmWorkOrderReopen
-      tags: [work-orders]
-      summary: 物业确认重开工单
-      description: ROLE-001/002 确认业主重开申请后，工单从 CLOSED/PENDING_INSPECTION 进入 IN_PROGRESS。
-        确认前工单状态不变。
-      x-roles: [ROLE-001, ROLE-002]
-      parameters:
-        - { $ref: '#/components/parameters/WorkOrderIdParam' }
-        - { $ref: '#/components/parameters/IfMatchParam' }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [approved]
-              properties:
-                approved: { type: boolean, description: true=确认重开，false=驳回重开申请 }
-                comment: { type: string, maxLength: 500 }
-      responses:
-        '200':
-          description: 工单已重开或重开申请已驳回
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WorkOrderResponse'
-        '409': { $ref: '#/components/responses/ProblemResponse' }
   /owner/work-orders/{workOrderId}/feedback:
     post:
       operationId: submitOwnerFeedback
       tags: [owner-work-orders]
       summary: 提交验收反馈
-      description: 满意/未解决/补充说明（FR-WO-009）；选择未解决时记录反馈（BR-012、AC-012），不直接改变主状态。
+      description: 满意/未解决/补充说明（FR-WO-009）。satisfied=true 记录反馈不改变主状态；satisfied=false
+        记录反馈、设置 reopenRequested=true 并创建 WORK_ORDER_INSPECTION 人工提醒，工单主状态不变；
+        ROLE-001/002 通过 confirmWorkOrderReopen 确认后才重开（BR-012、AC-012）。
       x-roles: [ROLE-005]
       parameters:
         - { $ref: '#/components/parameters/WorkOrderIdParam' }
@@ -3027,6 +3005,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WorkOrderContextResponse'
+        '403':
+          description: 暂停/接管状态拒绝 code=FORBIDDEN
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '404':
+          description: 工单不存在 code=NOT_FOUND
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
   /internal/agent-tools/classify-work-order:
     post:
       operationId: agentClassifyWorkOrder
@@ -3053,6 +3041,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ToolResult'
+        '403':
+          description: 暂停/接管状态拒绝 code=FORBIDDEN
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '404':
+          description: 工单不存在 code=NOT_FOUND
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
         '409': { $ref: '#/components/responses/ProblemResponse' }
   /internal/agent-tools/create-work-order:
     post:
@@ -4237,6 +4235,7 @@ components:
         repairerId: { type: string, format: uuid, description: 指定维修人员（可空，服务端按推荐决策） }
         expectedCompletionAt: { type: string, format: date-time, description: 预计完成时间 }
         reason: { type: string, minLength: 1, maxLength: 500 }
+        previousRequestId: { type: [string, "null"], format: uuid, description: 退回后关联原审批请求 }
     AssignmentDeferredResponse:
       type: object
       required: [outcome]
@@ -4271,16 +4270,16 @@ components:
         reason: { type: string, maxLength: 500 }
     TimeoutSettingsResponse:
       type: object
-      required: [acceptanceTimeoutMinutes, inspectionTimeoutHours]
+      required: [effectiveAcceptanceTimeoutMinutes, effectiveInspectionTimeoutHours, source, version]
       properties:
-        acceptanceTimeoutMinutes: { type: integer, minimum: 1, description: 待接单默认阈值（默认 30 分钟） }
-        inspectionTimeoutHours: { type: integer, minimum: 1, description: 待验收默认阈值（默认 24 小时） }
-        overrides:
-          type: object
-          description: 单工单覆盖（workOrderId → 阈值）
+        effectiveAcceptanceTimeoutMinutes: { type: integer, minimum: 1, description: 生效的接单超时阈值（分钟） }
+        effectiveInspectionTimeoutHours: { type: integer, minimum: 1, description: 生效的验收超时阈值（小时） }
+        source: { type: string, enum: [DEFAULT, OVERRIDE], description: DEFAULT=使用租户默认值，OVERRIDE=单工单覆盖 }
+        version: { type: string, description: 覆盖记录版本号（version=0 表示使用默认值无覆盖记录） }
     TimeoutSettingsRequest:
       type: object
       required: [acceptanceTimeoutMinutes, inspectionTimeoutHours]
+      description: 单工单超时阈值覆盖；version=0 表示从默认值首次创建覆盖记录
       properties:
         acceptanceTimeoutMinutes: { type: integer, minimum: 1 }
         inspectionTimeoutHours: { type: integer, minimum: 1 }
@@ -4302,6 +4301,9 @@ components:
         attachments:
           type: array
           items: { $ref: '#/components/schemas/FileReference' }
+        timeline:
+          type: array
+          items: { $ref: '#/components/schemas/TimelineEvent' }
         createdAt: { type: string, format: date-time }
         version: { type: string }
     RepairWorkOrderPage:
@@ -5232,7 +5234,7 @@ components:
         messageId: { type: string, format: uuid }
     AgentAutoAssignRequest:
       type: object
-      required: [workOrderId, repairerId, reason]
+      required: [workOrderId, repairerId, reason, targetVersion]
       properties:
         workOrderId: { type: string, format: uuid }
         repairerId: { type: string, format: uuid }
@@ -5240,7 +5242,7 @@ components:
         targetVersion: { type: string, description: 工单版本（服务器仍重新读取并校验当前版本） }
     AgentClassifyWorkOrderRequest:
       type: object
-      required: [workOrderId, category, riskLevel, confidence]
+      required: [workOrderId, category, riskLevel, confidence, targetVersion]
       properties:
         workOrderId: { type: string, format: uuid }
         category: { type: string, minLength: 1, maxLength: 64 }
@@ -5317,7 +5319,7 @@ components:
         message: { type: string, minLength: 1, maxLength: 500 }
     AgentRequestApprovalRequest:
       type: object
-      required: [actionType, targetType, targetId, reason]
+      required: [actionType, targetType, targetId, reason, targetVersion]
       properties:
         actionType: { $ref: '#/components/schemas/ApprovalActionType' }
         targetType: { type: string }

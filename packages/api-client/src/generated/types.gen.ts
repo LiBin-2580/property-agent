@@ -583,6 +583,10 @@ export type AssignmentRequest = {
      */
     expectedCompletionAt?: string;
     reason: string;
+    /**
+     * 退回后关联原审批请求
+     */
+    previousRequestId?: string | null;
 };
 
 export type AssignmentDeferredResponse = {
@@ -618,21 +622,26 @@ export type ExpectedCompletionRequest = {
 
 export type TimeoutSettingsResponse = {
     /**
-     * 待接单默认阈值（默认 30 分钟）
+     * 生效的接单超时阈值（分钟）
      */
-    acceptanceTimeoutMinutes: number;
+    effectiveAcceptanceTimeoutMinutes: number;
     /**
-     * 待验收默认阈值（默认 24 小时）
+     * 生效的验收超时阈值（小时）
      */
-    inspectionTimeoutHours: number;
+    effectiveInspectionTimeoutHours: number;
     /**
-     * 单工单覆盖（workOrderId → 阈值）
+     * DEFAULT=使用租户默认值，OVERRIDE=单工单覆盖
      */
-    overrides?: {
-        [key: string]: unknown;
-    };
+    source: 'DEFAULT' | 'OVERRIDE';
+    /**
+     * 覆盖记录版本号（version=0 表示使用默认值无覆盖记录）
+     */
+    version: string;
 };
 
+/**
+ * 单工单超时阈值覆盖；version=0 表示从默认值首次创建覆盖记录
+ */
 export type TimeoutSettingsRequest = {
     acceptanceTimeoutMinutes: number;
     inspectionTimeoutHours: number;
@@ -657,6 +666,7 @@ export type RepairWorkOrderResponse = {
     contactPhone?: string;
     expectedCompletionAt?: string | null;
     attachments?: Array<FileReference>;
+    timeline?: Array<TimelineEvent>;
     createdAt: string;
     version?: string;
 };
@@ -1476,7 +1486,7 @@ export type AgentAutoAssignRequest = {
     /**
      * 工单版本（服务器仍重新读取并校验当前版本）
      */
-    targetVersion?: string;
+    targetVersion: string;
 };
 
 export type AgentClassifyWorkOrderRequest = {
@@ -1493,7 +1503,7 @@ export type AgentClassifyWorkOrderRequest = {
     /**
      * 工单版本（服务器仍重新读取并校验当前版本）
      */
-    targetVersion?: string;
+    targetVersion: string;
 };
 
 export type WorkOrderContextResponse = {
@@ -1568,7 +1578,7 @@ export type AgentRequestApprovalRequest = {
     /**
      * 目标对象版本（服务器仍重新读取并校验当前版本）
      */
-    targetVersion?: string;
+    targetVersion: string;
     /**
      * 动作载荷（审批通过后重新校验当前状态与版本再执行）。COLLECTION_LETTER_SEND 时必含
      * collectionTaskId 与 reminderId（引用该任务 DAY_30 的 DRAFT_LETTER 催缴函草稿，FR-COL-009）；
@@ -3305,6 +3315,49 @@ export type InspectWorkOrderResponses = {
 
 export type InspectWorkOrderResponse = InspectWorkOrderResponses[keyof InspectWorkOrderResponses];
 
+export type ConfirmWorkOrderReopenData = {
+    body: {
+        /**
+         * true=确认重开，false=驳回重开申请
+         */
+        approved: boolean;
+        comment?: string;
+    };
+    headers: {
+        /**
+         * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
+         */
+        'If-Match': string;
+    };
+    path: {
+        workOrderId: string;
+    };
+    query?: never;
+    url: '/work-orders/{workOrderId}/confirm-reopen';
+};
+
+export type ConfirmWorkOrderReopenErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+};
+
+export type ConfirmWorkOrderReopenError = ConfirmWorkOrderReopenErrors[keyof ConfirmWorkOrderReopenErrors];
+
+export type ConfirmWorkOrderReopenResponses = {
+    /**
+     * 工单已重开或重开申请已驳回
+     */
+    200: WorkOrderResponse;
+};
+
+export type ConfirmWorkOrderReopenResponse = ConfirmWorkOrderReopenResponses[keyof ConfirmWorkOrderReopenResponses];
+
 export type CancelWorkOrderData = {
     body: CancelWorkOrderRequest;
     headers: {
@@ -3419,6 +3472,12 @@ export type GetWorkOrderTimeoutSettingsResponse = GetWorkOrderTimeoutSettingsRes
 
 export type UpdateWorkOrderTimeoutSettingsData = {
     body: TimeoutSettingsRequest;
+    headers: {
+        /**
+         * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
+         */
+        'If-Match': string;
+    };
     path: {
         workOrderId: string;
     };
@@ -3738,68 +3797,6 @@ export type RequestCancelWorkOrderResponses = {
 };
 
 export type RequestCancelWorkOrderResponse = RequestCancelWorkOrderResponses[keyof RequestCancelWorkOrderResponses];
-
-export type RequestOwnerReopenData = {
-    body: {
-        /**
-         * 未解决说明
-         */
-        reason: string;
-    };
-    path: {
-        workOrderId: string;
-    };
-    query?: never;
-    url: '/owner/work-orders/{workOrderId}/reopen-request';
-};
-
-export type RequestOwnerReopenResponses = {
-    /**
-     * 重开申请已提交，等待物业确认
-     */
-    202: OwnerWorkOrderResponse;
-};
-
-export type RequestOwnerReopenResponse = RequestOwnerReopenResponses[keyof RequestOwnerReopenResponses];
-
-export type ConfirmWorkOrderReopenData = {
-    body: {
-        /**
-         * true=确认重开，false=驳回重开申请
-         */
-        approved: boolean;
-        comment?: string;
-    };
-    headers: {
-        /**
-         * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
-         */
-        'If-Match': string;
-    };
-    path: {
-        workOrderId: string;
-    };
-    query?: never;
-    url: '/owner/work-orders/{workOrderId}/confirm-reopen';
-};
-
-export type ConfirmWorkOrderReopenErrors = {
-    /**
-     * RFC 9457 错误响应
-     */
-    409: ProblemDetails;
-};
-
-export type ConfirmWorkOrderReopenError = ConfirmWorkOrderReopenErrors[keyof ConfirmWorkOrderReopenErrors];
-
-export type ConfirmWorkOrderReopenResponses = {
-    /**
-     * 工单已重开或重开申请已驳回
-     */
-    200: WorkOrderResponse;
-};
-
-export type ConfirmWorkOrderReopenResponse = ConfirmWorkOrderReopenResponses[keyof ConfirmWorkOrderReopenResponses];
 
 export type SubmitOwnerFeedbackData = {
     body: OwnerFeedbackRequest;
@@ -5127,6 +5124,19 @@ export type AgentQueryWorkOrderContextData = {
     url: '/internal/agent-tools/query-work-order-context';
 };
 
+export type AgentQueryWorkOrderContextErrors = {
+    /**
+     * 暂停/接管状态拒绝 code=FORBIDDEN
+     */
+    403: ProblemDetails;
+    /**
+     * 工单不存在 code=NOT_FOUND
+     */
+    404: ProblemDetails;
+};
+
+export type AgentQueryWorkOrderContextError = AgentQueryWorkOrderContextErrors[keyof AgentQueryWorkOrderContextErrors];
+
 export type AgentQueryWorkOrderContextResponses = {
     /**
      * 工单上下文
@@ -5154,6 +5164,14 @@ export type AgentClassifyWorkOrderData = {
 };
 
 export type AgentClassifyWorkOrderErrors = {
+    /**
+     * 暂停/接管状态拒绝 code=FORBIDDEN
+     */
+    403: ProblemDetails;
+    /**
+     * 工单不存在 code=NOT_FOUND
+     */
+    404: ProblemDetails;
     /**
      * RFC 9457 错误响应
      */

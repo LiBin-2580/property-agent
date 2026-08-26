@@ -1,7 +1,7 @@
 ---
 title: M5 报修工单闭环与 L2 审批落地计划
 plan_id: P007
-status: Active
+status: Review
 version: 1.0.0
 owner: 曾旭辉
 reviewers:
@@ -103,7 +103,7 @@ governing_document: docs/09-delivery-plan.md（M5 里程碑）
 
 ## 5. 目标目录或受影响文件
 
-- 新增/实现：`apps/server/src/main/java/com/propertyagent/server/{workorder,approval}/**`（domain/repository/application/controller 五层结构）、`workflow`（派单/失效联动服务、扫描调度器、审批过期与超时提醒 TaskHandler）、`agentbridge`（agentAutoAssign/agentRequestApproval 工具端点）、`apps/server/src/main/resources/db/migration/V14~V15`、`apps/server/src/test/**`（WorkOrderIntegrationTest、ApprovalIntegrationTest、超时提醒测试、状态机与安全测试类）、`agent-runtime/src/agents/repair/**`（Subgraph + wo-v1 prompt + 输出 Schema）、`tests/agent-eval/`（报修分类与派单决策 JSONL）。
+- 新增/实现：`apps/server/src/main/java/com/propertyagent/server/{workorder,approval}/**`（domain/repository/application/controller 五层结构）、`workflow`（派单/失效联动服务、扫描调度器、审批过期与超时提醒 TaskHandler）、`agentbridge`（agentAutoAssign/agentRequestApproval 工具端点）、`apps/server/src/main/resources/db/migration/V18~V19`、`apps/server/src/test/**`（WorkOrderIntegrationTest、ApprovalIntegrationTest、超时提醒测试、状态机与安全测试类）、`agent-runtime/src/agents/repair/**`（Subgraph + wo-v1 prompt + 输出 Schema）、`tests/agent-eval/`（报修分类与派单决策 JSONL）。
 - 前端：`apps/web/src/owner/work-orders/OwnerWorkOrdersPage.vue`（PAGE-OWN-004）、`apps/web/src/admin/workorders/WorkOrderListPage.vue`（PAGE-WO-001）、`apps/web/src/admin/workorders/WorkOrderDetailPage.vue`（PAGE-WO-002）、`apps/web/src/repair/work-orders/MyRepairWorkOrdersPage.vue`（PAGE-WO-003）、`apps/web/src/admin/approvals/ApprovalQueuePage.vue`（PAGE-AGT-001）；路由接线 `apps/web/src/router/index.ts`、管理端菜单接线 `apps/web/src/layouts/AdminLayout.vue`、维修端接线 `apps/web/src/layouts/RepairLayout.vue` 与 `apps/web/src/repair/RepairHome.vue`、业主端接线 `apps/web/src/layouts/OwnerLayout.vue` 与 `apps/web/src/owner/OwnerHome.vue`（报修卡片）。
 - 依赖：**无新增生产依赖**（MinIO/POI 已随 M2 确认；调度沿用 Spring `@Scheduled` + 数据库租约，不引入 Quartz）。
 - 文档：`docs/CURRENT.md`、`docs/00-index.md`、`CHANGELOG.md`、`docs/09-delivery-plan.md`（§2.5/§6.2/M5 节负责人同步随批准执行，决策 1；M5 完成标记与 `BLK-DEL-003` 状态随 M5-8 执行）、本文件；`docs/traceability-matrix.md` 仅当矩阵行状态需要更新时同步（预期保持 Ready）。
@@ -130,7 +130,7 @@ api-client 已在 M5-0 按契约 v1.0.5 重新生成。
    - 全部 FORCE RLS Policy + 索引 + `TEST-MIG-001/003/004`。
 2. 实现契约操作（tag `work-orders`/`owner-work-orders`）：`createWorkOrder`（客服/经理补录或代建，ROLE-001/002；必填 unitId/description/contactPhone；**创建即信息完整 → PENDING_ASSIGNMENT**，PENDING_INFO 为状态机保留状态、M5 无创建入口（假设 9）；unitId 校验存在且属本 Tenant，不存在 404 不泄露存在性）、`createOwnerWorkOrder`（ROLE-005；**unitId 必须为本人绑定房屋**，`BR-002`/`AC-005`，非本人绑定 404）、`getWorkOrder`（ROLE-001/002，含时间线与指派信息，字段按角色裁剪）、`listWorkOrders`（ROLE-001/002，筛选 status/riskLevel/buildingId/keyword（工单号/房屋/业主关键词，keyword 经 property 只读能力匹配 unit/owner 后 IN 过滤，与 P004-M3-2 三段并集风格一致）、分页）、`uploadOwnerWorkOrderAttachments`（ROLE-005，multipart，JPEG/PNG/WebP、单文件 ≤10 MiB、单次 ≤9 张，服务端校验类型/文件头/大小（ADR-012、System Design §11.1），校验失败 400 code=INVALID_FILE；附件归属本人工单）。
 3. 前端 `PAGE-OWN-004`（业主报修，路由 ROLE-005，owner 分区）：创建表单（绑定房屋选择（仅本人绑定房屋）、分类可选、问题描述、联系电话、材料上传）、我的报修列表（状态标签、取消申请入口（可取消状态）、分页）、报修详情（进度时间线、处理记录、完工摘要、取消申请、反馈按钮位）；OwnerLayout 与 OwnerHome 报修卡片接线。
-4. 验证：`TEST-WO-001` 前半（创建正例：客服/业主创建、归属校验负向（非本人房屋 404）、列表筛选、附件上传校验（类型/大小/数量 400））；`TEST-SM-004` 前半（PENDING_INFO→PENDING_ASSIGNMENT 转换（构造验证）、创建即 PENDING_ASSIGNMENT、非法前置负向）；MigrationTest 补 V14 断言；手工冒烟：业主创建报修（带 1 张图片）→ 管理端列表可见。
+4. 验证：`TEST-WO-001` 前半（创建正例：客服/业主创建、归属校验负向（非本人房屋 404）、列表筛选、附件上传校验（类型/大小/数量 400））；`TEST-SM-004` 前半（PENDING_INFO→PENDING_ASSIGNMENT 转换（构造验证）、创建即 PENDING_ASSIGNMENT、非法前置负向）；MigrationTest 补 V18 断言；手工冒烟：业主创建报修（带 1 张图片）→ 管理端列表可见。
 
 ### P007-M5-2 管理端工单管理（取消/驳回/预计完成时间/附件下载 + PAGE-WO-001/002）
 
@@ -146,12 +146,12 @@ api-client 已在 M5-0 按契约 v1.0.5 重新生成。
 1. 实现契约操作（tag `repair-work-orders`）：`listMyRepairWorkOrders`（ROLE-004，仅分配给本人工单，最小字段）、`getRepairWorkOrder`（**仅分配给本人**，非本人 403 code=FORBIDDEN；含 unitAddress/contactPhone 最小必要信息，**不含任何账单字段**（AC-004、BR-003））、`acceptWorkOrder`（PENDING_ACCEPTANCE → IN_PROGRESS，If-Match）、`rejectAssignment`（拒单并填写原因，→ PENDING_ASSIGNMENT，原因保留（异常降级 5）、If-Match）、`addRepairProgress`（IN_PROGRESS，写时间线）、`completeWorkOrder`（IN_PROGRESS → PENDING_INSPECTION，完工不等于关闭（BR-011、AC-011）、If-Match）。
 2. 实现 `assignWorkOrder`（统一派单入口，API-ASM-004/005 已确认口径）：
    - 入参 AssignmentRequest（repairerId 可空（服务端按推荐决策）、expectedCompletionAt 可空、reason 必填）；
-   - **L1 路径**：PENDING_ASSIGNMENT + 信息完整（创建即完整）+ riskLevel=NORMAL/EMERGENCY 且非 L3 + repairerId 提供且候选有效（启用 + ROLE-004，假设 1）+ 未暂停（AgentControl 检查，M4 就绪后接线，未就绪先占位并登记 TODO，假设 6）→ 直接指派（→ PENDING_ACCEPTANCE），写指派记录（ASSIGNED）+ 时间线事件（action=派单，comment 含理由），200 WorkOrderResponse；幂等键（TEST-REL-001）；
-   - **L2 路径**：紧急（EMERGENCY）/候选冲突（多候选）/无人可派（启用且 ROLE-004 账号为空）/人工指定时风险门禁判定需审批 → 创建 ApprovalRequest（WORK_ORDER_ASSIGNMENT，M5-3 依赖 approval 模块；approval 模块 M5-4 就绪前本端点返回占位错误并登记 TODO）→ 202 AssignmentDeferredResponse（outcome=PENDING_APPROVAL + approvalRequestId）；**批准前无副作用**（INV-007、AC-010）；
-   - **L3 路径**：riskLevel=L3_RISK → 创建 WorkItem（经 M4 createWorkItem 服务，M4 就绪前占位）→ 202 outcome=WORK_ITEM_CREATED；**L3 无自动派单入口**（AC-032、BR-019）；
+   - **L1 路径**：PENDING_ASSIGNMENT + 信息完整（创建即完整）+ riskLevel=NORMAL/EMERGENCY 且非 L3 + repairerId 提供且候选有效（启用 + ROLE-004，假设 1）+ 未暂停（AgentControlQueryService.isPaused() 真实检查，假设 6）→ 直接指派（→ PENDING_ACCEPTANCE），写指派记录（ASSIGNED）+ 时间线事件（action=派单，comment 含理由），200 WorkOrderResponse；幂等键（TEST-REL-001）；
+   - **L2 路径**：紧急（EMERGENCY）/候选冲突（多候选）/无人可派（启用且 ROLE-004 账号为空）/人工指定时风险门禁判定需审批 → 创建 ApprovalRequest（WORK_ORDER_ASSIGNMENT，复用 approval 模块 M5-4）→ 202 AssignmentDeferredResponse（outcome=PENDING_APPROVAL + approvalRequestId）；**批准前无副作用**（INV-007、AC-010）；
+   - **L3 路径**：riskLevel=L3_RISK → 创建 WorkItem（复用 M4 WorkItemService.createWorkItem）→ 202 outcome=WORK_ITEM_CREATED；**L3 无自动派单入口**（AC-032、BR-019）；
    - 人工派单（客服/经理直接调用）与 Agent 工具（agentAutoAssign）走同一服务端门禁（BR-020、INV-011）。
 3. 实现 `inspectWorkOrder`（ROLE-001/002，If-Match）：PENDING_INSPECTION → passed=true 时 CLOSED；passed=false 时 → IN_PROGRESS 并记录原因（FR-WO-008）；**关闭时若业主从未反馈（owner_feedback 为空）置 closed_without_owner_confirmation=true 并写时间线"未获得业主确认"标注（假设 3，FR-WO-010）**；验收通过关闭同时失效该工单 PENDING 审批（M5-4 接线）。
-4. 实现 `submitOwnerFeedback`（ROLE-005）：satisfied=true 记录反馈；**satisfied=false 时 PENDING_INSPECTION 与 CLOSED 均重新进入 IN_PROGRESS**（BR-012、AC-012：已完工或已关闭工单必须重新进入处理流程并保留前次完工/验收记录（INV-012 仅约束终止状态）），写时间线（action=反馈/重开）并通知物业（时间线可见 + WorkItem 登记依赖 M4，占位登记）（假设 10）；`requestCancelWorkOrder`（ROLE-005：业主只能提交取消申请，置 cancelRequested=true，不直接改变状态（INV-012）；重复申请幂等 200）。
+4. 实现 `submitOwnerFeedback`（ROLE-005）：satisfied=true 记录反馈，不改变主状态；**satisfied=false 时记录反馈、置 reopenRequested=true、创建 WORK_ORDER_INSPECTION 人工提醒（复用 M4 WorkItemService），工单主状态不变**。实现 `confirmWorkOrderReopen`（ROLE-001/002，If-Match）：approved=true 时 CLOSED/PENDING_INSPECTION → IN_PROGRESS 并保留前次完工/验收记录（BR-012、AC-012、假设 10）；approved=false 时清除 reopenRequested 并保留时间线。`requestCancelWorkOrder`（ROLE-005：业主只能提交取消申请，置 cancelRequested=true，不直接改变状态（INV-012）；重复申请幂等 200）。
 5. 前端 `PAGE-WO-003`（我的维修工单，路由 ROLE-004，repair 分区手机布局）：我的工单列表（状态筛选、分页）、详情（定位 + 最小联系信息 + 附件下载、**无账单信息**（AC-004））、接单/拒单（原因必填）、处理记录提交、完工提交（summary + 附件）；`RepairLayout` 与 `RepairHome` 接线（进入我的工单）。
 6. 验证：`TEST-WO-002`（L2：紧急/冲突/无人可派/低置信度创建审批且工单状态不变（批准前无副作用））、`TEST-WO-005`（L3：只创建 WorkItem 无派单、agentAutoAssign 对 L3 拒绝）、`TEST-WO-003`（维修闭环：接单/拒单回 PENDING_ASSIGNMENT 原因保留/处理/完工保持 PENDING_INSPECTION（AC-011）、非本人 403、验收通过/不通过（AC-011 后半））、`TEST-WO-004`（反馈重开：CLOSED 未解决 → IN_PROGRESS 保留前次记录（AC-012））、`TEST-SM-004`（全转换 + 非法转换负向 + L3 不进入自动派单）、`TEST-SEC-004`（维修数据范围与账单不可见（AC-004））、`TEST-REL-001`（派单幂等重放）；手工冒烟：维修手机浏览器完成接单→处理→完工→管理端验收。
 
@@ -166,13 +166,13 @@ api-client 已在 M5-0 按契约 v1.0.5 重新生成。
 5. **对象变化失效联动**（workflow 跨聚合）：工单状态变化（取消/驳回/重开/验收通过关闭）时，该工单 `target_id` 的全部 PENDING ApprovalRequest → INVALIDATED（STATE-APR-001："目标对象版本或状态变化导致前置条件不再满足"）；接线点：cancelWorkOrder、rejectWorkOrder、submitOwnerFeedback（重开）、inspectWorkOrder（通过关闭）（M5-2/M5-3 预留接线点在此实现）。
 6. **调度骨架**：workflow 模块建立定时调度器（`ScheduledScanEnqueuer`，`@Scheduled(fixedDelay=60000)`）：为 `approval_expire_scan`（与 M5-5 的 `workorder_timeout_scan`）定时入队扫描任务，复用 workflow_task 业务唯一键（同类型同 Tenant 同窗口不重复入队）与 SKIP LOCKED 租约（**M7 每日欠费扫描复用同一调度与租约机制**，System Design §10.2）。
 7. 前端 `PAGE-AGT-001`（L2 审批队列，路由 ROLE-001/003，管理端）：列表（待审批/历史（pending/all/mine）、状态标签（含 EXPIRED/INVALIDATED 标识）、分页）、详情（对象快照、建议动作、风险等级、预计副作用、有效期、审批人）、批准/拒绝/退回（意见）/撤回（仅发起人）、**财务领域动作仅 ROLE-003 可操作（ROLE-001 无 ROLE-003 时按钮禁用且服务端 403）**、状态冲突/已失效自动刷新（FLOW-007、Product Design §6）；AdminLayout Agent 中心 → 审批队列菜单接线。
-8. 验证：`TEST-SM-009`（STATE-APR-001 全生命周期：创建→批准/拒绝/退回/撤回/24h 过期/对象变化失效；财务领域仅 ROLE-003 可 APPROVED（INV-004）；退回后必须创建关联新请求（INV-014）；过期/失效/拒绝的审批不得执行（INV-014、AC-023 前置））、`TEST-WO-002` 后半（审批批准后执行派单：工单 PENDING_ACCEPTANCE + 指派记录 + 时间线；批准时对象状态已变化 → 409/INVALIDATED 不执行）、`TEST-REL-001`（审批执行幂等）、`TEST-MIG-001/004`（V15）；手工冒烟：创建紧急工单 → 审批队列可见 → 经理批准 → 工单已派单。
+8. 验证：`TEST-SM-009`（STATE-APR-001 全生命周期：创建→批准/拒绝/退回/撤回/24h 过期/对象变化失效；财务领域仅 ROLE-003 可 APPROVED（INV-004）；退回后必须创建关联新请求（INV-014）；过期/失效/拒绝的审批不得执行（INV-014、AC-023 前置））、`TEST-WO-002` 后半（审批批准后执行派单：工单 PENDING_ACCEPTANCE + 指派记录 + 时间线；批准时对象状态已变化 → 409/INVALIDATED 不执行）、`TEST-REL-001`（审批执行幂等）、`TEST-MIG-001/004`（V19）；手工冒烟：创建紧急工单 → 审批队列可见 → 经理批准 → 工单已派单。
 
 ### P007-M5-5 超时提醒与配置（FR-WO-011、AC-033 + TEST-WO-006）
 
 1. 实现 `workorder_timeout_scan` 扫描任务（workflow 模块 `WorkOrderTimeoutTaskHandler`，复用 M5-4 调度骨架）：
    - 规则（FR-WO-011）：PENDING_ACCEPTANCE 超过 `acceptance_timeout_minutes`（默认 30 分钟，按工单覆盖）→ 接单超时提醒；IN_PROGRESS 超过 `expected_completion_at`（有值时）→ 处理超时提醒；PENDING_INSPECTION 超过 `inspection_timeout_hours`（默认 24 小时，按工单覆盖）→ 验收超时提醒；
-   - **一次有效内部提醒**（AC-033）：提醒 = 创建 WorkItem（依赖 M4 operations WorkItem 最小表与 createWorkItem 服务，M4 未交付时本步骤顺延）；同工单同超时类型不得重复创建未关闭 WorkItem（业务唯一键/查询防重）；
+   - **一次有效内部提醒**（AC-033）：提醒 = 创建 WorkItem（复用 M4 WorkItemService.createWorkItem，WorkItemType 新增 WORK_ORDER_TIMEOUT）；同工单同超时类型不得重复创建未关闭 WorkItem（业务唯一键/查询防重）；
    - 阈值调整（updateWorkOrderTimeoutSettings）后按新阈值执行并保留调整记录（审计/时间线）。
 2. 前端 `PAGE-WO-002` 补充：超时设置区（ROLE-001：默认值展示与单工单覆盖调整）、超时提醒标识（详情页展示"已超时"与提醒状态）；`PAGE-WO-001` 列表补充超时筛选/标识（若契约字段允许，仅时间线/状态展示，不新增契约字段）。
 3. 验证：`TEST-WO-006`（AC-033：构造超时工单（createdAt/expectedCompletionAt 回拨）→ 扫描创建一次有效提醒；同工单重复扫描不重复创建；阈值调整后按新阈值；调整记录保留）、`TEST-SM-004` 回归；MigrationTest 回归；手工冒烟：回拨时间构造超时 → Worker 扫描 → 管理端可见提醒。
@@ -193,7 +193,7 @@ api-client 已在 M5-0 按契约 v1.0.5 重新生成。
 ### P007-M5-7 安全隔离与回归收口
 
 1. `SecurityIsolationIntegrationTest` 扩展：M5 新端点跨 Tenant 越权负向（work-orders 11、repair-work-orders 6、owner-work-orders 6、approvals 6、files 下载、agentAutoAssign/agentRequestApproval 2 个工具端点随机 UUID 全部 404/403 逐字段一致，写 `security_event` 结构化安全日志断言；Tenant A/B 工单资源夹具、Tenant A 第二业主工单资源、维修人员跨 Tenant 工单负向）。
-2. `TEST-MIG-002/005` 增量升级与回滚演练：V11 → V15 增量升级成功（种子保留）；V14/V15 expand/contract 回滚验证（drop 新表不伤数据、脚本可完整重放、Flyway 重复执行保护）。
+2. `TEST-MIG-002/005` 增量升级与回滚演练：V17 → V19 增量升级成功（种子保留）；V18/V19 expand/contract 回滚验证（drop 新表不伤数据、脚本可完整重放、Flyway 重复执行保护）。
 3. 前端通用状态抽查：PAGE-OWN-004/PAGE-WO-001/PAGE-WO-002/PAGE-WO-003/PAGE-AGT-001 五页加载/空/成功/校验失败/系统失败/无权限/状态冲突七类状态抽查；Nginx 同源代理下全链路 200（沿用 M2-5/P004-M3-5 冒烟模式）。
 4. 全量回归：`npm run verify`（含 CI 触发）全绿；`TEST-CON-001/002/003/004/005`、`TEST-MIG-001~005`、Java 全量（含 M1~M4 回归）、前端 4 项、Python 全量全绿；selectOne 清零校验通过（P004 纪律）。
 
@@ -254,7 +254,7 @@ api-client 已在 M5-0 按契约 v1.0.5 重新生成。
 （执行过程中使用带日期的复选框，任务部分完成时拆成"已完成"和"剩余"。）
 
 - [x] 2026-08-21：创建本 ExecPlan（P007-M5）Draft v0.1.0；登记决策 1/2/3 与假设 1~12 待项目负责人确认；创建分支。
-- [x] 2026-08-26：M5-0 计划修订与契约升级——P007 Active v1.0.0（负责人改为曾旭辉、分支改为 feat/m5-repair-and-approval、Migration 改为 V18~V19、删除 M4 占位口径）；API Contract v1.0.5 升级（新增端点、补字段、补 If-Match/Idempotency-Key）；api-client 重新生成。
+- [x] 2026-08-26：M5-0 计划修订与契约升级——P007 Review v1.0.0（负责人改为曾旭辉、分支改为 feat/m5-repair-and-approval、Migration 改为 V18~V19、删除 M4 占位口径）；API Contract v1.0.5 升级（新增端点、补字段、补 If-Match/Idempotency-Key）；api-client 重新生成。
 - [ ] P007-M5-1：workorder 模块与报修创建链路（Migration V18 + 创建/详情/列表/业主附件 + PAGE-OWN-004）。
 - [ ] P007-M5-2：管理端工单管理（取消/驳回/预计完成时间/附件下载 + PAGE-WO-001/002）。
 - [ ] P007-M5-3：维修闭环与统一派单门禁（repair 端点 + assignWorkOrder L1/L2/L3 + 验收/confirmWorkOrderReopen + PAGE-WO-003）。
@@ -273,7 +273,7 @@ api-client 已在 M5-0 按契约 v1.0.5 重新生成。
 （决策需项目负责人确认后生效；假设不改变业务含义，记录并等待确认。）
 
 - **决策 1（2026-08-26 更新）**：M5 原由李彬承担，因李彬无时间，改由曾旭辉接手执行全部范围（2026-08-26 团队调整）。
-- **决策 2（待项目负责人确认）**：M5 审批执行器范围——实现 `WORK_ORDER_ASSIGNMENT` 执行器（批准后重新校验并派单，M5 交付物 AC-010 所需）；`WORK_ORDER_PRIORITY_CHANGE`/`COLLECTION_RESUME`/`COLLECTION_LETTER_SEND` 只建生命周期与快照（枚举、过期、失效、撤回、退回完整），M5 创建入口白名单仅 `WORK_ORDER_ASSIGNMENT`；未注册执行器的 actionType 批准时 409 `EXECUTOR_NOT_IMPLEMENTED` 保守拒绝，待 M7/M8 接线后移除。理由：优先级变更执行语义在契约/模型无承载（无 priority 字段），需在 US-010 场景（M8）前另行确认，不臆测业务含义；COLLECTION_* 执行器属 M7。
+- **决策 2（已确认，2026-08-26）**：M5 审批执行器范围——实现 `WORK_ORDER_ASSIGNMENT` 执行器（批准后重新校验并派单，M5 交付物 AC-010 所需）；`WORK_ORDER_PRIORITY_CHANGE`/`COLLECTION_RESUME`/`COLLECTION_LETTER_SEND` 只建生命周期与快照（枚举、过期、失效、撤回、退回完整），M5 创建入口白名单仅 `WORK_ORDER_ASSIGNMENT`；未注册执行器的 actionType 批准时 409 `EXECUTOR_NOT_IMPLEMENTED` 保守拒绝，待 M7/M8 接线后移除。
 - **决策 3（2026-08-26 更新）**：**并行计划 Migration 编号全局分配纪律**——P006（M4）V12~V13、P005（M6）V16~V17、P007（M5）**V18~V19**（原 V14~V15 作废，因 M4/M6 已合入 main 占用 V12~V17，后续 M5 在此之后顺延）；各并行分支编号互不重叠，合入 main 顺序不影响 Flyway 单调性。
 - **假设 1**：维修人员候选有效性 = 账号启用且具有 ROLE-004（契约/领域无技能标签实体）；"技能匹配"由维修 Agent 推荐逻辑承载（推荐理由入时间线，TEST-AGENT-003 eval 覆盖），服务端只校验候选账号有效性；人工指定 repairerId 同样校验。
 - **假设 2**：见决策 2（创建入口白名单与未接线执行器保守拒绝口径）。
@@ -284,7 +284,7 @@ api-client 已在 M5-0 按契约 v1.0.5 重新生成。
 - **假设 7**：`assignWorkOrder` 未指定 repairerId 时（服务端按推荐决策），服务端以工单 `assigned_repairer_id`（Agent 推荐写入）为候选；候选为空且存在唯一可用维修人员时由 Agent 推荐流程保证（Agent 决策三分支）；人工不指定时按推荐候选执行 L1/L2/L3 判定。
 - **假设 8（2026-08-26 更新）**：超时提醒的 WorkItem 创建直接使用 M4 `operations` 的 WorkItemService.createWorkItem，WorkItemType 新增 WORK_ORDER_TIMEOUT。
 - **假设 9**：M5 创建入口必填齐（unitId/description/contactPhone）→ 工单创建即信息完整进入 `PENDING_ASSIGNMENT`；`PENDING_INFO` 为状态机保留状态，M5 无创建入口（TEST-SM-004 构造验证其转换），后续 Agent 追问补全场景（M4 客服 Agent）如需使用再接线。
-- **假设 10**：`submitOwnerFeedback` satisfied=false 时 PENDING_INSPECTION（已完工）与 CLOSED（已关闭）均重新进入 IN_PROGRESS（BR-012 语义），保留前次完工/验收记录；satisfied=true 仅记录反馈不改变状态。
+- **假设 10（2026-08-26 更新）**：`submitOwnerFeedback` satisfied=false 时只设置 reopenRequested=true 并创建 WORK_ORDER_INSPECTION 人工提醒，工单主状态不变；satisfied=true 仅记录反馈不改变状态。`confirmWorkOrderReopen`（ROLE-001/002）确认后 CLOSED/PENDING_INSPECTION → IN_PROGRESS 并保留前次完工/验收记录（BR-012 语义）；驳回则清除 reopenRequested 并保留时间线。
 - **假设 11**：`updateWorkOrderTimeoutSettings` 语义 = 对路径 workOrderId 的单工单覆盖（overrides），默认值（30 分钟/24 小时）由 Migration 种子固化；契约无"更新默认值"的独立请求字段（FR-WO-011"配置默认值"以覆盖表达，待确认）。
 - **假设 12（2026-08-26 更新）**：工单详情响应在 API Contract v1.0.5 中已补充 attachments 字段（WorkOrderDetailResponse/OwnerWorkOrderDetailResponse/RepairWorkOrderResponse），M5 实现时直接返回附件列表。
 
@@ -296,4 +296,4 @@ api-client 已在 M5-0 按契约 v1.0.5 重新生成。
 
 - 2026-08-21：创建初版计划，作为 Delivery Plan M5 里程碑的实施 ExecPlan（P007）；完成编码就绪检查并登记决策 1/2/3 与假设 1~12 待项目负责人确认；M5-1~M5-4 与 M4 并行、M5-5/M5-6 依赖 M4 的执行顺序登记在 §6/§7/§10。
 - 2026-08-21：**Migration 编号全局重排（并行计划编号纪律）**：P006（M4）占 V12~V13（agent_run/agent_control/work_item/failed_task），P007（M5）改占 **V14（work_order 五表）~V15（approval_request）**，P005（M6）占 V16~V17（见 P005）；各并行分支编号互不重叠，合入 main 顺序不影响 Flyway 单调性；后续并行计划的 Migration 编号在 ExecPlan 创建时全局分配（登记于 §13 决策 3 与 P005 §13）。
-- 2026-08-26：**M5-0 计划修订与契约升级**（曾旭辉执行）：状态 Draft→Active v1.0.0；负责人改为曾旭辉；分支改为 feat/m5-repair-and-approval（基于 296f794）；Migration 编号改为 V18~V19（V14~V15 作废，避免与已合入的 M4 V13 冲突）；删除所有"M4 未就绪时占位/顺延"口径（M4 PR #31 已合入）；M5 全部步骤直接复用 AgentControlQueryService/WorkItemService/AgentRunRegistrationService/ToolPipeline/AgentRunDispatcher；API Contract 升级至 v1.0.5（新增 query-work-order-context/classify-work-order/confirmWorkOrderReopen/维修附件上传端点、补 If-Match/Idempotency-Key、补 attachments/assignmentHistory/timeline 字段）；api-client 重新生成。
+- 2026-08-26：**M5-0 计划修订与契约升级**（曾旭辉执行）：状态 Draft→Review v1.0.0；负责人改为曾旭辉；分支改为 feat/m5-repair-and-approval（基于 296f794）；Migration 编号改为 V18~V19（V14~V15 作废，避免与已合入的 M4 V13 冲突）；删除所有"M4 未就绪时占位/顺延"口径（M4 PR #31 已合入）；M5 全部步骤直接复用 AgentControlQueryService/WorkItemService/AgentRunRegistrationService/ToolPipeline/AgentRunDispatcher；API Contract 升级至 v1.0.5（新增 query-work-order-context/classify-work-order/confirmWorkOrderReopen/维修附件上传端点、补 If-Match/Idempotency-Key、补 attachments/assignmentHistory/timeline 字段）；api-client 重新生成。

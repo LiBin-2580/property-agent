@@ -127,7 +127,7 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 - `docs/plans/completed/P004-m3-knowledge-and-customer-service.md`（已完成并归档，2026-08-21；M3 知识库与客服对话人工闭环交付，验收通过）
 - `docs/plans/active/P005-m6-billing-and-payments.md`（Review v1.1.0，2026-08-24 更新；M6 实现、Review 修复与遗漏收口完成，等待项目负责人复审）
 - `docs/plans/active/P006-m4-agent-runtime-and-customer-service-agent.md`（Active v1.0.0，2026-08-21；M4 Agent 运行时底座与客服 Agent，负责人李彬，三决策已确认，P006-M4-1a/1b/2/3/4a/4b/5/6 已完成，M4 里程碑完成）
-- `docs/plans/active/P007-m5-workorder-and-approval.md`（Active v1.0.0，2026-08-26；M5 报修工单闭环与 L2 审批，负责人曾旭辉，M5-0 契约升级已完成）
+- `docs/plans/active/P007-m5-workorder-and-approval.md`（Review v1.0.0，2026-08-26；M5 报修工单闭环与 L2 审批，负责人曾旭辉，M5-0 契约升级已完成，待复审）
 
 ## 当前验证状态
 
@@ -143,7 +143,7 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 - Product Design：已关闭三项 Review Blocking，覆盖 24 个页面、8 条核心流程和通用页面状态，与 Domain Model 交叉校准并形成 `Active` v1.0.0。
 - Domain Model：已关闭三项 Review Blocking，覆盖 29 个实体、核心状态机、14 条权限与业务不变量、幂等与审计规则，形成 `Active` v1.0.0。
 - System Design：已通过独立 Review（opencode 受李彬委托代曾旭辉执行）并转为 Active v1.0.1；`BLK-SYS-001` 至 `BLK-SYS-009` 已全部关闭，ADR-003 至 ADR-012 已记录架构决策；v1.0.1（2026-08-12）同步 Python 3.13.12、回填统一验证命令与精确版本锁定。
-- API Contract：`docs/06-api-contract.yaml` Active v1.0.4（Review），覆盖 123 个路径、140 个操作与内部 Agent 工具/Runtime 契约；v1.0.3 补齐 4b Tool 安全语义、AgentReplySource 与可信 Run 上下文约束；v1.0.4 补 processingState 增量（M4-5）；Review 通过后转 Active。
+- API Contract：`docs/06-api-contract.yaml` Review v1.0.5，覆盖 M5 新增端点（query-work-order-context/classify-work-order/confirmWorkOrderReopen/维修附件上传）、Schema 补全（attachments/assignmentHistory/timeline/reopenRequested/closedWithoutOwnerConfirmation）、If-Match/Idempotency-Key 补全、WorkItemType WORK_ORDER_TIMEOUT；Review 通过后转 Active。
 - AI Agent Spec：`docs/07-ai-agent-spec.md` Active v1.1.0，已同步 M4 报修/缴费转人工、多意图原子处理和失败降级口径；Review 通过转 Active（2026-08-22）。
 - Quality Spec：`docs/08-quality-spec.md` Active v1.1.0，DoD、测试层级、门禁、AC/NFR 到 TEST 映射与人工验收已建立，`BLK-QS-001` 至 `BLK-QS-003` 全部关闭；v1.1.0（2026-08-12）冻结浏览器兼容性版本与性能测试工具/数据集基准。
 - Traceability Matrix：`docs/traceability-matrix.md` Active v1.0.1，73 个 FR 双向追踪完整，87 行状态全部为 `Ready`，`BLK-TM-001` 至 `BLK-TM-003` 已全部关闭；v1.0.1 修正两处 eval 责任编号。

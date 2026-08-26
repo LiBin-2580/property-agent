@@ -91,7 +91,7 @@ related_documents:
 | FR-WO-006 | BR-010、BR-019 | PAGE-WO-002、FLOW-004 | ENTITY-WO-001、STATE-WO-001 | agentCreateWorkItem、agentRequestApproval | AGENT-002（L3 转人工 / L2 审批）；create-work-item、request-approval | AC-010、AC-032 | TEST-WO-002、TEST-WO-005、TEST-AGENT-003 | Ready |
 | FR-WO-007 | BR-003、BR-011 | PAGE-WO-003、FLOW-004 | ENTITY-WO-001、ENTITY-WO-002、STATE-WO-001 | acceptWorkOrder、rejectAssignment、addRepairProgress、completeWorkOrder、setExpectedCompletion | 不适用（维修人员人工操作） | AC-004、AC-011 | TEST-WO-003 | Ready |
 | FR-WO-008 | BR-011 | PAGE-WO-002、FLOW-004 | ENTITY-WO-001、STATE-WO-001 | inspectWorkOrder | 不适用（客服/经理人工验收） | AC-011 | TEST-WO-003、TEST-SM-004 | Ready |
-| FR-WO-009 | BR-012、INV-012 | PAGE-OWN-004、PAGE-WO-002 | ENTITY-WO-001、STATE-WO-001 | submitOwnerFeedback | 不适用（业主反馈） | AC-012 | TEST-WO-004 | Ready |
+| FR-WO-009 | BR-012、INV-012 | PAGE-OWN-004、PAGE-WO-002 | ENTITY-WO-001、STATE-WO-001 | submitOwnerFeedback、confirmWorkOrderReopen | 不适用（业主反馈+物业确认） | AC-012 | TEST-WO-004 | Ready |
 | FR-WO-010 | BR-011 | PAGE-WO-002 | ENTITY-WO-001、STATE-WO-001 | inspectWorkOrder | 不适用 | 人工验收覆盖（无独立 AC） | TEST-UAT-001 | Ready |
 | FR-WO-011 | BR-001 | PAGE-WO-002、PAGE-HOME-001 | ENTITY-WO-001、ENTITY-OPS-001 | getWorkOrderTimeoutSettings、updateWorkOrderTimeoutSettings | 不适用（Java Worker 确定性任务） | AC-033 | TEST-WO-006 | Ready |
 | FR-WO-012 | BR-001 | PAGE-WO-002、FLOW-008 | ENTITY-WO-003 | getWorkOrder、getAuditEvent | AGENT-002（决策事件入时间线） | AC-024（时间线端到端） | TEST-E2E-001 | Ready |
