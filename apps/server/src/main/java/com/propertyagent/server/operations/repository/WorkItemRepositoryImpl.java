@@ -31,4 +31,10 @@ public class WorkItemRepositoryImpl implements WorkItemRepository {
                 .eq(WorkItem::getId, id);
         return workItemMapper.selectList(wrapper).stream().findFirst();
     }
+
+    @Override
+    public Optional<UUID> findByBusinessKey(UUID tenantId, String businessKey) {
+        LambdaQueryWrapper<WorkItem> wrapper = new LambdaQueryWrapper<WorkItem>().eq(WorkItem::getTenantId, tenantId).eq(WorkItem::getBusinessKey, businessKey);
+        return workItemMapper.selectList(wrapper).stream().map(WorkItem::getId).findFirst();
+    }
 }

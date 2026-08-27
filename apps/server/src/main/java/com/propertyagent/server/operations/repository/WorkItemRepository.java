@@ -15,4 +15,5 @@ public interface WorkItemRepository {
     void insert(WorkItem workItem);
 
     Optional<WorkItem> findById(UUID tenantId, UUID id);
+    Optional<UUID> findByBusinessKey(UUID tenantId, String businessKey);
 }

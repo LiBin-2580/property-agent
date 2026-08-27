@@ -178,6 +178,17 @@ public class WorkOrderRepository {
                 a.getId(), a.getTenantId(), a.getCommunityId(), a.getWorkOrderId(), a.getRepairerId(), a.getAssignedByType(), a.getAssignedBy(), a.getReason(), timestamp(a.getAssignedAt()), a.getStatus());
     }
 
+    public int updateCurrentAssignment(UUID tenantId, UUID workOrderId, UUID repairerId, String status, String reason) {
+        return jdbc.update("UPDATE work_order_assignment SET status=?, accepted_at=CASE WHEN ?='ACCEPTED' THEN NOW() ELSE accepted_at END, rejected_at=CASE WHEN ?='REJECTED' THEN NOW() ELSE rejected_at END, reject_reason=CASE WHEN ?='REJECTED' THEN ? ELSE reject_reason END WHERE tenant_id=? AND work_order_id=? AND repairer_id=? AND status='ASSIGNED'",
+                status, status, status, status, reason, tenantId, workOrderId, repairerId);
+    }
+
+    public List<WorkOrderAssignment> listAssignments(UUID tenantId, UUID workOrderId) {
+        return jdbc.query("SELECT * FROM work_order_assignment WHERE tenant_id=? AND work_order_id=? ORDER BY assigned_at", (rs, row) -> {
+            WorkOrderAssignment a = new WorkOrderAssignment(); a.setId(rs.getObject("id", UUID.class)); a.setTenantId(rs.getObject("tenant_id", UUID.class)); a.setCommunityId(rs.getObject("community_id", UUID.class)); a.setWorkOrderId(rs.getObject("work_order_id", UUID.class)); a.setRepairerId(rs.getObject("repairer_id", UUID.class)); a.setAssignedByType(rs.getString("assigned_by_type")); a.setAssignedBy(rs.getObject("assigned_by", UUID.class)); a.setReason(rs.getString("reason")); a.setAssignedAt(instant(rs, "assigned_at")); a.setStatus(rs.getString("status")); a.setAcceptedAt(instant(rs, "accepted_at")); a.setRejectedAt(instant(rs, "rejected_at")); a.setRejectReason(rs.getString("reject_reason")); return a;
+        }, tenantId, workOrderId);
+    }
+
     public int assignRepairer(UUID tenantId, UUID id, UUID repairerId, long version, Instant expectedAt) {
         return jdbc.update("UPDATE work_order SET assigned_repairer_id=?, expected_completion_at=?, status='PENDING_ACCEPTANCE', updated_at=NOW(), version=version+1 WHERE tenant_id=? AND id=? AND status='PENDING_ASSIGNMENT' AND version=?",
                 repairerId, timestamp(expectedAt), tenantId, id, version);
@@ -238,6 +249,13 @@ public class WorkOrderRepository {
                 "SELECT count(*) FROM work_order_attachment WHERE tenant_id=? AND work_order_id=?",
                 Long.class, tenantId, workOrderId);
         return value == null ? 0 : value;
+    }
+
+    public boolean attachmentsBelongToWorkOrder(UUID tenantId, UUID workOrderId, List<UUID> attachmentIds) {
+        if (attachmentIds == null || attachmentIds.isEmpty()) return true;
+        Integer count = namedJdbc.queryForObject("SELECT count(*) FROM work_order_attachment WHERE tenant_id=:tenantId AND work_order_id=:workOrderId AND id IN (:ids)",
+                new MapSqlParameterSource("tenantId", tenantId).addValue("workOrderId", workOrderId).addValue("ids", attachmentIds), Integer.class);
+        return count != null && count == attachmentIds.stream().distinct().count();
     }
 
     // ── 工单号生成（简单计数器，与 bill_no_seq 同模式）──

@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.util.Set;
 import java.util.UUID;
+import java.util.Optional;
 
 /**
  * WorkItemService 实现（M4-3，假设 5）。
@@ -42,6 +43,19 @@ public class WorkItemServiceImpl implements WorkItemService {
     @Transactional
     public UUID createWorkItem(UUID tenantId, UUID communityId, String type,
                                UUID objectId, String summary, UUID assignedToId) {
+        return createWorkItem(tenantId, communityId, type, objectId, summary, assignedToId, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<UUID> findByBusinessKey(UUID tenantId, String businessKey) {
+        return workItemRepository.findByBusinessKey(tenantId, businessKey);
+    }
+
+    @Override
+    @Transactional
+    public UUID createWorkItem(UUID tenantId, UUID communityId, String type,
+                               UUID objectId, String summary, UUID assignedToId, String businessKey) {
         // 参数校验
         if (type == null || !VALID_TYPES.contains(type)) {
             throw new BusinessException("INVALID_WORK_ITEM_TYPE", HttpStatus.BAD_REQUEST,
@@ -65,6 +79,7 @@ public class WorkItemServiceImpl implements WorkItemService {
         workItem.setObjectId(objectId);
         workItem.setSummary(summary);
         workItem.setAssignedToId(assignedToId);
+        workItem.setBusinessKey(businessKey);
         workItem.setCreatedAt(Instant.now());
         workItem.setUpdatedAt(Instant.now());
 
