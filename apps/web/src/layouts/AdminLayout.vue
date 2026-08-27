@@ -36,6 +36,7 @@ const showWorkOrders = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
         <el-sub-menu v-if="showAgentControls" index="agent">
           <template #title>Agent 中心</template>
           <el-menu-item index="/admin/agent-controls">控制与失败任务</el-menu-item>
+          <el-menu-item index="/admin/approvals">审批队列</el-menu-item>
         </el-sub-menu>
         <el-sub-menu v-if="showBilling" index="billing">
           <template #title>收费管理</template>

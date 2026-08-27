@@ -455,6 +455,28 @@ class WorkOrderIntegrationTest {
         assertEquals(1, seed.queryForObject("SELECT count(*) FROM work_order_event WHERE work_order_id=?", Integer.class, id));
     }
 
+    @Test
+    void emergencyAssignmentCreatesAndApprovesRealL2Request() throws Exception {
+        Auth owner = loginOwner(); Auth manager = loginManager();
+        UUID repairerId = seed.queryForObject("SELECT id FROM internal_account WHERE username='wo-repairer'", UUID.class);
+        JsonNode order = createOwnerOrder(owner, "m5-4-l2", "紧急派单"); UUID id = UUID.fromString(order.get("id").asText());
+        seed.update("UPDATE work_order SET risk_level='EMERGENCY' WHERE id=?", id);
+        JsonNode deferred = json(mockMvc.perform(post("/api/v1/work-orders/" + id + "/assignments").with(xsrf(manager))
+                        .header("If-Match", "0").header("Idempotency-Key", "l2-request")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"repairerId\":\"" + repairerId + "\",\"reason\":\"紧急需审批\"}"))
+                .andExpect(status().isAccepted()).andReturn());
+        UUID approvalId = UUID.fromString(deferred.get("approvalRequestId").asText());
+        assertEquals("PENDING_APPROVAL", deferred.get("outcome").asText());
+        assertEquals("PENDING", json(mockMvc.perform(get("/api/v1/approval-requests/" + approvalId).with(xsrf(manager))).andExpect(status().isOk()).andReturn()).get("status").asText());
+        JsonNode approved = json(mockMvc.perform(post("/api/v1/approval-requests/" + approvalId + "/approve").with(xsrf(manager))
+                        .header("If-Match", "0").header("Idempotency-Key", "approve-l2")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"comment\":\"经理批准\"}"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("APPROVED", approved.get("status").asText());
+        assertEquals("PENDING_ACCEPTANCE", seed.queryForObject("SELECT status FROM work_order WHERE id=?", String.class, id));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM work_order_assignment WHERE work_order_id=?", Integer.class, id));
+    }
+
     private void assertDownload(Auth auth, String fileId, byte[] expectedBytes) throws Exception {
         var result = mockMvc.perform(get("/api/v1/files/" + fileId).with(xsrf(auth)))
                 .andExpect(status().isOk())

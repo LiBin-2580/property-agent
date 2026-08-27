@@ -7,6 +7,7 @@ import com.propertyagent.server.identity.api.OwnerAccountQueryService;
 import com.propertyagent.server.identity.api.OwnerAccountBrief;
 import com.propertyagent.server.identity.api.RepairerQueryService;
 import com.propertyagent.server.operations.api.WorkItemService;
+import com.propertyagent.server.approval.api.ApprovalRequestService;
 import com.propertyagent.server.property.api.UnitOwnerBindingQueryService;
 import com.propertyagent.server.property.api.ConversationUnitQueryService;
 import com.propertyagent.server.shared.BusinessException;
@@ -65,17 +66,19 @@ public class WorkOrderApplicationService {
     private final WorkItemService workItemService;
     private final RepairerQueryService repairers;
     private final ObjectMapper objectMapper;
+    private final ApprovalRequestService approvalRequests;
 
     public WorkOrderApplicationService(WorkOrderRepository repository, UnitOwnerBindingQueryService bindings,
             CurrentActorService actors, ConversationUnitQueryService units, OwnerAccountQueryService owners,
             InternalAccountQueryService staff, MinioClient minio, ObjectStorageProperties storage, JdbcTemplate jdbc,
-            org.springframework.context.ApplicationEventPublisher events, WorkItemService workItemService, RepairerQueryService repairers, ObjectMapper objectMapper) {
+            org.springframework.context.ApplicationEventPublisher events, WorkItemService workItemService, RepairerQueryService repairers, ObjectMapper objectMapper, ApprovalRequestService approvalRequests) {
         this.repository = repository; this.bindings = bindings; this.actors = actors;
         this.units = units; this.owners = owners; this.staff = staff;
         this.minio = minio; this.storage = storage; this.jdbc = jdbc; this.events = events;
         this.workItemService = workItemService;
         this.repairers = repairers;
         this.objectMapper = objectMapper;
+        this.approvalRequests = approvalRequests;
     }
 
     @Transactional
@@ -340,11 +343,11 @@ public class WorkOrderApplicationService {
         TenantContext ctx = context(); repository.activateContext(ctx.tenantId(), ctx.communityId());
         WorkOrder current = repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound);
         if (!hasAuthority("ROLE-001") && !hasAuthority("ROLE-002")) throw new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN, "无权派单");
-        if (!WorkOrder.RISK_NORMAL.equals(current.getRiskLevel()) && !WorkOrder.RISK_L3.equals(current.getRiskLevel())) throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "L2 审批模块尚未接线，不能创建假审批");
         String hash = hash(String.valueOf(request.repairerId()) + "|" + request.expectedCompletionAt() + "|" + request.reason() + "|" + request.previousRequestId());
         UUID replay = claimOrReplay(ctx.tenantId(), idempotencyKey, hash);
         if (replay != null) {
             if (WorkOrder.RISK_L3.equals(current.getRiskLevel())) return new WorkOrderDtos.AssignmentCommandResult(new WorkOrderDtos.AssignmentDeferredResponse("WORK_ITEM_CREATED", null, replay, "L3 高风险，已转人工"), true);
+            if (!WorkOrder.RISK_NORMAL.equals(current.getRiskLevel())) return new WorkOrderDtos.AssignmentCommandResult(new WorkOrderDtos.AssignmentDeferredResponse("PENDING_APPROVAL", replay, null, "需经理审批"), true);
             try {
                 String snapshot = jdbc.queryForObject("SELECT response::text FROM idempotency_record WHERE tenant_id=? AND key=?", String.class, ctx.tenantId(), idempotencyKey);
                 return new WorkOrderDtos.AssignmentCommandResult(objectMapper.readValue(snapshot, WorkOrderDtos.WorkOrderResponse.class), true);
@@ -356,6 +359,12 @@ public class WorkOrderApplicationService {
             UUID workItemId = workItemService.createWorkItemIfAbsent(ctx.tenantId(), ctx.communityId(), "L3_CASE", id, wo.getDescription(), null, "work-order:l3:" + id);
             completeIdempotencySnapshot(ctx.tenantId(), idempotencyKey, new WorkOrderDtos.AssignmentDeferredResponse("WORK_ITEM_CREATED", null, workItemId, "L3 高风险，已转人工"));
             return new WorkOrderDtos.AssignmentCommandResult(new WorkOrderDtos.AssignmentDeferredResponse("WORK_ITEM_CREATED", null, workItemId, "L3 高风险，已转人工"), false);
+        }
+        if (!WorkOrder.RISK_NORMAL.equals(wo.getRiskLevel())) {
+            var created = approvalRequests.createWorkOrderAssignment(ctx.tenantId(), ctx.communityId(), id, versionNumber(wo), ctx.operatorId(), staffName(), request.reason(), request.repairerId(), request.expectedCompletionAt(), request.previousRequestId());
+            var payload = new WorkOrderDtos.AssignmentDeferredResponse("PENDING_APPROVAL", created.id(), null, "需经理审批");
+            completeIdempotencySnapshot(ctx.tenantId(), idempotencyKey, payload);
+            return new WorkOrderDtos.AssignmentCommandResult(payload, false);
         }
         UUID repairer = request.repairerId() != null ? request.repairerId() : wo.getRecommendedRepairerId();
         if (repairer == null || !isAvailableRepairer(ctx, repairer)) throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "没有可用维修人员");

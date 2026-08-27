@@ -163,6 +163,12 @@ public class SecurityConfig {
                         .hasAuthority("ROLE-005")
                         .requestMatchers("/api/v1/repair/work-orders", "/api/v1/repair/work-orders/**")
                         .hasAuthority("ROLE-004")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/approval-requests", "/api/v1/approval-requests/**")
+                        .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003")
+                        .requestMatchers("/api/v1/approval-requests/*/approve", "/api/v1/approval-requests/*/reject", "/api/v1/approval-requests/*/return")
+                        .hasAnyAuthority("ROLE-001", "ROLE-003")
+                        .requestMatchers("/api/v1/approval-requests/*/withdraw")
+                        .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003")
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((req, res, e) -> writeProblem(res, 401, "UNAUTHENTICATED", "未登录或会话已过期"))
