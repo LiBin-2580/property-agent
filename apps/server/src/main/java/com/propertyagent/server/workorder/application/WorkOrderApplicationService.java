@@ -316,7 +316,8 @@ public class WorkOrderApplicationService {
         if (!Set.of(WorkOrder.STATUS_PENDING_INSPECTION, WorkOrder.STATUS_CLOSED).contains(wo.getStatus())) throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "当前状态不允许反馈");
         if (repository.updateOwnerFeedback(ctx.tenantId(), id, request.comment(), request.satisfied(), versionNumber(wo)) == 0) throw versionConflict();
         if (!request.satisfied()) {
-            String key = "work-order:inspection:" + id + ":v" + versionNumber(wo);
+            UUID completionEventId = repository.listEvents(ctx.tenantId(), id).stream().filter(e -> "COMPLETED".equals(e.getAction())).reduce((first, second) -> second).map(WorkOrderEvent::getId).orElseThrow(() -> new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "工单缺少完工发生记录"));
+            String key = "work-order:inspection:" + id + ":completion:" + completionEventId;
             workItemService.createWorkItemIfAbsent(ctx.tenantId(), ctx.communityId(), "WORK_ORDER_INSPECTION", id, request.comment() == null ? "业主反馈未解决" : request.comment(), null, key);
         }
         recordEvent(ctx, id, "OWNER_FEEDBACK", wo.getStatus(), wo.getStatus(), "OWNER", ctx.operatorId(), "业主", request.comment());

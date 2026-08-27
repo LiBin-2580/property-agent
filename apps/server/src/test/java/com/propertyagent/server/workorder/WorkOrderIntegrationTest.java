@@ -373,6 +373,10 @@ class WorkOrderIntegrationTest {
                         .with(xsrf(repairer)).header("If-Match", "1"))
                 .andExpect(status().isOk()).andReturn());
         assertEquals("IN_PROGRESS", accepted.get("status").asText());
+        assertEquals("1-101", accepted.get("unitName").asText());
+        assertTrue(accepted.get("unitAddress").asText().contains("1号楼"));
+        assertEquals("ACCEPTED", seed.queryForObject("SELECT status FROM work_order_assignment WHERE work_order_id=?", String.class, UUID.fromString(created.get("id").asText())));
+        assertNotNull(seed.queryForObject("SELECT accepted_at FROM work_order_assignment WHERE work_order_id=?", Object.class, UUID.fromString(created.get("id").asText())));
         mockMvc.perform(post("/api/v1/repair/work-orders/" + created.get("id").asText() + "/progress")
                         .with(xsrf(repairer)).contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"已完成现场检查\"}"))
                 .andExpect(status().isCreated());
@@ -394,6 +398,61 @@ class WorkOrderIntegrationTest {
                         .with(xsrf(manager)).header("If-Match", "5").contentType(MediaType.APPLICATION_JSON).content("{\"approved\":true,\"comment\":\"安排复修\"}"))
                 .andExpect(status().isOk()).andReturn());
         assertEquals("IN_PROGRESS", reopened.get("status").asText());
+    }
+
+    @Test
+    void assignmentL1IdempotencyReplaysTheOriginalSnapshot() throws Exception {
+        Auth owner = loginOwner(); Auth manager = loginManager(); Auth repairer = loginRepairer();
+        UUID repairerId = seed.queryForObject("SELECT id FROM internal_account WHERE username='wo-repairer'", UUID.class);
+        JsonNode order = createOwnerOrder(owner, "m5-3-l1-idempotency", "L1 幂等");
+        String body = "{\"repairerId\":\"" + repairerId + "\",\"reason\":\"唯一匹配\"}";
+        MvcResult firstResult = mockMvc.perform(post("/api/v1/work-orders/" + order.get("id").asText() + "/assignments")
+                        .with(xsrf(manager)).header("If-Match", "0").header("Idempotency-Key", "l1-snapshot")
+                        .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk()).andReturn();
+        String firstBody = firstResult.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        MvcResult replayResult = mockMvc.perform(post("/api/v1/work-orders/" + order.get("id").asText() + "/assignments")
+                        .with(xsrf(manager)).header("If-Match", "0").header("Idempotency-Key", "l1-snapshot")
+                        .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk()).andReturn();
+        assertEquals(firstBody, replayResult.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertEquals("true", replayResult.getResponse().getHeader("Idempotency-Replayed"));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM work_order_assignment WHERE work_order_id=?", Integer.class, UUID.fromString(order.get("id").asText())));
+        assertEquals(2, seed.queryForObject("SELECT count(*) FROM work_order_event WHERE work_order_id=?", Integer.class, UUID.fromString(order.get("id").asText())));
+        mockMvc.perform(post("/api/v1/repair/work-orders/" + order.get("id").asText() + "/accept").with(xsrf(repairer)).header("If-Match", "1"))
+                .andExpect(status().isOk());
+        MvcResult afterAccept = mockMvc.perform(post("/api/v1/work-orders/" + order.get("id").asText() + "/assignments")
+                        .with(xsrf(manager)).header("If-Match", "0").header("Idempotency-Key", "l1-snapshot")
+                        .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk()).andReturn();
+        assertEquals(firstBody, afterAccept.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        JsonNode conflict = json(mockMvc.perform(post("/api/v1/work-orders/" + order.get("id").asText() + "/assignments")
+                        .with(xsrf(manager)).header("If-Match", "0").header("Idempotency-Key", "l1-snapshot")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"repairerId\":\"" + repairerId + "\",\"reason\":\"不同载荷\"}"))
+                .andExpect(status().isConflict()).andReturn());
+        assertEquals("IDEMPOTENCY_CONFLICT", conflict.get("code").asText());
+    }
+
+    @Test
+    void l3AssignmentCreatesAndReplaysOneRealWorkItemWithoutDispatchSideEffects() throws Exception {
+        Auth owner = loginOwner(); Auth manager = loginManager();
+        JsonNode order = createOwnerOrder(owner, "m5-3-l3-idempotency", "L3 幂等");
+        UUID id = UUID.fromString(order.get("id").asText());
+        seed.update("UPDATE work_order SET risk_level='L3_RISK', l3_reason='燃气风险' WHERE id=?", id);
+        JsonNode first = json(mockMvc.perform(post("/api/v1/work-orders/" + id + "/assignments").with(xsrf(manager))
+                        .header("If-Match", "0").header("Idempotency-Key", "l3-one").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"L3 转人工\"}" )).andExpect(status().isAccepted()).andReturn());
+        String workItemId = first.get("workItemId").asText();
+        assertTrue(!workItemId.isBlank());
+        JsonNode replay = json(mockMvc.perform(post("/api/v1/work-orders/" + id + "/assignments").with(xsrf(manager))
+                        .header("If-Match", "0").header("Idempotency-Key", "l3-one").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"L3 转人工\"}" )).andExpect(status().isAccepted()).andReturn());
+        assertEquals(workItemId, replay.get("workItemId").asText());
+        JsonNode secondKey = json(mockMvc.perform(post("/api/v1/work-orders/" + id + "/assignments").with(xsrf(manager))
+                        .header("If-Match", "0").header("Idempotency-Key", "l3-two").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"另一网络重试\"}" )).andExpect(status().isAccepted()).andReturn());
+        assertEquals(workItemId, secondKey.get("workItemId").asText());
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM work_item WHERE tenant_id=? AND object_id=? AND type='L3_CASE'", Integer.class, TENANT, id));
+        assertEquals("PENDING_ASSIGNMENT", seed.queryForObject("SELECT status FROM work_order WHERE id=?", String.class, id));
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM work_order_assignment WHERE work_order_id=?", Integer.class, id));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM work_order_event WHERE work_order_id=?", Integer.class, id));
     }
 
     private void assertDownload(Auth auth, String fileId, byte[] expectedBytes) throws Exception {
