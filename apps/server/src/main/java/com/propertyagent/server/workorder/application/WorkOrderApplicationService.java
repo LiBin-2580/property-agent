@@ -68,6 +68,7 @@ public class WorkOrderApplicationService {
     @Transactional
     public WorkOrderDtos.CreationResult createWorkOrder(WorkOrderDtos.CreateWorkOrderRequest request, String key) {
         TenantContext ctx = context(); repository.activateContext(ctx.tenantId(), ctx.communityId());
+        if (key != null && key.length() > 64) throw new BusinessException("INVALID_IDEMPOTENCY_KEY", HttpStatus.BAD_REQUEST, "Idempotency-Key 必填且不超过 64 字符");
         bindings.findUnitInTenant(ctx.tenantId(), request.unitId()).orElseThrow(() -> notFound());
         String hash = hash(request.unitId() + "|" + request.category() + "|" + request.description() + "|" + request.contactPhone());
         UUID existing = claimOrReplay(ctx.tenantId(), key, hash);
@@ -82,6 +83,7 @@ public class WorkOrderApplicationService {
     @Transactional
     public WorkOrderDtos.CreationResult createOwnerWorkOrder(WorkOrderDtos.CreateWorkOrderRequest request, String key) {
         TenantContext ctx = context(); repository.activateContext(ctx.tenantId(), ctx.communityId());
+        if (key != null && key.length() > 64) throw new BusinessException("INVALID_IDEMPOTENCY_KEY", HttpStatus.BAD_REQUEST, "Idempotency-Key 必填且不超过 64 字符");
         if (ctx.operatorId() == null || !bindings.isBound(ctx.tenantId(), ctx.operatorId(), request.unitId())) throw notFound();
         String hash = hash(request.unitId() + "|" + request.category() + "|" + request.description() + "|" + request.contactPhone());
         UUID existing = claimOrReplay(ctx.tenantId(), key, hash);
@@ -97,9 +99,52 @@ public class WorkOrderApplicationService {
     public WorkOrderDtos.WorkOrderPage listWorkOrders(String status, String riskLevel, UUID buildingId,
             String keyword, UUID unitId, long offset, int limit) {
         TenantContext ctx = context(); repository.activateContext(ctx.tenantId(), ctx.communityId());
-        List<WorkOrder> items = repository.listWorkOrders(ctx.tenantId(), status, riskLevel, buildingId, keyword, unitId, offset, limit);
-        long total = repository.countWorkOrders(ctx.tenantId(), status, riskLevel, buildingId, keyword, unitId);
-        return new WorkOrderDtos.WorkOrderPage(offset, limit, total, items.stream().map(this::toStaffResponse).toList());
+        List<UUID> unitIds = resolveUnitIds(ctx, buildingId, keyword, unitId);
+        List<WorkOrder> items = repository.listWorkOrders(ctx.tenantId(), status, riskLevel, unitIds, keyword, offset, limit);
+        long total = repository.countWorkOrders(ctx.tenantId(), status, riskLevel, unitIds, keyword);
+        return new WorkOrderDtos.WorkOrderPage(offset, limit, total, toStaffResponses(ctx, items));
+    }
+
+    /** Resolve cross-module filters before entering workorder persistence; repository only sees work_order IDs. */
+    private List<UUID> resolveUnitIds(TenantContext ctx, UUID buildingId, String keyword, UUID unitId) {
+        List<UUID> resolved = null;
+        if (buildingId != null) resolved = new ArrayList<>(units.findUnitIdsByBuildingId(ctx.tenantId(), buildingId));
+        if (keyword != null && !keyword.isBlank()) {
+            List<UUID> matches = new ArrayList<>(units.findUnitIdsByUnitNameKeyword(ctx.tenantId(), keyword));
+            List<UUID> ownerIds = owners.findAccountIdsByKeyword(ctx.tenantId(), keyword);
+            matches.addAll(bindings.listUnitIdsByOwnerAccountIds(ctx.tenantId(), ownerIds));
+            if (resolved == null) resolved = matches.stream().distinct().toList();
+            else resolved.retainAll(matches);
+        }
+        if (unitId != null) {
+            if (resolved == null) resolved = new ArrayList<>();
+            resolved.retainAll(List.of(unitId));
+            if (resolved.isEmpty() && buildingId == null && (keyword == null || keyword.isBlank())) resolved = List.of(unitId);
+        }
+        return resolved;
+    }
+
+    private List<WorkOrderDtos.WorkOrderResponse> toStaffResponses(TenantContext ctx, List<WorkOrder> values) {
+        if (values.isEmpty()) return List.of();
+        List<UUID> unitIds = values.stream().map(WorkOrder::getUnitId).distinct().toList();
+        var unitNames = units.findUnitNames(ctx.tenantId(), unitIds);
+        var primaryIds = bindings.listPrimaryOwnerAccountIdsByUnitIds(ctx.tenantId(), unitIds);
+        var ownerBriefs = owners.findBriefs(ctx.tenantId(), primaryIds.values().stream().distinct().toList());
+        var repairerIds = values.stream().map(WorkOrder::getAssignedRepairerId).filter(java.util.Objects::nonNull).distinct().toList();
+        var repairerNames = staff.findDisplayNames(ctx.tenantId(), repairerIds);
+        return values.stream().map(w -> new WorkOrderDtos.WorkOrderResponse(w.getId(), w.getNo(), w.getUnitId(),
+                unitNames.get(w.getUnitId()), ownerBriefs.containsKey(primaryIds.get(w.getUnitId())) ? ownerBriefs.get(primaryIds.get(w.getUnitId())).contactName() : null,
+                w.getCategory(), w.getDescription(), w.getStatus(), w.getRiskLevel(), w.getAssignedRepairerId(),
+                repairerNames.get(w.getAssignedRepairerId()), w.getExpectedCompletionAt(), w.isCancelRequested(),
+                w.getCreatedAt(), w.getUpdatedAt(), version(w))).toList();
+    }
+
+    private List<WorkOrderDtos.OwnerWorkOrderResponse> toOwnerResponses(TenantContext ctx, List<WorkOrder> values) {
+        if (values.isEmpty()) return List.of();
+        var unitNames = units.findUnitNames(ctx.tenantId(), values.stream().map(WorkOrder::getUnitId).distinct().toList());
+        return values.stream().map(w -> new WorkOrderDtos.OwnerWorkOrderResponse(w.getId(), w.getNo(), w.getUnitId(),
+                unitNames.get(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), w.isCancelRequested(),
+                false, w.getCreatedAt(), w.getCompletedAt(), version(w))).toList();
     }
 
     @Transactional(readOnly = true)
@@ -107,7 +152,8 @@ public class WorkOrderApplicationService {
         TenantContext ctx = context(); repository.activateContext(ctx.tenantId(), ctx.communityId());
         List<UUID> units = bindings.listBoundUnitIds(ctx.tenantId(), ctx.operatorId());
         List<WorkOrder> items = repository.listOwnerWorkOrders(ctx.tenantId(), units, status, offset, limit);
-        return new WorkOrderDtos.OwnerWorkOrderPage(offset, limit, items.size(), items.stream().map(this::toOwnerResponse).toList());
+        long total = repository.countOwnerWorkOrders(ctx.tenantId(), units, status);
+        return new WorkOrderDtos.OwnerWorkOrderPage(offset, limit, total, toOwnerResponses(ctx, items));
     }
 
     @Transactional(readOnly = true)
@@ -136,11 +182,13 @@ public class WorkOrderApplicationService {
         if (files == null || files.isEmpty() || files.size() > MAX_FILES) throw invalidFile("附件数量必须为 1-9 张");
         long existing = repository.countAttachments(ctx.tenantId(), id);
         if (existing + files.size() > MAX_FILES) throw invalidFile("附件数量必须为 1-9 张");
+        try { for (MultipartFile file : files) validateImage(file); }
+        catch (IOException ex) { throw invalidFile("附件无效"); }
         List<String> keys = new ArrayList<>(); List<WorkOrderDtos.FileReference> result = new ArrayList<>();
         try {
             ensureBucket();
             for (MultipartFile file : files) {
-                validateImage(file); byte[] content = file.getBytes();
+                byte[] content = file.getBytes();
                 String mime = file.getContentType(); String key = "tenant/" + ctx.tenantId() + "/work-orders/" + id + "/" + UUID.randomUUID();
                 minio.putObject(PutObjectArgs.builder().bucket(storage.getBucket()).object(key)
                         .stream(new ByteArrayInputStream(content), content.length, -1).contentType(mime).build());
@@ -154,7 +202,7 @@ public class WorkOrderApplicationService {
             recordEvent(ctx, id, "ATTACHMENT_UPLOADED", null, null, staff ? "STAFF" : "OWNER", ctx.operatorId(), staff ? staffName() : "业主");
             return result;
         } catch (BusinessException ex) { cleanup(keys); throw ex;
-        } catch (Exception ex) { cleanup(keys); throw invalidFile("附件写入失败"); }
+        } catch (Exception ex) { cleanup(keys); throw internalError("附件存储服务不可用"); }
     }
 
     private void validateImage(MultipartFile file) throws IOException {
@@ -180,7 +228,7 @@ public class WorkOrderApplicationService {
     private WorkOrderDtos.WorkOrderDetailResponse toStaffDetail(WorkOrder w) { return new WorkOrderDtos.WorkOrderDetailResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), ownerName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), w.getRiskLevel(), w.getAssignedRepairerId(), repairerName(w.getAssignedRepairerId()), w.getExpectedCompletionAt(), w.isCancelRequested(), w.getCancelRequestReason(), w.getRejectReason(), w.getOwnerFeedback(), w.isReopenRequested(), w.isClosedWithoutOwnerConfirmation(), files(w.getId()), List.of(), timeline(w.getId()), w.getCreatedAt(), version(w)); }
     private WorkOrderDtos.OwnerWorkOrderDetailResponse toOwnerDetail(WorkOrder w) { return new WorkOrderDtos.OwnerWorkOrderDetailResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), null, null, w.isCancelRequested(), w.isReopenRequested(), w.isClosedWithoutOwnerConfirmation(), files(w.getId()), timeline(w.getId()), w.getCreatedAt(), version(w)); }
     private String unitName(UUID id) { return units.findUnitNames(context().tenantId(), List.of(id)).get(id); }
-    private String ownerName(UUID unitId) { List<UUID> ids = bindings.listBoundOwnerAccountIds(context().tenantId(), unitId); return owners.findBriefs(context().tenantId(), ids).values().stream().findFirst().map(OwnerAccountBrief::contactName).orElse(null); }
+    private String ownerName(UUID unitId) { UUID id = bindings.listPrimaryOwnerAccountIdsByUnitIds(context().tenantId(), List.of(unitId)).get(unitId); OwnerAccountBrief brief = id == null ? null : owners.findBriefs(context().tenantId(), List.of(id)).get(id); return brief == null ? null : brief.contactName(); }
     private String repairerName(UUID id) { return id == null ? null : staff.findDisplayNames(context().tenantId(), List.of(id)).get(id); }
     private List<WorkOrderDtos.FileReference> files(UUID id) { TenantContext c = context(); return repository.listAttachments(c.tenantId(), id).stream().map(a -> new WorkOrderDtos.FileReference(a.getId(), a.getFileName(), a.getMimeType(), a.getSizeBytes())).toList(); }
     private List<WorkOrderDtos.TimelineEvent> timeline(UUID id) { TenantContext c = context(); return repository.listEvents(c.tenantId(), id).stream().map(e -> new WorkOrderDtos.TimelineEvent(e.getId(), e.getOccurredAt(), e.getActorType(), e.getActorName(), e.getAction(), e.getFromState(), e.getToState(), e.getComment(), e.getApprovalRequestId())).toList(); }
@@ -190,5 +238,6 @@ public class WorkOrderApplicationService {
     private TenantContext context() { TenantContext c = TenantContext.current(); if (c == null) throw new BusinessException("UNAUTHORIZED", HttpStatus.UNAUTHORIZED, "未认证"); return c; }
     private BusinessException notFound() { return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "资源不存在"); }
     private BusinessException invalidFile(String s) { return new BusinessException("INVALID_FILE", HttpStatus.BAD_REQUEST, s); }
+    private BusinessException internalError(String s) { return new BusinessException("INTERNAL_ERROR", HttpStatus.INTERNAL_SERVER_ERROR, s); }
     private static String hash(String s) { try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(s.getBytes(java.nio.charset.StandardCharsets.UTF_8))); } catch (Exception e) { throw new IllegalStateException(e); } }
 }

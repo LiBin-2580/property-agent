@@ -3,6 +3,7 @@ package com.propertyagent.server.identity.api;
 import java.util.Collection;
 import java.util.Map;
 import java.util.UUID;
+import java.util.List;
 
 /**
  * 业主账号公开查询服务（Spring Modulith 命名空间暴露，System Design §5.2 规则 1）。
@@ -19,4 +20,6 @@ public interface OwnerAccountQueryService {
      * @param ownerAccountIds 账号 ID 集合
      */
     Map<UUID, OwnerAccountBrief> findBriefs(UUID tenantId, Collection<UUID> ownerAccountIds);
+
+    List<UUID> findAccountIdsByKeyword(UUID tenantId, String keyword);
 }

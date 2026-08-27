@@ -107,6 +107,11 @@ public class OwnerAccountRepositoryImpl implements OwnerAccountRepository {
     }
 
     @Override
+    public List<UUID> findIdsByKeyword(UUID tenantId, String keyword) {
+        return accountMapper.selectAccountIdsByKeyword(tenantId, keyword == null ? "" : keyword.trim());
+    }
+
+    @Override
     public Map<UUID, OwnerAccountBrief> findBriefs(UUID tenantId, Collection<UUID> accountIds) {
         if (accountIds.isEmpty()) {
             return Map.of();

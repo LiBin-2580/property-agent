@@ -12,6 +12,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import io.minio.MinioClient;
+import com.propertyagent.server.workorder.api.WorkOrderQueryService;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -72,6 +73,7 @@ class WorkOrderIntegrationTest {
     @Autowired MockMvc mockMvc;
     @Autowired ObjectMapper objectMapper;
     @Autowired PasswordEncoder passwordEncoder;
+    @Autowired WorkOrderQueryService workOrderQueryService;
     @MockitoBean MinioClient minioClient;
 
     private final JdbcTemplate seed = new JdbcTemplate(new DriverManagerDataSource(
@@ -203,7 +205,7 @@ class WorkOrderIntegrationTest {
         doThrow(new RuntimeException("minio unavailable")).when(minioClient).putObject(org.mockito.ArgumentMatchers.any());
         MockMultipartFile failed = new MockMultipartFile("files", "b.png", "image/png",
                 new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a});
-        mockMvc.perform(multipart(path).file(failed).with(xsrf(owner))).andExpect(status().isBadRequest());
+        mockMvc.perform(multipart(path).file(failed).with(xsrf(owner))).andExpect(status().isInternalServerError());
         assertEquals(2, seed.queryForObject("SELECT count(*) FROM work_order_attachment", Integer.class));
     }
 
@@ -225,6 +227,19 @@ class WorkOrderIntegrationTest {
         mockMvc.perform(multipart(path).file(new MockMultipartFile("files", "large.jpg", "image/jpeg", oversized)).with(xsrf(owner)))
                 .andExpect(status().isBadRequest());
         assertEquals(0, seed.queryForObject("SELECT count(*) FROM work_order_attachment", Integer.class));
+    }
+
+    @Test
+    void queryServiceRequiresTrustedTenantAndCommunityContext() throws Exception {
+        Auth owner = loginOwner();
+        JsonNode created = json(mockMvc.perform(post("/api/v1/owner/work-orders").with(xsrf(owner))
+                        .header("Idempotency-Key", "query-context-create")
+                        .contentType(MediaType.APPLICATION_JSON).content(request(UNIT, "查询", "上下文测试")))
+                .andExpect(status().isCreated()).andReturn());
+        UUID id = UUID.fromString(created.get("id").asText());
+        assertTrue(workOrderQueryService.findBrief(TENANT, COMMUNITY, id).isPresent());
+        assertTrue(workOrderQueryService.findBrief(TENANT, COMMUNITY_B, id).isEmpty());
+        assertTrue(workOrderQueryService.findBrief(TENANT_B, COMMUNITY, id).isEmpty());
     }
 
     @Test

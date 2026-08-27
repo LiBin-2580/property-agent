@@ -24,7 +24,8 @@ public class WorkOrderQueryServiceImpl implements WorkOrderQueryService {
 
     @Override
     @Transactional(readOnly = true)
-    public Optional<WorkOrderBrief> findBrief(UUID tenantId, UUID workOrderId) {
+    public Optional<WorkOrderBrief> findBrief(UUID tenantId, UUID communityId, UUID workOrderId) {
+        repository.activateContext(tenantId, communityId);
         return repository.findWorkOrder(tenantId, workOrderId)
                 .map(wo -> new WorkOrderBrief(
                         wo.getId(), wo.getCommunityId(), wo.getNo(), wo.getStatus(), wo.getRiskLevel(),

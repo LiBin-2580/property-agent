@@ -44,6 +44,15 @@ public class ConversationUnitQueryServiceImpl implements ConversationUnitQuerySe
                         (a, b) -> a));
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<UUID> findUnitIdsByBuildingId(UUID tenantId, UUID buildingId) {
+        return unitMapper.selectList(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<com.propertyagent.server.property.domain.PropertyUnit>()
+                        .eq(com.propertyagent.server.property.domain.PropertyUnit::getTenantId, tenantId)
+                        .eq(com.propertyagent.server.property.domain.PropertyUnit::getBuildingId, buildingId))
+                .stream().map(com.propertyagent.server.property.domain.PropertyUnit::getId).toList();
+    }
+
     /** LIKE 模式转义：\\ % _ 前缀反斜杠，配合 SQL ESCAPE '\\' 使用（与 customerservice 同规则）。 */
     private static String escapeLike(String keyword) {
         return keyword.replace("\\", "\\\\")

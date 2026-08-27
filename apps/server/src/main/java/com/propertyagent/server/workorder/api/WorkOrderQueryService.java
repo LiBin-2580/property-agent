@@ -9,7 +9,7 @@ import java.util.UUID;
 public interface WorkOrderQueryService {
 
     /** 按工单 ID 查询当前状态（供客服 Agent 工单状态查询）。 */
-    Optional<WorkOrderBrief> findBrief(UUID tenantId, UUID workOrderId);
+    Optional<WorkOrderBrief> findBrief(UUID tenantId, UUID communityId, UUID workOrderId);
 
     record WorkOrderBrief(
             UUID workOrderId,

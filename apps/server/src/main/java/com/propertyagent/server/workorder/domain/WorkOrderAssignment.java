@@ -19,6 +19,9 @@ public class WorkOrderAssignment {
     public static final String STATUS_ASSIGNED = "ASSIGNED";
     public static final String STATUS_ACCEPTED = "ACCEPTED";
     public static final String STATUS_REJECTED = "REJECTED";
+    public static final String ASSIGNED_BY_STAFF = "STAFF";
+    public static final String ASSIGNED_BY_AGENT = "AGENT";
+    public static final String ASSIGNED_BY_SYSTEM = "SYSTEM";
 
     @TableId(type = IdType.INPUT)
     private UUID id;
@@ -26,6 +29,7 @@ public class WorkOrderAssignment {
     private UUID communityId;
     private UUID workOrderId;
     private UUID repairerId;
+    private String assignedByType;
     private UUID assignedBy;
     private String reason;
     private Instant assignedAt;
@@ -46,6 +50,8 @@ public class WorkOrderAssignment {
     public void setRepairerId(UUID repairerId) { this.repairerId = repairerId; }
     public UUID getAssignedBy() { return assignedBy; }
     public void setAssignedBy(UUID assignedBy) { this.assignedBy = assignedBy; }
+    public String getAssignedByType() { return assignedByType; }
+    public void setAssignedByType(String assignedByType) { this.assignedByType = assignedByType; }
     public String getReason() { return reason; }
     public void setReason(String reason) { this.reason = reason; }
     public Instant getAssignedAt() { return assignedAt; }

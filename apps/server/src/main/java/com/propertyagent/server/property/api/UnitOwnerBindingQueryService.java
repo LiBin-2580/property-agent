@@ -2,6 +2,7 @@ package com.propertyagent.server.property.api;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -36,4 +37,8 @@ public interface UnitOwnerBindingQueryService {
 
     /** 返回房屋当前有效绑定的业主账号，供跨模块响应组装。 */
     List<UUID> listBoundOwnerAccountIds(UUID tenantId, UUID unitId);
+
+    List<UUID> listUnitIdsByOwnerAccountIds(UUID tenantId, List<UUID> ownerAccountIds);
+
+    Map<UUID, UUID> listPrimaryOwnerAccountIdsByUnitIds(UUID tenantId, List<UUID> unitIds);
 }

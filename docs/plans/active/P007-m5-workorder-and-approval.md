@@ -2,12 +2,12 @@
 title: M5 报修工单闭环与 L2 审批落地计划
 plan_id: P007
 status: Active
-version: 1.0.1
+version: 1.0.2
 owner: 曾旭辉
 reviewers:
   - 李彬
 created_at: 2026-08-21
-last_updated: 2026-08-26
+last_updated: 2026-08-27
 scope:
   - workorder 模块（工单、指派、事件时间线、附件、超时配置）与维修移动端、管理端、业主端报修页面
   - approval 模块（L2 审批生命周期、24 小时过期、对象变化失效、撤回、退回关联新请求、财务角色约束基础）
@@ -21,7 +21,7 @@ out_of_scope:
   - WORK_ORDER_PRIORITY_CHANGE / COLLECTION_RESUME / COLLECTION_LETTER_SEND 的执行器（生命周期与快照在 M5 完整，执行器 M7/M8 接线，假设 2）
   - AgentControl 全量能力、失败任务接管界面（M8）
   - 账单与缴费（M6）、绩效看板/审计查询（M8）、性能压测（M9）
-  - 契约 v1.0.5 已在 M5-0 升级完成，后续按 v1.0.5 实现
+  - 契约 v1.0.6 已在 M5-1 最终 Review 更新，后续按 v1.0.6 实现
 governing_document: docs/09-delivery-plan.md（M5 里程碑）
 ---
 
@@ -51,7 +51,7 @@ governing_document: docs/09-delivery-plan.md（M5 里程碑）
 - M4 已交付的 M5 复用基础设施：AgentControlQueryService（暂停检查）、WorkItemService（createWorkItem）、AgentRunRegistrationService（Run 登记）、ToolPipeline（九步门禁）、AgentRunDispatcher（Outbox 投递）、ControlGate（暂停/接管）、IdempotentCommand（幂等）、RuntimeClient（L2 resume）。
 - Worker 骨架（M2-3 决策 2）：workflow 模块 WorkerDispatcher（@Scheduled fixedDelay=2000，TaskHandler 路由）、TaskEnqueueService、WorkflowTask（SKIP LOCKED 租约 + at-least-once）；M5 新增 RETRY_WAIT/CANCELLED 状态、指数退避、ScheduledScanEnqueuer 定时调度、审批过期/工单超时 TaskHandler。
 - 文件与对象存储：MinIO SDK 与 ObjectStorageConfig 已接入（M2-3）；报修附件上传端点与 downloadFile（files tag）M5 首次落地。
-- 契约现状：docs/06-api-contract.yaml 升级至 v1.0.5（M5-0）；新增 query-work-order-context、classify-work-order、confirmWorkOrderReopen、维修附件上传端点；响应 Schema 补 attachments/assignmentHistory/timeline/reopenRequested/closedWithoutOwnerConfirmation；补 If-Match/Idempotency-Key；packages/api-client 已重新生成。
+- 契约现状：docs/06-api-contract.yaml 升级至 v1.0.6（M5-1 最终 Review）；新增 query-work-order-context、classify-work-order、confirmWorkOrderReopen、维修附件上传端点；响应 Schema 补 attachments/assignmentHistory/timeline/reopenRequested/closedWithoutOwnerConfirmation；补 If-Match/Idempotency-Key；packages/api-client 已重新生成。
 - 前端：apps/web 三端分区就绪——repair 分区仅 RepairHome.vue 占位与 RepairLayout.vue 骨架；owner 分区已有登录/首页/消息页；admin 分区已有账号/台账/导入/知识库/客服/Agent 控制页面；AdminLayout 菜单已按角色过滤。
 - 测试基线：Java 211 测试全绿（M4 完成后）、前端 45 测试、Python 37 测试 + eval 39 用例 mock 全绿；selectOne 清零校验已通过（P004 纪律）。
 - P003/P004 已登记的同族纪律：RLS 上下文（无事务不注入 GUC）、selectOne 绕过 RLS、乐观锁插件已注册、幂等三态复用共享表、跨模块同名 bean 冲突、JdbcTemplate Instant 绑定、MyBatis 一级缓存双实体并发测试。
@@ -85,7 +85,7 @@ governing_document: docs/09-delivery-plan.md（M5 里程碑）
 - 真实 MiMo 网关联调（M4 已联调一次；M5 eval 使用 mock 网关，真实网关在 M9 再验证）。
 - Playwright 端到端自动化（M8/M9 全量；M5 以集成测试 + 人工冒烟覆盖 NFR-UX-001）。
 - 性能压测执行（M9；M5 只保证查询带索引、无全表无分页读取）。
-- 契约变更：M5 按 Active 契约 v1.0.5 实现，不修改 `docs/06-api-contract.yaml`；如实现中发现契约冲突，按 §8 变更传播规则处理。
+- 契约变更：M5 按 Active 契约 v1.0.6 实现；如实现中发现契约冲突，按 §8 变更传播规则处理。
 
 ## 4. 关键约束和权威事实来源
 
@@ -113,7 +113,7 @@ governing_document: docs/09-delivery-plan.md（M5 里程碑）
 
 每步必须满足 §7 门禁；涉及 Migration 的步骤通过 `TEST-MIG-001`（空库）与 `TEST-MIG-004`（RLS）；涉及 API 的步骤通过 `TEST-CON-001/002`；每步完成执行 `npm run verify` 并保持全绿。
 
-api-client 已在 M5-0 按契约 v1.0.5 重新生成。
+api-client 已在 M5-1 最终 Review 按契约 v1.0.6 重新生成。
 
 **M4 已完成**：agentbridge 门禁管线（ToolPipeline/ControlGate/IdempotentCommand）、AgentControlQueryService（暂停检查）、WorkItemService（createWorkItem）、AgentRunRegistrationService、AgentRunDispatcher、RuntimeClient（L2 resume）全部就绪。M5 全部步骤直接复用 M4 基础设施，无占位或 TODO。
 
@@ -123,10 +123,10 @@ api-client 已在 M5-0 按契约 v1.0.5 重新生成。
 
 1. Migration `V18__work_orders.sql`：
    - `work_order`（id UUID PK、tenant_id、community_id、unit_id FK、no varchar(32) 唯一（tenant 维度）、category varchar(64) 可空、description varchar(2000)、contact_phone varchar(20)、status（STATE-WO-001 八态）、risk_level（NORMAL/EMERGENCY/L3_RISK）、**assigned_repairer_id uuid 可空**（仅表示实际已派单维修人员，禁止承载 Agent 推荐）、**recommended_repairer_id uuid 可空**（Agent 推荐人，只表示推荐不表示已派单）、**recommendation_reason varchar(500) 可空**、**classification_confidence numeric(5,4) 可空 CHECK 0~1**、**l3_reason varchar(500) 可空**、**classified_at timestamptz 可空**、expected_completion_at timestamptz 可空、cancel_requested boolean 默认 false、cancel_request_reason varchar(500) 可空、reject_reason varchar(500) 可空、owner_feedback varchar(1000) 可空、**owner_feedback_satisfied boolean 可空**（true=满意/false=未解决/NULL=未反馈）、**reopen_requested boolean NOT NULL DEFAULT false**、**reopen_requested_at timestamptz 可空**、closed_without_owner_confirmation boolean 默认 false（FR-WO-010）、completed_at timestamptz 可空、version bigint 乐观锁、created_at、updated_at）；索引（tenant_id+status、tenant_id+unit_id、tenant_id+updated_at、no 唯一）；
-   - `work_order_assignment`（id、tenant_id、community_id、work_order_id FK、repairer_id FK 到 internal_account（tenant 维度）、assigned_by uuid、reason varchar(500)、assigned_at、status ASSIGNED/ACCEPTED/REJECTED、accepted_at/rejected_at 可空、reject_reason varchar(500) 可空）——**历史只追加，改派不覆盖**（ENTITY-WO-002）；
+   - `work_order_assignment`（id、tenant_id、community_id、work_order_id FK、repairer_id FK 到 internal_account（tenant 维度）、assigned_by_type STAFF/AGENT/SYSTEM、assigned_by 可空、reason varchar(500)、assigned_at、status ASSIGNED/ACCEPTED/REJECTED、accepted_at/rejected_at 可空、reject_reason varchar(500) 可空）——**历史只追加，改派不覆盖**（ENTITY-WO-002）；Agent 指派不再假定存在 internal_account actor FK。
    - `work_order_event`（id、tenant_id、community_id、work_order_id FK、action varchar(64)（创建/分类/推荐/派单/接单/拒绝/处理/完工/验收/关闭/重开/取消/驳回/反馈/审批/工具调用，对应 TimelineEvent.action）、from_state、to_state（WORK_ORDER_STATUS 枚举）、actor_type STAFF/OWNER/AGENT/SYSTEM、actor_id uuid 可空、actor_name varchar(64)、comment varchar(1000) 可空、approval_request_id uuid 可空（M5-3 接线）、occurred_at）——**只追加**（FR-WO-012、System Design §8.3）；
    - `work_order_attachment`（id、tenant_id、community_id、work_order_id FK、object_key varchar(500)（MinIO）、file_name varchar(255)、mime_type varchar(64)、size_bytes bigint、uploaded_by uuid、uploaded_at）——附件对象 Key 由服务端生成（System Design §11.1）；
-   - `work_order_timeout_settings`（id、tenant_id、community_id、work_order_id uuid 可空（NULL=默认值行，非 NULL=单工单覆盖）、acceptance_timeout_minutes int 默认 30、inspection_timeout_hours int 默认 24、updated_by uuid、updated_at、version；**tenant 维度部分唯一：默认值行每 Tenant 一条**）；
+   - `work_order_timeout_settings`（id、tenant_id、community_id、work_order_id uuid 可空（NULL=默认值行，非 NULL=单工单覆盖）、acceptance_timeout_minutes int 默认 30、inspection_timeout_hours int 默认 24、updated_by uuid、updated_at、version；**默认值和单工单覆盖分别使用部分唯一索引**）；
    - 全部 FORCE RLS Policy + 索引 + `TEST-MIG-001/003/004`。
 2. 实现契约操作（tag `work-orders`/`owner-work-orders`）：`createWorkOrder`（客服/经理补录或代建，ROLE-001/002；必填 unitId/description/contactPhone；**创建即信息完整 → PENDING_ASSIGNMENT**，PENDING_INFO 为状态机保留状态、M5 无创建入口（假设 9）；unitId 校验存在且属本 Tenant，不存在 404 不泄露存在性）、`createOwnerWorkOrder`（ROLE-005；**unitId 必须为本人绑定房屋**，`BR-002`/`AC-005`，非本人绑定 404）、`getWorkOrder`（ROLE-001/002，含时间线与指派信息，字段按角色裁剪）、`listWorkOrders`（ROLE-001/002，筛选 status/riskLevel/buildingId/keyword（工单号/房屋/业主关键词，keyword 经 property 只读能力匹配 unit/owner 后 IN 过滤，与 P004-M3-2 三段并集风格一致）、分页）、`uploadOwnerWorkOrderAttachments`（ROLE-005，multipart，JPEG/PNG/WebP、单文件 ≤10 MiB、单次 ≤9 张，服务端校验类型/文件头/大小（ADR-012、System Design §11.1），校验失败 400 code=INVALID_FILE；附件归属本人工单）。
 3. 前端 `PAGE-OWN-004`（业主报修，路由 ROLE-005，owner 分区）：创建表单（绑定房屋选择（仅本人绑定房屋）、分类可选、问题描述、联系电话、材料上传）、我的报修列表（状态标签、取消申请入口（可取消状态）、分页）、报修详情（进度时间线、处理记录、完工摘要、取消申请、反馈按钮位）；OwnerLayout 与 OwnerHome 报修卡片接线。
@@ -255,7 +255,7 @@ api-client 已在 M5-0 按契约 v1.0.5 重新生成。
 
 - [x] 2026-08-21：创建本 ExecPlan（P007-M5）Draft v0.1.0；登记决策 1/2/3 与假设 1~12 待项目负责人确认；创建分支。
 - [x] 2026-08-26：M5-0 计划修订与契约升级——P007 Review v1.0.0（负责人改为曾旭辉、分支改为 feat/m5-repair-and-approval、Migration 改为 V18~V19、删除 M4 占位口径）；API Contract v1.0.5 升级（新增端点、补字段、补 If-Match/Idempotency-Key）；api-client 重新生成。
-- [x] P007-M5-1：workorder 模块与报修创建链路（Migration V18 + 创建/详情/列表/业主附件 + PAGE-OWN-004；Review 修复完成，WorkOrderIntegrationTest 8/8，mvnw verify 200/200）。
+- [x] P007-M5-1：workorder 模块与报修创建链路（最终 Review 修复完成；WorkOrderIntegrationTest 9/9，MigrationTest 10/10，mvnw verify 202/202）。
 - [ ] P007-M5-2：管理端工单管理（取消/驳回/预计完成时间/附件下载 + PAGE-WO-001/002）。
 - [ ] P007-M5-3：维修闭环与统一派单门禁（repair 端点 + assignWorkOrder L1/L2/L3 + 验收/confirmWorkOrderReopen + PAGE-WO-003）。
 - [ ] P007-M5-4：approval 模块与 L2 审批生命周期（Migration V19 + STATE-APR-001 + 过期扫描 + 执行器 + workflow 失效联动 + 调度骨架 + PAGE-AGT-001）。
@@ -300,3 +300,5 @@ api-client 已在 M5-0 按契约 v1.0.5 重新生成。
 - 2026-08-26：**M5-0 计划修订与契约升级**（曾旭辉执行）：状态 Draft→Active v1.0.0；负责人改为曾旭辉；分支改为 feat/m5-repair-and-approval（基于 296f794）；Migration 编号改为 V18~V19（V14~V15 作废，避免与已合入的 M4 V13 冲突）；删除所有"M4 未就绪时占位/顺延"口径（M4 PR #31 已合入）；M5 全部步骤直接复用 AgentControlQueryService/WorkItemService/AgentRunRegistrationService/ToolPipeline/AgentRunDispatcher；API Contract 升级至 v1.0.5（新增端点、补字段、补 If-Match/Idempotency-Key）；api-client 重新生成。
 - 2026-08-26：**M5-1 准备（v1.0.1）**：work_order 表新增 recommended_repairer_id/recommendation_reason/classification_confidence/l3_reason/classified_at（Agent 分类结果，与 assigned_repairer_id 分离）、owner_feedback_satisfied/reopen_requested/reopen_requested_at（重开流程字段）；assigned_repairer_id 明确仅表示实际已派单；假设 3 改用 owner_feedback_satisfied 判断已获业主确认；假设 7 改用 recommended_repairer_id；confirmWorkOrderReopen 确认后清除 reopen_requested/reopen_requested_at 并重置 closed_without_owner_confirmation=false；tasks/P007-M5-1-workorder-foundation.md 创建。
 - 2026-08-27：**M5-1 Review 修复完成**：附件收紧为 JPEG/PNG/WebP，`files[]` 1—9 张、逐类文件头校验、MinIO 原子写入/失败清理、响应仅返回 `FileReference`；创建接口补幂等三态与 `Idempotency-Replayed`；管理/业主 DTO 分离并补版本及完整时间线字段；业主越权统一 `NOT_FOUND`；V18 补复合租户外键、actor/state/正数约束、business_key 永久唯一；PAGE-OWN-004 接线完成。验证：WorkOrderIntegrationTest 8/8、MigrationTest 通过、Java `mvnw.cmd verify` 200/200、前端 45/45、typecheck/lint/build、OpenAPI、`git diff --check` 通过；OpenAPI 保留既有 74 条 warning。M5-2 未开始。
+- 2026-08-27：最终 Review 修复：Repository 仅查询 `work_order`，楼栋/房屋/业主筛选经 `property.api`/`identity.api` 解析；列表响应改为批量组装并按主要缴费责任人确定 ownerName；`assigned_by_type` 支持 AGENT/SYSTEM；timeout override 增加覆盖行唯一性；WorkOrderQueryService 补 communityId 并建立可信 RLS 上下文；修正分页 total、超长幂等键、MinIO 500/清理和前端稳定幂等键语义。待最终验证。
+- 2026-08-27：最终 Review 验证完成：Java `mvnw.cmd verify` 202/202、WorkOrderIntegrationTest 9/9、MigrationTest 10/10、Modulith 通过；前端 45/45、typecheck/lint/build、OpenAPI、client drift、diff check 通过。M5-2 未开始。

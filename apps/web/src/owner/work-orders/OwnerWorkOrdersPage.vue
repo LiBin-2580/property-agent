@@ -21,6 +21,7 @@ const detailVisible = ref(false)
 const formVisible = ref(false)
 const form = ref({ unitId: '', category: '', description: '', contactPhone: '' })
 const files = ref<File[]>([])
+const submissionKey = ref('')
 
 async function load() {
   loading.value = true
@@ -33,6 +34,7 @@ async function load() {
 function openCreate() {
   form.value = { unitId: auth.user?.units[0]?.unitId ?? '', category: '', description: '', contactPhone: auth.user?.phone ?? '' }
   files.value = []
+  submissionKey.value = globalThis.crypto.randomUUID()
   formVisible.value = true
 }
 
@@ -46,13 +48,22 @@ async function submit() {
   submitting.value = true
   try {
     const { data } = await createOwnerWorkOrder({
-      headers: { 'Idempotency-Key': globalThis.crypto.randomUUID() },
+      headers: { 'Idempotency-Key': submissionKey.value },
       body: form.value,
     })
     if (data && files.value.length) {
-      await uploadOwnerWorkOrderAttachments({ path: { workOrderId: data.id }, body: { files: files.value } })
+      try {
+        await uploadOwnerWorkOrderAttachments({ path: { workOrderId: data.id }, body: { files: files.value } })
+      } catch (error) {
+        formVisible.value = false
+        submissionKey.value = ''
+        await load()
+        ElMessage.error(errorMessage(error, '工单已创建，附件上传失败'))
+        return
+      }
     }
     formVisible.value = false
+    submissionKey.value = ''
     ElMessage.success('报修已提交')
     await load()
   } catch (error) { ElMessage.error(errorMessage(error, '提交报修失败')) } finally { submitting.value = false }

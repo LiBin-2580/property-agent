@@ -19,7 +19,11 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * workorder JdbcTemplate 仓库（M5-1 最小集：创建/列表/详情/附件/事件）。
+ * workorder JdbcTemplate 仓库（M5-1 创建/列表/详情/附件/事件）。
+ *
+ * <p>模块边界：本类只查询和写入 workorder 自有表。房屋、楼栋、业主和维修人员
+ * 的筛选与展示数据必须先由公开的 {@code property.api}/{@code identity.api} 查询端口解析，
+ * 禁止在 SQL 层跨模块 JOIN。</p>
  */
 @Repository
 public class WorkOrderRepository {
@@ -67,19 +71,18 @@ public class WorkOrderRepository {
                 WorkOrderRepository::mapWorkOrder, tenantId, id).stream().findFirst();
     }
 
-    public List<WorkOrder> listWorkOrders(UUID tenantId, String status, String riskLevel, UUID buildingId,
-                                           String keyword, UUID unitId, long offset, int limit) {
-        Query q = workOrderQuery(tenantId, status, riskLevel, buildingId, keyword, unitId);
+    public List<WorkOrder> listWorkOrders(UUID tenantId, String status, String riskLevel, List<UUID> unitIds, String keyword,
+                                           long offset, int limit) {
+        Query q = workOrderQuery(tenantId, status, riskLevel, unitIds, keyword);
         q.sql().append(" ORDER BY updated_at DESC LIMIT :limit OFFSET :offset");
         q.params().addValue("limit", limit).addValue("offset", offset);
         return namedJdbc.query(q.sql().toString(), q.params(), WorkOrderRepository::mapWorkOrder);
     }
 
-    public long countWorkOrders(UUID tenantId, String status, String riskLevel, UUID buildingId,
-                                String keyword, UUID unitId) {
-        Query q = workOrderQuery(tenantId, status, riskLevel, buildingId, keyword, unitId);
+    public long countWorkOrders(UUID tenantId, String status, String riskLevel, List<UUID> unitIds, String keyword) {
+        Query q = workOrderQuery(tenantId, status, riskLevel, unitIds, keyword);
         q.sql().replace(0, q.sql().length(),
-                q.sql().toString().replaceFirst("SELECT wo\\.\\*", "SELECT count(*)"));
+                q.sql().toString().replaceFirst("SELECT \\*", "SELECT count(*)"));
         Long value = namedJdbc.queryForObject(q.sql().toString(), q.params(), Long.class);
         return value == null ? 0 : value;
     }
@@ -178,17 +181,20 @@ public class WorkOrderRepository {
 
     // ── mappers ──
 
-    private Query workOrderQuery(UUID tenantId, String status, String riskLevel, UUID buildingId,
-                                 String keyword, UUID unitId) {
-        StringBuilder sql = new StringBuilder("SELECT wo.* FROM work_order wo JOIN property_unit pu ON pu.id=wo.unit_id AND pu.tenant_id=wo.tenant_id AND pu.community_id=wo.community_id WHERE wo.tenant_id=:tenantId");
+    private Query workOrderQuery(UUID tenantId, String status, String riskLevel, List<UUID> unitIds, String keyword) {
+        StringBuilder sql = new StringBuilder("SELECT * FROM work_order WHERE tenant_id=:tenantId");
         MapSqlParameterSource params = new MapSqlParameterSource("tenantId", tenantId);
-        if (status != null) { sql.append(" AND wo.status=:status"); params.addValue("status", status); }
-        if (riskLevel != null) { sql.append(" AND wo.risk_level=:riskLevel"); params.addValue("riskLevel", riskLevel); }
-        if (buildingId != null) { sql.append(" AND pu.building_id=:buildingId"); params.addValue("buildingId", buildingId); }
-        if (unitId != null) { sql.append(" AND wo.unit_id=:unitId"); params.addValue("unitId", unitId); }
+        if (status != null) { sql.append(" AND status=:status"); params.addValue("status", status); }
+        if (riskLevel != null) { sql.append(" AND risk_level=:riskLevel"); params.addValue("riskLevel", riskLevel); }
+        if (unitIds != null) {
+            if (unitIds.isEmpty()) sql.append(" AND 1=0");
+            else { sql.append(" AND unit_id IN (:unitIds)"); params.addValue("unitIds", unitIds); }
+        }
         if (keyword != null && !keyword.isBlank()) {
-            sql.append(" AND (wo.no ILIKE :keyword OR pu.name ILIKE :keyword OR EXISTS (SELECT 1 FROM property_owner_binding pob JOIN owner_account oa ON oa.id=pob.owner_account_id JOIN owner_contact oc ON oc.id=oa.contact_id WHERE pob.tenant_id=wo.tenant_id AND pob.community_id=wo.community_id AND pob.unit_id=wo.unit_id AND pob.effective_to IS NULL AND (oa.phone ILIKE :keyword OR oc.name ILIKE :keyword)))");
+            sql.append(" AND (no ILIKE :keyword");
             params.addValue("keyword", "%" + keyword.trim() + "%");
+            if (unitIds != null && !unitIds.isEmpty()) sql.append(" OR unit_id IN (:unitIds)");
+            sql.append(")");
         }
         return new Query(sql, params);
     }

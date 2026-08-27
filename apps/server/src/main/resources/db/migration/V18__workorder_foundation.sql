@@ -68,7 +68,8 @@ CREATE TABLE work_order_assignment (
     community_id    UUID         NOT NULL REFERENCES community(id),
     work_order_id   UUID         NOT NULL,
     repairer_id     UUID         NOT NULL,
-    assigned_by     UUID         NOT NULL,
+    assigned_by_type VARCHAR(16) NOT NULL,
+    assigned_by     UUID,
     reason          VARCHAR(500) NOT NULL,
     assigned_at     TIMESTAMPTZ  NOT NULL DEFAULT now(),
     status          VARCHAR(16)  NOT NULL DEFAULT 'ASSIGNED',
@@ -76,11 +77,10 @@ CREATE TABLE work_order_assignment (
     rejected_at     TIMESTAMPTZ,
     reject_reason   VARCHAR(500),
     CONSTRAINT ck_woa_status CHECK (status IN ('ASSIGNED', 'ACCEPTED', 'REJECTED')),
+    CONSTRAINT ck_woa_assigned_by_type CHECK (assigned_by_type IN ('STAFF', 'AGENT', 'SYSTEM')),
     CONSTRAINT fk_woa_work_order_tenant_community FOREIGN KEY (tenant_id, community_id, work_order_id)
         REFERENCES work_order (tenant_id, community_id, id),
     CONSTRAINT fk_woa_repairer_tenant_community FOREIGN KEY (tenant_id, community_id, repairer_id)
-        REFERENCES internal_account (tenant_id, community_id, id),
-    CONSTRAINT fk_woa_assigned_by_tenant_community FOREIGN KEY (tenant_id, community_id, assigned_by)
         REFERENCES internal_account (tenant_id, community_id, id)
 );
 
@@ -158,6 +158,8 @@ CREATE TABLE work_order_timeout_settings (
 
 CREATE UNIQUE INDEX uk_wots_default ON work_order_timeout_settings (tenant_id)
     WHERE work_order_id IS NULL;
+CREATE UNIQUE INDEX uk_wots_override ON work_order_timeout_settings (tenant_id, community_id, work_order_id)
+    WHERE work_order_id IS NOT NULL;
 
 -- ============================================================
 -- 6. workflow_task 扩展列

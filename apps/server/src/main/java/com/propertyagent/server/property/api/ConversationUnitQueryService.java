@@ -18,4 +18,6 @@ public interface ConversationUnitQueryService {
 
     /** 批量返回房屋名称（对话列表/详情展示组装，缺失房屋跳过）。 */
     Map<UUID, String> findUnitNames(UUID tenantId, List<UUID> unitIds);
+
+    List<UUID> findUnitIdsByBuildingId(UUID tenantId, UUID buildingId);
 }

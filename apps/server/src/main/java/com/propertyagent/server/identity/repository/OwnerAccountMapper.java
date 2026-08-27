@@ -55,4 +55,10 @@ public interface OwnerAccountMapper extends BaseMapper<OwnerAccount> {
             """)
     List<UUID> selectAccountIdsByContactNameKeyword(@Param("tenantId") Object tenantId,
                                                     @Param("keyword") String keyword);
+
+    @Select("SELECT DISTINCT oa.id FROM owner_account oa LEFT JOIN owner_contact oc ON oc.id=oa.contact_id "
+            + "WHERE oa.tenant_id=#{tenantId} AND (oa.phone ILIKE '%' || #{keyword} || '%' "
+            + "OR oc.name ILIKE '%' || #{keyword} || '%')")
+    List<UUID> selectAccountIdsByKeyword(@Param("tenantId") Object tenantId,
+                                         @Param("keyword") String keyword);
 }

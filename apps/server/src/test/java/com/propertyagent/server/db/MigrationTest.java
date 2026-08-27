@@ -218,7 +218,8 @@ class MigrationTest {
             assertConstraintExists(st, "fk_work_order_recommended_tenant_community");
             assertConstraintExists(st, "fk_woa_work_order_tenant_community");
             assertConstraintExists(st, "fk_woa_repairer_tenant_community");
-            assertConstraintExists(st, "fk_woa_assigned_by_tenant_community");
+            assertConstraintExists(st, "ck_woa_assigned_by_type");
+            assertPartialUniqueIndex(st, "uk_wots_override");
             assertConstraintExists(st, "fk_woe_work_order_tenant_community");
             assertConstraintExists(st, "fk_woatt_work_order_tenant_community");
             assertConstraintExists(st, "fk_wots_work_order_tenant_community");
@@ -416,6 +417,19 @@ class MigrationTest {
             st.execute("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version) VALUES ('11111111-2222-3333-4444-555555555555','dddddddd-dddd-dddd-dddd-dddddddddddd','eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee','ffffffff-ffff-ffff-ffff-ffffffffffff','B-101',80,0) ON CONFLICT DO NOTHING");
             assertThrows(SQLException.class, () -> st.execute("INSERT INTO work_order(id,tenant_id,community_id,unit_id,no,description,contact_phone) VALUES ('12345678-1234-1234-1234-123456789001','" + SEED_TENANT_ID + "','" + SEED_COMMUNITY_ID + "','11111111-2222-3333-4444-555555555555','WO-cross-0001','cross tenant','13800000001')"), "work_order 不得引用其他租户的 unit");
             assertThrows(SQLException.class, () -> st.execute("INSERT INTO work_order_event(id,tenant_id,community_id,work_order_id,action,actor_type,actor_name) VALUES ('12345678-1234-1234-1234-123456789002','" + SEED_TENANT_ID + "','" + SEED_COMMUNITY_ID + "','12345678-1234-1234-1234-123456789001','CREATED','INVALID','x')"), "actor_type CHECK 必须生效");
+        }
+    }
+
+    @Test
+    void agentAssignmentAndTimeoutOverrideConstraintsAreTenantSafe() throws SQLException {
+        migrate();
+        try (Connection conn = superUserConnection(); Statement st = conn.createStatement()) {
+            st.execute("INSERT INTO building(id,tenant_id,community_id,name,code) VALUES ('12345678-1234-1234-1234-123456789101','" + SEED_TENANT_ID + "','" + SEED_COMMUNITY_ID + "','M5','M5') ON CONFLICT DO NOTHING");
+            st.execute("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version) VALUES ('12345678-1234-1234-1234-123456789102','" + SEED_TENANT_ID + "','" + SEED_COMMUNITY_ID + "','12345678-1234-1234-1234-123456789101','M5-101',80,0) ON CONFLICT DO NOTHING");
+            st.execute("INSERT INTO work_order(id,tenant_id,community_id,unit_id,no,description,contact_phone) VALUES ('12345678-1234-1234-1234-123456789103','" + SEED_TENANT_ID + "','" + SEED_COMMUNITY_ID + "','12345678-1234-1234-1234-123456789102','WO-20260827-000101','agent test','13800000001') ON CONFLICT DO NOTHING");
+            st.execute("INSERT INTO work_order_assignment(id,tenant_id,community_id,work_order_id,repairer_id,assigned_by_type,assigned_by,reason) VALUES ('12345678-1234-1234-1234-123456789104','" + SEED_TENANT_ID + "','" + SEED_COMMUNITY_ID + "','12345678-1234-1234-1234-123456789103',(SELECT id FROM internal_account WHERE username='seed-admin'),'AGENT','12345678-1234-1234-1234-123456789199','Agent recommendation')");
+            st.execute("INSERT INTO work_order_timeout_settings(id,tenant_id,community_id,work_order_id,updated_by) VALUES ('12345678-1234-1234-1234-123456789105','" + SEED_TENANT_ID + "','" + SEED_COMMUNITY_ID + "','12345678-1234-1234-1234-123456789103',(SELECT id FROM internal_account WHERE username='seed-admin'))");
+            assertThrows(SQLException.class, () -> st.execute("INSERT INTO work_order_timeout_settings(id,tenant_id,community_id,work_order_id,updated_by) VALUES ('12345678-1234-1234-1234-123456789106','" + SEED_TENANT_ID + "','" + SEED_COMMUNITY_ID + "','12345678-1234-1234-1234-123456789103',(SELECT id FROM internal_account WHERE username='seed-admin'))"), "同工单覆盖只能有一条");
         }
     }
 
