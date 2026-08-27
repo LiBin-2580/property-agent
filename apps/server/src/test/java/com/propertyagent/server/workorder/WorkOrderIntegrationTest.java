@@ -243,6 +243,41 @@ class WorkOrderIntegrationTest {
     }
 
     @Test
+    void combinedListFiltersResolveAcrossPublicModuleQueries() throws Exception {
+        Auth manager = loginManager();
+        mockMvc.perform(post("/api/v1/work-orders").with(xsrf(manager)).header("Idempotency-Key", "filter-create")
+                        .contentType(MediaType.APPLICATION_JSON).content(request(UNIT, "filter", "筛选测试")))
+                .andExpect(status().isCreated());
+        assertListTotal(manager, "WO", 1);
+        assertListTotal(manager, "1-101", 1);
+        assertListTotal(manager, "张三", 1);
+        assertListTotal(manager, "13800000001", 1);
+        assertListTotal(manager, "no-such-filter", 0);
+        assertListTotal(manager, "1-101", 1, "buildingId", BUILDING.toString());
+        assertListTotal(manager, "1-101", 1, "unitId", UNIT.toString());
+    }
+
+    @Test
+    void idempotencyKeyValidationUsesContractErrorCode() throws Exception {
+        Auth manager = loginManager();
+        JsonNode blank = json(mockMvc.perform(post("/api/v1/work-orders").with(xsrf(manager)).header("Idempotency-Key", "")
+                        .contentType(MediaType.APPLICATION_JSON).content(request(UNIT, "x", "空 key")))
+                .andExpect(status().isBadRequest()).andReturn());
+        assertEquals("VALIDATION_FAILED", blank.get("code").asText());
+        JsonNode tooLong = json(mockMvc.perform(post("/api/v1/work-orders").with(xsrf(manager)).header("Idempotency-Key", "x".repeat(65))
+                        .contentType(MediaType.APPLICATION_JSON).content(request(UNIT, "x", "超长 key")))
+                .andExpect(status().isBadRequest()).andReturn());
+        assertEquals("VALIDATION_FAILED", tooLong.get("code").asText());
+    }
+
+    private void assertListTotal(Auth manager, String keyword, int total, String... extra) throws Exception {
+        var builder = get("/api/v1/work-orders").param("keyword", keyword).with(xsrf(manager));
+        for (int i = 0; i < extra.length; i += 2) builder.param(extra[i], extra[i + 1]);
+        JsonNode page = json(mockMvc.perform(builder).andExpect(status().isOk()).andReturn());
+        assertEquals(total, page.get("total").asInt(), keyword);
+    }
+
+    @Test
     void attachmentValidatesTypeHeaderSizeAndCount() throws Exception {
         Auth owner = loginOwner();
         JsonNode order = json(mockMvc.perform(post("/api/v1/owner/work-orders").with(xsrf(owner)).header("Idempotency-Key", "owner-create-4")

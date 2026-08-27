@@ -71,16 +71,16 @@ public class WorkOrderRepository {
                 WorkOrderRepository::mapWorkOrder, tenantId, id).stream().findFirst();
     }
 
-    public List<WorkOrder> listWorkOrders(UUID tenantId, String status, String riskLevel, List<UUID> unitIds, String keyword,
+    public List<WorkOrder> listWorkOrders(UUID tenantId, String status, String riskLevel, List<UUID> filterUnitIds, String keyword, List<UUID> keywordUnitIds,
                                            long offset, int limit) {
-        Query q = workOrderQuery(tenantId, status, riskLevel, unitIds, keyword);
+        Query q = workOrderQuery(tenantId, status, riskLevel, filterUnitIds, keyword, keywordUnitIds);
         q.sql().append(" ORDER BY updated_at DESC LIMIT :limit OFFSET :offset");
         q.params().addValue("limit", limit).addValue("offset", offset);
         return namedJdbc.query(q.sql().toString(), q.params(), WorkOrderRepository::mapWorkOrder);
     }
 
-    public long countWorkOrders(UUID tenantId, String status, String riskLevel, List<UUID> unitIds, String keyword) {
-        Query q = workOrderQuery(tenantId, status, riskLevel, unitIds, keyword);
+    public long countWorkOrders(UUID tenantId, String status, String riskLevel, List<UUID> filterUnitIds, String keyword, List<UUID> keywordUnitIds) {
+        Query q = workOrderQuery(tenantId, status, riskLevel, filterUnitIds, keyword, keywordUnitIds);
         q.sql().replace(0, q.sql().length(),
                 q.sql().toString().replaceFirst("SELECT \\*", "SELECT count(*)"));
         Long value = namedJdbc.queryForObject(q.sql().toString(), q.params(), Long.class);
@@ -181,19 +181,22 @@ public class WorkOrderRepository {
 
     // ── mappers ──
 
-    private Query workOrderQuery(UUID tenantId, String status, String riskLevel, List<UUID> unitIds, String keyword) {
+    private Query workOrderQuery(UUID tenantId, String status, String riskLevel, List<UUID> filterUnitIds, String keyword, List<UUID> keywordUnitIds) {
         StringBuilder sql = new StringBuilder("SELECT * FROM work_order WHERE tenant_id=:tenantId");
         MapSqlParameterSource params = new MapSqlParameterSource("tenantId", tenantId);
         if (status != null) { sql.append(" AND status=:status"); params.addValue("status", status); }
         if (riskLevel != null) { sql.append(" AND risk_level=:riskLevel"); params.addValue("riskLevel", riskLevel); }
-        if (unitIds != null) {
-            if (unitIds.isEmpty()) sql.append(" AND 1=0");
-            else { sql.append(" AND unit_id IN (:unitIds)"); params.addValue("unitIds", unitIds); }
+        if (filterUnitIds != null) {
+            if (filterUnitIds.isEmpty()) sql.append(" AND 1=0");
+            else { sql.append(" AND unit_id IN (:filterUnitIds)"); params.addValue("filterUnitIds", filterUnitIds); }
         }
         if (keyword != null && !keyword.isBlank()) {
             sql.append(" AND (no ILIKE :keyword");
             params.addValue("keyword", "%" + keyword.trim() + "%");
-            if (unitIds != null && !unitIds.isEmpty()) sql.append(" OR unit_id IN (:unitIds)");
+            if (keywordUnitIds != null && !keywordUnitIds.isEmpty()) {
+                sql.append(" OR unit_id IN (:keywordUnitIds)");
+                params.addValue("keywordUnitIds", keywordUnitIds);
+            }
             sql.append(")");
         }
         return new Query(sql, params);

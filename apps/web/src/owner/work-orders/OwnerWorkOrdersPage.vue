@@ -2,15 +2,14 @@
 import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
-  createOwnerWorkOrder,
   getOwnerWorkOrder,
   listOwnerWorkOrders,
-  uploadOwnerWorkOrderAttachments,
   type OwnerWorkOrderDetailResponse,
   type OwnerWorkOrderResponse,
 } from '@property-agent/api-client'
 import { useOwnerAuthStore } from '@/stores/ownerAuth'
 import { errorMessage } from '@/shared/api/errors'
+import { createSubmissionKey, submitOwnerWorkOrderWithAttachments } from './workOrderSubmission'
 
 const auth = useOwnerAuthStore()
 const loading = ref(false)
@@ -34,7 +33,7 @@ async function load() {
 function openCreate() {
   form.value = { unitId: auth.user?.units[0]?.unitId ?? '', category: '', description: '', contactPhone: auth.user?.phone ?? '' }
   files.value = []
-  submissionKey.value = globalThis.crypto.randomUUID()
+  submissionKey.value = createSubmissionKey()
   formVisible.value = true
 }
 
@@ -47,23 +46,10 @@ async function submit() {
   }
   submitting.value = true
   try {
-    const { data } = await createOwnerWorkOrder({
-      headers: { 'Idempotency-Key': submissionKey.value },
-      body: form.value,
-    })
-    if (data && files.value.length) {
-      try {
-        await uploadOwnerWorkOrderAttachments({ path: { workOrderId: data.id }, body: { files: files.value } })
-      } catch (error) {
-        formVisible.value = false
-        submissionKey.value = ''
-        await load()
-        ElMessage.error(errorMessage(error, '工单已创建，附件上传失败'))
-        return
-      }
-    }
+    const result = await submitOwnerWorkOrderWithAttachments(form.value, submissionKey.value, files.value)
     formVisible.value = false
     submissionKey.value = ''
+    if (result.attachmentFailed) { await load(); ElMessage.error('工单已创建，附件上传失败'); return }
     ElMessage.success('报修已提交')
     await load()
   } catch (error) { ElMessage.error(errorMessage(error, '提交报修失败')) } finally { submitting.value = false }

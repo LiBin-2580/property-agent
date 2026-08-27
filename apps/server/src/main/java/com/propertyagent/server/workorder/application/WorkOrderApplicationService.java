@@ -68,7 +68,7 @@ public class WorkOrderApplicationService {
     @Transactional
     public WorkOrderDtos.CreationResult createWorkOrder(WorkOrderDtos.CreateWorkOrderRequest request, String key) {
         TenantContext ctx = context(); repository.activateContext(ctx.tenantId(), ctx.communityId());
-        if (key != null && key.length() > 64) throw new BusinessException("INVALID_IDEMPOTENCY_KEY", HttpStatus.BAD_REQUEST, "Idempotency-Key 必填且不超过 64 字符");
+        if (key == null || key.isBlank() || key.length() > 64) throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST, "Idempotency-Key 必填且不超过 64 字符");
         bindings.findUnitInTenant(ctx.tenantId(), request.unitId()).orElseThrow(() -> notFound());
         String hash = hash(request.unitId() + "|" + request.category() + "|" + request.description() + "|" + request.contactPhone());
         UUID existing = claimOrReplay(ctx.tenantId(), key, hash);
@@ -83,7 +83,7 @@ public class WorkOrderApplicationService {
     @Transactional
     public WorkOrderDtos.CreationResult createOwnerWorkOrder(WorkOrderDtos.CreateWorkOrderRequest request, String key) {
         TenantContext ctx = context(); repository.activateContext(ctx.tenantId(), ctx.communityId());
-        if (key != null && key.length() > 64) throw new BusinessException("INVALID_IDEMPOTENCY_KEY", HttpStatus.BAD_REQUEST, "Idempotency-Key 必填且不超过 64 字符");
+        if (key == null || key.isBlank() || key.length() > 64) throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST, "Idempotency-Key 必填且不超过 64 字符");
         if (ctx.operatorId() == null || !bindings.isBound(ctx.tenantId(), ctx.operatorId(), request.unitId())) throw notFound();
         String hash = hash(request.unitId() + "|" + request.category() + "|" + request.description() + "|" + request.contactPhone());
         UUID existing = claimOrReplay(ctx.tenantId(), key, hash);
@@ -99,30 +99,30 @@ public class WorkOrderApplicationService {
     public WorkOrderDtos.WorkOrderPage listWorkOrders(String status, String riskLevel, UUID buildingId,
             String keyword, UUID unitId, long offset, int limit) {
         TenantContext ctx = context(); repository.activateContext(ctx.tenantId(), ctx.communityId());
-        List<UUID> unitIds = resolveUnitIds(ctx, buildingId, keyword, unitId);
-        List<WorkOrder> items = repository.listWorkOrders(ctx.tenantId(), status, riskLevel, unitIds, keyword, offset, limit);
-        long total = repository.countWorkOrders(ctx.tenantId(), status, riskLevel, unitIds, keyword);
+        FilterIds filters = resolveUnitIds(ctx, buildingId, keyword, unitId);
+        List<WorkOrder> items = repository.listWorkOrders(ctx.tenantId(), status, riskLevel, filters.filterUnitIds(), keyword, filters.keywordUnitIds(), offset, limit);
+        long total = repository.countWorkOrders(ctx.tenantId(), status, riskLevel, filters.filterUnitIds(), keyword, filters.keywordUnitIds());
         return new WorkOrderDtos.WorkOrderPage(offset, limit, total, toStaffResponses(ctx, items));
     }
 
     /** Resolve cross-module filters before entering workorder persistence; repository only sees work_order IDs. */
-    private List<UUID> resolveUnitIds(TenantContext ctx, UUID buildingId, String keyword, UUID unitId) {
-        List<UUID> resolved = null;
-        if (buildingId != null) resolved = new ArrayList<>(units.findUnitIdsByBuildingId(ctx.tenantId(), buildingId));
+    private FilterIds resolveUnitIds(TenantContext ctx, UUID buildingId, String keyword, UUID unitId) {
+        List<UUID> filterUnitIds = buildingId == null ? null : new ArrayList<>(units.findUnitIdsByBuildingId(ctx.tenantId(), buildingId));
+        List<UUID> keywordUnitIds = null;
         if (keyword != null && !keyword.isBlank()) {
-            List<UUID> matches = new ArrayList<>(units.findUnitIdsByUnitNameKeyword(ctx.tenantId(), keyword));
+            keywordUnitIds = new ArrayList<>(units.findUnitIdsByUnitNameKeyword(ctx.tenantId(), keyword));
             List<UUID> ownerIds = owners.findAccountIdsByKeyword(ctx.tenantId(), keyword);
-            matches.addAll(bindings.listUnitIdsByOwnerAccountIds(ctx.tenantId(), ownerIds));
-            if (resolved == null) resolved = matches.stream().distinct().toList();
-            else resolved.retainAll(matches);
+            keywordUnitIds.addAll(bindings.listUnitIdsByOwnerAccountIds(ctx.tenantId(), ownerIds));
+            keywordUnitIds = new ArrayList<>(keywordUnitIds.stream().distinct().toList());
         }
         if (unitId != null) {
-            if (resolved == null) resolved = new ArrayList<>();
-            resolved.retainAll(List.of(unitId));
-            if (resolved.isEmpty() && buildingId == null && (keyword == null || keyword.isBlank())) resolved = List.of(unitId);
+            if (filterUnitIds == null) filterUnitIds = new ArrayList<>(List.of(unitId));
+            else filterUnitIds.retainAll(List.of(unitId));
         }
-        return resolved;
+        return new FilterIds(filterUnitIds, keywordUnitIds);
     }
+
+    private record FilterIds(List<UUID> filterUnitIds, List<UUID> keywordUnitIds) { }
 
     private List<WorkOrderDtos.WorkOrderResponse> toStaffResponses(TenantContext ctx, List<WorkOrder> values) {
         if (values.isEmpty()) return List.of();
@@ -133,9 +133,9 @@ public class WorkOrderApplicationService {
         var repairerIds = values.stream().map(WorkOrder::getAssignedRepairerId).filter(java.util.Objects::nonNull).distinct().toList();
         var repairerNames = staff.findDisplayNames(ctx.tenantId(), repairerIds);
         return values.stream().map(w -> new WorkOrderDtos.WorkOrderResponse(w.getId(), w.getNo(), w.getUnitId(),
-                unitNames.get(w.getUnitId()), ownerBriefs.containsKey(primaryIds.get(w.getUnitId())) ? ownerBriefs.get(primaryIds.get(w.getUnitId())).contactName() : null,
+                unitNames.get(w.getUnitId()), ownerContactName(primaryIds.get(w.getUnitId()), ownerBriefs),
                 w.getCategory(), w.getDescription(), w.getStatus(), w.getRiskLevel(), w.getAssignedRepairerId(),
-                repairerNames.get(w.getAssignedRepairerId()), w.getExpectedCompletionAt(), w.isCancelRequested(),
+                w.getAssignedRepairerId() == null ? null : repairerNames.get(w.getAssignedRepairerId()), w.getExpectedCompletionAt(), w.isCancelRequested(),
                 w.getCreatedAt(), w.getUpdatedAt(), version(w))).toList();
     }
 
@@ -145,6 +145,12 @@ public class WorkOrderApplicationService {
         return values.stream().map(w -> new WorkOrderDtos.OwnerWorkOrderResponse(w.getId(), w.getNo(), w.getUnitId(),
                 unitNames.get(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), w.isCancelRequested(),
                 false, w.getCreatedAt(), w.getCompletedAt(), version(w))).toList();
+    }
+
+    private String ownerContactName(UUID ownerId, java.util.Map<UUID, OwnerAccountBrief> briefs) {
+        if (ownerId == null) return null;
+        OwnerAccountBrief brief = briefs.get(ownerId);
+        return brief == null ? null : brief.contactName();
     }
 
     @Transactional(readOnly = true)
