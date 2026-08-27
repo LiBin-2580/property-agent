@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环已完成并通过验收；M4 Agent 运行时底座与客服 Agent 已完成（PR #31 合入 2026-08-23）；M6 账单与缴费已完成（PR #30 合入 2026-08-24）。M5 报修与审批（P007）Active v1.0.4，负责人曾旭辉，M5-0~M5-2 已实现，M5-2 复审完成，M5-3 待实施；M7 智能追缴在 M5 完成后接续。稳定产品与工程文档保持 Active，追踪矩阵相关行保持 Ready。
+M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环已完成并通过验收；M4 Agent 运行时底座与客服 Agent 已完成（PR #31 合入 2026-08-23）；M6 账单与缴费已完成（PR #30 合入 2026-08-24）。M5 报修与审批（P007）Active v1.0.5，负责人曾旭辉，M5-0~M5-3 已实现，M5-3 等待复审，M5-4 待实施；M7 智能追缴在 M5 完成后接续。稳定产品与工程文档保持 Active，追踪矩阵相关行保持 Ready。
 
 ## 当前负责人
 
@@ -108,10 +108,10 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 
 ## 下一步
 
-1. **M5 实施中**：P007 Active v1.0.4，负责人曾旭辉，M5-0~M5-2 已实现，M5-2 复审完成，M5-3~M5-8 待实施。
+1. **M5 实施中**：P007 Active v1.0.5，负责人曾旭辉，M5-0~M5-3 已实现，M5-3 等待复审，M5-4~M5-8 待实施。
 2. M6（P005）已完成，等待项目负责人复审。
 3. API Contract v1.0.6 已升级（M5-1 最终 follow-up），含新增端点和字段补全。
-4. 测试基线：Java `mvnw.cmd verify` 206/206、前端 50 测试；M5-2 review follow-up 覆盖预计完成时间权限/状态、文件授权与前端操作可见性，M5-3 尚未开始。
+4. 测试基线：Java `mvnw.cmd verify` 206/206、WorkOrderIntegrationTest 14/14、前端 50 测试；M5-3 覆盖维修闭环、统一派单门禁、验收/反馈/重开与 PAGE-WO-003，等待复审。
 
 ## 当前阻塞
 
@@ -127,7 +127,7 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 - `docs/plans/completed/P004-m3-knowledge-and-customer-service.md`（已完成并归档，2026-08-21；M3 知识库与客服对话人工闭环交付，验收通过）
 - `docs/plans/active/P005-m6-billing-and-payments.md`（Review v1.1.0，2026-08-24 更新；M6 实现、Review 修复与遗漏收口完成，等待项目负责人复审）
 - `docs/plans/active/P006-m4-agent-runtime-and-customer-service-agent.md`（Active v1.0.0，2026-08-21；M4 Agent 运行时底座与客服 Agent，负责人李彬，三决策已确认，P006-M4-1a/1b/2/3/4a/4b/5/6 已完成，M4 里程碑完成）
-- `docs/plans/active/P007-m5-workorder-and-approval.md`（Active v1.0.4，2026-08-27；M5 报修工单闭环与 L2 审批，负责人曾旭辉，M5-0~M5-2 已实现，M5-2 复审完成，M5-3 待实施）
+- `docs/plans/active/P007-m5-workorder-and-approval.md`（Active v1.0.5，2026-08-27；M5 报修工单闭环与 L2 审批，负责人曾旭辉，M5-0~M5-3 已实现，M5-3 等待复审，M5-4 待实施）
 - P007-M5-2 复审收口（2026-08-27）：管理端操作权限/状态门禁、更新后真实对象回读、文件下载授权矩阵与前端操作可见性完成；Java 206/206、WorkOrderIntegrationTest 13/13、前端 50/50；M5-2 复审完成，M5-3 待实施。
 
 ## 当前验证状态

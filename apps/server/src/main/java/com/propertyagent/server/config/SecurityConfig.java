@@ -161,6 +161,8 @@ public class SecurityConfig {
                         .hasAnyAuthority("ROLE-001", "ROLE-002")
                         .requestMatchers("/api/v1/owner/work-orders", "/api/v1/owner/work-orders/**")
                         .hasAuthority("ROLE-005")
+                        .requestMatchers("/api/v1/repair/work-orders", "/api/v1/repair/work-orders/**")
+                        .hasAuthority("ROLE-004")
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((req, res, e) -> writeProblem(res, 401, "UNAUTHENTICATED", "未登录或会话已过期"))

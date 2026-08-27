@@ -11,6 +11,7 @@ import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
 import com.propertyagent.server.workorder.api.WorkOrderCreatedEvent;
 import com.propertyagent.server.workorder.domain.WorkOrder;
+import com.propertyagent.server.workorder.domain.WorkOrderAssignment;
 import com.propertyagent.server.workorder.domain.WorkOrderAttachment;
 import com.propertyagent.server.workorder.domain.WorkOrderEvent;
 import com.propertyagent.server.workorder.dto.WorkOrderDtos;
@@ -239,6 +240,114 @@ public class WorkOrderApplicationService {
     private long versionNumber(WorkOrder wo) { return wo.getVersion() == null ? 0 : wo.getVersion(); }
     private BusinessException versionConflict() { return new BusinessException("VERSION_CONFLICT", HttpStatus.CONFLICT, "工单已被其他操作修改"); }
     private boolean hasAuthority(String role) { return SecurityContextHolder.getContext().getAuthentication() != null && SecurityContextHolder.getContext().getAuthentication().getAuthorities().stream().anyMatch(a -> role.equals(a.getAuthority())); }
+
+    @Transactional(readOnly = true)
+    public WorkOrderDtos.RepairWorkOrderPage listRepairWorkOrders(String status, long offset, int limit) {
+        TenantContext ctx = context(); repository.activateContext(ctx.tenantId(), ctx.communityId());
+        List<WorkOrder> items = repository.listRepairWorkOrders(ctx.tenantId(), ctx.operatorId(), status, offset, limit);
+        return new WorkOrderDtos.RepairWorkOrderPage(offset, limit, repository.countRepairWorkOrders(ctx.tenantId(), ctx.operatorId(), status),
+                items.stream().map(this::toRepairResponse).toList());
+    }
+
+    @Transactional(readOnly = true)
+    public WorkOrderDtos.RepairWorkOrderResponse getRepairWorkOrder(UUID id) {
+        TenantContext ctx = context(); repository.activateContext(ctx.tenantId(), ctx.communityId());
+        WorkOrder wo = repository.findWorkOrder(ctx.tenantId(), id).filter(w -> ctx.operatorId().equals(w.getAssignedRepairerId())).orElseThrow(this::notFound);
+        return toRepairResponse(wo);
+    }
+
+    @Transactional
+    public WorkOrderDtos.RepairWorkOrderResponse acceptWorkOrder(UUID id, String ifMatch) {
+        return repairTransition(id, ifMatch, WorkOrder.STATUS_PENDING_ACCEPTANCE, WorkOrder.STATUS_IN_PROGRESS, "ACCEPTED", null);
+    }
+
+    @Transactional
+    public WorkOrderDtos.RepairWorkOrderResponse rejectAssignment(UUID id, String ifMatch, WorkOrderDtos.RepairRejectRequest request) {
+        TenantContext ctx = context(); WorkOrder wo = repairWrite(ctx, id, ifMatch, WorkOrder.STATUS_PENDING_ACCEPTANCE);
+        if (repository.updateRepairStatus(ctx.tenantId(), id, ctx.operatorId(), WorkOrder.STATUS_PENDING_ACCEPTANCE, WorkOrder.STATUS_PENDING_ASSIGNMENT, versionNumber(wo), null) == 0) throw versionConflict();
+        recordEvent(ctx, id, "ASSIGNMENT_REJECTED", wo.getStatus(), WorkOrder.STATUS_PENDING_ASSIGNMENT, "STAFF", ctx.operatorId(), staffName(), request.reason());
+        return toRepairResponse(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
+    }
+
+    @Transactional
+    public WorkOrderDtos.RepairProgressResponse addRepairProgress(UUID id, WorkOrderDtos.RepairProgressRequest request) {
+        TenantContext ctx = context(); WorkOrder wo = repairWrite(ctx, id, null, WorkOrder.STATUS_IN_PROGRESS);
+        UUID eventId = UUID.randomUUID(); recordEvent(ctx, id, "PROGRESS_RECORDED", wo.getStatus(), wo.getStatus(), "STAFF", ctx.operatorId(), staffName(), request.content());
+        return new WorkOrderDtos.RepairProgressResponse(eventId, request.content(), Instant.now());
+    }
+
+    @Transactional
+    public WorkOrderDtos.RepairWorkOrderResponse completeWorkOrder(UUID id, String ifMatch, WorkOrderDtos.RepairCompleteRequest request) {
+        return repairTransition(id, ifMatch, WorkOrder.STATUS_IN_PROGRESS, WorkOrder.STATUS_PENDING_INSPECTION, "COMPLETED", request.summary());
+    }
+
+    @Transactional
+    public WorkOrderDtos.WorkOrderResponse inspectWorkOrder(UUID id, String ifMatch, WorkOrderDtos.InspectionRequest request) {
+        TenantContext ctx = context(); WorkOrder wo = loadForWrite(ctx, id, ifMatch);
+        if (!hasAuthority("ROLE-001") && !hasAuthority("ROLE-002")) throw new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN, "无权验收工单");
+        String target = request.passed() ? WorkOrder.STATUS_CLOSED : WorkOrder.STATUS_IN_PROGRESS;
+        if (!WorkOrder.STATUS_PENDING_INSPECTION.equals(wo.getStatus())) throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "当前状态不允许验收");
+        if (repository.updateInspection(ctx.tenantId(), id, wo.getStatus(), target, versionNumber(wo), request.passed() && request.comment() == null) == 0) throw versionConflict();
+        recordEvent(ctx, id, request.passed() ? "INSPECTION_PASSED" : "INSPECTION_FAILED", wo.getStatus(), target, "STAFF", ctx.operatorId(), staffName(), request.comment());
+        return toStaffResponse(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
+    }
+
+    @Transactional
+    public WorkOrderDtos.OwnerWorkOrderResponse submitOwnerFeedback(UUID id, String ifMatch, WorkOrderDtos.OwnerFeedbackRequest request) {
+        TenantContext ctx = context(); WorkOrder wo = loadForWrite(ctx, id, ifMatch);
+        if (!hasAuthority("ROLE-005") || !bindings.isBound(ctx.tenantId(), ctx.operatorId(), wo.getUnitId())) throw notFound();
+        if (repository.updateOwnerFeedback(ctx.tenantId(), id, ctx.operatorId(), request.comment(), request.satisfied(), versionNumber(wo)) == 0) throw versionConflict();
+        recordEvent(ctx, id, "OWNER_FEEDBACK", wo.getStatus(), wo.getStatus(), "OWNER", ctx.operatorId(), "业主", request.comment());
+        return toOwnerResponse(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
+    }
+
+    @Transactional
+    public WorkOrderDtos.WorkOrderResponse confirmWorkOrderReopen(UUID id, String ifMatch, WorkOrderDtos.ConfirmWorkOrderReopenRequest request) {
+        TenantContext ctx = context(); WorkOrder wo = loadForWrite(ctx, id, ifMatch);
+        if (!hasAuthority("ROLE-001") && !hasAuthority("ROLE-002")) throw new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN, "无权确认重开");
+        if (!Set.of(WorkOrder.STATUS_CLOSED, WorkOrder.STATUS_PENDING_INSPECTION).contains(wo.getStatus())) throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "当前状态不允许确认重开");
+        if (repository.confirmReopen(ctx.tenantId(), id, wo.getStatus(), request.approved(), versionNumber(wo)) == 0) throw versionConflict();
+        recordEvent(ctx, id, request.approved() ? "REOPEN_CONFIRMED" : "REOPEN_REJECTED", wo.getStatus(), request.approved() ? WorkOrder.STATUS_IN_PROGRESS : wo.getStatus(), "STAFF", ctx.operatorId(), staffName(), request.comment());
+        return toStaffResponse(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
+    }
+
+    @Transactional
+    public Object assignWorkOrder(UUID id, String ifMatch, WorkOrderDtos.AssignmentRequest request) {
+        TenantContext ctx = context(); WorkOrder wo = loadForWrite(ctx, id, ifMatch);
+        if (!hasAuthority("ROLE-001") && !hasAuthority("ROLE-002")) throw new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN, "无权派单");
+        if (!WorkOrder.STATUS_PENDING_ASSIGNMENT.equals(wo.getStatus())) throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "当前状态不允许派单");
+        UUID repairer = request.repairerId() != null ? request.repairerId() : wo.getRecommendedRepairerId();
+        if (repairer == null || !isAvailableRepairer(ctx, repairer)) throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "没有可用维修人员");
+        if (!WorkOrder.RISK_NORMAL.equals(wo.getRiskLevel())) return new WorkOrderDtos.AssignmentDeferredResponse(WorkOrder.RISK_L3.equals(wo.getRiskLevel()) ? "WORK_ITEM_CREATED" : "PENDING_APPROVAL", null, null, "需人工处理");
+        if (repository.assignRepairer(ctx.tenantId(), id, repairer, versionNumber(wo), request.expectedCompletionAt()) == 0) throw versionConflict();
+        WorkOrderAssignment a = new WorkOrderAssignment(); a.setId(UUID.randomUUID()); a.setTenantId(ctx.tenantId()); a.setCommunityId(ctx.communityId()); a.setWorkOrderId(id); a.setRepairerId(repairer); a.setAssignedByType(hasAuthority("ROLE-001") || hasAuthority("ROLE-002") ? "STAFF" : "SYSTEM"); a.setAssignedBy(ctx.operatorId()); a.setReason(request.reason()); a.setAssignedAt(Instant.now()); a.setStatus(WorkOrderAssignment.STATUS_ASSIGNED); repository.insertAssignment(a);
+        recordEvent(ctx, id, "ASSIGNED", wo.getStatus(), WorkOrder.STATUS_PENDING_ACCEPTANCE, "STAFF", ctx.operatorId(), staffName(), request.reason());
+        return toStaffResponse(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
+    }
+
+    private WorkOrderDtos.RepairWorkOrderResponse repairTransition(UUID id, String ifMatch, String from, String to, String action, String comment) {
+        TenantContext ctx = context(); WorkOrder wo = repairWrite(ctx, id, ifMatch, from);
+        if (repository.updateRepairStatus(ctx.tenantId(), id, ctx.operatorId(), from, to, versionNumber(wo), WorkOrder.STATUS_PENDING_INSPECTION.equals(to) ? Instant.now() : null) == 0) throw versionConflict();
+        recordEvent(ctx, id, action, from, to, "STAFF", ctx.operatorId(), staffName(), comment);
+        return toRepairResponse(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
+    }
+
+    private WorkOrder repairWrite(TenantContext ctx, UUID id, String ifMatch, String requiredStatus) {
+        repository.activateContext(ctx.tenantId(), ctx.communityId());
+        WorkOrder wo = repository.findWorkOrder(ctx.tenantId(), id).filter(w -> ctx.operatorId().equals(w.getAssignedRepairerId())).orElseThrow(this::notFound);
+        if (ifMatch != null) { try { if (versionNumber(wo) != Long.parseLong(ifMatch)) throw versionConflict(); } catch (NumberFormatException ex) { throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST, "If-Match 版本号无效"); } }
+        if (!requiredStatus.equals(wo.getStatus())) throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "当前状态不允许操作");
+        return wo;
+    }
+
+    private boolean isAvailableRepairer(TenantContext ctx, UUID id) {
+        Integer count = jdbc.queryForObject("SELECT count(*) FROM internal_account a JOIN role_assignment r ON r.account_id=a.id AND r.tenant_id=a.tenant_id WHERE a.tenant_id=? AND a.community_id=? AND a.id=? AND a.status='ACTIVE' AND r.role='ROLE-004'", Integer.class, ctx.tenantId(), ctx.communityId(), id);
+        return count != null && count > 0;
+    }
+
+    private WorkOrderDtos.RepairWorkOrderResponse toRepairResponse(WorkOrder w) {
+        return new WorkOrderDtos.RepairWorkOrderResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), null, w.getCategory(), w.getDescription(), w.getStatus(), w.getRiskLevel(), w.getContactPhone(), w.getExpectedCompletionAt(), files(w.getId()), timeline(w.getId()), w.getCreatedAt(), version(w));
+    }
 
     @Transactional
     public List<WorkOrderDtos.FileReference> uploadOwnerAttachments(UUID id, List<MultipartFile> files) { return upload(id, files, false); }

@@ -136,6 +136,53 @@ public class WorkOrderRepository {
         return value == null ? 0 : value;
     }
 
+    public List<WorkOrder> listRepairWorkOrders(UUID tenantId, UUID repairerId, String status, long offset, int limit) {
+        StringBuilder sql = new StringBuilder("SELECT * FROM work_order WHERE tenant_id=:tenantId AND assigned_repairer_id=:repairerId");
+        MapSqlParameterSource params = new MapSqlParameterSource("tenantId", tenantId).addValue("repairerId", repairerId)
+                .addValue("offset", offset).addValue("limit", limit);
+        if (status != null) { sql.append(" AND status=:status"); params.addValue("status", status); }
+        sql.append(" ORDER BY updated_at DESC LIMIT :limit OFFSET :offset");
+        return namedJdbc.query(sql.toString(), params, WorkOrderRepository::mapWorkOrder);
+    }
+
+    public long countRepairWorkOrders(UUID tenantId, UUID repairerId, String status) {
+        String sql = "SELECT count(*) FROM work_order WHERE tenant_id=:tenantId AND assigned_repairer_id=:repairerId";
+        MapSqlParameterSource params = new MapSqlParameterSource("tenantId", tenantId).addValue("repairerId", repairerId);
+        if (status != null) { sql += " AND status=:status"; params.addValue("status", status); }
+        Long value = namedJdbc.queryForObject(sql, params, Long.class);
+        return value == null ? 0 : value;
+    }
+
+    public int updateRepairStatus(UUID tenantId, UUID id, UUID repairerId, String from, String to, long version, Instant completedAt) {
+        return jdbc.update("UPDATE work_order SET status=?, completed_at=?, updated_at=NOW(), version=version+1 WHERE tenant_id=? AND id=? AND assigned_repairer_id=? AND status=? AND version=?",
+                to, timestamp(completedAt), tenantId, id, repairerId, from, version);
+    }
+
+    public int updateInspection(UUID tenantId, UUID id, String from, String to, long version, boolean closedWithoutOwnerConfirmation) {
+        return jdbc.update("UPDATE work_order SET status=?, closed_without_owner_confirmation=?, updated_at=NOW(), version=version+1 WHERE tenant_id=? AND id=? AND status=? AND version=?",
+                to, closedWithoutOwnerConfirmation, tenantId, id, from, version);
+    }
+
+    public int updateOwnerFeedback(UUID tenantId, UUID id, UUID ownerId, String feedback, boolean satisfied, long version) {
+        return jdbc.update("UPDATE work_order SET owner_feedback=?, owner_feedback_satisfied=?, reopen_requested=?, reopen_requested_at=CASE WHEN ? THEN NOW() ELSE NULL END, updated_at=NOW(), version=version+1 WHERE tenant_id=? AND id=? AND version=?",
+                feedback, satisfied, !satisfied, !satisfied, tenantId, id, version);
+    }
+
+    public int confirmReopen(UUID tenantId, UUID id, String status, boolean approved, long version) {
+        return jdbc.update("UPDATE work_order SET status=CASE WHEN ? THEN 'IN_PROGRESS' ELSE status END, reopen_requested=false, reopen_requested_at=NULL, closed_without_owner_confirmation=false, updated_at=NOW(), version=version+1 WHERE tenant_id=? AND id=? AND status=? AND version=? AND reopen_requested=true",
+                approved, tenantId, id, status, version);
+    }
+
+    public void insertAssignment(WorkOrderAssignment a) {
+        jdbc.update("INSERT INTO work_order_assignment(id,tenant_id,community_id,work_order_id,repairer_id,assigned_by_type,assigned_by,reason,assigned_at,status) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                a.getId(), a.getTenantId(), a.getCommunityId(), a.getWorkOrderId(), a.getRepairerId(), a.getAssignedByType(), a.getAssignedBy(), a.getReason(), timestamp(a.getAssignedAt()), a.getStatus());
+    }
+
+    public int assignRepairer(UUID tenantId, UUID id, UUID repairerId, long version, Instant expectedAt) {
+        return jdbc.update("UPDATE work_order SET assigned_repairer_id=?, expected_completion_at=?, status='PENDING_ACCEPTANCE', updated_at=NOW(), version=version+1 WHERE tenant_id=? AND id=? AND status='PENDING_ASSIGNMENT' AND version=?",
+                repairerId, timestamp(expectedAt), tenantId, id, version);
+    }
+
     public boolean existsByNo(UUID tenantId, String no) {
         Integer value = jdbc.queryForObject(
                 "SELECT count(*) FROM work_order WHERE tenant_id=? AND no=?",

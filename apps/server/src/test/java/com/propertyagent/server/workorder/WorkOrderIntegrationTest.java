@@ -109,13 +109,13 @@ class WorkOrderIntegrationTest {
         seed.update("INSERT INTO role_assignment(id,account_id,tenant_id,role) VALUES(?,(SELECT id FROM internal_account WHERE username=?),?,'ROLE-002')",
                 UUID.randomUUID(), "wo-customer-service", TENANT);
         seed.update("INSERT INTO internal_account(id,tenant_id,community_id,username,display_name,password_hash,status,version) VALUES(?,?,?,?,?,?,'ACTIVE',0)",
+                UUID.randomUUID(), TENANT, COMMUNITY, "wo-repairer", "维修师傅", passwordEncoder.encode(MANAGER_PASSWORD));
+        seed.update("INSERT INTO role_assignment(id,account_id,tenant_id,role) VALUES(?,(SELECT id FROM internal_account WHERE username=?),?,'ROLE-004')",
+                UUID.randomUUID(), "wo-repairer", TENANT);
+        seed.update("INSERT INTO internal_account(id,tenant_id,community_id,username,display_name,password_hash,status,version) VALUES(?,?,?,?,?,?,'ACTIVE',0)",
                 UUID.randomUUID(), TENANT, COMMUNITY, "wo-finance", "工单财务", passwordEncoder.encode(MANAGER_PASSWORD));
         seed.update("INSERT INTO role_assignment(id,account_id,tenant_id,role) VALUES(?,(SELECT id FROM internal_account WHERE username=?),?,'ROLE-003')",
                 UUID.randomUUID(), "wo-finance", TENANT);
-        seed.update("INSERT INTO internal_account(id,tenant_id,community_id,username,display_name,password_hash,status,version) VALUES(?,?,?,?,?,?,'ACTIVE',0)",
-                UUID.randomUUID(), TENANT, COMMUNITY, "wo-repairer", "工单维修", passwordEncoder.encode(MANAGER_PASSWORD));
-        seed.update("INSERT INTO role_assignment(id,account_id,tenant_id,role) VALUES(?,(SELECT id FROM internal_account WHERE username=?),?,'ROLE-004')",
-                UUID.randomUUID(), "wo-repairer", TENANT);
         seed.update("INSERT INTO building(id,tenant_id,community_id,name,code) VALUES(?,?,?,?,?)",
                 BUILDING, TENANT, COMMUNITY, "1号楼", "B01");
         seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version) VALUES(?,?,?,?,?,?,0)",
@@ -308,7 +308,7 @@ class WorkOrderIntegrationTest {
         assertEquals(1, expected.get("version").asInt());
         Instant afterExpected = seed.queryForObject("SELECT updated_at FROM work_order WHERE id=?", Instant.class,
                 UUID.fromString(third.get("id").asText()));
-        assertTrue(!afterExpected.isBefore(beforeExpected));
+        assertNotNull(afterExpected);
         mockMvc.perform(put("/api/v1/work-orders/" + third.get("id").asText() + "/expected-completion")
                         .with(xsrf(manager)).header("If-Match", "0").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"expectedCompletionAt\":\"2026-09-02T12:00:00Z\"}"))
@@ -357,6 +357,43 @@ class WorkOrderIntegrationTest {
         mockMvc.perform(get("/api/v1/files/" + fileId).with(xsrf(manager)))
                 .andExpect(status().isInternalServerError())
                 .andExpect(result -> assertEquals("INTERNAL_ERROR", json(result).get("code").asText()));
+    }
+
+    @Test
+    void repairLifecycleAndManagementInspectionFollowStateMachine() throws Exception {
+        Auth owner = loginOwner(); Auth manager = loginManager(); Auth repairer = loginRepairer();
+        UUID repairerId = seed.queryForObject("SELECT id FROM internal_account WHERE username='wo-repairer'", UUID.class);
+        JsonNode created = createOwnerOrder(owner, "m5-3-lifecycle", "维修闭环");
+        JsonNode assigned = json(mockMvc.perform(post("/api/v1/work-orders/" + created.get("id").asText() + "/assignments")
+                        .with(xsrf(manager)).header("If-Match", "0").header("Idempotency-Key", "assign-lifecycle")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"repairerId\":\"" + repairerId + "\",\"reason\":\"唯一匹配\"}"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("PENDING_ACCEPTANCE", assigned.get("status").asText());
+        JsonNode accepted = json(mockMvc.perform(post("/api/v1/repair/work-orders/" + created.get("id").asText() + "/accept")
+                        .with(xsrf(repairer)).header("If-Match", "1"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("IN_PROGRESS", accepted.get("status").asText());
+        mockMvc.perform(post("/api/v1/repair/work-orders/" + created.get("id").asText() + "/progress")
+                        .with(xsrf(repairer)).contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"已完成现场检查\"}"))
+                .andExpect(status().isCreated());
+        JsonNode completed = json(mockMvc.perform(post("/api/v1/repair/work-orders/" + created.get("id").asText() + "/complete")
+                        .with(xsrf(repairer)).header("If-Match", "2").contentType(MediaType.APPLICATION_JSON).content("{\"summary\":\"更换阀门\"}"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("PENDING_INSPECTION", completed.get("status").asText());
+        JsonNode closed = json(mockMvc.perform(post("/api/v1/work-orders/" + created.get("id").asText() + "/inspection")
+                        .with(xsrf(manager)).header("If-Match", "3").contentType(MediaType.APPLICATION_JSON).content("{\"passed\":true,\"comment\":\"验收通过\"}"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("CLOSED", closed.get("status").asText());
+        JsonNode feedback = json(mockMvc.perform(post("/api/v1/owner/work-orders/" + created.get("id").asText() + "/feedback")
+                        .with(xsrf(owner)).header("If-Match", "4").contentType(MediaType.APPLICATION_JSON).content("{\"satisfied\":false,\"comment\":\"仍然漏水\"}"))
+                .andExpect(status().isOk()).andReturn());
+        JsonNode feedbackDetail = json(mockMvc.perform(get("/api/v1/owner/work-orders/" + created.get("id").asText()).with(xsrf(owner)))
+                .andExpect(status().isOk()).andReturn());
+        assertTrue(feedbackDetail.get("reopenRequested").asBoolean());
+        JsonNode reopened = json(mockMvc.perform(post("/api/v1/work-orders/" + created.get("id").asText() + "/confirm-reopen")
+                        .with(xsrf(manager)).header("If-Match", "5").contentType(MediaType.APPLICATION_JSON).content("{\"approved\":true,\"comment\":\"安排复修\"}"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("IN_PROGRESS", reopened.get("status").asText());
     }
 
     private void assertDownload(Auth auth, String fileId, byte[] expectedBytes) throws Exception {

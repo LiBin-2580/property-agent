@@ -90,4 +90,19 @@ public class WorkOrderController {
         return service.setExpectedCompletion(workOrderId, ifMatch, request);
     }
 
+    @PostMapping("/{workOrderId}/assignments")
+    public Object assign(@PathVariable UUID workOrderId, @RequestHeader("If-Match") String ifMatch,
+            @RequestHeader("Idempotency-Key") String key, @Valid @RequestBody WorkOrderDtos.AssignmentRequest request) {
+        if (key == null || key.isBlank() || key.length() > 64) throw new com.propertyagent.server.shared.BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST, "Idempotency-Key 必填且不超过 64 字符");
+        return service.assignWorkOrder(workOrderId, ifMatch, request);
+    }
+
+    @PostMapping("/{workOrderId}/inspection")
+    public WorkOrderDtos.WorkOrderResponse inspection(@PathVariable UUID workOrderId, @RequestHeader("If-Match") String ifMatch,
+            @Valid @RequestBody WorkOrderDtos.InspectionRequest request) { return service.inspectWorkOrder(workOrderId, ifMatch, request); }
+
+    @PostMapping("/{workOrderId}/confirm-reopen")
+    public WorkOrderDtos.WorkOrderResponse confirmReopen(@PathVariable UUID workOrderId, @RequestHeader("If-Match") String ifMatch,
+            @Valid @RequestBody WorkOrderDtos.ConfirmWorkOrderReopenRequest request) { return service.confirmWorkOrderReopen(workOrderId, ifMatch, request); }
+
 }

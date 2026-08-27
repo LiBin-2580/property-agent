@@ -43,4 +43,18 @@ public final class WorkOrderDtos {
             boolean cancelRequested, boolean reopenRequested, boolean closedWithoutOwnerConfirmation,
             List<FileReference> attachments, List<TimelineEvent> timeline, Instant createdAt, String version) { }
     public record CreationResult(Object response, boolean replayed) { }
+    public record AssignmentRequest(UUID repairerId, Instant expectedCompletionAt, @NotBlank @Size(max = 500) String reason, UUID previousRequestId) { }
+    public record AssignmentDeferredResponse(String outcome, UUID approvalRequestId, UUID workItemId, String reason) { }
+    public record InspectionRequest(boolean passed, @Size(max = 500) String comment) { }
+    public record RepairRejectRequest(@NotBlank @Size(max = 500) String reason) { }
+    public record RepairProgressRequest(@NotBlank @Size(max = 2000) String content, List<UUID> attachmentIds) { }
+    public record RepairProgressResponse(UUID id, String content, Instant createdAt) { }
+    public record RepairCompleteRequest(@NotBlank @Size(max = 2000) String summary, List<UUID> attachmentIds) { }
+    public record OwnerFeedbackRequest(boolean satisfied, @Size(max = 500) String comment) { }
+    public record ConfirmWorkOrderReopenRequest(boolean approved, @Size(max = 500) String comment) { }
+    public record RepairWorkOrderResponse(UUID id, String no, UUID unitId, String unitName, String unitAddress,
+            String category, String description, String status, String riskLevel, String contactPhone,
+            Instant expectedCompletionAt, List<FileReference> attachments, List<TimelineEvent> timeline,
+            Instant createdAt, String version) { }
+    public record RepairWorkOrderPage(long offset, long limit, long total, List<RepairWorkOrderResponse> items) { }
 }

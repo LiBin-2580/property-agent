@@ -2,7 +2,7 @@
 title: M5 报修工单闭环与 L2 审批落地计划
 plan_id: P007
 status: Active
-version: 1.0.4
+version: 1.0.5
 owner: 曾旭辉
 reviewers:
   - 李彬
@@ -257,7 +257,7 @@ api-client 已在 M5-1 最终 Review 按契约 v1.0.6 重新生成。
 - [x] 2026-08-26：M5-0 计划修订与契约升级——P007 Review v1.0.0（负责人改为曾旭辉、分支改为 feat/m5-repair-and-approval、Migration 改为 V18~V19、删除 M4 占位口径）；API Contract v1.0.5 升级（新增端点、补字段、补 If-Match/Idempotency-Key）；api-client 重新生成。
 - [x] P007-M5-1：workorder 模块与报修创建链路（最终 Review 修复完成；WorkOrderIntegrationTest 11/11，MigrationTest 10/10，mvnw verify 204/204）。
 - [x] P007-M5-2：管理端工单管理（取消/驳回/预计完成时间/附件下载 + PAGE-WO-001/002；WorkOrderIntegrationTest 13/13，mvnw verify 206/206，复审完成，M5-3 待实施）。
-- [ ] P007-M5-3：维修闭环与统一派单门禁（repair 端点 + assignWorkOrder L1/L2/L3 + 验收/confirmWorkOrderReopen + PAGE-WO-003）。
+- [x] P007-M5-3：维修闭环与统一派单门禁（repair 端点 + assignWorkOrder L1/L2/L3 + 验收/confirmWorkOrderReopen + PAGE-WO-003；WorkOrderIntegrationTest 14/14，mvnw verify 206/206，前端 50/50，等待复审）。
 - [ ] P007-M5-4：approval 模块与 L2 审批生命周期（Migration V19 + STATE-APR-001 + 过期扫描 + 执行器 + workflow 失效联动 + 调度骨架 + PAGE-AGT-001）。
 - [ ] P007-M5-5：超时提醒与配置（workorder_timeout_scan + TEST-WO-006 + PAGE-WO-002 超时区）。
 - [ ] P007-M5-6：维修 Agent（AGENT-002 Subgraph + agentAutoAssign/agentClassify/queryWorkOrderContext 接线 + TEST-AGENT-003 eval + TEST-CON-005）。
@@ -304,3 +304,4 @@ api-client 已在 M5-1 最终 Review 按契约 v1.0.6 重新生成。
 - 2026-08-27：最终 Review 验证完成：Java `mvnw.cmd verify` 204/204、WorkOrderIntegrationTest 11/11、MigrationTest 10/10、Modulith 通过；前端 47/47、typecheck/lint/build、OpenAPI、client drift、diff check 通过。M5-2 未开始。
 - 2026-08-27：M5-1 follow-up 收口：修复组合筛选的 filterUnitIds/keywordUnitIds 语义与可变集合问题，空/超长幂等键统一 `VALIDATION_FAILED`；补充 WorkOrderIntegrationTest 11/11 和前端 submissionKey/附件部分成功测试 47/47。M5-2 未开始。
 - 2026-08-27：M5-2 复审收口：管理端取消/驳回/预计完成时间、If-Match 状态与版本门禁、`/files/{fileId}` MinIO 流式下载及完整对象级授权矩阵、PAGE-WO-001/002 完成；WorkOrderIntegrationTest 13/13，Java verify 206/206，前端 50/50。M5-2 复审完成，M5-3 待实施。
+- 2026-08-27：M5-3 实现：维修端列表/详情、接单/拒单/过程记录/完工，统一 L1/L2/L3 派单门禁，物业验收、业主反馈与确认重开，PAGE-WO-003 接线完成；WorkOrderIntegrationTest 14/14，Java verify 206/206，前端 50/50，等待复审。M5-4 未开始。

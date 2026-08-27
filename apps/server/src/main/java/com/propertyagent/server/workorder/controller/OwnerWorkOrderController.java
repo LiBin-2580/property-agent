@@ -67,4 +67,8 @@ public class OwnerWorkOrderController {
             @RequestParam("files") List<MultipartFile> files) {
         return service.uploadOwnerAttachments(workOrderId, files);
     }
+
+    @PostMapping("/{workOrderId}/feedback")
+    public WorkOrderDtos.OwnerWorkOrderResponse feedback(@PathVariable UUID workOrderId, @RequestHeader("If-Match") String ifMatch,
+            @Valid @RequestBody WorkOrderDtos.OwnerFeedbackRequest request) { return service.submitOwnerFeedback(workOrderId, ifMatch, request); }
 }
