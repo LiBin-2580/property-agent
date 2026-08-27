@@ -68,6 +68,12 @@ public class WorkflowTask {
 
     private Instant updatedAt;
 
+    /** M5-1：延迟可用时间（V18 扩展，可用前不被领取）。 */
+    private Instant availableAt;
+
+    /** M5-1：最大重试次数（V18 扩展，默认 10）。 */
+    private Integer maxAttempts;
+
     private Instant completedAt;
 
     public UUID getId() {
@@ -196,6 +202,22 @@ public class WorkflowTask {
 
     public void setUpdatedAt(Instant updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public Instant getAvailableAt() {
+        return availableAt;
+    }
+
+    public void setAvailableAt(Instant availableAt) {
+        this.availableAt = availableAt;
+    }
+
+    public Integer getMaxAttempts() {
+        return maxAttempts;
+    }
+
+    public void setMaxAttempts(Integer maxAttempts) {
+        this.maxAttempts = maxAttempts;
     }
 
     public Instant getCompletedAt() {

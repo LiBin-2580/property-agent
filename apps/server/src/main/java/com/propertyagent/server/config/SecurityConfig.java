@@ -156,6 +156,11 @@ public class SecurityConfig {
                         .hasAnyAuthority("ROLE-001", "ROLE-003")
                         .requestMatchers("/api/v1/owner/bills", "/api/v1/owner/bills/**")
                         .hasAuthority("ROLE-005")
+                        // M5 工单：管理端 ROLE-001/002，业主端 ROLE-005（契约 work-orders tag x-roles）
+                        .requestMatchers("/api/v1/work-orders", "/api/v1/work-orders/**")
+                        .hasAnyAuthority("ROLE-001", "ROLE-002")
+                        .requestMatchers("/api/v1/owner/work-orders", "/api/v1/owner/work-orders/**")
+                        .hasAuthority("ROLE-005")
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((req, res, e) -> writeProblem(res, 401, "UNAUTHENTICATED", "未登录或会话已过期"))

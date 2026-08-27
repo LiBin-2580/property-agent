@@ -255,7 +255,7 @@ api-client 已在 M5-0 按契约 v1.0.5 重新生成。
 
 - [x] 2026-08-21：创建本 ExecPlan（P007-M5）Draft v0.1.0；登记决策 1/2/3 与假设 1~12 待项目负责人确认；创建分支。
 - [x] 2026-08-26：M5-0 计划修订与契约升级——P007 Review v1.0.0（负责人改为曾旭辉、分支改为 feat/m5-repair-and-approval、Migration 改为 V18~V19、删除 M4 占位口径）；API Contract v1.0.5 升级（新增端点、补字段、补 If-Match/Idempotency-Key）；api-client 重新生成。
-- [ ] P007-M5-1：workorder 模块与报修创建链路（Migration V18 + 创建/详情/列表/业主附件 + PAGE-OWN-004）。
+- [x] P007-M5-1：workorder 模块与报修创建链路（Migration V18 + 创建/详情/列表/业主附件 + PAGE-OWN-004；Review 修复完成，WorkOrderIntegrationTest 8/8，mvnw verify 200/200）。
 - [ ] P007-M5-2：管理端工单管理（取消/驳回/预计完成时间/附件下载 + PAGE-WO-001/002）。
 - [ ] P007-M5-3：维修闭环与统一派单门禁（repair 端点 + assignWorkOrder L1/L2/L3 + 验收/confirmWorkOrderReopen + PAGE-WO-003）。
 - [ ] P007-M5-4：approval 模块与 L2 审批生命周期（Migration V19 + STATE-APR-001 + 过期扫描 + 执行器 + workflow 失效联动 + 调度骨架 + PAGE-AGT-001）。
@@ -299,3 +299,4 @@ api-client 已在 M5-0 按契约 v1.0.5 重新生成。
 - 2026-08-21：**Migration 编号全局重排（并行计划编号纪律）**：P006（M4）占 V12~V13（agent_run/agent_control/work_item/failed_task），P007（M5）改占 **V14（work_order 五表）~V15（approval_request）**，P005（M6）占 V16~V17（见 P005）；各并行分支编号互不重叠，合入 main 顺序不影响 Flyway 单调性；后续并行计划的 Migration 编号在 ExecPlan 创建时全局分配（登记于 §13 决策 3 与 P005 §13）。
 - 2026-08-26：**M5-0 计划修订与契约升级**（曾旭辉执行）：状态 Draft→Active v1.0.0；负责人改为曾旭辉；分支改为 feat/m5-repair-and-approval（基于 296f794）；Migration 编号改为 V18~V19（V14~V15 作废，避免与已合入的 M4 V13 冲突）；删除所有"M4 未就绪时占位/顺延"口径（M4 PR #31 已合入）；M5 全部步骤直接复用 AgentControlQueryService/WorkItemService/AgentRunRegistrationService/ToolPipeline/AgentRunDispatcher；API Contract 升级至 v1.0.5（新增端点、补字段、补 If-Match/Idempotency-Key）；api-client 重新生成。
 - 2026-08-26：**M5-1 准备（v1.0.1）**：work_order 表新增 recommended_repairer_id/recommendation_reason/classification_confidence/l3_reason/classified_at（Agent 分类结果，与 assigned_repairer_id 分离）、owner_feedback_satisfied/reopen_requested/reopen_requested_at（重开流程字段）；assigned_repairer_id 明确仅表示实际已派单；假设 3 改用 owner_feedback_satisfied 判断已获业主确认；假设 7 改用 recommended_repairer_id；confirmWorkOrderReopen 确认后清除 reopen_requested/reopen_requested_at 并重置 closed_without_owner_confirmation=false；tasks/P007-M5-1-workorder-foundation.md 创建。
+- 2026-08-27：**M5-1 Review 修复完成**：附件收紧为 JPEG/PNG/WebP，`files[]` 1—9 张、逐类文件头校验、MinIO 原子写入/失败清理、响应仅返回 `FileReference`；创建接口补幂等三态与 `Idempotency-Replayed`；管理/业主 DTO 分离并补版本及完整时间线字段；业主越权统一 `NOT_FOUND`；V18 补复合租户外键、actor/state/正数约束、business_key 永久唯一；PAGE-OWN-004 接线完成。验证：WorkOrderIntegrationTest 8/8、MigrationTest 通过、Java `mvnw.cmd verify` 200/200、前端 45/45、typecheck/lint/build、OpenAPI、`git diff --check` 通过；OpenAPI 保留既有 74 条 warning。M5-2 未开始。

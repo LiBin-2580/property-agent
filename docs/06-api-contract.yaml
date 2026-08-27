@@ -1792,8 +1792,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerWorkOrderDetailResponse'
-        '403':
-          description: 非本人房屋工单 code=FORBIDDEN
+        '404':
+          description: 不存在或无权访问的工单统一返回 code=NOT_FOUND
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -4227,7 +4227,7 @@ components:
         fileId: { type: string, format: uuid }
         fileName: { type: string }
         mimeType: { type: string }
-        sizeBytes: { type: integer, minimum: 0 }
+        sizeBytes: { type: integer, minimum: 1 }
     AssignmentRequest:
       type: object
       required: [reason]
@@ -4366,6 +4366,7 @@ components:
         canCancel: { type: boolean, description: 当前状态是否允许提交取消申请 }
         createdAt: { type: string, format: date-time }
         completedAt: { type: [string, "null"], format: date-time }
+        version: { type: string }
     OwnerWorkOrderDetailResponse:
       type: object
       required: [id, unitId, status, timeline, createdAt]
@@ -4389,6 +4390,7 @@ components:
           type: array
           items: { $ref: '#/components/schemas/TimelineEvent' }
         createdAt: { type: string, format: date-time }
+        version: { type: string }
     OwnerWorkOrderPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'

@@ -142,6 +142,12 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/owner/bills/OwnerBillsPage.vue'),
         meta: { roles: ['ROLE-005'] },
       },
+      {
+        path: 'work-orders',
+        name: 'owner-work-orders',
+        component: () => import('@/owner/work-orders/OwnerWorkOrdersPage.vue'),
+        meta: { roles: ['ROLE-005'] },
+      },
     ],
   },
   {

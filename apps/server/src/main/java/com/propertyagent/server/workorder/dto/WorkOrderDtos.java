@@ -1,0 +1,43 @@
+package com.propertyagent.server.workorder.dto;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+/** Work-order HTTP DTOs aligned with API Contract v1.0.5. */
+public final class WorkOrderDtos {
+    private WorkOrderDtos() { }
+    public record CreateWorkOrderRequest(@NotNull UUID unitId, @Size(max = 64) String category,
+            @NotBlank @Size(max = 2000) String description,
+            @NotBlank @Pattern(regexp = "^1[3-9]\\d{9}$") @Size(max = 20) String contactPhone) { }
+    public record WorkOrderPage(long offset, long limit, long total, List<WorkOrderResponse> items) { }
+    public record OwnerWorkOrderPage(long offset, long limit, long total, List<OwnerWorkOrderResponse> items) { }
+    public record WorkOrderResponse(UUID id, String no, UUID unitId, String unitName, String ownerName,
+            String category, String description, String status, String riskLevel, UUID assignedRepairerId,
+            String assignedRepairerName, Instant expectedCompletionAt, boolean cancelRequested,
+            Instant createdAt, Instant updatedAt, String version) { }
+    public record OwnerWorkOrderResponse(UUID id, String no, UUID unitId, String unitName, String category,
+            String description, String status, boolean cancelRequested, boolean canCancel,
+            Instant createdAt, Instant completedAt, String version) { }
+    public record FileReference(UUID fileId, String fileName, String mimeType, long sizeBytes) { }
+    public record TimelineEvent(UUID id, Instant at, String actorType, String actorName, String action,
+            String fromState, String toState, String comment, UUID approvalRequestId) { }
+    public record AssignmentHistory(UUID id, UUID repairerId, String repairerName, String status,
+            Instant assignedAt, Instant acceptedAt, Instant rejectedAt, String rejectReason) { }
+    public record WorkOrderDetailResponse(UUID id, String no, UUID unitId, String unitName, String ownerName,
+            String category, String description, String status, String riskLevel, UUID assignedRepairerId,
+            String assignedRepairerName, Instant expectedCompletionAt, boolean cancelRequested,
+            String cancelRequestReason, String rejectReason, String ownerFeedback, boolean reopenRequested,
+            boolean closedWithoutOwnerConfirmation, List<FileReference> attachments,
+            List<AssignmentHistory> assignmentHistory, List<TimelineEvent> timeline,
+            Instant createdAt, String version) { }
+    public record OwnerWorkOrderDetailResponse(UUID id, String no, UUID unitId, String unitName,
+            String category, String description, String status, String repairerNote, String completionSummary,
+            boolean cancelRequested, boolean reopenRequested, boolean closedWithoutOwnerConfirmation,
+            List<FileReference> attachments, List<TimelineEvent> timeline, Instant createdAt, String version) { }
+    public record CreationResult(Object response, boolean replayed) { }
+}

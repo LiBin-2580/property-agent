@@ -45,9 +45,9 @@ async function logout() {
         <template #header>物业账单</template>
         <p class="placeholder-text">查看应缴、已缴、未缴金额与账单详情</p>
       </el-card>
-      <el-card class="placeholder-card">
+      <el-card class="placeholder-card" shadow="hover" @click="router.push('/owner/work-orders')">
         <template #header>报修服务</template>
-        <p class="placeholder-text">报修提交与进度（后续里程碑）</p>
+        <p class="placeholder-text">提交报修并查看处理进度</p>
       </el-card>
       <el-card class="placeholder-card" shadow="hover" @click="router.push('/owner/conversations')">
         <template #header>物业服务</template>

@@ -1,0 +1,274 @@
+package com.propertyagent.server.workorder.repository;
+
+import com.propertyagent.server.workorder.domain.WorkOrder;
+import com.propertyagent.server.workorder.domain.WorkOrderAssignment;
+import com.propertyagent.server.workorder.domain.WorkOrderAttachment;
+import com.propertyagent.server.workorder.domain.WorkOrderEvent;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+import java.math.BigDecimal;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * workorder JdbcTemplate 仓库（M5-1 最小集：创建/列表/详情/附件/事件）。
+ */
+@Repository
+public class WorkOrderRepository {
+
+    private final JdbcTemplate jdbc;
+    private final NamedParameterJdbcTemplate namedJdbc;
+
+    public WorkOrderRepository(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+        this.namedJdbc = new NamedParameterJdbcTemplate(jdbc);
+    }
+
+    public void activateContext(UUID tenantId, UUID communityId) {
+        jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, tenantId.toString());
+        jdbc.queryForObject("SELECT set_config('app.community_id', ?, true)", String.class, communityId.toString());
+    }
+
+    // ── work_order ──
+
+    public void insertWorkOrder(WorkOrder wo) {
+        jdbc.update("""
+                INSERT INTO work_order
+                  (id, tenant_id, community_id, unit_id, no, category, description, contact_phone,
+                   status, risk_level, assigned_repairer_id, recommended_repairer_id, recommendation_reason,
+                   classification_confidence, l3_reason, classified_at, expected_completion_at,
+                   cancel_requested, cancel_request_reason, reject_reason, owner_feedback,
+                   owner_feedback_satisfied, reopen_requested, reopen_requested_at,
+                   closed_without_owner_confirmation, completed_at, version, created_at, updated_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?)
+                """,
+                wo.getId(), wo.getTenantId(), wo.getCommunityId(), wo.getUnitId(),
+                wo.getNo(), wo.getCategory(), wo.getDescription(), wo.getContactPhone(),
+                wo.getStatus(), wo.getRiskLevel(), wo.getAssignedRepairerId(),
+                wo.getRecommendedRepairerId(), wo.getRecommendationReason(),
+                wo.getClassificationConfidence(), wo.getL3Reason(), timestamp(wo.getClassifiedAt()),
+                timestamp(wo.getExpectedCompletionAt()), wo.isCancelRequested(),
+                wo.getCancelRequestReason(), wo.getRejectReason(), wo.getOwnerFeedback(),
+                wo.getOwnerFeedbackSatisfied(), wo.isReopenRequested(), timestamp(wo.getReopenRequestedAt()),
+                wo.isClosedWithoutOwnerConfirmation(), timestamp(wo.getCompletedAt()),
+                timestamp(wo.getCreatedAt()), timestamp(wo.getUpdatedAt()));
+    }
+
+    public Optional<WorkOrder> findWorkOrder(UUID tenantId, UUID id) {
+        return jdbc.query("SELECT * FROM work_order WHERE tenant_id=? AND id=? LIMIT 1",
+                WorkOrderRepository::mapWorkOrder, tenantId, id).stream().findFirst();
+    }
+
+    public List<WorkOrder> listWorkOrders(UUID tenantId, String status, String riskLevel, UUID buildingId,
+                                           String keyword, UUID unitId, long offset, int limit) {
+        Query q = workOrderQuery(tenantId, status, riskLevel, buildingId, keyword, unitId);
+        q.sql().append(" ORDER BY updated_at DESC LIMIT :limit OFFSET :offset");
+        q.params().addValue("limit", limit).addValue("offset", offset);
+        return namedJdbc.query(q.sql().toString(), q.params(), WorkOrderRepository::mapWorkOrder);
+    }
+
+    public long countWorkOrders(UUID tenantId, String status, String riskLevel, UUID buildingId,
+                                String keyword, UUID unitId) {
+        Query q = workOrderQuery(tenantId, status, riskLevel, buildingId, keyword, unitId);
+        q.sql().replace(0, q.sql().length(),
+                q.sql().toString().replaceFirst("SELECT wo\\.\\*", "SELECT count(*)"));
+        Long value = namedJdbc.queryForObject(q.sql().toString(), q.params(), Long.class);
+        return value == null ? 0 : value;
+    }
+
+    public List<WorkOrder> listOwnerWorkOrders(UUID tenantId, List<UUID> unitIds, String status,
+                                                long offset, int limit) {
+        if (unitIds.isEmpty()) return List.of();
+        StringBuilder sql = new StringBuilder(
+                "SELECT * FROM work_order WHERE tenant_id=:tenantId AND unit_id IN (:unitIds)");
+        MapSqlParameterSource params = new MapSqlParameterSource("tenantId", tenantId)
+                .addValue("unitIds", unitIds).addValue("offset", offset).addValue("limit", limit);
+        if (status != null) {
+            sql.append(" AND status=:status");
+            params.addValue("status", status);
+        }
+        sql.append(" ORDER BY updated_at DESC LIMIT :limit OFFSET :offset");
+        return namedJdbc.query(sql.toString(), params, WorkOrderRepository::mapWorkOrder);
+    }
+
+    public long countOwnerWorkOrders(UUID tenantId, List<UUID> unitIds, String status) {
+        if (unitIds.isEmpty()) return 0;
+        StringBuilder sql = new StringBuilder(
+                "SELECT count(*) FROM work_order WHERE tenant_id=:tenantId AND unit_id IN (:unitIds)");
+        MapSqlParameterSource params = new MapSqlParameterSource("tenantId", tenantId)
+                .addValue("unitIds", unitIds);
+        if (status != null) {
+            sql.append(" AND status=:status");
+            params.addValue("status", status);
+        }
+        Long value = namedJdbc.queryForObject(sql.toString(), params, Long.class);
+        return value == null ? 0 : value;
+    }
+
+    public boolean existsByNo(UUID tenantId, String no) {
+        Integer value = jdbc.queryForObject(
+                "SELECT count(*) FROM work_order WHERE tenant_id=? AND no=?",
+                Integer.class, tenantId, no);
+        return value != null && value > 0;
+    }
+
+    // ── work_order_event ──
+
+    public void insertEvent(WorkOrderEvent event) {
+        jdbc.update("""
+                INSERT INTO work_order_event
+                  (id, tenant_id, community_id, work_order_id, action, from_state, to_state,
+                   actor_type, actor_id, actor_name, comment, approval_request_id, occurred_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                """,
+                event.getId(), event.getTenantId(), event.getCommunityId(), event.getWorkOrderId(),
+                event.getAction(), event.getFromState(), event.getToState(),
+                event.getActorType(), event.getActorId(), event.getActorName(),
+                event.getComment(), event.getApprovalRequestId(), timestamp(event.getOccurredAt()));
+    }
+
+    public List<WorkOrderEvent> listEvents(UUID tenantId, UUID workOrderId) {
+        return jdbc.query("""
+                SELECT * FROM work_order_event
+                 WHERE tenant_id=? AND work_order_id=? ORDER BY occurred_at
+                """, WorkOrderRepository::mapEvent, tenantId, workOrderId);
+    }
+
+    // ── work_order_attachment ──
+
+    public void insertAttachment(WorkOrderAttachment att) {
+        jdbc.update("""
+                INSERT INTO work_order_attachment
+                  (id, tenant_id, community_id, work_order_id, object_key, file_name,
+                   mime_type, size_bytes, uploaded_by, uploaded_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?)
+                """,
+                att.getId(), att.getTenantId(), att.getCommunityId(), att.getWorkOrderId(),
+                att.getObjectKey(), att.getFileName(), att.getMimeType(), att.getSizeBytes(),
+                att.getUploadedBy(), timestamp(att.getUploadedAt()));
+    }
+
+    public List<WorkOrderAttachment> listAttachments(UUID tenantId, UUID workOrderId) {
+        return jdbc.query("""
+                SELECT * FROM work_order_attachment
+                 WHERE tenant_id=? AND work_order_id=? ORDER BY uploaded_at
+                """, WorkOrderRepository::mapAttachment, tenantId, workOrderId);
+    }
+
+    public long countAttachments(UUID tenantId, UUID workOrderId) {
+        Long value = jdbc.queryForObject(
+                "SELECT count(*) FROM work_order_attachment WHERE tenant_id=? AND work_order_id=?",
+                Long.class, tenantId, workOrderId);
+        return value == null ? 0 : value;
+    }
+
+    // ── 工单号生成（简单计数器，与 bill_no_seq 同模式）──
+
+    public long nextWorkOrderSequence() {
+        return jdbc.queryForObject("SELECT nextval('work_order_no_seq')", Long.class);
+    }
+
+    // ── mappers ──
+
+    private Query workOrderQuery(UUID tenantId, String status, String riskLevel, UUID buildingId,
+                                 String keyword, UUID unitId) {
+        StringBuilder sql = new StringBuilder("SELECT wo.* FROM work_order wo JOIN property_unit pu ON pu.id=wo.unit_id AND pu.tenant_id=wo.tenant_id AND pu.community_id=wo.community_id WHERE wo.tenant_id=:tenantId");
+        MapSqlParameterSource params = new MapSqlParameterSource("tenantId", tenantId);
+        if (status != null) { sql.append(" AND wo.status=:status"); params.addValue("status", status); }
+        if (riskLevel != null) { sql.append(" AND wo.risk_level=:riskLevel"); params.addValue("riskLevel", riskLevel); }
+        if (buildingId != null) { sql.append(" AND pu.building_id=:buildingId"); params.addValue("buildingId", buildingId); }
+        if (unitId != null) { sql.append(" AND wo.unit_id=:unitId"); params.addValue("unitId", unitId); }
+        if (keyword != null && !keyword.isBlank()) {
+            sql.append(" AND (wo.no ILIKE :keyword OR pu.name ILIKE :keyword OR EXISTS (SELECT 1 FROM property_owner_binding pob JOIN owner_account oa ON oa.id=pob.owner_account_id JOIN owner_contact oc ON oc.id=oa.contact_id WHERE pob.tenant_id=wo.tenant_id AND pob.community_id=wo.community_id AND pob.unit_id=wo.unit_id AND pob.effective_to IS NULL AND (oa.phone ILIKE :keyword OR oc.name ILIKE :keyword)))");
+            params.addValue("keyword", "%" + keyword.trim() + "%");
+        }
+        return new Query(sql, params);
+    }
+
+    private static WorkOrder mapWorkOrder(ResultSet rs, int row) throws SQLException {
+        WorkOrder wo = new WorkOrder();
+        wo.setId(rs.getObject("id", UUID.class));
+        wo.setTenantId(rs.getObject("tenant_id", UUID.class));
+        wo.setCommunityId(rs.getObject("community_id", UUID.class));
+        wo.setUnitId(rs.getObject("unit_id", UUID.class));
+        wo.setNo(rs.getString("no"));
+        wo.setCategory(rs.getString("category"));
+        wo.setDescription(rs.getString("description"));
+        wo.setContactPhone(rs.getString("contact_phone"));
+        wo.setStatus(rs.getString("status"));
+        wo.setRiskLevel(rs.getString("risk_level"));
+        wo.setAssignedRepairerId(rs.getObject("assigned_repairer_id", UUID.class));
+        wo.setRecommendedRepairerId(rs.getObject("recommended_repairer_id", UUID.class));
+        wo.setRecommendationReason(rs.getString("recommendation_reason"));
+        BigDecimal confidence = rs.getBigDecimal("classification_confidence");
+        wo.setClassificationConfidence(confidence);
+        wo.setL3Reason(rs.getString("l3_reason"));
+        wo.setClassifiedAt(instant(rs, "classified_at"));
+        wo.setExpectedCompletionAt(instant(rs, "expected_completion_at"));
+        wo.setCancelRequested(rs.getBoolean("cancel_requested"));
+        wo.setCancelRequestReason(rs.getString("cancel_request_reason"));
+        wo.setRejectReason(rs.getString("reject_reason"));
+        wo.setOwnerFeedback(rs.getString("owner_feedback"));
+        wo.setOwnerFeedbackSatisfied((Boolean) rs.getObject("owner_feedback_satisfied"));
+        wo.setReopenRequested(rs.getBoolean("reopen_requested"));
+        wo.setReopenRequestedAt(instant(rs, "reopen_requested_at"));
+        wo.setClosedWithoutOwnerConfirmation(rs.getBoolean("closed_without_owner_confirmation"));
+        wo.setCompletedAt(instant(rs, "completed_at"));
+        wo.setVersion(rs.getLong("version"));
+        wo.setCreatedAt(instant(rs, "created_at"));
+        wo.setUpdatedAt(instant(rs, "updated_at"));
+        return wo;
+    }
+
+    private static WorkOrderEvent mapEvent(ResultSet rs, int row) throws SQLException {
+        WorkOrderEvent e = new WorkOrderEvent();
+        e.setId(rs.getObject("id", UUID.class));
+        e.setTenantId(rs.getObject("tenant_id", UUID.class));
+        e.setCommunityId(rs.getObject("community_id", UUID.class));
+        e.setWorkOrderId(rs.getObject("work_order_id", UUID.class));
+        e.setAction(rs.getString("action"));
+        e.setFromState(rs.getString("from_state"));
+        e.setToState(rs.getString("to_state"));
+        e.setActorType(rs.getString("actor_type"));
+        e.setActorId(rs.getObject("actor_id", UUID.class));
+        e.setActorName(rs.getString("actor_name"));
+        e.setComment(rs.getString("comment"));
+        e.setApprovalRequestId(rs.getObject("approval_request_id", UUID.class));
+        e.setOccurredAt(instant(rs, "occurred_at"));
+        return e;
+    }
+
+    private static WorkOrderAttachment mapAttachment(ResultSet rs, int row) throws SQLException {
+        WorkOrderAttachment a = new WorkOrderAttachment();
+        a.setId(rs.getObject("id", UUID.class));
+        a.setTenantId(rs.getObject("tenant_id", UUID.class));
+        a.setCommunityId(rs.getObject("community_id", UUID.class));
+        a.setWorkOrderId(rs.getObject("work_order_id", UUID.class));
+        a.setObjectKey(rs.getString("object_key"));
+        a.setFileName(rs.getString("file_name"));
+        a.setMimeType(rs.getString("mime_type"));
+        a.setSizeBytes(rs.getLong("size_bytes"));
+        a.setUploadedBy(rs.getObject("uploaded_by", UUID.class));
+        a.setUploadedAt(instant(rs, "uploaded_at"));
+        return a;
+    }
+
+    private static Timestamp timestamp(Instant value) {
+        return value == null ? null : Timestamp.from(value);
+    }
+
+    private static Instant instant(ResultSet rs, String column) throws SQLException {
+        Timestamp value = rs.getTimestamp(column);
+        return value == null ? null : value.toInstant();
+    }
+
+    private record Query(StringBuilder sql, MapSqlParameterSource params) { }
+}

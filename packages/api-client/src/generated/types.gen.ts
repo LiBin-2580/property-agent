@@ -720,6 +720,7 @@ export type OwnerWorkOrderResponse = {
     canCancel?: boolean;
     createdAt: string;
     completedAt?: string | null;
+    version?: string;
 };
 
 export type OwnerWorkOrderDetailResponse = {
@@ -744,6 +745,7 @@ export type OwnerWorkOrderDetailResponse = {
     attachments?: Array<FileReference>;
     timeline: Array<TimelineEvent>;
     createdAt: string;
+    version?: string;
 };
 
 export type OwnerWorkOrderPage = PageInfo & {
@@ -3758,9 +3760,9 @@ export type GetOwnerWorkOrderData = {
 
 export type GetOwnerWorkOrderErrors = {
     /**
-     * 非本人房屋工单 code=FORBIDDEN
+     * 不存在或无权访问的工单统一返回 code=NOT_FOUND
      */
-    403: ProblemDetails;
+    404: ProblemDetails;
 };
 
 export type GetOwnerWorkOrderError = GetOwnerWorkOrderErrors[keyof GetOwnerWorkOrderErrors];

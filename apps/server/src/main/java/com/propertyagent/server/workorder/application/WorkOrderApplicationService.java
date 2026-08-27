@@ -1,0 +1,194 @@
+package com.propertyagent.server.workorder.application;
+
+import com.propertyagent.server.config.ObjectStorageProperties;
+import com.propertyagent.server.identity.api.CurrentActorService;
+import com.propertyagent.server.identity.api.InternalAccountQueryService;
+import com.propertyagent.server.identity.api.OwnerAccountQueryService;
+import com.propertyagent.server.identity.api.OwnerAccountBrief;
+import com.propertyagent.server.property.api.UnitOwnerBindingQueryService;
+import com.propertyagent.server.property.api.ConversationUnitQueryService;
+import com.propertyagent.server.shared.BusinessException;
+import com.propertyagent.server.shared.TenantContext;
+import com.propertyagent.server.workorder.api.WorkOrderCreatedEvent;
+import com.propertyagent.server.workorder.domain.WorkOrder;
+import com.propertyagent.server.workorder.domain.WorkOrderAttachment;
+import com.propertyagent.server.workorder.domain.WorkOrderEvent;
+import com.propertyagent.server.workorder.dto.WorkOrderDtos;
+import com.propertyagent.server.workorder.repository.WorkOrderRepository;
+import io.minio.BucketExistsArgs;
+import io.minio.MakeBucketArgs;
+import io.minio.MinioClient;
+import io.minio.PutObjectArgs;
+import io.minio.RemoveObjectArgs;
+import org.springframework.dao.DataAccessException;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.security.MessageDigest;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+/** M5-1 work-order creation, query and atomic image upload service. */
+@Service
+public class WorkOrderApplicationService {
+    private static final Set<String> MIME = Set.of("image/jpeg", "image/png", "image/webp");
+    private static final long MAX_BYTES = 10L * 1024 * 1024;
+    private static final int MAX_FILES = 9;
+    private static final DateTimeFormatter NO_DATE = DateTimeFormatter.ofPattern("yyyyMMdd").withZone(ZoneOffset.UTC);
+    private final WorkOrderRepository repository;
+    private final UnitOwnerBindingQueryService bindings;
+    private final CurrentActorService actors;
+    private final ConversationUnitQueryService units;
+    private final OwnerAccountQueryService owners;
+    private final InternalAccountQueryService staff;
+    private final MinioClient minio;
+    private final ObjectStorageProperties storage;
+    private final JdbcTemplate jdbc;
+    private final org.springframework.context.ApplicationEventPublisher events;
+
+    public WorkOrderApplicationService(WorkOrderRepository repository, UnitOwnerBindingQueryService bindings,
+            CurrentActorService actors, ConversationUnitQueryService units, OwnerAccountQueryService owners,
+            InternalAccountQueryService staff, MinioClient minio, ObjectStorageProperties storage, JdbcTemplate jdbc,
+            org.springframework.context.ApplicationEventPublisher events) {
+        this.repository = repository; this.bindings = bindings; this.actors = actors;
+        this.units = units; this.owners = owners; this.staff = staff;
+        this.minio = minio; this.storage = storage; this.jdbc = jdbc; this.events = events;
+    }
+
+    @Transactional
+    public WorkOrderDtos.CreationResult createWorkOrder(WorkOrderDtos.CreateWorkOrderRequest request, String key) {
+        TenantContext ctx = context(); repository.activateContext(ctx.tenantId(), ctx.communityId());
+        bindings.findUnitInTenant(ctx.tenantId(), request.unitId()).orElseThrow(() -> notFound());
+        String hash = hash(request.unitId() + "|" + request.category() + "|" + request.description() + "|" + request.contactPhone());
+        UUID existing = claimOrReplay(ctx.tenantId(), key, hash);
+        if (existing != null) return new WorkOrderDtos.CreationResult(toStaffResponse(repository.findWorkOrder(ctx.tenantId(), existing).orElseThrow()), true);
+        WorkOrder wo = build(ctx, request); repository.insertWorkOrder(wo);
+        recordEvent(ctx, wo.getId(), "CREATED", null, wo.getStatus(), "STAFF", ctx.operatorId(), staffName());
+        events.publishEvent(new WorkOrderCreatedEvent(ctx.tenantId(), ctx.communityId(), wo.getId(), wo.getNo()));
+        completeIdempotency(ctx.tenantId(), key, wo.getId());
+        return new WorkOrderDtos.CreationResult(toStaffResponse(wo), false);
+    }
+
+    @Transactional
+    public WorkOrderDtos.CreationResult createOwnerWorkOrder(WorkOrderDtos.CreateWorkOrderRequest request, String key) {
+        TenantContext ctx = context(); repository.activateContext(ctx.tenantId(), ctx.communityId());
+        if (ctx.operatorId() == null || !bindings.isBound(ctx.tenantId(), ctx.operatorId(), request.unitId())) throw notFound();
+        String hash = hash(request.unitId() + "|" + request.category() + "|" + request.description() + "|" + request.contactPhone());
+        UUID existing = claimOrReplay(ctx.tenantId(), key, hash);
+        if (existing != null) return new WorkOrderDtos.CreationResult(toOwnerResponse(repository.findWorkOrder(ctx.tenantId(), existing).orElseThrow()), true);
+        WorkOrder wo = build(ctx, request); repository.insertWorkOrder(wo);
+        recordEvent(ctx, wo.getId(), "CREATED", null, wo.getStatus(), "OWNER", ctx.operatorId(), "业主");
+        events.publishEvent(new WorkOrderCreatedEvent(ctx.tenantId(), ctx.communityId(), wo.getId(), wo.getNo()));
+        completeIdempotency(ctx.tenantId(), key, wo.getId());
+        return new WorkOrderDtos.CreationResult(toOwnerResponse(wo), false);
+    }
+
+    @Transactional(readOnly = true)
+    public WorkOrderDtos.WorkOrderPage listWorkOrders(String status, String riskLevel, UUID buildingId,
+            String keyword, UUID unitId, long offset, int limit) {
+        TenantContext ctx = context(); repository.activateContext(ctx.tenantId(), ctx.communityId());
+        List<WorkOrder> items = repository.listWorkOrders(ctx.tenantId(), status, riskLevel, buildingId, keyword, unitId, offset, limit);
+        long total = repository.countWorkOrders(ctx.tenantId(), status, riskLevel, buildingId, keyword, unitId);
+        return new WorkOrderDtos.WorkOrderPage(offset, limit, total, items.stream().map(this::toStaffResponse).toList());
+    }
+
+    @Transactional(readOnly = true)
+    public WorkOrderDtos.OwnerWorkOrderPage listOwnerWorkOrders(String status, long offset, int limit) {
+        TenantContext ctx = context(); repository.activateContext(ctx.tenantId(), ctx.communityId());
+        List<UUID> units = bindings.listBoundUnitIds(ctx.tenantId(), ctx.operatorId());
+        List<WorkOrder> items = repository.listOwnerWorkOrders(ctx.tenantId(), units, status, offset, limit);
+        return new WorkOrderDtos.OwnerWorkOrderPage(offset, limit, items.size(), items.stream().map(this::toOwnerResponse).toList());
+    }
+
+    @Transactional(readOnly = true)
+    public WorkOrderDtos.WorkOrderDetailResponse getWorkOrder(UUID id) {
+        TenantContext ctx = context(); repository.activateContext(ctx.tenantId(), ctx.communityId());
+        return toStaffDetail(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
+    }
+
+    @Transactional(readOnly = true)
+    public WorkOrderDtos.OwnerWorkOrderDetailResponse getOwnerWorkOrder(UUID id) {
+        TenantContext ctx = context(); repository.activateContext(ctx.tenantId(), ctx.communityId());
+        WorkOrder wo = repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound);
+        if (!bindings.isBound(ctx.tenantId(), ctx.operatorId(), wo.getUnitId())) throw notFound();
+        return toOwnerDetail(wo);
+    }
+
+    @Transactional
+    public List<WorkOrderDtos.FileReference> uploadOwnerAttachments(UUID id, List<MultipartFile> files) { return upload(id, files, false); }
+    @Transactional
+    public List<WorkOrderDtos.FileReference> uploadStaffAttachments(UUID id, List<MultipartFile> files) { return upload(id, files, true); }
+
+    private List<WorkOrderDtos.FileReference> upload(UUID id, List<MultipartFile> files, boolean staff) {
+        TenantContext ctx = context(); repository.activateContext(ctx.tenantId(), ctx.communityId());
+        WorkOrder wo = repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound);
+        if (!staff && !bindings.isBound(ctx.tenantId(), ctx.operatorId(), wo.getUnitId())) throw notFound();
+        if (files == null || files.isEmpty() || files.size() > MAX_FILES) throw invalidFile("附件数量必须为 1-9 张");
+        long existing = repository.countAttachments(ctx.tenantId(), id);
+        if (existing + files.size() > MAX_FILES) throw invalidFile("附件数量必须为 1-9 张");
+        List<String> keys = new ArrayList<>(); List<WorkOrderDtos.FileReference> result = new ArrayList<>();
+        try {
+            ensureBucket();
+            for (MultipartFile file : files) {
+                validateImage(file); byte[] content = file.getBytes();
+                String mime = file.getContentType(); String key = "tenant/" + ctx.tenantId() + "/work-orders/" + id + "/" + UUID.randomUUID();
+                minio.putObject(PutObjectArgs.builder().bucket(storage.getBucket()).object(key)
+                        .stream(new ByteArrayInputStream(content), content.length, -1).contentType(mime).build());
+                keys.add(key);
+                WorkOrderAttachment a = new WorkOrderAttachment(); a.setId(UUID.randomUUID()); a.setTenantId(ctx.tenantId());
+                a.setCommunityId(ctx.communityId()); a.setWorkOrderId(id); a.setObjectKey(key);
+                a.setFileName(file.getOriginalFilename()); a.setMimeType(mime); a.setSizeBytes((long) content.length);
+                a.setUploadedBy(ctx.operatorId()); a.setUploadedAt(Instant.now()); repository.insertAttachment(a);
+                result.add(new WorkOrderDtos.FileReference(a.getId(), a.getFileName(), a.getMimeType(), a.getSizeBytes()));
+            }
+            recordEvent(ctx, id, "ATTACHMENT_UPLOADED", null, null, staff ? "STAFF" : "OWNER", ctx.operatorId(), staff ? staffName() : "业主");
+            return result;
+        } catch (BusinessException ex) { cleanup(keys); throw ex;
+        } catch (Exception ex) { cleanup(keys); throw invalidFile("附件写入失败"); }
+    }
+
+    private void validateImage(MultipartFile file) throws IOException {
+        if (file == null || file.isEmpty() || file.getSize() <= 0 || file.getSize() > MAX_BYTES
+                || file.getContentType() == null || !MIME.contains(file.getContentType())) throw invalidFile("附件无效");
+        byte[] b = file.getBytes(); String mime = file.getContentType(); boolean valid = switch (mime) {
+            case "image/jpeg" -> b.length >= 2 && (b[0] & 255) == 0xff && (b[1] & 255) == 0xd8;
+            case "image/png" -> b.length >= 8 && b[0] == (byte) 0x89 && b[1] == 0x50 && b[2] == 0x4e && b[3] == 0x47
+                    && b[4] == 0x0d && b[5] == 0x0a && b[6] == 0x1a && b[7] == 0x0a;
+            case "image/webp" -> b.length >= 12 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F'
+                    && b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P';
+            default -> false;
+        }; if (!valid) throw invalidFile("附件文件头无效");
+    }
+
+    private void ensureBucket() throws Exception { if (!minio.bucketExists(BucketExistsArgs.builder().bucket(storage.getBucket()).build())) minio.makeBucket(MakeBucketArgs.builder().bucket(storage.getBucket()).build()); }
+    private void cleanup(List<String> keys) { for (String key : keys) try { minio.removeObject(RemoveObjectArgs.builder().bucket(storage.getBucket()).object(key).build()); } catch (Exception ignored) { } }
+    private WorkOrder build(TenantContext ctx, WorkOrderDtos.CreateWorkOrderRequest r) { WorkOrder w = new WorkOrder(); Instant now = Instant.now(); w.setId(UUID.randomUUID()); w.setTenantId(ctx.tenantId()); w.setCommunityId(ctx.communityId()); w.setUnitId(r.unitId()); w.setNo("WO-" + NO_DATE.format(now) + "-" + String.format("%06d", repository.nextWorkOrderSequence())); w.setCategory(r.category()); w.setDescription(r.description()); w.setContactPhone(r.contactPhone()); w.setStatus(WorkOrder.STATUS_PENDING_ASSIGNMENT); w.setRiskLevel(WorkOrder.RISK_NORMAL); w.setCreatedAt(now); w.setUpdatedAt(now); return w; }
+    private void recordEvent(TenantContext c, UUID id, String action, String from, String to, String type, UUID actorId, String name) { WorkOrderEvent e = new WorkOrderEvent(); e.setId(UUID.randomUUID()); e.setTenantId(c.tenantId()); e.setCommunityId(c.communityId()); e.setWorkOrderId(id); e.setAction(action); e.setFromState(from); e.setToState(to); e.setActorType(type); e.setActorId(actorId); e.setActorName(name); e.setOccurredAt(Instant.now()); repository.insertEvent(e); }
+    private String version(WorkOrder w) { return w.getVersion() == null ? "0" : String.valueOf(w.getVersion()); }
+    private WorkOrderDtos.WorkOrderResponse toStaffResponse(WorkOrder w) { return new WorkOrderDtos.WorkOrderResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), ownerName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), w.getRiskLevel(), w.getAssignedRepairerId(), repairerName(w.getAssignedRepairerId()), w.getExpectedCompletionAt(), w.isCancelRequested(), w.getCreatedAt(), w.getUpdatedAt(), version(w)); }
+    private WorkOrderDtos.OwnerWorkOrderResponse toOwnerResponse(WorkOrder w) { return new WorkOrderDtos.OwnerWorkOrderResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), w.isCancelRequested(), false, w.getCreatedAt(), w.getCompletedAt(), version(w)); }
+    private WorkOrderDtos.WorkOrderDetailResponse toStaffDetail(WorkOrder w) { return new WorkOrderDtos.WorkOrderDetailResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), ownerName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), w.getRiskLevel(), w.getAssignedRepairerId(), repairerName(w.getAssignedRepairerId()), w.getExpectedCompletionAt(), w.isCancelRequested(), w.getCancelRequestReason(), w.getRejectReason(), w.getOwnerFeedback(), w.isReopenRequested(), w.isClosedWithoutOwnerConfirmation(), files(w.getId()), List.of(), timeline(w.getId()), w.getCreatedAt(), version(w)); }
+    private WorkOrderDtos.OwnerWorkOrderDetailResponse toOwnerDetail(WorkOrder w) { return new WorkOrderDtos.OwnerWorkOrderDetailResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), null, null, w.isCancelRequested(), w.isReopenRequested(), w.isClosedWithoutOwnerConfirmation(), files(w.getId()), timeline(w.getId()), w.getCreatedAt(), version(w)); }
+    private String unitName(UUID id) { return units.findUnitNames(context().tenantId(), List.of(id)).get(id); }
+    private String ownerName(UUID unitId) { List<UUID> ids = bindings.listBoundOwnerAccountIds(context().tenantId(), unitId); return owners.findBriefs(context().tenantId(), ids).values().stream().findFirst().map(OwnerAccountBrief::contactName).orElse(null); }
+    private String repairerName(UUID id) { return id == null ? null : staff.findDisplayNames(context().tenantId(), List.of(id)).get(id); }
+    private List<WorkOrderDtos.FileReference> files(UUID id) { TenantContext c = context(); return repository.listAttachments(c.tenantId(), id).stream().map(a -> new WorkOrderDtos.FileReference(a.getId(), a.getFileName(), a.getMimeType(), a.getSizeBytes())).toList(); }
+    private List<WorkOrderDtos.TimelineEvent> timeline(UUID id) { TenantContext c = context(); return repository.listEvents(c.tenantId(), id).stream().map(e -> new WorkOrderDtos.TimelineEvent(e.getId(), e.getOccurredAt(), e.getActorType(), e.getActorName(), e.getAction(), e.getFromState(), e.getToState(), e.getComment(), e.getApprovalRequestId())).toList(); }
+    private String staffName() { return actors.currentInternalActor().map(CurrentActorService.InternalActor::displayName).orElse("物业工作人员"); }
+    private UUID claimOrReplay(UUID tenant, String key, String hash) { if (key == null || key.isBlank()) throw new BusinessException("INVALID_IDEMPOTENCY_KEY", HttpStatus.BAD_REQUEST, "Idempotency-Key 必填"); List<java.util.Map<String,Object>> rows = jdbc.queryForList("SELECT request_hash,status,response FROM idempotency_record WHERE tenant_id=? AND key=?", tenant, key); if (!rows.isEmpty()) { var r = rows.get(0); if (!hash.equals(r.get("request_hash"))) throw new BusinessException("IDEMPOTENCY_CONFLICT", HttpStatus.CONFLICT, "幂等键载荷冲突"); if ("RUNNING".equals(r.get("status"))) throw new BusinessException("TASK_IN_PROGRESS", HttpStatus.CONFLICT, "请求处理中"); String s = String.valueOf(r.get("response")); java.util.regex.Matcher m = java.util.regex.Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}").matcher(s); if (!m.find()) throw new IllegalStateException("幂等记录缺少工单 ID"); return UUID.fromString(m.group()); } int inserted = jdbc.update("INSERT INTO idempotency_record(tenant_id,key,request_hash,status,created_at,expires_at) VALUES(?,?,?,'RUNNING',NOW(),NOW()+INTERVAL '24 hours') ON CONFLICT (tenant_id,key) DO NOTHING", tenant, key, hash); return inserted == 1 ? null : claimOrReplay(tenant, key, hash); }
+    private void completeIdempotency(UUID tenant, String key, UUID id) { jdbc.update("UPDATE idempotency_record SET status='COMPLETED',response=?::jsonb WHERE tenant_id=? AND key=?", "{\"id\":\"" + id + "\"}", tenant, key); }
+    private TenantContext context() { TenantContext c = TenantContext.current(); if (c == null) throw new BusinessException("UNAUTHORIZED", HttpStatus.UNAUTHORIZED, "未认证"); return c; }
+    private BusinessException notFound() { return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "资源不存在"); }
+    private BusinessException invalidFile(String s) { return new BusinessException("INVALID_FILE", HttpStatus.BAD_REQUEST, s); }
+    private static String hash(String s) { try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(s.getBytes(java.nio.charset.StandardCharsets.UTF_8))); } catch (Exception e) { throw new IllegalStateException(e); } }
+}

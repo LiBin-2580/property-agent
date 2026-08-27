@@ -78,7 +78,7 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(17, result.migrationsExecuted, "V1~V17 全部执行（含 V12_1、V13、V13_1、V16、V17）");
+        assertEquals(18, result.migrationsExecuted, "V1~V18 全部执行（含 V12_1、V13、V13_1、V16、V17、V18）");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()
@@ -184,8 +184,49 @@ class MigrationTest {
             assertRlsForced(st, "work_item");
             assertRlsForced(st, "failed_task");
 
+            // V18：workorder 五表强制 RLS
+            assertRlsForced(st, "work_order");
+            assertRlsForced(st, "work_order_assignment");
+            assertRlsForced(st, "work_order_event");
+            assertRlsForced(st, "work_order_attachment");
+            assertRlsForced(st, "work_order_timeout_settings");
+
             // V13：failed_task 唯一约束 uq_failed_task_task（tenant_id, task_id）
             assertUniqueIndex(st, "uq_failed_task_task");
+
+            // V18：workorder 五表
+            assertTableExists(st, "work_order");
+            assertTableExists(st, "work_order_assignment");
+            assertTableExists(st, "work_order_event");
+            assertTableExists(st, "work_order_attachment");
+            assertTableExists(st, "work_order_timeout_settings");
+            // V18：work_order 唯一约束与索引
+            assertUniqueIndex(st, "uk_work_order_no");
+            assertIndexExists(st, "idx_wo_tenant_status");
+            assertIndexExists(st, "idx_wo_tenant_unit");
+            assertIndexExists(st, "idx_wo_tenant_updated");
+            // V18：work_order_assignment 索引
+            assertIndexExists(st, "idx_woa_tenant_wo");
+            // V18：work_order_event 索引
+            assertIndexExists(st, "idx_woe_tenant_wo");
+            // V18：work_order_attachment 索引
+            assertIndexExists(st, "idx_woatt_tenant_wo");
+            // V18：work_order_timeout_settings 部分唯一（每 Tenant 一条默认值行）
+            assertPartialUniqueIndex(st, "uk_wots_default");
+            assertConstraintExists(st, "fk_work_order_unit_tenant_community");
+            assertConstraintExists(st, "fk_work_order_assigned_tenant_community");
+            assertConstraintExists(st, "fk_work_order_recommended_tenant_community");
+            assertConstraintExists(st, "fk_woa_work_order_tenant_community");
+            assertConstraintExists(st, "fk_woa_repairer_tenant_community");
+            assertConstraintExists(st, "fk_woa_assigned_by_tenant_community");
+            assertConstraintExists(st, "fk_woe_work_order_tenant_community");
+            assertConstraintExists(st, "fk_woatt_work_order_tenant_community");
+            assertConstraintExists(st, "fk_wots_work_order_tenant_community");
+            // V18：work_order_no_seq 序列存在
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT sequencename FROM pg_sequences WHERE sequencename = 'work_order_no_seq'")) {
+                assertTrue(rs.next(), "work_order_no_seq 序列必须存在");
+            }
 
             // V13：agent_control 部分唯一索引 uq_agent_control_paused
             assertPartialUniqueIndex(st, "uq_agent_control_paused");
@@ -307,6 +348,27 @@ class MigrationTest {
                 assertTrue(rs.next());
                 assertEquals(0, rs.getInt(1), "未设置上下文时 bill 必须 0 行（TEST-MIG-004）");
             }
+            // V18：workorder 五表在未设置上下文时必须 0 行
+            try (ResultSet rs = st.executeQuery("SELECT count(*) FROM work_order")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1), "未设置上下文时 work_order 必须 0 行（TEST-MIG-004 扩展）");
+            }
+            try (ResultSet rs = st.executeQuery("SELECT count(*) FROM work_order_assignment")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1), "未设置上下文时 work_order_assignment 必须 0 行");
+            }
+            try (ResultSet rs = st.executeQuery("SELECT count(*) FROM work_order_event")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1), "未设置上下文时 work_order_event 必须 0 行");
+            }
+            try (ResultSet rs = st.executeQuery("SELECT count(*) FROM work_order_attachment")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1), "未设置上下文时 work_order_attachment 必须 0 行");
+            }
+            try (ResultSet rs = st.executeQuery("SELECT count(*) FROM work_order_timeout_settings")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1), "未设置上下文时 work_order_timeout_settings 必须 0 行");
+            }
             // agent_run 无 RLS（V12_1 移除），不在此断言（参照 workflow_task）
             conn.commit();
 
@@ -341,6 +403,19 @@ class MigrationTest {
             conn.commit();
 
             st.close();
+        }
+    }
+
+    @Test
+    void workOrderCompositeForeignKeysRejectCrossTenantReferences() throws SQLException {
+        migrate();
+        try (Connection conn = superUserConnection(); Statement st = conn.createStatement()) {
+            st.execute("INSERT INTO tenant(id,name) VALUES ('dddddddd-dddd-dddd-dddd-dddddddddddd','Tenant B') ON CONFLICT DO NOTHING");
+            st.execute("INSERT INTO community(id,tenant_id,name) VALUES ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee','dddddddd-dddd-dddd-dddd-dddddddddddd','Community B') ON CONFLICT DO NOTHING");
+            st.execute("INSERT INTO building(id,tenant_id,community_id,name,code) VALUES ('ffffffff-ffff-ffff-ffff-ffffffffffff','dddddddd-dddd-dddd-dddd-dddddddddddd','eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee','B','B') ON CONFLICT DO NOTHING");
+            st.execute("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version) VALUES ('11111111-2222-3333-4444-555555555555','dddddddd-dddd-dddd-dddd-dddddddddddd','eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee','ffffffff-ffff-ffff-ffff-ffffffffffff','B-101',80,0) ON CONFLICT DO NOTHING");
+            assertThrows(SQLException.class, () -> st.execute("INSERT INTO work_order(id,tenant_id,community_id,unit_id,no,description,contact_phone) VALUES ('12345678-1234-1234-1234-123456789001','" + SEED_TENANT_ID + "','" + SEED_COMMUNITY_ID + "','11111111-2222-3333-4444-555555555555','WO-cross-0001','cross tenant','13800000001')"), "work_order 不得引用其他租户的 unit");
+            assertThrows(SQLException.class, () -> st.execute("INSERT INTO work_order_event(id,tenant_id,community_id,work_order_id,action,actor_type,actor_name) VALUES ('12345678-1234-1234-1234-123456789002','" + SEED_TENANT_ID + "','" + SEED_COMMUNITY_ID + "','12345678-1234-1234-1234-123456789001','CREATED','INVALID','x')"), "actor_type CHECK 必须生效");
         }
     }
 
@@ -814,6 +889,12 @@ class MigrationTest {
             assertTrue(rs.next(), "部分唯一索引 " + index + " 必须存在");
             assertTrue(rs.getBoolean(1), index + " 必须是唯一索引");
             assertNotNull(rs.getObject(2), index + " 必须是部分索引（带 WHERE 谓词）");
+        }
+    }
+
+    private static void assertConstraintExists(Statement st, String constraint) throws SQLException {
+        try (ResultSet rs = st.executeQuery("SELECT 1 FROM pg_constraint WHERE conname = '" + constraint + "'")) {
+            assertTrue(rs.next(), "约束 " + constraint + " 必须存在");
         }
     }
 }
