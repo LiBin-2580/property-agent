@@ -352,7 +352,7 @@ public class WorkOrderApplicationService {
         WorkOrder wo = loadForWrite(ctx, id, ifMatch);
         if (!WorkOrder.STATUS_PENDING_ASSIGNMENT.equals(wo.getStatus())) throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "当前状态不允许派单");
         if (WorkOrder.RISK_L3.equals(wo.getRiskLevel())) {
-            UUID workItemId = workItemService.createWorkItem(ctx.tenantId(), ctx.communityId(), "L3_CASE", id, wo.getDescription(), null, "work-order:l3:" + id);
+            UUID workItemId = workItemService.createWorkItemIfAbsent(ctx.tenantId(), ctx.communityId(), "L3_CASE", id, wo.getDescription(), null, "work-order:l3:" + id);
             completeIdempotencySnapshot(ctx.tenantId(), idempotencyKey, new WorkOrderDtos.AssignmentDeferredResponse("WORK_ITEM_CREATED", null, workItemId, "L3 高风险，已转人工"));
             return new WorkOrderDtos.AssignmentCommandResult(new WorkOrderDtos.AssignmentDeferredResponse("WORK_ITEM_CREATED", null, workItemId, "L3 高风险，已转人工"), false);
         }
@@ -386,7 +386,9 @@ public class WorkOrderApplicationService {
     }
 
     private WorkOrderDtos.RepairWorkOrderResponse toRepairResponse(WorkOrder w) {
-        return new WorkOrderDtos.RepairWorkOrderResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), unitName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), w.getRiskLevel(), w.getContactPhone(), w.getExpectedCompletionAt(), files(w.getId()), timeline(w.getId()), w.getCreatedAt(), version(w));
+        var location = units.findUnitLocation(context().tenantId(), context().communityId(), w.getUnitId());
+        String address = location == null ? null : String.join(" ", java.util.Arrays.asList(location.communityAddress(), location.buildingName(), location.unitName()).stream().filter(java.util.Objects::nonNull).toList());
+        return new WorkOrderDtos.RepairWorkOrderResponse(w.getId(), w.getNo(), w.getUnitId(), location == null ? null : location.unitName(), address, w.getCategory(), w.getDescription(), w.getStatus(), w.getRiskLevel(), w.getContactPhone(), w.getExpectedCompletionAt(), files(w.getId()), timeline(w.getId()), w.getCreatedAt(), version(w));
     }
 
     @Transactional

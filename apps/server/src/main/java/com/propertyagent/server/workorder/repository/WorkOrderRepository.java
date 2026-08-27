@@ -169,8 +169,8 @@ public class WorkOrderRepository {
     }
 
     public int confirmReopen(UUID tenantId, UUID id, String status, boolean approved, long version) {
-        return jdbc.update("UPDATE work_order SET status=CASE WHEN ? THEN 'IN_PROGRESS' ELSE status END, reopen_requested=false, reopen_requested_at=NULL, closed_without_owner_confirmation=false, updated_at=NOW(), version=version+1 WHERE tenant_id=? AND id=? AND status=? AND version=? AND reopen_requested=true",
-                approved, tenantId, id, status, version);
+        return jdbc.update("UPDATE work_order SET status=CASE WHEN ? THEN 'IN_PROGRESS' ELSE status END, reopen_requested=false, reopen_requested_at=NULL, closed_without_owner_confirmation=CASE WHEN ? THEN false ELSE closed_without_owner_confirmation END, updated_at=NOW(), version=version+1 WHERE tenant_id=? AND id=? AND status=? AND version=? AND reopen_requested=true",
+                approved, approved, tenantId, id, status, version);
     }
 
     public void insertAssignment(WorkOrderAssignment a) {

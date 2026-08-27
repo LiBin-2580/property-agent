@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { acceptWorkOrder, addRepairProgress, completeWorkOrder, getRepairWorkOrder, listMyRepairWorkOrders, rejectAssignment, uploadRepairWorkOrderAttachments, type RepairWorkOrderResponse } from '@property-agent/api-client'
 import { errorMessage } from '@/shared/api/errors'
-import { canAcceptRepairWorkOrder, canCompleteRepairWorkOrder, canRecordRepairProgress, canRejectRepairWorkOrder } from './repairWorkOrderPermissions'
+import { canAcceptRepairWorkOrder, canCompleteRepairWorkOrder, canRecordRepairProgress, canRejectRepairWorkOrder, isRepairStateConflict } from './repairWorkOrderPermissions'
 
 const router = useRouter()
 const items = ref<RepairWorkOrderResponse[]>([])
@@ -24,6 +24,7 @@ async function open(item: RepairWorkOrderResponse) {
   try { const { data } = await getRepairWorkOrder({ path: { workOrderId: item.id } }); selected.value = data ?? item; attachmentIds.value = []; dialogVisible.value = true }
   catch (error) { ElMessage.error(errorMessage(error, '加载工单详情失败')) }
 }
+async function recoverStateConflict() { await load(); if (selected.value) await open(selected.value); ElMessage.error('工单状态已变化，请重试') }
 async function transition(kind: 'accept' | 'reject' | 'complete') {
   if (!selected.value) return
   try {
@@ -33,12 +34,12 @@ async function transition(kind: 'accept' | 'reject' | 'complete') {
     else if (kind === 'reject') await rejectAssignment({ ...options, body: { reason: input.value } })
     else await completeWorkOrder({ ...options, body: { summary: input.value, attachmentIds: attachmentIds.value } })
     ElMessage.success(kind === 'accept' ? '已接单' : kind === 'reject' ? '已拒单' : '已提交完工'); await load(); await open(selected.value)
-  } catch (error) { if (error instanceof Error && error.name === 'CanceledError') return; ElMessage.error(errorMessage(error, '操作失败')) }
+  } catch (error) { if (error instanceof Error && error.name === 'CanceledError') return; if (isRepairStateConflict(error)) { await recoverStateConflict(); return }; ElMessage.error(errorMessage(error, '操作失败')) }
 }
 async function progress() {
   if (!selected.value) return
   try { const { value } = await ElMessageBox.prompt('请输入处理记录', '新增过程记录', { inputValidator: value => !!value?.trim() || '内容不能为空' }); await addRepairProgress({ path: { workOrderId: selected.value.id }, body: { content: value, attachmentIds: attachmentIds.value } }); ElMessage.success('过程记录已保存'); await open(selected.value) }
-  catch (error) { if (error instanceof Error && error.name === 'CanceledError') return; ElMessage.error(errorMessage(error, '保存失败')) }
+  catch (error) { if (error instanceof Error && error.name === 'CanceledError') return; if (isRepairStateConflict(error)) { await recoverStateConflict(); return }; ElMessage.error(errorMessage(error, '保存失败')) }
 }
 async function uploadAttachments(event: unknown) {
   if (!selected.value) return
