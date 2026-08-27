@@ -40,6 +40,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.ArgumentMatchers.any;
 
@@ -55,9 +58,14 @@ class WorkOrderIntegrationTest {
     private static final UUID COMMUNITY_B = UUID.fromString("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee");
     private static final UUID BUILDING = UUID.fromString("33333333-3333-3333-3333-333333333333");
     private static final UUID UNIT = UUID.fromString("44444444-4444-4444-4444-444444444444");
+    private static final UUID UNIT_2 = UUID.fromString("55555555-5555-5555-5555-555555555555");
     private static final UUID UNIT_B = UUID.fromString("11111111-2222-3333-4444-555555555555");
     private static final UUID CONTACT = UUID.fromString("77777777-7777-7777-7777-777777777777");
     private static final UUID OWNER = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    private static final UUID OWNER_2 = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+    private static final UUID CONTACT_2 = UUID.fromString("88888888-8888-8888-8888-888888888888");
+    private static final UUID TENANT_B_ORDER = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc");
+    private static final UUID TENANT_B_FILE = UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd");
     private static final String PASSWORD = "Owner@2026";
     private static final String MANAGER_PASSWORD = "Manager@2026";
 
@@ -100,22 +108,42 @@ class WorkOrderIntegrationTest {
                 "wo-customer-service", "工单客服", passwordEncoder.encode(MANAGER_PASSWORD));
         seed.update("INSERT INTO role_assignment(id,account_id,tenant_id,role) VALUES(?,(SELECT id FROM internal_account WHERE username=?),?,'ROLE-002')",
                 UUID.randomUUID(), "wo-customer-service", TENANT);
+        seed.update("INSERT INTO internal_account(id,tenant_id,community_id,username,display_name,password_hash,status,version) VALUES(?,?,?,?,?,?,'ACTIVE',0)",
+                UUID.randomUUID(), TENANT, COMMUNITY, "wo-finance", "工单财务", passwordEncoder.encode(MANAGER_PASSWORD));
+        seed.update("INSERT INTO role_assignment(id,account_id,tenant_id,role) VALUES(?,(SELECT id FROM internal_account WHERE username=?),?,'ROLE-003')",
+                UUID.randomUUID(), "wo-finance", TENANT);
+        seed.update("INSERT INTO internal_account(id,tenant_id,community_id,username,display_name,password_hash,status,version) VALUES(?,?,?,?,?,?,'ACTIVE',0)",
+                UUID.randomUUID(), TENANT, COMMUNITY, "wo-repairer", "工单维修", passwordEncoder.encode(MANAGER_PASSWORD));
+        seed.update("INSERT INTO role_assignment(id,account_id,tenant_id,role) VALUES(?,(SELECT id FROM internal_account WHERE username=?),?,'ROLE-004')",
+                UUID.randomUUID(), "wo-repairer", TENANT);
         seed.update("INSERT INTO building(id,tenant_id,community_id,name,code) VALUES(?,?,?,?,?)",
                 BUILDING, TENANT, COMMUNITY, "1号楼", "B01");
         seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version) VALUES(?,?,?,?,?,?,0)",
                 UNIT, TENANT, COMMUNITY, BUILDING, "1-101", 89.50);
+        seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version) VALUES(?,?,?,?,?,?,0)",
+                UNIT_2, TENANT, COMMUNITY, BUILDING, "1-102", 89.50);
         seed.update("INSERT INTO owner_contact(id,tenant_id,community_id,name,phone,version) VALUES(?,?,?,?,?,0)",
                 CONTACT, TENANT, COMMUNITY, "张三", "13800000001");
         seed.update("INSERT INTO owner_account(id,tenant_id,community_id,contact_id,phone,password_hash,status,version) VALUES(?,?,?,?,?,?, 'ACTIVE',0)",
                 OWNER, TENANT, COMMUNITY, CONTACT, "13800000001", passwordEncoder.encode(PASSWORD));
         seed.update("INSERT INTO property_owner_binding(id,tenant_id,community_id,unit_id,owner_account_id,is_primary_payer,effective_from,version) VALUES(?,?,?,?,?,TRUE,CURRENT_DATE,0)",
                 UUID.randomUUID(), TENANT, COMMUNITY, UNIT, OWNER);
+        seed.update("INSERT INTO owner_contact(id,tenant_id,community_id,name,phone,version) VALUES(?,?,?,?,?,0)",
+                CONTACT_2, TENANT, COMMUNITY, "李四", "13800000002");
+        seed.update("INSERT INTO owner_account(id,tenant_id,community_id,contact_id,phone,password_hash,status,version) VALUES(?,?,?,?,?,?, 'ACTIVE',0)",
+                OWNER_2, TENANT, COMMUNITY, CONTACT_2, "13800000002", passwordEncoder.encode(PASSWORD));
+        seed.update("INSERT INTO property_owner_binding(id,tenant_id,community_id,unit_id,owner_account_id,is_primary_payer,effective_from,version) VALUES(?,?,?,?,?,TRUE,CURRENT_DATE,0)",
+                UUID.randomUUID(), TENANT, COMMUNITY, UNIT_2, OWNER_2);
         seed.update("INSERT INTO tenant(id,name) VALUES(?,?) ON CONFLICT (id) DO NOTHING", TENANT_B, "Tenant B");
         seed.update("INSERT INTO community(id,tenant_id,name) VALUES(?,?,?) ON CONFLICT (id) DO NOTHING", COMMUNITY_B, TENANT_B, "Tenant B 小区");
         seed.update("INSERT INTO building(id,tenant_id,community_id,name,code) VALUES(?,?,?,?,?) ON CONFLICT (id) DO NOTHING",
                 UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff"), TENANT_B, COMMUNITY_B, "B栋", "BB");
         seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version) VALUES(?,?,?,?,?,?,0)",
                 UNIT_B, TENANT_B, COMMUNITY_B, UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff"), "B-101", 80.00);
+        seed.update("INSERT INTO work_order(id,tenant_id,community_id,unit_id,no,description,contact_phone) VALUES(?,?,?,?,?,?,?)",
+                TENANT_B_ORDER, TENANT_B, COMMUNITY_B, UNIT_B, "WO-20260827-999999", "Tenant B 附件工单", "13800000003");
+        seed.update("INSERT INTO work_order_attachment(id,tenant_id,community_id,work_order_id,object_key,file_name,mime_type,size_bytes,uploaded_by) VALUES(?,?,?,?,?,?,?,?,?)",
+                TENANT_B_FILE, TENANT_B, COMMUNITY_B, TENANT_B_ORDER, "tenant-b/object", "tenant-b.jpg", "image/jpeg", 3, TENANT_B_ORDER);
     }
 
     @Test
@@ -211,7 +239,7 @@ class WorkOrderIntegrationTest {
         MockMultipartFile failed = new MockMultipartFile("files", "b.png", "image/png",
                 new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a});
         mockMvc.perform(multipart(path).file(failed).with(xsrf(owner))).andExpect(status().isInternalServerError());
-        assertEquals(2, seed.queryForObject("SELECT count(*) FROM work_order_attachment", Integer.class));
+        assertEquals(2, seed.queryForObject("SELECT count(*) FROM work_order_attachment WHERE tenant_id=?", Integer.class, TENANT));
     }
 
     @Test
@@ -231,7 +259,7 @@ class WorkOrderIntegrationTest {
         oversized[0] = (byte) 0xff; oversized[1] = (byte) 0xd8;
         mockMvc.perform(multipart(path).file(new MockMultipartFile("files", "large.jpg", "image/jpeg", oversized)).with(xsrf(owner)))
                 .andExpect(status().isBadRequest());
-        assertEquals(0, seed.queryForObject("SELECT count(*) FROM work_order_attachment", Integer.class));
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM work_order_attachment WHERE tenant_id=?", Integer.class, TENANT));
     }
 
     @Test
@@ -266,9 +294,9 @@ class WorkOrderIntegrationTest {
                 .andExpect(status().isOk()).andReturn());
         assertEquals("REJECTED", rejected.get("status").asText());
         JsonNode third = createOwnerOrder(owner, "m5-2-expected", "待设置预计完成");
+        seed.update("UPDATE work_order SET status='IN_PROGRESS' WHERE id=?", UUID.fromString(third.get("id").asText()));
         Instant beforeExpected = seed.queryForObject("SELECT updated_at FROM work_order WHERE id=?", Instant.class,
                 UUID.fromString(third.get("id").asText()));
-        seed.update("UPDATE work_order SET status='IN_PROGRESS' WHERE id=?", UUID.fromString(third.get("id").asText()));
         mockMvc.perform(put("/api/v1/work-orders/" + third.get("id").asText() + "/expected-completion")
                         .with(xsrf(customerService)).header("If-Match", "0").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"expectedCompletionAt\":\"2026-09-01T12:00:00Z\"}"))
@@ -278,7 +306,9 @@ class WorkOrderIntegrationTest {
                         .content("{\"expectedCompletionAt\":\"2026-09-01T12:00:00Z\",\"reason\":\"排期\"}"))
                 .andExpect(status().isOk()).andReturn());
         assertEquals(1, expected.get("version").asInt());
-        assertTrue(!Instant.parse(expected.get("updatedAt").asText()).isBefore(beforeExpected));
+        Instant afterExpected = seed.queryForObject("SELECT updated_at FROM work_order WHERE id=?", Instant.class,
+                UUID.fromString(third.get("id").asText()));
+        assertTrue(!afterExpected.isBefore(beforeExpected));
         mockMvc.perform(put("/api/v1/work-orders/" + third.get("id").asText() + "/expected-completion")
                         .with(xsrf(manager)).header("If-Match", "0").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"expectedCompletionAt\":\"2026-09-02T12:00:00Z\"}"))
@@ -296,8 +326,8 @@ class WorkOrderIntegrationTest {
     }
 
     @Test
-    void fileDownloadStreamsObjectAndDoesNotLeakToUnrelatedOwner() throws Exception {
-        Auth owner = loginOwner(); Auth manager = loginManager();
+    void fileDownloadEnforcesFullAuthorizationMatrix() throws Exception {
+        Auth owner = loginOwner(); Auth owner2 = loginOwner2(); Auth manager = loginManager();
         JsonNode order = createOwnerOrder(owner, "m5-2-file", "附件下载");
         mockMvc.perform(multipart("/api/v1/owner/work-orders/" + order.get("id").asText() + "/attachments")
                         .file(new MockMultipartFile("files", "evidence.jpg", "image/jpeg", new byte[]{(byte) 0xff, (byte) 0xd8, 1})).with(xsrf(owner)))
@@ -305,11 +335,45 @@ class WorkOrderIntegrationTest {
         JsonNode detail = json(mockMvc.perform(get("/api/v1/work-orders/" + order.get("id").asText()).with(xsrf(manager)))
                 .andExpect(status().isOk()).andReturn());
         String fileId = detail.get("attachments").get(0).get("fileId").asText();
-        when(minioClient.getObject(any())).thenReturn(new io.minio.GetObjectResponse(
+        byte[] bytes = new byte[]{1, 2, 3};
+        when(minioClient.getObject(any())).thenAnswer(invocation -> new io.minio.GetObjectResponse(
                 new okhttp3.Headers.Builder().build(), "property-agent-files", null, "object",
-                new ByteArrayInputStream(new byte[]{1, 2, 3})));
+                new ByteArrayInputStream(bytes)));
+        assertDownload(manager, fileId, bytes);
+        assertDownload(loginCustomerService(), fileId, bytes);
+        assertDownload(owner, fileId, bytes);
+        assertDeniedDownload(owner2, fileId);
+
+        UUID repairerId = seed.queryForObject("SELECT id FROM internal_account WHERE username='wo-repairer'", UUID.class);
+        seed.update("UPDATE work_order SET assigned_repairer_id=? WHERE id=?", repairerId, UUID.fromString(order.get("id").asText()));
+        assertDownload(loginRepairer(), fileId, bytes);
+        seed.update("UPDATE work_order SET assigned_repairer_id=NULL WHERE id=?", UUID.fromString(order.get("id").asText()));
+        assertDeniedDownload(loginRepairer(), fileId);
+        assertDeniedDownload(loginFinance(), fileId);
+        assertDeniedDownload(manager, TENANT_B_FILE.toString());
+        assertDeniedDownload(manager, UUID.randomUUID().toString());
+
+        when(minioClient.getObject(any())).thenThrow(new RuntimeException("storage down"));
         mockMvc.perform(get("/api/v1/files/" + fileId).with(xsrf(manager)))
-                .andExpect(status().isOk()).andExpect(result -> assertTrue(result.getResponse().getHeader("Content-Disposition").contains("evidence.jpg")));
+                .andExpect(status().isInternalServerError())
+                .andExpect(result -> assertEquals("INTERNAL_ERROR", json(result).get("code").asText()));
+    }
+
+    private void assertDownload(Auth auth, String fileId, byte[] expectedBytes) throws Exception {
+        var result = mockMvc.perform(get("/api/v1/files/" + fileId).with(xsrf(auth)))
+                .andExpect(status().isOk())
+                .andExpect(mvc -> assertTrue(mvc.getResponse().getHeader("Content-Disposition").contains("evidence.jpg")))
+                .andExpect(mvc -> assertEquals("image/jpeg", mvc.getResponse().getContentType()))
+                .andReturn();
+        assertTrue(java.util.Arrays.equals(expectedBytes, result.getResponse().getContentAsByteArray()));
+    }
+
+    private void assertDeniedDownload(Auth auth, String fileId) throws Exception {
+        clearInvocations(minioClient);
+        mockMvc.perform(get("/api/v1/files/" + fileId).with(xsrf(auth)))
+                .andExpect(status().isNotFound())
+                .andExpect(result -> assertEquals("NOT_FOUND", json(result).get("code").asText()));
+        verify(minioClient, never()).getObject(any());
     }
 
     private JsonNode createOwnerOrder(Auth owner, String key, String description) throws Exception {
@@ -373,8 +437,11 @@ class WorkOrderIntegrationTest {
     }
 
     private Auth loginOwner() throws Exception { return login("/api/v1/auth/owner/login", "{\"phone\":\"13800000001\",\"password\":\"" + PASSWORD + "\"}"); }
+    private Auth loginOwner2() throws Exception { return login("/api/v1/auth/owner/login", "{\"phone\":\"13800000002\",\"password\":\"" + PASSWORD + "\"}"); }
     private Auth loginManager() throws Exception { return login("/api/v1/auth/internal/login", "{\"username\":\"wo-manager\",\"password\":\"" + MANAGER_PASSWORD + "\"}"); }
     private Auth loginCustomerService() throws Exception { return login("/api/v1/auth/internal/login", "{\"username\":\"wo-customer-service\",\"password\":\"" + MANAGER_PASSWORD + "\"}"); }
+    private Auth loginFinance() throws Exception { return login("/api/v1/auth/internal/login", "{\"username\":\"wo-finance\",\"password\":\"" + MANAGER_PASSWORD + "\"}"); }
+    private Auth loginRepairer() throws Exception { return login("/api/v1/auth/internal/login", "{\"username\":\"wo-repairer\",\"password\":\"" + MANAGER_PASSWORD + "\"}"); }
 
     private Auth login(String endpoint, String body) throws Exception {
         MvcResult result = mockMvc.perform(post(endpoint).contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk()).andReturn();
