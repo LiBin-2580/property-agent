@@ -191,8 +191,7 @@ public class WorkOrderApplicationService {
         }
         if (repository.cancelWorkOrder(ctx.tenantId(), id, versionNumber(wo), request.reason()) == 0) throw versionConflict();
         recordEvent(ctx, id, "CANCELLED", wo.getStatus(), WorkOrder.STATUS_CANCELLED, "STAFF", ctx.operatorId(), staffName(), request.reason());
-        wo.setStatus(WorkOrder.STATUS_CANCELLED); wo.setVersion(versionNumber(wo) + 1); wo.setCancelRequestReason(request.reason());
-        return toStaffResponse(wo);
+        return toStaffResponse(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
     }
 
     @Transactional
@@ -201,17 +200,20 @@ public class WorkOrderApplicationService {
         if (!Set.of(WorkOrder.STATUS_PENDING_INFO, WorkOrder.STATUS_PENDING_ASSIGNMENT).contains(wo.getStatus())) throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "当前状态不允许驳回");
         if (repository.rejectWorkOrder(ctx.tenantId(), id, versionNumber(wo), request.reason()) == 0) throw versionConflict();
         recordEvent(ctx, id, "REJECTED", wo.getStatus(), WorkOrder.STATUS_REJECTED, "STAFF", ctx.operatorId(), staffName(), request.reason());
-        wo.setStatus(WorkOrder.STATUS_REJECTED); wo.setVersion(versionNumber(wo) + 1); wo.setRejectReason(request.reason());
-        return toStaffResponse(wo);
+        return toStaffResponse(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
     }
 
     @Transactional
     public WorkOrderDtos.WorkOrderResponse setExpectedCompletion(UUID id, String ifMatch, WorkOrderDtos.ExpectedCompletionRequest request) {
         TenantContext ctx = context(); WorkOrder wo = loadForWrite(ctx, id, ifMatch);
+        if (!hasAuthority("ROLE-001")) throw new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN, "仅经理可调整预计完成时间");
+        if (!Set.of(WorkOrder.STATUS_PENDING_INFO, WorkOrder.STATUS_PENDING_ASSIGNMENT, WorkOrder.STATUS_PENDING_ACCEPTANCE,
+                WorkOrder.STATUS_IN_PROGRESS, WorkOrder.STATUS_PENDING_INSPECTION).contains(wo.getStatus())) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "当前状态不允许调整预计完成时间");
+        }
         if (repository.setExpectedCompletion(ctx.tenantId(), id, versionNumber(wo), request.expectedCompletionAt()) == 0) throw versionConflict();
         recordEvent(ctx, id, "EXPECTED_COMPLETION_UPDATED", wo.getStatus(), wo.getStatus(), "STAFF", ctx.operatorId(), staffName(), request.reason());
-        wo.setExpectedCompletionAt(request.expectedCompletionAt()); wo.setVersion(versionNumber(wo) + 1);
-        return toStaffResponse(wo);
+        return toStaffResponse(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
     }
 
     @Transactional(readOnly = true)

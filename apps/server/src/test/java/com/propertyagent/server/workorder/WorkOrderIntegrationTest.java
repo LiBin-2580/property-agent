@@ -27,6 +27,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
 import java.io.ByteArrayInputStream;
+import java.time.Instant;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -248,7 +249,7 @@ class WorkOrderIntegrationTest {
 
     @Test
     void managerCanCancelRejectAndSetExpectedCompletionWithVersionRules() throws Exception {
-        Auth owner = loginOwner(); Auth manager = loginManager();
+        Auth owner = loginOwner(); Auth manager = loginManager(); Auth customerService = loginCustomerService();
         JsonNode first = createOwnerOrder(owner, "m5-2-cancel", "待取消");
         JsonNode cancelled = json(mockMvc.perform(post("/api/v1/work-orders/" + first.get("id").asText() + "/cancel")
                         .with(xsrf(manager)).header("If-Match", "0").contentType(MediaType.APPLICATION_JSON)
@@ -265,10 +266,29 @@ class WorkOrderIntegrationTest {
                 .andExpect(status().isOk()).andReturn());
         assertEquals("REJECTED", rejected.get("status").asText());
         JsonNode third = createOwnerOrder(owner, "m5-2-expected", "待设置预计完成");
+        Instant beforeExpected = seed.queryForObject("SELECT updated_at FROM work_order WHERE id=?", Instant.class,
+                UUID.fromString(third.get("id").asText()));
+        seed.update("UPDATE work_order SET status='IN_PROGRESS' WHERE id=?", UUID.fromString(third.get("id").asText()));
         mockMvc.perform(put("/api/v1/work-orders/" + third.get("id").asText() + "/expected-completion")
+                        .with(xsrf(customerService)).header("If-Match", "0").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expectedCompletionAt\":\"2026-09-01T12:00:00Z\"}"))
+                .andExpect(status().isForbidden());
+        JsonNode expected = json(mockMvc.perform(put("/api/v1/work-orders/" + third.get("id").asText() + "/expected-completion")
                         .with(xsrf(manager)).header("If-Match", "0").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"expectedCompletionAt\":\"2026-09-01T12:00:00Z\",\"reason\":\"排期\"}"))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(1, expected.get("version").asInt());
+        assertTrue(!Instant.parse(expected.get("updatedAt").asText()).isBefore(beforeExpected));
+        mockMvc.perform(put("/api/v1/work-orders/" + third.get("id").asText() + "/expected-completion")
+                        .with(xsrf(manager)).header("If-Match", "0").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expectedCompletionAt\":\"2026-09-02T12:00:00Z\"}"))
+                .andExpect(status().isConflict());
+        UUID terminalId = UUID.fromString(createOwnerOrder(owner, "m5-2-terminal", "终止状态").get("id").asText());
+        seed.update("UPDATE work_order SET status='CLOSED' WHERE id=?", terminalId);
+        mockMvc.perform(put("/api/v1/work-orders/" + terminalId + "/expected-completion")
+                        .with(xsrf(manager)).header("If-Match", "0").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expectedCompletionAt\":\"2026-09-02T12:00:00Z\"}"))
+                .andExpect(status().isConflict());
         mockMvc.perform(post("/api/v1/work-orders/" + first.get("id").asText() + "/cancel")
                         .with(xsrf(manager)).header("If-Match", "0").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"reason\":\"过期版本\"}"))
