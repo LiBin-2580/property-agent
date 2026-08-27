@@ -13,6 +13,7 @@ import java.util.UUID;
 public interface WorkItemRepository {
 
     void insert(WorkItem workItem);
+    int insertIfAbsent(WorkItem workItem);
 
     Optional<WorkItem> findById(UUID tenantId, UUID id);
     Optional<UUID> findByBusinessKey(UUID tenantId, String businessKey);

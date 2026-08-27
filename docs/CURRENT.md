@@ -111,7 +111,7 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 1. **M5 实施中**：P007 Active v1.0.6，负责人曾旭辉，M5-0~M5-3 部分完成，M5-3 L2 待 M5-4 接线，M5-4~M5-8 待实施。
 2. M6（P005）已完成，等待项目负责人复审。
 3. API Contract v1.0.6 已升级（M5-1 最终 follow-up），含新增端点和字段补全。
-4. 测试基线：Java `mvnw.cmd verify` 206/206、WorkOrderIntegrationTest 14/14、前端 52 测试；M5-3 覆盖维修闭环、L1/L3 派单门禁、验收/反馈/重开与 PAGE-WO-003，L2 待 M5-4 接线。
+4. 测试基线：Java `mvnw.cmd verify` 206/206、WorkOrderIntegrationTest 14/14、前端 52 测试；M5-3a 已收口模块边界、L3 WorkItem 原子防重、派单快照幂等、assignment 历史与反馈重开语义，L2 待 M5-4 接线。
 
 ## 当前阻塞
 

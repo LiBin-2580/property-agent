@@ -305,3 +305,4 @@ api-client 已在 M5-1 最终 Review 按契约 v1.0.6 重新生成。
 - 2026-08-27：M5-1 follow-up 收口：修复组合筛选的 filterUnitIds/keywordUnitIds 语义与可变集合问题，空/超长幂等键统一 `VALIDATION_FAILED`；补充 WorkOrderIntegrationTest 11/11 和前端 submissionKey/附件部分成功测试 47/47。M5-2 未开始。
 - 2026-08-27：M5-2 复审收口：管理端取消/驳回/预计完成时间、If-Match 状态与版本门禁、`/files/{fileId}` MinIO 流式下载及完整对象级授权矩阵、PAGE-WO-001/002 完成；WorkOrderIntegrationTest 13/13，Java verify 206/206，前端 50/50。M5-2 复审完成，M5-3 待实施。
 - 2026-08-27：M5-3 初步实现：维修端列表/详情、接单/拒单/过程记录/完工，L1/L3 派单、物业验收、业主反馈与确认重开，PAGE-WO-003 接线完成；L2 不返回空 ID 假成功，待 M5-4 ApprovalRequest 接线后关闭。M5-4 未开始。
+- 2026-08-27：M5-3a Review 修复：新增 identity.api 维修人员资格查询，L3 使用真实 WorkItem 原子防重，派单保存完整响应快照并支持重放，接单/拒单同步 assignment 历史，反馈检查任务按完工版本防重，补充维修操作权限与附件传递测试；L2 继续待 M5-4 ApprovalRequest 接线。验证：WorkOrderIntegrationTest 14/14、Java verify 206/206、前端 52/52、Modulith/OpenAPI/client/typecheck/lint/build/diff check 通过。

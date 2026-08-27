@@ -25,6 +25,11 @@ public class WorkItemRepositoryImpl implements WorkItemRepository {
     }
 
     @Override
+    public int insertIfAbsent(WorkItem workItem) {
+        return workItemMapper.insertIfAbsent(workItem.getId(), workItem.getTenantId(), workItem.getCommunityId(), workItem.getType(), workItem.getStatus(), workItem.getObjectId(), workItem.getSummary(), workItem.getAssignedToId(), workItem.getBusinessKey(), workItem.getCreatedAt(), workItem.getUpdatedAt());
+    }
+
+    @Override
     public Optional<WorkItem> findById(UUID tenantId, UUID id) {
         LambdaQueryWrapper<WorkItem> wrapper = new LambdaQueryWrapper<WorkItem>()
                 .eq(WorkItem::getTenantId, tenantId)

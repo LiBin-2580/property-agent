@@ -28,7 +28,7 @@ public class WorkItemServiceImpl implements WorkItemService {
 
     private static final Set<String> VALID_TYPES = Set.of(
             "CONVERSATION", "WORK_ORDER_INSPECTION", "COLLECTION",
-            "APPROVAL", "FAILED_TASK", "L3_CASE", "AGENT_RECOVERY"
+            "APPROVAL", "FAILED_TASK", "L3_CASE", "AGENT_RECOVERY", "WORK_ORDER_TIMEOUT"
     );
 
     private static final int MAX_SUMMARY_LENGTH = 2000;
@@ -87,5 +87,19 @@ public class WorkItemServiceImpl implements WorkItemService {
 
         log.info("work_item_created id={} type={} tenantId={}", workItem.getId(), type, tenantId);
         return workItem.getId();
+    }
+
+    @Override
+    @Transactional
+    public UUID createWorkItemIfAbsent(UUID tenantId, UUID communityId, String type,
+                                       UUID objectId, String summary, UUID assignedToId, String businessKey) {
+        if (businessKey == null || businessKey.isBlank()) return createWorkItem(tenantId, communityId, type, objectId, summary, assignedToId, null);
+        if (type == null || !VALID_TYPES.contains(type)) throw new BusinessException("INVALID_WORK_ITEM_TYPE", HttpStatus.BAD_REQUEST, "无效的工单类型: " + type);
+        if (summary == null || summary.isBlank()) throw new BusinessException("INVALID_SUMMARY", HttpStatus.BAD_REQUEST, "工单摘要不能为空");
+        if (summary.length() > MAX_SUMMARY_LENGTH) throw new BusinessException("SUMMARY_TOO_LONG", HttpStatus.BAD_REQUEST, "工单摘要长度不能超过 " + MAX_SUMMARY_LENGTH + " 字符");
+        Instant now = Instant.now();
+        WorkItem item = new WorkItem(); item.setId(UUID.randomUUID()); item.setTenantId(tenantId); item.setCommunityId(communityId); item.setType(type); item.setStatus(WorkItem.STATUS_PENDING); item.setObjectId(objectId); item.setSummary(summary); item.setAssignedToId(assignedToId); item.setBusinessKey(businessKey); item.setCreatedAt(now); item.setUpdatedAt(now);
+        if (workItemRepository.insertIfAbsent(item) == 1) return item.getId();
+        return workItemRepository.findByBusinessKey(tenantId, businessKey).orElseThrow(() -> new IllegalStateException("幂等 WorkItem 插入后无法读取"));
     }
 }

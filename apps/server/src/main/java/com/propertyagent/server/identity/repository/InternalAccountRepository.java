@@ -23,6 +23,7 @@ public interface InternalAccountRepository {
     Optional<InternalAccount> findByUsername(UUID tenantId, String username);
 
     Map<UUID, String> findDisplayNames(UUID tenantId, List<UUID> accountIds);
+    boolean isActiveRepairer(UUID tenantId, UUID communityId, UUID accountId);
 
     /** 分页查询，role/status 为可选筛选；sort 为服务端白名单字段（契约 SortParam）。 */
     List<InternalAccount> list(UUID tenantId, String role, String status, String sort, long offset, int limit);

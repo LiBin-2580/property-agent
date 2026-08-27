@@ -91,10 +91,13 @@ public class WorkOrderController {
     }
 
     @PostMapping("/{workOrderId}/assignments")
-    public Object assign(@PathVariable UUID workOrderId, @RequestHeader("If-Match") String ifMatch,
+    public ResponseEntity<Object> assign(@PathVariable UUID workOrderId, @RequestHeader("If-Match") String ifMatch,
             @RequestHeader("Idempotency-Key") String key, @Valid @RequestBody WorkOrderDtos.AssignmentRequest request) {
         if (key == null || key.isBlank() || key.length() > 64) throw new com.propertyagent.server.shared.BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST, "Idempotency-Key 必填且不超过 64 字符");
-        return service.assignWorkOrder(workOrderId, ifMatch, key, request);
+        WorkOrderDtos.AssignmentCommandResult result = service.assignWorkOrder(workOrderId, ifMatch, key, request);
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(result.payload() instanceof WorkOrderDtos.AssignmentDeferredResponse ? HttpStatus.ACCEPTED : HttpStatus.OK);
+        if (result.replayed()) response.header("Idempotency-Replayed", "true");
+        return response.body(result.payload());
     }
 
     @PostMapping("/{workOrderId}/inspection")

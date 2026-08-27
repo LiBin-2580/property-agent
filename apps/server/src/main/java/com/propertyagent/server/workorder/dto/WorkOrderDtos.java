@@ -45,6 +45,7 @@ public final class WorkOrderDtos {
     public record CreationResult(Object response, boolean replayed) { }
     public record AssignmentRequest(UUID repairerId, Instant expectedCompletionAt, @NotBlank @Size(max = 500) String reason, UUID previousRequestId) { }
     public record AssignmentDeferredResponse(String outcome, UUID approvalRequestId, UUID workItemId, String reason) { }
+    public record AssignmentCommandResult(Object payload, boolean replayed) { }
     public record InspectionRequest(boolean passed, @Size(max = 500) String comment) { }
     public record RepairRejectRequest(@NotBlank @Size(max = 500) String reason) { }
     public record RepairProgressRequest(@NotBlank @Size(max = 2000) String content, List<UUID> attachmentIds) { }

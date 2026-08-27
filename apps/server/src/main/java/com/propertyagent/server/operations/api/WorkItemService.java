@@ -25,10 +25,11 @@ public interface WorkItemService {
     UUID createWorkItem(UUID tenantId, UUID communityId, String type,
                         UUID objectId, String summary, UUID assignedToId);
 
-    default UUID createWorkItem(UUID tenantId, UUID communityId, String type,
-                                UUID objectId, String summary, UUID assignedToId, String businessKey) {
-        return createWorkItem(tenantId, communityId, type, objectId, summary, assignedToId);
-    }
+    UUID createWorkItem(UUID tenantId, UUID communityId, String type,
+                        UUID objectId, String summary, UUID assignedToId, String businessKey);
+
+    UUID createWorkItemIfAbsent(UUID tenantId, UUID communityId, String type,
+                                UUID objectId, String summary, UUID assignedToId, String businessKey);
 
     Optional<UUID> findByBusinessKey(UUID tenantId, String businessKey);
 }

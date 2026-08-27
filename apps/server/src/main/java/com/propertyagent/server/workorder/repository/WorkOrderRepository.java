@@ -153,9 +153,9 @@ public class WorkOrderRepository {
         return value == null ? 0 : value;
     }
 
-    public int updateRepairStatus(UUID tenantId, UUID id, UUID repairerId, String from, String to, long version, Instant completedAt) {
-        return jdbc.update("UPDATE work_order SET status=?, completed_at=?, updated_at=NOW(), version=version+1 WHERE tenant_id=? AND id=? AND assigned_repairer_id=? AND status=? AND version=?",
-                to, timestamp(completedAt), tenantId, id, repairerId, from, version);
+    public int updateRepairStatus(UUID tenantId, UUID id, UUID repairerId, String from, String to, long version, Instant completedAt, boolean clearRepairer) {
+        return jdbc.update("UPDATE work_order SET status=?, assigned_repairer_id=CASE WHEN ? THEN NULL ELSE assigned_repairer_id END, completed_at=?, updated_at=NOW(), version=version+1 WHERE tenant_id=? AND id=? AND assigned_repairer_id=? AND status=? AND version=?",
+                to, clearRepairer, timestamp(completedAt), tenantId, id, repairerId, from, version);
     }
 
     public int updateInspection(UUID tenantId, UUID id, String from, String to, long version, boolean closedWithoutOwnerConfirmation) {
@@ -163,7 +163,7 @@ public class WorkOrderRepository {
                 to, closedWithoutOwnerConfirmation, tenantId, id, from, version);
     }
 
-    public int updateOwnerFeedback(UUID tenantId, UUID id, UUID ownerId, String feedback, boolean satisfied, long version) {
+    public int updateOwnerFeedback(UUID tenantId, UUID id, String feedback, boolean satisfied, long version) {
         return jdbc.update("UPDATE work_order SET owner_feedback=?, owner_feedback_satisfied=?, reopen_requested=?, reopen_requested_at=CASE WHEN ? THEN NOW() ELSE NULL END, updated_at=NOW(), version=version+1 WHERE tenant_id=? AND id=? AND version=?",
                 feedback, satisfied, !satisfied, !satisfied, tenantId, id, version);
     }

@@ -5,6 +5,7 @@ import com.propertyagent.server.identity.api.CurrentActorService;
 import com.propertyagent.server.identity.api.InternalAccountQueryService;
 import com.propertyagent.server.identity.api.OwnerAccountQueryService;
 import com.propertyagent.server.identity.api.OwnerAccountBrief;
+import com.propertyagent.server.identity.api.RepairerQueryService;
 import com.propertyagent.server.operations.api.WorkItemService;
 import com.propertyagent.server.property.api.UnitOwnerBindingQueryService;
 import com.propertyagent.server.property.api.ConversationUnitQueryService;
@@ -29,6 +30,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.security.core.context.SecurityContextHolder;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -61,15 +63,19 @@ public class WorkOrderApplicationService {
     private final JdbcTemplate jdbc;
     private final org.springframework.context.ApplicationEventPublisher events;
     private final WorkItemService workItemService;
+    private final RepairerQueryService repairers;
+    private final ObjectMapper objectMapper;
 
     public WorkOrderApplicationService(WorkOrderRepository repository, UnitOwnerBindingQueryService bindings,
             CurrentActorService actors, ConversationUnitQueryService units, OwnerAccountQueryService owners,
             InternalAccountQueryService staff, MinioClient minio, ObjectStorageProperties storage, JdbcTemplate jdbc,
-            org.springframework.context.ApplicationEventPublisher events, WorkItemService workItemService) {
+            org.springframework.context.ApplicationEventPublisher events, WorkItemService workItemService, RepairerQueryService repairers, ObjectMapper objectMapper) {
         this.repository = repository; this.bindings = bindings; this.actors = actors;
         this.units = units; this.owners = owners; this.staff = staff;
         this.minio = minio; this.storage = storage; this.jdbc = jdbc; this.events = events;
         this.workItemService = workItemService;
+        this.repairers = repairers;
+        this.objectMapper = objectMapper;
     }
 
     @Transactional
@@ -262,8 +268,8 @@ public class WorkOrderApplicationService {
     @Transactional
     public WorkOrderDtos.RepairWorkOrderResponse acceptWorkOrder(UUID id, String ifMatch) {
         TenantContext ctx = context(); WorkOrder wo = repairWrite(ctx, id, ifMatch, WorkOrder.STATUS_PENDING_ACCEPTANCE);
-        if (repository.updateRepairStatus(ctx.tenantId(), id, ctx.operatorId(), wo.getStatus(), WorkOrder.STATUS_IN_PROGRESS, versionNumber(wo), null) == 0) throw versionConflict();
-        repository.updateCurrentAssignment(ctx.tenantId(), id, ctx.operatorId(), WorkOrderAssignment.STATUS_ACCEPTED, null);
+        if (repository.updateRepairStatus(ctx.tenantId(), id, ctx.operatorId(), wo.getStatus(), WorkOrder.STATUS_IN_PROGRESS, versionNumber(wo), null, false) == 0) throw versionConflict();
+        if (repository.updateCurrentAssignment(ctx.tenantId(), id, ctx.operatorId(), WorkOrderAssignment.STATUS_ACCEPTED, null) != 1) throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "当前派单记录已变化");
         recordEvent(ctx, id, "ACCEPTED", wo.getStatus(), WorkOrder.STATUS_IN_PROGRESS, "STAFF", ctx.operatorId(), staffName());
         return toRepairResponse(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
     }
@@ -271,9 +277,8 @@ public class WorkOrderApplicationService {
     @Transactional
     public WorkOrderDtos.RepairWorkOrderResponse rejectAssignment(UUID id, String ifMatch, WorkOrderDtos.RepairRejectRequest request) {
         TenantContext ctx = context(); WorkOrder wo = repairWrite(ctx, id, ifMatch, WorkOrder.STATUS_PENDING_ACCEPTANCE);
-        if (repository.updateRepairStatus(ctx.tenantId(), id, ctx.operatorId(), WorkOrder.STATUS_PENDING_ACCEPTANCE, WorkOrder.STATUS_PENDING_ASSIGNMENT, versionNumber(wo), null) == 0) throw versionConflict();
-        repository.updateCurrentAssignment(ctx.tenantId(), id, ctx.operatorId(), WorkOrderAssignment.STATUS_REJECTED, request.reason());
-        jdbc.update("UPDATE work_order SET assigned_repairer_id=NULL WHERE tenant_id=? AND id=?", ctx.tenantId(), id);
+        if (repository.updateRepairStatus(ctx.tenantId(), id, ctx.operatorId(), WorkOrder.STATUS_PENDING_ACCEPTANCE, WorkOrder.STATUS_PENDING_ASSIGNMENT, versionNumber(wo), null, true) == 0) throw versionConflict();
+        if (repository.updateCurrentAssignment(ctx.tenantId(), id, ctx.operatorId(), WorkOrderAssignment.STATUS_REJECTED, request.reason()) != 1) throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "当前派单记录已变化");
         recordEvent(ctx, id, "ASSIGNMENT_REJECTED", wo.getStatus(), WorkOrder.STATUS_PENDING_ASSIGNMENT, "STAFF", ctx.operatorId(), staffName(), request.reason());
         return toRepairResponse(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
     }
@@ -309,10 +314,10 @@ public class WorkOrderApplicationService {
         TenantContext ctx = context(); WorkOrder wo = loadForWrite(ctx, id, ifMatch);
         if (!hasAuthority("ROLE-005") || !bindings.isBound(ctx.tenantId(), ctx.operatorId(), wo.getUnitId())) throw notFound();
         if (!Set.of(WorkOrder.STATUS_PENDING_INSPECTION, WorkOrder.STATUS_CLOSED).contains(wo.getStatus())) throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "当前状态不允许反馈");
-        if (repository.updateOwnerFeedback(ctx.tenantId(), id, ctx.operatorId(), request.comment(), request.satisfied(), versionNumber(wo)) == 0) throw versionConflict();
+        if (repository.updateOwnerFeedback(ctx.tenantId(), id, request.comment(), request.satisfied(), versionNumber(wo)) == 0) throw versionConflict();
         if (!request.satisfied()) {
-            String key = "work-order:inspection:" + id;
-            if (workItemService.findByBusinessKey(ctx.tenantId(), key).isEmpty()) workItemService.createWorkItem(ctx.tenantId(), ctx.communityId(), "WORK_ORDER_INSPECTION", id, request.comment() == null ? "业主反馈未解决" : request.comment(), null, key);
+            String key = "work-order:inspection:" + id + ":v" + versionNumber(wo);
+            workItemService.createWorkItemIfAbsent(ctx.tenantId(), ctx.communityId(), "WORK_ORDER_INSPECTION", id, request.comment() == null ? "业主反馈未解决" : request.comment(), null, key);
         }
         recordEvent(ctx, id, "OWNER_FEEDBACK", wo.getStatus(), wo.getStatus(), "OWNER", ctx.operatorId(), "业主", request.comment());
         return toOwnerResponse(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
@@ -330,7 +335,7 @@ public class WorkOrderApplicationService {
     }
 
     @Transactional
-    public Object assignWorkOrder(UUID id, String ifMatch, String idempotencyKey, WorkOrderDtos.AssignmentRequest request) {
+    public WorkOrderDtos.AssignmentCommandResult assignWorkOrder(UUID id, String ifMatch, String idempotencyKey, WorkOrderDtos.AssignmentRequest request) {
         TenantContext ctx = context(); repository.activateContext(ctx.tenantId(), ctx.communityId());
         WorkOrder current = repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound);
         if (!hasAuthority("ROLE-001") && !hasAuthority("ROLE-002")) throw new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN, "无权派单");
@@ -338,28 +343,32 @@ public class WorkOrderApplicationService {
         String hash = hash(String.valueOf(request.repairerId()) + "|" + request.expectedCompletionAt() + "|" + request.reason() + "|" + request.previousRequestId());
         UUID replay = claimOrReplay(ctx.tenantId(), idempotencyKey, hash);
         if (replay != null) {
-            if (WorkOrder.RISK_L3.equals(current.getRiskLevel())) return new WorkOrderDtos.AssignmentDeferredResponse("WORK_ITEM_CREATED", null, replay, "L3 高风险，已转人工");
-            return new WorkOrderDtos.CreationResult(toStaffResponse(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound)), true);
+            if (WorkOrder.RISK_L3.equals(current.getRiskLevel())) return new WorkOrderDtos.AssignmentCommandResult(new WorkOrderDtos.AssignmentDeferredResponse("WORK_ITEM_CREATED", null, replay, "L3 高风险，已转人工"), true);
+            try {
+                String snapshot = jdbc.queryForObject("SELECT response::text FROM idempotency_record WHERE tenant_id=? AND key=?", String.class, ctx.tenantId(), idempotencyKey);
+                return new WorkOrderDtos.AssignmentCommandResult(objectMapper.readValue(snapshot, WorkOrderDtos.WorkOrderResponse.class), true);
+            } catch (Exception ex) { throw new IllegalStateException("幂等记录缺少派单响应快照", ex); }
         }
         WorkOrder wo = loadForWrite(ctx, id, ifMatch);
         if (!WorkOrder.STATUS_PENDING_ASSIGNMENT.equals(wo.getStatus())) throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "当前状态不允许派单");
         if (WorkOrder.RISK_L3.equals(wo.getRiskLevel())) {
             UUID workItemId = workItemService.createWorkItem(ctx.tenantId(), ctx.communityId(), "L3_CASE", id, wo.getDescription(), null, "work-order:l3:" + id);
-            completeIdempotency(ctx.tenantId(), idempotencyKey, workItemId);
-            return new WorkOrderDtos.AssignmentDeferredResponse("WORK_ITEM_CREATED", null, workItemId, "L3 高风险，已转人工");
+            completeIdempotencySnapshot(ctx.tenantId(), idempotencyKey, new WorkOrderDtos.AssignmentDeferredResponse("WORK_ITEM_CREATED", null, workItemId, "L3 高风险，已转人工"));
+            return new WorkOrderDtos.AssignmentCommandResult(new WorkOrderDtos.AssignmentDeferredResponse("WORK_ITEM_CREATED", null, workItemId, "L3 高风险，已转人工"), false);
         }
         UUID repairer = request.repairerId() != null ? request.repairerId() : wo.getRecommendedRepairerId();
         if (repairer == null || !isAvailableRepairer(ctx, repairer)) throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "没有可用维修人员");
         if (repository.assignRepairer(ctx.tenantId(), id, repairer, versionNumber(wo), request.expectedCompletionAt()) == 0) throw versionConflict();
         WorkOrderAssignment a = new WorkOrderAssignment(); a.setId(UUID.randomUUID()); a.setTenantId(ctx.tenantId()); a.setCommunityId(ctx.communityId()); a.setWorkOrderId(id); a.setRepairerId(repairer); a.setAssignedByType(hasAuthority("ROLE-001") || hasAuthority("ROLE-002") ? "STAFF" : "SYSTEM"); a.setAssignedBy(ctx.operatorId()); a.setReason(request.reason()); a.setAssignedAt(Instant.now()); a.setStatus(WorkOrderAssignment.STATUS_ASSIGNED); repository.insertAssignment(a);
         recordEvent(ctx, id, "ASSIGNED", wo.getStatus(), WorkOrder.STATUS_PENDING_ACCEPTANCE, "STAFF", ctx.operatorId(), staffName(), request.reason());
-        completeIdempotency(ctx.tenantId(), idempotencyKey, id);
-        return toStaffResponse(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
+        WorkOrderDtos.WorkOrderResponse payload = toStaffResponse(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
+        completeIdempotencySnapshot(ctx.tenantId(), idempotencyKey, payload);
+        return new WorkOrderDtos.AssignmentCommandResult(payload, false);
     }
 
     private WorkOrderDtos.RepairWorkOrderResponse repairTransition(UUID id, String ifMatch, String from, String to, String action, String comment) {
         TenantContext ctx = context(); WorkOrder wo = repairWrite(ctx, id, ifMatch, from);
-        if (repository.updateRepairStatus(ctx.tenantId(), id, ctx.operatorId(), from, to, versionNumber(wo), WorkOrder.STATUS_PENDING_INSPECTION.equals(to) ? Instant.now() : null) == 0) throw versionConflict();
+        if (repository.updateRepairStatus(ctx.tenantId(), id, ctx.operatorId(), from, to, versionNumber(wo), WorkOrder.STATUS_PENDING_INSPECTION.equals(to) ? Instant.now() : null, false) == 0) throw versionConflict();
         recordEvent(ctx, id, action, from, to, "STAFF", ctx.operatorId(), staffName(), comment);
         return toRepairResponse(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
     }
@@ -373,8 +382,7 @@ public class WorkOrderApplicationService {
     }
 
     private boolean isAvailableRepairer(TenantContext ctx, UUID id) {
-        Integer count = jdbc.queryForObject("SELECT count(*) FROM internal_account a JOIN role_assignment r ON r.account_id=a.id AND r.tenant_id=a.tenant_id WHERE a.tenant_id=? AND a.community_id=? AND a.id=? AND a.status='ACTIVE' AND r.role='ROLE-004'", Integer.class, ctx.tenantId(), ctx.communityId(), id);
-        return count != null && count > 0;
+        return repairers.isActiveRepairer(ctx.tenantId(), ctx.communityId(), id);
     }
 
     private WorkOrderDtos.RepairWorkOrderResponse toRepairResponse(WorkOrder w) {
@@ -450,6 +458,10 @@ public class WorkOrderApplicationService {
     private String staffName() { return actors.currentInternalActor().map(CurrentActorService.InternalActor::displayName).orElse("物业工作人员"); }
     private UUID claimOrReplay(UUID tenant, String key, String hash) { if (key == null || key.isBlank()) throw new BusinessException("INVALID_IDEMPOTENCY_KEY", HttpStatus.BAD_REQUEST, "Idempotency-Key 必填"); List<java.util.Map<String,Object>> rows = jdbc.queryForList("SELECT request_hash,status,response FROM idempotency_record WHERE tenant_id=? AND key=?", tenant, key); if (!rows.isEmpty()) { var r = rows.get(0); if (!hash.equals(r.get("request_hash"))) throw new BusinessException("IDEMPOTENCY_CONFLICT", HttpStatus.CONFLICT, "幂等键载荷冲突"); if ("RUNNING".equals(r.get("status"))) throw new BusinessException("TASK_IN_PROGRESS", HttpStatus.CONFLICT, "请求处理中"); String s = String.valueOf(r.get("response")); java.util.regex.Matcher m = java.util.regex.Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}").matcher(s); if (!m.find()) throw new IllegalStateException("幂等记录缺少工单 ID"); return UUID.fromString(m.group()); } int inserted = jdbc.update("INSERT INTO idempotency_record(tenant_id,key,request_hash,status,created_at,expires_at) VALUES(?,?,?,'RUNNING',NOW(),NOW()+INTERVAL '24 hours') ON CONFLICT (tenant_id,key) DO NOTHING", tenant, key, hash); return inserted == 1 ? null : claimOrReplay(tenant, key, hash); }
     private void completeIdempotency(UUID tenant, String key, UUID id) { jdbc.update("UPDATE idempotency_record SET status='COMPLETED',response=?::jsonb WHERE tenant_id=? AND key=?", "{\"id\":\"" + id + "\"}", tenant, key); }
+    private void completeIdempotencySnapshot(UUID tenant, String key, Object payload) {
+        try { jdbc.update("UPDATE idempotency_record SET status='COMPLETED',response=?::jsonb WHERE tenant_id=? AND key=?", objectMapper.writeValueAsString(payload), tenant, key); }
+        catch (Exception ex) { throw new IllegalStateException("无法保存幂等响应快照", ex); }
+    }
     private TenantContext context() { TenantContext c = TenantContext.current(); if (c == null) throw new BusinessException("UNAUTHORIZED", HttpStatus.UNAUTHORIZED, "未认证"); return c; }
     private BusinessException notFound() { return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "资源不存在"); }
     private BusinessException invalidFile(String s) { return new BusinessException("INVALID_FILE", HttpStatus.BAD_REQUEST, s); }
