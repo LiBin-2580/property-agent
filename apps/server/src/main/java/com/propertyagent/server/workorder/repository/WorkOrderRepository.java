@@ -71,6 +71,26 @@ public class WorkOrderRepository {
                 WorkOrderRepository::mapWorkOrder, tenantId, id).stream().findFirst();
     }
 
+    public int cancelWorkOrder(UUID tenantId, UUID id, long version, String reason) {
+        return jdbc.update("UPDATE work_order SET status='CANCELLED', cancel_request_reason=?, updated_at=NOW(), version=version+1 WHERE tenant_id=? AND id=? AND version=?",
+                reason, tenantId, id, version);
+    }
+
+    public int rejectWorkOrder(UUID tenantId, UUID id, long version, String reason) {
+        return jdbc.update("UPDATE work_order SET status='REJECTED', reject_reason=?, updated_at=NOW(), version=version+1 WHERE tenant_id=? AND id=? AND version=?",
+                reason, tenantId, id, version);
+    }
+
+    public int setExpectedCompletion(UUID tenantId, UUID id, long version, Instant expectedAt) {
+        return jdbc.update("UPDATE work_order SET expected_completion_at=?, updated_at=NOW(), version=version+1 WHERE tenant_id=? AND id=? AND version=?",
+                timestamp(expectedAt), tenantId, id, version);
+    }
+
+    public Optional<WorkOrderAttachment> findAttachment(UUID tenantId, UUID attachmentId) {
+        return jdbc.query("SELECT * FROM work_order_attachment WHERE tenant_id=? AND id=? LIMIT 1",
+                WorkOrderRepository::mapAttachment, tenantId, attachmentId).stream().findFirst();
+    }
+
     public List<WorkOrder> listWorkOrders(UUID tenantId, String status, String riskLevel, List<UUID> filterUnitIds, String keyword, List<UUID> keywordUnitIds,
                                            long offset, int limit) {
         Query q = workOrderQuery(tenantId, status, riskLevel, filterUnitIds, keyword, keywordUnitIds);

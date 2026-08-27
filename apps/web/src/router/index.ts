@@ -90,6 +90,18 @@ const routes: RouteRecordRaw[] = [
         meta: { roles: ['ROLE-001', 'ROLE-002', 'ROLE-003'] },
       },
       {
+        path: 'work-orders',
+        name: 'admin-workorders',
+        component: () => import('@/admin/workorders/WorkOrderListPage.vue'),
+        meta: { roles: ['ROLE-001', 'ROLE-002'] },
+      },
+      {
+        path: 'work-orders/:workOrderId',
+        name: 'admin-workorder-detail',
+        component: () => import('@/admin/workorders/WorkOrderDetailPage.vue'),
+        meta: { roles: ['ROLE-001', 'ROLE-002'] },
+      },
+      {
         path: 'billing/standards',
         name: 'admin-billing-standards',
         component: () => import('@/admin/billing/ChargeStandardPage.vue'),

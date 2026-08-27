@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
@@ -70,4 +71,23 @@ public class WorkOrderController {
             @RequestParam("files") List<MultipartFile> files) {
         return service.uploadStaffAttachments(workOrderId, files);
     }
+
+    @PostMapping("/{workOrderId}/cancel")
+    public WorkOrderDtos.WorkOrderResponse cancel(@PathVariable UUID workOrderId,
+            @RequestHeader("If-Match") String ifMatch, @Valid @RequestBody WorkOrderDtos.CancelWorkOrderRequest request) {
+        return service.cancelWorkOrder(workOrderId, ifMatch, request);
+    }
+
+    @PostMapping("/{workOrderId}/reject")
+    public WorkOrderDtos.WorkOrderResponse reject(@PathVariable UUID workOrderId,
+            @RequestHeader("If-Match") String ifMatch, @Valid @RequestBody WorkOrderDtos.RejectWorkOrderRequest request) {
+        return service.rejectWorkOrder(workOrderId, ifMatch, request);
+    }
+
+    @PutMapping("/{workOrderId}/expected-completion")
+    public WorkOrderDtos.WorkOrderResponse expectedCompletion(@PathVariable UUID workOrderId,
+            @RequestHeader("If-Match") String ifMatch, @Valid @RequestBody WorkOrderDtos.ExpectedCompletionRequest request) {
+        return service.setExpectedCompletion(workOrderId, ifMatch, request);
+    }
+
 }

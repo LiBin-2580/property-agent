@@ -14,6 +14,9 @@ public final class WorkOrderDtos {
     public record CreateWorkOrderRequest(@NotNull UUID unitId, @Size(max = 64) String category,
             @NotBlank @Size(max = 2000) String description,
             @NotBlank @Pattern(regexp = "^1[3-9]\\d{9}$") @Size(max = 20) String contactPhone) { }
+    public record CancelWorkOrderRequest(@NotBlank @Size(max = 500) String reason) { }
+    public record RejectWorkOrderRequest(@NotBlank @Size(max = 500) String reason) { }
+    public record ExpectedCompletionRequest(@NotNull Instant expectedCompletionAt, @Size(max = 500) String reason) { }
     public record WorkOrderPage(long offset, long limit, long total, List<WorkOrderResponse> items) { }
     public record OwnerWorkOrderPage(long offset, long limit, long total, List<OwnerWorkOrderResponse> items) { }
     public record WorkOrderResponse(UUID id, String no, UUID unitId, String unitName, String ownerName,

@@ -19,6 +19,8 @@ import io.minio.BucketExistsArgs;
 import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
+import io.minio.GetObjectArgs;
+import io.minio.GetObjectArgs;
 import io.minio.RemoveObjectArgs;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
@@ -26,8 +28,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.security.core.context.SecurityContextHolder;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStream;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -177,6 +182,65 @@ public class WorkOrderApplicationService {
     }
 
     @Transactional
+    public WorkOrderDtos.WorkOrderResponse cancelWorkOrder(UUID id, String ifMatch, WorkOrderDtos.CancelWorkOrderRequest request) {
+        TenantContext ctx = context(); WorkOrder wo = loadForWrite(ctx, id, ifMatch);
+        if (WorkOrder.STATUS_IN_PROGRESS.equals(wo.getStatus()) || WorkOrder.STATUS_PENDING_INSPECTION.equals(wo.getStatus())) {
+            if (!hasAuthority("ROLE-001")) throw new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN, "当前状态仅经理可取消");
+        } else if (!Set.of(WorkOrder.STATUS_PENDING_INFO, WorkOrder.STATUS_PENDING_ASSIGNMENT, WorkOrder.STATUS_PENDING_ACCEPTANCE).contains(wo.getStatus())) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "当前状态不允许取消");
+        }
+        if (repository.cancelWorkOrder(ctx.tenantId(), id, versionNumber(wo), request.reason()) == 0) throw versionConflict();
+        recordEvent(ctx, id, "CANCELLED", wo.getStatus(), WorkOrder.STATUS_CANCELLED, "STAFF", ctx.operatorId(), staffName(), request.reason());
+        wo.setStatus(WorkOrder.STATUS_CANCELLED); wo.setVersion(versionNumber(wo) + 1); wo.setCancelRequestReason(request.reason());
+        return toStaffResponse(wo);
+    }
+
+    @Transactional
+    public WorkOrderDtos.WorkOrderResponse rejectWorkOrder(UUID id, String ifMatch, WorkOrderDtos.RejectWorkOrderRequest request) {
+        TenantContext ctx = context(); WorkOrder wo = loadForWrite(ctx, id, ifMatch);
+        if (!Set.of(WorkOrder.STATUS_PENDING_INFO, WorkOrder.STATUS_PENDING_ASSIGNMENT).contains(wo.getStatus())) throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "当前状态不允许驳回");
+        if (repository.rejectWorkOrder(ctx.tenantId(), id, versionNumber(wo), request.reason()) == 0) throw versionConflict();
+        recordEvent(ctx, id, "REJECTED", wo.getStatus(), WorkOrder.STATUS_REJECTED, "STAFF", ctx.operatorId(), staffName(), request.reason());
+        wo.setStatus(WorkOrder.STATUS_REJECTED); wo.setVersion(versionNumber(wo) + 1); wo.setRejectReason(request.reason());
+        return toStaffResponse(wo);
+    }
+
+    @Transactional
+    public WorkOrderDtos.WorkOrderResponse setExpectedCompletion(UUID id, String ifMatch, WorkOrderDtos.ExpectedCompletionRequest request) {
+        TenantContext ctx = context(); WorkOrder wo = loadForWrite(ctx, id, ifMatch);
+        if (repository.setExpectedCompletion(ctx.tenantId(), id, versionNumber(wo), request.expectedCompletionAt()) == 0) throw versionConflict();
+        recordEvent(ctx, id, "EXPECTED_COMPLETION_UPDATED", wo.getStatus(), wo.getStatus(), "STAFF", ctx.operatorId(), staffName(), request.reason());
+        wo.setExpectedCompletionAt(request.expectedCompletionAt()); wo.setVersion(versionNumber(wo) + 1);
+        return toStaffResponse(wo);
+    }
+
+    @Transactional(readOnly = true)
+    public DownloadedFile downloadFile(UUID fileId) {
+        TenantContext ctx = context(); repository.activateContext(ctx.tenantId(), ctx.communityId());
+        WorkOrderAttachment a = repository.findAttachment(ctx.tenantId(), fileId).orElseThrow(this::notFound);
+        WorkOrder wo = repository.findWorkOrder(ctx.tenantId(), a.getWorkOrderId()).orElseThrow(this::notFound);
+        boolean staffAccess = hasAuthority("ROLE-001") || hasAuthority("ROLE-002");
+        boolean ownerAccess = hasAuthority("ROLE-005") && bindings.isBound(ctx.tenantId(), ctx.operatorId(), wo.getUnitId());
+        boolean repairerAccess = hasAuthority("ROLE-004") && ctx.operatorId() != null && ctx.operatorId().equals(wo.getAssignedRepairerId());
+        if (!staffAccess && !ownerAccess && !repairerAccess) throw notFound();
+        try {
+            InputStream stream = minio.getObject(GetObjectArgs.builder().bucket(storage.getBucket()).object(a.getObjectKey()).build());
+            return new DownloadedFile(stream, a.getFileName(), a.getMimeType());
+        } catch (Exception ex) { throw internalError("文件存储服务不可用"); }
+    }
+
+    public record DownloadedFile(InputStream stream, String fileName, String mimeType) { }
+
+    private WorkOrder loadForWrite(TenantContext ctx, UUID id, String ifMatch) {
+        repository.activateContext(ctx.tenantId(), ctx.communityId()); WorkOrder wo = repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound);
+        long expected; try { expected = Long.parseLong(ifMatch); } catch (Exception ex) { throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST, "If-Match 版本号无效"); }
+        if (versionNumber(wo) != expected) throw versionConflict(); return wo;
+    }
+    private long versionNumber(WorkOrder wo) { return wo.getVersion() == null ? 0 : wo.getVersion(); }
+    private BusinessException versionConflict() { return new BusinessException("VERSION_CONFLICT", HttpStatus.CONFLICT, "工单已被其他操作修改"); }
+    private boolean hasAuthority(String role) { return SecurityContextHolder.getContext().getAuthentication() != null && SecurityContextHolder.getContext().getAuthentication().getAuthorities().stream().anyMatch(a -> role.equals(a.getAuthority())); }
+
+    @Transactional
     public List<WorkOrderDtos.FileReference> uploadOwnerAttachments(UUID id, List<MultipartFile> files) { return upload(id, files, false); }
     @Transactional
     public List<WorkOrderDtos.FileReference> uploadStaffAttachments(UUID id, List<MultipartFile> files) { return upload(id, files, true); }
@@ -227,7 +291,8 @@ public class WorkOrderApplicationService {
     private void ensureBucket() throws Exception { if (!minio.bucketExists(BucketExistsArgs.builder().bucket(storage.getBucket()).build())) minio.makeBucket(MakeBucketArgs.builder().bucket(storage.getBucket()).build()); }
     private void cleanup(List<String> keys) { for (String key : keys) try { minio.removeObject(RemoveObjectArgs.builder().bucket(storage.getBucket()).object(key).build()); } catch (Exception ignored) { } }
     private WorkOrder build(TenantContext ctx, WorkOrderDtos.CreateWorkOrderRequest r) { WorkOrder w = new WorkOrder(); Instant now = Instant.now(); w.setId(UUID.randomUUID()); w.setTenantId(ctx.tenantId()); w.setCommunityId(ctx.communityId()); w.setUnitId(r.unitId()); w.setNo("WO-" + NO_DATE.format(now) + "-" + String.format("%06d", repository.nextWorkOrderSequence())); w.setCategory(r.category()); w.setDescription(r.description()); w.setContactPhone(r.contactPhone()); w.setStatus(WorkOrder.STATUS_PENDING_ASSIGNMENT); w.setRiskLevel(WorkOrder.RISK_NORMAL); w.setCreatedAt(now); w.setUpdatedAt(now); return w; }
-    private void recordEvent(TenantContext c, UUID id, String action, String from, String to, String type, UUID actorId, String name) { WorkOrderEvent e = new WorkOrderEvent(); e.setId(UUID.randomUUID()); e.setTenantId(c.tenantId()); e.setCommunityId(c.communityId()); e.setWorkOrderId(id); e.setAction(action); e.setFromState(from); e.setToState(to); e.setActorType(type); e.setActorId(actorId); e.setActorName(name); e.setOccurredAt(Instant.now()); repository.insertEvent(e); }
+    private void recordEvent(TenantContext c, UUID id, String action, String from, String to, String type, UUID actorId, String name) { recordEvent(c, id, action, from, to, type, actorId, name, null); }
+    private void recordEvent(TenantContext c, UUID id, String action, String from, String to, String type, UUID actorId, String name, String comment) { WorkOrderEvent e = new WorkOrderEvent(); e.setId(UUID.randomUUID()); e.setTenantId(c.tenantId()); e.setCommunityId(c.communityId()); e.setWorkOrderId(id); e.setAction(action); e.setFromState(from); e.setToState(to); e.setActorType(type); e.setActorId(actorId); e.setActorName(name); e.setComment(comment); e.setOccurredAt(Instant.now()); repository.insertEvent(e); }
     private String version(WorkOrder w) { return w.getVersion() == null ? "0" : String.valueOf(w.getVersion()); }
     private WorkOrderDtos.WorkOrderResponse toStaffResponse(WorkOrder w) { return new WorkOrderDtos.WorkOrderResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), ownerName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), w.getRiskLevel(), w.getAssignedRepairerId(), repairerName(w.getAssignedRepairerId()), w.getExpectedCompletionAt(), w.isCancelRequested(), w.getCreatedAt(), w.getUpdatedAt(), version(w)); }
     private WorkOrderDtos.OwnerWorkOrderResponse toOwnerResponse(WorkOrder w) { return new WorkOrderDtos.OwnerWorkOrderResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), w.isCancelRequested(), false, w.getCreatedAt(), w.getCompletedAt(), version(w)); }

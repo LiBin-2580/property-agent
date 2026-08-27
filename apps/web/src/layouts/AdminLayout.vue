@@ -13,6 +13,7 @@ const showConversations = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
 const showAgentControls = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003'])
 const showBilling = auth.hasAnyRole(['ROLE-001', 'ROLE-003'])
 const showBillGeneration = auth.hasAnyRole(['ROLE-003'])
+const showWorkOrders = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
 </script>
 
 <template>
@@ -27,6 +28,7 @@ const showBillGeneration = auth.hasAnyRole(['ROLE-003'])
         <el-menu-item v-if="showOwnerAccounts" index="/admin/owner-accounts">业主账号</el-menu-item>
         <el-menu-item v-if="showImports" index="/admin/imports">台账导入</el-menu-item>
         <el-menu-item v-if="showKnowledge" index="/admin/knowledge">知识库</el-menu-item>
+        <el-menu-item v-if="showWorkOrders" index="/admin/work-orders">工单管理</el-menu-item>
         <el-sub-menu v-if="showConversations" index="customerservice">
           <template #title>客服中心</template>
           <el-menu-item index="/admin/conversations">对话列表</el-menu-item>

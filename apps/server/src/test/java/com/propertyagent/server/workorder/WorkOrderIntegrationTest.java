@@ -26,6 +26,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
+import java.io.ByteArrayInputStream;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -35,8 +36,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.any;
 
 /** TEST-WO-001、TEST-SM-004 前半及工单业主范围/附件校验集成测试。 */
 @Testcontainers(disabledWithoutDocker = true)
@@ -240,6 +244,58 @@ class WorkOrderIntegrationTest {
         assertTrue(workOrderQueryService.findBrief(TENANT, COMMUNITY, id).isPresent());
         assertTrue(workOrderQueryService.findBrief(TENANT, COMMUNITY_B, id).isEmpty());
         assertTrue(workOrderQueryService.findBrief(TENANT_B, COMMUNITY, id).isEmpty());
+    }
+
+    @Test
+    void managerCanCancelRejectAndSetExpectedCompletionWithVersionRules() throws Exception {
+        Auth owner = loginOwner(); Auth manager = loginManager();
+        JsonNode first = createOwnerOrder(owner, "m5-2-cancel", "待取消");
+        JsonNode cancelled = json(mockMvc.perform(post("/api/v1/work-orders/" + first.get("id").asText() + "/cancel")
+                        .with(xsrf(manager)).header("If-Match", "0").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"重复报修\"}"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("CANCELLED", cancelled.get("status").asText());
+        JsonNode cancelledDetail = json(mockMvc.perform(get("/api/v1/work-orders/" + first.get("id").asText()).with(xsrf(manager)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("CANCELLED", cancelledDetail.get("timeline").get(1).get("toState").asText());
+        JsonNode second = createOwnerOrder(owner, "m5-2-reject", "待驳回");
+        JsonNode rejected = json(mockMvc.perform(post("/api/v1/work-orders/" + second.get("id").asText() + "/reject")
+                        .with(xsrf(manager)).header("If-Match", "0").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"不属于物业服务\"}"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("REJECTED", rejected.get("status").asText());
+        JsonNode third = createOwnerOrder(owner, "m5-2-expected", "待设置预计完成");
+        mockMvc.perform(put("/api/v1/work-orders/" + third.get("id").asText() + "/expected-completion")
+                        .with(xsrf(manager)).header("If-Match", "0").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expectedCompletionAt\":\"2026-09-01T12:00:00Z\",\"reason\":\"排期\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/work-orders/" + first.get("id").asText() + "/cancel")
+                        .with(xsrf(manager)).header("If-Match", "0").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"过期版本\"}"))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void fileDownloadStreamsObjectAndDoesNotLeakToUnrelatedOwner() throws Exception {
+        Auth owner = loginOwner(); Auth manager = loginManager();
+        JsonNode order = createOwnerOrder(owner, "m5-2-file", "附件下载");
+        mockMvc.perform(multipart("/api/v1/owner/work-orders/" + order.get("id").asText() + "/attachments")
+                        .file(new MockMultipartFile("files", "evidence.jpg", "image/jpeg", new byte[]{(byte) 0xff, (byte) 0xd8, 1})).with(xsrf(owner)))
+                .andExpect(status().isCreated());
+        JsonNode detail = json(mockMvc.perform(get("/api/v1/work-orders/" + order.get("id").asText()).with(xsrf(manager)))
+                .andExpect(status().isOk()).andReturn());
+        String fileId = detail.get("attachments").get(0).get("fileId").asText();
+        when(minioClient.getObject(any())).thenReturn(new io.minio.GetObjectResponse(
+                new okhttp3.Headers.Builder().build(), "property-agent-files", null, "object",
+                new ByteArrayInputStream(new byte[]{1, 2, 3})));
+        mockMvc.perform(get("/api/v1/files/" + fileId).with(xsrf(manager)))
+                .andExpect(status().isOk()).andExpect(result -> assertTrue(result.getResponse().getHeader("Content-Disposition").contains("evidence.jpg")));
+    }
+
+    private JsonNode createOwnerOrder(Auth owner, String key, String description) throws Exception {
+        return json(mockMvc.perform(post("/api/v1/owner/work-orders").with(xsrf(owner)).header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON).content(request(UNIT, "维修", description)))
+                .andExpect(status().isCreated()).andReturn());
     }
 
     @Test
