@@ -89,6 +89,10 @@ public class WorkOrderController {
             @RequestHeader("If-Match") String ifMatch, @Valid @RequestBody WorkOrderDtos.ExpectedCompletionRequest request) {
         return service.setExpectedCompletion(workOrderId, ifMatch, request);
     }
+    @GetMapping("/{workOrderId}/timeout-settings")
+    public WorkOrderDtos.TimeoutSettingsResponse timeoutSettings(@PathVariable UUID workOrderId) { return service.getTimeoutSettings(workOrderId); }
+    @PutMapping("/{workOrderId}/timeout-settings")
+    public WorkOrderDtos.TimeoutSettingsResponse updateTimeoutSettings(@PathVariable UUID workOrderId, @RequestHeader("If-Match") String ifMatch, @Valid @RequestBody WorkOrderDtos.TimeoutSettingsRequest request) { return service.updateTimeoutSettings(workOrderId, ifMatch, request); }
 
     @PostMapping("/{workOrderId}/assignments")
     public ResponseEntity<Object> assign(@PathVariable UUID workOrderId, @RequestHeader("If-Match") String ifMatch,

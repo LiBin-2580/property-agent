@@ -71,6 +71,32 @@ public class WorkOrderRepository {
                 WorkOrderRepository::mapWorkOrder, tenantId, id).stream().findFirst();
     }
 
+    public record TimeoutCandidate(UUID id, UUID tenantId, UUID communityId, String status,
+                                   Instant occurredAt, String occurrenceKey, int acceptanceMinutes, int inspectionHours) {}
+
+    /** Selects only the current tenant/community; worker must establish RLS first. */
+    public List<TimeoutCandidate> findTimeoutCandidates(Instant now) {
+        return jdbc.query("""
+                SELECT w.id,w.tenant_id,w.community_id,w.status,
+                       CASE WHEN w.status='PENDING_ACCEPTANCE' THEN a.assigned_at
+                            WHEN w.status='IN_PROGRESS' THEN w.expected_completion_at
+                            ELSE w.completed_at END occurred_at,
+                       CASE WHEN w.status='PENDING_ACCEPTANCE' THEN 'assignment:'||a.id::text
+                            WHEN w.status='IN_PROGRESS' THEN 'expected:'||w.expected_completion_at::text
+                            ELSE 'completion:'||w.completed_at::text END occurrence_key,
+                       COALESCE(s.acceptance_timeout_minutes,30) acceptance_minutes, COALESCE(s.inspection_timeout_hours,24) inspection_hours
+                  FROM work_order w
+                  LEFT JOIN LATERAL (SELECT id,assigned_at FROM work_order_assignment
+                    WHERE work_order_id=w.id AND status='ASSIGNED' ORDER BY assigned_at DESC LIMIT 1) a ON true
+                  LEFT JOIN work_order_timeout_settings s ON s.tenant_id=w.tenant_id AND s.community_id=w.community_id
+                    AND s.work_order_id=w.id
+                 WHERE w.status IN ('PENDING_ACCEPTANCE','IN_PROGRESS','PENDING_INSPECTION')
+                   AND ((w.status='PENDING_ACCEPTANCE' AND a.assigned_at IS NOT NULL AND a.assigned_at + (COALESCE(s.acceptance_timeout_minutes,30) * interval '1 minute') <= ?)
+                     OR (w.status='IN_PROGRESS' AND w.expected_completion_at IS NOT NULL AND w.expected_completion_at <= ?)
+                     OR (w.status='PENDING_INSPECTION' AND w.completed_at IS NOT NULL AND w.completed_at + (COALESCE(s.inspection_timeout_hours,24) * interval '1 hour') <= ?))
+                """, (rs,n)->new TimeoutCandidate(rs.getObject("id",UUID.class),rs.getObject("tenant_id",UUID.class),rs.getObject("community_id",UUID.class),rs.getString("status"),instant(rs,"occurred_at"),rs.getString("occurrence_key"),rs.getInt("acceptance_minutes"),rs.getInt("inspection_hours")), now,now,now);
+    }
+
     public int cancelWorkOrder(UUID tenantId, UUID id, long version, String reason) {
         return jdbc.update("UPDATE work_order SET status='CANCELLED', cancel_request_reason=?, updated_at=NOW(), version=version+1 WHERE tenant_id=? AND id=? AND version=?",
                 reason, tenantId, id, version);

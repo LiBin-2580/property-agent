@@ -259,7 +259,7 @@ api-client 已在 M5-1 最终 Review 按契约 v1.0.6 重新生成。
 - [x] P007-M5-2：管理端工单管理（取消/驳回/预计完成时间/附件下载 + PAGE-WO-001/002；WorkOrderIntegrationTest 13/13，mvnw verify 206/206，复审完成，M5-3 待实施）。
 - [ ] P007-M5-3：维修闭环/L1/L3 已实现；L2 与 M5-4 Review 修复中。
 - [ ] P007-M5-4：Review 修复中；过期任务与审批生命周期尚未验证。
-- [ ] P007-M5-5：超时提醒与配置（workorder_timeout_scan + TEST-WO-006 + PAGE-WO-002 超时区）。
+- [x] 2026-08-28 P007-M5-5：完成 `workorder_timeout_scan` 登记/领取/租约/重试 Handler，覆盖接单/预计完成/验收三类超时，按稳定业务键创建 `WORK_ORDER_TIMEOUT` WorkItem 并防重复；使用 V18 默认/单工单配置与 RLS 边界。
 - [ ] P007-M5-6：维修 Agent（AGENT-002 Subgraph + agentAutoAssign/agentClassify/queryWorkOrderContext 接线 + TEST-AGENT-003 eval + TEST-CON-005）。
 - [ ] P007-M5-7：安全隔离与回归收口（SecurityIsolation 扩展 + 前端状态抽查 + 全量 verify + selectOne 清零）。
 - [ ] P007-M5-8：M5 人工验收与文档传播（证据文件、CURRENT/00-index/Delivery Plan/CHANGELOG 同步、P007 归档）。

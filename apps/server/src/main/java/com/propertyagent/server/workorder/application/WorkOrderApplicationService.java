@@ -22,6 +22,7 @@ import com.propertyagent.server.workorder.domain.WorkOrderAttachment;
 import com.propertyagent.server.workorder.domain.WorkOrderEvent;
 import com.propertyagent.server.workorder.dto.WorkOrderDtos;
 import com.propertyagent.server.workorder.repository.WorkOrderRepository;
+import com.propertyagent.server.workflow.api.TaskEnqueueService;
 import io.minio.BucketExistsArgs;
 import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
@@ -70,13 +71,14 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
     private final RepairerQueryService repairers;
     private final ObjectMapper objectMapper;
     private final WorkOrderApprovalCoordinationPort approvalCoordination;
+    private final TaskEnqueueService taskEnqueue;
 
     public WorkOrderApplicationService(WorkOrderRepository repository, UnitOwnerBindingQueryService bindings,
             CurrentActorService actors, ConversationUnitQueryService units, OwnerAccountQueryService owners,
             InternalAccountQueryService staff, MinioClient minio, ObjectStorageProperties storage, JdbcTemplate jdbc,
             org.springframework.context.ApplicationEventPublisher events, WorkItemService workItemService,
             RepairerQueryService repairers, ObjectMapper objectMapper,
-            WorkOrderApprovalCoordinationPort approvalCoordination) {
+            WorkOrderApprovalCoordinationPort approvalCoordination, TaskEnqueueService taskEnqueue) {
         this.repository = repository; this.bindings = bindings; this.actors = actors;
         this.units = units; this.owners = owners; this.staff = staff;
         this.minio = minio; this.storage = storage; this.jdbc = jdbc; this.events = events;
@@ -84,6 +86,7 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         this.repairers = repairers;
         this.objectMapper = objectMapper;
         this.approvalCoordination = approvalCoordination;
+        this.taskEnqueue = taskEnqueue;
     }
 
     @Transactional
@@ -97,6 +100,7 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         WorkOrder wo = build(ctx, request); repository.insertWorkOrder(wo);
         recordEvent(ctx, wo.getId(), "CREATED", null, wo.getStatus(), "STAFF", ctx.operatorId(), staffName());
         events.publishEvent(new WorkOrderCreatedEvent(ctx.tenantId(), ctx.communityId(), wo.getId(), wo.getNo()));
+        taskEnqueue.enqueueAt("workorder_timeout_scan", "{}", "workorder-timeout:" + ctx.tenantId() + ":" + ctx.communityId() + ":" + Instant.now().getEpochSecond() / 60, Instant.now());
         completeIdempotency(ctx.tenantId(), key, wo.getId());
         return new WorkOrderDtos.CreationResult(toStaffResponse(wo), false);
     }
@@ -112,6 +116,7 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         WorkOrder wo = build(ctx, request); repository.insertWorkOrder(wo);
         recordEvent(ctx, wo.getId(), "CREATED", null, wo.getStatus(), "OWNER", ctx.operatorId(), "业主");
         events.publishEvent(new WorkOrderCreatedEvent(ctx.tenantId(), ctx.communityId(), wo.getId(), wo.getNo()));
+        taskEnqueue.enqueueAt("workorder_timeout_scan", "{}", "workorder-timeout:" + ctx.tenantId() + ":" + ctx.communityId() + ":" + Instant.now().getEpochSecond() / 60, Instant.now());
         completeIdempotency(ctx.tenantId(), key, wo.getId());
         return new WorkOrderDtos.CreationResult(toOwnerResponse(wo), false);
     }
@@ -232,6 +237,20 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         if (repository.setExpectedCompletion(ctx.tenantId(), id, versionNumber(wo), request.expectedCompletionAt()) == 0) throw versionConflict();
         recordEvent(ctx, id, "EXPECTED_COMPLETION_UPDATED", wo.getStatus(), wo.getStatus(), "STAFF", ctx.operatorId(), staffName(), request.reason());
         return toStaffResponse(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
+    }
+
+    @Transactional(readOnly = true)
+    public WorkOrderDtos.TimeoutSettingsResponse getTimeoutSettings(UUID id) {
+        TenantContext c=context(); repository.activateContext(c.tenantId(),c.communityId());
+        var rows=jdbc.query("SELECT acceptance_timeout_minutes,inspection_timeout_hours,version FROM work_order_timeout_settings WHERE tenant_id=? AND community_id=? AND work_order_id=?",(rs,n)->new int[]{rs.getInt(1),rs.getInt(2),rs.getInt(3)},c.tenantId(),c.communityId(),id);
+        if(!rows.isEmpty()) return new WorkOrderDtos.TimeoutSettingsResponse(rows.get(0)[0],rows.get(0)[1],"OVERRIDE",String.valueOf(rows.get(0)[2]));
+        return new WorkOrderDtos.TimeoutSettingsResponse(30,24,"DEFAULT","0");
+    }
+    @Transactional
+    public WorkOrderDtos.TimeoutSettingsResponse updateTimeoutSettings(UUID id, String ifMatch, WorkOrderDtos.TimeoutSettingsRequest r) {
+        TenantContext c=context(); repository.activateContext(c.tenantId(),c.communityId());
+        jdbc.update("INSERT INTO work_order_timeout_settings(id,tenant_id,community_id,work_order_id,acceptance_timeout_minutes,inspection_timeout_hours,updated_by) VALUES(?,?,?,?,?,?,?) ON CONFLICT (tenant_id,community_id,work_order_id) WHERE work_order_id IS NOT NULL DO UPDATE SET acceptance_timeout_minutes=EXCLUDED.acceptance_timeout_minutes,inspection_timeout_hours=EXCLUDED.inspection_timeout_hours,updated_by=EXCLUDED.updated_by,updated_at=NOW(),version=work_order_timeout_settings.version+1",UUID.randomUUID(),c.tenantId(),c.communityId(),id,r.acceptanceTimeoutMinutes(),r.inspectionTimeoutHours(),c.operatorId());
+        return getTimeoutSettings(id);
     }
 
     @Transactional(readOnly = true)

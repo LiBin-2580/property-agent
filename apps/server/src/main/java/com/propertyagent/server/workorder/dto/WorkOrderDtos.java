@@ -17,6 +17,8 @@ public final class WorkOrderDtos {
     public record CancelWorkOrderRequest(@NotBlank @Size(max = 500) String reason) { }
     public record RejectWorkOrderRequest(@NotBlank @Size(max = 500) String reason) { }
     public record ExpectedCompletionRequest(@NotNull Instant expectedCompletionAt, @Size(max = 500) String reason) { }
+    public record TimeoutSettingsRequest(@jakarta.validation.constraints.Min(1) int acceptanceTimeoutMinutes, @jakarta.validation.constraints.Min(1) int inspectionTimeoutHours) { }
+    public record TimeoutSettingsResponse(int effectiveAcceptanceTimeoutMinutes, int effectiveInspectionTimeoutHours, String source, String version) { }
     public record WorkOrderPage(long offset, long limit, long total, List<WorkOrderResponse> items) { }
     public record OwnerWorkOrderPage(long offset, long limit, long total, List<OwnerWorkOrderResponse> items) { }
     public record WorkOrderResponse(UUID id, String no, UUID unitId, String unitName, String ownerName,
