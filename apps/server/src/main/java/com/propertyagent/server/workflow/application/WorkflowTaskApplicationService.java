@@ -41,6 +41,12 @@ public class WorkflowTaskApplicationService implements TaskEnqueueService, TaskQ
     @Override
     @Transactional
     public UUID enqueue(String type, String payloadJson, String businessKey) {
+        return enqueueAt(type, payloadJson, businessKey, Instant.now());
+    }
+
+    @Override
+    @Transactional
+    public UUID enqueueAt(String type, String payloadJson, String businessKey, Instant availableAt) {
         TenantContext ctx = TenantContext.current();
         if (ctx == null) {
             throw new BusinessException("UNAUTHENTICATED", HttpStatus.UNAUTHORIZED, "未登录或会话已过期");
@@ -55,7 +61,7 @@ public class WorkflowTaskApplicationService implements TaskEnqueueService, TaskQ
         task.setBusinessKey(businessKey);
         task.setStatus(WorkflowTask.STATUS_PENDING);
         task.setAttempts(0);
-        task.setAvailableAt(Instant.now());
+        task.setAvailableAt(availableAt);
         task.setMaxAttempts(10);
         task.setCorrelationId(businessKey);
         task.setCreatedBy(ctx.operatorId());

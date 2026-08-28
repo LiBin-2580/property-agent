@@ -1,0 +1,2 @@
+export function canApproveApproval(role:string,item:{requiresRole003?:boolean;status?:string}){return item.status==='PENDING'&&((item.requiresRole003&&role==='ROLE-003')||(!item.requiresRole003&&role==='ROLE-001'))}
+export function canWithdrawApproval(role:string,item:{requesterId?:string;status?:string},operatorId=globalThis.localStorage?.getItem('operatorId')||''){return role==='ROLE-002'&&item.status==='PENDING'&&item.requesterId===operatorId}

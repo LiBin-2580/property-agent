@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环已完成并通过验收；M4 Agent 运行时底座与客服 Agent 已完成（PR #31 合入 2026-08-23）；M6 账单与缴费已完成（PR #30 合入 2026-08-24）。M5 报修与审批（P007）Active v1.0.9，负责人曾旭辉，M5-0~M5-4 已实现，M5-3 L2 已关闭，M5-4 Review 修复完成并等待复审；M5-5~M5-8 待实施；M7 智能追缴在 M5 完成后接续。稳定产品与工程文档保持 Active，追踪矩阵相关行保持 Ready。
+M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环已完成并通过验收；M4 Agent 运行时底座与客服 Agent 已完成；M6 账单与缴费已完成。M5 报修与审批（P007）当前处于 Review 修复中：M5-3 L2/M5-4 尚未完成；M5-5 不开始。稳定产品与工程文档保持 Active，追踪矩阵相关行保持 Ready。
 
 ## 当前负责人
 
@@ -108,10 +108,10 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 
 ## 下一步
 
-1. **M5 实施中**：P007 Active v1.0.9，负责人曾旭辉，M5-0~M5-4 已实现，M5-3 L2 已关闭，M5-4 Review 修复完成并等待复审，M5-5~M5-8 待实施。
+1. **M5 实施中**：P007 Review 修复中；M5-3 L2/M5-4 未完成，M5-5 未开始。
 2. M6（P005）已完成，等待项目负责人复审。
 3. API Contract v1.0.6 已升级（M5-1 最终 follow-up），含新增端点和字段补全。
-4. 测试基线：Java `mvnw.cmd verify` 217/217、WorkOrderIntegrationTest 17/17、WorkItemServiceTest 3/3、WorkItemPostgreSQLIntegrationTest 4/4、前端 53 测试；M5-3 L2 已由真实 ApprovalRequest 接线，M5-4 Review 修复覆盖执行器边界、workflow 过期任务、审批幂等与 V19 约束，等待复审。
+4. M5-4 Review 测试证据待补齐；不得将过期任务或审批生命周期标记为已验证。
 
 ## 当前阻塞
 

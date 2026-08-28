@@ -32,8 +32,7 @@ public interface WorkflowTaskMapper extends BaseMapper<WorkflowTask> {
      */
     @Select("""
             SELECT * FROM workflow_task
-            WHERE status = 'PENDING'
-               OR (status = 'RETRY_WAIT' AND COALESCE(available_at, created_at) <= #{now})
+            WHERE ((status IN ('PENDING','RETRY_WAIT')) AND COALESCE(available_at, created_at) <= #{now})
                OR (status = 'RUNNING' AND lease_until IS NOT NULL AND lease_until <= #{now})
             ORDER BY created_at
             LIMIT #{limit}
@@ -50,8 +49,7 @@ public interface WorkflowTaskMapper extends BaseMapper<WorkflowTask> {
             UPDATE workflow_task
             SET status = 'RUNNING', lease_until = #{leaseEnd}, attempts = attempts + 1, updated_at = #{now}
             WHERE id = #{id}
-              AND (status = 'PENDING'
-                   OR (status = 'RETRY_WAIT' AND COALESCE(available_at, created_at) <= #{now})
+              AND (((status IN ('PENDING','RETRY_WAIT')) AND COALESCE(available_at, created_at) <= #{now})
                    OR (status = 'RUNNING' AND lease_until IS NOT NULL AND lease_until <= #{now}))
             """)
     int markRunning(@Param("id") UUID id,

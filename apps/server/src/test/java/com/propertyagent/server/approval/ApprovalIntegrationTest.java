@@ -1,0 +1,97 @@
+package com.propertyagent.server.approval;
+
+import com.propertyagent.server.approval.application.ApprovalRequestApplicationService;
+import com.propertyagent.server.approval.dto.ApprovalDtos;
+import com.propertyagent.server.shared.TenantContext;
+import com.propertyagent.server.workorder.api.WorkOrderApprovalCoordinationPort;
+import com.propertyagent.server.workorder.api.WorkOrderAssignmentPayload;
+import com.propertyagent.server.workflow.application.ApprovalExpireTaskHandler;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+
+@SpringBootTest
+@Testcontainers(disabledWithoutDocker = true)
+class ApprovalIntegrationTest {
+    private static final UUID TENANT = UUID.fromString("11111111-1111-1111-1111-111111111111");
+    private static final UUID COMMUNITY = UUID.fromString("22222222-2222-2222-2222-222222222222");
+
+    @Container
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:18.4")
+            .withDatabaseName("property_app").withUsername("postgres").withPassword("test");
+
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", () -> "application_role");
+        registry.add("spring.datasource.password", () -> "app_placeholder_2026");
+        registry.add("spring.flyway.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.flyway.user", POSTGRES::getUsername);
+        registry.add("spring.flyway.password", POSTGRES::getPassword);
+    }
+
+    @Autowired ApprovalRequestApplicationService approvals;
+    @Autowired WorkOrderApprovalCoordinationPort coordinator;
+    @Autowired ApprovalExpireTaskHandler expireHandler;
+    @Autowired JdbcTemplate jdbc;
+
+    @BeforeEach
+    void context() {
+        var authentication = new UsernamePasswordAuthenticationToken("approval-test", null,
+                List.of(new SimpleGrantedAuthority("ROLE-001")));
+        authentication.setDetails(new TenantContext(TENANT, COMMUNITY, UUID.randomUUID()));
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(authentication);
+        jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, false)", String.class, TENANT.toString());
+        jdbc.queryForObject("SELECT set_config('app.community_id', ?, false)", String.class, COMMUNITY.toString());
+    }
+
+    @Test
+    void createsImmutableSnapshotAndDelayedExpiryTask() {
+        UUID target = UUID.randomUUID();
+        UUID id = coordinator.createAssignmentApproval(TENANT, COMMUNITY, target, 7,
+                "WO-20260828-000001 | 1-101 | 漏水 | PENDING_ASSIGNMENT",
+                UUID.randomUUID(), "经理", "紧急派单",
+                new WorkOrderAssignmentPayload(null, null, "候选待选择"), null);
+        assertNotNull(id);
+        assertEquals("PENDING", approvals.get(id).status());
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM workflow_task WHERE business_key=? AND type='approval_expire' AND available_at>now()", Integer.class, "approval-expire:" + id));
+        assertEquals(7, Long.parseLong(approvals.get(id).targetVersion()));
+    }
+
+    @Test
+    void returnedRequestCanCreateOnlyMatchingPreviousRequest() {
+        UUID requester = ((TenantContext) org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication().getDetails()).operatorId();
+        UUID target = UUID.randomUUID();
+        UUID first = coordinator.createAssignmentApproval(TENANT, COMMUNITY, target, 1, "snapshot", requester, "经理", "首次", new WorkOrderAssignmentPayload(null, null, "首次"), null);
+        ApprovalDtos.ApprovalRequestResponse returned = approvals.returnRequest(first, "0", new ApprovalDtos.ApprovalDecisionRequest("补充材料", null));
+        assertEquals("RETURNED", returned.status());
+        UUID second = coordinator.createAssignmentApproval(TENANT, COMMUNITY, target, 1, "snapshot", requester, "经理", "补充后重提", new WorkOrderAssignmentPayload(null, null, "补充后"), first);
+        assertEquals(first, approvals.get(second).previousRequestId());
+    }
+
+    @Test
+    void delayedHandlerExpiresOnlyPendingApprovalAndIsIdempotent() {
+        UUID id = coordinator.createAssignmentApproval(TENANT, COMMUNITY, UUID.randomUUID(), 1, "snapshot", UUID.randomUUID(), "经理", "过期", new WorkOrderAssignmentPayload(null, null, "过期"), null);
+        jdbc.update("UPDATE approval_request SET created_at=now()-interval '2 minutes', expires_at=now()-interval '1 minute' WHERE id=?", id);
+        expireHandler.handle("{\"approvalRequestId\":\"" + id + "\"}");
+        expireHandler.handle("{\"approvalRequestId\":\"" + id + "\"}");
+        assertEquals("EXPIRED", approvals.get(id).status());
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM approval_request WHERE id=? AND status='EXPIRED'", Integer.class, id));
+    }
+}
