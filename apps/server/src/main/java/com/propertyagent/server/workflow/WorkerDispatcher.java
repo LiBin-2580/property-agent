@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 
 import java.time.Instant;
 import java.util.List;
@@ -25,6 +26,7 @@ import java.util.Map;
  * 失败标记 FAILED 并记录错误（最小集无退避，M5 建立定时/退避框架）。</p>
  */
 @Component
+@ConditionalOnProperty(name = "app.background-dispatchers.enabled", havingValue = "true", matchIfMissing = true)
 public class WorkerDispatcher {
 
     private static final Logger log = LoggerFactory.getLogger(WorkerDispatcher.class);

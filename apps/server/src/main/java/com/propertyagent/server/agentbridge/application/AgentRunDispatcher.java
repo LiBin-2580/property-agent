@@ -8,6 +8,7 @@ import com.propertyagent.server.shared.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
@@ -31,6 +32,7 @@ import java.util.UUID;
  * processing_state 回写与 failed_task 登记在上下文内执行（FORCE RLS 依赖 GUC）。</p>
  */
 @Component
+@ConditionalOnProperty(name = "app.background-dispatchers.enabled", havingValue = "true", matchIfMissing = true)
 public class AgentRunDispatcher {
 
     private static final Logger log = LoggerFactory.getLogger(AgentRunDispatcher.class);

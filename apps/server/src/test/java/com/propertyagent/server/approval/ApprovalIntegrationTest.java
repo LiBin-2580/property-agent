@@ -15,6 +15,9 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -28,6 +31,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 @SpringBootTest
 @Testcontainers(disabledWithoutDocker = true)
+@TestPropertySource(properties = "app.background-dispatchers.enabled=false")
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class ApprovalIntegrationTest {
     private static final UUID TENANT = UUID.fromString("11111111-1111-1111-1111-111111111111");
     private static final UUID COMMUNITY = UUID.fromString("22222222-2222-2222-2222-222222222222");
@@ -50,6 +55,10 @@ class ApprovalIntegrationTest {
     @Autowired WorkOrderApprovalCoordinationPort coordinator;
     @Autowired ApprovalExpireTaskHandler expireHandler;
     @Autowired JdbcTemplate jdbc;
+    private JdbcTemplate fixtureJdbc;
+
+    @org.junit.jupiter.api.BeforeAll
+    static void initFixture() { }
 
     @BeforeEach
     void context() {
@@ -57,8 +66,7 @@ class ApprovalIntegrationTest {
                 List.of(new SimpleGrantedAuthority("ROLE-001")));
         authentication.setDetails(new TenantContext(TENANT, COMMUNITY, UUID.randomUUID()));
         org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(authentication);
-        jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, false)", String.class, TENANT.toString());
-        jdbc.queryForObject("SELECT set_config('app.community_id', ?, false)", String.class, COMMUNITY.toString());
+        fixtureJdbc = new JdbcTemplate(new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
     }
 
     @Test
@@ -70,7 +78,7 @@ class ApprovalIntegrationTest {
                 new WorkOrderAssignmentPayload(null, null, "候选待选择"), null);
         assertNotNull(id);
         assertEquals("PENDING", approvals.get(id).status());
-        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM workflow_task WHERE business_key=? AND type='approval_expire' AND available_at>now()", Integer.class, "approval-expire:" + id));
+        assertEquals(1, fixtureJdbc.queryForObject("SELECT count(*) FROM workflow_task WHERE business_key=? AND type='approval_expire' AND available_at>now()", Integer.class, "approval-expire:" + id));
         assertEquals(7, Long.parseLong(approvals.get(id).targetVersion()));
     }
 
@@ -88,10 +96,13 @@ class ApprovalIntegrationTest {
     @Test
     void delayedHandlerExpiresOnlyPendingApprovalAndIsIdempotent() {
         UUID id = coordinator.createAssignmentApproval(TENANT, COMMUNITY, UUID.randomUUID(), 1, "snapshot", UUID.randomUUID(), "经理", "过期", new WorkOrderAssignmentPayload(null, null, "过期"), null);
-        jdbc.update("UPDATE approval_request SET created_at=now()-interval '2 minutes', expires_at=now()-interval '1 minute' WHERE id=?", id);
+        fixtureJdbc.update("UPDATE approval_request SET created_at=now()-interval '2 minutes', expires_at=now()-interval '1 minute' WHERE id=?", id);
         expireHandler.handle("{\"approvalRequestId\":\"" + id + "\"}");
         expireHandler.handle("{\"approvalRequestId\":\"" + id + "\"}");
         assertEquals("EXPIRED", approvals.get(id).status());
-        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM approval_request WHERE id=? AND status='EXPIRED'", Integer.class, id));
+        assertEquals(1, fixtureJdbc.queryForObject("SELECT count(*) FROM approval_request WHERE id=? AND status='EXPIRED'", Integer.class, id));
     }
+
+    @org.junit.jupiter.api.AfterEach
+    void clearSecurity() { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
 }
