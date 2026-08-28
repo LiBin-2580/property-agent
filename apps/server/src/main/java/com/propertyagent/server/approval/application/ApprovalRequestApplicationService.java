@@ -78,11 +78,13 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
     @Transactional(readOnly = true)
     public ApprovalDtos.ApprovalRequestPage list(String status, String scope, long offset, int limit) {
         TenantContext c = context(); activate(c.tenantId(), c.communityId());
-        UUID requester = has("ROLE-002") || "mine".equals(scope) ? c.operatorId() : null;
+        boolean mine = "mine".equals(scope);
+        UUID requester = has("ROLE-002") || mine ? c.operatorId() : null;
+        if ("pending".equals(scope)) status = "PENDING";
         Boolean finance = has("ROLE-001") ? Boolean.FALSE : (has("ROLE-003") ? Boolean.TRUE : null);
         List<ApprovalDtos.ApprovalRequestResponse> items = repository.list(c.tenantId(), status,
-                requester, finance, offset, limit);
-        return new ApprovalDtos.ApprovalRequestPage(offset, limit, repository.count(c.tenantId(), status, requester, finance), items);
+                requester, finance, mine, offset, limit);
+        return new ApprovalDtos.ApprovalRequestPage(offset, limit, repository.count(c.tenantId(), status, requester, finance, mine), items);
     }
 
     @Transactional(readOnly = true)
