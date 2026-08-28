@@ -9,7 +9,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.beans.factory.annotation.Value;
 
 import java.time.Instant;
 import java.util.List;
@@ -26,7 +26,6 @@ import java.util.Map;
  * 失败标记 FAILED 并记录错误（最小集无退避，M5 建立定时/退避框架）。</p>
  */
 @Component
-@ConditionalOnProperty(name = "app.background-dispatchers.enabled", havingValue = "true", matchIfMissing = true)
 public class WorkerDispatcher {
 
     private static final Logger log = LoggerFactory.getLogger(WorkerDispatcher.class);
@@ -39,16 +38,18 @@ public class WorkerDispatcher {
 
     private final WorkflowTaskRepository taskRepository;
     private final Map<String, TaskHandler> handlers;
+    private final boolean schedulingEnabled;
 
-    public WorkerDispatcher(WorkflowTaskRepository taskRepository, List<TaskHandler> handlerBeans) {
+    public WorkerDispatcher(WorkflowTaskRepository taskRepository, List<TaskHandler> handlerBeans,
+                            @Value("${app.background-dispatchers.scheduling-enabled:true}") boolean schedulingEnabled) {
         this.taskRepository = taskRepository;
+        this.schedulingEnabled = schedulingEnabled;
         // 按 TaskHandler.type() 建路由表（bean 名不可靠，P003-M2-3 发现 9）
         this.handlers = handlerBeans.stream()
                 .collect(java.util.stream.Collectors.toMap(TaskHandler::type, h -> h));
     }
 
     /** 固定频率轮询入口（Spring 调度，fixedDelay 2 秒；M2 最小集，无任务时轻量返回）。 */
-    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 2000)
     public void poll() {
         try {
             Instant now = Instant.now();
@@ -60,6 +61,9 @@ public class WorkerDispatcher {
             log.error("任务领取轮询失败", ex);
         }
     }
+
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 2000)
+    public void scheduledPoll() { if (schedulingEnabled) poll(); }
 
     private void execute(WorkflowTask task) {
         TaskHandler handler = handlers.get(task.getType());
