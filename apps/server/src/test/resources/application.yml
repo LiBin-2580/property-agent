@@ -4,5 +4,11 @@ app:
     community-id: 22222222-2222-2222-2222-222222222222
   background-dispatchers:
     scheduling-enabled: false
+  object-storage:
+    endpoint: http://127.0.0.1:9000
+    access-key: test
+    secret-key: test-secret
+    bucket: test
 service-auth:
   active-secret: test-service-auth-secret
+  previous-secret: ''

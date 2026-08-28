@@ -27,6 +27,8 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import com.propertyagent.server.shared.BusinessException;
 
 @SpringBootTest
 @Testcontainers(disabledWithoutDocker = true)
@@ -99,6 +101,45 @@ class ApprovalIntegrationTest {
         expireHandler.handle("{\"approvalRequestId\":\"" + id + "\"}");
         assertEquals("EXPIRED", approvals.get(id).status());
         assertEquals(1, fixtureJdbc.queryForObject("SELECT count(*) FROM approval_request WHERE id=? AND status='EXPIRED'", Integer.class, id));
+    }
+
+    @Test void pendingScopeForcesPendingStatus() {
+        UUID id = coordinator.createAssignmentApproval(TENANT, COMMUNITY, UUID.randomUUID(), 1, "pending", UUID.randomUUID(), "经理", "scope", new WorkOrderAssignmentPayload(null, null, "scope"), null);
+        assertEquals("PENDING", approvals.get(id).status());
+        assertEquals(1, approvals.list("PENDING", "pending", 0, 20).items().stream().filter(x -> x.id().equals(id)).count());
+    }
+
+    @Test void approvalCanBeRejectedAndCannotBeExecutedAgain() {
+        UUID id = coordinator.createAssignmentApproval(TENANT, COMMUNITY, UUID.randomUUID(), 1, "reject", UUID.randomUUID(), "经理", "reject", new WorkOrderAssignmentPayload(null, null, "reject"), null);
+        assertEquals("REJECTED", approvals.reject(id, "0", new ApprovalDtos.ApprovalDecisionRequest("不通过", null)).status());
+        assertThrows(BusinessException.class, () -> approvals.returnRequest(id, "1", new ApprovalDtos.ApprovalDecisionRequest("再次退回", null)));
+    }
+
+    @Test void approvalCanBeWithdrawnByRequester() {
+        UUID requester = ((TenantContext) org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication().getDetails()).operatorId();
+        UUID id = coordinator.createAssignmentApproval(TENANT, COMMUNITY, UUID.randomUUID(), 1, "withdraw", requester, "经理", "withdraw", new WorkOrderAssignmentPayload(null, null, "withdraw"), null);
+        assertEquals("WITHDRAWN", approvals.withdraw(id, "0").status());
+    }
+
+    @Test void returnedApprovalCanCreateLinkedRequest() {
+        UUID requester = ((TenantContext) org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication().getDetails()).operatorId();
+        UUID target = UUID.randomUUID();
+        UUID first = coordinator.createAssignmentApproval(TENANT, COMMUNITY, target, 1, "returned", requester, "经理", "returned", new WorkOrderAssignmentPayload(null, null, "returned"), null);
+        approvals.returnRequest(first, "0", new ApprovalDtos.ApprovalDecisionRequest("补充", null));
+        UUID second = coordinator.createAssignmentApproval(TENANT, COMMUNITY, target, 1, "returned", requester, "经理", "resubmit", new WorkOrderAssignmentPayload(null, null, "resubmit"), first);
+        assertEquals(first, approvals.get(second).previousRequestId());
+    }
+
+    @Test void expiredApprovalDecisionIsRejected() {
+        UUID id = coordinator.createAssignmentApproval(TENANT, COMMUNITY, UUID.randomUUID(), 1, "expired", UUID.randomUUID(), "经理", "expired", new WorkOrderAssignmentPayload(null, null, "expired"), null);
+        fixtureJdbc.update("UPDATE approval_request SET created_at=now()-interval '2 minutes', expires_at=now()-interval '1 minute' WHERE id=?", id);
+        assertThrows(BusinessException.class, () -> approvals.reject(id, "0", new ApprovalDtos.ApprovalDecisionRequest("过期", null)));
+        assertEquals("EXPIRED", approvals.get(id).status());
+    }
+
+    @Test void mineScopeIncludesRequestsAwaitingMyApproval() {
+        UUID id = coordinator.createAssignmentApproval(TENANT, COMMUNITY, UUID.randomUUID(), 1, "mine", UUID.randomUUID(), "其他发起人", "mine", new WorkOrderAssignmentPayload(null, null, "mine"), null);
+        assertEquals(1, approvals.list(null, "mine", 0, 50).items().stream().filter(x -> x.id().equals(id)).count());
     }
 
     @org.junit.jupiter.api.AfterEach
