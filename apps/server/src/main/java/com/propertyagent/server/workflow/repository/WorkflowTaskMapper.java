@@ -33,7 +33,8 @@ public interface WorkflowTaskMapper extends BaseMapper<WorkflowTask> {
     @Select("""
             SELECT * FROM workflow_task
             WHERE status = 'PENDING'
-               OR (status = 'RUNNING' AND lease_until < #{now})
+               OR (status = 'RETRY_WAIT' AND COALESCE(available_at, created_at) <= #{now})
+               OR (status = 'RUNNING' AND lease_until IS NOT NULL AND lease_until <= #{now})
             ORDER BY created_at
             LIMIT #{limit}
             FOR UPDATE SKIP LOCKED
@@ -47,11 +48,25 @@ public interface WorkflowTaskMapper extends BaseMapper<WorkflowTask> {
      */
     @Update("""
             UPDATE workflow_task
-            SET status = 'RUNNING', lease_until = #{leaseEnd}, updated_at = #{now}
+            SET status = 'RUNNING', lease_until = #{leaseEnd}, attempts = attempts + 1, updated_at = #{now}
             WHERE id = #{id}
-              AND (status = 'PENDING' OR (status = 'RUNNING' AND lease_until < #{now}))
+              AND (status = 'PENDING'
+                   OR (status = 'RETRY_WAIT' AND COALESCE(available_at, created_at) <= #{now})
+                   OR (status = 'RUNNING' AND lease_until IS NOT NULL AND lease_until <= #{now}))
             """)
     int markRunning(@Param("id") UUID id,
                     @Param("now") Instant now,
                     @Param("leaseEnd") Instant leaseEnd);
+
+    @Update("""
+            UPDATE workflow_task
+            SET status = CASE WHEN attempts >= max_attempts THEN 'FAILED' ELSE 'RETRY_WAIT' END,
+                available_at = CASE WHEN attempts >= max_attempts THEN available_at
+                    ELSE CAST(#{now} AS timestamptz) + (LEAST(300, CAST(power(2, attempts) AS int)) * INTERVAL '1 second') END,
+                last_error = #{error}, lease_until = NULL, updated_at = #{now},
+                completed_at = CASE WHEN attempts >= max_attempts THEN CAST(#{now} AS timestamptz) ELSE NULL END
+            WHERE id = #{id} AND status = 'RUNNING'
+            """)
+    int markRetryOrFailed(@Param("id") UUID id, @Param("error") String error,
+                          @Param("now") Instant now);
 }

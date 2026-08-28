@@ -1230,6 +1230,10 @@ export type ApprovalRequestPage = PageInfo & {
 
 export type ApprovalDecisionRequest = {
     comment: string;
+    /**
+     * WORK_ORDER_ASSIGNMENT 批准时经理选择的维修人员
+     */
+    repairerId?: string | null;
 };
 
 export type AgentControlScope = 'AGENT' | 'OWNER' | 'CONVERSATION' | 'COLLECTION';

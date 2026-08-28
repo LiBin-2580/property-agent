@@ -29,10 +29,20 @@ CREATE TABLE approval_request (
     CONSTRAINT ck_approval_action CHECK (action_type IN ('WORK_ORDER_ASSIGNMENT','WORK_ORDER_PRIORITY_CHANGE','COLLECTION_RESUME','COLLECTION_LETTER_SEND')),
     CONSTRAINT ck_approval_status CHECK (status IN ('PENDING','APPROVED','REJECTED','RETURNED','WITHDRAWN','EXPIRED','INVALIDATED')),
     CONSTRAINT ck_approval_risk CHECK (risk_level IN ('L1','L2','L3')),
+    CONSTRAINT ck_approval_expiry CHECK (expires_at > created_at),
+    CONSTRAINT ck_approval_previous_not_self CHECK (previous_request_id IS NULL OR previous_request_id <> id),
+    CONSTRAINT ck_approval_role003 CHECK (
+        requires_role003 = (action_type IN ('COLLECTION_RESUME','COLLECTION_LETTER_SEND'))
+    ),
     CONSTRAINT fk_approval_previous FOREIGN KEY (tenant_id, community_id, previous_request_id) REFERENCES approval_request(tenant_id, community_id, id)
 );
 CREATE UNIQUE INDEX uk_approval_tenant_id ON approval_request(tenant_id, id);
 CREATE INDEX idx_approval_tenant_status ON approval_request(tenant_id, status);
+CREATE INDEX idx_approval_pending_expiry ON approval_request(tenant_id, community_id, expires_at)
+    WHERE status = 'PENDING';
+CREATE UNIQUE INDEX uk_approval_pending_occurrence
+    ON approval_request(tenant_id, community_id, action_type, target_id, target_version)
+    WHERE status = 'PENDING';
 CREATE INDEX idx_approval_target ON approval_request(tenant_id, target_type, target_id);
 CREATE INDEX idx_approval_requester ON approval_request(tenant_id, requester_id);
 ALTER TABLE approval_request ENABLE ROW LEVEL SECURITY;

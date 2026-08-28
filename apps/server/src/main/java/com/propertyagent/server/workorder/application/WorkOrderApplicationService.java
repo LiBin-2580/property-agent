@@ -7,7 +7,10 @@ import com.propertyagent.server.identity.api.OwnerAccountQueryService;
 import com.propertyagent.server.identity.api.OwnerAccountBrief;
 import com.propertyagent.server.identity.api.RepairerQueryService;
 import com.propertyagent.server.operations.api.WorkItemService;
-import com.propertyagent.server.approval.api.ApprovalRequestService;
+import com.propertyagent.server.approval.api.ApprovalActionContext;
+import com.propertyagent.server.approval.api.WorkOrderAssignmentPayload;
+import com.propertyagent.server.workorder.api.WorkOrderApprovalCoordinationPort;
+import com.propertyagent.server.workorder.api.WorkOrderApprovalExecutionService;
 import com.propertyagent.server.property.api.UnitOwnerBindingQueryService;
 import com.propertyagent.server.property.api.ConversationUnitQueryService;
 import com.propertyagent.server.shared.BusinessException;
@@ -28,6 +31,7 @@ import io.minio.RemoveObjectArgs;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -48,7 +52,7 @@ import java.util.UUID;
 
 /** M5-1 work-order creation, query and atomic image upload service. */
 @Service
-public class WorkOrderApplicationService {
+public class WorkOrderApplicationService implements WorkOrderApprovalExecutionService {
     private static final Set<String> MIME = Set.of("image/jpeg", "image/png", "image/webp");
     private static final long MAX_BYTES = 10L * 1024 * 1024;
     private static final int MAX_FILES = 9;
@@ -66,19 +70,21 @@ public class WorkOrderApplicationService {
     private final WorkItemService workItemService;
     private final RepairerQueryService repairers;
     private final ObjectMapper objectMapper;
-    private final ApprovalRequestService approvalRequests;
+    private final WorkOrderApprovalCoordinationPort approvalCoordination;
 
     public WorkOrderApplicationService(WorkOrderRepository repository, UnitOwnerBindingQueryService bindings,
             CurrentActorService actors, ConversationUnitQueryService units, OwnerAccountQueryService owners,
             InternalAccountQueryService staff, MinioClient minio, ObjectStorageProperties storage, JdbcTemplate jdbc,
-            org.springframework.context.ApplicationEventPublisher events, WorkItemService workItemService, RepairerQueryService repairers, ObjectMapper objectMapper, ApprovalRequestService approvalRequests) {
+            org.springframework.context.ApplicationEventPublisher events, WorkItemService workItemService,
+            RepairerQueryService repairers, ObjectMapper objectMapper,
+            @Lazy WorkOrderApprovalCoordinationPort approvalCoordination) {
         this.repository = repository; this.bindings = bindings; this.actors = actors;
         this.units = units; this.owners = owners; this.staff = staff;
         this.minio = minio; this.storage = storage; this.jdbc = jdbc; this.events = events;
         this.workItemService = workItemService;
         this.repairers = repairers;
         this.objectMapper = objectMapper;
-        this.approvalRequests = approvalRequests;
+        this.approvalCoordination = approvalCoordination;
     }
 
     @Transactional
@@ -202,6 +208,7 @@ public class WorkOrderApplicationService {
         }
         if (repository.cancelWorkOrder(ctx.tenantId(), id, versionNumber(wo), request.reason()) == 0) throw versionConflict();
         recordEvent(ctx, id, "CANCELLED", wo.getStatus(), WorkOrder.STATUS_CANCELLED, "STAFF", ctx.operatorId(), staffName(), request.reason());
+        approvalCoordination.invalidatePending(ctx.tenantId(), ctx.communityId(), id, "工单已取消");
         return toStaffResponse(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
     }
 
@@ -211,6 +218,7 @@ public class WorkOrderApplicationService {
         if (!Set.of(WorkOrder.STATUS_PENDING_INFO, WorkOrder.STATUS_PENDING_ASSIGNMENT).contains(wo.getStatus())) throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "当前状态不允许驳回");
         if (repository.rejectWorkOrder(ctx.tenantId(), id, versionNumber(wo), request.reason()) == 0) throw versionConflict();
         recordEvent(ctx, id, "REJECTED", wo.getStatus(), WorkOrder.STATUS_REJECTED, "STAFF", ctx.operatorId(), staffName(), request.reason());
+        approvalCoordination.invalidatePending(ctx.tenantId(), ctx.communityId(), id, "工单已驳回");
         return toStaffResponse(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
     }
 
@@ -309,6 +317,7 @@ public class WorkOrderApplicationService {
         if (!WorkOrder.STATUS_PENDING_INSPECTION.equals(wo.getStatus())) throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "当前状态不允许验收");
         if (repository.updateInspection(ctx.tenantId(), id, wo.getStatus(), target, versionNumber(wo), request.passed() && !Boolean.TRUE.equals(wo.getOwnerFeedbackSatisfied())) == 0) throw versionConflict();
         recordEvent(ctx, id, request.passed() ? "INSPECTION_PASSED" : "INSPECTION_FAILED", wo.getStatus(), target, "STAFF", ctx.operatorId(), staffName(), request.comment());
+        if (request.passed()) approvalCoordination.invalidatePending(ctx.tenantId(), ctx.communityId(), id, "工单已验收关闭");
         return toStaffResponse(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
     }
 
@@ -335,6 +344,7 @@ public class WorkOrderApplicationService {
         if (!wo.isReopenRequested()) throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "没有待确认的重开申请");
         if (repository.confirmReopen(ctx.tenantId(), id, wo.getStatus(), request.approved(), versionNumber(wo)) == 0) throw versionConflict();
         recordEvent(ctx, id, request.approved() ? "REOPEN_CONFIRMED" : "REOPEN_REJECTED", wo.getStatus(), request.approved() ? WorkOrder.STATUS_IN_PROGRESS : wo.getStatus(), "STAFF", ctx.operatorId(), staffName(), request.comment());
+        if (request.approved()) approvalCoordination.invalidatePending(ctx.tenantId(), ctx.communityId(), id, "工单已确认重开");
         return toStaffResponse(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
     }
 
@@ -361,8 +371,13 @@ public class WorkOrderApplicationService {
             return new WorkOrderDtos.AssignmentCommandResult(new WorkOrderDtos.AssignmentDeferredResponse("WORK_ITEM_CREATED", null, workItemId, "L3 高风险，已转人工"), false);
         }
         if (!WorkOrder.RISK_NORMAL.equals(wo.getRiskLevel())) {
-            var created = approvalRequests.createWorkOrderAssignment(ctx.tenantId(), ctx.communityId(), id, versionNumber(wo), ctx.operatorId(), staffName(), request.reason(), request.repairerId(), request.expectedCompletionAt(), request.previousRequestId());
-            var payload = new WorkOrderDtos.AssignmentDeferredResponse("PENDING_APPROVAL", created.id(), null, "需经理审批");
+            UUID candidate = request.repairerId() != null ? request.repairerId() : wo.getRecommendedRepairerId();
+            String summary = wo.getNo() + " | " + unitName(wo.getUnitId()) + " | " + wo.getDescription() + " | " + wo.getStatus();
+            UUID approvalId = approvalCoordination.createAssignmentApproval(ctx.tenantId(), ctx.communityId(), id,
+                    versionNumber(wo), summary, ctx.operatorId(), staffName(), request.reason(),
+                    new WorkOrderAssignmentPayload(candidate, request.expectedCompletionAt(), wo.getRecommendationReason() == null ? request.reason() : wo.getRecommendationReason()),
+                    request.previousRequestId());
+            var payload = new WorkOrderDtos.AssignmentDeferredResponse("PENDING_APPROVAL", approvalId, null, "需经理审批");
             completeIdempotencySnapshot(ctx.tenantId(), idempotencyKey, payload);
             return new WorkOrderDtos.AssignmentCommandResult(payload, false);
         }
@@ -371,9 +386,57 @@ public class WorkOrderApplicationService {
         if (repository.assignRepairer(ctx.tenantId(), id, repairer, versionNumber(wo), request.expectedCompletionAt()) == 0) throw versionConflict();
         WorkOrderAssignment a = new WorkOrderAssignment(); a.setId(UUID.randomUUID()); a.setTenantId(ctx.tenantId()); a.setCommunityId(ctx.communityId()); a.setWorkOrderId(id); a.setRepairerId(repairer); a.setAssignedByType(hasAuthority("ROLE-001") || hasAuthority("ROLE-002") ? "STAFF" : "SYSTEM"); a.setAssignedBy(ctx.operatorId()); a.setReason(request.reason()); a.setAssignedAt(Instant.now()); a.setStatus(WorkOrderAssignment.STATUS_ASSIGNED); repository.insertAssignment(a);
         recordEvent(ctx, id, "ASSIGNED", wo.getStatus(), WorkOrder.STATUS_PENDING_ACCEPTANCE, "STAFF", ctx.operatorId(), staffName(), request.reason());
+        approvalCoordination.invalidatePending(ctx.tenantId(), ctx.communityId(), id, "工单已完成派单");
         WorkOrderDtos.WorkOrderResponse payload = toStaffResponse(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
         completeIdempotencySnapshot(ctx.tenantId(), idempotencyKey, payload);
         return new WorkOrderDtos.AssignmentCommandResult(payload, false);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public void validateApprovedAssignment(ApprovalActionContext context) {
+        repository.activateContext(context.tenantId(), context.communityId());
+        WorkOrder wo = repository.findWorkOrder(context.tenantId(), context.targetId())
+                .orElseThrow(this::notFound);
+        if (!WorkOrder.STATUS_PENDING_ASSIGNMENT.equals(wo.getStatus())
+                || versionNumber(wo) != context.targetVersion()) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
+                    "工单状态或版本已变化");
+        }
+        UUID repairerId = context.workOrderAssignmentPayload().repairerId();
+        if (repairerId == null) {
+            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
+                    "请选择维修人员");
+        }
+        if (!repairers.isActiveRepairer(context.tenantId(), context.communityId(), repairerId)) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "维修人员不可用");
+        }
+    }
+
+    @Override
+    @Transactional
+    public void executeApprovedAssignment(ApprovalActionContext context) {
+        validateApprovedAssignment(context);
+        UUID repairerId = context.workOrderAssignmentPayload().repairerId();
+        if (repository.assignRepairer(context.tenantId(), context.targetId(), repairerId,
+                context.targetVersion(), context.workOrderAssignmentPayload().expectedCompletionAt()) != 1) {
+            throw versionConflict();
+        }
+        WorkOrderAssignment assignment = new WorkOrderAssignment();
+        assignment.setId(UUID.randomUUID()); assignment.setTenantId(context.tenantId());
+        assignment.setCommunityId(context.communityId()); assignment.setWorkOrderId(context.targetId());
+        assignment.setRepairerId(repairerId); assignment.setAssignedByType(WorkOrderAssignment.ASSIGNED_BY_STAFF);
+        assignment.setAssignedBy(context.actorId()); assignment.setReason(context.workOrderAssignmentPayload().recommendationReason());
+        assignment.setAssignedAt(Instant.now()); assignment.setStatus(WorkOrderAssignment.STATUS_ASSIGNED);
+        repository.insertAssignment(assignment);
+        WorkOrderEvent event = new WorkOrderEvent(); event.setId(UUID.randomUUID());
+        event.setTenantId(context.tenantId()); event.setCommunityId(context.communityId());
+        event.setWorkOrderId(context.targetId()); event.setAction("ASSIGNED");
+        event.setFromState(WorkOrder.STATUS_PENDING_ASSIGNMENT); event.setToState(WorkOrder.STATUS_PENDING_ACCEPTANCE);
+        event.setActorType("STAFF"); event.setActorId(context.actorId()); event.setActorName(context.actorName());
+        event.setComment(context.workOrderAssignmentPayload().recommendationReason());
+        event.setApprovalRequestId(context.approvalRequestId()); event.setOccurredAt(Instant.now());
+        repository.insertEvent(event);
     }
 
     private WorkOrderDtos.RepairWorkOrderResponse repairTransition(UUID id, String ifMatch, String from, String to, String action, String comment) {

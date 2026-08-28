@@ -2,7 +2,7 @@
 title: M5 报修工单闭环与 L2 审批落地计划
 plan_id: P007
 status: Active
-version: 1.0.8
+version: 1.0.9
 owner: 曾旭辉
 reviewers:
   - 李彬
@@ -53,7 +53,7 @@ governing_document: docs/09-delivery-plan.md（M5 里程碑）
 - 文件与对象存储：MinIO SDK 与 ObjectStorageConfig 已接入（M2-3）；报修附件上传端点与 downloadFile（files tag）M5 首次落地。
 - 契约现状：docs/06-api-contract.yaml 升级至 v1.0.6（M5-1 最终 Review）；新增 query-work-order-context、classify-work-order、confirmWorkOrderReopen、维修附件上传端点；响应 Schema 补 attachments/assignmentHistory/timeline/reopenRequested/closedWithoutOwnerConfirmation；补 If-Match/Idempotency-Key；packages/api-client 已重新生成。
 - 前端：apps/web 三端分区就绪——repair 分区仅 RepairHome.vue 占位与 RepairLayout.vue 骨架；owner 分区已有登录/首页/消息页；admin 分区已有账号/台账/导入/知识库/客服/Agent 控制页面；AdminLayout 菜单已按角色过滤。
-- 测试基线：Java `mvnw.cmd verify` 216/216、WorkOrderIntegrationTest 16/16、WorkItemServiceTest 3/3、WorkItemPostgreSQLIntegrationTest 4/4、前端 53 测试；M5-3a completion event occurrence key、L3 原子防重与派单快照已验证，L2 待 M5-4 ApprovalRequest 接线；Python 37 测试 + eval 39 用例 mock 全绿。
+- 测试基线：Java `mvnw.cmd verify` 217/217、WorkOrderIntegrationTest 17/17、WorkItemServiceTest 3/3、WorkItemPostgreSQLIntegrationTest 4/4、前端 53 测试；M5-3 L2 已由真实 ApprovalRequest/WORK_ORDER_ASSIGNMENT executor 接线，M5-4 Review 修复完成，等待复审；Python 37 测试 + eval 39 用例 mock 全绿。
 - P003/P004 已登记的同族纪律：RLS 上下文（无事务不注入 GUC）、selectOne 绕过 RLS、乐观锁插件已注册、幂等三态复用共享表、跨模块同名 bean 冲突、JdbcTemplate Instant 绑定、MyBatis 一级缓存双实体并发测试。
 
 ## 3. 工作范围和明确不包含内容
@@ -258,7 +258,7 @@ api-client 已在 M5-1 最终 Review 按契约 v1.0.6 重新生成。
 - [x] P007-M5-1：workorder 模块与报修创建链路（最终 Review 修复完成；WorkOrderIntegrationTest 11/11，MigrationTest 10/10，mvnw verify 204/204）。
 - [x] P007-M5-2：管理端工单管理（取消/驳回/预计完成时间/附件下载 + PAGE-WO-001/002；WorkOrderIntegrationTest 13/13，mvnw verify 206/206，复审完成，M5-3 待实施）。
 - [x] P007-M5-3：维修闭环、L1/L2/L3 派单与 PAGE-WO-003 已实现；L2 已由 M5-4 ApprovalRequest 接线关闭。
-- [x] P007-M5-4：approval 模块与 L2 审批生命周期（Migration V19 + STATE-APR-001 + 过期扫描 + WORK_ORDER_ASSIGNMENT 执行器 + PAGE-AGT-001；等待复审）。
+- [ ] P007-M5-4（Review 修复完成）：approval 模块与 L2 审批生命周期（Migration V19 + STATE-APR-001 + workflow 过期扫描 + WORK_ORDER_ASSIGNMENT 执行器 + PAGE-AGT-001；等待复审）。
 - [ ] P007-M5-5：超时提醒与配置（workorder_timeout_scan + TEST-WO-006 + PAGE-WO-002 超时区）。
 - [ ] P007-M5-6：维修 Agent（AGENT-002 Subgraph + agentAutoAssign/agentClassify/queryWorkOrderContext 接线 + TEST-AGENT-003 eval + TEST-CON-005）。
 - [ ] P007-M5-7：安全隔离与回归收口（SecurityIsolation 扩展 + 前端状态抽查 + 全量 verify + selectOne 清零）。
@@ -306,4 +306,4 @@ api-client 已在 M5-1 最终 Review 按契约 v1.0.6 重新生成。
 - 2026-08-27：M5-2 复审收口：管理端取消/驳回/预计完成时间、If-Match 状态与版本门禁、`/files/{fileId}` MinIO 流式下载及完整对象级授权矩阵、PAGE-WO-001/002 完成；WorkOrderIntegrationTest 13/13，Java verify 206/206，前端 50/50。M5-2 复审完成，M5-3 待实施。
 - 2026-08-27：M5-3 初步实现：维修端列表/详情、接单/拒单/过程记录/完工，L1/L3 派单、物业验收、业主反馈与确认重开，PAGE-WO-003 接线完成；L2 不返回空 ID 假成功，待 M5-4 ApprovalRequest 接线后关闭。M5-4 未开始。
 - 2026-08-27：M5-3a Review 修复：新增 identity.api 维修人员资格查询，L3 使用真实 WorkItem 原子防重，派单保存完整响应快照并支持重放，接单/拒单同步 assignment 历史，反馈检查任务按最新 COMPLETED eventId 生成 occurrence key 防重，补充真实 PostgreSQL 原子测试与前端冲突恢复测试；L2 继续待 M5-4 ApprovalRequest 接线。验证：WorkOrderIntegrationTest 16/16、WorkItemServiceTest 3/3、WorkItemPostgreSQLIntegrationTest 4/4、Java verify 216/216、前端 53/53、Modulith/OpenAPI/client/typecheck/lint/build/diff check 通过。
-- 2026-08-27：M5-4 实现并关闭 M5-3 L2 缺口：V19 `approval_request`、审批生命周期、过期扫描、WORK_ORDER_ASSIGNMENT 执行器、真实 L2 派单与 PAGE-AGT-001 完成；M5-3/M5-4 等待复审。验证：WorkOrderIntegrationTest 17/17、WorkItemServiceTest 3/3、WorkItemPostgreSQLIntegrationTest 4/4、Java verify 217/217、前端 53/53、MigrationTest/Modulith/OpenAPI/client/typecheck/lint/build/diff check 通过。
+- 2026-08-27：M5-4 Review 修复完成并关闭 M5-3 L2 缺口：V19 `approval_request`、审批生命周期、workflow_task/ApprovalExpireTaskHandler、WORK_ORDER_ASSIGNMENT executor、真实 L2 派单与 PAGE-AGT-001 完成；M5-4 等待复审，M5-5 未开始。验证：WorkOrderIntegrationTest 17/17、WorkItemServiceTest 3/3、WorkItemPostgreSQLIntegrationTest 4/4、Java verify 217/217、前端 53/53、MigrationTest/Modulith/OpenAPI/client/typecheck/lint/build/diff check 通过。

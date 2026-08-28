@@ -1,63 +1,217 @@
 package com.propertyagent.server.approval.application;
 
-import com.propertyagent.server.approval.api.ApprovalRequestService;
+import com.propertyagent.server.approval.api.*;
 import com.propertyagent.server.approval.dto.ApprovalDtos;
 import com.propertyagent.server.approval.repository.ApprovalRequestRepository;
 import com.propertyagent.server.identity.api.CurrentActorService;
-import com.propertyagent.server.identity.api.RepairerQueryService;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Instant;
-import java.util.List;
-import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.*;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 public class ApprovalRequestApplicationService implements ApprovalRequestService {
     private final ApprovalRequestRepository repository;
     private final CurrentActorService actors;
-    private final RepairerQueryService repairers;
     private final JdbcTemplate jdbc;
-    public ApprovalRequestApplicationService(ApprovalRequestRepository repository, CurrentActorService actors, RepairerQueryService repairers, JdbcTemplate jdbc) { this.repository=repository; this.actors=actors; this.repairers=repairers; this.jdbc=jdbc; }
+    private final ObjectMapper objectMapper;
+    private final ObjectProvider<ApprovalActionExecutor> executorProvider;
+    private final ApprovalStateService stateService;
+
+    public ApprovalRequestApplicationService(ApprovalRequestRepository repository,
+            CurrentActorService actors, JdbcTemplate jdbc, ObjectMapper objectMapper,
+            ObjectProvider<ApprovalActionExecutor> executorProvider, ApprovalStateService stateService) {
+        this.repository = repository; this.actors = actors; this.jdbc = jdbc;
+        this.objectMapper = objectMapper; this.stateService = stateService;
+        this.executorProvider = executorProvider;
+    }
 
     @Override @Transactional
-    public Created createWorkOrderAssignment(UUID tenantId, UUID communityId, UUID targetId, long targetVersion, UUID requesterId, String requesterName, String reason, UUID repairerId, Instant expectedCompletionAt, UUID previousRequestId) {
-        return new Created(repository.insert(tenantId, communityId, requesterId, requesterName, targetId, targetVersion, reason, repairerId, expectedCompletionAt, previousRequestId));
+    public Created createWorkOrderAssignment(UUID tenantId, UUID communityId, UUID targetId,
+            long targetVersion, String targetSummary, UUID requesterId, String requesterName,
+            String reason, WorkOrderAssignmentPayload payload, UUID previousRequestId) {
+        activate(tenantId, communityId);
+        validatePrevious(tenantId, targetId, requesterId, previousRequestId);
+        try {
+            UUID id = repository.insert(tenantId, communityId, requesterId, requesterName,
+                    targetId, targetVersion, targetSummary, reason,
+                    "批准后指派维修人员并进入 PENDING_ACCEPTANCE",
+                    objectMapper.writeValueAsString(payload), previousRequestId);
+            return new Created(id);
+        } catch (org.springframework.dao.DuplicateKeyException ex) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
+                    "同一工单版本已有待审批请求");
+        } catch (Exception ex) { throw new IllegalStateException("无法保存审批载荷", ex); }
     }
 
-    @Transactional(readOnly=true)
+    @Override @Transactional
+    public void invalidatePendingWorkOrderApprovals(UUID tenantId, UUID communityId,
+            UUID workOrderId, String reason) {
+        activate(tenantId, communityId);
+        repository.invalidatePending(tenantId, communityId, workOrderId, reason);
+    }
+
+    @Override @Transactional
+    public int expireCurrentTenant(Instant now) {
+        TenantContext c = context(); activate(c.tenantId(), c.communityId());
+        return repository.expire(c.tenantId(), now);
+    }
+
+    @Transactional(readOnly = true)
     public ApprovalDtos.ApprovalRequestPage list(String status, String scope, long offset, int limit) {
-        TenantContext c=context(); activate(c); UUID requester = "mine".equals(scope) || has("ROLE-002") ? c.operatorId() : null;
-        List<ApprovalDtos.ApprovalRequestResponse> items=repository.list(c.tenantId(), status, requester, offset, limit);
-        return new ApprovalDtos.ApprovalRequestPage(offset,limit,repository.count(c.tenantId(),status,requester),items);
+        TenantContext c = context(); activate(c.tenantId(), c.communityId());
+        UUID requester = has("ROLE-002") || "mine".equals(scope) ? c.operatorId() : null;
+        List<ApprovalDtos.ApprovalRequestResponse> items = repository.list(c.tenantId(), status,
+                requester, offset, limit).stream().filter(this::canRead).toList();
+        return new ApprovalDtos.ApprovalRequestPage(offset, limit, items.size(), items);
     }
-    @Transactional(readOnly=true) public ApprovalDtos.ApprovalRequestResponse get(UUID id) { TenantContext c=context(); activate(c); return repository.find(c.tenantId(),id).orElseThrow(this::notFound); }
-    @Transactional public ApprovalDtos.ApprovalRequestResponse approve(UUID id,String ifMatch,ApprovalDtos.ApprovalDecisionRequest req) { return decide(id,ifMatch,req,"APPROVED"); }
-    @Transactional public ApprovalDtos.ApprovalRequestResponse reject(UUID id,String ifMatch,ApprovalDtos.ApprovalDecisionRequest req) { return decide(id,ifMatch,req,"REJECTED"); }
-    @Transactional public ApprovalDtos.ApprovalRequestResponse returnRequest(UUID id,String ifMatch,ApprovalDtos.ApprovalDecisionRequest req) { return decide(id,ifMatch,req,"RETURNED"); }
-    @Transactional public ApprovalDtos.ApprovalRequestResponse withdraw(UUID id,String ifMatch) { TenantContext c=context(); activate(c); var a=repository.find(c.tenantId(),id).orElseThrow(this::notFound); if(!c.operatorId().equals(a.requesterId())) throw new BusinessException("FORBIDDEN",HttpStatus.FORBIDDEN,"仅发起人可撤回"); update(c,id,ifMatch,"WITHDRAWN",null); return get(id); }
-    @Transactional @Scheduled(fixedDelay=60000) public void expirePending() { jdbc.update("UPDATE approval_request SET status='EXPIRED',updated_at=NOW(),version=version+1 WHERE status='PENDING' AND expires_at<NOW()"); }
 
-    private ApprovalDtos.ApprovalRequestResponse decide(UUID id,String ifMatch,ApprovalDtos.ApprovalDecisionRequest req,String target) { TenantContext c=context(); activate(c); var a=repository.find(c.tenantId(),id).orElseThrow(this::notFound); if("APPROVED".equals(target) && !has("ROLE-001")) throw new BusinessException("FORBIDDEN",HttpStatus.FORBIDDEN,"仅经理可批准工单派单"); if(!"PENDING".equals(a.status())) throw new BusinessException("STATE_CONFLICT",HttpStatus.CONFLICT,"审批不在待处理状态"); if(Instant.now().isAfter(a.expiresAt())) throw new BusinessException("STATE_CONFLICT",HttpStatus.CONFLICT,"审批已过期"); if("APPROVED".equals(target) && "WORK_ORDER_ASSIGNMENT".equals(a.actionType())) executeAssignment(c,a); update(c,id,ifMatch,target,req.comment()); return get(id); }
-    private void executeAssignment(TenantContext c, ApprovalDtos.ApprovalRequestResponse a) {
-        String payload = jdbc.queryForObject("SELECT payload::text FROM approval_request WHERE tenant_id=? AND id=?", String.class, c.tenantId(), a.id());
-        Matcher matcher = Pattern.compile("repairerId\\\"\\s*:\\s*\\\"([0-9a-fA-F-]{36})").matcher(payload == null ? "" : payload);
-        if (!matcher.find()) throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "审批缺少维修人员");
-        UUID repairer = UUID.fromString(matcher.group(1)); if (!repairers.isActiveRepairer(c.tenantId(), c.communityId(), repairer)) throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "维修人员不可用");
-        int updated = jdbc.update("UPDATE work_order SET assigned_repairer_id=?,status='PENDING_ACCEPTANCE',updated_at=NOW(),version=version+1 WHERE tenant_id=? AND id=? AND status='PENDING_ASSIGNMENT' AND version=?", repairer,c.tenantId(),a.targetId(),Long.parseLong(a.targetVersion()));
-        if (updated != 1) throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "工单状态或版本已变化");
-        UUID assignment = UUID.randomUUID(); jdbc.update("INSERT INTO work_order_assignment(id,tenant_id,community_id,work_order_id,repairer_id,assigned_by_type,assigned_by,reason,assigned_at,status) VALUES(?,?,?,?,?,'STAFF',?,?,NOW(),'ASSIGNED')",assignment,c.tenantId(),c.communityId(),a.targetId(),repairer,c.operatorId(),a.reason());
-        jdbc.update("INSERT INTO work_order_event(id,tenant_id,community_id,work_order_id,action,from_state,to_state,actor_type,actor_id,actor_name,comment,occurred_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,NOW())",UUID.randomUUID(),c.tenantId(),c.communityId(),a.targetId(),"ASSIGNED","PENDING_ASSIGNMENT","PENDING_ACCEPTANCE","STAFF",c.operatorId(),a.requesterName(),a.reason());
+    @Transactional(readOnly = true)
+    public ApprovalDtos.ApprovalRequestResponse get(UUID id) {
+        TenantContext c = context(); activate(c.tenantId(), c.communityId());
+        return repository.find(c.tenantId(), id).filter(this::canRead).orElseThrow(this::notFound);
     }
-    private void update(TenantContext c,UUID id,String ifMatch,String target,String comment) { long v; try{v=Long.parseLong(ifMatch);}catch(Exception e){throw new BusinessException("VALIDATION_FAILED",HttpStatus.BAD_REQUEST,"If-Match 无效");} if(repository.decide(c.tenantId(),id,v,"PENDING",target,c.operatorId(),actors.currentInternalActor().map(CurrentActorService.InternalActor::displayName).orElse("物业工作人员"),comment)!=1) throw new BusinessException("VERSION_CONFLICT",HttpStatus.CONFLICT,"审批版本已变化"); }
-    private void activate(TenantContext c){jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)",String.class,c.tenantId().toString());jdbc.queryForObject("SELECT set_config('app.community_id', ?, true)",String.class,c.communityId().toString());}
-    private TenantContext context(){TenantContext c=TenantContext.current();if(c==null)throw new BusinessException("UNAUTHENTICATED",HttpStatus.UNAUTHORIZED,"未认证");return c;}
-    private boolean has(String role){return org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication()!=null&&org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication().getAuthorities().stream().anyMatch(a->role.equals(a.getAuthority()));}
-    private BusinessException notFound(){return new BusinessException("NOT_FOUND",HttpStatus.NOT_FOUND,"审批不存在");}
+
+    @Transactional
+    public ApprovalDtos.ApprovalCommandResult approve(UUID id, String ifMatch, String key,
+            ApprovalDtos.ApprovalDecisionRequest request) {
+        validateKey(key);
+        TenantContext c = context(); activate(c.tenantId(), c.communityId());
+        String requestHash = hash(id + "|" + ifMatch + "|" + request.comment() + "|" + request.repairerId());
+        String replay = claimOrReplay(c.tenantId(), key, requestHash);
+        if (replay != null) {
+            try { return new ApprovalDtos.ApprovalCommandResult(objectMapper.readValue(replay,
+                    ApprovalDtos.ApprovalRequestResponse.class), true); }
+            catch (Exception ex) { throw new IllegalStateException("审批幂等快照损坏", ex); }
+        }
+        ApprovalDtos.ApprovalRequestResponse approval = repository.find(c.tenantId(), id)
+                .orElseThrow(this::notFound);
+        requirePending(approval); requireDecisionRole(approval);
+        if (Instant.now().isAfter(approval.expiresAt())) {
+            stateService.expireRequiresNew(c.tenantId(), c.communityId(), approval.id(),
+                    Long.parseLong(approval.version()));
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "审批已过期");
+        }
+        ApprovalActionExecutor executor = executorProvider.orderedStream()
+                .filter(candidate -> candidate.actionType().equals(approval.actionType()))
+                .findFirst().orElse(null);
+        if (executor == null) throw new BusinessException("EXECUTOR_NOT_IMPLEMENTED",
+                HttpStatus.CONFLICT, "该审批动作尚未实现执行器");
+        WorkOrderAssignmentPayload payload = readPayload(c.tenantId(), approval.id());
+        if (request.repairerId() != null) payload = new WorkOrderAssignmentPayload(request.repairerId(),
+                payload.expectedCompletionAt(), payload.recommendationReason());
+        ApprovalActionContext action = actionContext(c, approval, payload);
+        try { executor.validate(action); }
+        catch (BusinessException ex) {
+            if ("STATE_CONFLICT".equals(ex.getCode())) stateService.invalidateRequiresNew(c.tenantId(),
+                    c.communityId(), approval.id(), Long.parseLong(approval.version()), ex.getMessage());
+            throw ex;
+        }
+        executor.execute(action);
+        update(c, approval.id(), ifMatch, "APPROVED", request.comment());
+        ApprovalDtos.ApprovalRequestResponse response = repository.find(c.tenantId(), id)
+                .orElseThrow(this::notFound);
+        completeIdempotency(c.tenantId(), key, response);
+        return new ApprovalDtos.ApprovalCommandResult(response, false);
+    }
+
+    @Transactional public ApprovalDtos.ApprovalRequestResponse reject(UUID id, String ifMatch,
+            ApprovalDtos.ApprovalDecisionRequest r) { return decision(id, ifMatch, r.comment(), "REJECTED"); }
+    @Transactional public ApprovalDtos.ApprovalRequestResponse returnRequest(UUID id, String ifMatch,
+            ApprovalDtos.ApprovalDecisionRequest r) { return decision(id, ifMatch, r.comment(), "RETURNED"); }
+    @Transactional public ApprovalDtos.ApprovalRequestResponse withdraw(UUID id, String ifMatch) {
+        TenantContext c = context(); activate(c.tenantId(), c.communityId());
+        ApprovalDtos.ApprovalRequestResponse a = repository.find(c.tenantId(), id).orElseThrow(this::notFound);
+        requirePending(a);
+        if (!c.operatorId().equals(a.requesterId())) throw new BusinessException("FORBIDDEN",
+                HttpStatus.FORBIDDEN, "仅发起人可撤回");
+        update(c, id, ifMatch, "WITHDRAWN", null);
+        return repository.find(c.tenantId(), id).orElseThrow(this::notFound);
+    }
+
+    private ApprovalDtos.ApprovalRequestResponse decision(UUID id, String ifMatch, String comment,
+            String status) {
+        TenantContext c = context(); activate(c.tenantId(), c.communityId());
+        ApprovalDtos.ApprovalRequestResponse a = repository.find(c.tenantId(), id).orElseThrow(this::notFound);
+        requirePending(a); requireDecisionRole(a); update(c, id, ifMatch, status, comment);
+        return repository.find(c.tenantId(), id).orElseThrow(this::notFound);
+    }
+
+    private void validatePrevious(UUID tenantId, UUID targetId, UUID requesterId, UUID previousId) {
+        if (previousId == null) return;
+        ApprovalDtos.ApprovalRequestResponse previous = repository.find(tenantId, previousId)
+                .orElseThrow(() -> validation("previousRequestId 无效"));
+        if (!"RETURNED".equals(previous.status()) || !targetId.equals(previous.targetId())
+                || !requesterId.equals(previous.requesterId())
+                || !"WORK_ORDER_ASSIGNMENT".equals(previous.actionType()))
+            throw validation("previousRequestId 必须指向同一发起人的已退回同目标审批");
+    }
+
+    private void requireDecisionRole(ApprovalDtos.ApprovalRequestResponse a) {
+        if (a.requiresRole003() ? !has("ROLE-003") : !has("ROLE-001")) throw forbidden();
+    }
+    private boolean canRead(ApprovalDtos.ApprovalRequestResponse a) {
+        TenantContext c = context();
+        if (has("ROLE-002")) return c.operatorId().equals(a.requesterId());
+        if (has("ROLE-003")) return a.requiresRole003();
+        return has("ROLE-001") && !a.requiresRole003();
+    }
+    private ApprovalActionContext actionContext(TenantContext c,
+            ApprovalDtos.ApprovalRequestResponse a, WorkOrderAssignmentPayload payload) {
+        String name = actors.currentInternalActor().map(CurrentActorService.InternalActor::displayName)
+                .orElse("物业工作人员");
+        return new ApprovalActionContext(a.id(), c.tenantId(), c.communityId(), a.targetId(),
+                Long.parseLong(a.targetVersion()), c.operatorId(), name, payload);
+    }
+    private WorkOrderAssignmentPayload readPayload(UUID tenantId, UUID id) {
+        try { return objectMapper.readValue(repository.payloadJson(tenantId, id), WorkOrderAssignmentPayload.class); }
+        catch (Exception ex) { throw new IllegalStateException("审批载荷损坏", ex); }
+    }
+    private void update(TenantContext c, UUID id, String ifMatch, String target, String comment) {
+        long version; try { version = Long.parseLong(ifMatch); }
+        catch (Exception ex) { throw validation("If-Match 无效"); }
+        String name = actors.currentInternalActor().map(CurrentActorService.InternalActor::displayName)
+                .orElse("物业工作人员");
+        if (repository.decide(c.tenantId(), id, version, "PENDING", target, c.operatorId(), name, comment) != 1)
+            throw new BusinessException("VERSION_CONFLICT", HttpStatus.CONFLICT, "审批版本已变化");
+    }
+    private String claimOrReplay(UUID tenantId, String key, String requestHash) {
+        List<Map<String,Object>> rows = jdbc.queryForList("SELECT request_hash,status,response FROM idempotency_record WHERE tenant_id=? AND key=?", tenantId, key);
+        if (!rows.isEmpty()) {
+            Map<String,Object> row = rows.get(0);
+            if (!requestHash.equals(row.get("request_hash"))) throw new BusinessException("IDEMPOTENCY_CONFLICT", HttpStatus.CONFLICT, "幂等键载荷冲突");
+            if ("RUNNING".equals(row.get("status"))) throw new BusinessException("TASK_IN_PROGRESS", HttpStatus.CONFLICT, "请求处理中");
+            return String.valueOf(row.get("response"));
+        }
+        int inserted = jdbc.update("INSERT INTO idempotency_record(tenant_id,key,request_hash,status,created_at,expires_at) VALUES(?,?,?,'RUNNING',NOW(),NOW()+INTERVAL '24 hours') ON CONFLICT (tenant_id,key) DO NOTHING", tenantId, key, requestHash);
+        return inserted == 1 ? null : claimOrReplay(tenantId, key, requestHash);
+    }
+    private void completeIdempotency(UUID tenantId, String key, Object response) {
+        try { jdbc.update("UPDATE idempotency_record SET status='COMPLETED',response=?::jsonb WHERE tenant_id=? AND key=?", objectMapper.writeValueAsString(response), tenantId, key); }
+        catch (Exception ex) { throw new IllegalStateException("无法保存审批幂等快照", ex); }
+    }
+    private static String hash(String value) {
+        try { return java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8))); }
+        catch (Exception ex) { throw new IllegalStateException(ex); }
+    }
+    private void validateKey(String key) { if (key == null || key.isBlank() || key.length() > 64) throw validation("Idempotency-Key 必填且不超过 64 字符"); }
+    private void requirePending(ApprovalDtos.ApprovalRequestResponse a) { if (!"PENDING".equals(a.status())) throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "审批不在待处理状态"); }
+    private void activate(UUID tenantId, UUID communityId) { jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, tenantId.toString()); jdbc.queryForObject("SELECT set_config('app.community_id', ?, true)", String.class, communityId.toString()); }
+    private TenantContext context() { TenantContext c = TenantContext.current(); if (c == null) throw new BusinessException("UNAUTHENTICATED", HttpStatus.UNAUTHORIZED, "未认证"); return c; }
+    private boolean has(String role) { var a = SecurityContextHolder.getContext().getAuthentication(); return a != null && a.getAuthorities().stream().anyMatch(x -> role.equals(x.getAuthority())); }
+    private BusinessException validation(String text) { return new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST, text); }
+    private BusinessException forbidden() { return new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN, "无权审批该动作"); }
+    private BusinessException notFound() { return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "审批不存在"); }
 }

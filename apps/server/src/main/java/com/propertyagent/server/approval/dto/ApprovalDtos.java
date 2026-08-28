@@ -14,5 +14,6 @@ public final class ApprovalDtos {
             UUID previousRequestId, Instant createdAt, Instant expiresAt, UUID decidedById, String decidedByName,
             Instant decidedAt, String version) { }
     public record ApprovalRequestPage(long offset, long limit, long total, List<ApprovalRequestResponse> items) { }
-    public record ApprovalDecisionRequest(@NotBlank @Size(max = 1000) String comment) { }
+    public record ApprovalDecisionRequest(@NotBlank @Size(max = 1000) String comment, UUID repairerId) { }
+    public record ApprovalCommandResult(ApprovalRequestResponse payload, boolean replayed) { }
 }

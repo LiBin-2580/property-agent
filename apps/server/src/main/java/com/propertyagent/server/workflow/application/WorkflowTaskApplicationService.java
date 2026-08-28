@@ -55,6 +55,8 @@ public class WorkflowTaskApplicationService implements TaskEnqueueService, TaskQ
         task.setBusinessKey(businessKey);
         task.setStatus(WorkflowTask.STATUS_PENDING);
         task.setAttempts(0);
+        task.setAvailableAt(Instant.now());
+        task.setMaxAttempts(10);
         task.setCorrelationId(businessKey);
         task.setCreatedBy(ctx.operatorId());
         task.setCreatedAt(Instant.now());

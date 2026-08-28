@@ -7,5 +7,8 @@ import java.util.UUID;
 public interface ApprovalRequestService {
     record Created(UUID id) { }
     Created createWorkOrderAssignment(UUID tenantId, UUID communityId, UUID targetId, long targetVersion,
-            UUID requesterId, String requesterName, String reason, UUID repairerId, Instant expectedCompletionAt, UUID previousRequestId);
+            String targetSummary, UUID requesterId, String requesterName, String reason,
+            WorkOrderAssignmentPayload payload, UUID previousRequestId);
+    void invalidatePendingWorkOrderApprovals(UUID tenantId, UUID communityId, UUID workOrderId, String reason);
+    int expireCurrentTenant(Instant now);
 }

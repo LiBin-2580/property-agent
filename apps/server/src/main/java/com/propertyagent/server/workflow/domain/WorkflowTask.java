@@ -32,6 +32,8 @@ public class WorkflowTask {
 
     /** 状态：失败（最小集无退避重试）。 */
     public static final String STATUS_FAILED = "FAILED";
+    public static final String STATUS_RETRY_WAIT = "RETRY_WAIT";
+    public static final String STATUS_CANCELLED = "CANCELLED";
 
     @TableId(type = IdType.INPUT)
     private UUID id;
