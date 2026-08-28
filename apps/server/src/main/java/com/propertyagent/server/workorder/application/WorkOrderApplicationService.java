@@ -7,10 +7,10 @@ import com.propertyagent.server.identity.api.OwnerAccountQueryService;
 import com.propertyagent.server.identity.api.OwnerAccountBrief;
 import com.propertyagent.server.identity.api.RepairerQueryService;
 import com.propertyagent.server.operations.api.WorkItemService;
-import com.propertyagent.server.approval.api.ApprovalActionContext;
-import com.propertyagent.server.approval.api.WorkOrderAssignmentPayload;
 import com.propertyagent.server.workorder.api.WorkOrderApprovalCoordinationPort;
 import com.propertyagent.server.workorder.api.WorkOrderApprovalExecutionService;
+import com.propertyagent.server.workorder.api.ApprovedWorkOrderAssignment;
+import com.propertyagent.server.workorder.api.WorkOrderAssignmentPayload;
 import com.propertyagent.server.property.api.UnitOwnerBindingQueryService;
 import com.propertyagent.server.property.api.ConversationUnitQueryService;
 import com.propertyagent.server.shared.BusinessException;
@@ -31,7 +31,6 @@ import io.minio.RemoveObjectArgs;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -77,7 +76,7 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
             InternalAccountQueryService staff, MinioClient minio, ObjectStorageProperties storage, JdbcTemplate jdbc,
             org.springframework.context.ApplicationEventPublisher events, WorkItemService workItemService,
             RepairerQueryService repairers, ObjectMapper objectMapper,
-            @Lazy WorkOrderApprovalCoordinationPort approvalCoordination) {
+            WorkOrderApprovalCoordinationPort approvalCoordination) {
         this.repository = repository; this.bindings = bindings; this.actors = actors;
         this.units = units; this.owners = owners; this.staff = staff;
         this.minio = minio; this.storage = storage; this.jdbc = jdbc; this.events = events;
@@ -394,7 +393,7 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
 
     @Override
     @Transactional(readOnly = true)
-    public void validateApprovedAssignment(ApprovalActionContext context) {
+    public void validateApprovedAssignment(ApprovedWorkOrderAssignment context) {
         repository.activateContext(context.tenantId(), context.communityId());
         WorkOrder wo = repository.findWorkOrder(context.tenantId(), context.targetId())
                 .orElseThrow(this::notFound);
@@ -403,7 +402,7 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
             throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
                     "工单状态或版本已变化");
         }
-        UUID repairerId = context.workOrderAssignmentPayload().repairerId();
+        UUID repairerId = context.payload().repairerId();
         if (repairerId == null) {
             throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
                     "请选择维修人员");
@@ -415,18 +414,18 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
 
     @Override
     @Transactional
-    public void executeApprovedAssignment(ApprovalActionContext context) {
+    public void executeApprovedAssignment(ApprovedWorkOrderAssignment context) {
         validateApprovedAssignment(context);
-        UUID repairerId = context.workOrderAssignmentPayload().repairerId();
+        UUID repairerId = context.payload().repairerId();
         if (repository.assignRepairer(context.tenantId(), context.targetId(), repairerId,
-                context.targetVersion(), context.workOrderAssignmentPayload().expectedCompletionAt()) != 1) {
+                context.targetVersion(), context.payload().expectedCompletionAt()) != 1) {
             throw versionConflict();
         }
         WorkOrderAssignment assignment = new WorkOrderAssignment();
         assignment.setId(UUID.randomUUID()); assignment.setTenantId(context.tenantId());
         assignment.setCommunityId(context.communityId()); assignment.setWorkOrderId(context.targetId());
         assignment.setRepairerId(repairerId); assignment.setAssignedByType(WorkOrderAssignment.ASSIGNED_BY_STAFF);
-        assignment.setAssignedBy(context.actorId()); assignment.setReason(context.workOrderAssignmentPayload().recommendationReason());
+        assignment.setAssignedBy(context.actorId()); assignment.setReason(context.payload().recommendationReason());
         assignment.setAssignedAt(Instant.now()); assignment.setStatus(WorkOrderAssignment.STATUS_ASSIGNED);
         repository.insertAssignment(assignment);
         WorkOrderEvent event = new WorkOrderEvent(); event.setId(UUID.randomUUID());
@@ -434,7 +433,7 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         event.setWorkOrderId(context.targetId()); event.setAction("ASSIGNED");
         event.setFromState(WorkOrder.STATUS_PENDING_ASSIGNMENT); event.setToState(WorkOrder.STATUS_PENDING_ACCEPTANCE);
         event.setActorType("STAFF"); event.setActorId(context.actorId()); event.setActorName(context.actorName());
-        event.setComment(context.workOrderAssignmentPayload().recommendationReason());
+        event.setComment(context.payload().recommendationReason());
         event.setApprovalRequestId(context.approvalRequestId()); event.setOccurredAt(Instant.now());
         repository.insertEvent(event);
     }

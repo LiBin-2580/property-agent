@@ -41,14 +41,14 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
     @Override @Transactional
     public Created createWorkOrderAssignment(UUID tenantId, UUID communityId, UUID targetId,
             long targetVersion, String targetSummary, UUID requesterId, String requesterName,
-            String reason, WorkOrderAssignmentPayload payload, UUID previousRequestId) {
+            String reason, String payloadJson, UUID previousRequestId) {
         activate(tenantId, communityId);
         validatePrevious(tenantId, targetId, requesterId, previousRequestId);
         try {
             UUID id = repository.insert(tenantId, communityId, requesterId, requesterName,
                     targetId, targetVersion, targetSummary, reason,
                     "批准后指派维修人员并进入 PENDING_ACCEPTANCE",
-                    objectMapper.writeValueAsString(payload), previousRequestId);
+                    payloadJson, previousRequestId);
             return new Created(id);
         } catch (org.springframework.dao.DuplicateKeyException ex) {
             throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
@@ -109,10 +109,12 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
                 .findFirst().orElse(null);
         if (executor == null) throw new BusinessException("EXECUTOR_NOT_IMPLEMENTED",
                 HttpStatus.CONFLICT, "该审批动作尚未实现执行器");
-        WorkOrderAssignmentPayload payload = readPayload(c.tenantId(), approval.id());
-        if (request.repairerId() != null) payload = new WorkOrderAssignmentPayload(request.repairerId(),
-                payload.expectedCompletionAt(), payload.recommendationReason());
-        ApprovalActionContext action = actionContext(c, approval, payload);
+        String payloadJson = repository.payloadJson(c.tenantId(), approval.id());
+        if (request.repairerId() != null) {
+            try { Map<String, Object> payload = objectMapper.readValue(payloadJson, Map.class); payload.put("repairerId", request.repairerId().toString()); payloadJson = objectMapper.writeValueAsString(payload); }
+            catch (Exception ex) { throw new IllegalStateException("审批载荷损坏", ex); }
+        }
+        ApprovalActionContext action = actionContext(c, approval, payloadJson);
         try { executor.validate(action); }
         catch (BusinessException ex) {
             if ("STATE_CONFLICT".equals(ex.getCode())) stateService.invalidateRequiresNew(c.tenantId(),
@@ -169,15 +171,11 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
         return has("ROLE-001") && !a.requiresRole003();
     }
     private ApprovalActionContext actionContext(TenantContext c,
-            ApprovalDtos.ApprovalRequestResponse a, WorkOrderAssignmentPayload payload) {
+            ApprovalDtos.ApprovalRequestResponse a, String payloadJson) {
         String name = actors.currentInternalActor().map(CurrentActorService.InternalActor::displayName)
                 .orElse("物业工作人员");
         return new ApprovalActionContext(a.id(), c.tenantId(), c.communityId(), a.targetId(),
-                Long.parseLong(a.targetVersion()), c.operatorId(), name, payload);
-    }
-    private WorkOrderAssignmentPayload readPayload(UUID tenantId, UUID id) {
-        try { return objectMapper.readValue(repository.payloadJson(tenantId, id), WorkOrderAssignmentPayload.class); }
-        catch (Exception ex) { throw new IllegalStateException("审批载荷损坏", ex); }
+                Long.parseLong(a.targetVersion()), c.operatorId(), name, payloadJson);
     }
     private void update(TenantContext c, UUID id, String ifMatch, String target, String comment) {
         long version; try { version = Long.parseLong(ifMatch); }

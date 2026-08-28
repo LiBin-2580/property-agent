@@ -1,6 +1,5 @@
 package com.propertyagent.server.workorder.api;
 
-import com.propertyagent.server.approval.api.WorkOrderAssignmentPayload;
 import java.util.UUID;
 
 /** workorder 定义、workflow 实现的审批协调端口，避免 workorder 直接依赖 approval。 */

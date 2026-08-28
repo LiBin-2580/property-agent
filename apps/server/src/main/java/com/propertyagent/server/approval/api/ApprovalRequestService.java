@@ -8,7 +8,7 @@ public interface ApprovalRequestService {
     record Created(UUID id) { }
     Created createWorkOrderAssignment(UUID tenantId, UUID communityId, UUID targetId, long targetVersion,
             String targetSummary, UUID requesterId, String requesterName, String reason,
-            WorkOrderAssignmentPayload payload, UUID previousRequestId);
+            String payloadJson, UUID previousRequestId);
     void invalidatePendingWorkOrderApprovals(UUID tenantId, UUID communityId, UUID workOrderId, String reason);
     int expireCurrentTenant(Instant now);
 }
