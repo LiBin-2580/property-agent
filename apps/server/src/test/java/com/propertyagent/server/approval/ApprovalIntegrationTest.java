@@ -49,6 +49,13 @@ class ApprovalIntegrationTest {
         registry.add("spring.flyway.url", POSTGRES::getJdbcUrl);
         registry.add("spring.flyway.user", POSTGRES::getUsername);
         registry.add("spring.flyway.password", POSTGRES::getPassword);
+        registry.add("app.seed.tenant-id", () -> TENANT.toString());
+        registry.add("app.seed.community-id", () -> COMMUNITY.toString());
+        registry.add("service-auth.active-secret", () -> "test-service-auth-secret");
+        registry.add("app.object-storage.endpoint", () -> "http://127.0.0.1:9000");
+        registry.add("app.object-storage.access-key", () -> "test");
+        registry.add("app.object-storage.secret-key", () -> "test-secret");
+        registry.add("app.object-storage.bucket", () -> "property-agent-files");
     }
 
     @Autowired ApprovalRequestApplicationService approvals;

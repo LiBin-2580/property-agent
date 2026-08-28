@@ -105,6 +105,13 @@ class ImportIntegrationTest {
         registry.add("spring.flyway.url", POSTGRES::getJdbcUrl);
         registry.add("spring.flyway.user", POSTGRES::getUsername);
         registry.add("spring.flyway.password", POSTGRES::getPassword);
+        registry.add("app.seed.tenant-id", () -> SEED_TENANT_ID);
+        registry.add("app.seed.community-id", () -> SEED_COMMUNITY_ID);
+        registry.add("service-auth.active-secret", () -> "test-service-auth-secret");
+        registry.add("app.object-storage.endpoint", () -> "http://127.0.0.1:9000");
+        registry.add("app.object-storage.access-key", () -> "test");
+        registry.add("app.object-storage.secret-key", () -> "test-secret");
+        registry.add("app.object-storage.bucket", () -> "property-agent-files");
         // 关闭 @Scheduled 自动调度：测试手动驱动 WorkerDispatcher.poll()（时序可控）
         registry.add("spring.task.scheduling.enabled", () -> "false");
     }
@@ -519,6 +526,10 @@ class ImportIntegrationTest {
             task.setBusinessKey("lease-" + i);
             task.setStatus(WorkflowTask.STATUS_PENDING);
             task.setAttempts(0);
+            // M5 延迟任务语义：测试中的即时任务必须显式进入可领取时间窗，
+            // 避免 Docker/数据库与 JVM 毫秒级时钟差导致偶发不可领取。
+            task.setAvailableAt(Instant.now().minusSeconds(1));
+            task.setMaxAttempts(10);
             task.setCreatedAt(Instant.now());
             task.setUpdatedAt(Instant.now());
             taskRepository.insert(task);
@@ -545,6 +556,7 @@ class ImportIntegrationTest {
 
         List<UUID> all = new ArrayList<>(a);
         all.addAll(b);
+        assertEquals(3, all.size(), "三个即时 PENDING 任务必须全部被领取");
         assertEquals(all.size(), all.stream().distinct().count(), "并发领取不得出现同一任务两次成功");
 
         // 所有任务均 RUNNING 且带新租约（timestamptz 微秒截断，容差 1 秒）
