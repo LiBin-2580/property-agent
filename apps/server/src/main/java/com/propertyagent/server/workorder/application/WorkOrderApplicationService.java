@@ -242,13 +242,19 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
     @Transactional(readOnly = true)
     public WorkOrderDtos.TimeoutSettingsResponse getTimeoutSettings(UUID id) {
         TenantContext c=context(); repository.activateContext(c.tenantId(),c.communityId());
+        repository.findWorkOrder(c.tenantId(), id).orElseThrow(this::notFound);
         var rows=jdbc.query("SELECT acceptance_timeout_minutes,inspection_timeout_hours,version FROM work_order_timeout_settings WHERE tenant_id=? AND community_id=? AND work_order_id=?",(rs,n)->new int[]{rs.getInt(1),rs.getInt(2),rs.getInt(3)},c.tenantId(),c.communityId(),id);
         if(!rows.isEmpty()) return new WorkOrderDtos.TimeoutSettingsResponse(rows.get(0)[0],rows.get(0)[1],"OVERRIDE",String.valueOf(rows.get(0)[2]));
-        return new WorkOrderDtos.TimeoutSettingsResponse(30,24,"DEFAULT","0");
+        var defaults=jdbc.query("SELECT acceptance_timeout_minutes,inspection_timeout_hours FROM work_order_timeout_settings WHERE tenant_id=? AND community_id=? AND work_order_id IS NULL",(rs,n)->new int[]{rs.getInt(1),rs.getInt(2)},c.tenantId(),c.communityId());
+        int[] d=defaults.isEmpty()?new int[]{30,24}:defaults.get(0);
+        return new WorkOrderDtos.TimeoutSettingsResponse(d[0],d[1],"DEFAULT","0");
     }
     @Transactional
     public WorkOrderDtos.TimeoutSettingsResponse updateTimeoutSettings(UUID id, String ifMatch, WorkOrderDtos.TimeoutSettingsRequest r) {
         TenantContext c=context(); repository.activateContext(c.tenantId(),c.communityId());
+        if (!hasAuthority("ROLE-001")) throw new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN, "仅经理可修改超时配置");
+        WorkOrder wo=loadForWrite(c,id,ifMatch);
+        if (wo == null) throw notFound();
         jdbc.update("INSERT INTO work_order_timeout_settings(id,tenant_id,community_id,work_order_id,acceptance_timeout_minutes,inspection_timeout_hours,updated_by) VALUES(?,?,?,?,?,?,?) ON CONFLICT (tenant_id,community_id,work_order_id) WHERE work_order_id IS NOT NULL DO UPDATE SET acceptance_timeout_minutes=EXCLUDED.acceptance_timeout_minutes,inspection_timeout_hours=EXCLUDED.inspection_timeout_hours,updated_by=EXCLUDED.updated_by,updated_at=NOW(),version=work_order_timeout_settings.version+1",UUID.randomUUID(),c.tenantId(),c.communityId(),id,r.acceptanceTimeoutMinutes(),r.inspectionTimeoutHours(),c.operatorId());
         return getTimeoutSettings(id);
     }

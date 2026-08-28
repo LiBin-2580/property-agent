@@ -5,6 +5,7 @@ import com.propertyagent.server.shared.TenantContext;
 import com.propertyagent.server.workorder.repository.WorkOrderRepository;
 import com.propertyagent.server.workflow.api.TaskHandler;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 import com.propertyagent.server.workflow.api.TaskEnqueueService;
 import java.time.Instant;
@@ -20,7 +21,7 @@ public class WorkOrderTimeoutTaskHandler implements TaskHandler {
         this.workOrders = workOrders; this.workItems = workItems; this.mapper = mapper; this.tasks = tasks;
     }
     @Override public String type() { return "workorder_timeout_scan"; }
-    @Override public void handle(String payloadJson) {
+    @Override @Transactional public void handle(String payloadJson) {
         TenantContext ctx = TenantContext.current();
         if (ctx == null) throw new IllegalStateException("超时扫描缺少租户上下文");
         workOrders.activateContext(ctx.tenantId(), ctx.communityId());
