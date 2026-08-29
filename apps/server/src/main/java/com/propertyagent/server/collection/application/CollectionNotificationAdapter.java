@@ -34,8 +34,8 @@ public class CollectionNotificationAdapter implements CollectionNotificationPort
     public UUID sendOwnerReminder(UUID tenantId, UUID communityId, UUID ownerAccountId,
                                    UUID unitId, String content, String businessKey) {
         Conversation conversation = conversationRepository
-                .findByOwnerAccount(tenantId, ownerAccountId)
-                .orElse(null);
+                .pageByOwner(tenantId, ownerAccountId, 0, 1)
+                .stream().findFirst().orElse(null);
 
         if (conversation == null) {
             log.info("业主无活跃对话，跳过催缴通知 tenantId={} ownerAccountId={} businessKey={}",

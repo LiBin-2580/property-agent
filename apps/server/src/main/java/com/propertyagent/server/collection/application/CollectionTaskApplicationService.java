@@ -5,19 +5,18 @@ import com.propertyagent.server.collection.domain.CollectionReminder;
 import com.propertyagent.server.collection.domain.CollectionTask;
 import com.propertyagent.server.collection.domain.PaymentPromise;
 import com.propertyagent.server.collection.domain.ServiceDispute;
-import com.propertyagent.server.collection.dto.CollectionDtos;
 import com.propertyagent.server.collection.repository.CollectionReminderRepository;
 import com.propertyagent.server.collection.repository.CollectionTaskRepository;
 import com.propertyagent.server.collection.repository.PaymentPromiseRepository;
 import com.propertyagent.server.collection.repository.ServiceDisputeRepository;
 import com.propertyagent.server.shared.BusinessException;
+import com.propertyagent.server.shared.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -47,121 +46,68 @@ public class CollectionTaskApplicationService implements CollectionTaskService {
 
     @Override
     @Transactional(readOnly = true)
-    public CollectionDtos.CollectionTaskPage listTasks(UUID tenantId, String status, UUID unitId,
-                                                       long offset, int limit) {
+    public CollectionTaskPage list(String status, UUID unitId, long offset, int limit) {
+        TenantContext ctx = context();
         List<CollectionTask> tasks;
         long total;
         if (unitId != null) {
-            tasks = taskRepository.findByUnitId(tenantId, unitId);
+            tasks = taskRepository.findByUnitId(ctx.tenantId(), unitId);
             total = tasks.size();
         } else {
             String effectiveStatus = status != null ? status : CollectionTask.STATUS_ACTIVE;
-            tasks = taskRepository.findByStatus(tenantId, effectiveStatus, offset, limit);
-            total = taskRepository.countByStatus(tenantId, effectiveStatus);
+            tasks = taskRepository.findByStatus(ctx.tenantId(), effectiveStatus, offset, limit);
+            total = taskRepository.countByStatus(ctx.tenantId(), effectiveStatus);
         }
-        List<CollectionDtos.CollectionTaskResponse> items = tasks.stream()
-                .map(this::toResponse)
+        List<CollectionTaskBrief> items = tasks.stream()
+                .map(this::toBrief)
                 .toList();
-        return new CollectionDtos.CollectionTaskPage(offset, limit, total, items);
+        return new CollectionTaskPage(offset, limit, total, items);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public CollectionDtos.CollectionTaskDetail getTask(UUID tenantId, UUID taskId) {
-        CollectionTask task = taskRepository.findById(tenantId, taskId)
+    public CollectionTaskDetail getDetail(UUID taskId) {
+        TenantContext ctx = context();
+        CollectionTask task = taskRepository.findById(ctx.tenantId(), taskId)
                 .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND,
                         "催缴任务不存在"));
 
-        List<CollectionDtos.ReminderRecord> reminders = reminderRepository
-                .findByTaskId(tenantId, taskId).stream()
-                .map(this::toReminderRecord)
+        List<ReminderBrief> reminders = reminderRepository
+                .findByTaskId(ctx.tenantId(), taskId).stream()
+                .map(r -> new ReminderBrief(r.getId(), r.getStage(), r.getTemplateId(),
+                        r.getContent(), r.getStatus(), r.getSentAt(), r.getSkipReason()))
                 .toList();
 
-        List<CollectionDtos.PaymentPromiseResponse> promises = promiseRepository
-                .findByTaskId(tenantId, taskId).stream()
-                .map(this::toPromiseResponse)
+        List<PromiseBrief> promises = promiseRepository
+                .findByTaskId(ctx.tenantId(), taskId).stream()
+                .map(p -> new PromiseBrief(p.getId(), p.getPromisedDate(), p.getAmount(), p.getStatus()))
                 .toList();
 
-        List<CollectionDtos.ServiceDisputeResponse> disputes = disputeRepository
-                .findByUnitId(tenantId, task.getUnitId()).stream()
-                .map(this::toDisputeResponse)
+        List<DisputeBrief> disputes = disputeRepository
+                .findByUnitId(ctx.tenantId(), task.getUnitId()).stream()
+                .map(d -> new DisputeBrief(d.getId(), d.getUnitId(), d.getReason(), d.getStatus(), d.getCreatedAt()))
                 .toList();
 
-        return new CollectionDtos.CollectionTaskDetail(
+        return new CollectionTaskDetail(
                 task.getId(), task.getBillId(), null, null, null,
-                task.getStatus(), task.getCurrentStage(), task.getPausedReason(),
-                task.getNextActionAt(), reminders, promises, disputes,
-                null, null, null, task.getCreatedAt(),
-                String.valueOf(task.getVersion()));
+                task.getStatus(), task.getPausedReason(), task.getCurrentStage(),
+                task.getNextActionAt(), task.getCreatedAt(), task.getVersion(),
+                reminders, promises, disputes,
+                null, null, null);
     }
 
-    @Override
-    @Transactional(readOnly = true)
-    public List<CollectionDtos.ReminderRecord> listReminders(UUID tenantId, UUID taskId) {
-        return reminderRepository.findByTaskId(tenantId, taskId).stream()
-                .map(this::toReminderRecord)
-                .toList();
+    private CollectionTaskBrief toBrief(CollectionTask t) {
+        return new CollectionTaskBrief(
+                t.getId(), t.getBillId(), null, null, null,
+                t.getStatus(), t.getPausedReason(), t.getNextActionAt(),
+                t.getCreatedAt(), t.getVersion());
     }
 
-    @Override
-    @Transactional
-    public CollectionDtos.ReminderRecord skipReminder(UUID tenantId, UUID taskId,
-                                                       UUID reminderId, String reason) {
-        CollectionReminder reminder = reminderRepository.findById(tenantId, reminderId)
-                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND,
-                        "提醒记录不存在"));
-
-        if (!reminder.getCollectionTaskId().equals(taskId)) {
-            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
-                    "提醒不属于该催缴任务");
+    private TenantContext context() {
+        TenantContext ctx = TenantContext.current();
+        if (ctx == null) {
+            throw new BusinessException("UNAUTHENTICATED", HttpStatus.UNAUTHORIZED, "未认证");
         }
-
-        if (!CollectionReminder.STATUS_PENDING.equals(reminder.getStatus())) {
-            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
-                    "提醒不在待发送状态");
-        }
-
-        reminder.setStatus(CollectionReminder.STATUS_SKIPPED);
-        reminder.setSkipReason(reason);
-        reminder.setUpdatedAt(Instant.now());
-        reminderRepository.update(reminder);
-
-        log.info("跳过催缴提醒 reminderId={} taskId={} reason={}", reminderId, taskId, reason);
-        return toReminderRecord(reminder);
-    }
-
-    private CollectionDtos.CollectionTaskResponse toResponse(CollectionTask task) {
-        return new CollectionDtos.CollectionTaskResponse(
-                task.getId(), task.getBillId(), null, null, null,
-                task.getStatus(), task.getPausedReason(), task.getNextActionAt(),
-                task.getCreatedAt(), String.valueOf(task.getVersion()));
-    }
-
-    private CollectionDtos.ReminderRecord toReminderRecord(CollectionReminder r) {
-        return new CollectionDtos.ReminderRecord(
-                r.getId(), r.getStage(), r.getTemplateId(), r.getContent(),
-                r.getChannel(), r.getStatus(), r.getSentAt(), r.getSkipReason(),
-                r.getCreatedAt());
-    }
-
-    private CollectionDtos.PaymentPromiseResponse toPromiseResponse(PaymentPromise p) {
-        return new CollectionDtos.PaymentPromiseResponse(
-                p.getId(), p.getBillId(), null, null, null,
-                p.getPromisedDate(), p.getAmount(), p.getSourceMessageId(),
-                p.getStatus(), p.getFollowUpTaskId(), p.getCreatedAt());
-    }
-
-    private CollectionDtos.ServiceDisputeResponse toDisputeResponse(ServiceDispute d) {
-        CollectionDtos.Decision decision = null;
-        if (d.getDecisionOutcome() != null) {
-            decision = new CollectionDtos.Decision(
-                    d.getDecisionOutcome(), d.getDecisionDecidedBy(), d.getDecisionDecidedAt());
-        }
-        return new CollectionDtos.ServiceDisputeResponse(
-                d.getId(), d.getUnitId(), null, d.getReason(), d.getStatus(),
-                d.getSourceMessageId(), d.getRelatedWorkOrderId(),
-                d.getPausedAt(), d.getPausedBy(),
-                d.getRecoverySuggestion(), d.getRecoverySuggestedAt(),
-                decision, String.valueOf(d.getVersion()), d.getCreatedAt());
+        return ctx;
     }
 }
