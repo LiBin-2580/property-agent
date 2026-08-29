@@ -10,7 +10,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from agents.repair.schemas import AssignmentDecision, RiskLevel, WorkOrderDecisionSchemaV1
+from agents.repair.schemas import AssignmentDecision, WorkOrderDecisionSchemaV1
 from agents.repair.state import RepairState
 from model_gateway.client import ModelGatewayClient
 from tool_client.schemas import (
@@ -73,8 +73,8 @@ async def query_work_order_context(
             "current_node": "query_work_order_context",
         }
 
-    data = result.result or {}
-    work_order = data.get("workOrder", {})
+    data: dict[str, Any] = result.result or {}
+    work_order: dict[str, Any] = data.get("workOrder", {})
 
     return {
         "context_status": "SUCCESS",
@@ -98,7 +98,7 @@ async def classify_and_recommend(
 ) -> dict[str, Any]:
     """调用模型进行分类和推荐（wo-v1 Prompt）。
 
-    Agent Spec §7.5：模型输出 category/riskLevel/recommendedRepairerId/assignmentDecision/confidence。
+    Agent Spec §7.5：模型输出分类/风险/推荐/决策/置信度。
     """
     logger.info("classify_and_recommend work_order_id=%s", state.get("work_order_id"))
 
