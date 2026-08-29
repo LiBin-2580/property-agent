@@ -10,6 +10,10 @@ public interface ApprovalRequestRepository {
     UUID insert(UUID tenantId, UUID communityId, UUID requesterId, String requesterName,
             UUID targetId, long targetVersion, String targetSummary, String reason,
             String expectedSideEffects, String payloadJson, UUID previousId, Instant expiresAt);
+    UUID insertWithActionType(UUID tenantId, UUID communityId, UUID requesterId, String requesterName,
+            String actionType, UUID targetId, long targetVersion, String targetSummary, String reason,
+            String expectedSideEffects, String payloadJson, UUID previousId, Instant expiresAt,
+            boolean requiresRole003);
     Optional<ApprovalDtos.ApprovalRequestResponse> find(UUID tenantId, UUID id);
     List<ApprovalDtos.ApprovalRequestResponse> list(UUID tenantId, String status, UUID requesterId, List<Boolean> requiresRole003, boolean mine, long offset, int limit);
     List<ApprovalDtos.ApprovalRequestResponse> list(UUID tenantId, String status, List<String> orConditions, List<Object> orParams, long offset, int limit);

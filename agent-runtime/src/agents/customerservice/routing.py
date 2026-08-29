@@ -116,7 +116,7 @@ def derive_intent_actions(
             action["escalation_reason"] = "M4 阶段报修转人工"
         elif intent.type == IntentType.PAYMENT:
             action["action"] = ActionPlan.ROUTE_TO_COLLECTION.value
-            action["escalation_reason"] = "M4 阶段缴费转人工"
+            action["escalation_reason"] = "M7 缴费/拒缴意图路由到财务追缴 Agent"
         else:
             action["action"] = output.actionPlan.value
 

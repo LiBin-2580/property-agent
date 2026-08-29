@@ -18,6 +18,17 @@ public class ApprovalRequestRepositoryImpl implements ApprovalRequestRepository 
             String payloadJson, UUID previous, Instant expiresAt) {
         UUID id = UUID.randomUUID(); jdbc.update("INSERT INTO approval_request(id,tenant_id,community_id,action_type,target_type,target_id,target_summary,target_version,status,risk_level,requester_id,requester_name,reason,expected_side_effects,payload,previous_request_id,expires_at) VALUES(?,?,?,?,?,?,?,?, 'PENDING','L2',?,?,?,?,?::jsonb,?,?)", id, tenant, community, "WORK_ORDER_ASSIGNMENT", "workOrder", target, targetSummary, targetVersion, requester, name, reason, expectedSideEffects, payloadJson, previous, Timestamp.from(expiresAt)); return id;
     }
+    public UUID insertWithActionType(UUID tenant, UUID community, UUID requester, String name,
+            String actionType, UUID target, long targetVersion, String targetSummary, String reason,
+            String expectedSideEffects, String payloadJson, UUID previous, Instant expiresAt,
+            boolean requiresRole003) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("INSERT INTO approval_request(id,tenant_id,community_id,action_type,target_type,target_id,target_summary,target_version,status,risk_level,requires_role003,requester_id,requester_name,reason,expected_side_effects,payload,previous_request_id,expires_at) VALUES(?,?,?,?,?,?,?,?, 'PENDING','L2',?,?,?,?,?,?::jsonb,?,?)",
+                id, tenant, community, actionType, "collection", target, targetSummary, targetVersion,
+                requiresRole003, requester, name, reason, expectedSideEffects, payloadJson, previous,
+                Timestamp.from(expiresAt));
+        return id;
+    }
     public Optional<ApprovalDtos.ApprovalRequestResponse> find(UUID tenant, UUID id) { return jdbc.query("SELECT * FROM approval_request WHERE tenant_id=? AND id=?", (rs,n) -> map(rs), tenant,id).stream().findFirst(); }
     public List<ApprovalDtos.ApprovalRequestResponse> list(UUID tenant, String status, UUID requester, List<Boolean> financeList, boolean mine, long offset, int limit) {
         String sql = "SELECT * FROM approval_request WHERE tenant_id=?";

@@ -11,6 +11,8 @@ from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 
+from agents.collection.graph import build_collection_graph
+from agents.collection.state import CollectionState
 from agents.customerservice.graph import build_customer_service_graph
 from agents.customerservice.state import CustomerServiceState
 from agents.repair.graph import build_repair_graph
@@ -53,8 +55,10 @@ def build_orchestrator_graph(
     # 添加节点
     cs_subgraph = _build_customer_service_subgraph(model_gateway, tool_executor)
     wo_subgraph = _build_repair_subgraph(model_gateway, tool_executor)
+    col_subgraph = _build_collection_subgraph(model_gateway, tool_executor)
     graph.add_node("customer_service", cs_subgraph)
     graph.add_node("work_order", wo_subgraph)
+    graph.add_node("collection", col_subgraph)
     graph.add_node("create_recovery_work_item", create_recovery_work_item)
 
     # 条件边：按 agentType 路由
@@ -64,6 +68,7 @@ def build_orchestrator_graph(
         {
             "customer_service": "customer_service",
             "work_order": "work_order",
+            "collection": "collection",
             "create_recovery_work_item": "create_recovery_work_item",
         },
     )
@@ -71,6 +76,7 @@ def build_orchestrator_graph(
     # 固定边：所有子图 → END
     graph.add_edge("customer_service", END)
     graph.add_edge("work_order", END)
+    graph.add_edge("collection", END)
     graph.add_edge("create_recovery_work_item", END)
 
     return graph
@@ -148,3 +154,40 @@ def _build_repair_subgraph(
         }
 
     return work_order_node
+
+
+def _build_collection_subgraph(
+    model_gateway: ModelGatewayClient,
+    tool_executor: ToolExecutor,
+) -> Any:
+    """构建财务追缴 Subgraph 包装函数（M7 AGENT-003）。"""
+
+    async def collection_node(state: OrchestratorState) -> dict[str, object]:
+        """财务追缴 Subgraph 节点。"""
+        logger.info("collection_node agent_run_id=%s", state.get("agent_run_id"))
+
+        col_graph = build_collection_graph(model_gateway, tool_executor)
+        compiled_col_graph = col_graph.compile()
+
+        col_state: CollectionState = {
+            "agent_run_id": state.get("agent_run_id", ""),
+            "tenant_id": state.get("tenant_id", ""),
+            "community_id": state.get("community_id", ""),
+            "conversation_id": state.get("conversation_id", ""),
+            "correlation_id": state.get("correlation_id", ""),
+            "payload_version": state.get("payload_version", "agent-run-v1"),
+            "owner_account_id": state.get("owner_account_id", ""),
+            "unit_id": state.get("unit_id", ""),
+            "message_content": state.get("raw_message", ""),
+        }
+
+        result = await compiled_col_graph.ainvoke(col_state)
+
+        return {
+            "current_subgraph": "collection",
+            "current_node": result.get("current_node", ""),
+            "state_version": result.get("state_version", 0),
+            "last_error_code": result.get("last_error_code", ""),
+        }
+
+    return collection_node

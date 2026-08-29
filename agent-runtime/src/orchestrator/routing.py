@@ -39,8 +39,8 @@ def route_by_agent_type(state: dict[str, object]) -> str:
         else:
             return "create_recovery_work_item"
     elif agent_type == "COLLECTION":
-        # M7 财务追缴 Agent，暂未实现
-        return "create_recovery_work_item"
+        # M7 财务追缴 Agent Subgraph（AGENT-003）
+        return "collection"
     else:
         # 未知 agentType，创建人工任务
         return "create_recovery_work_item"
@@ -67,8 +67,11 @@ def route_by_action_plan(state: dict[str, object]) -> str:
         return "knowledge_search"
     elif action_plan == "CLARIFY":
         return "compose_clarify"
-    elif action_plan in ("ROUTE_TO_REPAIR", "ROUTE_TO_COLLECTION"):
-        # M4 阶段转人工
+    elif action_plan == "ROUTE_TO_REPAIR":
+        # M5 维修 Subgraph
         return "create_work_item"
+    elif action_plan == "ROUTE_TO_COLLECTION":
+        # M7 财务追缴 Agent Subgraph
+        return "route_to_collection"
     else:
         return "create_work_item"
