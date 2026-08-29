@@ -1,0 +1,524 @@
+package com.propertyagent.server.agentbridge;
+
+import com.propertyagent.server.agentbridge.api.AgentRunRegistrationService;
+import com.propertyagent.server.agentbridge.application.AgentRunContextResolver;
+import com.propertyagent.server.agentbridge.application.ToolContext;
+import com.propertyagent.server.agentbridge.domain.AgentRun;
+import com.propertyagent.server.agentbridge.repository.AgentRunMapper;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.propertyagent.server.shared.ServiceAuthSigner;
+import com.propertyagent.server.shared.TenantContext;
+import com.propertyagent.server.workorder.api.WorkOrderCreatedEvent;
+import io.minio.MinioClient;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+
+/**
+ * TEST-AGT-E2E：M5 端到端工具链路 + 触发链路测试。
+ *
+ * <p>测试完整成功路径：工单创建 → Agent Run 登记 → 工具调用链路。</p>
+ */
+@Testcontainers(disabledWithoutDocker = true)
+@SpringBootTest
+@AutoConfigureMockMvc
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+class AgentToolE2EIntegrationTest {
+
+    @Container
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.4")
+            .withDatabaseName("property_app")
+            .withUsername("postgres")
+            .withPassword("test");
+
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", () -> "application_role");
+        registry.add("spring.datasource.password", () -> "app_placeholder_2026");
+        registry.add("spring.flyway.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.flyway.user", POSTGRES::getUsername);
+        registry.add("spring.flyway.password", POSTGRES::getPassword);
+        registry.add("service-auth.active-secret", () -> "test-service-auth-secret");
+        registry.add("app.seed.tenant-id", () -> TENANT_ID.toString());
+        registry.add("app.seed.community-id", () -> COMMUNITY_ID.toString());
+    }
+
+    @MockitoBean
+    private MinioClient minioClient;
+
+    @Autowired
+    private AgentRunContextResolver contextResolver;
+
+    @Autowired
+    private AgentRunRegistrationService agentRunRegistrationService;
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private ServiceAuthSigner serviceAuthSigner;
+
+    @Autowired
+    private ApplicationEventPublisher eventPublisher;
+
+    @Autowired
+    private JdbcTemplate appJdbc;
+
+    private static final UUID TENANT_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
+    private static final UUID COMMUNITY_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
+    private static final UUID BUILDING_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
+    private static final UUID UNIT_ID = UUID.fromString("44444444-4444-4444-4444-444444444444");
+    private static final UUID TENANT_B = UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd");
+    private static final UUID COMMUNITY_B = UUID.fromString("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee");
+
+    private JdbcTemplate seed;
+
+    private JdbcTemplate seed() {
+        if (seed == null) {
+            seed = new JdbcTemplate(new DriverManagerDataSource(
+                    POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
+        }
+        return seed;
+    }
+
+    private UUID repairerId;
+    private UUID agentRunId;
+
+    @BeforeEach
+    void setUp() {
+        // SecurityContext（work_item 表有 RLS）
+        var auth = new UsernamePasswordAuthenticationToken("test-user", null,
+                List.of(() -> "ROLE-001"));
+        auth.setDetails(new TenantContext(TENANT_ID, COMMUNITY_ID, UUID.randomUUID()));
+        SecurityContextHolder.getContext().setAuthentication(auth);
+
+        // Register WORK_ORDER Agent Run
+        AgentRun run = agentRunRegistrationService.registerAgentRun(
+                TENANT_ID, COMMUNITY_ID, AgentRun.TYPE_WORK_ORDER,
+                "agent-run-v1", Map.of("test", true),
+                "test-e2e-" + UUID.randomUUID(), "test-correlation-" + UUID.randomUUID());
+        agentRunId = run.getAgentRunId();
+
+        // Seed building + unit
+        seed().update("INSERT INTO building(id,tenant_id,community_id,name,code) VALUES(?,?,?,?,?)"
+                        + " ON CONFLICT (id) DO NOTHING",
+                BUILDING_ID, TENANT_ID, COMMUNITY_ID, "测试楼", "T01");
+        seed().update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version)"
+                        + " VALUES(?,?,?,?,?,?,0) ON CONFLICT (id) DO NOTHING",
+                UNIT_ID, TENANT_ID, COMMUNITY_ID, BUILDING_ID, "T-101", 80.00);
+
+        // Seed repairer (internal account + ROLE-004)
+        repairerId = UUID.randomUUID();
+        seed().update("INSERT INTO internal_account(id,tenant_id,community_id,username,display_name,"
+                        + "password_hash,status,version) VALUES(?,?,?,?,?,'$2a$10$test','ACTIVE',0)"
+                        + " ON CONFLICT (id) DO NOTHING",
+                repairerId, TENANT_ID, COMMUNITY_ID, "repairer-e2e-" + System.nanoTime(), "张师傅");
+        seed().update("INSERT INTO role_assignment(id,account_id,tenant_id,role)"
+                        + " VALUES(?,?,?,?) ON CONFLICT DO NOTHING",
+                UUID.randomUUID(), repairerId, TENANT_ID, "ROLE-004");
+    }
+
+    // ==================== Helper methods ====================
+
+    private UUID seedWorkOrder(String status, String riskLevel) {
+        UUID workOrderId = UUID.randomUUID();
+        seed().update("INSERT INTO work_order(id,tenant_id,community_id,unit_id,no,category,description,"
+                        + "contact_phone,status,risk_level,version,created_at,updated_at) "
+                        + "VALUES(?,?,?,?,?,?,?,?,?,?,0,NOW(),NOW())",
+                workOrderId, TENANT_ID, COMMUNITY_ID, UNIT_ID,
+                "WO-E2E-" + System.currentTimeMillis(), "维修", "测试工单描述", "13800000001",
+                status, riskLevel);
+        return workOrderId;
+    }
+
+    private UUID registerWorkOrderAgentRun(String tag) {
+        UUID runId = UUID.randomUUID();
+        seed().update("INSERT INTO agent_run(id,tenant_id,community_id,agent_run_id,agent_type,status,"
+                        + "payload_version,payload,registration_key) VALUES(?,?,?,?,?,'QUEUED','v1','{}'::jsonb,?)",
+                UUID.randomUUID(), TENANT_ID, COMMUNITY_ID, runId, "WORK_ORDER",
+                "test-e2e-" + tag + ":" + runId);
+        return runId;
+    }
+
+    private MvcResult signedPost(String path, String body, UUID runId) throws Exception {
+        byte[] bodyBytes = body.getBytes(StandardCharsets.UTF_8);
+        Map<String, String> headers = serviceAuthSigner.sign("POST", path, bodyBytes);
+        return mockMvc.perform(
+                post(path)
+                        .header("X-Agent-Run-Id", runId.toString())
+                        .header("X-Service-Id", headers.get("X-Service-Id"))
+                        .header("X-Timestamp", headers.get("X-Timestamp"))
+                        .header("X-Nonce", headers.get("X-Nonce"))
+                        .header("X-Body-Hash", headers.get("X-Body-Hash"))
+                        .header("Authorization", headers.get("Authorization"))
+                        .contentType("application/json")
+                        .content(bodyBytes))
+                .andReturn();
+    }
+
+    private MvcResult signedPost(String path, String body, UUID runId, String idempotencyKey) throws Exception {
+        byte[] bodyBytes = body.getBytes(StandardCharsets.UTF_8);
+        Map<String, String> headers = serviceAuthSigner.sign("POST", path, bodyBytes);
+        var builder = post(path)
+                .header("X-Agent-Run-Id", runId.toString())
+                .header("X-Service-Id", headers.get("X-Service-Id"))
+                .header("X-Timestamp", headers.get("X-Timestamp"))
+                .header("X-Nonce", headers.get("X-Nonce"))
+                .header("X-Body-Hash", headers.get("X-Body-Hash"))
+                .header("Authorization", headers.get("Authorization"))
+                .contentType("application/json")
+                .content(bodyBytes);
+        if (idempotencyKey != null) {
+            builder = builder.header("Idempotency-Key", idempotencyKey);
+        }
+        return mockMvc.perform(builder).andReturn();
+    }
+
+    private Integer getWorkOrderVersion(UUID workOrderId) {
+        return seed().queryForObject(
+                "SELECT version FROM work_order WHERE id=?", Integer.class, workOrderId);
+    }
+
+    // ==================== Task 4: 合法签名 HTTP 成功链路测试 ====================
+
+    @Test
+    @Order(1)
+    void queryWorkOrderContext_success_returnsStatusRiskLevelCandidates() throws Exception {
+        // Given: PENDING_ASSIGNMENT 工单 + 维修人员
+        UUID workOrderId = seedWorkOrder("PENDING_ASSIGNMENT", "NORMAL");
+        UUID runId = registerWorkOrderAgentRun("qctx");
+
+        String body = "{\"workOrderId\":\"" + workOrderId + "\"}";
+        MvcResult result = signedPost("/internal/agent-tools/query-work-order-context", body, runId);
+
+        assertEquals(200, result.getResponse().getStatus(), "query-work-order-context 应返回 200");
+
+        String response = result.getResponse().getContentAsString();
+        assertTrue(response.contains("\"status\""), "响应应包含 status");
+        assertTrue(response.contains("\"riskLevel\""), "响应应包含 riskLevel");
+        assertTrue(response.contains("\"version\""), "响应应包含 version");
+        assertTrue(response.contains("\"validCandidates\""), "响应应包含 validCandidates");
+        assertTrue(response.contains("\"rejectedRepairerIds\""), "响应应包含 rejectedRepairerIds");
+        assertTrue(response.contains(repairerId.toString()), "维修人员应出现在候选列表中");
+    }
+
+    @Test
+    @Order(2)
+    void classifyWorkOrder_success_classifiedAtNotNull_versionIncremented() throws Exception {
+        // Given: PENDING_ASSIGNMENT 工单
+        UUID workOrderId = seedWorkOrder("PENDING_ASSIGNMENT", "NORMAL");
+        Integer beforeVersion = getWorkOrderVersion(workOrderId);
+        UUID runId = registerWorkOrderAgentRun("classify");
+
+        String body = String.format(
+                "{\"workOrderId\":\"%s\",\"category\":\"水管维修\",\"riskLevel\":\"NORMAL\","
+                        + "\"recommendedRepairerId\":\"%s\",\"recommendationReason\":\"唯一候选\","
+                        + "\"confidence\":0.95,\"targetVersion\":%d}",
+                workOrderId, repairerId, beforeVersion);
+
+        MvcResult result = signedPost("/internal/agent-tools/classify-work-order", body, runId, "idem-classify-" + workOrderId);
+
+        assertEquals(200, result.getResponse().getStatus(), "classify-work-order 应返回 200");
+
+        String response = result.getResponse().getContentAsString();
+        assertTrue(response.contains("EXECUTED"), "分类应成功");
+
+        // 验证 classified_at 非空
+        Object classifiedAt = seed().queryForObject(
+                "SELECT classified_at FROM work_order WHERE id=?", Object.class, workOrderId);
+        assertNotNull(classifiedAt, "classified_at 应非空");
+
+        // 验证版本递增
+        Integer afterVersion = getWorkOrderVersion(workOrderId);
+        assertTrue(afterVersion > beforeVersion, "版本应递增: " + beforeVersion + " -> " + afterVersion);
+    }
+
+    @Test
+    @Order(3)
+    void autoAssignWorkOrder_success_singleCandidate_assignsCorrectly() throws Exception {
+        // Given: 先创建工单并分类为 NORMAL + 唯一候选
+        UUID workOrderId = seedWorkOrder("PENDING_ASSIGNMENT", "NORMAL");
+
+        // 先分类（设置 riskLevel=NORMAL + recommendedRepairerId + classified_at）
+        Integer v0 = getWorkOrderVersion(workOrderId);
+        UUID classifyRunId = registerWorkOrderAgentRun("pre-classify");
+        String classifyBody = String.format(
+                "{\"workOrderId\":\"%s\",\"category\":\"水管\",\"riskLevel\":\"NORMAL\","
+                        + "\"recommendedRepairerId\":\"%s\",\"recommendationReason\":\"唯一\","
+                        + "\"confidence\":0.95,\"targetVersion\":%d}",
+                workOrderId, repairerId, v0);
+        signedPost("/internal/agent-tools/classify-work-order", classifyBody, classifyRunId, "idem-pre-classify-" + workOrderId);
+
+        // 删除其他候选维修人员（保证只有 repairerId 一个候选）
+        seed().update("DELETE FROM role_assignment WHERE tenant_id=? AND role='ROLE-004' AND account_id!=?",
+                TENANT_ID, repairerId);
+
+        // auto-assign
+        Integer v1 = getWorkOrderVersion(workOrderId);
+        UUID assignRunId = registerWorkOrderAgentRun("assign");
+        String assignBody = String.format(
+                "{\"workOrderId\":\"%s\",\"repairerId\":\"%s\","
+                        + "\"reason\":\"唯一候选自动派单\",\"targetVersion\":%d}",
+                workOrderId, repairerId, v1);
+
+        MvcResult result = signedPost("/internal/agent-tools/auto-assign-work-order", assignBody, assignRunId, "idem-assign-" + workOrderId);
+
+        assertEquals(200, result.getResponse().getStatus(), "auto-assign-work-order 应返回 200");
+
+        String response = result.getResponse().getContentAsString();
+        assertTrue(response.contains("EXECUTED"), "自动派单应成功");
+
+        // 验证工单状态变为 PENDING_ACCEPTANCE
+        String status = seed().queryForObject(
+                "SELECT status FROM work_order WHERE id=?", String.class, workOrderId);
+        assertEquals("PENDING_ACCEPTANCE", status, "工单应进入 PENDING_ACCEPTANCE");
+
+        // 验证 assigned_repairer_id 正确
+        UUID assignedRepairer = seed().queryForObject(
+                "SELECT assigned_repairer_id FROM work_order WHERE id=?", UUID.class, workOrderId);
+        assertEquals(repairerId, assignedRepairer, "assigned_repairer_id 应为推荐维修人员");
+    }
+
+    @Test
+    @Order(4)
+    void requestApproval_emergency_success_returnsPendingApproval() throws Exception {
+        // Given: 分类为 EMERGENCY 的工单
+        UUID workOrderId = seedWorkOrder("PENDING_ASSIGNMENT", "NORMAL");
+        Integer v0 = getWorkOrderVersion(workOrderId);
+
+        // 分类为 EMERGENCY
+        UUID classifyRunId = registerWorkOrderAgentRun("pre-emergency");
+        String classifyBody = String.format(
+                "{\"workOrderId\":\"%s\",\"category\":\"紧急\",\"riskLevel\":\"EMERGENCY\","
+                        + "\"recommendationReason\":\"紧急工单\",\"confidence\":0.90,\"targetVersion\":%d}",
+                workOrderId, v0);
+        signedPost("/internal/agent-tools/classify-work-order", classifyBody, classifyRunId, "idem-pre-emergency-" + workOrderId);
+
+        // request-approval
+        Integer v1 = getWorkOrderVersion(workOrderId);
+        UUID approvalRunId = registerWorkOrderAgentRun("approval");
+        String approvalBody = String.format(
+                "{\"actionType\":\"WORK_ORDER_ASSIGNMENT\",\"targetType\":\"workOrder\","
+                        + "\"targetId\":\"%s\",\"reason\":\"EMERGENCY 紧急审批\","
+                        + "\"targetVersion\":\"%d\"}",
+                workOrderId, v1);
+
+        MvcResult result = signedPost("/internal/agent-tools/request-approval", approvalBody, approvalRunId, "idem-approval-" + workOrderId);
+
+        assertEquals(200, result.getResponse().getStatus(), "request-approval 应返回 200");
+
+        String response = result.getResponse().getContentAsString();
+        assertTrue(response.contains("PENDING_APPROVAL"), "应返回 PENDING_APPROVAL");
+        assertTrue(response.contains("approvalRequestId"), "应返回 approvalRequestId");
+
+        // 验证无派单副作用：工单仍为 PENDING_ASSIGNMENT
+        String status = seed().queryForObject(
+                "SELECT status FROM work_order WHERE id=?", String.class, workOrderId);
+        assertEquals("PENDING_ASSIGNMENT", status, "EMERGENCY 审批不应产生派单副作用");
+    }
+
+    @Test
+    @Order(5)
+    void requestApproval_l3Risk_returns409StateConflict() throws Exception {
+        // Given: L3 高风险工单
+        UUID workOrderId = seedWorkOrder("PENDING_ASSIGNMENT", "NORMAL");
+        Integer v0 = getWorkOrderVersion(workOrderId);
+
+        // 分类为 L3_RISK
+        UUID classifyRunId = registerWorkOrderAgentRun("pre-l3");
+        String classifyBody = String.format(
+                "{\"workOrderId\":\"%s\",\"category\":\"燃气\",\"riskLevel\":\"L3_RISK\","
+                        + "\"l3Reason\":\"燃气泄漏高风险\",\"confidence\":0.99,\"targetVersion\":%d}",
+                workOrderId, v0);
+        signedPost("/internal/agent-tools/classify-work-order", classifyBody, classifyRunId, "idem-pre-l3-" + workOrderId);
+
+        // request-approval 应失败
+        Integer v1 = getWorkOrderVersion(workOrderId);
+        UUID l3RunId = registerWorkOrderAgentRun("l3");
+        String approvalBody = String.format(
+                "{\"actionType\":\"WORK_ORDER_ASSIGNMENT\",\"targetType\":\"workOrder\","
+                        + "\"targetId\":\"%s\",\"reason\":\"L3 尝试审批\","
+                        + "\"targetVersion\":\"%d\"}",
+                workOrderId, v1);
+
+        MvcResult result = signedPost("/internal/agent-tools/request-approval", approvalBody, l3RunId, "idem-l3-" + workOrderId);
+
+        // requestApprovalForWorkOrder 验证 RISK_EMERGENCY，L3_RISK 应该抛 STATE_CONFLICT
+        assertTrue(result.getResponse().getStatus() >= 400,
+                "L3 工单 request-approval 应返回错误状态码");
+
+        String response = result.getResponse().getContentAsString();
+        assertTrue(response.contains("STATE_CONFLICT") || response.contains("409"),
+                "应返回 STATE_CONFLICT: " + response);
+    }
+
+    @Test
+    @Order(6)
+    void crossTenant_workOrderNotFound_returns404() throws Exception {
+        // Given: Tenant B 的 Agent Run
+        UUID agentRunBId = UUID.randomUUID();
+        seed().update("INSERT INTO tenant(id,name,status) VALUES(?,?,?) ON CONFLICT (id) DO NOTHING",
+                TENANT_B, "Tenant B Test", "ACTIVE");
+        seed().update("INSERT INTO community(id,tenant_id,name,status) VALUES(?,?,?,?) ON CONFLICT (id) DO NOTHING",
+                COMMUNITY_B, TENANT_B, "Tenant B Community", "ACTIVE");
+        seed().update("INSERT INTO agent_run(id,tenant_id,community_id,agent_run_id,agent_type,status,"
+                        + "payload_version,payload,registration_key) VALUES(?,?,?,?,?,'QUEUED','v1','{}'::jsonb,?)",
+                UUID.randomUUID(), TENANT_B, COMMUNITY_B, agentRunBId, "WORK_ORDER",
+                "test-cross-tenant-e2e:" + agentRunBId);
+
+        // 查询 Tenant A 的工单
+        UUID workOrderId = seedWorkOrder("PENDING_ASSIGNMENT", "NORMAL");
+        String body = "{\"workOrderId\":\"" + workOrderId + "\"}";
+
+        MvcResult result = signedPost("/internal/agent-tools/query-work-order-context", body, agentRunBId);
+
+        // 跨 Tenant：工单属于 Tenant A，Agent Run 属于 Tenant B → 404
+        assertEquals(404, result.getResponse().getStatus(),
+                "跨 Tenant 查询应返回精确 404 NOT_FOUND");
+
+        String response = result.getResponse().getContentAsString();
+        assertTrue(response.contains("NOT_FOUND") || response.contains("工单不存在"),
+                "错误应包含 NOT_FOUND: " + response);
+    }
+
+    // ==================== Task 5: 端到端触发测试 ====================
+    // @TransactionalEventListener(BEFORE_COMMIT) 只在事务提交时触发，
+    // @Transactional 测试方法总是回滚，所以用 TransactionTemplate 显式提交验证。
+
+    @Test
+    @Order(10)
+    void workOrderCreatedEvent_producesExactlyOneAgentRun() {
+        UUID workOrderId = UUID.randomUUID();
+        String no = "WO-TRIGGER-" + System.currentTimeMillis();
+        String regKey = "work-order:" + workOrderId + ":created";
+
+        // 需要事务提交才能触发 @TransactionalEventListener(BEFORE_COMMIT)
+        new org.springframework.transaction.support.TransactionTemplate(
+                org.springframework.transaction.support.TransactionSynchronizationManager
+                        .isSynchronizationActive()
+                        ? null
+                        : new org.springframework.jdbc.datasource.DataSourceTransactionManager(
+                                appJdbc.getDataSource()))
+                .executeWithoutResult(status -> {
+                    eventPublisher.publishEvent(new WorkOrderCreatedEvent(
+                            TENANT_ID, COMMUNITY_ID, workOrderId, no));
+                });
+
+        // 验证（事务已提交，用 seed 直接查）
+        Integer count = seed().queryForObject(
+                "SELECT count(*) FROM agent_run WHERE tenant_id=? AND agent_type='WORK_ORDER'"
+                        + " AND registration_key=?",
+                Integer.class, TENANT_ID, regKey);
+        assertEquals(1, count, "应产生恰好 1 个 WORK_ORDER AgentRun");
+    }
+
+    @Test
+    @Order(11)
+    void workOrderCreatedEvent_payloadContainsWorkOrderId() {
+        UUID workOrderId = UUID.randomUUID();
+        String no = "WO-PAYLOAD-" + System.currentTimeMillis();
+        String regKey = "work-order:" + workOrderId + ":created";
+
+        new org.springframework.transaction.support.TransactionTemplate(
+                new org.springframework.jdbc.datasource.DataSourceTransactionManager(
+                        appJdbc.getDataSource()))
+                .executeWithoutResult(status -> {
+                    eventPublisher.publishEvent(new WorkOrderCreatedEvent(
+                            TENANT_ID, COMMUNITY_ID, workOrderId, no));
+                });
+
+        String payload = seed().queryForObject(
+                "SELECT payload::text FROM agent_run WHERE tenant_id=? AND registration_key=?",
+                String.class, TENANT_ID, regKey);
+        assertNotNull(payload, "payload 不应为空");
+        assertTrue(payload.contains(workOrderId.toString()),
+                "payload 应包含 workOrderId: " + payload);
+    }
+
+    @Test
+    @Order(12)
+    void workOrderCreatedEvent_idempotent_sameWorkOrderOneRun() {
+        UUID workOrderId = UUID.randomUUID();
+        String no = "WO-IDEMP-" + System.currentTimeMillis();
+        String regKey = "work-order:" + workOrderId + ":created";
+
+        new org.springframework.transaction.support.TransactionTemplate(
+                new org.springframework.jdbc.datasource.DataSourceTransactionManager(
+                        appJdbc.getDataSource()))
+                .executeWithoutResult(status -> {
+                    eventPublisher.publishEvent(new WorkOrderCreatedEvent(
+                            TENANT_ID, COMMUNITY_ID, workOrderId, no));
+                    eventPublisher.publishEvent(new WorkOrderCreatedEvent(
+                            TENANT_ID, COMMUNITY_ID, workOrderId, no));
+                });
+
+        Integer count = seed().queryForObject(
+                "SELECT count(*) FROM agent_run WHERE tenant_id=? AND registration_key=?",
+                Integer.class, TENANT_ID, regKey);
+        assertEquals(1, count, "幂等：重复发布只产生 1 个 Run");
+    }
+
+    @Test
+    @Order(13)
+    @Transactional
+    void workOrderAgentRun_resolvesToWorkOrderContext() {
+        // 直接注册 AgentRun（不依赖事件）
+        UUID workOrderId = UUID.randomUUID();
+        String registrationKey = "work-order:" + workOrderId + ":created";
+        AgentRun existing = agentRunRegistrationService.registerAgentRun(
+                TENANT_ID, COMMUNITY_ID, AgentRun.TYPE_WORK_ORDER,
+                "agent-run-v1", Map.of("workOrderId", workOrderId.toString()),
+                registrationKey, null);
+
+        ToolContext ctx = contextResolver.resolve(existing.getAgentRunId().toString());
+
+        assertNotNull(ctx, "应能解析 AgentRun 上下文");
+        assertEquals(TENANT_ID, ctx.tenantId(), "tenantId 应匹配");
+        assertEquals(COMMUNITY_ID, ctx.communityId(), "communityId 应匹配");
+        assertEquals("WORK_ORDER", ctx.agentType(), "agentType 应为 WORK_ORDER");
+    }
+
+    @Test
+    @Order(14)
+    @Transactional
+    void workOrderAgentRun_dispatcherRoutesToWorkOrderGraph() {
+        UUID workOrderId = UUID.randomUUID();
+        String registrationKey = "work-order:" + workOrderId + ":created";
+        AgentRun run = agentRunRegistrationService.registerAgentRun(
+                TENANT_ID, COMMUNITY_ID, AgentRun.TYPE_WORK_ORDER,
+                "agent-run-v1", Map.of("workOrderId", workOrderId.toString()),
+                registrationKey, null);
+
+        ToolContext ctx = contextResolver.resolve(run.getAgentRunId().toString());
+        assertEquals("WORK_ORDER", ctx.agentType(), "AgentRun 类型应为 WORK_ORDER");
+    }
+}

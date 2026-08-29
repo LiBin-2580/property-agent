@@ -11,8 +11,8 @@ public interface ApprovalRequestRepository {
             UUID targetId, long targetVersion, String targetSummary, String reason,
             String expectedSideEffects, String payloadJson, UUID previousId, Instant expiresAt);
     Optional<ApprovalDtos.ApprovalRequestResponse> find(UUID tenantId, UUID id);
-    List<ApprovalDtos.ApprovalRequestResponse> list(UUID tenantId, String status, UUID requesterId, Boolean requiresRole003, boolean mine, long offset, int limit);
-    long count(UUID tenantId, String status, UUID requesterId, Boolean requiresRole003, boolean mine);
+    List<ApprovalDtos.ApprovalRequestResponse> list(UUID tenantId, String status, UUID requesterId, List<Boolean> requiresRole003, boolean mine, long offset, int limit);
+    long count(UUID tenantId, String status, UUID requesterId, List<Boolean> requiresRole003, boolean mine);
     int decide(UUID tenantId, UUID id, long version, String from, String to, UUID actorId, String actorName, String comment);
     int expire(UUID tenantId, Instant now);
     int expireOne(UUID tenantId, UUID communityId, UUID id, Instant now);

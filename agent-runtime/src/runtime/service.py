@@ -371,6 +371,7 @@ class RuntimeService:
                 "raw_message": str(payload.get("content", "")),
                 "sender_type": str(payload.get("senderType", "")),
                 "channel": str(payload.get("channel", "")),
+                "work_order_id": str(payload.get("workOrderId", "")),
                 "agent_type": request.agentType.value,
             }
 

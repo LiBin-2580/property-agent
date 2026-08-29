@@ -79,12 +79,19 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
     public ApprovalDtos.ApprovalRequestPage list(String status, String scope, long offset, int limit) {
         TenantContext c = context(); activate(c.tenantId(), c.communityId());
         boolean mine = "mine".equals(scope);
-        UUID requester = has("ROLE-002") || mine ? c.operatorId() : null;
+        boolean has001 = has("ROLE-001");
+        boolean has002 = has("ROLE-002");
+        boolean has003 = has("ROLE-003");
+        UUID requester = (has002 || mine) ? c.operatorId() : null;
         if ("pending".equals(scope)) status = "PENDING";
-        Boolean finance = has("ROLE-001") ? Boolean.FALSE : (has("ROLE-003") ? Boolean.TRUE : null);
+        // 多角色取并集：ROLE-001 → requiresRole003=false，ROLE-003 → requiresRole003=true
+        List<Boolean> financeList = new java.util.ArrayList<>();
+        if (has001) financeList.add(Boolean.FALSE);
+        if (has003) financeList.add(Boolean.TRUE);
         List<ApprovalDtos.ApprovalRequestResponse> items = repository.list(c.tenantId(), status,
-                requester, finance, mine, offset, limit);
-        return new ApprovalDtos.ApprovalRequestPage(offset, limit, repository.count(c.tenantId(), status, requester, finance, mine), items);
+                requester, financeList, mine, offset, limit);
+        return new ApprovalDtos.ApprovalRequestPage(offset, limit,
+                repository.count(c.tenantId(), status, requester, financeList, mine), items);
     }
 
     @Transactional(readOnly = true)
@@ -184,9 +191,10 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
     }
     private boolean canRead(ApprovalDtos.ApprovalRequestResponse a) {
         TenantContext c = context();
-        if (has("ROLE-002")) return c.operatorId().equals(a.requesterId());
-        if (has("ROLE-003")) return a.requiresRole003();
-        return has("ROLE-001") && !a.requiresRole003();
+        if (has("ROLE-002") && c.operatorId().equals(a.requesterId())) return true;
+        if (has("ROLE-003") && a.requiresRole003()) return true;
+        if (has("ROLE-001") && !a.requiresRole003()) return true;
+        return false;
     }
     private ApprovalActionContext actionContext(TenantContext c,
             ApprovalDtos.ApprovalRequestResponse a, String payloadJson) {

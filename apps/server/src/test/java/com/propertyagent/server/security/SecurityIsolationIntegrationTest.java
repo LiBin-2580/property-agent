@@ -743,10 +743,10 @@ class SecurityIsolationIntegrationTest {
                 UUID.fromString(AGENT_RUN_B_ID));
 
         // 以 serviceAuth 签名调用 4 个工具端点，传入 Tenant B 的 agent_run_id
-        // query-context：应返回 404（对象不存在，不泄露 Tenant B 的存在性）
+        // query-context：查询 Tenant A 的对话，应返回 404（RLS 过滤，Tenant B 上下文看不到 Tenant A 数据）
         assertToolNotFound("POST", "/internal/agent-tools/query-context",
-                "{\"conversationId\":\"" + CONV_B_ID + "\"}", AGENT_RUN_B_ID,
-                "query-context(Tenant B)");
+                "{\"conversationId\":\"" + CONV_A_ID + "\"}", AGENT_RUN_B_ID,
+                "query-context(Tenant A via Tenant B run)");
 
         // knowledge-search：返回 200（RLS 过滤后空集，不泄露 Tenant A 知识库条目）
         MockHttpServletResponse ksResponse = performToolRequest("POST",

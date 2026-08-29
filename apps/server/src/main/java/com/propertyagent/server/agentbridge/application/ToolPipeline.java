@@ -1,9 +1,11 @@
 package com.propertyagent.server.agentbridge.application;
 
 import com.propertyagent.server.shared.BusinessException;
+import com.propertyagent.server.shared.TenantContext;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
@@ -23,17 +25,20 @@ public class ToolPipeline {
     private final ControlGate controlGate;
     private final IdempotentCommand idempotentCommand;
     private final ToolAuditLogger toolAuditLogger;
+    private final JdbcTemplate jdbcTemplate;
 
     public ToolPipeline(ToolWhitelist toolWhitelist,
                         Validator validator,
                         ControlGate controlGate,
                         IdempotentCommand idempotentCommand,
-                        ToolAuditLogger toolAuditLogger) {
+                        ToolAuditLogger toolAuditLogger,
+                        JdbcTemplate jdbcTemplate) {
         this.toolWhitelist = toolWhitelist;
         this.validator = validator;
         this.controlGate = controlGate;
         this.idempotentCommand = idempotentCommand;
         this.toolAuditLogger = toolAuditLogger;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     /**
@@ -91,32 +96,45 @@ public class ToolPipeline {
             throw new BusinessException("INVALID_TOOL_ARGUMENT", HttpStatus.BAD_REQUEST, message);
         }
 
-        // 3. Tenant 校验（工具内执行，由应用服务负责）
-
-        // 4. ControlGate（写工具需要校验对话状态）
-        if (spec.writable() && conversationId != null) {
-            controlGate.assertWritable(ctx, conversationId);
-        }
-
-        // 5. RiskGate（L1/L3 声明，M4 全部自动执行或创建人工任务）
-
-        // 6. 幂等（写工具需要幂等键）
-        if (spec.writable()) {
-            if (idempotencyKey == null || idempotencyKey.isBlank()) {
-                throw new BusinessException("INVALID_TOOL_ARGUMENT", HttpStatus.BAD_REQUEST, "写工具必须提供 Idempotency-Key");
+        // 3. 绑定可信 TenantContext（工具端点无 SecurityContext 认证，需要显式绑定）
+        com.propertyagent.server.shared.TenantContext previous = com.propertyagent.server.shared.TenantContext.current();
+        com.propertyagent.server.shared.TenantContext.set(
+                new com.propertyagent.server.shared.TenantContext(ctx.tenantId(), ctx.communityId(), null));
+        // 3b. 设置 RLS GUCs（工具端点可能不在 @Transactional 内，TenantSqlInterceptor 不会自动设置）
+        jdbcTemplate.queryForObject("SELECT set_config('app.tenant_id', ?, true)",
+                String.class, ctx.tenantId().toString());
+        jdbcTemplate.queryForObject("SELECT set_config('app.community_id', ?, true)",
+                String.class, ctx.communityId() == null ? "" : ctx.communityId().toString());
+        try {
+            // 4. ControlGate（写工具需要校验对话状态）
+            if (spec.writable() && conversationId != null) {
+                controlGate.assertWritable(ctx, conversationId);
             }
-            String requestHash = IdempotentCommand.generateRequestHash(ctx.agentRunId(), toolName, request.toString());
-            Object result = idempotentCommand.execute(ctx.tenantId(), idempotencyKey, requestHash, () -> {
-                Object r = executor.get();
-                toolAuditLogger.log(ctx, toolName, "EXECUTED", Map.of("riskLevel", spec.riskLevel()));
-                return r;
-            });
-            return result;
-        }
 
-        // 7. 执行（只读工具）
-        Object result = executor.get();
-        toolAuditLogger.log(ctx, toolName, "EXECUTED", Map.of("riskLevel", spec.riskLevel()));
-        return result;
+            // 5. RiskGate（L1/L3 声明，M4 全部自动执行或创建人工任务）
+
+            // 6. 幂等（写工具需要幂等键）
+            if (spec.writable()) {
+                if (idempotencyKey == null || idempotencyKey.isBlank()) {
+                    throw new BusinessException("INVALID_TOOL_ARGUMENT", HttpStatus.BAD_REQUEST, "写工具必须提供 Idempotency-Key");
+                }
+                String requestHash = IdempotentCommand.generateRequestHash(ctx.agentRunId(), toolName, request.toString());
+                return idempotentCommand.execute(ctx.tenantId(), idempotencyKey, requestHash, () -> {
+                    Object r = executor.get();
+                    toolAuditLogger.log(ctx, toolName, "EXECUTED", Map.of("riskLevel", spec.riskLevel()));
+                    return r;
+                });
+            }
+
+            // 7. 执行（只读工具）
+            Object result = executor.get();
+            toolAuditLogger.log(ctx, toolName, "EXECUTED", Map.of("riskLevel", spec.riskLevel()));
+            return result;
+        } finally {
+            com.propertyagent.server.shared.TenantContext.clear();
+            if (previous != null) {
+                com.propertyagent.server.shared.TenantContext.set(previous);
+            }
+        }
     }
 }

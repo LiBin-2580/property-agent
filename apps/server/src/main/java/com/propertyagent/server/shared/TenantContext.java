@@ -1,15 +1,18 @@
 package com.propertyagent.server.shared;
 
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.io.Serializable;
+import java.util.Collections;
 import java.util.UUID;
 
 /**
  * 当前请求的可信租户上下文（System Design §6.2）。
  *
  * <p>登录成功后由认证流程写入 {@code Authentication#getDetails()}；
+ * 工具端点由 ToolPipeline 通过 {@link #set(TenantContext)} 绑定；
  * 业务事务通过 {@code TenantSqlInterceptor} 注入 RLS 事务局部变量（System Design §7.2）。
  * 客户端传入的 Tenant/Community 只可作为普通筛选值，不得覆盖本上下文（INV-001）。
  * {@code operatorId} 为操作者账号 ID（审计字段 created_by/updated_by 来源，
@@ -19,14 +22,46 @@ import java.util.UUID;
  */
 public record TenantContext(UUID tenantId, UUID communityId, UUID operatorId) implements Serializable {
 
+    private static final ThreadLocal<TenantContext> HOLDER = new ThreadLocal<>();
+
     /**
-     * 从 SecurityContext 读取当前可信上下文；无认证或非内部账号认证时为 {@code null}。
+     * 从 ThreadLocal 或 SecurityContext 读取当前可信上下文；
+     * 工具端点优先读 ThreadLocal（ToolPipeline.set 绑定），
+     * 控制器端点读 SecurityContext（认证流程绑定）。
      */
     public static TenantContext current() {
+        TenantContext tc = HOLDER.get();
+        if (tc != null) {
+            return tc;
+        }
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth == null || !(auth.getDetails() instanceof TenantContext ctx)) {
             return null;
         }
         return ctx;
+    }
+
+    /**
+     * 设置可信租户上下文（工具端点使用）。
+     *
+     * <p>同时写入 ThreadLocal 和 SecurityContextHolder：
+     * ThreadLocal 供 {@link #current()} 快速读取，
+     * SecurityContextHolder 供 TenantSqlInterceptor 等 Spring Security 集成使用。</p>
+     */
+    public static void set(TenantContext ctx) {
+        HOLDER.set(ctx);
+        Authentication existing = SecurityContextHolder.getContext().getAuthentication();
+        UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
+                "agent-tool", null, Collections.emptyList());
+        auth.setDetails(ctx);
+        SecurityContextHolder.getContext().setAuthentication(auth);
+    }
+
+    /**
+     * 清除 ThreadLocal 中的租户上下文（工具端点 finally 块使用）。
+     * 不清除 SecurityContextHolder（由认证流程管理生命周期）。
+     */
+    public static void clear() {
+        HOLDER.remove();
     }
 }
