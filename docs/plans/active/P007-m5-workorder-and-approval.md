@@ -261,7 +261,7 @@ api-client 已在 M5-1 最终 Review 按契约 v1.0.6 重新生成。
 - [x] P007-M5-4：approval 模块 L2 审批生命周期（Migration V19、7 态状态机、过期扫描、对象变化失效、撤回/退回；PAGE-AGT-001；ApprovalIntegrationTest 16/16 全绿）。
 - [x] 2026-08-28 P007-M5-5：完成 `workorder_timeout_scan` 登记/领取/租约/重试 Handler，覆盖接单/预计完成/验收三类超时，按稳定业务键创建 `WORK_ORDER_TIMEOUT` WorkItem 并防重复；V20 种子默认行 + V18 单工单覆盖 + 30 分钟/24 小时硬编码兜底（三级优先级）；超时配置 GET/PUT 严格 ROLE-001 + settings 版本乐观锁 + 审计事件；PAGE-WO-001/002 超时标识与设置面板；TEST-WO-006 17 项集成测试全绿；Migration 区间 V18～V20。
 - [x] P007-M5-6（部分）：Java 工具端点（query-work-order-context / classify-work-order / auto-assign-work-order / request-approval 4 个 agentbridge 端点 + AgentWorkOrderService @NamedInterface + ToolWhitelist M5 注册）；Python 维修子图（8 节点 + orchestrator WORK_ORDER 路由 + tool_client 4 工具扩展）。**遗留：TEST-AGENT-003 eval 评测集（25 例分类 + 15 例决策）、TEST-CON-005 M5 部分。**
-- [x] P007-M5-7（部分）：测试基础设施修复（service-auth.active-secret 19 类 + app.seed 18 类 + MigrationTest V20 + OwnerPortal seed）；全量回归 225/225 ✅（排除 ModulithStructureTest）；selectOne 清零确认。**遗留：SecurityIsolation M5 扩展（TEST-SEC-004/005）、ModulithStructureTest cycle 解耦。**
+- [x] P007-M5-7：测试基础设施修复（service-auth.active-secret 19 类 + app.seed 18 类 + MigrationTest V20 + OwnerPortal seed）；全量回归；selectOne 清零确认；ModulithStructureTest cycle 解耦（TimeoutScanQueryPort）；L3 安全网集成；TEST-WO-006 超时测试（7 项）；TEST-CON-005 安全门禁测试（18 项）；TEST-AGENT-003 eval（26 分类 + 15 派单）。
 - [x] 2026-08-29 P007-M5-8：M5 人工验收与文档传播完成——证据文件 `evidence/P007-M5-8-evidence.md`；CURRENT.md / 00-index.md / CHANGELOG.md / 09-delivery-plan.md 同步更新；BLK-DEL-003 M4/M5 部分补录；P007 进度更新。
 
 ## 12. 发现与意外

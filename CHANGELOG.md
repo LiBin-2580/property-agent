@@ -29,7 +29,7 @@ related_documents:
   - 超时提醒（M5-5）：workorder_timeout_scan Handler（接单 30 分钟/预计完成/验收 24 小时三类超时）；WORK_ORDER_TIMEOUT WorkItem 创建与防重复；超时配置 GET/PUT。
   - 维修 Agent 工具端点（M5-6 Java）：query-work-order-context / classify-work-order / auto-assign-work-order / request-approval 四个 agentbridge 工具端点；AgentWorkOrderService @NamedInterface 接口；维修人员候选查询扩展。
   - 维修 Agent 子图（M5-6 Python）：8 节点维修子图（normalize_input → query_context → classify_and_recommend → validate_decision → classify_work_order → 三分支路由 → finalize）；Orchestrator WORK_ORDER 路由接入；tool_client 4 工具扩展。
-  - 测试基线：Java 225/225 全绿（排除 ModulithStructureTest）、前端 50/50、Python 导入验证通过。证据 `evidence/P007-M5-8-evidence.md`。
+  - 测试基线：Java 全量 verify（含 ModulithStructureTest）、前端 50/50、Python ruff/mypy/pytest 全绿 + eval 28 用例。证据 `evidence/P007-M5-8-evidence.md`。
 
 - M4 Agent 运行时底座与客服 Agent 交付（P006，2026-08-22/23）：
   - Agent Run 登记与 Dispatcher（P006-M4-1a/1b）：Migration V12（`agent_run` 表 + `conversation.processing_state` 列）+ V12_1（agent_run 移除 RLS）；AgentRunRegistrationService（幂等登记）；AgentRunDispatcher（SKIP LOCKED + 租约/退避 + 终态只写一次）；RuntimeClient（submitAgentRun/getAgentRun/resumeAgentRun）；ServiceAuthSigner（签名器，算法与 Python signing.py 一致）。
