@@ -125,6 +125,9 @@ class TimeoutIntegrationTest {
         // 回拨 assigned_at 使其超过 30 分钟默认超时
         seed.update("UPDATE work_order_assignment SET assigned_at = now() - interval '31 minutes' WHERE work_order_id=?", woId);
 
+        // 重新建立 TenantContext（MockMvc 会清除 SecurityContext）
+        ensureTenantContext();
+
         // 执行超时扫描
         timeoutHandler.handle("{}");
 
@@ -145,6 +148,7 @@ class TimeoutIntegrationTest {
         // 设置 expected_completion_at 为过去时间
         seed.update("UPDATE work_order SET expected_completion_at = now() - interval '1 hour' WHERE id=?", woId);
 
+        ensureTenantContext();
         timeoutHandler.handle("{}");
 
         Integer count = seed.queryForObject(
@@ -164,6 +168,7 @@ class TimeoutIntegrationTest {
         // 回拨 completed_at 使其超过 24 小时默认超时
         seed.update("UPDATE work_order SET completed_at = now() - interval '25 hours' WHERE id=?", woId);
 
+        ensureTenantContext();
         timeoutHandler.handle("{}");
 
         Integer count = seed.queryForObject(
@@ -180,7 +185,7 @@ class TimeoutIntegrationTest {
         seed.update("INSERT INTO work_order_assignment(id,tenant_id,community_id,work_order_id,repairer_id,assigned_by_type,reason,assigned_at,status) VALUES(?,?,?,?,?,'STAFF','测试指派',NOW(),'ASSIGNED')",
                 UUID.randomUUID(), TENANT, COMMUNITY, woId, repairerId);
 
-        // 工单刚创建，不应超时
+        ensureTenantContext();
         timeoutHandler.handle("{}");
 
         Integer count = seed.queryForObject(
@@ -197,13 +202,14 @@ class TimeoutIntegrationTest {
         seed.update("INSERT INTO work_order_assignment(id,tenant_id,community_id,work_order_id,repairer_id,assigned_by_type,reason,assigned_at,status) VALUES(?,?,?,?,?,'STAFF','测试指派',now() - interval '31 minutes','ASSIGNED')",
                 UUID.randomUUID(), TENANT, COMMUNITY, woId, repairerId);
 
-        // 第一次扫描
+        ensureTenantContext();
         timeoutHandler.handle("{}");
         Integer firstCount = seed.queryForObject(
                 "SELECT count(*) FROM work_item WHERE tenant_id=? AND object_id=? AND type='WORK_ORDER_TIMEOUT'",
                 Integer.class, TENANT, woId);
 
         // 第二次扫描（相同 occurrence key）
+        ensureTenantContext();
         timeoutHandler.handle("{}");
         Integer secondCount = seed.queryForObject(
                 "SELECT count(*) FROM work_item WHERE tenant_id=? AND object_id=? AND type='WORK_ORDER_TIMEOUT'",
@@ -214,21 +220,18 @@ class TimeoutIntegrationTest {
 
     @Test
     void perWorkOrderOverrideTakesPriorityOverDefault() throws Exception {
-        UUID woId = createWorkOrder("覆盖阈值", "PENDING_ASSIGNMENT");
+        UUID woId = createWorkOrderDirect("覆盖阈值", "PENDING_ACCEPTANCE");
         UUID repairerId = seed.queryForObject("SELECT id FROM internal_account WHERE username='timeout-manager'", UUID.class);
         assignWorkOrder(woId, repairerId);
 
-        // 设置单工单覆盖为 10 分钟
-        Auth manager = loginManager();
-        mockMvc.perform(put("/api/v1/work-orders/" + woId + "/timeout-settings")
-                        .with(xsrf(manager))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"acceptanceTimeoutMinutes\":10,\"inspectionTimeoutHours\":1}"))
-                .andExpect(status().isOk());
+        // 直接插入单工单覆盖设置（避免 MockMvc 状态冲突）
+        seed.update("INSERT INTO work_order_timeout_settings(id,tenant_id,community_id,work_order_id,acceptance_timeout_minutes,inspection_timeout_hours,version,updated_at) VALUES(?,?,?,?,?,?,0,NOW())",
+                UUID.randomUUID(), TENANT, COMMUNITY, woId, 10, 1);
 
         // 回拨 assigned_at 15 分钟（超过覆盖的 10 分钟但不超过默认 30 分钟）
         seed.update("UPDATE work_order_assignment SET assigned_at = now() - interval '15 minutes' WHERE work_order_id=?", woId);
 
+        ensureTenantContext();
         timeoutHandler.handle("{}");
 
         Integer count = seed.queryForObject(
@@ -245,7 +248,7 @@ class TimeoutIntegrationTest {
         seed.update("INSERT INTO work_order_assignment(id,tenant_id,community_id,work_order_id,repairer_id,assigned_by_type,reason,assigned_at,status) VALUES(?,?,?,?,?,'STAFF','测试指派',now() - interval '20 minutes','ASSIGNED')",
                 UUID.randomUUID(), TENANT, COMMUNITY, woId, repairerId);
 
-        // 20 分钟内（< 默认 30 分钟），不应超时
+        ensureTenantContext();
         timeoutHandler.handle("{}");
         Integer count = seed.queryForObject(
                 "SELECT count(*) FROM work_item WHERE tenant_id=? AND type='WORK_ORDER_TIMEOUT'",
@@ -292,6 +295,14 @@ class TimeoutIntegrationTest {
 
     private void completeWorkOrder(UUID woId, UUID repairerId) {
         seed.update("UPDATE work_order SET status='PENDING_INSPECTION', completed_at=NOW(), version=3 WHERE id=?", woId);
+    }
+
+    /** 确保 SecurityContext 中有 TenantContext（MockMvc 调用后会清除）。 */
+    private void ensureTenantContext() {
+        var auth = new UsernamePasswordAuthenticationToken("timeout-test", null,
+                java.util.List.of(() -> "ROLE-001"));
+        auth.setDetails(new TenantContext(TENANT, COMMUNITY, UUID.randomUUID()));
+        SecurityContextHolder.getContext().setAuthentication(auth);
     }
 
     private Auth loginManager() throws Exception {
