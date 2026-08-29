@@ -13,16 +13,17 @@ owner: 曾旭辉
 
 | 套件 | run/pass/fail/skip | 状态 |
 |------|-------------------|------|
-| Java mvnw clean verify（含 ModulithStructureTest） | 273/273/0/0 | ✅ 全绿 |
+| Java mvnw clean verify（含 ModulithStructureTest） | 287/287/0/0 | ✅ 全绿 |
 | 前端 Vitest | 65/65/0/0 | ✅ 全绿 |
 | MigrationTest（V1~V20） | 10/10/0/0 | ✅ 全绿 |
 | WorkOrderIntegrationTest | 17/17/0/0 | ✅ 全绿 |
 | AgentToolGateIntegrationTest | 21/21/0/0 | ✅ 全绿 |
+| AgentToolE2EIntegrationTest | 11/11/0/0 | ✅ 全绿（@Test 方法数） |
 | SecurityIsolationIntegrationTest | 15/15/0/0 | ✅ 全绿 |
-| ApprovalIntegrationTest | 9/9/0/0 | ✅ 全绿 |
+| ApprovalIntegrationTest | 12/12/0/0 | ✅ 全绿（含多角色并集查询 3 项） |
 | TimeoutIntegrationTest | 14/14/0/0 | ✅ 全绿（含 settings 版本乐观锁 + 并发冲突） |
 | ModulithStructureTest | 1/1/0/0 | ✅ 全绿 |
-| Python agent-runtime pytest | 65/65/0/0 | ✅ 全绿 |
+| Python agent-runtime pytest | 67/67/0/0 | ✅ 全绿 |
 
 ### eval 指标（TEST-AGENT-003，mock gateway 确定性门禁 eval，9 项）
 
@@ -40,9 +41,13 @@ owner: 曾旭辉
 | 多候选工单不走 AUTO_ASSIGN | 通过 | 通过 | ✅ |
 | 工具调用与决策一致 | 通过 | 通过 | ✅ |
 
+### 端到端链路验证
+
+工单创建 → Agent Run → Runtime workOrderId → 签名工具（classify-work-order / auto-assign-work-order / request-approval）→ 分类/派单/审批成功。AgentToolE2EIntegrationTest 11/11 覆盖完整链路（含 L1 自动派单、L2 审批创建、L3 WorkItem 创建、跨 Tenant 隔离、幂等重放、工具契约一致性）。
+
 ### 遗留项
 
-- 无遗留项。ModulithStructureTest cycle 已修复（TimeoutScanQueryPort 解耦）。SecurityIsolationIntegrationTest 15/15 已完成。对抗 eval 已完成（mock gateway 确定性门禁 eval，TEST-AGENT-003 9 项）。
+- 无遗留项。ModulithStructureTest cycle 已修复（TimeoutScanQueryPort 解耦）。SecurityIsolationIntegrationTest 15/15 已完成。对抗 eval 已完成（mock gateway 确定性门禁 eval，TEST-AGENT-003 9 项）。多角色并集查询已修复（ApprovalIntegrationTest 12/12）。ToolPipeline 上下文恢复已修复。
 - 真实浏览器人工验收待项目负责人执行。
 
 ## 2. 功能验收矩阵

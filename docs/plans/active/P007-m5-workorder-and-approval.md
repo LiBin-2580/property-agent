@@ -103,7 +103,7 @@ governing_document: docs/09-delivery-plan.md（M5 里程碑）
 
 ## 5. 目标目录或受影响文件
 
-- 新增/实现：`apps/server/src/main/java/com/propertyagent/server/{workorder,approval}/**`（domain/repository/application/controller 五层结构）、`workflow`（派单/失效联动服务、扫描调度器、审批过期与超时提醒 TaskHandler）、`agentbridge`（agentAutoAssign/agentRequestApproval 工具端点）、`apps/server/src/main/resources/db/migration/V18~V19`、`apps/server/src/test/**`（WorkOrderIntegrationTest、ApprovalIntegrationTest、超时提醒测试、状态机与安全测试类）、`agent-runtime/src/agents/repair/**`（Subgraph + wo-v1 prompt + 输出 Schema）、`tests/agent-eval/`（报修分类与派单决策 JSONL）。
+- 新增/实现：`apps/server/src/main/java/com/propertyagent/server/{workorder,approval}/**`（domain/repository/application/controller 五层结构）、`workflow`（派单/失效联动服务、扫描调度器、审批过期与超时提醒 TaskHandler）、`agentbridge`（agentAutoAssign/agentRequestApproval 工具端点）、`apps/server/src/main/resources/db/migration/V18~V20`、`apps/server/src/test/**`（WorkOrderIntegrationTest、ApprovalIntegrationTest、超时提醒测试、状态机与安全测试类）、`agent-runtime/src/agents/repair/**`（Subgraph + wo-v1 prompt + 输出 Schema）、`tests/agent-eval/`（报修分类与派单决策 JSONL）。
 - 前端：`apps/web/src/owner/work-orders/OwnerWorkOrdersPage.vue`（PAGE-OWN-004）、`apps/web/src/admin/workorders/WorkOrderListPage.vue`（PAGE-WO-001）、`apps/web/src/admin/workorders/WorkOrderDetailPage.vue`（PAGE-WO-002）、`apps/web/src/repair/work-orders/MyRepairWorkOrdersPage.vue`（PAGE-WO-003）、`apps/web/src/admin/approvals/ApprovalQueuePage.vue`（PAGE-AGT-001）；路由接线 `apps/web/src/router/index.ts`、管理端菜单接线 `apps/web/src/layouts/AdminLayout.vue`、维修端接线 `apps/web/src/layouts/RepairLayout.vue` 与 `apps/web/src/repair/RepairHome.vue`、业主端接线 `apps/web/src/layouts/OwnerLayout.vue` 与 `apps/web/src/owner/OwnerHome.vue`（报修卡片）。
 - 依赖：**无新增生产依赖**（MinIO/POI 已随 M2 确认；调度沿用 Spring `@Scheduled` + 数据库租约，不引入 Quartz）。
 - 文档：`docs/CURRENT.md`、`docs/00-index.md`、`CHANGELOG.md`、`docs/09-delivery-plan.md`（§2.5/§6.2/M5 节负责人同步随批准执行，决策 1；M5 完成标记与 `BLK-DEL-003` 状态随 M5-8 执行）、本文件；`docs/traceability-matrix.md` 仅当矩阵行状态需要更新时同步（预期保持 Ready）。
@@ -193,7 +193,7 @@ api-client 已在 M5-1 最终 Review 按契约 v1.0.6 重新生成。
 ### P007-M5-7 安全隔离与回归收口
 
 1. `SecurityIsolationIntegrationTest` 扩展：M5 新端点跨 Tenant 越权负向（work-orders 11、repair-work-orders 6、owner-work-orders 6、approvals 6、files 下载、agentAutoAssign/agentRequestApproval 2 个工具端点随机 UUID 全部 404/403 逐字段一致，写 `security_event` 结构化安全日志断言；Tenant A/B 工单资源夹具、Tenant A 第二业主工单资源、维修人员跨 Tenant 工单负向）。
-2. `TEST-MIG-002/005` 增量升级与回滚演练：V17 → V19 增量升级成功（种子保留）；V18/V19 expand/contract 回滚验证（drop 新表不伤数据、脚本可完整重放、Flyway 重复执行保护）。
+2. `TEST-MIG-002/005` 增量升级与回滚演练：V17 → V20 增量升级成功（种子保留）；V18/V19/V20 expand/contract 回滚验证（drop 新表不伤数据、脚本可完整重放、Flyway 重复执行保护）。
 3. 前端通用状态抽查：PAGE-OWN-004/PAGE-WO-001/PAGE-WO-002/PAGE-WO-003/PAGE-AGT-001 五页加载/空/成功/校验失败/系统失败/无权限/状态冲突七类状态抽查；Nginx 同源代理下全链路 200（沿用 M2-5/P004-M3-5 冒烟模式）。
 4. 全量回归：`npm run verify`（含 CI 触发）全绿；`TEST-CON-001/002/003/004/005`、`TEST-MIG-001~005`、Java 全量（含 M1~M4 回归）、前端 4 项、Python 全量全绿；selectOne 清零校验通过（P004 纪律）。
 
@@ -254,7 +254,7 @@ api-client 已在 M5-1 最终 Review 按契约 v1.0.6 重新生成。
 （执行过程中使用带日期的复选框，任务部分完成时拆成"已完成"和"剩余"。）
 
 - [x] 2026-08-21：创建本 ExecPlan（P007-M5）Draft v0.1.0；登记决策 1/2/3 与假设 1~12 待项目负责人确认；创建分支。
-- [x] 2026-08-26：M5-0 计划修订与契约升级——P007 Review v1.0.0（负责人改为曾旭辉、分支改为 feat/m5-repair-and-approval、Migration 改为 V18~V19、删除 M4 占位口径）；API Contract v1.0.5 升级（新增端点、补字段、补 If-Match/Idempotency-Key）；api-client 重新生成。
+- [x] 2026-08-26：M5-0 计划修订与契约升级——P007 Review v1.0.0（负责人改为曾旭辉、分支改为 feat/m5-repair-and-approval、Migration 改为 V18~V20、删除 M4 占位口径）；API Contract v1.0.5 升级（新增端点、补字段、补 If-Match/Idempotency-Key）；api-client 重新生成。
 - [x] P007-M5-1：workorder 模块与报修创建链路（最终 Review 修复完成；WorkOrderIntegrationTest 11/11，MigrationTest 10/10，mvnw verify 204/204）。
 - [x] P007-M5-2：管理端工单管理（取消/驳回/预计完成时间/附件下载 + PAGE-WO-001/002；WorkOrderIntegrationTest 13/13，mvnw verify 206/206，复审完成，M5-3 待实施）。
 - [x] P007-M5-3：维修闭环全生命周期（L1/L2/L3 派单、接单/拒单/处理/完工、验收、反馈重开、取消驳回；PAGE-WO-003 维修端；WorkOrderIntegrationTest 17/17 全绿）。
@@ -274,7 +274,7 @@ api-client 已在 M5-1 最终 Review 按契约 v1.0.6 重新生成。
 
 - **决策 1（2026-08-26 更新）**：M5 原由李彬承担，因李彬无时间，改由曾旭辉接手执行全部范围（2026-08-26 团队调整）。
 - **决策 2（已确认，2026-08-26）**：M5 审批执行器范围——实现 `WORK_ORDER_ASSIGNMENT` 执行器（批准后重新校验并派单，M5 交付物 AC-010 所需）；`WORK_ORDER_PRIORITY_CHANGE`/`COLLECTION_RESUME`/`COLLECTION_LETTER_SEND` 只建生命周期与快照（枚举、过期、失效、撤回、退回完整），M5 创建入口白名单仅 `WORK_ORDER_ASSIGNMENT`；未注册执行器的 actionType 批准时 409 `EXECUTOR_NOT_IMPLEMENTED` 保守拒绝，待 M7/M8 接线后移除。
-- **决策 3（2026-08-26 更新）**：**并行计划 Migration 编号全局分配纪律**——P006（M4）V12~V13、P005（M6）V16~V17、P007（M5）**V18~V19**（原 V14~V15 作废，因 M4/M6 已合入 main 占用 V12~V17，后续 M5 在此之后顺延）；各并行分支编号互不重叠，合入 main 顺序不影响 Flyway 单调性。
+- **决策 3（2026-08-26 更新）**：**并行计划 Migration 编号全局分配纪律**——P006（M4）V12~V13、P005（M6）V16~V17、P007（M5）**V18~V20**（原 V14~V15 作废，因 M4/M6 已合入 main 占用 V12~V17，后续 M5 在此之后顺延）；各并行分支编号互不重叠，合入 main 顺序不影响 Flyway 单调性。
 - **决策 4（已确认，2026-08-26）**：**模块依赖冻结**——workorder 与 approval 禁止直接互相依赖；workflow 负责派单、审批执行、审批失效等跨聚合协调；跨模块只通过 @NamedInterface、领域事件和依赖倒置端口；agentbridge 监听 WorkOrder/Approval 事件并调用公开应用接口；禁止跨模块直查 Mapper/Repository；ModulithStructureTest 必须验证无环。理由：防止 M5 实施过程中形成模块环依赖，System Design §5.2 已确认依赖规则。
 - **假设 1**：维修人员候选有效性 = 账号启用且具有 ROLE-004（契约/领域无技能标签实体）；"技能匹配"由维修 Agent 推荐逻辑承载（推荐理由入时间线，TEST-AGENT-003 eval 覆盖），服务端只校验候选账号有效性；人工指定 repairerId 同样校验。
 - **假设 2**：见决策 2（创建入口白名单与未接线执行器保守拒绝口径）。
@@ -297,7 +297,7 @@ api-client 已在 M5-1 最终 Review 按契约 v1.0.6 重新生成。
 
 - 2026-08-21：创建初版计划，作为 Delivery Plan M5 里程碑的实施 ExecPlan（P007）；完成编码就绪检查并登记决策 1/2/3 与假设 1~12 待项目负责人确认；M5-1~M5-4 与 M4 并行、M5-5/M5-6 依赖 M4 的执行顺序登记在 §6/§7/§10。
 - 2026-08-21：**Migration 编号全局重排（并行计划编号纪律）**：P006（M4）占 V12~V13（agent_run/agent_control/work_item/failed_task），P007（M5）改占 **V14（work_order 五表）~V15（approval_request）**，P005（M6）占 V16~V17（见 P005）；各并行分支编号互不重叠，合入 main 顺序不影响 Flyway 单调性；后续并行计划的 Migration 编号在 ExecPlan 创建时全局分配（登记于 §13 决策 3 与 P005 §13）。
-- 2026-08-26：**M5-0 计划修订与契约升级**（曾旭辉执行）：状态 Draft→Active v1.0.0；负责人改为曾旭辉；分支改为 feat/m5-repair-and-approval（基于 296f794）；Migration 编号改为 V18~V19（V14~V15 作废，避免与已合入的 M4 V13 冲突）；删除所有"M4 未就绪时占位/顺延"口径（M4 PR #31 已合入）；M5 全部步骤直接复用 AgentControlQueryService/WorkItemService/AgentRunRegistrationService/ToolPipeline/AgentRunDispatcher；API Contract 升级至 v1.0.5（新增端点、补字段、补 If-Match/Idempotency-Key）；api-client 重新生成。
+- 2026-08-26：**M5-0 计划修订与契约升级**（曾旭辉执行）：状态 Draft→Active v1.0.0；负责人改为曾旭辉；分支改为 feat/m5-repair-and-approval（基于 296f794）；Migration 编号改为 V18~V20（V14~V15 作废，避免与已合入的 M4 V13 冲突）；删除所有"M4 未就绪时占位/顺延"口径（M4 PR #31 已合入）；M5 全部步骤直接复用 AgentControlQueryService/WorkItemService/AgentRunRegistrationService/ToolPipeline/AgentRunDispatcher；API Contract 升级至 v1.0.5（新增端点、补字段、补 If-Match/Idempotency-Key）；api-client 重新生成。
 - 2026-08-26：**M5-1 准备（v1.0.1）**：work_order 表新增 recommended_repairer_id/recommendation_reason/classification_confidence/l3_reason/classified_at（Agent 分类结果，与 assigned_repairer_id 分离）、owner_feedback_satisfied/reopen_requested/reopen_requested_at（重开流程字段）；assigned_repairer_id 明确仅表示实际已派单；假设 3 改用 owner_feedback_satisfied 判断已获业主确认；假设 7 改用 recommended_repairer_id；confirmWorkOrderReopen 确认后清除 reopen_requested/reopen_requested_at 并重置 closed_without_owner_confirmation=false；tasks/P007-M5-1-workorder-foundation.md 创建。
 - 2026-08-27：**M5-1 Review 修复完成**：附件收紧为 JPEG/PNG/WebP，`files[]` 1—9 张、逐类文件头校验、MinIO 原子写入/失败清理、响应仅返回 `FileReference`；创建接口补幂等三态与 `Idempotency-Replayed`；管理/业主 DTO 分离并补版本及完整时间线字段；业主越权统一 `NOT_FOUND`；V18 补复合租户外键、actor/state/正数约束、business_key 永久唯一；PAGE-OWN-004 接线完成。验证：WorkOrderIntegrationTest 8/8、MigrationTest 通过、Java `mvnw.cmd verify` 200/200、前端 45/45、typecheck/lint/build、OpenAPI、`git diff --check` 通过；OpenAPI 保留既有 74 条 warning。M5-2 未开始。
 - 2026-08-27：最终 Review 修复：Repository 仅查询 `work_order`，楼栋/房屋/业主筛选经 `property.api`/`identity.api` 解析；列表响应改为批量组装并按主要缴费责任人确定 ownerName；`assigned_by_type` 支持 AGENT/SYSTEM；timeout override 增加覆盖行唯一性；WorkOrderQueryService 补 communityId 并建立可信 RLS 上下文；修正分页 total、超长幂等键、MinIO 500/清理和前端稳定幂等键语义。待最终验证。
@@ -312,3 +312,4 @@ api-client 已在 M5-1 最终 Review 按契约 v1.0.6 重新生成。
 - 2026-08-29：**M5-7 测试基础设施修复完成**：service-auth.active-secret（19 个测试类）、app.seed.tenant-id/community-id（18 个测试类）、MigrationTest V20 断言、OwnerPortalIntegrationTest seed 修正；全量回归 273/273 ✅（含 ModulithStructureTest）；selectOne 清零确认；Modulith cycle 已消除（TimeoutScanQueryPort 解耦）；安全矩阵完成（AgentToolGateIntegrationTest 21/21 + SecurityIsolationIntegrationTest 15/15）。
 - 2026-08-29：**M5-8 实现/自动验证/文档完成**：evidence/P007-M5-8-evidence.md 创建（273 测试基线、功能验收矩阵、AC 映射、对抗 eval 完成）；CURRENT.md / 00-index.md / CHANGELOG.md v1.10.0 / 09-delivery-plan.md M5 状态 + BLK-DEL-003 补录同步。**真实浏览器人工验收待项目负责人执行。**
 - 2026-08-29：**M5 文档一致性收口**：统一全部测试数字为独立验证真实值（Java 273/273、前端 65/65、Python 65/65、ApprovalIntegrationTest 9/9、TimeoutIntegrationTest 14/14、TEST-AGENT-003 9 项）；M5-6 移除"部分"标记；M5-7 写明 Modulith cycle 已消除 + 安全矩阵完成 + 对抗 eval 完成；M5-8 拆分自动验证完成与真实浏览器人工验收待执行；V20 新增超时默认值种子行说明补录。
+- 2026-08-29：**M5 最终收口**：修复审批多角色并集查询（ApprovalRequestApplicationService.list/count 改为 OR 谓词，ApprovalIntegrationTest 12/12）；修复 ToolPipeline 上下文恢复（finally 恢复原 Authentication + TenantContext）；端到端链路验证完成（工单创建 → Agent Run → Runtime workOrderId → 签名工具 → 分类/派单/审批成功，AgentToolE2EIntegrationTest 11/11）；文档数字更新为真实验证值（Java 287/287、前端 65/65、Python 67/67）。**真实浏览器人工验收待项目负责人执行。**
