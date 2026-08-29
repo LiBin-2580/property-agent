@@ -1,0 +1,316 @@
+package com.propertyagent.server.workorder;
+
+import com.propertyagent.server.operations.api.WorkItemService;
+import com.propertyagent.server.operations.repository.WorkItemRepository;
+import com.propertyagent.server.shared.TenantContext;
+import com.propertyagent.server.workorder.api.TimeoutScanQueryPort;
+import com.propertyagent.server.workflow.application.WorkOrderTimeoutTaskHandler;
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import jakarta.servlet.http.Cookie;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * TEST-WO-006：超时提醒专项集成测试。
+ *
+ * 三类超时（接单超时/预计完成超时/验收超时）、重复扫描防重、
+ * 阈值调整后按新阈值、默认配置 vs 单工单覆盖优先级。
+ */
+@Testcontainers(disabledWithoutDocker = true)
+@SpringBootTest
+@AutoConfigureMockMvc
+class TimeoutIntegrationTest {
+
+    private static final UUID TENANT = UUID.fromString("11111111-1111-1111-1111-111111111111");
+    private static final UUID COMMUNITY = UUID.fromString("22222222-2222-2222-2222-222222222222");
+    private static final UUID BUILDING = UUID.fromString("33333333-3333-3333-3333-333333333333");
+    private static final UUID UNIT = UUID.fromString("44444444-4444-4444-4444-444444444444");
+    private static final UUID CONTACT = UUID.fromString("77777777-7777-7777-7777-777777777777");
+    private static final UUID OWNER = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    private static final String MANAGER_PASSWORD = "Manager@2026";
+    private static final String OWNER_PASSWORD = "Owner@2026";
+
+    @Container
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:18.4")
+            .withDatabaseName("property_app").withUsername("postgres").withPassword("test");
+
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", () -> "application_role");
+        registry.add("spring.datasource.password", () -> "app_placeholder_2026");
+        registry.add("spring.flyway.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.flyway.user", POSTGRES::getUsername);
+        registry.add("spring.flyway.password", POSTGRES::getPassword);
+        registry.add("service-auth.active-secret", () -> "test-service-auth-secret");
+        registry.add("app.seed.tenant-id", () -> TENANT.toString());
+        registry.add("app.seed.community-id", () -> COMMUNITY.toString());
+    }
+
+    @Autowired MockMvc mockMvc;
+    @Autowired ObjectMapper objectMapper;
+    @Autowired PasswordEncoder passwordEncoder;
+    @Autowired WorkOrderTimeoutTaskHandler timeoutHandler;
+    @Autowired WorkItemService workItemService;
+    @Autowired TimeoutScanQueryPort timeoutScanPort;
+
+    private final JdbcTemplate seed = new JdbcTemplate(new DriverManagerDataSource(
+            POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
+
+    @BeforeEach
+    void seedFixture() {
+        seed.execute("TRUNCATE TABLE work_order_attachment,work_order_event,work_order_assignment,"
+                + "work_order_timeout_settings,work_order,workflow_task,work_item,"
+                + "property_owner_binding,owner_contact_unit,property_unit,building,owner_account,"
+                + "owner_contact,role_assignment,internal_account,spring_session_attributes,spring_session CASCADE");
+        seed.update("INSERT INTO internal_account(id,tenant_id,community_id,username,display_name,password_hash,status,version)"
+                + " VALUES(?,?,?,?,?,?,'ACTIVE',0)", UUID.randomUUID(), TENANT, COMMUNITY,
+                "timeout-manager", "超时经理", passwordEncoder.encode(MANAGER_PASSWORD));
+        seed.update("INSERT INTO role_assignment(id,account_id,tenant_id,role) VALUES(?,(SELECT id FROM internal_account WHERE username=?),?,'ROLE-001')",
+                UUID.randomUUID(), "timeout-manager", TENANT);
+        seed.update("INSERT INTO building(id,tenant_id,community_id,name,code) VALUES(?,?,?,?,?)",
+                BUILDING, TENANT, COMMUNITY, "1号楼", "B01");
+        seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version) VALUES(?,?,?,?,?,?,0)",
+                UNIT, TENANT, COMMUNITY, BUILDING, "1-101", 89.50);
+        seed.update("INSERT INTO owner_contact(id,tenant_id,community_id,name,phone,version) VALUES(?,?,?,?,?,0)",
+                CONTACT, TENANT, COMMUNITY, "张三", "13800000001");
+        seed.update("INSERT INTO owner_account(id,tenant_id,community_id,contact_id,phone,password_hash,status,version) VALUES(?,?,?,?,?,?, 'ACTIVE',0)",
+                OWNER, TENANT, COMMUNITY, CONTACT, "13800000001", passwordEncoder.encode(OWNER_PASSWORD));
+        seed.update("INSERT INTO property_owner_binding(id,tenant_id,community_id,unit_id,owner_account_id,is_primary_payer,effective_from,version) VALUES(?,?,?,?,?,TRUE,CURRENT_DATE,0)",
+                UUID.randomUUID(), TENANT, COMMUNITY, UNIT, OWNER);
+
+        // 建立 TenantContext 以便 timeoutHandler 正常运行
+        var auth = new UsernamePasswordAuthenticationToken("timeout-test", null,
+                java.util.List.of(() -> "ROLE-001"));
+        auth.setDetails(new TenantContext(TENANT, COMMUNITY, UUID.randomUUID()));
+        SecurityContextHolder.getContext().setAuthentication(auth);
+    }
+
+    @Test
+    void acceptanceTimeoutCreatesReminderWhenPastThreshold() throws Exception {
+        UUID woId = createWorkOrder("超时-接单", "PENDING_ASSIGNMENT");
+        UUID repairerId = seed.queryForObject("SELECT id FROM internal_account WHERE username='timeout-manager'", UUID.class);
+        assignWorkOrder(woId, repairerId);
+
+        // 回拨 assigned_at 使其超过 30 分钟默认超时
+        seed.update("UPDATE work_order_assignment SET assigned_at = now() - interval '31 minutes' WHERE work_order_id=?", woId);
+
+        // 执行超时扫描
+        timeoutHandler.handle("{}");
+
+        // 验证创建了接单超时提醒
+        Integer count = seed.queryForObject(
+                "SELECT count(*) FROM work_item WHERE tenant_id=? AND object_id=? AND type='WORK_ORDER_TIMEOUT'",
+                Integer.class, TENANT, woId);
+        assertEquals(1, count, "接单超时应创建一个提醒");
+    }
+
+    @Test
+    void expectedCompletionTimeoutCreatesReminderWhenPastThreshold() throws Exception {
+        UUID woId = createWorkOrder("超时-完成", "PENDING_ASSIGNMENT");
+        UUID repairerId = seed.queryForObject("SELECT id FROM internal_account WHERE username='timeout-manager'", UUID.class);
+        assignWorkOrder(woId, repairerId);
+        acceptWorkOrder(woId, repairerId);
+
+        // 设置 expected_completion_at 为过去时间
+        seed.update("UPDATE work_order SET expected_completion_at = now() - interval '1 hour' WHERE id=?", woId);
+
+        timeoutHandler.handle("{}");
+
+        Integer count = seed.queryForObject(
+                "SELECT count(*) FROM work_item WHERE tenant_id=? AND object_id=? AND type='WORK_ORDER_TIMEOUT'",
+                Integer.class, TENANT, woId);
+        assertEquals(1, count, "预计完成超时应创建一个提醒");
+    }
+
+    @Test
+    void inspectionTimeoutCreatesReminderWhenPastThreshold() throws Exception {
+        UUID woId = createWorkOrder("超时-验收", "PENDING_ASSIGNMENT");
+        UUID repairerId = seed.queryForObject("SELECT id FROM internal_account WHERE username='timeout-manager'", UUID.class);
+        assignWorkOrder(woId, repairerId);
+        acceptWorkOrder(woId, repairerId);
+        completeWorkOrder(woId, repairerId);
+
+        // 回拨 completed_at 使其超过 24 小时默认超时
+        seed.update("UPDATE work_order SET completed_at = now() - interval '25 hours' WHERE id=?", woId);
+
+        timeoutHandler.handle("{}");
+
+        Integer count = seed.queryForObject(
+                "SELECT count(*) FROM work_item WHERE tenant_id=? AND object_id=? AND type='WORK_ORDER_TIMEOUT'",
+                Integer.class, TENANT, woId);
+        assertEquals(1, count, "验收超时应创建一个提醒");
+    }
+
+    @Test
+    void noReminderWhenNotPastThreshold() {
+        UUID woId = createWorkOrderDirect("未超时工单", "PENDING_ACCEPTANCE");
+        UUID repairerId = seed.queryForObject("SELECT id FROM internal_account WHERE username='timeout-manager'", UUID.class);
+        // 创建刚发生的指派（未超过 30 分钟）
+        seed.update("INSERT INTO work_order_assignment(id,tenant_id,community_id,work_order_id,repairer_id,assigned_by_type,reason,assigned_at,status) VALUES(?,?,?,?,?,'STAFF','测试指派',NOW(),'ASSIGNED')",
+                UUID.randomUUID(), TENANT, COMMUNITY, woId, repairerId);
+
+        // 工单刚创建，不应超时
+        timeoutHandler.handle("{}");
+
+        Integer count = seed.queryForObject(
+                "SELECT count(*) FROM work_item WHERE tenant_id=? AND type='WORK_ORDER_TIMEOUT'",
+                Integer.class, TENANT);
+        assertEquals(0, count, "未超时不应创建提醒");
+    }
+
+    @Test
+    void repeatedScanDoesNotDuplicateReminder() {
+        UUID woId = createWorkOrderDirect("重复扫描", "PENDING_ACCEPTANCE");
+        UUID repairerId = seed.queryForObject("SELECT id FROM internal_account WHERE username='timeout-manager'", UUID.class);
+        // 创建指派记录
+        seed.update("INSERT INTO work_order_assignment(id,tenant_id,community_id,work_order_id,repairer_id,assigned_by_type,reason,assigned_at,status) VALUES(?,?,?,?,?,'STAFF','测试指派',now() - interval '31 minutes','ASSIGNED')",
+                UUID.randomUUID(), TENANT, COMMUNITY, woId, repairerId);
+
+        // 第一次扫描
+        timeoutHandler.handle("{}");
+        Integer firstCount = seed.queryForObject(
+                "SELECT count(*) FROM work_item WHERE tenant_id=? AND object_id=? AND type='WORK_ORDER_TIMEOUT'",
+                Integer.class, TENANT, woId);
+
+        // 第二次扫描（相同 occurrence key）
+        timeoutHandler.handle("{}");
+        Integer secondCount = seed.queryForObject(
+                "SELECT count(*) FROM work_item WHERE tenant_id=? AND object_id=? AND type='WORK_ORDER_TIMEOUT'",
+                Integer.class, TENANT, woId);
+
+        assertEquals(firstCount, secondCount, "重复扫描不应重复创建提醒");
+    }
+
+    @Test
+    void perWorkOrderOverrideTakesPriorityOverDefault() throws Exception {
+        UUID woId = createWorkOrder("覆盖阈值", "PENDING_ASSIGNMENT");
+        UUID repairerId = seed.queryForObject("SELECT id FROM internal_account WHERE username='timeout-manager'", UUID.class);
+        assignWorkOrder(woId, repairerId);
+
+        // 设置单工单覆盖为 10 分钟
+        Auth manager = loginManager();
+        mockMvc.perform(put("/api/v1/work-orders/" + woId + "/timeout-settings")
+                        .with(xsrf(manager))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"acceptanceTimeoutMinutes\":10,\"inspectionTimeoutHours\":1}"))
+                .andExpect(status().isOk());
+
+        // 回拨 assigned_at 15 分钟（超过覆盖的 10 分钟但不超过默认 30 分钟）
+        seed.update("UPDATE work_order_assignment SET assigned_at = now() - interval '15 minutes' WHERE work_order_id=?", woId);
+
+        timeoutHandler.handle("{}");
+
+        Integer count = seed.queryForObject(
+                "SELECT count(*) FROM work_item WHERE tenant_id=? AND object_id=? AND type='WORK_ORDER_TIMEOUT'",
+                Integer.class, TENANT, woId);
+        assertEquals(1, count, "覆盖阈值应生效（15分钟 > 10分钟覆盖）");
+    }
+
+    @Test
+    void defaultSettingsAre30MinutesAnd24Hours() {
+        // 没有单工单覆盖时应使用默认值 30 分钟 / 24 小时
+        UUID woId = createWorkOrderDirect("默认配置", "PENDING_ACCEPTANCE");
+        UUID repairerId = seed.queryForObject("SELECT id FROM internal_account WHERE username='timeout-manager'", UUID.class);
+        seed.update("INSERT INTO work_order_assignment(id,tenant_id,community_id,work_order_id,repairer_id,assigned_by_type,reason,assigned_at,status) VALUES(?,?,?,?,?,'STAFF','测试指派',now() - interval '20 minutes','ASSIGNED')",
+                UUID.randomUUID(), TENANT, COMMUNITY, woId, repairerId);
+
+        // 20 分钟内（< 默认 30 分钟），不应超时
+        timeoutHandler.handle("{}");
+        Integer count = seed.queryForObject(
+                "SELECT count(*) FROM work_item WHERE tenant_id=? AND type='WORK_ORDER_TIMEOUT'",
+                Integer.class, TENANT);
+        assertEquals(0, count, "20分钟内不应超时（默认30分钟阈值）");
+    }
+
+    // ── 辅助方法 ──
+
+    private UUID createWorkOrder(String desc, String status) throws Exception {
+        Auth manager = loginManager();
+        MvcResult result = mockMvc.perform(post("/api/v1/work-orders").with(xsrf(manager))
+                        .header("Idempotency-Key", "timeout-" + UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"unitId\":\"" + UNIT + "\",\"category\":\"维修\",\"description\":\"" + desc + "\",\"contactPhone\":\"13800000001\"}"))
+                .andExpect(status().isCreated()).andReturn();
+        JsonNode json = objectMapper.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        UUID id = UUID.fromString(json.get("id").asText());
+        if (!"PENDING_ASSIGNMENT".equals(status)) {
+            seed.update("UPDATE work_order SET status=? WHERE id=?", status, id);
+        }
+        return id;
+    }
+
+    private UUID createWorkOrderDirect(String desc, String status) {
+        UUID id = UUID.randomUUID();
+        seed.update("INSERT INTO work_order(id,tenant_id,community_id,unit_id,no,description,contact_phone,status,version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,0,NOW(),NOW())",
+                id, TENANT, COMMUNITY, UNIT, "WO-TIMEOUT-" + id.toString().substring(0, 8), desc, "13800000001", status);
+        return id;
+    }
+
+    private void assignWorkOrder(UUID woId, UUID repairerId) {
+        seed.update("UPDATE work_order SET status='PENDING_ACCEPTANCE', assigned_repairer_id=?, version=1 WHERE id=?",
+                repairerId, woId);
+        seed.update("INSERT INTO work_order_assignment(id,tenant_id,community_id,work_order_id,repairer_id,assigned_by_type,reason,assigned_at,status) VALUES(?,?,?,?,?,'STAFF','测试指派',NOW(),'ASSIGNED')",
+                UUID.randomUUID(), TENANT, COMMUNITY, woId, repairerId);
+    }
+
+    private void acceptWorkOrder(UUID woId, UUID repairerId) {
+        seed.update("UPDATE work_order SET status='IN_PROGRESS', version=2 WHERE id=?", woId);
+        seed.update("UPDATE work_order_assignment SET status='ACCEPTED', accepted_at=NOW() WHERE work_order_id=? AND repairer_id=? AND status='ASSIGNED'",
+                woId, repairerId);
+    }
+
+    private void completeWorkOrder(UUID woId, UUID repairerId) {
+        seed.update("UPDATE work_order SET status='PENDING_INSPECTION', completed_at=NOW(), version=3 WHERE id=?", woId);
+    }
+
+    private Auth loginManager() throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/v1/auth/internal/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"timeout-manager\",\"password\":\"" + MANAGER_PASSWORD + "\"}"))
+                .andExpect(status().isOk()).andReturn();
+        Cookie session = result.getResponse().getCookie("SESSION");
+        Cookie token = result.getResponse().getCookie("XSRF-TOKEN");
+        return new Auth(session.getValue(), token.getValue());
+    }
+
+    private static RequestPostProcessor xsrf(Auth auth) {
+        return request -> {
+            request.setCookies(new Cookie("SESSION", auth.sessionId()), new Cookie("XSRF-TOKEN", auth.xsrfToken()));
+            request.addHeader("X-XSRF-TOKEN", auth.xsrfToken());
+            return request;
+        };
+    }
+
+    private record Auth(String sessionId, String xsrfToken) {}
+}
