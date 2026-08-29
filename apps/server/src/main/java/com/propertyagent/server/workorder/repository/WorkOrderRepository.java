@@ -94,7 +94,7 @@ public class WorkOrderRepository {
                    AND ((w.status='PENDING_ACCEPTANCE' AND a.assigned_at IS NOT NULL AND a.assigned_at + (COALESCE(s.acceptance_timeout_minutes,30) * interval '1 minute') <= ?)
                      OR (w.status='IN_PROGRESS' AND w.expected_completion_at IS NOT NULL AND w.expected_completion_at <= ?)
                      OR (w.status='PENDING_INSPECTION' AND w.completed_at IS NOT NULL AND w.completed_at + (COALESCE(s.inspection_timeout_hours,24) * interval '1 hour') <= ?))
-                """, (rs,n)->new TimeoutCandidate(rs.getObject("id",UUID.class),rs.getObject("tenant_id",UUID.class),rs.getObject("community_id",UUID.class),rs.getString("status"),instant(rs,"occurred_at"),rs.getString("occurrence_key"),rs.getInt("acceptance_minutes"),rs.getInt("inspection_hours")), now,now,now);
+                """, (rs,n)->new TimeoutCandidate(rs.getObject("id",UUID.class),rs.getObject("tenant_id",UUID.class),rs.getObject("community_id",UUID.class),rs.getString("status"),instant(rs,"occurred_at"),rs.getString("occurrence_key"),rs.getInt("acceptance_minutes"),rs.getInt("inspection_hours")), timestamp(now),timestamp(now),timestamp(now));
     }
 
     public int cancelWorkOrder(UUID tenantId, UUID id, long version, String reason) {

@@ -23,7 +23,6 @@ import com.propertyagent.server.workorder.domain.WorkOrderAttachment;
 import com.propertyagent.server.workorder.domain.WorkOrderEvent;
 import com.propertyagent.server.workorder.dto.WorkOrderDtos;
 import com.propertyagent.server.workorder.repository.WorkOrderRepository;
-import com.propertyagent.server.workflow.api.TaskEnqueueService;
 import io.minio.BucketExistsArgs;
 import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
@@ -73,14 +72,13 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
     private final RepairerQueryService repairers;
     private final ObjectMapper objectMapper;
     private final WorkOrderApprovalCoordinationPort approvalCoordination;
-    private final TaskEnqueueService taskEnqueue;
 
     public WorkOrderApplicationService(WorkOrderRepository repository, UnitOwnerBindingQueryService bindings,
             CurrentActorService actors, ConversationUnitQueryService units, OwnerAccountQueryService owners,
             InternalAccountQueryService staff, MinioClient minio, ObjectStorageProperties storage, JdbcTemplate jdbc,
             org.springframework.context.ApplicationEventPublisher events, WorkItemService workItemService,
             RepairerQueryService repairers, ObjectMapper objectMapper,
-            WorkOrderApprovalCoordinationPort approvalCoordination, TaskEnqueueService taskEnqueue) {
+            WorkOrderApprovalCoordinationPort approvalCoordination) {
         this.repository = repository; this.bindings = bindings; this.actors = actors;
         this.units = units; this.owners = owners; this.staff = staff;
         this.minio = minio; this.storage = storage; this.jdbc = jdbc; this.events = events;
@@ -88,7 +86,6 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         this.repairers = repairers;
         this.objectMapper = objectMapper;
         this.approvalCoordination = approvalCoordination;
-        this.taskEnqueue = taskEnqueue;
     }
 
     @Transactional
@@ -102,7 +99,6 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         WorkOrder wo = build(ctx, request); repository.insertWorkOrder(wo);
         recordEvent(ctx, wo.getId(), "CREATED", null, wo.getStatus(), "STAFF", ctx.operatorId(), staffName());
         events.publishEvent(new WorkOrderCreatedEvent(ctx.tenantId(), ctx.communityId(), wo.getId(), wo.getNo()));
-        taskEnqueue.enqueueAt("workorder_timeout_scan", "{}", "workorder-timeout:" + ctx.tenantId() + ":" + ctx.communityId() + ":" + Instant.now().getEpochSecond() / 60, Instant.now());
         completeIdempotency(ctx.tenantId(), key, wo.getId());
         return new WorkOrderDtos.CreationResult(toStaffResponse(wo), false);
     }
@@ -118,7 +114,6 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         WorkOrder wo = build(ctx, request); repository.insertWorkOrder(wo);
         recordEvent(ctx, wo.getId(), "CREATED", null, wo.getStatus(), "OWNER", ctx.operatorId(), "业主");
         events.publishEvent(new WorkOrderCreatedEvent(ctx.tenantId(), ctx.communityId(), wo.getId(), wo.getNo()));
-        taskEnqueue.enqueueAt("workorder_timeout_scan", "{}", "workorder-timeout:" + ctx.tenantId() + ":" + ctx.communityId() + ":" + Instant.now().getEpochSecond() / 60, Instant.now());
         completeIdempotency(ctx.tenantId(), key, wo.getId());
         return new WorkOrderDtos.CreationResult(toOwnerResponse(wo), false);
     }
