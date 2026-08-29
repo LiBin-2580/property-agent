@@ -28,9 +28,9 @@ def test_route_by_agent_type_customer_service() -> None:
 
 
 def test_route_by_agent_type_work_order() -> None:
-    """WORK_ORDER 应路由到 create_recovery_work_item（M4 阶段）。"""
+    """WORK_ORDER 应路由到维修子图 work_order。"""
     state = {"agent_type": "WORK_ORDER"}
-    assert route_by_agent_type(state) == "create_recovery_work_item"
+    assert route_by_agent_type(state) == "work_order"
 
 
 def test_route_by_agent_type_collection() -> None:
