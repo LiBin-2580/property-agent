@@ -1,6 +1,6 @@
 # P005-M6-8 验收证据
 
-日期：2026-08-22  
+日期：2026-08-22
 分支：`feature/m6-billing-and-payments`
 
 ## 1. 交付范围
@@ -68,4 +68,3 @@
 
 - `cancelBill` 的 PENDING ApprovalRequest 失效接线等待 M5 approval 模块合入；代码保留 P005 决策 1 TODO。
 - 取消账单后的催缴终止等待 M7 collection 表与状态机接线；M6 不建立催缴实体，符合 Delivery Plan 假设 4。
-
