@@ -1,10 +1,10 @@
 package com.propertyagent.server.workorder;
 
 import com.propertyagent.server.operations.api.WorkItemService;
-import com.propertyagent.server.operations.repository.WorkItemRepository;
 import com.propertyagent.server.shared.TenantContext;
 import com.propertyagent.server.workorder.api.TimeoutScanQueryPort;
 import com.propertyagent.server.workflow.application.WorkOrderTimeoutTaskHandler;
+import io.minio.MinioClient;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,6 +19,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -27,8 +28,6 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
-
-import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.UUID;
@@ -83,6 +82,7 @@ class TimeoutIntegrationTest {
     @Autowired WorkOrderTimeoutTaskHandler timeoutHandler;
     @Autowired WorkItemService workItemService;
     @Autowired TimeoutScanQueryPort timeoutScanPort;
+    @MockitoBean MinioClient minioClient;
 
     private final JdbcTemplate seed = new JdbcTemplate(new DriverManagerDataSource(
             POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));

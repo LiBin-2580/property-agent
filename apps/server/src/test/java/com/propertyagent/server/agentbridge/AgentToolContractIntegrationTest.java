@@ -1,11 +1,13 @@
 package com.propertyagent.server.agentbridge;
 
 import com.propertyagent.server.agentbridge.application.ToolWhitelist;
+import io.minio.MinioClient;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -44,6 +46,9 @@ class AgentToolContractIntegrationTest {
         registry.add("app.seed.tenant-id", () -> "11111111-1111-1111-1111-111111111111");
         registry.add("app.seed.community-id", () -> "22222222-2222-2222-2222-222222222222");
     }
+
+    @MockitoBean
+    private MinioClient minioClient;
 
     @Autowired
     private ToolWhitelist toolWhitelist;
