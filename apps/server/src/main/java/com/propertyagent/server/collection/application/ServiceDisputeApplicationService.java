@@ -45,7 +45,7 @@ public class ServiceDisputeApplicationService {
         CollectionDtos.Decision decision = null;
         if (d.getDecisionOutcome() != null) {
             decision = new CollectionDtos.Decision(
-                    d.getDecisionOutcome(), d.getDecisionDecidedBy(), d.getDecisionDecidedAt());
+                    d.getDecisionOutcome(), d.getDecidedBy(), d.getDecidedAt());
         }
         return new CollectionDtos.ServiceDisputeResponse(
                 d.getId(), d.getUnitId(), null, d.getReason(), d.getStatus(),

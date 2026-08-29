@@ -15,11 +15,19 @@ public interface PaymentPromiseRepository {
 
     List<PaymentPromise> findByOwnerAccountId(UUID tenantId, UUID ownerAccountId);
 
+    List<PaymentPromise> findByOwnerAccountId(UUID tenantId, UUID ownerAccountId, long offset, int limit);
+
     Optional<PaymentPromise> findById(UUID tenantId, UUID id);
 
     void insert(PaymentPromise promise);
 
     int update(PaymentPromise promise);
+
+    long countByStatus(UUID tenantId, String status);
+
+    long countByOwnerAccountId(UUID tenantId, UUID ownerAccountId);
+
+    List<PaymentPromise> findByStatus(UUID tenantId, String status, long offset, int limit);
 
     /** 找到到期未决的承诺（DUE 状态，promisedDate < today）。 */
     List<PaymentPromise> findOverduePromises(UUID tenantId);
