@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环已完成并通过验收；M4 Agent 运行时底座与客服 Agent 已完成；M5 报修与审批（P007）实现与自验完成，等待最终 Review（M5-0~M5-8 全部实现，含 Modulith cycle 修复、L3 安全网、eval 评测集、TEST-WO-006/TEST-CON-005 安全门禁测试）；M6 账单与缴费已完成。稳定产品与工程文档保持 Active，追踪矩阵相关行保持 Ready。
+M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环已完成并通过验收；M4 Agent 运行时底座与客服 Agent 已完成；M5 报修与审批（P007）实现与自动验证完成，等待最终 Review 和真实浏览器人工验收（M5-0~M5-8 全部实现，Java 273/273、前端 65/65、Python 65/65、对抗 eval 全部通过）；M6 账单与缴费已完成。稳定产品与工程文档保持 Active，追踪矩阵相关行保持 Ready。
 
 ## 当前负责人
 
@@ -103,20 +103,20 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 
 ## 进行中
 
-- P007-M5（报修与审批）：**M5 实现与自验完成，等待最终 Review（2026-08-29）**。M5-0~M5-8 全部实现——workorder 模块 + approval 模块 + 超时提醒 + 前端三端页面 + Java 工具端点（8 个）+ Python 维修子图 + Modulith cycle 修复（TimeoutScanQueryPort 解耦）+ L3 安全网 + eval 评测集（26 分类 + 15 派单）+ TEST-WO-006 超时测试 + TEST-CON-005 安全门禁测试。证据 `evidence/P007-M5-8-evidence.md`。
+- P007-M5（报修与审批）：**M5 实现与自动验证完成，等待最终 Review 和真实浏览器人工验收（2026-08-29）**。M5-0~M5-8 全部实现——workorder 模块 + approval 模块 + 超时提醒 + 前端三端页面 + Java 工具端点（8 个）+ Python 维修子图 + 对抗 eval 完成（mock gateway 确定性门禁 eval，26 分类 + 16 决策，安全网覆盖率 ≥ 90%，L3 零漏判）+ 安全矩阵完成（AgentToolGate 21 + SecurityIsolation 15）+ 配置收敛完成。Java 273/273、前端 65/65、Python 65/65 全绿。证据 `evidence/P007-M5-8-evidence.md`。
 - P005-M6（账单与缴费）：M6-1~M6-8 主链路已实现；2026-08-23 遗漏审计 S1~S4 修复完成；2026-08-24 遗漏修复收口完成（跨 Tenant 安全矩阵17测试、security_event 显式上下文安全日志、业主安全 TEST-SEC-009、前端 billingLogic.ts 提取重构、测试断言与文档修正）；遗漏修复和本地验证完成，等待复审。
 - P006-M4（Agent 运行时底座与客服 Agent）：**M4 里程碑已完成（2026-08-23）**。eval live P/R = 0.692/0.667 未达标（如实记录，不降阈值），编造率 0.000 达标。证据 `evidence/P006-M4-6-evidence.md`。
 
 ## 下一步
 
-1. **M5 实现与自验完成，等待最终 Review**：M5-0~M5-8 全部实现，包括 Modulith cycle 修复、L3 安全网、eval 评测集、TEST-WO-006、TEST-CON-005。
+1. **M5 实现与自动验证完成，等待最终 Review 和真实浏览器人工验收**：M5-0~M5-8 全部实现，Java 273/273、前端 65/65、Python 65/65、对抗 eval 全部通过。
 2. M6（P005）已完成，等待项目负责人复审。
 3. API Contract v1.0.6 已升级（M5-1 最终 follow-up），含新增端点和字段补全。
 4. 下一步：M7（智能追缴）或 M8（Agent 治理/看板）。
 
 ## 当前阻塞
 
-- `BLK-DEL-003`（实现门禁）：M2 部分已关闭（2026-08-19），M3 部分已关闭（2026-08-20），M4 部分已关闭（2026-08-23），M5 部分已关闭（2026-08-26，P007 Active，Migration V18~V19 确定），M6 部分已关闭（2026-08-22）；无未关闭阻塞。
+- `BLK-DEL-003`（实现门禁）：M2 部分已关闭（2026-08-19），M3 部分已关闭（2026-08-20），M4 部分已关闭（2026-08-23），M5 部分已关闭（2026-08-26，P007 Active，Migration V18~V20 确定），M6 部分已关闭（2026-08-22）；无未关闭阻塞。
 - `BLK-SYS-007`（真实 MiMo 联调）：**部分关闭（2026-08-23）**——网关连通成功 + 编造率 0 + 错误路径验证通过；P/R 未达标如实记录（精确率 0.692/召回率 0.667 < 0.90），不降阈值。图片多模态验证留 M9。
 - 无可靠来源的行业数字已排除出项目事实；效率和收益数字仅作为试点假设，不进入 V1 硬性验收。
 
@@ -128,8 +128,7 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 - `docs/plans/completed/P004-m3-knowledge-and-customer-service.md`（已完成并归档，2026-08-21；M3 知识库与客服对话人工闭环交付，验收通过）
 - `docs/plans/active/P005-m6-billing-and-payments.md`（Review v1.1.0，2026-08-24 更新；M6 实现、Review 修复与遗漏收口完成，等待项目负责人复审）
 - `docs/plans/active/P006-m4-agent-runtime-and-customer-service-agent.md`（Active v1.0.0，2026-08-21；M4 Agent 运行时底座与客服 Agent，负责人李彬，三决策已确认，P006-M4-1a/1b/2/3/4a/4b/5/6 已完成，M4 里程碑完成）
-- `docs/plans/active/P007-m5-workorder-and-approval.md`（Active v1.2.0，2026-08-29；M5 里程碑基本完成，M5-0~M5-5+M5-7+M5-8 已完成，M5-6 Java+Python 已实现 eval 待补充，负责人曾旭辉）
-- P007-M5-6（2026-08-29）：Java 4 个工具端点 + Python 维修子图实现；M5-7 测试基础设施修复 + 全量回归 225/225；M5-8 文档传播完成。遗留：eval 评测集、Modulith cycle、SecurityIsolation 扩展。
+- `docs/plans/active/P007-m5-workorder-and-approval.md`（Active v1.2.0，2026-08-29；M5 实现与自动验证完成，等待最终 Review 和真实浏览器人工验收，负责人曾旭辉）
 
 ## 当前验证状态
 

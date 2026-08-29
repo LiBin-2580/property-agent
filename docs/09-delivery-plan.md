@@ -359,7 +359,7 @@ M2/M3 全部；对话接管、消息、知识库发布链路。
 
 ### M5 报修工单闭环与 L2 审批
 
-> **State: 基本完成（2026-08-29）**——M5-0~M5-5、M5-7、M5-8 已完成；M5-6 Java 工具端点和 Python 维修子图已实现，eval 评测集待补充；遗留 ModulithStructureTest cycle 和 SecurityIsolation M5 扩展。证据 `evidence/P007-M5-8-evidence.md`。
+> **State: 实现与自动验证完成，等待最终 Review 和真实浏览器人工验收（2026-08-29）**——M5-0~M5-8 全部实现，Java 273/273、前端 65/65、Python 65/65、对抗 eval（mock gateway 确定性门禁）全部通过。证据 `evidence/P007-M5-8-evidence.md`。
 
 #### 业务目标
 

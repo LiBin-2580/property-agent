@@ -53,7 +53,7 @@ ExecPlan 是复杂任务从设计到验证的自包含执行文档。读者只�
 Flyway Migration 编号必须全局唯一且单调递增（Flyway 默认禁止 out-of-order），并行分支若各自从同一编号开始，合入 `main` 时必然冲突。因此：
 
 1. 每个 ExecPlan 创建时，其 Migration 编号区间在创建时全局登记占用（登记在 `docs/00-index.md` 当前活跃计划节），不与既有与并行的计划重叠。
-2. 当前占用：P006（M4）→ V12~V13（agent_run/agent_control/work_item/failed_task）、P005（M6）→ V16~V17（billing）、P007（M5）→ V18~V19（work_order/approval_request）。
+2. 当前占用：P006（M4）→ V12~V13（agent_run/agent_control/work_item/failed_task）、P005（M6）→ V16~V17（billing）、P007（M5）→ V18~V20（work_order/approval_request + V20 超时默认值种子行）。
 3. 若未来出现乱序合入（编号小者后合入），由合入 PR 在合并前重命名低版本 Migration 文件保持单调，不启用 `flyway.outOfOrder`。
 4. 计划内多个 Migration 文件编号连续分配；后续计划顺延占用。
 

@@ -13,19 +13,20 @@ owner: 曾旭辉
 
 | 套件 | run/pass/fail/skip | 状态 |
 |------|-------------------|------|
-| Java mvnw clean verify（含 Modulith） | 272/272/0/0 | ✅ 全绿 |
+| Java mvnw clean verify（含 ModulithStructureTest） | 273/273/0/0 | ✅ 全绿 |
+| 前端 Vitest | 65/65/0/0 | ✅ 全绿 |
 | MigrationTest（V1~V20） | 10/10/0/0 | ✅ 全绿 |
 | WorkOrderIntegrationTest | 17/17/0/0 | ✅ 全绿 |
 | AgentToolGateIntegrationTest | 21/21/0/0 | ✅ 全绿 |
 | SecurityIsolationIntegrationTest | 15/15/0/0 | ✅ 全绿 |
-| ApprovalIntegrationTest | 8/8/0/0 | ✅ 全绿 |
-| TimeoutIntegrationTest | 13/13/0/0 | ✅ 全绿（含 settings 版本乐观锁 + 并发冲突） |
+| ApprovalIntegrationTest | 9/9/0/0 | ✅ 全绿 |
+| TimeoutIntegrationTest | 14/14/0/0 | ✅ 全绿（含 settings 版本乐观锁 + 并发冲突） |
 | ModulithStructureTest | 1/1/0/0 | ✅ 全绿 |
-| Python agent-runtime pytest | 9/9/0/0 | ✅ 全绿 |
+| Python agent-runtime pytest | 65/65/0/0 | ✅ 全绿 |
 
-### eval 指标（TEST-AGENT-003，mock gateway 确定性门禁 eval）
+### eval 指标（TEST-AGENT-003，mock gateway 确定性门禁 eval，9 项）
 
-注：这是"mock gateway 确定性门禁 eval"，不是真实模型准确率。mock 模型故意返回错误决策（对抗输入），验证生产安全网能覆盖为安全决策。
+注：这是"mock gateway 确定性门禁 eval"，不是真实模型准确率。mock 模型故意返回错误决策（对抗输入），验证生产安全网能覆盖为安全决策。不得冒充真实模型准确率。
 
 | 指标 | 值 | 阈值 | 状态 |
 |------|-----|------|------|
@@ -41,7 +42,8 @@ owner: 曾旭辉
 
 ### 遗留项
 
-- 无遗留项。ModulithStructureTest cycle 已修复（TimeoutScanQueryPort 解耦）。
+- 无遗留项。ModulithStructureTest cycle 已修复（TimeoutScanQueryPort 解耦）。SecurityIsolationIntegrationTest 15/15 已完成。对抗 eval 已完成（mock gateway 确定性门禁 eval，TEST-AGENT-003 9 项）。
+- 真实浏览器人工验收待项目负责人执行。
 
 ## 2. 功能验收矩阵
 
@@ -59,9 +61,9 @@ owner: 曾旭辉
 | 物业验收通过/不通过 | FR-WO-008, FR-WO-010 | ✅ | WorkOrderIntegrationTest |
 | 业主反馈未解决→重开 | FR-WO-009, AC-012, BR-012 | ✅ | WorkOrderIntegrationTest |
 | 取消/驳回 | INV-012 | ✅ | WorkOrderIntegrationTest |
-| 超时提醒 | FR-WO-011, AC-033 | ✅ | TimeoutIntegrationTest 13/13 |
+| 超时提醒 | FR-WO-011, AC-033 | ✅ | TimeoutIntegrationTest 14/14 |
 | 时间线完整性 | FR-WO-012 | ✅ | WorkOrderIntegrationTest |
-| 审批生命周期 | STATE-APR-001 | ✅ | ApprovalIntegrationTest 8/8 |
+| 审批生命周期 | STATE-APR-001 | ✅ | ApprovalIntegrationTest 9/9 |
 | 审批过期扫描 | BLK-DOM-003 | ✅ | ApprovalExpireTaskHandler |
 | 跨 Tenant 安全隔离 | TEST-SEC-004 | ✅ | SecurityIsolationIntegrationTest 15/15 |
 | Migration V18~V20 | BLK-DEL-003 M5 | ✅ | MigrationTest 10/10 |
@@ -94,7 +96,9 @@ owner: 曾旭辉
 | request-approval 走 workorder 命令端口 | ✅ | AgentWorkOrderService.requestApprovalForWorkOrder |
 | M5 端点跨 Tenant 测试 | ✅ | SecurityIsolationIntegrationTest |
 
-## 3. 冒烟测试记录（模拟）
+## 3. 冒烟测试记录（自动化模拟测试，LangGraph 图执行验证）
+
+**注：以下为自动化模拟测试（LangGraph 图执行验证），不等同于真实浏览器人工验收。真实浏览器人工验收待项目负责人执行。**
 
 ### 普通工单 → 维修 Agent → L1 派单
 

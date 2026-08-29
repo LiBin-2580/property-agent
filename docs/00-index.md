@@ -76,9 +76,9 @@ related_documents:
 - `docs/plans/completed/P004-m3-knowledge-and-customer-service.md`（已完成并归档，2026-08-21；M3 知识库与客服对话人工闭环交付，人工验收通过）
 - `docs/plans/active/P005-m6-billing-and-payments.md`（Review v1.1.0，2026-08-24 更新；M6 实现、Review 修复与遗漏收口完成，等待项目负责人复审）
 - `docs/plans/active/P006-m4-agent-runtime-and-customer-service-agent.md`（Active v1.0.0，2026-08-21；M4 Agent 运行时底座与客服 Agent，负责人李彬，三决策已确认，P006-M4-1a/1b/2/3/4a/4b/5/6 已完成，M4 里程碑完成）
-- `docs/plans/active/P007-m5-workorder-and-approval.md`（Active v1.2.0，2026-08-29；M5 里程碑基本完成，M5-0~M5-5+M5-7+M5-8 已完成，M5-6 eval 待补充，负责人曾旭辉）
+- `docs/plans/active/P007-m5-workorder-and-approval.md`（Active v1.2.0，2026-08-29；M5 实现与自动验证完成，等待最终 Review 和真实浏览器人工验收，负责人曾旭辉）
 
-Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~17、P007→V18~19，见 `docs/PLANS.md` §2。
+Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~17、P007→V18~V20，见 `docs/PLANS.md` §2。
 
 ## 当前关键决策
 
