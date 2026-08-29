@@ -48,6 +48,19 @@ public class ApprovalRequestRepositoryImpl implements ApprovalRequestRepository 
         p.add(limit); p.add(offset);
         return jdbc.query(sql, (rs, n) -> map(rs), p.toArray());
     }
+    public List<ApprovalDtos.ApprovalRequestResponse> list(UUID tenant, String status, List<String> orConditions, List<Object> orParams, long offset, int limit) {
+        String sql = "SELECT * FROM approval_request WHERE tenant_id=?";
+        var p = new java.util.ArrayList<Object>();
+        p.add(tenant);
+        if (status != null) { sql += " AND status=?"; p.add(status); }
+        if (!orConditions.isEmpty()) {
+            sql += " AND (" + String.join(" OR ", orConditions) + ")";
+            p.addAll(orParams);
+        }
+        sql += " ORDER BY created_at DESC LIMIT ? OFFSET ?";
+        p.add(limit); p.add(offset);
+        return jdbc.query(sql, (rs, n) -> map(rs), p.toArray());
+    }
     public long count(UUID tenant, String status, UUID requester, List<Boolean> financeList, boolean mine) {
         String sql = "SELECT count(*) FROM approval_request WHERE tenant_id=?";
         var p = new java.util.ArrayList<Object>();
@@ -71,6 +84,18 @@ public class ApprovalRequestRepositoryImpl implements ApprovalRequestRepository 
                 p.add(financeList.get(0));
                 p.add(financeList.get(1));
             }
+        }
+        Long n = jdbc.queryForObject(sql, Long.class, p.toArray());
+        return n == null ? 0 : n;
+    }
+    public long count(UUID tenant, String status, List<String> orConditions, List<Object> orParams) {
+        String sql = "SELECT count(*) FROM approval_request WHERE tenant_id=?";
+        var p = new java.util.ArrayList<Object>();
+        p.add(tenant);
+        if (status != null) { sql += " AND status=?"; p.add(status); }
+        if (!orConditions.isEmpty()) {
+            sql += " AND (" + String.join(" OR ", orConditions) + ")";
+            p.addAll(orParams);
         }
         Long n = jdbc.queryForObject(sql, Long.class, p.toArray());
         return n == null ? 0 : n;

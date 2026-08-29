@@ -23,7 +23,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -147,6 +149,71 @@ class ApprovalIntegrationTest {
     @Test void mineScopeIncludesRequestsAwaitingMyApproval() {
         UUID id = coordinator.createAssignmentApproval(TENANT, COMMUNITY, UUID.randomUUID(), 1, "mine", UUID.randomUUID(), "其他发起人", "mine", new WorkOrderAssignmentPayload(null, null, "mine"), null);
         assertEquals(1, approvals.list(null, "mine", 0, 50).items().stream().filter(x -> x.id().equals(id)).count());
+    }
+
+    private UUID makeFinanceApproval(UUID id) {
+        fixtureJdbc.update("UPDATE approval_request SET requires_role003=true, action_type='COLLECTION_RESUME' WHERE id=?", id);
+        return id;
+    }
+
+    @Test void role001Plus002SeesNonFinancePlusOwnFinanceApprovals() {
+        UUID me = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        UUID nonFinance = coordinator.createAssignmentApproval(TENANT, COMMUNITY, UUID.randomUUID(), 1,
+                "non-finance", other, "他人", "non-finance", new WorkOrderAssignmentPayload(null, null, "nf"), null);
+        UUID ownApproval = coordinator.createAssignmentApproval(TENANT, COMMUNITY, UUID.randomUUID(), 1,
+                "own", me, "我", "own", new WorkOrderAssignmentPayload(null, null, "own"), null);
+        UUID otherFinance = coordinator.createAssignmentApproval(TENANT, COMMUNITY, UUID.randomUUID(), 1,
+                "other-finance", other, "他人", "other-finance", new WorkOrderAssignmentPayload(null, null, "of"), null);
+        makeFinanceApproval(otherFinance);
+        var auth = new UsernamePasswordAuthenticationToken("multi-role-001-002", null,
+                List.of(new SimpleGrantedAuthority("ROLE-001"), new SimpleGrantedAuthority("ROLE-002")));
+        auth.setDetails(new TenantContext(TENANT, COMMUNITY, me));
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(auth);
+        Set<UUID> visible = approvals.list(null, null, 0, 50).items().stream()
+                .map(ApprovalDtos.ApprovalRequestResponse::id).collect(Collectors.toSet());
+        assertEquals(true, visible.contains(nonFinance), "ROLE-001 应可见非财务审批");
+        assertEquals(true, visible.contains(ownApproval), "ROLE-002 应可见本人发起的审批");
+        assertEquals(false, visible.contains(otherFinance), "ROLE-001 不应可见他人发起的财务审批");
+    }
+
+    @Test void role002Plus003SeesOwnPlusAllFinanceApprovals() {
+        UUID me = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        UUID ownNonFinance = coordinator.createAssignmentApproval(TENANT, COMMUNITY, UUID.randomUUID(), 1,
+                "own-nf", me, "我", "own-nf", new WorkOrderAssignmentPayload(null, null, "onf"), null);
+        UUID otherNonFinance = coordinator.createAssignmentApproval(TENANT, COMMUNITY, UUID.randomUUID(), 1,
+                "other-nf", other, "他人", "other-nf", new WorkOrderAssignmentPayload(null, null, "onf2"), null);
+        UUID otherFinance = coordinator.createAssignmentApproval(TENANT, COMMUNITY, UUID.randomUUID(), 1,
+                "other-finance", other, "他人", "other-finance", new WorkOrderAssignmentPayload(null, null, "of2"), null);
+        makeFinanceApproval(otherFinance);
+        var auth = new UsernamePasswordAuthenticationToken("multi-role-002-003", null,
+                List.of(new SimpleGrantedAuthority("ROLE-002"), new SimpleGrantedAuthority("ROLE-003")));
+        auth.setDetails(new TenantContext(TENANT, COMMUNITY, me));
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(auth);
+        Set<UUID> visible = approvals.list(null, null, 0, 50).items().stream()
+                .map(ApprovalDtos.ApprovalRequestResponse::id).collect(Collectors.toSet());
+        assertEquals(true, visible.contains(ownNonFinance), "ROLE-002 应可见本人发起的审批");
+        assertEquals(false, visible.contains(otherNonFinance), "ROLE-003 不应可见他人发起的非财务审批");
+        assertEquals(true, visible.contains(otherFinance), "ROLE-003 应可见财务审批");
+    }
+
+    @Test void role001Plus003SeesAllApprovals() {
+        UUID me = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        UUID nonFinance = coordinator.createAssignmentApproval(TENANT, COMMUNITY, UUID.randomUUID(), 1,
+                "all-nf", other, "他人", "all-nf", new WorkOrderAssignmentPayload(null, null, "anf"), null);
+        UUID finance = coordinator.createAssignmentApproval(TENANT, COMMUNITY, UUID.randomUUID(), 1,
+                "all-f", other, "他人", "all-f", new WorkOrderAssignmentPayload(null, null, "af"), null);
+        makeFinanceApproval(finance);
+        var auth = new UsernamePasswordAuthenticationToken("multi-role-001-003", null,
+                List.of(new SimpleGrantedAuthority("ROLE-001"), new SimpleGrantedAuthority("ROLE-003")));
+        auth.setDetails(new TenantContext(TENANT, COMMUNITY, me));
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(auth);
+        Set<UUID> visible = approvals.list(null, null, 0, 50).items().stream()
+                .map(ApprovalDtos.ApprovalRequestResponse::id).collect(Collectors.toSet());
+        assertEquals(true, visible.contains(nonFinance), "ROLE-001 应可见非财务审批");
+        assertEquals(true, visible.contains(finance), "ROLE-003 应可见财务审批");
     }
 
     @org.junit.jupiter.api.AfterEach

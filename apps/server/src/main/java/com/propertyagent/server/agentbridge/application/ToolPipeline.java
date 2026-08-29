@@ -96,16 +96,23 @@ public class ToolPipeline {
             throw new BusinessException("INVALID_TOOL_ARGUMENT", HttpStatus.BAD_REQUEST, message);
         }
 
-        // 3. 绑定可信 TenantContext（工具端点无 SecurityContext 认证，需要显式绑定）
-        com.propertyagent.server.shared.TenantContext previous = com.propertyagent.server.shared.TenantContext.current();
-        com.propertyagent.server.shared.TenantContext.set(
-                new com.propertyagent.server.shared.TenantContext(ctx.tenantId(), ctx.communityId(), null));
-        // 3b. 设置 RLS GUCs（工具端点可能不在 @Transactional 内，TenantSqlInterceptor 不会自动设置）
-        jdbcTemplate.queryForObject("SELECT set_config('app.tenant_id', ?, true)",
-                String.class, ctx.tenantId().toString());
-        jdbcTemplate.queryForObject("SELECT set_config('app.community_id', ?, true)",
-                String.class, ctx.communityId() == null ? "" : ctx.communityId().toString());
+        // 3. 保存原上下文（用于 finally 恢复）
+        org.springframework.security.core.Authentication originalAuth =
+                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        com.propertyagent.server.shared.TenantContext originalTenant =
+                com.propertyagent.server.shared.TenantContext.current();
+
         try {
+            // 3a. 绑定可信 TenantContext（工具端点无 SecurityContext 认证，需要显式绑定）
+            com.propertyagent.server.shared.TenantContext.set(
+                    new com.propertyagent.server.shared.TenantContext(ctx.tenantId(), ctx.communityId(), null));
+
+            // 3b. 设置 RLS GUCs（工具端点可能不在 @Transactional 内，TenantSqlInterceptor 不会自动设置）
+            jdbcTemplate.queryForObject("SELECT set_config('app.tenant_id', ?, true)",
+                    String.class, ctx.tenantId().toString());
+            jdbcTemplate.queryForObject("SELECT set_config('app.community_id', ?, true)",
+                    String.class, ctx.communityId() == null ? "" : ctx.communityId().toString());
+
             // 4. ControlGate（写工具需要校验对话状态）
             if (spec.writable() && conversationId != null) {
                 controlGate.assertWritable(ctx, conversationId);
@@ -131,9 +138,17 @@ public class ToolPipeline {
             toolAuditLogger.log(ctx, toolName, "EXECUTED", Map.of("riskLevel", spec.riskLevel()));
             return result;
         } finally {
-            com.propertyagent.server.shared.TenantContext.clear();
-            if (previous != null) {
-                com.propertyagent.server.shared.TenantContext.set(previous);
+            // 恢复原 Authentication
+            if (originalAuth != null) {
+                org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(originalAuth);
+            } else {
+                org.springframework.security.core.context.SecurityContextHolder.clearContext();
+            }
+            // 恢复原 TenantContext
+            if (originalTenant != null) {
+                com.propertyagent.server.shared.TenantContext.set(originalTenant);
+            } else {
+                com.propertyagent.server.shared.TenantContext.clear();
             }
         }
     }

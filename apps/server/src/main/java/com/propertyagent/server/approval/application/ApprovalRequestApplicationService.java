@@ -82,16 +82,35 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
         boolean has001 = has("ROLE-001");
         boolean has002 = has("ROLE-002");
         boolean has003 = has("ROLE-003");
-        UUID requester = (has002 || mine) ? c.operatorId() : null;
         if ("pending".equals(scope)) status = "PENDING";
-        // 多角色取并集：ROLE-001 → requiresRole003=false，ROLE-003 → requiresRole003=true
-        List<Boolean> financeList = new java.util.ArrayList<>();
-        if (has001) financeList.add(Boolean.FALSE);
-        if (has003) financeList.add(Boolean.TRUE);
-        List<ApprovalDtos.ApprovalRequestResponse> items = repository.list(c.tenantId(), status,
-                requester, financeList, mine, offset, limit);
+        if (mine) {
+            // mine 路径：保留原有逻辑（仓库内 OR）
+            UUID requester = has002 ? c.operatorId() : null;
+            java.util.List<Boolean> financeList = new java.util.ArrayList<>();
+            if (has001) financeList.add(Boolean.FALSE);
+            if (has003) financeList.add(Boolean.TRUE);
+            java.util.List<ApprovalDtos.ApprovalRequestResponse> items =
+                    repository.list(c.tenantId(), status, requester, financeList, true, offset, limit);
+            return new ApprovalDtos.ApprovalRequestPage(offset, limit,
+                    repository.count(c.tenantId(), status, requester, financeList, true), items);
+        }
+        // 非 mine 路径：构建 OR 谓词，各角色范围取并集
+        java.util.List<String> orConditions = new java.util.ArrayList<>();
+        java.util.List<Object> orParams = new java.util.ArrayList<>();
+        if (has002) {
+            orConditions.add("requester_id=?");
+            orParams.add(c.operatorId());
+        }
+        if (has001) {
+            orConditions.add("requires_role003=false");
+        }
+        if (has003) {
+            orConditions.add("requires_role003=true");
+        }
+        java.util.List<ApprovalDtos.ApprovalRequestResponse> items =
+                repository.list(c.tenantId(), status, orConditions, orParams, offset, limit);
         return new ApprovalDtos.ApprovalRequestPage(offset, limit,
-                repository.count(c.tenantId(), status, requester, financeList, mine), items);
+                repository.count(c.tenantId(), status, orConditions, orParams), items);
     }
 
     @Transactional(readOnly = true)
