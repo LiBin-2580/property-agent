@@ -225,8 +225,10 @@ class TimeoutIntegrationTest {
         assignWorkOrder(woId, repairerId);
 
         // 直接插入单工单覆盖设置（避免 MockMvc 状态冲突）
-        seed.update("INSERT INTO work_order_timeout_settings(id,tenant_id,community_id,work_order_id,acceptance_timeout_minutes,inspection_timeout_hours,version,updated_at) VALUES(?,?,?,?,?,?,0,NOW())",
-                UUID.randomUUID(), TENANT, COMMUNITY, woId, 10, 1);
+        UUID settingsId = UUID.randomUUID();
+        seed.update("INSERT INTO work_order_timeout_settings(id,tenant_id,community_id,work_order_id,acceptance_timeout_minutes,inspection_timeout_hours,updated_by,updated_at,version) VALUES(?,?,?,?,?,?,?,NOW(),0)",
+                settingsId, TENANT, COMMUNITY, woId, 10, 1,
+                seed.queryForObject("SELECT id FROM internal_account WHERE username='timeout-manager'", UUID.class));
 
         // 回拨 assigned_at 15 分钟（超过覆盖的 10 分钟但不超过默认 30 分钟）
         seed.update("UPDATE work_order_assignment SET assigned_at = now() - interval '15 minutes' WHERE work_order_id=?", woId);
