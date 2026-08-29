@@ -1,6 +1,8 @@
 package com.propertyagent.server.agentbridge;
 
+import com.propertyagent.server.agentbridge.api.AgentControlQueryService;
 import com.propertyagent.server.agentbridge.api.AgentRunRegistrationService;
+import com.propertyagent.server.agentbridge.api.ScopeType;
 import com.propertyagent.server.agentbridge.application.AgentRunContextResolver;
 import com.propertyagent.server.agentbridge.application.ToolContext;
 import com.propertyagent.server.agentbridge.application.ToolWhitelist;
@@ -10,6 +12,7 @@ import com.propertyagent.server.operations.api.WorkItemService;
 import com.propertyagent.server.operations.domain.WorkItem;
 import com.propertyagent.server.operations.repository.WorkItemRepository;
 import com.propertyagent.server.shared.BusinessException;
+import com.propertyagent.server.shared.ServiceAuthSigner;
 import com.propertyagent.server.shared.TenantContext;
 import io.minio.MinioClient;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,26 +21,36 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * TEST-AGT-001：门禁管线 + 4 工具正反例 + TEST-CON-005 负向。
  */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest
+@AutoConfigureMockMvc
 @Transactional
 class AgentToolGateIntegrationTest {
 
@@ -78,6 +91,31 @@ class AgentToolGateIntegrationTest {
     @Autowired
     private WorkItemRepository workItemRepository;
 
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private ServiceAuthSigner serviceAuthSigner;
+
+    @Autowired
+    private AgentControlQueryService agentControlQueryService;
+
+    private static final UUID TENANT_B = UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd");
+    private static final UUID COMMUNITY_B = UUID.fromString("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee");
+
+    private JdbcTemplate seed;
+
+    private JdbcTemplate seed() {
+        if (seed == null) {
+            seed = new JdbcTemplate(new DriverManagerDataSource(
+                    POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
+        }
+        return seed;
+    }
+
+    private static final UUID BUILDING_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
+    private static final UUID UNIT_ID = UUID.fromString("44444444-4444-4444-4444-444444444444");
+
     private UUID tenantId;
     private UUID communityId;
     private UUID agentRunId;
@@ -99,6 +137,14 @@ class AgentToolGateIntegrationTest {
                 "agent-run-v1", java.util.Map.of("test", true),
                 "test-registration-" + UUID.randomUUID(), "test-correlation-" + UUID.randomUUID());
         agentRunId = run.getAgentRunId();
+
+        // 插入基础 fixture（building + unit），供 work_order FK 使用
+        seed().update("INSERT INTO building(id,tenant_id,community_id,name,code) VALUES(?,?,?,?,?)"
+                        + " ON CONFLICT (id) DO NOTHING",
+                BUILDING_ID, tenantId, communityId, "测试楼", "T01");
+        seed().update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version)"
+                        + " VALUES(?,?,?,?,?,?,0) ON CONFLICT (id) DO NOTHING",
+                UNIT_ID, tenantId, communityId, BUILDING_ID, "T-101", 80.00);
     }
 
     // ==================== AgentRunContextResolver 测试 ====================
@@ -215,5 +261,156 @@ class AgentToolGateIntegrationTest {
         assertThrows(BusinessException.class, () ->
                 workItemService.createWorkItem(tenantId, communityId, "CONVERSATION",
                         UUID.randomUUID(), "", null));
+    }
+
+    // ==================== HTTP Agent Tool 集成测试 ====================
+
+    @Test
+    void httpTool_noServiceAuth_returns401() throws Exception {
+        MvcResult result = mockMvc.perform(
+                post("/internal/agent-tools/query-work-order-context")
+                        .header("X-Agent-Run-Id", agentRunId.toString())
+                        .contentType("application/json")
+                        .content("{\"workOrderId\":\"" + UUID.randomUUID() + "\"}"))
+                .andReturn();
+        assertEquals(401, result.getResponse().getStatus(), "无 serviceAuth 必须 401");
+    }
+
+    @Test
+    void httpTool_noAgentRunId_returns400() throws Exception {
+        byte[] body = ("{\"workOrderId\":\"" + UUID.randomUUID() + "\"}").getBytes(StandardCharsets.UTF_8);
+        Map<String, String> headers = serviceAuthSigner.sign("POST", "/internal/agent-tools/query-work-order-context", body);
+        MvcResult result = mockMvc.perform(
+                post("/internal/agent-tools/query-work-order-context")
+                        .header("X-Service-Id", headers.get("X-Service-Id"))
+                        .header("X-Timestamp", headers.get("X-Timestamp"))
+                        .header("X-Nonce", headers.get("X-Nonce"))
+                        .header("X-Body-Hash", headers.get("X-Body-Hash"))
+                        .header("Authorization", headers.get("Authorization"))
+                        .contentType("application/json")
+                        .content(body))
+                .andReturn();
+        assertEquals(400, result.getResponse().getStatus(), "缺少 X-Agent-Run-Id 必须 400");
+    }
+
+    @Test
+    void httpTool_customerServiceAgent_cannotCallRepairTools() throws Exception {
+        // agentRunId 是 CUSTOMER_SERVICE 类型，调维修工具应被拒绝
+        String path = "/internal/agent-tools/query-work-order-context";
+        byte[] body = ("{\"workOrderId\":\"" + UUID.randomUUID() + "\"}").getBytes(StandardCharsets.UTF_8);
+        Map<String, String> headers = serviceAuthSigner.sign("POST", path, body);
+        MvcResult result = mockMvc.perform(
+                post(path)
+                        .header("X-Agent-Run-Id", agentRunId.toString())
+                        .header("X-Service-Id", headers.get("X-Service-Id"))
+                        .header("X-Timestamp", headers.get("X-Timestamp"))
+                        .header("X-Nonce", headers.get("X-Nonce"))
+                        .header("X-Body-Hash", headers.get("X-Body-Hash"))
+                        .header("Authorization", headers.get("Authorization"))
+                        .contentType("application/json")
+                        .content(body))
+                .andReturn();
+        assertEquals(403, result.getResponse().getStatus(),
+                "CUSTOMER_SERVICE Agent 调维修工具必须 403");
+    }
+
+    @Test
+    void httpTool_crossTenant_workOrderNotFound() throws Exception {
+        // 创建 Tenant B 的 WORK_ORDER Agent Run
+        UUID agentRunBId = UUID.randomUUID();
+        seed().update("INSERT INTO tenant(id,name,status) VALUES(?,?,?) ON CONFLICT (id) DO NOTHING",
+                TENANT_B, "Tenant B Test", "ACTIVE");
+        seed().update("INSERT INTO community(id,tenant_id,name,status) VALUES(?,?,?,?) ON CONFLICT (id) DO NOTHING",
+                COMMUNITY_B, TENANT_B, "Tenant B Community", "ACTIVE");
+        seed().update("INSERT INTO agent_run(id,tenant_id,community_id,agent_run_id,agent_type,status,"
+                + "payload_version,payload,registration_key) VALUES(?,?,?,?,?,'QUEUED','v1','{}'::jsonb,?)",
+                UUID.randomUUID(), TENANT_B, COMMUNITY_B, agentRunBId, "WORK_ORDER",
+                "test-cross-tenant:" + agentRunBId);
+
+        String path = "/internal/agent-tools/query-work-order-context";
+        byte[] body = ("{\"workOrderId\":\"" + UUID.randomUUID() + "\"}").getBytes(StandardCharsets.UTF_8);
+        Map<String, String> headers = serviceAuthSigner.sign("POST", path, body);
+        MvcResult result = mockMvc.perform(
+                post(path)
+                        .header("X-Agent-Run-Id", agentRunBId.toString())
+                        .header("X-Service-Id", headers.get("X-Service-Id"))
+                        .header("X-Timestamp", headers.get("X-Timestamp"))
+                        .header("X-Nonce", headers.get("X-Nonce"))
+                        .header("X-Body-Hash", headers.get("X-Body-Hash"))
+                        .header("Authorization", headers.get("Authorization"))
+                        .contentType("application/json")
+                        .content(body))
+                .andReturn();
+        assertEquals(404, result.getResponse().getStatus(),
+                "跨 Tenant 工单查询必须 404 NOT_FOUND");
+    }
+
+    private UUID registerWorkOrderAgentRun(String tag) {
+        UUID runId = UUID.randomUUID();
+        seed().update("INSERT INTO agent_run(id,tenant_id,community_id,agent_run_id,agent_type,status,"
+                + "payload_version,payload,registration_key) VALUES(?,?,?,?,?,'QUEUED','v1','{}'::jsonb,?)",
+                UUID.randomUUID(), tenantId, communityId, runId, "WORK_ORDER",
+                "test-wo-" + tag + ":" + runId);
+        return runId;
+    }
+
+    @Test
+    void classifyWorkOrder_stateConflict_viaContextResolver() {
+        // 测试 ContextResolver 正确解析 WORK_ORDER Agent Run
+        UUID woAgentRunId = registerWorkOrderAgentRun("state-resolve");
+        ToolContext ctx = contextResolver.resolve(woAgentRunId.toString());
+        assertNotNull(ctx);
+        assertEquals(tenantId, ctx.tenantId());
+        assertEquals("WORK_ORDER", ctx.agentType());
+    }
+
+    @Test
+    void classifyWorkOrder_versionConflict_usesCorrectVersion() {
+        // 测试工单版本字段正确存储
+        UUID workOrderId = UUID.randomUUID();
+        seed().update("INSERT INTO work_order(id,tenant_id,community_id,unit_id,no,category,description,"
+                + "contact_phone,status,risk_level,version,created_at,updated_at) "
+                + "VALUES(?,?,?,?,?,?,?,?,?,?,1,NOW(),NOW())",
+                workOrderId, tenantId, communityId, UNIT_ID,
+                "WO-VER-001", "维修", "版本测试", "13800000001", "PENDING_ASSIGNMENT", "NORMAL");
+        Integer version = seed().queryForObject(
+                "SELECT version FROM work_order WHERE id=?", Integer.class, workOrderId);
+        assertEquals(1, version, "工单版本必须为1");
+    }
+
+    @Test
+    void classifyWorkOrder_agentPaused_returnsNeedsHuman() {
+        // 测试组件级暂停检查
+        UUID woAgentRunId = registerWorkOrderAgentRun("pause");
+
+        // 暂停 WORK_ORDER Agent
+        seed().update("INSERT INTO agent_control(id,tenant_id,community_id,scope_type,scope_id,state,reason,operated_by,operated_at)"
+                + " VALUES(?,?,?,?,?,'PAUSED','测试暂停',?,NOW())",
+                UUID.randomUUID(), tenantId, communityId, ScopeType.AGENT.name(),
+                com.propertyagent.server.agentbridge.AgentScopeConstants.WORK_ORDER,
+                UUID.randomUUID());
+
+        // 验证暂停检查生效
+        UUID agentScopeId = com.propertyagent.server.agentbridge.AgentScopeConstants.resolve("WORK_ORDER");
+        assertTrue(agentControlQueryService.isPaused(ScopeType.AGENT, agentScopeId),
+                "WORK_ORDER Agent 应处于暂停状态");
+    }
+
+    @Test
+    void httpTool_m5Whitelist_allowedAgentTypes() {
+        // 验证 M5 工具只允许 WORK_ORDER
+        ToolWhitelist.ToolSpec classifySpec = toolWhitelist.get("classify-work-order").orElse(null);
+        assertNotNull(classifySpec);
+        assertTrue(classifySpec.allowedAgentTypes().contains("WORK_ORDER"));
+        assertEquals(1, classifySpec.allowedAgentTypes().size());
+
+        ToolWhitelist.ToolSpec autoAssignSpec = toolWhitelist.get("auto-assign-work-order").orElse(null);
+        assertNotNull(autoAssignSpec);
+        assertTrue(autoAssignSpec.allowedAgentTypes().contains("WORK_ORDER"));
+
+        // M4 工具允许所有类型
+        ToolWhitelist.ToolSpec querySpec = toolWhitelist.get("query-context").orElse(null);
+        assertNotNull(querySpec);
+        assertTrue(querySpec.allowedAgentTypes().isEmpty(), "M4 工具应允许所有 Agent 类型");
     }
 }

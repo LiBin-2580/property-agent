@@ -18,4 +18,14 @@ public interface AgentWorkOrderService {
     /** Agent 自动派单（auto-assign-work-order 工具）：L1 路径，assignedByType=AGENT。 */
     Map<String, Object> agentAutoAssignWorkOrder(UUID agentRunId, UUID workOrderId, UUID repairerId,
                                                   String reason, long targetVersion);
+
+    /**
+     * Agent 创建审批请求（request-approval 工具）：验证工单状态后走审批协调端口。
+     *
+     * <p>验证条件：targetType=workOrder、工单存在且属于当前 Tenant、
+     * 工单仍为 PENDING_ASSIGNMENT、targetVersion 与真实版本一致。</p>
+     */
+    UUID requestApprovalForWorkOrder(UUID agentRunId, UUID workOrderId, String reason,
+                                      String expectedSideEffects, UUID previousRequestId,
+                                      long targetVersion);
 }

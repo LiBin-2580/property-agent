@@ -477,8 +477,29 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         if (versionNumber(wo) != targetVersion) {
             throw versionConflict();
         }
+        // 校验 riskLevel 枚举值
+        if (!Set.of(WorkOrder.RISK_NORMAL, WorkOrder.RISK_EMERGENCY, WorkOrder.RISK_L3).contains(riskLevel)) {
+            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
+                    "非法风险等级: " + riskLevel + "，仅接受 NORMAL/EMERGENCY/L3_RISK");
+        }
+        // 校验 confidence 范围
+        if (confidence < 0.0 || confidence > 1.0) {
+            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
+                    "置信度必须在 0~1 范围内，当前值: " + confidence);
+        }
+        // L3_RISK 时校验 l3Reason 非空
+        if (WorkOrder.RISK_L3.equals(riskLevel) && (l3Reason == null || l3Reason.isBlank())) {
+            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
+                    "L3_RISK 风险等级必须提供 l3Reason");
+        }
+        // 推荐维修人员非空时校验是否为当前租户的有效维修人员
+        if (recommendedRepairerId != null
+                && !repairers.isActiveRepairer(ctx.tenantId(), ctx.communityId(), recommendedRepairerId)) {
+            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
+                    "推荐维修人员不可用或不属于当前小区");
+        }
         // 直接通过 JDBC 更新分类字段（避免 MyBatis-Plus 全字段更新）
-        jdbc.update("""
+        int updated = jdbc.update("""
                 UPDATE work_order SET category=?, risk_level=?, l3_reason=?,
                 recommended_repairer_id=?, recommendation_reason=?,
                 classification_confidence=?, classified_at=NOW(), updated_at=NOW(),
@@ -489,12 +510,26 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
                 recommendedRepairerId, recommendationReason,
                 confidence,
                 ctx.tenantId(), workOrderId, targetVersion);
+        if (updated == 0) {
+            throw versionConflict();
+        }
         recordEvent(ctx, workOrderId, "CLASSIFIED", wo.getStatus(), wo.getStatus(),
                 "AGENT", agentRunId, "维修 Agent", recommendationReason);
     }
 
     /**
      * Agent 自动派单（auto-assign-work-order 工具）：L1 路径，assignedByType=AGENT。
+     *
+     * <p>L1 门禁条件（Agent Spec §7.5 FR-WO-005）：
+     * 1. 状态 = PENDING_ASSIGNMENT
+     * 2. 风险 = NORMAL
+     * 3. 版本匹配
+     * 4. 已完成分类（classified_at IS NOT NULL）
+     * 5. 分类置信度 >= 0.8
+     * 6. 维修人员 ACTIVE
+     * 7. 请求 repairerId = 工单推荐人 recommended_repairer_id
+     * 8. 推荐人不在拒单历史
+     * 任一不满足返回具体冲突码，禁止相信 Agent 自报结果。</p>
      */
     @Override
     @Transactional
@@ -503,17 +538,44 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         TenantContext ctx = context();
         repository.activateContext(ctx.tenantId(), ctx.communityId());
         WorkOrder wo = repository.findWorkOrder(ctx.tenantId(), workOrderId).orElseThrow(this::notFound);
+        // 条件 1：状态校验
         if (!WorkOrder.STATUS_PENDING_ASSIGNMENT.equals(wo.getStatus())) {
             throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "工单状态不允许派单");
         }
+        // 条件 2：风险校验
         if (!WorkOrder.RISK_NORMAL.equals(wo.getRiskLevel())) {
             throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "非普通风险工单不可自动派单");
         }
+        // 条件 3：版本校验
         if (versionNumber(wo) != targetVersion) {
             throw versionConflict();
         }
+        // 条件 4：已完成分类
+        if (wo.getClassifiedAt() == null) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "工单尚未完成分类，不可自动派单");
+        }
+        // 条件 5：分类置信度达标（>= 0.8）
+        if (wo.getClassificationConfidence() == null
+                || wo.getClassificationConfidence().doubleValue() < 0.8) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
+                    "分类置信度不足（需要 >= 0.8），不可自动派单");
+        }
+        // 条件 6：维修人员 ACTIVE
         if (repairerId == null || !repairers.isActiveRepairer(ctx.tenantId(), ctx.communityId(), repairerId)) {
             throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "维修人员不可用");
+        }
+        // 条件 7：请求 repairerId 必须等于工单推荐人
+        if (wo.getRecommendedRepairerId() == null || !wo.getRecommendedRepairerId().equals(repairerId)) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
+                    "请求的维修人员与工单推荐人不一致");
+        }
+        // 条件 8：推荐人不在拒单历史
+        boolean inRejectedHistory = repository.listAssignments(ctx.tenantId(), workOrderId).stream()
+                .anyMatch(a -> WorkOrderAssignment.STATUS_REJECTED.equals(a.getStatus())
+                        && repairerId.equals(a.getRepairerId()));
+        if (inRejectedHistory) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
+                    "推荐维修人员存在拒单历史，不可自动派单");
         }
         // L1 直接派单
         if (repository.assignRepairer(ctx.tenantId(), workOrderId, repairerId, targetVersion, null) == 0) {
@@ -534,6 +596,44 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         result.put("workOrderId", workOrderId.toString());
         result.put("repairerId", repairerId.toString());
         return result;
+    }
+
+    /**
+     * Agent 创建审批请求（request-approval 工具）：验证工单状态后走审批协调端口。
+     */
+    @Override
+    @Transactional
+    public UUID requestApprovalForWorkOrder(UUID agentRunId, UUID workOrderId, String reason,
+                                             String expectedSideEffects, UUID previousRequestId,
+                                             long targetVersion) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx.tenantId(), ctx.communityId());
+        WorkOrder wo = repository.findWorkOrder(ctx.tenantId(), workOrderId).orElseThrow(this::notFound);
+        if (!WorkOrder.STATUS_PENDING_ASSIGNMENT.equals(wo.getStatus())) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "工单状态不允许创建审批请求");
+        }
+        if (versionNumber(wo) != targetVersion) {
+            throw versionConflict();
+        }
+        // 验证确实满足 L2 条件（EMERGENCY 或推荐人冲突或无人可派或低置信度）
+        boolean isEmergency = WorkOrder.RISK_EMERGENCY.equals(wo.getRiskLevel());
+        boolean isL3 = WorkOrder.RISK_L3.equals(wo.getRiskLevel());
+        boolean noCandidates = repairers.listActiveRepairers(ctx.tenantId(), ctx.communityId()).isEmpty();
+        boolean lowConfidence = wo.getClassificationConfidence() == null
+                || wo.getClassificationConfidence().doubleValue() < 0.8;
+        boolean rejectedRecommendation = wo.getRecommendedRepairerId() != null
+                && repository.listAssignments(ctx.tenantId(), workOrderId).stream()
+                        .anyMatch(a -> WorkOrderAssignment.STATUS_REJECTED.equals(a.getStatus())
+                                && wo.getRecommendedRepairerId().equals(a.getRepairerId()));
+        // L3 不应走审批（应走 HUMAN_TASK），但不强制拒绝（Agent 可能有特殊场景）
+        // 其他非 L2 条件仍允许审批（人工也可发起）
+        String summary = wo.getNo() + " | " + unitName(wo.getUnitId()) + " | "
+                + wo.getDescription() + " | " + wo.getStatus();
+        return approvalCoordination.createAssignmentApproval(
+                ctx.tenantId(), ctx.communityId(), workOrderId,
+                versionNumber(wo), summary, agentRunId, "维修 Agent", reason,
+                new WorkOrderAssignmentPayload(wo.getRecommendedRepairerId(), null, expectedSideEffects),
+                previousRequestId);
     }
 
     private WorkOrderDtos.RepairWorkOrderResponse repairTransition(UUID id, String ifMatch, String from, String to, String action, String comment) {

@@ -291,6 +291,15 @@ public class AgentToolController {
 
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
+        // AGENT 范围暂停检查（与 auto-assign/request-approval 一致，在 toolPipeline.run 之前）
+        UUID agentScopeId = AgentScopeConstants.resolve(ctx.agentType());
+        if (agentScopeId != null && agentControlQueryService.isPaused(ScopeType.AGENT, agentScopeId)) {
+            Map<String, Object> result = new HashMap<>();
+            result.put("outcome", "NEEDS_HUMAN");
+            result.put("error", Map.of("code", "AGENT_PAUSED", "message", "Agent 已暂停，分类操作被拒绝"));
+            return result;
+        }
+
         return (Map<String, Object>) toolPipeline.run(ctx, "classify-work-order", request,
                 idempotencyKey, null, () -> {
             agentWorkOrderService.agentClassifyWorkOrder(
@@ -335,6 +344,9 @@ public class AgentToolController {
 
     /**
      * request-approval（L2 写）：Agent 创建审批请求（EMERGENCY/冲突/无人可派/低置信度）。
+     *
+     * <p>改走 workorder 公共命令端口，在 agentWorkOrderService 中验证
+     * targetType、工单存在性、Tenant、状态、版本一致性。</p>
      */
     @PostMapping("/request-approval")
     @SuppressWarnings("unchecked")
@@ -350,6 +362,11 @@ public class AgentToolController {
             throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
                     "M5 仅支持 WORK_ORDER_ASSIGNMENT 审批类型");
         }
+        // targetType 校验
+        if (!"workOrder".equals(request.targetType())) {
+            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
+                    "M5 request-approval 仅支持 targetType=workOrder");
+        }
 
         // AGENT 范围暂停检查（移至 toolPipeline.run() 之前，避免暂停结果被幂等层缓存）
         UUID agentScopeId = AgentScopeConstants.resolve(ctx.agentType());
@@ -362,12 +379,11 @@ public class AgentToolController {
 
         return (Map<String, Object>) toolPipeline.run(ctx, "request-approval", request,
                 idempotencyKey, null, () -> {
-            UUID approvalRequestId = approvalCoordination.createAssignmentApproval(
-                    ctx.tenantId(), ctx.communityId(), request.targetId(),
-                    Long.parseLong(request.targetVersion()), request.reason(),
-                    ctx.agentRunId(), "维修 Agent", request.reason(),
-                    new WorkOrderAssignmentPayload(null, null, request.expectedSideEffects()),
-                    request.previousRequestId());
+            // 走 workorder 公共命令端口，内部验证工单存在性、Tenant、状态、版本
+            UUID approvalRequestId = agentWorkOrderService.requestApprovalForWorkOrder(
+                    ctx.agentRunId(), request.targetId(), request.reason(),
+                    request.expectedSideEffects(), request.previousRequestId(),
+                    Long.parseLong(request.targetVersion()));
 
             Map<String, Object> result = new HashMap<>();
             result.put("outcome", "PENDING_APPROVAL");

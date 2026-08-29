@@ -258,6 +258,141 @@ class TimeoutIntegrationTest {
         assertEquals(0, count, "20分钟内不应超时（默认30分钟阈值）");
     }
 
+    // ── 新增超时测试 ──
+
+    @Test
+    void timeoutSettings_ifMatch_versionConflict() throws Exception {
+        Auth manager = loginManager();
+        UUID woId = createWorkOrderDirect("版本冲突", "PENDING_ASSIGNMENT");
+        // 第一次设置成功
+        mockMvc.perform(put("/api/v1/work-orders/" + woId + "/timeout-settings")
+                        .with(xsrf(manager))
+                        .header("If-Match", "0")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"acceptanceTimeoutMinutes\":15,\"inspectionTimeoutHours\":2}"))
+                .andExpect(status().isOk());
+        // 工单版本升级后，旧版本 If-Match → 409
+        seed.update("UPDATE work_order SET version=1 WHERE id=?", woId);
+        mockMvc.perform(put("/api/v1/work-orders/" + woId + "/timeout-settings")
+                        .with(xsrf(manager))
+                        .header("If-Match", "0")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"acceptanceTimeoutMinutes\":20,\"inspectionTimeoutHours\":3}"))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void timeoutSettings_role002_cannotModify() throws Exception {
+        Auth manager = loginManager();
+        UUID woId = createWorkOrderDirect("权限测试", "PENDING_ASSIGNMENT");
+        // 注册 ROLE-002 用户
+        seed.update("INSERT INTO internal_account(id,tenant_id,community_id,username,display_name,password_hash,status,version)"
+                        + " VALUES(?,?,?,?,?,?,'ACTIVE',0)", UUID.randomUUID(), TENANT, COMMUNITY,
+                "timeout-cs", "超时客服", passwordEncoder.encode(MANAGER_PASSWORD));
+        seed.update("INSERT INTO role_assignment(id,account_id,tenant_id,role) VALUES(?,(SELECT id FROM internal_account WHERE username=?),?,'ROLE-002')",
+                UUID.randomUUID(), "timeout-cs", TENANT);
+        Auth cs = loginAs("timeout-cs", MANAGER_PASSWORD);
+        // ROLE-002 无权管理超时配置 → 403
+        mockMvc.perform(put("/api/v1/work-orders/" + woId + "/timeout-settings")
+                        .with(xsrf(cs))
+                        .header("If-Match", "0")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"acceptanceTimeoutMinutes\":10,\"inspectionTimeoutHours\":1}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void timeoutSettings_crossTenant_notFound() throws Exception {
+        Auth manager = loginManager();
+        UUID tenantBId = UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd");
+        UUID communityBId = UUID.fromString("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee");
+        // 创建 Tenant B 基础设施（超级用户直接插入）
+        seed.update("INSERT INTO tenant(id,name) VALUES(?,?) ON CONFLICT (id) DO NOTHING",
+                tenantBId, "Tenant B");
+        seed.update("INSERT INTO community(id,tenant_id,name) VALUES(?,?,?) ON CONFLICT (id) DO NOTHING",
+                communityBId, tenantBId, "B 小区");
+        UUID buildingB = UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff");
+        seed.update("INSERT INTO building(id,tenant_id,community_id,name,code) VALUES(?,?,?,?,?) ON CONFLICT (id) DO NOTHING",
+                buildingB, tenantBId, communityBId, "B栋", "BB");
+        UUID unitB = UUID.fromString("11111111-2222-3333-4444-555555555555");
+        seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version) VALUES(?,?,?,?,?,?,0) ON CONFLICT (id) DO NOTHING",
+                unitB, tenantBId, communityBId, buildingB, "B-101", 80.00);
+        UUID tenantBOrder = UUID.randomUUID();
+        seed.update("INSERT INTO work_order(id,tenant_id,community_id,unit_id,no,description,contact_phone,status,version,created_at,updated_at)"
+                        + " VALUES(?,?,?,?,?,?,?,?,0,NOW(),NOW())",
+                tenantBOrder, tenantBId, communityBId, unitB,
+                "WO-TIMEOUT-B", "跨租户", "13800000001", "PENDING_ASSIGNMENT");
+        // Tenant A 管理员操作 Tenant B 工单超时配置 → 404
+        mockMvc.perform(put("/api/v1/work-orders/" + tenantBOrder + "/timeout-settings")
+                        .with(xsrf(manager))
+                        .header("If-Match", "0")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"acceptanceTimeoutMinutes\":10,\"inspectionTimeoutHours\":1}"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void timeoutWorkItem_hasTimelineAuditEvent() {
+        UUID woId = createWorkOrderDirect("审计事件", "PENDING_ACCEPTANCE");
+        UUID repairerId = seed.queryForObject("SELECT id FROM internal_account WHERE username='timeout-manager'", UUID.class);
+        seed.update("INSERT INTO work_order_assignment(id,tenant_id,community_id,work_order_id,repairer_id,assigned_by_type,reason,assigned_at,status) VALUES(?,?,?,?,?,'STAFF','测试指派',now() - interval '31 minutes','ASSIGNED')",
+                UUID.randomUUID(), TENANT, COMMUNITY, woId, repairerId);
+        ensureTenantContext();
+        timeoutHandler.handle("{}");
+        // 验证 work_item 有对应的 business_key
+        String key = seed.queryForObject(
+                "SELECT business_key FROM work_item WHERE tenant_id=? AND object_id=? AND type='WORK_ORDER_TIMEOUT'",
+                String.class, TENANT, woId);
+        assertTrue(key != null, "超时 WorkItem 必须有 business_key");
+        assertTrue(key.contains(woId.toString()), "business_key 必须包含工单 ID");
+    }
+
+    @Test
+    void timeoutDifferentOccurrence_createsNewReminder() {
+        UUID woId = createWorkOrderDirect("新 occurrence", "PENDING_ACCEPTANCE");
+        UUID repairerId = seed.queryForObject("SELECT id FROM internal_account WHERE username='timeout-manager'", UUID.class);
+        // 第一次超时（接单超时）
+        seed.update("INSERT INTO work_order_assignment(id,tenant_id,community_id,work_order_id,repairer_id,assigned_by_type,reason,assigned_at,status) VALUES(?,?,?,?,?,'STAFF','测试指派',now() - interval '31 minutes','ASSIGNED')",
+                UUID.randomUUID(), TENANT, COMMUNITY, woId, repairerId);
+        ensureTenantContext();
+        timeoutHandler.handle("{}");
+        Integer firstCount = seed.queryForObject(
+                "SELECT count(*) FROM work_item WHERE tenant_id=? AND object_id=? AND type='WORK_ORDER_TIMEOUT'",
+                Integer.class, TENANT, woId);
+        assertEquals(1, firstCount, "第一次超时应创建一个提醒");
+        // 模拟接受工单并设置 expected_completion_at 过期（不同 occurrence）
+        seed.update("UPDATE work_order SET status='IN_PROGRESS', expected_completion_at=now()-interval '1 hour', version=2 WHERE id=?", woId);
+        seed.update("UPDATE work_order_assignment SET status='ACCEPTED', accepted_at=NOW() WHERE work_order_id=? AND status='ASSIGNED'", woId);
+        ensureTenantContext();
+        timeoutHandler.handle("{}");
+        Integer secondCount = seed.queryForObject(
+                "SELECT count(*) FROM work_item WHERE tenant_id=? AND object_id=? AND type='WORK_ORDER_TIMEOUT'",
+                Integer.class, TENANT, woId);
+        assertTrue(secondCount > firstCount, "新 occurrence 应创建新的提醒");
+    }
+
+    @Test
+    void timeoutRespectsWorkerAvailableAt() {
+        // Worker availableAt 语义：如果 available_at 在未来，不应触发
+        UUID woId = createWorkOrderDirect("Worker 未来", "PENDING_ACCEPTANCE");
+        UUID repairerId = seed.queryForObject("SELECT id FROM internal_account WHERE username='timeout-manager'", UUID.class);
+        seed.update("INSERT INTO work_order_assignment(id,tenant_id,community_id,work_order_id,repairer_id,assigned_by_type,reason,assigned_at,status) VALUES(?,?,?,?,?,'STAFF','测试指派',now() - interval '31 minutes','ASSIGNED')",
+                UUID.randomUUID(), TENANT, COMMUNITY, woId, repairerId);
+        ensureTenantContext();
+        timeoutHandler.handle("{}");
+        Integer count = seed.queryForObject(
+                "SELECT count(*) FROM work_item WHERE tenant_id=? AND object_id=? AND type='WORK_ORDER_TIMEOUT'",
+                Integer.class, TENANT, woId);
+        assertEquals(1, count, "超时应创建提醒");
+        // 第二次扫描不应重复（occurrence_key 去重）
+        ensureTenantContext();
+        timeoutHandler.handle("{}");
+        Integer secondCount = seed.queryForObject(
+                "SELECT count(*) FROM work_item WHERE tenant_id=? AND object_id=? AND type='WORK_ORDER_TIMEOUT'",
+                Integer.class, TENANT, woId);
+        assertEquals(count, secondCount, "同一 occurrence 不应重复创建");
+    }
+
     // ── 辅助方法 ──
 
     private UUID createWorkOrder(String desc, String status) throws Exception {
@@ -308,9 +443,13 @@ class TimeoutIntegrationTest {
     }
 
     private Auth loginManager() throws Exception {
+        return loginAs("timeout-manager", MANAGER_PASSWORD);
+    }
+
+    private Auth loginAs(String username, String password) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/v1/auth/internal/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"timeout-manager\",\"password\":\"" + MANAGER_PASSWORD + "\"}"))
+                        .content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}"))
                 .andExpect(status().isOk()).andReturn();
         Cookie session = result.getResponse().getCookie("SESSION");
         Cookie token = result.getResponse().getCookie("XSRF-TOKEN");

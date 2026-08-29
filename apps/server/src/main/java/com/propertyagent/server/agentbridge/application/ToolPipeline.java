@@ -69,6 +69,16 @@ public class ToolPipeline {
         ToolWhitelist.ToolSpec spec = toolWhitelist.get(toolName)
                 .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "未知工具: " + toolName));
 
+        // 1b. Agent 类型限制校验
+        if (!spec.allowedAgentTypes().isEmpty() && !spec.allowedAgentTypes().contains(ctx.agentType())) {
+            toolAuditLogger.log(ctx, toolName, "REJECTED",
+                    Map.of("riskLevel", spec.riskLevel(),
+                            "reason", "AGENT_TYPE_NOT_ALLOWED",
+                            "agentType", ctx.agentType() != null ? ctx.agentType() : "null"));
+            throw new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN,
+                    "工具 " + toolName + " 不允许 Agent 类型 " + ctx.agentType() + " 调用");
+        }
+
         // 2. Bean Validation 参数校验
         Set<ConstraintViolation<Object>> violations = validator.validate(request);
         if (!violations.isEmpty()) {
