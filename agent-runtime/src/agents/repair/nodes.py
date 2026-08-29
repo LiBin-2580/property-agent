@@ -82,6 +82,7 @@ async def query_work_order_context(
         "work_order_risk_level": work_order.get("riskLevel", ""),
         "work_order_version": str(work_order.get("version", "0")),
         "work_order_no": work_order.get("no", ""),
+        "work_order_description": work_order.get("description", ""),
         "valid_candidates": data.get("validCandidates", []),
         "rejected_repairer_ids": data.get("rejectedRepairerIds", []),
         "last_tool_name": "query-work-order-context",
@@ -163,10 +164,12 @@ async def validate_decision_node(state: RepairState) -> dict[str, Any]:
     """校验模型输出决策。
 
     Agent Spec §7.5：校验 L3 清单、派单条件、推荐人员有效性。
+    L3 安全网：对工单描述执行 check_l3_risk 确定性关键词匹配，
+    命中时强制覆盖 assignmentDecision=HUMAN_TASK、riskLevel=L3_RISK。
     """
     logger.info("validate_decision agent_run_id=%s", state.get("agent_run_id"))
 
-    from agents.repair.routing import validate_decision
+    from agents.repair.routing import check_l3_risk, validate_decision
 
     category = state.get("category", "")
     risk_level = state.get("risk_level", "")
@@ -176,6 +179,20 @@ async def validate_decision_node(state: RepairState) -> dict[str, Any]:
     confidence = state.get("confidence", 0.0)
     candidates = state.get("valid_candidates", [])
     rejected = state.get("rejected_repairer_ids", [])
+
+    # L3 安全网：对工单描述执行确定性关键词匹配
+    description = state.get("work_order_description", "")
+    is_l3, matched_keyword = check_l3_risk(description)
+    if is_l3:
+        logger.warning(
+            "l3_safety_net_hit keyword=%s work_order_id=%s",
+            matched_keyword,
+            state.get("work_order_id"),
+        )
+        risk_level = "L3_RISK"
+        assignment_decision = "HUMAN_TASK"
+        if not l3_reason:
+            l3_reason = f"L3 安全网命中关键词: {matched_keyword}"
 
     is_valid, error_reason = validate_decision(
         category, risk_level, assignment_decision,
@@ -188,11 +205,16 @@ async def validate_decision_node(state: RepairState) -> dict[str, Any]:
         return {
             "last_error_code": "DECISION_VALIDATION_FAILED",
             "assignment_decision": AssignmentDecision.HUMAN_TASK,
+            "risk_level": risk_level,
+            "l3_reason": l3_reason,
             "current_node": "validate_decision",
         }
 
     return {
         "current_node": "validate_decision",
+        "risk_level": risk_level,
+        "assignment_decision": assignment_decision,
+        "l3_reason": l3_reason,
     }
 
 

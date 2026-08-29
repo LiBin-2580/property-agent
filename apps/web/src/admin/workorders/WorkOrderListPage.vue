@@ -8,12 +8,12 @@ const router = useRouter()
 const loading = ref(false), items = ref<WorkOrderResponse[]>([]), total = ref(0), page = ref(1)
 const filters = ref({ status: '', riskLevel: '', buildingId: '', keyword: '' })
 const statuses = ['PENDING_INFO','PENDING_ASSIGNMENT','PENDING_ACCEPTANCE','IN_PROGRESS','PENDING_INSPECTION','CLOSED','CANCELLED','REJECTED']
-function statusTagType(status: string): '' | 'success' | 'info' | 'warning' | 'danger' {
+function statusTagType(status: string): '' | 'success' | 'info' | 'warning' | 'danger' | undefined {
   if (status === 'CLOSED') return 'success'
   if (status === 'CANCELLED' || status === 'REJECTED') return 'info'
   if (status === 'PENDING_INSPECTION' || status === 'PENDING_ACCEPTANCE') return 'warning'
   if (status === 'IN_PROGRESS') return ''
-  return ''
+  return undefined
 }
 async function load() { loading.value = true; try { const { data } = await listWorkOrders({ query: { ...filters.value, status: (filters.value.status || undefined) as WorkOrderStatus | undefined, riskLevel: (filters.value.riskLevel || undefined) as WorkOrderRisk | undefined, buildingId: filters.value.buildingId || undefined, keyword: filters.value.keyword || undefined, offset: (page.value - 1) * 20, limit: 20 } }); if (data) { items.value = data.items; total.value = data.total } } catch (error) { ElMessage.error(errorMessage(error, '加载工单失败')) } finally { loading.value = false } }
 onMounted(load)

@@ -22,7 +22,13 @@ public interface WorkOrderQueryService {
             String status,
             String riskLevel,
             String category,
-            UUID unitId
+            UUID unitId,
+            String unitName,
+            String description,
+            String contactPhone,
+            UUID assignedRepairerId,
+            java.time.Instant expectedCompletionAt,
+            long version
     ) {
     }
 

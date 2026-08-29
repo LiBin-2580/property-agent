@@ -30,7 +30,8 @@ public class WorkOrderQueryServiceImpl implements WorkOrderQueryService {
         return repository.findWorkOrder(tenantId, workOrderId)
                 .map(wo -> new WorkOrderBrief(
                         wo.getId(), wo.getCommunityId(), wo.getNo(), wo.getStatus(), wo.getRiskLevel(),
-                        wo.getCategory(), wo.getUnitId()));
+                        wo.getCategory(), wo.getUnitId(), null, wo.getDescription(), wo.getContactPhone(),
+                        wo.getAssignedRepairerId(), wo.getExpectedCompletionAt(), wo.getVersion()));
     }
 
     @Override

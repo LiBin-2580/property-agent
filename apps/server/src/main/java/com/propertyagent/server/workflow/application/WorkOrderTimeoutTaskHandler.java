@@ -2,7 +2,7 @@ package com.propertyagent.server.workflow.application;
 
 import com.propertyagent.server.operations.api.WorkItemService;
 import com.propertyagent.server.shared.TenantContext;
-import com.propertyagent.server.workorder.repository.WorkOrderRepository;
+import com.propertyagent.server.workorder.api.TimeoutScanQueryPort;
 import com.propertyagent.server.workflow.api.TaskHandler;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,19 +13,19 @@ import java.time.Instant;
 /** Deterministic, tenant-scoped timeout scan. The scan is safe to replay. */
 @Component
 public class WorkOrderTimeoutTaskHandler implements TaskHandler {
-    private final WorkOrderRepository workOrders;
+    private final TimeoutScanQueryPort timeoutScan;
     private final WorkItemService workItems;
     private final ObjectMapper mapper;
     private final TaskEnqueueService tasks;
-    public WorkOrderTimeoutTaskHandler(WorkOrderRepository workOrders, WorkItemService workItems, ObjectMapper mapper, TaskEnqueueService tasks) {
-        this.workOrders = workOrders; this.workItems = workItems; this.mapper = mapper; this.tasks = tasks;
+    public WorkOrderTimeoutTaskHandler(TimeoutScanQueryPort timeoutScan, WorkItemService workItems, ObjectMapper mapper, TaskEnqueueService tasks) {
+        this.timeoutScan = timeoutScan; this.workItems = workItems; this.mapper = mapper; this.tasks = tasks;
     }
     @Override public String type() { return "workorder_timeout_scan"; }
     @Override @Transactional public void handle(String payloadJson) {
         TenantContext ctx = TenantContext.current();
         if (ctx == null) throw new IllegalStateException("超时扫描缺少租户上下文");
-        workOrders.activateContext(ctx.tenantId(), ctx.communityId());
-        for (WorkOrderRepository.TimeoutCandidate c : workOrders.findTimeoutCandidates(Instant.now())) {
+        timeoutScan.activateContext(ctx.tenantId(), ctx.communityId());
+        for (TimeoutScanQueryPort.TimeoutCandidate c : timeoutScan.findTimeoutCandidates(Instant.now())) {
             String kind = switch (c.status()) {
                 case "PENDING_ACCEPTANCE" -> "接单超时";
                 case "IN_PROGRESS" -> "预计完成超时";

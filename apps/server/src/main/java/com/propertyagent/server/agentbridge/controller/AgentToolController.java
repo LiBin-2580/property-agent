@@ -262,9 +262,15 @@ public class AgentToolController {
             workOrder.put("id", brief.workOrderId().toString());
             workOrder.put("no", brief.no());
             workOrder.put("unitId", brief.unitId() != null ? brief.unitId().toString() : null);
+            workOrder.put("unitName", brief.unitName());
+            workOrder.put("description", brief.description());
+            workOrder.put("contactPhone", brief.contactPhone());
             workOrder.put("status", brief.status());
             workOrder.put("riskLevel", brief.riskLevel());
             workOrder.put("category", brief.category());
+            workOrder.put("version", brief.version());
+            workOrder.put("assignedRepairerId", brief.assignedRepairerId() != null ? brief.assignedRepairerId().toString() : null);
+            workOrder.put("expectedCompletionAt", brief.expectedCompletionAt() != null ? brief.expectedCompletionAt().toString() : null);
 
             Map<String, Object> response = new HashMap<>();
             response.put("workOrder", workOrder);
@@ -345,17 +351,17 @@ public class AgentToolController {
                     "M5 仅支持 WORK_ORDER_ASSIGNMENT 审批类型");
         }
 
+        // AGENT 范围暂停检查（移至 toolPipeline.run() 之前，避免暂停结果被幂等层缓存）
+        UUID agentScopeId = AgentScopeConstants.resolve(ctx.agentType());
+        if (agentScopeId != null && agentControlQueryService.isPaused(ScopeType.AGENT, agentScopeId)) {
+            Map<String, Object> result = new HashMap<>();
+            result.put("outcome", "NEEDS_HUMAN");
+            result.put("error", Map.of("code", "AGENT_PAUSED", "message", "Agent 已暂停，审批请求被拒绝"));
+            return result;
+        }
+
         return (Map<String, Object>) toolPipeline.run(ctx, "request-approval", request,
                 idempotencyKey, null, () -> {
-            // AGENT 范围暂停检查
-            UUID agentScopeId = AgentScopeConstants.resolve(ctx.agentType());
-            if (agentScopeId != null && agentControlQueryService.isPaused(ScopeType.AGENT, agentScopeId)) {
-                Map<String, Object> r = new HashMap<>();
-                r.put("outcome", "NEEDS_HUMAN");
-                r.put("error", Map.of("code", "AGENT_PAUSED", "message", "Agent 已暂停，审批请求被拒绝"));
-                return r;
-            }
-
             UUID approvalRequestId = approvalCoordination.createAssignmentApproval(
                     ctx.tenantId(), ctx.communityId(), request.targetId(),
                     Long.parseLong(request.targetVersion()), request.reason(),

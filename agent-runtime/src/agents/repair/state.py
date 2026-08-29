@@ -29,6 +29,7 @@ class RepairState(TypedDict, total=False):
     work_order_risk_level: str  # 工单当前风险等级（Agent 分类前可能为空）
     work_order_version: str  # 工单版本号（乐观锁）
     work_order_no: str  # 工单号
+    work_order_description: str  # 工单描述（L3 安全网关键词匹配用）
     valid_candidates: list[dict[str, str]]  # [{id, name}] 有效维修人员
     rejected_repairer_ids: list[str]  # 历史拒单维修人员 ID
 
