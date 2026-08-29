@@ -13,12 +13,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
-/**
- * CollectionBillingQueryService 实现（billing 模块内部）。
- *
- * <p>查询 CONFIRMED_UNPAID / PARTIALLY_PAID 状态的账单，
- * 提供催缴扫描所需的未缴账单信息。Modulith 依赖方向：collection → billing.api。</p>
- */
 @Service
 public class CollectionBillingQueryServiceImpl implements CollectionBillingQueryService {
 
@@ -52,15 +46,8 @@ public class CollectionBillingQueryServiceImpl implements CollectionBillingQuery
     }
 
     private UnpaidBillInfo toUnpaidBillInfo(Bill bill) {
-        return new UnpaidBillInfo(
-                bill.getId(),
-                bill.getUnitId(),
-                null,
-                bill.getFeeType(),
-                bill.getUnpaidAmount(),
-                bill.getDueDate(),
-                bill.getStatus(),
-                bill.getNo()
-        );
+        return new UnpaidBillInfo(bill.getId(), bill.getUnitId(), null,
+                bill.getFeeType(), bill.getUnpaidAmount(), bill.getDueDate(),
+                bill.getStatus(), bill.getNo());
     }
 }

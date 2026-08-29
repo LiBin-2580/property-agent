@@ -108,12 +108,9 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
 
     private CollectionTask findOrCreateTask(UUID tenantId, UUID communityId,
             CollectionBillingQueryService.UnpaidBillInfo bill) {
-        List<CollectionTask> existing = taskRepository.findByBillId(tenantId, bill.billId());
-        for (CollectionTask t : existing) {
-            if (CollectionTask.STATUS_ACTIVE.equals(t.getStatus())
-                    || CollectionTask.STATUS_PAUSED.equals(t.getStatus())) {
-                return t;
-            }
+        var existing = taskRepository.findActiveByBillId(tenantId, bill.billId());
+        if (existing.isPresent()) {
+            return existing.get();
         }
 
         CollectionTask task = new CollectionTask();

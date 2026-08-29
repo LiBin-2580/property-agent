@@ -34,6 +34,38 @@ public class PaymentPromiseRepositoryImpl implements PaymentPromiseRepository {
     }
 
     @Override
+    public List<PaymentPromise> findByOwnerAccountId(UUID tenantId, UUID ownerAccountId, long offset, int limit) {
+        return mapper.selectList(new LambdaQueryWrapper<PaymentPromise>()
+                .eq(PaymentPromise::getTenantId, tenantId)
+                .eq(PaymentPromise::getOwnerAccountId, ownerAccountId)
+                .orderByDesc(PaymentPromise::getCreatedAt)
+                .last("LIMIT " + limit + " OFFSET " + offset));
+    }
+
+    @Override
+    public long countByOwnerAccountId(UUID tenantId, UUID ownerAccountId) {
+        return mapper.selectCount(new LambdaQueryWrapper<PaymentPromise>()
+                .eq(PaymentPromise::getTenantId, tenantId)
+                .eq(PaymentPromise::getOwnerAccountId, ownerAccountId));
+    }
+
+    @Override
+    public List<PaymentPromise> findByStatus(UUID tenantId, String status, long offset, int limit) {
+        return mapper.selectList(new LambdaQueryWrapper<PaymentPromise>()
+                .eq(PaymentPromise::getTenantId, tenantId)
+                .eq(PaymentPromise::getStatus, status)
+                .orderByDesc(PaymentPromise::getCreatedAt)
+                .last("LIMIT " + limit + " OFFSET " + offset));
+    }
+
+    @Override
+    public long countByStatus(UUID tenantId, String status) {
+        return mapper.selectCount(new LambdaQueryWrapper<PaymentPromise>()
+                .eq(PaymentPromise::getTenantId, tenantId)
+                .eq(PaymentPromise::getStatus, status));
+    }
+
+    @Override
     public Optional<PaymentPromise> findById(UUID tenantId, UUID id) {
         return mapper.selectList(new LambdaQueryWrapper<PaymentPromise>()
                         .eq(PaymentPromise::getTenantId, tenantId)

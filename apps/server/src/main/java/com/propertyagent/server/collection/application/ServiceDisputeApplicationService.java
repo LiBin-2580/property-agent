@@ -25,10 +25,10 @@ public class ServiceDisputeApplicationService {
 
     @Transactional(readOnly = true)
     public CollectionDtos.ServiceDisputePage listDisputes(UUID tenantId, String status, long offset, int limit) {
-        String effectiveStatus = status != null ? status : ServiceDispute.STATUS_OPEN;
-        long total = disputeRepository.countByStatus(tenantId, effectiveStatus);
+        List<String> statuses = status != null ? List.of(status) : List.of(ServiceDispute.STATUS_OPEN);
+        long total = disputeRepository.countByStatuses(tenantId, statuses);
         List<CollectionDtos.ServiceDisputeResponse> items = disputeRepository
-                .findByStatus(tenantId, effectiveStatus, offset, limit).stream()
+                .findByStatuses(tenantId, statuses, offset, limit).stream()
                 .map(this::toResponse)
                 .toList();
         return new CollectionDtos.ServiceDisputePage(offset, limit, total, items);
