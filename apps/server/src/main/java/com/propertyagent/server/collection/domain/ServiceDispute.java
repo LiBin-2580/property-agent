@@ -32,6 +32,8 @@ public class ServiceDispute {
     private UUID relatedWorkOrderId;
     private String reason;
     private String status;
+    private Instant pausedAt;
+    private String pausedBy;
     private String recoverySuggestion;
     private Instant recoverySuggestedAt;
     private String decisionOutcome;
@@ -58,6 +60,10 @@ public class ServiceDispute {
     public String getReason() { return reason; }
     public void setReason(String reason) { this.reason = reason; }
     public String getStatus() { return status; }
+    public Instant getPausedAt() { return pausedAt; }
+    public void setPausedAt(Instant pausedAt) { this.pausedAt = pausedAt; }
+    public String getPausedBy() { return pausedBy; }
+    public void setPausedBy(String pausedBy) { this.pausedBy = pausedBy; }
     public void setStatus(String status) { this.status = status; }
     public String getRecoverySuggestion() { return recoverySuggestion; }
     public void setRecoverySuggestion(String recoverySuggestion) { this.recoverySuggestion = recoverySuggestion; }

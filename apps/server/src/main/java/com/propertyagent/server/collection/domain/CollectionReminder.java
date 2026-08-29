@@ -36,6 +36,7 @@ public class CollectionReminder {
     private Instant sentAt;
     private String skipReason;
     private Instant createdAt;
+    private Instant updatedAt;
 
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }
@@ -67,4 +68,6 @@ public class CollectionReminder {
     public void setSkipReason(String skipReason) { this.skipReason = skipReason; }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
+    public Instant getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
 }

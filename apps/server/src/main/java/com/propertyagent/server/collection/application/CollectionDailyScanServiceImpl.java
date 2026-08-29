@@ -4,7 +4,6 @@ import com.propertyagent.server.billing.api.CollectionBillingQueryService;
 import com.propertyagent.server.collection.api.CollectionNotificationPort;
 import com.propertyagent.server.collection.domain.CollectionReminder;
 import com.propertyagent.server.collection.domain.CollectionTask;
-import com.propertyagent.server.collection.domain.ServiceDispute;
 import com.propertyagent.server.collection.repository.CollectionReminderRepository;
 import com.propertyagent.server.collection.repository.CollectionTaskRepository;
 import com.propertyagent.server.collection.repository.ServiceDisputeRepository;
@@ -27,7 +26,7 @@ import java.util.UUID;
  * 每日催缴扫描 TaskHandler（M7-2，复用 workflow_task）。
  *
  * <p>扫描条件：CONFIRMED_UNPAID / PARTIALLY_PAID、unpaidAmount &gt; 0、dueDate &lt; 今天。
- * 节点：DAY_1/7/15 发送温和提醒；DAY_30 生成 DRAFT_LETTER。
+ * 节点：DAY_1/7/15 发送温和提醒；DAY_30 标记催缴函阶段。
  * 每次执行后登记下一次 09:00 Asia/Shanghai 任务。</p>
  */
 @Component
@@ -95,8 +94,8 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
                 continue;
             }
 
-            List<ServiceDispute> openDisputes = disputeRepository.findOpenByUnitId(tenantId, task.getUnitId());
-            if (!openDisputes.isEmpty()) {
+            // 检查是否有 OPEN 争议
+            if (disputeRepository.findOpenByUnitId(tenantId, task.getUnitId()).isPresent()) {
                 continue;
             }
 
@@ -119,7 +118,7 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
         task.setCommunityId(communityId);
         task.setBillId(bill.billId());
         task.setUnitId(bill.unitId());
-        task.setOwnerAccountId(bill.ownerAccountId());
+        task.setOwnerAccountId(bill.ownerAccountId() != null ? bill.ownerAccountId() : UUID.randomUUID());
         task.setStatus(CollectionTask.STATUS_ACTIVE);
         task.setCurrentStage(0);
         task.setCreatedAt(Instant.now());
@@ -134,7 +133,7 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
             CollectionBillingQueryService.UnpaidBillInfo bill) {
         for (int stage : REMINDER_STAGES) {
             if (arrearsDays >= stage && task.getCurrentStage() < stage) {
-                String businessKey = "collection_reminder:" + task.getTenantId() + ":" + task.getBillId() + ":D" + stage;
+                String businessKey = "collection_reminder:" + tenantId + ":" + bill.billId() + ":D" + stage;
                 if (reminderRepository.findByBusinessKey(tenantId, businessKey).isPresent()) {
                     task.setCurrentStage(stage);
                     task.setUpdatedAt(Instant.now());
@@ -149,17 +148,15 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
                 reminder.setId(UUID.randomUUID());
                 reminder.setTenantId(tenantId);
                 reminder.setCommunityId(communityId);
-                reminder.setCollectionTaskId(task.getId());
+                reminder.setTaskId(task.getId());
                 reminder.setStage(stage);
                 reminder.setTemplateId(templateId);
                 reminder.setContent(content);
                 reminder.setChannel("OWNER_WEB");
                 reminder.setBusinessKey(businessKey);
-                reminder.setStatus(CollectionReminder.STATUS_PENDING);
                 reminder.setCreatedAt(Instant.now());
-                reminder.setUpdatedAt(Instant.now());
-                reminderRepository.insert(reminder);
 
+                // 通过公开端口发送通知
                 try {
                     notificationPort.sendOwnerReminder(tenantId, communityId,
                             task.getOwnerAccountId(), task.getUnitId(), content, businessKey);
@@ -167,33 +164,37 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
                     reminder.setSentAt(Instant.now());
                 } catch (Exception ex) {
                     log.warn("催缴通知发送失败 businessKey={}: {}", businessKey, ex.getMessage());
-                    reminder.setStatus(CollectionReminder.STATUS_FAILED);
+                    reminder.setStatus(CollectionReminder.STATUS_SKIPPED);
+                    reminder.setSkipReason("发送失败: " + ex.getMessage());
                 }
-                reminder.setUpdatedAt(Instant.now());
-                reminderRepository.update(reminder);
+                reminderRepository.insert(reminder);
 
                 task.setCurrentStage(stage);
                 task.setUpdatedAt(Instant.now());
                 taskRepository.update(task);
+
+                log.info("发送催缴提醒 taskId={} stage=D{} reminderId={}", task.getId(), stage, reminder.getId());
             }
         }
 
+        // DAY_30：标记催缴函阶段
         if (arrearsDays >= LETTER_STAGE && task.getCurrentStage() < LETTER_STAGE) {
             task.setCurrentStage(LETTER_STAGE);
             task.setUpdatedAt(Instant.now());
             taskRepository.update(task);
-            log.info("DAY_30 催缴函草稿 taskId={} billId={}", task.getId(), bill.billId());
+            log.info("DAY_30 催缴函草稿阶段 taskId={} billId={}", task.getId(), bill.billId());
         }
     }
 
     private String buildReminderContent(int stage, CollectionBillingQueryService.UnpaidBillInfo bill) {
+        String feeName = "PROPERTY_FEE".equals(bill.feeType()) ? "物业费" : "停车费";
         return switch (stage) {
-            case 1 -> String.format("尊敬的业主，您有一笔 %s 费用已逾期1天，尚未缴纳。请及时处理，如有疑问请联系物业服务中心。",
-                    bill.feeType());
-            case 7 -> String.format("尊敬的业主，您有一笔 %s 费用已逾期7天。为避免影响您的信用记录，请尽快缴纳。如有困难，欢迎与我们沟通协商。",
-                    bill.feeType());
-            case 15 -> String.format("尊敬的业主，您有一笔 %s 费用已逾期15天。我们理解可能有特殊原因，诚邀您与物业服务中心沟通，我们将尽力协助解决。",
-                    bill.feeType());
+            case 1 -> String.format("尊敬的业主，您有一笔%s已逾期1天，金额%s元，请及时缴纳。",
+                    feeName, bill.unpaidAmount());
+            case 7 -> String.format("尊敬的业主，您有一笔%s已逾期7天，金额%s元。为避免影响信用记录，请尽快缴纳。",
+                    feeName, bill.unpaidAmount());
+            case 15 -> String.format("尊敬的业主，您有一笔%s已逾期15天，金额%s元。欢迎与物业服务中心沟通协商。",
+                    feeName, bill.unpaidAmount());
             default -> "";
         };
     }
@@ -204,7 +205,8 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
                     .plusDays(1).atTime(9, 0).atZone(SHANGHAI);
             Instant nextAvailable = nextShanghai.toInstant();
             String businessKey = TASK_TYPE + ":" + tenantId + ":" + communityId;
-            taskEnqueue.enqueueAt(TASK_TYPE, "{}", businessKey, nextAvailable);
+            String payload = "{\"tenantId\":\"" + tenantId + "\",\"communityId\":\"" + communityId + "\"}";
+            taskEnqueue.enqueueAt(TASK_TYPE, payload, businessKey, nextAvailable);
             log.info("登记下一次每日扫描 tenantId={} nextAvailable={}", tenantId, nextAvailable);
         } catch (Exception ex) {
             log.debug("登记下一次扫描失败: {}", ex.getMessage());

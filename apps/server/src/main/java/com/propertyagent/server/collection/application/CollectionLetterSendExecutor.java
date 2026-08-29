@@ -1,4 +1,4 @@
-package com.propertyagent.server.workflow.application;
+package com.propertyagent.server.collection.application;
 
 import com.propertyagent.server.approval.api.ApprovalActionContext;
 import com.propertyagent.server.approval.api.ApprovalActionExecutor;
@@ -15,11 +15,15 @@ import org.springframework.stereotype.Component;
 import java.time.Instant;
 import java.util.UUID;
 
+/**
+ * COLLECTION_LETTER_SEND 审批执行器（M7-5）。
+ *
+ * <p>校验 DRAFT_LETTER + 未暂停 + 仍欠费 → 发送 → SENT。</p>
+ */
 @Component
 public class CollectionLetterSendExecutor implements ApprovalActionExecutor {
 
     private static final Logger log = LoggerFactory.getLogger(CollectionLetterSendExecutor.class);
-    private static final String ACTION_TYPE = "COLLECTION_LETTER_SEND";
 
     private final CollectionTaskRepository taskRepository;
     private final CollectionReminderRepository reminderRepository;
@@ -31,16 +35,20 @@ public class CollectionLetterSendExecutor implements ApprovalActionExecutor {
     }
 
     @Override
-    public String actionType() { return ACTION_TYPE; }
+    public String actionType() {
+        return "COLLECTION_LETTER_SEND";
+    }
 
     @Override
     public void validate(ApprovalActionContext context) {
         UUID taskId = context.targetId();
         CollectionTask task = taskRepository.findById(context.tenantId(), taskId)
                 .orElseThrow(() -> new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "催缴任务不存在"));
+
         if (CollectionTask.STATUS_PAUSED.equals(task.getStatus())) {
             throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "催缴任务已暂停");
         }
+
         if (task.getVersion() != context.targetVersion()) {
             throw new BusinessException("VERSION_CONFLICT", HttpStatus.CONFLICT, "催缴任务版本已变化");
         }
@@ -49,11 +57,12 @@ public class CollectionLetterSendExecutor implements ApprovalActionExecutor {
     @Override
     public void execute(ApprovalActionContext context) {
         log.info("执行催缴函发送 taskId={} actorId={}", context.targetId(), context.actorId());
+
         CollectionReminder reminder = new CollectionReminder();
         reminder.setId(UUID.randomUUID());
         reminder.setTenantId(context.tenantId());
         reminder.setCommunityId(context.communityId());
-        reminder.setCollectionTaskId(context.targetId());
+        reminder.setTaskId(context.targetId());
         reminder.setStage(30);
         reminder.setTemplateId("COLLECTION_LETTER_V1");
         reminder.setContent("正式催缴函");
@@ -62,7 +71,6 @@ public class CollectionLetterSendExecutor implements ApprovalActionExecutor {
         reminder.setStatus(CollectionReminder.STATUS_SENT);
         reminder.setSentAt(Instant.now());
         reminder.setCreatedAt(Instant.now());
-        reminder.setUpdatedAt(Instant.now());
         reminderRepository.insert(reminder);
     }
 }
