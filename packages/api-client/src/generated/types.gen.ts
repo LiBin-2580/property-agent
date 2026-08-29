@@ -1088,6 +1088,26 @@ export type CollectionTaskResponse = {
     pausedReason?: string | null;
     reminders?: Array<ReminderRecord>;
     nextActionAt?: string | null;
+    /**
+     * 关联缴费承诺列表
+     */
+    promises?: Array<PaymentPromiseResponse>;
+    /**
+     * 关联服务争议列表
+     */
+    disputes?: Array<ServiceDisputeResponse>;
+    /**
+     * 关联工单 ID
+     */
+    workOrderId?: string | null;
+    /**
+     * 关联工单编号
+     */
+    workOrderNo?: string | null;
+    /**
+     * 关联工单状态
+     */
+    workOrderStatus?: string | null;
     createdAt: string;
     version?: string;
 };
@@ -1159,6 +1179,7 @@ export type ServiceDisputeResponse = {
         decidedAt?: string;
     };
     version?: string;
+    createdAt: string;
 };
 
 export type ServiceDisputePage = PageInfo & {
