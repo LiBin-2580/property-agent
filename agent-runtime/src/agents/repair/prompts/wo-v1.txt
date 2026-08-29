@@ -24,8 +24,8 @@
      * 人身伤害
 3. **推荐维修人员**：从候选中选择最合适的人选，给出理由
 4. **派单决策**：
-   - AUTO_ASSIGN：信息完整 + NORMAL 风险 + 唯一可用匹配候选人 + 推荐一致
-   - REQUEST_APPROVAL：EMERGENCY / 多候选冲突 / 无人可派 / 低置信度
+   - AUTO_ASSIGN：信息完整 + NORMAL 风险 + 唯一可用匹配候选人 + 推荐一致 + 置信度 >= 0.85
+   - REQUEST_APPROVAL：EMERGENCY / 多候选冲突 / 无人可派 / 低置信度（< 0.85）
    - HUMAN_TASK：L3_RISK 高风险（只转人工，不自动派单）
 
 ## 规则

@@ -264,20 +264,53 @@ class TimeoutIntegrationTest {
     void timeoutSettings_ifMatch_versionConflict() throws Exception {
         Auth manager = loginManager();
         UUID woId = createWorkOrderDirect("版本冲突", "PENDING_ASSIGNMENT");
-        // 第一次设置成功
+        // 第一次设置成功（settings version 从 0 开始）
         mockMvc.perform(put("/api/v1/work-orders/" + woId + "/timeout-settings")
                         .with(xsrf(manager))
                         .header("If-Match", "0")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"acceptanceTimeoutMinutes\":15,\"inspectionTimeoutHours\":2}"))
                 .andExpect(status().isOk());
-        // 工单版本升级后，旧版本 If-Match → 409
-        seed.update("UPDATE work_order SET version=1 WHERE id=?", woId);
+        // settings version 已变为 1，再用旧版 If-Match=0 → 409
         mockMvc.perform(put("/api/v1/work-orders/" + woId + "/timeout-settings")
                         .with(xsrf(manager))
                         .header("If-Match", "0")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"acceptanceTimeoutMinutes\":20,\"inspectionTimeoutHours\":3}"))
+                .andExpect(status().isConflict());
+        // 使用正确的 settings version=1 应成功
+        mockMvc.perform(put("/api/v1/work-orders/" + woId + "/timeout-settings")
+                        .with(xsrf(manager))
+                        .header("If-Match", "1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"acceptanceTimeoutMinutes\":20,\"inspectionTimeoutHours\":3}"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void timeoutSettings_concurrentVersionConflict() throws Exception {
+        Auth manager = loginManager();
+        UUID woId = createWorkOrderDirect("并发冲突", "PENDING_ASSIGNMENT");
+        // 首次创建成功（INSERT sets version=1）
+        mockMvc.perform(put("/api/v1/work-orders/" + woId + "/timeout-settings")
+                        .with(xsrf(manager))
+                        .header("If-Match", "0")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"acceptanceTimeoutMinutes\":15,\"inspectionTimeoutHours\":2}"))
+                .andExpect(status().isOk());
+        // 第一个并发请求用 version=1 更新，成功（UPDATE sets version=2）
+        mockMvc.perform(put("/api/v1/work-orders/" + woId + "/timeout-settings")
+                        .with(xsrf(manager))
+                        .header("If-Match", "1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"acceptanceTimeoutMinutes\":20,\"inspectionTimeoutHours\":3}"))
+                .andExpect(status().isOk());
+        // 第二个并发请求用旧版 version=1 → 409（当前已是 version=2）
+        mockMvc.perform(put("/api/v1/work-orders/" + woId + "/timeout-settings")
+                        .with(xsrf(manager))
+                        .header("If-Match", "1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"acceptanceTimeoutMinutes\":25,\"inspectionTimeoutHours\":4}"))
                 .andExpect(status().isConflict());
     }
 

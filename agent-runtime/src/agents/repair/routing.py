@@ -36,6 +36,7 @@ def validate_decision(
     """校验模型输出决策的合法性。
 
     返回 (is_valid, error_reason)。
+    与 Java WorkOrderApplicationService 门禁规则完全一致。
     """
     # L3_RISK 必须填 l3Reason
     if risk_level == RiskLevel.L3_RISK and not l3_reason:
@@ -63,6 +64,14 @@ def validate_decision(
         candidate_ids = {c["id"] for c in valid_candidates}
         if recommended_repairer_id not in candidate_ids:
             return False, "推荐人员不在有效候选列表中"
+
+    # AUTO_ASSIGN 时有效候选数必须恰好为 1
+    if assignment_decision == AssignmentDecision.AUTO_ASSIGN and len(valid_candidates) != 1:
+        return False, "AUTO_ASSIGN 要求有效候选恰好 1 人"
+
+    # AUTO_ASSIGN 时置信度必须 >= 0.85
+    if assignment_decision == AssignmentDecision.AUTO_ASSIGN and confidence < 0.85:
+        return False, "置信度不足（需要 >= 0.85），不可自动派单"
 
     return True, ""
 

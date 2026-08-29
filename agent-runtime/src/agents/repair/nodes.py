@@ -202,9 +202,15 @@ async def validate_decision_node(state: RepairState) -> dict[str, Any]:
 
     if not is_valid:
         logger.warning("validate_decision_failed reason=%s", error_reason)
+        # L3 → HUMAN_TASK；其他 → REQUEST_APPROVAL
+        safe_decision = (
+            AssignmentDecision.HUMAN_TASK
+            if risk_level == "L3_RISK"
+            else AssignmentDecision.REQUEST_APPROVAL
+        )
         return {
             "last_error_code": "DECISION_VALIDATION_FAILED",
-            "assignment_decision": AssignmentDecision.HUMAN_TASK,
+            "assignment_decision": safe_decision,
             "risk_level": risk_level,
             "l3_reason": l3_reason,
             "current_node": "validate_decision",

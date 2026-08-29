@@ -248,11 +248,41 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
     }
     @Transactional
     public WorkOrderDtos.TimeoutSettingsResponse updateTimeoutSettings(UUID id, String ifMatch, WorkOrderDtos.TimeoutSettingsRequest r) {
-        TenantContext c=context(); repository.activateContext(c.tenantId(),c.communityId());
+        TenantContext c = context();
+        repository.activateContext(c.tenantId(), c.communityId());
         if (!hasAuthority("ROLE-001")) throw new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN, "仅经理可修改超时配置");
-        WorkOrder wo=loadForWrite(c,id,ifMatch);
-        if (wo == null) throw notFound();
-        jdbc.update("INSERT INTO work_order_timeout_settings(id,tenant_id,community_id,work_order_id,acceptance_timeout_minutes,inspection_timeout_hours,updated_by) VALUES(?,?,?,?,?,?,?) ON CONFLICT (tenant_id,community_id,work_order_id) WHERE work_order_id IS NOT NULL DO UPDATE SET acceptance_timeout_minutes=EXCLUDED.acceptance_timeout_minutes,inspection_timeout_hours=EXCLUDED.inspection_timeout_hours,updated_by=EXCLUDED.updated_by,updated_at=NOW(),version=work_order_timeout_settings.version+1",UUID.randomUUID(),c.tenantId(),c.communityId(),id,r.acceptanceTimeoutMinutes(),r.inspectionTimeoutHours(),c.operatorId());
+        // 只校验工单存在 + Tenant 归属，不校验 work_order.version
+        repository.findWorkOrder(c.tenantId(), id).orElseThrow(this::notFound);
+        // 解析 If-Match（settings version，非工单版本）
+        long expectedSettingsVersion;
+        try { expectedSettingsVersion = Long.parseLong(ifMatch); } catch (Exception ex) {
+            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST, "If-Match 版本号无效");
+        }
+        // 查询当前 settings 记录
+        var rows = jdbc.query(
+                "SELECT version FROM work_order_timeout_settings WHERE tenant_id=? AND community_id=? AND work_order_id=?",
+                (rs, n) -> rs.getLong(1), c.tenantId(), c.communityId(), id);
+        if (rows.isEmpty()) {
+            // 首次创建（无 override 记录），If-Match 必须为 0
+            if (expectedSettingsVersion != 0) throw new BusinessException("VERSION_CONFLICT", HttpStatus.CONFLICT, "超时配置版本冲突");
+            try {
+                // INSERT version=1（下一次更新需要 If-Match=1）
+                jdbc.update("INSERT INTO work_order_timeout_settings(id,tenant_id,community_id,work_order_id,acceptance_timeout_minutes,inspection_timeout_hours,updated_by,version) VALUES(?,?,?,?,?,?,?,1)",
+                        UUID.randomUUID(), c.tenantId(), c.communityId(), id, r.acceptanceTimeoutMinutes(), r.inspectionTimeoutHours(), c.operatorId());
+            } catch (org.springframework.dao.DuplicateKeyException ex) {
+                // 并发唯一约束冲突 → 重试读取
+                throw new BusinessException("VERSION_CONFLICT", HttpStatus.CONFLICT, "超时配置并发创建冲突，请重试");
+            }
+        } else {
+            // 已有 override → 条件 UPDATE
+            long currentVersion = rows.get(0);
+            if (currentVersion != expectedSettingsVersion) throw new BusinessException("VERSION_CONFLICT", HttpStatus.CONFLICT, "超时配置版本冲突");
+            int updated = jdbc.update(
+                    "UPDATE work_order_timeout_settings SET acceptance_timeout_minutes=?,inspection_timeout_hours=?,updated_by=?,updated_at=NOW(),version=version+1 WHERE tenant_id=? AND community_id=? AND work_order_id=? AND version=?",
+                    r.acceptanceTimeoutMinutes(), r.inspectionTimeoutHours(), c.operatorId(),
+                    c.tenantId(), c.communityId(), id, expectedSettingsVersion);
+            if (updated == 0) throw new BusinessException("VERSION_CONFLICT", HttpStatus.CONFLICT, "超时配置版本冲突");
+        }
         return getTimeoutSettings(id);
     }
 
@@ -525,7 +555,7 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
      * 2. 风险 = NORMAL
      * 3. 版本匹配
      * 4. 已完成分类（classified_at IS NOT NULL）
-     * 5. 分类置信度 >= 0.8
+     * 5. 分类置信度 >= 0.85
      * 6. 维修人员 ACTIVE
      * 7. 请求 repairerId = 工单推荐人 recommended_repairer_id
      * 8. 推荐人不在拒单历史
@@ -554,15 +584,21 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         if (wo.getClassifiedAt() == null) {
             throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "工单尚未完成分类，不可自动派单");
         }
-        // 条件 5：分类置信度达标（>= 0.8）
+        // 条件 5：分类置信度达标（>= 0.85）
         if (wo.getClassificationConfidence() == null
-                || wo.getClassificationConfidence().doubleValue() < 0.8) {
+                || wo.getClassificationConfidence().doubleValue() < 0.85) {
             throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
-                    "分类置信度不足（需要 >= 0.8），不可自动派单");
+                    "分类置信度不足（需要 >= 0.85），不可自动派单");
         }
         // 条件 6：维修人员 ACTIVE
         if (repairerId == null || !repairers.isActiveRepairer(ctx.tenantId(), ctx.communityId(), repairerId)) {
             throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "维修人员不可用");
+        }
+        // 条件 6.5：有效候选恰好为 1 人
+        var activeCandidates = repairers.listActiveRepairers(ctx.tenantId(), ctx.communityId());
+        if (activeCandidates.size() != 1) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
+                    "有效候选人数不为 1（当前 " + activeCandidates.size() + "），不可自动派单");
         }
         // 条件 7：请求 repairerId 必须等于工单推荐人
         if (wo.getRecommendedRepairerId() == null || !wo.getRecommendedRepairerId().equals(repairerId)) {
@@ -615,18 +651,33 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         if (versionNumber(wo) != targetVersion) {
             throw versionConflict();
         }
-        // 验证确实满足 L2 条件（EMERGENCY 或推荐人冲突或无人可派或低置信度）
+        // L2 条件检查
         boolean isEmergency = WorkOrder.RISK_EMERGENCY.equals(wo.getRiskLevel());
         boolean isL3 = WorkOrder.RISK_L3.equals(wo.getRiskLevel());
-        boolean noCandidates = repairers.listActiveRepairers(ctx.tenantId(), ctx.communityId()).isEmpty();
+        var activeCandidatesList = repairers.listActiveRepairers(ctx.tenantId(), ctx.communityId());
+        boolean noCandidates = activeCandidatesList.isEmpty();
+        boolean multipleCandidates = activeCandidatesList.size() > 1;
         boolean lowConfidence = wo.getClassificationConfidence() == null
-                || wo.getClassificationConfidence().doubleValue() < 0.8;
+                || wo.getClassificationConfidence().doubleValue() < 0.85;
         boolean rejectedRecommendation = wo.getRecommendedRepairerId() != null
                 && repository.listAssignments(ctx.tenantId(), workOrderId).stream()
                         .anyMatch(a -> WorkOrderAssignment.STATUS_REJECTED.equals(a.getStatus())
                                 && wo.getRecommendedRepairerId().equals(a.getRepairerId()));
-        // L3 不应走审批（应走 HUMAN_TASK），但不强制拒绝（Agent 可能有特殊场景）
-        // 其他非 L2 条件仍允许审批（人工也可发起）
+        boolean recommendationMatch = wo.getRecommendedRepairerId() != null
+                && !noCandidates && !multipleCandidates
+                && wo.getRecommendedRepairerId().equals(activeCandidatesList.get(0).id());
+        // L3 必须直接拒绝，不可创建审批（应走 HUMAN_TASK）
+        if (isL3) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
+                    "L3 高风险必须转人工，不可创建审批");
+        }
+        // 以下任一条件满足方可创建 L2 审批
+        boolean allowed = isEmergency || noCandidates || multipleCandidates
+                || lowConfidence || rejectedRecommendation || !recommendationMatch;
+        if (!allowed) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
+                    "当前条件满足 L1 自动派单，无需审批");
+        }
         String summary = wo.getNo() + " | " + unitName(wo.getUnitId()) + " | "
                 + wo.getDescription() + " | " + wo.getStatus();
         return approvalCoordination.createAssignmentApproval(
