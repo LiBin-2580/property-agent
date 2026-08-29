@@ -119,6 +119,9 @@ class SecurityIsolationIntegrationTest {
         registry.add("spring.flyway.url", POSTGRES::getJdbcUrl);
         registry.add("spring.flyway.user", POSTGRES::getUsername);
         registry.add("spring.flyway.password", POSTGRES::getPassword);
+        registry.add("service-auth.active-secret", () -> "test-service-auth-secret");
+        registry.add("app.seed.tenant-id", () -> SEED_TENANT_ID);
+        registry.add("app.seed.community-id", () -> SEED_COMMUNITY_ID);
         // 关闭 @Scheduled：本测试只做 HTTP 越权断言，不驱动 Worker
         registry.add("spring.task.scheduling.enabled", () -> "false");
     }

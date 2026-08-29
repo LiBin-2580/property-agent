@@ -55,6 +55,9 @@ class AgentToolGateIntegrationTest {
         registry.add("spring.flyway.url", POSTGRES::getJdbcUrl);
         registry.add("spring.flyway.user", POSTGRES::getUsername);
         registry.add("spring.flyway.password", POSTGRES::getPassword);
+        registry.add("service-auth.active-secret", () -> "test-service-auth-secret");
+        registry.add("app.seed.tenant-id", () -> "11111111-1111-1111-1111-111111111111");
+        registry.add("app.seed.community-id", () -> "22222222-2222-2222-2222-222222222222");
     }
 
     @MockitoBean

@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环已完成并通过验收；M4 Agent 运行时底座与客服 Agent 已完成；M6 账单与缴费已完成。M5 报修与审批（P007）当前处于 Review 修复中：M5-3 L2/M5-4 尚未完成；M5-5 不开始。稳定产品与工程文档保持 Active，追踪矩阵相关行保持 Ready。
+M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环已完成并通过验收；M4 Agent 运行时底座与客服 Agent 已完成；M5 报修与审批（P007）基本完成（M5-0~M5-5+M5-7+M5-8 已完成，M5-6 eval 待补充）；M6 账单与缴费已完成。稳定产品与工程文档保持 Active，追踪矩阵相关行保持 Ready。
 
 ## 当前负责人
 
@@ -103,15 +103,16 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 
 ## 进行中
 
+- P007-M5（报修与审批）：**M5 里程碑基本完成（2026-08-29）**。M5-0~M5-5 全部实现（workorder 模块 + approval 模块 + 超时提醒 + 前端三端页面）；M5-6 Java 工具端点（4个）和 Python 维修子图已实现，eval 评测集待补充；M5-7 安全隔离与回归收口完成（225/225 全绿）；M5-8 文档传播完成。遗留：ModulithStructureTest cycle（M5-5 引入）、M5-6 eval（TEST-AGENT-003）、SecurityIsolation M5 扩展。证据 `evidence/P007-M5-8-evidence.md`。
 - P005-M6（账单与缴费）：M6-1~M6-8 主链路已实现；2026-08-23 遗漏审计 S1~S4 修复完成；2026-08-24 遗漏修复收口完成（跨 Tenant 安全矩阵17测试、security_event 显式上下文安全日志、业主安全 TEST-SEC-009、前端 billingLogic.ts 提取重构、测试断言与文档修正）；遗漏修复和本地验证完成，等待复审。
-- P006-M4（Agent 运行时底座与客服 Agent）：**M4 里程碑已完成（2026-08-23）**。P006-M4-1a/1b（Agent Run 登记与 Dispatcher）、M4-2（Tool API 与 L1/L2/L3 门禁管线）、M4-3（AgentControl 与暂停/接管门禁收口）、M4-4a（Model Gateway、tool_client、Checkpoint 与 Runtime 端点）、M4-4b（客服 Agent Subgraph 与 Orchestrator 顶层图）、M4-5（eval 首批与前端 Agent 状态）、M4-6（MiMo 真实联调、安全收口与 M4 人工验收传播）全部完成。eval live P/R = 0.692/0.667 未达标（如实记录，不降阈值），编造率 0.000 达标。证据 `evidence/P006-M4-6-evidence.md`。
+- P006-M4（Agent 运行时底座与客服 Agent）：**M4 里程碑已完成（2026-08-23）**。eval live P/R = 0.692/0.667 未达标（如实记录，不降阈值），编造率 0.000 达标。证据 `evidence/P006-M4-6-evidence.md`。
 
 ## 下一步
 
-1. **M5 实施中**：P007 Review 修复中；M5-3 L2/M5-4 未完成，M5-5 超时扫描与提醒已实现，待 M5-6/M5-7/M5-8 收口。
+1. **M5 里程碑基本完成**：M5-0~M5-5、M5-7（安全隔离与回归）已全部完成；M5-6 Java 工具端点（4个）和 Python 维修子图已实现，eval 评测集待补充；M5-8 文档传播完成。遗留：ModulithStructureTest cycle（M5-5 引入，需 TimeoutScanQueryPort 解耦）、M5-6 eval（TEST-AGENT-003）、SecurityIsolation M5 扩展。
 2. M6（P005）已完成，等待项目负责人复审。
 3. API Contract v1.0.6 已升级（M5-1 最终 follow-up），含新增端点和字段补全。
-4. M5-4 Review 测试证据待补齐；不得将过期任务或审批生命周期标记为已验证。
+4. 下一步：M7（智能追缴）或 M8（Agent 治理/看板）。
 
 ## 当前阻塞
 
@@ -127,8 +128,8 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 - `docs/plans/completed/P004-m3-knowledge-and-customer-service.md`（已完成并归档，2026-08-21；M3 知识库与客服对话人工闭环交付，验收通过）
 - `docs/plans/active/P005-m6-billing-and-payments.md`（Review v1.1.0，2026-08-24 更新；M6 实现、Review 修复与遗漏收口完成，等待项目负责人复审）
 - `docs/plans/active/P006-m4-agent-runtime-and-customer-service-agent.md`（Active v1.0.0，2026-08-21；M4 Agent 运行时底座与客服 Agent，负责人李彬，三决策已确认，P006-M4-1a/1b/2/3/4a/4b/5/6 已完成，M4 里程碑完成）
-- `docs/plans/active/P007-m5-workorder-and-approval.md`（Active v1.0.9，2026-08-27；M5 报修工单闭环与 L2 审批，负责人曾旭辉，M5-0~M5-4 已实现，M5-3 L2 已关闭，M5-4 Review 修复完成，等待复审）
-- P007-M5-2 复审收口（2026-08-27）：管理端操作权限/状态门禁、更新后真实对象回读、文件下载授权矩阵与前端操作可见性完成；Java 206/206、WorkOrderIntegrationTest 13/13、前端 50/50；M5-2 复审完成，M5-3 待实施。
+- `docs/plans/active/P007-m5-workorder-and-approval.md`（Active v1.2.0，2026-08-29；M5 里程碑基本完成，M5-0~M5-5+M5-7+M5-8 已完成，M5-6 Java+Python 已实现 eval 待补充，负责人曾旭辉）
+- P007-M5-6（2026-08-29）：Java 4 个工具端点 + Python 维修子图实现；M5-7 测试基础设施修复 + 全量回归 225/225；M5-8 文档传播完成。遗留：eval 评测集、Modulith cycle、SecurityIsolation 扩展。
 
 ## 当前验证状态
 

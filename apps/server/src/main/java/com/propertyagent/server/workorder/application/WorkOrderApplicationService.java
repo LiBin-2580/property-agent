@@ -9,6 +9,7 @@ import com.propertyagent.server.identity.api.RepairerQueryService;
 import com.propertyagent.server.operations.api.WorkItemService;
 import com.propertyagent.server.workorder.api.WorkOrderApprovalCoordinationPort;
 import com.propertyagent.server.workorder.api.WorkOrderApprovalExecutionService;
+import com.propertyagent.server.workorder.api.AgentWorkOrderService;
 import com.propertyagent.server.workorder.api.ApprovedWorkOrderAssignment;
 import com.propertyagent.server.workorder.api.WorkOrderAssignmentPayload;
 import com.propertyagent.server.property.api.UnitOwnerBindingQueryService;
@@ -47,12 +48,13 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
 /** M5-1 work-order creation, query and atomic image upload service. */
 @Service
-public class WorkOrderApplicationService implements WorkOrderApprovalExecutionService {
+public class WorkOrderApplicationService implements WorkOrderApprovalExecutionService, AgentWorkOrderService {
     private static final Set<String> MIME = Set.of("image/jpeg", "image/png", "image/webp");
     private static final long MAX_BYTES = 10L * 1024 * 1024;
     private static final int MAX_FILES = 9;
@@ -461,6 +463,82 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         event.setComment(context.payload().recommendationReason());
         event.setApprovalRequestId(context.approvalRequestId()); event.setOccurredAt(Instant.now());
         repository.insertEvent(event);
+    }
+
+    /**
+     * Agent 分类工单（classify-work-order 工具）：记录分类结果，不做任何派单操作。
+     */
+    @Override
+    @Transactional
+    public void agentClassifyWorkOrder(UUID agentRunId, UUID workOrderId, String category, String riskLevel,
+                                       String l3Reason, UUID recommendedRepairerId,
+                                       String recommendationReason, double confidence, long targetVersion) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx.tenantId(), ctx.communityId());
+        WorkOrder wo = repository.findWorkOrder(ctx.tenantId(), workOrderId).orElseThrow(this::notFound);
+        if (!WorkOrder.STATUS_PENDING_ASSIGNMENT.equals(wo.getStatus())) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "工单状态不允许分类");
+        }
+        if (versionNumber(wo) != targetVersion) {
+            throw versionConflict();
+        }
+        // 直接通过 JDBC 更新分类字段（避免 MyBatis-Plus 全字段更新）
+        jdbc.update("""
+                UPDATE work_order SET category=?, risk_level=?, l3_reason=?,
+                recommended_repairer_id=?, recommendation_reason=?,
+                classification_confidence=?, classified_at=NOW(), updated_at=NOW(),
+                version=version+1
+                WHERE tenant_id=? AND id=? AND version=?
+                """,
+                category, riskLevel, l3Reason,
+                recommendedRepairerId, recommendationReason,
+                confidence,
+                ctx.tenantId(), workOrderId, targetVersion);
+        recordEvent(ctx, workOrderId, "CLASSIFIED", wo.getStatus(), wo.getStatus(),
+                "AGENT", agentRunId, "维修 Agent", recommendationReason);
+    }
+
+    /**
+     * Agent 自动派单（auto-assign-work-order 工具）：L1 路径，assignedByType=AGENT。
+     */
+    @Override
+    @Transactional
+    public Map<String, Object> agentAutoAssignWorkOrder(UUID agentRunId, UUID workOrderId, UUID repairerId,
+                                                        String reason, long targetVersion) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx.tenantId(), ctx.communityId());
+        WorkOrder wo = repository.findWorkOrder(ctx.tenantId(), workOrderId).orElseThrow(this::notFound);
+        if (!WorkOrder.STATUS_PENDING_ASSIGNMENT.equals(wo.getStatus())) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "工单状态不允许派单");
+        }
+        if (!WorkOrder.RISK_NORMAL.equals(wo.getRiskLevel())) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "非普通风险工单不可自动派单");
+        }
+        if (versionNumber(wo) != targetVersion) {
+            throw versionConflict();
+        }
+        if (repairerId == null || !repairers.isActiveRepairer(ctx.tenantId(), ctx.communityId(), repairerId)) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "维修人员不可用");
+        }
+        // L1 直接派单
+        if (repository.assignRepairer(ctx.tenantId(), workOrderId, repairerId, targetVersion, null) == 0) {
+            throw versionConflict();
+        }
+        WorkOrderAssignment a = new WorkOrderAssignment();
+        a.setId(UUID.randomUUID()); a.setTenantId(ctx.tenantId()); a.setCommunityId(ctx.communityId());
+        a.setWorkOrderId(workOrderId); a.setRepairerId(repairerId);
+        a.setAssignedByType(WorkOrderAssignment.ASSIGNED_BY_AGENT);
+        a.setAssignedBy(agentRunId); a.setReason(reason);
+        a.setAssignedAt(Instant.now()); a.setStatus(WorkOrderAssignment.STATUS_ASSIGNED);
+        repository.insertAssignment(a);
+        recordEvent(ctx, workOrderId, "ASSIGNED", WorkOrder.STATUS_PENDING_ASSIGNMENT,
+                WorkOrder.STATUS_PENDING_ACCEPTANCE, "AGENT", agentRunId, "维修 Agent", reason);
+        approvalCoordination.invalidatePending(ctx.tenantId(), ctx.communityId(), workOrderId, "工单已完成派单");
+        Map<String, Object> result = new java.util.HashMap<>();
+        result.put("outcome", "EXECUTED");
+        result.put("workOrderId", workOrderId.toString());
+        result.put("repairerId", repairerId.toString());
+        return result;
     }
 
     private WorkOrderDtos.RepairWorkOrderResponse repairTransition(UUID id, String ifMatch, String from, String to, String action, String comment) {

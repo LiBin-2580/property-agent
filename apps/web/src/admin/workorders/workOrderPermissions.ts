@@ -15,3 +15,11 @@ export function canRejectWorkOrder(status: string, roles: readonly string[]): bo
 export function canSetExpectedCompletion(status: string, roles: readonly string[]): boolean {
   return CANCELABLE.has(status) && roles.includes('ROLE-001')
 }
+
+export function canViewTimeoutSettings(roles: readonly string[]): boolean {
+  return roles.includes('ROLE-001')
+}
+
+export function canManageTimeoutSettings(roles: readonly string[]): boolean {
+  return roles.includes('ROLE-001')
+}

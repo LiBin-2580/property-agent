@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canCancelWorkOrder, canRejectWorkOrder, canSetExpectedCompletion } from './workOrderPermissions'
+import { canCancelWorkOrder, canRejectWorkOrder, canSetExpectedCompletion, canViewTimeoutSettings, canManageTimeoutSettings } from './workOrderPermissions'
 
 describe('work-order operation visibility', () => {
   it('limits manager operations to the contract states', () => {
@@ -19,5 +19,19 @@ describe('work-order operation visibility', () => {
     expect(canRejectWorkOrder('PENDING_INFO', ['ROLE-002'])).toBe(true)
     expect(canRejectWorkOrder('PENDING_ASSIGNMENT', ['ROLE-001'])).toBe(true)
     expect(canRejectWorkOrder('CANCELLED', ['ROLE-001'])).toBe(false)
+  })
+  it('restricts timeout settings management to ROLE-001 only', () => {
+    expect(canViewTimeoutSettings(['ROLE-001'])).toBe(true)
+    expect(canViewTimeoutSettings(['ROLE-002'])).toBe(false)
+    expect(canViewTimeoutSettings(['ROLE-003'])).toBe(false)
+    expect(canViewTimeoutSettings(['ROLE-004'])).toBe(false)
+    expect(canViewTimeoutSettings(['ROLE-005'])).toBe(false)
+    expect(canManageTimeoutSettings(['ROLE-001'])).toBe(true)
+    expect(canManageTimeoutSettings(['ROLE-002'])).toBe(false)
+    expect(canManageTimeoutSettings(['ROLE-003'])).toBe(false)
+    expect(canManageTimeoutSettings(['ROLE-004'])).toBe(false)
+    expect(canManageTimeoutSettings(['ROLE-005'])).toBe(false)
+    expect(canManageTimeoutSettings(['ROLE-001', 'ROLE-002'])).toBe(true)
+    expect(canManageTimeoutSettings([])).toBe(false)
   })
 })

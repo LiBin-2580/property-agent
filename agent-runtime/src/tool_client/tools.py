@@ -12,12 +12,16 @@ from tool_client.client import ToolClient
 from tool_client.errors import ToolClientError, ToolErrorCode
 from tool_client.registry import ToolRegistry
 from tool_client.schemas import (
+    AgentAutoAssignRequest,
+    AgentClassifyWorkOrderRequest,
     AgentContextQueryRequest,
     AgentCreateWorkItemRequest,
     AgentReplyRequest,
+    AgentRequestApprovalRequest,
     KnowledgeSearchRequest,
     ToolOutcome,
     ToolResult,
+    WorkOrderContextQueryRequest,
 )
 
 
@@ -119,6 +123,114 @@ class ToolExecutor:
 
         key = idempotency_key or _generate_idempotency_key(
             agent_run_id, "create-work-item", request.model_dump()
+        )
+
+        try:
+            data = await self._client.call(
+                "POST",
+                spec.endpoint,
+                request.model_dump(),
+                agent_run_id=agent_run_id,
+                idempotency_key=key,
+            )
+            return _success_result(data)
+        except ToolClientError as exc:
+            return _error_result(exc.code, exc.message)
+
+    # ── M5 维修 Agent 工具 ──
+
+    async def query_work_order_context(
+        self,
+        request: WorkOrderContextQueryRequest,
+        *,
+        agent_run_id: str = "",
+    ) -> ToolResult:
+        """query-work-order-context（L1 只读，无需幂等键）。"""
+        spec = self._registry.get("query-work-order-context")
+        if not spec:
+            return _error_result(ToolErrorCode.FORBIDDEN, "工具未注册")
+
+        try:
+            data = await self._client.call(
+                "POST",
+                spec.endpoint,
+                request.model_dump(),
+                agent_run_id=agent_run_id,
+            )
+            return _success_result(data)
+        except ToolClientError as exc:
+            return _error_result(exc.code, exc.message)
+
+    async def classify_work_order(
+        self,
+        request: AgentClassifyWorkOrderRequest,
+        *,
+        agent_run_id: str = "",
+        idempotency_key: str | None = None,
+    ) -> ToolResult:
+        """classify-work-order（L1 写，需幂等键）。"""
+        spec = self._registry.get("classify-work-order")
+        if not spec:
+            return _error_result(ToolErrorCode.FORBIDDEN, "工具未注册")
+
+        key = idempotency_key or _generate_idempotency_key(
+            agent_run_id, "classify-work-order", request.model_dump()
+        )
+
+        try:
+            data = await self._client.call(
+                "POST",
+                spec.endpoint,
+                request.model_dump(),
+                agent_run_id=agent_run_id,
+                idempotency_key=key,
+            )
+            return _success_result(data)
+        except ToolClientError as exc:
+            return _error_result(exc.code, exc.message)
+
+    async def auto_assign_work_order(
+        self,
+        request: AgentAutoAssignRequest,
+        *,
+        agent_run_id: str = "",
+        idempotency_key: str | None = None,
+    ) -> ToolResult:
+        """auto-assign-work-order（L1 写，需幂等键）。"""
+        spec = self._registry.get("auto-assign-work-order")
+        if not spec:
+            return _error_result(ToolErrorCode.FORBIDDEN, "工具未注册")
+
+        key = idempotency_key or _generate_idempotency_key(
+            agent_run_id, "auto-assign-work-order", request.model_dump()
+        )
+
+        try:
+            data = await self._client.call(
+                "POST",
+                spec.endpoint,
+                request.model_dump(),
+                agent_run_id=agent_run_id,
+                idempotency_key=key,
+            )
+            return _success_result(data)
+        except ToolClientError as exc:
+            return _error_result(exc.code, exc.message)
+
+    async def request_approval(
+        self,
+        request: AgentRequestApprovalRequest,
+        *,
+        agent_run_id: str = "",
+        idempotency_key: str | None = None,
+    ) -> ToolResult:
+        """request-approval（L2 写，需幂等键）。"""
+        spec = self._registry.get("request-approval")
+        if not spec:
+            return _error_result(ToolErrorCode.FORBIDDEN, "工具未注册")
+
+        key = idempotency_key or _generate_idempotency_key(
+            agent_run_id, "request-approval", request.model_dump()
         )
 
         try:

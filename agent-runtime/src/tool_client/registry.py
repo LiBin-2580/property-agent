@@ -21,7 +21,7 @@ class ToolSpec:
     endpoint: str
 
 
-# 四个 M4 工具（Agent Spec §11）
+# M4 + M5 工具（Agent Spec §11）
 _TOOLS: dict[str, ToolSpec] = {
     "query-context": ToolSpec(
         name="query-context",
@@ -50,6 +50,35 @@ _TOOLS: dict[str, ToolSpec] = {
         writable=True,
         requires_idempotency_key=True,
         endpoint="/internal/tools/create-work-item",
+    ),
+    # M5 维修 Agent 工具（AGENT-002, Agent Spec §11）
+    "query-work-order-context": ToolSpec(
+        name="query-work-order-context",
+        risk_level=ToolRiskLevel.L1_READ,
+        writable=False,
+        requires_idempotency_key=False,
+        endpoint="/internal/agent-tools/query-work-order-context",
+    ),
+    "classify-work-order": ToolSpec(
+        name="classify-work-order",
+        risk_level=ToolRiskLevel.L1_WRITE,
+        writable=True,
+        requires_idempotency_key=True,
+        endpoint="/internal/agent-tools/classify-work-order",
+    ),
+    "auto-assign-work-order": ToolSpec(
+        name="auto-assign-work-order",
+        risk_level=ToolRiskLevel.L1_WRITE,
+        writable=True,
+        requires_idempotency_key=True,
+        endpoint="/internal/agent-tools/auto-assign-work-order",
+    ),
+    "request-approval": ToolSpec(
+        name="request-approval",
+        risk_level=ToolRiskLevel.L2,
+        writable=True,
+        requires_idempotency_key=True,
+        endpoint="/internal/agent-tools/request-approval",
     ),
 }
 

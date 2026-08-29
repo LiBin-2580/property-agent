@@ -36,6 +36,12 @@ public class ToolWhitelist {
         register(new ToolSpec("knowledge-search", "L1", false));
         register(new ToolSpec("reply-message", "L1", true));
         register(new ToolSpec("create-work-item", "L3", true));
+
+        // M5 注册维修 Agent 工具（Agent Spec §11 AGENT-002）
+        register(new ToolSpec("query-work-order-context", "L1", false));
+        register(new ToolSpec("classify-work-order", "L1", true));
+        register(new ToolSpec("auto-assign-work-order", "L1", true));
+        register(new ToolSpec("request-approval", "L2", true));
     }
 
     /**

@@ -7,6 +7,7 @@ import com.propertyagent.server.workorder.repository.WorkOrderRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -30,5 +31,13 @@ public class WorkOrderQueryServiceImpl implements WorkOrderQueryService {
                 .map(wo -> new WorkOrderBrief(
                         wo.getId(), wo.getCommunityId(), wo.getNo(), wo.getStatus(), wo.getRiskLevel(),
                         wo.getCategory(), wo.getUnitId()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AssignmentRecord> listAssignments(UUID tenantId, UUID workOrderId) {
+        return repository.listAssignments(tenantId, workOrderId).stream()
+                .map(a -> new AssignmentRecord(a.getRepairerId(), a.getStatus()))
+                .toList();
     }
 }

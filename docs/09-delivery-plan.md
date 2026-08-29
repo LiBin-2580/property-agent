@@ -359,6 +359,8 @@ M2/M3 全部；对话接管、消息、知识库发布链路。
 
 ### M5 报修工单闭环与 L2 审批
 
+> **State: 基本完成（2026-08-29）**——M5-0~M5-5、M5-7、M5-8 已完成；M5-6 Java 工具端点和 Python 维修子图已实现，eval 评测集待补充；遗留 ModulithStructureTest cycle 和 SecurityIsolation M5 扩展。证据 `evidence/P007-M5-8-evidence.md`。
+
 #### 业务目标
 
 完成 US-004：报修创建、信息补充、维修 Agent 分类与风险判定、L1 自动派单、L2 审批派单、接单/处理/完工、物业验收、业主反馈与重开、取消与驳回、超时提醒。本里程碑建立 L2 审批（approval 模块）与审批队列页面，供 M7 复用。
@@ -773,7 +775,7 @@ M6 与 M3/M4/M5 无依赖关系，是主要并行窗口；M8 的 operations 部�
 |---|---|---|
 | `BLK-DEL-001` | 本文件 Draft 需要项目负责人 Review 与独立 Review 后转 Active | Closed（2026-08-07：项目负责人确认拆分、分工与排期；独立 Review 未发现 Blocking，完成 7 处一致性修正后转 Active） |
 | `BLK-DEL-002` | 各里程碑负责人与排期需要项目负责人确认（不改变业务范围） | Closed（2026-08-07 项目负责人确认：按业务纵向链路分工） |
-| `BLK-DEL-003` | M2 起的具体 Migration 表名与字段在对应 ExecPlan 中按 System Design/API Contract 细化，本文件不冻结表结构 | M2 部分 Closed（2026-08-19）、M3 部分 Closed（2026-08-20）、M6 部分 Closed（2026-08-22，P005 §6 细化并批准） |
+| `BLK-DEL-003` | M2 起的具体 Migration 表名与字段在对应 ExecPlan 中按 System Design/API Contract 细化，本文件不冻结表结构 | M2 部分 Closed（2026-08-19）、M3 部分 Closed（2026-08-20）、M4 部分 Closed（2026-08-23）、M5 部分 Closed（2026-08-26）、M6 部分 Closed（2026-08-22） |
 
 ### 10.2 假设（不改变业务含义）
 

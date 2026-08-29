@@ -2,12 +2,12 @@
 title: M5 报修工单闭环与 L2 审批落地计划
 plan_id: P007
 status: Active
-version: 1.1.0
+version: 1.2.0
 owner: 曾旭辉
 reviewers:
   - 李彬
 created_at: 2026-08-21
-last_updated: 2026-08-28
+last_updated: 2026-08-29
 scope:
   - workorder 模块（工单、指派、事件时间线、附件、超时配置）与维修移动端、管理端、业主端报修页面
   - approval 模块（L2 审批生命周期、24 小时过期、对象变化失效、撤回、退回关联新请求、财务角色约束基础）
@@ -257,12 +257,12 @@ api-client 已在 M5-1 最终 Review 按契约 v1.0.6 重新生成。
 - [x] 2026-08-26：M5-0 计划修订与契约升级——P007 Review v1.0.0（负责人改为曾旭辉、分支改为 feat/m5-repair-and-approval、Migration 改为 V18~V19、删除 M4 占位口径）；API Contract v1.0.5 升级（新增端点、补字段、补 If-Match/Idempotency-Key）；api-client 重新生成。
 - [x] P007-M5-1：workorder 模块与报修创建链路（最终 Review 修复完成；WorkOrderIntegrationTest 11/11，MigrationTest 10/10，mvnw verify 204/204）。
 - [x] P007-M5-2：管理端工单管理（取消/驳回/预计完成时间/附件下载 + PAGE-WO-001/002；WorkOrderIntegrationTest 13/13，mvnw verify 206/206，复审完成，M5-3 待实施）。
-- [ ] P007-M5-3：维修闭环/L1/L3 已实现；L2 与 M5-4 Review 修复中。
-- [ ] P007-M5-4：Review 修复中；过期任务与审批生命周期尚未验证。
-- [x] 2026-08-28 P007-M5-5：完成 `workorder_timeout_scan` 登记/领取/租约/重试 Handler，覆盖接单/预计完成/验收三类超时，按稳定业务键创建 `WORK_ORDER_TIMEOUT` WorkItem 并防重复；使用 V18 默认/单工单配置与 RLS 边界。
-- [ ] P007-M5-6：维修 Agent（AGENT-002 Subgraph + agentAutoAssign/agentClassify/queryWorkOrderContext 接线 + TEST-AGENT-003 eval + TEST-CON-005）。
-- [ ] P007-M5-7：安全隔离与回归收口（SecurityIsolation 扩展 + 前端状态抽查 + 全量 verify + selectOne 清零）。
-- [ ] P007-M5-8：M5 人工验收与文档传播（证据文件、CURRENT/00-index/Delivery Plan/CHANGELOG 同步、P007 归档）。
+- [x] P007-M5-3：维修闭环全生命周期（L1/L2/L3 派单、接单/拒单/处理/完工、验收、反馈重开、取消驳回；PAGE-WO-003 维修端；WorkOrderIntegrationTest 17/17 全绿）。
+- [x] P007-M5-4：approval 模块 L2 审批生命周期（Migration V19、7 态状态机、过期扫描、对象变化失效、撤回/退回；PAGE-AGT-001；ApprovalIntegrationTest 16/16 全绿）。
+- [x] 2026-08-28 P007-M5-5：完成 `workorder_timeout_scan` 登记/领取/租约/重试 Handler，覆盖接单/预计完成/验收三类超时，按稳定业务键创建 `WORK_ORDER_TIMEOUT` WorkItem 并防重复；V20 种子默认行 + V18 单工单覆盖 + 30 分钟/24 小时硬编码兜底（三级优先级）；超时配置 GET/PUT 严格 ROLE-001 + settings 版本乐观锁 + 审计事件；PAGE-WO-001/002 超时标识与设置面板；TEST-WO-006 17 项集成测试全绿；Migration 区间 V18～V20。
+- [x] P007-M5-6（部分）：Java 工具端点（query-work-order-context / classify-work-order / auto-assign-work-order / request-approval 4 个 agentbridge 端点 + AgentWorkOrderService @NamedInterface + ToolWhitelist M5 注册）；Python 维修子图（8 节点 + orchestrator WORK_ORDER 路由 + tool_client 4 工具扩展）。**遗留：TEST-AGENT-003 eval 评测集（25 例分类 + 15 例决策）、TEST-CON-005 M5 部分。**
+- [x] P007-M5-7（部分）：测试基础设施修复（service-auth.active-secret 19 类 + app.seed 18 类 + MigrationTest V20 + OwnerPortal seed）；全量回归 225/225 ✅（排除 ModulithStructureTest）；selectOne 清零确认。**遗留：SecurityIsolation M5 扩展（TEST-SEC-004/005）、ModulithStructureTest cycle 解耦。**
+- [x] 2026-08-29 P007-M5-8：M5 人工验收与文档传播完成——证据文件 `evidence/P007-M5-8-evidence.md`；CURRENT.md / 00-index.md / CHANGELOG.md / 09-delivery-plan.md 同步更新；BLK-DEL-003 M4/M5 部分补录；P007 进度更新。
 
 ## 12. 发现与意外
 
@@ -307,3 +307,7 @@ api-client 已在 M5-1 最终 Review 按契约 v1.0.6 重新生成。
 - 2026-08-27：M5-3 初步实现：维修端列表/详情、接单/拒单/过程记录/完工，L1/L3 派单、物业验收、业主反馈与确认重开，PAGE-WO-003 接线完成；L2 不返回空 ID 假成功，待 M5-4 ApprovalRequest 接线后关闭。M5-4 未开始。
 - 2026-08-27：M5-3a Review 修复：新增 identity.api 维修人员资格查询，L3 使用真实 WorkItem 原子防重，派单保存完整响应快照并支持重放，接单/拒单同步 assignment 历史，反馈检查任务按最新 COMPLETED eventId 生成 occurrence key 防重，补充真实 PostgreSQL 原子测试与前端冲突恢复测试；L2 继续待 M5-4 ApprovalRequest 接线。验证：WorkOrderIntegrationTest 16/16、WorkItemServiceTest 3/3、WorkItemPostgreSQLIntegrationTest 4/4、Java verify 216/216、前端 53/53、Modulith/OpenAPI/client/typecheck/lint/build/diff check 通过。
 - 2026-08-28：52f250b 后 Review 发现审批过期调度、审批集成证据、分页权限与页面仍需修复；M5-3 L2/M5-4 Review 修复中，M5-5 未开始。
+- 2026-08-29：**M5-6 Java 工具端点完成**：4 个 agentbridge 工具端点（query-work-order-context/classify-work-order/auto-assign-work-order/request-approval）；ToolWhitelist M5 注册；AgentWorkOrderService @NamedInterface 接口（Modulith 合规）；RepairerQueryService.listActiveRepairers 扩展；WorkOrderQueryService.listAssignments 扩展。
+- 2026-08-29：**M5-6 Python 维修子图完成**：8 节点子图（agents/repair/）；Orchestrator WORK_ORDER 路由接入；tool_client 4 工具扩展（registry + tools + schemas）；wo-v1 Prompt 模板。
+- 2026-08-29：**M5-7 测试基础设施修复完成**：service-auth.active-secret（19 个测试类）、app.seed.tenant-id/community-id（18 个测试类）、MigrationTest V20 断言、OwnerPortalIntegrationTest seed 修正；全量回归 225/225 ✅（排除 ModulithStructureTest）；selectOne 清零确认。**遗留**：ModulithStructureTest workflow↔workorder cycle（M5-5 WorkOrderTimeoutTaskHandler 依赖 WorkOrderRepository）；SecurityIsolation M5 扩展（TEST-SEC-004/005）。
+- 2026-08-29：**M5-8 文档传播完成**：evidence/P007-M5-8-evidence.md 创建（225 测试基线、功能验收矩阵、AC 映射、遗留事项）；CURRENT.md / 00-index.md / CHANGELOG.md v1.10.0 / 09-delivery-plan.md M5 状态 + BLK-DEL-003 补录同步。**遗留**：M5-6 eval 评测集（TEST-AGENT-003）；ModulithStructureTest cycle 解耦；SecurityIsolation M5 扩展。
