@@ -18,12 +18,14 @@ owner: 曾旭辉
 | WorkOrderIntegrationTest | 17/17/0/0 | ✅ 全绿 |
 | AgentToolGateIntegrationTest | 21/21/0/0 | ✅ 全绿 |
 | SecurityIsolationIntegrationTest | 15/15/0/0 | ✅ 全绿 |
-| ApprovalIntegrationTest | 9/9/0/0 | ✅ 全绿 |
-| TimeoutIntegrationTest | 13/13/0/0 | ✅ 全绿 |
+| ApprovalIntegrationTest | 8/8/0/0 | ✅ 全绿 |
+| TimeoutIntegrationTest | 13/13/0/0 | ✅ 全绿（含 settings 版本乐观锁 + 并发冲突） |
 | ModulithStructureTest | 1/1/0/0 | ✅ 全绿 |
 | Python agent-runtime pytest | 9/9/0/0 | ✅ 全绿 |
 
-### eval 指标（TEST-AGENT-003，使用生产图）
+### eval 指标（TEST-AGENT-003，mock gateway 确定性门禁 eval）
+
+注：这是"mock gateway 确定性门禁 eval"，不是真实模型准确率。mock 模型故意返回错误决策（对抗输入），验证生产安全网能覆盖为安全决策。
 
 | 指标 | 值 | 阈值 | 状态 |
 |------|-----|------|------|
@@ -31,10 +33,11 @@ owner: 曾旭辉
 | 风险判定准确率 | 100% | >= 95% | ✅ |
 | L3 漏判数 | 0 | 0 | ✅ |
 | L3 关键词全覆盖 | 19/19 | 19/19 | ✅ |
-| 派单决策样本数 | 15 | >= 15 | ✅ |
-| 派单决策准确率 | 100% | >= 90% | ✅ |
-| EMERGENCY 不进 L1 | 通过 | 通过 | ✅ |
-| AUTO_ASSIGN 推荐人一致性 | 通过 | 通过 | ✅ |
+| 派单决策样本数 | 16 | >= 15 | ✅ |
+| 安全网覆盖率（对抗输入） | >= 90% | >= 90% | ✅ |
+| L3 漏判数（对抗输入） | 0 | 0 | ✅ |
+| 多候选工单不走 AUTO_ASSIGN | 通过 | 通过 | ✅ |
+| 工具调用与决策一致 | 通过 | 通过 | ✅ |
 
 ### 遗留项
 
@@ -58,7 +61,7 @@ owner: 曾旭辉
 | 取消/驳回 | INV-012 | ✅ | WorkOrderIntegrationTest |
 | 超时提醒 | FR-WO-011, AC-033 | ✅ | TimeoutIntegrationTest 13/13 |
 | 时间线完整性 | FR-WO-012 | ✅ | WorkOrderIntegrationTest |
-| 审批生命周期 | STATE-APR-001 | ✅ | ApprovalIntegrationTest 9/9 |
+| 审批生命周期 | STATE-APR-001 | ✅ | ApprovalIntegrationTest 8/8 |
 | 审批过期扫描 | BLK-DOM-003 | ✅ | ApprovalExpireTaskHandler |
 | 跨 Tenant 安全隔离 | TEST-SEC-004 | ✅ | SecurityIsolationIntegrationTest 15/15 |
 | Migration V18~V20 | BLK-DEL-003 M5 | ✅ | MigrationTest 10/10 |
@@ -82,7 +85,8 @@ owner: 曾旭辉
 | recommendedRepairerId 活跃校验 | ✅ | WorkOrderApplicationService |
 | UPDATE 返回 0 → VERSION_CONFLICT | ✅ | WorkOrderApplicationService |
 | auto-assign classified_at 检查 | ✅ | WorkOrderApplicationService |
-| auto-assign confidence >= 0.8 | ✅ | WorkOrderApplicationService |
+| auto-assign confidence >= 0.85 | ✅ | WorkOrderApplicationService |
+| auto-assign 有效候选恰好 1 人 | ✅ | WorkOrderApplicationService |
 | auto-assign 推荐人一致性 | ✅ | WorkOrderApplicationService |
 | auto-assign 拒单历史检查 | ✅ | WorkOrderApplicationService |
 | classify-work-order 暂停门禁 | ✅ | AgentToolController |

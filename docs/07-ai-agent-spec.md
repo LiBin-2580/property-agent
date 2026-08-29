@@ -244,8 +244,8 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 
 | 条件 | 动作 |
 |---|---|
-| 信息完整 + 未命中 L3 + 唯一可用且技能匹配维修人员 + 未暂停 | `classify-work-order` → `auto-assign-work-order`（L1，AC-009） |
-| 紧急（非 L3）/ 候选冲突 / 无人可派 / 低置信度 | `classify-work-order` → `request-approval`（L2，WORK_ORDER_ASSIGNMENT，AC-010） |
+| 信息完整 + 未命中 L3 + 唯一可用且技能匹配维修人员 + 未暂停 + 置信度 >= 0.85 | `classify-work-order` → `auto-assign-work-order`（L1，AC-009） |
+| 紧急（非 L3）/ 候选冲突 / 无人可派 / 低置信度（< 0.85） | `classify-work-order` → `request-approval`（L2，WORK_ORDER_ASSIGNMENT，AC-010） |
 | L3 高风险 | `classify-work-order` → `create-work-item`（L3，AC-032）；**禁止** auto-assign 或 request-approval |
 
 - 维修人员拒绝接单后工单返回 PENDING_ASSIGNMENT：Agent 可基于拒绝原因重新推荐（推荐结果仍按上表走门禁），不得在无依据时重复推荐同一人员。

@@ -34,7 +34,7 @@ governing_document: docs/09-delivery-plan.md（M5 里程碑）
 完成后应当达到以下可观察结果：
 
 1. 完整工单闭环可端到端运行：业主/客服创建报修（`FR-WO-001/002`）→ 分类与派单（L1 自动 / L2 审批 / L3 人工三分支，`FR-WO-003/005/006`）→ 维修人员接单/拒单/处理/完工（`FR-WO-007`）→ 客服或经理验收（`FR-WO-008/010`）→ 关闭；业主反馈未解决时重开并保留前次记录（`FR-WO-009`、`BR-012`）；取消申请与驳回按状态规则执行且终止不可重开（`INV-012`）。
-2. L3 高风险报修只转人工，无自动派单入口（`AC-032`）；紧急、候选冲突、无人可派或低置信度工单进入 L2 审批且批准前无副作用（`AC-010`、`FR-AGT-003`、`INV-007`）；信息完整、普通风险且唯一匹配可用维修人员时 L1 自动派单并记录理由与时间线（`AC-009`）。
+2. L3 高风险报修只转人工，无自动派单入口（`AC-032`）；紧急、候选冲突、无人可派或低置信度（< 0.85）工单进入 L2 审批且批准前无副作用（`AC-010`、`FR-AGT-003`、`INV-007`）；信息完整、普通风险、唯一匹配可用维修人员且置信度 >= 0.85 时 L1 自动派单并记录理由与时间线（`AC-009`）。
 3. 维修人员手机 Web 端只看到分配给自己的工单与最小必要业主信息，看不到账单（`AC-004`、`BR-003`、`NFR-UX-001`）。
 4. L2 审批生命周期完整（`STATE-APR-001`）：创建快照、24 小时过期、目标对象状态/版本变化立即失效、发起人撤回、退回后必须创建关联 `previous_request_id` 的新请求；财务领域动作仅 `ROLE-003` 可批准（`FR-AGT-005` 基础、`INV-004`）。
 5. 超时提醒按阈值创建且配置可调整：待接单默认 30 分钟、处理中以预计完成时间为准、待验收默认 24 小时（`FR-WO-011`、`AC-033`），扫描与提醒由 Java Worker 确定性任务承载。
@@ -146,7 +146,7 @@ api-client 已在 M5-1 最终 Review 按契约 v1.0.6 重新生成。
 1. 实现契约操作（tag `repair-work-orders`）：`listMyRepairWorkOrders`（ROLE-004，仅分配给本人工单，最小字段）、`getRepairWorkOrder`（**仅分配给本人**，非本人 403 code=FORBIDDEN；含 unitAddress/contactPhone 最小必要信息，**不含任何账单字段**（AC-004、BR-003））、`acceptWorkOrder`（PENDING_ACCEPTANCE → IN_PROGRESS，If-Match）、`rejectAssignment`（拒单并填写原因，→ PENDING_ASSIGNMENT，原因保留（异常降级 5）、If-Match）、`addRepairProgress`（IN_PROGRESS，写时间线）、`completeWorkOrder`（IN_PROGRESS → PENDING_INSPECTION，完工不等于关闭（BR-011、AC-011）、If-Match）。
 2. 实现 `assignWorkOrder`（统一派单入口，API-ASM-004/005 已确认口径）：
    - 入参 AssignmentRequest（repairerId 可空（服务端按推荐决策）、expectedCompletionAt 可空、reason 必填）；
-   - **L1 路径**：PENDING_ASSIGNMENT + 信息完整（创建即完整）+ **riskLevel=NORMAL 仅限**（EMERGENCY 必须始终进入 L2）+ repairerId 提供且候选有效（启用 + ROLE-004，假设 1）+ 未暂停（AgentControlQueryService.isPaused() 真实检查，假设 6）→ 直接指派（→ PENDING_ACCEPTANCE），写指派记录（ASSIGNED）+ 时间线事件（action=派单，comment 含理由），200 WorkOrderResponse；Agent 自动派单额外要求：有效候选恰好一人 + 推荐人与该候选一致 + 置信度达标；ROLE-001/002 对 NORMAL 显式指定有效维修人员可直接人工派单；幂等键（TEST-REL-001）；
+   - **L1 路径**：PENDING_ASSIGNMENT + 信息完整（创建即完整）+ **riskLevel=NORMAL 仅限**（EMERGENCY 必须始终进入 L2）+ repairerId 提供且候选有效（启用 + ROLE-004，假设 1）+ 未暂停（AgentControlQueryService.isPaused() 真实检查，假设 6）→ 直接指派（→ PENDING_ACCEPTANCE），写指派记录（ASSIGNED）+ 时间线事件（action=派单，comment 含理由），200 WorkOrderResponse；Agent 自动派单额外要求：有效候选恰好一人 + 推荐人与该候选一致 + 置信度 >= 0.85 + 推荐人不在拒单历史；ROLE-001/002 对 NORMAL 显式指定有效维修人员可直接人工派单；幂等键（TEST-REL-001）；
    - **L2 路径**：紧急（EMERGENCY）/候选冲突（多候选）/无人可派（启用且 ROLE-004 账号为空）/人工指定时风险门禁判定需审批 → 创建 ApprovalRequest（WORK_ORDER_ASSIGNMENT，复用 approval 模块 M5-4）→ 202 AssignmentDeferredResponse（outcome=PENDING_APPROVAL + approvalRequestId）；**批准前无副作用**（INV-007、AC-010）；
    - **L3 路径**：riskLevel=L3_RISK → 创建 WorkItem（复用 M4 WorkItemService.createWorkItem）→ 202 outcome=WORK_ITEM_CREATED；**L3 无自动派单入口**（AC-032、BR-019）；
    - 人工派单（客服/经理直接调用）与 Agent 工具（agentAutoAssign）走同一服务端门禁（BR-020、INV-011）。
