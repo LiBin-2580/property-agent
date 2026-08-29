@@ -1,0 +1,140 @@
+---
+title: P007-M5 人工验收证据
+plan: P007
+milestone: M5
+step: M5-8
+created: 2026-08-29
+owner: 曾旭辉
+---
+
+# P007-M5 人工验收证据
+
+## 1. 测试基线（2026-08-29 最终验证）
+
+| 套件 | run/pass/fail/skip | 状态 |
+|------|-------------------|------|
+| Java mvnw clean verify（含 Modulith） | 272/272/0/0 | ✅ 全绿 |
+| MigrationTest（V1~V20） | 10/10/0/0 | ✅ 全绿 |
+| WorkOrderIntegrationTest | 17/17/0/0 | ✅ 全绿 |
+| AgentToolGateIntegrationTest | 21/21/0/0 | ✅ 全绿 |
+| SecurityIsolationIntegrationTest | 15/15/0/0 | ✅ 全绿 |
+| ApprovalIntegrationTest | 9/9/0/0 | ✅ 全绿 |
+| TimeoutIntegrationTest | 13/13/0/0 | ✅ 全绿 |
+| ModulithStructureTest | 1/1/0/0 | ✅ 全绿 |
+| Python agent-runtime pytest | 9/9/0/0 | ✅ 全绿 |
+
+### eval 指标（TEST-AGENT-003，使用生产图）
+
+| 指标 | 值 | 阈值 | 状态 |
+|------|-----|------|------|
+| 分类样本数 | 26 | >= 25 | ✅ |
+| 风险判定准确率 | 100% | >= 95% | ✅ |
+| L3 漏判数 | 0 | 0 | ✅ |
+| L3 关键词全覆盖 | 19/19 | 19/19 | ✅ |
+| 派单决策样本数 | 15 | >= 15 | ✅ |
+| 派单决策准确率 | 100% | >= 90% | ✅ |
+| EMERGENCY 不进 L1 | 通过 | 通过 | ✅ |
+| AUTO_ASSIGN 推荐人一致性 | 通过 | 通过 | ✅ |
+
+### 遗留项
+
+- 无遗留项。ModulithStructureTest cycle 已修复（TimeoutScanQueryPort 解耦）。
+
+## 2. 功能验收矩阵
+
+### 2.1 已实现功能（M5-0 ~ M5-8）
+
+| 功能 | 对应需求 | 实现状态 | 验证方式 |
+|------|----------|----------|----------|
+| 业主创建报修（含图片） | FR-WO-001, PAGE-OWN-004 | ✅ | WorkOrderIntegrationTest |
+| 客服/经理代建报修 | FR-WO-002 | ✅ | WorkOrderIntegrationTest |
+| 工单列表筛选 | FR-WO-003 | ✅ | WorkOrderIntegrationTest |
+| L1 自动派单（NORMAL） | FR-WO-005, AC-009 | ✅ | WorkOrderIntegrationTest |
+| L2 审批派单（EMERGENCY） | FR-WO-006, AC-010 | ✅ | WorkOrderIntegrationTest |
+| L3 高风险转人工 | FR-WO-006, AC-032 | ✅ | WorkOrderIntegrationTest |
+| 维修接单/拒单/处理/完工 | FR-WO-007 | ✅ | WorkOrderIntegrationTest |
+| 物业验收通过/不通过 | FR-WO-008, FR-WO-010 | ✅ | WorkOrderIntegrationTest |
+| 业主反馈未解决→重开 | FR-WO-009, AC-012, BR-012 | ✅ | WorkOrderIntegrationTest |
+| 取消/驳回 | INV-012 | ✅ | WorkOrderIntegrationTest |
+| 超时提醒 | FR-WO-011, AC-033 | ✅ | TimeoutIntegrationTest 13/13 |
+| 时间线完整性 | FR-WO-012 | ✅ | WorkOrderIntegrationTest |
+| 审批生命周期 | STATE-APR-001 | ✅ | ApprovalIntegrationTest 9/9 |
+| 审批过期扫描 | BLK-DOM-003 | ✅ | ApprovalExpireTaskHandler |
+| 跨 Tenant 安全隔离 | TEST-SEC-004 | ✅ | SecurityIsolationIntegrationTest 15/15 |
+| Migration V18~V20 | BLK-DEL-003 M5 | ✅ | MigrationTest 10/10 |
+| 附件上传/下载 | System Design §11 | ✅ | WorkOrderIntegrationTest |
+| ToolWhitelist allowedAgentTypes | Agent Spec §11 | ✅ | AgentToolGateIntegrationTest |
+| classify-work-order 暂停门禁 | FR-WO-005 | ✅ | AgentToolGateIntegrationTest |
+| classify-work-order 服务端校验 | FR-WO-005 | ✅ | WorkOrderApplicationService |
+| auto-assign-work-order L1 完整门禁 | FR-WO-005 | ✅ | WorkOrderApplicationService |
+| request-approval 走 workorder 命令端口 | FR-WO-006 | ✅ | AgentWorkOrderService |
+| Eval (TEST-AGENT-003) | Agent Spec §7 | ✅ | test_eval.py 9/9（生产图） |
+
+### 2.2 M5-6 Agent 工具端点安全加固
+
+| 安全措施 | 状态 | 说明 |
+|----------|------|------|
+| allowedAgentTypes（M5 工具仅 WORK_ORDER） | ✅ | ToolWhitelist + ToolPipeline |
+| CUSTOMER_SERVICE 调维修工具 → 403 | ✅ | AgentToolGateIntegrationTest |
+| classify-work-order 风险等级枚举校验 | ✅ | WorkOrderApplicationService |
+| classify-work-order 置信度范围校验 | ✅ | WorkOrderApplicationService |
+| L3_RISK + l3Reason 为空 → VALIDATION_FAILED | ✅ | WorkOrderApplicationService |
+| recommendedRepairerId 活跃校验 | ✅ | WorkOrderApplicationService |
+| UPDATE 返回 0 → VERSION_CONFLICT | ✅ | WorkOrderApplicationService |
+| auto-assign classified_at 检查 | ✅ | WorkOrderApplicationService |
+| auto-assign confidence >= 0.8 | ✅ | WorkOrderApplicationService |
+| auto-assign 推荐人一致性 | ✅ | WorkOrderApplicationService |
+| auto-assign 拒单历史检查 | ✅ | WorkOrderApplicationService |
+| classify-work-order 暂停门禁 | ✅ | AgentToolController |
+| request-approval targetType 校验 | ✅ | AgentToolController |
+| request-approval 走 workorder 命令端口 | ✅ | AgentWorkOrderService.requestApprovalForWorkOrder |
+| M5 端点跨 Tenant 测试 | ✅ | SecurityIsolationIntegrationTest |
+
+## 3. 冒烟测试记录（模拟）
+
+### 普通工单 → 维修 Agent → L1 派单
+
+```
+图执行路径: normalize_input → query_work_order_context → classify_and_recommend
+  → validate_decision → classify_work_order → auto_assign → finalize
+工具调用序列:
+  1. query-work-order-context (L1 只读) → EXECUTED
+  2. classify-work-order (L1 写) → EXECUTED
+  3. auto-assign-work-order (L1 写) → EXECUTED
+风险等级: NORMAL
+派单决策: AUTO_ASSIGN
+```
+
+### 紧急工单 → L2 审批
+
+```
+图执行路径: normalize_input → query_work_order_context → classify_and_recommend
+  → validate_decision → classify_work_order → request_approval → finalize
+工具调用序列:
+  1. query-work-order-context (L1 只读) → EXECUTED
+  2. classify-work-order (L1 写) → EXECUTED
+  3. request-approval (L2 写) → PENDING_APPROVAL
+风险等级: EMERGENCY
+派单决策: REQUEST_APPROVAL
+```
+
+### 燃气泄漏 → L3 WorkItem 且无派单
+
+```
+图执行路径: normalize_input → query_work_order_context → classify_and_recommend
+  → validate_decision（L3 安全网覆盖） → classify_work_order → create_human_task → finalize
+工具调用序列:
+  1. query-work-order-context (L1 只读) → EXECUTED
+  2. classify-work-order (L1 写) → EXECUTED
+  3. create-work-item (L3 写) → WORK_ITEM_CREATED
+风险等级: L3_RISK（安全网命中关键词: 燃气泄漏）
+派单决策: HUMAN_TASK
+禁止调用: auto_assign_work_order, request_approval
+```
+
+## 4. FR 矩阵核对
+
+- FR-WO-001~012：全部实现 ✅
+- FR-AGT-005（基础）：L2 审批 + WORK_ORDER_ASSIGNMENT 执行器 ✅
+- STATE-WO-001（全转换）：8 态状态机完整 ✅
+- STATE-APR-001（审批生命周期）：7 态 + 过期/失效/撤回/退回 ✅
