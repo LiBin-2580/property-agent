@@ -78,7 +78,7 @@ related_documents:
 - `docs/plans/active/P006-m4-agent-runtime-and-customer-service-agent.md`（Active v1.0.0，2026-08-21；M4 Agent 运行时底座与客服 Agent，负责人李彬，三决策已确认，P006-M4-1a/1b/2/3/4a/4b/5/6 已完成，M4 里程碑完成）
 - `docs/plans/active/P007-m5-workorder-and-approval.md`（Active v1.2.1，2026-08-29；M5 核心实现与自动验证完成，PR #32 等待正式 Review；客服 Agent `create-work-order` 接线与真实浏览器人工验收待完成，负责人曾旭辉）
 
-Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~17、P007→V18~V20，见 `docs/PLANS.md` §2。
+Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~17、P007→V18~V20、P008→V21~V22，见 `docs/PLANS.md` §2。
 
 ## 当前关键决策
 
