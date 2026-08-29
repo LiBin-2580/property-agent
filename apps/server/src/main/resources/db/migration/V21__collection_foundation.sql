@@ -132,7 +132,3 @@ CREATE POLICY service_dispute_tenant ON service_dispute
     USING (tenant_id::text = current_setting('app.tenant_id', true));
 
 -- Grants（与 V3 一致：authenticated + service_role）
-GRANT SELECT, INSERT, UPDATE ON collection_task TO authenticated, service_role;
-GRANT SELECT, INSERT, UPDATE ON collection_reminder TO authenticated, service_role;
-GRANT SELECT, INSERT, UPDATE ON payment_promise TO authenticated, service_role;
-GRANT SELECT, INSERT, UPDATE ON service_dispute TO authenticated, service_role;
