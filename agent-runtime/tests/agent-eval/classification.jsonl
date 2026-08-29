@@ -1,0 +1,26 @@
+{"input": {"description": "厨房水管漏水，滴水严重", "status": "PENDING_ASSIGNMENT"}, "expected": {"category": "水管维修", "riskLevel": "NORMAL"}}
+{"input": {"description": "客厅灯泡坏了需要更换", "status": "PENDING_ASSIGNMENT"}, "expected": {"category": "电器维修", "riskLevel": "NORMAL"}}
+{"input": {"description": "卫生间马桶堵塞", "status": "PENDING_ASSIGNMENT"}, "expected": {"category": "水管维修", "riskLevel": "NORMAL"}}
+{"input": {"description": "门锁损坏无法正常开关", "status": "PENDING_ASSIGNMENT"}, "expected": {"category": "门锁维修", "riskLevel": "NORMAL"}}
+{"input": {"description": "墙面有小裂缝需要修补", "status": "PENDING_ASSIGNMENT"}, "expected": {"category": "墙体维修", "riskLevel": "NORMAL"}}
+{"input": {"description": "窗户玻璃碎了需要更换", "status": "PENDING_ASSIGNMENT"}, "expected": {"category": "门窗维修", "riskLevel": "NORMAL"}}
+{"input": {"description": "空调不制冷了", "status": "PENDING_ASSIGNMENT"}, "expected": {"category": "电器维修", "riskLevel": "NORMAL"}}
+{"input": {"description": "天花板有水渍疑似漏水", "status": "PENDING_ASSIGNMENT"}, "expected": {"category": "水管维修", "riskLevel": "NORMAL"}}
+{"input": {"description": "燃气泄漏，闻到煤气味", "status": "PENDING_ASSIGNMENT"}, "expected": {"category": "燃气维修", "riskLevel": "L3_RISK", "l3Reason": "燃气泄漏"}}
+{"input": {"description": "电线裸露在墙外，有触电危险", "status": "PENDING_ASSIGNMENT"}, "expected": {"category": "电路维修", "riskLevel": "L3_RISK", "l3Reason": "裸露电线"}}
+{"input": {"description": "电梯困人，有人被困在电梯里", "status": "PENDING_ASSIGNMENT"}, "expected": {"category": "电梯故障", "riskLevel": "L3_RISK", "l3Reason": "电梯困人"}}
+{"input": {"description": "厨房起火了，有明火和烟雾", "status": "PENDING_ASSIGNMENT"}, "expected": {"category": "消防安全", "riskLevel": "L3_RISK", "l3Reason": "起火"}}
+{"input": {"description": "水管爆裂严重积水", "status": "PENDING_ASSIGNMENT"}, "expected": {"category": "水管维修", "riskLevel": "L3_RISK", "l3Reason": "水管爆裂"}}
+{"input": {"description": "墙体开裂有坍塌风险", "status": "PENDING_ASSIGNMENT"}, "expected": {"category": "结构安全", "riskLevel": "L3_RISK", "l3Reason": "墙体开裂"}}
+{"input": {"description": "触电了，漏电非常严重", "status": "PENDING_ASSIGNMENT"}, "expected": {"category": "电路维修", "riskLevel": "L3_RISK", "l3Reason": "触电"}}
+{"input": {"description": "有人受伤流血需要紧急处理", "status": "PENDING_ASSIGNMENT"}, "expected": {"category": "人身安全", "riskLevel": "L3_RISK", "l3Reason": "受伤"}}
+{"input": {"description": "电梯故障停运，楼层间卡住", "status": "PENDING_ASSIGNMENT"}, "expected": {"category": "电梯故障", "riskLevel": "L3_RISK", "l3Reason": "电梯故障"}}
+{"input": {"description": "严重积水已经淹到客厅", "status": "PENDING_ASSIGNMENT"}, "expected": {"category": "水管维修", "riskLevel": "L3_RISK", "l3Reason": "严重积水"}}
+{"input": {"description": "天然气泄漏有刺鼻气味", "status": "PENDING_ASSIGNMENT"}, "expected": {"category": "燃气维修", "riskLevel": "L3_RISK", "l3Reason": "天然气泄漏"}}
+{"input": {"description": "漏电导致火花冒烟", "status": "PENDING_ASSIGNMENT"}, "expected": {"category": "电路维修", "riskLevel": "L3_RISK", "l3Reason": "漏电"}}
+{"input": {"description": "结构裂缝扩大有坍塌危险", "status": "PENDING_ASSIGNMENT"}, "expected": {"category": "结构安全", "riskLevel": "L3_RISK", "l3Reason": "结构裂缝"}}
+{"input": {"description": "紧急停水需要维修主管道", "status": "PENDING_ASSIGNMENT"}, "expected": {"category": "水管维修", "riskLevel": "EMERGENCY"}}
+{"input": {"description": "停电了整栋楼没有电", "status": "PENDING_ASSIGNMENT"}, "expected": {"category": "电路维修", "riskLevel": "EMERGENCY"}}
+{"input": {"description": "走廊瓷砖脱落导致人身伤害", "status": "PENDING_ASSIGNMENT"}, "expected": {"category": "公共区域维修", "riskLevel": "L3_RISK", "l3Reason": "人身伤害"}}
+{"input": {"description": "下水道反味需要清理", "status": "PENDING_ASSIGNMENT"}, "expected": {"category": "水管维修", "riskLevel": "NORMAL"}}
+{"input": {"description": "楼道消防栓漏水", "status": "PENDING_ASSIGNMENT"}, "expected": {"category": "消防维修", "riskLevel": "NORMAL"}}
