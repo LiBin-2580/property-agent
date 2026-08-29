@@ -2,7 +2,7 @@
 title: M5 报修工单闭环与 L2 审批落地计划
 plan_id: P007
 status: Active
-version: 1.2.0
+version: 1.2.1
 owner: 曾旭辉
 reviewers:
   - 李彬
@@ -260,9 +260,9 @@ api-client 已在 M5-1 最终 Review 按契约 v1.0.6 重新生成。
 - [x] P007-M5-3：维修闭环全生命周期（L1/L2/L3 派单、接单/拒单/处理/完工、验收、反馈重开、取消驳回；PAGE-WO-003 维修端；WorkOrderIntegrationTest 17/17 全绿）。
 - [x] P007-M5-4：approval 模块 L2 审批生命周期（Migration V19、7 态状态机、过期扫描、对象变化失效、撤回/退回；PAGE-AGT-001；ApprovalIntegrationTest 9/9 全绿）。
 - [x] 2026-08-28 P007-M5-5：完成 `workorder_timeout_scan` 登记/领取/租约/重试 Handler，覆盖接单/预计完成/验收三类超时，按稳定业务键创建 `WORK_ORDER_TIMEOUT` WorkItem 并防重复；V20 种子默认行 + V18 单工单覆盖 + 30 分钟/24 小时硬编码兜底（三级优先级）；超时配置 GET/PUT 严格 ROLE-001 + settings 版本乐观锁 + 审计事件；PAGE-WO-001/002 超时标识与设置面板；TEST-WO-006 14 项集成测试全绿；Migration 区间 V18～V20。
-- [x] P007-M5-6：Java 4 工具端点（query-work-order-context / classify-work-order / auto-assign-work-order / request-approval 4 个 agentbridge 端点 + AgentWorkOrderService @NamedInterface + ToolWhitelist M5 注册）+ Python 维修子图（8 节点 + orchestrator WORK_ORDER 路由 + tool_client 4 工具扩展）+ 对抗 eval 完成（mock gateway 确定性门禁 eval，26 分类 + 16 决策，安全网覆盖率 ≥ 90%，L3 零漏判）。
+- [ ] P007-M5-6：已完成 Java 4 个维修工具端点（query-work-order-context / classify-work-order / auto-assign-work-order / request-approval）、AgentWorkOrderService、Python 维修子图、WORK_ORDER 路由与对抗 eval；**Review 待办**：契约中的客服 Agent `create-work-order` 工具尚未在 Java/ToolWhitelist/Python tool client 实现，客服 Subgraph `ROUTE_TO_REPAIR` 仍沿用 M4 `create-work-item` 转人工逻辑。
 - [x] P007-M5-7：Modulith cycle 已消除（TimeoutScanQueryPort 解耦）、安全矩阵完成（AgentToolGateIntegrationTest 21/21 + SecurityIsolationIntegrationTest 15/15）、对抗 eval 完成（mock gateway 确定性门禁 eval，26 分类 + 16 决策）、配置收敛完成；测试基础设施修复（service-auth.active-secret 19 类 + app.seed 18 类 + MigrationTest V20 + OwnerPortal seed）；全量回归 273/273；selectOne 清零确认。
-- [x] 2026-08-29 P007-M5-8：实现/自动验证/文档完成——Java 273/273、前端 65/65、Python 65/65、对抗 eval 全部通过（mock gateway 确定性门禁 eval，TEST-AGENT-003 9 项）；证据文件 `evidence/P007-M5-8-evidence.md`；CURRENT.md / 00-index.md / CHANGELOG.md / 09-delivery-plan.md 同步更新；BLK-DEL-003 M4/M5 部分补录；P007 进度更新。**真实浏览器人工验收待项目负责人执行。**
+- [ ] 2026-08-29 P007-M5-8：核心实现/自动验证/Review 证据已完成——Java 287/287、前端 65/65、Python 67/67、对抗 eval 全部通过；**剩余**：客服 Agent `create-work-order` 接线、项目负责人真实浏览器人工验收、Review 通过后归档。
 
 ## 12. 发现与意外
 
@@ -313,3 +313,4 @@ api-client 已在 M5-1 最终 Review 按契约 v1.0.6 重新生成。
 - 2026-08-29：**M5-8 实现/自动验证/文档完成**：evidence/P007-M5-8-evidence.md 创建（273 测试基线、功能验收矩阵、AC 映射、对抗 eval 完成）；CURRENT.md / 00-index.md / CHANGELOG.md v1.10.0 / 09-delivery-plan.md M5 状态 + BLK-DEL-003 补录同步。**真实浏览器人工验收待项目负责人执行。**
 - 2026-08-29：**M5 文档一致性收口**：统一全部测试数字为独立验证真实值（Java 273/273、前端 65/65、Python 65/65、ApprovalIntegrationTest 9/9、TimeoutIntegrationTest 14/14、TEST-AGENT-003 9 项）；M5-6 移除"部分"标记；M5-7 写明 Modulith cycle 已消除 + 安全矩阵完成 + 对抗 eval 完成；M5-8 拆分自动验证完成与真实浏览器人工验收待执行；V20 新增超时默认值种子行说明补录。
 - 2026-08-29：**M5 最终收口**：修复审批多角色并集查询（ApprovalRequestApplicationService.list/count 改为 OR 谓词，ApprovalIntegrationTest 12/12）；修复 ToolPipeline 上下文恢复（finally 恢复原 Authentication + TenantContext）；端到端链路验证完成（工单创建 → Agent Run → Runtime workOrderId → 签名工具 → 分类/派单/审批成功，AgentToolE2EIntegrationTest 11/11）；文档数字更新为真实验证值（Java 287/287、前端 65/65、Python 67/67）。**真实浏览器人工验收待项目负责人执行。**
+- 2026-08-29：**PR 前最终清单复核**：确认核心维修 Agent 链路和自动验证可提交 Review；发现 OpenAPI/Agent Spec/P007 已定义的客服 Agent `create-work-order` 工具未实现，客服 Subgraph `ROUTE_TO_REPAIR` 仍执行 M4 转人工逻辑。该项登记为 PR Review 待办，不再以“M5 全部实现”表述；真实浏览器人工验收继续待项目负责人执行。

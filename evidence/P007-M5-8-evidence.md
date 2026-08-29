@@ -47,7 +47,7 @@ owner: 曾旭辉
 
 ### 遗留项
 
-- 无遗留项。ModulithStructureTest cycle 已修复（TimeoutScanQueryPort 解耦）。SecurityIsolationIntegrationTest 15/15 已完成。对抗 eval 已完成（mock gateway 确定性门禁 eval，TEST-AGENT-003 9 项）。多角色并集查询已修复（ApprovalIntegrationTest 12/12）。ToolPipeline 上下文恢复已修复。
+- OpenAPI、Agent Spec §11 与 P007 TEST-CON-005 已定义 `/internal/agent-tools/create-work-order`，当前 Java Controller/ToolWhitelist、Python tool client 均未实现；客服 Subgraph `ROUTE_TO_REPAIR` 仍沿用 M4 `create-work-item` 转人工逻辑。该项作为 PR Review 待办，不影响已有工单进入维修 Agent 后的分类/派单/审批链路。
 - 真实浏览器人工验收待项目负责人执行。
 
 ## 2. 功能验收矩阵
