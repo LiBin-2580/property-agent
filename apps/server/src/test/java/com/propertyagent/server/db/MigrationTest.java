@@ -78,7 +78,7 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(20, result.migrationsExecuted, "V1~V20 全部执行（含 V12_1、V13、V13_1、V16、V17、V18、V19、V20）");
+        assertEquals(22, result.migrationsExecuted, "V1~V22 全部执行（含 V12_1、V13、V13_1、V16、V17、V18、V19、V20、V21、V22）");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()
@@ -169,6 +169,15 @@ class MigrationTest {
             assertRlsForced(st, "payment_allocation");
             assertRlsForced(st, "payment_adjustment");
             assertPartialUniqueIndex(st, "uk_bill_active_period");
+            // V21：collection 四表强制 RLS（P008 M7-1）
+            assertTableExists(st, "collection_task");
+            assertTableExists(st, "collection_reminder");
+            assertTableExists(st, "payment_promise");
+            assertTableExists(st, "service_dispute");
+            assertRlsForced(st, "collection_task");
+            assertRlsForced(st, "collection_reminder");
+            assertRlsForced(st, "payment_promise");
+            assertRlsForced(st, "service_dispute");
             assertUniqueIndex(st, "uk_bill_tenant_no");
             // V12_1：agent_run 移除 RLS（基础设施表，Dispatcher 跨租户领取，参照 workflow_task 先例）
             try (ResultSet rs = st.executeQuery(
