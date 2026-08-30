@@ -179,6 +179,29 @@ class MigrationTest {
             assertRlsForced(st, "payment_promise");
             assertRlsForced(st, "service_dispute");
             assertUniqueIndex(st, "uk_bill_tenant_no");
+            // V21：composite FK 目标唯一索引
+            assertUniqueIndex(st, "uk_bill_tenant_community_id");
+            assertUniqueIndex(st, "uk_owner_account_tenant_community_id");
+            assertUniqueIndex(st, "uk_collection_task_tenant_community_id");
+            // V21：条件唯一索引
+            assertPartialUniqueIndex(st, "uq_collection_task_active");
+            assertPartialUniqueIndex(st, "uq_payment_promise_active");
+            assertPartialUniqueIndex(st, "uq_service_dispute_open");
+            // V21：composite FK 约束
+            assertConstraintExists(st, "fk_collection_task_bill_tenant_community");
+            assertConstraintExists(st, "fk_collection_task_unit_tenant_community");
+            assertConstraintExists(st, "fk_collection_task_owner_tenant_community");
+            assertConstraintExists(st, "fk_collection_reminder_task_tenant_community");
+            // V21：stage CHECK 约束
+            assertConstraintExists(st, "ck_collection_task_stage");
+            assertConstraintExists(st, "ck_collection_reminder_stage");
+            // V22：种子 workflow_task 存在
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT count(*) FROM workflow_task WHERE type = 'collection_daily_scan'"
+                            + " AND id = '33333333-3333-3333-3333-333333333333'")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.getInt(1), "V22 种子 collection_daily_scan 任务必须存在");
+            }
             // V12_1：agent_run 移除 RLS（基础设施表，Dispatcher 跨租户领取，参照 workflow_task 先例）
             try (ResultSet rs = st.executeQuery(
                     "SELECT relrowsecurity, relforcerowsecurity FROM pg_class "
@@ -378,6 +401,23 @@ class MigrationTest {
             try (ResultSet rs = st.executeQuery("SELECT count(*) FROM work_order_timeout_settings")) {
                 assertTrue(rs.next());
                 assertEquals(0, rs.getInt(1), "未设置上下文时 work_order_timeout_settings 必须 0 行");
+            }
+            // V21：collection 四表在未设置上下文时必须 0 行
+            try (ResultSet rs = st.executeQuery("SELECT count(*) FROM collection_task")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1), "未设置上下文时 collection_task 必须 0 行");
+            }
+            try (ResultSet rs = st.executeQuery("SELECT count(*) FROM collection_reminder")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1), "未设置上下文时 collection_reminder 必须 0 行");
+            }
+            try (ResultSet rs = st.executeQuery("SELECT count(*) FROM payment_promise")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1), "未设置上下文时 payment_promise 必须 0 行");
+            }
+            try (ResultSet rs = st.executeQuery("SELECT count(*) FROM service_dispute")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1), "未设置上下文时 service_dispute 必须 0 行");
             }
             // agent_run 无 RLS（V12_1 移除），不在此断言（参照 workflow_task）
             conn.commit();
@@ -667,7 +707,7 @@ class MigrationTest {
         // 3. contract 回滚演练：先移除 V17 对 bill 的依赖，再 DROP bill（模拟回滚 V11）。
         try (Connection conn = DriverManager.getConnection(url, user, pass);
              Statement st = conn.createStatement()) {
-            st.execute("DROP TABLE payment_adjustment, payment_allocation, payment, bill");
+            st.execute("DROP TABLE collection_reminder, collection_task, payment_adjustment, payment_allocation, payment, bill");
             // conversation/message 数据完好
             try (ResultSet rs = st.executeQuery(
                     "SELECT count(*) FROM conversation WHERE id = 'bbbbbbbb-bbbb-bbbb-bbbb-111111111111'")) {

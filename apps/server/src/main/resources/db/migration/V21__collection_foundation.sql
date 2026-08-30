@@ -2,7 +2,18 @@
 -- V21: 催缴任务、提醒、缴费承诺、服务争议（M7 基础）
 -- =============================================================
 
--- collection_task: 催缴任务（FR-COL-001，每日扫描产物）
+-- ============================================================
+-- 0. 复合唯一索引：为 composite FK 准备（参照 V18 uk_property_unit_tenant_community_id）
+-- ============================================================
+CREATE UNIQUE INDEX uk_bill_tenant_community_id
+    ON bill (tenant_id, community_id, id);
+
+CREATE UNIQUE INDEX uk_owner_account_tenant_community_id
+    ON owner_account (tenant_id, community_id, id);
+
+-- ============================================================
+-- 1. collection_task: 催缴任务（FR-COL-001，每日扫描产物）
+-- ============================================================
 CREATE TABLE collection_task (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL REFERENCES tenant(id),
@@ -18,25 +29,41 @@ CREATE TABLE collection_task (
     version BIGINT NOT NULL DEFAULT 1,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    CONSTRAINT ck_collection_task_status CHECK (status IN ('ACTIVE','PAUSED','COMPLETED','CANCELLED'))
+    CONSTRAINT ck_collection_task_status CHECK (status IN ('ACTIVE','PAUSED','COMPLETED','CANCELLED')),
+    CONSTRAINT ck_collection_task_stage CHECK (current_stage IN (0, 1, 7, 15, 30)),
+    CONSTRAINT fk_collection_task_bill_tenant_community
+        FOREIGN KEY (tenant_id, community_id, bill_id)
+        REFERENCES bill (tenant_id, community_id, id),
+    CONSTRAINT fk_collection_task_unit_tenant_community
+        FOREIGN KEY (tenant_id, community_id, unit_id)
+        REFERENCES property_unit (tenant_id, community_id, id),
+    CONSTRAINT fk_collection_task_owner_tenant_community
+        FOREIGN KEY (tenant_id, community_id, owner_account_id)
+        REFERENCES owner_account (tenant_id, community_id, id)
 );
+
+-- 复合唯一索引：collection_reminder 的 composite FK 目标
+CREATE UNIQUE INDEX uk_collection_task_tenant_community_id
+    ON collection_task (tenant_id, community_id, id);
 
 -- 条件唯一索引：同一 tenant+bill 下仅允许一个 ACTIVE/PAUSED 任务
 CREATE UNIQUE INDEX uq_collection_task_active ON collection_task(tenant_id, bill_id)
     WHERE status IN ('ACTIVE','PAUSED');
 
--- collection_task 外键索引
+-- collection_task 查询索引
 CREATE INDEX idx_collection_task_tenant_status ON collection_task(tenant_id, status);
 CREATE INDEX idx_collection_task_tenant_unit ON collection_task(tenant_id, unit_id);
 CREATE INDEX idx_collection_task_next_action ON collection_task(tenant_id, next_action_at)
     WHERE status = 'ACTIVE';
 
--- collection_reminder: 催缴提醒记录（FR-COL-002/004）
+-- ============================================================
+-- 2. collection_reminder: 催缴提醒记录（FR-COL-002/004）
+-- ============================================================
 CREATE TABLE collection_reminder (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL REFERENCES tenant(id),
     community_id UUID NOT NULL REFERENCES community(id),
-    collection_task_id UUID NOT NULL REFERENCES collection_task(id),
+    collection_task_id UUID NOT NULL,
     stage INTEGER NOT NULL,
     template_id VARCHAR(64) NOT NULL,
     content TEXT,
@@ -47,20 +74,29 @@ CREATE TABLE collection_reminder (
     skip_reason VARCHAR(500),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    CONSTRAINT ck_collection_reminder_status CHECK (status IN ('PENDING','SENT','SKIPPED','FAILED'))
+    CONSTRAINT ck_collection_reminder_status
+        CHECK (status IN ('PENDING','SENT','SKIPPED','FAILED','DRAFT_LETTER')),
+    CONSTRAINT ck_collection_reminder_stage
+        CHECK (stage IN (1, 7, 15, 30)),
+    CONSTRAINT fk_collection_reminder_task_tenant_community
+        FOREIGN KEY (tenant_id, community_id, collection_task_id)
+        REFERENCES collection_task (tenant_id, community_id, id)
 );
 
 -- 同一 tenant 下 business_key 唯一（幂等防重）
 CREATE UNIQUE INDEX uq_collection_reminder_biz ON collection_reminder(tenant_id, business_key);
 CREATE INDEX idx_collection_reminder_task ON collection_reminder(tenant_id, collection_task_id);
 
--- payment_promise: 缴费承诺（FR-COL-005，BR-015）
+-- ============================================================
+-- 3. payment_promise: 缴费承诺（FR-COL-005，BR-015）
+-- ============================================================
 CREATE TABLE payment_promise (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL REFERENCES tenant(id),
     community_id UUID NOT NULL REFERENCES community(id),
-    collection_task_id UUID REFERENCES collection_task(id),
+    collection_task_id UUID,
     bill_id UUID,
+    unit_id UUID NOT NULL,
     owner_account_id UUID NOT NULL,
     promised_date DATE NOT NULL,
     amount NUMERIC(12,2),
@@ -74,8 +110,13 @@ CREATE TABLE payment_promise (
     version BIGINT NOT NULL DEFAULT 1,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    CONSTRAINT ck_payment_promise_status CHECK (status IN ('RECORDED','DUE','FULFILLED','BROKEN','CANCELLED'))
+    CONSTRAINT ck_payment_promise_status
+        CHECK (status IN ('RECORDED','DUE','FULFILLED','BROKEN','CANCELLED'))
 );
+
+-- 条件唯一索引：同一 unit 下仅允许一个活跃承诺
+CREATE UNIQUE INDEX uq_payment_promise_active ON payment_promise(tenant_id, unit_id)
+    WHERE status IN ('RECORDED','DUE');
 
 CREATE INDEX idx_payment_promise_tenant_task ON payment_promise(tenant_id, collection_task_id);
 CREATE INDEX idx_payment_promise_tenant_owner ON payment_promise(tenant_id, owner_account_id);
@@ -83,7 +124,9 @@ CREATE INDEX idx_payment_promise_tenant_status ON payment_promise(tenant_id, sta
 CREATE INDEX idx_payment_promise_due ON payment_promise(tenant_id, promised_date, status)
     WHERE status = 'RECORDED';
 
--- service_dispute: 服务争议（FR-COL-006，房屋级暂停）
+-- ============================================================
+-- 4. service_dispute: 服务争议（FR-COL-006，房屋级暂停）
+-- ============================================================
 CREATE TABLE service_dispute (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL REFERENCES tenant(id),
@@ -104,31 +147,41 @@ CREATE TABLE service_dispute (
     version BIGINT NOT NULL DEFAULT 1,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    CONSTRAINT ck_service_dispute_status CHECK (status IN ('OPEN','SERVICE_RESOLVED','RECOVERY_PENDING','CLOSED'))
+    CONSTRAINT ck_service_dispute_status
+        CHECK (status IN ('OPEN','SERVICE_RESOLVED','RECOVERY_PENDING','CLOSED'))
 );
+
+-- 条件唯一索引：同一 unit 下仅允许一个 OPEN 争议
+CREATE UNIQUE INDEX uq_service_dispute_open ON service_dispute(tenant_id, unit_id)
+    WHERE status = 'OPEN';
 
 CREATE INDEX idx_service_dispute_tenant_unit ON service_dispute(tenant_id, unit_id);
 CREATE INDEX idx_service_dispute_tenant_status ON service_dispute(tenant_id, status);
 
--- RLS（强制行级安全）
+-- ============================================================
+-- 5. RLS（强制行级安全，含 tenant + community 双条件）
+--    模式与 V3/V6/V11/V18 一致：NULLIF 空串归一 + community_id 条件
+-- ============================================================
 ALTER TABLE collection_task ENABLE ROW LEVEL SECURITY;
 ALTER TABLE collection_task FORCE ROW LEVEL SECURITY;
-CREATE POLICY collection_task_tenant ON collection_task
-    USING (tenant_id::text = current_setting('app.tenant_id', true));
+CREATE POLICY collection_task_rls ON collection_task
+    USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+       AND community_id = NULLIF(current_setting('app.community_id', true), '')::uuid);
 
 ALTER TABLE collection_reminder ENABLE ROW LEVEL SECURITY;
 ALTER TABLE collection_reminder FORCE ROW LEVEL SECURITY;
-CREATE POLICY collection_reminder_tenant ON collection_reminder
-    USING (tenant_id::text = current_setting('app.tenant_id', true));
+CREATE POLICY collection_reminder_rls ON collection_reminder
+    USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+       AND community_id = NULLIF(current_setting('app.community_id', true), '')::uuid);
 
 ALTER TABLE payment_promise ENABLE ROW LEVEL SECURITY;
 ALTER TABLE payment_promise FORCE ROW LEVEL SECURITY;
-CREATE POLICY payment_promise_tenant ON payment_promise
-    USING (tenant_id::text = current_setting('app.tenant_id', true));
+CREATE POLICY payment_promise_rls ON payment_promise
+    USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+       AND community_id = NULLIF(current_setting('app.community_id', true), '')::uuid);
 
 ALTER TABLE service_dispute ENABLE ROW LEVEL SECURITY;
 ALTER TABLE service_dispute FORCE ROW LEVEL SECURITY;
-CREATE POLICY service_dispute_tenant ON service_dispute
-    USING (tenant_id::text = current_setting('app.tenant_id', true));
-
--- Grants（与 V3 一致：authenticated + service_role）
+CREATE POLICY service_dispute_rls ON service_dispute
+    USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+       AND community_id = NULLIF(current_setting('app.community_id', true), '')::uuid);
