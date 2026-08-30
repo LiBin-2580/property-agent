@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.50.1
+version: 1.51.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-29
+last_updated: 2026-08-30
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环已完成并通过验收；M4 Agent 运行时底座与客服 Agent 已完成；M5 报修与审批（P007）核心工单、审批、超时与维修 Agent 链路已实现并通过自动验证（Java 287/287、前端 65/65、Python 67/67），PR #32 已提交并等待正式 Review；契约中的客服 Agent `create-work-order` 工具及客服 Subgraph 自动建单接线尚未实现，真实浏览器人工验收待项目负责人执行。M6 账单与缴费已完成。稳定产品与工程文档保持 Active，追踪矩阵相关行保持 Ready。
+M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环已完成并通过验收；M4 Agent 运行时底座与客服 Agent 已完成；M5 报修与审批（P007）核心工单、审批、超时与维修 Agent 链路已实现并通过自动验证（Java 287/287、前端 65/65、Python 67/67），PR #32 已提交并等待正式 Review；M6 账单与缴费已完成（PR #30 合入 main）。M7 智能追缴（P008）M7-0~M7-7 已完成：collection 模块 29 个 Java 文件、每日扫描 + 1/7/15/30 节点、缴费承诺状态机、服务争议 + 房屋级暂停、ROLE-003 审批执行器、财务追缴 Agent 子图（Python 10 节点）、全套测试（Java 318/318 全绿，含 CollectionIntegrationTest 24 + CollectionSecurityIntegrationTest 7 + Python eval 32 用例）。M7-8 验收文档待补。稳定产品与工程文档保持 Active，追踪矩阵相关行保持 Ready。
 
 ## 当前负责人
 
