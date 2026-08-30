@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -43,5 +44,12 @@ public class ConversationContextQueryServiceImpl implements ConversationContextQ
                 null, // ownerName 需要跨模块查询 identity.api（M4 阶段暂不实现）
                 conversation.getUnitId()
         );
+    }
+
+    @Override
+    public Optional<UUID> findLatestConversationIdByOwner(UUID tenantId, UUID ownerAccountId) {
+        List<Conversation> conversations = conversationRepository.pageByOwner(
+                tenantId, ownerAccountId, 0, 1);
+        return conversations.stream().map(Conversation::getId).findFirst();
     }
 }
