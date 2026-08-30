@@ -18,12 +18,16 @@ import java.util.concurrent.ConcurrentHashMap;
 public class ToolWhitelist {
 
     /**
-     * 工具规格（名称、风险等级、是否写工具）。
+     * 工具规格（名称、风险等级、是否写工具、允许的 Agent 类型）。
+     *
+     * <p>{@code allowedAgentTypes} 为空集表示所有 Agent 类型均可调用（M4 工具默认行为）；
+     * 非空集表示仅集合中的 Agent 类型可调用（M5 工具仅允许 WORK_ORDER）。</p>
      */
     public record ToolSpec(
             String name,
-            String riskLevel,  // L1/L2/L3
-            boolean writable   // true=写工具（需要幂等键），false=只读工具
+            String riskLevel,                      // L1/L2/L3
+            boolean writable,                      // true=写工具（需要幂等键），false=只读工具
+            Set<String> allowedAgentTypes           // 允许的 Agent 类型（空集=全部允许）
     ) {
     }
 
@@ -31,11 +35,17 @@ public class ToolWhitelist {
 
     @PostConstruct
     public void init() {
-        // M4 注册 4 个工具（Agent Spec §11）
-        register(new ToolSpec("query-context", "L1", false));
-        register(new ToolSpec("knowledge-search", "L1", false));
-        register(new ToolSpec("reply-message", "L1", true));
-        register(new ToolSpec("create-work-item", "L3", true));
+        // M4 注册 4 个工具（Agent Spec §11，允许所有 Agent 类型）
+        register(new ToolSpec("query-context", "L1", false, Set.of()));
+        register(new ToolSpec("knowledge-search", "L1", false, Set.of()));
+        register(new ToolSpec("reply-message", "L1", true, Set.of()));
+        register(new ToolSpec("create-work-item", "L3", true, Set.of()));
+
+        // M5 注册维修 Agent 工具（Agent Spec §11 AGENT-002，仅 WORK_ORDER 类型）
+        register(new ToolSpec("query-work-order-context", "L1", false, Set.of("WORK_ORDER")));
+        register(new ToolSpec("classify-work-order", "L1", true, Set.of("WORK_ORDER")));
+        register(new ToolSpec("auto-assign-work-order", "L1", true, Set.of("WORK_ORDER")));
+        register(new ToolSpec("request-approval", "L2", true, Set.of("WORK_ORDER")));
     }
 
     /**

@@ -1,11 +1,11 @@
 ---
 title: 变更日志
 status: Active
-version: 1.9.0
+version: 1.10.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-23
+last_updated: 2026-08-29
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 已交付用户可见变化
@@ -22,6 +22,14 @@ related_documents:
 ## Unreleased
 
 ### Added
+
+- M5 报修工单闭环与 L2 审批交付（P007，2026-08-26~29）：
+  - workorder 模块（M5-1/2/3）：Migration V18（work_order/work_order_assignment/work_order_event/work_order_attachment/work_order_timeout_settings 五表）+ V19（approval_request）+ V20（超时默认值种子）；工单创建/列表/详情/取消/驳回/验收/重开全生命周期；维修端接单/拒单/处理/完工闭环；L1 自动派单 / L2 审批派单 / L3 高风险转人工三分支门禁；业主报修 PAGE-OWN-004、管理端工单列表/详情 PAGE-WO-001/002、维修端 PAGE-WO-003、审批队列 PAGE-AGT-001。
+  - approval 模块（M5-4）：L2 审批生命周期（创建/批准/拒绝/退回/撤回/24h 过期/对象变化失效）；WORK_ORDER_ASSIGNMENT 执行器（批准后自动派单）；审批过期定时扫描。
+  - 超时提醒（M5-5）：workorder_timeout_scan Handler（接单 30 分钟/预计完成/验收 24 小时三类超时）；WORK_ORDER_TIMEOUT WorkItem 创建与防重复；超时配置 GET/PUT。
+  - 维修 Agent 工具端点（M5-6 Java）：query-work-order-context / classify-work-order / auto-assign-work-order / request-approval 四个 agentbridge 工具端点；AgentWorkOrderService @NamedInterface 接口；维修人员候选查询扩展。
+  - 维修 Agent 子图（M5-6 Python）：8 节点维修子图（normalize_input → query_context → classify_and_recommend → validate_decision → classify_work_order → 三分支路由 → finalize）；Orchestrator WORK_ORDER 路由接入；tool_client 4 工具扩展。
+  - 测试基线：Java 287/287（含 ModulithStructureTest）、前端 65/65、Python ruff/mypy/pytest 67/67 全绿 + 对抗 eval（mock gateway 确定性门禁，TEST-AGENT-003 9 项）。证据 `evidence/P007-M5-8-evidence.md`。
 
 - M4 Agent 运行时底座与客服 Agent 交付（P006，2026-08-22/23）：
   - Agent Run 登记与 Dispatcher（P006-M4-1a/1b）：Migration V12（`agent_run` 表 + `conversation.processing_state` 列）+ V12_1（agent_run 移除 RLS）；AgentRunRegistrationService（幂等登记）；AgentRunDispatcher（SKIP LOCKED + 租约/退避 + 终态只写一次）；RuntimeClient（submitAgentRun/getAgentRun/resumeAgentRun）；ServiceAuthSigner（签名器，算法与 Python signing.py 一致）。

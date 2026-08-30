@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 产品设计
 status: Active
-version: 1.0.1
+version: 1.0.2
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-08-18
+last_updated: 2026-08-26
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - V1 信息架构与导航
@@ -124,7 +124,7 @@ related_documents:
 4. 维修人员接单或拒绝；拒绝后返回待派单并保留原因。
 5. 开始处理后显示预计完成时间；提交完工进入待验收。
 6. 客服或经理验收：未通过返回处理中，通过后关闭。
-7. 业主反馈未解决时重新打开；长期无反馈关闭时展示“未获得业主确认”。
+7. 业主反馈未解决时提交重开申请（reopenRequested），工单主状态不变；客服或经理确认后才从待验收或已关闭进入处理中并保留前次记录；驳回则清除申请并保留时间线。长期无反馈关闭时展示”未获得业主确认”。
 8. 业主只能提交取消申请；客服或经理可在待补充、待派单或待接单阶段确认取消。进入处理中或待验收后仅经理可以取消并填写原因。
 9. 客服或经理只能在派单前把无效、重复或非物业服务范围的报修驳回并填写依据。取消或驳回后不能重开，需要重新创建工单。
 
@@ -205,3 +205,4 @@ related_documents:
 - 2026-08-06：依据 Active V1 PRD v1.0.0 创建 Draft v0.1.0，建立信息架构、页面目录、八条核心流程、通用页面状态和三项 Review Blocking。
 - 2026-08-06：项目负责人确认工单终止、正式账单取消和 L2 审批生命周期规则；关闭三项 Blocking，与 Domain Model 完成交叉校准并通过独立 Review，转为 Active v1.0.0。
 - 2026-08-18：页面目录新增 `PAGE-ADM-005`（业主账号管理，ROLE-001/002，FR-ADM-006、AC-005）；§3.1 导航既有"账号"项落位（v1.0.1，P003-M2-5a）。
+- 2026-08-26：FLOW-004 步骤 7 更新（v1.0.2）：业主反馈未解决→reopenRequested→物业确认→IN_PROGRESS（与 API Contract v1.0.5 submitOwnerFeedback/confirmWorkOrderReopen 对齐）。

@@ -8,6 +8,7 @@ import com.propertyagent.server.shared.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
@@ -44,18 +45,20 @@ public class AgentRunDispatcher {
     private final RuntimeClient runtimeClient;
     private final ConversationProcessingStateUpdater processingStateUpdater;
     private final FailedTaskService failedTaskService;
+    private final boolean schedulingEnabled;
 
     public AgentRunDispatcher(AgentRunRepository agentRunRepository,
                               RuntimeClient runtimeClient,
                               ConversationProcessingStateUpdater processingStateUpdater,
-                              FailedTaskService failedTaskService) {
+                              FailedTaskService failedTaskService,
+                              @Value("${app.background-dispatchers.scheduling-enabled:true}") boolean schedulingEnabled) {
         this.agentRunRepository = agentRunRepository;
         this.runtimeClient = runtimeClient;
         this.processingStateUpdater = processingStateUpdater;
         this.failedTaskService = failedTaskService;
+        this.schedulingEnabled = schedulingEnabled;
     }
 
-    @Scheduled(fixedDelay = 2000)
     public void dispatch() {
         Instant now = Instant.now();
 
@@ -87,6 +90,9 @@ public class AgentRunDispatcher {
             log.error("poll_claim_error error={}", ex.getMessage(), ex);
         }
     }
+
+    @Scheduled(fixedDelay = 2000)
+    public void scheduledDispatch() { if (schedulingEnabled) dispatch(); }
 
     private void processDispatch(AgentRun run, Instant now) {
         // 重建租户上下文（WorkerDispatcher 模式，FORCE RLS 依赖 SecurityContextHolder）

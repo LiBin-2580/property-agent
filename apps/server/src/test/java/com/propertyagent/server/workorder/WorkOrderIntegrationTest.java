@@ -1,0 +1,585 @@
+package com.propertyagent.server.workorder;
+
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import io.minio.MinioClient;
+import com.propertyagent.server.workorder.api.WorkOrderQueryService;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import java.nio.charset.StandardCharsets;
+import java.io.ByteArrayInputStream;
+import java.time.Instant;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.any;
+
+/** TEST-WO-001、TEST-SM-004 前半及工单业主范围/附件校验集成测试。 */
+@Testcontainers(disabledWithoutDocker = true)
+@SpringBootTest
+@AutoConfigureMockMvc
+class WorkOrderIntegrationTest {
+
+    private static final UUID TENANT = UUID.fromString("11111111-1111-1111-1111-111111111111");
+    private static final UUID COMMUNITY = UUID.fromString("22222222-2222-2222-2222-222222222222");
+    private static final UUID TENANT_B = UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd");
+    private static final UUID COMMUNITY_B = UUID.fromString("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee");
+    private static final UUID BUILDING = UUID.fromString("33333333-3333-3333-3333-333333333333");
+    private static final UUID UNIT = UUID.fromString("44444444-4444-4444-4444-444444444444");
+    private static final UUID UNIT_2 = UUID.fromString("55555555-5555-5555-5555-555555555555");
+    private static final UUID UNIT_B = UUID.fromString("11111111-2222-3333-4444-555555555555");
+    private static final UUID CONTACT = UUID.fromString("77777777-7777-7777-7777-777777777777");
+    private static final UUID OWNER = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    private static final UUID OWNER_2 = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+    private static final UUID CONTACT_2 = UUID.fromString("88888888-8888-8888-8888-888888888888");
+    private static final UUID TENANT_B_ORDER = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc");
+    private static final UUID TENANT_B_FILE = UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd");
+    private static final String PASSWORD = "Owner@2026";
+    private static final String MANAGER_PASSWORD = "Manager@2026";
+
+    @Container
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:18.4")
+            .withDatabaseName("property_app").withUsername("postgres").withPassword("test");
+
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", () -> "application_role");
+        registry.add("spring.datasource.password", () -> "app_placeholder_2026");
+        registry.add("spring.flyway.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.flyway.user", POSTGRES::getUsername);
+        registry.add("spring.flyway.password", POSTGRES::getPassword);
+        registry.add("service-auth.active-secret", () -> "test-service-auth-secret");
+        registry.add("app.seed.tenant-id", () -> TENANT.toString());
+        registry.add("app.seed.community-id", () -> COMMUNITY.toString());
+    }
+
+    @Autowired MockMvc mockMvc;
+    @Autowired ObjectMapper objectMapper;
+    @Autowired PasswordEncoder passwordEncoder;
+    @Autowired WorkOrderQueryService workOrderQueryService;
+    @MockitoBean MinioClient minioClient;
+
+    private final JdbcTemplate seed = new JdbcTemplate(new DriverManagerDataSource(
+            POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
+
+    @BeforeEach
+    void seedFixture() {
+        seed.execute("TRUNCATE TABLE work_order_attachment,work_order_event,work_order_assignment,"
+                + "work_order_timeout_settings,work_order,workflow_task,work_item,"
+                + "property_owner_binding,owner_contact_unit,property_unit,building,owner_account,"
+                + "owner_contact,role_assignment,internal_account,spring_session_attributes,spring_session CASCADE");
+        seed.update("INSERT INTO internal_account(id,tenant_id,community_id,username,display_name,password_hash,status,version)"
+                        + " VALUES(?,?,?,?,?,?,'ACTIVE',0)", UUID.randomUUID(), TENANT, COMMUNITY,
+                "wo-manager", "工单经理", passwordEncoder.encode(MANAGER_PASSWORD));
+        seed.update("INSERT INTO role_assignment(id,account_id,tenant_id,role) VALUES(?,(SELECT id FROM internal_account WHERE username=?),?,'ROLE-001')",
+                UUID.randomUUID(), "wo-manager", TENANT);
+        seed.update("INSERT INTO internal_account(id,tenant_id,community_id,username,display_name,password_hash,status,version)"
+                        + " VALUES(?,?,?,?,?,?,'ACTIVE',0)", UUID.randomUUID(), TENANT, COMMUNITY,
+                "wo-customer-service", "工单客服", passwordEncoder.encode(MANAGER_PASSWORD));
+        seed.update("INSERT INTO role_assignment(id,account_id,tenant_id,role) VALUES(?,(SELECT id FROM internal_account WHERE username=?),?,'ROLE-002')",
+                UUID.randomUUID(), "wo-customer-service", TENANT);
+        seed.update("INSERT INTO internal_account(id,tenant_id,community_id,username,display_name,password_hash,status,version) VALUES(?,?,?,?,?,?,'ACTIVE',0)",
+                UUID.randomUUID(), TENANT, COMMUNITY, "wo-repairer", "维修师傅", passwordEncoder.encode(MANAGER_PASSWORD));
+        seed.update("INSERT INTO role_assignment(id,account_id,tenant_id,role) VALUES(?,(SELECT id FROM internal_account WHERE username=?),?,'ROLE-004')",
+                UUID.randomUUID(), "wo-repairer", TENANT);
+        seed.update("INSERT INTO internal_account(id,tenant_id,community_id,username,display_name,password_hash,status,version) VALUES(?,?,?,?,?,?,'ACTIVE',0)",
+                UUID.randomUUID(), TENANT, COMMUNITY, "wo-finance", "工单财务", passwordEncoder.encode(MANAGER_PASSWORD));
+        seed.update("INSERT INTO role_assignment(id,account_id,tenant_id,role) VALUES(?,(SELECT id FROM internal_account WHERE username=?),?,'ROLE-003')",
+                UUID.randomUUID(), "wo-finance", TENANT);
+        seed.update("INSERT INTO building(id,tenant_id,community_id,name,code) VALUES(?,?,?,?,?)",
+                BUILDING, TENANT, COMMUNITY, "1号楼", "B01");
+        seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version) VALUES(?,?,?,?,?,?,0)",
+                UNIT, TENANT, COMMUNITY, BUILDING, "1-101", 89.50);
+        seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version) VALUES(?,?,?,?,?,?,0)",
+                UNIT_2, TENANT, COMMUNITY, BUILDING, "1-102", 89.50);
+        seed.update("INSERT INTO owner_contact(id,tenant_id,community_id,name,phone,version) VALUES(?,?,?,?,?,0)",
+                CONTACT, TENANT, COMMUNITY, "张三", "13800000001");
+        seed.update("INSERT INTO owner_account(id,tenant_id,community_id,contact_id,phone,password_hash,status,version) VALUES(?,?,?,?,?,?, 'ACTIVE',0)",
+                OWNER, TENANT, COMMUNITY, CONTACT, "13800000001", passwordEncoder.encode(PASSWORD));
+        seed.update("INSERT INTO property_owner_binding(id,tenant_id,community_id,unit_id,owner_account_id,is_primary_payer,effective_from,version) VALUES(?,?,?,?,?,TRUE,CURRENT_DATE,0)",
+                UUID.randomUUID(), TENANT, COMMUNITY, UNIT, OWNER);
+        seed.update("INSERT INTO owner_contact(id,tenant_id,community_id,name,phone,version) VALUES(?,?,?,?,?,0)",
+                CONTACT_2, TENANT, COMMUNITY, "李四", "13800000002");
+        seed.update("INSERT INTO owner_account(id,tenant_id,community_id,contact_id,phone,password_hash,status,version) VALUES(?,?,?,?,?,?, 'ACTIVE',0)",
+                OWNER_2, TENANT, COMMUNITY, CONTACT_2, "13800000002", passwordEncoder.encode(PASSWORD));
+        seed.update("INSERT INTO property_owner_binding(id,tenant_id,community_id,unit_id,owner_account_id,is_primary_payer,effective_from,version) VALUES(?,?,?,?,?,TRUE,CURRENT_DATE,0)",
+                UUID.randomUUID(), TENANT, COMMUNITY, UNIT_2, OWNER_2);
+        seed.update("INSERT INTO tenant(id,name) VALUES(?,?) ON CONFLICT (id) DO NOTHING", TENANT_B, "Tenant B");
+        seed.update("INSERT INTO community(id,tenant_id,name) VALUES(?,?,?) ON CONFLICT (id) DO NOTHING", COMMUNITY_B, TENANT_B, "Tenant B 小区");
+        seed.update("INSERT INTO building(id,tenant_id,community_id,name,code) VALUES(?,?,?,?,?) ON CONFLICT (id) DO NOTHING",
+                UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff"), TENANT_B, COMMUNITY_B, "B栋", "BB");
+        seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version) VALUES(?,?,?,?,?,?,0)",
+                UNIT_B, TENANT_B, COMMUNITY_B, UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff"), "B-101", 80.00);
+        seed.update("INSERT INTO work_order(id,tenant_id,community_id,unit_id,no,description,contact_phone) VALUES(?,?,?,?,?,?,?)",
+                TENANT_B_ORDER, TENANT_B, COMMUNITY_B, UNIT_B, "WO-20260827-999999", "Tenant B 附件工单", "13800000003");
+        seed.update("INSERT INTO work_order_attachment(id,tenant_id,community_id,work_order_id,object_key,file_name,mime_type,size_bytes,uploaded_by) VALUES(?,?,?,?,?,?,?,?,?)",
+                TENANT_B_FILE, TENANT_B, COMMUNITY_B, TENANT_B_ORDER, "tenant-b/object", "tenant-b.jpg", "image/jpeg", 3, TENANT_B_ORDER);
+    }
+
+    @Test
+    void ownerCreatesOrderAndManagerCanListDetailWithTimeline() throws Exception {
+        Auth owner = loginOwner();
+        JsonNode created = json(mockMvc.perform(post("/api/v1/owner/work-orders").with(xsrf(owner)).header("Idempotency-Key", "owner-create-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(request(UNIT, "漏水", "厨房水管漏水")))
+                .andExpect(status().isCreated()).andReturn());
+        assertEquals("PENDING_ASSIGNMENT", created.get("status").asText());
+        assertTrue(created.get("no").asText().startsWith("WO"));
+
+        Auth manager = loginManager();
+        JsonNode detail = json(mockMvc.perform(get("/api/v1/work-orders/" + created.get("id").asText())
+                        .with(xsrf(manager))).andExpect(status().isOk()).andReturn());
+        assertEquals(1, detail.get("timeline").size());
+        assertEquals("CREATED", detail.get("timeline").get(0).get("action").asText());
+        assertEquals("PENDING_ASSIGNMENT", detail.get("timeline").get(0).get("toState").asText());
+    }
+
+    @Test
+    void ownerListIsLimitedToBoundUnitsAndForeignOrderDoesNotLeak() throws Exception {
+        Auth owner = loginOwner();
+        JsonNode own = json(mockMvc.perform(post("/api/v1/owner/work-orders").with(xsrf(owner)).header("Idempotency-Key", "owner-create-2")
+                        .contentType(MediaType.APPLICATION_JSON).content(request(UNIT, "维修", "门锁损坏")))
+                .andExpect(status().isCreated()).andReturn());
+        mockMvc.perform(post("/api/v1/owner/work-orders").with(xsrf(owner)).header("Idempotency-Key", "owner-create-3")
+                        .contentType(MediaType.APPLICATION_JSON).content(request(UNIT_B, "维修", "越权房屋")))
+                .andExpect(status().isNotFound());
+        JsonNode page = json(mockMvc.perform(get("/api/v1/owner/work-orders").with(xsrf(owner)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(1, page.get("total").asInt());
+        assertEquals(own.get("id").asText(), page.get("items").get(0).get("id").asText());
+    }
+
+    @Test
+    void managerRejectsUnknownUnitAndOwnerCannotReadAnotherTenantOrder() throws Exception {
+        Auth manager = loginManager();
+        mockMvc.perform(post("/api/v1/work-orders").with(xsrf(manager)).header("Idempotency-Key", "manager-create-1").contentType(MediaType.APPLICATION_JSON)
+                        .content(request(UNIT_B, "维修", "不存在的归属"))).andExpect(status().isNotFound());
+        UUID foreignOrder = UUID.randomUUID();
+        seed.update("INSERT INTO work_order(id,tenant_id,community_id,unit_id,no,description,contact_phone) VALUES(?,?,?,?,?,?,?)",
+                foreignOrder, TENANT_B, COMMUNITY_B, UNIT_B, "WOB-0001", "跨租户工单", "13800000001");
+        mockMvc.perform(get("/api/v1/owner/work-orders/" + foreignOrder).with(xsrf(loginOwner())))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void creationIsIdempotentAndConflictingPayloadIsRejected() throws Exception {
+        Auth manager = loginManager();
+        String body = request(UNIT, "维修", "同一个请求");
+        MvcResult first = mockMvc.perform(post("/api/v1/work-orders").with(xsrf(manager))
+                        .header("Idempotency-Key", "same-create")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated()).andReturn();
+        String id = json(first).get("id").asText();
+        MvcResult replay = mockMvc.perform(post("/api/v1/work-orders").with(xsrf(manager))
+                        .header("Idempotency-Key", "same-create")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated()).andReturn();
+        assertEquals(id, json(replay).get("id").asText());
+        assertEquals("true", replay.getResponse().getHeader("Idempotency-Replayed"));
+        mockMvc.perform(post("/api/v1/work-orders").with(xsrf(manager))
+                        .header("Idempotency-Key", "same-create")
+                        .contentType(MediaType.APPLICATION_JSON).content(request(UNIT, "维修", "不同载荷")))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void role002CanCreateWorkOrder() throws Exception {
+        Auth customerService = loginCustomerService();
+        mockMvc.perform(post("/api/v1/work-orders").with(xsrf(customerService))
+                        .header("Idempotency-Key", "role-002-create")
+                        .contentType(MediaType.APPLICATION_JSON).content(request(UNIT, "客服代报修", "客服创建")))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void pngAndWebpAreAcceptedButMinioFailureLeavesNoAttachment() throws Exception {
+        Auth owner = loginOwner();
+        JsonNode order = json(mockMvc.perform(post("/api/v1/owner/work-orders").with(xsrf(owner))
+                        .header("Idempotency-Key", "image-create")
+                        .contentType(MediaType.APPLICATION_JSON).content(request(UNIT, "图片", "图片测试")))
+                .andExpect(status().isCreated()).andReturn());
+        String path = "/api/v1/owner/work-orders/" + order.get("id").asText() + "/attachments";
+        MockMultipartFile png = new MockMultipartFile("files", "a.png", "image/png",
+                new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a});
+        MockMultipartFile webp = new MockMultipartFile("files", "a.webp", "image/webp",
+                new byte[]{'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'E', 'B', 'P'});
+        mockMvc.perform(multipart(path).file(png).file(webp).with(xsrf(owner)))
+                .andExpect(status().isCreated());
+        doThrow(new RuntimeException("minio unavailable")).when(minioClient).putObject(org.mockito.ArgumentMatchers.any());
+        MockMultipartFile failed = new MockMultipartFile("files", "b.png", "image/png",
+                new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a});
+        mockMvc.perform(multipart(path).file(failed).with(xsrf(owner))).andExpect(status().isInternalServerError());
+        assertEquals(2, seed.queryForObject("SELECT count(*) FROM work_order_attachment WHERE tenant_id=?", Integer.class, TENANT));
+    }
+
+    @Test
+    void attachmentBatchAndSizeLimitsUseInvalidFileContractCode() throws Exception {
+        Auth owner = loginOwner();
+        JsonNode order = json(mockMvc.perform(post("/api/v1/owner/work-orders").with(xsrf(owner))
+                        .header("Idempotency-Key", "limit-create")
+                        .contentType(MediaType.APPLICATION_JSON).content(request(UNIT, "图片", "限制测试")))
+                .andExpect(status().isCreated()).andReturn());
+        String path = "/api/v1/owner/work-orders/" + order.get("id").asText() + "/attachments";
+        var request = multipart(path).with(xsrf(owner));
+        for (int i = 0; i < 10; i++) {
+            request.file(new MockMultipartFile("files", "" + i + ".jpg", "image/jpeg", new byte[]{(byte) 0xff, (byte) 0xd8, 1}));
+        }
+        mockMvc.perform(request).andExpect(status().isBadRequest());
+        byte[] oversized = new byte[10 * 1024 * 1024 + 1];
+        oversized[0] = (byte) 0xff; oversized[1] = (byte) 0xd8;
+        mockMvc.perform(multipart(path).file(new MockMultipartFile("files", "large.jpg", "image/jpeg", oversized)).with(xsrf(owner)))
+                .andExpect(status().isBadRequest());
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM work_order_attachment WHERE tenant_id=?", Integer.class, TENANT));
+    }
+
+    @Test
+    void queryServiceRequiresTrustedTenantAndCommunityContext() throws Exception {
+        Auth owner = loginOwner();
+        JsonNode created = json(mockMvc.perform(post("/api/v1/owner/work-orders").with(xsrf(owner))
+                        .header("Idempotency-Key", "query-context-create")
+                        .contentType(MediaType.APPLICATION_JSON).content(request(UNIT, "查询", "上下文测试")))
+                .andExpect(status().isCreated()).andReturn());
+        UUID id = UUID.fromString(created.get("id").asText());
+        assertTrue(workOrderQueryService.findBrief(TENANT, COMMUNITY, id).isPresent());
+        assertTrue(workOrderQueryService.findBrief(TENANT, COMMUNITY_B, id).isEmpty());
+        assertTrue(workOrderQueryService.findBrief(TENANT_B, COMMUNITY, id).isEmpty());
+    }
+
+    @Test
+    void managerCanCancelRejectAndSetExpectedCompletionWithVersionRules() throws Exception {
+        Auth owner = loginOwner(); Auth manager = loginManager(); Auth customerService = loginCustomerService();
+        JsonNode first = createOwnerOrder(owner, "m5-2-cancel", "待取消");
+        JsonNode cancelled = json(mockMvc.perform(post("/api/v1/work-orders/" + first.get("id").asText() + "/cancel")
+                        .with(xsrf(manager)).header("If-Match", "0").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"重复报修\"}"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("CANCELLED", cancelled.get("status").asText());
+        JsonNode cancelledDetail = json(mockMvc.perform(get("/api/v1/work-orders/" + first.get("id").asText()).with(xsrf(manager)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("CANCELLED", cancelledDetail.get("timeline").get(1).get("toState").asText());
+        JsonNode second = createOwnerOrder(owner, "m5-2-reject", "待驳回");
+        JsonNode rejected = json(mockMvc.perform(post("/api/v1/work-orders/" + second.get("id").asText() + "/reject")
+                        .with(xsrf(manager)).header("If-Match", "0").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"不属于物业服务\"}"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("REJECTED", rejected.get("status").asText());
+        JsonNode third = createOwnerOrder(owner, "m5-2-expected", "待设置预计完成");
+        seed.update("UPDATE work_order SET status='IN_PROGRESS' WHERE id=?", UUID.fromString(third.get("id").asText()));
+        Instant beforeExpected = seed.queryForObject("SELECT updated_at FROM work_order WHERE id=?", Instant.class,
+                UUID.fromString(third.get("id").asText()));
+        mockMvc.perform(put("/api/v1/work-orders/" + third.get("id").asText() + "/expected-completion")
+                        .with(xsrf(customerService)).header("If-Match", "0").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expectedCompletionAt\":\"2026-09-01T12:00:00Z\"}"))
+                .andExpect(status().isForbidden());
+        JsonNode expected = json(mockMvc.perform(put("/api/v1/work-orders/" + third.get("id").asText() + "/expected-completion")
+                        .with(xsrf(manager)).header("If-Match", "0").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expectedCompletionAt\":\"2026-09-01T12:00:00Z\",\"reason\":\"排期\"}"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(1, expected.get("version").asInt());
+        Instant afterExpected = seed.queryForObject("SELECT updated_at FROM work_order WHERE id=?", Instant.class,
+                UUID.fromString(third.get("id").asText()));
+        assertNotNull(afterExpected);
+        mockMvc.perform(put("/api/v1/work-orders/" + third.get("id").asText() + "/expected-completion")
+                        .with(xsrf(manager)).header("If-Match", "0").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expectedCompletionAt\":\"2026-09-02T12:00:00Z\"}"))
+                .andExpect(status().isConflict());
+        UUID terminalId = UUID.fromString(createOwnerOrder(owner, "m5-2-terminal", "终止状态").get("id").asText());
+        seed.update("UPDATE work_order SET status='CLOSED' WHERE id=?", terminalId);
+        mockMvc.perform(put("/api/v1/work-orders/" + terminalId + "/expected-completion")
+                        .with(xsrf(manager)).header("If-Match", "0").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expectedCompletionAt\":\"2026-09-02T12:00:00Z\"}"))
+                .andExpect(status().isConflict());
+        mockMvc.perform(post("/api/v1/work-orders/" + first.get("id").asText() + "/cancel")
+                        .with(xsrf(manager)).header("If-Match", "0").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"过期版本\"}"))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void fileDownloadEnforcesFullAuthorizationMatrix() throws Exception {
+        Auth owner = loginOwner(); Auth owner2 = loginOwner2(); Auth manager = loginManager();
+        JsonNode order = createOwnerOrder(owner, "m5-2-file", "附件下载");
+        mockMvc.perform(multipart("/api/v1/owner/work-orders/" + order.get("id").asText() + "/attachments")
+                        .file(new MockMultipartFile("files", "evidence.jpg", "image/jpeg", new byte[]{(byte) 0xff, (byte) 0xd8, 1})).with(xsrf(owner)))
+                .andExpect(status().isCreated());
+        JsonNode detail = json(mockMvc.perform(get("/api/v1/work-orders/" + order.get("id").asText()).with(xsrf(manager)))
+                .andExpect(status().isOk()).andReturn());
+        String fileId = detail.get("attachments").get(0).get("fileId").asText();
+        byte[] bytes = new byte[]{1, 2, 3};
+        when(minioClient.getObject(any())).thenAnswer(invocation -> new io.minio.GetObjectResponse(
+                new okhttp3.Headers.Builder().build(), "property-agent-files", null, "object",
+                new ByteArrayInputStream(bytes)));
+        assertDownload(manager, fileId, bytes);
+        assertDownload(loginCustomerService(), fileId, bytes);
+        assertDownload(owner, fileId, bytes);
+        assertDeniedDownload(owner2, fileId);
+
+        UUID repairerId = seed.queryForObject("SELECT id FROM internal_account WHERE username='wo-repairer'", UUID.class);
+        seed.update("UPDATE work_order SET assigned_repairer_id=? WHERE id=?", repairerId, UUID.fromString(order.get("id").asText()));
+        assertDownload(loginRepairer(), fileId, bytes);
+        seed.update("UPDATE work_order SET assigned_repairer_id=NULL WHERE id=?", UUID.fromString(order.get("id").asText()));
+        assertDeniedDownload(loginRepairer(), fileId);
+        assertDeniedDownload(loginFinance(), fileId);
+        assertDeniedDownload(manager, TENANT_B_FILE.toString());
+        assertDeniedDownload(manager, UUID.randomUUID().toString());
+
+        when(minioClient.getObject(any())).thenThrow(new RuntimeException("storage down"));
+        mockMvc.perform(get("/api/v1/files/" + fileId).with(xsrf(manager)))
+                .andExpect(status().isInternalServerError())
+                .andExpect(result -> assertEquals("INTERNAL_ERROR", json(result).get("code").asText()));
+    }
+
+    @Test
+    void repairLifecycleAndManagementInspectionFollowStateMachine() throws Exception {
+        Auth owner = loginOwner(); Auth manager = loginManager(); Auth repairer = loginRepairer();
+        UUID repairerId = seed.queryForObject("SELECT id FROM internal_account WHERE username='wo-repairer'", UUID.class);
+        JsonNode created = createOwnerOrder(owner, "m5-3-lifecycle", "维修闭环");
+        JsonNode assigned = json(mockMvc.perform(post("/api/v1/work-orders/" + created.get("id").asText() + "/assignments")
+                        .with(xsrf(manager)).header("If-Match", "0").header("Idempotency-Key", "assign-lifecycle")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"repairerId\":\"" + repairerId + "\",\"reason\":\"唯一匹配\"}"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("PENDING_ACCEPTANCE", assigned.get("status").asText());
+        JsonNode accepted = json(mockMvc.perform(post("/api/v1/repair/work-orders/" + created.get("id").asText() + "/accept")
+                        .with(xsrf(repairer)).header("If-Match", "1"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("IN_PROGRESS", accepted.get("status").asText());
+        assertEquals("1-101", accepted.get("unitName").asText());
+        assertTrue(accepted.get("unitAddress").asText().contains("1号楼"));
+        assertEquals("ACCEPTED", seed.queryForObject("SELECT status FROM work_order_assignment WHERE work_order_id=?", String.class, UUID.fromString(created.get("id").asText())));
+        assertNotNull(seed.queryForObject("SELECT accepted_at FROM work_order_assignment WHERE work_order_id=?", Object.class, UUID.fromString(created.get("id").asText())));
+        mockMvc.perform(post("/api/v1/repair/work-orders/" + created.get("id").asText() + "/progress")
+                        .with(xsrf(repairer)).contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"已完成现场检查\"}"))
+                .andExpect(status().isCreated());
+        JsonNode completed = json(mockMvc.perform(post("/api/v1/repair/work-orders/" + created.get("id").asText() + "/complete")
+                        .with(xsrf(repairer)).header("If-Match", "2").contentType(MediaType.APPLICATION_JSON).content("{\"summary\":\"更换阀门\"}"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("PENDING_INSPECTION", completed.get("status").asText());
+        JsonNode closed = json(mockMvc.perform(post("/api/v1/work-orders/" + created.get("id").asText() + "/inspection")
+                        .with(xsrf(manager)).header("If-Match", "3").contentType(MediaType.APPLICATION_JSON).content("{\"passed\":true,\"comment\":\"验收通过\"}"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("CLOSED", closed.get("status").asText());
+        JsonNode feedback = json(mockMvc.perform(post("/api/v1/owner/work-orders/" + created.get("id").asText() + "/feedback")
+                        .with(xsrf(owner)).header("If-Match", "4").contentType(MediaType.APPLICATION_JSON).content("{\"satisfied\":false,\"comment\":\"仍然漏水\"}"))
+                .andExpect(status().isOk()).andReturn());
+        JsonNode feedbackDetail = json(mockMvc.perform(get("/api/v1/owner/work-orders/" + created.get("id").asText()).with(xsrf(owner)))
+                .andExpect(status().isOk()).andReturn());
+        assertTrue(feedbackDetail.get("reopenRequested").asBoolean());
+        JsonNode reopened = json(mockMvc.perform(post("/api/v1/work-orders/" + created.get("id").asText() + "/confirm-reopen")
+                        .with(xsrf(manager)).header("If-Match", "5").contentType(MediaType.APPLICATION_JSON).content("{\"approved\":true,\"comment\":\"安排复修\"}"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("IN_PROGRESS", reopened.get("status").asText());
+    }
+
+    @Test
+    void assignmentL1IdempotencyReplaysTheOriginalSnapshot() throws Exception {
+        Auth owner = loginOwner(); Auth manager = loginManager(); Auth repairer = loginRepairer();
+        UUID repairerId = seed.queryForObject("SELECT id FROM internal_account WHERE username='wo-repairer'", UUID.class);
+        JsonNode order = createOwnerOrder(owner, "m5-3-l1-idempotency", "L1 幂等");
+        String body = "{\"repairerId\":\"" + repairerId + "\",\"reason\":\"唯一匹配\"}";
+        MvcResult firstResult = mockMvc.perform(post("/api/v1/work-orders/" + order.get("id").asText() + "/assignments")
+                        .with(xsrf(manager)).header("If-Match", "0").header("Idempotency-Key", "l1-snapshot")
+                        .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk()).andReturn();
+        String firstBody = firstResult.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        MvcResult replayResult = mockMvc.perform(post("/api/v1/work-orders/" + order.get("id").asText() + "/assignments")
+                        .with(xsrf(manager)).header("If-Match", "0").header("Idempotency-Key", "l1-snapshot")
+                        .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk()).andReturn();
+        assertEquals(firstBody, replayResult.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertEquals("true", replayResult.getResponse().getHeader("Idempotency-Replayed"));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM work_order_assignment WHERE work_order_id=?", Integer.class, UUID.fromString(order.get("id").asText())));
+        assertEquals(2, seed.queryForObject("SELECT count(*) FROM work_order_event WHERE work_order_id=?", Integer.class, UUID.fromString(order.get("id").asText())));
+        mockMvc.perform(post("/api/v1/repair/work-orders/" + order.get("id").asText() + "/accept").with(xsrf(repairer)).header("If-Match", "1"))
+                .andExpect(status().isOk());
+        MvcResult afterAccept = mockMvc.perform(post("/api/v1/work-orders/" + order.get("id").asText() + "/assignments")
+                        .with(xsrf(manager)).header("If-Match", "0").header("Idempotency-Key", "l1-snapshot")
+                        .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk()).andReturn();
+        assertEquals(firstBody, afterAccept.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        JsonNode conflict = json(mockMvc.perform(post("/api/v1/work-orders/" + order.get("id").asText() + "/assignments")
+                        .with(xsrf(manager)).header("If-Match", "0").header("Idempotency-Key", "l1-snapshot")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"repairerId\":\"" + repairerId + "\",\"reason\":\"不同载荷\"}"))
+                .andExpect(status().isConflict()).andReturn());
+        assertEquals("IDEMPOTENCY_CONFLICT", conflict.get("code").asText());
+    }
+
+    @Test
+    void l3AssignmentCreatesAndReplaysOneRealWorkItemWithoutDispatchSideEffects() throws Exception {
+        Auth owner = loginOwner(); Auth manager = loginManager();
+        JsonNode order = createOwnerOrder(owner, "m5-3-l3-idempotency", "L3 幂等");
+        UUID id = UUID.fromString(order.get("id").asText());
+        seed.update("UPDATE work_order SET risk_level='L3_RISK', l3_reason='燃气风险' WHERE id=?", id);
+        JsonNode first = json(mockMvc.perform(post("/api/v1/work-orders/" + id + "/assignments").with(xsrf(manager))
+                        .header("If-Match", "0").header("Idempotency-Key", "l3-one").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"L3 转人工\"}" )).andExpect(status().isAccepted()).andReturn());
+        String workItemId = first.get("workItemId").asText();
+        assertTrue(!workItemId.isBlank());
+        JsonNode replay = json(mockMvc.perform(post("/api/v1/work-orders/" + id + "/assignments").with(xsrf(manager))
+                        .header("If-Match", "0").header("Idempotency-Key", "l3-one").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"L3 转人工\"}" )).andExpect(status().isAccepted()).andReturn());
+        assertEquals(workItemId, replay.get("workItemId").asText());
+        JsonNode secondKey = json(mockMvc.perform(post("/api/v1/work-orders/" + id + "/assignments").with(xsrf(manager))
+                        .header("If-Match", "0").header("Idempotency-Key", "l3-two").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"另一网络重试\"}" )).andExpect(status().isAccepted()).andReturn());
+        assertEquals(workItemId, secondKey.get("workItemId").asText());
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM work_item WHERE tenant_id=? AND object_id=? AND type='L3_CASE'", Integer.class, TENANT, id));
+        assertEquals("PENDING_ASSIGNMENT", seed.queryForObject("SELECT status FROM work_order WHERE id=?", String.class, id));
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM work_order_assignment WHERE work_order_id=?", Integer.class, id));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM work_order_event WHERE work_order_id=?", Integer.class, id));
+    }
+
+    @Test
+    void emergencyAssignmentCreatesAndApprovesRealL2Request() throws Exception {
+        Auth owner = loginOwner(); Auth manager = loginManager();
+        UUID repairerId = seed.queryForObject("SELECT id FROM internal_account WHERE username='wo-repairer'", UUID.class);
+        JsonNode order = createOwnerOrder(owner, "m5-4-l2", "紧急派单"); UUID id = UUID.fromString(order.get("id").asText());
+        seed.update("UPDATE work_order SET risk_level='EMERGENCY' WHERE id=?", id);
+        JsonNode deferred = json(mockMvc.perform(post("/api/v1/work-orders/" + id + "/assignments").with(xsrf(manager))
+                        .header("If-Match", "0").header("Idempotency-Key", "l2-request")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"repairerId\":\"" + repairerId + "\",\"reason\":\"紧急需审批\"}"))
+                .andExpect(status().isAccepted()).andReturn());
+        UUID approvalId = UUID.fromString(deferred.get("approvalRequestId").asText());
+        assertEquals("PENDING_APPROVAL", deferred.get("outcome").asText());
+        assertEquals("PENDING", json(mockMvc.perform(get("/api/v1/approval-requests/" + approvalId).with(xsrf(manager))).andExpect(status().isOk()).andReturn()).get("status").asText());
+        JsonNode approved = json(mockMvc.perform(post("/api/v1/approval-requests/" + approvalId + "/approve").with(xsrf(manager))
+                        .header("If-Match", "0").header("Idempotency-Key", "approve-l2")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"comment\":\"经理批准\"}"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("APPROVED", approved.get("status").asText());
+        assertEquals("PENDING_ACCEPTANCE", seed.queryForObject("SELECT status FROM work_order WHERE id=?", String.class, id));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM work_order_assignment WHERE work_order_id=?", Integer.class, id));
+    }
+
+    private void assertDownload(Auth auth, String fileId, byte[] expectedBytes) throws Exception {
+        var result = mockMvc.perform(get("/api/v1/files/" + fileId).with(xsrf(auth)))
+                .andExpect(status().isOk())
+                .andExpect(mvc -> assertTrue(mvc.getResponse().getHeader("Content-Disposition").contains("evidence.jpg")))
+                .andExpect(mvc -> assertEquals("image/jpeg", mvc.getResponse().getContentType()))
+                .andReturn();
+        assertTrue(java.util.Arrays.equals(expectedBytes, result.getResponse().getContentAsByteArray()));
+    }
+
+    private void assertDeniedDownload(Auth auth, String fileId) throws Exception {
+        clearInvocations(minioClient);
+        mockMvc.perform(get("/api/v1/files/" + fileId).with(xsrf(auth)))
+                .andExpect(status().isNotFound())
+                .andExpect(result -> assertEquals("NOT_FOUND", json(result).get("code").asText()));
+        verify(minioClient, never()).getObject(any());
+    }
+
+    private JsonNode createOwnerOrder(Auth owner, String key, String description) throws Exception {
+        return json(mockMvc.perform(post("/api/v1/owner/work-orders").with(xsrf(owner)).header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON).content(request(UNIT, "维修", description)))
+                .andExpect(status().isCreated()).andReturn());
+    }
+
+    @Test
+    void combinedListFiltersResolveAcrossPublicModuleQueries() throws Exception {
+        Auth manager = loginManager();
+        mockMvc.perform(post("/api/v1/work-orders").with(xsrf(manager)).header("Idempotency-Key", "filter-create")
+                        .contentType(MediaType.APPLICATION_JSON).content(request(UNIT, "filter", "筛选测试")))
+                .andExpect(status().isCreated());
+        assertListTotal(manager, "WO", 1);
+        assertListTotal(manager, "1-101", 1);
+        assertListTotal(manager, "张三", 1);
+        assertListTotal(manager, "13800000001", 1);
+        assertListTotal(manager, "no-such-filter", 0);
+        assertListTotal(manager, "1-101", 1, "buildingId", BUILDING.toString());
+        assertListTotal(manager, "1-101", 1, "unitId", UNIT.toString());
+    }
+
+    @Test
+    void idempotencyKeyValidationUsesContractErrorCode() throws Exception {
+        Auth manager = loginManager();
+        JsonNode blank = json(mockMvc.perform(post("/api/v1/work-orders").with(xsrf(manager)).header("Idempotency-Key", "")
+                        .contentType(MediaType.APPLICATION_JSON).content(request(UNIT, "x", "空 key")))
+                .andExpect(status().isBadRequest()).andReturn());
+        assertEquals("VALIDATION_FAILED", blank.get("code").asText());
+        JsonNode tooLong = json(mockMvc.perform(post("/api/v1/work-orders").with(xsrf(manager)).header("Idempotency-Key", "x".repeat(65))
+                        .contentType(MediaType.APPLICATION_JSON).content(request(UNIT, "x", "超长 key")))
+                .andExpect(status().isBadRequest()).andReturn());
+        assertEquals("VALIDATION_FAILED", tooLong.get("code").asText());
+    }
+
+    private void assertListTotal(Auth manager, String keyword, int total, String... extra) throws Exception {
+        var builder = get("/api/v1/work-orders").param("keyword", keyword).with(xsrf(manager));
+        for (int i = 0; i < extra.length; i += 2) builder.param(extra[i], extra[i + 1]);
+        JsonNode page = json(mockMvc.perform(builder).andExpect(status().isOk()).andReturn());
+        assertEquals(total, page.get("total").asInt(), keyword);
+    }
+
+    @Test
+    void attachmentValidatesTypeHeaderSizeAndCount() throws Exception {
+        Auth owner = loginOwner();
+        JsonNode order = json(mockMvc.perform(post("/api/v1/owner/work-orders").with(xsrf(owner)).header("Idempotency-Key", "owner-create-4")
+                        .contentType(MediaType.APPLICATION_JSON).content(request(UNIT, "维修", "窗户损坏")))
+                .andExpect(status().isCreated()).andReturn());
+        String path = "/api/v1/owner/work-orders/" + order.get("id").asText() + "/attachments";
+        MockMultipartFile badHeader = new MockMultipartFile("file", "photo.jpg", "image/jpeg", "not-jpeg".getBytes(StandardCharsets.UTF_8));
+        mockMvc.perform(multipart(path).file(new MockMultipartFile("files", "photo.jpg", "image/jpeg", badHeader.getBytes())).with(xsrf(owner))).andExpect(status().isBadRequest());
+        MockMultipartFile text = new MockMultipartFile("file", "note.txt", "text/plain", "text".getBytes(StandardCharsets.UTF_8));
+        mockMvc.perform(multipart(path).file(new MockMultipartFile("files", "note.txt", "text/plain", text.getBytes())).with(xsrf(owner))).andExpect(status().isBadRequest());
+        MockMultipartFile valid = new MockMultipartFile("file", "photo.jpg", "image/jpeg", new byte[]{(byte) 0xff, (byte) 0xd8, 0x01});
+        mockMvc.perform(multipart(path).file(new MockMultipartFile("files", "photo.jpg", "image/jpeg", valid.getBytes())).with(xsrf(owner))).andExpect(status().isCreated());
+        JsonNode detail = json(mockMvc.perform(get("/api/v1/owner/work-orders/" + order.get("id").asText()).with(xsrf(owner)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(1, detail.get("attachments").size());
+        assertEquals("photo.jpg", detail.get("attachments").get(0).get("fileName").asText());
+    }
+
+    private Auth loginOwner() throws Exception { return login("/api/v1/auth/owner/login", "{\"phone\":\"13800000001\",\"password\":\"" + PASSWORD + "\"}"); }
+    private Auth loginOwner2() throws Exception { return login("/api/v1/auth/owner/login", "{\"phone\":\"13800000002\",\"password\":\"" + PASSWORD + "\"}"); }
+    private Auth loginManager() throws Exception { return login("/api/v1/auth/internal/login", "{\"username\":\"wo-manager\",\"password\":\"" + MANAGER_PASSWORD + "\"}"); }
+    private Auth loginCustomerService() throws Exception { return login("/api/v1/auth/internal/login", "{\"username\":\"wo-customer-service\",\"password\":\"" + MANAGER_PASSWORD + "\"}"); }
+    private Auth loginFinance() throws Exception { return login("/api/v1/auth/internal/login", "{\"username\":\"wo-finance\",\"password\":\"" + MANAGER_PASSWORD + "\"}"); }
+    private Auth loginRepairer() throws Exception { return login("/api/v1/auth/internal/login", "{\"username\":\"wo-repairer\",\"password\":\"" + MANAGER_PASSWORD + "\"}"); }
+
+    private Auth login(String endpoint, String body) throws Exception {
+        MvcResult result = mockMvc.perform(post(endpoint).contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk()).andReturn();
+        Cookie session = result.getResponse().getCookie("SESSION");
+        Cookie token = result.getResponse().getCookie("XSRF-TOKEN");
+        assertNotNull(session); assertNotNull(token);
+        return new Auth(session.getValue(), token.getValue());
+    }
+
+    private static RequestPostProcessor xsrf(Auth auth) {
+        return request -> { request.setCookies(new Cookie("SESSION", auth.sessionId), new Cookie("XSRF-TOKEN", auth.xsrfToken)); request.addHeader("X-XSRF-TOKEN", auth.xsrfToken); return request; };
+    }
+
+    private JsonNode json(MvcResult result) throws Exception { return objectMapperStatic(result); }
+    private JsonNode objectMapperStatic(MvcResult result) throws Exception { return objectMapper.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8)); }
+    private static String request(UUID unit, String category, String description) {
+        return "{\"unitId\":\"" + unit + "\",\"category\":\"" + category + "\",\"description\":\"" + description + "\",\"contactPhone\":\"13800000001\"}";
+    }
+    private record Auth(String sessionId, String xsrfToken) { }
+}

@@ -23,6 +23,12 @@ public interface InternalAccountRepository {
     Optional<InternalAccount> findByUsername(UUID tenantId, String username);
 
     Map<UUID, String> findDisplayNames(UUID tenantId, List<UUID> accountIds);
+    boolean isActiveRepairer(UUID tenantId, UUID communityId, UUID accountId);
+
+    /** 查询全部启用且具有 ROLE-004 的账号（id + displayName），供 Agent 派单候选。 */
+    java.util.List<RepairerCandidateInfo> listActiveRepairers(UUID tenantId, UUID communityId);
+
+    record RepairerCandidateInfo(UUID id, String displayName) {}
 
     /** 分页查询，role/status 为可选筛选；sort 为服务端白名单字段（契约 SortParam）。 */
     List<InternalAccount> list(UUID tenantId, String role, String status, String sort, long offset, int limit);

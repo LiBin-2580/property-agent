@@ -34,6 +34,7 @@ public class WorkItem {
     private UUID assignedToId;
     private String assignedToName;
     private Instant dueAt;
+    private String businessKey;
 
     @Version
     private Long version;
@@ -61,6 +62,8 @@ public class WorkItem {
     public void setAssignedToName(String assignedToName) { this.assignedToName = assignedToName; }
     public Instant getDueAt() { return dueAt; }
     public void setDueAt(Instant dueAt) { this.dueAt = dueAt; }
+    public String getBusinessKey() { return businessKey; }
+    public void setBusinessKey(String businessKey) { this.businessKey = businessKey; }
     public Long getVersion() { return version; }
     public void setVersion(Long version) { this.version = version; }
     public Instant getCreatedAt() { return createdAt; }

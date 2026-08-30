@@ -47,4 +47,6 @@ public interface OwnerAccountRepository {
 
     /** 校验联系人存在并返回姓名（identity 只读引用 owner_contact，与 findBriefs 同模式，假设 7）。 */
     Optional<String> findContactName(UUID tenantId, UUID contactId);
+
+    List<UUID> findIdsByKeyword(UUID tenantId, String keyword);
 }

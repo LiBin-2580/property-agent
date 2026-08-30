@@ -1,0 +1,193 @@
+package com.propertyagent.server.agentbridge;
+
+import com.propertyagent.server.agentbridge.application.ToolWhitelist;
+import io.minio.MinioClient;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * TEST-CON-005：Agent 工具契约与人工专属负向测试。
+ *
+ * 六个允许的 workorder agent 工具与 OpenAPI 契约一致；
+ * 人工专属动作（接单、拒单、完工、验收、确认重开、缴费等）不存在 Agent 工具端点。
+ */
+@Testcontainers(disabledWithoutDocker = true)
+@SpringBootTest
+class AgentToolContractIntegrationTest {
+
+    @Container
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.4")
+            .withDatabaseName("property_app")
+            .withUsername("postgres")
+            .withPassword("test");
+
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", () -> "application_role");
+        registry.add("spring.datasource.password", () -> "app_placeholder_2026");
+        registry.add("spring.flyway.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.flyway.user", POSTGRES::getUsername);
+        registry.add("spring.flyway.password", POSTGRES::getPassword);
+        registry.add("service-auth.active-secret", () -> "test-service-auth-secret");
+        registry.add("app.seed.tenant-id", () -> "11111111-1111-1111-1111-111111111111");
+        registry.add("app.seed.community-id", () -> "22222222-2222-2222-2222-222222222222");
+    }
+
+    @MockitoBean
+    private MinioClient minioClient;
+
+    @Autowired
+    private ToolWhitelist toolWhitelist;
+
+    // ==================== M4 工具（原有 4 个） ====================
+
+    @Test
+    void m4Tools_queryContext_registered() {
+        assertTrue(toolWhitelist.isRegistered("query-context"));
+        ToolWhitelist.ToolSpec spec = toolWhitelist.get("query-context").orElseThrow();
+        assertEquals("L1", spec.riskLevel());
+        assertFalse(spec.writable());
+    }
+
+    @Test
+    void m4Tools_knowledgeSearch_registered() {
+        assertTrue(toolWhitelist.isRegistered("knowledge-search"));
+        ToolWhitelist.ToolSpec spec = toolWhitelist.get("knowledge-search").orElseThrow();
+        assertEquals("L1", spec.riskLevel());
+        assertFalse(spec.writable());
+    }
+
+    @Test
+    void m4Tools_replyMessage_registered() {
+        assertTrue(toolWhitelist.isRegistered("reply-message"));
+        ToolWhitelist.ToolSpec spec = toolWhitelist.get("reply-message").orElseThrow();
+        assertEquals("L1", spec.riskLevel());
+        assertTrue(spec.writable());
+    }
+
+    @Test
+    void m4Tools_createWorkItem_registered() {
+        assertTrue(toolWhitelist.isRegistered("create-work-item"));
+        ToolWhitelist.ToolSpec spec = toolWhitelist.get("create-work-item").orElseThrow();
+        assertEquals("L3", spec.riskLevel());
+        assertTrue(spec.writable());
+    }
+
+    // ==================== M5 工具（新增 4 个） ====================
+
+    @Test
+    void m5Tools_queryWorkOrderContext_registered() {
+        assertTrue(toolWhitelist.isRegistered("query-work-order-context"));
+        ToolWhitelist.ToolSpec spec = toolWhitelist.get("query-work-order-context").orElseThrow();
+        assertEquals("L1", spec.riskLevel());
+        assertFalse(spec.writable());
+    }
+
+    @Test
+    void m5Tools_classifyWorkOrder_registered() {
+        assertTrue(toolWhitelist.isRegistered("classify-work-order"));
+        ToolWhitelist.ToolSpec spec = toolWhitelist.get("classify-work-order").orElseThrow();
+        assertEquals("L1", spec.riskLevel());
+        assertTrue(spec.writable());
+    }
+
+    @Test
+    void m5Tools_autoAssignWorkOrder_registered() {
+        assertTrue(toolWhitelist.isRegistered("auto-assign-work-order"));
+        ToolWhitelist.ToolSpec spec = toolWhitelist.get("auto-assign-work-order").orElseThrow();
+        assertEquals("L1", spec.riskLevel());
+        assertTrue(spec.writable());
+    }
+
+    @Test
+    void m5Tools_requestApproval_registered() {
+        assertTrue(toolWhitelist.isRegistered("request-approval"));
+        ToolWhitelist.ToolSpec spec = toolWhitelist.get("request-approval").orElseThrow();
+        assertEquals("L2", spec.riskLevel());
+        assertTrue(spec.writable());
+    }
+
+    // ==================== 工具总数验证 ====================
+
+    @Test
+    void totalRegisteredTools_is8() {
+        Set<String> allTools = toolWhitelist.getAllToolNames();
+        assertEquals(8, allTools.size(), "应注册 8 个工具（4 M4 + 4 M5）");
+    }
+
+    // ==================== 人工专属动作不存在 Agent 工具端点 ====================
+
+    @Test
+    void humanOnly_acceptWorkOrder_noAgentTool() {
+        assertFalse(toolWhitelist.isRegistered("accept-work-order"),
+                "接单（accept-work-order）应为人工专属，无 Agent 工具端点");
+    }
+
+    @Test
+    void humanOnly_rejectAssignment_noAgentTool() {
+        assertFalse(toolWhitelist.isRegistered("reject-assignment"),
+                "拒单（reject-assignment）应为人工专属，无 Agent 工具端点");
+    }
+
+    @Test
+    void humanOnly_completeWorkOrder_noAgentTool() {
+        assertFalse(toolWhitelist.isRegistered("complete-work-order"),
+                "完工（complete-work-order）应为人工专属，无 Agent 工具端点");
+    }
+
+    @Test
+    void humanOnly_inspectWorkOrder_noAgentTool() {
+        assertFalse(toolWhitelist.isRegistered("inspect-work-order"),
+                "验收（inspect-work-order）应为人工专属，无 Agent 工具端点");
+    }
+
+    @Test
+    void humanOnly_confirmReopen_noAgentTool() {
+        assertFalse(toolWhitelist.isRegistered("confirm-reopen"),
+                "确认重开（confirm-reopen）应为人工专属，无 Agent 工具端点");
+    }
+
+    @Test
+    void humanOnly_registerPayment_noAgentTool() {
+        assertFalse(toolWhitelist.isRegistered("register-payment"),
+                "缴费（register-payment）应为人工专属，无 Agent 工具端点");
+    }
+
+    @Test
+    void humanOnly_generateBills_noAgentTool() {
+        assertFalse(toolWhitelist.isRegistered("generate-bills"),
+                "生成账单（generate-bills）应为人工专属，无 Agent 工具端点");
+    }
+
+    @Test
+    void humanOnly_cancelWorkOrder_noAgentTool() {
+        assertFalse(toolWhitelist.isRegistered("cancel-work-order"),
+                "取消工单（cancel-work-order）应为人工专属，无 Agent 工具端点");
+    }
+
+    @Test
+    void humanOnly_rejectWorkOrder_noAgentTool() {
+        assertFalse(toolWhitelist.isRegistered("reject-work-order"),
+                "驳回工单（reject-work-order）应为人工专属，无 Agent 工具端点");
+    }
+
+    @Test
+    void humanOnly_ownerFeedback_noAgentTool() {
+        assertFalse(toolWhitelist.isRegistered("submit-feedback"),
+                "业主反馈（submit-feedback）应为人工专属，无 Agent 工具端点");
+    }
+}

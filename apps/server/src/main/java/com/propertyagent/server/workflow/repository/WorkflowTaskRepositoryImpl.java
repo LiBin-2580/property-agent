@@ -71,13 +71,7 @@ public class WorkflowTaskRepositoryImpl implements WorkflowTaskRepository {
 
     @Override
     public int markFailed(UUID taskId, String error, Instant now) {
-        return taskMapper.update(null, new LambdaUpdateWrapper<WorkflowTask>()
-                .eq(WorkflowTask::getId, taskId)
-                .eq(WorkflowTask::getStatus, WorkflowTask.STATUS_RUNNING)
-                .set(WorkflowTask::getStatus, WorkflowTask.STATUS_FAILED)
-                .set(WorkflowTask::getLastError, truncate(error))
-                .set(WorkflowTask::getCompletedAt, now)
-                .set(WorkflowTask::getUpdatedAt, now));
+        return taskMapper.markRetryOrFailed(taskId, truncate(error), now);
     }
 
     @Override

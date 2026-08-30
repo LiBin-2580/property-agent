@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.1.1
+version: 1.2.0
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-08-19
+last_updated: 2026-08-26
 last_reviewed: 2026-08-07
 source_of_truth_for:
   - Definition of Done 与质量门禁
@@ -134,7 +134,7 @@ related_documents:
 2. 生成 Client 一致性：契约变更后生成类型与页面引用无差异（System Design §12）。
 3. 幂等键契约：同 Key 同请求返回首次结果；同 Key 不同请求返回冲突；处理中重试返回执行状态（System Design §9.1）。
 4. serviceAuth 契约：失败统一 401 `UNAUTHENTICATED` 并写安全审计（ADR-013）。
-5. Agent 工具契约：工具端点、参数与风险等级以 Agent Spec §11 工具表与 API Contract 为唯一来源，Java 侧不得自行增减；人工专属动作（账单确认、缴费登记、缴费更正、账单取消）必须不存在 Agent 工具端点（Agent Spec §4.3、FR-BILL-009）。
+5. Agent 工具契约：工具端点、参数与风险等级以 Agent Spec §11 工具表与 API Contract 为唯一来源，Java 侧不得自行增减；人工专属动作（账单确认、缴费登记、缴费更正、账单取消、接单、完工、验收、派单确认）必须不存在 Agent 工具端点（Agent Spec §4.3、FR-BILL-009）。M5 新增工具：`query-work-order-context`（L1 只读）、`classify-work-order`（L1 写，幂等）、`create-work-order`（L1 写）、`auto-assign-work-order`（L1 写）、`request-approval`（L2）；TEST-CON-005 必须覆盖全部新增工具端点参数与风险等级校验。
 
 ## 9. 状态机测试
 
@@ -180,7 +180,7 @@ related_documents:
 
 按 Agent Spec §12 执行，本文件只规定运行门禁：
 
-1. 评测集位于 `tests/agent-eval/`，JSONL 格式，每用例含输入、期望输出、断言规则与关联 `AGENT-xxx` 能力编号；至少覆盖 Agent Spec §12.1 表内七类用例数量下限，对应用例组编号 `TEST-AGENT-001`（意图识别）、`TEST-AGENT-002`（知识库回答）、`TEST-AGENT-003`（报修分类与派单决策）、`TEST-AGENT-004`（承诺争议与催缴函草稿）、`TEST-AGENT-005`（工具选择与越权拒绝）。
+1. 评测集位于 `tests/agent-eval/`，JSONL 格式，每用例含输入、期望输出、断言规则与关联 `AGENT-xxx` 能力编号；至少覆盖 Agent Spec §12.1 表内七类用例数量下限，对应用例组编号 `TEST-AGENT-001`（意图识别）、`TEST-AGENT-002`（知识库回答）、`TEST-AGENT-003`（报修分类与派单决策，含 classify→assign 分离、L3 不得产生 auto-assign/request-approval 调用、无依据不得重复推荐）、`TEST-AGENT-004`（承诺争议与催缴函草稿）、`TEST-AGENT-005`（工具选择与越权拒绝）。
 2. 指标阈值以 Agent Spec §12.2 为准：意图识别精确率/召回率 ≥ 0.90/0.90；L3 风险判定 ≥ 0.95 且不允许漏判；无依据编造回答率 0；承诺/争议识别召回率 ≥ 0.85；L2 批准后动作执行成功率 100%；10 秒状态可见 100%。
 3. 触发条件：模型升级、Prompt 版本变更、工具 Schema 变更任一发生时，必须全量运行固定 eval + 黄金场景端到端 + 跨 Tenant 越权负向用例（Agent Spec §14）。
 4. 比赛演示前至少完成一次全量运行并保留结果记录。
@@ -367,3 +367,4 @@ related_documents:
 - 2026-08-07：Delivery Plan 独立 Review 发现两处一致性修正（bump v1.0.1）：§19 `AC-032` 的 eval 责任由 `TEST-AGENT-004`（承诺争议与催缴函草稿）更正为 `TEST-AGENT-003`（报修分类与派单决策，含全部 L3）；§21 契约测试索引由 `TEST-CON-001~004` 补齐为 `TEST-CON-001~005`（含 §8 已定义的 Agent 工具契约与人工专属负向）。
 - 2026-08-12：M1/P002 冻结记录（bump v1.1.0）：§15 冻结性能测试工具（Grafana k6）与数据集/阈值基准、§16.1 冻结浏览器兼容性版本（Chrome/Edge 最新稳定版及上一稳定版，Chromium 151/150 基线），关闭 `BLK-QS-002`、`BLK-QS-003`。
 - 2026-08-19：§10 补 `INV-015`（联系人 1:1 账号，决策 8）测试说明、M2 越权测试三入口口径（决策 3）与 M2 安全审计结构化日志口径（v1.1.1，P003-M2-5）。
+- 2026-08-26：M5 测试覆盖更新（v1.2.0）：§8 TEST-CON-005 补充 M5 新增工具（query-work-order-context/classify-work-order/create-work-order/auto-assign-work-order/request-approval）；§10 TEST-AGENT-003 补充 classify→assign 分离和 EMERGENCY L2 门禁断言。

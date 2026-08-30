@@ -1,13 +1,13 @@
 ---
 title: 物业 Agent V1 AI Agent 规格
 status: Active
-version: 1.1.0
+version: 1.2.0
 owner: 李彬
 reviewers:
   - 曾旭辉
   - opencode（受李彬委托代曾旭辉执行独立 Review）
   - ZCode（受李彬委托执行 v1.1.0 Review）
-last_updated: 2026-08-22
+last_updated: 2026-08-26
 last_reviewed: 2026-08-22
 source_of_truth_for:
   - Agent 目标、业务职责与禁止事项
@@ -240,11 +240,13 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 
 ### 7.5 派单决策规则
 
+**分类与派单必须拆开**：先调用 `classify-work-order` 落分类、风险、推荐人、理由和置信度（只写时间线，不产生派单副作用），再按分类结果决定派单动作。
+
 | 条件 | 动作 |
 |---|---|
-| 信息完整 + 未命中 L3 + 唯一可用且技能匹配维修人员 + 未暂停 | `auto-assign-work-order`（L1，AC-009） |
-| 紧急（非 L3）/ 候选冲突 / 无人可派 / 低置信度 | `request-approval`（L2，WORK_ORDER_ASSIGNMENT，AC-010） |
-| L3 高风险 | `create-work-item`（L3，AC-032） |
+| 信息完整 + 未命中 L3 + 唯一可用且技能匹配维修人员 + 未暂停 + 置信度 >= 0.85 | `classify-work-order` → `auto-assign-work-order`（L1，AC-009） |
+| 紧急（非 L3）/ 候选冲突 / 无人可派 / 低置信度（< 0.85） | `classify-work-order` → `request-approval`（L2，WORK_ORDER_ASSIGNMENT，AC-010） |
+| L3 高风险 | `classify-work-order` → `create-work-item`（L3，AC-032）；**禁止** auto-assign 或 request-approval |
 
 - 维修人员拒绝接单后工单返回 PENDING_ASSIGNMENT：Agent 可基于拒绝原因重新推荐（推荐结果仍按上表走门禁），不得在无依据时重复推荐同一人员。
 - 超时提醒（30 分钟接单、预计完成时间、24 小时验收）由 Java Worker 确定性生成（FR-WO-011、AC-033），Agent 不在工具中重复创建提醒；Agent 在 Run 上下文中可读取超时状态用于建议。
@@ -332,8 +334,10 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 
 ### 9.1 顶层路由
 
-- M4 顶层 Orchestrator 只接线客服 Subgraph：`CUSTOMER_SERVICE` 正常进入客服图；`ROUTE_TO_REPAIR`/`ROUTE_TO_COLLECTION` 统一创建人工任务，不连接未交付的未来 Subgraph。
-- `WORK_ORDER`、`COLLECTION` 只有在对应里程碑完成并通过独立编码就绪评审后才能接入；M5/M7 的路由规则必须另行更新本节和对应 Task Spec。
+- M4 顶层 Orchestrator 接线客服 Subgraph：`CUSTOMER_SERVICE` 正常进入客服图。
+- **M5 更新**：`WORK_ORDER` 路由接入维修 Subgraph（不再创建人工任务）。客服 Agent 的 `ROUTE_TO_REPAIR` 分支：信息不完整继续追问；明显 L3 转人工（create-work-item）；信息完整的普通报修调用 `create-work-order`。工单创建后发布 `WorkOrderCreatedEvent`，由 agentbridge 登记 WORK_ORDER Agent Run，Orchestrator 路由到维修 Subgraph。
+- 维修 Subgraph 顺序：`query-work-order-context` → 模型分类推荐 → `classify-work-order` → 按决策分支调用 `auto-assign-work-order`（AUTO_ASSIGN）/ `request-approval`（REQUEST_APPROVAL）/ `create-work-item`（HUMAN_TASK）。分类与派单必须拆开：先 classify 落分类和推荐，再按结果决定派单动作。
+- `COLLECTION` 待 M7 接入。
 - 三个 Subgraph 通过版本化 Graph State、已授权业务对象与显式事件协作，不通过不可审计的隐藏内存状态通信（FR-AGT-008）。
 - 一次 Run 内跨 Subgraph 共享：correlation_id、业务事件标识、已授权对象引用；不共享未脱敏上下文。
 
@@ -368,10 +372,12 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 | 工具端点 | 能力 | 风险 | 人工确认 | 使用 Agent | 幂等 | 备注 |
 |---|---|---|---|---|---|---|
 | query-context | 只读上下文（对话/房屋/客服账单摘要/工单/争议） | L1 只读 | 无 | 客服、维修、财务追缴 | - | 已脱敏最小上下文 |
+| query-work-order-context | 工单维修上下文（工单、房屋、有效 ROLE-004 候选、历史拒单、版本） | L1 只读 | 无 | 维修 | - | 不含账单（AC-004） |
 | knowledge-search | 已发布知识库检索 | L1 只读 | 无 | 客服 | - | 仅 PUBLISHED（BR-008） |
 | reply-message | 自动回答/追问 | L1 写 | 无 | 客服 | 是 | 接管/暂停时拒绝 |
 | create-work-order | 创建普通报修 | L1 写 | 无 | 客服 | 是 | L3 分类不得使用 |
-| auto-assign-work-order | 普通自动派单 | L1 写 | 无 | 维修 | 是 | FR-WO-005 全条件 |
+| classify-work-order | 分类工单（分类、风险、推荐人、理由、置信度） | L1 写 | 无 | 维修 | 是 | 只落分类不派单，分类与派单必须拆开 |
+| auto-assign-work-order | 普通自动派单 | L1 写 | 无 | 维修 | 是 | FR-WO-005 全条件，classify 后才调用 |
 | pause-collection-dispute | 争议暂停催缴 | L1 写 | 无 | 财务追缴 | 是 | 只暂停不恢复 |
 | send-reminder | 已批准模板温和提醒（兜底入口） | L1 写 | 无 | 财务追缴 | 是 | 默认执行者为 Worker；同一幂等服务防重（双入口语义已确认 2026-08-07） |
 | record-payment-promise | 记录缴费承诺 | L1 写 | 无 | 财务追缴 | 是 | 不改变账单余额 |
@@ -427,7 +433,7 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 
 - 模型版本：`mimo-v2.5` 固定；升级必须执行第 12 节全量 eval + 黄金场景回归，并更新本文档模型版本记录。
 - Prompt 版本：每个 Subgraph 与顶层 Orchestrator 各一个模板版本（如 `cs-v1`、`wo-v1`、`col-v1`、`orch-v1`）；每次 Run 审计记录实际使用的 Prompt 版本。
-- 工具 Schema 版本：以 API Contract 版本为准（当前 `06-api-contract.yaml` v1.0.0 语义版本）；工具参数变更必须先改契约。
+- 工具 Schema 版本：以 API Contract 版本为准（当前 `06-api-contract.yaml` v1.0.5 语义版本）；工具参数变更必须先改契约。
 - 升级回归要求：模型升级、Prompt 修改、工具 Schema 修改三者任一发生时，执行（a）全量固定 eval；（b）黄金场景端到端；（c）跨 Tenant 越权负向用例。
 
 ## 15. 安全与审计
@@ -497,3 +503,4 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 - 2026-08-07：项目负责人确认 `BLK-AGT-002`（服务间认证 HMAC 方案，形成 ADR-013）、`BLK-AGT-003`（催缴函草稿承载方案）、`BLK-AGT-004`（效果指标与成本时延基线）、`BLK-AGT-005`（send-reminder 双入口语义）；同步冻结到 API Contract v0.2.0；本文档升级为 Review v0.2.0，等待独立 Review 后转 Active。
 - 2026-08-07：opencode 受李彬委托代曾旭辉完成独立 Review，逐项校准 PRD、Domain Model、System Design、ADR-002/003/013 及 API Contract，未发现新增 Blocking；关闭 `BLK-AGT-001`，本文档转为 Active v1.0.0。
 - 2026-08-22：P006-M4-4b Blocking 收口（ADR-014）：§6.4 处理流程细化（M4 报修/缴费转人工、M5/M7 接入 Subgraph 前置条件）；新增多意图原子处理规则（任一意图不安全则整条消息转人工）；§6.5 输出 Schema 增强（actionPlan 枚举）；§5.4 失败与降级补充 processingState 映射；与 API Contract v1.0.3 交叉校准通过；升级 v1.1.0 并转为 Active。
+- 2026-08-26：M5 工具与路由更新（v1.2.0）：§11 工具表新增 query-work-order-context（L1 只读）和 classify-work-order（L1 写幂等）；§7.5 分类与派单分离（先 classify 再 assign，EMERGENCY 必须 L2，L3 禁止 auto-assign/request-approval）；§9.1 WORK_ORDER 路由接入维修 Subgraph（完整顺序：query-work-order-context→模型→classify→三分支）；API Contract 版本引用更新为 v1.0.5。

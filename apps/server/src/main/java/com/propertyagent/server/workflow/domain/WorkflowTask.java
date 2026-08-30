@@ -32,6 +32,8 @@ public class WorkflowTask {
 
     /** 状态：失败（最小集无退避重试）。 */
     public static final String STATUS_FAILED = "FAILED";
+    public static final String STATUS_RETRY_WAIT = "RETRY_WAIT";
+    public static final String STATUS_CANCELLED = "CANCELLED";
 
     @TableId(type = IdType.INPUT)
     private UUID id;
@@ -67,6 +69,12 @@ public class WorkflowTask {
     private UUID updatedBy;
 
     private Instant updatedAt;
+
+    /** M5-1：延迟可用时间（V18 扩展，可用前不被领取）。 */
+    private Instant availableAt;
+
+    /** M5-1：最大重试次数（V18 扩展，默认 10）。 */
+    private Integer maxAttempts;
 
     private Instant completedAt;
 
@@ -196,6 +204,22 @@ public class WorkflowTask {
 
     public void setUpdatedAt(Instant updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public Instant getAvailableAt() {
+        return availableAt;
+    }
+
+    public void setAvailableAt(Instant availableAt) {
+        this.availableAt = availableAt;
+    }
+
+    public Integer getMaxAttempts() {
+        return maxAttempts;
+    }
+
+    public void setMaxAttempts(Integer maxAttempts) {
+        this.maxAttempts = maxAttempts;
     }
 
     public Instant getCompletedAt() {

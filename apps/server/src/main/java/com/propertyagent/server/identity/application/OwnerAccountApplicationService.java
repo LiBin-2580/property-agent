@@ -331,6 +331,12 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
         return accountRepository.findBriefs(tenantId, new LinkedHashSet<>(ownerAccountIds));
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<UUID> findAccountIdsByKeyword(UUID tenantId, String keyword) {
+        return accountRepository.findIdsByKeyword(tenantId, keyword);
+    }
+
     // ---------- owner_account 写（P003-M2-3 假设 2：importjob confirmImport 创建账号） ----------
 
     @Override

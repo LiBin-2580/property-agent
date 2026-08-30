@@ -64,6 +64,29 @@ public class InternalAccountRepositoryImpl implements InternalAccountRepository 
     }
 
     @Override
+    public boolean isActiveRepairer(UUID tenantId, UUID communityId, UUID accountId) {
+        return !accountMapper.selectList(new LambdaQueryWrapper<InternalAccount>()
+                .eq(InternalAccount::getTenantId, tenantId).eq(InternalAccount::getCommunityId, communityId)
+                .eq(InternalAccount::getId, accountId).eq(InternalAccount::getStatus, InternalAccount.STATUS_ACTIVE)
+                .apply("id IN (SELECT account_id FROM role_assignment WHERE tenant_id = {0} AND role = 'ROLE-004' AND effective_to IS NULL)", tenantId)
+                .last("LIMIT 1")).isEmpty();
+    }
+
+    @Override
+    public List<RepairerCandidateInfo> listActiveRepairers(UUID tenantId, UUID communityId) {
+        return accountMapper.selectList(new LambdaQueryWrapper<InternalAccount>()
+                .select(InternalAccount::getId, InternalAccount::getDisplayName, InternalAccount::getUsername)
+                .eq(InternalAccount::getTenantId, tenantId)
+                .eq(InternalAccount::getCommunityId, communityId)
+                .eq(InternalAccount::getStatus, InternalAccount.STATUS_ACTIVE)
+                .apply("id IN (SELECT account_id FROM role_assignment WHERE tenant_id = {0} AND role = 'ROLE-004' AND effective_to IS NULL)", tenantId))
+                .stream()
+                .map(a -> new RepairerCandidateInfo(a.getId(),
+                        a.getDisplayName() != null ? a.getDisplayName() : a.getUsername()))
+                .toList();
+    }
+
+    @Override
     public List<InternalAccount> list(UUID tenantId, String role, String status,
                                       String sort, long offset, int limit) {
         QueryWrapper<InternalAccount> wrapper = new QueryWrapper<InternalAccount>()

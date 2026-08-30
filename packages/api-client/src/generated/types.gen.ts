@@ -477,7 +477,6 @@ export type WorkOrderCreateRequest = {
     category?: string;
     description: string;
     contactPhone: string;
-    attachmentIds?: Array<string>;
 };
 
 export type WorkOrderResponse = {
@@ -540,6 +539,28 @@ export type WorkOrderDetailResponse = {
     cancelRequestReason?: string | null;
     rejectReason?: string | null;
     ownerFeedback?: string | null;
+    /**
+     * 业主申请重开待确认
+     */
+    reopenRequested?: boolean;
+    /**
+     * 未获得业主确认标识（FR-WO-010）
+     */
+    closedWithoutOwnerConfirmation?: boolean;
+    attachments?: Array<FileReference>;
+    /**
+     * 历史指派记录（只追加）
+     */
+    assignmentHistory?: Array<{
+        id: string;
+        repairerId: string;
+        repairerName: string;
+        status: 'ASSIGNED' | 'ACCEPTED' | 'REJECTED';
+        assignedAt: string;
+        acceptedAt?: string | null;
+        rejectedAt?: string | null;
+        rejectReason?: string | null;
+    }>;
     timeline: Array<TimelineEvent>;
     createdAt: string;
     version?: string;
@@ -562,6 +583,10 @@ export type AssignmentRequest = {
      */
     expectedCompletionAt?: string;
     reason: string;
+    /**
+     * 退回后关联原审批请求
+     */
+    previousRequestId?: string | null;
 };
 
 export type AssignmentDeferredResponse = {
@@ -597,21 +622,26 @@ export type ExpectedCompletionRequest = {
 
 export type TimeoutSettingsResponse = {
     /**
-     * 待接单默认阈值（默认 30 分钟）
+     * 生效的接单超时阈值（分钟）
      */
-    acceptanceTimeoutMinutes: number;
+    effectiveAcceptanceTimeoutMinutes: number;
     /**
-     * 待验收默认阈值（默认 24 小时）
+     * 生效的验收超时阈值（小时）
      */
-    inspectionTimeoutHours: number;
+    effectiveInspectionTimeoutHours: number;
     /**
-     * 单工单覆盖（workOrderId → 阈值）
+     * DEFAULT=使用租户默认值，OVERRIDE=单工单覆盖
      */
-    overrides?: {
-        [key: string]: unknown;
-    };
+    source: 'DEFAULT' | 'OVERRIDE';
+    /**
+     * 覆盖记录版本号（version=0 表示使用默认值无覆盖记录）
+     */
+    version: string;
 };
 
+/**
+ * 单工单超时阈值覆盖；version=0 表示从默认值首次创建覆盖记录
+ */
 export type TimeoutSettingsRequest = {
     acceptanceTimeoutMinutes: number;
     inspectionTimeoutHours: number;
@@ -635,6 +665,8 @@ export type RepairWorkOrderResponse = {
      */
     contactPhone?: string;
     expectedCompletionAt?: string | null;
+    attachments?: Array<FileReference>;
+    timeline?: Array<TimelineEvent>;
     createdAt: string;
     version?: string;
 };
@@ -671,7 +703,6 @@ export type OwnerWorkOrderCreateRequest = {
     category?: string;
     description: string;
     contactPhone: string;
-    attachmentIds?: Array<string>;
 };
 
 export type OwnerWorkOrderResponse = {
@@ -689,6 +720,7 @@ export type OwnerWorkOrderResponse = {
     canCancel?: boolean;
     createdAt: string;
     completedAt?: string | null;
+    version?: string;
 };
 
 export type OwnerWorkOrderDetailResponse = {
@@ -702,8 +734,18 @@ export type OwnerWorkOrderDetailResponse = {
     repairerNote?: string | null;
     completionSummary?: string | null;
     cancelRequested?: boolean;
+    /**
+     * 业主申请重开待确认
+     */
+    reopenRequested?: boolean;
+    /**
+     * 未获得业主确认标识（FR-WO-010）
+     */
+    closedWithoutOwnerConfirmation?: boolean;
+    attachments?: Array<FileReference>;
     timeline: Array<TimelineEvent>;
     createdAt: string;
+    version?: string;
 };
 
 export type OwnerWorkOrderPage = PageInfo & {
@@ -1188,6 +1230,10 @@ export type ApprovalRequestPage = PageInfo & {
 
 export type ApprovalDecisionRequest = {
     comment: string;
+    /**
+     * WORK_ORDER_ASSIGNMENT 批准时经理选择的维修人员
+     */
+    repairerId?: string | null;
 };
 
 export type AgentControlScope = 'AGENT' | 'OWNER' | 'CONVERSATION' | 'COLLECTION';
@@ -1231,7 +1277,7 @@ export type FailedTaskPage = PageInfo & {
     items: Array<FailedTaskResponse>;
 };
 
-export type WorkItemType = 'CONVERSATION' | 'WORK_ORDER_INSPECTION' | 'COLLECTION' | 'APPROVAL' | 'FAILED_TASK' | 'L3_CASE' | 'AGENT_RECOVERY';
+export type WorkItemType = 'CONVERSATION' | 'WORK_ORDER_INSPECTION' | 'COLLECTION' | 'APPROVAL' | 'FAILED_TASK' | 'L3_CASE' | 'AGENT_RECOVERY' | 'WORK_ORDER_TIMEOUT';
 
 export type WorkItemStatus = 'PENDING' | 'IN_PROGRESS' | 'DONE' | 'CANCELLED';
 
@@ -1443,6 +1489,56 @@ export type AgentAutoAssignRequest = {
      * 分类、风险与推荐理由（FR-WO-003）
      */
     reason: string;
+    /**
+     * 工单版本（服务器仍重新读取并校验当前版本）
+     */
+    targetVersion: string;
+};
+
+export type AgentClassifyWorkOrderRequest = {
+    workOrderId: string;
+    category: string;
+    riskLevel: WorkOrderRisk;
+    /**
+     * L3_RISK 时必填
+     */
+    l3Reason?: string;
+    recommendedRepairerId?: string | null;
+    recommendationReason?: string;
+    confidence: number;
+    /**
+     * 工单版本（服务器仍重新读取并校验当前版本）
+     */
+    targetVersion: string;
+};
+
+export type WorkOrderContextResponse = {
+    workOrder: {
+        id: string;
+        no?: string;
+        unitId?: string;
+        unitName?: string;
+        unitAddress?: string;
+        category?: string;
+        description?: string;
+        contactPhone?: string;
+        status: WorkOrderStatus;
+        riskLevel: WorkOrderRisk;
+        assignedRepairerId?: string | null;
+        expectedCompletionAt?: string | null;
+        version: string;
+    };
+    /**
+     * 有效维修人员候选（ACTIVE + ROLE-004）
+     */
+    validCandidates: Array<{
+        id: string;
+        name: string;
+    }>;
+    /**
+     * 历史拒单人员 ID 列表
+     */
+    rejectedRepairerIds?: Array<string>;
 };
 
 export type AgentPauseDisputeRequest = {
@@ -1481,6 +1577,14 @@ export type AgentRequestApprovalRequest = {
     targetId: string;
     reason: string;
     expectedSideEffects?: string;
+    /**
+     * 退回后关联原请求
+     */
+    previousRequestId?: string | null;
+    /**
+     * 目标对象版本（服务器仍重新读取并校验当前版本）
+     */
+    targetVersion: string;
     /**
      * 动作载荷（审批通过后重新校验当前状态与版本再执行）。COLLECTION_LETTER_SEND 时必含
      * collectionTaskId 与 reminderId（引用该任务 DAY_30 的 DRAFT_LETTER 催缴函草稿，FR-COL-009）；
@@ -3055,6 +3159,12 @@ export type ListWorkOrdersResponse = ListWorkOrdersResponses[keyof ListWorkOrder
 
 export type CreateWorkOrderData = {
     body: WorkOrderCreateRequest;
+    headers: {
+        /**
+         * 幂等键（≤64 字符）；同键同载荷返回首次结果，同键不同载荷 409
+         */
+        'Idempotency-Key': string;
+    };
     path?: never;
     query?: never;
     url: '/work-orders';
@@ -3144,6 +3254,10 @@ export type AssignWorkOrderData = {
          * 幂等键（≤64 字符）；同键同载荷返回首次结果，同键不同载荷 409
          */
         'Idempotency-Key': string;
+        /**
+         * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
+         */
+        'If-Match': string;
     };
     path: {
         workOrderId: string;
@@ -3206,6 +3320,49 @@ export type InspectWorkOrderResponses = {
 };
 
 export type InspectWorkOrderResponse = InspectWorkOrderResponses[keyof InspectWorkOrderResponses];
+
+export type ConfirmWorkOrderReopenData = {
+    body: {
+        /**
+         * true=确认重开，false=驳回重开申请
+         */
+        approved: boolean;
+        comment?: string;
+    };
+    headers: {
+        /**
+         * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
+         */
+        'If-Match': string;
+    };
+    path: {
+        workOrderId: string;
+    };
+    query?: never;
+    url: '/work-orders/{workOrderId}/confirm-reopen';
+};
+
+export type ConfirmWorkOrderReopenErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+};
+
+export type ConfirmWorkOrderReopenError = ConfirmWorkOrderReopenErrors[keyof ConfirmWorkOrderReopenErrors];
+
+export type ConfirmWorkOrderReopenResponses = {
+    /**
+     * 工单已重开或重开申请已驳回
+     */
+    200: WorkOrderResponse;
+};
+
+export type ConfirmWorkOrderReopenResponse = ConfirmWorkOrderReopenResponses[keyof ConfirmWorkOrderReopenResponses];
 
 export type CancelWorkOrderData = {
     body: CancelWorkOrderRequest;
@@ -3279,6 +3436,12 @@ export type RejectWorkOrderResponse = RejectWorkOrderResponses[keyof RejectWorkO
 
 export type SetExpectedCompletionData = {
     body: ExpectedCompletionRequest;
+    headers: {
+        /**
+         * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
+         */
+        'If-Match': string;
+    };
     path: {
         workOrderId: string;
     };
@@ -3315,6 +3478,12 @@ export type GetWorkOrderTimeoutSettingsResponse = GetWorkOrderTimeoutSettingsRes
 
 export type UpdateWorkOrderTimeoutSettingsData = {
     body: TimeoutSettingsRequest;
+    headers: {
+        /**
+         * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
+         */
+        'If-Match': string;
+    };
     path: {
         workOrderId: string;
     };
@@ -3501,6 +3670,42 @@ export type CompleteWorkOrderResponses = {
 
 export type CompleteWorkOrderResponse = CompleteWorkOrderResponses[keyof CompleteWorkOrderResponses];
 
+export type UploadRepairWorkOrderAttachmentsData = {
+    body: {
+        /**
+         * 1-9 张图片
+         */
+        files: Array<Blob | File>;
+    };
+    path: {
+        workOrderId: string;
+    };
+    query?: never;
+    url: '/repair/work-orders/{workOrderId}/attachments';
+};
+
+export type UploadRepairWorkOrderAttachmentsErrors = {
+    /**
+     * 文件类型或数量/大小超限 code=INVALID_FILE
+     */
+    400: ProblemDetails;
+    /**
+     * 非分配给本人的工单 code=FORBIDDEN
+     */
+    403: unknown;
+};
+
+export type UploadRepairWorkOrderAttachmentsError = UploadRepairWorkOrderAttachmentsErrors[keyof UploadRepairWorkOrderAttachmentsErrors];
+
+export type UploadRepairWorkOrderAttachmentsResponses = {
+    /**
+     * 上传成功
+     */
+    201: Array<FileReference>;
+};
+
+export type UploadRepairWorkOrderAttachmentsResponse = UploadRepairWorkOrderAttachmentsResponses[keyof UploadRepairWorkOrderAttachmentsResponses];
+
 export type ListOwnerWorkOrdersData = {
     body?: never;
     path?: never;
@@ -3528,6 +3733,12 @@ export type ListOwnerWorkOrdersResponse = ListOwnerWorkOrdersResponses[keyof Lis
 
 export type CreateOwnerWorkOrderData = {
     body: OwnerWorkOrderCreateRequest;
+    headers: {
+        /**
+         * 幂等键（≤64 字符）；同键同载荷返回首次结果，同键不同载荷 409
+         */
+        'Idempotency-Key': string;
+    };
     path?: never;
     query?: never;
     url: '/owner/work-orders';
@@ -3553,9 +3764,9 @@ export type GetOwnerWorkOrderData = {
 
 export type GetOwnerWorkOrderErrors = {
     /**
-     * 非本人房屋工单 code=FORBIDDEN
+     * 不存在或无权访问的工单统一返回 code=NOT_FOUND
      */
-    403: ProblemDetails;
+    404: ProblemDetails;
 };
 
 export type GetOwnerWorkOrderError = GetOwnerWorkOrderErrors[keyof GetOwnerWorkOrderErrors];
@@ -3571,6 +3782,12 @@ export type GetOwnerWorkOrderResponse = GetOwnerWorkOrderResponses[keyof GetOwne
 
 export type RequestCancelWorkOrderData = {
     body: OwnerCancelRequest;
+    headers: {
+        /**
+         * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
+         */
+        'If-Match': string;
+    };
     path: {
         workOrderId: string;
     };
@@ -3589,6 +3806,12 @@ export type RequestCancelWorkOrderResponse = RequestCancelWorkOrderResponses[key
 
 export type SubmitOwnerFeedbackData = {
     body: OwnerFeedbackRequest;
+    headers: {
+        /**
+         * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
+         */
+        'If-Match': string;
+    };
     path: {
         workOrderId: string;
     };
@@ -4891,6 +5114,86 @@ export type AgentReplyMessageResponses = {
 };
 
 export type AgentReplyMessageResponse = AgentReplyMessageResponses[keyof AgentReplyMessageResponses];
+
+export type AgentQueryWorkOrderContextData = {
+    body: {
+        workOrderId: string;
+    };
+    headers: {
+        /**
+         * Agent Run 唯一标识，用于审计与幂等关联
+         */
+        'X-Agent-Run-Id': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/internal/agent-tools/query-work-order-context';
+};
+
+export type AgentQueryWorkOrderContextErrors = {
+    /**
+     * 暂停/接管状态拒绝 code=FORBIDDEN
+     */
+    403: ProblemDetails;
+    /**
+     * 工单不存在 code=NOT_FOUND
+     */
+    404: ProblemDetails;
+};
+
+export type AgentQueryWorkOrderContextError = AgentQueryWorkOrderContextErrors[keyof AgentQueryWorkOrderContextErrors];
+
+export type AgentQueryWorkOrderContextResponses = {
+    /**
+     * 工单上下文
+     */
+    200: WorkOrderContextResponse;
+};
+
+export type AgentQueryWorkOrderContextResponse = AgentQueryWorkOrderContextResponses[keyof AgentQueryWorkOrderContextResponses];
+
+export type AgentClassifyWorkOrderData = {
+    body: AgentClassifyWorkOrderRequest;
+    headers: {
+        /**
+         * Agent Run 唯一标识，用于审计与幂等关联
+         */
+        'X-Agent-Run-Id': string;
+        /**
+         * 幂等键（≤64 字符）；同键同载荷返回首次结果，同键不同载荷 409
+         */
+        'Idempotency-Key': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/internal/agent-tools/classify-work-order';
+};
+
+export type AgentClassifyWorkOrderErrors = {
+    /**
+     * 暂停/接管状态拒绝 code=FORBIDDEN
+     */
+    403: ProblemDetails;
+    /**
+     * 工单不存在 code=NOT_FOUND
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+};
+
+export type AgentClassifyWorkOrderError = AgentClassifyWorkOrderErrors[keyof AgentClassifyWorkOrderErrors];
+
+export type AgentClassifyWorkOrderResponses = {
+    /**
+     * 分类已记录
+     */
+    200: ToolResult;
+};
+
+export type AgentClassifyWorkOrderResponse = AgentClassifyWorkOrderResponses[keyof AgentClassifyWorkOrderResponses];
 
 export type AgentCreateWorkOrderData = {
     body: AgentWorkOrderCreateRequest;

@@ -29,14 +29,17 @@ def route_by_agent_type(state: dict[str, object]) -> str:
 
     if agent_type == "CUSTOMER_SERVICE":
         return "customer_service"
+    elif agent_type == "WORK_ORDER":
+        # M5 维修 Agent Subgraph（AGENT-002）
+        return "work_order"
     elif agent_type == "ORCHESTRATOR":
         # 只有显式指定 CUSTOMER_SERVICE 时才进入
         if target_agent_type == "CUSTOMER_SERVICE":
             return "customer_service"
         else:
             return "create_recovery_work_item"
-    elif agent_type in ("WORK_ORDER", "COLLECTION"):
-        # M4 阶段不执行真实业务图，统一创建人工任务
+    elif agent_type == "COLLECTION":
+        # M7 财务追缴 Agent，暂未实现
         return "create_recovery_work_item"
     else:
         # 未知 agentType，创建人工任务

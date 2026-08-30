@@ -32,7 +32,7 @@ public class ServiceAuthSigner {
 
     private final String activeSecret;
 
-    public ServiceAuthSigner(@Value("${service-auth.active-secret}") String activeSecret) {
+    public ServiceAuthSigner(@Value("${service-auth.active-secret:dev-placeholder-key}") String activeSecret) {
         this.activeSecret = activeSecret;
     }
 

@@ -53,6 +53,50 @@ class AgentCreateWorkItemRequest(BaseModel):
     attachmentIds: list[str] = Field(default_factory=list, description="附件 ID 列表")
 
 
+# ── M5 维修 Agent 工具输入模型 ──
+
+
+class WorkOrderContextQueryRequest(BaseModel):
+    """query-work-order-context 请求（L1 只读）。"""
+
+    workOrderId: str = Field(description="工单 ID（UUID）")
+
+
+class AgentClassifyWorkOrderRequest(BaseModel):
+    """classify-work-order 请求（L1 写，需幂等键）。"""
+
+    workOrderId: str = Field(description="工单 ID（UUID）")
+    category: str = Field(min_length=1, max_length=64, description="分类类别")
+    riskLevel: str = Field(description="风险等级：NORMAL | EMERGENCY | L3_RISK")
+    l3Reason: str | None = Field(default=None, max_length=500, description="L3 高风险原因")
+    recommendedRepairerId: str | None = Field(default=None, description="推荐维修人员 ID（UUID）")
+    recommendationReason: str | None = Field(default=None, max_length=500, description="推荐理由")
+    confidence: float = Field(ge=0.0, le=1.0, description="置信度 0~1")
+    targetVersion: str = Field(description="工单版本号（乐观锁）")
+
+
+class AgentAutoAssignRequest(BaseModel):
+    """auto-assign-work-order 请求（L1 写，需幂等键）。"""
+
+    workOrderId: str = Field(description="工单 ID（UUID）")
+    repairerId: str = Field(description="维修人员 ID（UUID）")
+    reason: str = Field(min_length=1, max_length=500, description="派单理由")
+    targetVersion: str = Field(description="工单版本号（乐观锁）")
+
+
+class AgentRequestApprovalRequest(BaseModel):
+    """request-approval 请求（L2 写，需幂等键）。"""
+
+    actionType: str = Field(description="审批类型：WORK_ORDER_ASSIGNMENT")
+    targetType: str = Field(description="目标类型")
+    targetId: str = Field(description="目标 ID（UUID）")
+    reason: str = Field(min_length=1, max_length=1000, description="申请理由")
+    expectedSideEffects: str | None = Field(default=None, max_length=1000, description="预期副作用")
+    previousRequestId: str | None = Field(default=None, description="退回关联的原请求 ID")
+    targetVersion: str = Field(description="目标版本号（乐观锁）")
+    payload: dict[str, object] | None = Field(default=None, description="动作载荷")
+
+
 # ==================== 工具输出模型 ====================
 
 

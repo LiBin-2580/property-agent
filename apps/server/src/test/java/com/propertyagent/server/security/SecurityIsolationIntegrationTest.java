@@ -119,6 +119,9 @@ class SecurityIsolationIntegrationTest {
         registry.add("spring.flyway.url", POSTGRES::getJdbcUrl);
         registry.add("spring.flyway.user", POSTGRES::getUsername);
         registry.add("spring.flyway.password", POSTGRES::getPassword);
+        registry.add("service-auth.active-secret", () -> "test-service-auth-secret");
+        registry.add("app.seed.tenant-id", () -> SEED_TENANT_ID);
+        registry.add("app.seed.community-id", () -> SEED_COMMUNITY_ID);
         // 关闭 @Scheduled：本测试只做 HTTP 越权断言，不驱动 Worker
         registry.add("spring.task.scheduling.enabled", () -> "false");
     }
@@ -740,10 +743,10 @@ class SecurityIsolationIntegrationTest {
                 UUID.fromString(AGENT_RUN_B_ID));
 
         // 以 serviceAuth 签名调用 4 个工具端点，传入 Tenant B 的 agent_run_id
-        // query-context：应返回 404（对象不存在，不泄露 Tenant B 的存在性）
+        // query-context：查询 Tenant A 的对话，应返回 404（RLS 过滤，Tenant B 上下文看不到 Tenant A 数据）
         assertToolNotFound("POST", "/internal/agent-tools/query-context",
-                "{\"conversationId\":\"" + CONV_B_ID + "\"}", AGENT_RUN_B_ID,
-                "query-context(Tenant B)");
+                "{\"conversationId\":\"" + CONV_A_ID + "\"}", AGENT_RUN_B_ID,
+                "query-context(Tenant A via Tenant B run)");
 
         // knowledge-search：返回 200（RLS 过滤后空集，不泄露 Tenant A 知识库条目）
         MockHttpServletResponse ksResponse = performToolRequest("POST",
@@ -804,5 +807,150 @@ class SecurityIsolationIntegrationTest {
 
     /** 已认证上下文：SESSION cookie + CSRF token。 */
     private record Auth(String sessionId, String xsrfToken) {
+    }
+
+    // ==================== M5 安全隔离矩阵 ====================
+
+    private static final String WORK_ORDER_A_ID = "22222222-3333-4444-5555-666666666666";
+    private static final String WORK_ORDER_B_ID = "22222222-3333-4444-5555-777777777777";
+    private static final String AGENT_RUN_A_WO = "22222222-4444-5555-6666-777777777777";
+    private static final String AGENT_RUN_B_WO = "22222222-4444-5555-6666-888888888888";
+
+    private void seedM5WorkOrders() {
+        // Tenant A work order（UNIT_A_ID 已在 seedFixture 中创建）
+        seedJdbc.update(
+                "INSERT INTO work_order (id, tenant_id, community_id, unit_id, no, category, description,"
+                        + " contact_phone, status, risk_level, version, created_at, updated_at)"
+                        + " VALUES (?, ?, ?, ?, 'WO-M5-A-001', '维修', 'A 租户工单', '13800000001',"
+                        + " 'PENDING_ASSIGNMENT', 'NORMAL', 0, NOW(), NOW())"
+                        + " ON CONFLICT (id) DO NOTHING",
+                UUID.fromString(WORK_ORDER_A_ID), UUID.fromString(SEED_TENANT_ID),
+                UUID.fromString(SEED_COMMUNITY_ID), UUID.fromString(UNIT_A_ID));
+        // Tenant B property_unit（确保 FK 存在）
+        seedJdbc.update(
+                "INSERT INTO property_unit (id, tenant_id, community_id, building_id, name, area, version)"
+                        + " VALUES (?, ?, ?, ?, 'B-101', 80.00, 0)"
+                        + " ON CONFLICT (id) DO NOTHING",
+                UUID.fromString(UNIT_B_ID), UUID.fromString(TENANT_B_ID),
+                UUID.fromString(COMMUNITY_B_ID), UUID.fromString(BUILDING_B_ID));
+        // Tenant B work order
+        seedJdbc.update(
+                "INSERT INTO work_order (id, tenant_id, community_id, unit_id, no, category, description,"
+                        + " contact_phone, status, risk_level, version, created_at, updated_at)"
+                        + " VALUES (?, ?, ?, ?, 'WO-M5-B-001', '维修', 'B 租户工单', '13800000020',"
+                        + " 'PENDING_ASSIGNMENT', 'NORMAL', 0, NOW(), NOW())"
+                        + " ON CONFLICT (id) DO NOTHING",
+                UUID.fromString(WORK_ORDER_B_ID), UUID.fromString(TENANT_B_ID),
+                UUID.fromString(COMMUNITY_B_ID), UUID.fromString(UNIT_B_ID));
+        // Tenant A WORK_ORDER agent run
+        seedJdbc.update(
+                "INSERT INTO agent_run (id, tenant_id, community_id, agent_run_id, agent_type,"
+                        + " status, payload_version, payload, registration_key)"
+                        + " VALUES (?, ?, ?, ?, 'WORK_ORDER', 'QUEUED', 'v1', '{}'::jsonb, ?)"
+                        + " ON CONFLICT (agent_run_id) DO NOTHING",
+                UUID.fromString(AGENT_RUN_A_WO), UUID.fromString(SEED_TENANT_ID),
+                UUID.fromString(SEED_COMMUNITY_ID), UUID.fromString(AGENT_RUN_A_WO),
+                "m5-sec-a:" + AGENT_RUN_A_WO);
+        // Tenant B WORK_ORDER agent run
+        seedJdbc.update(
+                "INSERT INTO agent_run (id, tenant_id, community_id, agent_run_id, agent_type,"
+                        + " status, payload_version, payload, registration_key)"
+                        + " VALUES (?, ?, ?, ?, 'WORK_ORDER', 'QUEUED', 'v1', '{}'::jsonb, ?)"
+                        + " ON CONFLICT (agent_run_id) DO NOTHING",
+                UUID.fromString(AGENT_RUN_B_WO), UUID.fromString(TENANT_B_ID),
+                UUID.fromString(COMMUNITY_B_ID), UUID.fromString(AGENT_RUN_B_WO),
+                "m5-sec-b:" + AGENT_RUN_B_WO);
+    }
+
+    @Test
+    void m5_queryWorkOrderContext_crossTenant_returns404(CapturedOutput output) throws Exception {
+        seedM5WorkOrders();
+        // Tenant A agent run 查询 Tenant B 工单 → 404
+        String body = "{\"workOrderId\":\"" + WORK_ORDER_B_ID + "\"}";
+        MockHttpServletResponse response = performToolRequest("POST",
+                "/internal/agent-tools/query-work-order-context", body, AGENT_RUN_A_WO);
+        assertEquals(404, response.getStatus(),
+                "Tenant A Agent 查询 Tenant B 工单必须 404 NOT_FOUND");
+        // Tenant B agent run 查询 Tenant A 工单 → 404
+        String bodyA = "{\"workOrderId\":\"" + WORK_ORDER_A_ID + "\"}";
+        MockHttpServletResponse responseB = performToolRequest("POST",
+                "/internal/agent-tools/query-work-order-context", bodyA, AGENT_RUN_B_WO);
+        assertEquals(404, responseB.getStatus(),
+                "Tenant B Agent 查询 Tenant A 工单必须 404 NOT_FOUND");
+        // 存在性不泄露：不存在的工单 vs 跨租户工单响应一致
+        JsonNode crossTenant = readJson(response);
+        String missingBody = "{\"workOrderId\":\"" + UUID.randomUUID() + "\"}";
+        MockHttpServletResponse missing = performToolRequest("POST",
+                "/internal/agent-tools/query-work-order-context", missingBody, AGENT_RUN_A_WO);
+        JsonNode missingJson = readJson(missing);
+        assertEqualsFields(crossTenant, missingJson, "跨租户与不存在必须逐字段一致");
+    }
+
+    @Test
+    void m5_classifyWorkOrder_crossTenant_returns404() throws Exception {
+        seedM5WorkOrders();
+        String body = "{\"workOrderId\":\"" + WORK_ORDER_B_ID + "\",\"category\":\"维修\","
+                + "\"riskLevel\":\"NORMAL\",\"confidence\":0.9,\"targetVersion\":0}";
+        MockHttpServletResponse response = performToolRequest("POST",
+                "/internal/agent-tools/classify-work-order", body, AGENT_RUN_A_WO);
+        assertTrue(response.getStatus() >= 400,
+                "Tenant A Agent 分类 Tenant B 工单必须被拒绝: " + response.getStatus());
+        // 验证不是200成功
+        assertTrue(response.getStatus() != 200,
+                "跨租户分类不得成功");
+    }
+
+    @Test
+    void m5_autoAssign_crossTenant_returns404() throws Exception {
+        seedM5WorkOrders();
+        String body = "{\"workOrderId\":\"" + WORK_ORDER_B_ID + "\",\"repairerId\":\""
+                + UUID.randomUUID() + "\",\"reason\":\"跨租户\",\"targetVersion\":0}";
+        MockHttpServletResponse response = performToolRequest("POST",
+                "/internal/agent-tools/auto-assign-work-order", body, AGENT_RUN_A_WO);
+        assertTrue(response.getStatus() >= 400,
+                "跨租户自动派单必须被拒绝: " + response.getStatus());
+    }
+
+    @Test
+    void m5_requestApproval_crossTenant_returns404() throws Exception {
+        seedM5WorkOrders();
+        String body = "{\"actionType\":\"WORK_ORDER_ASSIGNMENT\",\"targetType\":\"workOrder\","
+                + "\"targetId\":\"" + WORK_ORDER_B_ID + "\",\"reason\":\"跨租户审批\","
+                + "\"targetVersion\":\"0\"}";
+        MockHttpServletResponse response = performToolRequest("POST",
+                "/internal/agent-tools/request-approval", body, AGENT_RUN_A_WO);
+        assertTrue(response.getStatus() >= 400,
+                "Tenant A Agent 为 Tenant B 工单创建审批必须被拒绝: " + response.getStatus());
+    }
+
+    @Test
+    void m5_workOrderDetail_rls_enforced() throws Exception {
+        seedM5WorkOrders();
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        // Tenant A 管理员查看 Tenant A 工单 → 200
+        MockHttpServletResponse ok = mockMvc.perform(
+                get("/api/v1/work-orders/" + WORK_ORDER_A_ID).with(withXsrf(admin)))
+                .andReturn().getResponse();
+        assertEquals(200, ok.getStatus(), "本租户工单详情必须 200");
+        // Tenant A 管理员查看 Tenant B 工单 → 404（RLS 过滤）
+        assertNotFound(
+                mockMvc.perform(get("/api/v1/work-orders/" + WORK_ORDER_B_ID).with(withXsrf(admin)))
+                        .andReturn().getResponse(),
+                "跨租户工单详情必须 404");
+    }
+
+    @Test
+    void m5_workOrderList_rls_filtered() throws Exception {
+        seedM5WorkOrders();
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        // 列表不应包含 Tenant B 工单
+        MockHttpServletResponse listResponse = mockMvc.perform(
+                get("/api/v1/work-orders").with(withXsrf(admin)).param("limit", "100"))
+                .andReturn().getResponse();
+        assertEquals(200, listResponse.getStatus());
+        JsonNode page = readJson(listResponse);
+        String listBody = page.toString();
+        assertTrue(!listBody.contains(WORK_ORDER_B_ID),
+                "工单列表不得包含 Tenant B 工单");
     }
 }

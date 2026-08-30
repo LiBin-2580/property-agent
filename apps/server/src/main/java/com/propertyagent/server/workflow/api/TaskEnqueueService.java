@@ -1,6 +1,7 @@
 package com.propertyagent.server.workflow.api;
 
 import java.util.UUID;
+import java.time.Instant;
 
 /**
  * 异步任务执行骨架（System Design §10，ADR-010，P003 决策 2 最小集）。
@@ -27,4 +28,5 @@ public interface TaskEnqueueService {
      * @param businessKey 业务唯一键（如批次 ID；同键重复登记由调用方保证幂等）
      */
     UUID enqueue(String type, String payloadJson, String businessKey);
+    UUID enqueueAt(String type, String payloadJson, String businessKey, Instant availableAt);
 }

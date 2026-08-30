@@ -12,7 +12,7 @@ const router = useRouter()
     </main>
     <nav class="owner-tabbar">
       <span @click="router.push('/owner')">首页</span>
-      <span>报修</span>
+      <span @click="router.push('/owner/work-orders')">报修</span>
       <span @click="router.push('/owner/bills')">账单</span>
       <span>我的</span>
     </nav>

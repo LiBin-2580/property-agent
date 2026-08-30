@@ -1,6 +1,7 @@
 package com.propertyagent.server.operations.api;
 
 import java.util.UUID;
+import java.util.Optional;
 
 /**
  * 工单服务接口（@NamedInterface，供 agentCreateWorkItem 工具调用）。
@@ -23,4 +24,12 @@ public interface WorkItemService {
      */
     UUID createWorkItem(UUID tenantId, UUID communityId, String type,
                         UUID objectId, String summary, UUID assignedToId);
+
+    UUID createWorkItem(UUID tenantId, UUID communityId, String type,
+                        UUID objectId, String summary, UUID assignedToId, String businessKey);
+
+    UUID createWorkItemIfAbsent(UUID tenantId, UUID communityId, String type,
+                                UUID objectId, String summary, UUID assignedToId, String businessKey);
+
+    Optional<UUID> findByBusinessKey(UUID tenantId, String businessKey);
 }

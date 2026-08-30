@@ -25,7 +25,7 @@ public interface AgentIdempotencyMapper {
      * 按租户 + 幂等键查询记录。
      */
     @Select("SELECT tenant_id, key, request_hash, status, response, created_at, expires_at " +
-            "FROM idempotency_record WHERE tenant_id = #{tenantId} AND key = #{key}")
+            "FROM idempotency_record WHERE tenant_id = #{tenantId}::uuid AND key = #{key}")
     Optional<Map<String, Object>> findByKey(@Param("tenantId") String tenantId,
                                             @Param("key") String key);
 
@@ -35,7 +35,7 @@ public interface AgentIdempotencyMapper {
      * @return 插入成功返回 1，唯一约束冲突返回 0
      */
     @Insert("INSERT INTO idempotency_record (tenant_id, key, request_hash, status, created_at, expires_at) " +
-            "VALUES (#{tenantId}, #{key}, #{requestHash}, 'RUNNING', NOW(), NOW() + INTERVAL '24 hours') " +
+            "VALUES (#{tenantId}::uuid, #{key}, #{requestHash}, 'RUNNING', NOW(), NOW() + INTERVAL '24 hours') " +
             "ON CONFLICT (tenant_id, key) DO NOTHING")
     int tryInsertRunning(@Param("tenantId") String tenantId,
                          @Param("key") String key,
@@ -45,7 +45,7 @@ public interface AgentIdempotencyMapper {
      * 标记完成：写入响应快照并置 COMPLETED。
      */
     @Update("UPDATE idempotency_record SET status = 'COMPLETED', response = #{response}::jsonb " +
-            "WHERE tenant_id = #{tenantId} AND key = #{key} AND status = 'RUNNING'")
+            "WHERE tenant_id = #{tenantId}::uuid AND key = #{key} AND status = 'RUNNING'")
     int complete(@Param("tenantId") String tenantId,
                  @Param("key") String key,
                  @Param("response") String response);
