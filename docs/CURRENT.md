@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环已完成并通过验收；M4 Agent 运行时底座与客服 Agent 已完成；M5 报修与审批（P007）核心工单、审批、超时与维修 Agent 链路已实现并通过自动验证（Java 287/287、前端 65/65、Python 67/67），PR #32 已提交并等待正式 Review；M6 账单与缴费已完成（PR #30 合入 main）。M7 智能追缴（P008）M7-0~M7-7 已完成：collection 模块 29 个 Java 文件、每日扫描 + 1/7/15/30 节点、缴费承诺状态机、服务争议 + 房屋级暂停、ROLE-003 审批执行器、财务追缴 Agent 子图（Python 10 节点）、全套测试（Java 318/318 全绿，含 CollectionIntegrationTest 24 + CollectionSecurityIntegrationTest 7 + Python eval 32 用例）。M7-8 验收文档待补。稳定产品与工程文档保持 Active，追踪矩阵相关行保持 Ready。
+M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环已完成并通过验收；M4 Agent 运行时底座与客服 Agent 已完成；M5 报修与审批（P007）核心工单、审批、超时与维修 Agent 链路已实现并通过自动验证（Java 287/287、前端 65/65、Python 67/67），PR #32 已提交并等待正式 Review；M6 账单与缴费已完成（PR #30 合入 main）。M7 智能追缴（P008）**基础骨架已建立但核心闭环未验收**：collection 模块 29 个 Java 文件骨架、V21/V22 迁移（缺安全约束和真实种子）、每日扫描（有阻塞缺陷无法可靠运行）、缴费承诺/争议/审批（均为查询占位，缺真实状态机）、Agent 子图（调用不存在方法，Mock 测试掩盖了真实运行错误）。318 个 Java 测试全绿仅证明旧功能无回归，不证明 M7 核心闭环成立。独立 Review 结论：**Not Ready**。详见 Review 7 大类 Critical 问题。M7-2~M7-7 视为未验收，需逐项修复后重新 Review。稳定产品与工程文档保持 Active，追踪矩阵相关行保持 Ready。
 
 ## 当前负责人
 
@@ -109,10 +109,10 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 
 ## 下一步
 
-1. **M5 PR #32 等待正式 Review**：核心工单/审批/超时/维修 Agent 链路自动验证通过；Review 中确认并接线客服 Agent `create-work-order`，随后执行真实浏览器人工验收。
-2. M6（P005）已完成，等待项目负责人复审。
-3. API Contract v1.0.6 已升级（M5-1 最终 follow-up），含新增端点和字段补全。
-4. 下一步：M7（智能追缴）或 M8（Agent 治理/看板）。
+1. **M7 Review 结论 Not Ready**：7 大类 Critical 问题需逐项修复（Migration 约束/RLS/种子、每日扫描防重/重试/DRAFT_LETTER、承诺/争议/审批真实状态机、Agent 工具真实调用、测试弱断言重写）。P008 保持 Review 状态。
+2. **M5 PR #32 等待正式 Review**：核心工单/审批/超时/维修 Agent 链路自动验证通过；Review 中确认并接线客服 Agent `create-work-order`，随后执行真实浏览器人工验收。
+3. M6（P005）已完成，等待项目负责人复审。
+4. API Contract v1.0.6 已升级（M5-1 最终 follow-up），含新增端点和字段补全。
 
 ## 当前阻塞
 

@@ -45,7 +45,7 @@ governing_document: docs/09-delivery-plan.md（M7 里程碑）
 ## 2. 当前工作区状态
 
 - M6 已完成（P005，PR #30 合入 main）：billing 全量实现。
-- M5 已完成（P007，PR #32 合入 main）：workorder + approval 全量实现。
+- M5 已完成（P007，PR #32 已提交等待 Review，尚未合入 main）：workorder + approval 全量实现。
 - Git 分支：`feat/m7-collection-and-disputes`（2026-08-29 从 feat/m5 HEAD 6190ce3 创建）。
 - `apps/server`：collection 模块已有 `package-info.java` 骨架；其余模块（billing/approval/workflow/customerservice/agentbridge/operations）已实现。
 - 契约现状：docs/06-api-contract.yaml v1.0.7；collection 相关 Schema 和端点已定义但 DTO/实现缺失。
