@@ -14,10 +14,13 @@ import com.propertyagent.server.identity.api.InternalAccountQueryService;
 import com.propertyagent.server.property.api.BillingPropertyQueryService;
 import com.propertyagent.server.property.api.BillingPropertyQueryService.OwnerUnitAccess;
 import com.propertyagent.server.property.api.BillingPropertyQueryService.UnitBillingBrief;
+import com.propertyagent.server.billing.api.BillCancelledEvent;
+import com.propertyagent.server.billing.api.BillPaidEvent;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -64,15 +67,18 @@ public class BillingApplicationService {
     private final BillingPropertyQueryService propertyQueryService;
     private final InternalAccountQueryService internalAccountQueryService;
     private final ObjectMapper objectMapper;
+    private final ApplicationEventPublisher eventPublisher;
 
     public BillingApplicationService(BillingRepository repository,
                                      BillingPropertyQueryService propertyQueryService,
                                      InternalAccountQueryService internalAccountQueryService,
-                                     ObjectMapper objectMapper) {
+                                     ObjectMapper objectMapper,
+                                     ApplicationEventPublisher eventPublisher) {
         this.repository = repository;
         this.propertyQueryService = propertyQueryService;
         this.internalAccountQueryService = internalAccountQueryService;
         this.objectMapper = objectMapper;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -351,6 +357,12 @@ public class BillingApplicationService {
         if (Arrays.stream(repository.updateBillAmounts(ctx.tenantId(), billUpdates, now)).anyMatch(count -> count != 1)) {
             throw conflict("STATE_CONFLICT", "账单状态已变化");
         }
+        // 发布账单缴清事件：collection 模块消费以完成催缴任务 + 履行缴费承诺
+        for (BillAmountUpdate update : billUpdates) {
+            if (Bill.STATUS_PAID.equals(update.status())) {
+                eventPublisher.publishEvent(new BillPaidEvent(ctx.tenantId(), ctx.communityId(), update.billId()));
+            }
+        }
         BillingDtos.PaymentResponse response = paymentResponse(payment, summaries);
         repository.completeIdempotency(ctx.tenantId(), key, json(response));
         log.info("payment_registered tenantId={} paymentId={} amount={} method={} operatorId={} paidAt={} allocations={}",
@@ -460,8 +472,8 @@ public class BillingApplicationService {
         if (repository.cancelBill(ctx.tenantId(), billId, version, request.reason().trim(), Instant.now()) != 1) {
             throw conflict("VERSION_CONFLICT", "账单已被其他操作更新");
         }
-        // TODO: M5 approval 合入后接线审批失效（P005 决策 1）。
-        // M7 collection 表建立后在同一 workflow 事务接线催缴终止。
+        // 发布账单取消事件：collection 模块消费以取消催缴任务 + 失效催缴函审批
+        eventPublisher.publishEvent(new BillCancelledEvent(ctx.tenantId(), ctx.communityId(), billId));
         Bill cancelled = bill(ctx, billId, "cancel");
         UnitBillingBrief unit = unitMap(ctx, List.of(cancelled.getUnitId())).get(cancelled.getUnitId());
         BillingDtos.BillResponse response = billResponse(cancelled, unit);
