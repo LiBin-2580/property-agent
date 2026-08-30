@@ -16,6 +16,15 @@ from agents.collection.routing import check_gate, validate_dispute, validate_pro
 from agents.collection.schemas import CollectionOutputSchemaV1, DecisionType
 from agents.collection.state import CollectionState
 from model_gateway.client import ModelGatewayClient
+from model_gateway.schemas import ModelMessage, StructuredRequest
+from tool_client.schemas import (
+    AgentContextQueryRequest,
+    AgentCreateWorkItemRequest,
+    AgentPauseCollectionDisputeRequest,
+    AgentRecordPromiseRequest,
+    AgentRequestApprovalRequest,
+    AgentSuggestRecoveryRequest,
+)
 from tool_client.tools import ToolExecutor
 
 logger = logging.getLogger("collection.nodes")
@@ -55,19 +64,32 @@ async def query_context(
         return {"context_status": "FAILED", "last_error_code": "MISSING_CONVERSATION_ID"}
 
     try:
-        result = await tool_executor.execute(
-            "query-context",
-            {"conversationId": conversation_id},
+        request = AgentContextQueryRequest(conversationId=conversation_id)
+        result = await tool_executor.query_context(
+            request,
+            agent_run_id=state.get("agent_run_id", ""),
         )
-        context_data = json.loads(result) if isinstance(result, str) else result
+
+        if result.outcome.value != "EXECUTED":
+            return {
+                "context_status": "FAILED",
+                "last_error_code": result.error.get("code", "CONTEXT_QUERY_FAILED") if result.error else "CONTEXT_QUERY_FAILED",
+            }
+
+        context_data = result.result or {}
+        owner_raw = context_data.get("owner", {})
+        owner = owner_raw if isinstance(owner_raw, dict) else {}
+        # 仅用查询结果填充，不覆盖已有值（如 orchestrator 传入的 unit_id）
+        owner_id = owner.get("accountId", "") or state.get("owner_account_id", "")
+        unit_id = context_data.get("unitId", "") or state.get("unit_id", "")
         return {
             "context_status": "SUCCESS",
-            "owner_account_id": context_data.get("ownerAccountId", ""),
-            "unit_id": context_data.get("unitId", ""),
-            "unpaid_bills": context_data.get("unpaidBills", []),
-            "active_tasks": context_data.get("activeTasks", []),
-            "disputes": context_data.get("disputes", []),
-            "promises": context_data.get("promises", []),
+            "owner_account_id": owner_id,
+            "unit_id": str(unit_id),
+            "unpaid_bills": context_data.get("bills", []) or state.get("unpaid_bills", []),
+            "active_tasks": context_data.get("workOrders", []) or state.get("active_tasks", []),
+            "disputes": context_data.get("disputes", []) or state.get("disputes", []),
+            "promises": context_data.get("promises", []) or state.get("promises", []),
             "current_node": "query_context",
         }
     except Exception as ex:
@@ -96,19 +118,31 @@ async def model_identify(
     }, ensure_ascii=False)
 
     try:
-        response = await model_gateway.call_structured(
-            system_prompt=system_prompt,
-            user_message=f"当前催缴上下文：\n{context_summary}\n\n请判断最佳催缴动作。",
-            schema=CollectionOutputSchemaV1,
+        request = StructuredRequest(
+            messages=[
+                ModelMessage(role="system", content=system_prompt),
+                ModelMessage(role="user", content=f"当前催缴上下文：\n{context_summary}\n\n请判断最佳催缴动作。"),
+            ],
+            prompt_version=PROMPT_VERSION,
+            schema_version=SCHEMA_VERSION,
         )
+
+        response = await model_gateway.chat_structured(
+            request,
+            agent_run_id=state.get("agent_run_id", ""),
+        )
+
+        parsed = json.loads(response.content)
+        output = CollectionOutputSchemaV1(**parsed)
+
         return {
-            "decision_type": response.decisionType.value,
-            "confidence": response.confidence,
-            "reasoning": response.reasoning,
-            "promised_date": response.promisedDate or "",
-            "promised_amount": response.promisedAmount or "",
-            "dispute_reason": response.disputeReason or "",
-            "recovery_suggestion": response.recoverySuggestion or "",
+            "decision_type": output.decisionType.value,
+            "confidence": output.confidence,
+            "reasoning": output.reasoning,
+            "promised_date": output.promisedDate or "",
+            "promised_amount": output.promisedAmount or "",
+            "dispute_reason": output.disputeReason or "",
+            "recovery_suggestion": output.recoverySuggestion or "",
             "current_node": "model_identify",
             "model_call_count": state.get("model_call_count", 0) + 1,
         }
@@ -161,18 +195,21 @@ async def record_promise(
     logger.info("record_promise promised_date=%s", state.get("promised_date"))
 
     try:
-        result = await tool_executor.execute(
-            "record-payment-promise",
-            {
-                "promisedDate": state.get("promised_date", ""),
-                "amount": state.get("promised_amount", ""),
-                "billId": state.get("unpaid_bills", [{}])[0].get("billId", "") if state.get("unpaid_bills") else "",
-            },
+        request = AgentRecordPromiseRequest(
+            collectionTaskId=state.get("active_tasks", [{}])[0].get("taskId", "") if state.get("active_tasks") else "",
+            billId=state.get("unpaid_bills", [{}])[0].get("billId", "") if state.get("unpaid_bills") else None,
+            promisedDate=state.get("promised_date", ""),
+            amount=state.get("promised_amount", ""),
+            sourceMessageId="",
+        )
+        result = await tool_executor.record_promise(
+            request,
+            agent_run_id=state.get("agent_run_id", ""),
         )
         return {
             "last_tool_name": "record-payment-promise",
-            "last_tool_outcome": "SUCCESS",
-            "tool_result_ref": str(result),
+            "last_tool_outcome": result.outcome.value,
+            "tool_result_ref": str(result.requestId),
             "current_node": "record_promise",
         }
     except Exception as ex:
@@ -189,22 +226,24 @@ async def pause_dispute(
     state: CollectionState,
     tool_executor: ToolExecutor,
 ) -> dict[str, Any]:
-    """创建服务争议并暂停催缴（L2 写）。"""
+    """创建服务争议并暂停催缴（L1 写）。"""
     logger.info("pause_dispute unit_id=%s reason=%s", state.get("unit_id"), state.get("dispute_reason"))
 
     try:
-        result = await tool_executor.execute(
-            "pause-collection-dispute",
-            {
-                "unitId": state.get("unit_id", ""),
-                "reason": state.get("dispute_reason", ""),
-                "relatedWorkOrderId": state.get("work_order_id", ""),
-            },
+        request = AgentPauseCollectionDisputeRequest(
+            unitId=state.get("unit_id", ""),
+            reason=state.get("dispute_reason", ""),
+            relatedWorkOrderId=state.get("work_order_id", ""),
+            sourceMessageId=None,
+        )
+        result = await tool_executor.pause_collection_dispute(
+            request,
+            agent_run_id=state.get("agent_run_id", ""),
         )
         return {
             "last_tool_name": "pause-collection-dispute",
-            "last_tool_outcome": "SUCCESS",
-            "tool_result_ref": str(result),
+            "last_tool_outcome": result.outcome.value,
+            "tool_result_ref": str(result.requestId),
             "current_node": "pause_dispute",
         }
     except Exception as ex:
@@ -225,16 +264,18 @@ async def suggest_recovery(
     logger.info("suggest_recovery suggestion=%s", state.get("recovery_suggestion"))
 
     try:
-        result = await tool_executor.execute(
-            "suggest-collection-recovery",
-            {
-                "suggestion": state.get("recovery_suggestion", ""),
-            },
+        request = AgentSuggestRecoveryRequest(
+            disputeId="",
+            comment=state.get("recovery_suggestion", ""),
+        )
+        result = await tool_executor.suggest_collection_recovery(
+            request,
+            agent_run_id=state.get("agent_run_id", ""),
         )
         return {
             "last_tool_name": "suggest-collection-recovery",
-            "last_tool_outcome": "SUCCESS",
-            "tool_result_ref": str(result),
+            "last_tool_outcome": result.outcome.value,
+            "tool_result_ref": str(result.requestId),
             "current_node": "suggest_recovery",
         }
     except Exception as ex:
@@ -255,17 +296,23 @@ async def request_letter_approval(
     logger.info("request_letter_approval")
 
     try:
-        result = await tool_executor.execute(
-            "request-approval",
-            {
-                "actionType": "COLLECTION_LETTER_SEND",
-                "targetId": state.get("active_tasks", [{}])[0].get("taskId", "") if state.get("active_tasks") else "",
-            },
+        request = AgentRequestApprovalRequest(
+            actionType="COLLECTION_LETTER_SEND",
+            targetType="collectionTask",
+            targetId=state.get("active_tasks", [{}])[0].get("taskId", "") if state.get("active_tasks") else "",
+            reason="催缴函发送审批",
+            expectedSideEffects=None,
+            previousRequestId=None,
+            targetVersion="0",
+        )
+        result = await tool_executor.request_approval(
+            request,
+            agent_run_id=state.get("agent_run_id", ""),
         )
         return {
             "last_tool_name": "request-approval",
-            "last_tool_outcome": "SUCCESS",
-            "tool_result_ref": str(result),
+            "last_tool_outcome": result.outcome.value,
+            "tool_result_ref": str(result.requestId),
             "current_node": "request_letter_approval",
         }
     except Exception as ex:
@@ -286,18 +333,19 @@ async def create_human_work_item(
     logger.info("create_human_work_item gate_reason=%s", state.get("gate_reason", ""))
 
     try:
-        result = await tool_executor.execute(
-            "create-work-item",
-            {
-                "type": "COLLECTION_L3",
-                "summary": f"催缴 L3 人工任务: {state.get('gate_reason', state.get('reasoning', ''))}",
-            },
+        request = AgentCreateWorkItemRequest(
+            type="COLLECTION",
+            summary=f"催缴 L3 人工任务: {state.get('gate_reason', state.get('reasoning', ''))}",
+        )
+        result = await tool_executor.create_work_item(
+            request,
+            agent_run_id=state.get("agent_run_id", ""),
         )
         return {
             "last_tool_name": "create-work-item",
-            "last_tool_outcome": "SUCCESS",
-            "tool_result_ref": str(result),
-            "work_item_id": str(result),
+            "last_tool_outcome": result.outcome.value,
+            "tool_result_ref": str(result.requestId),
+            "work_item_id": str(result.result.get("workItemId", "")) if result.result else "",
             "current_node": "create_human_work_item",
         }
     except Exception as ex:

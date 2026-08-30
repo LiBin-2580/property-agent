@@ -80,6 +80,28 @@ _TOOLS: dict[str, ToolSpec] = {
         requires_idempotency_key=True,
         endpoint="/internal/agent-tools/request-approval",
     ),
+    # M7 财务追缴 Agent 工具（AGENT-003, Agent Spec §11）
+    "record-payment-promise": ToolSpec(
+        name="record-payment-promise",
+        risk_level=ToolRiskLevel.L2,
+        writable=True,
+        requires_idempotency_key=True,
+        endpoint="/internal/agent-tools/record-payment-promise",
+    ),
+    "pause-collection-dispute": ToolSpec(
+        name="pause-collection-dispute",
+        risk_level=ToolRiskLevel.L1_WRITE,
+        writable=True,
+        requires_idempotency_key=True,
+        endpoint="/internal/agent-tools/pause-collection-dispute",
+    ),
+    "suggest-collection-recovery": ToolSpec(
+        name="suggest-collection-recovery",
+        risk_level=ToolRiskLevel.L2,
+        writable=True,
+        requires_idempotency_key=True,
+        endpoint="/internal/agent-tools/suggest-collection-recovery",
+    ),
 }
 
 # 人工专属动作（不进入 Agent 工具集合，Agent Spec §11 末尾）

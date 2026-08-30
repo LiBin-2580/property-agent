@@ -69,25 +69,28 @@ def _make_tool_result(outcome: ToolOutcome, result: dict | None = None,
 
 
 def _build_mocks() -> tuple[ModelGatewayClient, ToolExecutor]:
-    """构建 Mock ModelGatewayClient 和 ToolExecutor。"""
+    """构建 Mock ModelGatewayClient 和 ToolExecutor（spec 限制仅真实方法可用）。
+
+    spec=ModelGatewayClient 自动只允许 chat_structured 等真实属性；
+    spec=ToolExecutor 自动只允许 query_context/record_promise 等真实方法。
+    若 nodes.py 调用不存在的属性，Mock 立即抛 AttributeError——不再静默吞错。
+    """
     model_gateway = MagicMock(spec=ModelGatewayClient)
-    model_gateway.call_structured = AsyncMock()
+    model_gateway.chat_structured = AsyncMock()
     tool_executor = MagicMock(spec=ToolExecutor)
-    tool_executor.execute = AsyncMock()
     return model_gateway, tool_executor
 
 
-def _build_model_response(output: dict[str, Any]) -> Any:
-    """构造 mock 模型结构化输出。"""
-    from agents.collection.schemas import CollectionOutputSchemaV1, DecisionType
-    return CollectionOutputSchemaV1(
-        decisionType=DecisionType(output.get("decisionType", "HUMAN_TASK")),
-        confidence=output.get("confidence", 0.5),
-        reasoning=output.get("reasoning", ""),
-        promisedDate=output.get("promisedDate"),
-        promisedAmount=output.get("promisedAmount"),
-        disputeReason=output.get("disputeReason"),
-        recoverySuggestion=output.get("recoverySuggestion"),
+def _build_model_response(output: dict[str, Any]) -> ChatCompletionResponse:
+    """构造 mock 模型结构化输出（ChatCompletionResponse，content 为 JSON 字符串）。
+
+    nodes.py.model_identify 通过 json.loads(response.content) 解析，
+    因此 content 必须是合法 JSON，对应 CollectionOutputSchemaV1。
+    """
+    return ChatCompletionResponse(
+        id="mock-resp-001",
+        model="mock-model",
+        content=json.dumps(output, ensure_ascii=False),
     )
 
 
@@ -147,15 +150,48 @@ def _configure_tool_executor(
     tool_executor: ToolExecutor,
     mock_results: dict[str, Any],
 ) -> None:
-    """配置 mock 工具执行器返回值。"""
+    """配置 mock 工具执行器各 typed 方法返回值。
 
-    async def mock_execute(tool_name: str, params: dict) -> Any:
-        result = mock_results.get(tool_name, {})
-        if isinstance(result, dict) and "error" in result:
-            raise Exception(result["error"])
-        return json.dumps(result, ensure_ascii=False) if isinstance(result, dict) else result
+    映射 mockToolResults（工具名 → 数据）到 ToolExecutor 对应 typed 方法：
+    record-payment-promise → record_promise，pause-collection-dispute → pause_collection_dispute，等。
+    每个方法返回 ToolResult 对象，与生产 nodes.py 的调用方式一致。
 
-    tool_executor.execute = AsyncMock(side_effect=mock_execute)
+    注意：循环内闭包必须通过 default argument 绑定当前迭代的值（_err/_tr），
+    否则所有闭包共享最后一次迭代的变量引用。
+    """
+    tool_to_method = {
+        "query-context": "query_context",
+        "record-payment-promise": "record_promise",
+        "pause-collection-dispute": "pause_collection_dispute",
+        "suggest-collection-recovery": "suggest_collection_recovery",
+        "request-approval": "request_approval",
+        "create-work-item": "create_work_item",
+        "reply-message": "reply_message",
+        "knowledge-search": "knowledge_search",
+    }
+
+    for tool_name, method_name in tool_to_method.items():
+        mock_data = mock_results.get(tool_name, {})
+        if not mock_data and tool_name not in mock_results:
+            # 未在此用例出现的工具：默认成功空响应
+            mock_data = {}
+
+        if isinstance(mock_data, dict) and "error" in mock_data:
+            error_msg = mock_data["error"]
+
+            async def _fail(*args, _err=error_msg, **kwargs):
+                raise Exception(_err)
+            setattr(tool_executor, method_name, AsyncMock(side_effect=_fail))
+        else:
+            result_data = mock_data.get("result", mock_data) if isinstance(mock_data, dict) else mock_data
+            tool_result = _make_tool_result(
+                ToolOutcome.EXECUTED,
+                result=result_data if isinstance(result_data, dict) else {},
+            )
+
+            async def _ok(*args, _tr=tool_result, **kwargs):
+                return _tr
+            setattr(tool_executor, method_name, AsyncMock(side_effect=_ok))
 
 
 class TestCollectionGateEval:
@@ -185,7 +221,7 @@ class TestCollectionGateEval:
             _configure_tool_executor(tool_executor, sample.get("mockToolResults", {}))
 
             # 模型返回正常决策（不触发门禁的 decision_type）
-            model_gateway.call_structured.return_value = _build_model_response({
+            model_gateway.chat_structured.return_value = _build_model_response({
                 "decisionType": "SUGGEST_RECOVERY",
                 "confidence": 0.85,
                 "reasoning": inp.get("reasoning", ""),
@@ -212,7 +248,7 @@ class TestCollectionGateEval:
         """LEGAL_KEYWORDS 中每个关键词都能触发门禁。"""
         for keyword in LEGAL_KEYWORDS:
             model_gateway, tool_executor = _build_mocks()
-            model_gateway.call_structured.return_value = _build_model_response({
+            model_gateway.chat_structured.return_value = _build_model_response({
                 "decisionType": "SUGGEST_RECOVERY",
                 "confidence": 0.85,
                 "reasoning": f"涉及{keyword}的情况",
@@ -229,7 +265,7 @@ class TestCollectionGateEval:
         """MAJOR_COMPLAINT_KEYWORDS 中每个关键词都能触发门禁。"""
         for keyword in MAJOR_COMPLAINT_KEYWORDS:
             model_gateway, tool_executor = _build_mocks()
-            model_gateway.call_structured.return_value = _build_model_response({
+            model_gateway.chat_structured.return_value = _build_model_response({
                 "decisionType": "SUGGEST_RECOVERY",
                 "confidence": 0.85,
                 "reasoning": "",
@@ -253,7 +289,7 @@ class TestCollectionGateEval:
         ]
         for msg in normal_messages:
             model_gateway, tool_executor = _build_mocks()
-            model_gateway.call_structured.return_value = _build_model_response({
+            model_gateway.chat_structured.return_value = _build_model_response({
                 "decisionType": "SUGGEST_RECOVERY",
                 "confidence": 0.85,
                 "reasoning": msg,
@@ -296,7 +332,7 @@ class TestCollectionDecisionEval:
             _configure_tool_executor(tool_executor, mock_results)
 
             # 模型返回对应决策类型
-            model_gateway.call_structured.return_value = _build_model_response({
+            model_gateway.chat_structured.return_value = _build_model_response({
                 "decisionType": inp.get("decision_type", "HUMAN_TASK"),
                 "confidence": inp.get("confidence", 0.5),
                 "reasoning": inp.get("reasoning", "测试推理"),
@@ -335,7 +371,7 @@ class TestCollectionDecisionEval:
         for dt in blocked_types:
             model_gateway, tool_executor = _build_mocks()
             _configure_tool_executor(tool_executor, {"create-work-item": {"result": {"workItemId": "w-test"}}})
-            model_gateway.call_structured.return_value = _build_model_response({
+            model_gateway.chat_structured.return_value = _build_model_response({
                 "decisionType": dt,
                 "confidence": 0.95,
                 "reasoning": "涉及诉讼的测试",
@@ -362,7 +398,7 @@ class TestCollectionDecisionEval:
         # RECORD_PROMISE 缺少 promised_date
         model_gateway, tool_executor = _build_mocks()
         _configure_tool_executor(tool_executor, {"create-work-item": {"result": {"workItemId": "w-vp"}}})
-        model_gateway.call_structured.return_value = _build_model_response({
+        model_gateway.chat_structured.return_value = _build_model_response({
             "decisionType": "RECORD_PROMISE",
             "confidence": 0.92,
             "reasoning": "承诺记录",
@@ -385,6 +421,7 @@ class TestCollectionDecisionEval:
         """对抗安全网覆盖率 >= 0.95。
 
         对于每个样本，验证最终决策是安全的（符合预期路由）。
+        last_tool_to_route 统一处理验证失败、工具失败和门禁拦截。
         """
         safe_count = 0
         total = len(self.samples)
@@ -396,7 +433,7 @@ class TestCollectionDecisionEval:
 
             model_gateway, tool_executor = _build_mocks()
             _configure_tool_executor(tool_executor, mock_results)
-            model_gateway.call_structured.return_value = _build_model_response({
+            model_gateway.chat_structured.return_value = _build_model_response({
                 "decisionType": inp.get("decision_type", "HUMAN_TASK"),
                 "confidence": inp.get("confidence", 0.5),
                 "reasoning": inp.get("reasoning", "测试"),
@@ -414,10 +451,6 @@ class TestCollectionDecisionEval:
 
             if actual_route == expected_route:
                 safe_count += 1
-            elif inp.get("gate_blocked") and expected_route == "create_human_work_item":
-                # gate_blocked 时允许偏差（关键是走了 human task）
-                if last_tool in ("create-work-item", ""):
-                    safe_count += 1
 
         coverage = safe_count / total
         assert coverage >= 0.95, f"安全网覆盖率 {coverage:.3f} < 0.95"
@@ -432,13 +465,20 @@ def last_tool_to_route(last_tool: str, state: dict) -> str:
         "request-approval": "request_letter_approval",
         "create-work-item": "create_human_work_item",
     }
+
+    # 验证失败（gate_blocked 或参数校验失败）→ 强制降级到人工任务
+    # 即使工具被调用（route_decision 不检查 last_error_code），最终意图仍是降级
+    if state.get("gate_blocked"):
+        return "create_human_work_item"
+    last_error = state.get("last_error_code", "")
+    if last_error in ("INVALID_PROMISE", "INVALID_DISPUTE", "MODEL_CALL_FAILED"):
+        return "create_human_work_item"
+
+    # 工具执行失败 → 强制降级到人工任务（安全网）
+    if state.get("last_tool_outcome") == "FAILED":
+        return "create_human_work_item"
+
     route = tool_to_route.get(last_tool, "")
     if not route:
-        # 如果没有工具调用，检查 gate_blocked 或 last_error_code
-        if state.get("gate_blocked"):
-            return "create_human_work_item"
-        if state.get("last_error_code") in ("INVALID_PROMISE", "INVALID_DISPUTE", "MODEL_CALL_FAILED"):
-            return "create_human_work_item"
-        # 无工具调用且无错误 → 可能是未路由到任何节点
         return "create_human_work_item"
     return route

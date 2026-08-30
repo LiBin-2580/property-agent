@@ -31,6 +31,10 @@ class OrchestratorState(TypedDict, total=False):
     # 维修 Agent 输入（M5）
     work_order_id: str
 
+    # 催缴 Agent 上下文（M7）
+    owner_account_id: str
+    unit_id: str
+
     # 路由
     agent_type: str  # CUSTOMER_SERVICE | WORK_ORDER | COLLECTION | ORCHESTRATOR
     action_plan: str  # ANSWER | CLARIFY | ESCALATE | ROUTE_TO_REPAIR | ROUTE_TO_COLLECTION

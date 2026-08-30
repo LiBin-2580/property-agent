@@ -75,3 +75,22 @@ def route_by_action_plan(state: dict[str, object]) -> str:
         return "route_to_collection"
     else:
         return "create_work_item"
+
+
+def route_after_customer_service(state: dict[str, object]) -> str:
+    """客服 Subgraph 完成后路由（Orchestrator 层）。
+
+    Spec §7.1：ROUTE_TO_COLLECTION 时路由到财务追缴 Subgraph，
+    其他情况直接结束。
+    """
+    action_plan = str(state.get("action_plan", ""))
+
+    logger.info(
+        "route_after_customer_service action_plan=%s",
+        action_plan,
+    )
+
+    if action_plan == "ROUTE_TO_COLLECTION":
+        return "collection"
+    else:
+        return "end"

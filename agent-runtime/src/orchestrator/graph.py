@@ -18,7 +18,7 @@ from agents.customerservice.state import CustomerServiceState
 from agents.repair.graph import build_repair_graph
 from agents.repair.state import RepairState
 from model_gateway.client import ModelGatewayClient
-from orchestrator.routing import route_by_agent_type
+from orchestrator.routing import route_after_customer_service, route_by_agent_type
 from orchestrator.state import OrchestratorState
 from tool_client.tools import ToolExecutor
 
@@ -73,8 +73,15 @@ def build_orchestrator_graph(
         },
     )
 
-    # 固定边：所有子图 → END
-    graph.add_edge("customer_service", END)
+    # 条件边：客服完成后，ROUTE_TO_COLLECTION 路由到催缴 Subgraph
+    graph.add_conditional_edges(
+        "customer_service",
+        route_after_customer_service,
+        {
+            "collection": "collection",
+            "end": END,
+        },
+    )
     graph.add_edge("work_order", END)
     graph.add_edge("collection", END)
     graph.add_edge("create_recovery_work_item", END)
@@ -116,6 +123,7 @@ def _build_customer_service_subgraph(
             "state_version": result.get("state_version", 0),
             "last_error_code": result.get("last_error_code", ""),
             "escalation_reason": result.get("escalation_reason", ""),
+            "action_plan": result.get("action_plan", ""),
         }
 
     return customer_service_node
