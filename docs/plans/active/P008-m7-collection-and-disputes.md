@@ -78,15 +78,38 @@ governing_document: docs/09-delivery-plan.md（M7 里程碑）
 
 | 阶段 | 内容 | 依赖 |
 |------|------|------|
-| M7-0 | ExecPlan + 契约修正 + ADR | 无 |
-| M7-1 | Migration + collection 模块骨架 + billing.api 扩展 | M7-0 |
-| M7-2 | 每日扫描 + 通知 + 前端 PAGE-COL-001 | M7-1 |
-| M7-3 | 缴费承诺 | M7-1 |
-| M7-4 | 服务争议 + 房屋级暂停 | M7-1 |
-| M7-5 | 审批执行器 + 后置接线 | M7-2, M7-3, M7-4 |
-| M7-6 | 财务追缴 Agent Subgraph | M7-5 |
-| M7-7 | 测试 | M7-6 |
-| M7-8 | 验收文档 | M7-7 |
+| M7-0 | ✅ ExecPlan + 契约修正 + ADR | 无 |
+| M7-1 | ✅ Migration + collection 模块骨架 + billing.api 扩展 | M7-0 |
+| M7-2 | ✅ 每日扫描 + 通知 | M7-1 |
+| M7-3 | ✅ 缴费承诺 | M7-1 |
+| M7-4 | ✅ 服务争议 + 房屋级暂停 | M7-1 |
+| M7-5 | ✅ 审批执行器 + 后置接线 | M7-2, M7-3, M7-4 |
+| M7-6 | ✅ 财务追缴 Agent Subgraph | M7-5 |
+| M7-7 | ✅ 测试（Java 318/318 全绿 + Python eval 32 用例） | M7-6 |
+| M7-8 | 🔄 验收文档 + 前端 PAGE-COL-001/PAGE-OWN-003 | M7-7 |
+
+### M7-7 测试证据（2026-08-30）
+
+**Java 测试：318/318 全绿（含31个新增collection测试）**
+
+| 测试类 | 测试数 | 说明 |
+|--------|--------|------|
+| CollectionIntegrationTest | 24 | TEST-COL-001~008, TEST-SM-006~009, TEST-CON-004/005, TEST-REL-001/002 |
+| CollectionSecurityIntegrationTest | 7 | 跨Tenant安全矩阵（task/reminder/promise/dispute 404+逐字段一致性） |
+
+**Python eval：32用例（门禁16 + 决策路由16）**
+
+| 用例集 | 用例数 | 覆盖 |
+|--------|--------|------|
+| collection_gate.jsonl | 16 | 法律/诉讼/威胁/重大投诉关键词拦截 + 正常消息不误拦 |
+| collection_decision.jsonl | 16 | 5种决策类型路由 + 门禁拦截 + 参数校验 + 工具失败降级 |
+
+**Domain修复（M7-7过程中发现）：**
+- CollectionReminder: `@TableField("collection_task_id")` + `billId/unitId` 标记 `exist=false`
+- PaymentPromise: `@TableField("collection_task_id")` + `unitId` 标记 `exist=false`
+- ServiceDispute: `@TableField("decision_decided_by")` + `@TableField("decision_decided_at")`
+
+**Commit:** 12ed66a (test), cdcf409 (docs)
 
 ## 5. 决策记录
 
