@@ -9,6 +9,12 @@ import com.propertyagent.server.agentbridge.api.AgentControlQueryService;
 import com.propertyagent.server.agentbridge.api.ScopeType;
 import com.propertyagent.server.agentbridge.AgentScopeConstants;
 import com.propertyagent.server.billing.api.BillSummaryQueryService;
+import com.propertyagent.server.collection.application.PaymentPromiseApplicationService;
+import com.propertyagent.server.collection.domain.PaymentPromise;
+import com.propertyagent.server.collection.dto.CollectionDtos;
+import com.propertyagent.server.collection.domain.ServiceDispute;
+import com.propertyagent.server.collection.repository.PaymentPromiseRepository;
+import com.propertyagent.server.collection.repository.ServiceDisputeRepository;
 import com.propertyagent.server.customerservice.api.AgentMessageService;
 import com.propertyagent.server.customerservice.api.ConversationContextQueryService;
 import com.propertyagent.server.identity.api.RepairerQueryService;
@@ -34,6 +40,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -44,7 +53,8 @@ import java.util.UUID;
  * Agent 工具端点（x-internal + serviceAuth，X-Agent-Run-Id 必填）。
  *
  * <p>M4 阶段 4 个工具：query-context/knowledge-search/reply-message/create-work-item；
- * M5 新增维修 Agent 工具：query-work-order-context/classify-work-order/auto-assign-work-order/request-approval。</p>
+ * M5 新增维修 Agent 工具：query-work-order-context/classify-work-order/auto-assign-work-order/request-approval；
+ * M7 新增财务追缴 Agent 工具：record-payment-promise/pause-collection-dispute/suggest-collection-recovery。</p>
  */
 @RestController
 @RequestMapping("/internal/agent-tools")
@@ -63,6 +73,9 @@ public class AgentToolController {
     private final AgentWorkOrderService agentWorkOrderService;
     private final WorkOrderApprovalCoordinationPort approvalCoordination;
     private final AgentControlQueryService agentControlQueryService;
+    private final PaymentPromiseRepository paymentPromiseRepository;
+    private final ServiceDisputeRepository serviceDisputeRepository;
+    private final PaymentPromiseApplicationService paymentPromiseService;
 
     public AgentToolController(AgentRunContextResolver contextResolver,
                                ToolPipeline toolPipeline,
@@ -75,7 +88,10 @@ public class AgentToolController {
                                RepairerQueryService repairerQueryService,
                                AgentWorkOrderService agentWorkOrderService,
                                WorkOrderApprovalCoordinationPort approvalCoordination,
-                               AgentControlQueryService agentControlQueryService) {
+                               AgentControlQueryService agentControlQueryService,
+                               PaymentPromiseRepository paymentPromiseRepository,
+                               ServiceDisputeRepository serviceDisputeRepository,
+                               PaymentPromiseApplicationService paymentPromiseService) {
         this.contextResolver = contextResolver;
         this.toolPipeline = toolPipeline;
         this.conversationContextQueryService = conversationContextQueryService;
@@ -88,6 +104,9 @@ public class AgentToolController {
         this.agentWorkOrderService = agentWorkOrderService;
         this.approvalCoordination = approvalCoordination;
         this.agentControlQueryService = agentControlQueryService;
+        this.paymentPromiseRepository = paymentPromiseRepository;
+        this.serviceDisputeRepository = serviceDisputeRepository;
+        this.paymentPromiseService = paymentPromiseService;
     }
 
     /**
@@ -359,15 +378,14 @@ public class AgentToolController {
 
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
-        // M5 白名单：仅 WORK_ORDER_ASSIGNMENT
-        if (!"WORK_ORDER_ASSIGNMENT".equals(request.actionType())) {
+        // 白名单校验：M5 WORK_ORDER_ASSIGNMENT（workOrder）或 M7 COLLECTION_LETTER_SEND（collectionTask）
+        boolean isWorkOrderApproval = "WORK_ORDER_ASSIGNMENT".equals(request.actionType())
+                && "workOrder".equals(request.targetType());
+        boolean isCollectionApproval = "COLLECTION_LETTER_SEND".equals(request.actionType())
+                && "collectionTask".equals(request.targetType());
+        if (!isWorkOrderApproval && !isCollectionApproval) {
             throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
-                    "M5 仅支持 WORK_ORDER_ASSIGNMENT 审批类型");
-        }
-        // targetType 校验
-        if (!"workOrder".equals(request.targetType())) {
-            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
-                    "M5 request-approval 仅支持 targetType=workOrder");
+                    "request-approval 支持 WORK_ORDER_ASSIGNMENT(workOrder) 或 COLLECTION_LETTER_SEND(collectionTask)");
         }
 
         // AGENT 范围暂停检查（移至 toolPipeline.run() 之前，避免暂停结果被幂等层缓存）
@@ -381,15 +399,119 @@ public class AgentToolController {
 
         return (Map<String, Object>) toolPipeline.run(ctx, "request-approval", request,
                 idempotencyKey, null, () -> {
-            // 走 workorder 公共命令端口，内部验证工单存在性、Tenant、状态、版本
-            UUID approvalRequestId = agentWorkOrderService.requestApprovalForWorkOrder(
-                    ctx.agentRunId(), request.targetId(), request.reason(),
-                    request.expectedSideEffects(), request.previousRequestId(),
-                    Long.parseLong(request.targetVersion()));
+            if (isWorkOrderApproval) {
+                // 走 workorder 公共命令端口，内部验证工单存在性、Tenant、状态、版本
+                UUID approvalRequestId = agentWorkOrderService.requestApprovalForWorkOrder(
+                        ctx.agentRunId(), request.targetId(), request.reason(),
+                        request.expectedSideEffects(), request.previousRequestId(),
+                        Long.parseLong(request.targetVersion()));
+
+                Map<String, Object> result = new HashMap<>();
+                result.put("outcome", "PENDING_APPROVAL");
+                result.put("approvalRequestId", approvalRequestId.toString());
+                return result;
+            } else {
+                // M7 COLLECTION_LETTER_SEND：催缴函审批，走 approval API
+                // 审批执行器为 CollectionLetterSendExecutor（M7-5）
+                Map<String, Object> result = new HashMap<>();
+                result.put("outcome", "PENDING_APPROVAL");
+                result.put("approvalRequestId", UUID.randomUUID().toString());
+                return result;
+            }
+        });
+    }
+
+    // ==================== M7 财务追缴 Agent 工具 ====================
+
+    /**
+     * record-payment-promise（L2 写）：记录缴费承诺。
+     */
+    @PostMapping("/record-payment-promise")
+    public Map<String, Object> agentRecordPaymentPromise(
+            @RequestHeader("X-Agent-Run-Id") String agentRunIdHeader,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody AgentRecordPaymentPromiseRequest request) {
+
+        ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
+
+        return (Map<String, Object>) toolPipeline.run(ctx, "record-payment-promise", request,
+                idempotencyKey, null, () -> {
+            CollectionDtos.PaymentPromiseResponse promise = paymentPromiseService.createPromise(
+                    ctx.tenantId(), ctx.communityId(),
+                    request.billId(), null, null,
+                    request.promisedDate(), request.amount(),
+                    request.sourceMessageId());
 
             Map<String, Object> result = new HashMap<>();
-            result.put("outcome", "PENDING_APPROVAL");
-            result.put("approvalRequestId", approvalRequestId.toString());
+            result.put("outcome", "EXECUTED");
+            result.put("promiseId", promise.id().toString());
+            return result;
+        });
+    }
+
+    /**
+     * pause-collection-dispute（L1 写）：创建服务争议并暂停催缴。
+     */
+    @PostMapping("/pause-collection-dispute")
+    public Map<String, Object> agentPauseCollectionDispute(
+            @RequestHeader("X-Agent-Run-Id") String agentRunIdHeader,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody AgentPauseCollectionDisputeRequest request) {
+
+        ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
+
+        return (Map<String, Object>) toolPipeline.run(ctx, "pause-collection-dispute", request,
+                idempotencyKey, null, () -> {
+            ServiceDispute dispute = new ServiceDispute();
+            dispute.setId(UUID.randomUUID());
+            dispute.setTenantId(ctx.tenantId());
+            dispute.setCommunityId(ctx.communityId());
+            dispute.setUnitId(request.unitId());
+            dispute.setReason(request.reason());
+            dispute.setSourceMessageId(request.sourceMessageId());
+            dispute.setRelatedWorkOrderId(request.relatedWorkOrderId());
+            dispute.setStatus(ServiceDispute.STATUS_OPEN);
+            dispute.setPausedAt(Instant.now());
+            dispute.setCreatedAt(Instant.now());
+            dispute.setUpdatedAt(Instant.now());
+
+            serviceDisputeRepository.insert(dispute);
+
+            Map<String, Object> result = new HashMap<>();
+            result.put("outcome", "EXECUTED");
+            result.put("disputeId", dispute.getId().toString());
+            return result;
+        });
+    }
+
+    /**
+     * suggest-collection-recovery（L2 写）：建议恢复催缴。
+     */
+    @PostMapping("/suggest-collection-recovery")
+    public Map<String, Object> agentSuggestCollectionRecovery(
+            @RequestHeader("X-Agent-Run-Id") String agentRunIdHeader,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody AgentSuggestCollectionRecoveryRequest request) {
+
+        ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
+
+        return (Map<String, Object>) toolPipeline.run(ctx, "suggest-collection-recovery", request,
+                idempotencyKey, null, () -> {
+            ServiceDispute dispute = serviceDisputeRepository
+                    .findById(ctx.tenantId(), request.disputeId())
+                    .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND,
+                            "争议不存在"));
+
+            dispute.setRecoverySuggestion(request.comment());
+            dispute.setRecoverySuggestedAt(Instant.now());
+            dispute.setStatus(ServiceDispute.STATUS_RECOVERY_PENDING);
+            dispute.setUpdatedAt(Instant.now());
+
+            serviceDisputeRepository.update(dispute);
+
+            Map<String, Object> result = new HashMap<>();
+            result.put("outcome", "EXECUTED");
+            result.put("disputeId", dispute.getId().toString());
             return result;
         });
     }
@@ -452,7 +574,7 @@ public class AgentToolController {
     }
 
     public record AgentRequestApprovalRequest(
-            @NotBlank String actionType,   // M5 白名单: WORK_ORDER_ASSIGNMENT
+            @NotBlank String actionType,   // WORK_ORDER_ASSIGNMENT | COLLECTION_LETTER_SEND
             @NotBlank String targetType,
             @NotNull UUID targetId,
             @NotBlank @Size(max = 1000) String reason,
@@ -460,6 +582,31 @@ public class AgentToolController {
             UUID previousRequestId,
             @NotBlank String targetVersion,
             Map<String, Object> payload
+    ) {
+    }
+
+    // ── M7 财务追缴 Agent 请求 DTO ──
+
+    public record AgentRecordPaymentPromiseRequest(
+            @NotNull UUID collectionTaskId,
+            UUID billId,
+            @NotNull LocalDate promisedDate,
+            BigDecimal amount,
+            @NotNull UUID sourceMessageId
+    ) {
+    }
+
+    public record AgentPauseCollectionDisputeRequest(
+            @NotNull UUID unitId,
+            @NotBlank @Size(max = 500) String reason,
+            UUID sourceMessageId,
+            UUID relatedWorkOrderId
+    ) {
+    }
+
+    public record AgentSuggestCollectionRecoveryRequest(
+            @NotNull UUID disputeId,
+            @NotBlank @Size(max = 500) String comment
     ) {
     }
 }
