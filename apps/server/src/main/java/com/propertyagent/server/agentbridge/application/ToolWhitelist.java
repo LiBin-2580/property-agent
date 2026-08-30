@@ -45,7 +45,12 @@ public class ToolWhitelist {
         register(new ToolSpec("query-work-order-context", "L1", false, Set.of("WORK_ORDER")));
         register(new ToolSpec("classify-work-order", "L1", true, Set.of("WORK_ORDER")));
         register(new ToolSpec("auto-assign-work-order", "L1", true, Set.of("WORK_ORDER")));
-        register(new ToolSpec("request-approval", "L2", true, Set.of("WORK_ORDER")));
+        register(new ToolSpec("request-approval", "L2", true, Set.of("WORK_ORDER", "COLLECTION")));
+
+        // M7 注册财务追缴 Agent 工具（仅 COLLECTION 类型）
+        register(new ToolSpec("record-payment-promise", "L2", true, Set.of("COLLECTION")));
+        register(new ToolSpec("pause-collection-dispute", "L1", true, Set.of("COLLECTION")));
+        register(new ToolSpec("suggest-collection-recovery", "L2", true, Set.of("COLLECTION")));
     }
 
     /**
