@@ -8,6 +8,7 @@ import com.propertyagent.server.collection.repository.ServiceDisputeRepository;
 import com.propertyagent.server.shared.BusinessException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,6 +17,14 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+/**
+ * 服务争议应用服务（M7-4）。
+ *
+ * <p>状态机：OPEN → SERVICE_RESOLVED → RECOVERY_PENDING → CLOSED。
+ * OPEN 后暂停该 unit 全部 ACTIVE 催缴任务。
+ * 同 unit 同一时间只允许一个 OPEN 争议（部分唯一索引）。
+ * 恢复前检查是否还有其他 OPEN 争议。</p>
+ */
 @Service
 public class ServiceDisputeApplicationService {
 
@@ -29,6 +38,8 @@ public class ServiceDisputeApplicationService {
         this.disputeRepository = disputeRepository;
         this.taskRepository = taskRepository;
     }
+
+    // ── 查询 ──
 
     @Transactional(readOnly = true)
     public CollectionDtos.ServiceDisputePage listDisputes(UUID tenantId, String status, long offset, int limit) {
@@ -50,6 +61,53 @@ public class ServiceDisputeApplicationService {
         return toResponse(d);
     }
 
+    // ── 命令 ──
+
+    /**
+     * 创建服务争议（OPEN 状态），暂停该 unit 全部 ACTIVE 催缴任务。
+     *
+     * <p>同 unit 同一时间只允许一个 OPEN 争议，冲突抛 409。</p>
+     */
+    @Transactional
+    public CollectionDtos.ServiceDisputeResponse createDispute(UUID tenantId, UUID communityId,
+                                                                UUID unitId, UUID ownerAccountId,
+                                                                String reason,
+                                                                UUID sourceMessageId,
+                                                                UUID relatedWorkOrderId) {
+        ServiceDispute dispute = new ServiceDispute();
+        dispute.setId(UUID.randomUUID());
+        dispute.setTenantId(tenantId);
+        dispute.setCommunityId(communityId);
+        dispute.setUnitId(unitId);
+        dispute.setOwnerAccountId(ownerAccountId);
+        dispute.setReason(reason);
+        dispute.setSourceMessageId(sourceMessageId);
+        dispute.setRelatedWorkOrderId(relatedWorkOrderId);
+        dispute.setStatus(ServiceDispute.STATUS_OPEN);
+        dispute.setPausedAt(Instant.now());
+        dispute.setCreatedAt(Instant.now());
+        dispute.setUpdatedAt(Instant.now());
+
+        try {
+            disputeRepository.insert(dispute);
+        } catch (DataIntegrityViolationException ex) {
+            throw new BusinessException("DUPLICATE_DISPUTE", HttpStatus.CONFLICT,
+                    "该房屋已有未关闭的服务争议");
+        }
+
+        // 暂停该 unit 的全部 ACTIVE 催缴任务
+        int pausedCount = taskRepository.pauseAllByUnitId(tenantId, unitId, "DISPUTE");
+        log.info("创建服务争议 disputeId={} unitId={} 暂停催缴任务 {} 个",
+                dispute.getId(), unitId, pausedCount);
+
+        return toResponse(dispute);
+    }
+
+    /**
+     * 关闭争议并恢复催缴。
+     *
+     * <p>恢复前检查是否还有其他 OPEN 争议，仅在无其他 OPEN 争议时恢复催缴任务。</p>
+     */
     @Transactional
     public void closeDisputeAndResume(UUID tenantId, UUID disputeId, UUID actorId) {
         ServiceDispute dispute = disputeRepository.findById(tenantId, disputeId)
@@ -62,9 +120,21 @@ public class ServiceDisputeApplicationService {
         dispute.setUpdatedAt(Instant.now());
         disputeRepository.update(dispute);
 
+        // 检查是否还有其他 OPEN 争议，仅在无其他 OPEN 争议时恢复催缴
+        boolean hasOtherOpenDisputes = disputeRepository.findOpenByUnitId(tenantId, dispute.getUnitId())
+                .filter(d -> !d.getId().equals(disputeId))
+                .isPresent();
+
+        if (hasOtherOpenDisputes) {
+            log.info("该 unit 仍有其他 OPEN 争议，不恢复催缴 disputeId={} unitId={}",
+                    disputeId, dispute.getUnitId());
+            return;
+        }
+
         List<CollectionTask> tasks = taskRepository.findByUnitId(tenantId, dispute.getUnitId());
         for (CollectionTask task : tasks) {
-            if (CollectionTask.STATUS_PAUSED.equals(task.getStatus())) {
+            if (CollectionTask.STATUS_PAUSED.equals(task.getStatus())
+                    && "DISPUTE".equals(task.getPausedReason())) {
                 task.setStatus(CollectionTask.STATUS_ACTIVE);
                 task.setPausedReason(null);
                 task.setPausedAt(null);
@@ -75,6 +145,46 @@ public class ServiceDisputeApplicationService {
         }
 
         log.info("争议已关闭并恢复催缴 disputeId={} tenantId={}", disputeId, tenantId);
+    }
+
+    /**
+     * 工单验收关闭后，争议进入 SERVICE_RESOLVED 状态。
+     */
+    @Transactional
+    public void markServiceResolved(UUID tenantId, UUID disputeId) {
+        ServiceDispute dispute = disputeRepository.findById(tenantId, disputeId)
+                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "争议不存在"));
+
+        if (!ServiceDispute.STATUS_OPEN.equals(dispute.getStatus())) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
+                    "仅 OPEN 状态的争议可标记为服务已解决");
+        }
+
+        dispute.setStatus(ServiceDispute.STATUS_SERVICE_RESOLVED);
+        dispute.setUpdatedAt(Instant.now());
+        disputeRepository.update(dispute);
+        log.info("争议已标记为服务已解决 disputeId={}", disputeId);
+    }
+
+    /**
+     * 建议恢复催缴，争议进入 RECOVERY_PENDING 状态。
+     */
+    @Transactional
+    public void markRecoveryPending(UUID tenantId, UUID disputeId, String suggestion) {
+        ServiceDispute dispute = disputeRepository.findById(tenantId, disputeId)
+                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "争议不存在"));
+
+        if (!ServiceDispute.STATUS_SERVICE_RESOLVED.equals(dispute.getStatus())) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
+                    "仅 SERVICE_RESOLVED 状态的争议可建议恢复催缴");
+        }
+
+        dispute.setStatus(ServiceDispute.STATUS_RECOVERY_PENDING);
+        dispute.setRecoverySuggestion(suggestion);
+        dispute.setRecoverySuggestedAt(Instant.now());
+        dispute.setUpdatedAt(Instant.now());
+        disputeRepository.update(dispute);
+        log.info("争议已建议恢复催缴 disputeId={}", disputeId);
     }
 
     private CollectionDtos.ServiceDisputeResponse toResponse(ServiceDispute d) {

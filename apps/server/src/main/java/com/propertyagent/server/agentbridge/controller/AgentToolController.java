@@ -10,7 +10,9 @@ import com.propertyagent.server.agentbridge.api.ScopeType;
 import com.propertyagent.server.agentbridge.AgentScopeConstants;
 import com.propertyagent.server.billing.api.BillSummaryQueryService;
 import com.propertyagent.server.collection.application.PaymentPromiseApplicationService;
+import com.propertyagent.server.collection.application.ServiceDisputeApplicationService;
 import com.propertyagent.server.collection.domain.PaymentPromise;
+import com.propertyagent.server.collection.domain.ServiceDispute;
 import com.propertyagent.server.collection.dto.CollectionDtos;
 import com.propertyagent.server.collection.domain.ServiceDispute;
 import com.propertyagent.server.collection.repository.PaymentPromiseRepository;
@@ -76,6 +78,7 @@ public class AgentToolController {
     private final PaymentPromiseRepository paymentPromiseRepository;
     private final ServiceDisputeRepository serviceDisputeRepository;
     private final PaymentPromiseApplicationService paymentPromiseService;
+    private final ServiceDisputeApplicationService disputeService;
 
     public AgentToolController(AgentRunContextResolver contextResolver,
                                ToolPipeline toolPipeline,
@@ -91,7 +94,8 @@ public class AgentToolController {
                                AgentControlQueryService agentControlQueryService,
                                PaymentPromiseRepository paymentPromiseRepository,
                                ServiceDisputeRepository serviceDisputeRepository,
-                               PaymentPromiseApplicationService paymentPromiseService) {
+                               PaymentPromiseApplicationService paymentPromiseService,
+                               ServiceDisputeApplicationService disputeService) {
         this.contextResolver = contextResolver;
         this.toolPipeline = toolPipeline;
         this.conversationContextQueryService = conversationContextQueryService;
@@ -107,6 +111,7 @@ public class AgentToolController {
         this.paymentPromiseRepository = paymentPromiseRepository;
         this.serviceDisputeRepository = serviceDisputeRepository;
         this.paymentPromiseService = paymentPromiseService;
+        this.disputeService = disputeService;
     }
 
     /**
@@ -462,24 +467,14 @@ public class AgentToolController {
 
         return (Map<String, Object>) toolPipeline.run(ctx, "pause-collection-dispute", request,
                 idempotencyKey, null, () -> {
-            ServiceDispute dispute = new ServiceDispute();
-            dispute.setId(UUID.randomUUID());
-            dispute.setTenantId(ctx.tenantId());
-            dispute.setCommunityId(ctx.communityId());
-            dispute.setUnitId(request.unitId());
-            dispute.setReason(request.reason());
-            dispute.setSourceMessageId(request.sourceMessageId());
-            dispute.setRelatedWorkOrderId(request.relatedWorkOrderId());
-            dispute.setStatus(ServiceDispute.STATUS_OPEN);
-            dispute.setPausedAt(Instant.now());
-            dispute.setCreatedAt(Instant.now());
-            dispute.setUpdatedAt(Instant.now());
-
-            serviceDisputeRepository.insert(dispute);
+            CollectionDtos.ServiceDisputeResponse dispute = disputeService.createDispute(
+                    ctx.tenantId(), ctx.communityId(),
+                    request.unitId(), null, request.reason(),
+                    request.sourceMessageId(), request.relatedWorkOrderId());
 
             Map<String, Object> result = new HashMap<>();
             result.put("outcome", "EXECUTED");
-            result.put("disputeId", dispute.getId().toString());
+            result.put("disputeId", dispute.id().toString());
             return result;
         });
     }
@@ -497,21 +492,11 @@ public class AgentToolController {
 
         return (Map<String, Object>) toolPipeline.run(ctx, "suggest-collection-recovery", request,
                 idempotencyKey, null, () -> {
-            ServiceDispute dispute = serviceDisputeRepository
-                    .findById(ctx.tenantId(), request.disputeId())
-                    .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND,
-                            "争议不存在"));
-
-            dispute.setRecoverySuggestion(request.comment());
-            dispute.setRecoverySuggestedAt(Instant.now());
-            dispute.setStatus(ServiceDispute.STATUS_RECOVERY_PENDING);
-            dispute.setUpdatedAt(Instant.now());
-
-            serviceDisputeRepository.update(dispute);
+            disputeService.markRecoveryPending(ctx.tenantId(), request.disputeId(), request.comment());
 
             Map<String, Object> result = new HashMap<>();
             result.put("outcome", "EXECUTED");
-            result.put("disputeId", dispute.getId().toString());
+            result.put("disputeId", request.disputeId().toString());
             return result;
         });
     }
