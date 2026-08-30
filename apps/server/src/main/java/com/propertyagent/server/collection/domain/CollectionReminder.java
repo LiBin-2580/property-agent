@@ -19,6 +19,7 @@ public class CollectionReminder {
 
     public static final String STATUS_SENT = "SENT";
     public static final String STATUS_SKIPPED = "SKIPPED";
+    public static final String STATUS_FAILED = "FAILED";
     public static final String STATUS_DRAFT_LETTER = "DRAFT_LETTER";
 
     @TableId(type = IdType.INPUT)
