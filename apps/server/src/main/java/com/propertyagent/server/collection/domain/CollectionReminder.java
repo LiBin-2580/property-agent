@@ -1,6 +1,7 @@
 package com.propertyagent.server.collection.domain;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 
@@ -24,8 +25,11 @@ public class CollectionReminder {
     private UUID id;
     private UUID tenantId;
     private UUID communityId;
+    @TableField("collection_task_id")
     private UUID taskId;
+    @TableField(exist = false)
     private UUID billId;
+    @TableField(exist = false)
     private UUID unitId;
     private Integer stage;
     private String templateId;

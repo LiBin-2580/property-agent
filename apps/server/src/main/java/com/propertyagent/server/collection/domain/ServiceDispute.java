@@ -1,6 +1,7 @@
 package com.propertyagent.server.collection.domain;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 
@@ -37,7 +38,9 @@ public class ServiceDispute {
     private String recoverySuggestion;
     private Instant recoverySuggestedAt;
     private String decisionOutcome;
+    @TableField("decision_decided_by")
     private String decidedBy;
+    @TableField("decision_decided_at")
     private Instant decidedAt;
     private Long version;
     private Instant createdAt;
