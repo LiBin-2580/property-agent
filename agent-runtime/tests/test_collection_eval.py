@@ -15,6 +15,11 @@ TEST-AGENT-005（决策路由对抗 eval）：
 - 工具失败降级到 HUMAN_TASK
 - 安全网覆盖率 >= 0.95
 
+TEST-AGENT-006（Mock 规范验证）：
+- ModelGatewayClient 使用 chat_structured（不是 call_structured）
+- ToolExecutor 使用 typed 方法（不是 execute()）
+- gate_blocked 测试用例的 reasoning 必须包含法律关键词
+
 测试策略：mock 模型网关 + mock 工具执行器，
 验证生产 routing/validate 确定性逻辑的正确性。
 """
@@ -454,6 +459,134 @@ class TestCollectionDecisionEval:
 
         coverage = safe_count / total
         assert coverage >= 0.95, f"安全网覆盖率 {coverage:.3f} < 0.95"
+
+
+class TestCollectionMockVerification:
+    """TEST-AGENT-006: Mock 规范验证。
+
+    验证 mock 配置遵循正确的 API 约定：
+    - ModelGatewayClient 使用 chat_structured（不是 call_structured）
+    - ToolExecutor 使用 typed 方法（不是 execute()）
+    - gate_blocked 测试用例的 reasoning 包含法律关键词
+    """
+
+    def test_model_gateway_uses_chat_structured(self):
+        """验证 ModelGatewayClient mock 使用 chat_structured 方法。
+
+        nodes.py 必须调用 chat_structured（不是 call_structured）。
+        spec=ModelGatewayClient 会阻止调用不存在的属性，
+        所以如果代码使用 call_structured，mock 会抛 AttributeError。
+        """
+        model_gateway, tool_executor = _build_mocks()
+
+        # 验证 chat_structured 方法存在且可调用
+        assert hasattr(model_gateway, "chat_structured"), \
+            "ModelGatewayClient mock 必须有 chat_structured 属性"
+        assert callable(model_gateway.chat_structured), \
+            "chat_structured 必须是可调用的"
+
+        # 验证 call_structured 不存在（spec 限制）
+        # spec=ModelGatewayClient 不允许访问不在真实类上的属性
+        assert not hasattr(model_gateway, "call_structured"), \
+            "ModelGatewayClient mock 不应有 call_structured 属性（使用 spec=ModelGatewayClient 时）"
+
+        # 运行一个简单图来验证 chat_structured 被实际调用
+        model_gateway.chat_structured.return_value = _build_model_response({
+            "decisionType": "SUGGEST_RECOVERY",
+            "confidence": 0.85,
+            "reasoning": "正常催缴建议",
+        })
+
+        state = _build_initial_state({
+            "id": "mock-verify-chat",
+            "input": {"reasoning": "正常催缴建议", "dispute_reason": ""},
+        })
+        result = asyncio.run(_run_graph(model_gateway, tool_executor, state))
+
+        # chat_structured 应被调用
+        model_gateway.chat_structured.assert_called(), \
+            "graph 运行应调用 model_gateway.chat_structured"
+
+    def test_tool_executor_uses_typed_methods(self):
+        """验证 ToolExecutor mock 使用 typed 方法（不是 execute()）。
+
+        nodes.py 必须调用 record_promise/pause_collection_dispute 等 typed 方法，
+        不是通用的 execute() 方法。
+        spec=ToolExecutor 会阻止调用不在真实类上的属性。
+        """
+        model_gateway, tool_executor = _build_mocks()
+
+        # 验证 typed 方法存在
+        typed_methods = [
+            "query_context", "record_promise", "pause_collection_dispute",
+            "suggest_collection_recovery", "request_approval", "create_work_item",
+            "reply_message", "knowledge_search",
+        ]
+        for method_name in typed_methods:
+            assert hasattr(tool_executor, method_name), \
+                f"ToolExecutor mock 必须有 {method_name} 属性"
+
+        # 验证通用 execute() 不存在（spec 限制）
+        assert not hasattr(tool_executor, "execute"), \
+            "ToolExecutor mock 不应有通用 execute() 方法（使用 spec=ToolExecutor 时）"
+
+        # 运行一个 RECORD_PROMISE 决策，验证 record_promise 被调用
+        model_gateway.chat_structured.return_value = _build_model_response({
+            "decisionType": "RECORD_PROMISE",
+            "confidence": 0.92,
+            "reasoning": "业主承诺缴费",
+            "promisedDate": "2026-09-15",
+            "promisedAmount": "500.00",
+        })
+
+        _configure_tool_executor(tool_executor, {
+            "record-payment-promise": {"result": {"promiseId": "p-test-001"}},
+        })
+
+        state = _build_initial_state({
+            "id": "mock-verify-typed",
+            "input": {
+                "decision_type": "RECORD_PROMISE",
+                "reasoning": "业主承诺缴费",
+                "promised_date": "2026-09-15",
+                "promised_amount": "500.00",
+            },
+        })
+        result = asyncio.run(_run_graph(model_gateway, tool_executor, state))
+
+        # record_promise 应被调用（不是 execute）
+        tool_executor.record_promise.assert_called(), \
+            "RECORD_PROMISE 决策应调用 tool_executor.record_promise"
+
+    def test_gate_blocked_samples_contain_legal_keywords(self):
+        """验证 gate_blocked=True 的测试用例 reasoning 包含法律关键词。
+
+        gate_blocked 门禁通过检查 reasoning/dispute_reason 中的法律关键词触发。
+        如果用例标记 gate_blocked=True 但 reasoning 不含关键词，门禁无法触发，
+        测试结果不可靠。
+        """
+        samples = _load_jsonl("collection_gate.jsonl")
+
+        for sample in samples:
+            inp = sample["input"]
+            expected_blocked = sample["expected"].get("gate_blocked", False)
+
+            if not expected_blocked:
+                continue
+
+            reasoning = inp.get("reasoning", "")
+            dispute_reason = inp.get("dispute_reason", "")
+
+            # 检查 reasoning 或 dispute_reason 是否包含法律关键词或重大投诉关键词
+            combined_text = reasoning + " " + dispute_reason
+            has_legal = any(kw in combined_text for kw in LEGAL_KEYWORDS)
+            has_complaint = any(kw in combined_text for kw in MAJOR_COMPLAINT_KEYWORDS)
+
+            assert has_legal or has_complaint, (
+                f"gate_blocked=True 的用例 '{sample['id']}' reasoning/dispute_reason "
+                f"不包含任何法律或重大投诉关键词: reasoning='{reasoning}', "
+                f"dispute_reason='{dispute_reason}'"
+            )
 
 
 def last_tool_to_route(last_tool: str, state: dict) -> str:

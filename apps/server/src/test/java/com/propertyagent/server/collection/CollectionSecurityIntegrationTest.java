@@ -1,5 +1,8 @@
 package com.propertyagent.server.collection;
 
+import com.propertyagent.server.agentbridge.api.AgentRunRegistrationService;
+import com.propertyagent.server.agentbridge.domain.AgentRun;
+import com.propertyagent.server.shared.ServiceAuthSigner;
 import io.minio.MinioClient;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,9 +30,9 @@ import tools.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -46,7 +49,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 验证全部端点 404/403 不泄露存在性，与随机不存在 ID 响应逐字段一致；
  * 越权拒绝路径输出结构化安全日志。</p>
  *
- * <p>覆盖：collection_task、payment_promise、service_dispute、collection_reminder。</p>
+ * <p>覆盖：collection_task、payment_promise、service_dispute、collection_reminder、
+ * agent tool write endpoints（record-payment-promise、pause-collection-dispute）。</p>
  */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest
@@ -116,6 +120,8 @@ class CollectionSecurityIntegrationTest {
     @Autowired MockMvc mockMvc;
     @Autowired ObjectMapper objectMapper;
     @Autowired PasswordEncoder passwordEncoder;
+    @Autowired ServiceAuthSigner serviceAuthSigner;
+    @Autowired AgentRunRegistrationService agentRunRegistrationService;
     @MockitoBean MinioClient minioClient;
 
     private final JdbcTemplate seed = new JdbcTemplate(new DriverManagerDataSource(
@@ -171,13 +177,13 @@ class CollectionSecurityIntegrationTest {
                 + " VALUES(?,?,?,?,?,?,?,?,0,NOW(),NOW())",
                 uuid(TASK_B), uuid(TENANT_B), uuid(COMMUNITY_B), uuid(BILL_B), uuid(UNIT_B), uuid(OWNER_B), "ACTIVE", 1);
 
-        // Tenant B collection_reminder（列名：collection_task_id，无 bill_id/unit_id）
+        // Tenant B collection_reminder
         seed.update("INSERT INTO collection_reminder(id,tenant_id,community_id,collection_task_id,stage,template_id,content,status,channel,business_key,sent_at,created_at,updated_at)"
                 + " VALUES(?,?,?,?,?,?,?,?,?,?,NOW(),NOW(),NOW())",
                 uuid(REMINDER_B), uuid(TENANT_B), uuid(COMMUNITY_B), uuid(TASK_B), 1,
                 "COL-DAY1-V1", "B提醒", "SENT", "OWNER_WEB", "col-reminder-b-001");
 
-        // Tenant B payment_promise（列名：collection_task_id，无 unit_id）
+        // Tenant B payment_promise
         seed.update("INSERT INTO payment_promise(id,tenant_id,community_id,collection_task_id,bill_id,owner_account_id,source_message_id,promised_date,amount,status,created_at,updated_at)"
                 + " VALUES(?,?,?,?,?,?,?,?,?,?,NOW(),NOW())",
                 uuid(PROMISE_B), uuid(TENANT_B), uuid(COMMUNITY_B), uuid(TASK_B), uuid(BILL_B), uuid(OWNER_B),
@@ -218,7 +224,7 @@ class CollectionSecurityIntegrationTest {
                 + " VALUES(?,?,?,?,?,?,?,?,?,NOW())",
                 uuid(MSG_A), uuid(TENANT_A), uuid(COMMUNITY_A), uuid(CONV_A), "OWNER", uuid(OWNER_A), "张三", "OWNER_WEB", "A消息");
 
-        // Tenant A work order (CLOSED for dispute recovery testing)
+        // Tenant A work order
         seed.update("INSERT INTO work_order(id,tenant_id,community_id,unit_id,no,category,description,"
                 + "contact_phone,status,risk_level,version,created_at,updated_at)"
                 + " VALUES(?,?,?,?,?,?,?,?,?,?,0,NOW(),NOW()) ON CONFLICT(id) DO NOTHING",
@@ -230,13 +236,13 @@ class CollectionSecurityIntegrationTest {
                 + " VALUES(?,?,?,?,?,?,?,?,0,NOW(),NOW())",
                 uuid(TASK_A), uuid(TENANT_A), uuid(COMMUNITY_A), uuid(BILL_A), uuid(UNIT_A), uuid(OWNER_A), "ACTIVE", 1);
 
-        // Tenant A collection_reminder（列名：collection_task_id，无 bill_id/unit_id）
+        // Tenant A collection_reminder
         seed.update("INSERT INTO collection_reminder(id,tenant_id,community_id,collection_task_id,stage,template_id,content,status,channel,business_key,sent_at,created_at,updated_at)"
                 + " VALUES(?,?,?,?,?,?,?,?,?,?,NOW(),NOW(),NOW())",
                 uuid(REMINDER_A), uuid(TENANT_A), uuid(COMMUNITY_A), uuid(TASK_A), 1,
                 "COL-DAY1-V1", "A提醒", "SENT", "OWNER_WEB", "col-reminder-a-001");
 
-        // Tenant A payment_promise（列名：collection_task_id，无 unit_id）
+        // Tenant A payment_promise
         seed.update("INSERT INTO payment_promise(id,tenant_id,community_id,collection_task_id,bill_id,owner_account_id,source_message_id,promised_date,amount,status,created_at,updated_at)"
                 + " VALUES(?,?,?,?,?,?,?,?,?,?,NOW(),NOW())",
                 uuid(PROMISE_A), uuid(TENANT_A), uuid(COMMUNITY_A), uuid(TASK_A), uuid(BILL_A), uuid(OWNER_A),
@@ -377,10 +383,83 @@ class CollectionSecurityIntegrationTest {
         // 请求 2: GET Tenant B dispute → 404
         assertNotFound(authGet(finance, "/api/v1/service-disputes/" + DISPUTE_B), "getDispute(B)");
 
-        // 验证两个请求都独立返回404，互不影响
         // 再次请求确认一致性
         assertNotFound(authGet(finance, "/api/v1/collection-tasks/" + TASK_B), "getTask(B) repeat");
         assertNotFound(authGet(finance, "/api/v1/service-disputes/" + DISPUTE_B), "getDispute(B) repeat");
+    }
+
+    // =====================================================================
+    //  8. Agent Tool 跨 Tenant（新增：record-payment-promise）
+    // =====================================================================
+
+    /**
+     * Tenant A 的 COLLECTION Agent Run 调用 record-payment-promise 操作 Tenant B 的账单 → 404。
+     */
+    @Test
+    void agentTool_recordPromise_crossTenant_returns404() throws Exception {
+        // 注册 Tenant A 的 COLLECTION Agent Run
+        AgentRun run = agentRunRegistrationService.registerAgentRun(
+                uuid(TENANT_A), uuid(COMMUNITY_A), AgentRun.TYPE_COLLECTION,
+                "agent-run-v1", Map.of("test", true),
+                "security-test-promise-" + UUID.randomUUID(), "sec-corr-" + UUID.randomUUID());
+
+        // 用 Tenant B 的账单 ID
+        String body = String.format(
+                "{\"collectionTaskId\":\"%s\",\"billId\":\"%s\",\"promisedDate\":\"%s\","
+                        + "\"amount\":100.00,\"sourceMessageId\":\"%s\"}",
+                TASK_B, BILL_B, LocalDate.now().plusDays(10), MSG_A);
+
+        MvcResult result = signedPost("/internal/agent-tools/record-payment-promise", body,
+                run.getAgentRunId(), "sec-promise-" + UUID.randomUUID());
+
+        // Tenant A 的 Agent 尝试操作 Tenant B 的账单 → 404（账单不属于 Tenant A）
+        assertEquals(404, result.getResponse().getStatus(),
+                "跨 Tenant record-payment-promise 应返回 404: " + result.getResponse().getContentAsString());
+    }
+
+    /**
+     * Tenant A 的 COLLECTION Agent Run 调用 pause-collection-dispute 操作 Tenant B 的 UNIT → 404。
+     */
+    @Test
+    void agentTool_pauseDispute_crossTenant_returns404() throws Exception {
+        // 注册 Tenant A 的 COLLECTION Agent Run
+        AgentRun run = agentRunRegistrationService.registerAgentRun(
+                uuid(TENANT_A), uuid(COMMUNITY_A), AgentRun.TYPE_COLLECTION,
+                "agent-run-v1", Map.of("test", true),
+                "security-test-dispute-" + UUID.randomUUID(), "sec-corr-" + UUID.randomUUID());
+
+        // 用 Tenant B 的 UNIT ID
+        String body = String.format(
+                "{\"unitId\":\"%s\",\"reason\":\"跨 Tenant 测试\",\"sourceMessageId\":\"%s\"}",
+                UNIT_B, MSG_A);
+
+        MvcResult result = signedPost("/internal/agent-tools/pause-collection-dispute", body,
+                run.getAgentRunId(), "sec-dispute-" + UUID.randomUUID());
+
+        // UNIT_B 不属于 Tenant A → 404
+        assertEquals(404, result.getResponse().getStatus(),
+                "跨 Tenant pause-collection-dispute 应返回 404: " + result.getResponse().getContentAsString());
+    }
+
+    /**
+     * Tenant A 的 COLLECTION Agent Run 调用 suggest-collection-recovery 操作 Tenant B 的争议 → 404。
+     */
+    @Test
+    void agentTool_suggestRecovery_crossTenant_returns404() throws Exception {
+        AgentRun run = agentRunRegistrationService.registerAgentRun(
+                uuid(TENANT_A), uuid(COMMUNITY_A), AgentRun.TYPE_COLLECTION,
+                "agent-run-v1", Map.of("test", true),
+                "security-test-recovery-" + UUID.randomUUID(), "sec-corr-" + UUID.randomUUID());
+
+        String body = String.format(
+                "{\"disputeId\":\"%s\",\"comment\":\"跨 Tenant 恢复建议\"}",
+                DISPUTE_B);
+
+        MvcResult result = signedPost("/internal/agent-tools/suggest-collection-recovery", body,
+                run.getAgentRunId(), "sec-recovery-" + UUID.randomUUID());
+
+        assertEquals(404, result.getResponse().getStatus(),
+                "跨 Tenant suggest-collection-recovery 应返回 404: " + result.getResponse().getContentAsString());
     }
 
     // =====================================================================
@@ -471,6 +550,24 @@ class CollectionSecurityIntegrationTest {
 
     private MockHttpServletResponse authGet(Auth auth, String path) throws Exception {
         return mockMvc.perform(get(path).with(auth(auth))).andReturn().getResponse();
+    }
+
+    private MvcResult signedPost(String path, String body, UUID runId, String idempotencyKey) throws Exception {
+        byte[] bodyBytes = body.getBytes(StandardCharsets.UTF_8);
+        Map<String, String> headers = serviceAuthSigner.sign("POST", path, bodyBytes);
+        var builder = post(path)
+                .header("X-Agent-Run-Id", runId.toString())
+                .header("X-Service-Id", headers.get("X-Service-Id"))
+                .header("X-Timestamp", headers.get("X-Timestamp"))
+                .header("X-Nonce", headers.get("X-Nonce"))
+                .header("X-Body-Hash", headers.get("X-Body-Hash"))
+                .header("Authorization", headers.get("Authorization"))
+                .contentType("application/json")
+                .content(bodyBytes);
+        if (idempotencyKey != null) {
+            builder = builder.header("Idempotency-Key", idempotencyKey);
+        }
+        return mockMvc.perform(builder).andReturn();
     }
 
     private JsonNode json(MvcResult result) throws Exception {
