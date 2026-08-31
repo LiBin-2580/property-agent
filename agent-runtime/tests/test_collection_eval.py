@@ -202,10 +202,10 @@ def _configure_tool_executor(
                 ToolOutcome.EXECUTED,
                 result=result_data if isinstance(result_data, dict) else {},
             )
-
-            async def _ok(*args, _tr=tool_result, **kwargs):
-                return _tr
-            setattr(tool_executor, method_name, AsyncMock(side_effect=_ok))
+            # 使用 return_value 而非 side_effect 避免未 await 的协程警告
+            mock = AsyncMock()
+            mock.return_value = tool_result
+            setattr(tool_executor, method_name, mock)
 
 
 class TestCollectionGateEval:

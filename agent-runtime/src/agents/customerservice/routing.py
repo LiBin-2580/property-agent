@@ -153,6 +153,7 @@ def route_action(state: dict[str, object]) -> str:
     """路由到下一个节点。
 
     Spec §6.1：根据 actionPlan 和 writes_allowed 决定路由。
+    ROUTE_TO_COLLECTION 直接 finalize，不创建 WorkItem（Collection Agent 自行管理）。
     """
     action_plan = state.get("action_plan", "")
     writes_allowed = state.get("writes_allowed", False)
@@ -164,6 +165,8 @@ def route_action(state: dict[str, object]) -> str:
         return "knowledge_search"
     elif action_plan == ActionPlan.CLARIFY:
         return "compose_clarify"
+    elif action_plan == ActionPlan.ROUTE_TO_COLLECTION.value:
+        return "finalize"
     else:
         return "create_work_item"
 
