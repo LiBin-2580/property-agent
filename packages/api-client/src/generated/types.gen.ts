@@ -1277,20 +1277,52 @@ export type AgentControlPage = PageInfo & {
     items: Array<AgentControlResponse>;
 };
 
-export type AgentControlActionRequest = {
+/**
+ * BLK-P009-001 决策：pause 使用 scopeType+scopeId 幂等 upsert
+ */
+export type AgentControlPauseRequest = {
+    scopeType: AgentControlScope;
+    /**
+     * AGENT=预置 UUID，OWNER=ownerAccountId，CONVERSATION=conversationId，COLLECTION=collectionTaskId
+     */
+    scopeId: string;
     reason: string;
 };
+
+/**
+ * BLK-P009-001 决策：resume 使用 scopeType+scopeId + If-Match 版本
+ */
+export type AgentControlResumeRequest = {
+    scopeType: AgentControlScope;
+    scopeId: string;
+    reason: string;
+};
+
+/**
+ * BLK-P009-003 决策：FAILED=最终失败等待处理；TAKEN_OVER=人工已接管； RETRY_SUBMITTED=重试已提交等待结果；RECOVERED=重试成功恢复正常。
+ *
+ */
+export type FailedTaskStatus = 'FAILED' | 'TAKEN_OVER' | 'RETRY_SUBMITTED' | 'RECOVERED';
 
 export type FailedTaskResponse = {
     id: string;
     taskType: string;
-    status: TaskState;
+    status: FailedTaskStatus;
     attempts: number;
     maxAttempts?: number;
     lastErrorCode?: string;
     lastErrorMessage?: string;
     retryable?: boolean;
     correlationId?: string;
+    /**
+     * 接管人 ID（TAKEN_OVER 时非空）
+     */
+    takeoverBy?: string | null;
+    takeoverAt?: string | null;
+    /**
+     * 重试幂等键（RETRY_SUBMITTED 时非空）
+     */
+    retryKey?: string | null;
     createdAt: string;
 };
 
@@ -4791,17 +4823,34 @@ export type ListAgentControlsResponses = {
 export type ListAgentControlsResponse = ListAgentControlsResponses[keyof ListAgentControlsResponses];
 
 export type PauseAgentControlData = {
-    body: AgentControlActionRequest;
-    path: {
-        controlId: string;
+    body: AgentControlPauseRequest;
+    headers: {
+        /**
+         * 幂等键（≤64 字符）；同键同载荷返回首次结果，同键不同载荷 409
+         */
+        'Idempotency-Key': string;
     };
+    path?: never;
     query?: never;
-    url: '/agent-controls/{controlId}/pause';
+    url: '/agent-controls/pause';
 };
+
+export type PauseAgentControlErrors = {
+    /**
+     * scopeType+scopeId 指向的对象不存在或不属于当前 Tenant
+     */
+    404: ProblemDetails;
+    /**
+     * 版本冲突（并发 resume 后再 pause）
+     */
+    409: ProblemDetails;
+};
+
+export type PauseAgentControlError = PauseAgentControlErrors[keyof PauseAgentControlErrors];
 
 export type PauseAgentControlResponses = {
     /**
-     * 已暂停
+     * 已暂停（幂等：已暂停时返回现有控制项）
      */
     200: AgentControlResponse;
 };
@@ -4809,13 +4858,30 @@ export type PauseAgentControlResponses = {
 export type PauseAgentControlResponse = PauseAgentControlResponses[keyof PauseAgentControlResponses];
 
 export type ResumeAgentControlData = {
-    body: AgentControlActionRequest;
-    path: {
-        controlId: string;
+    body: AgentControlResumeRequest;
+    headers: {
+        /**
+         * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
+         */
+        'If-Match': string;
     };
+    path?: never;
     query?: never;
-    url: '/agent-controls/{controlId}/resume';
+    url: '/agent-controls/resume';
 };
+
+export type ResumeAgentControlErrors = {
+    /**
+     * 控制项不存在或不属于当前 Tenant
+     */
+    404: ProblemDetails;
+    /**
+     * 版本冲突（返回最新状态）
+     */
+    409: ProblemDetails;
+};
+
+export type ResumeAgentControlError = ResumeAgentControlErrors[keyof ResumeAgentControlErrors];
 
 export type ResumeAgentControlResponses = {
     /**
@@ -4860,6 +4926,19 @@ export type TakeoverFailedTaskData = {
     query?: never;
     url: '/failed-tasks/{taskId}/takeover';
 };
+
+export type TakeoverFailedTaskErrors = {
+    /**
+     * 失败任务不存在或不属于当前 Tenant
+     */
+    404: ProblemDetails;
+    /**
+     * 已被接管或已恢复
+     */
+    409: ProblemDetails;
+};
+
+export type TakeoverFailedTaskError = TakeoverFailedTaskErrors[keyof TakeoverFailedTaskErrors];
 
 export type TakeoverFailedTaskResponses = {
     /**

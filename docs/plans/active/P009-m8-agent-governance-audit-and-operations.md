@@ -1,8 +1,8 @@
 ---
 title: M8 Agent 治理、审计与运营看板落地计划
 plan_id: P009
-status: Draft
-version: 0.1.0
+status: Review
+version: 0.2.0
 owner: 曾旭辉
 reviewers:
   - 李彬
@@ -190,17 +190,17 @@ operations.controller → generated api-client → admin/owner pages
 
 ## 8. 实施就绪门禁
 
-编码就绪：**Not Ready**。
+编码就绪：**Not Ready**（BLK-P009-006：M7 未 Ready/合并）。
 
 ### Blocking
 
-| 编号 | 问题 | 推荐决策 | 状态 |
+| 编号 | 问题 | 决策 | 状态 |
 |---|---|---|---|
-| BLK-P009-001 | AgentControl 只有按 controlId 暂停/恢复，但没有创建/upsert 控制项的契约；新 Owner/Conversation/Collection 无 controlId | pause 改为 scopeType+scopeId 的幂等 upsert 命令；resume 使用 controlId+If-Match | 待李彬确认 |
-| BLK-P009-002 | AgentControlResponse 有 version，但写端点无 If-Match/Idempotency-Key | pause 使用 Idempotency-Key；resume/takeover 使用 If-Match，409 返回最新状态 | 待李彬确认 |
-| BLK-P009-003 | FailedTaskResponse 复用 TaskState，但现有表状态为 FAILED/RECOVERED，无法表达 TAKEN_OVER/RETRY_SUBMITTED | 新建 FailedTaskStatus：FAILED/TAKEN_OVER/RETRY_SUBMITTED/RECOVERED；保存 takeover/retry 引用 | 待李彬确认 |
-| BLK-P009-004 | “其他角色仅本人业务范围”缺精确对象域规则 | ROLE-002：客服域；ROLE-003：账单/催缴/财务审批域；ROLE-004：分配给本人的工单域；多角色并集 | 待李彬确认 |
-| BLK-P009-005 | Dashboard 指标是 Tenant 总量还是个人可处理量未冻结 | pendingWorkItems 按本人可处理；其他指标按角色可见业务域的 Tenant 汇总；金额使用 Decimal 字符串 | 待李彬确认 |
+| BLK-P009-001 | AgentControl 只有按 controlId 暂停/恢复，但没有创建/upsert 控制项的契约；新 Owner/Conversation/Collection 无 controlId | **已确认**：pause 改为 `POST /agent-controls/pause`（scopeType+scopeId 幂等 upsert）；resume 改为 `POST /agent-controls/resume`（scopeType+scopeId + If-Match）；DB 唯一索引 `uq_agent_control_paused` 已支持 | 已关闭（API v1.0.9） |
+| BLK-P009-002 | AgentControlResponse 有 version，但写端点无 If-Match/Idempotency-Key | **已确认**：pause 使用 Idempotency-Key；resume 使用 If-Match；409 返回最新状态 | 已关闭（API v1.0.9） |
+| BLK-P009-003 | FailedTaskResponse 复用 TaskState，但现有表状态为 FAILED/RECOVERED，无法表达 TAKEN_OVER/RETRY_SUBMITTED | **已确认**：新建 FailedTaskStatus（FAILED/TAKEN_OVER/RETRY_SUBMITTED/RECOVERED）；FailedTaskResponse 增加 takeoverBy/takeoverAt/retryKey | 已关闭（API v1.0.9） |
+| BLK-P009-004 | “其他角色仅本人业务范围”缺精确对象域规则 | **已确认**：ROLE-002 客服域（CONVERSATION）；ROLE-003 账单/催缴/财务审批域（COLLECTION）；ROLE-004 分配给本人的工单域；多角色并集；x-role-domains 写入 API | 已关闭（API v1.0.9） |
+| BLK-P009-005 | Dashboard 指标是 Tenant 总量还是个人可处理量未冻结 | **已确认**：pendingWorkItems 按本人可处理；其他指标按角色可见业务域的 Tenant 汇总；金额使用 Decimal 字符串；查询失败降级为明确不可用 | 已关闭（API v1.0.9） |
 | BLK-P009-006 | M7 尚未完成页面、证据、人工验收并合入基线 | M8 仅执行 M8-0；M7 Ready/合并后同步基线再激活 P009 | 阻塞核心编码 |
 
 ### Assumption
@@ -211,9 +211,9 @@ operations.controller → generated api-client → admin/owner pages
 
 ### 达到 Ready 的条件
 
-1. 李彬确认 BLK-P009-001～005。
+1. ~~李彬确认 BLK-P009-001～005。~~ ✅ 已确认并关闭（API v1.0.9）。
 2. M7 达到 Ready 并确定 M8 stacked 分支同步方式。
-3. API Contract、Domain/Design 受影响事实传播完成，生成 Client 无 drift。
+3. ~~API Contract、Domain/Design 受影响事实传播完成，生成 Client 无 drift。~~ ✅ API v1.0.9 + Client 已重新生成。
 4. P009 独立 Review 通过并转 Active。
 
 ## 9. 变更传播规则
@@ -257,7 +257,7 @@ git diff --check
 
 - [x] 2026-08-31：创建独立 M8 worktree/branch，完成权威文档和实现基线审计。
 - [x] 2026-08-31：创建 P009 Draft，暂定 Migration V23～V24，登记六项 Blocking。
-- [ ] 李彬确认 BLK-P009-001～005。
+- [x] 2026-08-31：M8-0 — 关闭 BLK-P009-001～005（API v1.0.9：pause/resume 改 scopeType+scopeId，FailedTaskStatus 四态，角色域规则，看板口径），重新生成 Client，P009 Draft → Review v0.2.0。
 - [ ] M7 Ready/合并后同步 M8 基线。
 - [ ] P009 独立 Review 并转 Active。
 - [ ] M8-1～M8-8 实施。

@@ -1,7 +1,7 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.0.8
+  version: 1.0.9
   owner: 李彬
   reviewers:
     - 曾旭辉
@@ -2663,44 +2663,66 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AgentControlPage'
-  /agent-controls/{controlId}/pause:
+  /agent-controls/pause:
     post:
       operationId: pauseAgentControl
       tags: [agent-controls]
       summary: 暂停自动动作
-      description: 经理暂停 Agent 或指定业主全部自动动作；客服暂停业主对话；财务人工暂停催缴（FR-AGT-006）。
-        暂停不删除任务与审计（US-008）。
+      description: >
+        经理暂停 Agent 或指定业主全部自动动作；客服暂停业主对话；财务人工暂停催缴（FR-AGT-006）。
+        暂停不删除任务与审计（US-008）。幂等 upsert：scopeType+scopeId 已暂停时返回现有控制项。
+        BLK-P009-001/002 决策。
       x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      x-role-domains: >
+        ROLE-001 全域；ROLE-002 客服域（CONVERSATION）；ROLE-003 财务域（COLLECTION）；
+        AGENT scope 仅 ROLE-001。
       parameters:
-        - { $ref: '#/components/parameters/AgentControlIdParam' }
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/AgentControlActionRequest'
+              $ref: '#/components/schemas/AgentControlPauseRequest'
       responses:
         '200':
-          description: 已暂停
+          description: 已暂停（幂等：已暂停时返回现有控制项）
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/AgentControlResponse'
-  /agent-controls/{controlId}/resume:
+        '404':
+          description: scopeType+scopeId 指向的对象不存在或不属于当前 Tenant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: 版本冲突（并发 resume 后再 pause）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /agent-controls/resume:
     post:
       operationId: resumeAgentControl
       tags: [agent-controls]
       summary: 恢复自动动作
-      description: 恢复必须校验对应业务权限并记录原因（FR-AGT-006）。
+      description: >
+        恢复必须校验对应业务权限并记录原因（FR-AGT-006）。
+        使用 If-Match 版本头防止并发。BLK-P009-002 决策。
       x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      x-role-domains: >
+        ROLE-001 全域；ROLE-002 客服域（CONVERSATION）；ROLE-003 财务域（COLLECTION）；
+        AGENT scope 仅 ROLE-001。
       parameters:
-        - { $ref: '#/components/parameters/AgentControlIdParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/AgentControlActionRequest'
+              $ref: '#/components/schemas/AgentControlResumeRequest'
       responses:
         '200':
           description: 已恢复
@@ -2708,6 +2730,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AgentControlResponse'
+        '404':
+          description: 控制项不存在或不属于当前 Tenant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: 版本冲突（返回最新状态）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /failed-tasks:
     get:
       operationId: listFailedTasks
@@ -2735,7 +2769,9 @@ paths:
       operationId: takeoverFailedTask
       tags: [agent-controls]
       summary: 接管失败任务
-      description: 人工接管后在业务页面处理（FLOW-007）。
+      description: >
+        人工接管后在业务页面处理（FLOW-007）。接管原子创建 FAILED_TASK WorkItem。
+        BLK-P009-003 决策：FAILED → TAKEN_OVER。
       x-roles: [ROLE-001, ROLE-002, ROLE-003]
       parameters:
         - { $ref: '#/components/parameters/FailedTaskIdParam' }
@@ -2746,6 +2782,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FailedTaskResponse'
+        '404':
+          description: 失败任务不存在或不属于当前 Tenant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: 已被接管或已恢复
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /failed-tasks/{taskId}/retry:
     post:
       operationId: retryFailedTask
@@ -2794,7 +2842,10 @@ paths:
       operationId: getDashboardSummary
       tags: [dashboard]
       summary: 管理看板摘要
-      description: 待处理工单、超时工单、欠费摘要、待审批、服务争议与 Agent 暂停状态（FR-OPS-006）。
+      description: >
+        待处理工单、超时工单、欠费摘要、待审批、服务争议与 Agent 暂停状态（FR-OPS-006）。
+        BLK-P009-005 决策：pendingWorkItems 按本人可处理；其他指标按角色可见业务域的 Tenant 汇总；
+        金额使用 Decimal 字符串。查询失败降级为明确不可用，不伪造 0。
       x-roles: [ROLE-001, ROLE-002, ROLE-003]
       responses:
         '200':
@@ -2808,9 +2859,12 @@ paths:
       operationId: listAuditEvents
       tags: [audit]
       summary: 审计查询
-      description: 按时间、业务对象、人员、Agent、风险等级与结果查询（FR-OPS-003、US-009）。审计覆盖
+      description: >
+        按时间、业务对象、人员、Agent、风险等级与结果查询（FR-OPS-003、US-009）。审计覆盖
         登录安全事件、导入、关键业务变更、Agent 决策、工具调用、审批与暂停接管（FR-OPS-001），且普通
-        业务用户不得修改或删除（FR-OPS-002）。ROLE-001 全部查询；其他角色仅本人业务范围（PRD 权限矩阵）。
+        业务用户不得修改或删除（FR-OPS-002）。
+        BLK-P009-004 决策：ROLE-001 全域；ROLE-002 客服域；ROLE-003 账单/催缴/财务审批域；
+        ROLE-004 分配给本人的工单域；多角色并集。
       x-roles: [ROLE-001, ROLE-002, ROLE-003, ROLE-004]
       parameters:
         - { $ref: '#/components/parameters/OffsetParam' }
@@ -4976,24 +5030,44 @@ components:
             items:
               type: array
               items: { $ref: '#/components/schemas/AgentControlResponse' }
-    AgentControlActionRequest:
+    AgentControlPauseRequest:
       type: object
-      required: [reason]
+      required: [scopeType, scopeId, reason]
+      description: BLK-P009-001 决策：pause 使用 scopeType+scopeId 幂等 upsert
       properties:
+        scopeType: { $ref: '#/components/schemas/AgentControlScope' }
+        scopeId: { type: string, format: uuid, description: AGENT=预置 UUID，OWNER=ownerAccountId，CONVERSATION=conversationId，COLLECTION=collectionTaskId }
         reason: { type: string, minLength: 1, maxLength: 500 }
+    AgentControlResumeRequest:
+      type: object
+      required: [scopeType, scopeId, reason]
+      description: BLK-P009-001 决策：resume 使用 scopeType+scopeId + If-Match 版本
+      properties:
+        scopeType: { $ref: '#/components/schemas/AgentControlScope' }
+        scopeId: { type: string, format: uuid }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    FailedTaskStatus:
+      type: string
+      enum: [FAILED, TAKEN_OVER, RETRY_SUBMITTED, RECOVERED]
+      description: >
+        BLK-P009-003 决策：FAILED=最终失败等待处理；TAKEN_OVER=人工已接管；
+        RETRY_SUBMITTED=重试已提交等待结果；RECOVERED=重试成功恢复正常。
     FailedTaskResponse:
       type: object
       required: [id, taskType, status, attempts, createdAt]
       properties:
         id: { type: string, format: uuid }
         taskType: { type: string }
-        status: { $ref: '#/components/schemas/TaskState' }
+        status: { $ref: '#/components/schemas/FailedTaskStatus' }
         attempts: { type: integer, minimum: 0 }
         maxAttempts: { type: integer, minimum: 1 }
         lastErrorCode: { type: string }
         lastErrorMessage: { type: string }
         retryable: { type: boolean }
         correlationId: { type: string }
+        takeoverBy: { type: [string, "null"], format: uuid, description: 接管人 ID（TAKEN_OVER 时非空） }
+        takeoverAt: { type: [string, "null"], format: date-time }
+        retryKey: { type: [string, "null"], description: 重试幂等键（RETRY_SUBMITTED 时非空） }
         createdAt: { type: string, format: date-time }
     FailedTaskPage:
       allOf:

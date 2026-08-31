@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.51.1
+version: 1.52.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -112,8 +112,8 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 1. **M7 继续收口**：核心后端与 Agent 自动验证已全绿；完成 PAGE-COL-001/PAGE-OWN-003、Evidence、状态文档和真实浏览器人工验收后再做最终 Review，P008 继续保持 Review。
 2. **M5 PR #32 等待正式 Review**：核心工单/审批/超时/维修 Agent 链路自动验证通过；Review 中确认并接线客服 Agent `create-work-order`，随后执行真实浏览器人工验收。
 3. M6（P005）已完成，等待项目负责人复审。
-4. API Contract 当前为 Active v1.0.7；M8-0 需先关闭 P009 契约 Blocking，再决定下一版本升级。
-5. **M8 仅进入准备阶段**：已创建 P009 Draft 和 stacked 分支 `feat/m8-agent-governance-operations`，暂定 V23～V24；AgentControl 可达入口/版本、FailedTask 状态、审计数据范围、看板口径和 M7 依赖六项 Blocking 未关闭，禁止开始核心编码。
+4. API Contract 升级到 v1.0.9（M8-0 完成）：AgentControl scopeType+scopeId 幂等 upsert、FailedTaskStatus 四态、角色域规则、看板口径已确认；Client 已重新生成。
+5. **M8-0 编码就绪已完成**：P009 Review v0.2.0，BLK-P009-001～005 已关闭，仅 BLK-P009-006（M7 Ready/合并）阻塞核心编码。M7 Ready 后同步基线，激活 P009 并开始 M8-1。
 
 ## 当前阻塞
 
@@ -131,7 +131,7 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 - `docs/plans/active/P006-m4-agent-runtime-and-customer-service-agent.md`（Active v1.0.0，2026-08-21；M4 Agent 运行时底座与客服 Agent，负责人李彬，三决策已确认，P006-M4-1a/1b/2/3/4a/4b/5/6 已完成，M4 里程碑完成）
 - `docs/plans/active/P007-m5-workorder-and-approval.md`（Active v1.2.0，2026-08-29；M5 实现与自动验证完成，等待最终 Review 和真实浏览器人工验收，负责人曾旭辉）
 - `docs/plans/active/P008-m7-collection-and-disputes.md`（Review v1.0.0；M7 页面、Evidence、文档和人工验收待收口）
-- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Draft v0.1.0；M8-0 编码就绪准备，Blocking 未关闭）
+- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Review v0.2.0；M8-0 编码就绪完成，BLK-P009-001～005 已关闭，API v1.0.9，M7 Ready 后可激活核心编码）
 
 ## 当前验证状态
 

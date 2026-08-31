@@ -78,7 +78,7 @@ related_documents:
 - `docs/plans/active/P006-m4-agent-runtime-and-customer-service-agent.md`（Active v1.0.0，2026-08-21；M4 Agent 运行时底座与客服 Agent，负责人李彬，三决策已确认，P006-M4-1a/1b/2/3/4a/4b/5/6 已完成，M4 里程碑完成）
 - `docs/plans/active/P007-m5-workorder-and-approval.md`（Active v1.2.1，2026-08-29；M5 核心实现与自动验证完成，PR #32 等待正式 Review；客服 Agent `create-work-order` 接线与真实浏览器人工验收待完成，负责人曾旭辉）
 - `docs/plans/active/P008-m7-collection-and-disputes.md`（Review v1.0.0；M7 核心后端与 Agent 自动验证收口中，页面/证据/人工验收待完成，负责人曾旭辉）
-- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Draft v0.1.0；M8 编码就绪准备，六项 Blocking 未关闭，仅允许执行 M8-0，负责人曾旭辉、公共 operations 由李彬协作）
+- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Review v0.2.0；M8-0 编码就绪完成，BLK-P009-001～005 已关闭，API v1.0.9，M7 Ready 后可激活核心编码，负责人曾旭辉）
 
 Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~17、P007→V18~V20、P008→V21~V22、P009→V23~V24（Draft 预留，待李彬确认），见 `docs/PLANS.md` §2。
 
