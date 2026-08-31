@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.52.0
+version: 1.53.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环已完成并通过验收；M4 Agent 运行时底座与客服 Agent 已完成；M5 报修与审批（P007）已完成（PR #32 于2026-08-30 合入 main，Java 287/287、前端 65/65、Python 67/67 全绿）；M6 账单与缴费已完成（PR #30 合入 main）。M7 智能追缴（P008）**实现基本完成，等待 PR Review**：collection 模块全量实现（Migration V21/V22、每日扫描、缴费承诺、服务争议、审批执行器、财务追缴 Agent Subgraph）、Phase 3-6b 修复全部完成（2026-08-30/31 共 33 个提交）、Java 338/338 全绿（含 45 个 M7 新增 collection 测试）、Python 88/88 全绿（含 13 个 collection eval）。M7-0~M7-7 已完成，M7-8（验收文档与前端页面）进行中。稳定产品与工程文档保持 Active，追踪矩阵相关行保持 Ready。
+M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环已完成并通过验收；M4 Agent 运行时底座与客服 Agent 已完成；M5 报修与审批（P007）已完成（PR #32 于2026-08-30 合入 main）；M6 账单与缴费已完成（PR #30 合入 main）。M7 智能追缴（P008）**实现完成，P0 问题已修复，等待 PR Review**：collection 模块全量实现（Migration V21/V22、每日扫描、缴费承诺、服务争议、审批执行器、财务追缴 Agent Subgraph）、P0 级 Review 问题已全部修复（事务边界重构 + disputeId 提取）、Java 338/338 全绿、Python 88/88 全绿。M7-0~M7-7 已完成，M7-8（验收文档与前端页面）进行中。稳定产品与工程文档保持 Active，追踪矩阵相关行保持 Ready。
 
 ## 当前负责人
 
@@ -106,11 +106,11 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 
 ## 进行中
 
-- P008-M7（智能追缴与争议）：**M7-0~M7-7 已完成，M7-8 进行中（2026-08-31）**。collection 模块全量实现：Migration V21/V22（collection 四表 + 种子）、每日扫描 Worker、缴费承诺状态机（RECORDED→DUE→FULFILLED/BROKEN/CANCELLED）、服务争议状态机（OPEN→SERVICE_RESOLVED→RECOVERY_PENDING→CLOSED）、COLLECTION_RESUME/COLLECTION_LETTER_SEND 审批执行器、财务追缴 Agent Subgraph（10 节点）、Orchestrator COLLECTION 路由切换、ToolWhitelist M7 工具注册。Phase 3-6b 修复全部完成（33 个提交）。测试基线：Java 338/338 全绿（含 45 个 M7 新增）、Python 88/88 全绿（含 13 个 collection eval）、前端构建成功、Migration V1~V22 全部通过。**M7-8 待完成**：验收文档、前端 PAGE-COL-001/PAGE-OWN-003、CHANGELOG 更新。证据 `docs/plans/active/P008-m7-collection-and-disputes.md`。
+- P008-M7（智能追缴与争议）：**M7-0~M7-7 已完成，P0 问题已修复，M7-8 进行中（2026-08-31）**。collection 模块全量实现：Migration V21/V22、每日扫描 Worker、缴费承诺状态机、服务争议状态机、审批执行器、财务追缴 Agent Subgraph（10 节点）、Orchestrator COLLECTION 路由切换、ToolWhitelist M7 工具注册。P0 级 Review 问题已全部修复：事务边界重构（每笔账单独立事务 + scheduleNextScan 独立事务）+ disputeId 从 state 提取真实 ID。测试基线：Java 338/338 全绿、Python 88/88 全绿、Migration V1~V22 全部通过。**M7-8 待完成**：验收文档、前端 PAGE-COL-001/PAGE-OWN-003。证据 `docs/plans/active/P008-m7-collection-and-disputes.md`。
 
 ## 下一步
 
-1. **M7 PR 提交与 Review**：M7-0~M7-7 实现已完成，需提交 PR 并等待正式 Review。Review 重点：每日扫描可靠性、状态机完整性、Agent 工具真实调用、跨 Tenant 安全矩阵。
+1. **M7 PR 提交与 Review**：P0 问题已修复，可提交 PR 并等待正式 Review。
 2. **M7-8 完成**：验收文档、前端 PAGE-COL-001/PAGE-OWN-003。
 3. **M5 客服 Agent `create-work-order` 接线**：OpenAPI/Agent Spec 已定义但未在 Java/ToolWhitelist/Python tool client 落地，需确认并接线。
 4. **M8（Agent 治理、审计与运营看板）准备**：M7 PR 合入后可启动。
