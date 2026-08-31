@@ -1,0 +1,285 @@
+---
+title: M8 Agent 治理、审计与运营看板落地计划
+plan_id: P009
+status: Draft
+version: 0.1.0
+owner: 曾旭辉
+reviewers:
+  - 李彬
+created_at: 2026-08-31
+last_updated: 2026-08-31
+scope:
+  - AgentControl 全范围暂停与恢复
+  - 失败任务接管、重试与降级展示
+  - WorkItem 个人待办与统一任务查询
+  - AuditEvent 只追加审计及权限查询
+  - 管理工作台运营摘要
+  - PAGE-AGT-002、PAGE-AUDIT-001、PAGE-HOME-001、PAGE-OWN-001 状态完善
+  - TEST-E2E-001 黄金场景与 TEST-UAT-001 人工脚本
+  - Migration V23～V24
+out_of_scope:
+  - 新增第四个业务 Agent 或修改 L1/L2/L3 风险等级
+  - M7 催缴业务本体和 PAGE-COL-001/PAGE-OWN-003 主体实现
+  - 性能压测、容量数据集与恢复演练（M9）
+  - 通用 BI、规则引擎、消息队列或操作系统级推送
+governing_document: docs/09-delivery-plan.md（M8 里程碑）
+---
+
+# M8 Agent 治理、审计与运营看板落地计划
+
+本 ExecPlan 是持续维护的活文档。执行过程中必须维护进度、发现与意外、决策日志、结果与复盘和修订记录。
+
+## 1. 目标与最终结果
+
+本计划落实 Delivery Plan 的 M8，覆盖 `US-008`、`US-009`、`US-010`。完成后应得到以下可观察结果：
+
+1. 有权限人员可以按业务范围暂停和恢复客服、维修、财务追缴 Agent，以及指定业主、对话和催缴范围；暂停期间相关 Agent 写工具均被拒绝，恢复记录原因、操作者与时间。
+2. Agent/Worker 最终失败不会静默丢弃。人工可以查看上下文、接管失败任务，或在目标状态仍有效时提交一次幂等重试；重复操作不产生重复副作用。
+3. 内部用户可查看分配给自己的对话、工单、验收、催缴、审批和失败任务待办，并跳转到真实业务对象。
+4. 审计记录以只追加方式保存，可按时间、对象、人员/Agent、风险等级和结果查询，并从业务对象追溯 Agent 决策、工具调用、审批和人工操作。
+5. 管理工作台展示经过明确口径定义的待办、超时工单、欠费、待审批、服务争议和 Agent 暂停摘要，不展示未经验证的商业收益。
+6. `US-010` 黄金场景可以在管理端、维修端和业主端完整观察，关联对象可互相跳转，自动与人工动作共享 correlationId。
+
+## 2. 当前工作区状态
+
+- 分支：`feat/m8-agent-governance-operations`。
+- Worktree：`.worktrees/m8`。
+- 基线：M7 stacked commit `df7d57d`；M8 分支必须在 M7 最终 Review/合并后同步基线，不得绕过依赖直接合入 `main`。
+- M7 当前自动验证基线：Java 338/338、Python 88/88、前端 65/65；P008 仍为 Review，PAGE-COL-001/PAGE-OWN-003、文档和人工验收尚未收口。
+- 已有数据库：V13 `agent_control`、`work_item`、`failed_task`；V18/V19/V20/V21/V22 已扩展 WorkItem、审批、超时和催缴能力。
+- 已有代码：AgentControl 只读门禁、WorkItem 创建/幂等创建、FailedTask 登记；M8 管理 REST Controller、审计持久化和看板尚不存在。
+- 已有前端：PAGE-AGT-002 为占位页；PAGE-HOME-001 尚未完整实现；PAGE-AUDIT-001 尚不存在。
+- API Contract v1.0.7 已定义 M8 端点，但存在 §8 所列 Blocking，当前不可直接驱动高风险写操作实现。
+
+## 3. 工作范围
+
+### 3.1 包含
+
+- `agentbridge`：AgentControl 管理命令、对象归属校验、暂停门禁、列表和安全审计。
+- `operations`：AuditEvent、FailedTask、WorkItem 查询、Dashboard projection/query、统一 Task 查询协调。
+- `workflow`、`agentbridge`、`importjob`：通过公开 API 为重试和统一任务详情提供类型安全端口，不允许 operations 直查其他模块表。
+- `identity`、`customerservice`、`workorder`、`billing`、`collection`、`approval`：发布最小、脱敏、版本化 OperationsEvent 或实现只读贡献端口。
+- `apps/web`：PAGE-AGT-002、PAGE-AUDIT-001、PAGE-HOME-001 和 PAGE-OWN-001 的 M8 状态完善。
+- `docs/06-api-contract.yaml`、生成 Client、测试、Evidence、CURRENT/CHANGELOG 和人工验收脚本。
+
+### 3.2 明确不包含
+
+- 不改变 M5/M7 已确认的工单、审批、催缴状态机。
+- 不新增财务或维修写工具。
+- 不引入 Kafka/RabbitMQ/Redis、通用事件总线或外部 BI。
+- 不在 M8 实施性能优化；M8 只建立可测查询，性能基准属于 M9。
+
+## 4. 明确不包含内容
+
+若实现过程中发现需要修改 Active PRD、风险等级、财务审批角色或黄金场景业务顺序，必须停止编码，先按文档传播规则提出变更，不得在 P009 内自行决定。
+
+## 5. 关键约束和权威事实来源
+
+- PRD：`US-008~010`、`FR-AGT-005~010`、`FR-OPS-001~006`、`AC-003/023/024/027`。
+- Product Design：`PAGE-AGT-002`、`PAGE-AUDIT-001`、`PAGE-HOME-001`、`PAGE-OWN-001`、`FLOW-007/008`。
+- Domain Model：`ENTITY-AGT-002`、`ENTITY-OPS-001/002`、`INV-001/007/009/011`、审计字段要求。
+- System Design：operations 只通过已提交事件/公开端口构建投影，不反向控制业务状态机；禁止跨模块 Repository 和表直查。
+- API Contract：`agent-controls`、`failed-tasks`、`work-items`、`dashboard`、`audit`、`tasks`。
+- Quality Spec：`TEST-AGT-001`、`TEST-REL-001~003`、`TEST-SEC-006~008`、`TEST-SM-009`、`TEST-E2E-001`、`TEST-UAT-001`。
+- Migration：P009 暂定独占 V23～V24；编号在 M8-0 激活前由李彬确认。
+
+### 5.1 不变量
+
+1. 人工、Worker、Agent Tool 使用相同状态机、权限、幂等和审计门禁。
+2. 暂停/接管不删除业务任务、AgentRun、WorkItem 或 AuditEvent。
+3. AuditEvent 只追加，普通业务角色没有更新和删除入口。
+4. operations 不直接更新工单、账单、审批、催缴或 AgentRun 状态；重试必须调用来源模块公开命令。
+5. 所有对象 ID 先绑定 Tenant/Community，再校验角色和业务范围；跨 Tenant 不存在与无权限统一 404。
+6. 看板和审计只保存最小脱敏信息，不复制付款凭据、附件内容、消息全文、模型原始 Prompt 或密钥。
+
+## 6. 受影响文件与模块关系
+
+```text
+identity/customerservice/workorder/billing/collection/approval/agentbridge/workflow
+        │  OperationsEvent / DashboardMetricContributor / TaskQueryPort
+        ▼
+operations.api
+        ▼
+operations.application → operations.repository → audit_event / projection tables
+        ▼
+operations.controller → generated api-client → admin/owner pages
+```
+
+- 业务模块可依赖 `operations.api` 发布脱敏事件或实现贡献端口。
+- `operations` 不引用业务模块 application/repository/dto，不通过 SQL JOIN 其他模块业务表。
+- AgentControl 表由 `agentbridge` 所有；operations 仅消费其公开摘要或事件。
+- workflow_task、agent_run、import_batch 的重试与详情由各自模块公开端口提供，M8 不复制状态机。
+
+## 7. 里程碑与实施顺序
+
+### M8-0：编码就绪与契约激活
+
+- 关闭 §8 的 Blocking，确认 API、权限、状态机、审计目录和看板口径。
+- API Contract 升级到下一版本并重新生成 Client。
+- P009 从 Draft → Review → Active；未 Active 前禁止执行 M8-1 以后核心实现。
+- 记录 M7 最终合并基线和 P009 Migration 区间。
+
+验证：OpenAPI、Client drift、文档交叉引用、编码就绪清单全部通过。
+
+### M8-1：V23 AuditEvent 与 Operations 基础
+
+- 新建 `audit_event`：Tenant/Community、actorType/id/name、action、riskLevel、objectType/id、from/to、result、reason、correlationId、context JSONB、occurredAt。
+- FORCE RLS、复合 Tenant 约束、不可变权限、查询索引；禁止 UPDATE/DELETE 的应用入口。
+- 定义版本化、脱敏的 `OperationsEvent`，接入登录安全、导入、关键业务状态、Agent 决策/工具、审批、暂停/恢复、失败接管/重试。
+- 审计写入失败策略必须明确：安全与财务关键操作采用同事务 BEFORE_COMMIT；仅展示投影可 AFTER_COMMIT 重试。
+
+验证：MigrationTest、AuditIntegrationTest、append-only 负向、RLS/Tenant B、安全字段脱敏。
+
+### M8-2：AgentControl 全范围管理
+
+- 实现列表、暂停、恢复；按 scopeType 校验目标真实存在且属于当前 Tenant。
+- AGENT 使用 `AgentScopeConstants`；OWNER/CONVERSATION/COLLECTION 使用来源模块公开查询端口。
+- ROLE-001/002/003 多角色权限取并集；暂停与恢复均记录原因和 AuditEvent。
+- 幂等、版本冲突、连续请求上下文隔离、暂停期间 Tool 写拒绝。
+
+验证：AgentControlIntegrationTest、并发暂停/恢复、三类 Agent 和三类对象范围、跨 Tenant 404。
+
+### M8-3：失败任务、人工接管与安全重试
+
+- 明确 AgentRun/WorkflowTask 两类失败来源，统一 FailedTaskResponse，不复制来源状态机。
+- takeover 原子创建一个 FAILED_TASK WorkItem 并记录接管人；retry 校验 retryable 和目标版本后调用来源模块公开重试端口。
+- 重试使用 Idempotency-Key 和稳定 business key；同一失败任务只能存在一个有效重试。
+- 原任务上下文、失败码、correlationId、重试结果均可追溯。
+
+验证：失败→接管、失败→重试、重复请求、不可重试、业务状态变化、来源任务不存在、跨 Tenant。
+
+### M8-4：个人待办、统一任务详情与运营摘要
+
+- 完成 WorkItem 分页与本人/角色可见性；只返回最小对象摘要和跳转引用。
+- `getTask` 通过来源模块 TaskQueryPort 协调 import/workflow/agent run，不以跨表 JOIN 实现。
+- Dashboard 使用 projection 或贡献端口，按确认口径统计 pendingWorkItems、overdueWorkOrders、pendingApprovals、activeDisputes、pausedAgents、arrearsSummary。
+- 看板查询失败降级为明确不可用，不伪造 0。
+
+验证：角色组合、分页 total、一致快照、无权对象、金额 Decimal、空态与部分贡献失败。
+
+### M8-5：审计查询和业务追溯
+
+- 实现 list/get AuditEvent；过滤时间、对象、actor、Agent、riskLevel、result。
+- ROLE-001 可查询 Tenant 全部；其他角色按 M8-0 决策的业务域范围裁剪，多角色并集。
+- 业务对象详情通过 correlationId 和 object references 跳转，不返回敏感 payload。
+
+验证：查询组合、分页、排序稳定、字段级授权、跨 Tenant、不存在/无权统一 404、不可修改/删除。
+
+### M8-6：管理端与业主端页面
+
+- PAGE-AGT-002：Agent/Owner/Conversation/Collection 控制、失败任务三态、接管/重试和冲突刷新。
+- PAGE-AUDIT-001：筛选、列表、详情抽屉、对象跳转和字段脱敏。
+- PAGE-HOME-001：个人待办、运营摘要和授权导航。
+- PAGE-OWN-001：消息、报修、账单和 Agent 状态摘要；不得暴露内部审计或失败细节。
+- 全部页面覆盖加载、空、错误、403、404、409、处理中、暂停/接管状态。
+
+验证：Vitest 生产逻辑导入测试、typecheck/lint/build、生成 Client 使用检查。
+
+### M8-7：安全矩阵与黄金场景
+
+- 完成 TEST-SEC-006/007/008：人工、后台任务、Agent Tool 三入口越权矩阵。
+- 完成 TEST-AGT-001、TEST-REL-001/002/003、TEST-SM-009 回归。
+- TEST-E2E-001 以 Mock Gateway 跑通 `US-010` 全 10 步，验证关联 ID、暂停/恢复、审批、维修、承诺和审计。
+- 真实 MiMo 黄金场景保留为人工 UAT，不在自动测试中写入密钥。
+
+### M8-8：Evidence、文档和人工验收
+
+- 更新 API Contract、Agent Spec（仅实现状态/Prompt 变化时）、Quality/Traceability（仅事实变化时）、P009、CURRENT、00-index、CHANGELOG。
+- 生成 `evidence/P009-M8-evidence.md` 和 TEST-UAT-001 脚本。
+- 李彬执行或授权真实浏览器黄金场景验收；验收前 P009 不归档。
+
+## 8. 实施就绪门禁
+
+编码就绪：**Not Ready**。
+
+### Blocking
+
+| 编号 | 问题 | 推荐决策 | 状态 |
+|---|---|---|---|
+| BLK-P009-001 | AgentControl 只有按 controlId 暂停/恢复，但没有创建/upsert 控制项的契约；新 Owner/Conversation/Collection 无 controlId | pause 改为 scopeType+scopeId 的幂等 upsert 命令；resume 使用 controlId+If-Match | 待李彬确认 |
+| BLK-P009-002 | AgentControlResponse 有 version，但写端点无 If-Match/Idempotency-Key | pause 使用 Idempotency-Key；resume/takeover 使用 If-Match，409 返回最新状态 | 待李彬确认 |
+| BLK-P009-003 | FailedTaskResponse 复用 TaskState，但现有表状态为 FAILED/RECOVERED，无法表达 TAKEN_OVER/RETRY_SUBMITTED | 新建 FailedTaskStatus：FAILED/TAKEN_OVER/RETRY_SUBMITTED/RECOVERED；保存 takeover/retry 引用 | 待李彬确认 |
+| BLK-P009-004 | “其他角色仅本人业务范围”缺精确对象域规则 | ROLE-002：客服域；ROLE-003：账单/催缴/财务审批域；ROLE-004：分配给本人的工单域；多角色并集 | 待李彬确认 |
+| BLK-P009-005 | Dashboard 指标是 Tenant 总量还是个人可处理量未冻结 | pendingWorkItems 按本人可处理；其他指标按角色可见业务域的 Tenant 汇总；金额使用 Decimal 字符串 | 待李彬确认 |
+| BLK-P009-006 | M7 尚未完成页面、证据、人工验收并合入基线 | M8 仅执行 M8-0；M7 Ready/合并后同步基线再激活 P009 | 阻塞核心编码 |
+
+### Assumption
+
+1. AuditEvent `context` 只存引用与脱敏摘要，单条 JSONB 上限由实现测试确定但不得存消息全文、附件内容、凭据或 Prompt。
+2. Dashboard 使用实时轻量投影/贡献端口，不在 V1 引入物化视图刷新任务；若 500 户数据实测不达标，M9 再补索引或投影表。
+3. WorkItem 的完成/取消操作继续由真实业务页面完成；M8 不提供绕过业务状态机的通用“完成待办”按钮。
+
+### 达到 Ready 的条件
+
+1. 李彬确认 BLK-P009-001～005。
+2. M7 达到 Ready 并确定 M8 stacked 分支同步方式。
+3. API Contract、Domain/Design 受影响事实传播完成，生成 Client 无 drift。
+4. P009 独立 Review 通过并转 Active。
+
+## 9. 变更传播规则
+
+- 权限或状态变化：PRD/Domain → Product Design → API → Quality/Traceability → P009 → Code。
+- API 变化：先改 `docs/06-api-contract.yaml`，再生成 Client，最后实现。
+- 表结构只通过 V23/V24 追加 Migration，不修改已经执行的 V13/V18 等历史脚本；当前分支尚未合并前的 M7 V21/V22 由 P008 自行收口。
+- 进度只在真实验证后更新 P009/CURRENT；CHANGELOG 只记录达到交付条件的用户可见变化。
+
+## 10. 验证与人工验收
+
+自动门禁：
+
+```text
+apps/server/mvnw.cmd clean verify
+uv run ruff check .
+uv run mypy src
+uv run pytest -W error::RuntimeWarning
+npm run typecheck:web
+npm run lint:web
+npm run test:web
+npm run build:web
+npm run check:openapi
+npm run check:client
+git diff --check
+```
+
+必须补充：ModulithStructureTest、MigrationTest、M8 Integration/Security tests、TEST-E2E-001。最终需连续两次 Java `clean verify` 成功，并记录真实数字和退出码。
+
+人工验收：按 PRD §13 `US-010` 全 10 步，覆盖 Chrome/Edge 冻结版本、三端跳转、403/404/409、暂停/恢复、失败接管和审计追溯。
+
+## 11. 风险、幂等与恢复
+
+- AgentControl 并发：唯一有效 PAUSED + version；重复暂停返回同一有效控制项。
+- FailedTask 重试：稳定 retry key；来源状态变化时 409，不修改旧失败记录。
+- AuditEvent：只追加；写入失败不得产生“业务成功但关键审计缺失”的不可识别状态。
+- Projection：消费者幂等，以 eventId/businessKey 防重；重放不重复计数。
+- E2E：固定虚构 Tenant 数据，失败后可整库重建，不依赖测试顺序。
+
+## 12. 进度
+
+- [x] 2026-08-31：创建独立 M8 worktree/branch，完成权威文档和实现基线审计。
+- [x] 2026-08-31：创建 P009 Draft，暂定 Migration V23～V24，登记六项 Blocking。
+- [ ] 李彬确认 BLK-P009-001～005。
+- [ ] M7 Ready/合并后同步 M8 基线。
+- [ ] P009 独立 Review 并转 Active。
+- [ ] M8-1～M8-8 实施。
+
+## 13. 发现与意外
+
+1. API Contract 已定义 M8 读取/动作端点，但 AgentControl 缺少新建控制项的可达入口；现有 V13 表没有预置 Owner/Conversation/Collection control row。
+2. FailedTask 数据库状态、OpenAPI TaskState 和接管/重试业务语义不一致，必须先修契约，不能在 Controller 内硬映射。
+3. WorkItem、FailedTask 和 AgentControl 基础表已存在，M8 应增量强化，不应重建或复制。
+4. operations 按 System Design 不能反向控制业务状态机，也不能为看板直接跨模块 JOIN 表；必须使用公开端口或幂等投影。
+5. M7 仍为 Review，M8 分支是 stacked branch，只能先做 M8-0。
+
+## 14. 决策日志
+
+- 2026-08-31：M8 分支从 M7 `df7d57d` 创建，避免在 M7 分支混入 M8 规划；合并顺序固定为 M7 → M8。
+- 2026-08-31：P009 使用 Draft，未关闭 Blocking 前不写核心代码。
+- 2026-08-31：暂定 V23 为 Audit/Operations 基础，V24 为约束与投影补充；最终用途在 M8-0 确认。
+
+## 15. 结果与复盘
+
+尚未实施。M8-0 的完成标准是高风险契约和权限决策全部确认、P009 Active、M7 基线可用。
+
+## 16. 修订记录
+
+- 2026-08-31：创建 Draft v0.1.0，完成编码就绪审计、阶段拆分、Migration 预留和 Blocking 登记。

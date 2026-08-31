@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.51.0
+version: 1.51.1
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-30
+last_updated: 2026-08-31
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环已完成并通过验收；M4 Agent 运行时底座与客服 Agent 已完成；M5 报修与审批（P007）核心工单、审批、超时与维修 Agent 链路已实现并通过自动验证（Java 287/287、前端 65/65、Python 67/67），PR #32 已提交并等待正式 Review；M6 账单与缴费已完成（PR #30 合入 main）。M7 智能追缴（P008）**基础骨架已建立但核心闭环未验收**：collection 模块 29 个 Java 文件骨架、V21/V22 迁移（缺安全约束和真实种子）、每日扫描（有阻塞缺陷无法可靠运行）、缴费承诺/争议/审批（均为查询占位，缺真实状态机）、Agent 子图（调用不存在方法，Mock 测试掩盖了真实运行错误）。318 个 Java 测试全绿仅证明旧功能无回归，不证明 M7 核心闭环成立。独立 Review 结论：**Not Ready**。详见 Review 7 大类 Critical 问题。M7-2~M7-7 视为未验收，需逐项修复后重新 Review。稳定产品与工程文档保持 Active，追踪矩阵相关行保持 Ready。
+M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环已完成并通过验收；M4 Agent 运行时底座与客服 Agent 已完成；M5 报修与审批（P007）核心工单、审批、超时与维修 Agent 链路已实现并通过自动验证（Java 287/287、前端 65/65、Python 67/67），PR #32 已提交并等待正式 Review；M6 账单与缴费已完成（PR #30 合入 main）。M7 智能追缴（P008）核心后端与 Agent Review 修复已推进到自动验证全绿：Java 338/338、Python 88/88（零 RuntimeWarning）、前端既有测试 65/65；V21/V22、每日扫描、承诺/争议状态机、财务审批、Collection Subgraph、真实 Tool E2E、跨 Tenant 安全矩阵和客服到 Collection 路由已落地。M7 整体仍为 **Not Ready**：PAGE-COL-001/PAGE-OWN-003、P008/CURRENT/CHANGELOG/Evidence 和真实浏览器人工验收尚未完成，P008 保持 Review。稳定产品与工程文档保持 Active，追踪矩阵相关行保持 Ready。
 
 ## 当前负责人
 
@@ -109,10 +109,11 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 
 ## 下一步
 
-1. **M7 Review 结论 Not Ready**：7 大类 Critical 问题需逐项修复（Migration 约束/RLS/种子、每日扫描防重/重试/DRAFT_LETTER、承诺/争议/审批真实状态机、Agent 工具真实调用、测试弱断言重写）。P008 保持 Review 状态。
+1. **M7 继续收口**：核心后端与 Agent 自动验证已全绿；完成 PAGE-COL-001/PAGE-OWN-003、Evidence、状态文档和真实浏览器人工验收后再做最终 Review，P008 继续保持 Review。
 2. **M5 PR #32 等待正式 Review**：核心工单/审批/超时/维修 Agent 链路自动验证通过；Review 中确认并接线客服 Agent `create-work-order`，随后执行真实浏览器人工验收。
 3. M6（P005）已完成，等待项目负责人复审。
-4. API Contract v1.0.6 已升级（M5-1 最终 follow-up），含新增端点和字段补全。
+4. API Contract 当前为 Active v1.0.7；M8-0 需先关闭 P009 契约 Blocking，再决定下一版本升级。
+5. **M8 仅进入准备阶段**：已创建 P009 Draft 和 stacked 分支 `feat/m8-agent-governance-operations`，暂定 V23～V24；AgentControl 可达入口/版本、FailedTask 状态、审计数据范围、看板口径和 M7 依赖六项 Blocking 未关闭，禁止开始核心编码。
 
 ## 当前阻塞
 
@@ -129,6 +130,8 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 - `docs/plans/active/P005-m6-billing-and-payments.md`（Review v1.1.0，2026-08-24 更新；M6 实现、Review 修复与遗漏收口完成，等待项目负责人复审）
 - `docs/plans/active/P006-m4-agent-runtime-and-customer-service-agent.md`（Active v1.0.0，2026-08-21；M4 Agent 运行时底座与客服 Agent，负责人李彬，三决策已确认，P006-M4-1a/1b/2/3/4a/4b/5/6 已完成，M4 里程碑完成）
 - `docs/plans/active/P007-m5-workorder-and-approval.md`（Active v1.2.0，2026-08-29；M5 实现与自动验证完成，等待最终 Review 和真实浏览器人工验收，负责人曾旭辉）
+- `docs/plans/active/P008-m7-collection-and-disputes.md`（Review v1.0.0；M7 页面、Evidence、文档和人工验收待收口）
+- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Draft v0.1.0；M8-0 编码就绪准备，Blocking 未关闭）
 
 ## 当前验证状态
 
