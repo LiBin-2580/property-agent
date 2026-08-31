@@ -75,7 +75,7 @@ CREATE TABLE collection_reminder (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT ck_collection_reminder_status
-        CHECK (status IN ('PENDING','SENT','SKIPPED','FAILED','DRAFT_LETTER')),
+        CHECK (status IN ('PENDING','SENDING','SENT','SKIPPED','FAILED','RETRY','DRAFT_LETTER')),
     CONSTRAINT ck_collection_reminder_stage
         CHECK (stage IN (1, 7, 15, 30)),
     CONSTRAINT fk_collection_reminder_task_tenant_community
@@ -85,6 +85,7 @@ CREATE TABLE collection_reminder (
 
 -- 同一 tenant 下 business_key 唯一（幂等防重）
 CREATE UNIQUE INDEX uq_collection_reminder_biz ON collection_reminder(tenant_id, business_key);
+CREATE UNIQUE INDEX uq_collection_reminder_task_stage ON collection_reminder(tenant_id, collection_task_id, stage);
 CREATE INDEX idx_collection_reminder_task ON collection_reminder(tenant_id, collection_task_id);
 
 -- ============================================================
@@ -111,7 +112,19 @@ CREATE TABLE payment_promise (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT ck_payment_promise_status
-        CHECK (status IN ('RECORDED','DUE','FULFILLED','BROKEN','CANCELLED'))
+        CHECK (status IN ('RECORDED','DUE','FULFILLED','BROKEN','CANCELLED')),
+    CONSTRAINT fk_payment_promise_task_tenant_community
+        FOREIGN KEY (tenant_id, community_id, collection_task_id)
+        REFERENCES collection_task (tenant_id, community_id, id),
+    CONSTRAINT fk_payment_promise_bill_tenant_community
+        FOREIGN KEY (tenant_id, community_id, bill_id)
+        REFERENCES bill (tenant_id, community_id, id),
+    CONSTRAINT fk_payment_promise_unit_tenant_community
+        FOREIGN KEY (tenant_id, community_id, unit_id)
+        REFERENCES property_unit (tenant_id, community_id, id),
+    CONSTRAINT fk_payment_promise_owner_tenant_community
+        FOREIGN KEY (tenant_id, community_id, owner_account_id)
+        REFERENCES owner_account (tenant_id, community_id, id)
 );
 
 -- 条件唯一索引：同一 unit 下仅允许一个活跃承诺
@@ -148,12 +161,18 @@ CREATE TABLE service_dispute (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT ck_service_dispute_status
-        CHECK (status IN ('OPEN','SERVICE_RESOLVED','RECOVERY_PENDING','CLOSED'))
+        CHECK (status IN ('OPEN','SERVICE_RESOLVED','RECOVERY_PENDING','CLOSED')),
+    CONSTRAINT fk_service_dispute_unit_tenant_community
+        FOREIGN KEY (tenant_id, community_id, unit_id)
+        REFERENCES property_unit (tenant_id, community_id, id),
+    CONSTRAINT fk_service_dispute_owner_tenant_community
+        FOREIGN KEY (tenant_id, community_id, owner_account_id)
+        REFERENCES owner_account (tenant_id, community_id, id)
 );
 
 -- 条件唯一索引：同一 unit 下仅允许一个 OPEN 争议
 CREATE UNIQUE INDEX uq_service_dispute_open ON service_dispute(tenant_id, unit_id)
-    WHERE status = 'OPEN';
+    WHERE status IN ('OPEN', 'SERVICE_RESOLVED', 'RECOVERY_PENDING');
 
 CREATE INDEX idx_service_dispute_tenant_unit ON service_dispute(tenant_id, unit_id);
 CREATE INDEX idx_service_dispute_tenant_status ON service_dispute(tenant_id, status);

@@ -1,10 +1,12 @@
 package com.propertyagent.server.collection.application;
 
+import com.propertyagent.server.approval.api.ApprovalRequestService;
 import com.propertyagent.server.collection.domain.CollectionTask;
 import com.propertyagent.server.collection.domain.ServiceDispute;
 import com.propertyagent.server.collection.dto.CollectionDtos;
 import com.propertyagent.server.collection.repository.CollectionTaskRepository;
 import com.propertyagent.server.collection.repository.ServiceDisputeRepository;
+import com.propertyagent.server.property.api.ConversationUnitQueryService;
 import com.propertyagent.server.shared.BusinessException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -30,13 +32,22 @@ public class ServiceDisputeApplicationService {
 
     private static final Logger log = LoggerFactory.getLogger(ServiceDisputeApplicationService.class);
 
+    private static final UUID SYSTEM_REQUESTER_ID =
+            UUID.fromString("00000000-0000-0000-0000-000000000001");
+
     private final ServiceDisputeRepository disputeRepository;
     private final CollectionTaskRepository taskRepository;
+    private final ConversationUnitQueryService unitQueryService;
+    private final ApprovalRequestService approvalRequestService;
 
     public ServiceDisputeApplicationService(ServiceDisputeRepository disputeRepository,
-                                             CollectionTaskRepository taskRepository) {
+                                             CollectionTaskRepository taskRepository,
+                                             ConversationUnitQueryService unitQueryService,
+                                             ApprovalRequestService approvalRequestService) {
         this.disputeRepository = disputeRepository;
         this.taskRepository = taskRepository;
+        this.unitQueryService = unitQueryService;
+        this.approvalRequestService = approvalRequestService;
     }
 
     // ── 查询 ──
@@ -74,12 +85,27 @@ public class ServiceDisputeApplicationService {
                                                                 String reason,
                                                                 UUID sourceMessageId,
                                                                 UUID relatedWorkOrderId) {
+        // 验证 unit 属于当前 tenant/community（FK 前置检查，区分 404 和 409）
+        if (unitQueryService.findUnitLocation(tenantId, communityId, unitId) == null) {
+            throw new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND,
+                    "房屋不存在或不属于当前社区");
+        }
+
+        // ownerAccountId 可从催缴任务上下文推导（调用方可传 null）
+        UUID effectiveOwnerId = ownerAccountId;
+        if (effectiveOwnerId == null) {
+            effectiveOwnerId = taskRepository.findByUnitId(tenantId, unitId).stream()
+                    .findFirst()
+                    .map(CollectionTask::getOwnerAccountId)
+                    .orElse(null);
+        }
+
         ServiceDispute dispute = new ServiceDispute();
         dispute.setId(UUID.randomUUID());
         dispute.setTenantId(tenantId);
         dispute.setCommunityId(communityId);
         dispute.setUnitId(unitId);
-        dispute.setOwnerAccountId(ownerAccountId);
+        dispute.setOwnerAccountId(effectiveOwnerId);
         dispute.setReason(reason);
         dispute.setSourceMessageId(sourceMessageId);
         dispute.setRelatedWorkOrderId(relatedWorkOrderId);
@@ -91,8 +117,12 @@ public class ServiceDisputeApplicationService {
         try {
             disputeRepository.insert(dispute);
         } catch (DataIntegrityViolationException ex) {
-            throw new BusinessException("DUPLICATE_DISPUTE", HttpStatus.CONFLICT,
-                    "该房屋已有未关闭的服务争议");
+            // 仅唯一约束冲突映射为 409，其他完整性错误（如 FK）向上抛出
+            if (ex.getMessage() != null && ex.getMessage().contains("uq_service_dispute")) {
+                throw new BusinessException("DUPLICATE_DISPUTE", HttpStatus.CONFLICT,
+                        "该房屋已有未关闭的服务争议");
+            }
+            throw ex;
         }
 
         // 暂停该 unit 的全部 ACTIVE 催缴任务
@@ -184,7 +214,21 @@ public class ServiceDisputeApplicationService {
         dispute.setRecoverySuggestedAt(Instant.now());
         dispute.setUpdatedAt(Instant.now());
         disputeRepository.update(dispute);
-        log.info("争议已建议恢复催缴 disputeId={}", disputeId);
+
+        // 创建 COLLECTION_RESUME 审批请求
+        try {
+            ApprovalRequestService.Created created = approvalRequestService.createCollectionResume(
+                    tenantId, dispute.getCommunityId(),
+                    dispute.getId(), dispute.getVersion(),
+                    "恢复催缴争议 disputeId=" + disputeId,
+                    null, null,
+                    ApprovalRequestService.RequesterType.AGENT,
+                    SYSTEM_REQUESTER_ID, "Collection Agent");
+            log.info("争议已建议恢复催缴并创建审批 disputeId={} approvalId={}", disputeId, created.id());
+        } catch (Exception ex) {
+            log.warn("COLLECTION_RESUME 审批创建失败 disputeId={}: {}", disputeId, ex.getMessage());
+            log.info("争议已建议恢复催缴 disputeId={}", disputeId);
+        }
     }
 
     private CollectionDtos.ServiceDisputeResponse toResponse(ServiceDispute d) {

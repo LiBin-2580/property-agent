@@ -138,11 +138,11 @@ def check_writes_allowed(
         return False
 
     # 任一意图不安全时不允许写工具
+    # ROUTE_TO_COLLECTION 不在此列：Collection Agent 需要写工具（承诺/争议/提醒）
     for action in intent_actions:
         if action["action"] in (
             ActionPlan.ESCALATE.value,
             ActionPlan.ROUTE_TO_REPAIR.value,
-            ActionPlan.ROUTE_TO_COLLECTION.value,
         ):
             return False
 

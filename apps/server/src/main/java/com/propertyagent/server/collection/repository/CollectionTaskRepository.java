@@ -26,6 +26,9 @@ public interface CollectionTaskRepository {
     /** 查找与 billId 关联的活跃催缴任务（用于去重）。 */
     Optional<CollectionTask> findActiveByBillId(UUID tenantId, UUID billId);
 
+    /** 查找与 billId 关联的全部催缴任务（账单取消时收集 ID）。 */
+    List<CollectionTask> findByBillId(UUID tenantId, UUID billId);
+
     /** 暂停指定 unit 的全部 ACTIVE 任务（争议触发）。 */
     int pauseAllByUnitId(UUID tenantId, UUID unitId, String pausedReason);
 

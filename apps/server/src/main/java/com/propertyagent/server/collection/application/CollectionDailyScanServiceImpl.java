@@ -1,8 +1,7 @@
 package com.propertyagent.server.collection.application;
 
-import com.propertyagent.server.approval.api.ApprovalRequestService;
 import com.propertyagent.server.billing.api.CollectionBillingQueryService;
-import com.propertyagent.server.collection.api.CollectionNotificationPort;
+import com.propertyagent.server.collection.api.CollectionReminderCommandService;
 import com.propertyagent.server.collection.domain.CollectionReminder;
 import com.propertyagent.server.collection.domain.CollectionTask;
 import com.propertyagent.server.collection.repository.CollectionReminderRepository;
@@ -42,25 +41,22 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
     private final CollectionTaskRepository taskRepository;
     private final CollectionReminderRepository reminderRepository;
     private final ServiceDisputeRepository disputeRepository;
-    private final CollectionNotificationPort notificationPort;
+    private final CollectionReminderCommandService reminderCommandService;
     private final TaskEnqueueService taskEnqueue;
-    private final ApprovalRequestService approvalRequestService;
 
     public CollectionDailyScanServiceImpl(
             CollectionBillingQueryService billingQuery,
             CollectionTaskRepository taskRepository,
             CollectionReminderRepository reminderRepository,
             ServiceDisputeRepository disputeRepository,
-            CollectionNotificationPort notificationPort,
-            TaskEnqueueService taskEnqueue,
-            ApprovalRequestService approvalRequestService) {
+            CollectionReminderCommandService reminderCommandService,
+            TaskEnqueueService taskEnqueue) {
         this.billingQuery = billingQuery;
         this.taskRepository = taskRepository;
         this.reminderRepository = reminderRepository;
         this.disputeRepository = disputeRepository;
-        this.notificationPort = notificationPort;
+        this.reminderCommandService = reminderCommandService;
         this.taskEnqueue = taskEnqueue;
-        this.approvalRequestService = approvalRequestService;
     }
 
     @Override
@@ -133,6 +129,7 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
         task.setOwnerAccountId(bill.ownerAccountId());
         task.setStatus(CollectionTask.STATUS_ACTIVE);
         task.setCurrentStage(0);
+        task.setVersion(1L);
         task.setCreatedAt(Instant.now());
         task.setUpdatedAt(Instant.now());
         taskRepository.insert(task);
@@ -152,90 +149,66 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
 
             String businessKey = "collection_reminder:" + tenantId + ":" + bill.billId()
                     + ":D" + stage + ":" + bill.dueDate().plusDays(stage);
-            var existing = reminderRepository.findByBusinessKey(tenantId, businessKey);
 
+            // 检查已有 reminder 状态（SENT → 推进阶段，其他 → 继续处理）
+            var existing = reminderRepository.findByBusinessKey(tenantId, businessKey);
             if (existing.isPresent()) {
                 CollectionReminder prev = existing.get();
                 if (CollectionReminder.STATUS_SENT.equals(prev.getStatus())) {
-                    // 已成功发送，推进阶段
                     task.setCurrentStage(stage);
                     task.setUpdatedAt(Instant.now());
                     taskRepository.update(task);
+                    return;
                 }
-                // FAILED 的提醒在当前扫描不重试，下次扫描自然重试
-                return;
+                // SENDING/DRAFT_LETTER：进行中，跳过
+                if (CollectionReminder.STATUS_SENDING.equals(prev.getStatus())
+                        || CollectionReminder.STATUS_DRAFT_LETTER.equals(prev.getStatus())) {
+                    return;
+                }
+                // PENDING/FAILED/RETRY：继续 fall-through 到 prepare + claimAndSend
             }
 
-            // DAY_30：创建 DRAFT_LETTER 并触发审批（不直接发送）
             if (stage == LETTER_STAGE) {
-                String content = buildLetterContent(bill);
-                CollectionReminder reminder = new CollectionReminder();
-                reminder.setId(UUID.randomUUID());
-                reminder.setTenantId(tenantId);
-                reminder.setCommunityId(communityId);
-                reminder.setTaskId(task.getId());
-                reminder.setStage(stage);
-                reminder.setTemplateId("COLLECTION_LETTER_V1");
-                reminder.setContent(content);
-                reminder.setChannel("OWNER_WEB");
-                reminder.setBusinessKey(businessKey);
-                reminder.setStatus(CollectionReminder.STATUS_DRAFT_LETTER);
-                reminder.setCreatedAt(Instant.now());
-                reminderRepository.insert(reminder);
-
-                // 触发催缴函发送审批
+                // DAY_30：通过公共服务创建草稿并触发审批
                 try {
-                    approvalRequestService.createCollectionLetterSend(
+                    reminderCommandService.createLetterDraftAndApprove(
                             tenantId, communityId,
                             task.getId(), task.getVersion(),
-                            "催缴函草稿 billId=" + bill.billId(),
-                            null, null);
+                            stage, "COLLECTION_LETTER_V1",
+                            buildLetterContent(bill), businessKey,
+                            "催缴函草稿 billId=" + bill.billId());
+                    task.setCurrentStage(stage);
+                    task.setUpdatedAt(Instant.now());
+                    taskRepository.update(task);
+                    log.info("DAY_30 催缴函草稿已创建 taskId={}", task.getId());
                 } catch (Exception ex) {
-                    log.warn("催缴函审批创建失败 taskId={}: {}", task.getId(), ex.getMessage());
+                    log.error("DAY_30 催缴函审批创建失败，不推进阶段 taskId={}: {}", task.getId(), ex.getMessage());
                 }
-
-                task.setCurrentStage(stage);
-                task.setUpdatedAt(Instant.now());
-                taskRepository.update(task);
-                log.info("DAY_30 催缴函草稿已创建 taskId={} reminderId={}", task.getId(), reminder.getId());
                 return;
             }
 
-            // DAY_1/7/15：发送温和提醒
+            // DAY_1/7/15：通过公共服务 prepare + claimAndSend
             String templateId = "COL_REMIND_V1_D" + stage;
             String content = buildReminderContent(stage, bill);
 
-            CollectionReminder reminder = new CollectionReminder();
-            reminder.setId(UUID.randomUUID());
-            reminder.setTenantId(tenantId);
-            reminder.setCommunityId(communityId);
-            reminder.setTaskId(task.getId());
-            reminder.setStage(stage);
-            reminder.setTemplateId(templateId);
-            reminder.setContent(content);
-            reminder.setChannel("OWNER_WEB");
-            reminder.setBusinessKey(businessKey);
-            reminder.setCreatedAt(Instant.now());
+            UUID reminderId = reminderCommandService.prepareReminder(
+                    tenantId, communityId,
+                    task.getId(), stage,
+                    templateId, content,
+                    "OWNER_WEB", businessKey);
 
-            try {
-                notificationPort.sendOwnerReminder(tenantId, communityId,
-                        task.getOwnerAccountId(), task.getUnitId(), content, businessKey);
-                reminder.setStatus(CollectionReminder.STATUS_SENT);
-                reminder.setSentAt(Instant.now());
-            } catch (Exception ex) {
-                log.warn("催缴通知发送失败 businessKey={}: {}", businessKey, ex.getMessage());
-                reminder.setStatus(CollectionReminder.STATUS_FAILED);
-                reminder.setSkipReason("发送失败: " + ex.getMessage());
-            }
-            reminderRepository.insert(reminder);
+            UUID messageId = reminderCommandService.claimAndSend(
+                    tenantId, communityId,
+                    reminderId,
+                    task.getOwnerAccountId(), task.getUnitId());
 
-            if (CollectionReminder.STATUS_SENT.equals(reminder.getStatus())) {
+            if (messageId != null) {
                 task.setCurrentStage(stage);
                 task.setUpdatedAt(Instant.now());
                 taskRepository.update(task);
-                log.info("发送催缴提醒 taskId={} stage=D{} reminderId={}", task.getId(), stage, reminder.getId());
+                log.info("发送催缴提醒 taskId={} stage=D{} reminderId={}", task.getId(), stage, reminderId);
             } else {
-                log.info("催缴提醒发送失败，不推进阶段 taskId={} stage=D{}", task.getId(), stage);
+                log.info("催缴提醒发送失败或已被 claim taskId={} stage=D{}", task.getId(), stage);
             }
             return;
         }
@@ -270,7 +243,8 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
             taskEnqueue.enqueueAt(TASK_TYPE, payload, businessKey, nextAvailable);
             log.info("登记下一次每日扫描 tenantId={} nextAvailable={}", tenantId, nextAvailable);
         } catch (Exception ex) {
-            log.debug("登记下一次扫描失败: {}", ex.getMessage());
+            log.error("登记下一次扫描失败，扫描链可能中断 tenantId={}: {}", tenantId, ex.getMessage(), ex);
+            throw new RuntimeException("登记下一次扫描失败", ex);
         }
     }
 }

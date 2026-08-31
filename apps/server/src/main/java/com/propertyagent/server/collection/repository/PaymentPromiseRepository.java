@@ -13,6 +13,8 @@ public interface PaymentPromiseRepository {
 
     List<PaymentPromise> findByTaskId(UUID tenantId, UUID taskId);
 
+    List<PaymentPromise> findByUnitId(UUID tenantId, UUID unitId);
+
     List<PaymentPromise> findByOwnerAccountId(UUID tenantId, UUID ownerAccountId);
 
     List<PaymentPromise> findByOwnerAccountId(UUID tenantId, UUID ownerAccountId, long offset, int limit);

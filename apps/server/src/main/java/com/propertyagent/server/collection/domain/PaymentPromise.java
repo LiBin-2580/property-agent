@@ -32,7 +32,6 @@ public class PaymentPromise {
     @TableField("collection_task_id")
     private UUID taskId;
     private UUID billId;
-    @TableField(exist = false)
     private UUID unitId;
     private UUID ownerAccountId;
     private UUID sourceMessageId;

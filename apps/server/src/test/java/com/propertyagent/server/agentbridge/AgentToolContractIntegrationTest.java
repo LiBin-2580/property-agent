@@ -121,12 +121,50 @@ class AgentToolContractIntegrationTest {
         assertTrue(spec.writable());
     }
 
+    // ==================== M7 工具（新增 4 个） ====================
+
+    @Test
+    void m7Tools_recordPaymentPromise_registered() {
+        assertTrue(toolWhitelist.isRegistered("record-payment-promise"));
+        ToolWhitelist.ToolSpec spec = toolWhitelist.get("record-payment-promise").orElseThrow();
+        assertEquals("L1", spec.riskLevel());
+        assertTrue(spec.writable());
+        assertTrue(spec.allowedAgentTypes().contains("COLLECTION"));
+    }
+
+    @Test
+    void m7Tools_pauseCollectionDispute_registered() {
+        assertTrue(toolWhitelist.isRegistered("pause-collection-dispute"));
+        ToolWhitelist.ToolSpec spec = toolWhitelist.get("pause-collection-dispute").orElseThrow();
+        assertEquals("L1", spec.riskLevel());
+        assertTrue(spec.writable());
+        assertTrue(spec.allowedAgentTypes().contains("COLLECTION"));
+    }
+
+    @Test
+    void m7Tools_suggestCollectionRecovery_registered() {
+        assertTrue(toolWhitelist.isRegistered("suggest-collection-recovery"));
+        ToolWhitelist.ToolSpec spec = toolWhitelist.get("suggest-collection-recovery").orElseThrow();
+        assertEquals("L1", spec.riskLevel());
+        assertTrue(spec.writable());
+        assertTrue(spec.allowedAgentTypes().contains("COLLECTION"));
+    }
+
+    @Test
+    void m7Tools_sendReminder_registered() {
+        assertTrue(toolWhitelist.isRegistered("send-reminder"));
+        ToolWhitelist.ToolSpec spec = toolWhitelist.get("send-reminder").orElseThrow();
+        assertEquals("L1", spec.riskLevel());
+        assertTrue(spec.writable());
+        assertTrue(spec.allowedAgentTypes().contains("COLLECTION"));
+    }
+
     // ==================== 工具总数验证 ====================
 
     @Test
-    void totalRegisteredTools_is8() {
+    void totalRegisteredTools_is12() {
         Set<String> allTools = toolWhitelist.getAllToolNames();
-        assertEquals(8, allTools.size(), "应注册 8 个工具（4 M4 + 4 M5）");
+        assertEquals(12, allTools.size(), "应注册 12 个工具（4 M4 + 4 M5 + 4 M7）");
     }
 
     // ==================== 人工专属动作不存在 Agent 工具端点 ====================

@@ -76,6 +76,7 @@ public class CollectionLetterSendExecutor implements ApprovalActionExecutor {
     }
 
     @Override
+    @org.springframework.transaction.annotation.Transactional
     public void execute(ApprovalActionContext context) {
         log.info("执行催缴函发送 taskId={} actorId={}", context.targetId(), context.actorId());
 

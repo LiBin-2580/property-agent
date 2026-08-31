@@ -78,6 +78,13 @@ public class CollectionTaskRepositoryImpl implements CollectionTaskRepository {
     }
 
     @Override
+    public List<CollectionTask> findByBillId(UUID tenantId, UUID billId) {
+        return mapper.selectList(new LambdaQueryWrapper<CollectionTask>()
+                .eq(CollectionTask::getTenantId, tenantId)
+                .eq(CollectionTask::getBillId, billId));
+    }
+
+    @Override
     public int pauseAllByUnitId(UUID tenantId, UUID unitId, String pausedReason) {
         return mapper.update(null, new LambdaUpdateWrapper<CollectionTask>()
                 .eq(CollectionTask::getTenantId, tenantId)

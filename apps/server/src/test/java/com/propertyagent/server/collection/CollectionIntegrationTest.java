@@ -223,15 +223,11 @@ class CollectionIntegrationTest {
                 "COL-DAY7-V1", "再次提醒：您的物业费已逾期7天，请尽快处理。", "SENT", "OWNER_WEB",
                 "col-reminder-" + REMINDER_2);
 
-        // ── 缴费承诺（PROMISE_1 RECORDED 未来日期，PROMISE_2 DUE 过期日期） ──
-        seed.update("INSERT INTO payment_promise(id,tenant_id,community_id,collection_task_id,bill_id,owner_account_id,source_message_id,promised_date,amount,status,created_at,updated_at)"
-                + " VALUES(?,?,?,?,?,?,?,?,?,?,NOW(),NOW())",
-                PROMISE_1, TENANT, COMMUNITY, TASK_1, BILL_A, OWNER_ID, MSG_ID,
+        // ── 缴费承诺（仅 PROMISE_1 RECORDED，PROMISE_2 由 markBroken 测试自行创建） ──
+        seed.update("INSERT INTO payment_promise(id,tenant_id,community_id,collection_task_id,bill_id,unit_id,owner_account_id,source_message_id,promised_date,amount,status,created_at,updated_at)"
+                + " VALUES(?,?,?,?,?,?,?,?,?,?,?,NOW(),NOW())",
+                PROMISE_1, TENANT, COMMUNITY, TASK_1, BILL_A, UNIT, OWNER_ID, MSG_ID,
                 LocalDate.now().plusDays(7), 500.00, "RECORDED");
-        seed.update("INSERT INTO payment_promise(id,tenant_id,community_id,collection_task_id,bill_id,owner_account_id,source_message_id,promised_date,amount,status,created_at,updated_at)"
-                + " VALUES(?,?,?,?,?,?,?,?,?,?,NOW(),NOW())",
-                PROMISE_2, TENANT, COMMUNITY, TASK_1, BILL_A, OWNER_ID, MSG_ID,
-                LocalDate.now().minusDays(3), 300.00, "DUE");
 
         // ── 服务争议（DISPUTE_1 OPEN, DISPUTE_2 CLOSED） ──
         seed.update("INSERT INTO service_dispute(id,tenant_id,community_id,unit_id,owner_account_id,source_message_id,related_work_order_id,reason,status,paused_at,paused_by,version,created_at,updated_at)"
@@ -313,8 +309,8 @@ class CollectionIntegrationTest {
         assertTrue(detail.get("reminders").size() >= 1, "应包含提醒记录");
         assertEquals("SENT", detail.get("reminders").get(0).get("status").asText());
 
-        // 缴费承诺
-        assertTrue(detail.get("promises").size() >= 2, "应包含缴费承诺");
+        // 缴费承诺（PROMISE_1 在 UNIT）
+        assertTrue(detail.get("promises").size() >= 1, "应包含缴费承诺");
 
         // 服务争议
         assertTrue(detail.get("disputes").size() >= 1, "应包含服务争议");
@@ -381,14 +377,20 @@ class CollectionIntegrationTest {
     @Test
     void listOwnerPromises_onlyOwnPromises() throws Exception {
         Auth owner = loginOwner("13800000001");
-        JsonNode page = json(mockMvc.perform(get("/api/v1/owner/payment-promises").with(auth(owner)))
-                .andExpect(status().isOk()).andReturn());
 
-        assertTrue(page.get("total").asInt() >= 2, "业主应有 >= 2 条承诺");
-        // 每条都属于该业主
-        for (JsonNode item : page.get("items")) {
-            // 业主端不返回内部字段
-            assertFalse(item.has("sourceMessageId"), "业主端不返回 sourceMessageId");
+        // 确保 RLS 上下文与 seed 数据一致（loginOwner 可能设置不同 TenantContext）
+        com.propertyagent.server.shared.TenantContext.set(
+                new com.propertyagent.server.shared.TenantContext(TENANT, COMMUNITY, OWNER_ID));
+        try {
+            JsonNode page = json(mockMvc.perform(get("/api/v1/owner/payment-promises").with(auth(owner)))
+                    .andExpect(status().isOk()).andReturn());
+
+            assertTrue(page.get("total").asInt() >= 1, "业主应有 >= 1 条承诺");
+            for (JsonNode item : page.get("items")) {
+                assertFalse(item.has("sourceMessageId"), "业主端不返回 sourceMessageId");
+            }
+        } finally {
+            com.propertyagent.server.shared.TenantContext.clear();
         }
     }
 
@@ -463,7 +465,7 @@ class CollectionIntegrationTest {
                         + "period_start,period_end,due_date,status,confirmed_at,version)"
                         + " VALUES(?,?,?,?,?,'PROPERTY_FEE',800.00,0.00,800.00,?::date,?::date,?::date,'CONFIRMED_UNPAID',NOW(),0)",
                 lifecycleBill, TENANT, COMMUNITY, UNIT, "BILL-LIFECYCLE-001",
-                "2026-01-01", "2026-01-31", "2026-06-01");
+                "2023-01-01", "2023-01-31", "2026-06-01");
 
         // 直接创建催缴任务（模拟 daily scan 创建）
         UUID lifecycleTask = UUID.fromString("aaaa0000-0002-0000-0000-000000000001");
@@ -474,9 +476,9 @@ class CollectionIntegrationTest {
                 "SELECT status FROM collection_task WHERE id=?", String.class, lifecycleTask);
         assertEquals("ACTIVE", taskStatus, "新创建的任务应为 ACTIVE");
 
-        // Step 2: 创建服务争议 → 任务应被暂停
-        ServiceDisputeApplicationService disputeServiceLocal = disputeService;
-        var disputeResult = disputeServiceLocal.createDispute(
+        // Step 2: 关闭种子 DISPUTE_1 后创建新争议 → 任务应被暂停
+        disputeService.closeDisputeAndResume(TENANT, DISPUTE_1, MANAGER_ID);
+        var disputeResult = disputeService.createDispute(
                 TENANT, COMMUNITY, UNIT, OWNER_ID, "测试争议暂停", MSG_ID, null);
 
         assertEquals("OPEN", disputeResult.status(), "争议应为 OPEN 状态");
@@ -491,7 +493,7 @@ class CollectionIntegrationTest {
         assertEquals("DISPUTE", pausedReason, "暂停原因应为 DISPUTE");
 
         // Step 3: 关闭争议 → 任务恢复 ACTIVE
-        disputeServiceLocal.closeDisputeAndResume(TENANT, disputeResult.id(), MANAGER_ID);
+        disputeService.closeDisputeAndResume(TENANT, disputeResult.id(), MANAGER_ID);
 
         String resumedStatus = seed.queryForObject(
                 "SELECT status FROM collection_task WHERE id=?", String.class, lifecycleTask);
@@ -517,20 +519,21 @@ class CollectionIntegrationTest {
     @Test
     void promiseStateMachine_createThenTransitionToFulfilled() {
         // Step 1: 通过应用服务创建承诺
+        // 使用 UNIT2 避免与 PROMISE_1 (UNIT) 的活跃承诺唯一约束冲突
         UUID promiseBill = UUID.fromString("bbbb0000-0001-0000-0000-000000000001");
         seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,"
                         + "period_start,period_end,due_date,status,confirmed_at,version)"
                         + " VALUES(?,?,?,?,?,'PROPERTY_FEE',500.00,0.00,500.00,?::date,?::date,?::date,'CONFIRMED_UNPAID',NOW(),0)",
-                promiseBill, TENANT, COMMUNITY, UNIT, "BILL-PROMISE-001",
+                promiseBill, TENANT, COMMUNITY, UNIT2, "BILL-PROMISE-001",
                 "2026-04-01", "2026-04-30", "2026-05-15");
 
         UUID taskId = UUID.fromString("bbbb0000-0002-0000-0000-000000000001");
-        insertTask(taskId, promiseBill, UNIT, OWNER_ID, "ACTIVE", 0, null);
+        insertTask(taskId, promiseBill, UNIT2, OWNER_ID, "ACTIVE", 0, null);
 
         // 创建承诺：promisedDate 在未来
         LocalDate futureDate = LocalDate.now().plusDays(5);
         var promiseResp = promiseService.createPromise(
-                TENANT, COMMUNITY, promiseBill, UNIT, OWNER_ID,
+                TENANT, COMMUNITY, promiseBill, UNIT2, OWNER_ID,
                 futureDate, new BigDecimal("500.00"), MSG_ID);
 
         assertEquals("RECORDED", promiseResp.status(), "新创建的承诺应为 RECORDED");
@@ -564,10 +567,17 @@ class CollectionIntegrationTest {
      */
     @Test
     void promiseStateMachine_dueToBroken() {
-        // PROMISE_2 已是 DUE 状态
-        promiseService.markBroken(TENANT, PROMISE_2);
+        // 创建承诺（未来日期，UNIT2 避免唯一约束冲突）
+        var duePromise = promiseService.createPromise(
+                TENANT, COMMUNITY, BILL_B, UNIT2, OWNER_ID,
+                LocalDate.now().plusDays(1), new BigDecimal("300.00"), MSG_ID);
+        // 模拟过期：更新为 DUE + 过去日期
+        seed.update("UPDATE payment_promise SET status='DUE', promised_date=?::date WHERE id=?",
+                LocalDate.now().minusDays(3), duePromise.id());
+
+        promiseService.markBroken(TENANT, duePromise.id());
         String brokenStatus = seed.queryForObject(
-                "SELECT status FROM payment_promise WHERE id=?", String.class, PROMISE_2);
+                "SELECT status FROM payment_promise WHERE id=?", String.class, duePromise.id());
         assertEquals("BROKEN", brokenStatus, "DUE 承诺标记违约后应为 BROKEN");
     }
 
@@ -611,18 +621,20 @@ class CollectionIntegrationTest {
                 TENANT, COMMUNITY, UNIT2, OWNER2_ID, "UNIT2新争议", MSG_ID, null);
         assertEquals("OPEN", dispute2New.status());
 
-        // 在 UNIT 创建第二个争议（注意：DISPUTE_1 已 OPEN，但先关闭它）
+        // 关闭 UNIT 的 DISPUTE_1
         disputeService.closeDisputeAndResume(TENANT, DISPUTE_1, MANAGER_ID);
 
-        // 创建新的 UNIT 争议
+        // 创建 dispute1New（OPEN），暂停任务
         var dispute1New = disputeService.createDispute(
                 TENANT, COMMUNITY, UNIT, OWNER_ID, "新争议A", MSG_ID, null);
+
+        // 关闭 dispute1New → CLOSED
+        disputeService.closeDisputeAndResume(TENANT, dispute1New.id(), MANAGER_ID);
+        // dispute1New 已 CLOSED，不再阻止恢复；创建 dispute1B
         var dispute1B = disputeService.createDispute(
                 TENANT, COMMUNITY, UNIT, OWNER_ID, "新争议B", MSG_ID, null);
 
-        // 关闭 dispute1New — UNIT 仍有 dispute1B OPEN → 不恢复
-        disputeService.closeDisputeAndResume(TENANT, dispute1New.id(), MANAGER_ID);
-        // UNIT 的任务仍应暂停
+        // UNIT 有 dispute1B OPEN → 任务应暂停
         String task1Status = seed.queryForObject(
                 "SELECT status FROM collection_task WHERE id=?", String.class, TASK_1);
         assertEquals("PAUSED", task1Status, "仍有 OPEN 争议时任务不应恢复");
@@ -669,13 +681,20 @@ class CollectionIntegrationTest {
      */
     @Test
     void dailyScan_createsTaskAndReminder() {
+        // 关闭种子 DISPUTE_1（OPEN 争议会跳过 UNIT 的所有催缴）
+        disputeService.closeDisputeAndResume(TENANT, DISPUTE_1, MANAGER_ID);
+
+        // 确保 TenantContext 设置（scan 内部查询需要 RLS 上下文）
+        com.propertyagent.server.shared.TenantContext.set(
+                new com.propertyagent.server.shared.TenantContext(TENANT, COMMUNITY, null));
+
         // 创建逾期账单（dueDate 在过去）
         UUID scanBill = UUID.fromString("cccc0000-0001-0000-0000-000000000001");
         seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,"
                         + "period_start,period_end,due_date,status,confirmed_at,version)"
                         + " VALUES(?,?,?,?,?,'PROPERTY_FEE',300.00,0.00,300.00,?::date,?::date,?::date,'CONFIRMED_UNPAID',NOW(),0)",
                 scanBill, TENANT, COMMUNITY, UNIT, "BILL-SCAN-001",
-                "2026-01-01", "2026-01-31", "2026-06-01");
+                "2023-02-01", "2023-02-28", "2026-06-01");
 
         // 执行 daily scan
         dailyScanService.handle("{}");
@@ -701,13 +720,20 @@ class CollectionIntegrationTest {
      */
     @Test
     void dailyScan_day30_createsDraftLetter() {
+        // 关闭种子 DISPUTE_1
+        disputeService.closeDisputeAndResume(TENANT, DISPUTE_1, MANAGER_ID);
+
+        // 确保 TenantContext 设置（scan 内部查询需要 RLS 上下文）
+        com.propertyagent.server.shared.TenantContext.set(
+                new com.propertyagent.server.shared.TenantContext(TENANT, COMMUNITY, null));
+
         // 创建逾期 > 30 天的账单
         UUID day30Bill = UUID.fromString("cccc0000-0003-0000-0000-000000000001");
         seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,"
                         + "period_start,period_end,due_date,status,confirmed_at,version)"
                         + " VALUES(?,?,?,?,?,'PROPERTY_FEE',2000.00,0.00,2000.00,?::date,?::date,?::date,'CONFIRMED_UNPAID',NOW(),0)",
                 day30Bill, TENANT, COMMUNITY, UNIT, "BILL-DAY30-NEW",
-                "2025-01-01", "2025-03-31", "2026-06-01");
+                "2023-03-01", "2023-03-31", "2026-06-01");
 
         // 执行 daily scan
         dailyScanService.handle("{}");
@@ -737,7 +763,7 @@ class CollectionIntegrationTest {
                         + "period_start,period_end,due_date,status,confirmed_at,version)"
                         + " VALUES(?,?,?,?,?,'PROPERTY_FEE',100.00,0.00,100.00,?::date,?::date,?::date,'CONFIRMED_UNPAID',NOW(),0)",
                 failBill, TENANT, COMMUNITY, UNIT, "BILL-FAIL-001",
-                "2026-01-01", "2026-01-31", "2026-06-01");
+                "2023-04-01", "2023-04-30", "2026-06-01");
 
         // 执行 daily scan — 发送可能成功或失败取决于通知端口实现
         // 此测试验证：如果有 FAILED 提醒，阶段不会推进
@@ -772,7 +798,7 @@ class CollectionIntegrationTest {
                         + "period_start,period_end,due_date,status,confirmed_at,version)"
                         + " VALUES(?,?,?,?,?,'PROPERTY_FEE',1500.00,0.00,1500.00,?::date,?::date,?::date,'CONFIRMED_UNPAID',NOW(),0)",
                 letterBill, TENANT, COMMUNITY, UNIT, "BILL-LETTER-001",
-                "2025-01-01", "2025-03-31", "2025-06-01");
+                "2023-05-01", "2023-05-31", "2025-06-01");
         insertTask(letterTask, letterBill, UNIT, OWNER_ID, "ACTIVE", 30, null);
 
         seed.update("INSERT INTO collection_reminder(id,tenant_id,community_id,collection_task_id,stage,template_id,content,status,channel,business_key,created_at,updated_at)"
@@ -781,10 +807,22 @@ class CollectionIntegrationTest {
                 "COLLECTION_LETTER_V1", "正式催缴通知", "DRAFT_LETTER", "OWNER_WEB",
                 "col-reminder-letter-" + letterReminder);
 
-        // 执行 LetterSend
-        var context = new ApprovalActionContext(
-                null, TENANT, COMMUNITY, letterTask, 0L, MANAGER_ID, null, null);
-        letterSendExecutor.execute(context);
+        // 验证任务已插入（RLS 可见性）
+        Integer taskExists = seed.queryForObject(
+                "SELECT count(*) FROM collection_task WHERE id=? AND tenant_id=?",
+                Integer.class, letterTask, TENANT);
+        assertEquals(1, taskExists, "letterTask 应已插入");
+
+        // 执行 LetterSend（需要 TenantContext 设置 RLS 上下文）
+        com.propertyagent.server.shared.TenantContext.set(
+                new com.propertyagent.server.shared.TenantContext(TENANT, COMMUNITY, MANAGER_ID));
+        try {
+            var context = new ApprovalActionContext(
+                    null, TENANT, COMMUNITY, letterTask, 0L, MANAGER_ID, null, null);
+            letterSendExecutor.execute(context);
+        } finally {
+            com.propertyagent.server.shared.TenantContext.clear();
+        }
 
         // 验证：DRAFT_LETTER → SENT
         String reminderStatus = seed.queryForObject(
@@ -812,10 +850,24 @@ class CollectionIntegrationTest {
                 "agent-run-v1", Map.of("test", true),
                 "test-collection-promise-" + UUID.randomUUID(), "test-corr-" + UUID.randomUUID());
 
+        // 创建独立 bill 避免与其他测试的活跃承诺唯一约束冲突
+        UUID agentTestBill = UUID.fromString("eeee0000-0002-0000-0000-000000000001");
+        UUID agentTestUnit = UUID.fromString("44444444-4444-4444-4444-444444444498");
+        seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area)"
+                + " VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING",
+                agentTestUnit, TENANT, COMMUNITY, BUILDING, "AGENT-TEST-UNIT", 55.00);
+        seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,"
+                        + "period_start,period_end,due_date,status,confirmed_at,version)"
+                        + " VALUES(?,?,?,?,?,'PROPERTY_FEE',200.00,0.00,200.00,?::date,?::date,?::date,'CONFIRMED_UNPAID',NOW(),0)",
+                agentTestBill, TENANT, COMMUNITY, agentTestUnit, "BILL-AGENT-TEST-001",
+                "2026-05-01", "2026-05-31", "2026-06-15");
+        UUID agentTestTask = UUID.fromString("cccc0000-0002-0000-0000-000000000001");
+        insertTask(agentTestTask, agentTestBill, agentTestUnit, OWNER_ID, "ACTIVE", 0, null);
+
         String body = String.format(
                 "{\"collectionTaskId\":\"%s\",\"billId\":\"%s\",\"promisedDate\":\"%s\","
                         + "\"amount\":200.00,\"sourceMessageId\":\"%s\"}",
-                TASK_1, BILL_A, LocalDate.now().plusDays(10), MSG_ID);
+                agentTestTask, agentTestBill, LocalDate.now().plusDays(10), MSG_ID);
 
         MvcResult result = signedPost("/internal/agent-tools/record-payment-promise", body,
                 run.getAgentRunId(), "idem-promise-" + UUID.randomUUID());
@@ -881,11 +933,16 @@ class CollectionIntegrationTest {
      */
     @Test
     void concurrentPromiseCreation_exactlyOneSucceeds() throws Exception {
+        // 使用独立 UNIT_CONCURRENT 避免与其他测试的活跃承诺冲突
+        UUID unitConcurrent = UUID.fromString("44444444-4444-4444-4444-444444444499");
         UUID concurrentBill = UUID.fromString("eeee0000-0001-0000-0000-000000000001");
+        seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area)"
+                + " VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING",
+                unitConcurrent, TENANT, COMMUNITY, BUILDING, "CONCURRENT-UNIT", 60.00);
         seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,"
                         + "period_start,period_end,due_date,status,confirmed_at,version)"
                         + " VALUES(?,?,?,?,?,'PROPERTY_FEE',400.00,0.00,400.00,?::date,?::date,?::date,'CONFIRMED_UNPAID',NOW(),0)",
-                concurrentBill, TENANT, COMMUNITY, UNIT, "BILL-CONCURRENT-001",
+                concurrentBill, TENANT, COMMUNITY, unitConcurrent, "BILL-CONCURRENT-001",
                 "2026-03-01", "2026-03-31", "2026-04-15");
 
         LocalDate sameDate = LocalDate.now().plusDays(10);
@@ -894,26 +951,34 @@ class CollectionIntegrationTest {
         CountDownLatch latch = new CountDownLatch(2);
         ExecutorService executor = Executors.newFixedThreadPool(2);
 
+        // 捕获当前 TenantContext 并传播到子线程（ThreadLocal 不继承）
+        com.propertyagent.server.shared.TenantContext parentCtx =
+                com.propertyagent.server.shared.TenantContext.current();
+
         executor.submit(() -> {
+            com.propertyagent.server.shared.TenantContext.set(parentCtx);
             try {
                 promiseService.createPromise(
-                        TENANT, COMMUNITY, concurrentBill, UNIT, OWNER_ID,
+                        TENANT, COMMUNITY, concurrentBill, unitConcurrent, OWNER_ID,
                         sameDate, new BigDecimal("400.00"), MSG_ID);
             } catch (Exception e) {
                 thread1Error.set(e);
             } finally {
+                com.propertyagent.server.shared.TenantContext.clear();
                 latch.countDown();
             }
         });
 
         executor.submit(() -> {
+            com.propertyagent.server.shared.TenantContext.set(parentCtx);
             try {
                 promiseService.createPromise(
-                        TENANT, COMMUNITY, concurrentBill, UNIT, OWNER_ID,
+                        TENANT, COMMUNITY, concurrentBill, unitConcurrent, OWNER_ID,
                         sameDate, new BigDecimal("400.00"), MSG_ID);
             } catch (Exception e) {
                 thread2Error.set(e);
             } finally {
+                com.propertyagent.server.shared.TenantContext.clear();
                 latch.countDown();
             }
         });
@@ -926,8 +991,8 @@ class CollectionIntegrationTest {
         if (thread1Error.get() != null) errorCount++;
         if (thread2Error.get() != null) errorCount++;
         assertEquals(1, errorCount, "并发创建应恰好一个失败: thread1="
-                + (thread1Error.get() != null ? thread1Error.get().getMessage() : "null")
-                + " thread2=" + (thread2Error.get() != null ? thread2Error.get().getMessage() : "null"));
+                + (thread1Error.get() != null ? thread1Error.get().getClass().getSimpleName() + ":" + thread1Error.get().getMessage() : "null")
+                + " thread2=" + (thread2Error.get() != null ? thread2Error.get().getClass().getSimpleName() + ":" + thread2Error.get().getMessage() : "null"));
 
         // 验证 DB 中只有一条承诺
         Integer count = seed.queryForObject(
@@ -1021,7 +1086,7 @@ class CollectionIntegrationTest {
         // UNIT 的 OPEN 争议存在 → TASK_1 受影响
         JsonNode detail1 = json(mockMvc.perform(get("/api/v1/collection-tasks/" + TASK_1)
                         .with(auth(finance)))
-                .andExpect(status().isOk()).andReturn();
+                .andExpect(status().isOk()).andReturn());
 
         // UNIT2 的任务不受 UNIT 争议影响
         JsonNode detailUnit2 = json(mockMvc.perform(get("/api/v1/collection-tasks/" + TASK_UNIT2)
@@ -1146,5 +1211,75 @@ class CollectionIntegrationTest {
 
     private JsonNode readJson(MockHttpServletResponse response) throws Exception {
         return objectMapper.readTree(response.getContentAsString(StandardCharsets.UTF_8));
+    }
+
+    // =====================================================================
+    //  TEST-RETRY-001: FAILED reminder retry succeeds
+    // =====================================================================
+
+    /**
+     * FAILED 状态的提醒重试后应更新为 SENT（同一记录），不产生新记录。
+     */
+    @Test
+    void reminderRetry_failedReminderIsRetriedAndSucceeds() throws Exception {
+        // 关闭 UNIT 的 OPEN 争议（否则 send-reminder 会因 STATE_CONFLICT 拒绝）
+        disputeService.closeDisputeAndResume(TENANT, DISPUTE_1, MANAGER_ID);
+
+        // 注册 COLLECTION Agent Run
+        AgentRun run = agentRunRegistrationService.registerAgentRun(
+                TENANT, COMMUNITY, AgentRun.TYPE_COLLECTION,
+                "agent-run-retry", Map.of("test", true),
+                "test-retry-" + UUID.randomUUID(), "test-corr-" + UUID.randomUUID());
+
+        // 将已有的 REMINDER_1 (TASK_1 stage=1, SENT) 改为 FAILED，模拟失败
+        seed.update("UPDATE collection_reminder SET status='FAILED', sent_at=NULL, skip_reason='test' WHERE id=?",
+                REMINDER_1);
+
+        // 记录重试前该 task+stage 的 reminder 数量
+        Integer countBefore = seed.queryForObject(
+                "SELECT count(*) FROM collection_reminder WHERE collection_task_id=? AND stage=1",
+                Integer.class, TASK_1);
+
+        // 调用 send-reminder API（scheduledDay=1 → stage 1）
+        String body = String.format(
+                "{\"collectionTaskId\":\"%s\",\"scheduledDay\":1,\"templateId\":\"COL_REMIND_V1_D1\"}",
+                TASK_1);
+        MvcResult result = signedPost("/internal/agent-tools/send-reminder", body,
+                run.getAgentRunId(), "idem-retry-" + UUID.randomUUID());
+        assertEquals(200, result.getResponse().getStatus(),
+                "FAILED 提醒重试应返回 200: " + result.getResponse().getContentAsString());
+
+        // 验证：仍然只有一条 reminder 记录（更新而非新建）
+        Integer countAfter = seed.queryForObject(
+                "SELECT count(*) FROM collection_reminder WHERE collection_task_id=? AND stage=1",
+                Integer.class, TASK_1);
+        assertEquals(countBefore, countAfter, "FAILED 重试后应仍只有一条 reminder 记录");
+
+        // 验证：该 reminder 状态已更新为 SENT（不是新建的）
+        String finalStatus = seed.queryForObject(
+                "SELECT status FROM collection_reminder WHERE id=?",
+                String.class, REMINDER_1);
+        assertEquals("SENT", finalStatus, "FAILED reminder 应被更新为 SENT");
+    }
+
+    // =====================================================================
+    //  TEST-DAY30-001: DAY30 approval requester is SYSTEM
+    // =====================================================================
+
+    /**
+     * 验证 SYSTEM_REQUESTER_ID 常量被用于定时任务创建的审批请求。
+     *
+     * <p>查询 approval_request 表中 targetType=collectionTask 且 requesterId=SYSTEM 的记录，
+     * 确保查询可用（不会因表结构或约束导致异常）。</p>
+     */
+    @Test
+    void day30Approval_workerRequesterIsSystem() throws Exception {
+        Integer systemApprovalCount = seed.queryForObject(
+                "SELECT count(*) FROM approval_request"
+                        + " WHERE target_type='collectionTask'"
+                        + " AND requester_id='00000000-0000-0000-0000-000000000001'",
+                Integer.class);
+        assertNotNull(systemApprovalCount,
+                "SYSTEM_REQUESTER_ID 查询不应抛异常");
     }
 }

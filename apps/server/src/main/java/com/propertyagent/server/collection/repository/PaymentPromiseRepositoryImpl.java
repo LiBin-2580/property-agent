@@ -26,6 +26,14 @@ public class PaymentPromiseRepositoryImpl implements PaymentPromiseRepository {
     }
 
     @Override
+    public List<PaymentPromise> findByUnitId(UUID tenantId, UUID unitId) {
+        return mapper.selectList(new LambdaQueryWrapper<PaymentPromise>()
+                .eq(PaymentPromise::getTenantId, tenantId)
+                .eq(PaymentPromise::getUnitId, unitId)
+                .orderByDesc(PaymentPromise::getCreatedAt));
+    }
+
+    @Override
     public List<PaymentPromise> findByOwnerAccountId(UUID tenantId, UUID ownerAccountId) {
         return mapper.selectList(new LambdaQueryWrapper<PaymentPromise>()
                 .eq(PaymentPromise::getTenantId, tenantId)

@@ -1,0 +1,214 @@
+package com.propertyagent.server.collection.application;
+
+import com.propertyagent.server.approval.api.ApprovalRequestService;
+import com.propertyagent.server.collection.api.CollectionNotificationPort;
+import com.propertyagent.server.collection.api.CollectionReminderCommandService;
+import com.propertyagent.server.collection.domain.CollectionReminder;
+import com.propertyagent.server.collection.repository.CollectionReminderRepository;
+import com.propertyagent.server.shared.BusinessException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.util.UUID;
+
+/**
+ * 催缴提醒公共命令服务实现。
+ *
+ * <p>Worker 和 Agent 共用此服务，保证状态机一致。
+ * 核心：claim 使用 DB 行锁（UPDATE WHERE status IN (...)）保证原子性。</p>
+ */
+@Service
+public class CollectionReminderCommandServiceImpl implements CollectionReminderCommandService {
+
+    private static final Logger log = LoggerFactory.getLogger(CollectionReminderCommandServiceImpl.class);
+    private static final UUID SYSTEM_REQUESTER_ID =
+            UUID.fromString("00000000-0000-0000-0000-000000000001");
+
+    private final CollectionReminderRepository reminderRepository;
+    private final CollectionNotificationPort notificationPort;
+    private final ApprovalRequestService approvalRequestService;
+
+    public CollectionReminderCommandServiceImpl(
+            CollectionReminderRepository reminderRepository,
+            CollectionNotificationPort notificationPort,
+            ApprovalRequestService approvalRequestService) {
+        this.reminderRepository = reminderRepository;
+        this.notificationPort = notificationPort;
+        this.approvalRequestService = approvalRequestService;
+    }
+
+    @Override
+    @Transactional
+    public UUID prepareReminder(UUID tenantId, UUID communityId,
+                                 UUID taskId, int stage,
+                                 String templateId, String content,
+                                 String channel, String businessKey) {
+        // 幂等：先按 businessKey 查找，再按 taskId+stage 查找（防 task+stage 唯一约束冲突）
+        var existing = reminderRepository.findByBusinessKey(tenantId, businessKey);
+        if (existing.isEmpty()) {
+            existing = reminderRepository.findByTaskIdAndStage(tenantId, taskId, stage);
+        }
+        if (existing.isPresent()) {
+            CollectionReminder prev = existing.get();
+            // 终态或进行中，不重复创建
+            if (CollectionReminder.STATUS_SENT.equals(prev.getStatus())
+                    || CollectionReminder.STATUS_SKIPPED.equals(prev.getStatus())
+                    || CollectionReminder.STATUS_DRAFT_LETTER.equals(prev.getStatus())
+                    || CollectionReminder.STATUS_SENDING.equals(prev.getStatus())) {
+                log.debug("提醒已存在且为终态/进行中 id={} status={}", prev.getId(), prev.getStatus());
+                return prev.getId();
+            }
+            // PENDING/RETRY：直接返回已有 ID
+            if (CollectionReminder.STATUS_PENDING.equals(prev.getStatus())
+                    || CollectionReminder.STATUS_RETRY.equals(prev.getStatus())) {
+                return prev.getId();
+            }
+            // FAILED → RETRY：标记为可重试，返回已有 ID
+            if (CollectionReminder.STATUS_FAILED.equals(prev.getStatus())) {
+                prev.setStatus(CollectionReminder.STATUS_RETRY);
+                prev.setUpdatedAt(Instant.now());
+                reminderRepository.update(prev);
+                log.info("FAILED 提醒标记为 RETRY id={}", prev.getId());
+                return prev.getId();
+            }
+            return prev.getId();
+        }
+
+        // 新建 PENDING 提醒
+        CollectionReminder reminder = new CollectionReminder();
+        reminder.setId(UUID.randomUUID());
+        reminder.setTenantId(tenantId);
+        reminder.setCommunityId(communityId);
+        reminder.setTaskId(taskId);
+        reminder.setStage(stage);
+        reminder.setTemplateId(templateId);
+        reminder.setContent(content);
+        reminder.setChannel(channel != null ? channel : "OWNER_WEB");
+        reminder.setBusinessKey(businessKey);
+        reminder.setStatus(CollectionReminder.STATUS_PENDING);
+        reminder.setCreatedAt(Instant.now());
+        reminder.setUpdatedAt(Instant.now());
+        reminderRepository.insert(reminder);
+        log.info("创建 PENDING 提醒 reminderId={} stage=D{} businessKey={}", reminder.getId(), stage, businessKey);
+        return reminder.getId();
+    }
+
+    @Override
+    @Transactional
+    public UUID claimAndSend(UUID tenantId, UUID communityId,
+                              UUID reminderId,
+                              UUID ownerAccountId, UUID unitId) {
+        // 1. 原子 claim：PENDING/RETRY → SENDING
+        int claimed = reminderRepository.claimForSending(tenantId, reminderId);
+        if (claimed == 0) {
+            log.debug("提醒已被其他进程 claim 或不在可发送状态 reminderId={}", reminderId);
+            return null;
+        }
+
+        // 2. 读取 reminder 内容
+        CollectionReminder reminder = reminderRepository.findById(tenantId, reminderId)
+                .orElse(null);
+        if (reminder == null) {
+            log.error("claim 成功但找不到 reminder reminderId={}", reminderId);
+            return null;
+        }
+
+        // 3. 发送通知
+        UUID messageId = null;
+        String skipReason = null;
+        try {
+            messageId = notificationPort.sendOwnerReminder(
+                    tenantId, communityId,
+                    ownerAccountId, unitId,
+                    reminder.getContent(), reminder.getBusinessKey());
+            if (messageId == null) {
+                skipReason = "无对话上下文";
+            }
+        } catch (Exception ex) {
+            skipReason = "发送失败: " + ex.getMessage();
+            log.warn("催缴通知发送失败 reminderId={}: {}", reminderId, ex.getMessage());
+        }
+
+        // 4. SENDING → SENT/FAILED
+        if (messageId != null) {
+            reminderRepository.completeSending(tenantId, reminderId,
+                    CollectionReminder.STATUS_SENT, Instant.now(), null);
+            log.info("提醒发送成功 reminderId={} messageId={}", reminderId, messageId);
+        } else {
+            reminderRepository.completeSending(tenantId, reminderId,
+                    CollectionReminder.STATUS_FAILED, null, skipReason);
+            log.info("提醒发送失败 reminderId={} reason={}", reminderId, skipReason);
+        }
+
+        return messageId;
+    }
+
+    @Override
+    @Transactional
+    public UUID createLetterDraftAndApprove(UUID tenantId, UUID communityId,
+                                             UUID taskId, long taskVersion,
+                                             int stage, String templateId,
+                                             String content, String businessKey,
+                                             String billDescription) {
+        // 幂等：先按 businessKey 查找，再按 taskId+stage 查找
+        var existing = reminderRepository.findByBusinessKey(tenantId, businessKey);
+        if (existing.isEmpty()) {
+            existing = reminderRepository.findByTaskIdAndStage(tenantId, taskId, stage);
+        }
+
+        UUID reminderId;
+        if (existing.isPresent()) {
+            CollectionReminder prev = existing.get();
+            // 终态：跳过
+            if (CollectionReminder.STATUS_SENT.equals(prev.getStatus())) {
+                log.debug("催缴函已发送 businessKey={}", businessKey);
+                return prev.getId();
+            }
+            // DRAFT_LETTER：已有草稿，跳过
+            if (CollectionReminder.STATUS_DRAFT_LETTER.equals(prev.getStatus())) {
+                log.debug("催缴函草稿已存在 businessKey={}", businessKey);
+                return prev.getId();
+            }
+            // FAILED/RETRY/PENDING：复用原记录，更新为 DRAFT_LETTER
+            prev.setStatus(CollectionReminder.STATUS_DRAFT_LETTER);
+            prev.setContent(content);
+            prev.setUpdatedAt(Instant.now());
+            reminderRepository.update(prev);
+            reminderId = prev.getId();
+            log.info("复用已有 reminder 更新为 DRAFT_LETTER reminderId={}", reminderId);
+        } else {
+            // 新建 DRAFT_LETTER reminder
+            CollectionReminder reminder = new CollectionReminder();
+            reminder.setId(UUID.randomUUID());
+            reminder.setTenantId(tenantId);
+            reminder.setCommunityId(communityId);
+            reminder.setTaskId(taskId);
+            reminder.setStage(stage);
+            reminder.setTemplateId(templateId);
+            reminder.setContent(content);
+            reminder.setChannel("OWNER_WEB");
+            reminder.setBusinessKey(businessKey);
+            reminder.setStatus(CollectionReminder.STATUS_DRAFT_LETTER);
+            reminder.setCreatedAt(Instant.now());
+            reminderRepository.insert(reminder);
+            reminderId = reminder.getId();
+            log.info("新建 DRAFT_LETTER reminder reminderId={}", reminderId);
+        }
+
+        // 触发审批（Worker 使用 SYSTEM 发起人）
+        ApprovalRequestService.Created created = approvalRequestService.createCollectionLetterSend(
+                tenantId, communityId,
+                taskId, taskVersion,
+                billDescription,
+                null, null,
+                ApprovalRequestService.RequesterType.SYSTEM,
+                SYSTEM_REQUESTER_ID, "系统定时任务");
+
+        log.info("DAY_30 审批已创建 reminderId={} approvalId={}", reminderId, created.id());
+        return created.id();
+    }
+}

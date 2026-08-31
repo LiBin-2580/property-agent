@@ -31,6 +31,7 @@ import java.util.UUID;
 public class PaymentPromiseApplicationService {
 
     private static final Logger log = LoggerFactory.getLogger(PaymentPromiseApplicationService.class);
+    private static final java.time.ZoneId SHANGHAI = java.time.ZoneId.of("Asia/Shanghai");
 
     private final PaymentPromiseRepository promiseRepository;
     private final CollectionBillingQueryService billingQuery;
@@ -95,20 +96,36 @@ public class PaymentPromiseApplicationService {
         var billInfo = billingQuery.findBillForCollection(tenantId, billId)
                 .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "账单不存在"));
 
-        // 验证承诺日期在未来
-        if (promisedDate == null || !promisedDate.isAfter(LocalDate.now())) {
-            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST, "承诺日期必须在未来");
+        // 从账单可信上下文推导 unitId（调用方可传 null）
+        UUID effectiveUnitId = unitId != null ? unitId : billInfo.unitId();
+
+        // 查找关联的催缴任务（用于推导 ownerAccountId 和 taskId）
+        var activeTask = taskRepository.findActiveByBillId(tenantId, billId);
+        UUID taskId = activeTask.map(CollectionTask::getId).orElse(null);
+
+        // ownerAccountId：优先显式传入，其次账单，最后催缴任务
+        UUID effectiveOwnerId = ownerAccountId;
+        if (effectiveOwnerId == null) {
+            effectiveOwnerId = billInfo.ownerAccountId();
+        }
+        if (effectiveOwnerId == null) {
+            effectiveOwnerId = activeTask.map(CollectionTask::getOwnerAccountId).orElse(null);
         }
 
-        // 验证金额 > 0
-        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
-            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST, "承诺金额必须大于 0");
+        // 验证承诺日期允许今天及未来（OpenAPI 无"必须未来"限制）
+        if (promisedDate == null) {
+            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST, "承诺日期不能为空");
+        }
+        LocalDate today = LocalDate.now(SHANGHAI);
+        if (promisedDate.isBefore(today)) {
+            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST, "承诺日期不能早于今天");
         }
 
-        // 查找关联的催缴任务
-        UUID taskId = taskRepository.findActiveByBillId(tenantId, billId)
-                .map(CollectionTask::getId)
-                .orElse(null);
+        // 金额可空（OpenAPI 允许只承诺日期），保持 null
+        BigDecimal effectiveAmount = amount;
+        if (effectiveAmount != null && effectiveAmount.compareTo(BigDecimal.ZERO) <= 0) {
+            effectiveAmount = null;
+        }
 
         PaymentPromise promise = new PaymentPromise();
         promise.setId(UUID.randomUUID());
@@ -116,11 +133,11 @@ public class PaymentPromiseApplicationService {
         promise.setCommunityId(communityId);
         promise.setTaskId(taskId);
         promise.setBillId(billId);
-        promise.setUnitId(billInfo.unitId());
-        promise.setOwnerAccountId(ownerAccountId);
+        promise.setUnitId(effectiveUnitId);
+        promise.setOwnerAccountId(effectiveOwnerId);
         promise.setSourceMessageId(sourceMessageId);
         promise.setPromisedDate(promisedDate);
-        promise.setAmount(amount);
+        promise.setAmount(effectiveAmount);
         promise.setStatus(PaymentPromise.STATUS_RECORDED);
         promise.setCreatedAt(Instant.now());
         promise.setUpdatedAt(Instant.now());
@@ -133,7 +150,7 @@ public class PaymentPromiseApplicationService {
         }
 
         log.info("创建缴费承诺 promiseId={} billId={} promisedDate={} amount={}",
-                promise.getId(), billId, promisedDate, amount);
+                promise.getId(), billId, promisedDate, effectiveAmount);
 
         return new CollectionDtos.PaymentPromiseResponse(
                 promise.getId(), promise.getBillId(), null, null, null,
@@ -155,7 +172,7 @@ public class PaymentPromiseApplicationService {
 
         UUID tenantId = ctx.tenantId();
         List<PaymentPromise> overdue = promiseRepository.findOverduePromises(tenantId);
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(SHANGHAI);
 
         for (PaymentPromise promise : overdue) {
             if (!PaymentPromise.STATUS_RECORDED.equals(promise.getStatus())) {
@@ -168,17 +185,17 @@ public class PaymentPromiseApplicationService {
             promise.setStatus(PaymentPromise.STATUS_DUE);
             promise.setUpdatedAt(Instant.now());
 
-            // 创建跟进工单
+            // 稳定 businessKey + createWorkItemIfAbsent 防重
+            String bizKey = "promise-due:" + tenantId + ":" + promise.getId();
             String summary = String.format("缴费承诺已到期未付 promiseId=%s billId=%s 金额=%s 承诺日期=%s",
                     promise.getId(), promise.getBillId(), promise.getAmount(), promise.getPromisedDate());
-            UUID workItemId = workItemService.createWorkItem(
+            UUID workItemId = workItemService.createWorkItemIfAbsent(
                     tenantId, promise.getCommunityId(), "COLLECTION",
-                    promise.getId(), summary, null);
-
+                    promise.getId(), summary, null, bizKey);
             promise.setFollowUpTaskId(workItemId);
             promiseRepository.update(promise);
 
-            log.info("承诺到期转为 DUE promiseId={} workItemId={}", promise.getId(), workItemId);
+            log.info("承诺到期转为 DUE promiseId={} followUpTaskId={}", promise.getId(), promise.getFollowUpTaskId());
         }
     }
 
@@ -219,16 +236,16 @@ public class PaymentPromiseApplicationService {
         promise.setStatus(PaymentPromise.STATUS_BROKEN);
         promise.setUpdatedAt(Instant.now());
 
-        // 创建跟进工单
+        // 稳定 businessKey + createWorkItemIfAbsent 防重
+        String bizKey = "promise-broken:" + tenantId + ":" + promise.getId();
         String summary = String.format("缴费承诺违约 promiseId=%s billId=%s 金额=%s 承诺日期=%s",
                 promise.getId(), promise.getBillId(), promise.getAmount(), promise.getPromisedDate());
-        UUID workItemId = workItemService.createWorkItem(
+        UUID workItemId = workItemService.createWorkItemIfAbsent(
                 tenantId, promise.getCommunityId(), "COLLECTION",
-                promise.getId(), summary, null);
-
+                promise.getId(), summary, null, bizKey);
         promise.setFollowUpTaskId(workItemId);
         promiseRepository.update(promise);
-        log.info("承诺已违约 promiseId={} workItemId={}", promiseId, workItemId);
+        log.info("承诺已违约 promiseId={} followUpTaskId={}", promiseId, promise.getFollowUpTaskId());
     }
 
     /**

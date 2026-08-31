@@ -5,6 +5,7 @@ import com.propertyagent.server.billing.api.CollectionBillingQueryService;
 import com.propertyagent.server.billing.domain.Bill;
 import com.propertyagent.server.billing.repository.BillMapper;
 import com.propertyagent.server.billing.repository.BillRepository;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,10 +22,13 @@ public class CollectionBillingQueryServiceImpl implements CollectionBillingQuery
 
     private final BillRepository billRepository;
     private final BillMapper billMapper;
+    private final JdbcTemplate jdbc;
 
-    public CollectionBillingQueryServiceImpl(BillRepository billRepository, BillMapper billMapper) {
+    public CollectionBillingQueryServiceImpl(BillRepository billRepository, BillMapper billMapper,
+                                              JdbcTemplate jdbc) {
         this.billRepository = billRepository;
         this.billMapper = billMapper;
+        this.jdbc = jdbc;
     }
 
     @Override
@@ -46,8 +50,20 @@ public class CollectionBillingQueryServiceImpl implements CollectionBillingQuery
     }
 
     private UnpaidBillInfo toUnpaidBillInfo(Bill bill) {
-        return new UnpaidBillInfo(bill.getId(), bill.getUnitId(), null,
+        UUID ownerId = resolveOwner(bill.getTenantId(), bill.getUnitId());
+        return new UnpaidBillInfo(bill.getId(), bill.getUnitId(), ownerId,
                 bill.getFeeType(), bill.getUnpaidAmount(), bill.getDueDate(),
                 bill.getStatus(), bill.getNo());
+    }
+
+    private UUID resolveOwner(UUID tenantId, UUID unitId) {
+        if (unitId == null) return null;
+        List<UUID> result = jdbc.query(
+                "SELECT owner_account_id FROM property_owner_binding "
+                        + "WHERE tenant_id=? AND unit_id=? AND (effective_to IS NULL OR effective_to >= CURRENT_DATE) "
+                        + "ORDER BY is_primary_payer DESC LIMIT 1",
+                (rs, n) -> rs.getObject(1, UUID.class),
+                tenantId, unitId);
+        return result.isEmpty() ? null : result.get(0);
     }
 }

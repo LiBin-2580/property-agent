@@ -12,7 +12,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from agents.collection.routing import check_gate, validate_dispute, validate_promise
+from agents.collection.routing import check_gate, check_writes_allowed_during_pause, validate_dispute, validate_promise
 from agents.collection.schemas import CollectionOutputSchemaV1, DecisionType
 from agents.collection.state import CollectionState
 from model_gateway.client import ModelGatewayClient
@@ -161,7 +161,7 @@ async def model_identify(
 def validate(state: CollectionState) -> dict[str, Any]:
     """校验决策（纯函数）。
 
-    确定性门禁 + 参数校验。
+    确定性门禁 + 暂停期间写工具检查 + 参数校验。
     """
     # 门禁检查
     gate_result = check_gate(state)
@@ -171,6 +171,18 @@ def validate(state: CollectionState) -> dict[str, Any]:
             "gate_reason": gate_result.get("gate_reason", ""),
             "current_node": "validate",
         }
+
+    # 暂停期间写工具门禁：OPEN/RECOVERY_PENDING 争议存在时拒绝写操作
+    if not check_writes_allowed_during_pause(state):
+        decision_type = state.get("decision_type", "")
+        # create-work-item 和 suggest_recovery（恢复建议）允许在暂停期间执行
+        if decision_type not in ("CREATE_WORK_ITEM", "SUGGEST_RECOVERY"):
+            logger.warning("暂停期间拒绝写操作 decision_type=%s", decision_type)
+            return {
+                "gate_blocked": True,
+                "gate_reason": "争议暂停期间不允许写操作",
+                "current_node": "validate",
+            }
 
     # 按决策类型校验
     decision_type = state.get("decision_type", "")

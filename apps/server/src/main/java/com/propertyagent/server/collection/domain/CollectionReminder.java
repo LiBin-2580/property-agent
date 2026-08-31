@@ -17,9 +17,12 @@ import java.util.UUID;
 @TableName("collection_reminder")
 public class CollectionReminder {
 
+    public static final String STATUS_PENDING = "PENDING";
+    public static final String STATUS_SENDING = "SENDING";
     public static final String STATUS_SENT = "SENT";
     public static final String STATUS_SKIPPED = "SKIPPED";
     public static final String STATUS_FAILED = "FAILED";
+    public static final String STATUS_RETRY = "RETRY";
     public static final String STATUS_DRAFT_LETTER = "DRAFT_LETTER";
 
     @TableId(type = IdType.INPUT)

@@ -20,6 +20,7 @@ from tool_client.schemas import (
     AgentRecordPromiseRequest,
     AgentReplyRequest,
     AgentRequestApprovalRequest,
+    AgentSendReminderRequest,
     AgentSuggestRecoveryRequest,
     KnowledgeSearchRequest,
     ToolOutcome,
@@ -313,13 +314,41 @@ class ToolExecutor:
         agent_run_id: str = "",
         idempotency_key: str | None = None,
     ) -> ToolResult:
-        """suggest-collection-recovery（L2 写，需幂等键）。"""
+        """suggest-collection-recovery（L1 写，需幂等键）。"""
         spec = self._registry.get("suggest-collection-recovery")
         if not spec:
             return _error_result(ToolErrorCode.FORBIDDEN, "工具未注册")
 
         key = idempotency_key or _generate_idempotency_key(
             agent_run_id, "suggest-collection-recovery", request.model_dump()
+        )
+
+        try:
+            data = await self._client.call(
+                "POST",
+                spec.endpoint,
+                request.model_dump(),
+                agent_run_id=agent_run_id,
+                idempotency_key=key,
+            )
+            return _success_result(data)
+        except ToolClientError as exc:
+            return _error_result(exc.code, exc.message)
+
+    async def send_reminder(
+        self,
+        request: AgentSendReminderRequest,
+        *,
+        agent_run_id: str = "",
+        idempotency_key: str | None = None,
+    ) -> ToolResult:
+        """send-reminder（L1 写，需幂等键）：发送催缴提醒。"""
+        spec = self._registry.get("send-reminder")
+        if not spec:
+            return _error_result(ToolErrorCode.FORBIDDEN, "工具未注册")
+
+        key = idempotency_key or _generate_idempotency_key(
+            agent_run_id, "send-reminder", request.model_dump()
         )
 
         try:

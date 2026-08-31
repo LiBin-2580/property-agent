@@ -55,6 +55,16 @@ public class ServiceDisputeRepositoryImpl implements ServiceDisputeRepository {
     }
 
     @Override
+    public Optional<ServiceDispute> findByWorkOrderId(UUID tenantId, UUID workOrderId) {
+        return mapper.selectList(new LambdaQueryWrapper<ServiceDispute>()
+                        .eq(ServiceDispute::getTenantId, tenantId)
+                        .eq(ServiceDispute::getRelatedWorkOrderId, workOrderId)
+                        .eq(ServiceDispute::getStatus, ServiceDispute.STATUS_OPEN)
+                        .last("LIMIT 1"))
+                .stream().findFirst();
+    }
+
+    @Override
     public List<ServiceDispute> findByStatuses(UUID tenantId, List<String> statuses, long offset, int limit) {
         return mapper.selectList(new LambdaQueryWrapper<ServiceDispute>()
                 .eq(ServiceDispute::getTenantId, tenantId)

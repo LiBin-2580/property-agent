@@ -120,10 +120,18 @@ class AgentPauseCollectionDisputeRequest(BaseModel):
 
 
 class AgentSuggestRecoveryRequest(BaseModel):
-    """suggest-collection-recovery 请求（L2 写，需幂等键）。"""
+    """suggest-collection-recovery 请求（L1 写，需幂等键）。"""
 
     disputeId: str = Field(description="争议 ID（UUID）")
     comment: str = Field(min_length=1, max_length=500, description="恢复建议理由")
+
+
+class AgentSendReminderRequest(BaseModel):
+    """send-reminder 请求（L1 写，需幂等键）。"""
+
+    collectionTaskId: str = Field(description="催缴任务 ID（UUID）")
+    scheduledDay: int = Field(ge=1, le=30, description="催缴天数：1/7/15")
+    templateId: str = Field(min_length=1, max_length=64, description="模板 ID")
 
 
 class AgentListPromisesRequest(BaseModel):

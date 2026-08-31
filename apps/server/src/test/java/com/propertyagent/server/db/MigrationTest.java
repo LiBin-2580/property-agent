@@ -707,7 +707,12 @@ class MigrationTest {
         // 3. contract 回滚演练：先移除 V17 对 bill 的依赖，再 DROP bill（模拟回滚 V11）。
         try (Connection conn = DriverManager.getConnection(url, user, pass);
              Statement st = conn.createStatement()) {
-            st.execute("DROP TABLE collection_reminder, collection_task, payment_adjustment, payment_allocation, payment, bill");
+            // 显式按 FK 依赖顺序删除：payment_promise/service_dispute → collection_reminder → collection_task → payment → bill
+            st.execute("DROP TABLE IF EXISTS payment_promise");
+            st.execute("DROP TABLE IF EXISTS service_dispute");
+            st.execute("DROP TABLE IF EXISTS collection_reminder");
+            st.execute("DROP TABLE IF EXISTS collection_task");
+            st.execute("DROP TABLE payment_adjustment, payment_allocation, payment, bill");
             // conversation/message 数据完好
             try (ResultSet rs = st.executeQuery(
                     "SELECT count(*) FROM conversation WHERE id = 'bbbbbbbb-bbbb-bbbb-bbbb-111111111111'")) {

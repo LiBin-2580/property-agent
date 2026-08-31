@@ -8,15 +8,9 @@ import com.propertyagent.server.agentbridge.application.ToolWhitelist;
 import com.propertyagent.server.agentbridge.api.AgentControlQueryService;
 import com.propertyagent.server.agentbridge.api.ScopeType;
 import com.propertyagent.server.agentbridge.AgentScopeConstants;
+import com.propertyagent.server.approval.api.ApprovalRequestService;
 import com.propertyagent.server.billing.api.BillSummaryQueryService;
-import com.propertyagent.server.collection.application.PaymentPromiseApplicationService;
-import com.propertyagent.server.collection.application.ServiceDisputeApplicationService;
-import com.propertyagent.server.collection.domain.PaymentPromise;
-import com.propertyagent.server.collection.domain.ServiceDispute;
-import com.propertyagent.server.collection.dto.CollectionDtos;
-import com.propertyagent.server.collection.domain.ServiceDispute;
-import com.propertyagent.server.collection.repository.PaymentPromiseRepository;
-import com.propertyagent.server.collection.repository.ServiceDisputeRepository;
+import com.propertyagent.server.collection.api.CollectionAgentToolService;
 import com.propertyagent.server.customerservice.api.AgentMessageService;
 import com.propertyagent.server.customerservice.api.ConversationContextQueryService;
 import com.propertyagent.server.identity.api.RepairerQueryService;
@@ -56,7 +50,7 @@ import java.util.UUID;
  *
  * <p>M4 阶段 4 个工具：query-context/knowledge-search/reply-message/create-work-item；
  * M5 新增维修 Agent 工具：query-work-order-context/classify-work-order/auto-assign-work-order/request-approval；
- * M7 新增财务追缴 Agent 工具：record-payment-promise/pause-collection-dispute/suggest-collection-recovery。</p>
+ * M7 新增财务追缴 Agent 工具：record-payment-promise/pause-collection-dispute/suggest-collection-recovery/send-reminder。</p>
  */
 @RestController
 @RequestMapping("/internal/agent-tools")
@@ -75,10 +69,9 @@ public class AgentToolController {
     private final AgentWorkOrderService agentWorkOrderService;
     private final WorkOrderApprovalCoordinationPort approvalCoordination;
     private final AgentControlQueryService agentControlQueryService;
-    private final PaymentPromiseRepository paymentPromiseRepository;
-    private final ServiceDisputeRepository serviceDisputeRepository;
-    private final PaymentPromiseApplicationService paymentPromiseService;
-    private final ServiceDisputeApplicationService disputeService;
+    private final CollectionAgentToolService collectionAgentToolService;
+    private final ApprovalRequestService approvalRequestService;
+    private final tools.jackson.databind.ObjectMapper objectMapper;
 
     public AgentToolController(AgentRunContextResolver contextResolver,
                                ToolPipeline toolPipeline,
@@ -92,10 +85,9 @@ public class AgentToolController {
                                AgentWorkOrderService agentWorkOrderService,
                                WorkOrderApprovalCoordinationPort approvalCoordination,
                                AgentControlQueryService agentControlQueryService,
-                               PaymentPromiseRepository paymentPromiseRepository,
-                               ServiceDisputeRepository serviceDisputeRepository,
-                               PaymentPromiseApplicationService paymentPromiseService,
-                               ServiceDisputeApplicationService disputeService) {
+                               CollectionAgentToolService collectionAgentToolService,
+                               ApprovalRequestService approvalRequestService,
+                               tools.jackson.databind.ObjectMapper objectMapper) {
         this.contextResolver = contextResolver;
         this.toolPipeline = toolPipeline;
         this.conversationContextQueryService = conversationContextQueryService;
@@ -108,10 +100,9 @@ public class AgentToolController {
         this.agentWorkOrderService = agentWorkOrderService;
         this.approvalCoordination = approvalCoordination;
         this.agentControlQueryService = agentControlQueryService;
-        this.paymentPromiseRepository = paymentPromiseRepository;
-        this.serviceDisputeRepository = serviceDisputeRepository;
-        this.paymentPromiseService = paymentPromiseService;
-        this.disputeService = disputeService;
+        this.collectionAgentToolService = collectionAgentToolService;
+        this.approvalRequestService = approvalRequestService;
+        this.objectMapper = objectMapper;
     }
 
     /**
@@ -139,6 +130,19 @@ public class AgentToolController {
                 bills = billSummaryQueryService.listByUnit(ctx.tenantId(), conversation.unitId());
             }
 
+            // 查询催缴上下文（Collection Agent 需要真实 tasks/disputes/promises）
+            List<Map<String, Object>> activeTasks = new ArrayList<>();
+            List<Map<String, Object>> disputes = new ArrayList<>();
+            List<Map<String, Object>> promises = new ArrayList<>();
+            if (conversation.unitId() != null) {
+                activeTasks = collectionAgentToolService.listActiveTasksByUnit(
+                        ctx.tenantId(), conversation.unitId());
+                disputes = collectionAgentToolService.listOpenDisputesByUnit(
+                        ctx.tenantId(), conversation.unitId());
+                promises = collectionAgentToolService.listActivePromisesByUnit(
+                        ctx.tenantId(), conversation.unitId());
+            }
+
             // 构建响应
             Map<String, Object> response = new HashMap<>();
             response.put("conversation", Map.of(
@@ -148,9 +152,11 @@ public class AgentToolController {
             response.put("owner", Map.of(
                     "accountId", conversation.ownerAccountId(),
                     "name", conversation.ownerName() != null ? conversation.ownerName() : ""));
+            response.put("unitId", conversation.unitId());
             response.put("bills", bills);
-            response.put("workOrders", new ArrayList<>()); // M5 接线
-            response.put("disputes", new ArrayList<>());   // M7 接线
+            response.put("activeTasks", activeTasks);
+            response.put("disputes", disputes);
+            response.put("promises", promises);
 
             return response;
         });
@@ -418,9 +424,31 @@ public class AgentToolController {
             } else {
                 // M7 COLLECTION_LETTER_SEND：催缴函审批，走 approval API
                 // 审批执行器为 CollectionLetterSendExecutor（M7-5）
+                String targetSummary = "催缴函发送 collectionTaskId=" + request.targetId();
+                String payloadJson;
+                try {
+                    payloadJson = request.payload() != null
+                            ? objectMapper.writeValueAsString(request.payload())
+                            : "{}";
+                } catch (Exception ex) {
+                    throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
+                            "payload 序列化失败");
+                }
+
+                ApprovalRequestService.Created created = approvalRequestService.createCollectionLetterSend(
+                        ctx.tenantId(), ctx.communityId(),
+                        request.targetId(),
+                        Long.parseLong(request.targetVersion()),
+                        targetSummary,
+                        payloadJson,
+                        request.previousRequestId(),
+                        ApprovalRequestService.RequesterType.AGENT,
+                        ctx.agentRunId(),
+                        "Agent-" + ctx.agentType());
+
                 Map<String, Object> result = new HashMap<>();
                 result.put("outcome", "PENDING_APPROVAL");
-                result.put("approvalRequestId", UUID.randomUUID().toString());
+                result.put("approvalRequestId", created.id().toString());
                 return result;
             }
         });
@@ -429,7 +457,7 @@ public class AgentToolController {
     // ==================== M7 财务追缴 Agent 工具 ====================
 
     /**
-     * record-payment-promise（L2 写）：记录缴费承诺。
+     * record-payment-promise（L1 写）：记录缴费承诺。
      */
     @PostMapping("/record-payment-promise")
     public Map<String, Object> agentRecordPaymentPromise(
@@ -441,7 +469,7 @@ public class AgentToolController {
 
         return (Map<String, Object>) toolPipeline.run(ctx, "record-payment-promise", request,
                 idempotencyKey, null, () -> {
-            CollectionDtos.PaymentPromiseResponse promise = paymentPromiseService.createPromise(
+            CollectionAgentToolService.PromiseResult promise = collectionAgentToolService.recordPromise(
                     ctx.tenantId(), ctx.communityId(),
                     request.billId(), null, null,
                     request.promisedDate(), request.amount(),
@@ -467,7 +495,7 @@ public class AgentToolController {
 
         return (Map<String, Object>) toolPipeline.run(ctx, "pause-collection-dispute", request,
                 idempotencyKey, null, () -> {
-            CollectionDtos.ServiceDisputeResponse dispute = disputeService.createDispute(
+            CollectionAgentToolService.DisputeResult dispute = collectionAgentToolService.pauseCollectionDispute(
                     ctx.tenantId(), ctx.communityId(),
                     request.unitId(), null, request.reason(),
                     request.sourceMessageId(), request.relatedWorkOrderId());
@@ -480,7 +508,7 @@ public class AgentToolController {
     }
 
     /**
-     * suggest-collection-recovery（L2 写）：建议恢复催缴。
+     * suggest-collection-recovery（L1 写）：建议恢复催缴。
      */
     @PostMapping("/suggest-collection-recovery")
     public Map<String, Object> agentSuggestCollectionRecovery(
@@ -492,11 +520,36 @@ public class AgentToolController {
 
         return (Map<String, Object>) toolPipeline.run(ctx, "suggest-collection-recovery", request,
                 idempotencyKey, null, () -> {
-            disputeService.markRecoveryPending(ctx.tenantId(), request.disputeId(), request.comment());
+            collectionAgentToolService.suggestRecovery(ctx.tenantId(), request.disputeId(), request.comment());
 
             Map<String, Object> result = new HashMap<>();
             result.put("outcome", "EXECUTED");
             result.put("disputeId", request.disputeId().toString());
+            return result;
+        });
+    }
+
+    /**
+     * send-reminder（L1 写）：发送催缴提醒（走催缴状态机，不允许自定义内容）。
+     */
+    @PostMapping("/send-reminder")
+    public Map<String, Object> agentSendReminder(
+            @RequestHeader("X-Agent-Run-Id") String agentRunIdHeader,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody AgentSendReminderRequest request) {
+
+        ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
+
+        return (Map<String, Object>) toolPipeline.run(ctx, "send-reminder", request,
+                idempotencyKey, null, () -> {
+            // 走催缴状态机：验证任务/争议/reminder 状态，使用已注册模板
+            UUID messageId = collectionAgentToolService.sendReminder(
+                    ctx.tenantId(), ctx.communityId(),
+                    request.collectionTaskId(), request.scheduledDay());
+
+            Map<String, Object> result = new HashMap<>();
+            result.put("outcome", "EXECUTED");
+            result.put("messageId", messageId != null ? messageId.toString() : null);
             return result;
         });
     }
@@ -573,11 +626,11 @@ public class AgentToolController {
     // ── M7 财务追缴 Agent 请求 DTO ──
 
     public record AgentRecordPaymentPromiseRequest(
-            @NotNull UUID collectionTaskId,
+            UUID collectionTaskId,
             UUID billId,
             @NotNull LocalDate promisedDate,
             BigDecimal amount,
-            @NotNull UUID sourceMessageId
+            UUID sourceMessageId
     ) {
     }
 
@@ -592,6 +645,13 @@ public class AgentToolController {
     public record AgentSuggestCollectionRecoveryRequest(
             @NotNull UUID disputeId,
             @NotBlank @Size(max = 500) String comment
+    ) {
+    }
+
+    public record AgentSendReminderRequest(
+            @NotNull UUID collectionTaskId,
+            @NotNull @Min(1) @Max(30) Integer scheduledDay,
+            @NotBlank @Size(max = 64) String templateId
     ) {
     }
 }

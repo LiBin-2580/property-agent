@@ -89,7 +89,9 @@ public class CollectionTaskApplicationService implements CollectionTaskService {
                 .toList();
 
         return new CollectionTaskDetail(
-                task.getId(), task.getBillId(), null, null, null,
+                task.getId(), task.getBillId(), null,
+                task.getUnitId(), null,
+                task.getOwnerAccountId(), null,
                 task.getStatus(), task.getPausedReason(), task.getCurrentStage(),
                 task.getNextActionAt(), task.getCreatedAt(), task.getVersion(),
                 reminders, promises, disputes,

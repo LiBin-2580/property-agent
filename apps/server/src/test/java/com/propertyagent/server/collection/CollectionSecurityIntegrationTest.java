@@ -184,10 +184,10 @@ class CollectionSecurityIntegrationTest {
                 "COL-DAY1-V1", "B提醒", "SENT", "OWNER_WEB", "col-reminder-b-001");
 
         // Tenant B payment_promise
-        seed.update("INSERT INTO payment_promise(id,tenant_id,community_id,collection_task_id,bill_id,owner_account_id,source_message_id,promised_date,amount,status,created_at,updated_at)"
-                + " VALUES(?,?,?,?,?,?,?,?,?,?,NOW(),NOW())",
-                uuid(PROMISE_B), uuid(TENANT_B), uuid(COMMUNITY_B), uuid(TASK_B), uuid(BILL_B), uuid(OWNER_B),
-                uuid(MSG_B), LocalDate.now().plusDays(7), 500.00, "RECORDED");
+        seed.update("INSERT INTO payment_promise(id,tenant_id,community_id,collection_task_id,bill_id,unit_id,owner_account_id,source_message_id,promised_date,amount,status,created_at,updated_at)"
+                + " VALUES(?,?,?,?,?,?,?,?,?,?,?,NOW(),NOW())",
+                uuid(PROMISE_B), uuid(TENANT_B), uuid(COMMUNITY_B), uuid(TASK_B), uuid(BILL_B), uuid(UNIT_B),
+                uuid(OWNER_B), uuid(MSG_B), LocalDate.now().plusDays(7), 500.00, "RECORDED");
 
         // Tenant B service_dispute
         seed.update("INSERT INTO service_dispute(id,tenant_id,community_id,unit_id,owner_account_id,source_message_id,related_work_order_id,reason,status,paused_at,paused_by,version,created_at,updated_at)"
@@ -243,10 +243,10 @@ class CollectionSecurityIntegrationTest {
                 "COL-DAY1-V1", "A提醒", "SENT", "OWNER_WEB", "col-reminder-a-001");
 
         // Tenant A payment_promise
-        seed.update("INSERT INTO payment_promise(id,tenant_id,community_id,collection_task_id,bill_id,owner_account_id,source_message_id,promised_date,amount,status,created_at,updated_at)"
-                + " VALUES(?,?,?,?,?,?,?,?,?,?,NOW(),NOW())",
-                uuid(PROMISE_A), uuid(TENANT_A), uuid(COMMUNITY_A), uuid(TASK_A), uuid(BILL_A), uuid(OWNER_A),
-                uuid(MSG_A), LocalDate.now().plusDays(7), 500.00, "RECORDED");
+        seed.update("INSERT INTO payment_promise(id,tenant_id,community_id,collection_task_id,bill_id,unit_id,owner_account_id,source_message_id,promised_date,amount,status,created_at,updated_at)"
+                + " VALUES(?,?,?,?,?,?,?,?,?,?,?,NOW(),NOW())",
+                uuid(PROMISE_A), uuid(TENANT_A), uuid(COMMUNITY_A), uuid(TASK_A), uuid(BILL_A), uuid(UNIT_A),
+                uuid(OWNER_A), uuid(MSG_A), LocalDate.now().plusDays(7), 500.00, "RECORDED");
 
         // Tenant A service_dispute
         seed.update("INSERT INTO service_dispute(id,tenant_id,community_id,unit_id,owner_account_id,source_message_id,related_work_order_id,reason,status,paused_at,paused_by,version,created_at,updated_at)"

@@ -83,7 +83,7 @@ _TOOLS: dict[str, ToolSpec] = {
     # M7 财务追缴 Agent 工具（AGENT-003, Agent Spec §11）
     "record-payment-promise": ToolSpec(
         name="record-payment-promise",
-        risk_level=ToolRiskLevel.L2,
+        risk_level=ToolRiskLevel.L1_WRITE,
         writable=True,
         requires_idempotency_key=True,
         endpoint="/internal/agent-tools/record-payment-promise",
@@ -97,10 +97,17 @@ _TOOLS: dict[str, ToolSpec] = {
     ),
     "suggest-collection-recovery": ToolSpec(
         name="suggest-collection-recovery",
-        risk_level=ToolRiskLevel.L2,
+        risk_level=ToolRiskLevel.L1_WRITE,
         writable=True,
         requires_idempotency_key=True,
         endpoint="/internal/agent-tools/suggest-collection-recovery",
+    ),
+    "send-reminder": ToolSpec(
+        name="send-reminder",
+        risk_level=ToolRiskLevel.L1_WRITE,
+        writable=True,
+        requires_idempotency_key=True,
+        endpoint="/internal/agent-tools/send-reminder",
     ),
 }
 
