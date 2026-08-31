@@ -1,8 +1,8 @@
 ---
 title: M8 Agent 治理、审计与运营看板落地计划
 plan_id: P009
-status: Review
-version: 0.2.0
+status: Active
+version: 1.0.0
 owner: 曾旭辉
 reviewers:
   - 李彬
@@ -44,7 +44,7 @@ governing_document: docs/09-delivery-plan.md（M8 里程碑）
 
 - 分支：`feat/m8-agent-governance-operations`。
 - Worktree：`.worktrees/m8`。
-- 基线：M7 stacked commit `df7d57d`；M8 分支必须在 M7 最终 Review/合并后同步基线，不得绕过依赖直接合入 `main`。
+- 基线：M7 stacked commit `df7d57d`。项目负责人 2026-08-31 确认允许 M8 在 M7 合并前通过 stacked branch 提前开发。M7 合入 main 后 M8 必须执行 `git merge origin/main` 同步基线、解决冲突并重新运行全量验证；M8 不得在同步最新 main 前提交最终 PR 或合入 main。
 - M7 当前自动验证基线：Java 338/338、Python 88/88、前端 65/65；P008 仍为 Review，PAGE-COL-001/PAGE-OWN-003、文档和人工验收尚未收口。
 - 已有数据库：V13 `agent_control`、`work_item`、`failed_task`；V18/V19/V20/V21/V22 已扩展 WorkItem、审批、超时和催缴能力。
 - 已有代码：AgentControl 只读门禁、WorkItem 创建/幂等创建、FailedTask 登记；M8 管理 REST Controller、审计持久化和看板尚不存在。
@@ -190,18 +190,18 @@ operations.controller → generated api-client → admin/owner pages
 
 ## 8. 实施就绪门禁
 
-编码就绪：**Not Ready**（BLK-P009-001~005 方案完成待确认，BLK-P009-006：M7 未 Ready/合并）。
+编码就绪：**Ready**（BLK-P009-001~006 全部关闭）。
 
 ### Blocking
 
 | 编号 | 问题 | 决策 | 状态 |
 |---|---|---|---|
-| BLK-P009-001 | AgentControl 只有按 controlId 暂停/恢复，但没有创建/upsert 控制项的契约；新 Owner/Conversation/Collection 无 controlId | 方案完成：pause 改为 `POST /agent-controls/pause`（scopeType+scopeId 幂等 upsert）；resume 改为 `POST /agent-controls/resume`（scopeType+scopeId + If-Match）。**AgentControl 冻结为单 scope 单当前行**：`UNIQUE(tenant_id, community_id, scope_type, scope_id)` 非部分索引，状态 ACTIVE↔PAUSED，历史只由 AuditEvent 保存。V13 部分唯一索引 `uq_agent_control_paused` 仅覆盖 PAUSED 行，需在 V23 改为全量唯一约束。 | 方案完成，待项目负责人确认 |
-| BLK-P009-002 | AgentControlResponse 有 version，但写端点无 If-Match/Idempotency-Key | 方案完成：pause 使用 Idempotency-Key；resume 使用 If-Match；409 返回最新状态。takeover 也补 Idempotency-Key + If-Match。 | 方案完成，待项目负责人确认 |
-| BLK-P009-003 | FailedTaskResponse 复用 TaskState，但现有表状态为 FAILED/RECOVERED，无法表达 TAKEN_OVER/RETRY_SUBMITTED | 方案完成：新建 FailedTaskStatus（FAILED/TAKEN_OVER/RETRY_SUBMITTED/RECOVERED）；FailedTaskResponse 增加 sourceType/sourceId/takeoverWorkItemId/retryTaskId/version/updatedAt；删除对外 retryKey；retry 202 返回 FailedTaskRetryResponse。 | 方案完成，待项目负责人确认 |
-| BLK-P009-004 | “其他角色仅本人业务范围”缺精确对象域规则 | 方案完成：ROLE-002 客服域（CONVERSATION）；ROLE-003 账单/催缴/财务审批域（COLLECTION）；ROLE-004 分配给本人的工单域；多角色并集；x-role-domains 写入 API。审计查询增加 BusinessDomain 枚举用于角色域裁剪。 | 方案完成，待项目负责人确认 |
-| BLK-P009-005 | Dashboard 指标是 Tenant 总量还是个人可处理量未冻结 | 方案完成：pendingWorkItems 按本人可处理；其他指标按角色可见业务域的 Tenant 汇总；金额使用 Decimal 字符串；查询失败降级为明确不可用。 | 方案完成，待项目负责人确认 |
-| BLK-P009-006 | M7 尚未完成页面、证据、人工验收并合入基线 | M8 仅执行 M8-0；M7 Ready/合并后同步基线再激活 P009 | 阻塞核心编码 |
+| BLK-P009-001 | AgentControl 只有按 controlId 暂停/恢复，但没有创建/upsert 控制项的契约；新 Owner/Conversation/Collection 无 controlId | pause 改为 `POST /agent-controls/pause`（scopeType+scopeId 幂等 upsert）；resume 改为 `POST /agent-controls/resume`（scopeType+scopeId + If-Match）。AgentControl 冻结为单 scope 单当前行：`UNIQUE(tenant_id, community_id, scope_type, scope_id)` 全量唯一约束，状态 ACTIVE↔PAUSED，历史只由 AuditEvent 保存。V23 改为全量唯一约束。 | Closed：项目负责人 2026-08-31 确认 |
+| BLK-P009-002 | AgentControlResponse 有 version，但写端点无 If-Match/Idempotency-Key | pause 使用 Idempotency-Key；resume 使用 If-Match；409 返回最新状态。takeover 也补 Idempotency-Key + If-Match。 | Closed：项目负责人 2026-08-31 确认 |
+| BLK-P009-003 | FailedTaskResponse 复用 TaskState，但现有表状态为 FAILED/RECOVERED，无法表达 TAKEN_OVER/RETRY_SUBMITTED | 新建 FailedTaskStatus（FAILED/TAKEN_OVER/RETRY_SUBMITTED/RECOVERED，含 RETRY→FAILED 回退）；FailedTaskResponse 增加 businessDomain/sourceType/sourceId/takeoverWorkItemId/retryTaskId/version/updatedAt；retry 202 返回 FailedTaskRetryResponse。 | Closed：项目负责人 2026-08-31 确认 |
+| BLK-P009-004 | “其他角色仅本人业务范围”缺精确对象域规则 | ROLE-001 全域；ROLE-002 CUSTOMER_SERVICE；ROLE-003 BILLING/COLLECTION（不含 APPROVAL）；ROLE-004 subjectActorId=本人范围内的 WORK_ORDER；审批事件域按目标对象归属。 | Closed：项目负责人 2026-08-31 确认 |
+| BLK-P009-005 | Dashboard 指标是 Tenant 总量还是个人可处理量未冻结 | pendingWorkItems 按本人可处理；其他指标按角色可见业务域的 Tenant 汇总；金额使用 Decimal 字符串；查询失败降级为明确不可用。 | Closed：项目负责人 2026-08-31 确认 |
+| BLK-P009-006 | M7 尚未完成页面、证据、人工验收并合入基线 | 项目负责人允许 stacked branch 提前开发；M8 最终 PR 前必须同步包含 M7 的最新 main，并重新执行全量验证。 | Closed for implementation：项目负责人 2026-08-31 确认 |
 
 ### Assumption
 
@@ -211,10 +211,10 @@ operations.controller → generated api-client → admin/owner pages
 
 ### 达到 Ready 的条件
 
-1. 李彬确认 BLK-P009-001～005（方案完成，待确认）。
-2. M7 达到 Ready 并确定 M8 stacked 分支同步方式。
-3. API Contract v1.0.9、Domain/Design 受影响事实传播完成，生成 Client 无 drift。
-4. P009 独立 Review 通过并转 Active。
+- [x] 李彬确认 BLK-P009-001～005（2026-08-31 确认）。
+- [x] M8 stacked 分支同步方式确定（2026-08-31 确认：merge origin/main 后重新验证）。
+- [x] API Contract v1.0.9、Domain/Design 受影响事实传播完成，生成 Client 无 drift。
+- [x] P009 独立 Review 通过并转 Active。
 
 ## 9. 变更传播规则
 
@@ -257,9 +257,9 @@ git diff --check
 
 - [x] 2026-08-31：创建独立 M8 worktree/branch，完成权威文档和实现基线审计。
 - [x] 2026-08-31：创建 P009 Draft，暂定 Migration V23～V24，登记六项 Blocking。
-- [x] 2026-08-31：M8-0 — 形成解决方案并提交 Review（API v1.0.9：pause/resume 改 scopeType+scopeId，FailedTaskStatus 四态，角色域规则，看板口径，文档传播），重新生成 Client，P009 Draft → Review v0.2.0，等待项目负责人确认 BLK-P009-001～005。
-- [ ] M7 Ready/合并后同步 M8 基线。
-- [ ] P009 独立 Review 并转 Active。
+- [x] 2026-08-31：M8-0 — 形成解决方案并提交 Review（API v1.0.9：pause/resume 改 scopeType+scopeId，FailedTaskStatus 四态，角色域规则，看板口径，文档传播），3 轮 Review follow-up 完成（权限模型修正、FailedTask RETRY→FAILED、AuditActorType、businessDomain 角色裁剪）。
+- [x] 2026-08-31：李彬确认 M8-0 方案并允许 stacked implementation，BLK-P009-001～006 全部关闭，P009 转 Active v1.0.0。
+- [ ] M7 合入 main 后同步 M8 基线（`git merge origin/main` + 全量验证）。
 - [ ] M8-1～M8-8 实施。
 
 ## 13. 发现与意外
@@ -274,12 +274,18 @@ git diff --check
 
 - 2026-08-31：M8 分支从 M7 `df7d57d` 创建，避免在 M7 分支混入 M8 规划；合并顺序固定为 M7 → M8。
 - 2026-08-31：P009 使用 Draft，未关闭 Blocking 前不写核心代码。
-- 2026-08-31：暂定 V23 为 Audit/Operations 基础，V24 为约束与投影补充；最终用途在 M8-0 确认。
+- 2026-08-31：V23 确认为 Audit/Operations 基础，V24 为约束与投影补充；Migration 编号已确认占用。
+- 2026-08-31：李彬确认 M8 可在 M7 合并前通过 stacked branch 提前实施；合并方式为 `git merge origin/main`，不改写共享历史；冲突解决后必须重新跑全部门禁；M8 PR 不得早于 M7 合并。
 
 ## 15. 结果与复盘
 
-尚未实施。M8-0 的完成标准是高风险契约和权限决策全部确认、P009 Active、M7 基线可用。
+M8-0 完成标准已达成：高风险契约和权限决策全部确认（BLK-P009-001~006 Closed）、P009 Active、API v1.0.9、文档传播完成。M8-1~M8-8 待实施。
 
 ## 16. 修订记录
 
 - 2026-08-31：创建 Draft v0.1.0，完成编码就绪审计、阶段拆分、Migration 预留和 Blocking 登记。
+- 2026-08-31：Review follow-up 轮 1 — API 版本统一、FailedTask 写操作加固、审计契约增强、AgentControl 全量唯一约束。
+- 2026-08-31：Review follow-up 轮 2 — 文档传播（Domain/Product Design/Quality/Traceability）、STATE-FT-001 完整路径、SECURITY 域规则。
+- 2026-08-31：Review follow-up 轮 3 — FailedTask RETRY→FAILED 回退路径、ENTITY-OPS-003、TEST-SM-010、AuditActorType、ROLE-003 修正。
+- 2026-08-31：Review follow-up 轮 4（最终）— businessDomain 角色裁剪、审批事件域映射、权限模型最终修正。
+- 2026-08-31：李彬确认 M8-0 方案并允许 stacked implementation；BLK-P009-001~006 全部 Closed；P009 Review → Active v1.0.0；编码就绪 Ready。
