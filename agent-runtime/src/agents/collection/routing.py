@@ -6,7 +6,6 @@ M7-6：确定性门禁、决策路由、安全检查。
 from __future__ import annotations
 
 import logging
-import re
 
 logger = logging.getLogger("collection.routing")
 
@@ -95,7 +94,7 @@ def check_writes_allowed_during_pause(state: dict[str, object]) -> bool:
 
     暂停期间写工具全部拒绝（create-work-item 除外）。
     """
-    disputes = state.get("disputes", [])
+    disputes: list[dict[str, object]] = state.get("disputes", [])  # type: ignore[assignment]
     for d in disputes:
         if d.get("status") in ("OPEN", "RECOVERY_PENDING"):
             return False

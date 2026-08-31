@@ -27,6 +27,15 @@ class CollectionOutputSchemaV1(BaseModel):
     confidence: float = Field(ge=0.0, le=1.0, description="置信度 0~1")
     reasoning: str = Field(description="决策理由摘要")
     promisedDate: str | None = Field(default=None, description="承诺日期（RECORD_PROMISE 时必填）")
-    promisedAmount: str | None = Field(default=None, description="承诺金额（RECORD_PROMISE 时可选）")
-    disputeReason: str | None = Field(default=None, description="争议原因（PAUSE_DISPUTE 时必填）")
-    recoverySuggestion: str | None = Field(default=None, description="恢复建议（SUGGEST_RECOVERY 时）")
+    promisedAmount: str | None = Field(
+        default=None,
+        description="承诺金额（RECORD_PROMISE 时可选）",
+    )
+    disputeReason: str | None = Field(
+        default=None,
+        description="争议原因（PAUSE_DISPUTE 时必填）",
+    )
+    recoverySuggestion: str | None = Field(
+        default=None,
+        description="恢复建议（SUGGEST_RECOVERY 时）",
+    )

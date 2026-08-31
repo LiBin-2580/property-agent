@@ -30,7 +30,9 @@ class CollectionState(TypedDict, total=False):
     promises: list[dict[str, object]]  # [{promiseId, promisedDate, status}]
 
     # 模型决策
-    decision_type: str  # RECORD_PROMISE | PAUSE_DISPUTE | SUGGEST_RECOVERY | REQUEST_LETTER | HUMAN_TASK
+    # RECORD_PROMISE | PAUSE_DISPUTE | SUGGEST_RECOVERY
+    # | REQUEST_LETTER | HUMAN_TASK
+    decision_type: str
     confidence: float
     reasoning: str
     promised_date: str  # ISO date

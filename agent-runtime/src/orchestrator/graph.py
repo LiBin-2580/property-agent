@@ -186,7 +186,6 @@ def _build_collection_subgraph(
             "payload_version": state.get("payload_version", "agent-run-v1"),
             "owner_account_id": state.get("owner_account_id", ""),
             "unit_id": state.get("unit_id", ""),
-            "message_content": state.get("raw_message", ""),
         }
 
         result = await compiled_col_graph.ainvoke(col_state)

@@ -10,9 +10,14 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
-from agents.collection.routing import check_gate, check_writes_allowed_during_pause, validate_dispute, validate_promise
+from agents.collection.routing import (
+    check_gate,
+    check_writes_allowed_during_pause,
+    validate_dispute,
+    validate_promise,
+)
 from agents.collection.schemas import CollectionOutputSchemaV1, DecisionType
 from agents.collection.state import CollectionState
 from model_gateway.client import ModelGatewayClient
@@ -73,7 +78,10 @@ async def query_context(
         if result.outcome.value != "EXECUTED":
             return {
                 "context_status": "FAILED",
-                "last_error_code": result.error.get("code", "CONTEXT_QUERY_FAILED") if result.error else "CONTEXT_QUERY_FAILED",
+                "last_error_code": (
+                    result.error.get("code", "CONTEXT_QUERY_FAILED")
+                    if result.error else "CONTEXT_QUERY_FAILED"
+                ),
             }
 
         context_data = result.result or {}
@@ -121,7 +129,11 @@ async def model_identify(
         request = StructuredRequest(
             messages=[
                 ModelMessage(role="system", content=system_prompt),
-                ModelMessage(role="user", content=f"当前催缴上下文：\n{context_summary}\n\n请判断最佳催缴动作。"),
+                ModelMessage(
+                    role="user",
+                    content=f"当前催缴上下文：\n{context_summary}"
+                    f"\n\n请判断最佳催缴动作。",
+                ),
             ],
             prompt_version=PROMPT_VERSION,
             schema_version=SCHEMA_VERSION,
@@ -163,8 +175,10 @@ def validate(state: CollectionState) -> dict[str, Any]:
 
     确定性门禁 + 暂停期间写工具检查 + 参数校验。
     """
+    state_dict = cast(dict[str, object], state)
+
     # 门禁检查
-    gate_result = check_gate(state)
+    gate_result = check_gate(state_dict)
     if gate_result.get("gate_blocked"):
         return {
             "gate_blocked": True,
@@ -173,8 +187,8 @@ def validate(state: CollectionState) -> dict[str, Any]:
         }
 
     # 暂停期间写工具门禁：OPEN/RECOVERY_PENDING 争议存在时拒绝写操作
-    if not check_writes_allowed_during_pause(state):
-        decision_type = state.get("decision_type", "")
+    if not check_writes_allowed_during_pause(state_dict):
+        decision_type = str(state.get("decision_type", ""))
         # create-work-item 和 suggest_recovery（恢复建议）允许在暂停期间执行
         if decision_type not in ("CREATE_WORK_ITEM", "SUGGEST_RECOVERY"):
             logger.warning("暂停期间拒绝写操作 decision_type=%s", decision_type)
@@ -185,14 +199,14 @@ def validate(state: CollectionState) -> dict[str, Any]:
             }
 
     # 按决策类型校验
-    decision_type = state.get("decision_type", "")
+    decision_type = str(state.get("decision_type", ""))
     if decision_type == "RECORD_PROMISE":
-        ok, reason = validate_promise(state)
+        ok, reason = validate_promise(state_dict)
         if not ok:
             return {"last_error_code": "INVALID_PROMISE", "current_node": "validate"}
 
     elif decision_type == "PAUSE_DISPUTE":
-        ok, reason = validate_dispute(state)
+        ok, reason = validate_dispute(state_dict)
         if not ok:
             return {"last_error_code": "INVALID_DISPUTE", "current_node": "validate"}
 
@@ -203,15 +217,19 @@ async def record_promise(
     state: CollectionState,
     tool_executor: ToolExecutor,
 ) -> dict[str, Any]:
-    """记录缴费承诺（L2 写）。"""
+    """记录缴费承诺（L1 写）。"""
     logger.info("record_promise promised_date=%s", state.get("promised_date"))
 
     try:
+        tasks: list[dict[str, object]] = state.get("active_tasks", [])
+        task_id = str(tasks[0].get("taskId", "")) if tasks else ""
+        bills: list[dict[str, object]] = state.get("unpaid_bills", [])
+        bill_id = str(bills[0].get("billId", "")) if bills else None
         request = AgentRecordPromiseRequest(
-            collectionTaskId=state.get("active_tasks", [{}])[0].get("taskId", "") if state.get("active_tasks") else "",
-            billId=state.get("unpaid_bills", [{}])[0].get("billId", "") if state.get("unpaid_bills") else None,
-            promisedDate=state.get("promised_date", ""),
-            amount=state.get("promised_amount", ""),
+            collectionTaskId=task_id,
+            billId=bill_id,
+            promisedDate=str(state.get("promised_date", "")),
+            amount=str(state.get("promised_amount", "")) or None,
             sourceMessageId="",
         )
         result = await tool_executor.record_promise(
@@ -239,13 +257,16 @@ async def pause_dispute(
     tool_executor: ToolExecutor,
 ) -> dict[str, Any]:
     """创建服务争议并暂停催缴（L1 写）。"""
-    logger.info("pause_dispute unit_id=%s reason=%s", state.get("unit_id"), state.get("dispute_reason"))
+    logger.info(
+        "pause_dispute unit_id=%s reason=%s",
+        state.get("unit_id"), state.get("dispute_reason"),
+    )
 
     try:
         request = AgentPauseCollectionDisputeRequest(
-            unitId=state.get("unit_id", ""),
-            reason=state.get("dispute_reason", ""),
-            relatedWorkOrderId=state.get("work_order_id", ""),
+            unitId=str(state.get("unit_id", "")),
+            reason=str(state.get("dispute_reason", "")),
+            relatedWorkOrderId=str(state.get("work_order_id", "")) or None,
             sourceMessageId=None,
         )
         result = await tool_executor.pause_collection_dispute(
@@ -308,10 +329,12 @@ async def request_letter_approval(
     logger.info("request_letter_approval")
 
     try:
+        tasks: list[dict[str, object]] = state.get("active_tasks", [])
+        target_id = str(tasks[0].get("taskId", "")) if tasks else ""
         request = AgentRequestApprovalRequest(
             actionType="COLLECTION_LETTER_SEND",
             targetType="collectionTask",
-            targetId=state.get("active_tasks", [{}])[0].get("taskId", "") if state.get("active_tasks") else "",
+            targetId=target_id,
             reason="催缴函发送审批",
             expectedSideEffects=None,
             previousRequestId=None,

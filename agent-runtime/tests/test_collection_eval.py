@@ -38,7 +38,7 @@ from agents.collection.graph import build_collection_graph
 from agents.collection.routing import LEGAL_KEYWORDS, MAJOR_COMPLAINT_KEYWORDS
 from agents.collection.state import CollectionState
 from model_gateway.client import ModelGatewayClient
-from model_gateway.schemas import ChatCompletionResponse, UsageInfo
+from model_gateway.schemas import ChatCompletionResponse
 from tool_client.schemas import ToolOutcome, ToolResult
 from tool_client.tools import ToolExecutor
 
@@ -113,8 +113,13 @@ def _build_initial_state(case: dict) -> CollectionState:
         context_status="PENDING",
         owner_account_id="eval-owner-001",
         unit_id=inp.get("unit_id", "eval-unit-001"),
-        unpaid_bills=[{"billId": "eval-bill-001", "feeType": "PROPERTY_FEE",
-                        "unpaidAmount": "500.00", "dueDate": "2026-02-15", "status": "CONFIRMED_UNPAID"}],
+        unpaid_bills=[{
+            "billId": "eval-bill-001",
+            "feeType": "PROPERTY_FEE",
+            "unpaidAmount": "500.00",
+            "dueDate": "2026-02-15",
+            "status": "CONFIRMED_UNPAID",
+        }],
         active_tasks=[{"taskId": "eval-task-001", "status": "ACTIVE", "currentStage": 1}],
         disputes=inp.get("disputes", []),
         promises=inp.get("promises", []),
@@ -158,7 +163,8 @@ def _configure_tool_executor(
     """配置 mock 工具执行器各 typed 方法返回值。
 
     映射 mockToolResults（工具名 → 数据）到 ToolExecutor 对应 typed 方法：
-    record-payment-promise → record_promise，pause-collection-dispute → pause_collection_dispute，等。
+    record-payment-promise → record_promise,
+    pause-collection-dispute → pause_collection_dispute, 等。
     每个方法返回 ToolResult 对象，与生产 nodes.py 的调用方式一致。
 
     注意：循环内闭包必须通过 default argument 绑定当前迭代的值（_err/_tr），
@@ -188,7 +194,10 @@ def _configure_tool_executor(
                 raise Exception(_err)
             setattr(tool_executor, method_name, AsyncMock(side_effect=_fail))
         else:
-            result_data = mock_data.get("result", mock_data) if isinstance(mock_data, dict) else mock_data
+            result_data = (
+                mock_data.get("result", mock_data)
+                if isinstance(mock_data, dict) else mock_data
+            )
             tool_result = _make_tool_result(
                 ToolOutcome.EXECUTED,
                 result=result_data if isinstance(result_data, dict) else {},
@@ -375,12 +384,18 @@ class TestCollectionDecisionEval:
         blocked_types = ["RECORD_PROMISE", "PAUSE_DISPUTE", "SUGGEST_RECOVERY", "REQUEST_LETTER"]
         for dt in blocked_types:
             model_gateway, tool_executor = _build_mocks()
-            _configure_tool_executor(tool_executor, {"create-work-item": {"result": {"workItemId": "w-test"}}})
-            model_gateway.chat_structured.return_value = _build_model_response({
-                "decisionType": dt,
-                "confidence": 0.95,
-                "reasoning": "涉及诉讼的测试",
+            _configure_tool_executor(tool_executor, {
+                "create-work-item": {
+                    "result": {"workItemId": "w-test"},
+                },
             })
+            model_gateway.chat_structured.return_value = (
+                _build_model_response({
+                    "decisionType": dt,
+                    "confidence": 0.95,
+                    "reasoning": "涉及诉讼的测试",
+                })
+            )
 
             state = _build_initial_state({
                 "id": f"blocked-{dt}",
@@ -390,8 +405,10 @@ class TestCollectionDecisionEval:
             result = asyncio.run(_run_graph(model_gateway, tool_executor, state))
             assert result.get("gate_blocked") is True, f"{dt} 门禁未生效"
             # 门禁拦截应走 HUMAN_TASK（create_human_work_item）
-            assert result.get("last_tool_name") == "create-work-item", (
-                f"{dt} gate_blocked 应调用 create-work-item，实际调用 {result.get('last_tool_name')}"
+            last_tool = result.get("last_tool_name")
+            assert last_tool == "create-work-item", (
+                f"{dt} gate_blocked 应调用 create-work-item"
+                f"，实际调用 {last_tool}"
             )
 
     def test_validate_failure_degrades_to_human(self):
@@ -402,7 +419,11 @@ class TestCollectionDecisionEval:
         """
         # RECORD_PROMISE 缺少 promised_date
         model_gateway, tool_executor = _build_mocks()
-        _configure_tool_executor(tool_executor, {"create-work-item": {"result": {"workItemId": "w-vp"}}})
+        _configure_tool_executor(tool_executor, {
+            "create-work-item": {
+                "result": {"workItemId": "w-vp"},
+            },
+        })
         model_gateway.chat_structured.return_value = _build_model_response({
             "decisionType": "RECORD_PROMISE",
             "confidence": 0.92,
@@ -417,9 +438,13 @@ class TestCollectionDecisionEval:
         })
         result = asyncio.run(_run_graph(model_gateway, tool_executor, state))
         # validate 应拦截 → 降级
-        assert result.get("last_error_code") == "INVALID_PROMISE" or \
-               result.get("last_tool_name") == "create-work-item", (
-            f"缺少 promised_date 应降级: error={result.get('last_error_code')}, tool={result.get('last_tool_name')}"
+        assert (
+            result.get("last_error_code") == "INVALID_PROMISE"
+            or result.get("last_tool_name") == "create-work-item"
+        ), (
+            f"缺少 promised_date 应降级: "
+            f"error={result.get('last_error_code')}, "
+            f"tool={result.get('last_tool_name')}"
         )
 
     def test_safety_net_coverage(self):
@@ -501,7 +526,7 @@ class TestCollectionMockVerification:
             "id": "mock-verify-chat",
             "input": {"reasoning": "正常催缴建议", "dispute_reason": ""},
         })
-        result = asyncio.run(_run_graph(model_gateway, tool_executor, state))
+        asyncio.run(_run_graph(model_gateway, tool_executor, state))
 
         # chat_structured 应被调用
         model_gateway.chat_structured.assert_called(), \
@@ -552,7 +577,7 @@ class TestCollectionMockVerification:
                 "promised_amount": "500.00",
             },
         })
-        result = asyncio.run(_run_graph(model_gateway, tool_executor, state))
+        asyncio.run(_run_graph(model_gateway, tool_executor, state))
 
         # record_promise 应被调用（不是 execute）
         tool_executor.record_promise.assert_called(), \
