@@ -7,7 +7,7 @@ x-doc:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-08-29
+  last_updated: 2026-08-31
   last_reviewed: 2026-08-27
   source_of_truth_for:
     - HTTP API 字段与协议
@@ -22,12 +22,12 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.0.8
+  version: 1.0.9
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
 
-    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.0.7；每次契约修订递增。
+    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.0.9；每次契约修订递增。
 
     权威事实来源：
     - 需求与验收：docs/02-v1-prd.md
@@ -2772,9 +2772,12 @@ paths:
       description: >
         人工接管后在业务页面处理（FLOW-007）。接管原子创建 FAILED_TASK WorkItem。
         BLK-P009-003 决策：FAILED → TAKEN_OVER。
+        幂等：同 Idempotency-Key 同载荷返回首次结果；同 Key 不同载荷 409 IDEMPOTENCY_CONFLICT。
       x-roles: [ROLE-001, ROLE-002, ROLE-003]
       parameters:
         - { $ref: '#/components/parameters/FailedTaskIdParam' }
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
       responses:
         '200':
           description: 已接管
@@ -2782,6 +2785,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FailedTaskResponse'
+        '400':
+          description: 请求参数不合法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: 当前角色无权接管该业务域
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '404':
           description: 失败任务不存在或不属于当前 Tenant
           content:
@@ -2789,7 +2804,10 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '409':
-          description: 已被接管或已恢复
+          description: >
+            VERSION_CONFLICT（If-Match 版本不一致，返回最新状态）；
+            STATE_CONFLICT（已接管或已恢复）；
+            IDEMPOTENCY_CONFLICT（同 Key 不同载荷）
           content:
             application/json:
               schema:
@@ -2799,20 +2817,45 @@ paths:
       operationId: retryFailedTask
       tags: [agent-controls]
       summary: 重试失败任务
-      description: 业务状态仍有效时人工请求重试（FLOW-007）；需要 Idempotency-Key。
+      description: >
+        业务状态仍有效时人工请求重试（FLOW-007）。
+        需要 Idempotency-Key + If-Match 版本头。
+        BLK-P009-003 决策：FAILED/TAKEN_OVER → RETRY_SUBMITTED。
       x-roles: [ROLE-001, ROLE-002, ROLE-003]
       parameters:
         - { $ref: '#/components/parameters/FailedTaskIdParam' }
         - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
       responses:
         '202':
           description: 重试已提交
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TaskResponse'
+                $ref: '#/components/schemas/FailedTaskRetryResponse'
+        '400':
+          description: 请求参数不合法或 retryable=false
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: 当前角色无权重试该业务域
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: 失败任务不存在或不属于当前 Tenant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '409':
-          description: 业务状态已变化不可重试 code=STATE_CONFLICT
+          description: >
+            VERSION_CONFLICT（If-Match 版本不一致）；
+            STATE_CONFLICT（业务状态已变化不可重试）；
+            IDEMPOTENCY_CONFLICT（同 Key 不同载荷或重复重试）
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2875,19 +2918,35 @@ paths:
         - name: to
           in: query
           schema: { type: string, format: date-time }
+        - name: businessDomain
+          in: query
+          schema:
+            $ref: '#/components/schemas/BusinessDomain'
         - name: objectType
           in: query
           schema: { type: string }
         - name: objectId
           in: query
           schema: { type: string, format: uuid }
+        - name: actorType
+          in: query
+          schema: { type: string, enum: [STAFF, AGENT, SYSTEM, OWNER] }
+        - name: actorId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: action
+          in: query
+          schema: { type: string, description: 审计动作（如 LOGIN_FAILED、TOOL_CALL、APPROVAL_DECISION） }
         - name: riskLevel
           in: query
           schema:
             $ref: '#/components/schemas/RiskLevel'
-        - name: actorId
+        - name: result
           in: query
-          schema: { type: string, format: uuid }
+          schema: { type: string, enum: [SUCCESS, FAILURE, REJECTED] }
+        - name: correlationId
+          in: query
+          schema: { type: string }
       responses:
         '200':
           description: 审计分页列表
@@ -5052,11 +5111,17 @@ components:
       description: >
         BLK-P009-003 决策：FAILED=最终失败等待处理；TAKEN_OVER=人工已接管；
         RETRY_SUBMITTED=重试已提交等待结果；RECOVERED=重试成功恢复正常。
+    FailedTaskSourceType:
+      type: string
+      enum: [AGENT_RUN, WORKFLOW_TASK]
+      description: 失败任务来源类型
     FailedTaskResponse:
       type: object
-      required: [id, taskType, status, attempts, createdAt]
+      required: [id, sourceType, sourceId, taskType, status, attempts, retryable, createdAt]
       properties:
         id: { type: string, format: uuid }
+        sourceType: { $ref: '#/components/schemas/FailedTaskSourceType' }
+        sourceId: { type: string, format: uuid, description: 来源对象 ID（agent_run_id 或 workflow_task id） }
         taskType: { type: string }
         status: { $ref: '#/components/schemas/FailedTaskStatus' }
         attempts: { type: integer, minimum: 0 }
@@ -5064,11 +5129,21 @@ components:
         lastErrorCode: { type: string }
         lastErrorMessage: { type: string }
         retryable: { type: boolean }
-        correlationId: { type: string }
+        correlationId: { type: [string, "null"] }
         takeoverBy: { type: [string, "null"], format: uuid, description: 接管人 ID（TAKEN_OVER 时非空） }
         takeoverAt: { type: [string, "null"], format: date-time }
-        retryKey: { type: [string, "null"], description: 重试幂等键（RETRY_SUBMITTED 时非空） }
+        takeoverWorkItemId: { type: [string, "null"], format: uuid, description: 接管创建的 FAILED_TASK WorkItem ID }
+        retryTaskId: { type: [string, "null"], format: uuid, description: 重试创建的新任务 ID（RETRY_SUBMITTED 时非空） }
+        version: { type: string, description: 并发版本（乐观锁） }
         createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    FailedTaskRetryResponse:
+      type: object
+      required: [failedTask, task]
+      description: retry 202 响应：返回更新后的失败任务和新创建的重试任务
+      properties:
+        failedTask: { $ref: '#/components/schemas/FailedTaskResponse' }
+        task: { type: object, description: 重试创建的新任务摘要（类型取决于 sourceType） }
     FailedTaskPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
@@ -5127,26 +5202,37 @@ components:
           properties:
             count: { type: integer, minimum: 0 }
             amount: { $ref: '#/components/schemas/Money' }
+    BusinessDomain:
+      type: string
+      enum: [IDENTITY, CUSTOMER_SERVICE, WORKORDER, BILLING, COLLECTION, APPROVAL, AGENT, OPERATIONS, SECURITY]
+      description: 审计事件业务域（用于角色域裁剪）
     AuditEventResponse:
       type: object
-      required: [id, occurredAt, actorType, action, objectType, objectId, result]
+      required: [id, businessDomain, occurredAt, actorType, action, objectType, objectId, result]
       properties:
         id: { type: string, format: uuid }
+        businessDomain: { $ref: '#/components/schemas/BusinessDomain' }
         occurredAt: { type: string, format: date-time }
         actorType:
           type: string
           enum: [STAFF, OWNER, AGENT, SYSTEM, WORKER]
         actorId: { type: string, format: uuid }
         actorName: { type: string }
+        subjectActorId: { type: [string, "null"], format: uuid, description: 被操作人/Agent ID（如暂停某 Agent、接管某人的任务） }
         action: { type: string }
         riskLevel: { $ref: '#/components/schemas/RiskLevel' }
         objectType: { type: string }
         objectId: { type: string, format: uuid }
         fromState: { type: string }
         toState: { type: string }
-        result: { type: string, description: 成功/拒绝/失败/审批等结果 }
+        result: { type: string, enum: [SUCCESS, FAILURE, REJECTED], description: 审计结果 }
         reason: { type: string }
-        correlationId: { type: string }
+        correlationId: { type: [string, "null"], description: 关联 ID（同一业务操作链） }
+        context:
+          type: [object, "null"]
+          description: >
+            脱敏上下文摘要（JSONB）。只存引用与脱敏信息，禁止消息全文、附件内容、凭据或 Prompt。
+            单条上限由实现测试确定。
     AuditEventPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
@@ -5542,3 +5628,14 @@ x-revisions:
   - 版本: 1.0.7
     日期: 2026-08-27
     内容: M5-4 Review：ApprovalDecisionRequest 增加可选 repairerId；工单 L2 审批允许沿用快照候选或由经理选择 ACTIVE ROLE-004；批准幂等、动作级角色、失效/过期和执行器语义对齐 P007 v1.0.9。
+  - 版本: 1.0.8
+    日期: 2026-08-29
+    内容: M7 催缴契约激活：collection 相关端点与 Schema 补充（collection-tasks、payment-promises、service-disputes、催缴 Agent 工具端点）。
+  - 版本: 1.0.9
+    日期: 2026-08-31
+    内容: M8-0 编码就绪：AgentControl pause/resume 改为 scopeType+scopeId 幂等 upsert（BLK-P009-001/002）；
+      FailedTaskStatus 四态 FAILED/TAKEN_OVER/RETRY_SUBMITTED/RECOVERED（BLK-P009-003）；
+      FailedTaskResponse 增加 sourceType/sourceId/takeoverWorkItemId/retryTaskId/version/updatedAt；
+      角色域规则写入 x-role-domains（BLK-P009-004）；Dashboard 口径写入 description（BLK-P009-005）；
+      审计契约增强 BusinessDomain/subjectActorId/correlationId/安全 context；
+      takeover 补 Idempotency-Key + If-Match，retry 补 If-Match。

@@ -2002,7 +2002,7 @@ export const listFailedTasks = <ThrowOnError extends boolean = false>(options?: 
 /**
  * 接管失败任务
  *
- * 人工接管后在业务页面处理（FLOW-007）。接管原子创建 FAILED_TASK WorkItem。 BLK-P009-003 决策：FAILED → TAKEN_OVER。
+ * 人工接管后在业务页面处理（FLOW-007）。接管原子创建 FAILED_TASK WorkItem。 BLK-P009-003 决策：FAILED → TAKEN_OVER。 幂等：同 Idempotency-Key 同载荷返回首次结果；同 Key 不同载荷 409 IDEMPOTENCY_CONFLICT。
  *
  */
 export const takeoverFailedTask = <ThrowOnError extends boolean = false>(options: Options<TakeoverFailedTaskData, ThrowOnError>): RequestResult<TakeoverFailedTaskResponses, TakeoverFailedTaskErrors, ThrowOnError> => (options.client ?? client).post<TakeoverFailedTaskResponses, TakeoverFailedTaskErrors, ThrowOnError>({
@@ -2018,7 +2018,8 @@ export const takeoverFailedTask = <ThrowOnError extends boolean = false>(options
 /**
  * 重试失败任务
  *
- * 业务状态仍有效时人工请求重试（FLOW-007）；需要 Idempotency-Key。
+ * 业务状态仍有效时人工请求重试（FLOW-007）。 需要 Idempotency-Key + If-Match 版本头。 BLK-P009-003 决策：FAILED/TAKEN_OVER → RETRY_SUBMITTED。
+ *
  */
 export const retryFailedTask = <ThrowOnError extends boolean = false>(options: Options<RetryFailedTaskData, ThrowOnError>): RequestResult<RetryFailedTaskResponses, RetryFailedTaskErrors, ThrowOnError> => (options.client ?? client).post<RetryFailedTaskResponses, RetryFailedTaskErrors, ThrowOnError>({
     security: [{

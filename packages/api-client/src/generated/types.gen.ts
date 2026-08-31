@@ -1304,26 +1304,58 @@ export type AgentControlResumeRequest = {
  */
 export type FailedTaskStatus = 'FAILED' | 'TAKEN_OVER' | 'RETRY_SUBMITTED' | 'RECOVERED';
 
+/**
+ * 失败任务来源类型
+ */
+export type FailedTaskSourceType = 'AGENT_RUN' | 'WORKFLOW_TASK';
+
 export type FailedTaskResponse = {
     id: string;
+    sourceType: FailedTaskSourceType;
+    /**
+     * 来源对象 ID（agent_run_id 或 workflow_task id）
+     */
+    sourceId: string;
     taskType: string;
     status: FailedTaskStatus;
     attempts: number;
     maxAttempts?: number;
     lastErrorCode?: string;
     lastErrorMessage?: string;
-    retryable?: boolean;
-    correlationId?: string;
+    retryable: boolean;
+    correlationId?: string | null;
     /**
      * 接管人 ID（TAKEN_OVER 时非空）
      */
     takeoverBy?: string | null;
     takeoverAt?: string | null;
     /**
-     * 重试幂等键（RETRY_SUBMITTED 时非空）
+     * 接管创建的 FAILED_TASK WorkItem ID
      */
-    retryKey?: string | null;
+    takeoverWorkItemId?: string | null;
+    /**
+     * 重试创建的新任务 ID（RETRY_SUBMITTED 时非空）
+     */
+    retryTaskId?: string | null;
+    /**
+     * 并发版本（乐观锁）
+     */
+    version?: string;
     createdAt: string;
+    updatedAt?: string;
+};
+
+/**
+ * retry 202 响应：返回更新后的失败任务和新创建的重试任务
+ */
+export type FailedTaskRetryResponse = {
+    failedTask: FailedTaskResponse;
+    /**
+     * 重试创建的新任务摘要（类型取决于 sourceType）
+     */
+    task: {
+        [key: string]: unknown;
+    };
 };
 
 export type FailedTaskPage = PageInfo & {
@@ -1368,12 +1400,22 @@ export type DashboardSummary = {
     };
 };
 
+/**
+ * 审计事件业务域（用于角色域裁剪）
+ */
+export type BusinessDomain = 'IDENTITY' | 'CUSTOMER_SERVICE' | 'WORKORDER' | 'BILLING' | 'COLLECTION' | 'APPROVAL' | 'AGENT' | 'OPERATIONS' | 'SECURITY';
+
 export type AuditEventResponse = {
     id: string;
+    businessDomain: BusinessDomain;
     occurredAt: string;
     actorType: 'STAFF' | 'OWNER' | 'AGENT' | 'SYSTEM' | 'WORKER';
     actorId?: string;
     actorName?: string;
+    /**
+     * 被操作人/Agent ID（如暂停某 Agent、接管某人的任务）
+     */
+    subjectActorId?: string | null;
     action: string;
     riskLevel?: RiskLevel;
     objectType: string;
@@ -1381,11 +1423,21 @@ export type AuditEventResponse = {
     fromState?: string;
     toState?: string;
     /**
-     * 成功/拒绝/失败/审批等结果
+     * 审计结果
      */
-    result: string;
+    result: 'SUCCESS' | 'FAILURE' | 'REJECTED';
     reason?: string;
-    correlationId?: string;
+    /**
+     * 关联 ID（同一业务操作链）
+     */
+    correlationId?: string | null;
+    /**
+     * 脱敏上下文摘要（JSONB）。只存引用与脱敏信息，禁止消息全文、附件内容、凭据或 Prompt。 单条上限由实现测试确定。
+     *
+     */
+    context?: {
+        [key: string]: unknown;
+    } | null;
 };
 
 export type AuditEventPage = PageInfo & {
@@ -4920,6 +4972,16 @@ export type ListFailedTasksResponse = ListFailedTasksResponses[keyof ListFailedT
 
 export type TakeoverFailedTaskData = {
     body?: never;
+    headers: {
+        /**
+         * 幂等键（≤64 字符）；同键同载荷返回首次结果，同键不同载荷 409
+         */
+        'Idempotency-Key': string;
+        /**
+         * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
+         */
+        'If-Match': string;
+    };
     path: {
         taskId: string;
     };
@@ -4929,11 +4991,20 @@ export type TakeoverFailedTaskData = {
 
 export type TakeoverFailedTaskErrors = {
     /**
+     * 请求参数不合法
+     */
+    400: ProblemDetails;
+    /**
+     * 当前角色无权接管该业务域
+     */
+    403: ProblemDetails;
+    /**
      * 失败任务不存在或不属于当前 Tenant
      */
     404: ProblemDetails;
     /**
-     * 已被接管或已恢复
+     * VERSION_CONFLICT（If-Match 版本不一致，返回最新状态）； STATE_CONFLICT（已接管或已恢复）； IDEMPOTENCY_CONFLICT（同 Key 不同载荷）
+     *
      */
     409: ProblemDetails;
 };
@@ -4956,6 +5027,10 @@ export type RetryFailedTaskData = {
          * 幂等键（≤64 字符）；同键同载荷返回首次结果，同键不同载荷 409
          */
         'Idempotency-Key': string;
+        /**
+         * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
+         */
+        'If-Match': string;
     };
     path: {
         taskId: string;
@@ -4966,7 +5041,20 @@ export type RetryFailedTaskData = {
 
 export type RetryFailedTaskErrors = {
     /**
-     * 业务状态已变化不可重试 code=STATE_CONFLICT
+     * 请求参数不合法或 retryable=false
+     */
+    400: ProblemDetails;
+    /**
+     * 当前角色无权重试该业务域
+     */
+    403: ProblemDetails;
+    /**
+     * 失败任务不存在或不属于当前 Tenant
+     */
+    404: ProblemDetails;
+    /**
+     * VERSION_CONFLICT（If-Match 版本不一致）； STATE_CONFLICT（业务状态已变化不可重试）； IDEMPOTENCY_CONFLICT（同 Key 不同载荷或重复重试）
+     *
      */
     409: ProblemDetails;
 };
@@ -4977,7 +5065,7 @@ export type RetryFailedTaskResponses = {
     /**
      * 重试已提交
      */
-    202: TaskResponse;
+    202: FailedTaskRetryResponse;
 };
 
 export type RetryFailedTaskResponse = RetryFailedTaskResponses[keyof RetryFailedTaskResponses];
@@ -5038,10 +5126,18 @@ export type ListAuditEventsData = {
         limit?: number;
         from?: string;
         to?: string;
+        businessDomain?: BusinessDomain;
         objectType?: string;
         objectId?: string;
-        riskLevel?: RiskLevel;
+        actorType?: 'STAFF' | 'AGENT' | 'SYSTEM' | 'OWNER';
         actorId?: string;
+        /**
+         * 审计动作（如 LOGIN_FAILED、TOOL_CALL、APPROVAL_DECISION）
+         */
+        action?: string;
+        riskLevel?: RiskLevel;
+        result?: 'SUCCESS' | 'FAILURE' | 'REJECTED';
+        correlationId?: string;
     };
     url: '/audit-events';
 };

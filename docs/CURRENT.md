@@ -112,8 +112,8 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 1. **M7 继续收口**：核心后端与 Agent 自动验证已全绿；完成 PAGE-COL-001/PAGE-OWN-003、Evidence、状态文档和真实浏览器人工验收后再做最终 Review，P008 继续保持 Review。
 2. **M5 PR #32 等待正式 Review**：核心工单/审批/超时/维修 Agent 链路自动验证通过；Review 中确认并接线客服 Agent `create-work-order`，随后执行真实浏览器人工验收。
 3. M6（P005）已完成，等待项目负责人复审。
-4. API Contract 升级到 v1.0.9（M8-0 完成）：AgentControl scopeType+scopeId 幂等 upsert、FailedTaskStatus 四态、角色域规则、看板口径已确认；Client 已重新生成。
-5. **M8-0 编码就绪已完成**：P009 Review v0.2.0，BLK-P009-001～005 已关闭，仅 BLK-P009-006（M7 Ready/合并）阻塞核心编码。M7 Ready 后同步基线，激活 P009 并开始 M8-1。
+4. API Contract 升级到 v1.0.9（M8-0 Review 修复完成）：AgentControl scopeType+scopeId 幂等 upsert、FailedTaskStatus 四态、角色域规则、审计增强、看板口径；Client 已重新生成。
+5. **M8-0 Review 修复完成，等待项目负责人确认**：P009 Review v0.2.0，BLK-P009-001～005 方案完成待确认，BLK-P009-006（M7 Ready/合并）阻塞核心编码。确认后 M7 Ready 同步基线可激活 M8-1。
 
 ## 当前阻塞
 

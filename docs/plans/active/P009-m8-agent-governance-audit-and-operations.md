@@ -190,17 +190,17 @@ operations.controller → generated api-client → admin/owner pages
 
 ## 8. 实施就绪门禁
 
-编码就绪：**Not Ready**（BLK-P009-006：M7 未 Ready/合并）。
+编码就绪：**Not Ready**（BLK-P009-001~005 方案完成待确认，BLK-P009-006：M7 未 Ready/合并）。
 
 ### Blocking
 
 | 编号 | 问题 | 决策 | 状态 |
 |---|---|---|---|
-| BLK-P009-001 | AgentControl 只有按 controlId 暂停/恢复，但没有创建/upsert 控制项的契约；新 Owner/Conversation/Collection 无 controlId | **已确认**：pause 改为 `POST /agent-controls/pause`（scopeType+scopeId 幂等 upsert）；resume 改为 `POST /agent-controls/resume`（scopeType+scopeId + If-Match）；DB 唯一索引 `uq_agent_control_paused` 已支持 | 已关闭（API v1.0.9） |
-| BLK-P009-002 | AgentControlResponse 有 version，但写端点无 If-Match/Idempotency-Key | **已确认**：pause 使用 Idempotency-Key；resume 使用 If-Match；409 返回最新状态 | 已关闭（API v1.0.9） |
-| BLK-P009-003 | FailedTaskResponse 复用 TaskState，但现有表状态为 FAILED/RECOVERED，无法表达 TAKEN_OVER/RETRY_SUBMITTED | **已确认**：新建 FailedTaskStatus（FAILED/TAKEN_OVER/RETRY_SUBMITTED/RECOVERED）；FailedTaskResponse 增加 takeoverBy/takeoverAt/retryKey | 已关闭（API v1.0.9） |
-| BLK-P009-004 | “其他角色仅本人业务范围”缺精确对象域规则 | **已确认**：ROLE-002 客服域（CONVERSATION）；ROLE-003 账单/催缴/财务审批域（COLLECTION）；ROLE-004 分配给本人的工单域；多角色并集；x-role-domains 写入 API | 已关闭（API v1.0.9） |
-| BLK-P009-005 | Dashboard 指标是 Tenant 总量还是个人可处理量未冻结 | **已确认**：pendingWorkItems 按本人可处理；其他指标按角色可见业务域的 Tenant 汇总；金额使用 Decimal 字符串；查询失败降级为明确不可用 | 已关闭（API v1.0.9） |
+| BLK-P009-001 | AgentControl 只有按 controlId 暂停/恢复，但没有创建/upsert 控制项的契约；新 Owner/Conversation/Collection 无 controlId | 方案完成：pause 改为 `POST /agent-controls/pause`（scopeType+scopeId 幂等 upsert）；resume 改为 `POST /agent-controls/resume`（scopeType+scopeId + If-Match）。**AgentControl 冻结为单 scope 单当前行**：`UNIQUE(tenant_id, community_id, scope_type, scope_type)` 非部分索引，状态 ACTIVE↔PAUSED，历史只由 AuditEvent 保存。V13 部分唯一索引 `uq_agent_control_paused` 仅覆盖 PAUSED 行，需在 V23 改为全量唯一约束。 | 方案完成，待项目负责人确认 |
+| BLK-P009-002 | AgentControlResponse 有 version，但写端点无 If-Match/Idempotency-Key | 方案完成：pause 使用 Idempotency-Key；resume 使用 If-Match；409 返回最新状态。takeover 也补 Idempotency-Key + If-Match。 | 方案完成，待项目负责人确认 |
+| BLK-P009-003 | FailedTaskResponse 复用 TaskState，但现有表状态为 FAILED/RECOVERED，无法表达 TAKEN_OVER/RETRY_SUBMITTED | 方案完成：新建 FailedTaskStatus（FAILED/TAKEN_OVER/RETRY_SUBMITTED/RECOVERED）；FailedTaskResponse 增加 sourceType/sourceId/takeoverWorkItemId/retryTaskId/version/updatedAt；删除对外 retryKey；retry 202 返回 FailedTaskRetryResponse。 | 方案完成，待项目负责人确认 |
+| BLK-P009-004 | “其他角色仅本人业务范围”缺精确对象域规则 | 方案完成：ROLE-002 客服域（CONVERSATION）；ROLE-003 账单/催缴/财务审批域（COLLECTION）；ROLE-004 分配给本人的工单域；多角色并集；x-role-domains 写入 API。审计查询增加 BusinessDomain 枚举用于角色域裁剪。 | 方案完成，待项目负责人确认 |
+| BLK-P009-005 | Dashboard 指标是 Tenant 总量还是个人可处理量未冻结 | 方案完成：pendingWorkItems 按本人可处理；其他指标按角色可见业务域的 Tenant 汇总；金额使用 Decimal 字符串；查询失败降级为明确不可用。 | 方案完成，待项目负责人确认 |
 | BLK-P009-006 | M7 尚未完成页面、证据、人工验收并合入基线 | M8 仅执行 M8-0；M7 Ready/合并后同步基线再激活 P009 | 阻塞核心编码 |
 
 ### Assumption
@@ -211,9 +211,9 @@ operations.controller → generated api-client → admin/owner pages
 
 ### 达到 Ready 的条件
 
-1. ~~李彬确认 BLK-P009-001～005。~~ ✅ 已确认并关闭（API v1.0.9）。
+1. 李彬确认 BLK-P009-001～005（方案完成，待确认）。
 2. M7 达到 Ready 并确定 M8 stacked 分支同步方式。
-3. ~~API Contract、Domain/Design 受影响事实传播完成，生成 Client 无 drift。~~ ✅ API v1.0.9 + Client 已重新生成。
+3. API Contract v1.0.9、Domain/Design 受影响事实传播完成，生成 Client 无 drift。
 4. P009 独立 Review 通过并转 Active。
 
 ## 9. 变更传播规则
