@@ -8,6 +8,7 @@ reviewers:
   - 李彬
 created_at: 2026-08-29
 last_updated: 2026-08-31
+p0_fix_completed: true
 scope:
   - collection 模块（催缴任务、提醒记录、缴费承诺、服务争议、每日扫描）
   - billing 模块扩展（CollectionBillingQueryService 跨模块只读端口）
