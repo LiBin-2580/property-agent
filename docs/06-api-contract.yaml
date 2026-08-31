@@ -2747,10 +2747,14 @@ paths:
       operationId: listFailedTasks
       tags: [agent-controls]
       summary: 失败任务列表
-      description: 工具失败、模型失败与权限失败任务（FR-AGT-009、FR-AGT-010、FLOW-007）；达到最大尝试
+      description: >
+        工具失败、模型失败与权限失败任务（FR-AGT-009、FR-AGT-010、FLOW-007）；达到最大尝试
         次数后进入本列表，不静默丢弃（System Design 任务语义）；失败不得造成重复派单、重复提醒或重复
         账务记录。
       x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      x-role-domains: >
+        ROLE-001 全域；ROLE-002 CUSTOMER_SERVICE 域；ROLE-003 BILLING/COLLECTION/APPROVAL 域；
+        ROLE-004 无入口。
       parameters:
         - { $ref: '#/components/parameters/OffsetParam' }
         - { $ref: '#/components/parameters/LimitParam' }
@@ -2774,6 +2778,9 @@ paths:
         BLK-P009-003 决策：FAILED → TAKEN_OVER。
         幂等：同 Idempotency-Key 同载荷返回首次结果；同 Key 不同载荷 409 IDEMPOTENCY_CONFLICT。
       x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      x-role-domains: >
+        ROLE-001 全域；ROLE-002 CUSTOMER_SERVICE 域；ROLE-003 BILLING/COLLECTION/APPROVAL 域；
+        ROLE-004 无入口。
       parameters:
         - { $ref: '#/components/parameters/FailedTaskIdParam' }
         - { $ref: '#/components/parameters/IdempotencyKeyParam' }
@@ -2822,6 +2829,9 @@ paths:
         需要 Idempotency-Key + If-Match 版本头。
         BLK-P009-003 决策：FAILED/TAKEN_OVER → RETRY_SUBMITTED。
       x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      x-role-domains: >
+        ROLE-001 全域；ROLE-002 CUSTOMER_SERVICE 域；ROLE-003 BILLING/COLLECTION/APPROVAL 域；
+        ROLE-004 无入口。
       parameters:
         - { $ref: '#/components/parameters/FailedTaskIdParam' }
         - { $ref: '#/components/parameters/IdempotencyKeyParam' }
@@ -2932,7 +2942,8 @@ paths:
           schema: { type: string, format: uuid }
         - name: actorType
           in: query
-          schema: { type: string, enum: [STAFF, AGENT, SYSTEM, OWNER] }
+          schema:
+            $ref: '#/components/schemas/AuditActorType'
         - name: actorId
           in: query
           schema: { type: string, format: uuid }
@@ -5208,6 +5219,10 @@ components:
       type: string
       enum: [IDENTITY, PROPERTY, CUSTOMER_SERVICE, WORK_ORDER, BILLING, COLLECTION, APPROVAL, AGENT, OPERATIONS, SECURITY]
       description: 审计事件业务域（用于角色域裁剪）
+    AuditActorType:
+      type: string
+      enum: [STAFF, OWNER, AGENT, SYSTEM, WORKER]
+      description: 审计事件操作者类型（AuditEventResponse.actorType 和 listAuditEvents 查询参数共用）
     AuditEventResponse:
       type: object
       required: [id, businessDomain, occurredAt, actorType, action, objectType, objectId, result]
@@ -5215,9 +5230,7 @@ components:
         id: { type: string, format: uuid }
         businessDomain: { $ref: '#/components/schemas/BusinessDomain' }
         occurredAt: { type: string, format: date-time }
-        actorType:
-          type: string
-          enum: [STAFF, OWNER, AGENT, SYSTEM, WORKER]
+        actorType: { $ref: '#/components/schemas/AuditActorType' }
         actorId: { type: [string, "null"], format: uuid, description: 操作者 ID（SYSTEM/WORKER 可能为 null） }
         actorName: { type: [string, "null"] }
         subjectActorId: { type: [string, "null"], format: uuid, description: 被操作人/Agent ID（如暂停某 Agent、接管某人的任务） }

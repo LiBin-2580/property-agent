@@ -257,7 +257,7 @@ git diff --check
 
 - [x] 2026-08-31：创建独立 M8 worktree/branch，完成权威文档和实现基线审计。
 - [x] 2026-08-31：创建 P009 Draft，暂定 Migration V23～V24，登记六项 Blocking。
-- [x] 2026-08-31：M8-0 — 关闭 BLK-P009-001～005（API v1.0.9：pause/resume 改 scopeType+scopeId，FailedTaskStatus 四态，角色域规则，看板口径），重新生成 Client，P009 Draft → Review v0.2.0。
+- [x] 2026-08-31：M8-0 — 形成解决方案并提交 Review（API v1.0.9：pause/resume 改 scopeType+scopeId，FailedTaskStatus 四态，角色域规则，看板口径，文档传播），重新生成 Client，P009 Draft → Review v0.2.0，等待项目负责人确认 BLK-P009-001～005。
 - [ ] M7 Ready/合并后同步 M8 基线。
 - [ ] P009 独立 Review 并转 Active。
 - [ ] M8-1～M8-8 实施。

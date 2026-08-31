@@ -1988,6 +1988,7 @@ export const resumeAgentControl = <ThrowOnError extends boolean = false>(options
  * 失败任务列表
  *
  * 工具失败、模型失败与权限失败任务（FR-AGT-009、FR-AGT-010、FLOW-007）；达到最大尝试 次数后进入本列表，不静默丢弃（System Design 任务语义）；失败不得造成重复派单、重复提醒或重复 账务记录。
+ *
  */
 export const listFailedTasks = <ThrowOnError extends boolean = false>(options?: Options<ListFailedTasksData, ThrowOnError>): RequestResult<ListFailedTasksResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListFailedTasksResponses, unknown, ThrowOnError>({
     security: [{

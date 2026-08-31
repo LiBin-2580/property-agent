@@ -1400,11 +1400,16 @@ export type DashboardSummary = {
  */
 export type BusinessDomain = 'IDENTITY' | 'PROPERTY' | 'CUSTOMER_SERVICE' | 'WORK_ORDER' | 'BILLING' | 'COLLECTION' | 'APPROVAL' | 'AGENT' | 'OPERATIONS' | 'SECURITY';
 
+/**
+ * 审计事件操作者类型（AuditEventResponse.actorType 和 listAuditEvents 查询参数共用）
+ */
+export type AuditActorType = 'STAFF' | 'OWNER' | 'AGENT' | 'SYSTEM' | 'WORKER';
+
 export type AuditEventResponse = {
     id: string;
     businessDomain: BusinessDomain;
     occurredAt: string;
-    actorType: 'STAFF' | 'OWNER' | 'AGENT' | 'SYSTEM' | 'WORKER';
+    actorType: AuditActorType;
     /**
      * 操作者 ID（SYSTEM/WORKER 可能为 null）
      */
@@ -5127,7 +5132,7 @@ export type ListAuditEventsData = {
         businessDomain?: BusinessDomain;
         objectType?: string;
         objectId?: string;
-        actorType?: 'STAFF' | 'AGENT' | 'SYSTEM' | 'OWNER';
+        actorType?: AuditActorType;
         actorId?: string;
         /**
          * 审计动作（如 LOGIN_FAILED、TOOL_CALL、APPROVAL_DECISION）
