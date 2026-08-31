@@ -195,12 +195,11 @@ class MigrationTest {
             // V21：stage CHECK 约束
             assertConstraintExists(st, "ck_collection_task_stage");
             assertConstraintExists(st, "ck_collection_reminder_stage");
-            // V22：种子 workflow_task 存在
+            // V22：种子 workflow_task 存在（为每个 tenant/community 插入一条）
             try (ResultSet rs = st.executeQuery(
-                    "SELECT count(*) FROM workflow_task WHERE type = 'collection_daily_scan'"
-                            + " AND id = '33333333-3333-3333-3333-333333333333'")) {
+                    "SELECT count(*) FROM workflow_task WHERE type = 'collection_daily_scan'")) {
                 assertTrue(rs.next());
-                assertEquals(1, rs.getInt(1), "V22 种子 collection_daily_scan 任务必须存在");
+                assertTrue(rs.getInt(1) >= 1, "V22 种子 collection_daily_scan 任务必须存在");
             }
             // V12_1：agent_run 移除 RLS（基础设施表，Dispatcher 跨租户领取，参照 workflow_task 先例）
             try (ResultSet rs = st.executeQuery(
