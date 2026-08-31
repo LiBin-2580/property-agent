@@ -78,7 +78,7 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(22, result.migrationsExecuted, "V1~V22 全部执行（含 V12_1、V13、V13_1、V16、V17、V18、V19、V20、V21、V22）");
+        assertEquals(23, result.migrationsExecuted, "V1~V23 全部执行（含 V12_1、V13、V13_1、V16、V17、V18、V19、V20、V21、V22、V23）");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()
@@ -200,6 +200,17 @@ class MigrationTest {
                     "SELECT count(*) FROM workflow_task WHERE type = 'collection_daily_scan'")) {
                 assertTrue(rs.next());
                 assertTrue(rs.getInt(1) >= 1, "V22 种子 collection_daily_scan 任务必须存在");
+            }
+            // V23：audit_event 强制 RLS + append-only trigger
+            assertTableExists(st, "audit_event");
+            assertRlsForced(st, "audit_event");
+            // V23：audit_event 不可变 trigger 存在
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT count(*) FROM information_schema.triggers "
+                            + "WHERE event_object_table = 'audit_event' "
+                            + "AND trigger_name IN ('trg_audit_event_no_update','trg_audit_event_no_delete')")) {
+                assertTrue(rs.next());
+                assertEquals(2, rs.getInt(1), "audit_event 必须有 UPDATE 和 DELETE 两个不可变 trigger");
             }
             // V12_1：agent_run 移除 RLS（基础设施表，Dispatcher 跨租户领取，参照 workflow_task 先例）
             try (ResultSet rs = st.executeQuery(

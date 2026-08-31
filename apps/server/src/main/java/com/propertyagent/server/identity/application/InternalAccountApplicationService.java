@@ -1,5 +1,6 @@
 package com.propertyagent.server.identity.application;
 
+import com.propertyagent.server.operations.api.AuditEventService;
 import com.propertyagent.server.identity.domain.InternalAccount;
 import com.propertyagent.server.identity.api.InternalAccountQueryService;
 import com.propertyagent.server.identity.dto.InternalAccountCreateRequest;
@@ -66,6 +67,7 @@ public class InternalAccountApplicationService implements InternalAccountQuerySe
     private final InternalSessionManager sessionManager;
     private final PasswordEncoder passwordEncoder;
     private final JdbcTemplate jdbcTemplate;
+    private final AuditEventService auditEventService;
 
     private final UUID seedTenantId;
     private final UUID seedCommunityId;
@@ -78,12 +80,14 @@ public class InternalAccountApplicationService implements InternalAccountQuerySe
             InternalSessionManager sessionManager,
             PasswordEncoder passwordEncoder,
             JdbcTemplate jdbcTemplate,
+            AuditEventService auditEventService,
             @Value("${app.seed.tenant-id}") UUID seedTenantId,
             @Value("${app.seed.community-id}") UUID seedCommunityId) {
         this.accountRepository = accountRepository;
         this.sessionManager = sessionManager;
         this.passwordEncoder = passwordEncoder;
         this.jdbcTemplate = jdbcTemplate;
+        this.auditEventService = auditEventService;
         this.seedTenantId = seedTenantId;
         this.seedCommunityId = seedCommunityId;
     }
@@ -114,6 +118,13 @@ public class InternalAccountApplicationService implements InternalAccountQuerySe
                 && passwordEncoder.matches(request.password(), account.getPasswordHash());
         if (!valid) {
             recordFailure(request.username());
+            auditEventService.append(seedTenantId, seedCommunityId,
+                    AuditEventService.DOMAIN_SECURITY, Instant.now(),
+                    AuditEventService.ACTOR_STAFF, null, request.username(),
+                    null, "LOGIN_FAILED", null,
+                    "internal_account", UUID.randomUUID(),
+                    null, null, AuditEventService.RESULT_FAILURE,
+                    "账号或密码错误", null, null);
             throw new BusinessException("UNAUTHENTICATED", HttpStatus.UNAUTHORIZED, "账号或密码错误");
         }
         clearFailure(request.username());
