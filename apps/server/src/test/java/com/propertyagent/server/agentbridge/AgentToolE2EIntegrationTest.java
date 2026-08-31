@@ -34,9 +34,11 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -99,6 +101,7 @@ class AgentToolE2EIntegrationTest {
     private static final UUID UNIT_ID = UUID.fromString("44444444-4444-4444-4444-444444444444");
     private static final UUID TENANT_B = UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd");
     private static final UUID COMMUNITY_B = UUID.fromString("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee");
+    private static final AtomicInteger COLLECTION_PERIOD_SEQUENCE = new AtomicInteger();
 
     private JdbcTemplate seed;
 
@@ -540,15 +543,16 @@ class AgentToolE2EIntegrationTest {
                         + " ON CONFLICT (id) DO NOTHING",
                 ownerId, TENANT_ID, COMMUNITY_ID, contactId, "13800000099");
 
-        // 使用 billId 前8位作为 period 偏移，保证每次唯一
-        int month = Math.abs(billId.hashCode() % 12) + 1;
-        String period = String.format("2019-%02d-01", month);
+        // 同一测试容器中每次使用不同月份，避免随机 UUID hash 碰撞账期唯一约束。
+        LocalDate periodStart = LocalDate.of(2018, 1, 1)
+                .plusMonths(COLLECTION_PERIOD_SEQUENCE.getAndIncrement());
+        LocalDate periodEnd = periodStart.withDayOfMonth(28);
         seed().update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,"
                         + "paid_amount,unpaid_amount,period_start,period_end,due_date,status,"
                         + "confirmed_at,version) VALUES(?,?,?,?,?,'PROPERTY_FEE',1000,0,1000,"
                         + "?::date,?::date,?::date,'CONFIRMED_UNPAID',NOW(),0)",
                 billId, TENANT_ID, COMMUNITY_ID, UNIT_ID, "BILL-E2E-" + billId.toString().substring(0, 8),
-                period, period.replace("-01", "-28"), "2019-12-15");
+                periodStart.toString(), periodEnd.toString(), "2019-12-15");
 
         seed().update("INSERT INTO collection_task(id,tenant_id,community_id,bill_id,unit_id,"
                         + "owner_account_id,status,current_stage,version,created_at,updated_at)"
