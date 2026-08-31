@@ -138,7 +138,7 @@ related_documents:
 
 ## 9. 状态机测试
 
-对 Domain Model §5 全部状态机执行；对应 `TEST-SM-001`（导入批次）、`TEST-SM-002`（知识条目）、`TEST-SM-003`（对话控制）、`TEST-SM-004`（工单）、`TEST-SM-005`（账单）、`TEST-SM-006`（催缴任务）、`TEST-SM-007`（缴费承诺）、`TEST-SM-008`（服务争议）、`TEST-SM-009`（L2 审批）、`STATE-FT-001`（失败任务，M8）：
+对 Domain Model §5 全部状态机执行；对应 `TEST-SM-001`（导入批次）、`TEST-SM-002`（知识条目）、`TEST-SM-003`（对话控制）、`TEST-SM-004`（工单）、`TEST-SM-005`（账单）、`TEST-SM-006`（催缴任务）、`TEST-SM-007`（缴费承诺）、`TEST-SM-008`（服务争议）、`TEST-SM-009`（L2 审批）、`TEST-SM-010`（STATE-FT-001 失败任务，M8）：
 
 | 状态机 | 必须覆盖的关键转换与负向用例 |
 |---|---|
@@ -159,7 +159,7 @@ related_documents:
 
 | 编号 | 覆盖内容 |
 |---|---|
-| TEST-AGT-001 | AgentControl 并发 upsert（同 scope 重复 pause 幂等）；pause 幂等冲突；resume/takeover/retry If-Match 版本不一致 409；takeover/retry 不产生重复副作用（Idempotency-Key）；FailedTask 四态转换完整 |
+| TEST-AGT-001 | AgentControl 并发 upsert（同 scope 重复 pause 幂等）；pause 幂等冲突；resume/takeover/retry If-Match 版本不一致 409；takeover/retry 不产生重复副作用（Idempotency-Key）；FailedTask 四态转换完整；businessDomain 角色裁剪（ROLE-001 全域、ROLE-002 CUSTOMER_SERVICE、ROLE-003 BILLING/COLLECTION、ROLE-004 WORK_ORDER by subjectActorId=本人；错误域映射不得扩大权限；跨 Tenant/跨业务域越权测试） |
 | TEST-SEC-006 | 人工入口越权：ROLE-002 不可操作 COLLECTION scope；ROLE-003 不可操作 CONVERSATION scope；ROLE-004 不可操作任何 AgentControl |
 | TEST-SEC-007 | 后台任务入口越权：Worker 不可直接操作 AgentControl |
 | TEST-SEC-008 | Agent Tool 入口越权：Agent 不可调用 pause/resume |
@@ -169,7 +169,7 @@ related_documents:
 | TEST-REL-003 | 审计关联：correlationId 贯穿同一业务链 |
 | TEST-E2E-001 | US-010 黄金场景全 10 步（mock 网关）：关联 ID、暂停/恢复、审批、维修、承诺和审计 |
 | Dashboard | 查询失败降级为明确不可用，不伪造 0；金额 Decimal 字符串；pendingWorkItems 按本人可处理；其他按角色域汇总 |
-| Audit | 角色域裁剪：ROLE-001 全域、ROLE-002 客服域、ROLE-003 财务域、ROLE-004 维修域、多角色并集；SECURITY 域 ROLE-001 全量/其他仅本人；不可修改/删除 |
+| Audit | 角色域裁剪：ROLE-001 全域、ROLE-002 CUSTOMER_SERVICE、ROLE-003 BILLING/COLLECTION、ROLE-004 WORK_ORDER(subjectActorId=本人)、多角色并集；审批事件域按目标对象归属（WORK_ORDER_ASSIGNMENT→WORK_ORDER、COLLECTION_RESUME/LETTER_SEND→COLLECTION、通用 APPROVAL 仅 ROLE-001）；SECURITY 域 ROLE-001 全量/其他仅本人；错误域映射不得扩大权限；不可修改/删除 |
 
 ## 10. 权限与租户隔离测试
 

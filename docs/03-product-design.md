@@ -163,16 +163,18 @@ related_documents:
 - 列表展示 scopeType（AGENT/OWNER/CONVERSATION/COLLECTION）、scopeName、state（ACTIVE/PAUSED）、reason、operatedBy、operatedAt、version。
 - pause 操作：填写 reason（必填），提交后 409 自动刷新显示最新状态（Idempotency-Key 幂等）。
 - resume 操作：填写 reason（必填），携带 If-Match 版本头，409 VERSION_CONFLICT 时自动刷新。
-- 角色域按钮可见性：ROLE-001 可操作所有 scopeType；ROLE-002 仅 CONVERSATION scope 可见；ROLE-003 仅 COLLECTION scope 可见；AGENT scope 仅 ROLE-001。
+- 角色域按钮可见性：ROLE-001 可操作所有 scopeType；ROLE-002 仅 CONVERSATION scope 可见；ROLE-003 仅 COLLECTION scope 可见；AGENT scope 仅 ROLE-001；ROLE-004 无入口。
 - 已暂停项高亮显示，reason 和操作者始终可见。
 
 **失败任务 Tab**：
-- 列表展示 sourceType、taskType、status（四态）、attempts/maxAttempts、lastErrorCode、retryable、correlationId、createdAt。
+- 列表展示 sourceType、sourceId、businessDomain、taskType、status（四态）、attempts/maxAttempts、lastErrorCode、retryable、correlationId、createdAt。
+- businessDomain 角色裁剪：ROLE-001 全域；ROLE-002 CUSTOMER_SERVICE；ROLE-003 BILLING/COLLECTION；ROLE-004 subjectActorId=本人范围内的 WORK_ORDER；错误域映射不得扩大权限。
 - 已接管状态（TAKEN_OVER）：显示 takeoverBy、takeoverAt、takeoverWorkItemId（可跳转）。
 - 重试中状态（RETRY_SUBMITTED）：显示 retryTaskId（可跳转）。
+- 重试失败回退（RETRY_SUBMITTED→FAILED）：显示更新后的 attempts 和 lastErrorCode。
 - takeover 操作：携带 Idempotency-Key + If-Match，409 时自动刷新。
 - retry 操作：仅 retryable=true 时可用，携带 Idempotency-Key + If-Match，409 STATE_CONFLICT 时提示”业务状态已变化”。
-- 角色域按钮可见性同控制项 Tab。
+- 角色域按钮可见性：ROLE-001 全域；ROLE-002/003 按 businessDomain 裁剪；ROLE-004 无入口。
 
 ### `FLOW-008` 黄金场景
 

@@ -2066,7 +2066,7 @@ export const getDashboardSummary = <ThrowOnError extends boolean = false>(option
 /**
  * 审计查询
  *
- * 按时间、业务对象、人员、Agent、风险等级与结果查询（FR-OPS-003、US-009）。审计覆盖 登录安全事件、导入、关键业务变更、Agent 决策、工具调用、审批与暂停接管（FR-OPS-001），且普通 业务用户不得修改或删除（FR-OPS-002）。 BLK-P009-004 决策：ROLE-001 全域；ROLE-002 客服域；ROLE-003 账单/催缴/财务审批域； ROLE-004 分配给本人的工单域；多角色并集。 SECURITY 域特殊规则：ROLE-001 可查询 Tenant 全部安全审计； 其他内部角色只允许查询 actorId=本人的安全事件。
+ * 按时间、业务对象、人员、Agent、风险等级与结果查询（FR-OPS-003、US-009）。审计覆盖 登录安全事件、导入、关键业务变更、Agent 决策、工具调用、审批与暂停接管（FR-OPS-001），且普通 业务用户不得修改或删除（FR-OPS-002）。 BLK-P009-004 决策：ROLE-001 全域；ROLE-002 CUSTOMER_SERVICE；ROLE-003 BILLING/COLLECTION； ROLE-004 subjectActorId/assignedToId=本人范围内的 WORK_ORDER；多角色并集。 审批事件域按目标对象归属：WORK_ORDER_ASSIGNMENT→WORK_ORDER，COLLECTION_RESUME/COLLECTION_LETTER_SEND→COLLECTION， 通用审批基础设施事件 APPROVAL 默认仅 ROLE-001。 SECURITY 域特殊规则：ROLE-001 可查询 Tenant 全部安全审计； 其他内部角色只允许查询 actorId=本人的安全事件。 错误域映射不得扩大权限。
  *
  */
 export const listAuditEvents = <ThrowOnError extends boolean = false>(options?: Options<ListAuditEventsData, ThrowOnError>): RequestResult<ListAuditEventsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListAuditEventsResponses, unknown, ThrowOnError>({

@@ -1316,6 +1316,10 @@ export type FailedTaskResponse = {
      * 来源对象 ID（agent_run_id 或 workflow_task id）
      */
     sourceId: string;
+    /**
+     * 可信来源业务域（登记时由来源解析，客户端不得提交或覆盖；用于角色域授权）
+     */
+    businessDomain: BusinessDomain;
     taskType: string;
     status: FailedTaskStatus;
     attempts: number;

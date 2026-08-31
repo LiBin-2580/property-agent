@@ -2753,7 +2753,7 @@ paths:
         账务记录。
       x-roles: [ROLE-001, ROLE-002, ROLE-003]
       x-role-domains: >
-        ROLE-001 全域；ROLE-002 CUSTOMER_SERVICE 域；ROLE-003 BILLING/COLLECTION/APPROVAL 域；
+        ROLE-001 全域；ROLE-002 CUSTOMER_SERVICE 域；ROLE-003 BILLING/COLLECTION 域；
         ROLE-004 无入口。
       parameters:
         - { $ref: '#/components/parameters/OffsetParam' }
@@ -2779,7 +2779,7 @@ paths:
         幂等：同 Idempotency-Key 同载荷返回首次结果；同 Key 不同载荷 409 IDEMPOTENCY_CONFLICT。
       x-roles: [ROLE-001, ROLE-002, ROLE-003]
       x-role-domains: >
-        ROLE-001 全域；ROLE-002 CUSTOMER_SERVICE 域；ROLE-003 BILLING/COLLECTION/APPROVAL 域；
+        ROLE-001 全域；ROLE-002 CUSTOMER_SERVICE 域；ROLE-003 BILLING/COLLECTION 域；
         ROLE-004 无入口。
       parameters:
         - { $ref: '#/components/parameters/FailedTaskIdParam' }
@@ -2830,7 +2830,7 @@ paths:
         BLK-P009-003 决策：FAILED/TAKEN_OVER → RETRY_SUBMITTED。
       x-roles: [ROLE-001, ROLE-002, ROLE-003]
       x-role-domains: >
-        ROLE-001 全域；ROLE-002 CUSTOMER_SERVICE 域；ROLE-003 BILLING/COLLECTION/APPROVAL 域；
+        ROLE-001 全域；ROLE-002 CUSTOMER_SERVICE 域；ROLE-003 BILLING/COLLECTION 域；
         ROLE-004 无入口。
       parameters:
         - { $ref: '#/components/parameters/FailedTaskIdParam' }
@@ -2916,10 +2916,13 @@ paths:
         按时间、业务对象、人员、Agent、风险等级与结果查询（FR-OPS-003、US-009）。审计覆盖
         登录安全事件、导入、关键业务变更、Agent 决策、工具调用、审批与暂停接管（FR-OPS-001），且普通
         业务用户不得修改或删除（FR-OPS-002）。
-        BLK-P009-004 决策：ROLE-001 全域；ROLE-002 客服域；ROLE-003 账单/催缴/财务审批域；
-        ROLE-004 分配给本人的工单域；多角色并集。
+        BLK-P009-004 决策：ROLE-001 全域；ROLE-002 CUSTOMER_SERVICE；ROLE-003 BILLING/COLLECTION；
+        ROLE-004 subjectActorId/assignedToId=本人范围内的 WORK_ORDER；多角色并集。
+        审批事件域按目标对象归属：WORK_ORDER_ASSIGNMENT→WORK_ORDER，COLLECTION_RESUME/COLLECTION_LETTER_SEND→COLLECTION，
+        通用审批基础设施事件 APPROVAL 默认仅 ROLE-001。
         SECURITY 域特殊规则：ROLE-001 可查询 Tenant 全部安全审计；
         其他内部角色只允许查询 actorId=本人的安全事件。
+        错误域映射不得扩大权限。
       x-roles: [ROLE-001, ROLE-002, ROLE-003, ROLE-004]
       parameters:
         - { $ref: '#/components/parameters/OffsetParam' }
@@ -5130,11 +5133,12 @@ components:
       description: 失败任务来源类型
     FailedTaskResponse:
       type: object
-      required: [id, sourceType, sourceId, taskType, status, attempts, maxAttempts, retryable, version, createdAt, updatedAt]
+      required: [id, sourceType, sourceId, businessDomain, taskType, status, attempts, maxAttempts, retryable, version, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
         sourceType: { $ref: '#/components/schemas/FailedTaskSourceType' }
         sourceId: { type: string, format: uuid, description: 来源对象 ID（agent_run_id 或 workflow_task id） }
+        businessDomain: { $ref: '#/components/schemas/BusinessDomain', description: 可信来源业务域（登记时由来源解析，客户端不得提交或覆盖；用于角色域授权） }
         taskType: { type: string }
         status: { $ref: '#/components/schemas/FailedTaskStatus' }
         attempts: { type: integer, minimum: 0 }
@@ -5648,13 +5652,19 @@ x-revisions:
     内容: M7 催缴契约激活：collection 相关端点与 Schema 补充（collection-tasks、payment-promises、service-disputes、催缴 Agent 工具端点）。
   - 版本: 1.0.9
     日期: 2026-08-31
-    内容: M8-0 编码就绪 + Review follow-up：AgentControl pause/resume 改为 scopeType+scopeId 幂等 upsert（BLK-P009-001/002）；
-      FailedTaskStatus 四态 FAILED/TAKEN_OVER/RETRY_SUBMITTED/RECOVERED（BLK-P009-003）；
-      FailedTaskResponse 增加 sourceType/sourceId/takeoverWorkItemId/retryTaskId/version/updatedAt，
+    内容: M8-0 编码就绪 + Review follow-up（3 轮）：AgentControl pause/resume 改为 scopeType+scopeId 幂等 upsert（BLK-P009-001/002）；
+      FailedTaskStatus 四态含 RETRY→FAILED 回退路径（BLK-P009-003）；
+      FailedTaskResponse 增加 businessDomain/sourceType/sourceId/takeoverWorkItemId/retryTaskId/version/updatedAt，
+      businessDomain 为可信来源域（登记时由来源解析，客户端不得提交），用于角色域授权；
       retry 202 返回 FailedTaskRetryResponse（task 引用 TaskResponse）；
-      角色域规则写入 x-role-domains（BLK-P009-004）；Dashboard 口径写入 description（BLK-P009-005）；
-      审计契约增强：BusinessDomain 10 域枚举、AuditEventResponse 增加 businessDomain/subjectActorId/correlationId/context，
-      actorId/actorName 改为 nullable（支持 SYSTEM/WORKER），SECURITY 域 ROLE-001 全量/其他角色仅本人；
+      AuditActorType 共享 Schema（STAFF/OWNER/AGENT/SYSTEM/WORKER）；
+      BusinessDomain 10 域枚举含 PROPERTY/WORK_ORDER；
+      角色域权限修正：ROLE-003 仅 BILLING/COLLECTION（不含 APPROVAL），
+      ROLE-004 仅 subjectActorId=本人范围内的 WORK_ORDER；
+      审批事件域按目标对象归属（WORK_ORDER_ASSIGNMENT→WORK_ORDER、COLLECTION_RESUME/LETTER_SEND→COLLECTION、通用 APPROVAL 仅 ROLE-001）；
+      错误域映射不得扩大权限；
+      审计增强 subjectActorId/correlationId/context、actorId/actorName nullable、SECURITY 域规则；
       listAuditEvents 增加 businessDomain/actorType/action/result/correlationId 查询参数；
       takeover 补 Idempotency-Key + If-Match + 400/403/404，retry 补 If-Match + 400/403/404，
-      409 明确 VERSION_CONFLICT/STATE_CONFLICT/IDEMPOTENCY_CONFLICT。
+      409 明确 VERSION_CONFLICT/STATE_CONFLICT/IDEMPOTENCY_CONFLICT；
+      failed-tasks 三端点补 x-role-domains。

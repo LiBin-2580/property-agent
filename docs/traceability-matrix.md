@@ -143,7 +143,7 @@ related_documents:
 | FR-AGT-006 | BR-001 | PAGE-AGT-002、FLOW-007 | ENTITY-AGT-002 | pauseAgentControl（scopeType+scopeId 幂等 upsert + Idempotency-Key）、resumeAgentControl（scopeType+scopeId + If-Match）、listAgentControls | 不适用（人工治理操作） | AC-008（对话暂停）、AC-019（催缴暂停） | TEST-AGT-001（并发 upsert/幂等/If-Match）、AgentControlIntegrationTest | Ready |
 | FR-AGT-007 | BR-009、INV-006 | PAGE-CS-002、PAGE-AGT-002 | ENTITY-AGT-002、STATE-CS-001 | takeoverConversation、releaseConversation、pauseAgentControl | AGENT-001~003（接管期间写工具拒绝） | AC-008 | TEST-CS-001、TEST-SM-003、AgentControlIntegrationTest | Ready |
 | FR-AGT-008 | BR-020、INV-011 | FLOW-008 | ENTITY-CS-003、ENTITY-WO-001、ENTITY-COL-003 | submitAgentRun、getAgentRun、listAgentRuns、resumeAgentRun | Orchestrator（AGENT-001~003 共享上下文） | AC-024 | TEST-E2E-001 | Ready |
-| FR-AGT-009 | BR-020、NFR-REL-002 | PAGE-AGT-002、FLOW-007 | ENTITY-OPS-001、ENTITY-OPS-003、STATE-FT-001 | listFailedTasks、takeoverFailedTask（Idempotency-Key + If-Match）、retryFailedTask（Idempotency-Key + If-Match → FailedTaskRetryResponse） | 全部（降级路径） | AC-023 | TEST-AGT-001（四态转换/并发幂等）、TEST-REL-002（失败→接管/重试/冲突）、TEST-SM-010（FailedTask 状态机） | Ready |
+| FR-AGT-009 | BR-020、NFR-REL-002 | PAGE-AGT-002、FLOW-007 | ENTITY-OPS-001、ENTITY-OPS-003、STATE-FT-001 | listFailedTasks、takeoverFailedTask（Idempotency-Key + If-Match）、retryFailedTask（Idempotency-Key + If-Match → FailedTaskRetryResponse）；businessDomain 角色裁剪 | 全部（降级路径） | AC-023 | TEST-AGT-001（四态转换/并发幂等/businessDomain 角色裁剪）、TEST-REL-002（失败→接管/重试/冲突/跨域越权）、TEST-SM-010（FailedTask 状态机） | Ready |
 | FR-AGT-010 | BR-020、NFR-REL-001 | PAGE-AGT-002 | ENTITY-AGT-001、ENTITY-COL-001 | 全部写工具（幂等键） | 全部（幂等语义） | AC-023 | TEST-REL-001 | Ready |
 
 ### 3.7 审计、通知与运营看板（FR-OPS-001~006）
