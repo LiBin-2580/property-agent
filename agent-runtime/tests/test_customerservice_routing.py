@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from agents.customerservice.graph import build_customer_service_graph
 from agents.customerservice.nodes import create_work_item
 from agents.customerservice.routing import (
     ActionPlan,
@@ -20,6 +21,9 @@ from agents.customerservice.routing import (
     route_action,
 )
 from agents.customerservice.schemas import AgentOutputSchemaV1, Intent, IntentType
+from model_gateway.client import ModelGatewayClient
+from model_gateway.schemas import ChatCompletionResponse
+from tool_client.schemas import ToolOutcome, ToolResult
 from tool_client.tools import ToolExecutor
 
 
@@ -121,3 +125,53 @@ class TestCreateWorkItemSkipsCollection:
         }
         # route_action 应返回 finalize，不经过 create_work_item
         assert route_action(state) == "finalize"
+
+
+class TestCompiledCustomerServiceGraph:
+    """运行编译后的客服 Graph，防止路由函数与条件边映射漂移。"""
+
+    @pytest.mark.asyncio
+    async def test_payment_route_finalizes_without_creating_work_item(self):
+        """PAYMENT 通过完整 Graph finalize，并交由 Orchestrator 继续路由。"""
+        model_gateway = MagicMock(spec=ModelGatewayClient)
+        model_gateway.chat_structured = AsyncMock(return_value=ChatCompletionResponse(
+            id="model-response-1",
+            model="mock-model",
+            content=(
+                '{"intents":[{"type":"PAYMENT","confidence":0.95,'
+                '"evidence":"咨询物业费缴纳","relatedUnitId":null}],'
+                '"clarificationQuestions":[],"actionPlan":"ROUTE_TO_COLLECTION"}'
+            ),
+        ))
+
+        tool_executor = MagicMock(spec=ToolExecutor)
+        tool_executor.query_context = AsyncMock(return_value=ToolResult(
+            requestId="context-request-1",
+            outcome=ToolOutcome.EXECUTED,
+            result={
+                "conversation": {
+                    "id": "conversation-1",
+                    "status": "OPEN",
+                    "controlState": "AGENT_ACTIVE",
+                },
+            },
+        ))
+        tool_executor.create_work_item = AsyncMock()
+
+        graph = build_customer_service_graph(model_gateway, tool_executor).compile()
+        result = await graph.ainvoke({
+            "agent_run_id": "agent-run-1",
+            "tenant_id": "tenant-1",
+            "community_id": "community-1",
+            "conversation_id": "conversation-1",
+            "message_id": "message-1",
+            "correlation_id": "correlation-1",
+            "payload_version": "agent-run-v1",
+            "raw_message": "物业费怎么缴纳？",
+            "sender_type": "OWNER",
+            "channel": "OWNER_WEB",
+        })
+
+        assert result["action_plan"] == ActionPlan.ROUTE_TO_COLLECTION.value
+        assert result["current_node"] == "finalize"
+        tool_executor.create_work_item.assert_not_awaited()
