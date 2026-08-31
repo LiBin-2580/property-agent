@@ -12,7 +12,7 @@ superseded_by: null
 related_documents:
   - docs/06-api-contract.yaml
   - docs/07-ai-agent-spec.md
-  - docs/plans/active/P006-m4-agent-runtime-and-customer-service-agent.md
+  - docs/plans/completed/P006-m4-agent-runtime-and-customer-service-agent.md
   - tasks/P006-M4-4b-customer-service-subgraph-orchestrator.md
   - tasks/P006-M4-4b-pre-java-reply-message.md
 ---

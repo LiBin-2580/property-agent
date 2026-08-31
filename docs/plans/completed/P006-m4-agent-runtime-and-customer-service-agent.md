@@ -1,7 +1,7 @@
 ---
 title: M4 Agent 运行时底座与客服 Agent 落地计划
 plan_id: P006
-status: Active
+status: Completed
 version: 1.0.0
 owner: 李彬
 reviewers:
