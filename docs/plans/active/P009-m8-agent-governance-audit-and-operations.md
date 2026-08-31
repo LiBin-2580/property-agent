@@ -49,7 +49,7 @@ governing_document: docs/09-delivery-plan.md（M8 里程碑）
 - 已有数据库：V13 `agent_control`、`work_item`、`failed_task`；V18/V19/V20/V21/V22 已扩展 WorkItem、审批、超时和催缴能力。
 - 已有代码：AgentControl 只读门禁、WorkItem 创建/幂等创建、FailedTask 登记；M8 管理 REST Controller、审计持久化和看板尚不存在。
 - 已有前端：PAGE-AGT-002 为占位页；PAGE-HOME-001 尚未完整实现；PAGE-AUDIT-001 尚不存在。
-- API Contract v1.0.7 已定义 M8 端点，但存在 §8 所列 Blocking，当前不可直接驱动高风险写操作实现。
+- API Contract v1.0.9 已定义 M8 端点，BLK-P009-001～006 已关闭，M8-1 可开始实施。
 
 ## 3. 工作范围
 
@@ -81,7 +81,7 @@ governing_document: docs/09-delivery-plan.md（M8 里程碑）
 - System Design：operations 只通过已提交事件/公开端口构建投影，不反向控制业务状态机；禁止跨模块 Repository 和表直查。
 - API Contract：`agent-controls`、`failed-tasks`、`work-items`、`dashboard`、`audit`、`tasks`。
 - Quality Spec：`TEST-AGT-001`、`TEST-REL-001~003`、`TEST-SEC-006~008`、`TEST-SM-009`、`TEST-E2E-001`、`TEST-UAT-001`。
-- Migration：P009 暂定独占 V23～V24；编号在 M8-0 激活前由李彬确认。
+- Migration：P009 已确认占用 V23～V24。
 
 ### 5.1 不变量
 
@@ -268,7 +268,7 @@ git diff --check
 2. FailedTask 数据库状态、OpenAPI TaskState 和接管/重试业务语义不一致，必须先修契约，不能在 Controller 内硬映射。
 3. WorkItem、FailedTask 和 AgentControl 基础表已存在，M8 应增量强化，不应重建或复制。
 4. operations 按 System Design 不能反向控制业务状态机，也不能为看板直接跨模块 JOIN 表；必须使用公开端口或幂等投影。
-5. M7 仍为 Review，M8 分支是 stacked branch，只能先做 M8-0。
+5. 项目负责人允许 stacked implementation；M8-1～M8-8 可在 M7 合并前提前实施；最终 PR 前必须 merge origin/main 并全量验证。
 
 ## 14. 决策日志
 
