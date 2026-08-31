@@ -1319,7 +1319,7 @@ export type FailedTaskResponse = {
     taskType: string;
     status: FailedTaskStatus;
     attempts: number;
-    maxAttempts?: number;
+    maxAttempts: number;
     lastErrorCode?: string;
     lastErrorMessage?: string;
     retryable: boolean;
@@ -1340,9 +1340,9 @@ export type FailedTaskResponse = {
     /**
      * 并发版本（乐观锁）
      */
-    version?: string;
+    version: string;
     createdAt: string;
-    updatedAt?: string;
+    updatedAt: string;
 };
 
 /**
@@ -1350,12 +1350,7 @@ export type FailedTaskResponse = {
  */
 export type FailedTaskRetryResponse = {
     failedTask: FailedTaskResponse;
-    /**
-     * 重试创建的新任务摘要（类型取决于 sourceType）
-     */
-    task: {
-        [key: string]: unknown;
-    };
+    task: TaskResponse;
 };
 
 export type FailedTaskPage = PageInfo & {
@@ -1403,15 +1398,18 @@ export type DashboardSummary = {
 /**
  * 审计事件业务域（用于角色域裁剪）
  */
-export type BusinessDomain = 'IDENTITY' | 'CUSTOMER_SERVICE' | 'WORKORDER' | 'BILLING' | 'COLLECTION' | 'APPROVAL' | 'AGENT' | 'OPERATIONS' | 'SECURITY';
+export type BusinessDomain = 'IDENTITY' | 'PROPERTY' | 'CUSTOMER_SERVICE' | 'WORK_ORDER' | 'BILLING' | 'COLLECTION' | 'APPROVAL' | 'AGENT' | 'OPERATIONS' | 'SECURITY';
 
 export type AuditEventResponse = {
     id: string;
     businessDomain: BusinessDomain;
     occurredAt: string;
     actorType: 'STAFF' | 'OWNER' | 'AGENT' | 'SYSTEM' | 'WORKER';
-    actorId?: string;
-    actorName?: string;
+    /**
+     * 操作者 ID（SYSTEM/WORKER 可能为 null）
+     */
+    actorId?: string | null;
+    actorName?: string | null;
     /**
      * 被操作人/Agent ID（如暂停某 Agent、接管某人的任务）
      */

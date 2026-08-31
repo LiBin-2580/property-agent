@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 领域模型
 status: Active
-version: 1.0.2
+version: 1.0.3
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-08-22
+last_updated: 2026-08-31
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - V1 领域实体、关系与术语
@@ -68,9 +68,9 @@ related_documents:
 | `ENTITY-COL-002` | PaymentPromise | 缴费承诺及到期跟进，不改变账单余额。 |
 | `ENTITY-COL-003` | ServiceDispute | 房屋范围内的服务争议与催缴暂停。 |
 | `ENTITY-AGT-001` | ApprovalRequest | L2 待执行动作及审批快照。 |
-| `ENTITY-AGT-002` | AgentControl | Agent、业主自动动作、对话或催缴的暂停/接管控制。scope_id 取值约定：AGENT 级使用预置 UUID 常量（AgentScopeConstants 映射 CUSTOMER_SERVICE/WORK_ORDER/COLLECTION），OWNER=owner_account_id、CONVERSATION=conversation_id、COLLECTION=collection_task_id。 |
-| `ENTITY-OPS-001` | WorkItem | 分配给人工的对话、工单、验收、催缴、审批或失败待办。 |
-| `ENTITY-OPS-002` | AuditEvent | 只追加的安全、业务、Agent、工具与审批审计事件。 |
+| `ENTITY-AGT-002` | AgentControl | Agent、业主自动动作、对话或催缴的暂停/接管控制。**单 scope 单当前行**：`UNIQUE(tenant_id, community_id, scope_type, scope_id)` 全量唯一约束（非部分索引），每 scope 同时只有一行，状态 ACTIVE↔PAUSED。scope_id 取值约定：AGENT 级使用预置 UUID 常量（AgentScopeConstants 映射 CUSTOMER_SERVICE/WORK_ORDER/COLLECTION），OWNER=owner_account_id、CONVERSATION=conversation_id、COLLECTION=collection_task_id。pause 为幂等 upsert（Idempotency-Key），resume 使用 If-Match 版本头。历史操作由 AuditEvent 保存，AgentControl 表不保留历史行。 |
+| `ENTITY-OPS-001` | WorkItem | 分配给人工的对话、工单、验收、催缴、审批或失败待办。M8 新增 FAILED_TASK 类型，关联 FailedTask 接管记录。 |
+| `ENTITY-OPS-002` | AuditEvent | 只追加的安全、业务、Agent、工具与审批审计事件。M8 增强：businessDomain 枚举（IDENTITY/PROPERTY/CUSTOMER_SERVICE/WORK_ORDER/BILLING/COLLECTION/APPROVAL/AGENT/OPERATIONS/SECURITY）用于角色域裁剪；subjectActorId 记录被操作者；correlationId 关联同一业务链；context JSONB 只存脱敏摘要。普通业务角色无 UPDATE/DELETE 入口。 |
 
 ## 4. 核心关系与基数
 
@@ -172,6 +172,19 @@ related_documents:
 - 发起人只可将本人发起且仍为 `PENDING` 的请求撤回为 `WITHDRAWN`。
 - `RETURNED` 请求不可原地修改；发起人必须创建新 ApprovalRequest，并通过 `previous_request_id` 关联原请求。
 
+### `STATE-FT-001` 失败任务（M8）
+
+`FAILED → TAKEN_OVER | RETRY_SUBMITTED → RECOVERED`。`FAILED` 也可直接 `→ RETRY_SUBMITTED`。
+
+- `FAILED`：Agent/Worker 最终失败，等待人工处理。原失败记录不可删除。
+- `TAKEN_OVER`：人工接管，原子创建 FAILED_TASK WorkItem（takeoverWorkItemId），人工在业务页面处理。
+- `RETRY_SUBMITTED`：重试已提交，创建新任务（retryTaskId），等待结果。同一失败任务只能存在一个有效重试（Idempotency-Key + If-Match）。
+- `RECOVERED`：重试成功，恢复正常。
+- `sourceType` 区分 AGENT_RUN / WORKFLOW_TASK；`sourceId` 记录来源对象。
+- takeover 使用 Idempotency-Key + If-Match；retry 使用 Idempotency-Key + If-Match。
+- 原任务上下文、失败码、correlationId、重试结果均可追溯。
+- 来源任务状态变化时 retry 返回 409 STATE_CONFLICT，不修改旧失败记录。
+
 ## 6. 权限与业务不变量
 
 1. `INV-001`：所有读取、写入、后台任务和 Agent 工具必须同时校验 Tenant、Community、账号状态、角色和数据范围。
@@ -244,3 +257,4 @@ related_documents:
 - 2026-08-06：项目负责人确认工单终止、正式账单取消和 L2 审批生命周期规则；关闭三项 Blocking，与 Product Design 完成交叉校准并通过独立 Review，转为 Active v1.0.0。
 - 2026-08-19：登记 `INV-015`（一个业主联系人最多一个业主账号，含停用；停用代替删除语义下不得重建，决策 8）；同步 `ENTITY-IDN-002` 描述、§4 核心关系与 §8 删除归档口径（v1.0.1，P003-M2-5 第 6 步）。
 - 2026-08-22：`ENTITY-AGT-002` 补充 scope_id 取值约定（AGENT 级预置 UUID 常量，OWNER/CONVERSATION/COLLECTION 分别取 owner_account_id/conversation_id/collection_task_id）；v1.0.2，P006-M4-3 步骤 0。
+- 2026-08-31：M8 文档传播——`ENTITY-AGT-002` 冻结为单 scope 单当前行（UNIQUE 全量约束，ACTIVE↔PAUSED，历史由 AuditEvent 保存）；新增 `STATE-FT-001` 失败任务状态机（FAILED→TAKEN_OVER/RETRY_SUBMITTED→RECOVERED）；`ENTITY-OPS-002` 增强 BusinessDomain/subjectActorId/correlationId/context；`ENTITY-OPS-001` 增加 FAILED_TASK 类型。v1.0.3，P009-M8-0。

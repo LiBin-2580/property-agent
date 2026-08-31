@@ -2908,6 +2908,8 @@ paths:
         业务用户不得修改或删除（FR-OPS-002）。
         BLK-P009-004 决策：ROLE-001 全域；ROLE-002 客服域；ROLE-003 账单/催缴/财务审批域；
         ROLE-004 分配给本人的工单域；多角色并集。
+        SECURITY 域特殊规则：ROLE-001 可查询 Tenant 全部安全审计；
+        其他内部角色只允许查询 actorId=本人的安全事件。
       x-roles: [ROLE-001, ROLE-002, ROLE-003, ROLE-004]
       parameters:
         - { $ref: '#/components/parameters/OffsetParam' }
@@ -5117,7 +5119,7 @@ components:
       description: 失败任务来源类型
     FailedTaskResponse:
       type: object
-      required: [id, sourceType, sourceId, taskType, status, attempts, retryable, createdAt]
+      required: [id, sourceType, sourceId, taskType, status, attempts, maxAttempts, retryable, version, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
         sourceType: { $ref: '#/components/schemas/FailedTaskSourceType' }
@@ -5143,7 +5145,7 @@ components:
       description: retry 202 响应：返回更新后的失败任务和新创建的重试任务
       properties:
         failedTask: { $ref: '#/components/schemas/FailedTaskResponse' }
-        task: { type: object, description: 重试创建的新任务摘要（类型取决于 sourceType） }
+        task: { $ref: '#/components/schemas/TaskResponse' }
     FailedTaskPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
@@ -5204,7 +5206,7 @@ components:
             amount: { $ref: '#/components/schemas/Money' }
     BusinessDomain:
       type: string
-      enum: [IDENTITY, CUSTOMER_SERVICE, WORKORDER, BILLING, COLLECTION, APPROVAL, AGENT, OPERATIONS, SECURITY]
+      enum: [IDENTITY, PROPERTY, CUSTOMER_SERVICE, WORK_ORDER, BILLING, COLLECTION, APPROVAL, AGENT, OPERATIONS, SECURITY]
       description: 审计事件业务域（用于角色域裁剪）
     AuditEventResponse:
       type: object
@@ -5216,8 +5218,8 @@ components:
         actorType:
           type: string
           enum: [STAFF, OWNER, AGENT, SYSTEM, WORKER]
-        actorId: { type: string, format: uuid }
-        actorName: { type: string }
+        actorId: { type: [string, "null"], format: uuid, description: 操作者 ID（SYSTEM/WORKER 可能为 null） }
+        actorName: { type: [string, "null"] }
         subjectActorId: { type: [string, "null"], format: uuid, description: 被操作人/Agent ID（如暂停某 Agent、接管某人的任务） }
         action: { type: string }
         riskLevel: { $ref: '#/components/schemas/RiskLevel' }
@@ -5633,9 +5635,13 @@ x-revisions:
     内容: M7 催缴契约激活：collection 相关端点与 Schema 补充（collection-tasks、payment-promises、service-disputes、催缴 Agent 工具端点）。
   - 版本: 1.0.9
     日期: 2026-08-31
-    内容: M8-0 编码就绪：AgentControl pause/resume 改为 scopeType+scopeId 幂等 upsert（BLK-P009-001/002）；
+    内容: M8-0 编码就绪 + Review follow-up：AgentControl pause/resume 改为 scopeType+scopeId 幂等 upsert（BLK-P009-001/002）；
       FailedTaskStatus 四态 FAILED/TAKEN_OVER/RETRY_SUBMITTED/RECOVERED（BLK-P009-003）；
-      FailedTaskResponse 增加 sourceType/sourceId/takeoverWorkItemId/retryTaskId/version/updatedAt；
+      FailedTaskResponse 增加 sourceType/sourceId/takeoverWorkItemId/retryTaskId/version/updatedAt，
+      retry 202 返回 FailedTaskRetryResponse（task 引用 TaskResponse）；
       角色域规则写入 x-role-domains（BLK-P009-004）；Dashboard 口径写入 description（BLK-P009-005）；
-      审计契约增强 BusinessDomain/subjectActorId/correlationId/安全 context；
-      takeover 补 Idempotency-Key + If-Match，retry 补 If-Match。
+      审计契约增强：BusinessDomain 10 域枚举、AuditEventResponse 增加 businessDomain/subjectActorId/correlationId/context，
+      actorId/actorName 改为 nullable（支持 SYSTEM/WORKER），SECURITY 域 ROLE-001 全量/其他角色仅本人；
+      listAuditEvents 增加 businessDomain/actorType/action/result/correlationId 查询参数；
+      takeover 补 Idempotency-Key + If-Match + 400/403/404，retry 补 If-Match + 400/403/404，
+      409 明确 VERSION_CONFLICT/STATE_CONFLICT/IDEMPOTENCY_CONFLICT。

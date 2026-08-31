@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.52.0
+version: 1.53.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -131,7 +131,7 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 - `docs/plans/active/P006-m4-agent-runtime-and-customer-service-agent.md`（Active v1.0.0，2026-08-21；M4 Agent 运行时底座与客服 Agent，负责人李彬，三决策已确认，P006-M4-1a/1b/2/3/4a/4b/5/6 已完成，M4 里程碑完成）
 - `docs/plans/active/P007-m5-workorder-and-approval.md`（Active v1.2.0，2026-08-29；M5 实现与自动验证完成，等待最终 Review 和真实浏览器人工验收，负责人曾旭辉）
 - `docs/plans/active/P008-m7-collection-and-disputes.md`（Review v1.0.0；M7 页面、Evidence、文档和人工验收待收口）
-- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Review v0.2.0；M8-0 编码就绪完成，BLK-P009-001～005 已关闭，API v1.0.9，M7 Ready 后可激活核心编码）
+- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Review v0.2.0；M8-0 Review 修复完成，BLK-P009-001～005 方案完成待项目负责人确认，API v1.0.9，M7 Ready 后可激活核心编码）
 
 ## 当前验证状态
 

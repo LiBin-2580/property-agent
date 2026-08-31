@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.0.6
+version: 1.0.7
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-08-26
+last_updated: 2026-08-31
 last_reviewed: 2026-08-07
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
@@ -140,22 +140,22 @@ related_documents:
 | FR-AGT-003 | BR-018、INV-007 | PAGE-AGT-001、FLOW-007 | ENTITY-AGT-001、STATE-APR-001 | agentRequestApproval、getApprovalRequest、listApprovalRequests | AGENT-002、AGENT-003（L2 工具） | AC-021、AC-023 | TEST-COL-005、TEST-SM-009 | Ready |
 | FR-AGT-004 | BR-019、INV-007 | PAGE-AGT-002、FLOW-007 | ENTITY-OPS-001 | agentCreateWorkItem | 全部（L3 工具） | AC-022、AC-032 | TEST-COL-006、TEST-WO-005 | Ready |
 | FR-AGT-005 | BR-017、BR-018、INV-004 | PAGE-AGT-001、FLOW-007 | ENTITY-AGT-001、STATE-APR-001 | approveApprovalRequest、rejectApprovalRequest、returnApprovalRequest、withdrawApprovalRequest | 审批为人工操作（Agent 不得冒充） | AC-020、AC-021 | TEST-COL-004、TEST-COL-005、TEST-SM-009 | Ready |
-| FR-AGT-006 | BR-001 | PAGE-AGT-002、FLOW-007 | ENTITY-AGT-002 | pauseAgentControl、resumeAgentControl、listAgentControls | 不适用（人工治理操作） | AC-008（对话暂停）、AC-019（催缴暂停） | TEST-AGT-001、AgentControlIntegrationTest | Ready |
+| FR-AGT-006 | BR-001 | PAGE-AGT-002、FLOW-007 | ENTITY-AGT-002 | pauseAgentControl（scopeType+scopeId 幂等 upsert + Idempotency-Key）、resumeAgentControl（scopeType+scopeId + If-Match）、listAgentControls | 不适用（人工治理操作） | AC-008（对话暂停）、AC-019（催缴暂停） | TEST-AGT-001（并发 upsert/幂等/If-Match）、AgentControlIntegrationTest | Ready |
 | FR-AGT-007 | BR-009、INV-006 | PAGE-CS-002、PAGE-AGT-002 | ENTITY-AGT-002、STATE-CS-001 | takeoverConversation、releaseConversation、pauseAgentControl | AGENT-001~003（接管期间写工具拒绝） | AC-008 | TEST-CS-001、TEST-SM-003、AgentControlIntegrationTest | Ready |
 | FR-AGT-008 | BR-020、INV-011 | FLOW-008 | ENTITY-CS-003、ENTITY-WO-001、ENTITY-COL-003 | submitAgentRun、getAgentRun、listAgentRuns、resumeAgentRun | Orchestrator（AGENT-001~003 共享上下文） | AC-024 | TEST-E2E-001 | Ready |
-| FR-AGT-009 | BR-020、NFR-REL-002 | PAGE-AGT-002、FLOW-007 | ENTITY-OPS-001、STATE-CS-001 | listFailedTasks、takeoverFailedTask、retryFailedTask、getAgentRun | 全部（降级路径） | AC-023 | TEST-AGT-001、TEST-REL-002 | Ready |
+| FR-AGT-009 | BR-020、NFR-REL-002 | PAGE-AGT-002、FLOW-007 | ENTITY-OPS-001、STATE-FT-001 | listFailedTasks、takeoverFailedTask（Idempotency-Key + If-Match）、retryFailedTask（Idempotency-Key + If-Match → FailedTaskRetryResponse） | 全部（降级路径） | AC-023 | TEST-AGT-001（四态转换/并发幂等）、TEST-REL-002（失败→接管/重试/冲突） | Ready |
 | FR-AGT-010 | BR-020、NFR-REL-001 | PAGE-AGT-002 | ENTITY-AGT-001、ENTITY-COL-001 | 全部写工具（幂等键） | 全部（幂等语义） | AC-023 | TEST-REL-001 | Ready |
 
 ### 3.7 审计、通知与运营看板（FR-OPS-001~006）
 
 | FR | BR | PAGE/FLOW | ENTITY/STATE | API | AGENT | AC | TEST | 状态 |
 |---|---|---|---|---|---|---|---|---|
-| FR-OPS-001 | BR-001、INV-009 | PAGE-AUDIT-001 | ENTITY-OPS-002 | getAuditEvent、listAuditEvents | 全部（每次模型与工具调用写审计） | AC-003（安全事件）、AC-024 | TEST-SEC-001~003、TEST-REL-003、TEST-E2E-001 | Ready |
-| FR-OPS-002 | BR-001、INV-009 | PAGE-AUDIT-001 | ENTITY-OPS-002 | listAuditEvents、getAuditEvent | 全部 | AC-003 | TEST-SEC-001~003、TEST-REL-003 | Ready |
-| FR-OPS-003 | BR-001 | PAGE-AUDIT-001 | ENTITY-OPS-002 | listAuditEvents | 不适用 | AC-024 | TEST-E2E-001 | Ready |
+| FR-OPS-001 | BR-001、INV-009 | PAGE-AUDIT-001 | ENTITY-OPS-002 | getAuditEvent、listAuditEvents（businessDomain/actorType/action/result/correlationId 过滤） | 全部（每次模型与工具调用写审计） | AC-003（安全事件）、AC-024 | TEST-SEC-001~003（跨 Tenant）、TEST-REL-003（correlationId 关联）、TEST-E2E-001 | Ready |
+| FR-OPS-002 | BR-001、INV-009 | PAGE-AUDIT-001 | ENTITY-OPS-002 | listAuditEvents、getAuditEvent（只追加，无 UPDATE/DELETE） | 全部 | AC-003 | TEST-SEC-001~003（不可修改/删除负向）、TEST-REL-003 | Ready |
+| FR-OPS-003 | BR-001 | PAGE-AUDIT-001 | ENTITY-OPS-002 | listAuditEvents（角色域裁剪：ROLE-001 全域、ROLE-002 客服域、ROLE-003 财务域、ROLE-004 维修域、多角色并集；SECURITY 域 ROLE-001 全量/其他仅本人） | 不适用 | AC-024 | TEST-SEC-006~008（角色域）、TEST-E2E-001 | Ready |
 | FR-OPS-004 | BR-001 | PAGE-HOME-001 | ENTITY-OPS-001 | listMyWorkItems、getTask | 不适用 | 人工验收覆盖（无独立 AC） | TEST-UAT-001 | Ready |
 | FR-OPS-005 | BR-001、BR-002 | PAGE-OWN-003、PAGE-OWN-001 | ENTITY-CS-002、ENTITY-COL-001 | listOwnerConversations、listReminders、listOwnerWorkOrders、ownerMe | AGENT-001（回答）；reply-message | AC-005、AC-030 | TEST-SEC-005、TEST-COL-007 | Ready |
-| FR-OPS-006 | BR-001 | PAGE-HOME-001 | ENTITY-OPS-001、ENTITY-AGT-002 | getDashboardSummary | 不适用 | 人工验收覆盖（无独立 AC） | TEST-UAT-001 | Ready |
+| FR-OPS-006 | BR-001 | PAGE-HOME-001 | ENTITY-OPS-001、ENTITY-AGT-002 | getDashboardSummary（pendingWorkItems 按本人/其他按角色域汇总；Decimal 字符串；查询失败不伪造 0） | 不适用 | 人工验收覆盖（无独立 AC） | TEST-UAT-001、Dashboard 失败降级测试 | Ready |
 
 ## 4. 用户场景追踪矩阵
 

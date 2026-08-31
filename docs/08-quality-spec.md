@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.2.0
+version: 1.3.0
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-08-26
+last_updated: 2026-08-31
 last_reviewed: 2026-08-07
 source_of_truth_for:
   - Definition of Done 与质量门禁
@@ -138,7 +138,7 @@ related_documents:
 
 ## 9. 状态机测试
 
-对 Domain Model §5 全部九个状态机执行；九个状态机分别对应 `TEST-SM-001`（导入批次）、`TEST-SM-002`（知识条目）、`TEST-SM-003`（对话控制）、`TEST-SM-004`（工单）、`TEST-SM-005`（账单）、`TEST-SM-006`（催缴任务）、`TEST-SM-007`（缴费承诺）、`TEST-SM-008`（服务争议）、`TEST-SM-009`（L2 审批）：
+对 Domain Model §5 全部状态机执行；对应 `TEST-SM-001`（导入批次）、`TEST-SM-002`（知识条目）、`TEST-SM-003`（对话控制）、`TEST-SM-004`（工单）、`TEST-SM-005`（账单）、`TEST-SM-006`（催缴任务）、`TEST-SM-007`（缴费承诺）、`TEST-SM-008`（服务争议）、`TEST-SM-009`（L2 审批）、`STATE-FT-001`（失败任务，M8）：
 
 | 状态机 | 必须覆盖的关键转换与负向用例 |
 |---|---|
@@ -151,8 +151,25 @@ related_documents:
 | `STATE-PROM-001` 缴费承诺 | RECORDED→DUE→FULFILLED|BROKEN|CANCELLED；承诺不改变账单余额（BR-015） |
 | `STATE-DSP-001` 服务争议 | OPEN 暂停争议房屋；SERVICE_RESOLVED 仍暂停；RECOVERY_PENDING；ROLE-003 批准后 CLOSED 并解除暂停；拒绝回 SERVICE_RESOLVED；按房屋隔离（BR-025） |
 | `STATE-APR-001` L2 审批 | 24 小时过期；对象变化立即 INVALIDATED；撤回、拒绝、退回；退回后必须创建关联新请求（INV-014）；财务领域仅 ROLE-003 可 APPROVED（INV-004） |
+| `STATE-FT-001` 失败任务（M8） | FAILED→TAKEN_OVER（原子创建 FAILED_TASK WorkItem）；FAILED→RETRY_SUBMITTED（Idempotency-Key + If-Match）；TAKEN_OVER→RETRY_SUBMITTED；RETRY_SUBMITTED→RECOVERED（重试成功）；原失败记录不可删除；来源状态变化时 retry 409 STATE_CONFLICT；并发 takeover/retry 幂等 |
 
 非法转换测试：每个状态机必须包含未授权角色、错误前置状态、版本过期三类负向用例，确认状态不被改变且无副作用。
+
+### M8 测试补充要求（P009）
+
+| 编号 | 覆盖内容 |
+|---|---|
+| TEST-AGT-001 | AgentControl 并发 upsert（同 scope 重复 pause 幂等）；pause 幂等冲突；resume/takeover/retry If-Match 版本不一致 409；takeover/retry 不产生重复副作用（Idempotency-Key）；FailedTask 四态转换完整 |
+| TEST-SEC-006 | 人工入口越权：ROLE-002 不可操作 COLLECTION scope；ROLE-003 不可操作 CONVERSATION scope；ROLE-004 不可操作任何 AgentControl |
+| TEST-SEC-007 | 后台任务入口越权：Worker 不可直接操作 AgentControl |
+| TEST-SEC-008 | Agent Tool 入口越权：Agent 不可调用 pause/resume |
+| TEST-SM-009 | L2 审批状态机回归（含 M8 失败任务关联） |
+| TEST-REL-001 | 幂等重放：同 Idempotency-Key 同载荷返回首次结果 |
+| TEST-REL-002 | 失败降级与接管：失败→接管、失败→重试、重复请求、不可重试、业务状态变化、来源任务不存在 |
+| TEST-REL-003 | 审计关联：correlationId 贯穿同一业务链 |
+| TEST-E2E-001 | US-010 黄金场景全 10 步（mock 网关）：关联 ID、暂停/恢复、审批、维修、承诺和审计 |
+| Dashboard | 查询失败降级为明确不可用，不伪造 0；金额 Decimal 字符串；pendingWorkItems 按本人可处理；其他按角色域汇总 |
+| Audit | 角色域裁剪：ROLE-001 全域、ROLE-002 客服域、ROLE-003 财务域、ROLE-004 维修域、多角色并集；SECURITY 域 ROLE-001 全量/其他仅本人；不可修改/删除 |
 
 ## 10. 权限与租户隔离测试
 
@@ -345,7 +362,7 @@ related_documents:
 ### 22.2 假设（不改变业务含义）
 
 1. `TEST-E2E-001` 黄金场景端到端依赖 Agent Runtime 与 MiMo 联调，比赛前至少以 mock 网关跑通一次、以真实网关完成一次。
-2. 状态机测试按 Domain Model §5 九个状态机一对一建立 `TEST-SM-001~009`，实现时按模块拆分测试类，编号不变。
+2. 状态机测试按 Domain Model §5 状态机一对一建立 `TEST-SM-001~009` + `STATE-FT-001`（M8），实现时按模块拆分测试类，编号不变。
 3. Agent eval 用例组 `TEST-AGENT-001~005` 与 Agent Spec §12.1 表内六类业务用例及工具选择用例对应，实现时可按 Subgraph 拆分 JSONL 文件，编号前缀不变。
 
 ## 23. Review 与转为 Active 的条件
