@@ -1,5 +1,6 @@
 package com.propertyagent.server.operations;
 
+import com.propertyagent.server.operations.api.AuditEventService;
 import com.propertyagent.server.operations.application.WorkItemServiceImpl;
 import com.propertyagent.server.operations.repository.WorkItemRepository;
 import org.junit.jupiter.api.Test;
@@ -13,7 +14,8 @@ import static org.mockito.Mockito.*;
 
 class WorkItemServiceTest {
     private final WorkItemRepository repository = mock(WorkItemRepository.class);
-    private final WorkItemServiceImpl service = new WorkItemServiceImpl(repository);
+    private final AuditEventService auditEventService = mock(AuditEventService.class);
+    private final WorkItemServiceImpl service = new WorkItemServiceImpl(repository, auditEventService);
     private final UUID tenant = UUID.randomUUID(), community = UUID.randomUUID(), object = UUID.randomUUID();
 
     @Test

@@ -146,7 +146,7 @@ class SecurityIsolationIntegrationTest {
     void seedFixture() {
         // DDL 清表（CASCADE 级联清子表；不触发 message 不可变 DML 触发器）；
         // 不动 tenant/community 种子行（V3）。
-        seedJdbc.execute("TRUNCATE TABLE conversation_control_event, intent, message, conversation,"
+        seedJdbc.execute("TRUNCATE TABLE audit_event, conversation_control_event, intent, message, conversation,"
                 + " knowledge_article_event, knowledge_article, bill,"
                 + " idempotency_record, property_owner_binding, owner_contact_unit, property_unit,"
                 + " building, owner_account, owner_contact, role_assignment, internal_account,"

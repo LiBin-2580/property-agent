@@ -1,5 +1,7 @@
 package com.propertyagent.server.operations.application;
 
+import com.propertyagent.server.operations.api.AuditEventService;
+import com.propertyagent.server.operations.api.OperationsEvent;
 import com.propertyagent.server.operations.api.WorkItemService;
 import com.propertyagent.server.operations.domain.WorkItem;
 import com.propertyagent.server.operations.repository.WorkItemRepository;
@@ -34,9 +36,11 @@ public class WorkItemServiceImpl implements WorkItemService {
     private static final int MAX_SUMMARY_LENGTH = 2000;
 
     private final WorkItemRepository workItemRepository;
+    private final AuditEventService auditEventService;
 
-    public WorkItemServiceImpl(WorkItemRepository workItemRepository) {
+    public WorkItemServiceImpl(WorkItemRepository workItemRepository, AuditEventService auditEventService) {
         this.workItemRepository = workItemRepository;
+        this.auditEventService = auditEventService;
     }
 
     @Override
@@ -85,6 +89,22 @@ public class WorkItemServiceImpl implements WorkItemService {
 
         workItemRepository.insert(workItem);
 
+        auditEventService.append(new OperationsEvent(
+                UUID.randomUUID(),
+                tenantId, communityId,
+                Instant.now(),
+                AuditEventService.DOMAIN_OPERATIONS,
+                AuditEventService.ACTOR_SYSTEM,
+                null, "系统",
+                assignedToId,
+                "WORK_ITEM_CREATED", null,
+                "work_item", workItem.getId(),
+                null, WorkItem.STATUS_PENDING,
+                AuditEventService.RESULT_SUCCESS,
+                null,
+                businessKey != null && businessKey.length() > 64 ? businessKey.substring(0, 64) : businessKey,
+                null));
+
         log.info("work_item_created id={} type={} tenantId={}", workItem.getId(), type, tenantId);
         return workItem.getId();
     }
@@ -99,7 +119,24 @@ public class WorkItemServiceImpl implements WorkItemService {
         if (summary.length() > MAX_SUMMARY_LENGTH) throw new BusinessException("SUMMARY_TOO_LONG", HttpStatus.BAD_REQUEST, "工单摘要长度不能超过 " + MAX_SUMMARY_LENGTH + " 字符");
         Instant now = Instant.now();
         WorkItem item = new WorkItem(); item.setId(UUID.randomUUID()); item.setTenantId(tenantId); item.setCommunityId(communityId); item.setType(type); item.setStatus(WorkItem.STATUS_PENDING); item.setObjectId(objectId); item.setSummary(summary); item.setAssignedToId(assignedToId); item.setBusinessKey(businessKey); item.setCreatedAt(now); item.setUpdatedAt(now);
-        if (workItemRepository.insertIfAbsent(item) == 1) return item.getId();
+        if (workItemRepository.insertIfAbsent(item) == 1) {
+            auditEventService.append(new OperationsEvent(
+                    UUID.randomUUID(),
+                    tenantId, communityId,
+                    Instant.now(),
+                    AuditEventService.DOMAIN_OPERATIONS,
+                    AuditEventService.ACTOR_SYSTEM,
+                    null, "系统",
+                    assignedToId,
+                    "WORK_ITEM_CREATED", null,
+                    "work_item", item.getId(),
+                    null, WorkItem.STATUS_PENDING,
+                    AuditEventService.RESULT_SUCCESS,
+                    null,
+                    businessKey != null && businessKey.length() > 64 ? businessKey.substring(0, 64) : businessKey,
+                    null));
+            return item.getId();
+        }
         return workItemRepository.findByBusinessKey(tenantId, businessKey).orElseThrow(() -> new IllegalStateException("幂等 WorkItem 插入后无法读取"));
     }
 }

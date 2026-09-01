@@ -1,6 +1,8 @@
 package com.propertyagent.server.operations.application;
 
+import com.propertyagent.server.operations.api.AuditEventService;
 import com.propertyagent.server.operations.api.FailedTaskService;
+import com.propertyagent.server.operations.api.OperationsEvent;
 import com.propertyagent.server.operations.domain.FailedTask;
 import com.propertyagent.server.operations.repository.FailedTaskRepository;
 import org.slf4j.Logger;
@@ -23,9 +25,12 @@ public class FailedTaskServiceImpl implements FailedTaskService {
     private static final Logger log = LoggerFactory.getLogger(FailedTaskServiceImpl.class);
 
     private final FailedTaskRepository failedTaskRepository;
+    private final AuditEventService auditEventService;
 
-    public FailedTaskServiceImpl(FailedTaskRepository failedTaskRepository) {
+    public FailedTaskServiceImpl(FailedTaskRepository failedTaskRepository,
+                                  AuditEventService auditEventService) {
         this.failedTaskRepository = failedTaskRepository;
+        this.auditEventService = auditEventService;
     }
 
     @Override
@@ -58,6 +63,23 @@ public class FailedTaskServiceImpl implements FailedTaskService {
         failedTask.setUpdatedAt(Instant.now());
 
         failedTaskRepository.insert(failedTask);
+
+        // 审计事件：FAILED_TASK_REGISTERED
+        String domain = "WORKFLOW".equals(taskType) ? AuditEventService.DOMAIN_AGENT
+                : AuditEventService.DOMAIN_OPERATIONS;
+        auditEventService.append(new OperationsEvent(
+                UUID.randomUUID(),
+                tenantId, communityId,
+                Instant.now(),
+                domain,
+                AuditEventService.ACTOR_SYSTEM,
+                null, "系统任务调度",
+                null,
+                "FAILED_TASK_REGISTERED", null,
+                "failed_task", failedTask.getId(),
+                null, FailedTask.STATUS_FAILED,
+                AuditEventService.RESULT_SUCCESS,
+                lastErrorCode, correlationId, null));
 
         log.info("failed_task_registered id={} taskId={} taskType={} tenantId={}",
                 failedTask.getId(), taskId, taskType, tenantId);

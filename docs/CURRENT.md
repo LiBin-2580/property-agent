@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.55.1
+version: 1.56.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -37,11 +37,11 @@ related_documents:
 
 ## 当前版本
 
-物业 Agent V1 实现阶段。M1—M6 已完成并归档，M7 实现基本完成等待 PR Review。比赛交付日期为 2026 年 9 月 5 日，比赛后继续用于商务推广。
+物业 Agent V1 实现阶段。M1—M7 已完成并归档。比赛交付日期为 2026 年 9 月 5 日，比赛后继续用于商务推广。
 
 ## 当前里程碑
 
-M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 main。M8 Agent 治理、审计与运营看板（P009）已 Active；M8-1 V23 AuditEvent/Operations 基础已实现并进入 Review follow-up。M8 分支已同步最新 main（含 PR #33），冲突已解决。
+M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 main。M8 Agent 治理、审计与运营看板（P009）已 Active；M8-1 V23 AuditEvent/Operations 基础已实现并通过 Review follow-up（CHECK 约束、最小权限、OperationsEvent 类型安全、BEFORE_COMMIT/REQUIRES_NEW 事务策略、幂等重放、首批业务事件接线、23 项审计集成测试）。M8 分支已同步最新 main（含 PR #33），冲突已解决。
 
 ## 当前负责人
 
@@ -106,14 +106,14 @@ M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 
 
 ## 进行中
 
-- P009-M8（Agent 治理、审计与运营看板）：**M8-1 V23 AuditEvent/Operations 基础已实现并进入 Review follow-up**。M8 分支已同步最新 main（含 PR #33），冲突已解决，待全量验证后继续 M8-1 Review follow-up。
+- P009-M8（Agent 治理、审计与运营看板）：**M8-1 Review follow-up 完成**。V23 增强（CHECK 约束、最小权限、context 安全）、OperationsEvent 类型安全、AuditEventService 重构（append/appendIsolated）、OperationsEventListener（BEFORE_COMMIT）、幂等重放、首批业务接线（LOGIN_SUCCEEDED/FAILED、TOOL_CALL、APPROVAL_DECISION、FAILED_TASK_REGISTERED、WORK_ITEM_CREATED）、23 项审计集成测试全绿。Java 361/361、Python 88/88、前端 73/73 全绿。M8-2 待启动。
 
 ## 下一步
 
-1. **M7 PR #33 已合入 main**：M7 里程碑完成，PR #33 已 Merge。
-2. **M8-1 Review follow-up**：补齐 AuditEvent 数据库 CHECK/最小权限、OperationsEvent 事务与幂等、登录失败独立事务审计及首批业务事件接线；未完成前不开始 M8-2。
+1. **M8-1 Review follow-up 已完成**：V23 CHECK/最小权限、OperationsEvent 类型安全、BEFORE_COMMIT/REQUIRES_NEW 事务策略、幂等重放、首批业务接线、23 项审计集成测试。
+2. **M8-2 AgentControl 全范围管理**：实现列表、暂停、恢复；按 scopeType 校验目标存在性。
 3. **M5 客服 Agent `create-work-order` 接线**：OpenAPI/Agent Spec 已定义但仍需确认 Java/ToolWhitelist/Python tool client 的最终落地状态。
-4. **M8 合并门禁**：本次已执行 `git merge origin/main`，冲突已解决；最终 PR 前仍需全量验证。
+4. **M8 合并门禁**：已执行 `git merge origin/main`，冲突已解决；最终 PR 前仍需全量验证。
 
 ## 当前阻塞
 
@@ -142,11 +142,11 @@ M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 
   - 前端：Vue 3.5.41 + Vite 7.3.6 + Element Plus 2.14.4，`vue-tsc`/ESLint/build 全绿；`packages/api-client` 生成 Client 入 Git，`check:client` 通过。
   - Agent Runtime：Python 3.13.12 + FastAPI + LangGraph 1.2.10，`ruff`/`mypy`/`pytest`（88 个）全绿；`serviceAuth` 契约两端落地；Model Gateway 完成真实 HTTP mock 网关连通验证。
 - 测试基线：
-  - Java：347/347 全绿（含 M7 collection 与 M8-1 AuditIntegrationTest）。
+  - Java：361/361 全绿（含 M7 collection 与 M8-1 AuditIntegrationTest 23 项）。
   - 前端：73/73 全绿。
   - Python：88/88 全绿（含 13 个 collection eval）。
   - Migration：V1~V23 全部通过。
-- 合并后验证（2026-09-01 origin/main sync）：Java 347/347、Python 88/88（ruff/pytest，mypy 测试文件预存类型标注问题非本次引入）、前端 73/73、OpenAPI valid、Client drift clean、typecheck/lint/build、`git diff --check` 全部 exit 0。冲突仅 `docs/CURRENT.md`，已解决并更新 M7 状态为已完成（PR #33 merged）。
+- 合并后验证（2026-09-01 M8-1 Review follow-up）：Java 361/361、Python 88/88（ruff/mypy src/pytest）、前端 73/73、OpenAPI valid、Client drift clean、typecheck/lint/build、`git diff --check` 全部 exit 0。
 - CI 流水线（`.github/workflows/ci.yml`）按 Quality Spec §18 编排，PR/主干阻塞失败阻止合并。
 - M1 验收（2026-08-12）：P002-M1-6 人工验收清单 A—D 全部通过。P001 归档。
 - M2 验收（2026-08-19，P003-M2-6）：US-001/US-002 完整链路通过，AC-001~005/AC-028 验收完成。P003 归档。

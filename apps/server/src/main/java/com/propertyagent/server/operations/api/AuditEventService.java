@@ -8,6 +8,8 @@ import java.util.UUID;
  *
  * <p>只追加，无 update/delete。写入失败不得产生"业务成功但关键审计缺失"的不可识别状态。
  * 安全与财务关键操作应使用同事务 BEFORE_COMMIT；展示投影可 AFTER_COMMIT 重试。</p>
+ *
+ * <p>M8-1 Review follow-up：使用类型安全 {@link OperationsEvent} 替代 18 位置参数。</p>
  */
 public interface AuditEventService {
 
@@ -36,32 +38,24 @@ public interface AuditEventService {
     String RESULT_REJECTED = "REJECTED";
 
     /**
-     * 追加审计事件。
+     * 追加审计事件（加入当前业务事务）。
      *
-     * @param tenantId       租户 ID
-     * @param communityId    小区 ID
-     * @param businessDomain 业务域（IDENTITY/PROPERTY/CUSTOMER_SERVICE/WORK_ORDER/BILLING/COLLECTION/APPROVAL/AGENT/OPERATIONS/SECURITY）
-     * @param occurredAt     发生时间
-     * @param actorType      操作者类型（STAFF/OWNER/AGENT/SYSTEM/WORKER）
-     * @param actorId        操作者 ID（SYSTEM/WORKER 可为 null）
-     * @param actorName      操作者名称
-     * @param subjectActorId 被操作者 ID（可为 null）
-     * @param action         动作标识
-     * @param riskLevel      风险等级（L1/L2/L3，可为 null）
-     * @param objectType     目标对象类型
-     * @param objectId       目标对象 ID
-     * @param fromState      来源状态（可为 null）
-     * @param toState        目标状态（可为 null）
-     * @param result         结果（SUCCESS/FAILURE/REJECTED）
-     * @param reason         原因（可为 null）
-     * @param correlationId  关联 ID（可为 null）
-     * @param context        脱敏上下文 JSON（可为 null，禁止消息全文/附件/凭据/Prompt）
+     * <p>用于成功业务状态和关键同事务审计。
+     * 事件通过 {@link OperationsEvent} 类型安全传入。</p>
+     *
+     * @param event 审计事件
      * @return 审计事件 ID
      */
-    UUID append(UUID tenantId, UUID communityId, String businessDomain,
-                Instant occurredAt, String actorType, UUID actorId, String actorName,
-                UUID subjectActorId, String action, String riskLevel,
-                String objectType, UUID objectId,
-                String fromState, String toState, String result,
-                String reason, String correlationId, String context);
+    UUID append(OperationsEvent event);
+
+    /**
+     * 以独立事务追加审计事件（REQUIRES_NEW）。
+     *
+     * <p>用于 LOGIN_FAILED 等外层即将抛异常回滚的拒绝路径。
+     * 必须真正通过 Spring Proxy 执行 REQUIRES_NEW，禁止同类 self invocation。</p>
+     *
+     * @param event 审计事件
+     * @return 审计事件 ID
+     */
+    UUID appendIsolated(OperationsEvent event);
 }

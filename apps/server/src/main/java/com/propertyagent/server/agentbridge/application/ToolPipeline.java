@@ -1,5 +1,7 @@
 package com.propertyagent.server.agentbridge.application;
 
+import com.propertyagent.server.operations.api.AuditEventService;
+import com.propertyagent.server.operations.api.OperationsEvent;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
 import jakarta.validation.ConstraintViolation;
@@ -8,6 +10,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -26,19 +29,22 @@ public class ToolPipeline {
     private final IdempotentCommand idempotentCommand;
     private final ToolAuditLogger toolAuditLogger;
     private final JdbcTemplate jdbcTemplate;
+    private final AuditEventService auditEventService;
 
     public ToolPipeline(ToolWhitelist toolWhitelist,
                         Validator validator,
                         ControlGate controlGate,
                         IdempotentCommand idempotentCommand,
                         ToolAuditLogger toolAuditLogger,
-                        JdbcTemplate jdbcTemplate) {
+                        JdbcTemplate jdbcTemplate,
+                        AuditEventService auditEventService) {
         this.toolWhitelist = toolWhitelist;
         this.validator = validator;
         this.controlGate = controlGate;
         this.idempotentCommand = idempotentCommand;
         this.toolAuditLogger = toolAuditLogger;
         this.jdbcTemplate = jdbcTemplate;
+        this.auditEventService = auditEventService;
     }
 
     /**
@@ -80,6 +86,7 @@ public class ToolPipeline {
                     Map.of("riskLevel", spec.riskLevel(),
                             "reason", "AGENT_TYPE_NOT_ALLOWED",
                             "agentType", ctx.agentType() != null ? ctx.agentType() : "null"));
+            emitToolAudit(ctx, toolName, spec.riskLevel(), "REJECTED", "AGENT_TYPE_NOT_ALLOWED");
             throw new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN,
                     "工具 " + toolName + " 不允许 Agent 类型 " + ctx.agentType() + " 调用");
         }
@@ -93,6 +100,7 @@ public class ToolPipeline {
                     .orElse("参数校验失败");
             toolAuditLogger.log(ctx, toolName, "REJECTED",
                     Map.of("riskLevel", spec.riskLevel(), "reason", "INVALID_TOOL_ARGUMENT"));
+            emitToolAudit(ctx, toolName, spec.riskLevel(), "REJECTED", "INVALID_TOOL_ARGUMENT");
             throw new BusinessException("INVALID_TOOL_ARGUMENT", HttpStatus.BAD_REQUEST, message);
         }
 
@@ -129,6 +137,7 @@ public class ToolPipeline {
                 return idempotentCommand.execute(ctx.tenantId(), idempotencyKey, requestHash, () -> {
                     Object r = executor.get();
                     toolAuditLogger.log(ctx, toolName, "EXECUTED", Map.of("riskLevel", spec.riskLevel()));
+                    emitToolAudit(ctx, toolName, spec.riskLevel(), "SUCCESS", null);
                     return r;
                 });
             }
@@ -136,6 +145,7 @@ public class ToolPipeline {
             // 7. 执行（只读工具）
             Object result = executor.get();
             toolAuditLogger.log(ctx, toolName, "EXECUTED", Map.of("riskLevel", spec.riskLevel()));
+            emitToolAudit(ctx, toolName, spec.riskLevel(), "SUCCESS", null);
             return result;
         } finally {
             // 恢复原 Authentication
@@ -150,6 +160,29 @@ public class ToolPipeline {
             } else {
                 com.propertyagent.server.shared.TenantContext.clear();
             }
+        }
+    }
+
+    /** 发射 Agent 工具调用审计事件。 */
+    private void emitToolAudit(ToolContext ctx, String toolName, String riskLevel,
+                                String result, String reason) {
+        try {
+            auditEventService.append(new OperationsEvent(
+                    UUID.nameUUIDFromBytes((ctx.agentRunId() + ":" + toolName).getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                    ctx.tenantId(), ctx.communityId(),
+                    Instant.now(),
+                    AuditEventService.DOMAIN_AGENT,
+                    AuditEventService.ACTOR_AGENT,
+                    ctx.agentRunId(), ctx.agentType(),
+                    null,
+                    "TOOL_CALL", riskLevel,
+                    "agent_tool", UUID.nameUUIDFromBytes(toolName.getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                    null, null,
+                    result, reason, ctx.agentRunId().toString(), null));
+        } catch (Exception ex) {
+            // 审计失败不阻塞工具执行
+            org.slf4j.LoggerFactory.getLogger(ToolPipeline.class)
+                    .warn("工具调用审计写入失败 toolName={}: {}", toolName, ex.getMessage());
         }
     }
 }

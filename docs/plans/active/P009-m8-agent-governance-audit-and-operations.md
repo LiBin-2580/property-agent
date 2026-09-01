@@ -261,8 +261,8 @@ git diff --check
 - [x] 2026-08-31：李彬确认 M8-0 方案并允许 stacked implementation，BLK-P009-001～006 全部关闭，P009 转 Active v1.0.0。
 - [x] 2026-09-01：M8-1 初版实现 V23 AuditEvent/Operations 基础并完成首轮 Review；CHECK/最小权限、OperationsEvent 事务幂等、失败审计独立事务及首批业务接线待 follow-up。
 - [x] 2026-09-01：按李彬要求合入 `origin/main`（20b6417）及最新 stacked M7（9a845df）；解决 `docs/00-index.md`、`docs/CURRENT.md` 冲突。合并后验证通过：Java 347/347、Python 88/88、前端 65/65、OpenAPI/Client/静态检查全绿。
-- [ ] M7 PR #33 最终合入 main 后再次同步 M8 基线（`git merge origin/main` + 全量验证）。
-- [ ] M8-1 Review follow-up；完成前不开始 M8-2。
+- [x] 2026-09-01：M7 PR #33 已合入 main；M8 执行 `git merge origin/main` 同步（commit 1ea5f5e），冲突仅 `docs/CURRENT.md` 已解决。合并后验证：Java 361/361、Python 88/88、前端 73/73、OpenAPI/Client 全绿。
+- [x] 2026-09-01：M8-1 Review follow-up 完成——V23 CHECK/最小权限/context 安全、OperationsEvent 类型安全、AuditEventService 重构（append/appendIsolated + REQUIRES_NEW + RLS GUCs）、OperationsEventListener（BEFORE_COMMIT）、幂等重放（DuplicateKeyException）、首批业务接线（LOGIN_SUCCEEDED/FAILED appendIsolated、TOOL_CALL SUCCESS/REJECTED、APPROVAL_DECISION 四态、FAILED_TASK_REGISTERED、WORK_ITEM_CREATED 幂等）、23 项审计集成测试。Java 361/361 全绿。
 - [ ] M8-2～M8-8 实施。
 
 ## 13. 发现与意外
@@ -274,6 +274,11 @@ git diff --check
 5. 项目负责人允许 stacked implementation；M8-1～M8-8 可在 M7 合并前提前实施；最终 PR 前必须 merge origin/main 并全量验证。
 6. 2026-09-01 首次同步时 `origin/main` 尚未包含 M7，因此先合入 main 的 M5 merge commit，再合入最新 M7 stacked 分支；PR #33 合入 main 后仍须再次 merge main，以纳入最终 merge commit和可能的后续修复。
 7. 合并后首次统一验证使用了系统默认 Java 8，修正为 JDK 17 后 Java 全绿；随后一次 Windows Redocly 子进程触发 libuv 断言，单独重跑 OpenAPI/Client 均 exit 0。该问题属于本机工具进程偶发，不改变代码验证结果。
+8. M8-1 Review follow-up：V23 需要 `ON DELETE CASCADE` 以支持测试清理（SecurityIsolationIntegrationTest TRUNCATE + DELETE），但 `audit_event_immutable` trigger 阻止任何 DELETE 包括 CASCADE。解决方案：测试 cleanup 中先 TRUNCATE audit_event（TRUNCATE 不触发 DELETE trigger），再 DELETE community。
+9. M8-1 Review follow-up：`appendIsolated`（REQUIRES_NEW）需要在新事务内手动设置 RLS GUCs（`app.tenant_id`/`app.community_id`），因为 TenantSqlInterceptor 只为原始事务设置。
+10. M8-1 Review follow-up：`AuditEventServiceImpl` 自注入获取代理需用 `@Autowired ApplicationContext` + field injection（非构造器注入），避免 Spring 循环依赖。
+11. M8-1 Review follow-up：`correlation_id` VARCHAR(64) 限制需要截断 businessKey（部分 businessKey 超过 64 字符）。
+12. M8-1 Review follow-up：项目使用 Jackson 3.x（`tools.jackson.databind.ObjectMapper`），非 Jackson 2.x（`com.fasterxml.jackson`）。
 
 ## 14. 决策日志
 
