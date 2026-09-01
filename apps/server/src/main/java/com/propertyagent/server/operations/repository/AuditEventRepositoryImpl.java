@@ -4,74 +4,51 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.propertyagent.server.operations.api.AuditIdempotencyConflictException;
 import com.propertyagent.server.operations.domain.AuditEvent;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.sql.Connection;
-import java.sql.SQLException;
-import java.sql.Savepoint;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-
-import javax.sql.DataSource;
 
 @Repository
 public class AuditEventRepositoryImpl implements AuditEventRepository {
 
     private final AuditEventMapper mapper;
-    private final DataSource dataSource;
 
-    public AuditEventRepositoryImpl(AuditEventMapper mapper, JdbcTemplate jdbc, DataSource dataSource) {
+    public AuditEventRepositoryImpl(AuditEventMapper mapper, JdbcTemplate jdbc) {
         this.mapper = mapper;
-        this.dataSource = dataSource;
     }
 
     /**
-     * 原子插入：mapper.insertOnConflictDoNothing 在 SAVEPOINT 保护下执行。
-     * 返回 1 → 新增成功。
-     * 返回 0 → SAVEPOINT 已回滚，事务仍有效，查询已有记录比较 hash。
-     * hash 相同 → 幂等重放；hash 不同 → AuditIdempotencyConflictException。
+     * 原子插入：mapper.insertOnConflictDoNothing 在当前 Spring 事务中执行。
+     *
+     * <p>rows==1 → 新增成功。
+     * rows==0 → 按 tenantId+eventId 查询已有记录比较 event_hash。
+     *   hash 相同 → 幂等重放。
+     *   hash 不同 → AuditIdempotencyConflictException。
+     *   查询不到 → IllegalStateException（不应发生，主键已存在但 RLS 不可见）。</p>
+     *
+     * <p>禁止 SAVEPOINT、check-first、独立 DataSource 连接。</p>
      */
     @Override
     public Optional<AuditEvent> append(AuditEvent event, UUID communityId) {
-        Connection conn = DataSourceUtils.getConnection(dataSource);
-        Savepoint sp;
-        try {
-            sp = conn.setSavepoint("audit_insert");
-        } catch (SQLException ex) {
-            throw new RuntimeException("无法创建 savepoint", ex);
+        int rows = mapper.insertOnConflictDoNothing(event);
+        if (rows == 1) {
+            return Optional.of(event);
         }
-        try {
-            int rows = mapper.insertOnConflictDoNothing(event);
-            try { conn.releaseSavepoint(sp); } catch (SQLException ignored) {}
-            if (rows == 1) {
-                return Optional.of(event);
-            }
-            // rows == 0 but no error → exact duplicate by primary key
-            Optional<AuditEvent> existing = findById(event.getTenantId(), event.getId());
-            if (existing.isPresent() && event.getEventHash() != null
-                    && event.getEventHash().equals(existing.get().getEventHash())) {
-                return Optional.empty();
-            }
-            throw new AuditIdempotencyConflictException(
-                    "eventId " + event.getId() + " 已存在但 event_hash 不同（冲突重放）");
-        } catch (RuntimeException ex) {
-            // Roll back to savepoint so the outer transaction remains valid
-            try { conn.rollback(sp); } catch (SQLException ignored) {}
-            // Re-check: maybe the row was inserted by a concurrent transaction
-            Optional<AuditEvent> existing = findById(event.getTenantId(), event.getId());
-            if (existing.isPresent() && event.getEventHash() != null
-                    && event.getEventHash().equals(existing.get().getEventHash())) {
-                return Optional.empty();
-            }
-            if (existing.isPresent()) {
-                throw new AuditIdempotencyConflictException(
-                        "eventId " + event.getId() + " 已存在但 event_hash 不同（冲突重放）");
-            }
-            throw ex;
+        // rows == 0: 主键已存在。查询已有记录比较 hash。
+        Optional<AuditEvent> existing = findById(event.getTenantId(), event.getId());
+        if (existing.isEmpty()) {
+            throw new IllegalStateException(
+                    "audit_event 主键 " + event.getId() + " 已存在但查询不可见（RLS 或并发状态异常）");
         }
+        if (event.getEventHash() != null
+                && event.getEventHash().equals(existing.get().getEventHash())) {
+            return Optional.empty(); // exact idempotent replay
+        }
+        throw new AuditIdempotencyConflictException(
+                "eventId " + event.getId() + " 已存在但 event_hash 不同（冲突重放）");
     }
 
     @Override

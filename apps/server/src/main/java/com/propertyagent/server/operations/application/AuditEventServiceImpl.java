@@ -1,9 +1,6 @@
 package com.propertyagent.server.operations.application;
 
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
 import com.propertyagent.server.operations.api.AuditEventService;
-import com.propertyagent.server.operations.api.AuditIdempotencyConflictException;
 import com.propertyagent.server.operations.api.OperationsEvent;
 import com.propertyagent.server.operations.domain.AuditEvent;
 import com.propertyagent.server.operations.repository.AuditEventRepository;
@@ -16,21 +13,17 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 /**
  * 审计事件写入服务实现。
  *
- * <p>M8-1 Review follow-up round 2：
+ * <p>M8-1a follow-up：
  * <ul>
- *   <li>类型安全 OperationsEvent</li>
- *   <li>event_hash 规范化 SHA-256 + ON CONFLICT 幂等</li>
- *   <li>同 eventId+同 hash → 返回原记录；同 eventId+不同 hash → 抛冲突</li>
- *   <li>context 安全：Jackson UTF-8 字节大小，非 toString()</li>
+ *   <li>AuditEventCanonicalizer 一次生成 canonicalContextJson + eventHash</li>
+ *   <li>存储 JSON 与 hash 使用同一份规范化结果</li>
  *   <li>appendIsolated：REQUIRES_NEW + RLS GUCs</li>
  * </ul></p>
  */
@@ -38,19 +31,19 @@ import java.util.UUID;
 public class AuditEventServiceImpl implements AuditEventService {
 
     private static final Logger log = LoggerFactory.getLogger(AuditEventServiceImpl.class);
-    private static final int MAX_CONTEXT_BYTES = 16384;
 
     private final AuditEventRepository repository;
-    private final ObjectMapper objectMapper;
+    private final AuditEventCanonicalizer canonicalizer;
     private final JdbcTemplate jdbcTemplate;
 
     @Autowired
     private ApplicationContext applicationContext;
 
-    public AuditEventServiceImpl(AuditEventRepository repository, ObjectMapper objectMapper,
+    public AuditEventServiceImpl(AuditEventRepository repository,
+                                  AuditEventCanonicalizer canonicalizer,
                                   JdbcTemplate jdbcTemplate) {
         this.repository = repository;
-        this.objectMapper = objectMapper;
+        this.canonicalizer = canonicalizer;
         this.jdbcTemplate = jdbcTemplate;
     }
 
@@ -78,39 +71,19 @@ public class AuditEventServiceImpl implements AuditEventService {
     private UUID doAppend(OperationsEvent event) {
         event.validateContext();
 
-        String contextJson = serializeContext(event.context());
-        String eventHash = event.computeHash();
+        // 一次规范化：canonicalContextJson 和 eventHash 来自同一份结果
+        AuditEventCanonicalizer.CanonicalAuditData canonical = canonicalizer.canonicalize(event);
 
-        AuditEvent entity = toEntity(event, contextJson, eventHash);
+        AuditEvent entity = toEntity(event, canonical.canonicalContextJson(), canonical.eventHash());
         Optional<AuditEvent> result = repository.append(entity, event.communityId());
 
-        if (result.isPresent() && result.get().getId().equals(entity.getId())
-                && result.get().getEventHash() != null
-                && result.get().getEventHash().equals(eventHash)) {
-            // Exact duplicate — same id + same hash
+        if (result.isPresent()) {
+            log.debug("审计事件已写入 id={} action={}", entity.getId(), event.action());
+        } else {
             log.debug("审计事件幂等重放 id={} action={}", entity.getId(), event.action());
         }
-        // If result is present but was newly inserted, that's normal success
-        // If DuplicateKeyException with different hash, it propagates as AuditIdempotencyConflictException
 
         return entity.getId();
-    }
-
-    private String serializeContext(Map<String, Object> ctx) {
-        if (ctx == null || ctx.isEmpty()) {
-            return "{}";
-        }
-        try {
-            // 排序 key 确保相同语义产生相同 JSON
-            Object sorted = OperationsEvent.sortContextKeys(ctx);
-            String json = objectMapper.writeValueAsString(sorted);
-            if (json.getBytes(StandardCharsets.UTF_8).length > MAX_CONTEXT_BYTES) {
-                throw new IllegalArgumentException("context 超过 16 KiB 限制");
-            }
-            return json;
-        } catch (JacksonException e) {
-            throw new IllegalArgumentException("context 序列化失败", e);
-        }
     }
 
     private AuditEvent toEntity(OperationsEvent event, String contextJson, String eventHash) {

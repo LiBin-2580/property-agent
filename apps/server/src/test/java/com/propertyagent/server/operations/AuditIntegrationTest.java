@@ -2,6 +2,7 @@ package com.propertyagent.server.operations;
 
 import com.propertyagent.server.operations.api.AuditEventService;
 import com.propertyagent.server.operations.api.OperationsEvent;
+import com.propertyagent.server.operations.application.AuditEventCanonicalizer;
 import com.propertyagent.server.operations.domain.AuditEvent;
 import com.propertyagent.server.operations.repository.AuditEventRepository;
 import com.propertyagent.server.shared.TenantContext;
@@ -93,6 +94,9 @@ class AuditIntegrationTest {
 
     @Autowired
     private AuditEventRepository auditEventRepository;
+
+    @Autowired
+    private AuditEventCanonicalizer canonicalizer;
 
     private JdbcTemplate seed;
 
@@ -578,7 +582,6 @@ class AuditIntegrationTest {
         ctx2.put("alpha", "1");
         ctx2.put("beta", "2");
 
-        // 使用相同的非 context 字段值，确保差异仅来自 context Map 顺序
         UUID sharedActorId = UUID.randomUUID();
         UUID sharedObjectId = UUID.randomUUID();
         Instant sharedTime = Instant.now();
@@ -599,53 +602,264 @@ class AuditIntegrationTest {
                 null, null, AuditEventService.RESULT_SUCCESS,
                 null, null, ctx2);
 
-        assertEquals(e1.computeHash(), e2.computeHash(),
+        AuditEventCanonicalizer.CanonicalAuditData d1 = canonicalizer.canonicalize(e1);
+        AuditEventCanonicalizer.CanonicalAuditData d2 = canonicalizer.canonicalize(e2);
+        assertEquals(d1.eventHash(), d2.eventHash(),
                 "语义相同但 Map 插入顺序不同的 context 应产生相同 hash");
+        assertEquals(d1.canonicalContextJson(), d2.canonicalContextJson(),
+                "语义相同但 Map 插入顺序不同的 context 应产生相同 canonical JSON");
     }
 
     // ==================== TEST-OPS-022: 分隔符字符不导致 hash 碰撞 ====================
 
     @Test
     void delimiterCharacters_doNotCauseHashCollision() {
-        // 两个事件只有 reason 不同，一个含 | 一个不含，不应碰撞
+        UUID sharedActorId = UUID.randomUUID();
+        UUID sharedObjectId = UUID.randomUUID();
+        Instant sharedTime = Instant.now();
+
         OperationsEvent e1 = new OperationsEvent(
-                UUID.randomUUID(), TENANT_A, COMMUNITY_A, Instant.now(),
+                UUID.randomUUID(), TENANT_A, COMMUNITY_A, sharedTime,
                 AuditEventService.DOMAIN_SECURITY, AuditEventService.ACTOR_STAFF,
-                null, "test", null, "LOGIN_FAILED", null,
-                "internal_account", UUID.randomUUID(),
+                sharedActorId, "test", null, "LOGIN_FAILED", null,
+                "internal_account", sharedObjectId,
                 null, null, AuditEventService.RESULT_FAILURE,
                 "a|b", null, null);
 
         OperationsEvent e2 = new OperationsEvent(
-                UUID.randomUUID(), TENANT_A, COMMUNITY_A, Instant.now(),
+                UUID.randomUUID(), TENANT_A, COMMUNITY_A, sharedTime,
                 AuditEventService.DOMAIN_SECURITY, AuditEventService.ACTOR_STAFF,
-                null, "test", null, "LOGIN_FAILED", null,
-                "internal_account", UUID.randomUUID(),
+                sharedActorId, "test", null, "LOGIN_FAILED", null,
+                "internal_account", sharedObjectId,
                 null, null, AuditEventService.RESULT_FAILURE,
                 "a", null, null);
 
-        assertNotEquals(e1.computeHash(), e2.computeHash(),
+        assertNotEquals(canonicalizer.canonicalize(e1).eventHash(),
+                canonicalizer.canonicalize(e2).eventHash(),
                 "含分隔符的 reason 不应与不含分隔符的 reason 产生相同 hash");
 
-        // 含冒号、换行、引号
         OperationsEvent e3 = new OperationsEvent(
-                UUID.randomUUID(), TENANT_A, COMMUNITY_A, Instant.now(),
+                UUID.randomUUID(), TENANT_A, COMMUNITY_A, sharedTime,
                 AuditEventService.DOMAIN_SECURITY, AuditEventService.ACTOR_STAFF,
-                null, "test", null, "LOGIN_FAILED", null,
-                "internal_account", UUID.randomUUID(),
+                sharedActorId, "test", null, "LOGIN_FAILED", null,
+                "internal_account", sharedObjectId,
                 null, null, AuditEventService.RESULT_FAILURE,
                 "line1\nline2:\"quoted\"", null, null);
 
         OperationsEvent e4 = new OperationsEvent(
-                UUID.randomUUID(), TENANT_A, COMMUNITY_A, Instant.now(),
+                UUID.randomUUID(), TENANT_A, COMMUNITY_A, sharedTime,
                 AuditEventService.DOMAIN_SECURITY, AuditEventService.ACTOR_STAFF,
-                null, "test", null, "LOGIN_FAILED", null,
-                "internal_account", UUID.randomUUID(),
+                sharedActorId, "test", null, "LOGIN_FAILED", null,
+                "internal_account", sharedObjectId,
                 null, null, AuditEventService.RESULT_FAILURE,
                 "line1\\nline2:\\\"quoted\\\"", null, null);
 
-        assertNotEquals(e3.computeHash(), e4.computeHash(),
+        assertNotEquals(canonicalizer.canonicalize(e3).eventHash(),
+                canonicalizer.canonicalize(e4).eventHash(),
                 "真实换行与转义序列不应产生相同 hash");
+    }
+
+    // ==================== TEST-OPS-023: null 与空字符串 actorName 产生不同 hash ====================
+
+    @Test
+    void nullAndEmptyActorName_haveDifferentHash() {
+        UUID sharedActorId = UUID.randomUUID();
+        UUID sharedObjectId = UUID.randomUUID();
+        Instant sharedTime = Instant.now();
+
+        OperationsEvent e1 = new OperationsEvent(
+                UUID.randomUUID(), TENANT_A, COMMUNITY_A, sharedTime,
+                AuditEventService.DOMAIN_AGENT, AuditEventService.ACTOR_AGENT,
+                sharedActorId, null, null, "TOOL_CALL", "L1",
+                "agent_run", sharedObjectId,
+                null, null, AuditEventService.RESULT_SUCCESS,
+                null, null, null);
+
+        OperationsEvent e2 = new OperationsEvent(
+                UUID.randomUUID(), TENANT_A, COMMUNITY_A, sharedTime,
+                AuditEventService.DOMAIN_AGENT, AuditEventService.ACTOR_AGENT,
+                sharedActorId, "", null, "TOOL_CALL", "L1",
+                "agent_run", sharedObjectId,
+                null, null, AuditEventService.RESULT_SUCCESS,
+                null, null, null);
+
+        assertNotEquals(canonicalizer.canonicalize(e1).eventHash(),
+                canonicalizer.canonicalize(e2).eventHash(),
+                "actorName=null 与 actorName=\"\" 应产生不同 hash");
+    }
+
+    // ==================== TEST-OPS-024: 非 List Iterable 序列化为 JSON array ====================
+
+    @Test
+    void nonListIterable_isSerializedAsCanonicalArray() {
+        java.util.LinkedHashSet<String> set = new java.util.LinkedHashSet<>();
+        set.add("b");
+        set.add("a");
+        set.add("c");
+
+        Map<String, Object> ctx = new HashMap<>();
+        ctx.put("tags", set);
+
+        OperationsEvent event = new OperationsEvent(
+                UUID.randomUUID(), TENANT_A, COMMUNITY_A, Instant.now(),
+                AuditEventService.DOMAIN_AGENT, AuditEventService.ACTOR_AGENT,
+                UUID.randomUUID(), "agent", null, "TOOL_CALL", "L1",
+                "agent_run", UUID.randomUUID(),
+                null, null, AuditEventService.RESULT_SUCCESS,
+                null, null, ctx);
+
+        AuditEventCanonicalizer.CanonicalAuditData data = canonicalizer.canonicalize(event);
+        assertTrue(data.canonicalContextJson().contains("["),
+                "非 List Iterable 应被序列化为 JSON array");
+        assertTrue(data.canonicalContextJson().contains("\"b\""),
+                "Iterable 元素应保留顺序");
+    }
+
+    // ==================== TEST-OPS-025: 多层嵌套 Map 不同插入顺序产生相同 hash ====================
+
+    @Test
+    void nestedMapDifferentInsertionOrder_sameHash() {
+        Map<String, Object> inner1 = new HashMap<>();
+        inner1.put("z", 1);
+        inner1.put("a", 2);
+        Map<String, Object> outer1 = new HashMap<>();
+        outer1.put("outer", inner1);
+        outer1.put("key", "val");
+
+        Map<String, Object> inner2 = new HashMap<>();
+        inner2.put("a", 2);
+        inner2.put("z", 1);
+        Map<String, Object> outer2 = new HashMap<>();
+        outer2.put("key", "val");
+        outer2.put("outer", inner2);
+
+        UUID sharedActorId = UUID.randomUUID();
+        UUID sharedObjectId = UUID.randomUUID();
+        Instant sharedTime = Instant.now();
+
+        OperationsEvent e1 = new OperationsEvent(
+                UUID.randomUUID(), TENANT_A, COMMUNITY_A, sharedTime,
+                AuditEventService.DOMAIN_AGENT, AuditEventService.ACTOR_AGENT,
+                sharedActorId, "agent", null, "TOOL_CALL", "L1",
+                "agent_run", sharedObjectId,
+                null, null, AuditEventService.RESULT_SUCCESS,
+                null, null, outer1);
+
+        OperationsEvent e2 = new OperationsEvent(
+                UUID.randomUUID(), TENANT_A, COMMUNITY_A, sharedTime,
+                AuditEventService.DOMAIN_AGENT, AuditEventService.ACTOR_AGENT,
+                sharedActorId, "agent", null, "TOOL_CALL", "L1",
+                "agent_run", sharedObjectId,
+                null, null, AuditEventService.RESULT_SUCCESS,
+                null, null, outer2);
+
+        AuditEventCanonicalizer.CanonicalAuditData d1 = canonicalizer.canonicalize(e1);
+        AuditEventCanonicalizer.CanonicalAuditData d2 = canonicalizer.canonicalize(e2);
+        assertEquals(d1.eventHash(), d2.eventHash(),
+                "多层嵌套 Map 不同插入顺序应产生相同 hash");
+        assertEquals(d1.canonicalContextJson(), d2.canonicalContextJson(),
+                "多层嵌套 Map 不同插入顺序应产生相同 canonical JSON");
+    }
+
+    // ==================== TEST-OPS-026: 数据库存储的 context 和 hash 与 Canonicalizer 输出一致 ====================
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void persistedContextAndHashedContext_useSameCanonicalForm() throws Exception {
+        Map<String, Object> ctx = new HashMap<>();
+        ctx.put("conversationId", "conv-123");
+        ctx.put("messageLength", 42);
+        Map<String, Object> inner = new HashMap<>();
+        inner.put("nested", true);
+        ctx.put("meta", inner);
+
+        OperationsEvent event = new OperationsEvent(
+                UUID.randomUUID(), TENANT_A, COMMUNITY_A, Instant.now(),
+                AuditEventService.DOMAIN_AGENT, AuditEventService.ACTOR_AGENT,
+                UUID.randomUUID(), "agent", null, "TOOL_CALL", "L1",
+                "agent_run", UUID.randomUUID(),
+                null, null, AuditEventService.RESULT_SUCCESS,
+                null, null, ctx);
+
+        AuditEventCanonicalizer.CanonicalAuditData expected = canonicalizer.canonicalize(event);
+
+        UUID eventId = auditEventService.append(event);
+        var persisted = auditEventRepository.findById(TENANT_A, eventId);
+        assertTrue(persisted.isPresent());
+
+        // event_hash 必须精确匹配
+        assertEquals(expected.eventHash(), persisted.get().getEventHash(),
+                "数据库存储的 event_hash 应等于 Canonicalizer 输出的 eventHash");
+
+        // context JSONB 可能因 PostgreSQL JSONB 存储而 key 顺序不同，
+        // 通过反序列化比较语义等价
+        tools.jackson.databind.ObjectMapper mapper = new tools.jackson.databind.ObjectMapper();
+        Map<String, Object> persistedCtx = mapper.readValue(persisted.get().getContext(), Map.class);
+        Map<String, Object> expectedCtx = mapper.readValue(expected.canonicalContextJson(), Map.class);
+        assertEquals(expectedCtx, persistedCtx,
+                "数据库存储的 context 反序列化后应与 Canonicalizer 输出语义一致");
+    }
+
+    // ==================== TEST-OPS-027: primitive array 序列化为 JSON array ====================
+
+    @Test
+    void primitiveArray_isSerializedAsJsonArray() {
+        Map<String, Object> ctx = new HashMap<>();
+        ctx.put("scores", new int[]{10, 20, 30});
+
+        OperationsEvent event = new OperationsEvent(
+                UUID.randomUUID(), TENANT_A, COMMUNITY_A, Instant.now(),
+                AuditEventService.DOMAIN_AGENT, AuditEventService.ACTOR_AGENT,
+                UUID.randomUUID(), "agent", null, "TOOL_CALL", "L1",
+                "agent_run", UUID.randomUUID(),
+                null, null, AuditEventService.RESULT_SUCCESS,
+                null, null, ctx);
+
+        AuditEventCanonicalizer.CanonicalAuditData data = canonicalizer.canonicalize(event);
+        assertTrue(data.canonicalContextJson().contains("[10,20,30]"),
+                "int[] 应被序列化为 JSON array");
+    }
+
+    // ==================== TEST-OPS-028: 不支持的自定义对象类型被拒绝 ====================
+
+    @Test
+    void unsupportedCustomObject_isRejected() {
+        Map<String, Object> ctx = new HashMap<>();
+        ctx.put("data", java.time.LocalDate.of(2026, 1, 1));
+
+        OperationsEvent event = new OperationsEvent(
+                UUID.randomUUID(), TENANT_A, COMMUNITY_A, Instant.now(),
+                AuditEventService.DOMAIN_AGENT, AuditEventService.ACTOR_AGENT,
+                UUID.randomUUID(), "agent", null, "TOOL_CALL", "L1",
+                "agent_run", UUID.randomUUID(),
+                null, null, AuditEventService.RESULT_SUCCESS,
+                null, null, ctx);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> canonicalizer.canonicalize(event),
+                "不支持的自定义对象类型应被拒绝");
+    }
+
+    // ==================== TEST-OPS-029: 非字符串 Map key 被拒绝 ====================
+
+    @Test
+    void nonStringNestedMapKey_isRejected() {
+        Map<Object, Object> badMap = new HashMap<>();
+        badMap.put(Integer.valueOf(42), "value");
+        Map<String, Object> ctx = new HashMap<>();
+        ctx.put("data", badMap);
+
+        OperationsEvent event = new OperationsEvent(
+                UUID.randomUUID(), TENANT_A, COMMUNITY_A, Instant.now(),
+                AuditEventService.DOMAIN_AGENT, AuditEventService.ACTOR_AGENT,
+                UUID.randomUUID(), "agent", null, "TOOL_CALL", "L1",
+                "agent_run", UUID.randomUUID(),
+                null, null, AuditEventService.RESULT_SUCCESS,
+                null, null, ctx);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> canonicalizer.canonicalize(event),
+                "非字符串 Map key 应被拒绝");
     }
 
     // ==================== 辅助方法 ====================
