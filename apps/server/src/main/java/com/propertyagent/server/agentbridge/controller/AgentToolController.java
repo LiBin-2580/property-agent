@@ -313,6 +313,31 @@ public class AgentToolController {
     }
 
     /**
+     * create-work-order（L1 写）：客服 Agent 创建报修工单（FR-WO-001）。
+     */
+    @PostMapping("/create-work-order")
+    public Map<String, Object> agentCreateWorkOrder(
+            @RequestHeader("X-Agent-Run-Id") String agentRunIdHeader,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody AgentCreateWorkOrderRequest request) {
+
+        ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
+
+        return (Map<String, Object>) toolPipeline.run(ctx, "create-work-order", request,
+                idempotencyKey, null, () -> {
+            UUID workOrderId = agentWorkOrderService.agentCreateWorkOrder(
+                    ctx.agentRunId(), request.unitId(), request.description(),
+                    request.contactPhone(), request.category(), request.conversationId(),
+                    request.messageId(), idempotencyKey);
+
+            Map<String, Object> result = new HashMap<>();
+            result.put("outcome", "EXECUTED");
+            result.put("workOrderId", workOrderId.toString());
+            return result;
+        });
+    }
+
+    /**
      * classify-work-order（L1 写）：Agent 分类工单（分类与派单必须拆开）。
      */
     @PostMapping("/classify-work-order")
@@ -588,6 +613,16 @@ public class AgentToolController {
 
     public record WorkOrderContextQueryRequest(
             @NotNull UUID workOrderId
+    ) {
+    }
+
+    public record AgentCreateWorkOrderRequest(
+            @NotNull UUID unitId,
+            @NotBlank @Size(max = 2000) String description,
+            @NotBlank @Size(max = 20) String contactPhone,
+            @Size(max = 64) String category,
+            UUID conversationId,
+            UUID messageId
     ) {
     }
 

@@ -162,9 +162,9 @@ class AgentToolContractIntegrationTest {
     // ==================== 工具总数验证 ====================
 
     @Test
-    void totalRegisteredTools_is12() {
+    void totalRegisteredTools_is13() {
         Set<String> allTools = toolWhitelist.getAllToolNames();
-        assertEquals(12, allTools.size(), "应注册 12 个工具（4 M4 + 4 M5 + 4 M7）");
+        assertEquals(13, allTools.size(), "应注册 13 个工具（4 M4 + 5 M5 + 4 M7）");
     }
 
     // ==================== 人工专属动作不存在 Agent 工具端点 ====================

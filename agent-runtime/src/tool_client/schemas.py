@@ -62,6 +62,17 @@ class WorkOrderContextQueryRequest(BaseModel):
     workOrderId: str = Field(description="工单 ID（UUID）")
 
 
+class AgentCreateWorkOrderRequest(BaseModel):
+    """create-work-order 请求（L1 写，需幂等键）。"""
+
+    unitId: str = Field(description="房屋 ID（UUID）")
+    description: str = Field(min_length=1, max_length=2000, description="报修描述")
+    contactPhone: str = Field(min_length=1, max_length=20, description="联系电话")
+    category: str | None = Field(default=None, max_length=64, description="分类类别")
+    conversationId: str | None = Field(default=None, description="关联对话 ID（UUID）")
+    messageId: str | None = Field(default=None, description="关联消息 ID（UUID）")
+
+
 class AgentClassifyWorkOrderRequest(BaseModel):
     """classify-work-order 请求（L1 写，需幂等键）。"""
 
