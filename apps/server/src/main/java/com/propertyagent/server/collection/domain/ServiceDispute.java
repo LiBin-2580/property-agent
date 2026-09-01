@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.Version;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -42,6 +43,7 @@ public class ServiceDispute {
     private String decidedBy;
     @TableField("decision_decided_at")
     private Instant decidedAt;
+    @Version
     private Long version;
     private Instant createdAt;
     private Instant updatedAt;
