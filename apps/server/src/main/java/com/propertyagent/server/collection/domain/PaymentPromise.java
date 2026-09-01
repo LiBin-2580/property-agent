@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.Version;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -39,6 +40,8 @@ public class PaymentPromise {
     private BigDecimal amount;
     private String status;
     private UUID followUpTaskId;
+    @Version
+    private Long version;
     private Instant createdAt;
     private Instant updatedAt;
 
@@ -66,6 +69,8 @@ public class PaymentPromise {
     public void setStatus(String status) { this.status = status; }
     public UUID getFollowUpTaskId() { return followUpTaskId; }
     public void setFollowUpTaskId(UUID followUpTaskId) { this.followUpTaskId = followUpTaskId; }
+    public Long getVersion() { return version; }
+    public void setVersion(Long version) { this.version = version; }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
