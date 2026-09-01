@@ -476,19 +476,22 @@ async def create_work_order_from_conversation(
 
     # 信息不完整时降级到 create-work-item
     if not unit_id or not description or not contact_phone:
-        logger.warning("报修信息不完整，降级到 create-work-item unit_id=%s has_desc=%s has_phone=%s",
-                       unit_id, bool(description), bool(contact_phone))
+        logger.warning(
+            "报修信息不完整，降级到 create-work-item "
+            "unit_id=%s has_desc=%s has_phone=%s",
+            unit_id, bool(description), bool(contact_phone),
+        )
         return await create_work_item(state, tool_executor)
 
     from tool_client.schemas import AgentCreateWorkOrderRequest
 
     request = AgentCreateWorkOrderRequest(
-        unitId=unit_id,
-        description=description,
-        contactPhone=contact_phone,
+        unitId=str(unit_id),
+        description=str(description),
+        contactPhone=str(contact_phone),
         category="GENERAL",
-        conversationId=state.get("conversation_id", ""),
-        messageId=state.get("message_id", ""),
+        conversationId=str(state.get("conversation_id", "")),
+        messageId=str(state.get("message_id", "")),
     )
 
     result = await tool_executor.create_work_order(
