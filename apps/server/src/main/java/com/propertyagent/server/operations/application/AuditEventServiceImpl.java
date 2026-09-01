@@ -79,7 +79,7 @@ public class AuditEventServiceImpl implements AuditEventService {
         event.validateContext();
 
         String contextJson = serializeContext(event.context());
-        String eventHash = event.computeHash(contextJson);
+        String eventHash = event.computeHash();
 
         AuditEvent entity = toEntity(event, contextJson, eventHash);
         Optional<AuditEvent> result = repository.append(entity, event.communityId());

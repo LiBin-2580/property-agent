@@ -564,6 +564,90 @@ class AuditIntegrationTest {
         assertEquals(1, tenantAResults.size());
     }
 
+    // ==================== TEST-OPS-021: 语义相同但 Map 插入顺序不同的 context 产生相同 hash ====================
+
+    @Test
+    void sameSemanticContextDifferentMapOrder_sameHash() {
+        Map<String, Object> ctx1 = new HashMap<>();
+        ctx1.put("alpha", "1");
+        ctx1.put("beta", "2");
+        ctx1.put("gamma", "3");
+
+        Map<String, Object> ctx2 = new HashMap<>();
+        ctx2.put("gamma", "3");
+        ctx2.put("alpha", "1");
+        ctx2.put("beta", "2");
+
+        // 使用相同的非 context 字段值，确保差异仅来自 context Map 顺序
+        UUID sharedActorId = UUID.randomUUID();
+        UUID sharedObjectId = UUID.randomUUID();
+        Instant sharedTime = Instant.now();
+
+        OperationsEvent e1 = new OperationsEvent(
+                UUID.randomUUID(), TENANT_A, COMMUNITY_A, sharedTime,
+                AuditEventService.DOMAIN_AGENT, AuditEventService.ACTOR_AGENT,
+                sharedActorId, "agent", null, "TOOL_CALL", "L1",
+                "agent_run", sharedObjectId,
+                null, null, AuditEventService.RESULT_SUCCESS,
+                null, null, ctx1);
+
+        OperationsEvent e2 = new OperationsEvent(
+                UUID.randomUUID(), TENANT_A, COMMUNITY_A, sharedTime,
+                AuditEventService.DOMAIN_AGENT, AuditEventService.ACTOR_AGENT,
+                sharedActorId, "agent", null, "TOOL_CALL", "L1",
+                "agent_run", sharedObjectId,
+                null, null, AuditEventService.RESULT_SUCCESS,
+                null, null, ctx2);
+
+        assertEquals(e1.computeHash(), e2.computeHash(),
+                "语义相同但 Map 插入顺序不同的 context 应产生相同 hash");
+    }
+
+    // ==================== TEST-OPS-022: 分隔符字符不导致 hash 碰撞 ====================
+
+    @Test
+    void delimiterCharacters_doNotCauseHashCollision() {
+        // 两个事件只有 reason 不同，一个含 | 一个不含，不应碰撞
+        OperationsEvent e1 = new OperationsEvent(
+                UUID.randomUUID(), TENANT_A, COMMUNITY_A, Instant.now(),
+                AuditEventService.DOMAIN_SECURITY, AuditEventService.ACTOR_STAFF,
+                null, "test", null, "LOGIN_FAILED", null,
+                "internal_account", UUID.randomUUID(),
+                null, null, AuditEventService.RESULT_FAILURE,
+                "a|b", null, null);
+
+        OperationsEvent e2 = new OperationsEvent(
+                UUID.randomUUID(), TENANT_A, COMMUNITY_A, Instant.now(),
+                AuditEventService.DOMAIN_SECURITY, AuditEventService.ACTOR_STAFF,
+                null, "test", null, "LOGIN_FAILED", null,
+                "internal_account", UUID.randomUUID(),
+                null, null, AuditEventService.RESULT_FAILURE,
+                "a", null, null);
+
+        assertNotEquals(e1.computeHash(), e2.computeHash(),
+                "含分隔符的 reason 不应与不含分隔符的 reason 产生相同 hash");
+
+        // 含冒号、换行、引号
+        OperationsEvent e3 = new OperationsEvent(
+                UUID.randomUUID(), TENANT_A, COMMUNITY_A, Instant.now(),
+                AuditEventService.DOMAIN_SECURITY, AuditEventService.ACTOR_STAFF,
+                null, "test", null, "LOGIN_FAILED", null,
+                "internal_account", UUID.randomUUID(),
+                null, null, AuditEventService.RESULT_FAILURE,
+                "line1\nline2:\"quoted\"", null, null);
+
+        OperationsEvent e4 = new OperationsEvent(
+                UUID.randomUUID(), TENANT_A, COMMUNITY_A, Instant.now(),
+                AuditEventService.DOMAIN_SECURITY, AuditEventService.ACTOR_STAFF,
+                null, "test", null, "LOGIN_FAILED", null,
+                "internal_account", UUID.randomUUID(),
+                null, null, AuditEventService.RESULT_FAILURE,
+                "line1\\nline2:\\\"quoted\\\"", null, null);
+
+        assertNotEquals(e3.computeHash(), e4.computeHash(),
+                "真实换行与转义序列不应产生相同 hash");
+    }
+
     // ==================== 辅助方法 ====================
 
     private UUID createTestEvent() {
