@@ -7,7 +7,7 @@ owner: 曾旭辉
 reviewers:
   - 李彬
 created_at: 2026-08-29
-last_updated: 2026-08-31
+last_updated: 2026-09-01
 scope:
   - collection 模块（催缴任务、提醒记录、缴费承诺、服务争议、每日扫描）
   - billing 模块扩展（CollectionBillingQueryService 跨模块只读端口）
@@ -87,7 +87,7 @@ governing_document: docs/09-delivery-plan.md（M7 里程碑）
 | M7-6 | ✅ 财务追缴 Agent Subgraph | M7-5 |
 | M7-7 | ✅ 测试（Java 338/338 全绿 + Python 88/88 全绿） | M7-6 |
 | M7-P0 | ✅ P0 Review 问题修复（事务边界重构 + disputeId 提取） | M7-7 |
-| M7-8 | 🔄 验收文档 + 前端 PAGE-COL-001/PAGE-OWN-003 | M7-P0 |
+| M7-8 | ✅ 验收文档 + 前端 PAGE-COL-001/PAGE-OWN-003 | M7-P0 |
 
 ### M7-P0 Review 问题修复（2026-08-31）
 

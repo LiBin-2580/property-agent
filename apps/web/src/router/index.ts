@@ -125,6 +125,12 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/admin/billing/BillsPage.vue'),
         meta: { roles: ['ROLE-001', 'ROLE-003'] },
       },
+      {
+        path: 'collection',
+        name: 'admin-collection',
+        component: () => import('@/admin/collection/CollectionTasksPage.vue'),
+        meta: { roles: ['ROLE-001', 'ROLE-003'] },
+      },
     ],
   },
   {

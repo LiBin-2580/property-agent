@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.53.0
+version: 1.54.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-31
+last_updated: 2026-09-01
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -106,14 +106,13 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 
 ## 进行中
 
-- P008-M7（智能追缴与争议）：**M7-0~M7-7 已完成，P0 问题已修复，M7-8 进行中（2026-08-31）**。collection 模块全量实现：Migration V21/V22、每日扫描 Worker、缴费承诺状态机、服务争议状态机、审批执行器、财务追缴 Agent Subgraph（10 节点）、Orchestrator COLLECTION 路由切换、ToolWhitelist M7 工具注册。P0 级 Review 问题已全部修复：事务边界重构（每笔账单独立事务 + scheduleNextScan 独立事务）+ disputeId 从 state 提取真实 ID。测试基线：Java 338/338 全绿、Python 88/88 全绿、Migration V1~V22 全部通过。**M7-8 待完成**：验收文档、前端 PAGE-COL-001/PAGE-OWN-003。证据 `docs/plans/active/P008-m7-collection-and-disputes.md`。
+- P008-M7（智能追缴与争议）：**M7-0~M7-8 全部完成（2026-09-01）**。collection 模块全量实现：Migration V21/V22、每日扫描 Worker、缴费承诺状态机、服务争议状态机、审批执行器、财务追缴 Agent Subgraph（10 节点）、Orchestrator COLLECTION 路由切换、ToolWhitelist M7 工具注册。P0 级 Review 问题已全部修复。前端 PAGE-COL-001（催缴管理页）和 PAGE-OWN-003（业主消息页催缴提醒增强）已完成。测试基线：Java 338/338 全绿、Python 88/88 全绿、前端 73/73 全绿。**M7 里程碑完成，等待 PR Review。**
 
 ## 下一步
 
-1. **M7 PR 提交与 Review**：P0 问题已修复，可提交 PR 并等待正式 Review。
-2. **M7-8 完成**：验收文档、前端 PAGE-COL-001/PAGE-OWN-003。
-3. **M5 客服 Agent `create-work-order` 接线**：OpenAPI/Agent Spec 已定义但未在 Java/ToolWhitelist/Python tool client 落地，需确认并接线。
-4. **M8（Agent 治理、审计与运营看板）准备**：M7 PR 合入后可启动。
+1. **M7 PR Review 与合入**：M7 里程碑已完成，等待正式 Review。
+2. **M5 客服 Agent `create-work-order` 接线**：OpenAPI/Agent Spec 已定义但未在 Java/ToolWhitelist/Python tool client 落地，需确认并接线。
+3. **M8（Agent 治理、审计与运营看板）准备**：M7 PR 合入后可启动。
 
 ## 当前阻塞
 
