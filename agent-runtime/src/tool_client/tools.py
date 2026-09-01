@@ -165,6 +165,34 @@ class ToolExecutor:
         except ToolClientError as exc:
             return _error_result(exc.code, exc.message)
 
+    async def create_work_order(
+        self,
+        request: AgentCreateWorkOrderRequest,
+        *,
+        agent_run_id: str = "",
+        idempotency_key: str | None = None,
+    ) -> ToolResult:
+        """create-work-order（L1 写，需幂等键）。"""
+        spec = self._registry.get("create-work-order")
+        if not spec:
+            return _error_result(ToolErrorCode.FORBIDDEN, "工具未注册")
+
+        key = idempotency_key or _generate_idempotency_key(
+            agent_run_id, "create-work-order", request.model_dump()
+        )
+
+        try:
+            data = await self._client.call(
+                "POST",
+                spec.endpoint,
+                request.model_dump(),
+                agent_run_id=agent_run_id,
+                idempotency_key=key,
+            )
+            return _success_result(data)
+        except ToolClientError as exc:
+            return _error_result(exc.code, exc.message)
+
     async def classify_work_order(
         self,
         request: AgentClassifyWorkOrderRequest,

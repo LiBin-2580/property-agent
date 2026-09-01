@@ -51,6 +51,14 @@ _TOOLS: dict[str, ToolSpec] = {
         requires_idempotency_key=True,
         endpoint="/internal/tools/create-work-item",
     ),
+    # M5 客服 Agent 工具（AGENT-001, Agent Spec §11）
+    "create-work-order": ToolSpec(
+        name="create-work-order",
+        risk_level=ToolRiskLevel.L1_WRITE,
+        writable=True,
+        requires_idempotency_key=True,
+        endpoint="/internal/agent-tools/create-work-order",
+    ),
     # M5 维修 Agent 工具（AGENT-002, Agent Spec §11）
     "query-work-order-context": ToolSpec(
         name="query-work-order-context",

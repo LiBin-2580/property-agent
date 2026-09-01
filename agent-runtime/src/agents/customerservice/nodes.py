@@ -458,6 +458,52 @@ async def create_work_item(
     }
 
 
+async def create_work_order_from_conversation(
+    state: CustomerServiceState,
+    tool_executor: ToolExecutor,
+) -> dict[str, Any]:
+    """从客服对话创建报修工单（L1 写，FR-WO-001）。
+
+    Agent Spec §6.4：ROUTE_TO_REPAIR 且信息完整时调用 create-work-order。
+    """
+    agent_run_id = state.get("agent_run_id", "")
+    logger.info("create_work_order_from_conversation agent_run_id=%s", agent_run_id)
+
+    # 从对话上下文提取工单信息
+    unit_id = state.get("unit_id", "")
+    description = state.get("user_message", "")
+    contact_phone = state.get("owner_phone", "")
+
+    # 信息不完整时降级到 create-work-item
+    if not unit_id or not description or not contact_phone:
+        logger.warning("报修信息不完整，降级到 create-work-item unit_id=%s has_desc=%s has_phone=%s",
+                       unit_id, bool(description), bool(contact_phone))
+        return await create_work_item(state, tool_executor)
+
+    from tool_client.schemas import AgentCreateWorkOrderRequest
+
+    request = AgentCreateWorkOrderRequest(
+        unitId=unit_id,
+        description=description,
+        contactPhone=contact_phone,
+        category="GENERAL",
+        conversationId=state.get("conversation_id", ""),
+        messageId=state.get("message_id", ""),
+    )
+
+    result = await tool_executor.create_work_order(
+        request,
+        agent_run_id=agent_run_id,
+    )
+
+    return {
+        "last_tool_name": "create-work-order",
+        "last_tool_outcome": result.outcome.value,
+        "tool_result_ref": str(result.requestId),
+        "current_node": "create_work_order",
+    }
+
+
 async def finalize(state: CustomerServiceState) -> dict[str, Any]:
     """写入最小 Checkpoint 摘要，返回稳定结束结果。
 

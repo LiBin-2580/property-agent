@@ -10,6 +10,15 @@ import java.util.UUID;
  */
 public interface AgentWorkOrderService {
 
+    /**
+     * Agent 创建工单（create-work-order 工具）：L1 路径，由客服 Agent 调用。
+     *
+     * <p>复用 WorkOrderApplicationService.createWorkOrder()，设置 createdByType=AGENT。</p>
+     */
+    UUID agentCreateWorkOrder(UUID agentRunId, UUID unitId, String description,
+                               String contactPhone, String category, UUID conversationId,
+                               UUID messageId, String idempotencyKey);
+
     /** Agent 分类工单（classify-work-order 工具）：记录分类结果，不做任何派单操作。 */
     void agentClassifyWorkOrder(UUID agentRunId, UUID workOrderId, String category, String riskLevel,
                                 String l3Reason, UUID recommendedRepairerId,

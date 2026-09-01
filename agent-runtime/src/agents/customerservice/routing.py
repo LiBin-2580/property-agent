@@ -154,6 +154,7 @@ def route_action(state: dict[str, object]) -> str:
 
     Spec §6.1：根据 actionPlan 和 writes_allowed 决定路由。
     ROUTE_TO_COLLECTION 直接 finalize，不创建 WorkItem（Collection Agent 自行管理）。
+    ROUTE_TO_REPAIR 且信息完整时路由到 create_work_order（M5 接线）。
     """
     action_plan = state.get("action_plan", "")
     writes_allowed = state.get("writes_allowed", False)
@@ -167,6 +168,14 @@ def route_action(state: dict[str, object]) -> str:
         return "compose_clarify"
     elif action_plan == ActionPlan.ROUTE_TO_COLLECTION.value:
         return "finalize"
+    elif action_plan == ActionPlan.ROUTE_TO_REPAIR.value:
+        # M5 接线：信息完整时创建工单，否则降级到 create-work-item
+        unit_id = state.get("unit_id", "")
+        user_message = state.get("user_message", "")
+        owner_phone = state.get("owner_phone", "")
+        if unit_id and user_message and owner_phone:
+            return "create_work_order"
+        return "create_work_item"
     else:
         return "create_work_item"
 

@@ -14,6 +14,7 @@ from agents.customerservice.nodes import (
     compose_answer,
     compose_clarify,
     create_work_item,
+    create_work_order_from_conversation,
     finalize,
     knowledge_search,
     normalize_input,
@@ -58,6 +59,9 @@ def build_customer_service_graph(
     async def _create_work_item(state: CustomerServiceState) -> dict[str, object]:
         return await create_work_item(state, tool_executor)
 
+    async def _create_work_order(state: CustomerServiceState) -> dict[str, object]:
+        return await create_work_order_from_conversation(state, tool_executor)
+
     graph.add_node("query_context", _query_context)
     graph.add_node("classify_intent", _classify_intent)
     graph.add_node("validate_decision", validate_decision_node)
@@ -66,6 +70,7 @@ def build_customer_service_graph(
     graph.add_node("compose_clarify", compose_clarify)
     graph.add_node("reply_message", _reply_message)
     graph.add_node("create_work_item", _create_work_item)
+    graph.add_node("create_work_order", _create_work_order)
     graph.add_node("finalize", finalize)
 
     # 设置入口
@@ -88,6 +93,7 @@ def build_customer_service_graph(
             "knowledge_search": "knowledge_search",
             "compose_clarify": "compose_clarify",
             "create_work_item": "create_work_item",
+            "create_work_order": "create_work_order",
             "finalize": "finalize",
         },
     )
@@ -106,6 +112,9 @@ def build_customer_service_graph(
 
     # 固定边：create_work_item → finalize
     graph.add_edge("create_work_item", "finalize")
+
+    # 固定边：create_work_order → finalize
+    graph.add_edge("create_work_order", "finalize")
 
     # 固定边：finalize → END
     graph.add_edge("finalize", END)
