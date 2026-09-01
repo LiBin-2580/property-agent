@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.55.0
+version: 1.55.1
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -142,11 +142,12 @@ M1—M6 已完成并归档，其中 M5 PR #32、M6 PR #30 已合入 main。M7 �
   - 前端：Vue 3.5.41 + Vite 7.3.6 + Element Plus 2.14.4，`vue-tsc`/ESLint/build 全绿；`packages/api-client` 生成 Client 入 Git，`check:client` 通过。
   - Agent Runtime：Python 3.13.12 + FastAPI + LangGraph 1.2.10，`ruff`/`mypy`/`pytest`（88 个）全绿；`serviceAuth` 契约两端落地；Model Gateway 完成真实 HTTP mock 网关连通验证。
 - 测试基线：
-  - Java：338/338 全绿（含 M7 新增 45 个 collection 测试）。
+  - Java：347/347 全绿（含 M7 collection 与 M8-1 AuditIntegrationTest）。
   - 前端：65/65 全绿。
   - Python：88/88 全绿（含 13 个 collection eval）。
-  - Migration：V1~V23 已实现；合并后统一验证结果见本次 merge 验证。
-- 统一验证命令：`npm run verify` 本地全绿；CI 流水线（`.github/workflows/ci.yml`）按 Quality Spec §18 编排，PR/主干阻塞失败阻止合并。
+  - Migration：V1~V23 全部通过。
+- 合并后验证（2026-09-01）：Java 347/347、Python 88/88（ruff/mypy/pytest）、前端 65/65、OpenAPI、Client drift、typecheck/lint/build、`git diff --check` 全部通过；首次统一脚本受本机 Java 8 默认环境和一次 Windows Redocly/libuv 进程异常影响，切换 JDK 17并分项重跑后全部获得 exit 0。
+- CI 流水线（`.github/workflows/ci.yml`）按 Quality Spec §18 编排，PR/主干阻塞失败阻止合并。
 - M1 验收（2026-08-12）：P002-M1-6 人工验收清单 A—D 全部通过。P001 归档。
 - M2 验收（2026-08-19，P003-M2-6）：US-001/US-002 完整链路通过，AC-001~005/AC-028 验收完成。P003 归档。
 - M3 验收（2026-08-21，P004-M3-6）：US-003 人工链路通过，AC-008/AC-031 验收完成。P004 归档。

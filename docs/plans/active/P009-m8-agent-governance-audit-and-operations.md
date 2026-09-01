@@ -260,7 +260,7 @@ git diff --check
 - [x] 2026-08-31：M8-0 — 形成解决方案并提交 Review（API v1.0.9：pause/resume 改 scopeType+scopeId，FailedTaskStatus 四态，角色域规则，看板口径，文档传播），3 轮 Review follow-up 完成（权限模型修正、FailedTask RETRY→FAILED、AuditActorType、businessDomain 角色裁剪）。
 - [x] 2026-08-31：李彬确认 M8-0 方案并允许 stacked implementation，BLK-P009-001～006 全部关闭，P009 转 Active v1.0.0。
 - [x] 2026-09-01：M8-1 初版实现 V23 AuditEvent/Operations 基础并完成首轮 Review；CHECK/最小权限、OperationsEvent 事务幂等、失败审计独立事务及首批业务接线待 follow-up。
-- [x] 2026-09-01：按李彬要求合入 `origin/main`（20b6417）及最新 stacked M7（9a845df）；解决 `docs/00-index.md`、`docs/CURRENT.md` 冲突，统一验证待执行。
+- [x] 2026-09-01：按李彬要求合入 `origin/main`（20b6417）及最新 stacked M7（9a845df）；解决 `docs/00-index.md`、`docs/CURRENT.md` 冲突。合并后验证通过：Java 347/347、Python 88/88、前端 65/65、OpenAPI/Client/静态检查全绿。
 - [ ] M7 PR #33 最终合入 main 后再次同步 M8 基线（`git merge origin/main` + 全量验证）。
 - [ ] M8-1 Review follow-up；完成前不开始 M8-2。
 - [ ] M8-2～M8-8 实施。
@@ -273,6 +273,7 @@ git diff --check
 4. operations 按 System Design 不能反向控制业务状态机，也不能为看板直接跨模块 JOIN 表；必须使用公开端口或幂等投影。
 5. 项目负责人允许 stacked implementation；M8-1～M8-8 可在 M7 合并前提前实施；最终 PR 前必须 merge origin/main 并全量验证。
 6. 2026-09-01 首次同步时 `origin/main` 尚未包含 M7，因此先合入 main 的 M5 merge commit，再合入最新 M7 stacked 分支；PR #33 合入 main 后仍须再次 merge main，以纳入最终 merge commit和可能的后续修复。
+7. 合并后首次统一验证使用了系统默认 Java 8，修正为 JDK 17 后 Java 全绿；随后一次 Windows Redocly 子进程触发 libuv 断言，单独重跑 OpenAPI/Client 均 exit 0。该问题属于本机工具进程偶发，不改变代码验证结果。
 
 ## 14. 决策日志
 
