@@ -21,7 +21,7 @@ public interface AuditEventRepository {
      * event_hash already exists (exact idempotent replay). Throws if same id
      * but different event_hash (conflict).</p>
      */
-    Optional<AuditEvent> append(AuditEvent event);
+    Optional<AuditEvent> append(AuditEvent event, UUID communityId);
 
     /** 按 ID 查询。 */
     Optional<AuditEvent> findById(UUID tenantId, UUID id);

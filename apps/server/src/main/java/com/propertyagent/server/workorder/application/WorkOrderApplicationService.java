@@ -421,7 +421,7 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         WorkOrder wo = loadForWrite(ctx, id, ifMatch);
         if (!WorkOrder.STATUS_PENDING_ASSIGNMENT.equals(wo.getStatus())) throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "当前状态不允许派单");
         if (WorkOrder.RISK_L3.equals(wo.getRiskLevel())) {
-            UUID workItemId = workItemService.createWorkItemIfAbsent(ctx.tenantId(), ctx.communityId(), "L3_CASE", id, wo.getDescription(), null, "work-order:l3:" + id);
+            UUID workItemId = workItemService.createWorkItemIfAbsent(ctx.tenantId(), ctx.communityId(), "L3_CASE", id, wo.getDescription(), null, "work-order:l3:" + id, "WORK_ORDER");
             completeIdempotencySnapshot(ctx.tenantId(), idempotencyKey, new WorkOrderDtos.AssignmentDeferredResponse("WORK_ITEM_CREATED", null, workItemId, "L3 高风险，已转人工"));
             return new WorkOrderDtos.AssignmentCommandResult(new WorkOrderDtos.AssignmentDeferredResponse("WORK_ITEM_CREATED", null, workItemId, "L3 高风险，已转人工"), false);
         }

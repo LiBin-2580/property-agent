@@ -16,10 +16,10 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * FailedTaskService 实现（M4-3，假设 6）。
+ * FailedTaskService 实现。
  *
- * <p>M8-1 Review follow-up round 2：接受可信 businessDomain，
- * 禁止通过 taskType 字符串猜测。审计通过 ApplicationEventPublisher 发布。</p>
+ * <p>M8-1 Review follow-up round 3：接受可信 businessDomain，
+ * 无默认 OPERATIONS 兼容重载。</p>
  */
 @Service
 public class FailedTaskServiceImpl implements FailedTaskService {
@@ -36,18 +36,6 @@ public class FailedTaskServiceImpl implements FailedTaskService {
     }
 
     @Override
-    @Transactional
-    public UUID register(UUID tenantId, UUID communityId, UUID taskId, String taskType,
-                         int attempts, int maxAttempts, boolean retryable,
-                         String lastErrorCode, String lastErrorMessage, String correlationId) {
-        return register(tenantId, communityId, taskId, taskType,
-                attempts, maxAttempts, retryable, lastErrorCode, lastErrorMessage,
-                correlationId, AuditEventService.DOMAIN_OPERATIONS);
-    }
-
-    /**
-     * 登记失败任务（接受可信 businessDomain）。
-     */
     @Transactional
     public UUID register(UUID tenantId, UUID communityId, UUID taskId, String taskType,
                          int attempts, int maxAttempts, boolean retryable,

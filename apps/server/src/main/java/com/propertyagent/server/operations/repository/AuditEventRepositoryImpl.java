@@ -3,38 +3,62 @@ package com.propertyagent.server.operations.repository;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.propertyagent.server.operations.api.AuditIdempotencyConflictException;
 import com.propertyagent.server.operations.domain.AuditEvent;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Savepoint;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+
+import javax.sql.DataSource;
 
 @Repository
 public class AuditEventRepositoryImpl implements AuditEventRepository {
 
     private final AuditEventMapper mapper;
+    private final DataSource dataSource;
 
-    public AuditEventRepositoryImpl(AuditEventMapper mapper) {
+    public AuditEventRepositoryImpl(AuditEventMapper mapper, JdbcTemplate jdbc, DataSource dataSource) {
         this.mapper = mapper;
+        this.dataSource = dataSource;
     }
 
+    /**
+     * 原子 insert：使用 SAVEPOINT 防止 DuplicateKeyException 中止外层事务。
+     * 返回 empty 表示精确幂等重放（同 eventId+同 hash）。
+     */
     @Override
-    public Optional<AuditEvent> append(AuditEvent event) {
-        // Check-first to avoid PostgreSQL aborted-transaction state on DuplicateKeyException
-        Optional<AuditEvent> existing = findById(event.getTenantId(), event.getId());
-        if (existing.isPresent()) {
-            if (event.getEventHash() != null
-                    && event.getEventHash().equals(existing.get().getEventHash())) {
-                // Same id + same hash → exact idempotent replay
-                return Optional.empty();
+    public Optional<AuditEvent> append(AuditEvent event, UUID communityId) {
+        try {
+            Connection conn = DataSourceUtils.getConnection(dataSource);
+            Savepoint sp = conn.setSavepoint("audit_insert");
+            try {
+                mapper.insert(event);
+                conn.releaseSavepoint(sp);
+                return Optional.of(event);
+            } catch (DuplicateKeyException e) {
+                // Roll back to savepoint (not the whole transaction)
+                conn.rollback(sp);
+                // Transaction is valid again after savepoint rollback
+                Optional<AuditEvent> existing = findById(event.getTenantId(), event.getId());
+                if (existing.isPresent() && event.getEventHash() != null
+                        && event.getEventHash().equals(existing.get().getEventHash())) {
+                    return Optional.empty(); // exact idempotent replay
+                }
+                throw new AuditIdempotencyConflictException(
+                        "eventId " + event.getId() + " 已存在但 event_hash 不同（冲突重放）");
+            } finally {
+                DataSourceUtils.releaseConnection(conn, dataSource);
             }
-            // Same id + different hash → conflict
-            throw new AuditIdempotencyConflictException(
-                    "eventId " + event.getId() + " 已存在但 event_hash 不同（冲突重放）");
+        } catch (SQLException ex) {
+            throw new RuntimeException("Savepoint 操作失败", ex);
         }
-        mapper.insert(event);
-        return Optional.of(event);
     }
 
     @Override

@@ -263,7 +263,8 @@ git diff --check
 - [x] 2026-09-01：按李彬要求合入 `origin/main`（20b6417）及最新 stacked M7（9a845df）；解决 `docs/00-index.md`、`docs/CURRENT.md` 冲突。合并后验证通过：Java 347/347、Python 88/88、前端 65/65、OpenAPI/Client/静态检查全绿。
 - [x] 2026-09-01：M7 PR #33 已合入 main；M8 执行 `git merge origin/main` 同步（commit 1ea5f5e），冲突仅 `docs/CURRENT.md` 已解决。合并后验证：Java 361/361、Python 88/88、前端 73/73、OpenAPI/Client 全绿。
 - [x] 2026-09-01：M8-1 Review follow-up round 1 完成——V23 CHECK/最小权限/context 安全、OperationsEvent 类型安全、AuditEventService 重构（append/appendIsolated + REQUIRES_NEW + RLS GUCs）、OperationsEventListener（BEFORE_COMMIT）、幂等重放（DuplicateKeyException）、首批业务接线（LOGIN_SUCCEEDED/FAILED appendIsolated、TOOL_CALL SUCCESS/REJECTED、APPROVAL_DECISION 四态、FAILED_TASK_REGISTERED、WORK_ITEM_CREATED 幂等）、23 项审计集成测试。Java 361/361 全绿。
-- [ ] M8-1 Review follow-up round 2——event_hash 幂等冲突检测（V23 + canonical SHA-256）、ApplicationEventPublisher 事务事件发布（Approval/FailedTask/WorkItem 改用 eventPublisher、ToolPipeline SUCCESS 改用 eventPublisher + BEFORE_COMMIT）、ToolPipeline 写工具真实 @Transactional（REJECTED/FAILURE 使用 appendIsolated）、context 递归安全（Iterable/array）、业务域映射（WorkItem type→domain、FailedTask 接受可信 businessDomain）、Approval 固定 L2。Java 361/361 全绿。待最终确认标完成。
+- [x] 2026-09-01：M8-1 Review follow-up round 2——event_hash 幂等冲突检测、ApplicationEventPublisher 事务事件发布、ToolPipeline 真实 @Transactional、context 递归安全、业务域映射、Approval L2。Java 361/361。
+- [ ] M8-1 Review follow-up round 3——SAVEPOINT 幂等冲突（dropped UNIQUE(id,event_hash) index, mapper+savepoint）、event_hash 全业务字段覆盖（sorted context keys）、ToolPipeline 统一异常出口（private doRun, BusinessException→REJECTED, 系统异常→FAILURE, 每次最多一条审计）、FailedTaskService 接口 businessDomain（无默认重载）、WorkItemService 共享类型显式 domain（L3_CASE/APPROVAL/FAILED_TASK）、AgentRunDispatcher 传可信 AGENT 域。Java 361/361。待 Reviewer 确认标完成。
 - [ ] M8-2～M8-8 实施。
 
 ## 13. 发现与意外

@@ -58,7 +58,6 @@ CREATE INDEX idx_audit_event_tenant_object ON audit_event (tenant_id, object_typ
 CREATE INDEX idx_audit_event_correlation ON audit_event (tenant_id, correlation_id)
     WHERE correlation_id IS NOT NULL;
 CREATE INDEX idx_audit_event_tenant_action ON audit_event (tenant_id, action, occurred_at DESC);
-CREATE UNIQUE INDEX idx_audit_event_id_hash ON audit_event (id, event_hash);
 
 -- 3. FORCE RLS（tenant + community 双条件 + WITH CHECK）
 ALTER TABLE audit_event ENABLE ROW LEVEL SECURITY;

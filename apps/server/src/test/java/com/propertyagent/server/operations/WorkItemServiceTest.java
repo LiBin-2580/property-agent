@@ -23,7 +23,7 @@ class WorkItemServiceTest {
         UUID existing = UUID.randomUUID();
         when(repository.insertIfAbsent(any())).thenReturn(0);
         when(repository.findByBusinessKey(tenant, "wo:1")).thenReturn(Optional.of(existing));
-        assertEquals(existing, service.createWorkItemIfAbsent(tenant, community, "L3_CASE", object, "risk", null, "wo:1"));
+        assertEquals(existing, service.createWorkItemIfAbsent(tenant, community, "L3_CASE", object, "risk", null, "wo:1", "WORK_ORDER"));
         verify(repository).findByBusinessKey(tenant, "wo:1");
     }
 
@@ -39,8 +39,8 @@ class WorkItemServiceTest {
     @Test
     void differentBusinessKeysCreateSeparateRows() {
         when(repository.insertIfAbsent(any())).thenReturn(1);
-        UUID first = service.createWorkItemIfAbsent(tenant, community, "L3_CASE", object, "first", null, "wo:1");
-        UUID second = service.createWorkItemIfAbsent(tenant, community, "L3_CASE", object, "second", null, "wo:2");
+        UUID first = service.createWorkItemIfAbsent(tenant, community, "L3_CASE", object, "first", null, "wo:1", "WORK_ORDER");
+        UUID second = service.createWorkItemIfAbsent(tenant, community, "L3_CASE", object, "second", null, "wo:2", "WORK_ORDER");
         verify(repository, times(2)).insertIfAbsent(any());
         org.junit.jupiter.api.Assertions.assertNotEquals(first, second);
     }

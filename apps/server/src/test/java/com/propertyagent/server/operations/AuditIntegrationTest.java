@@ -568,7 +568,6 @@ class AuditIntegrationTest {
 
     private UUID createTestEvent() {
         UUID eventId = UUID.randomUUID();
-        // Set RLS GUCs on seed connection (FORCE RLS applies to all roles)
         seed.execute("SELECT set_config('app.tenant_id', '" + TENANT_A + "', true)");
         seed.execute("SELECT set_config('app.community_id', '" + COMMUNITY_A + "', true)");
         String hash = "aabbccdd".repeat(8); // 64 hex chars
@@ -576,7 +575,6 @@ class AuditIntegrationTest {
                 INSERT INTO audit_event (id, tenant_id, community_id, business_domain,
                     actor_type, action, object_type, object_id, result, context, event_hash, occurred_at, created_at)
                 VALUES (?, ?, ?, 'SECURITY', 'STAFF', 'TEST', 'test', ?, 'SUCCESS', '{}'::jsonb, ?, now(), now())
-                ON CONFLICT (id, event_hash) DO NOTHING
                 """, eventId, TENANT_A, COMMUNITY_A, UUID.randomUUID(), hash);
         return eventId;
     }

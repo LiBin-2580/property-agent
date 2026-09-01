@@ -82,7 +82,7 @@ public class AuditEventServiceImpl implements AuditEventService {
         String eventHash = event.computeHash(contextJson);
 
         AuditEvent entity = toEntity(event, contextJson, eventHash);
-        Optional<AuditEvent> result = repository.append(entity);
+        Optional<AuditEvent> result = repository.append(entity, event.communityId());
 
         if (result.isPresent() && result.get().getId().equals(entity.getId())
                 && result.get().getEventHash() != null
@@ -101,7 +101,9 @@ public class AuditEventServiceImpl implements AuditEventService {
             return "{}";
         }
         try {
-            String json = objectMapper.writeValueAsString(ctx);
+            // 排序 key 确保相同语义产生相同 JSON
+            Object sorted = OperationsEvent.sortContextKeys(ctx);
+            String json = objectMapper.writeValueAsString(sorted);
             if (json.getBytes(StandardCharsets.UTF_8).length > MAX_CONTEXT_BYTES) {
                 throw new IllegalArgumentException("context 超过 16 KiB 限制");
             }

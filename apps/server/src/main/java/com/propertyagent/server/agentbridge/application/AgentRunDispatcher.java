@@ -3,6 +3,7 @@ package com.propertyagent.server.agentbridge.application;
 import com.propertyagent.server.agentbridge.domain.AgentRun;
 import com.propertyagent.server.agentbridge.repository.AgentRunRepository;
 import com.propertyagent.server.customerservice.api.ConversationProcessingStateUpdater;
+import com.propertyagent.server.operations.api.AuditEventService;
 import com.propertyagent.server.operations.api.FailedTaskService;
 import com.propertyagent.server.shared.TenantContext;
 import org.slf4j.Logger;
@@ -192,7 +193,8 @@ public class AgentRunDispatcher {
                     false,
                     String.valueOf(ex.getStatusCode()),
                     ex.getMessage(),
-                    run.getCorrelationId());
+                    run.getCorrelationId(),
+                    AuditEventService.DOMAIN_AGENT);
         } catch (Exception registerEx) {
             log.error("failed_task_register_error agentRunId={} error={}",
                     run.getAgentRunId(), registerEx.getMessage(), registerEx);

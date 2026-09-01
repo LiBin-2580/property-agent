@@ -19,20 +19,33 @@ import java.util.UUID;
 import java.util.Optional;
 
 /**
- * WorkItemService 实现（M4-3，假设 5）。
+ * WorkItemService 实现。
  *
- * <p>M8-1 Review follow-up round 2：businessDomain 按 WorkItem type 映射，
- * 审计通过 ApplicationEventPublisher 发布。</p>
+ * <p>M8-1 Review follow-up round 3：共享类型（L3_CASE/APPROVAL/FAILED_TASK）
+ * 必须传可信 businessDomain，仅无歧义类型允许内部映射。</p>
  */
 @Service
 public class WorkItemServiceImpl implements WorkItemService {
 
     private static final Logger log = LoggerFactory.getLogger(WorkItemServiceImpl.class);
 
-    private static final Set<String> VALID_TYPES = Set.of(
+    /** 无歧义类型（内部映射 domain）。 */
+    private static final Set<String> UNAMBIGUOUS_TYPES = Set.of(
             "CONVERSATION", "WORK_ORDER_INSPECTION", "COLLECTION",
-            "APPROVAL", "FAILED_TASK", "L3_CASE", "AGENT_RECOVERY", "WORK_ORDER_TIMEOUT"
+            "AGENT_RECOVERY", "WORK_ORDER_TIMEOUT"
     );
+
+    /** 共享类型（必须传 businessDomain）。 */
+    private static final Set<String> SHARED_TYPES = Set.of(
+            "L3_CASE", "APPROVAL", "FAILED_TASK"
+    );
+
+    private static final Set<String> ALL_VALID_TYPES;
+    static {
+        var s = new java.util.HashSet<>(UNAMBIGUOUS_TYPES);
+        s.addAll(SHARED_TYPES);
+        ALL_VALID_TYPES = Set.copyOf(s);
+    }
 
     private static final int MAX_SUMMARY_LENGTH = 2000;
 
@@ -52,26 +65,23 @@ public class WorkItemServiceImpl implements WorkItemService {
     }
 
     @Override
-    @Transactional(readOnly = true)
-    public Optional<UUID> findByBusinessKey(UUID tenantId, String businessKey) {
-        return workItemRepository.findByBusinessKey(tenantId, businessKey);
+    @Transactional
+    public UUID createWorkItem(UUID tenantId, UUID communityId, String type,
+                               UUID objectId, String summary, UUID assignedToId, String businessKey) {
+        return createWorkItem(tenantId, communityId, type, objectId, summary, assignedToId, businessKey, null);
     }
 
     @Override
     @Transactional
     public UUID createWorkItem(UUID tenantId, UUID communityId, String type,
-                               UUID objectId, String summary, UUID assignedToId, String businessKey) {
-        if (type == null || !VALID_TYPES.contains(type)) {
-            throw new BusinessException("INVALID_WORK_ITEM_TYPE", HttpStatus.BAD_REQUEST,
-                    "无效的工单类型: " + type);
+                               UUID objectId, String summary, UUID assignedToId, String businessKey,
+                               String businessDomain) {
+        validateType(type);
+        if (SHARED_TYPES.contains(type) && (businessDomain == null || businessDomain.isBlank())) {
+            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
+                    "共享类型 " + type + " 必须传可信 businessDomain");
         }
-        if (summary == null || summary.isBlank()) {
-            throw new BusinessException("INVALID_SUMMARY", HttpStatus.BAD_REQUEST, "工单摘要不能为空");
-        }
-        if (summary.length() > MAX_SUMMARY_LENGTH) {
-            throw new BusinessException("SUMMARY_TOO_LONG", HttpStatus.BAD_REQUEST,
-                    "工单摘要长度不能超过 " + MAX_SUMMARY_LENGTH + " 字符");
-        }
+        validateSummary(summary);
 
         WorkItem workItem = new WorkItem();
         workItem.setId(UUID.randomUUID());
@@ -88,13 +98,14 @@ public class WorkItemServiceImpl implements WorkItemService {
 
         workItemRepository.insert(workItem);
 
+        String domain = businessDomain != null ? businessDomain : resolveUnambiguousDomain(type);
         String corrId = businessKey != null && businessKey.length() > 64
                 ? businessKey.substring(0, 64) : businessKey;
         eventPublisher.publishEvent(new OperationsEvent(
                 UUID.randomUUID(),
                 tenantId, communityId,
                 Instant.now(),
-                resolveWorkItemDomain(type),
+                domain,
                 AuditEventService.ACTOR_SYSTEM,
                 null, "系统",
                 assignedToId,
@@ -104,22 +115,36 @@ public class WorkItemServiceImpl implements WorkItemService {
                 AuditEventService.RESULT_SUCCESS,
                 null, corrId, null));
 
-        log.info("work_item_created id={} type={} tenantId={}", workItem.getId(), type, tenantId);
+        log.info("work_item_created id={} type={} domain={} tenantId={}", workItem.getId(), type, domain, tenantId);
         return workItem.getId();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<UUID> findByBusinessKey(UUID tenantId, String businessKey) {
+        return workItemRepository.findByBusinessKey(tenantId, businessKey);
     }
 
     @Override
     @Transactional
     public UUID createWorkItemIfAbsent(UUID tenantId, UUID communityId, String type,
                                        UUID objectId, String summary, UUID assignedToId, String businessKey) {
+        return createWorkItemIfAbsent(tenantId, communityId, type, objectId, summary, assignedToId, businessKey, null);
+    }
+
+    @Override
+    @Transactional
+    public UUID createWorkItemIfAbsent(UUID tenantId, UUID communityId, String type,
+                                       UUID objectId, String summary, UUID assignedToId, String businessKey,
+                                       String businessDomain) {
         if (businessKey == null || businessKey.isBlank())
-            return createWorkItem(tenantId, communityId, type, objectId, summary, assignedToId, null);
-        if (type == null || !VALID_TYPES.contains(type))
-            throw new BusinessException("INVALID_WORK_ITEM_TYPE", HttpStatus.BAD_REQUEST, "无效的工单类型: " + type);
-        if (summary == null || summary.isBlank())
-            throw new BusinessException("INVALID_SUMMARY", HttpStatus.BAD_REQUEST, "工单摘要不能为空");
-        if (summary.length() > MAX_SUMMARY_LENGTH)
-            throw new BusinessException("SUMMARY_TOO_LONG", HttpStatus.BAD_REQUEST, "工单摘要长度不能超过 " + MAX_SUMMARY_LENGTH + " 字符");
+            return createWorkItem(tenantId, communityId, type, objectId, summary, assignedToId, null, businessDomain);
+        validateType(type);
+        if (SHARED_TYPES.contains(type) && (businessDomain == null || businessDomain.isBlank())) {
+            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
+                    "共享类型 " + type + " 必须传可信 businessDomain");
+        }
+        validateSummary(summary);
 
         Instant now = Instant.now();
         WorkItem item = new WorkItem();
@@ -136,12 +161,13 @@ public class WorkItemServiceImpl implements WorkItemService {
         item.setUpdatedAt(now);
 
         if (workItemRepository.insertIfAbsent(item) == 1) {
+            String domain = businessDomain != null ? businessDomain : resolveUnambiguousDomain(type);
             String corrId = businessKey.length() > 64 ? businessKey.substring(0, 64) : businessKey;
             eventPublisher.publishEvent(new OperationsEvent(
                     UUID.randomUUID(),
                     tenantId, communityId,
                     Instant.now(),
-                    resolveWorkItemDomain(type),
+                    domain,
                     AuditEventService.ACTOR_SYSTEM,
                     null, "系统",
                     assignedToId,
@@ -156,27 +182,30 @@ public class WorkItemServiceImpl implements WorkItemService {
                 .orElseThrow(() -> new IllegalStateException("幂等 WorkItem 插入后无法读取"));
     }
 
-    /**
-     * WorkItem type → businessDomain 映射。
-     *
-     * <ul>
-     *   <li>CONVERSATION → CUSTOMER_SERVICE</li>
-     *   <li>WORK_ORDER_INSPECTION / WORK_ORDER_TIMEOUT / L3_CASE → WORK_ORDER</li>
-     *   <li>COLLECTION → COLLECTION</li>
-     *   <li>APPROVAL → APPROVAL（按目标域）</li>
-     *   <li>FAILED_TASK → OPERATIONS（由 FailedTask 提供可信 domain）</li>
-     *   <li>AGENT_RECOVERY → AGENT</li>
-     *   <li>其他 → OPERATIONS（仅 ROLE-001 可见）</li>
-     * </ul>
-     */
-    private static String resolveWorkItemDomain(String type) {
+    private void validateType(String type) {
+        if (type == null || !ALL_VALID_TYPES.contains(type)) {
+            throw new BusinessException("INVALID_WORK_ITEM_TYPE", HttpStatus.BAD_REQUEST,
+                    "无效的工单类型: " + type);
+        }
+    }
+
+    private void validateSummary(String summary) {
+        if (summary == null || summary.isBlank()) {
+            throw new BusinessException("INVALID_SUMMARY", HttpStatus.BAD_REQUEST, "工单摘要不能为空");
+        }
+        if (summary.length() > MAX_SUMMARY_LENGTH) {
+            throw new BusinessException("SUMMARY_TOO_LONG", HttpStatus.BAD_REQUEST,
+                    "工单摘要长度不能超过 " + MAX_SUMMARY_LENGTH + " 字符");
+        }
+    }
+
+    /** 无歧义类型内部映射。 */
+    private static String resolveUnambiguousDomain(String type) {
         if (type == null) return AuditEventService.DOMAIN_OPERATIONS;
         return switch (type) {
             case "CONVERSATION" -> AuditEventService.DOMAIN_CUSTOMER_SERVICE;
-            case "WORK_ORDER_INSPECTION", "WORK_ORDER_TIMEOUT", "L3_CASE" ->
-                    AuditEventService.DOMAIN_WORK_ORDER;
+            case "WORK_ORDER_INSPECTION", "WORK_ORDER_TIMEOUT" -> AuditEventService.DOMAIN_WORK_ORDER;
             case "COLLECTION" -> AuditEventService.DOMAIN_COLLECTION;
-            case "APPROVAL" -> AuditEventService.DOMAIN_APPROVAL;
             case "AGENT_RECOVERY" -> AuditEventService.DOMAIN_AGENT;
             default -> AuditEventService.DOMAIN_OPERATIONS;
         };

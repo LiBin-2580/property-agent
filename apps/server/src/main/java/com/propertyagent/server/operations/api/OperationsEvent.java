@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 
 /**
@@ -60,9 +61,6 @@ public record OperationsEvent(
     /**
      * 校验 context 安全性：递归检查 Map、Iterable、Object array 中的敏感键。
      *
-     * <p>大小校验由调用方（AuditEventServiceImpl）在 Jackson 序列化后按 UTF-8 字节计算，
-     * 此方法只负责敏感键拒绝。</p>
-     *
      * @throws IllegalArgumentException 如果包含敏感键
      */
     public void validateContext() {
@@ -86,7 +84,6 @@ public record OperationsEvent(
                 validateValue(arr[i], path + "[" + i + "]");
             }
         }
-        // 标量值不检查键
     }
 
     private static void validateMap(Map<String, Object> map, String path) {
@@ -104,13 +101,24 @@ public record OperationsEvent(
     /**
      * 计算规范化事件哈希（SHA-256），用于幂等冲突检测。
      *
-     * <p>包含 eventId + action + objectType + objectId + result + businessDomain + context JSON。
-     * 相同业务语义产生相同 hash。</p>
+     * <p>覆盖所有业务字段：tenantId, communityId, businessDomain, actorType, actorId,
+     * subjectActorId, action, riskLevel, objectType, objectId, fromState, toState,
+     * result, reason, correlationId, contextJson。
+     * 排除 occurredAt/createdAt（时间戳不影响业务语义）。
+     * context Map key 递归排序后再序列化。</p>
+     *
+     * @param contextJson 已排序的 context JSON 字符串
      */
     public String computeHash(String contextJson) {
-        String canonical = eventId + "|" + action + "|" + objectType + "|"
-                + objectId + "|" + result + "|" + businessDomain + "|"
-                + (contextJson != null ? contextJson : "{}");
+        String canonical = String.join("|",
+                str(tenantId), str(communityId),
+                str(businessDomain), str(actorType), str(actorId), str(actorName),
+                str(subjectActorId),
+                str(action), str(riskLevel),
+                str(objectType), str(objectId),
+                str(fromState), str(toState),
+                str(result), str(reason), str(correlationId),
+                contextJson != null ? contextJson : "{}");
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             byte[] digest = md.digest(canonical.getBytes(StandardCharsets.UTF_8));
@@ -118,5 +126,25 @@ public record OperationsEvent(
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 not available", e);
         }
+    }
+
+    private static String str(Object o) {
+        return o != null ? o.toString() : "";
+    }
+
+    /**
+     * 递归排序 context Map 的 key，确保相同语义产生相同 JSON。
+     */
+    public static Object sortContextKeys(Object value) {
+        if (value instanceof Map<?, ?> map) {
+            TreeMap<String, Object> sorted = new TreeMap<>();
+            for (var entry : map.entrySet()) {
+                sorted.put(entry.getKey().toString(), sortContextKeys(entry.getValue()));
+            }
+            return sorted;
+        } else if (value instanceof List<?> list) {
+            return list.stream().map(OperationsEvent::sortContextKeys).toList();
+        }
+        return value;
     }
 }
