@@ -98,6 +98,9 @@ class AuditIntegrationTest {
     @Autowired
     private AuditEventCanonicalizer canonicalizer;
 
+    @Autowired
+    private tools.jackson.databind.ObjectMapper objectMapper;
+
     private JdbcTemplate seed;
 
     @BeforeEach
@@ -793,9 +796,8 @@ class AuditIntegrationTest {
 
         // context JSONB 可能因 PostgreSQL JSONB 存储而 key 顺序不同，
         // 通过反序列化比较语义等价
-        tools.jackson.databind.ObjectMapper mapper = new tools.jackson.databind.ObjectMapper();
-        Map<String, Object> persistedCtx = mapper.readValue(persisted.get().getContext(), Map.class);
-        Map<String, Object> expectedCtx = mapper.readValue(expected.canonicalContextJson(), Map.class);
+        Map<String, Object> persistedCtx = objectMapper.readValue(persisted.get().getContext(), Map.class);
+        Map<String, Object> expectedCtx = objectMapper.readValue(expected.canonicalContextJson(), Map.class);
         assertEquals(expectedCtx, persistedCtx,
                 "数据库存储的 context 反序列化后应与 Canonicalizer 输出语义一致");
     }
@@ -860,6 +862,60 @@ class AuditIntegrationTest {
         assertThrows(IllegalArgumentException.class,
                 () -> canonicalizer.canonicalize(event),
                 "非字符串 Map key 应被拒绝");
+    }
+
+    // ==================== TEST-OPS-030: 非字符串 context key 经服务链路被拒且不写入数据库 ====================
+
+    @Test
+    void append_nonStringContextKey_rejectedBeforeInsert() {
+        Map<Object, Object> badMap = new HashMap<>();
+        badMap.put(Integer.valueOf(99), "val");
+        Map<String, Object> ctx = new HashMap<>();
+        ctx.put("nested", badMap);
+
+        UUID eventId = UUID.randomUUID();
+        OperationsEvent event = new OperationsEvent(
+                eventId, TENANT_A, COMMUNITY_A, Instant.now(),
+                AuditEventService.DOMAIN_AGENT, AuditEventService.ACTOR_AGENT,
+                UUID.randomUUID(), "agent", null, "TOOL_CALL", "L1",
+                "agent_run", UUID.randomUUID(),
+                null, null, AuditEventService.RESULT_SUCCESS,
+                null, null, ctx);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> auditEventService.append(event),
+                "非字符串 context key 应经服务链路被拒绝");
+
+        assertFalse(auditEventRepository.findById(TENANT_A, eventId).isPresent(),
+                "被拒绝的事件不应写入数据库");
+    }
+
+    // ==================== TEST-OPS-031: null context key 经服务链路被拒且不写入数据库 ====================
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void append_nullContextKey_rejectedBeforeInsert() {
+        // 使用 HashMap 并通过反射插入 null key，绕过编译期类型检查
+        Map<String, Object> ctx = new HashMap<>();
+        Map<Object, Object> badMap = new HashMap<>();
+        badMap.put(null, "value");
+        ctx.put("wrapper", badMap);
+
+        UUID eventId = UUID.randomUUID();
+        OperationsEvent event = new OperationsEvent(
+                eventId, TENANT_A, COMMUNITY_A, Instant.now(),
+                AuditEventService.DOMAIN_AGENT, AuditEventService.ACTOR_AGENT,
+                UUID.randomUUID(), "agent", null, "TOOL_CALL", "L1",
+                "agent_run", UUID.randomUUID(),
+                null, null, AuditEventService.RESULT_SUCCESS,
+                null, null, ctx);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> auditEventService.append(event),
+                "null context key 应经服务链路被拒绝");
+
+        assertFalse(auditEventRepository.findById(TENANT_A, eventId).isPresent(),
+                "被拒绝的事件不应写入数据库");
     }
 
     // ==================== 辅助方法 ====================

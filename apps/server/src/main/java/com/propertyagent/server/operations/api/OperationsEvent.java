@@ -65,9 +65,7 @@ public record OperationsEvent(
 
     private static void validateValue(Object value, String path) {
         if (value instanceof Map<?, ?> map) {
-            @SuppressWarnings("unchecked")
-            Map<String, Object> cast = (Map<String, Object>) map;
-            validateMap(cast, path);
+            validateMap(map, path);
         } else if (value instanceof Iterable<?> iterable) {
             int i = 0;
             for (Object item : iterable) {
@@ -82,9 +80,15 @@ public record OperationsEvent(
         }
     }
 
-    private static void validateMap(Map<String, Object> map, String path) {
+    private static void validateMap(Map<?, ?> map, String path) {
         for (var entry : map.entrySet()) {
-            String key = entry.getKey();
+            Object rawKey = entry.getKey();
+            if (!(rawKey instanceof String key)) {
+                throw new IllegalArgumentException(
+                        "context Map key 必须是 String，实际"
+                                + (rawKey == null ? "null" : rawKey.getClass().getName())
+                                + (path.isEmpty() ? "" : "（路径: " + path + "）"));
+            }
             String fullPath = path.isEmpty() ? key : path + "." + key;
             if (SENSITIVE_KEYS.contains(key.toLowerCase())) {
                 throw new IllegalArgumentException(

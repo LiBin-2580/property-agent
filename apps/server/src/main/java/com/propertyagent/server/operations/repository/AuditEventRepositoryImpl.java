@@ -3,7 +3,6 @@ package com.propertyagent.server.operations.repository;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.propertyagent.server.operations.api.AuditIdempotencyConflictException;
 import com.propertyagent.server.operations.domain.AuditEvent;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,7 +15,7 @@ public class AuditEventRepositoryImpl implements AuditEventRepository {
 
     private final AuditEventMapper mapper;
 
-    public AuditEventRepositoryImpl(AuditEventMapper mapper, JdbcTemplate jdbc) {
+    public AuditEventRepositoryImpl(AuditEventMapper mapper) {
         this.mapper = mapper;
     }
 
