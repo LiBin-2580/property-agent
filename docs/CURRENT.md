@@ -110,8 +110,8 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 
 ## 下一步
 
-1. **M7 PR Review 与合入**：M7 里程碑已完成，等待正式 Review。
-2. **M5 客服 Agent `create-work-order` 接线**：OpenAPI/Agent Spec 已定义但未在 Java/ToolWhitelist/Python tool client 落地，需确认并接线。
+1. **M7 PR Review 与合入**：M7 里程碑已完成，PR #33 等待正式 Review 和合入。
+2. **M5 客服 Agent `create-work-order` 接线**：PR #33 合入后作为单独 PR 提交。OpenAPI/Agent Spec 已定义但未在 Java/ToolWhitelist/Python tool client 落地。
 3. **M8（Agent 治理、审计与运营看板）准备**：M7 PR 合入后可启动。
 
 ## 当前阻塞
