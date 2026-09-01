@@ -5,20 +5,20 @@ import {
   getCollectionTask,
   listArrears,
   listCollectionTasks,
-  type ArrearsResponse,
-  type CollectionTaskDetailResponse,
+  type ArrearsItemResponse,
   type CollectionTaskResponse,
+  type CollectionTaskStatus,
 } from '@property-agent/api-client'
 import { errorMessage } from '@/shared/api/errors'
 
 const loading = ref(false)
 const tasks = ref<CollectionTaskResponse[]>([])
-const arrears = ref<ArrearsResponse[]>([])
+const arrears = ref<ArrearsItemResponse[]>([])
 const total = ref(0)
 const page = ref(1)
-const query = reactive({ status: '', arrearsDaysMin: undefined as number | undefined, arrearsDaysMax: undefined as number | undefined, limit: 20 })
+const query = reactive({ status: '' as CollectionTaskStatus | '', arrearsDaysMin: undefined as number | undefined, arrearsDaysMax: undefined as number | undefined, limit: 20 })
 const detailVisible = ref(false)
-const detail = ref<CollectionTaskDetailResponse | null>(null)
+const detail = ref<CollectionTaskResponse | null>(null)
 const activeTab = ref('tasks')
 
 const STATUS_TEXT: Record<string, string> = { ACTIVE: '活跃', PAUSED: '已暂停', COMPLETED: '已完成', CANCELLED: '已取消' }
@@ -30,7 +30,7 @@ async function loadTasks() {
   try {
     const q: Record<string, unknown> = { offset: (page.value - 1) * query.limit, limit: query.limit }
     if (query.status) q.status = query.status
-    const { data } = await listCollectionTasks({ query: q as { status?: string; offset: number; limit: number } })
+    const { data } = await listCollectionTasks({ query: q as { status?: CollectionTaskStatus; offset: number; limit: number } })
     if (data) { tasks.value = data.items; total.value = data.total }
   } catch (err) { ElMessage.error(errorMessage(err, '加载催缴任务失败')) } finally { loading.value = false }
 }
@@ -75,20 +75,13 @@ onMounted(() => { loadTasks(); loadArrears() })
         <el-table v-loading="loading" :data="tasks" border>
           <el-table-column prop="id" label="任务 ID" min-width="280" show-overflow-tooltip>
             <template #default="{ row }">
-              <el-button link type="primary" @click="openDetail(row)">{{ row.id }}</el-button>
+              <el-button link type="primary" @click="openDetail(row as CollectionTaskResponse)">{{ row.id }}</el-button>
             </template>
           </el-table-column>
           <el-table-column prop="billId" label="账单 ID" min-width="280" show-overflow-tooltip />
-          <el-table-column prop="ownerAccountId" label="业主 ID" min-width="280" show-overflow-tooltip />
-          <el-table-column prop="unitId" label="房屋 ID" min-width="280" show-overflow-tooltip />
           <el-table-column label="状态" width="100">
             <template #default="{ row }">
               <el-tag :type="STATUS_TAG[row.status]">{{ STATUS_TEXT[row.status] || row.status }}</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="当前阶段" width="100">
-            <template #default="{ row }">
-              <el-tag>{{ STAGE_TEXT[row.currentStage] || `DAY_${row.currentStage}` }}</el-tag>
             </template>
           </el-table-column>
           <el-table-column prop="createdAt" label="创建时间" width="180" />
@@ -126,7 +119,6 @@ onMounted(() => { loadTasks(); loadArrears() })
           <el-descriptions-item label="状态">
             <el-tag :type="STATUS_TAG[detail.status]">{{ STATUS_TEXT[detail.status] || detail.status }}</el-tag>
           </el-descriptions-item>
-          <el-descriptions-item label="当前阶段">{{ STAGE_TEXT[detail.currentStage] || `DAY_${detail.currentStage}` }}</el-descriptions-item>
           <el-descriptions-item label="创建时间">{{ detail.createdAt }}</el-descriptions-item>
         </el-descriptions>
 
