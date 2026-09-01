@@ -495,6 +495,33 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
     }
 
     /**
+     * Agent 创建工单（create-work-order 工具）：L1 路径，由客服 Agent 调用。
+     *
+     * <p>复用 createWorkOrder() 逻辑，设置 createdByType=AGENT。</p>
+     */
+    @Override
+    @Transactional
+    public UUID agentCreateWorkOrder(UUID agentRunId, UUID unitId, String description,
+                                      String contactPhone, String category, UUID conversationId,
+                                      UUID messageId, String idempotencyKey) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx.tenantId(), ctx.communityId());
+        // 校验 unitId 存在
+        bindings.findUnitInTenant(ctx.tenantId(), unitId).orElseThrow(this::notFound);
+        // 构建请求
+        WorkOrderDtos.CreateWorkOrderRequest request = new WorkOrderDtos.CreateWorkOrderRequest(
+                unitId, category != null ? category : "GENERAL", description, contactPhone);
+        // 复用 createWorkOrder 逻辑（含幂等）
+        WorkOrderDtos.CreationResult result = createWorkOrder(request, idempotencyKey);
+        // 从 response 中提取工单 ID
+        if (result.response() instanceof WorkOrderDtos.WorkOrderResponse wo) {
+            return wo.id();
+        }
+        // replay 场景：从幂等记录中获取 ID
+        throw new BusinessException("INTERNAL_ERROR", HttpStatus.INTERNAL_SERVER_ERROR, "创建工单失败");
+    }
+
+    /**
      * Agent 分类工单（classify-work-order 工具）：记录分类结果，不做任何派单操作。
      */
     @Override

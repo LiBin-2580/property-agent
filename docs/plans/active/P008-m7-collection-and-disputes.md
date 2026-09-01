@@ -85,8 +85,8 @@ governing_document: docs/09-delivery-plan.md（M7 里程碑）
 | M7-4 | ✅ 服务争议 + 房屋级暂停 | M7-1 |
 | M7-5 | ✅ 审批执行器 + 后置接线 | M7-2, M7-3, M7-4 |
 | M7-6 | ✅ 财务追缴 Agent Subgraph | M7-5 |
-| M7-7 | ✅ 测试（Java 338/338 全绿 + Python 88/88 全绿） | M7-6 |
-| M7-P0 | ✅ P0 Review 问题修复（事务边界重构 + disputeId 提取） | M7-7 |
+| M7-7 | ✅ 测试（Java 338/338 全绿 + Python 89/89 全绿） | M7-6 |
+| M7-P0 | ✅ P0 Review 问题修复（事务边界重构 + disputeId 提取 + @Version 乐观锁） | M7-7 |
 | M7-8 | ✅ 验收文档 + 前端 PAGE-COL-001/PAGE-OWN-003 | M7-P0 |
 
 ### M7-P0 Review 问题修复（2026-08-31）

@@ -37,11 +37,11 @@ related_documents:
 
 ## 当前版本
 
-物业 Agent V1 实现阶段。M1—M7 已完成并归档。比赛交付日期为 2026 年 9 月 5 日，比赛后继续用于商务推广。
+物业 Agent V1 实现阶段。M1—M7 已完成并归档，M5 create-work-order 已接线。比赛交付日期为 2026 年 9 月 5 日，比赛后继续用于商务推广。
 
 ## 当前里程碑
 
-M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 main。M8 Agent 治理、审计与运营看板（P009）已 Active；M8-1 Review follow-up round 3 进行中（SAVEPOINT 幂等冲突、event_hash 全业务字段覆盖、ToolPipeline 统一异常出口、FailedTaskService/WorkItemService 共享类型显式 businessDomain）。M8 分支已同步最新 main。
+M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 main；M5 create-work-order 工具已接线。M8 Agent 治理、审计与运营看板（P009）已 Active；M8-1 Review follow-up round 3 进行中（M8-1a 原子插入与规范化哈希已完成，commit a434cce）。M8 分支已同步最新 main（6fb527f，PR #34）。
 
 ## 当前负责人
 
@@ -106,14 +106,13 @@ M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 
 
 ## 进行中
 
-- P009-M8（Agent 治理、审计与运营看板）：**M8-1 Review follow-up round 3 进行中**。SAVEPOINT 幂等冲突、event_hash 全业务字段覆盖（sorted context keys）、ToolPipeline 统一异常出口（BusinessException→REJECTED、系统异常→FAILURE）、FailedTaskService 接口 businessDomain、WorkItemService 共享类型显式 domain、361/361 Java 全绿。待 Reviewer 确认标完成。
+- P009-M8（Agent 治理、审计与运营看板）：**M8-1 Review follow-up round 3 进行中**。M8-1a 原子插入与规范化哈希已完成（commit a434cce）。Java 365/365 全绿。待 Reviewer 确认标完成。
 
 ## 下一步
 
-1. **M8-1 Review follow-up 已完成**：V23 CHECK/最小权限、OperationsEvent 类型安全、BEFORE_COMMIT/REQUIRES_NEW 事务策略、幂等重放、首批业务接线、23 项审计集成测试。
-2. **M8-2 AgentControl 全范围管理**：实现列表、暂停、恢复；按 scopeType 校验目标存在性。
-3. **M5 客服 Agent `create-work-order` 接线**：OpenAPI/Agent Spec 已定义但仍需确认 Java/ToolWhitelist/Python tool client 的最终落地状态。
-4. **M8 合并门禁**：已执行 `git merge origin/main`，冲突已解决；最终 PR 前仍需全量验证。
+1. **M8-1 Review follow-up**：M8-1a 已完成，M8-1b 待启动。
+2. **M8-2 AgentControl 全范围管理**：实现列表、暂停、恢复；按 scopeType 校校验目标存在性。
+3. **M8 合并门禁**：已执行 `git merge origin/main`，冲突已解决；最终 PR 前仍需全量验证。
 
 ## 当前阻塞
 
@@ -130,8 +129,8 @@ M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 
 - `docs/plans/completed/P005-m6-billing-and-payments.md`（已完成并归档，2026-08-31；M6 账单与缴费交付，PR #30 合入 main）
 - `docs/plans/completed/P006-m4-agent-runtime-and-customer-service-agent.md`（已完成并归档，2026-08-31；M4 Agent 运行时底座与客服 Agent 交付，M4 里程碑完成）
 - `docs/plans/completed/P007-m5-workorder-and-approval.md`（已完成并归档，2026-08-31；M5 报修工单闭环与 L2 审批交付，PR #32 合入 main）
-- `docs/plans/completed/P008-m7-collection-and-disputes.md`（已完成并归档，2026-09-01；M7 智能追缴交付，PR #33 合入 main）
-- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.0.0；M8-0 已确认，M8-1 AuditEvent/Operations 基础已实现并等待 Review follow-up，M8 分支已同步最新 main，负责人曾旭辉）
+- `docs/plans/completed/P008-m7-collection-and-disputes.md`（已完成并归档，2026-09-01；M7 智能追缴交付，含 create-work-order 接线，PR #33 合入 main）
+- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.0.0；M8-0 已确认，M8-1 Review follow-up round 3 进行中（M8-1a 已完成），负责人曾旭辉）
 
 ## 当前验证状态
 
@@ -142,11 +141,10 @@ M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 
   - 前端：Vue 3.5.41 + Vite 7.3.6 + Element Plus 2.14.4，`vue-tsc`/ESLint/build 全绿；`packages/api-client` 生成 Client 入 Git，`check:client` 通过。
   - Agent Runtime：Python 3.13.12 + FastAPI + LangGraph 1.2.10，`ruff`/`mypy`/`pytest`（88 个）全绿；`serviceAuth` 契约两端落地；Model Gateway 完成真实 HTTP mock 网关连通验证。
 - 测试基线：
-  - Java：361/361 全绿（含 M7 collection 与 M8-1 AuditIntegrationTest 23 项）。
+  - Java：365/365 全绿（含 M7 collection、M8-1 AuditIntegrationTest 25 项、M8-1a ConcurrencyTest 2 项）。
   - 前端：73/73 全绿。
-  - Python：88/88 全绿（含 13 个 collection eval）。
+  - Python：89/89 全绿（含 13 个 collection eval + 1 个路由测试）。
   - Migration：V1~V23 全部通过。
-- 合并后验证（2026-09-01 M8-1 Review follow-up round 3）：Java 361/361、Python 88/88（ruff/mypy src/pytest）、前端 73/73、OpenAPI valid、Client drift clean、typecheck/lint/build、`git diff --check` 全部 exit 0。
 - CI 流水线（`.github/workflows/ci.yml`）按 Quality Spec §18 编排，PR/主干阻塞失败阻止合并。
 - M1 验收（2026-08-12）：P002-M1-6 人工验收清单 A—D 全部通过。P001 归档。
 - M2 验收（2026-08-19，P003-M2-6）：US-001/US-002 完整链路通过，AC-001~005/AC-028 验收完成。P003 归档。
@@ -154,7 +152,7 @@ M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 
 - M4 验收（2026-08-23，P006-M4-6）：MiMo 真实联调成功，编造率 0，P/R 如实记录。P006 归档。
 - M5 验收（2026-08-29，P007-M5-8）：PR #32 于 2026-08-30 合入 main。P007 归档。
 - M6 验收（2026-08-22，P005-M6-8）：PR #30 合入 main。P005 归档。
-- M7 验收（2026-09-01，P008）：M7-0~M7-8 全部完成，PR #33 已合入 main。P008 归档。
+- M7 验收（2026-09-01，P008）：M7-0~M7-8 全部完成，含 create-work-order 接线，PR #33 已合入 main。P008 归档。
 
 ## 接手提示
 
