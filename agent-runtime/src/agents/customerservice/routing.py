@@ -139,10 +139,10 @@ def check_writes_allowed(
 
     # 任一意图不安全时不允许写工具
     # ROUTE_TO_COLLECTION 不在此列：Collection Agent 需要写工具（承诺/争议/提醒）
+    # ROUTE_TO_REPAIR 不在此列：客服 Agent 需要写工具（create-work-order，L1 写）
     for action in intent_actions:
         if action["action"] in (
             ActionPlan.ESCALATE.value,
-            ActionPlan.ROUTE_TO_REPAIR.value,
         ):
             return False
 

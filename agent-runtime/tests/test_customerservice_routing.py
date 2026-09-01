@@ -79,12 +79,23 @@ class TestRouteToCollectionRouting:
         assert route_action(state) == "create_work_item"
 
     def test_repair_still_creates_work_item(self):
-        """ROUTE_TO_REPAIR 仍走 create_work_item。"""
+        """ROUTE_TO_REPAIR 信息不完整时走 create_work_item。"""
         state: dict[str, object] = {
             "action_plan": ActionPlan.ROUTE_TO_REPAIR.value,
             "writes_allowed": True,
         }
         assert route_action(state) == "create_work_item"
+
+    def test_repair_with_complete_info_routes_to_create_work_order(self):
+        """ROUTE_TO_REPAIR 信息完整时走 create_work_order。"""
+        state: dict[str, object] = {
+            "action_plan": ActionPlan.ROUTE_TO_REPAIR.value,
+            "writes_allowed": True,
+            "unit_id": "unit-001",
+            "user_message": "水管漏水",
+            "owner_phone": "13800000001",
+        }
+        assert route_action(state) == "create_work_order"
 
 
 class TestCreateWorkItemSkipsCollection:
