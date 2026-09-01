@@ -1,13 +1,13 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.0.7
+  version: 1.0.8
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-08-27
+  last_updated: 2026-08-29
   last_reviewed: 2026-08-27
   source_of_truth_for:
     - HTTP API 字段与协议
@@ -22,7 +22,7 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.0.7
+  version: 1.0.8
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -4781,6 +4781,17 @@ components:
           type: array
           items: { $ref: '#/components/schemas/ReminderRecord' }
         nextActionAt: { type: [string, "null"], format: date-time }
+        promises:
+          type: array
+          items: { $ref: '#/components/schemas/PaymentPromiseResponse' }
+          description: 关联缴费承诺列表
+        disputes:
+          type: array
+          items: { $ref: '#/components/schemas/ServiceDisputeResponse' }
+          description: 关联服务争议列表
+        workOrderId: { type: [string, "null"], format: uuid, description: 关联工单 ID }
+        workOrderNo: { type: [string, "null"], description: 关联工单编号 }
+        workOrderStatus: { type: [string, "null"], description: 关联工单状态 }
         createdAt: { type: string, format: date-time }
         version: { type: string }
     CollectionTaskPage:
@@ -4870,6 +4881,7 @@ components:
             decidedBy: { type: string }
             decidedAt: { type: string, format: date-time }
         version: { type: string }
+        createdAt: { type: string, format: date-time }
     ServiceDisputePage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'

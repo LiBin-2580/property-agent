@@ -1,7 +1,7 @@
 ---
 title: M6 账单与缴费落地计划
 plan_id: P005
-status: Review
+status: Completed
 version: 1.1.0
 owner: 曾旭辉
 reviewers:

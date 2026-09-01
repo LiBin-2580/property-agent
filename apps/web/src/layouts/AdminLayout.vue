@@ -14,6 +14,7 @@ const showAgentControls = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003'])
 const showBilling = auth.hasAnyRole(['ROLE-001', 'ROLE-003'])
 const showBillGeneration = auth.hasAnyRole(['ROLE-003'])
 const showWorkOrders = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
+const showCollection = auth.hasAnyRole(['ROLE-001', 'ROLE-003'])
 </script>
 
 <template>
@@ -44,6 +45,7 @@ const showWorkOrders = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
           <el-menu-item v-if="showBillGeneration" index="/admin/billing/generate">账单生成</el-menu-item>
           <el-menu-item index="/admin/billing/bills">账单与缴费</el-menu-item>
         </el-sub-menu>
+        <el-menu-item v-if="showCollection" index="/admin/collection">催缴管理</el-menu-item>
       </el-menu>
     </el-aside>
     <el-container>

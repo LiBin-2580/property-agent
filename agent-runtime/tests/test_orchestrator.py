@@ -34,9 +34,9 @@ def test_route_by_agent_type_work_order() -> None:
 
 
 def test_route_by_agent_type_collection() -> None:
-    """COLLECTION 应路由到 create_recovery_work_item（M4 阶段）。"""
+    """COLLECTION 应路由到 collection 子图（M7 AGENT-003）。"""
     state = {"agent_type": "COLLECTION"}
-    assert route_by_agent_type(state) == "create_recovery_work_item"
+    assert route_by_agent_type(state) == "collection"
 
 
 def test_route_by_agent_type_orchestrator_with_target() -> None:

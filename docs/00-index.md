@@ -74,11 +74,12 @@ related_documents:
 - `docs/plans/completed/P002-m1-engineering-foundation.md`（已完成，2026-08-13 归档）
 - `docs/plans/completed/P003-m2-identity-and-ledger.md`（已完成并归档，2026-08-19；M2 身份与基础台账交付，人工验收通过）
 - `docs/plans/completed/P004-m3-knowledge-and-customer-service.md`（已完成并归档，2026-08-21；M3 知识库与客服对话人工闭环交付，人工验收通过）
-- `docs/plans/active/P005-m6-billing-and-payments.md`（Review v1.1.0，2026-08-24 更新；M6 实现、Review 修复与遗漏收口完成，等待项目负责人复审）
-- `docs/plans/active/P006-m4-agent-runtime-and-customer-service-agent.md`（Active v1.0.0，2026-08-21；M4 Agent 运行时底座与客服 Agent，负责人李彬，三决策已确认，P006-M4-1a/1b/2/3/4a/4b/5/6 已完成，M4 里程碑完成）
-- `docs/plans/active/P007-m5-workorder-and-approval.md`（Active v1.2.1，2026-08-29；M5 核心实现与自动验证完成，PR #32 等待正式 Review；客服 Agent `create-work-order` 接线与真实浏览器人工验收待完成，负责人曾旭辉）
+- `docs/plans/completed/P005-m6-billing-and-payments.md`（已完成并归档，2026-08-31；M6 账单与缴费交付，PR #30 合入 main）
+- `docs/plans/completed/P006-m4-agent-runtime-and-customer-service-agent.md`（已完成并归档，2026-08-31；M4 Agent 运行时底座与客服 Agent 交付，M4 里程碑完成）
+- `docs/plans/completed/P007-m5-workorder-and-approval.md`（已完成并归档，2026-08-31；M5 报修工单闭环与 L2 审批交付，PR #32 合入 main）
+- `docs/plans/active/P008-m7-collection-and-disputes.md`（Active v1.0.0，2026-08-31；M7-0~M7-7 已完成，M7-8 进行中，负责人李彬）
 
-Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~17、P007→V18~V20，见 `docs/PLANS.md` §2。
+Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~17、P007→V18~V20、P008→V21~V22，见 `docs/PLANS.md` §2。
 
 ## 当前关键决策
 

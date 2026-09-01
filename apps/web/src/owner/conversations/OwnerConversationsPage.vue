@@ -82,6 +82,12 @@ function backToList() {
 
 const isMine = (m: MessageResponse) => m.senderType === 'OWNER'
 const isAgent = (m: MessageResponse) => m.senderType === 'AGENT'
+const isCollectionReminder = (m: MessageResponse) => m.senderType === 'SYSTEM' && m.content?.includes('逾期')
+const COLLECTION_STAGE_REGEX = /DAY_(\d+)/
+const extractCollectionStage = (m: MessageResponse) => {
+  const match = m.content?.match(COLLECTION_STAGE_REGEX)
+  return match ? `DAY_${match[1]}` : ''
+}
 
 const PROCESSING_STATE_TEXT: Record<string, string> = {
   PROCESSING: '处理中',
@@ -259,9 +265,16 @@ onMounted(load)
             class="message-row"
             :class="isMine(message) ? 'mine' : 'theirs'"
           >
-            <div class="bubble">
+            <div class="bubble" :class="{ 'collection-reminder': isCollectionReminder(message) }">
+              <!-- M7-8：催缴提醒标识 -->
+              <div v-if="isCollectionReminder(message)" class="bubble-meta">
+                <span class="sender-name">催缴提醒</span>
+                <el-tag v-if="extractCollectionStage(message)" size="small" effect="plain" type="warning">
+                  {{ extractCollectionStage(message) }}
+                </el-tag>
+              </div>
               <!-- M4-5：Agent 消息标识 -->
-              <div v-if="isAgent(message)" class="bubble-meta">
+              <div v-else-if="isAgent(message)" class="bubble-meta">
                 <span class="sender-name">客服 Agent</span>
                 <el-tag v-if="message.kind" size="small" effect="plain" type="info">
                   {{ message.kind === 'ANSWER' ? '回答' : '追问' }}
@@ -439,6 +452,11 @@ onMounted(load)
 .message-row.mine .bubble {
   background: var(--color-primary);
   color: #fff;
+}
+
+.collection-reminder {
+  border-left: 3px solid var(--color-primary);
+  background: var(--color-primary-light-9);
 }
 
 .bubble-text {

@@ -8,7 +8,9 @@ import com.propertyagent.server.agentbridge.application.ToolWhitelist;
 import com.propertyagent.server.agentbridge.api.AgentControlQueryService;
 import com.propertyagent.server.agentbridge.api.ScopeType;
 import com.propertyagent.server.agentbridge.AgentScopeConstants;
+import com.propertyagent.server.approval.api.ApprovalRequestService;
 import com.propertyagent.server.billing.api.BillSummaryQueryService;
+import com.propertyagent.server.collection.api.CollectionAgentToolService;
 import com.propertyagent.server.customerservice.api.AgentMessageService;
 import com.propertyagent.server.customerservice.api.ConversationContextQueryService;
 import com.propertyagent.server.identity.api.RepairerQueryService;
@@ -34,6 +36,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -44,7 +49,8 @@ import java.util.UUID;
  * Agent 工具端点（x-internal + serviceAuth，X-Agent-Run-Id 必填）。
  *
  * <p>M4 阶段 4 个工具：query-context/knowledge-search/reply-message/create-work-item；
- * M5 新增维修 Agent 工具：query-work-order-context/classify-work-order/auto-assign-work-order/request-approval。</p>
+ * M5 新增维修 Agent 工具：query-work-order-context/classify-work-order/auto-assign-work-order/request-approval；
+ * M7 新增财务追缴 Agent 工具：record-payment-promise/pause-collection-dispute/suggest-collection-recovery/send-reminder。</p>
  */
 @RestController
 @RequestMapping("/internal/agent-tools")
@@ -63,6 +69,9 @@ public class AgentToolController {
     private final AgentWorkOrderService agentWorkOrderService;
     private final WorkOrderApprovalCoordinationPort approvalCoordination;
     private final AgentControlQueryService agentControlQueryService;
+    private final CollectionAgentToolService collectionAgentToolService;
+    private final ApprovalRequestService approvalRequestService;
+    private final tools.jackson.databind.ObjectMapper objectMapper;
 
     public AgentToolController(AgentRunContextResolver contextResolver,
                                ToolPipeline toolPipeline,
@@ -75,7 +84,10 @@ public class AgentToolController {
                                RepairerQueryService repairerQueryService,
                                AgentWorkOrderService agentWorkOrderService,
                                WorkOrderApprovalCoordinationPort approvalCoordination,
-                               AgentControlQueryService agentControlQueryService) {
+                               AgentControlQueryService agentControlQueryService,
+                               CollectionAgentToolService collectionAgentToolService,
+                               ApprovalRequestService approvalRequestService,
+                               tools.jackson.databind.ObjectMapper objectMapper) {
         this.contextResolver = contextResolver;
         this.toolPipeline = toolPipeline;
         this.conversationContextQueryService = conversationContextQueryService;
@@ -88,6 +100,9 @@ public class AgentToolController {
         this.agentWorkOrderService = agentWorkOrderService;
         this.approvalCoordination = approvalCoordination;
         this.agentControlQueryService = agentControlQueryService;
+        this.collectionAgentToolService = collectionAgentToolService;
+        this.approvalRequestService = approvalRequestService;
+        this.objectMapper = objectMapper;
     }
 
     /**
@@ -115,6 +130,19 @@ public class AgentToolController {
                 bills = billSummaryQueryService.listByUnit(ctx.tenantId(), conversation.unitId());
             }
 
+            // 查询催缴上下文（Collection Agent 需要真实 tasks/disputes/promises）
+            List<Map<String, Object>> activeTasks = new ArrayList<>();
+            List<Map<String, Object>> disputes = new ArrayList<>();
+            List<Map<String, Object>> promises = new ArrayList<>();
+            if (conversation.unitId() != null) {
+                activeTasks = collectionAgentToolService.listActiveTasksByUnit(
+                        ctx.tenantId(), conversation.unitId());
+                disputes = collectionAgentToolService.listOpenDisputesByUnit(
+                        ctx.tenantId(), conversation.unitId());
+                promises = collectionAgentToolService.listActivePromisesByUnit(
+                        ctx.tenantId(), conversation.unitId());
+            }
+
             // 构建响应
             Map<String, Object> response = new HashMap<>();
             response.put("conversation", Map.of(
@@ -124,9 +152,11 @@ public class AgentToolController {
             response.put("owner", Map.of(
                     "accountId", conversation.ownerAccountId(),
                     "name", conversation.ownerName() != null ? conversation.ownerName() : ""));
+            response.put("unitId", conversation.unitId());
             response.put("bills", bills);
-            response.put("workOrders", new ArrayList<>()); // M5 接线
-            response.put("disputes", new ArrayList<>());   // M7 接线
+            response.put("activeTasks", activeTasks);
+            response.put("disputes", disputes);
+            response.put("promises", promises);
 
             return response;
         });
@@ -359,15 +389,14 @@ public class AgentToolController {
 
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
-        // M5 白名单：仅 WORK_ORDER_ASSIGNMENT
-        if (!"WORK_ORDER_ASSIGNMENT".equals(request.actionType())) {
+        // 白名单校验：M5 WORK_ORDER_ASSIGNMENT（workOrder）或 M7 COLLECTION_LETTER_SEND（collectionTask）
+        boolean isWorkOrderApproval = "WORK_ORDER_ASSIGNMENT".equals(request.actionType())
+                && "workOrder".equals(request.targetType());
+        boolean isCollectionApproval = "COLLECTION_LETTER_SEND".equals(request.actionType())
+                && "collectionTask".equals(request.targetType());
+        if (!isWorkOrderApproval && !isCollectionApproval) {
             throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
-                    "M5 仅支持 WORK_ORDER_ASSIGNMENT 审批类型");
-        }
-        // targetType 校验
-        if (!"workOrder".equals(request.targetType())) {
-            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
-                    "M5 request-approval 仅支持 targetType=workOrder");
+                    "request-approval 支持 WORK_ORDER_ASSIGNMENT(workOrder) 或 COLLECTION_LETTER_SEND(collectionTask)");
         }
 
         // AGENT 范围暂停检查（移至 toolPipeline.run() 之前，避免暂停结果被幂等层缓存）
@@ -381,15 +410,146 @@ public class AgentToolController {
 
         return (Map<String, Object>) toolPipeline.run(ctx, "request-approval", request,
                 idempotencyKey, null, () -> {
-            // 走 workorder 公共命令端口，内部验证工单存在性、Tenant、状态、版本
-            UUID approvalRequestId = agentWorkOrderService.requestApprovalForWorkOrder(
-                    ctx.agentRunId(), request.targetId(), request.reason(),
-                    request.expectedSideEffects(), request.previousRequestId(),
-                    Long.parseLong(request.targetVersion()));
+            if (isWorkOrderApproval) {
+                // 走 workorder 公共命令端口，内部验证工单存在性、Tenant、状态、版本
+                UUID approvalRequestId = agentWorkOrderService.requestApprovalForWorkOrder(
+                        ctx.agentRunId(), request.targetId(), request.reason(),
+                        request.expectedSideEffects(), request.previousRequestId(),
+                        Long.parseLong(request.targetVersion()));
+
+                Map<String, Object> result = new HashMap<>();
+                result.put("outcome", "PENDING_APPROVAL");
+                result.put("approvalRequestId", approvalRequestId.toString());
+                return result;
+            } else {
+                // M7 COLLECTION_LETTER_SEND：催缴函审批，走 approval API
+                // 审批执行器为 CollectionLetterSendExecutor（M7-5）
+                String targetSummary = "催缴函发送 collectionTaskId=" + request.targetId();
+                String payloadJson;
+                try {
+                    payloadJson = request.payload() != null
+                            ? objectMapper.writeValueAsString(request.payload())
+                            : "{}";
+                } catch (Exception ex) {
+                    throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
+                            "payload 序列化失败");
+                }
+
+                ApprovalRequestService.Created created = approvalRequestService.createCollectionLetterSend(
+                        ctx.tenantId(), ctx.communityId(),
+                        request.targetId(),
+                        Long.parseLong(request.targetVersion()),
+                        targetSummary,
+                        payloadJson,
+                        request.previousRequestId(),
+                        ApprovalRequestService.RequesterType.AGENT,
+                        ctx.agentRunId(),
+                        "Agent-" + ctx.agentType());
+
+                Map<String, Object> result = new HashMap<>();
+                result.put("outcome", "PENDING_APPROVAL");
+                result.put("approvalRequestId", created.id().toString());
+                return result;
+            }
+        });
+    }
+
+    // ==================== M7 财务追缴 Agent 工具 ====================
+
+    /**
+     * record-payment-promise（L1 写）：记录缴费承诺。
+     */
+    @PostMapping("/record-payment-promise")
+    public Map<String, Object> agentRecordPaymentPromise(
+            @RequestHeader("X-Agent-Run-Id") String agentRunIdHeader,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody AgentRecordPaymentPromiseRequest request) {
+
+        ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
+
+        return (Map<String, Object>) toolPipeline.run(ctx, "record-payment-promise", request,
+                idempotencyKey, null, () -> {
+            CollectionAgentToolService.PromiseResult promise = collectionAgentToolService.recordPromise(
+                    ctx.tenantId(), ctx.communityId(),
+                    request.billId(), null, null,
+                    request.promisedDate(), request.amount(),
+                    request.sourceMessageId());
 
             Map<String, Object> result = new HashMap<>();
-            result.put("outcome", "PENDING_APPROVAL");
-            result.put("approvalRequestId", approvalRequestId.toString());
+            result.put("outcome", "EXECUTED");
+            result.put("promiseId", promise.id().toString());
+            return result;
+        });
+    }
+
+    /**
+     * pause-collection-dispute（L1 写）：创建服务争议并暂停催缴。
+     */
+    @PostMapping("/pause-collection-dispute")
+    public Map<String, Object> agentPauseCollectionDispute(
+            @RequestHeader("X-Agent-Run-Id") String agentRunIdHeader,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody AgentPauseCollectionDisputeRequest request) {
+
+        ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
+
+        return (Map<String, Object>) toolPipeline.run(ctx, "pause-collection-dispute", request,
+                idempotencyKey, null, () -> {
+            CollectionAgentToolService.DisputeResult dispute = collectionAgentToolService.pauseCollectionDispute(
+                    ctx.tenantId(), ctx.communityId(),
+                    request.unitId(), null, request.reason(),
+                    request.sourceMessageId(), request.relatedWorkOrderId());
+
+            Map<String, Object> result = new HashMap<>();
+            result.put("outcome", "EXECUTED");
+            result.put("disputeId", dispute.id().toString());
+            return result;
+        });
+    }
+
+    /**
+     * suggest-collection-recovery（L1 写）：建议恢复催缴。
+     */
+    @PostMapping("/suggest-collection-recovery")
+    public Map<String, Object> agentSuggestCollectionRecovery(
+            @RequestHeader("X-Agent-Run-Id") String agentRunIdHeader,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody AgentSuggestCollectionRecoveryRequest request) {
+
+        ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
+
+        return (Map<String, Object>) toolPipeline.run(ctx, "suggest-collection-recovery", request,
+                idempotencyKey, null, () -> {
+            collectionAgentToolService.suggestRecovery(ctx.tenantId(), request.disputeId(), request.comment());
+
+            Map<String, Object> result = new HashMap<>();
+            result.put("outcome", "EXECUTED");
+            result.put("disputeId", request.disputeId().toString());
+            return result;
+        });
+    }
+
+    /**
+     * send-reminder（L1 写）：发送催缴提醒（走催缴状态机，不允许自定义内容）。
+     */
+    @PostMapping("/send-reminder")
+    public Map<String, Object> agentSendReminder(
+            @RequestHeader("X-Agent-Run-Id") String agentRunIdHeader,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody AgentSendReminderRequest request) {
+
+        ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
+
+        return (Map<String, Object>) toolPipeline.run(ctx, "send-reminder", request,
+                idempotencyKey, null, () -> {
+            // 走催缴状态机：验证任务/争议/reminder 状态，使用已注册模板
+            UUID messageId = collectionAgentToolService.sendReminder(
+                    ctx.tenantId(), ctx.communityId(),
+                    request.collectionTaskId(), request.scheduledDay());
+
+            Map<String, Object> result = new HashMap<>();
+            result.put("outcome", "EXECUTED");
+            result.put("messageId", messageId != null ? messageId.toString() : null);
             return result;
         });
     }
@@ -452,7 +612,7 @@ public class AgentToolController {
     }
 
     public record AgentRequestApprovalRequest(
-            @NotBlank String actionType,   // M5 白名单: WORK_ORDER_ASSIGNMENT
+            @NotBlank String actionType,   // WORK_ORDER_ASSIGNMENT | COLLECTION_LETTER_SEND
             @NotBlank String targetType,
             @NotNull UUID targetId,
             @NotBlank @Size(max = 1000) String reason,
@@ -460,6 +620,38 @@ public class AgentToolController {
             UUID previousRequestId,
             @NotBlank String targetVersion,
             Map<String, Object> payload
+    ) {
+    }
+
+    // ── M7 财务追缴 Agent 请求 DTO ──
+
+    public record AgentRecordPaymentPromiseRequest(
+            UUID collectionTaskId,
+            UUID billId,
+            @NotNull LocalDate promisedDate,
+            BigDecimal amount,
+            UUID sourceMessageId
+    ) {
+    }
+
+    public record AgentPauseCollectionDisputeRequest(
+            @NotNull UUID unitId,
+            @NotBlank @Size(max = 500) String reason,
+            UUID sourceMessageId,
+            UUID relatedWorkOrderId
+    ) {
+    }
+
+    public record AgentSuggestCollectionRecoveryRequest(
+            @NotNull UUID disputeId,
+            @NotBlank @Size(max = 500) String comment
+    ) {
+    }
+
+    public record AgentSendReminderRequest(
+            @NotNull UUID collectionTaskId,
+            @NotNull @Min(1) @Max(30) Integer scheduledDay,
+            @NotBlank @Size(max = 64) String templateId
     ) {
     }
 }

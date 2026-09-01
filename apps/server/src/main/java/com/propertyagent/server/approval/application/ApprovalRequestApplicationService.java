@@ -75,6 +75,52 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
         activate(tenantId, communityId); return repository.expireOne(tenantId, communityId, approvalRequestId, now);
     }
 
+    @Override @Transactional
+    public int invalidatePendingByTargetIds(UUID tenantId, java.util.List<UUID> targetIds, String reason) {
+        if (targetIds == null || targetIds.isEmpty()) return 0;
+        return jdbc.update(
+                "UPDATE approval_request SET status='INVALIDATED', comment=?, updated_at=NOW(), version=version+1 "
+                        + "WHERE tenant_id=? AND target_type='collectionTask' AND status='PENDING' "
+                        + "AND target_id = ANY(?)",
+                reason, tenantId, targetIds.toArray(new UUID[0]));
+    }
+
+    @Override @Transactional
+    public Created createCollectionResume(UUID tenantId, UUID communityId, UUID targetId,
+            long targetVersion, String targetSummary, String payloadJson, UUID previousRequestId,
+            RequesterType requesterType, UUID requesterId, String requesterName) {
+        activate(tenantId, communityId);
+        try {
+            Instant expiresAt = Instant.now().plus(java.time.Duration.ofHours(24));
+            UUID id = repository.insertWithActionType(tenantId, communityId,
+                    requesterId, requesterName,
+                    "COLLECTION_RESUME", targetId, targetVersion, targetSummary,
+                    "恢复催缴审批", "关闭争议并恢复暂停任务", payloadJson, previousRequestId,
+                    expiresAt, true);
+            return new Created(id, expiresAt);
+        } catch (org.springframework.dao.DuplicateKeyException ex) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "同一争议版本已有待审批请求");
+        } catch (Exception ex) { throw new IllegalStateException("无法保存审批载荷", ex); }
+    }
+
+    @Override @Transactional
+    public Created createCollectionLetterSend(UUID tenantId, UUID communityId, UUID targetId,
+            long targetVersion, String targetSummary, String payloadJson, UUID previousRequestId,
+            RequesterType requesterType, UUID requesterId, String requesterName) {
+        activate(tenantId, communityId);
+        try {
+            Instant expiresAt = Instant.now().plus(java.time.Duration.ofHours(24));
+            UUID id = repository.insertWithActionType(tenantId, communityId,
+                    requesterId, requesterName,
+                    "COLLECTION_LETTER_SEND", targetId, targetVersion, targetSummary,
+                    "催缴函发送审批", "发送正式催缴函", payloadJson, previousRequestId,
+                    expiresAt, true);
+            return new Created(id, expiresAt);
+        } catch (org.springframework.dao.DuplicateKeyException ex) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "同一任务版本已有待审批请求");
+        } catch (Exception ex) { throw new IllegalStateException("无法保存审批载荷", ex); }
+    }
+
     @Transactional(readOnly = true)
     public ApprovalDtos.ApprovalRequestPage list(String status, String scope, long offset, int limit) {
         TenantContext c = context(); activate(c.tenantId(), c.communityId());

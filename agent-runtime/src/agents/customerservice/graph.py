@@ -88,6 +88,7 @@ def build_customer_service_graph(
             "knowledge_search": "knowledge_search",
             "compose_clarify": "compose_clarify",
             "create_work_item": "create_work_item",
+            "finalize": "finalize",
         },
     )
 

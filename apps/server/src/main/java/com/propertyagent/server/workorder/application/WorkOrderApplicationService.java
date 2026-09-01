@@ -368,7 +368,11 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         if (!WorkOrder.STATUS_PENDING_INSPECTION.equals(wo.getStatus())) throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "当前状态不允许验收");
         if (repository.updateInspection(ctx.tenantId(), id, wo.getStatus(), target, versionNumber(wo), request.passed() && !Boolean.TRUE.equals(wo.getOwnerFeedbackSatisfied())) == 0) throw versionConflict();
         recordEvent(ctx, id, request.passed() ? "INSPECTION_PASSED" : "INSPECTION_FAILED", wo.getStatus(), target, "STAFF", ctx.operatorId(), staffName(), request.comment());
-        if (request.passed()) approvalCoordination.invalidatePending(ctx.tenantId(), ctx.communityId(), id, "工单已验收关闭");
+        if (request.passed()) {
+            approvalCoordination.invalidatePending(ctx.tenantId(), ctx.communityId(), id, "工单已验收关闭");
+            events.publishEvent(new com.propertyagent.server.workorder.api.WorkOrderClosedEvent(
+                    ctx.tenantId(), ctx.communityId(), id, wo.getUnitId()));
+        }
         return toStaffResponse(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
     }
 

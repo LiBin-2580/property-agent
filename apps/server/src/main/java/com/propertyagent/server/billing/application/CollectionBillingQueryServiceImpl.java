@@ -1,0 +1,69 @@
+package com.propertyagent.server.billing.application;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.propertyagent.server.billing.api.CollectionBillingQueryService;
+import com.propertyagent.server.billing.domain.Bill;
+import com.propertyagent.server.billing.repository.BillMapper;
+import com.propertyagent.server.billing.repository.BillRepository;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+@Service
+public class CollectionBillingQueryServiceImpl implements CollectionBillingQueryService {
+
+    private static final Set<String> UNPAID_STATUSES = Set.of(
+            Bill.STATUS_CONFIRMED_UNPAID, Bill.STATUS_PARTIALLY_PAID);
+
+    private final BillRepository billRepository;
+    private final BillMapper billMapper;
+    private final JdbcTemplate jdbc;
+
+    public CollectionBillingQueryServiceImpl(BillRepository billRepository, BillMapper billMapper,
+                                              JdbcTemplate jdbc) {
+        this.billRepository = billRepository;
+        this.billMapper = billMapper;
+        this.jdbc = jdbc;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<UnpaidBillInfo> findUnpaidBills(UUID tenantId, UUID communityId) {
+        return billMapper.selectList(new LambdaQueryWrapper<Bill>()
+                .eq(Bill::getTenantId, tenantId)
+                .in(Bill::getStatus, UNPAID_STATUSES)
+                .gt(Bill::getUnpaidAmount, 0)
+        ).stream().map(this::toUnpaidBillInfo).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<UnpaidBillInfo> findBillForCollection(UUID tenantId, UUID billId) {
+        return billRepository.findBill(tenantId, billId)
+                .filter(b -> UNPAID_STATUSES.contains(b.getStatus()))
+                .map(this::toUnpaidBillInfo);
+    }
+
+    private UnpaidBillInfo toUnpaidBillInfo(Bill bill) {
+        UUID ownerId = resolveOwner(bill.getTenantId(), bill.getUnitId());
+        return new UnpaidBillInfo(bill.getId(), bill.getUnitId(), ownerId,
+                bill.getFeeType(), bill.getUnpaidAmount(), bill.getDueDate(),
+                bill.getStatus(), bill.getNo());
+    }
+
+    private UUID resolveOwner(UUID tenantId, UUID unitId) {
+        if (unitId == null) return null;
+        List<UUID> result = jdbc.query(
+                "SELECT owner_account_id FROM property_owner_binding "
+                        + "WHERE tenant_id=? AND unit_id=? AND (effective_to IS NULL OR effective_to >= CURRENT_DATE) "
+                        + "ORDER BY is_primary_payer DESC LIMIT 1",
+                (rs, n) -> rs.getObject(1, UUID.class),
+                tenantId, unitId);
+        return result.isEmpty() ? null : result.get(0);
+    }
+}

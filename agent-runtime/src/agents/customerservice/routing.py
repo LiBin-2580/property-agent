@@ -116,7 +116,7 @@ def derive_intent_actions(
             action["escalation_reason"] = "M4 阶段报修转人工"
         elif intent.type == IntentType.PAYMENT:
             action["action"] = ActionPlan.ROUTE_TO_COLLECTION.value
-            action["escalation_reason"] = "M4 阶段缴费转人工"
+            action["escalation_reason"] = "M7 缴费/拒缴意图路由到财务追缴 Agent"
         else:
             action["action"] = output.actionPlan.value
 
@@ -138,11 +138,11 @@ def check_writes_allowed(
         return False
 
     # 任一意图不安全时不允许写工具
+    # ROUTE_TO_COLLECTION 不在此列：Collection Agent 需要写工具（承诺/争议/提醒）
     for action in intent_actions:
         if action["action"] in (
             ActionPlan.ESCALATE.value,
             ActionPlan.ROUTE_TO_REPAIR.value,
-            ActionPlan.ROUTE_TO_COLLECTION.value,
         ):
             return False
 
@@ -153,6 +153,7 @@ def route_action(state: dict[str, object]) -> str:
     """路由到下一个节点。
 
     Spec §6.1：根据 actionPlan 和 writes_allowed 决定路由。
+    ROUTE_TO_COLLECTION 直接 finalize，不创建 WorkItem（Collection Agent 自行管理）。
     """
     action_plan = state.get("action_plan", "")
     writes_allowed = state.get("writes_allowed", False)
@@ -164,6 +165,8 @@ def route_action(state: dict[str, object]) -> str:
         return "knowledge_search"
     elif action_plan == ActionPlan.CLARIFY:
         return "compose_clarify"
+    elif action_plan == ActionPlan.ROUTE_TO_COLLECTION.value:
+        return "finalize"
     else:
         return "create_work_item"
 

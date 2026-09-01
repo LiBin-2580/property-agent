@@ -34,9 +34,11 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -99,6 +101,7 @@ class AgentToolE2EIntegrationTest {
     private static final UUID UNIT_ID = UUID.fromString("44444444-4444-4444-4444-444444444444");
     private static final UUID TENANT_B = UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd");
     private static final UUID COMMUNITY_B = UUID.fromString("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee");
+    private static final AtomicInteger COLLECTION_PERIOD_SEQUENCE = new AtomicInteger();
 
     private JdbcTemplate seed;
 
@@ -520,5 +523,105 @@ class AgentToolE2EIntegrationTest {
 
         ToolContext ctx = contextResolver.resolve(run.getAgentRunId().toString());
         assertEquals("WORK_ORDER", ctx.agentType(), "AgentRun 类型应为 WORK_ORDER");
+    }
+
+    // ==================== Collection E2E ====================
+
+    private UUID seedCollectionTask(String status, int stage) {
+        UUID taskId = UUID.randomUUID();
+        UUID billId = UUID.randomUUID();
+        UUID ownerId = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+        UUID contactId = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+
+        // Seed contact (FK dependency for owner_account)
+        seed().update("INSERT INTO owner_contact(id,tenant_id,community_id,name,phone,version)"
+                        + " VALUES(?,?,?,?,?,0) ON CONFLICT (id) DO NOTHING",
+                contactId, TENANT_ID, COMMUNITY_ID, "E2E业主", "13800000099");
+
+        seed().update("INSERT INTO owner_account(id,tenant_id,community_id,contact_id,phone,"
+                        + "password_hash,status,version) VALUES(?,?,?,?,?,'$2a$10$test','ACTIVE',0)"
+                        + " ON CONFLICT (id) DO NOTHING",
+                ownerId, TENANT_ID, COMMUNITY_ID, contactId, "13800000099");
+
+        // 同一测试容器中每次使用不同月份，避免随机 UUID hash 碰撞账期唯一约束。
+        LocalDate periodStart = LocalDate.of(2018, 1, 1)
+                .plusMonths(COLLECTION_PERIOD_SEQUENCE.getAndIncrement());
+        LocalDate periodEnd = periodStart.withDayOfMonth(28);
+        seed().update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,"
+                        + "paid_amount,unpaid_amount,period_start,period_end,due_date,status,"
+                        + "confirmed_at,version) VALUES(?,?,?,?,?,'PROPERTY_FEE',1000,0,1000,"
+                        + "?::date,?::date,?::date,'CONFIRMED_UNPAID',NOW(),0)",
+                billId, TENANT_ID, COMMUNITY_ID, UNIT_ID, "BILL-E2E-" + billId.toString().substring(0, 8),
+                periodStart.toString(), periodEnd.toString(), "2019-12-15");
+
+        seed().update("INSERT INTO collection_task(id,tenant_id,community_id,bill_id,unit_id,"
+                        + "owner_account_id,status,current_stage,version,created_at,updated_at)"
+                        + " VALUES(?,?,?,?,?,?,?,?,1,NOW(),NOW())",
+                taskId, TENANT_ID, COMMUNITY_ID, billId, UNIT_ID, ownerId, status, stage);
+
+        seed().update("INSERT INTO property_owner_binding(id,tenant_id,community_id,unit_id,"
+                        + "owner_account_id,is_primary_payer,effective_from,version)"
+                        + " VALUES(?,?,?,?,?,true,?::date,0) ON CONFLICT DO NOTHING",
+                UUID.randomUUID(), TENANT_ID, COMMUNITY_ID, UNIT_ID, ownerId, "2024-01-01");
+        return taskId;
+    }
+
+    private UUID registerCollectionAgentRun() {
+        UUID runId = UUID.randomUUID();
+        seed().update("INSERT INTO agent_run(id,tenant_id,community_id,agent_run_id,agent_type,status,"
+                        + "payload_version,payload,registration_key) VALUES(?,?,?,?,?,'QUEUED','v1','{}'::jsonb,?)",
+                UUID.randomUUID(), TENANT_ID, COMMUNITY_ID, runId, "COLLECTION",
+                "test-collection-e2e:" + runId);
+        return runId;
+    }
+
+    @Test
+    void collection_queryContext_returnsRealTasksAndDisputes() throws Exception {
+        UUID taskId = seedCollectionTask("ACTIVE", 1);
+        seed().update("INSERT INTO collection_reminder(id,tenant_id,community_id,collection_task_id,"
+                        + "stage,template_id,content,status,channel,business_key,created_at,updated_at)"
+                        + " VALUES(?,?,?,?,?,'COL_REMIND_V1_D1','测试提醒','SENT','OWNER_WEB',?,NOW(),NOW())",
+                UUID.randomUUID(), TENANT_ID, COMMUNITY_ID, taskId, 1,
+                "col-e2e-biz-" + taskId);
+
+        UUID convId = UUID.randomUUID();
+        seed().update("INSERT INTO conversation(id,tenant_id,community_id,owner_account_id,unit_id,"
+                        + "status,control_state,version,created_at,updated_at)"
+                        + " VALUES(?,?,?,?,?,'OPEN','AGENT_ACTIVE',0,NOW(),NOW())",
+                convId, TENANT_ID, COMMUNITY_ID,
+                UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), UNIT_ID);
+
+        UUID runId = registerCollectionAgentRun();
+        String body = "{\"conversationId\":\"" + convId + "\"}";
+        MvcResult result = signedPost("/internal/agent-tools/query-context", body, runId);
+        assertEquals(200, result.getResponse().getStatus(),
+                "query-context 应返回 200: " + result.getResponse().getContentAsString());
+
+        String content = result.getResponse().getContentAsString();
+        assertTrue(content.contains("activeTasks"), "响应应包含 activeTasks");
+        assertTrue(content.contains(taskId.toString()), "响应应包含 taskId");
+    }
+
+    @Test
+    void collection_recordPaymentPromise_e2e() throws Exception {
+        UUID taskId = seedCollectionTask("ACTIVE", 0);
+        UUID billId = seed().queryForObject(
+                "SELECT bill_id FROM collection_task WHERE id=?", UUID.class, taskId);
+
+        UUID runId = registerCollectionAgentRun();
+        String body = String.format(
+                "{\"collectionTaskId\":\"%s\",\"billId\":\"%s\","
+                        + "\"promisedDate\":\"2099-12-31\",\"amount\":500.00}",
+                taskId, billId);
+        MvcResult result = signedPost("/internal/agent-tools/record-payment-promise", body, runId,
+                "idem-promise-e2e-" + UUID.randomUUID());
+        assertEquals(200, result.getResponse().getStatus(),
+                "record-payment-promise 应返回 200: " + result.getResponse().getContentAsString());
+
+        // Verify DB
+        Integer count = seed().queryForObject(
+                "SELECT count(*) FROM payment_promise WHERE bill_id=? AND tenant_id=?",
+                Integer.class, billId, TENANT_ID);
+        assertEquals(1, count, "DB 中应有一条承诺");
     }
 }

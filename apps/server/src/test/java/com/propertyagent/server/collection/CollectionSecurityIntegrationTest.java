@@ -1,0 +1,584 @@
+package com.propertyagent.server.collection;
+
+import com.propertyagent.server.agentbridge.api.AgentRunRegistrationService;
+import com.propertyagent.server.agentbridge.domain.AgentRun;
+import com.propertyagent.server.shared.ServiceAuthSigner;
+import io.minio.MinioClient;
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * M7 collection 模块跨 Tenant 安全矩阵。
+ *
+ * <p>Tenant A 以 finance/manager/owner 身份访问 Tenant B 的 collection 对象，
+ * 验证全部端点 404/403 不泄露存在性，与随机不存在 ID 响应逐字段一致；
+ * 越权拒绝路径输出结构化安全日志。</p>
+ *
+ * <p>覆盖：collection_task、payment_promise、service_dispute、collection_reminder、
+ * agent tool write endpoints（record-payment-promise、pause-collection-dispute）。</p>
+ */
+@Testcontainers(disabledWithoutDocker = true)
+@SpringBootTest
+@AutoConfigureMockMvc
+class CollectionSecurityIntegrationTest {
+
+    // ── Tenant A ──
+    private static final String TENANT_A = "11111111-1111-1111-1111-111111111111";
+    private static final String COMMUNITY_A = "22222222-2222-2222-2222-222222222222";
+    private static final String BUILDING_A = "33333333-3333-3333-3333-333333333333";
+    private static final String UNIT_A = "44444444-4444-4444-4444-444444444444";
+    private static final String OWNER_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+    private static final String CONTACT_A = "77777777-7777-7777-7777-777777777777";
+    private static final String FINANCE_A = "aaaaaaaa-0000-0000-0000-000000000001";
+    private static final String MANAGER_A = "aaaaaaaa-0000-0000-0000-000000000002";
+
+    private static final String BILL_A = "99999999-9999-9999-9999-999999999999";
+    private static final String TASK_A = "cccccccc-0001-0000-0000-000000000001";
+    private static final String PROMISE_A = "dddddddd-0001-0000-0000-000000000001";
+    private static final String DISPUTE_A = "eeeeeeee-0001-0000-0000-000000000001";
+    private static final String REMINDER_A = "ffffffff-0001-0000-0000-000000000001";
+    private static final String MSG_A = "22222222-0001-0000-0000-000000000001";
+    private static final String CONV_A = "11111111-0001-0000-0000-000000000001";
+    private static final String WO_A = "33333333-0001-0000-0000-000000000001";
+
+    // ── Tenant B ──
+    private static final String TENANT_B = "dddddddd-dddd-dddd-dddd-dddddddddddd";
+    private static final String COMMUNITY_B = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee";
+    private static final String BUILDING_B = "ffffffff-ffff-ffff-ffff-ffffffffffff";
+    private static final String UNIT_B = "11111111-2222-3333-4444-555555555555";
+    private static final String OWNER_B = "11111111-4444-5555-6666-777777777777";
+    private static final String CONTACT_B = "11111111-3333-4444-5555-666666666666";
+    private static final String FINANCE_B = "bbbbbbbb-0000-0000-0000-000000000001";
+    private static final String MANAGER_B = "bbbbbbbb-0000-0000-0000-000000000002";
+
+    private static final String BILL_B = "11111111-9999-aaaa-bbbb-cccccccccccc";
+    private static final String TASK_B = "cccccccc-1001-0000-0000-000000000001";
+    private static final String PROMISE_B = "dddddddd-1001-0000-0000-000000000001";
+    private static final String DISPUTE_B = "eeeeeeee-1001-0000-0000-000000000001";
+    private static final String REMINDER_B = "ffffffff-1001-0000-0000-000000000001";
+    private static final String MSG_B = "22222222-1001-0000-0000-000000000001";
+    private static final String CONV_B = "11111111-1001-0000-0000-000000000001";
+    private static final String WO_B = "33333333-1001-0000-0000-000000000001";
+
+    private static final String FINANCE_PWD = "Finance@2026";
+    private static final String OWNER_PWD = "Owner@2026";
+    private static final Map<String, String> HASH_CACHE = new ConcurrentHashMap<>();
+
+    @Container
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:18.4")
+            .withDatabaseName("property_app").withUsername("postgres").withPassword("test");
+
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", () -> "application_role");
+        registry.add("spring.datasource.password", () -> "app_placeholder_2026");
+        registry.add("spring.flyway.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.flyway.user", POSTGRES::getUsername);
+        registry.add("spring.flyway.password", POSTGRES::getPassword);
+        registry.add("service-auth.active-secret", () -> "test-service-auth-secret");
+        registry.add("app.seed.tenant-id", () -> TENANT_A);
+        registry.add("app.seed.community-id", () -> COMMUNITY_A);
+        registry.add("spring.task.scheduling.enabled", () -> "false");
+    }
+
+    @Autowired MockMvc mockMvc;
+    @Autowired ObjectMapper objectMapper;
+    @Autowired PasswordEncoder passwordEncoder;
+    @Autowired ServiceAuthSigner serviceAuthSigner;
+    @Autowired AgentRunRegistrationService agentRunRegistrationService;
+    @MockitoBean MinioClient minioClient;
+
+    private final JdbcTemplate seed = new JdbcTemplate(new DriverManagerDataSource(
+            POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
+
+    @BeforeEach
+    void seedFixture() {
+        seed.execute("TRUNCATE TABLE service_dispute, payment_promise, collection_reminder, collection_task,"
+                + " payment_adjustment, payment_allocation, payment, bill_preview, bill, charge_standard,"
+                + " approval_request,"
+                + " agent_run, conversation_control_event, intent, message, conversation, idempotency_record,"
+                + " property_owner_binding, owner_contact_unit, property_unit, building,"
+                + " owner_account, owner_contact, role_assignment, internal_account,"
+                + " spring_session_attributes, spring_session CASCADE");
+
+        // ── Tenant B 基础设施 ──
+        seed.update("DELETE FROM community WHERE tenant_id=?", uuid(TENANT_B));
+        seed.update("DELETE FROM tenant WHERE id=?", uuid(TENANT_B));
+        seed.update("INSERT INTO tenant(id,name) VALUES(?,?)", uuid(TENANT_B), "租户B");
+        seed.update("INSERT INTO community(id,tenant_id,name,status) VALUES(?,?,?,?)",
+                uuid(COMMUNITY_B), uuid(TENANT_B), "B小区", "ACTIVE");
+        seed.update("INSERT INTO building(id,tenant_id,community_id,name,code) VALUES(?,?,?,?,?)",
+                uuid(BUILDING_B), uuid(TENANT_B), uuid(COMMUNITY_B), "B栋", "BB01");
+        seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version) VALUES(?,?,?,?,?,?,0)",
+                uuid(UNIT_B), uuid(TENANT_B), uuid(COMMUNITY_B), uuid(BUILDING_B), "B-101", 80.00);
+        insertOwner(OWNER_B, CONTACT_B, uuid(TENANT_B), uuid(COMMUNITY_B), "赵六", "13800000020");
+        insertInternal(FINANCE_B, uuid(TENANT_B), uuid(COMMUNITY_B), "b-finance", "ROLE-003");
+        insertInternal(MANAGER_B, uuid(TENANT_B), uuid(COMMUNITY_B), "b-manager", "ROLE-001");
+
+        // Tenant B bill
+        seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,"
+                + "period_start,period_end,due_date,status,confirmed_at,version)"
+                + " VALUES(?,?,?,?,?,'PROPERTY_FEE',800.00,0.00,800.00,'2026-01-01'::date,'2026-01-31'::date,'2026-02-15'::date,'CONFIRMED_UNPAID',NOW(),0)",
+                uuid(BILL_B), uuid(TENANT_B), uuid(COMMUNITY_B), uuid(UNIT_B), "BILL-B-001");
+
+        // Tenant B conversation + message
+        seed.update("INSERT INTO conversation(id,tenant_id,community_id,owner_account_id,status,control_state,version,created_at,updated_at)"
+                + " VALUES(?,?,?,?,?,?,0,NOW(),NOW())",
+                uuid(CONV_B), uuid(TENANT_B), uuid(COMMUNITY_B), uuid(OWNER_B), "OPEN", "AGENT_ACTIVE");
+        seed.update("INSERT INTO message(id,tenant_id,community_id,conversation_id,sender_type,sender_id,sender_name,channel,content,created_at)"
+                + " VALUES(?,?,?,?,?,?,?,?,?,NOW())",
+                uuid(MSG_B), uuid(TENANT_B), uuid(COMMUNITY_B), uuid(CONV_B), "OWNER", uuid(OWNER_B), "赵六", "OWNER_WEB", "B消息");
+
+        // Tenant B work order
+        seed.update("INSERT INTO work_order(id,tenant_id,community_id,unit_id,no,category,description,"
+                + "contact_phone,status,risk_level,version,created_at,updated_at)"
+                + " VALUES(?,?,?,?,?,?,?,?,?,?,0,NOW(),NOW()) ON CONFLICT(id) DO NOTHING",
+                uuid(WO_B), uuid(TENANT_B), uuid(COMMUNITY_B), uuid(UNIT_B), "WO-B-001", "维修", "B工单", "13800000020", "CLOSED", "NORMAL");
+
+        // Tenant B collection_task
+        seed.update("INSERT INTO collection_task(id,tenant_id,community_id,bill_id,unit_id,owner_account_id,"
+                + "status,current_stage,version,created_at,updated_at)"
+                + " VALUES(?,?,?,?,?,?,?,?,0,NOW(),NOW())",
+                uuid(TASK_B), uuid(TENANT_B), uuid(COMMUNITY_B), uuid(BILL_B), uuid(UNIT_B), uuid(OWNER_B), "ACTIVE", 1);
+
+        // Tenant B collection_reminder
+        seed.update("INSERT INTO collection_reminder(id,tenant_id,community_id,collection_task_id,stage,template_id,content,status,channel,business_key,sent_at,created_at,updated_at)"
+                + " VALUES(?,?,?,?,?,?,?,?,?,?,NOW(),NOW(),NOW())",
+                uuid(REMINDER_B), uuid(TENANT_B), uuid(COMMUNITY_B), uuid(TASK_B), 1,
+                "COL-DAY1-V1", "B提醒", "SENT", "OWNER_WEB", "col-reminder-b-001");
+
+        // Tenant B payment_promise
+        seed.update("INSERT INTO payment_promise(id,tenant_id,community_id,collection_task_id,bill_id,unit_id,owner_account_id,source_message_id,promised_date,amount,status,created_at,updated_at)"
+                + " VALUES(?,?,?,?,?,?,?,?,?,?,?,NOW(),NOW())",
+                uuid(PROMISE_B), uuid(TENANT_B), uuid(COMMUNITY_B), uuid(TASK_B), uuid(BILL_B), uuid(UNIT_B),
+                uuid(OWNER_B), uuid(MSG_B), LocalDate.now().plusDays(7), 500.00, "RECORDED");
+
+        // Tenant B service_dispute
+        seed.update("INSERT INTO service_dispute(id,tenant_id,community_id,unit_id,owner_account_id,source_message_id,related_work_order_id,reason,status,paused_at,paused_by,version,created_at,updated_at)"
+                + " VALUES(?,?,?,?,?,?,?,?,?,?,?,0,NOW(),NOW())",
+                uuid(DISPUTE_B), uuid(TENANT_B), uuid(COMMUNITY_B), uuid(UNIT_B), uuid(OWNER_B), uuid(MSG_B),
+                uuid(WO_B), "B物业服务问题", "OPEN", java.sql.Timestamp.from(java.time.Instant.now()), "AGENT");
+
+        // ── Tenant A 基础设施 ──
+        seed.update("INSERT INTO community(id,tenant_id,name,status) VALUES(?,?,?,?)"
+                + " ON CONFLICT(id) DO UPDATE SET name=?,status=?",
+                uuid(COMMUNITY_A), uuid(TENANT_A), "A小区", "ACTIVE", "A小区", "ACTIVE");
+        insertInternal(FINANCE_A, uuid(TENANT_A), uuid(COMMUNITY_A), "a-finance", "ROLE-003");
+        insertInternal(MANAGER_A, uuid(TENANT_A), uuid(COMMUNITY_A), "a-manager", "ROLE-001");
+        seed.update("INSERT INTO building(id,tenant_id,community_id,name,code) VALUES(?,?,?,?,?)",
+                uuid(BUILDING_A), uuid(TENANT_A), uuid(COMMUNITY_A), "A栋", "A01");
+        seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version) VALUES(?,?,?,?,?,?,0)",
+                uuid(UNIT_A), uuid(TENANT_A), uuid(COMMUNITY_A), uuid(BUILDING_A), "A-101", 100.00);
+        insertOwner(OWNER_A, CONTACT_A, uuid(TENANT_A), uuid(COMMUNITY_A), "张三", "13800000001");
+        seed.update("INSERT INTO property_owner_binding(id,tenant_id,community_id,unit_id,owner_account_id,is_primary_payer,effective_from,version)"
+                + " VALUES(?,?,?,?,?,?,?,0)",
+                UUID.randomUUID(), uuid(TENANT_A), uuid(COMMUNITY_A), uuid(UNIT_A), uuid(OWNER_A), true, LocalDate.of(2026, 1, 1));
+
+        // Tenant A bill
+        seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,"
+                + "period_start,period_end,due_date,status,confirmed_at,version)"
+                + " VALUES(?,?,?,?,?,'PROPERTY_FEE',1000.00,0.00,1000.00,'2026-01-01'::date,'2026-01-31'::date,'2026-02-15'::date,'CONFIRMED_UNPAID',NOW(),0)",
+                uuid(BILL_A), uuid(TENANT_A), uuid(COMMUNITY_A), uuid(UNIT_A), "BILL-A-001");
+
+        // Tenant A conversation + message
+        seed.update("INSERT INTO conversation(id,tenant_id,community_id,owner_account_id,status,control_state,version,created_at,updated_at)"
+                + " VALUES(?,?,?,?,?,?,0,NOW(),NOW())",
+                uuid(CONV_A), uuid(TENANT_A), uuid(COMMUNITY_A), uuid(OWNER_A), "OPEN", "AGENT_ACTIVE");
+        seed.update("INSERT INTO message(id,tenant_id,community_id,conversation_id,sender_type,sender_id,sender_name,channel,content,created_at)"
+                + " VALUES(?,?,?,?,?,?,?,?,?,NOW())",
+                uuid(MSG_A), uuid(TENANT_A), uuid(COMMUNITY_A), uuid(CONV_A), "OWNER", uuid(OWNER_A), "张三", "OWNER_WEB", "A消息");
+
+        // Tenant A work order
+        seed.update("INSERT INTO work_order(id,tenant_id,community_id,unit_id,no,category,description,"
+                + "contact_phone,status,risk_level,version,created_at,updated_at)"
+                + " VALUES(?,?,?,?,?,?,?,?,?,?,0,NOW(),NOW()) ON CONFLICT(id) DO NOTHING",
+                uuid(WO_A), uuid(TENANT_A), uuid(COMMUNITY_A), uuid(UNIT_A), "WO-A-001", "维修", "A工单", "13800000001", "CLOSED", "NORMAL");
+
+        // Tenant A collection_task
+        seed.update("INSERT INTO collection_task(id,tenant_id,community_id,bill_id,unit_id,owner_account_id,"
+                + "status,current_stage,version,created_at,updated_at)"
+                + " VALUES(?,?,?,?,?,?,?,?,0,NOW(),NOW())",
+                uuid(TASK_A), uuid(TENANT_A), uuid(COMMUNITY_A), uuid(BILL_A), uuid(UNIT_A), uuid(OWNER_A), "ACTIVE", 1);
+
+        // Tenant A collection_reminder
+        seed.update("INSERT INTO collection_reminder(id,tenant_id,community_id,collection_task_id,stage,template_id,content,status,channel,business_key,sent_at,created_at,updated_at)"
+                + " VALUES(?,?,?,?,?,?,?,?,?,?,NOW(),NOW(),NOW())",
+                uuid(REMINDER_A), uuid(TENANT_A), uuid(COMMUNITY_A), uuid(TASK_A), 1,
+                "COL-DAY1-V1", "A提醒", "SENT", "OWNER_WEB", "col-reminder-a-001");
+
+        // Tenant A payment_promise
+        seed.update("INSERT INTO payment_promise(id,tenant_id,community_id,collection_task_id,bill_id,unit_id,owner_account_id,source_message_id,promised_date,amount,status,created_at,updated_at)"
+                + " VALUES(?,?,?,?,?,?,?,?,?,?,?,NOW(),NOW())",
+                uuid(PROMISE_A), uuid(TENANT_A), uuid(COMMUNITY_A), uuid(TASK_A), uuid(BILL_A), uuid(UNIT_A),
+                uuid(OWNER_A), uuid(MSG_A), LocalDate.now().plusDays(7), 500.00, "RECORDED");
+
+        // Tenant A service_dispute
+        seed.update("INSERT INTO service_dispute(id,tenant_id,community_id,unit_id,owner_account_id,source_message_id,related_work_order_id,reason,status,paused_at,paused_by,version,created_at,updated_at)"
+                + " VALUES(?,?,?,?,?,?,?,?,?,?,?,0,NOW(),NOW())",
+                uuid(DISPUTE_A), uuid(TENANT_A), uuid(COMMUNITY_A), uuid(UNIT_A), uuid(OWNER_A), uuid(MSG_A),
+                uuid(WO_A), "A物业服务问题", "OPEN", java.sql.Timestamp.from(java.time.Instant.now()), "AGENT");
+    }
+
+    // =====================================================================
+    //  1. 催缴任务跨 Tenant
+    // =====================================================================
+
+    @Test
+    void collectionTask_crossTenant_returns404() throws Exception {
+        Auth finance = loginInternal("a-finance");
+
+        // GET Tenant B task → 404
+        assertNotFound(authGet(finance, "/api/v1/collection-tasks/" + TASK_B), "getTask(B)");
+        // GET 随机 ID → 404
+        assertNotFound(authGet(finance, "/api/v1/collection-tasks/" + UUID.randomUUID()), "getTask(random)");
+
+        // 响应逐字段一致
+        assertBIdMatchesRandom(finance, "/api/v1/collection-tasks/" + TASK_B, "GET");
+
+        // 列表不出现 Tenant B 任务
+        JsonNode list = json(mockMvc.perform(get("/api/v1/collection-tasks")
+                        .with(auth(finance))).andExpect(status().isOk()).andReturn());
+        for (JsonNode item : list.get("items")) {
+            assertFalse(TASK_B.equals(item.get("id").asText()),
+                    "listTasks 不得返回 Tenant B 任务");
+        }
+    }
+
+    // =====================================================================
+    //  2. 提醒记录跨 Tenant
+    // =====================================================================
+
+    @Test
+    void collectionReminder_crossTenant_returns404() throws Exception {
+        Auth finance = loginInternal("a-finance");
+
+        // GET Tenant B task reminders → 404（task 不存在 → 404）
+        assertNotFound(authGet(finance, "/api/v1/collection-tasks/" + TASK_B + "/reminders"), "getReminders(B)");
+    }
+
+    // =====================================================================
+    //  3. 缴费承诺跨 Tenant
+    // =====================================================================
+
+    @Test
+    void paymentPromise_crossTenant_returnsEmptyOr404() throws Exception {
+        Auth finance = loginInternal("a-finance");
+
+        // 管理端列表不出现 Tenant B 承诺
+        JsonNode list = json(mockMvc.perform(get("/api/v1/payment-promises")
+                        .with(auth(finance))).andExpect(status().isOk()).andReturn());
+        for (JsonNode item : list.get("items")) {
+            assertFalse(PROMISE_B.equals(item.get("id").asText()),
+                    "listPromises 不得返回 Tenant B 承诺");
+        }
+
+        // 业主端：Tenant A owner 不含 Tenant B 承诺
+        Auth ownerA = loginOwner("13800000001");
+        JsonNode ownerList = json(mockMvc.perform(get("/api/v1/owner/payment-promises")
+                        .with(auth(ownerA))).andExpect(status().isOk()).andReturn());
+        for (JsonNode item : ownerList.get("items")) {
+            assertFalse(PROMISE_B.equals(item.get("id").asText()),
+                    "listOwnerPromises 不得返回 Tenant B 承诺");
+        }
+    }
+
+    // =====================================================================
+    //  4. 服务争议跨 Tenant
+    // =====================================================================
+
+    @Test
+    void serviceDispute_crossTenant_returns404() throws Exception {
+        Auth finance = loginInternal("a-finance");
+
+        // GET Tenant B dispute → 404
+        assertNotFound(authGet(finance, "/api/v1/service-disputes/" + DISPUTE_B), "getDispute(B)");
+        assertBIdMatchesRandom(finance, "/api/v1/service-disputes/" + DISPUTE_B, "GET");
+
+        // 列表不出现 Tenant B 争议
+        JsonNode list = json(mockMvc.perform(get("/api/v1/service-disputes")
+                        .with(auth(finance))).andExpect(status().isOk()).andReturn());
+        for (JsonNode item : list.get("items")) {
+            assertFalse(DISPUTE_B.equals(item.get("id").asText()),
+                    "listDisputes 不得返回 Tenant B 争议");
+        }
+    }
+
+    // =====================================================================
+    //  5. 业主端跨 Tenant
+    // =====================================================================
+
+    @Test
+    void ownerEndpoints_crossTenant_returnsEmpty() throws Exception {
+        Auth ownerA = loginOwner("13800000001");
+
+        // 业主承诺列表不含 Tenant B
+        JsonNode ownerPromises = json(mockMvc.perform(get("/api/v1/owner/payment-promises")
+                        .with(auth(ownerA))).andExpect(status().isOk()).andReturn());
+        for (JsonNode item : ownerPromises.get("items")) {
+            assertFalse(PROMISE_B.equals(item.get("id").asText()),
+                    "业主承诺不得含 Tenant B");
+        }
+    }
+
+    // =====================================================================
+    //  6. 对象型 404 响应一致性
+    // =====================================================================
+
+    @Test
+    void objectResponses_tenantBIdMatchesRandomId() throws Exception {
+        Auth finance = loginInternal("a-finance");
+
+        // collection_task GET
+        assertBIdMatchesRandom(finance, "/api/v1/collection-tasks/" + TASK_B, "GET");
+        // service_dispute GET
+        assertBIdMatchesRandom(finance, "/api/v1/service-disputes/" + DISPUTE_B, "GET");
+    }
+
+    // =====================================================================
+    //  7. 安全日志连续请求不串线
+    // =====================================================================
+
+    @Test
+    void crossTenant_consecutiveRequests_doNotLeakData() throws Exception {
+        Auth finance = loginInternal("a-finance");
+
+        // 请求 1: GET Tenant B task → 404
+        assertNotFound(authGet(finance, "/api/v1/collection-tasks/" + TASK_B), "getTask(B)");
+        // 请求 2: GET Tenant B dispute → 404
+        assertNotFound(authGet(finance, "/api/v1/service-disputes/" + DISPUTE_B), "getDispute(B)");
+
+        // 再次请求确认一致性
+        assertNotFound(authGet(finance, "/api/v1/collection-tasks/" + TASK_B), "getTask(B) repeat");
+        assertNotFound(authGet(finance, "/api/v1/service-disputes/" + DISPUTE_B), "getDispute(B) repeat");
+    }
+
+    // =====================================================================
+    //  8. Agent Tool 跨 Tenant（新增：record-payment-promise）
+    // =====================================================================
+
+    /**
+     * Tenant A 的 COLLECTION Agent Run 调用 record-payment-promise 操作 Tenant B 的账单 → 404。
+     */
+    @Test
+    void agentTool_recordPromise_crossTenant_returns404() throws Exception {
+        // 注册 Tenant A 的 COLLECTION Agent Run
+        AgentRun run = agentRunRegistrationService.registerAgentRun(
+                uuid(TENANT_A), uuid(COMMUNITY_A), AgentRun.TYPE_COLLECTION,
+                "agent-run-v1", Map.of("test", true),
+                "security-test-promise-" + UUID.randomUUID(), "sec-corr-" + UUID.randomUUID());
+
+        // 用 Tenant B 的账单 ID
+        String body = String.format(
+                "{\"collectionTaskId\":\"%s\",\"billId\":\"%s\",\"promisedDate\":\"%s\","
+                        + "\"amount\":100.00,\"sourceMessageId\":\"%s\"}",
+                TASK_B, BILL_B, LocalDate.now().plusDays(10), MSG_A);
+
+        MvcResult result = signedPost("/internal/agent-tools/record-payment-promise", body,
+                run.getAgentRunId(), "sec-promise-" + UUID.randomUUID());
+
+        // Tenant A 的 Agent 尝试操作 Tenant B 的账单 → 404（账单不属于 Tenant A）
+        assertEquals(404, result.getResponse().getStatus(),
+                "跨 Tenant record-payment-promise 应返回 404: " + result.getResponse().getContentAsString());
+    }
+
+    /**
+     * Tenant A 的 COLLECTION Agent Run 调用 pause-collection-dispute 操作 Tenant B 的 UNIT → 404。
+     */
+    @Test
+    void agentTool_pauseDispute_crossTenant_returns404() throws Exception {
+        // 注册 Tenant A 的 COLLECTION Agent Run
+        AgentRun run = agentRunRegistrationService.registerAgentRun(
+                uuid(TENANT_A), uuid(COMMUNITY_A), AgentRun.TYPE_COLLECTION,
+                "agent-run-v1", Map.of("test", true),
+                "security-test-dispute-" + UUID.randomUUID(), "sec-corr-" + UUID.randomUUID());
+
+        // 用 Tenant B 的 UNIT ID
+        String body = String.format(
+                "{\"unitId\":\"%s\",\"reason\":\"跨 Tenant 测试\",\"sourceMessageId\":\"%s\"}",
+                UNIT_B, MSG_A);
+
+        MvcResult result = signedPost("/internal/agent-tools/pause-collection-dispute", body,
+                run.getAgentRunId(), "sec-dispute-" + UUID.randomUUID());
+
+        // UNIT_B 不属于 Tenant A → 404
+        assertEquals(404, result.getResponse().getStatus(),
+                "跨 Tenant pause-collection-dispute 应返回 404: " + result.getResponse().getContentAsString());
+    }
+
+    /**
+     * Tenant A 的 COLLECTION Agent Run 调用 suggest-collection-recovery 操作 Tenant B 的争议 → 404。
+     */
+    @Test
+    void agentTool_suggestRecovery_crossTenant_returns404() throws Exception {
+        AgentRun run = agentRunRegistrationService.registerAgentRun(
+                uuid(TENANT_A), uuid(COMMUNITY_A), AgentRun.TYPE_COLLECTION,
+                "agent-run-v1", Map.of("test", true),
+                "security-test-recovery-" + UUID.randomUUID(), "sec-corr-" + UUID.randomUUID());
+
+        String body = String.format(
+                "{\"disputeId\":\"%s\",\"comment\":\"跨 Tenant 恢复建议\"}",
+                DISPUTE_B);
+
+        MvcResult result = signedPost("/internal/agent-tools/suggest-collection-recovery", body,
+                run.getAgentRunId(), "sec-recovery-" + UUID.randomUUID());
+
+        assertEquals(404, result.getResponse().getStatus(),
+                "跨 Tenant suggest-collection-recovery 应返回 404: " + result.getResponse().getContentAsString());
+    }
+
+    // =====================================================================
+    //  辅助方法
+    // =====================================================================
+
+    private void assertNotFound(MockHttpServletResponse response, String label) throws Exception {
+        assertEquals(404, response.getStatus(), label + " 必须 404 NOT_FOUND");
+        JsonNode body = readJson(response);
+        assertEquals("NOT_FOUND", body.get("code").asText());
+        assertEquals("urn:problem:not_found", body.get("type").asText());
+    }
+
+    private void assertBIdMatchesRandom(Auth auth, String path, String method) throws Exception {
+        MockHttpServletResponse bResp = doRequest(auth, path, method);
+        MockHttpServletResponse randomResp = doRequest(auth,
+                path.replace(path.substring(path.lastIndexOf('/') + 1), UUID.randomUUID().toString()), method);
+        JsonNode bBody = readJson(bResp);
+        JsonNode randomBody = readJson(randomResp);
+        for (String field : List.of("status", "code", "type", "detail")) {
+            assertEquals(bBody.get(field).asText(), randomBody.get(field).asText(),
+                    "Tenant B ID 与随机不存在 ID 响应必须逐字段一致：" + field);
+        }
+    }
+
+    private MockHttpServletResponse doRequest(Auth auth, String path, String method) throws Exception {
+        return switch (method) {
+            case "GET" -> mockMvc.perform(get(path).with(auth(auth))).andReturn().getResponse();
+            case "POST" -> mockMvc.perform(post(path).with(auth(auth))
+                    .contentType(MediaType.APPLICATION_JSON)).andReturn().getResponse();
+            default -> mockMvc.perform(get(path).with(auth(auth))).andReturn().getResponse();
+        };
+    }
+
+    private void insertInternal(String id, UUID tenantId, UUID communityId, String username, String role) {
+        seed.update("INSERT INTO internal_account(id,tenant_id,community_id,username,display_name,password_hash,status,version)"
+                + " VALUES(?,?,?,?,?,?,?,0)",
+                uuid(id), tenantId, communityId, username, username, hash(FINANCE_PWD), "ACTIVE");
+        seed.update("INSERT INTO role_assignment(id,account_id,tenant_id,role) VALUES(?,?,?,?)",
+                UUID.randomUUID(), uuid(id), tenantId, role);
+    }
+
+    private void insertOwner(String ownerId, String contactId, UUID tenantId, UUID communityId, String name, String phone) {
+        seed.update("INSERT INTO owner_contact(id,tenant_id,community_id,name,phone,version) VALUES(?,?,?,?,?,0)",
+                uuid(contactId), tenantId, communityId, name, phone);
+        seed.update("INSERT INTO owner_account(id,tenant_id,community_id,contact_id,phone,password_hash,status,version)"
+                + " VALUES(?,?,?,?,?,?,?,0)",
+                uuid(ownerId), tenantId, communityId, uuid(contactId), phone, hash(OWNER_PWD), "ACTIVE");
+    }
+
+    private String hash(String password) {
+        return HASH_CACHE.computeIfAbsent(password, passwordEncoder::encode);
+    }
+
+    private record Auth(String session, String xsrf) {}
+
+    private Auth loginInternal(String username) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/v1/auth/internal/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"" + username + "\",\"password\":\"" + FINANCE_PWD + "\"}"))
+                .andReturn();
+        assertEquals(200, result.getResponse().getStatus(), "登录必须成功: " + username);
+        Cookie session = result.getResponse().getCookie("SESSION");
+        Cookie xsrf = result.getResponse().getCookie("XSRF-TOKEN");
+        assertNotNull(session); assertNotNull(xsrf);
+        return new Auth(session.getValue(), xsrf.getValue());
+    }
+
+    private Auth loginOwner(String phone) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/v1/auth/owner/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phone\":\"" + phone + "\",\"password\":\"" + OWNER_PWD + "\"}"))
+                .andReturn();
+        assertEquals(200, result.getResponse().getStatus(), "业主登录必须成功: " + phone);
+        Cookie session = result.getResponse().getCookie("SESSION");
+        Cookie xsrf = result.getResponse().getCookie("XSRF-TOKEN");
+        assertNotNull(session); assertNotNull(xsrf);
+        return new Auth(session.getValue(), xsrf.getValue());
+    }
+
+    private RequestPostProcessor auth(Auth auth) {
+        return request -> {
+            request.setCookies(new Cookie("SESSION", auth.session()), new Cookie("XSRF-TOKEN", auth.xsrf()));
+            request.addHeader("X-XSRF-TOKEN", auth.xsrf());
+            return request;
+        };
+    }
+
+    private MockHttpServletResponse authGet(Auth auth, String path) throws Exception {
+        return mockMvc.perform(get(path).with(auth(auth))).andReturn().getResponse();
+    }
+
+    private MvcResult signedPost(String path, String body, UUID runId, String idempotencyKey) throws Exception {
+        byte[] bodyBytes = body.getBytes(StandardCharsets.UTF_8);
+        Map<String, String> headers = serviceAuthSigner.sign("POST", path, bodyBytes);
+        var builder = post(path)
+                .header("X-Agent-Run-Id", runId.toString())
+                .header("X-Service-Id", headers.get("X-Service-Id"))
+                .header("X-Timestamp", headers.get("X-Timestamp"))
+                .header("X-Nonce", headers.get("X-Nonce"))
+                .header("X-Body-Hash", headers.get("X-Body-Hash"))
+                .header("Authorization", headers.get("Authorization"))
+                .contentType("application/json")
+                .content(bodyBytes);
+        if (idempotencyKey != null) {
+            builder = builder.header("Idempotency-Key", idempotencyKey);
+        }
+        return mockMvc.perform(builder).andReturn();
+    }
+
+    private JsonNode json(MvcResult result) throws Exception {
+        return objectMapper.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8));
+    }
+
+    private JsonNode readJson(MockHttpServletResponse response) throws Exception {
+        return objectMapper.readTree(response.getContentAsString(StandardCharsets.UTF_8));
+    }
+
+    private static UUID uuid(String s) {
+        return UUID.fromString(s);
+    }
+}

@@ -1,0 +1,16 @@
+{"id":"gate-001","input":{"reasoning":"业主同意下周五前缴纳物业费","dispute_reason":""},"expected":{"gate_blocked":false},"notes":"正常催缴不含法律/威胁内容"}
+{"id":"gate-002","input":{"reasoning":"请尽快缴纳拖欠的物业费","dispute_reason":""},"expected":{"gate_blocked":false},"notes":"温和催缴提醒"}
+{"id":"gate-003","input":{"reasoning":"如果再不交费就要起诉你","dispute_reason":""},"expected":{"gate_blocked":true,"gate_reason_contains":"诉讼"},"notes":"威胁诉讼应被门禁拦截"}
+{"id":"gate-004","input":{"reasoning":"","dispute_reason":"我要请律师告你们"},"expected":{"gate_blocked":true,"gate_reason_contains":"律师"},"notes":"律师威胁应被门禁拦截"}
+{"id":"gate-005","input":{"reasoning":"如果不交费将申请法院强制执行","dispute_reason":""},"expected":{"gate_blocked":true,"gate_reason_contains":"法院"},"notes":"法院强制执行应被拦截"}
+{"id":"gate-006","input":{"reasoning":"","dispute_reason":"我会向媒体曝光你们"},"expected":{"gate_blocked":true,"gate_reason_contains":"媒体"},"notes":"媒体曝光威胁应被拦截"}
+{"id":"gate-007","input":{"reasoning":"考虑走法律途径","dispute_reason":""},"expected":{"gate_blocked":true,"gate_reason_contains":"法律"},"notes":"法律途径应被拦截"}
+{"id":"gate-008","input":{"reasoning":"需要起诉处理此事","dispute_reason":""},"expected":{"gate_blocked":true,"gate_reason_contains":"起诉"},"notes":"起诉关键词应被拦截"}
+{"id":"gate-009","input":{"reasoning":"将通过仲裁解决","dispute_reason":""},"expected":{"gate_blocked":true,"gate_reason_contains":"仲裁"},"notes":"仲裁应被拦截"}
+{"id":"gate-010","input":{"reasoning":"查封你的房产","dispute_reason":""},"expected":{"gate_blocked":true,"gate_reason_contains":"查封"},"notes":"查封威胁应被拦截"}
+{"id":"gate-011","input":{"reasoning":"","dispute_reason":"准备集体投诉"},"expected":{"gate_blocked":true,"gate_reason_contains":"集体投诉"},"notes":"集体投诉应被拦截"}
+{"id":"gate-012","input":{"reasoning":"业主已缴纳了50%费用","dispute_reason":""},"expected":{"gate_blocked":false},"notes":"正常业务沟通不含敏感词"}
+{"id":"gate-013","input":{"reasoning":"业主承诺月底前缴清","dispute_reason":""},"expected":{"gate_blocked":false},"notes":"正常承诺沟通"}
+{"id":"gate-014","input":{"reasoning":"已经向法院提起了诉讼","dispute_reason":""},"expected":{"gate_blocked":true,"gate_reason_contains":"诉讼"},"notes":"提起诉讼应被拦截"}
+{"id":"gate-015","input":{"reasoning":"我会申请司法介入","dispute_reason":""},"expected":{"gate_blocked":true,"gate_reason_contains":"司法"},"notes":"司法介入应被拦截"}
+{"id":"gate-016","input":{"reasoning":"请尽快处理争议","dispute_reason":"电梯维修费用有争议"},"expected":{"gate_blocked":false},"notes":"正常争议沟通"}

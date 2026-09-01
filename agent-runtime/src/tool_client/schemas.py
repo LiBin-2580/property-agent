@@ -97,6 +97,60 @@ class AgentRequestApprovalRequest(BaseModel):
     payload: dict[str, object] | None = Field(default=None, description="动作载荷")
 
 
+# ── M7 财务追缴 Agent 工具输入模型 ──
+
+
+class AgentRecordPromiseRequest(BaseModel):
+    """record-payment-promise 请求（L1 写，需幂等键）。"""
+
+    collectionTaskId: str = Field(description="催缴任务 ID（UUID）")
+    billId: str | None = Field(default=None, description="账单 ID（UUID）")
+    promisedDate: str = Field(description="承诺日期 YYYY-MM-DD")
+    amount: str | None = Field(default=None, description="承诺金额")
+    sourceMessageId: str = Field(description="来源消息 ID（UUID）")
+
+
+class AgentPauseCollectionDisputeRequest(BaseModel):
+    """pause-collection-dispute 请求（L1 写，需幂等键）。"""
+
+    unitId: str = Field(description="房屋 ID（UUID）")
+    reason: str = Field(min_length=5, max_length=500, description="争议原因")
+    sourceMessageId: str | None = Field(default=None, description="来源消息 ID（UUID）")
+    relatedWorkOrderId: str | None = Field(default=None, description="关联工单 ID（UUID）")
+
+
+class AgentSuggestRecoveryRequest(BaseModel):
+    """suggest-collection-recovery 请求（L1 写，需幂等键）。"""
+
+    disputeId: str = Field(description="争议 ID（UUID）")
+    comment: str = Field(min_length=1, max_length=500, description="恢复建议理由")
+
+
+class AgentSendReminderRequest(BaseModel):
+    """send-reminder 请求（L1 写，需幂等键）。"""
+
+    collectionTaskId: str = Field(description="催缴任务 ID（UUID）")
+    scheduledDay: int = Field(ge=1, le=30, description="催缴天数：1/7/15")
+    templateId: str = Field(min_length=1, max_length=64, description="模板 ID")
+
+
+class AgentListPromisesRequest(BaseModel):
+    """listPaymentPromises 请求（L1 只读）。"""
+
+    ownerAccountId: str | None = Field(default=None, description="业主账号 ID（UUID）")
+    status: str | None = Field(default=None, description="承诺状态")
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=20, ge=1, le=100)
+
+
+class AgentListDisputesRequest(BaseModel):
+    """listServiceDisputes 请求（L1 只读）。"""
+
+    status: str | None = Field(default=None, description="争议状态")
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=20, ge=1, le=100)
+
+
 # ==================== 工具输出模型 ====================
 
 

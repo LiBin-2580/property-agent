@@ -1,5 +1,6 @@
 package com.propertyagent.server.customerservice.api;
 
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -17,6 +18,15 @@ public interface ConversationContextQueryService {
      * @return 对话上下文（不存在时返回 null，由工具端点按 404 处理）
      */
     ConversationContext getContext(UUID tenantId, UUID conversationId);
+
+    /**
+     * 查找业主最近的对话 ID（用于催缴通知路由）。
+     *
+     * @param tenantId       租户 ID
+     * @param ownerAccountId 业主账号 ID
+     * @return 最近对话 ID（不存在时为空）
+     */
+    Optional<UUID> findLatestConversationIdByOwner(UUID tenantId, UUID ownerAccountId);
 
     /**
      * 对话上下文。
