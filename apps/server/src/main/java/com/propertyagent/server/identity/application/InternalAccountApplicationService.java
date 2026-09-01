@@ -69,6 +69,7 @@ public class InternalAccountApplicationService implements InternalAccountQuerySe
     private final PasswordEncoder passwordEncoder;
     private final JdbcTemplate jdbcTemplate;
     private final AuditEventService auditEventService;
+    private final org.springframework.context.ApplicationEventPublisher eventPublisher;
 
     private final UUID seedTenantId;
     private final UUID seedCommunityId;
@@ -82,6 +83,7 @@ public class InternalAccountApplicationService implements InternalAccountQuerySe
             PasswordEncoder passwordEncoder,
             JdbcTemplate jdbcTemplate,
             AuditEventService auditEventService,
+            org.springframework.context.ApplicationEventPublisher eventPublisher,
             @Value("${app.seed.tenant-id}") UUID seedTenantId,
             @Value("${app.seed.community-id}") UUID seedCommunityId) {
         this.accountRepository = accountRepository;
@@ -89,6 +91,7 @@ public class InternalAccountApplicationService implements InternalAccountQuerySe
         this.passwordEncoder = passwordEncoder;
         this.jdbcTemplate = jdbcTemplate;
         this.auditEventService = auditEventService;
+        this.eventPublisher = eventPublisher;
         this.seedTenantId = seedTenantId;
         this.seedCommunityId = seedCommunityId;
     }
@@ -141,8 +144,8 @@ public class InternalAccountApplicationService implements InternalAccountQuerySe
         }
         clearFailure(request.username());
 
-        // 登录成功审计（同事务）
-        auditEventService.append(new OperationsEvent(
+        // 登录成功审计（同事务，通过 BEFORE_COMMIT 持久化）
+        eventPublisher.publishEvent(new OperationsEvent(
                 UUID.randomUUID(),
                 seedTenantId, seedCommunityId,
                 Instant.now(),

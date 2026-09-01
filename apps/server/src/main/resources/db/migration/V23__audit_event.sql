@@ -7,8 +7,8 @@
 -- 1. audit_event：只追加审计事件
 CREATE TABLE audit_event (
     id                UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id         UUID         NOT NULL REFERENCES tenant (id) ON DELETE CASCADE,
-    community_id      UUID         NOT NULL REFERENCES community (id) ON DELETE CASCADE,
+    tenant_id         UUID         NOT NULL REFERENCES tenant (id),
+    community_id      UUID         NOT NULL REFERENCES community (id),
     business_domain   VARCHAR(32)  NOT NULL,
     occurred_at       TIMESTAMPTZ  NOT NULL DEFAULT now(),
     actor_type        VARCHAR(20)  NOT NULL,
@@ -25,6 +25,7 @@ CREATE TABLE audit_event (
     reason            VARCHAR(1000),
     correlation_id    VARCHAR(64),
     context           JSONB        NOT NULL DEFAULT '{}'::jsonb,
+    event_hash        VARCHAR(64)  NOT NULL,
     created_at        TIMESTAMPTZ  NOT NULL DEFAULT now(),
 
     -- CHECK 约束：枚举值白名单
@@ -43,7 +44,8 @@ CREATE TABLE audit_event (
     )),
     -- context 必须是 JSON 对象，不超过 16 KiB
     CONSTRAINT chk_audit_context_type CHECK (jsonb_typeof(context) = 'object'),
-    CONSTRAINT chk_audit_context_size CHECK (octet_length(context::text) <= 16384)
+    CONSTRAINT chk_audit_context_size CHECK (octet_length(context::text) <= 16384),
+    CONSTRAINT chk_audit_event_hash CHECK (event_hash ~ '^[a-f0-9]{64}$')
 );
 
 COMMENT ON TABLE audit_event IS '只追加审计事件（ENTITY-OPS-002），普通业务角色无 UPDATE/DELETE 入口';
@@ -56,6 +58,7 @@ CREATE INDEX idx_audit_event_tenant_object ON audit_event (tenant_id, object_typ
 CREATE INDEX idx_audit_event_correlation ON audit_event (tenant_id, correlation_id)
     WHERE correlation_id IS NOT NULL;
 CREATE INDEX idx_audit_event_tenant_action ON audit_event (tenant_id, action, occurred_at DESC);
+CREATE UNIQUE INDEX idx_audit_event_id_hash ON audit_event (id, event_hash);
 
 -- 3. FORCE RLS（tenant + community 双条件 + WITH CHECK）
 ALTER TABLE audit_event ENABLE ROW LEVEL SECURITY;

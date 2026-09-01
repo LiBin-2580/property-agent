@@ -63,6 +63,8 @@ public class AuditEvent {
     private String correlationId;
     @TableField(typeHandler = JsonbStringTypeHandler.class)
     private String context;  // JSONB stored as String
+    @TableField("event_hash")
+    private String eventHash;
     private Instant createdAt;
 
     public UUID getId() { return id; }
@@ -103,6 +105,8 @@ public class AuditEvent {
     public void setCorrelationId(String correlationId) { this.correlationId = correlationId; }
     public String getContext() { return context; }
     public void setContext(String context) { this.context = context; }
+    public String getEventHash() { return eventHash; }
+    public void setEventHash(String eventHash) { this.eventHash = eventHash; }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 }

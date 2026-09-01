@@ -15,9 +15,13 @@ import java.util.UUID;
 public interface AuditEventRepository {
 
     /**
-     * 追加审计事件（幂等：相同 id 重放只保留一条）。
+     * 追加审计事件。
+     *
+     * <p>Returns the inserted event, or empty if an event with the same id AND
+     * event_hash already exists (exact idempotent replay). Throws if same id
+     * but different event_hash (conflict).</p>
      */
-    void append(AuditEvent event);
+    Optional<AuditEvent> append(AuditEvent event);
 
     /** 按 ID 查询。 */
     Optional<AuditEvent> findById(UUID tenantId, UUID id);

@@ -1,6 +1,7 @@
 package com.propertyagent.server.operations.repository;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.propertyagent.server.operations.api.AuditIdempotencyConflictException;
 import com.propertyagent.server.operations.domain.AuditEvent;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,8 +20,21 @@ public class AuditEventRepositoryImpl implements AuditEventRepository {
     }
 
     @Override
-    public void append(AuditEvent event) {
+    public Optional<AuditEvent> append(AuditEvent event) {
+        // Check-first to avoid PostgreSQL aborted-transaction state on DuplicateKeyException
+        Optional<AuditEvent> existing = findById(event.getTenantId(), event.getId());
+        if (existing.isPresent()) {
+            if (event.getEventHash() != null
+                    && event.getEventHash().equals(existing.get().getEventHash())) {
+                // Same id + same hash → exact idempotent replay
+                return Optional.empty();
+            }
+            // Same id + different hash → conflict
+            throw new AuditIdempotencyConflictException(
+                    "eventId " + event.getId() + " 已存在但 event_hash 不同（冲突重放）");
+        }
         mapper.insert(event);
+        return Optional.of(event);
     }
 
     @Override

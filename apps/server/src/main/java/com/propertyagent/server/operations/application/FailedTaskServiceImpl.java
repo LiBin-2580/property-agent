@@ -7,6 +7,7 @@ import com.propertyagent.server.operations.domain.FailedTask;
 import com.propertyagent.server.operations.repository.FailedTaskRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,7 +18,8 @@ import java.util.UUID;
 /**
  * FailedTaskService 实现（M4-3，假设 6）。
  *
- * <p>先 findByTaskId 幂等查重 → 不存在则 insert（唯一约束兜底）。</p>
+ * <p>M8-1 Review follow-up round 2：接受可信 businessDomain，
+ * 禁止通过 taskType 字符串猜测。审计通过 ApplicationEventPublisher 发布。</p>
  */
 @Service
 public class FailedTaskServiceImpl implements FailedTaskService {
@@ -25,12 +27,12 @@ public class FailedTaskServiceImpl implements FailedTaskService {
     private static final Logger log = LoggerFactory.getLogger(FailedTaskServiceImpl.class);
 
     private final FailedTaskRepository failedTaskRepository;
-    private final AuditEventService auditEventService;
+    private final ApplicationEventPublisher eventPublisher;
 
     public FailedTaskServiceImpl(FailedTaskRepository failedTaskRepository,
-                                  AuditEventService auditEventService) {
+                                  ApplicationEventPublisher eventPublisher) {
         this.failedTaskRepository = failedTaskRepository;
-        this.auditEventService = auditEventService;
+        this.eventPublisher = eventPublisher;
     }
 
     @Override
@@ -38,7 +40,19 @@ public class FailedTaskServiceImpl implements FailedTaskService {
     public UUID register(UUID tenantId, UUID communityId, UUID taskId, String taskType,
                          int attempts, int maxAttempts, boolean retryable,
                          String lastErrorCode, String lastErrorMessage, String correlationId) {
-        // 幂等查重
+        return register(tenantId, communityId, taskId, taskType,
+                attempts, maxAttempts, retryable, lastErrorCode, lastErrorMessage,
+                correlationId, AuditEventService.DOMAIN_OPERATIONS);
+    }
+
+    /**
+     * 登记失败任务（接受可信 businessDomain）。
+     */
+    @Transactional
+    public UUID register(UUID tenantId, UUID communityId, UUID taskId, String taskType,
+                         int attempts, int maxAttempts, boolean retryable,
+                         String lastErrorCode, String lastErrorMessage, String correlationId,
+                         String businessDomain) {
         Optional<FailedTask> existing = failedTaskRepository.findByTaskId(tenantId, taskId);
         if (existing.isPresent()) {
             log.info("failed_task_already_registered tenantId={} taskId={} existingId={}",
@@ -64,14 +78,11 @@ public class FailedTaskServiceImpl implements FailedTaskService {
 
         failedTaskRepository.insert(failedTask);
 
-        // 审计事件：FAILED_TASK_REGISTERED
-        String domain = "WORKFLOW".equals(taskType) ? AuditEventService.DOMAIN_AGENT
-                : AuditEventService.DOMAIN_OPERATIONS;
-        auditEventService.append(new OperationsEvent(
+        eventPublisher.publishEvent(new OperationsEvent(
                 UUID.randomUUID(),
                 tenantId, communityId,
                 Instant.now(),
-                domain,
+                businessDomain,
                 AuditEventService.ACTOR_SYSTEM,
                 null, "系统任务调度",
                 null,

@@ -8,6 +8,7 @@ import com.propertyagent.server.operations.api.AuditEventService;
 import com.propertyagent.server.operations.api.OperationsEvent;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -31,16 +32,16 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
     private final ObjectMapper objectMapper;
     private final ObjectProvider<ApprovalActionExecutor> executorProvider;
     private final ApprovalStateService stateService;
-    private final AuditEventService auditEventService;
+    private final ApplicationEventPublisher eventPublisher;
 
     public ApprovalRequestApplicationService(ApprovalRequestRepository repository,
             CurrentActorService actors, JdbcTemplate jdbc, ObjectMapper objectMapper,
             ObjectProvider<ApprovalActionExecutor> executorProvider, ApprovalStateService stateService,
-            AuditEventService auditEventService) {
+            ApplicationEventPublisher eventPublisher) {
         this.repository = repository; this.actors = actors; this.jdbc = jdbc;
         this.objectMapper = objectMapper; this.stateService = stateService;
         this.executorProvider = executorProvider;
-        this.auditEventService = auditEventService;
+        this.eventPublisher = eventPublisher;
     }
 
     @Override @Transactional
@@ -312,11 +313,11 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
         }
     }
 
-    /** 审批决定审计事件（同事务 BEFORE_COMMIT）。 */
+    /** 审批决定审计事件（同事务 BEFORE_COMMIT，固定 L2）。 */
     private void emitApprovalAudit(TenantContext c, ApprovalDtos.ApprovalRequestResponse approval,
                                     String decision, String comment) {
         String domain = resolveApprovalDomain(approval.actionType());
-        auditEventService.append(new OperationsEvent(
+        eventPublisher.publishEvent(new OperationsEvent(
                 UUID.randomUUID(),
                 c.tenantId(), c.communityId(),
                 Instant.now(),
@@ -326,7 +327,7 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
                 null,
                 approval.requesterId(),
                 "APPROVAL_DECISION",
-                approval.requiresRole003() ? "L2" : "L1",
+                "L2",
                 "approval_request", approval.id(),
                 "PENDING", decision,
                 AuditEventService.RESULT_SUCCESS,

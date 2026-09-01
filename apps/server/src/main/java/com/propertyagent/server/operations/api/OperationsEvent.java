@@ -1,6 +1,10 @@
 package com.propertyagent.server.operations.api;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -10,26 +14,6 @@ import java.util.UUID;
  *
  * <p>替代 18 位置参数 append 调用。context 使用 Map&lt;String,Object&gt;，
  * 经安全校验后序列化为 JSONB。</p>
- *
- * @param eventId         由来源创建，保证幂等重放只保留一条
- * @param tenantId        租户 ID
- * @param communityId     小区 ID
- * @param occurredAt      发生时间（null 则使用 Instant.now()）
- * @param businessDomain  业务域
- * @param actorType       操作者类型
- * @param actorId         操作者 ID（SYSTEM/WORKER 可为 null）
- * @param actorName       操作者名称
- * @param subjectActorId  被操作者 ID
- * @param action          动作标识
- * @param riskLevel       风险等级（L1/L2/L3，可为 null）
- * @param objectType      目标对象类型
- * @param objectId        目标对象 ID
- * @param fromState       来源状态
- * @param toState         目标状态
- * @param result          结果
- * @param reason          原因
- * @param correlationId   关联 ID
- * @param context         脱敏上下文（null 转为空 Map）
  */
 public record OperationsEvent(
         UUID eventId,
@@ -60,9 +44,6 @@ public record OperationsEvent(
             "secret", "credential"
     );
 
-    /** context 序列化后最大字节数。 */
-    private static final int MAX_CONTEXT_BYTES = 16384;
-
     public OperationsEvent {
         if (eventId == null) throw new IllegalArgumentException("eventId 不能为空");
         if (tenantId == null) throw new IllegalArgumentException("tenantId 不能为空");
@@ -77,15 +58,38 @@ public record OperationsEvent(
     }
 
     /**
-     * 校验 context 安全性。
+     * 校验 context 安全性：递归检查 Map、Iterable、Object array 中的敏感键。
      *
-     * @throws IllegalArgumentException 如果包含敏感键或超过大小限制
+     * <p>大小校验由调用方（AuditEventServiceImpl）在 Jackson 序列化后按 UTF-8 字节计算，
+     * 此方法只负责敏感键拒绝。</p>
+     *
+     * @throws IllegalArgumentException 如果包含敏感键
      */
     public void validateContext() {
-        validateContextMap(context, "");
+        validateValue(context, "");
     }
 
-    private static void validateContextMap(Map<String, Object> map, String path) {
+    private static void validateValue(Object value, String path) {
+        if (value instanceof Map<?, ?> map) {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> cast = (Map<String, Object>) map;
+            validateMap(cast, path);
+        } else if (value instanceof Iterable<?> iterable) {
+            int i = 0;
+            for (Object item : iterable) {
+                validateValue(item, path + "[" + i + "]");
+                i++;
+            }
+        } else if (value != null && value.getClass().isArray()) {
+            Object[] arr = (Object[]) value;
+            for (int i = 0; i < arr.length; i++) {
+                validateValue(arr[i], path + "[" + i + "]");
+            }
+        }
+        // 标量值不检查键
+    }
+
+    private static void validateMap(Map<String, Object> map, String path) {
         for (var entry : map.entrySet()) {
             String key = entry.getKey();
             String fullPath = path.isEmpty() ? key : path + "." + key;
@@ -93,18 +97,26 @@ public record OperationsEvent(
                 throw new IllegalArgumentException(
                         "context 包含敏感键 '" + fullPath + "'，禁止保存");
             }
-            Object value = entry.getValue();
-            if (value instanceof Map<?, ?> nested) {
-                @SuppressWarnings("unchecked")
-                Map<String, Object> nestedMap = (Map<String, Object>) nested;
-                validateContextMap(nestedMap, fullPath);
-            }
-            // 拒绝数组和标量中的嵌套 Map 递归已覆盖
+            validateValue(entry.getValue(), fullPath);
         }
-        // 大小校验：简单序列化估算
-        String json = map.toString();
-        if (json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_CONTEXT_BYTES) {
-            throw new IllegalArgumentException("context 超过 16 KiB 限制");
+    }
+
+    /**
+     * 计算规范化事件哈希（SHA-256），用于幂等冲突检测。
+     *
+     * <p>包含 eventId + action + objectType + objectId + result + businessDomain + context JSON。
+     * 相同业务语义产生相同 hash。</p>
+     */
+    public String computeHash(String contextJson) {
+        String canonical = eventId + "|" + action + "|" + objectType + "|"
+                + objectId + "|" + result + "|" + businessDomain + "|"
+                + (contextJson != null ? contextJson : "{}");
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(canonical.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 not available", e);
         }
     }
 }
