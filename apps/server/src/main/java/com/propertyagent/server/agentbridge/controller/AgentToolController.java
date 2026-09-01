@@ -6,9 +6,6 @@ import com.propertyagent.server.agentbridge.application.ControlGate;
 import com.propertyagent.server.agentbridge.application.ToolContext;
 import com.propertyagent.server.agentbridge.application.ToolPipeline;
 import com.propertyagent.server.agentbridge.application.ToolWhitelist;
-import com.propertyagent.server.agentbridge.api.AgentControlQueryService;
-import com.propertyagent.server.agentbridge.api.ScopeType;
-import com.propertyagent.server.agentbridge.AgentScopeConstants;
 import com.propertyagent.server.approval.api.ApprovalRequestService;
 import com.propertyagent.server.billing.api.BillSummaryQueryService;
 import com.propertyagent.server.collection.api.CollectionAgentToolService;
@@ -69,7 +66,6 @@ public class AgentToolController {
     private final RepairerQueryService repairerQueryService;
     private final AgentWorkOrderService agentWorkOrderService;
     private final WorkOrderApprovalCoordinationPort approvalCoordination;
-    private final AgentControlQueryService agentControlQueryService;
     private final CollectionAgentToolService collectionAgentToolService;
     private final ApprovalRequestService approvalRequestService;
     private final tools.jackson.databind.ObjectMapper objectMapper;
@@ -85,7 +81,6 @@ public class AgentToolController {
                                RepairerQueryService repairerQueryService,
                                AgentWorkOrderService agentWorkOrderService,
                                WorkOrderApprovalCoordinationPort approvalCoordination,
-                               AgentControlQueryService agentControlQueryService,
                                CollectionAgentToolService collectionAgentToolService,
                                ApprovalRequestService approvalRequestService,
                                tools.jackson.databind.ObjectMapper objectMapper) {
@@ -100,7 +95,6 @@ public class AgentToolController {
         this.repairerQueryService = repairerQueryService;
         this.agentWorkOrderService = agentWorkOrderService;
         this.approvalCoordination = approvalCoordination;
-        this.agentControlQueryService = agentControlQueryService;
         this.collectionAgentToolService = collectionAgentToolService;
         this.approvalRequestService = approvalRequestService;
         this.objectMapper = objectMapper;
@@ -247,7 +241,7 @@ public class AgentToolController {
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
         return (Map<String, Object>) toolPipeline.run(ctx, "create-work-item", request, idempotencyKey, null,
-                new AuditTarget("workItem", request.objectId() != null ? request.objectId() : ctx.agentRunId()), () -> {
+                auditTargetForWorkItem(ctx, request), () -> {
             UUID workItemId = workItemService.createWorkItem(
                     ctx.tenantId(), ctx.communityId(), request.type(),
                     request.objectId(), request.summary(), null);
@@ -273,7 +267,7 @@ public class AgentToolController {
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
         return (Map<String, Object>) toolPipeline.run(ctx, "query-work-order-context", request,
-                new AuditTarget("workOrder", request.workOrderId()), () -> {
+                new AuditTarget("work_order", request.workOrderId()), () -> {
             WorkOrderQueryService.WorkOrderBrief brief = workOrderQueryService
                     .findBrief(ctx.tenantId(), ctx.communityId(), request.workOrderId())
                     .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "工单不存在"));
@@ -353,17 +347,10 @@ public class AgentToolController {
 
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
-        // AGENT 范围暂停检查（与 auto-assign/request-approval 一致，在 toolPipeline.run 之前）
-        UUID agentScopeId = AgentScopeConstants.resolve(ctx.agentType());
-        if (agentScopeId != null && agentControlQueryService.isPaused(ScopeType.AGENT, agentScopeId)) {
-            Map<String, Object> result = new HashMap<>();
-            result.put("outcome", "NEEDS_HUMAN");
-            result.put("error", Map.of("code", "AGENT_PAUSED", "message", "Agent 已暂停，分类操作被拒绝"));
-            return result;
-        }
-
-        return (Map<String, Object>) toolPipeline.run(ctx, "classify-work-order", request,
-                idempotencyKey, null, new AuditTarget("workOrder", request.workOrderId()), () -> {
+        return (Map<String, Object>) toolPipeline.runWithAgentPauseFallback(
+                ctx, "classify-work-order", request, idempotencyKey,
+                new AuditTarget("work_order", request.workOrderId()),
+                () -> needsHuman("分类操作被拒绝"), () -> {
             agentWorkOrderService.agentClassifyWorkOrder(
                     ctx.agentRunId(), request.workOrderId(), request.category(),
                     request.riskLevel(), request.l3Reason(), request.recommendedRepairerId(),
@@ -387,17 +374,10 @@ public class AgentToolController {
 
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
-        // AGENT 范围暂停检查（FR-WO-005 条件五，假设 6）
-        UUID agentScopeId = AgentScopeConstants.resolve(ctx.agentType());
-        if (agentScopeId != null && agentControlQueryService.isPaused(ScopeType.AGENT, agentScopeId)) {
-            Map<String, Object> result = new HashMap<>();
-            result.put("outcome", "NEEDS_HUMAN");
-            result.put("error", Map.of("code", "AGENT_PAUSED", "message", "Agent 已暂停，自动派单被拒绝"));
-            return result;
-        }
-
-        return (Map<String, Object>) toolPipeline.run(ctx, "auto-assign-work-order", request,
-                idempotencyKey, null, new AuditTarget("workOrder", request.workOrderId()), () -> {
+        return (Map<String, Object>) toolPipeline.runWithAgentPauseFallback(
+                ctx, "auto-assign-work-order", request, idempotencyKey,
+                new AuditTarget("work_order", request.workOrderId()),
+                () -> needsHuman("自动派单被拒绝"), () -> {
             return agentWorkOrderService.agentAutoAssignWorkOrder(
                     ctx.agentRunId(), request.workOrderId(), request.repairerId(),
                     request.reason(), request.targetVersion());
@@ -429,17 +409,12 @@ public class AgentToolController {
                     "request-approval 支持 WORK_ORDER_ASSIGNMENT(workOrder) 或 COLLECTION_LETTER_SEND(collectionTask)");
         }
 
-        // AGENT 范围暂停检查（移至 toolPipeline.run() 之前，避免暂停结果被幂等层缓存）
-        UUID agentScopeId = AgentScopeConstants.resolve(ctx.agentType());
-        if (agentScopeId != null && agentControlQueryService.isPaused(ScopeType.AGENT, agentScopeId)) {
-            Map<String, Object> result = new HashMap<>();
-            result.put("outcome", "NEEDS_HUMAN");
-            result.put("error", Map.of("code", "AGENT_PAUSED", "message", "Agent 已暂停，审批请求被拒绝"));
-            return result;
-        }
-
-        return (Map<String, Object>) toolPipeline.run(ctx, "request-approval", request,
-                idempotencyKey, null, new AuditTarget(request.targetType(), request.targetId()), () -> {
+        AuditTarget approvalTarget = isWorkOrderApproval
+                ? new AuditTarget("work_order", request.targetId())
+                : new AuditTarget("collection_task", request.targetId());
+        return (Map<String, Object>) toolPipeline.runWithAgentPauseFallback(
+                ctx, "request-approval", request, idempotencyKey, approvalTarget,
+                () -> needsHuman("审批请求被拒绝"), () -> {
             if (isWorkOrderApproval) {
                 // 走 workorder 公共命令端口，内部验证工单存在性、Tenant、状态、版本
                 UUID approvalRequestId = agentWorkOrderService.requestApprovalForWorkOrder(
@@ -497,9 +472,11 @@ public class AgentToolController {
 
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
-        UUID promiseTarget = request.collectionTaskId() != null ? request.collectionTaskId() : request.billId();
+        AuditTarget promiseTarget = request.collectionTaskId() != null
+                ? new AuditTarget("collection_task", request.collectionTaskId())
+                : new AuditTarget("bill", request.billId());
         return (Map<String, Object>) toolPipeline.run(ctx, "record-payment-promise", request,
-                idempotencyKey, null, new AuditTarget("collectionTask", promiseTarget), () -> {
+                idempotencyKey, null, promiseTarget, () -> {
             CollectionAgentToolService.PromiseResult promise = collectionAgentToolService.recordPromise(
                     ctx.tenantId(), ctx.communityId(),
                     request.billId(), null, null,
@@ -550,7 +527,7 @@ public class AgentToolController {
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
         return (Map<String, Object>) toolPipeline.run(ctx, "suggest-collection-recovery", request,
-                idempotencyKey, null, new AuditTarget("serviceDispute", request.disputeId()), () -> {
+                idempotencyKey, null, new AuditTarget("service_dispute", request.disputeId()), () -> {
             collectionAgentToolService.suggestRecovery(ctx.tenantId(), request.disputeId(), request.comment());
 
             Map<String, Object> result = new HashMap<>();
@@ -572,7 +549,7 @@ public class AgentToolController {
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
         return (Map<String, Object>) toolPipeline.run(ctx, "send-reminder", request,
-                idempotencyKey, null, new AuditTarget("collectionTask", request.collectionTaskId()), () -> {
+                idempotencyKey, null, new AuditTarget("collection_task", request.collectionTaskId()), () -> {
             // 走催缴状态机：验证任务/争议/reminder 状态，使用已注册模板
             UUID messageId = collectionAgentToolService.sendReminder(
                     ctx.tenantId(), ctx.communityId(),
@@ -605,6 +582,31 @@ public class AgentToolController {
             List<String> followUpQuestions,
             List<Map<String, String>> sources
     ) {
+    }
+
+    private static Map<String, Object> needsHuman(String message) {
+        Map<String, Object> result = new HashMap<>();
+        result.put("outcome", "NEEDS_HUMAN");
+        result.put("error", Map.of("code", "AGENT_PAUSED", "message", "Agent 已暂停，" + message));
+        return result;
+    }
+
+    private static AuditTarget auditTargetForWorkItem(
+            ToolContext ctx, AgentCreateWorkItemRequest request) {
+        if (request.objectId() == null) {
+            return AuditTarget.agentRun(ctx.agentRunId());
+        }
+        String objectType = switch (request.type()) {
+            case "CONVERSATION" -> "conversation";
+            case "WORK_ORDER_TIMEOUT", "L3_CASE" -> "work_order";
+            case "COLLECTION" -> "collection_task";
+            case "APPROVAL" -> "approval_request";
+            case "FAILED_TASK" -> "failed_task";
+            default -> "agent_run";
+        };
+        return "agent_run".equals(objectType)
+                ? AuditTarget.agentRun(ctx.agentRunId())
+                : new AuditTarget(objectType, request.objectId());
     }
 
     public record AgentCreateWorkItemRequest(

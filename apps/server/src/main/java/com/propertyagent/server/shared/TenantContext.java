@@ -64,4 +64,50 @@ public record TenantContext(UUID tenantId, UUID communityId, UUID operatorId) im
     public static void clear() {
         HOLDER.remove();
     }
+
+    /**
+     * 临时绑定可信租户上下文，并在作用域关闭时精确恢复调用前状态。
+     *
+     * <p>同时保存 ThreadLocal 与 SecurityContext，避免工具调用完成后把请求认证
+     * 覆盖为 {@code agent-tool}，也避免线程池复用时泄漏上一请求的 TenantContext。</p>
+     */
+    public static Scope bind(TenantContext ctx) {
+        TenantContext previousHolder = HOLDER.get();
+        Authentication previousAuthentication =
+                SecurityContextHolder.getContext().getAuthentication();
+        set(ctx);
+        return new Scope(previousHolder, previousAuthentication);
+    }
+
+    /** 可用于 try-with-resources 的上下文恢复句柄。 */
+    public static final class Scope implements AutoCloseable {
+        private final TenantContext previousHolder;
+        private final Authentication previousAuthentication;
+        private boolean closed;
+
+        private Scope(TenantContext previousHolder, Authentication previousAuthentication) {
+            this.previousHolder = previousHolder;
+            this.previousAuthentication = previousAuthentication;
+        }
+
+        @Override
+        public void close() {
+            if (closed) {
+                return;
+            }
+            closed = true;
+
+            if (previousHolder == null) {
+                HOLDER.remove();
+            } else {
+                HOLDER.set(previousHolder);
+            }
+
+            if (previousAuthentication == null) {
+                SecurityContextHolder.clearContext();
+            } else {
+                SecurityContextHolder.getContext().setAuthentication(previousAuthentication);
+            }
+        }
+    }
 }
