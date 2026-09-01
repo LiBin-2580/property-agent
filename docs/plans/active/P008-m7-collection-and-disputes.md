@@ -7,7 +7,7 @@ owner: 曾旭辉
 reviewers:
   - 李彬
 created_at: 2026-08-29
-last_updated: 2026-08-29
+last_updated: 2026-08-31
 scope:
   - collection 模块（催缴任务、提醒记录、缴费承诺、服务争议、每日扫描）
   - billing 模块扩展（CollectionBillingQueryService 跨模块只读端口）
@@ -85,31 +85,49 @@ governing_document: docs/09-delivery-plan.md（M7 里程碑）
 | M7-4 | ✅ 服务争议 + 房屋级暂停 | M7-1 |
 | M7-5 | ✅ 审批执行器 + 后置接线 | M7-2, M7-3, M7-4 |
 | M7-6 | ✅ 财务追缴 Agent Subgraph | M7-5 |
-| M7-7 | ✅ 测试（Java 318/318 全绿 + Python eval 32 用例） | M7-6 |
-| M7-8 | 🔄 验收文档 + 前端 PAGE-COL-001/PAGE-OWN-003 | M7-7 |
+| M7-7 | ✅ 测试（Java 338/338 全绿 + Python 88/88 全绿） | M7-6 |
+| M7-P0 | ✅ P0 Review 问题修复（事务边界重构 + disputeId 提取） | M7-7 |
+| M7-8 | 🔄 验收文档 + 前端 PAGE-COL-001/PAGE-OWN-003 | M7-P0 |
 
-### M7-7 测试证据（2026-08-30）
+### M7-P0 Review 问题修复（2026-08-31）
 
-**Java 测试：318/318 全绿（含31个新增collection测试）**
+**修复的 P0 问题：**
+
+| 问题 | 修复方案 | 效果 |
+|------|---------|------|
+| P0-1 扫描链断裂 | 将 scheduleNextScan() 移到独立事务 | 下一次扫描登记失败不影响已处理账单 |
+| P0-2 回滚炸弹 | 每笔账单独立事务（@Transactional(REQUIRES_NEW)） | 单笔失败不影响其他账单 |
+| P0-3 disputeId 空 | 从 state.get("disputes", []) 提取真实 ID | 争议列表为空时返回 error: "no_dispute_found" |
+
+**关键实现：**
+- Java：注入 `@Lazy self` 代理，确保自调用时 `@Transactional(REQUIRES_NEW)` 生效
+- Python：从 state 中提取第一个争议的 `id`，空时返回错误状态
+
+**任务 spec：** `tasks/P008-M7-P0-refactor-scan-transaction-boundary.md`、`tasks/P008-M7-P0-fix-suggest-recovery-disputeid.md`
+**验证证据：** `evidence/P008-M7-P0-evidence.md`
+
+### M7-7 测试证据（2026-08-31 更新）
+
+**Java 测试：338/338 全绿（含 45 个 M7 新增 collection 测试）**
 
 | 测试类 | 测试数 | 说明 |
 |--------|--------|------|
-| CollectionIntegrationTest | 24 | TEST-COL-001~008, TEST-SM-006~009, TEST-CON-004/005, TEST-REL-001/002 |
-| CollectionSecurityIntegrationTest | 7 | 跨Tenant安全矩阵（task/reminder/promise/dispute 404+逐字段一致性） |
+| CollectionIntegrationTest | 35 | TEST-COL-001~008, TEST-SM-006~009, TEST-CON-004/005, TEST-REL-001/002 |
+| CollectionSecurityIntegrationTest | 10 | 跨Tenant安全矩阵（task/reminder/promise/dispute 404+逐字段一致性） |
 
-**Python eval：32用例（门禁16 + 决策路由16）**
+**Python 测试：88/88 全绿（含 13 个 collection eval）**
 
 | 用例集 | 用例数 | 覆盖 |
 |--------|--------|------|
-| collection_gate.jsonl | 16 | 法律/诉讼/威胁/重大投诉关键词拦截 + 正常消息不误拦 |
-| collection_decision.jsonl | 16 | 5种决策类型路由 + 门禁拦截 + 参数校验 + 工具失败降级 |
+| test_collection_eval.py | 13 | 门禁 16 + 决策路由 16（确定性门禁验证） |
 
-**Domain修复（M7-7过程中发现）：**
-- CollectionReminder: `@TableField("collection_task_id")` + `billId/unitId` 标记 `exist=false`
-- PaymentPromise: `@TableField("collection_task_id")` + `unitId` 标记 `exist=false`
-- ServiceDispute: `@TableField("decision_decided_by")` + `@TableField("decision_decided_at")`
-
-**Commit:** 12ed66a (test), cdcf409 (docs)
+**Phase 3-6b 修复（2026-08-30/31，33 个提交）：**
+- Phase 3: 修复 CollectionDailyScanServiceImpl 关键缺陷
+- Phase 4: 完成 PaymentPromiseApplicationService
+- Phase 5: 完成 ServiceDisputeApplicationService、修复 CollectionLetterSendExecutor
+- Phase 6: 修复 CollectionResumeExecutor、接线 billing 事件、注册 M7 工具
+- Phase 6b: 修复 Python 方法调用与 Agent 路由、接线 collection handoff graph route
+- 测试重写：CollectionIntegrationTest 从 24 扩展到 35、CollectionSecurityIntegrationTest 从 7 扩展到 10
 
 ## 5. 决策记录
 

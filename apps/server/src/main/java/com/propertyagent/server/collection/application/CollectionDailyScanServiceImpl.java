@@ -12,6 +12,7 @@ import com.propertyagent.server.workflow.api.TaskEnqueueService;
 import com.propertyagent.server.workflow.api.TaskHandler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -43,6 +44,7 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
     private final ServiceDisputeRepository disputeRepository;
     private final CollectionReminderCommandService reminderCommandService;
     private final TaskEnqueueService taskEnqueue;
+    private final CollectionDailyScanServiceImpl self;
 
     public CollectionDailyScanServiceImpl(
             CollectionBillingQueryService billingQuery,
@@ -50,13 +52,15 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
             CollectionReminderRepository reminderRepository,
             ServiceDisputeRepository disputeRepository,
             CollectionReminderCommandService reminderCommandService,
-            TaskEnqueueService taskEnqueue) {
+            TaskEnqueueService taskEnqueue,
+            @Lazy CollectionDailyScanServiceImpl self) {
         this.billingQuery = billingQuery;
         this.taskRepository = taskRepository;
         this.reminderRepository = reminderRepository;
         this.disputeRepository = disputeRepository;
         this.reminderCommandService = reminderCommandService;
         this.taskEnqueue = taskEnqueue;
+        this.self = self;
     }
 
     @Override
@@ -65,7 +69,6 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
     }
 
     @Override
-    @Transactional
     public void handle(String payloadJson) {
         TenantContext ctx = TenantContext.current();
         if (ctx == null) {
@@ -81,29 +84,56 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
                 billingQuery.findUnpaidBills(tenantId, communityId);
         log.info("扫描到 {} 笔未缴账单 tenantId={}", unpaidBills.size(), tenantId);
 
+        int successCount = 0;
+        int failCount = 0;
+
         for (CollectionBillingQueryService.UnpaidBillInfo bill : unpaidBills) {
             if (bill.dueDate() == null || !bill.dueDate().isBefore(today)) {
                 continue;
             }
 
-            int arrearsDays = (int) java.time.temporal.ChronoUnit.DAYS.between(bill.dueDate(), today);
-            CollectionTask task = findOrCreateTask(tenantId, communityId, bill);
-            if (task == null) {
-                continue;
+            try {
+                self.processBillReminderInNewTransaction(tenantId, communityId, bill, today);
+                successCount++;
+            } catch (Exception ex) {
+                failCount++;
+                log.error("账单 {} 处理失败，跳过继续处理下一笔: {}", bill.billId(), ex.getMessage(), ex);
             }
-
-            if (!CollectionTask.STATUS_ACTIVE.equals(task.getStatus())) {
-                continue;
-            }
-
-            // 检查是否有 OPEN 争议
-            if (disputeRepository.findOpenByUnitId(tenantId, task.getUnitId()).isPresent()) {
-                continue;
-            }
-
-            processReminderNodes(tenantId, communityId, task, arrearsDays, bill);
         }
 
+        log.info("每日扫描完成 tenantId={} success={} fail={}", tenantId, successCount, failCount);
+
+        // 下一次扫描登记在独立事务中，失败不影响已处理账单
+        try {
+            self.scheduleNextScanInNewTransaction(tenantId, communityId, today);
+        } catch (Exception ex) {
+            log.error("登记下一次扫描失败，扫描链可能中断 tenantId={}: {}", tenantId, ex.getMessage(), ex);
+        }
+    }
+
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    public void processBillReminderInNewTransaction(UUID tenantId, UUID communityId,
+            CollectionBillingQueryService.UnpaidBillInfo bill, LocalDate today) {
+        int arrearsDays = (int) java.time.temporal.ChronoUnit.DAYS.between(bill.dueDate(), today);
+        CollectionTask task = findOrCreateTask(tenantId, communityId, bill);
+        if (task == null) {
+            return;
+        }
+
+        if (!CollectionTask.STATUS_ACTIVE.equals(task.getStatus())) {
+            return;
+        }
+
+        // 检查是否有 OPEN 争议
+        if (disputeRepository.findOpenByUnitId(tenantId, task.getUnitId()).isPresent()) {
+            return;
+        }
+
+        processReminderNodes(tenantId, communityId, task, arrearsDays, bill);
+    }
+
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    public void scheduleNextScanInNewTransaction(UUID tenantId, UUID communityId, LocalDate today) {
         scheduleNextScan(tenantId, communityId, today);
     }
 

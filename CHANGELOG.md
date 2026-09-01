@@ -23,6 +23,16 @@ related_documents:
 
 ### Added
 
+- M7 智能追缴与争议（P008，2026-08-29~31，M7-0~M7-7 已完成）：
+  - collection 模块（M7-1）：Migration V21（collection_task/collection_reminder/payment_promise/service_dispute 四表，FORCE RLS）+ V22（种子数据）；collection 模块分层（api/domain/repository/application/controller）；CollectionBillingQueryService 跨模块只读端口。
+  - 每日扫描 Worker（M7-2）：collection_daily_scan TaskHandler（Outbox/任务租约复用 workflow 模块）；DAY_1/7/15/30 节点提醒与 DRAFT_LETTER 生成；通知通过 customerservice.api 公开端口写入业主消息。
+  - 缴费承诺（M7-3）：record-payment-promise/listPaymentPromises/listOwnerPaymentPromises 工具；状态机 STATE-PROM-001（RECORDED→DUE→FULFILLED/BROKEN/CANCELLED）；到期扫描与 Payment 事件监听。
+  - 服务争议（M7-4）：pause-collection-dispute/listServiceDisputes/getServiceDispute 工具；状态机 STATE-DSP-001（OPEN→SERVICE_RESOLVED→RECOVERY_PENDING→CLOSED）；房屋级暂停。
+  - 审批执行器（M7-5）：COLLECTION_RESUME/COLLECTION_LETTER_SEND 审批执行器；审批生命周期副作用；M6 后置接线（Bill 取消/缴清事件）。
+  - 财务追缴 Agent Subgraph（M7-6）：10 节点 Python 子图；Orchestrator COLLECTION 路由切换；ToolWhitelist M7 工具注册；确定性门禁（法律/诉讼/威胁关键词拦截）。
+  - 测试（M7-7）：Java 338/338 全绿（含 45 个 M7 新增：CollectionIntegrationTest 35 + CollectionSecurityIntegrationTest 10）；Python 88/88 全绿（含 13 个 collection eval：门禁 16 + 决策路由 16）；跨 Tenant 安全矩阵覆盖 collection 端点。
+  - Phase 3-6b 修复（2026-08-30/31，33 个提交）：修复 CollectionDailyScanServiceImpl 关键缺陷、完成 PaymentPromiseApplicationService、完成 ServiceDisputeApplicationService、修复 CollectionLetterSendExecutor/CollectionResumeExecutor、接线 billing 事件、注册 M7 工具、修复 Python 方法调用与 Agent 路由。
+
 - M5 报修工单闭环与 L2 审批交付（P007，2026-08-26~29）：
   - workorder 模块（M5-1/2/3）：Migration V18（work_order/work_order_assignment/work_order_event/work_order_attachment/work_order_timeout_settings 五表）+ V19（approval_request）+ V20（超时默认值种子）；工单创建/列表/详情/取消/驳回/验收/重开全生命周期；维修端接单/拒单/处理/完工闭环；L1 自动派单 / L2 审批派单 / L3 高风险转人工三分支门禁；业主报修 PAGE-OWN-004、管理端工单列表/详情 PAGE-WO-001/002、维修端 PAGE-WO-003、审批队列 PAGE-AGT-001。
   - approval 模块（M5-4）：L2 审批生命周期（创建/批准/拒绝/退回/撤回/24h 过期/对象变化失效）；WORK_ORDER_ASSIGNMENT 执行器（批准后自动派单）；审批过期定时扫描。

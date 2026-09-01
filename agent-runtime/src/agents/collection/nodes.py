@@ -296,9 +296,35 @@ async def suggest_recovery(
     """建议恢复催缴（L2 写，创建审批）。"""
     logger.info("suggest_recovery suggestion=%s", state.get("recovery_suggestion"))
 
+    # 从 state 中提取争议列表，获取真实的 disputeId
+    disputes: list[dict[str, object]] = state.get("disputes", [])
+    if not disputes:
+        logger.error("未找到关联的服务争议，无法建议恢复")
+        return {
+            "last_tool_name": "suggest-collection-recovery",
+            "last_tool_outcome": "FAILED",
+            "last_error_code": "NO_DISPUTE_FOUND",
+            "error": "no_dispute_found",
+            "error_message": "未找到关联的服务争议，无法建议恢复",
+            "current_node": "suggest_recovery",
+        }
+
+    dispute = disputes[0]
+    dispute_id = str(dispute.get("id", ""))
+    if not dispute_id:
+        logger.error("争议数据缺少 ID 字段")
+        return {
+            "last_tool_name": "suggest-collection-recovery",
+            "last_tool_outcome": "FAILED",
+            "last_error_code": "INVALID_DISPUTE",
+            "error": "invalid_dispute",
+            "error_message": "争议数据缺少 ID 字段",
+            "current_node": "suggest_recovery",
+        }
+
     try:
         request = AgentSuggestRecoveryRequest(
-            disputeId="",
+            disputeId=dispute_id,
             comment=state.get("recovery_suggestion", ""),
         )
         result = await tool_executor.suggest_collection_recovery(

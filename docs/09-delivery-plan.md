@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 交付计划
 status: Active
-version: 1.0.6
+version: 1.0.7
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-26
+last_updated: 2026-08-31
 last_reviewed: 2026-08-07
 source_of_truth_for:
   - 完整 V1 的交付里程碑与总体顺序
@@ -427,7 +427,7 @@ M2—M4 全部；RLS 维修越权负向；会话与审批角色。
 
 ### M6 账单与缴费——实现完成，待 Review（2026-08-22）
 
-> 状态：🟡 实现与自验完成，等待项目负责人 Review。V16/V17、收费标准、预览确认、缴费分配、冲销更正、取消、欠费统计、业主账单与四个页面已交付；统一验证与本地真实 HTTP 自验通过。详见 `docs/plans/active/P005-m6-billing-and-payments.md` 与 `evidence/P005-M6-8-evidence.md`。
+> 状态：✅ 已完成。V16/V17、收费标准、预览确认、缴费分配、冲销更正、取消、欠费统计、业主账单与四个页面已交付；PR #30 合入 main。详见 `docs/plans/completed/P005-m6-billing-and-payments.md` 与 `evidence/P005-M6-8-evidence.md`。
 
 #### 业务目标
 
@@ -494,6 +494,8 @@ M2（房屋/责任人绑定）、M3（客服账单摘要字段）。
 - 功能完成级 DoD 满足。
 
 ### M7 智能追缴与争议
+
+> **State: M7-0~M7-7 实现完成，M7-8 进行中（2026-08-31）**——collection 模块全量实现（Migration V21/V22、每日扫描、缴费承诺、服务争议、审批执行器、财务追缴 Agent Subgraph），Phase 3-6b 修复全部完成（33 个提交），Java 338/338、Python 88/88 全绿。M7-8（验收文档与前端页面）待完成。详见 `docs/plans/active/P008-m7-collection-and-disputes.md`。
 
 #### 业务目标
 
@@ -811,3 +813,4 @@ M6 与 M3/M4/M5 无依赖关系，是主要并行窗口；M8 的 operations 部�
 - 2026-08-22：P005-M6 经项目负责人确认全部决策与假设并转 Active v1.0.0；Migration V16~V17、表名、关键字段、状态机、权限与测试门禁完成细化，`BLK-DEL-003` M6 部分关闭。
 - 2026-08-22：M6 实现与自验完成（v1.0.5）——收费标准、批量账单、线下缴费与分配、更正/取消、欠费与收缴率统计、业主字段级授权和四个页面交付；P005 转 Review，待项目负责人复核后归档，验收证据 `evidence/P005-M6-8-evidence.md`。
 - 2026-08-26：M5 负责人从李彬变更为曾旭辉（v1.0.6）——§2.5 分工、§4-M5 负责人与 §6.2 并行表同步（P007 决策 1 更新）；P007 Active v1.0.0，API Contract v1.0.5 Active；`BLK-DEL-003` M5 部分关闭。
+- 2026-08-31：M7 里程碑状态更新（v1.0.7）——M7-0~M7-7 实现完成，M7-8 进行中；M7 节添加完成状态标记。
