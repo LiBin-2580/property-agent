@@ -505,16 +505,23 @@ class AgentControlManagementIntegrationTest {
         long exceptionCount = results.stream().filter(r -> r.exception != null).count();
         assertEquals(0, exceptionCount, "不得有异常");
 
-        // 4个control.id相同
+        // 4个control.id相同（解析失败必须让测试失败）
         var controlIds = results.stream()
                 .map(r -> {
                     try {
                         var mapper = new tools.jackson.databind.ObjectMapper();
-                        return mapper.readTree(r.body).get("id").asText();
-                    } catch (Exception e) { return ""; }
+                        var node = mapper.readTree(r.body);
+                        assertNotNull(node.get("id"), "响应必须包含 id 字段");
+                        String id = node.get("id").asText();
+                        assertFalse(id.isEmpty(), "control.id 不能为空");
+                        return id;
+                    } catch (Exception e) {
+                        throw new AssertionError("响应 JSON 解析失败: " + r.body, e);
+                    }
                 })
                 .distinct().toList();
         assertEquals(1, controlIds.size(), "所有响应 control.id 必须相同");
+        assertFalse(controlIds.get(0).isEmpty(), "control.id 不能为空");
 
         // 数据库1行
         Long count = seed.queryForObject(
@@ -660,25 +667,46 @@ class AgentControlManagementIntegrationTest {
             pool.shutdownNow();
         }
 
-        // 两者都不得 500 或异常
-        long exceptionCount = results.stream().filter(r -> r.exception != null).count();
-        assertEquals(0, exceptionCount, "不得有异常");
-        long serverErrorCount = results.stream().filter(r -> r.status >= 500).count();
-        assertEquals(0, serverErrorCount, "不得有500错误");
+        // 精确断言：不得有异常或500
+        assertEquals(0, results.stream().filter(r -> r.exception != null).count(), "不得有异常");
+        assertEquals(0, results.stream().filter(r -> r.status >= 500).count(), "不得有500");
 
-        // pause noop 应该200, resume 应该200或409
-        long okCount = results.stream().filter(r -> r.status == 200).count();
-        assertTrue(okCount >= 1, "至少一个200");
+        // 精确分类：pause noop 必须200, resume 要么200要么409
+        var pauseResult = results.stream().filter(r -> r.index == 0).findFirst().orElseThrow();
+        var resumeResult = results.stream().filter(r -> r.index == 1).findFirst().orElseThrow();
+        assertEquals(200, pauseResult.status, "pause noop 已PAUSED必须200");
 
-        // 最终状态一致
+        // resume 要么成功(200)要么版本冲突(409)
+        assertTrue(resumeResult.status == 200 || resumeResult.status == 409,
+                "resume 状态=" + resumeResult.status);
+
+        // 如果 resume 409，current 必须与数据库最终快照一致
+        if (resumeResult.status == 409) {
+            var mapper = new tools.jackson.databind.ObjectMapper();
+            var json = mapper.readTree(resumeResult.body);
+            assertEquals("VERSION_CONFLICT", json.get("code").asText());
+            assertNotNull(json.get("current"));
+        }
+
+        // 最终状态和版本精确
         String finalState = seed.queryForObject(
                 "SELECT state FROM agent_control WHERE scope_type='AGENT' AND scope_id=?::uuid",
                 String.class, AgentScopeConstants.CUSTOMER_SERVICE.toString());
         Long finalVersion = seed.queryForObject(
                 "SELECT version FROM agent_control WHERE scope_type='AGENT' AND scope_id=?::uuid",
                 Long.class, AgentScopeConstants.CUSTOMER_SERVICE.toString());
-        assertNotNull(finalState);
-        assertNotNull(finalVersion);
+        assertNotNull(finalState, "最终状态不能为空");
+        assertNotNull(finalVersion, "最终版本不能为空");
+
+        // 审计转换与最终状态一致
+        if ("ACTIVE".equals(finalState)) {
+            assertTrue(finalVersion >= currentVersion + 1, "ACTIVE状态版本必须递增");
+            Long resumedAudit = seed.queryForObject(
+                    "SELECT count(*) FROM audit_event WHERE action='AGENT_CONTROL_RESUMED' AND tenant_id=?::uuid",
+                    Long.class, TENANT_A.toString());
+            assertEquals(1L, resumedAudit, "应有1条RESUMED审计");
+        }
+        // 如果保持PAUSED（resume被pause noop竞争掉），版本不变
     }
 
     // ==================== 28-30. 审计 ====================

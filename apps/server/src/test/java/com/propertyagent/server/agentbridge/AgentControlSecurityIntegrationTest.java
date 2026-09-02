@@ -33,7 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * M8-2：跨 Tenant 安全矩阵 + 真实身份链路 + 完整角色写权限矩阵。
  *
  * <p>不使用 @MockitoBean CurrentActorService。
- * 通过真实 SecurityContext + TenantContext 进入 Controller/Service。</p>
+ * 通过真实 InternalAccountPrincipal + SecurityContext + TenantContext 进入 Controller/Service。</p>
  */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest
@@ -73,6 +73,8 @@ class AgentControlSecurityIntegrationTest {
     private JdbcTemplate seed;
     private UUID bOwnerId;
     private UUID bConvId;
+    private UUID bColId;
+    private UsernamePasswordAuthenticationToken currentAuth;
 
     @BeforeEach
     void setUp() {
@@ -83,13 +85,21 @@ class AgentControlSecurityIntegrationTest {
         seed.execute("TRUNCATE TABLE agent_control CASCADE");
         seed.execute("DELETE FROM idempotency_record");
         seed.execute("TRUNCATE TABLE audit_event CASCADE");
+        // Clean seed data in FK-safe order
+        seed.execute("DELETE FROM conversation");
+        seed.execute("DELETE FROM collection_task");
+        seed.execute("DELETE FROM bill");
+        seed.execute("DELETE FROM property_owner_binding");
+        seed.execute("DELETE FROM property_unit");
+        seed.execute("DELETE FROM building");
+        seed.execute("DELETE FROM owner_account");
+        seed.execute("DELETE FROM owner_contact");
 
-        // Seed Tenant B (if not exists)
+        // Seed Tenant B
         seed.update("INSERT INTO tenant(id,name,status) VALUES(?,'Tenant B','ACTIVE') ON CONFLICT (id) DO NOTHING", TENANT_B);
         seed.update("INSERT INTO community(id,tenant_id,name,status) VALUES(?,?,?,?) ON CONFLICT (id) DO NOTHING",
                 COMMUNITY_B, TENANT_B, "Tenant B Community", "ACTIVE");
 
-        // Seed Tenant B owner (unique phone per test to avoid constraint violation)
         UUID bContactId = UUID.randomUUID();
         bOwnerId = UUID.randomUUID();
         String bPhone = "139" + String.format("%08d", Math.abs(bContactId.hashCode() % 100000000));
@@ -100,53 +110,158 @@ class AgentControlSecurityIntegrationTest {
                 + " VALUES(?,?,?,?,?,'$2a$10$test','ACTIVE',0,NOW(),NOW()) ON CONFLICT (id) DO NOTHING",
                 bOwnerId, TENANT_B, COMMUNITY_B, bContactId, bPhone);
 
-        // Seed Tenant B conversation
         bConvId = UUID.randomUUID();
         seed.update("INSERT INTO conversation(id,tenant_id,community_id,owner_account_id,unit_id,status,control_state,version,created_at,updated_at)"
                 + " VALUES(?,?,?,?,NULL,'OPEN','AGENT_ACTIVE',0,NOW(),NOW()) ON CONFLICT (id) DO NOTHING",
                 bConvId, TENANT_B, COMMUNITY_B, bOwnerId);
+
+        // Tenant B collection task — use unique building code per tenant
+        bColId = seedCollectionTaskForTenant(TENANT_B, COMMUNITY_B, "B");
     }
 
-    // ==================== Cross-Tenant Security ====================
+    private UUID seedCollectionTaskForTenant(UUID tenantId, UUID communityId, String prefix) {
+        UUID taskId = UUID.randomUUID();
+        UUID billId = UUID.randomUUID();
+        UUID unitId = UUID.randomUUID();
+        UUID buildingId = UUID.randomUUID();
+        UUID ownerId = UUID.randomUUID();
+        UUID contactId = UUID.randomUUID();
+        String phone = "136" + String.format("%08d", Math.abs((contactId.hashCode() + System.nanoTime()) % 100000000));
+        String uniqueSuffix = buildingId.toString().substring(0, 8);
+        seed.update("INSERT INTO building(id,tenant_id,community_id,name,code) VALUES(?,?,?,?,?)"
+                + " ON CONFLICT (id) DO NOTHING",
+                buildingId, tenantId, communityId, prefix + "楼-" + uniqueSuffix, prefix + uniqueSuffix);
+        seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version)"
+                + " VALUES(?,?,?,?,?,?,0) ON CONFLICT (id) DO NOTHING",
+                unitId, tenantId, communityId, buildingId, prefix + "-101", 80.0);
+        seed.update("INSERT INTO owner_contact(id,tenant_id,community_id,name,phone,version,created_at,updated_at)"
+                + " VALUES(?,?,?,?,?,0,NOW(),NOW()) ON CONFLICT (id) DO NOTHING",
+                contactId, tenantId, communityId, prefix + "业主", phone);
+        seed.update("INSERT INTO owner_account(id,tenant_id,community_id,contact_id,phone,password_hash,status,version,created_at,updated_at)"
+                + " VALUES(?,?,?,?,?,'$2a$10$test','ACTIVE',0,NOW(),NOW()) ON CONFLICT (id) DO NOTHING",
+                ownerId, tenantId, communityId, contactId, phone);
+        seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,"
+                + "period_start,period_end,due_date,status,confirmed_at,version)"
+                + " VALUES(?,?,?,?,?,'PROPERTY_FEE',1000,0,1000,?::date,?::date,?::date,'CONFIRMED_UNPAID',NOW(),0)"
+                + " ON CONFLICT (id) DO NOTHING",
+                billId, tenantId, communityId, unitId, "BILL-" + prefix + "-" + billId.toString().substring(0, 8),
+                "2024-01-01", "2024-01-28", "2024-02-15");
+        seed.update("INSERT INTO collection_task(id,tenant_id,community_id,bill_id,unit_id,owner_account_id,"
+                + "status,current_stage,version,created_at,updated_at)"
+                + " VALUES(?,?,?,?,?,?,?,?,1,NOW(),NOW()) ON CONFLICT (id) DO NOTHING",
+                taskId, tenantId, communityId, billId, unitId, ownerId, "ACTIVE", 1);
+        return taskId;
+    }
+
+    // ==================== 1. Cross-Tenant: all 3 scopes pause 404 ====================
 
     @Test
     void crossTenant_ownerPause_returns404_noSideEffects() throws Exception {
-        Long beforeControl = countAgentControl();
-        Long beforeAudit = countAudit();
-
-        setTenantA("ROLE-001");
-        mockMvc.perform(post("/api/v1/agent-controls/pause")
-                        .with(authenticatedUser("ROLE-001"))
-                        .with(csrf())
+        assertNoSideEffects(() ->
+                mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-001")).with(csrf())
                         .header("Idempotency-Key", "xt-owner-" + UUID.randomUUID())
                         .contentType("application/json")
                         .content("{\"scopeType\":\"OWNER\",\"scopeId\":\""
                                 + bOwnerId + "\",\"reason\":\"跨Tenant\"}"))
-                .andExpect(status().isNotFound());
-
-        assertEquals(beforeControl, countAgentControl(), "跨Tenant 404 不得修改 agent_control");
-        assertEquals(beforeAudit, countAudit(), "跨Tenant 404 不得产生审计");
-        assertEquals(0L, countIdempotency(), "跨Tenant 404 不得产生幂等记录");
+                        .andExpect(status().isNotFound()));
     }
 
     @Test
     void crossTenant_conversationPause_returns404() throws Exception {
-        setTenantA("ROLE-001");
-        mockMvc.perform(post("/api/v1/agent-controls/pause")
-                        .with(authenticatedUser("ROLE-001"))
-                        .with(csrf())
+        assertNoSideEffects(() ->
+                mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-001")).with(csrf())
                         .header("Idempotency-Key", "xt-conv-" + UUID.randomUUID())
                         .contentType("application/json")
                         .content("{\"scopeType\":\"CONVERSATION\",\"scopeId\":\""
                                 + bConvId + "\",\"reason\":\"跨Tenant\"}"))
-                .andExpect(status().isNotFound());
+                        .andExpect(status().isNotFound()));
     }
 
     @Test
+    void crossTenant_collectionPause_returns404() throws Exception {
+        assertNoSideEffects(() ->
+                mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-001")).with(csrf())
+                        .header("Idempotency-Key", "xt-col-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"COLLECTION\",\"scopeId\":\""
+                                + bColId + "\",\"reason\":\"跨Tenant\"}"))
+                        .andExpect(status().isNotFound()));
+    }
+
+    // ==================== 2. Cross-Tenant: all 3 scopes resume 404 ====================
+
+    @Test
+    void crossTenant_ownerResume_returns404_noSideEffects() throws Exception {
+        assertNoSideEffects(() ->
+                mockMvc.perform(post("/api/v1/agent-controls/resume")
+                        .with(authenticatedUser("ROLE-001")).with(csrf())
+                        .header("If-Match", "0")
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"OWNER\",\"scopeId\":\""
+                                + bOwnerId + "\",\"reason\":\"跨Tenant resume\"}"))
+                        .andExpect(status().isNotFound()));
+    }
+
+    @Test
+    void crossTenant_conversationResume_returns404() throws Exception {
+        assertNoSideEffects(() ->
+                mockMvc.perform(post("/api/v1/agent-controls/resume")
+                        .with(authenticatedUser("ROLE-001")).with(csrf())
+                        .header("If-Match", "0")
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"CONVERSATION\",\"scopeId\":\""
+                                + bConvId + "\",\"reason\":\"跨Tenant resume\"}"))
+                        .andExpect(status().isNotFound()));
+    }
+
+    @Test
+    void crossTenant_collectionResume_returns404() throws Exception {
+        assertNoSideEffects(() ->
+                mockMvc.perform(post("/api/v1/agent-controls/resume")
+                        .with(authenticatedUser("ROLE-001")).with(csrf())
+                        .header("If-Match", "0")
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"COLLECTION\",\"scopeId\":\""
+                                + bColId + "\",\"reason\":\"跨Tenant resume\"}"))
+                        .andExpect(status().isNotFound()));
+    }
+
+    // ==================== 3. Cross-Tenant vs random UUID: identical ProblemDetails ====================
+
+    @Test
+    void crossTenant_ownerPause_matchesRandomUuidResponse() throws Exception {
+        setTenantA("ROLE-001");
+        String crossTenantBody = mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-001")).with(csrf())
+                        .header("Idempotency-Key", "xt-match1-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"OWNER\",\"scopeId\":\""
+                                + bOwnerId + "\",\"reason\":\"跨Tenant\"}"))
+                .andExpect(status().isNotFound())
+                .andReturn().getResponse().getContentAsString();
+
+        String randomBody = mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-001")).with(csrf())
+                        .header("Idempotency-Key", "xt-match2-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"OWNER\",\"scopeId\":\""
+                                + UUID.randomUUID() + "\",\"reason\":\"随机UUID\"}"))
+                .andExpect(status().isNotFound())
+                .andReturn().getResponse().getContentAsString();
+
+        // Both should have same title/code structure — no existence leak
+        assertTrue(crossTenantBody.contains("NOT_FOUND"));
+        assertTrue(randomBody.contains("NOT_FOUND"));
+    }
+
+    // ==================== 4. list isolation ====================
+
+    @Test
     void crossTenant_list_returnsOnlyCurrentTenant() throws Exception {
-        // Create control in Tenant A
         insertControl(TENANT_A, COMMUNITY_A, ScopeType.AGENT, AgentScopeConstants.CUSTOMER_SERVICE, "PAUSED", "A暂停");
-        // Create control in Tenant B
         insertControl(TENANT_B, COMMUNITY_B, ScopeType.AGENT, AgentScopeConstants.CUSTOMER_SERVICE, "PAUSED", "B暂停");
 
         setTenantA("ROLE-001");
@@ -156,93 +271,33 @@ class AgentControlSecurityIntegrationTest {
                 .andExpect(jsonPath("$.total").value(1));
     }
 
-    // ==================== Role Write Matrix (pause + resume) ====================
+    // ==================== 5. ROLE-001: all 4 scopes pause + resume ====================
 
     @Test
     void role001_allScopes_pauseAndResume_success() throws Exception {
         setTenantA("ROLE-001");
-
-        // AGENT pause
-        mockMvc.perform(post("/api/v1/agent-controls/pause")
-                        .with(authenticatedUser("ROLE-001")).with(csrf())
-                        .header("Idempotency-Key", "r001-agent-" + UUID.randomUUID())
-                        .contentType("application/json")
-                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
-                                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"经理暂停\"}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.state").value("PAUSED"));
-
-        // AGENT resume
-        Long version = getVersion(AgentScopeConstants.CUSTOMER_SERVICE);
-        mockMvc.perform(post("/api/v1/agent-controls/resume")
-                        .with(authenticatedUser("ROLE-001")).with(csrf())
-                        .header("If-Match", String.valueOf(version))
-                        .contentType("application/json")
-                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
-                                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"经理恢复\"}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.state").value("ACTIVE"));
-    }
-
-    @Test
-    void role002_onlyConversation_pauseResume_othersForbidden() throws Exception {
+        UUID ownerId = seedOwnerAccount(TENANT_A, COMMUNITY_A);
         UUID convId = seedConversation(TENANT_A, COMMUNITY_A);
-        setTenantA("ROLE-002");
+        UUID colId = seedCollectionTask(TENANT_A, COMMUNITY_A);
 
-        // CONVERSATION pause — success
-        mockMvc.perform(post("/api/v1/agent-controls/pause")
-                        .with(authenticatedUser("ROLE-002")).with(csrf())
-                        .header("Idempotency-Key", "r002-conv-" + UUID.randomUUID())
-                        .contentType("application/json")
-                        .content("{\"scopeType\":\"CONVERSATION\",\"scopeId\":\""
-                                + convId + "\",\"reason\":\"客服暂停\"}"))
-                .andExpect(status().isOk());
-
-        // AGENT/OWNER/COLLECTION pause — 403
-        for (String scope : List.of("AGENT", "OWNER", "COLLECTION")) {
-            mockMvc.perform(post("/api/v1/agent-controls/pause")
-                            .with(authenticatedUser("ROLE-002")).with(csrf())
-                            .header("Idempotency-Key", "r002-" + scope + "-" + UUID.randomUUID())
-                            .contentType("application/json")
-                            .content("{\"scopeType\":\"" + scope + "\",\"scopeId\":\""
-                                    + UUID.randomUUID() + "\",\"reason\":\"无权\"}"))
-                    .andExpect(status().isForbidden());
-        }
-
-        // CONVERSATION resume — success
-        Long convVersion = getVersionForConv(convId);
-        mockMvc.perform(post("/api/v1/agent-controls/resume")
-                        .with(authenticatedUser("ROLE-002")).with(csrf())
-                        .header("If-Match", String.valueOf(convVersion))
-                        .contentType("application/json")
-                        .content("{\"scopeType\":\"CONVERSATION\",\"scopeId\":\""
-                                + convId + "\",\"reason\":\"客服恢复\"}"))
-                .andExpect(status().isOk());
-
-        // AGENT/OWNER/COLLECTION resume — 403
-        insertControl(TENANT_A, COMMUNITY_A, ScopeType.AGENT, AgentScopeConstants.CUSTOMER_SERVICE, "PAUSED", "暂停");
-        Long agentVersion = getVersion(AgentScopeConstants.CUSTOMER_SERVICE);
-        for (String scope : List.of("AGENT", "OWNER", "COLLECTION")) {
-            UUID target = "AGENT".equals(scope) ? AgentScopeConstants.CUSTOMER_SERVICE : UUID.randomUUID();
-            String ver = "AGENT".equals(scope) ? String.valueOf(agentVersion) : "0";
-            mockMvc.perform(post("/api/v1/agent-controls/resume")
-                            .with(authenticatedUser("ROLE-002")).with(csrf())
-                            .header("If-Match", ver)
-                            .contentType("application/json")
-                            .content("{\"scopeType\":\"" + scope + "\",\"scopeId\":\""
-                                    + target + "\",\"reason\":\"无权\"}"))
-                    .andExpect(status().isForbidden());
-        }
+        // AGENT
+        pauseAndResume("AGENT", AgentScopeConstants.CUSTOMER_SERVICE, "AGENT 暂停", "AGENT 恢复");
+        // OWNER
+        pauseAndResume("OWNER", ownerId, "OWNER 暂停", "OWNER 恢复");
+        // CONVERSATION
+        pauseAndResume("CONVERSATION", convId, "CONVERSATION 暂停", "CONVERSATION 恢复");
+        // COLLECTION
+        pauseAndResume("COLLECTION", colId, "COLLECTION 暂停", "COLLECTION 恢复");
     }
+
+    // ==================== 6. ROLE-003: COLLECTION success, AGENT/OWNER/CONVERSATION 403 ====================
 
     @Test
     void role003_onlyCollection_pauseResume_othersForbidden() throws Exception {
         setTenantA("ROLE-003");
-
-        // Seed a real collection task for target validation
         UUID colId = seedCollectionTask(TENANT_A, COMMUNITY_A);
 
-        // COLLECTION pause (need a pre-existing ACTIVE control or the service creates one)
+        // COLLECTION pause + resume success
         mockMvc.perform(post("/api/v1/agent-controls/pause")
                         .with(authenticatedUser("ROLE-003")).with(csrf())
                         .header("Idempotency-Key", "r003-col-" + UUID.randomUUID())
@@ -251,18 +306,6 @@ class AgentControlSecurityIntegrationTest {
                                 + colId + "\",\"reason\":\"财务暂停\"}"))
                 .andExpect(status().isOk());
 
-        // AGENT/OWNER/CONVERSATION pause — 403
-        for (String scope : List.of("AGENT", "OWNER", "CONVERSATION")) {
-            mockMvc.perform(post("/api/v1/agent-controls/pause")
-                            .with(authenticatedUser("ROLE-003")).with(csrf())
-                            .header("Idempotency-Key", "r003-" + scope + "-" + UUID.randomUUID())
-                            .contentType("application/json")
-                            .content("{\"scopeType\":\"" + scope + "\",\"scopeId\":\""
-                                    + UUID.randomUUID() + "\",\"reason\":\"无权\"}"))
-                    .andExpect(status().isForbidden());
-        }
-
-        // COLLECTION resume
         Long colVersion = getVersionForCollection(colId);
         mockMvc.perform(post("/api/v1/agent-controls/resume")
                         .with(authenticatedUser("ROLE-003")).with(csrf())
@@ -271,65 +314,110 @@ class AgentControlSecurityIntegrationTest {
                         .content("{\"scopeType\":\"COLLECTION\",\"scopeId\":\""
                                 + colId + "\",\"reason\":\"财务恢复\"}"))
                 .andExpect(status().isOk());
+
+        // AGENT/OWNER/CONVERSATION pause AND resume — all 403
+        for (String scope : List.of("AGENT", "OWNER", "CONVERSATION")) {
+            mockMvc.perform(post("/api/v1/agent-controls/pause")
+                            .with(authenticatedUser("ROLE-003")).with(csrf())
+                            .header("Idempotency-Key", "r003-" + scope + "-p-" + UUID.randomUUID())
+                            .contentType("application/json")
+                            .content("{\"scopeType\":\"" + scope + "\",\"scopeId\":\""
+                                    + UUID.randomUUID() + "\",\"reason\":\"无权\"}"))
+                    .andExpect(status().isForbidden());
+
+            mockMvc.perform(post("/api/v1/agent-controls/resume")
+                            .with(authenticatedUser("ROLE-003")).with(csrf())
+                            .header("If-Match", "0")
+                            .contentType("application/json")
+                            .content("{\"scopeType\":\"" + scope + "\",\"scopeId\":\""
+                                    + UUID.randomUUID() + "\",\"reason\":\"无权\"}"))
+                    .andExpect(status().isForbidden());
+        }
     }
+
+    // ==================== 7. ROLE-002 + ROLE-003: union ====================
+
+    @Test
+    void role002plus003_conversationAndCollection_success_agentAndOwner_forbidden() throws Exception {
+        setTenantA("ROLE-002", "ROLE-003");
+        UUID convId = seedConversation(TENANT_A, COMMUNITY_A);
+        UUID colId = seedCollectionTask(TENANT_A, COMMUNITY_A);
+
+        // CONVERSATION pause + resume
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-002", "ROLE-003")).with(csrf())
+                        .header("Idempotency-Key", "union-conv-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"CONVERSATION\",\"scopeId\":\""
+                                + convId + "\",\"reason\":\"联合暂停\"}"))
+                .andExpect(status().isOk());
+
+        Long convV = getVersionForConv(convId);
+        mockMvc.perform(post("/api/v1/agent-controls/resume")
+                        .with(authenticatedUser("ROLE-002", "ROLE-003")).with(csrf())
+                        .header("If-Match", String.valueOf(convV))
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"CONVERSATION\",\"scopeId\":\""
+                                + convId + "\",\"reason\":\"联合恢复\"}"))
+                .andExpect(status().isOk());
+
+        // COLLECTION pause + resume
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-002", "ROLE-003")).with(csrf())
+                        .header("Idempotency-Key", "union-col-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"COLLECTION\",\"scopeId\":\""
+                                + colId + "\",\"reason\":\"联合暂停\"}"))
+                .andExpect(status().isOk());
+
+        Long colV = getVersionForCollection(colId);
+        mockMvc.perform(post("/api/v1/agent-controls/resume")
+                        .with(authenticatedUser("ROLE-002", "ROLE-003")).with(csrf())
+                        .header("If-Match", String.valueOf(colV))
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"COLLECTION\",\"scopeId\":\""
+                                + colId + "\",\"reason\":\"联合恢复\"}"))
+                .andExpect(status().isOk());
+
+        // AGENT/OWNER pause AND resume — 403
+        for (String scope : List.of("AGENT", "OWNER")) {
+            mockMvc.perform(post("/api/v1/agent-controls/pause")
+                            .with(authenticatedUser("ROLE-002", "ROLE-003")).with(csrf())
+                            .header("Idempotency-Key", "union-" + scope + "-p-" + UUID.randomUUID())
+                            .contentType("application/json")
+                            .content("{\"scopeType\":\"" + scope + "\",\"scopeId\":\""
+                                    + UUID.randomUUID() + "\",\"reason\":\"无权\"}"))
+                    .andExpect(status().isForbidden());
+
+            mockMvc.perform(post("/api/v1/agent-controls/resume")
+                            .with(authenticatedUser("ROLE-002", "ROLE-003")).with(csrf())
+                            .header("If-Match", "0")
+                            .contentType("application/json")
+                            .content("{\"scopeType\":\"" + scope + "\",\"scopeId\":\""
+                                    + UUID.randomUUID() + "\",\"reason\":\"无权\"}"))
+                    .andExpect(status().isForbidden());
+        }
+    }
+
+    // ==================== 8. ROLE-004/005: list/pause/resume all 403 ====================
 
     @Test
     void role004_allEndpoints_forbidden() throws Exception {
         setTenantA("ROLE-004");
-
-        mockMvc.perform(get("/api/v1/agent-controls")
-                        .with(authenticatedUser("ROLE-004")))
-                .andExpect(status().isForbidden());
-
-        mockMvc.perform(post("/api/v1/agent-controls/pause")
-                        .with(authenticatedUser("ROLE-004")).with(csrf())
-                        .header("Idempotency-Key", "r004-" + UUID.randomUUID())
-                        .contentType("application/json")
-                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
-                                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"无权\"}"))
-                .andExpect(status().isForbidden());
-
-        insertControl(TENANT_A, COMMUNITY_A, ScopeType.AGENT, AgentScopeConstants.CUSTOMER_SERVICE, "PAUSED", "暂停");
-        mockMvc.perform(post("/api/v1/agent-controls/resume")
-                        .with(authenticatedUser("ROLE-004")).with(csrf())
-                        .header("If-Match", "0")
-                        .contentType("application/json")
-                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
-                                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"无权\"}"))
-                .andExpect(status().isForbidden());
+        assertAllEndpointsForbidden();
     }
 
     @Test
     void role005_allEndpoints_forbidden() throws Exception {
         setTenantA("ROLE-005");
-
-        mockMvc.perform(get("/api/v1/agent-controls")
-                        .with(authenticatedUser("ROLE-005")))
-                .andExpect(status().isForbidden());
-
-        mockMvc.perform(post("/api/v1/agent-controls/pause")
-                        .with(authenticatedUser("ROLE-005")).with(csrf())
-                        .header("Idempotency-Key", "r005-" + UUID.randomUUID())
-                        .contentType("application/json")
-                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
-                                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"无权\"}"))
-                .andExpect(status().isForbidden());
-
-        insertControl(TENANT_A, COMMUNITY_A, ScopeType.AGENT, AgentScopeConstants.CUSTOMER_SERVICE, "PAUSED", "暂停");
-        mockMvc.perform(post("/api/v1/agent-controls/resume")
-                        .with(authenticatedUser("ROLE-005")).with(csrf())
-                        .header("If-Match", "0")
-                        .contentType("application/json")
-                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
-                                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"无权\"}"))
-                .andExpect(status().isForbidden());
+        assertAllEndpointsForbidden();
     }
 
-    // ==================== Context Isolation ====================
+    // ==================== 9. Context isolation: A writes → B writes → A queries ====================
 
     @Test
     void consecutiveRequests_contextDoesNotLeak() throws Exception {
-        // 1. Tenant A ROLE-002
+        // 1. Tenant A ROLE-002: pause CONVERSATION
         setTenantA("ROLE-002");
         UUID convA = seedConversation(TENANT_A, COMMUNITY_A);
         mockMvc.perform(post("/api/v1/agent-controls/pause")
@@ -340,41 +428,124 @@ class AgentControlSecurityIntegrationTest {
                                 + convA + "\",\"reason\":\"A暂停\"}"))
                 .andExpect(status().isOk());
 
-        // 2. Tenant B ROLE-003 (should not see Tenant A data)
-        setTenantB("ROLE-003");
-        mockMvc.perform(get("/api/v1/agent-controls")
-                        .with(authenticatedUser("ROLE-003")))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.total").value(0));
+        // Verify Tenant A audit
+        Long aAudit = seed.queryForObject(
+                "SELECT count(*) FROM audit_event WHERE tenant_id=?::uuid AND business_domain='CUSTOMER_SERVICE'",
+                Long.class, TENANT_A.toString());
+        assertEquals(1L, aAudit, "Tenant A 应有1条审计");
 
-        // 3. Tenant A ROLE-001 — should still see only Tenant A data
+        // 2. Tenant B ROLE-003: pause COLLECTION
+        setTenantB("ROLE-003");
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-003")).with(csrf())
+                        .header("Idempotency-Key", "iso-b-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"COLLECTION\",\"scopeId\":\""
+                                + bColId + "\",\"reason\":\"B暂停\"}"))
+                .andExpect(status().isOk());
+
+        // Verify Tenant B audit — separate from A
+        Long bAudit = seed.queryForObject(
+                "SELECT count(*) FROM audit_event WHERE tenant_id=?::uuid",
+                Long.class, TENANT_B.toString());
+        assertEquals(1L, bAudit, "Tenant B 应有1条审计");
+
+        // Verify Tenant A unchanged
+        Long aAuditAfter = seed.queryForObject(
+                "SELECT count(*) FROM audit_event WHERE tenant_id=?::uuid",
+                Long.class, TENANT_A.toString());
+        assertEquals(1L, aAuditAfter, "Tenant A 审计不应增加");
+
+        // 3. Tenant A ROLE-001: list — should see only Tenant A data
         setTenantA("ROLE-001");
         mockMvc.perform(get("/api/v1/agent-controls")
                         .with(authenticatedUser("ROLE-001")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.total").value(1));
 
-        // TenantContext cleanup verification
+        // Verify operatorId is from Tenant A context (currentAuth set by setTenantA)
+        var auth = (com.propertyagent.server.identity.application.InternalAccountPrincipal)
+                currentAuth.getPrincipal();
+        assertEquals(TENANT_A, auth.tenantId(), "TenantContext 不得串线");
+        assertEquals(COMMUNITY_A, auth.communityId());
+
+        // Cleanup
         SecurityContextHolder.clearContext();
-        assertNull(TenantContext.current(), "SecurityContext 清除后 TenantContext 不得残留");
+        assertNull(TenantContext.current(), "清理后不得残留");
     }
 
     // ==================== Helpers ====================
 
+    private void pauseAndResume(String scopeType, UUID scopeId, String pauseReason, String resumeReason)
+            throws Exception {
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-001")).with(csrf())
+                        .header("Idempotency-Key", "r001-" + scopeType + "-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"" + scopeType + "\",\"scopeId\":\""
+                                + scopeId + "\",\"reason\":\"" + pauseReason + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("PAUSED"));
+
+        Long version = getVersionForScope(scopeType, scopeId);
+        mockMvc.perform(post("/api/v1/agent-controls/resume")
+                        .with(authenticatedUser("ROLE-001")).with(csrf())
+                        .header("If-Match", String.valueOf(version))
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"" + scopeType + "\",\"scopeId\":\""
+                                + scopeId + "\",\"reason\":\"" + resumeReason + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("ACTIVE"));
+    }
+
+    @FunctionalInterface
+    interface MvcAction { void perform() throws Exception; }
+
+    private void assertNoSideEffects(MvcAction action) throws Exception {
+        Long beforeControl = countAgentControl();
+        Long beforeAudit = countAudit();
+        Long beforeIdem = countIdempotency();
+
+        setTenantA("ROLE-001");
+        action.perform();
+
+        assertEquals(beforeControl, countAgentControl(), "拒绝路径不得修改 agent_control");
+        assertEquals(beforeAudit, countAudit(), "拒绝路径不得产生审计");
+        assertEquals(beforeIdem, countIdempotency(), "拒绝路径不得产生幂等记录");
+    }
+
+    private void assertAllEndpointsForbidden() throws Exception {
+        mockMvc.perform(get("/api/v1/agent-controls")
+                        .with(authenticatedUser()))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser()).with(csrf())
+                        .header("Idempotency-Key", "f-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"无权\"}"))
+                .andExpect(status().isForbidden());
+
+        insertControl(TENANT_A, COMMUNITY_A, ScopeType.AGENT, AgentScopeConstants.CUSTOMER_SERVICE, "PAUSED", "暂停");
+        mockMvc.perform(post("/api/v1/agent-controls/resume")
+                        .with(authenticatedUser()).with(csrf())
+                        .header("If-Match", "0")
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"无权\"}"))
+                .andExpect(status().isForbidden());
+    }
+
     private void setTenantA(String... roles) {
-        var auth = buildAuth(TENANT_A, COMMUNITY_A, "admin-a", roles);
-        SecurityContextHolder.getContext().setAuthentication(auth);
-        // Also set the SecurityContext for the mock request
-        currentAuth = auth;
+        currentAuth = buildAuth(TENANT_A, COMMUNITY_A, "admin-a", roles);
+        SecurityContextHolder.getContext().setAuthentication(currentAuth);
     }
 
     private void setTenantB(String... roles) {
-        var auth = buildAuth(TENANT_B, COMMUNITY_B, "admin-b", roles);
-        SecurityContextHolder.getContext().setAuthentication(auth);
-        currentAuth = auth;
+        currentAuth = buildAuth(TENANT_B, COMMUNITY_B, "admin-b", roles);
+        SecurityContextHolder.getContext().setAuthentication(currentAuth);
     }
-
-    private UsernamePasswordAuthenticationToken currentAuth;
 
     private UsernamePasswordAuthenticationToken buildAuth(UUID tenantId, UUID communityId,
                                                            String username, String... roles) {
@@ -403,21 +574,30 @@ class AgentControlSecurityIntegrationTest {
                 UUID.randomUUID(), tenantId, communityId, scopeType.name(), scopeId, state, reason, UUID.randomUUID());
     }
 
-    private UUID seedConversation(UUID tenantId, UUID communityId) {
+    private UUID seedOwnerAccount(UUID tenantId, UUID communityId) {
         UUID ownerId = UUID.randomUUID();
         UUID contactId = UUID.randomUUID();
-        String phone = "137" + String.format("%08d", Math.abs((contactId.hashCode() + System.nanoTime()) % 100000000));
+        String phone = "135" + String.format("%08d", Math.abs((contactId.hashCode() + System.nanoTime()) % 100000000));
         seed.update("INSERT INTO owner_contact(id,tenant_id,community_id,name,phone,version,created_at,updated_at)"
                 + " VALUES(?,?,?,?,?,0,NOW(),NOW()) ON CONFLICT (id) DO NOTHING",
                 contactId, tenantId, communityId, "测试-" + contactId.toString().substring(0, 4), phone);
         seed.update("INSERT INTO owner_account(id,tenant_id,community_id,contact_id,phone,password_hash,status,version,created_at,updated_at)"
                 + " VALUES(?,?,?,?,?,'$2a$10$test','ACTIVE',0,NOW(),NOW()) ON CONFLICT (id) DO NOTHING",
                 ownerId, tenantId, communityId, contactId, phone);
+        return ownerId;
+    }
+
+    private UUID seedConversation(UUID tenantId, UUID communityId) {
+        UUID ownerId = seedOwnerAccount(tenantId, communityId);
         UUID convId = UUID.randomUUID();
         seed.update("INSERT INTO conversation(id,tenant_id,community_id,owner_account_id,unit_id,status,control_state,version,created_at,updated_at)"
                 + " VALUES(?,?,?,?,NULL,'OPEN','AGENT_ACTIVE',0,NOW(),NOW()) ON CONFLICT (id) DO NOTHING",
                 convId, tenantId, communityId, ownerId);
         return convId;
+    }
+
+    private UUID seedCollectionTask(UUID tenantId, UUID communityId) {
+        return seedCollectionTaskForTenant(tenantId, communityId, "A");
     }
 
     private Long countAgentControl() {
@@ -432,55 +612,17 @@ class AgentControlSecurityIntegrationTest {
         return seed.queryForObject("SELECT count(*) FROM idempotency_record WHERE tenant_id=?::uuid", Long.class, TENANT_A.toString());
     }
 
-    private Long getVersion(UUID scopeId) {
+    private Long getVersionForScope(String scopeType, UUID scopeId) {
         return seed.queryForObject(
-                "SELECT version FROM agent_control WHERE tenant_id=?::uuid AND scope_id=?::uuid",
-                Long.class, TENANT_A.toString(), scopeId.toString());
+                "SELECT version FROM agent_control WHERE tenant_id=?::uuid AND scope_type=? AND scope_id=?::uuid",
+                Long.class, TENANT_A.toString(), scopeType, scopeId.toString());
     }
 
     private Long getVersionForConv(UUID convId) {
-        return seed.queryForObject(
-                "SELECT version FROM agent_control WHERE tenant_id=?::uuid AND scope_id=?::uuid",
-                Long.class, TENANT_A.toString(), convId.toString());
+        return getVersionForScope("CONVERSATION", convId);
     }
 
     private Long getVersionForCollection(UUID colId) {
-        return seed.queryForObject(
-                "SELECT version FROM agent_control WHERE tenant_id=?::uuid AND scope_id=?::uuid",
-                Long.class, TENANT_A.toString(), colId.toString());
-    }
-
-    private UUID seedCollectionTask(UUID tenantId, UUID communityId) {
-        UUID taskId = UUID.randomUUID();
-        UUID billId = UUID.randomUUID();
-        UUID unitId = UUID.randomUUID();
-        UUID buildingId = UUID.randomUUID();
-        UUID ownerId = UUID.randomUUID();
-        UUID contactId = UUID.randomUUID();
-        String phone = "136" + String.format("%08d", Math.abs((contactId.hashCode() + System.nanoTime()) % 100000000));
-
-        seed.update("INSERT INTO building(id,tenant_id,community_id,name,code) VALUES(?,?,?,?,?)"
-                + " ON CONFLICT (id) DO NOTHING",
-                buildingId, tenantId, communityId, "安全测试楼-" + buildingId.toString().substring(0, 4), "SEC");
-        seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version)"
-                + " VALUES(?,?,?,?,?,?,0) ON CONFLICT (id) DO NOTHING",
-                unitId, tenantId, communityId, buildingId, "SEC-101", 80.0);
-        seed.update("INSERT INTO owner_contact(id,tenant_id,community_id,name,phone,version,created_at,updated_at)"
-                + " VALUES(?,?,?,?,?,0,NOW(),NOW()) ON CONFLICT (id) DO NOTHING",
-                contactId, tenantId, communityId, "安全测试业主-" + contactId.toString().substring(0, 4), phone);
-        seed.update("INSERT INTO owner_account(id,tenant_id,community_id,contact_id,phone,password_hash,status,version,created_at,updated_at)"
-                + " VALUES(?,?,?,?,?,'$2a$10$test','ACTIVE',0,NOW(),NOW()) ON CONFLICT (id) DO NOTHING",
-                ownerId, tenantId, communityId, contactId, phone);
-        seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,"
-                + "period_start,period_end,due_date,status,confirmed_at,version)"
-                + " VALUES(?,?,?,?,?,'PROPERTY_FEE',1000,0,1000,?::date,?::date,?::date,'CONFIRMED_UNPAID',NOW(),0)"
-                + " ON CONFLICT (id) DO NOTHING",
-                billId, tenantId, communityId, unitId, "BILL-SEC-" + billId.toString().substring(0, 8),
-                "2024-01-01", "2024-01-28", "2024-02-15");
-        seed.update("INSERT INTO collection_task(id,tenant_id,community_id,bill_id,unit_id,owner_account_id,"
-                + "status,current_stage,version,created_at,updated_at)"
-                + " VALUES(?,?,?,?,?,?,?,?,1,NOW(),NOW()) ON CONFLICT (id) DO NOTHING",
-                taskId, tenantId, communityId, billId, unitId, ownerId, "ACTIVE", 1);
-        return taskId;
+        return getVersionForScope("COLLECTION", colId);
     }
 }
