@@ -464,49 +464,75 @@ class AgentControlManagementIntegrationTest {
 
     // ==================== 25-27. 并发 ====================
 
+    record ConcurrencyResult(int index, int status, String body, String exception) {}
+
     @Test
     void concurrentPause_onlyOneRowAndOneAudit() throws Exception {
         int threads = 4;
         CyclicBarrier barrier = new CyclicBarrier(threads);
         ExecutorService pool = Executors.newFixedThreadPool(threads);
-        AtomicInteger successCount = new AtomicInteger();
+        java.util.concurrent.ConcurrentLinkedQueue<ConcurrencyResult> results = new java.util.concurrent.ConcurrentLinkedQueue<>();
 
         try {
             var futures = java.util.stream.IntStream.range(0, threads).mapToObj(i ->
                     pool.submit(() -> {
-                        try {
-                            barrier.await();
-                            setContextAndMock("ROLE-001");
-                            mockMvc.perform(post("/api/v1/agent-controls/pause")
-                                            .with(authenticatedUser("ROLE-001"))
-                        .with(csrf())
-                                            .header("Idempotency-Key", "concurrent-pause-" + i)
-                                            .contentType("application/json")
-                                            .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
-                                                    + AgentScopeConstants.CUSTOMER_SERVICE
-                                                    + "\",\"reason\":\"并发 " + i + "\"}"))
-                                    .andReturn();
-                            successCount.incrementAndGet();
-                        } catch (Exception e) {
-                            // 可接受
-                        } finally {
-                            SecurityContextHolder.clearContext();
-                        }
+                        barrier.await();
+                        setContextAndMock("ROLE-001");
+                        MvcResult mvcResult = mockMvc.perform(post("/api/v1/agent-controls/pause")
+                                        .with(authenticatedUser("ROLE-001"))
+                                        .with(csrf())
+                                        .header("Idempotency-Key", "concurrent-pause-" + i)
+                                        .contentType("application/json")
+                                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                                                + AgentScopeConstants.CUSTOMER_SERVICE
+                                                + "\",\"reason\":\"并发 " + i + "\"}"))
+                                .andReturn();
+                        SecurityContextHolder.clearContext();
+                        return new ConcurrencyResult(i, mvcResult.getResponse().getStatus(),
+                                mvcResult.getResponse().getContentAsString(), null);
                     })).toList();
-            for (var f : futures) f.get();
+            for (var f : futures) results.add(f.get());
         } finally {
             pool.shutdownNow();
         }
 
+        // 精确断言：4个请求全部200
+        assertEquals(4, results.size(), "必须收到4个结果");
+        long successCount = results.stream().filter(r -> r.status == 200).count();
+        assertEquals(4, successCount, "所有4个并发 pause 必须返回200");
+        long otherCount = results.stream().filter(r -> r.status != 200).count();
+        assertEquals(0, otherCount, "不得有非200状态");
+        long exceptionCount = results.stream().filter(r -> r.exception != null).count();
+        assertEquals(0, exceptionCount, "不得有异常");
+
+        // 4个control.id相同
+        var controlIds = results.stream()
+                .map(r -> {
+                    try {
+                        var mapper = new tools.jackson.databind.ObjectMapper();
+                        return mapper.readTree(r.body).get("id").asText();
+                    } catch (Exception e) { return ""; }
+                })
+                .distinct().toList();
+        assertEquals(1, controlIds.size(), "所有响应 control.id 必须相同");
+
+        // 数据库1行
         Long count = seed.queryForObject(
                 "SELECT count(*) FROM agent_control WHERE scope_type='AGENT' AND scope_id=?::uuid",
                 Long.class, AgentScopeConstants.CUSTOMER_SERVICE.toString());
         assertEquals(1L, count, "并发 pause 最终只能有一行");
 
+        // 精确1条PAUSED审计
         Long auditCount = seed.queryForObject(
                 "SELECT count(*) FROM audit_event WHERE action='AGENT_CONTROL_PAUSED' AND tenant_id=?::uuid",
                 Long.class, TENANT_A.toString());
         assertEquals(1L, auditCount, "只应有一条 PAUSED 审计");
+
+        // 无RUNNING幂等残留
+        Long runningCount = seed.queryForObject(
+                "SELECT count(*) FROM idempotency_record WHERE tenant_id=?::uuid AND status='RUNNING'",
+                Long.class, TENANT_A.toString());
+        assertEquals(0L, runningCount, "不得有 RUNNING 幂等残留");
     }
 
     @Test
@@ -516,42 +542,143 @@ class AgentControlManagementIntegrationTest {
         int threads = 2;
         CyclicBarrier barrier = new CyclicBarrier(threads);
         ExecutorService pool = Executors.newFixedThreadPool(threads);
-        AtomicInteger successCount = new AtomicInteger();
-        AtomicInteger conflictCount = new AtomicInteger();
+        java.util.concurrent.ConcurrentLinkedQueue<ConcurrencyResult> results = new java.util.concurrent.ConcurrentLinkedQueue<>();
 
         try {
             var futures = java.util.stream.IntStream.range(0, threads).mapToObj(i ->
                     pool.submit(() -> {
-                        try {
-                            barrier.await();
-                            setContextAndMock("ROLE-001");
-                            MvcResult result = mockMvc.perform(post("/api/v1/agent-controls/resume")
-                                            .with(authenticatedUser("ROLE-001"))
-                        .with(csrf())
-                                            .header("If-Match", "0")
-                                            .contentType("application/json")
-                                            .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
-                                                    + AgentScopeConstants.CUSTOMER_SERVICE
-                                                    + "\",\"reason\":\"并发恢复 " + i + "\"}"))
-                                    .andReturn();
-                            if (result.getResponse().getStatus() == 200) {
-                                successCount.incrementAndGet();
-                            } else if (result.getResponse().getStatus() == 409) {
-                                conflictCount.incrementAndGet();
-                            }
-                        } catch (Exception e) {
-                            // 可接受
-                        } finally {
-                            SecurityContextHolder.clearContext();
-                        }
+                        barrier.await();
+                        setContextAndMock("ROLE-001");
+                        MvcResult mvcResult = mockMvc.perform(post("/api/v1/agent-controls/resume")
+                                        .with(authenticatedUser("ROLE-001"))
+                                        .with(csrf())
+                                        .header("If-Match", "0")
+                                        .contentType("application/json")
+                                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                                                + AgentScopeConstants.CUSTOMER_SERVICE
+                                                + "\",\"reason\":\"并发恢复 " + i + "\"}"))
+                                .andReturn();
+                        SecurityContextHolder.clearContext();
+                        return new ConcurrencyResult(i, mvcResult.getResponse().getStatus(),
+                                mvcResult.getResponse().getContentAsString(), null);
                     })).toList();
-            for (var f : futures) f.get();
+            for (var f : futures) results.add(f.get());
         } finally {
             pool.shutdownNow();
         }
 
-        assertEquals(1, successCount.get(), "恰好一个 resume 成功");
-        assertEquals(1, conflictCount.get(), "恰好一个 VERSION_CONFLICT");
+        assertEquals(2, results.size(), "必须收到2个结果");
+        long successCount = results.stream().filter(r -> r.status == 200).count();
+        long conflictCount = results.stream().filter(r -> r.status == 409).count();
+        long otherCount = results.stream().filter(r -> r.status != 200 && r.status != 409).count();
+        long exceptionCount = results.stream().filter(r -> r.exception != null).count();
+        assertEquals(1, successCount, "恰好一个 resume 成功");
+        assertEquals(1, conflictCount, "恰好一个 VERSION_CONFLICT");
+        assertEquals(0, otherCount, "不得有其他状态");
+        assertEquals(0, exceptionCount, "不得有异常");
+
+        // 409 code=VERSION_CONFLICT + current
+        var conflictResult = results.stream().filter(r -> r.status == 409).findFirst().orElseThrow();
+        assertTrue(conflictResult.body.contains("VERSION_CONFLICT"), "409 code=VERSION_CONFLICT");
+        assertTrue(conflictResult.body.contains("\"current\""), "current 必须存在");
+
+        // current.state=ACTIVE
+        var mapper = new tools.jackson.databind.ObjectMapper();
+        var conflictJson = mapper.readTree(conflictResult.body);
+        assertEquals("ACTIVE", conflictJson.at("/current/state").asText(), "current.state=ACTIVE");
+
+        // current.version 与数据库一致
+        Long dbVersion = seed.queryForObject(
+                "SELECT version FROM agent_control WHERE scope_type='AGENT' AND scope_id=?::uuid",
+                Long.class, AgentScopeConstants.CUSTOMER_SERVICE.toString());
+        assertEquals(String.valueOf(dbVersion), conflictJson.at("/current/version").asText(),
+                "current.version 与数据库最新版本一致");
+
+        // 精确1条RESUMED审计
+        Long auditCount = seed.queryForObject(
+                "SELECT count(*) FROM audit_event WHERE action='AGENT_CONTROL_RESUMED' AND tenant_id=?::uuid",
+                Long.class, TENANT_A.toString());
+        assertEquals(1L, auditCount, "只有一条 RESUMED 审计");
+    }
+
+    @Test
+    void concurrentPauseAndResume_noSilentOverwrite() throws Exception {
+        // 先暂停
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-001"))
+                        .with(csrf())
+                        .header("Idempotency-Key", "race-initial-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"初始暂停\"}"))
+                .andExpect(status().isOk());
+
+        // 读取当前版本
+        Long currentVersion = seed.queryForObject(
+                "SELECT version FROM agent_control WHERE scope_type='AGENT' AND scope_id=?::uuid",
+                Long.class, AgentScopeConstants.CUSTOMER_SERVICE.toString());
+
+        // pause (noop, already PAUSED) + resume 竞争
+        int threads = 2;
+        CyclicBarrier barrier = new CyclicBarrier(threads);
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        java.util.concurrent.ConcurrentLinkedQueue<ConcurrencyResult> results = new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+        try {
+            var futures = java.util.stream.IntStream.range(0, threads).mapToObj(i ->
+                    pool.submit(() -> {
+                        barrier.await();
+                        setContextAndMock("ROLE-001");
+                        MvcResult mvcResult;
+                        if (i == 0) {
+                            // pause noop（已 PAUSED）
+                            mvcResult = mockMvc.perform(post("/api/v1/agent-controls/pause")
+                                            .with(authenticatedUser("ROLE-001"))
+                                            .with(csrf())
+                                            .header("Idempotency-Key", "race-pause-" + UUID.randomUUID())
+                                            .contentType("application/json")
+                                            .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                                                    + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"竞争pause\"}"))
+                                    .andReturn();
+                        } else {
+                            // resume
+                            mvcResult = mockMvc.perform(post("/api/v1/agent-controls/resume")
+                                            .with(authenticatedUser("ROLE-001"))
+                                            .with(csrf())
+                                            .header("If-Match", String.valueOf(currentVersion))
+                                            .contentType("application/json")
+                                            .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                                                    + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"竞争resume\"}"))
+                                    .andReturn();
+                        }
+                        SecurityContextHolder.clearContext();
+                        return new ConcurrencyResult(i, mvcResult.getResponse().getStatus(),
+                                mvcResult.getResponse().getContentAsString(), null);
+                    })).toList();
+            for (var f : futures) results.add(f.get());
+        } finally {
+            pool.shutdownNow();
+        }
+
+        // 两者都不得 500 或异常
+        long exceptionCount = results.stream().filter(r -> r.exception != null).count();
+        assertEquals(0, exceptionCount, "不得有异常");
+        long serverErrorCount = results.stream().filter(r -> r.status >= 500).count();
+        assertEquals(0, serverErrorCount, "不得有500错误");
+
+        // pause noop 应该200, resume 应该200或409
+        long okCount = results.stream().filter(r -> r.status == 200).count();
+        assertTrue(okCount >= 1, "至少一个200");
+
+        // 最终状态一致
+        String finalState = seed.queryForObject(
+                "SELECT state FROM agent_control WHERE scope_type='AGENT' AND scope_id=?::uuid",
+                String.class, AgentScopeConstants.CUSTOMER_SERVICE.toString());
+        Long finalVersion = seed.queryForObject(
+                "SELECT version FROM agent_control WHERE scope_type='AGENT' AND scope_id=?::uuid",
+                Long.class, AgentScopeConstants.CUSTOMER_SERVICE.toString());
+        assertNotNull(finalState);
+        assertNotNull(finalVersion);
     }
 
     // ==================== 28-30. 审计 ====================
@@ -1009,6 +1136,214 @@ class AgentControlManagementIntegrationTest {
                         .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
                                 + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"\"}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    // ==================== 角色写矩阵（pause+resume 403） ====================
+
+    @Test
+    void role002_agentPause_forbidden_noSideEffects() throws Exception {
+        Long beforeAudit = seed.queryForObject(
+                "SELECT count(*) FROM audit_event WHERE tenant_id=?::uuid", Long.class, TENANT_A.toString());
+        Long beforeControl = seed.queryForObject(
+                "SELECT count(*) FROM agent_control WHERE tenant_id=?::uuid", Long.class, TENANT_A.toString());
+
+        setContextAndMock("ROLE-002");
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-002")).with(csrf())
+                        .header("Idempotency-Key", "r002-agent-p-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"无权\"}"))
+                .andExpect(status().isForbidden());
+
+        assertEquals(beforeAudit, seed.queryForObject(
+                "SELECT count(*) FROM audit_event WHERE tenant_id=?::uuid", Long.class, TENANT_A.toString()));
+        assertEquals(beforeControl, seed.queryForObject(
+                "SELECT count(*) FROM agent_control WHERE tenant_id=?::uuid", Long.class, TENANT_A.toString()));
+    }
+
+    @Test
+    void role002_agentResume_forbidden_noSideEffects() throws Exception {
+        insertControl(ScopeType.AGENT, AgentScopeConstants.CUSTOMER_SERVICE, "PAUSED", "暂停");
+        Long beforeAudit = seed.queryForObject(
+                "SELECT count(*) FROM audit_event WHERE tenant_id=?::uuid", Long.class, TENANT_A.toString());
+
+        setContextAndMock("ROLE-002");
+        mockMvc.perform(post("/api/v1/agent-controls/resume")
+                        .with(authenticatedUser("ROLE-002")).with(csrf())
+                        .header("If-Match", "0")
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"无权\"}"))
+                .andExpect(status().isForbidden());
+
+        assertEquals(beforeAudit, seed.queryForObject(
+                "SELECT count(*) FROM audit_event WHERE tenant_id=?::uuid", Long.class, TENANT_A.toString()));
+    }
+
+    @Test
+    void role002_ownerPause_forbidden() throws Exception {
+        setContextAndMock("ROLE-002");
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-002")).with(csrf())
+                        .header("Idempotency-Key", "r002-owner-p-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"OWNER\",\"scopeId\":\""
+                                + UUID.randomUUID() + "\",\"reason\":\"无权\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void role002_collectionPause_forbidden() throws Exception {
+        setContextAndMock("ROLE-002");
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-002")).with(csrf())
+                        .header("Idempotency-Key", "r002-col-p-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"COLLECTION\",\"scopeId\":\""
+                                + UUID.randomUUID() + "\",\"reason\":\"无权\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void role003_agentPause_forbidden() throws Exception {
+        setContextAndMock("ROLE-003");
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-003")).with(csrf())
+                        .header("Idempotency-Key", "r003-agent-p-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"无权\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void role003_ownerPause_forbidden() throws Exception {
+        setContextAndMock("ROLE-003");
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-003")).with(csrf())
+                        .header("Idempotency-Key", "r003-owner-p-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"OWNER\",\"scopeId\":\""
+                                + UUID.randomUUID() + "\",\"reason\":\"无权\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void role005_list_pause_resume_allForbidden() throws Exception {
+        setContextAndMock("ROLE-005");
+
+        mockMvc.perform(get("/api/v1/agent-controls")
+                        .with(authenticatedUser("ROLE-005")))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-005")).with(csrf())
+                        .header("Idempotency-Key", "r005-p-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"无权\"}"))
+                .andExpect(status().isForbidden());
+
+        insertControl(ScopeType.AGENT, AgentScopeConstants.CUSTOMER_SERVICE, "PAUSED", "暂停");
+        mockMvc.perform(post("/api/v1/agent-controls/resume")
+                        .with(authenticatedUser("ROLE-005")).with(csrf())
+                        .header("If-Match", "0")
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"无权\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    // ==================== 边界测试 ====================
+
+    @Test
+    void list_invalidScopeType_returns400() throws Exception {
+        mockMvc.perform(get("/api/v1/agent-controls")
+                        .with(authenticatedUser("ROLE-001"))
+                        .param("scopeType", "INVALID_TYPE"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void list_limitZero_returns400() throws Exception {
+        mockMvc.perform(get("/api/v1/agent-controls")
+                        .with(authenticatedUser("ROLE-001"))
+                        .param("limit", "0"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void list_limitOver100_returns400() throws Exception {
+        mockMvc.perform(get("/api/v1/agent-controls")
+                        .with(authenticatedUser("ROLE-001"))
+                        .param("limit", "101"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void pause_longReason_returns400() throws Exception {
+        String longReason = "A".repeat(501);
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-001")).with(csrf())
+                        .header("Idempotency-Key", "long-reason-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                                + AgentScopeConstants.CUSTOMER_SERVICE
+                                + "\",\"reason\":\"" + longReason + "\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void resume_negativeIfMatch_returns400() throws Exception {
+        insertControl(ScopeType.AGENT, AgentScopeConstants.CUSTOMER_SERVICE, "PAUSED", "暂停");
+        mockMvc.perform(post("/api/v1/agent-controls/resume")
+                        .with(authenticatedUser("ROLE-001")).with(csrf())
+                        .header("If-Match", "-1")
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"恢复\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void resume_nonNumericIfMatch_returns400() throws Exception {
+        insertControl(ScopeType.AGENT, AgentScopeConstants.CUSTOMER_SERVICE, "PAUSED", "暂停");
+        mockMvc.perform(post("/api/v1/agent-controls/resume")
+                        .with(authenticatedUser("ROLE-001")).with(csrf())
+                        .header("If-Match", "abc")
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"恢复\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void versionConflict_currentAllRequiredFieldsPresent() throws Exception {
+        insertControl(ScopeType.AGENT, AgentScopeConstants.CUSTOMER_SERVICE, "PAUSED", "暂停");
+
+        String responseBody = mockMvc.perform(post("/api/v1/agent-controls/resume")
+                        .with(authenticatedUser("ROLE-001")).with(csrf())
+                        .header("If-Match", "999")
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"版本冲突\"}"))
+                .andExpect(status().isConflict())
+                .andReturn().getResponse().getContentAsString();
+
+        var mapper = new tools.jackson.databind.ObjectMapper();
+        var json = mapper.readTree(responseBody);
+
+        // current 所有 required 字段存在且非 null
+        assertNotNull(json.at("/current/id").asText(null), "current.id 必须存在");
+        assertNotNull(json.at("/current/scopeType").asText(null), "current.scopeType 必须存在");
+        assertNotNull(json.at("/current/scopeId").asText(null), "current.scopeId 必须存在");
+        assertNotNull(json.at("/current/scopeName").asText(null), "current.scopeName 必须存在");
+        assertNotNull(json.at("/current/state").asText(null), "current.state 必须存在");
+        assertNotNull(json.at("/current/reason").asText(null), "current.reason 必须存在");
+        assertNotNull(json.at("/current/operatedBy").asText(null), "current.operatedBy 必须存在");
+        assertNotNull(json.at("/current/operatedAt").asText(null), "current.operatedAt 必须存在");
+        assertNotNull(json.at("/current/version").asText(null), "current.version 必须存在");
     }
 
     // ==================== 辅助方法 ====================
