@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 main；M5 create-work-order 工具已接线。M8 Agent 治理、审计与运营看板（P009）已 Active；M8-1 全量验证完成，M8-2 Review Blocking 已修复并完成自动验证（427/427），等待独立 Review。M8-3 未开始。M8 分支已同步最新 main（PR #34）。
+M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 main；M5 create-work-order 工具已接线。M8 Agent 治理、审计与运营看板（P009）已 Active；M8-2 Review Blocking 修复中（432/432），等待独立 Review。M8-3 未开始。M8 分支已同步最新 main（PR #34）。
 
 ## 当前负责人
 
@@ -106,7 +106,7 @@ M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 
 
 ## 进行中
 
-- P009-M8（Agent 治理、审计与运营看板）：**M8-2 Review Blocking 已修复并完成自动验证**（2026-09-02，HEAD 7b42c0d）。Java 427/427、Python 89/89、前端 73/73 全绿。等待独立 Review。M8-3 未开始。
+- P009-M8（Agent 治理、审计与运营看板）：**M8-2 Review Blocking 修复中**（2026-09-02，HEAD 3cdf20a）。Java 432/432、Python 89/89、前端 73/73 全绿。等待独立 Review。M8-3 未开始。
 
 ## 下一步
 
@@ -141,7 +141,7 @@ M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 
   - 前端：Vue 3.5.41 + Vite 7.3.6 + Element Plus 2.14.4，`vue-tsc`/ESLint/build 全绿；`packages/api-client` 生成 Client 入 Git，`check:client` 通过。
   - Agent Runtime：Python 3.13.12 + FastAPI + LangGraph 1.2.10，`ruff`/`mypy`/`pytest`（88 个）全绿；`serviceAuth` 契约两端落地；Model Gateway 完成真实 HTTP mock 网关连通验证。
 - 测试基线：
-  - Java：427/427 全绿（含 M8-1a ConcurrencyTest 2 项、M8-1b ToolPipeline 审计闭环 5 项、M8-1c 可信业务域与权限 5 项、M8-2 AgentControl 管理 26 项）。
+  - Java：432/432 全绿（含 M8-1a ConcurrencyTest 2 项、M8-1b ToolPipeline 审计闭环 5 项、M8-1c 可信业务域与权限 5 项、M8-2 AgentControl 管理 31 项）。
   - 前端：73/73 全绿，typecheck/lint(0 errors)/test/build 全部 exit 0。
   - Python：89/89 全绿（含 13 个 collection eval + 1 个路由测试）。
   - Migration：V1~V23 全部通过。
