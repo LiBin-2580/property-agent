@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -27,6 +28,14 @@ public interface AgentIdempotencyMapper {
     @Select("SELECT tenant_id, key, request_hash, status, response, created_at, expires_at " +
             "FROM idempotency_record WHERE tenant_id = #{tenantId}::uuid AND key = #{key}")
     Optional<Map<String, Object>> findByKey(@Param("tenantId") String tenantId,
+                                            @Param("key") String key);
+
+    /**
+     * 按租户 + 幂等键查询记录（返回 List，避免 MyBatis Optional 映射问题）。
+     */
+    @Select("SELECT tenant_id, key, request_hash, status, response, created_at, expires_at " +
+            "FROM idempotency_record WHERE tenant_id = #{tenantId}::uuid AND key = #{key}")
+    List<Map<String, Object>> findListByKey(@Param("tenantId") String tenantId,
                                             @Param("key") String key);
 
     /**
