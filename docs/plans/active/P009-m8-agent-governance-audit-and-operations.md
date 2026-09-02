@@ -267,7 +267,8 @@ git diff --check
 - [x] 2026-09-01：M8-1 Review follow-up round 2——event_hash 幂等冲突检测、ApplicationEventPublisher 事务事件发布、ToolPipeline 真实 @Transactional、context 递归安全、业务域映射、Approval L2。Java 361/361。
 - [x] 2026-09-02：M8-1 Review follow-up round 3 完成——ON CONFLICT(id) DO NOTHING 幂等（无 SAVEPOINT）、event_hash 全业务字段覆盖（canonical Jackson JSON + SHA-256）、ToolPipeline 统一异常出口（SUCCESS/REJECTED/FAILURE，每次最多一条审计）、HTTP Validation 与 Idempotency-Key 进入 Pipeline（precondition 可选参数）、TenantContext 作用域隔离与恢复、可信 businessDomain（trustedBusinessDomain 映射 agentType→domain）、FailedTaskService 接口显式 businessDomain（无默认重载）、WorkItemService 共享类型显式 domain（L3_CASE/APPROVAL/FAILED_TASK）、application_role 最小权限（SELECT/INSERT allowed, UPDATE/DELETE SQLState 42501）、append-only trigger 兜底（superuser UPDATE/DELETE SQLState P0001）。Java 401/401。
 - [x] 2026-09-02：M8-1d 独立全量验证完成——Java clean verify 连续两次 401/401（0 failure, 0 error, 0 skipped）、13 项专项 Java 测试全绿、Python ruff/mypy/pytest 89/89 全绿、前端 typecheck/lint(0 errors, 41 warnings)/test 73/build 全绿、OpenAPI 71 warnings、client drift 0、git diff --check 0。证据见 `evidence/P009-M8-1-evidence.md`。等待项目负责人 Review。
-- [ ] M8-2～M8-8 实施。
+- [x] 2026-09-02：M8-2 AgentControl 全范围管理实现与自动验证完成——V24 Migration（全量唯一约束+CHECK+RLS WITH CHECK）、AgentControlManagementService（pause/resume/list）、AgentControlController（REST 端点）、CollectionControlQueryService/ConversationContextQueryService 批量端口、SecurityConfig 角色门禁、AgentControlManagementIntegrationTest 21 项（四 scope pause/resume、角色权限矩阵、幂等三态、并发 pause/resume、审计域映射、ControlGate 集成）。Java 422/422。等待 Review。证据见 `evidence/P009-M8-2-evidence.md`。
+- [ ] M8-3～M8-8 实施。
 
 ## 13. 发现与意外
 
