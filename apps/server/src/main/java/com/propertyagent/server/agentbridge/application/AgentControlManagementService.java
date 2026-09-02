@@ -10,6 +10,7 @@ import com.propertyagent.server.collection.api.CollectionControlQueryService;
 import com.propertyagent.server.customerservice.api.ConversationContextQueryService;
 import com.propertyagent.server.identity.api.CurrentActorService;
 import com.propertyagent.server.identity.api.InternalAccountQueryService;
+import com.propertyagent.server.identity.api.OwnerAccountBrief;
 import com.propertyagent.server.identity.api.OwnerAccountQueryService;
 import com.propertyagent.server.operations.api.AuditEventService;
 import com.propertyagent.server.operations.api.OperationsEvent;
@@ -29,8 +30,8 @@ import java.util.stream.Collectors;
 /**
  * AgentControl 管理服务（M8-2：pause/resume/list）。
  *
- * <p>单 scope 单当前行；pause 幂等（通过 idempotency_record）；resume 需 If-Match 版本；
- * 只有真实状态变化才发布 AuditEvent。
+ * <p>单 scope 单当前行（V24 全量唯一约束）；pause 幂等（通过 idempotency_record）；
+ * resume 需 If-Match 版本；只有真实状态变化才发布 AuditEvent。
  * 权限校验和目标校验在 Service 内部执行，不依赖 Controller。</p>
  */
 @Service
@@ -68,18 +69,24 @@ public class AgentControlManagementService {
 
     // ── DTOs ──
 
+    /**
+     * Agent 控制响应（version 按契约返回 String）。
+     */
     public record AgentControlResponse(
             UUID id, String scopeType, UUID scopeId, String scopeName,
             String state, String reason, String operatedBy, Instant operatedAt,
-            long version
+            String version
     ) {}
 
-    public record AgentControlPage(long total, List<AgentControlResponse> items) {}
+    /**
+     * Agent 控制分页（包含 offset/limit/total/items）。
+     */
+    public record AgentControlPage(long offset, int limit, long total, List<AgentControlResponse> items) {}
 
     // ── List ──
 
     @Transactional(readOnly = true)
-    public AgentControlPage list(String scopeTypeFilter, long offset, int limit) {
+    public AgentControlPage list(ScopeType scopeTypeFilter, long offset, int limit) {
         TenantContext ctx = requireTenantContext();
         CurrentActorService.InternalActor actor = requireActor();
         Set<String> allowed = allowedScopesFor(actor.roles());
@@ -92,20 +99,20 @@ public class AgentControlManagementService {
                 .eq(AgentControl::getTenantId, ctx.tenantId())
                 .eq(AgentControl::getCommunityId, ctx.communityId());
 
-        // scopeType 过滤：指定时必须有权限，未指定时按 allowedScopes 过滤
-        if (scopeTypeFilter != null && !scopeTypeFilter.isBlank()) {
-            if (!allowed.contains(scopeTypeFilter)) {
-                return new AgentControlPage(0, List.of());
+        if (scopeTypeFilter != null) {
+            String filterName = scopeTypeFilter.name();
+            if (!allowed.contains(filterName)) {
+                return new AgentControlPage(offset, limit, 0, List.of());
             }
-            baseWrapper.eq(AgentControl::getScopeType, scopeTypeFilter);
+            baseWrapper.eq(AgentControl::getScopeType, filterName);
         } else {
             baseWrapper.in(AgentControl::getScopeType, allowed);
         }
 
-        // Count query
+        // Count query (no ORDER BY)
         long total = agentControlMapper.selectCount(baseWrapper);
         if (total == 0) {
-            return new AgentControlPage(0, List.of());
+            return new AgentControlPage(offset, limit, 0, List.of());
         }
 
         // Data query with stable sorting
@@ -116,14 +123,14 @@ public class AgentControlManagementService {
         List<AgentControl> rows = agentControlMapper.selectList(
                 dataWrapper.last("LIMIT " + limit + " OFFSET " + offset));
 
-        Map<UUID, String> scopeNames = resolveScopeNames(ctx, rows);
+        Map<UUID, String> scopeNames = resolveScopeNamesBatch(ctx, rows);
         Map<UUID, String> operatorNames = resolveOperatorNames(ctx.tenantId(), rows);
 
         List<AgentControlResponse> items = rows.stream()
                 .map(c -> toResponse(c, scopeNames.get(c.getScopeId()), operatorNames.get(c.getOperatedBy())))
                 .toList();
 
-        return new AgentControlPage(total, items);
+        return new AgentControlPage(offset, limit, total, items);
     }
 
     // ── Pause ──
@@ -140,17 +147,16 @@ public class AgentControlManagementService {
         return pauseIdempotencyService.execute(ctx.tenantId(), idempotencyKey, requestHash, () -> {
             Instant now = Instant.now();
 
-            // 1. 查当前 scope
             AgentControl existing = findByScope(ctx, scopeType, scopeId);
 
-            // 2. 已 PAUSED：幂等返回，不修改、不审计（但仍完成幂等快照）
+            // 已 PAUSED：幂等返回，不修改、不审计（但仍完成幂等快照）
             if (existing != null && AgentControl.STATE_PAUSED.equals(existing.getState())) {
                 String scopeName = resolveSingleScopeName(ctx, scopeType, scopeId);
                 String operatorName = resolveSingleOperatorName(ctx.tenantId(), existing.getOperatedBy());
                 return toResponse(existing, scopeName, operatorName);
             }
 
-            // 3. 已 ACTIVE：条件更新 ACTIVE→PAUSED
+            // 已 ACTIVE：条件更新 ACTIVE→PAUSED
             if (existing != null && AgentControl.STATE_ACTIVE.equals(existing.getState())) {
                 int updated = agentControlMapper.update(null,
                         new LambdaUpdateWrapper<AgentControl>()
@@ -166,18 +172,16 @@ public class AgentControlManagementService {
                                 .set(AgentControl::getUpdatedAt, now)
                                 .set(AgentControl::getVersion, existing.getVersion() + 1));
                 if (updated == 0) {
-                    AgentControl latest = findByScope(ctx, scopeType, scopeId);
-                    throw conflictException(latest);
+                    throw versionConflictException(findByScope(ctx, scopeType, scopeId));
                 }
                 AgentControl refreshed = findByScope(ctx, scopeType, scopeId);
                 emitAudit(ctx, refreshed, AgentControl.STATE_ACTIVE, AgentControl.STATE_PAUSED,
                         reason, actor, scopeType);
-                String scopeName = resolveSingleScopeName(ctx, scopeType, scopeId);
-                String operatorName = resolveSingleOperatorName(ctx.tenantId(), actor.accountId());
-                return toResponse(refreshed, scopeName, operatorName);
+                return toResponse(refreshed, resolveSingleScopeName(ctx, scopeType, scopeId),
+                        resolveSingleOperatorName(ctx.tenantId(), actor.accountId()));
             }
 
-            // 4. 无行：原子插入 PAUSED
+            // 无行：原子插入 PAUSED
             AgentControl newControl = new AgentControl();
             newControl.setId(UUID.randomUUID());
             newControl.setTenantId(ctx.tenantId());
@@ -194,14 +198,11 @@ public class AgentControlManagementService {
 
             int inserted = agentControlMapper.insertPausedOnConflictDoNothing(newControl);
             if (inserted == 0) {
-                // 并发插入：重新读取
                 AgentControl concurrent = findByScope(ctx, scopeType, scopeId);
                 if (concurrent != null && AgentControl.STATE_PAUSED.equals(concurrent.getState())) {
-                    String scopeName = resolveSingleScopeName(ctx, scopeType, scopeId);
-                    String operatorName = resolveSingleOperatorName(ctx.tenantId(), concurrent.getOperatedBy());
-                    return toResponse(concurrent, scopeName, operatorName);
+                    return toResponse(concurrent, resolveSingleScopeName(ctx, scopeType, scopeId),
+                            resolveSingleOperatorName(ctx.tenantId(), concurrent.getOperatedBy()));
                 }
-                // 已被其他请求 ACTIVE→PAUSED，重新走条件更新路径
                 if (concurrent != null) {
                     int updated = agentControlMapper.update(null,
                             new LambdaUpdateWrapper<AgentControl>()
@@ -217,22 +218,20 @@ public class AgentControlManagementService {
                                     .set(AgentControl::getUpdatedAt, now)
                                     .set(AgentControl::getVersion, concurrent.getVersion() + 1));
                     if (updated == 0) {
-                        throw conflictException(findByScope(ctx, scopeType, scopeId));
+                        throw versionConflictException(findByScope(ctx, scopeType, scopeId));
                     }
                     AgentControl refreshed = findByScope(ctx, scopeType, scopeId);
                     emitAudit(ctx, refreshed, AgentControl.STATE_ACTIVE, AgentControl.STATE_PAUSED,
                             reason, actor, scopeType);
-                    String scopeName = resolveSingleScopeName(ctx, scopeType, scopeId);
-                    String operatorName = resolveSingleOperatorName(ctx.tenantId(), actor.accountId());
-                    return toResponse(refreshed, scopeName, operatorName);
+                    return toResponse(refreshed, resolveSingleScopeName(ctx, scopeType, scopeId),
+                            resolveSingleOperatorName(ctx.tenantId(), actor.accountId()));
                 }
-                throw conflictException(null);
+                throw versionConflictException(null);
             }
 
             emitAudit(ctx, newControl, null, AgentControl.STATE_PAUSED, reason, actor, scopeType);
-            String scopeName = resolveSingleScopeName(ctx, scopeType, scopeId);
-            String operatorName = resolveSingleOperatorName(ctx.tenantId(), actor.accountId());
-            return toResponse(newControl, scopeName, operatorName);
+            return toResponse(newControl, resolveSingleScopeName(ctx, scopeType, scopeId),
+                    resolveSingleOperatorName(ctx.tenantId(), actor.accountId()));
         });
     }
 
@@ -252,14 +251,13 @@ public class AgentControlManagementService {
         }
 
         if (existing.getVersion() != ifMatchVersion) {
-            throw conflictException(existing);
+            throw versionConflictException(existing);
         }
 
         // 已 ACTIVE：幂等返回，不改版本、不审计
         if (AgentControl.STATE_ACTIVE.equals(existing.getState())) {
-            String scopeName = resolveSingleScopeName(ctx, scopeType, scopeId);
-            String operatorName = resolveSingleOperatorName(ctx.tenantId(), existing.getOperatedBy());
-            return toResponse(existing, scopeName, operatorName);
+            return toResponse(existing, resolveSingleScopeName(ctx, scopeType, scopeId),
+                    resolveSingleOperatorName(ctx.tenantId(), existing.getOperatedBy()));
         }
 
         // PAUSED：条件更新 PAUSED→ACTIVE
@@ -277,14 +275,13 @@ public class AgentControlManagementService {
                         .set(AgentControl::getUpdatedAt, now)
                         .set(AgentControl::getVersion, existing.getVersion() + 1));
         if (updated == 0) {
-            throw conflictException(findByScope(ctx, scopeType, scopeId));
+            throw versionConflictException(findByScope(ctx, scopeType, scopeId));
         }
         AgentControl refreshed = findByScope(ctx, scopeType, scopeId);
         emitAudit(ctx, refreshed, AgentControl.STATE_PAUSED, AgentControl.STATE_ACTIVE,
                 reason, actor, scopeType);
-        String scopeName = resolveSingleScopeName(ctx, scopeType, scopeId);
-        String operatorName = resolveSingleOperatorName(ctx.tenantId(), actor.accountId());
-        return toResponse(refreshed, scopeName, operatorName);
+        return toResponse(refreshed, resolveSingleScopeName(ctx, scopeType, scopeId),
+                resolveSingleOperatorName(ctx.tenantId(), actor.accountId()));
     }
 
     // ── Permission ──
@@ -376,9 +373,10 @@ public class AgentControlManagementService {
         return results.isEmpty() ? null : results.get(0);
     }
 
-    private BusinessException conflictException(AgentControl current) {
-        return new BusinessException("VERSION_CONFLICT", HttpStatus.CONFLICT,
-                current != null ? "版本冲突，当前版本=" + current.getVersion() : "版本冲突");
+    private AgentControlVersionConflictException versionConflictException(AgentControl current) {
+        AgentControlResponse currentResponse = current != null
+                ? toResponse(current, null, null) : null;
+        return new AgentControlVersionConflictException(currentResponse);
     }
 
     // ── Audit ──
@@ -387,7 +385,8 @@ public class AgentControlManagementService {
                            String fromState, String toState, String reason,
                            CurrentActorService.InternalActor actor, String scopeType) {
         String domain = resolveBusinessDomain(scopeType);
-        String corrId = "ac-" + control.getId().toString().substring(0, 8);
+        String corrId = "agent-control:" + control.getId();
+        if (corrId.length() > 64) corrId = corrId.substring(0, 64);
         String scopeName = resolveSingleScopeName(ctx, scopeType, control.getScopeId());
 
         Map<String, Object> context = new HashMap<>();
@@ -431,7 +430,73 @@ public class AgentControlManagementService {
                 c.getState(), c.getReason(),
                 operatorName != null ? operatorName : "",
                 c.getOperatedAt(),
-                c.getVersion());
+                String.valueOf(c.getVersion()));
+    }
+
+    /**
+     * 批量解析 scopeName（按 scopeType 分组，每组最多调一次来源端口）。
+     */
+    private Map<UUID, String> resolveScopeNamesBatch(TenantContext ctx, List<AgentControl> rows) {
+        Map<UUID, String> names = new HashMap<>();
+        if (rows.isEmpty()) return names;
+
+        // AGENT scope：本地批量映射
+        List<UUID> agentIds = rows.stream()
+                .filter(c -> "AGENT".equals(c.getScopeType()))
+                .map(AgentControl::getScopeId).distinct().toList();
+        for (UUID id : agentIds) {
+            if (AgentScopeConstants.CUSTOMER_SERVICE.equals(id)) names.put(id, "客服 Agent");
+            else if (AgentScopeConstants.WORK_ORDER.equals(id)) names.put(id, "维修 Agent");
+            else if (AgentScopeConstants.COLLECTION.equals(id)) names.put(id, "财务追缴 Agent");
+            else names.put(id, id.toString().substring(0, 8));
+        }
+
+        // OWNER scope：一次批量端口
+        List<UUID> ownerIds = rows.stream()
+                .filter(c -> "OWNER".equals(c.getScopeType()))
+                .map(AgentControl::getScopeId).distinct().toList();
+        if (!ownerIds.isEmpty()) {
+            try {
+                Map<UUID, OwnerAccountBrief> briefs = ownerAccountQueryService.findBriefs(ctx.tenantId(), ownerIds);
+                for (UUID id : ownerIds) {
+                    OwnerAccountBrief brief = briefs.get(id);
+                    names.put(id, brief != null && brief.contactName() != null
+                            ? brief.contactName() : id.toString().substring(0, 8));
+                }
+            } catch (Exception e) {
+                log.warn("resolve_owner_scope_names_failed tenantId={}", ctx.tenantId(), e);
+                ownerIds.forEach(id -> names.putIfAbsent(id, id.toString().substring(0, 8)));
+            }
+        }
+
+        // CONVERSATION scope：一次批量端口
+        List<UUID> convIds = rows.stream()
+                .filter(c -> "CONVERSATION".equals(c.getScopeType()))
+                .map(AgentControl::getScopeId).distinct().toList();
+        if (!convIds.isEmpty()) {
+            try {
+                names.putAll(conversationContextQueryService.findControlTargetNames(ctx.tenantId(), convIds));
+            } catch (Exception e) {
+                log.warn("resolve_conversation_scope_names_failed tenantId={}", ctx.tenantId(), e);
+                convIds.forEach(id -> names.putIfAbsent(id, "对话 " + id.toString().substring(0, 8)));
+            }
+        }
+
+        // COLLECTION scope：一次批量端口
+        List<UUID> colIds = rows.stream()
+                .filter(c -> "COLLECTION".equals(c.getScopeType()))
+                .map(AgentControl::getScopeId).distinct().toList();
+        if (!colIds.isEmpty()) {
+            try {
+                names.putAll(collectionControlQueryService.findControlTargetNames(
+                        ctx.tenantId(), ctx.communityId(), colIds));
+            } catch (Exception e) {
+                log.warn("resolve_collection_scope_names_failed tenantId={}", ctx.tenantId(), e);
+                colIds.forEach(id -> names.putIfAbsent(id, "催缴 " + id.toString().substring(0, 8)));
+            }
+        }
+
+        return names;
     }
 
     private String resolveSingleScopeName(TenantContext ctx, String scopeType, UUID scopeId) {
@@ -476,15 +541,6 @@ public class AgentControlManagementService {
             log.warn("resolve_operator_name_failed operatorId={}", operatorId, e);
             return operatorId.toString().substring(0, 8);
         }
-    }
-
-    private Map<UUID, String> resolveScopeNames(TenantContext ctx, List<AgentControl> rows) {
-        Map<UUID, String> names = new HashMap<>();
-        for (AgentControl c : rows) {
-            String name = resolveSingleScopeName(ctx, c.getScopeType(), c.getScopeId());
-            names.put(c.getScopeId(), name);
-        }
-        return names;
     }
 
     private Map<UUID, String> resolveOperatorNames(UUID tenantId, List<AgentControl> rows) {

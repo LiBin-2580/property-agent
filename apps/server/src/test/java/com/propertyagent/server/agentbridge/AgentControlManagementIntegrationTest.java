@@ -371,7 +371,7 @@ class AgentControlManagementIntegrationTest {
                                 + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"新原因\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.state").value("PAUSED"))
-                .andExpect(jsonPath("$.version").value(0));
+                .andExpect(jsonPath("$.version").value("0"));
 
         // 验证数据库未变
         Map<String, Object> row = seed.queryForMap(
@@ -402,7 +402,7 @@ class AgentControlManagementIntegrationTest {
                                 + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"已修复\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.state").value("ACTIVE"))
-                .andExpect(jsonPath("$.version").value(1));
+                .andExpect(jsonPath("$.version").value("1"));
 
         assertFalse(agentControlQueryService.isPaused(ScopeType.AGENT, AgentScopeConstants.CUSTOMER_SERVICE));
     }
@@ -432,7 +432,12 @@ class AgentControlManagementIntegrationTest {
                         .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
                                 + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"恢复\"}"))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
+                .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"))
+                .andExpect(jsonPath("$.current.id").isNotEmpty())
+                .andExpect(jsonPath("$.current.state").value("PAUSED"))
+                .andExpect(jsonPath("$.current.version").value("0"))
+                .andExpect(jsonPath("$.current.scopeType").value("AGENT"))
+                .andExpect(jsonPath("$.current.scopeId").value(AgentScopeConstants.CUSTOMER_SERVICE.toString()));
     }
 
     @Test
@@ -448,7 +453,7 @@ class AgentControlManagementIntegrationTest {
                                 + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"已恢复\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.state").value("ACTIVE"))
-                .andExpect(jsonPath("$.version").value(0)); // 不变
+                .andExpect(jsonPath("$.version").value("0")); // 不变
 
         Long auditCount = seed.queryForObject(
                 "SELECT count(*) FROM audit_event WHERE action='AGENT_CONTROL_RESUMED' AND tenant_id=?::uuid",
@@ -685,6 +690,165 @@ class AgentControlManagementIntegrationTest {
     private String getCsrfToken() {
         // CSRF token is not validated in tests with @AutoConfigureMockMvc
         return "test-csrf-token";
+    }
+
+    // ==================== 幂等专项测试 ====================
+
+    @Test
+    void runningKey_returnsTaskInProgress() throws Exception {
+        // 手动插入 RUNNING 记录模拟处理中状态
+        String rawKey = "running-key-" + UUID.randomUUID();
+        String storageKey = computeStorageKey(rawKey);
+        String requestHash = computeRequestHash("AGENT", AgentScopeConstants.CUSTOMER_SERVICE, "测试");
+
+        seed.update("INSERT INTO idempotency_record (tenant_id, key, request_hash, status, created_at, expires_at)"
+                        + " VALUES (?::uuid, ?, ?, 'RUNNING', NOW(), NOW() + INTERVAL '24 hours')",
+                TENANT_A.toString(), storageKey, requestHash);
+
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-001"))
+                        .with(csrf())
+                        .header("Idempotency-Key", rawKey)
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"测试\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("TASK_IN_PROGRESS"));
+    }
+
+    @Test
+    void expiredRunningKey_canBeClaimed() throws Exception {
+        String rawKey = "expired-running-" + UUID.randomUUID();
+        String storageKey = computeStorageKey(rawKey);
+        String requestHash = computeRequestHash("AGENT", AgentScopeConstants.CUSTOMER_SERVICE, "过期重试");
+
+        // 插入已过期的 RUNNING 记录
+        seed.update("INSERT INTO idempotency_record (tenant_id, key, request_hash, status, created_at, expires_at)"
+                        + " VALUES (?::uuid, ?, ?, 'RUNNING', NOW() - INTERVAL '2 days', NOW() - INTERVAL '1 hour')",
+                TENANT_A.toString(), storageKey, requestHash);
+
+        // 过期记录应可被重新 claim
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-001"))
+                        .with(csrf())
+                        .header("Idempotency-Key", rawKey)
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"过期重试\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("PAUSED"));
+    }
+
+    @Test
+    void sameKeySamePayload_replaysTypedResponse() throws Exception {
+        String key = "typed-replay-" + UUID.randomUUID();
+        String body = "{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"类型安全重放\"}";
+
+        // 第一次调用
+        MvcResult first = mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-001"))
+                        .with(csrf())
+                        .header("Idempotency-Key", key)
+                        .contentType("application/json")
+                        .content(body))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        // 第二次调用：重放
+        MvcResult second = mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-001"))
+                        .with(csrf())
+                        .header("Idempotency-Key", key)
+                        .contentType("application/json")
+                        .content(body))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        // 重放响应必须是类型安全的（非 Map），且内容一致
+        assertEquals(first.getResponse().getContentAsString(),
+                second.getResponse().getContentAsString());
+
+        // 验证响应包含完整字段
+        String response = second.getResponse().getContentAsString();
+        assertTrue(response.contains("\"id\""), "重放响应必须包含 id");
+        assertTrue(response.contains("\"scopeType\""), "重放响应必须包含 scopeType");
+        assertTrue(response.contains("\"version\""), "重放响应必须包含 version");
+    }
+
+    @Test
+    void sameKeyDifferentPayload_conflicts() throws Exception {
+        String key = "diff-payload-" + UUID.randomUUID();
+
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-001"))
+                        .with(csrf())
+                        .header("Idempotency-Key", key)
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"第一次\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-001"))
+                        .with(csrf())
+                        .header("Idempotency-Key", key)
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"不同原因\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_CONFLICT"));
+    }
+
+    @Test
+    void businessFailure_removesRunningClaim() throws Exception {
+        // 使用随机 UUID 作为 OWNER scopeId（不存在），触发 NOT_FOUND 业务异常
+        String key = "biz-fail-" + UUID.randomUUID();
+        UUID randomOwnerId = UUID.randomUUID();
+
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-001"))
+                        .with(csrf())
+                        .header("Idempotency-Key", key)
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"OWNER\",\"scopeId\":\""
+                                + randomOwnerId + "\",\"reason\":\"不存在的业主\"}"))
+                .andExpect(status().isNotFound());
+
+        // RUNNING 记录应被清理（允许重试）
+        String storageKey = computeStorageKey(key);
+        Long runningCount = seed.queryForObject(
+                "SELECT count(*) FROM idempotency_record WHERE tenant_id=?::uuid AND key=? AND status='RUNNING'",
+                Long.class, TENANT_A.toString(), storageKey);
+        assertEquals(0L, runningCount, "业务异常后 RUNNING 记录应被清理");
+    }
+
+    // ==================== 辅助方法 ====================
+
+    /**
+     * 计算幂等存储 key（与 AgentControlPauseIdempotencyService.toStorageKey 一致）。
+     */
+    private String computeStorageKey(String rawKey) {
+        try {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(rawKey.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return "agent-control:pause:" + java.util.HexFormat.of().formatHex(hash);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    /**
+     * 计算 requestHash（与 AgentControlPauseIdempotencyService.generateRequestHash 一致）。
+     */
+    private String computeRequestHash(String scopeType, UUID scopeId, String reason) {
+        String raw = scopeType + "|" + scopeId + "|" + (reason != null ? reason : "");
+        try {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            return java.util.HexFormat.of().formatHex(digest.digest(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
     }
 
     /**

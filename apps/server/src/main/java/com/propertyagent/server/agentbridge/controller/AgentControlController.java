@@ -32,7 +32,7 @@ public class AgentControlController {
 
     @GetMapping
     public AgentControlManagementService.AgentControlPage listAgentControls(
-            @RequestParam(required = false) String scopeType,
+            @RequestParam(required = false) ScopeType scopeType,
             @RequestParam(defaultValue = "0") @Min(0) long offset,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int limit) {
         return managementService.list(scopeType, offset, limit);

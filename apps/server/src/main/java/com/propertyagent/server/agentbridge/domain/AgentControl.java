@@ -13,7 +13,7 @@ import java.util.UUID;
  *
  * <p>scope_type：AGENT/OWNER/CONVERSATION/COLLECTION。
  * state：ACTIVE/PAUSED。
- * 部分唯一索引 uq_agent_control_paused 防重复暂停。</p>
+ * V24 全量唯一约束 uq_agent_control_scope(tenant_id, community_id, scope_type, scope_id) 保证单 scope 单当前行。</p>
  */
 @TableName("agent_control")
 public class AgentControl {
