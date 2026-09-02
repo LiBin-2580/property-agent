@@ -318,26 +318,55 @@ class AuditIntegrationTest {
                 "嵌套 context 含敏感键 token 应被递归拒绝");
     }
 
-    // ==================== TEST-OPS-010: application_role 无 UPDATE/DELETE privilege ====================
+    // ==================== TEST-OPS-010: application_role 最小权限 ====================
 
     @Test
-    void applicationRole_noUpdatePrivilege() {
-        UUID eventId = createTestEvent();
+    void applicationRole_hasSelectAndInsertButNotUpdateDelete() {
+        // has_table_privilege 使用 superuser 连接检查 application_role 的权限
+        Boolean canSelect = seed.queryForObject(
+                "SELECT has_table_privilege('application_role', 'audit_event', 'SELECT')",
+                Boolean.class);
+        Boolean canInsert = seed.queryForObject(
+                "SELECT has_table_privilege('application_role', 'audit_event', 'INSERT')",
+                Boolean.class);
+        Boolean canUpdate = seed.queryForObject(
+                "SELECT has_table_privilege('application_role', 'audit_event', 'UPDATE')",
+                Boolean.class);
+        Boolean canDelete = seed.queryForObject(
+                "SELECT has_table_privilege('application_role', 'audit_event', 'DELETE')",
+                Boolean.class);
 
-        // application_role 尝试 UPDATE — 应被权限拒绝
-        assertThrows(Exception.class, () ->
-                        seed.update("UPDATE audit_event SET action='TAMPERED' WHERE id=?", eventId),
-                "application_role 的 UPDATE 应被权限拒绝");
+        assertTrue(Boolean.TRUE.equals(canSelect), "application_role 应有 SELECT 权限");
+        assertTrue(Boolean.TRUE.equals(canInsert), "application_role 应有 INSERT 权限");
+        assertFalse(Boolean.TRUE.equals(canUpdate), "application_role 不应有 UPDATE 权限");
+        assertFalse(Boolean.TRUE.equals(canDelete), "application_role 不应有 DELETE 权限");
     }
 
     @Test
-    void applicationRole_noDeletePrivilege() {
+    void applicationRole_updateAndDeleteRejectedByPermission() throws Exception {
+        // 使用 superuser 创建测试行（避免 RLS 阻止 INSERT）
         UUID eventId = createTestEvent();
 
-        // application_role 尝试 DELETE — 应被权限拒绝
-        assertThrows(Exception.class, () ->
-                        seed.update("DELETE FROM audit_event WHERE id=?", eventId),
-                "application_role 的 DELETE 应被权限拒绝");
+        // 使用真实 application_role 连接验证权限拒绝
+        try (var appConn = applicationRoleConnection()) {
+            // UPDATE 被权限拒绝（V23 REVOKE UPDATE FROM application_role）
+            assertThrows(java.sql.SQLException.class, () -> {
+                try (var ps = appConn.prepareStatement(
+                        "UPDATE audit_event SET action='TAMPERED' WHERE id=?")) {
+                    ps.setObject(1, eventId);
+                    ps.executeUpdate();
+                }
+            }, "application_role 的 UPDATE 应被 REVOKE 权限拒绝");
+
+            // DELETE 被权限拒绝（V23 REVOKE DELETE FROM application_role）
+            assertThrows(java.sql.SQLException.class, () -> {
+                try (var ps = appConn.prepareStatement(
+                        "DELETE FROM audit_event WHERE id=?")) {
+                    ps.setObject(1, eventId);
+                    ps.executeUpdate();
+                }
+            }, "application_role 的 DELETE 应被 REVOKE 权限拒绝");
+        }
     }
 
     // ==================== TEST-OPS-011: trigger 阻止 superuser UPDATE/DELETE ====================
@@ -346,7 +375,7 @@ class AuditIntegrationTest {
     void trigger_superuserUpdateBlocked() {
         UUID eventId = createTestEvent();
 
-        // superuser（test 用户）尝试 UPDATE — trigger 应阻止
+        // superuser（test/postgres 用户）尝试 UPDATE — trigger 应阻止
         assertThrows(Exception.class, () ->
                         seed.update("UPDATE audit_event SET action='TAMPERED' WHERE id=?", eventId),
                 "trigger 应阻止任何 UPDATE（包括 superuser）");
@@ -919,6 +948,11 @@ class AuditIntegrationTest {
     }
 
     // ==================== 辅助方法 ====================
+
+    private java.sql.Connection applicationRoleConnection() throws java.sql.SQLException {
+        return DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), "application_role", "app_placeholder_2026");
+    }
 
     private UUID createTestEvent() {
         UUID eventId = UUID.randomUUID();

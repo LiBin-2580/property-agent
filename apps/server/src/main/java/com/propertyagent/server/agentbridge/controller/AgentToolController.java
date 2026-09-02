@@ -13,6 +13,7 @@ import com.propertyagent.server.customerservice.api.AgentMessageService;
 import com.propertyagent.server.customerservice.api.ConversationContextQueryService;
 import com.propertyagent.server.identity.api.RepairerQueryService;
 import com.propertyagent.server.knowledge.api.KnowledgeSearchService;
+import com.propertyagent.server.operations.api.AuditEventService;
 import com.propertyagent.server.operations.api.WorkItemService;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.workorder.api.AgentWorkOrderService;
@@ -243,7 +244,8 @@ public class AgentToolController {
                 auditTargetForWorkItem(ctx, request), () -> {
             UUID workItemId = workItemService.createWorkItem(
                     ctx.tenantId(), ctx.communityId(), request.type(),
-                    request.objectId(), request.summary(), null);
+                    request.objectId(), request.summary(), null, null,
+                    trustedBusinessDomain(ctx));
 
             Map<String, Object> result = new HashMap<>();
             result.put("outcome", "WORK_ITEM_CREATED");
@@ -605,6 +607,20 @@ public class AgentToolController {
         return objectId == null
                 ? AuditTarget.agentRun(ctx.agentRunId())
                 : new AuditTarget(objectType, objectId);
+    }
+
+    /**
+     * 从可信 ToolContext.agentType 映射 audit businessDomain。
+     * 客户端不得提供或覆盖此值。
+     */
+    private static String trustedBusinessDomain(ToolContext ctx) {
+        return switch (ctx.agentType()) {
+            case "CUSTOMER_SERVICE" -> AuditEventService.DOMAIN_CUSTOMER_SERVICE;
+            case "WORK_ORDER" -> AuditEventService.DOMAIN_WORK_ORDER;
+            case "COLLECTION" -> AuditEventService.DOMAIN_COLLECTION;
+            default -> throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
+                    "未知 Agent 类型，无法确定可信业务域: " + ctx.agentType());
+        };
     }
 
     private static AuditTarget auditTargetForWorkItem(
