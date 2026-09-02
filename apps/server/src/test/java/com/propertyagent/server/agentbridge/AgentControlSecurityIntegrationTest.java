@@ -234,6 +234,8 @@ class AgentControlSecurityIntegrationTest {
     @Test
     void crossTenant_ownerPause_matchesRandomUuidResponse() throws Exception {
         setTenantA("ROLE-001");
+        var mapper = new tools.jackson.databind.ObjectMapper();
+
         String crossTenantBody = mockMvc.perform(post("/api/v1/agent-controls/pause")
                         .with(authenticatedUser("ROLE-001")).with(csrf())
                         .header("Idempotency-Key", "xt-match1-" + UUID.randomUUID())
@@ -252,9 +254,25 @@ class AgentControlSecurityIntegrationTest {
                 .andExpect(status().isNotFound())
                 .andReturn().getResponse().getContentAsString();
 
-        // Both should have same title/code structure — no existence leak
-        assertTrue(crossTenantBody.contains("NOT_FOUND"));
-        assertTrue(randomBody.contains("NOT_FOUND"));
+        var crossJson = mapper.readTree(crossTenantBody);
+        var randomJson = mapper.readTree(randomBody);
+
+        // Compare stable ProblemDetails fields — must be identical (no existence leak)
+        assertEquals(crossJson.get("type").asText(), randomJson.get("type").asText(),
+                "type 必须一致");
+        assertEquals(crossJson.get("title").asText(), randomJson.get("title").asText(),
+                "title 必须一致");
+        assertEquals(crossJson.get("status").asInt(), randomJson.get("status").asInt(),
+                "status 必须一致");
+        assertEquals(crossJson.get("code").asText(), randomJson.get("code").asText(),
+                "code 必须一致");
+        // detail contains scopeId-specific text but both must be NOT_FOUND related
+        assertTrue(crossJson.get("detail").asText().contains("NOT_FOUND")
+                        || crossJson.get("detail").asText().contains("不存在"),
+                "detail 必须包含 NOT_FOUND 相关文本");
+        assertTrue(randomJson.get("detail").asText().contains("NOT_FOUND")
+                        || randomJson.get("detail").asText().contains("不存在"),
+                "detail 必须包含 NOT_FOUND 相关文本");
     }
 
     // ==================== 4. list isolation ====================
@@ -417,8 +435,13 @@ class AgentControlSecurityIntegrationTest {
 
     @Test
     void consecutiveRequests_contextDoesNotLeak() throws Exception {
-        // 1. Tenant A ROLE-002: pause CONVERSATION
+        // Capture Tenant A operator identity before first request
         setTenantA("ROLE-002");
+        var authA1 = (com.propertyagent.server.identity.application.InternalAccountPrincipal)
+                currentAuth.getPrincipal();
+        UUID operatorA1 = authA1.accountId();
+
+        // 1. Tenant A ROLE-002: pause CONVERSATION
         UUID convA = seedConversation(TENANT_A, COMMUNITY_A);
         mockMvc.perform(post("/api/v1/agent-controls/pause")
                         .with(authenticatedUser("ROLE-002")).with(csrf())
@@ -428,14 +451,24 @@ class AgentControlSecurityIntegrationTest {
                                 + convA + "\",\"reason\":\"A暂停\"}"))
                 .andExpect(status().isOk());
 
-        // Verify Tenant A audit
-        Long aAudit = seed.queryForObject(
-                "SELECT count(*) FROM audit_event WHERE tenant_id=?::uuid AND business_domain='CUSTOMER_SERVICE'",
-                Long.class, TENANT_A.toString());
-        assertEquals(1L, aAudit, "Tenant A 应有1条审计");
+        // Verify Tenant A audit: tenantId, communityId, actorId, businessDomain
+        var auditA = seed.queryForMap(
+                "SELECT tenant_id, community_id, actor_id, business_domain FROM audit_event"
+                        + " WHERE tenant_id=?::uuid AND business_domain='CUSTOMER_SERVICE'",
+                TENANT_A.toString());
+        assertEquals(TENANT_A, auditA.get("tenant_id"));
+        assertEquals(COMMUNITY_A, auditA.get("community_id"));
+        assertEquals(operatorA1, auditA.get("actor_id"));
+        assertEquals("CUSTOMER_SERVICE", auditA.get("business_domain"));
+
+        // Capture Tenant B operator identity
+        setTenantB("ROLE-003");
+        var authB = (com.propertyagent.server.identity.application.InternalAccountPrincipal)
+                currentAuth.getPrincipal();
+        UUID operatorB = authB.accountId();
+        assertNotEquals(operatorA1, operatorB, "不同 Tenant 的 operatorId 应不同");
 
         // 2. Tenant B ROLE-003: pause COLLECTION
-        setTenantB("ROLE-003");
         mockMvc.perform(post("/api/v1/agent-controls/pause")
                         .with(authenticatedUser("ROLE-003")).with(csrf())
                         .header("Idempotency-Key", "iso-b-" + UUID.randomUUID())
@@ -444,34 +477,37 @@ class AgentControlSecurityIntegrationTest {
                                 + bColId + "\",\"reason\":\"B暂停\"}"))
                 .andExpect(status().isOk());
 
-        // Verify Tenant B audit — separate from A
-        Long bAudit = seed.queryForObject(
-                "SELECT count(*) FROM audit_event WHERE tenant_id=?::uuid",
-                Long.class, TENANT_B.toString());
-        assertEquals(1L, bAudit, "Tenant B 应有1条审计");
+        // Verify Tenant B audit: separate tenantId, different actorId
+        var auditB = seed.queryForMap(
+                "SELECT tenant_id, community_id, actor_id, business_domain FROM audit_event"
+                        + " WHERE tenant_id=?::uuid",
+                TENANT_B.toString());
+        assertEquals(TENANT_B, auditB.get("tenant_id"));
+        assertEquals(COMMUNITY_B, auditB.get("community_id"));
+        assertEquals(operatorB, auditB.get("actor_id"));
+        assertEquals("COLLECTION", auditB.get("business_domain"));
 
-        // Verify Tenant A unchanged
-        Long aAuditAfter = seed.queryForObject(
+        // Verify Tenant A audit unchanged (still exactly 1)
+        Long aAuditCount = seed.queryForObject(
                 "SELECT count(*) FROM audit_event WHERE tenant_id=?::uuid",
                 Long.class, TENANT_A.toString());
-        assertEquals(1L, aAuditAfter, "Tenant A 审计不应增加");
+        assertEquals(1L, aAuditCount, "Tenant A 审计不应增加");
 
         // 3. Tenant A ROLE-001: list — should see only Tenant A data
         setTenantA("ROLE-001");
+        var authA2 = (com.propertyagent.server.identity.application.InternalAccountPrincipal)
+                currentAuth.getPrincipal();
+        assertEquals(TENANT_A, authA2.tenantId(), "第三段 TenantContext 不得串线");
+        assertTrue(authA2.roles().contains("ROLE-001"), "第三段角色应为 ROLE-001");
+
         mockMvc.perform(get("/api/v1/agent-controls")
                         .with(authenticatedUser("ROLE-001")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.total").value(1));
 
-        // Verify operatorId is from Tenant A context (currentAuth set by setTenantA)
-        var auth = (com.propertyagent.server.identity.application.InternalAccountPrincipal)
-                currentAuth.getPrincipal();
-        assertEquals(TENANT_A, auth.tenantId(), "TenantContext 不得串线");
-        assertEquals(COMMUNITY_A, auth.communityId());
-
-        // Cleanup
+        // Cleanup and verify no leak
         SecurityContextHolder.clearContext();
-        assertNull(TenantContext.current(), "清理后不得残留");
+        assertNull(TenantContext.current(), "清理后 TenantContext 不得残留");
     }
 
     // ==================== Helpers ====================

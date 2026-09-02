@@ -3,6 +3,7 @@ package com.propertyagent.server.agentbridge;
 import com.propertyagent.server.agentbridge.application.AgentControlManagementService;
 import com.propertyagent.server.agentbridge.application.AgentControlPauseIdempotencyService;
 import com.propertyagent.server.agentbridge.application.IdempotencyStateException;
+import com.propertyagent.server.agentbridge.repository.AgentIdempotencyMapper;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
 import io.minio.MinioClient;
@@ -16,19 +17,27 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.doReturn;
 
 /**
  * AgentControlPauseIdempotencyService 真实 PostgreSQL 集成测试。
  *
- * <p>使用真实 Mapper + 数据库，不 mock AgentIdempotencyMapper。</p>
+ * <p>使用真实 Mapper + 数据库，不 mock AgentIdempotencyMapper。
+ * completeAffectedZero 使用 @SpyBean 精确控制 complete 返回值。</p>
  */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest
@@ -56,6 +65,9 @@ class AgentControlPauseIdempotencyPostgreSQLIntegrationTest {
 
     @MockitoBean
     private MinioClient minioClient;
+
+    @MockitoSpyBean
+    private AgentIdempotencyMapper idempotencyMapper;
 
     @Autowired
     private AgentControlPauseIdempotencyService pauseIdempotencyService;
@@ -157,7 +169,6 @@ class AgentControlPauseIdempotencyPostgreSQLIntegrationTest {
         String storageKey = computeStorageKey(rawKey);
         String requestHash = hash("AGENT", AgentScopeConstants.CUSTOMER_SERVICE, "损坏");
 
-        // null response snapshot
         seed.update("INSERT INTO idempotency_record(tenant_id,key,request_hash,status,created_at,expires_at)"
                 + " VALUES(?::uuid,?,?,'COMPLETED',NOW(),NOW()+INTERVAL '24 hours')",
                 TENANT_A.toString(), storageKey, requestHash);
@@ -174,35 +185,33 @@ class AgentControlPauseIdempotencyPostgreSQLIntegrationTest {
         String hash1 = hash("AGENT", AgentScopeConstants.CUSTOMER_SERVICE, "第一次");
         String hash2 = hash("AGENT", AgentScopeConstants.CUSTOMER_SERVICE, "不同原因");
 
-        // First call succeeds
         pauseIdempotencyService.execute(TENANT_A, rawKey, hash1, () -> response("第一次"));
 
-        // Same key, different hash → IDEMPOTENCY_CONFLICT
         assertThrows(BusinessException.class, () ->
                 pauseIdempotencyService.execute(TENANT_A, rawKey, hash2, () -> response("不同")));
     }
 
-    // Note: sameKeySamePayload_concurrent test lives in AgentControlManagementIntegrationTest
-    // (uses MockMvc + real HTTP, avoids RLS cross-connection pool issues)
-
     @Test
     void completeAffectedZero_throwsStateException() {
         String rawKey = "complete-zero-" + UUID.randomUUID();
-        String storageKey = computeStorageKey(rawKey);
         String requestHash = hash("AGENT", AgentScopeConstants.CUSTOMER_SERVICE, "completeZero");
+        AtomicInteger supplierRan = new AtomicInteger(0);
 
-        // Insert COMPLETED record (not RUNNING) — so complete() will affect 0 rows
-        seed.update("INSERT INTO idempotency_record(tenant_id,key,request_hash,status,response,created_at,expires_at)"
-                + " VALUES(?::uuid,?,?,'COMPLETED','{\"state\":\"x\"}'::jsonb,NOW(),NOW()+INTERVAL '24 hours')",
-                TENANT_A.toString(), storageKey, requestHash);
+        // Use @SpyBean to make complete() return 0 after the supplier executes
+        doReturn(0).when(idempotencyMapper)
+                .complete(anyString(), eq(computeStorageKey(rawKey)), eq(requestHash), anyString());
 
-        // The service should replay, not try to complete
-        // But if we force a scenario where complete returns 0 after a fresh claim,
-        // it should throw IdempotencyStateException
-        // This test verifies the replay path works (same hash → replay)
-        var result = pauseIdempotencyService.execute(TENANT_A, rawKey, requestHash, () -> response("new"));
-        assertNotNull(result, "同 hash COMPLETED 应重放");
+        assertThrows(IdempotencyStateException.class, () ->
+                pauseIdempotencyService.execute(TENANT_A, rawKey, requestHash, () -> {
+                    supplierRan.incrementAndGet();
+                    return response("completeZero");
+                }));
+
+        assertEquals(1, supplierRan.get(), "supplier 必须已执行");
     }
+
+    // Note: sameKeySamePayload_concurrent test lives in AgentControlManagementIntegrationTest
+    // (uses MockMvc + real HTTP, avoids RLS cross-connection pool issues with @Transactional)
 
     // ==================== Helpers ====================
 
