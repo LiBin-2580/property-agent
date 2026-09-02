@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 main；M5 create-work-order 工具已接线。M8 Agent 治理、审计与运营看板（P009）已 Active；M8-1 Review follow-up round 3 进行中（M8-1a 原子插入与规范化哈希已完成，commit a434cce）。M8 分支已同步最新 main（6fb527f，PR #34）。
+M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 main；M5 create-work-order 工具已接线。M8 Agent 治理、审计与运营看板（P009）已 Active；M8-1 AuditEvent/Operations 审计基础、ToolPipeline 审计闭环、可信业务域和数据库权限验证已完成（2026-09-02 全量验证 401/401），等待项目负责人 Review。M8-2 未开始。M8 分支已同步最新 main（PR #34）。
 
 ## 当前负责人
 
@@ -106,11 +106,11 @@ M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 
 
 ## 进行中
 
-- P009-M8（Agent 治理、审计与运营看板）：**M8-1 Review follow-up round 3 进行中**。M8-1a 原子插入与规范化哈希已完成（commit a434cce）。Java 365/365 全绿。待 Reviewer 确认标完成。
+- P009-M8（Agent 治理、审计与运营看板）：**M8-1 全量验证已完成**（2026-09-02，HEAD 4886f5f）。Java 401/401、Python 89/89、前端 73/73 全绿。证据见 `evidence/P009-M8-1-evidence.md`。等待项目负责人 Review。M8-2 未开始。
 
 ## 下一步
 
-1. **M8-1 Review follow-up**：M8-1a 已完成，M8-1b 待启动。
+1. **M8-1 Review**：M8-1 全量验证已完成（401/401），等待项目负责人 Review。
 2. **M8-2 AgentControl 全范围管理**：实现列表、暂停、恢复；按 scopeType 校校验目标存在性。
 3. **M8 合并门禁**：已执行 `git merge origin/main`，冲突已解决；最终 PR 前仍需全量验证。
 
@@ -130,18 +130,18 @@ M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 
 - `docs/plans/completed/P006-m4-agent-runtime-and-customer-service-agent.md`（已完成并归档，2026-08-31；M4 Agent 运行时底座与客服 Agent 交付，M4 里程碑完成）
 - `docs/plans/completed/P007-m5-workorder-and-approval.md`（已完成并归档，2026-08-31；M5 报修工单闭环与 L2 审批交付，PR #32 合入 main）
 - `docs/plans/completed/P008-m7-collection-and-disputes.md`（已完成并归档，2026-09-01；M7 智能追缴交付，含 create-work-order 接线，PR #33 合入 main）
-- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.0.0；M8-0 已确认，M8-1 Review follow-up round 3 进行中（M8-1a 已完成），负责人曾旭辉）
+- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.0.0；M8-1 全量验证已完成（401/401），等待 Review；M8-2 未开始，负责人曾旭辉）
 
 ## 当前验证状态
 
-- Git：当前 M8 分支已合入最新 `origin/main`（含 PR #33 M7 完成），冲突已解决，待全量验证。
+- Git：当前 M8 分支已合入最新 `origin/main`（含 PR #33 M7 完成），冲突已解决，全量验证通过（2026-09-02，HEAD 4886f5f）。
 - 文档体系：全部稳定文档 Active，追踪矩阵 87 行 `Ready`，无未关闭阻塞级问题。
 - 产品代码基线：
   - Java：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9，Modulith 模块结构验证通过；Flyway V1~V23 已落地（V23 AuditEvent），`application_role` 无 BYPASSRLS 受 RLS 约束。
   - 前端：Vue 3.5.41 + Vite 7.3.6 + Element Plus 2.14.4，`vue-tsc`/ESLint/build 全绿；`packages/api-client` 生成 Client 入 Git，`check:client` 通过。
   - Agent Runtime：Python 3.13.12 + FastAPI + LangGraph 1.2.10，`ruff`/`mypy`/`pytest`（88 个）全绿；`serviceAuth` 契约两端落地；Model Gateway 完成真实 HTTP mock 网关连通验证。
 - 测试基线：
-  - Java：365/365 全绿（含 M7 collection、M8-1 AuditIntegrationTest 25 项、M8-1a ConcurrencyTest 2 项）。
+  - Java：401/401 全绿（含 M8-1a ConcurrencyTest 2 项、M8-1b ToolPipeline 审计闭环 5 项、M8-1c 可信业务域与权限 5 项、M8-1d 全量验证确认）。
   - 前端：73/73 全绿。
   - Python：89/89 全绿（含 13 个 collection eval + 1 个路由测试）。
   - Migration：V1~V23 全部通过。
