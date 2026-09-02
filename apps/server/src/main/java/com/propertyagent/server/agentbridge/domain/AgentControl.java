@@ -41,6 +41,7 @@ public class AgentControl {
     @Version
     private Long version;
 
+    private String businessKey;
     private Instant createdAt;
     private Instant updatedAt;
 
@@ -64,6 +65,8 @@ public class AgentControl {
     public void setOperatedAt(Instant operatedAt) { this.operatedAt = operatedAt; }
     public Long getVersion() { return version; }
     public void setVersion(Long version) { this.version = version; }
+    public String getBusinessKey() { return businessKey; }
+    public void setBusinessKey(String businessKey) { this.businessKey = businessKey; }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }

@@ -78,7 +78,7 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(23, result.migrationsExecuted, "V1~V23 全部执行（含 V12_1、V13、V13_1、V16、V17、V18、V19、V20、V21、V22、V23）");
+        assertEquals(24, result.migrationsExecuted, "V1~V24 全部执行（含 V12_1、V13、V13_1、V16、V17、V18、V19、V20、V21、V22、V23、V24）");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()
@@ -271,8 +271,8 @@ class MigrationTest {
                 assertTrue(rs.next(), "work_order_no_seq 序列必须存在");
             }
 
-            // V13：agent_control 部分唯一索引 uq_agent_control_paused
-            assertPartialUniqueIndex(st, "uq_agent_control_paused");
+            // V24：agent_control 全量唯一约束 uq_agent_control_scope（替换 V13 部分唯一索引）
+            assertUniqueConstraint(st, "uq_agent_control_scope");
 
             // V10：消息不可变触发器（FR-CS-009，System Design §8.3）
             try (ResultSet rs = st.executeQuery(
@@ -864,7 +864,7 @@ class MigrationTest {
             assertRlsForced(st, "failed_task");
 
             // V13：索引存在
-            assertIndexExists(st, "idx_agent_control_scope");
+            assertIndexExists(st, "idx_agent_control_list");
             assertIndexExists(st, "idx_work_item_tenant_status");
             assertIndexExists(st, "idx_failed_task_tenant_status");
 
@@ -955,6 +955,14 @@ class MigrationTest {
                 "SELECT to_regclass('public." + index + "')")) {
             assertTrue(rs.next());
             assertNotNull(rs.getObject(1), "索引 " + index + " 必须存在");
+        }
+    }
+
+    /** 全量唯一约束：conname 存在且 contype='u'。 */
+    private static void assertUniqueConstraint(Statement st, String constraint) throws SQLException {
+        try (ResultSet rs = st.executeQuery(
+                "SELECT 1 FROM pg_constraint WHERE conname = '" + constraint + "' AND contype = 'u'")) {
+            assertTrue(rs.next(), "唯一约束 " + constraint + " 必须存在");
         }
     }
 

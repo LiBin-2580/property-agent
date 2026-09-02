@@ -156,6 +156,9 @@ public class SecurityConfig {
                         .hasAnyAuthority("ROLE-001", "ROLE-003")
                         .requestMatchers("/api/v1/owner/bills", "/api/v1/owner/bills/**")
                         .hasAuthority("ROLE-005")
+                        // M8 Agent 控制管理（契约 agent-controls tag x-roles）
+                        .requestMatchers("/api/v1/agent-controls", "/api/v1/agent-controls/**")
+                        .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003")
                         // M5 工单：管理端 ROLE-001/002，业主端 ROLE-005（契约 work-orders tag x-roles）
                         .requestMatchers("/api/v1/work-orders", "/api/v1/work-orders/**")
                         .hasAnyAuthority("ROLE-001", "ROLE-002")

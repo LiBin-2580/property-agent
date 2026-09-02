@@ -1,5 +1,7 @@
 package com.propertyagent.server.customerservice.api;
 
+import java.util.Collection;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -27,6 +29,12 @@ public interface ConversationContextQueryService {
      * @return 最近对话 ID（不存在时为空）
      */
     Optional<UUID> findLatestConversationIdByOwner(UUID tenantId, UUID ownerAccountId);
+
+    /**
+     * 批量查询对话摘要（供 AgentControl 列表组装 scopeName），返回 key=conversationId 的映射。
+     * 摘要只包含 displayName（如 ownerName + "的对话"）。
+     */
+    Map<UUID, String> findControlTargetNames(UUID tenantId, Collection<UUID> conversationIds);
 
     /**
      * 对话上下文。
