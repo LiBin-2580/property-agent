@@ -110,6 +110,14 @@ class ToolPipelineTest {
         when(jdbcTemplate.queryForObject(matches("SELECT set_config\\('app\\.tenant_id'.*"),
                 eq(String.class), any())).thenThrow(rlsFailure);
 
+        // 设置非空原 Authentication + 非空 TenantContext
+        TenantContext explicitTenant = new TenantContext(
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+        var explicitAuth = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                "rls-test-user", null, java.util.List.of());
+        explicitAuth.setDetails(explicitTenant);
+        SecurityContextHolder.getContext().setAuthentication(explicitAuth);
+
         // Capture original contexts
         var originalAuth = SecurityContextHolder.getContext().getAuthentication();
         TenantContext originalTenant = TenantContext.current();

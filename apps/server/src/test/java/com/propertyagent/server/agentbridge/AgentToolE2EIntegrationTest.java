@@ -6,9 +6,6 @@ import com.propertyagent.server.agentbridge.application.ToolContext;
 import com.propertyagent.server.agentbridge.domain.AgentRun;
 import com.propertyagent.server.agentbridge.repository.AgentRunMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.propertyagent.server.operations.api.AuditEventService;
-import com.propertyagent.server.operations.domain.AuditEvent;
-import com.propertyagent.server.operations.repository.AuditEventRepository;
 import com.propertyagent.server.shared.ServiceAuthSigner;
 import com.propertyagent.server.shared.TenantContext;
 import com.propertyagent.server.workorder.api.WorkOrderCreatedEvent;
@@ -91,9 +88,6 @@ class AgentToolE2EIntegrationTest {
 
     @Autowired
     private ServiceAuthSigner serviceAuthSigner;
-
-    @Autowired
-    private AuditEventRepository auditEventRepository;
 
     @Autowired
     private ApplicationEventPublisher eventPublisher;
@@ -719,10 +713,14 @@ class AgentToolE2EIntegrationTest {
     void invalidApprovalCombination_writesExactlyOneRejectedAudit() throws Exception {
         UUID workOrderId = seedWorkOrder("PENDING_ASSIGNMENT", "NORMAL");
         UUID runId = registerWorkOrderAgentRun("invalid-approval");
+        String idemKey = "idem-invalid-approval-" + runId;
 
-        // 记录请求前审批记录数
+        // 记录请求前状态
         Long beforeApprovalCount = seed().queryForObject(
                 "SELECT count(*) FROM approval_request WHERE tenant_id=?", Long.class, TENANT_ID);
+        Long beforeIdemCount = seed().queryForObject(
+                "SELECT count(*) FROM idempotency_record WHERE tenant_id=? AND key=?",
+                Long.class, TENANT_ID, idemKey);
 
         // Valid fields but unsupported actionType/targetType combination
         String body = String.format(
@@ -731,21 +729,34 @@ class AgentToolE2EIntegrationTest {
                         + "\"targetVersion\":\"0\"}",
                 workOrderId);
 
-        MvcResult result = signedPost("/internal/agent-tools/request-approval", body, runId,
-                "idem-invalid-approval-" + runId);
+        // 第一次调用
+        MvcResult result = signedPost("/internal/agent-tools/request-approval", body, runId, idemKey);
 
         assertEquals(400, result.getResponse().getStatus(),
                 "不支持的 actionType/targetType 组合应返回 400");
-
         String content = result.getResponse().getContentAsString();
         assertTrue(content.contains("VALIDATION_FAILED"),
                 "ProblemDetails 应包含 VALIDATION_FAILED: " + content);
 
+        // 第二次调用（同一 key）：仍应返回 VALIDATION_FAILED，不返回 TASK_IN_PROGRESS
+        MvcResult retry = signedPost("/internal/agent-tools/request-approval", body, runId, idemKey);
+        assertEquals(400, retry.getResponse().getStatus(),
+                "重试同一 key 仍应返回 400");
+        assertTrue(retry.getResponse().getContentAsString().contains("VALIDATION_FAILED"),
+                "重试不得返回 TASK_IN_PROGRESS: " + retry.getResponse().getContentAsString());
+
+        // 幂等键：precondition 失败在 IdempotentCommand 之前，不产生 idempotency_record
+        Long afterIdemCount = seed().queryForObject(
+                "SELECT count(*) FROM idempotency_record WHERE tenant_id=? AND key=?",
+                Long.class, TENANT_ID, idemKey);
+        assertEquals(beforeIdemCount, afterIdemCount,
+                "precondition 失败不应产生 idempotency_record");
+
+        // 稳定 callId：两次调用只产生一条审计（幂等写入）
         List<Map<String, Object>> events = queryAuditEventsByActor(runId, "TOOL_CALL");
-        assertEquals(1, events.size(), "应恰好产生一条 REJECTED 审计");
+        assertEquals(1, events.size(), "同一 key 的两次调用因稳定 callId 只产生一条审计");
         Map<String, Object> event = events.get(0);
         assertEquals("REJECTED", event.get("result"));
-        // 审计目标回退到 agent_run
         assertEquals("agent_run", event.get("object_type"),
                 "不支持的组合应回退审计目标到 agent_run");
         assertEquals(runId, event.get("object_id"));
@@ -768,24 +779,21 @@ class AgentToolE2EIntegrationTest {
         MvcResult result = signedPost("/internal/agent-tools/record-payment-promise", body, runId,
                 "idem-no-target-" + runId);
 
-        // Must not be 500/NPE — request must reach Pipeline
-        assertTrue(result.getResponse().getStatus() < 500,
-                "不得因 AuditTarget 提前抛 IllegalArgumentException 导致 500: "
-                        + result.getResponse().getStatus() + " " + result.getResponse().getContentAsString());
+        // 请求进入 Pipeline，M7 服务因 billId 为空返回 NOT_FOUND
+        assertEquals(404, result.getResponse().getStatus(),
+                "billId 为空时 M7 服务应返回 404");
+
+        String content = result.getResponse().getContentAsString();
+        assertTrue(content.contains("NOT_FOUND"),
+                "ProblemDetails 应包含 code=NOT_FOUND: " + content);
 
         List<Map<String, Object>> events = queryAuditEventsByActor(runId, "TOOL_CALL");
-        assertTrue(events.size() >= 1,
-                "请求必须进入 Pipeline 并产生至少一条审计: count=" + events.size());
-
-        // Audit target should be agent_run (both IDs null)
+        assertEquals(1, events.size(), "应恰好产生一条审计");
         Map<String, Object> event = events.get(0);
+        assertEquals("REJECTED", event.get("result"));
+        assertEquals("NOT_FOUND", event.get("reason"));
         assertEquals("agent_run", event.get("object_type"),
                 "collectionTaskId/billId 都为空时应回退到 agent_run");
         assertEquals(runId, event.get("object_id"));
-
-        // If M7 service rejects with NOT_FOUND, that's acceptable 4xx
-        // If it succeeds (unlikely without a real task), also acceptable
-        assertTrue(result.getResponse().getStatus() >= 200 && result.getResponse().getStatus() < 500,
-                "HTTP 状态应为 2xx 或 4xx（不允许 500）: " + result.getResponse().getStatus());
     }
 }

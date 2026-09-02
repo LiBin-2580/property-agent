@@ -71,7 +71,7 @@ public class ToolPipeline {
     @Transactional
     public Object run(ToolContext ctx, String toolName, Object request,
                       java.util.function.Supplier<Object> executor) {
-        return doRun(ctx, toolName, request, null, null, null, null, executor);
+        return doRun(ctx, toolName, request, null, null, null, null, null, executor);
     }
 
     /** 只读工具入口（带审计目标）。 */
@@ -79,7 +79,7 @@ public class ToolPipeline {
     public Object run(ToolContext ctx, String toolName, Object request,
                       AuditTarget auditTarget,
                       java.util.function.Supplier<Object> executor) {
-        return doRun(ctx, toolName, request, null, null, auditTarget, null, executor);
+        return doRun(ctx, toolName, request, null, null, auditTarget, null, null, executor);
     }
 
     /** 写工具入口（带幂等键、对话 ID 和审计目标）。 */
@@ -89,7 +89,7 @@ public class ToolPipeline {
                       AuditTarget auditTarget,
                       java.util.function.Supplier<Object> executor) {
         return doRun(ctx, toolName, request, idempotencyKey, conversationId,
-                auditTarget, null, executor);
+                auditTarget, null, null, executor);
     }
 
     /**
@@ -103,7 +103,24 @@ public class ToolPipeline {
             java.util.function.Supplier<Object> pausedFallback,
             java.util.function.Supplier<Object> executor) {
         return doRun(ctx, toolName, request, idempotencyKey, null,
-                auditTarget, pausedFallback, executor);
+                auditTarget, pausedFallback, null, executor);
+    }
+
+    /**
+     * 带前置条件的写工具入口（ControlGate 之后、IdempotentCommand 之前执行）。
+     *
+     * <p>precondition 抛出 BusinessException 时进入统一 REJECTED 审计出口，
+     * 不产生 idempotency_record。</p>
+     */
+    @Transactional
+    public Object runWithAgentPauseFallback(
+            ToolContext ctx, String toolName, Object request,
+            String idempotencyKey, AuditTarget auditTarget,
+            java.util.function.Supplier<Object> pausedFallback,
+            Runnable precondition,
+            java.util.function.Supplier<Object> executor) {
+        return doRun(ctx, toolName, request, idempotencyKey, null,
+                auditTarget, pausedFallback, precondition, executor);
     }
 
     /** 向后兼容：无 AuditTarget 的写工具入口。 */
@@ -112,13 +129,14 @@ public class ToolPipeline {
                       String idempotencyKey, UUID conversationId,
                       java.util.function.Supplier<Object> executor) {
         return doRun(ctx, toolName, request, idempotencyKey, conversationId,
-                null, null, executor);
+                null, null, null, executor);
     }
 
     private Object doRun(ToolContext ctx, String toolName, Object request,
                          String idempotencyKey, UUID conversationId,
                          AuditTarget auditTarget,
                          java.util.function.Supplier<Object> agentPausedFallback,
+                         Runnable precondition,
                          java.util.function.Supplier<Object> executor) {
 
         // 1. 白名单校验（BusinessException → 无审计，白名单失败不算工具调用）
@@ -180,6 +198,11 @@ public class ToolPipeline {
                 // 7. 所有写工具先执行门禁；无 conversationId 时仍检查 AGENT scope。
                 if (spec.writable()) {
                     controlGate.assertWritable(ctx, conversationId);
+                }
+
+                // 7b. 前置条件（BusinessException → REJECTED，不进入 IdempotentCommand）。
+                if (precondition != null) {
+                    precondition.run();
                 }
 
                 // 8. 执行。

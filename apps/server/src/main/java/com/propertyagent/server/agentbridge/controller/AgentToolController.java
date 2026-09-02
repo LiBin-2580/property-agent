@@ -411,12 +411,15 @@ public class AgentToolController {
                     : AuditTarget.agentRun(ctx.agentRunId());
         return (Map<String, Object>) toolPipeline.runWithAgentPauseFallback(
                 ctx, "request-approval", request, idempotencyKey, approvalTarget,
-                () -> needsHuman("审批请求被拒绝"), () -> {
-            if (!isWorkOrderApproval && !isCollectionApproval) {
-                throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
-                        "request-approval 支持 WORK_ORDER_ASSIGNMENT(workOrder)"
-                                + " 或 COLLECTION_LETTER_SEND(collectionTask)");
-            }
+                () -> needsHuman("审批请求被拒绝"),
+                () -> {
+                    if (!isWorkOrderApproval && !isCollectionApproval) {
+                        throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
+                                "request-approval 支持 WORK_ORDER_ASSIGNMENT(workOrder)"
+                                        + " 或 COLLECTION_LETTER_SEND(collectionTask)");
+                    }
+                },
+                () -> {
             if (isWorkOrderApproval) {
                 // 走 workorder 公共命令端口，内部验证工单存在性、Tenant、状态、版本
                 UUID approvalRequestId = agentWorkOrderService.requestApprovalForWorkOrder(
