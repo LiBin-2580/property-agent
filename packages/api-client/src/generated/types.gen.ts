@@ -1265,16 +1265,26 @@ export type AgentControlResponse = {
     id: string;
     scopeType: AgentControlScope;
     scopeId: string;
-    scopeName?: string;
+    scopeName: string;
     state: AgentControlState;
-    reason?: string;
+    reason: string;
     operatedBy: string;
     operatedAt: string;
-    version?: string;
+    version: string;
 };
 
-export type AgentControlPage = PageInfo & {
+export type AgentControlPage = {
+    offset: number;
+    limit: number;
+    total: number;
     items: Array<AgentControlResponse>;
+};
+
+/**
+ * VERSION_CONFLICT 时返回当前状态快照
+ */
+export type AgentControlConflictProblem = ProblemDetails & {
+    current: AgentControlResponse;
 };
 
 /**
@@ -4935,9 +4945,9 @@ export type ResumeAgentControlErrors = {
      */
     404: ProblemDetails;
     /**
-     * 版本冲突（返回最新状态）
+     * 版本冲突（返回最新状态快照）
      */
-    409: ProblemDetails;
+    409: AgentControlConflictProblem;
 };
 
 export type ResumeAgentControlError = ResumeAgentControlErrors[keyof ResumeAgentControlErrors];

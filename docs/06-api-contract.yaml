@@ -1,7 +1,7 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.0
+  version: 1.1.1
   owner: 李彬
   reviewers:
     - 曾旭辉
@@ -22,7 +22,7 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.0
+  version: 1.1.1
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -2737,11 +2737,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '409':
-          description: 版本冲突（返回最新状态）
+          description: 版本冲突（返回最新状态快照）
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProblemDetails'
+                $ref: '#/components/schemas/AgentControlConflictProblem'
   /failed-tasks:
     get:
       operationId: listFailedTasks
@@ -5085,7 +5085,7 @@ components:
       enum: [ACTIVE, PAUSED]
     AgentControlResponse:
       type: object
-      required: [id, scopeType, scopeId, state, operatedBy, operatedAt]
+      required: [id, scopeType, scopeId, scopeName, state, reason, operatedBy, operatedAt, version]
       properties:
         id: { type: string, format: uuid }
         scopeType: { $ref: '#/components/schemas/AgentControlScope' }
@@ -5097,14 +5097,24 @@ components:
         operatedAt: { type: string, format: date-time }
         version: { type: string }
     AgentControlPage:
+      type: object
+      required: [offset, limit, total, items]
+      properties:
+        offset: { type: integer, minimum: 0 }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        total: { type: integer, minimum: 0 }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AgentControlResponse' }
+    AgentControlConflictProblem:
+      description: VERSION_CONFLICT 时返回当前状态快照
       allOf:
-        - $ref: '#/components/schemas/PageInfo'
+        - $ref: '#/components/schemas/ProblemDetails'
         - type: object
-          required: [items]
+          required: [current]
           properties:
-            items:
-              type: array
-              items: { $ref: '#/components/schemas/AgentControlResponse' }
+            current:
+              $ref: '#/components/schemas/AgentControlResponse'
     AgentControlPauseRequest:
       type: object
       required: [scopeType, scopeId, reason]
@@ -5668,3 +5678,13 @@ x-revisions:
       takeover 补 Idempotency-Key + If-Match + 400/403/404，retry 补 If-Match + 400/403/404，
       409 明确 VERSION_CONFLICT/STATE_CONFLICT/IDEMPOTENCY_CONFLICT；
       failed-tasks 三端点补 x-role-domains。
+  - 版本: 1.1.0
+    日期: 2026-09-02
+    内容: M8-2 AgentControl 全范围管理：pause/resume/list 端点，scopeType+scopeId 幂等 upsert，
+      Idempotency-Key/If-Match，400/403/404/409，AgentControlResponse/Page/PauseRequest/ResumeRequest。
+  - 版本: 1.1.1
+    日期: 2026-09-02
+    内容: >-
+      AgentControlResponse.required 增加 scopeName/reason/version；AgentControlPage 改为
+      offset/limit/total/items 独立 Schema；新增 AgentControlConflictProblem（含 current 字段引用
+      AgentControlResponse）；resume 409 使用 AgentControlConflictProblem。

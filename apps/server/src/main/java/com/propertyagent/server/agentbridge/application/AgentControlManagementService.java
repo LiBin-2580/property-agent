@@ -431,7 +431,7 @@ public class AgentControlManagementService {
         return new AgentControlResponse(
                 c.getId(), c.getScopeType(), c.getScopeId(),
                 scopeName != null ? scopeName : "",
-                c.getState(), c.getReason(),
+                c.getState(), c.getReason() != null ? c.getReason() : "",
                 operatorName != null ? operatorName : "",
                 c.getOperatedAt(),
                 String.valueOf(c.getVersion()));
