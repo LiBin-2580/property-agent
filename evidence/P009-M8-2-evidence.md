@@ -4,8 +4,9 @@ plan_id: P009
 phase: M8-2
 verified_at: 2026-09-02
 branch: feat/m8-agent-governance-operations
-head: 70555be
+head: 7b42c0d
 verifier: Claude Opus 5
+review_fix: true
 ---
 
 # M8-2 AgentControl 全范围管理验证证据
@@ -91,11 +92,11 @@ SecurityConfig: `/api/v1/agent-controls/**` restricted to ROLE-001/002/003.
 
 | 测试类 | 数量 |
 |--------|------|
-| AgentControlManagementIntegrationTest | 21 |
+| AgentControlManagementIntegrationTest | 26 |
 | AgentControlIntegrationTest | 10 |
 | MigrationTest | 10 |
 | ModulithStructureTest | 1 |
-| clean verify 总数 | 422 |
+| clean verify 总数 | 427 |
 
 ## 10. OpenAPI / Client / Frontend
 
@@ -110,6 +111,19 @@ SecurityConfig: `/api/v1/agent-controls/**` restricted to ROLE-001/002/003.
 
 PAGE-AGT-002, PAGE-AUDIT-001, PAGE-HOME-001, PAGE-OWN-001, TEST-E2E-001, TEST-UAT-001 均未开始。
 
-## 12. M8-3 未开始确认
+## 12. Review Blocking 修复
+
+| 问题 | 修复 |
+|------|------|
+| 客户端提供 Tenant/Community | 删除 Header，使用 TenantContext.current() |
+| 权限在 Controller | 移入 Service 层 |
+| 目标未校验 | OwnerAccountQueryService/ConversationContextQueryService/CollectionControlQueryService |
+| DTO 用 String | ScopeType 枚举 + @Valid |
+| business_key 幂等 | 改用 idempotency_record + AgentControlPauseIdempotencyService |
+| 裸 INSERT | INSERT ON CONFLICT DO NOTHING |
+| MockMvc 无认证 | SecurityMockMvcRequestPostProcessors.securityContext |
+| 21 tests | 26 tests（+角色矩阵、目标校验、DTO 校验、伪造 Header） |
+
+## 13. M8-3 未开始确认
 
 M8-3 未开始。
