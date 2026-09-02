@@ -7,6 +7,8 @@ import com.propertyagent.server.agentbridge.domain.AgentControl;
 import com.propertyagent.server.agentbridge.repository.AgentControlMapper;
 import org.springframework.stereotype.Service;
 
+import org.springframework.transaction.annotation.Transactional;
+
 import java.util.UUID;
 
 /**
@@ -15,6 +17,7 @@ import java.util.UUID;
  * <p>查询指定范围是否存在 PAUSED 记录，RLS 自动注入租户过滤。</p>
  */
 @Service
+@Transactional(readOnly = true)
 public class AgentControlQueryServiceImpl implements AgentControlQueryService {
 
     private final AgentControlMapper agentControlMapper;
