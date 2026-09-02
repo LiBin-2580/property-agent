@@ -78,21 +78,28 @@ public class AgentControlManagementService {
 
     @Transactional(readOnly = true)
     public AgentControlPage list(TenantContext ctx, String scopeTypeFilter, long offset, int limit) {
-        LambdaQueryWrapper<AgentControl> wrapper = new LambdaQueryWrapper<AgentControl>()
+        // Count query (no ORDER BY to avoid PostgreSQL GROUP BY error)
+        LambdaQueryWrapper<AgentControl> countWrapper = new LambdaQueryWrapper<AgentControl>()
                 .eq(AgentControl::getTenantId, ctx.tenantId());
         if (scopeTypeFilter != null && !scopeTypeFilter.isBlank()) {
-            wrapper.eq(AgentControl::getScopeType, scopeTypeFilter);
+            countWrapper.eq(AgentControl::getScopeType, scopeTypeFilter);
         }
-        wrapper.orderByDesc(AgentControl::getUpdatedAt)
-                .orderByDesc(AgentControl::getId);
-
-        long total = agentControlMapper.selectCount(wrapper);
+        long total = agentControlMapper.selectCount(countWrapper);
         if (total == 0) {
             return new AgentControlPage(0, List.of());
         }
 
+        // Data query with stable sorting
+        LambdaQueryWrapper<AgentControl> dataWrapper = new LambdaQueryWrapper<AgentControl>()
+                .eq(AgentControl::getTenantId, ctx.tenantId());
+        if (scopeTypeFilter != null && !scopeTypeFilter.isBlank()) {
+            dataWrapper.eq(AgentControl::getScopeType, scopeTypeFilter);
+        }
+        dataWrapper.orderByDesc(AgentControl::getUpdatedAt)
+                .orderByDesc(AgentControl::getId);
+
         List<AgentControl> rows = agentControlMapper.selectList(
-                wrapper.last("LIMIT " + limit + " OFFSET " + offset));
+                dataWrapper.last("LIMIT " + limit + " OFFSET " + offset));
 
         // 批量组装 scopeName 和 operatedBy display name
         Map<UUID, String> scopeNames = resolveScopeNames(ctx, rows);
