@@ -815,12 +815,23 @@ class AgentToolE2EIntegrationTest {
                 String.class, TENANT_ID, agentRunId.toString(), action);
     }
 
-    private String queryWorkItemAuditDomain(String workItemType) {
+    private String queryWorkItemAuditDomain(UUID workItemId) {
         return seed().queryForObject(
                 "SELECT business_domain FROM audit_event WHERE tenant_id=?"
                         + " AND action='WORK_ITEM_CREATED' AND object_type='work_item'"
-                        + " ORDER BY occurred_at DESC LIMIT 1",
-                String.class, TENANT_ID);
+                        + " AND object_id=?::uuid",
+                String.class, TENANT_ID, workItemId.toString());
+    }
+
+    /** 从 create-work-item 响应中提取 workItemId UUID。 */
+    private UUID extractWorkItemId(String responseBody) {
+        // 响应格式: {"outcome":"WORK_ITEM_CREATED","workItemId":"<uuid>"}
+        String marker = "\"workItemId\":\"";
+        int start = responseBody.indexOf(marker);
+        if (start < 0) throw new AssertionError("响应中未找到 workItemId: " + responseBody);
+        start += marker.length();
+        int end = responseBody.indexOf("\"", start);
+        return UUID.fromString(responseBody.substring(start, end));
     }
 
     @Test
@@ -835,14 +846,14 @@ class AgentToolE2EIntegrationTest {
 
         assertEquals(200, result.getResponse().getStatus(),
                 "CUSTOMER_SERVICE create-work-item 应成功: " + result.getResponse().getContentAsString());
-        assertTrue(result.getResponse().getContentAsString().contains("WORK_ITEM_CREATED"));
+        UUID workItemId = extractWorkItemId(result.getResponse().getContentAsString());
 
         // TOOL_CALL 审计统一使用 AGENT domain
         String toolDomain = queryAuditBusinessDomain(runId, "TOOL_CALL");
         assertEquals("AGENT", toolDomain, "TOOL_CALL 审计统一使用 AGENT domain");
 
-        // WorkItem 审计使用可信业务域
-        String workItemDomain = queryWorkItemAuditDomain("CONVERSATION");
+        // WorkItem 审计：精确按 workItemId 查询
+        String workItemDomain = queryWorkItemAuditDomain(workItemId);
         assertEquals("CUSTOMER_SERVICE", workItemDomain,
                 "WorkItem audit domain 必须来自可信 agentType");
     }
@@ -859,9 +870,9 @@ class AgentToolE2EIntegrationTest {
 
         assertEquals(200, result.getResponse().getStatus(),
                 "WORK_ORDER L3_CASE 应成功: " + result.getResponse().getContentAsString());
+        UUID workItemId = extractWorkItemId(result.getResponse().getContentAsString());
 
-        // WorkItem 审计：L3_CASE domain 来自可信 agentType
-        String workItemDomain = queryWorkItemAuditDomain("L3_CASE");
+        String workItemDomain = queryWorkItemAuditDomain(workItemId);
         assertEquals("WORK_ORDER", workItemDomain,
                 "L3_CASE 的 WorkItem audit domain 必须为 WORK_ORDER（来自可信 agentType）");
     }
@@ -878,8 +889,9 @@ class AgentToolE2EIntegrationTest {
 
         assertEquals(200, result.getResponse().getStatus(),
                 "COLLECTION create-work-item 应成功: " + result.getResponse().getContentAsString());
+        UUID workItemId = extractWorkItemId(result.getResponse().getContentAsString());
 
-        String workItemDomain = queryWorkItemAuditDomain("COLLECTION");
+        String workItemDomain = queryWorkItemAuditDomain(workItemId);
         assertEquals("COLLECTION", workItemDomain,
                 "WorkItem audit domain 必须来自可信 agentType");
     }
@@ -898,29 +910,42 @@ class AgentToolE2EIntegrationTest {
 
         assertEquals(200, result.getResponse().getStatus(),
                 "客户端注入 businessDomain 不应导致失败（DTO 忽略未知字段）");
+        UUID workItemId = extractWorkItemId(result.getResponse().getContentAsString());
 
-        String workItemDomain = queryWorkItemAuditDomain("CONVERSATION");
+        String workItemDomain = queryWorkItemAuditDomain(workItemId);
         assertEquals("CUSTOMER_SERVICE", workItemDomain,
                 "客户端注入的 businessDomain=SECURITY 必须被忽略，domain 来自可信 agentType");
     }
 
     @Test
     void unknownAgentType_cannotCreateWorkItem() throws Exception {
-        // 注册一个不存在于映射中的 agentType
+        // 注册一个不在 create-work-item 白名单中的 agentType
         UUID runId = registerAgentRun("UNKNOWN_TYPE", "unknown");
+        String idemKey = "idem-unknown-" + runId;
+
+        // 记录请求前状态
+        Long beforeIdemCount = seed().queryForObject(
+                "SELECT count(*) FROM idempotency_record WHERE tenant_id=? AND key=?",
+                Long.class, TENANT_ID, idemKey);
 
         String body = "{\"type\":\"CONVERSATION\",\"summary\":\"未知 Agent 类型\","
                 + "\"objectId\":\"" + UUID.randomUUID() + "\"}";
 
-        MvcResult result = signedPost("/internal/agent-tools/create-work-item", body, runId,
-                "idem-unknown-" + runId);
+        // 第一次调用：ToolPipeline AGENT_TYPE_NOT_ALLOWED 拒绝
+        MvcResult result = signedPost("/internal/agent-tools/create-work-item", body, runId, idemKey);
 
-        assertEquals(400, result.getResponse().getStatus(),
-                "未知 Agent 类型应返回 400");
-
+        assertEquals(403, result.getResponse().getStatus(),
+                "未知 Agent 类型应由白名单拒绝，返回 403");
         String content = result.getResponse().getContentAsString();
-        assertTrue(content.contains("VALIDATION_FAILED"),
-                "ProblemDetails 应包含 VALIDATION_FAILED: " + content);
+        assertTrue(content.contains("FORBIDDEN"),
+                "ProblemDetails 应包含 FORBIDDEN: " + content);
+
+        // 第二次调用（同一 key）：仍返回 403，不返回 TASK_IN_PROGRESS
+        MvcResult retry = signedPost("/internal/agent-tools/create-work-item", body, runId, idemKey);
+        assertEquals(403, retry.getResponse().getStatus(),
+                "重试同一 key 仍应返回 403");
+        assertTrue(retry.getResponse().getContentAsString().contains("FORBIDDEN"),
+                "重试不得返回 TASK_IN_PROGRESS: " + retry.getResponse().getContentAsString());
 
         // 不创建 WorkItem
         Long workItemCount = seed().queryForObject(
@@ -928,9 +953,17 @@ class AgentToolE2EIntegrationTest {
                         + " AND tenant_id=?", Long.class, TENANT_ID);
         assertEquals(0L, workItemCount, "未知 Agent 类型不应创建 WorkItem");
 
-        // 写一条 REJECTED TOOL_CALL 审计
+        // 不产生 idempotency_record（白名单失败在 IdempotentCommand 之前）
+        Long afterIdemCount = seed().queryForObject(
+                "SELECT count(*) FROM idempotency_record WHERE tenant_id=? AND key=?",
+                Long.class, TENANT_ID, idemKey);
+        assertEquals(beforeIdemCount, afterIdemCount,
+                "白名单失败不应产生 idempotency_record");
+
+        // 稳定 callId：两次调用只产生一条审计
         List<Map<String, Object>> events = queryAuditEventsByActor(runId, "TOOL_CALL");
-        assertEquals(1, events.size(), "应产生一条 REJECTED 审计");
+        assertEquals(1, events.size(), "同一 key 的两次调用因稳定 callId 只产生一条审计");
         assertEquals("REJECTED", events.get(0).get("result"));
+        assertEquals("AGENT_TYPE_NOT_ALLOWED", events.get(0).get("reason"));
     }
 }

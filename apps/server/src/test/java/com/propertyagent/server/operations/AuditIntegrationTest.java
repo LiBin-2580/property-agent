@@ -322,7 +322,6 @@ class AuditIntegrationTest {
 
     @Test
     void applicationRole_hasSelectAndInsertButNotUpdateDelete() {
-        // has_table_privilege 使用 superuser 连接检查 application_role 的权限
         Boolean canSelect = seed.queryForObject(
                 "SELECT has_table_privilege('application_role', 'audit_event', 'SELECT')",
                 Boolean.class);
@@ -343,29 +342,63 @@ class AuditIntegrationTest {
     }
 
     @Test
-    void applicationRole_updateAndDeleteRejectedByPermission() throws Exception {
-        // 使用 superuser 创建测试行（避免 RLS 阻止 INSERT）
-        UUID eventId = createTestEvent();
+    void applicationRole_insertSucceeds_updateDeleteRejectedByRevoke() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        String hash = "aabbccdd".repeat(8); // 合法 64 位小写 hex
 
-        // 使用真实 application_role 连接验证权限拒绝
         try (var appConn = applicationRoleConnection()) {
-            // UPDATE 被权限拒绝（V23 REVOKE UPDATE FROM application_role）
-            assertThrows(java.sql.SQLException.class, () -> {
+            // 设置 session 级 RLS GUC
+            try (var stmt = appConn.createStatement()) {
+                stmt.execute("SELECT set_config('app.tenant_id', '" + TENANT_A + "', false)");
+                stmt.execute("SELECT set_config('app.community_id', '" + COMMUNITY_A + "', false)");
+            }
+
+            // INSERT 成功（application_role 有 INSERT 权限）
+            int rows;
+            try (var ps = appConn.prepareStatement(
+                    "INSERT INTO audit_event (id, tenant_id, community_id, business_domain,"
+                            + " actor_type, action, object_type, object_id, result, context,"
+                            + " event_hash, occurred_at, created_at)"
+                            + " VALUES (?, ?, ?, 'SECURITY', 'STAFF', 'APP_ROLE_INSERT', 'test', ?, 'SUCCESS',"
+                            + " '{}'::jsonb, ?, now(), now())")) {
+                ps.setObject(1, eventId);
+                ps.setObject(2, TENANT_A);
+                ps.setObject(3, COMMUNITY_A);
+                ps.setObject(4, UUID.randomUUID());
+                ps.setString(5, hash);
+                rows = ps.executeUpdate();
+            }
+            assertEquals(1, rows, "application_role INSERT 应成功返回 1");
+
+            // 通过 superuser 验证该行存在且字段正确
+            Map<String, Object> row = seed.queryForMap(
+                    "SELECT action, event_hash, context::text FROM audit_event WHERE id=?", eventId);
+            assertEquals("APP_ROLE_INSERT", row.get("action"));
+            assertEquals(hash, row.get("event_hash"));
+            assertTrue(((String) row.get("context")).startsWith("{"),
+                    "context 必须是 JSON object");
+
+            // UPDATE 被 REVOKE 权限拒绝（SQLState 42501 = insufficient_privilege）
+            var updateEx = assertThrows(java.sql.SQLException.class, () -> {
                 try (var ps = appConn.prepareStatement(
                         "UPDATE audit_event SET action='TAMPERED' WHERE id=?")) {
                     ps.setObject(1, eventId);
                     ps.executeUpdate();
                 }
             }, "application_role 的 UPDATE 应被 REVOKE 权限拒绝");
+            assertEquals("42501", updateEx.getSQLState(),
+                    "UPDATE 拒绝必须是 SQLState 42501（insufficient_privilege），非 RLS 或 trigger");
 
-            // DELETE 被权限拒绝（V23 REVOKE DELETE FROM application_role）
-            assertThrows(java.sql.SQLException.class, () -> {
+            // DELETE 被 REVOKE 权限拒绝（SQLState 42501）
+            var deleteEx = assertThrows(java.sql.SQLException.class, () -> {
                 try (var ps = appConn.prepareStatement(
                         "DELETE FROM audit_event WHERE id=?")) {
                     ps.setObject(1, eventId);
                     ps.executeUpdate();
                 }
             }, "application_role 的 DELETE 应被 REVOKE 权限拒绝");
+            assertEquals("42501", deleteEx.getSQLState(),
+                    "DELETE 拒绝必须是 SQLState 42501（insufficient_privilege），非 RLS 或 trigger");
         }
     }
 
@@ -376,19 +409,27 @@ class AuditIntegrationTest {
         UUID eventId = createTestEvent();
 
         // superuser（test/postgres 用户）尝试 UPDATE — trigger 应阻止
-        assertThrows(Exception.class, () ->
+        // 失败原因必须不是 SQLState 42501（那是 REVOKE 权限拒绝）
+        var ex = assertThrows(Exception.class, () ->
                         seed.update("UPDATE audit_event SET action='TAMPERED' WHERE id=?", eventId),
                 "trigger 应阻止任何 UPDATE（包括 superuser）");
+        if (ex instanceof java.sql.SQLException sqlEx) {
+            assertNotEquals("42501", sqlEx.getSQLState(),
+                    "superuser UPDATE 拒绝必须来自 trigger，不是 42501 权限拒绝");
+        }
     }
 
     @Test
     void trigger_superuserDeleteBlocked() {
         UUID eventId = createTestEvent();
 
-        // superuser 尝试 DELETE — trigger 应阻止
-        assertThrows(Exception.class, () ->
+        var ex = assertThrows(Exception.class, () ->
                         seed.update("DELETE FROM audit_event WHERE id=?", eventId),
                 "trigger 应阻止任何 DELETE（包括 superuser）");
+        if (ex instanceof java.sql.SQLException sqlEx) {
+            assertNotEquals("42501", sqlEx.getSQLState(),
+                    "superuser DELETE 拒绝必须来自 trigger，不是 42501 权限拒绝");
+        }
     }
 
     // ==================== TEST-OPS-012: 普通事务回滚后 BEFORE_COMMIT 审计不存在 ====================
