@@ -6,6 +6,9 @@ import com.propertyagent.server.agentbridge.application.ToolContext;
 import com.propertyagent.server.agentbridge.domain.AgentRun;
 import com.propertyagent.server.agentbridge.repository.AgentRunMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.propertyagent.server.operations.api.AuditEventService;
+import com.propertyagent.server.operations.domain.AuditEvent;
+import com.propertyagent.server.operations.repository.AuditEventRepository;
 import com.propertyagent.server.shared.ServiceAuthSigner;
 import com.propertyagent.server.shared.TenantContext;
 import com.propertyagent.server.workorder.api.WorkOrderCreatedEvent;
@@ -88,6 +91,9 @@ class AgentToolE2EIntegrationTest {
 
     @Autowired
     private ServiceAuthSigner serviceAuthSigner;
+
+    @Autowired
+    private AuditEventRepository auditEventRepository;
 
     @Autowired
     private ApplicationEventPublisher eventPublisher;
@@ -623,5 +629,163 @@ class AgentToolE2EIntegrationTest {
                 "SELECT count(*) FROM payment_promise WHERE bill_id=? AND tenant_id=?",
                 Integer.class, billId, TENANT_ID);
         assertEquals(1, count, "DB 中应有一条承诺");
+    }
+
+    // ==================== M8-1b HTTP 边界测试 ====================
+
+    /**
+     * 通过 raw SQL 查询 audit_event，避免 MyBatis-Plus uuid=varchar 类型不匹配。
+     */
+    private List<Map<String, Object>> queryAuditEventsByActor(UUID agentRunId, String action) {
+        return seed().queryForList(
+                "SELECT id, actor_id, action, result, reason, object_type, object_id"
+                        + " FROM audit_event WHERE tenant_id=? AND business_domain='AGENT'"
+                        + " AND actor_id=?::uuid AND action=? ORDER BY occurred_at DESC LIMIT 100",
+                TENANT_ID, agentRunId.toString(), action);
+    }
+
+    @Test
+    void invalidHttpRequest_writesExactlyOneRejectedAudit() throws Exception {
+        UUID workOrderId = seedWorkOrder("PENDING_ASSIGNMENT", "NORMAL");
+        UUID runId = registerWorkOrderAgentRun("invalid-http");
+
+        // Body is deserializable but missing required @NotNull workOrderId
+        String body = "{\"category\":\"水管\",\"riskLevel\":\"NORMAL\","
+                + "\"confidence\":0.95,\"targetVersion\":0}";
+
+        MvcResult result = signedPost("/internal/agent-tools/classify-work-order", body, runId, "idem-invalid-" + runId);
+
+        assertEquals(400, result.getResponse().getStatus(),
+                "缺少 workOrderId 应返回 400");
+
+        String content = result.getResponse().getContentAsString();
+        assertTrue(content.contains("INVALID_TOOL_ARGUMENT"),
+                "ProblemDetails 应包含 code=INVALID_TOOL_ARGUMENT: " + content);
+
+        List<Map<String, Object>> events = queryAuditEventsByActor(runId, "TOOL_CALL");
+        assertEquals(1, events.size(), "应恰好产生一条 TOOL_CALL 审计");
+        Map<String, Object> event = events.get(0);
+        assertEquals("REJECTED", event.get("result"), "result 应为 REJECTED");
+        String reason = (String) event.get("reason");
+        assertNotNull(reason);
+        assertTrue(reason.contains("INVALID_TOOL_ARGUMENT"),
+                "reason 应包含 INVALID_TOOL_ARGUMENT: " + reason);
+        assertEquals("agent_run", event.get("object_type"), "objectType 应回退到 agent_run");
+        assertEquals(runId, event.get("object_id"), "objectId 应为 agentRunId");
+    }
+
+    @Test
+    void missingIdempotencyHeader_writesExactlyOneRejectedAudit() throws Exception {
+        UUID workOrderId = seedWorkOrder("PENDING_ASSIGNMENT", "NORMAL");
+        UUID runId = registerWorkOrderAgentRun("no-idem");
+
+        // 记录请求前幂等记录数
+        Long beforeIdemCount = seed().queryForObject(
+                "SELECT count(*) FROM idempotency_record WHERE tenant_id=?", Long.class, TENANT_ID);
+
+        // Body passes Bean Validation, but no Idempotency-Key header
+        Integer version = getWorkOrderVersion(workOrderId);
+        String body = String.format(
+                "{\"workOrderId\":\"%s\",\"category\":\"水管\",\"riskLevel\":\"NORMAL\","
+                        + "\"confidence\":0.95,\"targetVersion\":%d}",
+                workOrderId, version);
+
+        MvcResult result = signedPost("/internal/agent-tools/classify-work-order", body, runId);
+
+        assertEquals(400, result.getResponse().getStatus(),
+                "缺 Idempotency-Key 应返回 400");
+
+        String content = result.getResponse().getContentAsString();
+        assertTrue(content.contains("INVALID_TOOL_ARGUMENT"),
+                "ProblemDetails 应包含 code=INVALID_TOOL_ARGUMENT: " + content);
+
+        List<Map<String, Object>> events = queryAuditEventsByActor(runId, "TOOL_CALL");
+        assertEquals(1, events.size(), "应恰好产生一条 TOOL_CALL 审计");
+        Map<String, Object> event = events.get(0);
+        assertEquals("REJECTED", event.get("result"));
+        String reason = (String) event.get("reason");
+        assertNotNull(reason);
+        assertTrue(reason.contains("MISSING_IDEMPOTENCY_KEY"),
+                "reason 应包含 MISSING_IDEMPOTENCY_KEY: " + reason);
+
+        // 不产生新的 idempotency_record（本测试未发 Idempotency-Key）
+        Long afterIdemCount = seed().queryForObject(
+                "SELECT count(*) FROM idempotency_record WHERE tenant_id=?", Long.class, TENANT_ID);
+        assertEquals(beforeIdemCount, afterIdemCount,
+                "缺 Idempotency-Key 不应产生新的幂等记录");
+    }
+
+    @Test
+    void invalidApprovalCombination_writesExactlyOneRejectedAudit() throws Exception {
+        UUID workOrderId = seedWorkOrder("PENDING_ASSIGNMENT", "NORMAL");
+        UUID runId = registerWorkOrderAgentRun("invalid-approval");
+
+        // 记录请求前审批记录数
+        Long beforeApprovalCount = seed().queryForObject(
+                "SELECT count(*) FROM approval_request WHERE tenant_id=?", Long.class, TENANT_ID);
+
+        // Valid fields but unsupported actionType/targetType combination
+        String body = String.format(
+                "{\"actionType\":\"WORK_ORDER_ASSIGNMENT\",\"targetType\":\"unit\","
+                        + "\"targetId\":\"%s\",\"reason\":\"测试不支持的组合\","
+                        + "\"targetVersion\":\"0\"}",
+                workOrderId);
+
+        MvcResult result = signedPost("/internal/agent-tools/request-approval", body, runId,
+                "idem-invalid-approval-" + runId);
+
+        assertEquals(400, result.getResponse().getStatus(),
+                "不支持的 actionType/targetType 组合应返回 400");
+
+        String content = result.getResponse().getContentAsString();
+        assertTrue(content.contains("VALIDATION_FAILED"),
+                "ProblemDetails 应包含 VALIDATION_FAILED: " + content);
+
+        List<Map<String, Object>> events = queryAuditEventsByActor(runId, "TOOL_CALL");
+        assertEquals(1, events.size(), "应恰好产生一条 REJECTED 审计");
+        Map<String, Object> event = events.get(0);
+        assertEquals("REJECTED", event.get("result"));
+        // 审计目标回退到 agent_run
+        assertEquals("agent_run", event.get("object_type"),
+                "不支持的组合应回退审计目标到 agent_run");
+        assertEquals(runId, event.get("object_id"));
+
+        // 不产生新的审批记录
+        Long afterApprovalCount = seed().queryForObject(
+                "SELECT count(*) FROM approval_request WHERE tenant_id=?", Long.class, TENANT_ID);
+        assertEquals(beforeApprovalCount, afterApprovalCount,
+                "不支持的组合不应产生审批记录");
+    }
+
+    @Test
+    void paymentPromiseWithoutTarget_doesNotFailBeforePipeline() throws Exception {
+        UUID runId = registerCollectionAgentRun();
+
+        // Only promisedDate, no collectionTaskId/billId
+        String body = "{\"promisedDate\":\"2099-12-31\",\"sourceMessageId\":\""
+                + UUID.randomUUID() + "\"}";
+
+        MvcResult result = signedPost("/internal/agent-tools/record-payment-promise", body, runId,
+                "idem-no-target-" + runId);
+
+        // Must not be 500/NPE — request must reach Pipeline
+        assertTrue(result.getResponse().getStatus() < 500,
+                "不得因 AuditTarget 提前抛 IllegalArgumentException 导致 500: "
+                        + result.getResponse().getStatus() + " " + result.getResponse().getContentAsString());
+
+        List<Map<String, Object>> events = queryAuditEventsByActor(runId, "TOOL_CALL");
+        assertTrue(events.size() >= 1,
+                "请求必须进入 Pipeline 并产生至少一条审计: count=" + events.size());
+
+        // Audit target should be agent_run (both IDs null)
+        Map<String, Object> event = events.get(0);
+        assertEquals("agent_run", event.get("object_type"),
+                "collectionTaskId/billId 都为空时应回退到 agent_run");
+        assertEquals(runId, event.get("object_id"));
+
+        // If M7 service rejects with NOT_FOUND, that's acceptable 4xx
+        // If it succeeds (unlikely without a real task), also acceptable
+        assertTrue(result.getResponse().getStatus() >= 200 && result.getResponse().getStatus() < 500,
+                "HTTP 状态应为 2xx 或 4xx（不允许 500）: " + result.getResponse().getStatus());
     }
 }

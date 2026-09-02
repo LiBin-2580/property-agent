@@ -24,12 +24,12 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.matches;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -101,5 +101,40 @@ class ToolPipelineTest {
         assertSame(original, thrown);
         assertEquals(1, thrown.getSuppressed().length);
         assertSame(auditFailure, thrown.getSuppressed()[0]);
+    }
+
+    @Test
+    void rlsSetupFailure_restoresOriginalSecurityAndTenantContext() {
+        // Mock RLS set_config to throw
+        RuntimeException rlsFailure = new RuntimeException("PG_TENANT_MISMATCH");
+        when(jdbcTemplate.queryForObject(matches("SELECT set_config\\('app\\.tenant_id'.*"),
+                eq(String.class), any())).thenThrow(rlsFailure);
+
+        // Capture original contexts
+        var originalAuth = SecurityContextHolder.getContext().getAuthentication();
+        TenantContext originalTenant = TenantContext.current();
+
+        RuntimeException thrown = assertThrows(RuntimeException.class, () ->
+                pipeline.run(context, "knowledge-search", new Object(), target,
+                        () -> { throw new RuntimeException("should not execute"); }));
+
+        // Original exception preserved
+        assertSame(rlsFailure, thrown, "原 RLS 异常实例不得被替换");
+
+        // Original Authentication restored
+        assertSame(originalAuth, SecurityContextHolder.getContext().getAuthentication(),
+                "RLS 失败后必须恢复原 Authentication");
+
+        // Original TenantContext restored
+        assertEquals(originalTenant, TenantContext.current(),
+                "RLS 失败后必须恢复原 TenantContext");
+
+        // No ThreadLocal leak after clearing SecurityContext
+        SecurityContextHolder.clearContext();
+        assertEquals(null, TenantContext.current(), "不得残留 ThreadLocal TenantContext");
+        SecurityContextHolder.getContext().setAuthentication(originalAuth);
+
+        // Audit failure must not replace the original RLS exception
+        assertTrue(thrown.getSuppressed().length <= 1);
     }
 }

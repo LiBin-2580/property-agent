@@ -20,7 +20,6 @@ import com.propertyagent.server.workorder.api.WorkOrderApprovalCoordinationPort;
 import com.propertyagent.server.workorder.api.WorkOrderAssignmentPayload;
 import com.propertyagent.server.workorder.api.WorkOrderQueryService;
 import com.propertyagent.server.workorder.domain.WorkOrderAssignment;
-import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -106,12 +105,12 @@ public class AgentToolController {
     @PostMapping("/query-context")
     public Map<String, Object> agentQueryContext(
             @RequestHeader("X-Agent-Run-Id") String agentRunIdHeader,
-            @Valid @RequestBody AgentContextQueryRequest request) {
+            @RequestBody AgentContextQueryRequest request) {
 
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
         return (Map<String, Object>) toolPipeline.run(ctx, "query-context", request,
-                new AuditTarget("conversation", request.conversationId()), () -> {
+                auditTargetOrAgentRun(ctx, "conversation", request.conversationId()), () -> {
             // 查询对话上下文
             ConversationContextQueryService.ConversationContext conversation =
                     conversationContextQueryService.getContext(ctx.tenantId(), request.conversationId());
@@ -164,7 +163,7 @@ public class AgentToolController {
     @PostMapping("/knowledge-search")
     public Map<String, Object> agentKnowledgeSearch(
             @RequestHeader("X-Agent-Run-Id") String agentRunIdHeader,
-            @Valid @RequestBody KnowledgeSearchRequest request) {
+            @RequestBody KnowledgeSearchRequest request) {
 
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
@@ -196,12 +195,12 @@ public class AgentToolController {
     public Map<String, Object> agentReplyMessage(
             @RequestHeader("X-Agent-Run-Id") String agentRunIdHeader,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
-            @Valid @RequestBody AgentReplyRequest request) {
+            @RequestBody AgentReplyRequest request) {
 
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
         return (Map<String, Object>) toolPipeline.run(ctx, "reply-message", request, idempotencyKey, request.conversationId(),
-                new AuditTarget("conversation", request.conversationId()), () -> {
+                auditTargetOrAgentRun(ctx, "conversation", request.conversationId()), () -> {
             // 组装来源引用
             List<AgentMessageService.AgentReplySource> sources = null;
             if (request.sources() != null) {
@@ -236,7 +235,7 @@ public class AgentToolController {
     public Map<String, Object> agentCreateWorkItem(
             @RequestHeader("X-Agent-Run-Id") String agentRunIdHeader,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
-            @Valid @RequestBody AgentCreateWorkItemRequest request) {
+            @RequestBody AgentCreateWorkItemRequest request) {
 
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
@@ -262,12 +261,12 @@ public class AgentToolController {
     @SuppressWarnings("unchecked")
     public Map<String, Object> agentQueryWorkOrderContext(
             @RequestHeader("X-Agent-Run-Id") String agentRunIdHeader,
-            @Valid @RequestBody WorkOrderContextQueryRequest request) {
+            @RequestBody WorkOrderContextQueryRequest request) {
 
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
         return (Map<String, Object>) toolPipeline.run(ctx, "query-work-order-context", request,
-                new AuditTarget("work_order", request.workOrderId()), () -> {
+                auditTargetOrAgentRun(ctx, "work_order", request.workOrderId()), () -> {
             WorkOrderQueryService.WorkOrderBrief brief = workOrderQueryService
                     .findBrief(ctx.tenantId(), ctx.communityId(), request.workOrderId())
                     .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "工单不存在"));
@@ -317,13 +316,13 @@ public class AgentToolController {
     @PostMapping("/create-work-order")
     public Map<String, Object> agentCreateWorkOrder(
             @RequestHeader("X-Agent-Run-Id") String agentRunIdHeader,
-            @RequestHeader("Idempotency-Key") String idempotencyKey,
-            @Valid @RequestBody AgentCreateWorkOrderRequest request) {
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestBody AgentCreateWorkOrderRequest request) {
 
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
         return (Map<String, Object>) toolPipeline.run(ctx, "create-work-order", request,
-                idempotencyKey, null, new AuditTarget("unit", request.unitId()), () -> {
+                idempotencyKey, null, auditTargetOrAgentRun(ctx, "unit", request.unitId()), () -> {
             UUID workOrderId = agentWorkOrderService.agentCreateWorkOrder(
                     ctx.agentRunId(), request.unitId(), request.description(),
                     request.contactPhone(), request.category(), request.conversationId(),
@@ -342,14 +341,14 @@ public class AgentToolController {
     @PostMapping("/classify-work-order")
     public Map<String, Object> agentClassifyWorkOrder(
             @RequestHeader("X-Agent-Run-Id") String agentRunIdHeader,
-            @RequestHeader("Idempotency-Key") String idempotencyKey,
-            @Valid @RequestBody AgentClassifyWorkOrderRequest request) {
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestBody AgentClassifyWorkOrderRequest request) {
 
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
         return (Map<String, Object>) toolPipeline.runWithAgentPauseFallback(
                 ctx, "classify-work-order", request, idempotencyKey,
-                new AuditTarget("work_order", request.workOrderId()),
+                auditTargetOrAgentRun(ctx, "work_order", request.workOrderId()),
                 () -> needsHuman("分类操作被拒绝"), () -> {
             agentWorkOrderService.agentClassifyWorkOrder(
                     ctx.agentRunId(), request.workOrderId(), request.category(),
@@ -369,14 +368,14 @@ public class AgentToolController {
     @PostMapping("/auto-assign-work-order")
     public Map<String, Object> agentAutoAssign(
             @RequestHeader("X-Agent-Run-Id") String agentRunIdHeader,
-            @RequestHeader("Idempotency-Key") String idempotencyKey,
-            @Valid @RequestBody AgentAutoAssignRequest request) {
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestBody AgentAutoAssignRequest request) {
 
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
         return (Map<String, Object>) toolPipeline.runWithAgentPauseFallback(
                 ctx, "auto-assign-work-order", request, idempotencyKey,
-                new AuditTarget("work_order", request.workOrderId()),
+                auditTargetOrAgentRun(ctx, "work_order", request.workOrderId()),
                 () -> needsHuman("自动派单被拒绝"), () -> {
             return agentWorkOrderService.agentAutoAssignWorkOrder(
                     ctx.agentRunId(), request.workOrderId(), request.repairerId(),
@@ -394,8 +393,8 @@ public class AgentToolController {
     @SuppressWarnings("unchecked")
     public Map<String, Object> agentRequestApproval(
             @RequestHeader("X-Agent-Run-Id") String agentRunIdHeader,
-            @RequestHeader("Idempotency-Key") String idempotencyKey,
-            @Valid @RequestBody AgentRequestApprovalRequest request) {
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestBody AgentRequestApprovalRequest request) {
 
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
@@ -404,17 +403,20 @@ public class AgentToolController {
                 && "workOrder".equals(request.targetType());
         boolean isCollectionApproval = "COLLECTION_LETTER_SEND".equals(request.actionType())
                 && "collectionTask".equals(request.targetType());
-        if (!isWorkOrderApproval && !isCollectionApproval) {
-            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
-                    "request-approval 支持 WORK_ORDER_ASSIGNMENT(workOrder) 或 COLLECTION_LETTER_SEND(collectionTask)");
-        }
 
         AuditTarget approvalTarget = isWorkOrderApproval
-                ? new AuditTarget("work_order", request.targetId())
-                : new AuditTarget("collection_task", request.targetId());
+                ? auditTargetOrAgentRun(ctx, "work_order", request.targetId())
+                : isCollectionApproval
+                    ? auditTargetOrAgentRun(ctx, "collection_task", request.targetId())
+                    : AuditTarget.agentRun(ctx.agentRunId());
         return (Map<String, Object>) toolPipeline.runWithAgentPauseFallback(
                 ctx, "request-approval", request, idempotencyKey, approvalTarget,
                 () -> needsHuman("审批请求被拒绝"), () -> {
+            if (!isWorkOrderApproval && !isCollectionApproval) {
+                throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
+                        "request-approval 支持 WORK_ORDER_ASSIGNMENT(workOrder)"
+                                + " 或 COLLECTION_LETTER_SEND(collectionTask)");
+            }
             if (isWorkOrderApproval) {
                 // 走 workorder 公共命令端口，内部验证工单存在性、Tenant、状态、版本
                 UUID approvalRequestId = agentWorkOrderService.requestApprovalForWorkOrder(
@@ -467,14 +469,16 @@ public class AgentToolController {
     @PostMapping("/record-payment-promise")
     public Map<String, Object> agentRecordPaymentPromise(
             @RequestHeader("X-Agent-Run-Id") String agentRunIdHeader,
-            @RequestHeader("Idempotency-Key") String idempotencyKey,
-            @Valid @RequestBody AgentRecordPaymentPromiseRequest request) {
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestBody AgentRecordPaymentPromiseRequest request) {
 
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
         AuditTarget promiseTarget = request.collectionTaskId() != null
                 ? new AuditTarget("collection_task", request.collectionTaskId())
-                : new AuditTarget("bill", request.billId());
+                : request.billId() != null
+                    ? new AuditTarget("bill", request.billId())
+                    : AuditTarget.agentRun(ctx.agentRunId());
         return (Map<String, Object>) toolPipeline.run(ctx, "record-payment-promise", request,
                 idempotencyKey, null, promiseTarget, () -> {
             CollectionAgentToolService.PromiseResult promise = collectionAgentToolService.recordPromise(
@@ -496,13 +500,13 @@ public class AgentToolController {
     @PostMapping("/pause-collection-dispute")
     public Map<String, Object> agentPauseCollectionDispute(
             @RequestHeader("X-Agent-Run-Id") String agentRunIdHeader,
-            @RequestHeader("Idempotency-Key") String idempotencyKey,
-            @Valid @RequestBody AgentPauseCollectionDisputeRequest request) {
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestBody AgentPauseCollectionDisputeRequest request) {
 
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
         return (Map<String, Object>) toolPipeline.run(ctx, "pause-collection-dispute", request,
-                idempotencyKey, null, new AuditTarget("unit", request.unitId()), () -> {
+                idempotencyKey, null, auditTargetOrAgentRun(ctx, "unit", request.unitId()), () -> {
             CollectionAgentToolService.DisputeResult dispute = collectionAgentToolService.pauseCollectionDispute(
                     ctx.tenantId(), ctx.communityId(),
                     request.unitId(), null, request.reason(),
@@ -521,13 +525,14 @@ public class AgentToolController {
     @PostMapping("/suggest-collection-recovery")
     public Map<String, Object> agentSuggestCollectionRecovery(
             @RequestHeader("X-Agent-Run-Id") String agentRunIdHeader,
-            @RequestHeader("Idempotency-Key") String idempotencyKey,
-            @Valid @RequestBody AgentSuggestCollectionRecoveryRequest request) {
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestBody AgentSuggestCollectionRecoveryRequest request) {
 
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
         return (Map<String, Object>) toolPipeline.run(ctx, "suggest-collection-recovery", request,
-                idempotencyKey, null, new AuditTarget("service_dispute", request.disputeId()), () -> {
+                idempotencyKey, null,
+                auditTargetOrAgentRun(ctx, "service_dispute", request.disputeId()), () -> {
             collectionAgentToolService.suggestRecovery(ctx.tenantId(), request.disputeId(), request.comment());
 
             Map<String, Object> result = new HashMap<>();
@@ -543,13 +548,14 @@ public class AgentToolController {
     @PostMapping("/send-reminder")
     public Map<String, Object> agentSendReminder(
             @RequestHeader("X-Agent-Run-Id") String agentRunIdHeader,
-            @RequestHeader("Idempotency-Key") String idempotencyKey,
-            @Valid @RequestBody AgentSendReminderRequest request) {
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestBody AgentSendReminderRequest request) {
 
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
         return (Map<String, Object>) toolPipeline.run(ctx, "send-reminder", request,
-                idempotencyKey, null, new AuditTarget("collection_task", request.collectionTaskId()), () -> {
+                idempotencyKey, null,
+                auditTargetOrAgentRun(ctx, "collection_task", request.collectionTaskId()), () -> {
             // 走催缴状态机：验证任务/争议/reminder 状态，使用已注册模板
             UUID messageId = collectionAgentToolService.sendReminder(
                     ctx.tenantId(), ctx.communityId(),
@@ -591,9 +597,16 @@ public class AgentToolController {
         return result;
     }
 
+    private static AuditTarget auditTargetOrAgentRun(
+            ToolContext ctx, String objectType, UUID objectId) {
+        return objectId == null
+                ? AuditTarget.agentRun(ctx.agentRunId())
+                : new AuditTarget(objectType, objectId);
+    }
+
     private static AuditTarget auditTargetForWorkItem(
             ToolContext ctx, AgentCreateWorkItemRequest request) {
-        if (request.objectId() == null) {
+        if (request.objectId() == null || request.type() == null) {
             return AuditTarget.agentRun(ctx.agentRunId());
         }
         String objectType = switch (request.type()) {
