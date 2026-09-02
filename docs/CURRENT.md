@@ -106,7 +106,7 @@ M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 
 
 ## 进行中
 
-- P009-M8（Agent 治理、审计与运营看板）：**M8-2 Review Blocking 修复中**（2026-09-03，HEAD 68c0acc）。Java 491/491、Python 89/89、前端 73/73 全绿。API Contract v1.1.1。等待独立 Review。M8-3 未开始。
+- P009-M8（Agent 治理、审计与运营看板）：**M8-2 Review Blocking 修复中**（2026-09-03，HEAD 1055c12）。Java 491/491、Python 89/89、前端 73/73 全绿。API Contract v1.1.1。等待独立 Review。M8-3 未开始。
 
 ## 下一步
 
@@ -130,7 +130,7 @@ M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 
 - `docs/plans/completed/P006-m4-agent-runtime-and-customer-service-agent.md`（已完成并归档，2026-08-31；M4 Agent 运行时底座与客服 Agent 交付，M4 里程碑完成）
 - `docs/plans/completed/P007-m5-workorder-and-approval.md`（已完成并归档，2026-08-31；M5 报修工单闭环与 L2 审批交付，PR #32 合入 main）
 - `docs/plans/completed/P008-m7-collection-and-disputes.md`（已完成并归档，2026-09-01；M7 智能追缴交付，含 create-work-order 接线，PR #33 合入 main）
-- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.1.0；M8-2 Review Blocking 修复中（454/454，API v1.1.1），等待独立 Review；M8-3 未开始，负责人曾旭辉）
+- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.1.0；M8-2 Review Blocking 修复中（491/491，API v1.1.1，证据真实性已修复），等待独立 Review；M8-3 未开始，负责人曾旭辉）
 
 ## 当前验证状态
 
