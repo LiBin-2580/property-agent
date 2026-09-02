@@ -2,12 +2,12 @@
 title: M8 Agent 治理、审计与运营看板落地计划
 plan_id: P009
 status: Active
-version: 1.0.0
+version: 1.1.0
 owner: 曾旭辉
 reviewers:
   - 李彬
 created_at: 2026-08-31
-last_updated: 2026-08-31
+last_updated: 2026-09-02
 scope:
   - AgentControl 全范围暂停与恢复
   - 失败任务接管、重试与降级展示
@@ -264,7 +264,8 @@ git diff --check
 - [x] 2026-09-01：M7 PR #33 已合入 main；M8 执行 `git merge origin/main` 同步（commit 1ea5f5e），冲突仅 `docs/CURRENT.md` 已解决。合并后验证：Java 361/361、Python 88/88、前端 73/73、OpenAPI/Client 全绿。
 - [x] 2026-09-01：M8-1 Review follow-up round 1 完成——V23 CHECK/最小权限/context 安全、OperationsEvent 类型安全、AuditEventService 重构（append/appendIsolated + REQUIRES_NEW + RLS GUCs）、OperationsEventListener（BEFORE_COMMIT）、幂等重放（DuplicateKeyException）、首批业务接线（LOGIN_SUCCEEDED/FAILED appendIsolated、TOOL_CALL SUCCESS/REJECTED、APPROVAL_DECISION 四态、FAILED_TASK_REGISTERED、WORK_ITEM_CREATED 幂等）、23 项审计集成测试。Java 361/361 全绿。
 - [x] 2026-09-01：M8-1 Review follow-up round 2——event_hash 幂等冲突检测、ApplicationEventPublisher 事务事件发布、ToolPipeline 真实 @Transactional、context 递归安全、业务域映射、Approval L2。Java 361/361。
-- [ ] M8-1 Review follow-up round 3——SAVEPOINT 幂等冲突（dropped UNIQUE(id,event_hash) index, mapper+savepoint）、event_hash 全业务字段覆盖（sorted context keys）、ToolPipeline 统一异常出口（private doRun, BusinessException→REJECTED, 系统异常→FAILURE, 每次最多一条审计）、FailedTaskService 接口 businessDomain（无默认重载）、WorkItemService 共享类型显式 domain（L3_CASE/APPROVAL/FAILED_TASK）、AgentRunDispatcher 传可信 AGENT 域。Java 361/361。待 Reviewer 确认标完成。
+- [x] 2026-09-02：M8-1 Review follow-up round 3 完成——ON CONFLICT(id) DO NOTHING 幂等（无 SAVEPOINT）、event_hash 全业务字段覆盖（canonical Jackson JSON + SHA-256）、ToolPipeline 统一异常出口（SUCCESS/REJECTED/FAILURE，每次最多一条审计）、HTTP Validation 与 Idempotency-Key 进入 Pipeline（precondition 可选参数）、TenantContext 作用域隔离与恢复、可信 businessDomain（trustedBusinessDomain 映射 agentType→domain）、FailedTaskService 接口显式 businessDomain（无默认重载）、WorkItemService 共享类型显式 domain（L3_CASE/APPROVAL/FAILED_TASK）、application_role 最小权限（SELECT/INSERT allowed, UPDATE/DELETE SQLState 42501）、append-only trigger 兜底（superuser UPDATE/DELETE SQLState P0001）。Java 401/401。
+- [x] 2026-09-02：M8-1d 独立全量验证完成——Java clean verify 连续两次 401/401（0 failure, 0 error, 0 skipped）、13 项专项 Java 测试全绿、Python ruff/mypy/pytest 89/89 全绿、前端 typecheck/lint(0 errors, 41 warnings)/test 73/build 全绿、OpenAPI 71 warnings、client drift 0、git diff --check 0。证据见 `evidence/P009-M8-1-evidence.md`。等待项目负责人 Review。
 - [ ] M8-2～M8-8 实施。
 
 ## 13. 发现与意外
@@ -291,7 +292,9 @@ git diff --check
 
 ## 15. 结果与复盘
 
-M8-0 完成标准已达成：高风险契约和权限决策全部确认（BLK-P009-001~006 Closed）、P009 Active、API v1.0.9、文档传播完成。M8-1~M8-8 待实施。
+M8-0 完成标准已达成：高风险契约和权限决策全部确认（BLK-P009-001~006 Closed）、P009 Active、API v1.0.9、文档传播完成。
+
+M8-1 已完成并等待项目负责人 Review：V23 Migration、AuditEvent 原子插入与规范化哈希、ToolPipeline 审计闭环（SUCCESS/REJECTED/FAILURE）、HTTP 边界验证与 Idempotency-Key 进入 Pipeline、可信 businessDomain、application_role 最小权限、append-only trigger、Java 401/401、Python 89/89、前端 73/73。M8-2～M8-8 待实施。
 
 ## 16. 修订记录
 
@@ -301,3 +304,4 @@ M8-0 完成标准已达成：高风险契约和权限决策全部确认（BLK-P0
 - 2026-08-31：Review follow-up 轮 3 — FailedTask RETRY→FAILED 回退路径、ENTITY-OPS-003、TEST-SM-010、AuditActorType、ROLE-003 修正。
 - 2026-08-31：Review follow-up 轮 4（最终）— businessDomain 角色裁剪、审批事件域映射、权限模型最终修正。
 - 2026-08-31：李彬确认 M8-0 方案并允许 stacked implementation；BLK-P009-001~006 全部 Closed；P009 Review → Active v1.0.0；编码就绪 Ready。
+- 2026-09-02：M8-1 全部实现完成（M8-1a/b/c/d），独立全量验证通过（Java 401/401、Python 89/89、前端 73/73）；P009 升级为 v1.1.0；等待项目负责人 Review。

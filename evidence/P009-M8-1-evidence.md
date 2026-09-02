@@ -73,14 +73,14 @@ verifier: Claude Opus 5 (independent verification)
 
 | 检查 | 结果 | 退出码 |
 |------|------|--------|
-| typecheck:web | 4 TS errors (pre-existing, CollectionTasksPage.vue merged from main) | 2 |
+| typecheck:web | PASS | 0 |
 | lint:web | 0 errors, 41 warnings | 0 |
 | test:web | 10 files, 73 tests passed | 0 |
-| build:web | built in 8.56s | 0 |
+| build:web | PASS | 0 |
 
 ### typecheck 说明
 
-4 个 TS2339 错误来自 `apps/web/src/admin/collection/CollectionTasksPage.vue`（`promises`/`disputes` 属性不存在于类型）。此文件在 M8 分支中未被 M8 代码修改（仅来自 `git merge origin/main` 的合并），属于 pre-existing issue。
+worktree 通过 `npm install --ignore-scripts` 安装后，npm workspace 解析当前分支 `@property-agent/api-client`，typecheck 通过（exit 0）。
 
 ### lint warnings
 
