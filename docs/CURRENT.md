@@ -106,7 +106,7 @@ M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 
 
 ## 进行中
 
-- P009-M8（Agent 治理、审计与运营看板）：**M8-2 Review Blocking 修复中**（2026-09-03，HEAD 5946c6c）。Java 483/483、Python 89/89、前端 73/73 全绿。API Contract v1.1.1。等待独立 Review。M8-3 未开始。
+- P009-M8（Agent 治理、审计与运营看板）：**M8-2 Review Blocking 修复中**（2026-09-03，HEAD 68c0acc）。Java 491/491、Python 89/89、前端 73/73 全绿。API Contract v1.1.1。等待独立 Review。M8-3 未开始。
 
 ## 下一步
 
@@ -141,7 +141,7 @@ M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 
   - 前端：Vue 3.5.41 + Vite 7.3.6 + Element Plus 2.14.4，`vue-tsc`/ESLint/build 全绿；`packages/api-client` 生成 Client 入 Git，`check:client` 通过。
   - Agent Runtime：Python 3.13.12 + FastAPI + LangGraph 1.2.10，`ruff`/`mypy`/`pytest`（88 个）全绿；`serviceAuth` 契约两端落地；Model Gateway 完成真实 HTTP mock 网关连通验证。
 - 测试基线：
-  - Java：483/483 全绿（含 M8-1a ConcurrencyTest 2 项、M8-1b ToolPipeline 审计闭环 5 项、M8-1c 可信业务域与权限 5 项、M8-2 AgentControl 管理 59 项、跨 Tenant 安全 9 项、真实 PostgreSQL 幂等 5 项、IdempotentCommand 9 项）。
+  - Java：491/491 全绿（含 M8-1a ConcurrencyTest 2 项、M8-1b ToolPipeline 审计闭环 5 项、M8-1c 可信业务域与权限 5 项、M8-2 AgentControl 管理 59 项、跨 Tenant 安全 14 项、真实 PostgreSQL 幂等 8 项、IdempotentCommand 9 项）。
   - 前端：73/73 全绿，typecheck/lint(0 errors)/test/build 全部 exit 0。
   - Python：89/89 全绿（含 13 个 collection eval + 1 个路由测试）。
   - Migration：V1~V23 全部通过。
