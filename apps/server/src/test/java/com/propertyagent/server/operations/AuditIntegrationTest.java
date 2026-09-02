@@ -11,6 +11,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataAccessException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -408,28 +409,39 @@ class AuditIntegrationTest {
     void trigger_superuserUpdateBlocked() {
         UUID eventId = createTestEvent();
 
-        // superuser（test/postgres 用户）尝试 UPDATE — trigger 应阻止
-        // 失败原因必须不是 SQLState 42501（那是 REVOKE 权限拒绝）
-        var ex = assertThrows(Exception.class, () ->
+        // superuser（test/postgres 用户）尝试 UPDATE — trigger 用 RAISE EXCEPTION 拒绝
+        DataAccessException ex = assertThrows(DataAccessException.class, () ->
                         seed.update("UPDATE audit_event SET action='TAMPERED' WHERE id=?", eventId),
                 "trigger 应阻止任何 UPDATE（包括 superuser）");
-        if (ex instanceof java.sql.SQLException sqlEx) {
-            assertNotEquals("42501", sqlEx.getSQLState(),
-                    "superuser UPDATE 拒绝必须来自 trigger，不是 42501 权限拒绝");
-        }
+
+        Throwable root = ex.getMostSpecificCause();
+        assertInstanceOf(java.sql.SQLException.class, root, "根因必须是 SQLException");
+        var sqlRoot = (java.sql.SQLException) root;
+        assertEquals("P0001", sqlRoot.getSQLState(),
+                "superuser UPDATE 拒绝必须是 P0001（PL/pgSQL RAISE EXCEPTION），来自 append-only trigger");
+        assertNotEquals("42501", sqlRoot.getSQLState(),
+                "superuser 拒绝不得是 42501（那是 REVOKE 权限拒绝）");
+        assertTrue(sqlRoot.getMessage().contains("audit_event is append-only"),
+                "trigger 消息必须包含 'audit_event is append-only': " + sqlRoot.getMessage());
     }
 
     @Test
     void trigger_superuserDeleteBlocked() {
         UUID eventId = createTestEvent();
 
-        var ex = assertThrows(Exception.class, () ->
+        DataAccessException ex = assertThrows(DataAccessException.class, () ->
                         seed.update("DELETE FROM audit_event WHERE id=?", eventId),
                 "trigger 应阻止任何 DELETE（包括 superuser）");
-        if (ex instanceof java.sql.SQLException sqlEx) {
-            assertNotEquals("42501", sqlEx.getSQLState(),
-                    "superuser DELETE 拒绝必须来自 trigger，不是 42501 权限拒绝");
-        }
+
+        Throwable root = ex.getMostSpecificCause();
+        assertInstanceOf(java.sql.SQLException.class, root, "根因必须是 SQLException");
+        var sqlRoot = (java.sql.SQLException) root;
+        assertEquals("P0001", sqlRoot.getSQLState(),
+                "superuser DELETE 拒绝必须是 P0001（PL/pgSQL RAISE EXCEPTION），来自 append-only trigger");
+        assertNotEquals("42501", sqlRoot.getSQLState(),
+                "superuser 拒绝不得是 42501（那是 REVOKE 权限拒绝）");
+        assertTrue(sqlRoot.getMessage().contains("audit_event is append-only"),
+                "trigger 消息必须包含 'audit_event is append-only': " + sqlRoot.getMessage());
     }
 
     // ==================== TEST-OPS-012: 普通事务回滚后 BEFORE_COMMIT 审计不存在 ====================
