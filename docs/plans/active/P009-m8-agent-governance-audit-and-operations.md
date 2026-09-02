@@ -44,12 +44,13 @@ governing_document: docs/09-delivery-plan.md（M8 里程碑）
 
 - 分支：`feat/m8-agent-governance-operations`。
 - Worktree：`.worktrees/m8`。
-- 基线：M7 stacked commit `df7d57d`。项目负责人 2026-08-31 确认允许 M8 在 M7 合并前通过 stacked branch 提前开发。M7 合入 main 后 M8 必须执行 `git merge origin/main` 同步基线、解决冲突并重新运行全量验证；M8 不得在同步最新 main 前提交最终 PR 或合入 main。
-- M7 当前自动验证基线：Java 338/338、Python 88/88、前端 65/65；P008 仍为 Review，PAGE-COL-001/PAGE-OWN-003、文档和人工验收尚未收口。
-- 已有数据库：V13 `agent_control`、`work_item`、`failed_task`；V18/V19/V20/V21/V22 已扩展 WorkItem、审批、超时和催缴能力。
-- 已有代码：AgentControl 只读门禁、WorkItem 创建/幂等创建、FailedTask 登记；M8 管理 REST Controller、审计持久化和看板尚不存在。
+- M7 已完成并合入 main（PR #33），P008 已归档 `docs/plans/completed/`。
+- M8 已同步 `origin/main@6fb527f`（merge commit `82fb3e5`）。
+- V23 AuditEvent Migration 已实现：`audit_event` 表、FORCE RLS、`application_role` 最小权限（SELECT/INSERT，REVOKE UPDATE/DELETE）、append-only trigger、不可变约束。
+- M8-1 已实现并验证：AuditEvent 原子插入（ON CONFLICT DO NOTHING）、规范化哈希（canonical Jackson JSON + SHA-256）、ToolPipeline 审计闭环（SUCCESS/REJECTED/FAILURE，每调用最多一条）、HTTP 边界验证与 Idempotency-Key 进入 Pipeline、可信 businessDomain（`trustedBusinessDomain` 映射 agentType→domain）、TenantContext 作用域隔离、FailedTaskService/WorkItemService 显式 businessDomain。
+- 当前验证基线：Java 401/401、Python 89/89、前端 73/73。
 - 已有前端：PAGE-AGT-002 为占位页；PAGE-HOME-001 尚未完整实现；PAGE-AUDIT-001 尚不存在。
-- API Contract v1.0.9 已定义 M8 端点，BLK-P009-001～006 已关闭，M8-1 可开始实施。
+- M8-2～M8-8 尚未实施。
 
 ## 3. 工作范围
 

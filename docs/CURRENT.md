@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.58.0
+version: 1.59.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-01
+last_updated: 2026-09-02
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
