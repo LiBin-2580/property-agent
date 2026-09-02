@@ -28,6 +28,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -659,12 +660,13 @@ class AgentControlManagementIntegrationTest {
     private UUID seedOwnerAccount() {
         UUID contactId = UUID.randomUUID();
         UUID ownerId = UUID.randomUUID();
+        String phone = "138" + String.format("%08d", Math.abs(contactId.hashCode() % 100000000));
         seed.update("INSERT INTO owner_contact(id,tenant_id,community_id,name,phone,version,created_at,updated_at)"
                         + " VALUES(?,?,?,?,?,0,NOW(),NOW()) ON CONFLICT (id) DO NOTHING",
-                contactId, TENANT_A, COMMUNITY_A, "测试业主", "13800000001");
+                contactId, TENANT_A, COMMUNITY_A, "测试业主-" + contactId.toString().substring(0, 4), phone);
         seed.update("INSERT INTO owner_account(id,tenant_id,community_id,contact_id,phone,password_hash,status,version,created_at,updated_at)"
                         + " VALUES(?,?,?,?,?,'$2a$10$test','ACTIVE',0,NOW(),NOW()) ON CONFLICT (id) DO NOTHING",
-                ownerId, TENANT_A, COMMUNITY_A, contactId, "13800000001");
+                ownerId, TENANT_A, COMMUNITY_A, contactId, phone);
         return ownerId;
     }
 
@@ -823,6 +825,192 @@ class AgentControlManagementIntegrationTest {
         assertEquals(0L, runningCount, "业务异常后 RUNNING 记录应被清理");
     }
 
+    @Test
+    void expiredCompletedKey_canBeClaimed() throws Exception {
+        String rawKey = "expired-completed-" + UUID.randomUUID();
+        String storageKey = computeStorageKey(rawKey);
+        String requestHash = computeRequestHash("AGENT", AgentScopeConstants.CUSTOMER_SERVICE, "过期完成重试");
+
+        // 插入已过期的 COMPLETED 记录
+        String oldResponse = "{\"id\":\"" + UUID.randomUUID() + "\",\"scopeType\":\"AGENT\","
+                + "\"scopeId\":\"" + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"scopeName\":\"\","
+                + "\"state\":\"PAUSED\",\"reason\":\"旧原因\",\"operatedBy\":\"旧操作者\","
+                + "\"operatedAt\":\"2026-01-01T00:00:00Z\",\"version\":\"0\"}";
+        seed.update("INSERT INTO idempotency_record (tenant_id, key, request_hash, status, response, created_at, expires_at)"
+                        + " VALUES (?::uuid, ?, ?, 'COMPLETED', ?::jsonb, NOW() - INTERVAL '2 days', NOW() - INTERVAL '1 hour')",
+                TENANT_A.toString(), storageKey, requestHash, oldResponse);
+
+        // 过期 COMPLETED 记录应可被重新 claim
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-001"))
+                        .with(csrf())
+                        .header("Idempotency-Key", rawKey)
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"过期完成重试\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("PAUSED"));
+    }
+
+    // ==================== 角色权限矩阵测试 ====================
+
+    @Test
+    void role002_conversationPause_success() throws Exception {
+        UUID convId = seedConversation();
+        setContextAndMock("ROLE-002");
+
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-002"))
+                        .with(csrf())
+                        .header("Idempotency-Key", "r002-conv-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"CONVERSATION\",\"scopeId\":\""
+                                + convId + "\",\"reason\":\"客服暂停\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("PAUSED"));
+    }
+
+    @Test
+    void role002_agentPause_forbidden() throws Exception {
+        setContextAndMock("ROLE-002");
+
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-002"))
+                        .with(csrf())
+                        .header("Idempotency-Key", "r002-agent-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"无权\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void role003_collectionPause_success() throws Exception {
+        UUID taskId = seedCollectionTask();
+        setContextAndMock("ROLE-003");
+
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-003"))
+                        .with(csrf())
+                        .header("Idempotency-Key", "r003-col-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"COLLECTION\",\"scopeId\":\""
+                                + taskId + "\",\"reason\":\"财务暂停\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("PAUSED"));
+    }
+
+    @Test
+    void role003_conversationPause_forbidden() throws Exception {
+        setContextAndMock("ROLE-003");
+
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-003"))
+                        .with(csrf())
+                        .header("Idempotency-Key", "r003-conv-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"CONVERSATION\",\"scopeId\":\""
+                                + UUID.randomUUID() + "\",\"reason\":\"无权\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void role004_list_forbidden() throws Exception {
+        setContextAndMock("ROLE-004");
+
+        mockMvc.perform(get("/api/v1/agent-controls")
+                        .with(authenticatedUser("ROLE-004")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void randomUuidOwner_returns404() throws Exception {
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-001"))
+                        .with(csrf())
+                        .header("Idempotency-Key", "random-owner-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"OWNER\",\"scopeId\":\""
+                                + UUID.randomUUID() + "\",\"reason\":\"随机 UUID\"}"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void randomUuidConversation_returns404() throws Exception {
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-001"))
+                        .with(csrf())
+                        .header("Idempotency-Key", "random-conv-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"CONVERSATION\",\"scopeId\":\""
+                                + UUID.randomUUID() + "\",\"reason\":\"随机 UUID\"}"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void randomUuidCollection_returns404() throws Exception {
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-001"))
+                        .with(csrf())
+                        .header("Idempotency-Key", "random-col-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"COLLECTION\",\"scopeId\":\""
+                                + UUID.randomUUID() + "\",\"reason\":\"随机 UUID\"}"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void ownerPauseWithRealObject_success() throws Exception {
+        UUID ownerId = seedOwnerAccount();
+
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-001"))
+                        .with(csrf())
+                        .header("Idempotency-Key", "owner-real-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"OWNER\",\"scopeId\":\""
+                                + ownerId + "\",\"reason\":\"业主暂停\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("PAUSED"))
+                .andExpect(jsonPath("$.scopeName").isNotEmpty());
+    }
+
+    @Test
+    void conversationPauseWithRealObject_success() throws Exception {
+        UUID convId = seedConversation();
+
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-001"))
+                        .with(csrf())
+                        .header("Idempotency-Key", "conv-real-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"CONVERSATION\",\"scopeId\":\""
+                                + convId + "\",\"reason\":\"对话暂停\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("PAUSED"))
+                .andExpect(jsonPath("$.scopeName").isNotEmpty());
+    }
+
+    @Test
+    void invalidScopeType_returns400() throws Exception {
+        mockMvc.perform(get("/api/v1/agent-controls")
+                        .with(authenticatedUser("ROLE-001"))
+                        .param("scopeType", "INVALID_TYPE"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void emptyReason_returns400() throws Exception {
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-001"))
+                        .with(csrf())
+                        .header("Idempotency-Key", "empty-reason-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
     // ==================== 辅助方法 ====================
 
     /**
@@ -849,6 +1037,54 @@ class AgentControlManagementIntegrationTest {
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
+    }
+
+    private UUID seedConversation() {
+        UUID convId = UUID.randomUUID();
+        UUID ownerId = seedOwnerAccount();
+        seed.update("INSERT INTO conversation(id,tenant_id,community_id,owner_account_id,unit_id,status,control_state,version,created_at,updated_at)"
+                        + " VALUES(?,?,?,?,NULL,'OPEN','AGENT_ACTIVE',0,NOW(),NOW()) ON CONFLICT (id) DO NOTHING",
+                convId, TENANT_A, COMMUNITY_A, ownerId);
+        return convId;
+    }
+
+    private UUID seedCollectionTask() {
+        UUID taskId = UUID.randomUUID();
+        UUID billId = UUID.randomUUID();
+        UUID unitId = UUID.randomUUID();
+        UUID buildingId = UUID.randomUUID();
+        UUID ownerId = UUID.randomUUID();
+        UUID contactId = UUID.randomUUID();
+        String phone = "139" + String.format("%08d", Math.abs(contactId.hashCode() % 100000000));
+
+        // Seed building + unit (FK dependencies)
+        seed.update("INSERT INTO building(id,tenant_id,community_id,name,code) VALUES(?,?,?,?,?)"
+                        + " ON CONFLICT (id) DO NOTHING",
+                buildingId, TENANT_A, COMMUNITY_A, "催缴楼-" + buildingId.toString().substring(0, 4), "COL");
+        seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version)"
+                        + " VALUES(?,?,?,?,?,?,0) ON CONFLICT (id) DO NOTHING",
+                unitId, TENANT_A, COMMUNITY_A, buildingId, "COL-101", 80.0);
+
+        seed.update("INSERT INTO owner_contact(id,tenant_id,community_id,name,phone,version,created_at,updated_at)"
+                        + " VALUES(?,?,?,?,?,0,NOW(),NOW()) ON CONFLICT (id) DO NOTHING",
+                contactId, TENANT_A, COMMUNITY_A, "催缴业主-" + contactId.toString().substring(0, 4), phone);
+        seed.update("INSERT INTO owner_account(id,tenant_id,community_id,contact_id,phone,password_hash,status,version,created_at,updated_at)"
+                        + " VALUES(?,?,?,?,?,'$2a$10$test','ACTIVE',0,NOW(),NOW()) ON CONFLICT (id) DO NOTHING",
+                ownerId, TENANT_A, COMMUNITY_A, contactId, phone);
+
+        LocalDate periodStart = LocalDate.of(2020, 1, 1).plusDays(Math.abs(taskId.hashCode() % 365));
+        seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,"
+                        + "period_start,period_end,due_date,status,confirmed_at,version)"
+                        + " VALUES(?,?,?,?,?,'PROPERTY_FEE',1000,0,1000,?::date,?::date,?::date,'CONFIRMED_UNPAID',NOW(),0)"
+                        + " ON CONFLICT (id) DO NOTHING",
+                billId, TENANT_A, COMMUNITY_A, unitId,
+                "BILL-CT-" + billId.toString().substring(0, 8),
+                periodStart.toString(), periodStart.plusDays(28).toString(), "2021-12-15");
+
+        seed.update("INSERT INTO collection_task(id,tenant_id,community_id,bill_id,unit_id,owner_account_id,status,current_stage,version,created_at,updated_at)"
+                        + " VALUES(?,?,?,?,?,?,?,?,1,NOW(),NOW()) ON CONFLICT (id) DO NOTHING",
+                taskId, TENANT_A, COMMUNITY_A, billId, unitId, ownerId, "ACTIVE", 1);
+        return taskId;
     }
 
     /**

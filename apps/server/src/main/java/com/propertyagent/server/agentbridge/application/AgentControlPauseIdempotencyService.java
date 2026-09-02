@@ -50,14 +50,16 @@ public class AgentControlPauseIdempotencyService {
 
         String storageKey = toStorageKey(rawIdempotencyKey);
 
-        // 1. 尝试原子 claim（INSERT 或过期重新 claim）
+        // 1. 先原子 claim
         int claimed = idempotencyMapper.atomicClaim(tenantId.toString(), storageKey, requestHash);
         if (claimed == 1) {
-            // Claim 成功，执行实际逻辑
             try {
                 AgentControlManagementService.AgentControlResponse result = action.get();
                 String json = serializeResponse(result);
-                idempotencyMapper.complete(tenantId.toString(), storageKey, requestHash, json);
+                int completed = idempotencyMapper.complete(tenantId.toString(), storageKey, requestHash, json);
+                if (completed != 1) {
+                    throw new IdempotencyStateException("幂等完成标记受影响行数异常", null);
+                }
                 return result;
             } catch (BusinessException e) {
                 deleteRunningIfMatch(tenantId, storageKey, requestHash);
@@ -68,7 +70,7 @@ public class AgentControlPauseIdempotencyService {
             }
         }
 
-        // 2. claim=0：读取现有记录（可能并发 claim 失败或未过期记录已存在）
+        // 2. claim=0：读取现有记录
         return handleExistingRecord(tenantId, storageKey, requestHash, action, 0);
     }
 
@@ -91,7 +93,10 @@ public class AgentControlPauseIdempotencyService {
                 try {
                     AgentControlManagementService.AgentControlResponse result = action.get();
                     String json = serializeResponse(result);
-                    idempotencyMapper.complete(tenantId.toString(), storageKey, requestHash, json);
+                    int completed = idempotencyMapper.complete(tenantId.toString(), storageKey, requestHash, json);
+                    if (completed != 1) {
+                        throw new IdempotencyStateException("幂等完成标记受影响行数异常", null);
+                    }
                     return result;
                 } catch (BusinessException e) {
                     deleteRunningIfMatch(tenantId, storageKey, requestHash);

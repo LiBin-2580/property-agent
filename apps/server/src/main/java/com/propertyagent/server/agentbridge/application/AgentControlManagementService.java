@@ -374,9 +374,13 @@ public class AgentControlManagementService {
     }
 
     private AgentControlVersionConflictException versionConflictException(AgentControl current) {
-        AgentControlResponse currentResponse = current != null
-                ? toResponse(current, null, null) : null;
-        return new AgentControlVersionConflictException(currentResponse);
+        if (current == null) {
+            return new AgentControlVersionConflictException(null);
+        }
+        TenantContext ctx = TenantContext.current();
+        String scopeName = ctx != null ? resolveSingleScopeName(ctx, current.getScopeType(), current.getScopeId()) : null;
+        String operatorName = ctx != null ? resolveSingleOperatorName(ctx.tenantId(), current.getOperatedBy()) : null;
+        return new AgentControlVersionConflictException(toResponse(current, scopeName, operatorName));
     }
 
     // ── Audit ──
