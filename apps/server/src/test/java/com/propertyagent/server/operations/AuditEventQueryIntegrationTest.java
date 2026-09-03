@@ -1,9 +1,6 @@
 package com.propertyagent.server.operations;
 
 import com.propertyagent.server.identity.api.CurrentActorService;
-import com.propertyagent.server.operations.api.AuditEventService;
-import com.propertyagent.server.operations.domain.AuditEvent;
-import com.propertyagent.server.operations.repository.AuditEventRepository;
 import com.propertyagent.server.shared.TenantContext;
 import io.minio.MinioClient;
 import org.junit.jupiter.api.BeforeEach;
@@ -11,6 +8,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -67,22 +66,27 @@ class AuditEventQueryIntegrationTest {
     @Autowired
     private MockMvc mockMvc;
 
-    @Autowired
-    private AuditEventRepository auditEventRepository;
-
     private static final UUID TENANT_A = UUID.fromString("11111111-1111-1111-1111-111111111111");
     private static final UUID COMMUNITY_A = UUID.fromString("22222222-2222-2222-2222-222222222222");
     private static final UUID TENANT_B = UUID.fromString("99999999-9999-9999-9999-999999999999");
     private static final UUID COMMUNITY_B = UUID.fromString("88888888-8888-8888-8888-888888888888");
     private static final UUID OPERATOR_ID = UUID.fromString("55555555-5555-5555-5555-555555555555");
 
+    private JdbcTemplate seed;
+
     @BeforeEach
     void setUp() {
         setContextAndMock("ROLE-001");
-        // Clean audit_event via TRUNCATE (trigger blocks DELETE)
-        var ds = new org.springframework.jdbc.datasource.DriverManagerDataSource(
-                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
-        new org.springframework.jdbc.core.JdbcTemplate(ds).execute("TRUNCATE TABLE audit_event");
+        if (seed == null) {
+            seed = new JdbcTemplate(new DriverManagerDataSource(
+                    POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
+        }
+        seed.execute("TRUNCATE TABLE audit_event");
+        // Create Tenant B for cross-tenant tests
+        seed.update("INSERT INTO tenant(id,name) VALUES(?,?) ON CONFLICT DO NOTHING",
+                TENANT_B, "Tenant B");
+        seed.update("INSERT INTO community(id,tenant_id,name) VALUES(?,?,?) ON CONFLICT DO NOTHING",
+                COMMUNITY_B, TENANT_B, "Community B");
     }
 
     // ==================== 角色域裁剪 ====================
@@ -259,22 +263,14 @@ class AuditEventQueryIntegrationTest {
 
     private UUID appendEventForTenant(String domain, String actorType, UUID actorId,
                                        UUID tenantId, UUID communityId) {
-        AuditEvent event = new AuditEvent();
-        event.setId(UUID.randomUUID());
-        event.setTenantId(tenantId);
-        event.setCommunityId(communityId);
-        event.setBusinessDomain(domain);
-        event.setOccurredAt(Instant.now());
-        event.setActorType(actorType);
-        event.setActorId(actorId);
-        event.setAction("TEST_ACTION");
-        event.setObjectType("test_object");
-        event.setObjectId(UUID.randomUUID());
-        event.setResult(AuditEvent.RESULT_SUCCESS);
-        event.setCorrelationId("test-correlation");
-        event.setCreatedAt(Instant.now());
-        auditEventRepository.append(event, communityId);
-        return event.getId();
+        UUID id = UUID.randomUUID();
+        seed.update("INSERT INTO audit_event(id,tenant_id,community_id,business_domain,occurred_at,"
+                        + "actor_type,actor_id,action,object_type,object_id,result,correlation_id,event_hash,created_at)"
+                        + " VALUES(?,?,?,?,NOW(),?,?,?,?,?,?,?,?,NOW())",
+                id, tenantId, communityId, domain, actorType, actorId,
+                "TEST_ACTION", "test_object", UUID.randomUUID(), "SUCCESS", "test-correlation",
+                String.format("%064x", new java.math.BigInteger(id.toString().replace("-", ""), 16)));
+        return id;
     }
 
     private void setContextAndMock(String... roles) {

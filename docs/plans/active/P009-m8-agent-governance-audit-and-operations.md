@@ -68,7 +68,8 @@ governing_document: docs/09-delivery-plan.md（M8 里程碑）
 - M8-6b 已完成：PAGE-AUDIT-001（11 个筛选条件、分页、详情抽屉、对象跳转、context 脱敏展示、路由+导航）。
 - M8-6c 已完成：PAGE-HOME-001（Dashboard 摘要集成、授权导航）+ PAGE-OWN-001（业主状态卡片、不暴露内部数据）。
 - M8-7a 已完成：安全矩阵（FailedTaskSecurityIntegrationTest 11 tests：跨 Tenant 逐字段一致、角色域 403、拒绝路径无副作用、状态机非法转换、连续请求无泄漏）。
-- M8-8 尚未实施。
+- M8-8 已完成：Evidence（P009-M8-evidence.md）、TEST-UAT-001 人工验收脚本。
+- 等待独立 Review 和人工 UAT。
 
 ## 3. 工作范围
 
@@ -389,7 +390,7 @@ git diff --check
 - [x] 2026-09-03：M8-6b PAGE-AUDIT-001——AuditEventPage.vue（11 个筛选条件：businessDomain/actorType/action/riskLevel/result/correlationId/objectType/objectId/from/to + 重置按钮；el-table 分页列表含时间/业务域/操作者类型/操作者名称/动作/风险等级/对象类型/结果/关联 ID 列；el-drawer 详情抽屉含 el-descriptions 全字段展示；对象跳转链接（conversation/work_order/agent_control/failed_task/work_item 路由映射）；context JSON 脱敏展示；路由 /admin/audit-events ROLE-001/002/003/004；AdminLayout 导航菜单入口）。vue-tsc pass、eslint 0 errors。
 - [x] 2026-09-03：M8-6c PAGE-HOME-001 + PAGE-OWN-001——AdminHome.vue（getDashboardSummary 集成、6 项指标卡片：pendingWorkItems/overdueWorkOrders/pendingApprovals/activeDisputes/pausedAgents/arrearsSummary、不可用指标 el-alert 提示、13 个授权导航入口含 ROLE 过滤）；OwnerHome.vue（房屋摘要、账单/报修/消息状态卡片含图标、不暴露内部失败任务/审计/模型错误/Prompt）。vue-tsc pass、eslint 0 errors。
 - [x] 2026-09-03：M8-7a 安全矩阵——FailedTaskSecurityIntegrationTest 11 tests（TEST-SEC-006：跨 Tenant takeover/retry/getEvent 与随机 UUID 响应逐字段一致；TEST-AGT-001：角色域 ROLE-002/003 越权 403；TEST-REL-002：STATE_CONFLICT/VERSION_CONFLICT/403 拒绝路径无 WorkItem 副作用；TEST-SM-010：TAKEN_OVER 不可再次 takeover、RECOVERED 不可 takeover；连续 A→B→A 请求无上下文泄漏）。Java compile clean。
-- [ ] M8-8 实施。
+- [x] 2026-09-04：M8-8 Evidence 与 UAT——P009-M8-evidence.md（Java 101/129 M8 测试通过、前端 typecheck/lint pass、OpenAPI valid）；TEST-UAT-001-manual-acceptance.md（8 步验收脚本：登录、首页、Agent 控制、审计查询、业主端、跨页面跳转、错误场景、移动端）。等待独立 Review 和人工 UAT。
 
 ## 13. 发现与意外
 

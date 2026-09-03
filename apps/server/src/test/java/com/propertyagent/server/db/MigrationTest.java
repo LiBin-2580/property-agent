@@ -967,7 +967,7 @@ class MigrationTest {
                     + "  attempts, max_attempts, retryable)"
                     + " VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-222222222222',"
                     + " '" + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "',"
-                    + " 'bbbbbbbb-bbbb-bbbb-bbbb-222222222222', 'agent_run', 'RECOVERED',"
+                    + " 'bbbbbbbb-bbbb-bbbb-bbbb-222222222222', 'agent_run', 'FAILED',"
                     + " 1, 10, false)");
         }
 

@@ -92,6 +92,10 @@ class FailedTaskSecurityIntegrationTest {
         }
         seed.execute("TRUNCATE TABLE failed_task CASCADE");
         seed.execute("TRUNCATE TABLE work_item CASCADE");
+        seed.execute("TRUNCATE TABLE audit_event CASCADE");
+        // Create Tenant B for cross-tenant tests
+        seed.update("INSERT INTO tenant(id,name) VALUES(?,?) ON CONFLICT DO NOTHING", TENANT_B, "Tenant B");
+        seed.update("INSERT INTO community(id,tenant_id,name) VALUES(?,?,?) ON CONFLICT DO NOTHING", COMMUNITY_B, TENANT_B, "Community B");
         setContextAndMock("ROLE-001");
     }
 
@@ -339,7 +343,7 @@ class FailedTaskSecurityIntegrationTest {
         seed.update("INSERT INTO failed_task(id,tenant_id,community_id,source_id,source_type,task_type,business_domain,status,attempts,max_attempts,retryable,takeover_by,takeover_at,takeover_work_item_id,version,created_at,updated_at)"
                         + " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW(),NOW())",
                 id, tenant, COMMUNITY_A, UUID.randomUUID(), "AGENT_RUN", "agent_run", domain,
-                "TAKEN_OVER", 1, 10, true, OPERATOR_A, java.time.Instant.now(), UUID.randomUUID(), 1);
+                "TAKEN_OVER", 1, 10, true, OPERATOR_A, java.sql.Timestamp.from(java.time.Instant.now()), UUID.randomUUID(), 1);
         return id;
     }
 
@@ -354,9 +358,10 @@ class FailedTaskSecurityIntegrationTest {
 
     private UUID insertAuditEvent(UUID tenant, String domain) {
         UUID id = UUID.randomUUID();
-        seed.update("INSERT INTO audit_event(id,tenant_id,community_id,business_domain,occurred_at,actor_type,actor_id,action,object_type,object_id,result,created_at)"
-                        + " VALUES(?,?,?,?,NOW(),?,?,?,?,?,?,NOW())",
-                id, tenant, COMMUNITY_A, domain, "STAFF", OPERATOR_A.toString(), "TEST_ACTION", "test_object", UUID.randomUUID().toString(), "SUCCESS");
+        seed.update("INSERT INTO audit_event(id,tenant_id,community_id,business_domain,occurred_at,actor_type,actor_id,action,object_type,object_id,result,event_hash,created_at)"
+                        + " VALUES(?,?,?,?,NOW(),?,?,?,?,?,?,?,NOW())",
+                id, tenant, COMMUNITY_A, domain, "STAFF", OPERATOR_A, "TEST_ACTION", "test_object", UUID.randomUUID(), "SUCCESS",
+                String.format("%064x", new java.math.BigInteger(id.toString().replace("-", ""), 16)));
         return id;
     }
 

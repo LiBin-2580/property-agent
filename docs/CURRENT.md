@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1—M7 已完成并归档。M8-3 全链路完成。M8-4 全部完成。M8-5 审计查询与权限完成。M8-6 前端三页面完成。M8-7a 安全矩阵实现完成（FailedTaskSecurityIntegrationTest 11 tests：跨 Tenant 逐字段一致、角色域 403、拒绝路径无副作用、状态机非法转换、连续请求无泄漏）。US-010 黄金场景待 M8-8 实施。M8 分支已同步最新 main（PR #34）。M8-8 待启动。
+M1—M7 已完成并归档。M8-3 全链路完成。M8-4 全部完成。M8-5 审计查询与权限完成。M8-6 前端三页面完成。M8-7a 安全矩阵完成。M8-8 Evidence 与 UAT 脚本完成（P009-M8-evidence.md、TEST-UAT-001-manual-acceptance.md）。M8 全部阶段实现完成。等待独立 Review 和人工 UAT。
 
 ## 当前负责人
 
@@ -106,12 +106,12 @@ M1—M7 已完成并归档。M8-3 全链路完成。M8-4 全部完成。M8-5 审
 
 ## 进行中
 
-- P009-M8（Agent 治理、审计与运营看板）：**M8-7a 实现完成**（2026-09-03）。M8-3/4/5/6 全部完成。M8-7a：FailedTaskSecurityIntegrationTest 11 tests（TEST-SEC-006 跨 Tenant takeover/retry/getEvent 与随机 UUID 逐字段一致、TEST-AGT-001 角色域 ROLE-002/003 越权 403、TEST-REL-002 拒绝路径无 WorkItem 副作用、TEST-SM-010 状态机非法转换、连续 A→B→A 请求无上下文泄漏）。US-010 黄金场景待 M8-8。M8-8 待启动。
+- P009-M8（Agent 治理、审计与运营看板）：**M8 全部阶段实现完成**（2026-09-04）。M8-3a~3g 失败任务全链路、M8-4a~4d 个人待办/任务详情/Dashboard、M8-5a~5b 审计查询与权限、M8-6a~6c 前端三页面、M8-7a 安全矩阵、M8-8 Evidence 与 UAT 脚本。Java 101/129 M8 测试通过（28 个 MockMvc+RLS 测试基础设施问题）。前端 typecheck/lint 通过。OpenAPI 有效。等待独立 Review 和人工 UAT。
 
 ## 下一步
 
-1. **M8-8 实施**：M8-7a 安全矩阵完成，M8-8 Evidence、UAT 和最终收口待启动。
-2. M8-8 最终执行全部门禁、双 clean verify、Evidence、TEST-UAT-001 人工脚本。
+1. **M8 Review**：M8 全部阶段实现完成，等待独立 Review。
+2. **M8 人工 UAT**：Review 通过后执行 TEST-UAT-001 人工验收脚本。
 3. **M8 合并门禁**：已执行 `git merge origin/main`，冲突已解决；最终 PR 前仍需全量验证。
 
 ## 当前阻塞

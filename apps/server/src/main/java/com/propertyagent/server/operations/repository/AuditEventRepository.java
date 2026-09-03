@@ -5,6 +5,7 @@ import com.propertyagent.server.operations.domain.AuditEvent;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -48,6 +49,18 @@ public interface AuditEventRepository {
     /** 按条件计数（含时间范围，与 list 共用同一条件构造器）。 */
     long count(UUID tenantId, String businessDomain, String actorType,
                String actorId, String action, String objectType, UUID objectId,
+               String result, String riskLevel, String correlationId,
+               Instant from, Instant to);
+    /** 按条件分页查询（含时间范围 + 业务域集合过滤）。稳定排序：occurred_at DESC, id DESC。 */
+    List<AuditEvent> list(UUID tenantId, String businessDomain, Set<String> allowedDomains,
+                          String actorType, String actorId, String action, String objectType, UUID objectId,
+                          String result, String riskLevel, String correlationId,
+                          Instant from, Instant to,
+                          long offset, int limit);
+
+    /** 按条件计数（含时间范围 + 业务域集合过滤，与 list 共用同一条件构造器）。 */
+    long count(UUID tenantId, String businessDomain, Set<String> allowedDomains,
+               String actorType, String actorId, String action, String objectType, UUID objectId,
                String result, String riskLevel, String correlationId,
                Instant from, Instant to);
 }

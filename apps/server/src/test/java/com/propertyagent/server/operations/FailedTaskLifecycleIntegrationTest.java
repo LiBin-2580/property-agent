@@ -78,9 +78,9 @@ class FailedTaskLifecycleIntegrationTest {
                     + "CONSTRAINT chk_ft_version_nn CHECK (version >= 0),"
                     + "CONSTRAINT chk_ft_status_consistency CHECK ("
                     + "  CASE WHEN status = 'TAKEN_OVER' THEN takeover_by IS NOT NULL AND takeover_at IS NOT NULL AND takeover_work_item_id IS NOT NULL ELSE TRUE END"
-                    + "  AND"
+                    + "  AND "
                     + "  CASE WHEN status IN ('RETRY_SUBMITTED', 'RECOVERED') THEN retry_task_id IS NOT NULL ELSE TRUE END"
-                    + ")");
+                    + "))");
             s.execute("CREATE UNIQUE INDEX uq_ft_takeover_wi ON failed_task(takeover_work_item_id) WHERE takeover_work_item_id IS NOT NULL");
             s.execute("CREATE OR REPLACE FUNCTION failed_task_no_delete() RETURNS TRIGGER AS $$ BEGIN RAISE EXCEPTION 'failed_task is append-only' USING ERRCODE = 'P0001'; END; $$ LANGUAGE plpgsql");
             s.execute("CREATE TRIGGER trg_failed_task_no_delete BEFORE DELETE ON failed_task FOR EACH ROW EXECUTE FUNCTION failed_task_no_delete()");

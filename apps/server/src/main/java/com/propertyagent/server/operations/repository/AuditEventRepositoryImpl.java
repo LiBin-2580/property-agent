@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Repository
@@ -93,6 +94,31 @@ public class AuditEventRepositoryImpl implements AuditEventRepository {
         return mapper.selectCount(w);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<AuditEvent> list(UUID tenantId, String businessDomain, Set<String> allowedDomains,
+                                  String actorType, String actorId, String action, String objectType, UUID objectId,
+                                  String result, String riskLevel, String correlationId,
+                                  Instant from, Instant to,
+                                  long offset, int limit) {
+        LambdaQueryWrapper<AuditEvent> w = buildFilterWithDomains(tenantId, businessDomain, allowedDomains,
+                actorType, actorId, action, objectType, objectId, result, riskLevel, correlationId, from, to);
+        w.orderByDesc(AuditEvent::getOccurredAt).orderByDesc(AuditEvent::getId);
+        w.last("LIMIT " + limit + " OFFSET " + offset);
+        return mapper.selectList(w);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public long count(UUID tenantId, String businessDomain, Set<String> allowedDomains,
+                      String actorType, String actorId, String action, String objectType, UUID objectId,
+                      String result, String riskLevel, String correlationId,
+                      Instant from, Instant to) {
+        LambdaQueryWrapper<AuditEvent> w = buildFilterWithDomains(tenantId, businessDomain, allowedDomains,
+                actorType, actorId, action, objectType, objectId, result, riskLevel, correlationId, from, to);
+        return mapper.selectCount(w);
+    }
+
     private LambdaQueryWrapper<AuditEvent> buildFilter(
             UUID tenantId, String businessDomain, String actorType,
             String actorId, String action, String objectType, UUID objectId,
@@ -102,7 +128,44 @@ public class AuditEventRepositoryImpl implements AuditEventRepository {
                 .eq(AuditEvent::getTenantId, tenantId);
         if (businessDomain != null) w = w.eq(AuditEvent::getBusinessDomain, businessDomain);
         if (actorType != null) w = w.eq(AuditEvent::getActorType, actorType);
-        if (actorId != null) w = w.eq(AuditEvent::getActorId, actorId);
+        if (actorId != null) {
+            try {
+                w = w.eq(AuditEvent::getActorId, UUID.fromString(actorId));
+            } catch (IllegalArgumentException ignored) {
+                w = w.eq(AuditEvent::getActorId, actorId);
+            }
+        }
+        if (action != null) w = w.eq(AuditEvent::getAction, action);
+        if (objectType != null) w = w.eq(AuditEvent::getObjectType, objectType);
+        if (objectId != null) w = w.eq(AuditEvent::getObjectId, objectId);
+        if (result != null) w = w.eq(AuditEvent::getResult, result);
+        if (riskLevel != null) w = w.eq(AuditEvent::getRiskLevel, riskLevel);
+        if (correlationId != null) w = w.eq(AuditEvent::getCorrelationId, correlationId);
+        if (from != null) w = w.ge(AuditEvent::getOccurredAt, from);
+        if (to != null) w = w.le(AuditEvent::getOccurredAt, to);
+        return w;
+    }
+
+    private LambdaQueryWrapper<AuditEvent> buildFilterWithDomains(
+            UUID tenantId, String businessDomain, Set<String> allowedDomains,
+            String actorType, String actorId, String action, String objectType, UUID objectId,
+            String result, String riskLevel, String correlationId,
+            Instant from, Instant to) {
+        LambdaQueryWrapper<AuditEvent> w = new LambdaQueryWrapper<AuditEvent>()
+                .eq(AuditEvent::getTenantId, tenantId);
+        if (businessDomain != null) {
+            w = w.eq(AuditEvent::getBusinessDomain, businessDomain);
+        } else if (allowedDomains != null && !allowedDomains.isEmpty()) {
+            w = w.in(AuditEvent::getBusinessDomain, allowedDomains);
+        }
+        if (actorType != null) w = w.eq(AuditEvent::getActorType, actorType);
+        if (actorId != null) {
+            try {
+                w = w.eq(AuditEvent::getActorId, UUID.fromString(actorId));
+            } catch (IllegalArgumentException ignored) {
+                w = w.eq(AuditEvent::getActorId, actorId);
+            }
+        }
         if (action != null) w = w.eq(AuditEvent::getAction, action);
         if (objectType != null) w = w.eq(AuditEvent::getObjectType, objectType);
         if (objectId != null) w = w.eq(AuditEvent::getObjectId, objectId);

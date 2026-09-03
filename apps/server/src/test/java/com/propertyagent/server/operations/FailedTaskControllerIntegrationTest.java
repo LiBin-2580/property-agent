@@ -322,7 +322,7 @@ class FailedTaskControllerIntegrationTest {
         seed.update("INSERT INTO failed_task(id,tenant_id,community_id,source_id,source_type,task_type,business_domain,status,attempts,max_attempts,retryable,takeover_by,takeover_at,takeover_work_item_id,version,created_at,updated_at)"
                         + " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW(),NOW())",
                 id, TENANT_A, COMMUNITY_A, UUID.randomUUID(), "AGENT_RUN", "agent_run", domain,
-                "TAKEN_OVER", 1, 10, true, OPERATOR_ID, java.time.Instant.now(), UUID.randomUUID(), 1);
+                "TAKEN_OVER", 1, 10, true, OPERATOR_ID, java.sql.Timestamp.from(java.time.Instant.now()), UUID.randomUUID(), 1);
         return id;
     }
 

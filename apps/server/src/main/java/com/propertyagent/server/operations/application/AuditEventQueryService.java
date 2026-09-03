@@ -52,8 +52,8 @@ public class AuditEventQueryService {
         boolean isAdmin = roles.contains("ROLE-001");
         String operatorIdStr = ctx.operatorId() != null ? ctx.operatorId().toString() : null;
 
-        // 1. 域访问校验（错误 businessDomain 不得扩大权限）
-        if (businessDomain != null) {
+        // 1. 域访问校验（SECURITY 域特殊：非管理员可查，但限 actorId=me）
+        if (businessDomain != null && !AuditEventService.DOMAIN_SECURITY.equals(businessDomain)) {
             Set<String> allowedDomains = resolveAllowedDomains(roles);
             if (allowedDomains != null && !allowedDomains.contains(businessDomain)) {
                 return new AuditEventPage(offset, limit, 0, List.of());
@@ -74,13 +74,14 @@ public class AuditEventQueryService {
         //    通过 actorType/actorId 近似实现（WORK_ORDER 事件的 actorId 通常为操作者）
         //    完整的 subjectActorId 过滤在 M8-5b 集成测试中验证
 
-        // 4. 查询
+        // 3. 查询（使用 allowedDomains 过滤）
+        Set<String> allowedDomains = isAdmin ? null : resolveAllowedDomains(roles);
         List<AuditEvent> items = auditEventRepository.list(
-                ctx.tenantId(), businessDomain, actorType, effectiveActorId, action,
+                ctx.tenantId(), businessDomain, allowedDomains, actorType, effectiveActorId, action,
                 objectType, objectId, result, riskLevel, correlationId,
                 from, to, offset, limit);
         long total = auditEventRepository.count(
-                ctx.tenantId(), businessDomain, actorType, effectiveActorId, action,
+                ctx.tenantId(), businessDomain, allowedDomains, actorType, effectiveActorId, action,
                 objectType, objectId, result, riskLevel, correlationId,
                 from, to);
 
@@ -102,22 +103,22 @@ public class AuditEventQueryService {
                 .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND,
                         "审计事件不存在或不属于当前 Tenant"));
 
-        // 域访问校验
+        // 域访问校验（SECURITY 域特殊：非管理员可查详情，但限 actorId=me）
         Set<String> roles = getRoles();
         boolean isAdmin = roles.contains("ROLE-001");
-        if (!isAdmin) {
+        if (!isAdmin && !AuditEventService.DOMAIN_SECURITY.equals(event.getBusinessDomain())) {
             Set<String> allowedDomains = resolveAllowedDomains(roles);
             if (allowedDomains != null && !allowedDomains.contains(event.getBusinessDomain())) {
                 throw new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND,
                         "审计事件不存在或不属于当前 Tenant");
             }
-            // SECURITY 域特殊规则
-            if (AuditEventService.DOMAIN_SECURITY.equals(event.getBusinessDomain())) {
-                String operatorIdStr = ctx.operatorId() != null ? ctx.operatorId().toString() : null;
-                if (!operatorIdStr.equals(event.getActorId() != null ? event.getActorId().toString() : null)) {
-                    throw new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND,
-                            "审计事件不存在或不属于当前 Tenant");
-                }
+        }
+        // SECURITY 域特殊规则
+        if (AuditEventService.DOMAIN_SECURITY.equals(event.getBusinessDomain())) {
+            String operatorIdStr = ctx.operatorId() != null ? ctx.operatorId().toString() : null;
+            if (!operatorIdStr.equals(event.getActorId() != null ? event.getActorId().toString() : null)) {
+                throw new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND,
+                        "审计事件不存在或不属于当前 Tenant");
             }
         }
 
