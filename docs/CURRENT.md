@@ -107,6 +107,7 @@ M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 
 ## 进行中
 
 - P009-M8（Agent 治理、审计与运营看板）：**M8-2 实现与自动验证完成，已通过独立 Review**（2026-09-03，commit 58d1056）。Java 492/492、Python 89/89、前端 73/73 全绿。API Contract v1.1.1。M8-3 未开始。
+- **M8 链路四断点修复已完成**（2026-09-03，开发分支 `fix/m8-agent-link-breakpoints`）：业主消息不触发 Agent（MessageSendService 登记条件改为发送方语义，对齐 AI Agent Spec §6.3）、Java→Runtime 端口 8000→8081（RuntimeClient + app.agent-runtime.url 配置）、registry.py 四个 M4 工具路径 `/internal/tools/`→`/internal/agent-tools/`、PAUSED 登记检查补入 AgentRunRegistrationListener（与 processing_state 置位原子化）。冒烟新发现并修复断点 5-8（payload 422、checkpoint 连接 GC、main.py 依赖注入、list_run_metadata 自死锁、reply-message 双层幂等冲突）。`npm run verify` 全绿（Java 494/494、Python 89/89），本地三服务真实网关手工冒烟全链路打通。待合入 M8。
 
 ## 下一步
 

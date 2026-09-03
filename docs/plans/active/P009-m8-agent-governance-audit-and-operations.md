@@ -268,6 +268,7 @@ git diff --check
 - [x] 2026-09-02：M8-1 Review follow-up round 3 完成——ON CONFLICT(id) DO NOTHING 幂等（无 SAVEPOINT）、event_hash 全业务字段覆盖（canonical Jackson JSON + SHA-256）、ToolPipeline 统一异常出口（SUCCESS/REJECTED/FAILURE，每次最多一条审计）、HTTP Validation 与 Idempotency-Key 进入 Pipeline（precondition 可选参数）、TenantContext 作用域隔离与恢复、可信 businessDomain（trustedBusinessDomain 映射 agentType→domain）、FailedTaskService 接口显式 businessDomain（无默认重载）、WorkItemService 共享类型显式 domain（L3_CASE/APPROVAL/FAILED_TASK）、application_role 最小权限（SELECT/INSERT allowed, UPDATE/DELETE SQLState 42501）、append-only trigger 兜底（superuser UPDATE/DELETE SQLState P0001）。Java 401/401。
 - [x] 2026-09-02：M8-1d 独立全量验证完成——Java clean verify 连续两次 401/401（0 failure, 0 error, 0 skipped）、13 项专项 Java 测试全绿、Python ruff/mypy/pytest 89/89 全绿、前端 typecheck/lint(0 errors, 41 warnings)/test 73/build 全绿、OpenAPI 71 warnings、client drift 0、git diff --check 0。证据见 `evidence/P009-M8-1-evidence.md`。等待项目负责人 Review。
 - [x] 2026-09-02：M8-2 Review Blocking 已修复——删除客户端 Tenant/Community Header，改用 TenantContext.current()；权限校验移入 Service 层；真实目标校验（OwnerAccountQueryService/ConversationContextQueryService/CollectionControlQueryService）；DTO 使用 ScopeType 枚举 + @Valid；pause 幂等改用 idempotency_record + AgentControlPauseIdempotencyService（类型安全序列化）；原子 INSERT ON CONFLICT DO NOTHING；V24_1 删除 business_key 列；MockMvc + SecurityMockMvcRequestPostProcessor 真实 HTTP 测试 26 项。Java 427/427。等待独立 Review。
+- [x] 2026-09-03：M8 链路四断点修复完成（开发分支 `fix/m8-agent-link-breakpoints`，方案 A 已确认）——① MessageSendService 登记条件按发送方语义改为"业主（OWNER）或客服补录（STAFF 且 channel≠OWNER_WEB）"，对齐 AI Agent Spec §6.3；② 对话级 PAUSED 检查补入 AgentRunRegistrationListener（P006 M4-3 遗留 TODO），与 processing_state=PROCESSING 置位原子完成；③ RuntimeClient 默认端口 8000→8081 + application.yml 新增 `app.agent-runtime.url`（`.env.example` 补 AGENT_RUNTIME_URL）；④ registry.py 四个 M4 工具路径 `/internal/tools/`→`/internal/agent-tools/` 对齐 Java Controller 与契约（client.py docstring、coding-conventions 同步）。新增集成测试 2 项（业主消息触发登记、对话 PAUSED 不登记），对话类测试 23/23 全绿。待全量 verify 与手工冒烟。
 - [ ] M8-3～M8-8 实施。
 
 ## 13. 发现与意外
@@ -284,6 +285,9 @@ git diff --check
 10. M8-1 Review follow-up：`AuditEventServiceImpl` 自注入获取代理需用 `@Autowired ApplicationContext` + field injection（非构造器注入），避免 Spring 循环依赖。
 11. M8-1 Review follow-up：`correlation_id` VARCHAR(64) 限制需要截断 businessKey（部分 businessKey 超过 64 字符）。
 12. M8-1 Review follow-up：项目使用 Jackson 3.x（`tools.jackson.databind.ObjectMapper`），非 Jackson 2.x（`com.fasterxml.jackson`）。
+13. 2026-09-03 链路审查发现：`MessageSendService` 登记条件用 `!"OWNER_WEB".equals(channel)` 把业主消息（发送方 OWNER）排除，与 AI Agent Spec §6.3"业主提交新消息即触发"矛盾；根因是 M4 接线时把"渠道"误当"发送方"概念，P006 假设 4 只定义了客服补录口径。修复按发送方语义判定（方案 A）。
+14. 2026-09-03 链路审查发现：`RuntimeClient` 默认 `agent-runtime.url=localhost:8000` 与 `AGENT_RUNTIME_PORT=8081` 不一致，且配置缺席；registry.py 四个 M4 工具（query-context/knowledge-search/reply-message/create-work-item）仍用旧前缀 `/internal/tools/`，M5/M7 工具已正确。
+15. 2026-09-03 实现细节：`conversation.control_state` 不含 PAUSED（V13 注释，PAUSED 为 AgentControl 叠加状态，存 `agent_control` 表），且 customerservice 依赖 agentbridge 会反转单向依赖方向；故 PAUSED 检查与 processing_state 置位放入 `AgentRunRegistrationListener`（agentbridge），并复用 `ConversationProcessingStateUpdater`（V12 注释"processing_state 由 agentbridge 更新"口径）。
 
 ## 14. 决策日志
 
@@ -301,6 +305,8 @@ M8-1 已完成：V23 Migration、AuditEvent 原子插入与规范化哈希、Too
 M8-2 已完成并通过独立 Review（2026-09-03，commit 58d1056）：V24 Migration、AgentControlManagementService（pause/resume/list）、AgentControlController、真实目标校验、类型安全幂等（AgentControlPauseIdempotencyService + idempotency_record）、安全矩阵（跨 Tenant、角色写权限、上下文隔离）、同 key 并发测试（真实 PostgreSQL、对称线程）。Java 492/492、Python 89/89、前端 73/73。API Contract v1.1.1。
 
 M8-3～M8-8 待实施。
+
+M8 链路四断点修复（2026-09-03，开发分支 `fix/m8-agent-link-breakpoints`）已完成：原始四断点（业主触发登记、端口 8081、M4 工具路径、API Key 澄清）与手工冒烟新发现四断点（RuntimeClient payload 422、CheckpointManager 连接 GC、main.py 依赖注入缺失、list_run_metadata 自死锁、reply-message 双层幂等冲突）全部修复。`npm run verify` 全绿（Java 494/494、Python 89/89），本地三服务真实网关手工冒烟全链路打通（业主消息 → agent_run → 投递 8081 → 图执行 → query-context/reply-message 工具 EXECUTED → Agent 回复落库 → WAITING_OWNER）。详见 §12 进度 2026-09-03 条目、§13 发现 13~15 与 evidence/P009-M8-link-fix-evidence.md。
 
 ## 16. 修订记录
 
