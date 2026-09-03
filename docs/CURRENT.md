@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1—M7 已完成并归档。M8-3 全链路完成。M8-4 全部完成。M8-5a 审计查询完成。M8-5b 审计权限与业务追溯实现完成（角色域裁剪 ROLE-001~004、SECURITY 特殊规则、invalid domain 不扩大权限、14 tests）。M8 分支已同步最新 main（PR #34）。M8-6a 待启动。
+M1—M7 已完成并归档。M8-3 全链路完成。M8-4 全部完成。M8-5 审计查询与权限完成。M8-6a PAGE-AGT-002 实现完成（Controls Tab 暂停/恢复、Failed Tasks Tab 接管/重试、typecheck/lint 通过）。M8 分支已同步最新 main（PR #34）。M8-6b 待启动。
 
 ## 当前负责人
 
@@ -106,12 +106,12 @@ M1—M7 已完成并归档。M8-3 全链路完成。M8-4 全部完成。M8-5a �
 
 ## 进行中
 
-- P009-M8（Agent 治理、审计与运营看板）：**M8-5b 实现完成**（2026-09-03）。M8-3/4/5a 全部完成。M8-5b：AuditEventQueryService 角色域裁剪（ROLE-001 全域/ROLE-002 CS/ROLE-003 BILLING+COLLECTION/ROLE-004 WORK_ORDER/多角色并集）、SECURITY 特殊规则（ROLE-001 全部/其他角色 actorId=me）、invalid domain 返回空、getEvent 域访问校验+cross-tenant 404、AuditEventQueryIntegrationTest 14 tests。M8-6a 待启动。
+- P009-M8（Agent 治理、审计与运营看板）：**M8-6a 实现完成**（2026-09-03）。M8-3/4/5 全部完成。M8-6a：AgentControlPage.vue 两个 Tab（Controls 暂停/恢复对话框、Failed Tasks 接管/重试按钮）、使用生成 Client（listAgentControls/pause/resume/listFailedTasks/takeover/retry）、Idempotency-Key + If-Match、状态标签、retryable 过滤、role-based 按钮可见性。typecheck:web pass、lint:web 0 errors。M8-6b 待启动。
 
 ## 下一步
 
-1. **M8-6a 实施**：M8-5b 审计权限完成，M8-6a PAGE-AGT-002 待启动。
-2. **M8-6a→M8-8**：按 P009 顺序实施，每阶段单独提交等待 Review。
+1. **M8-6b 实施**：M8-6a PAGE-AGT-002 完成，M8-6b PAGE-AUDIT-001 待启动。
+2. **M8-6b→M8-8**：按 P009 顺序实施，每阶段单独提交等待 Review。
 3. **M8 合并门禁**：已执行 `git merge origin/main`，冲突已解决；最终 PR 前仍需全量验证。
 
 ## 当前阻塞

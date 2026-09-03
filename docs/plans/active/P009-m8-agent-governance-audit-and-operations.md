@@ -64,7 +64,8 @@ governing_document: docs/09-delivery-plan.md（M8 里程碑）
 - M8-4d 已完成：Dashboard 及失败降级（DashboardMetricContributor SPI、DashboardQueryService 优雅降级、GET /dashboard/summary、PendingWorkItems/PausedAgents 贡献者）。
 - M8-5a 已完成：审计查询后端（AuditEventRepository from/to、AuditEventQueryService、GET /audit-events + GET /audit-events/{eventId}）。
 - M8-5b 已完成：审计权限与业务追溯（角色域裁剪 ROLE-001~004、SECURITY 特殊规则、14 tests）。
-- M8-6a～M8-8 尚未实施。
+- M8-6a 已完成：PAGE-AGT-002（Controls Tab 暂停/恢复、Failed Tasks Tab 接管/重试、typecheck/lint 通过）。
+- M8-6b～M8-8 尚未实施。
 
 ## 3. 工作范围
 
@@ -381,7 +382,8 @@ git diff --check
 - [x] 2026-09-03：M8-4d Dashboard 及失败降级——DashboardMetricContributor/DashboardContext/DashboardMetricResult SPI（operations.api）；DashboardQueryService（List<DashboardMetricContributor> 注入、按 metricKey 路由、try-catch 每个贡献者失败不影响其他、收集 unavailableMetrics）；DashboardSummaryResponse DTO（nullable 指标 + unavailableMetrics array）；DashboardController GET /dashboard/summary；PendingWorkItemsContributor（operations，countMyWorkItems PENDING）；PausedAgentsContributor（agentbridge，查询 agent_control PAUSED 列表）；SecurityConfig /api/v1/dashboard ROLE-001/002/003/004。Java compile clean。
 - [x] 2026-09-03：M8-5a 审计查询后端——AuditEventRepository overloaded list/count（from/to Instant 时间范围参数、稳定排序 occurred_at DESC + id DESC、list+count 共用 buildFilter 条件构造器）；AuditEventQueryService（list 含全部过滤参数、getEvent 404）；AuditEventController GET /audit-events（12 query params: offset/limit/businessDomain/actorType/actorId/action/objectType/objectId/result/riskLevel/correlationId/from/to）+ GET /audit-events/{eventId}；AuditEventResponse（fromEntity 映射18字段、context 脱敏摘要）+ AuditEventPage DTO；SecurityConfig GET-only /api/v1/audit-events ROLE-001/002/003/004。Java compile clean。
 - [x] 2026-09-03：M8-5b 审计权限与业务追溯——AuditEventQueryService 角色域裁剪（ROLE-001 全域、ROLE-002 CUSTOMER_SERVICE、ROLE-003 BILLING/COLLECTION、ROLE-004 WORK_ORDER、多角色并集）；SECURITY 特殊规则（ROLE-001 可查 Tenant 全部安全审计、其他角色只可查 actorId=本人）；invalid businessDomain 返回空结果不扩大权限；getEvent 域访问校验 + cross-tenant 404；AuditEventQueryIntegrationTest 14 tests（四角色矩阵、SECURITY 特殊规则、invalid domain、tenant 隔离、详情、cross-tenant 404、域越权 404、时间范围过滤）。Java compile clean。
-- [ ] M8-6a～M8-8 实施。
+- [x] 2026-09-03：M8-6a PAGE-AGT-002——AgentControlPage.vue 两个 Tab：Controls Tab（listAgentControls 分页、scopeType 过滤、暂停对话框含 scopeType/scopeId/reason + Idempotency-Key、恢复对话框含 If-Match 版本、状态标签 ACTIVE/PAUSED、操作者和时间）；Failed Tasks Tab（listFailedTasks 分页、retryable 过滤、状态标签四色、来源/类型/业务域/尝试次数/错误码/错误信息列、接管按钮 FAILED only + Idempotency-Key + If-Match、重试按钮 FAILED/TAKEN_OVER+retryable + Idempotency-Key + If-Match、不可操作显示"-"）；使用生成 Client 类型安全调用；loading/empty 状态。vue-tsc --noEmit pass、eslint 0 errors。
+- [ ] M8-6b～M8-8 实施。
 
 ## 13. 发现与意外
 
