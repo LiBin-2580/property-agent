@@ -28,14 +28,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * 同一幂等键并发测试（真实 PostgreSQL，无 Mock/Spy）。
+ * 同一幂等键并发测试（真实 PostgreSQL，无 Mock/Spy，完全对称线程）。
  *
- * <p>两阶段策略：
- * Phase 1: 主线程 claim + commit → RUNNING 记录对所有事务可见。
- * Phase 2: 四个线程并发执行（supplier + complete）。
- *   - 线程 A（claimant）: executeSupplierAndComplete → PAUSED
- *   - 线程 B/C/D: handleExistingRecord → COMPLETED 同 hash → replay
- *</p>
+ * <p>所有线程通过同一个生产入口 testHelper.executeInTransaction() 调用
+ * AgentControlPauseIdempotencyService.execute()，无任何直接 Mapper 调用。
+ * PostgreSQL 行锁语义决定最终行为：首个胜出线程执行 supplier 并提交 COMPLETED，
+ * 其余线程在锁释放后重放 COMPLETED 响应或观察 RUNNING 返回 TASK_IN_PROGRESS。</p>
  */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest
@@ -86,69 +84,49 @@ class AgentControlConcurrentIdempotencyTest {
 
     @Test
     void sameKeySamePayload_concurrent_executesSupplierOnce() throws Exception {
-        // All threads use the EXACT same rawKey and requestHash
+        // All 4 threads use the EXACT same rawKey, requestHash, and supplier
         String rawKey = "concurrent-real-" + UUID.randomUUID();
         String requestHash = com.propertyagent.server.agentbridge.application.AgentControlPauseIdempotencyService
-                .generateRequestHash("AGENT", AgentScopeConstants.CUSTOMER_SERVICE, "真实并发");
+                .generateRequestHash("AGENT", AgentScopeConstants.CUSTOMER_SERVICE, "对称并发");
         String storageKey = computeStorageKey(rawKey);
 
-        // Phase 1: Claim + commit (RUNNING record visible to all transactions)
-        int claimed = testHelper.claimAndCommit(TENANT_A, storageKey, requestHash);
-        assertEquals(1, claimed, "claim 必须成功");
+        // Shared supplier counter — every thread passes the same supplier
+        AtomicInteger supplierCount = new AtomicInteger(0);
+        // Fixed response ID so we can verify all replays carry the same ID
+        UUID sharedResponseId = UUID.randomUUID();
 
-        // Verify RUNNING record exists
-        String statusBefore = seed.queryForObject(
-                "SELECT status FROM idempotency_record WHERE tenant_id=?::uuid AND key=?",
-                String.class, TENANT_A.toString(), storageKey);
-        assertEquals("RUNNING", statusBefore, "claim 后状态必须是 RUNNING");
-
-        // Phase 2: 4 threads concurrent — one executes supplier, others replay
         int threads = 4;
         CyclicBarrier barrier = new CyclicBarrier(threads);
         ExecutorService pool = Executors.newFixedThreadPool(threads);
-        AtomicInteger supplierCount = new AtomicInteger(0);
-        ConcurrentLinkedQueue<String> resultStates = new ConcurrentLinkedQueue<>();
+        ConcurrentLinkedQueue<AgentControlManagementService.AgentControlResponse> successes =
+                new ConcurrentLinkedQueue<>();
         ConcurrentLinkedQueue<String> errorCodes = new ConcurrentLinkedQueue<>();
+        ConcurrentLinkedQueue<String> unexpectedErrors = new ConcurrentLinkedQueue<>();
 
         try {
             var futures = java.util.stream.IntStream.range(0, threads).mapToObj(i ->
                     pool.submit(() -> {
+                        // Each thread: independent SecurityContext + TenantContext
                         var auth = new UsernamePasswordAuthenticationToken("thread-" + i, null, List.of());
                         auth.setDetails(new TenantContext(TENANT_A, COMMUNITY_A, UUID.randomUUID()));
                         SecurityContextHolder.getContext().setAuthentication(auth);
                         try {
                             barrier.await();
-                            // Thread 0 (claimant): execute supplier + complete directly
-                            // Threads 1-3: use executeInTransaction which tries atomicClaim →
-                            //   returns 0 (RUNNING exists) → findListByKey → RUNNING → TASK_IN_PROGRESS
-                            final int threadIdx = i;
-                            Object result;
-                            if (threadIdx == 0) {
-                                result = testHelper.executeSupplierAndComplete(
-                                        TENANT_A, storageKey, requestHash, () -> {
-                                            supplierCount.incrementAndGet();
-                                            return new AgentControlManagementService.AgentControlResponse(
-                                                    UUID.randomUUID(), "AGENT",
-                                                    AgentScopeConstants.CUSTOMER_SERVICE,
-                                                    "客服 Agent", "PAUSED", "真实并发",
-                                                    "admin", java.time.Instant.now(), "0");
-                                        });
-                            } else {
-                                result = testHelper.executeInTransaction(
-                                        TENANT_A, rawKey, requestHash, () -> {
-                                            supplierCount.incrementAndGet();
-                                            return new AgentControlManagementService.AgentControlResponse(
-                                                    UUID.randomUUID(), "AGENT",
-                                                    AgentScopeConstants.CUSTOMER_SERVICE,
-                                                    "客服 Agent", "PAUSED", "真实并发",
-                                                    "admin", java.time.Instant.now(), "0");
-                                        });
-                            }
-                            resultStates.add(((AgentControlManagementService.AgentControlResponse) result).state());
+                            // All threads call the same production entry point
+                            var result = testHelper.executeInTransaction(
+                                    TENANT_A, rawKey, requestHash, () -> {
+                                        supplierCount.incrementAndGet();
+                                        return new AgentControlManagementService.AgentControlResponse(
+                                                sharedResponseId, "AGENT",
+                                                AgentScopeConstants.CUSTOMER_SERVICE,
+                                                "客服 Agent", "PAUSED", "对称并发",
+                                                "admin", java.time.Instant.now(), "0");
+                                    });
+                            successes.add(result);
                         } catch (com.propertyagent.server.shared.BusinessException e) {
                             errorCodes.add(e.getCode());
                         } catch (Exception e) {
-                            errorCodes.add("ERROR:" + e.getClass().getSimpleName());
+                            unexpectedErrors.add(e.getClass().getSimpleName() + ": " + e.getMessage());
                         } finally {
                             TenantContext.clear();
                             SecurityContextHolder.clearContext();
@@ -159,50 +137,58 @@ class AgentControlConcurrentIdempotencyTest {
             pool.shutdownNow();
         }
 
-        // All threads must have a result or known error
-        assertEquals(threads, resultStates.size() + errorCodes.size(),
+        // No unexpected errors
+        assertTrue(unexpectedErrors.isEmpty(),
+                "不得有意外异常: " + unexpectedErrors);
+
+        // All 4 threads must produce a result or known error
+        assertEquals(threads, successes.size() + errorCodes.size(),
                 "所有线程必须有明确结果");
 
-        // Supplier must execute exactly once (only the claiming thread)
+        // Supplier must execute exactly once (the thread that wins the claim)
         assertEquals(1, supplierCount.get(),
                 "supplier 必须恰好执行一次，实际=" + supplierCount.get());
 
-        // Exactly 1 successful PAUSED response
-        assertEquals(1, resultStates.size(), "恰好一个成功响应");
-        assertEquals("PAUSED", resultStates.iterator().next(), "成功响应必须是 PAUSED");
-
-        // Other threads get TASK_IN_PROGRESS (they see RUNNING before supplier commits)
-        // OR they get the replayed COMPLETED response (they see COMPLETED after supplier commits)
-        // Both are acceptable — the key assertion is supplier ran exactly once
-        for (String code : errorCodes) {
-            assertEquals("TASK_IN_PROGRESS", code, "竞争请求必须返回 TASK_IN_PROGRESS");
+        // All successful responses must be identical (PAUSED, same ID/state/reason/version)
+        if (!successes.isEmpty()) {
+            AgentControlManagementService.AgentControlResponse first = successes.iterator().next();
+            for (var r : successes) {
+                assertEquals(first.id(), r.id(), "所有成功响应的 id 必须相同");
+                assertEquals("PAUSED", r.state(), "所有成功响应的 state 必须是 PAUSED");
+                assertEquals("对称并发", r.reason(), "所有成功响应的 reason 必须相同");
+                assertEquals(first.version(), r.version(), "所有成功响应的 version 必须相同");
+            }
         }
 
-        // Real database verification
-        // Exactly 1 record
+        // All errors must be TASK_IN_PROGRESS
+        for (String code : errorCodes) {
+            assertEquals("TASK_IN_PROGRESS", code,
+                    "竞争请求必须返回 TASK_IN_PROGRESS，实际=" + code);
+        }
+
+        // Database: exactly 1 COMPLETED record
         Long totalCount = seed.queryForObject(
                 "SELECT count(*) FROM idempotency_record WHERE tenant_id=?::uuid AND key=?",
                 Long.class, TENANT_A.toString(), storageKey);
         assertEquals(1L, totalCount, "恰好一条幂等记录");
 
-        // Status must be COMPLETED
         String finalStatus = seed.queryForObject(
                 "SELECT status FROM idempotency_record WHERE tenant_id=?::uuid AND key=?",
                 String.class, TENANT_A.toString(), storageKey);
         assertEquals("COMPLETED", finalStatus, "最终状态必须是 COMPLETED");
 
-        // request_hash must match input
+        // request_hash matches input
         String storedHash = seed.queryForObject(
                 "SELECT request_hash FROM idempotency_record WHERE tenant_id=?::uuid AND key=?",
                 String.class, TENANT_A.toString(), storageKey);
         assertEquals(requestHash, storedHash, "request_hash 必须与输入一致");
 
-        // response must be non-null and contain the supplier's data
+        // response is non-null and deserializable
         String responseJson = seed.queryForObject(
                 "SELECT response::text FROM idempotency_record WHERE tenant_id=?::uuid AND key=?",
                 String.class, TENANT_A.toString(), storageKey);
         assertNotNull(responseJson, "response 不能为 null");
-        assertTrue(responseJson.contains("真实并发"), "response 必须包含 supplier 的 reason");
+        assertTrue(responseJson.contains("对称并发"), "response 必须包含 supplier 的 reason");
         assertTrue(responseJson.contains("\"state\""), "response 必须包含 state");
 
         // No RUNNING residual
