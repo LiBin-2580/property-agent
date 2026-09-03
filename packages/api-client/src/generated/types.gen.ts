@@ -1288,6 +1288,13 @@ export type AgentControlConflictProblem = ProblemDetails & {
 };
 
 /**
+ * M8-3a 冻结：takeover/retry VERSION_CONFLICT 时返回当前失败任务状态快照
+ */
+export type FailedTaskConflictProblem = ProblemDetails & {
+    current: FailedTaskResponse;
+};
+
+/**
  * BLK-P009-001 决策：pause 使用 scopeType+scopeId 幂等 upsert
  */
 export type AgentControlPauseRequest = {
@@ -5020,10 +5027,10 @@ export type TakeoverFailedTaskErrors = {
      */
     404: ProblemDetails;
     /**
-     * VERSION_CONFLICT（If-Match 版本不一致，返回最新状态）； STATE_CONFLICT（已接管或已恢复）； IDEMPOTENCY_CONFLICT（同 Key 不同载荷）
+     * VERSION_CONFLICT（If-Match 版本不一致，返回最新状态快照）； STATE_CONFLICT（已接管或已恢复）； IDEMPOTENCY_CONFLICT（同 Key 不同载荷）
      *
      */
-    409: ProblemDetails;
+    409: FailedTaskConflictProblem;
 };
 
 export type TakeoverFailedTaskError = TakeoverFailedTaskErrors[keyof TakeoverFailedTaskErrors];
@@ -5070,10 +5077,10 @@ export type RetryFailedTaskErrors = {
      */
     404: ProblemDetails;
     /**
-     * VERSION_CONFLICT（If-Match 版本不一致）； STATE_CONFLICT（业务状态已变化不可重试）； IDEMPOTENCY_CONFLICT（同 Key 不同载荷或重复重试）
+     * VERSION_CONFLICT（If-Match 版本不一致，返回最新状态快照）； STATE_CONFLICT（业务状态已变化不可重试）； IDEMPOTENCY_CONFLICT（同 Key 不同载荷或重复重试）
      *
      */
-    409: ProblemDetails;
+    409: FailedTaskConflictProblem;
 };
 
 export type RetryFailedTaskError = RetryFailedTaskErrors[keyof RetryFailedTaskErrors];

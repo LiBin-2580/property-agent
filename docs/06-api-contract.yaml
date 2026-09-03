@@ -1,7 +1,7 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.1
+  version: 1.1.2
   owner: 李彬
   reviewers:
     - 曾旭辉
@@ -2812,13 +2812,13 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
         '409':
           description: >
-            VERSION_CONFLICT（If-Match 版本不一致，返回最新状态）；
+            VERSION_CONFLICT（If-Match 版本不一致，返回最新状态快照）；
             STATE_CONFLICT（已接管或已恢复）；
             IDEMPOTENCY_CONFLICT（同 Key 不同载荷）
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProblemDetails'
+                $ref: '#/components/schemas/FailedTaskConflictProblem'
   /failed-tasks/{taskId}/retry:
     post:
       operationId: retryFailedTask
@@ -2863,12 +2863,12 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
         '409':
           description: >
-            VERSION_CONFLICT（If-Match 版本不一致）；
+            VERSION_CONFLICT（If-Match 版本不一致，返回最新状态快照）；
             STATE_CONFLICT（业务状态已变化不可重试）；
             IDEMPOTENCY_CONFLICT（同 Key 不同载荷或重复重试）
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              schema: { $ref: '#/components/schemas/FailedTaskConflictProblem' }
   /my-work-items:
     get:
       operationId: listMyWorkItems
@@ -5115,6 +5115,15 @@ components:
           properties:
             current:
               $ref: '#/components/schemas/AgentControlResponse'
+    FailedTaskConflictProblem:
+      description: M8-3a 冻结：takeover/retry VERSION_CONFLICT 时返回当前失败任务状态快照
+      allOf:
+        - $ref: '#/components/schemas/ProblemDetails'
+        - type: object
+          required: [current]
+          properties:
+            current:
+              $ref: '#/components/schemas/FailedTaskResponse'
     AgentControlPauseRequest:
       type: object
       required: [scopeType, scopeId, reason]
@@ -5688,3 +5697,12 @@ x-revisions:
       AgentControlResponse.required 增加 scopeName/reason/version；AgentControlPage 改为
       offset/limit/total/items 独立 Schema；新增 AgentControlConflictProblem（含 current 字段引用
       AgentControlResponse）；resume 409 使用 AgentControlConflictProblem。
+  - 版本: 1.1.2
+    日期: 2026-09-03
+    内容: >-
+      M8-3a 失败任务契约冻结——新增 FailedTaskConflictProblem（VERSION_CONFLICT 返回当前
+      FailedTaskResponse 快照）；takeover/retry 409 改用 FailedTaskConflictProblem；
+      冻结来源 SPI（AGENT_RUN/WORKFLOW_TASK 仅通过公开端口查询、重试和回写）；
+      冻结 business key（takeover WorkItem = "failed-task:takeover:{failedTaskId}"，
+      retry = "failed-task:retry:{failedTaskId}:v{expectedVersion}"）；
+      Migration 冻结为 V24_2__failed_task_lifecycle.sql（不修改历史 Migration，不占用 V25）。

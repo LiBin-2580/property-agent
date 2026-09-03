@@ -356,6 +356,7 @@ Message 原文、Payment、PaymentAdjustment、已确认 Bill 计算快照、Wor
 - 投递语义是 at-least-once；每条任务携带稳定 `event_id`、`agent_run_id`、载荷版本、业务唯一键、`correlation_id` 和幂等键，不宣称 Exactly-once。
 - Agent Runtime 对重复 `agent_run_id` 返回同一 Run；Java Tool API 对同幂等键同载荷返回首次结果，对同键不同载荷返回冲突。
 - **V13 失败任务登记**：`failed_task` 表（FORCE RLS，唯一约束 `(tenant_id, task_id)` 幂等）由 `AgentRunDispatcher` 业务错误路径写入，`FailedTaskService`（`operations.api` @NamedInterface）提供 `register` 方法。M4 阶段仅登记，M8 实现接管/重试界面。
+- **M8-3a 来源 SPI 冻结**：AGENT_RUN/WORKFLOW_TASK 只能通过各自模块公开端口查询、重试和回写；operations 禁止直查来源表。失败任务 lifecycle（接管、重试、回退、恢复）使用 V24_2__failed_task_lifecycle.sql 扩展 failed_task 表。
 
 ### 10.3 事件一致性
 
