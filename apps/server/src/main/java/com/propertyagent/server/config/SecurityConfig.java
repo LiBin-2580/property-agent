@@ -165,6 +165,9 @@ public class SecurityConfig {
                         // M8 个人待办（ROLE-001/002/003/004，ROLE-005 不允许）
                         .requestMatchers("/api/v1/my-work-items", "/api/v1/my-work-items/**")
                         .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003", "ROLE-004")
+                        // M8 统一任务详情（ROLE-001/002/003/004）
+                        .requestMatchers("/api/v1/tasks", "/api/v1/tasks/**")
+                        .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003", "ROLE-004")
                         // M5 工单：管理端 ROLE-001/002，业主端 ROLE-005（契约 work-orders tag x-roles）
                         .requestMatchers("/api/v1/work-orders", "/api/v1/work-orders/**")
                         .hasAnyAuthority("ROLE-001", "ROLE-002")

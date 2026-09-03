@@ -60,7 +60,8 @@ governing_document: docs/09-delivery-plan.md（M8 里程碑）
 - M8-3g 已完成：测试覆盖（FailedTaskControllerIntegrationTest 14 tests、FailedTaskLifecycleIntegrationTest 22 tests）。
 - M8-4a 已完成：契约与数据准备（V24_3 work_item business_domain、Dashboard nullable+unavailableMetrics、TaskResponse 扩展、TaskQueryPort SPI、OpenAPI 有效）。
 - M8-4b 已完成：个人待办列表（WorkItemQueryService 角色域裁剪、GET /my-work-items、SecurityConfig、11 tests）。
-- M8-4c～M8-8 尚未实施。
+- M8-4c 已完成：统一任务详情（TaskQueryPort 三模块实现、TaskQueryService 路由、GET /tasks/{taskId}）。
+- M8-4d～M8-8 尚未实施。
 
 ## 3. 工作范围
 
@@ -373,7 +374,8 @@ git diff --check
 - [x] 2026-09-03：M8-3g 最终测试——FailedTaskControllerIntegrationTest（MockMvc + 真实 PostgreSQL + 真实认证，14 tests：列表空态/分页/过滤、角色域裁剪 ROLE-001 全域/ROLE-002 CS/ROLE-003 BILLING+COLLECTION/ROLE-004 拒绝/多角色并集、Tenant 隔离、接管成功/STATE_CONFLICT/VERSION_CONFLICT/幂等重放/域越权 403/不存在 404）；FailedTaskLifecycleIntegrationTest（22 tests：ON CONFLICT 并发注册、四态合法/非法转换、版本冲突、DELETE trigger）。Java compile clean。
 - [x] 2026-09-03：M8-4a 契约与数据准备——V24_3__work_item_business_domain.sql（新增列、按 type 回填、CHECK 约束、查询索引）；WorkItem 实体 businessDomain 字段；WorkItemServiceImpl 写入 businessDomain；DashboardSummary nullable fields + unavailableMetrics array（metric/code/message）；TaskResponse 扩展（sourceType/sourceId/correlationId/version）；Dashboard x-roles 增加 ROLE-004；TaskQueryPort + TaskSnapshot SPI（operations.api）；MigrationTest 27/27。OpenAPI valid。Java compile clean。
 - [x] 2026-09-03：M8-4b 个人待办列表——WorkItemQueryService（ROLE-001 全域、ROLE-002 CUSTOMER_SERVICE、ROLE-003 BILLING/COLLECTION、ROLE-004 WORK_ORDER+assignedToId=me、多角色并集、list+count 共用过滤条件、默认排序 dueAt ASC NULLS LAST + createdAt DESC + id DESC）；WorkItemController GET /my-work-items（offset/limit/status）；WorkItemBrief+WorkItemPage DTO；SecurityConfig ROLE-001/002/003/004 路由；WorkItemControllerIntegrationTest 11 tests（空列表、分页、status 过滤、四角色域裁剪、多角色并集、Tenant 隔离、最小字段）。Java compile clean。
-- [ ] M8-4c～M8-8 实施。
+- [x] 2026-09-03：M8-4c 统一任务详情——AgentRunTaskQueryPort（agentbridge，查询 AgentRun、脱敏 lastError、终态 finishedAt）；WorkflowTaskQueryPort（workflow，查询 WorkflowTask、脱敏）；ImportBatchTaskQueryPort（importjob，查询 ImportBatch、resultSummary=totalRows、confirmedAt=finishedAt）；TaskQueryService（List<TaskQueryPort> 注入、按 sourceType 路由、fallback 遍历所有端口）；TaskController GET /tasks/{taskId}；TaskDetailResponse DTO（fromSnapshot 映射）；SecurityConfig /api/v1/tasks ROLE-001/002/003/004。Java compile clean。
+- [ ] M8-4d～M8-8 实施。
 
 ## 13. 发现与意外
 
