@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 产品设计
 status: Active
-version: 1.0.3
+version: 1.0.4
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-08-31
+last_updated: 2026-09-03
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - V1 信息架构与导航
@@ -172,8 +172,8 @@ related_documents:
 - 已接管状态（TAKEN_OVER）：显示 takeoverBy、takeoverAt、takeoverWorkItemId（可跳转）。
 - 重试中状态（RETRY_SUBMITTED）：显示 retryTaskId（可跳转）。
 - 重试失败回退（RETRY_SUBMITTED→FAILED）：显示更新后的 attempts 和 lastErrorCode。
-- takeover 操作：携带 Idempotency-Key + If-Match，409 时自动刷新。
-- retry 操作：仅 retryable=true 时可用，携带 Idempotency-Key + If-Match，409 STATE_CONFLICT 时提示”业务状态已变化”。
+- takeover 操作：携带 Idempotency-Key + If-Match，三类 409（VERSION_CONFLICT / STATE_CONFLICT / IDEMPOTENCY_CONFLICT）均返回 FailedTaskConflictProblem（current 为必填最新 FailedTaskResponse），前端用 current 直接刷新列表。
+- retry 操作：仅 retryable=true 时可用，携带 Idempotency-Key + If-Match，三类 409 均返回 FailedTaskConflictProblem，前端用 current 直接刷新列表。
 - 角色域按钮可见性：ROLE-001 全域；ROLE-002/003 按 businessDomain 裁剪；ROLE-004 无入口。
 
 ### `FLOW-008` 黄金场景
@@ -227,3 +227,4 @@ related_documents:
 - 2026-08-06：项目负责人确认工单终止、正式账单取消和 L2 审批生命周期规则；关闭三项 Blocking，与 Domain Model 完成交叉校准并通过独立 Review，转为 Active v1.0.0。
 - 2026-08-18：页面目录新增 `PAGE-ADM-005`（业主账号管理，ROLE-001/002，FR-ADM-006、AC-005）；§3.1 导航既有"账号"项落位（v1.0.1，P003-M2-5a）。
 - 2026-08-26：FLOW-004 步骤 7 更新（v1.0.2）：业主反馈未解决→reopenRequested→物业确认→IN_PROGRESS（与 API Contract v1.0.5 submitOwnerFeedback/confirmWorkOrderReopen 对齐）。
+- 2026-09-03：PAGE-AGT-002 失败任务 Tab 冲突处理统一——takeover/retry 三类 409 均返回 FailedTaskConflictProblem（current 为必填最新 FailedTaskResponse），前端用 current 直接刷新（v1.0.4，P009-M8-3a）。

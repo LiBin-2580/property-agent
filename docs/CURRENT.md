@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.59.0
+version: 1.60.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-02
+last_updated: 2026-09-03
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -106,7 +106,7 @@ M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 
 
 ## 进行中
 
-- P009-M8（Agent 治理、审计与运营看板）：**M8-3a 契约冻结完成**（2026-09-03）。M8-2 已通过独立 Review（492/492，commit 6065652）。Java 492/492、Python 89/89、前端 73/73 全绿。API Contract v1.1.2。M8-3b 未开始。
+- P009-M8（Agent 治理、审计与运营看板）：**M8-3a 契约冻结实现完成，Review follow-up 中**（2026-09-03）。M8-2 已通过独立 Review（492/492，commit 6065652）。Java 492/492、Python 89/89、前端 73/73 全绿。API Contract v1.1.2。M8-3b 未开始。
 
 ## 下一步
 

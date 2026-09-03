@@ -1,8 +1,7 @@
 package com.propertyagent.server.customerservice.application;
 
-import com.propertyagent.server.agentbridge.api.AgentControlQueryService;
-import com.propertyagent.server.agentbridge.api.ScopeType;
 import com.propertyagent.server.customerservice.api.AgentMessageService;
+import com.propertyagent.server.customerservice.api.ConversationAutomationGate;
 import com.propertyagent.server.customerservice.api.MessageSentEvent;
 import com.propertyagent.server.customerservice.domain.Conversation;
 import com.propertyagent.server.customerservice.domain.IdempotencyRecord;
@@ -50,20 +49,20 @@ public class MessageSendService implements AgentMessageService {
     private final IdempotencyRepository idempotencyRepository;
     private final ObjectMapper objectMapper;
     private final ApplicationEventPublisher eventPublisher;
-    private final AgentControlQueryService agentControlQueryService;
+    private final ConversationAutomationGate automationGate;
 
     public MessageSendService(ConversationRepository conversationRepository,
                               MessageRepository messageRepository,
                               IdempotencyRepository idempotencyRepository,
                               ObjectMapper objectMapper,
                               ApplicationEventPublisher eventPublisher,
-                              AgentControlQueryService agentControlQueryService) {
+                              ConversationAutomationGate automationGate) {
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
         this.idempotencyRepository = idempotencyRepository;
         this.objectMapper = objectMapper;
         this.eventPublisher = eventPublisher;
-        this.agentControlQueryService = agentControlQueryService;
+        this.automationGate = automationGate;
     }
 
     /** 发送结果（response 供响应体；replayed 供 Controller 设置 Idempotency-Replayed 头）。 */
@@ -260,7 +259,8 @@ public class MessageSendService implements AgentMessageService {
         // 登记条件：仅业主消息、未被接管、未被暂停
         boolean shouldRegister = "OWNER".equals(message.getSenderType())
                 && !Conversation.CONTROL_HUMAN_TAKEOVER.equals(conversation.getControlState())
-                && !agentControlQueryService.isPaused(ScopeType.CONVERSATION, conversation.getId());
+                && !automationGate.isConversationPaused(ctx.tenantId(), ctx.communityId(),
+                        conversation.getId());
 
         if (shouldRegister) {
             conversation.setProcessingState(Conversation.PROCESSING_STATE_PROCESSING);

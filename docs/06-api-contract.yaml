@@ -22,12 +22,12 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.1
+  version: 1.1.2
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
 
-    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.1；每次契约修订递增。
+    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.2；每次契约修订递增。
 
     权威事实来源：
     - 需求与验收：docs/02-v1-prd.md
@@ -2776,7 +2776,9 @@ paths:
       description: >
         人工接管后在业务页面处理（FLOW-007）。接管原子创建 FAILED_TASK WorkItem。
         BLK-P009-003 决策：FAILED → TAKEN_OVER。
-        幂等：同 Idempotency-Key 同载荷返回首次结果；同 Key 不同载荷 409 IDEMPOTENCY_CONFLICT。
+        幂等：同 Idempotency-Key 同载荷返回首次结果；同 Key 不同载荷 409。
+        三类 409（VERSION_CONFLICT / STATE_CONFLICT / IDEMPOTENCY_CONFLICT）均返回
+        FailedTaskConflictProblem，前端可用 current 字段直接刷新列表。
       x-roles: [ROLE-001, ROLE-002, ROLE-003]
       x-role-domains: >
         ROLE-001 全域；ROLE-002 CUSTOMER_SERVICE 域；ROLE-003 BILLING/COLLECTION 域；
@@ -2828,6 +2830,8 @@ paths:
         业务状态仍有效时人工请求重试（FLOW-007）。
         需要 Idempotency-Key + If-Match 版本头。
         BLK-P009-003 决策：FAILED/TAKEN_OVER → RETRY_SUBMITTED。
+        三类 409（VERSION_CONFLICT / STATE_CONFLICT / IDEMPOTENCY_CONFLICT）均返回
+        FailedTaskConflictProblem，前端可用 current 字段直接刷新列表。
       x-roles: [ROLE-001, ROLE-002, ROLE-003]
       x-role-domains: >
         ROLE-001 全域；ROLE-002 CUSTOMER_SERVICE 域；ROLE-003 BILLING/COLLECTION 域；
@@ -5116,7 +5120,7 @@ components:
             current:
               $ref: '#/components/schemas/AgentControlResponse'
     FailedTaskConflictProblem:
-      description: M8-3a 冻结：takeover/retry VERSION_CONFLICT 时返回当前失败任务状态快照
+      description: M8-3a 冻结：takeover/retry 409 统一返回当前失败任务状态快照（VERSION_CONFLICT / STATE_CONFLICT / IDEMPOTENCY_CONFLICT，current 为必填最新 FailedTaskResponse）
       allOf:
         - $ref: '#/components/schemas/ProblemDetails'
         - type: object

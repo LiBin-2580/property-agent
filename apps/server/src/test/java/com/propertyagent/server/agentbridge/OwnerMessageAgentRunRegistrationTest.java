@@ -15,7 +15,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -43,7 +42,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest
-@Transactional
 class OwnerMessageAgentRunRegistrationTest {
 
     private static final UUID TENANT = UUID.fromString("11111111-1111-1111-1111-111111111111");
@@ -77,16 +75,25 @@ class OwnerMessageAgentRunRegistrationTest {
     private final JdbcTemplate seedJdbc = new JdbcTemplate(new DriverManagerDataSource(
             POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
 
+    private static final UUID CONTACT = UUID.fromString("33333333-3333-3333-3333-333333333333");
+
     private TenantContext ctx;
 
     @BeforeEach
     void setUp() {
         seedJdbc.execute("SET app.tenant_id = '" + TENANT + "'");
-        seedJdbc.execute("TRUNCATE TABLE agent_run CASCADE");
-        seedJdbc.execute("TRUNCATE TABLE message CASCADE");
-        seedJdbc.execute("TRUNCATE TABLE conversation CASCADE");
-        seedJdbc.execute("TRUNCATE TABLE agent_control CASCADE");
-        seedJdbc.execute("TRUNCATE TABLE idempotency_record CASCADE");
+        seedJdbc.execute("""
+                TRUNCATE TABLE agent_run, message, idempotency_record,
+                agent_control, conversation, owner_account, owner_contact CASCADE
+                """);
+
+        // FK 前置：先插入 owner_contact，再由 insertConversation 按需插入 owner_account
+        seedJdbc.update("""
+                INSERT INTO owner_contact (id, tenant_id, community_id, name, phone,
+                    version, created_at, updated_at)
+                VALUES (?, ?, ?, '测试联系人', '13800000000', 0, NOW(), NOW())
+                ON CONFLICT (id) DO NOTHING
+                """, CONTACT, TENANT, COMMUNITY);
 
         ctx = new TenantContext(TENANT, COMMUNITY, UUID.randomUUID());
 
@@ -134,11 +141,11 @@ class OwnerMessageAgentRunRegistrationTest {
         int runCount = countAgentRuns(conversationId);
         assertEquals(0, runCount, "STAFF 回复不得创建 AgentRun");
 
-        // 验证：processing_state 未变（仍为 null）
+        // 验证：processing_state 未变（仍为数据库默认值 RESULT）
         String processingState = seedJdbc.queryForObject(
                 "SELECT processing_state FROM conversation WHERE id = ?",
                 String.class, conversationId);
-        assertEquals(null, processingState, "STAFF 回复不得修改 processing_state");
+        assertEquals("RESULT", processingState, "STAFF 回复不得修改 processing_state");
     }
 
     // ---------- AGENT 消息 → 不创建 AgentRun ----------
@@ -192,10 +199,18 @@ class OwnerMessageAgentRunRegistrationTest {
 
     // ---------- 辅助方法 ----------
 
-    /** 通过 JDBC 插入对话（与 ConversationIntegrationTest 同构）。 */
+    /** 通过 JDBC 插入对话（含 FK 前置 owner_account）。 */
     private UUID insertConversation(String controlState) {
         UUID id = UUID.randomUUID();
         UUID owner = UUID.randomUUID();
+        // FK 前置：先插入 owner_account
+        seedJdbc.update("""
+                INSERT INTO owner_account (id, tenant_id, community_id, contact_id,
+                    phone, password_hash, status, version, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, 'hashed', 'ACTIVE', 0, NOW(), NOW())
+                ON CONFLICT (id) DO NOTHING
+                """, owner, TENANT, COMMUNITY, CONTACT,
+                "phone-" + owner.toString().substring(0, 8));
         seedJdbc.update("""
                 INSERT INTO conversation (id, tenant_id, community_id, owner_account_id,
                     status, control_state, version, created_at, updated_at)

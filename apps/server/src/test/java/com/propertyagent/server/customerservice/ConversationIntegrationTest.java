@@ -260,7 +260,7 @@ class ConversationIntegrationTest {
     void ownerConversationPositiveFlow() throws Exception {
         Auth owner1 = authenticateOwner("13800000001");
 
-        // 带本人绑定 unitId 创建 → 201 + OPEN/AGENT_ACTIVE/processingState=RESULT
+        // 带本人绑定 unitId 创建 → 201 + OPEN/AGENT_ACTIVE/processingState=PROCESSING（OWNER 首消息触发登记）
         MvcResult created = mockMvc.perform(post("/api/v1/owner/conversations")
                         .with(withXsrf(owner1))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -270,7 +270,7 @@ class ConversationIntegrationTest {
         String conversationId = conversation.get("id").asText();
         assertEquals("OPEN", conversation.get("status").asText());
         assertEquals("AGENT_ACTIVE", conversation.get("controlState").asText());
-        assertEquals("RESULT", conversation.get("processingState").asText());
+        assertEquals("PROCESSING", conversation.get("processingState").asText());
         assertEquals(1, conversation.get("messages").size());
         assertEquals("水管漏水，麻烦修一下", conversation.get("messages").get(0).get("content").asText());
         assertEquals("OWNER", conversation.get("messages").get(0).get("senderType").asText());
@@ -595,7 +595,7 @@ class ConversationIntegrationTest {
         Auth owner1 = authenticateOwner("13800000001");
         Auth cs = authenticateInternal(CS_USERNAME);
 
-        // 用例 A：客服补录（channel=OFFLINE）→ agent_run 落库 QUEUED 且对话 processing_state=PROCESSING
+        // 用例 A：客服补录（channel=OFFLINE）→ STAFF 消息不触发 agent_run（防死循环）
         String keyA = "staff-agent-run-a";
         MvcResult sent = mockMvc.perform(post("/api/v1/conversations/" + C1 + "/messages")
                         .with(withXsrf(cs))
@@ -605,35 +605,20 @@ class ConversationIntegrationTest {
                 .andExpect(status().isCreated()).andReturn();
         String messageId = readJson(sent).get("id").asText();
 
-        // 验证 agent_run 落库
+        // 验证：STAFF 消息不创建 agent_run（publishMessageSentAndSetProcessing 仅对 OWNER 生效）
         List<Map<String, Object>> agentRuns = seedJdbc.queryForList(
                 "SELECT * FROM agent_run WHERE tenant_id = ? AND agent_type = 'CUSTOMER_SERVICE'"
                         + " AND registration_key = ?",
                 UUID.fromString(TENANT_A), "conversation:" + C1 + ":message:" + messageId);
-        assertEquals(1, agentRuns.size(), "agent_run 必须落库");
-        assertEquals("QUEUED", agentRuns.get(0).get("status"), "agent_run 状态必须为 QUEUED");
+        assertEquals(0, agentRuns.size(), "STAFF 消息不得创建 agent_run（防死循环）");
 
-        // 验证 conversation.processing_state = PROCESSING
+        // 验证：STAFF 消息不修改 processing_state（仍为默认值 RESULT）
         List<Map<String, Object>> conv = seedJdbc.queryForList(
                 "SELECT processing_state FROM conversation WHERE id = ?", C1);
-        assertEquals("PROCESSING", conv.get(0).get("processing_state"),
-                "conversation.processing_state 必须为 PROCESSING");
+        assertEquals("RESULT", conv.get(0).get("processing_state"),
+                "STAFF 消息不得修改 processing_state");
 
-        // 验证 ownerConversation 响应 processingState = PROCESSING
-        JsonNode ownerDetail = readJson(mockMvc.perform(get("/api/v1/owner/conversations/" + C1)
-                        .with(withXsrf(owner1)))
-                .andExpect(status().isOk()).andReturn());
-        assertEquals("PROCESSING", ownerDetail.get("processingState").asText(),
-                "ownerConversation 响应 processingState 必须为 PROCESSING");
-
-        // M4-5：验证管理端 getConversation 响应 processingState = PROCESSING
-        JsonNode adminDetail = readJson(mockMvc.perform(get("/api/v1/conversations/" + C1)
-                        .with(withXsrf(cs)))
-                .andExpect(status().isOk()).andReturn());
-        assertEquals("PROCESSING", adminDetail.get("processingState").asText(),
-                "管理端 getConversation 响应 processingState 必须为 PROCESSING（M4-5）");
-
-        // 用例 B：幂等重放（同 Key 同请求）→ agent_run 计数仍 1
+        // 用例 B：幂等重放（同 Key 同请求）→ STAFF 消息仍无 agent_run
         mockMvc.perform(post("/api/v1/conversations/" + C1 + "/messages")
                         .with(withXsrf(cs))
                         .header("Idempotency-Key", keyA)
@@ -644,7 +629,7 @@ class ConversationIntegrationTest {
                 "SELECT count(*) FROM agent_run WHERE tenant_id = ? AND registration_key = ?",
                 Integer.class, UUID.fromString(TENANT_A),
                 "conversation:" + C1 + ":message:" + messageId);
-        assertEquals(1, agentRunCount, "幂等重放不得重复登记 agent_run");
+        assertEquals(0, agentRunCount, "STAFF 幂等重放仍不得创建 agent_run");
 
         // 用例 C：接管后（HUMAN_TAKEOVER）发消息 → agent_run 不新增、processing_state 保持 RESULT
         // 先接管对话
@@ -695,7 +680,7 @@ class ConversationIntegrationTest {
         assertEquals("RESULT", convAfterStaffReply.get(0).get("processing_state"),
                 "客服管理端回复（OWNER_WEB）不应触发 Agent Run");
 
-        // 客服补录（channel=OFFLINE）→ 登记
+        // 客服补录（channel=OFFLINE）→ STAFF 消息不登记（防死循环）
         String keyC2Offline = "staff-agent-run-c2-offline";
         MvcResult offlineSent = mockMvc.perform(post("/api/v1/conversations/" + C1 + "/messages")
                         .with(withXsrf(cs))
@@ -706,14 +691,14 @@ class ConversationIntegrationTest {
         String offlineMessageId = readJson(offlineSent).get("id").asText();
         List<Map<String, Object>> convAfterOffline = seedJdbc.queryForList(
                 "SELECT processing_state FROM conversation WHERE id = ?", C1);
-        assertEquals("PROCESSING", convAfterOffline.get(0).get("processing_state"),
-                "客服补录（OFFLINE）必须触发 Agent Run");
+        assertEquals("RESULT", convAfterOffline.get(0).get("processing_state"),
+                "STAFF 消息不修改 processing_state");
 
-        // 验证 agent_run 落库
+        // 验证：STAFF 消息不创建 agent_run
         List<Map<String, Object>> offlineAgentRuns = seedJdbc.queryForList(
                 "SELECT * FROM agent_run WHERE tenant_id = ? AND registration_key = ?",
                 UUID.fromString(TENANT_A), "conversation:" + C1 + ":message:" + offlineMessageId);
-        assertEquals(1, offlineAgentRuns.size(), "客服补录（OFFLINE）必须登记 agent_run");
+        assertEquals(0, offlineAgentRuns.size(), "STAFF 消息不得登记 agent_run");
 
         // 用例 D：getOwnerConversation 响应 processingState 字段 = 列值
         // 已在用例 A 中验证 PROCESSING，现在验证 RESULT

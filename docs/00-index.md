@@ -1,11 +1,11 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.34.0
+version: 1.35.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-02
+last_updated: 2026-09-03
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 文档清单

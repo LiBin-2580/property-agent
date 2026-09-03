@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 领域模型
 status: Active
-version: 1.0.3
+version: 1.0.4
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-08-31
+last_updated: 2026-09-03
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - V1 领域实体、关系与术语
@@ -189,16 +189,16 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 - `RECOVERED`：重试成功，恢复正常。
 - `RETRY_SUBMITTED → FAILED`：重试失败时回退——attempts 增加、更新 lastErrorCode/lastErrorMessage、保留 retryTaskId/correlationId 审计链；达到 maxAttempts 或业务状态已无效后 retryable=false，不再允许重试。
 - `sourceType` 区分 AGENT_RUN / WORKFLOW_TASK；`sourceId` 记录来源对象。
-- 来源 SPI 冻结（M8-3a）：AGENT_RUN/WORKFLOW_TASK 只能通过各自模块公开端口查询、重试和回写；operations 禁止直查来源表。
-- business key 冻结（M8-3a）：takeover WorkItem = `failed-task:takeover:{failedTaskId}`；retry = `failed-task:retry:{failedTaskId}:v{expectedVersion}`。
+- **来源 SPI 冻结（M8-3a）**：`operations.api.FailedTaskSourceHandler` 接口由 `agentbridge` 和 `workflow` 分别实现——`sourceType()` 返回来源类型；`findSource(...)` 返回统一脱敏摘要；`submitRetry(...)` 提交重试。`operations.api.FailedTaskRetryResultService` 接口用于结果回写——`recovered(failedTaskId, retryTaskId, ...)`；`failed(failedTaskId, retryTaskId, errorCode, errorMessage, ...)`。约束：operations 只依赖自己的 API/SPI，不引用 agentbridge/workflow 的 application、repository、domain 或 DTO；businessDomain 由来源实现计算；回写必须校验 failedTaskId + retryTaskId + 状态为 RETRY_SUBMITTED；重复或过期回调不得覆盖当前状态。
+- **business key 冻结（M8-3a）**：takeover WorkItem = `failed-task:takeover:{failedTaskId}`；retry = `failed-task:retry:{failedTaskId}:v{expectedVersion}`。
 - takeover 使用 Idempotency-Key + If-Match；retry 使用 Idempotency-Key + If-Match。
-- 404：失败任务不存在或不属于当前 Tenant。403：当前角色无权操作该业务域。409：VERSION_CONFLICT（返回 FailedTaskConflictProblem，含 current FailedTaskResponse 快照）、STATE_CONFLICT（业务状态已变化）、IDEMPOTENCY_CONFLICT（同 Key 不同载荷）。
+- **404/403/409（M8-3a）**：404 = 失败任务不存在或不属于当前 Tenant；403 = 当前角色无权操作该业务域；409 三类（VERSION_CONFLICT / STATE_CONFLICT / IDEMPOTENCY_CONFLICT）均返回 `FailedTaskConflictProblem`（`current` 为必填最新 FailedTaskResponse），前端可用 `current` 字段直接刷新列表，不需要猜错误子类型。
 - 幂等：同 Idempotency-Key 同载荷返回首次结果；同 Key 不同载荷 409。同一失败任务只能存在一个有效重试。
 - 审计：takeover 记录 FAILED_TASK_TAKEN_OVER；retry 记录 FAILED_TASK_RETRY_SUBMITTED；回退记录 FAILED_TASK_RETRY_FAILED；恢复记录 FAILED_TASK_RECOVERED。
 - 角色域（M8-3a）：ROLE-001 全域；ROLE-002 CUSTOMER_SERVICE 域；ROLE-003 BILLING/COLLECTION 域；ROLE-004 无入口。
 - 原任务上下文、失败码、correlationId、重试结果均可追溯。
 - 来源任务状态变化时 retry 返回 409 STATE_CONFLICT，不修改旧失败记录。
-- Migration V24_2__failed_task_lifecycle.sql 冻结（M8-3a）：为 failed_task 增加 source_type、source_id、business_domain、takeover_by、takeover_at、takeover_work_item_id、retry_task_id、version；扩展 status 支持 TAKEN_OVER/RETRY_SUBMITTED；新增索引和唯一约束。不修改历史 Migration，不占用 V25。
+- **Migration V24_2__failed_task_lifecycle.sql 冻结（M8-3a）**：`task_id` RENAME COLUMN → `source_id`（不长期并存）；新增 `source_type`、`business_domain`、`takeover_by`、`takeover_at`、`takeover_work_item_id`、`retry_task_id`、`version`。旧数据回填：`source_type = 'AGENT_RUN'`、`business_domain = 'AGENT'`、`version = 0`。删除旧唯一约束 `uq_failed_task_task`，改为 `UNIQUE(tenant_id, community_id, source_type, source_id)`。CHECK 约束：`source_type IN (AGENT_RUN, WORKFLOW_TASK)`、`status IN (FAILED, TAKEN_OVER, RETRY_SUBMITTED, RECOVERED)`、`business_domain IN` 已确认10个域、`attempts >= 0`、`max_attempts >= 1`、`attempts <= max_attempts`、`version >= 0`。状态字段一致性：TAKEN_OVER 必须有 takeover_by/takeover_at/takeover_work_item_id；RETRY_SUBMITTED/RECOVERED 必须有 retry_task_id；FAILED 可保留历史 retry_task_id；takeover_work_item_id 非空时唯一。RLS Policy 同时包含 USING 和 WITH CHECK，Tenant 和 Community 均校验。原 FailedTask 不可删除：application_role 不提供 DELETE、数据库 trigger 阻止 DELETE、测试清理使用 TRUNCATE。索引：`(tenant_id, community_id, status, updated_at DESC, id DESC)` 和 `(tenant_id, community_id, retryable, updated_at DESC, id DESC)`；来源唯一约束已支持来源精确查询，无需额外 `idx_failed_task_source(source_type, source_id)`。Flyway forward-only，验证：空库升级、从 V24_1 增量升级、数据回填、约束与 RLS。不修改历史 Migration，不占用 V25。
 
 ## 6. 权限与业务不变量
 
