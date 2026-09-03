@@ -257,7 +257,8 @@ class AgentControlSecurityIntegrationTest {
         var crossJson = mapper.readTree(crossTenantBody);
         var randomJson = mapper.readTree(randomBody);
 
-        // Compare stable ProblemDetails fields — must be identical (no existence leak)
+        // Compare ALL stable ProblemDetails fields — must be identical (no existence leak)
+        // Ignored fields: instance (contains request path, always same anyway)
         assertEquals(crossJson.get("type").asText(), randomJson.get("type").asText(),
                 "type 必须一致");
         assertEquals(crossJson.get("title").asText(), randomJson.get("title").asText(),
@@ -266,13 +267,9 @@ class AgentControlSecurityIntegrationTest {
                 "status 必须一致");
         assertEquals(crossJson.get("code").asText(), randomJson.get("code").asText(),
                 "code 必须一致");
-        // detail contains scopeId-specific text but both must be NOT_FOUND related
-        assertTrue(crossJson.get("detail").asText().contains("NOT_FOUND")
-                        || crossJson.get("detail").asText().contains("不存在"),
-                "detail 必须包含 NOT_FOUND 相关文本");
-        assertTrue(randomJson.get("detail").asText().contains("NOT_FOUND")
-                        || randomJson.get("detail").asText().contains("不存在"),
-                "detail 必须包含 NOT_FOUND 相关文本");
+        // detail must be identical — same error message for "not found" vs "cross tenant"
+        assertEquals(crossJson.get("detail").asText(), randomJson.get("detail").asText(),
+                "detail 必须完全一致，不能泄露资源存在性差异");
     }
 
     // ==================== 4. list isolation ====================
