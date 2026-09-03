@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1—M7 已完成并归档。M8-3 全链路完成。M8-4 全部完成。M8-5 审计查询与权限完成。M8-6a PAGE-AGT-002 实现完成（Controls Tab 暂停/恢复、Failed Tasks Tab 接管/重试、typecheck/lint 通过）。M8 分支已同步最新 main（PR #34）。M8-6b 待启动。
+M1—M7 已完成并归档。M8-3 全链路完成。M8-4 全部完成。M8-5 审计查询与权限完成。M8-6a PAGE-AGT-002 完成。M8-6b PAGE-AUDIT-001 实现完成（11 个筛选条件、分页、详情抽屉、对象跳转、context 脱敏展示、路由+导航、typecheck/lint 通过）。M8 分支已同步最新 main（PR #34）。M8-6c 待启动。
 
 ## 当前负责人
 
@@ -106,12 +106,12 @@ M1—M7 已完成并归档。M8-3 全链路完成。M8-4 全部完成。M8-5 审
 
 ## 进行中
 
-- P009-M8（Agent 治理、审计与运营看板）：**M8-6a 实现完成**（2026-09-03）。M8-3/4/5 全部完成。M8-6a：AgentControlPage.vue 两个 Tab（Controls 暂停/恢复对话框、Failed Tasks 接管/重试按钮）、使用生成 Client（listAgentControls/pause/resume/listFailedTasks/takeover/retry）、Idempotency-Key + If-Match、状态标签、retryable 过滤、role-based 按钮可见性。typecheck:web pass、lint:web 0 errors。M8-6b 待启动。
+- P009-M8（Agent 治理、审计与运营看板）：**M8-6b 实现完成**（2026-09-03）。M8-3/4/5/6a 全部完成。M8-6b：AuditEventPage.vue（11 个筛选条件、el-pagination 分页、el-drawer 详情抽屉含 el-descriptions 全字段、对象跳转链接、context JSON 脱敏展示、路由 /admin/audit-events ROLE-001/002/003/004、导航菜单入口）。vue-tsc pass、eslint 0 errors。M8-6c 待启动。
 
 ## 下一步
 
-1. **M8-6b 实施**：M8-6a PAGE-AGT-002 完成，M8-6b PAGE-AUDIT-001 待启动。
-2. **M8-6b→M8-8**：按 P009 顺序实施，每阶段单独提交等待 Review。
+1. **M8-6c 实施**：M8-6b PAGE-AUDIT-001 完成，M8-6c PAGE-HOME-001/PAGE-OWN-001 待启动。
+2. **M8-6c→M8-8**：按 P009 顺序实施，每阶段单独提交等待 Review。
 3. **M8 合并门禁**：已执行 `git merge origin/main`，冲突已解决；最终 PR 前仍需全量验证。
 
 ## 当前阻塞
