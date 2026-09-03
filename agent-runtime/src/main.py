@@ -26,6 +26,7 @@ from service_auth.dependencies import require_service_auth
 from service_auth.verifier import ServiceAuthVerifier
 from tool_client.client import ToolClient
 from tool_client.registry import ToolRegistry
+from tool_client.tools import ToolExecutor
 
 APP_VERSION = "0.2.0"
 SERVICE_ID = "agent-runtime"
@@ -57,6 +58,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         service_id=SERVICE_ID,
         secret=os.environ.get("SERVICE_AUTH_KEY_ACTIVE", "dev-placeholder-key"),
     )
+    tool_registry = ToolRegistry()
+    tool_executor = ToolExecutor(tool_client, tool_registry)
 
     # Checkpoint Manager
     checkpoint_config = CheckpointConfig(
@@ -72,12 +75,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             logger.warning("checkpoint_setup_failed", exc_info=True)
 
     # Runtime Service
-    runtime_service = RuntimeService(checkpoint_manager)
+    # 必须注入 model_gateway / tool_executor，否则 _execute_run 依赖检查跳过（M8 链路修复）。
+    runtime_service = RuntimeService(
+        checkpoint_manager,
+        model_gateway=model_gateway,
+        tool_executor=tool_executor,
+    )
 
     # 存入 app.state 供路由 Depends 注入
     app.state.model_gateway = model_gateway
     app.state.tool_client = tool_client
-    app.state.tool_registry = ToolRegistry()
+    app.state.tool_registry = tool_registry
     app.state.checkpoint_manager = checkpoint_manager
     app.state.runtime_service = runtime_service
 
