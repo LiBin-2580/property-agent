@@ -24,6 +24,9 @@ public class Message {
     public static final String SENDER_AGENT = "AGENT";
     public static final String SENDER_SYSTEM = "SYSTEM";
 
+    /** 契约 MessageChannel：网页渠道（业主端与客服端共用）。 */
+    public static final String CHANNEL_OWNER_WEB = "OWNER_WEB";
+
     @TableId(type = IdType.INPUT)
     private UUID id;
 

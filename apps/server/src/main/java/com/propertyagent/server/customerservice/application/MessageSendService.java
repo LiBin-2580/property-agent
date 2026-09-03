@@ -240,25 +240,26 @@ public class MessageSendService implements AgentMessageService {
     }
 
     /**
-     * 统一方法：登记条件满足时置 PROCESSING + 发布 MessageSentEvent（事件发布点唯一化）。
+     * 统一方法：登记条件满足时发布 MessageSentEvent（事件发布点唯一化）。
      *
-     * <p>登记条件：channel != OWNER_WEB 且 senderType != AGENT 且 control_state != HUMAN_TAKEOVER；
-     * PAUSED 检查留 TODO 至 M4-3（P006 假设 4 分阶段口径）。</p>
+     * <p>登记条件（M8 链路修复，方案 A 已确认 2026-09-03，对齐 Agent Spec §6.3）：
+     * 发送方是业主（OWNER，任意渠道），或客服补录（STAFF 且 channel 非 OWNER_WEB）；排除
+     * AGENT 消息（防死循环，P006 假设 3）；HUMAN_TAKEOVER 不登记（P006 假设 4、AC-008）。
+     * 对话级 PAUSED 检查与 processing_state=PROCESSING 置位在
+     * {@link AgentRunRegistrationListener} 内原子完成（agentbridge 模块，V12 口径
+     * "processing_state 由 agentbridge 更新"；避免 customerservice 反向依赖 agentbridge）。</p>
      */
     public void publishMessageSentAndSetProcessing(TenantContext ctx, Conversation conversation,
                                                    Message message, String channel) {
-        // 登记条件判断（P006-M4-2 假设 3：Agent 消息不触发新 Run，防死循环）
-        boolean shouldRegister = !"OWNER_WEB".equals(channel)
-                && !"AGENT".equals(message.getSenderType())
+        // 登记条件判断（方案 A：按发送方语义 + 客服补录渠道）
+        boolean ownerReached = Message.SENDER_OWNER.equals(message.getSenderType());
+        boolean staffBackfill = Message.SENDER_STAFF.equals(message.getSenderType())
+                && !Message.CHANNEL_OWNER_WEB.equals(channel);
+        boolean shouldRegister = (ownerReached || staffBackfill)
+                && !Message.SENDER_AGENT.equals(message.getSenderType())
                 && !Conversation.CONTROL_HUMAN_TAKEOVER.equals(conversation.getControlState());
 
-        // TODO: M4-3 AgentControl 接线后补 PAUSED 检查（P006 假设 4）
-
         if (shouldRegister) {
-            conversation.setProcessingState(Conversation.PROCESSING_STATE_PROCESSING);
-            conversation.setUpdatedAt(Instant.now());
-            conversationRepository.update(conversation);
-
             MessageSentEvent event = new MessageSentEvent(
                     ctx.tenantId(),
                     ctx.communityId(),
