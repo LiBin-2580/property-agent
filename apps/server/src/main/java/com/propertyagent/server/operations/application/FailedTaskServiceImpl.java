@@ -12,14 +12,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
-import java.util.Optional;
 import java.util.UUID;
 
 /**
  * FailedTaskService 实现。
  *
- * <p>M8-1 Review follow-up round 3：接受可信 businessDomain，
- * 无默认 OPERATIONS 兼容重载。</p>
+ * <p>注册使用 INSERT ON CONFLICT DO NOTHING（不 check-first）。
+ * 接受可信 businessDomain 和 sourceType。</p>
  */
 @Service
 public class FailedTaskServiceImpl implements FailedTaskService {
@@ -37,23 +36,22 @@ public class FailedTaskServiceImpl implements FailedTaskService {
 
     @Override
     @Transactional
-    public UUID register(UUID tenantId, UUID communityId, UUID taskId, String taskType,
+    public UUID register(UUID tenantId, UUID communityId,
+                         String sourceType, UUID sourceId,
+                         String taskType,
                          int attempts, int maxAttempts, boolean retryable,
                          String lastErrorCode, String lastErrorMessage, String correlationId,
                          String businessDomain) {
-        Optional<FailedTask> existing = failedTaskRepository.findByTaskId(tenantId, taskId);
-        if (existing.isPresent()) {
-            log.info("failed_task_already_registered tenantId={} taskId={} existingId={}",
-                    tenantId, taskId, existing.get().getId());
-            return existing.get().getId();
-        }
+        Instant now = Instant.now();
 
         FailedTask failedTask = new FailedTask();
         failedTask.setId(UUID.randomUUID());
         failedTask.setTenantId(tenantId);
         failedTask.setCommunityId(communityId);
-        failedTask.setTaskId(taskId);
+        failedTask.setSourceId(sourceId);
+        failedTask.setSourceType(sourceType);
         failedTask.setTaskType(taskType);
+        failedTask.setBusinessDomain(businessDomain);
         failedTask.setStatus(FailedTask.STATUS_FAILED);
         failedTask.setAttempts(attempts);
         failedTask.setMaxAttempts(maxAttempts);
@@ -61,27 +59,33 @@ public class FailedTaskServiceImpl implements FailedTaskService {
         failedTask.setLastErrorCode(lastErrorCode);
         failedTask.setLastErrorMessage(lastErrorMessage);
         failedTask.setCorrelationId(correlationId);
-        failedTask.setCreatedAt(Instant.now());
-        failedTask.setUpdatedAt(Instant.now());
+        failedTask.setVersion(0L);
+        failedTask.setCreatedAt(now);
+        failedTask.setUpdatedAt(now);
 
-        failedTaskRepository.insert(failedTask);
+        UUID resultId = failedTaskRepository.registerIdempotent(failedTask);
 
-        eventPublisher.publishEvent(new OperationsEvent(
-                UUID.randomUUID(),
-                tenantId, communityId,
-                Instant.now(),
-                businessDomain,
-                AuditEventService.ACTOR_SYSTEM,
-                null, "系统任务调度",
-                null,
-                "FAILED_TASK_REGISTERED", null,
-                "failed_task", failedTask.getId(),
-                null, FailedTask.STATUS_FAILED,
-                AuditEventService.RESULT_SUCCESS,
-                lastErrorCode, correlationId, null));
+        if (resultId.equals(failedTask.getId())) {
+            eventPublisher.publishEvent(new OperationsEvent(
+                    UUID.randomUUID(),
+                    tenantId, communityId,
+                    now,
+                    businessDomain,
+                    AuditEventService.ACTOR_SYSTEM,
+                    null, "系统任务调度",
+                    null,
+                    "FAILED_TASK_REGISTERED", null,
+                    "failed_task", resultId,
+                    null, FailedTask.STATUS_FAILED,
+                    AuditEventService.RESULT_SUCCESS,
+                    lastErrorCode, correlationId, null));
+            log.info("failed_task_registered id={} sourceId={} sourceType={} taskType={} tenantId={}",
+                    resultId, sourceId, sourceType, taskType, tenantId);
+        } else {
+            log.info("failed_task_already_registered tenantId={} sourceId={} existingId={}",
+                    tenantId, sourceId, resultId);
+        }
 
-        log.info("failed_task_registered id={} taskId={} taskType={} tenantId={}",
-                failedTask.getId(), taskId, taskType, tenantId);
-        return failedTask.getId();
+        return resultId;
     }
 }

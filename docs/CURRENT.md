@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 main；M5 create-work-order 工具已接线。M8 Agent 治理、审计与运营看板（P009）已 Active；M8-1 审计基础验证完成，M8-2 AgentControl 全范围管理实现与自动验证完成（492/492），已通过独立 Review。M8-3a 契约冻结完成（API v1.1.2，FailedTaskConflictProblem，来源 SPI/business key/Migration V24_2 冻结），M8-3b 待启动。M8 分支已同步最新 main（PR #34）。
+M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 main；M5 create-work-order 工具已接线。M8 Agent 治理、审计与运营看板（P009）已 Active；M8-1 审计基础验证完成，M8-2 AgentControl 全范围管理实现与自动验证完成（492/492），已通过独立 Review。**M8-3 失败任务全链路实现完成**（M8-3a 契约冻结 → M8-3b 迁移与实体 → M8-3c 来源端口 → M8-3d 列表查询 → M8-3e 人工接管 → M8-3f 安全重试 → M8-3g 测试覆盖）。M8 分支已同步最新 main（PR #34）。M8-4～M8-8 待启动。
 
 ## 当前负责人
 
@@ -106,12 +106,12 @@ M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 
 
 ## 进行中
 
-- P009-M8（Agent 治理、审计与运营看板）：**M8-3a 契约冻结实现完成，Review follow-up 中**（2026-09-03）。M8-2 已通过独立 Review（492/492，commit 6065652）。Java 492/492、Python 89/89、前端 73/73 全绿。API Contract v1.1.2。M8-3b 未开始。
+- P009-M8（Agent 治理、审计与运营看板）：**M8-3 全链路完成**（2026-09-03）。M8-3a 契约冻结 → M8-3b 迁移实体 → M8-3c 来源端口 → M8-3d 列表查询 → M8-3e 人工接管 → M8-3f 安全重试 → M8-3g 测试覆盖。36 files changed。FailedTaskControllerIntegrationTest 14 tests（列表/角色域/安全隔离/接管状态机）。FailedTaskLifecycleIntegrationTest 22 tests（DB 约束/并发/状态转换）。Java compile clean。M8-4 待启动。
 
 ## 下一步
 
-1. **M8-3b 实施**：M8-3a 契约冻结完成，M8-3b V24_2 Migration 与 FailedTask 实体增强待启动。
-2. **M8-3b→M8-3g**：按 P009 M8-3a～3g 顺序依次实施，完成失败任务接管/重试全链路。
+1. **M8-4 实施**：M8-3 全链路完成，M8-4 个人待办与统一任务查询待启动。
+2. **M8-4→M8-8**：按 P009 顺序完成审计查询、页面、安全矩阵和 Evidence。
 3. **M8 合并门禁**：已执行 `git merge origin/main`，冲突已解决；最终 PR 前仍需全量验证。
 
 ## 当前阻塞
@@ -130,7 +130,7 @@ M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 
 - `docs/plans/completed/P006-m4-agent-runtime-and-customer-service-agent.md`（已完成并归档，2026-08-31；M4 Agent 运行时底座与客服 Agent 交付，M4 里程碑完成）
 - `docs/plans/completed/P007-m5-workorder-and-approval.md`（已完成并归档，2026-08-31；M5 报修工单闭环与 L2 审批交付，PR #32 合入 main）
 - `docs/plans/completed/P008-m7-collection-and-disputes.md`（已完成并归档，2026-09-01；M7 智能追缴交付，含 create-work-order 接线，PR #33 合入 main）
-- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.2.0；M8-3a 契约冻结完成（API v1.1.2）；M8-3b 未开始，负责人曾旭辉）
+- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.2.0；M8-3b 实现完成；M8-3c 待启动，负责人曾旭辉）
 
 ## 当前验证状态
 

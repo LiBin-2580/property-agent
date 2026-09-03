@@ -186,6 +186,7 @@ public class AgentRunDispatcher {
             failedTaskService.register(
                     run.getTenantId(),
                     run.getCommunityId(),
+                    "AGENT_RUN",
                     run.getAgentRunId(),
                     "agent_run",
                     run.getAttempts(),

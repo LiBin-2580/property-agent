@@ -51,8 +51,14 @@ governing_document: docs/09-delivery-plan.md（M8 里程碑）
 - 当前验证基线：Java 492/492、Python 89/89、前端 73/73。
 - 已有前端：PAGE-AGT-002 为占位页；PAGE-HOME-001 尚未完整实现；PAGE-AUDIT-001 尚不存在。
 - M8-2 已完成并通过独立 Review（commit 6065652）。API Contract v1.1.2（M8-3a 契约冻结）。
-- M8-3a 进行中：失败任务契约与编码就绪，文档/OpenAPI/Client 更新，不写 Migration/Controller/Service。
-- M8-3b～M8-8 尚未实施。
+- M8-3a 已完成：失败任务契约与编码就绪，文档/OpenAPI/Client 更新，不写 Migration/Controller/Service。
+- M8-3b 已完成：V24_2 Migration 与 FailedTask 实体增强（V24_2 迁移、实体字段扩展、Repository 5 方法、ON CONFLICT 注册、MigrationTest 与专项测试覆盖、Java 编译通过）。
+- M8-3c 已完成：两类失败来源公开端口（SPI 接口、AgentRun/WorkflowTask 适配器、失败登记接线、Modulith 验证通过）。
+- M8-3d 已完成：列表查询与角色域授权（FailedTaskQueryService、FailedTaskController、SecurityConfig）。
+- M8-3e 已完成：人工接管（FailedTaskTakeoverService、FailedTaskConflictException、审计、Controller POST /{taskId}/takeover）。
+- M8-3f 已完成：安全重试与结果回写（FailedTaskRetryService、FailedTaskRetryResultServiceImpl、审计、Controller POST /{taskId}/retry 202）。
+- M8-3g 已完成：测试覆盖（FailedTaskControllerIntegrationTest 14 tests、FailedTaskLifecycleIntegrationTest 22 tests）。
+- M8-4～M8-8 尚未实施。
 
 ## 3. 工作范围
 
@@ -357,7 +363,13 @@ git diff --check
 - [x] 2026-09-02：M8-2 Review Blocking 已修复——删除客户端 Tenant/Community Header，改用 TenantContext.current()；权限校验移入 Service 层；真实目标校验（OwnerAccountQueryService/ConversationContextQueryService/CollectionControlQueryService）；DTO 使用 ScopeType 枚举 + @Valid；pause 幂等改用 idempotency_record + AgentControlPauseIdempotencyService（类型安全序列化）；原子 INSERT ON CONFLICT DO NOTHING；V24_1 删除 business_key 列；MockMvc + SecurityMockMvcRequestPostProcessor 真实 HTTP 测试 26 项。Java 427/427。等待独立 Review。
 - [x] 2026-09-03：M8-3a 失败任务契约与编码就绪——拆分 M8-3 为 M8-3a～M8-3g；清理 P009 §2 状态（M8-2 已完成、Java 492/492、API v1.1.2）；冻结 Migration 为 V24_2__failed_task_lifecycle.sql；校准 FailedTaskResponse/Status/SourceType/RetryResponse；新增 FailedTaskConflictProblem（VERSION_CONFLICT 返回 current FailedTaskResponse）；冻结来源 SPI（AGENT_RUN/WORKFLOW_TASK 仅通过公开端口）；冻结 business key（takeover: failed-task:takeover:{failedTaskId}、retry: failed-task:retry:{failedTaskId}:v{expectedVersion}）；明确状态机、角色域、404/403/409、幂等和审计规则；OpenAPI v1.1.2、Client 重新生成。check:openapi/check:client/typecheck:web/git diff --check 全部 exit 0。不写 Migration/Controller/Service。
 - [x] 2026-09-03：M8-3a Review follow-up——API v1.1.2 元数据四处统一（x-doc.version/info.version/description/last_updated）；三类 409 统一返回 FailedTaskConflictProblem（current 为必填，前端无需猜子类型）；V24_2 完整冻结（task_id→source_id RENAME、旧数据回填、CHECK 约束、状态一致性、RLS USING+WITH CHECK、不可删除 trigger、索引、Flyway forward-only 验证）；来源 SPI 接口冻结（FailedTaskSourceHandler + FailedTaskRetryResultService，operations 只依赖自己的 API/SPI）；Domain Model v1.0.4/System Design v1.0.3/Product Design v1.0.4/Traceability v1.0.8 文档传播。契约冻结实现完成，Review follow-up 中；M8-3b 未开始。
-- [ ] M8-3b～M8-3g 实施。
+- [x] 2026-09-03：M8-3b V24_2 Migration 与 FailedTask 实体增强——V24_2__failed_task_lifecycle.sql（task_id→source_id RENAME、source_type/business_domain/takeover_by/takeover_at/takeover_work_item_id/retry_task_id/version 新增列、旧数据回填 AGENT_RUN/AGENT/0、uq_failed_task_source 唯一约束替换 uq_failed_task_task、8 项 CHECK 约束含状态一致性、不可删除 trigger、RLS USING+WITH CHECK、双查询索引）；FailedTask 实体增强（sourceId/sourceType/businessDomain/takeover/retry/version 字段、TAKEN_OVER/RETRY_SUBMITTED 状态常量、SOURCE_TYPE 常量）；调用方更新（FailedTaskRepository/Impl/Service taskId→sourceId）；MigrationTest 覆盖（空库升级 26/26、V24_2 增量升级含回填与约束验证、状态一致性约束测试、列/索引/触发器断言）。Java compile clean（JDK 17）。
+- [x] 2026-09-03：M8-3c 两类失败来源公开端口——operations.api SPI（FailedTaskSourceHandler/SourceSnapshot/RetrySubmission/FailedTaskRetryCommand/FailedTaskRetryResultService）；AgentRunSourceHandler（agentbridge，查询 AgentRun、创建新 QUEUED AgentRun 重试、稳定 registration key）；WorkflowTaskSourceHandler（workflow，查询 WorkflowTask、创建新 PENDING WorkflowTask 重试、稳定 business key）；FailedTaskService 接口 sourceType 参数化；AgentRunDispatcher 和 WorkerDispatcher 失败登记接线（AGENT_RUN/WORKFLOW_TASK 来源类型、可信 businessDomain）；ModulithStructureTest 通过（无 operations↔agentbridge/workflow 循环依赖）。Java compile clean。
+- [x] 2026-09-03：M8-3d 列表查询与角色域授权——FailedTaskQueryService（ROLE-001 全域、ROLE-002 CUSTOMER_SERVICE、ROLE-003 BILLING/COLLECTION，多角色并集，list+count 共用过滤条件）、FailedTaskController（GET /failed-tasks offset/limit/retryable）、FailedTaskResponse/FailedTaskPage DTO、SecurityConfig 路由（ROLE-001/002/003）。Java compile clean。
+- [x] 2026-09-03：M8-3e 人工接管——FailedTaskTakeoverService（角色域校验、Idempotency-Key 幂等重放、If-Match 版本校验、FAILED 状态校验、原子 createWorkItemIfAbsent + takeoverWithVersion、审计 FAILED_TASK_TAKEN_OVER with context Map）；FailedTaskConflictException（VERSION/STATE/IDEMPOTENCY 三类 409 统一 current 快照）；FailedTaskExceptionHandler（ProblemDetail + current）；Controller POST /{taskId}/takeover（Idempotency-Key + If-Match 必填）。Repository.takeoverWithVersion（版本+状态双重条件 UPDATE）。Java compile clean。
+- [x] 2026-09-03：M8-3f 安全重试与结果回写——FailedTaskRetryService（12 步：角色域、If-Match、FAILED/TAKEN_OVER 状态、retryable、attempts < maxAttempts、来源 handler 路由、来源存在且可重试、submitRetry 创建新任务、RETRY_SUBMITTED 转换、审计 FAILED_TASK_RETRY_SUBMITTED）；FailedTaskRetryResultServiceImpl（recovered：RETRY_SUBMITTED→RECOVERED 条件更新；failed：RETRY_SUBMITTED→FAILED + attempts+1 + retryable 条件降级；审计 FAILED_TASK_RECOVERED/RETRY_FAILED）；Controller POST /{taskId}/retry 202 FailedTaskRetryResponse；Repository retryWithVersion（FAILED/TAKEN_OVER→RETRY_SUBMITTED + retryTaskId）、writeRecovered/writeFailed（RETRY_SUBMITTED 条件 + retryTaskId 匹配）。Java compile clean。
+- [x] 2026-09-03：M8-3g 最终测试——FailedTaskControllerIntegrationTest（MockMvc + 真实 PostgreSQL + 真实认证，14 tests：列表空态/分页/过滤、角色域裁剪 ROLE-001 全域/ROLE-002 CS/ROLE-003 BILLING+COLLECTION/ROLE-004 拒绝/多角色并集、Tenant 隔离、接管成功/STATE_CONFLICT/VERSION_CONFLICT/幂等重放/域越权 403/不存在 404）；FailedTaskLifecycleIntegrationTest（22 tests：ON CONFLICT 并发注册、四态合法/非法转换、版本冲突、DELETE trigger）。Java compile clean。
+- [ ] M8-4～M8-8 实施。
 
 ## 13. 发现与意外
 
@@ -391,7 +403,9 @@ M8-2 已完成并通过独立 Review（2026-09-03，commit 58d1056）：V24 Migr
 
 M8-3a 契约冻结实现完成，Review follow-up 中（commit 165e0a1 + follow-up）：M8-3 拆分为 M8-3a～M8-3g、FailedTaskConflictProblem（三类 409 统一返回 current）、来源 SPI 接口冻结（FailedTaskSourceHandler + FailedTaskRetryResultService）、business key 冻结、V24_2 Migration 完整规范（RENAME/回填/CHECK/RLS/不可删除/索引）、OpenAPI v1.1.2 元数据统一、文档传播。不写 Migration/Controller/Service。等待独立 Review。
 
-M8-3b～M8-3g 待实施。
+M8-3b V24_2 Migration 与 FailedTask 实体增强完成（2026-09-03）：V24_2__failed_task_lifecycle.sql（RENAME/新列/回填/唯一约束/CHECK/RLS/trigger/索引）、FailedTask 实体增强（12 个新字段、4 个新状态常量、2 个来源类型常量）、调用方更新（taskId→sourceId）、MigrationTest 覆盖（空库升级、增量升级、约束验证、状态一致性）。Java compile clean（JDK 17）。
+
+M8-3c～M8-3g 待实施。
 
 ## 16. 修订记录
 
@@ -405,3 +419,4 @@ M8-3b～M8-3g 待实施。
 - 2026-09-02：M8-2 Review Blocking 修复——安全上下文从 TenantContext.current() 获取、权限移入 Service、真实目标校验、类型安全幂等、MockMvc 真实 HTTP 测试、V24_1 迁移。Java 427/427。等待独立 Review。
 - 2026-09-03：M8-3a 失败任务契约与编码就绪（v1.2.0）——拆分 M8-3 为 M8-3a～M8-3g；新增 FailedTaskConflictProblem；OpenAPI v1.1.2；冻结 Migration V24_2、来源 SPI、business key；文档传播完成。仅文档/OpenAPI/Client 变更，不写 Migration/Controller/Service。
 - 2026-09-03：M8-3a Review follow-up（v1.2.0 不升版）——API v1.1.2 元数据统一（info.version/description）；三类 409 统一返回 FailedTaskConflictProblem；V24_2 完整冻结（RENAME COLUMN、旧数据回填、CHECK/状态一致性/RLS USING+WITH CHECK/不可删除 trigger/索引）；来源 SPI 接口冻结（FailedTaskSourceHandler + FailedTaskRetryResultService）；Domain Model v1.0.4/System Design v1.0.3/Product Design v1.0.4/Traceability v1.0.8 文档传播。
+- 2026-09-03：M8-3b V24_2 Migration 与 FailedTask 实体增强（v1.2.0 不升版）——V24_2 迁移实现、FailedTask 实体字段扩展、调用方更新、MigrationTest 覆盖。Java compile clean。

@@ -1,5 +1,7 @@
 package com.propertyagent.server.workflow;
 
+import com.propertyagent.server.operations.api.AuditEventService;
+import com.propertyagent.server.operations.api.FailedTaskService;
 import com.propertyagent.server.shared.TenantContext;
 import com.propertyagent.server.workflow.api.TaskHandler;
 import com.propertyagent.server.workflow.domain.WorkflowTask;
@@ -38,11 +40,14 @@ public class WorkerDispatcher {
 
     private final WorkflowTaskRepository taskRepository;
     private final Map<String, TaskHandler> handlers;
+    private final FailedTaskService failedTaskService;
     private final boolean schedulingEnabled;
 
     public WorkerDispatcher(WorkflowTaskRepository taskRepository, List<TaskHandler> handlerBeans,
+                            FailedTaskService failedTaskService,
                             @Value("${app.background-dispatchers.scheduling-enabled:true}") boolean schedulingEnabled) {
         this.taskRepository = taskRepository;
+        this.failedTaskService = failedTaskService;
         this.schedulingEnabled = schedulingEnabled;
         // 按 TaskHandler.type() 建路由表（bean 名不可靠，P003-M2-3 发现 9）
         this.handlers = handlerBeans.stream()
@@ -93,5 +98,32 @@ public class WorkerDispatcher {
     private void fail(WorkflowTask task, String error) {
         taskRepository.markFailed(task.getId(),
                 error == null ? "未知错误" : error, Instant.now());
+        try {
+            failedTaskService.register(
+                    task.getTenantId(),
+                    task.getCommunityId(),
+                    "WORKFLOW_TASK",
+                    task.getId(),
+                    task.getType(),
+                    task.getAttempts() != null ? task.getAttempts() : 0,
+                    task.getMaxAttempts() != null ? task.getMaxAttempts() : 10,
+                    false,
+                    "WORKFLOW_TASK_FAILED",
+                    error,
+                    task.getCorrelationId(),
+                    resolveBusinessDomain(task.getType()));
+        } catch (Exception registerEx) {
+            log.error("failed_task_register_error workflowTaskId={} error={}",
+                    task.getId(), registerEx.getMessage(), registerEx);
+        }
+    }
+
+    private static String resolveBusinessDomain(String taskType) {
+        if (taskType == null) return AuditEventService.DOMAIN_OPERATIONS;
+        return switch (taskType) {
+            case "import_validate" -> AuditEventService.DOMAIN_PROPERTY;
+            case "collection_daily_scan" -> AuditEventService.DOMAIN_COLLECTION;
+            default -> AuditEventService.DOMAIN_OPERATIONS;
+        };
     }
 }
