@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 main；M5 create-work-order 工具已接线。M8 Agent 治理、审计与运营看板（P009）已 Active；M8-1 审计基础验证完成，M8-2 AgentControl 全范围管理实现与自动验证完成（492/492），已通过独立 Review。**M8-3 失败任务全链路实现完成**（M8-3a 契约冻结 → M8-3b 迁移与实体 → M8-3c 来源端口 → M8-3d 列表查询 → M8-3e 人工接管 → M8-3f 安全重试 → M8-3g 测试覆盖）。M8 分支已同步最新 main（PR #34）。M8-4～M8-8 待启动。
+M1—M7 已完成并归档。M8-3 全链路完成（2026-09-03）。M8-4a 契约与数据准备完成（V24_3 work_item business_domain、Dashboard nullable + unavailableMetrics、TaskResponse 扩展、TaskQueryPort SPI、OpenAPI 有效）。M8 分支已同步最新 main（PR #34）。M8-4b 待启动。
 
 ## 当前负责人
 
@@ -106,12 +106,12 @@ M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 
 
 ## 进行中
 
-- P009-M8（Agent 治理、审计与运营看板）：**M8-3 全链路完成**（2026-09-03）。M8-3a 契约冻结 → M8-3b 迁移实体 → M8-3c 来源端口 → M8-3d 列表查询 → M8-3e 人工接管 → M8-3f 安全重试 → M8-3g 测试覆盖。36 files changed。FailedTaskControllerIntegrationTest 14 tests（列表/角色域/安全隔离/接管状态机）。FailedTaskLifecycleIntegrationTest 22 tests（DB 约束/并发/状态转换）。Java compile clean。M8-4 待启动。
+- P009-M8（Agent 治理、审计与运营看板）：**M8-4a 实现完成**（2026-09-03）。M8-3 全链路已完成。M8-4a：V24_3__work_item_business_domain.sql（新增列、回填、CHECK、索引）、WorkItem 实体 businessDomain 字段、WorkItemServiceImpl 写入 businessDomain、DashboardSummary nullable + unavailableMetrics、TaskResponse sourceType/sourceId/correlationId/version、TaskQueryPort + TaskSnapshot SPI、MigrationTest 27/27、OpenAPI 有效。M8-4b 待启动。
 
 ## 下一步
 
-1. **M8-4 实施**：M8-3 全链路完成，M8-4 个人待办与统一任务查询待启动。
-2. **M8-4→M8-8**：按 P009 顺序完成审计查询、页面、安全矩阵和 Evidence。
+1. **M8-4b 实施**：M8-4a 契约/数据准备完成，M8-4b 个人待办列表待启动。
+2. **M8-4b→M8-8**：按 P009 顺序实施，每阶段单独提交等待 Review。
 3. **M8 合并门禁**：已执行 `git merge origin/main`，冲突已解决；最终 PR 前仍需全量验证。
 
 ## 当前阻塞

@@ -85,7 +85,7 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(26, result.migrationsExecuted, "V1~V24_2 全部执行（含 V12_1、V13、V13_1、V16、V17、V18、V19、V20、V21、V22、V23、V24、V24_1、V24_2）");
+        assertEquals(27, result.migrationsExecuted, "V1~V24_3 全部执行（含 V12_1、V13、V13_1、V16~V24_2、V24_3）");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()
@@ -311,6 +311,11 @@ class MigrationTest {
                 assertTrue(rs.next());
                 assertEquals(1, rs.getInt(1), "failed_task 必须有不可删除 trigger");
             }
+
+            // V24_3：work_item business_domain 字段
+            assertColumnExists(st, "work_item", "business_domain");
+            assertConstraintExists(st, "chk_work_item_business_domain");
+            assertIndexExists(st, "idx_work_item_domain_status");
 
             // V10：消息不可变触发器（FR-CS-009，System Design §8.3）
             try (ResultSet rs = st.executeQuery(

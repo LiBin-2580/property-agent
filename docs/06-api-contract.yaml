@@ -2903,7 +2903,10 @@ paths:
         待处理工单、超时工单、欠费摘要、待审批、服务争议与 Agent 暂停状态（FR-OPS-006）。
         BLK-P009-005 决策：pendingWorkItems 按本人可处理；其他指标按角色可见业务域的 Tenant 汇总；
         金额使用 Decimal 字符串。查询失败降级为明确不可用，不伪造 0。
-      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      x-roles: [ROLE-001, ROLE-002, ROLE-003, ROLE-004]
+      x-role-domains: >
+        ROLE-001 全域；ROLE-002 CUSTOMER_SERVICE；ROLE-003 BILLING/COLLECTION；
+        ROLE-004 WORK_ORDER 范围按本人可处理；ROLE-005 不进入管理 Dashboard。
       responses:
         '200':
           description: 看板摘要
@@ -5223,25 +5226,35 @@ components:
               items: { $ref: '#/components/schemas/WorkItemResponse' }
     DashboardSummary:
       type: object
-      required: [pendingWorkItems, pendingApprovals, arrearsSummary]
+      required: [pendingWorkItems, pendingApprovals, arrearsSummary, unavailableMetrics]
       properties:
-        pendingWorkItems: { type: integer, minimum: 0 }
-        overdueWorkOrders: { type: integer, minimum: 0 }
-        pendingApprovals: { type: integer, minimum: 0 }
-        activeDisputes: { type: integer, minimum: 0 }
+        pendingWorkItems: { type: ["integer", "null"], minimum: 0, description: 按当前操作者可处理范围；查询失败返回 null }
+        overdueWorkOrders: { type: ["integer", "null"], minimum: 0, description: 按角色可见 WORK_ORDER；查询失败返回 null }
+        pendingApprovals: { type: ["integer", "null"], minimum: 0, description: 按目标业务域；查询失败返回 null }
+        activeDisputes: { type: ["integer", "null"], minimum: 0, description: 按角色可见 COLLECTION；查询失败返回 null }
         pausedAgents:
-          type: array
+          type: ["array", "null"]
           items:
             type: object
             properties:
               scopeName: { type: string }
               reason: { type: string }
         arrearsSummary:
-          type: object
+          type: ["object", "null"]
           required: [count, amount]
           properties:
             count: { type: integer, minimum: 0 }
             amount: { $ref: '#/components/schemas/Money' }
+        unavailableMetrics:
+          type: array
+          description: 查询失败的指标明细；空数组表示全部可用
+          items:
+            type: object
+            required: [metric, code]
+            properties:
+              metric: { type: string, description: 失败指标名 }
+              code: { type: string, description: 错误码 }
+              message: { type: string, description: 错误信息 }
     BusinessDomain:
       type: string
       enum: [IDENTITY, PROPERTY, CUSTOMER_SERVICE, WORK_ORDER, BILLING, COLLECTION, APPROVAL, AGENT, OPERATIONS, SECURITY]
@@ -5294,9 +5307,13 @@ components:
         id: { type: string, format: uuid }
         type: { type: string, description: 任务类型（导入校验/提醒发送/审批过期/Agent Run 等） }
         status: { $ref: '#/components/schemas/TaskState' }
+        sourceType: { type: string, enum: [IMPORT_BATCH, WORKFLOW_TASK, AGENT_RUN], description: 来源类型 }
+        sourceId: { type: string, format: uuid, description: 来源对象 ID }
         attempts: { type: integer, minimum: 0 }
         lastError: { type: string }
         resultSummary: { type: string }
+        correlationId: { type: [string, "null"], description: 关联 ID }
+        version: { type: [string, "null"], description: 来源版本 }
         createdAt: { type: string, format: date-time }
         finishedAt: { type: [string, "null"], format: date-time }
     AgentRunState:

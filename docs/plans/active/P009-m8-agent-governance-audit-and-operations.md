@@ -58,7 +58,8 @@ governing_document: docs/09-delivery-plan.md（M8 里程碑）
 - M8-3e 已完成：人工接管（FailedTaskTakeoverService、FailedTaskConflictException、审计、Controller POST /{taskId}/takeover）。
 - M8-3f 已完成：安全重试与结果回写（FailedTaskRetryService、FailedTaskRetryResultServiceImpl、审计、Controller POST /{taskId}/retry 202）。
 - M8-3g 已完成：测试覆盖（FailedTaskControllerIntegrationTest 14 tests、FailedTaskLifecycleIntegrationTest 22 tests）。
-- M8-4～M8-8 尚未实施。
+- M8-4a 已完成：契约与数据准备（V24_3 work_item business_domain、Dashboard nullable+unavailableMetrics、TaskResponse 扩展、TaskQueryPort SPI、OpenAPI 有效）。
+- M8-4b～M8-8 尚未实施。
 
 ## 3. 工作范围
 
@@ -369,7 +370,8 @@ git diff --check
 - [x] 2026-09-03：M8-3e 人工接管——FailedTaskTakeoverService（角色域校验、Idempotency-Key 幂等重放、If-Match 版本校验、FAILED 状态校验、原子 createWorkItemIfAbsent + takeoverWithVersion、审计 FAILED_TASK_TAKEN_OVER with context Map）；FailedTaskConflictException（VERSION/STATE/IDEMPOTENCY 三类 409 统一 current 快照）；FailedTaskExceptionHandler（ProblemDetail + current）；Controller POST /{taskId}/takeover（Idempotency-Key + If-Match 必填）。Repository.takeoverWithVersion（版本+状态双重条件 UPDATE）。Java compile clean。
 - [x] 2026-09-03：M8-3f 安全重试与结果回写——FailedTaskRetryService（12 步：角色域、If-Match、FAILED/TAKEN_OVER 状态、retryable、attempts < maxAttempts、来源 handler 路由、来源存在且可重试、submitRetry 创建新任务、RETRY_SUBMITTED 转换、审计 FAILED_TASK_RETRY_SUBMITTED）；FailedTaskRetryResultServiceImpl（recovered：RETRY_SUBMITTED→RECOVERED 条件更新；failed：RETRY_SUBMITTED→FAILED + attempts+1 + retryable 条件降级；审计 FAILED_TASK_RECOVERED/RETRY_FAILED）；Controller POST /{taskId}/retry 202 FailedTaskRetryResponse；Repository retryWithVersion（FAILED/TAKEN_OVER→RETRY_SUBMITTED + retryTaskId）、writeRecovered/writeFailed（RETRY_SUBMITTED 条件 + retryTaskId 匹配）。Java compile clean。
 - [x] 2026-09-03：M8-3g 最终测试——FailedTaskControllerIntegrationTest（MockMvc + 真实 PostgreSQL + 真实认证，14 tests：列表空态/分页/过滤、角色域裁剪 ROLE-001 全域/ROLE-002 CS/ROLE-003 BILLING+COLLECTION/ROLE-004 拒绝/多角色并集、Tenant 隔离、接管成功/STATE_CONFLICT/VERSION_CONFLICT/幂等重放/域越权 403/不存在 404）；FailedTaskLifecycleIntegrationTest（22 tests：ON CONFLICT 并发注册、四态合法/非法转换、版本冲突、DELETE trigger）。Java compile clean。
-- [ ] M8-4～M8-8 实施。
+- [x] 2026-09-03：M8-4a 契约与数据准备——V24_3__work_item_business_domain.sql（新增列、按 type 回填、CHECK 约束、查询索引）；WorkItem 实体 businessDomain 字段；WorkItemServiceImpl 写入 businessDomain；DashboardSummary nullable fields + unavailableMetrics array（metric/code/message）；TaskResponse 扩展（sourceType/sourceId/correlationId/version）；Dashboard x-roles 增加 ROLE-004；TaskQueryPort + TaskSnapshot SPI（operations.api）；MigrationTest 27/27。OpenAPI valid。Java compile clean。
+- [ ] M8-4b～M8-8 实施。
 
 ## 13. 发现与意外
 
