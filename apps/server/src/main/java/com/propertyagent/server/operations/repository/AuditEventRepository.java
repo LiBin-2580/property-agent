@@ -2,6 +2,7 @@ package com.propertyagent.server.operations.repository;
 
 import com.propertyagent.server.operations.domain.AuditEvent;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -26,14 +27,27 @@ public interface AuditEventRepository {
     /** 按 ID 查询。 */
     Optional<AuditEvent> findById(UUID tenantId, UUID id);
 
-    /** 按条件分页查询。 */
+    /** 按条件分页查询。稳定排序：occurred_at DESC, id DESC。 */
     List<AuditEvent> list(UUID tenantId, String businessDomain, String actorType,
                           String actorId, String action, String objectType, UUID objectId,
                           String result, String riskLevel, String correlationId,
                           long offset, int limit);
 
-    /** 按条件计数。 */
+    /** 按条件计数（与 list 共用同一条件构造器）。 */
     long count(UUID tenantId, String businessDomain, String actorType,
                String actorId, String action, String objectType, UUID objectId,
                String result, String riskLevel, String correlationId);
+
+    /** 按条件分页查询（含时间范围）。稳定排序：occurred_at DESC, id DESC。 */
+    List<AuditEvent> list(UUID tenantId, String businessDomain, String actorType,
+                          String actorId, String action, String objectType, UUID objectId,
+                          String result, String riskLevel, String correlationId,
+                          Instant from, Instant to,
+                          long offset, int limit);
+
+    /** 按条件计数（含时间范围，与 list 共用同一条件构造器）。 */
+    long count(UUID tenantId, String businessDomain, String actorType,
+               String actorId, String action, String objectType, UUID objectId,
+               String result, String riskLevel, String correlationId,
+               Instant from, Instant to);
 }

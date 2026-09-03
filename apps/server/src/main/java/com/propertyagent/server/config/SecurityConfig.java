@@ -171,6 +171,9 @@ public class SecurityConfig {
                         // M8 Dashboard（ROLE-001/002/003/004，ROLE-005 不进入管理 Dashboard）
                         .requestMatchers("/api/v1/dashboard", "/api/v1/dashboard/**")
                         .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003", "ROLE-004")
+                        // M8 审计查询（ROLE-001/002/003/004，只读）
+                        .requestMatchers(HttpMethod.GET, "/api/v1/audit-events", "/api/v1/audit-events/**")
+                        .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003", "ROLE-004")
                         // M5 工单：管理端 ROLE-001/002，业主端 ROLE-005（契约 work-orders tag x-roles）
                         .requestMatchers("/api/v1/work-orders", "/api/v1/work-orders/**")
                         .hasAnyAuthority("ROLE-001", "ROLE-002")

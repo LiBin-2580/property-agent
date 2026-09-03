@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1—M7 已完成并归档。M8-3 全链路完成。M8-4a/b/c 已完成。M8-4d Dashboard 及失败降级实现完成（DashboardMetricContributor SPI、DashboardQueryService 优雅降级、GET /dashboard/summary、PendingWorkItems/PausedAgents 贡献者）。M8 分支已同步最新 main（PR #34）。M8-5a 待启动。
+M1—M7 已完成并归档。M8-3 全链路完成。M8-4 全部完成。M8-5a 审计查询后端实现完成（AuditEventRepository from/to 时间范围、AuditEventQueryService、GET /audit-events + GET /audit-events/{eventId}、SecurityConfig GET-only）。M8 分支已同步最新 main（PR #34）。M8-5b 待启动。
 
 ## 当前负责人
 
@@ -106,12 +106,12 @@ M1—M7 已完成并归档。M8-3 全链路完成。M8-4a/b/c 已完成。M8-4d 
 
 ## 进行中
 
-- P009-M8（Agent 治理、审计与运营看板）：**M8-4d 实现完成**（2026-09-03）。M8-4a/b/c 已完成。M8-4d：DashboardMetricContributor/DashboardContext/DashboardMetricResult SPI、DashboardQueryService（List 注入、优雅降级、unavailableMetrics）、DashboardController GET /dashboard/summary、PendingWorkItemsContributor（operations）、PausedAgentsContributor（agentbridge）、SecurityConfig ROLE-001/002/003/004。M8-5a 待启动。
+- P009-M8（Agent 治理、审计与运营看板）：**M8-5a 实现完成**（2026-09-03）。M8-3/4 全部完成。M8-5a：AuditEventRepository overloaded list/count（from/to 时间范围、稳定排序 occurred_at DESC id DESC）、AuditEventQueryService（list+getEvent）、AuditEventController GET /audit-events（12 过滤参数+分页）+ GET /audit-events/{eventId}、AuditEventResponse/AuditEventPage DTO、SecurityConfig GET-only ROLE-001/002/003/004。M8-5b 待启动。
 
 ## 下一步
 
-1. **M8-5a 实施**：M8-4d Dashboard 完成，M8-5a 审计查询后端待启动。
-2. **M8-5a→M8-8**：按 P009 顺序实施，每阶段单独提交等待 Review。
+1. **M8-5b 实施**：M8-5a 审计查询完成，M8-5b 审计权限与追溯待启动。
+2. **M8-5b→M8-8**：按 P009 顺序实施，每阶段单独提交等待 Review。
 3. **M8 合并门禁**：已执行 `git merge origin/main`，冲突已解决；最终 PR 前仍需全量验证。
 
 ## 当前阻塞
