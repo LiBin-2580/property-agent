@@ -1,0 +1,146 @@
+package com.propertyagent.server.operations.application;
+
+import com.propertyagent.server.operations.api.AuditEventService;
+import com.propertyagent.server.operations.api.DashboardContext;
+import com.propertyagent.server.operations.api.DashboardMetricContributor;
+import com.propertyagent.server.operations.api.DashboardMetricResult;
+import com.propertyagent.server.operations.dto.DashboardSummaryResponse;
+import com.propertyagent.server.shared.TenantContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Service;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/**
+ * Dashboard 查询服务（M8-4d）。
+ *
+ * <p>通过 DashboardMetricContributor SPI 收集各模块指标。
+ * 贡献者失败不影响其他指标；失败指标为 null + unavailableMetrics。</p>
+ */
+@Service
+public class DashboardQueryService {
+
+    private static final Logger log = LoggerFactory.getLogger(DashboardQueryService.class);
+
+    private final Map<String, DashboardMetricContributor> contributors;
+
+    public DashboardQueryService(List<DashboardMetricContributor> contributorList) {
+        this.contributors = new HashMap<>();
+        for (DashboardMetricContributor c : contributorList) {
+            this.contributors.put(c.metricKey(), c);
+        }
+    }
+
+    public DashboardSummaryResponse getSummary() {
+        TenantContext ctx = TenantContext.current();
+        if (ctx == null) {
+            return emptySummary();
+        }
+
+        Set<String> roles = getRoles();
+        Set<String> allowedDomains = resolveAllowedDomains(roles);
+        DashboardContext dashCtx = new DashboardContext(
+                ctx.tenantId(), ctx.communityId(), ctx.operatorId(), roles, allowedDomains);
+
+        // 收集所有指标
+        Map<String, DashboardMetricResult> results = new HashMap<>();
+        for (Map.Entry<String, DashboardMetricContributor> entry : contributors.entrySet()) {
+            try {
+                results.put(entry.getKey(), entry.getValue().contribute(dashCtx));
+            } catch (Exception ex) {
+                log.warn("dashboard_metric_failed metric={} error={}", entry.getKey(), ex.getMessage());
+                results.put(entry.getKey(), DashboardMetricResult.failure("CONTRIBUTOR_ERROR", ex.getMessage()));
+            }
+        }
+
+        // 构建响应
+        Integer pendingWorkItems = extractInt(results.get("pendingWorkItems"));
+        Integer overdueWorkOrders = extractInt(results.get("overdueWorkOrders"));
+        Integer pendingApprovals = extractInt(results.get("pendingApprovals"));
+        Integer activeDisputes = extractInt(results.get("activeDisputes"));
+        List<DashboardSummaryResponse.PausedAgent> pausedAgents = extractPausedAgents(results.get("pausedAgents"));
+        DashboardSummaryResponse.ArrearsSummary arrears = extractArrears(results.get("arrearsSummary"));
+
+        // 收集不可用指标
+        List<DashboardSummaryResponse.UnavailableMetric> unavailable = new ArrayList<>();
+        for (Map.Entry<String, DashboardMetricResult> entry : results.entrySet()) {
+            if (!entry.getValue().isSuccess()) {
+                unavailable.add(new DashboardSummaryResponse.UnavailableMetric(
+                        entry.getKey(), entry.getValue().code(), entry.getValue().error()));
+            }
+        }
+
+        return new DashboardSummaryResponse(
+                pendingWorkItems, overdueWorkOrders, pendingApprovals,
+                activeDisputes, pausedAgents, arrears, unavailable);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Integer extractInt(DashboardMetricResult result) {
+        if (result == null || !result.isSuccess() || result.value() == null) return null;
+        if (result.value() instanceof Number n) return n.intValue();
+        return null;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<DashboardSummaryResponse.PausedAgent> extractPausedAgents(DashboardMetricResult result) {
+        if (result == null || !result.isSuccess() || result.value() == null) return null;
+        if (result.value() instanceof List<?> list) {
+            return list.stream().map(item -> {
+                if (item instanceof DashboardSummaryResponse.PausedAgent pa) return pa;
+                // Handle contributor-specific record types via reflection
+                try {
+                    var scopeName = item.getClass().getMethod("scopeName").invoke(item);
+                    var reason = item.getClass().getMethod("reason").invoke(item);
+                    return new DashboardSummaryResponse.PausedAgent(
+                            scopeName != null ? scopeName.toString() : null,
+                            reason != null ? reason.toString() : null);
+                } catch (Exception e) {
+                    return null;
+                }
+            }).filter(java.util.Objects::nonNull).toList();
+        }
+        return null;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static DashboardSummaryResponse.ArrearsSummary extractArrears(DashboardMetricResult result) {
+        if (result == null || !result.isSuccess() || result.value() == null) return null;
+        if (result.value() instanceof DashboardSummaryResponse.ArrearsSummary a) return a;
+        return null;
+    }
+
+    private static Set<String> getRoles() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null) return Set.of();
+        return auth.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .collect(Collectors.toSet());
+    }
+
+    private static Set<String> resolveAllowedDomains(Set<String> roles) {
+        if (roles.contains("ROLE-001")) return null; // 全域
+        Set<String> domains = new HashSet<>();
+        if (roles.contains("ROLE-002")) domains.add(AuditEventService.DOMAIN_CUSTOMER_SERVICE);
+        if (roles.contains("ROLE-003")) {
+            domains.add(AuditEventService.DOMAIN_BILLING);
+            domains.add(AuditEventService.DOMAIN_COLLECTION);
+        }
+        if (roles.contains("ROLE-004")) domains.add(AuditEventService.DOMAIN_WORK_ORDER);
+        return domains;
+    }
+
+    private static DashboardSummaryResponse emptySummary() {
+        return new DashboardSummaryResponse(null, null, null, null, null, null, List.of());
+    }
+}
