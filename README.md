@@ -102,6 +102,8 @@ GitHub 私有仓库：`git@github.com:LiBin-2580/property-agent.git`。
 
 本地变量（数据库账号密码、serviceAuth 密钥等）默认取 `.env.example`；如需覆盖，复制为根目录 `.env`（不入库）后修改。
 
+> 注意：无 `.env` 的环境（CI、换机器）下 `MODEL_GATEWAY_API_KEY` 会落到 Agent Runtime 的占位默认值 `dev-placeholder`，真实 MiMo 联调必须配置 `.env` 或显式导出该变量。
+
 ### 手动启动（等价命令）
 
 ```powershell
