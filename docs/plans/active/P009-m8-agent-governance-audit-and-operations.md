@@ -63,7 +63,8 @@ governing_document: docs/09-delivery-plan.md（M8 里程碑）
 - M8-4c 已完成：统一任务详情（TaskQueryPort 三模块实现、TaskQueryService 路由、GET /tasks/{taskId}）。
 - M8-4d 已完成：Dashboard 及失败降级（DashboardMetricContributor SPI、DashboardQueryService 优雅降级、GET /dashboard/summary、PendingWorkItems/PausedAgents 贡献者）。
 - M8-5a 已完成：审计查询后端（AuditEventRepository from/to、AuditEventQueryService、GET /audit-events + GET /audit-events/{eventId}）。
-- M8-5b～M8-8 尚未实施。
+- M8-5b 已完成：审计权限与业务追溯（角色域裁剪 ROLE-001~004、SECURITY 特殊规则、14 tests）。
+- M8-6a～M8-8 尚未实施。
 
 ## 3. 工作范围
 
@@ -379,7 +380,8 @@ git diff --check
 - [x] 2026-09-03：M8-4c 统一任务详情——AgentRunTaskQueryPort（agentbridge，查询 AgentRun、脱敏 lastError、终态 finishedAt）；WorkflowTaskQueryPort（workflow，查询 WorkflowTask、脱敏）；ImportBatchTaskQueryPort（importjob，查询 ImportBatch、resultSummary=totalRows、confirmedAt=finishedAt）；TaskQueryService（List<TaskQueryPort> 注入、按 sourceType 路由、fallback 遍历所有端口）；TaskController GET /tasks/{taskId}；TaskDetailResponse DTO（fromSnapshot 映射）；SecurityConfig /api/v1/tasks ROLE-001/002/003/004。Java compile clean。
 - [x] 2026-09-03：M8-4d Dashboard 及失败降级——DashboardMetricContributor/DashboardContext/DashboardMetricResult SPI（operations.api）；DashboardQueryService（List<DashboardMetricContributor> 注入、按 metricKey 路由、try-catch 每个贡献者失败不影响其他、收集 unavailableMetrics）；DashboardSummaryResponse DTO（nullable 指标 + unavailableMetrics array）；DashboardController GET /dashboard/summary；PendingWorkItemsContributor（operations，countMyWorkItems PENDING）；PausedAgentsContributor（agentbridge，查询 agent_control PAUSED 列表）；SecurityConfig /api/v1/dashboard ROLE-001/002/003/004。Java compile clean。
 - [x] 2026-09-03：M8-5a 审计查询后端——AuditEventRepository overloaded list/count（from/to Instant 时间范围参数、稳定排序 occurred_at DESC + id DESC、list+count 共用 buildFilter 条件构造器）；AuditEventQueryService（list 含全部过滤参数、getEvent 404）；AuditEventController GET /audit-events（12 query params: offset/limit/businessDomain/actorType/actorId/action/objectType/objectId/result/riskLevel/correlationId/from/to）+ GET /audit-events/{eventId}；AuditEventResponse（fromEntity 映射18字段、context 脱敏摘要）+ AuditEventPage DTO；SecurityConfig GET-only /api/v1/audit-events ROLE-001/002/003/004。Java compile clean。
-- [ ] M8-5b～M8-8 实施。
+- [x] 2026-09-03：M8-5b 审计权限与业务追溯——AuditEventQueryService 角色域裁剪（ROLE-001 全域、ROLE-002 CUSTOMER_SERVICE、ROLE-003 BILLING/COLLECTION、ROLE-004 WORK_ORDER、多角色并集）；SECURITY 特殊规则（ROLE-001 可查 Tenant 全部安全审计、其他角色只可查 actorId=本人）；invalid businessDomain 返回空结果不扩大权限；getEvent 域访问校验 + cross-tenant 404；AuditEventQueryIntegrationTest 14 tests（四角色矩阵、SECURITY 特殊规则、invalid domain、tenant 隔离、详情、cross-tenant 404、域越权 404、时间范围过滤）。Java compile clean。
+- [ ] M8-6a～M8-8 实施。
 
 ## 13. 发现与意外
 

@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1—M7 已完成并归档。M8-3 全链路完成。M8-4 全部完成。M8-5a 审计查询后端实现完成（AuditEventRepository from/to 时间范围、AuditEventQueryService、GET /audit-events + GET /audit-events/{eventId}、SecurityConfig GET-only）。M8 分支已同步最新 main（PR #34）。M8-5b 待启动。
+M1—M7 已完成并归档。M8-3 全链路完成。M8-4 全部完成。M8-5a 审计查询完成。M8-5b 审计权限与业务追溯实现完成（角色域裁剪 ROLE-001~004、SECURITY 特殊规则、invalid domain 不扩大权限、14 tests）。M8 分支已同步最新 main（PR #34）。M8-6a 待启动。
 
 ## 当前负责人
 
@@ -106,12 +106,12 @@ M1—M7 已完成并归档。M8-3 全链路完成。M8-4 全部完成。M8-5a �
 
 ## 进行中
 
-- P009-M8（Agent 治理、审计与运营看板）：**M8-5a 实现完成**（2026-09-03）。M8-3/4 全部完成。M8-5a：AuditEventRepository overloaded list/count（from/to 时间范围、稳定排序 occurred_at DESC id DESC）、AuditEventQueryService（list+getEvent）、AuditEventController GET /audit-events（12 过滤参数+分页）+ GET /audit-events/{eventId}、AuditEventResponse/AuditEventPage DTO、SecurityConfig GET-only ROLE-001/002/003/004。M8-5b 待启动。
+- P009-M8（Agent 治理、审计与运营看板）：**M8-5b 实现完成**（2026-09-03）。M8-3/4/5a 全部完成。M8-5b：AuditEventQueryService 角色域裁剪（ROLE-001 全域/ROLE-002 CS/ROLE-003 BILLING+COLLECTION/ROLE-004 WORK_ORDER/多角色并集）、SECURITY 特殊规则（ROLE-001 全部/其他角色 actorId=me）、invalid domain 返回空、getEvent 域访问校验+cross-tenant 404、AuditEventQueryIntegrationTest 14 tests。M8-6a 待启动。
 
 ## 下一步
 
-1. **M8-5b 实施**：M8-5a 审计查询完成，M8-5b 审计权限与追溯待启动。
-2. **M8-5b→M8-8**：按 P009 顺序实施，每阶段单独提交等待 Review。
+1. **M8-6a 实施**：M8-5b 审计权限完成，M8-6a PAGE-AGT-002 待启动。
+2. **M8-6a→M8-8**：按 P009 顺序实施，每阶段单独提交等待 Review。
 3. **M8 合并门禁**：已执行 `git merge origin/main`，冲突已解决；最终 PR 前仍需全量验证。
 
 ## 当前阻塞
