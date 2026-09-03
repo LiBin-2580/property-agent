@@ -1,5 +1,7 @@
 package com.propertyagent.server.customerservice.application;
 
+import com.propertyagent.server.agentbridge.api.AgentControlQueryService;
+import com.propertyagent.server.agentbridge.api.ScopeType;
 import com.propertyagent.server.customerservice.api.AgentMessageService;
 import com.propertyagent.server.customerservice.api.MessageSentEvent;
 import com.propertyagent.server.customerservice.domain.Conversation;
@@ -48,17 +50,20 @@ public class MessageSendService implements AgentMessageService {
     private final IdempotencyRepository idempotencyRepository;
     private final ObjectMapper objectMapper;
     private final ApplicationEventPublisher eventPublisher;
+    private final AgentControlQueryService agentControlQueryService;
 
     public MessageSendService(ConversationRepository conversationRepository,
                               MessageRepository messageRepository,
                               IdempotencyRepository idempotencyRepository,
                               ObjectMapper objectMapper,
-                              ApplicationEventPublisher eventPublisher) {
+                              ApplicationEventPublisher eventPublisher,
+                              AgentControlQueryService agentControlQueryService) {
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
         this.idempotencyRepository = idempotencyRepository;
         this.objectMapper = objectMapper;
         this.eventPublisher = eventPublisher;
+        this.agentControlQueryService = agentControlQueryService;
     }
 
     /** 发送结果（response 供响应体；replayed 供 Controller 设置 Idempotency-Replayed 头）。 */
@@ -242,17 +247,20 @@ public class MessageSendService implements AgentMessageService {
     /**
      * 统一方法：登记条件满足时置 PROCESSING + 发布 MessageSentEvent（事件发布点唯一化）。
      *
-     * <p>登记条件：channel != OWNER_WEB 且 senderType != AGENT 且 control_state != HUMAN_TAKEOVER；
-     * PAUSED 检查留 TODO 至 M4-3（P006 假设 4 分阶段口径）。</p>
+     * <p>登记条件（2026-08-30 回归修复，消除三个断点）：
+     * <ol>
+     *   <li>senderType == OWNER（仅业主消息触发；STAFF/AGENT 回复不触发，防死循环）</li>
+     *   <li>control_state != HUMAN_TAKEOVER</li>
+     *   <li>无 CONVERSATION 级 PAUSED 控制项</li>
+     * </ol>
+     * 之前 "channel != OWNER_WEB" 导致业主网页消息也被排除，是明确缺陷。</p>
      */
     public void publishMessageSentAndSetProcessing(TenantContext ctx, Conversation conversation,
                                                    Message message, String channel) {
-        // 登记条件判断（P006-M4-2 假设 3：Agent 消息不触发新 Run，防死循环）
-        boolean shouldRegister = !"OWNER_WEB".equals(channel)
-                && !"AGENT".equals(message.getSenderType())
-                && !Conversation.CONTROL_HUMAN_TAKEOVER.equals(conversation.getControlState());
-
-        // TODO: M4-3 AgentControl 接线后补 PAUSED 检查（P006 假设 4）
+        // 登记条件：仅业主消息、未被接管、未被暂停
+        boolean shouldRegister = "OWNER".equals(message.getSenderType())
+                && !Conversation.CONTROL_HUMAN_TAKEOVER.equals(conversation.getControlState())
+                && !agentControlQueryService.isPaused(ScopeType.CONVERSATION, conversation.getId());
 
         if (shouldRegister) {
             conversation.setProcessingState(Conversation.PROCESSING_STATE_PROCESSING);

@@ -36,7 +36,7 @@ public class RuntimeClient {
     private final ServiceAuthSigner signer;
 
     public RuntimeClient(
-            @Value("${agent-runtime.url:http://localhost:8000}") String runtimeUrl,
+            @Value("${agent-runtime.url:http://127.0.0.1:8081}") String runtimeUrl,
             ServiceAuthSigner signer) {
         this.signer = signer;
 
