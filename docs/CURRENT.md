@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1—M7 已完成并归档。M8-3 全链路完成（2026-09-03）。M8-4a 契约与数据准备完成（V24_3 work_item business_domain、Dashboard nullable + unavailableMetrics、TaskResponse 扩展、TaskQueryPort SPI、OpenAPI 有效）。M8 分支已同步最新 main（PR #34）。M8-4b 待启动。
+M1—M7 已完成并归档。M8-3 全链路完成。M8-4a 契约/数据准备完成。M8-4b 个人待办列表实现完成（WorkItemQueryService 角色域裁剪、GET /my-work-items、11 tests）。M8 分支已同步最新 main（PR #34）。M8-4c 待启动。
 
 ## 当前负责人
 
@@ -106,12 +106,12 @@ M1—M7 已完成并归档。M8-3 全链路完成（2026-09-03）。M8-4a 契约
 
 ## 进行中
 
-- P009-M8（Agent 治理、审计与运营看板）：**M8-4a 实现完成**（2026-09-03）。M8-3 全链路已完成。M8-4a：V24_3__work_item_business_domain.sql（新增列、回填、CHECK、索引）、WorkItem 实体 businessDomain 字段、WorkItemServiceImpl 写入 businessDomain、DashboardSummary nullable + unavailableMetrics、TaskResponse sourceType/sourceId/correlationId/version、TaskQueryPort + TaskSnapshot SPI、MigrationTest 27/27、OpenAPI 有效。M8-4b 待启动。
+- P009-M8（Agent 治理、审计与运营看板）：**M8-4b 实现完成**（2026-09-03）。M8-4a 已完成。M8-4b：WorkItemQueryService（ROLE-001 全域/ROLE-002 CS/ROLE-003 BILLING+COLLECTION/ROLE-004 WORK_ORDER+assignedToId=me、多角色并集）、WorkItemController GET /my-work-items（offset/limit/status）、WorkItemBrief+WorkItemPage DTO、SecurityConfig ROLE-001/002/003/004、WorkItemControllerIntegrationTest 11 tests。M8-4c 待启动。
 
 ## 下一步
 
-1. **M8-4b 实施**：M8-4a 契约/数据准备完成，M8-4b 个人待办列表待启动。
-2. **M8-4b→M8-8**：按 P009 顺序实施，每阶段单独提交等待 Review。
+1. **M8-4c 实施**：M8-4b 个人待办完成，M8-4c 统一任务详情待启动。
+2. **M8-4c→M8-8**：按 P009 顺序实施，每阶段单独提交等待 Review。
 3. **M8 合并门禁**：已执行 `git merge origin/main`，冲突已解决；最终 PR 前仍需全量验证。
 
 ## 当前阻塞
