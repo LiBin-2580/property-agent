@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 main；M5 create-work-order 工具已接线。M8 Agent 治理、审计与运营看板（P009）已 Active；M8-2 Review Blocking 修复中（454/454，API v1.1.1），等待独立 Review。M8-3 未开始。M8 分支已同步最新 main（PR #34）。
+M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 main；M5 create-work-order 工具已接线。M8 Agent 治理、审计与运营看板（P009）已 Active；M8-1 审计基础验证完成，M8-2 AgentControl 全范围管理实现与自动验证完成（492/492），已通过独立 Review。M8-3 未开始。M8 分支已同步最新 main（PR #34）。
 
 ## 当前负责人
 
@@ -106,11 +106,11 @@ M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 
 
 ## 进行中
 
-- P009-M8（Agent 治理、审计与运营看板）：**M8-2 Review Blocking 修复中**（2026-09-03，HEAD 1055c12）。Java 491/491、Python 89/89、前端 73/73 全绿。API Contract v1.1.1。等待独立 Review。M8-3 未开始。
+- P009-M8（Agent 治理、审计与运营看板）：**M8-2 实现与自动验证完成，已通过独立 Review**（2026-09-03，commit 58d1056）。Java 492/492、Python 89/89、前端 73/73 全绿。API Contract v1.1.1。M8-3 未开始。
 
 ## 下一步
 
-1. **M8-2 Review**：M8-2 Review Blocking 修复中（454/454，API v1.1.1），等待独立 Review。
+1. **M8-3 实施**：M8-2 已通过独立 Review（492/492），M8-3 失败任务接管待启动。
 2. **M8-2 AgentControl 全范围管理**：实现列表、暂停、恢复；按 scopeType 校校验目标存在性。
 3. **M8 合并门禁**：已执行 `git merge origin/main`，冲突已解决；最终 PR 前仍需全量验证。
 
@@ -130,7 +130,7 @@ M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 
 - `docs/plans/completed/P006-m4-agent-runtime-and-customer-service-agent.md`（已完成并归档，2026-08-31；M4 Agent 运行时底座与客服 Agent 交付，M4 里程碑完成）
 - `docs/plans/completed/P007-m5-workorder-and-approval.md`（已完成并归档，2026-08-31；M5 报修工单闭环与 L2 审批交付，PR #32 合入 main）
 - `docs/plans/completed/P008-m7-collection-and-disputes.md`（已完成并归档，2026-09-01；M7 智能追缴交付，含 create-work-order 接线，PR #33 合入 main）
-- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.1.0；M8-2 Review Blocking 修复中（491/491，API v1.1.1，证据真实性已修复），等待独立 Review；M8-3 未开始，负责人曾旭辉）
+- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.1.0；M8-2 已通过独立 Review（492/492，API v1.1.1）；M8-3 未开始，负责人曾旭辉）
 
 ## 当前验证状态
 
@@ -141,7 +141,7 @@ M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 
   - 前端：Vue 3.5.41 + Vite 7.3.6 + Element Plus 2.14.4，`vue-tsc`/ESLint/build 全绿；`packages/api-client` 生成 Client 入 Git，`check:client` 通过。
   - Agent Runtime：Python 3.13.12 + FastAPI + LangGraph 1.2.10，`ruff`/`mypy`/`pytest`（88 个）全绿；`serviceAuth` 契约两端落地；Model Gateway 完成真实 HTTP mock 网关连通验证。
 - 测试基线：
-  - Java：491/491 全绿（含 M8-1a ConcurrencyTest 2 项、M8-1b ToolPipeline 审计闭环 5 项、M8-1c 可信业务域与权限 5 项、M8-2 AgentControl 管理 59 项、跨 Tenant 安全 14 项、真实 PostgreSQL 幂等 8 项、IdempotentCommand 9 项）。
+  - Java：492/492 全绿（含 M8-1a ConcurrencyTest 2 项、M8-1b ToolPipeline 审计闭环 5 项、M8-1c 可信业务域与权限 5 项、M8-2 AgentControl 管理 59 项、跨 Tenant 安全 14 项、真实 PostgreSQL 幂等 8 项、同 key 并发 1 项、IdempotentCommand 9 项）。
   - 前端：73/73 全绿，typecheck/lint(0 errors)/test/build 全部 exit 0。
   - Python：89/89 全绿（含 13 个 collection eval + 1 个路由测试）。
   - Migration：V1~V23 全部通过。

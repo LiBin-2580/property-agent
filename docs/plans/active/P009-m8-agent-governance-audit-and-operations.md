@@ -296,7 +296,11 @@ git diff --check
 
 M8-0 完成标准已达成：高风险契约和权限决策全部确认（BLK-P009-001~006 Closed）、P009 Active、API v1.0.9、文档传播完成。
 
-M8-1 已完成并等待项目负责人 Review：V23 Migration、AuditEvent 原子插入与规范化哈希、ToolPipeline 审计闭环（SUCCESS/REJECTED/FAILURE）、HTTP 边界验证与 Idempotency-Key 进入 Pipeline、可信 businessDomain、application_role 最小权限、append-only trigger、Java 401/401、Python 89/89、前端 73/73。M8-2～M8-8 待实施。
+M8-1 已完成：V23 Migration、AuditEvent 原子插入与规范化哈希、ToolPipeline 审计闭环、HTTP 边界验证、可信 businessDomain、application_role 最小权限、append-only trigger。Java 401/401。
+
+M8-2 已完成并通过独立 Review（2026-09-03，commit 58d1056）：V24 Migration、AgentControlManagementService（pause/resume/list）、AgentControlController、真实目标校验、类型安全幂等（AgentControlPauseIdempotencyService + idempotency_record）、安全矩阵（跨 Tenant、角色写权限、上下文隔离）、同 key 并发测试（真实 PostgreSQL、对称线程）。Java 492/492、Python 89/89、前端 73/73。API Contract v1.1.1。
+
+M8-3～M8-8 待实施。
 
 ## 16. 修订记录
 

@@ -2,11 +2,11 @@
 title: M8-2 AgentControl 全范围管理验证证据
 plan_id: P009
 phase: M8-2
-verified_at: 2026-09-02
+verified_at: 2026-09-03
 branch: feat/m8-agent-governance-operations
-head: 7b42c0d
+head: 58d1056
 verifier: Claude Opus 5
-review_fix: true
+review_status: approved
 ---
 
 # M8-2 AgentControl 全范围管理验证证据
@@ -96,7 +96,7 @@ SecurityConfig: `/api/v1/agent-controls/**` restricted to ROLE-001/002/003.
 | AgentControlIntegrationTest | 10 |
 | MigrationTest | 10 |
 | ModulithStructureTest | 1 |
-| clean verify 总数 | 427 |
+| clean verify 总数 | 492 |
 
 ## 10. OpenAPI / Client / Frontend
 
@@ -124,6 +124,24 @@ PAGE-AGT-002, PAGE-AUDIT-001, PAGE-HOME-001, PAGE-OWN-001, TEST-E2E-001, TEST-UA
 | MockMvc 无认证 | SecurityMockMvcRequestPostProcessors.securityContext |
 | 21 tests | 26 tests（+角色矩阵、目标校验、DTO 校验、伪造 Header） |
 
-## 13. M8-3 未开始确认
+## 13. 同 key 并发测试（commit 58d1056）
+
+| 项目 | 值 |
+|------|-----|
+| 测试类 | AgentControlConcurrentIdempotencyTest |
+| Mapper Mock/Spy | 无（真实 PostgreSQL） |
+| 线程数 | 4（完全对称，CyclicBarrier 同步） |
+| rawKey | 4 线程完全相同 |
+| requestHash | 4 线程完全相同 |
+| supplier 执行次数 | 1（AtomicInteger 验证） |
+| DB 最终记录 | 1 条 COMPLETED |
+| response 反序列化 | AgentControlResponse，id/state/reason/version 精确断言 |
+| RUNNING 残留 | 0 |
+
+## 14. M8-2 Review 通过确认
+
+M8-2 已通过独立 Review（2026-09-03）。
+
+## 15. M8-3 未开始确认
 
 M8-3 未开始。
