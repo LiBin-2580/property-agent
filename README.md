@@ -128,6 +128,14 @@ IDE 不读取 `.env`，直接运行 `main` 会报 `SCRAM-based authentication, b
 
 前置条件：先 `docker compose -f infra/compose/docker-compose.yml up -d` 保证 PostgreSQL 在 `127.0.0.1:5432`。
 
+### IDE 启动 Agent Runtime（PyCharm / VS Code）
+
+Agent Runtime 启动时会自动加载项目根 `.env`（`agent-runtime/src/env_loader.py`，不覆盖已存在的环境变量），因此 IDE 直接运行也能拿到 `AGENT_RUNTIME_DATABASE_URL`、`MODEL_GATEWAY_*` 等配置，无需手动导出。
+
+- **推荐：直接运行 `agent-runtime/src/main.py`**——`__main__` 入口按 `AGENT_RUNTIME_PORT`（默认 8081）启动，与 `start-dev.ps1` 行为一致。
+- 或配置 Run Configuration 运行 `uvicorn main:app --app-dir src --port 8081`（注意：`--port` 必须与 `AGENT_RUNTIME_PORT` 一致，不能写死 8000，否则 Java 投递不到）。
+- 确保 8081 端口未被其他进程/容器占用（如 `trace-back-app-dist`）。
+
 健康检查：`http://127.0.0.1:8080/actuator/health`（Java）、`http://127.0.0.1:8081/healthz`（Agent Runtime）、`http://127.0.0.1/healthz`（Nginx）。
 
 ### 验证

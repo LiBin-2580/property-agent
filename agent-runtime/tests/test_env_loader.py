@@ -1,0 +1,59 @@
+"""env_loader 单元测试（IDE 运行支持）。"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from env_loader import load_project_env
+
+
+def test_load_project_env_missing_file_is_noop() -> None:
+    """不存在的 .env 文件静默跳过，不抛异常。"""
+    load_project_env(Path("nonexistent-env-file"))
+    # 无断言：只验证不抛异常
+
+
+def test_load_project_env_injects_missing_keys(tmp_path: Path, monkeypatch) -> None:
+    """缺失的键从 .env 注入 os.environ。"""
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "AGENT_RUNTIME_DATABASE_URL=postgresql://agent_role:pw@127.0.0.1:5432/agent_runtime\n"
+        "MODEL_GATEWAY_BASE_URL=https://token-plan-cn.xiaomimimo.com/v1\n"
+        "# 注释行应被忽略\n",
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("AGENT_RUNTIME_DATABASE_URL", raising=False)
+    monkeypatch.delenv("MODEL_GATEWAY_BASE_URL", raising=False)
+
+    load_project_env(env_file)
+
+    assert os.environ["AGENT_RUNTIME_DATABASE_URL"] == (
+        "postgresql://agent_role:pw@127.0.0.1:5432/agent_runtime"
+    )
+    assert os.environ["MODEL_GATEWAY_BASE_URL"] == "https://token-plan-cn.xiaomimimo.com/v1"
+
+
+def test_load_project_env_does_not_override_existing(tmp_path: Path, monkeypatch) -> None:
+    """已存在的环境变量优先，.env 不覆盖（脚本注入的配置保持生效）。"""
+    env_file = tmp_path / ".env"
+    env_file.write_text("AGENT_RUNTIME_DATABASE_URL=from-file\n", encoding="utf-8")
+    monkeypatch.setenv("AGENT_RUNTIME_DATABASE_URL", "from-shell")
+
+    load_project_env(env_file)
+
+    assert os.environ["AGENT_RUNTIME_DATABASE_URL"] == "from-shell"
+
+
+def test_load_project_env_handles_quotes_and_spaces(tmp_path: Path, monkeypatch) -> None:
+    """值两侧的空格与引号被清理。"""
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        'SERVICE_AUTH_KEY_ACTIVE = "dev-placeholder-key"  \n',
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("SERVICE_AUTH_KEY_ACTIVE", raising=False)
+
+    load_project_env(env_file)
+
+    assert os.environ["SERVICE_AUTH_KEY_ACTIVE"] == "dev-placeholder-key"

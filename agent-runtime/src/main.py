@@ -19,6 +19,7 @@ from fastapi import Depends, FastAPI
 
 from checkpoints.config import CheckpointConfig
 from checkpoints.saver import CheckpointManager
+from env_loader import load_project_env
 from model_gateway.client import ModelGatewayClient
 from runtime.routes import router as runtime_router
 from runtime.service import RuntimeService
@@ -27,6 +28,10 @@ from service_auth.verifier import ServiceAuthVerifier
 from tool_client.client import ToolClient
 from tool_client.registry import ToolRegistry
 from tool_client.tools import ToolExecutor
+
+# IDE 直接运行时不加载 shell 环境，先补加载项目根 .env（不覆盖已存在变量）。
+# 必须在读取任何环境变量之前执行。
+load_project_env()
 
 APP_VERSION = "0.2.0"
 SERVICE_ID = "agent-runtime"
@@ -134,3 +139,18 @@ def create_app(auth_verifier: ServiceAuthVerifier | None = None) -> FastAPI:
 
 
 app = create_app()
+
+
+if __name__ == "__main__":
+    """IDE 直接运行 main.py 时的入口（端口取自 AGENT_RUNTIME_PORT，默认 8081）。
+
+    与 start-dev.ps1（uv run uvicorn --port $env:AGENT_RUNTIME_PORT）行为一致；
+    避免 IDE 运行配置写死端口（如 8000）导致 Java 投递不到。
+    """
+    import uvicorn
+
+    uvicorn.run(
+        "main:app",
+        host="127.0.0.1",
+        port=int(os.environ.get("AGENT_RUNTIME_PORT", "8081")),
+    )
