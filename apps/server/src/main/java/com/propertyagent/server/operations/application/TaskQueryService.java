@@ -6,6 +6,7 @@ import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Map;
@@ -36,6 +37,7 @@ public class TaskQueryService {
      * @return 脱敏快照
      * @throws BusinessException 不存在或跨 Tenant → 404
      */
+    @Transactional(readOnly = true)
     public TaskSnapshot getTask(UUID taskId) {
         TenantContext ctx = TenantContext.current();
         if (ctx == null) {
@@ -58,6 +60,7 @@ public class TaskQueryService {
     /**
      * 按指定来源类型查询任务详情。
      */
+    @Transactional(readOnly = true)
     public TaskSnapshot getTask(UUID taskId, String sourceType) {
         TenantContext ctx = TenantContext.current();
         if (ctx == null) {

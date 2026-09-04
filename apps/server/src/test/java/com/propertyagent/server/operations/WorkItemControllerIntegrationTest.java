@@ -81,6 +81,10 @@ class WorkItemControllerIntegrationTest {
                     POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
         }
         seed.execute("TRUNCATE TABLE work_item CASCADE");
+        // Tenant B for cross-tenant tests
+        seed.update("INSERT INTO tenant(id,name,status) VALUES(?,?,'ACTIVE') ON CONFLICT DO NOTHING", TENANT_B, "Tenant B");
+        seed.update("INSERT INTO community(id,tenant_id,name,status) VALUES(?,?,?,?) ON CONFLICT DO NOTHING",
+                COMMUNITY_B, TENANT_B, "Community B", "ACTIVE");
         setContextAndMock("ROLE-001");
     }
 
@@ -199,7 +203,7 @@ class WorkItemControllerIntegrationTest {
         // Tenant B 的数据
         seed.update("INSERT INTO work_item(id,tenant_id,community_id,type,status,object_id,summary,business_domain,version,created_at,updated_at)"
                         + " VALUES(?,?,?,?,?,?,?,?,?,NOW(),NOW())",
-                UUID.randomUUID(), TENANT_B, COMMUNITY_B, "CONVERSATION", "PENDING", UUID.randomUUID(), "Tenant B task", "CUSTOMER_SERVICE", 0);
+                UUID.randomUUID(), TENANT_B, COMMUNITY_B, "CONVERSATION", "PENDING", UUID.randomUUID(), "Tenant B task", "CUSTOMER_SERVICE", 0L);
 
         mockMvc.perform(get("/api/v1/my-work-items").with(authenticatedUser("ROLE-001")))
                 .andExpect(status().isOk())
@@ -227,7 +231,7 @@ class WorkItemControllerIntegrationTest {
         UUID id = UUID.randomUUID();
         seed.update("INSERT INTO work_item(id,tenant_id,community_id,type,status,object_id,summary,assigned_to_id,business_domain,version,created_at,updated_at)"
                         + " VALUES(?,?,?,?,?,?,?,?,?,?,NOW(),NOW())",
-                id, TENANT_A, COMMUNITY_A, mapType(domain), status, UUID.randomUUID(), "测试待办 " + domain, assignedTo, domain, 0);
+                id, TENANT_A, COMMUNITY_A, mapType(domain), status, UUID.randomUUID(), "测试待办 " + domain, assignedTo, domain, 0L);
         return id;
     }
 

@@ -12,6 +12,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.HashSet;
@@ -38,6 +39,7 @@ public class AuditEventQueryService {
         this.auditEventRepository = auditEventRepository;
     }
 
+    @Transactional(readOnly = true)
     public AuditEventPage list(String businessDomain, String actorType, String actorId,
                                 String action, String objectType, UUID objectId,
                                 String result, String riskLevel, String correlationId,
@@ -92,6 +94,7 @@ public class AuditEventQueryService {
         return new AuditEventPage(offset, limit, total, responses);
     }
 
+    @Transactional(readOnly = true)
     public AuditEventResponse getEvent(UUID eventId) {
         TenantContext ctx = TenantContext.current();
         if (ctx == null) {

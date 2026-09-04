@@ -10,6 +10,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashSet;
 import java.util.List;
@@ -33,6 +34,7 @@ public class WorkItemQueryService {
         this.workItemRepository = workItemRepository;
     }
 
+    @Transactional(readOnly = true)
     public WorkItemPage listMyWorkItems(String status, long offset, int limit) {
         TenantContext ctx = TenantContext.current();
         if (ctx == null) {
