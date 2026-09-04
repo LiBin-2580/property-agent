@@ -47,15 +47,29 @@ public class AgentRunSourceHandler implements FailedTaskSourceHandler {
     @Override
     public Optional<SourceSnapshot> findSource(UUID tenantId, UUID communityId, UUID sourceId) {
         return agentRunRepository.findByAgentRunId(tenantId, sourceId)
+                .filter(run -> communityId.equals(run.getCommunityId()))
                 .map(run -> new SourceSnapshot(
                         run.getAgentRunId(),
                         "agent_run",
                         run.getStatus(),
                         run.getVersion() != null ? run.getVersion() : 0L,
                         AgentRun.STATUS_FAILED.equals(run.getStatus()),
-                        AuditEventService.DOMAIN_AGENT,
+                        trustedBusinessDomain(run.getAgentType()),
                         run.getCorrelationId()
                 ));
+    }
+
+    /**
+     * 从可信 agentType 映射 businessDomain（对齐 AgentToolController.trustedBusinessDomain）。
+     */
+    private static String trustedBusinessDomain(String agentType) {
+        if (agentType == null) return AuditEventService.DOMAIN_AGENT;
+        return switch (agentType) {
+            case AgentRun.TYPE_CUSTOMER_SERVICE -> AuditEventService.DOMAIN_CUSTOMER_SERVICE;
+            case AgentRun.TYPE_WORK_ORDER -> AuditEventService.DOMAIN_WORK_ORDER;
+            case AgentRun.TYPE_COLLECTION -> AuditEventService.DOMAIN_COLLECTION;
+            default -> AuditEventService.DOMAIN_AGENT;
+        };
     }
 
     @Override

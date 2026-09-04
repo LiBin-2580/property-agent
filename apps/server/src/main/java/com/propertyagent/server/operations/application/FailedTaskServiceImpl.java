@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -87,5 +88,12 @@ public class FailedTaskServiceImpl implements FailedTaskService {
         }
 
         return resultId;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<FailedTaskRef> findSubmittedByRetryTaskId(UUID retryTaskId) {
+        return failedTaskRepository.findByRetryTaskId(retryTaskId)
+                .map(ft -> new FailedTaskRef(ft.getId(), ft.getTenantId(), ft.getCommunityId()));
     }
 }

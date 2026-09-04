@@ -39,6 +39,13 @@ public class FailedTaskRetryResultServiceImpl implements FailedTaskRetryResultSe
     @Override
     @Transactional
     public void recovered(UUID tenantId, UUID communityId, UUID failedTaskId, UUID retryTaskId) {
+        // 先查 failedTask 获取真实 businessDomain/correlationId
+        FailedTask ft = failedTaskRepository.findById(tenantId, communityId, failedTaskId).orElse(null);
+        if (ft == null) {
+            log.info("recovered_noop failedTaskId={} retryTaskId={} reason=not_found", failedTaskId, retryTaskId);
+            return;
+        }
+
         int rows = failedTaskRepository.writeRecovered(tenantId, communityId, failedTaskId, retryTaskId);
         if (rows == 0) {
             log.info("recovered_noop failedTaskId={} retryTaskId={} reason=condition_not_met",
@@ -50,14 +57,14 @@ public class FailedTaskRetryResultServiceImpl implements FailedTaskRetryResultSe
                 UUID.randomUUID(),
                 tenantId, communityId,
                 Instant.now(),
-                null, // businessDomain 从 failed_task 查询
+                ft.getBusinessDomain(),
                 AuditEventService.ACTOR_SYSTEM,
                 null, null, null,
                 "FAILED_TASK_RECOVERED", null,
                 "failed_task", failedTaskId,
                 FailedTask.STATUS_RETRY_SUBMITTED, FailedTask.STATUS_RECOVERED,
                 AuditEventService.RESULT_SUCCESS,
-                null, null,
+                null, ft.getCorrelationId(),
                 Map.of("retryTaskId", retryTaskId.toString())));
 
         log.info("recovered failedTaskId={} retryTaskId={}", failedTaskId, retryTaskId);
@@ -67,6 +74,13 @@ public class FailedTaskRetryResultServiceImpl implements FailedTaskRetryResultSe
     @Transactional
     public void failed(UUID tenantId, UUID communityId, UUID failedTaskId, UUID retryTaskId,
                        String errorCode, String errorMessage) {
+        // 先查 failedTask 获取真实 businessDomain/correlationId
+        FailedTask ft = failedTaskRepository.findById(tenantId, communityId, failedTaskId).orElse(null);
+        if (ft == null) {
+            log.info("failed_noop failedTaskId={} retryTaskId={} reason=not_found", failedTaskId, retryTaskId);
+            return;
+        }
+
         int rows = failedTaskRepository.writeFailed(tenantId, communityId, failedTaskId, retryTaskId,
                 errorCode, errorMessage);
         if (rows == 0) {
@@ -79,14 +93,14 @@ public class FailedTaskRetryResultServiceImpl implements FailedTaskRetryResultSe
                 UUID.randomUUID(),
                 tenantId, communityId,
                 Instant.now(),
-                null,
+                ft.getBusinessDomain(),
                 AuditEventService.ACTOR_SYSTEM,
                 null, null, null,
                 "FAILED_TASK_RETRY_FAILED", null,
                 "failed_task", failedTaskId,
                 FailedTask.STATUS_RETRY_SUBMITTED, FailedTask.STATUS_FAILED,
                 AuditEventService.RESULT_FAILURE,
-                errorCode, null,
+                errorCode, ft.getCorrelationId(),
                 Map.of("retryTaskId", retryTaskId.toString(),
                         "errorCode", errorCode != null ? errorCode : "")));
 

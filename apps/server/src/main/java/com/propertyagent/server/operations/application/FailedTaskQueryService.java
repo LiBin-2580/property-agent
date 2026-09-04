@@ -10,6 +10,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Set;
@@ -30,6 +31,7 @@ public class FailedTaskQueryService {
         this.failedTaskRepository = failedTaskRepository;
     }
 
+    @Transactional(readOnly = true)
     public FailedTaskPage list(Boolean retryable, long offset, int limit) {
         TenantContext ctx = TenantContext.current();
         if (ctx == null) {

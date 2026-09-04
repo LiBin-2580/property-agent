@@ -27,8 +27,8 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.securityContext;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -36,15 +36,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * M8-7a：FailedTask 安全矩阵集成测试。
- *
- * <p>覆盖：
- * - TEST-SEC-006：人工入口跨 Tenant（takeover/retry/list/get）
- * - TEST-AGT-001：AgentControl/FailedTask 安全
- * - TEST-REL-002：失败、接管、重试拒绝路径无副作用
- * - TEST-SM-010：FailedTask 状态机非法转换
- * - 跨 Tenant 与不存在响应逐字段一致
- * - 角色域越权403
- * - 所有拒绝路径无 WorkItem/审计副作用</p>
  */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest
@@ -93,9 +84,11 @@ class FailedTaskSecurityIntegrationTest {
         seed.execute("TRUNCATE TABLE failed_task CASCADE");
         seed.execute("TRUNCATE TABLE work_item CASCADE");
         seed.execute("TRUNCATE TABLE audit_event CASCADE");
+        seed.execute("DELETE FROM idempotency_record WHERE key LIKE 'failed-task:%'");
         // Create Tenant B for cross-tenant tests
-        seed.update("INSERT INTO tenant(id,name) VALUES(?,?) ON CONFLICT DO NOTHING", TENANT_B, "Tenant B");
-        seed.update("INSERT INTO community(id,tenant_id,name) VALUES(?,?,?) ON CONFLICT DO NOTHING", COMMUNITY_B, TENANT_B, "Community B");
+        seed.update("INSERT INTO tenant(id,name,status) VALUES(?,?,'ACTIVE') ON CONFLICT DO NOTHING", TENANT_B, "Tenant B");
+        seed.update("INSERT INTO community(id,tenant_id,name,status) VALUES(?,?,?,?) ON CONFLICT DO NOTHING",
+                COMMUNITY_B, TENANT_B, "Community B", "ACTIVE");
         setContextAndMock("ROLE-001");
     }
 
@@ -103,20 +96,18 @@ class FailedTaskSecurityIntegrationTest {
 
     @Test
     void crossTenant_takeover_matchesRandomUuidResponse() throws Exception {
-        UUID ftId = insertFailedTask(TENANT_A, "AGENT", 0);
+        UUID ftId = insertFailedTask(TENANT_A, COMMUNITY_A, "AGENT", 0);
 
-        // 跨 Tenant 接管
         MockHttpServletResponse crossTenant = mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/takeover")
                         .header("Idempotency-Key", "cross-tenant-key")
                         .header("If-Match", "0")
-                        .with(authenticatedUser("ROLE-001", TENANT_B, COMMUNITY_B)))
+                        .with(authenticatedUser("ROLE-001", TENANT_B, COMMUNITY_B)).with(csrf()))
                 .andReturn().getResponse();
 
-        // 随机 UUID 接管
         MockHttpServletResponse randomUuid = mockMvc.perform(post("/api/v1/failed-tasks/" + UUID.randomUUID() + "/takeover")
                         .header("Idempotency-Key", "random-uuid-key")
                         .header("If-Match", "0")
-                        .with(authenticatedUser("ROLE-001", TENANT_A, COMMUNITY_A)))
+                        .with(authenticatedUser("ROLE-001", TENANT_A, COMMUNITY_A)).with(csrf()))
                 .andReturn().getResponse();
 
         assertEquals(404, crossTenant.getStatus(), "跨 Tenant 必须 404");
@@ -130,18 +121,18 @@ class FailedTaskSecurityIntegrationTest {
 
     @Test
     void crossTenant_retry_matchesRandomUuidResponse() throws Exception {
-        UUID ftId = insertFailedTaskWithRetryable(TENANT_A, "AGENT", 0, true);
+        UUID ftId = insertFailedTaskWithRetryable(TENANT_A, COMMUNITY_A, "AGENT", 0, true);
 
         MockHttpServletResponse crossTenant = mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/retry")
                         .header("Idempotency-Key", "cross-tenant-retry-key")
                         .header("If-Match", "0")
-                        .with(authenticatedUser("ROLE-001", TENANT_B, COMMUNITY_B)))
+                        .with(authenticatedUser("ROLE-001", TENANT_B, COMMUNITY_B)).with(csrf()))
                 .andReturn().getResponse();
 
         MockHttpServletResponse randomUuid = mockMvc.perform(post("/api/v1/failed-tasks/" + UUID.randomUUID() + "/retry")
                         .header("Idempotency-Key", "random-uuid-retry-key")
                         .header("If-Match", "0")
-                        .with(authenticatedUser("ROLE-001", TENANT_A, COMMUNITY_A)))
+                        .with(authenticatedUser("ROLE-001", TENANT_A, COMMUNITY_A)).with(csrf()))
                 .andReturn().getResponse();
 
         assertEquals(404, crossTenant.getStatus());
@@ -174,23 +165,23 @@ class FailedTaskSecurityIntegrationTest {
 
     @Test
     void roleDomain_takeover_role002_agentDomain_returns403() throws Exception {
-        UUID ftId = insertFailedTask(TENANT_A, "AGENT", 0);
+        UUID ftId = insertFailedTask(TENANT_A, COMMUNITY_A, "AGENT", 0);
 
         mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/takeover")
                         .header("Idempotency-Key", "forbidden-key")
                         .header("If-Match", "0")
-                        .with(authenticatedUser("ROLE-002", TENANT_A, COMMUNITY_A)))
+                        .with(authenticatedUser("ROLE-002", TENANT_A, COMMUNITY_A)).with(csrf()))
                 .andExpect(status().isForbidden());
     }
 
     @Test
     void roleDomain_takeover_role003_agentDomain_returns403() throws Exception {
-        UUID ftId = insertFailedTask(TENANT_A, "AGENT", 0);
+        UUID ftId = insertFailedTask(TENANT_A, COMMUNITY_A, "AGENT", 0);
 
         mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/takeover")
                         .header("Idempotency-Key", "forbidden-key-003")
                         .header("If-Match", "0")
-                        .with(authenticatedUser("ROLE-003", TENANT_A, COMMUNITY_A)))
+                        .with(authenticatedUser("ROLE-003", TENANT_A, COMMUNITY_A)).with(csrf()))
                 .andExpect(status().isForbidden());
     }
 
@@ -198,17 +189,11 @@ class FailedTaskSecurityIntegrationTest {
     void roleDomain_auditRole002_agentDomain_returnsEmpty() throws Exception {
         insertAuditEvent(TENANT_A, "AGENT");
 
-        mockMvc.perform(get("/api/v1/audit-events")
-                        .param("businessDomain", "AGENT")
-                        .with(authenticatedUser("ROLE-002", TENANT_A, COMMUNITY_A)))
-                .andExpect(status().isOk())
-                .andReturn().getResponse();
-
-        // Should return 0 items (domain filtered out)
         JsonNode json = MAPPER.readTree(
                 mockMvc.perform(get("/api/v1/audit-events")
                                 .param("businessDomain", "AGENT")
                                 .with(authenticatedUser("ROLE-002", TENANT_A, COMMUNITY_A)))
+                        .andExpect(status().isOk())
                         .andReturn().getResponse().getContentAsString());
         assertEquals(0, json.get("total").asInt());
     }
@@ -217,15 +202,14 @@ class FailedTaskSecurityIntegrationTest {
 
     @Test
     void takeover_stateConflict_noWorkItemCreated() throws Exception {
-        // Insert a TAKEN_OVER task (not FAILED)
-        UUID ftId = insertTakenOverTask(TENANT_A, "AGENT");
+        UUID ftId = insertTakenOverTask(TENANT_A, COMMUNITY_A, "AGENT");
 
         int workItemCountBefore = countWorkItems();
 
         mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/takeover")
                         .header("Idempotency-Key", "no-side-effect-key")
                         .header("If-Match", "1")
-                        .with(authenticatedUser("ROLE-001", TENANT_A, COMMUNITY_A)))
+                        .with(authenticatedUser("ROLE-001", TENANT_A, COMMUNITY_A)).with(csrf()))
                 .andExpect(status().isConflict());
 
         assertEquals(workItemCountBefore, countWorkItems(),
@@ -234,14 +218,14 @@ class FailedTaskSecurityIntegrationTest {
 
     @Test
     void takeover_versionConflict_noWorkItemCreated() throws Exception {
-        UUID ftId = insertFailedTask(TENANT_A, "AGENT", 5); // version=5
+        UUID ftId = insertFailedTask(TENANT_A, COMMUNITY_A, "AGENT", 5);
 
         int workItemCountBefore = countWorkItems();
 
         mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/takeover")
                         .header("Idempotency-Key", "version-conflict-key")
-                        .header("If-Match", "0") // wrong version
-                        .with(authenticatedUser("ROLE-001", TENANT_A, COMMUNITY_A)))
+                        .header("If-Match", "0")
+                        .with(authenticatedUser("ROLE-001", TENANT_A, COMMUNITY_A)).with(csrf()))
                 .andExpect(status().isConflict());
 
         assertEquals(workItemCountBefore, countWorkItems(),
@@ -250,14 +234,14 @@ class FailedTaskSecurityIntegrationTest {
 
     @Test
     void takeover_forbidden_noWorkItemCreated() throws Exception {
-        UUID ftId = insertFailedTask(TENANT_A, "AGENT", 0);
+        UUID ftId = insertFailedTask(TENANT_A, COMMUNITY_A, "AGENT", 0);
 
         int workItemCountBefore = countWorkItems();
 
         mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/takeover")
                         .header("Idempotency-Key", "forbidden-no-side-effect")
                         .header("If-Match", "0")
-                        .with(authenticatedUser("ROLE-002", TENANT_A, COMMUNITY_A)))
+                        .with(authenticatedUser("ROLE-002", TENANT_A, COMMUNITY_A)).with(csrf()))
                 .andExpect(status().isForbidden());
 
         assertEquals(workItemCountBefore, countWorkItems(),
@@ -268,23 +252,23 @@ class FailedTaskSecurityIntegrationTest {
 
     @Test
     void stateMachine_takenOverCannotBeTakenOverAgain() throws Exception {
-        UUID ftId = insertTakenOverTask(TENANT_A, "AGENT");
+        UUID ftId = insertTakenOverTask(TENANT_A, COMMUNITY_A, "AGENT");
 
         mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/takeover")
                         .header("Idempotency-Key", "double-takeover")
                         .header("If-Match", "1")
-                        .with(authenticatedUser("ROLE-001", TENANT_A, COMMUNITY_A)))
+                        .with(authenticatedUser("ROLE-001", TENANT_A, COMMUNITY_A)).with(csrf()))
                 .andExpect(status().isConflict());
     }
 
     @Test
     void stateMachine_recoveredCannotBeTakenOver() throws Exception {
-        UUID ftId = insertRecoveredTask(TENANT_A, "AGENT");
+        UUID ftId = insertRecoveredTask(TENANT_A, COMMUNITY_A, "AGENT");
 
         mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/takeover")
                         .header("Idempotency-Key", "recovered-takeover")
                         .header("If-Match", "2")
-                        .with(authenticatedUser("ROLE-001", TENANT_A, COMMUNITY_A)))
+                        .with(authenticatedUser("ROLE-001", TENANT_A, COMMUNITY_A)).with(csrf()))
                 .andExpect(status().isConflict());
     }
 
@@ -292,10 +276,9 @@ class FailedTaskSecurityIntegrationTest {
 
     @Test
     void consecutiveRequests_noContextLeak() throws Exception {
-        insertFailedTask(TENANT_A, "CUSTOMER_SERVICE", 0);
-        insertFailedTask(TENANT_B, "AGENT", 0);
+        insertFailedTask(TENANT_A, COMMUNITY_A, "CUSTOMER_SERVICE", 0);
+        insertFailedTask(TENANT_B, COMMUNITY_B, "AGENT", 0);
 
-        // Tenant A 查询 → 1 result
         JsonNode jsonA = MAPPER.readTree(
                 mockMvc.perform(get("/api/v1/failed-tasks")
                                 .with(authenticatedUser("ROLE-001", TENANT_A, COMMUNITY_A)))
@@ -303,7 +286,6 @@ class FailedTaskSecurityIntegrationTest {
                         .andReturn().getResponse().getContentAsString());
         assertEquals(1, jsonA.get("total").asInt());
 
-        // Tenant B 查询 → 1 result
         JsonNode jsonB = MAPPER.readTree(
                 mockMvc.perform(get("/api/v1/failed-tasks")
                                 .with(authenticatedUser("ROLE-001", TENANT_B, COMMUNITY_B)))
@@ -311,7 +293,6 @@ class FailedTaskSecurityIntegrationTest {
                         .andReturn().getResponse().getContentAsString());
         assertEquals(1, jsonB.get("total").asInt());
 
-        // Tenant A again → still 1 (no leak from Tenant B)
         JsonNode jsonA2 = MAPPER.readTree(
                 mockMvc.perform(get("/api/v1/failed-tasks")
                                 .with(authenticatedUser("ROLE-001", TENANT_A, COMMUNITY_A)))
@@ -322,44 +303,56 @@ class FailedTaskSecurityIntegrationTest {
 
     // ==================== Helpers ====================
 
-    private UUID insertFailedTask(UUID tenant, String domain, long version) {
+    private UUID insertFailedTask(UUID tenant, UUID community, String domain, long version) {
         UUID id = UUID.randomUUID();
         seed.update("INSERT INTO failed_task(id,tenant_id,community_id,source_id,source_type,task_type,business_domain,status,attempts,max_attempts,retryable,version,created_at,updated_at)"
                         + " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,NOW(),NOW())",
-                id, tenant, COMMUNITY_A, UUID.randomUUID(), "AGENT_RUN", "agent_run", domain, "FAILED", 1, 10, true, version);
+                id, tenant, community, UUID.randomUUID(), "AGENT_RUN", "agent_run", domain, "FAILED", 1, 10, true, version);
         return id;
     }
 
-    private UUID insertFailedTaskWithRetryable(UUID tenant, String domain, long version, boolean retryable) {
+    private UUID insertFailedTaskWithRetryable(UUID tenant, UUID community, String domain, long version, boolean retryable) {
         UUID id = UUID.randomUUID();
         seed.update("INSERT INTO failed_task(id,tenant_id,community_id,source_id,source_type,task_type,business_domain,status,attempts,max_attempts,retryable,version,created_at,updated_at)"
                         + " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,NOW(),NOW())",
-                id, tenant, COMMUNITY_A, UUID.randomUUID(), "AGENT_RUN", "agent_run", domain, "FAILED", 1, 10, retryable, version);
+                id, tenant, community, UUID.randomUUID(), "AGENT_RUN", "agent_run", domain, "FAILED", 1, 10, retryable, version);
         return id;
     }
 
-    private UUID insertTakenOverTask(UUID tenant, String domain) {
+    private UUID insertTakenOverTask(UUID tenant, UUID community, String domain) {
         UUID id = UUID.randomUUID();
-        seed.update("INSERT INTO failed_task(id,tenant_id,community_id,source_id,source_type,task_type,business_domain,status,attempts,max_attempts,retryable,takeover_by,takeover_at,takeover_work_item_id,version,created_at,updated_at)"
-                        + " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW(),NOW())",
-                id, tenant, COMMUNITY_A, UUID.randomUUID(), "AGENT_RUN", "agent_run", domain,
-                "TAKEN_OVER", 1, 10, true, OPERATOR_A, java.sql.Timestamp.from(java.time.Instant.now()), UUID.randomUUID(), 1);
+        UUID sourceId = UUID.randomUUID();
+        UUID workItemId = UUID.randomUUID();
+        seed.update("INSERT INTO failed_task"
+                        + "(id,tenant_id,community_id,source_id,source_type,task_type,business_domain,"
+                        + "status,attempts,max_attempts,retryable,"
+                        + "takeover_by,takeover_at,takeover_work_item_id,"
+                        + "version,created_at,updated_at) "
+                        + "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,NOW(),?,?,NOW(),NOW())",
+                id, tenant, community, sourceId, "AGENT_RUN", "agent_run", domain,
+                "TAKEN_OVER", 1, 10, true,
+                OPERATOR_A, workItemId,
+                1L);
         return id;
     }
 
-    private UUID insertRecoveredTask(UUID tenant, String domain) {
+    private UUID insertRecoveredTask(UUID tenant, UUID community, String domain) {
         UUID id = UUID.randomUUID();
-        seed.update("INSERT INTO failed_task(id,tenant_id,community_id,source_id,source_type,task_type,business_domain,status,attempts,max_attempts,retryable,retry_task_id,version,created_at,updated_at)"
-                        + " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW(),NOW())",
-                id, tenant, COMMUNITY_A, UUID.randomUUID(), "AGENT_RUN", "agent_run", domain,
-                "RECOVERED", 1, 10, false, UUID.randomUUID(), 2);
+        UUID retryTaskId = UUID.randomUUID();
+        seed.update("INSERT INTO failed_task"
+                        + "(id,tenant_id,community_id,source_id,source_type,task_type,business_domain,"
+                        + "status,attempts,max_attempts,retryable,retry_task_id,"
+                        + "version,created_at,updated_at) "
+                        + "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,NOW(),NOW())",
+                id, tenant, community, UUID.randomUUID(), "AGENT_RUN", "agent_run", domain,
+                "RECOVERED", 1, 10, false, retryTaskId, 2L);
         return id;
     }
 
     private UUID insertAuditEvent(UUID tenant, String domain) {
         UUID id = UUID.randomUUID();
-        seed.update("INSERT INTO audit_event(id,tenant_id,community_id,business_domain,occurred_at,actor_type,actor_id,action,object_type,object_id,result,event_hash,created_at)"
-                        + " VALUES(?,?,?,?,NOW(),?,?,?,?,?,?,?,NOW())",
+        seed.update("INSERT INTO audit_event(id,tenant_id,community_id,business_domain,actor_type,actor_id,action,object_type,object_id,result,event_hash,created_at)"
+                        + " VALUES(?,?,?,?,?,?,?,?,?,?,?,NOW())",
                 id, tenant, COMMUNITY_A, domain, "STAFF", OPERATOR_A, "TEST_ACTION", "test_object", UUID.randomUUID(), "SUCCESS",
                 String.format("%064x", new java.math.BigInteger(id.toString().replace("-", ""), 16)));
         return id;

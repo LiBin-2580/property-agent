@@ -1,6 +1,7 @@
 package com.propertyagent.server.workflow;
 
 import com.propertyagent.server.operations.api.AuditEventService;
+import com.propertyagent.server.operations.api.FailedTaskRetryResultService;
 import com.propertyagent.server.operations.api.FailedTaskService;
 import com.propertyagent.server.shared.TenantContext;
 import com.propertyagent.server.workflow.api.TaskHandler;
@@ -41,13 +42,16 @@ public class WorkerDispatcher {
     private final WorkflowTaskRepository taskRepository;
     private final Map<String, TaskHandler> handlers;
     private final FailedTaskService failedTaskService;
+    private final FailedTaskRetryResultService retryResultService;
     private final boolean schedulingEnabled;
 
     public WorkerDispatcher(WorkflowTaskRepository taskRepository, List<TaskHandler> handlerBeans,
                             FailedTaskService failedTaskService,
+                            FailedTaskRetryResultService retryResultService,
                             @Value("${app.background-dispatchers.scheduling-enabled:true}") boolean schedulingEnabled) {
         this.taskRepository = taskRepository;
         this.failedTaskService = failedTaskService;
+        this.retryResultService = retryResultService;
         this.schedulingEnabled = schedulingEnabled;
         // 按 TaskHandler.type() 建路由表（bean 名不可靠，P003-M2-3 发现 9）
         this.handlers = handlerBeans.stream()
@@ -86,10 +90,12 @@ public class WorkerDispatcher {
                     task.getId(), task.getType(), task.getBusinessKey());
             handler.handle(task.getPayload());
             taskRepository.markSucceeded(task.getId(), Instant.now());
+            writeBackRetryResult(task, true, null);
             log.info("任务成功 taskId={} type={}", task.getId(), task.getType());
         } catch (Exception ex) {
             log.error("任务执行失败 taskId={} type={}", task.getId(), task.getType(), ex);
             fail(task, ex.getMessage());
+            writeBackRetryResult(task, false, ex.getMessage());
         } finally {
             SecurityContextHolder.clearContext();
         }
@@ -125,5 +131,29 @@ public class WorkerDispatcher {
             case "collection_daily_scan" -> AuditEventService.DOMAIN_COLLECTION;
             default -> AuditEventService.DOMAIN_OPERATIONS;
         };
+    }
+
+    /**
+     * 重试结果回写：如果当前 WorkflowTask 是某个 FailedTask 的 retryTaskId，
+     * 将结果写回 FailedTask（成功→RECOVERED，失败→FAILED 回退）。
+     */
+    private void writeBackRetryResult(WorkflowTask task, boolean success, String errorMessage) {
+        try {
+            failedTaskService.findSubmittedByRetryTaskId(task.getId())
+                    .ifPresent(ref -> {
+                        if (success) {
+                            retryResultService.recovered(ref.tenantId(), ref.communityId(),
+                                    ref.failedTaskId(), task.getId());
+                        } else {
+                            retryResultService.failed(ref.tenantId(), ref.communityId(),
+                                    ref.failedTaskId(), task.getId(),
+                                    "RETRY_WORKFLOW_TASK_FAILED",
+                                    errorMessage != null ? errorMessage : "重试任务再次失败");
+                        }
+                    });
+        } catch (Exception ex) {
+            log.error("write_back_retry_result_error taskId={} error={}",
+                    task.getId(), ex.getMessage(), ex);
+        }
     }
 }

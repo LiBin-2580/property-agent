@@ -42,6 +42,7 @@ public class WorkflowTaskSourceHandler implements FailedTaskSourceHandler {
     public Optional<SourceSnapshot> findSource(UUID tenantId, UUID communityId, UUID sourceId) {
         return workflowTaskRepository.findById(sourceId)
                 .filter(task -> task.getTenantId().equals(tenantId))
+                .filter(task -> communityId.equals(task.getCommunityId()))
                 .map(task -> new SourceSnapshot(
                         task.getId(),
                         task.getType(),

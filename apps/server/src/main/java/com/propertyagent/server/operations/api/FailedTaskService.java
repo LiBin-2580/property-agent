@@ -1,5 +1,6 @@
 package com.propertyagent.server.operations.api;
 
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -33,4 +34,18 @@ public interface FailedTaskService {
                   int attempts, int maxAttempts, boolean retryable,
                   String lastErrorCode, String lastErrorMessage, String correlationId,
                   String businessDomain);
+
+    /**
+     * 按 retryTaskId 查找 RETRY_SUBMITTED 状态的失败任务。
+     * 用于 Dispatcher 在重试任务到达终态时回写结果。
+     *
+     * @param retryTaskId 重试任务 ID
+     * @return 失败任务引用（含 failedTaskId/tenantId/communityId），不存在返回 empty
+     */
+    Optional<FailedTaskRef> findSubmittedByRetryTaskId(UUID retryTaskId);
+
+    /**
+     * 失败任务引用（轻量，仅用于回写路由）。
+     */
+    record FailedTaskRef(UUID failedTaskId, UUID tenantId, UUID communityId) {}
 }

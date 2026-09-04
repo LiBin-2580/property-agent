@@ -24,17 +24,13 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.securityContext;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/**
- * M8-3g：失败任务 Controller 集成测试（MockMvc + 真实认证 + 真实 PostgreSQL）。
- *
- * <p>覆盖：列表角色域裁剪、安全隔离、接管状态机、HTTP 状态码。</p>
- */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -59,10 +55,8 @@ class FailedTaskControllerIntegrationTest {
 
     @MockitoBean
     private MinioClient minioClient;
-
     @MockitoBean
     private CurrentActorService currentActorService;
-
     @Autowired
     private MockMvc mockMvc;
 
@@ -82,6 +76,13 @@ class FailedTaskControllerIntegrationTest {
         }
         seed.execute("TRUNCATE TABLE failed_task CASCADE");
         seed.execute("TRUNCATE TABLE work_item CASCADE");
+        seed.execute("TRUNCATE TABLE audit_event CASCADE");
+        seed.execute("DELETE FROM idempotency_record WHERE key LIKE 'failed-task:%'");
+        seed.execute("DELETE FROM agent_run WHERE registration_key LIKE 'failed-task:%'");
+        // Tenant B
+        seed.update("INSERT INTO tenant(id,name,status) VALUES(?,?,'ACTIVE') ON CONFLICT DO NOTHING", TENANT_B, "Tenant B");
+        seed.update("INSERT INTO community(id,tenant_id,name,status) VALUES(?,?,?,?) ON CONFLICT DO NOTHING",
+                COMMUNITY_B, TENANT_B, "Community B", "ACTIVE");
         setContextAndMock("ROLE-001");
     }
 
@@ -164,7 +165,7 @@ class FailedTaskControllerIntegrationTest {
 
         mockMvc.perform(get("/api/v1/failed-tasks").with(authenticatedUser("ROLE-002", "ROLE-003")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.total").value(3)); // CS + BILLING + COLLECTION
+                .andExpect(jsonPath("$.total").value(3));
     }
 
     @Test
@@ -178,15 +179,14 @@ class FailedTaskControllerIntegrationTest {
     @Test
     void list_tenantIsolation_tenantASeesOnlyOwnData() throws Exception {
         insertFailedTask("AGENT", "AGENT_RUN");
-        // Tenant B 的数据（不同 tenant）
         seed.update("INSERT INTO failed_task(id,tenant_id,community_id,source_id,source_type,task_type,business_domain,status,attempts,max_attempts,version,created_at,updated_at)"
                         + " VALUES(?,?,?,?,?,?,?,?,?,?,?,NOW(),NOW())",
                 UUID.randomUUID(), TENANT_B, COMMUNITY_B, UUID.randomUUID(),
-                "AGENT_RUN", "agent_run", "AGENT", "FAILED", 0, 10, 0);
+                "AGENT_RUN", "agent_run", "AGENT", "FAILED", 0, 10, 0L);
 
         mockMvc.perform(get("/api/v1/failed-tasks").with(authenticatedUser("ROLE-001")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.total").value(1)); // 只看到 Tenant A 的数据
+                .andExpect(jsonPath("$.total").value(1));
     }
 
     // ==================== 接管状态机 ====================
@@ -196,12 +196,12 @@ class FailedTaskControllerIntegrationTest {
         UUID ftId = insertFailedTaskWithVersion("AGENT", 0);
 
         mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/takeover")
-                        .header("Idempotency-Key", "test-key-1")
+                        .header("Idempotency-Key", "tk-1")
                         .header("If-Match", "0")
-                        .with(authenticatedUser("ROLE-001")))
+                        .with(authenticatedUser("ROLE-001")).with(csrf()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("TAKEN_OVER"))
-                .andExpect(jsonPath("$.version").value("1"))
+                .andExpect(jsonPath("$.version").value(1))
                 .andExpect(jsonPath("$.takeoverBy").isNotEmpty());
     }
 
@@ -210,9 +210,9 @@ class FailedTaskControllerIntegrationTest {
         UUID ftId = insertTakenOverTask("AGENT");
 
         mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/takeover")
-                        .header("Idempotency-Key", "test-key-2")
+                        .header("Idempotency-Key", "tk-2")
                         .header("If-Match", "1")
-                        .with(authenticatedUser("ROLE-001")))
+                        .with(authenticatedUser("ROLE-001")).with(csrf()))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("STATE_CONFLICT"))
                 .andExpect(jsonPath("$.current").isNotEmpty());
@@ -223,9 +223,9 @@ class FailedTaskControllerIntegrationTest {
         UUID ftId = insertFailedTaskWithVersion("AGENT", 0);
 
         mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/takeover")
-                        .header("Idempotency-Key", "test-key-3")
+                        .header("Idempotency-Key", "tk-3")
                         .header("If-Match", "999")
-                        .with(authenticatedUser("ROLE-001")))
+                        .with(authenticatedUser("ROLE-001")).with(csrf()))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"))
                 .andExpect(jsonPath("$.current").isNotEmpty());
@@ -235,19 +235,18 @@ class FailedTaskControllerIntegrationTest {
     void takeover_sameIdempotencyKey_replays() throws Exception {
         UUID ftId = insertFailedTaskWithVersion("AGENT", 0);
 
-        // 第一次接管
         mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/takeover")
-                        .header("Idempotency-Key", "replay-key")
+                        .header("Idempotency-Key", "tk-replay")
                         .header("If-Match", "0")
-                        .with(authenticatedUser("ROLE-001")))
+                        .with(authenticatedUser("ROLE-001")).with(csrf()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("TAKEN_OVER"));
 
-        // 同 key 重放 — 仍然返回200（幂等）
+        // 同 key 同载荷重放（If-Match 必须一致）
         mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/takeover")
-                        .header("Idempotency-Key", "replay-key")
-                        .header("If-Match", "1")
-                        .with(authenticatedUser("ROLE-001")))
+                        .header("Idempotency-Key", "tk-replay")
+                        .header("If-Match", "0")
+                        .with(authenticatedUser("ROLE-001")).with(csrf()))
                 .andExpect(status().isOk());
     }
 
@@ -256,9 +255,9 @@ class FailedTaskControllerIntegrationTest {
         UUID ftId = insertFailedTaskWithVersionDomain("CUSTOMER_SERVICE", 0);
 
         mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/takeover")
-                        .header("Idempotency-Key", "cs-key")
+                        .header("Idempotency-Key", "tk-cs")
                         .header("If-Match", "0")
-                        .with(authenticatedUser("ROLE-002")))
+                        .with(authenticatedUser("ROLE-002")).with(csrf()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("TAKEN_OVER"));
     }
@@ -268,62 +267,199 @@ class FailedTaskControllerIntegrationTest {
         UUID ftId = insertFailedTaskWithVersionDomain("AGENT", 0);
 
         mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/takeover")
-                        .header("Idempotency-Key", "forbidden-key")
+                        .header("Idempotency-Key", "tk-forbidden")
                         .header("If-Match", "0")
-                        .with(authenticatedUser("ROLE-002")))
+                        .with(authenticatedUser("ROLE-002")).with(csrf()))
                 .andExpect(status().isForbidden());
     }
 
     @Test
     void takeover_nonExistentTask_returns404() throws Exception {
         mockMvc.perform(post("/api/v1/failed-tasks/" + UUID.randomUUID() + "/takeover")
-                        .header("Idempotency-Key", "not-found-key")
+                        .header("Idempotency-Key", "tk-nf")
                         .header("If-Match", "0")
-                        .with(authenticatedUser("ROLE-001")))
+                        .with(authenticatedUser("ROLE-001")).with(csrf()))
+                .andExpect(status().isNotFound());
+    }
+
+    // ==================== 重试 ====================
+
+    @Test
+    void retry_failedTask_succeeds() throws Exception {
+        UUID sourceId = UUID.randomUUID();
+        UUID ftId = insertFailedTaskWithSource("AGENT", 0, sourceId);
+        insertAgentRun(sourceId, "CUSTOMER_SERVICE", "FAILED");
+
+        mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/retry")
+                        .header("Idempotency-Key", "rk-1")
+                        .header("If-Match", "0")
+                        .with(authenticatedUser("ROLE-001")).with(csrf()))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.failedTask").isNotEmpty())
+                .andExpect(jsonPath("$.failedTask.status").value("RETRY_SUBMITTED"))
+                .andExpect(jsonPath("$.task").isNotEmpty())
+                .andExpect(jsonPath("$.task.id").isNotEmpty())
+                .andExpect(jsonPath("$.task.status").value("QUEUED"));
+    }
+
+    @Test
+    void retry_sameIdempotencyKey_replays() throws Exception {
+        UUID sourceId = UUID.randomUUID();
+        UUID ftId = insertFailedTaskWithSource("AGENT", 0, sourceId);
+        insertAgentRun(sourceId, "CUSTOMER_SERVICE", "FAILED");
+
+        mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/retry")
+                        .header("Idempotency-Key", "rk-replay")
+                        .header("If-Match", "0")
+                        .with(authenticatedUser("ROLE-001")).with(csrf()))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.failedTask.status").value("RETRY_SUBMITTED"));
+
+        // 同 key 重放
+        mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/retry")
+                        .header("Idempotency-Key", "rk-replay")
+                        .header("If-Match", "0")
+                        .with(authenticatedUser("ROLE-001")).with(csrf()))
+                .andExpect(status().isAccepted());
+    }
+
+    @Test
+    void retry_versionConflict_returns409() throws Exception {
+        UUID sourceId = UUID.randomUUID();
+        UUID ftId = insertFailedTaskWithSource("AGENT", 0, sourceId);
+        insertAgentRun(sourceId, "CUSTOMER_SERVICE", "FAILED");
+
+        mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/retry")
+                        .header("Idempotency-Key", "rk-vc")
+                        .header("If-Match", "999")
+                        .with(authenticatedUser("ROLE-001")).with(csrf()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"))
+                .andExpect(jsonPath("$.current").isNotEmpty());
+    }
+
+    @Test
+    void retry_nonFailedTask_returns409StateConflict() throws Exception {
+        UUID ftId = insertTakenOverTask("AGENT");
+
+        mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/retry")
+                        .header("Idempotency-Key", "rk-sc")
+                        .header("If-Match", "1")
+                        .with(authenticatedUser("ROLE-001")).with(csrf()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("STATE_CONFLICT"));
+    }
+
+    @Test
+    void retry_role002_agentDomain_returns403() throws Exception {
+        UUID ftId = insertFailedTaskWithVersionDomain("AGENT", 0);
+
+        mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/retry")
+                        .header("Idempotency-Key", "rk-forbidden")
+                        .header("If-Match", "0")
+                        .with(authenticatedUser("ROLE-002")).with(csrf()))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void retry_nonExistentTask_returns404() throws Exception {
+        mockMvc.perform(post("/api/v1/failed-tasks/" + UUID.randomUUID() + "/retry")
+                        .header("Idempotency-Key", "rk-nf")
+                        .header("If-Match", "0")
+                        .with(authenticatedUser("ROLE-001")).with(csrf()))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void retry_missingIdempotencyKey_returns400() throws Exception {
+        UUID ftId = insertFailedTaskWithVersion("AGENT", 0);
+
+        mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/retry")
+                        .header("If-Match", "0")
+                        .with(authenticatedUser("ROLE-001")).with(csrf()))
+                .andExpect(status().isBadRequest());
+    }
+
+    // ==================== 跨 Tenant 隔离 ====================
+
+    @Test
+    void takeover_crossTenant_returns404() throws Exception {
+        UUID ftId = insertFailedTaskWithVersion("AGENT", 0);
+
+        mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/takeover")
+                        .header("Idempotency-Key", "ct-tk")
+                        .header("If-Match", "0")
+                        .with(authUserInTenant(TENANT_B, COMMUNITY_B, "ROLE-001")).with(csrf()))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void retry_crossTenant_returns404() throws Exception {
+        UUID ftId = insertFailedTaskWithVersion("AGENT", 0);
+
+        mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/retry")
+                        .header("Idempotency-Key", "ct-rk")
+                        .header("If-Match", "0")
+                        .with(authUserInTenant(TENANT_B, COMMUNITY_B, "ROLE-001")).with(csrf()))
                 .andExpect(status().isNotFound());
     }
 
     // ==================== Helpers ====================
 
+    /** 插入 failed_task，sourceId 随机。 */
     private UUID insertFailedTask(String domain, String sourceType) {
-        UUID id = UUID.randomUUID();
-        seed.update("INSERT INTO failed_task(id,tenant_id,community_id,source_id,source_type,task_type,business_domain,status,attempts,max_attempts,version,created_at,updated_at)"
-                        + " VALUES(?,?,?,?,?,?,?,?,?,?,?,NOW(),NOW())",
-                id, TENANT_A, COMMUNITY_A, UUID.randomUUID(), sourceType, "agent_run", domain, "FAILED", 1, 10, 0);
-        return id;
+        return insertFailedTaskWithSource(domain, 0, UUID.randomUUID());
     }
 
     private UUID insertFailedTaskRetryable(String domain, boolean retryable) {
         UUID id = UUID.randomUUID();
         seed.update("INSERT INTO failed_task(id,tenant_id,community_id,source_id,source_type,task_type,business_domain,status,attempts,max_attempts,retryable,version,created_at,updated_at)"
                         + " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,NOW(),NOW())",
-                id, TENANT_A, COMMUNITY_A, UUID.randomUUID(), "AGENT_RUN", "agent_run", domain, "FAILED", 1, 10, retryable, 0);
+                id, TENANT_A, COMMUNITY_A, UUID.randomUUID(), "AGENT_RUN", "agent_run", domain, "FAILED", 1, 10, retryable, 0L);
         return id;
     }
 
     private UUID insertFailedTaskWithVersion(String domain, long version) {
+        return insertFailedTaskWithSource(domain, version, UUID.randomUUID());
+    }
+
+    private UUID insertFailedTaskWithSource(String domain, long version, UUID sourceId) {
         UUID id = UUID.randomUUID();
         seed.update("INSERT INTO failed_task(id,tenant_id,community_id,source_id,source_type,task_type,business_domain,status,attempts,max_attempts,retryable,version,created_at,updated_at)"
                         + " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,NOW(),NOW())",
-                id, TENANT_A, COMMUNITY_A, UUID.randomUUID(), "AGENT_RUN", "agent_run", domain, "FAILED", 1, 10, true, version);
+                id, TENANT_A, COMMUNITY_A, sourceId, "AGENT_RUN", "agent_run", domain, "FAILED", 1, 10, true, version);
         return id;
     }
 
     private UUID insertFailedTaskWithVersionDomain(String domain, long version) {
-        UUID id = UUID.randomUUID();
-        seed.update("INSERT INTO failed_task(id,tenant_id,community_id,source_id,source_type,task_type,business_domain,status,attempts,max_attempts,retryable,version,created_at,updated_at)"
-                        + " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,NOW(),NOW())",
-                id, TENANT_A, COMMUNITY_A, UUID.randomUUID(), "AGENT_RUN", "agent_run", domain, "FAILED", 1, 10, true, version);
-        return id;
+        return insertFailedTaskWithSource(domain, version, UUID.randomUUID());
     }
 
     private UUID insertTakenOverTask(String domain) {
         UUID id = UUID.randomUUID();
-        seed.update("INSERT INTO failed_task(id,tenant_id,community_id,source_id,source_type,task_type,business_domain,status,attempts,max_attempts,retryable,takeover_by,takeover_at,takeover_work_item_id,version,created_at,updated_at)"
-                        + " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW(),NOW())",
-                id, TENANT_A, COMMUNITY_A, UUID.randomUUID(), "AGENT_RUN", "agent_run", domain,
-                "TAKEN_OVER", 1, 10, true, OPERATOR_ID, java.sql.Timestamp.from(java.time.Instant.now()), UUID.randomUUID(), 1);
+        UUID sourceId = UUID.randomUUID();
+        UUID takeoverWorkItemId = UUID.randomUUID();
+        seed.update("INSERT INTO failed_task"
+                        + "(id,tenant_id,community_id,source_id,source_type,task_type,business_domain,"
+                        + "status,attempts,max_attempts,retryable,"
+                        + "takeover_by,takeover_at,takeover_work_item_id,"
+                        + "version,created_at,updated_at) "
+                        + "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,NOW(),?,?,NOW(),NOW())",
+                id, TENANT_A, COMMUNITY_A, sourceId, "AGENT_RUN", "agent_run", domain,
+                "TAKEN_OVER", 1, 10, true,
+                OPERATOR_ID, takeoverWorkItemId,
+                1L);
         return id;
+    }
+
+    /** 插入真实 AgentRun（供 retry 来源查询）。 */
+    private void insertAgentRun(UUID agentRunId, String agentType, String status) {
+        seed.update("INSERT INTO agent_run"
+                        + "(id,tenant_id,community_id,agent_run_id,agent_type,status,"
+                        + "payload_version,payload,registration_key,version,created_at,updated_at) "
+                        + "VALUES(?,?,?,?,?,?,?,?::jsonb,?,0,NOW(),NOW())",
+                UUID.randomUUID(), TENANT_A, COMMUNITY_A, agentRunId, agentType, status,
+                "agent-run-v1", "{}", "test-src-" + agentRunId);
     }
 
     private void setContextAndMock(String... roles) {
@@ -337,11 +473,16 @@ class FailedTaskControllerIntegrationTest {
     }
 
     private org.springframework.test.web.servlet.request.RequestPostProcessor authenticatedUser(String... roles) {
+        return authUserInTenant(TENANT_A, COMMUNITY_A, roles);
+    }
+
+    private org.springframework.test.web.servlet.request.RequestPostProcessor authUserInTenant(
+            UUID tenantId, UUID communityId, String... roles) {
         var auth = new UsernamePasswordAuthenticationToken("test-admin", null,
                 java.util.Arrays.stream(roles).map(r -> (org.springframework.security.core.GrantedAuthority) () -> r).toList());
-        auth.setDetails(new TenantContext(TENANT_A, COMMUNITY_A, OPERATOR_ID));
-        var securityContext = SecurityContextHolder.createEmptyContext();
-        securityContext.setAuthentication(auth);
-        return securityContext(securityContext);
+        auth.setDetails(new TenantContext(tenantId, communityId, OPERATOR_ID));
+        var sc = SecurityContextHolder.createEmptyContext();
+        sc.setAuthentication(auth);
+        return securityContext(sc);
     }
 }

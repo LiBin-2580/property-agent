@@ -175,6 +175,14 @@ public class FailedTaskRepositoryImpl implements FailedTaskRepository {
         return failedTaskMapper.update(null, wrapper);
     }
 
+    @Override
+    public Optional<FailedTask> findByRetryTaskId(UUID retryTaskId) {
+        LambdaQueryWrapper<FailedTask> wrapper = new LambdaQueryWrapper<FailedTask>()
+                .eq(FailedTask::getRetryTaskId, retryTaskId)
+                .eq(FailedTask::getStatus, "RETRY_SUBMITTED");
+        return failedTaskMapper.selectList(wrapper).stream().findFirst();
+    }
+
     private LambdaQueryWrapper<FailedTask> buildFilter(UUID tenantId, UUID communityId,
                                                         String status, Boolean retryable,
                                                         Set<String> allowedDomains) {

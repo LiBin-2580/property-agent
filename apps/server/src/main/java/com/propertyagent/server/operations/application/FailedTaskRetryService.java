@@ -10,7 +10,9 @@ import com.propertyagent.server.operations.api.SourceSnapshot;
 import com.propertyagent.server.operations.domain.FailedTask;
 import com.propertyagent.server.operations.dto.FailedTaskResponse;
 import com.propertyagent.server.operations.dto.FailedTaskRetryResponse;
+import com.propertyagent.server.operations.dto.TaskDetailResponse;
 import com.propertyagent.server.operations.repository.FailedTaskRepository;
+import com.propertyagent.server.operations.repository.OperationsIdempotencyMapper;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
 import org.slf4j.Logger;
@@ -22,8 +24,13 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -33,41 +40,114 @@ import java.util.stream.Collectors;
 /**
  * 失败任务重试命令服务（M8-3f）。
  *
- * <p>前置校验：Tenant/Community、角色域、If-Match、状态 FAILED/TAKEN_OVER、
- * retryable=true、attempts < maxAttempts、来源存在且可重试。
- * 调用匹配的 FailedTaskSourceHandler 创建新任务。</p>
+ * <p>幂等使用 idempotency_record（operations 模块内自实现，不依赖 agentbridge.repository）。</p>
  */
 @Service
 public class FailedTaskRetryService {
 
     private static final Logger log = LoggerFactory.getLogger(FailedTaskRetryService.class);
+    private static final String NAMESPACE = "failed-task:retry:";
+    private static final int MAX_CLAIM_RETRIES = 3;
 
     private final FailedTaskRepository failedTaskRepository;
     private final List<FailedTaskSourceHandler> sourceHandlers;
+    private final OperationsIdempotencyMapper idempotencyMapper;
+    private final ObjectMapper objectMapper;
     private final ApplicationEventPublisher eventPublisher;
 
     public FailedTaskRetryService(FailedTaskRepository failedTaskRepository,
                                    List<FailedTaskSourceHandler> sourceHandlers,
+                                   OperationsIdempotencyMapper idempotencyMapper,
+                                   ObjectMapper objectMapper,
                                    ApplicationEventPublisher eventPublisher) {
         this.failedTaskRepository = failedTaskRepository;
         this.sourceHandlers = sourceHandlers;
+        this.idempotencyMapper = idempotencyMapper;
+        this.objectMapper = objectMapper;
         this.eventPublisher = eventPublisher;
     }
 
     @Transactional
-    public FailedTaskRetryResponse retry(UUID failedTaskId, String ifMatch) {
+    public FailedTaskRetryResponse retry(UUID failedTaskId, String idempotencyKey, String ifMatch) {
         TenantContext ctx = TenantContext.current();
         if (ctx == null) throw new IllegalStateException("TenantContext not available");
 
-        // 1. 查询 FailedTask
+        String storageKey = toStorageKey(idempotencyKey);
+        String requestHash = FailedTaskTakeoverService.generateRequestHash(failedTaskId, ifMatch);
+        String tenantStr = ctx.tenantId().toString();
+
+        // 1. 原子 claim
+        int claimed = idempotencyMapper.atomicClaim(tenantStr, storageKey, requestHash);
+
+        if (claimed == 1) {
+            // claim 成功 → 执行业务 → complete
+            return executeAndComplete(ctx, failedTaskId, ifMatch, tenantStr, storageKey, requestHash);
+        }
+
+        // 2. claim=0 → 读取现有记录
+        return handleExistingRecord(ctx, failedTaskId, ifMatch, tenantStr, storageKey, requestHash, 0);
+    }
+
+    private FailedTaskRetryResponse executeAndComplete(TenantContext ctx, UUID failedTaskId, String ifMatch,
+                                                        String tenantStr, String storageKey, String requestHash) {
+        try {
+            FailedTaskRetryResponse result = doRetry(ctx, failedTaskId, ifMatch);
+            String json = serializeResponse(result);
+            int completed = idempotencyMapper.complete(tenantStr, storageKey, requestHash, json);
+            if (completed != 1) {
+                throw new IdempotencyStateException("幂等完成标记受影响行数异常: expected 1, got " + completed, null);
+            }
+            return result;
+        } catch (BusinessException e) {
+            deleteRunningIfMatch(tenantStr, storageKey, requestHash);
+            throw e;
+        } catch (RuntimeException e) {
+            deleteRunningIfMatch(tenantStr, storageKey, requestHash);
+            throw e;
+        }
+    }
+
+    private FailedTaskRetryResponse handleExistingRecord(TenantContext ctx, UUID failedTaskId, String ifMatch,
+                                                          String tenantStr, String storageKey, String requestHash,
+                                                          int retryCount) {
+        List<Map<String, Object>> existingList =
+                idempotencyMapper.findListByKey(tenantStr, storageKey);
+
+        if (existingList.isEmpty()) {
+            if (retryCount >= MAX_CLAIM_RETRIES) {
+                throw new IdempotencyStateException(
+                        "幂等记录并发状态异常，已达最大重试次数: " + MAX_CLAIM_RETRIES, null);
+            }
+            int reClaimed = idempotencyMapper.atomicClaim(tenantStr, storageKey, requestHash);
+            if (reClaimed == 1) {
+                return executeAndComplete(ctx, failedTaskId, ifMatch, tenantStr, storageKey, requestHash);
+            }
+            return handleExistingRecord(ctx, failedTaskId, ifMatch, tenantStr, storageKey, requestHash, retryCount + 1);
+        }
+
+        Map<String, Object> record = existingList.get(0);
+        String storedStatus = (String) record.get("status");
+        String storedRequestHash = (String) record.get("request_hash");
+
+        if ("RUNNING".equals(storedStatus)) {
+            throw new BusinessException("TASK_IN_PROGRESS", HttpStatus.CONFLICT, "请求处理中");
+        }
+
+        if (!requestHash.equals(storedRequestHash)) {
+            throw new BusinessException("IDEMPOTENCY_CONFLICT", HttpStatus.CONFLICT, "幂等键载荷冲突");
+        }
+
+        log.debug("retry_idempotent_replay tenantId={} key={}", ctx.tenantId(), storageKey);
+        return deserializeResponse(record.get("response"));
+    }
+
+    private FailedTaskRetryResponse doRetry(TenantContext ctx, UUID failedTaskId, String ifMatch) {
         FailedTask ft = failedTaskRepository.findById(ctx.tenantId(), ctx.communityId(), failedTaskId)
                 .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND,
                         "失败任务不存在或不属于当前 Tenant"));
 
-        // 2. 角色域校验
         validateDomainAccess(ft.getBusinessDomain());
 
-        // 3. If-Match 版本校验
         long expectedVersion;
         try {
             expectedVersion = ifMatch != null ? Long.parseLong(ifMatch) : -1;
@@ -83,7 +163,6 @@ public class FailedTaskRetryService {
                     FailedTaskQueryService.toResponse(ft));
         }
 
-        // 4. 状态校验
         if (!FailedTask.STATUS_FAILED.equals(ft.getStatus())
                 && !FailedTask.STATUS_TAKEN_OVER.equals(ft.getStatus())) {
             throw new FailedTaskConflictException("STATE_CONFLICT",
@@ -91,20 +170,15 @@ public class FailedTaskRetryService {
                     FailedTaskQueryService.toResponse(ft));
         }
 
-        // 5. retryable 校验
         if (!Boolean.TRUE.equals(ft.getRetryable())) {
-            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
-                    "该失败任务不可重试");
+            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST, "该失败任务不可重试");
         }
 
-        // 6. attempts 校验
         if (ft.getAttempts() != null && ft.getMaxAttempts() != null
                 && ft.getAttempts() >= ft.getMaxAttempts()) {
-            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
-                    "已达到最大重试次数");
+            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST, "已达到最大重试次数");
         }
 
-        // 7. 查找匹配的 SourceHandler
         FailedTaskSourceType sourceType;
         try {
             sourceType = FailedTaskSourceType.valueOf(ft.getSourceType());
@@ -118,7 +192,6 @@ public class FailedTaskRetryService {
                 .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND,
                         "未找到来源处理器: " + sourceType));
 
-        // 8. 来源存在且可重试
         SourceSnapshot snapshot = handler.findSource(ctx.tenantId(), ctx.communityId(), ft.getSourceId())
                 .orElseThrow(() -> new FailedTaskConflictException("STATE_CONFLICT",
                         "来源对象不存在",
@@ -129,12 +202,10 @@ public class FailedTaskRetryService {
                     FailedTaskQueryService.toResponse(ft));
         }
 
-        // 9. 提交重试
         FailedTaskRetryCommand command = new FailedTaskRetryCommand(
                 ctx.tenantId(), ctx.communityId(), failedTaskId, ft.getSourceId(), expectedVersion);
         RetrySubmission submission = handler.submitRetry(command);
 
-        // 10. FAILED/TAKEN_OVER → RETRY_SUBMITTED
         int rows = failedTaskRepository.retryWithVersion(
                 ctx.tenantId(), ctx.communityId(), failedTaskId,
                 expectedVersion, submission.newTaskId());
@@ -146,15 +217,13 @@ public class FailedTaskRetryService {
                     FailedTaskQueryService.toResponse(current));
         }
 
-        // 11. 审计
         eventPublisher.publishEvent(new OperationsEvent(
                 UUID.randomUUID(),
                 ctx.tenantId(), ctx.communityId(),
                 Instant.now(),
                 ft.getBusinessDomain(),
                 AuditEventService.ACTOR_STAFF,
-                ctx.operatorId(), null,
-                null,
+                ctx.operatorId(), null, null,
                 "FAILED_TASK_RETRY_SUBMITTED", null,
                 "failed_task", failedTaskId,
                 ft.getStatus(), FailedTask.STATUS_RETRY_SUBMITTED,
@@ -164,15 +233,59 @@ public class FailedTaskRetryService {
                         "sourceId", ft.getSourceId().toString(),
                         "retryTaskId", submission.newTaskId().toString())));
 
-        // 12. 返回结果
         FailedTask updated = failedTaskRepository.findById(ctx.tenantId(), ctx.communityId(), failedTaskId)
                 .orElse(ft);
         log.info("retry_submitted failedTaskId={} retryTaskId={} sourceType={}",
                 failedTaskId, submission.newTaskId(), ft.getSourceType());
-        return new FailedTaskRetryResponse(
-                FailedTaskQueryService.toResponse(updated),
+        FailedTaskResponse failedTaskResp = FailedTaskQueryService.toResponse(updated);
+        TaskDetailResponse retryTask = new TaskDetailResponse(
+                submission.newTaskId(),
+                ft.getTaskType(),
+                "QUEUED",
                 ft.getSourceType(),
-                submission.newTaskId());
+                ft.getSourceId(),
+                0, null, null,
+                ft.getCorrelationId(),
+                null,
+                Instant.now(), null);
+        return new FailedTaskRetryResponse(failedTaskResp, retryTask);
+    }
+
+    private String toStorageKey(String rawKey) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            String hash = HexFormat.of().formatHex(digest.digest(rawKey.getBytes(StandardCharsets.UTF_8)));
+            return NAMESPACE + hash;
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 不可用", e);
+        }
+    }
+
+    private void deleteRunningIfMatch(String tenantStr, String storageKey, String requestHash) {
+        try {
+            idempotencyMapper.deleteRunningIfMatch(tenantStr, storageKey, requestHash);
+        } catch (Exception ex) {
+            log.warn("清理 RUNNING 幂等记录失败", ex);
+        }
+    }
+
+    private String serializeResponse(FailedTaskRetryResponse response) {
+        try {
+            return objectMapper.writeValueAsString(response);
+        } catch (Exception ex) {
+            throw new IllegalStateException("幂等响应序列化失败: " + ex.getMessage(), ex);
+        }
+    }
+
+    private FailedTaskRetryResponse deserializeResponse(Object responseJson) {
+        if (responseJson == null) {
+            throw new IdempotencyStateException("幂等响应快照为空，无法重放", null);
+        }
+        try {
+            return objectMapper.readValue(responseJson.toString(), FailedTaskRetryResponse.class);
+        } catch (Exception ex) {
+            throw new IdempotencyStateException("幂等响应反序列化失败: " + ex.getMessage(), ex);
+        }
     }
 
     private void validateDomainAccess(String businessDomain) {

@@ -28,7 +28,7 @@ public class WorkItemRepositoryImpl implements WorkItemRepository {
 
     @Override
     public int insertIfAbsent(WorkItem workItem) {
-        return workItemMapper.insertIfAbsent(workItem.getId(), workItem.getTenantId(), workItem.getCommunityId(), workItem.getType(), workItem.getStatus(), workItem.getObjectId(), workItem.getSummary(), workItem.getAssignedToId(), workItem.getBusinessKey(), workItem.getCreatedAt(), workItem.getUpdatedAt());
+        return workItemMapper.insertIfAbsent(workItem.getId(), workItem.getTenantId(), workItem.getCommunityId(), workItem.getType(), workItem.getStatus(), workItem.getObjectId(), workItem.getSummary(), workItem.getAssignedToId(), workItem.getBusinessKey(), workItem.getBusinessDomain(), workItem.getCreatedAt(), workItem.getUpdatedAt());
     }
 
     @Override

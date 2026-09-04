@@ -62,7 +62,8 @@ public class FailedTaskController {
     @ResponseStatus(HttpStatus.ACCEPTED)
     public FailedTaskRetryResponse retryFailedTask(
             @PathVariable UUID taskId,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
             @RequestHeader("If-Match") String ifMatch) {
-        return retryService.retry(taskId, ifMatch);
+        return retryService.retry(taskId, idempotencyKey, ifMatch);
     }
 }

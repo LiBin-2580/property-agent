@@ -4,6 +4,7 @@ import com.propertyagent.server.agentbridge.domain.AgentRun;
 import com.propertyagent.server.agentbridge.repository.AgentRunRepository;
 import com.propertyagent.server.customerservice.api.ConversationProcessingStateUpdater;
 import com.propertyagent.server.operations.api.AuditEventService;
+import com.propertyagent.server.operations.api.FailedTaskRetryResultService;
 import com.propertyagent.server.operations.api.FailedTaskService;
 import com.propertyagent.server.shared.TenantContext;
 import org.slf4j.Logger;
@@ -46,17 +47,20 @@ public class AgentRunDispatcher {
     private final RuntimeClient runtimeClient;
     private final ConversationProcessingStateUpdater processingStateUpdater;
     private final FailedTaskService failedTaskService;
+    private final FailedTaskRetryResultService retryResultService;
     private final boolean schedulingEnabled;
 
     public AgentRunDispatcher(AgentRunRepository agentRunRepository,
                               RuntimeClient runtimeClient,
                               ConversationProcessingStateUpdater processingStateUpdater,
                               FailedTaskService failedTaskService,
+                              FailedTaskRetryResultService retryResultService,
                               @Value("${app.background-dispatchers.scheduling-enabled:true}") boolean schedulingEnabled) {
         this.agentRunRepository = agentRunRepository;
         this.runtimeClient = runtimeClient;
         this.processingStateUpdater = processingStateUpdater;
         this.failedTaskService = failedTaskService;
+        this.retryResultService = retryResultService;
         this.schedulingEnabled = schedulingEnabled;
     }
 
@@ -157,6 +161,7 @@ public class AgentRunDispatcher {
                 // 终态回写（在租户上下文内）
                 agentRunRepository.markTerminal(run.getId(), runtimeStatus, null, now);
                 updateProcessingState(run, runtimeStatus);
+                writeBackRetryResult(run, runtimeStatus);
                 log.info("poll_terminal agentRunId={} runtimeStatus={}", run.getAgentRunId(), runtimeStatus);
             } else {
                 // 非终态：续租
@@ -249,6 +254,30 @@ public class AgentRunDispatcher {
         } catch (Exception ex) {
             log.warn("parse_conversation_id_failed agentRunId={} error={}", run.getAgentRunId(), ex.getMessage());
             return null;
+        }
+    }
+
+    /**
+     * 重试结果回写：如果当前 AgentRun 是某个 FailedTask 的 retryTaskId，
+     * 将终态结果写回 FailedTask（SUCCEEDED→RECOVERED，FAILED→FAILED 回退）。
+     */
+    private void writeBackRetryResult(AgentRun run, String runtimeStatus) {
+        try {
+            failedTaskService.findSubmittedByRetryTaskId(run.getAgentRunId())
+                    .ifPresent(ref -> {
+                        if (AgentRun.STATUS_SUCCEEDED.equals(runtimeStatus)
+                                || AgentRun.STATUS_WAITING_HUMAN.equals(runtimeStatus)) {
+                            retryResultService.recovered(ref.tenantId(), ref.communityId(),
+                                    ref.failedTaskId(), run.getAgentRunId());
+                        } else if (AgentRun.STATUS_FAILED.equals(runtimeStatus)) {
+                            retryResultService.failed(ref.tenantId(), ref.communityId(),
+                                    ref.failedTaskId(), run.getAgentRunId(),
+                                    "RETRY_AGENT_RUN_FAILED", "重试 AgentRun 再次失败");
+                        }
+                    });
+        } catch (Exception ex) {
+            log.error("write_back_retry_result_error agentRunId={} error={}",
+                    run.getAgentRunId(), ex.getMessage(), ex);
         }
     }
 }

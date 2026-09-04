@@ -77,4 +77,10 @@ public interface FailedTaskRepository {
      */
     int writeFailed(UUID tenantId, UUID communityId, UUID failedTaskId, UUID retryTaskId,
                     String errorCode, String errorMessage);
+
+    /**
+     * 按 retryTaskId 查找 RETRY_SUBMITTED 状态的失败任务。
+     * 用于 Dispatcher 在重试任务到达终态时回写结果。
+     */
+    Optional<FailedTask> findByRetryTaskId(UUID retryTaskId);
 }
