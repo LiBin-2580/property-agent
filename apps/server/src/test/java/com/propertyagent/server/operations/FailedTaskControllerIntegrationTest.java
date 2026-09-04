@@ -299,7 +299,7 @@ class FailedTaskControllerIntegrationTest {
                 .andExpect(jsonPath("$.failedTask.status").value("RETRY_SUBMITTED"))
                 .andExpect(jsonPath("$.task").isNotEmpty())
                 .andExpect(jsonPath("$.task.id").isNotEmpty())
-                .andExpect(jsonPath("$.task.status").value("QUEUED"));
+                .andExpect(jsonPath("$.task.status").value("PENDING"));
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.propertyagent.server.workflow.application;
 
+import com.propertyagent.server.operations.api.AuditEventService;
 import com.propertyagent.server.operations.api.TaskQueryPort;
 import com.propertyagent.server.operations.api.TaskSnapshot;
 import com.propertyagent.server.workflow.domain.WorkflowTask;
@@ -33,19 +34,31 @@ public class WorkflowTaskQueryPort implements TaskQueryPort {
     public Optional<TaskSnapshot> findById(UUID tenantId, UUID communityId, UUID taskId) {
         return workflowTaskRepository.findById(taskId)
                 .filter(task -> task.getTenantId().equals(tenantId))
+                .filter(task -> communityId.equals(task.getCommunityId()))
                 .map(task -> new TaskSnapshot(
                         task.getId(),
                         "WORKFLOW_TASK",
                         task.getType(),
                         task.getStatus(),
+                        resolveBusinessDomain(task.getType()),
+                        null, java.util.Set.of(), // assignedRepairerId, ownerAccountIds
                         task.getAttempts() != null ? task.getAttempts() : 0,
                         sanitizeError(task.getLastError()),
-                        null, // resultSummary — 不暴露 payload
+                        null,
                         task.getCorrelationId(),
-                        0L, // WorkflowTask 无乐观锁 version
+                        null,
                         task.getCreatedAt(),
                         isTerminal(task.getStatus()) ? task.getCompletedAt() : null
                 ));
+    }
+
+    private static String resolveBusinessDomain(String taskType) {
+        if (taskType == null) return AuditEventService.DOMAIN_OPERATIONS;
+        return switch (taskType) {
+            case "import_validate" -> AuditEventService.DOMAIN_PROPERTY;
+            case "collection_daily_scan" -> AuditEventService.DOMAIN_COLLECTION;
+            default -> AuditEventService.DOMAIN_OPERATIONS;
+        };
     }
 
     private static String sanitizeError(String error) {

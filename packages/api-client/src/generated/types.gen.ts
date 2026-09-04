@@ -1288,7 +1288,7 @@ export type AgentControlConflictProblem = ProblemDetails & {
 };
 
 /**
- * M8-3a 冻结：takeover/retry VERSION_CONFLICT 时返回当前失败任务状态快照
+ * M8-3a 冻结：takeover/retry 409 统一返回当前失败任务状态快照（VERSION_CONFLICT / STATE_CONFLICT / IDEMPOTENCY_CONFLICT，current 为必填最新 FailedTaskResponse）
  */
 export type FailedTaskConflictProblem = ProblemDetails & {
     current: FailedTaskResponse;
@@ -1402,18 +1402,47 @@ export type WorkItemPage = PageInfo & {
 };
 
 export type DashboardSummary = {
-    pendingWorkItems: number;
-    overdueWorkOrders?: number;
-    pendingApprovals: number;
-    activeDisputes?: number;
+    /**
+     * 按当前操作者可处理范围；查询失败返回 null
+     */
+    pendingWorkItems: number | null;
+    /**
+     * 按角色可见 WORK_ORDER；查询失败返回 null
+     */
+    overdueWorkOrders?: number | null;
+    /**
+     * 按目标业务域；查询失败返回 null
+     */
+    pendingApprovals: number | null;
+    /**
+     * 按角色可见 COLLECTION；查询失败返回 null
+     */
+    activeDisputes?: number | null;
     pausedAgents?: Array<{
         scopeName?: string;
         reason?: string;
-    }>;
+    }> | null;
     arrearsSummary: {
         count: number;
         amount: Money;
-    };
+    } | null;
+    /**
+     * 查询失败的指标明细；空数组表示全部可用
+     */
+    unavailableMetrics: Array<{
+        /**
+         * 失败指标名
+         */
+        metric: string;
+        /**
+         * 错误码
+         */
+        code: string;
+        /**
+         * 错误信息
+         */
+        message?: string;
+    }>;
 };
 
 /**
@@ -1477,9 +1506,25 @@ export type TaskResponse = {
      */
     type: string;
     status: TaskState;
+    /**
+     * 来源类型
+     */
+    sourceType?: 'IMPORT_BATCH' | 'WORKFLOW_TASK' | 'AGENT_RUN';
+    /**
+     * 来源对象 ID
+     */
+    sourceId?: string;
     attempts?: number;
     lastError?: string;
     resultSummary?: string;
+    /**
+     * 关联 ID
+     */
+    correlationId?: string | null;
+    /**
+     * 来源版本
+     */
+    version?: string | null;
     createdAt: string;
     finishedAt?: string | null;
 };

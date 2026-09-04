@@ -8,12 +8,16 @@ import com.propertyagent.server.operations.api.DashboardMetricContributor;
 import com.propertyagent.server.operations.api.DashboardMetricResult;
 import org.springframework.stereotype.Component;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Dashboard 暂停 Agent 指标贡献者（M8-4d）。
  *
- * <p>查询当前 Tenant 的 PAUSED 控制项列表。</p>
+ * <p>查询当前 Tenant 的 PAUSED 控制项列表，按角色域过滤：
+ * ROLE-001 全域；ROLE-002 可见 AGENT+CONVERSATION；ROLE-003 可见 COLLECTION；
+ * ROLE-004 无 Agent 控制项。</p>
  */
 @Component
 public class PausedAgentsContributor implements DashboardMetricContributor {
@@ -32,10 +36,21 @@ public class PausedAgentsContributor implements DashboardMetricContributor {
     @Override
     public DashboardMetricResult contribute(DashboardContext context) {
         try {
+            Set<String> allowedScopeTypes = resolveAllowedScopeTypes(context.roles());
+
             LambdaQueryWrapper<AgentControl> wrapper = new LambdaQueryWrapper<AgentControl>()
                     .eq(AgentControl::getTenantId, context.tenantId())
                     .eq(AgentControl::getCommunityId, context.communityId())
                     .eq(AgentControl::getState, AgentControl.STATE_PAUSED);
+
+            if (allowedScopeTypes != null) {
+                if (allowedScopeTypes.isEmpty()) {
+                    // 用户没有任何 Agent 控制项可见性
+                    return DashboardMetricResult.success(List.of());
+                }
+                wrapper.in(AgentControl::getScopeType, allowedScopeTypes);
+            }
+
             List<AgentControl> paused = agentControlMapper.selectList(wrapper);
 
             List<PausedAgentItem> items = paused.stream()
@@ -47,6 +62,23 @@ public class PausedAgentsContributor implements DashboardMetricContributor {
         } catch (Exception ex) {
             return DashboardMetricResult.failure("QUERY_ERROR", ex.getMessage());
         }
+    }
+
+    /**
+     * 按角色返回可见的 scopeType 集合。null = 全域（ROLE-001）。
+     */
+    private static Set<String> resolveAllowedScopeTypes(Set<String> roles) {
+        if (roles.contains("ROLE-001")) return null; // 全域
+
+        Set<String> scopes = new HashSet<>();
+        if (roles.contains("ROLE-002")) {
+            scopes.add(AgentControl.SCOPE_CONVERSATION);
+        }
+        if (roles.contains("ROLE-003")) {
+            scopes.add(AgentControl.SCOPE_COLLECTION);
+        }
+        // ROLE-004 无 Agent 控制项
+        return scopes;
     }
 
     public record PausedAgentItem(String scopeName, String reason) {}

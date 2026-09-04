@@ -241,7 +241,7 @@ public class FailedTaskRetryService {
         TaskDetailResponse retryTask = new TaskDetailResponse(
                 submission.newTaskId(),
                 ft.getTaskType(),
-                "QUEUED",
+                "PENDING", // 新创建的重试任务状态为 PENDING（对齐 TaskState 枚举）
                 ft.getSourceType(),
                 ft.getSourceId(),
                 0, null, null,

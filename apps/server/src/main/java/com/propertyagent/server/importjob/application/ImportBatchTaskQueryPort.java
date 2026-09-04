@@ -2,6 +2,7 @@ package com.propertyagent.server.importjob.application;
 
 import com.propertyagent.server.importjob.domain.ImportBatch;
 import com.propertyagent.server.importjob.repository.ImportJobRepository;
+import com.propertyagent.server.operations.api.AuditEventService;
 import com.propertyagent.server.operations.api.TaskQueryPort;
 import com.propertyagent.server.operations.api.TaskSnapshot;
 import org.springframework.stereotype.Component;
@@ -32,16 +33,19 @@ public class ImportBatchTaskQueryPort implements TaskQueryPort {
     @Override
     public Optional<TaskSnapshot> findById(UUID tenantId, UUID communityId, UUID taskId) {
         return importJobRepository.findBatchById(tenantId, taskId)
+                .filter(batch -> communityId.equals(batch.getCommunityId()))
                 .map(batch -> new TaskSnapshot(
                         batch.getId(),
                         "IMPORT_BATCH",
                         "import_validate",
                         batch.getStatus(),
-                        0, // ImportBatch 无 attempts
-                        null, // lastError 由 ImportError 表提供
+                        AuditEventService.DOMAIN_PROPERTY,
+                        null, java.util.Set.of(), // assignedRepairerId, ownerAccountIds
+                        0,
+                        null,
                         buildResultSummary(batch),
-                        null, // correlationId
-                        batch.getVersion() != null ? batch.getVersion() : 0L,
+                        null,
+                        batch.getVersion() != null ? batch.getVersion() : null,
                         batch.getCreatedAt(),
                         isTerminal(batch.getStatus()) ? batch.getConfirmedAt() : null
                 ));

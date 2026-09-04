@@ -195,6 +195,33 @@ class WorkItemControllerIntegrationTest {
                 .andExpect(status().isOk()); // ROLE-004 allowed
     }
 
+    @Test
+    void list_role002and004_csAndAssignedWorkOrders() throws Exception {
+        insertWorkItem("CUSTOMER_SERVICE", "PENDING", OPERATOR_ID);
+        insertWorkItem("WORK_ORDER", "PENDING", OPERATOR_ID); // 分配给本人
+        insertWorkItem("WORK_ORDER", "PENDING", UUID.randomUUID()); // 分配给他人
+        insertWorkItem("BILLING", "PENDING", OPERATOR_ID); // ROLE-002 不可见
+
+        // ROLE-002 看 CS 域全部 + ROLE-004 看 WORK_ORDER 仅本人
+        mockMvc.perform(get("/api/v1/my-work-items").with(authenticatedUser("ROLE-002", "ROLE-004")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(2)); // CS(1) + WORK_ORDER assigned to me(1)
+    }
+
+    @Test
+    void list_role003and004_billingCollectionAndAssignedWorkOrders() throws Exception {
+        insertWorkItem("BILLING", "PENDING", OPERATOR_ID);
+        insertWorkItem("COLLECTION", "PENDING", OPERATOR_ID);
+        insertWorkItem("WORK_ORDER", "PENDING", OPERATOR_ID); // 分配给本人
+        insertWorkItem("WORK_ORDER", "PENDING", UUID.randomUUID()); // 分配给他人
+        insertWorkItem("CUSTOMER_SERVICE", "PENDING", OPERATOR_ID); // ROLE-003 不可见
+
+        // ROLE-003 看 BILLING+COLLECTION + ROLE-004 看 WORK_ORDER 仅本人
+        mockMvc.perform(get("/api/v1/my-work-items").with(authenticatedUser("ROLE-003", "ROLE-004")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(3)); // BILLING(1) + COLLECTION(1) + WORK_ORDER assigned to me(1)
+    }
+
     // ==================== Tenant 隔离 ====================
 
     @Test
