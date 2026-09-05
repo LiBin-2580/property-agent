@@ -16,51 +16,85 @@ import java.util.UUID;
  */
 public interface AuditEventRepository {
 
-    /**
-     * 追加审计事件。
-     *
-     * <p>Returns the inserted event, or empty if an event with the same id AND
-     * event_hash already exists (exact idempotent replay). Throws if same id
-     * but different event_hash (conflict).</p>
-     */
     Optional<AuditEvent> append(AuditEvent event, UUID communityId);
 
-    /** 按 ID 查询。 */
     Optional<AuditEvent> findById(UUID tenantId, UUID id);
 
-    /** 按条件分页查询。稳定排序：occurred_at DESC, id DESC。 */
     List<AuditEvent> list(UUID tenantId, String businessDomain, String actorType,
                           String actorId, String action, String objectType, UUID objectId,
                           String result, String riskLevel, String correlationId,
                           long offset, int limit);
 
-    /** 按条件计数（与 list 共用同一条件构造器）。 */
     long count(UUID tenantId, String businessDomain, String actorType,
                String actorId, String action, String objectType, UUID objectId,
                String result, String riskLevel, String correlationId);
 
-    /** 按条件分页查询（含时间范围）。稳定排序：occurred_at DESC, id DESC。 */
     List<AuditEvent> list(UUID tenantId, String businessDomain, String actorType,
                           String actorId, String action, String objectType, UUID objectId,
                           String result, String riskLevel, String correlationId,
                           Instant from, Instant to,
                           long offset, int limit);
 
-    /** 按条件计数（含时间范围，与 list 共用同一条件构造器）。 */
     long count(UUID tenantId, String businessDomain, String actorType,
                String actorId, String action, String objectType, UUID objectId,
                String result, String riskLevel, String correlationId,
                Instant from, Instant to);
-    /** 按条件分页查询（含时间范围 + 业务域集合过滤）。稳定排序：occurred_at DESC, id DESC。 */
+
     List<AuditEvent> list(UUID tenantId, String businessDomain, Set<String> allowedDomains,
                           String actorType, String actorId, String action, String objectType, UUID objectId,
                           String result, String riskLevel, String correlationId,
                           Instant from, Instant to,
                           long offset, int limit);
 
-    /** 按条件计数（含时间范围 + 业务域集合过滤，与 list 共用同一条件构造器）。 */
     long count(UUID tenantId, String businessDomain, Set<String> allowedDomains,
                String actorType, String actorId, String action, String objectType, UUID objectId,
                String result, String riskLevel, String correlationId,
                Instant from, Instant to);
+
+    /**
+     * 按域谓词列表分页查询（SQL-level OR，支持 ROLE-004 归属过滤 + SECURITY 并集）。
+     *
+     * <p>每个 {@link DomainPredicate} 代表一组 AND 条件，多个谓词之间 OR。
+     * list 和 count 使用完全相同的谓词，保证 total 与分页一致。</p>
+     *
+     * @param globalActorId 用户请求的全局 actorId 过滤（独立于权限谓词中的操作人 UUID）
+     */
+    List<AuditEvent> listByDomainPredicates(UUID tenantId, List<DomainPredicate> domainPredicates,
+                                            String actorType, UUID globalActorId,
+                                            String action, String objectType,
+                                            UUID objectId, String result, String riskLevel,
+                                            String correlationId, Instant from, Instant to,
+                                            long offset, int limit);
+
+    long countByDomainPredicates(UUID tenantId, List<DomainPredicate> domainPredicates,
+                                 String actorType, UUID globalActorId,
+                                 String action, String objectType,
+                                 UUID objectId, String result, String riskLevel,
+                                 String correlationId, Instant from, Instant to);
+
+    /**
+     * 域谓词：businessDomain + 可选 actorId / subjectActorId / actorIdOrSubjectActorId 约束。
+     * actorId 和 subjectActorId 使用 UUID 类型以匹配 PostgreSQL uuid 列。
+     */
+    record DomainPredicate(
+            String businessDomain,
+            UUID actorId,
+            UUID subjectActorId,
+            boolean actorIdOrSubjectActorId
+    ) {
+        /** 无额外约束的域（如 CUSTOMER_SERVICE、BILLING）。 */
+        public static DomainPredicate of(String businessDomain) {
+            return new DomainPredicate(businessDomain, null, null, false);
+        }
+
+        /** actorId=me 约束的域（如 SECURITY）。 */
+        public static DomainPredicate withActor(String businessDomain, UUID actorId) {
+            return new DomainPredicate(businessDomain, actorId, null, false);
+        }
+
+        /** (actorId=me OR subjectActorId=me) 约束的域（如 WORK_ORDER）。 */
+        public static DomainPredicate withActorOrSubject(String businessDomain, UUID actorId) {
+            return new DomainPredicate(businessDomain, null, actorId, true);
+        }
+    }
 }

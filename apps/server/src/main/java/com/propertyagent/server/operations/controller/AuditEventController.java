@@ -37,7 +37,7 @@ public class AuditEventController {
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int limit,
             @RequestParam(required = false) String businessDomain,
             @RequestParam(required = false) String actorType,
-            @RequestParam(required = false) String actorId,
+            @RequestParam(required = false) UUID actorId,
             @RequestParam(required = false) String action,
             @RequestParam(required = false) String objectType,
             @RequestParam(required = false) UUID objectId,
@@ -46,7 +46,8 @@ public class AuditEventController {
             @RequestParam(required = false) String correlationId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to) {
-        return queryService.list(businessDomain, actorType, actorId, action,
+        return queryService.list(businessDomain, actorType,
+                actorId != null ? actorId.toString() : null, action,
                 objectType, objectId, result, riskLevel, correlationId,
                 from, to, offset, limit);
     }

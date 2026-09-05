@@ -119,6 +119,29 @@ public class AuditEventRepositoryImpl implements AuditEventRepository {
         return mapper.selectCount(w);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<AuditEvent> listByDomainPredicates(UUID tenantId, List<AuditEventRepository.DomainPredicate> domainPredicates,
+                                                    String actorType, UUID globalActorId,
+                                                    String action, String objectType,
+                                                    UUID objectId, String result, String riskLevel,
+                                                    String correlationId, Instant from, Instant to,
+                                                    long offset, int limit) {
+        return mapper.selectByDomainPredicates(tenantId, domainPredicates, actorType, globalActorId,
+                action, objectType, objectId, result, riskLevel, correlationId, from, to, offset, limit);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public long countByDomainPredicates(UUID tenantId, List<AuditEventRepository.DomainPredicate> domainPredicates,
+                                         String actorType, UUID globalActorId,
+                                         String action, String objectType,
+                                         UUID objectId, String result, String riskLevel,
+                                         String correlationId, Instant from, Instant to) {
+        return mapper.countByDomainPredicates(tenantId, domainPredicates, actorType, globalActorId,
+                action, objectType, objectId, result, riskLevel, correlationId, from, to);
+    }
+
     private LambdaQueryWrapper<AuditEvent> buildFilter(
             UUID tenantId, String businessDomain, String actorType,
             String actorId, String action, String objectType, UUID objectId,
