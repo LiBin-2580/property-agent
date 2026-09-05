@@ -1757,7 +1757,7 @@ export type AgentRecordPromiseRequest = {
 
 export type AgentSuggestRecoveryRequest = {
     disputeId: string;
-    message: string;
+    comment: string;
 };
 
 export type AgentRequestApprovalRequest = {

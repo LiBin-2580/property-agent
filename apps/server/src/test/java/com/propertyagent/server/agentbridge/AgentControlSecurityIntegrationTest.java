@@ -2,6 +2,8 @@ package com.propertyagent.server.agentbridge;
 
 import com.propertyagent.server.agentbridge.api.ScopeType;
 import com.propertyagent.server.shared.TenantContext;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.minio.MinioClient;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -507,6 +509,154 @@ class AgentControlSecurityIntegrationTest {
         assertNull(TenantContext.current(), "清理后 TenantContext 不得残留");
     }
 
+    // ==================== 10. 403 路径无副作用详细断言 ====================
+
+    @Test
+    void role003_pauseAgent_forbidden_noSideEffects() throws Exception {
+        Long controlBefore = countAgentControl();
+        Long auditBefore = countAudit();
+        Long idemBefore = countIdempotency();
+
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-003")).with(csrf())
+                        .header("Idempotency-Key", "r003-agent-noeffect-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"无权\"}"))
+                .andExpect(status().isForbidden());
+
+        assertEquals(controlBefore, countAgentControl(), "403 不得修改 agent_control 数量");
+        assertEquals(auditBefore, countAudit(), "403 不得产生越权成功审计");
+        assertEquals(idemBefore, countIdempotency(), "403 不得产生幂等记录");
+    }
+
+    @Test
+    void role004_pause_forbidden_noSideEffects() throws Exception {
+        Long controlBefore = countAgentControl();
+        Long auditBefore = countAudit();
+        Long idemBefore = countIdempotency();
+
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-004")).with(csrf())
+                        .header("Idempotency-Key", "r004-noeffect-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"无权\"}"))
+                .andExpect(status().isForbidden());
+
+        assertEquals(controlBefore, countAgentControl(), "ROLE-004 403 不得修改 agent_control");
+        assertEquals(auditBefore, countAudit(), "ROLE-004 403 不得产生审计");
+        assertEquals(idemBefore, countIdempotency(), "ROLE-004 403 不得产生幂等记录");
+    }
+
+    // ==================== 11. 拒绝路径重试仍为稳定 403 ====================
+
+    @Test
+    void role004_pause_retrySameKey_stable403() throws Exception {
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-004")).with(csrf())
+                        .header("Idempotency-Key", "stable-r004-key")
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"无权\"}"))
+                .andExpect(status().isForbidden());
+
+        // 同 Key 重试仍为 403，不得变成 TASK_IN_PROGRESS
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-004")).with(csrf())
+                        .header("Idempotency-Key", "stable-r004-key")
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"无权\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    // ==================== 12. 跨 Tenant ProblemDetails 全字段比较 ====================
+
+    @Test
+    void crossTenant_pauseProblemDetails_matchesRandomUuid() throws Exception {
+        setTenantA("ROLE-001");
+        ObjectMapper mapper = new ObjectMapper();
+
+        String crossTenantBody = mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-001")).with(csrf())
+                        .header("Idempotency-Key", "xt-pd1-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"OWNER\",\"scopeId\":\""
+                                + bOwnerId + "\",\"reason\":\"跨Tenant\"}"))
+                .andExpect(status().isNotFound())
+                .andReturn().getResponse().getContentAsString();
+
+        String randomBody = mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-001")).with(csrf())
+                        .header("Idempotency-Key", "xt-pd2-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"OWNER\",\"scopeId\":\""
+                                + UUID.randomUUID() + "\",\"reason\":\"随机UUID\"}"))
+                .andExpect(status().isNotFound())
+                .andReturn().getResponse().getContentAsString();
+
+        JsonNode crossJson = mapper.readTree(crossTenantBody);
+        JsonNode randomJson = mapper.readTree(randomBody);
+
+        assertEquals(crossJson.get("type").asText(), randomJson.get("type").asText(), "type 必须一致");
+        assertEquals(crossJson.get("title").asText(), randomJson.get("title").asText(), "title 必须一致");
+        assertEquals(crossJson.get("status").asInt(), randomJson.get("status").asInt(), "status 必须一致");
+        assertEquals(crossJson.get("code").asText(), randomJson.get("code").asText(), "code 必须一致");
+        assertEquals(crossJson.get("detail").asText(), randomJson.get("detail").asText(), "detail 必须一致");
+    }
+
+    @Test
+    void crossTenant_resumeProblemDetails_matchesRandomUuid() throws Exception {
+        setTenantA("ROLE-001");
+        ObjectMapper mapper = new ObjectMapper();
+
+        // Seed Tenant B's PAUSED control directly (superuser SQL bypasses RLS)
+        UUID bControlId = UUID.randomUUID();
+        seed.execute("SELECT set_config('app.tenant_id', '" + TENANT_B + "', true)");
+        seed.execute("SELECT set_config('app.community_id', '" + COMMUNITY_B + "', true)");
+        seed.update("INSERT INTO agent_control(id,tenant_id,community_id,scope_type,scope_id,state,reason,operated_by,operated_at,version,created_at,updated_at)"
+                + " VALUES(?,?,?,?,?,'PAUSED','测试暂停',?,NOW(),0,NOW(),NOW())"
+                + " ON CONFLICT (tenant_id,community_id,scope_type,scope_id) DO UPDATE SET state='PAUSED',version=0",
+                bControlId, TENANT_B, COMMUNITY_B, "OWNER", bOwnerId, UUID.randomUUID());
+        seed.execute("SELECT set_config('app.tenant_id', '" + TENANT_A + "', true)");
+        seed.execute("SELECT set_config('app.community_id', '" + COMMUNITY_A + "', true)");
+
+        // Tenant A tries to resume Tenant B's OWNER → 404
+        String crossTenantBody = mockMvc.perform(post("/api/v1/agent-controls/resume")
+                        .with(authenticatedUser("ROLE-001")).with(csrf())
+                        .header("If-Match", "0")
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"OWNER\",\"scopeId\":\""
+                                + bOwnerId + "\",\"reason\":\"跨Tenant resume\"}"))
+                .andExpect(status().isNotFound())
+                .andReturn().getResponse().getContentAsString();
+
+        // Tenant A tries to resume a random UUID → 404
+        String randomBody = mockMvc.perform(post("/api/v1/agent-controls/resume")
+                        .with(authenticatedUser("ROLE-001")).with(csrf())
+                        .header("If-Match", "0")
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"OWNER\",\"scopeId\":\""
+                                + UUID.randomUUID() + "\",\"reason\":\"随机UUID resume\"}"))
+                .andExpect(status().isNotFound())
+                .andReturn().getResponse().getContentAsString();
+
+        JsonNode crossJson = mapper.readTree(crossTenantBody);
+        JsonNode randomJson = mapper.readTree(randomBody);
+
+        assertEquals(crossJson.get("type").asText(), randomJson.get("type").asText(), "type 必须一致");
+        assertEquals(crossJson.get("title").asText(), randomJson.get("title").asText(), "title 必须一致");
+        assertEquals(crossJson.get("status").asInt(), randomJson.get("status").asInt(), "status 必须一致");
+        assertEquals(crossJson.get("code").asText(), randomJson.get("code").asText(), "code 必须一致");
+        assertEquals(crossJson.get("detail").asText(), randomJson.get("detail").asText(), "detail 必须一致");
+
+        // Verify Tenant B control unchanged
+        Long bVersion = seed.queryForObject(
+                "SELECT version FROM agent_control WHERE id=?", Long.class, bControlId);
+        assertEquals(0L, bVersion, "跨 Tenant resume 不得改变 Tenant B 的 control");
+    }
+
     // ==================== Helpers ====================
 
     private void pauseAndResume(String scopeType, UUID scopeId, String pauseReason, String resumeReason)
@@ -592,9 +742,39 @@ class AgentControlSecurityIntegrationTest {
         return auth;
     }
 
-    private org.springframework.test.web.servlet.request.RequestPostProcessor authenticatedUser(String... ignored) {
+    private org.springframework.test.web.servlet.request.RequestPostProcessor authenticatedUser(String... roles) {
+        // Build a fresh SecurityContext per request to avoid stale shared state
+        UUID tid, cid, operatorId;
+        if (currentAuth != null && currentAuth.getDetails() instanceof TenantContext tc) {
+            tid = tc.tenantId();
+            cid = tc.communityId();
+            operatorId = tc.operatorId();
+        } else {
+            tid = TENANT_A;
+            cid = COMMUNITY_A;
+            operatorId = UUID.randomUUID();
+        }
+        // When roles are explicitly passed, use them; otherwise inherit from currentAuth
+        String[] effectiveRoles;
+        if (roles != null && roles.length > 0) {
+            effectiveRoles = roles;
+        } else if (currentAuth != null) {
+            effectiveRoles = currentAuth.getAuthorities().stream()
+                    .map(org.springframework.security.core.GrantedAuthority::getAuthority)
+                    .toArray(String[]::new);
+        } else {
+            effectiveRoles = new String[]{"ROLE-001"};
+        }
+        var principal = new com.propertyagent.server.identity.application.InternalAccountPrincipal(
+                operatorId, "request-user", "request-user-显示名",
+                tid, cid, "小区-request-user", List.of(effectiveRoles));
+        var auth = new UsernamePasswordAuthenticationToken(principal, null,
+                java.util.Arrays.stream(effectiveRoles)
+                        .map(r -> (org.springframework.security.core.GrantedAuthority) () -> r)
+                        .toList());
+        auth.setDetails(new TenantContext(tid, cid, operatorId));
         var sc = org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();
-        sc.setAuthentication(currentAuth);
+        sc.setAuthentication(auth);
         return org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
                 .securityContext(sc);
     }
@@ -657,5 +837,15 @@ class AgentControlSecurityIntegrationTest {
 
     private Long getVersionForCollection(UUID colId) {
         return getVersionForScope("COLLECTION", colId);
+    }
+
+    private void pauseForResume(String scopeType, UUID scopeId) throws Exception {
+        mockMvc.perform(post("/api/v1/agent-controls/pause")
+                        .with(authenticatedUser("ROLE-001")).with(csrf())
+                        .header("Idempotency-Key", "pause-for-resume-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{\"scopeType\":\"" + scopeType + "\",\"scopeId\":\""
+                                + scopeId + "\",\"reason\":\"测试暂停\"}"))
+                .andExpect(status().isOk());
     }
 }
