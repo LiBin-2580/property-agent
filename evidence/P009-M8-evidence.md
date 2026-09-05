@@ -2,7 +2,7 @@
 
 **Date:** 2026-09-05
 **Branch:** feat/m8-agent-governance-operations
-**HEAD:** 7042db3 (M8-5 independent Review approved)
+**HEAD:** 41d2996 (M8-6 independent Review approved)
 
 ## Java Backend
 
@@ -48,10 +48,11 @@
 | **Subtotal** | **76** | **76** | **0** | **0** |
 
 ### Verified Totals
-- M8 scope classes listed in this evidence: **178/178 PASS**.
-- `mvnw.cmd clean verify`: **621/621 PASS**, 0 failures, 0 errors, 0 skipped, BUILD SUCCESS.
+- M8 scope classes listed in this evidence: **188/188 PASS**.
+- `mvnw.cmd clean verify`: **631/631 PASS**, 0 failures, 0 errors, 0 skipped, BUILD SUCCESS.
 - M8-4 final Review subset: **77/77 PASS**.
 - M8-5 final Review subset: **75/75 PASS**.
+- M8-6 final Review subset: **38/38 PASS**.
 
 ## Frontend
 
@@ -94,15 +95,17 @@
 - AuditEventQueryIntegrationTest: 26 tests
 - Independent Review: **Approved** (2026-09-05); see `evidence/P009-M8-5-evidence.md`
 
-### M8-6: Frontend Pages (commits 4003a39 ~ 0498b43)
+### M8-6: Frontend Pages (commits 4003a39 ~ 41d2996)
 - PAGE-AGT-002: AgentControlPage.vue (Controls + Failed Tasks tabs)
 - PAGE-AUDIT-001: AuditEventPage.vue (filters, detail drawer, navigation)
 - PAGE-HOME-001: AdminHome.vue (dashboard metrics, navigation)
-- PAGE-OWN-001: OwnerHome.vue (status cards)
+- PAGE-OWN-001: OwnerHome.vue (overdue bills, active work orders, unread messages)
+- Owner dashboard summary API, V24.4 unread marker and concurrency-safe read clearing
+- Independent Review: **Approved** (2026-09-05); see `evidence/P009-M8-6-evidence.md`
 
 ### M8-7: Security Matrix (commit dafb3d8)
 - FailedTaskSecurityIntegrationTest: 11 tests covering cross-tenant, role-domain, state machine, no side effects
 
 ## Known Issues
-1. Java 测试 JVM 关闭 Testcontainers 后，Spring Session 清理线程偶发输出已关闭连接日志；不计为测试失败，最终 Maven 汇总为 621/621、BUILD SUCCESS。
+1. Java 测试 JVM 关闭 Testcontainers 后，Spring Session 清理线程偶发输出已关闭连接日志；不计为测试失败，最终 Maven 汇总为 631/631、BUILD SUCCESS。
 2. M8 人工 UAT 尚未执行；P009 在 UAT 完成前保持 Active，不归档。
