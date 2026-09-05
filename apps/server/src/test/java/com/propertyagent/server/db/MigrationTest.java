@@ -85,7 +85,7 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(27, result.migrationsExecuted, "V1~V24_3 全部执行（含 V12_1、V13、V13_1、V16~V24_2、V24_3）");
+        assertEquals(28, result.migrationsExecuted, "V1~V24_4 全部执行（含 V12_1、V13、V13_1、V16~V24_4）");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()
@@ -316,6 +316,10 @@ class MigrationTest {
             assertColumnExists(st, "work_item", "business_domain");
             assertConstraintExists(st, "chk_work_item_business_domain");
             assertIndexExists(st, "idx_work_item_domain_status");
+
+            // V24_4：conversation 未读标记
+            assertColumnExists(st, "conversation", "has_unread_for_owner");
+            assertIndexExists(st, "idx_conversation_owner_unread");
 
             // V10：消息不可变触发器（FR-CS-009，System Design §8.3）
             try (ResultSet rs = st.executeQuery(

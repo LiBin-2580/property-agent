@@ -42,6 +42,12 @@ public interface ConversationRepository {
 
     long countByOwner(UUID tenantId, UUID ownerAccountId);
 
+    /** 业主未读对话计数（has_unread_for_owner = true）。 */
+    long countUnreadByOwner(UUID tenantId, UUID ownerAccountId);
+
+    /** 标记对话为已读（has_unread_for_owner = false，乐观锁：version 不匹配则跳过）。 */
+    void markAsRead(UUID tenantId, UUID conversationId, Long expectedVersion);
+
     /** 业主视角对话分页（最近消息时间倒序 = updated_at 倒序，假设 5）。 */
     List<Conversation> pageByOwner(UUID tenantId, UUID ownerAccountId, long offset, int limit);
 

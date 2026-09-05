@@ -509,6 +509,23 @@ public class BillingRepository {
         return value == null ? 0 : value;
     }
 
+    /**
+     * 已到期的指定状态账单计数（业主首页摘要专用，due_date < CURRENT_DATE）。
+     */
+    public long countOverdueByStatus(UUID tenantId, Collection<UUID> unitIds, String status) {
+        if (unitIds.isEmpty()) return 0;
+        Long value = namedJdbc.queryForObject("""
+                SELECT count(*) FROM bill
+                WHERE tenant_id=:tenantId AND unit_id IN (:unitIds)
+                  AND status=:status AND due_date < CURRENT_DATE
+                """,
+                new MapSqlParameterSource("tenantId", tenantId)
+                        .addValue("unitIds", unitIds)
+                        .addValue("status", status),
+                Long.class);
+        return value == null ? 0 : value;
+    }
+
     public StatsRow stats(UUID tenantId, LocalDate start, LocalDate end, LocalDate today) {
         return jdbc.queryForObject("""
                 SELECT

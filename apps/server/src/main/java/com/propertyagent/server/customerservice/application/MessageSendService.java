@@ -113,6 +113,9 @@ public class MessageSendService implements AgentMessageService {
 
         conversation.setStatus(targetStatus);
         conversation.setUpdatedAt(now);
+        if (!"OWNER".equals(senderType)) {
+            conversation.setHasUnreadForOwner(true);
+        }
         int rows = conversationRepository.update(conversation);
         if (rows == 0) {
             throw new BusinessException("VERSION_CONFLICT", HttpStatus.CONFLICT,
@@ -229,6 +232,7 @@ public class MessageSendService implements AgentMessageService {
 
         conversation.setStatus(targetStatus);
         conversation.setUpdatedAt(now);
+        conversation.setHasUnreadForOwner(true);
         int rows = conversationRepository.update(conversation);
         if (rows == 0) {
             throw new BusinessException("VERSION_CONFLICT", HttpStatus.CONFLICT,

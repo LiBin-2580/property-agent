@@ -4,12 +4,14 @@
  *
  * M8-6c 实现：
  * - 房屋摘要
+ * - 业务状态摘要（欠费、进行中报修、未读消息）
  * - 账单、报修、消息快捷入口
  * - 不暴露内部失败任务、审计、模型错误或 Prompt
  */
-import { computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useOwnerAuthStore } from '@/stores/ownerAuth'
+import { getOwnerDashboardSummary } from '@property-agent/api-client'
 
 const ownerAuth = useOwnerAuthStore()
 const router = useRouter()
@@ -17,10 +19,35 @@ const router = useRouter()
 const user = computed(() => ownerAuth.user)
 const units = computed(() => user.value?.units ?? [])
 
+const summaryLoading = ref(false)
+const summaryError = ref(false)
+const outstandingBillCount = ref<number>(0)
+const activeWorkOrderCount = ref<number>(0)
+const unreadMessageCount = ref<number>(0)
+
+async function loadSummary() {
+  summaryLoading.value = true
+  summaryError.value = false
+  try {
+    const { data } = await getOwnerDashboardSummary()
+    if (data) {
+      outstandingBillCount.value = data.outstandingBillCount
+      activeWorkOrderCount.value = data.activeWorkOrderCount
+      unreadMessageCount.value = data.unreadMessageCount
+    }
+  } catch {
+    summaryError.value = true
+  } finally {
+    summaryLoading.value = false
+  }
+}
+
 async function logout() {
   await ownerAuth.logout()
   router.replace({ name: 'owner-login' })
 }
+
+onMounted(loadSummary)
 </script>
 
 <template>
@@ -48,6 +75,33 @@ async function logout() {
       </el-card>
     </div>
 
+    <!-- 业务状态摘要 -->
+    <el-alert v-if="summaryError" title="部分数据暂不可用" type="warning" show-icon :closable="false" style="margin-bottom: 12px;" />
+    <div v-loading="summaryLoading" class="summary-grid">
+      <el-card class="summary-card" shadow="hover" @click="router.push('/owner/bills')">
+        <el-badge :value="outstandingBillCount" :hidden="outstandingBillCount === 0" :max="99">
+          <div class="summary-icon">💰</div>
+        </el-badge>
+        <div class="summary-title">欠费</div>
+        <div class="summary-count">{{ outstandingBillCount }}</div>
+      </el-card>
+      <el-card class="summary-card" shadow="hover" @click="router.push('/owner/work-orders')">
+        <el-badge :value="activeWorkOrderCount" :hidden="activeWorkOrderCount === 0" :max="99">
+          <div class="summary-icon">🔧</div>
+        </el-badge>
+        <div class="summary-title">进行中报修</div>
+        <div class="summary-count">{{ activeWorkOrderCount }}</div>
+      </el-card>
+      <el-card class="summary-card" shadow="hover" @click="router.push('/owner/conversations')">
+        <el-badge :value="unreadMessageCount" :hidden="unreadMessageCount === 0" :max="99">
+          <div class="summary-icon">💬</div>
+        </el-badge>
+        <div class="summary-title">新消息</div>
+        <div class="summary-count">{{ unreadMessageCount }}</div>
+      </el-card>
+    </div>
+
+    <!-- 快捷入口 -->
     <div class="status-grid">
       <el-card class="status-card" shadow="hover" @click="router.push('/owner/bills')">
         <div class="status-icon">💰</div>
@@ -104,6 +158,35 @@ async function logout() {
   display: flex;
   align-items: center;
   gap: var(--spacing-sm);
+}
+
+.summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--spacing-md);
+  margin-bottom: var(--spacing-lg);
+}
+
+.summary-card {
+  cursor: pointer;
+  text-align: center;
+  padding: var(--spacing-md);
+}
+
+.summary-icon {
+  font-size: 28px;
+  margin-bottom: var(--spacing-xs);
+}
+
+.summary-title {
+  font-weight: 600;
+  margin-bottom: var(--spacing-xs);
+}
+
+.summary-count {
+  font-size: var(--font-size-lg);
+  color: var(--color-primary);
+  font-weight: 700;
 }
 
 .status-grid {

@@ -73,6 +73,24 @@ public class ConversationRepositoryImpl implements ConversationRepository {
     }
 
     @Override
+    public long countUnreadByOwner(UUID tenantId, UUID ownerAccountId) {
+        return conversationMapper.selectCount(new LambdaQueryWrapper<Conversation>()
+                .eq(Conversation::getTenantId, tenantId)
+                .eq(Conversation::getOwnerAccountId, ownerAccountId)
+                .eq(Conversation::isHasUnreadForOwner, true));
+    }
+
+    @Override
+    public void markAsRead(UUID tenantId, UUID conversationId, Long expectedVersion) {
+        if (expectedVersion == null) return;
+        conversationMapper.update(null, new LambdaUpdateWrapper<Conversation>()
+                .eq(Conversation::getTenantId, tenantId)
+                .eq(Conversation::getId, conversationId)
+                .eq(Conversation::getVersion, expectedVersion)
+                .set(Conversation::isHasUnreadForOwner, false));
+    }
+
+    @Override
     public List<Conversation> pageByOwner(UUID tenantId, UUID ownerAccountId, long offset, int limit) {
         return conversationMapper.selectList(new LambdaQueryWrapper<Conversation>()
                 .eq(Conversation::getTenantId, tenantId)

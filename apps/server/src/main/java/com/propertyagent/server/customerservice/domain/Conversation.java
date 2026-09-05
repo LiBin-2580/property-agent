@@ -56,6 +56,9 @@ public class Conversation {
     /** Agent 处理状态：PROCESSING/RESULT/WAITING_HUMAN/DEGRADED/FAILED（M4 起由 agentbridge 更新）。 */
     private String processingState;
 
+    /** 客服/Agent 消息到达时置 true，业主查看时置 false（V25）。 */
+    private boolean hasUnreadForOwner;
+
     @Version
     private Long version;
 
@@ -125,6 +128,14 @@ public class Conversation {
 
     public void setProcessingState(String processingState) {
         this.processingState = processingState;
+    }
+
+    public boolean isHasUnreadForOwner() {
+        return hasUnreadForOwner;
+    }
+
+    public void setHasUnreadForOwner(boolean hasUnreadForOwner) {
+        this.hasUnreadForOwner = hasUnreadForOwner;
     }
 
     public Long getVersion() {
