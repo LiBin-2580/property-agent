@@ -70,6 +70,13 @@ class MigrationTest {
             .withUsername("postgres")
             .withPassword("test");
 
+    /** V24_2 增量升级独立容器：V24_1 基线 → V24_2，验证数据回填与约束。 */
+    @Container
+    static final PostgreSQLContainer POSTGRES_V24_2_INCREMENTAL = new PostgreSQLContainer("postgres:18.4")
+            .withDatabaseName("property_app")
+            .withUsername("postgres")
+            .withPassword("test");
+
     @Test
     void emptyDatabaseMigratesSuccessfully() {
         MigrateResult result = Flyway.configure()
@@ -78,7 +85,7 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(25, result.migrationsExecuted, "V1~V24_1 全部执行（含 V12_1、V13、V13_1、V16、V17、V18、V19、V20、V21、V22、V23、V24、V24_1）");
+        assertEquals(27, result.migrationsExecuted, "V1~V24_3 全部执行（含 V12_1、V13、V13_1、V16~V24_2、V24_3）");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()
@@ -233,8 +240,8 @@ class MigrationTest {
             assertRlsForced(st, "work_order_attachment");
             assertRlsForced(st, "work_order_timeout_settings");
 
-            // V13：failed_task 唯一约束 uq_failed_task_task（tenant_id, task_id）
-            assertUniqueIndex(st, "uq_failed_task_task");
+            // V24_2：failed_task 来源唯一约束（替换 V13 uq_failed_task_task）
+            assertUniqueConstraint(st, "uq_failed_task_source");
 
             // V18：workorder 五表
             assertTableExists(st, "work_order");
@@ -273,6 +280,42 @@ class MigrationTest {
 
             // V24：agent_control 全量唯一约束 uq_agent_control_scope（替换 V13 部分唯一索引）
             assertUniqueConstraint(st, "uq_agent_control_scope");
+
+            // V24_2：failed_task 生命周期扩展
+            assertColumnExists(st, "failed_task", "source_id");
+            assertColumnExists(st, "failed_task", "source_type");
+            assertColumnExists(st, "failed_task", "business_domain");
+            assertColumnExists(st, "failed_task", "takeover_by");
+            assertColumnExists(st, "failed_task", "takeover_at");
+            assertColumnExists(st, "failed_task", "takeover_work_item_id");
+            assertColumnExists(st, "failed_task", "retry_task_id");
+            assertColumnExists(st, "failed_task", "version");
+            // V24_2：旧列 task_id 已重命名为 source_id
+            assertColumnNotExists(st, "failed_task", "task_id");
+            // V24_2：CHECK 约束
+            assertConstraintExists(st, "chk_failed_task_source_type");
+            assertConstraintExists(st, "chk_failed_task_status");
+            assertConstraintExists(st, "chk_failed_task_business_domain");
+            assertConstraintExists(st, "chk_failed_task_attempts_non_negative");
+            assertConstraintExists(st, "chk_failed_task_max_attempts_positive");
+            assertConstraintExists(st, "chk_failed_task_attempts_within_max");
+            assertConstraintExists(st, "chk_failed_task_version_non_negative");
+            assertConstraintExists(st, "chk_failed_task_status_consistency");
+            // V24_2：takeover_work_item_id 非空时唯一
+            assertPartialUniqueIndex(st, "uq_failed_task_takeover_work_item");
+            // V24_2：不可删除 trigger
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT count(*) FROM information_schema.triggers "
+                            + "WHERE event_object_table = 'failed_task' "
+                            + "AND trigger_name = 'trg_failed_task_no_delete'")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.getInt(1), "failed_task 必须有不可删除 trigger");
+            }
+
+            // V24_3：work_item business_domain 字段
+            assertColumnExists(st, "work_item", "business_domain");
+            assertConstraintExists(st, "chk_work_item_business_domain");
+            assertIndexExists(st, "idx_work_item_domain_status");
 
             // V10：消息不可变触发器（FR-CS-009，System Design §8.3）
             try (ResultSet rs = st.executeQuery(
@@ -866,7 +909,9 @@ class MigrationTest {
             // V13：索引存在
             assertIndexExists(st, "idx_agent_control_list");
             assertIndexExists(st, "idx_work_item_tenant_status");
-            assertIndexExists(st, "idx_failed_task_tenant_status");
+            // V24_2：替换 idx_failed_task_tenant_status 为两个新索引
+            assertIndexExists(st, "idx_failed_task_status_list");
+            assertIndexExists(st, "idx_failed_task_retryable_list");
 
             // V11 时代数据保留
             try (ResultSet rs = st.executeQuery(
@@ -882,6 +927,297 @@ class MigrationTest {
 
             // V3 种子保留
             assertSeedPresent(st);
+        }
+    }
+
+    // ---------- V24_2：FailedTask 生命周期增量升级 ----------
+
+    @Test
+    void v242FailedTaskLifecycleIncrementalUpgrade() throws SQLException {
+        // 从 V24_1（M8-2 最新）增量升级到 V24_2，断言：
+        // 1. 旧数据回填（source_type=AGENT_RUN, business_domain=AGENT, version=0）
+        // 2. source_id 列存在，task_id 列已重命名
+        // 3. 新唯一约束 uq_failed_task_source 生效
+        // 4. CHECK 约束拒绝非法值
+        // 5. 不可删除 trigger 生效
+        // 6. RLS USING+WITH CHECK 生效
+        // 7. 新索引存在，旧索引已删除
+
+        String url = POSTGRES_V24_2_INCREMENTAL.getJdbcUrl();
+        String user = POSTGRES_V24_2_INCREMENTAL.getUsername();
+        String pass = POSTGRES_V24_2_INCREMENTAL.getPassword();
+
+        // 1. 迁移到 V24_1
+        Flyway.configure().dataSource(url, user, pass)
+                .target("24.1").load().migrate();
+
+        // 2. 插入 V24_1 时代的 failed_task 数据（使用旧 schema：task_id 列）
+        try (Connection conn = DriverManager.getConnection(url, user, pass);
+             Statement st = conn.createStatement()) {
+            st.execute("INSERT INTO failed_task"
+                    + " (id, tenant_id, community_id, task_id, task_type, status,"
+                    + "  attempts, max_attempts, last_error_code, last_error_message,"
+                    + "  retryable, correlation_id)"
+                    + " VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-111111111111',"
+                    + " '" + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "',"
+                    + " 'bbbbbbbb-bbbb-bbbb-bbbb-111111111111', 'agent_run', 'FAILED',"
+                    + " 3, 10, 'TIMEOUT', 'Connection timed out', true, 'corr-v242-001')");
+            st.execute("INSERT INTO failed_task"
+                    + " (id, tenant_id, community_id, task_id, task_type, status,"
+                    + "  attempts, max_attempts, retryable)"
+                    + " VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-222222222222',"
+                    + " '" + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "',"
+                    + " 'bbbbbbbb-bbbb-bbbb-bbbb-222222222222', 'agent_run', 'FAILED',"
+                    + " 1, 10, false)");
+        }
+
+        // 3. 升级到 V24_2
+        Flyway.configure().dataSource(url, user, pass).load().migrate();
+
+        // 4. 断言
+        try (Connection conn = DriverManager.getConnection(url, user, pass);
+             Statement st = conn.createStatement()) {
+
+            // 4a. 旧数据回填
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT source_type, business_domain, version"
+                            + " FROM failed_task"
+                            + " WHERE id = 'aaaaaaaa-aaaa-aaaa-aaaa-111111111111'")) {
+                assertTrue(rs.next());
+                assertEquals("AGENT_RUN", rs.getString(1), "旧数据 source_type 回填为 AGENT_RUN");
+                assertEquals("AGENT", rs.getString(2), "旧数据 business_domain 回填为 AGENT");
+                assertEquals(0, rs.getLong(3), "旧数据 version 回填为 0");
+            }
+
+            // 4b. source_id 列存在，task_id 列已重命名
+            assertColumnExists(st, "failed_task", "source_id");
+            assertColumnNotExists(st, "failed_task", "task_id");
+
+            // 4c. 新唯一约束生效：同 tenant+community+source_type+source_id 不可重复
+            assertUniqueConstraint(st, "uq_failed_task_source");
+            assertThrows(SQLException.class, () -> st.execute(
+                    "INSERT INTO failed_task"
+                            + " (id, tenant_id, community_id, source_id, source_type, task_type,"
+                            + "  business_domain, status, attempts, max_attempts, retryable)"
+                            + " VALUES ('cccccccc-cccc-cccc-cccc-111111111111',"
+                            + " '" + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "',"
+                            + " 'bbbbbbbb-bbbb-bbbb-bbbb-111111111111', 'AGENT_RUN', 'agent_run',"
+                            + " 'AGENT', 'FAILED', 1, 10, false)"),
+                    "uq_failed_task_source 必须拒绝同来源重复");
+
+            // 4c. 不同 source_type 可以共存同一 source_id
+            st.execute("INSERT INTO failed_task"
+                    + " (id, tenant_id, community_id, source_id, source_type, task_type,"
+                    + "  business_domain, status, attempts, max_attempts, retryable)"
+                    + " VALUES ('cccccccc-cccc-cccc-cccc-222222222222',"
+                    + " '" + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "',"
+                    + " 'bbbbbbbb-bbbb-bbbb-bbbb-111111111111', 'WORKFLOW_TASK', 'workflow_task',"
+                    + " 'WORK_ORDER', 'FAILED', 1, 10, false)");
+
+            // 4d. CHECK 约束拒绝非法值
+            assertThrows(SQLException.class, () -> st.execute(
+                    "INSERT INTO failed_task"
+                            + " (id, tenant_id, community_id, source_id, source_type, task_type,"
+                            + "  business_domain, status, attempts, max_attempts, retryable)"
+                            + " VALUES ('dddddddd-dddd-dddd-dddd-111111111111',"
+                            + " '" + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "',"
+                            + " 'dddddddd-dddd-dddd-dddd-222222222222', 'INVALID', 'x',"
+                            + " 'AGENT', 'FAILED', 1, 10, false)"),
+                    "chk_failed_task_source_type 必须拒绝非法 source_type");
+
+            assertThrows(SQLException.class, () -> st.execute(
+                    "INSERT INTO failed_task"
+                            + " (id, tenant_id, community_id, source_id, source_type, task_type,"
+                            + "  business_domain, status, attempts, max_attempts, retryable)"
+                            + " VALUES ('dddddddd-dddd-dddd-dddd-333333333333',"
+                            + " '" + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "',"
+                            + " 'dddddddd-dddd-dddd-dddd-444444444444', 'AGENT_RUN', 'x',"
+                            + " 'AGENT', 'INVALID_STATUS', 1, 10, false)"),
+                    "chk_failed_task_status 必须拒绝非法 status");
+
+            assertThrows(SQLException.class, () -> st.execute(
+                    "INSERT INTO failed_task"
+                            + " (id, tenant_id, community_id, source_id, source_type, task_type,"
+                            + "  business_domain, status, attempts, max_attempts, retryable)"
+                            + " VALUES ('dddddddd-dddd-dddd-dddd-555555555555',"
+                            + " '" + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "',"
+                            + " 'dddddddd-dddd-dddd-dddd-666666666666', 'AGENT_RUN', 'x',"
+                            + " 'INVALID_DOMAIN', 'FAILED', 1, 10, false)"),
+                    "chk_failed_task_business_domain 必须拒绝非法 business_domain");
+
+            assertThrows(SQLException.class, () -> st.execute(
+                    "INSERT INTO failed_task"
+                            + " (id, tenant_id, community_id, source_id, source_type, task_type,"
+                            + "  business_domain, status, attempts, max_attempts, retryable)"
+                            + " VALUES ('dddddddd-dddd-dddd-dddd-777777777777',"
+                            + " '" + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "',"
+                            + " 'dddddddd-dddd-dddd-dddd-888888888888', 'AGENT_RUN', 'x',"
+                            + " 'AGENT', 'FAILED', -1, 10, false)"),
+                    "chk_failed_task_attempts_non_negative 必须拒绝负数 attempts");
+
+            assertThrows(SQLException.class, () -> st.execute(
+                    "INSERT INTO failed_task"
+                            + " (id, tenant_id, community_id, source_id, source_type, task_type,"
+                            + "  business_domain, status, attempts, max_attempts, retryable)"
+                            + " VALUES ('dddddddd-dddd-dddd-dddd-999999999999',"
+                            + " '" + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "',"
+                            + " 'eeeeeeee-eeee-eeee-eeee-111111111111', 'AGENT_RUN', 'x',"
+                            + " 'AGENT', 'FAILED', 5, 3, false)"),
+                    "chk_failed_task_attempts_within_max 必须拒绝 attempts > max_attempts");
+
+            // 4e. 状态一致性约束：TAKEN_OVER 必须有 takeover 字段
+            assertThrows(SQLException.class, () -> st.execute(
+                    "INSERT INTO failed_task"
+                            + " (id, tenant_id, community_id, source_id, source_type, task_type,"
+                            + "  business_domain, status, attempts, max_attempts, retryable)"
+                            + " VALUES ('ffffffff-ffff-ffff-ffff-111111111111',"
+                            + " '" + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "',"
+                            + " 'ffffffff-ffff-ffff-ffff-222222222222', 'AGENT_RUN', 'x',"
+                            + " 'AGENT', 'TAKEN_OVER', 1, 10, false)"),
+                    "TAKEN_OVER 无 takeover 字段必须被拒绝");
+
+            // 4f. 状态一致性约束：RETRY_SUBMITTED 必须有 retry_task_id
+            assertThrows(SQLException.class, () -> st.execute(
+                    "INSERT INTO failed_task"
+                            + " (id, tenant_id, community_id, source_id, source_type, task_type,"
+                            + "  business_domain, status, attempts, max_attempts, retryable)"
+                            + " VALUES ('ffffffff-ffff-ffff-ffff-333333333333',"
+                            + " '" + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "',"
+                            + " 'ffffffff-ffff-ffff-ffff-444444444444', 'AGENT_RUN', 'x',"
+                            + " 'AGENT', 'RETRY_SUBMITTED', 1, 10, false)"),
+                    "RETRY_SUBMITTED 无 retry_task_id 必须被拒绝");
+
+            // 4g. 合法 TAKEN_OVER 行可插入
+            st.execute("INSERT INTO failed_task"
+                    + " (id, tenant_id, community_id, source_id, source_type, task_type,"
+                    + "  business_domain, status, attempts, max_attempts, retryable,"
+                    + "  takeover_by, takeover_at, takeover_work_item_id)"
+                    + " VALUES ('ffffffff-ffff-ffff-ffff-555555555555',"
+                    + " '" + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "',"
+                    + " 'ffffffff-ffff-ffff-ffff-666666666666', 'AGENT_RUN', 'x',"
+                    + " 'AGENT', 'TAKEN_OVER', 1, 10, true,"
+                    + " '11111111-1111-1111-1111-111111111111', NOW(),"
+                    + " '22222222-2222-2222-2222-222222222222')");
+
+            // 4h. 合法 RETRY_SUBMITTED 行可插入
+            st.execute("INSERT INTO failed_task"
+                    + " (id, tenant_id, community_id, source_id, source_type, task_type,"
+                    + "  business_domain, status, attempts, max_attempts, retryable,"
+                    + "  retry_task_id)"
+                    + " VALUES ('ffffffff-ffff-ffff-ffff-777777777777',"
+                    + " '" + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "',"
+                    + " 'ffffffff-ffff-ffff-ffff-888888888888', 'AGENT_RUN', 'x',"
+                    + " 'AGENT', 'RETRY_SUBMITTED', 2, 10, true,"
+                    + " '33333333-3333-3333-3333-333333333333')");
+
+            // 4i. RLS 生效
+            assertRlsForced(st, "failed_task");
+
+            // 4j. 不可删除 trigger 生效
+            assertThrows(SQLException.class, () -> st.execute(
+                    "DELETE FROM failed_task WHERE id = 'aaaaaaaa-aaaa-aaaa-aaaa-111111111111'"),
+                    "trg_failed_task_no_delete 必须阻止 DELETE");
+
+            // 4k. 旧索引已删除，新索引存在
+            assertIndexNotExists(st, "idx_failed_task_tenant_status");
+            assertIndexExists(st, "idx_failed_task_status_list");
+            assertIndexExists(st, "idx_failed_task_retryable_list");
+
+            // 4l. 种子保留
+            assertSeedPresent(st);
+        }
+    }
+
+    @Test
+    void failedTaskStatusConsistencyConstraintsEnforced() throws SQLException {
+        // 验证 TAKEN_OVER 有完整 takeover 字段、RETRY_SUBMITTED/RECOVERED 有 retry_task_id 时可插入
+        migrate();
+        try (Connection conn = superUserConnection(); Statement st = conn.createStatement()) {
+            // TAKEN_OVER with full takeover fields → OK
+            st.execute("INSERT INTO failed_task"
+                    + " (id, tenant_id, community_id, source_id, source_type, task_type,"
+                    + "  business_domain, status, attempts, max_attempts, retryable,"
+                    + "  takeover_by, takeover_at, takeover_work_item_id, version)"
+                    + " VALUES ('11111111-aaaa-bbbb-cccc-111111111111',"
+                    + " '" + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "',"
+                    + " '11111111-aaaa-bbbb-cccc-222222222222', 'AGENT_RUN', 'agent_run',"
+                    + " 'AGENT', 'TAKEN_OVER', 1, 10, true,"
+                    + " '11111111-1111-1111-1111-111111111111', NOW(),"
+                    + " '22222222-2222-2222-2222-222222222222', 1)");
+
+            // TAKEN_OVER without takeover_by → FAIL
+            assertThrows(SQLException.class, () -> st.execute(
+                    "INSERT INTO failed_task"
+                            + " (id, tenant_id, community_id, source_id, source_type, task_type,"
+                            + "  business_domain, status, attempts, max_attempts, retryable,"
+                            + "  takeover_at, takeover_work_item_id, version)"
+                            + " VALUES ('11111111-aaaa-bbbb-cccc-333333333333',"
+                            + " '" + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "',"
+                            + " '11111111-aaaa-bbbb-cccc-444444444444', 'AGENT_RUN', 'agent_run',"
+                            + " 'AGENT', 'TAKEN_OVER', 1, 10, true,"
+                            + " NOW(), '33333333-3333-3333-3333-333333333333', 1)"),
+                    "TAKEN_OVER without takeover_by must be rejected");
+
+            // TAKEN_OVER without takeover_work_item_id → FAIL
+            assertThrows(SQLException.class, () -> st.execute(
+                    "INSERT INTO failed_task"
+                            + " (id, tenant_id, community_id, source_id, source_type, task_type,"
+                            + "  business_domain, status, attempts, max_attempts, retryable,"
+                            + "  takeover_by, takeover_at, version)"
+                            + " VALUES ('11111111-aaaa-bbbb-cccc-555555555555',"
+                            + " '" + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "',"
+                            + " '11111111-aaaa-bbbb-cccc-666666666666', 'AGENT_RUN', 'agent_run',"
+                            + " 'AGENT', 'TAKEN_OVER', 1, 10, true,"
+                            + " '11111111-1111-1111-1111-111111111111', NOW(), 1)"),
+                    "TAKEN_OVER without takeover_work_item_id must be rejected");
+
+            // RETRY_SUBMITTED with retry_task_id → OK
+            st.execute("INSERT INTO failed_task"
+                    + " (id, tenant_id, community_id, source_id, source_type, task_type,"
+                    + "  business_domain, status, attempts, max_attempts, retryable,"
+                    + "  retry_task_id, version)"
+                    + " VALUES ('11111111-aaaa-bbbb-cccc-777777777777',"
+                    + " '" + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "',"
+                    + " '11111111-aaaa-bbbb-cccc-888888888888', 'AGENT_RUN', 'agent_run',"
+                    + " 'AGENT', 'RETRY_SUBMITTED', 2, 10, true,"
+                    + " '44444444-4444-4444-4444-444444444444', 1)");
+
+            // RECOVERED with retry_task_id → OK
+            st.execute("INSERT INTO failed_task"
+                    + " (id, tenant_id, community_id, source_id, source_type, task_type,"
+                    + "  business_domain, status, attempts, max_attempts, retryable,"
+                    + "  retry_task_id, version)"
+                    + " VALUES ('11111111-aaaa-bbbb-cccc-999999999999',"
+                    + " '" + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "',"
+                    + " '22222222-aaaa-bbbb-cccc-111111111111', 'AGENT_RUN', 'agent_run',"
+                    + " 'AGENT', 'RECOVERED', 1, 10, false,"
+                    + " '44444444-4444-4444-4444-444444444444', 1)");
+
+            // RECOVERED without retry_task_id → FAIL
+            assertThrows(SQLException.class, () -> st.execute(
+                    "INSERT INTO failed_task"
+                            + " (id, tenant_id, community_id, source_id, source_type, task_type,"
+                            + "  business_domain, status, attempts, max_attempts, retryable,"
+                            + "  version)"
+                            + " VALUES ('22222222-aaaa-bbbb-cccc-222222222222',"
+                            + " '" + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "',"
+                            + " '22222222-aaaa-bbbb-cccc-333333333333', 'AGENT_RUN', 'agent_run',"
+                            + " 'AGENT', 'RECOVERED', 1, 10, false, 1)"),
+                    "RECOVERED without retry_task_id must be rejected");
+
+            // takeover_work_item_id uniqueness
+            assertThrows(SQLException.class, () -> st.execute(
+                    "INSERT INTO failed_task"
+                            + " (id, tenant_id, community_id, source_id, source_type, task_type,"
+                            + "  business_domain, status, attempts, max_attempts, retryable,"
+                            + "  takeover_by, takeover_at, takeover_work_item_id, version)"
+                            + " VALUES ('33333333-aaaa-bbbb-cccc-111111111111',"
+                            + " '" + SEED_TENANT_ID + "', '" + SEED_COMMUNITY_ID + "',"
+                            + " '33333333-aaaa-bbbb-cccc-222222222222', 'AGENT_RUN', 'agent_run',"
+                            + " 'AGENT', 'TAKEN_OVER', 1, 10, true,"
+                            + " '11111111-1111-1111-1111-111111111111', NOW(),"
+                            + " '22222222-2222-2222-2222-222222222222', 1)"),
+                    "uq_failed_task_takeover_work_item must reject duplicate takeover_work_item_id");
         }
     }
 
@@ -981,6 +1317,30 @@ class MigrationTest {
     private static void assertConstraintExists(Statement st, String constraint) throws SQLException {
         try (ResultSet rs = st.executeQuery("SELECT 1 FROM pg_constraint WHERE conname = '" + constraint + "'")) {
             assertTrue(rs.next(), "约束 " + constraint + " 必须存在");
+        }
+    }
+
+    private static void assertColumnExists(Statement st, String table, String column) throws SQLException {
+        try (ResultSet rs = st.executeQuery(
+                "SELECT 1 FROM information_schema.columns"
+                        + " WHERE table_name = '" + table + "' AND column_name = '" + column + "'")) {
+            assertTrue(rs.next(), "列 " + table + "." + column + " 必须存在");
+        }
+    }
+
+    private static void assertColumnNotExists(Statement st, String table, String column) throws SQLException {
+        try (ResultSet rs = st.executeQuery(
+                "SELECT 1 FROM information_schema.columns"
+                        + " WHERE table_name = '" + table + "' AND column_name = '" + column + "'")) {
+            assertFalse(rs.next(), "列 " + table + "." + column + " 必须不存在");
+        }
+    }
+
+    private static void assertIndexNotExists(Statement st, String index) throws SQLException {
+        try (ResultSet rs = st.executeQuery(
+                "SELECT to_regclass('public." + index + "')")) {
+            assertTrue(rs.next());
+            assertNull(rs.getObject(1), "索引 " + index + " 必须不存在");
         }
     }
 }

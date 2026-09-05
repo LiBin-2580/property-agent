@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.0.2
+version: 1.0.3
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-08-19
+last_updated: 2026-09-03
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - V1 系统架构、模块边界与依赖方向
@@ -356,6 +356,10 @@ Message 原文、Payment、PaymentAdjustment、已确认 Bill 计算快照、Wor
 - 投递语义是 at-least-once；每条任务携带稳定 `event_id`、`agent_run_id`、载荷版本、业务唯一键、`correlation_id` 和幂等键，不宣称 Exactly-once。
 - Agent Runtime 对重复 `agent_run_id` 返回同一 Run；Java Tool API 对同幂等键同载荷返回首次结果，对同键不同载荷返回冲突。
 - **V13 失败任务登记**：`failed_task` 表（FORCE RLS，唯一约束 `(tenant_id, task_id)` 幂等）由 `AgentRunDispatcher` 业务错误路径写入，`FailedTaskService`（`operations.api` @NamedInterface）提供 `register` 方法。M4 阶段仅登记，M8 实现接管/重试界面。
+- **M8-3a 来源 SPI 冻结**：AGENT_RUN/WORKFLOW_TASK 只能通过各自模块公开端口查询、重试和回写；operations 禁止直查来源表。失败任务 lifecycle（接管、重试、回退、恢复）使用 V24_2__failed_task_lifecycle.sql 扩展 failed_task 表。
+  - `operations.api.FailedTaskSourceHandler`（由 `agentbridge` 和 `workflow` 分别实现）：`sourceType()` 返回来源类型；`findSource(...)` 返回统一脱敏摘要；`submitRetry(...)` 提交重试。
+  - `operations.api.FailedTaskRetryResultService`（结果回写端口）：`recovered(failedTaskId, retryTaskId, ...)`；`failed(failedTaskId, retryTaskId, errorCode, errorMessage, ...)`。
+  - 约束：operations 只依赖自己的 API/SPI，不引用 agentbridge/workflow 的 application/repository/domain/DTO；businessDomain 由来源实现计算；回写必须校验 failedTaskId + retryTaskId + 状态为 RETRY_SUBMITTED；重复或过期回调不得覆盖当前状态。
 
 ### 10.3 事件一致性
 
@@ -669,3 +673,4 @@ Blocking：
 - 2026-08-06：opencode 受李彬委托代曾旭辉完成独立 Review，未发现新增 Blocking；顺手修正技术栈表标注与架构图任务表归属表述；文档转为 Active v1.0.0。
 - 2026-08-12：M1/P002 落实后的版本基线同步：Python 3.13.14 → 3.13.12（Agent Runtime 实际采用，uv standalone 最高支持，见 ADR-004 修订记录）；§17 统一验证命令回填为已落地命令（`npm run verify` / `verify:security`）；ADR-007/009/011 精确版本锁定补充。
 - 2026-08-19：§16.2 补 Nginx 部署形态注记——本地开发（`host.docker.internal:8080`）与比赛部署（compose 服务名 `http://server:8080`）差异与回归要求（v1.0.2，P003-M2-6）。
+- 2026-09-03：§10.2 M8-3a 来源 SPI 冻结——`FailedTaskSourceHandler`（sourceType/findSource/submitRetry）和 `FailedTaskRetryResultService`（recovered/failed）接口契约；operations 只依赖自己的 API/SPI；V24_2 Migration 规范（v1.0.3，P009-M8-3a）。

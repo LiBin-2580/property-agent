@@ -1,0 +1,58 @@
+package com.propertyagent.server.operations.controller;
+
+import com.propertyagent.server.operations.application.AuditEventQueryService;
+import com.propertyagent.server.operations.dto.AuditEventPage;
+import com.propertyagent.server.operations.dto.AuditEventResponse;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.time.Instant;
+import java.util.UUID;
+
+/**
+ * 审计查询端点（M8-5a，GET /audit-events）。
+ *
+ * <p>角色门禁见 SecurityConfig（ROLE-001/002/003/004）。
+ * 只读，不提供 UPDATE/DELETE 端点。</p>
+ */
+@RestController
+@RequestMapping("/api/v1/audit-events")
+public class AuditEventController {
+
+    private final AuditEventQueryService queryService;
+
+    public AuditEventController(AuditEventQueryService queryService) {
+        this.queryService = queryService;
+    }
+
+    @GetMapping
+    public AuditEventPage listAuditEvents(
+            @RequestParam(defaultValue = "0") @Min(0) long offset,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int limit,
+            @RequestParam(required = false) String businessDomain,
+            @RequestParam(required = false) String actorType,
+            @RequestParam(required = false) String actorId,
+            @RequestParam(required = false) String action,
+            @RequestParam(required = false) String objectType,
+            @RequestParam(required = false) UUID objectId,
+            @RequestParam(required = false) String result,
+            @RequestParam(required = false) String riskLevel,
+            @RequestParam(required = false) String correlationId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to) {
+        return queryService.list(businessDomain, actorType, actorId, action,
+                objectType, objectId, result, riskLevel, correlationId,
+                from, to, offset, limit);
+    }
+
+    @GetMapping("/{eventId}")
+    public AuditEventResponse getAuditEvent(@PathVariable UUID eventId) {
+        return queryService.getEvent(eventId);
+    }
+}

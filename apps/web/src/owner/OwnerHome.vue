@@ -1,4 +1,12 @@
 <script setup lang="ts">
+/**
+ * PAGE-OWN-001：业主首页。
+ *
+ * M8-6c 实现：
+ * - 房屋摘要
+ * - 账单、报修、消息快捷入口
+ * - 不暴露内部失败任务、审计、模型错误或 Prompt
+ */
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useOwnerAuthStore } from '@/stores/ownerAuth'
@@ -40,18 +48,21 @@ async function logout() {
       </el-card>
     </div>
 
-    <div class="placeholder-grid">
-      <el-card class="placeholder-card" shadow="hover" @click="router.push('/owner/bills')">
-        <template #header>物业账单</template>
-        <p class="placeholder-text">查看应缴、已缴、未缴金额与账单详情</p>
+    <div class="status-grid">
+      <el-card class="status-card" shadow="hover" @click="router.push('/owner/bills')">
+        <div class="status-icon">💰</div>
+        <div class="status-title">物业账单</div>
+        <div class="status-desc">查看应缴、已缴、未缴金额与账单详情</div>
       </el-card>
-      <el-card class="placeholder-card" shadow="hover" @click="router.push('/owner/work-orders')">
-        <template #header>报修服务</template>
-        <p class="placeholder-text">提交报修并查看处理进度</p>
+      <el-card class="status-card" shadow="hover" @click="router.push('/owner/work-orders')">
+        <div class="status-icon">🔧</div>
+        <div class="status-title">报修服务</div>
+        <div class="status-desc">提交报修并查看处理进度</div>
       </el-card>
-      <el-card class="placeholder-card" shadow="hover" @click="router.push('/owner/conversations')">
-        <template #header>物业服务</template>
-        <p class="placeholder-text">物业咨询与诉求消息，点击进入</p>
+      <el-card class="status-card" shadow="hover" @click="router.push('/owner/conversations')">
+        <div class="status-icon">💬</div>
+        <div class="status-title">物业服务</div>
+        <div class="status-desc">物业咨询与诉求消息，点击进入</div>
       </el-card>
     </div>
   </div>
@@ -95,14 +106,30 @@ async function logout() {
   gap: var(--spacing-sm);
 }
 
-.placeholder-grid {
+.status-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: var(--spacing-sm);
+  gap: var(--spacing-md);
 }
 
-.placeholder-text {
-  margin: 0;
+.status-card {
+  cursor: pointer;
+  text-align: center;
+  padding: var(--spacing-md);
+}
+
+.status-icon {
+  font-size: 32px;
+  margin-bottom: var(--spacing-sm);
+}
+
+.status-title {
+  font-weight: 600;
+  margin-bottom: var(--spacing-xs);
+}
+
+.status-desc {
   color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
 }
 </style>

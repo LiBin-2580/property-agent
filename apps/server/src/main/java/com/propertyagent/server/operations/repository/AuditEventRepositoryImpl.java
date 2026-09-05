@@ -6,8 +6,10 @@ import com.propertyagent.server.operations.domain.AuditEvent;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Repository
@@ -19,24 +21,12 @@ public class AuditEventRepositoryImpl implements AuditEventRepository {
         this.mapper = mapper;
     }
 
-    /**
-     * 原子插入：mapper.insertOnConflictDoNothing 在当前 Spring 事务中执行。
-     *
-     * <p>rows==1 → 新增成功。
-     * rows==0 → 按 tenantId+eventId 查询已有记录比较 event_hash。
-     *   hash 相同 → 幂等重放。
-     *   hash 不同 → AuditIdempotencyConflictException。
-     *   查询不到 → IllegalStateException（不应发生，主键已存在但 RLS 不可见）。</p>
-     *
-     * <p>禁止 SAVEPOINT、check-first、独立 DataSource 连接。</p>
-     */
     @Override
     public Optional<AuditEvent> append(AuditEvent event, UUID communityId) {
         int rows = mapper.insertOnConflictDoNothing(event);
         if (rows == 1) {
             return Optional.of(event);
         }
-        // rows == 0: 主键已存在。查询已有记录比较 hash。
         Optional<AuditEvent> existing = findById(event.getTenantId(), event.getId());
         if (existing.isEmpty()) {
             throw new IllegalStateException(
@@ -44,7 +34,7 @@ public class AuditEventRepositoryImpl implements AuditEventRepository {
         }
         if (event.getEventHash() != null
                 && event.getEventHash().equals(existing.get().getEventHash())) {
-            return Optional.empty(); // exact idempotent replay
+            return Optional.empty();
         }
         throw new AuditIdempotencyConflictException(
                 "eventId " + event.getId() + " 已存在但 event_hash 不同（冲突重放）");
@@ -66,36 +56,124 @@ public class AuditEventRepositoryImpl implements AuditEventRepository {
                                   String actorId, String action, String objectType, UUID objectId,
                                   String result, String riskLevel, String correlationId,
                                   long offset, int limit) {
-        LambdaQueryWrapper<AuditEvent> w = new LambdaQueryWrapper<AuditEvent>()
-                .eq(AuditEvent::getTenantId, tenantId);
-        if (businessDomain != null) w = w.eq(AuditEvent::getBusinessDomain, businessDomain);
-        if (actorType != null) w = w.eq(AuditEvent::getActorType, actorType);
-        if (actorId != null) w = w.eq(AuditEvent::getActorId, actorId);
-        if (action != null) w = w.eq(AuditEvent::getAction, action);
-        if (objectType != null) w = w.eq(AuditEvent::getObjectType, objectType);
-        if (objectId != null) w = w.eq(AuditEvent::getObjectId, objectId);
-        if (result != null) w = w.eq(AuditEvent::getResult, result);
-        if (riskLevel != null) w = w.eq(AuditEvent::getRiskLevel, riskLevel);
-        if (correlationId != null) w = w.eq(AuditEvent::getCorrelationId, correlationId);
-        return mapper.selectList(w.orderByDesc(AuditEvent::getOccurredAt)
-                .last("LIMIT " + limit + " OFFSET " + offset));
+        return list(tenantId, businessDomain, actorType, actorId, action, objectType, objectId,
+                result, riskLevel, correlationId, null, null, offset, limit);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public long count(UUID tenantId, String businessDomain, String actorType,
                       String actorId, String action, String objectType, UUID objectId,
                       String result, String riskLevel, String correlationId) {
+        return count(tenantId, businessDomain, actorType, actorId, action, objectType, objectId,
+                result, riskLevel, correlationId, null, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AuditEvent> list(UUID tenantId, String businessDomain, String actorType,
+                                  String actorId, String action, String objectType, UUID objectId,
+                                  String result, String riskLevel, String correlationId,
+                                  Instant from, Instant to,
+                                  long offset, int limit) {
+        LambdaQueryWrapper<AuditEvent> w = buildFilter(tenantId, businessDomain, actorType,
+                actorId, action, objectType, objectId, result, riskLevel, correlationId, from, to);
+        w.orderByDesc(AuditEvent::getOccurredAt).orderByDesc(AuditEvent::getId);
+        w.last("LIMIT " + limit + " OFFSET " + offset);
+        return mapper.selectList(w);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public long count(UUID tenantId, String businessDomain, String actorType,
+                      String actorId, String action, String objectType, UUID objectId,
+                      String result, String riskLevel, String correlationId,
+                      Instant from, Instant to) {
+        LambdaQueryWrapper<AuditEvent> w = buildFilter(tenantId, businessDomain, actorType,
+                actorId, action, objectType, objectId, result, riskLevel, correlationId, from, to);
+        return mapper.selectCount(w);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AuditEvent> list(UUID tenantId, String businessDomain, Set<String> allowedDomains,
+                                  String actorType, String actorId, String action, String objectType, UUID objectId,
+                                  String result, String riskLevel, String correlationId,
+                                  Instant from, Instant to,
+                                  long offset, int limit) {
+        LambdaQueryWrapper<AuditEvent> w = buildFilterWithDomains(tenantId, businessDomain, allowedDomains,
+                actorType, actorId, action, objectType, objectId, result, riskLevel, correlationId, from, to);
+        w.orderByDesc(AuditEvent::getOccurredAt).orderByDesc(AuditEvent::getId);
+        w.last("LIMIT " + limit + " OFFSET " + offset);
+        return mapper.selectList(w);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public long count(UUID tenantId, String businessDomain, Set<String> allowedDomains,
+                      String actorType, String actorId, String action, String objectType, UUID objectId,
+                      String result, String riskLevel, String correlationId,
+                      Instant from, Instant to) {
+        LambdaQueryWrapper<AuditEvent> w = buildFilterWithDomains(tenantId, businessDomain, allowedDomains,
+                actorType, actorId, action, objectType, objectId, result, riskLevel, correlationId, from, to);
+        return mapper.selectCount(w);
+    }
+
+    private LambdaQueryWrapper<AuditEvent> buildFilter(
+            UUID tenantId, String businessDomain, String actorType,
+            String actorId, String action, String objectType, UUID objectId,
+            String result, String riskLevel, String correlationId,
+            Instant from, Instant to) {
         LambdaQueryWrapper<AuditEvent> w = new LambdaQueryWrapper<AuditEvent>()
                 .eq(AuditEvent::getTenantId, tenantId);
         if (businessDomain != null) w = w.eq(AuditEvent::getBusinessDomain, businessDomain);
         if (actorType != null) w = w.eq(AuditEvent::getActorType, actorType);
-        if (actorId != null) w = w.eq(AuditEvent::getActorId, actorId);
+        if (actorId != null) {
+            try {
+                w = w.eq(AuditEvent::getActorId, UUID.fromString(actorId));
+            } catch (IllegalArgumentException ignored) {
+                w = w.eq(AuditEvent::getActorId, actorId);
+            }
+        }
         if (action != null) w = w.eq(AuditEvent::getAction, action);
         if (objectType != null) w = w.eq(AuditEvent::getObjectType, objectType);
         if (objectId != null) w = w.eq(AuditEvent::getObjectId, objectId);
         if (result != null) w = w.eq(AuditEvent::getResult, result);
         if (riskLevel != null) w = w.eq(AuditEvent::getRiskLevel, riskLevel);
         if (correlationId != null) w = w.eq(AuditEvent::getCorrelationId, correlationId);
-        return mapper.selectCount(w);
+        if (from != null) w = w.ge(AuditEvent::getOccurredAt, from);
+        if (to != null) w = w.le(AuditEvent::getOccurredAt, to);
+        return w;
+    }
+
+    private LambdaQueryWrapper<AuditEvent> buildFilterWithDomains(
+            UUID tenantId, String businessDomain, Set<String> allowedDomains,
+            String actorType, String actorId, String action, String objectType, UUID objectId,
+            String result, String riskLevel, String correlationId,
+            Instant from, Instant to) {
+        LambdaQueryWrapper<AuditEvent> w = new LambdaQueryWrapper<AuditEvent>()
+                .eq(AuditEvent::getTenantId, tenantId);
+        if (businessDomain != null) {
+            w = w.eq(AuditEvent::getBusinessDomain, businessDomain);
+        } else if (allowedDomains != null && !allowedDomains.isEmpty()) {
+            w = w.in(AuditEvent::getBusinessDomain, allowedDomains);
+        }
+        if (actorType != null) w = w.eq(AuditEvent::getActorType, actorType);
+        if (actorId != null) {
+            try {
+                w = w.eq(AuditEvent::getActorId, UUID.fromString(actorId));
+            } catch (IllegalArgumentException ignored) {
+                w = w.eq(AuditEvent::getActorId, actorId);
+            }
+        }
+        if (action != null) w = w.eq(AuditEvent::getAction, action);
+        if (objectType != null) w = w.eq(AuditEvent::getObjectType, objectType);
+        if (objectId != null) w = w.eq(AuditEvent::getObjectId, objectId);
+        if (result != null) w = w.eq(AuditEvent::getResult, result);
+        if (riskLevel != null) w = w.eq(AuditEvent::getRiskLevel, riskLevel);
+        if (correlationId != null) w = w.eq(AuditEvent::getCorrelationId, correlationId);
+        if (from != null) w = w.ge(AuditEvent::getOccurredAt, from);
+        if (to != null) w = w.le(AuditEvent::getOccurredAt, to);
+        return w;
     }
 }

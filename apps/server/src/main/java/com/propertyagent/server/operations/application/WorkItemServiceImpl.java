@@ -93,12 +93,13 @@ public class WorkItemServiceImpl implements WorkItemService {
         workItem.setSummary(summary);
         workItem.setAssignedToId(assignedToId);
         workItem.setBusinessKey(businessKey);
+        String domain = businessDomain != null ? businessDomain : resolveUnambiguousDomain(type);
+        workItem.setBusinessDomain(domain);
         workItem.setCreatedAt(Instant.now());
         workItem.setUpdatedAt(Instant.now());
 
         workItemRepository.insert(workItem);
 
-        String domain = businessDomain != null ? businessDomain : resolveUnambiguousDomain(type);
         String corrId = businessKey != null && businessKey.length() > 64
                 ? businessKey.substring(0, 64) : businessKey;
         eventPublisher.publishEvent(new OperationsEvent(
@@ -157,11 +158,12 @@ public class WorkItemServiceImpl implements WorkItemService {
         item.setSummary(summary);
         item.setAssignedToId(assignedToId);
         item.setBusinessKey(businessKey);
+        String domain = businessDomain != null ? businessDomain : resolveUnambiguousDomain(type);
+        item.setBusinessDomain(domain);
         item.setCreatedAt(now);
         item.setUpdatedAt(now);
 
         if (workItemRepository.insertIfAbsent(item) == 1) {
-            String domain = businessDomain != null ? businessDomain : resolveUnambiguousDomain(type);
             String corrId = businessKey.length() > 64 ? businessKey.substring(0, 64) : businessKey;
             eventPublisher.publishEvent(new OperationsEvent(
                     UUID.randomUUID(),

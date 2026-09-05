@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.59.0
+version: 1.61.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-02
+last_updated: 2026-09-05
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 main；M5 create-work-order 工具已接线。M8 Agent 治理、审计与运营看板（P009）已 Active；M8-1 审计基础验证完成，M8-2 AgentControl 全范围管理实现与自动验证完成（492/492），已通过独立 Review。M8-3 未开始。M8 分支已同步最新 main（PR #34）。
+M1—M7 已完成并归档。M8 全部阶段实现完成；其中 M8-4 个人待办、统一任务详情与运营摘要已于 2026-09-05 通过独立 Review（代码 `64443ea`，Java 全量 609/609）。M8 其余阶段继续独立 Review，随后执行人工 UAT。
 
 ## 当前负责人
 
@@ -106,14 +106,14 @@ M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 
 
 ## 进行中
 
-- P009-M8（Agent 治理、审计与运营看板）：**M8-2 实现与自动验证完成，已通过独立 Review**（2026-09-03，commit 58d1056）。Java 492/492、Python 89/89、前端 73/73 全绿。API Contract v1.1.1。M8-3 未开始。
-- **M8 链路四断点修复已完成**（2026-09-03，开发分支 `fix/m8-agent-link-breakpoints`）：业主消息不触发 Agent（MessageSendService 登记条件改为发送方语义，对齐 AI Agent Spec §6.3）、Java→Runtime 端口 8000→8081（RuntimeClient + app.agent-runtime.url 配置）、registry.py 四个 M4 工具路径 `/internal/tools/`→`/internal/agent-tools/`、PAUSED 登记检查补入 AgentRunRegistrationListener（与 processing_state 置位原子化）。冒烟新发现并修复断点 5-8（payload 422、checkpoint 连接 GC、main.py 依赖注入、list_run_metadata 自死锁、reply-message 双层幂等冲突）。`npm run verify` 全绿（Java 494/494、Python 89/89），本地三服务真实网关手工冒烟全链路打通。待合入 M8。
+- P009-M8（Agent 治理、审计与运营看板）：**M8 全部阶段实现完成**。M8-4 已通过独立 Review（2026-09-05）：个人待办多角色并集、Task 对象级授权、六项 Dashboard 指标、RLS 明确降级与 Client 同步均已验证。M8 范围专项 166/166、Java 全量 609/609；前端 typecheck、OpenAPI、Client drift 与 diff 检查全绿。M8 其余阶段继续独立 Review，随后执行人工 UAT。
+- **M8 链路八断点修复已并入 M8 主线**（`fix/m8-agent-link-breakpoints` 与 M8 主线双向汇合，2026-09-05）：业主消息触发 Agent（发送方语义对齐 AI Agent Spec §6.3，客服补录触发以方案 A 为准并入；PAUSED 双级检查——发布侧 ConversationAutomationGate 预拦 + 监听侧与 processing_state 置位原子拦截）、Java→Runtime 端口 8000→8081、registry.py 四个 M4 工具路径 `/internal/tools/`→`/internal/agent-tools/`、payload 422、checkpoint 连接、main.py 依赖注入、list_run_metadata 自死锁、reply-message 双层幂等冲突解耦、Agent Runtime IDE 直跑支持（自动加载 .env）。合并后需全量验证再随 M8 合入 main。
 
 ## 下一步
 
-1. **M8-3 实施**：M8-2 已通过独立 Review（492/492），M8-3 失败任务接管待启动。
-2. **M8-2 AgentControl 全范围管理**：实现列表、暂停、恢复；按 scopeType 校校验目标存在性。
-3. **M8 合并门禁**：已执行 `git merge origin/main`，冲突已解决；最终 PR 前仍需全量验证。
+1. **M8 Review**：M8-4 已通过独立 Review；继续完成 M8 其余阶段独立 Review。
+2. **M8 人工 UAT**：M8 全部 Review 通过后执行 TEST-UAT-001 人工验收脚本。
+3. **M8 合并门禁**：已同步 `origin/main`；Java 全量 609/609，最终 PR 仍需 CI 复核。
 
 ## 当前阻塞
 
@@ -131,21 +131,21 @@ M1—M7 已完成并归档，其中 M5 PR #32、M6 PR #30、M7 PR #33 已合入 
 - `docs/plans/completed/P006-m4-agent-runtime-and-customer-service-agent.md`（已完成并归档，2026-08-31；M4 Agent 运行时底座与客服 Agent 交付，M4 里程碑完成）
 - `docs/plans/completed/P007-m5-workorder-and-approval.md`（已完成并归档，2026-08-31；M5 报修工单闭环与 L2 审批交付，PR #32 合入 main）
 - `docs/plans/completed/P008-m7-collection-and-disputes.md`（已完成并归档，2026-09-01；M7 智能追缴交付，含 create-work-order 接线，PR #33 合入 main）
-- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.1.0；M8-2 已通过独立 Review（492/492，API v1.1.1）；M8-3 未开始，负责人曾旭辉）
+- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.2.1；M8 全部阶段实现完成，M8-4 独立 Review 已通过，等待其余 Review 与人工 UAT，负责人曾旭辉）
 
 ## 当前验证状态
 
-- Git：当前 M8 分支已合入最新 `origin/main`（含 PR #33 M7 完成），冲突已解决，全量验证通过（2026-09-02，HEAD 4886f5f）。
+- Git：当前 M8 分支已合入 `origin/main`（含 PR #33 M7 完成）；M8-4 Review 修复代码提交为 `64443ea`。
 - 文档体系：全部稳定文档 Active，追踪矩阵 87 行 `Ready`，无未关闭阻塞级问题。
 - 产品代码基线：
-  - Java：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9，Modulith 模块结构验证通过；Flyway V1~V23 已落地（V23 AuditEvent），`application_role` 无 BYPASSRLS 受 RLS 约束。
+  - Java：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9，Modulith 模块结构验证通过；Flyway V1~V24.3 已落地，`application_role` 无 BYPASSRLS 受 RLS 约束。
   - 前端：Vue 3.5.41 + Vite 7.3.6 + Element Plus 2.14.4，`vue-tsc`/ESLint/build 全绿；`packages/api-client` 生成 Client 入 Git，`check:client` 通过。
-  - Agent Runtime：Python 3.13.12 + FastAPI + LangGraph 1.2.10，`ruff`/`mypy`/`pytest`（88 个）全绿；`serviceAuth` 契约两端落地；Model Gateway 完成真实 HTTP mock 网关连通验证。
+  - Agent Runtime：Python 3.13.12 + FastAPI + LangGraph 1.2.10，`ruff`/`mypy`/`pytest`（89 个）全绿；`serviceAuth` 契约两端落地；Model Gateway 完成真实 HTTP mock 网关连通验证。
 - 测试基线：
-  - Java：492/492 全绿（含 M8-1a ConcurrencyTest 2 项、M8-1b ToolPipeline 审计闭环 5 项、M8-1c 可信业务域与权限 5 项、M8-2 AgentControl 管理 59 项、跨 Tenant 安全 14 项、真实 PostgreSQL 幂等 8 项、同 key 并发 1 项、IdempotentCommand 9 项）。
+  - Java：609/609 全绿；其中 M8 范围专项 166/166，M8-4 最终复审专项 77/77。
   - 前端：73/73 全绿，typecheck/lint(0 errors)/test/build 全部 exit 0。
   - Python：89/89 全绿（含 13 个 collection eval + 1 个路由测试）。
-  - Migration：V1~V23 全部通过。
+  - Migration：V1~V24.3 全部通过。
 - CI 流水线（`.github/workflows/ci.yml`）按 Quality Spec §18 编排，PR/主干阻塞失败阻止合并。
 - M1 验收（2026-08-12）：P002-M1-6 人工验收清单 A—D 全部通过。P001 归档。
 - M2 验收（2026-08-19，P003-M2-6）：US-001/US-002 完整链路通过，AC-001~005/AC-028 验收完成。P003 归档。

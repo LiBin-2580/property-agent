@@ -1288,6 +1288,13 @@ export type AgentControlConflictProblem = ProblemDetails & {
 };
 
 /**
+ * M8-3a 冻结：takeover/retry 409 统一返回当前失败任务状态快照（VERSION_CONFLICT / STATE_CONFLICT / IDEMPOTENCY_CONFLICT，current 为必填最新 FailedTaskResponse）
+ */
+export type FailedTaskConflictProblem = ProblemDetails & {
+    current: FailedTaskResponse;
+};
+
+/**
  * BLK-P009-001 决策：pause 使用 scopeType+scopeId 幂等 upsert
  */
 export type AgentControlPauseRequest = {
@@ -1395,18 +1402,47 @@ export type WorkItemPage = PageInfo & {
 };
 
 export type DashboardSummary = {
-    pendingWorkItems: number;
-    overdueWorkOrders?: number;
-    pendingApprovals: number;
-    activeDisputes?: number;
+    /**
+     * 按当前操作者可处理范围；查询失败返回 null
+     */
+    pendingWorkItems: number | null;
+    /**
+     * 按角色可见 WORK_ORDER；查询失败返回 null
+     */
+    overdueWorkOrders?: number | null;
+    /**
+     * 按目标业务域；查询失败返回 null
+     */
+    pendingApprovals: number | null;
+    /**
+     * 按角色可见 COLLECTION；查询失败返回 null
+     */
+    activeDisputes?: number | null;
     pausedAgents?: Array<{
         scopeName?: string;
         reason?: string;
-    }>;
+    }> | null;
     arrearsSummary: {
         count: number;
         amount: Money;
-    };
+    } | null;
+    /**
+     * 查询失败的指标明细；空数组表示全部可用
+     */
+    unavailableMetrics: Array<{
+        /**
+         * 失败指标名
+         */
+        metric: string;
+        /**
+         * 错误码
+         */
+        code: string;
+        /**
+         * 错误信息
+         */
+        message?: string;
+    }>;
 };
 
 /**
@@ -1470,9 +1506,25 @@ export type TaskResponse = {
      */
     type: string;
     status: TaskState;
+    /**
+     * 来源类型
+     */
+    sourceType?: 'IMPORT_BATCH' | 'WORKFLOW_TASK' | 'AGENT_RUN';
+    /**
+     * 来源对象 ID
+     */
+    sourceId?: string;
     attempts?: number;
     lastError?: string;
     resultSummary?: string;
+    /**
+     * 关联 ID
+     */
+    correlationId?: string | null;
+    /**
+     * 来源版本
+     */
+    version?: string | null;
     createdAt: string;
     finishedAt?: string | null;
 };
@@ -5020,10 +5072,10 @@ export type TakeoverFailedTaskErrors = {
      */
     404: ProblemDetails;
     /**
-     * VERSION_CONFLICT（If-Match 版本不一致，返回最新状态）； STATE_CONFLICT（已接管或已恢复）； IDEMPOTENCY_CONFLICT（同 Key 不同载荷）
+     * VERSION_CONFLICT（If-Match 版本不一致，返回最新状态快照）； STATE_CONFLICT（已接管或已恢复）； IDEMPOTENCY_CONFLICT（同 Key 不同载荷）
      *
      */
-    409: ProblemDetails;
+    409: FailedTaskConflictProblem;
 };
 
 export type TakeoverFailedTaskError = TakeoverFailedTaskErrors[keyof TakeoverFailedTaskErrors];
@@ -5070,10 +5122,10 @@ export type RetryFailedTaskErrors = {
      */
     404: ProblemDetails;
     /**
-     * VERSION_CONFLICT（If-Match 版本不一致）； STATE_CONFLICT（业务状态已变化不可重试）； IDEMPOTENCY_CONFLICT（同 Key 不同载荷或重复重试）
+     * VERSION_CONFLICT（If-Match 版本不一致，返回最新状态快照）； STATE_CONFLICT（业务状态已变化不可重试）； IDEMPOTENCY_CONFLICT（同 Key 不同载荷或重复重试）
      *
      */
-    409: ProblemDetails;
+    409: FailedTaskConflictProblem;
 };
 
 export type RetryFailedTaskError = RetryFailedTaskErrors[keyof RetryFailedTaskErrors];

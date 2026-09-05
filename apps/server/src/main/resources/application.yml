@@ -56,6 +56,12 @@ app:
     secret-key: ${MINIO_SECRET_KEY:minioadmin}
     bucket: ${MINIO_BUCKET:property-agent-files}
 
+# Agent Runtime 地址（M4+ 起，Java 投递 AgentRun 的目标）；
+# 启动脚本默认开 8081，与 agent-runtime AGENT_RUNTIME_PORT 一致；
+# 部署/容器环境通过 AGENT_RUNTIME_URL 环境变量覆盖。
+agent-runtime:
+  url: ${AGENT_RUNTIME_URL:http://127.0.0.1:8081}
+
 # 内部服务认证（ADR-013 / serviceAuth）：共享对称密钥，两端一致；
 # ACTIVE 必填，PREVIOUS 可选（24 小时轮换宽限期内的旧密钥）。
 service-auth:

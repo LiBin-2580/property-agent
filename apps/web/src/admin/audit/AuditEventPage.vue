@@ -1,0 +1,341 @@
+<script setup lang="ts">
+/**
+ * PAGE-AUDIT-001：审计查询页面。
+ *
+ * M8-6b 实现。
+ * - 时间范围、业务域、操作者类型、动作、风险等级、结果、关联 ID 筛选
+ * - 分页、稳定排序
+ * - 详情抽屉（context 脱敏展示）
+ * - 对象跳转
+ */
+import { ref, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import {
+  listAuditEvents,
+  getAuditEvent,
+  type AuditEventResponse,
+  type BusinessDomain,
+  type AuditActorType,
+  type RiskLevel,
+} from '@property-agent/api-client'
+import { errorMessage } from '@/shared/api/errors'
+
+const router = useRouter()
+
+// ==================== Filters ====================
+const loading = ref(false)
+const items = ref<AuditEventResponse[]>([])
+const total = ref(0)
+const page = ref(1)
+
+const filters = ref({
+  businessDomain: '' as BusinessDomain | '',
+  actorType: '' as AuditActorType | '',
+  actorId: '',
+  action: '',
+  objectType: '',
+  objectId: '',
+  riskLevel: '' as RiskLevel | '',
+  result: '' as 'SUCCESS' | 'FAILURE' | 'REJECTED' | '',
+  correlationId: '',
+  from: '',
+  to: '',
+})
+
+const domains: BusinessDomain[] = [
+  'IDENTITY', 'PROPERTY', 'CUSTOMER_SERVICE', 'WORK_ORDER',
+  'BILLING', 'COLLECTION', 'APPROVAL', 'AGENT', 'OPERATIONS', 'SECURITY',
+]
+const actorTypes: AuditActorType[] = ['STAFF', 'OWNER', 'AGENT', 'SYSTEM', 'WORKER']
+const riskLevels: RiskLevel[] = ['L1', 'L2', 'L3']
+const results = ['SUCCESS', 'FAILURE', 'REJECTED'] as const
+
+// ==================== Detail Drawer ====================
+const drawerVisible = ref(false)
+const drawerLoading = ref(false)
+const selectedEvent = ref<AuditEventResponse | null>(null)
+
+async function load() {
+  loading.value = true
+  try {
+    const { data } = await listAuditEvents({
+      query: {
+        offset: (page.value - 1) * 20,
+        limit: 20,
+        businessDomain: (filters.value.businessDomain || undefined) as BusinessDomain | undefined,
+        actorType: (filters.value.actorType || undefined) as AuditActorType | undefined,
+        actorId: filters.value.actorId || undefined,
+        action: filters.value.action || undefined,
+        objectType: filters.value.objectType || undefined,
+        objectId: filters.value.objectId || undefined,
+        riskLevel: (filters.value.riskLevel || undefined) as RiskLevel | undefined,
+        result: (filters.value.result || undefined) as 'SUCCESS' | 'FAILURE' | 'REJECTED' | undefined,
+        correlationId: filters.value.correlationId || undefined,
+        from: filters.value.from || undefined,
+        to: filters.value.to || undefined,
+      },
+    })
+    if (data) {
+      items.value = data.items ?? []
+      total.value = data.total ?? 0
+    }
+  } catch (error) {
+    ElMessage.error(errorMessage(error, '加载审计事件失败'))
+  } finally {
+    loading.value = false
+  }
+}
+
+function resetFilters() {
+  filters.value = {
+    businessDomain: '', actorType: '', actorId: '', action: '',
+    objectType: '', objectId: '', riskLevel: '', result: '',
+    correlationId: '', from: '', to: '',
+  }
+  page.value = 1
+  load()
+}
+
+async function openDetail(event: AuditEventResponse) {
+  drawerVisible.value = true
+  drawerLoading.value = true
+  try {
+    const { data } = await getAuditEvent({ path: { eventId: event.id } })
+    selectedEvent.value = data ?? event
+  } catch {
+    selectedEvent.value = event
+  } finally {
+    drawerLoading.value = false
+  }
+}
+
+function navigateToObject(event: AuditEventResponse) {
+  const { objectType, objectId } = event
+  if (!objectId) return
+
+  const routes: Record<string, string> = {
+    conversation: 'admin-conversation-detail',
+    work_order: 'admin-workorder-detail',
+    agent_control: 'admin-agent-controls',
+    failed_task: 'admin-agent-controls',
+    work_item: 'admin-agent-controls',
+  }
+
+  const routeName = routes[objectType]
+  if (routeName) {
+    router.push({ name: routeName, params: { id: objectId } })
+  } else {
+    ElMessage.info(`对象类型 ${objectType} 暂不支持跳转`)
+  }
+}
+
+function resultTagType(result: string): 'success' | 'danger' | 'warning' | undefined {
+  if (result === 'SUCCESS') return 'success'
+  if (result === 'FAILURE') return 'danger'
+  if (result === 'REJECTED') return 'warning'
+  return undefined
+}
+
+function riskTagType(risk: string | undefined): 'danger' | 'warning' | 'info' | undefined {
+  if (risk === 'L3') return 'danger'
+  if (risk === 'L2') return 'warning'
+  if (risk === 'L1') return 'info'
+  return undefined
+}
+
+function formatTime(iso: string | undefined): string {
+  if (!iso) return '-'
+  return new Date(iso).toLocaleString()
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <div class="audit-page">
+    <div class="page-header">
+      <h3 class="page-title">审计查询</h3>
+      <p class="page-desc">按时间、业务域、操作者、动作、风险等级与结果查询审计事件。</p>
+    </div>
+
+    <!-- Filters -->
+    <el-form inline @submit.prevent="load" class="filter-form">
+      <el-form-item label="业务域">
+        <el-select v-model="filters.businessDomain" clearable placeholder="全部" @change="load">
+          <el-option v-for="d in domains" :key="d" :label="d" :value="d" />
+        </el-select>
+      </el-form-item>
+      <el-form-item label="操作者类型">
+        <el-select v-model="filters.actorType" clearable placeholder="全部" @change="load">
+          <el-option v-for="t in actorTypes" :key="t" :label="t" :value="t" />
+        </el-select>
+      </el-form-item>
+      <el-form-item label="动作">
+        <el-input v-model="filters.action" placeholder="如 TOOL_CALL" clearable @keyup.enter="load" />
+      </el-form-item>
+      <el-form-item label="风险等级">
+        <el-select v-model="filters.riskLevel" clearable placeholder="全部" @change="load">
+          <el-option v-for="r in riskLevels" :key="r" :label="r" :value="r" />
+        </el-select>
+      </el-form-item>
+      <el-form-item label="结果">
+        <el-select v-model="filters.result" clearable placeholder="全部" @change="load">
+          <el-option v-for="r in results" :key="r" :label="r" :value="r" />
+        </el-select>
+      </el-form-item>
+      <el-form-item label="关联 ID">
+        <el-input v-model="filters.correlationId" placeholder="correlationId" clearable @keyup.enter="load" />
+      </el-form-item>
+      <el-form-item label="对象类型">
+        <el-input v-model="filters.objectType" placeholder="如 failed_task" clearable @keyup.enter="load" />
+      </el-form-item>
+      <el-form-item label="对象 ID">
+        <el-input v-model="filters.objectId" placeholder="UUID" clearable @keyup.enter="load" />
+      </el-form-item>
+      <el-form-item label="从">
+        <el-date-picker v-model="filters.from" type="datetime" placeholder="开始时间" value-format="YYYY-MM-DDTHH:mm:ss" clearable />
+      </el-form-item>
+      <el-form-item label="至">
+        <el-date-picker v-model="filters.to" type="datetime" placeholder="结束时间" value-format="YYYY-MM-DDTHH:mm:ss" clearable />
+      </el-form-item>
+      <el-form-item>
+        <el-button type="primary" @click="page = 1; load()">查询</el-button>
+        <el-button @click="resetFilters">重置</el-button>
+      </el-form-item>
+    </el-form>
+
+    <!-- Table -->
+    <el-table v-loading="loading" :data="items" border @row-click="openDetail" class="audit-table">
+      <el-table-column prop="occurredAt" label="时间" width="180">
+        <template #default="{ row }">{{ formatTime(row.occurredAt) }}</template>
+      </el-table-column>
+      <el-table-column prop="businessDomain" label="业务域" width="150" />
+      <el-table-column prop="actorType" label="操作者类型" width="100" />
+      <el-table-column prop="actorName" label="操作者" width="120" show-overflow-tooltip />
+      <el-table-column prop="action" label="动作" width="200" show-overflow-tooltip />
+      <el-table-column label="风险" width="80">
+        <template #default="{ row }">
+          <el-tag v-if="row.riskLevel" :type="riskTagType(row.riskLevel)" size="small">
+            {{ row.riskLevel }}
+          </el-tag>
+          <span v-else>-</span>
+        </template>
+      </el-table-column>
+      <el-table-column prop="objectType" label="对象类型" width="130" />
+      <el-table-column label="结果" width="90">
+        <template #default="{ row }">
+          <el-tag :type="resultTagType(row.result)" size="small">{{ row.result }}</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column prop="correlationId" label="关联 ID" width="200" show-overflow-tooltip />
+    </el-table>
+
+    <el-empty v-if="!loading && !items.length" description="暂无审计事件" />
+    <el-pagination
+      v-model:current-page="page"
+      :page-size="20" :total="total"
+      layout="total,prev,pager,next"
+      @current-change="load"
+    />
+
+    <!-- Detail Drawer -->
+    <el-drawer v-model="drawerVisible" title="审计事件详情" size="560px" :destroy-on-close="true">
+      <div v-if="drawerLoading" v-loading="true" style="height: 200px;" />
+      <div v-else-if="selectedEvent" class="detail-content">
+        <el-descriptions :column="1" border size="small">
+          <el-descriptions-item label="ID">{{ selectedEvent.id }}</el-descriptions-item>
+          <el-descriptions-item label="时间">{{ formatTime(selectedEvent.occurredAt) }}</el-descriptions-item>
+          <el-descriptions-item label="业务域">
+            <el-tag size="small">{{ selectedEvent.businessDomain }}</el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item label="操作者类型">{{ selectedEvent.actorType }}</el-descriptions-item>
+          <el-descriptions-item label="操作者 ID">{{ selectedEvent.actorId ?? '-' }}</el-descriptions-item>
+          <el-descriptions-item label="操作者名称">{{ selectedEvent.actorName ?? '-' }}</el-descriptions-item>
+          <el-descriptions-item label="被操作者">{{ selectedEvent.subjectActorId ?? '-' }}</el-descriptions-item>
+          <el-descriptions-item label="动作">{{ selectedEvent.action }}</el-descriptions-item>
+          <el-descriptions-item label="风险等级">
+            <el-tag v-if="selectedEvent.riskLevel" :type="riskTagType(selectedEvent.riskLevel)" size="small">
+              {{ selectedEvent.riskLevel }}
+            </el-tag>
+            <span v-else>-</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="对象类型">{{ selectedEvent.objectType }}</el-descriptions-item>
+          <el-descriptions-item label="对象 ID">
+            <el-link type="primary" @click="navigateToObject(selectedEvent!)">
+              {{ selectedEvent.objectId }}
+            </el-link>
+          </el-descriptions-item>
+          <el-descriptions-item label="前置状态">{{ selectedEvent.fromState ?? '-' }}</el-descriptions-item>
+          <el-descriptions-item label="后置状态">{{ selectedEvent.toState ?? '-' }}</el-descriptions-item>
+          <el-descriptions-item label="结果">
+            <el-tag :type="resultTagType(selectedEvent.result)" size="small">{{ selectedEvent.result }}</el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item label="原因">{{ selectedEvent.reason ?? '-' }}</el-descriptions-item>
+          <el-descriptions-item label="关联 ID">{{ selectedEvent.correlationId ?? '-' }}</el-descriptions-item>
+        </el-descriptions>
+
+        <div v-if="selectedEvent.context" class="context-section">
+          <h4>上下文（脱敏摘要）</h4>
+          <pre class="context-json">{{ JSON.stringify(selectedEvent.context, null, 2) }}</pre>
+        </div>
+      </div>
+    </el-drawer>
+  </div>
+</template>
+
+<style scoped>
+.audit-page {
+  padding: var(--spacing-md);
+  display: grid;
+  gap: var(--spacing-md);
+}
+
+.page-header {
+  margin-bottom: var(--spacing-sm);
+}
+
+.page-title {
+  margin: 0;
+  font-size: var(--font-size-lg);
+}
+
+.page-desc {
+  margin: var(--spacing-xs) 0 0;
+  color: var(--color-text-secondary);
+}
+
+.filter-form {
+  margin: 0;
+}
+
+.audit-table {
+  cursor: pointer;
+}
+
+.el-pagination {
+  justify-content: flex-end;
+}
+
+.detail-content {
+  display: grid;
+  gap: var(--spacing-md);
+}
+
+.context-section h4 {
+  margin: var(--spacing-sm) 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.context-json {
+  background: var(--color-bg-page, #f5f5f5);
+  padding: var(--spacing-sm);
+  border-radius: var(--radius-sm, 4px);
+  font-size: var(--font-size-xs, 12px);
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 300px;
+}
+</style>
