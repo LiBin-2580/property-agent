@@ -212,6 +212,9 @@ public class AgentToolController {
             }
 
             // 调用消息写入服务（幂等 + 消息写入 + 状态更新在同一事务）
+            // 消息层幂等键派生自工具层幂等键，避免与 ToolPipeline 的 claim 冲突
+            // （M8 链路修复：双层幂等共用同一 key 导致 TASK_IN_PROGRESS）
+            String replyIdempotencyKey = "agent-reply:" + idempotencyKey;
             UUID messageId = agentMessageService.sendAgentReply(
                     ctx.tenantId(),
                     request.conversationId(),
@@ -219,7 +222,7 @@ public class AgentToolController {
                     request.kind(),
                     request.followUpQuestions(),
                     sources,
-                    idempotencyKey);
+                    replyIdempotencyKey);
 
             // 构建 ToolResult
             Map<String, Object> toolResult = new HashMap<>();

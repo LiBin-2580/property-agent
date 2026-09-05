@@ -19,6 +19,7 @@ from fastapi import Depends, FastAPI
 
 from checkpoints.config import CheckpointConfig
 from checkpoints.saver import CheckpointManager
+from env_loader import load_project_env
 from model_gateway.client import ModelGatewayClient
 from runtime.routes import router as runtime_router
 from runtime.service import RuntimeService
@@ -26,6 +27,11 @@ from service_auth.dependencies import require_service_auth
 from service_auth.verifier import ServiceAuthVerifier
 from tool_client.client import ToolClient
 from tool_client.registry import ToolRegistry
+from tool_client.tools import ToolExecutor
+
+# IDE 直接运行时不加载 shell 环境，先补加载项目根 .env（不覆盖已存在变量）。
+# 必须在读取任何环境变量之前执行。
+load_project_env()
 
 APP_VERSION = "0.2.0"
 SERVICE_ID = "agent-runtime"
@@ -57,6 +63,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         service_id=SERVICE_ID,
         secret=os.environ.get("SERVICE_AUTH_KEY_ACTIVE", "dev-placeholder-key"),
     )
+    tool_registry = ToolRegistry()
+    tool_executor = ToolExecutor(tool_client, tool_registry)
 
     # Checkpoint Manager
     checkpoint_config = CheckpointConfig(
@@ -72,12 +80,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             logger.warning("checkpoint_setup_failed", exc_info=True)
 
     # Runtime Service
-    runtime_service = RuntimeService(checkpoint_manager)
+    # 必须注入 model_gateway / tool_executor，否则 _execute_run 依赖检查跳过（M8 链路修复）。
+    runtime_service = RuntimeService(
+        checkpoint_manager,
+        model_gateway=model_gateway,
+        tool_executor=tool_executor,
+    )
 
     # 存入 app.state 供路由 Depends 注入
     app.state.model_gateway = model_gateway
     app.state.tool_client = tool_client
-    app.state.tool_registry = ToolRegistry()
+    app.state.tool_registry = tool_registry
     app.state.checkpoint_manager = checkpoint_manager
     app.state.runtime_service = runtime_service
 
@@ -126,3 +139,18 @@ def create_app(auth_verifier: ServiceAuthVerifier | None = None) -> FastAPI:
 
 
 app = create_app()
+
+
+if __name__ == "__main__":
+    """IDE 直接运行 main.py 时的入口（端口取自 AGENT_RUNTIME_PORT，默认 8081）。
+
+    与 start-dev.ps1（uv run uvicorn --port $env:AGENT_RUNTIME_PORT）行为一致；
+    避免 IDE 运行配置写死端口（如 8000）导致 Java 投递不到。
+    """
+    import uvicorn
+
+    uvicorn.run(
+        "main:app",
+        host="127.0.0.1",
+        port=int(os.environ.get("AGENT_RUNTIME_PORT", "8081")),
+    )

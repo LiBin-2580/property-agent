@@ -305,7 +305,7 @@ from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_excep
     wait=wait_exponential(multiplier=1, min=1, max=10),
 )
 async def call_java_tool(tool_name: str, params: dict) -> dict:
-    response = await http_client.post(f"/internal/tools/{tool_name}", json=params)
+    response = await http_client.post(f"/internal/agent-tools/{tool_name}", json=params)
     response.raise_for_status()
     return response.json()
 ```
@@ -321,7 +321,7 @@ async def call_java_tool(tool_name: str, params: dict) -> dict:
 #### 3.9.1 应用入口
 
 - 使用 `lifespan` 上下文管理器初始化/清理资源，禁止废弃的 `@app.on_event("startup")`。
-- 路由按功能分组（`/internal/runtime/`, `/internal/tools/`），使用 `APIRouter`。
+- 路由按功能分组（`/internal/runtime/`, `/internal/agent-tools/`），使用 `APIRouter`。
 - 依赖注入通过 `Depends()` 实现，禁止在路由函数内手动创建服务实例。
 
 ```python

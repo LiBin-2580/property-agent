@@ -106,13 +106,14 @@ M1—M7 已完成并归档。M8 全部阶段实现完成；M8-4、M8-5 与 M8-6 
 
 ## 进行中
 
-- P009-M8（Agent 治理、审计与运营看板）：**M8 全部阶段实现完成**。M8-4、M8-5、M8-6 已通过独立 Review；治理页面、审计页面、管理首页与业主状态摘要均已验证。M8 范围专项 188/188、Java 全量 631/631、前端 92/92；API v1.1.3，OpenAPI、Client 生成、typecheck、lint、build 与 diff 检查全绿。等待 M8-7 独立 Review 和人工 UAT。
+- P009-M8（Agent 治理、审计与运营看板）：**M8 全部阶段实现完成，主体已合入 main**（PR #35，2026-09-05，main HEAD `9cb1e63`）。M8-4/M8-5/M8-6 已通过独立 Review；治理页面、审计页面、管理首页与业主状态摘要均已验证。M8 分支最新基线：M8 范围专项 188/188、Java 全量 631/631、前端 92/92；API v1.1.3，OpenAPI、Client 生成、typecheck、lint、build 与 diff 检查全绿。M8 分支已 merge 最新 main（链路八断点修复已汇入），待发收尾 PR 合入 main。剩余工作：M8-1/2/3/7/8 独立 Review 收尾与 TEST-UAT-001 人工 UAT。
+- **M8 链路八断点修复已完成并合入 main**（PR #35）：业主消息触发 Agent（发送方语义对齐 AI Agent Spec §6.3，客服补录触发以方案 A 为准；PAUSED 双级检查——发布侧 ConversationAutomationGate 预拦 + 监听侧与 processing_state 置位原子拦截）、Java→Runtime 端口 8000→8081、registry.py 四个 M4 工具路径 `/internal/tools/`→`/internal/agent-tools/`、payload 422、checkpoint 连接、main.py 依赖注入、list_run_metadata 自死锁、reply-message 双层幂等冲突解耦、Agent Runtime IDE 直跑支持（自动加载 .env）。
 
 ## 下一步
 
-1. **M8 Review**：M8-4、M8-5、M8-6 已通过独立 Review；继续完成 M8-7 独立 Review。
-2. **M8 人工 UAT**：M8 全部 Review 通过后执行 TEST-UAT-001 人工验收脚本。
-3. **M8 合并门禁**：已同步 `origin/main`；Java 全量 631/631，最终 PR 仍需 CI 复核。
+1. **M8 收尾 PR**：M8 分支已 merge 最新 main；全量验证通过后发 PR 合入 main。
+2. **M8 Review 收尾**：完成 M8-1/M8-2/M8-3/M8-7/M8-8 独立 Review。
+3. **M8 人工 UAT**：M8 全部 Review 通过后执行 TEST-UAT-001 人工验收脚本。
 
 ## 当前阻塞
 
@@ -134,7 +135,7 @@ M1—M7 已完成并归档。M8 全部阶段实现完成；M8-4、M8-5 与 M8-6 
 
 ## 当前验证状态
 
-- Git：当前 M8 分支已合入 `origin/main`（含 PR #33 M7 完成）；M8-6 Review 修复代码提交为 `41d2996`。
+- Git：PR #35 已合入 main（2026-09-05，HEAD `9cb1e63`，含 M8 主体与链路八断点修复）；M8 分支已 merge 最新 main（含 M8-5/M8-6 Review 修复与证据，至 `c955404`），待发收尾 PR 合入 main。
 - 文档体系：全部稳定文档 Active，追踪矩阵 87 行 `Ready`，无未关闭阻塞级问题。
 - 产品代码基线：
   - Java：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9，Modulith 模块结构验证通过；Flyway V1~V24.3 已落地，`application_role` 无 BYPASSRLS 受 RLS 约束。
