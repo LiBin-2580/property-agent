@@ -6,9 +6,13 @@ import com.propertyagent.server.customerservice.repository.ConversationRepositor
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * 对话上下文只读查询服务实现。
@@ -51,5 +55,20 @@ public class ConversationContextQueryServiceImpl implements ConversationContextQ
         List<Conversation> conversations = conversationRepository.pageByOwner(
                 tenantId, ownerAccountId, 0, 1);
         return conversations.stream().map(Conversation::getId).findFirst();
+    }
+
+    @Override
+    public Map<UUID, String> findControlTargetNames(UUID tenantId, Collection<UUID> conversationIds) {
+        if (conversationIds == null || conversationIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        // 批量查询对话，组装 scopeName
+        List<Conversation> conversations = conversationRepository.findByIds(tenantId, conversationIds);
+        return conversations.stream()
+                .collect(Collectors.toMap(
+                        Conversation::getId,
+                        c -> c.getOwnerAccountId() != null
+                                ? c.getOwnerAccountId().toString().substring(0, 8) + "…的对话"
+                                : "对话 " + c.getId().toString().substring(0, 8)));
     }
 }

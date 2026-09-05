@@ -1,5 +1,7 @@
 package com.propertyagent.server.identity.application;
 
+import com.propertyagent.server.operations.api.AuditEventService;
+import com.propertyagent.server.operations.api.OperationsEvent;
 import com.propertyagent.server.identity.domain.InternalAccount;
 import com.propertyagent.server.identity.api.InternalAccountQueryService;
 import com.propertyagent.server.identity.dto.InternalAccountCreateRequest;
@@ -66,6 +68,8 @@ public class InternalAccountApplicationService implements InternalAccountQuerySe
     private final InternalSessionManager sessionManager;
     private final PasswordEncoder passwordEncoder;
     private final JdbcTemplate jdbcTemplate;
+    private final AuditEventService auditEventService;
+    private final org.springframework.context.ApplicationEventPublisher eventPublisher;
 
     private final UUID seedTenantId;
     private final UUID seedCommunityId;
@@ -78,12 +82,16 @@ public class InternalAccountApplicationService implements InternalAccountQuerySe
             InternalSessionManager sessionManager,
             PasswordEncoder passwordEncoder,
             JdbcTemplate jdbcTemplate,
+            AuditEventService auditEventService,
+            org.springframework.context.ApplicationEventPublisher eventPublisher,
             @Value("${app.seed.tenant-id}") UUID seedTenantId,
             @Value("${app.seed.community-id}") UUID seedCommunityId) {
         this.accountRepository = accountRepository;
         this.sessionManager = sessionManager;
         this.passwordEncoder = passwordEncoder;
         this.jdbcTemplate = jdbcTemplate;
+        this.auditEventService = auditEventService;
+        this.eventPublisher = eventPublisher;
         this.seedTenantId = seedTenantId;
         this.seedCommunityId = seedCommunityId;
     }
@@ -114,9 +122,41 @@ public class InternalAccountApplicationService implements InternalAccountQuerySe
                 && passwordEncoder.matches(request.password(), account.getPasswordHash());
         if (!valid) {
             recordFailure(request.username());
+            // appendIsolated：外层即将抛异常回滚，审计必须在独立事务中持久化
+            // 未知用户名使用稳定脱敏 subject key（不使用无意义随机 object ID）
+            UUID subjectKey = account != null ? account.getId()
+                    : UUID.nameUUIDFromBytes(("unknown:" + request.username()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            auditEventService.appendIsolated(new OperationsEvent(
+                    UUID.randomUUID(),
+                    seedTenantId, seedCommunityId,
+                    Instant.now(),
+                    AuditEventService.DOMAIN_SECURITY,
+                    AuditEventService.ACTOR_STAFF,
+                    account != null ? account.getId() : null,
+                    request.username(),
+                    subjectKey,
+                    "LOGIN_FAILED", null,
+                    "internal_account", subjectKey,
+                    null, null,
+                    AuditEventService.RESULT_FAILURE,
+                    "账号或密码错误", null, null));
             throw new BusinessException("UNAUTHENTICATED", HttpStatus.UNAUTHORIZED, "账号或密码错误");
         }
         clearFailure(request.username());
+
+        // 登录成功审计（同事务，通过 BEFORE_COMMIT 持久化）
+        eventPublisher.publishEvent(new OperationsEvent(
+                UUID.randomUUID(),
+                seedTenantId, seedCommunityId,
+                Instant.now(),
+                AuditEventService.DOMAIN_IDENTITY,
+                AuditEventService.ACTOR_STAFF,
+                account.getId(), account.getUsername(),
+                null, "LOGIN_SUCCEEDED", null,
+                "internal_account", account.getId(),
+                null, null,
+                AuditEventService.RESULT_SUCCESS,
+                null, null, null));
 
         List<String> roles = accountRepository.findEffectiveRoles(seedTenantId, account.getId());
         InternalAccountPrincipal principal = new InternalAccountPrincipal(

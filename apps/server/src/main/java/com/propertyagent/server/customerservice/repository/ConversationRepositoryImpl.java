@@ -6,6 +6,8 @@ import com.propertyagent.server.customerservice.domain.Conversation;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -142,6 +144,16 @@ public class ConversationRepositoryImpl implements ConversationRepository {
     }
 
     /** LIKE 模式转义：\\ % _ 前缀反斜杠，配合 ESCAPE '\\' 使用。 */
+    @Override
+    public List<Conversation> findByIds(UUID tenantId, Collection<UUID> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return conversationMapper.selectList(new LambdaQueryWrapper<Conversation>()
+                .eq(Conversation::getTenantId, tenantId)
+                .in(Conversation::getId, ids));
+    }
+
     private static String escapeLike(String keyword) {
         return keyword.replace("\\", "\\\\")
                 .replace("%", "\\%")

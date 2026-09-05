@@ -53,7 +53,7 @@ class ToolClient:
 
         Args:
             method: HTTP 方法（GET/POST）
-            path: 请求路径（如 /internal/tools/query-context）
+            path: 请求路径（如 /internal/agent-tools/query-context）
             body: 请求体（可空）
             agent_run_id: Agent Run ID（X-Agent-Run-Id）
             idempotency_key: 幂等键（写工具必填）

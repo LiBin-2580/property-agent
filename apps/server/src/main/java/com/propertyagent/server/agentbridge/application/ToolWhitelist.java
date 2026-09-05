@@ -39,7 +39,8 @@ public class ToolWhitelist {
         register(new ToolSpec("query-context", "L1", false, Set.of()));
         register(new ToolSpec("knowledge-search", "L1", false, Set.of()));
         register(new ToolSpec("reply-message", "L1", true, Set.of()));
-        register(new ToolSpec("create-work-item", "L3", true, Set.of()));
+        register(new ToolSpec("create-work-item", "L3", true,
+                Set.of("CUSTOMER_SERVICE", "WORK_ORDER", "COLLECTION")));
 
         // M5 注册维修 Agent 工具（Agent Spec §11 AGENT-002，仅 WORK_ORDER 类型）
         register(new ToolSpec("query-work-order-context", "L1", false, Set.of("WORK_ORDER")));

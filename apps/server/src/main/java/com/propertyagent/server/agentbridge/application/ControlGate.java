@@ -39,34 +39,38 @@ public class ControlGate {
      * 或三范围任一 PAUSED：CONVERSATION(conversationId)、OWNER(ownerAccountId)、AGENT(agentType)。</p>
      *
      * @param ctx            工具上下文
-     * @param conversationId 对话 ID
+     * @param conversationId 对话 ID；无对话目标的写工具传 {@code null}
      * @throws BusinessException 对话被接管或暂停时 409 STATE_CONFLICT
      */
     public void assertWritable(ToolContext ctx, UUID conversationId) {
-        // 1. HUMAN_TAKEOVER 检查（M3）
+        // 1. AGENT 级暂停对所有写工具生效，包括没有 conversationId 的工具。
+        UUID agentScopeId = AgentScopeConstants.resolve(ctx.agentType());
+        if (agentScopeId != null
+                && agentControlQueryService.isPaused(ScopeType.AGENT, agentScopeId)) {
+            throw new AgentPausedException();
+        }
+
+        // 无对话目标时，只需执行全局 Agent 门禁。
+        if (conversationId == null) {
+            return;
+        }
+
+        // 2. HUMAN_TAKEOVER 检查（M3）
         if (!conversationControlQueryService.isAgentWriteAllowed(ctx.tenantId(), conversationId)) {
             throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "对话已人工接管");
         }
 
-        // 2. PAUSED 三范围检查（M4-3，AC-008）
-        // 2a. CONVERSATION 级暂停
+        // 3. CONVERSATION 级暂停
         if (agentControlQueryService.isPaused(ScopeType.CONVERSATION, conversationId)) {
             throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "对话已暂停，Agent 写操作被拒绝");
         }
 
-        // 2b. OWNER 级暂停（经 ConversationContextQueryService 查 ownerAccountId）
+        // 4. OWNER 级暂停（经 ConversationContextQueryService 查 ownerAccountId）
         ConversationContextQueryService.ConversationContext context =
                 conversationContextQueryService.getContext(ctx.tenantId(), conversationId);
         if (context != null && context.ownerAccountId() != null
                 && agentControlQueryService.isPaused(ScopeType.OWNER, context.ownerAccountId())) {
             throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "业主已暂停，Agent 写操作被拒绝");
-        }
-
-        // 2c. AGENT 级暂停（经 AgentScopeConstants 映射 agentType）
-        UUID agentScopeId = AgentScopeConstants.resolve(ctx.agentType());
-        if (agentScopeId != null
-                && agentControlQueryService.isPaused(ScopeType.AGENT, agentScopeId)) {
-            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "Agent 已暂停，写操作被拒绝");
         }
     }
 }

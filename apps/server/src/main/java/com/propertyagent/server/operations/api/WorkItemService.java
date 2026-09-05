@@ -12,15 +12,7 @@ import java.util.Optional;
 public interface WorkItemService {
 
     /**
-     * 创建工单。
-     *
-     * @param tenantId     租户 ID
-     * @param communityId  小区 ID
-     * @param type         工单类型（CONVERSATION/WORK_ORDER_INSPECTION/COLLECTION/APPROVAL/FAILED_TASK/L3_CASE/AGENT_RECOVERY）
-     * @param objectId     关联对象 ID（可空）
-     * @param summary      材料摘要
-     * @param assignedToId 指派人 ID（可空）
-     * @return 工单 ID
+     * 创建工单（无歧义类型：CONVERSATION, WORK_ORDER_INSPECTION, WORK_ORDER_TIMEOUT, COLLECTION, AGENT_RECOVERY）。
      */
     UUID createWorkItem(UUID tenantId, UUID communityId, String type,
                         UUID objectId, String summary, UUID assignedToId);
@@ -28,8 +20,22 @@ public interface WorkItemService {
     UUID createWorkItem(UUID tenantId, UUID communityId, String type,
                         UUID objectId, String summary, UUID assignedToId, String businessKey);
 
+    /**
+     * 创建工单（共享类型必须传可信 businessDomain：L3_CASE/APPROVAL/FAILED_TASK）。
+     */
+    UUID createWorkItem(UUID tenantId, UUID communityId, String type,
+                        UUID objectId, String summary, UUID assignedToId, String businessKey,
+                        String businessDomain);
+
     UUID createWorkItemIfAbsent(UUID tenantId, UUID communityId, String type,
                                 UUID objectId, String summary, UUID assignedToId, String businessKey);
+
+    /**
+     * 幂等创建工单（共享类型必须传可信 businessDomain）。
+     */
+    UUID createWorkItemIfAbsent(UUID tenantId, UUID communityId, String type,
+                                UUID objectId, String summary, UUID assignedToId, String businessKey,
+                                String businessDomain);
 
     Optional<UUID> findByBusinessKey(UUID tenantId, String businessKey);
 }

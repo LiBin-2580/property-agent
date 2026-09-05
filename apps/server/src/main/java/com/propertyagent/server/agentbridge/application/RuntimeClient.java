@@ -36,7 +36,7 @@ public class RuntimeClient {
     private final ServiceAuthSigner signer;
 
     public RuntimeClient(
-            @Value("${agent-runtime.url:http://localhost:8000}") String runtimeUrl,
+            @Value("${agent-runtime.url:http://127.0.0.1:8081}") String runtimeUrl,
             ServiceAuthSigner signer) {
         this.signer = signer;
 
@@ -67,13 +67,15 @@ public class RuntimeClient {
      */
     public AgentRunResponse submitAgentRun(AgentRun run) {
         String path = SUBMIT_PATH;
+        // payload 在 agent_run 表为 JSON 字符串，需解析为 Map 提交（Runtime 契约 payload: dict）
+        Map<String, Object> payload = parsePayload(run.getPayload());
         Map<String, Object> body = Map.of(
                 "agentRunId", run.getAgentRunId().toString(),
                 "agentType", run.getAgentType(),
                 "tenantId", run.getTenantId().toString(),
                 "communityId", run.getCommunityId().toString(),
                 "payloadVersion", run.getPayloadVersion(),
-                "payload", run.getPayload(),
+                "payload", payload,
                 "correlationId", run.getCorrelationId() != null ? run.getCorrelationId() : ""
         );
 
@@ -184,6 +186,25 @@ public class RuntimeClient {
             return mapper.writeValueAsBytes(obj);
         } catch (Exception ex) {
             throw new RuntimeException("JSON 序列化失败", ex);
+        }
+    }
+
+    /**
+     * 解析 agent_run.payload（JSON 字符串）为 Map，供 Runtime 契约 payload: dict 提交。
+     * 解析失败按业务错误处理（Dispatcher 置 FAILED + 登记 failed_task，不静默丢载荷）。
+     */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> parsePayload(String payloadJson) {
+        try {
+            com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+            Object parsed = mapper.readValue(payloadJson, Object.class);
+            if (parsed instanceof Map<?, ?> map) {
+                return (Map<String, Object>) map;
+            }
+            throw new RuntimeException("payload 不是 JSON 对象");
+        } catch (Exception ex) {
+            log.warn("runtime_payload_parse_error payloadJson={}", payloadJson);
+            throw new RuntimeBusinessException(422, "AgentRun payload 解析失败: " + ex.getMessage());
         }
     }
 

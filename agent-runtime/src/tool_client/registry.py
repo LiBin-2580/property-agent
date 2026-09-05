@@ -28,28 +28,28 @@ _TOOLS: dict[str, ToolSpec] = {
         risk_level=ToolRiskLevel.L1_READ,
         writable=False,
         requires_idempotency_key=False,
-        endpoint="/internal/tools/query-context",
+        endpoint="/internal/agent-tools/query-context",
     ),
     "knowledge-search": ToolSpec(
         name="knowledge-search",
         risk_level=ToolRiskLevel.L1_READ,
         writable=False,
         requires_idempotency_key=False,
-        endpoint="/internal/tools/knowledge-search",
+        endpoint="/internal/agent-tools/knowledge-search",
     ),
     "reply-message": ToolSpec(
         name="reply-message",
         risk_level=ToolRiskLevel.L1_WRITE,
         writable=True,
         requires_idempotency_key=True,
-        endpoint="/internal/tools/reply-message",
+        endpoint="/internal/agent-tools/reply-message",
     ),
     "create-work-item": ToolSpec(
         name="create-work-item",
         risk_level=ToolRiskLevel.L3,
         writable=True,
         requires_idempotency_key=True,
-        endpoint="/internal/tools/create-work-item",
+        endpoint="/internal/agent-tools/create-work-item",
     ),
     # M5 客服 Agent 工具（AGENT-001, Agent Spec §11）
     "create-work-order": ToolSpec(

@@ -1,13 +1,13 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.0.8
+  version: 1.1.2
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-08-29
+  last_updated: 2026-09-03
   last_reviewed: 2026-08-27
   source_of_truth_for:
     - HTTP API 字段与协议
@@ -22,12 +22,12 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.0.8
+  version: 1.1.2
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
 
-    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.0.7；每次契约修订递增。
+    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.2；每次契约修订递增。
 
     权威事实来源：
     - 需求与验收：docs/02-v1-prd.md
@@ -2663,44 +2663,66 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AgentControlPage'
-  /agent-controls/{controlId}/pause:
+  /agent-controls/pause:
     post:
       operationId: pauseAgentControl
       tags: [agent-controls]
       summary: 暂停自动动作
-      description: 经理暂停 Agent 或指定业主全部自动动作；客服暂停业主对话；财务人工暂停催缴（FR-AGT-006）。
-        暂停不删除任务与审计（US-008）。
+      description: >
+        经理暂停 Agent 或指定业主全部自动动作；客服暂停业主对话；财务人工暂停催缴（FR-AGT-006）。
+        暂停不删除任务与审计（US-008）。幂等 upsert：scopeType+scopeId 已暂停时返回现有控制项。
+        BLK-P009-001/002 决策。
       x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      x-role-domains: >
+        ROLE-001 全域；ROLE-002 客服域（CONVERSATION）；ROLE-003 财务域（COLLECTION）；
+        AGENT scope 仅 ROLE-001。
       parameters:
-        - { $ref: '#/components/parameters/AgentControlIdParam' }
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/AgentControlActionRequest'
+              $ref: '#/components/schemas/AgentControlPauseRequest'
       responses:
         '200':
-          description: 已暂停
+          description: 已暂停（幂等：已暂停时返回现有控制项）
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/AgentControlResponse'
-  /agent-controls/{controlId}/resume:
+        '404':
+          description: scopeType+scopeId 指向的对象不存在或不属于当前 Tenant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: 版本冲突（并发 resume 后再 pause）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /agent-controls/resume:
     post:
       operationId: resumeAgentControl
       tags: [agent-controls]
       summary: 恢复自动动作
-      description: 恢复必须校验对应业务权限并记录原因（FR-AGT-006）。
+      description: >
+        恢复必须校验对应业务权限并记录原因（FR-AGT-006）。
+        使用 If-Match 版本头防止并发。BLK-P009-002 决策。
       x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      x-role-domains: >
+        ROLE-001 全域；ROLE-002 客服域（CONVERSATION）；ROLE-003 财务域（COLLECTION）；
+        AGENT scope 仅 ROLE-001。
       parameters:
-        - { $ref: '#/components/parameters/AgentControlIdParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/AgentControlActionRequest'
+              $ref: '#/components/schemas/AgentControlResumeRequest'
       responses:
         '200':
           description: 已恢复
@@ -2708,15 +2730,31 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AgentControlResponse'
+        '404':
+          description: 控制项不存在或不属于当前 Tenant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: 版本冲突（返回最新状态快照）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentControlConflictProblem'
   /failed-tasks:
     get:
       operationId: listFailedTasks
       tags: [agent-controls]
       summary: 失败任务列表
-      description: 工具失败、模型失败与权限失败任务（FR-AGT-009、FR-AGT-010、FLOW-007）；达到最大尝试
+      description: >
+        工具失败、模型失败与权限失败任务（FR-AGT-009、FR-AGT-010、FLOW-007）；达到最大尝试
         次数后进入本列表，不静默丢弃（System Design 任务语义）；失败不得造成重复派单、重复提醒或重复
         账务记录。
       x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      x-role-domains: >
+        ROLE-001 全域；ROLE-002 CUSTOMER_SERVICE 域；ROLE-003 BILLING/COLLECTION 域；
+        ROLE-004 无入口。
       parameters:
         - { $ref: '#/components/parameters/OffsetParam' }
         - { $ref: '#/components/parameters/LimitParam' }
@@ -2735,10 +2773,20 @@ paths:
       operationId: takeoverFailedTask
       tags: [agent-controls]
       summary: 接管失败任务
-      description: 人工接管后在业务页面处理（FLOW-007）。
+      description: >
+        人工接管后在业务页面处理（FLOW-007）。接管原子创建 FAILED_TASK WorkItem。
+        BLK-P009-003 决策：FAILED → TAKEN_OVER。
+        幂等：同 Idempotency-Key 同载荷返回首次结果；同 Key 不同载荷 409。
+        三类 409（VERSION_CONFLICT / STATE_CONFLICT / IDEMPOTENCY_CONFLICT）均返回
+        FailedTaskConflictProblem，前端可用 current 字段直接刷新列表。
       x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      x-role-domains: >
+        ROLE-001 全域；ROLE-002 CUSTOMER_SERVICE 域；ROLE-003 BILLING/COLLECTION 域；
+        ROLE-004 无入口。
       parameters:
         - { $ref: '#/components/parameters/FailedTaskIdParam' }
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
       responses:
         '200':
           description: 已接管
@@ -2746,28 +2794,85 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FailedTaskResponse'
+        '400':
+          description: 请求参数不合法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: 当前角色无权接管该业务域
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: 失败任务不存在或不属于当前 Tenant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: >
+            VERSION_CONFLICT（If-Match 版本不一致，返回最新状态快照）；
+            STATE_CONFLICT（已接管或已恢复）；
+            IDEMPOTENCY_CONFLICT（同 Key 不同载荷）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FailedTaskConflictProblem'
   /failed-tasks/{taskId}/retry:
     post:
       operationId: retryFailedTask
       tags: [agent-controls]
       summary: 重试失败任务
-      description: 业务状态仍有效时人工请求重试（FLOW-007）；需要 Idempotency-Key。
+      description: >
+        业务状态仍有效时人工请求重试（FLOW-007）。
+        需要 Idempotency-Key + If-Match 版本头。
+        BLK-P009-003 决策：FAILED/TAKEN_OVER → RETRY_SUBMITTED。
+        三类 409（VERSION_CONFLICT / STATE_CONFLICT / IDEMPOTENCY_CONFLICT）均返回
+        FailedTaskConflictProblem，前端可用 current 字段直接刷新列表。
       x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      x-role-domains: >
+        ROLE-001 全域；ROLE-002 CUSTOMER_SERVICE 域；ROLE-003 BILLING/COLLECTION 域；
+        ROLE-004 无入口。
       parameters:
         - { $ref: '#/components/parameters/FailedTaskIdParam' }
         - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
       responses:
         '202':
           description: 重试已提交
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TaskResponse'
-        '409':
-          description: 业务状态已变化不可重试 code=STATE_CONFLICT
+                $ref: '#/components/schemas/FailedTaskRetryResponse'
+        '400':
+          description: 请求参数不合法或 retryable=false
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: 当前角色无权重试该业务域
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: 失败任务不存在或不属于当前 Tenant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: >
+            VERSION_CONFLICT（If-Match 版本不一致，返回最新状态快照）；
+            STATE_CONFLICT（业务状态已变化不可重试）；
+            IDEMPOTENCY_CONFLICT（同 Key 不同载荷或重复重试）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FailedTaskConflictProblem' }
   /my-work-items:
     get:
       operationId: listMyWorkItems
@@ -2794,8 +2899,14 @@ paths:
       operationId: getDashboardSummary
       tags: [dashboard]
       summary: 管理看板摘要
-      description: 待处理工单、超时工单、欠费摘要、待审批、服务争议与 Agent 暂停状态（FR-OPS-006）。
-      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      description: >
+        待处理工单、超时工单、欠费摘要、待审批、服务争议与 Agent 暂停状态（FR-OPS-006）。
+        BLK-P009-005 决策：pendingWorkItems 按本人可处理；其他指标按角色可见业务域的 Tenant 汇总；
+        金额使用 Decimal 字符串。查询失败降级为明确不可用，不伪造 0。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003, ROLE-004]
+      x-role-domains: >
+        ROLE-001 全域；ROLE-002 CUSTOMER_SERVICE；ROLE-003 BILLING/COLLECTION；
+        ROLE-004 WORK_ORDER 范围按本人可处理；ROLE-005 不进入管理 Dashboard。
       responses:
         '200':
           description: 看板摘要
@@ -2808,9 +2919,17 @@ paths:
       operationId: listAuditEvents
       tags: [audit]
       summary: 审计查询
-      description: 按时间、业务对象、人员、Agent、风险等级与结果查询（FR-OPS-003、US-009）。审计覆盖
+      description: >
+        按时间、业务对象、人员、Agent、风险等级与结果查询（FR-OPS-003、US-009）。审计覆盖
         登录安全事件、导入、关键业务变更、Agent 决策、工具调用、审批与暂停接管（FR-OPS-001），且普通
-        业务用户不得修改或删除（FR-OPS-002）。ROLE-001 全部查询；其他角色仅本人业务范围（PRD 权限矩阵）。
+        业务用户不得修改或删除（FR-OPS-002）。
+        BLK-P009-004 决策：ROLE-001 全域；ROLE-002 CUSTOMER_SERVICE；ROLE-003 BILLING/COLLECTION；
+        ROLE-004 subjectActorId/assignedToId=本人范围内的 WORK_ORDER；多角色并集。
+        审批事件域按目标对象归属：WORK_ORDER_ASSIGNMENT→WORK_ORDER，COLLECTION_RESUME/COLLECTION_LETTER_SEND→COLLECTION，
+        通用审批基础设施事件 APPROVAL 默认仅 ROLE-001。
+        SECURITY 域特殊规则：ROLE-001 可查询 Tenant 全部安全审计；
+        其他内部角色只允许查询 actorId=本人的安全事件。
+        错误域映射不得扩大权限。
       x-roles: [ROLE-001, ROLE-002, ROLE-003, ROLE-004]
       parameters:
         - { $ref: '#/components/parameters/OffsetParam' }
@@ -2821,19 +2940,36 @@ paths:
         - name: to
           in: query
           schema: { type: string, format: date-time }
+        - name: businessDomain
+          in: query
+          schema:
+            $ref: '#/components/schemas/BusinessDomain'
         - name: objectType
           in: query
           schema: { type: string }
         - name: objectId
           in: query
           schema: { type: string, format: uuid }
+        - name: actorType
+          in: query
+          schema:
+            $ref: '#/components/schemas/AuditActorType'
+        - name: actorId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: action
+          in: query
+          schema: { type: string, description: 审计动作（如 LOGIN_FAILED、TOOL_CALL、APPROVAL_DECISION） }
         - name: riskLevel
           in: query
           schema:
             $ref: '#/components/schemas/RiskLevel'
-        - name: actorId
+        - name: result
           in: query
-          schema: { type: string, format: uuid }
+          schema: { type: string, enum: [SUCCESS, FAILURE, REJECTED] }
+        - name: correlationId
+          in: query
+          schema: { type: string }
       responses:
         '200':
           description: 审计分页列表
@@ -4956,7 +5092,7 @@ components:
       enum: [ACTIVE, PAUSED]
     AgentControlResponse:
       type: object
-      required: [id, scopeType, scopeId, state, operatedBy, operatedAt]
+      required: [id, scopeType, scopeId, scopeName, state, reason, operatedBy, operatedAt, version]
       properties:
         id: { type: string, format: uuid }
         scopeType: { $ref: '#/components/schemas/AgentControlScope' }
@@ -4968,33 +5104,89 @@ components:
         operatedAt: { type: string, format: date-time }
         version: { type: string }
     AgentControlPage:
-      allOf:
-        - $ref: '#/components/schemas/PageInfo'
-        - type: object
-          required: [items]
-          properties:
-            items:
-              type: array
-              items: { $ref: '#/components/schemas/AgentControlResponse' }
-    AgentControlActionRequest:
       type: object
-      required: [reason]
+      required: [offset, limit, total, items]
       properties:
+        offset: { type: integer, minimum: 0 }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        total: { type: integer, minimum: 0 }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AgentControlResponse' }
+    AgentControlConflictProblem:
+      description: VERSION_CONFLICT 时返回当前状态快照
+      allOf:
+        - $ref: '#/components/schemas/ProblemDetails'
+        - type: object
+          required: [current]
+          properties:
+            current:
+              $ref: '#/components/schemas/AgentControlResponse'
+    FailedTaskConflictProblem:
+      description: M8-3a 冻结：takeover/retry 409 统一返回当前失败任务状态快照（VERSION_CONFLICT / STATE_CONFLICT / IDEMPOTENCY_CONFLICT，current 为必填最新 FailedTaskResponse）
+      allOf:
+        - $ref: '#/components/schemas/ProblemDetails'
+        - type: object
+          required: [current]
+          properties:
+            current:
+              $ref: '#/components/schemas/FailedTaskResponse'
+    AgentControlPauseRequest:
+      type: object
+      required: [scopeType, scopeId, reason]
+      description: BLK-P009-001 决策：pause 使用 scopeType+scopeId 幂等 upsert
+      properties:
+        scopeType: { $ref: '#/components/schemas/AgentControlScope' }
+        scopeId: { type: string, format: uuid, description: AGENT=预置 UUID，OWNER=ownerAccountId，CONVERSATION=conversationId，COLLECTION=collectionTaskId }
         reason: { type: string, minLength: 1, maxLength: 500 }
+    AgentControlResumeRequest:
+      type: object
+      required: [scopeType, scopeId, reason]
+      description: BLK-P009-001 决策：resume 使用 scopeType+scopeId + If-Match 版本
+      properties:
+        scopeType: { $ref: '#/components/schemas/AgentControlScope' }
+        scopeId: { type: string, format: uuid }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    FailedTaskStatus:
+      type: string
+      enum: [FAILED, TAKEN_OVER, RETRY_SUBMITTED, RECOVERED]
+      description: >
+        BLK-P009-003 决策：FAILED=最终失败等待处理；TAKEN_OVER=人工已接管；
+        RETRY_SUBMITTED=重试已提交等待结果；RECOVERED=重试成功恢复正常。
+    FailedTaskSourceType:
+      type: string
+      enum: [AGENT_RUN, WORKFLOW_TASK]
+      description: 失败任务来源类型
     FailedTaskResponse:
       type: object
-      required: [id, taskType, status, attempts, createdAt]
+      required: [id, sourceType, sourceId, businessDomain, taskType, status, attempts, maxAttempts, retryable, version, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
+        sourceType: { $ref: '#/components/schemas/FailedTaskSourceType' }
+        sourceId: { type: string, format: uuid, description: 来源对象 ID（agent_run_id 或 workflow_task id） }
+        businessDomain: { $ref: '#/components/schemas/BusinessDomain', description: 可信来源业务域（登记时由来源解析，客户端不得提交或覆盖；用于角色域授权） }
         taskType: { type: string }
-        status: { $ref: '#/components/schemas/TaskState' }
+        status: { $ref: '#/components/schemas/FailedTaskStatus' }
         attempts: { type: integer, minimum: 0 }
         maxAttempts: { type: integer, minimum: 1 }
         lastErrorCode: { type: string }
         lastErrorMessage: { type: string }
         retryable: { type: boolean }
-        correlationId: { type: string }
+        correlationId: { type: [string, "null"] }
+        takeoverBy: { type: [string, "null"], format: uuid, description: 接管人 ID（TAKEN_OVER 时非空） }
+        takeoverAt: { type: [string, "null"], format: date-time }
+        takeoverWorkItemId: { type: [string, "null"], format: uuid, description: 接管创建的 FAILED_TASK WorkItem ID }
+        retryTaskId: { type: [string, "null"], format: uuid, description: 重试创建的新任务 ID（RETRY_SUBMITTED 时非空） }
+        version: { type: string, description: 并发版本（乐观锁） }
         createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    FailedTaskRetryResponse:
+      type: object
+      required: [failedTask, task]
+      description: retry 202 响应：返回更新后的失败任务和新创建的重试任务
+      properties:
+        failedTask: { $ref: '#/components/schemas/FailedTaskResponse' }
+        task: { $ref: '#/components/schemas/TaskResponse' }
     FailedTaskPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
@@ -5034,45 +5226,68 @@ components:
               items: { $ref: '#/components/schemas/WorkItemResponse' }
     DashboardSummary:
       type: object
-      required: [pendingWorkItems, pendingApprovals, arrearsSummary]
+      required: [pendingWorkItems, pendingApprovals, arrearsSummary, unavailableMetrics]
       properties:
-        pendingWorkItems: { type: integer, minimum: 0 }
-        overdueWorkOrders: { type: integer, minimum: 0 }
-        pendingApprovals: { type: integer, minimum: 0 }
-        activeDisputes: { type: integer, minimum: 0 }
+        pendingWorkItems: { type: ["integer", "null"], minimum: 0, description: 按当前操作者可处理范围；查询失败返回 null }
+        overdueWorkOrders: { type: ["integer", "null"], minimum: 0, description: 按角色可见 WORK_ORDER；查询失败返回 null }
+        pendingApprovals: { type: ["integer", "null"], minimum: 0, description: 按目标业务域；查询失败返回 null }
+        activeDisputes: { type: ["integer", "null"], minimum: 0, description: 按角色可见 COLLECTION；查询失败返回 null }
         pausedAgents:
-          type: array
+          type: ["array", "null"]
           items:
             type: object
             properties:
               scopeName: { type: string }
               reason: { type: string }
         arrearsSummary:
-          type: object
+          type: ["object", "null"]
           required: [count, amount]
           properties:
             count: { type: integer, minimum: 0 }
             amount: { $ref: '#/components/schemas/Money' }
+        unavailableMetrics:
+          type: array
+          description: 查询失败的指标明细；空数组表示全部可用
+          items:
+            type: object
+            required: [metric, code]
+            properties:
+              metric: { type: string, description: 失败指标名 }
+              code: { type: string, description: 错误码 }
+              message: { type: string, description: 错误信息 }
+    BusinessDomain:
+      type: string
+      enum: [IDENTITY, PROPERTY, CUSTOMER_SERVICE, WORK_ORDER, BILLING, COLLECTION, APPROVAL, AGENT, OPERATIONS, SECURITY]
+      description: 审计事件业务域（用于角色域裁剪）
+    AuditActorType:
+      type: string
+      enum: [STAFF, OWNER, AGENT, SYSTEM, WORKER]
+      description: 审计事件操作者类型（AuditEventResponse.actorType 和 listAuditEvents 查询参数共用）
     AuditEventResponse:
       type: object
-      required: [id, occurredAt, actorType, action, objectType, objectId, result]
+      required: [id, businessDomain, occurredAt, actorType, action, objectType, objectId, result]
       properties:
         id: { type: string, format: uuid }
+        businessDomain: { $ref: '#/components/schemas/BusinessDomain' }
         occurredAt: { type: string, format: date-time }
-        actorType:
-          type: string
-          enum: [STAFF, OWNER, AGENT, SYSTEM, WORKER]
-        actorId: { type: string, format: uuid }
-        actorName: { type: string }
+        actorType: { $ref: '#/components/schemas/AuditActorType' }
+        actorId: { type: [string, "null"], format: uuid, description: 操作者 ID（SYSTEM/WORKER 可能为 null） }
+        actorName: { type: [string, "null"] }
+        subjectActorId: { type: [string, "null"], format: uuid, description: 被操作人/Agent ID（如暂停某 Agent、接管某人的任务） }
         action: { type: string }
         riskLevel: { $ref: '#/components/schemas/RiskLevel' }
         objectType: { type: string }
         objectId: { type: string, format: uuid }
         fromState: { type: string }
         toState: { type: string }
-        result: { type: string, description: 成功/拒绝/失败/审批等结果 }
+        result: { type: string, enum: [SUCCESS, FAILURE, REJECTED], description: 审计结果 }
         reason: { type: string }
-        correlationId: { type: string }
+        correlationId: { type: [string, "null"], description: 关联 ID（同一业务操作链） }
+        context:
+          type: [object, "null"]
+          description: >
+            脱敏上下文摘要（JSONB）。只存引用与脱敏信息，禁止消息全文、附件内容、凭据或 Prompt。
+            单条上限由实现测试确定。
     AuditEventPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
@@ -5092,9 +5307,13 @@ components:
         id: { type: string, format: uuid }
         type: { type: string, description: 任务类型（导入校验/提醒发送/审批过期/Agent Run 等） }
         status: { $ref: '#/components/schemas/TaskState' }
+        sourceType: { type: string, enum: [IMPORT_BATCH, WORKFLOW_TASK, AGENT_RUN], description: 来源类型 }
+        sourceId: { type: string, format: uuid, description: 来源对象 ID }
         attempts: { type: integer, minimum: 0 }
         lastError: { type: string }
         resultSummary: { type: string }
+        correlationId: { type: [string, "null"], description: 关联 ID }
+        version: { type: [string, "null"], description: 来源版本 }
         createdAt: { type: string, format: date-time }
         finishedAt: { type: [string, "null"], format: date-time }
     AgentRunState:
@@ -5468,3 +5687,43 @@ x-revisions:
   - 版本: 1.0.7
     日期: 2026-08-27
     内容: M5-4 Review：ApprovalDecisionRequest 增加可选 repairerId；工单 L2 审批允许沿用快照候选或由经理选择 ACTIVE ROLE-004；批准幂等、动作级角色、失效/过期和执行器语义对齐 P007 v1.0.9。
+  - 版本: 1.0.8
+    日期: 2026-08-29
+    内容: M7 催缴契约激活：collection 相关端点与 Schema 补充（collection-tasks、payment-promises、service-disputes、催缴 Agent 工具端点）。
+  - 版本: 1.0.9
+    日期: 2026-08-31
+    内容: M8-0 编码就绪 + Review follow-up（3 轮）：AgentControl pause/resume 改为 scopeType+scopeId 幂等 upsert（BLK-P009-001/002）；
+      FailedTaskStatus 四态含 RETRY→FAILED 回退路径（BLK-P009-003）；
+      FailedTaskResponse 增加 businessDomain/sourceType/sourceId/takeoverWorkItemId/retryTaskId/version/updatedAt，
+      businessDomain 为可信来源域（登记时由来源解析，客户端不得提交），用于角色域授权；
+      retry 202 返回 FailedTaskRetryResponse（task 引用 TaskResponse）；
+      AuditActorType 共享 Schema（STAFF/OWNER/AGENT/SYSTEM/WORKER）；
+      BusinessDomain 10 域枚举含 PROPERTY/WORK_ORDER；
+      角色域权限修正：ROLE-003 仅 BILLING/COLLECTION（不含 APPROVAL），
+      ROLE-004 仅 subjectActorId=本人范围内的 WORK_ORDER；
+      审批事件域按目标对象归属（WORK_ORDER_ASSIGNMENT→WORK_ORDER、COLLECTION_RESUME/LETTER_SEND→COLLECTION、通用 APPROVAL 仅 ROLE-001）；
+      错误域映射不得扩大权限；
+      审计增强 subjectActorId/correlationId/context、actorId/actorName nullable、SECURITY 域规则；
+      listAuditEvents 增加 businessDomain/actorType/action/result/correlationId 查询参数；
+      takeover 补 Idempotency-Key + If-Match + 400/403/404，retry 补 If-Match + 400/403/404，
+      409 明确 VERSION_CONFLICT/STATE_CONFLICT/IDEMPOTENCY_CONFLICT；
+      failed-tasks 三端点补 x-role-domains。
+  - 版本: 1.1.0
+    日期: 2026-09-02
+    内容: M8-2 AgentControl 全范围管理：pause/resume/list 端点，scopeType+scopeId 幂等 upsert，
+      Idempotency-Key/If-Match，400/403/404/409，AgentControlResponse/Page/PauseRequest/ResumeRequest。
+  - 版本: 1.1.1
+    日期: 2026-09-02
+    内容: >-
+      AgentControlResponse.required 增加 scopeName/reason/version；AgentControlPage 改为
+      offset/limit/total/items 独立 Schema；新增 AgentControlConflictProblem（含 current 字段引用
+      AgentControlResponse）；resume 409 使用 AgentControlConflictProblem。
+  - 版本: 1.1.2
+    日期: 2026-09-03
+    内容: >-
+      M8-3a 失败任务契约冻结——新增 FailedTaskConflictProblem（VERSION_CONFLICT 返回当前
+      FailedTaskResponse 快照）；takeover/retry 409 改用 FailedTaskConflictProblem；
+      冻结来源 SPI（AGENT_RUN/WORKFLOW_TASK 仅通过公开端口查询、重试和回写）；
+      冻结 business key（takeover WorkItem = "failed-task:takeover:{failedTaskId}"，
+      retry = "failed-task:retry:{failedTaskId}:v{expectedVersion}"）；
+      Migration 冻结为 V24_2__failed_task_lifecycle.sql（不修改历史 Migration，不占用 V25）。

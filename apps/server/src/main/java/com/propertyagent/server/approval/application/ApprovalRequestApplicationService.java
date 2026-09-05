@@ -4,8 +4,11 @@ import com.propertyagent.server.approval.api.*;
 import com.propertyagent.server.approval.dto.ApprovalDtos;
 import com.propertyagent.server.approval.repository.ApprovalRequestRepository;
 import com.propertyagent.server.identity.api.CurrentActorService;
+import com.propertyagent.server.operations.api.AuditEventService;
+import com.propertyagent.server.operations.api.OperationsEvent;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -29,13 +32,16 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
     private final ObjectMapper objectMapper;
     private final ObjectProvider<ApprovalActionExecutor> executorProvider;
     private final ApprovalStateService stateService;
+    private final ApplicationEventPublisher eventPublisher;
 
     public ApprovalRequestApplicationService(ApprovalRequestRepository repository,
             CurrentActorService actors, JdbcTemplate jdbc, ObjectMapper objectMapper,
-            ObjectProvider<ApprovalActionExecutor> executorProvider, ApprovalStateService stateService) {
+            ObjectProvider<ApprovalActionExecutor> executorProvider, ApprovalStateService stateService,
+            ApplicationEventPublisher eventPublisher) {
         this.repository = repository; this.actors = actors; this.jdbc = jdbc;
         this.objectMapper = objectMapper; this.stateService = stateService;
         this.executorProvider = executorProvider;
+        this.eventPublisher = eventPublisher;
     }
 
     @Override @Transactional
@@ -212,6 +218,7 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
             throw ex;
         }
         update(c, approval.id(), ifMatch, "APPROVED", request.comment());
+        emitApprovalAudit(c, approval, "APPROVED", request.comment());
         ApprovalDtos.ApprovalRequestResponse response = repository.find(c.tenantId(), id)
                 .orElseThrow(this::notFound);
         completeIdempotency(c.tenantId(), key, response);
@@ -230,6 +237,7 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
         if (!c.operatorId().equals(a.requesterId())) throw new BusinessException("FORBIDDEN",
                 HttpStatus.FORBIDDEN, "仅发起人可撤回");
         update(c, id, ifMatch, "WITHDRAWN", null);
+        emitApprovalAudit(c, a, "WITHDRAWN", null);
         return repository.find(c.tenantId(), id).orElseThrow(this::notFound);
     }
 
@@ -238,6 +246,7 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
         TenantContext c = context(); activate(c.tenantId(), c.communityId());
         ApprovalDtos.ApprovalRequestResponse a = repository.find(c.tenantId(), id).orElseThrow(this::notFound);
         requirePending(a); requireDecisionRole(a); ensureNotExpired(c, a); update(c, id, ifMatch, status, comment);
+        emitApprovalAudit(c, a, status, comment);
         return repository.find(c.tenantId(), id).orElseThrow(this::notFound);
     }
 
@@ -302,6 +311,37 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
             stateService.expireRequiresNew(c.tenantId(), c.communityId(), a.id(), Long.parseLong(a.version()));
             throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "审批已过期");
         }
+    }
+
+    /** 审批决定审计事件（同事务 BEFORE_COMMIT，固定 L2）。 */
+    private void emitApprovalAudit(TenantContext c, ApprovalDtos.ApprovalRequestResponse approval,
+                                    String decision, String comment) {
+        String domain = resolveApprovalDomain(approval.actionType());
+        eventPublisher.publishEvent(new OperationsEvent(
+                UUID.randomUUID(),
+                c.tenantId(), c.communityId(),
+                Instant.now(),
+                domain,
+                AuditEventService.ACTOR_STAFF,
+                c.operatorId(),
+                null,
+                approval.requesterId(),
+                "APPROVAL_DECISION",
+                "L2",
+                "approval_request", approval.id(),
+                "PENDING", decision,
+                AuditEventService.RESULT_SUCCESS,
+                comment, null, null));
+    }
+
+    /** 审批动作类型 → 业务域映射。 */
+    private static String resolveApprovalDomain(String actionType) {
+        if (actionType == null) return AuditEventService.DOMAIN_APPROVAL;
+        return switch (actionType) {
+            case "WORK_ORDER_ASSIGNMENT" -> AuditEventService.DOMAIN_WORK_ORDER;
+            case "COLLECTION_RESUME", "COLLECTION_LETTER_SEND" -> AuditEventService.DOMAIN_COLLECTION;
+            default -> AuditEventService.DOMAIN_APPROVAL;
+        };
     }
     private void activate(UUID tenantId, UUID communityId) { jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, tenantId.toString()); jdbc.queryForObject("SELECT set_config('app.community_id', ?, true)", String.class, communityId.toString()); }
     private TenantContext context() { TenantContext c = TenantContext.current(); if (c == null) throw new BusinessException("UNAUTHENTICATED", HttpStatus.UNAUTHORIZED, "未认证"); return c; }

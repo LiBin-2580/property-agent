@@ -1265,33 +1265,113 @@ export type AgentControlResponse = {
     id: string;
     scopeType: AgentControlScope;
     scopeId: string;
-    scopeName?: string;
+    scopeName: string;
     state: AgentControlState;
-    reason?: string;
+    reason: string;
     operatedBy: string;
     operatedAt: string;
-    version?: string;
+    version: string;
 };
 
-export type AgentControlPage = PageInfo & {
+export type AgentControlPage = {
+    offset: number;
+    limit: number;
+    total: number;
     items: Array<AgentControlResponse>;
 };
 
-export type AgentControlActionRequest = {
+/**
+ * VERSION_CONFLICT 时返回当前状态快照
+ */
+export type AgentControlConflictProblem = ProblemDetails & {
+    current: AgentControlResponse;
+};
+
+/**
+ * M8-3a 冻结：takeover/retry 409 统一返回当前失败任务状态快照（VERSION_CONFLICT / STATE_CONFLICT / IDEMPOTENCY_CONFLICT，current 为必填最新 FailedTaskResponse）
+ */
+export type FailedTaskConflictProblem = ProblemDetails & {
+    current: FailedTaskResponse;
+};
+
+/**
+ * BLK-P009-001 决策：pause 使用 scopeType+scopeId 幂等 upsert
+ */
+export type AgentControlPauseRequest = {
+    scopeType: AgentControlScope;
+    /**
+     * AGENT=预置 UUID，OWNER=ownerAccountId，CONVERSATION=conversationId，COLLECTION=collectionTaskId
+     */
+    scopeId: string;
     reason: string;
 };
 
+/**
+ * BLK-P009-001 决策：resume 使用 scopeType+scopeId + If-Match 版本
+ */
+export type AgentControlResumeRequest = {
+    scopeType: AgentControlScope;
+    scopeId: string;
+    reason: string;
+};
+
+/**
+ * BLK-P009-003 决策：FAILED=最终失败等待处理；TAKEN_OVER=人工已接管； RETRY_SUBMITTED=重试已提交等待结果；RECOVERED=重试成功恢复正常。
+ *
+ */
+export type FailedTaskStatus = 'FAILED' | 'TAKEN_OVER' | 'RETRY_SUBMITTED' | 'RECOVERED';
+
+/**
+ * 失败任务来源类型
+ */
+export type FailedTaskSourceType = 'AGENT_RUN' | 'WORKFLOW_TASK';
+
 export type FailedTaskResponse = {
     id: string;
+    sourceType: FailedTaskSourceType;
+    /**
+     * 来源对象 ID（agent_run_id 或 workflow_task id）
+     */
+    sourceId: string;
+    /**
+     * 可信来源业务域（登记时由来源解析，客户端不得提交或覆盖；用于角色域授权）
+     */
+    businessDomain: BusinessDomain;
     taskType: string;
-    status: TaskState;
+    status: FailedTaskStatus;
     attempts: number;
-    maxAttempts?: number;
+    maxAttempts: number;
     lastErrorCode?: string;
     lastErrorMessage?: string;
-    retryable?: boolean;
-    correlationId?: string;
+    retryable: boolean;
+    correlationId?: string | null;
+    /**
+     * 接管人 ID（TAKEN_OVER 时非空）
+     */
+    takeoverBy?: string | null;
+    takeoverAt?: string | null;
+    /**
+     * 接管创建的 FAILED_TASK WorkItem ID
+     */
+    takeoverWorkItemId?: string | null;
+    /**
+     * 重试创建的新任务 ID（RETRY_SUBMITTED 时非空）
+     */
+    retryTaskId?: string | null;
+    /**
+     * 并发版本（乐观锁）
+     */
+    version: string;
     createdAt: string;
+    updatedAt: string;
+};
+
+/**
+ * retry 202 响应：返回更新后的失败任务和新创建的重试任务
+ */
+export type FailedTaskRetryResponse = {
+    failedTask: FailedTaskResponse;
+    task: TaskResponse;
 };
 
 export type FailedTaskPage = PageInfo & {
@@ -1322,26 +1402,73 @@ export type WorkItemPage = PageInfo & {
 };
 
 export type DashboardSummary = {
-    pendingWorkItems: number;
-    overdueWorkOrders?: number;
-    pendingApprovals: number;
-    activeDisputes?: number;
+    /**
+     * 按当前操作者可处理范围；查询失败返回 null
+     */
+    pendingWorkItems: number | null;
+    /**
+     * 按角色可见 WORK_ORDER；查询失败返回 null
+     */
+    overdueWorkOrders?: number | null;
+    /**
+     * 按目标业务域；查询失败返回 null
+     */
+    pendingApprovals: number | null;
+    /**
+     * 按角色可见 COLLECTION；查询失败返回 null
+     */
+    activeDisputes?: number | null;
     pausedAgents?: Array<{
         scopeName?: string;
         reason?: string;
-    }>;
+    }> | null;
     arrearsSummary: {
         count: number;
         amount: Money;
-    };
+    } | null;
+    /**
+     * 查询失败的指标明细；空数组表示全部可用
+     */
+    unavailableMetrics: Array<{
+        /**
+         * 失败指标名
+         */
+        metric: string;
+        /**
+         * 错误码
+         */
+        code: string;
+        /**
+         * 错误信息
+         */
+        message?: string;
+    }>;
 };
+
+/**
+ * 审计事件业务域（用于角色域裁剪）
+ */
+export type BusinessDomain = 'IDENTITY' | 'PROPERTY' | 'CUSTOMER_SERVICE' | 'WORK_ORDER' | 'BILLING' | 'COLLECTION' | 'APPROVAL' | 'AGENT' | 'OPERATIONS' | 'SECURITY';
+
+/**
+ * 审计事件操作者类型（AuditEventResponse.actorType 和 listAuditEvents 查询参数共用）
+ */
+export type AuditActorType = 'STAFF' | 'OWNER' | 'AGENT' | 'SYSTEM' | 'WORKER';
 
 export type AuditEventResponse = {
     id: string;
+    businessDomain: BusinessDomain;
     occurredAt: string;
-    actorType: 'STAFF' | 'OWNER' | 'AGENT' | 'SYSTEM' | 'WORKER';
-    actorId?: string;
-    actorName?: string;
+    actorType: AuditActorType;
+    /**
+     * 操作者 ID（SYSTEM/WORKER 可能为 null）
+     */
+    actorId?: string | null;
+    actorName?: string | null;
+    /**
+     * 被操作人/Agent ID（如暂停某 Agent、接管某人的任务）
+     */
+    subjectActorId?: string | null;
     action: string;
     riskLevel?: RiskLevel;
     objectType: string;
@@ -1349,11 +1476,21 @@ export type AuditEventResponse = {
     fromState?: string;
     toState?: string;
     /**
-     * 成功/拒绝/失败/审批等结果
+     * 审计结果
      */
-    result: string;
+    result: 'SUCCESS' | 'FAILURE' | 'REJECTED';
     reason?: string;
-    correlationId?: string;
+    /**
+     * 关联 ID（同一业务操作链）
+     */
+    correlationId?: string | null;
+    /**
+     * 脱敏上下文摘要（JSONB）。只存引用与脱敏信息，禁止消息全文、附件内容、凭据或 Prompt。 单条上限由实现测试确定。
+     *
+     */
+    context?: {
+        [key: string]: unknown;
+    } | null;
 };
 
 export type AuditEventPage = PageInfo & {
@@ -1369,9 +1506,25 @@ export type TaskResponse = {
      */
     type: string;
     status: TaskState;
+    /**
+     * 来源类型
+     */
+    sourceType?: 'IMPORT_BATCH' | 'WORKFLOW_TASK' | 'AGENT_RUN';
+    /**
+     * 来源对象 ID
+     */
+    sourceId?: string;
     attempts?: number;
     lastError?: string;
     resultSummary?: string;
+    /**
+     * 关联 ID
+     */
+    correlationId?: string | null;
+    /**
+     * 来源版本
+     */
+    version?: string | null;
     createdAt: string;
     finishedAt?: string | null;
 };
@@ -4791,17 +4944,34 @@ export type ListAgentControlsResponses = {
 export type ListAgentControlsResponse = ListAgentControlsResponses[keyof ListAgentControlsResponses];
 
 export type PauseAgentControlData = {
-    body: AgentControlActionRequest;
-    path: {
-        controlId: string;
+    body: AgentControlPauseRequest;
+    headers: {
+        /**
+         * 幂等键（≤64 字符）；同键同载荷返回首次结果，同键不同载荷 409
+         */
+        'Idempotency-Key': string;
     };
+    path?: never;
     query?: never;
-    url: '/agent-controls/{controlId}/pause';
+    url: '/agent-controls/pause';
 };
+
+export type PauseAgentControlErrors = {
+    /**
+     * scopeType+scopeId 指向的对象不存在或不属于当前 Tenant
+     */
+    404: ProblemDetails;
+    /**
+     * 版本冲突（并发 resume 后再 pause）
+     */
+    409: ProblemDetails;
+};
+
+export type PauseAgentControlError = PauseAgentControlErrors[keyof PauseAgentControlErrors];
 
 export type PauseAgentControlResponses = {
     /**
-     * 已暂停
+     * 已暂停（幂等：已暂停时返回现有控制项）
      */
     200: AgentControlResponse;
 };
@@ -4809,13 +4979,30 @@ export type PauseAgentControlResponses = {
 export type PauseAgentControlResponse = PauseAgentControlResponses[keyof PauseAgentControlResponses];
 
 export type ResumeAgentControlData = {
-    body: AgentControlActionRequest;
-    path: {
-        controlId: string;
+    body: AgentControlResumeRequest;
+    headers: {
+        /**
+         * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
+         */
+        'If-Match': string;
     };
+    path?: never;
     query?: never;
-    url: '/agent-controls/{controlId}/resume';
+    url: '/agent-controls/resume';
 };
+
+export type ResumeAgentControlErrors = {
+    /**
+     * 控制项不存在或不属于当前 Tenant
+     */
+    404: ProblemDetails;
+    /**
+     * 版本冲突（返回最新状态快照）
+     */
+    409: AgentControlConflictProblem;
+};
+
+export type ResumeAgentControlError = ResumeAgentControlErrors[keyof ResumeAgentControlErrors];
 
 export type ResumeAgentControlResponses = {
     /**
@@ -4854,12 +5041,44 @@ export type ListFailedTasksResponse = ListFailedTasksResponses[keyof ListFailedT
 
 export type TakeoverFailedTaskData = {
     body?: never;
+    headers: {
+        /**
+         * 幂等键（≤64 字符）；同键同载荷返回首次结果，同键不同载荷 409
+         */
+        'Idempotency-Key': string;
+        /**
+         * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
+         */
+        'If-Match': string;
+    };
     path: {
         taskId: string;
     };
     query?: never;
     url: '/failed-tasks/{taskId}/takeover';
 };
+
+export type TakeoverFailedTaskErrors = {
+    /**
+     * 请求参数不合法
+     */
+    400: ProblemDetails;
+    /**
+     * 当前角色无权接管该业务域
+     */
+    403: ProblemDetails;
+    /**
+     * 失败任务不存在或不属于当前 Tenant
+     */
+    404: ProblemDetails;
+    /**
+     * VERSION_CONFLICT（If-Match 版本不一致，返回最新状态快照）； STATE_CONFLICT（已接管或已恢复）； IDEMPOTENCY_CONFLICT（同 Key 不同载荷）
+     *
+     */
+    409: FailedTaskConflictProblem;
+};
+
+export type TakeoverFailedTaskError = TakeoverFailedTaskErrors[keyof TakeoverFailedTaskErrors];
 
 export type TakeoverFailedTaskResponses = {
     /**
@@ -4877,6 +5096,10 @@ export type RetryFailedTaskData = {
          * 幂等键（≤64 字符）；同键同载荷返回首次结果，同键不同载荷 409
          */
         'Idempotency-Key': string;
+        /**
+         * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
+         */
+        'If-Match': string;
     };
     path: {
         taskId: string;
@@ -4887,9 +5110,22 @@ export type RetryFailedTaskData = {
 
 export type RetryFailedTaskErrors = {
     /**
-     * 业务状态已变化不可重试 code=STATE_CONFLICT
+     * 请求参数不合法或 retryable=false
      */
-    409: ProblemDetails;
+    400: ProblemDetails;
+    /**
+     * 当前角色无权重试该业务域
+     */
+    403: ProblemDetails;
+    /**
+     * 失败任务不存在或不属于当前 Tenant
+     */
+    404: ProblemDetails;
+    /**
+     * VERSION_CONFLICT（If-Match 版本不一致，返回最新状态快照）； STATE_CONFLICT（业务状态已变化不可重试）； IDEMPOTENCY_CONFLICT（同 Key 不同载荷或重复重试）
+     *
+     */
+    409: FailedTaskConflictProblem;
 };
 
 export type RetryFailedTaskError = RetryFailedTaskErrors[keyof RetryFailedTaskErrors];
@@ -4898,7 +5134,7 @@ export type RetryFailedTaskResponses = {
     /**
      * 重试已提交
      */
-    202: TaskResponse;
+    202: FailedTaskRetryResponse;
 };
 
 export type RetryFailedTaskResponse = RetryFailedTaskResponses[keyof RetryFailedTaskResponses];
@@ -4959,10 +5195,18 @@ export type ListAuditEventsData = {
         limit?: number;
         from?: string;
         to?: string;
+        businessDomain?: BusinessDomain;
         objectType?: string;
         objectId?: string;
-        riskLevel?: RiskLevel;
+        actorType?: AuditActorType;
         actorId?: string;
+        /**
+         * 审计动作（如 LOGIN_FAILED、TOOL_CALL、APPROVAL_DECISION）
+         */
+        action?: string;
+        riskLevel?: RiskLevel;
+        result?: 'SUCCESS' | 'FAILURE' | 'REJECTED';
+        correlationId?: string;
     };
     url: '/audit-events';
 };

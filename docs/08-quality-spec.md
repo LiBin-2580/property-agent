@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.2.0
+version: 1.3.0
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-08-26
+last_updated: 2026-08-31
 last_reviewed: 2026-08-07
 source_of_truth_for:
   - Definition of Done 与质量门禁
@@ -138,7 +138,7 @@ related_documents:
 
 ## 9. 状态机测试
 
-对 Domain Model §5 全部九个状态机执行；九个状态机分别对应 `TEST-SM-001`（导入批次）、`TEST-SM-002`（知识条目）、`TEST-SM-003`（对话控制）、`TEST-SM-004`（工单）、`TEST-SM-005`（账单）、`TEST-SM-006`（催缴任务）、`TEST-SM-007`（缴费承诺）、`TEST-SM-008`（服务争议）、`TEST-SM-009`（L2 审批）：
+对 Domain Model §5 全部状态机执行；对应 `TEST-SM-001`（导入批次）、`TEST-SM-002`（知识条目）、`TEST-SM-003`（对话控制）、`TEST-SM-004`（工单）、`TEST-SM-005`（账单）、`TEST-SM-006`（催缴任务）、`TEST-SM-007`（缴费承诺）、`TEST-SM-008`（服务争议）、`TEST-SM-009`（L2 审批）、`TEST-SM-010`（STATE-FT-001 失败任务，M8）：
 
 | 状态机 | 必须覆盖的关键转换与负向用例 |
 |---|---|
@@ -151,8 +151,25 @@ related_documents:
 | `STATE-PROM-001` 缴费承诺 | RECORDED→DUE→FULFILLED|BROKEN|CANCELLED；承诺不改变账单余额（BR-015） |
 | `STATE-DSP-001` 服务争议 | OPEN 暂停争议房屋；SERVICE_RESOLVED 仍暂停；RECOVERY_PENDING；ROLE-003 批准后 CLOSED 并解除暂停；拒绝回 SERVICE_RESOLVED；按房屋隔离（BR-025） |
 | `STATE-APR-001` L2 审批 | 24 小时过期；对象变化立即 INVALIDATED；撤回、拒绝、退回；退回后必须创建关联新请求（INV-014）；财务领域仅 ROLE-003 可 APPROVED（INV-004） |
+| `STATE-FT-001` 失败任务（M8） | FAILED→TAKEN_OVER（原子创建 FAILED_TASK WorkItem）；FAILED→RETRY_SUBMITTED；TAKEN_OVER→RETRY_SUBMITTED；RETRY_SUBMITTED→RECOVERED（重试成功）；RETRY_SUBMITTED→FAILED（重试失败回退：attempts 增加、更新错误摘要、保留 retryTaskId/correlationId 审计、达到 maxAttempts 或业务状态无效后 retryable=false）；原失败记录不可删除；来源状态变化时 retry 409 STATE_CONFLICT；并发 takeover/retry 幂等。TEST-SM-010 |
 
 非法转换测试：每个状态机必须包含未授权角色、错误前置状态、版本过期三类负向用例，确认状态不被改变且无副作用。
+
+### M8 测试补充要求（P009）
+
+| 编号 | 覆盖内容 |
+|---|---|
+| TEST-AGT-001 | AgentControl 并发 upsert（同 scope 重复 pause 幂等）；pause 幂等冲突；resume/takeover/retry If-Match 版本不一致 409；takeover/retry 不产生重复副作用（Idempotency-Key）；FailedTask 四态转换完整；businessDomain 角色裁剪（ROLE-001 全域、ROLE-002 CUSTOMER_SERVICE、ROLE-003 BILLING/COLLECTION、ROLE-004 WORK_ORDER by subjectActorId=本人；错误域映射不得扩大权限；跨 Tenant/跨业务域越权测试） |
+| TEST-SEC-006 | 人工入口越权：ROLE-002 不可操作 COLLECTION scope；ROLE-003 不可操作 CONVERSATION scope；ROLE-004 不可操作任何 AgentControl |
+| TEST-SEC-007 | 后台任务入口越权：Worker 不可直接操作 AgentControl |
+| TEST-SEC-008 | Agent Tool 入口越权：Agent 不可调用 pause/resume |
+| TEST-SM-009 | L2 审批状态机回归（含 M8 失败任务关联） |
+| TEST-REL-001 | 幂等重放：同 Idempotency-Key 同载荷返回首次结果 |
+| TEST-REL-002 | 失败降级与接管：失败→接管、失败→重试、重复请求、不可重试、业务状态变化、来源任务不存在 |
+| TEST-REL-003 | 审计关联：correlationId 贯穿同一业务链 |
+| TEST-E2E-001 | US-010 黄金场景全 10 步（mock 网关）：关联 ID、暂停/恢复、审批、维修、承诺和审计 |
+| Dashboard | 查询失败降级为明确不可用，不伪造 0；金额 Decimal 字符串；pendingWorkItems 按本人可处理；其他按角色域汇总 |
+| Audit | 角色域裁剪：ROLE-001 全域、ROLE-002 CUSTOMER_SERVICE、ROLE-003 BILLING/COLLECTION、ROLE-004 WORK_ORDER(subjectActorId=本人)、多角色并集；审批事件域按目标对象归属（WORK_ORDER_ASSIGNMENT→WORK_ORDER、COLLECTION_RESUME/LETTER_SEND→COLLECTION、通用 APPROVAL 仅 ROLE-001）；SECURITY 域 ROLE-001 全量/其他仅本人；错误域映射不得扩大权限；不可修改/删除 |
 
 ## 10. 权限与租户隔离测试
 
@@ -322,7 +339,7 @@ related_documents:
 | TEST-BILL-xxx | 账单与缴费 | TEST-BILL-001~006 |
 | TEST-COL-xxx | 催缴与争议 | TEST-COL-001~008 |
 | TEST-AGT-xxx | Agent 治理与降级 | TEST-AGT-001 |
-| TEST-SM-xxx | 状态机 | TEST-SM-001~009 |
+| TEST-SM-xxx | 状态机 | TEST-SM-001~010（010=FailedTask，M8） |
 | TEST-SEC-xxx | 安全与租户隔离 | TEST-SEC-001~012 |
 | TEST-REL-xxx | 可靠性与幂等 | TEST-REL-001~003 |
 | TEST-PERF-xxx | 性能与容量 | TEST-PERF-001、TEST-PERF-002 |
@@ -345,7 +362,7 @@ related_documents:
 ### 22.2 假设（不改变业务含义）
 
 1. `TEST-E2E-001` 黄金场景端到端依赖 Agent Runtime 与 MiMo 联调，比赛前至少以 mock 网关跑通一次、以真实网关完成一次。
-2. 状态机测试按 Domain Model §5 九个状态机一对一建立 `TEST-SM-001~009`，实现时按模块拆分测试类，编号不变。
+2. 状态机测试按 Domain Model §5 状态机一对一建立 `TEST-SM-001~010`（含 `TEST-SM-010` FailedTask 状态机，M8），实现时按模块拆分测试类，编号不变。
 3. Agent eval 用例组 `TEST-AGENT-001~005` 与 Agent Spec §12.1 表内六类业务用例及工具选择用例对应，实现时可按 Subgraph 拆分 JSONL 文件，编号前缀不变。
 
 ## 23. Review 与转为 Active 的条件
@@ -368,3 +385,4 @@ related_documents:
 - 2026-08-12：M1/P002 冻结记录（bump v1.1.0）：§15 冻结性能测试工具（Grafana k6）与数据集/阈值基准、§16.1 冻结浏览器兼容性版本（Chrome/Edge 最新稳定版及上一稳定版，Chromium 151/150 基线），关闭 `BLK-QS-002`、`BLK-QS-003`。
 - 2026-08-19：§10 补 `INV-015`（联系人 1:1 账号，决策 8）测试说明、M2 越权测试三入口口径（决策 3）与 M2 安全审计结构化日志口径（v1.1.1，P003-M2-5）。
 - 2026-08-26：M5 测试覆盖更新（v1.2.0）：§8 TEST-CON-005 补充 M5 新增工具（query-work-order-context/classify-work-order/create-work-order/auto-assign-work-order/request-approval）；§10 TEST-AGENT-003 补充 classify→assign 分离和 EMERGENCY L2 门禁断言。
+- 2026-08-31：M8-0 文档传播（v1.3.0）：§9 状态机表新增 STATE-FT-001（FailedTask，含 RETRY_SUBMITTED→FAILED 回退路径）；§9 后新增 M8 测试补充要求表（TEST-AGT-001 并发 upsert/If-Match/FailedTask 四态、TEST-SEC-006~008 角色域越权、TEST-REL-001~003 幂等/失败/审计、Dashboard 失败降级、Audit 角色域裁剪）；§21 测试编号索引 TEST-SM 扩展至 001~010。

@@ -77,6 +77,17 @@ public class GlobalExceptionHandler {
         return pd;
     }
 
+    @ExceptionHandler(org.springframework.web.method.annotation.HandlerMethodValidationException.class)
+    public ProblemDetail handleMethodValidation(org.springframework.web.method.annotation.HandlerMethodValidationException ex) {
+        String detail = ex.getAllErrors().stream()
+                .map(e -> e.getDefaultMessage() != null ? e.getDefaultMessage() : e.toString())
+                .collect(java.util.stream.Collectors.joining("; "));
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, detail);
+        pd.setTitle("VALIDATION_FAILED");
+        pd.setProperty("code", "VALIDATION_FAILED");
+        return pd;
+    }
+
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
     public ProblemDetail handleBadRequest(Exception ex) {
         ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "请求格式错误");

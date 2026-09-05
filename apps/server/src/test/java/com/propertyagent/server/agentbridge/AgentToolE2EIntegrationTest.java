@@ -624,4 +624,346 @@ class AgentToolE2EIntegrationTest {
                 Integer.class, billId, TENANT_ID);
         assertEquals(1, count, "DB 中应有一条承诺");
     }
+
+    // ==================== M8-1b HTTP 边界测试 ====================
+
+    /**
+     * 通过 raw SQL 查询 audit_event，避免 MyBatis-Plus uuid=varchar 类型不匹配。
+     */
+    private List<Map<String, Object>> queryAuditEventsByActor(UUID agentRunId, String action) {
+        return seed().queryForList(
+                "SELECT id, actor_id, action, result, reason, object_type, object_id"
+                        + " FROM audit_event WHERE tenant_id=? AND business_domain='AGENT'"
+                        + " AND actor_id=?::uuid AND action=? ORDER BY occurred_at DESC LIMIT 100",
+                TENANT_ID, agentRunId.toString(), action);
+    }
+
+    @Test
+    void invalidHttpRequest_writesExactlyOneRejectedAudit() throws Exception {
+        UUID workOrderId = seedWorkOrder("PENDING_ASSIGNMENT", "NORMAL");
+        UUID runId = registerWorkOrderAgentRun("invalid-http");
+
+        // Body is deserializable but missing required @NotNull workOrderId
+        String body = "{\"category\":\"水管\",\"riskLevel\":\"NORMAL\","
+                + "\"confidence\":0.95,\"targetVersion\":0}";
+
+        MvcResult result = signedPost("/internal/agent-tools/classify-work-order", body, runId, "idem-invalid-" + runId);
+
+        assertEquals(400, result.getResponse().getStatus(),
+                "缺少 workOrderId 应返回 400");
+
+        String content = result.getResponse().getContentAsString();
+        assertTrue(content.contains("INVALID_TOOL_ARGUMENT"),
+                "ProblemDetails 应包含 code=INVALID_TOOL_ARGUMENT: " + content);
+
+        List<Map<String, Object>> events = queryAuditEventsByActor(runId, "TOOL_CALL");
+        assertEquals(1, events.size(), "应恰好产生一条 TOOL_CALL 审计");
+        Map<String, Object> event = events.get(0);
+        assertEquals("REJECTED", event.get("result"), "result 应为 REJECTED");
+        String reason = (String) event.get("reason");
+        assertNotNull(reason);
+        assertTrue(reason.contains("INVALID_TOOL_ARGUMENT"),
+                "reason 应包含 INVALID_TOOL_ARGUMENT: " + reason);
+        assertEquals("agent_run", event.get("object_type"), "objectType 应回退到 agent_run");
+        assertEquals(runId, event.get("object_id"), "objectId 应为 agentRunId");
+    }
+
+    @Test
+    void missingIdempotencyHeader_writesExactlyOneRejectedAudit() throws Exception {
+        UUID workOrderId = seedWorkOrder("PENDING_ASSIGNMENT", "NORMAL");
+        UUID runId = registerWorkOrderAgentRun("no-idem");
+
+        // 记录请求前幂等记录数
+        Long beforeIdemCount = seed().queryForObject(
+                "SELECT count(*) FROM idempotency_record WHERE tenant_id=?", Long.class, TENANT_ID);
+
+        // Body passes Bean Validation, but no Idempotency-Key header
+        Integer version = getWorkOrderVersion(workOrderId);
+        String body = String.format(
+                "{\"workOrderId\":\"%s\",\"category\":\"水管\",\"riskLevel\":\"NORMAL\","
+                        + "\"confidence\":0.95,\"targetVersion\":%d}",
+                workOrderId, version);
+
+        MvcResult result = signedPost("/internal/agent-tools/classify-work-order", body, runId);
+
+        assertEquals(400, result.getResponse().getStatus(),
+                "缺 Idempotency-Key 应返回 400");
+
+        String content = result.getResponse().getContentAsString();
+        assertTrue(content.contains("INVALID_TOOL_ARGUMENT"),
+                "ProblemDetails 应包含 code=INVALID_TOOL_ARGUMENT: " + content);
+
+        List<Map<String, Object>> events = queryAuditEventsByActor(runId, "TOOL_CALL");
+        assertEquals(1, events.size(), "应恰好产生一条 TOOL_CALL 审计");
+        Map<String, Object> event = events.get(0);
+        assertEquals("REJECTED", event.get("result"));
+        String reason = (String) event.get("reason");
+        assertNotNull(reason);
+        assertTrue(reason.contains("MISSING_IDEMPOTENCY_KEY"),
+                "reason 应包含 MISSING_IDEMPOTENCY_KEY: " + reason);
+
+        // 不产生新的 idempotency_record（本测试未发 Idempotency-Key）
+        Long afterIdemCount = seed().queryForObject(
+                "SELECT count(*) FROM idempotency_record WHERE tenant_id=?", Long.class, TENANT_ID);
+        assertEquals(beforeIdemCount, afterIdemCount,
+                "缺 Idempotency-Key 不应产生新的幂等记录");
+    }
+
+    @Test
+    void invalidApprovalCombination_writesExactlyOneRejectedAudit() throws Exception {
+        UUID workOrderId = seedWorkOrder("PENDING_ASSIGNMENT", "NORMAL");
+        UUID runId = registerWorkOrderAgentRun("invalid-approval");
+        String idemKey = "idem-invalid-approval-" + runId;
+
+        // 记录请求前状态
+        Long beforeApprovalCount = seed().queryForObject(
+                "SELECT count(*) FROM approval_request WHERE tenant_id=?", Long.class, TENANT_ID);
+        Long beforeIdemCount = seed().queryForObject(
+                "SELECT count(*) FROM idempotency_record WHERE tenant_id=? AND key=?",
+                Long.class, TENANT_ID, idemKey);
+
+        // Valid fields but unsupported actionType/targetType combination
+        String body = String.format(
+                "{\"actionType\":\"WORK_ORDER_ASSIGNMENT\",\"targetType\":\"unit\","
+                        + "\"targetId\":\"%s\",\"reason\":\"测试不支持的组合\","
+                        + "\"targetVersion\":\"0\"}",
+                workOrderId);
+
+        // 第一次调用
+        MvcResult result = signedPost("/internal/agent-tools/request-approval", body, runId, idemKey);
+
+        assertEquals(400, result.getResponse().getStatus(),
+                "不支持的 actionType/targetType 组合应返回 400");
+        String content = result.getResponse().getContentAsString();
+        assertTrue(content.contains("VALIDATION_FAILED"),
+                "ProblemDetails 应包含 VALIDATION_FAILED: " + content);
+
+        // 第二次调用（同一 key）：仍应返回 VALIDATION_FAILED，不返回 TASK_IN_PROGRESS
+        MvcResult retry = signedPost("/internal/agent-tools/request-approval", body, runId, idemKey);
+        assertEquals(400, retry.getResponse().getStatus(),
+                "重试同一 key 仍应返回 400");
+        assertTrue(retry.getResponse().getContentAsString().contains("VALIDATION_FAILED"),
+                "重试不得返回 TASK_IN_PROGRESS: " + retry.getResponse().getContentAsString());
+
+        // 幂等键：precondition 失败在 IdempotentCommand 之前，不产生 idempotency_record
+        Long afterIdemCount = seed().queryForObject(
+                "SELECT count(*) FROM idempotency_record WHERE tenant_id=? AND key=?",
+                Long.class, TENANT_ID, idemKey);
+        assertEquals(beforeIdemCount, afterIdemCount,
+                "precondition 失败不应产生 idempotency_record");
+
+        // 稳定 callId：两次调用只产生一条审计（幂等写入）
+        List<Map<String, Object>> events = queryAuditEventsByActor(runId, "TOOL_CALL");
+        assertEquals(1, events.size(), "同一 key 的两次调用因稳定 callId 只产生一条审计");
+        Map<String, Object> event = events.get(0);
+        assertEquals("REJECTED", event.get("result"));
+        assertEquals("agent_run", event.get("object_type"),
+                "不支持的组合应回退审计目标到 agent_run");
+        assertEquals(runId, event.get("object_id"));
+
+        // 不产生新的审批记录
+        Long afterApprovalCount = seed().queryForObject(
+                "SELECT count(*) FROM approval_request WHERE tenant_id=?", Long.class, TENANT_ID);
+        assertEquals(beforeApprovalCount, afterApprovalCount,
+                "不支持的组合不应产生审批记录");
+    }
+
+    @Test
+    void paymentPromiseWithoutTarget_doesNotFailBeforePipeline() throws Exception {
+        UUID runId = registerCollectionAgentRun();
+
+        // Only promisedDate, no collectionTaskId/billId
+        String body = "{\"promisedDate\":\"2099-12-31\",\"sourceMessageId\":\""
+                + UUID.randomUUID() + "\"}";
+
+        MvcResult result = signedPost("/internal/agent-tools/record-payment-promise", body, runId,
+                "idem-no-target-" + runId);
+
+        // 请求进入 Pipeline，M7 服务因 billId 为空返回 NOT_FOUND
+        assertEquals(404, result.getResponse().getStatus(),
+                "billId 为空时 M7 服务应返回 404");
+
+        String content = result.getResponse().getContentAsString();
+        assertTrue(content.contains("NOT_FOUND"),
+                "ProblemDetails 应包含 code=NOT_FOUND: " + content);
+
+        List<Map<String, Object>> events = queryAuditEventsByActor(runId, "TOOL_CALL");
+        assertEquals(1, events.size(), "应恰好产生一条审计");
+        Map<String, Object> event = events.get(0);
+        assertEquals("REJECTED", event.get("result"));
+        assertEquals("NOT_FOUND", event.get("reason"));
+        assertEquals("agent_run", event.get("object_type"),
+                "collectionTaskId/billId 都为空时应回退到 agent_run");
+        assertEquals(runId, event.get("object_id"));
+    }
+
+    // ==================== M8-1c 可信业务域测试 ====================
+
+    private UUID registerAgentRun(String agentType, String tag) {
+        UUID runId = UUID.randomUUID();
+        seed().update("INSERT INTO agent_run(id,tenant_id,community_id,agent_run_id,agent_type,status,"
+                        + "payload_version,payload,registration_key) VALUES(?,?,?,?,?,'QUEUED','v1','{}'::jsonb,?)",
+                UUID.randomUUID(), TENANT_ID, COMMUNITY_ID, runId, agentType,
+                "test-m81c-" + tag + ":" + runId);
+        return runId;
+    }
+
+    private String queryAuditBusinessDomain(UUID agentRunId, String action) {
+        return seed().queryForObject(
+                "SELECT business_domain FROM audit_event WHERE tenant_id=?"
+                        + " AND actor_id=?::uuid AND action=? ORDER BY occurred_at DESC LIMIT 1",
+                String.class, TENANT_ID, agentRunId.toString(), action);
+    }
+
+    private String queryWorkItemAuditDomain(UUID workItemId) {
+        return seed().queryForObject(
+                "SELECT business_domain FROM audit_event WHERE tenant_id=?"
+                        + " AND action='WORK_ITEM_CREATED' AND object_type='work_item'"
+                        + " AND object_id=?::uuid",
+                String.class, TENANT_ID, workItemId.toString());
+    }
+
+    /** 从 create-work-item 响应中提取 workItemId UUID。 */
+    private UUID extractWorkItemId(String responseBody) {
+        // 响应格式: {"outcome":"WORK_ITEM_CREATED","workItemId":"<uuid>"}
+        String marker = "\"workItemId\":\"";
+        int start = responseBody.indexOf(marker);
+        if (start < 0) throw new AssertionError("响应中未找到 workItemId: " + responseBody);
+        start += marker.length();
+        int end = responseBody.indexOf("\"", start);
+        return UUID.fromString(responseBody.substring(start, end));
+    }
+
+    @Test
+    void customerServiceCreateWorkItem_usesCustomerServiceDomain() throws Exception {
+        UUID runId = registerAgentRun("CUSTOMER_SERVICE", "cs-wi");
+
+        String body = "{\"type\":\"CONVERSATION\",\"summary\":\"业主咨询物业费\","
+                + "\"objectId\":\"" + UUID.randomUUID() + "\"}";
+
+        MvcResult result = signedPost("/internal/agent-tools/create-work-item", body, runId,
+                "idem-cs-wi-" + runId);
+
+        assertEquals(200, result.getResponse().getStatus(),
+                "CUSTOMER_SERVICE create-work-item 应成功: " + result.getResponse().getContentAsString());
+        UUID workItemId = extractWorkItemId(result.getResponse().getContentAsString());
+
+        // TOOL_CALL 审计统一使用 AGENT domain
+        String toolDomain = queryAuditBusinessDomain(runId, "TOOL_CALL");
+        assertEquals("AGENT", toolDomain, "TOOL_CALL 审计统一使用 AGENT domain");
+
+        // WorkItem 审计：精确按 workItemId 查询
+        String workItemDomain = queryWorkItemAuditDomain(workItemId);
+        assertEquals("CUSTOMER_SERVICE", workItemDomain,
+                "WorkItem audit domain 必须来自可信 agentType");
+    }
+
+    @Test
+    void workOrderCreateL3WorkItem_usesWorkOrderDomain() throws Exception {
+        UUID runId = registerAgentRun("WORK_ORDER", "wo-l3");
+
+        String body = "{\"type\":\"L3_CASE\",\"summary\":\"高风险工单转人工\","
+                + "\"objectId\":\"" + UUID.randomUUID() + "\"}";
+
+        MvcResult result = signedPost("/internal/agent-tools/create-work-item", body, runId,
+                "idem-wo-l3-" + runId);
+
+        assertEquals(200, result.getResponse().getStatus(),
+                "WORK_ORDER L3_CASE 应成功: " + result.getResponse().getContentAsString());
+        UUID workItemId = extractWorkItemId(result.getResponse().getContentAsString());
+
+        String workItemDomain = queryWorkItemAuditDomain(workItemId);
+        assertEquals("WORK_ORDER", workItemDomain,
+                "L3_CASE 的 WorkItem audit domain 必须为 WORK_ORDER（来自可信 agentType）");
+    }
+
+    @Test
+    void collectionCreateWorkItem_usesCollectionDomain() throws Exception {
+        UUID runId = registerAgentRun("COLLECTION", "col-wi");
+
+        String body = "{\"type\":\"COLLECTION\",\"summary\":\"催缴任务\","
+                + "\"objectId\":\"" + UUID.randomUUID() + "\"}";
+
+        MvcResult result = signedPost("/internal/agent-tools/create-work-item", body, runId,
+                "idem-col-wi-" + runId);
+
+        assertEquals(200, result.getResponse().getStatus(),
+                "COLLECTION create-work-item 应成功: " + result.getResponse().getContentAsString());
+        UUID workItemId = extractWorkItemId(result.getResponse().getContentAsString());
+
+        String workItemDomain = queryWorkItemAuditDomain(workItemId);
+        assertEquals("COLLECTION", workItemDomain,
+                "WorkItem audit domain 必须来自可信 agentType");
+    }
+
+    @Test
+    void clientPayload_cannotOverrideBusinessDomain() throws Exception {
+        UUID runId = registerAgentRun("CUSTOMER_SERVICE", "override");
+
+        // 客户端尝试注入 businessDomain=SECURITY（DTO 不接受此字段，应被 Jackson 忽略）
+        String body = "{\"type\":\"CONVERSATION\",\"summary\":\"测试客户端覆盖\","
+                + "\"objectId\":\"" + UUID.randomUUID()
+                + "\",\"businessDomain\":\"SECURITY\"}";
+
+        MvcResult result = signedPost("/internal/agent-tools/create-work-item", body, runId,
+                "idem-override-" + runId);
+
+        assertEquals(200, result.getResponse().getStatus(),
+                "客户端注入 businessDomain 不应导致失败（DTO 忽略未知字段）");
+        UUID workItemId = extractWorkItemId(result.getResponse().getContentAsString());
+
+        String workItemDomain = queryWorkItemAuditDomain(workItemId);
+        assertEquals("CUSTOMER_SERVICE", workItemDomain,
+                "客户端注入的 businessDomain=SECURITY 必须被忽略，domain 来自可信 agentType");
+    }
+
+    @Test
+    void unknownAgentType_cannotCreateWorkItem() throws Exception {
+        // 注册一个不在 create-work-item 白名单中的 agentType
+        UUID runId = registerAgentRun("UNKNOWN_TYPE", "unknown");
+        String idemKey = "idem-unknown-" + runId;
+
+        // 记录请求前状态
+        Long beforeIdemCount = seed().queryForObject(
+                "SELECT count(*) FROM idempotency_record WHERE tenant_id=? AND key=?",
+                Long.class, TENANT_ID, idemKey);
+
+        String body = "{\"type\":\"CONVERSATION\",\"summary\":\"未知 Agent 类型\","
+                + "\"objectId\":\"" + UUID.randomUUID() + "\"}";
+
+        // 第一次调用：ToolPipeline AGENT_TYPE_NOT_ALLOWED 拒绝
+        MvcResult result = signedPost("/internal/agent-tools/create-work-item", body, runId, idemKey);
+
+        assertEquals(403, result.getResponse().getStatus(),
+                "未知 Agent 类型应由白名单拒绝，返回 403");
+        String content = result.getResponse().getContentAsString();
+        assertTrue(content.contains("FORBIDDEN"),
+                "ProblemDetails 应包含 FORBIDDEN: " + content);
+
+        // 第二次调用（同一 key）：仍返回 403，不返回 TASK_IN_PROGRESS
+        MvcResult retry = signedPost("/internal/agent-tools/create-work-item", body, runId, idemKey);
+        assertEquals(403, retry.getResponse().getStatus(),
+                "重试同一 key 仍应返回 403");
+        assertTrue(retry.getResponse().getContentAsString().contains("FORBIDDEN"),
+                "重试不得返回 TASK_IN_PROGRESS: " + retry.getResponse().getContentAsString());
+
+        // 不创建 WorkItem
+        Long workItemCount = seed().queryForObject(
+                "SELECT count(*) FROM work_item WHERE summary='未知 Agent 类型'"
+                        + " AND tenant_id=?", Long.class, TENANT_ID);
+        assertEquals(0L, workItemCount, "未知 Agent 类型不应创建 WorkItem");
+
+        // 不产生 idempotency_record（白名单失败在 IdempotentCommand 之前）
+        Long afterIdemCount = seed().queryForObject(
+                "SELECT count(*) FROM idempotency_record WHERE tenant_id=? AND key=?",
+                Long.class, TENANT_ID, idemKey);
+        assertEquals(beforeIdemCount, afterIdemCount,
+                "白名单失败不应产生 idempotency_record");
+
+        // 稳定 callId：两次调用只产生一条审计
+        List<Map<String, Object>> events = queryAuditEventsByActor(runId, "TOOL_CALL");
+        assertEquals(1, events.size(), "同一 key 的两次调用因稳定 callId 只产生一条审计");
+        assertEquals("REJECTED", events.get(0).get("result"));
+        assertEquals("AGENT_TYPE_NOT_ALLOWED", events.get(0).get("reason"));
+    }
 }

@@ -3,6 +3,7 @@ package com.propertyagent.server.operations;
 import com.propertyagent.server.operations.application.WorkItemServiceImpl;
 import com.propertyagent.server.operations.repository.WorkItemRepository;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -13,7 +14,8 @@ import static org.mockito.Mockito.*;
 
 class WorkItemServiceTest {
     private final WorkItemRepository repository = mock(WorkItemRepository.class);
-    private final WorkItemServiceImpl service = new WorkItemServiceImpl(repository);
+    private final ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
+    private final WorkItemServiceImpl service = new WorkItemServiceImpl(repository, eventPublisher);
     private final UUID tenant = UUID.randomUUID(), community = UUID.randomUUID(), object = UUID.randomUUID();
 
     @Test
@@ -21,7 +23,7 @@ class WorkItemServiceTest {
         UUID existing = UUID.randomUUID();
         when(repository.insertIfAbsent(any())).thenReturn(0);
         when(repository.findByBusinessKey(tenant, "wo:1")).thenReturn(Optional.of(existing));
-        assertEquals(existing, service.createWorkItemIfAbsent(tenant, community, "L3_CASE", object, "risk", null, "wo:1"));
+        assertEquals(existing, service.createWorkItemIfAbsent(tenant, community, "L3_CASE", object, "risk", null, "wo:1", "WORK_ORDER"));
         verify(repository).findByBusinessKey(tenant, "wo:1");
     }
 
@@ -37,8 +39,8 @@ class WorkItemServiceTest {
     @Test
     void differentBusinessKeysCreateSeparateRows() {
         when(repository.insertIfAbsent(any())).thenReturn(1);
-        UUID first = service.createWorkItemIfAbsent(tenant, community, "L3_CASE", object, "first", null, "wo:1");
-        UUID second = service.createWorkItemIfAbsent(tenant, community, "L3_CASE", object, "second", null, "wo:2");
+        UUID first = service.createWorkItemIfAbsent(tenant, community, "L3_CASE", object, "first", null, "wo:1", "WORK_ORDER");
+        UUID second = service.createWorkItemIfAbsent(tenant, community, "L3_CASE", object, "second", null, "wo:2", "WORK_ORDER");
         verify(repository, times(2)).insertIfAbsent(any());
         org.junit.jupiter.api.Assertions.assertNotEquals(first, second);
     }

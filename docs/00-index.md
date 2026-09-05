@@ -1,11 +1,11 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.32.1
+version: 1.36.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-29
+last_updated: 2026-09-05
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 文档清单
@@ -51,7 +51,7 @@ related_documents:
 | `docs/03-product-design.md` | 页面、流程、交互和页面状态 | Active | 李彬 |
 | `docs/04-domain-model.md` | 实体、状态机和业务不变量 | Active | 李彬 |
 | `docs/05-system-design.md` | 架构、模块、依赖和工程约束 | Active | 李彬 |
-| `docs/06-api-contract.yaml` | HTTP API 字段和协议（Active v1.0.7） | Active | 李彬 |
+| `docs/06-api-contract.yaml` | HTTP API 字段和协议（Active v1.1.2） | Active | 李彬 |
 | `docs/07-ai-agent-spec.md` | Agent 行为、工具权限、降级和评测（Active v1.1.0） | Active | 李彬 |
 | `docs/08-quality-spec.md` | 测试、质量门禁和验收方法 | Active | 李彬 |
 | `docs/09-delivery-plan.md` | 完整 V1 里程碑和交付顺序 | Active | 李彬 |
@@ -77,9 +77,10 @@ related_documents:
 - `docs/plans/completed/P005-m6-billing-and-payments.md`（已完成并归档，2026-08-31；M6 账单与缴费交付，PR #30 合入 main）
 - `docs/plans/completed/P006-m4-agent-runtime-and-customer-service-agent.md`（已完成并归档，2026-08-31；M4 Agent 运行时底座与客服 Agent 交付，M4 里程碑完成）
 - `docs/plans/completed/P007-m5-workorder-and-approval.md`（已完成并归档，2026-08-31；M5 报修工单闭环与 L2 审批交付，PR #32 合入 main）
-- `docs/plans/active/P008-m7-collection-and-disputes.md`（Active v1.0.0，2026-09-01；M7-0~M7-8 全部完成，负责人李彬）
+- `docs/plans/completed/P008-m7-collection-and-disputes.md`（已完成并归档，2026-09-01；M7 智能追缴交付，PR #33 合入 main）
+- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.2.1；M8 全部阶段实现完成，M8-4 独立 Review 已通过；等待其余 Review 和人工 UAT，负责人曾旭辉）
 
-Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~17、P007→V18~V20、P008→V21~V22，见 `docs/PLANS.md` §2。
+Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~17、P007→V18~V20、P008→V21~V22、P009→V23~V24（已确认占用），见 `docs/PLANS.md` §2。
 
 ## 当前关键决策
 

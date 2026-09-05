@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.55.0
+version: 1.61.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-01
+last_updated: 2026-09-05
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -37,11 +37,11 @@ related_documents:
 
 ## 当前版本
 
-物业 Agent V1 实现阶段。M1—M7 已完成，M5 create-work-order 已接线。比赛交付日期为 2026 年 9 月 5 日，比赛后继续用于商务推广。
+物业 Agent V1 实现阶段。M1—M7 已完成并归档，M5 create-work-order 已接线。比赛交付日期为 2026 年 9 月 5 日，比赛后继续用于商务推广。
 
 ## 当前里程碑
 
-M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环已完成并通过验收；M4 Agent 运行时底座与客服 Agent 已完成；M5 报修与审批（P007）已完成（PR #32 于2026-08-30 合入 main），客服 Agent create-work-order 工具已接线；M6 账单与缴费已完成（PR #30 合入 main）。M7 智能追缴（P008）**M7-0~M7-8 全部完成，等待 PR Review**：collection 模块全量实现（Migration V21/V22、每日扫描、缴费承诺、服务争议、审批执行器、财务追缴 Agent Subgraph）、P0 级 Review 问题已全部修复（事务边界重构 + disputeId 提取 + @Version 乐观锁）、前端 PAGE-COL-001/PAGE-OWN-003 已完成、Java 338/338 全绿、Python 89/89 全绿、前端 73/73 全绿。稳定产品与工程文档保持 Active，追踪矩阵相关行保持 Ready。
+M1—M7 已完成并归档。M8 全部阶段实现完成；其中 M8-4 个人待办、统一任务详情与运营摘要已于 2026-09-05 通过独立 Review（代码 `64443ea`，Java 全量 609/609）。M8 其余阶段继续独立 Review，随后执行人工 UAT。
 
 ## 当前负责人
 
@@ -50,7 +50,7 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 
 ## 已完成
 
-- [x] P008-M7（智能追缴与争议）：M7-0~M7-7 实现完成（2026-08-29~31），P008 归档 active/。collection 模块全量实现：Migration V21/V22（collection 四表 + 种子）、每日扫描 Worker、缴费承诺状态机、服务争议状态机、审批执行器、财务追缴 Agent Subgraph（10 节点）、Orchestrator COLLECTION 路由切换。Phase 3-6b 修复全部完成（33 个提交）。Java 338/338 全绿（含 45 个 M7 新增）、Python 88/88 全绿（含 13 个 collection eval）。M7-8（验收文档与前端页面）进行中。
+- [x] P008-M7（智能追缴与争议）：M7-0~M7-8 全部完成（2026-08-29~09-01），PR #33 已合入 main，P008 归档 completed/。collection 模块全量实现：Migration V21/V22（collection 四表 + 种子）、每日扫描 Worker、缴费承诺状态机、服务争议状态机、审批执行器、财务追缴 Agent Subgraph（10 节点）、Orchestrator COLLECTION 路由切换、M7-8 验收文档与前端页面。Phase 3-6b 修复全部完成（33 个提交）。Java 338/338 全绿（含 45 个 M7 新增）、Python 88/88 全绿（含 13 个 collection eval）。**M7 里程碑完成，PR #33 已合入 main。**
 - [x] P007-M5（报修与审批）：M5-0~M5-8 全部完成（2026-08-26~29），PR #32 于 2026-08-30 合入 main，P007 归档 completed/。workorder、approval、超时提醒、前端三端页面、维修 Agent 四个工具端点与 Python 维修子图已完成；对抗 eval、安全矩阵和端到端链路通过。Java 287/287、前端 65/65、Python 67/67 全绿。**M5 里程碑完成。**
 - [x] P005-M6（账单与缴费）：M6-1~M6-8 主链路完成（2026-08-22），PR #30 合入 main，P005 归档 completed/。收费标准、批量账单、线下缴费与分配、更正/取消、欠费与收缴率统计、业主字段级授权和四个页面交付。遗漏修复和本地验证完成（2026-08-23/24）。**M6 里程碑完成。**
 - [x] P006-M4（Agent 运行时底座与客服 Agent）：M4 全部完成（2026-08-22/23），P006 归档 completed/。Agent Run 登记与 Dispatcher、Tool API 与 L1/L2/L3 门禁管线、AgentControl 与暂停/接管门禁收口、Model Gateway 完整能力与 tool_client、客服 Agent Subgraph 与 Orchestrator 顶层图、eval 首批与前端 Agent 状态、MiMo 真实联调与安全收口。Java 211 测试全绿、Python 37 测试全绿 + eval mock 39 用例全绿。eval live P/R = 0.692/0.667 未达标（如实记录，不降阈值），编造率 0.000 达标。**M4 里程碑完成。**
@@ -106,12 +106,14 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 
 ## 进行中
 
-- P008-M7（智能追缴与争议）：**M7-0~M7-8 全部完成（2026-09-01）**。collection 模块全量实现：Migration V21/V22、每日扫描 Worker、缴费承诺状态机、服务争议状态机、审批执行器、财务追缴 Agent Subgraph（10 节点）、Orchestrator COLLECTION 路由切换、ToolWhitelist M7 工具注册。P0 级 Review 问题已全部修复（事务边界重构 + disputeId 提取 + @Version 乐观锁）。前端 PAGE-COL-001（催缴管理页）和 PAGE-OWN-003（业主消息页催缴提醒增强）已完成。测试基线：Java 338/338 全绿、Python 89/89 全绿、前端 73/73 全绿。**M7 里程碑完成，等待 PR Review。**
+- P009-M8（Agent 治理、审计与运营看板）：**M8 全部阶段实现完成**。M8-4 已通过独立 Review（2026-09-05）：个人待办多角色并集、Task 对象级授权、六项 Dashboard 指标、RLS 明确降级与 Client 同步均已验证。M8 范围专项 166/166、Java 全量 609/609；前端 typecheck、OpenAPI、Client drift 与 diff 检查全绿。M8 其余阶段继续独立 Review，随后执行人工 UAT。
+- **M8 链路八断点修复已并入 M8 主线**（`fix/m8-agent-link-breakpoints` 与 M8 主线双向汇合，2026-09-05）：业主消息触发 Agent（发送方语义对齐 AI Agent Spec §6.3，客服补录触发以方案 A 为准并入；PAUSED 双级检查——发布侧 ConversationAutomationGate 预拦 + 监听侧与 processing_state 置位原子拦截）、Java→Runtime 端口 8000→8081、registry.py 四个 M4 工具路径 `/internal/tools/`→`/internal/agent-tools/`、payload 422、checkpoint 连接、main.py 依赖注入、list_run_metadata 自死锁、reply-message 双层幂等冲突解耦、Agent Runtime IDE 直跑支持（自动加载 .env）。合并后需全量验证再随 M8 合入 main。
 
 ## 下一步
 
-1. **M7 PR Review 与合入**：M7 里程碑已完成（含 create-work-order 接线），PR #33 等待正式 Review 和合入。
-2. **M8（Agent 治理、审计与运营看板）准备**：M7 PR 合入后可启动。
+1. **M8 Review**：M8-4 已通过独立 Review；继续完成 M8 其余阶段独立 Review。
+2. **M8 人工 UAT**：M8 全部 Review 通过后执行 TEST-UAT-001 人工验收脚本。
+3. **M8 合并门禁**：已同步 `origin/main`；Java 全量 609/609，最终 PR 仍需 CI 复核。
 
 ## 当前阻塞
 
@@ -128,29 +130,30 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 - `docs/plans/completed/P005-m6-billing-and-payments.md`（已完成并归档，2026-08-31；M6 账单与缴费交付，PR #30 合入 main）
 - `docs/plans/completed/P006-m4-agent-runtime-and-customer-service-agent.md`（已完成并归档，2026-08-31；M4 Agent 运行时底座与客服 Agent 交付，M4 里程碑完成）
 - `docs/plans/completed/P007-m5-workorder-and-approval.md`（已完成并归档，2026-08-31；M5 报修工单闭环与 L2 审批交付，PR #32 合入 main）
-- `docs/plans/active/P008-m7-collection-and-disputes.md`（Active v1.0.0，2026-09-01 更新；M7-0~M7-8 全部完成，负责人李彬）
+- `docs/plans/completed/P008-m7-collection-and-disputes.md`（已完成并归档，2026-09-01；M7 智能追缴交付，含 create-work-order 接线，PR #33 合入 main）
+- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.2.1；M8 全部阶段实现完成，M8-4 独立 Review 已通过，等待其余 Review 与人工 UAT，负责人曾旭辉）
 
 ## 当前验证状态
 
-- Git：已初始化，`origin` 为 `git@github.com:LiBin-2580/property-agent.git`；main 分支落后远程 89 个提交（需 `git pull origin main` 同步）。
+- Git：当前 M8 分支已合入 `origin/main`（含 PR #33 M7 完成）；M8-4 Review 修复代码提交为 `64443ea`。
 - 文档体系：全部稳定文档 Active，追踪矩阵 87 行 `Ready`，无未关闭阻塞级问题。
 - 产品代码基线：
-  - Java：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9，Modulith 模块结构验证通过；Flyway V1~V22 全部迁移成功（Testcontainers 空库 + 真实库），`application_role` 无 BYPASSRLS 受 RLS 约束。
+  - Java：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9，Modulith 模块结构验证通过；Flyway V1~V24.3 已落地，`application_role` 无 BYPASSRLS 受 RLS 约束。
   - 前端：Vue 3.5.41 + Vite 7.3.6 + Element Plus 2.14.4，`vue-tsc`/ESLint/build 全绿；`packages/api-client` 生成 Client 入 Git，`check:client` 通过。
-  - Agent Runtime：Python 3.13.12 + FastAPI + LangGraph 1.2.10，`ruff`/`mypy`/`pytest`（88 个）全绿；`serviceAuth` 契约两端落地；Model Gateway 完成真实 HTTP mock 网关连通验证。
+  - Agent Runtime：Python 3.13.12 + FastAPI + LangGraph 1.2.10，`ruff`/`mypy`/`pytest`（89 个）全绿；`serviceAuth` 契约两端落地；Model Gateway 完成真实 HTTP mock 网关连通验证。
 - 测试基线：
-  - Java：338/338 全绿（含 M7 新增 45 个 collection 测试）。
-  - 前端：65/65 全绿。
+  - Java：609/609 全绿；其中 M8 范围专项 166/166，M8-4 最终复审专项 77/77。
+  - 前端：73/73 全绿，typecheck/lint(0 errors)/test/build 全部 exit 0。
   - Python：89/89 全绿（含 13 个 collection eval + 1 个路由测试）。
-  - Migration：V1~V22 全部通过。
-- 统一验证命令：`npm run verify` 本地全绿；CI 流水线（`.github/workflows/ci.yml`）按 Quality Spec §18 编排，PR/主干阻塞失败阻止合并。
+  - Migration：V1~V24.3 全部通过。
+- CI 流水线（`.github/workflows/ci.yml`）按 Quality Spec §18 编排，PR/主干阻塞失败阻止合并。
 - M1 验收（2026-08-12）：P002-M1-6 人工验收清单 A—D 全部通过。P001 归档。
 - M2 验收（2026-08-19，P003-M2-6）：US-001/US-002 完整链路通过，AC-001~005/AC-028 验收完成。P003 归档。
 - M3 验收（2026-08-21，P004-M3-6）：US-003 人工链路通过，AC-008/AC-031 验收完成。P004 归档。
 - M4 验收（2026-08-23，P006-M4-6）：MiMo 真实联调成功，编造率 0，P/R 如实记录。P006 归档。
 - M5 验收（2026-08-29，P007-M5-8）：PR #32 于 2026-08-30 合入 main。P007 归档。
 - M6 验收（2026-08-22，P005-M6-8）：PR #30 合入 main。P005 归档。
-- M7 实现（2026-09-01，P008）：M7-0~M7-8 全部完成，含 create-work-order 接线。
+- M7 验收（2026-09-01，P008）：M7-0~M7-8 全部完成，含 create-work-order 接线，PR #33 已合入 main。P008 归档。
 
 ## 接手提示
 
@@ -159,4 +162,4 @@ M1 工程底座、M2 身份与基础台账、M3 知识库与客服人工闭环�
 1. `AGENTS.md`
 2. 本文件
 3. 检查 Git 状态（`git status --short` + `git log --oneline -10`）
-4. 按任务需要读取 `docs/00-index.md`、活跃 ExecPlan（`docs/plans/active/P008-m7-collection-and-disputes.md`）和相关 Active 文档
+4. 按任务需要读取 `docs/00-index.md`、活跃 ExecPlan（`docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`）和相关 Active 文档

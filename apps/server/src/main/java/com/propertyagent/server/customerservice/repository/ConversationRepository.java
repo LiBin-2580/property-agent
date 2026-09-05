@@ -3,6 +3,7 @@ package com.propertyagent.server.customerservice.repository;
 import com.propertyagent.server.customerservice.domain.Conversation;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -54,4 +55,7 @@ public interface ConversationRepository {
     List<Conversation> pageForStaff(UUID tenantId, String status, String controlState,
                                     List<UUID> ownerAccountIds, List<UUID> unitIds,
                                     String keyword, long offset, int limit);
+
+    /** 批量按 ID 查询（selectList 纪律，供 ConversationContextQueryService 批量组装 scopeName）。 */
+    List<Conversation> findByIds(UUID tenantId, Collection<UUID> ids);
 }
