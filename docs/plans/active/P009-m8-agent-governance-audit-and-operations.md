@@ -2,7 +2,7 @@
 title: M8 Agent 治理、审计与运营看板落地计划
 plan_id: P009
 status: Active
-version: 1.2.1
+version: 1.2.2
 owner: 曾旭辉
 reviewers:
   - 李彬
@@ -48,7 +48,7 @@ governing_document: docs/09-delivery-plan.md（M8 里程碑）
 - M8 已同步 `origin/main@6fb527f`（merge commit `82fb3e5`）。
 - V23 AuditEvent Migration 已实现：`audit_event` 表、FORCE RLS、`application_role` 最小权限（SELECT/INSERT，REVOKE UPDATE/DELETE）、append-only trigger、不可变约束。
 - M8-1 已实现并验证：AuditEvent 原子插入（ON CONFLICT DO NOTHING）、规范化哈希（canonical Jackson JSON + SHA-256）、ToolPipeline 审计闭环（SUCCESS/REJECTED/FAILURE，每调用最多一条）、HTTP 边界验证与 Idempotency-Key 进入 Pipeline、可信 businessDomain（`trustedBusinessDomain` 映射 agentType→domain）、TenantContext 作用域隔离、FailedTaskService/WorkItemService 显式 businessDomain。
-- 当前验证基线：Java 609/609、Python 89/89、前端 73/73；M8 范围专项 166/166。
+- 当前验证基线：Java 621/621、Python 89/89、前端 73/73；M8 范围专项 178/178。
 - 已有前端：PAGE-AGT-002 为占位页；PAGE-HOME-001 尚未完整实现；PAGE-AUDIT-001 尚不存在。
 - M8-2 已完成并通过独立 Review（commit 6065652）。API Contract v1.1.2（M8-3a 契约冻结）。
 - M8-3a 已完成：失败任务契约与编码就绪，文档/OpenAPI/Client 更新，不写 Migration/Controller/Service。
@@ -62,14 +62,14 @@ governing_document: docs/09-delivery-plan.md（M8 里程碑）
 - M8-4b 已完成并通过独立 Review：个人待办列表支持 ROLE-004 本人范围与多角色并集，list/count 同口径；WorkItemControllerIntegrationTest 13/13。
 - M8-4c 已完成并通过独立 Review：三类 TaskQueryPort、状态/version 规范化、ROLE-004/005 对象级授权、多角色并集及跨 Tenant/Community 404。
 - M8-4d 已完成并通过独立 Review：六项 Dashboard Contributor、角色域裁剪、金额 Decimal 字符串、事务入口 RLS GUC 和六项显式失败降级；DashboardAndTaskIntegrationTest 25/25、DashboardRlsFailureTest 1/1。
-- M8-5a 已完成：审计查询后端（AuditEventRepository from/to、AuditEventQueryService、GET /audit-events + GET /audit-events/{eventId}）。
-- M8-5b 已完成：审计权限与业务追溯（角色域裁剪 ROLE-001~004、SECURITY 特殊规则、14 tests）。
+- M8-5a 已完成并通过独立 Review：审计查询后端（SQL 域谓词、稳定分页、GET /audit-events + GET /audit-events/{eventId}）。
+- M8-5b 已完成并通过独立 Review：ROLE-004 actor/subject 对象级授权、SECURITY 特殊规则、多角色并集、JSON context 与 UUID 边界；AuditEventQueryIntegrationTest 26/26。
 - M8-6a 已完成：PAGE-AGT-002（Controls Tab 暂停/恢复、Failed Tasks Tab 接管/重试、typecheck/lint 通过）。
 - M8-6b 已完成：PAGE-AUDIT-001（11 个筛选条件、分页、详情抽屉、对象跳转、context 脱敏展示、路由+导航）。
 - M8-6c 已完成：PAGE-HOME-001（Dashboard 摘要集成、授权导航）+ PAGE-OWN-001（业主状态卡片、不暴露内部数据）。
 - M8-7a 已完成：安全矩阵（FailedTaskSecurityIntegrationTest 11 tests：跨 Tenant 逐字段一致、角色域 403、拒绝路径无副作用、状态机非法转换、连续请求无泄漏）。
 - M8-8 已完成：Evidence（P009-M8-evidence.md）、TEST-UAT-001 人工验收脚本。
-- M8-4 独立 Review 已通过；等待 M8 其余阶段独立 Review 和人工 UAT。
+- M8-4、M8-5 独立 Review 已通过；等待 M8 其余阶段独立 Review 和人工 UAT。
 
 ## 3. 工作范围
 
@@ -387,6 +387,7 @@ git diff --check
 - [x] 2026-09-05：M8-4 独立 Review 通过——修复 ROLE-004 多角色待办越权、补齐六项 Dashboard Contributor 与角色域裁剪、统一 Task 状态/version、通过 WorkOrderQueryPort 实现 ROLE-004/005 对象级授权、补充跨 Tenant/Community 与真实 Dashboard 行为测试；RLS GUC 初始化失败时六项指标均为 null 并写入 `RLS_CONTEXT_ERROR`；Client 重新生成。专项 77/77，Java clean verify 609/609，OpenAPI/Client/typecheck/diff 全绿。代码 `64443ea`。
 - [x] 2026-09-03：M8-5a 审计查询后端——AuditEventRepository overloaded list/count（from/to Instant 时间范围参数、稳定排序 occurred_at DESC + id DESC、list+count 共用 buildFilter 条件构造器）；AuditEventQueryService（list 含全部过滤参数、getEvent 404）；AuditEventController GET /audit-events（12 query params: offset/limit/businessDomain/actorType/actorId/action/objectType/objectId/result/riskLevel/correlationId/from/to）+ GET /audit-events/{eventId}；AuditEventResponse（fromEntity 映射18字段、context 脱敏摘要）+ AuditEventPage DTO；SecurityConfig GET-only /api/v1/audit-events ROLE-001/002/003/004。Java compile clean。
 - [x] 2026-09-03：M8-5b 审计权限与业务追溯——AuditEventQueryService 角色域裁剪（ROLE-001 全域、ROLE-002 CUSTOMER_SERVICE、ROLE-003 BILLING/COLLECTION、ROLE-004 WORK_ORDER、多角色并集）；SECURITY 特殊规则（ROLE-001 可查 Tenant 全部安全审计、其他角色只可查 actorId=本人）；invalid businessDomain 返回空结果不扩大权限；getEvent 域访问校验 + cross-tenant 404；AuditEventQueryIntegrationTest 14 tests（四角色矩阵、SECURITY 特殊规则、invalid domain、tenant 隔离、详情、cross-tenant 404、域越权 404、时间范围过滤）。Java compile clean。
+- [x] 2026-09-05：M8-5 独立 Review 通过——角色域与 ROLE-004 actor/subject 归属约束下推 SQL，list/count 同谓词；修复管理员 SECURITY 详情、非管理员默认 SECURITY 列表、全局 actorId 过滤、UUID HTTP 边界与 context JSON 对象契约；AuditEventQueryIntegrationTest 26/26，专项 75/75，Java clean verify 621/621，OpenAPI/Client/typecheck/diff 全绿。代码 `7042db3`。
 - [x] 2026-09-03：M8-6a PAGE-AGT-002——AgentControlPage.vue 两个 Tab：Controls Tab（listAgentControls 分页、scopeType 过滤、暂停对话框含 scopeType/scopeId/reason + Idempotency-Key、恢复对话框含 If-Match 版本、状态标签 ACTIVE/PAUSED、操作者和时间）；Failed Tasks Tab（listFailedTasks 分页、retryable 过滤、状态标签四色、来源/类型/业务域/尝试次数/错误码/错误信息列、接管按钮 FAILED only + Idempotency-Key + If-Match、重试按钮 FAILED/TAKEN_OVER+retryable + Idempotency-Key + If-Match、不可操作显示"-"）；使用生成 Client 类型安全调用；loading/empty 状态。vue-tsc --noEmit pass、eslint 0 errors。
 - [x] 2026-09-03：M8-6b PAGE-AUDIT-001——AuditEventPage.vue（11 个筛选条件：businessDomain/actorType/action/riskLevel/result/correlationId/objectType/objectId/from/to + 重置按钮；el-table 分页列表含时间/业务域/操作者类型/操作者名称/动作/风险等级/对象类型/结果/关联 ID 列；el-drawer 详情抽屉含 el-descriptions 全字段展示；对象跳转链接（conversation/work_order/agent_control/failed_task/work_item 路由映射）；context JSON 脱敏展示；路由 /admin/audit-events ROLE-001/002/003/004；AdminLayout 导航菜单入口）。vue-tsc pass、eslint 0 errors。
 - [x] 2026-09-03：M8-6c PAGE-HOME-001 + PAGE-OWN-001——AdminHome.vue（getDashboardSummary 集成、6 项指标卡片：pendingWorkItems/overdueWorkOrders/pendingApprovals/activeDisputes/pausedAgents/arrearsSummary、不可用指标 el-alert 提示、13 个授权导航入口含 ROLE 过滤）；OwnerHome.vue（房屋摘要、账单/报修/消息状态卡片含图标、不暴露内部失败任务/审计/模型错误/Prompt）。vue-tsc pass、eslint 0 errors。
@@ -425,7 +426,9 @@ M8-2 已完成并通过独立 Review（2026-09-03，commit 58d1056）：V24 Migr
 
 M8-3a～M8-3g 已实现：V24_2、失败任务查询、接管、幂等重试、来源回写、角色域与跨 Tenant 安全测试均已接线；后续 Review 修复见提交 `da36c55`。
 
-M8-4a～M8-4d 已实现并于 2026-09-05 通过独立 Review：个人待办、统一 Task、六项 Dashboard、RLS 明确降级与生成 Client 全部验证通过。代码 `64443ea`；Java 609/609。
+M8-4a～M8-4d 已实现并于 2026-09-05 通过独立 Review：个人待办、统一 Task、六项 Dashboard、RLS 明确降级与生成 Client 全部验证通过。代码 `64443ea`。
+
+M8-5 已于 2026-09-05 通过独立 Review：审计列表/详情权限、ROLE-004 对象级归属、SECURITY 特殊规则、SQL 分页计数、JSON context 与 UUID 边界均已验证。代码 `7042db3`；Java 621/621。
 
 ## 16. 修订记录
 
@@ -441,3 +444,4 @@ M8-4a～M8-4d 已实现并于 2026-09-05 通过独立 Review：个人待办、�
 - 2026-09-03：M8-3a Review follow-up（v1.2.0 不升版）——API v1.1.2 元数据统一（info.version/description）；三类 409 统一返回 FailedTaskConflictProblem；V24_2 完整冻结（RENAME COLUMN、旧数据回填、CHECK/状态一致性/RLS USING+WITH CHECK/不可删除 trigger/索引）；来源 SPI 接口冻结（FailedTaskSourceHandler + FailedTaskRetryResultService）；Domain Model v1.0.4/System Design v1.0.3/Product Design v1.0.4/Traceability v1.0.8 文档传播。
 - 2026-09-03：M8-3b V24_2 Migration 与 FailedTask 实体增强（v1.2.0 不升版）——V24_2 迁移实现、FailedTask 实体字段扩展、调用方更新、MigrationTest 覆盖。Java compile clean。
 - 2026-09-05：M8-4 最终独立 Review 通过（v1.2.1）——代码 `64443ea`；专项 77/77、Java 609/609、OpenAPI/Client/typecheck/diff 全绿。
+- 2026-09-05：M8-5 最终独立 Review 通过（v1.2.2）——代码 `7042db3`；查询 26/26、专项 75/75、Java 621/621、OpenAPI/Client/typecheck/diff 全绿。

@@ -2,7 +2,7 @@
 
 **Date:** 2026-09-05
 **Branch:** feat/m8-agent-governance-operations
-**HEAD:** 64443ea (M8-4 independent Review approved)
+**HEAD:** 7042db3 (M8-5 independent Review approved)
 
 ## Java Backend
 
@@ -21,8 +21,8 @@
 |---|---|---|---|---|
 | AuditIntegrationTest | 34 | 34 | 0 | 0 |
 | AuditEventConcurrencyIntegrationTest | 2 | 2 | 0 | 0 |
-| AuditEventQueryIntegrationTest | 14 | 14 | 0 | 0 |
-| **Subtotal** | **50** | **50** | **0** | **0** |
+| AuditEventQueryIntegrationTest | 26 | 26 | 0 | 0 |
+| **Subtotal** | **62** | **62** | **0** | **0** |
 
 ### WorkItem Tests (Testcontainers)
 | Test Class | Tests | Pass | Fail | Error |
@@ -48,9 +48,10 @@
 | **Subtotal** | **76** | **76** | **0** | **0** |
 
 ### Verified Totals
-- M8 scope classes listed in this evidence: **166/166 PASS**.
-- `mvnw.cmd clean verify`: **609/609 PASS**, 0 failures, 0 errors, 0 skipped, BUILD SUCCESS.
+- M8 scope classes listed in this evidence: **178/178 PASS**.
+- `mvnw.cmd clean verify`: **621/621 PASS**, 0 failures, 0 errors, 0 skipped, BUILD SUCCESS.
 - M8-4 final Review subset: **77/77 PASS**.
+- M8-5 final Review subset: **75/75 PASS**.
 
 ## Frontend
 
@@ -86,10 +87,12 @@
 - DashboardAndTaskIntegrationTest 25/25、DashboardRlsFailureTest 1/1、WorkItemControllerIntegrationTest 13/13。
 - Independent Review: **Approved**（2026-09-05）。
 
-### M8-5: Audit Query & Authorization (commits 35ae65e ~ 25c25ea)
-- AuditEventQueryService: role-domain filtering, SECURITY special rule
+### M8-5: Audit Query & Authorization (commits 35ae65e ~ 7042db3)
+- AuditEventQueryService: SQL-level role-domain predicates, ROLE-004 ownership, SECURITY rules and multi-role union
 - AuditEventController: GET /audit-events, GET /audit-events/{eventId}
-- AuditEventQueryIntegrationTest: 14 tests
+- AuditEventResponse: JSON object context; actorId UUID boundary validation
+- AuditEventQueryIntegrationTest: 26 tests
+- Independent Review: **Approved** (2026-09-05); see `evidence/P009-M8-5-evidence.md`
 
 ### M8-6: Frontend Pages (commits 4003a39 ~ 0498b43)
 - PAGE-AGT-002: AgentControlPage.vue (Controls + Failed Tasks tabs)
@@ -101,5 +104,5 @@
 - FailedTaskSecurityIntegrationTest: 11 tests covering cross-tenant, role-domain, state machine, no side effects
 
 ## Known Issues
-1. Java 测试 JVM 关闭 Testcontainers 后，Spring Session 清理线程偶发输出已关闭连接日志；不计为测试失败，最终 Maven 汇总为 609/609、BUILD SUCCESS。
+1. Java 测试 JVM 关闭 Testcontainers 后，Spring Session 清理线程偶发输出已关闭连接日志；不计为测试失败，最终 Maven 汇总为 621/621、BUILD SUCCESS。
 2. M8 人工 UAT 尚未执行；P009 在 UAT 完成前保持 Active，不归档。
