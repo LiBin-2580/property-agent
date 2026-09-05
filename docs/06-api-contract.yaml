@@ -1,13 +1,13 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.2
+  version: 1.1.3
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-09-03
+  last_updated: 2026-09-05
   last_reviewed: 2026-08-27
   source_of_truth_for:
     - HTTP API 字段与协议
@@ -22,12 +22,12 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.2
+  version: 1.1.3
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
 
-    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.2；每次契约修订递增。
+    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.3；每次契约修订递增。
 
     权威事实来源：
     - 需求与验收：docs/02-v1-prd.md
@@ -1737,6 +1737,24 @@ paths:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '403':
           description: 非分配给本人的工单 code=FORBIDDEN
+  /owner/dashboard-summary:
+    get:
+      operationId: getOwnerDashboardSummary
+      tags: [owner-dashboard]
+      summary: 业主首页摘要
+      description: >
+        一次性返回欠费账单数、进行中报修数、未读消息数。
+        欠费覆盖 CONFIRMED_UNPAID 和 PARTIALLY_PAID；进行中覆盖 PENDING_INFO/
+        PENDING_ASSIGNMENT/PENDING_ACCEPTANCE/IN_PROGRESS/PENDING_INSPECTION；
+        未读消息为 has_unread_for_owner=true 的对话数。
+      x-roles: [ROLE-005]
+      responses:
+        '200':
+          description: 首页摘要
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerDashboardSummary'
   /owner/work-orders:
     post:
       operationId: createOwnerWorkOrder
@@ -1763,11 +1781,15 @@ paths:
       operationId: listOwnerWorkOrders
       tags: [owner-work-orders]
       summary: 我的报修列表（业主端）
-      description: 仅本人绑定房屋范围内的报修（AC-005）。
+      description: 仅本人绑定房屋范围内的报修（AC-005）。支持按状态过滤。
       x-roles: [ROLE-005]
       parameters:
         - { $ref: '#/components/parameters/OffsetParam' }
         - { $ref: '#/components/parameters/LimitParam' }
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/WorkOrderStatus'
       responses:
         '200':
           description: 报修分页列表
@@ -4868,6 +4890,22 @@ components:
               type: array
               description: 更正备注，仅主要缴费责任人可见
               items: { type: string }
+    OwnerDashboardSummary:
+      type: object
+      required: [outstandingBillCount, activeWorkOrderCount, unreadMessageCount]
+      properties:
+        outstandingBillCount:
+          type: integer
+          minimum: 0
+          description: 欠费账单数（CONFIRMED_UNPAID + PARTIALLY_PAID）
+        activeWorkOrderCount:
+          type: integer
+          minimum: 0
+          description: 进行中报修数（PENDING_INFO/PENDING_ASSIGNMENT/PENDING_ACCEPTANCE/IN_PROGRESS/PENDING_INSPECTION）
+        unreadMessageCount:
+          type: integer
+          minimum: 0
+          description: 未读消息数（has_unread_for_owner=true 的对话数）
     OwnerBillPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
@@ -5727,3 +5765,8 @@ x-revisions:
       冻结 business key（takeover WorkItem = "failed-task:takeover:{failedTaskId}"，
       retry = "failed-task:retry:{failedTaskId}:v{expectedVersion}"）；
       Migration 冻结为 V24_2__failed_task_lifecycle.sql（不修改历史 Migration，不占用 V25）。
+  - 版本: 1.1.3
+    日期: 2026-09-05
+    内容: >-
+      M8-6 业主首页状态摘要：新增 getOwnerDashboardSummary（欠费、进行中报修、业主未读消息）；
+      listOwnerWorkOrders 增加 status 查询参数；OwnerDashboardSummary 冻结三个必填计数字段。

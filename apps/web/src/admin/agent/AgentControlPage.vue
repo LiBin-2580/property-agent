@@ -5,9 +5,15 @@
  * Tab 1：控制项（Agent/Owner/Conversation/Collection 暂停/恢复）
  * Tab 2：失败任务（列表、接管、重试）
  *
- * M8-6a 实现。
+ * M8-6a 实现。M8-6 Review fixes:
+ * - 按角色裁剪暂停/恢复按钮
+ * - 409 冲突使用 current 刷新
+ * - pause/resume reason 必填校验
+ * - version 列显示
+ * - 失败任务表补齐列
+ * - 筛选变更重置分页
  */
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   listAgentControls,
@@ -21,8 +27,17 @@ import {
   type FailedTaskResponse,
 } from '@property-agent/api-client'
 import { errorMessage } from '@/shared/api/errors'
+import { useAuthStore } from '@/stores/auth'
+import { getAllowedScopes, canPauseScope } from './agentControlPermissions'
 
+const auth = useAuthStore()
 const activeTab = ref('controls')
+
+const allowedScopes = computed(() => getAllowedScopes(auth.user?.roles ?? []))
+
+function canPause(scopeType: string): boolean {
+  return canPauseScope(auth.user?.roles ?? [], scopeType)
+}
 
 // ==================== Controls Tab ====================
 const controlsLoading = ref(false)
@@ -64,12 +79,21 @@ async function loadControls() {
   }
 }
 
+function onScopeFilterChange() {
+  controlPage.value = 1
+  loadControls()
+}
+
 function openPause(scopeType: AgentControlScope) {
   pauseForm.value = { scopeType, scopeId: '', reason: '' }
   pauseDialogVisible.value = true
 }
 
 async function doPause() {
+  if (!pauseForm.value.reason.trim()) {
+    ElMessage.warning('请输入暂停原因')
+    return
+  }
   pauseLoading.value = true
   try {
     await pauseAgentControl({
@@ -79,8 +103,18 @@ async function doPause() {
     ElMessage.success('暂停成功')
     pauseDialogVisible.value = false
     loadControls()
-  } catch (error) {
-    ElMessage.error(errorMessage(error, '暂停失败'))
+  } catch (error: unknown) {
+    const problem = error as Record<string, unknown> | undefined
+    if (problem?.status === 409 && problem.current) {
+      const current = problem.current as AgentControlResponse
+      const idx = controls.value.findIndex((c) => c.id === current.id)
+      if (idx >= 0) controls.value.splice(idx, 1, current)
+      else loadControls()
+      pauseDialogVisible.value = false
+      ElMessage.warning(errorMessage(error, '数据已被他人修改，已刷新'))
+    } else {
+      ElMessage.error(errorMessage(error, '暂停失败'))
+    }
   } finally {
     pauseLoading.value = false
   }
@@ -93,6 +127,10 @@ function openResume(control: AgentControlResponse) {
 }
 
 async function doResume() {
+  if (!resumeForm.value.reason.trim()) {
+    ElMessage.warning('请输入恢复原因')
+    return
+  }
   resumeLoading.value = true
   try {
     await resumeAgentControl({
@@ -105,8 +143,18 @@ async function doResume() {
     ElMessage.success('恢复成功')
     resumeDialogVisible.value = false
     loadControls()
-  } catch (error) {
-    ElMessage.error(errorMessage(error, '恢复失败'))
+  } catch (error: unknown) {
+    const problem = error as Record<string, unknown> | undefined
+    if (problem?.status === 409 && problem.current) {
+      const current = problem.current as AgentControlResponse
+      const idx = controls.value.findIndex((c) => c.id === current.id)
+      if (idx >= 0) controls.value.splice(idx, 1, current)
+      else loadControls()
+      resumeDialogVisible.value = false
+      ElMessage.warning(errorMessage(error, '数据已被他人修改，已刷新'))
+    } else {
+      ElMessage.error(errorMessage(error, '恢复失败'))
+    }
   } finally {
     resumeLoading.value = false
   }
@@ -119,10 +167,7 @@ const failedTotal = ref(0)
 const failedPage = ref(1)
 const retryableFilter = ref<boolean | undefined>(undefined)
 
-// Takeover
 const takeoverLoading = ref<string | null>(null)
-
-// Retry
 const retryLoading = ref<string | null>(null)
 
 async function loadFailedTasks() {
@@ -146,6 +191,11 @@ async function loadFailedTasks() {
   }
 }
 
+function onRetryableFilterChange() {
+  failedPage.value = 1
+  loadFailedTasks()
+}
+
 async function doTakeover(task: FailedTaskResponse) {
   takeoverLoading.value = task.id
   try {
@@ -158,8 +208,17 @@ async function doTakeover(task: FailedTaskResponse) {
     })
     ElMessage.success('接管成功')
     loadFailedTasks()
-  } catch (error) {
-    ElMessage.error(errorMessage(error, '接管失败'))
+  } catch (error: unknown) {
+    const problem = error as Record<string, unknown> | undefined
+    if (problem?.status === 409 && problem.current) {
+      const current = problem.current as FailedTaskResponse
+      const idx = failedTasks.value.findIndex((t) => t.id === current.id)
+      if (idx >= 0) failedTasks.value.splice(idx, 1, current)
+      else loadFailedTasks()
+      ElMessage.warning(errorMessage(error, '数据已被他人修改，已刷新'))
+    } else {
+      ElMessage.error(errorMessage(error, '接管失败'))
+    }
   } finally {
     takeoverLoading.value = null
   }
@@ -177,8 +236,17 @@ async function doRetry(task: FailedTaskResponse) {
     })
     ElMessage.success('重试已提交')
     loadFailedTasks()
-  } catch (error) {
-    ElMessage.error(errorMessage(error, '重试失败'))
+  } catch (error: unknown) {
+    const problem = error as Record<string, unknown> | undefined
+    if (problem?.status === 409 && problem.current) {
+      const current = problem.current as FailedTaskResponse
+      const idx = failedTasks.value.findIndex((t) => t.id === current.id)
+      if (idx >= 0) failedTasks.value.splice(idx, 1, current)
+      else loadFailedTasks()
+      ElMessage.warning(errorMessage(error, '数据已被他人修改，已刷新'))
+    } else {
+      ElMessage.error(errorMessage(error, '重试失败'))
+    }
   } finally {
     retryLoading.value = null
   }
@@ -199,6 +267,16 @@ function canRetry(task: FailedTaskResponse): boolean {
   return (task.status === 'FAILED' || task.status === 'TAKEN_OVER') && task.retryable
 }
 
+function truncatedId(id: string | null | undefined): string {
+  if (!id) return '-'
+  return id.length > 12 ? `${id.substring(0, 8)}…` : id
+}
+
+function formatTime(iso: string | undefined | null): string {
+  if (!iso) return '-'
+  return new Date(iso).toLocaleString()
+}
+
 onMounted(() => {
   loadControls()
   loadFailedTasks()
@@ -215,11 +293,11 @@ onMounted(() => {
       <!-- Controls Tab -->
       <el-tab-pane label="控制项" name="controls">
         <div class="tab-toolbar">
-          <el-select v-model="scopeTypeFilter" clearable placeholder="范围类型" @change="loadControls">
+          <el-select v-model="scopeTypeFilter" clearable placeholder="范围类型" @change="onScopeFilterChange">
             <el-option v-for="t in scopeTypes" :key="t" :label="t" :value="t" />
           </el-select>
           <el-button-group>
-            <el-button v-for="t in scopeTypes" :key="t" size="small" @click="openPause(t)">
+            <el-button v-for="t in allowedScopes" :key="t" size="small" @click="openPause(t)">
               暂停 {{ t }}
             </el-button>
           </el-button-group>
@@ -239,13 +317,14 @@ onMounted(() => {
           <el-table-column prop="operatedByName" label="操作者" width="120" />
           <el-table-column prop="operatedAt" label="操作时间" width="180">
             <template #default="{ row }">
-              {{ row.operatedAt ? new Date(row.operatedAt).toLocaleString() : '-' }}
+              {{ formatTime(row.operatedAt) }}
             </template>
           </el-table-column>
+          <el-table-column prop="version" label="版本" width="80" />
           <el-table-column label="操作" width="100">
             <template #default="{ row }">
               <el-button
-                v-if="row.state === 'PAUSED'"
+                v-if="row.state === 'PAUSED' && canPause(row.scopeType)"
                 link type="primary" size="small"
                 @click="openResume(row as AgentControlResponse)"
               >
@@ -266,7 +345,7 @@ onMounted(() => {
       <!-- Failed Tasks Tab -->
       <el-tab-pane label="失败任务" name="failed">
         <div class="tab-toolbar">
-          <el-select v-model="retryableFilter" clearable placeholder="可重试" @change="loadFailedTasks">
+          <el-select v-model="retryableFilter" clearable placeholder="可重试" @change="onRetryableFilterChange">
             <el-option label="可重试" :value="true" />
             <el-option label="不可重试" :value="false" />
           </el-select>
@@ -274,6 +353,11 @@ onMounted(() => {
 
         <el-table v-loading="failedLoading" :data="failedTasks" border>
           <el-table-column prop="sourceType" label="来源" width="120" />
+          <el-table-column label="来源 ID" width="120">
+            <template #default="{ row }">
+              <span class="id-link">{{ truncatedId(row.sourceId) }}</span>
+            </template>
+          </el-table-column>
           <el-table-column label="状态" width="140">
             <template #default="{ row }">
               <el-tag :type="statusTagType(row.status)" size="small">{{ row.status }}</el-tag>
@@ -286,11 +370,31 @@ onMounted(() => {
           </el-table-column>
           <el-table-column prop="lastErrorCode" label="错误码" width="120" show-overflow-tooltip />
           <el-table-column prop="lastErrorMessage" label="错误信息" min-width="200" show-overflow-tooltip />
+          <el-table-column prop="correlationId" label="关联 ID" width="160" show-overflow-tooltip />
+          <el-table-column prop="createdAt" label="创建时间" width="170">
+            <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
+          </el-table-column>
           <el-table-column label="可重试" width="80">
             <template #default="{ row }">
               <el-tag :type="row.retryable ? 'success' : 'info'" size="small">
                 {{ row.retryable ? '是' : '否' }}
               </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="接管信息" min-width="200">
+            <template #default="{ row }">
+              <template v-if="row.takeoverBy">
+                <div>{{ row.takeoverBy }}</div>
+                <div class="text-muted">{{ formatTime(row.takeoverAt) }}</div>
+                <div v-if="row.takeoverWorkItemId" class="text-muted">工单 {{ truncatedId(row.takeoverWorkItemId) }}</div>
+              </template>
+              <span v-else>-</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="重试任务" width="140">
+            <template #default="{ row }">
+              <span v-if="row.retryTaskId" class="id-link">{{ truncatedId(row.retryTaskId) }}</span>
+              <span v-else>-</span>
             </template>
           </el-table-column>
           <el-table-column label="操作" width="160">
@@ -334,8 +438,8 @@ onMounted(() => {
         <el-form-item label="范围 ID">
           <el-input v-model="pauseForm.scopeId" placeholder="输入对象 UUID" />
         </el-form-item>
-        <el-form-item label="原因">
-          <el-input v-model="pauseForm.reason" type="textarea" placeholder="暂停原因（最多500字）" maxlength="500" />
+        <el-form-item label="原因" required>
+          <el-input v-model="pauseForm.reason" type="textarea" placeholder="暂停原因（必填，最多500字）" maxlength="500" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -353,8 +457,8 @@ onMounted(() => {
         <el-form-item label="范围 ID">
           <el-input :model-value="resumeForm.scopeId" disabled />
         </el-form-item>
-        <el-form-item label="原因">
-          <el-input v-model="resumeForm.reason" type="textarea" placeholder="恢复原因（可选）" maxlength="500" />
+        <el-form-item label="原因" required>
+          <el-input v-model="resumeForm.reason" type="textarea" placeholder="恢复原因（必填，最多500字）" maxlength="500" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -388,6 +492,11 @@ onMounted(() => {
 
 .text-muted {
   color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.id-link {
+  font-family: monospace;
   font-size: var(--font-size-sm);
 }
 

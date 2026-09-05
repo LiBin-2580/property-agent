@@ -134,8 +134,8 @@ public class OwnerConversationApplicationService {
         return new OwnerConversationPage(offset, limit, total, items);
     }
 
-    /** GET /owner/conversations/{id}：本人对话详情（非本人 403，契约明确）。 */
-    @Transactional(readOnly = true)
+    /** GET /owner/conversations/{id}：本人对话详情（非本人 403，契约明确；会清除未读标记，故非 readOnly）。 */
+    @Transactional
     public OwnerConversationResponse getOwnerConversation(UUID conversationId) {
         TenantContext ctx = requireOwnerContext();
         UUID ownerAccountId = ctx.operatorId();
@@ -149,6 +149,9 @@ public class OwnerConversationApplicationService {
             log.warn("security_event operatorId={} targetType={} targetId={} action={} result=DENIED",
                     ownerAccountId, "conversation", conversationId, "getOwnerConversation");
             throw new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN, "无权访问该对话");
+        }
+        if (conversation.isHasUnreadForOwner()) {
+            conversationRepository.markAsRead(ctx.tenantId(), conversationId, conversation.getVersion());
         }
         return ConversationResponseAssembler.owner(conversation,
                 messageRepository.listByConversation(ctx.tenantId(), conversationId));

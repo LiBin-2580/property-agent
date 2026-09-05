@@ -128,6 +128,9 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/owner/conversations",
                                 "/api/v1/owner/conversations/**")
                         .hasAuthority("ROLE-005")
+                        // 业主首页摘要门禁（ROLE-005）
+                        .requestMatchers("/api/v1/owner/dashboard-summary")
+                        .hasAuthority("ROLE-005")
                         // 客服对话门禁（契约 conversations tag x-roles：ROLE-001/002，
                         // P004-M3-2；takeover/release 路由 M3-3 再加）
                         .requestMatchers("/api/v1/conversations", "/api/v1/conversations/**")

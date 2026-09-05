@@ -1,10 +1,11 @@
 package com.propertyagent.server.operations.application;
 
 import com.propertyagent.server.operations.api.AuditEventService;
-import com.propertyagent.server.operations.domain.AuditEvent;
 import com.propertyagent.server.operations.dto.AuditEventPage;
 import com.propertyagent.server.operations.dto.AuditEventResponse;
+import com.propertyagent.server.operations.domain.AuditEvent;
 import com.propertyagent.server.operations.repository.AuditEventRepository;
+import com.propertyagent.server.operations.repository.AuditEventRepository.DomainPredicate;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
 import org.springframework.http.HttpStatus;
@@ -15,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -26,7 +28,7 @@ import java.util.stream.Collectors;
  *
  * <p>角色域裁剪：
  * ROLE-001 Tenant 全部；ROLE-002 CUSTOMER_SERVICE；ROLE-003 BILLING/COLLECTION；
- * ROLE-004 WORK_ORDER 且 subjectActorId=本人；多角色取并集。
+ * ROLE-004 WORK_ORDER 且 actorId=本人或 subjectActorId=本人；多角色取并集。
  * SECURITY 域特殊规则：ROLE-001 可查全部；其他角色只可查 actorId=本人。
  * 错误 businessDomain 不得扩大权限。</p>
  */
@@ -52,9 +54,10 @@ public class AuditEventQueryService {
 
         Set<String> roles = getRoles();
         boolean isAdmin = roles.contains("ROLE-001");
-        String operatorIdStr = ctx.operatorId() != null ? ctx.operatorId().toString() : null;
+        UUID operatorId = ctx.operatorId();
+        String operatorIdStr = operatorId != null ? operatorId.toString() : null;
 
-        // 1. 域访问校验（SECURITY 域特殊：非管理员可查，但限 actorId=me）
+        // 1. 域访问校验（非法域 → 空结果）
         if (businessDomain != null && !AuditEventService.DOMAIN_SECURITY.equals(businessDomain)) {
             Set<String> allowedDomains = resolveAllowedDomains(roles);
             if (allowedDomains != null && !allowedDomains.contains(businessDomain)) {
@@ -62,35 +65,48 @@ public class AuditEventQueryService {
             }
         }
 
-        // 2. SECURITY 域特殊规则
-        String effectiveActorId = actorId;
+        // 2. SECURITY 域特殊规则：非管理员只允许 actorId=本人
         if (!isAdmin && AuditEventService.DOMAIN_SECURITY.equals(businessDomain)) {
-            // 非管理员查 SECURITY 域：只允许 actorId=本人
             if (actorId != null && !actorId.equals(operatorIdStr)) {
                 return new AuditEventPage(offset, limit, 0, List.of());
             }
-            effectiveActorId = operatorIdStr;
+            actorId = operatorIdStr;
         }
 
-        // 3. ROLE-004 WORK_ORDER 特殊规则：限制 subjectActorId=本人
-        //    通过 actorType/actorId 近似实现（WORK_ORDER 事件的 actorId 通常为操作者）
-        //    完整的 subjectActorId 过滤在 M8-5b 集成测试中验证
+        // 3. WORK_ORDER 域特殊规则：非管理员只允许 actorId=本人或 subjectActorId=本人
+        if (!isAdmin && AuditEventService.DOMAIN_WORK_ORDER.equals(businessDomain)) {
+            if (actorId != null && !actorId.equals(operatorIdStr)) {
+                return new AuditEventPage(offset, limit, 0, List.of());
+            }
+            // actorId=null → 通过 DomainPredicate 在 SQL 中过滤归属
+        }
 
-        // 3. 查询（使用 allowedDomains 过滤）
-        Set<String> allowedDomains = isAdmin ? null : resolveAllowedDomains(roles);
-        List<AuditEvent> items = auditEventRepository.list(
-                ctx.tenantId(), businessDomain, allowedDomains, actorType, effectiveActorId, action,
+        // 4. 解析全局 actorId 过滤（用户请求参数，独立于权限谓词）
+        UUID globalActorId = null;
+        if (actorId != null) {
+            try {
+                globalActorId = UUID.fromString(actorId);
+            } catch (IllegalArgumentException ignored) {
+                // 非法 UUID，不添加过滤
+            }
+        }
+
+        // 5. 构建域谓词（权限条件在 SQL 中表达）
+        List<DomainPredicate> predicates = buildDomainPredicates(
+                isAdmin, roles, businessDomain, operatorId);
+
+        List<AuditEvent> items = auditEventRepository.listByDomainPredicates(
+                ctx.tenantId(), predicates, actorType, globalActorId, action,
                 objectType, objectId, result, riskLevel, correlationId,
                 from, to, offset, limit);
-        long total = auditEventRepository.count(
-                ctx.tenantId(), businessDomain, allowedDomains, actorType, effectiveActorId, action,
+        long total = auditEventRepository.countByDomainPredicates(
+                ctx.tenantId(), predicates, actorType, globalActorId, action,
                 objectType, objectId, result, riskLevel, correlationId,
                 from, to);
 
         List<AuditEventResponse> responses = items.stream()
                 .map(AuditEventResponse::fromEntity)
                 .toList();
-
         return new AuditEventPage(offset, limit, total, responses);
     }
 
@@ -106,26 +122,87 @@ public class AuditEventQueryService {
                 .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND,
                         "审计事件不存在或不属于当前 Tenant"));
 
-        // 域访问校验（SECURITY 域特殊：非管理员可查详情，但限 actorId=me）
         Set<String> roles = getRoles();
         boolean isAdmin = roles.contains("ROLE-001");
-        if (!isAdmin && !AuditEventService.DOMAIN_SECURITY.equals(event.getBusinessDomain())) {
+        String operatorIdStr = ctx.operatorId() != null ? ctx.operatorId().toString() : null;
+
+        // 管理员放行
+        if (isAdmin) {
+            return AuditEventResponse.fromEntity(event);
+        }
+
+        // 非管理员域访问校验
+        if (!AuditEventService.DOMAIN_SECURITY.equals(event.getBusinessDomain())) {
             Set<String> allowedDomains = resolveAllowedDomains(roles);
             if (allowedDomains != null && !allowedDomains.contains(event.getBusinessDomain())) {
                 throw new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND,
                         "审计事件不存在或不属于当前 Tenant");
             }
         }
-        // SECURITY 域特殊规则
+
+        // SECURITY 域：非管理员只允许 actorId=本人
         if (AuditEventService.DOMAIN_SECURITY.equals(event.getBusinessDomain())) {
-            String operatorIdStr = ctx.operatorId() != null ? ctx.operatorId().toString() : null;
             if (!operatorIdStr.equals(event.getActorId() != null ? event.getActorId().toString() : null)) {
                 throw new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND,
                         "审计事件不存在或不属于当前 Tenant");
             }
         }
 
+        // WORK_ORDER 域：非管理员只允许 actorId=本人或 subjectActorId=本人
+        if (AuditEventService.DOMAIN_WORK_ORDER.equals(event.getBusinessDomain())) {
+            boolean isActor = operatorIdStr.equals(event.getActorId() != null ? event.getActorId().toString() : null);
+            boolean isSubject = operatorIdStr.equals(event.getSubjectActorId() != null ? event.getSubjectActorId().toString() : null);
+            if (!isActor && !isSubject) {
+                throw new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND,
+                        "审计事件不存在或不属于当前 Tenant");
+            }
+        }
+
         return AuditEventResponse.fromEntity(event);
+    }
+
+    /**
+     * 构建域谓词列表，所有权限条件在 SQL WHERE 中表达。
+     */
+    private List<DomainPredicate> buildDomainPredicates(
+            boolean isAdmin, Set<String> roles,
+            String businessDomain, UUID operatorId) {
+
+        // 管理员：无额外约束，但显式 businessDomain 仍需过滤
+        if (isAdmin) {
+            if (businessDomain != null) {
+                return List.of(DomainPredicate.of(businessDomain));
+            }
+            return List.of();
+        }
+
+        List<DomainPredicate> predicates = new ArrayList<>();
+
+        if (businessDomain != null) {
+            // 指定域查询
+            if (AuditEventService.DOMAIN_WORK_ORDER.equals(businessDomain)) {
+                predicates.add(DomainPredicate.withActorOrSubject(AuditEventService.DOMAIN_WORK_ORDER, operatorId));
+            } else if (AuditEventService.DOMAIN_SECURITY.equals(businessDomain)) {
+                predicates.add(DomainPredicate.withActor(AuditEventService.DOMAIN_SECURITY, operatorId));
+            } else {
+                predicates.add(DomainPredicate.of(businessDomain));
+            }
+        } else {
+            // 默认列表：角色域 + 自己的 SECURITY + ROLE-004 归属过滤
+            Set<String> roleDomains = resolveAllowedDomains(roles);
+            if (roleDomains != null) {
+                for (String domain : roleDomains) {
+                    if (AuditEventService.DOMAIN_WORK_ORDER.equals(domain)) {
+                        predicates.add(DomainPredicate.withActorOrSubject(domain, operatorId));
+                    } else {
+                        predicates.add(DomainPredicate.of(domain));
+                    }
+                }
+            }
+            predicates.add(DomainPredicate.withActor(AuditEventService.DOMAIN_SECURITY, operatorId));
+        }
+
+        return predicates;
     }
 
     private static Set<String> getRoles() {
@@ -148,7 +225,7 @@ public class AuditEventQueryService {
             domains.add(AuditEventService.DOMAIN_COLLECTION);
         }
         if (roles.contains("ROLE-004")) domains.add(AuditEventService.DOMAIN_WORK_ORDER);
-        if (domains.isEmpty()) return Set.of(); // no access
+        if (domains.isEmpty()) return Set.of();
         return domains;
     }
 }

@@ -1,14 +1,17 @@
 package com.propertyagent.server.operations.dto;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.propertyagent.server.operations.domain.AuditEvent;
 
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 
 /**
  * 审计事件响应 DTO（API Contract AuditEventResponse，M8-5a）。
  *
- * <p>context 只返回脱敏摘要（String），不返回完整 JSONB。</p>
+ * <p>context 返回 JSONB 对象（Map），符合 OpenAPI type: [object, "null"]。</p>
  */
 public record AuditEventResponse(
         UUID id,
@@ -27,9 +30,12 @@ public record AuditEventResponse(
         String result,
         String reason,
         String correlationId,
-        String context,
+        Map<String, Object> context,
         Instant createdAt
 ) {
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
+
     public static AuditEventResponse fromEntity(AuditEvent e) {
         return new AuditEventResponse(
                 e.getId(),
@@ -48,8 +54,22 @@ public record AuditEventResponse(
                 e.getResult(),
                 e.getReason(),
                 e.getCorrelationId(),
-                e.getContext(), // JSONB 脱敏摘要
+                parseContext(e.getContext()),
                 e.getCreatedAt()
         );
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> parseContext(String json) {
+        if (json == null || json.isBlank()) return null;
+        try {
+            Object parsed = MAPPER.readValue(json, MAP_TYPE);
+            if (parsed instanceof Map) {
+                return (Map<String, Object>) parsed;
+            }
+            return null;
+        } catch (Exception e) {
+            return null;
+        }
     }
 }

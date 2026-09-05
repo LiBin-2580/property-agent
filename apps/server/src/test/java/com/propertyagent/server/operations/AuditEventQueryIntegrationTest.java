@@ -255,10 +255,170 @@ class AuditEventQueryIntegrationTest {
                 .andExpect(jsonPath("$.total").value(1));
     }
 
+    // ==================== ROLE-004 WORK_ORDER ownership ====================
+
+    @Test
+    void list_role004_ownWorkOrder_success() throws Exception {
+        appendEvent("WORK_ORDER", "STAFF", OPERATOR_ID);
+
+        mockMvc.perform(get("/api/v1/audit-events").with(authenticatedUser("ROLE-004")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1));
+    }
+
+    @Test
+    void list_role004_othersWorkOrder_notVisible() throws Exception {
+        UUID otherUser = UUID.fromString("66666666-6666-6666-6666-666666666666");
+        appendEvent("WORK_ORDER", "STAFF", otherUser);
+
+        mockMvc.perform(get("/api/v1/audit-events").with(authenticatedUser("ROLE-004")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(0));
+    }
+
+    @Test
+    void getEvent_role004_ownWorkOrder_success() throws Exception {
+        UUID eventId = appendEvent("WORK_ORDER", "STAFF", OPERATOR_ID);
+
+        mockMvc.perform(get("/api/v1/audit-events/" + eventId).with(authenticatedUser("ROLE-004")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(eventId.toString()));
+    }
+
+    @Test
+    void getEvent_role004_othersWorkOrder_returns404() throws Exception {
+        UUID otherUser = UUID.fromString("66666666-6666-6666-6666-666666666666");
+        UUID eventId = appendEvent("WORK_ORDER", "STAFF", otherUser);
+
+        mockMvc.perform(get("/api/v1/audit-events/" + eventId).with(authenticatedUser("ROLE-004")))
+                .andExpect(status().isNotFound());
+    }
+
+    // ==================== ROLE-001 admin SECURITY detail ====================
+
+    @Test
+    void getEvent_role001_otherActorSecurity_success() throws Exception {
+        UUID otherUser = UUID.fromString("66666666-6666-6666-6666-666666666666");
+        UUID eventId = appendEvent("SECURITY", "SYSTEM", otherUser);
+
+        mockMvc.perform(get("/api/v1/audit-events/" + eventId).with(authenticatedUser("ROLE-001")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(eventId.toString()));
+    }
+
+    // ==================== Non-admin default list includes own SECURITY ====================
+
+    @Test
+    void list_role004_defaultList_includesOwnSecurity() throws Exception {
+        appendEvent("SECURITY", "SYSTEM", OPERATOR_ID);
+        appendEvent("WORK_ORDER", "STAFF", OPERATOR_ID);
+
+        mockMvc.perform(get("/api/v1/audit-events").with(authenticatedUser("ROLE-004")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(2));
+    }
+
+    @Test
+    void list_role004_defaultList_excludesOthersSecurity() throws Exception {
+        UUID otherUser = UUID.fromString("66666666-6666-6666-6666-666666666666");
+        appendEvent("SECURITY", "SYSTEM", otherUser);
+        appendEvent("WORK_ORDER", "STAFF", OPERATOR_ID);
+
+        mockMvc.perform(get("/api/v1/audit-events").with(authenticatedUser("ROLE-004")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1));
+    }
+
+    // ==================== context is object, not string ====================
+
+    @Test
+    void getEvent_contextIsObject() throws Exception {
+        UUID eventId = appendEventWithContext("AGENT", "AGENT", OPERATOR_ID, "{\"key\":\"value\"}");
+
+        mockMvc.perform(get("/api/v1/audit-events/" + eventId).with(authenticatedUser("ROLE-001")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.context").isMap())
+                .andExpect(jsonPath("$.context.key").value("value"));
+    }
+
+    // ==================== Invalid actorId → 400 ====================
+
+    @Test
+    void list_invalidActorId_returns400() throws Exception {
+        mockMvc.perform(get("/api/v1/audit-events")
+                        .param("actorId", "not-a-uuid")
+                        .with(authenticatedUser("ROLE-001")))
+                .andExpect(status().isBadRequest());
+    }
+
+    // ==================== Valid actorId filter ====================
+
+    @Test
+    void list_validActorId_filtersByActor() throws Exception {
+        UUID actorA = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+        UUID actorB = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+        appendEvent("AGENT", "STAFF", actorA);
+        appendEvent("AGENT", "STAFF", actorB);
+
+        mockMvc.perform(get("/api/v1/audit-events")
+                        .param("actorId", actorA.toString())
+                        .with(authenticatedUser("ROLE-001")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].actorId").value(actorA.toString()));
+    }
+
+    @Test
+    void list_validActorId_nonAdmin_filtersWithinAllowedDomains() throws Exception {
+        UUID actorA = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+        UUID actorB = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+        appendEvent("CUSTOMER_SERVICE", "STAFF", actorA);
+        appendEvent("CUSTOMER_SERVICE", "STAFF", actorB);
+        appendEvent("AGENT", "STAFF", actorA); // outside ROLE-002 domain
+
+        mockMvc.perform(get("/api/v1/audit-events")
+                        .param("actorId", actorA.toString())
+                        .with(authenticatedUser("ROLE-002")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].actorId").value(actorA.toString()));
+    }
+
+    // ==================== Multi-role union + pagination + stable sort ====================
+
+    @Test
+    void list_multiRoleUnion_stableSort_pagination() throws Exception {
+        // ROLE-002 = CUSTOMER_SERVICE, ROLE-004 = WORK_ORDER
+        UUID id1 = appendEvent("CUSTOMER_SERVICE", "STAFF", OPERATOR_ID);
+        UUID id2 = appendEvent("WORK_ORDER", "STAFF", OPERATOR_ID);
+        UUID id3 = appendEvent("CUSTOMER_SERVICE", "STAFF", OPERATOR_ID);
+        appendEvent("AGENT", "AGENT", OPERATOR_ID); // not in either domain
+
+        mockMvc.perform(get("/api/v1/audit-events")
+                        .param("limit", "2")
+                        .param("offset", "0")
+                        .with(authenticatedUser("ROLE-002", "ROLE-004")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(3))
+                .andExpect(jsonPath("$.items.length()").value(2));
+    }
+
     // ==================== Helpers ====================
 
     private UUID appendEvent(String domain, String actorType, UUID actorId) {
         return appendEventForTenant(domain, actorType, actorId, TENANT_A, COMMUNITY_A);
+    }
+
+    private UUID appendEventWithContext(String domain, String actorType, UUID actorId, String contextJson) {
+        UUID id = UUID.randomUUID();
+        seed.update("INSERT INTO audit_event(id,tenant_id,community_id,business_domain,occurred_at,"
+                        + "actor_type,actor_id,action,object_type,object_id,result,correlation_id,context,event_hash,created_at)"
+                        + " VALUES(?,?,?,?,NOW(),?,?,?,?,?,?,?,?::jsonb,?,NOW())",
+                id, TENANT_A, COMMUNITY_A, domain, actorType, actorId,
+                "TEST_ACTION", "test_object", UUID.randomUUID(), "SUCCESS", "test-correlation",
+                contextJson,
+                String.format("%064x", new java.math.BigInteger(id.toString().replace("-", ""), 16)));
+        return id;
     }
 
     private UUID appendEventForTenant(String domain, String actorType, UUID actorId,

@@ -1050,6 +1050,21 @@ export type OwnerBillDetailResponse = OwnerBillResponse & {
     adjustmentNotes?: Array<string>;
 };
 
+export type OwnerDashboardSummary = {
+    /**
+     * 欠费账单数（CONFIRMED_UNPAID + PARTIALLY_PAID）
+     */
+    outstandingBillCount: number;
+    /**
+     * 进行中报修数（PENDING_INFO/PENDING_ASSIGNMENT/PENDING_ACCEPTANCE/IN_PROGRESS/PENDING_INSPECTION）
+     */
+    activeWorkOrderCount: number;
+    /**
+     * 未读消息数（has_unread_for_owner=true 的对话数）
+     */
+    unreadMessageCount: number;
+};
+
 export type OwnerBillPage = PageInfo & {
     items: Array<OwnerBillResponse>;
 };
@@ -3880,6 +3895,22 @@ export type UploadRepairWorkOrderAttachmentsResponses = {
 
 export type UploadRepairWorkOrderAttachmentsResponse = UploadRepairWorkOrderAttachmentsResponses[keyof UploadRepairWorkOrderAttachmentsResponses];
 
+export type GetOwnerDashboardSummaryData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/owner/dashboard-summary';
+};
+
+export type GetOwnerDashboardSummaryResponses = {
+    /**
+     * 首页摘要
+     */
+    200: OwnerDashboardSummary;
+};
+
+export type GetOwnerDashboardSummaryResponse = GetOwnerDashboardSummaryResponses[keyof GetOwnerDashboardSummaryResponses];
+
 export type ListOwnerWorkOrdersData = {
     body?: never;
     path?: never;
@@ -3892,6 +3923,7 @@ export type ListOwnerWorkOrdersData = {
          * 每页数量
          */
         limit?: number;
+        status?: WorkOrderStatus;
     };
     url: '/owner/work-orders';
 };
