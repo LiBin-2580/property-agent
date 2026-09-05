@@ -1,0 +1,105 @@
+# P009 M8 Evidence
+
+**Date:** 2026-09-05
+**Branch:** feat/m8-agent-governance-operations
+**HEAD:** 64443ea (M8-4 independent Review approved)
+
+## Java Backend
+
+### Compilation
+- `mvnw clean compile test-compile -DskipTests`: **PASS** (0 errors)
+
+### Migration Tests (Testcontainers)
+| Test Class | Tests | Pass | Fail | Error |
+|---|---|---|---|---|
+| MigrationTest | 12 | 12 | 0 | 0 |
+| FailedTaskLifecycleIntegrationTest | 20 | 20 | 0 | 0 |
+| **Subtotal** | **32** | **32** | **0** | **0** |
+
+### Audit Tests (Testcontainers)
+| Test Class | Tests | Pass | Fail | Error |
+|---|---|---|---|---|
+| AuditIntegrationTest | 34 | 34 | 0 | 0 |
+| AuditEventConcurrencyIntegrationTest | 2 | 2 | 0 | 0 |
+| AuditEventQueryIntegrationTest | 14 | 14 | 0 | 0 |
+| **Subtotal** | **50** | **50** | **0** | **0** |
+
+### WorkItem Tests (Testcontainers)
+| Test Class | Tests | Pass | Fail | Error |
+|---|---|---|---|---|
+| WorkItemPostgreSQLIntegrationTest | 4 | 4 | 0 | 0 |
+| WorkItemServiceTest | 3 | 3 | 0 | 0 |
+| **Subtotal** | **7** | **7** | **0** | **0** |
+
+### Modulith Structure
+| Test Class | Tests | Pass | Fail | Error |
+|---|---|---|---|---|
+| ModulithStructureTest | 1 | 1 | 0 | 0 |
+| **Subtotal** | **1** | **1** | **0** | **0** |
+
+### Operations and Dashboard Integration Tests
+| Test Class | Tests | Pass | Fail | Error |
+|---|---|---|---|---|
+| WorkItemControllerIntegrationTest | 13 | 13 | 0 | 0 |
+| FailedTaskControllerIntegrationTest | 25 | 25 | 0 | 0 |
+| FailedTaskSecurityIntegrationTest | 12 | 12 | 0 | 0 |
+| DashboardAndTaskIntegrationTest | 25 | 25 | 0 | 0 |
+| DashboardRlsFailureTest | 1 | 1 | 0 | 0 |
+| **Subtotal** | **76** | **76** | **0** | **0** |
+
+### Verified Totals
+- M8 scope classes listed in this evidence: **166/166 PASS**.
+- `mvnw.cmd clean verify`: **609/609 PASS**, 0 failures, 0 errors, 0 skipped, BUILD SUCCESS.
+- M8-4 final Review subset: **77/77 PASS**.
+
+## Frontend
+
+### TypeCheck
+- `npm run typecheck:web`: **PASS** (0 errors)
+
+### Lint
+- `npm run lint:web`: **PASS** (0 errors, 43 warnings — all pre-existing)
+
+## OpenAPI
+- `npm run check:openapi`: **PASS** (valid, 71 warnings — all pre-existing)
+
+## M8 Deliverables Summary
+
+### M8-3: Failed Task Full Chain (commits 72c10de ~ dafb3d8)
+- V24_2 migration: RENAME, new columns, backfill, constraints, trigger, RLS, indexes
+- FailedTask entity: 12 new fields, 4 status constants, 2 source type constants
+- FailedTaskStatus/SourceType enums
+- Repository: findById, findBySourceId, registerIdempotent, list/count, updateStatusWithVersion, takeoverWithVersion, retryWithVersion, writeRecovered, writeFailed
+- Service: FailedTaskServiceImpl (ON CONFLICT registration), FailedTaskQueryService, FailedTaskTakeoverService, FailedTaskRetryService, FailedTaskRetryResultServiceImpl
+- Controller: GET /failed-tasks, POST /takeover, POST /retry (202)
+- SPI: FailedTaskSourceHandler, SourceSnapshot, RetrySubmission, FailedTaskRetryCommand, FailedTaskRetryResultService
+- Adapters: AgentRunSourceHandler, WorkflowTaskSourceHandler
+- Tests: FailedTaskLifecycleIntegrationTest (20), FailedTaskControllerIntegrationTest (16), FailedTaskSecurityIntegrationTest (12)
+
+### M8-4: Personal Tasks, Task Detail, Dashboard (commits 167429c ~ 64443ea)
+- V24_3 migration: work_item business_domain column
+- TaskQueryPort SPI: AgentRunTaskQueryPort, WorkflowTaskQueryPort, ImportBatchTaskQueryPort；状态/version 规范化并校验 Tenant/Community。
+- TaskQueryService + TaskController GET /tasks/{taskId}；ROLE-004 按 assignedRepairerId、ROLE-005 按有效房屋绑定、多角色并集授权。
+- WorkItemQueryService + WorkItemController GET /my-work-items；ROLE-004 本人范围与多角色并集，列表和 total 同口径。
+- Dashboard 六项 Contributor：pendingWorkItems、overdueWorkOrders、pendingApprovals、activeDisputes、pausedAgents、arrearsSummary。
+- DashboardQueryService 在事务入口注入 RLS GUC；失败时六项返回 null，并在 unavailableMetrics 写入六项 RLS_CONTEXT_ERROR，不伪造 0。
+- DashboardAndTaskIntegrationTest 25/25、DashboardRlsFailureTest 1/1、WorkItemControllerIntegrationTest 13/13。
+- Independent Review: **Approved**（2026-09-05）。
+
+### M8-5: Audit Query & Authorization (commits 35ae65e ~ 25c25ea)
+- AuditEventQueryService: role-domain filtering, SECURITY special rule
+- AuditEventController: GET /audit-events, GET /audit-events/{eventId}
+- AuditEventQueryIntegrationTest: 14 tests
+
+### M8-6: Frontend Pages (commits 4003a39 ~ 0498b43)
+- PAGE-AGT-002: AgentControlPage.vue (Controls + Failed Tasks tabs)
+- PAGE-AUDIT-001: AuditEventPage.vue (filters, detail drawer, navigation)
+- PAGE-HOME-001: AdminHome.vue (dashboard metrics, navigation)
+- PAGE-OWN-001: OwnerHome.vue (status cards)
+
+### M8-7: Security Matrix (commit dafb3d8)
+- FailedTaskSecurityIntegrationTest: 11 tests covering cross-tenant, role-domain, state machine, no side effects
+
+## Known Issues
+1. Java 测试 JVM 关闭 Testcontainers 后，Spring Session 清理线程偶发输出已关闭连接日志；不计为测试失败，最终 Maven 汇总为 609/609、BUILD SUCCESS。
+2. M8 人工 UAT 尚未执行；P009 在 UAT 完成前保持 Active，不归档。
