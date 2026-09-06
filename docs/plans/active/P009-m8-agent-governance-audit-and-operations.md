@@ -2,12 +2,12 @@
 title: M8 Agent 治理、审计与运营看板落地计划
 plan_id: P009
 status: Active
-version: 1.2.4
+version: 1.2.5
 owner: 曾旭辉
 reviewers:
   - 李彬
 created_at: 2026-08-31
-last_updated: 2026-09-05
+last_updated: 2026-09-07
 scope:
   - AgentControl 全范围暂停与恢复
   - 失败任务接管、重试与降级展示
@@ -396,6 +396,7 @@ git diff --check
 - [x] 2026-09-04：M8-8 Evidence 与 UAT——P009-M8-evidence.md 与 TEST-UAT-001-manual-acceptance.md 已创建；后续 M8-4 独立 Review 修复已将 Java 更新为 609/609、M8 范围专项 166/166。等待其余独立 Review 和人工 UAT。
 - [x] 2026-09-06：M8-7 独立 Review 通过——TEST-SEC-006/007/008 三入口矩阵、TEST-REL-001/002/003、TEST-SM-009/010、TEST-E2E-001 十步 Mock Gateway 黄金场景完成；真实 Tool Pipeline correlationId 跨 WORK_ORDER/COLLECTION 传播。核心 86/86、完整专项 249/249、Java 670/670、API v1.1.4、前端与契约门禁全绿。代码 `f5f94b2`。
 - [x] 2026-09-06：M8-8 文档独立 Review 通过——总 evidence 同步到 M8-7；TEST-UAT-001 修正 V24.4/验收人并补齐数据前置、业主摘要、US-010 十步、真实 MiMo/降级、浏览器和证据清单。人工 UAT 尚未执行，P009 保持 Active。
+- [x] 2026-09-07：M8-8 真实 API/Agent UAT 链路完成——修复 Runtime payload 双重编码、生产装配、checkpoint 生命周期/恢复、模型选择、工具路由与嵌套幂等、报修上下文及审批版本/空原因；真实模型客服回复、普通/高风险报修、维修审批、争议暂停与恢复审批通过。代码 `c6c89ea`；Java 671/671、Runtime 91/91、Web 92/92。浏览器人工 UAT 与录屏仍待执行，P009 保持 Active。
 
 ## 13. 发现与意外
 
@@ -437,7 +438,7 @@ M8-6 已于 2026-09-05 通过独立 Review：治理、审计、管理首页和�
 
 M8-7 已于 2026-09-06 通过独立 Review：安全矩阵、FailedTask 可靠性、审批/失败任务状态机和十步 Mock Gateway 黄金场景完成。代码 `f5f94b2`；专项 249/249，Java 670/670，API v1.1.4。
 
-M8-8 文档已通过独立 Review，人工 TEST-UAT-001 待执行；P009 暂不归档。
+M8-8 文档已通过独立 Review；真实 API/Agent UAT 链路已通过。Chrome/Edge 页面、移动布局、录屏和缴费承诺人工步骤仍待执行；P009 暂不归档。
 
 ## 16. 修订记录
 
@@ -456,3 +457,4 @@ M8-8 文档已通过独立 Review，人工 TEST-UAT-001 待执行；P009 暂不�
 - 2026-09-05：M8-5 最终独立 Review 通过（v1.2.2）——代码 `7042db3`；查询 26/26、专项 75/75、Java 621/621、OpenAPI/Client/typecheck/diff 全绿。
 - 2026-09-05：M8-6 最终独立 Review 通过（v1.2.3）——代码 `41d2996`；专项 38/38、Java 631/631、前端 92/92、API v1.1.3，全门禁通过。
 - 2026-09-06：M8-7 与 M8-8 文档复审（v1.2.4）——M8-7 代码 `f5f94b2`，专项 249/249、Java 670/670、API v1.1.4；M8-8 evidence/UAT 脚本补齐。人工 UAT 待执行，P009 保持 Active。
+- 2026-09-07：M8-8 真实 API/Agent UAT（v1.2.5）——代码 `c6c89ea`；关键业务链路通过，最终回归 Java 671/671、Runtime 91/91、Web 92/92；浏览器人工 UAT 未完成，P009 保持 Active。

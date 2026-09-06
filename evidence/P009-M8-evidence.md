@@ -1,8 +1,8 @@
 # P009 M8 Evidence
 
-**Date:** 2026-09-06
+**Date:** 2026-09-07
 **Branch:** feat/m8-agent-governance-operations
-**HEAD:** f5f94b2 (M8-7 independent Review approved)
+**HEAD:** c6c89ea (M8 live UAT integration fixes)
 
 ## Java Backend
 
@@ -49,7 +49,7 @@
 
 ### Verified Totals
 - Pre-M8-7 scope classes listed above: **188/188 PASS**.
-- `mvnw.cmd clean verify`: **670/670 PASS**, 0 failures, 0 errors, 0 skipped, BUILD SUCCESS.
+- `mvnw.cmd clean verify`: **671/671 PASS**, 0 failures, 0 errors, 0 skipped, BUILD SUCCESS（2026-09-07）。
 - M8-4 final Review subset: **77/77 PASS**.
 - M8-5 final Review subset: **75/75 PASS**.
 - M8-6 final Review subset: **38/38 PASS**.
@@ -63,6 +63,21 @@
 
 ### Lint
 - `npm run lint:web`: **PASS** (0 errors, 43 warnings — all pre-existing)
+
+### Complete Web Gate
+- `check:client`, `typecheck:web`, `lint:web`, `test:web`（92/92）、`build:web`: **PASS**。
+
+## Runtime and Live UAT Integration
+
+- Runtime pytest: **91/91 PASS**.
+- DeepSeek OpenAI-compatible gateway via local proxy: real model call **PASS**.
+- Customer Service chain: AgentRun `SUCCEEDED`; `query-context`、`knowledge-search`、`reply-message` all `EXECUTED`.
+- Normal repair: real Agent Tool created a `NORMAL / PENDING_ASSIGNMENT` work order.
+- High-risk repair: gas-leak safety rule produced `L3_RISK` work order and pending `L3_CASE`; no automatic high-risk execution.
+- Work-order approval: unauthorized role rejected; approved assignment advanced to `PENDING_ACCEPTANCE` with an `ASSIGNED` record.
+- Collection dispute: `OPEN -> SERVICE_RESOLVED -> RECOVERY_PENDING -> CLOSED`; collection task `ACTIVE -> PAUSED -> ACTIVE`.
+- Recovery guard: suggestion before `SERVICE_RESOLVED` returned `409 STATE_CONFLICT`; ROLE-001 approval rejected, ROLE-003 approval succeeded.
+- UAT data used fictional local-only objects. The initial dispute fixture omitted `relatedWorkOrderId`; setup backfilled only that association, while every business-state transition used real APIs/events.
 
 ## OpenAPI
 - `npm run check:openapi`: **PASS** (valid, 72 warnings)
@@ -113,5 +128,5 @@
 - Independent Review: **Approved** (2026-09-06); see `evidence/P009-M8-7-evidence.md`
 
 ## Known Issues
-1. Java 测试 JVM 关闭 Testcontainers 后，Spring Session 清理线程偶发输出已关闭连接日志；不计为测试失败，最终 Maven 汇总为 670/670、BUILD SUCCESS。
-2. M8 人工 UAT 尚未执行；P009 在 UAT 完成前保持 Active，不归档。
+1. Java 测试 JVM 关闭 Testcontainers 后，Spring Session 清理线程偶发输出已关闭连接日志；不计为测试失败，最终 Maven 汇总为 671/671、BUILD SUCCESS。
+2. 真实 API/Agent 黄金链路已执行；Chrome/Edge 页面、移动布局和录屏仍需验收人手工完成。P009 在浏览器 UAT 完成前保持 Active，不归档。
