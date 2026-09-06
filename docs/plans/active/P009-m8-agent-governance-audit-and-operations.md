@@ -395,6 +395,9 @@ git diff --check
 - [x] 2026-09-05：M8-6 独立 Review 通过——修复 AgentControl 角色/scope 按钮与 409 current 刷新、Audit 对象跳转、Owner 欠费/进行中报修/未读消息摘要；新增 Owner Query Port 聚合、V24.4 未读标记与乐观并发保护；API v1.1.3。专项 38/38、Java 631/631、前端 92/92、OpenAPI/Client/typecheck/lint/build/diff 全绿。代码 `41d2996`。
 - [x] 2026-09-03：M8-7a 安全矩阵——FailedTaskSecurityIntegrationTest 11 tests（TEST-SEC-006：跨 Tenant takeover/retry/getEvent 与随机 UUID 响应逐字段一致；TEST-AGT-001：角色域 ROLE-002/003 越权 403；TEST-REL-002：STATE_CONFLICT/VERSION_CONFLICT/403 拒绝路径无 WorkItem 副作用；TEST-SM-010：TAKEN_OVER 不可再次 takeover、RECOVERED 不可 takeover；连续 A→B→A 请求无上下文泄漏）。Java compile clean。
 - [x] 2026-09-04：M8-8 Evidence 与 UAT——P009-M8-evidence.md 与 TEST-UAT-001-manual-acceptance.md 已创建；后续 M8-4 独立 Review 修复已将 Java 更新为 609/609、M8 范围专项 166/166。等待其余独立 Review 和人工 UAT。
+- [x] 2026-09-05：M8-1 项目负责人 Review 补记通过（evidence/P009-M8-1-evidence.md §16）——在 main `d7dc9e3` 基线（含 M8-3/M8-5/M8-6 演进后实现）逐项代码核对：V23 append-only trigger 与 REVOKE、appendIsolated REQUIRES_NEW + RLS GUCs、event_hash 17 字段 canonical + SHA-256、ToolPipeline 统一审计出口、可信业务域全部与原证据声明一致；专项测试复跑 63/63 全绿（AuditIntegrationTest 34、并发 2、ToolPipelineAuditIntegrationTest 15、MigrationTest 12）。无 Blocking。
+- [x] 2026-09-05：M8-3 失败任务生命周期独立 Review 通过（evidence/P009-M8-3-review.md）——17 项核对矩阵全部一致：V24_2 四态约束与状态字段一致性 CHECK、RLS 双向校验、幂等 claim（过期才可重 claim、COMPLETED 24h 不可覆盖）、重试 12 步链路与同事务回滚（无幽灵重试任务）、接管 WorkItem 幂等、结果回写四重条件防过期覆盖、角色域授权与跨租户 404、审计接线；专项测试复跑 57/57 全绿（Controller 25、Lifecycle 20、Security 12）。两条非 Blocking 意见（崩溃残留 RUNNING 依赖 TTL 回收、来源状态竞态极窄窗口）转入技术债跟踪。
+- [x] 2026-09-05：M8-7 安全矩阵独立 Review 通过（evidence/P009-M8-7-review.md）——契约覆盖矩阵核对：TEST-SEC-006 跨租户响应指纹逐字段一致（takeover/retry/getEvent 三入口）、TEST-AGT-001 角色域默认拒绝不扩大、TEST-REL-002 三拒绝路径以 WorkItem 数据库计数验证无副作用、TEST-SM-010 非法转换负向 + Quality Spec 三类负向用例齐备、A→B→A 上下文泄漏检测、SecurityConfig 把门与契约一致；FailedTaskSecurityIntegrationTest 12/12 + SecurityIsolationIntegrationTest 15/15 全绿。无 Blocking。**M8 全部八阶段独立 Review 完成。**
 
 ## 13. 发现与意外
 

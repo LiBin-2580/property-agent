@@ -106,13 +106,13 @@ M1—M7 已完成并归档。M8 全部阶段实现完成；M8-4、M8-5 与 M8-6 
 
 ## 进行中
 
-- P009-M8（Agent 治理、审计与运营看板）：**M8 全部实现与修复已合入 main**（PR #35 + PR #37，2026-09-05，main HEAD `209506c`）。M8-4/M8-5/M8-6 已通过独立 Review；M8 范围专项 188/188、Java 全量 633/633、前端 92/92；API v1.1.3。剩余工作：M8-1/2/3/7/8 独立 Review 收尾与 TEST-UAT-001 人工 UAT。
+- P009-M8（Agent 治理、审计与运营看板）：**M8 全部实现与修复已合入 main**（PR #35 + PR #37，2026-09-05，main HEAD `209506c`）。**M8 全部八阶段独立 Review 已完成**（M8-1 补记、M8-2/3/4/5/6/7 均通过，证据与 Review 记录见 evidence/）；M8 范围专项 188/188、Java 全量 633/633、前端 92/92；API v1.1.3。剩余工作：TEST-UAT-001 人工 UAT（负责人曾旭辉）。
 - **M8 链路八断点修复已完成并合入 main**（PR #35）：业主消息触发 Agent（发送方语义对齐 AI Agent Spec §6.3，客服补录触发以方案 A 为准；PAUSED 双级检查——发布侧 ConversationAutomationGate 预拦 + 监听侧与 processing_state 置位原子拦截）、Java→Runtime 端口 8000→8081、registry.py 四个 M4 工具路径 `/internal/tools/`→`/internal/agent-tools/`、payload 422、checkpoint 连接、main.py 依赖注入、list_run_metadata 自死锁、reply-message 双层幂等冲突解耦、Agent Runtime IDE 直跑支持（自动加载 .env）。
 
 ## 下一步
 
-1. **M8 Review 收尾**：完成 M8-1/M8-2/M8-3/M8-7/M8-8 独立 Review。
-2. **M8 人工 UAT**：M8 全部 Review 通过后执行 TEST-UAT-001 人工验收脚本。
+1. **M8 人工 UAT**：M8 全部八阶段独立 Review 已完成（2026-09-05），执行 TEST-UAT-001 人工验收脚本。
+2. **M9 交付收尾**：容量、性能（k6 P95≤1s）与里程碑级 DoD。
 
 ## 当前阻塞
 
