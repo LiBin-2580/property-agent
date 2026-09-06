@@ -396,6 +396,7 @@ git diff --check
 - [x] 2026-09-03：M8-7a 安全矩阵——FailedTaskSecurityIntegrationTest 11 tests（TEST-SEC-006：跨 Tenant takeover/retry/getEvent 与随机 UUID 响应逐字段一致；TEST-AGT-001：角色域 ROLE-002/003 越权 403；TEST-REL-002：STATE_CONFLICT/VERSION_CONFLICT/403 拒绝路径无 WorkItem 副作用；TEST-SM-010：TAKEN_OVER 不可再次 takeover、RECOVERED 不可 takeover；连续 A→B→A 请求无上下文泄漏）。Java compile clean。
 - [x] 2026-09-04：M8-8 Evidence 与 UAT——P009-M8-evidence.md 与 TEST-UAT-001-manual-acceptance.md 已创建；后续 M8-4 独立 Review 修复已将 Java 更新为 609/609、M8 范围专项 166/166。等待其余独立 Review 和人工 UAT。
 - [x] 2026-09-05：M8-1 项目负责人 Review 补记通过（evidence/P009-M8-1-evidence.md §16）——在 main `d7dc9e3` 基线（含 M8-3/M8-5/M8-6 演进后实现）逐项代码核对：V23 append-only trigger 与 REVOKE、appendIsolated REQUIRES_NEW + RLS GUCs、event_hash 17 字段 canonical + SHA-256、ToolPipeline 统一审计出口、可信业务域全部与原证据声明一致；专项测试复跑 63/63 全绿（AuditIntegrationTest 34、并发 2、ToolPipelineAuditIntegrationTest 15、MigrationTest 12）。无 Blocking。
+- [x] 2026-09-05：M8-3 失败任务生命周期独立 Review 通过（evidence/P009-M8-3-review.md）——17 项核对矩阵全部一致：V24_2 四态约束与状态字段一致性 CHECK、RLS 双向校验、幂等 claim（过期才可重 claim、COMPLETED 24h 不可覆盖）、重试 12 步链路与同事务回滚（无幽灵重试任务）、接管 WorkItem 幂等、结果回写四重条件防过期覆盖、角色域授权与跨租户 404、审计接线；专项测试复跑 57/57 全绿（Controller 25、Lifecycle 20、Security 12）。两条非 Blocking 意见（崩溃残留 RUNNING 依赖 TTL 回收、来源状态竞态极窄窗口）转入技术债跟踪。
 
 ## 13. 发现与意外
 
