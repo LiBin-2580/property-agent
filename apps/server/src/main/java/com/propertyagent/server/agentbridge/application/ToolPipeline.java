@@ -210,7 +210,8 @@ public class ToolPipeline {
                 if (spec.writable()) {
                     String requestHash = IdempotentCommand.generateRequestHash(
                             ctx.agentRunId(), toolName, request.toString());
-                    result = idempotentCommand.execute(ctx.tenantId(), idempotencyKey, requestHash, () -> {
+                    String pipelineKey = "agent-tool:" + toolName + ":" + idempotencyKey;
+                    result = idempotentCommand.execute(ctx.tenantId(), pipelineKey, requestHash, () -> {
                         Object r = executor.get();
                         toolAuditLogger.log(ctx, toolName, "EXECUTED", Map.of("riskLevel", spec.riskLevel()));
                         return r;

@@ -38,6 +38,7 @@ class CheckpointManager:
         config.validate()
         self._config = config
         self._saver: PostgresSaver | None = None
+        self._saver_context: Any | None = None
 
     def get_saver(self) -> PostgresSaver:
         """获取 PostgresSaver 实例。"""
@@ -60,14 +61,17 @@ class CheckpointManager:
             "checkpoint_setup_start dsn_present=%s",
             bool(self._config.dsn),
         )
-        ctx = PostgresSaver.from_conn_string(self._config.dsn)
-        self._saver = ctx.__enter__()
+        self._saver_context = PostgresSaver.from_conn_string(self._config.dsn)
+        self._saver = self._saver_context.__enter__()
         # setup() 是幂等的（CREATE TABLE IF NOT EXISTS）
         self._saver.setup()
         logger.info("checkpoint_setup_done")
 
     def close(self) -> None:
         """释放连接资源。"""
+        if self._saver_context is not None:
+            self._saver_context.__exit__(None, None, None)
+            self._saver_context = None
         self._saver = None
         logger.info("checkpoint_closed")
 
@@ -85,6 +89,7 @@ class CheckpointManager:
 
         # 构造最小 Checkpoint（空 channel_values）
         checkpoint: dict[str, Any] = {
+            "v": 1,
             "id": agent_run_id,  # 使用 agent_run_id 作为 checkpoint_id
             "ts": metadata.get("created_at", ""),
             "channel_values": {},
@@ -105,13 +110,18 @@ class CheckpointManager:
     def load_run_metadata(self, agent_run_id: str) -> RunMetadata | None:
         """从 Checkpoint metadata dict 加载 Run metadata。"""
         saver = self.get_saver()
-        config: dict[str, Any] = {"configurable": {"thread_id": agent_run_id, "checkpoint_ns": ""}}
-
-        tuple_result = saver.get_tuple(config)  # type: ignore[arg-type]
-        if tuple_result is None:
+        # Read metadata directly. Older minimal checkpoints did not contain the
+        # LangGraph checkpoint "v" field and cannot be deserialized by get_tuple.
+        with saver._cursor() as cur:
+            cur.execute(
+                "SELECT metadata FROM checkpoints WHERE thread_id = %s "
+                "ORDER BY checkpoint_id DESC LIMIT 1",
+                (agent_run_id,),
+            )
+            row = cur.fetchone()
+        if row is None:
             return None
-
-        metadata = tuple_result.metadata
+        metadata = row.get("metadata", {})
         run_metadata = metadata.get(RUN_METADATA_KEY)
         if run_metadata is None:
             return None
@@ -135,20 +145,22 @@ class CheckpointManager:
         # 由于 PostgresSaver 没有提供 list_threads 方法，我们需要直接查询数据库
         # 但为了保持模块边界，我们使用 saver 的内部连接
         try:
+            # PostgresSaver.from_conn_string uses a single connection. Do not call
+            # load_run_metadata while this cursor is still open, or startup
+            # recovery deadlocks as soon as at least one checkpoint exists.
             with saver._cursor() as cur:
                 cur.execute(
                     "SELECT DISTINCT thread_id FROM checkpoints WHERE thread_id IS NOT NULL"
                 )
                 rows = cur.fetchall()
 
-                for row in rows:
-                    # row 是 dict[str, Any] 类型，thread_id 是键
-                    thread_id = str(row.get("thread_id", ""))
-                    if not thread_id:
-                        continue
-                    run_meta = self.load_run_metadata(thread_id)
-                    if run_meta is not None:
-                        results.append(run_meta)
+            thread_ids = [str(row.get("thread_id", "")) for row in rows]
+            for thread_id in thread_ids:
+                if not thread_id:
+                    continue
+                run_meta = self.load_run_metadata(thread_id)
+                if run_meta is not None:
+                    results.append(run_meta)
 
         except Exception as ex:
             logger.warning("list_run_metadata_failed error=%s", ex)

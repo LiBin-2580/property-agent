@@ -22,6 +22,7 @@ Set-Location $Root
 $ComposeDir = Join-Path $Root "infra\compose"
 $ServerDir  = Join-Path $Root "apps\server"
 $RuntimeDir = Join-Path $Root "agent-runtime"
+$RuntimePython = Join-Path $RuntimeDir ".venv\Scripts\python.exe"
 $LogDir     = Join-Path $env:TEMP "property-agent-dev"
 New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
 
@@ -36,6 +37,10 @@ $env:SERVICE_AUTH_KEY_ACTIVE = "dev-placeholder-key"
 $env:SERVICE_AUTH_KEY_PREVIOUS = ""
 $env:SERVER_PORT = "8080"
 $env:AGENT_RUNTIME_PORT = "8081"
+$env:AGENT_RUNTIME_DATABASE_URL = "postgresql://migration_role:mig_placeholder_2026@127.0.0.1:5432/agent_runtime"
+if (-not $env:MODEL_GATEWAY_BASE_URL) { $env:MODEL_GATEWAY_BASE_URL = "https://token-plan-cn.xiaomimimo.com/v1" }
+if (-not $env:MODEL_GATEWAY_MODEL) { $env:MODEL_GATEWAY_MODEL = "mimo-v2.5" }
+if (-not $env:JAVA_TOOL_API_BASE_URL) { $env:JAVA_TOOL_API_BASE_URL = "http://127.0.0.1:8080" }
 # MinIO 默认凭证与 infra/compose 的 MINIO_ROOT_USER/PASSWORD 一致（本地占位）
 $env:MINIO_ACCESS_KEY = "minioadmin"
 $env:MINIO_SECRET_KEY = "minioadmin"
@@ -135,7 +140,8 @@ while (-not (Test-PortOpen $env:POSTGRES_PORT)) {
 Write-Host "==> 启动 Agent Runtime（端口 $env:AGENT_RUNTIME_PORT）" -ForegroundColor Cyan
 Stop-PortProcess ($env:AGENT_RUNTIME_PORT) "Agent Runtime"
 $pyLog = Join-Path $LogDir "agent-runtime.log"
-Start-Process -FilePath "uv" -ArgumentList "run","uvicorn","main:app","--app-dir","src","--port",$env:AGENT_RUNTIME_PORT `
+if (-not (Test-Path $RuntimePython)) { throw "Agent Runtime 虚拟环境不存在：$RuntimePython" }
+Start-Process -FilePath $RuntimePython -ArgumentList "-m","uvicorn","main:app","--app-dir","src","--port",$env:AGENT_RUNTIME_PORT `
     -WorkingDirectory $RuntimeDir -RedirectStandardOutput $pyLog -RedirectStandardError "$pyLog.err" -WindowStyle Hidden | Out-Null
 Write-Host "  日志: $pyLog"
 

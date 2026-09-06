@@ -478,10 +478,14 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
             throw versionConflict();
         }
         WorkOrderAssignment assignment = new WorkOrderAssignment();
+        String assignmentReason = context.payload().recommendationReason();
+        if (assignmentReason == null || assignmentReason.isBlank()) {
+            assignmentReason = "审批通过派单";
+        }
         assignment.setId(UUID.randomUUID()); assignment.setTenantId(context.tenantId());
         assignment.setCommunityId(context.communityId()); assignment.setWorkOrderId(context.targetId());
         assignment.setRepairerId(repairerId); assignment.setAssignedByType(WorkOrderAssignment.ASSIGNED_BY_STAFF);
-        assignment.setAssignedBy(context.actorId()); assignment.setReason(context.payload().recommendationReason());
+        assignment.setAssignedBy(context.actorId()); assignment.setReason(assignmentReason);
         assignment.setAssignedAt(Instant.now()); assignment.setStatus(WorkOrderAssignment.STATUS_ASSIGNED);
         repository.insertAssignment(assignment);
         WorkOrderEvent event = new WorkOrderEvent(); event.setId(UUID.randomUUID());
@@ -489,7 +493,7 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         event.setWorkOrderId(context.targetId()); event.setAction("ASSIGNED");
         event.setFromState(WorkOrder.STATUS_PENDING_ASSIGNMENT); event.setToState(WorkOrder.STATUS_PENDING_ACCEPTANCE);
         event.setActorType("STAFF"); event.setActorId(context.actorId()); event.setActorName(context.actorName());
-        event.setComment(context.payload().recommendationReason());
+        event.setComment(assignmentReason);
         event.setApprovalRequestId(context.approvalRequestId()); event.setOccurredAt(Instant.now());
         repository.insertEvent(event);
     }

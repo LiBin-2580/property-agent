@@ -112,6 +112,7 @@ async def query_context(
 
     return {
         "context_status": "SUCCESS",
+        "unit_id": str(result_data.get("unitId") or ""),
         "context_result_ref": str(result.requestId),
         "control_scope": "CONVERSATION",
         "writes_allowed": check_writes_allowed([], control_state),
@@ -199,7 +200,13 @@ async def classify_intent(
         }
 
     except Exception as ex:
-        logger.warning("classify_intent_failed error=%s", ex)
+        category = getattr(ex, "category", None)
+        logger.warning(
+            "classify_intent_failed error_type=%s category=%s error=%s",
+            type(ex).__name__,
+            getattr(category, "value", category),
+            ex,
+        )
         return {
             "last_error_code": "MODEL_CALL_FAILED",
             "current_node": "classify_intent",
@@ -471,8 +478,10 @@ async def create_work_order_from_conversation(
 
     # 从对话上下文提取工单信息
     unit_id = state.get("unit_id", "")
-    description = state.get("user_message", "")
-    contact_phone = state.get("owner_phone", "")
+    description = state.get("raw_message", "") or state.get("user_message", "")
+    import re
+    phone_match = re.search(r"1[3-9]\d{9}", description)
+    contact_phone = phone_match.group(0) if phone_match else state.get("owner_phone", "")
 
     # 信息不完整时降级到 create-work-item
     if not unit_id or not description or not contact_phone:

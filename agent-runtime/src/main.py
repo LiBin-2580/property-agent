@@ -26,6 +26,7 @@ from service_auth.dependencies import require_service_auth
 from service_auth.verifier import ServiceAuthVerifier
 from tool_client.client import ToolClient
 from tool_client.registry import ToolRegistry
+from tool_client.tools import ToolExecutor
 
 APP_VERSION = "0.2.0"
 SERVICE_ID = "agent-runtime"
@@ -40,7 +41,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     审查修订第 8 条：不在路由内手动 new 客户端。
     """
     # HTTP 客户端（复用连接池）
-    http_client = httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=5.0))
+    proxy_url = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+    mounts = {"https://": httpx.AsyncHTTPTransport(proxy=proxy_url)} if proxy_url else None
+    http_client = httpx.AsyncClient(
+        timeout=httpx.Timeout(30.0, connect=5.0),
+        mounts=mounts,
+    )
 
     # Model Gateway
     model_gateway = ModelGatewayClient(
@@ -72,12 +78,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             logger.warning("checkpoint_setup_failed", exc_info=True)
 
     # Runtime Service
-    runtime_service = RuntimeService(checkpoint_manager)
+    tool_registry = ToolRegistry()
+    tool_executor = ToolExecutor(tool_client, tool_registry)
+    runtime_service = RuntimeService(
+        checkpoint_manager,
+        model_gateway=model_gateway,
+        tool_executor=tool_executor,
+    )
 
     # 存入 app.state 供路由 Depends 注入
     app.state.model_gateway = model_gateway
     app.state.tool_client = tool_client
-    app.state.tool_registry = ToolRegistry()
+    app.state.tool_registry = tool_registry
     app.state.checkpoint_manager = checkpoint_manager
     app.state.runtime_service = runtime_service
 

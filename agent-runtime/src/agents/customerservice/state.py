@@ -37,6 +37,7 @@ class CustomerServiceState(TypedDict, total=False):
 
     # 原始输入（仅进程内，Checkpoint 不保存完整 raw_message）
     raw_message: str
+    unit_id: str
     sender_type: str
     channel: str
 

@@ -156,6 +156,10 @@ class ModelGatewayClient:
     ) -> ChatCompletionResponse:
         """单次模型请求。"""
         payload = request.model_dump(exclude_none=True)
+        # Provider/model selection is an environment concern. Call sites build a
+        # provider-neutral StructuredRequest whose schema default must not
+        # override the configured gateway model.
+        payload["model"] = self._model
         # 确保 response_format 存在
         if "response_format" not in payload:
             payload["response_format"] = {"type": "json_object"}
@@ -176,7 +180,7 @@ class ModelGatewayClient:
         except httpx.TransportError as exc:
             raise ModelGatewayError(
                 ErrorCategory.PROVIDER_ERROR,
-                f"模型网络错误：{exc}",
+                f"model_transport_error:{type(exc).__name__}:{exc}",
                 retryable=True,
             ) from exc
 
@@ -193,9 +197,10 @@ class ModelGatewayClient:
                 retryable=True,
             )
         if response.status_code != 200:
+            error_body = response.text.replace("\n", " ")[:500]
             raise ModelGatewayError(
                 ErrorCategory.PROVIDER_ERROR,
-                f"模型返回非预期状态码 {response.status_code}",
+                f"model_http_status_{response.status_code}:{error_body}",
                 retryable=False,
             )
 

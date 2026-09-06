@@ -73,7 +73,7 @@ public class RuntimeClient {
                 "tenantId", run.getTenantId().toString(),
                 "communityId", run.getCommunityId().toString(),
                 "payloadVersion", run.getPayloadVersion(),
-                "payload", run.getPayload(),
+                "payload", payloadObject(run.getPayload()),
                 "correlationId", run.getCorrelationId() != null ? run.getCorrelationId() : ""
         );
 
@@ -184,6 +184,18 @@ public class RuntimeClient {
             return mapper.writeValueAsBytes(obj);
         } catch (Exception ex) {
             throw new RuntimeException("JSON 序列化失败", ex);
+        }
+    }
+
+    /**
+     * AgentRun.payload is stored as JSONB but mapped to a JSON string in the domain object.
+     * The Runtime contract expects an object, not a double-encoded JSON string.
+     */
+    static Object payloadObject(String payload) {
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper().readValue(payload, Object.class);
+        } catch (Exception ex) {
+            throw new RuntimeException("Agent Run payload JSON 解析失败", ex);
         }
     }
 

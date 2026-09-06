@@ -171,9 +171,10 @@ def route_action(state: dict[str, object]) -> str:
     elif action_plan == ActionPlan.ROUTE_TO_REPAIR.value:
         # M5 接线：信息完整时创建工单，否则降级到 create-work-item
         unit_id = state.get("unit_id", "")
-        user_message = state.get("user_message", "")
-        owner_phone = state.get("owner_phone", "")
-        if unit_id and user_message and owner_phone:
+        raw_message = str(state.get("raw_message", "") or state.get("user_message", ""))
+        import re
+        has_phone = bool(state.get("owner_phone")) or bool(re.search(r"1[3-9]\d{9}", raw_message))
+        if unit_id and raw_message and has_phone:
             return "create_work_order"
         return "create_work_item"
     else:
