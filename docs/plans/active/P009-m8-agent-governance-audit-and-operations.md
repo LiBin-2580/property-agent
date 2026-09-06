@@ -2,7 +2,7 @@
 title: M8 Agent 治理、审计与运营看板落地计划
 plan_id: P009
 status: Active
-version: 1.2.3
+version: 1.2.4
 owner: 曾旭辉
 reviewers:
   - 李彬
@@ -48,7 +48,7 @@ governing_document: docs/09-delivery-plan.md（M8 里程碑）
 - M8 已同步 `origin/main@6fb527f`（merge commit `82fb3e5`）。
 - V23 AuditEvent Migration 已实现：`audit_event` 表、FORCE RLS、`application_role` 最小权限（SELECT/INSERT，REVOKE UPDATE/DELETE）、append-only trigger、不可变约束。
 - M8-1 已实现并验证：AuditEvent 原子插入（ON CONFLICT DO NOTHING）、规范化哈希（canonical Jackson JSON + SHA-256）、ToolPipeline 审计闭环（SUCCESS/REJECTED/FAILURE，每调用最多一条）、HTTP 边界验证与 Idempotency-Key 进入 Pipeline、可信 businessDomain（`trustedBusinessDomain` 映射 agentType→domain）、TenantContext 作用域隔离、FailedTaskService/WorkItemService 显式 businessDomain。
-- 当前验证基线：Java 631/631、Python 89/89、前端 92/92；M8 范围专项 188/188。
+- 当前验证基线：Java 670/670、Python 89/89、前端 92/92；M8-7 核心 86/86、完整专项 249/249。
 - 已有前端：PAGE-AGT-002 为占位页；PAGE-HOME-001 尚未完整实现；PAGE-AUDIT-001 尚不存在。
 - M8-2 已完成并通过独立 Review（commit 6065652）。API Contract v1.1.2（M8-3a 契约冻结）。
 - M8-3a 已完成：失败任务契约与编码就绪，文档/OpenAPI/Client 更新，不写 Migration/Controller/Service。
@@ -67,9 +67,9 @@ governing_document: docs/09-delivery-plan.md（M8 里程碑）
 - M8-6a 已完成并通过独立 Review：PAGE-AGT-002 角色/scope 按钮、冲突刷新、失败任务详情。
 - M8-6b 已完成并通过独立 Review：PAGE-AUDIT-001 筛选、分页、详情错误与类型化对象跳转。
 - M8-6c 已完成并通过独立 Review：PAGE-HOME-001 + PAGE-OWN-001；Owner 摘要 API、V24.4 未读标记及并发保护已验证。
-- M8-7a 已完成：安全矩阵（FailedTaskSecurityIntegrationTest 11 tests：跨 Tenant 逐字段一致、角色域 403、拒绝路径无副作用、状态机非法转换、连续请求无泄漏）。
-- M8-8 已完成：Evidence（P009-M8-evidence.md）、TEST-UAT-001 人工验收脚本。
-- M8-4、M8-5、M8-6 独立 Review 已通过；等待 M8-7 独立 Review 和人工 UAT。
+- M8-7 已完成并通过独立 Review：三入口安全矩阵、FailedTask 可靠性、状态机和 Mock Gateway 十步黄金场景；代码 `f5f94b2`。
+- M8-8 文档已完成独立 Review：总 evidence 已同步，TEST-UAT-001 已补齐页面、十步黄金场景、真实 MiMo/降级和证据记录。
+- M8-4～M8-7 独立 Review 已通过；等待人工 UAT。UAT 前 P009 保持 Active，不进入 M9。
 
 ## 3. 工作范围
 
@@ -394,6 +394,8 @@ git diff --check
 - [x] 2026-09-05：M8-6 独立 Review 通过——修复 AgentControl 角色/scope 按钮与 409 current 刷新、Audit 对象跳转、Owner 欠费/进行中报修/未读消息摘要；新增 Owner Query Port 聚合、V24.4 未读标记与乐观并发保护；API v1.1.3。专项 38/38、Java 631/631、前端 92/92、OpenAPI/Client/typecheck/lint/build/diff 全绿。代码 `41d2996`。
 - [x] 2026-09-03：M8-7a 安全矩阵——FailedTaskSecurityIntegrationTest 11 tests（TEST-SEC-006：跨 Tenant takeover/retry/getEvent 与随机 UUID 响应逐字段一致；TEST-AGT-001：角色域 ROLE-002/003 越权 403；TEST-REL-002：STATE_CONFLICT/VERSION_CONFLICT/403 拒绝路径无 WorkItem 副作用；TEST-SM-010：TAKEN_OVER 不可再次 takeover、RECOVERED 不可 takeover；连续 A→B→A 请求无上下文泄漏）。Java compile clean。
 - [x] 2026-09-04：M8-8 Evidence 与 UAT——P009-M8-evidence.md 与 TEST-UAT-001-manual-acceptance.md 已创建；后续 M8-4 独立 Review 修复已将 Java 更新为 609/609、M8 范围专项 166/166。等待其余独立 Review 和人工 UAT。
+- [x] 2026-09-06：M8-7 独立 Review 通过——TEST-SEC-006/007/008 三入口矩阵、TEST-REL-001/002/003、TEST-SM-009/010、TEST-E2E-001 十步 Mock Gateway 黄金场景完成；真实 Tool Pipeline correlationId 跨 WORK_ORDER/COLLECTION 传播。核心 86/86、完整专项 249/249、Java 670/670、API v1.1.4、前端与契约门禁全绿。代码 `f5f94b2`。
+- [x] 2026-09-06：M8-8 文档独立 Review 通过——总 evidence 同步到 M8-7；TEST-UAT-001 修正 V24.4/验收人并补齐数据前置、业主摘要、US-010 十步、真实 MiMo/降级、浏览器和证据清单。人工 UAT 尚未执行，P009 保持 Active。
 
 ## 13. 发现与意外
 
@@ -433,6 +435,10 @@ M8-5 已于 2026-09-05 通过独立 Review：审计列表/详情权限、ROLE-00
 
 M8-6 已于 2026-09-05 通过独立 Review：治理、审计、管理首页和业主首页完成；Owner 状态摘要及未读并发保护已验证。代码 `41d2996`；Java 631/631，前端 92/92，API v1.1.3。
 
+M8-7 已于 2026-09-06 通过独立 Review：安全矩阵、FailedTask 可靠性、审批/失败任务状态机和十步 Mock Gateway 黄金场景完成。代码 `f5f94b2`；专项 249/249，Java 670/670，API v1.1.4。
+
+M8-8 文档已通过独立 Review，人工 TEST-UAT-001 待执行；P009 暂不归档。
+
 ## 16. 修订记录
 
 - 2026-08-31：创建 Draft v0.1.0，完成编码就绪审计、阶段拆分、Migration 预留和 Blocking 登记。
@@ -449,3 +455,4 @@ M8-6 已于 2026-09-05 通过独立 Review：治理、审计、管理首页和�
 - 2026-09-05：M8-4 最终独立 Review 通过（v1.2.1）——代码 `64443ea`；专项 77/77、Java 609/609、OpenAPI/Client/typecheck/diff 全绿。
 - 2026-09-05：M8-5 最终独立 Review 通过（v1.2.2）——代码 `7042db3`；查询 26/26、专项 75/75、Java 621/621、OpenAPI/Client/typecheck/diff 全绿。
 - 2026-09-05：M8-6 最终独立 Review 通过（v1.2.3）——代码 `41d2996`；专项 38/38、Java 631/631、前端 92/92、API v1.1.3，全门禁通过。
+- 2026-09-06：M8-7 与 M8-8 文档复审（v1.2.4）——M8-7 代码 `f5f94b2`，专项 249/249、Java 670/670、API v1.1.4；M8-8 evidence/UAT 脚本补齐。人工 UAT 待执行，P009 保持 Active。

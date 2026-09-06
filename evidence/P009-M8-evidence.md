@@ -1,8 +1,8 @@
 # P009 M8 Evidence
 
-**Date:** 2026-09-05
+**Date:** 2026-09-06
 **Branch:** feat/m8-agent-governance-operations
-**HEAD:** 41d2996 (M8-6 independent Review approved)
+**HEAD:** f5f94b2 (M8-7 independent Review approved)
 
 ## Java Backend
 
@@ -48,11 +48,13 @@
 | **Subtotal** | **76** | **76** | **0** | **0** |
 
 ### Verified Totals
-- M8 scope classes listed in this evidence: **188/188 PASS**.
-- `mvnw.cmd clean verify`: **631/631 PASS**, 0 failures, 0 errors, 0 skipped, BUILD SUCCESS.
+- Pre-M8-7 scope classes listed above: **188/188 PASS**.
+- `mvnw.cmd clean verify`: **670/670 PASS**, 0 failures, 0 errors, 0 skipped, BUILD SUCCESS.
 - M8-4 final Review subset: **77/77 PASS**.
 - M8-5 final Review subset: **75/75 PASS**.
 - M8-6 final Review subset: **38/38 PASS**.
+- M8-7 core classes: **86/86 PASS**.
+- M8-7 complete Review subset: **249/249 PASS**.
 
 ## Frontend
 
@@ -63,7 +65,7 @@
 - `npm run lint:web`: **PASS** (0 errors, 43 warnings — all pre-existing)
 
 ## OpenAPI
-- `npm run check:openapi`: **PASS** (valid, 71 warnings — all pre-existing)
+- `npm run check:openapi`: **PASS** (valid, 72 warnings)
 
 ## M8 Deliverables Summary
 
@@ -103,9 +105,13 @@
 - Owner dashboard summary API, V24.4 unread marker and concurrency-safe read clearing
 - Independent Review: **Approved** (2026-09-05); see `evidence/P009-M8-6-evidence.md`
 
-### M8-7: Security Matrix (commit dafb3d8)
-- FailedTaskSecurityIntegrationTest: 11 tests covering cross-tenant, role-domain, state machine, no side effects
+### M8-7: Security Matrix & Golden Scenario (commits dafb3d8 ~ f5f94b2)
+- TEST-SEC-006/007/008: human, Worker HMAC and Agent Tool authorization matrices
+- TEST-REL-001/002/003: idempotency, failed-task lifecycle, no-side-effect rejection and correlationId audit chain
+- TEST-SM-009/010: approval and FailedTask state machines
+- TEST-E2E-001: Mock Gateway ten-step golden scenario using real HTTP and Tool Pipeline paths
+- Independent Review: **Approved** (2026-09-06); see `evidence/P009-M8-7-evidence.md`
 
 ## Known Issues
-1. Java 测试 JVM 关闭 Testcontainers 后，Spring Session 清理线程偶发输出已关闭连接日志；不计为测试失败，最终 Maven 汇总为 631/631、BUILD SUCCESS。
+1. Java 测试 JVM 关闭 Testcontainers 后，Spring Session 清理线程偶发输出已关闭连接日志；不计为测试失败，最终 Maven 汇总为 670/670、BUILD SUCCESS。
 2. M8 人工 UAT 尚未执行；P009 在 UAT 完成前保持 Active，不归档。
