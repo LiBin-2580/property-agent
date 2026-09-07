@@ -478,7 +478,7 @@ async def create_work_order_from_conversation(
 
     # 从对话上下文提取工单信息
     unit_id = state.get("unit_id", "")
-    description = state.get("raw_message", "") or state.get("user_message", "")
+    description = str(state.get("raw_message", "") or state.get("user_message", ""))
     import re
     phone_match = re.search(r"1[3-9]\d{9}", description)
     contact_phone = phone_match.group(0) if phone_match else state.get("owner_phone", "")

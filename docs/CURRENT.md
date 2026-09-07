@@ -106,13 +106,14 @@ M1—M7 已完成并归档。M8 自动实现与独立 Review 已全部完成：M
 
 ## 进行中
 
-- P009-M8（Agent 治理、审计与运营看板）：**自动实现与独立 Review 全部完成**。M8-4～M8-7 已通过；TEST-SEC-006/007/008、TEST-REL-001/002/003、TEST-SM-009/010 与 TEST-E2E-001 十步 Mock Gateway 黄金场景均已验证。Java 670/670、M8-7 专项 249/249、前端 92/92；API v1.1.4，OpenAPI、Client、typecheck、lint、build 与 diff 全绿。M8-8 evidence/UAT 脚本已复审补齐，等待人工 UAT。
+- P009-M8（Agent 治理、审计与运营看板）：**M8 全部实现与修复已合入 main**（PR #35 + PR #37，2026-09-05，main HEAD `209506c`），**八阶段独立 Review 全部完成**。M8-4～M8-7 已通过，M8-7 代码为 `f5f94b2`；TEST-SEC-006/007/008、TEST-REL-001/002/003、TEST-SM-009/010 与 TEST-E2E-001 十步 Mock Gateway 黄金场景均已验证。Java 670/670、M8-7 专项 249/249、前端 92/92；API v1.1.4，OpenAPI、Client、typecheck、lint、build 与 diff 全绿。M8-8 evidence/UAT 脚本已复审补齐，等待人工 UAT。
+- **M8 链路八断点修复已完成并合入 main**（PR #35）：业主消息触发 Agent（发送方语义对齐 AI Agent Spec §6.3，客服补录触发以方案 A 为准；PAUSED 双级检查——发布侧 ConversationAutomationGate 预拦 + 监听侧与 processing_state 置位原子拦截）、Java→Runtime 端口 8000→8081、registry.py 四个 M4 工具路径 `/internal/tools/`→`/internal/agent-tools/`、payload 422、checkpoint 连接、main.py 依赖注入、list_run_metadata 自死锁、reply-message 双层幂等冲突解耦、Agent Runtime IDE 直跑支持（自动加载 .env）。
 
 ## 下一步
 
-1. **M8 人工 UAT**：执行更新后的 TEST-UAT-001，包括页面、US-010 十步、真实 MiMo/降级和 Chrome/Edge 记录。
-2. **M8 关闭**：仅当 UAT 全部通过并签字后，更新最终证据、归档 P009，并进入 M9。
-3. **M8 合并门禁**：已同步 `origin/main`；Java 全量 670/670，最终 PR 仍需 CI 复核。
+1. **M8 人工 UAT**：执行更新后的 TEST-UAT-001（负责人曾旭辉），包括页面、US-010 十步、真实 MiMo/降级和 Chrome/Edge 记录。
+2. **M8 关闭**：仅当 UAT 全部通过并签字后，更新最终证据、归档 P009。
+3. **M9 交付收尾**：容量、性能（k6 P95≤1s）与里程碑级 DoD。
 
 ## 当前阻塞
 
@@ -134,7 +135,7 @@ M1—M7 已完成并归档。M8 自动实现与独立 Review 已全部完成：M
 
 ## 当前验证状态
 
-- Git：当前 M8 分支已合入 `origin/main`（含 PR #33 M7 完成）；M8-7 Review 提交为 `f5f94b2`。
+- Git：PR #33（M7）/PR #35（M8 主体与链路八断点修复）/PR #37（M8-5/M8-6 Review 修复与证据）已全部合入 main（2026-09-05，HEAD `209506c`）；当前分支 `feat/m8-agent-governance-operations` 已合并 main 同步 IDE 直跑与链路修复，并保留 M8-7（`f5f94b2`）与线上 UAT 收尾提交。
 - 文档体系：全部稳定文档 Active，追踪矩阵 87 行 `Ready`，无未关闭阻塞级问题。
 - 产品代码基线：
   - Java：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9，Modulith 模块结构验证通过；Flyway V1~V24.3 已落地，`application_role` 无 BYPASSRLS 受 RLS 约束。

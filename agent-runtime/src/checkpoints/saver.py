@@ -9,7 +9,7 @@ P006-M4-4b 前置：新增 Run metadata 读写能力，支持进程重启恢复�
 from __future__ import annotations
 
 import logging
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from langgraph.checkpoint.postgres import PostgresSaver
 
@@ -38,7 +38,9 @@ class CheckpointManager:
         config.validate()
         self._config = config
         self._saver: PostgresSaver | None = None
-        self._saver_context: Any | None = None
+        # 持有 from_conn_string 的 context manager，防止 setup() 返回后被 GC
+        # 触发生成器 close() 导致底层连接被关闭（M8 链路修复发现）。
+        self._conn_ctx: Any | None = None
 
     def get_saver(self) -> PostgresSaver:
         """获取 PostgresSaver 实例。"""
@@ -61,17 +63,25 @@ class CheckpointManager:
             "checkpoint_setup_start dsn_present=%s",
             bool(self._config.dsn),
         )
-        self._saver_context = PostgresSaver.from_conn_string(self._config.dsn)
-        self._saver = self._saver_context.__enter__()
+        # pipeline=False：langgraph pipeline 模式在 psycopg 3.3.4 下裸 cursor
+        # 查询（list_run_metadata）卡 ClientRead（M8 链路修复实测）；单进程单
+        # 连接场景用非 pipeline 模式足够且稳定。
+        ctx = PostgresSaver.from_conn_string(self._config.dsn, pipeline=False)
+        self._saver = ctx.__enter__()
+        # 持有 ctx，避免生成器被 GC 关闭底层连接（from_conn_string 内部 with conn）
+        self._conn_ctx = ctx
         # setup() 是幂等的（CREATE TABLE IF NOT EXISTS）
         self._saver.setup()
         logger.info("checkpoint_setup_done")
 
     def close(self) -> None:
         """释放连接资源。"""
-        if self._saver_context is not None:
-            self._saver_context.__exit__(None, None, None)
-            self._saver_context = None
+        if self._conn_ctx is not None:
+            try:
+                self._conn_ctx.__exit__(None, None, None)
+            except Exception as ex:  # 关闭时异常不阻断应用退出
+                logger.warning("checkpoint_close_error error=%s", ex)
+            self._conn_ctx = None
         self._saver = None
         logger.info("checkpoint_closed")
 
@@ -127,40 +137,35 @@ class CheckpointManager:
             return None
 
         logger.info("load_run_metadata agent_run_id=%s", agent_run_id)
-        return run_metadata  # type: ignore[return-value]
+        return cast("RunMetadata", run_metadata)
 
     def list_run_metadata(self) -> list[RunMetadata]:
         """列出所有 Run metadata（重启恢复用）。
 
-        遍历所有 Checkpoint，提取 run_metadata。
-        注意：如果 Run 数量很大，可能需要优化（如只加载最近 24 小时）。
+        单条 SQL 直取 checkpoints.metadata（jsonb），避免逐 thread_id 调
+        load_run_metadata 嵌套获取 _cursor 锁造成自死锁（M8 链路修复发现）。
         """
         saver = self.get_saver()
 
-        # 使用 SQL 查询所有包含 run_metadata 的 Checkpoint
-        # PostgresSaver 没有直接提供 list 方法，需要通过 SQL 查询
         results: list[RunMetadata] = []
 
-        # 方案：遍历所有 thread_id（通过 SQL 查询）
-        # 由于 PostgresSaver 没有提供 list_threads 方法，我们需要直接查询数据库
-        # 但为了保持模块边界，我们使用 saver 的内部连接
         try:
             # PostgresSaver.from_conn_string uses a single connection. Do not call
             # load_run_metadata while this cursor is still open, or startup
             # recovery deadlocks as soon as at least one checkpoint exists.
             with saver._cursor() as cur:
                 cur.execute(
-                    "SELECT DISTINCT thread_id FROM checkpoints WHERE thread_id IS NOT NULL"
+                    "SELECT thread_id, metadata FROM checkpoints"
+                    " WHERE thread_id IS NOT NULL AND metadata ? %s",
+                    (RUN_METADATA_KEY,),
                 )
                 rows = cur.fetchall()
 
-            thread_ids = [str(row.get("thread_id", "")) for row in rows]
-            for thread_id in thread_ids:
-                if not thread_id:
-                    continue
-                run_meta = self.load_run_metadata(thread_id)
-                if run_meta is not None:
-                    results.append(run_meta)
+                for row in rows:
+                    metadata = row.get("metadata") or {}
+                    run_metadata = metadata.get(RUN_METADATA_KEY)
+                    if run_metadata is not None:
+                        results.append(run_metadata)
 
         except Exception as ex:
             logger.warning("list_run_metadata_failed error=%s", ex)

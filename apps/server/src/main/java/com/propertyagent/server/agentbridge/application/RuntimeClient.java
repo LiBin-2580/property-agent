@@ -67,13 +67,15 @@ public class RuntimeClient {
      */
     public AgentRunResponse submitAgentRun(AgentRun run) {
         String path = SUBMIT_PATH;
+        // payload 在 agent_run 表为 JSON 字符串，需解析为 Map 提交（Runtime 契约 payload: dict）
+        Map<String, Object> payload = payloadObject(run.getPayload());
         Map<String, Object> body = Map.of(
                 "agentRunId", run.getAgentRunId().toString(),
                 "agentType", run.getAgentType(),
                 "tenantId", run.getTenantId().toString(),
                 "communityId", run.getCommunityId().toString(),
                 "payloadVersion", run.getPayloadVersion(),
-                "payload", payloadObject(run.getPayload()),
+                "payload", payload,
                 "correlationId", run.getCorrelationId() != null ? run.getCorrelationId() : ""
         );
 
@@ -188,14 +190,21 @@ public class RuntimeClient {
     }
 
     /**
-     * AgentRun.payload is stored as JSONB but mapped to a JSON string in the domain object.
-     * The Runtime contract expects an object, not a double-encoded JSON string.
+     * 解析 agent_run.payload（JSON 字符串）为 Map，供 Runtime 契约 payload: dict 提交。
+     * 解析失败按业务错误处理（Dispatcher 置 FAILED + 登记 failed_task，不静默丢载荷）。
      */
-    static Object payloadObject(String payload) {
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> payloadObject(String payloadJson) {
         try {
-            return new com.fasterxml.jackson.databind.ObjectMapper().readValue(payload, Object.class);
+            com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+            Object parsed = mapper.readValue(payloadJson, Object.class);
+            if (parsed instanceof Map<?, ?> map) {
+                return (Map<String, Object>) map;
+            }
+            throw new RuntimeException("payload 不是 JSON 对象");
         } catch (Exception ex) {
-            throw new RuntimeException("Agent Run payload JSON 解析失败", ex);
+            log.warn("runtime_payload_parse_error payloadJson={}", payloadJson);
+            throw new RuntimeBusinessException(422, "AgentRun payload 解析失败: " + ex.getMessage());
         }
     }
 

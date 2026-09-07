@@ -595,7 +595,8 @@ class ConversationIntegrationTest {
         Auth owner1 = authenticateOwner("13800000001");
         Auth cs = authenticateInternal(CS_USERNAME);
 
-        // 用例 A：客服补录（channel=OFFLINE）→ STAFF 消息不触发 agent_run（防死循环）
+        // 用例 A：客服补录（channel=OFFLINE）→ agent_run 落库 QUEUED 且对话 processing_state=PROCESSING
+        // （方案 A，对齐 AI Agent Spec §6.3：客服补录线下/电话/微信诉求触发 Agent）
         String keyA = "staff-agent-run-a";
         MvcResult sent = mockMvc.perform(post("/api/v1/conversations/" + C1 + "/messages")
                         .with(withXsrf(cs))
@@ -605,20 +606,21 @@ class ConversationIntegrationTest {
                 .andExpect(status().isCreated()).andReturn();
         String messageId = readJson(sent).get("id").asText();
 
-        // 验证：STAFF 消息不创建 agent_run（publishMessageSentAndSetProcessing 仅对 OWNER 生效）
+        // 验证 agent_run 落库
         List<Map<String, Object>> agentRuns = seedJdbc.queryForList(
                 "SELECT * FROM agent_run WHERE tenant_id = ? AND agent_type = 'CUSTOMER_SERVICE'"
                         + " AND registration_key = ?",
                 UUID.fromString(TENANT_A), "conversation:" + C1 + ":message:" + messageId);
-        assertEquals(0, agentRuns.size(), "STAFF 消息不得创建 agent_run（防死循环）");
+        assertEquals(1, agentRuns.size(), "客服补录必须登记 agent_run（AI Agent Spec §6.3）");
+        assertEquals("QUEUED", agentRuns.get(0).get("status"), "agent_run 状态必须为 QUEUED");
 
-        // 验证：STAFF 消息不修改 processing_state（仍为默认值 RESULT）
+        // 验证 conversation.processing_state = PROCESSING
         List<Map<String, Object>> conv = seedJdbc.queryForList(
                 "SELECT processing_state FROM conversation WHERE id = ?", C1);
-        assertEquals("RESULT", conv.get(0).get("processing_state"),
-                "STAFF 消息不得修改 processing_state");
+        assertEquals("PROCESSING", conv.get(0).get("processing_state"),
+                "客服补录登记后 processing_state 必须为 PROCESSING");
 
-        // 用例 B：幂等重放（同 Key 同请求）→ STAFF 消息仍无 agent_run
+        // 用例 B：幂等重放（同 Key 同请求）→ agent_run 计数仍 1
         mockMvc.perform(post("/api/v1/conversations/" + C1 + "/messages")
                         .with(withXsrf(cs))
                         .header("Idempotency-Key", keyA)
@@ -629,7 +631,7 @@ class ConversationIntegrationTest {
                 "SELECT count(*) FROM agent_run WHERE tenant_id = ? AND registration_key = ?",
                 Integer.class, UUID.fromString(TENANT_A),
                 "conversation:" + C1 + ":message:" + messageId);
-        assertEquals(0, agentRunCount, "STAFF 幂等重放仍不得创建 agent_run");
+        assertEquals(1, agentRunCount, "幂等重放不得重复登记 agent_run");
 
         // 用例 C：接管后（HUMAN_TAKEOVER）发消息 → agent_run 不新增、processing_state 保持 RESULT
         // 先接管对话
@@ -689,16 +691,17 @@ class ConversationIntegrationTest {
                         .content("{\"content\":\"电话补录\",\"channel\":\"OFFLINE\"}"))
                 .andExpect(status().isCreated()).andReturn();
         String offlineMessageId = readJson(offlineSent).get("id").asText();
+        // 客服补录（OFFLINE）触发登记：processing_state 置 PROCESSING（方案 A，Spec §6.3）
         List<Map<String, Object>> convAfterOffline = seedJdbc.queryForList(
                 "SELECT processing_state FROM conversation WHERE id = ?", C1);
-        assertEquals("RESULT", convAfterOffline.get(0).get("processing_state"),
-                "STAFF 消息不修改 processing_state");
+        assertEquals("PROCESSING", convAfterOffline.get(0).get("processing_state"),
+                "客服补录（OFFLINE）触发登记后 processing_state 必须为 PROCESSING");
 
-        // 验证：STAFF 消息不创建 agent_run
+        // 验证：客服补录创建 agent_run
         List<Map<String, Object>> offlineAgentRuns = seedJdbc.queryForList(
                 "SELECT * FROM agent_run WHERE tenant_id = ? AND registration_key = ?",
                 UUID.fromString(TENANT_A), "conversation:" + C1 + ":message:" + offlineMessageId);
-        assertEquals(0, offlineAgentRuns.size(), "STAFF 消息不得登记 agent_run");
+        assertEquals(1, offlineAgentRuns.size(), "客服补录必须登记 agent_run");
 
         // 用例 D：getOwnerConversation 响应 processingState 字段 = 列值
         // 已在用例 A 中验证 PROCESSING，现在验证 RESULT
@@ -715,6 +718,76 @@ class ConversationIntegrationTest {
                 .andExpect(status().isOk()).andReturn());
         assertEquals("RESULT", adminDetailResult.get("processingState").asText(),
                 "管理端 getConversation 响应 processingState 必须为列值 RESULT（M4-5）");
+    }
+
+    // ---------- M8 链路修复：业主消息触发登记 + 对话 PAUSED 不登记 ----------
+
+    @Test
+    void ownerMessageRegistersAgentRun() throws Exception {
+        Auth owner1 = authenticateOwner("13800000001");
+
+        // 业主在业主端发消息（channel 恒 OWNER_WEB）→ 必须触发 Agent Run（AI Agent Spec §6.3）
+        String keyOwner = "owner-trigger-run-1";
+        MvcResult sent = mockMvc.perform(post("/api/v1/owner/conversations/" + C1 + "/messages")
+                        .with(withXsrf(owner1))
+                        .header("Idempotency-Key", keyOwner)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"content\":\"我要查物业费\"}"))
+                .andExpect(status().isCreated()).andReturn();
+        String messageId = readJson(sent).get("id").asText();
+
+        // agent_run 落库：CUSTOMER_SERVICE、QUEUED、registration_key 含该 messageId
+        List<Map<String, Object>> agentRuns = seedJdbc.queryForList(
+                "SELECT * FROM agent_run WHERE tenant_id = ? AND agent_type = 'CUSTOMER_SERVICE'"
+                        + " AND registration_key = ?",
+                UUID.fromString(TENANT_A), "conversation:" + C1 + ":message:" + messageId);
+        assertEquals(1, agentRuns.size(), "业主消息必须登记 agent_run（AI Agent Spec §6.3）");
+        assertEquals("QUEUED", agentRuns.get(0).get("status"), "agent_run 状态必须为 QUEUED");
+
+        // 对话 processing_state = PROCESSING
+        List<Map<String, Object>> conv = seedJdbc.queryForList(
+                "SELECT processing_state FROM conversation WHERE id = ?", C1);
+        assertEquals("PROCESSING", conv.get(0).get("processing_state"),
+                "业主消息触发登记后 processing_state 必须为 PROCESSING");
+    }
+
+    @Test
+    void ownerMessageDuringConversationPausedDoesNotRegister() throws Exception {
+        Auth owner1 = authenticateOwner("13800000001");
+
+        // 直插 agent_control：对话级 PAUSED（绕过 RLS，参考 AgentControlIntegrationTest 模式）
+        seedJdbc.update("""
+                INSERT INTO agent_control (id, tenant_id, community_id, scope_type, scope_id,
+                    state, reason, operated_by, operated_at, version, created_at, updated_at)
+                VALUES (?, ?, ?, 'CONVERSATION', ?, 'PAUSED', '测试暂停', ?, NOW(), 0, NOW(), NOW())
+                """,
+                UUID.randomUUID(), UUID.fromString(TENANT_A), UUID.fromString(COMMUNITY_A),
+                C1, UUID.randomUUID());
+        try {
+            // 业主发消息 → 对话 PAUSED → 不登记、不置 PROCESSING
+            String keyPaused = "owner-paused-run-1";
+            MvcResult sent = mockMvc.perform(post("/api/v1/owner/conversations/" + C1 + "/messages")
+                            .with(withXsrf(owner1))
+                            .header("Idempotency-Key", keyPaused)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"content\":\"暂停期间的消息\"}"))
+                    .andExpect(status().isCreated()).andReturn();
+            String messageId = readJson(sent).get("id").asText();
+
+            List<Map<String, Object>> agentRuns = seedJdbc.queryForList(
+                    "SELECT * FROM agent_run WHERE tenant_id = ? AND registration_key = ?",
+                    UUID.fromString(TENANT_A), "conversation:" + C1 + ":message:" + messageId);
+            assertEquals(0, agentRuns.size(), "对话 PAUSED 时业主消息不得登记 agent_run（P006 假设 4）");
+
+            List<Map<String, Object>> conv = seedJdbc.queryForList(
+                    "SELECT processing_state FROM conversation WHERE id = ?", C1);
+            assertEquals("RESULT", conv.get(0).get("processing_state"),
+                    "对话 PAUSED 时不得置 PROCESSING");
+        } finally {
+            // 清理本用例插入的 agent_control 行，避免污染后续用例
+            seedJdbc.update("DELETE FROM agent_control WHERE tenant_id = ? AND scope_type = 'CONVERSATION'"
+                    + " AND scope_id = ?", UUID.fromString(TENANT_A), C1);
+        }
     }
 
     // ---------- 辅助 ----------

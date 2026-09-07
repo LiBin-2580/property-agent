@@ -1,8 +1,8 @@
 """Production runtime wiring invariants."""
 
-from tool_client.registry import ToolRegistry
 from checkpoints.config import CheckpointConfig
 from checkpoints.saver import CheckpointManager
+from tool_client.registry import ToolRegistry
 
 
 def test_core_tools_target_the_java_agent_tool_controller() -> None:
@@ -31,7 +31,7 @@ def test_checkpoint_manager_retains_and_closes_connection_context(monkeypatch) -
 
     monkeypatch.setattr(
         "checkpoints.saver.PostgresSaver.from_conn_string",
-        lambda _dsn: FakeContext(),
+        lambda _dsn, pipeline=False: FakeContext(),
     )
     manager = CheckpointManager(CheckpointConfig(dsn="postgresql://localhost/agent_runtime"))
 
