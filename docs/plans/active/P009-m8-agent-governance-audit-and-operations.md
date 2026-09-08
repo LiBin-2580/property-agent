@@ -397,6 +397,7 @@ git diff --check
 - [x] 2026-09-06：M8-7 独立 Review 通过——TEST-SEC-006/007/008 三入口矩阵、TEST-REL-001/002/003、TEST-SM-009/010、TEST-E2E-001 十步 Mock Gateway 黄金场景完成；真实 Tool Pipeline correlationId 跨 WORK_ORDER/COLLECTION 传播。核心 86/86、完整专项 249/249、Java 670/670、API v1.1.4、前端与契约门禁全绿。代码 `f5f94b2`。
 - [x] 2026-09-06：M8-8 文档独立 Review 通过——总 evidence 同步到 M8-7；TEST-UAT-001 修正 V24.4/验收人并补齐数据前置、业主摘要、US-010 十步、真实 MiMo/降级、浏览器和证据清单。人工 UAT 尚未执行，P009 保持 Active。
 - [x] 2026-09-07：M8-8 真实 API/Agent UAT 链路完成——修复 Runtime payload 双重编码、生产装配、checkpoint 生命周期/恢复、模型选择、工具路由与嵌套幂等、报修上下文及审批版本/空原因；真实模型客服回复、普通/高风险报修、维修审批、争议暂停与恢复审批通过。代码 `c6c89ea`；Java 671/671、Runtime 91/91、Web 92/92。浏览器人工 UAT 与录屏仍待执行，P009 保持 Active。
+- [x] 2026-09-08：M8-3 独立 Review follow-up——修复真实 Dispatcher 的 FAILED 登记、retryable/businessDomain 映射、重试回写事务性、重试 Run 去重、来源竞争 409、幂等冲突 current 快照和完整来源唯一键回查；专项 64/64、Java 673/673。P009 保持 Active，等待浏览器人工 UAT 与录屏。
 
 ## 13. 发现与意外
 

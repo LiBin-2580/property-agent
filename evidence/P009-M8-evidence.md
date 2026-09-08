@@ -84,6 +84,15 @@
 
 ## M8 Deliverables Summary
 
+### M8-3 Follow-up: Production FailedTask Wiring (2026-09-08)
+- Runtime 以 200/FAILED 终态返回时登记 FailedTask；按可信 Agent 类型映射 businessDomain，并在 attempts 未达上限时标记 retryable。
+- Workflow 失败登记同样按 attempts/maxAttempts 计算 retryable；未知 TaskHandler 已在 TenantContext 内处理。
+- 来源终态、FailedTask 登记和重试结果回写在同一事务中完成；回写失败回滚来源终态，交由下一轮 poll 重试。
+- 重试任务再失败只回写原 FailedTask，不新建第二条 FailedTask。
+- retry/takeover 的 IDEMPOTENCY_CONFLICT 统一返回带 current 的 FailedTaskConflictProblem；来源提交竞争转 STATE_CONFLICT。
+- `findBySourceId` 以 tenant/community/sourceType/sourceId 完整唯一键回查。
+- 验证：M8-3 专项 64/64、Java `clean verify` 673/673 PASS。
+
 ### M8-3: Failed Task Full Chain (commits 72c10de ~ dafb3d8)
 - V24_2 migration: RENAME, new columns, backfill, constraints, trigger, RLS, indexes
 - FailedTask entity: 12 new fields, 4 status constants, 2 source type constants
