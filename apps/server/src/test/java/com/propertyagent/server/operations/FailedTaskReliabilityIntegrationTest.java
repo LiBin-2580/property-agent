@@ -147,6 +147,26 @@ class FailedTaskReliabilityIntegrationTest {
     }
 
     @Test
+    void takeover_idempotentReplay_rechecksBusinessDomainAuthorization() throws Exception {
+        UUID ftId = insertFailedTask("COLLECTION", 0);
+        String key = "idem-tk-cross-domain-replay";
+        mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/takeover")
+                        .header("Idempotency-Key", key).header("If-Match", "0")
+                        .with(authenticatedUser("ROLE-001")).with(csrf()))
+                .andExpect(status().isOk());
+        int idempotencyCount = countIdempotencyRecords();
+
+        mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/takeover")
+                        .header("Idempotency-Key", key).header("If-Match", "0")
+                        .with(authenticatedUser("ROLE-002")).with(csrf()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"))
+                .andExpect(jsonPath("$.current").doesNotExist());
+        assertEquals(idempotencyCount, countIdempotencyRecords());
+        assertEquals(1, countWorkItems(), "未授权重放不得创建第二个 WorkItem");
+    }
+
+    @Test
     void takeover_runningInProgress_returnsTaskInProgress() throws Exception {
         UUID ftId = insertFailedTask("AGENT", 0);
         String idempotencyKey = "idem-tk-running";
@@ -213,6 +233,29 @@ class FailedTaskReliabilityIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("IDEMPOTENCY_CONFLICT"))
                 .andExpect(jsonPath("$.current").isNotEmpty());
+    }
+
+    @Test
+    void retry_idempotencyConflict_rechecksBusinessDomainAuthorization() throws Exception {
+        UUID sourceId = UUID.randomUUID();
+        UUID ftId = insertFailedTaskWithSource("COLLECTION", 0, sourceId, true);
+        insertAgentRun(sourceId, "COLLECTION", "FAILED");
+        String key = "idem-rk-cross-domain-conflict";
+        mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/retry")
+                        .header("Idempotency-Key", key).header("If-Match", "0")
+                        .with(authenticatedUser("ROLE-001")).with(csrf()))
+                .andExpect(status().isAccepted());
+        int idempotencyCount = countIdempotencyRecords();
+        int agentRunCount = countAgentRuns();
+
+        mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/retry")
+                        .header("Idempotency-Key", key).header("If-Match", "1")
+                        .with(authenticatedUser("ROLE-002")).with(csrf()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"))
+                .andExpect(jsonPath("$.current").doesNotExist());
+        assertEquals(idempotencyCount, countIdempotencyRecords());
+        assertEquals(agentRunCount, countAgentRuns(), "未授权冲突不得创建重试 AgentRun");
     }
 
     // ==================== TEST-REL-002: 失败任务全生命周期 ====================

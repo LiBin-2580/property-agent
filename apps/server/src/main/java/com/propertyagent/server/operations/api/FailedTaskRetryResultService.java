@@ -33,4 +33,10 @@ public interface FailedTaskRetryResultService {
      */
     void failed(UUID tenantId, UUID communityId, UUID failedTaskId, UUID retryTaskId,
                 String errorCode, String errorMessage);
+
+    /**
+     * 不可再次重试的终态失败 → FAILED（回退并强制 retryable=false）。
+     */
+    void failedNonRetryable(UUID tenantId, UUID communityId, UUID failedTaskId, UUID retryTaskId,
+                            String errorCode, String errorMessage);
 }

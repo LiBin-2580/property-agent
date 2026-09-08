@@ -112,23 +112,40 @@ public class WorkerDispatcher {
 
     private void finalizeSuccess(WorkflowTask task) {
         transactionTemplate.executeWithoutResult(status -> {
-            taskRepository.markSucceeded(task.getId(), Instant.now());
+            int rows = taskRepository.markSucceeded(task.getId(), Instant.now());
+            if (rows == 0) {
+                return;
+            }
             writeBackRetryResult(task, true, null);
         });
     }
 
     private void finalizeFailure(WorkflowTask task, String error) {
         transactionTemplate.executeWithoutResult(status -> {
-            taskRepository.markFailed(task.getId(), error == null ? "未知错误" : error, Instant.now());
-            int attempts = task.getAttempts() != null ? task.getAttempts() : 0;
-            int maxAttempts = task.getMaxAttempts() != null ? task.getMaxAttempts() : 10;
-            if (!writeBackRetryResult(task, false, error)) {
+            int rows = taskRepository.markFailed(
+                    task.getId(), error == null ? "未知错误" : error, Instant.now());
+            if (rows == 0) {
+                return;
+            }
+
+            WorkflowTask current = taskRepository.findById(task.getId())
+                    .orElseThrow(() -> new IllegalStateException(
+                            "WorkflowTask disappeared after failure update: " + task.getId()));
+            // markFailed 在尚有自动重试次数时会进入 RETRY_WAIT；只有真实最终 FAILED
+            // 才能登记 FailedTask 或回写原重试结果。
+            if (!WorkflowTask.STATUS_FAILED.equals(current.getStatus())) {
+                return;
+            }
+
+            int attempts = current.getAttempts() != null ? current.getAttempts() : 0;
+            int maxAttempts = current.getMaxAttempts() != null ? current.getMaxAttempts() : 10;
+            if (!writeBackRetryResult(current, false, error)) {
                 failedTaskService.register(
-                        task.getTenantId(), task.getCommunityId(),
-                        "WORKFLOW_TASK", task.getId(), task.getType(),
+                        current.getTenantId(), current.getCommunityId(),
+                        "WORKFLOW_TASK", current.getId(), current.getType(),
                         attempts, maxAttempts, attempts < maxAttempts,
-                        "WORKFLOW_TASK_FAILED", error, task.getCorrelationId(),
-                        resolveBusinessDomain(task.getType()));
+                        "WORKFLOW_TASK_FAILED", error, current.getCorrelationId(),
+                        resolveBusinessDomain(current.getType()));
             }
         });
     }

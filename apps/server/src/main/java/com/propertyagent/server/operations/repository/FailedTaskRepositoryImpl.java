@@ -162,7 +162,7 @@ public class FailedTaskRepositoryImpl implements FailedTaskRepository {
 
     @Override
     public int writeFailed(UUID tenantId, UUID communityId, UUID failedTaskId, UUID retryTaskId,
-                           String errorCode, String errorMessage) {
+                           String errorCode, String errorMessage, boolean retryableAfterFailure) {
         LambdaUpdateWrapper<FailedTask> wrapper = new LambdaUpdateWrapper<FailedTask>()
                 .eq(FailedTask::getTenantId, tenantId)
                 .eq(FailedTask::getCommunityId, communityId)
@@ -173,9 +173,13 @@ public class FailedTaskRepositoryImpl implements FailedTaskRepository {
                 .set(FailedTask::getLastErrorCode, errorCode)
                 .set(FailedTask::getLastErrorMessage, errorMessage)
                 .setSql("attempts = attempts + 1")
-                .setSql("retryable = CASE WHEN attempts + 1 >= max_attempts THEN false ELSE retryable END")
                 .setSql("version = version + 1")
                 .set(FailedTask::getUpdatedAt, java.time.Instant.now());
+        if (retryableAfterFailure) {
+            wrapper.setSql("retryable = CASE WHEN attempts + 1 >= max_attempts THEN false ELSE retryable END");
+        } else {
+            wrapper.set(FailedTask::getRetryable, false);
+        }
         return failedTaskMapper.update(null, wrapper);
     }
 

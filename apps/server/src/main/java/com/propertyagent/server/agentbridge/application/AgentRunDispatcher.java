@@ -124,6 +124,8 @@ public class AgentRunDispatcher {
             log.debug("dispatch_skip agentRunId={} reason=concurrent_claim", run.getAgentRunId());
             return;
         }
+        // markRunning 在数据库中原子递增 attempts；同步内存快照，避免失败登记少计一次。
+        run.setAttempts((run.getAttempts() != null ? run.getAttempts() : 0) + 1);
 
         try {
             RuntimeClient.AgentRunResponse response = runtimeClient.submitAgentRun(run);
@@ -280,6 +282,10 @@ public class AgentRunDispatcher {
             retryResultService.failed(ref.get().tenantId(), ref.get().communityId(),
                     ref.get().failedTaskId(), run.getAgentRunId(),
                     "RETRY_AGENT_RUN_FAILED", "重试 AgentRun 再次失败");
+        } else if (AgentRun.STATUS_CANCELLED.equals(runtimeStatus)) {
+            retryResultService.failedNonRetryable(ref.get().tenantId(), ref.get().communityId(),
+                    ref.get().failedTaskId(), run.getAgentRunId(),
+                    "RETRY_AGENT_RUN_CANCELLED", "重试 AgentRun 已取消");
         }
         return true;
     }

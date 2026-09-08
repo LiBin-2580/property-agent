@@ -77,7 +77,7 @@ public interface FailedTaskRepository {
      * @return 受影响行数（0 = 不匹配或已回写）
      */
     int writeFailed(UUID tenantId, UUID communityId, UUID failedTaskId, UUID retryTaskId,
-                    String errorCode, String errorMessage);
+                    String errorCode, String errorMessage, boolean retryableAfterFailure);
 
     /**
      * 按 retryTaskId 查找 RETRY_SUBMITTED 状态的失败任务。

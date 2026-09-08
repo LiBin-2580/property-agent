@@ -72,6 +72,10 @@ public class FailedTaskRetryService {
         TenantContext ctx = TenantContext.current();
         if (ctx == null) throw new IllegalStateException("TenantContext not available");
 
+        // 幂等重放、处理中和冲突响应同样可能暴露 FailedTask 快照，
+        // 因此必须先完成对象存在性与业务域授权校验。
+        authorizeTarget(ctx, failedTaskId);
+
         String storageKey = toStorageKey(idempotencyKey);
         String requestHash = FailedTaskTakeoverService.generateRequestHash(failedTaskId, ifMatch);
         String tenantStr = ctx.tenantId().toString();
@@ -309,6 +313,13 @@ public class FailedTaskRetryService {
             throw new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN,
                     "当前角色无权操作该业务域: " + businessDomain);
         }
+    }
+
+    private void authorizeTarget(TenantContext ctx, UUID failedTaskId) {
+        FailedTask target = failedTaskRepository.findById(ctx.tenantId(), ctx.communityId(), failedTaskId)
+                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND,
+                        "失败任务不存在或不属于当前 Tenant"));
+        validateDomainAccess(target.getBusinessDomain());
     }
 
     private FailedTaskConflictException conflict(TenantContext ctx, UUID failedTaskId,
