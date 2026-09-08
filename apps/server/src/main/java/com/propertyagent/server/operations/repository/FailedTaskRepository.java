@@ -19,7 +19,8 @@ public interface FailedTaskRepository {
 
     Optional<FailedTask> findById(UUID tenantId, UUID communityId, UUID id);
 
-    Optional<FailedTask> findBySourceId(UUID tenantId, UUID sourceId);
+    Optional<FailedTask> findBySourceId(UUID tenantId, UUID communityId,
+                                        String sourceType, UUID sourceId);
 
     /**
      * 幂等注册（INSERT ON CONFLICT DO NOTHING + SELECT）。

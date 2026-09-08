@@ -142,7 +142,8 @@ class FailedTaskReliabilityIntegrationTest {
                         .header("If-Match", "1")
                         .with(authenticatedUser("ROLE-001")).with(csrf()))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_CONFLICT"));
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_CONFLICT"))
+                .andExpect(jsonPath("$.current").isNotEmpty());
     }
 
     @Test
@@ -210,7 +211,8 @@ class FailedTaskReliabilityIntegrationTest {
                         .header("If-Match", "1")
                         .with(authenticatedUser("ROLE-001")).with(csrf()))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_CONFLICT"));
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_CONFLICT"))
+                .andExpect(jsonPath("$.current").isNotEmpty());
     }
 
     // ==================== TEST-REL-002: 失败任务全生命周期 ====================

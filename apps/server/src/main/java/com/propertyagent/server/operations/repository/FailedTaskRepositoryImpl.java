@@ -35,9 +35,12 @@ public class FailedTaskRepositoryImpl implements FailedTaskRepository {
     }
 
     @Override
-    public Optional<FailedTask> findBySourceId(UUID tenantId, UUID sourceId) {
+    public Optional<FailedTask> findBySourceId(UUID tenantId, UUID communityId,
+                                                String sourceType, UUID sourceId) {
         LambdaQueryWrapper<FailedTask> wrapper = new LambdaQueryWrapper<FailedTask>()
                 .eq(FailedTask::getTenantId, tenantId)
+                .eq(FailedTask::getCommunityId, communityId)
+                .eq(FailedTask::getSourceType, sourceType)
                 .eq(FailedTask::getSourceId, sourceId);
         return failedTaskMapper.selectList(wrapper).stream().findFirst();
     }
@@ -66,7 +69,8 @@ public class FailedTaskRepositoryImpl implements FailedTaskRepository {
             return failedTask.getId();
         }
         // ON CONFLICT DO NOTHING → re-query existing
-        return findBySourceId(failedTask.getTenantId(), failedTask.getSourceId())
+        return findBySourceId(failedTask.getTenantId(), failedTask.getCommunityId(),
+                failedTask.getSourceType(), failedTask.getSourceId())
                 .map(FailedTask::getId)
                 .orElseThrow(() -> new IllegalStateException(
                         "failed_task registerIdempotent: insert returned 0 but no existing row found"));

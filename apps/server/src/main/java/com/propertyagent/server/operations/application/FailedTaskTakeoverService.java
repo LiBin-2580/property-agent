@@ -127,14 +127,13 @@ public class FailedTaskTakeoverService {
         String storedStatus = (String) record.get("status");
         String storedRequestHash = (String) record.get("request_hash");
 
+        if (!requestHash.equals(storedRequestHash)) {
+            throw conflict(ctx, failedTaskId, "IDEMPOTENCY_CONFLICT", "幂等键载荷冲突");
+        }
+
         // 未过期 RUNNING → 处理中
         if ("RUNNING".equals(storedStatus)) {
             throw new BusinessException("TASK_IN_PROGRESS", HttpStatus.CONFLICT, "请求处理中");
-        }
-
-        // COMPLETED + 不同载荷 → 冲突
-        if (!requestHash.equals(storedRequestHash)) {
-            throw new BusinessException("IDEMPOTENCY_CONFLICT", HttpStatus.CONFLICT, "幂等键载荷冲突");
         }
 
         // COMPLETED + 同载荷 → 重放
@@ -270,5 +269,13 @@ public class FailedTaskTakeoverService {
             throw new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN,
                     "当前角色无权操作该业务域: " + businessDomain);
         }
+    }
+
+    private FailedTaskConflictException conflict(TenantContext ctx, UUID failedTaskId,
+                                                  String code, String message) {
+        FailedTask current = failedTaskRepository.findById(ctx.tenantId(), ctx.communityId(), failedTaskId)
+                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND,
+                        "失败任务不存在或不属于当前 Tenant"));
+        return new FailedTaskConflictException(code, message, FailedTaskQueryService.toResponse(current));
     }
 }

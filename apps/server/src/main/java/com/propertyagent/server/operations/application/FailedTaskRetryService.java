@@ -129,12 +129,12 @@ public class FailedTaskRetryService {
         String storedStatus = (String) record.get("status");
         String storedRequestHash = (String) record.get("request_hash");
 
-        if ("RUNNING".equals(storedStatus)) {
-            throw new BusinessException("TASK_IN_PROGRESS", HttpStatus.CONFLICT, "请求处理中");
+        if (!requestHash.equals(storedRequestHash)) {
+            throw conflict(ctx, failedTaskId, "IDEMPOTENCY_CONFLICT", "幂等键载荷冲突");
         }
 
-        if (!requestHash.equals(storedRequestHash)) {
-            throw new BusinessException("IDEMPOTENCY_CONFLICT", HttpStatus.CONFLICT, "幂等键载荷冲突");
+        if ("RUNNING".equals(storedStatus)) {
+            throw new BusinessException("TASK_IN_PROGRESS", HttpStatus.CONFLICT, "请求处理中");
         }
 
         log.debug("retry_idempotent_replay tenantId={} key={}", ctx.tenantId(), storageKey);
@@ -204,7 +204,12 @@ public class FailedTaskRetryService {
 
         FailedTaskRetryCommand command = new FailedTaskRetryCommand(
                 ctx.tenantId(), ctx.communityId(), failedTaskId, ft.getSourceId(), expectedVersion);
-        RetrySubmission submission = handler.submitRetry(command);
+        RetrySubmission submission;
+        try {
+            submission = handler.submitRetry(command);
+        } catch (IllegalStateException ex) {
+            throw conflict(ctx, failedTaskId, "STATE_CONFLICT", "来源对象状态已变化，无法重试");
+        }
 
         int rows = failedTaskRepository.retryWithVersion(
                 ctx.tenantId(), ctx.communityId(), failedTaskId,
@@ -304,5 +309,13 @@ public class FailedTaskRetryService {
             throw new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN,
                     "当前角色无权操作该业务域: " + businessDomain);
         }
+    }
+
+    private FailedTaskConflictException conflict(TenantContext ctx, UUID failedTaskId,
+                                                  String code, String message) {
+        FailedTask current = failedTaskRepository.findById(ctx.tenantId(), ctx.communityId(), failedTaskId)
+                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND,
+                        "失败任务不存在或不属于当前 Tenant"));
+        return new FailedTaskConflictException(code, message, FailedTaskQueryService.toResponse(current));
     }
 }

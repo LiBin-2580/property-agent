@@ -33,6 +33,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.when;
 
 /**
  * AgentBridge 集成测试（TEST-REL-001/002，mock Runtime 全链路）。
@@ -75,6 +76,9 @@ class AgentBridgeIntegrationTest {
 
     @Autowired
     private ConversationRepository conversationRepository;
+
+    @MockitoBean
+    private RuntimeClient runtimeClient;
 
     /** MinIO mock：M2-3 importjob 引入的依赖 bean（本测试不涉及导入，仅需存在）。 */
     @MockitoBean
@@ -212,6 +216,52 @@ class AgentBridgeIntegrationTest {
 
         int rows = agentRunRepository.extendLease(run.getId(), now, newLeaseEnd);
         assertEquals(1, rows, "extendLease 必须返回 1");
+    }
+
+    @Test
+    void runtimeTerminalFailureRegistersRetryableTaskInTrustedDomain() {
+        UUID agentRunId = UUID.randomUUID();
+        insertAgentRun(agentRunId, UUID.randomUUID(), "RUNNING");
+        seedJdbc.update("UPDATE agent_run SET lease_until=NOW() + INTERVAL '60 seconds' WHERE agent_run_id=?",
+                agentRunId);
+        when(runtimeClient.getAgentRun(agentRunId)).thenReturn(new RuntimeClient.AgentRunResponse(
+                UUID.randomUUID(), agentRunId, AgentRun.TYPE_CUSTOMER_SERVICE,
+                AgentRun.STATUS_FAILED, null, null, null, null));
+
+        dispatcher.dispatch();
+
+        String status = seedJdbc.queryForObject(
+                "SELECT status FROM agent_run WHERE agent_run_id=?", String.class, agentRunId);
+        assertEquals(AgentRun.STATUS_FAILED, status);
+        var row = seedJdbc.queryForMap("SELECT retryable,business_domain FROM failed_task WHERE source_id=?",
+                agentRunId);
+        assertEquals(Boolean.TRUE, row.get("retryable"));
+        assertEquals("CUSTOMER_SERVICE", row.get("business_domain"));
+    }
+
+    @Test
+    void retryRunFailureWritesBackOriginalTaskWithoutRegisteringAnotherFailure() {
+        UUID retryRunId = UUID.randomUUID();
+        insertAgentRun(retryRunId, UUID.randomUUID(), "RUNNING");
+        seedJdbc.update("UPDATE agent_run SET lease_until=NOW() + INTERVAL '60 seconds' WHERE agent_run_id=?",
+                retryRunId);
+        UUID failedTaskId = UUID.randomUUID();
+        seedJdbc.update("""
+                INSERT INTO failed_task(id,tenant_id,community_id,source_id,source_type,task_type,business_domain,
+                    status,attempts,max_attempts,retryable,retry_task_id,version,created_at,updated_at)
+                VALUES(?,?,?,?,?,'agent_run','CUSTOMER_SERVICE','RETRY_SUBMITTED',1,10,true,?,1,NOW(),NOW())
+                """, failedTaskId, UUID.fromString(TENANT_A), UUID.fromString(COMMUNITY_A),
+                UUID.randomUUID(), "AGENT_RUN", retryRunId);
+        when(runtimeClient.getAgentRun(retryRunId)).thenReturn(new RuntimeClient.AgentRunResponse(
+                UUID.randomUUID(), retryRunId, AgentRun.TYPE_CUSTOMER_SERVICE,
+                AgentRun.STATUS_FAILED, null, null, null, null));
+
+        dispatcher.dispatch();
+
+        var row = seedJdbc.queryForMap("SELECT status,attempts FROM failed_task WHERE id=?", failedTaskId);
+        assertEquals("FAILED", row.get("status"));
+        assertEquals(2, ((Number) row.get("attempts")).intValue());
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM failed_task", Integer.class));
     }
 
     // ---------- 辅助方法 ----------

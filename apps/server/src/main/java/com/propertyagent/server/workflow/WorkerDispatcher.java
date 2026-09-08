@@ -12,6 +12,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.beans.factory.annotation.Value;
 
 import java.time.Instant;
@@ -43,15 +45,18 @@ public class WorkerDispatcher {
     private final Map<String, TaskHandler> handlers;
     private final FailedTaskService failedTaskService;
     private final FailedTaskRetryResultService retryResultService;
+    private final TransactionTemplate transactionTemplate;
     private final boolean schedulingEnabled;
 
     public WorkerDispatcher(WorkflowTaskRepository taskRepository, List<TaskHandler> handlerBeans,
                             FailedTaskService failedTaskService,
                             FailedTaskRetryResultService retryResultService,
+                            PlatformTransactionManager transactionManager,
                             @Value("${app.background-dispatchers.scheduling-enabled:true}") boolean schedulingEnabled) {
         this.taskRepository = taskRepository;
         this.failedTaskService = failedTaskService;
         this.retryResultService = retryResultService;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.schedulingEnabled = schedulingEnabled;
         // 按 TaskHandler.type() 建路由表（bean 名不可靠，P003-M2-3 发现 9）
         this.handlers = handlerBeans.stream()
@@ -75,53 +80,57 @@ public class WorkerDispatcher {
     public void scheduledPoll() { if (schedulingEnabled) poll(); }
 
     private void execute(WorkflowTask task) {
-        TaskHandler handler = handlers.get(task.getType());
-        if (handler == null) {
-            fail(task, "无对应 TaskHandler：type=" + task.getType());
-            return;
-        }
         // 重建租户上下文（RLS 注入依赖 SecurityContextHolder，见 TenantSqlInterceptor）
         UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
                 "worker-" + task.getId(), null, java.util.List.of());
         authentication.setDetails(new TenantContext(task.getTenantId(), task.getCommunityId(), null));
         SecurityContextHolder.getContext().setAuthentication(authentication);
         try {
+            TaskHandler handler = handlers.get(task.getType());
+            if (handler == null) {
+                finalizeFailure(task, "无对应 TaskHandler：type=" + task.getType());
+                return;
+            }
             log.info("执行任务 taskId={} type={} businessKey={}",
                     task.getId(), task.getType(), task.getBusinessKey());
-            handler.handle(task.getPayload());
-            taskRepository.markSucceeded(task.getId(), Instant.now());
-            writeBackRetryResult(task, true, null);
+            try {
+                handler.handle(task.getPayload());
+            } catch (Exception ex) {
+                log.error("任务执行失败 taskId={} type={}", task.getId(), task.getType(), ex);
+                finalizeFailure(task, ex.getMessage());
+                return;
+            }
+            finalizeSuccess(task);
             log.info("任务成功 taskId={} type={}", task.getId(), task.getType());
         } catch (Exception ex) {
-            log.error("任务执行失败 taskId={} type={}", task.getId(), task.getType(), ex);
-            fail(task, ex.getMessage());
-            writeBackRetryResult(task, false, ex.getMessage());
+            log.error("任务终态写回失败 taskId={} type={}，保留 RUNNING 供下次 poll 重试",
+                    task.getId(), task.getType(), ex);
         } finally {
             SecurityContextHolder.clearContext();
         }
     }
 
-    private void fail(WorkflowTask task, String error) {
-        taskRepository.markFailed(task.getId(),
-                error == null ? "未知错误" : error, Instant.now());
-        try {
-            failedTaskService.register(
-                    task.getTenantId(),
-                    task.getCommunityId(),
-                    "WORKFLOW_TASK",
-                    task.getId(),
-                    task.getType(),
-                    task.getAttempts() != null ? task.getAttempts() : 0,
-                    task.getMaxAttempts() != null ? task.getMaxAttempts() : 10,
-                    false,
-                    "WORKFLOW_TASK_FAILED",
-                    error,
-                    task.getCorrelationId(),
-                    resolveBusinessDomain(task.getType()));
-        } catch (Exception registerEx) {
-            log.error("failed_task_register_error workflowTaskId={} error={}",
-                    task.getId(), registerEx.getMessage(), registerEx);
-        }
+    private void finalizeSuccess(WorkflowTask task) {
+        transactionTemplate.executeWithoutResult(status -> {
+            taskRepository.markSucceeded(task.getId(), Instant.now());
+            writeBackRetryResult(task, true, null);
+        });
+    }
+
+    private void finalizeFailure(WorkflowTask task, String error) {
+        transactionTemplate.executeWithoutResult(status -> {
+            taskRepository.markFailed(task.getId(), error == null ? "未知错误" : error, Instant.now());
+            int attempts = task.getAttempts() != null ? task.getAttempts() : 0;
+            int maxAttempts = task.getMaxAttempts() != null ? task.getMaxAttempts() : 10;
+            if (!writeBackRetryResult(task, false, error)) {
+                failedTaskService.register(
+                        task.getTenantId(), task.getCommunityId(),
+                        "WORKFLOW_TASK", task.getId(), task.getType(),
+                        attempts, maxAttempts, attempts < maxAttempts,
+                        "WORKFLOW_TASK_FAILED", error, task.getCorrelationId(),
+                        resolveBusinessDomain(task.getType()));
+            }
+        });
     }
 
     private static String resolveBusinessDomain(String taskType) {
@@ -137,23 +146,18 @@ public class WorkerDispatcher {
      * 重试结果回写：如果当前 WorkflowTask 是某个 FailedTask 的 retryTaskId，
      * 将结果写回 FailedTask（成功→RECOVERED，失败→FAILED 回退）。
      */
-    private void writeBackRetryResult(WorkflowTask task, boolean success, String errorMessage) {
-        try {
-            failedTaskService.findSubmittedByRetryTaskId(task.getId())
-                    .ifPresent(ref -> {
-                        if (success) {
-                            retryResultService.recovered(ref.tenantId(), ref.communityId(),
-                                    ref.failedTaskId(), task.getId());
-                        } else {
-                            retryResultService.failed(ref.tenantId(), ref.communityId(),
-                                    ref.failedTaskId(), task.getId(),
-                                    "RETRY_WORKFLOW_TASK_FAILED",
-                                    errorMessage != null ? errorMessage : "重试任务再次失败");
-                        }
-                    });
-        } catch (Exception ex) {
-            log.error("write_back_retry_result_error taskId={} error={}",
-                    task.getId(), ex.getMessage(), ex);
+    private boolean writeBackRetryResult(WorkflowTask task, boolean success, String errorMessage) {
+        var ref = failedTaskService.findSubmittedByRetryTaskId(task.getId());
+        if (ref.isEmpty()) return false;
+        if (success) {
+            retryResultService.recovered(ref.get().tenantId(), ref.get().communityId(),
+                    ref.get().failedTaskId(), task.getId());
+        } else {
+            retryResultService.failed(ref.get().tenantId(), ref.get().communityId(),
+                    ref.get().failedTaskId(), task.getId(),
+                    "RETRY_WORKFLOW_TASK_FAILED",
+                    errorMessage != null ? errorMessage : "重试任务再次失败");
         }
+        return true;
     }
 }
