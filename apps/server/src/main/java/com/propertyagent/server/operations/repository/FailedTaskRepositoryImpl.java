@@ -35,9 +35,12 @@ public class FailedTaskRepositoryImpl implements FailedTaskRepository {
     }
 
     @Override
-    public Optional<FailedTask> findBySourceId(UUID tenantId, UUID sourceId) {
+    public Optional<FailedTask> findBySourceId(UUID tenantId, UUID communityId,
+                                                String sourceType, UUID sourceId) {
         LambdaQueryWrapper<FailedTask> wrapper = new LambdaQueryWrapper<FailedTask>()
                 .eq(FailedTask::getTenantId, tenantId)
+                .eq(FailedTask::getCommunityId, communityId)
+                .eq(FailedTask::getSourceType, sourceType)
                 .eq(FailedTask::getSourceId, sourceId);
         return failedTaskMapper.selectList(wrapper).stream().findFirst();
     }
@@ -66,7 +69,8 @@ public class FailedTaskRepositoryImpl implements FailedTaskRepository {
             return failedTask.getId();
         }
         // ON CONFLICT DO NOTHING → re-query existing
-        return findBySourceId(failedTask.getTenantId(), failedTask.getSourceId())
+        return findBySourceId(failedTask.getTenantId(), failedTask.getCommunityId(),
+                failedTask.getSourceType(), failedTask.getSourceId())
                 .map(FailedTask::getId)
                 .orElseThrow(() -> new IllegalStateException(
                         "failed_task registerIdempotent: insert returned 0 but no existing row found"));
@@ -158,7 +162,7 @@ public class FailedTaskRepositoryImpl implements FailedTaskRepository {
 
     @Override
     public int writeFailed(UUID tenantId, UUID communityId, UUID failedTaskId, UUID retryTaskId,
-                           String errorCode, String errorMessage) {
+                           String errorCode, String errorMessage, boolean retryableAfterFailure) {
         LambdaUpdateWrapper<FailedTask> wrapper = new LambdaUpdateWrapper<FailedTask>()
                 .eq(FailedTask::getTenantId, tenantId)
                 .eq(FailedTask::getCommunityId, communityId)
@@ -169,9 +173,13 @@ public class FailedTaskRepositoryImpl implements FailedTaskRepository {
                 .set(FailedTask::getLastErrorCode, errorCode)
                 .set(FailedTask::getLastErrorMessage, errorMessage)
                 .setSql("attempts = attempts + 1")
-                .setSql("retryable = CASE WHEN attempts + 1 >= max_attempts THEN false ELSE retryable END")
                 .setSql("version = version + 1")
                 .set(FailedTask::getUpdatedAt, java.time.Instant.now());
+        if (retryableAfterFailure) {
+            wrapper.setSql("retryable = CASE WHEN attempts + 1 >= max_attempts THEN false ELSE retryable END");
+        } else {
+            wrapper.set(FailedTask::getRetryable, false);
+        }
         return failedTaskMapper.update(null, wrapper);
     }
 

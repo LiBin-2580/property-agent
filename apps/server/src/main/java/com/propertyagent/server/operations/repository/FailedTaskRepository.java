@@ -19,7 +19,8 @@ public interface FailedTaskRepository {
 
     Optional<FailedTask> findById(UUID tenantId, UUID communityId, UUID id);
 
-    Optional<FailedTask> findBySourceId(UUID tenantId, UUID sourceId);
+    Optional<FailedTask> findBySourceId(UUID tenantId, UUID communityId,
+                                        String sourceType, UUID sourceId);
 
     /**
      * 幂等注册（INSERT ON CONFLICT DO NOTHING + SELECT）。
@@ -76,7 +77,7 @@ public interface FailedTaskRepository {
      * @return 受影响行数（0 = 不匹配或已回写）
      */
     int writeFailed(UUID tenantId, UUID communityId, UUID failedTaskId, UUID retryTaskId,
-                    String errorCode, String errorMessage);
+                    String errorCode, String errorMessage, boolean retryableAfterFailure);
 
     /**
      * 按 retryTaskId 查找 RETRY_SUBMITTED 状态的失败任务。

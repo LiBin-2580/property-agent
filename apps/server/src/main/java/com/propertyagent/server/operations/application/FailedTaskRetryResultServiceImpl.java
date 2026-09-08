@@ -74,6 +74,20 @@ public class FailedTaskRetryResultServiceImpl implements FailedTaskRetryResultSe
     @Transactional
     public void failed(UUID tenantId, UUID communityId, UUID failedTaskId, UUID retryTaskId,
                        String errorCode, String errorMessage) {
+        writeFailure(tenantId, communityId, failedTaskId, retryTaskId,
+                errorCode, errorMessage, true);
+    }
+
+    @Override
+    @Transactional
+    public void failedNonRetryable(UUID tenantId, UUID communityId, UUID failedTaskId, UUID retryTaskId,
+                                   String errorCode, String errorMessage) {
+        writeFailure(tenantId, communityId, failedTaskId, retryTaskId,
+                errorCode, errorMessage, false);
+    }
+
+    private void writeFailure(UUID tenantId, UUID communityId, UUID failedTaskId, UUID retryTaskId,
+                              String errorCode, String errorMessage, boolean retryableAfterFailure) {
         // 先查 failedTask 获取真实 businessDomain/correlationId
         FailedTask ft = failedTaskRepository.findById(tenantId, communityId, failedTaskId).orElse(null);
         if (ft == null) {
@@ -82,7 +96,7 @@ public class FailedTaskRetryResultServiceImpl implements FailedTaskRetryResultSe
         }
 
         int rows = failedTaskRepository.writeFailed(tenantId, communityId, failedTaskId, retryTaskId,
-                errorCode, errorMessage);
+                errorCode, errorMessage, retryableAfterFailure);
         if (rows == 0) {
             log.info("failed_noop failedTaskId={} retryTaskId={} reason=condition_not_met",
                     failedTaskId, retryTaskId);

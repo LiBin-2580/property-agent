@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.64.0
+version: 1.65.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-05
+last_updated: 2026-09-08
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1—M7 已完成并归档。M8 自动实现与独立 Review 已全部完成：M8-4～M8-7 均已通过，M8-7 代码为 `f5f94b2`；Java 670/670、M8-7 专项 249/249、前端 92/92、API v1.1.4。M8-8 文档已复审并补齐，当前只等待 TEST-UAT-001 人工验收；UAT 前 P009 保持 Active。
+M1—M7 已完成并归档。M8 自动实现与独立 Review 已全部完成：M8-4～M8-7 均已通过；M8-3 最终生产链路复审修复代码为 `149127e`，Java 680/680；前端 92/92、API v1.1.4。M8-8 文档已复审并补齐，当前只等待 TEST-UAT-001 人工验收；UAT 前 P009 保持 Active。
 
 ## 当前负责人
 
@@ -106,14 +106,13 @@ M1—M7 已完成并归档。M8 自动实现与独立 Review 已全部完成：M
 
 ## 进行中
 
-- P009-M8（Agent 治理、审计与运营看板）：**M8 全部实现与修复已合入 main**（PR #35 + PR #37，2026-09-05，main HEAD `209506c`），**八阶段独立 Review 全部完成**。M8-4～M8-7 已通过，M8-7 代码为 `f5f94b2`；TEST-SEC-006/007/008、TEST-REL-001/002/003、TEST-SM-009/010 与 TEST-E2E-001 十步 Mock Gateway 黄金场景均已验证。Java 670/670、M8-7 专项 249/249、前端 92/92；API v1.1.4，OpenAPI、Client、typecheck、lint、build 与 diff 全绿。M8-8 evidence/UAT 脚本已复审补齐，等待人工 UAT。
-- **M8 链路八断点修复已完成并合入 main**（PR #35）：业主消息触发 Agent（发送方语义对齐 AI Agent Spec §6.3，客服补录触发以方案 A 为准；PAUSED 双级检查——发布侧 ConversationAutomationGate 预拦 + 监听侧与 processing_state 置位原子拦截）、Java→Runtime 端口 8000→8081、registry.py 四个 M4 工具路径 `/internal/tools/`→`/internal/agent-tools/`、payload 422、checkpoint 连接、main.py 依赖注入、list_run_metadata 自死锁、reply-message 双层幂等冲突解耦、Agent Runtime IDE 直跑支持（自动加载 .env）。
+- P009-M8（Agent 治理、审计与运营看板）：**自动实现与独立 Review 全部完成**。M8-3 最终复审关闭幂等授权、Worker 最终失败、attempts、CANCELLED 回写和迟到成功竞态，代码 `149127e`；三轮独立复审最终 Approved。Java 680/680、M8-7 专项 249/249、前端 92/92；API v1.1.4，OpenAPI、Client、typecheck、lint、build 与 diff 全绿。M8-8 evidence/UAT 脚本已复审补齐，等待人工 UAT。
 
 ## 下一步
 
 1. **M8 人工 UAT**：执行更新后的 TEST-UAT-001（负责人曾旭辉），包括页面、US-010 十步、真实 MiMo/降级和 Chrome/Edge 记录。
-2. **M8 关闭**：仅当 UAT 全部通过并签字后，更新最终证据、归档 P009。
-3. **M9 交付收尾**：容量、性能（k6 P95≤1s）与里程碑级 DoD。
+2. **M8 关闭**：仅当 UAT 全部通过并签字后，更新最终证据、归档 P009，并进入 M9。
+3. **M8 合并门禁**：已同步 `origin/main`；Java 全量 680/680，最终 PR 仍需 CI 复核。
 
 ## 当前阻塞
 
@@ -131,18 +130,18 @@ M1—M7 已完成并归档。M8 自动实现与独立 Review 已全部完成：M
 - `docs/plans/completed/P006-m4-agent-runtime-and-customer-service-agent.md`（已完成并归档，2026-08-31；M4 Agent 运行时底座与客服 Agent 交付，M4 里程碑完成）
 - `docs/plans/completed/P007-m5-workorder-and-approval.md`（已完成并归档，2026-08-31；M5 报修工单闭环与 L2 审批交付，PR #32 合入 main）
 - `docs/plans/completed/P008-m7-collection-and-disputes.md`（已完成并归档，2026-09-01；M7 智能追缴交付，含 create-work-order 接线，PR #33 合入 main）
-- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.2.4；M8 自动实现与独立 Review 已完成，M8-8 文档复审通过；等待人工 UAT，负责人曾旭辉）
+- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.2.6；M8 自动实现与独立 Review 已完成，M8-3 最终生产链路复审 Approved；等待人工 UAT，负责人曾旭辉）
 
 ## 当前验证状态
 
-- Git：PR #33（M7）/PR #35（M8 主体与链路八断点修复）/PR #37（M8-5/M8-6 Review 修复与证据）已全部合入 main（2026-09-05，HEAD `209506c`）；当前分支 `feat/m8-agent-governance-operations` 已合并 main 同步 IDE 直跑与链路修复，并保留 M8-7（`f5f94b2`）与线上 UAT 收尾提交。
+- Git：当前 M8 分支已合入 `origin/main`（含 PR #33 M7 完成）；M8-3 最终生产链路复审修复提交为 `149127e`。
 - 文档体系：全部稳定文档 Active，追踪矩阵 87 行 `Ready`，无未关闭阻塞级问题。
 - 产品代码基线：
   - Java：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9，Modulith 模块结构验证通过；Flyway V1~V24.3 已落地，`application_role` 无 BYPASSRLS 受 RLS 约束。
   - 前端：Vue 3.5.41 + Vite 7.3.6 + Element Plus 2.14.4，`vue-tsc`/ESLint/build 全绿；`packages/api-client` 生成 Client 入 Git，`check:client` 通过。
   - Agent Runtime：Python 3.13.12 + FastAPI + LangGraph 1.2.10，`ruff`/`mypy`/`pytest`（89 个）全绿；`serviceAuth` 契约两端落地；Model Gateway 完成真实 HTTP mock 网关连通验证。
 - 测试基线：
-  - Java：670/670 全绿；M8-7 核心 86/86、完整专项 249/249。
+  - Java：680/680 全绿；M8-7 核心 86/86、完整专项 249/249；M8-3 最终生产链路三轮独立复审 Approved。
   - 前端：92/92 全绿，typecheck/lint(0 errors)/test/build 全部 exit 0。
   - Python：89/89 全绿（含 13 个 collection eval + 1 个路由测试）。
   - Migration：V1~V24.3 全部通过。

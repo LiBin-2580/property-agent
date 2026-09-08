@@ -1,8 +1,8 @@
 # P009 M8 Evidence
 
-**Date:** 2026-09-07
+**Date:** 2026-09-08
 **Branch:** feat/m8-agent-governance-operations
-**HEAD:** c6c89ea (M8 live UAT integration fixes)
+**HEAD:** 149127e (M8-3 final production lifecycle review fixes)
 
 ## Java Backend
 
@@ -49,7 +49,7 @@
 
 ### Verified Totals
 - Pre-M8-7 scope classes listed above: **188/188 PASS**.
-- `mvnw.cmd clean verify`: **671/671 PASS**, 0 failures, 0 errors, 0 skipped, BUILD SUCCESS（2026-09-07）。
+- `mvnw.cmd clean verify`: **680/680 PASS**, 0 failures, 0 errors, 0 skipped, BUILD SUCCESS（2026-09-08）。
 - M8-4 final Review subset: **77/77 PASS**.
 - M8-5 final Review subset: **75/75 PASS**.
 - M8-6 final Review subset: **38/38 PASS**.
@@ -83,6 +83,19 @@
 - `npm run check:openapi`: **PASS** (valid, 72 warnings)
 
 ## M8 Deliverables Summary
+
+### M8-3 Follow-up: Production FailedTask Wiring (2026-09-08)
+- Runtime 以 200/FAILED 终态返回时登记 FailedTask；按可信 Agent 类型映射 businessDomain，并在 attempts 未达上限时标记 retryable。
+- Workflow 仅在来源真实进入最终 FAILED 后登记或回写 FailedTask；RETRY_WAIT 保持自动重试，不提前开放人工处理。
+- 来源终态、FailedTask 登记和重试结果回写在同一事务中完成；回写失败回滚来源终态，交由下一轮 poll 重试。
+- 重试任务再失败只回写原 FailedTask，不新建第二条 FailedTask。
+- retry/takeover 在幂等 claim/replay/conflict 前重新校验业务域权限；授权后的 IDEMPOTENCY_CONFLICT 统一返回带 current 的 FailedTaskConflictProblem。
+- AgentRun 投递后以内存同步的真实 attempts 登记；达到 maxAttempts 时 retryable=false。
+- 重试 AgentRun CANCELLED 回退 FAILED 并强制 retryable=false；Worker 迟到成功仅在 markSucceeded 条件更新成功时才可回写 RECOVERED。
+- `findBySourceId` 以 tenant/community/sourceType/sourceId 完整唯一键回查。
+- 新增真实 Dispatcher 回归：AgentBridgeIntegrationTest 10、FailedTaskReliabilityIntegrationTest 17、WorkerFailedTaskLifecycleIntegrationTest 3；竞态测试覆盖租约过期双 Worker 与迟到成功。
+- 独立 Review：三轮复审，先后关闭迟到成功 P1 与测试敏感度 P2，最终 **Approved**。
+- 验证：针对性 29/29 + 修正后 Worker 3/3、Java `clean verify` 680/680 PASS；Client/typecheck/lint/Web 92/92/build PASS；OpenAPI 有效（Redocly Windows 退出时出现既有 libuv 断言）。代码 `149127e`。
 
 ### M8-3: Failed Task Full Chain (commits 72c10de ~ dafb3d8)
 - V24_2 migration: RENAME, new columns, backfill, constraints, trigger, RLS, indexes
@@ -128,5 +141,5 @@
 - Independent Review: **Approved** (2026-09-06); see `evidence/P009-M8-7-evidence.md`
 
 ## Known Issues
-1. Java 测试 JVM 关闭 Testcontainers 后，Spring Session 清理线程偶发输出已关闭连接日志；不计为测试失败，最终 Maven 汇总为 671/671、BUILD SUCCESS。
+1. Java 测试 JVM 关闭 Testcontainers 后，Spring Session 清理线程偶发输出已关闭连接日志；不计为测试失败，最终 Maven 汇总为 680/680、BUILD SUCCESS。
 2. 真实 API/Agent 黄金链路已执行；Chrome/Edge 页面、移动布局和录屏仍需验收人手工完成。P009 在浏览器 UAT 完成前保持 Active，不归档。
