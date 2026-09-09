@@ -1,13 +1,13 @@
 ---
 title: M7 智能追缴与争议落地计划
 plan_id: P008
-status: Review
+status: Archived
 version: 1.0.0
 owner: 曾旭辉
 reviewers:
   - 李彬
 created_at: 2026-08-29
-last_updated: 2026-09-01
+last_updated: 2026-09-09
 scope:
   - collection 模块（催缴任务、提醒记录、缴费承诺、服务争议、每日扫描）
   - billing 模块扩展（CollectionBillingQueryService 跨模块只读端口）
