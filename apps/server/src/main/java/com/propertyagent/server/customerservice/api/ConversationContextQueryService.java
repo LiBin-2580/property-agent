@@ -1,6 +1,8 @@
 package com.propertyagent.server.customerservice.api;
 
+import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -20,6 +22,9 @@ public interface ConversationContextQueryService {
      * @return 对话上下文（不存在时返回 null，由工具端点按 404 处理）
      */
     ConversationContext getContext(UUID tenantId, UUID conversationId);
+
+    /** 获取上下文并排除本次触发消息，供 Agent 构造有界对话历史。 */
+    ConversationContext getContext(UUID tenantId, UUID conversationId, UUID currentMessageId);
 
     /**
      * 查找业主最近的对话 ID（用于催缴通知路由）。
@@ -45,7 +50,20 @@ public interface ConversationContextQueryService {
             String controlState,
             UUID ownerAccountId,
             String ownerName,
-            UUID unitId
+            UUID unitId,
+            List<ConversationMessageContext> recentMessages
+    ) {
+        public ConversationContext(UUID conversationId, String status, String controlState,
+                                   UUID ownerAccountId, String ownerName, UUID unitId) {
+            this(conversationId, status, controlState, ownerAccountId, ownerName, unitId, List.of());
+        }
+    }
+
+    record ConversationMessageContext(
+            UUID id,
+            String senderType,
+            String content,
+            Instant createdAt
     ) {
     }
 }

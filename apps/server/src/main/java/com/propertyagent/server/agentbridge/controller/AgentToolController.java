@@ -114,7 +114,8 @@ public class AgentToolController {
                 auditTargetOrAgentRun(ctx, "conversation", request.conversationId()), () -> {
             // 查询对话上下文
             ConversationContextQueryService.ConversationContext conversation =
-                    conversationContextQueryService.getContext(ctx.tenantId(), request.conversationId());
+                    conversationContextQueryService.getContext(
+                            ctx.tenantId(), request.conversationId(), request.currentMessageId());
 
             if (conversation == null) {
                 throw new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "对话不存在");
@@ -153,6 +154,13 @@ public class AgentToolController {
             response.put("activeTasks", activeTasks);
             response.put("disputes", disputes);
             response.put("promises", promises);
+            response.put("recentMessages", conversation.recentMessages().stream()
+                    .map(message -> Map.of(
+                            "id", message.id(),
+                            "senderType", message.senderType(),
+                            "content", message.content(),
+                            "createdAt", message.createdAt()))
+                    .toList());
 
             return response;
         });
@@ -579,8 +587,12 @@ public class AgentToolController {
     // ==================== 请求 DTO ====================
 
     public record AgentContextQueryRequest(
-            @NotNull UUID conversationId
+            @NotNull UUID conversationId,
+            UUID currentMessageId
     ) {
+        public AgentContextQueryRequest(UUID conversationId) {
+            this(conversationId, null);
+        }
     }
 
     public record KnowledgeSearchRequest(

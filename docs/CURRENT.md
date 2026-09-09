@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.66.0
+version: 1.68.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -107,12 +107,12 @@ M1—M7 已完成并归档。M8 自动实现与独立 Review 已全部完成：M
 ## 进行中
 
 - P009-M8（Agent 治理、审计与运营看板）：**自动实现与独立 Review 全部完成**。M8-3 最终复审关闭幂等授权、Worker 最终失败、attempts、CANCELLED 回写和迟到成功竞态，代码 `149127e`；三轮独立复审最终 Approved。Java 680/680、M8-7 专项 249/249、前端 92/92；API v1.1.4，OpenAPI、Client、typecheck、lint、build 与 diff 全绿。M8-8 evidence/UAT 脚本已复审补齐，等待人工 UAT。
-- P010-M10（UAT 问题修复）：**Review**。已整理 8 个问题、优先级、负责人和验收证据；P1 先行，Agent 记忆与知识库传入 LLM 开始编码前切换 `Sol High`。问题清单：`tasks/P010-uat-issue-tracker.md`。ExecPlan：`docs/plans/active/P010-m10-uat-issue-fixes.md`。
+- P010-M10（UAT 问题修复）：**Active**。P010-01/03 代码、自动验证与两轮独立 Review 已完成并 Approved：Java `query-context` 返回有界近期消息，Python 回答模型接收真实知识条目，所有依赖失败 fail closed 转人工，Prompt 使用 system/user JSON 隔离；P010-01 仍需真实连续两轮 UAT。问题清单：`tasks/P010-uat-issue-tracker.md`。ExecPlan：`docs/plans/active/P010-m10-uat-issue-fixes.md`。
 
 ## 下一步
 
 1. **M8 人工 UAT**：执行更新后的 TEST-UAT-001（负责人曾旭辉），包括页面、US-010 十步、真实 MiMo/降级和 Chrome/Edge 记录。
-2. **P010 Review → 实施**：确认 8 个问题和分工；随后先修 P1，Agent 记忆/知识库传入 LLM 开始前切换 `Sol High`。
+2. **P010 P1 收口**：执行 P010-01 真实连续两轮 UAT；随后处理 P010-02 工单验收和 P010-04 业主房屋绑定。
 3. **M8 关闭**：仅当 UAT 全部通过并签字后，更新最终证据、归档 P009，并进入 M9。
 4. **M9 交付收尾**：容量、性能（k6 P95≤1s）、eval 全量、恢复演练、比赛交付包。
 
@@ -133,21 +133,21 @@ M1—M7 已完成并归档。M8 自动实现与独立 Review 已全部完成：M
 - `docs/plans/completed/P007-m5-workorder-and-approval.md`（已完成并归档，2026-08-31；M5 报修工单闭环与 L2 审批交付，PR #32 合入 main）
 - `docs/plans/completed/P008-m7-collection-and-disputes.md`（已完成并归档，2026-09-01；M7 智能追缴交付，含 create-work-order 接线，PR #33 合入 main）
 - `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.2.6；M8 自动实现与独立 Review 已完成，M8-3 最终生产链路复审 Approved；等待人工 UAT，负责人曾旭辉）
-- `docs/plans/active/P010-m10-uat-issue-fixes.md`（Review v0.2.0；M10 UAT 问题修复，P1 先行）
+- `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.2；P010-01/03 独立 Review Approved，P010-01 连续两轮 UAT 待完成）
 
 ## 当前验证状态
 
 - Git：当前 M8 分支已合入 `origin/main`（含 PR #33 M7 完成）；M8-3 最终生产链路复审修复提交为 `149127e`。
 - 文档体系：全部稳定文档 Active，追踪矩阵 87 行 `Ready`，无未关闭阻塞级问题。
 - 产品代码基线：
-  - Java：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9，Modulith 模块结构验证通过；Flyway V1~V24.3 已落地，`application_role` 无 BYPASSRLS 受 RLS 约束。
+  - Java：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9，Modulith 模块结构验证通过；Flyway V1~V24.4 已落地，`application_role` 无 BYPASSRLS 受 RLS 约束。
   - 前端：Vue 3.5.41 + Vite 7.3.6 + Element Plus 2.14.4，`vue-tsc`/ESLint/build 全绿；`packages/api-client` 生成 Client 入 Git，`check:client` 通过。
-  - Agent Runtime：Python 3.13.12 + FastAPI + LangGraph 1.2.10，`ruff`/`mypy`/`pytest`（89 个）全绿；`serviceAuth` 契约两端落地；Model Gateway 完成真实 HTTP mock 网关连通验证。
+  - Agent Runtime：Python 3.13.12 + FastAPI + LangGraph 1.2.10，`ruff`/`mypy`/`pytest`（101 个）全绿；`serviceAuth` 契约两端落地；Model Gateway 完成真实 HTTP mock 网关连通验证。
 - 测试基线：
-  - Java：680/680 全绿；M8-7 核心 86/86、完整专项 249/249；M8-3 最终生产链路三轮独立复审 Approved。
+  - Java：完整回归 683/683；P010 上下文类最终增量 24/24（含新增跨 Tenant 用例）；M8-7 核心 86/86、完整专项 249/249；M8-3 最终生产链路三轮独立复审 Approved。
   - 前端：92/92 全绿，typecheck/lint(0 errors)/test/build 全部 exit 0。
-  - Python：89/89 全绿（含 13 个 collection eval + 1 个路由测试）。
-  - Migration：V1~V24.3 全部通过。
+  - Python：101/101 全绿；P010-01/03 共 6 个测试覆盖有界上下文、知识依据、fail-closed 与 Prompt 数据隔离。
+  - Migration：V1~V24.4 全部通过。
 - CI 流水线（`.github/workflows/ci.yml`）按 Quality Spec §18 编排，PR/主干阻塞失败阻止合并。
 - M1 验收（2026-08-12）：P002-M1-6 人工验收清单 A—D 全部通过。P001 归档。
 - M2 验收（2026-08-19，P003-M2-6）：US-001/US-002 完整链路通过，AC-001~005/AC-028 验收完成。P003 归档。

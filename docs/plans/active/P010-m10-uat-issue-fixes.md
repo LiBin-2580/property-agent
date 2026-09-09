@@ -1,7 +1,7 @@
 ---
 title: P010 M10 UAT 问题修复
-status: Review
-version: 0.2.0
+status: Active
+version: 1.0.2
 owner: 李彬
 created: 2026-09-09
 related_documents:
@@ -61,9 +61,11 @@ M8（人工 UAT 发现的问题）。
 
 ### M10-3：Agent 逻辑修复（P1 Agent 问题）
 
-- [ ] 修复知识库检索结果未传递给 LLM（#7）
-- [ ] 实现客服 Agent 记忆系统（#1）
-- [ ] 修改 Prompt 和节点逻辑
+- [x] 修复知识库检索结果未传递给 LLM（#7）
+- [ ] 实现客服 Agent 有界对话上下文（#1；代码与自动验证完成，真实连续两轮 UAT 待完成）
+- [x] 修改 Prompt 和节点逻辑
+
+实现边界：P010-01 不新增 Runtime 私有长期/语义记忆。每次 Run 通过 Java `query-context` 读取同一 Tenant/Community 下最近 10 条消息，每条内容最多 500 字符，并排除当前触发消息；历史仅进入本次进程内 Prompt，不写入 LangGraph Checkpoint。P010-03 在 `knowledge-search` 后进行第二次受控模型调用，Prompt 必须包含真实检索条目；回复 sources 只能由工具结果生成，空检索必须转人工，不得构造“知识库检索”等伪来源。
 
 ### M10-4：文档补充（P2 文档问题）
 
@@ -74,11 +76,11 @@ M8（人工 UAT 发现的问题）。
 
 - [ ] 问题清单中的 8 个问题全部解决
 - [ ] 工单可以正常验收（管理端页面操作）
-- [ ] 客服 Agent 可以引用知识库回答问题
-- [ ] 客服 Agent 有对话记忆（记住之前的消息）
+- [x] 客服 Agent 可以引用知识库回答问题（自动测试已覆盖真实检索字段进入回答 Prompt、sources 一致、空检索转人工）
+- [ ] 客服 Agent 有有界对话上下文（自动测试通过；真实连续两轮 UAT 待完成）
 - [ ] 业主账号页面正确显示绑定的房屋
 - [ ] 管理端/维修端有退出登录按钮
-- [ ] 所有修改通过现有测试（Java 680/680、Python 95/95、前端 92/92）
+- [x] 当前 P010-01/03 改动通过自动门禁（Java 完整 683/683 + 最终上下文类 24/24、Python 101/101、前端 92/92）
 
 ## 7. 影响文件
 
@@ -93,8 +95,14 @@ M8（人工 UAT 发现的问题）。
 
 ### Agent
 - `agent-runtime/src/agents/customerservice/nodes.py`
+- `agent-runtime/src/agents/customerservice/graph.py`
 - `agent-runtime/src/agents/customerservice/state.py`
 - `agent-runtime/src/agents/customerservice/prompts/cs-v1.txt`
+- `agent-runtime/src/agents/customerservice/prompts/cs-answer-v1.txt`
+
+### Java 上下文查询
+- `apps/server/src/main/java/com/propertyagent/server/customerservice/`
+- `apps/server/src/main/java/com/propertyagent/server/agentbridge/controller/AgentToolController.java`
 
 ### 文档
 - `docs/05-system-design.md`
@@ -109,17 +117,26 @@ M8（人工 UAT 发现的问题）。
 ## 9. 风险与假设
 
 ### 风险
-- Agent 记忆系统可能影响性能（每次请求需要查询历史消息）
+- 对话上下文会增加每次请求的查询和 Prompt 长度，因此固定最近 10 条、单条最多 500 字符，并受单 Run Token 上限约束
 - 知识库检索结果传递可能增加 Prompt 长度
 
 ### 假设
-- 现有测试覆盖足够，不会引入回归问题
+- 必须新增 Prompt 捕获、空检索转人工、跨对话/跨 Tenant 隔离和消息条数/长度边界测试
 - 问题修复不需要修改数据库结构
 - Agent Prompt 修改不会影响已有的意图识别逻辑
 
 ## 10. Review 门禁
 
-- [ ] 项目负责人确认 8 个问题的复现、优先级和负责人
+- [x] 项目负责人确认 8 个问题的复现、优先级和负责人（2026-09-09）
 - [ ] P1 条目全部有针对性测试和真实链路证据
 - [ ] 浏览器 UAT 重新通过并完成录屏
 - [ ] P010 完成后再关闭 M8/P009，随后进入 M9
+
+## 11. P010-01/03 自动验证记录（2026-09-09）
+
+- Java：`mvnw.cmd clean verify`（JDK 17）通过，683/683；追加跨 Tenant 用例后 `AgentToolE2EIntegrationTest` 24/24，通过最多 10 条、单条 500 字符、排除当前消息、跨对话和跨 Tenant 隔离。
+- Python：`uv run pytest -q` 通过，101/101；6 个 P010 测试覆盖分类/回答 Prompt、真实 articleId/title/snippet、sources 一致、system/user JSON 隔离，以及上下文失败、空检索、检索失败和回答模型失败均不自动回复而转人工。
+- Python 静态：`uv run ruff check src tests`、`uv run mypy src` 通过。
+- Web/契约：OpenAPI 有效（72 个存量 warning）；Client 已重生成；Web typecheck、lint（0 error/43 个存量 warning）、92/92 测试和 build 通过。
+- 独立 Review：首轮发现上下文失败未 fail closed 与 Prompt 数据边界测试不足；修复后第二轮复审 Approved，无 Blocking/P1/P2。
+- 尚未完成：真实服务连续两轮对话 UAT；因此 P010-01、P010、M8/P009 均不得关闭。

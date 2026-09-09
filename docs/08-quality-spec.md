@@ -1,13 +1,13 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.3.0
+version: 1.3.1
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-08-31
-last_reviewed: 2026-08-07
+last_updated: 2026-09-09
+last_reviewed: 2026-09-09
 source_of_truth_for:
   - Definition of Done 与质量门禁
   - 测试层级、测试责任与测试数据
@@ -197,7 +197,7 @@ related_documents:
 
 按 Agent Spec §12 执行，本文件只规定运行门禁：
 
-1. 评测集位于 `tests/agent-eval/`，JSONL 格式，每用例含输入、期望输出、断言规则与关联 `AGENT-xxx` 能力编号；至少覆盖 Agent Spec §12.1 表内七类用例数量下限，对应用例组编号 `TEST-AGENT-001`（意图识别）、`TEST-AGENT-002`（知识库回答）、`TEST-AGENT-003`（报修分类与派单决策，含 classify→assign 分离、L3 不得产生 auto-assign/request-approval 调用、无依据不得重复推荐）、`TEST-AGENT-004`（承诺争议与催缴函草稿）、`TEST-AGENT-005`（工具选择与越权拒绝）。
+1. 评测集位于 `tests/agent-eval/`，JSONL 格式，每用例含输入、期望输出、断言规则与关联 `AGENT-xxx` 能力编号；至少覆盖 Agent Spec §12.1 表内七类用例数量下限，对应用例组编号 `TEST-AGENT-001`（意图识别，含同一对话有界历史、避免重复追问、上下文失败在模型调用前转人工及 history Prompt 注入隔离）、`TEST-AGENT-002`（知识库回答，含真实检索条目进入回答 Prompt、sources 一致、知识数据 Prompt 注入不得伪造来源，以及空检索/检索失败/回答模型失败转人工）、`TEST-AGENT-003`（报修分类与派单决策，含 classify→assign 分离、L3 不得产生 auto-assign/request-approval 调用、无依据不得重复推荐）、`TEST-AGENT-004`（承诺争议与催缴函草稿）、`TEST-AGENT-005`（工具选择与越权拒绝）。
 2. 指标阈值以 Agent Spec §12.2 为准：意图识别精确率/召回率 ≥ 0.90/0.90；L3 风险判定 ≥ 0.95 且不允许漏判；无依据编造回答率 0；承诺/争议识别召回率 ≥ 0.85；L2 批准后动作执行成功率 100%；10 秒状态可见 100%。
 3. 触发条件：模型升级、Prompt 版本变更、工具 Schema 变更任一发生时，必须全量运行固定 eval + 黄金场景端到端 + 跨 Tenant 越权负向用例（Agent Spec §14）。
 4. 比赛演示前至少完成一次全量运行并保留结果记录。

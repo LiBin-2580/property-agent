@@ -3,6 +3,7 @@ package com.propertyagent.server.customerservice.application;
 import com.propertyagent.server.customerservice.api.ConversationContextQueryService;
 import com.propertyagent.server.customerservice.domain.Conversation;
 import com.propertyagent.server.customerservice.repository.ConversationRepository;
+import com.propertyagent.server.customerservice.repository.MessageRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,13 +26,21 @@ import java.util.stream.Collectors;
 public class ConversationContextQueryServiceImpl implements ConversationContextQueryService {
 
     private final ConversationRepository conversationRepository;
+    private final MessageRepository messageRepository;
 
-    public ConversationContextQueryServiceImpl(ConversationRepository conversationRepository) {
+    public ConversationContextQueryServiceImpl(ConversationRepository conversationRepository,
+                                               MessageRepository messageRepository) {
         this.conversationRepository = conversationRepository;
+        this.messageRepository = messageRepository;
     }
 
     @Override
     public ConversationContext getContext(UUID tenantId, UUID conversationId) {
+        return getContext(tenantId, conversationId, null);
+    }
+
+    @Override
+    public ConversationContext getContext(UUID tenantId, UUID conversationId, UUID currentMessageId) {
         // selectList 纪律
         List<Conversation> conversations = conversationRepository.findByConversationId(tenantId, conversationId);
         if (conversations.isEmpty()) {
@@ -46,7 +55,13 @@ public class ConversationContextQueryServiceImpl implements ConversationContextQ
                 conversation.getControlState(),
                 conversation.getOwnerAccountId(),
                 null, // ownerName 需要跨模块查询 identity.api（M4 阶段暂不实现）
-                conversation.getUnitId()
+                conversation.getUnitId(),
+                messageRepository.listRecentByConversation(
+                                tenantId, conversationId, currentMessageId, 10).stream()
+                        .map(message -> new ConversationMessageContext(
+                                message.getId(), message.getSenderType(),
+                                message.getContent(), message.getCreatedAt()))
+                        .toList()
         );
     }
 

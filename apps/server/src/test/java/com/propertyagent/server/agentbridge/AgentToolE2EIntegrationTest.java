@@ -603,6 +603,85 @@ class AgentToolE2EIntegrationTest {
     }
 
     @Test
+    void queryContext_returnsBoundedRecentMessagesExcludingCurrentTrigger() throws Exception {
+        seedCollectionTask("ACTIVE", 0); // 建立合法 owner/unit FK 夹具
+        UUID conversationId = UUID.randomUUID();
+        UUID otherConversationId = UUID.randomUUID();
+        UUID ownerId = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+        seed().update("INSERT INTO conversation(id,tenant_id,community_id,owner_account_id,unit_id,"
+                        + "status,control_state,version,created_at,updated_at)"
+                        + " VALUES(?,?,?,?,?,'OPEN','AGENT_ACTIVE',0,NOW(),NOW()),"
+                        + "(?,?,?,?,?,'OPEN','AGENT_ACTIVE',0,NOW(),NOW())",
+                conversationId, TENANT_ID, COMMUNITY_ID, ownerId, UNIT_ID,
+                otherConversationId, TENANT_ID, COMMUNITY_ID, ownerId, UNIT_ID);
+        UUID currentMessageId = null;
+        for (int i = 0; i < 12; i++) {
+            UUID messageId = UUID.randomUUID();
+            if (i == 11) currentMessageId = messageId;
+            String content = i == 10 ? "x".repeat(600) : "history-message-" + i;
+            seed().update("INSERT INTO message(id,tenant_id,community_id,conversation_id,sender_type,"
+                            + "sender_name,channel,content,created_at) VALUES(?,?,?,?,"
+                            + "'OWNER','测试业主','OWNER_WEB',?,NOW() + (? * INTERVAL '1 second'))",
+                    messageId, TENANT_ID, COMMUNITY_ID, conversationId, content, i);
+        }
+        seed().update("INSERT INTO message(id,tenant_id,community_id,conversation_id,sender_type,"
+                        + "sender_name,channel,content,created_at) VALUES(?,?,?,?,"
+                        + "'OWNER','测试业主','OWNER_WEB','other-conversation-secret',NOW())",
+                UUID.randomUUID(), TENANT_ID, COMMUNITY_ID, otherConversationId);
+
+        UUID runId = registerCollectionAgentRun();
+        String body = String.format(
+                "{\"conversationId\":\"%s\",\"currentMessageId\":\"%s\"}",
+                conversationId, currentMessageId);
+        MvcResult result = signedPost("/internal/agent-tools/query-context", body, runId);
+
+        assertEquals(200, result.getResponse().getStatus());
+        tools.jackson.databind.JsonNode recent = new tools.jackson.databind.ObjectMapper()
+                .readTree(result.getResponse().getContentAsString()).get("recentMessages");
+        assertNotNull(recent);
+        assertEquals(10, recent.size(), "历史消息最多返回 10 条");
+        assertTrue(recent.toString().contains("history-message-1"), "应保留最近十条中的最早一条");
+        assertFalse(recent.toString().contains("history-message-0"), "最旧消息应被裁剪");
+        assertFalse(recent.toString().contains(currentMessageId.toString()), "必须排除当前触发消息");
+        assertFalse(recent.toString().contains("other-conversation-secret"), "不得泄露其他对话消息");
+        assertEquals(500, recent.get(9).get("content").asText().length(), "单条内容最多 500 字符");
+    }
+
+    @Test
+    void queryContext_crossTenantConversationReturns404WithoutMessageLeak() throws Exception {
+        UUID contactId = UUID.randomUUID();
+        UUID ownerId = UUID.randomUUID();
+        UUID conversationId = UUID.randomUUID();
+        seed().update("INSERT INTO tenant(id,name,status) VALUES(?,?,'ACTIVE') ON CONFLICT DO NOTHING",
+                TENANT_B, "Tenant B");
+        seed().update("INSERT INTO community(id,tenant_id,name,status) VALUES(?,?,?,'ACTIVE')"
+                        + " ON CONFLICT DO NOTHING",
+                COMMUNITY_B, TENANT_B, "Tenant B Community");
+        seed().update("INSERT INTO owner_contact(id,tenant_id,community_id,name,phone,version)"
+                        + " VALUES(?,?,?,?,?,0)",
+                contactId, TENANT_B, COMMUNITY_B, "Tenant B Owner", "13900000001");
+        seed().update("INSERT INTO owner_account(id,tenant_id,community_id,contact_id,phone,"
+                        + "password_hash,status,version) VALUES(?,?,?,?,?,'hash','ACTIVE',0)",
+                ownerId, TENANT_B, COMMUNITY_B, contactId, "13900000001");
+        seed().update("INSERT INTO conversation(id,tenant_id,community_id,owner_account_id,"
+                        + "status,control_state,version,created_at,updated_at)"
+                        + " VALUES(?,?,?,?,'OPEN','AGENT_ACTIVE',0,NOW(),NOW())",
+                conversationId, TENANT_B, COMMUNITY_B, ownerId);
+        seed().update("INSERT INTO message(id,tenant_id,community_id,conversation_id,sender_type,"
+                        + "sender_name,channel,content,created_at) VALUES(?,?,?,?,"
+                        + "'OWNER','Tenant B Owner','OWNER_WEB','tenant-b-secret',NOW())",
+                UUID.randomUUID(), TENANT_B, COMMUNITY_B, conversationId);
+
+        UUID runId = registerAgentRun("CUSTOMER_SERVICE", "context-cross-tenant");
+        MvcResult result = signedPost("/internal/agent-tools/query-context",
+                "{\"conversationId\":\"" + conversationId + "\"}", runId);
+
+        assertEquals(404, result.getResponse().getStatus());
+        assertFalse(result.getResponse().getContentAsString().contains("tenant-b-secret"),
+                "跨 Tenant 响应不得泄露消息内容");
+    }
+
+    @Test
     void collection_recordPaymentPromise_e2e() throws Exception {
         UUID taskId = seedCollectionTask("ACTIVE", 0);
         UUID billId = seed().queryForObject(

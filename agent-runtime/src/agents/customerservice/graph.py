@@ -53,6 +53,9 @@ def build_customer_service_graph(
     async def _knowledge_search(state: CustomerServiceState) -> dict[str, object]:
         return await knowledge_search(state, tool_executor)
 
+    async def _compose_answer(state: CustomerServiceState) -> dict[str, object]:
+        return await compose_answer(state, model_gateway)
+
     async def _reply_message(state: CustomerServiceState) -> dict[str, object]:
         return await reply_message(state, tool_executor)
 
@@ -66,7 +69,7 @@ def build_customer_service_graph(
     graph.add_node("classify_intent", _classify_intent)
     graph.add_node("validate_decision", validate_decision_node)
     graph.add_node("knowledge_search", _knowledge_search)
-    graph.add_node("compose_answer", compose_answer)
+    graph.add_node("compose_answer", _compose_answer)
     graph.add_node("compose_clarify", compose_clarify)
     graph.add_node("reply_message", _reply_message)
     graph.add_node("create_work_item", _create_work_item)
@@ -79,8 +82,17 @@ def build_customer_service_graph(
     # 固定边：normalize_input → query_context
     graph.add_edge("normalize_input", "query_context")
 
-    # 固定边：query_context → classify_intent
-    graph.add_edge("query_context", "classify_intent")
+    # 上下文是后续决策的可信前置；读取失败时 fail closed 并转人工。
+    graph.add_conditional_edges(
+        "query_context",
+        lambda state: "classify_intent"
+        if state.get("context_status") == "SUCCESS"
+        else "create_work_item",
+        {
+            "classify_intent": "classify_intent",
+            "create_work_item": "create_work_item",
+        },
+    )
 
     # 固定边：classify_intent → validate_decision
     graph.add_edge("classify_intent", "validate_decision")
@@ -98,11 +110,24 @@ def build_customer_service_graph(
         },
     )
 
-    # 固定边：knowledge_search → compose_answer
-    graph.add_edge("knowledge_search", "compose_answer")
+    # 知识为空/失败时必须转人工，不得进入回答模型或发送伪来源。
+    graph.add_conditional_edges(
+        "knowledge_search",
+        lambda state: "compose_answer" if state.get("knowledge_results") else "create_work_item",
+        {
+            "compose_answer": "compose_answer",
+            "create_work_item": "create_work_item",
+        },
+    )
 
-    # 固定边：compose_answer → reply_message
-    graph.add_edge("compose_answer", "reply_message")
+    graph.add_conditional_edges(
+        "compose_answer",
+        lambda state: "reply_message" if state.get("reply_content") else "create_work_item",
+        {
+            "reply_message": "reply_message",
+            "create_work_item": "create_work_item",
+        },
+    )
 
     # 固定边：compose_clarify → reply_message
     graph.add_edge("compose_clarify", "reply_message")

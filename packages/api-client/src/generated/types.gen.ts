@@ -1596,6 +1596,10 @@ export type AgentRunResumeRequest = {
  */
 export type AgentContextQueryRequest = {
     conversationId: string;
+    /**
+     * 本次触发消息 ID；服务端仅用于从 recentMessages 排除该消息。
+     */
+    currentMessageId?: string | null;
 };
 
 export type AgentContextResponse = {
@@ -1623,6 +1627,15 @@ export type AgentContextResponse = {
         riskLevel?: WorkOrderRisk;
     }>;
     disputes?: Array<ServiceDisputeResponse>;
+    /**
+     * 同一对话的有界历史消息，按时间升序；排除当前触发消息，内容最多 500 字符，仅用于本次 Agent Run。
+     */
+    recentMessages?: Array<{
+        id: string;
+        senderType: SenderType;
+        content: string;
+        createdAt: string;
+    }>;
 };
 
 export type KnowledgeSearchRequest = {

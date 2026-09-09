@@ -1,13 +1,13 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.4
+  version: 1.1.5
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-09-06
+  last_updated: 2026-09-09
   last_reviewed: 2026-08-27
   source_of_truth_for:
     - HTTP API 字段与协议
@@ -22,12 +22,12 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.4
+  version: 1.1.5
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
 
-    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.4；每次契约修订递增。
+    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.5；每次契约修订递增。
 
     权威事实来源：
     - 需求与验收：docs/02-v1-prd.md
@@ -5412,6 +5412,10 @@ components:
       additionalProperties: false
       properties:
         conversationId: { type: string, format: uuid }
+        currentMessageId:
+          type: [string, 'null']
+          format: uuid
+          description: 本次触发消息 ID；服务端仅用于从 recentMessages 排除该消息。
     AgentContextResponse:
       type: object
       properties:
@@ -5446,6 +5450,19 @@ components:
         disputes:
           type: array
           items: { $ref: '#/components/schemas/ServiceDisputeResponse' }
+        recentMessages:
+          type: array
+          maxItems: 10
+          description: 同一对话的有界历史消息，按时间升序；排除当前触发消息，内容最多 500 字符，仅用于本次 Agent Run。
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, senderType, content, createdAt]
+            properties:
+              id: { type: string, format: uuid }
+              senderType: { $ref: '#/components/schemas/SenderType' }
+              content: { type: string, maxLength: 500 }
+              createdAt: { type: string, format: date-time }
     KnowledgeSearchRequest:
       type: object
       required: [query]
@@ -5775,3 +5792,9 @@ x-revisions:
     内容: >-
       M8-7 AgentSuggestRecoveryRequest 字段统一：message→comment，与 Java Controller
       AgentSuggestCollectionRecoveryRequest(disputeId, comment) 对齐。
+  - 版本: 1.1.5
+    日期: 2026-09-09
+    内容: >-
+      P010 客服 Agent 有界对话上下文：AgentContextResponse 新增 recentMessages（最多 10 条、
+      单条最多 500 字符、排除当前触发消息），供本次 Run 避免重复追问；消息事实仍以 Java
+      property_app 为准，不进入 Agent Checkpoint。

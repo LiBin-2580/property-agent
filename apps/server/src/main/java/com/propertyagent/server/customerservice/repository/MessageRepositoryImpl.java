@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.propertyagent.server.customerservice.domain.Message;
 import org.springframework.stereotype.Repository;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -35,6 +37,16 @@ public class MessageRepositoryImpl implements MessageRepository {
                 .eq(Message::getTenantId, tenantId)
                 .eq(Message::getConversationId, conversationId)
                 .orderByAsc(Message::getCreatedAt));
+    }
+
+    @Override
+    public List<Message> listRecentByConversation(UUID tenantId, UUID conversationId,
+                                                  UUID excludedMessageId, int limit) {
+        int boundedLimit = Math.max(1, Math.min(limit, 10));
+        List<Message> recent = new ArrayList<>(messageMapper.selectRecentByConversation(
+                tenantId, conversationId, excludedMessageId, boundedLimit));
+        Collections.reverse(recent);
+        return recent;
     }
 
     @Override

@@ -17,6 +17,10 @@ class AgentContextQueryRequest(BaseModel):
     """agentQueryContext 请求（L1 只读）。"""
 
     conversationId: str = Field(description="对话 ID（UUID）")
+    currentMessageId: str | None = Field(
+        default=None,
+        description="本次触发消息 ID（从历史中排除）",
+    )
 
 
 class KnowledgeSearchRequest(BaseModel):

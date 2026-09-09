@@ -1,7 +1,7 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.41.0
+version: 1.42.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -79,7 +79,7 @@ related_documents:
 - `docs/plans/completed/P007-m5-workorder-and-approval.md`（已完成并归档，2026-08-31；M5 报修工单闭环与 L2 审批交付，PR #32 合入 main）
 - `docs/plans/completed/P008-m7-collection-and-disputes.md`（已完成并归档，2026-09-01；M7 智能追缴交付，PR #33 合入 main）
 - `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.2.6；M8 自动实现与独立 Review 已完成，M8-3 最终生产链路复审 Approved；等待人工 UAT，负责人曾旭辉）
-- `docs/plans/active/P010-m10-uat-issue-fixes.md`（Review v0.2.0；M10 UAT 问题修复，P1 先行；问题追踪表 `tasks/P010-uat-issue-tracker.md`）
+- `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.2；P010-01/03 独立 Review Approved，P010-01 连续两轮 UAT 待完成；问题追踪表 `tasks/P010-uat-issue-tracker.md`）
 
 Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~17、P007→V18~V20、P008→V21~V22、P009→V23~V24（已确认占用），见 `docs/PLANS.md` §2。
 

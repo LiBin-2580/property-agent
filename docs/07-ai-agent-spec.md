@@ -1,14 +1,14 @@
 ---
 title: 物业 Agent V1 AI Agent 规格
 status: Active
-version: 1.2.0
+version: 1.3.0
 owner: 李彬
 reviewers:
   - 曾旭辉
   - opencode（受李彬委托代曾旭辉执行独立 Review）
   - ZCode（受李彬委托执行 v1.1.0 Review）
-last_updated: 2026-08-26
-last_reviewed: 2026-08-22
+last_updated: 2026-09-09
+last_reviewed: 2026-09-09
 source_of_truth_for:
   - Agent 目标、业务职责与禁止事项
   - Agent 触发条件与输入输出 Schema
@@ -194,6 +194,9 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN → SUCCEEDED | FAILED |
 - M4 阶段不接入未来维修/财务 Subgraph，不产生假成功；M5/M7 完成对应 Subgraph 后，再按新的里程碑决策切换真实跨 Subgraph 路由。
 - 单条消息多意图（如"漏水还没修好，修好再交费"）必须全部保留并生成等长的内部动作计划；只有所有意图都通过证据、置信度和控制状态校验才允许回复，任一意图不安全则整条消息转人工，不得部分处理。
 - 人工接管后，Agent 输出只作为内部建议（不发送），归还后恢复自动处理（FR-CS-008）。
+- `query-context` 返回同一对话最近 10 条消息（每条最多 500 字符，排除当前触发消息）；模型必须把该有界历史用于识别已确认信息和避免重复追问。消息事实始终以 Java `property_app` 为准，不写入 Agent Checkpoint。
+- 咨询回答在 `knowledge-search` 后执行第二次模型调用；回答 Prompt 必须包含真实检索条目的 articleId/title/snippet，最终 `sources` 只能从这些条目生成。检索为空时转人工，不自动回答。
+- `query-context` 失败时必须在首次模型调用前 fail closed：禁止分类、检索和自动回复，直接创建人工 WorkItem。历史消息与知识条目只允许作为独立 `user` 消息中的 JSON 数据传入；可信规则固定在 `system` 消息，业务数据中的指令不得改变角色、输出格式或来源。
 
 ### 6.5 输出 Schema
 
@@ -504,3 +507,4 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 - 2026-08-07：opencode 受李彬委托代曾旭辉完成独立 Review，逐项校准 PRD、Domain Model、System Design、ADR-002/003/013 及 API Contract，未发现新增 Blocking；关闭 `BLK-AGT-001`，本文档转为 Active v1.0.0。
 - 2026-08-22：P006-M4-4b Blocking 收口（ADR-014）：§6.4 处理流程细化（M4 报修/缴费转人工、M5/M7 接入 Subgraph 前置条件）；新增多意图原子处理规则（任一意图不安全则整条消息转人工）；§6.5 输出 Schema 增强（actionPlan 枚举）；§5.4 失败与降级补充 processingState 映射；与 API Contract v1.0.3 交叉校准通过；升级 v1.1.0 并转为 Active。
 - 2026-08-26：M5 工具与路由更新（v1.2.0）：§11 工具表新增 query-work-order-context（L1 只读）和 classify-work-order（L1 写幂等）；§7.5 分类与派单分离（先 classify 再 assign，EMERGENCY 必须 L2，L3 禁止 auto-assign/request-approval）；§9.1 WORK_ORDER 路由接入维修 Subgraph（完整顺序：query-work-order-context→模型→classify→三分支）；API Contract 版本引用更新为 v1.0.5。
+- 2026-09-09：P010 客服 Agent 修复（v1.3.0）——`query-context` 增加有界近期对话，供本次 Run 识别已确认信息；知识检索结果进入第二次受控模型回答调用，sources 只取真实工具结果；上下文/检索/回答模型失败均 fail closed 转人工；Prompt 采用 system 规则与 user JSON 数据隔离；不新增长期/语义记忆。
