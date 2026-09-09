@@ -107,12 +107,14 @@ M1—M7 已完成并归档。M8 自动实现与独立 Review 已全部完成：M
 ## 进行中
 
 - P009-M8（Agent 治理、审计与运营看板）：**自动实现与独立 Review 全部完成**。M8-3 最终复审关闭幂等授权、Worker 最终失败、attempts、CANCELLED 回写和迟到成功竞态，代码 `149127e`；三轮独立复审最终 Approved。Java 680/680、M8-7 专项 249/249、前端 92/92；API v1.1.4，OpenAPI、Client、typecheck、lint、build 与 diff 全绿。M8-8 evidence/UAT 脚本已复审补齐，等待人工 UAT。
+- P010-M10（UAT 问题修复）：**待开始**。修复 M8 UAT 发现的 8 个问题（客服 Agent 记忆、前端验收按钮、知识库检索等）。问题清单：`tasks/P010-uat-issue-tracker.md`。ExecPlan：`docs/plans/active/P010-m10-uat-issue-fixes.md`。
 
 ## 下一步
 
 1. **M8 人工 UAT**：执行更新后的 TEST-UAT-001（负责人曾旭辉），包括页面、US-010 十步、真实 MiMo/降级和 Chrome/Edge 记录。
-2. **M8 关闭**：仅当 UAT 全部通过并签字后，更新最终证据、归档 P009，并进入 M9。
-3. **M8 合并门禁**：已同步 `origin/main`；Java 全量 680/680，最终 PR 仍需 CI 复核。
+2. **M10 UAT 问题修复**：解决 `tasks/P010-uat-issue-tracker.md` 中的 8 个问题。
+3. **M8 关闭**：仅当 UAT 全部通过并签字后，更新最终证据、归档 P009，并进入 M9。
+4. **M9 交付收尾**：容量、性能（k6 P95≤1s）、eval 全量、恢复演练、比赛交付包。
 
 ## 当前阻塞
 
@@ -131,6 +133,7 @@ M1—M7 已完成并归档。M8 自动实现与独立 Review 已全部完成：M
 - `docs/plans/completed/P007-m5-workorder-and-approval.md`（已完成并归档，2026-08-31；M5 报修工单闭环与 L2 审批交付，PR #32 合入 main）
 - `docs/plans/completed/P008-m7-collection-and-disputes.md`（已完成并归档，2026-09-01；M7 智能追缴交付，含 create-work-order 接线，PR #33 合入 main）
 - `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.2.6；M8 自动实现与独立 Review 已完成，M8-3 最终生产链路复审 Approved；等待人工 UAT，负责人曾旭辉）
+- `docs/plans/active/P010-m10-uat-issue-fixes.md`（Draft v0.1.0；M10 UAT 问题修复，待开始）
 
 ## 当前验证状态
 

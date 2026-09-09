@@ -86,8 +86,9 @@ related_documents:
 | M7 | 智能追缴与争议 | US-007 | M4、M5、M6 | 是（AGENT-003） | 5—7 人日 |
 | M8 | Agent 治理、审计与运营看板 | US-008、US-009、US-010 | M5、M7 | 否（整合验证） | 4—5 人日 |
 | M9 | 容量、性能与比赛交付 | 里程碑级 DoD | M8 | 否（全量回归） | 3—4 人日 |
+| M10 | UAT 问题修复 | M8 UAT 缺陷修复 | M8 | 否（缺陷修复） | 2—3 人日 |
 
-依赖关系：`M1 → M2 → M3 → M4 → M5 → M7 → M8 → M9`，以及 `M2 → M6 → M7`。
+依赖关系：`M1 → M2 → M3 → M4 → M5 → M7 → M8 → M9 → M10`，以及 `M2 → M6 → M7`。
 
 ## 4. 里程碑详细定义
 
@@ -768,6 +769,58 @@ M6 与 M3/M4/M5 无依赖关系，是主要并行窗口；M8 的 operations 部�
 7. 更新 `docs/CURRENT.md`。
 
 评审结论记录在 `docs/CURRENT.md` 与 P001 ExecPlan 进度中，不写入本文件。
+
+### M10 UAT 问题修复（缺陷修复）——待开始
+
+> 状态：📋 待开始。P010 ExecPlan 已创建，问题清单已记录在 `tasks/P010-uat-issue-tracker.md`。
+
+#### 业务目标
+
+修复 M8 UAT 测试中发现的 8 个问题，确保系统功能完整可用，为 M9 性能与比赛交付做好准备。
+
+#### 前置依赖
+
+M8（人工 UAT 发现的问题）。
+
+#### 范围
+
+- 修复客服 Agent 记忆系统（#1）：增加对话历史查询，让 Agent 记住之前的消息
+- 修复前端验收按钮（#2）：添加工单验收按钮，实现工单闭环
+- 修复前端新建工单入口（#3，可选）：添加手动创建工单功能
+- 补充双数据库文档（#4）：说明 property_app 和 agent_runtime 两个数据库的用途
+- 修复管理端/维修端退出按钮（#5）：添加退出登录按钮
+- 修复业主账号房屋显示（#6）：填充 OwnerAccountResponse.units 字段
+- 修复知识库检索（#7）：让 Agent 能引用知识库文章回答问题
+- 修复前端对话展示（#8）：正确显示知识库检索来源
+
+#### 不在范围
+
+- 不新增业务功能
+- 不修改数据库结构（除非必要索引调整）
+- 不涉及性能优化（留 M9）
+- 不涉及 Agent 风险分级变更
+
+#### 负责人
+
+- 李彬：后端 API 修复、Agent 逻辑修复、文档补充
+- 曾旭辉：前端 UI 修复
+
+#### 影响文件
+
+- 前端：`WorkOrderDetailPage.vue`、`AdminLayout.vue`、`RepairLayout.vue`、`ConversationDetailPage.vue`
+- 后端：`OwnerAccountApplicationService.java`
+- Agent：`nodes.py`、`state.py`、`cs-v1.txt`
+- 文档：`docs/05-system-design.md`、`README.md`、`.env.example`
+
+#### 交付物
+
+- 问题清单中的 8 个问题全部解决
+- 工单可以正常验收（管理端页面操作）
+- 客服 Agent 可以引用知识库回答问题
+- 客服 Agent 有对话记忆
+- 业主账号页面正确显示绑定的房屋
+- 管理端/维修端有退出登录按钮
+- 所有修改通过现有测试（Java 680/680、Python 95/95、前端 92/92）
 
 ## 10. Blocking 与假设
 
