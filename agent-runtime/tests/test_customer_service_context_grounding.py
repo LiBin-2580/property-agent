@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from agents.customerservice.graph import build_customer_service_graph
+from agents.customerservice.nodes import _knowledge_query
 from model_gateway.client import ModelGatewayClient
 from model_gateway.schemas import ChatCompletionResponse
 from tool_client.schemas import ToolOutcome, ToolResult
@@ -108,9 +109,15 @@ async def test_graph_passes_history_and_real_knowledge_to_answer_model() -> None
     assert "article-1" in answer_request.messages[-1].content
     assert "物业费缴纳说明" in answer_request.messages[-1].content
     assert "逾期后请先核对到期日" in answer_request.messages[-1].content
+    knowledge_request = tool_executor.knowledge_search.await_args.args[0]
+    assert "物业费逾期后怎么处理？" in knowledge_request.query
+    assert "我上次问的是物业费缴纳时间" in knowledge_request.query
     assert [message.role for message in classify_request.messages] == ["system", "user"]
     assert [message.role for message in answer_request.messages] == ["system", "user"]
+    assert "仅含高置信、非敏感咨询时选择 ANSWER" in classify_request.messages[0].content
+    assert "是否有依据由后续 knowledge-search" in classify_request.messages[0].content
     assert answer_request.prompt_version == "cs-answer-v1"
+    assert model_gateway.chat_structured.await_args_list[1].kwargs["max_retries"] == 0
 
     reply = tool_executor.reply_message.await_args.args[0]
     assert reply.content == "请在账单页查看到期日并联系物业确认。"
@@ -119,6 +126,90 @@ async def test_graph_passes_history_and_real_knowledge_to_answer_model() -> None
     assert reply.sources[0].title == "物业费缴纳说明"
     assert result["current_node"] == "finalize"
     tool_executor.create_work_item.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_high_confidence_consultation_escalate_still_checks_knowledge() -> None:
+    model_gateway = MagicMock(spec=ModelGatewayClient)
+    model_gateway.chat_structured = AsyncMock(side_effect=[
+        _model_response(
+            '{"intents":[{"type":"CONSULTATION","confidence":0.95,'
+            '"evidence":"咨询物业费收费标准","relatedUnitId":null}],'
+            '"clarificationQuestions":[],"actionPlan":"ESCALATE"}'
+        ),
+        _model_response('{"content":"请在物业账单中查看收费标准。"}'),
+    ])
+    tool_executor = MagicMock(spec=ToolExecutor)
+    tool_executor.query_context = AsyncMock(return_value=_context_result())
+    tool_executor.knowledge_search = AsyncMock(return_value=ToolResult(
+        requestId="knowledge-normalized",
+        outcome=ToolOutcome.EXECUTED,
+        result={"items": [{
+            "articleId": "article-billing",
+            "title": "物业费计费说明",
+            "snippet": "物业费按收费标准和房屋面积计算。",
+        }]},
+    ))
+    tool_executor.reply_message = AsyncMock(return_value=ToolResult(
+        requestId="reply-normalized",
+        outcome=ToolOutcome.EXECUTED,
+        result={"messageId": "reply-normalized"},
+    ))
+    tool_executor.create_work_item = AsyncMock()
+
+    result = await build_customer_service_graph(model_gateway, tool_executor).compile().ainvoke(
+        _initial_state()
+    )
+
+    tool_executor.knowledge_search.assert_awaited_once()
+    tool_executor.reply_message.assert_awaited_once()
+    tool_executor.create_work_item.assert_not_awaited()
+    assert result["current_node"] == "finalize"
+
+
+def test_knowledge_query_obeys_java_utf16_limit_and_keeps_recent_topic() -> None:
+    state = _initial_state()
+    state["raw_message"] = "😀" * 200
+    state["conversation_history"] = [{"content": "上一轮咨询物业费收费标准"}]
+
+    query = _knowledge_query(state)  # type: ignore[arg-type]
+
+    assert len(query.encode("utf-16-le")) // 2 <= 200
+    assert "物业费" in query
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "message",
+    ["电梯困人怎么办？", "厨房燃气泄漏如何处理？", "发生火灾应该联系谁？"],
+)
+async def test_high_risk_consultation_escalate_stays_human_only(message: str) -> None:
+    model_gateway = MagicMock(spec=ModelGatewayClient)
+    model_gateway.chat_structured = AsyncMock(return_value=_model_response(
+        '{"intents":[{"type":"CONSULTATION","confidence":0.95,'
+        f'"evidence":"{message}","relatedUnitId":null}}],'
+        '"clarificationQuestions":[],"actionPlan":"ESCALATE"}'
+    ))
+    tool_executor = MagicMock(spec=ToolExecutor)
+    tool_executor.query_context = AsyncMock(return_value=_context_result())
+    tool_executor.knowledge_search = AsyncMock()
+    tool_executor.reply_message = AsyncMock()
+    tool_executor.create_work_item = AsyncMock(return_value=ToolResult(
+        requestId="high-risk-work-item",
+        outcome=ToolOutcome.WORK_ITEM_CREATED,
+        result={"workItemId": "work-item-high-risk"},
+    ))
+    state = _initial_state()
+    state["raw_message"] = message
+
+    result = await build_customer_service_graph(model_gateway, tool_executor).compile().ainvoke(
+        state
+    )
+
+    tool_executor.knowledge_search.assert_not_awaited()
+    tool_executor.reply_message.assert_not_awaited()
+    tool_executor.create_work_item.assert_awaited_once()
+    assert result["action_plan"] == "ESCALATE"
 
 
 @pytest.mark.asyncio

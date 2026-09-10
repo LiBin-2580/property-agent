@@ -1,6 +1,7 @@
 package com.propertyagent.server.knowledge.repository;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.propertyagent.server.knowledge.domain.KnowledgeArticle;
 import org.springframework.stereotype.Repository;
 
@@ -71,11 +72,19 @@ public class KnowledgeArticleRepositoryImpl implements KnowledgeArticleRepositor
     }
 
     @Override
-    public List<KnowledgeArticle> findPublishedByTenant(UUID tenantId) {
-        return articleMapper.selectList(new LambdaQueryWrapper<KnowledgeArticle>()
-                .eq(KnowledgeArticle::getTenantId, tenantId)
-                .eq(KnowledgeArticle::getStatus, "PUBLISHED")
-                .orderByDesc(KnowledgeArticle::getUpdatedAt));
+    public List<KnowledgeArticle> findPublishedSearchCandidates(
+            UUID tenantId, int limit, int contentLength) {
+        int safeLimit = Math.max(1, Math.min(limit, 100));
+        int safeContentLength = Math.max(1, Math.min(contentLength, 4000));
+        return articleMapper.selectList(new QueryWrapper<KnowledgeArticle>()
+                .select("id", "tenant_id", "community_id", "title",
+                        "LEFT(content, " + safeContentLength + ") AS content",
+                        "category", "status", "updated_at")
+                .eq("tenant_id", tenantId)
+                .eq("status", "PUBLISHED")
+                .orderByDesc("updated_at")
+                .orderByAsc("id")
+                .last("LIMIT " + safeLimit));
     }
 
     @Override

@@ -1,5 +1,6 @@
 """Model Gateway 异步客户端测试（mock 网关连通、超时、重试、DTO 解析）。"""
 
+import json
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -41,6 +42,7 @@ def _request() -> StructuredRequest:
 def _ok_handler(request: httpx.Request) -> httpx.Response:
     assert request.url.path.endswith("/chat/completions")
     assert request.headers["Authorization"] == "Bearer test-key"
+    assert json.loads(request.content)["thinking"] == {"type": "disabled"}
     return httpx.Response(200, json=_MOCK_RESPONSE)
 
 
@@ -113,7 +115,31 @@ async def test_retry_on_retryable_status_then_succeeds() -> None:
         )
         resp = await gw.chat_structured(_request(), agent_run_id="test-run")
         assert "物业客服" in resp.content
-        assert len(calls) == 3
+    assert len(calls) == 3
+
+
+@pytest.mark.asyncio
+async def test_per_call_retry_override_zero_does_not_retry() -> None:
+    calls: list[int] = []
+
+    def unavailable_handler(_: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(503, text="unavailable")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(unavailable_handler)) as client:
+        gw = ModelGatewayClient(
+            client=client,
+            base_url="https://api.xiaomimimo.com/v1",
+            api_key="test-key",
+            model="mimo-v2.5",
+            max_retries=2,
+        )
+        with pytest.raises(ModelGatewayError):
+            await gw.chat_structured(
+                _request(), agent_run_id="answer-after-tool", max_retries=0
+            )
+
+    assert len(calls) == 1
 
 
 @pytest.mark.asyncio

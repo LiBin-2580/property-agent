@@ -1,13 +1,13 @@
 ---
 title: 物业 Agent V1 AI Agent 规格
 status: Active
-version: 1.3.0
+version: 1.3.3
 owner: 李彬
 reviewers:
   - 曾旭辉
   - opencode（受李彬委托代曾旭辉执行独立 Review）
   - ZCode（受李彬委托执行 v1.1.0 Review）
-last_updated: 2026-09-09
+last_updated: 2026-09-10
 last_reviewed: 2026-09-09
 source_of_truth_for:
   - Agent 目标、业务职责与禁止事项
@@ -84,8 +84,9 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN → SUCCEEDED | FAILED |
 2. V1 使用非流式结构化输出（JSON mode）；面向业主的普通回答可在后续版本评估流式，不改变本规格其余约束。
 3. 所有模型输出必须通过本地 JSON Schema、枚举、长度与权限校验后才允许进入工具执行管线；校验失败视为模型输出无效，按第 5.4 节降级处理。
 4. Model Gateway 负责：密钥管理、超时、重试、限流、熔断、Prompt 版本、结构化输出拼接与 Schema 校验、Token/时延/结束原因/错误分类观测、供应商响应到内部稳定 DTO 的转换。
-5. 只对未产生业务副作用的模型请求重试（首轮意图/分类请求可重试；已进入工具执行后的失败不再重试模型，走工具失败路径）。
+5. 只对未产生业务副作用的模型请求重试：首轮意图/分类请求可按 Model Gateway 默认策略重试；`knowledge-search` 后的回答模型调用必须显式 `max_retries=0`，失败立即转人工。
 6. 模型上下文只包含完成任务所需的最小必要、已脱敏信息；密钥、密码、跨 Tenant 数据与无权财务字段永不进入 Prompt（System Design §13.3、NFR-SEC-002）。
+7. V1 结构化业务调用通过 Model Gateway 显式关闭 MiMo deep thinking（`thinking.type=disabled`），以满足 15 秒单次请求门禁；当前客服分类和知识回答不依赖额外推理 Token。
 
 ## 4. 统一工具执行与风险门禁
 
@@ -184,7 +185,7 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN → SUCCEEDED | FAILED |
 ```text
 消息到达 → 读取上下文（query-context）→ 意图识别（多意图）→
   分支：
-   A 咨询且有依据 → knowledge-search → reply-message（L1 回答）
+   A 咨询 → knowledge-search → 有真实依据时 reply-message（L1 回答）
    B 信息不足 → reply-message（L1 追问，不得重复已确认信息）
    C 报修意图 → M4 创建 `create-work-item(type=L3_CASE/CONVERSATION)` 转人工；M5 接入维修 Subgraph
    D 缴费/拒缴原因 → M4 创建 `create-work-item(type=CONVERSATION/AGENT_RECOVERY)` 转人工；M7 接入财务追缴 Subgraph
@@ -195,7 +196,7 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN → SUCCEEDED | FAILED |
 - 单条消息多意图（如"漏水还没修好，修好再交费"）必须全部保留并生成等长的内部动作计划；只有所有意图都通过证据、置信度和控制状态校验才允许回复，任一意图不安全则整条消息转人工，不得部分处理。
 - 人工接管后，Agent 输出只作为内部建议（不发送），归还后恢复自动处理（FR-CS-008）。
 - `query-context` 返回同一对话最近 10 条消息（每条最多 500 字符，排除当前触发消息）；模型必须把该有界历史用于识别已确认信息和避免重复追问。消息事实始终以 Java `property_app` 为准，不写入 Agent Checkpoint。
-- 咨询回答在 `knowledge-search` 后执行第二次模型调用；回答 Prompt 必须包含真实检索条目的 articleId/title/snippet，最终 `sources` 只能从这些条目生成。检索为空时转人工，不自动回答。
+- 咨询分类阶段不得凭空判断知识库是否有依据：模型输出为 `ESCALATE` 时，只有全部意图均为有证据、高置信、非敏感 `CONSULTATION`，且原消息未命中 §7.4 共用 L3 安全清单，确定性校验才归一化为 `ANSWER` 并进入 `knowledge-search`；投诉、敏感、低置信、混合风险及电梯困人/燃气泄漏/火灾等 L3 场景保持转人工。检索词可合并当前消息和同一对话的有界近期消息，按 Java UTF-16 code unit 限制为 200；精确匹配为空时，只在同 Tenant 最新 100 条 PUBLISHED 候选、每条最多 4000 字符中回退，至少共享 3 个不同三元组，且问题含业务主题词时候选必须包含同一主题词，最高分唯一才返回，否则视为无依据。回答在 `knowledge-search` 后执行第二次模型调用且不重试；回答 Prompt 必须包含真实检索条目的 articleId/title/snippet，最终 `sources` 只能从这些条目生成。检索为空或回答失败时转人工，不自动回答。
 - `query-context` 失败时必须在首次模型调用前 fail closed：禁止分类、检索和自动回复，直接创建人工 WorkItem。历史消息与知识条目只允许作为独立 `user` 消息中的 JSON 数据传入；可信规则固定在 `system` 消息，业务数据中的指令不得改变角色、输出格式或来源。
 
 ### 6.5 输出 Schema
@@ -508,3 +509,7 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 - 2026-08-22：P006-M4-4b Blocking 收口（ADR-014）：§6.4 处理流程细化（M4 报修/缴费转人工、M5/M7 接入 Subgraph 前置条件）；新增多意图原子处理规则（任一意图不安全则整条消息转人工）；§6.5 输出 Schema 增强（actionPlan 枚举）；§5.4 失败与降级补充 processingState 映射；与 API Contract v1.0.3 交叉校准通过；升级 v1.1.0 并转为 Active。
 - 2026-08-26：M5 工具与路由更新（v1.2.0）：§11 工具表新增 query-work-order-context（L1 只读）和 classify-work-order（L1 写幂等）；§7.5 分类与派单分离（先 classify 再 assign，EMERGENCY 必须 L2，L3 禁止 auto-assign/request-approval）；§9.1 WORK_ORDER 路由接入维修 Subgraph（完整顺序：query-work-order-context→模型→classify→三分支）；API Contract 版本引用更新为 v1.0.5。
 - 2026-09-09：P010 客服 Agent 修复（v1.3.0）——`query-context` 增加有界近期对话，供本次 Run 识别已确认信息；知识检索结果进入第二次受控模型回答调用，sources 只取真实工具结果；上下文/检索/回答模型失败均 fail closed 转人工；Prompt 采用 system 规则与 user JSON 数据隔离；不新增长期/语义记忆。
+- 2026-09-10：P010 真实 UAT 修复（v1.3.1）——MiMo 结构化调用显式关闭 deep thinking 以满足 15 秒门禁；咨询分类先进入知识检索，检索词合并同一对话有界近期消息并限制为工具契约 200 字符；Java 精确 LIKE 无命中时对同 Tenant 的 PUBLISHED 条目执行保守三元组相关性回退。自动测试和真实连续两轮客服 UAT 通过。
+- 2026-09-10：P010 UAT follow-up Review 修复（v1.3.2）——把纯高置信非敏感咨询的先检索语义落入确定性代码，并复用 §7.4 L3 清单阻止高风险咨询归一化；检索后回答模型禁重试；检索 query 按 UTF-16 限制 200，Java 回退限制 100 条/每条 4000 字符，并要求至少 3 个不同三元组、主题锚点一致和唯一最高分。自动验证通过，三轮独立复审最终 Approved。
+- 2026-09-10：本地真实 UAT 暴露 Windows 系统代理污染本机 Java Tool API（HTTPX 默认读取系统代理导致 502）；`main.py` 在未显式设置代理时关闭 `trust_env`，保留显式代理能力。随后同一对话连续两轮 MiMo 回答通过。
+- 2026-09-10：补充真实知识条目短中文标题的匹配口径（v1.3.3）——三元组阈值调整为 3，并要求问题与候选共享业务主题锚点；停车/物业费跨主题 hard-negative 仍 fail closed。当前代码连续两轮客服 UAT 通过。

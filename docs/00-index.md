@@ -1,11 +1,11 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.42.0
+version: 1.45.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-09
+last_updated: 2026-09-10
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 文档清单
@@ -52,7 +52,7 @@ related_documents:
 | `docs/04-domain-model.md` | 实体、状态机和业务不变量 | Active | 李彬 |
 | `docs/05-system-design.md` | 架构、模块、依赖和工程约束 | Active | 李彬 |
 | `docs/06-api-contract.yaml` | HTTP API 字段和协议（Active v1.1.4） | Active | 李彬 |
-| `docs/07-ai-agent-spec.md` | Agent 行为、工具权限、降级和评测（Active v1.1.0） | Active | 李彬 |
+| `docs/07-ai-agent-spec.md` | Agent 行为、工具权限、降级和评测（Active v1.3.3） | Active | 李彬 |
 | `docs/08-quality-spec.md` | 测试、质量门禁和验收方法 | Active | 李彬 |
 | `docs/09-delivery-plan.md` | 完整 V1 里程碑和交付顺序 | Active | 李彬 |
 | `docs/traceability-matrix.md` | 需求到设计、API、验收和测试的映射 | Active | 李彬 |
@@ -78,8 +78,8 @@ related_documents:
 - `docs/plans/completed/P006-m4-agent-runtime-and-customer-service-agent.md`（已完成并归档，2026-08-31；M4 Agent 运行时底座与客服 Agent 交付，M4 里程碑完成）
 - `docs/plans/completed/P007-m5-workorder-and-approval.md`（已完成并归档，2026-08-31；M5 报修工单闭环与 L2 审批交付，PR #32 合入 main）
 - `docs/plans/completed/P008-m7-collection-and-disputes.md`（已完成并归档，2026-09-01；M7 智能追缴交付，PR #33 合入 main）
-- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.2.6；M8 自动实现与独立 Review 已完成，M8-3 最终生产链路复审 Approved；等待人工 UAT，负责人曾旭辉）
-- `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.2；P010-01/03 独立 Review Approved，P010-01 连续两轮 UAT 待完成；问题追踪表 `tasks/P010-uat-issue-tracker.md`）
+- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.2.9；M8 自动实现与既有 Review 已完成，P010 follow-up 最终复审和当前代码客服 UAT 已通过；其余人工 UAT 待完成，负责人曾旭辉）
+- `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.5；P010-01/03 follow-up 专项验证、最终复审与当前代码连续两轮客服 UAT 通过，完整 Java 被 3 项未改动 Worker 测试阻塞；其余条目进行中；问题追踪表 `tasks/P010-uat-issue-tracker.md`）
 
 Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~17、P007→V18~V20、P008→V21~V22、P009→V23~V24（已确认占用），见 `docs/PLANS.md` §2。
 

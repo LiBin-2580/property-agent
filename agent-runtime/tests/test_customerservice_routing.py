@@ -18,6 +18,7 @@ from agents.customerservice.routing import (
     ActionPlan,
     check_writes_allowed,
     derive_intent_actions,
+    normalize_consultation_action,
     route_action,
 )
 from agents.customerservice.schemas import AgentOutputSchemaV1, Intent, IntentType
@@ -96,6 +97,74 @@ class TestRouteToCollectionRouting:
             "owner_phone": "13800000001",
         }
         assert route_action(state) == "create_work_order"
+
+
+class TestConsultationNormalization:
+    def test_high_confidence_consultation_escalate_becomes_answer(self):
+        output = AgentOutputSchemaV1(
+            intents=[Intent(
+                type=IntentType.CONSULTATION,
+                confidence=0.95,
+                evidence="物业费收费标准",
+            )],
+            actionPlan=ActionPlan.ESCALATE,
+        )
+
+        normalized = normalize_consultation_action(output, "物业费收费标准是什么？")
+
+        assert normalized.actionPlan == ActionPlan.ANSWER
+
+    @pytest.mark.parametrize(
+        ("output", "raw_message"),
+        [
+            (
+                AgentOutputSchemaV1(
+                    intents=[Intent(
+                        type=IntentType.CONSULTATION,
+                        confidence=0.95,
+                        evidence="我要投诉物业费",
+                    )],
+                    actionPlan=ActionPlan.ESCALATE,
+                ),
+                "我要投诉物业费问题",
+            ),
+            (
+                AgentOutputSchemaV1(
+                    intents=[Intent(
+                        type=IntentType.CONSULTATION,
+                        confidence=0.5,
+                        evidence="可能是物业费",
+                    )],
+                    actionPlan=ActionPlan.ESCALATE,
+                ),
+                "这个费用是什么？",
+            ),
+            (
+                AgentOutputSchemaV1(
+                    intents=[
+                        Intent(
+                            type=IntentType.CONSULTATION,
+                            confidence=0.95,
+                            evidence="咨询物业费",
+                        ),
+                        Intent(
+                            type=IntentType.COMPLAINT,
+                            confidence=0.95,
+                            evidence="投诉服务",
+                        ),
+                    ],
+                    actionPlan=ActionPlan.ESCALATE,
+                ),
+                "咨询物业费并投诉服务",
+            ),
+        ],
+    )
+    def test_risky_or_low_confidence_output_stays_escalate(
+        self, output: AgentOutputSchemaV1, raw_message: str
+    ):
+        normalized = normalize_consultation_action(output, raw_message)
+
+        assert normalized.actionPlan == ActionPlan.ESCALATE
 
 
 class TestCreateWorkItemSkipsCollection:

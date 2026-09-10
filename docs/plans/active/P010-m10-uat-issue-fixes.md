@@ -1,7 +1,7 @@
 ---
 title: P010 M10 UAT 问题修复
 status: Active
-version: 1.0.2
+version: 1.0.5
 owner: 李彬
 created: 2026-09-09
 related_documents:
@@ -62,7 +62,7 @@ M8（人工 UAT 发现的问题）。
 ### M10-3：Agent 逻辑修复（P1 Agent 问题）
 
 - [x] 修复知识库检索结果未传递给 LLM（#7）
-- [ ] 实现客服 Agent 有界对话上下文（#1；代码与自动验证完成，真实连续两轮 UAT 待完成）
+- [x] 实现客服 Agent 有界对话上下文（#1；代码、自动验证和真实连续两轮 UAT 已完成）
 - [x] 修改 Prompt 和节点逻辑
 
 实现边界：P010-01 不新增 Runtime 私有长期/语义记忆。每次 Run 通过 Java `query-context` 读取同一 Tenant/Community 下最近 10 条消息，每条内容最多 500 字符，并排除当前触发消息；历史仅进入本次进程内 Prompt，不写入 LangGraph Checkpoint。P010-03 在 `knowledge-search` 后进行第二次受控模型调用，Prompt 必须包含真实检索条目；回复 sources 只能由工具结果生成，空检索必须转人工，不得构造“知识库检索”等伪来源。
@@ -76,11 +76,11 @@ M8（人工 UAT 发现的问题）。
 
 - [ ] 问题清单中的 8 个问题全部解决
 - [ ] 工单可以正常验收（管理端页面操作）
-- [x] 客服 Agent 可以引用知识库回答问题（自动测试已覆盖真实检索字段进入回答 Prompt、sources 一致、空检索转人工）
-- [ ] 客服 Agent 有有界对话上下文（自动测试通过；真实连续两轮 UAT 待完成）
+- [x] 客服 Agent 可以引用知识库回答问题（follow-up 最终独立 Review 通过；当前代码两轮 UAT 通过）
+- [x] 客服 Agent 有有界对话上下文（follow-up 最终独立 Review 通过；当前代码连续两轮 UAT 通过）
 - [ ] 业主账号页面正确显示绑定的房屋
 - [ ] 管理端/维修端有退出登录按钮
-- [x] 当前 P010-01/03 改动通过自动门禁（Java 完整 683/683 + 最终上下文类 24/24、Python 101/101、前端 92/92）
+- [x] P010-01/03 follow-up 修复通过针对性自动门禁（Java 检索单元/集成 12/12、Python 111/111、ruff/mypy；前端未改动，沿用 92/92）、最终独立 Review 和当前代码连续两轮 UAT
 
 ## 7. 影响文件
 
@@ -99,10 +99,14 @@ M8（人工 UAT 发现的问题）。
 - `agent-runtime/src/agents/customerservice/state.py`
 - `agent-runtime/src/agents/customerservice/prompts/cs-v1.txt`
 - `agent-runtime/src/agents/customerservice/prompts/cs-answer-v1.txt`
+- `agent-runtime/src/main.py`
+- `agent-runtime/src/agents/risk_rules.py`
 
 ### Java 上下文查询
 - `apps/server/src/main/java/com/propertyagent/server/customerservice/`
 - `apps/server/src/main/java/com/propertyagent/server/agentbridge/controller/AgentToolController.java`
+- `apps/server/src/main/java/com/propertyagent/server/knowledge/application/KnowledgeSearchServiceImpl.java`
+- `apps/server/src/main/java/com/propertyagent/server/knowledge/repository/KnowledgeArticleRepository*.java`
 
 ### 文档
 - `docs/05-system-design.md`
@@ -128,8 +132,8 @@ M8（人工 UAT 发现的问题）。
 ## 10. Review 门禁
 
 - [x] 项目负责人确认 8 个问题的复现、优先级和负责人（2026-09-09）
-- [ ] P1 条目全部有针对性测试和真实链路证据
-- [ ] 浏览器 UAT 重新通过并完成录屏
+- [x] P1 条目（P010-01/03）已有针对性测试和真实链路证据；P010-02/04 仍待处理
+- [ ] 浏览器 UAT 重新通过并完成录屏（P010-01/03 客服链路已通过，M8 其余页面仍待验收）
 - [ ] P010 完成后再关闭 M8/P009，随后进入 M9
 
 ## 11. P010-01/03 自动验证记录（2026-09-09）
@@ -139,4 +143,32 @@ M8（人工 UAT 发现的问题）。
 - Python 静态：`uv run ruff check src tests`、`uv run mypy src` 通过。
 - Web/契约：OpenAPI 有效（72 个存量 warning）；Client 已重生成；Web typecheck、lint（0 error/43 个存量 warning）、92/92 测试和 build 通过。
 - 独立 Review：首轮发现上下文失败未 fail closed 与 Prompt 数据边界测试不足；修复后第二轮复审 Approved，无 Blocking/P1/P2。
-- 尚未完成：真实服务连续两轮对话 UAT；因此 P010-01、P010、M8/P009 均不得关闭。
+- 已完成：P010-01/03 的真实服务连续两轮客服对话 UAT（2026-09-10）；P010-02/04 及 P2 条目仍未完成，因此 P010、M8/P009 均不得关闭。
+
+## 12. P010-01/03 真实连续 UAT 记录（2026-09-10）
+
+- 环境：本地 Java API 8080、Agent Runtime 8081、Web；演示专用 MiMo Key 仅在本地 `.env`。
+- 同一虚构业主、同一对话连续两轮：首轮询问物业费收费标准和到期处理；次轮询问“刚才咨询的是哪一项费用，以及在哪里查看到期日”。
+- 两轮页面均显示客服 Agent 回复并进入“等待业主”；第二轮回复正确引用上一轮“物业费”主题。
+- Java 日志两轮均出现 `query-context → knowledge-search → reply-message`，三项工具均 `EXECUTED`，两次 AgentRun 均 `SUCCEEDED`，没有 `create-work-item`。
+- 对话 ID：`c8055c67-dd8b-4a8c-9b8b-fd9601e68126`；AgentRun：`df8aa821-d92f-40da-83a6-fa54dad85258`、`17c0b349-8ae2-4358-b97e-de57c50bad9c`。
+- 本轮同时修复并验证：MiMo 结构化调用显式关闭 thinking；咨询分类先进入检索；检索词包含当前消息与同对话近期历史且不超过 200 字符；Java 无精确 LIKE 命中时按已发布知识三元组重叠保守回退。
+
+## 13. UAT follow-up 独立 Review 与修复（2026-09-10）
+
+- 首轮独立 Review 结论：Not Approved，0 Blocking、3 P1、3 P2。
+- P1 修复：纯高置信非敏感咨询的 `ESCALATE` 由确定性代码归一化为先检索；知识检索后的回答模型显式 `max_retries=0`；自然语言回退要求至少 3 个不同三元组、业务主题锚点一致且只有唯一最高分候选，否则返回空并转人工。
+- P2 修复：检索 query 按 Java UTF-16 code unit 限制 200；候选限制 100 条、每条正文最多读取 4000 字符；本文及状态文档撤回本轮“Approved/已关闭”表述。
+- 自动证据：Python 全量 111/111、ruff/mypy 通过；完整 Graph 负向验证电梯困人、燃气泄漏、火灾不会进入知识检索；Java `KnowledgeSearchServiceImplTest` + `KnowledgeArticleIntegrationTest` 12/12，通过 hard-negative、并列候选、候选/正文边界和真实 PostgreSQL/RLS。
+- 第二轮独立复审关闭前 5 项，剩余 1 P1 为 L3 高风险咨询可能被归一化；现已把 Agent Spec §7.4 清单抽到客服/维修共用规则并补 3 个完整 Graph 负向用例，等待最终复审。
+- 第三轮最终独立 Review：Approved，未发现 Blocking/P1/P2；确认共用 L3 规则、完整 Graph 负向、普通咨询归一化、回答禁重试、hard-negative/并列降级、UTF-16 和候选边界全部关闭且无回归。
+- 完整 Java：`mvnw.cmd -q clean verify` 执行 690 项，687 通过；3 项失败全部位于未改动的 `WorkerFailedTaskLifecycleIntegrationTest`，单独重跑仍 0/3。SQL 诊断显示 `claimBatch` 对已 seed 的 PENDING 任务返回 0，属于当前任务范围外的 Worker 测试/环境问题；本轮不扩大修改，完整门禁保持未通过并如实交接。
+- 当前状态：P010-01/03 专项门禁、最终独立 Review 和当前代码连续两轮真实 UAT 均通过；完整 Java 门禁仍被 3 项未改动 Worker 测试阻塞。P010-02/04 及其他 P2 条目仍未完成，P010、M8/P009 不得归档。
+
+## 14. 当前代码连续两轮 UAT 记录（2026-09-10）
+
+- 环境：本地 Web `5173`、Java API `8080`、Agent Runtime `8081`；通过真实 Chromium 浏览器操作业主端。
+- 同一对话 `6d2d2f0b-da39-4585-9817-f5b7ac7a8c47` 连续两轮：首轮询问物业费收费标准及到期处理，第二轮追问“刚才咨询的是哪一项费用、在哪里查看到期日”。
+- 两轮页面均显示客服 Agent `回答`，对话状态为“等待业主”；第二轮明确回答“物业费”并引用账单到期日信息。
+- Java 工具审计两轮均为 `query-context → knowledge-search → reply-message`，全部 `EXECUTED`；AgentRun `ec213328-ec3d-4a13-9391-43dd19336e6e`、`fc7d3c86-172e-4127-ab5e-604e634aa41b` 均 `SUCCEEDED`；该对话新增 `failed_task=0`。
+- UAT 期间发现并修复本机 Windows 系统代理污染：无显式代理时 HTTPX `trust_env=false`，避免本机 Java 请求被转发到代理 502；显式 `HTTPS_PROXY` 仍受支持。

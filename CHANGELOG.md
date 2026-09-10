@@ -1,11 +1,11 @@
 ---
 title: 变更日志
 status: Active
-version: 1.10.0
+version: 1.11.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-29
+last_updated: 2026-09-10
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 已交付用户可见变化
@@ -20,6 +20,10 @@ related_documents:
 格式遵循 Added、Changed、Fixed、Removed、Security 分类。
 
 ## Unreleased
+
+### Fixed
+
+- P010 客服 Agent 稳定性：禁用未显式配置时 HTTPX 对 Windows 系统代理的继承，避免本机 Java Tool API 被代理返回 502；中文整句知识检索回退改为“至少 3 个三元组 + 业务主题锚点 + 唯一最高分”，真实连续两轮客服 UAT 已通过。
 
 ### Added
 

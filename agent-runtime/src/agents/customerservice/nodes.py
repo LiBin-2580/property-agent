@@ -15,6 +15,7 @@ from agents.customerservice.routing import (
     check_writes_allowed,
     deduplicate_questions,
     derive_intent_actions,
+    normalize_consultation_action,
     validate_decision,
 )
 from agents.customerservice.schemas import AgentOutputSchemaV1
@@ -289,6 +290,9 @@ async def validate_decision_node(state: CustomerServiceState) -> dict[str, Any]:
             clarificationQuestions=state.get("clarification_questions", []),
             actionPlan=ActionPlanEnum(action_plan) if action_plan else ActionPlanEnum.ESCALATE,
         )
+        output = normalize_consultation_action(
+            output, str(state.get("raw_message", "") or "")
+        )
     except Exception as ex:
         logger.warning("validate_decision_parse_failed error=%s", ex)
         return {
@@ -320,6 +324,7 @@ async def validate_decision_node(state: CustomerServiceState) -> dict[str, Any]:
 
     return {
         "intent_actions": intent_actions,
+        "action_plan": output.actionPlan.value,
         "writes_allowed": writes_allowed,
         "current_node": "validate_decision",
     }
@@ -335,10 +340,9 @@ async def knowledge_search(
     """
     logger.info("knowledge_search agent_run_id=%s", state.get("agent_run_id"))
 
-    raw_message = state.get("raw_message", "")
     agent_run_id = state.get("agent_run_id", "")
 
-    request = KnowledgeSearchRequest(query=raw_message, limit=5)
+    request = KnowledgeSearchRequest(query=_knowledge_query(state), limit=5)
     result = await tool_executor.knowledge_search(request, agent_run_id=agent_run_id)
 
     if result.outcome.value != "EXECUTED":
@@ -372,6 +376,51 @@ async def knowledge_search(
         "knowledge_results": items,
         "current_node": "knowledge_search",
     }
+
+
+def _knowledge_query(state: CustomerServiceState) -> str:
+    """构造不超过工具契约 200 字符的检索词。
+
+    当前追问可能只含“刚才/它/这个”等指代词；附加同一对话的有界近期消息，
+    让 Java 知识检索能命中上一轮已确认主题，同时不把整段历史无限传给工具。
+    """
+    raw_message = str(state.get("raw_message", "") or "").strip()
+    query = _truncate_utf16(raw_message, 160)
+    history = state.get("conversation_history", [])
+    if not isinstance(history, list):
+        return query
+
+    for entry in reversed(history):
+        if not isinstance(entry, dict):
+            continue
+        content = str(entry.get("content", "") or "").strip()
+        if not content or content == raw_message:
+            continue
+        remaining = 200 - _utf16_length(query)
+        if remaining <= 1:
+            break
+        query += " " + _truncate_utf16(content, remaining - 1)
+        if _utf16_length(query) >= 200:
+            break
+    return query
+
+
+def _utf16_length(value: str) -> int:
+    """返回 Java String/@Size 使用的 UTF-16 code unit 数。"""
+    return sum(2 if ord(character) > 0xFFFF else 1 for character in value)
+
+
+def _truncate_utf16(value: str, max_units: int) -> str:
+    """按 UTF-16 code unit 截断且不拆分代理对。"""
+    used = 0
+    result: list[str] = []
+    for character in value:
+        units = 2 if ord(character) > 0xFFFF else 1
+        if used + units > max_units:
+            break
+        result.append(character)
+        used += units
+    return "".join(result)
 
 
 async def compose_answer(
@@ -417,6 +466,7 @@ async def compose_answer(
                 schema_version="agent-answer-schema-v1",
             ),
             agent_run_id=state.get("agent_run_id", ""),
+            max_retries=0,
         )
         parsed = json.loads(response.content)
         reply_content = parsed.get("content") if isinstance(parsed, dict) else None

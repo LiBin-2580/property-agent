@@ -48,9 +48,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # HTTP 客户端（复用连接池）
     proxy_url = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
     mounts = {"https://": httpx.AsyncHTTPTransport(proxy=proxy_url)} if proxy_url else None
+    # Local Java Tool API calls must not inherit a machine-wide proxy (for
+    # example Clash on 127.0.0.1:7890).  HTTPX reads Windows proxy settings
+    # when trust_env=True even if HTTPS_PROXY is unset, which turns the local
+    # service call into a proxy 502.  An explicitly supplied HTTPS proxy is
+    # mounted below for the model gateway; disabling trust_env keeps it off
+    # local HTTP calls and prevents accidental system-proxy inheritance.
     http_client = httpx.AsyncClient(
         timeout=httpx.Timeout(30.0, connect=5.0),
         mounts=mounts,
+        trust_env=False,
     )
 
     # Model Gateway

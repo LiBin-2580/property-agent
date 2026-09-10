@@ -1,8 +1,8 @@
 # P009 M8 Evidence
 
-**Date:** 2026-09-08
+**Date:** 2026-09-10
 **Branch:** feat/m8-agent-governance-operations
-**HEAD:** 149127e (M8-3 final production lifecycle review fixes)
+**HEAD:** 本轮 UAT 修复提交（以 Git HEAD 为准）
 
 ## Java Backend
 
@@ -142,4 +142,4 @@
 
 ## Known Issues
 1. Java 测试 JVM 关闭 Testcontainers 后，Spring Session 清理线程偶发输出已关闭连接日志；不计为测试失败，最终 Maven 汇总为 680/680、BUILD SUCCESS。
-2. 真实 API/Agent 黄金链路已执行；Chrome/Edge 页面、移动布局和录屏仍需验收人手工完成。P009 在浏览器 UAT 完成前保持 Active，不归档。
+2. 真实 API/Agent 黄金链路已执行；P010-01/03 当前代码同一业主连续两轮客服对话于 2026-09-10 通过（对话 `6d2d2f0b-da39-4585-9817-f5b7ac7a8c47`，两轮均 `query-context → knowledge-search → reply-message`，AgentRun `SUCCEEDED`，无 `failed_task`）。后续 follow-up Review 修复确定性路由、共用 L3 清单、回答禁重试和检索安全边界，三轮独立复审最终 Approved。UAT 期间另修复 HTTPX 误读 Windows 系统代理导致本机 Java 502（未显式代理时 `trust_env=false`）。Chrome/Edge 其他页面、权限错误、移动布局、缴费承诺和录屏仍需验收人手工完成。P009 在完整浏览器 UAT 完成前保持 Active，不归档。

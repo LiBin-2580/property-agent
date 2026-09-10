@@ -26,7 +26,7 @@ class AgentContextQueryRequest(BaseModel):
 class KnowledgeSearchRequest(BaseModel):
     """agentKnowledgeSearch 请求（L1 只读）。"""
 
-    query: str = Field(min_length=1, max_length=500, description="搜索关键词")
+    query: str = Field(min_length=1, max_length=200, description="搜索关键词")
     limit: int = Field(default=5, ge=1, le=10, description="返回结果数量")
 
 

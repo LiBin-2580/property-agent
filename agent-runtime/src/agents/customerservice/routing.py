@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from agents.customerservice.schemas import ActionPlan, AgentOutputSchemaV1, IntentType
 from agents.customerservice.state import IntentAction
+from agents.risk_rules import match_l3_safety_risk
 
 # 置信度阈值（Agent Spec §5.2）
 CONFIDENCE_THRESHOLD = 0.7
@@ -83,6 +84,32 @@ def validate_decision(
             pass
 
     return True, ""
+
+
+def normalize_consultation_action(
+    output: AgentOutputSchemaV1,
+    raw_message: str,
+) -> AgentOutputSchemaV1:
+    """把纯高置信咨询的提前 ESCALATE 归一化为先检索。
+
+    模型在 knowledge-search 之前无法判断是否无依据。仅当全部意图都是有证据、
+    高置信 CONSULTATION，且原消息不含已知敏感词时归一化；投诉、低置信度、
+    多意图风险及 CLARIFY 均保持原决策并继续 fail closed。
+    """
+    if output.actionPlan != ActionPlan.ESCALATE or not output.intents:
+        return output
+    if any(keyword in raw_message for keyword in SENSITIVE_KEYWORDS):
+        return output
+    if match_l3_safety_risk(raw_message)[0]:
+        return output
+    if not all(
+        intent.type == IntentType.CONSULTATION
+        and intent.confidence >= CONFIDENCE_THRESHOLD
+        and bool(intent.evidence.strip())
+        for intent in output.intents
+    ):
+        return output
+    return output.model_copy(update={"actionPlan": ActionPlan.ANSWER})
 
 
 def derive_intent_actions(

@@ -81,11 +81,18 @@ class ModelGatewayClient:
         request: StructuredRequest,
         *,
         agent_run_id: str = "",
+        max_retries: int | None = None,
     ) -> ChatCompletionResponse:
         """执行一次结构化对话补全（JSON mode + Schema 校验）。
 
-        重试仅在无副作用请求时允许；每次重试记录 attempt 和分类。
+        重试仅在无副作用请求时允许；调用方可用 max_retries 缩小实例默认值，
+        但不能扩大实例级上限。每次重试记录 attempt 和分类。
         """
+        if max_retries is not None and max_retries < 0:
+            raise ValueError("max_retries 不能小于 0")
+        retry_limit = self._max_retries if max_retries is None else min(
+            self._max_retries, max_retries
+        )
         # 限流检查
         if not self._bucket.acquire():
             raise ModelGatewayError(
@@ -106,7 +113,7 @@ class ModelGatewayClient:
         last_error: ModelGatewayError | None = None
         start_time = time.monotonic()
 
-        while attempt <= self._max_retries:
+        while attempt <= retry_limit:
             attempt += 1
             try:
                 result = await self._chat_once(request, agent_run_id, attempt)
@@ -141,7 +148,7 @@ class ModelGatewayClient:
                         attempt=attempt,
                     )
                 )
-                if not exc.retryable or attempt > self._max_retries:
+                if not exc.retryable or attempt > retry_limit:
                     break
                 await _async_jitter()
 
@@ -160,6 +167,9 @@ class ModelGatewayClient:
         # provider-neutral StructuredRequest whose schema default must not
         # override the configured gateway model.
         payload["model"] = self._model
+        # MiMo-V2.5/Pro 默认开启深度思考；本项目的业务调用是受 Schema 约束的
+        # 分类与短回答，必须在 15 秒门禁内完成，不需要消耗推理 Token。
+        payload["thinking"] = {"type": "disabled"}
         # 确保 response_format 存在
         if "response_format" not in payload:
             payload["response_format"] = {"type": "json_object"}
