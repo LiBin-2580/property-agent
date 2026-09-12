@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse
 
 from runtime.models import (
@@ -24,6 +24,9 @@ router = APIRouter(prefix="/internal/runtime", tags=["runtime"])
 
 def _get_runtime_service(request: Request) -> RuntimeService:
     """从 app.state 获取 RuntimeService（lifespan 注入）。"""
+    manager = getattr(request.app.state, "checkpoint_manager", None)
+    if manager is None or not manager.is_ready():
+        raise HTTPException(status_code=503, detail={"code": "CHECKPOINT_UNAVAILABLE"})
     svc: RuntimeService = request.app.state.runtime_service
     return svc
 

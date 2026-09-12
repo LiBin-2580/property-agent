@@ -68,48 +68,66 @@ class CheckpointManager:
         # pipeline=False：langgraph pipeline 模式在 psycopg 3.3.4 下裸 cursor
         # 查询（list_run_metadata）卡 ClientRead（M8 链路修复实测）；单进程单
         # 连接场景用非 pipeline 模式足够且稳定。
-        if self._config.migration_dsn:
-            self._prepare_schema()
-
-        ctx = PostgresSaver.from_conn_string(self._config.dsn, pipeline=False)
-        self._saver = ctx.__enter__()
-        # 持有 ctx，避免生成器被 GC 关闭底层连接（from_conn_string 内部 with conn）
+        self._config.validate()
+        if not self._config.enabled:
+            raise RuntimeError("Checkpoint storage is not configured")
+        ctx = PostgresSaver.from_conn_string(self._config.connection_string(), pipeline=False)
+        saver = ctx.__enter__()
+        try:
+            self._verify_storage()
+        except Exception:
+            ctx.__exit__(None, None, None)
+            raise
+        self._saver = saver
         self._conn_ctx = ctx
-        # 无独立 Migration DSN 时保留既有单连接模式；配置 Migration DSN 时，
-        # DDL 已由 migration_role 完成，运行连接只持有 Checkpoint DML。
-        if not self._config.migration_dsn:
-            self._saver.setup()
         logger.info("checkpoint_setup_done")
 
-    def _prepare_schema(self) -> None:
-        """以 migration_role 幂等建表并把必要 DML 授予 Runtime 角色。"""
-        with PostgresSaver.from_conn_string(
-            self._config.migration_dsn, pipeline=False
-        ) as migration_saver:
-            migration_saver.setup()
+    def _verify_storage(self) -> None:
+        """Bounded read-only probe: identity, schema version and effective privileges."""
+        with psycopg.connect(self._config.connection_string(), autocommit=True) as connection:
+            row = connection.execute(
+                "SELECT current_user, current_database(), rolsuper, rolbypassrls, "
+                "rolcreatedb, rolcreaterole, has_schema_privilege(current_user,'public','CREATE') "
+                "FROM pg_roles WHERE rolname=current_user"
+            ).fetchone()
+            if row is None or row[:2] != ("agent_role", "agent_runtime") or any(row[2:]):
+                raise RuntimeError("Checkpoint role is not least privileged")
+            tables = ("checkpoints", "checkpoint_blobs", "checkpoint_writes")
+            for table in tables:
+                connection.execute(
+                    sql.SQL("SELECT 1 FROM {} LIMIT 0").format(sql.Identifier(table))
+                )
+                for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE"):
+                    allowed = connection.execute(
+                        "SELECT has_table_privilege(current_user,%s,%s)", (table, privilege)
+                    ).fetchone()
+                    if allowed is None or not allowed[0]:
+                        raise RuntimeError("Checkpoint privileges are incomplete")
+            version = connection.execute("SELECT max(v) FROM checkpoint_migrations").fetchone()
+            if version is None or version[0] != len(PostgresSaver.MIGRATIONS) - 1:
+                raise RuntimeError("Run the independent Checkpoint initializer")
 
-        role = sql.Identifier(self._config.runtime_role)
-        database = sql.Identifier("agent_runtime")
-        with psycopg.connect(self._config.migration_dsn, autocommit=True) as connection:
-            connection.execute(
-                sql.SQL("REVOKE CONNECT ON DATABASE {} FROM PUBLIC").format(database)
-            )
-            connection.execute(
-                sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(database, role)
-            )
-            connection.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(role))
-            connection.execute(sql.SQL("REVOKE CREATE ON SCHEMA public FROM {}").format(role))
-            connection.execute(
-                sql.SQL(
-                    "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {}"
-                ).format(role)
-            )
-            connection.execute(
-                sql.SQL(
-                    "ALTER DEFAULT PRIVILEGES IN SCHEMA public "
-                    "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {}"
-                ).format(role)
-            )
+    def is_ready(self) -> bool:
+        saver = self._saver
+        if saver is None or getattr(saver.conn, "closed", False):
+            return False
+        try:
+            self._verify_storage()
+            # libpq.closed may stay false until IO observes a terminated backend.
+            # Probe the actual long-lived connection under the Saver's own lock.
+            # Do not enter saver._cursor() here: it would acquire this lock twice.
+            if not saver.lock.acquire(timeout=1.0):
+                return False
+            try:
+                connection = cast("psycopg.Connection[Any]", saver.conn)
+                with connection.cursor() as cursor:
+                    cursor.execute("SELECT 1")
+                    cursor.fetchone()
+            finally:
+                saver.lock.release()
+            return True
+        except Exception:
+            return False
 
     def close(self) -> None:
         """释放连接资源。"""

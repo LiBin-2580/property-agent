@@ -47,7 +47,6 @@ $env:SERVER_PORT = "8080"
 $env:AGENT_RUNTIME_PORT = "8081"
 $env:AGENT_RUNTIME_DATABASE_URL = "postgresql://agent_role:agent_placeholder_2026@127.0.0.1:5432/agent_runtime"
 $env:AGENT_RUNTIME_MIGRATION_DATABASE_URL = "postgresql://migration_role:mig_placeholder_2026@127.0.0.1:5432/agent_runtime"
-$env:AGENT_RUNTIME_DATABASE_ROLE = "agent_role"
 if (-not $env:MODEL_GATEWAY_BASE_URL) { $env:MODEL_GATEWAY_BASE_URL = "https://token-plan-cn.xiaomimimo.com/v1" }
 if (-not $env:MODEL_GATEWAY_MODEL) { $env:MODEL_GATEWAY_MODEL = "mimo-v2.5" }
 if (-not $env:JAVA_TOOL_API_BASE_URL) { $env:JAVA_TOOL_API_BASE_URL = "http://127.0.0.1:8080" }
@@ -118,10 +117,27 @@ function Stop-PortProcess([int]$Port, [string]$Label) {
     }
 }
 
+function Test-ServiceHealth([string]$Uri, [string]$ExpectedStatus) {
+    try {
+        $response = Invoke-WebRequest -Uri $Uri -UseBasicParsing -TimeoutSec 5
+        if ($response.StatusCode -ne 200) { return $false }
+        $content = $response.Content
+        if ($content -is [byte[]]) { $content = [Text.Encoding]::UTF8.GetString($content) }
+        $payload = $content | ConvertFrom-Json
+        return $payload.status -ceq $ExpectedStatus
+    } catch { return $false }
+}
+
+function Assert-ServicesReady([bool]$RuntimeReady, [bool]$JavaReady) {
+    if (-not ($RuntimeReady -and $JavaReady)) {
+        throw "后端未就绪，请检查服务错误日志。"
+    }
+}
+
 function Show-Status {
     $pg    = Test-PortOpen $env:POSTGRES_PORT
-    $java  = Test-PortOpen $env:SERVER_PORT
-    $py    = Test-PortOpen $env:AGENT_RUNTIME_PORT
+    $java  = Test-ServiceHealth "http://127.0.0.1:$env:SERVER_PORT/actuator/health" "UP"
+    $py    = Test-ServiceHealth "http://127.0.0.1:$env:AGENT_RUNTIME_PORT/healthz" "ok"
     Write-Host "=== 服务状态 ==="
     Write-Host ("PostgreSQL  {0}:5432   {1}" -f $env:POSTGRES_HOST, $(if ($pg) { "UP" } else { "DOWN" }))
     Write-Host ("Java API    :{0}        {1}" -f $env:SERVER_PORT, $(if ($java) { "UP" } else { "DOWN" }))
@@ -159,8 +175,39 @@ Write-Host "==> 启动 Agent Runtime（端口 $env:AGENT_RUNTIME_PORT）" -Foreg
 Stop-PortProcess ($env:AGENT_RUNTIME_PORT) "Agent Runtime"
 $pyLog = Join-Path $LogDir "agent-runtime.log"
 if (-not (Test-Path $RuntimePython)) { throw "Agent Runtime 虚拟环境不存在：$RuntimePython" }
-Start-Process -FilePath $RuntimePython -ArgumentList "-m","uvicorn","main:app","--app-dir","src","--port",$env:AGENT_RUNTIME_PORT `
-    -WorkingDirectory $RuntimeDir -RedirectStandardOutput $pyLog -RedirectStandardError "$pyLog.err" -WindowStyle Hidden | Out-Null
+Push-Location (Join-Path $RuntimeDir "src")
+try {
+    & $RuntimePython -m checkpoints.bootstrap
+    if ($LASTEXITCODE -ne 0) { throw "Checkpoint 初始化失败，后端未启动。" }
+} finally { Pop-Location }
+# 运行子进程继承环境前剥离业务库和迁移凭据；父进程恢复供 Java 使用。
+$runtimeKeys = @(
+    "AGENT_RUNTIME_DATABASE_URL", "AGENT_RUNTIME_PORT",
+    "MODEL_GATEWAY_API_KEY", "MODEL_GATEWAY_BASE_URL", "MODEL_GATEWAY_MODEL",
+    "SERVICE_AUTH_KEY_ACTIVE", "SERVICE_AUTH_KEY_PREVIOUS", "JAVA_TOOL_API_BASE_URL"
+)
+$projectKeys = @()
+if (Test-Path $envFile) {
+    $projectKeys = Get-Content $envFile | ForEach-Object {
+        if ($_ -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=') { $matches[1] }
+    }
+}
+$removedEnvironment = @{}
+try {
+    foreach ($entry in @(Get-ChildItem Env:)) {
+        if (($entry.Name -match '^(POSTGRES_|PG|MINIO_|AGENT_RUNTIME_MIGRATION_)') -or
+            (($projectKeys -contains $entry.Name) -and ($runtimeKeys -notcontains $entry.Name))) {
+            $removedEnvironment[$entry.Name] = $entry.Value
+            Remove-Item -LiteralPath ("Env:" + $entry.Name)
+        }
+    }
+    Start-Process -FilePath $RuntimePython -ArgumentList "-m","uvicorn","main:app","--app-dir","src","--port",$env:AGENT_RUNTIME_PORT `
+        -WorkingDirectory $RuntimeDir -RedirectStandardOutput $pyLog -RedirectStandardError "$pyLog.err" -WindowStyle Hidden | Out-Null
+} finally {
+    foreach ($key in $removedEnvironment.Keys) {
+        Set-Item -LiteralPath ("Env:" + $key) -Value $removedEnvironment[$key]
+    }
+}
 Write-Host "  日志: $pyLog"
 
 # 4. 启动 Java API
@@ -178,24 +225,14 @@ Write-Host "==> 等待服务健康检查" -ForegroundColor Cyan
 $deadline = (Get-Date).AddSeconds(150)
 $pyOk = $javaOk = $false
 while ((Get-Date) -lt $deadline) {
-    if (-not $pyOk)   { $pyOk   = Test-PortOpen $env:AGENT_RUNTIME_PORT }
-    if (-not $javaOk) { $javaOk = Test-PortOpen $env:SERVER_PORT }
+    $pyOk = Test-ServiceHealth "http://127.0.0.1:$env:AGENT_RUNTIME_PORT/healthz" "ok"
+    $javaOk = Test-ServiceHealth "http://127.0.0.1:$env:SERVER_PORT/actuator/health" "UP"
     if ($pyOk -and $javaOk) { break }
     Start-Sleep -Seconds 5
 }
 
 Show-Status
-if ($pyOk) {
-    $h = try { (Invoke-WebRequest -Uri "http://127.0.0.1:$env:AGENT_RUNTIME_PORT/healthz" -UseBasicParsing -TimeoutSec 5).Content } catch { "未响应" }
-    Write-Host "Agent Runtime /healthz: $h" -ForegroundColor Green
-} else {
-    Write-Host "Agent Runtime 未就绪，请查看日志: $pyLog.err" -ForegroundColor Red
-}
-if ($javaOk) {
-    $h = try { (Invoke-WebRequest -Uri "http://127.0.0.1:$env:SERVER_PORT/actuator/health" -UseBasicParsing -TimeoutSec 5).Content } catch { "未响应" }
-    Write-Host "Java API /actuator/health: $h" -ForegroundColor Green
-} else {
-    Write-Host "Java API 未就绪，请查看日志: $javaLog" -ForegroundColor Red
-}
-if (-not ($pyOk -and $javaOk)) { exit 1 }
-Write-Host "`n全部就绪。停止: .\start-dev.ps1 -Stop | 状态: .\start-dev.ps1 -Status" -ForegroundColor Cyan
+$pyOk = Test-ServiceHealth "http://127.0.0.1:$env:AGENT_RUNTIME_PORT/healthz" "ok"
+$javaOk = Test-ServiceHealth "http://127.0.0.1:$env:SERVER_PORT/actuator/health" "UP"
+Assert-ServicesReady $pyOk $javaOk
+Write-Host "全部就绪。停止: .\start-dev.ps1 -Stop | 状态: .\start-dev.ps1 -Status" -ForegroundColor Cyan
