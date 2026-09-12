@@ -1,10 +1,32 @@
 <script setup lang="ts">
 import { RouterView } from 'vue-router'
+import { ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
+
+const auth = useAuthStore()
+const router = useRouter()
+const loggingOut = ref(false)
+
+async function logout() {
+  loggingOut.value = true
+  try {
+    await auth.logout()
+  } catch {
+    // 本地会话已由 auth.logout() 清理；远端失败也必须离开受保护页面。
+  } finally {
+    await router.replace('/login')
+    loggingOut.value = false
+  }
+}
 </script>
 
 <template>
   <div class="repair-layout">
-    <header class="repair-header">维修端（骨架）</header>
+    <header class="repair-header">
+      <span>维修端（骨架）</span>
+      <el-button link type="primary" :loading="loggingOut" @click="logout">退出登录</el-button>
+    </header>
     <main class="repair-main">
       <RouterView />
     </main>
@@ -27,6 +49,9 @@ import { RouterView } from 'vue-router'
 }
 
 .repair-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   padding: var(--spacing-md);
   background: var(--color-surface);
   border-bottom: 1px solid var(--color-border);

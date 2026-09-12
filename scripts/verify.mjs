@@ -18,7 +18,7 @@ const npmCmd = isWindows ? 'npm.cmd' : 'npm'
 const osvScanner = isWindows ? 'osv-scanner.exe' : 'osv-scanner'
 const gitleaks = isWindows ? 'gitleaks.exe' : 'gitleaks'
 
-function run(step, cmd, args, cwd = ROOT) {
+function run(step, cmd, args, cwd = ROOT, extraEnv = {}) {
   const label = `[${step.name}] ${cmd} ${args.join(' ')}`
   console.log(`\n>>> ${label}`)
   // Windows 上 .cmd/.bat 包装器（npm.cmd/mvnw.cmd）必须经 shell 执行；参数均为简单 token，无引号风险
@@ -26,6 +26,7 @@ function run(step, cmd, args, cwd = ROOT) {
     cwd,
     stdio: 'inherit',
     shell: isWindows,
+    env: { ...process.env, ...extraEnv },
   })
   if (res.error) {
     console.error(`\n[FAILED] ${label}（${res.error.message}）`)
@@ -50,7 +51,9 @@ function verifyDaily() {
   run({ name: '前端单元测试（vitest）' }, npmCmd, ['run', 'test:web'])
 
   // 契约：OpenAPI 规范校验（TEST-CON-001）与生成 Client 一致性（TEST-CON-002）
-  run({ name: 'OpenAPI 3.1 校验（TEST-CON-001）' }, npmCmd, ['run', 'check:openapi'])
+  // Redocly 的版本检查在部分 Windows/Node 组合退出时触发 libuv async handle
+  // 断言；CI=1 仅关闭联网版本检查，不改变 OpenAPI lint 规则或结果。
+  run({ name: 'OpenAPI 3.1 校验（TEST-CON-001）' }, npmCmd, ['run', 'check:openapi'], ROOT, { CI: '1' })
   run({ name: '生成 Client 一致性（TEST-CON-002）' }, npmCmd, ['run', 'check:client'])
 
   // Java：编译、JUnit、Modulith 结构验证、Testcontainers 集成与 Migration（TEST-MIG-001/004）

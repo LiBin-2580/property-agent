@@ -497,13 +497,24 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
     }
 
     private OwnerAccountResponse toAccountResponse(OwnerAccount account, OwnerAccountBrief brief) {
+        String ownerName = brief != null && brief.contactName() != null ? brief.contactName() : "";
+        List<OwnerAccountResponse.OwnerAccountBindingItem> units = ownerUnitQueryService
+                .listBoundUnits(account.getTenantId(), account.getId())
+                .stream()
+                .map(unit -> new OwnerAccountResponse.OwnerAccountBindingItem(
+                        unit.bindingId(), unit.unitId(), unit.unitName(), account.getId(), ownerName,
+                        unit.isPrimaryPayer(),
+                        unit.effectiveFrom() == null ? null : unit.effectiveFrom().toString(),
+                        unit.effectiveTo() == null ? null : unit.effectiveTo().toString(),
+                        Long.toString(unit.version())))
+                .toList();
         return new OwnerAccountResponse(
                 account.getId(),
                 account.getContactId(),
-                brief != null ? brief.contactName() : null,
+                ownerName,
                 account.getPhone(),
                 account.getStatus(),
-                List.of(),
+                units,
                 Objects.toString(account.getVersion(), null));
     }
 }

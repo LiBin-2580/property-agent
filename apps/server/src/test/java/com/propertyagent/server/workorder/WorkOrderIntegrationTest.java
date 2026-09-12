@@ -404,6 +404,41 @@ class WorkOrderIntegrationTest {
     }
 
     @Test
+    void inspectionFailureRejectsUnauthorizedRoleAndRepeatedTransition() throws Exception {
+        Auth owner = loginOwner();
+        Auth manager = loginManager();
+        Auth repairer = loginRepairer();
+        JsonNode completed = completeForInspection(owner, manager, repairer, "inspection-negative");
+        String workOrderId = completed.get("id").asText();
+        String pendingVersion = completed.get("version").asText();
+
+        mockMvc.perform(post("/api/v1/work-orders/" + workOrderId + "/inspection")
+                        .with(xsrf(loginFinance())).header("If-Match", pendingVersion)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"passed\":true,\"comment\":\"越权验收\"}"))
+                .andExpect(status().isForbidden());
+        assertEquals("PENDING_INSPECTION", seed.queryForObject(
+                "SELECT status FROM work_order WHERE id=?", String.class, UUID.fromString(workOrderId)));
+
+        JsonNode returned = json(mockMvc.perform(post("/api/v1/work-orders/" + workOrderId + "/inspection")
+                        .with(xsrf(loginCustomerService())).header("If-Match", pendingVersion)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"passed\":false,\"comment\":\"仍有渗漏，退回维修\"}"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("IN_PROGRESS", returned.get("status").asText());
+
+        JsonNode repeated = json(mockMvc.perform(post("/api/v1/work-orders/" + workOrderId + "/inspection")
+                        .with(xsrf(manager)).header("If-Match", returned.get("version").asText())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"passed\":true,\"comment\":\"重复验收\"}"))
+                .andExpect(status().isConflict()).andReturn());
+        assertEquals("STATE_CONFLICT", repeated.get("code").asText());
+        assertEquals(1, seed.queryForObject(
+                "SELECT count(*) FROM work_order_event WHERE work_order_id=? AND action='INSPECTION_FAILED'",
+                Integer.class, UUID.fromString(workOrderId)));
+    }
+
+    @Test
     void assignmentL1IdempotencyReplaysTheOriginalSnapshot() throws Exception {
         Auth owner = loginOwner(); Auth manager = loginManager(); Auth repairer = loginRepairer();
         UUID repairerId = seed.queryForObject("SELECT id FROM internal_account WHERE username='wo-repairer'", UUID.class);
@@ -501,6 +536,26 @@ class WorkOrderIntegrationTest {
         return json(mockMvc.perform(post("/api/v1/owner/work-orders").with(xsrf(owner)).header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON).content(request(UNIT, "维修", description)))
                 .andExpect(status().isCreated()).andReturn());
+    }
+
+    private JsonNode completeForInspection(Auth owner, Auth manager, Auth repairer, String key) throws Exception {
+        JsonNode created = createOwnerOrder(owner, key, "待验收工单");
+        UUID repairerId = seed.queryForObject(
+                "SELECT id FROM internal_account WHERE username='wo-repairer'", UUID.class);
+        JsonNode assigned = json(mockMvc.perform(post("/api/v1/work-orders/" + created.get("id").asText() + "/assignments")
+                        .with(xsrf(manager)).header("If-Match", created.get("version").asText())
+                        .header("Idempotency-Key", key + "-assign")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"repairerId\":\"" + repairerId + "\",\"reason\":\"唯一匹配\"}"))
+                .andExpect(status().isOk()).andReturn());
+        JsonNode accepted = json(mockMvc.perform(post("/api/v1/repair/work-orders/" + created.get("id").asText() + "/accept")
+                        .with(xsrf(repairer)).header("If-Match", assigned.get("version").asText()))
+                .andExpect(status().isOk()).andReturn());
+        return json(mockMvc.perform(post("/api/v1/repair/work-orders/" + created.get("id").asText() + "/complete")
+                        .with(xsrf(repairer)).header("If-Match", accepted.get("version").asText())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"summary\":\"维修完成，等待验收\"}"))
+                .andExpect(status().isOk()).andReturn());
     }
 
     @Test

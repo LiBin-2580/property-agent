@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import { RouterView } from 'vue-router'
+import { ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
+const router = useRouter()
+const loggingOut = ref(false)
 const showAccounts = auth.hasAnyRole(['ROLE-001'])
 const showCommunity = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
 const showOwnerContacts = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003'])
@@ -16,6 +20,18 @@ const showBillGeneration = auth.hasAnyRole(['ROLE-003'])
 const showWorkOrders = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
 const showCollection = auth.hasAnyRole(['ROLE-001', 'ROLE-003'])
 const showAuditEvents = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003', 'ROLE-004'])
+
+async function logout() {
+  loggingOut.value = true
+  try {
+    await auth.logout()
+  } catch {
+    // 本地会话已由 auth.logout() 清理；远端失败也必须离开受保护页面。
+  } finally {
+    await router.replace('/login')
+    loggingOut.value = false
+  }
+}
 </script>
 
 <template>
@@ -51,7 +67,10 @@ const showAuditEvents = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003', 'RO
       </el-menu>
     </el-aside>
     <el-container>
-      <el-header class="admin-header">物业管理端（骨架）</el-header>
+      <el-header class="admin-header">
+        <span>物业管理端（骨架）</span>
+        <el-button link type="primary" :loading="loggingOut" @click="logout">退出登录</el-button>
+      </el-header>
       <el-main>
         <RouterView />
       </el-main>
@@ -81,6 +100,7 @@ const showAuditEvents = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003', 'RO
 .admin-header {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface);
 }

@@ -296,6 +296,36 @@ class OwnerPortalIntegrationTest {
         assertEquals(0, readJson(me).get("units").size(), "无绑定账号 units 必须为空数组");
     }
 
+    @Test
+    void ownerAccountManagementResponsesContainOnlyTenantBoundUnits() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        JsonNode detail = readJson(mockMvc.perform(get("/api/v1/owner-accounts/" + ACCOUNT_A_ID)
+                        .with(withXsrf(admin)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(2, detail.get("units").size());
+        List<String> unitIds = new ArrayList<>();
+        for (JsonNode binding : detail.get("units")) {
+            unitIds.add(binding.get("unitId").asText());
+            assertEquals(ACCOUNT_A_ID, binding.get("ownerAccountId").asText());
+            assertEquals("张三", binding.get("ownerName").asText());
+            assertTrue(binding.get("id").isString());
+            assertTrue(binding.get("effectiveFrom").isString());
+            assertTrue(binding.get("version").isString());
+        }
+        assertTrue(unitIds.containsAll(List.of(UNIT_1_ID, UNIT_2_ID)));
+        assertTrue(!unitIds.contains(UNIT_3_ID) && !unitIds.contains(UNIT_B_ID),
+                "账号详情不得包含其他业主或跨 Tenant 房屋");
+
+        JsonNode page = readJson(mockMvc.perform(get("/api/v1/owner-accounts")
+                        .with(withXsrf(admin)).param("keyword", OWNER_A_PHONE))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(1, page.get("total").asInt());
+        assertEquals(2, page.get("items").get(0).get("units").size());
+
+        mockMvc.perform(get("/api/v1/owner-accounts/" + ACCOUNT_B_ID).with(withXsrf(admin)))
+                .andExpect(status().isNotFound());
+    }
+
     // ---------- 存在性不泄露（TEST-SEC-005） ----------
 
     @Test

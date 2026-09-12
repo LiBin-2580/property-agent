@@ -51,9 +51,11 @@ public class OwnerUnitQueryServiceImpl implements OwnerUnitQueryService {
                         row -> (String) row.get("name"),
                         (a, b) -> a));
         return bindings.stream()
-                .map(b -> new BoundUnit(b.getUnitId(),
+                .map(b -> new BoundUnit(b.getId(), b.getUnitId(),
                         unitNames.getOrDefault(b.getUnitId(), ""),
-                        Boolean.TRUE.equals(b.getIsPrimaryPayer())))
+                        Boolean.TRUE.equals(b.getIsPrimaryPayer()),
+                        b.getEffectiveFrom(), b.getEffectiveTo(),
+                        b.getVersion() == null ? 0L : b.getVersion()))
                 .toList();
     }
 }

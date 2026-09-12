@@ -26,6 +26,14 @@ $RuntimePython = Join-Path $RuntimeDir ".venv\Scripts\python.exe"
 $LogDir     = Join-Path $env:TEMP "property-agent-dev"
 New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
 
+# JDK 17 NIO 在部分 Windows 机器上无法以用户 8.3 TEMP 路径创建 loopback pipe，
+# Tomcat 会报 "Unable to establish loopback connection"。子进程统一使用已验证的
+# 短路径；日志仍保留在上方原用户 TEMP 目录，便于沿用既有排障位置。
+$JavaTempDir = Join-Path $env:SystemDrive "Temp"
+New-Item -ItemType Directory -Path $JavaTempDir -Force | Out-Null
+$env:TEMP = $JavaTempDir
+$env:TMP = $JavaTempDir
+
 # ---- 默认环境变量（与 .env.example 一致）----
 $env:POSTGRES_HOST = "127.0.0.1"
 $env:POSTGRES_PORT = "5432"
@@ -55,9 +63,17 @@ if (Test-Path $envFile) {
     }
 }
 
-# ---- 探测 JDK 17（JAVA_HOME 无效时）----
+# ---- 探测 JDK 17（JAVA_HOME 无效或不是 17 时）----
+function Test-Java17Home([string]$Path) {
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $false }
+    $javaExe = Join-Path $Path "bin\java.exe"
+    $releaseFile = Join-Path $Path "release"
+    if (-not (Test-Path $javaExe) -or -not (Test-Path $releaseFile)) { return $false }
+    return (Get-Content -Raw $releaseFile) -match 'JAVA_VERSION="17\.'
+}
+
 function Resolve-JavaHome {
-    if ($env:JAVA_HOME -and (Test-Path (Join-Path $env:JAVA_HOME "bin\java.exe"))) { return }
+    if (Test-Java17Home -Path $env:JAVA_HOME) { return }
     $candidates = @(
         "D:\JAVA\JDK_17",
         "C:\Program Files\Java",
@@ -67,7 +83,7 @@ function Resolve-JavaHome {
     foreach ($c in $candidates) {
         if (Test-Path $c) {
             $jdk = Get-ChildItem $c -Directory -ErrorAction SilentlyContinue |
-                Where-Object { (Test-Path (Join-Path $_.FullName "bin\java.exe")) -and $_.Name -match "17" } |
+                Where-Object { Test-Java17Home -Path $_.FullName } |
                 Select-Object -First 1
             if ($jdk) { $env:JAVA_HOME = $jdk.FullName; return }
         }
@@ -125,7 +141,7 @@ if ($Status) {
 # 1. Docker 基础设施
 Write-Host "==> 检查 Docker 基础设施（compose: $ComposeDir）" -ForegroundColor Cyan
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { throw "未找到 docker 命令，请先安装并启动 Docker Desktop。" }
-& docker compose -f (Join-Path $ComposeDir "docker-compose.yml") up -d
+& docker compose -f (Join-Path $ComposeDir "docker-compose.yml") up -d --pull never
 if ($LASTEXITCODE -ne 0) { throw "docker compose up 失败，请检查 Docker 是否已启动。" }
 
 # 2. 等待 PostgreSQL
