@@ -1,7 +1,7 @@
 ---
 title: 变更日志
 status: Active
-version: 1.12.2
+version: 1.12.7
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -22,6 +22,8 @@ related_documents:
 ## Unreleased
 
 ### Fixed
+
+- M5/M6/M7 跨模块联动修复：恢复审批统一审批行优先锁序，其他审批保持业务对象优先锁序；过期 approve 不再遗留 RUNNING 幂等记录；Collection 与工单两组强制交错均稳定返回业务冲突而非数据库死锁。代码 `1dad1c3`，Java 705/705；第四轮代码复审及 CURRENT 修正后文档复核均 Approved。
 
 - Runtime 二轮修复：就绪检查验证实际 Saver 连接，避免新探针连接掩盖持久化连接断开；修正启动退出码测试假通过并增加空实现变异验证。独立复审已 Approved。
 

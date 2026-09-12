@@ -2,11 +2,31 @@
 
 **Date:** 2026-09-12
 **Branch:** feat/m8-agent-governance-operations
-**HEAD:** `881f9dd`（P010 独立 Review follow-up 代码；文档为后续独立提交）
+**Code commit:** `1dad1c3`（M5/M6/M7 跨模块联动修复）
 
 ## 最新 Runtime 专项状态
 
 后续审查发现 `881f9dd` 仍把迁移凭据留在服务进程，且存储故障健康检查误报成功（2 P1/1 P2）。本轮修复已自动验证，独立复审已 Approved，详见 `evidence/P010-runtime-boundary-fix.md`。以下 Approved 与测试数字保留为各提交的历史记录。
+
+## M5/M6/M7 跨模块联动审查（Approved）
+
+审查以当前实现和可执行测试为准，旧 evidence 中“等待后续接线”的记录只作为线索。初始发现及修复如下：
+
+1. **P1 — 审批目标类型错配：** Collection 审批原先固定写入 `collection`，导致按 `collectionTask` 失效催缴函审批时无法命中。现已显式映射 `COLLECTION_RESUME → serviceDispute`、`COLLECTION_LETTER_SEND → collectionTask`。
+2. **P1 — 恢复建议孤儿状态：** `markRecoveryPending` 原先吞掉审批创建异常。现已让状态转换、版本校验和审批创建保持同事务，任一步失败整体回滚。
+3. **P1 — 非批准终态未回退：** 恢复审批拒绝后原先停在 `RECOVERY_PENDING`。现由 approval 发布公开终态事件，collection 在同一事务提交前将 `REJECTED/RETURNED/WITHDRAWN/EXPIRED/INVALIDATED` 回退为 `SERVICE_RESOLVED`。
+4. **P1 — 暂停边界过早解除：** 原查询漏掉 `SERVICE_RESOLVED`。现将 `OPEN/SERVICE_RESOLVED/RECOVERY_PENDING` 全部视为未关闭争议，每日扫描在创建任务前和提醒前双重检查并维持房屋级暂停。
+5. **P2 — 关联工单对象边界缺失：** 创建争议现通过 workorder 公开端口验证工单属于同 Tenant、Community 和 Unit。
+6. **P2 — DAY_30 弱断言：** 回归现断言真实 `collectionTask` 审批的 target/status，并验证取消账单后变为 `INVALIDATED`。
+7. **复查新增缺口：** 执行器校验的 `VERSION_CONFLICT` 原先不使审批失效；批量过期先查后批量更新可能对并发中未实际更新的记录发布终态事件。现已统一状态/版本冲突失效逻辑，批量过期逐条条件更新且仅对成功更新记录发布事件；恢复执行器仅接受 `RECOVERY_PENDING`。
+8. **首轮独立复审 2 P1：** `closeDisputeAndResume` 原先忽略乐观锁更新失败并继续恢复任务；每日扫描的串行双查询无法封闭并发创建争议窗口。现以 `RECOVERY_PENDING + expectedVersion` 原子条件关闭，成功后才批量恢复 `pausedReason=DISPUTE` 的任务；新增 Tenant+Unit 事务级 advisory lock，统一覆盖争议创建/关闭、每日扫描、公共提醒 claim/send 与催缴函执行。
+9. **第二轮复审锁顺序 P1：** approve 原先先更新争议再更新审批，reject/return 先更新审批再由事件更新争议，可形成行锁环路。现所有人工决策先 `SELECT ... FOR UPDATE` 锁审批行并复核 `PENDING/version/expiry`；业务冲突的审批失效在外层回滚释放锁后进入 REQUIRES_NEW，过期则在已锁事务中提交 EXPIRED 后返回 409。真实 approve-vs-reject 强制交错在修复前稳定得到 PostgreSQL deadlock，修复后 approve 成功、reject 返回业务 409，审批 APPROVED、争议 CLOSED、任务 ACTIVE。
+10. **第三轮复审 2 P1：** 过期 approve 原先在 expiry 检查前创建 RUNNING，因 no-rollback 与 EXPIRED 一起提交；全局审批行锁又与工单取消/驳回的“工单行 → 审批行”形成反向锁序。现先只读检查 completed replay，再校验 PENDING/version/expiry，最后创建新 RUNNING；审批行长期锁仅用于会由终态事件反写争议的 `COLLECTION_RESUME`。expired approve 回归确认 EXPIRED、争议回退且 Key 无记录；工单 cancel-vs-approve 强制交错确认取消 200、审批 409、最终 CANCELLED/INVALIDATED 且无 assignment。
+11. **第四轮独立复审：** 代码 Approved，0 Blocking/P1；唯一 P2 为 CURRENT 内部旧 P009 版本和旧 Java 基线。CURRENT 修正后，独立文档复核 Approved，0 Blocking/P1/P2。最终代码提交为 `1dad1c3`。
+
+自动验证：早期修复和前三轮复审的 P1 均由新增测试先稳定复现。最终 Approval/Collection/WorkOrder 专项 77/77，两条新增 P1 回归分别 1/1，`mvnw.cmd -q clean verify` 705/705，0 failure/error/skipped，生成最终 JAR；`git diff --check` 通过。完整门禁期间的 Spring Session/Testcontainers 清理日志和 Surefire 退出清理提示未形成测试失败，Maven 退出码为 0。
+
+当前跨模块代码与文档结论均为 **Approved**。人工浏览器 UAT、兼容性、移动端、真实降级、缴费承诺、录屏和签字仍为 Pending；P009 不归档，不进入 M9。
 
 ## Java Backend
 
@@ -56,6 +76,7 @@
 - `mvnw.cmd clean verify`: **680/680 PASS**, 0 failures, 0 errors, 0 skipped, BUILD SUCCESS（2026-09-08）。
 - `mvnw.cmd -q clean verify`: **692/692 PASS**, 0 failures, 0 errors, 0 skipped（2026-09-12）；此前 3 项 Worker 失败未复现。
 - Review follow-up `mvnw.cmd -q clean verify`: **693/693 PASS**, 0 failures, 0 errors, 0 skipped（2026-09-12）。
+- M5/M6/M7 第三轮 follow-up `mvnw.cmd -q clean verify`: **705/705 PASS**, 0 failures, 0 errors, 0 skipped，BUILD SUCCESS（2026-09-12）；Approval/Collection/WorkOrder 专项 77/77，详见本文件的跨模块联动章节。
 - P010 工单验收、业主绑定与 Modulith 专项：**37/37 PASS**。
 - M8-4 final Review subset: **77/77 PASS**.
 - M8-5 final Review subset: **75/75 PASS**.

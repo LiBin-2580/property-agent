@@ -2,7 +2,7 @@
 title: M8 Agent 治理、审计与运营看板落地计划
 plan_id: P009
 status: Active
-version: 1.3.2
+version: 1.3.7
 owner: 曾旭辉
 reviewers:
   - 李彬
@@ -42,7 +42,7 @@ governing_document: docs/09-delivery-plan.md（M8 里程碑）
 
 ## 2. 当前工作区状态
 
-2026-09-12 最新状态：后续 Runtime 专项审查发现 2 P1/1 P2，修复已自动验证、独立复审已 Approved。此前 Approved 为历史基线，不能用于宣称当前只剩人工 UAT。见 P010 §17 与 `evidence/P010-runtime-boundary-fix.md`。
+2026-09-12 最新状态：Runtime 专项修复已独立复审 Approved。M5/M6/M7 跨模块联动第四轮代码复审 Approved（0 Blocking/P1）；唯一 CURRENT 文档 P2 已修正并经独立文档复核 Approved（0 Blocking/P1/P2）。代码 `1dad1c3`，Java 705/705。人工 UAT、录屏和签字仍 Pending。
 
 - 分支：`feat/m8-agent-governance-operations`。
 - Worktree：`.worktrees/m8`。
@@ -72,6 +72,7 @@ governing_document: docs/09-delivery-plan.md（M8 里程碑）
 - M8-7 已完成并通过独立 Review：三入口安全矩阵、FailedTask 可靠性、状态机和 Mock Gateway 十步黄金场景；代码 `f5f94b2`。
 - M8-8 文档已完成既有独立 Review：总 evidence 已同步，TEST-UAT-001 已补齐页面、十步黄金场景、真实 MiMo/降级和证据记录；P010-01/03 follow-up 最终复审 Approved，当前代码连续两轮客服 UAT 已通过。
 - P010 八项问题首轮由 `e71b628` 收口；独立 Review 发现的最小权限、注销失败、列表 N+1 和文档一致性问题已由 `881f9dd` 及后续文档提交修复，代码与文档 follow-up 复审均 Approved。完整 Java 693/693、Python 113/113、Web 95/95。
+- M5/M6/M7 跨模块联动修复代码 `1dad1c3` 已通过第四轮独立复审：`COLLECTION_RESUME` 决策统一“审批行 → Unit/争议”锁序，其他审批保持“目标对象 → 审批”；新 RUNNING 仅在 PENDING/version/expiry 通过后创建；两组强制交错无 deadlock/500。Java 705/705。CURRENT 文档一致性 P2 修正后独立复核 Approved。
 - M8-4～M8-7 独立 Review 已通过；其余人工页面 UAT、移动端、Chrome/Edge、缴费承诺、真实降级、录屏和签字仍待验收。P009 保持 Active，不进入 M9。
 - M8-3 最终生产链路复审已通过：幂等重放/冲突先校验业务域；Worker 仅在最终 FAILED 登记/回写；AgentRun attempts 与 CANCELLED 回写正确；租约过期迟到成功受条件更新保护。代码 `149127e`，三轮独立复审最终 Approved，Java 680/680。
 
@@ -411,6 +412,11 @@ git diff --check
 - [x] 2026-09-10：P010 UAT follow-up 经三轮独立 Review 最终 Approved（0 Blocking/P1/P2）；确定性咨询路由、共用 L3 安全清单、回答禁重试、检索 hard-negative/并列降级、UTF-16 及候选/正文边界均通过专项验证。同一对话两轮客服 UAT 通过（对话 `6d2d2f0b-da39-4585-9817-f5b7ac7a8c47`，AgentRun `ec213328-ec3d-4a13-9391-43dd19336e6e`、`fc7d3c86-172e-4127-ab5e-604e634aa41b`）；当时完整 Java 被 3 项 Worker 测试阻塞。
 - [x] 2026-09-12：P010 八项问题自动收口——代码 `e71b628`；Java 692/692、Python 111/111、Web 95/95，OpenAPI/Client/typecheck/lint/build 通过；此前 Worker 失败未复现。人工 UAT、兼容性、缴费承诺、录屏和签字保持 Pending。
 - [x] 2026-09-12：P010 独立 Review follow-up——代码 `881f9dd` 修复 Checkpoint 角色隔离、注销失败 Session 恢复风险、OwnerAccount 列表 N+1；同步修正 M9/M10 顺序、UAT 前置证据、P010 编号、P009 过时状态和 evidence SHA 历史。代码与文档复审均 Approved（0 Blocking/P1/P2）；Java 693/693、Python 113/113、Web 95/95。
+- [x] 2026-09-12：M5/M6/M7 跨模块联动审查与修复——关闭审批目标类型错配、恢复审批孤儿状态/非批准终态、目标版本竞争不失效、`SERVICE_RESOLVED` 提前催缴、关联工单越界和 DAY_30 弱断言；Collection 40/40、审批+Collection 52/52、联合专项 37/37、Java clean verify 698/698。实现与文档等待独立复审，P009 仍 Active。
+- [x] 2026-09-12：M5/M6/M7 首轮独立复审 2 P1 修复——恢复批准改为状态+版本条件更新，更新失败不恢复催缴；新增 Tenant+Unit 事务级 advisory lock，覆盖争议创建/关闭、每日扫描、公共提醒发送与催缴函执行；新增真实审批版本竞争、双事务强制交错和两类发送出口负向测试。针对性 44/44、Java clean verify 702/702；等待再次独立复审。
+- [x] 2026-09-12：M5/M6/M7 第二轮复审锁顺序 P1 修复——审批 Repository 增加行锁读取；approve/reject/return/withdraw 在执行器或终态事件前统一锁定并复核状态、version、expiry；冲突失效改为事务回滚后 REQUIRES_NEW，避免自锁；过期使用专用 no-rollback 异常保持 EXPIRED。approve-vs-reject 强制交错从稳定 deadlock 转为通过；专项 57/57、Java clean verify 703/703；等待第三轮独立复审。
+- [x] 2026-09-12：M5/M6/M7 第三轮复审 2 P1 修复——completed replay 查询与 RUNNING claim 拆分，expiry 校验先于新 claim；`FOR UPDATE` 仅对 `COLLECTION_RESUME` 决策持有，工单审批恢复目标对象优先锁序；新增 expired approve 无幂等残留及 WORK_ORDER_ASSIGNMENT cancel-vs-approve 强制交错。专项 77/77、Java clean verify 705/705；等待第四轮独立复审。
+- [x] 2026-09-12：M5/M6/M7 第四轮独立复审——代码 Approved（0 Blocking/P1，唯一 P2 为 CURRENT 旧版本/旧基线）；修正 CURRENT 后独立文档复核 Approved（0 Blocking/P1/P2）。代码提交 `1dad1c3`，Java 705/705；跨模块联动审查关闭，P009 继续等待人工 UAT。
 
 ## 13. 发现与意外
 
@@ -482,3 +488,8 @@ M8-8 文档已通过既有独立 Review；P010 首轮代码 `e71b628` 及 follow
 - 2026-09-12：P010 自动收口（v1.3.0）——代码 `e71b628` 完成工单验收、业主绑定、退出和本地启动配置，复核知识来源与新建工单；Java 692/692、Python 111/111、Web 95/95，OpenAPI/Client/typecheck/lint/build 通过。人工浏览器 UAT、兼容性、缴费承诺、录屏和签字待执行；P009 保持 Active，不进入 M9。
 - 2026-09-12：P010 独立 Review follow-up（v1.3.1）——代码 `881f9dd` 与文档修订关闭 3 P1/4 P2 及 evidence 历史错配，代码/文档复审均 Approved；Java 693/693、Python 113/113、Web 95/95；仅人工 UAT 仍 Pending。
 - 2026-09-12：v1.3.2 记录 Runtime 专项凭据/就绪修复，追加独立复审门禁；人工 UAT 保持 Pending。
+- 2026-09-12：v1.3.3 记录 M5/M6/M7 跨模块联动审查修复与 Java 698/698 证据；等待独立复审，人工 UAT 保持 Pending。
+- 2026-09-12：v1.3.4 记录首轮独立复审 2 P1 的条件关闭/事务锁修复及 Java 702/702 证据；等待再次独立复审，人工 UAT 保持 Pending。
+- 2026-09-12：v1.3.5 记录第二轮复审锁顺序 P1、审批行锁和回滚后失效修复及 Java 703/703；等待第三轮独立复审，人工 UAT 保持 Pending。
+- 2026-09-12：v1.3.6 记录第三轮复审 2 P1 的幂等 claim 顺序与选择性审批行锁修复及 Java 705/705；等待第四轮独立复审，人工 UAT 保持 Pending。
+- 2026-09-12：v1.3.7 记录第四轮代码复审 Approved 与 CURRENT 修正后文档复核 Approved；代码 `1dad1c3`，人工 UAT 保持 Pending。
