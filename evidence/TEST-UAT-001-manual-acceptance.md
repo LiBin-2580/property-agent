@@ -10,6 +10,8 @@
 
 ## 前置条件
 
+- [x] 当前 Runtime 专项修复独立复审通过（见 `evidence/P010-runtime-boundary-fix.md`；此前 `881f9dd` Approved 不覆盖后续发现）。
+
 - [x] 后端服务启动（`apps/server` Spring Boot）
 - [x] 前端服务启动（`apps/web` Vite dev server）
 - [x] 数据库已迁移至 V24.4

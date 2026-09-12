@@ -2,7 +2,7 @@
 
 **计划：** `docs/plans/active/P010-m10-uat-issue-fixes.md`
 **来源：** M8 UAT 观察记录
-**状态：** Active（八项问题的代码与自动验证已完成；P010-01/03 连续两轮真实客服 UAT 已通过；其余人工浏览器复验、兼容性、录屏和签字待完成）
+**状态：** Active（Runtime 专项修复已自动验证，独立复审已 Approved；人工 UAT/录屏/签字 Pending）
 **创建日期：** 2026-09-09
 
 | ID | 问题与复现 | 严重度 | 负责人 | 完成证据 |
@@ -64,3 +64,7 @@
 - `881f9dd` 已修复 Checkpoint 最小权限、注销失败旧 Session 恢复、OwnerAccount N+1，并完成四项文档一致性修正。
 - 当前门禁：Java 693/693、Python 113/113、Web 95/95；真实数据库角色隔离通过。
 - 代码与文档 follow-up 独立复审均 Approved（0 Blocking/P1/P2）；人工 UAT 未完成，因此本计划仍为 Active。
+
+## Runtime 后续专项（2026-09-12）
+
+2 P1/1 P2 已实施修复：独立初始化进程/服务环境过滤、真实 Checkpoint 就绪及 503 拒绝、启动脚本 HTTP/JSON 门禁。此修复独立复审已 Approved，不能沿用 `881f9dd` 的 Approved。验证证据见 `evidence/P010-runtime-boundary-fix.md`。

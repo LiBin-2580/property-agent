@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent 项目说明与运行入口
 status: Active
-version: 1.8.1
+version: 1.8.2
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -100,7 +100,7 @@ M1—M7 已完成并归档；M8/P010 的代码与自动验证已收口，当前�
 
 本地变量（数据库账号密码、serviceAuth 密钥等）默认取 `.env.example`；如需覆盖，复制为根目录 `.env`（不入库）后修改。
 
-脚本会强制使用已缓存镜像（`--pull never`），不会删除容器、镜像或数据库 volume；同时会忽略错误指向 Java 8 的 `JAVA_HOME`，自动寻找 JDK 17。Windows 上 Java 子进程使用 `C:\Temp`，规避用户 8.3 TEMP 路径导致的 `Unable to establish loopback connection`。Checkpoint 启动期以 `migration_role` 幂等建表并授权，实际 Runtime 连接固定使用最小权限 `agent_role`。
+脚本会强制使用已缓存镜像（`--pull never`），不会删除容器、镜像或数据库 volume；同时会忽略错误指向 Java 8 的 `JAVA_HOME`，自动寻找 JDK 17。Windows 上 Java 子进程使用 `C:\Temp`，规避用户 8.3 TEMP 路径导致的 `Unable to establish loopback connection`。脚本先运行独立 Checkpoint 初始化进程，成功后才启动 Runtime，并在创建服务子进程前去除业务库和迁移凭据。Runtime 仅使用 `agent_role`。就绪判断要求 HTTP 200 和正确 JSON 健康状态，失败返回非零退出码。
 
 > 注意：无 `.env` 的环境（CI、换机器）下 `MODEL_GATEWAY_API_KEY` 会落到 Agent Runtime 的占位默认值 `dev-placeholder`，真实 MiMo 联调必须配置 `.env` 或显式导出该变量。
 
@@ -110,7 +110,10 @@ M1—M7 已完成并归档；M8/P010 的代码与自动验证已收口，当前�
 # 1. 数据库与中间件
 docker compose -f infra/compose/docker-compose.yml up -d --pull never
 
-# 2. Agent Runtime（端口 8081；--app-dir src 必须带，否则报 service_auth 模块缺失）
+# 2. 先在独立进程初始化 Checkpoint（建议使用上方 start-dev.ps1 自动完成）
+# IDE/部署手动初始化：工作目录 agent-runtime/src，使用虚拟环境 Python 执行
+# python -m checkpoints.bootstrap；该进程仅接收迁移 DSN，服务进程不得继承。
+# 再启动 Agent Runtime（端口 8081）
 uv run uvicorn main:app --app-dir src --port 8081   # 在 agent-runtime/ 下执行
 
 # 3. Java API（端口 8080；密码来自 .env 或手动导出）
@@ -130,7 +133,7 @@ IDE 不读取 `.env`，直接运行 `main` 会报 `SCRAM-based authentication, b
 
 ### IDE 启动 Agent Runtime（PyCharm / VS Code）
 
-Agent Runtime 启动时会自动加载项目根 `.env`（`agent-runtime/src/env_loader.py`，不覆盖已存在的环境变量），因此 IDE 直接运行也能拿到 `AGENT_RUNTIME_DATABASE_URL`、`MODEL_GATEWAY_*` 等配置，无需手动导出。
+Agent Runtime 只从 `agent-runtime/.env` 加载运行配置白名单，不再读取项目根 `.env`。IDE 运行请在专属环境文件或 IDE 配置中提供 `AGENT_RUNTIME_DATABASE_URL`（agent_role）、`MODEL_GATEWAY_*`、`SERVICE_AUTH_KEY_*` 和 `JAVA_TOOL_API_BASE_URL`；不要配置迁移/业务库凭据。数据库需先用初始化命令准备。
 
 - **推荐：直接运行 `agent-runtime/src/main.py`**——`__main__` 入口按 `AGENT_RUNTIME_PORT`（默认 8081）启动，与 `start-dev.ps1` 行为一致。
 - 或配置 Run Configuration 运行 `uvicorn main:app --app-dir src --port 8081`（注意：`--port` 必须与 `AGENT_RUNTIME_PORT` 一致，不能写死 8000，否则 Java 投递不到）。
@@ -143,7 +146,7 @@ Agent Runtime 启动时会自动加载项目根 `.env`（`agent-runtime/src/env_
 同一个 PostgreSQL 容器承载两个相互隔离的逻辑数据库：
 
 - `property_app`：Java 业务事实库。Flyway V1～V24.4、账号、台账、对话、工单、账单、催缴、审批、审计和 Spring Session 都在这里；Java 运行使用 `application_role`，迁移使用 `migration_role`。
-- `agent_runtime`：Python/LangGraph Checkpoint 库，只保存编排进度和 Run metadata，不保存或替代业务事实；启动期的 `AGENT_RUNTIME_MIGRATION_DATABASE_URL` 由 `migration_role` 执行 `PostgresSaver.setup()` 和授权，持久化连接 `AGENT_RUNTIME_DATABASE_URL` 使用 `agent_role`，后者仅有 Checkpoint 必要 DML、没有 Schema CREATE，也不能连接 `property_app`。
+- `agent_runtime`：Python/LangGraph Checkpoint 库，只保存编排进度和 Run metadata，不保存或替代业务事实；独立命令 `python -m checkpoints.bootstrap`（工作目录 `agent-runtime/src`）通过 `AGENT_RUNTIME_MIGRATION_DATABASE_URL` 执行 `PostgresSaver.setup()` 和授权，命令退出后才启动服务；该变量不得注入 Runtime 服务。持久化连接 `AGENT_RUNTIME_DATABASE_URL` 使用 `agent_role`，后者仅有 Checkpoint 必要 DML、没有 Schema CREATE，也不能连接 `property_app`。
 
 首次创建 PostgreSQL volume 时，`infra/compose/pg-init/01-create-databases.sql` 会创建两个数据库；该脚本只在空 volume 初始化时执行。日常 `stop/start` 不会重建数据库。不要为解决普通连接问题删除 volume。
 
@@ -154,7 +157,9 @@ Agent Runtime 启动时会自动加载项目根 `.env`（`agent-runtime/src/env_
 3. `docker exec property-agent-db psql -U agent_role -d agent_runtime -c "SELECT to_regclass('public.checkpoints');"`：确认 Runtime Checkpoint 表。
 4. Java 出现 SCRAM/空密码时检查 `POSTGRES_APP_PASSWORD` 与 `POSTGRES_MIGRATION_PASSWORD`；Runtime 出现 Checkpoint 错误时检查 `AGENT_RUNTIME_DATABASE_URL` 是否误指向 `property_app`。
 5. 服务端口正常但 Agent 工具返回 502 时，检查系统代理；Runtime 未显式配置代理时不会继承 Windows 系统代理，本机 Java 调用保持直连。
-6. Runtime 健康但 Checkpoint 不可用时，确认 `.env` 同时配置 `AGENT_RUNTIME_DATABASE_URL`（agent_role）和 `AGENT_RUNTIME_MIGRATION_DATABASE_URL`（migration_role），然后重启 `start-dev.ps1`；不要改用 migration_role 作为长期 Runtime 连接。
+6. Runtime `/healthz` 返回 503 时，检查独立初始化是否成功、数据库连通性与 Checkpoint 权限；修复后重启服务。`/livez` 只表示进程存活，不能替代就绪检查。存储不可用时 Runtime 端点返回 503。
+
+部署时初始化作业和服务使用分离的 Secret、文件挂载和系统身份；不要把项目根 `.env` 挂入 Runtime 容器。本机同一 Windows 用户仍可访问工作区文件，环境过滤不构成操作系统沙箱。
 
 ### 验证
 
@@ -184,8 +189,7 @@ uv run ruff check .; uv run mypy src; uv run pytest           # Agent Runtime（
 - `MODEL_GATEWAY_BASE_URL`
 - `MODEL_GATEWAY_MODEL`
 - `AGENT_RUNTIME_DATABASE_URL`（agent_role，仅运行期 DML）
-- `AGENT_RUNTIME_MIGRATION_DATABASE_URL`（migration_role，仅启动期 DDL/授权）
-- `AGENT_RUNTIME_DATABASE_ROLE`（默认 `agent_role`）
+- `AGENT_RUNTIME_MIGRATION_DATABASE_URL`（仅独立初始化进程，migration_role）
 
 ## 项目负责人
 

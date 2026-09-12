@@ -1,7 +1,7 @@
 ---
 title: P010 M10 UAT 问题修复
 status: Active
-version: 1.0.7
+version: 1.0.8
 owner: 李彬
 created: 2026-09-09
 last_updated: 2026-09-12
@@ -188,6 +188,10 @@ M8（人工 UAT 发现的问题）。
 
 ## 16. 独立 Review follow-up（2026-09-12）
 
+### Runtime 边界追加修复（已实现，独立复审已 Approved）
+
+后续专项审查发现 2 P1/1 P2：服务进程仍持有迁移凭据，Checkpoint 失败时健康探针和启动脚本误报就绪。此前 Approved 不覆盖这些缺口。本轮把 DDL/授权移入独立初始化命令，Runtime 仅加载允许的低权限配置，增加数据库就绪探针与 503 拒绝，启动脚本以 HTTP/JSON 健康结果决定退出码。验证包括配置拒绝、环境过滤、初始化失败、断连、正常 Checkpoint 往返和启动失败退出码；无 Java/Web 业务改动，不重复其全量门禁。人工 UAT 保持 Pending。
+
 - Review 结论：首轮 Not Approved，0 Blocking、3 P1、4 P2。
 - 代码 `881f9dd`：Checkpoint 由 migration_role 启动期 DDL/授权，Runtime 连接使用 agent_role；真实库验证 agent_role 具备 Checkpoint DML、无 Schema CREATE、连接 property_app 被拒绝。
 - 代码 `881f9dd`：内部注销失败不再伪装成功，本地保留认证状态并提示重试；成功路径才清理状态并跳转登录页。
@@ -197,3 +201,11 @@ M8（人工 UAT 发现的问题）。
 - 代码 follow-up 复审：Approved，0 Blocking/P1/P2；确认三项代码问题全部关闭且未引入同级回归。
 - 文档 follow-up 复审：Approved，0 Blocking/P1/P2；确认交付顺序、UAT 前置、canonical 编号、P009 状态与 evidence SHA 全部一致。
 - 状态：代码与文档自动部分均 Approved；人工 UAT、录屏和签字仍 Pending，P010/M8/P009 不归档。
+
+## 17. Runtime 凭据与就绪边界修复（2026-09-12）
+
+第二轮审查追加 1 P1/1 P2 已修复：就绪检查增加 Saver 实连接探测与有界锁等待；退出码测试通过空实现变异验证敏感度。临时 PostgreSQL 验证单连接失效、重建恢复及全库断连，结果均符合预期。独立复审已 Approved，详见专项 evidence 第二轮记录。
+
+后续专项审查 Not Approved（2 P1/1 P2）；上一轮 `881f9dd` 的 Approved 仅为历史记录，未关闭本节缺口。初始化已移到独立 `checkpoints.bootstrap` 命令，服务配置不再含 migration_dsn，限制运行角色/数据库，专属环境文件按白名单加载，启动器在创建服务子进程前剥离迁移与业务库配置。`/healthz` 实查存储，`/livez` 仅检查存活，存储不可用拒绝 Runtime 请求。启动器必须通过 HTTP/JSON 检查，支持 Java 字节数组健康响应。测试过程和精确数字见 `evidence/P010-runtime-boundary-fix.md`。修改已自动验证，独立复审已 Approved；人工 UAT、录屏及签字 Pending，不关闭 P009/P010，不启动 M9。
+
+2026-09-12 最终独立复审 Approved（0 Blocking/P1/P2），代码 `2915f66`；Python 123/123，实连接故障及退出码变异验证通过。下一活动工作为 M5/M6/M7 跨模块只读 Review，不预设旧待接线记录仍是缺陷；人工 UAT 仍 Pending。

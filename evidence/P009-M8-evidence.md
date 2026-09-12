@@ -4,6 +4,10 @@
 **Branch:** feat/m8-agent-governance-operations
 **HEAD:** `881f9dd`（P010 独立 Review follow-up 代码；文档为后续独立提交）
 
+## 最新 Runtime 专项状态
+
+后续审查发现 `881f9dd` 仍把迁移凭据留在服务进程，且存储故障健康检查误报成功（2 P1/1 P2）。本轮修复已自动验证，独立复审已 Approved，详见 `evidence/P010-runtime-boundary-fix.md`。以下 Approved 与测试数字保留为各提交的历史记录。
+
 ## Java Backend
 
 ### Compilation

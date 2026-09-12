@@ -1,7 +1,7 @@
 ---
 title: 变更日志
 status: Active
-version: 1.12.1
+version: 1.12.2
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -22,6 +22,10 @@ related_documents:
 ## Unreleased
 
 ### Fixed
+
+- Runtime 二轮修复：就绪检查验证实际 Saver 连接，避免新探针连接掩盖持久化连接断开；修正启动退出码测试假通过并增加空实现变异验证。独立复审已 Approved。
+
+- Runtime 后续边界修复：Checkpoint 初始化独立进程、服务低权限配置白名单、数据库就绪故障 503、启动脚本 HTTP/JSON 门禁（含 Java 字节数组响应）。当前已自动验证，独立复审已 Approved。
 
 - P010 Review follow-up：Checkpoint 改为 `migration_role` 启动期建表/授权、`agent_role` 运行期 DML，恢复双数据库最小权限；业主账号列表按整页批量读取绑定，消除 N+1；内部账号注销失败时保留当前认证并提示重试，避免旧 Session 被路由守卫重新认证。当前完整门禁 Java 693/693、Python 113/113、Web 95/95。
 - P010 自动收口：管理端工单详情补齐验收通过/退回链路及权限/冲突保护；业主账号 API 返回真实绑定房屋并验证跨 Tenant 隔离；管理端与维修端补齐退出登录；业主新建工单和知识来源展示完成自动验证；双数据库配置、JDK 17 启动、Docker `--pull never` 与 Redocly Windows 验证流程完成修正。当前完整门禁 Java 692/692、Python 111/111、Web 95/95；人工浏览器 UAT 与录屏仍待完成。

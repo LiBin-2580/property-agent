@@ -2,7 +2,7 @@
 title: M8 Agent 治理、审计与运营看板落地计划
 plan_id: P009
 status: Active
-version: 1.3.1
+version: 1.3.2
 owner: 曾旭辉
 reviewers:
   - 李彬
@@ -41,6 +41,8 @@ governing_document: docs/09-delivery-plan.md（M8 里程碑）
 6. `US-010` 黄金场景可以在管理端、维修端和业主端完整观察，关联对象可互相跳转，自动与人工动作共享 correlationId。
 
 ## 2. 当前工作区状态
+
+2026-09-12 最新状态：后续 Runtime 专项审查发现 2 P1/1 P2，修复已自动验证、独立复审已 Approved。此前 Approved 为历史基线，不能用于宣称当前只剩人工 UAT。见 P010 §17 与 `evidence/P010-runtime-boundary-fix.md`。
 
 - 分支：`feat/m8-agent-governance-operations`。
 - Worktree：`.worktrees/m8`。
@@ -373,7 +375,7 @@ git diff --check
 - [x] 2026-09-01：M8-1 Review follow-up round 2——event_hash 幂等冲突检测、ApplicationEventPublisher 事务事件发布、ToolPipeline 真实 @Transactional、context 递归安全、业务域映射、Approval L2。Java 361/361。
 - [x] 2026-09-02：M8-1 Review follow-up round 3 完成——ON CONFLICT(id) DO NOTHING 幂等（无 SAVEPOINT）、event_hash 全业务字段覆盖（canonical Jackson JSON + SHA-256）、ToolPipeline 统一异常出口（SUCCESS/REJECTED/FAILURE，每次最多一条审计）、HTTP Validation 与 Idempotency-Key 进入 Pipeline（precondition 可选参数）、TenantContext 作用域隔离与恢复、可信 businessDomain（trustedBusinessDomain 映射 agentType→domain）、FailedTaskService 接口显式 businessDomain（无默认重载）、WorkItemService 共享类型显式 domain（L3_CASE/APPROVAL/FAILED_TASK）、application_role 最小权限（SELECT/INSERT allowed, UPDATE/DELETE SQLState 42501）、append-only trigger 兜底（superuser UPDATE/DELETE SQLState P0001）。Java 401/401。
 - [x] 2026-09-02：M8-1d 独立全量验证完成——Java clean verify 连续两次 401/401（0 failure, 0 error, 0 skipped）、13 项专项 Java 测试全绿、Python ruff/mypy/pytest 89/89 全绿、前端 typecheck/lint(0 errors, 41 warnings)/test 73/build 全绿、OpenAPI 71 warnings、client drift 0、git diff --check 0。证据见 `evidence/P009-M8-1-evidence.md`。等待项目负责人 Review。
-- [x] 2026-09-02：M8-2 Review Blocking 已修复——删除客户端 Tenant/Community Header，改用 TenantContext.current()；权限校验移入 Service 层；真实目标校验（OwnerAccountQueryService/ConversationContextQueryService/CollectionControlQueryService）；DTO 使用 ScopeType 枚举 + @Valid；pause 幂等改用 idempotency_record + AgentControlPauseIdempotencyService（类型安全序列化）；原子 INSERT ON CONFLICT DO NOTHING；V24_1 删除 business_key 列；MockMvc + SecurityMockMvcRequestPostProcessor 真实 HTTP 测试 26 项。Java 427/427。等待独立 Review。
+- [x] 2026-09-02：M8-2 Review Blocking 已修复——删除客户端 Tenant/Community Header，改用 TenantContext.current()；权限校验移入 Service 层；真实目标校验（OwnerAccountQueryService/ConversationContextQueryService/CollectionControlQueryService）；DTO 使用 ScopeType 枚举 + @Valid；pause 幂等改用 idempotency_record + AgentControlPauseIdempotencyService（类型安全序列化）；原子 INSERT ON CONFLICT DO NOTHING；V24_1 删除 business_key 列；MockMvc + SecurityMockMvcRequestPostProcessor 真实 HTTP 测试 26 项。Java 427/427。等独立 Review 已 Approved。
 - [x] 2026-09-03：M8 链路断点修复（开发分支 `fix/m8-agent-link-breakpoints`，方案 A 已确认；其中断点 1-3 与主线 ab75af9 独立修复同一问题，合并时以"发送方语义 + PAUSED 双级检查"为准汇合）——① MessageSendService 登记条件按发送方语义改为"业主（OWNER）或客服补录（STAFF 且 channel≠OWNER_WEB）"，对齐 AI Agent Spec §6.3（客服补录触发为主线补充项）；② 对话级 PAUSED 双级检查：发布侧 ConversationAutomationGate 端口预拦（主线架构）+ AgentRunRegistrationListener 监听侧拦截（与 processing_state=PROCESSING 置位原子完成，本分支补充）；③ RuntimeClient 默认端口 8000→8081 + application.yml 新增 `app.agent-runtime.url`（`.env.example` 补 AGENT_RUNTIME_URL/JAVA_TOOL_API_BASE_URL/AGENT_RUNTIME_DATABASE_URL）；④ registry.py 四个 M4 工具路径 `/internal/tools/`→`/internal/agent-tools/` 对齐 Java Controller 与契约；⑤-⑧ 冒烟修复 payload 422、checkpoint 连接、main.py 依赖注入与 list_run_metadata 自死锁、reply-message 双层幂等解耦；另补 Agent Runtime IDE 直跑支持（自动加载 .env）。本地三服务真实网关手工冒烟全链路打通。
 - [x] 2026-09-03：M8-3a 失败任务契约与编码就绪——拆分 M8-3 为 M8-3a～M8-3g；清理 P009 §2 状态（M8-2 已完成、Java 492/492、API v1.1.2）；冻结 Migration 为 V24_2__failed_task_lifecycle.sql；校准 FailedTaskResponse/Status/SourceType/RetryResponse；新增 FailedTaskConflictProblem（VERSION_CONFLICT 返回 current FailedTaskResponse）；冻结来源 SPI（AGENT_RUN/WORKFLOW_TASK 仅通过公开端口）；冻结 business key（takeover: failed-task:takeover:{failedTaskId}、retry: failed-task:retry:{failedTaskId}:v{expectedVersion}）；明确状态机、角色域、404/403/409、幂等和审计规则；OpenAPI v1.1.2、Client 重新生成。check:openapi/check:client/typecheck:web/git diff --check 全部 exit 0。不写 Migration/Controller/Service。
 - [x] 2026-09-03：M8-3a Review follow-up——API v1.1.2 元数据四处统一（x-doc.version/info.version/description/last_updated）；三类 409 统一返回 FailedTaskConflictProblem（current 为必填，前端无需猜子类型）；V24_2 完整冻结（task_id→source_id RENAME、旧数据回填、CHECK 约束、状态一致性、RLS USING+WITH CHECK、不可删除 trigger、索引、Flyway forward-only 验证）；来源 SPI 接口冻结（FailedTaskSourceHandler + FailedTaskRetryResultService，operations 只依赖自己的 API/SPI）；Domain Model v1.0.4/System Design v1.0.3/Product Design v1.0.4/Traceability v1.0.8 文档传播。契约冻结实现完成，Review follow-up 中；M8-3b 未开始。
@@ -466,7 +468,7 @@ M8-8 文档已通过既有独立 Review；P010 首轮代码 `e71b628` 及 follow
 - 2026-08-31：Review follow-up 轮 4（最终）— businessDomain 角色裁剪、审批事件域映射、权限模型最终修正。
 - 2026-08-31：李彬确认 M8-0 方案并允许 stacked implementation；BLK-P009-001~006 全部 Closed；P009 Review → Active v1.0.0；编码就绪 Ready。
 - 2026-09-02：M8-1 全部实现完成（M8-1a/b/c/d），独立全量验证通过（Java 401/401、Python 89/89、前端 73/73）；P009 升级为 v1.1.0；等待项目负责人 Review。
-- 2026-09-02：M8-2 Review Blocking 修复——安全上下文从 TenantContext.current() 获取、权限移入 Service、真实目标校验、类型安全幂等、MockMvc 真实 HTTP 测试、V24_1 迁移。Java 427/427。等待独立 Review。
+- 2026-09-02：M8-2 Review Blocking 修复——安全上下文从 TenantContext.current() 获取、权限移入 Service、真实目标校验、类型安全幂等、MockMvc 真实 HTTP 测试、V24_1 迁移。Java 427/427。等独立 Review 已 Approved。
 - 2026-09-03：M8-3a 失败任务契约与编码就绪（v1.2.0）——拆分 M8-3 为 M8-3a～M8-3g；新增 FailedTaskConflictProblem；OpenAPI v1.1.2；冻结 Migration V24_2、来源 SPI、business key；文档传播完成。仅文档/OpenAPI/Client 变更，不写 Migration/Controller/Service。
 - 2026-09-03：M8-3a Review follow-up（v1.2.0 不升版）——API v1.1.2 元数据统一（info.version/description）；三类 409 统一返回 FailedTaskConflictProblem；V24_2 完整冻结（RENAME COLUMN、旧数据回填、CHECK/状态一致性/RLS USING+WITH CHECK/不可删除 trigger/索引）；来源 SPI 接口冻结（FailedTaskSourceHandler + FailedTaskRetryResultService）；Domain Model v1.0.4/System Design v1.0.3/Product Design v1.0.4/Traceability v1.0.8 文档传播。
 - 2026-09-03：M8-3b V24_2 Migration 与 FailedTask 实体增强（v1.2.0 不升版）——V24_2 迁移实现、FailedTask 实体字段扩展、调用方更新、MigrationTest 覆盖。Java compile clean。
@@ -479,3 +481,4 @@ M8-8 文档已通过既有独立 Review；P010 首轮代码 `e71b628` 及 follow
 - 2026-09-10：P010 客服连续 UAT 与 follow-up Review 修复（v1.2.9）——当前代码同一对话连续两轮真实 UAT 通过；三轮 follow-up Review 共关闭 4 P1/3 P2 并最终 Approved，专项自动验证通过；完整 Java 被 3 项范围外 Worker 测试阻塞，M8 其余页面 UAT/录屏/缴费承诺待执行；P009 保持 Active。
 - 2026-09-12：P010 自动收口（v1.3.0）——代码 `e71b628` 完成工单验收、业主绑定、退出和本地启动配置，复核知识来源与新建工单；Java 692/692、Python 111/111、Web 95/95，OpenAPI/Client/typecheck/lint/build 通过。人工浏览器 UAT、兼容性、缴费承诺、录屏和签字待执行；P009 保持 Active，不进入 M9。
 - 2026-09-12：P010 独立 Review follow-up（v1.3.1）——代码 `881f9dd` 与文档修订关闭 3 P1/4 P2 及 evidence 历史错配，代码/文档复审均 Approved；Java 693/693、Python 113/113、Web 95/95；仅人工 UAT 仍 Pending。
+- 2026-09-12：v1.3.2 记录 Runtime 专项凭据/就绪修复，追加独立复审门禁；人工 UAT 保持 Pending。
