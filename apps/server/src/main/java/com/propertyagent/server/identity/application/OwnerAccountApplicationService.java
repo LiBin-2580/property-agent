@@ -315,8 +315,12 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
         Map<UUID, OwnerAccountBrief> briefs = accounts.isEmpty() ? Map.of()
                 : accountRepository.findBriefs(ctx.tenantId(),
                         accounts.stream().map(OwnerAccount::getId).toList());
+        Map<UUID, List<OwnerUnitQueryService.BoundUnit>> boundUnits = accounts.isEmpty() ? Map.of()
+                : ownerUnitQueryService.listBoundUnitsByOwnerAccountIds(ctx.tenantId(),
+                        accounts.stream().map(OwnerAccount::getId).toList());
         List<OwnerAccountResponse> items = accounts.stream()
-                .map(a -> toAccountResponse(a, briefs.get(a.getId())))
+                .map(a -> toAccountResponse(a, briefs.get(a.getId()),
+                        boundUnits.getOrDefault(a.getId(), List.of())))
                 .toList();
         return new OwnerAccountPage(offset, limit, total, items);
     }
@@ -497,24 +501,34 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
     }
 
     private OwnerAccountResponse toAccountResponse(OwnerAccount account, OwnerAccountBrief brief) {
-        String ownerName = brief != null && brief.contactName() != null ? brief.contactName() : "";
-        List<OwnerAccountResponse.OwnerAccountBindingItem> units = ownerUnitQueryService
-                .listBoundUnits(account.getTenantId(), account.getId())
-                .stream()
-                .map(unit -> new OwnerAccountResponse.OwnerAccountBindingItem(
-                        unit.bindingId(), unit.unitId(), unit.unitName(), account.getId(), ownerName,
-                        unit.isPrimaryPayer(),
-                        unit.effectiveFrom() == null ? null : unit.effectiveFrom().toString(),
-                        unit.effectiveTo() == null ? null : unit.effectiveTo().toString(),
-                        Long.toString(unit.version())))
+        return toAccountResponse(account, brief,
+                ownerUnitQueryService.listBoundUnits(account.getTenantId(), account.getId()));
+    }
+
+    private OwnerAccountResponse toAccountResponse(
+            OwnerAccount account, OwnerAccountBrief brief,
+            List<OwnerUnitQueryService.BoundUnit> boundUnits) {
+        List<OwnerAccountResponse.OwnerAccountBindingItem> units = boundUnits.stream()
+                .map(unit -> toBindingItem(account, brief, unit))
                 .toList();
         return new OwnerAccountResponse(
                 account.getId(),
                 account.getContactId(),
-                ownerName,
+                brief != null && brief.contactName() != null ? brief.contactName() : "",
                 account.getPhone(),
                 account.getStatus(),
                 units,
                 Objects.toString(account.getVersion(), null));
+    }
+
+    private OwnerAccountResponse.OwnerAccountBindingItem toBindingItem(
+            OwnerAccount account, OwnerAccountBrief brief, OwnerUnitQueryService.BoundUnit unit) {
+        String ownerName = brief != null && brief.contactName() != null ? brief.contactName() : "";
+        return new OwnerAccountResponse.OwnerAccountBindingItem(
+                unit.bindingId(), unit.unitId(), unit.unitName(), account.getId(), ownerName,
+                unit.isPrimaryPayer(),
+                unit.effectiveFrom() == null ? null : unit.effectiveFrom().toString(),
+                unit.effectiveTo() == null ? null : unit.effectiveTo().toString(),
+                Long.toString(unit.version()));
     }
 }

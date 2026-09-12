@@ -25,3 +25,10 @@ CREATE DATABASE agent_runtime;
 -- 2. 库 Owner 交给 migration_role（需在角色创建后执行）
 ALTER DATABASE property_app OWNER TO migration_role;
 ALTER DATABASE agent_runtime OWNER TO migration_role;
+
+-- 3. 首次启动即收紧库级连接；Checkpoint 表及 DML 授权由 Runtime 启动期
+-- migration_role setup 完成，agent_role 始终不获得 Schema CREATE。
+REVOKE CONNECT ON DATABASE property_app FROM PUBLIC;
+GRANT CONNECT ON DATABASE property_app TO migration_role, application_role;
+REVOKE CONNECT ON DATABASE agent_runtime FROM PUBLIC;
+GRANT CONNECT ON DATABASE agent_runtime TO migration_role, agent_role;

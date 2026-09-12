@@ -65,11 +65,8 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function logout(): Promise<void> {
-    try {
-      await internalLogout()
-    } finally {
-      clear()
-    }
+    await internalLogout()
+    clear()
   }
 
   function clear() {

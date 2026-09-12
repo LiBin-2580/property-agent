@@ -11,7 +11,9 @@ from __future__ import annotations
 import logging
 from typing import Any, Protocol, cast
 
+import psycopg
 from langgraph.checkpoint.postgres import PostgresSaver
+from psycopg import sql
 
 from checkpoints.config import CheckpointConfig
 from checkpoints.runtime_state import RUN_METADATA_KEY, RunMetadata
@@ -66,13 +68,48 @@ class CheckpointManager:
         # pipeline=False：langgraph pipeline 模式在 psycopg 3.3.4 下裸 cursor
         # 查询（list_run_metadata）卡 ClientRead（M8 链路修复实测）；单进程单
         # 连接场景用非 pipeline 模式足够且稳定。
+        if self._config.migration_dsn:
+            self._prepare_schema()
+
         ctx = PostgresSaver.from_conn_string(self._config.dsn, pipeline=False)
         self._saver = ctx.__enter__()
         # 持有 ctx，避免生成器被 GC 关闭底层连接（from_conn_string 内部 with conn）
         self._conn_ctx = ctx
-        # setup() 是幂等的（CREATE TABLE IF NOT EXISTS）
-        self._saver.setup()
+        # 无独立 Migration DSN 时保留既有单连接模式；配置 Migration DSN 时，
+        # DDL 已由 migration_role 完成，运行连接只持有 Checkpoint DML。
+        if not self._config.migration_dsn:
+            self._saver.setup()
         logger.info("checkpoint_setup_done")
+
+    def _prepare_schema(self) -> None:
+        """以 migration_role 幂等建表并把必要 DML 授予 Runtime 角色。"""
+        with PostgresSaver.from_conn_string(
+            self._config.migration_dsn, pipeline=False
+        ) as migration_saver:
+            migration_saver.setup()
+
+        role = sql.Identifier(self._config.runtime_role)
+        database = sql.Identifier("agent_runtime")
+        with psycopg.connect(self._config.migration_dsn, autocommit=True) as connection:
+            connection.execute(
+                sql.SQL("REVOKE CONNECT ON DATABASE {} FROM PUBLIC").format(database)
+            )
+            connection.execute(
+                sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(database, role)
+            )
+            connection.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(role))
+            connection.execute(sql.SQL("REVOKE CREATE ON SCHEMA public FROM {}").format(role))
+            connection.execute(
+                sql.SQL(
+                    "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {}"
+                ).format(role)
+            )
+            connection.execute(
+                sql.SQL(
+                    "ALTER DEFAULT PRIVILEGES IN SCHEMA public "
+                    "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {}"
+                ).format(role)
+            )
 
     def close(self) -> None:
         """释放连接资源。"""

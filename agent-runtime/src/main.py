@@ -81,6 +81,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Checkpoint Manager
     checkpoint_config = CheckpointConfig(
         dsn=os.environ.get("AGENT_RUNTIME_DATABASE_URL", ""),
+        migration_dsn=os.environ.get("AGENT_RUNTIME_MIGRATION_DATABASE_URL", ""),
+        runtime_role=os.environ.get("AGENT_RUNTIME_DATABASE_ROLE", "agent_role"),
         enabled=bool(os.environ.get("AGENT_RUNTIME_DATABASE_URL")),
     )
     checkpoint_manager = CheckpointManager(checkpoint_config)

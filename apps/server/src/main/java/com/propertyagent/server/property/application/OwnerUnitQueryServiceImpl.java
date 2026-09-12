@@ -8,6 +8,8 @@ import com.propertyagent.server.property.repository.PropertyUnitMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -34,14 +36,28 @@ public class OwnerUnitQueryServiceImpl implements OwnerUnitQueryService {
     @Override
     @Transactional(readOnly = true)
     public List<BoundUnit> listBoundUnits(UUID tenantId, UUID ownerAccountId) {
+        return listBoundUnitsByOwnerAccountIds(tenantId, List.of(ownerAccountId))
+                .getOrDefault(ownerAccountId, List.of());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<UUID, List<BoundUnit>> listBoundUnitsByOwnerAccountIds(
+            UUID tenantId, Collection<UUID> ownerAccountIds) {
+        List<UUID> accountIds = ownerAccountIds == null ? List.of()
+                : ownerAccountIds.stream().distinct().toList();
+        if (accountIds.isEmpty()) {
+            return Map.of();
+        }
         List<PropertyOwnerBinding> bindings = bindingMapper.selectList(
                 new LambdaQueryWrapper<PropertyOwnerBinding>()
                         .eq(PropertyOwnerBinding::getTenantId, tenantId)
-                        .eq(PropertyOwnerBinding::getOwnerAccountId, ownerAccountId)
+                        .in(PropertyOwnerBinding::getOwnerAccountId, accountIds)
                         .isNull(PropertyOwnerBinding::getEffectiveTo)
+                        .orderByAsc(PropertyOwnerBinding::getOwnerAccountId)
                         .orderByAsc(PropertyOwnerBinding::getEffectiveFrom));
         if (bindings.isEmpty()) {
-            return List.of();
+            return Map.of();
         }
         Map<UUID, String> unitNames = unitMapper.selectNamesByIds(tenantId,
                         bindings.stream().map(PropertyOwnerBinding::getUnitId).toList())
@@ -50,12 +66,14 @@ public class OwnerUnitQueryServiceImpl implements OwnerUnitQueryService {
                         row -> (UUID) row.get("id"),
                         row -> (String) row.get("name"),
                         (a, b) -> a));
-        return bindings.stream()
-                .map(b -> new BoundUnit(b.getId(), b.getUnitId(),
-                        unitNames.getOrDefault(b.getUnitId(), ""),
-                        Boolean.TRUE.equals(b.getIsPrimaryPayer()),
-                        b.getEffectiveFrom(), b.getEffectiveTo(),
-                        b.getVersion() == null ? 0L : b.getVersion()))
-                .toList();
+        return bindings.stream().collect(Collectors.groupingBy(
+                PropertyOwnerBinding::getOwnerAccountId,
+                LinkedHashMap::new,
+                Collectors.mapping(b -> new BoundUnit(b.getId(), b.getUnitId(),
+                                unitNames.getOrDefault(b.getUnitId(), ""),
+                                Boolean.TRUE.equals(b.getIsPrimaryPayer()),
+                                b.getEffectiveFrom(), b.getEffectiveTo(),
+                                b.getVersion() == null ? 0L : b.getVersion()),
+                        Collectors.toList())));
     }
 }

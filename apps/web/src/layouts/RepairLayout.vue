@@ -2,6 +2,7 @@
 import { RouterView } from 'vue-router'
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
@@ -12,10 +13,10 @@ async function logout() {
   loggingOut.value = true
   try {
     await auth.logout()
-  } catch {
-    // 本地会话已由 auth.logout() 清理；远端失败也必须离开受保护页面。
-  } finally {
     await router.replace('/login')
+  } catch {
+    ElMessage.error('退出登录失败，请重试')
+  } finally {
     loggingOut.value = false
   }
 }

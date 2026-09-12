@@ -26,7 +26,7 @@ describe('internal logout', () => {
     expect(auth.status).toBe('idle')
   })
 
-  it('still clears local session state when the endpoint fails', async () => {
+  it('keeps the authenticated state when the endpoint fails', async () => {
     vi.mocked(internalLogout).mockRejectedValue(new Error('network error'))
     const auth = useAuthStore()
     auth.user = {
@@ -40,7 +40,7 @@ describe('internal logout', () => {
     auth.status = 'authenticated'
 
     await expect(auth.logout()).rejects.toThrow('network error')
-    expect(auth.user).toBeNull()
-    expect(auth.status).toBe('idle')
+    expect(auth.user?.accountId).toBe('account-1')
+    expect(auth.status).toBe('authenticated')
   })
 })
