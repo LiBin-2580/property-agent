@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent 项目说明与运行入口
 status: Active
-version: 1.6.0
+version: 1.8.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-12
+last_updated: 2026-09-12
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 项目安装与运行入口
@@ -51,9 +51,7 @@ GitHub 私有仓库：`git@github.com:LiBin-2580/property-agent.git`。
 
 ## 当前状态
 
-项目治理基线、GitHub 双人协作入口与工程基础已经建立：Project Context、V1 PRD、Product Design、Domain Model、System Design、API Contract、AI Agent Spec、Quality Spec 和追踪矩阵均已 Active；Java 后端骨架、数据库基线、前端三端骨架、Agent Runtime 骨架和统一验证命令已交付，M1（工程底座）与 M2（身份与基础台账）里程碑已完成并通过人工验收（详见 `docs/CURRENT.md` 与 `evidence/P003-M2-6-evidence.md`）。
-
-下一里程碑（M3/M4/M6 并行窗口）ExecPlan 待创建，见 `docs/09-delivery-plan.md` §6.2。
+M1—M7 已完成并归档；M8/P010 的代码与自动验证已收口，当前等待剩余人工浏览器 UAT、兼容性、缴费承诺、录屏和负责人签字。准确进度、阻塞和下一步以 `docs/CURRENT.md` 为准。
 
 ## 技术栈
 
@@ -102,13 +100,15 @@ GitHub 私有仓库：`git@github.com:LiBin-2580/property-agent.git`。
 
 本地变量（数据库账号密码、serviceAuth 密钥等）默认取 `.env.example`；如需覆盖，复制为根目录 `.env`（不入库）后修改。
 
+脚本会强制使用已缓存镜像（`--pull never`），不会删除容器、镜像或数据库 volume；同时会忽略错误指向 Java 8 的 `JAVA_HOME`，自动寻找 JDK 17。Windows 上 Java 子进程使用 `C:\Temp`，规避用户 8.3 TEMP 路径导致的 `Unable to establish loopback connection`。
+
 > 注意：无 `.env` 的环境（CI、换机器）下 `MODEL_GATEWAY_API_KEY` 会落到 Agent Runtime 的占位默认值 `dev-placeholder`，真实 MiMo 联调必须配置 `.env` 或显式导出该变量。
 
 ### 手动启动（等价命令）
 
 ```powershell
 # 1. 数据库与中间件
-docker compose -f infra/compose/docker-compose.yml up -d
+docker compose -f infra/compose/docker-compose.yml up -d --pull never
 
 # 2. Agent Runtime（端口 8081；--app-dir src 必须带，否则报 service_auth 模块缺失）
 uv run uvicorn main:app --app-dir src --port 8081   # 在 agent-runtime/ 下执行
@@ -138,6 +138,23 @@ Agent Runtime 启动时会自动加载项目根 `.env`（`agent-runtime/src/env_
 
 健康检查：`http://127.0.0.1:8080/actuator/health`（Java）、`http://127.0.0.1:8081/healthz`（Agent Runtime）、`http://127.0.0.1/healthz`（Nginx）。
 
+### 双数据库职责与排障
+
+同一个 PostgreSQL 容器承载两个相互隔离的逻辑数据库：
+
+- `property_app`：Java 业务事实库。Flyway V1～V24.4、账号、台账、对话、工单、账单、催缴、审批、审计和 Spring Session 都在这里；Java 运行使用 `application_role`，迁移使用 `migration_role`。
+- `agent_runtime`：Python/LangGraph Checkpoint 库，只保存编排进度和 Run metadata，不保存或替代业务事实；Runtime 使用 `agent_role`，启动时由 `PostgresSaver.setup()` 幂等创建 Checkpoint 表。
+
+首次创建 PostgreSQL volume 时，`infra/compose/pg-init/01-create-databases.sql` 会创建两个数据库；该脚本只在空 volume 初始化时执行。日常 `stop/start` 不会重建数据库。不要为解决普通连接问题删除 volume。
+
+排障顺序：
+
+1. `docker compose -f infra/compose/docker-compose.yml ps`：确认 `property-agent-db` 为 Healthy。
+2. `docker exec property-agent-db psql -U migration_role -d property_app -c "SELECT version FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 1;"`：确认业务库 Migration。
+3. `docker exec property-agent-db psql -U agent_role -d agent_runtime -c "SELECT to_regclass('public.checkpoints');"`：确认 Runtime Checkpoint 表。
+4. Java 出现 SCRAM/空密码时检查 `POSTGRES_APP_PASSWORD` 与 `POSTGRES_MIGRATION_PASSWORD`；Runtime 出现 Checkpoint 错误时检查 `AGENT_RUNTIME_DATABASE_URL` 是否误指向 `property_app`。
+5. 服务端口正常但 Agent 工具返回 502 时，检查系统代理；Runtime 未显式配置代理时不会继承 Windows 系统代理，本机 Java 调用保持直连。
+
 ### 验证
 
 统一验证命令（P002-M1-5 交付物，System Design §17）：
@@ -162,9 +179,9 @@ uv run ruff check .; uv run mypy src; uv run pytest           # Agent Runtime（
 
 当前已确定的小米 MiMo 变量：
 
-- `MIMO_API_KEY`
-- `MIMO_BASE_URL`
-- `MIMO_MODEL`
+- `MODEL_GATEWAY_API_KEY`
+- `MODEL_GATEWAY_BASE_URL`
+- `MODEL_GATEWAY_MODEL`
 
 ## 项目负责人
 

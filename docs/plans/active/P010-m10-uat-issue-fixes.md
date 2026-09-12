@@ -1,9 +1,10 @@
 ---
 title: P010 M10 UAT 问题修复
 status: Active
-version: 1.0.5
+version: 1.0.6
 owner: 李彬
 created: 2026-09-09
+last_updated: 2026-09-12
 related_documents:
   - docs/09-delivery-plan.md
   - docs/08-quality-spec.md
@@ -49,15 +50,15 @@ M8（人工 UAT 发现的问题）。
 
 ### M10-1：前端 UI 修复（P1 + P2 前端问题）
 
-- [ ] 添加工单验收按钮（#2）
-- [ ] 添加管理端/维修端退出按钮（#5）
-- [ ] 修复前端对话展示知识来源（#8）
-- [ ] 添加新建工单入口（#3，按已确认权限与现有 API 实现）
+- [x] 添加工单验收按钮（#2；成功/退回、角色权限、状态冲突和重复操作自动验证通过）
+- [x] 添加管理端/维修端退出按钮（#5；注销失败也清理本地会话并返回登录页）
+- [x] 修复前端对话展示知识来源（#8；页面字段来自真实 AgentReplySource，自动测试通过）
+- [x] 添加新建工单入口（#3；按已确认权限与现有 API 实现，自动测试通过）
 
 ### M10-2：后端 API 修复（P1 后端问题）
 
-- [ ] 修复业主账号房屋显示未绑定（#6）
-- [ ] 验证 API 返回正确的 units 数据
+- [x] 修复业主账号房屋显示未绑定（#6）
+- [x] 验证 API 返回正确的 units 数据及跨 Tenant/其他业主隔离
 
 ### M10-3：Agent 逻辑修复（P1 Agent 问题）
 
@@ -69,17 +70,17 @@ M8（人工 UAT 发现的问题）。
 
 ### M10-4：文档补充（P2 文档问题）
 
-- [ ] 补充双数据库说明文档（#4）
-- [ ] 更新 README 和 .env.example
+- [x] 补充双数据库说明文档（#4）
+- [x] 更新 README、.env.example 与启动/验证脚本
 
 ## 6. 验收标准
 
-- [ ] 问题清单中的 8 个问题全部解决
-- [ ] 工单可以正常验收（管理端页面操作）
+- [x] 问题清单中的 8 个问题均完成代码与自动验证
+- [ ] 工单可以正常验收（管理端人工页面操作待执行；API/权限/状态机自动验证已通过）
 - [x] 客服 Agent 可以引用知识库回答问题（follow-up 最终独立 Review 通过；当前代码两轮 UAT 通过）
 - [x] 客服 Agent 有有界对话上下文（follow-up 最终独立 Review 通过；当前代码连续两轮 UAT 通过）
-- [ ] 业主账号页面正确显示绑定的房屋
-- [ ] 管理端/维修端有退出登录按钮
+- [ ] 业主账号页面人工确认绑定房屋展示（API 与隔离自动验证已通过）
+- [ ] 管理端/维修端人工点击退出（按钮、会话清理和路由逻辑自动验证已通过）
 - [x] P010-01/03 follow-up 修复通过针对性自动门禁（Java 检索单元/集成 12/12、Python 111/111、ruff/mypy；前端未改动，沿用 92/92）、最终独立 Review 和当前代码连续两轮 UAT
 
 ## 7. 影响文件
@@ -132,7 +133,7 @@ M8（人工 UAT 发现的问题）。
 ## 10. Review 门禁
 
 - [x] 项目负责人确认 8 个问题的复现、优先级和负责人（2026-09-09）
-- [x] P1 条目（P010-01/03）已有针对性测试和真实链路证据；P010-02/04 仍待处理
+- [x] 全部 P1 条目已有针对性自动验证；P010-01/03 另有真实连续两轮客服 UAT
 - [ ] 浏览器 UAT 重新通过并完成录屏（P010-01/03 客服链路已通过，M8 其余页面仍待验收）
 - [ ] P010 完成后再关闭 M8/P009，随后进入 M9
 
@@ -143,7 +144,7 @@ M8（人工 UAT 发现的问题）。
 - Python 静态：`uv run ruff check src tests`、`uv run mypy src` 通过。
 - Web/契约：OpenAPI 有效（72 个存量 warning）；Client 已重生成；Web typecheck、lint（0 error/43 个存量 warning）、92/92 测试和 build 通过。
 - 独立 Review：首轮发现上下文失败未 fail closed 与 Prompt 数据边界测试不足；修复后第二轮复审 Approved，无 Blocking/P1/P2。
-- 已完成：P010-01/03 的真实服务连续两轮客服对话 UAT（2026-09-10）；P010-02/04 及 P2 条目仍未完成，因此 P010、M8/P009 均不得关闭。
+- 当日状态：P010-01/03 的真实服务连续两轮客服对话 UAT 已完成；当时尚未完成的 P010-02/04 与 P2 条目已在 2026-09-12 完成自动收口，见 §15。人工 UAT 未完成，因此 P010、M8/P009 仍不得关闭。
 
 ## 12. P010-01/03 真实连续 UAT 记录（2026-09-10）
 
@@ -163,7 +164,7 @@ M8（人工 UAT 发现的问题）。
 - 第二轮独立复审关闭前 5 项，剩余 1 P1 为 L3 高风险咨询可能被归一化；现已把 Agent Spec §7.4 清单抽到客服/维修共用规则并补 3 个完整 Graph 负向用例，等待最终复审。
 - 第三轮最终独立 Review：Approved，未发现 Blocking/P1/P2；确认共用 L3 规则、完整 Graph 负向、普通咨询归一化、回答禁重试、hard-negative/并列降级、UTF-16 和候选边界全部关闭且无回归。
 - 完整 Java：`mvnw.cmd -q clean verify` 执行 690 项，687 通过；3 项失败全部位于未改动的 `WorkerFailedTaskLifecycleIntegrationTest`，单独重跑仍 0/3。SQL 诊断显示 `claimBatch` 对已 seed 的 PENDING 任务返回 0，属于当前任务范围外的 Worker 测试/环境问题；本轮不扩大修改，完整门禁保持未通过并如实交接。
-- 当前状态：P010-01/03 专项门禁、最终独立 Review 和当前代码连续两轮真实 UAT 均通过；完整 Java 门禁仍被 3 项未改动 Worker 测试阻塞。P010-02/04 及其他 P2 条目仍未完成，P010、M8/P009 不得归档。
+- 当日状态：P010-01/03 专项门禁、最终独立 Review 和连续两轮真实 UAT 均通过；当时完整 Java 被 3 项 Worker 测试阻塞。该阻塞与其余条目的最新结果见 §15；人工 UAT 未完成，P010、M8/P009 不得归档。
 
 ## 14. 当前代码连续两轮 UAT 记录（2026-09-10）
 
@@ -172,3 +173,15 @@ M8（人工 UAT 发现的问题）。
 - 两轮页面均显示客服 Agent `回答`，对话状态为“等待业主”；第二轮明确回答“物业费”并引用账单到期日信息。
 - Java 工具审计两轮均为 `query-context → knowledge-search → reply-message`，全部 `EXECUTED`；AgentRun `ec213328-ec3d-4a13-9391-43dd19336e6e`、`fc7d3c86-172e-4127-ab5e-604e634aa41b` 均 `SUCCEEDED`；该对话新增 `failed_task=0`。
 - UAT 期间发现并修复本机 Windows 系统代理污染：无显式代理时 HTTPX `trust_env=false`，避免本机 Java 请求被转发到代理 502；显式 `HTTPS_PROXY` 仍受支持。
+
+## 15. 八项问题自动收口记录（2026-09-12）
+
+- 代码提交：`e71b628`。
+- P010-02：管理端工单详情补齐验收通过/退回；仅 ROLE-001/002 且状态为 `PENDING_INSPECTION` 可操作。Java 覆盖通过、退回、403、409 与重复操作，Web 权限测试通过。
+- P010-04：OwnerAccountResponse 返回真实当前绑定的完整 units；详情、列表、其他业主与跨 Tenant 隔离集成测试通过。
+- P010-05：Agent sources 由真实知识条目生成，页面按 articleId/title/snippet 展示；Python/Java/Web 自动证据通过，人工视觉确认待执行。
+- P010-06：管理端和维修端增加退出按钮；即使注销接口失败，本地会话仍清理并返回登录页。
+- P010-07：业主新建工单入口及提交可靠性测试已存在并通过；人工入口检查待执行。
+- P010-08：README、`.env.example`、`start-dev.ps1` 和验证脚本完成双数据库/JDK 17/Docker 无拉取/Windows Redocly 排障收口；property_app Flyway 24.4 与 agent_runtime checkpoints 表已实查。
+- 当前门禁：Java `clean verify` 692/692；P010 Java 专项 37/37；Python 111/111 + ruff/mypy；Web 95/95、P010 专项 9/9、typecheck/lint/build；OpenAPI 有效（72 个存量 warning）、Client 一致。此前 3 项 Worker 失败未在当前完整门禁复现。
+- 当前状态：八项问题的代码和自动验证完成，但人工浏览器页面、移动端、Chrome/Edge、缴费承诺、录屏和负责人签字未执行。P010 保持 Active，M8/P009 不归档，不进入 M9。

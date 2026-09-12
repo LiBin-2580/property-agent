@@ -1,8 +1,8 @@
 # P009 M8 Evidence
 
-**Date:** 2026-09-10
+**Date:** 2026-09-12
 **Branch:** feat/m8-agent-governance-operations
-**HEAD:** 本轮 UAT 修复提交（以 Git HEAD 为准）
+**HEAD:** `e71b628`（P010 自动收口代码；文档为后续独立提交）
 
 ## Java Backend
 
@@ -50,6 +50,8 @@
 ### Verified Totals
 - Pre-M8-7 scope classes listed above: **188/188 PASS**.
 - `mvnw.cmd clean verify`: **680/680 PASS**, 0 failures, 0 errors, 0 skipped, BUILD SUCCESS（2026-09-08）。
+- `mvnw.cmd -q clean verify`: **692/692 PASS**, 0 failures, 0 errors, 0 skipped（2026-09-12）；此前 3 项 Worker 失败未复现。
+- P010 工单验收、业主绑定与 Modulith 专项：**37/37 PASS**。
 - M8-4 final Review subset: **77/77 PASS**.
 - M8-5 final Review subset: **75/75 PASS**.
 - M8-6 final Review subset: **38/38 PASS**.
@@ -65,11 +67,12 @@
 - `npm run lint:web`: **PASS** (0 errors, 43 warnings — all pre-existing)
 
 ### Complete Web Gate
-- `check:client`, `typecheck:web`, `lint:web`, `test:web`（92/92）、`build:web`: **PASS**。
+- `check:client`, `typecheck:web`, `lint:web`, `test:web`（95/95）、`build:web`: **PASS**。
+- P010 工单权限、退出与新建工单专项：**9/9 PASS**。
 
 ## Runtime and Live UAT Integration
 
-- Runtime pytest: **91/91 PASS**.
+- Runtime pytest: **111/111 PASS**；ruff、mypy **PASS**。
 - DeepSeek OpenAI-compatible gateway via local proxy: real model call **PASS**.
 - Customer Service chain: AgentRun `SUCCEEDED`; `query-context`、`knowledge-search`、`reply-message` all `EXECUTED`.
 - Normal repair: real Agent Tool created a `NORMAL / PENDING_ASSIGNMENT` work order.
@@ -80,7 +83,7 @@
 - UAT data used fictional local-only objects. The initial dispute fixture omitted `relatedWorkOrderId`; setup backfilled only that association, while every business-state transition used real APIs/events.
 
 ## OpenAPI
-- `npm run check:openapi`: **PASS** (valid, 72 warnings)
+- `CI=1 npm run check:openapi`: **PASS**（valid，72 个存量 warning；`CI=1` 仅关闭 Redocly 版本联网检查）
 
 ## M8 Deliverables Summary
 
@@ -140,6 +143,16 @@
 - TEST-E2E-001: Mock Gateway ten-step golden scenario using real HTTP and Tool Pipeline paths
 - Independent Review: **Approved** (2026-09-06); see `evidence/P009-M8-7-evidence.md`
 
+### P010 Automated UAT Closeout (`e71b628`, 2026-09-12)
+
+- P010-02：管理端工单详情接入 `PENDING_INSPECTION → CLOSED/IN_PROGRESS`，覆盖 ROLE-001/002、ROLE-003 拒绝、409 状态冲突和重复操作无额外事件。
+- P010-04：OwnerAccountResponse 列表/详情返回当前真实绑定；集成测试验证其他业主和跨 Tenant 房屋不泄露。
+- P010-05：回复来源保持真实 articleId/title/snippet 数据链，自动测试通过；人工页面展开确认待执行。
+- P010-06：管理端/维修端增加退出；注销接口失败也清理本地状态并返回登录页。
+- P010-07：业主新建工单入口及提交可靠性自动测试通过；人工入口检查待执行。
+- P010-08：双数据库配置、JDK 17 自动探测、Windows TEMP、Docker `--pull never`、Redocly 验证排障完成；property_app Flyway 24.4 与 agent_runtime checkpoints 已实查。
+- 本节是自动化证据，不替代 TEST-UAT-001 人工浏览器结论。
+
 ## Known Issues
-1. Java 测试 JVM 关闭 Testcontainers 后，Spring Session 清理线程偶发输出已关闭连接日志；不计为测试失败，最终 Maven 汇总为 680/680、BUILD SUCCESS。
-2. 真实 API/Agent 黄金链路已执行；P010-01/03 当前代码同一业主连续两轮客服对话于 2026-09-10 通过（对话 `6d2d2f0b-da39-4585-9817-f5b7ac7a8c47`，两轮均 `query-context → knowledge-search → reply-message`，AgentRun `SUCCEEDED`，无 `failed_task`）。后续 follow-up Review 修复确定性路由、共用 L3 清单、回答禁重试和检索安全边界，三轮独立复审最终 Approved。UAT 期间另修复 HTTPX 误读 Windows 系统代理导致本机 Java 502（未显式代理时 `trust_env=false`）。Chrome/Edge 其他页面、权限错误、移动布局、缴费承诺和录屏仍需验收人手工完成。P009 在完整浏览器 UAT 完成前保持 Active，不归档。
+1. Java 测试 JVM 关闭 Testcontainers 后，Spring Session 清理线程偶发输出已关闭连接日志；不计为测试失败，当前 Maven 汇总为 692/692、BUILD SUCCESS。
+2. 真实 API/Agent 黄金链路已执行；P010-01/03 当前代码同一业主连续两轮客服对话于 2026-09-10 通过（对话 `6d2d2f0b-da39-4585-9817-f5b7ac7a8c47`，两轮均 `query-context → knowledge-search → reply-message`，AgentRun `SUCCEEDED`，无 `failed_task`）。八项问题的代码与自动验证均已完成，但 Chrome/Edge 页面、权限错误、移动布局、缴费承诺、真实降级、录屏和签字仍需验收人手工完成。P009 在完整浏览器 UAT 完成前保持 Active，不归档。
