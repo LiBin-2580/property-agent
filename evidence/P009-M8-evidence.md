@@ -2,7 +2,7 @@
 
 **Date:** 2026-09-12
 **Branch:** feat/m8-agent-governance-operations
-**HEAD:** `e71b628`（P010 自动收口代码；文档为后续独立提交）
+**HEAD:** `881f9dd`（P010 独立 Review follow-up 代码；文档为后续独立提交）
 
 ## Java Backend
 
@@ -51,6 +51,7 @@
 - Pre-M8-7 scope classes listed above: **188/188 PASS**.
 - `mvnw.cmd clean verify`: **680/680 PASS**, 0 failures, 0 errors, 0 skipped, BUILD SUCCESS（2026-09-08）。
 - `mvnw.cmd -q clean verify`: **692/692 PASS**, 0 failures, 0 errors, 0 skipped（2026-09-12）；此前 3 项 Worker 失败未复现。
+- Review follow-up `mvnw.cmd -q clean verify`: **693/693 PASS**, 0 failures, 0 errors, 0 skipped（2026-09-12）。
 - P010 工单验收、业主绑定与 Modulith 专项：**37/37 PASS**。
 - M8-4 final Review subset: **77/77 PASS**.
 - M8-5 final Review subset: **75/75 PASS**.
@@ -72,7 +73,7 @@
 
 ## Runtime and Live UAT Integration
 
-- Runtime pytest: **111/111 PASS**；ruff、mypy **PASS**。
+- Runtime pytest: **113/113 PASS**；ruff、mypy **PASS**。
 - DeepSeek OpenAI-compatible gateway via local proxy: real model call **PASS**.
 - Customer Service chain: AgentRun `SUCCEEDED`; `query-context`、`knowledge-search`、`reply-message` all `EXECUTED`.
 - Normal repair: real Agent Tool created a `NORMAL / PENDING_ASSIGNMENT` work order.
@@ -148,11 +149,20 @@
 - P010-02：管理端工单详情接入 `PENDING_INSPECTION → CLOSED/IN_PROGRESS`，覆盖 ROLE-001/002、ROLE-003 拒绝、409 状态冲突和重复操作无额外事件。
 - P010-04：OwnerAccountResponse 列表/详情返回当前真实绑定；集成测试验证其他业主和跨 Tenant 房屋不泄露。
 - P010-05：回复来源保持真实 articleId/title/snippet 数据链，自动测试通过；人工页面展开确认待执行。
-- P010-06：管理端/维修端增加退出；注销接口失败也清理本地状态并返回登录页。
+- P010-06：管理端/维修端增加退出；首轮实现成功后清理状态并返回登录页，失败时也清理本地状态。该失败语义经后续独立 Review 判定有旧 Session 恢复风险，已由 `881f9dd` 取代，见下一节。
 - P010-07：业主新建工单入口及提交可靠性自动测试通过；人工入口检查待执行。
-- P010-08：双数据库配置、JDK 17 自动探测、Windows TEMP、Docker `--pull never`、Redocly 验证排障完成；property_app Flyway 24.4 与 agent_runtime checkpoints 已实查。
+- P010-08：首轮修正 `.env.example`、JDK 17、Windows TEMP、Docker `--pull never` 和 Redocly 排障；但 Runtime 默认连接仍为 migration_role，且 agent_role 权限未就绪。该缺口由后续独立 Review 发现并由 `881f9dd` 修复，见下一节。
 - 本节是自动化证据，不替代 TEST-UAT-001 人工浏览器结论。
 
+### P010 Independent Review Follow-up (`881f9dd`, 2026-09-12)
+
+- 数据库身份：migration_role 仅在启动期执行 Checkpoint DDL/授权；活跃 Runtime 数据库连接为 agent_role。实查 agent_role Checkpoint DML=true、Schema CREATE=false、连接 property_app 被拒绝。
+- 注销：成功路径失效 Session、清本地状态并回登录页；失败路径保留认证状态并提示重试，不触发旧 Session 自动恢复。
+- OwnerAccount：列表整页批量查询绑定和房屋名称；单元测试验证批量查询一次，集成测试继续覆盖真实数据与跨 Tenant 隔离。
+- 完整门禁：Java 693/693、Python 113/113、Web 95/95；服务健康检查全部 UP。
+- 代码 follow-up 独立复审：**Approved**，0 Blocking/P1/P2。
+- 文档 follow-up 独立复审：**Approved**，0 Blocking/P1/P2；首轮 SHA 历史与当前结论已分离。
+
 ## Known Issues
-1. Java 测试 JVM 关闭 Testcontainers 后，Spring Session 清理线程偶发输出已关闭连接日志；不计为测试失败，当前 Maven 汇总为 692/692、BUILD SUCCESS。
+1. Java 测试 JVM 关闭 Testcontainers 后，Spring Session 清理线程偶发输出已关闭连接日志；不计为测试失败，当前 Maven 汇总为 693/693、BUILD SUCCESS。
 2. 真实 API/Agent 黄金链路已执行；P010-01/03 当前代码同一业主连续两轮客服对话于 2026-09-10 通过（对话 `6d2d2f0b-da39-4585-9817-f5b7ac7a8c47`，两轮均 `query-context → knowledge-search → reply-message`，AgentRun `SUCCEEDED`，无 `failed_task`）。八项问题的代码与自动验证均已完成，但 Chrome/Edge 页面、权限错误、移动布局、缴费承诺、真实降级、录屏和签字仍需验收人手工完成。P009 在完整浏览器 UAT 完成前保持 Active，不归档。

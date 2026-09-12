@@ -32,9 +32,9 @@
 - [x] P010-03 知识库结果进入 LLM（follow-up 最终复审 Approved；当前代码连续两轮 UAT 通过）
 - [x] P010-04 业主房屋绑定展示（API 数据与跨 Tenant 隔离自动验证通过；人工页面待验）
 - [x] P010-05 对话知识来源展示（逐字段自动证据通过；人工视觉待验）
-- [x] P010-06 管理端/维修端退出（按钮、会话清理、失败兜底与返回登录页完成；人工点击待验）
+- [x] P010-06 管理端/维修端退出（成功时 Session 失效并返回登录页；失败时保留认证状态并提示重试，防止旧 Session 被路由守卫恢复；人工点击待验）
 - [x] P010-07 新建工单入口（现有入口与提交自动测试通过；人工页面待验）
-- [x] P010-08 双数据库文档（README、环境样例、启动与排障命令已实查）
+- [x] P010-08 双数据库文档与权限（Checkpoint DDL/授权使用 migration_role，Runtime DML 使用 agent_role；跨业务库连接拒绝已实查）
 
 ## 真实 UAT 补充记录（2026-09-10）
 
@@ -57,3 +57,10 @@
 - 自动门禁：Java 692/692、Python 111/111、Web 95/95；P010 Java 专项 37/37、Web 专项 9/9；OpenAPI/Client/typecheck/lint/build 通过。
 - 复核此前完整 Java 的 3 项 Worker 失败：当前 `clean verify` 全绿，故不再构成当前阻塞；历史记录保留。
 - 本表勾选表示“代码与自动验证完成”，不代表人工 UAT 完成。P010 继续 Active，等待 TEST-UAT-001 页面、兼容性、缴费承诺、录屏和签字。
+
+## 独立 Review follow-up（2026-09-12）
+
+- 首轮 Review：0 Blocking、3 P1、4 P2，结论 Not Approved。
+- `881f9dd` 已修复 Checkpoint 最小权限、注销失败旧 Session 恢复、OwnerAccount N+1，并完成四项文档一致性修正。
+- 当前门禁：Java 693/693、Python 113/113、Web 95/95；真实数据库角色隔离通过。
+- 代码与文档 follow-up 独立复审均 Approved（0 Blocking/P1/P2）；人工 UAT 未完成，因此本计划仍为 Active。

@@ -2,7 +2,7 @@
 title: M8 Agent 治理、审计与运营看板落地计划
 plan_id: P009
 status: Active
-version: 1.3.0
+version: 1.3.1
 owner: 曾旭辉
 reviewers:
   - 李彬
@@ -48,8 +48,8 @@ governing_document: docs/09-delivery-plan.md（M8 里程碑）
 - M8 已同步 `origin/main@6fb527f`（merge commit `82fb3e5`）。
 - V23 AuditEvent Migration 已实现：`audit_event` 表、FORCE RLS、`application_role` 最小权限（SELECT/INSERT，REVOKE UPDATE/DELETE）、append-only trigger、不可变约束。
 - M8-1 已实现并验证：AuditEvent 原子插入（ON CONFLICT DO NOTHING）、规范化哈希（canonical Jackson JSON + SHA-256）、ToolPipeline 审计闭环（SUCCESS/REJECTED/FAILURE，每调用最多一条）、HTTP 边界验证与 Idempotency-Key 进入 Pipeline、可信 businessDomain（`trustedBusinessDomain` 映射 agentType→domain）、TenantContext 作用域隔离、FailedTaskService/WorkItemService 显式 businessDomain。
-- 当前验证基线：Java 692/692、Python 111/111、前端 95/95；M8-7 核心 86/86、完整专项 249/249。
-- 已有前端：PAGE-AGT-002 为占位页；PAGE-HOME-001 尚未完整实现；PAGE-AUDIT-001 尚不存在。
+- 当前验证基线：Java 693/693、Python 113/113、前端 95/95；M8-7 核心 86/86、完整专项 249/249。
+- 当前前端：PAGE-AGT-002、PAGE-HOME-001、PAGE-AUDIT-001 与 PAGE-OWN-001 均已实现并通过自动验证；剩余为人工浏览器 UAT。
 - M8-2 已完成并通过独立 Review（commit 6065652）。API Contract v1.1.2（M8-3a 契约冻结）。
 - M8-3a 已完成：失败任务契约与编码就绪，文档/OpenAPI/Client 更新，不写 Migration/Controller/Service。
 - M8-3b 已完成：V24_2 Migration 与 FailedTask 实体增强（V24_2 迁移、实体字段扩展、Repository 5 方法、ON CONFLICT 注册、MigrationTest 与专项测试覆盖、Java 编译通过）。
@@ -69,7 +69,7 @@ governing_document: docs/09-delivery-plan.md（M8 里程碑）
 - M8-6c 已完成并通过独立 Review：PAGE-HOME-001 + PAGE-OWN-001；Owner 摘要 API、V24.4 未读标记及并发保护已验证。
 - M8-7 已完成并通过独立 Review：三入口安全矩阵、FailedTask 可靠性、状态机和 Mock Gateway 十步黄金场景；代码 `f5f94b2`。
 - M8-8 文档已完成既有独立 Review：总 evidence 已同步，TEST-UAT-001 已补齐页面、十步黄金场景、真实 MiMo/降级和证据记录；P010-01/03 follow-up 最终复审 Approved，当前代码连续两轮客服 UAT 已通过。
-- P010 八项问题的代码与自动验证已由 `e71b628` 收口：工单验收、业主绑定、知识来源、退出、新建工单和双数据库启动均有自动证据；完整 Java 692/692、Python 111/111、Web 95/95。
+- P010 八项问题首轮由 `e71b628` 收口；独立 Review 发现的最小权限、注销失败、列表 N+1 和文档一致性问题已由 `881f9dd` 及后续文档提交修复，代码与文档 follow-up 复审均 Approved。完整 Java 693/693、Python 113/113、Web 95/95。
 - M8-4～M8-7 独立 Review 已通过；其余人工页面 UAT、移动端、Chrome/Edge、缴费承诺、真实降级、录屏和签字仍待验收。P009 保持 Active，不进入 M9。
 - M8-3 最终生产链路复审已通过：幂等重放/冲突先校验业务域；Worker 仅在最终 FAILED 登记/回写；AgentRun attempts 与 CANCELLED 回写正确；租约过期迟到成功受条件更新保护。代码 `149127e`，三轮独立复审最终 Approved，Java 680/680。
 
@@ -408,6 +408,7 @@ git diff --check
 - [x] 2026-09-10：P010-01/03 真实连续客服 UAT 补充通过——同一虚构业主对话完成两轮物业费咨询；两轮均走 `query-context → knowledge-search → reply-message`，AgentRun `SUCCEEDED`，第二轮正确使用上一轮“物业费”上下文。对应修复为 MiMo thinking disabled、咨询先检索、历史指代检索补全和中文整句知识匹配回退。P009 仍等待其余浏览器页面、权限、移动端、兼容性、缴费承诺和录屏验收。
 - [x] 2026-09-10：P010 UAT follow-up 经三轮独立 Review 最终 Approved（0 Blocking/P1/P2）；确定性咨询路由、共用 L3 安全清单、回答禁重试、检索 hard-negative/并列降级、UTF-16 及候选/正文边界均通过专项验证。同一对话两轮客服 UAT 通过（对话 `6d2d2f0b-da39-4585-9817-f5b7ac7a8c47`，AgentRun `ec213328-ec3d-4a13-9391-43dd19336e6e`、`fc7d3c86-172e-4127-ab5e-604e634aa41b`）；当时完整 Java 被 3 项 Worker 测试阻塞。
 - [x] 2026-09-12：P010 八项问题自动收口——代码 `e71b628`；Java 692/692、Python 111/111、Web 95/95，OpenAPI/Client/typecheck/lint/build 通过；此前 Worker 失败未复现。人工 UAT、兼容性、缴费承诺、录屏和签字保持 Pending。
+- [x] 2026-09-12：P010 独立 Review follow-up——代码 `881f9dd` 修复 Checkpoint 角色隔离、注销失败 Session 恢复风险、OwnerAccount 列表 N+1；同步修正 M9/M10 顺序、UAT 前置证据、P010 编号、P009 过时状态和 evidence SHA 历史。代码与文档复审均 Approved（0 Blocking/P1/P2）；Java 693/693、Python 113/113、Web 95/95。
 
 ## 13. 发现与意外
 
@@ -454,7 +455,7 @@ M8 链路四断点修复（2026-09-03，开发分支 `fix/m8-agent-link-breakpoi
 
 M8-7 已于 2026-09-06 通过独立 Review：安全矩阵、FailedTask 可靠性、审批/失败任务状态机和十步 Mock Gateway 黄金场景完成。代码 `f5f94b2`；专项 249/249，Java 670/670，API v1.1.4。
 
-M8-8 文档已通过既有独立 Review；P010 八项问题的代码与自动验证已完成（代码 `e71b628`），P010-01/03 当前代码连续两轮真实客服 UAT 已通过。完整门禁 Java 692/692、Python 111/111、Web 95/95；此前 3 项 Worker 失败未在当前完整门禁复现。Chrome/Edge 页面、移动布局、权限错误、真实降级、录屏、缴费承诺和签字仍待人工执行；P009 暂不归档。
+M8-8 文档已通过既有独立 Review；P010 首轮代码 `e71b628` 及 follow-up `881f9dd` 已完成，P010-01/03 当前代码连续两轮真实客服 UAT 已通过。完整门禁 Java 693/693、Python 113/113、Web 95/95。Chrome/Edge 页面、移动布局、权限错误、真实降级、录屏、缴费承诺和签字仍待人工执行；P009 暂不归档。
 
 ## 16. 修订记录
 
@@ -477,3 +478,4 @@ M8-8 文档已通过既有独立 Review；P010 八项问题的代码与自动验
 - 2026-09-08：M8-3 最终生产链路复审（v1.2.6）——代码 `149127e`；关闭幂等授权、Workflow 最终失败、attempts、CANCELLED 和迟到成功竞态；三轮独立复审最终 Approved；Java 680/680。人工 UAT 未完成，P009 保持 Active。
 - 2026-09-10：P010 客服连续 UAT 与 follow-up Review 修复（v1.2.9）——当前代码同一对话连续两轮真实 UAT 通过；三轮 follow-up Review 共关闭 4 P1/3 P2 并最终 Approved，专项自动验证通过；完整 Java 被 3 项范围外 Worker 测试阻塞，M8 其余页面 UAT/录屏/缴费承诺待执行；P009 保持 Active。
 - 2026-09-12：P010 自动收口（v1.3.0）——代码 `e71b628` 完成工单验收、业主绑定、退出和本地启动配置，复核知识来源与新建工单；Java 692/692、Python 111/111、Web 95/95，OpenAPI/Client/typecheck/lint/build 通过。人工浏览器 UAT、兼容性、缴费承诺、录屏和签字待执行；P009 保持 Active，不进入 M9。
+- 2026-09-12：P010 独立 Review follow-up（v1.3.1）——代码 `881f9dd` 与文档修订关闭 3 P1/4 P2 及 evidence 历史错配，代码/文档复审均 Approved；Java 693/693、Python 113/113、Web 95/95；仅人工 UAT 仍 Pending。

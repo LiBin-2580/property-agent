@@ -13,11 +13,11 @@
 - [x] 后端服务启动（`apps/server` Spring Boot）
 - [x] 前端服务启动（`apps/web` Vite dev server）
 - [x] 数据库已迁移至 V24.4
-- [x] API Contract 为 v1.1.4，Java 自动验证 692/692，前端自动验证 95/95
+- [x] API Contract 为 v1.1.4，Java 自动验证 693/693，前端自动验证 95/95
 - [x] Java API、Agent Runtime 与 Web 均通过健康检查
 - [x] 已配置演示专用 Model Gateway；密钥仅位于本地环境变量，不写入仓库或截图
 - [x] 使用固定虚构/脱敏演示数据，不使用真实业主数据
-- [x] 测试账号与所需业务数据已创建并记录在本次验收记录中
+- [ ] 测试账号与所需业务数据待在人工 UAT 开始前创建，并在下方记录脱敏账号和对象 ID
 
 ## 测试账号
 
@@ -232,10 +232,10 @@
 
 ### 2026-09-12 P010 自动收口
 
-- [x] 代码提交 `e71b628` 完成 P010-02 工单验收、P010-04 业主房屋绑定、P010-06 两端退出和 P010-08 双数据库/启动修复。
+- [x] 代码提交 `e71b628` 完成 P010-02 工单验收、P010-04 业主房屋绑定、P010-06 两端退出和 P010-08 双数据库/启动首轮修复；后续 Review 修复见 P010 §16。
 - [x] P010-05 知识来源逐字段数据链与 P010-07 新建工单入口通过既有实现和自动测试复核。
-- [x] Java `clean verify` 692/692；P010 Java 专项 37/37；此前 3 项 Worker 失败未复现。
-- [x] Python 111/111、ruff、mypy；Web 95/95、P010 专项 9/9、typecheck、lint、build；OpenAPI 与 Client 一致性通过。
+- [x] Java `clean verify` 693/693；P010 Java 专项与 Review follow-up 批量查询测试通过。
+- [x] Python 113/113、ruff、mypy；Web 95/95、typecheck、lint、build；OpenAPI 与 Client 一致性沿用未改契约基线。
 - [x] Java API、Agent Runtime、PostgreSQL 健康；property_app Flyway 24.4、agent_runtime checkpoints 表实查通过。
 - [ ] 本节未执行人工浏览器点击、移动端、Chrome/Edge、缴费承诺、真实降级、录屏或签字，不能据此判定总体 UAT 通过。
 
@@ -259,6 +259,16 @@
 | 缴费承诺、真实降级 | Pending |
 | 录屏、签字 | Pending |
 | **总体结论** | **自动部分完成；人工 UAT 未完成，M8/P009/P010 保持 Active** |
+
+### 2026-09-12 独立 Review follow-up 自动证据
+
+- [x] `881f9dd` 修复 Checkpoint 最小权限：agent_role DML=true、Schema CREATE=false、连接 property_app 被拒绝；Runtime 活跃连接为 agent_role。
+- [x] 注销接口失败时保留认证状态并提示重试，避免旧 HttpOnly Session 经路由守卫恢复后造成“假退出”。
+- [x] OwnerAccount 列表改为整页批量读取绑定，新增测试验证不再逐账号查询。
+- [x] Delivery Plan、P010 canonical 编号、UAT 前置勾选和 P009 页面状态已同步修正。
+- [x] 代码 follow-up 独立复审 Approved（0 Blocking/P1/P2）。
+- [x] 文档 follow-up 独立复审 Approved（0 Blocking/P1/P2）。
+- [ ] 人工浏览器 UAT、录屏和签字仍未执行。
 
 **验收人签名：** ________________
 **日期：** ________________

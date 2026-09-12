@@ -1,7 +1,7 @@
 ---
 title: P010 M10 UAT 问题修复
 status: Active
-version: 1.0.6
+version: 1.0.7
 owner: 李彬
 created: 2026-09-09
 last_updated: 2026-09-12
@@ -28,14 +28,14 @@ M8（人工 UAT 发现的问题）。
 
 | 编号 | 问题 | 严重程度 | 涉及模块 |
 |---|---|---|---|
-| #1 | 客服 Agent 无记忆系统 | P1 | Python Agent、Prompt |
-| #2 | 前端缺验收按钮 | P1 | 前端、Java API |
-| #3 | 前端缺新建工单入口 | P2 | 前端 |
-| #4 | 双数据库易混淆 | P2 | 文档 |
-| #5 | 管理端/维修端缺退出按钮 | P2 | 前端 |
-| #6 | 业主账号房屋显示未绑定 | P1 | Java API |
-| #7 | 知识库检索未传递给 LLM | P1 | Python Agent、Prompt |
-| #8 | 前端对话展示知识来源不准确 | P2 | Python Agent、前端 |
+| P010-01 | 客服 Agent 无记忆系统 | P1 | Python Agent、Prompt |
+| P010-02 | 前端缺验收按钮 | P1 | 前端、Java API |
+| P010-03 | 知识库检索未传递给 LLM | P1 | Python Agent、Prompt |
+| P010-04 | 业主账号房屋显示未绑定 | P1 | Java API |
+| P010-05 | 前端对话展示知识来源不准确 | P2 | Python Agent、前端 |
+| P010-06 | 管理端/维修端缺退出按钮 | P2 | 前端 |
+| P010-07 | 前端缺新建工单入口 | P2 | 前端 |
+| P010-08 | 双数据库易混淆 | P2 | 文档、Runtime 配置 |
 
 ## 4. 不在范围
 
@@ -50,27 +50,27 @@ M8（人工 UAT 发现的问题）。
 
 ### M10-1：前端 UI 修复（P1 + P2 前端问题）
 
-- [x] 添加工单验收按钮（#2；成功/退回、角色权限、状态冲突和重复操作自动验证通过）
-- [x] 添加管理端/维修端退出按钮（#5；注销失败也清理本地会话并返回登录页）
-- [x] 修复前端对话展示知识来源（#8；页面字段来自真实 AgentReplySource，自动测试通过）
-- [x] 添加新建工单入口（#3；按已确认权限与现有 API 实现，自动测试通过）
+- [x] 添加工单验收按钮（P010-02；成功/退回、角色权限、状态冲突和重复操作自动验证通过）
+- [x] 添加管理端/维修端退出按钮（P010-06；成功时失效 Session 并返回登录页，失败时保留认证状态并提示重试）
+- [x] 修复前端对话展示知识来源（P010-05；页面字段来自真实 AgentReplySource，自动测试通过）
+- [x] 添加新建工单入口（P010-07；按已确认权限与现有 API 实现，自动测试通过）
 
 ### M10-2：后端 API 修复（P1 后端问题）
 
-- [x] 修复业主账号房屋显示未绑定（#6）
+- [x] 修复业主账号房屋显示未绑定（P010-04；列表按整页账号/房屋批量组装，避免 N+1）
 - [x] 验证 API 返回正确的 units 数据及跨 Tenant/其他业主隔离
 
 ### M10-3：Agent 逻辑修复（P1 Agent 问题）
 
-- [x] 修复知识库检索结果未传递给 LLM（#7）
-- [x] 实现客服 Agent 有界对话上下文（#1；代码、自动验证和真实连续两轮 UAT 已完成）
+- [x] 修复知识库检索结果未传递给 LLM（P010-03）
+- [x] 实现客服 Agent 有界对话上下文（P010-01；代码、自动验证和真实连续两轮 UAT 已完成）
 - [x] 修改 Prompt 和节点逻辑
 
 实现边界：P010-01 不新增 Runtime 私有长期/语义记忆。每次 Run 通过 Java `query-context` 读取同一 Tenant/Community 下最近 10 条消息，每条内容最多 500 字符，并排除当前触发消息；历史仅进入本次进程内 Prompt，不写入 LangGraph Checkpoint。P010-03 在 `knowledge-search` 后进行第二次受控模型调用，Prompt 必须包含真实检索条目；回复 sources 只能由工具结果生成，空检索必须转人工，不得构造“知识库检索”等伪来源。
 
 ### M10-4：文档补充（P2 文档问题）
 
-- [x] 补充双数据库说明文档（#4）
+- [x] 补充双数据库说明文档（P010-08；Checkpoint DDL 使用 migration_role，Runtime DML 使用 agent_role）
 - [x] 更新 README、.env.example 与启动/验证脚本
 
 ## 6. 验收标准
@@ -185,3 +185,15 @@ M8（人工 UAT 发现的问题）。
 - P010-08：README、`.env.example`、`start-dev.ps1` 和验证脚本完成双数据库/JDK 17/Docker 无拉取/Windows Redocly 排障收口；property_app Flyway 24.4 与 agent_runtime checkpoints 表已实查。
 - 当前门禁：Java `clean verify` 692/692；P010 Java 专项 37/37；Python 111/111 + ruff/mypy；Web 95/95、P010 专项 9/9、typecheck/lint/build；OpenAPI 有效（72 个存量 warning）、Client 一致。此前 3 项 Worker 失败未在当前完整门禁复现。
 - 当前状态：八项问题的代码和自动验证完成，但人工浏览器页面、移动端、Chrome/Edge、缴费承诺、录屏和负责人签字未执行。P010 保持 Active，M8/P009 不归档，不进入 M9。
+
+## 16. 独立 Review follow-up（2026-09-12）
+
+- Review 结论：首轮 Not Approved，0 Blocking、3 P1、4 P2。
+- 代码 `881f9dd`：Checkpoint 由 migration_role 启动期 DDL/授权，Runtime 连接使用 agent_role；真实库验证 agent_role 具备 Checkpoint DML、无 Schema CREATE、连接 property_app 被拒绝。
+- 代码 `881f9dd`：内部注销失败不再伪装成功，本地保留认证状态并提示重试；成功路径才清理状态并跳转登录页。
+- 代码 `881f9dd`：OwnerAccount 列表按整页 owner IDs 与 unit IDs 批量查询，新增测试确保批量端口只调用一次。
+- 文档：Delivery Plan 统一为 `M8 → M10 → M9`，P010 全部使用 canonical ID；UAT 未记录账号/数据的前置项恢复为未完成；P009 删除过时页面状态。
+- 验证：Java 693/693、Python 113/113、Web 95/95；ruff、mypy、typecheck、lint（0 error/43 个存量 warning）、build 和 PowerShell 语法通过。OpenAPI/Client 未改动，沿用同代码基线已通过结果。
+- 代码 follow-up 复审：Approved，0 Blocking/P1/P2；确认三项代码问题全部关闭且未引入同级回归。
+- 文档 follow-up 复审：Approved，0 Blocking/P1/P2；确认交付顺序、UAT 前置、canonical 编号、P009 状态与 evidence SHA 全部一致。
+- 状态：代码与文档自动部分均 Approved；人工 UAT、录屏和签字仍 Pending，P010/M8/P009 不归档。

@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent 项目说明与运行入口
 status: Active
-version: 1.8.0
+version: 1.8.1
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -100,7 +100,7 @@ M1—M7 已完成并归档；M8/P010 的代码与自动验证已收口，当前�
 
 本地变量（数据库账号密码、serviceAuth 密钥等）默认取 `.env.example`；如需覆盖，复制为根目录 `.env`（不入库）后修改。
 
-脚本会强制使用已缓存镜像（`--pull never`），不会删除容器、镜像或数据库 volume；同时会忽略错误指向 Java 8 的 `JAVA_HOME`，自动寻找 JDK 17。Windows 上 Java 子进程使用 `C:\Temp`，规避用户 8.3 TEMP 路径导致的 `Unable to establish loopback connection`。
+脚本会强制使用已缓存镜像（`--pull never`），不会删除容器、镜像或数据库 volume；同时会忽略错误指向 Java 8 的 `JAVA_HOME`，自动寻找 JDK 17。Windows 上 Java 子进程使用 `C:\Temp`，规避用户 8.3 TEMP 路径导致的 `Unable to establish loopback connection`。Checkpoint 启动期以 `migration_role` 幂等建表并授权，实际 Runtime 连接固定使用最小权限 `agent_role`。
 
 > 注意：无 `.env` 的环境（CI、换机器）下 `MODEL_GATEWAY_API_KEY` 会落到 Agent Runtime 的占位默认值 `dev-placeholder`，真实 MiMo 联调必须配置 `.env` 或显式导出该变量。
 
@@ -143,7 +143,7 @@ Agent Runtime 启动时会自动加载项目根 `.env`（`agent-runtime/src/env_
 同一个 PostgreSQL 容器承载两个相互隔离的逻辑数据库：
 
 - `property_app`：Java 业务事实库。Flyway V1～V24.4、账号、台账、对话、工单、账单、催缴、审批、审计和 Spring Session 都在这里；Java 运行使用 `application_role`，迁移使用 `migration_role`。
-- `agent_runtime`：Python/LangGraph Checkpoint 库，只保存编排进度和 Run metadata，不保存或替代业务事实；Runtime 使用 `agent_role`，启动时由 `PostgresSaver.setup()` 幂等创建 Checkpoint 表。
+- `agent_runtime`：Python/LangGraph Checkpoint 库，只保存编排进度和 Run metadata，不保存或替代业务事实；启动期的 `AGENT_RUNTIME_MIGRATION_DATABASE_URL` 由 `migration_role` 执行 `PostgresSaver.setup()` 和授权，持久化连接 `AGENT_RUNTIME_DATABASE_URL` 使用 `agent_role`，后者仅有 Checkpoint 必要 DML、没有 Schema CREATE，也不能连接 `property_app`。
 
 首次创建 PostgreSQL volume 时，`infra/compose/pg-init/01-create-databases.sql` 会创建两个数据库；该脚本只在空 volume 初始化时执行。日常 `stop/start` 不会重建数据库。不要为解决普通连接问题删除 volume。
 
@@ -154,6 +154,7 @@ Agent Runtime 启动时会自动加载项目根 `.env`（`agent-runtime/src/env_
 3. `docker exec property-agent-db psql -U agent_role -d agent_runtime -c "SELECT to_regclass('public.checkpoints');"`：确认 Runtime Checkpoint 表。
 4. Java 出现 SCRAM/空密码时检查 `POSTGRES_APP_PASSWORD` 与 `POSTGRES_MIGRATION_PASSWORD`；Runtime 出现 Checkpoint 错误时检查 `AGENT_RUNTIME_DATABASE_URL` 是否误指向 `property_app`。
 5. 服务端口正常但 Agent 工具返回 502 时，检查系统代理；Runtime 未显式配置代理时不会继承 Windows 系统代理，本机 Java 调用保持直连。
+6. Runtime 健康但 Checkpoint 不可用时，确认 `.env` 同时配置 `AGENT_RUNTIME_DATABASE_URL`（agent_role）和 `AGENT_RUNTIME_MIGRATION_DATABASE_URL`（migration_role），然后重启 `start-dev.ps1`；不要改用 migration_role 作为长期 Runtime 连接。
 
 ### 验证
 
@@ -182,6 +183,9 @@ uv run ruff check .; uv run mypy src; uv run pytest           # Agent Runtime（
 - `MODEL_GATEWAY_API_KEY`
 - `MODEL_GATEWAY_BASE_URL`
 - `MODEL_GATEWAY_MODEL`
+- `AGENT_RUNTIME_DATABASE_URL`（agent_role，仅运行期 DML）
+- `AGENT_RUNTIME_MIGRATION_DATABASE_URL`（migration_role，仅启动期 DDL/授权）
+- `AGENT_RUNTIME_DATABASE_ROLE`（默认 `agent_role`）
 
 ## 项目负责人
 

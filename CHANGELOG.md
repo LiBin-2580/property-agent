@@ -1,7 +1,7 @@
 ---
 title: 变更日志
 status: Active
-version: 1.12.0
+version: 1.12.1
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -23,6 +23,7 @@ related_documents:
 
 ### Fixed
 
+- P010 Review follow-up：Checkpoint 改为 `migration_role` 启动期建表/授权、`agent_role` 运行期 DML，恢复双数据库最小权限；业主账号列表按整页批量读取绑定，消除 N+1；内部账号注销失败时保留当前认证并提示重试，避免旧 Session 被路由守卫重新认证。当前完整门禁 Java 693/693、Python 113/113、Web 95/95。
 - P010 自动收口：管理端工单详情补齐验收通过/退回链路及权限/冲突保护；业主账号 API 返回真实绑定房屋并验证跨 Tenant 隔离；管理端与维修端补齐退出登录；业主新建工单和知识来源展示完成自动验证；双数据库配置、JDK 17 启动、Docker `--pull never` 与 Redocly Windows 验证流程完成修正。当前完整门禁 Java 692/692、Python 111/111、Web 95/95；人工浏览器 UAT 与录屏仍待完成。
 - P010 客服 Agent 稳定性：禁用未显式配置时 HTTPX 对 Windows 系统代理的继承，避免本机 Java Tool API 被代理返回 502；中文整句知识检索回退改为“至少 3 个三元组 + 业务主题锚点 + 唯一最高分”，真实连续两轮客服 UAT 已通过。
 

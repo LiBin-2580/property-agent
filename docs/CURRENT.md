@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.72.0
+version: 1.73.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1—M7 已完成并归档。M8 自动实现与独立 Review 已完成；P010 八项问题的代码与自动验证已收口，最新代码 `e71b628`。当前完整门禁 Java 692/692、Python 111/111、Web 95/95，OpenAPI/Client/typecheck/lint/build 通过。P010-01/03 当前代码连续两轮真实客服 UAT 已通过；其余人工页面、兼容性、缴费承诺、录屏和签字仍待验收，因此 P009/P010 保持 Active，不进入 M9。
+M1—M7 已完成并归档。M8 自动实现与既有独立 Review 已完成；P010 最新独立 Review 的数据库角色、注销失败、列表 N+1 和文档一致性问题已全部修复，代码与文档 follow-up 复审均 Approved（0 Blocking/P1/P2）。当前完整门禁 Java 693/693、Python 113/113、Web 95/95。P010-01/03 连续两轮真实客服 UAT 已通过；其余人工页面、兼容性、缴费承诺、录屏和签字仍待验收，因此 P009/P010 保持 Active，不进入 M9。
 
 ## 当前负责人
 
@@ -106,8 +106,8 @@ M1—M7 已完成并归档。M8 自动实现与独立 Review 已完成；P010 �
 
 ## 进行中
 
-- P009-M8（Agent 治理、审计与运营看板）：**Active，等待人工 UAT**。自动实现、独立 Review 与 P010 自动收口已完成；最新完整门禁 Java 692/692、Python 111/111、Web 95/95，OpenAPI、Client、typecheck、lint、build 与 diff 全绿。剩余条件仅为 TEST-UAT-001 人工页面、兼容性、缴费承诺、录屏和签字。
-- P010-M10（UAT 问题修复）：**Active，自动部分完成**。P010-01/03 follow-up 最终独立 Review Approved 且连续两轮真实客服 UAT 通过；P010-02/04/05/06/07/08 的实现与自动验证由 `e71b628` 收口。此前 3 项 Worker 失败在当前 `clean verify` 中未复现，完整 Java 692/692。人工浏览器复验和录屏未执行，P010 不归档。
+- P009-M8（Agent 治理、审计与运营看板）：**Active，仅等待人工 UAT**。M8 主体 Review 与 P010 代码/文档 follow-up 均 Approved。剩余关闭条件是 TEST-UAT-001 人工页面、兼容性、缴费承诺、录屏和签字。
+- P010-M10（UAT 问题修复）：**Active，自动部分 Approved**。P010-01/03 最终独立 Review Approved 且连续两轮真实客服 UAT 通过；其余代码首轮 `e71b628`、follow-up `881f9dd`，代码与文档复审均 Approved。完整门禁 Java 693/693、Python 113/113、Web 95/95；人工浏览器复验和录屏未执行，P010 不归档。
 
 ## 下一步
 
@@ -132,8 +132,8 @@ M1—M7 已完成并归档。M8 自动实现与独立 Review 已完成；P010 �
 - `docs/plans/completed/P006-m4-agent-runtime-and-customer-service-agent.md`（已完成并归档，2026-08-31；M4 Agent 运行时底座与客服 Agent 交付，M4 里程碑完成）
 - `docs/plans/completed/P007-m5-workorder-and-approval.md`（已完成并归档，2026-08-31；M5 报修工单闭环与 L2 审批交付，PR #32 合入 main）
 - `docs/plans/completed/P008-m7-collection-and-disputes.md`（已完成并归档，2026-09-01；M7 智能追缴交付，含 create-work-order 接线，PR #33 合入 main）
-- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.3.0；M8/P010 自动实现和完整门禁已完成，人工 UAT/录屏/签字待完成，负责人曾旭辉）
-- `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.6；八项问题自动部分完成，P010-01/03 真实连续两轮 UAT 通过，其余人工浏览器复验和录屏待完成）
+- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.3.1；P010 Review follow-up 与人工 UAT/录屏/签字待完成，负责人曾旭辉）
+- `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.7；代码与文档 follow-up 独立复审 Approved，人工浏览器 UAT/录屏待完成）
 
 ## 当前验证状态
 
@@ -144,9 +144,9 @@ M1—M7 已完成并归档。M8 自动实现与独立 Review 已完成；P010 �
   - 前端：Vue 3.5.41 + Vite 7.3.6 + Element Plus 2.14.4，`vue-tsc`/ESLint/build 全绿；`packages/api-client` 生成 Client 入 Git，`check:client` 通过。
   - Agent Runtime：Python 3.13.12 + FastAPI + LangGraph 1.2.10，`ruff`/`mypy`/`pytest`（111 个）全绿；`serviceAuth` 契约两端落地；Model Gateway 完成真实 HTTP mock 网关连通验证。
 - 测试基线：
-  - Java：P010 工单验收/业主房屋绑定专项与 Modulith 37/37；完整 `clean verify` 692/692，0 failure/error/skip；此前 3 项 Worker 生命周期失败未在当前完整门禁复现。
+  - Java：P010 工单验收/业主房屋绑定专项与 Modulith 37/37；Review follow-up 批量查询专项通过；完整 `clean verify` 693/693，0 failure/error/skip。
   - Web：95/95；P010 相关专项 9/9；typecheck、lint（0 error/43 个存量 warning）、build 全部 exit 0。
-  - Python：111/111 全绿；ruff、mypy 通过；P010-01/03 覆盖有界上下文、知识依据、确定性 L3 降级、fail-closed 与 Prompt 数据隔离。
+  - Python：113/113 全绿；ruff、mypy 通过；新增 Checkpoint Migration/Runtime 身份分离测试。
   - Migration：V1~V24.4 全部通过。
 - CI 流水线（`.github/workflows/ci.yml`）按 Quality Spec §18 编排，PR/主干阻塞失败阻止合并。
 - M1 验收（2026-08-12）：P002-M1-6 人工验收清单 A—D 全部通过。P001 归档。
