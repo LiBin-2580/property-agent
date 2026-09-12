@@ -11,7 +11,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import io.minio.MinioClient;
+import com.propertyagent.server.workorder.api.WorkOrderApprovalCoordinationPort;
 import com.propertyagent.server.workorder.api.WorkOrderQueryService;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -29,10 +31,17 @@ import java.nio.charset.StandardCharsets;
 import java.io.ByteArrayInputStream;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -45,6 +54,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 
 /** TEST-WO-001、TEST-SM-004 前半及工单业主范围/附件校验集成测试。 */
 @Testcontainers(disabledWithoutDocker = true)
@@ -91,6 +103,7 @@ class WorkOrderIntegrationTest {
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired WorkOrderQueryService workOrderQueryService;
     @MockitoBean MinioClient minioClient;
+    @MockitoSpyBean WorkOrderApprovalCoordinationPort approvalCoordinationSpy;
 
     private final JdbcTemplate seed = new JdbcTemplate(new DriverManagerDataSource(
             POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
@@ -513,6 +526,75 @@ class WorkOrderIntegrationTest {
         assertEquals("APPROVED", approved.get("status").asText());
         assertEquals("PENDING_ACCEPTANCE", seed.queryForObject("SELECT status FROM work_order WHERE id=?", String.class, id));
         assertEquals(1, seed.queryForObject("SELECT count(*) FROM work_order_assignment WHERE work_order_id=?", Integer.class, id));
+    }
+
+    @Test
+    void concurrentWorkOrderApproveAndCancelAvoidCrossModuleDeadlock() throws Exception {
+        Auth owner = loginOwner();
+        Auth requestManager = loginManager();
+        Auth approveManager = loginManager();
+        Auth cancelManager = loginManager();
+        UUID repairerId = seed.queryForObject(
+                "SELECT id FROM internal_account WHERE username='wo-repairer'", UUID.class);
+        JsonNode order = createOwnerOrder(owner, "m5-lock-order", "锁顺序测试");
+        UUID workOrderId = UUID.fromString(order.get("id").asText());
+        seed.update("UPDATE work_order SET risk_level='EMERGENCY' WHERE id=?", workOrderId);
+        JsonNode deferred = json(mockMvc.perform(post("/api/v1/work-orders/" + workOrderId + "/assignments")
+                        .with(xsrf(requestManager)).header("If-Match", "0")
+                        .header("Idempotency-Key", "lock-order-request")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"repairerId\":\"" + repairerId + "\",\"reason\":\"并发审批\"}"))
+                .andExpect(status().isAccepted()).andReturn());
+        UUID approvalId = UUID.fromString(deferred.get("approvalRequestId").asText());
+
+        CountDownLatch cancelBeforeInvalidation = new CountDownLatch(1);
+        CountDownLatch allowCancellationToInvalidate = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            cancelBeforeInvalidation.countDown();
+            if (!allowCancellationToInvalidate.await(5, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("等待继续取消失效超时");
+            }
+            return invocation.callRealMethod();
+        }).when(approvalCoordinationSpy).invalidatePending(
+                eq(TENANT), eq(COMMUNITY), eq(workOrderId), anyString());
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Integer> cancelFuture = executor.submit(() -> mockMvc.perform(
+                            post("/api/v1/work-orders/" + workOrderId + "/cancel")
+                                    .with(xsrf(cancelManager)).header("If-Match", "0")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content("{\"reason\":\"并发取消\"}"))
+                    .andReturn().getResponse().getStatus());
+            assertTrue(cancelBeforeInvalidation.await(5, TimeUnit.SECONDS),
+                    "取消事务应在工单更新后、审批失效前暂停");
+
+            Future<Integer> approveFuture = executor.submit(() -> mockMvc.perform(
+                            post("/api/v1/approval-requests/" + approvalId + "/approve")
+                                    .with(xsrf(approveManager)).header("If-Match", "0")
+                                    .header("Idempotency-Key", "lock-order-approve")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content("{\"comment\":\"批准派单\"}"))
+                    .andReturn().getResponse().getStatus());
+            assertThrows(TimeoutException.class,
+                    () -> approveFuture.get(300, TimeUnit.MILLISECONDS),
+                    "审批应等待取消事务持有的工单行锁");
+
+            allowCancellationToInvalidate.countDown();
+            assertEquals(200, cancelFuture.get(5, TimeUnit.SECONDS));
+            assertEquals(409, approveFuture.get(5, TimeUnit.SECONDS));
+        } finally {
+            allowCancellationToInvalidate.countDown();
+            executor.shutdownNow();
+        }
+
+        assertEquals("CANCELLED", seed.queryForObject(
+                "SELECT status FROM work_order WHERE id=?", String.class, workOrderId));
+        assertEquals("INVALIDATED", seed.queryForObject(
+                "SELECT status FROM approval_request WHERE id=?", String.class, approvalId));
+        assertEquals(0, seed.queryForObject(
+                "SELECT count(*) FROM work_order_assignment WHERE work_order_id=?",
+                Integer.class, workOrderId));
     }
 
     private void assertDownload(Auth auth, String fileId, byte[] expectedBytes) throws Exception {

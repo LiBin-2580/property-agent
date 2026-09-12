@@ -8,6 +8,7 @@ import com.propertyagent.server.collection.repository.CollectionTaskRepository;
 import com.propertyagent.server.collection.repository.ServiceDisputeRepository;
 import com.propertyagent.server.property.api.ConversationUnitQueryService;
 import com.propertyagent.server.shared.BusinessException;
+import com.propertyagent.server.workorder.api.WorkOrderQueryService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -24,8 +25,8 @@ import java.util.UUID;
  *
  * <p>状态机：OPEN → SERVICE_RESOLVED → RECOVERY_PENDING → CLOSED。
  * OPEN 后暂停该 unit 全部 ACTIVE 催缴任务。
- * 同 unit 同一时间只允许一个 OPEN 争议（部分唯一索引）。
- * 恢复前检查是否还有其他 OPEN 争议。</p>
+ * 同 unit 同一时间只允许一个未关闭争议（部分唯一索引）。
+ * 仅 RECOVERY_PENDING 经审批后可以关闭并恢复催缴。</p>
  */
 @Service
 public class ServiceDisputeApplicationService {
@@ -39,15 +40,21 @@ public class ServiceDisputeApplicationService {
     private final CollectionTaskRepository taskRepository;
     private final ConversationUnitQueryService unitQueryService;
     private final ApprovalRequestService approvalRequestService;
+    private final WorkOrderQueryService workOrderQueryService;
+    private final CollectionUnitLockService unitLockService;
 
     public ServiceDisputeApplicationService(ServiceDisputeRepository disputeRepository,
                                              CollectionTaskRepository taskRepository,
                                              ConversationUnitQueryService unitQueryService,
-                                             ApprovalRequestService approvalRequestService) {
+                                             ApprovalRequestService approvalRequestService,
+                                             WorkOrderQueryService workOrderQueryService,
+                                             CollectionUnitLockService unitLockService) {
         this.disputeRepository = disputeRepository;
         this.taskRepository = taskRepository;
         this.unitQueryService = unitQueryService;
         this.approvalRequestService = approvalRequestService;
+        this.workOrderQueryService = workOrderQueryService;
+        this.unitLockService = unitLockService;
     }
 
     // ── 查询 ──
@@ -90,6 +97,13 @@ public class ServiceDisputeApplicationService {
             throw new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND,
                     "房屋不存在或不属于当前社区");
         }
+        if (relatedWorkOrderId != null) {
+            workOrderQueryService
+                    .findBrief(tenantId, communityId, relatedWorkOrderId)
+                    .filter(brief -> unitId.equals(brief.unitId()))
+                    .orElseThrow(() -> new BusinessException(
+                            "NOT_FOUND", HttpStatus.NOT_FOUND, "关联工单不存在或不属于该房屋"));
+        }
 
         // ownerAccountId 可从催缴任务上下文推导（调用方可传 null）
         UUID effectiveOwnerId = ownerAccountId;
@@ -99,6 +113,8 @@ public class ServiceDisputeApplicationService {
                     .map(CollectionTask::getOwnerAccountId)
                     .orElse(null);
         }
+
+        unitLockService.lock(tenantId, unitId);
 
         ServiceDispute dispute = new ServiceDispute();
         dispute.setId(UUID.randomUUID());
@@ -133,47 +149,30 @@ public class ServiceDisputeApplicationService {
         return toResponse(dispute);
     }
 
-    /**
-     * 关闭争议并恢复催缴。
-     *
-     * <p>恢复前检查是否还有其他 OPEN 争议，仅在无其他 OPEN 争议时恢复催缴任务。</p>
-     */
+    /** 以审批目标版本原子关闭 RECOVERY_PENDING 争议并恢复其暂停任务。 */
     @Transactional
-    public void closeDisputeAndResume(UUID tenantId, UUID disputeId, UUID actorId) {
-        ServiceDispute dispute = disputeRepository.findById(tenantId, disputeId)
+    public void closeDisputeAndResume(UUID tenantId, UUID disputeId,
+                                      long expectedVersion, UUID actorId) {
+        ServiceDispute initial = disputeRepository.findById(tenantId, disputeId)
                 .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "争议不存在"));
-
-        dispute.setStatus(ServiceDispute.STATUS_CLOSED);
-        dispute.setDecisionOutcome("APPROVED");
-        dispute.setDecidedBy(actorId != null ? actorId.toString() : "系统");
-        dispute.setDecidedAt(Instant.now());
-        dispute.setUpdatedAt(Instant.now());
-        disputeRepository.update(dispute);
-
-        // 检查是否还有其他 OPEN 争议，仅在无其他 OPEN 争议时恢复催缴
-        boolean hasOtherOpenDisputes = disputeRepository.findOpenByUnitId(tenantId, dispute.getUnitId())
-                .filter(d -> !d.getId().equals(disputeId))
-                .isPresent();
-
-        if (hasOtherOpenDisputes) {
-            log.info("该 unit 仍有其他 OPEN 争议，不恢复催缴 disputeId={} unitId={}",
-                    disputeId, dispute.getUnitId());
-            return;
+        unitLockService.lock(tenantId, initial.getUnitId());
+        ServiceDispute current = disputeRepository.findById(tenantId, disputeId)
+                .orElseThrow(() -> new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "争议不存在"));
+        if (!ServiceDispute.STATUS_RECOVERY_PENDING.equals(current.getStatus())) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
+                    "争议不在 RECOVERY_PENDING 状态");
         }
-
-        List<CollectionTask> tasks = taskRepository.findByUnitId(tenantId, dispute.getUnitId());
-        for (CollectionTask task : tasks) {
-            if (CollectionTask.STATUS_PAUSED.equals(task.getStatus())
-                    && "DISPUTE".equals(task.getPausedReason())) {
-                task.setStatus(CollectionTask.STATUS_ACTIVE);
-                task.setPausedReason(null);
-                task.setPausedAt(null);
-                task.setUpdatedAt(Instant.now());
-                taskRepository.update(task);
-                log.info("恢复催缴任务 taskId={}", task.getId());
-            }
+        if (!java.util.Objects.equals(current.getVersion(), expectedVersion)) {
+            throw new BusinessException("VERSION_CONFLICT", HttpStatus.CONFLICT, "争议版本已变化");
         }
-
+        Instant decidedAt = Instant.now();
+        if (disputeRepository.closeRecoveryPending(
+                tenantId, disputeId, expectedVersion,
+                actorId != null ? actorId.toString() : "系统", decidedAt) != 1) {
+            throw new BusinessException("VERSION_CONFLICT", HttpStatus.CONFLICT, "争议版本已变化");
+        }
+        int resumed = taskRepository.resumeDisputePausedByUnitId(tenantId, current.getUnitId());
+        log.info("恢复争议暂停任务 disputeId={} count={}", disputeId, resumed);
         log.info("争议已关闭并恢复催缴 disputeId={} tenantId={}", disputeId, tenantId);
     }
 
@@ -213,21 +212,35 @@ public class ServiceDisputeApplicationService {
         dispute.setRecoverySuggestion(suggestion);
         dispute.setRecoverySuggestedAt(Instant.now());
         dispute.setUpdatedAt(Instant.now());
-        disputeRepository.update(dispute);
+        if (disputeRepository.update(dispute) != 1) {
+            throw new BusinessException("VERSION_CONFLICT", HttpStatus.CONFLICT, "争议版本已变化");
+        }
 
-        // 创建 COLLECTION_RESUME 审批请求
-        try {
-            ApprovalRequestService.Created created = approvalRequestService.createCollectionResume(
-                    tenantId, dispute.getCommunityId(),
-                    dispute.getId(), dispute.getVersion(),
-                    "恢复催缴争议 disputeId=" + disputeId,
-                    null, null,
-                    ApprovalRequestService.RequesterType.AGENT,
-                    SYSTEM_REQUESTER_ID, "Collection Agent");
-            log.info("争议已建议恢复催缴并创建审批 disputeId={} approvalId={}", disputeId, created.id());
-        } catch (Exception ex) {
-            log.warn("COLLECTION_RESUME 审批创建失败 disputeId={}: {}", disputeId, ex.getMessage());
-            log.info("争议已建议恢复催缴 disputeId={}", disputeId);
+        // 审批创建必须与状态转换同事务；失败向上抛出并回滚 RECOVERY_PENDING。
+        ApprovalRequestService.Created created = approvalRequestService.createCollectionResume(
+                tenantId, dispute.getCommunityId(),
+                dispute.getId(), dispute.getVersion(),
+                "恢复催缴争议 disputeId=" + disputeId,
+                null, null,
+                ApprovalRequestService.RequesterType.AGENT,
+                SYSTEM_REQUESTER_ID, "Collection Agent");
+        log.info("争议已建议恢复催缴并创建审批 disputeId={} approvalId={}", disputeId, created.id());
+    }
+
+    /** 审批未执行时 RECOVERY_PENDING → SERVICE_RESOLVED，允许重新发起建议。 */
+    @Transactional
+    public void returnRecoveryToServiceResolved(UUID tenantId, UUID disputeId) {
+        ServiceDispute dispute = disputeRepository.findById(tenantId, disputeId)
+                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "争议不存在"));
+        if (!ServiceDispute.STATUS_RECOVERY_PENDING.equals(dispute.getStatus())) {
+            return;
+        }
+        dispute.setStatus(ServiceDispute.STATUS_SERVICE_RESOLVED);
+        dispute.setRecoverySuggestion(null);
+        dispute.setRecoverySuggestedAt(null);
+        dispute.setUpdatedAt(Instant.now());
+        if (disputeRepository.update(dispute) != 1) {
+            throw new BusinessException("VERSION_CONFLICT", HttpStatus.CONFLICT, "争议版本已变化");
         }
     }
 

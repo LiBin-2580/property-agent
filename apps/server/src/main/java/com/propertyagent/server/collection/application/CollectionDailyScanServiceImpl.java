@@ -45,6 +45,7 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
     private final CollectionReminderCommandService reminderCommandService;
     private final TaskEnqueueService taskEnqueue;
     private final CollectionDailyScanServiceImpl self;
+    private final CollectionUnitLockService unitLockService;
 
     public CollectionDailyScanServiceImpl(
             CollectionBillingQueryService billingQuery,
@@ -53,7 +54,8 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
             ServiceDisputeRepository disputeRepository,
             CollectionReminderCommandService reminderCommandService,
             TaskEnqueueService taskEnqueue,
-            @Lazy CollectionDailyScanServiceImpl self) {
+            @Lazy CollectionDailyScanServiceImpl self,
+            CollectionUnitLockService unitLockService) {
         this.billingQuery = billingQuery;
         this.taskRepository = taskRepository;
         this.reminderRepository = reminderRepository;
@@ -61,6 +63,7 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
         this.reminderCommandService = reminderCommandService;
         this.taskEnqueue = taskEnqueue;
         this.self = self;
+        this.unitLockService = unitLockService;
     }
 
     @Override
@@ -114,7 +117,12 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public void processBillReminderInNewTransaction(UUID tenantId, UUID communityId,
             CollectionBillingQueryService.UnpaidBillInfo bill, LocalDate today) {
+        unitLockService.lock(tenantId, bill.unitId());
         int arrearsDays = (int) java.time.temporal.ChronoUnit.DAYS.between(bill.dueDate(), today);
+        if (disputeRepository.findOpenByUnitId(tenantId, bill.unitId()).isPresent()) {
+            taskRepository.pauseAllByUnitId(tenantId, bill.unitId(), "DISPUTE");
+            return;
+        }
         CollectionTask task = findOrCreateTask(tenantId, communityId, bill);
         if (task == null) {
             return;
@@ -126,6 +134,7 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
 
         // 检查是否有 OPEN 争议
         if (disputeRepository.findOpenByUnitId(tenantId, task.getUnitId()).isPresent()) {
+            taskRepository.pauseAllByUnitId(tenantId, task.getUnitId(), "DISPUTE");
             return;
         }
 

@@ -5,6 +5,7 @@ import com.propertyagent.server.collection.api.CollectionNotificationPort;
 import com.propertyagent.server.collection.api.CollectionReminderCommandService;
 import com.propertyagent.server.collection.domain.CollectionReminder;
 import com.propertyagent.server.collection.repository.CollectionReminderRepository;
+import com.propertyagent.server.collection.repository.ServiceDisputeRepository;
 import com.propertyagent.server.shared.BusinessException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,14 +32,20 @@ public class CollectionReminderCommandServiceImpl implements CollectionReminderC
     private final CollectionReminderRepository reminderRepository;
     private final CollectionNotificationPort notificationPort;
     private final ApprovalRequestService approvalRequestService;
+    private final ServiceDisputeRepository disputeRepository;
+    private final CollectionUnitLockService unitLockService;
 
     public CollectionReminderCommandServiceImpl(
             CollectionReminderRepository reminderRepository,
             CollectionNotificationPort notificationPort,
-            ApprovalRequestService approvalRequestService) {
+            ApprovalRequestService approvalRequestService,
+            ServiceDisputeRepository disputeRepository,
+            CollectionUnitLockService unitLockService) {
         this.reminderRepository = reminderRepository;
         this.notificationPort = notificationPort;
         this.approvalRequestService = approvalRequestService;
+        this.disputeRepository = disputeRepository;
+        this.unitLockService = unitLockService;
     }
 
     @Override
@@ -102,6 +109,11 @@ public class CollectionReminderCommandServiceImpl implements CollectionReminderC
     public UUID claimAndSend(UUID tenantId, UUID communityId,
                               UUID reminderId,
                               UUID ownerAccountId, UUID unitId) {
+        unitLockService.lock(tenantId, unitId);
+        if (disputeRepository.findOpenByUnitId(tenantId, unitId).isPresent()) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
+                    "该房屋存在未关闭争议，催缴已暂停");
+        }
         // 1. 原子 claim：PENDING/RETRY → SENDING
         int claimed = reminderRepository.claimForSending(tenantId, reminderId);
         if (claimed == 0) {

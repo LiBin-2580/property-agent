@@ -8,6 +8,7 @@ import com.propertyagent.server.collection.domain.CollectionReminder;
 import com.propertyagent.server.collection.domain.CollectionTask;
 import com.propertyagent.server.collection.repository.CollectionReminderRepository;
 import com.propertyagent.server.collection.repository.CollectionTaskRepository;
+import com.propertyagent.server.collection.repository.ServiceDisputeRepository;
 import com.propertyagent.server.shared.BusinessException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,15 +32,21 @@ public class CollectionLetterSendExecutor implements ApprovalActionExecutor {
     private final CollectionReminderRepository reminderRepository;
     private final CollectionBillingQueryService billingQuery;
     private final CollectionNotificationPort notificationPort;
+    private final ServiceDisputeRepository disputeRepository;
+    private final CollectionUnitLockService unitLockService;
 
     public CollectionLetterSendExecutor(CollectionTaskRepository taskRepository,
                                          CollectionReminderRepository reminderRepository,
                                          CollectionBillingQueryService billingQuery,
-                                         CollectionNotificationPort notificationPort) {
+                                         CollectionNotificationPort notificationPort,
+                                         ServiceDisputeRepository disputeRepository,
+                                         CollectionUnitLockService unitLockService) {
         this.taskRepository = taskRepository;
         this.reminderRepository = reminderRepository;
         this.billingQuery = billingQuery;
         this.notificationPort = notificationPort;
+        this.disputeRepository = disputeRepository;
+        this.unitLockService = unitLockService;
     }
 
     @Override
@@ -53,8 +60,16 @@ public class CollectionLetterSendExecutor implements ApprovalActionExecutor {
         CollectionTask task = taskRepository.findById(context.tenantId(), taskId)
                 .orElseThrow(() -> new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "催缴任务不存在"));
 
-        if (CollectionTask.STATUS_PAUSED.equals(task.getStatus())) {
-            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "催缴任务已暂停");
+        unitLockService.lock(context.tenantId(), task.getUnitId());
+        task = taskRepository.findById(context.tenantId(), taskId)
+                .orElseThrow(() -> new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "催缴任务不存在"));
+
+        if (!CollectionTask.STATUS_ACTIVE.equals(task.getStatus())) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "催缴任务不在 ACTIVE 状态");
+        }
+        if (disputeRepository.findOpenByUnitId(context.tenantId(), task.getUnitId()).isPresent()) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
+                    "该房屋存在未关闭争议，催缴函不可发送");
         }
 
         if (task.getVersion() != context.targetVersion()) {
@@ -82,6 +97,17 @@ public class CollectionLetterSendExecutor implements ApprovalActionExecutor {
 
         CollectionTask task = taskRepository.findById(context.tenantId(), context.targetId())
                 .orElseThrow(() -> new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "催缴任务不存在"));
+        unitLockService.lock(context.tenantId(), task.getUnitId());
+        task = taskRepository.findById(context.tenantId(), context.targetId())
+                .orElseThrow(() -> new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "催缴任务不存在"));
+        if (!CollectionTask.STATUS_ACTIVE.equals(task.getStatus())
+                || disputeRepository.findOpenByUnitId(context.tenantId(), task.getUnitId()).isPresent()) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
+                    "催缴任务已暂停或房屋存在未关闭争议");
+        }
+        if (task.getVersion() != context.targetVersion()) {
+            throw new BusinessException("VERSION_CONFLICT", HttpStatus.CONFLICT, "催缴任务版本已变化");
+        }
 
         // 查找已有的 DRAFT_LETTER 提醒
         CollectionReminder draftReminder = reminderRepository.findByTaskIdAndStage(

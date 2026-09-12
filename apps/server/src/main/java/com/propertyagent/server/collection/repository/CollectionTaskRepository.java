@@ -32,8 +32,8 @@ public interface CollectionTaskRepository {
     /** 暂停指定 unit 的全部 ACTIVE 任务（争议触发）。 */
     int pauseAllByUnitId(UUID tenantId, UUID unitId, String pausedReason);
 
-    /** 恢复指定 unit 的全部 PAUSED 任务。 */
-    int resumeAllByUnitId(UUID tenantId, UUID unitId);
+    /** 仅恢复因服务争议暂停的任务。 */
+    int resumeDisputePausedByUnitId(UUID tenantId, UUID unitId);
 
     /** 将指定 billId 的 ACTIVE/PAUSED 任务标记为 COMPLETED（缴清触发）。 */
     int completeByBillId(UUID tenantId, UUID billId);

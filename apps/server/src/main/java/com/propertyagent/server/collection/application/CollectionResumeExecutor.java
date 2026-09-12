@@ -50,21 +50,18 @@ public class CollectionResumeExecutor implements ApprovalActionExecutor {
         ServiceDispute dispute = disputeRepository.findById(context.tenantId(), disputeId)
                 .orElseThrow(() -> new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "争议不存在"));
 
-        // 仅 SERVICE_RESOLVED 或 RECOVERY_PENDING 状态可批准恢复
-        if (!ServiceDispute.STATUS_RECOVERY_PENDING.equals(dispute.getStatus())
-                && !ServiceDispute.STATUS_SERVICE_RESOLVED.equals(dispute.getStatus())) {
+        // 审批只能执行 RECOVERY_PENDING → CLOSED。
+        if (!ServiceDispute.STATUS_RECOVERY_PENDING.equals(dispute.getStatus())) {
             throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
-                    "争议不在 RECOVERY_PENDING 或 SERVICE_RESOLVED 状态");
+                    "争议不在 RECOVERY_PENDING 状态");
         }
 
-        if (dispute.getVersion() != context.targetVersion()) {
-            throw new BusinessException("VERSION_CONFLICT", HttpStatus.CONFLICT, "争议版本已变化");
-        }
     }
 
     @Override
     public void execute(ApprovalActionContext context) {
         log.info("执行恢复催缴 disputeId={} actorId={}", context.targetId(), context.actorId());
-        disputeService.closeDisputeAndResume(context.tenantId(), context.targetId(), context.actorId());
+        disputeService.closeDisputeAndResume(
+                context.tenantId(), context.targetId(), context.targetVersion(), context.actorId());
     }
 }
