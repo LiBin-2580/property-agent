@@ -16,6 +16,7 @@ from agents.customerservice.nodes import (
     create_work_item,
     create_work_order_from_conversation,
     finalize,
+    handoff_collection,
     knowledge_search,
     normalize_input,
     query_context,
@@ -62,6 +63,9 @@ def build_customer_service_graph(
     async def _create_work_item(state: CustomerServiceState) -> dict[str, object]:
         return await create_work_item(state, tool_executor)
 
+    async def _handoff_collection(state: CustomerServiceState) -> dict[str, object]:
+        return await handoff_collection(state, tool_executor)
+
     async def _create_work_order(state: CustomerServiceState) -> dict[str, object]:
         return await create_work_order_from_conversation(state, tool_executor)
 
@@ -73,6 +77,7 @@ def build_customer_service_graph(
     graph.add_node("compose_clarify", compose_clarify)
     graph.add_node("reply_message", _reply_message)
     graph.add_node("create_work_item", _create_work_item)
+    graph.add_node("handoff_collection", _handoff_collection)
     graph.add_node("create_work_order", _create_work_order)
     graph.add_node("finalize", finalize)
 
@@ -106,7 +111,21 @@ def build_customer_service_graph(
             "compose_clarify": "compose_clarify",
             "create_work_item": "create_work_item",
             "create_work_order": "create_work_order",
+            "handoff_collection": "handoff_collection",
             "finalize": "finalize",
+        },
+    )
+
+    graph.add_conditional_edges(
+        "handoff_collection",
+        lambda state: (
+            "finalize"
+            if state.get("collection_handoff_completed")
+            else "create_work_item"
+        ),
+        {
+            "finalize": "finalize",
+            "create_work_item": "create_work_item",
         },
     )
 

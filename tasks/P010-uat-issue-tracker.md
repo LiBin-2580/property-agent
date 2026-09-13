@@ -2,7 +2,7 @@
 
 **计划：** `docs/plans/active/P010-m10-uat-issue-fixes.md`
 **来源：** M8 UAT 观察记录
-**状态：** Active（Runtime 专项修复已自动验证，独立复审已 Approved；人工 UAT/录屏/签字 Pending）
+**状态：** Active（UAT follow-up Review Approved；移动端/承诺到期人工跟进/录屏/签字 Pending）
 **创建日期：** 2026-09-09
 
 | ID | 问题与复现 | 严重度 | 负责人 | 完成证据 |
@@ -68,3 +68,17 @@
 ## Runtime 后续专项（2026-09-12）
 
 2 P1/1 P2 已实施修复：独立初始化进程/服务环境过滤、真实 Checkpoint 就绪及 503 拒绝、启动脚本 HTTP/JSON 门禁。此修复独立复审已 Approved，不能沿用 `881f9dd` 的 Approved。验证证据见 `evidence/P010-runtime-boundary-fix.md`。
+
+## 桌面浏览器 UAT follow-up（2026-09-13）
+
+- P010-02/04/05/06/07 已由验收人在真实管理端、业主端和维修端逐页确认；Chrome/Edge 桌面兼容性通过。
+- Agent 控制、失败任务、审计对象跳转、角色权限与不存在对象提示通过；真实无效模型凭证产生失败任务，恢复后可重试成功。
+- 缴费承诺 UAT 暴露客服 Run 越权承载 Collection 写操作及金额误取账单号的问题。已增加 CUSTOMER_SERVICE → COLLECTION 的可信父子 Run 交接、原始消息 grounding、金额/日期规范化及 Java 未缴余额上限校验。
+- 最终 PaymentPromise `dbacdb0c-89db-4599-8d3d-8021d53f3d90` 正确关联 `BILL-20260913-000003`，金额 `221.25`、日期 `2026-10-20`；父子 Run 均成功。
+- 承诺当前为 `RECORDED`，到期 WorkItem 尚未到触发日期；移动端人工检查、承诺到期人工跟进、正式录屏与签字仍 Pending，P009/P010 继续 Active。
+
+## UAT follow-up Review（2026-09-14）
+
+- 首轮 Not Approved（5 P1/2 P2），覆盖对话门禁、Run 来源绑定、账单-房屋一致性、Tool 拒绝终态、多账单选择、日期/金额消歧和文档传播。
+- 全部问题以先失败后通过的回归关闭；Java 101/101 专项、最终 714/714，Runtime 133/133，Web 98/98，OpenAPI/Client 与构建门禁通过。
+- 最终 Review：Approved，0 Blocking/P1/P2；人工遗留项不变。

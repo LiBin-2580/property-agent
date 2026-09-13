@@ -96,8 +96,12 @@ public class PaymentPromiseApplicationService {
         var billInfo = billingQuery.findBillForCollection(tenantId, billId)
                 .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "账单不存在"));
 
-        // 从账单可信上下文推导 unitId（调用方可传 null）
-        UUID effectiveUnitId = unitId != null ? unitId : billInfo.unitId();
+        // unitId 只能作为调用方一致性断言，最终值始终取账单可信上下文。
+        if (unitId != null && !unitId.equals(billInfo.unitId())) {
+            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
+                    "承诺房屋与账单房屋不一致");
+        }
+        UUID effectiveUnitId = billInfo.unitId();
 
         // 查找关联的催缴任务（用于推导 ownerAccountId 和 taskId）
         var activeTask = taskRepository.findActiveByBillId(tenantId, billId);
@@ -125,6 +129,10 @@ public class PaymentPromiseApplicationService {
         BigDecimal effectiveAmount = amount;
         if (effectiveAmount != null && effectiveAmount.compareTo(BigDecimal.ZERO) <= 0) {
             effectiveAmount = null;
+        }
+        if (effectiveAmount != null && effectiveAmount.compareTo(billInfo.unpaidAmount()) > 0) {
+            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
+                    "承诺金额不能超过账单未缴余额");
         }
 
         PaymentPromise promise = new PaymentPromise();

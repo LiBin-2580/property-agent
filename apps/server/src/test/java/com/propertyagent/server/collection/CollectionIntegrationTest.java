@@ -1216,7 +1216,9 @@ class CollectionIntegrationTest {
         // 注册 COLLECTION Agent Run
         AgentRun run = agentRunRegistrationService.registerAgentRun(
                 TENANT, COMMUNITY, AgentRun.TYPE_COLLECTION,
-                "agent-run-v1", Map.of("test", true),
+                "agent-run-v1", Map.of(
+                        "conversationId", CONV_ID.toString(),
+                        "messageId", MSG_ID.toString()),
                 "test-collection-promise-" + UUID.randomUUID(), "test-corr-" + UUID.randomUUID());
 
         // 创建独立 bill 避免与其他测试的活跃承诺唯一约束冲突
@@ -1234,15 +1236,73 @@ class CollectionIntegrationTest {
         insertTask(agentTestTask, agentTestBill, agentTestUnit, OWNER_ID, "ACTIVE", 0, null);
 
         String body = String.format(
-                "{\"collectionTaskId\":\"%s\",\"billId\":\"%s\",\"promisedDate\":\"%s\","
-                        + "\"amount\":200.00,\"sourceMessageId\":\"%s\"}",
-                agentTestTask, agentTestBill, LocalDate.now().plusDays(10), MSG_ID);
+                "{\"conversationId\":\"%s\",\"messageId\":\"%s\",\"unitId\":\"%s\","
+                        + "\"billId\":\"%s\",\"promisedDate\":\"%s\",\"amount\":200.00}",
+                CONV_ID, MSG_ID, agentTestUnit, agentTestBill, LocalDate.now().plusDays(10));
 
         MvcResult result = signedPost("/internal/agent-tools/record-payment-promise", body,
                 run.getAgentRunId(), "idem-promise-" + UUID.randomUUID());
 
         assertEquals(200, result.getResponse().getStatus(),
                 "record-payment-promise 应返回 200: " + result.getResponse().getContentAsString());
+    }
+
+    @Test
+    void agentTool_recordPaymentPromise_rejectsAmountAboveUnpaidBalance() throws Exception {
+        UUID unitId = UUID.randomUUID();
+        UUID billId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area)"
+                        + " VALUES(?,?,?,?,?,?)",
+                unitId, TENANT, COMMUNITY, BUILDING, "PROMISE-LIMIT-UNIT", 55.00);
+        seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,"
+                        + "period_start,period_end,due_date,status,confirmed_at,version)"
+                        + " VALUES(?,?,?,?,?,'PROPERTY_FEE',200.00,0.00,200.00,?::date,?::date,?::date,'CONFIRMED_UNPAID',NOW(),0)",
+                billId, TENANT, COMMUNITY, unitId,
+                "BILL-LIMIT-" + billId.toString().substring(0, 8),
+                "2026-04-01", "2026-04-30", "2026-05-15");
+        insertTask(taskId, billId, unitId, OWNER_ID, "ACTIVE", 0, null);
+        AgentRun run = agentRunRegistrationService.registerAgentRun(
+                TENANT, COMMUNITY, AgentRun.TYPE_COLLECTION,
+                "agent-run-v1", Map.of(
+                        "conversationId", CONV_ID.toString(),
+                        "messageId", MSG_ID.toString()),
+                "test-promise-limit-" + UUID.randomUUID(), null);
+        String body = String.format(
+                "{\"conversationId\":\"%s\",\"messageId\":\"%s\",\"billId\":\"%s\","
+                        + "\"unitId\":\"%s\",\"promisedDate\":\"%s\",\"amount\":200.01}",
+                CONV_ID, MSG_ID, billId, unitId, LocalDate.now().plusDays(10));
+
+        MvcResult result = signedPost("/internal/agent-tools/record-payment-promise", body,
+                run.getAgentRunId(), "idem-promise-limit-" + UUID.randomUUID());
+
+        assertEquals(400, result.getResponse().getStatus());
+        assertEquals(0, seed.queryForObject(
+                "SELECT count(*) FROM payment_promise WHERE bill_id=?", Integer.class, billId));
+    }
+
+    @Test
+    void createPaymentPromise_rejectsUnitThatDoesNotBelongToBill() {
+        UUID billUnitId = UUID.randomUUID();
+        UUID otherUnitId = UUID.randomUUID();
+        UUID billId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area)"
+                        + " VALUES(?,?,?,?,?,?),(?,?,?,?,?,?)",
+                billUnitId, TENANT, COMMUNITY, BUILDING, "PROMISE-BILL-UNIT", 55.00,
+                otherUnitId, TENANT, COMMUNITY, BUILDING, "PROMISE-OTHER-UNIT", 66.00);
+        insertBill(billId, billUnitId, "BILL-UNIT-" + billId.toString().substring(0, 8),
+                200.00, 0.00, "2026-10-15");
+        insertTask(taskId, billId, billUnitId, OWNER_ID, "ACTIVE", 0, null);
+
+        BusinessException error = assertThrows(BusinessException.class, () ->
+                promiseService.createPromise(
+                        TENANT, COMMUNITY, billId, otherUnitId, OWNER_ID,
+                        LocalDate.now().plusDays(10), new BigDecimal("100.00"), MSG_ID));
+
+        assertEquals("VALIDATION_FAILED", error.getCode());
+        assertEquals(0, seed.queryForObject(
+                "SELECT count(*) FROM payment_promise WHERE bill_id=?", Integer.class, billId));
     }
 
     /**

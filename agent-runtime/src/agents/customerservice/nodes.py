@@ -22,6 +22,7 @@ from agents.customerservice.schemas import AgentOutputSchemaV1
 from agents.customerservice.state import CustomerServiceState
 from model_gateway.client import ModelGatewayClient
 from tool_client.schemas import (
+    AgentCollectionHandoffRequest,
     AgentContextQueryRequest,
     AgentCreateWorkItemRequest,
     AgentReplyRequest,
@@ -613,6 +614,31 @@ async def create_work_item(
         "last_tool_outcome": result.outcome.value,
         "tool_result_ref": str(result.requestId),
         "current_node": "create_work_item",
+    }
+
+
+async def handoff_collection(
+    state: CustomerServiceState,
+    tool_executor: ToolExecutor,
+) -> dict[str, Any]:
+    """把支付/争议消息幂等交接给独立的可信 COLLECTION Run。"""
+    request = AgentCollectionHandoffRequest(
+        conversationId=state.get("conversation_id", ""),
+        messageId=state.get("message_id", ""),
+    )
+    result = await tool_executor.handoff_collection(
+        request,
+        agent_run_id=state.get("agent_run_id", ""),
+    )
+    completed = result.outcome.value == "EXECUTED"
+    return {
+        "collection_handoff_attempted": True,
+        "collection_handoff_completed": completed,
+        "last_tool_name": "handoff-collection",
+        "last_tool_outcome": result.outcome.value,
+        "tool_result_ref": str(result.requestId),
+        "escalation_reason": "" if completed else "财务追缴 Agent 交接失败",
+        "current_node": "handoff_collection",
     }
 
 

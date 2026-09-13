@@ -1,4 +1,4 @@
-"""客服路由测试：ROUTE_TO_COLLECTION 不创建 WorkItem，直接 finalize。
+"""客服路由测试：ROUTE_TO_COLLECTION 不越权执行财务工具，交接独立 Run。
 
 验证：
 - PAYMENT 意图 → ROUTE_TO_COLLECTION → finalize（不调用 create_work_item）
@@ -63,13 +63,13 @@ class TestRouteToCollectionRouting:
         allowed = check_writes_allowed(actions, "AGENT_ACTIVE")
         assert allowed is True, "ROUTE_TO_COLLECTION 应允许写工具"
 
-    def test_collection_route_goes_to_finalize(self):
-        """ROUTE_TO_COLLECTION 直接 finalize，不创建 WorkItem。"""
+    def test_collection_route_goes_to_handoff(self):
+        """ROUTE_TO_COLLECTION 交接独立 COLLECTION Run。"""
         state: dict[str, object] = {
             "action_plan": ActionPlan.ROUTE_TO_COLLECTION.value,
             "writes_allowed": True,
         }
-        assert route_action(state) == "finalize"
+        assert route_action(state) == "handoff_collection"
 
     def test_escalate_still_creates_work_item(self):
         """ESCALATE（投诉）仍走 create_work_item。"""
@@ -203,8 +203,8 @@ class TestCreateWorkItemSkipsCollection:
             "action_plan": ActionPlan.ROUTE_TO_COLLECTION.value,
             "writes_allowed": True,
         }
-        # route_action 应返回 finalize，不经过 create_work_item
-        assert route_action(state) == "finalize"
+        # route_action 应返回安全交接节点，不经过 create_work_item
+        assert route_action(state) == "handoff_collection"
 
 
 class TestCompiledCustomerServiceGraph:
@@ -237,6 +237,11 @@ class TestCompiledCustomerServiceGraph:
             },
         ))
         tool_executor.create_work_item = AsyncMock()
+        tool_executor.handoff_collection = AsyncMock(return_value=ToolResult(
+            requestId="handoff-request-1",
+            outcome=ToolOutcome.EXECUTED,
+            result={"agentRunId": "collection-run-1", "agentType": "COLLECTION"},
+        ))
 
         graph = build_customer_service_graph(model_gateway, tool_executor).compile()
         result = await graph.ainvoke({
@@ -254,4 +259,5 @@ class TestCompiledCustomerServiceGraph:
 
         assert result["action_plan"] == ActionPlan.ROUTE_TO_COLLECTION.value
         assert result["current_node"] == "finalize"
+        tool_executor.handoff_collection.assert_awaited_once()
         tool_executor.create_work_item.assert_not_awaited()

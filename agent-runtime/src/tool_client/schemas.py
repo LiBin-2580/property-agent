@@ -57,6 +57,13 @@ class AgentCreateWorkItemRequest(BaseModel):
     attachmentIds: list[str] = Field(default_factory=list, description="附件 ID 列表")
 
 
+class AgentCollectionHandoffRequest(BaseModel):
+    """客服 Run 向独立 Collection Run 交接。"""
+
+    conversationId: str = Field(description="原始对话 ID（UUID）")
+    messageId: str = Field(description="原始消息 ID（UUID）")
+
+
 # ── M5 维修 Agent 工具输入模型 ──
 
 
@@ -118,11 +125,12 @@ class AgentRequestApprovalRequest(BaseModel):
 class AgentRecordPromiseRequest(BaseModel):
     """record-payment-promise 请求（L1 写，需幂等键）。"""
 
-    collectionTaskId: str = Field(description="催缴任务 ID（UUID）")
-    billId: str | None = Field(default=None, description="账单 ID（UUID）")
+    conversationId: str = Field(description="来源对话 ID（UUID）")
+    messageId: str = Field(description="来源消息 ID（UUID）")
+    unitId: str | None = Field(default=None, description="房屋 ID（UUID）")
+    billId: str = Field(description="账单 ID（UUID）")
     promisedDate: str = Field(description="承诺日期 YYYY-MM-DD")
     amount: str | None = Field(default=None, description="承诺金额")
-    sourceMessageId: str = Field(description="来源消息 ID（UUID）")
 
 
 class AgentPauseCollectionDisputeRequest(BaseModel):

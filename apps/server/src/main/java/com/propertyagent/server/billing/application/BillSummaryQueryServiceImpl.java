@@ -33,6 +33,7 @@ public class BillSummaryQueryServiceImpl implements BillSummaryQueryService {
         return bills.stream()
                 .map(bill -> new CustomerServiceBillSummary(
                         bill.getId(),
+                        bill.getNo(),
                         bill.getFeeType(),
                         bill.getUnpaidAmount(),
                         bill.getPaidAmount(),

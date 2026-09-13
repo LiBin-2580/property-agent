@@ -400,14 +400,16 @@ class CollectionSecurityIntegrationTest {
         // 注册 Tenant A 的 COLLECTION Agent Run
         AgentRun run = agentRunRegistrationService.registerAgentRun(
                 uuid(TENANT_A), uuid(COMMUNITY_A), AgentRun.TYPE_COLLECTION,
-                "agent-run-v1", Map.of("test", true),
+                "agent-run-v1", Map.of(
+                        "conversationId", CONV_A,
+                        "messageId", MSG_A),
                 "security-test-promise-" + UUID.randomUUID(), "sec-corr-" + UUID.randomUUID());
 
         // 用 Tenant B 的账单 ID
         String body = String.format(
-                "{\"collectionTaskId\":\"%s\",\"billId\":\"%s\",\"promisedDate\":\"%s\","
-                        + "\"amount\":100.00,\"sourceMessageId\":\"%s\"}",
-                TASK_B, BILL_B, LocalDate.now().plusDays(10), MSG_A);
+                "{\"conversationId\":\"%s\",\"messageId\":\"%s\",\"unitId\":\"%s\","
+                        + "\"billId\":\"%s\",\"promisedDate\":\"%s\",\"amount\":100.00}",
+                CONV_A, MSG_A, UNIT_B, BILL_B, LocalDate.now().plusDays(10));
 
         MvcResult result = signedPost("/internal/agent-tools/record-payment-promise", body,
                 run.getAgentRunId(), "sec-promise-" + UUID.randomUUID());

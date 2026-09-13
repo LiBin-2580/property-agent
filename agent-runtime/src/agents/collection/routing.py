@@ -28,7 +28,10 @@ def check_gate(state: dict[str, object]) -> dict[str, object]:
     L3 不得发提醒/创建函件审批/恢复审批。
     """
     dispute_reason = str(state.get("dispute_reason", ""))
-    combined_text = dispute_reason + " " + str(state.get("reasoning", ""))
+    raw_message = str(state.get("raw_message", "")).strip()
+    # 真实消息优先；只有旧式直接 COLLECTION Run 没有消息时才回退模型 reasoning。
+    evidence_text = raw_message or str(state.get("reasoning", ""))
+    combined_text = dispute_reason + " " + evidence_text
 
     for kw in LEGAL_KEYWORDS:
         if kw in combined_text:
@@ -47,6 +50,8 @@ def route_decision(state: dict[str, object]) -> str:
     """按模型决策路由到下一个节点。"""
     gate_blocked = state.get("gate_blocked", False)
     if gate_blocked:
+        return "create_human_work_item"
+    if state.get("last_error_code"):
         return "create_human_work_item"
 
     decision_type = str(state.get("decision_type", ""))

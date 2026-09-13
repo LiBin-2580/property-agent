@@ -2,12 +2,12 @@
 title: M8 Agent 治理、审计与运营看板落地计划
 plan_id: P009
 status: Active
-version: 1.3.7
+version: 1.3.9
 owner: 曾旭辉
 reviewers:
   - 李彬
 created_at: 2026-08-31
-last_updated: 2026-09-12
+last_updated: 2026-09-14
 scope:
   - AgentControl 全范围暂停与恢复
   - 失败任务接管、重试与降级展示
@@ -465,6 +465,10 @@ M8-7 已于 2026-09-06 通过独立 Review：安全矩阵、FailedTask 可靠性
 
 M8-8 文档已通过既有独立 Review；P010 首轮代码 `e71b628` 及 follow-up `881f9dd` 已完成，P010-01/03 当前代码连续两轮真实客服 UAT 已通过。完整门禁 Java 693/693、Python 113/113、Web 95/95。Chrome/Edge 页面、移动布局、权限错误、真实降级、录屏、缴费承诺和签字仍待人工执行；P009 暂不归档。
 
+2026-09-13 已完成管理/业主/维修三端桌面页面、Chrome/Edge、权限错误、真实 MiMo 降级恢复及缴费承诺登记 UAT。UAT follow-up 增加安全父子 Agent Run 交接、催缴原始消息 grounding、金额/日期规范化、余额上限校验，并修复治理/审计表格显示问题。最终 PaymentPromise 正确关联账单且父子 Run 均成功；Java 二次完整门禁 710/710、Runtime 128/128、Web 98/98、OpenAPI/Client 通过。移动端、承诺到期人工跟进、正式录屏和签字仍 Pending，P009 保持 Active。
+
+2026-09-14 UAT follow-up Review 首轮发现 5 P1/2 P2：交接/承诺未传 conversationId 给 ControlGate、承诺来源未绑定持久化 Run 且来源字段退化为可选、账单与房屋可错配、结构化 Tool 拒绝会误标 Run 成功、多账单固定取首项，以及多日期/金额消歧和文档版本漂移。现已全部关闭；Java 受影响专项 101/101、最终完整 714/714，Runtime 133/133，Web 98/98，OpenAPI/Client/typecheck/lint/build 与 diff 检查通过。Review 结论 Approved，移动端/到期人工跟进/录屏/签字仍 Pending。
+
 ## 16. 修订记录
 
 - 2026-08-31：创建 Draft v0.1.0，完成编码就绪审计、阶段拆分、Migration 预留和 Blocking 登记。
@@ -493,3 +497,5 @@ M8-8 文档已通过既有独立 Review；P010 首轮代码 `e71b628` 及 follow
 - 2026-09-12：v1.3.5 记录第二轮复审锁顺序 P1、审批行锁和回滚后失效修复及 Java 703/703；等待第三轮独立复审，人工 UAT 保持 Pending。
 - 2026-09-12：v1.3.6 记录第三轮复审 2 P1 的幂等 claim 顺序与选择性审批行锁修复及 Java 705/705；等待第四轮独立复审，人工 UAT 保持 Pending。
 - 2026-09-12：v1.3.7 记录第四轮代码复审 Approved 与 CURRENT 修正后文档复核 Approved；代码 `1dad1c3`，人工 UAT 保持 Pending。
+- 2026-09-13：v1.3.8 记录三端桌面浏览器、Chrome/Edge、权限错误、降级恢复和缴费承诺人工 UAT；补充 UAT follow-up 修复与真实父子 Agent Run/PaymentPromise 证据。移动端、录屏、签字仍 Pending。
+- 2026-09-14：v1.3.9 记录 UAT follow-up Review 5 P1/2 P2 全部关闭及 Java 714/714、Runtime 133/133、Web 98/98 最终门禁；结论 Approved，人工遗留项不变。

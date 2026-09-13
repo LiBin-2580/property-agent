@@ -90,7 +90,8 @@ def route_after_customer_service(state: dict[str, object]) -> str:
         action_plan,
     )
 
-    if action_plan == "ROUTE_TO_COLLECTION":
+    handoff_attempted = state.get("collection_handoff_attempted", False)
+    if action_plan == "ROUTE_TO_COLLECTION" and not handoff_attempted:
         return "collection"
     else:
         return "end"

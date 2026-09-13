@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.80.0
+version: 1.82.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-12
+last_updated: 2026-09-14
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1—M7 已完成并归档。Runtime 专项修复已独立复审 Approved。M5/M6/M7 跨模块联动第四轮代码复审 Approved（0 Blocking/P1）；唯一文档 P2 已修正，后续独立文档复核 Approved（0 Blocking/P1/P2）。代码提交 `1dad1c3`，Java 完整门禁 705/705；人工 UAT 仍 Pending。P009/P010 保持 Active，不进入 M9。
+M1—M7 已完成并归档。2026-09-13 三端桌面浏览器及缴费承诺登记 UAT 通过；2026-09-14 UAT follow-up Review 关闭 5 P1/2 P2，Java 714/714、Runtime 133/133、Web 98/98。移动端、承诺到期人工跟进、正式录屏和签字仍 Pending，P009/P010 保持 Active，不进入 M9。
 
 ## 当前负责人
 
@@ -106,13 +106,13 @@ M1—M7 已完成并归档。Runtime 专项修复已独立复审 Approved。M5/M
 
 ## 进行中
 
-- P009-M8（Agent 治理、审计与运营看板）：**Active，跨模块代码与文档复审均 Approved，等待人工 UAT**。代码 `1dad1c3`，Java 705/705；人工 UAT/录屏/签字仍 Pending。
-- P010-M10（UAT 问题修复）：**Active，Runtime 修复独立复审已 Approved**。数据库初始化已移至独立进程，服务不接收迁移配置；故障就绪与请求返回 503。最新自动验证见专项 evidence；人工浏览器 UAT/录屏/签字未完成。
+- P009-M8（Agent 治理、审计与运营看板）：**Active，UAT follow-up Review Approved**。桌面页面与缴费承诺登记已人工通过；移动端、承诺到期人工跟进、录屏、签字 Pending。
+- P010-M10（UAT 问题修复）：**Active，UAT follow-up Review Approved**。原八项问题及跨 Agent 缴费承诺修复已验证；移动端、承诺到期人工跟进、录屏、签字 Pending。
 
 ## 下一步
 
-1. **人工浏览器 UAT**：按 TEST-UAT-001 验证管理首页、Agent 控制/失败任务、审计及对象跳转、业主首页、工单验收/房屋绑定/退出/新建工单和权限错误。
-2. **兼容性与演示证据**：补移动端、Chrome/Edge、缴费承诺、真实降级、录屏和负责人签字；不得用自动化结果代替人工结论。
+1. **移动端人工 UAT**：按验收人决定暂记 Pending，后续补无横向滚动、折叠导航和表格滚动检查。
+2. **演示证据**：补正式录屏索引和负责人签字；不得用自动化结果代替人工结论。
 3. **M8 关闭**：仅当上述人工项全部通过并签字后，更新最终证据、归档 P009/P010，再决定是否进入 M9。
 4. **M9 交付收尾**：容量、性能（k6 P95≤1s）、eval 全量、恢复演练、比赛交付包。
 
@@ -132,8 +132,8 @@ M1—M7 已完成并归档。Runtime 专项修复已独立复审 Approved。M5/M
 - `docs/plans/completed/P006-m4-agent-runtime-and-customer-service-agent.md`（已完成并归档，2026-08-31；M4 Agent 运行时底座与客服 Agent 交付，M4 里程碑完成）
 - `docs/plans/completed/P007-m5-workorder-and-approval.md`（已完成并归档，2026-08-31；M5 报修工单闭环与 L2 审批交付，PR #32 合入 main）
 - `docs/plans/completed/P008-m7-collection-and-disputes.md`（已完成并归档，2026-09-01；M7 智能追缴交付，含 create-work-order 接线，PR #33 合入 main）
-- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.3.7；M5/M6/M7 跨模块代码复审与文档复核均 Approved，代码 `1dad1c3`、Java 705/705；人工 UAT/录屏/签字待完成，负责人曾旭辉）
-- `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.8；Runtime 专项修复独立复审已 Approved，人工浏览器 UAT/录屏待完成）
+- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.3.9；UAT follow-up Review Approved，移动端/录屏/签字待完成，负责人曾旭辉）
+- `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.10；UAT follow-up Review Approved，移动端/录屏/签字待完成）
 
 ## 当前验证状态
 
@@ -145,8 +145,11 @@ M1—M7 已完成并归档。Runtime 专项修复已独立复审 Approved。M5/M
   - Agent Runtime：Python 3.13.12 + FastAPI + LangGraph 1.2.10，`ruff`/`mypy`/`pytest`（111 个）全绿；`serviceAuth` 契约两端落地；Model Gateway 完成真实 HTTP mock 网关连通验证。
 - 测试基线：
   - Java：当前 M5/M6/M7 跨模块修复的 Approval/Collection/WorkOrder 专项 77/77；完整 `clean verify` 705/705，0 failure/error/skip。P010 独立 Review follow-up 的 693/693 保留为历史提交基线，不代表当前 HEAD。
-  - Web：95/95；P010 相关专项 9/9；typecheck、lint（0 error/43 个存量 warning）、build 全部 exit 0。
-  - Python：本轮 Runtime 专项二轮修复全量 123/123；ruff、mypy 通过。独立临时 PostgreSQL 验证空库初始化、权限、Checkpoint 重启恢复、Saver 单连接失效及数据库断连 503；启动退出码测试通过空实现变异检查。Java/Web 未改，沿用上方历史门禁。修复独立复审已 Approved。
+  - 2026-09-13 UAT 修复 Java：首次完整门禁 710 项中 2 项既有 Worker 时序失败，该类单独复跑 3/3；第二次完整门禁 710/710。
+  - 2026-09-14 Review follow-up Java：受影响专项 101/101；首次完整 714 项有 1 项旧测试夹具未适配新必填来源字段及 2 项 Worker 时序抖动，修正夹具并复跑安全+Worker 4/4；最终 `clean verify` 714/714，0 failure/error/skip，JAR 生成。
+  - Web：2026-09-13 完整门禁 98/98；typecheck、lint（0 error/43 个存量 warning）、build 全部 exit 0。
+  - Python：2026-09-14 全量 133/133、ruff、mypy 通过；覆盖结构化拒绝传播、账单唯一选择及日期/金额消歧。
+  - OpenAPI/Client：v1.1.6 校验通过（72 个存量 warning），Client 重生成无漂移且 `check:client` 通过。
   - Migration：V1~V24.4 全部通过。
 - CI 流水线（`.github/workflows/ci.yml`）按 Quality Spec §18 编排，PR/主干阻塞失败阻止合并。
 - M1 验收（2026-08-12）：P002-M1-6 人工验收清单 A—D 全部通过。P001 归档。

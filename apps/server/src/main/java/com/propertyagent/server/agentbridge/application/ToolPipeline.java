@@ -92,6 +92,16 @@ public class ToolPipeline {
                 auditTarget, null, null, executor);
     }
 
+    /** 写工具入口：门禁通过后、幂等 claim 前执行可信对象绑定校验。 */
+    @Transactional
+    public Object run(ToolContext ctx, String toolName, Object request,
+                      String idempotencyKey, UUID conversationId,
+                      AuditTarget auditTarget, Runnable precondition,
+                      java.util.function.Supplier<Object> executor) {
+        return doRun(ctx, toolName, request, idempotencyKey, conversationId,
+                auditTarget, null, precondition, executor);
+    }
+
     /**
      * 无对话目标的写工具入口：Agent 暂停时审计 REJECTED，并返回调用方定义的
      * NEEDS_HUMAN 结果；门禁发生在幂等层之前，因此不会缓存暂停结果。

@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.3.3
+version: 1.3.4
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-09-10
+last_updated: 2026-09-14
 last_reviewed: 2026-09-09
 source_of_truth_for:
   - Definition of Done 与质量门禁
@@ -162,7 +162,7 @@ related_documents:
 | TEST-AGT-001 | AgentControl 并发 upsert（同 scope 重复 pause 幂等）；pause 幂等冲突；resume/takeover/retry If-Match 版本不一致 409；takeover/retry 不产生重复副作用（Idempotency-Key）；FailedTask 四态转换完整；businessDomain 角色裁剪（ROLE-001 全域、ROLE-002 CUSTOMER_SERVICE、ROLE-003 BILLING/COLLECTION、ROLE-004 WORK_ORDER by subjectActorId=本人；错误域映射不得扩大权限；跨 Tenant/跨业务域越权测试） |
 | TEST-SEC-006 | 人工入口越权：ROLE-002 不可操作 COLLECTION scope；ROLE-003 不可操作 CONVERSATION scope；ROLE-004 不可操作任何 AgentControl |
 | TEST-SEC-007 | 后台任务入口越权：Worker 不可直接操作 AgentControl |
-| TEST-SEC-008 | Agent Tool 入口越权：Agent 不可调用 pause/resume |
+| TEST-SEC-008 | Agent Tool 入口越权：Agent 不可调用 pause/resume；跨 Agent 交接及承诺写入必须遵守对话/业主/Agent 暂停与人工接管，并绑定持久化 Run 的原始消息 |
 | TEST-SM-009 | L2 审批状态机回归（含 M8 失败任务关联） |
 | TEST-REL-001 | 幂等重放：同 Idempotency-Key 同载荷返回首次结果 |
 | TEST-REL-002 | 失败降级与接管：失败→接管、失败→重试、重复请求、不可重试、业务状态变化、来源任务不存在 |
@@ -387,3 +387,4 @@ related_documents:
 - 2026-08-26：M5 测试覆盖更新（v1.2.0）：§8 TEST-CON-005 补充 M5 新增工具（query-work-order-context/classify-work-order/create-work-order/auto-assign-work-order/request-approval）；§10 TEST-AGENT-003 补充 classify→assign 分离和 EMERGENCY L2 门禁断言。
 - 2026-08-31：M8-0 文档传播（v1.3.0）：§9 状态机表新增 STATE-FT-001（FailedTask，含 RETRY_SUBMITTED→FAILED 回退路径）；§9 后新增 M8 测试补充要求表（TEST-AGT-001 并发 upsert/If-Match/FailedTask 四态、TEST-SEC-006~008 角色域越权、TEST-REL-001~003 幂等/失败/审计、Dashboard 失败降级、Audit 角色域裁剪）；§21 测试编号索引 TEST-SM 扩展至 001~010。
 - 2026-09-10：P010 UAT follow-up Review 修复（v1.3.3）——TEST-AGENT-002 补充确定性先检索、L3 高风险误标咨询仍转人工、回答禁重试、hard-negative、并列候选 fail closed、UTF-16 200、候选 100/正文 4000 边界测试；自动验证通过，三轮独立复审最终 Approved；当前代码连续两轮客服 UAT 通过。
+- 2026-09-14：缴费承诺 UAT follow-up（v1.3.4）——TEST-SEC-008 增加跨 Agent 来源绑定、人工接管/暂停无副作用负向；TEST-COL-002 增加账单-房屋一致性、余额上限、账单号精确选择及多候选 fail closed；结构化工具拒绝必须使 Run 进入失败终态。

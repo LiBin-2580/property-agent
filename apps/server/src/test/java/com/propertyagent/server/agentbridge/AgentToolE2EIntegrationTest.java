@@ -525,6 +525,113 @@ class AgentToolE2EIntegrationTest {
         assertEquals("WORK_ORDER", ctx.agentType(), "AgentRun 类型应为 WORK_ORDER");
     }
 
+    @Test
+    void customerServiceHandoff_createsOneTrustedCollectionRun() throws Exception {
+        seedCollectionTask("ACTIVE", 0); // 建立合法 owner/unit FK 夹具
+        UUID conversationId = UUID.randomUUID();
+        UUID messageId = UUID.randomUUID();
+        UUID ownerId = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+        seed().update("INSERT INTO conversation(id,tenant_id,community_id,owner_account_id,unit_id,"
+                        + "status,control_state,version,created_at,updated_at)"
+                        + " VALUES(?,?,?,?,?,'OPEN','AGENT_ACTIVE',0,NOW(),NOW())",
+                conversationId, TENANT_ID, COMMUNITY_ID, ownerId, UNIT_ID);
+        AgentRun parent = agentRunRegistrationService.registerAgentRun(
+                TENANT_ID, COMMUNITY_ID, AgentRun.TYPE_CUSTOMER_SERVICE,
+                "agent-run-v1", Map.of(
+                        "conversationId", conversationId.toString(),
+                        "messageId", messageId.toString(),
+                        "content", "我承诺按期缴纳物业费",
+                        "senderType", "OWNER",
+                        "channel", "OWNER_WEB"),
+                "handoff-parent:" + messageId, "corr-handoff");
+        String body = "{\"conversationId\":\"" + conversationId
+                + "\",\"messageId\":\"" + messageId + "\"}";
+
+        MvcResult first = signedPost("/internal/agent-tools/handoff-collection", body,
+                parent.getAgentRunId(), "handoff-idem-" + messageId);
+        MvcResult replay = signedPost("/internal/agent-tools/handoff-collection", body,
+                parent.getAgentRunId(), "handoff-idem-" + messageId);
+
+        assertEquals(200, first.getResponse().getStatus(), first.getResponse().getContentAsString());
+        assertEquals(200, replay.getResponse().getStatus(), replay.getResponse().getContentAsString());
+        assertEquals(1, seed().queryForObject(
+                "SELECT count(*) FROM agent_run WHERE tenant_id=? AND agent_type='COLLECTION'"
+                        + " AND registration_key=?", Integer.class, TENANT_ID,
+                "handoff:" + parent.getAgentRunId() + ":COLLECTION"));
+        Map<String, Object> child = seed().queryForMap(
+                "SELECT agent_run_id,agent_type,payload::text FROM agent_run WHERE tenant_id=?"
+                        + " AND agent_type='COLLECTION' AND registration_key=?",
+                TENANT_ID, "handoff:" + parent.getAgentRunId() + ":COLLECTION");
+        assertEquals("COLLECTION", child.get("agent_type"));
+        assertTrue(String.valueOf(child.get("payload")).contains(messageId.toString()));
+        assertTrue(String.valueOf(child.get("payload")).contains(parent.getAgentRunId().toString()));
+        ToolContext childContext = contextResolver.resolve(child.get("agent_run_id").toString());
+        assertEquals("COLLECTION", childContext.agentType());
+    }
+
+    @Test
+    void customerServiceHandoff_rejectsPayloadMismatchWithoutChildRun() throws Exception {
+        seedCollectionTask("ACTIVE", 0); // 建立合法 owner/unit FK 夹具
+        UUID conversationId = UUID.randomUUID();
+        UUID requestedConversationId = UUID.randomUUID();
+        UUID messageId = UUID.randomUUID();
+        UUID ownerId = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+        seed().update("INSERT INTO conversation(id,tenant_id,community_id,owner_account_id,unit_id,"
+                        + "status,control_state,version,created_at,updated_at)"
+                        + " VALUES(?,?,?,?,?,'OPEN','AGENT_ACTIVE',0,NOW(),NOW())",
+                requestedConversationId, TENANT_ID, COMMUNITY_ID, ownerId, UNIT_ID);
+        AgentRun parent = agentRunRegistrationService.registerAgentRun(
+                TENANT_ID, COMMUNITY_ID, AgentRun.TYPE_CUSTOMER_SERVICE,
+                "agent-run-v1", Map.of(
+                        "conversationId", conversationId.toString(),
+                        "messageId", messageId.toString()),
+                "handoff-mismatch-parent:" + messageId, null);
+        String body = "{\"conversationId\":\"" + requestedConversationId
+                + "\",\"messageId\":\"" + messageId + "\"}";
+
+        MvcResult result = signedPost("/internal/agent-tools/handoff-collection", body,
+                parent.getAgentRunId(), "handoff-mismatch-" + messageId);
+
+        assertEquals(409, result.getResponse().getStatus());
+        assertEquals(0, seed().queryForObject(
+                "SELECT count(*) FROM agent_run WHERE tenant_id=? AND agent_type='COLLECTION'"
+                        + " AND registration_key=?", Integer.class, TENANT_ID,
+                "handoff:" + parent.getAgentRunId() + ":COLLECTION"));
+    }
+
+    @Test
+    void customerServiceHandoff_rejectsHumanTakeoverWithoutChildRun() throws Exception {
+        seedCollectionTask("ACTIVE", 0); // 建立合法 owner/unit FK 夹具
+        UUID conversationId = UUID.randomUUID();
+        UUID messageId = UUID.randomUUID();
+        UUID ownerId = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+        seed().update("INSERT INTO conversation(id,tenant_id,community_id,owner_account_id,unit_id,"
+                        + "status,control_state,version,created_at,updated_at)"
+                        + " VALUES(?,?,?,?,?,'OPEN','HUMAN_TAKEOVER',0,NOW(),NOW())",
+                conversationId, TENANT_ID, COMMUNITY_ID, ownerId, UNIT_ID);
+        AgentRun parent = agentRunRegistrationService.registerAgentRun(
+                TENANT_ID, COMMUNITY_ID, AgentRun.TYPE_CUSTOMER_SERVICE,
+                "agent-run-v1", Map.of(
+                        "conversationId", conversationId.toString(),
+                        "messageId", messageId.toString()),
+                "handoff-takeover-parent:" + messageId, null);
+        String body = "{\"conversationId\":\"" + conversationId
+                + "\",\"messageId\":\"" + messageId + "\"}";
+
+        MvcResult result = signedPost("/internal/agent-tools/handoff-collection", body,
+                parent.getAgentRunId(), "handoff-takeover-" + messageId);
+
+        assertEquals(409, result.getResponse().getStatus());
+        assertEquals(0, seed().queryForObject(
+                "SELECT count(*) FROM agent_run WHERE tenant_id=? AND agent_type='COLLECTION'"
+                        + " AND registration_key=?", Integer.class, TENANT_ID,
+                "handoff:" + parent.getAgentRunId() + ":COLLECTION"));
+        assertEquals(0, seed().queryForObject(
+                "SELECT count(*) FROM idempotency_record WHERE tenant_id=? AND key=?",
+                Integer.class, TENANT_ID,
+                "agent-tool:handoff-collection:handoff-takeover-" + messageId));
+    }
+
     // ==================== Collection E2E ====================
 
     private UUID seedCollectionTask(String status, int stage) {
@@ -578,6 +685,9 @@ class AgentToolE2EIntegrationTest {
     @Test
     void collection_queryContext_returnsRealTasksAndDisputes() throws Exception {
         UUID taskId = seedCollectionTask("ACTIVE", 1);
+        String billNo = seed().queryForObject(
+                "SELECT b.no FROM bill b JOIN collection_task t ON t.bill_id=b.id WHERE t.id=?",
+                String.class, taskId);
         seed().update("INSERT INTO collection_reminder(id,tenant_id,community_id,collection_task_id,"
                         + "stage,template_id,content,status,channel,business_key,created_at,updated_at)"
                         + " VALUES(?,?,?,?,?,'COL_REMIND_V1_D1','测试提醒','SENT','OWNER_WEB',?,NOW(),NOW())",
@@ -600,6 +710,7 @@ class AgentToolE2EIntegrationTest {
         String content = result.getResponse().getContentAsString();
         assertTrue(content.contains("activeTasks"), "响应应包含 activeTasks");
         assertTrue(content.contains(taskId.toString()), "响应应包含 taskId");
+        assertTrue(content.contains(billNo), "账单摘要应包含 billNo 供原始消息精确绑定");
     }
 
     @Test
@@ -686,13 +797,25 @@ class AgentToolE2EIntegrationTest {
         UUID taskId = seedCollectionTask("ACTIVE", 0);
         UUID billId = seed().queryForObject(
                 "SELECT bill_id FROM collection_task WHERE id=?", UUID.class, taskId);
-
-        UUID runId = registerCollectionAgentRun();
+        UUID conversationId = UUID.randomUUID();
+        UUID messageId = UUID.randomUUID();
+        UUID ownerId = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+        seed().update("INSERT INTO conversation(id,tenant_id,community_id,owner_account_id,unit_id,"
+                        + "status,control_state,version,created_at,updated_at)"
+                        + " VALUES(?,?,?,?,?,'OPEN','AGENT_ACTIVE',0,NOW(),NOW())",
+                conversationId, TENANT_ID, COMMUNITY_ID, ownerId, UNIT_ID);
+        AgentRun run = agentRunRegistrationService.registerAgentRun(
+                TENANT_ID, COMMUNITY_ID, AgentRun.TYPE_COLLECTION,
+                "agent-run-v1", Map.of(
+                        "conversationId", conversationId.toString(),
+                        "messageId", messageId.toString()),
+                "collection-promise-parent:" + messageId, null);
         String body = String.format(
-                "{\"collectionTaskId\":\"%s\",\"billId\":\"%s\","
-                        + "\"promisedDate\":\"2099-12-31\",\"amount\":500.00}",
-                taskId, billId);
-        MvcResult result = signedPost("/internal/agent-tools/record-payment-promise", body, runId,
+                "{\"conversationId\":\"%s\",\"messageId\":\"%s\",\"unitId\":\"%s\","
+                        + "\"billId\":\"%s\",\"promisedDate\":\"2099-12-31\",\"amount\":500.00}",
+                conversationId, messageId, UNIT_ID, billId);
+        MvcResult result = signedPost("/internal/agent-tools/record-payment-promise", body,
+                run.getAgentRunId(),
                 "idem-promise-e2e-" + UUID.randomUUID());
         assertEquals(200, result.getResponse().getStatus(),
                 "record-payment-promise 应返回 200: " + result.getResponse().getContentAsString());
@@ -702,6 +825,69 @@ class AgentToolE2EIntegrationTest {
                 "SELECT count(*) FROM payment_promise WHERE bill_id=? AND tenant_id=?",
                 Integer.class, billId, TENANT_ID);
         assertEquals(1, count, "DB 中应有一条承诺");
+    }
+
+    @Test
+    void collection_recordPaymentPromise_rejectsHumanTakeoverWithoutPromise() throws Exception {
+        UUID taskId = seedCollectionTask("ACTIVE", 0);
+        UUID billId = seed().queryForObject(
+                "SELECT bill_id FROM collection_task WHERE id=?", UUID.class, taskId);
+        UUID conversationId = UUID.randomUUID();
+        UUID messageId = UUID.randomUUID();
+        UUID ownerId = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+        seed().update("INSERT INTO conversation(id,tenant_id,community_id,owner_account_id,unit_id,"
+                        + "status,control_state,version,created_at,updated_at)"
+                        + " VALUES(?,?,?,?,?,'OPEN','HUMAN_TAKEOVER',0,NOW(),NOW())",
+                conversationId, TENANT_ID, COMMUNITY_ID, ownerId, UNIT_ID);
+        UUID runId = registerCollectionAgentRun();
+        String body = String.format(
+                "{\"conversationId\":\"%s\",\"messageId\":\"%s\",\"unitId\":\"%s\","
+                        + "\"billId\":\"%s\",\"promisedDate\":\"2099-12-31\",\"amount\":500.00}",
+                conversationId, messageId, UNIT_ID, billId);
+
+        MvcResult result = signedPost("/internal/agent-tools/record-payment-promise", body, runId,
+                "idem-promise-takeover-" + messageId);
+
+        assertEquals(409, result.getResponse().getStatus());
+        assertEquals(0, seed().queryForObject(
+                "SELECT count(*) FROM payment_promise WHERE bill_id=?", Integer.class, billId));
+    }
+
+    @Test
+    void collection_recordPaymentPromise_rejectsRunSourceMismatchWithoutPromise() throws Exception {
+        UUID taskId = seedCollectionTask("ACTIVE", 0);
+        UUID billId = seed().queryForObject(
+                "SELECT bill_id FROM collection_task WHERE id=?", UUID.class, taskId);
+        UUID conversationId = UUID.randomUUID();
+        UUID originalMessageId = UUID.randomUUID();
+        UUID mismatchedMessageId = UUID.randomUUID();
+        UUID ownerId = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+        seed().update("INSERT INTO conversation(id,tenant_id,community_id,owner_account_id,unit_id,"
+                        + "status,control_state,version,created_at,updated_at)"
+                        + " VALUES(?,?,?,?,?,'OPEN','AGENT_ACTIVE',0,NOW(),NOW())",
+                conversationId, TENANT_ID, COMMUNITY_ID, ownerId, UNIT_ID);
+        AgentRun run = agentRunRegistrationService.registerAgentRun(
+                TENANT_ID, COMMUNITY_ID, AgentRun.TYPE_COLLECTION,
+                "agent-run-v1", Map.of(
+                        "conversationId", conversationId.toString(),
+                        "messageId", originalMessageId.toString()),
+                "collection-source-parent:" + originalMessageId, null);
+        String body = String.format(
+                "{\"conversationId\":\"%s\",\"messageId\":\"%s\",\"unitId\":\"%s\","
+                        + "\"billId\":\"%s\",\"promisedDate\":\"2099-12-31\",\"amount\":500.00}",
+                conversationId, mismatchedMessageId, UNIT_ID, billId);
+        String idempotencyKey = "idem-promise-source-mismatch-" + mismatchedMessageId;
+
+        MvcResult result = signedPost("/internal/agent-tools/record-payment-promise", body,
+                run.getAgentRunId(), idempotencyKey);
+
+        assertEquals(409, result.getResponse().getStatus());
+        assertEquals(0, seed().queryForObject(
+                "SELECT count(*) FROM payment_promise WHERE bill_id=?", Integer.class, billId));
+        assertEquals(0, seed().queryForObject(
+                "SELECT count(*) FROM idempotency_record WHERE tenant_id=? AND key=?",
+                Integer.class, TENANT_ID,
+                "agent-tool:record-payment-promise:" + idempotencyKey));
     }
 
     // ==================== M8-1b HTTP 边界测试 ====================
@@ -848,31 +1034,28 @@ class AgentToolE2EIntegrationTest {
     }
 
     @Test
-    void paymentPromiseWithoutTarget_doesNotFailBeforePipeline() throws Exception {
+    void paymentPromiseWithoutRequiredSource_isRejectedByPipeline() throws Exception {
         UUID runId = registerCollectionAgentRun();
 
-        // Only promisedDate, no collectionTaskId/billId
-        String body = "{\"promisedDate\":\"2099-12-31\",\"sourceMessageId\":\""
-                + UUID.randomUUID() + "\"}";
+        String body = "{\"promisedDate\":\"2099-12-31\"}";
 
         MvcResult result = signedPost("/internal/agent-tools/record-payment-promise", body, runId,
                 "idem-no-target-" + runId);
 
-        // 请求进入 Pipeline，M7 服务因 billId 为空返回 NOT_FOUND
-        assertEquals(404, result.getResponse().getStatus(),
-                "billId 为空时 M7 服务应返回 404");
+        assertEquals(400, result.getResponse().getStatus(),
+                "缺少来源消息和账单时应由 Pipeline 返回 400");
 
         String content = result.getResponse().getContentAsString();
-        assertTrue(content.contains("NOT_FOUND"),
-                "ProblemDetails 应包含 code=NOT_FOUND: " + content);
+        assertTrue(content.contains("INVALID_TOOL_ARGUMENT"),
+                "ProblemDetails 应包含 code=INVALID_TOOL_ARGUMENT: " + content);
 
         List<Map<String, Object>> events = queryAuditEventsByActor(runId, "TOOL_CALL");
         assertEquals(1, events.size(), "应恰好产生一条审计");
         Map<String, Object> event = events.get(0);
         assertEquals("REJECTED", event.get("result"));
-        assertEquals("NOT_FOUND", event.get("reason"));
+        assertEquals("INVALID_TOOL_ARGUMENT", event.get("reason"));
         assertEquals("agent_run", event.get("object_type"),
-                "collectionTaskId/billId 都为空时应回退到 agent_run");
+                "缺少来源对象时应回退到 agent_run");
         assertEquals(runId, event.get("object_id"));
     }
 
@@ -935,6 +1118,23 @@ class AgentToolE2EIntegrationTest {
         String workItemDomain = queryWorkItemAuditDomain(workItemId);
         assertEquals("CUSTOMER_SERVICE", workItemDomain,
                 "WorkItem audit domain 必须来自可信 agentType");
+    }
+
+    @Test
+    void customerServiceL3WorkItem_auditsConversationTarget() throws Exception {
+        UUID runId = registerAgentRun("CUSTOMER_SERVICE", "cs-l3-target");
+        UUID conversationId = UUID.randomUUID();
+        String body = "{\"type\":\"L3_CASE\",\"summary\":\"客服降级\","
+                + "\"objectId\":\"" + conversationId + "\"}";
+
+        MvcResult result = signedPost("/internal/agent-tools/create-work-item", body, runId,
+                "idem-cs-l3-target-" + runId);
+
+        assertEquals(200, result.getResponse().getStatus());
+        List<Map<String, Object>> events = queryAuditEventsByActor(runId, "TOOL_CALL");
+        assertEquals(1, events.size());
+        assertEquals("conversation", events.get(0).get("object_type"));
+        assertEquals(conversationId, events.get(0).get("object_id"));
     }
 
     @Test

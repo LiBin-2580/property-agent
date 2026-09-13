@@ -314,14 +314,14 @@ onMounted(() => {
             </template>
           </el-table-column>
           <el-table-column prop="reason" label="原因" min-width="200" show-overflow-tooltip />
-          <el-table-column prop="operatedByName" label="操作者" width="120" />
+          <el-table-column prop="operatedBy" label="操作者" width="120" />
           <el-table-column prop="operatedAt" label="操作时间" width="180">
             <template #default="{ row }">
               {{ formatTime(row.operatedAt) }}
             </template>
           </el-table-column>
           <el-table-column prop="version" label="版本" width="80" />
-          <el-table-column label="操作" width="100">
+          <el-table-column label="操作" width="100" fixed="right">
             <template #default="{ row }">
               <el-button
                 v-if="row.state === 'PAUSED' && canPause(row.scopeType)"
@@ -397,7 +397,7 @@ onMounted(() => {
               <span v-else>-</span>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="160">
+          <el-table-column label="操作" width="160" fixed="right">
             <template #default="{ row }">
               <el-button
                 v-if="canTakeover(row as FailedTaskResponse)"

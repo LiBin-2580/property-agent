@@ -124,6 +124,15 @@ class AgentToolContractIntegrationTest {
     // ==================== M7 工具（新增 4 个） ====================
 
     @Test
+    void m7Tools_handoffCollection_registeredForCustomerServiceOnly() {
+        assertTrue(toolWhitelist.isRegistered("handoff-collection"));
+        ToolWhitelist.ToolSpec spec = toolWhitelist.get("handoff-collection").orElseThrow();
+        assertEquals("L1", spec.riskLevel());
+        assertTrue(spec.writable());
+        assertEquals(Set.of("CUSTOMER_SERVICE"), spec.allowedAgentTypes());
+    }
+
+    @Test
     void m7Tools_recordPaymentPromise_registered() {
         assertTrue(toolWhitelist.isRegistered("record-payment-promise"));
         ToolWhitelist.ToolSpec spec = toolWhitelist.get("record-payment-promise").orElseThrow();
@@ -162,9 +171,9 @@ class AgentToolContractIntegrationTest {
     // ==================== 工具总数验证 ====================
 
     @Test
-    void totalRegisteredTools_is13() {
+    void totalRegisteredTools_is14() {
         Set<String> allTools = toolWhitelist.getAllToolNames();
-        assertEquals(13, allTools.size(), "应注册 13 个工具（4 M4 + 5 M5 + 4 M7）");
+        assertEquals(14, allTools.size(), "应注册 14 个工具（4 M4 + 5 M5 + 5 M7）");
     }
 
     // ==================== 人工专属动作不存在 Agent 工具端点 ====================

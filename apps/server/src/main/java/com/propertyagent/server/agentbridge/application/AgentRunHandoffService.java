@@ -1,0 +1,83 @@
+package com.propertyagent.server.agentbridge.application;
+
+import com.propertyagent.server.agentbridge.api.AgentRunRegistrationService;
+import com.propertyagent.server.agentbridge.domain.AgentRun;
+import com.propertyagent.server.agentbridge.repository.AgentRunRepository;
+import com.propertyagent.server.shared.BusinessException;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+/** Preserves trusted AgentRun identity when CUSTOMER_SERVICE hands work to COLLECTION. */
+@Service
+public class AgentRunHandoffService {
+
+    private final AgentRunRepository repository;
+    private final AgentRunRegistrationService registrationService;
+    private final ObjectMapper objectMapper;
+
+    public AgentRunHandoffService(AgentRunRepository repository,
+                                  AgentRunRegistrationService registrationService,
+                                  ObjectMapper objectMapper) {
+        this.repository = repository;
+        this.registrationService = registrationService;
+        this.objectMapper = objectMapper;
+    }
+
+    @Transactional
+    public AgentRun handoffCollection(ToolContext context, UUID conversationId, UUID messageId) {
+        if (!AgentRun.TYPE_CUSTOMER_SERVICE.equals(context.agentType())) {
+            throw new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN,
+                    "仅客服 Agent 可交接财务追缴 Agent");
+        }
+        AgentRun parent = requireSourceBinding(context, conversationId, messageId);
+        Map<String, Object> payload = parsePayload(parent.getPayload());
+        Map<String, Object> childPayload = new HashMap<>(payload);
+        childPayload.put("parentAgentRunId", parent.getAgentRunId().toString());
+        return registrationService.registerAgentRun(
+                context.tenantId(), context.communityId(), AgentRun.TYPE_COLLECTION,
+                parent.getPayloadVersion(), childPayload,
+                "handoff:" + parent.getAgentRunId() + ":COLLECTION",
+                parent.getCorrelationId());
+    }
+
+    /** 在幂等 claim 前确认工具请求仍绑定当前持久化 Run 的原始消息。 */
+    @Transactional(readOnly = true)
+    public void assertSourceBinding(ToolContext context, UUID conversationId, UUID messageId) {
+        requireSourceBinding(context, conversationId, messageId);
+    }
+
+    private AgentRun requireSourceBinding(ToolContext context, UUID conversationId, UUID messageId) {
+        AgentRun run = repository.findByAgentRunId(context.tenantId(), context.agentRunId())
+                .filter(candidate -> context.communityId().equals(candidate.getCommunityId()))
+                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND,
+                        "Agent Run 不存在"));
+        Map<String, Object> payload = parsePayload(run.getPayload());
+        if (!conversationId.toString().equals(String.valueOf(payload.get("conversationId")))
+                || !messageId.toString().equals(String.valueOf(payload.get("messageId")))) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
+                    "工具请求来源与原始 Agent Run 载荷不一致");
+        }
+        return run;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> parsePayload(String payloadJson) {
+        try {
+            Object parsed = objectMapper.readValue(payloadJson, Object.class);
+            if (parsed instanceof Map<?, ?> map) {
+                return (Map<String, Object>) map;
+            }
+        } catch (JacksonException ignored) {
+            // Converted below to a stable business error without exposing payload details.
+        }
+        throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
+                "原始 Agent Run 载荷不可用于交接");
+    }
+}

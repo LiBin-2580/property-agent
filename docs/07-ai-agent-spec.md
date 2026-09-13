@@ -1,13 +1,13 @@
 ---
 title: 物业 Agent V1 AI Agent 规格
 status: Active
-version: 1.3.3
+version: 1.3.4
 owner: 李彬
 reviewers:
   - 曾旭辉
   - opencode（受李彬委托代曾旭辉执行独立 Review）
   - ZCode（受李彬委托执行 v1.1.0 Review）
-last_updated: 2026-09-10
+last_updated: 2026-09-14
 last_reviewed: 2026-09-09
 source_of_truth_for:
   - Agent 目标、业务职责与禁止事项
@@ -340,6 +340,7 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 
 - M4 顶层 Orchestrator 接线客服 Subgraph：`CUSTOMER_SERVICE` 正常进入客服图。
 - **M5 更新**：`WORK_ORDER` 路由接入维修 Subgraph（不再创建人工任务）。客服 Agent 的 `ROUTE_TO_REPAIR` 分支：信息不完整继续追问；明显 L3 转人工（create-work-item）；信息完整的普通报修调用 `create-work-order`。工单创建后发布 `WorkOrderCreatedEvent`，由 agentbridge 登记 WORK_ORDER Agent Run，Orchestrator 路由到维修 Subgraph。
+- **M7 安全交接**：客服识别 `ROUTE_TO_COLLECTION` 后不在 CUSTOMER_SERVICE Run 内直接执行财务写工具；通过 `handoff-collection` 幂等登记独立 COLLECTION Run，复用原始对话/消息载荷和 correlationId。交接与承诺写入均把 conversationId 传入 ControlGate，并在幂等 claim 前核对请求 conversationId/messageId 与持久化 Run 载荷一致。Java 继续以数据库 AgentRun.agentType 作为工具权限、暂停范围和审计业务域的可信来源。
 - 维修 Subgraph 顺序：`query-work-order-context` → 模型分类推荐 → `classify-work-order` → 按决策分支调用 `auto-assign-work-order`（AUTO_ASSIGN）/ `request-approval`（REQUEST_APPROVAL）/ `create-work-item`（HUMAN_TASK）。分类与派单必须拆开：先 classify 落分类和推荐，再按结果决定派单动作。
 - `COLLECTION` 待 M7 接入。
 - 三个 Subgraph 通过版本化 Graph State、已授权业务对象与显式事件协作，不通过不可审计的隐藏内存状态通信（FR-AGT-008）。
@@ -385,6 +386,7 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 | pause-collection-dispute | 争议暂停催缴 | L1 写 | 无 | 财务追缴 | 是 | 只暂停不恢复 |
 | send-reminder | 已批准模板温和提醒（兜底入口） | L1 写 | 无 | 财务追缴 | 是 | 默认执行者为 Worker；同一幂等服务防重（双入口语义已确认 2026-08-07） |
 | record-payment-promise | 记录缴费承诺 | L1 写 | 无 | 财务追缴 | 是 | 不改变账单余额 |
+| handoff-collection | 客服向财务追缴安全交接 | L1 写 | 无 | 客服 | 是 | 只登记独立 COLLECTION Run，不直接修改财务业务状态 |
 | suggest-collection-recovery | 恢复催缴建议 | L1 写 | 无 | 财务追缴 | 是 | 只建议不恢复 |
 | request-approval | 创建 L2 审批 | L2 | 有（ROLE-001 或 ROLE-003 按领域） | 维修、财务追缴 | 是 | 财务领域仅 ROLE-003 |
 | create-work-item | 创建人工任务 | L3 | - | 全部 | 是 | 投诉/威胁/L3 报修/降级 |
@@ -513,3 +515,5 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 - 2026-09-10：P010 UAT follow-up Review 修复（v1.3.2）——把纯高置信非敏感咨询的先检索语义落入确定性代码，并复用 §7.4 L3 清单阻止高风险咨询归一化；检索后回答模型禁重试；检索 query 按 UTF-16 限制 200，Java 回退限制 100 条/每条 4000 字符，并要求至少 3 个不同三元组、主题锚点一致和唯一最高分。自动验证通过，三轮独立复审最终 Approved。
 - 2026-09-10：本地真实 UAT 暴露 Windows 系统代理污染本机 Java Tool API（HTTPX 默认读取系统代理导致 502）；`main.py` 在未显式设置代理时关闭 `trust_env`，保留显式代理能力。随后同一对话连续两轮 MiMo 回答通过。
 - 2026-09-10：补充真实知识条目短中文标题的匹配口径（v1.3.3）——三元组阈值调整为 3，并要求问题与候选共享业务主题锚点；停车/物业费跨主题 hard-negative 仍 fail closed。当前代码连续两轮客服 UAT 通过。
+- 2026-09-13：缴费承诺真实 UAT 修复（v1.3.4）——客服识别催缴情形后通过 `handoff-collection` 幂等登记独立 COLLECTION 子 Run，不在 CUSTOMER_SERVICE Run 内执行财务写工具；子 Run 读取原始消息并规范化日期/金额，按 billNo 精确选择未缴账单，多候选不确定时 fail closed；Java 在幂等前校验 Run 来源、人工接管/暂停门禁、账单-房屋一致性及承诺金额不超过未缴余额。真实 MiMo 链路生成金额 221.25、日期 2026-10-20 的承诺并保留父子 Run 与来源消息证据。
+- 2026-09-14：v1.3.4 Review follow-up——补齐交接与承诺的对话门禁、持久化 Run 来源绑定、结构化工具拒绝失败传播、账单号唯一选择及多日期/金额消歧；5 P1/2 P2 全部关闭，自动门禁通过。

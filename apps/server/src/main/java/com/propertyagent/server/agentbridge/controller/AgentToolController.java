@@ -1,6 +1,7 @@
 package com.propertyagent.server.agentbridge.controller;
 
 import com.propertyagent.server.agentbridge.application.AgentRunContextResolver;
+import com.propertyagent.server.agentbridge.application.AgentRunHandoffService;
 import com.propertyagent.server.agentbridge.application.AuditTarget;
 import com.propertyagent.server.agentbridge.application.ControlGate;
 import com.propertyagent.server.agentbridge.application.ToolContext;
@@ -56,6 +57,7 @@ import java.util.UUID;
 public class AgentToolController {
 
     private final AgentRunContextResolver contextResolver;
+    private final AgentRunHandoffService handoffService;
     private final ToolPipeline toolPipeline;
     private final ConversationContextQueryService conversationContextQueryService;
     private final KnowledgeSearchService knowledgeSearchService;
@@ -71,6 +73,7 @@ public class AgentToolController {
     private final tools.jackson.databind.ObjectMapper objectMapper;
 
     public AgentToolController(AgentRunContextResolver contextResolver,
+                               AgentRunHandoffService handoffService,
                                ToolPipeline toolPipeline,
                                ConversationContextQueryService conversationContextQueryService,
                                KnowledgeSearchService knowledgeSearchService,
@@ -85,6 +88,7 @@ public class AgentToolController {
                                ApprovalRequestService approvalRequestService,
                                tools.jackson.databind.ObjectMapper objectMapper) {
         this.contextResolver = contextResolver;
+        this.handoffService = handoffService;
         this.toolPipeline = toolPipeline;
         this.conversationContextQueryService = conversationContextQueryService;
         this.knowledgeSearchService = knowledgeSearchService;
@@ -263,6 +267,27 @@ public class AgentToolController {
             result.put("workItemId", workItemId);
             return result;
         });
+    }
+
+    /** Safely registers an independent COLLECTION Run from the parent CUSTOMER_SERVICE Run. */
+    @PostMapping("/handoff-collection")
+    public Map<String, Object> agentHandoffCollection(
+            @RequestHeader("X-Agent-Run-Id") String agentRunIdHeader,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestBody AgentCollectionHandoffRequest request) {
+        ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
+        return (Map<String, Object>) toolPipeline.run(
+                ctx, "handoff-collection", request, idempotencyKey, request.conversationId(),
+                auditTargetOrAgentRun(ctx, "conversation", request.conversationId()),
+                () -> handoffService.assertSourceBinding(
+                        ctx, request.conversationId(), request.messageId()), () -> {
+                    var child = handoffService.handoffCollection(
+                            ctx, request.conversationId(), request.messageId());
+                    return Map.of(
+                            "agentRunId", child.getAgentRunId().toString(),
+                            "agentType", child.getAgentType(),
+                            "status", child.getStatus());
+                });
     }
 
     // ==================== M5 维修 Agent 工具 ====================
@@ -490,18 +515,18 @@ public class AgentToolController {
 
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
-        AuditTarget promiseTarget = request.collectionTaskId() != null
-                ? new AuditTarget("collection_task", request.collectionTaskId())
-                : request.billId() != null
+        AuditTarget promiseTarget = request.billId() != null
                     ? new AuditTarget("bill", request.billId())
-                    : AuditTarget.agentRun(ctx.agentRunId());
+                    : auditTargetOrAgentRun(ctx, "unit", request.unitId());
         return (Map<String, Object>) toolPipeline.run(ctx, "record-payment-promise", request,
-                idempotencyKey, null, promiseTarget, () -> {
+                idempotencyKey, request.conversationId(), promiseTarget,
+                () -> handoffService.assertSourceBinding(
+                        ctx, request.conversationId(), request.messageId()), () -> {
             CollectionAgentToolService.PromiseResult promise = collectionAgentToolService.recordPromise(
                     ctx.tenantId(), ctx.communityId(),
-                    request.billId(), null, null,
+                    request.billId(), request.unitId(), null,
                     request.promisedDate(), request.amount(),
-                    request.sourceMessageId());
+                    request.messageId());
 
             Map<String, Object> result = new HashMap<>();
             result.put("outcome", "EXECUTED");
@@ -645,7 +670,12 @@ public class AgentToolController {
         }
         String objectType = switch (request.type()) {
             case "CONVERSATION" -> "conversation";
-            case "WORK_ORDER_TIMEOUT", "L3_CASE" -> "work_order";
+            case "WORK_ORDER_TIMEOUT" -> "work_order";
+            case "L3_CASE" -> switch (ctx.agentType()) {
+                case "CUSTOMER_SERVICE" -> "conversation";
+                case "WORK_ORDER" -> "work_order";
+                default -> "agent_run";
+            };
             case "COLLECTION" -> "collection_task";
             case "APPROVAL" -> "approval_request";
             case "FAILED_TASK" -> "failed_task";
@@ -661,6 +691,12 @@ public class AgentToolController {
             UUID objectId,
             @NotBlank @Size(max = 2000) String summary,
             List<UUID> attachmentIds
+    ) {
+    }
+
+    public record AgentCollectionHandoffRequest(
+            @NotNull UUID conversationId,
+            @NotNull UUID messageId
     ) {
     }
 
@@ -716,11 +752,12 @@ public class AgentToolController {
     // ── M7 财务追缴 Agent 请求 DTO ──
 
     public record AgentRecordPaymentPromiseRequest(
-            UUID collectionTaskId,
-            UUID billId,
+            @NotNull UUID conversationId,
+            @NotNull UUID messageId,
+            UUID unitId,
+            @NotNull UUID billId,
             @NotNull LocalDate promisedDate,
-            BigDecimal amount,
-            UUID sourceMessageId
+            BigDecimal amount
     ) {
     }
 

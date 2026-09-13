@@ -1,8 +1,9 @@
 # P009 M8 Evidence
 
-**Date:** 2026-09-12
+**Date:** 2026-09-14
 **Branch:** feat/m8-agent-governance-operations
 **Code commit:** `1dad1c3`（M5/M6/M7 跨模块联动修复）
+**Current UAT follow-up:** Review Approved（5 P1/2 P2 已关闭）；代码提交见本分支最新提交
 
 ## 最新 Runtime 专项状态
 
@@ -26,7 +27,29 @@
 
 自动验证：早期修复和前三轮复审的 P1 均由新增测试先稳定复现。最终 Approval/Collection/WorkOrder 专项 77/77，两条新增 P1 回归分别 1/1，`mvnw.cmd -q clean verify` 705/705，0 failure/error/skipped，生成最终 JAR；`git diff --check` 通过。完整门禁期间的 Spring Session/Testcontainers 清理日志和 Surefire 退出清理提示未形成测试失败，Maven 退出码为 0。
 
-当前跨模块代码与文档结论均为 **Approved**。人工浏览器 UAT、兼容性、移动端、真实降级、缴费承诺、录屏和签字仍为 Pending；P009 不归档，不进入 M9。
+当前跨模块代码与文档结论均为 **Approved**。2026-09-13 桌面浏览器、Chrome/Edge、真实降级与缴费承诺登记已人工通过；移动端、承诺到期人工跟进、录屏和签字仍为 Pending，P009 不归档，不进入 M9。
+
+## 2026-09-13 桌面 UAT follow-up
+
+- 三端桌面页面、Chrome/Edge、权限错误、真实 MiMo 失败/恢复、工单闭环与缴费承诺均通过人工页面验证；移动端、正式录屏和签字仍 Pending。
+- 修复治理页固定操作列遮挡和审计筛选选择框过窄，并增加 Web source-contract 回归。
+- 缴费承诺由 CUSTOMER_SERVICE 父 Run 通过 `handoff-collection` 幂等登记 COLLECTION 子 Run；Java 校验父 Run 类型、原始 conversation/message 绑定，并继续以数据库 AgentRun 类型执行工具授权与审计。
+- Collection 子图使用当前原始消息作为事实来源，规范化中文/ISO 日期和金额；Java 拒绝承诺金额超过账单未缴余额。
+- 真实证据：父 Run `2a88540c-bd96-42e6-896c-dccbfd421154`、子 Run `68cd6008-8527-4a6b-aa29-1df0e7fa02c3` 均 `SUCCEEDED`；PaymentPromise `dbacdb0c-89db-4599-8d3d-8021d53f3d90` 关联 `BILL-20260913-000003`，日期 `2026-10-20`、金额 `221.25`。
+- 承诺当前为 `RECORDED`，账单仍为未缴且余额未改变；到期 WorkItem 尚未到触发日期，本轮只沿用既有 Worker 自动测试，不改时钟或数据库伪造人工证据。
+- Runtime：pytest 128/128、ruff、mypy 通过；最终日期优先级 follow-up 专项 2/2、ruff、mypy 再次通过。
+- Web：typecheck、lint（0 error/43 个存量 warning）、98/98、build 通过。
+- Java：首次 `mvnw.cmd -q clean verify` 运行 710 项，其中未改动的 `WorkerFailedTaskLifecycleIntegrationTest` 两项时序断言失败；该类随即单独复跑 3/3。第二次完整 `clean verify` 710/710、0 failure/error/skipped，生成 `server-0.1.0-SNAPSHOT.jar`。清理阶段 Spring Session/Hikari 日志仍存在，但 Maven 退出码为 0。
+- OpenAPI v1.1.6 有效（72 个存量 warning）；生成 Client 重生成无漂移，`check:client` 通过；`git diff --check` 通过。
+
+## 2026-09-14 UAT follow-up Review
+
+- 首轮结论 **Not Approved（5 P1/2 P2）**：交接/承诺绕过 conversation ControlGate；来源字段可选且请求未绑定持久化 Run；账单-房屋可错配；ToolResult `REJECTED` 未传播失败；多账单固定取首项；日期/金额多事实误选；索引/追踪传播滞后。
+- 每项代码问题均先以最小回归稳定复现：人工接管原返回 200 并写入、来源错配原写入承诺、房屋错配原写入承诺、结构化拒绝原无 `last_error_code`、多账单原选择首项、单一账单到期日原被当作承诺日。
+- 修复后，交接和承诺均传 conversationId 进入 ControlGate；来源与账单为必填并在幂等 claim 前绑定 Run；unitId 仅作账单一致性断言；billNo 精确匹配且歧义 fail closed；非 EXECUTED ToolResult 使 Run 失败。
+- Java 受影响专项 `AgentToolE2EIntegrationTest` 30、`AgentToolContractIntegrationTest` 24、`CollectionIntegrationTest` 47，共 101/101；跨 Tenant + Worker follow-up 4/4；最终 `clean verify` 714/714，0 failure/error/skipped，JAR 生成。
+- Runtime 133/133、ruff、mypy；Web 98/98、typecheck、lint（0 error/43 warning）、build；OpenAPI v1.1.6、Client、`git diff --check` 通过。
+- 最终结论：**Approved，0 Blocking/P1/P2**。移动端、承诺到期人工跟进、录屏和签字不在本次 Review 关闭范围。
 
 ## Java Backend
 

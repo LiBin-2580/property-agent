@@ -17,6 +17,8 @@ class CollectionState(TypedDict, total=False):
     tenant_id: str
     community_id: str
     conversation_id: str
+    message_id: str
+    raw_message: str
     correlation_id: str
     payload_version: str
 
@@ -24,7 +26,8 @@ class CollectionState(TypedDict, total=False):
     context_status: str  # PENDING | SUCCESS | FAILED
     owner_account_id: str
     unit_id: str
-    unpaid_bills: list[dict[str, object]]  # [{billId, feeType, unpaidAmount, dueDate, status}]
+    # [{billId, billNo, feeType, unpaidAmount, dueDate, status}]
+    unpaid_bills: list[dict[str, object]]
     active_tasks: list[dict[str, object]]  # [{taskId, status, currentStage}]
     disputes: list[dict[str, object]]  # [{disputeId, status, unitId}]
     promises: list[dict[str, object]]  # [{promiseId, promisedDate, status}]

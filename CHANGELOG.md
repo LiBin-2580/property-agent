@@ -1,11 +1,11 @@
 ---
 title: 变更日志
 status: Active
-version: 1.12.7
+version: 1.12.8
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-12
+last_updated: 2026-09-14
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 已交付用户可见变化
@@ -22,6 +22,8 @@ related_documents:
 ## Unreleased
 
 ### Fixed
+
+- 缴费承诺 UAT follow-up：客服通过独立 COLLECTION Run 安全交接，不再借用客服身份执行财务工具；交接和承诺写入遵守人工接管/暂停门禁并绑定原始消息；多账单按账单号精确选择，不确定时拒绝写入；服务端拒绝账单-房屋错配、金额超过未缴余额，结构化工具拒绝不再误标 Run 成功。治理表格操作列与审计筛选宽度同步修正。
 
 - M5/M6/M7 跨模块联动修复：恢复审批统一审批行优先锁序，其他审批保持业务对象优先锁序；过期 approve 不再遗留 RUNNING 幂等记录；Collection 与工单两组强制交错均稳定返回业务冲突而非数据库死锁。代码 `1dad1c3`，Java 705/705；第四轮代码复审及 CURRENT 修正后文档复核均 Approved。
 

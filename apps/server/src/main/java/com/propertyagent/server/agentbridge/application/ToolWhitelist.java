@@ -50,6 +50,7 @@ public class ToolWhitelist {
 
         // M5 注册客服 Agent 工具（Agent Spec §11 AGENT-001，仅 CUSTOMER_SERVICE 类型）
         register(new ToolSpec("create-work-order", "L1", true, Set.of("CUSTOMER_SERVICE")));
+        register(new ToolSpec("handoff-collection", "L1", true, Set.of("CUSTOMER_SERVICE")));
 
         // M7 注册财务追缴 Agent 工具（仅 COLLECTION 类型）
         register(new ToolSpec("record-payment-promise", "L1", true, Set.of("COLLECTION")));

@@ -84,3 +84,5 @@ class CustomerServiceState(TypedDict, total=False):
     prompt_version: str
     schema_version: str
     last_error_code: str
+    collection_handoff_attempted: bool
+    collection_handoff_completed: bool

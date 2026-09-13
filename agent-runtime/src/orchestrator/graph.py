@@ -124,6 +124,8 @@ def _build_customer_service_subgraph(
             "last_error_code": result.get("last_error_code", ""),
             "escalation_reason": result.get("escalation_reason", ""),
             "action_plan": result.get("action_plan", ""),
+            "collection_handoff_attempted": result.get("collection_handoff_attempted", False),
+            "collection_handoff_completed": result.get("collection_handoff_completed", False),
         }
 
     return customer_service_node
@@ -182,6 +184,8 @@ def _build_collection_subgraph(
             "tenant_id": state.get("tenant_id", ""),
             "community_id": state.get("community_id", ""),
             "conversation_id": state.get("conversation_id", ""),
+            "message_id": state.get("message_id", ""),
+            "raw_message": state.get("raw_message", ""),
             "correlation_id": state.get("correlation_id", ""),
             "payload_version": state.get("payload_version", "agent-run-v1"),
             "owner_account_id": state.get("owner_account_id", ""),

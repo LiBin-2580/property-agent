@@ -1618,7 +1618,7 @@ export type AgentContextResponse = {
     /**
      * 客服账单摘要（FR-CS-010）
      */
-    bills?: Array<CustomerServiceBillSummary>;
+    bills?: Array<AgentBillSummary>;
     workOrders?: Array<{
         id?: string;
         status?: WorkOrderStatus;
@@ -1636,6 +1636,19 @@ export type AgentContextResponse = {
         content: string;
         createdAt: string;
     }>;
+};
+
+export type AgentBillSummary = {
+    billId: string;
+    /**
+     * 账单号，用于把业主原消息中的明确账单引用绑定到 billId
+     */
+    billNo: string;
+    feeType: FeeType;
+    unpaidAmount: Money;
+    paidAmount: Money;
+    dueDate: string;
+    status: BillStatus;
 };
 
 export type KnowledgeSearchRequest = {
@@ -1714,6 +1727,11 @@ export type AgentClassifyWorkOrderRequest = {
     targetVersion: string;
 };
 
+export type AgentCollectionHandoffRequest = {
+    conversationId: string;
+    messageId: string;
+};
+
 export type WorkOrderContextResponse = {
     workOrder: {
         id: string;
@@ -1760,10 +1778,10 @@ export type AgentSendReminderRequest = {
 };
 
 export type AgentRecordPromiseRequest = {
-    conversationId?: string;
-    messageId?: string;
+    conversationId: string;
+    messageId: string;
     unitId?: string;
-    billId?: string;
+    billId: string;
     promisedDate: string;
     amount?: Money;
 };
@@ -5565,6 +5583,45 @@ export type AgentAutoAssignResponses = {
 };
 
 export type AgentAutoAssignResponse = AgentAutoAssignResponses[keyof AgentAutoAssignResponses];
+
+export type AgentHandoffCollectionData = {
+    body: AgentCollectionHandoffRequest;
+    headers: {
+        /**
+         * Agent Run 唯一标识，用于审计与幂等关联
+         */
+        'X-Agent-Run-Id': string;
+        /**
+         * 幂等键（≤64 字符）；同键同载荷返回首次结果，同键不同载荷 409
+         */
+        'Idempotency-Key': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/internal/agent-tools/handoff-collection';
+};
+
+export type AgentHandoffCollectionErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+};
+
+export type AgentHandoffCollectionError = AgentHandoffCollectionErrors[keyof AgentHandoffCollectionErrors];
+
+export type AgentHandoffCollectionResponses = {
+    /**
+     * Collection Run 已登记或幂等重放
+     */
+    200: ToolResult;
+};
+
+export type AgentHandoffCollectionResponse = AgentHandoffCollectionResponses[keyof AgentHandoffCollectionResponses];
 
 export type AgentPauseDisputeData = {
     body: AgentPauseDisputeRequest;

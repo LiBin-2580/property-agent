@@ -1,10 +1,10 @@
 ---
 title: P010 M10 UAT 问题修复
 status: Active
-version: 1.0.8
+version: 1.0.10
 owner: 李彬
 created: 2026-09-09
-last_updated: 2026-09-12
+last_updated: 2026-09-14
 related_documents:
   - docs/09-delivery-plan.md
   - docs/08-quality-spec.md
@@ -209,3 +209,11 @@ M8（人工 UAT 发现的问题）。
 后续专项审查 Not Approved（2 P1/1 P2）；上一轮 `881f9dd` 的 Approved 仅为历史记录，未关闭本节缺口。初始化已移到独立 `checkpoints.bootstrap` 命令，服务配置不再含 migration_dsn，限制运行角色/数据库，专属环境文件按白名单加载，启动器在创建服务子进程前剥离迁移与业务库配置。`/healthz` 实查存储，`/livez` 仅检查存活，存储不可用拒绝 Runtime 请求。启动器必须通过 HTTP/JSON 检查，支持 Java 字节数组健康响应。测试过程和精确数字见 `evidence/P010-runtime-boundary-fix.md`。修改已自动验证，独立复审已 Approved；人工 UAT、录屏及签字 Pending，不关闭 P009/P010，不启动 M9。
 
 2026-09-12 最终独立复审 Approved（0 Blocking/P1/P2），代码 `2915f66`；Python 123/123，实连接故障及退出码变异验证通过。下一活动工作为 M5/M6/M7 跨模块只读 Review，不预设旧待接线记录仍是缺陷；人工 UAT 仍 Pending。
+
+## 18. 桌面浏览器 UAT 与缴费承诺 follow-up（2026-09-13）
+
+管理端、业主端、维修端桌面页面及 Chrome/Edge 检查通过。真实缴费承诺 UAT 发现跨 Agent 身份边界和金额抽取缺陷，已改为 CUSTOMER_SERVICE 父 Run 仅登记独立 COLLECTION 子 Run，子 Run 使用原始消息执行催缴工具，Java 继续以持久化 Agent 类型授权并拒绝超过未缴余额的承诺。最终账单 `BILL-20260913-000003`、PaymentPromise `dbacdb0c-89db-4599-8d3d-8021d53f3d90`，日期 `2026-10-20`、金额 `221.25`，父子 Run 均成功。Java 二次完整门禁 710/710，Runtime 128/128，Web 98/98；OpenAPI v1.1.6 和 Client 一致。承诺当前为 `RECORDED`，到期 WorkItem 尚未到触发日期；移动端、承诺到期人工跟进、录屏与签字仍 Pending，计划保持 Active。
+
+## 19. UAT follow-up Review（2026-09-14）
+
+首轮 Review 为 Not Approved（5 P1/2 P2）：交接与承诺可绕过对话/业主暂停及人工接管；承诺来源未与持久化 Run 绑定且来源字段退化为可选；账单-房屋可错配；结构化 Tool 拒绝可能被标为成功；多账单固定取第一张；多日期/金额可能误选；文档索引与追踪未传播。修复后，来源/账单必填且在幂等 claim 前校验，账单号精确选择且歧义 fail closed，Java 强制账单-房屋及余额不变量，Runtime 传播拒绝终态。受影响 Java 101/101、最终完整 714/714；Runtime 133/133；Web 98/98；OpenAPI/Client/typecheck/lint/build 通过。Review 结论 Approved，P009/P010 因人工遗留项继续 Active。
