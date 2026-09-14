@@ -1,7 +1,7 @@
 ---
 title: P010 M10 UAT 问题修复
 status: Active
-version: 1.0.12
+version: 1.0.15
 owner: 李彬
 created: 2026-09-09
 last_updated: 2026-09-14
@@ -16,7 +16,7 @@ related_documents:
 
 ## 1. 业务目标
 
-修复 M8 UAT 测试中发现的问题：原 8 项已完成，2026-09-14 移动端 UAT 新增 2 项，确保系统功能完整可用，为 M9 性能与比赛交付做好准备。
+修复 M8 UAT 测试中发现的 11 个问题；P010-11 已完成代码与系统级验证，确保系统功能完整可用，为 M9 性能与比赛交付做好准备。
 
 ## 2. 前置依赖
 
@@ -24,7 +24,7 @@ M8（人工 UAT 发现的问题）。
 
 ## 3. 范围
 
-修复 `tasks/P010-uat-issue-tracker.md` 中记录的 10 个问题：
+修复 `tasks/P010-uat-issue-tracker.md` 中记录的 11 个问题：
 
 | 编号 | 问题 | 严重程度 | 涉及模块 |
 |---|---|---|---|
@@ -38,6 +38,7 @@ M8（人工 UAT 发现的问题）。
 | P010-08 | 双数据库易混淆 | P2 | 文档、Runtime 配置 |
 | P010-09 | 管理端手机宽度下侧栏固定且不可折叠 | P1 | 前端布局 |
 | P010-10 | 审计详情抽屉固定 560px 导致移动端裁切 | P1 | 前端审计页 |
+| P010-11 | 缴费承诺成功后原对话没有确定性确认消息 | P1 | Java Agent Tool、客服消息 |
 
 ## 4. 不在范围
 
@@ -69,6 +70,7 @@ M8（人工 UAT 发现的问题）。
 - [x] 修复知识库检索结果未传递给 LLM（P010-03）
 - [x] 实现客服 Agent 有界对话上下文（P010-01；代码、自动验证和真实连续两轮 UAT 已完成）
 - [x] 修改 Prompt 和节点逻辑
+- [x] `record-payment-promise` 以来源对话可信房屋约束账单并同事务写入确定性确认消息，跨房屋/失败/暂停/接管/校验拒绝无假确认（P010-11）
 
 实现边界：P010-01 不新增 Runtime 私有长期/语义记忆。每次 Run 通过 Java `query-context` 读取同一 Tenant/Community 下最近 10 条消息，每条内容最多 500 字符，并排除当前触发消息；历史仅进入本次进程内 Prompt，不写入 LangGraph Checkpoint。P010-03 在 `knowledge-search` 后进行第二次受控模型调用，Prompt 必须包含真实检索条目；回复 sources 只能由工具结果生成，空检索必须转人工，不得构造“知识库检索”等伪来源。
 
@@ -81,6 +83,7 @@ M8（人工 UAT 发现的问题）。
 
 - [x] 原问题清单中的 8 个问题均完成代码与自动验证
 - [x] 移动端 UAT 新增的 P010-09/10 完成代码、自动验证与 Chrome/Edge 390×844 复测
+- [x] P010-11 来源对话可信房屋约束账单，承诺与确认消息原子成功、幂等不重复，ROLE-005 详情 API 返回确认消息
 - [x] 工单可以正常验收（2026-09-13 管理端人工页面操作通过）
 - [x] 客服 Agent 可以引用知识库回答问题（follow-up 最终独立 Review 通过；当前代码两轮 UAT 通过）
 - [x] 客服 Agent 有有界对话上下文（follow-up 最终独立 Review 通过；当前代码连续两轮 UAT 通过）
@@ -99,6 +102,10 @@ M8（人工 UAT 发现的问题）。
 
 ### 后端
 - `apps/server/src/main/java/com/propertyagent/server/identity/application/OwnerAccountApplicationService.java`
+- `apps/server/src/main/java/com/propertyagent/server/agentbridge/controller/AgentToolController.java`
+- `apps/server/src/main/java/com/propertyagent/server/collection/api/CollectionAgentToolService.java`
+- `apps/server/src/main/java/com/propertyagent/server/collection/application/CollectionAgentToolServiceImpl.java`
+- `apps/server/src/main/java/com/propertyagent/server/collection/application/PaymentPromiseApplicationService.java`
 
 ### Agent
 - `agent-runtime/src/agents/customerservice/nodes.py`
@@ -231,3 +238,7 @@ Chrome 与 Edge 以 390×844 视口覆盖三角色登录和 14 个关键页面�
 ## 21. P010-09/10 修复与复测（2026-09-14）
 
 管理端在 767px 以下将 220px 侧栏移出布局，使用“菜单/关闭”及遮罩控制，菜单跳转后自动关闭；审计抽屉宽度调整为 `min(560px, 100vw)`。源代码回归测试先 3 项失败后 10/10 通过；Web 全量 101/101、typecheck、lint（0 error/43 个存量 warning）和 build 通过。Chrome/Edge 390×844 各 5/5，主内容宽 374px、页面根宽 390/390、抽屉 390px；1440×900 桌面侧栏 220px、抽屉 560px。P010-09/10 已关闭，P010 仅因承诺到期人工跟进、正式录屏和签字继续 Active。
+
+## 22. P010-11 缴费承诺确定性确认（2026-09-14）
+
+旧承诺对话实查确认 5 条承诺消息没有 AGENT 消息，普通咨询则在 7 秒内正常回复，根因是 `record-payment-promise → finalize` 只有承诺副作用而非前端轮询。修复采用更强的 Java 原子边界：先读取来源对话可信房屋并约束目标账单，再由 ToolPipeline 同一事务写入 PaymentPromise 和确定性确认消息，消息使用可信 billNo/日期/金额及独立派生幂等键；确认失败会回滚承诺，跨房屋或业务拒绝不发送假确认，不扩大 COLLECTION 对通用 reply-message 的权限。跨房屋回归先复现 200 错误放行，修复后返回防枚举 404 且零承诺、零确认。Collection 49/49、Agent Tool E2E/Collection Security 与完整门禁均通过：Java 716/716、Python 130/130、Web 101/101、OpenAPI v1.1.7/Client 及静态/构建全绿。2026-09-14 进一步通过公开 API 创建独立 SMOKE 房屋/账单完成真实 Agent 冒烟：约 11 秒后 API 为 `RESULT / WAITING_OWNER`，Chrome 390×844 页面确认文本可见并留存截图；临时财务账号已停用。原有效承诺未被取消或改库。

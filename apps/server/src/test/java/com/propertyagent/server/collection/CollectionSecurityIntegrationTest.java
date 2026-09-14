@@ -217,9 +217,10 @@ class CollectionSecurityIntegrationTest {
                 uuid(BILL_A), uuid(TENANT_A), uuid(COMMUNITY_A), uuid(UNIT_A), "BILL-A-001");
 
         // Tenant A conversation + message
-        seed.update("INSERT INTO conversation(id,tenant_id,community_id,owner_account_id,status,control_state,version,created_at,updated_at)"
-                + " VALUES(?,?,?,?,?,?,0,NOW(),NOW())",
-                uuid(CONV_A), uuid(TENANT_A), uuid(COMMUNITY_A), uuid(OWNER_A), "OPEN", "AGENT_ACTIVE");
+        seed.update("INSERT INTO conversation(id,tenant_id,community_id,owner_account_id,unit_id,status,control_state,version,created_at,updated_at)"
+                + " VALUES(?,?,?,?,?,?,?,0,NOW(),NOW())",
+                uuid(CONV_A), uuid(TENANT_A), uuid(COMMUNITY_A), uuid(OWNER_A), uuid(UNIT_A),
+                "OPEN", "AGENT_ACTIVE");
         seed.update("INSERT INTO message(id,tenant_id,community_id,conversation_id,sender_type,sender_id,sender_name,channel,content,created_at)"
                 + " VALUES(?,?,?,?,?,?,?,?,?,NOW())",
                 uuid(MSG_A), uuid(TENANT_A), uuid(COMMUNITY_A), uuid(CONV_A), "OWNER", uuid(OWNER_A), "张三", "OWNER_WEB", "A消息");

@@ -5694,7 +5694,7 @@ export type AgentRecordPromiseData = {
 
 export type AgentRecordPromiseResponses = {
     /**
-     * 承诺已记录
+     * 承诺与原对话确定性确认消息已原子写入
      */
     200: ToolResult;
 };

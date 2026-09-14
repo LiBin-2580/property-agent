@@ -161,7 +161,7 @@ public class PaymentPromiseApplicationService {
                 promise.getId(), billId, promisedDate, effectiveAmount);
 
         return new CollectionDtos.PaymentPromiseResponse(
-                promise.getId(), promise.getBillId(), null, null, null,
+                promise.getId(), promise.getBillId(), billInfo.billNo(), null, null,
                 promise.getPromisedDate(), promise.getAmount(), promise.getSourceMessageId(),
                 promise.getStatus(), promise.getFollowUpTaskId(), promise.getCreatedAt());
     }

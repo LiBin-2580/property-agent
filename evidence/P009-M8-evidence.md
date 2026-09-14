@@ -211,6 +211,15 @@
 - 代码 follow-up 独立复审：**Approved**，0 Blocking/P1/P2。
 - 文档 follow-up 独立复审：**Approved**，0 Blocking/P1/P2；首轮 SHA 历史与当前结论已分离。
 
+### P010-11 缴费承诺确定性确认（2026-09-14）
+
+- 实查旧对话 `de745265-dd80-4681-80c4-4e785b12fe2b`：首条普通咨询有 Agent 回复，随后 5 条缴费承诺仅有 OWNER 消息；新普通咨询 7 秒内回复，定位为承诺工具缺少确认副作用而非前端轮询。
+- `record-payment-promise` 先读取来源对话可信房屋并约束目标账单，再由 Java ToolPipeline 在同一事务写 PaymentPromise 和原对话确定性确认；模板只取可信 billNo、承诺日期和非空金额，不调用模型，也不扩大 COLLECTION 的通用 reply-message 权限。
+- 回归覆盖：同租户跨房屋返回防枚举 404 且零承诺/零确认、成功新增一条确认、同幂等键不重复、确认服务 503 时承诺整体回滚、金额超限无确认、ROLE-005 详情 API 可见且对话为 WAITING_OWNER。
+- 验证：CollectionIntegrationTest 49/49；Agent Tool E2E + Collection Security exit 0；完整 `npm run verify` 通过——Java 716/716、Python 130/130、Web 101/101，OpenAPI/Client、ruff、mypy、typecheck、lint（0 error/43 个存量 warning）和 build 全绿。
+- 真实冒烟：使用公开 API 创建独立 SMOKE 房屋/账单，业主消息触发真实客服→财务追缴 Agent 链路；约 11 秒后详情 API 返回唯一确认，`processingState=RESULT`、`status=WAITING_OWNER`。Chrome 390×844 页面确认文本可见，证据见 [`screenshots/P010-11-payment-promise-confirmation-20260914.png`](screenshots/P010-11-payment-promise-confirmation-20260914.png)；临时财务账号已停用。
+- 演示库同一房屋已有 `RECORDED` 承诺，保留其 2026-10-20 到期证据，不取消或直改数据库制造第二次页面成功。
+
 ## Known Issues
 1. Java 测试 JVM 关闭 Testcontainers 后，Spring Session 清理线程偶发输出已关闭连接日志；不计为测试失败，当前 Maven 汇总为 693/693、BUILD SUCCESS。
 2. 真实 API/Agent 黄金链路已执行；P010-01/03 当前代码同一业主连续两轮客服对话于 2026-09-10 通过（对话 `6d2d2f0b-da39-4585-9817-f5b7ac7a8c47`，两轮均 `query-context → knowledge-search → reply-message`，AgentRun `SUCCEEDED`，无 `failed_task`）。八项问题的代码与自动验证均已完成，但 Chrome/Edge 页面、权限错误、移动布局、缴费承诺、真实降级、录屏和签字仍需验收人手工完成。P009 在完整浏览器 UAT 完成前保持 Active，不归档。

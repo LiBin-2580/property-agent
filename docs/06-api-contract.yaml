@@ -1,7 +1,7 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.6
+  version: 1.1.7
   owner: 李彬
   reviewers:
     - 曾旭辉
@@ -22,12 +22,12 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.6
+  version: 1.1.7
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
 
-    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.6；每次契约修订递增。
+    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.7；每次契约修订递增。
 
     权威事实来源：
     - 需求与验收：docs/02-v1-prd.md
@@ -3348,7 +3348,11 @@ paths:
       tags: [agent-tools]
       x-internal: true
       summary: 记录缴费承诺
-      description: L1 写：识别明确承诺并记录（FR-COL-005、AC-018）；承诺不改变账单余额（BR-015）。
+      description: >-
+        L1 写：识别明确承诺并记录（FR-COL-005、AC-018）；服务端以来源 conversationId 的可信
+        unitId 约束 billId，不接受跨房屋目标；校验通过后在同一事务写入承诺及包含可信账单号、
+        承诺日期和可用金额的确定性确认消息。归属校验、承诺或确认任一步失败时整体回滚，不返回成功；
+        幂等重放不重复写承诺或消息。承诺不改变账单余额（BR-015）。
       security:
         - serviceAuth: []
       parameters:
@@ -3362,7 +3366,7 @@ paths:
               $ref: '#/components/schemas/AgentRecordPromiseRequest'
       responses:
         '200':
-          description: 承诺已记录
+          description: 承诺与原对话确定性确认消息已原子写入
           content:
             application/json:
               schema:
@@ -5853,3 +5857,9 @@ x-revisions:
       record-payment-promise 请求统一为 conversationId/messageId/unitId/billId/promisedDate/amount，
       其中来源与账单为必填；内部 AgentBillSummary 增加 billNo 以从原始消息精确绑定 billId，
       不扩大公开客服账单摘要字段。
+  - 版本: 1.1.7
+    日期: 2026-09-14
+    内容: >-
+      P010-11 缴费承诺确认：record-payment-promise 的请求/响应 Schema 不变；补充可观察副作用——
+      来源对话可信 unitId 约束目标 billId；承诺与原对话确定性确认消息同事务写入，跨房屋或其他
+      失败整体回滚，幂等重放不重复，不扩大 COLLECTION 对通用 reply-message 的工具权限。

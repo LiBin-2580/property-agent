@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 产品设计
 status: Active
-version: 1.0.4
+version: 1.0.5
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-09-03
+last_updated: 2026-09-14
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - V1 信息架构与导航
@@ -141,7 +141,7 @@ related_documents:
 
 1. 每日扫描为到期未缴账单创建或更新唯一有效任务。
 2. 逾期第 1、7、15 天在未暂停时发送批准模板提醒；第 30 天生成催缴函草稿。
-3. 明确缴费承诺形成跟进任务，但不改变账单余额。
+3. 明确缴费承诺成功记录后，在原对话显示包含账单号、日期和可用金额的确定性确认消息并形成到期跟进任务，但不改变账单余额；记录或确认失败时不显示成功确认。
 4. 服务争议自动暂停争议房屋下的催缴，并展示关联消息和工单。
 5. 服务问题验收后 Agent 只能提出恢复建议；仅 `ROLE-003` 可批准恢复或催缴函发送。
 6. 没有 `ROLE-003` 的经理审批时显示无权限，不产生副作用。
@@ -228,3 +228,4 @@ related_documents:
 - 2026-08-18：页面目录新增 `PAGE-ADM-005`（业主账号管理，ROLE-001/002，FR-ADM-006、AC-005）；§3.1 导航既有"账号"项落位（v1.0.1，P003-M2-5a）。
 - 2026-08-26：FLOW-004 步骤 7 更新（v1.0.2）：业主反馈未解决→reopenRequested→物业确认→IN_PROGRESS（与 API Contract v1.0.5 submitOwnerFeedback/confirmWorkOrderReopen 对齐）。
 - 2026-09-03：PAGE-AGT-002 失败任务 Tab 冲突处理统一——takeover/retry 三类 409 均返回 FailedTaskConflictProblem（current 为必填最新 FailedTaskResponse），前端用 current 直接刷新（v1.0.4，P009-M8-3a）。
+- 2026-09-14：FLOW-006 补充缴费承诺成功后的原对话确定性确认，失败不得伪报成功（v1.0.5，P010-11）。

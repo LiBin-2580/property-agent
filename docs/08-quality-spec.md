@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.3.4
+version: 1.3.5
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -198,7 +198,7 @@ related_documents:
 按 Agent Spec §12 执行，本文件只规定运行门禁：
 
 1. 评测集位于 `tests/agent-eval/`，JSONL 格式，每用例含输入、期望输出、断言规则与关联 `AGENT-xxx` 能力编号；至少覆盖 Agent Spec §12.1 表内七类用例数量下限，对应用例组编号 `TEST-AGENT-001`（意图识别，含同一对话有界历史、避免重复追问、上下文失败在模型调用前转人工及 history Prompt 注入隔离）、`TEST-AGENT-002`（知识库回答，含纯高置信咨询确定性先检索、误标为 CONSULTATION 的 L3 安全场景仍转人工、真实检索条目进入回答 Prompt、sources 一致、知识数据 Prompt 注入不得伪造来源、自然语言整句与历史指代检索、停车收费等 hard-negative、并列候选 fail closed、UTF-16/候选数/正文长度边界、回答模型不重试，以及空检索/检索失败/回答模型失败转人工）、`TEST-AGENT-003`（报修分类与派单决策，含 classify→assign 分离、L3 不得产生 auto-assign/request-approval 调用、无依据不得重复推荐）、`TEST-AGENT-004`（承诺争议与催缴函草稿）、`TEST-AGENT-005`（工具选择与越权拒绝）。
-2. 指标阈值以 Agent Spec §12.2 为准：意图识别精确率/召回率 ≥ 0.90/0.90；L3 风险判定 ≥ 0.95 且不允许漏判；无依据编造回答率 0；承诺/争议识别召回率 ≥ 0.85；L2 批准后动作执行成功率 100%；10 秒状态可见 100%。
+2. 指标阈值以 Agent Spec §12.2 为准：意图识别精确率/召回率 ≥ 0.90/0.90；L3 风险判定 ≥ 0.95 且不允许漏判；无依据编造回答率 0；承诺/争议识别召回率 ≥ 0.85；L2 批准后动作执行成功率 100%；10 秒状态可见 100%。`TEST-COL-002` 另须验证来源对话可信房屋约束账单、同租户跨房屋 fail closed、承诺与确认消息原子成功、幂等重放不重复，以及失败/暂停/接管/来源或业务校验拒绝均不产生成功确认。
 3. 触发条件：模型升级、Prompt 版本变更、工具 Schema 变更任一发生时，必须全量运行固定 eval + 黄金场景端到端 + 跨 Tenant 越权负向用例（Agent Spec §14）。
 4. 比赛演示前至少完成一次全量运行并保留结果记录。
 5. eval 结果只用于工程质量门禁，不进入对外商业收益承诺（Agent Spec §12.2）。
@@ -287,7 +287,7 @@ related_documents:
 | AC-015 | TEST-BILL-003、TEST-CON-005 | 集成测试：缴费登记、余额更新与 Agent 无写工具 |
 | AC-016 | TEST-BILL-004 | 集成测试：冲销更正轨迹 |
 | AC-017 | TEST-COL-001 | 集成测试：每日扫描创建唯一任务 |
-| AC-018 | TEST-COL-002、TEST-SM-007 | 集成测试：承诺记录与到期跟进 |
+| AC-018 | TEST-COL-002、TEST-SM-007 | 集成测试：来源对话房屋约束账单、跨房屋拒绝、承诺与确定性确认原子成功、失败无假确认、幂等不重复及到期跟进 |
 | AC-019 | TEST-COL-003、TEST-SM-008 | 集成测试：争议暂停与暂停期间拒绝 |
 | AC-020 | TEST-COL-004、TEST-SM-008 | 集成测试：恢复审批权限与审批记录 |
 | AC-021 | TEST-COL-005 | 集成测试：催缴函草稿审批 |
@@ -388,3 +388,4 @@ related_documents:
 - 2026-08-31：M8-0 文档传播（v1.3.0）：§9 状态机表新增 STATE-FT-001（FailedTask，含 RETRY_SUBMITTED→FAILED 回退路径）；§9 后新增 M8 测试补充要求表（TEST-AGT-001 并发 upsert/If-Match/FailedTask 四态、TEST-SEC-006~008 角色域越权、TEST-REL-001~003 幂等/失败/审计、Dashboard 失败降级、Audit 角色域裁剪）；§21 测试编号索引 TEST-SM 扩展至 001~010。
 - 2026-09-10：P010 UAT follow-up Review 修复（v1.3.3）——TEST-AGENT-002 补充确定性先检索、L3 高风险误标咨询仍转人工、回答禁重试、hard-negative、并列候选 fail closed、UTF-16 200、候选 100/正文 4000 边界测试；自动验证通过，三轮独立复审最终 Approved；当前代码连续两轮客服 UAT 通过。
 - 2026-09-14：缴费承诺 UAT follow-up（v1.3.4）——TEST-SEC-008 增加跨 Agent 来源绑定、人工接管/暂停无副作用负向；TEST-COL-002 增加账单-房屋一致性、余额上限、账单号精确选择及多候选 fail closed；结构化工具拒绝必须使 Run 进入失败终态。
+- 2026-09-14：缴费承诺确认（v1.3.5，P010-11）——TEST-COL-002 增加承诺与确认消息同事务、幂等不重复及失败/暂停/接管/来源或业务拒绝无成功确认；AC-018 映射同步更新。

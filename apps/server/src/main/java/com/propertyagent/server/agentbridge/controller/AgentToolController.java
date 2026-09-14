@@ -505,7 +505,7 @@ public class AgentToolController {
     // ==================== M7 财务追缴 Agent 工具 ====================
 
     /**
-     * record-payment-promise（L1 写）：记录缴费承诺。
+     * record-payment-promise（L1 写）：原子记录缴费承诺并写入业主确认消息。
      */
     @PostMapping("/record-payment-promise")
     public Map<String, Object> agentRecordPaymentPromise(
@@ -522,11 +522,47 @@ public class AgentToolController {
                 idempotencyKey, request.conversationId(), promiseTarget,
                 () -> handoffService.assertSourceBinding(
                         ctx, request.conversationId(), request.messageId()), () -> {
+            ConversationContextQueryService.ConversationContext conversation =
+                    conversationContextQueryService.getContext(
+                            ctx.tenantId(), request.conversationId());
+            if (conversation == null) {
+                throw new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "对话不存在");
+            }
+            UUID conversationUnitId = conversation.unitId();
+            if (conversationUnitId == null) {
+                throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
+                        "缴费承诺来源对话必须关联房屋");
+            }
+            boolean billBelongsToConversationUnit = billSummaryQueryService
+                    .listByUnit(ctx.tenantId(), conversationUnitId).stream()
+                    .anyMatch(bill -> request.billId().equals(bill.billId()));
+            if (!billBelongsToConversationUnit) {
+                throw new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "账单不存在");
+            }
+            if (request.unitId() != null && !conversationUnitId.equals(request.unitId())) {
+                throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
+                        "承诺房屋与来源对话房屋不一致");
+            }
             CollectionAgentToolService.PromiseResult promise = collectionAgentToolService.recordPromise(
                     ctx.tenantId(), ctx.communityId(),
-                    request.billId(), request.unitId(), null,
+                    request.billId(), conversationUnitId, null,
                     request.promisedDate(), request.amount(),
                     request.messageId());
+
+            String amountText = promise.amount() == null
+                    ? ""
+                    : "，承诺金额 " + promise.amount().stripTrailingZeros().toPlainString() + " 元";
+            String confirmation = "已记录您针对账单 " + promise.billNo()
+                    + " 的缴费承诺：承诺日期 " + promise.promisedDate()
+                    + amountText + "。账单在实际缴费前仍保持未缴或部分缴状态。";
+            agentMessageService.sendAgentReply(
+                    ctx.tenantId(),
+                    request.conversationId(),
+                    confirmation,
+                    "ANSWER",
+                    List.of(),
+                    List.of(),
+                    "agent-reply:promise-confirmation:" + idempotencyKey);
 
             Map<String, Object> result = new HashMap<>();
             result.put("outcome", "EXECUTED");

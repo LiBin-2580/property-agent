@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 AI Agent 规格
 status: Active
-version: 1.3.4
+version: 1.3.5
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -334,6 +334,15 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 }
 ```
 
+### 8.6 缴费承诺确认
+
+- `record-payment-promise` 的可信 Java 执行边界在同一 ToolPipeline 事务内完成承诺写入和原对话确认消息写入；任何一步失败都回滚，不产生半成功状态。
+- 写入前由 Java 从来源对话读取可信 `unitId`，请求 `unitId` 仅作一致性断言，并以可信 `unitId` 校验 `billId`；对话未关联房屋或账单跨房屋时 fail closed，模型参数不能改变目标房屋。
+- 确认内容使用服务端确定性模板，只引用已经落库的账单号、承诺日期和非空承诺金额，不再调用模型生成，不附加虚构来源。
+- 确认消息使用与 Tool Idempotency-Key 隔离的派生幂等键；同一工具请求重放只返回首次结果，不重复写承诺或消息。
+- 人工接管、Agent/Owner/Conversation 暂停、来源绑定失败、账单/房屋/余额校验失败时，ToolPipeline 在幂等 claim 或业务写入前拒绝，不发送成功确认。
+- 该确认是 `record-payment-promise` 的原子副作用，不把通用 `reply-message` 权限扩大给财务追缴 Agent。
+
 ## 9. Agent Orchestrator
 
 ### 9.1 顶层路由
@@ -356,7 +365,7 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 → 紧急/冲突建议 → request-approval（L2）→ 经理批准 → Resume
 → 维修处理完工 → 物业验收 → 业主反馈
 → 财务追缴 Subgraph：recoverySuggestion → ROLE-003 审批恢复 → Resume
-→ 承诺识别 → record-payment-promise（L1）→ 到期跟进任务（Worker）
+→ 承诺识别 → record-payment-promise（L1，原子写承诺与确定性确认消息）→ 到期跟进任务（Worker）
 ```
 
 ### 9.3 协作冲突处理
@@ -385,7 +394,7 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 | auto-assign-work-order | 普通自动派单 | L1 写 | 无 | 维修 | 是 | FR-WO-005 全条件，classify 后才调用 |
 | pause-collection-dispute | 争议暂停催缴 | L1 写 | 无 | 财务追缴 | 是 | 只暂停不恢复 |
 | send-reminder | 已批准模板温和提醒（兜底入口） | L1 写 | 无 | 财务追缴 | 是 | 默认执行者为 Worker；同一幂等服务防重（双入口语义已确认 2026-08-07） |
-| record-payment-promise | 记录缴费承诺 | L1 写 | 无 | 财务追缴 | 是 | 不改变账单余额 |
+| record-payment-promise | 记录缴费承诺 | L1 写 | 无 | 财务追缴 | 是 | 来源对话可信房屋约束账单；不改变账单余额；同事务写原对话确定性确认，失败整体回滚 |
 | handoff-collection | 客服向财务追缴安全交接 | L1 写 | 无 | 客服 | 是 | 只登记独立 COLLECTION Run，不直接修改财务业务状态 |
 | suggest-collection-recovery | 恢复催缴建议 | L1 写 | 无 | 财务追缴 | 是 | 只建议不恢复 |
 | request-approval | 创建 L2 审批 | L2 | 有（ROLE-001 或 ROLE-003 按领域） | 维修、财务追缴 | 是 | 财务领域仅 ROLE-003 |
@@ -517,3 +526,4 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 - 2026-09-10：补充真实知识条目短中文标题的匹配口径（v1.3.3）——三元组阈值调整为 3，并要求问题与候选共享业务主题锚点；停车/物业费跨主题 hard-negative 仍 fail closed。当前代码连续两轮客服 UAT 通过。
 - 2026-09-13：缴费承诺真实 UAT 修复（v1.3.4）——客服识别催缴情形后通过 `handoff-collection` 幂等登记独立 COLLECTION 子 Run，不在 CUSTOMER_SERVICE Run 内执行财务写工具；子 Run 读取原始消息并规范化日期/金额，按 billNo 精确选择未缴账单，多候选不确定时 fail closed；Java 在幂等前校验 Run 来源、人工接管/暂停门禁、账单-房屋一致性及承诺金额不超过未缴余额。真实 MiMo 链路生成金额 221.25、日期 2026-10-20 的承诺并保留父子 Run 与来源消息证据。
 - 2026-09-14：v1.3.4 Review follow-up——补齐交接与承诺的对话门禁、持久化 Run 来源绑定、结构化工具拒绝失败传播、账单号唯一选择及多日期/金额消歧；5 P1/2 P2 全部关闭，自动门禁通过。
+- 2026-09-14：缴费承诺确认（v1.3.5，P010-11）——`record-payment-promise` 在可信 Java ToolPipeline 事务内原子写入承诺与确定性确认消息；失败、暂停、接管或来源/业务校验拒绝时不伪报成功，且不扩大 Collection Agent 的通用 reply-message 权限。

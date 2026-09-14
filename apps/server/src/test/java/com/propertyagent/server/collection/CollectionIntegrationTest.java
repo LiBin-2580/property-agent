@@ -11,6 +11,7 @@ import com.propertyagent.server.approval.application.ApprovalRequestApplicationS
 import com.propertyagent.server.approval.dto.ApprovalDtos;
 import com.propertyagent.server.approval.repository.ApprovalRequestRepository;
 import com.propertyagent.server.collection.dto.CollectionDtos;
+import com.propertyagent.server.customerservice.api.AgentMessageService;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.ServiceAuthSigner;
 import com.propertyagent.server.shared.TenantContext;
@@ -154,6 +155,7 @@ class CollectionIntegrationTest {
     @Autowired PasswordEncoder passwordEncoder;
     @MockitoBean MinioClient minioClient;
     @MockitoSpyBean ApprovalRequestRepository approvalRepositorySpy;
+    @MockitoSpyBean AgentMessageService agentMessageServiceSpy;
 
     // ── 应用服务（直接注入，测试状态机转换） ──
     @Autowired PaymentPromiseApplicationService promiseService;
@@ -1227,6 +1229,7 @@ class CollectionIntegrationTest {
         seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area)"
                 + " VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING",
                 agentTestUnit, TENANT, COMMUNITY, BUILDING, "AGENT-TEST-UNIT", 55.00);
+        seed.update("UPDATE conversation SET unit_id=? WHERE id=?", agentTestUnit, CONV_ID);
         seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,"
                         + "period_start,period_end,due_date,status,confirmed_at,version)"
                         + " VALUES(?,?,?,?,?,'PROPERTY_FEE',200.00,0.00,200.00,?::date,?::date,?::date,'CONFIRMED_UNPAID',NOW(),0)",
@@ -1240,11 +1243,87 @@ class CollectionIntegrationTest {
                         + "\"billId\":\"%s\",\"promisedDate\":\"%s\",\"amount\":200.00}",
                 CONV_ID, MSG_ID, agentTestUnit, agentTestBill, LocalDate.now().plusDays(10));
 
+        int messagesBefore = seed.queryForObject(
+                "SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='AGENT'",
+                Integer.class, CONV_ID);
+        String idempotencyKey = "idem-promise-" + UUID.randomUUID();
+
         MvcResult result = signedPost("/internal/agent-tools/record-payment-promise", body,
-                run.getAgentRunId(), "idem-promise-" + UUID.randomUUID());
+                run.getAgentRunId(), idempotencyKey);
 
         assertEquals(200, result.getResponse().getStatus(),
                 "record-payment-promise 应返回 200: " + result.getResponse().getContentAsString());
+        assertEquals(messagesBefore + 1, seed.queryForObject(
+                "SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='AGENT'",
+                Integer.class, CONV_ID));
+        String confirmation = seed.queryForObject(
+                "SELECT content FROM message WHERE conversation_id=? AND sender_type='AGENT' ORDER BY created_at DESC LIMIT 1",
+                String.class, CONV_ID);
+        assertNotNull(confirmation);
+        assertTrue(confirmation.contains("BILL-AGENT-TEST-001"));
+        assertTrue(confirmation.contains(LocalDate.now().plusDays(10).toString()));
+        assertTrue(confirmation.contains("200"));
+        assertEquals("WAITING_OWNER", seed.queryForObject(
+                "SELECT status FROM conversation WHERE id=?", String.class, CONV_ID));
+        Auth owner = loginOwner("13800000001");
+        JsonNode ownerDetail = json(mockMvc.perform(get("/api/v1/owner/conversations/" + CONV_ID)
+                        .with(auth(owner)))
+                .andExpect(status().isOk()).andReturn());
+        boolean confirmationVisible = false;
+        for (JsonNode message : ownerDetail.get("messages")) {
+            if ("AGENT".equals(message.get("senderType").asText())
+                    && message.get("content").asText().contains("BILL-AGENT-TEST-001")) {
+                confirmationVisible = true;
+                break;
+            }
+        }
+        assertTrue(confirmationVisible, "业主详情 API 必须返回确定性承诺确认消息");
+
+        MvcResult replay = signedPost("/internal/agent-tools/record-payment-promise", body,
+                run.getAgentRunId(), idempotencyKey);
+        assertEquals(200, replay.getResponse().getStatus());
+        assertEquals(messagesBefore + 1, seed.queryForObject(
+                "SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='AGENT'",
+                Integer.class, CONV_ID), "幂等重放不得重复确认消息");
+        assertEquals(1, seed.queryForObject(
+                "SELECT count(*) FROM payment_promise WHERE bill_id=?", Integer.class, agentTestBill),
+                "幂等重放不得重复承诺");
+    }
+
+    @Test
+    void agentTool_recordPaymentPromise_confirmationFailureRollsBackPromise() throws Exception {
+        UUID unitId = UUID.randomUUID();
+        UUID billId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area)"
+                        + " VALUES(?,?,?,?,?,?)",
+                unitId, TENANT, COMMUNITY, BUILDING, "PROMISE-ROLLBACK-UNIT", 55.00);
+        seed.update("UPDATE conversation SET unit_id=? WHERE id=?", unitId, CONV_ID);
+        insertBill(billId, unitId, "BILL-PROMISE-ROLLBACK", 200.00, 0.00, "2026-10-15");
+        insertTask(taskId, billId, unitId, OWNER_ID, "ACTIVE", 0, null);
+        AgentRun run = agentRunRegistrationService.registerAgentRun(
+                TENANT, COMMUNITY, AgentRun.TYPE_COLLECTION,
+                "agent-run-v1", Map.of(
+                        "conversationId", CONV_ID.toString(),
+                        "messageId", MSG_ID.toString()),
+                "test-promise-rollback-" + UUID.randomUUID(), null);
+        String body = String.format(
+                "{\"conversationId\":\"%s\",\"messageId\":\"%s\",\"billId\":\"%s\","
+                        + "\"unitId\":\"%s\",\"promisedDate\":\"%s\",\"amount\":100.00}",
+                CONV_ID, MSG_ID, billId, unitId, LocalDate.now().plusDays(10));
+        doAnswer(invocation -> {
+            throw new BusinessException("SERVICE_UNAVAILABLE", org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
+                    "确认消息写入失败");
+        }).when(agentMessageServiceSpy).sendAgentReply(
+                any(), any(), anyString(), anyString(), any(), any(), anyString());
+
+        MvcResult result = signedPost("/internal/agent-tools/record-payment-promise", body,
+                run.getAgentRunId(), "idem-promise-rollback-" + UUID.randomUUID());
+
+        assertEquals(503, result.getResponse().getStatus());
+        assertEquals(0, seed.queryForObject(
+                "SELECT count(*) FROM payment_promise WHERE bill_id=?", Integer.class, billId),
+                "确认消息写入失败时承诺必须整体回滚");
     }
 
     @Test
@@ -1255,6 +1334,7 @@ class CollectionIntegrationTest {
         seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area)"
                         + " VALUES(?,?,?,?,?,?)",
                 unitId, TENANT, COMMUNITY, BUILDING, "PROMISE-LIMIT-UNIT", 55.00);
+        seed.update("UPDATE conversation SET unit_id=? WHERE id=?", unitId, CONV_ID);
         seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,"
                         + "period_start,period_end,due_date,status,confirmed_at,version)"
                         + " VALUES(?,?,?,?,?,'PROPERTY_FEE',200.00,0.00,200.00,?::date,?::date,?::date,'CONFIRMED_UNPAID',NOW(),0)",
@@ -1273,12 +1353,46 @@ class CollectionIntegrationTest {
                         + "\"unitId\":\"%s\",\"promisedDate\":\"%s\",\"amount\":200.01}",
                 CONV_ID, MSG_ID, billId, unitId, LocalDate.now().plusDays(10));
 
+        int messagesBefore = seed.queryForObject(
+                "SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='AGENT'",
+                Integer.class, CONV_ID);
         MvcResult result = signedPost("/internal/agent-tools/record-payment-promise", body,
                 run.getAgentRunId(), "idem-promise-limit-" + UUID.randomUUID());
 
         assertEquals(400, result.getResponse().getStatus());
         assertEquals(0, seed.queryForObject(
                 "SELECT count(*) FROM payment_promise WHERE bill_id=?", Integer.class, billId));
+        assertEquals(messagesBefore, seed.queryForObject(
+                "SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='AGENT'",
+                Integer.class, CONV_ID), "业务校验拒绝不得写成功确认");
+    }
+
+    @Test
+    void agentTool_recordPaymentPromise_rejectsBillFromAnotherConversationUnit() throws Exception {
+        seed.update("UPDATE conversation SET unit_id=? WHERE id=?", UNIT, CONV_ID);
+        AgentRun run = agentRunRegistrationService.registerAgentRun(
+                TENANT, COMMUNITY, AgentRun.TYPE_COLLECTION,
+                "agent-run-v1", Map.of(
+                        "conversationId", CONV_ID.toString(),
+                        "messageId", MSG_ID.toString()),
+                "test-promise-cross-unit-" + UUID.randomUUID(), null);
+        String body = String.format(
+                "{\"conversationId\":\"%s\",\"messageId\":\"%s\",\"billId\":\"%s\","
+                        + "\"promisedDate\":\"%s\",\"amount\":100.00}",
+                CONV_ID, MSG_ID, BILL_B, LocalDate.now().plusDays(10));
+        int messagesBefore = seed.queryForObject(
+                "SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='AGENT'",
+                Integer.class, CONV_ID);
+
+        MvcResult result = signedPost("/internal/agent-tools/record-payment-promise", body,
+                run.getAgentRunId(), "idem-promise-cross-unit-" + UUID.randomUUID());
+
+        assertEquals(404, result.getResponse().getStatus());
+        assertEquals(0, seed.queryForObject(
+                "SELECT count(*) FROM payment_promise WHERE bill_id=?", Integer.class, BILL_B));
+        assertEquals(messagesBefore, seed.queryForObject(
+                "SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='AGENT'",
+                Integer.class, CONV_ID), "跨房屋拒绝不得写成功确认");
     }
 
     @Test

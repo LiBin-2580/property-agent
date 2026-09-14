@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.0.8
+version: 1.0.9
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -123,7 +123,7 @@ related_documents:
 | FR-COL-002 | BR-001、INV-008 | PAGE-COL-001 | ENTITY-COL-001、STATE-COL-001 | listCollectionTasks、listReminders | 不适用（确定性防重） | AC-017、AC-030 | TEST-COL-001、TEST-COL-007 | Ready |
 | FR-COL-003 | BR-016、INV-010 | PAGE-COL-001、PAGE-OWN-003、FLOW-006 | ENTITY-COL-001、STATE-COL-001 | agentSendReminder、skipReminder、listReminders | AGENT-003（L1 兜底发送）；send-reminder（默认 Worker 执行，双入口） | AC-017、AC-030 | TEST-COL-007 | Ready |
 | FR-COL-004 | BR-001 | PAGE-COL-001 | ENTITY-COL-001 | listReminders、getCollectionTask | 不适用 | AC-017、AC-030 | TEST-COL-007 | Ready |
-| FR-COL-005 | BR-015 | PAGE-COL-001、PAGE-OWN-003 | ENTITY-COL-002、STATE-PROM-001 | agentRecordPromise、listPaymentPromises、listOwnerPaymentPromises | AGENT-003（L1 承诺记录）；record-payment-promise | AC-018 | TEST-COL-002、TEST-SM-007 | Ready |
+| FR-COL-005 | BR-015 | PAGE-COL-001、PAGE-OWN-003、FLOW-006 | ENTITY-COL-002、STATE-PROM-001 | agentRecordPromise、listPaymentPromises、listOwnerPaymentPromises | AGENT-003（L1 承诺记录 + 原对话确定性确认）；record-payment-promise | AC-018 | TEST-COL-002、TEST-SM-007 | Ready |
 | FR-COL-006 | BR-025、INV-010 | PAGE-COL-001、FLOW-006 | ENTITY-COL-003、STATE-DSP-001 | agentPauseDispute、listServiceDisputes、getServiceDispute | AGENT-003（L1 争议暂停）；pause-collection-dispute | AC-019、AC-035 | TEST-COL-003、TEST-COL-008、TEST-SM-008 | Ready |
 | FR-COL-007 | BR-016、INV-010 | PAGE-COL-001 | ENTITY-COL-003、STATE-DSP-001 | getServiceDispute、listReminders | AGENT-003（暂停期间写工具拒绝） | AC-019 | TEST-COL-003 | Ready |
 | FR-COL-008 | BR-017、INV-004 | PAGE-COL-001、PAGE-AGT-001、FLOW-006 | ENTITY-COL-003、STATE-DSP-001、STATE-APR-001 | agentSuggestRecovery、requestCollectionRecovery、approveApprovalRequest | AGENT-003（L1 建议）；suggest-collection-recovery；审批仅 ROLE-003 | AC-020 | TEST-COL-004、TEST-SM-008 | Ready |
@@ -237,3 +237,4 @@ related_documents:
 - 2026-08-26：`FR-WO-009` 行 `API` 列补 `confirmWorkOrderReopen`（M5 重开流程变更，v1.0.6）。
 - 2026-09-03：`FR-AGT-009` 行 `API` 列补 `FailedTaskConflictProblem`（VERSION_CONFLICT 409 返回 current FailedTaskResponse）、来源 SPI 冻结、business key 冻结（v1.0.7，P009-M8-3a）。
 - 2026-09-14：`FR-AGT-008` 补 `agentHandoffCollection` 与 `handoff-collection`，并映射跨 Agent 来源/暂停门禁负向 `TEST-SEC-008`；删除易漂移 API 总数副本（v1.0.8）。
+- 2026-09-14：`FR-COL-005` 补原对话确定性确认，仍复用 `record-payment-promise` 与 TEST-COL-002，不新增 API/TEST 编号（v1.0.9，P010-11）。

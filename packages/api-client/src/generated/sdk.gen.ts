@@ -2291,7 +2291,7 @@ export const agentSendReminder = <ThrowOnError extends boolean = false>(options:
 /**
  * 记录缴费承诺
  *
- * L1 写：识别明确承诺并记录（FR-COL-005、AC-018）；承诺不改变账单余额（BR-015）。
+ * L1 写：识别明确承诺并记录（FR-COL-005、AC-018）；服务端以来源 conversationId 的可信 unitId 约束 billId，不接受跨房屋目标；校验通过后在同一事务写入承诺及包含可信账单号、 承诺日期和可用金额的确定性确认消息。归属校验、承诺或确认任一步失败时整体回滚，不返回成功； 幂等重放不重复写承诺或消息。承诺不改变账单余额（BR-015）。
  */
 export const agentRecordPromise = <ThrowOnError extends boolean = false>(options: Options<AgentRecordPromiseData, ThrowOnError>): RequestResult<AgentRecordPromiseResponses, unknown, ThrowOnError> => (options.client ?? client).post<AgentRecordPromiseResponses, unknown, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],

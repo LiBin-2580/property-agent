@@ -1,7 +1,7 @@
 ---
 title: 变更日志
 status: Active
-version: 1.12.9
+version: 1.12.10
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -22,6 +22,8 @@ related_documents:
 ## Unreleased
 
 ### Fixed
+
+- 缴费承诺确认：`record-payment-promise` 先用来源对话的可信房屋约束账单，再在同一 Java ToolPipeline 事务内原子写入承诺与原对话确定性确认消息；确认失败整体回滚，跨房屋/业务拒绝不伪报成功，幂等重放不重复消息。
 
 - 管理端移动布局：767px 以下侧栏默认离屏，新增明确的菜单打开、关闭、遮罩关闭和跳转后自动收起；审计详情抽屉按 `min(560px, 100vw)` 限宽。Chrome/Edge 390×844 与 1440×900 桌面回归通过。
 
