@@ -1,7 +1,7 @@
 ---
 title: 变更日志
 status: Active
-version: 1.12.10
+version: 1.12.12
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -22,6 +22,8 @@ related_documents:
 ## Unreleased
 
 ### Fixed
+
+- 缴费承诺到期跟进：每日催缴扫描现在先执行 `RECORDED → DUE` 转换并创建唯一 `COLLECTION` WorkItem；转换失败由 WorkflowTask 重试。到期扫描与缴费通过承诺行锁串行化，缴清后自动将关联待办置为 `DONE` 并写审计，不再留下已缴费但仍待跟进的不一致状态。
 
 - 缴费承诺确认：`record-payment-promise` 先用来源对话的可信房屋约束账单，再在同一 Java ToolPipeline 事务内原子写入承诺与原对话确定性确认消息；确认失败整体回滚，跨房屋/业务拒绝不伪报成功，幂等重放不重复消息。
 

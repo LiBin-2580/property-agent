@@ -128,6 +128,36 @@ public class WorkItemServiceImpl implements WorkItemService {
 
     @Override
     @Transactional
+    public boolean completeIfActive(UUID tenantId, UUID workItemId, String reason) {
+        Optional<WorkItem> existing = workItemRepository.findById(tenantId, workItemId);
+        if (existing.isEmpty()) {
+            log.warn("work_item_complete_skipped reason=not_found id={} tenantId={}", workItemId, tenantId);
+            return false;
+        }
+        WorkItem item = existing.get();
+        if (workItemRepository.completeIfActive(tenantId, workItemId, Instant.now()) != 1) {
+            return false;
+        }
+        String corrId = item.getBusinessKey() != null && item.getBusinessKey().length() > 64
+                ? item.getBusinessKey().substring(0, 64) : item.getBusinessKey();
+        eventPublisher.publishEvent(new OperationsEvent(
+                UUID.randomUUID(),
+                tenantId, item.getCommunityId(),
+                Instant.now(), item.getBusinessDomain(),
+                AuditEventService.ACTOR_SYSTEM,
+                null, "系统", item.getAssignedToId(),
+                "WORK_ITEM_COMPLETED", null,
+                "work_item", workItemId,
+                item.getStatus(), WorkItem.STATUS_DONE,
+                AuditEventService.RESULT_SUCCESS,
+                reason, corrId, null));
+        log.info("work_item_completed id={} type={} tenantId={} reason={}",
+                workItemId, item.getType(), tenantId, reason);
+        return true;
+    }
+
+    @Override
+    @Transactional
     public UUID createWorkItemIfAbsent(UUID tenantId, UUID communityId, String type,
                                        UUID objectId, String summary, UUID assignedToId, String businessKey) {
         return createWorkItemIfAbsent(tenantId, communityId, type, objectId, summary, assignedToId, businessKey, null);

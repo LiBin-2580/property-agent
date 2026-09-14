@@ -27,7 +27,7 @@
 
 自动验证：早期修复和前三轮复审的 P1 均由新增测试先稳定复现。最终 Approval/Collection/WorkOrder 专项 77/77，两条新增 P1 回归分别 1/1，`mvnw.cmd -q clean verify` 705/705，0 failure/error/skipped，生成最终 JAR；`git diff --check` 通过。完整门禁期间的 Spring Session/Testcontainers 清理日志和 Surefire 退出清理提示未形成测试失败，Maven 退出码为 0。
 
-当前跨模块代码与文档结论均为 **Approved**。2026-09-13 桌面浏览器、Chrome/Edge、真实降级与缴费承诺登记已人工通过；移动端、承诺到期人工跟进、录屏和签字仍为 Pending，P009 不归档，不进入 M9。
+当前跨模块代码与文档结论均为 **Approved**。桌面、移动端、Chrome/Edge、真实降级、缴费承诺登记与确认已通过；P010-12 到期生产接线已自动验证，真实日期人工复核、录屏和签字仍为 Pending，P009 不归档，不进入 M9。
 
 ## 2026-09-13 桌面 UAT follow-up
 
@@ -220,6 +220,15 @@
 - 真实冒烟：使用公开 API 创建独立 SMOKE 房屋/账单，业主消息触发真实客服→财务追缴 Agent 链路；约 11 秒后详情 API 返回唯一确认，`processingState=RESULT`、`status=WAITING_OWNER`。Chrome 390×844 页面确认文本可见，证据见 [`screenshots/P010-11-payment-promise-confirmation-20260914.png`](screenshots/P010-11-payment-promise-confirmation-20260914.png)；临时财务账号已停用。
 - 演示库同一房屋已有 `RECORDED` 承诺，保留其 2026-10-20 到期证据，不取消或直改数据库制造第二次页面成功。
 
+### P010-12 缴费承诺到期生产接线（2026-09-14）
+
+- 红灯：`CollectionIntegrationTest#dailyScan_transitionsOverduePromiseAndCreatesSingleFollowUpWorkItem` 调用真实 daily scan 后期望 `DUE`，实际仍为 `RECORDED`；源码检索确认生产无 `transitionDuePromises()` 调用。
+- 修复：`CollectionDailyScanServiceImpl.handle()` 在账单提醒扫描前调用到期转换；异常直接使当前 WorkflowTask 失败并进入既有重试链，避免静默漏跟进。
+- 绿灯：同一测试执行两次扫描后状态 `DUE`、followUpTaskId 非空，`promise-due:{tenantId}:{promiseId}` 仅 1 条 WorkItem。
+- Review 并发红灯：daily scan 暂停在 WorkItem 创建前时，缴费可越过并先提交，扫描随后遗留 `PENDING` 待办。
+- Review 并发绿灯：承诺行锁使缴费等待扫描；释放后最终承诺 `FULFILLED`、WorkItem `DONE`，并产生 `WORK_ITEM_COMPLETED` 审计。Collection 51/51、受影响 65/65。
+- 完整门禁：Java 718/718、Python 130/130、Web 101/101；OpenAPI/Client、ruff、mypy、typecheck、lint（0 error/43 个存量 warning）和 build 全绿。
+
 ## Known Issues
-1. Java 测试 JVM 关闭 Testcontainers 后，Spring Session 清理线程偶发输出已关闭连接日志；不计为测试失败，当前 Maven 汇总为 693/693、BUILD SUCCESS。
-2. 真实 API/Agent 黄金链路已执行；P010-01/03 当前代码同一业主连续两轮客服对话于 2026-09-10 通过（对话 `6d2d2f0b-da39-4585-9817-f5b7ac7a8c47`，两轮均 `query-context → knowledge-search → reply-message`，AgentRun `SUCCEEDED`，无 `failed_task`）。八项问题的代码与自动验证均已完成，但 Chrome/Edge 页面、权限错误、移动布局、缴费承诺、真实降级、录屏和签字仍需验收人手工完成。P009 在完整浏览器 UAT 完成前保持 Active，不归档。
+1. Java 测试 JVM 关闭 Testcontainers 后，Spring Session 清理线程偶发输出已关闭连接日志；不计为测试失败，当前 Maven 汇总为 718/718、BUILD SUCCESS。
+2. 真实 API/Agent、桌面/移动页面和 P010-01～12 自动验证均已完成；仅承诺到期真实日期人工复核、正式录屏和签字仍需验收人完成。P009 在这些人工证据完成前保持 Active，不归档。

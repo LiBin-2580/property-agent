@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.0.5
+version: 1.0.6
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-09-12
+last_updated: 2026-09-14
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - V1 系统架构、模块边界与依赖方向
@@ -328,6 +328,8 @@ Message 原文、Payment、PaymentAdjustment、已确认 Bill 计算快照、Wor
 ### 9.2 乐观并发
 
 修改业务对象必须携带版本，推荐通过请求字段或 `If-Match` 传输。版本不一致返回 `409 Conflict`，同时给出最新版本和安全错误码，不自动覆盖。
+
+缴费承诺到期扫描与账单缴清事件按承诺行 `FOR UPDATE` 串行化。缴费事务沿用 `Bill → PaymentPromise` 锁序；daily scan 不反向锁 Bill，只锁定 PaymentPromise 后创建到期 WorkItem 并检查乐观更新结果。缴费赢得竞态时扫描不得创建 WorkItem；扫描先完成时，缴费在同一事务把承诺置为 `FULFILLED`、关联活跃 WorkItem 置为 `DONE` 并写审计。
 
 ### 9.3 业务唯一键
 
@@ -678,3 +680,4 @@ Blocking：
 - 2026-09-09：P010 客服上下文边界——明确“记忆”复用 Java 权威消息事实，以最近 10 条、单条 500 字符的有界上下文进入本次 Prompt，不新增 Runtime 长期/语义记忆或 Checkpoint 业务副本（v1.0.4）。
 
 - 2026-09-12：P010 Runtime 边界修复（v1.0.5）——初始化进程与服务凭据分离，Runtime 配置白名单与专属环境文件，增加真实就绪检查及存储不可用 503。
+- 2026-09-14：P010-12 Review follow-up（v1.0.6）——冻结到期扫描/缴费的 `Bill → PaymentPromise` 单向锁序、乐观更新结果检查及关联 WorkItem 自动完成语义。

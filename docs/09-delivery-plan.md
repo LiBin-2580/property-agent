@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 交付计划
 status: Active
-version: 1.0.11
+version: 1.0.13
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -773,11 +773,11 @@ M6 与 M3/M4/M5 无依赖关系，是主要并行窗口；M8 的 operations 部�
 
 ### M10 UAT 问题修复（缺陷修复）——进行中
 
-> 状态：🚧 Active。P010-01～11 已完成实现与验证；承诺到期人工跟进、正式录屏和签字完成前不得关闭 M8/P009 或进入 M9。详见 P010 ExecPlan 与 `tasks/P010-uat-issue-tracker.md`。
+> 状态：🚧 Active。P010-01～12 已完成实现与自动验证；承诺到期人工复核、正式录屏和签字完成前不得关闭 M8/P009 或进入 M9。详见 P010 ExecPlan 与 `tasks/P010-uat-issue-tracker.md`。
 
 #### 业务目标
 
-修复 M8 UAT 测试中发现的 11 个问题，确保系统功能完整可用，为 M9 性能与比赛交付做好准备。
+修复 M8 UAT 测试及收口检查中发现的 12 个问题，确保系统功能完整可用，为 M9 性能与比赛交付做好准备。
 
 #### 前置依赖
 
@@ -796,6 +796,7 @@ M8（人工 UAT 发现的问题）。
 - P010-09：管理端在手机宽度下使用可打开/关闭的离屏导航
 - P010-10：审计详情抽屉按视口限宽，避免移动端字段裁切
 - P010-11：缴费承诺成功后在原对话写入与落库记录一致的确定性确认消息
+- P010-12：把缴费承诺到期转换与跟进 WorkItem 创建接入生产每日催缴扫描
 
 #### 不在范围
 
@@ -812,13 +813,13 @@ M8（人工 UAT 发现的问题）。
 #### 影响文件
 
 - 前端：`WorkOrderDetailPage.vue`、`AdminLayout.vue`、`AuditEventPage.vue`、`RepairLayout.vue`、`ConversationDetailPage.vue`
-- 后端：`OwnerAccountApplicationService.java`
+- 后端：`OwnerAccountApplicationService.java`、`CollectionDailyScanServiceImpl.java`、`PaymentPromiseApplicationService.java`
 - Agent：`nodes.py`、`state.py`、`cs-v1.txt`
 - 文档：`docs/05-system-design.md`、`README.md`、`.env.example`
 
 #### 交付物
 
-- 问题清单中的 11 个问题全部解决
+- 问题清单中的 12 个问题全部解决
 - 工单可以正常验收（管理端页面操作）
 - 客服 Agent 可以引用知识库回答问题
 - 客服 Agent 有对话记忆
@@ -875,3 +876,5 @@ M8（人工 UAT 发现的问题）。
 - 2026-09-14：M10 移动端 UAT 传播（v1.0.9）——范围扩展为 P010-01～10；P010-09/10 完成移动导航与审计抽屉修复，Chrome/Edge 390×844 和桌面回归通过；剩余承诺到期人工跟进、录屏与签字。
 - 2026-09-14：M10 缴费承诺确认（v1.0.10）——范围扩展为 P010-01～11；P010-11 要求承诺与原对话确定性确认同事务成功，失败不得伪报成功。
 - 2026-09-14：M10 P010-11 完成（v1.0.11）——来源对话可信房屋约束账单，Java ToolPipeline 原子写承诺与确定性确认，ROLE-005 API 可见；完整门禁 Java 716/716、Python 130/130、Web 101/101。
+- 2026-09-14：M10 P010-12 完成（v1.0.12）——生产 `collection_daily_scan` 接入承诺到期转换与唯一跟进 WorkItem。
+- 2026-09-14：P010-12 Review follow-up（v1.0.13）——关闭到期扫描与缴费并发 P1，关联 WorkItem 缴清后自动 `DONE` 并审计；Collection 51/51、受影响 65/65、完整门禁 Java 718/718、Python 130/130、Web 101/101。

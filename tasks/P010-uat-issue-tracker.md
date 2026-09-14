@@ -2,7 +2,7 @@
 
 **计划：** `docs/plans/active/P010-m10-uat-issue-fixes.md`
 **来源：** M8 UAT 观察记录
-**状态：** Active（P010-11 已完成代码与系统级验证；承诺到期人工跟进/录屏/签字 Pending）
+**状态：** Active（P010-01～12 已完成代码与自动验证；承诺到期人工复核/录屏/签字 Pending）
 **创建日期：** 2026-09-09
 
 | ID | 问题与复现 | 严重度 | 负责人 | 完成证据 |
@@ -18,6 +18,7 @@
 | P010-09 | 390px 手机视口下管理端仍固定显示 220px 侧栏且无折叠入口，主内容被压缩到约 170px | P1 | 曾旭辉 | 767px 以下侧栏默认离屏，菜单可打开/关闭且跳转后自动关闭；Chrome/Edge 390×844 复测通过 |
 | P010-10 | 审计详情抽屉固定 560px，390px 视口左侧 170px 超出屏幕并裁切字段 | P1 | 曾旭辉 | 抽屉使用 `min(560px, 100vw)`；390px 下边界 0/390、字段完整；Chrome/Edge 复测通过 |
 | P010-11 | 缴费承诺已成功落库且 Run 成功，但原对话没有 Agent 确认气泡并保持“待处理” | P1 | 李彬（Agent/Java）/曾旭辉（UAT） | 来源对话可信房屋约束账单；`record-payment-promise` 同事务写确定性确认；失败无假确认；幂等不重复；ROLE-005 详情 API 可见 |
+| P010-12 | `transitionDuePromises()` 已实现但生产每日扫描没有调用，到期后不会自动创建跟进 WorkItem | P1 | 李彬（Java）/曾旭辉（UAT） | `collection_daily_scan` 接入转换；真实入口两次扫描验证 `DUE`、followUpTaskId 及唯一 businessKey |
 
 ## 执行门禁
 
@@ -41,6 +42,7 @@
 - [x] P010-09 管理端移动导航折叠/抽屉化（Chrome/Edge 390×844 各 5/5 通过）
 - [x] P010-10 审计详情抽屉移动宽度约束（390px 边界 `left=0/right=390`）
 - [x] P010-11 缴费承诺成功后的原对话确定性确认（承诺/消息原子性、幂等、负向和 ROLE-005 可见性已验证）
+- [x] P010-12 缴费承诺到期生产接线（daily scan 真实入口、失败重试语义、DUE/WorkItem 防重已验证）
 
 ## 真实 UAT 补充记录（2026-09-10）
 
@@ -110,4 +112,11 @@
 - 回归先失败后通过：同租户跨房屋从 200 错误放行变为防枚举 404 且零承诺/零确认；成功路径新增 1 条消息、同幂等键不重复；确认写入 503 时承诺回滚；金额超限不写确认；ROLE-005 详情 API 返回确认消息并把对话置为 WAITING_OWNER。
 - 受影响完整回归：Collection 49/49；Agent Tool E2E + Collection Security 通过；仓库完整门禁 Java 716/716、Python 130/130、Web 101/101，OpenAPI/Client、ruff、mypy、typecheck、lint（0 error/43 个存量 warning）和 build 全绿。
 - 真实冒烟：公开 API 新建独立 SMOKE 房屋/账单并由业主发送明确承诺，约 11 秒后产生唯一 Agent 确认；详情 API 为 `RESULT / WAITING_OWNER`，Chrome 390×844 页面文本可见并留存截图，临时财务账号已停用。
-- 当前演示库同一房屋已有 `RECORDED` 承诺，未取消旧承诺或直改数据库制造第二次成功；后续出现无有效承诺的新鲜账单时可补页面截图，现有通用 AGENT 气泡已由当日普通咨询实测。
+- P010-11 页面补证已使用独立 SMOKE 房屋/账单完成，原承诺未取消且未直改数据库。
+
+## 缴费承诺到期生产接线（2026-09-14）
+
+- P010-12 红灯：通过真实 `dailyScanService.handle()` 扫描昨天到期的 `RECORDED` 承诺，扫描返回成功但承诺仍为 `RECORDED`，证明生产未接线。
+- 修复：每日催缴扫描先执行 `transitionDuePromises()`；失败传播给 WorkflowTask 重试，再继续既有账单提醒扫描。
+- 绿灯：同一测试执行两次扫描后承诺为 `DUE`、`followUpTaskId` 非空、稳定 businessKey 仅 1 条 WorkItem。
+- Review follow-up：强制交错到期扫描与缴费，红灯复现缴费越过扫描并遗留错误待办；修复后缴费等待承诺行锁，最终承诺 `FULFILLED`、WorkItem `DONE`、`WORK_ITEM_COMPLETED` 审计存在。Collection 51/51、受影响 65/65，完整门禁 Java 718/718、Python 130/130、Web 101/101 全绿。

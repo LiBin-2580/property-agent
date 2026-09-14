@@ -182,7 +182,12 @@ public class PaymentPromiseApplicationService {
         List<PaymentPromise> overdue = promiseRepository.findOverduePromises(tenantId);
         LocalDate today = LocalDate.now(SHANGHAI);
 
-        for (PaymentPromise promise : overdue) {
+        for (PaymentPromise candidate : overdue) {
+            PaymentPromise promise = promiseRepository.findByIdForUpdate(tenantId, candidate.getId())
+                    .orElse(null);
+            if (promise == null) {
+                continue;
+            }
             if (!PaymentPromise.STATUS_RECORDED.equals(promise.getStatus())) {
                 continue;
             }
@@ -201,7 +206,9 @@ public class PaymentPromiseApplicationService {
                     tenantId, promise.getCommunityId(), "COLLECTION",
                     promise.getId(), summary, null, bizKey);
             promise.setFollowUpTaskId(workItemId);
-            promiseRepository.update(promise);
+            if (promiseRepository.update(promise) != 1) {
+                throw new IllegalStateException("承诺到期状态更新失败 promiseId=" + promise.getId());
+            }
 
             log.info("承诺到期转为 DUE promiseId={} followUpTaskId={}", promise.getId(), promise.getFollowUpTaskId());
         }
@@ -213,7 +220,7 @@ public class PaymentPromiseApplicationService {
      */
     @Transactional
     public void markFulfilled(UUID tenantId, UUID promiseId) {
-        PaymentPromise promise = promiseRepository.findById(tenantId, promiseId)
+        PaymentPromise promise = promiseRepository.findByIdForUpdate(tenantId, promiseId)
                 .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "缴费承诺不存在"));
 
         if (!FULFILLABLE_STATUSES.contains(promise.getStatus())) {
@@ -223,7 +230,10 @@ public class PaymentPromiseApplicationService {
 
         promise.setStatus(PaymentPromise.STATUS_FULFILLED);
         promise.setUpdatedAt(Instant.now());
-        promiseRepository.update(promise);
+        if (promiseRepository.update(promise) != 1) {
+            throw new IllegalStateException("承诺兑现状态更新失败 promiseId=" + promise.getId());
+        }
+        completeFollowUpWorkItem(promise);
         log.info("承诺已兑现 promiseId={}", promiseId);
     }
 
@@ -282,14 +292,29 @@ public class PaymentPromiseApplicationService {
     @Transactional
     public void fulfillPromisesByBillId(UUID tenantId, UUID billId) {
         List<PaymentPromise> activePromises = promiseRepository.findActiveByBillId(tenantId, billId);
-        for (PaymentPromise promise : activePromises) {
+        for (PaymentPromise candidate : activePromises) {
+            PaymentPromise promise = promiseRepository.findByIdForUpdate(tenantId, candidate.getId())
+                    .orElse(null);
+            if (promise == null) {
+                continue;
+            }
             if (PaymentPromise.STATUS_RECORDED.equals(promise.getStatus())
                     || PaymentPromise.STATUS_DUE.equals(promise.getStatus())) {
                 promise.setStatus(PaymentPromise.STATUS_FULFILLED);
                 promise.setUpdatedAt(Instant.now());
-                promiseRepository.update(promise);
+                if (promiseRepository.update(promise) != 1) {
+                    throw new IllegalStateException("承诺兑现状态更新失败 promiseId=" + promise.getId());
+                }
+                completeFollowUpWorkItem(promise);
                 log.info("账单缴清，承诺已兑现 promiseId={}", promise.getId());
             }
+        }
+    }
+
+    private void completeFollowUpWorkItem(PaymentPromise promise) {
+        if (promise.getFollowUpTaskId() != null) {
+            workItemService.completeIfActive(
+                    promise.getTenantId(), promise.getFollowUpTaskId(), "关联账单已缴清");
         }
     }
 

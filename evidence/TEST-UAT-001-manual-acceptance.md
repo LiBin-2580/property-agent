@@ -341,5 +341,13 @@
 - [x] ROLE-005 公开详情 API 返回包含账单号、日期和金额的确认消息，并显示 WAITING_OWNER。
 - [x] 未取消旧承诺或直改数据库；通过公开管理 API 新建 `SMOKE-1789372672` 房屋、绑定及账单 `BILL-20260914-000004`，业主发送明确承诺后约 11 秒收到确定性确认，状态为 `RESULT / WAITING_OWNER`。Chrome 390×844 DOM 可见性通过，截图：[`screenshots/P010-11-payment-promise-confirmation-20260914.png`](screenshots/P010-11-payment-promise-confirmation-20260914.png)。临时财务账号已停用，业务记录保留审计轨迹。
 
+### 2026-09-14 P010-12 缴费承诺到期接线复核
+
+- [x] 自动验证从生产 `collection_daily_scan` 入口触发 `RECORDED → DUE` 并回写 followUpTaskId。
+- [x] 连续执行两次扫描只产生一个稳定 businessKey 的 `COLLECTION` WorkItem。
+- [x] 顺序扫描及强制缴费并发均通过：最终承诺 `FULFILLED`、关联 WorkItem `DONE`，并留存 `WORK_ITEM_COMPLETED` 审计。
+- [x] Collection 51/51、受影响 65/65；完整门禁 Java 718/718、Python 130/130、Web 101/101 及 OpenAPI/Client/静态/构建全绿。
+- [ ] 真实日期人工复核仍 Pending：SMOKE 承诺日期 2026-09-30，最早在 2026-10-01 每日扫描后检查页面/WorkItem；不得改系统时钟或业务库冒充通过。
+
 **验收人签名：** ________________
 **日期：** ________________

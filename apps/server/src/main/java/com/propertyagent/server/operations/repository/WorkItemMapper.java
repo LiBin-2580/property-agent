@@ -5,6 +5,7 @@ import com.propertyagent.server.operations.domain.WorkItem;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Update;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -19,4 +20,9 @@ public interface WorkItemMapper extends BaseMapper<WorkItem> {
                        @Param("summary") String summary, @Param("assignedToId") UUID assignedToId, @Param("businessKey") String businessKey,
                        @Param("businessDomain") String businessDomain,
                        @Param("createdAt") Instant createdAt, @Param("updatedAt") Instant updatedAt);
+
+    @Update("UPDATE work_item SET status='DONE', updated_at=#{updatedAt}, version=version+1 "
+            + "WHERE tenant_id=#{tenantId} AND id=#{id} AND status IN ('PENDING','IN_PROGRESS')")
+    int completeIfActive(@Param("tenantId") UUID tenantId, @Param("id") UUID id,
+                         @Param("updatedAt") Instant updatedAt);
 }

@@ -38,4 +38,7 @@ public interface WorkItemService {
                                 String businessDomain);
 
     Optional<UUID> findByBusinessKey(UUID tenantId, String businessKey);
+
+    /** 系统事实已经消除待办原因时，幂等完成仍处于活跃状态的 WorkItem。 */
+    boolean completeIfActive(UUID tenantId, UUID workItemId, String reason);
 }

@@ -12,6 +12,7 @@ import com.propertyagent.server.approval.dto.ApprovalDtos;
 import com.propertyagent.server.approval.repository.ApprovalRequestRepository;
 import com.propertyagent.server.collection.dto.CollectionDtos;
 import com.propertyagent.server.customerservice.api.AgentMessageService;
+import com.propertyagent.server.operations.api.WorkItemService;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.ServiceAuthSigner;
 import com.propertyagent.server.shared.TenantContext;
@@ -156,6 +157,7 @@ class CollectionIntegrationTest {
     @MockitoBean MinioClient minioClient;
     @MockitoSpyBean ApprovalRequestRepository approvalRepositorySpy;
     @MockitoSpyBean AgentMessageService agentMessageServiceSpy;
+    @MockitoSpyBean WorkItemService workItemServiceSpy;
 
     // ── 应用服务（直接注入，测试状态机转换） ──
     @Autowired PaymentPromiseApplicationService promiseService;
@@ -607,6 +609,11 @@ class CollectionIntegrationTest {
         String fulfilledStatus = seed.queryForObject(
                 "SELECT status FROM payment_promise WHERE id=?", String.class, promiseResp.id());
         assertEquals("FULFILLED", fulfilledStatus, "已兑现承诺应为 FULFILLED");
+        assertEquals("DONE", seed.queryForObject(
+                "SELECT status FROM work_item WHERE id=?", String.class,
+                seed.queryForObject("SELECT follow_up_task_id FROM payment_promise WHERE id=?",
+                        UUID.class, promiseResp.id())),
+                "承诺兑现后关联到期待办应自动完成");
     }
 
     /**
@@ -1045,6 +1052,94 @@ class CollectionIntegrationTest {
     // =====================================================================
     //  TEST-COL-008: Daily Scan 集成测试（行为驱动）
     // =====================================================================
+
+    @Test
+    void dailyScan_transitionsOverduePromiseAndCreatesSingleFollowUpWorkItem() {
+        seed.update("UPDATE payment_promise SET promised_date=?::date WHERE id=?",
+                LocalDate.now().minusDays(1), PROMISE_1);
+
+        dailyScanService.handle("{}");
+
+        Map<String, Object> duePromise = seed.queryForMap(
+                "SELECT status,follow_up_task_id FROM payment_promise WHERE id=?", PROMISE_1);
+        assertEquals("DUE", duePromise.get("status"));
+        assertNotNull(duePromise.get("follow_up_task_id"));
+        String businessKey = "promise-due:" + TENANT + ":" + PROMISE_1;
+        assertEquals(1, seed.queryForObject(
+                "SELECT count(*) FROM work_item WHERE tenant_id=? AND business_key=?",
+                Integer.class, TENANT, businessKey));
+
+        dailyScanService.handle("{}");
+
+        assertEquals(1, seed.queryForObject(
+                "SELECT count(*) FROM work_item WHERE tenant_id=? AND business_key=?",
+                Integer.class, TENANT, businessKey),
+                "重复 daily scan 不得重复创建承诺到期 WorkItem");
+    }
+
+    @Test
+    void dailyScanAndPaymentRace_finishesPromiseAndFollowUpWorkItemConsistently() throws Exception {
+        seed.update("UPDATE payment_promise SET promised_date=?::date WHERE id=?",
+                LocalDate.now().minusDays(1), PROMISE_1);
+        CountDownLatch dailyBeforeWorkItem = new CountDownLatch(1);
+        CountDownLatch allowDailyWorkItem = new CountDownLatch(1);
+        String businessKey = "promise-due:" + TENANT + ":" + PROMISE_1;
+        doAnswer(invocation -> {
+            if (businessKey.equals(invocation.getArgument(6, String.class))) {
+                dailyBeforeWorkItem.countDown();
+                if (!allowDailyWorkItem.await(5, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("等待继续创建承诺 WorkItem 超时");
+                }
+            }
+            return invocation.callRealMethod();
+        }).when(workItemServiceSpy).createWorkItemIfAbsent(
+                any(UUID.class), any(UUID.class), anyString(), any(UUID.class),
+                anyString(), any(), anyString());
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> dailyFuture = executor.submit(() -> {
+                TenantContext.set(new TenantContext(TENANT, COMMUNITY, null));
+                try {
+                    dailyScanService.handle("{}");
+                } finally {
+                    TenantContext.clear();
+                }
+            });
+            assertTrue(dailyBeforeWorkItem.await(5, TimeUnit.SECONDS));
+
+            Future<?> paymentFuture = executor.submit(() -> {
+                TenantContext.set(new TenantContext(TENANT, COMMUNITY, null));
+                try {
+                    promiseService.fulfillPromisesByBillId(TENANT, BILL_A);
+                } finally {
+                    TenantContext.clear();
+                }
+            });
+            assertThrows(TimeoutException.class, () -> paymentFuture.get(300, TimeUnit.MILLISECONDS),
+                    "daily scan 持有承诺行锁时缴费应等待，不能越过后留下错误待办");
+
+            allowDailyWorkItem.countDown();
+            dailyFuture.get(5, TimeUnit.SECONDS);
+            paymentFuture.get(5, TimeUnit.SECONDS);
+        } finally {
+            allowDailyWorkItem.countDown();
+            executor.shutdownNow();
+        }
+
+        assertEquals("FULFILLED", seed.queryForObject(
+                "SELECT status FROM payment_promise WHERE id=?", String.class, PROMISE_1));
+        assertEquals("DONE", seed.queryForObject(
+                "SELECT status FROM work_item WHERE tenant_id=? AND business_key=?",
+                String.class, TENANT, businessKey));
+        UUID followUpWorkItemId = seed.queryForObject(
+                "SELECT id FROM work_item WHERE tenant_id=? AND business_key=?",
+                UUID.class, TENANT, businessKey);
+        assertEquals(1, seed.queryForObject(
+                "SELECT count(*) FROM audit_event WHERE tenant_id=? AND action='WORK_ITEM_COMPLETED' "
+                        + "AND object_type='work_item' AND object_id=?",
+                Integer.class, TENANT, followUpWorkItemId));
+    }
 
     /**
      * Daily scan 为逾期账单创建催缴任务和提醒。
