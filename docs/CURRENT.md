@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.82.0
+version: 1.83.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1—M7 已完成并归档。2026-09-13 三端桌面浏览器及缴费承诺登记 UAT 通过；2026-09-14 UAT follow-up Review 关闭 5 P1/2 P2，Java 714/714、Runtime 133/133、Web 98/98。移动端、承诺到期人工跟进、正式录屏和签字仍 Pending，P009/P010 保持 Active，不进入 M9。
+M1—M7 已完成并归档。2026-09-13 三端桌面浏览器及缴费承诺登记 UAT 通过；2026-09-14 UAT follow-up Review 关闭 5 P1/2 P2，Java 714/714、Runtime 133/133。同日移动端 UAT 发现并关闭 P010-09/10，Chrome/Edge 390×844 与桌面回归通过，Web 101/101；承诺到期人工跟进、正式录屏和签字仍 Pending，P009/P010 保持 Active，不进入 M9。
 
 ## 当前负责人
 
@@ -106,13 +106,13 @@ M1—M7 已完成并归档。2026-09-13 三端桌面浏览器及缴费承诺登�
 
 ## 进行中
 
-- P009-M8（Agent 治理、审计与运营看板）：**Active，UAT follow-up Review Approved**。桌面页面与缴费承诺登记已人工通过；移动端、承诺到期人工跟进、录屏、签字 Pending。
-- P010-M10（UAT 问题修复）：**Active，UAT follow-up Review Approved**。原八项问题及跨 Agent 缴费承诺修复已验证；移动端、承诺到期人工跟进、录屏、签字 Pending。
+- P009-M8（Agent 治理、审计与运营看板）：**Active，UAT follow-up Review Approved**。桌面页面、缴费承诺登记和移动端 UAT 已通过；承诺到期人工跟进、录屏、签字 Pending。
+- P010-M10（UAT 问题修复）：**Active**。原八项问题、跨 Agent 缴费承诺修复及移动端 P010-09/10 已验证；承诺到期人工跟进、录屏、签字 Pending。
 
 ## 下一步
 
-1. **移动端人工 UAT**：按验收人决定暂记 Pending，后续补无横向滚动、折叠导航和表格滚动检查。
-2. **演示证据**：补正式录屏索引和负责人签字；不得用自动化结果代替人工结论。
+1. **演示证据**：补正式录屏索引和负责人签字；不得用自动化结果代替人工结论。
+2. **承诺到期跟进**：到达承诺日期后人工确认 WorkItem；未到期前沿用自动验证，不改时钟或数据库冒充通过。
 3. **M8 关闭**：仅当上述人工项全部通过并签字后，更新最终证据、归档 P009/P010，再决定是否进入 M9。
 4. **M9 交付收尾**：容量、性能（k6 P95≤1s）、eval 全量、恢复演练、比赛交付包。
 
@@ -132,8 +132,8 @@ M1—M7 已完成并归档。2026-09-13 三端桌面浏览器及缴费承诺登�
 - `docs/plans/completed/P006-m4-agent-runtime-and-customer-service-agent.md`（已完成并归档，2026-08-31；M4 Agent 运行时底座与客服 Agent 交付，M4 里程碑完成）
 - `docs/plans/completed/P007-m5-workorder-and-approval.md`（已完成并归档，2026-08-31；M5 报修工单闭环与 L2 审批交付，PR #32 合入 main）
 - `docs/plans/completed/P008-m7-collection-and-disputes.md`（已完成并归档，2026-09-01；M7 智能追缴交付，含 create-work-order 接线，PR #33 合入 main）
-- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.3.9；UAT follow-up Review Approved，移动端/录屏/签字待完成，负责人曾旭辉）
-- `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.10；UAT follow-up Review Approved，移动端/录屏/签字待完成）
+- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.3.11；移动端 UAT 通过，录屏/签字待完成，负责人曾旭辉）
+- `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.12；P010-09/10 已修复并复测通过）
 
 ## 当前验证状态
 
@@ -147,7 +147,7 @@ M1—M7 已完成并归档。2026-09-13 三端桌面浏览器及缴费承诺登�
   - Java：当前 M5/M6/M7 跨模块修复的 Approval/Collection/WorkOrder 专项 77/77；完整 `clean verify` 705/705，0 failure/error/skip。P010 独立 Review follow-up 的 693/693 保留为历史提交基线，不代表当前 HEAD。
   - 2026-09-13 UAT 修复 Java：首次完整门禁 710 项中 2 项既有 Worker 时序失败，该类单独复跑 3/3；第二次完整门禁 710/710。
   - 2026-09-14 Review follow-up Java：受影响专项 101/101；首次完整 714 项有 1 项旧测试夹具未适配新必填来源字段及 2 项 Worker 时序抖动，修正夹具并复跑安全+Worker 4/4；最终 `clean verify` 714/714，0 failure/error/skip，JAR 生成。
-  - Web：2026-09-13 完整门禁 98/98；typecheck、lint（0 error/43 个存量 warning）、build 全部 exit 0。
+  - Web：2026-09-14 移动端修复后完整门禁 101/101；typecheck、lint（0 error/43 个存量 warning）、build 全部 exit 0；Chrome/Edge 390×844 各 5/5，1440×900 桌面布局回归通过。
   - Python：2026-09-14 全量 133/133、ruff、mypy 通过；覆盖结构化拒绝传播、账单唯一选择及日期/金额消歧。
   - OpenAPI/Client：v1.1.6 校验通过（72 个存量 warning），Client 重生成无漂移且 `check:client` 通过。
   - Migration：V1~V24.4 全部通过。

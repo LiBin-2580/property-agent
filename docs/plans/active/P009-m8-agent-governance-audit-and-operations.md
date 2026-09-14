@@ -2,7 +2,7 @@
 title: M8 Agent 治理、审计与运营看板落地计划
 plan_id: P009
 status: Active
-version: 1.3.9
+version: 1.3.11
 owner: 曾旭辉
 reviewers:
   - 李彬
@@ -73,7 +73,7 @@ governing_document: docs/09-delivery-plan.md（M8 里程碑）
 - M8-8 文档已完成既有独立 Review：总 evidence 已同步，TEST-UAT-001 已补齐页面、十步黄金场景、真实 MiMo/降级和证据记录；P010-01/03 follow-up 最终复审 Approved，当前代码连续两轮客服 UAT 已通过。
 - P010 八项问题首轮由 `e71b628` 收口；独立 Review 发现的最小权限、注销失败、列表 N+1 和文档一致性问题已由 `881f9dd` 及后续文档提交修复，代码与文档 follow-up 复审均 Approved。完整 Java 693/693、Python 113/113、Web 95/95。
 - M5/M6/M7 跨模块联动修复代码 `1dad1c3` 已通过第四轮独立复审：`COLLECTION_RESUME` 决策统一“审批行 → Unit/争议”锁序，其他审批保持“目标对象 → 审批”；新 RUNNING 仅在 PENDING/version/expiry 通过后创建；两组强制交错无 deadlock/500。Java 705/705。CURRENT 文档一致性 P2 修正后独立复核 Approved。
-- M8-4～M8-7 独立 Review 已通过；其余人工页面 UAT、移动端、Chrome/Edge、缴费承诺、真实降级、录屏和签字仍待验收。P009 保持 Active，不进入 M9。
+- M8-4～M8-7 独立 Review 已通过；桌面页面、Chrome/Edge、缴费承诺登记、真实降级和移动端均已验收；P010-09/10 修复复测通过。到期跟进、录屏和签字仍待验收。P009 保持 Active，不进入 M9。
 - M8-3 最终生产链路复审已通过：幂等重放/冲突先校验业务域；Worker 仅在最终 FAILED 登记/回写；AgentRun attempts 与 CANCELLED 回写正确；租约过期迟到成功受条件更新保护。代码 `149127e`，三轮独立复审最终 Approved，Java 680/680。
 
 ## 3. 工作范围
@@ -467,7 +467,11 @@ M8-8 文档已通过既有独立 Review；P010 首轮代码 `e71b628` 及 follow
 
 2026-09-13 已完成管理/业主/维修三端桌面页面、Chrome/Edge、权限错误、真实 MiMo 降级恢复及缴费承诺登记 UAT。UAT follow-up 增加安全父子 Agent Run 交接、催缴原始消息 grounding、金额/日期规范化、余额上限校验，并修复治理/审计表格显示问题。最终 PaymentPromise 正确关联账单且父子 Run 均成功；Java 二次完整门禁 710/710、Runtime 128/128、Web 98/98、OpenAPI/Client 通过。移动端、承诺到期人工跟进、正式录屏和签字仍 Pending，P009 保持 Active。
 
-2026-09-14 UAT follow-up Review 首轮发现 5 P1/2 P2：交接/承诺未传 conversationId 给 ControlGate、承诺来源未绑定持久化 Run 且来源字段退化为可选、账单与房屋可错配、结构化 Tool 拒绝会误标 Run 成功、多账单固定取首项，以及多日期/金额消歧和文档版本漂移。现已全部关闭；Java 受影响专项 101/101、最终完整 714/714，Runtime 133/133，Web 98/98，OpenAPI/Client/typecheck/lint/build 与 diff 检查通过。Review 结论 Approved，移动端/到期人工跟进/录屏/签字仍 Pending。
+2026-09-14 UAT follow-up Review 首轮发现 5 P1/2 P2：交接/承诺未传 conversationId 给 ControlGate、承诺来源未绑定持久化 Run 且来源字段退化为可选、账单与房屋可错配、结构化 Tool 拒绝会误标 Run 成功、多账单固定取首项，以及多日期/金额消歧和文档版本漂移。现已全部关闭；Java 受影响专项 101/101、最终完整 714/714，Runtime 133/133，Web 98/98，OpenAPI/Client/typecheck/lint/build 与 diff 检查通过。Review 结论 Approved。
+
+2026-09-14 移动端人工 UAT 已执行：Chrome/Edge 390×844 覆盖三角色登录与 14 个关键页面；业主端、维修端及管理端表格独立滚动通过。管理端固定 220px 侧栏无折叠入口、审计详情固定 560px 抽屉裁切，登记 P010-09/10，移动端总体未通过；到期人工跟进、录屏与签字仍 Pending。
+
+2026-09-14 P010-09/10 已完成修复复测：管理端移动侧栏默认离屏并可打开/关闭/跳转后收起；审计抽屉按视口限宽。Chrome/Edge 390×844 各 5/5，桌面布局回归通过；Web 101/101、typecheck、lint、build 全绿。移动端 UAT 转为通过，到期人工跟进、录屏与签字仍 Pending。
 
 ## 16. 修订记录
 
@@ -499,3 +503,5 @@ M8-8 文档已通过既有独立 Review；P010 首轮代码 `e71b628` 及 follow
 - 2026-09-12：v1.3.7 记录第四轮代码复审 Approved 与 CURRENT 修正后文档复核 Approved；代码 `1dad1c3`，人工 UAT 保持 Pending。
 - 2026-09-13：v1.3.8 记录三端桌面浏览器、Chrome/Edge、权限错误、降级恢复和缴费承诺人工 UAT；补充 UAT follow-up 修复与真实父子 Agent Run/PaymentPromise 证据。移动端、录屏、签字仍 Pending。
 - 2026-09-14：v1.3.9 记录 UAT follow-up Review 5 P1/2 P2 全部关闭及 Java 714/714、Runtime 133/133、Web 98/98 最终门禁；结论 Approved，人工遗留项不变。
+- 2026-09-14：v1.3.10 记录 Chrome/Edge 390×844 移动端 UAT；业主/维修端通过，管理端发现不可折叠侧栏与固定宽审计抽屉（P010-09/10），等待修复复测。
+- 2026-09-14：v1.3.11 记录 P010-09/10 修复与 Chrome/Edge 390×844、1440×900 桌面回归；移动端 UAT 通过。

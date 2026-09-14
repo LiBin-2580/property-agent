@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 交付计划
 status: Active
-version: 1.0.8
+version: 1.0.9
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-12
+last_updated: 2026-09-14
 last_reviewed: 2026-08-07
 source_of_truth_for:
   - 完整 V1 的交付里程碑与总体顺序
@@ -773,11 +773,11 @@ M6 与 M3/M4/M5 无依赖关系，是主要并行窗口；M8 的 operations 部�
 
 ### M10 UAT 问题修复（缺陷修复）——进行中
 
-> 状态：🚧 Active。P010 自动实现与 Review follow-up 修复进行中；人工浏览器 UAT、录屏和签字完成前不得关闭 M8/P009 或进入 M9。详见 P010 ExecPlan 与 `tasks/P010-uat-issue-tracker.md`。
+> 状态：🚧 Active。P010-01～10 已完成实现与验证；承诺到期人工跟进、正式录屏和签字完成前不得关闭 M8/P009 或进入 M9。详见 P010 ExecPlan 与 `tasks/P010-uat-issue-tracker.md`。
 
 #### 业务目标
 
-修复 M8 UAT 测试中发现的 8 个问题，确保系统功能完整可用，为 M9 性能与比赛交付做好准备。
+修复 M8 UAT 测试中发现的 10 个问题，确保系统功能完整可用，为 M9 性能与比赛交付做好准备。
 
 #### 前置依赖
 
@@ -793,6 +793,8 @@ M8（人工 UAT 发现的问题）。
 - P010-06：添加管理端/维修端退出登录按钮
 - P010-07：添加已确认权限下的新建工单入口
 - P010-08：说明 property_app/agent_runtime 双数据库用途与最小权限启动方式
+- P010-09：管理端在手机宽度下使用可打开/关闭的离屏导航
+- P010-10：审计详情抽屉按视口限宽，避免移动端字段裁切
 
 #### 不在范围
 
@@ -808,14 +810,14 @@ M8（人工 UAT 发现的问题）。
 
 #### 影响文件
 
-- 前端：`WorkOrderDetailPage.vue`、`AdminLayout.vue`、`RepairLayout.vue`、`ConversationDetailPage.vue`
+- 前端：`WorkOrderDetailPage.vue`、`AdminLayout.vue`、`AuditEventPage.vue`、`RepairLayout.vue`、`ConversationDetailPage.vue`
 - 后端：`OwnerAccountApplicationService.java`
 - Agent：`nodes.py`、`state.py`、`cs-v1.txt`
 - 文档：`docs/05-system-design.md`、`README.md`、`.env.example`
 
 #### 交付物
 
-- 问题清单中的 8 个问题全部解决
+- 问题清单中的 10 个问题全部解决
 - 工单可以正常验收（管理端页面操作）
 - 客服 Agent 可以引用知识库回答问题
 - 客服 Agent 有对话记忆
@@ -869,3 +871,4 @@ M8（人工 UAT 发现的问题）。
 - 2026-08-26：M5 负责人从李彬变更为曾旭辉（v1.0.6）——§2.5 分工、§4-M5 负责人与 §6.2 并行表同步（P007 决策 1 更新）；P007 Active v1.0.0，API Contract v1.0.5 Active；`BLK-DEL-003` M5 部分关闭。
 - 2026-08-31：M7 里程碑状态更新（v1.0.7）——M7-0~M7-7 实现完成，M7-8 进行中；M7 节添加完成状态标记。
 - 2026-09-12：M10 顺序与状态修正（v1.0.8）——权威依赖统一为 `M8 → M10 → M9`，M10 更新为 Active，并将八项问题编号统一为 canonical P010-01～08。
+- 2026-09-14：M10 移动端 UAT 传播（v1.0.9）——范围扩展为 P010-01～10；P010-09/10 完成移动导航与审计抽屉修复，Chrome/Edge 390×844 和桌面回归通过；剩余承诺到期人工跟进、录屏与签字。

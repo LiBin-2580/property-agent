@@ -243,7 +243,7 @@ onMounted(load)
     />
 
     <!-- Detail Drawer -->
-    <el-drawer v-model="drawerVisible" title="审计事件详情" size="560px" :destroy-on-close="true">
+    <el-drawer v-model="drawerVisible" title="审计事件详情" size="min(560px, 100vw)" :destroy-on-close="true">
       <div v-if="drawerLoading" v-loading="true" style="height: 200px;" />
       <el-alert v-if="drawerError" :title="drawerError" type="warning" show-icon :closable="false" style="margin-bottom: 12px;" />
       <div v-if="selectedEvent" class="detail-content">
