@@ -347,7 +347,21 @@
 - [x] 连续执行两次扫描只产生一个稳定 businessKey 的 `COLLECTION` WorkItem。
 - [x] 顺序扫描及强制缴费并发均通过：最终承诺 `FULFILLED`、关联 WorkItem `DONE`，并留存 `WORK_ITEM_COMPLETED` 审计。
 - [x] Collection 51/51、受影响 65/65；完整门禁 Java 718/718、Python 130/130、Web 101/101 及 OpenAPI/Client/静态/构建全绿。
-- [ ] 真实日期人工复核仍 Pending：SMOKE 承诺日期 2026-09-30，最早在 2026-10-01 每日扫描后检查页面/WorkItem；不得改系统时钟或业务库冒充通过。
+- [x] 真实日期到期前基线已准备：通过公开 API 创建独立房屋、正式账单和当日承诺，未改系统时钟或直接写业务数据。
+
+| 对象 | 到期前基线 |
+|---|---|
+| 房屋 | `SMOKE-DUE-1789379722` / `083bff41-784f-498a-bd8c-435c017825da` |
+| 账单 | `BILL-20260914-000005` / `0c40ea4d-ce21-42dd-b8fc-f915599cc7b3` |
+| 承诺 | `f9c3fc1f-ce61-475d-9ff9-701aa6fb45c0`，日期 `2026-09-14`，金额 `25.00`，状态 `RECORDED` |
+| 对话 | `72543b9d-7a00-44ad-a434-287e2c514d99`，`RESULT / WAITING_OWNER`，OWNER/AGENT 各 1 条 |
+| 到期待办 | `followUpTaskId=NULL`，稳定 business key 对应 WorkItem 数量 `0` |
+| 账单基线 | `CONFIRMED_UNPAID`，未缴 `25.00` |
+| 每日扫描任务 | `fdabd2d3-7214-440a-ba7c-c24f5cf7b1e7`，`PENDING`，`2026-09-15 09:00 Asia/Shanghai` 可执行 |
+| 截图 | [`screenshots/P010-12-before-due-20260914.png`](screenshots/P010-12-before-due-20260914.png) |
+| 截图 SHA-256 | `84CC496867E68D7ADA2EAA1B4909DE3CF50C7D797C53751258428D246B00CFFB` |
+
+- [ ] 2026-09-15 09:00 后完成真实日期人工复核：先保存 `DUE + PENDING + WORK_ITEM_CREATED`，再正常缴费并保存 `FULFILLED + DONE + WORK_ITEM_COMPLETED`。
 
 **验收人签名：** ________________
 **日期：** ________________

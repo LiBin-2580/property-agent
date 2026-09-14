@@ -29,6 +29,32 @@ public class KnowledgeSearchServiceImpl implements KnowledgeSearchService {
     private static final int MIN_SHARED_NGRAMS = 3;
     private static final List<String> DOMAIN_ANCHORS = List.of(
             "物业费", "停车", "漏水", "报修", "电梯", "燃气", "火灾", "缴费", "账单");
+    private static final List<String> PAYMENT_SYNONYMS = List.of(
+            "如何缴纳", "怎样缴纳", "怎么缴纳",
+            "如何缴费", "怎样缴费", "怎么缴费",
+            "如何支付", "怎样支付", "怎么支付",
+            "如何交", "怎样交", "怎么交",
+            "如何缴", "怎样缴", "怎么缴",
+            "缴纳", "支付", "交费");
+    private static final List<String> PAYMENT_METHOD_QUERY_MARKERS = List.of(
+            "如何缴纳", "怎样缴纳", "怎么缴纳",
+            "如何缴费", "怎样缴费", "怎么缴费",
+            "如何支付", "怎样支付", "怎么支付",
+            "如何交", "怎样交", "怎么交",
+            "如何缴", "怎样缴", "怎么缴",
+            "去哪交", "哪里交", "在哪里交",
+            "缴纳方式", "缴费方式", "支付方式", "付款方式",
+            "缴纳渠道", "缴费渠道", "支付渠道", "付款渠道");
+    private static final List<String> PAYMENT_METHOD_ARTICLE_MARKERS = List.of(
+            "缴纳方式", "缴费方式", "支付方式", "付款方式",
+            "缴纳渠道", "缴费渠道", "支付渠道", "付款渠道",
+            "线上缴纳", "线下缴纳", "在线缴纳", "现场缴纳");
+    private static final List<String> PAYMENT_RECORD_MARKERS = List.of(
+            "缴费记录", "缴纳记录", "支付记录", "付款记录",
+            "缴费凭证", "支付凭证", "缴费明细", "付款明细");
+    private static final List<String> PAYMENT_STATUS_MARKERS = List.of(
+            "缴费状态", "缴纳状态", "支付状态", "付款状态",
+            "是否已缴", "是否缴费", "是否支付", "有没有缴费", "有没有支付");
 
     private final KnowledgeArticleRepository articleRepository;
 
@@ -63,15 +89,24 @@ public class KnowledgeSearchServiceImpl implements KnowledgeSearchService {
      */
     private List<KnowledgeArticle> rankNaturalLanguageMatches(
             List<KnowledgeArticle> candidates, String keyword, int limit) {
-        Set<String> queryGrams = ngrams(keyword);
+        boolean paymentMethodQuery = containsAny(keyword, PAYMENT_METHOD_QUERY_MARKERS);
+        Set<String> queryGrams = ngrams(keyword, paymentMethodQuery);
         if (queryGrams.isEmpty()) {
             return List.of();
         }
 
         int safeLimit = Math.max(0, Math.min(limit, MAX_LIMIT));
         List<ScoredArticle> ranked = candidates.stream()
-                .map(article -> new ScoredArticle(article,
-                        overlap(queryGrams, ngrams(searchableText(article)))))
+                .map(article -> {
+                    String articleText = searchableText(article);
+                    if (!matchesPaymentFacet(keyword, articleText)) {
+                        return new ScoredArticle(article, 0);
+                    }
+                    boolean normalizePaymentMethod = paymentMethodQuery
+                            && containsPaymentMethodEvidence(articleText);
+                    return new ScoredArticle(article,
+                            overlap(queryGrams, ngrams(articleText, normalizePaymentMethod)));
+                })
                 // 三个三元组足以覆盖真实短中文标题；若问题含明确业务词，候选
                 // 必须同时包含该词，避免“物业费”问题误命中停车条目。
                 .filter(scored -> scored.score() >= MIN_SHARED_NGRAMS)
@@ -108,10 +143,15 @@ public class KnowledgeSearchServiceImpl implements KnowledgeSearchService {
     }
 
     private Set<String> ngrams(String value) {
+        return ngrams(value, false);
+    }
+
+    private Set<String> ngrams(String value, boolean normalizePaymentMethod) {
         if (value == null) {
             return Set.of();
         }
-        String normalized = value.toLowerCase(Locale.ROOT)
+        String normalized = (normalizePaymentMethod ? normalizeSearchText(value) : value)
+                .toLowerCase(Locale.ROOT)
                 .replaceAll("[^\\p{L}\\p{N}]", "");
         if (normalized.length() < NGRAM_SIZE) {
             return Set.of();
@@ -122,6 +162,46 @@ public class KnowledgeSearchServiceImpl implements KnowledgeSearchService {
             grams.add(normalized.substring(index, index + NGRAM_SIZE));
         }
         return grams;
+    }
+
+    private boolean matchesPaymentFacet(String keyword, String articleText) {
+        if (containsAny(keyword, PAYMENT_METHOD_QUERY_MARKERS)
+                && !containsPaymentMethodEvidence(articleText)) {
+            return false;
+        }
+        if (containsAny(keyword, PAYMENT_RECORD_MARKERS)
+                && !containsAny(articleText, PAYMENT_RECORD_MARKERS)) {
+            return false;
+        }
+        return !containsAny(keyword, PAYMENT_STATUS_MARKERS)
+                || containsAny(articleText, PAYMENT_STATUS_MARKERS);
+    }
+
+    private boolean containsPaymentMethodEvidence(String articleText) {
+        if (containsAny(articleText, PAYMENT_METHOD_ARTICLE_MARKERS)) {
+            return true;
+        }
+        return articleText.contains("可通过")
+                && PAYMENT_SYNONYMS.stream().anyMatch(articleText::contains);
+    }
+
+    private boolean containsAny(String value, List<String> markers) {
+        if (value == null) {
+            return false;
+        }
+        return markers.stream().anyMatch(value::contains);
+    }
+
+    /**
+     * 把常见中文缴费问法归一为同一检索词，但不改变三元组阈值、主题锚点
+     * 与唯一领先约束，避免仅凭“物业费”主题词命中计费说明等无关条目。
+     */
+    private String normalizeSearchText(String value) {
+        String normalized = value;
+        for (String synonym : PAYMENT_SYNONYMS) {
+            normalized = normalized.replace(synonym, "缴费");
+        }
+        return normalized;
     }
 
     private int overlap(Set<String> queryGrams, Set<String> articleGrams) {

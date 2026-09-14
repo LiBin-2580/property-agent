@@ -64,6 +64,10 @@ const takeoverReason = ref('')
 const takeoverSubmitting = ref(false)
 
 const isTakeover = computed(() => detail.value?.controlState === 'HUMAN_TAKEOVER')
+const showEscalationBanner = computed(
+  () => detail.value?.status === 'WAITING_STAFF'
+    && detail.value?.controlState === 'AGENT_ACTIVE',
+)
 const isAgent = (m: MessageResponse) => m.senderType === 'AGENT'
 
 const PROCESSING_STATE_TEXT: Record<string, string> = {
@@ -249,6 +253,16 @@ onMounted(async () => {
         </div>
 
         <el-alert
+          v-if="showEscalationBanner"
+          class="escalation-banner"
+          type="info"
+          :closable="false"
+          show-icon
+          title="Agent 已转人工"
+          description="Agent 无法置信地回答该问题，已自动创建人工任务。请人工处理后回复业主。"
+        />
+
+        <el-alert
           v-if="isTakeover"
           class="takeover-banner"
           type="warning"
@@ -404,6 +418,7 @@ onMounted(async () => {
   font-size: var(--font-size-sm);
 }
 
+.escalation-banner,
 .takeover-banner {
   margin-bottom: var(--spacing-md);
 }

@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.0.11
+version: 1.0.13
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-09-14
+last_updated: 2026-09-15
 last_reviewed: 2026-08-07
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
@@ -72,9 +72,9 @@ related_documents:
 | FR-CS-002 | BR-001、BR-002 | PAGE-OWN-003、PAGE-CS-001、FLOW-003 | ENTITY-CS-001、ENTITY-CS-002、STATE-CS-001 | createOwnerConversation、createOwnerMessage、createStaffMessage、listOwnerConversations、listConversations、getConversation | 不适用（补录为人工） | AC-005、AC-006 | TEST-CS-001 | Ready |
 | FR-CS-003 | BR-009 | PAGE-CS-002、FLOW-003 | ENTITY-CS-003、ENTITY-CS-001 | agentQueryContext、agentReplyMessage | AGENT-001（意图识别）；query-context、reply-message | AC-006 | TEST-AGENT-001 | Ready |
 | FR-CS-004 | BR-009 | PAGE-CS-002、FLOW-003 | ENTITY-CS-002、ENTITY-CS-003 | agentReplyMessage | AGENT-001（追问）；reply-message | AC-006 | TEST-AGENT-001 | Ready |
-| FR-CS-005 | BR-008、BR-009 | PAGE-CS-002、FLOW-003 | ENTITY-KB-001、ENTITY-CS-002 | agentKnowledgeSearch、agentReplyMessage | AGENT-001（回答）；knowledge-search、reply-message | AC-007 | TEST-AGENT-002 | Ready |
+| FR-CS-005 | BR-008、BR-009 | PAGE-CS-002、FLOW-003 | ENTITY-KB-001、ENTITY-CS-002 | agentKnowledgeSearch、agentReplyMessage | AGENT-001（回答）；knowledge-search、reply-message | AC-007 | TEST-AGENT-002、KnowledgeSearchServiceImplTest、KnowledgeArticleIntegrationTest | Ready |
 | FR-CS-006 | BR-001、BR-002 | PAGE-CS-002 | ENTITY-BILL-002、ENTITY-WO-001 | agentQueryContext、getCustomerServiceBillSummary | AGENT-001（业务查询）；query-context | AC-031 | TEST-SEC-010 | Ready |
-| FR-CS-007 | BR-009 | PAGE-CS-002、FLOW-003 | ENTITY-OPS-001、STATE-CS-001 | agentCreateWorkItem | AGENT-001（转人工）；create-work-item | AC-007 | TEST-AGENT-002 | Ready |
+| FR-CS-007 | BR-009 | PAGE-CS-002、FLOW-003 | ENTITY-OPS-001、STATE-CS-001 | agentCreateWorkItem | AGENT-001（转人工）；create-work-item | AC-007 | TEST-AGENT-002、AgentToolE2EIntegrationTest、conversation-escalation-banner.spec.ts | Ready |
 | FR-CS-008 | BR-009、INV-006 | PAGE-CS-002、FLOW-003 | ENTITY-AGT-002、STATE-CS-001 | takeoverConversation、releaseConversation | AGENT-001（接管期间只读建议） | AC-008 | TEST-CS-001、TEST-SM-003、AgentControlIntegrationTest | Ready |
 | FR-CS-009 | BR-001 | PAGE-CS-002、PAGE-OWN-003 | ENTITY-CS-002 | createOwnerMessage、createStaffMessage、getConversation | 不适用（消息为不可变事实） | AC-006（原消息保留） | TEST-CS-001 | Ready |
 | FR-CS-010 | BR-023、INV-004 | PAGE-CS-002 | ENTITY-BILL-002 | getCustomerServiceBillSummary | AGENT-001（摘要查询）；query-context | AC-031 | TEST-SEC-010 | Ready |
@@ -240,3 +240,5 @@ related_documents:
 - 2026-09-14：`FR-COL-005` 补原对话确定性确认，仍复用 `record-payment-promise` 与 TEST-COL-002，不新增 API/TEST 编号（v1.0.9，P010-11）。
 - 2026-09-14：`FR-COL-005` 到期跟进补齐生产 `collection_daily_scan` 接线，复用既有 STATE-PROM-001、WorkItem 与 TEST-COL-008，不新增 API 或数据结构（v1.0.10，P010-12）。
 - 2026-09-14：P010-12 Review follow-up 增加到期扫描/缴费并发一致性、WorkItem 自动 `DONE` 与审计，仍复用 STATE-PROM-001、ENTITY-OPS-001 和 TEST-COL-008（v1.0.11）。
+- 2026-09-14：P010-13/14 为 `FR-CS-005/007` 补短中文检索、转人工可信绑定/状态原子性和管理端横幅自动回归映射（v1.0.12）。
+- 2026-09-15：P010-13/14 Review follow-up 为既有测试映射补缴费子意图 hard-negative、客服 WorkItem 参数/类型白名单和门禁后并发接管回滚覆盖（v1.0.13）。

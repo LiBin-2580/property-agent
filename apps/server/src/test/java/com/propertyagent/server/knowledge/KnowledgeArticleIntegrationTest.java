@@ -321,6 +321,34 @@ class KnowledgeArticleIntegrationTest {
     }
 
     @Test
+    void shortChinesePaymentQuestionReturnsPaymentMethodArticle() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        String paymentMethodId = createArticle(admin, "物业费缴纳方式说明",
+                "物业费可通过以下方式缴纳，具体渠道以账单说明为准。", "缴费");
+        publish(admin, paymentMethodId);
+        String billingId = createArticle(admin, "物业费计费说明",
+                "物业费按收费标准和房屋面积计算，到期后按规定提醒。", "缴费");
+        publish(admin, billingId);
+        String parkingId = createArticle(admin, "停车费缴纳方式",
+                "停车费可以在线下服务中心缴纳。", "停车");
+        publish(admin, parkingId);
+
+        setTestContext();
+        try {
+            var results = knowledgeSearchService.searchPublished(
+                    UUID.fromString(SEED_TENANT_ID), "物业费怎么交", 5);
+
+            assertEquals(1, results.size());
+            assertEquals(UUID.fromString(paymentMethodId), results.get(0).articleId());
+            assertEquals("物业费缴纳方式说明", results.get(0).title());
+            assertTrue(knowledgeSearchService.searchPublished(
+                    UUID.fromString(SEED_TENANT_ID), "物业费缴费记录在哪里看", 5).isEmpty());
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
     @Transactional
     void publishedSearchCandidatesBoundCountAndContentLength() {
         String longContent = "物业费" + "说明".repeat(2500);

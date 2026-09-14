@@ -12,6 +12,7 @@ import com.propertyagent.server.billing.api.BillSummaryQueryService;
 import com.propertyagent.server.collection.api.CollectionAgentToolService;
 import com.propertyagent.server.customerservice.api.AgentMessageService;
 import com.propertyagent.server.customerservice.api.ConversationContextQueryService;
+import com.propertyagent.server.customerservice.api.ConversationProcessingStateUpdater;
 import com.propertyagent.server.identity.api.RepairerQueryService;
 import com.propertyagent.server.knowledge.api.KnowledgeSearchService;
 import com.propertyagent.server.operations.api.AuditEventService;
@@ -42,6 +43,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -56,6 +58,9 @@ import java.util.UUID;
 @Transactional
 public class AgentToolController {
 
+    private static final Set<String> CUSTOMER_SERVICE_WORK_ITEM_TYPES =
+            Set.of("L3_CASE", "CONVERSATION");
+
     private final AgentRunContextResolver contextResolver;
     private final AgentRunHandoffService handoffService;
     private final ToolPipeline toolPipeline;
@@ -64,6 +69,7 @@ public class AgentToolController {
     private final BillSummaryQueryService billSummaryQueryService;
     private final WorkItemService workItemService;
     private final AgentMessageService agentMessageService;
+    private final ConversationProcessingStateUpdater conversationStateUpdater;
     private final WorkOrderQueryService workOrderQueryService;
     private final RepairerQueryService repairerQueryService;
     private final AgentWorkOrderService agentWorkOrderService;
@@ -80,6 +86,7 @@ public class AgentToolController {
                                BillSummaryQueryService billSummaryQueryService,
                                WorkItemService workItemService,
                                AgentMessageService agentMessageService,
+                               ConversationProcessingStateUpdater conversationStateUpdater,
                                WorkOrderQueryService workOrderQueryService,
                                RepairerQueryService repairerQueryService,
                                AgentWorkOrderService agentWorkOrderService,
@@ -95,6 +102,7 @@ public class AgentToolController {
         this.billSummaryQueryService = billSummaryQueryService;
         this.workItemService = workItemService;
         this.agentMessageService = agentMessageService;
+        this.conversationStateUpdater = conversationStateUpdater;
         this.workOrderQueryService = workOrderQueryService;
         this.repairerQueryService = repairerQueryService;
         this.agentWorkOrderService = agentWorkOrderService;
@@ -254,19 +262,42 @@ public class AgentToolController {
             @RequestBody AgentCreateWorkItemRequest request) {
 
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
+        boolean customerServiceEscalation = "CUSTOMER_SERVICE".equals(ctx.agentType());
+        UUID conversationId = customerServiceEscalation && request.objectId() != null
+                ? request.objectId() : null;
 
-        return (Map<String, Object>) toolPipeline.run(ctx, "create-work-item", request, idempotencyKey, null,
-                auditTargetForWorkItem(ctx, request), () -> {
+        return (Map<String, Object>) toolPipeline.run(ctx, "create-work-item", request, idempotencyKey,
+                conversationId, auditTargetForWorkItem(ctx, request),
+                () -> {
+                    if (customerServiceEscalation) {
+                        validateCustomerServiceWorkItem(request);
+                        handoffService.assertConversationSourceBinding(ctx, request.objectId());
+                    }
+                }, () -> {
             UUID workItemId = workItemService.createWorkItem(
                     ctx.tenantId(), ctx.communityId(), request.type(),
                     request.objectId(), request.summary(), null, null,
                     trustedBusinessDomain(ctx));
+            if (customerServiceEscalation) {
+                conversationStateUpdater.markWaitingStaff(ctx.tenantId(), request.objectId());
+            }
 
             Map<String, Object> result = new HashMap<>();
             result.put("outcome", "WORK_ITEM_CREATED");
             result.put("workItemId", workItemId);
             return result;
         });
+    }
+
+    private static void validateCustomerServiceWorkItem(AgentCreateWorkItemRequest request) {
+        if (request.objectId() == null) {
+            throw new BusinessException("INVALID_TOOL_ARGUMENT", HttpStatus.BAD_REQUEST,
+                    "客服转人工必须关联源对话");
+        }
+        if (!CUSTOMER_SERVICE_WORK_ITEM_TYPES.contains(request.type())) {
+            throw new BusinessException("INVALID_TOOL_ARGUMENT", HttpStatus.BAD_REQUEST,
+                    "客服 Agent 不允许创建 WorkItem 类型: " + request.type());
+        }
     }
 
     /** Safely registers an independent COLLECTION Run from the parent CUSTOMER_SERVICE Run. */

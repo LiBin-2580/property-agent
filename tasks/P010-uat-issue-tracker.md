@@ -2,7 +2,7 @@
 
 **计划：** `docs/plans/active/P010-m10-uat-issue-fixes.md`
 **来源：** M8 UAT 观察记录
-**状态：** Active（P010-01～12 已完成代码与自动验证；承诺到期人工复核/录屏/签字 Pending）
+**状态：** Active（P010-01～14 已完成代码、专项自动验证与对应浏览器 UAT；完整 Java 被未修改的 Worker 生命周期测试 3 项阻塞；承诺到期人工复核/录屏/签字 Pending）
 **创建日期：** 2026-09-09
 
 | ID | 问题与复现 | 严重度 | 负责人 | 完成证据 |
@@ -19,6 +19,8 @@
 | P010-10 | 审计详情抽屉固定 560px，390px 视口左侧 170px 超出屏幕并裁切字段 | P1 | 曾旭辉 | 抽屉使用 `min(560px, 100vw)`；390px 下边界 0/390、字段完整；Chrome/Edge 复测通过 |
 | P010-11 | 缴费承诺已成功落库且 Run 成功，但原对话没有 Agent 确认气泡并保持“待处理” | P1 | 李彬（Agent/Java）/曾旭辉（UAT） | 来源对话可信房屋约束账单；`record-payment-promise` 同事务写确定性确认；失败无假确认；幂等不重复；ROLE-005 详情 API 可见 |
 | P010-12 | `transitionDuePromises()` 已实现但生产每日扫描没有调用，到期后不会自动创建跟进 WorkItem | P1 | 李彬（Java）/曾旭辉（UAT） | `collection_daily_scan` 接入转换；真实入口两次扫描验证 `DUE`、followUpTaskId 及唯一 businessKey |
+| P010-13 | 客服 Agent 转人工只创建 WorkItem，源对话仍为 OPEN 且管理端无明确提示，客服误判为 Agent 故障 | P1 | 曾旭辉（Java/前端） | CUSTOMER_SERVICE Run 可信绑定源对话；仅允许 L3_CASE/CONVERSATION 且 objectId 必填；WorkItem 与 `WAITING_STAFF` 同事务；门禁后并发接管/错绑零副作用；详情显示“Agent 已转人工”横幅 |
+| P010-14 | “物业费怎么交”等短中文自然语言只共享 1 个原始三元组，无法命中已有缴纳方式文章 | P1 | 曾旭辉（Java） | 仅缴费方式查询与方式候选执行动作同义归一，仍满足 3 三元组、主题锚点和唯一领先；缴费记录/支付状态、跨主题与并列候选继续 fail closed |
 
 ## 执行门禁
 
@@ -43,6 +45,8 @@
 - [x] P010-10 审计详情抽屉移动宽度约束（390px 边界 `left=0/right=390`）
 - [x] P010-11 缴费承诺成功后的原对话确定性确认（承诺/消息原子性、幂等、负向和 ROLE-005 可见性已验证）
 - [x] P010-12 缴费承诺到期生产接线（daily scan 真实入口、失败重试语义、DUE/WorkItem 防重已验证）
+- [x] P010-13 Agent 转人工状态与管理端提示（Java E2E、来源/接管负向、幂等及 Edge 管理端横幅验证通过）
+- [x] P010-14 短中文知识检索（Java 单元与真实 PostgreSQL 集成、真实 MiMo Agent 回答及 Edge 业主端验证通过）
 
 ## 真实 UAT 补充记录（2026-09-10）
 

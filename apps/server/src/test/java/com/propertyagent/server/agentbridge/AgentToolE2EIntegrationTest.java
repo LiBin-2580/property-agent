@@ -6,6 +6,7 @@ import com.propertyagent.server.agentbridge.application.ToolContext;
 import com.propertyagent.server.agentbridge.domain.AgentRun;
 import com.propertyagent.server.agentbridge.repository.AgentRunMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.propertyagent.server.customerservice.api.ConversationProcessingStateUpdater;
 import com.propertyagent.server.shared.ServiceAuthSigner;
 import com.propertyagent.server.shared.TenantContext;
 import com.propertyagent.server.workorder.api.WorkOrderCreatedEvent;
@@ -27,6 +28,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -38,9 +40,15 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
@@ -76,6 +84,9 @@ class AgentToolE2EIntegrationTest {
 
     @MockitoBean
     private MinioClient minioClient;
+
+    @MockitoSpyBean
+    private ConversationProcessingStateUpdater conversationStateUpdater;
 
     @Autowired
     private AgentRunContextResolver contextResolver;
@@ -1070,6 +1081,24 @@ class AgentToolE2EIntegrationTest {
         return runId;
     }
 
+    private UUID seedCustomerServiceConversation(String controlState) {
+        seedCollectionTask("ACTIVE", 0); // 建立合法 owner/unit FK 夹具
+        UUID conversationId = UUID.randomUUID();
+        UUID ownerId = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+        seed().update("INSERT INTO conversation(id,tenant_id,community_id,owner_account_id,unit_id,"
+                        + "status,control_state,processing_state,version,created_at,updated_at)"
+                        + " VALUES(?,?,?,?,?,'OPEN',?,'PROCESSING',0,NOW(),NOW())",
+                conversationId, TENANT_ID, COMMUNITY_ID, ownerId, UNIT_ID, controlState);
+        return conversationId;
+    }
+
+    private AgentRun registerCustomerServiceRun(UUID conversationId, String tag) {
+        return agentRunRegistrationService.registerAgentRun(
+                TENANT_ID, COMMUNITY_ID, AgentRun.TYPE_CUSTOMER_SERVICE,
+                "agent-run-v1", Map.of("conversationId", conversationId.toString()),
+                "cs-work-item:" + tag + ":" + conversationId, null);
+    }
+
     private String queryAuditBusinessDomain(UUID agentRunId, String action) {
         return seed().queryForObject(
                 "SELECT business_domain FROM audit_event WHERE tenant_id=?"
@@ -1098,10 +1127,11 @@ class AgentToolE2EIntegrationTest {
 
     @Test
     void customerServiceCreateWorkItem_usesCustomerServiceDomain() throws Exception {
-        UUID runId = registerAgentRun("CUSTOMER_SERVICE", "cs-wi");
+        UUID conversationId = seedCustomerServiceConversation("AGENT_ACTIVE");
+        UUID runId = registerCustomerServiceRun(conversationId, "cs-wi").getAgentRunId();
 
         String body = "{\"type\":\"CONVERSATION\",\"summary\":\"业主咨询物业费\","
-                + "\"objectId\":\"" + UUID.randomUUID() + "\"}";
+                + "\"objectId\":\"" + conversationId + "\"}";
 
         MvcResult result = signedPost("/internal/agent-tools/create-work-item", body, runId,
                 "idem-cs-wi-" + runId);
@@ -1122,8 +1152,8 @@ class AgentToolE2EIntegrationTest {
 
     @Test
     void customerServiceL3WorkItem_auditsConversationTarget() throws Exception {
-        UUID runId = registerAgentRun("CUSTOMER_SERVICE", "cs-l3-target");
-        UUID conversationId = UUID.randomUUID();
+        UUID conversationId = seedCustomerServiceConversation("AGENT_ACTIVE");
+        UUID runId = registerCustomerServiceRun(conversationId, "cs-l3-target").getAgentRunId();
         String body = "{\"type\":\"L3_CASE\",\"summary\":\"客服降级\","
                 + "\"objectId\":\"" + conversationId + "\"}";
 
@@ -1135,6 +1165,168 @@ class AgentToolE2EIntegrationTest {
         assertEquals(1, events.size());
         assertEquals("conversation", events.get(0).get("object_type"));
         assertEquals(conversationId, events.get(0).get("object_id"));
+    }
+
+    @Test
+    void customerServiceL3WorkItem_marksBoundConversationWaitingStaff() throws Exception {
+        UUID conversationId = seedCustomerServiceConversation("AGENT_ACTIVE");
+        AgentRun run = registerCustomerServiceRun(conversationId, "cs-escalation");
+        String body = "{\"type\":\"L3_CASE\",\"summary\":\"置信度不足，转人工\","
+                + "\"objectId\":\"" + conversationId + "\"}";
+
+        String idempotencyKey = "idem-cs-escalation-" + conversationId;
+        MvcResult result = signedPost("/internal/agent-tools/create-work-item", body,
+                run.getAgentRunId(), idempotencyKey);
+        MvcResult replay = signedPost("/internal/agent-tools/create-work-item", body,
+                run.getAgentRunId(), idempotencyKey);
+
+        assertEquals(200, result.getResponse().getStatus(), result.getResponse().getContentAsString());
+        assertEquals(200, replay.getResponse().getStatus(), replay.getResponse().getContentAsString());
+        assertEquals(extractWorkItemId(result.getResponse().getContentAsString()),
+                extractWorkItemId(replay.getResponse().getContentAsString()));
+        assertEquals("WAITING_STAFF", seed().queryForObject(
+                "SELECT status FROM conversation WHERE tenant_id=? AND id=?",
+                String.class, TENANT_ID, conversationId));
+        assertEquals(1L, seed().queryForObject(
+                "SELECT version FROM conversation WHERE tenant_id=? AND id=?",
+                Long.class, TENANT_ID, conversationId));
+        assertEquals(1, seed().queryForObject(
+                "SELECT count(*) FROM work_item WHERE tenant_id=? AND object_id=?",
+                Integer.class, TENANT_ID, conversationId));
+    }
+
+    @Test
+    void customerServiceL3WorkItem_rejectsMismatchedConversationWithoutSideEffects() throws Exception {
+        UUID requestedConversationId = seedCustomerServiceConversation("AGENT_ACTIVE");
+        UUID sourceConversationId = UUID.randomUUID();
+        AgentRun run = registerCustomerServiceRun(sourceConversationId, "cs-mismatch");
+        String idempotencyKey = "idem-cs-mismatch-" + requestedConversationId;
+        String body = "{\"type\":\"L3_CASE\",\"summary\":\"置信度不足，转人工\","
+                + "\"objectId\":\"" + requestedConversationId + "\"}";
+
+        MvcResult result = signedPost("/internal/agent-tools/create-work-item", body,
+                run.getAgentRunId(), idempotencyKey);
+
+        assertEquals(409, result.getResponse().getStatus());
+        assertEquals("OPEN", seed().queryForObject(
+                "SELECT status FROM conversation WHERE tenant_id=? AND id=?",
+                String.class, TENANT_ID, requestedConversationId));
+        assertEquals(0, seed().queryForObject(
+                "SELECT count(*) FROM work_item WHERE tenant_id=? AND object_id=?",
+                Integer.class, TENANT_ID, requestedConversationId));
+        assertEquals(0, seed().queryForObject(
+                "SELECT count(*) FROM idempotency_record WHERE tenant_id=? AND key=?",
+                Integer.class, TENANT_ID, "agent-tool:create-work-item:" + idempotencyKey));
+    }
+
+    @Test
+    void customerServiceL3WorkItem_rejectsHumanTakeoverWithoutSideEffects() throws Exception {
+        UUID conversationId = seedCustomerServiceConversation("HUMAN_TAKEOVER");
+        AgentRun run = registerCustomerServiceRun(conversationId, "cs-takeover");
+        String idempotencyKey = "idem-cs-takeover-" + conversationId;
+        String body = "{\"type\":\"L3_CASE\",\"summary\":\"置信度不足，转人工\","
+                + "\"objectId\":\"" + conversationId + "\"}";
+
+        MvcResult result = signedPost("/internal/agent-tools/create-work-item", body,
+                run.getAgentRunId(), idempotencyKey);
+
+        assertEquals(409, result.getResponse().getStatus());
+        assertEquals(0, seed().queryForObject(
+                "SELECT count(*) FROM work_item WHERE tenant_id=? AND object_id=?",
+                Integer.class, TENANT_ID, conversationId));
+        assertEquals(0, seed().queryForObject(
+                "SELECT count(*) FROM idempotency_record WHERE tenant_id=? AND key=?",
+                Integer.class, TENANT_ID, "agent-tool:create-work-item:" + idempotencyKey));
+    }
+
+    @Test
+    void customerServiceL3WorkItem_rejectsMissingObjectIdWithoutSideEffects() throws Exception {
+        UUID conversationId = seedCustomerServiceConversation("AGENT_ACTIVE");
+        AgentRun run = registerCustomerServiceRun(conversationId, "cs-missing-object");
+        String idempotencyKey = "idem-cs-missing-object-" + conversationId;
+        String body = "{\"type\":\"L3_CASE\",\"summary\":\"置信度不足，转人工\"}";
+
+        MvcResult result = signedPost("/internal/agent-tools/create-work-item", body,
+                run.getAgentRunId(), idempotencyKey);
+
+        assertEquals(400, result.getResponse().getStatus());
+        assertTrue(result.getResponse().getContentAsString().contains("INVALID_TOOL_ARGUMENT"));
+        assertEquals(0, seed().queryForObject(
+                "SELECT count(*) FROM work_item WHERE tenant_id=? AND object_id=?",
+                Integer.class, TENANT_ID, conversationId));
+        assertEquals(0, seed().queryForObject(
+                "SELECT count(*) FROM idempotency_record WHERE tenant_id=? AND key=?",
+                Integer.class, TENANT_ID, "agent-tool:create-work-item:" + idempotencyKey));
+    }
+
+    @Test
+    void customerServiceCannotCreateCrossDomainWorkItemType() throws Exception {
+        UUID conversationId = seedCustomerServiceConversation("AGENT_ACTIVE");
+        AgentRun run = registerCustomerServiceRun(conversationId, "cs-cross-domain-type");
+        String idempotencyKey = "idem-cs-cross-domain-type-" + conversationId;
+        String body = "{\"type\":\"WORK_ORDER_INSPECTION\",\"summary\":\"越权类型\","
+                + "\"objectId\":\"" + conversationId + "\"}";
+
+        MvcResult result = signedPost("/internal/agent-tools/create-work-item", body,
+                run.getAgentRunId(), idempotencyKey);
+
+        assertEquals(400, result.getResponse().getStatus());
+        assertTrue(result.getResponse().getContentAsString().contains("INVALID_TOOL_ARGUMENT"));
+        assertEquals("OPEN", seed().queryForObject(
+                "SELECT status FROM conversation WHERE tenant_id=? AND id=?",
+                String.class, TENANT_ID, conversationId));
+        assertEquals(0, seed().queryForObject(
+                "SELECT count(*) FROM work_item WHERE tenant_id=? AND object_id=?",
+                Integer.class, TENANT_ID, conversationId));
+        assertEquals(0, seed().queryForObject(
+                "SELECT count(*) FROM idempotency_record WHERE tenant_id=? AND key=?",
+                Integer.class, TENANT_ID, "agent-tool:create-work-item:" + idempotencyKey));
+    }
+
+    @Test
+    void customerServiceL3WorkItem_rollsBackWhenTakeoverCommitsAfterGate() throws Exception {
+        UUID conversationId = seedCustomerServiceConversation("AGENT_ACTIVE");
+        AgentRun run = registerCustomerServiceRun(conversationId, "cs-concurrent-takeover");
+        String idempotencyKey = "idem-cs-concurrent-takeover-" + conversationId;
+        String body = "{\"type\":\"L3_CASE\",\"summary\":\"置信度不足，转人工\","
+                + "\"objectId\":\"" + conversationId + "\"}";
+        CountDownLatch beforeStatusUpdate = new CountDownLatch(1);
+        CountDownLatch allowStatusUpdate = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            beforeStatusUpdate.countDown();
+            assertTrue(allowStatusUpdate.await(10, TimeUnit.SECONDS));
+            return invocation.callRealMethod();
+        }).when(conversationStateUpdater).markWaitingStaff(eq(TENANT_ID), eq(conversationId));
+
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            var request = executor.submit(() -> signedPost(
+                    "/internal/agent-tools/create-work-item", body,
+                    run.getAgentRunId(), idempotencyKey));
+            assertTrue(beforeStatusUpdate.await(10, TimeUnit.SECONDS));
+            seed().update("UPDATE conversation SET control_state='HUMAN_TAKEOVER',"
+                            + " version=version+1, updated_at=NOW() WHERE tenant_id=? AND id=?",
+                    TENANT_ID, conversationId);
+            allowStatusUpdate.countDown();
+
+            MvcResult result = request.get(10, TimeUnit.SECONDS);
+            assertEquals(409, result.getResponse().getStatus());
+        } finally {
+            allowStatusUpdate.countDown();
+            executor.shutdownNow();
+        }
+        assertEquals("HUMAN_TAKEOVER", seed().queryForObject(
+                "SELECT control_state FROM conversation WHERE tenant_id=? AND id=?",
+                String.class, TENANT_ID, conversationId));
+        assertEquals("OPEN", seed().queryForObject(
+                "SELECT status FROM conversation WHERE tenant_id=? AND id=?",
+                String.class, TENANT_ID, conversationId));
+        assertEquals(0, seed().queryForObject(
+                "SELECT count(*) FROM work_item WHERE tenant_id=? AND object_id=?",
+                Integer.class, TENANT_ID, conversationId));
+        assertEquals(0, seed().queryForObject(
+                "SELECT count(*) FROM idempotency_record WHERE tenant_id=? AND key=?",
+                Integer.class, TENANT_ID, "agent-tool:create-work-item:" + idempotencyKey));
     }
 
     @Test
@@ -1177,11 +1369,12 @@ class AgentToolE2EIntegrationTest {
 
     @Test
     void clientPayload_cannotOverrideBusinessDomain() throws Exception {
-        UUID runId = registerAgentRun("CUSTOMER_SERVICE", "override");
+        UUID conversationId = seedCustomerServiceConversation("AGENT_ACTIVE");
+        UUID runId = registerCustomerServiceRun(conversationId, "override").getAgentRunId();
 
         // 客户端尝试注入 businessDomain=SECURITY（DTO 不接受此字段，应被 Jackson 忽略）
         String body = "{\"type\":\"CONVERSATION\",\"summary\":\"测试客户端覆盖\","
-                + "\"objectId\":\"" + UUID.randomUUID()
+                + "\"objectId\":\"" + conversationId
                 + "\",\"businessDomain\":\"SECURITY\"}";
 
         MvcResult result = signedPost("/internal/agent-tools/create-work-item", body, runId,

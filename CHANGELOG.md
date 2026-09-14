@@ -1,11 +1,11 @@
 ---
 title: 变更日志
 status: Active
-version: 1.12.12
+version: 1.12.14
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-14
+last_updated: 2026-09-15
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 已交付用户可见变化
@@ -22,6 +22,12 @@ related_documents:
 ## Unreleased
 
 ### Fixed
+
+- 客服 Agent 转人工提示：CUSTOMER_SERVICE `create-work-item` 现在可信绑定源对话并执行接管/暂停门禁，WorkItem 与 `OPEN → WAITING_STAFF` 同事务完成；管理端对话详情显示“Agent 已转人工”横幅，错绑/接管拒绝不产生副作用。
+
+- 短中文知识检索：“物业费怎么交/如何支付/缴纳”等缴费动作问法在三元组评分前归一，同时保留至少 3 个三元组、主题锚点一致和唯一领先约束；同主题不同动作、跨主题或并列候选继续转人工。
+
+- P010-13/14 Review follow-up：缴费方式检索增加记录/支付状态子意图证据门禁；客服转人工增加 objectId 与 `L3_CASE/CONVERSATION` 类型白名单，并在最终状态写入复核 `AGENT_ACTIVE`，门禁后并发接管会整体回滚 WorkItem 与幂等记录。
 
 - 缴费承诺到期跟进：每日催缴扫描现在先执行 `RECORDED → DUE` 转换并创建唯一 `COLLECTION` WorkItem；转换失败由 WorkflowTask 重试。到期扫描与缴费通过承诺行锁串行化，缴清后自动将关联待办置为 `DONE` 并写审计，不再留下已缴费但仍待跟进的不一致状态。
 

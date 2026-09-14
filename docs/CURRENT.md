@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.88.0
+version: 1.90.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-14
+last_updated: 2026-09-15
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1—M7 已完成并归档。2026-09-13 三端桌面浏览器及缴费承诺登记 UAT 通过；2026-09-14 移动端 P010-09/10、缴费承诺确认 P010-11 和到期生产接线 P010-12 均完成。P010-12 Review 并发 P1 已关闭：daily scan/缴费按承诺行串行化，最终 `FULFILLED` 时关联 WorkItem 自动 `DONE` 并审计；完整门禁 Java 718/718、Python 130/130、Web 101/101。真实日期人工复核、正式录屏和签字仍 Pending，P009/P010 保持 Active，不进入 M9。
+M1—M7 已完成并归档。2026-09-15 P010-13/14 Review follow-up 关闭 4 P1/1 P2：缴费方式归一增加记录/状态子意图证据门禁；客服转人工补 objectId、WorkItem 类型白名单和门禁后并发接管回滚；两张截图已显式纳入版本控制。受影响 Java 53/53、Web 102/102、OpenAPI/Client/typecheck/lint/build 通过，Python 未改动并沿用同基线 130/130；真实 MiMo 正向回答与负向拒答转人工均通过。最终完整 Java 为 726/729，未修改的 `WorkerFailedTaskLifecycleIntegrationTest` 3/3 单独重跑仍失败（任务保持 PENDING/Worker 未进入 handler），因此完整门禁保持未通过并单独交接。真实日期人工复核、正式录屏和签字仍 Pending，P009/P010 保持 Active，不进入 M9。
 
 ## 当前负责人
 
@@ -107,7 +107,7 @@ M1—M7 已完成并归档。2026-09-13 三端桌面浏览器及缴费承诺登�
 ## 进行中
 
 - P009-M8（Agent 治理、审计与运营看板）：**Active，UAT follow-up Review Approved**。桌面页面、缴费承诺登记和移动端 UAT 已通过；承诺到期人工跟进、录屏、签字 Pending。
-- P010-M10（UAT 问题修复）：**Active**。P010-01～12 已完成实现与自动验证；承诺到期真实日期人工复核、录屏、签字 Pending。
+- P010-M10（UAT 问题修复）：**Active**。P010-01～14 已完成实现、自动验证与对应浏览器 UAT；承诺到期真实日期人工复核、录屏、签字 Pending。
 
 ## 下一步
 
@@ -132,7 +132,7 @@ M1—M7 已完成并归档。2026-09-13 三端桌面浏览器及缴费承诺登�
 - `docs/plans/completed/P007-m5-workorder-and-approval.md`（已完成并归档，2026-08-31；M5 报修工单闭环与 L2 审批交付，PR #32 合入 main）
 - `docs/plans/completed/P008-m7-collection-and-disputes.md`（已完成并归档，2026-09-01；M7 智能追缴交付，含 create-work-order 接线，PR #33 合入 main）
 - `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.3.14；P010-12 并发 Review 通过，真实日期复核/录屏/签字待完成，负责人曾旭辉）
-- `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.17；P010-01～12 已完成实现与自动验证）
+- `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.18；P010-01～14 已完成实现、自动验证与对应浏览器 UAT）
 
 ## 当前验证状态
 

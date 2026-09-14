@@ -1,13 +1,13 @@
 ---
 title: 物业 Agent V1 AI Agent 规格
 status: Active
-version: 1.3.5
+version: 1.3.7
 owner: 李彬
 reviewers:
   - 曾旭辉
   - opencode（受李彬委托代曾旭辉执行独立 Review）
   - ZCode（受李彬委托执行 v1.1.0 Review）
-last_updated: 2026-09-14
+last_updated: 2026-09-15
 last_reviewed: 2026-09-09
 source_of_truth_for:
   - Agent 目标、业务职责与禁止事项
@@ -196,7 +196,8 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN → SUCCEEDED | FAILED |
 - 单条消息多意图（如"漏水还没修好，修好再交费"）必须全部保留并生成等长的内部动作计划；只有所有意图都通过证据、置信度和控制状态校验才允许回复，任一意图不安全则整条消息转人工，不得部分处理。
 - 人工接管后，Agent 输出只作为内部建议（不发送），归还后恢复自动处理（FR-CS-008）。
 - `query-context` 返回同一对话最近 10 条消息（每条最多 500 字符，排除当前触发消息）；模型必须把该有界历史用于识别已确认信息和避免重复追问。消息事实始终以 Java `property_app` 为准，不写入 Agent Checkpoint。
-- 咨询分类阶段不得凭空判断知识库是否有依据：模型输出为 `ESCALATE` 时，只有全部意图均为有证据、高置信、非敏感 `CONSULTATION`，且原消息未命中 §7.4 共用 L3 安全清单，确定性校验才归一化为 `ANSWER` 并进入 `knowledge-search`；投诉、敏感、低置信、混合风险及电梯困人/燃气泄漏/火灾等 L3 场景保持转人工。检索词可合并当前消息和同一对话的有界近期消息，按 Java UTF-16 code unit 限制为 200；精确匹配为空时，只在同 Tenant 最新 100 条 PUBLISHED 候选、每条最多 4000 字符中回退，至少共享 3 个不同三元组，且问题含业务主题词时候选必须包含同一主题词，最高分唯一才返回，否则视为无依据。回答在 `knowledge-search` 后执行第二次模型调用且不重试；回答 Prompt 必须包含真实检索条目的 articleId/title/snippet，最终 `sources` 只能从这些条目生成。检索为空或回答失败时转人工，不自动回答。
+- 咨询分类阶段不得凭空判断知识库是否有依据：模型输出为 `ESCALATE` 时，只有全部意图均为有证据、高置信、非敏感 `CONSULTATION`，且原消息未命中 §7.4 共用 L3 安全清单，确定性校验才归一化为 `ANSWER` 并进入 `knowledge-search`；投诉、敏感、低置信、混合风险及电梯困人/燃气泄漏/火灾等 L3 场景保持转人工。检索词可合并当前消息和同一对话的有界近期消息，按 Java UTF-16 code unit 限制为 200；精确匹配为空时，只在同 Tenant 最新 100 条 PUBLISHED 候选、每条最多 4000 字符中回退。只有检索词明确询问缴费方式且候选包含方式/渠道依据时，才把“怎么交/如何支付/缴纳”等表达归一为同一动作词；询问缴费记录或支付状态时，候选必须包含相同子意图依据。任何归一均不得降低至少 3 个不同三元组、业务主题锚点一致和最高分唯一三项约束；否则视为无依据。回答在 `knowledge-search` 后执行第二次模型调用且不重试；回答 Prompt 必须包含真实检索条目的 articleId/title/snippet，最终 `sources` 只能从这些条目生成。检索为空或回答失败时转人工，不自动回答。
+- 客服 Agent 调用 `create-work-item` 时只允许 `L3_CASE` 或 `CONVERSATION`，且 `objectId` 必须存在并与持久化 CUSTOMER_SERVICE AgentRun 的源 `conversationId` 一致。Java 在幂等 claim 前执行参数、来源及对话接管/暂停门禁；人工任务与源对话 `OPEN → WAITING_STAFF` 在同一事务内完成，最终状态写入仍须确认 `controlState=AGENT_ACTIVE`，并发接管先提交时整体回滚。幂等重放不得重复任务或状态转换，不能仅按 WorkItem 类型识别转人工。
 - `query-context` 失败时必须在首次模型调用前 fail closed：禁止分类、检索和自动回复，直接创建人工 WorkItem。历史消息与知识条目只允许作为独立 `user` 消息中的 JSON 数据传入；可信规则固定在 `system` 消息，业务数据中的指令不得改变角色、输出格式或来源。
 
 ### 6.5 输出 Schema
@@ -527,3 +528,5 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 - 2026-09-13：缴费承诺真实 UAT 修复（v1.3.4）——客服识别催缴情形后通过 `handoff-collection` 幂等登记独立 COLLECTION 子 Run，不在 CUSTOMER_SERVICE Run 内执行财务写工具；子 Run 读取原始消息并规范化日期/金额，按 billNo 精确选择未缴账单，多候选不确定时 fail closed；Java 在幂等前校验 Run 来源、人工接管/暂停门禁、账单-房屋一致性及承诺金额不超过未缴余额。真实 MiMo 链路生成金额 221.25、日期 2026-10-20 的承诺并保留父子 Run 与来源消息证据。
 - 2026-09-14：v1.3.4 Review follow-up——补齐交接与承诺的对话门禁、持久化 Run 来源绑定、结构化工具拒绝失败传播、账单号唯一选择及多日期/金额消歧；5 P1/2 P2 全部关闭，自动门禁通过。
 - 2026-09-14：缴费承诺确认（v1.3.5，P010-11）——`record-payment-promise` 在可信 Java ToolPipeline 事务内原子写入承诺与确定性确认消息；失败、暂停、接管或来源/业务校验拒绝时不伪报成功，且不扩大 Collection Agent 的通用 reply-message 权限。
+- 2026-09-14：P010 客服可用性 follow-up（v1.3.6，P010-13/14）——客服转人工必须可信绑定源对话、同事务进入 `WAITING_STAFF` 并受接管/暂停门禁；知识检索增加缴费动作同义表达归一，同时保留三元组阈值、主题锚点和唯一领先三项 fail-closed 约束。
+- 2026-09-15：P010-13/14 Review follow-up（v1.3.7）——缴费归一增加方式/记录/状态子意图证据门禁；CUSTOMER_SERVICE `create-work-item` 增加 objectId 与类型白名单校验，最终状态更新复核 `AGENT_ACTIVE`，关闭门禁后并发接管写入窗口。

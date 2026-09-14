@@ -53,11 +53,23 @@ public class AgentRunHandoffService {
         requireSourceBinding(context, conversationId, messageId);
     }
 
+    /** 在幂等 claim 前确认对话型工具目标绑定当前持久化 Run 的源对话。 */
+    @Transactional(readOnly = true)
+    public void assertConversationSourceBinding(ToolContext context, UUID conversationId) {
+        if (conversationId == null) {
+            throw new BusinessException("INVALID_TOOL_ARGUMENT", HttpStatus.BAD_REQUEST,
+                    "客服转人工必须关联源对话");
+        }
+        AgentRun run = requireRun(context);
+        Map<String, Object> payload = parsePayload(run.getPayload());
+        if (!conversationId.toString().equals(String.valueOf(payload.get("conversationId")))) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
+                    "工具请求对话与原始 Agent Run 载荷不一致");
+        }
+    }
+
     private AgentRun requireSourceBinding(ToolContext context, UUID conversationId, UUID messageId) {
-        AgentRun run = repository.findByAgentRunId(context.tenantId(), context.agentRunId())
-                .filter(candidate -> context.communityId().equals(candidate.getCommunityId()))
-                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND,
-                        "Agent Run 不存在"));
+        AgentRun run = requireRun(context);
         Map<String, Object> payload = parsePayload(run.getPayload());
         if (!conversationId.toString().equals(String.valueOf(payload.get("conversationId")))
                 || !messageId.toString().equals(String.valueOf(payload.get("messageId")))) {
@@ -65,6 +77,13 @@ public class AgentRunHandoffService {
                     "工具请求来源与原始 Agent Run 载荷不一致");
         }
         return run;
+    }
+
+    private AgentRun requireRun(ToolContext context) {
+        return repository.findByAgentRunId(context.tenantId(), context.agentRunId())
+                .filter(candidate -> context.communityId().equals(candidate.getCommunityId()))
+                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND,
+                        "Agent Run 不存在"));
     }
 
     @SuppressWarnings("unchecked")

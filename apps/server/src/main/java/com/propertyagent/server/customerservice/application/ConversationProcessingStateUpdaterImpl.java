@@ -2,10 +2,12 @@ package com.propertyagent.server.customerservice.application;
 
 import com.propertyagent.server.customerservice.api.ConversationProcessingStateUpdater;
 import com.propertyagent.server.customerservice.repository.ConversationRepository;
+import com.propertyagent.server.shared.BusinessException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.http.HttpStatus;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -38,5 +40,16 @@ public class ConversationProcessingStateUpdaterImpl implements ConversationProce
             log.warn("processing_state_update_failed tenantId={} conversationId={} processingState={} reason=not_found",
                     tenantId, conversationId, processingState);
         }
+    }
+
+    @Override
+    @Transactional
+    public void markWaitingStaff(UUID tenantId, UUID conversationId) {
+        int rows = conversationRepository.markWaitingStaff(tenantId, conversationId, Instant.now());
+        if (rows != 1) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
+                    "对话状态已变化，无法标记为等待客服");
+        }
+        log.debug("conversation_waiting_staff tenantId={} conversationId={}", tenantId, conversationId);
     }
 }

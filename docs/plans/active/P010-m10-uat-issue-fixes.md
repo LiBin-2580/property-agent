@@ -1,10 +1,10 @@
 ---
 title: P010 M10 UAT 问题修复
 status: Active
-version: 1.0.17
+version: 1.0.19
 owner: 李彬
 created: 2026-09-09
-last_updated: 2026-09-14
+last_updated: 2026-09-15
 related_documents:
   - docs/09-delivery-plan.md
   - docs/08-quality-spec.md
@@ -16,7 +16,7 @@ related_documents:
 
 ## 1. 业务目标
 
-修复 M8 UAT 测试及收口检查中发现的 12 个问题；P010-01～12 已完成代码与自动验证，确保系统功能完整可用，为 M9 性能与比赛交付做好准备。
+修复 M8 UAT 测试及收口检查中发现的 14 个问题；P010-01～14 已完成代码与自动验证，确保系统功能完整可用，为 M9 性能与比赛交付做好准备。
 
 ## 2. 前置依赖
 
@@ -24,7 +24,7 @@ M8（人工 UAT 发现的问题）。
 
 ## 3. 范围
 
-修复 `tasks/P010-uat-issue-tracker.md` 中记录的 12 个问题：
+修复 `tasks/P010-uat-issue-tracker.md` 中记录的 14 个问题：
 
 | 编号 | 问题 | 严重程度 | 涉及模块 |
 |---|---|---|---|
@@ -40,6 +40,8 @@ M8（人工 UAT 发现的问题）。
 | P010-10 | 审计详情抽屉固定 560px 导致移动端裁切 | P1 | 前端审计页 |
 | P010-11 | 缴费承诺成功后原对话没有确定性确认消息 | P1 | Java Agent Tool、客服消息 |
 | P010-12 | 缴费承诺到期转换已实现但未接入生产每日扫描 | P1 | Java Collection Worker、WorkItem |
+| P010-13 | Agent 转人工后对话无状态与页面提示 | P1 | Java Agent Tool、客服状态、管理端前端 |
+| P010-14 | 中文短缴费查询无法命中知识文章 | P1 | Java 知识检索 |
 
 ## 4. 不在范围
 
@@ -73,6 +75,8 @@ M8（人工 UAT 发现的问题）。
 - [x] 修改 Prompt 和节点逻辑
 - [x] `record-payment-promise` 以来源对话可信房屋约束账单并同事务写入确定性确认消息，跨房屋/失败/暂停/接管/校验拒绝无假确认（P010-11）
 - [x] `collection_daily_scan` 接入承诺到期转换与唯一跟进 WorkItem，失败由 WorkflowTask 重试（P010-12）
+- [x] 客服转人工可信绑定源对话，同事务进入 `WAITING_STAFF`，管理端显示明确横幅（P010-13）
+- [x] 缴费动作同义表达归一，保留三元组阈值/主题锚点/唯一领先 fail-closed 约束（P010-14）
 
 实现边界：P010-01 不新增 Runtime 私有长期/语义记忆。每次 Run 通过 Java `query-context` 读取同一 Tenant/Community 下最近 10 条消息，每条内容最多 500 字符，并排除当前触发消息；历史仅进入本次进程内 Prompt，不写入 LangGraph Checkpoint。P010-03 在 `knowledge-search` 后进行第二次受控模型调用，Prompt 必须包含真实检索条目；回复 sources 只能由工具结果生成，空检索必须转人工，不得构造“知识库检索”等伪来源。
 
@@ -249,3 +253,13 @@ Chrome 与 Edge 以 390×844 视口覆盖三角色登录和 14 个关键页面�
 ## 23. P010-12 缴费承诺到期生产接线（2026-09-14）
 
 收口检查发现 `PaymentPromiseApplicationService.transitionDuePromises()` 只有直接测试调用，生产 `CollectionDailyScanServiceImpl.handle()` 未接线，真实到期后不会自动创建跟进 WorkItem。回归测试先通过真实 daily scan 复现承诺保持 `RECORDED`，随后在每日扫描开始阶段接入到期转换；转换失败使 WorkflowTask 失败并按现有机制重试，不静默跳过。Review 又发现 daily scan 创建 WorkItem 后忽略承诺乐观更新失败，与缴费并发时可能留下已缴费但仍 `PENDING` 的错误待办。修复采用承诺行 `FOR UPDATE` 串行化，检查每次承诺更新结果；缴费随后完成时把关联活跃 WorkItem 同事务置为 `DONE` 并发布 `WORK_ITEM_COMPLETED` 审计。强制交错验证缴费线程等待 daily scan，最终承诺 `FULFILLED`、WorkItem `DONE`、审计唯一。Collection 51/51、受影响 65/65，完整门禁 Java 718/718、Python 130/130、Web 101/101、OpenAPI/Client 与静态/构建全部通过。真实日期人工复核仍 Pending，不改时钟或业务库冒充通过。
+
+## 24. P010-13/14 客服转人工提示与短中文检索（2026-09-14）
+
+排查确认普通低置信度客服升级创建 `L3_CASE`，不能按 `type=CONVERSATION` 单独识别。Java `create-work-item` 现以持久化 CUSTOMER_SERVICE AgentRun 绑定源 conversationId，在幂等 claim 前执行接管/暂停门禁和来源校验，并在同一事务创建 WorkItem、执行 `OPEN → WAITING_STAFF`；状态更新递增 version，幂等重放不重复。错绑与人工接管均 409 且零 WorkItem/零幂等副作用。管理端仅在 `WAITING_STAFF + AGENT_ACTIVE` 时显示“Agent 已转人工”横幅。
+
+短中文查询没有降低 `MIN_SHARED_NGRAMS=3`，而是在三元组生成前把“怎么交/如何支付/缴纳”等缴费动作同义表达归一；因此“物业费怎么交”可唯一命中真实缴纳方式文章，而同主题计费说明、跨主题停车费文章和并列候选仍 fail closed。回归先分别复现状态仍 OPEN、短查询返回空，修复后完整门禁通过：Java 724/724、Python 130/130、Web 102/102、OpenAPI/Client、typecheck/lint/build 全绿。真实 MiMo 链路约 9 秒返回带真实来源的 Agent 回答并进入 `WAITING_OWNER`；随后发送“嘿嘿嘿”进入 `WAITING_STAFF`、创建唯一 `L3_CASE/PENDING`，Edge 管理端横幅和业主端回复均完成截图验证。
+
+2026-09-15 Review follow-up 发现 4 P1/1 P2：缴费归一可能把记录/状态误命中方式文章；门禁后并发接管仍存在写入窗口；客服 WorkItem 缺 objectId 返回 500；客服 Run 可创建跨域 WorkItem 类型；两张截图受 `evidence/` 忽略。修复以四个失败回归复现，随后增加缴费子意图证据门禁、客服 `L3_CASE/CONVERSATION` 白名单及 objectId 校验、最终状态更新 `AGENT_ACTIVE` 条件，并用锁存器强制并发交错确认 WorkItem/幂等记录整体回滚。真实正向“物业费怎么交”仍回答，负向“物业费缴费记录在哪里看”不误答并转人工。截图在最终提交前显式纳入版本控制。
+
+Review follow-up 专项验证通过：Agent Tool E2E 36/36、知识库集成 9/9、知识检索单元 8/8，共 Java 53/53；Web 102/102、OpenAPI/Client/typecheck/lint/build 通过，Python 未改动并沿用同基线 130/130。最终 `npm run verify` 的 Java 阶段执行 729 项，726 通过；3 项失败全部位于未修改的 `WorkerFailedTaskLifecycleIntegrationTest`，单独重跑仍 0/3，表现为 workflow task 保持 `PENDING`、Worker 未进入 handler。本轮不扩大到 workflow 修复，完整门禁如实保持未通过并作为独立后续项交接。

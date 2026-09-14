@@ -40,6 +40,9 @@ public interface ConversationRepository {
      */
     int updateProcessingState(UUID tenantId, UUID conversationId, String processingState, Instant updatedAt);
 
+    /** 将 OPEN/WAITING_STAFF 对话幂等标记为 WAITING_STAFF，其他状态不覆盖。 */
+    int markWaitingStaff(UUID tenantId, UUID conversationId, Instant updatedAt);
+
     long countByOwner(UUID tenantId, UUID ownerAccountId);
 
     /** 业主未读对话计数（has_unread_for_owner = true）。 */
