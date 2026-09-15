@@ -5,7 +5,7 @@ version: 1.0.6
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-09-14
+last_updated: 2026-09-15
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - V1 信息架构与导航
