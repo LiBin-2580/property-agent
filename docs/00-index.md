@@ -1,7 +1,7 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.65.0
+version: 1.66.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -39,6 +39,7 @@ related_documents:
 | `CONTRIBUTING.md` | 双人协作、分支、PR 和 Review 规则 | Active | 李彬 |
 | `.env.example` | 环境变量契约 | Active | 李彬 |
 | `CHANGELOG.md` | 已交付用户可见变化 | Active | 李彬 |
+| `docs/improvements.md` | 产品改进记录：体验问题、根因分析、改进方案与实施状态（IMP 编号体系，Active v1.0.0） | Active | 李彬 |
 | `docs/PLANS.md` | ExecPlan 创建和维护规范 | Active | 李彬 |
 | `docs/CURRENT.md` | 当前里程碑、任务、阻塞和下一步 | Active | 当前任务负责人 |
 
@@ -67,6 +68,7 @@ related_documents:
 | `docs/plans/active/` | 当前复杂任务 ExecPlan | 按 `docs/PLANS.md` 维护 |
 | `docs/plans/completed/` | 已完成 ExecPlan | 完成验收后归档 |
 | `docs/decisions/` | 重大产品和技术决策 | 决策确定时立即创建 |
+| `tasks/` | 任务级 spec，从 ExecPlan 步骤拆出的执行计划（如 P010 问题追踪表） | 按 `tasks/README.md` 维护 |
 
 ## 当前活跃计划
 

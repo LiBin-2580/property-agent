@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.93.0
+version: 1.95.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -15,9 +15,8 @@ source_of_truth_for:
 related_documents:
   - docs/00-index.md
   - docs/09-delivery-plan.md
-  - docs/plans/completed/P001-full-project-documentation-system.md
-  - docs/plans/completed/P002-m1-engineering-foundation.md
-  - docs/plans/completed/P003-m2-identity-and-ledger.md
+  - docs/plans/active/P009-m8-agent-governance-audit-and-operations.md
+  - docs/plans/active/P010-m10-uat-issue-fixes.md
   - docs/decisions/ADR-001-multitenant-foundation.md
   - docs/decisions/ADR-002-agent-risk-levels.md
   - docs/decisions/ADR-003-langgraph-agent-runtime.md
@@ -31,13 +30,14 @@ related_documents:
   - docs/decisions/ADR-011-mybatis-plus-data-access.md
   - docs/decisions/ADR-012-infrastructure-security-reliability.md
   - docs/decisions/ADR-013-internal-service-auth.md
+  - docs/decisions/ADR-014-m4-customer-service-runtime-boundaries.md
 ---
 
 # 当前项目状态
 
 ## 当前版本
 
-物业 Agent V1 实现阶段。M1—M7 已完成并归档，M5 create-work-order 已接线。比赛交付日期为 2026 年 9 月 5 日，比赛后继续用于商务推广。
+物业 Agent V1 实现阶段。M1—M7 已完成并归档，M8 收尾与 UAT 修复进行中（见"进行中"）。比赛交付日 2026-09-05 已过，项目按既定计划继续用于商务推广。
 
 ## 当前里程碑
 
@@ -135,18 +135,18 @@ M1—M7 已完成并归档。2026-09-15 真实日期承诺复核发现 P010-15�
 
 ## 当前验证状态
 
-- Git：当前 M8 分支已合入 `origin/main`（含 PR #33 M7 完成）；M8-3 最终生产链路复审修复提交为 `149127e`。
+- Git：`origin/main` 最新为 PR #39 合并（M8 Review 完成记录，`881c98e`）；当前分支 `feat/m8-agent-governance-operations` 领先 main 30 个提交（P009 UAT 收尾与 P010-01~15 修复），尚未合回 main。
 - 文档体系：全部稳定文档 Active，追踪矩阵 87 行 `Ready`，无未关闭阻塞级问题。
 - 产品代码基线：
   - Java：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9，Modulith 模块结构验证通过；Flyway V1~V24.4 已落地，`application_role` 无 BYPASSRLS 受 RLS 约束。
   - 前端：Vue 3.5.41 + Vite 7.3.6 + Element Plus 2.14.4，`vue-tsc`/ESLint/build 全绿；`packages/api-client` 生成 Client 入 Git，`check:client` 通过。
-  - Agent Runtime：Python 3.13.12 + FastAPI + LangGraph 1.2.10，`ruff`/`mypy`/`pytest`（111 个）全绿；`serviceAuth` 契约两端落地；Model Gateway 完成真实 HTTP mock 网关连通验证。
+  - Agent Runtime：Python 3.13.12 + FastAPI + LangGraph 1.2.10，`ruff`/`mypy`/`pytest`（130 个）全绿；`serviceAuth` 契约两端落地；Model Gateway 完成真实 HTTP mock 网关连通验证。
 - 测试基线：
-  - Java：2026-09-14 P010-12 Review 后完整 `mvnw verify` 718/718，0 failure/error/skip；生产 daily scan 到期转换、唯一 WorkItem、缴费并发最终一致性与完成审计专项通过。
+  - Java：2026-09-15 P010-15 最终统一门禁 731/731，0 failure/error/skip（含公开 `POST /payments` 审计失败整事务回滚回归，此前 Worker 生命周期 3 项既有失败未复现）；2026-09-14 P010-12 Review 后曾为 718/718。
   - 2026-09-13 UAT 修复 Java：首次完整门禁 710 项中 2 项既有 Worker 时序失败，该类单独复跑 3/3；第二次完整门禁 710/710。
   - 2026-09-14 Review follow-up Java：受影响专项 101/101；首次完整 714 项有 1 项旧测试夹具未适配新必填来源字段及 2 项 Worker 时序抖动，修正夹具并复跑安全+Worker 4/4；最终 `clean verify` 714/714，0 failure/error/skip，JAR 生成。
-  - Web：2026-09-14 移动端修复后完整门禁 101/101；typecheck、lint（0 error/43 个存量 warning）、build 全部 exit 0；Chrome/Edge 390×844 各 5/5，1440×900 桌面布局回归通过。
-  - Python：2026-09-14 当前完整门禁 130/130、ruff、mypy 通过；覆盖结构化拒绝传播、账单唯一选择及日期/金额消歧。
+  - Web：2026-09-15 完整门禁 102/102；typecheck、lint（0 error/43 个存量 warning）、build 全部 exit 0；Chrome/Edge 390×844 各 5/5，1440×900 桌面布局回归通过（2026-09-14 为 101/101）。
+  - Python：2026-09-15 当前完整门禁 130/130、ruff、mypy 通过；覆盖结构化拒绝传播、账单唯一选择及日期/金额消歧。
   - OpenAPI/Client：v1.1.7 校验通过（72 个存量 warning），Client 重生成无漂移且 `check:client` 通过；P010-11 仅补充 record-payment-promise 原子确认副作用，Schema 不变。
   - Migration：V1~V24.4 全部通过。
 - CI 流水线（`.github/workflows/ci.yml`）按 Quality Spec §18 编排，PR/主干阻塞失败阻止合并。
