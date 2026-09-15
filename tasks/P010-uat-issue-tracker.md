@@ -2,7 +2,7 @@
 
 **计划：** `docs/plans/active/P010-m10-uat-issue-fixes.md`
 **来源：** M8 UAT 观察记录
-**状态：** Active（P010-01～14 已完成代码、专项自动验证与对应浏览器 UAT；完整 Java 被未修改的 Worker 生命周期测试 3 项阻塞；承诺到期人工复核/录屏/签字 Pending）
+**状态：** Active（P010-01～15 已完成代码、自动回归和完整门禁；自然样本人工复验/录屏/签字 Pending）
 **创建日期：** 2026-09-09
 
 | ID | 问题与复现 | 严重度 | 负责人 | 完成证据 |
@@ -21,6 +21,7 @@
 | P010-12 | `transitionDuePromises()` 已实现但生产每日扫描没有调用，到期后不会自动创建跟进 WorkItem | P1 | 李彬（Java）/曾旭辉（UAT） | `collection_daily_scan` 接入转换；真实入口两次扫描验证 `DUE`、followUpTaskId 及唯一 businessKey |
 | P010-13 | 客服 Agent 转人工只创建 WorkItem，源对话仍为 OPEN 且管理端无明确提示，客服误判为 Agent 故障 | P1 | 曾旭辉（Java/前端） | CUSTOMER_SERVICE Run 可信绑定源对话；仅允许 L3_CASE/CONVERSATION 且 objectId 必填；WorkItem 与 `WAITING_STAFF` 同事务；门禁后并发接管/错绑零副作用；详情显示“Agent 已转人工”横幅 |
 | P010-14 | “物业费怎么交”等短中文自然语言只共享 1 个原始三元组，无法命中已有缴纳方式文章 | P1 | 曾旭辉（Java） | 仅缴费方式查询与方式候选执行动作同义归一，仍满足 3 三元组、主题锚点和唯一领先；缴费记录/支付状态、跨主题与并列候选继续 fail closed |
+| P010-15 | 真实 Payment 已使到期承诺 `FULFILLED`、跟进 WorkItem `DONE`，但 `WORK_ITEM_COMPLETED` 审计没有落库；直接调用 promiseService 的自动测试未覆盖真实 `BillPaidEvent BEFORE_COMMIT → 嵌套 OperationsEvent` 路径 | P1 | 李彬（Java）/曾旭辉（UAT） | 完成路径改为同事务直接追加审计；公开 `POST /payments` 成功/审计失败回滚集成回归及受影响 68/68、统一门禁全部通过；独立 Review Approved；下一次自然到期样本人工复验待补 |
 
 ## 执行门禁
 
@@ -47,6 +48,7 @@
 - [x] P010-12 缴费承诺到期生产接线（daily scan 真实入口、失败重试语义、DUE/WorkItem 防重已验证）
 - [x] P010-13 Agent 转人工状态与管理端提示（Java E2E、来源/接管负向、幂等及 Edge 管理端横幅验证通过）
 - [x] P010-14 短中文知识检索（Java 单元与真实 PostgreSQL 集成、真实 MiMo Agent 回答及 Edge 业主端验证通过）
+- [x] P010-15 真实缴费完成 WorkItem 后审计缺失（原始失败证据保留；代码、公开 Payment 原子回归、统一门禁和独立 Review 已通过；下一次自然到期样本人工复验单独 Pending）
 
 ## 真实 UAT 补充记录（2026-09-10）
 

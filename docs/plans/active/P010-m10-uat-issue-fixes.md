@@ -1,7 +1,7 @@
 ---
 title: P010 M10 UAT 问题修复
 status: Active
-version: 1.0.19
+version: 1.0.22
 owner: 李彬
 created: 2026-09-09
 last_updated: 2026-09-15
@@ -16,7 +16,7 @@ related_documents:
 
 ## 1. 业务目标
 
-修复 M8 UAT 测试及收口检查中发现的 14 个问题；P010-01～14 已完成代码与自动验证，确保系统功能完整可用，为 M9 性能与比赛交付做好准备。
+修复 M8 UAT 测试及收口检查中发现的问题；P010-01～15 已完成代码与自动回归，下一次自然到期样本人工复验、正式录屏和签字完成后再进入 M9 性能与比赛交付。
 
 ## 2. 前置依赖
 
@@ -24,7 +24,7 @@ M8（人工 UAT 发现的问题）。
 
 ## 3. 范围
 
-修复 `tasks/P010-uat-issue-tracker.md` 中记录的 14 个问题：
+修复 `tasks/P010-uat-issue-tracker.md` 中记录的 15 个问题：
 
 | 编号 | 问题 | 严重程度 | 涉及模块 |
 |---|---|---|---|
@@ -42,6 +42,7 @@ M8（人工 UAT 发现的问题）。
 | P010-12 | 缴费承诺到期转换已实现但未接入生产每日扫描 | P1 | Java Collection Worker、WorkItem |
 | P010-13 | Agent 转人工后对话无状态与页面提示 | P1 | Java Agent Tool、客服状态、管理端前端 |
 | P010-14 | 中文短缴费查询无法命中知识文章 | P1 | Java 知识检索 |
+| P010-15 | 真实 Payment 完成跟进 WorkItem 后缺 `WORK_ITEM_COMPLETED` 审计 | P1 | Java Billing/Collection/Operations 事务事件 |
 
 ## 4. 不在范围
 
@@ -263,3 +264,23 @@ Chrome 与 Edge 以 390×844 视口覆盖三角色登录和 14 个关键页面�
 2026-09-15 Review follow-up 发现 4 P1/1 P2：缴费归一可能把记录/状态误命中方式文章；门禁后并发接管仍存在写入窗口；客服 WorkItem 缺 objectId 返回 500；客服 Run 可创建跨域 WorkItem 类型；两张截图受 `evidence/` 忽略。修复以四个失败回归复现，随后增加缴费子意图证据门禁、客服 `L3_CASE/CONVERSATION` 白名单及 objectId 校验、最终状态更新 `AGENT_ACTIVE` 条件，并用锁存器强制并发交错确认 WorkItem/幂等记录整体回滚。真实正向“物业费怎么交”仍回答，负向“物业费缴费记录在哪里看”不误答并转人工。截图在最终提交前显式纳入版本控制。
 
 Review follow-up 专项验证通过：Agent Tool E2E 36/36、知识库集成 9/9、知识检索单元 8/8，共 Java 53/53；Web 102/102、OpenAPI/Client/typecheck/lint/build 通过，Python 未改动并沿用同基线 130/130。最终 `npm run verify` 的 Java 阶段执行 729 项，726 通过；3 项失败全部位于未修改的 `WorkerFailedTaskLifecycleIntegrationTest`，单独重跑仍 0/3，表现为 workflow task 保持 `PENDING`、Worker 未进入 handler。本轮不扩大到 workflow 修复，完整门禁如实保持未通过并作为独立后续项交接。
+
+## 25. P010-12 真实日期复核与 P010-15（2026-09-15）
+
+10:08 启动 Java 后，既有生产 `collection_daily_scan` 任务按真实 `available_at=09:00` 自动执行成功：承诺 `RECORDED → DUE`、创建唯一 `COLLECTION/PENDING` WorkItem，并存在 `WORK_ITEM_CREATED` 审计。10:16 使用 ROLE-003 通过公开 `POST /payments` 正常登记 25 元，账单进入 `PAID`、承诺进入 `FULFILLED`、WorkItem 进入 `DONE`，公开 API 与数据库一致。
+
+验收未通过：目标 WorkItem 的 `WORK_ITEM_COMPLETED` 审计为 0 条，管理端审计筛选同样 No Data；服务日志只记录 `work_item_completed`。当前自动并发测试直接调用 `promiseService.fulfillPromisesByBillId`，没有覆盖真实 `BillingApplicationService → BillPaidEvent(BEFORE_COMMIT) → BillingEventListener → WorkItemService 发布嵌套 OperationsEvent` 路径。登记 P010-15，必须先补公开 Payment 集成回归并修复同事务审计，再重新验证；不得把 `FULFILLED + DONE` 部分成功冒充总体通过。
+
+## 26. P010-15 Payment 完成审计原子性修复（2026-09-15）
+
+公开 `POST /payments` 集成回归先稳定复现：HTTP 201，账单/承诺/WorkItem 分别进入 `PAID/FULFILLED/DONE`，但目标 WorkItem 的 `WORK_ITEM_COMPLETED` 为 0。根因是 `BillingEventListener` 已处于 `BillPaidEvent` 的 `BEFORE_COMMIT` 监听阶段，`completeIfActive()` 再发布嵌套 `OperationsEvent` 时，该轮事务同步不会再次消费新事件。
+
+最小修复仅调整 WorkItem 完成路径：状态更新成功后直接调用 `AuditEventService.append()`，使完成审计加入同一事务；WorkItem 创建路径和其它 Operations 事件保持不变。新增反向回归强制完成审计写入失败，确认公开 Payment 返回 5xx，且账单仍 `CONFIRMED_UNPAID`、Payment 为 0、承诺仍 `DUE`、WorkItem 仍 `PENDING`，证明业务状态与审计同成同败。受影响回归 `BillingPaymentIntegrationTest` 10/10、`CollectionIntegrationTest` 51/51、`WorkItemServiceTest` 3/3、`WorkItemPostgreSQLIntegrationTest` 4/4，共 68/68。统一 `npm run verify` 最终全绿：Java 731/731、Python 130/130、Web 102/102，OpenAPI/Client、typecheck、Lint、build 均通过；此前 Worker 生命周期 3 项既有失败本轮未复现。
+
+原 2026-09-15 真实样本已经完成且缺失事件不能追补为当时事实；当前真实库也没有第二个 `DUE + 未缴 + PENDING` 样本，因此不直接改业务表制造“复验通过”。下一次自然到期样本缴清后，仍需人工确认管理端出现唯一 `WORK_ITEM_COMPLETED / PENDING → DONE`，作为最终 UAT 证据。
+
+## 27. P010-15 独立 Review（2026-09-15）
+
+Review 未发现代码 Blocking/P1/P2。首次文档复核发现 1 个 P2：Quality Spec 的 `TEST-COL-008` 尚未把公开 Payment 入口和审计失败整事务回滚纳入权威验收范围。现已在 Quality Spec v1.3.10 补齐公开 `POST /api/v1/payments → BillPaidEvent BEFORE_COMMIT` 成功路径，以及强制 `WORK_ITEM_COMPLETED` 审计失败时账单、Payment、承诺和 WorkItem 全部回滚的负向要求；Review 结论为 **Approved**。
+
+P010-15 已完成代码、自动回归、统一门禁和独立 Review。原真实样本的历史审计缺失不追补，下一次自然到期样本的管理端人工复验、正式录屏和验收签字继续 Pending，因此 P009/P010 保持 Active。

@@ -51,10 +51,14 @@ public class WorkItemServiceImpl implements WorkItemService {
 
     private final WorkItemRepository workItemRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final AuditEventService auditEventService;
 
-    public WorkItemServiceImpl(WorkItemRepository workItemRepository, ApplicationEventPublisher eventPublisher) {
+    public WorkItemServiceImpl(WorkItemRepository workItemRepository,
+                               ApplicationEventPublisher eventPublisher,
+                               AuditEventService auditEventService) {
         this.workItemRepository = workItemRepository;
         this.eventPublisher = eventPublisher;
+        this.auditEventService = auditEventService;
     }
 
     @Override
@@ -140,7 +144,9 @@ public class WorkItemServiceImpl implements WorkItemService {
         }
         String corrId = item.getBusinessKey() != null && item.getBusinessKey().length() > 64
                 ? item.getBusinessKey().substring(0, 64) : item.getBusinessKey();
-        eventPublisher.publishEvent(new OperationsEvent(
+        // completeIfActive 可能在另一个 BEFORE_COMMIT 监听器中执行（例如真实 Payment → BillPaidEvent）。
+        // 此处必须直接加入当前事务，不能再次发布嵌套事务事件，否则该轮 BEFORE_COMMIT 不会消费。
+        auditEventService.append(new OperationsEvent(
                 UUID.randomUUID(),
                 tenantId, item.getCommunityId(),
                 Instant.now(), item.getBusinessDomain(),

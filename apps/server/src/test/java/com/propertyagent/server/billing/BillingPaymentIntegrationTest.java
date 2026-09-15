@@ -1,5 +1,6 @@
 package com.propertyagent.server.billing;
 
+import com.propertyagent.server.operations.api.AuditEventService;
 import io.minio.MinioClient;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
@@ -14,6 +15,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -36,6 +38,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -79,13 +83,15 @@ class BillingPaymentIntegrationTest {
     @Autowired ObjectMapper objectMapper;
     @Autowired PasswordEncoder passwordEncoder;
     @MockitoBean MinioClient minioClient;
+    @MockitoSpyBean AuditEventService auditEventService;
 
     private final JdbcTemplate seed = new JdbcTemplate(new DriverManagerDataSource(
             POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
 
     @BeforeEach
     void seedFixture() {
-        seed.execute("TRUNCATE TABLE payment_adjustment,payment_allocation,payment,bill_preview,bill,charge_standard,"
+        seed.execute("TRUNCATE TABLE audit_event,work_item,payment_promise,collection_task,"
+                + "payment_adjustment,payment_allocation,payment,bill_preview,bill,charge_standard,"
                 + "agent_run,conversation_control_event,intent,message,conversation,idempotency_record,"
                 + "property_owner_binding,owner_contact_unit,property_unit,building,owner_account,owner_contact,"
                 + "role_assignment,internal_account,spring_session_attributes,spring_session CASCADE");
@@ -387,6 +393,56 @@ class BillingPaymentIntegrationTest {
         assertEquals(1, billDetail.get("adjustments").size());
     }
 
+    @Test
+    void publicPaymentCompletesDuePromiseWorkItemAndAuditAtomically() throws Exception {
+        UUID billId = insertConfirmedBill("PAY-PROMISE-AUDIT", "2026-09-01", "2026-09-30");
+        DuePromiseFixture fixture = insertDuePromiseWithWorkItem(billId);
+        Auth finance = loginInternal("finance");
+
+        mockMvc.perform(post("/api/v1/payments").with(auth(finance))
+                        .header("Idempotency-Key", "promise-audit-" + fixture.promiseId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(paymentJson(billId.toString(), "200")))
+                .andExpect(status().isCreated());
+
+        assertEquals("FULFILLED", seed.queryForObject(
+                "SELECT status FROM payment_promise WHERE id=?", String.class, fixture.promiseId()));
+        assertEquals("DONE", seed.queryForObject(
+                "SELECT status FROM work_item WHERE id=?", String.class, fixture.workItemId()));
+        assertEquals(1, seed.queryForObject(
+                "SELECT count(*) FROM audit_event WHERE tenant_id=? AND action='WORK_ITEM_COMPLETED'"
+                        + " AND object_type='work_item' AND object_id=? AND from_state='PENDING' AND to_state='DONE'",
+                Integer.class, TENANT, fixture.workItemId()));
+    }
+
+    @Test
+    void publicPaymentRollsBackWhenWorkItemCompletionAuditFails() throws Exception {
+        UUID billId = insertConfirmedBill("PAY-PROMISE-AUDIT-FAIL", "2026-10-01", "2026-10-31");
+        DuePromiseFixture fixture = insertDuePromiseWithWorkItem(billId);
+        doThrow(new IllegalStateException("forced completion audit failure"))
+                .when(auditEventService).append(argThat(event ->
+                        event != null && "WORK_ITEM_COMPLETED".equals(event.action())));
+        Auth finance = loginInternal("finance");
+
+        mockMvc.perform(post("/api/v1/payments").with(auth(finance))
+                        .header("Idempotency-Key", "promise-audit-fail-" + fixture.promiseId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(paymentJson(billId.toString(), "200")))
+                .andExpect(status().is5xxServerError());
+
+        assertEquals("CONFIRMED_UNPAID", seed.queryForObject(
+                "SELECT status FROM bill WHERE id=?", String.class, billId));
+        assertEquals(0, seed.queryForObject(
+                "SELECT count(*) FROM payment WHERE tenant_id=?", Integer.class, TENANT));
+        assertEquals("DUE", seed.queryForObject(
+                "SELECT status FROM payment_promise WHERE id=?", String.class, fixture.promiseId()));
+        assertEquals("PENDING", seed.queryForObject(
+                "SELECT status FROM work_item WHERE id=?", String.class, fixture.workItemId()));
+        assertEquals(0, seed.queryForObject(
+                "SELECT count(*) FROM audit_event WHERE action='WORK_ITEM_COMPLETED' AND object_id=?",
+                Integer.class, fixture.workItemId()));
+    }
+
     // ── Helpers (same patterns as BillingIntegrationTest) ───────────────────
 
     private void insertInternal(String username, String role) {
@@ -412,6 +468,21 @@ class BillingPaymentIntegrationTest {
         return id;
     }
 
+    private DuePromiseFixture insertDuePromiseWithWorkItem(UUID billId) {
+        UUID promiseId = UUID.randomUUID();
+        UUID workItemId = UUID.randomUUID();
+        String businessKey = "promise-due:" + TENANT + ":" + promiseId;
+        seed.update("INSERT INTO work_item(id,tenant_id,community_id,type,status,object_id,summary,"
+                        + "business_key,business_domain,version,created_at,updated_at)"
+                        + " VALUES(?,?,?,'COLLECTION','PENDING',?,'到期承诺跟进',?,'COLLECTION',0,NOW(),NOW())",
+                workItemId, TENANT, COMMUNITY, promiseId, businessKey);
+        seed.update("INSERT INTO payment_promise(id,tenant_id,community_id,bill_id,unit_id,owner_account_id,"
+                        + "promised_date,amount,status,follow_up_task_id,version,created_at,updated_at)"
+                        + " VALUES(?,?,?,?,?,?,CURRENT_DATE-1,200,'DUE',?,1,NOW(),NOW())",
+                promiseId, TENANT, COMMUNITY, billId, UNIT, PRIMARY_OWNER, workItemId);
+        return new DuePromiseFixture(promiseId, workItemId);
+    }
+
     private String paymentJson(String billId, String amount) {
         return "{\"amount\":" + amount + ",\"paidAt\":\"2026-04-01T09:00:00Z\","
                 + "\"method\":\"BANK_TRANSFER\",\"reference\":\"BANK-001\","
@@ -419,6 +490,8 @@ class BillingPaymentIntegrationTest {
     }
 
     private record Auth(String session, String xsrf) { }
+
+    private record DuePromiseFixture(UUID promiseId, UUID workItemId) { }
 
     private Auth loginInternal(String username) throws Exception {
         return login("/api/v1/auth/internal/login",

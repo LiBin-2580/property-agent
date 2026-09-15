@@ -1,7 +1,7 @@
 ---
 title: 变更日志
 status: Active
-version: 1.12.14
+version: 1.12.15
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -22,6 +22,8 @@ related_documents:
 ## Unreleased
 
 ### Fixed
+
+- 缴费承诺完成审计：真实 Payment 在 `BillPaidEvent` 的事务提交前监听阶段完成跟进 WorkItem 时，改为把 `WORK_ITEM_COMPLETED` 直接写入同一事务，避免嵌套事务事件遗漏；审计写入失败会连同缴费、承诺和 WorkItem 状态整体回滚。
 
 - 客服 Agent 转人工提示：CUSTOMER_SERVICE `create-work-item` 现在可信绑定源对话并执行接管/暂停门禁，WorkItem 与 `OPEN → WAITING_STAFF` 同事务完成；管理端对话详情显示“Agent 已转人工”横幅，错绑/接管拒绝不产生副作用。
 

@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.90.0
+version: 1.93.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -41,7 +41,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1—M7 已完成并归档。2026-09-15 P010-13/14 Review follow-up 关闭 4 P1/1 P2：缴费方式归一增加记录/状态子意图证据门禁；客服转人工补 objectId、WorkItem 类型白名单和门禁后并发接管回滚；两张截图已显式纳入版本控制。受影响 Java 53/53、Web 102/102、OpenAPI/Client/typecheck/lint/build 通过，Python 未改动并沿用同基线 130/130；真实 MiMo 正向回答与负向拒答转人工均通过。最终完整 Java 为 726/729，未修改的 `WorkerFailedTaskLifecycleIntegrationTest` 3/3 单独重跑仍失败（任务保持 PENDING/Worker 未进入 handler），因此完整门禁保持未通过并单独交接。真实日期人工复核、正式录屏和签字仍 Pending，P009/P010 保持 Active，不进入 M9。
+M1—M7 已完成并归档。2026-09-15 真实日期承诺复核发现 P010-15：Payment 已使账单 `PAID`、承诺 `FULFILLED`、WorkItem `DONE`，但嵌套 `BEFORE_COMMIT` 事件导致 `WORK_ITEM_COMPLETED` 审计遗漏。现已改为在 WorkItem 完成事务内直接追加审计，并补公开 `POST /payments` 原子成功/失败回滚集成回归；受影响 Java 68/68、完整 Java 731/731、Python 130/130、Web 102/102 及统一门禁全部通过。Quality Spec v1.3.10 已补齐公开 Payment 与审计失败整事务回滚要求，独立 Review Approved。原真实样本已终态，不能回写历史冒充复验；下一次自然到期样本仍需人工确认管理端审计可见。P009/P010 保持 Active，不进入 M9；正式录屏、自然样本复验和签字 Pending。
 
 ## 当前负责人
 
@@ -106,14 +106,13 @@ M1—M7 已完成并归档。2026-09-15 P010-13/14 Review follow-up 关闭 4 P1/
 
 ## 进行中
 
-- P009-M8（Agent 治理、审计与运营看板）：**Active，UAT follow-up Review Approved**。桌面页面、缴费承诺登记和移动端 UAT 已通过；承诺到期人工跟进、录屏、签字 Pending。
-- P010-M10（UAT 问题修复）：**Active**。P010-01～14 已完成实现、自动验证与对应浏览器 UAT；承诺到期真实日期人工复核、录屏、签字 Pending。
+- P009-M8（Agent 治理、审计与运营看板）：**Active，UAT follow-up Review Approved**。桌面页面、缴费承诺登记和移动端 UAT 已通过；下一次自然到期样本的完成审计复验、录屏、签字 Pending。
+- P010-M10（UAT 问题修复）：**Active，P010-15 Review Approved**。P010-01～15 已完成代码、自动回归和完整门禁；下一次自然到期样本人工复验、录屏和签字 Pending。
 
 ## 下一步
 
-1. **演示证据**：补正式录屏索引和负责人签字；不得用自动化结果代替人工结论。
-2. **承诺到期跟进**：到达承诺日期后人工确认 WorkItem；未到期前沿用自动验证，不改时钟或数据库冒充通过。
-3. **M8 关闭与 M9**：上述人工项通过后归档 P009/P010，再启动容量、性能、eval、恢复演练和比赛交付包。P010-11 新鲜账单页面补证已于 2026-09-14 完成。
+1. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 `WORK_ITEM_COMPLETED / PENDING → DONE`；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
+2. **M8 关闭与 M9**：上述人工项通过后归档 P009/P010，再启动容量、性能、eval、恢复演练和比赛交付包。P010-11 新鲜账单页面补证已于 2026-09-14 完成。
 
 ## 当前阻塞
 
@@ -132,7 +131,7 @@ M1—M7 已完成并归档。2026-09-15 P010-13/14 Review follow-up 关闭 4 P1/
 - `docs/plans/completed/P007-m5-workorder-and-approval.md`（已完成并归档，2026-08-31；M5 报修工单闭环与 L2 审批交付，PR #32 合入 main）
 - `docs/plans/completed/P008-m7-collection-and-disputes.md`（已完成并归档，2026-09-01；M7 智能追缴交付，含 create-work-order 接线，PR #33 合入 main）
 - `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.3.14；P010-12 并发 Review 通过，真实日期复核/录屏/签字待完成，负责人曾旭辉）
-- `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.18；P010-01～14 已完成实现、自动验证与对应浏览器 UAT）
+- `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.22；P010-01～15 已完成实现、自动验证和独立 Review，下一次自然到期人工复验/录屏/签字 Pending）
 
 ## 当前验证状态
 

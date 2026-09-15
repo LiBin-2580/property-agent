@@ -361,7 +361,37 @@
 | 截图 | [`screenshots/P010-12-before-due-20260914.png`](screenshots/P010-12-before-due-20260914.png) |
 | 截图 SHA-256 | `84CC496867E68D7ADA2EAA1B4909DE3CF50C7D797C53751258428D246B00CFFB` |
 
-- [ ] 2026-09-15 09:00 后完成真实日期人工复核：先保存 `DUE + PENDING + WORK_ITEM_CREATED`，再正常缴费并保存 `FULFILLED + DONE + WORK_ITEM_COMPLETED`。
+- [x] 2026-09-15 09:00 后已执行真实日期人工复核，未改系统时钟或直接更新业务表。
+
+| 实测阶段 | 真实结果 |
+|---|---|
+| 到期扫描 | Java 启动后生产 Worker 于 `2026-09-15 10:08:00 Asia/Shanghai` 领取既有每日扫描任务并置为 `SUCCEEDED` |
+| 承诺到期 | `f9c3fc1f-ce61-475d-9ff9-701aa6fb45c0`：`RECORDED → DUE`，`followUpTaskId=b8495d11-d9a0-4d15-a737-ef12de259226` |
+| 到期待办 | `b8495d11-d9a0-4d15-a737-ef12de259226`：`COLLECTION / PENDING`，稳定 business key 唯一 |
+| 创建审计 | `WORK_ITEM_CREATED / SUCCESS / → PENDING`，事件 `f286964b-d621-4094-af18-e8f25b6d652a` |
+| 正常缴费 | 通过公开 `POST /payments` 登记 `25.00`，Payment `7ba74183-e248-464a-b7e4-a11ebecc0bcf`，目标账单未缴变为 `0.00`、状态 `PAID` |
+| 缴费联动 | 承诺进入 `FULFILLED`（version 3），关联 WorkItem 进入 `DONE`；公开 API 与数据库一致 |
+| 完成审计 | **失败**：按 WorkItem ID 查询 `WORK_ITEM_COMPLETED` 返回 0 条；日志虽记录 `work_item_completed`，但审计表与管理端均无事件 |
+
+- [x] 第一阶段 `DUE + PENDING + WORK_ITEM_CREATED` 通过。
+- [x] 第二阶段业务状态 `FULFILLED + DONE` 通过。
+- [ ] 第二阶段 `WORK_ITEM_COMPLETED` 审计未通过，登记 `P010-15`；真实日期总体复核保持失败，修复后需重新验证审计写入。
+
+| 截图 | SHA-256 |
+|---|---|
+| [`screenshots/P010-12-due-work-item-created-20260915.png`](screenshots/P010-12-due-work-item-created-20260915.png) | `6FFE91BA87189BEFF09D076452B32CB3CD6F7559F33EE40E8DBB12C107A7DB34` |
+| [`screenshots/P010-12-paid-fulfilled-done-20260915.png`](screenshots/P010-12-paid-fulfilled-done-20260915.png) | `0A9425162FA64A68B6EB3BF71569BC2B3729AF3B12E96DA50BEE0AD3E67E2A48` |
+| [`screenshots/P010-12-missing-work-item-completed-audit-20260915.png`](screenshots/P010-12-missing-work-item-completed-audit-20260915.png) | `1322E65336145B8009EEFFB07547D1276DDB8224521551D550E647811A95ECF2` |
+
+### 2026-09-15 P010-15 修复复核
+
+- [x] 公开 `POST /payments` 集成测试先复现 `PAID + FULFILLED + DONE` 但完成审计为 0。
+- [x] WorkItem 完成路径改为在当前事务内直接追加 `WORK_ITEM_COMPLETED`，避免 `BEFORE_COMMIT` 监听器中的嵌套事件丢失。
+- [x] 修复后公开 Payment 正向断言唯一 `WORK_ITEM_COMPLETED / PENDING → DONE`；反向强制审计失败时，账单、Payment、承诺和 WorkItem 全部回滚。
+- [x] 受影响回归 68/68：Billing Payment 10、Collection 51、WorkItem 单元 3、WorkItem PostgreSQL 4。
+- [x] 统一 `npm run verify` 全绿：Java 731/731、Python 130/130、Web 102/102，OpenAPI/Client、typecheck、Lint、build 均通过。
+- [x] 独立 Review Approved：无代码 Blocking/P1/P2；唯一 P2 文档缺口已由 Quality Spec v1.3.10 补齐公开 Payment 入口及审计失败整事务回滚要求。
+- [ ] 原真实样本已终态，缺失历史事件不追补；当前无第二个 `DUE + 未缴 + PENDING` 样本。下一次自然到期样本缴清后，需在管理端人工确认唯一完成审计并补截图。
 
 **验收人签名：** ________________
 **日期：** ________________

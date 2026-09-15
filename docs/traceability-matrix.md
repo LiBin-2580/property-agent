@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.0.13
+version: 1.0.15
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -123,7 +123,7 @@ related_documents:
 | FR-COL-002 | BR-001、INV-008 | PAGE-COL-001 | ENTITY-COL-001、STATE-COL-001 | listCollectionTasks、listReminders | 不适用（确定性防重） | AC-017、AC-030 | TEST-COL-001、TEST-COL-007 | Ready |
 | FR-COL-003 | BR-016、INV-010 | PAGE-COL-001、PAGE-OWN-003、FLOW-006 | ENTITY-COL-001、STATE-COL-001 | agentSendReminder、skipReminder、listReminders | AGENT-003（L1 兜底发送）；send-reminder（默认 Worker 执行，双入口） | AC-017、AC-030 | TEST-COL-007 | Ready |
 | FR-COL-004 | BR-001 | PAGE-COL-001 | ENTITY-COL-001 | listReminders、getCollectionTask | 不适用 | AC-017、AC-030 | TEST-COL-007 | Ready |
-| FR-COL-005 | BR-015 | PAGE-COL-001、PAGE-OWN-003、FLOW-006 | ENTITY-COL-002、STATE-PROM-001 | agentRecordPromise、listPaymentPromises、listOwnerPaymentPromises | AGENT-003（L1 承诺记录 + 原对话确定性确认）；record-payment-promise | AC-018 | TEST-COL-002、TEST-COL-008、TEST-SM-007 | Ready |
+| FR-COL-005 | BR-015 | PAGE-COL-001、PAGE-OWN-003、FLOW-006 | ENTITY-COL-002、STATE-PROM-001 | agentRecordPromise、listPaymentPromises、listOwnerPaymentPromises | AGENT-003（L1 承诺记录 + 原对话确定性确认）；record-payment-promise | AC-018 | TEST-COL-002、TEST-COL-008、TEST-SM-007 | Ready（P010-15 公开 Payment 原子成功/回滚回归通过；自然样本人工复验 Pending） |
 | FR-COL-006 | BR-025、INV-010 | PAGE-COL-001、FLOW-006 | ENTITY-COL-003、STATE-DSP-001 | agentPauseDispute、listServiceDisputes、getServiceDispute | AGENT-003（L1 争议暂停）；pause-collection-dispute | AC-019、AC-035 | TEST-COL-003、TEST-COL-008、TEST-SM-008 | Ready |
 | FR-COL-007 | BR-016、INV-010 | PAGE-COL-001 | ENTITY-COL-003、STATE-DSP-001 | getServiceDispute、listReminders | AGENT-003（暂停期间写工具拒绝） | AC-019 | TEST-COL-003 | Ready |
 | FR-COL-008 | BR-017、INV-004 | PAGE-COL-001、PAGE-AGT-001、FLOW-006 | ENTITY-COL-003、STATE-DSP-001、STATE-APR-001 | agentSuggestRecovery、requestCollectionRecovery、approveApprovalRequest | AGENT-003（L1 建议）；suggest-collection-recovery；审批仅 ROLE-003 | AC-020 | TEST-COL-004、TEST-SM-008 | Ready |
@@ -242,3 +242,5 @@ related_documents:
 - 2026-09-14：P010-12 Review follow-up 增加到期扫描/缴费并发一致性、WorkItem 自动 `DONE` 与审计，仍复用 STATE-PROM-001、ENTITY-OPS-001 和 TEST-COL-008（v1.0.11）。
 - 2026-09-14：P010-13/14 为 `FR-CS-005/007` 补短中文检索、转人工可信绑定/状态原子性和管理端横幅自动回归映射（v1.0.12）。
 - 2026-09-15：P010-13/14 Review follow-up 为既有测试映射补缴费子意图 hard-negative、客服 WorkItem 参数/类型白名单和门禁后并发接管回滚覆盖（v1.0.13）。
+- 2026-09-15：真实日期复核发现 P010-15，`FR-COL-005` 因真实 Payment 路径缺 `WORK_ITEM_COMPLETED` 审计改为 Blocked，修复并复测前不得恢复 Ready（v1.0.14）。
+- 2026-09-15：P010-15 将 WorkItem 完成审计改为同事务直接追加，公开 Payment 成功路径与审计失败整体回滚回归通过，`FR-COL-005` 恢复 Ready；下一次自然到期样本人工复验作为 UAT 证据继续跟踪（v1.0.15）。
