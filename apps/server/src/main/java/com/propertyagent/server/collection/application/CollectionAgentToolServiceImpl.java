@@ -63,7 +63,7 @@ public class CollectionAgentToolServiceImpl implements CollectionAgentToolServic
         CollectionDtos.PaymentPromiseResponse r = promiseService.createPromise(
                 tenantId, communityId, billId, unitId, ownerAccountId,
                 promisedDate, amount, sourceMessageId);
-        return new PromiseResult(r.id(), r.billId(), r.promisedDate(), r.amount(), r.status());
+        return new PromiseResult(r.id(), r.billId(), r.billNo(), r.promisedDate(), r.amount(), r.status());
     }
 
     @Override

@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.63.0
+version: 1.95.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-05
+last_updated: 2026-09-15
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -15,9 +15,8 @@ source_of_truth_for:
 related_documents:
   - docs/00-index.md
   - docs/09-delivery-plan.md
-  - docs/plans/completed/P001-full-project-documentation-system.md
-  - docs/plans/completed/P002-m1-engineering-foundation.md
-  - docs/plans/completed/P003-m2-identity-and-ledger.md
+  - docs/plans/active/P009-m8-agent-governance-audit-and-operations.md
+  - docs/plans/active/P010-m10-uat-issue-fixes.md
   - docs/decisions/ADR-001-multitenant-foundation.md
   - docs/decisions/ADR-002-agent-risk-levels.md
   - docs/decisions/ADR-003-langgraph-agent-runtime.md
@@ -31,17 +30,18 @@ related_documents:
   - docs/decisions/ADR-011-mybatis-plus-data-access.md
   - docs/decisions/ADR-012-infrastructure-security-reliability.md
   - docs/decisions/ADR-013-internal-service-auth.md
+  - docs/decisions/ADR-014-m4-customer-service-runtime-boundaries.md
 ---
 
 # 当前项目状态
 
 ## 当前版本
 
-物业 Agent V1 实现阶段。M1—M7 已完成并归档，M5 create-work-order 已接线。比赛交付日期为 2026 年 9 月 5 日，比赛后继续用于商务推广。
+物业 Agent V1 实现阶段。M1—M7 已完成并归档，M8 收尾与 UAT 修复进行中（见"进行中"）。比赛交付日 2026-09-05 已过，项目按既定计划继续用于商务推广。
 
 ## 当前里程碑
 
-M1—M7 已完成并归档。M8 全部阶段实现完成；M8-4、M8-5 与 M8-6 已于 2026-09-05 通过独立 Review。M8-6 代码为 `41d2996`，Java 全量 631/631。继续 M8-7 独立 Review，随后执行人工 UAT。
+M1—M7 已完成并归档。2026-09-15 真实日期承诺复核发现 P010-15：Payment 已使账单 `PAID`、承诺 `FULFILLED`、WorkItem `DONE`，但嵌套 `BEFORE_COMMIT` 事件导致 `WORK_ITEM_COMPLETED` 审计遗漏。现已改为在 WorkItem 完成事务内直接追加审计，并补公开 `POST /payments` 原子成功/失败回滚集成回归；受影响 Java 68/68、完整 Java 731/731、Python 130/130、Web 102/102 及统一门禁全部通过。Quality Spec v1.3.10 已补齐公开 Payment 与审计失败整事务回滚要求，独立 Review Approved。原真实样本已终态，不能回写历史冒充复验；下一次自然到期样本仍需人工确认管理端审计可见。P009/P010 保持 Active，不进入 M9；正式录屏、自然样本复验和签字 Pending。
 
 ## 当前负责人
 
@@ -106,13 +106,13 @@ M1—M7 已完成并归档。M8 全部阶段实现完成；M8-4、M8-5 与 M8-6 
 
 ## 进行中
 
-- P009-M8（Agent 治理、审计与运营看板）：**M8 全部实现与修复已合入 main**（PR #35 + PR #37，2026-09-05，main HEAD `209506c`）。**M8 全部八阶段独立 Review 已完成**（M8-1 补记、M8-2/3/4/5/6/7 均通过，证据与 Review 记录见 evidence/）；M8 范围专项 188/188、Java 全量 633/633、前端 92/92；API v1.1.3。剩余工作：TEST-UAT-001 人工 UAT（负责人曾旭辉）。
-- **M8 链路八断点修复已完成并合入 main**（PR #35）：业主消息触发 Agent（发送方语义对齐 AI Agent Spec §6.3，客服补录触发以方案 A 为准；PAUSED 双级检查——发布侧 ConversationAutomationGate 预拦 + 监听侧与 processing_state 置位原子拦截）、Java→Runtime 端口 8000→8081、registry.py 四个 M4 工具路径 `/internal/tools/`→`/internal/agent-tools/`、payload 422、checkpoint 连接、main.py 依赖注入、list_run_metadata 自死锁、reply-message 双层幂等冲突解耦、Agent Runtime IDE 直跑支持（自动加载 .env）。
+- P009-M8（Agent 治理、审计与运营看板）：**Active，UAT follow-up Review Approved**。桌面页面、缴费承诺登记和移动端 UAT 已通过；下一次自然到期样本的完成审计复验、录屏、签字 Pending。
+- P010-M10（UAT 问题修复）：**Active，P010-15 Review Approved**。P010-01～15 已完成代码、自动回归和完整门禁；下一次自然到期样本人工复验、录屏和签字 Pending。
 
 ## 下一步
 
-1. **M8 人工 UAT**：M8 全部八阶段独立 Review 已完成（2026-09-05），执行 TEST-UAT-001 人工验收脚本。
-2. **M9 交付收尾**：容量、性能（k6 P95≤1s）与里程碑级 DoD。
+1. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 `WORK_ITEM_COMPLETED / PENDING → DONE`；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
+2. **M8 关闭与 M9**：上述人工项通过后归档 P009/P010，再启动容量、性能、eval、恢复演练和比赛交付包。P010-11 新鲜账单页面补证已于 2026-09-14 完成。
 
 ## 当前阻塞
 
@@ -130,21 +130,25 @@ M1—M7 已完成并归档。M8 全部阶段实现完成；M8-4、M8-5 与 M8-6 
 - `docs/plans/completed/P006-m4-agent-runtime-and-customer-service-agent.md`（已完成并归档，2026-08-31；M4 Agent 运行时底座与客服 Agent 交付，M4 里程碑完成）
 - `docs/plans/completed/P007-m5-workorder-and-approval.md`（已完成并归档，2026-08-31；M5 报修工单闭环与 L2 审批交付，PR #32 合入 main）
 - `docs/plans/completed/P008-m7-collection-and-disputes.md`（已完成并归档，2026-09-01；M7 智能追缴交付，含 create-work-order 接线，PR #33 合入 main）
-- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.2.3；M8 全部阶段实现完成，M8-4/M8-5/M8-6 独立 Review 已通过，等待 M8-7 Review 与人工 UAT，负责人曾旭辉）
+- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.3.14；P010-12 并发 Review 通过，真实日期复核/录屏/签字待完成，负责人曾旭辉）
+- `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.22；P010-01～15 已完成实现、自动验证和独立 Review，下一次自然到期人工复验/录屏/签字 Pending）
 
 ## 当前验证状态
 
-- Git：PR #35（M8 主体与链路八断点修复）与 PR #37（M8-5/M8-6 Review 修复与证据）已全部合入 main（2026-09-05，HEAD `209506c`）；M8 交付分支已清理。
+- Git：`origin/main` 最新为 PR #39 合并（M8 Review 完成记录，`881c98e`）；当前分支 `feat/m8-agent-governance-operations` 领先 main 30 个提交（P009 UAT 收尾与 P010-01~15 修复），尚未合回 main。
 - 文档体系：全部稳定文档 Active，追踪矩阵 87 行 `Ready`，无未关闭阻塞级问题。
 - 产品代码基线：
-  - Java：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9，Modulith 模块结构验证通过；Flyway V1~V24.3 已落地，`application_role` 无 BYPASSRLS 受 RLS 约束。
+  - Java：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9，Modulith 模块结构验证通过；Flyway V1~V24.4 已落地，`application_role` 无 BYPASSRLS 受 RLS 约束。
   - 前端：Vue 3.5.41 + Vite 7.3.6 + Element Plus 2.14.4，`vue-tsc`/ESLint/build 全绿；`packages/api-client` 生成 Client 入 Git，`check:client` 通过。
-  - Agent Runtime：Python 3.13.12 + FastAPI + LangGraph 1.2.10，`ruff`/`mypy`/`pytest`（89 个）全绿；`serviceAuth` 契约两端落地；Model Gateway 完成真实 HTTP mock 网关连通验证。
+  - Agent Runtime：Python 3.13.12 + FastAPI + LangGraph 1.2.10，`ruff`/`mypy`/`pytest`（130 个）全绿；`serviceAuth` 契约两端落地；Model Gateway 完成真实 HTTP mock 网关连通验证。
 - 测试基线：
-  - Java：631/631 全绿；其中 M8 范围专项 188/188，M8-6 最终复审专项 38/38。
-  - 前端：92/92 全绿，typecheck/lint(0 errors)/test/build 全部 exit 0。
-  - Python：89/89 全绿（含 13 个 collection eval + 1 个路由测试）。
-  - Migration：V1~V24.3 全部通过。
+  - Java：2026-09-15 P010-15 最终统一门禁 731/731，0 failure/error/skip（含公开 `POST /payments` 审计失败整事务回滚回归，此前 Worker 生命周期 3 项既有失败未复现）；2026-09-14 P010-12 Review 后曾为 718/718。
+  - 2026-09-13 UAT 修复 Java：首次完整门禁 710 项中 2 项既有 Worker 时序失败，该类单独复跑 3/3；第二次完整门禁 710/710。
+  - 2026-09-14 Review follow-up Java：受影响专项 101/101；首次完整 714 项有 1 项旧测试夹具未适配新必填来源字段及 2 项 Worker 时序抖动，修正夹具并复跑安全+Worker 4/4；最终 `clean verify` 714/714，0 failure/error/skip，JAR 生成。
+  - Web：2026-09-15 完整门禁 102/102；typecheck、lint（0 error/43 个存量 warning）、build 全部 exit 0；Chrome/Edge 390×844 各 5/5，1440×900 桌面布局回归通过（2026-09-14 为 101/101）。
+  - Python：2026-09-15 当前完整门禁 130/130、ruff、mypy 通过；覆盖结构化拒绝传播、账单唯一选择及日期/金额消歧。
+  - OpenAPI/Client：v1.1.7 校验通过（72 个存量 warning），Client 重生成无漂移且 `check:client` 通过；P010-11 仅补充 record-payment-promise 原子确认副作用，Schema 不变。
+  - Migration：V1~V24.4 全部通过。
 - CI 流水线（`.github/workflows/ci.yml`）按 Quality Spec §18 编排，PR/主干阻塞失败阻止合并。
 - M1 验收（2026-08-12）：P002-M1-6 人工验收清单 A—D 全部通过。P001 归档。
 - M2 验收（2026-08-19，P003-M2-6）：US-001/US-002 完整链路通过，AC-001~005/AC-028 验收完成。P003 归档。

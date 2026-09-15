@@ -17,12 +17,16 @@ class AgentContextQueryRequest(BaseModel):
     """agentQueryContext 请求（L1 只读）。"""
 
     conversationId: str = Field(description="对话 ID（UUID）")
+    currentMessageId: str | None = Field(
+        default=None,
+        description="本次触发消息 ID（从历史中排除）",
+    )
 
 
 class KnowledgeSearchRequest(BaseModel):
     """agentKnowledgeSearch 请求（L1 只读）。"""
 
-    query: str = Field(min_length=1, max_length=500, description="搜索关键词")
+    query: str = Field(min_length=1, max_length=200, description="搜索关键词")
     limit: int = Field(default=5, ge=1, le=10, description="返回结果数量")
 
 
@@ -51,6 +55,13 @@ class AgentCreateWorkItemRequest(BaseModel):
     objectId: str | None = Field(default=None, description="关联对象 ID（可空）")
     summary: str = Field(min_length=1, max_length=2000, description="材料摘要")
     attachmentIds: list[str] = Field(default_factory=list, description="附件 ID 列表")
+
+
+class AgentCollectionHandoffRequest(BaseModel):
+    """客服 Run 向独立 Collection Run 交接。"""
+
+    conversationId: str = Field(description="原始对话 ID（UUID）")
+    messageId: str = Field(description="原始消息 ID（UUID）")
 
 
 # ── M5 维修 Agent 工具输入模型 ──
@@ -114,11 +125,12 @@ class AgentRequestApprovalRequest(BaseModel):
 class AgentRecordPromiseRequest(BaseModel):
     """record-payment-promise 请求（L1 写，需幂等键）。"""
 
-    collectionTaskId: str = Field(description="催缴任务 ID（UUID）")
-    billId: str | None = Field(default=None, description="账单 ID（UUID）")
+    conversationId: str = Field(description="来源对话 ID（UUID）")
+    messageId: str = Field(description="来源消息 ID（UUID）")
+    unitId: str | None = Field(default=None, description="房屋 ID（UUID）")
+    billId: str = Field(description="账单 ID（UUID）")
     promisedDate: str = Field(description="承诺日期 YYYY-MM-DD")
     amount: str | None = Field(default=None, description="承诺金额")
-    sourceMessageId: str = Field(description="来源消息 ID（UUID）")
 
 
 class AgentPauseCollectionDisputeRequest(BaseModel):

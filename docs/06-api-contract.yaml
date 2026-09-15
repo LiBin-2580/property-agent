@@ -1,13 +1,13 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.3
+  version: 1.1.7
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-09-05
+  last_updated: 2026-09-14
   last_reviewed: 2026-08-27
   source_of_truth_for:
     - HTTP API 字段与协议
@@ -22,12 +22,12 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.3
+  version: 1.1.7
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
 
-    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.3；每次契约修订递增。
+    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.7；每次契约修订递增。
 
     权威事实来源：
     - 需求与验收：docs/02-v1-prd.md
@@ -3262,6 +3262,34 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ToolResult'
+  /internal/agent-tools/handoff-collection:
+    post:
+      operationId: agentHandoffCollection
+      tags: [agent-tools]
+      x-internal: true
+      summary: 客服 Agent 安全交接财务追缴 Agent
+      description: L1 写：仅 CUSTOMER_SERVICE Run 可按原始 conversationId/messageId 幂等登记独立
+        COLLECTION Run；Collection 写工具仍只接受可信 COLLECTION Run，不允许客服 Run 直接越权调用。
+      security:
+        - serviceAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/AgentRunHeader' }
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentCollectionHandoffRequest'
+      responses:
+        '200':
+          description: Collection Run 已登记或幂等重放
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ToolResult'
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
   /internal/agent-tools/pause-collection-dispute:
     post:
       operationId: agentPauseDispute
@@ -3320,7 +3348,11 @@ paths:
       tags: [agent-tools]
       x-internal: true
       summary: 记录缴费承诺
-      description: L1 写：识别明确承诺并记录（FR-COL-005、AC-018）；承诺不改变账单余额（BR-015）。
+      description: >-
+        L1 写：识别明确承诺并记录（FR-COL-005、AC-018）；服务端以来源 conversationId 的可信
+        unitId 约束 billId，不接受跨房屋目标；校验通过后在同一事务写入承诺及包含可信账单号、
+        承诺日期和可用金额的确定性确认消息。归属校验、承诺或确认任一步失败时整体回滚，不返回成功；
+        幂等重放不重复写承诺或消息。承诺不改变账单余额（BR-015）。
       security:
         - serviceAuth: []
       parameters:
@@ -3334,7 +3366,7 @@ paths:
               $ref: '#/components/schemas/AgentRecordPromiseRequest'
       responses:
         '200':
-          description: 承诺已记录
+          description: 承诺与原对话确定性确认消息已原子写入
           content:
             application/json:
               schema:
@@ -5412,6 +5444,10 @@ components:
       additionalProperties: false
       properties:
         conversationId: { type: string, format: uuid }
+        currentMessageId:
+          type: [string, 'null']
+          format: uuid
+          description: 本次触发消息 ID；服务端仅用于从 recentMessages 排除该消息。
     AgentContextResponse:
       type: object
       properties:
@@ -5432,7 +5468,7 @@ components:
         bills:
           type: array
           description: 客服账单摘要（FR-CS-010）
-          items: { $ref: '#/components/schemas/CustomerServiceBillSummary' }
+          items: { $ref: '#/components/schemas/AgentBillSummary' }
         workOrders:
           type: array
           items:
@@ -5446,6 +5482,31 @@ components:
         disputes:
           type: array
           items: { $ref: '#/components/schemas/ServiceDisputeResponse' }
+        recentMessages:
+          type: array
+          maxItems: 10
+          description: 同一对话的有界历史消息，按时间升序；排除当前触发消息，内容最多 500 字符，仅用于本次 Agent Run。
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, senderType, content, createdAt]
+            properties:
+              id: { type: string, format: uuid }
+              senderType: { $ref: '#/components/schemas/SenderType' }
+              content: { type: string, maxLength: 500 }
+              createdAt: { type: string, format: date-time }
+    AgentBillSummary:
+      type: object
+      additionalProperties: false
+      required: [billId, billNo, feeType, unpaidAmount, paidAmount, dueDate, status]
+      properties:
+        billId: { type: string, format: uuid }
+        billNo: { type: string, description: 账单号，用于把业主原消息中的明确账单引用绑定到 billId }
+        feeType: { $ref: '#/components/schemas/FeeType' }
+        unpaidAmount: { $ref: '#/components/schemas/Money' }
+        paidAmount: { $ref: '#/components/schemas/Money' }
+        dueDate: { type: string, format: date-time }
+        status: { $ref: '#/components/schemas/BillStatus' }
     KnowledgeSearchRequest:
       type: object
       required: [query]
@@ -5523,6 +5584,13 @@ components:
         recommendationReason: { type: string, maxLength: 500 }
         confidence: { type: number, minimum: 0, maximum: 1 }
         targetVersion: { type: string, description: 工单版本（服务器仍重新读取并校验当前版本） }
+    AgentCollectionHandoffRequest:
+      type: object
+      additionalProperties: false
+      required: [conversationId, messageId]
+      properties:
+        conversationId: { type: string, format: uuid }
+        messageId: { type: string, format: uuid }
     WorkOrderContextResponse:
       type: object
       required: [workOrder, validCandidates]
@@ -5574,7 +5642,7 @@ components:
         templateId: { type: string }
     AgentRecordPromiseRequest:
       type: object
-      required: [promisedDate]
+      required: [conversationId, messageId, billId, promisedDate]
       properties:
         conversationId: { type: string, format: uuid }
         messageId: { type: string, format: uuid }
@@ -5584,10 +5652,10 @@ components:
         amount: { $ref: '#/components/schemas/Money' }
     AgentSuggestRecoveryRequest:
       type: object
-      required: [disputeId, message]
+      required: [disputeId, comment]
       properties:
         disputeId: { type: string, format: uuid }
-        message: { type: string, minLength: 1, maxLength: 500 }
+        comment: { type: string, minLength: 1, maxLength: 500 }
     AgentRequestApprovalRequest:
       type: object
       required: [actionType, targetType, targetId, reason, targetVersion]
@@ -5770,3 +5838,28 @@ x-revisions:
     内容: >-
       M8-6 业主首页状态摘要：新增 getOwnerDashboardSummary（欠费、进行中报修、业主未读消息）；
       listOwnerWorkOrders 增加 status 查询参数；OwnerDashboardSummary 冻结三个必填计数字段。
+  - 版本: 1.1.4
+    日期: 2026-09-06
+    内容: >-
+      M8-7 AgentSuggestRecoveryRequest 字段统一：message→comment，与 Java Controller
+      AgentSuggestCollectionRecoveryRequest(disputeId, comment) 对齐。
+  - 版本: 1.1.5
+    日期: 2026-09-09
+    内容: >-
+      P010 客服 Agent 有界对话上下文：AgentContextResponse 新增 recentMessages（最多 10 条、
+      单条最多 500 字符、排除当前触发消息），供本次 Run 避免重复追问；消息事实仍以 Java
+      property_app 为准，不进入 Agent Checkpoint。
+  - 版本: 1.1.6
+    日期: 2026-09-14
+    内容: >-
+      UAT 缴费承诺安全交接：新增 handoff-collection 内部工具，由可信 CUSTOMER_SERVICE
+      父 Run 幂等登记独立 COLLECTION 子 Run，并绑定原始 conversationId/messageId；
+      record-payment-promise 请求统一为 conversationId/messageId/unitId/billId/promisedDate/amount，
+      其中来源与账单为必填；内部 AgentBillSummary 增加 billNo 以从原始消息精确绑定 billId，
+      不扩大公开客服账单摘要字段。
+  - 版本: 1.1.7
+    日期: 2026-09-14
+    内容: >-
+      P010-11 缴费承诺确认：record-payment-promise 的请求/响应 Schema 不变；补充可观察副作用——
+      来源对话可信 unitId 约束目标 billId；承诺与原对话确定性确认消息同事务写入，跨房屋或其他
+      失败整体回滚，幂等重放不重复，不扩大 COLLECTION 对通用 reply-message 的工具权限。

@@ -26,7 +26,8 @@ import java.util.UUID;
 /**
  * 每日催缴扫描 TaskHandler（M7-2，复用 workflow_task）。
  *
- * <p>扫描条件：CONFIRMED_UNPAID / PARTIALLY_PAID、unpaidAmount &gt; 0、dueDate &lt; 今天。
+ * <p>先将已过承诺日期且仍未缴费的承诺转为 DUE 并创建跟进 WorkItem；再扫描
+ * CONFIRMED_UNPAID / PARTIALLY_PAID、unpaidAmount &gt; 0、dueDate &lt; 今天的账单。
  * 节点：DAY_1/7/15 发送温和提醒；DAY_30 创建 DRAFT_LETTER 并触发审批。
  * 每次执行后登记下一次 09:00 Asia/Shanghai 任务。</p>
  */
@@ -43,8 +44,10 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
     private final CollectionReminderRepository reminderRepository;
     private final ServiceDisputeRepository disputeRepository;
     private final CollectionReminderCommandService reminderCommandService;
+    private final PaymentPromiseApplicationService paymentPromiseService;
     private final TaskEnqueueService taskEnqueue;
     private final CollectionDailyScanServiceImpl self;
+    private final CollectionUnitLockService unitLockService;
 
     public CollectionDailyScanServiceImpl(
             CollectionBillingQueryService billingQuery,
@@ -52,15 +55,19 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
             CollectionReminderRepository reminderRepository,
             ServiceDisputeRepository disputeRepository,
             CollectionReminderCommandService reminderCommandService,
+            PaymentPromiseApplicationService paymentPromiseService,
             TaskEnqueueService taskEnqueue,
-            @Lazy CollectionDailyScanServiceImpl self) {
+            @Lazy CollectionDailyScanServiceImpl self,
+            CollectionUnitLockService unitLockService) {
         this.billingQuery = billingQuery;
         this.taskRepository = taskRepository;
         this.reminderRepository = reminderRepository;
         this.disputeRepository = disputeRepository;
         this.reminderCommandService = reminderCommandService;
+        this.paymentPromiseService = paymentPromiseService;
         this.taskEnqueue = taskEnqueue;
         this.self = self;
+        this.unitLockService = unitLockService;
     }
 
     @Override
@@ -79,6 +86,9 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
         UUID tenantId = ctx.tenantId();
         UUID communityId = ctx.communityId();
         LocalDate today = LocalDate.now(SHANGHAI);
+
+        // 到期承诺转换失败时让当前 WorkflowTask 失败并重试，避免静默漏跟进。
+        paymentPromiseService.transitionDuePromises();
 
         List<CollectionBillingQueryService.UnpaidBillInfo> unpaidBills =
                 billingQuery.findUnpaidBills(tenantId, communityId);
@@ -114,7 +124,12 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public void processBillReminderInNewTransaction(UUID tenantId, UUID communityId,
             CollectionBillingQueryService.UnpaidBillInfo bill, LocalDate today) {
+        unitLockService.lock(tenantId, bill.unitId());
         int arrearsDays = (int) java.time.temporal.ChronoUnit.DAYS.between(bill.dueDate(), today);
+        if (disputeRepository.findOpenByUnitId(tenantId, bill.unitId()).isPresent()) {
+            taskRepository.pauseAllByUnitId(tenantId, bill.unitId(), "DISPUTE");
+            return;
+        }
         CollectionTask task = findOrCreateTask(tenantId, communityId, bill);
         if (task == null) {
             return;
@@ -126,6 +141,7 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
 
         // 检查是否有 OPEN 争议
         if (disputeRepository.findOpenByUnitId(tenantId, task.getUnitId()).isPresent()) {
+            taskRepository.pauseAllByUnitId(tenantId, task.getUnitId(), "DISPUTE");
             return;
         }
 

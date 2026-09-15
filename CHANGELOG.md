@@ -1,11 +1,11 @@
 ---
 title: 变更日志
 status: Active
-version: 1.10.0
+version: 1.12.15
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-29
+last_updated: 2026-09-15
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 已交付用户可见变化
@@ -20,6 +20,34 @@ related_documents:
 格式遵循 Added、Changed、Fixed、Removed、Security 分类。
 
 ## Unreleased
+
+### Fixed
+
+- 缴费承诺完成审计：真实 Payment 在 `BillPaidEvent` 的事务提交前监听阶段完成跟进 WorkItem 时，改为把 `WORK_ITEM_COMPLETED` 直接写入同一事务，避免嵌套事务事件遗漏；审计写入失败会连同缴费、承诺和 WorkItem 状态整体回滚。
+
+- 客服 Agent 转人工提示：CUSTOMER_SERVICE `create-work-item` 现在可信绑定源对话并执行接管/暂停门禁，WorkItem 与 `OPEN → WAITING_STAFF` 同事务完成；管理端对话详情显示“Agent 已转人工”横幅，错绑/接管拒绝不产生副作用。
+
+- 短中文知识检索：“物业费怎么交/如何支付/缴纳”等缴费动作问法在三元组评分前归一，同时保留至少 3 个三元组、主题锚点一致和唯一领先约束；同主题不同动作、跨主题或并列候选继续转人工。
+
+- P010-13/14 Review follow-up：缴费方式检索增加记录/支付状态子意图证据门禁；客服转人工增加 objectId 与 `L3_CASE/CONVERSATION` 类型白名单，并在最终状态写入复核 `AGENT_ACTIVE`，门禁后并发接管会整体回滚 WorkItem 与幂等记录。
+
+- 缴费承诺到期跟进：每日催缴扫描现在先执行 `RECORDED → DUE` 转换并创建唯一 `COLLECTION` WorkItem；转换失败由 WorkflowTask 重试。到期扫描与缴费通过承诺行锁串行化，缴清后自动将关联待办置为 `DONE` 并写审计，不再留下已缴费但仍待跟进的不一致状态。
+
+- 缴费承诺确认：`record-payment-promise` 先用来源对话的可信房屋约束账单，再在同一 Java ToolPipeline 事务内原子写入承诺与原对话确定性确认消息；确认失败整体回滚，跨房屋/业务拒绝不伪报成功，幂等重放不重复消息。
+
+- 管理端移动布局：767px 以下侧栏默认离屏，新增明确的菜单打开、关闭、遮罩关闭和跳转后自动收起；审计详情抽屉按 `min(560px, 100vw)` 限宽。Chrome/Edge 390×844 与 1440×900 桌面回归通过。
+
+- 缴费承诺 UAT follow-up：客服通过独立 COLLECTION Run 安全交接，不再借用客服身份执行财务工具；交接和承诺写入遵守人工接管/暂停门禁并绑定原始消息；多账单按账单号精确选择，不确定时拒绝写入；服务端拒绝账单-房屋错配、金额超过未缴余额，结构化工具拒绝不再误标 Run 成功。治理表格操作列与审计筛选宽度同步修正。
+
+- M5/M6/M7 跨模块联动修复：恢复审批统一审批行优先锁序，其他审批保持业务对象优先锁序；过期 approve 不再遗留 RUNNING 幂等记录；Collection 与工单两组强制交错均稳定返回业务冲突而非数据库死锁。代码 `1dad1c3`，Java 705/705；第四轮代码复审及 CURRENT 修正后文档复核均 Approved。
+
+- Runtime 二轮修复：就绪检查验证实际 Saver 连接，避免新探针连接掩盖持久化连接断开；修正启动退出码测试假通过并增加空实现变异验证。独立复审已 Approved。
+
+- Runtime 后续边界修复：Checkpoint 初始化独立进程、服务低权限配置白名单、数据库就绪故障 503、启动脚本 HTTP/JSON 门禁（含 Java 字节数组响应）。当前已自动验证，独立复审已 Approved。
+
+- P010 Review follow-up：Checkpoint 改为 `migration_role` 启动期建表/授权、`agent_role` 运行期 DML，恢复双数据库最小权限；业主账号列表按整页批量读取绑定，消除 N+1；内部账号注销失败时保留当前认证并提示重试，避免旧 Session 被路由守卫重新认证。当前完整门禁 Java 693/693、Python 113/113、Web 95/95。
+- P010 自动收口：管理端工单详情补齐验收通过/退回链路及权限/冲突保护；业主账号 API 返回真实绑定房屋并验证跨 Tenant 隔离；管理端与维修端补齐退出登录；业主新建工单和知识来源展示完成自动验证；双数据库配置、JDK 17 启动、Docker `--pull never` 与 Redocly Windows 验证流程完成修正。当前完整门禁 Java 692/692、Python 111/111、Web 95/95；人工浏览器 UAT 与录屏仍待完成。
+- P010 客服 Agent 稳定性：禁用未显式配置时 HTTPX 对 Windows 系统代理的继承，避免本机 Java Tool API 被代理返回 502；中文整句知识检索回退改为“至少 3 个三元组 + 业务主题锚点 + 唯一最高分”，真实连续两轮客服 UAT 已通过。
 
 ### Added
 

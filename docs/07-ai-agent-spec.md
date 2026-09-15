@@ -1,14 +1,14 @@
 ---
 title: 物业 Agent V1 AI Agent 规格
 status: Active
-version: 1.2.0
+version: 1.3.7
 owner: 李彬
 reviewers:
   - 曾旭辉
   - opencode（受李彬委托代曾旭辉执行独立 Review）
   - ZCode（受李彬委托执行 v1.1.0 Review）
-last_updated: 2026-08-26
-last_reviewed: 2026-08-22
+last_updated: 2026-09-15
+last_reviewed: 2026-09-09
 source_of_truth_for:
   - Agent 目标、业务职责与禁止事项
   - Agent 触发条件与输入输出 Schema
@@ -84,8 +84,9 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN → SUCCEEDED | FAILED |
 2. V1 使用非流式结构化输出（JSON mode）；面向业主的普通回答可在后续版本评估流式，不改变本规格其余约束。
 3. 所有模型输出必须通过本地 JSON Schema、枚举、长度与权限校验后才允许进入工具执行管线；校验失败视为模型输出无效，按第 5.4 节降级处理。
 4. Model Gateway 负责：密钥管理、超时、重试、限流、熔断、Prompt 版本、结构化输出拼接与 Schema 校验、Token/时延/结束原因/错误分类观测、供应商响应到内部稳定 DTO 的转换。
-5. 只对未产生业务副作用的模型请求重试（首轮意图/分类请求可重试；已进入工具执行后的失败不再重试模型，走工具失败路径）。
+5. 只对未产生业务副作用的模型请求重试：首轮意图/分类请求可按 Model Gateway 默认策略重试；`knowledge-search` 后的回答模型调用必须显式 `max_retries=0`，失败立即转人工。
 6. 模型上下文只包含完成任务所需的最小必要、已脱敏信息；密钥、密码、跨 Tenant 数据与无权财务字段永不进入 Prompt（System Design §13.3、NFR-SEC-002）。
+7. V1 结构化业务调用通过 Model Gateway 显式关闭 MiMo deep thinking（`thinking.type=disabled`），以满足 15 秒单次请求门禁；当前客服分类和知识回答不依赖额外推理 Token。
 
 ## 4. 统一工具执行与风险门禁
 
@@ -184,7 +185,7 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN → SUCCEEDED | FAILED |
 ```text
 消息到达 → 读取上下文（query-context）→ 意图识别（多意图）→
   分支：
-   A 咨询且有依据 → knowledge-search → reply-message（L1 回答）
+   A 咨询 → knowledge-search → 有真实依据时 reply-message（L1 回答）
    B 信息不足 → reply-message（L1 追问，不得重复已确认信息）
    C 报修意图 → M4 创建 `create-work-item(type=L3_CASE/CONVERSATION)` 转人工；M5 接入维修 Subgraph
    D 缴费/拒缴原因 → M4 创建 `create-work-item(type=CONVERSATION/AGENT_RECOVERY)` 转人工；M7 接入财务追缴 Subgraph
@@ -194,6 +195,10 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN → SUCCEEDED | FAILED |
 - M4 阶段不接入未来维修/财务 Subgraph，不产生假成功；M5/M7 完成对应 Subgraph 后，再按新的里程碑决策切换真实跨 Subgraph 路由。
 - 单条消息多意图（如"漏水还没修好，修好再交费"）必须全部保留并生成等长的内部动作计划；只有所有意图都通过证据、置信度和控制状态校验才允许回复，任一意图不安全则整条消息转人工，不得部分处理。
 - 人工接管后，Agent 输出只作为内部建议（不发送），归还后恢复自动处理（FR-CS-008）。
+- `query-context` 返回同一对话最近 10 条消息（每条最多 500 字符，排除当前触发消息）；模型必须把该有界历史用于识别已确认信息和避免重复追问。消息事实始终以 Java `property_app` 为准，不写入 Agent Checkpoint。
+- 咨询分类阶段不得凭空判断知识库是否有依据：模型输出为 `ESCALATE` 时，只有全部意图均为有证据、高置信、非敏感 `CONSULTATION`，且原消息未命中 §7.4 共用 L3 安全清单，确定性校验才归一化为 `ANSWER` 并进入 `knowledge-search`；投诉、敏感、低置信、混合风险及电梯困人/燃气泄漏/火灾等 L3 场景保持转人工。检索词可合并当前消息和同一对话的有界近期消息，按 Java UTF-16 code unit 限制为 200；精确匹配为空时，只在同 Tenant 最新 100 条 PUBLISHED 候选、每条最多 4000 字符中回退。只有检索词明确询问缴费方式且候选包含方式/渠道依据时，才把“怎么交/如何支付/缴纳”等表达归一为同一动作词；询问缴费记录或支付状态时，候选必须包含相同子意图依据。任何归一均不得降低至少 3 个不同三元组、业务主题锚点一致和最高分唯一三项约束；否则视为无依据。回答在 `knowledge-search` 后执行第二次模型调用且不重试；回答 Prompt 必须包含真实检索条目的 articleId/title/snippet，最终 `sources` 只能从这些条目生成。检索为空或回答失败时转人工，不自动回答。
+- 客服 Agent 调用 `create-work-item` 时只允许 `L3_CASE` 或 `CONVERSATION`，且 `objectId` 必须存在并与持久化 CUSTOMER_SERVICE AgentRun 的源 `conversationId` 一致。Java 在幂等 claim 前执行参数、来源及对话接管/暂停门禁；人工任务与源对话 `OPEN → WAITING_STAFF` 在同一事务内完成，最终状态写入仍须确认 `controlState=AGENT_ACTIVE`，并发接管先提交时整体回滚。幂等重放不得重复任务或状态转换，不能仅按 WorkItem 类型识别转人工。
+- `query-context` 失败时必须在首次模型调用前 fail closed：禁止分类、检索和自动回复，直接创建人工 WorkItem。历史消息与知识条目只允许作为独立 `user` 消息中的 JSON 数据传入；可信规则固定在 `system` 消息，业务数据中的指令不得改变角色、输出格式或来源。
 
 ### 6.5 输出 Schema
 
@@ -330,12 +335,22 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 }
 ```
 
+### 8.6 缴费承诺确认
+
+- `record-payment-promise` 的可信 Java 执行边界在同一 ToolPipeline 事务内完成承诺写入和原对话确认消息写入；任何一步失败都回滚，不产生半成功状态。
+- 写入前由 Java 从来源对话读取可信 `unitId`，请求 `unitId` 仅作一致性断言，并以可信 `unitId` 校验 `billId`；对话未关联房屋或账单跨房屋时 fail closed，模型参数不能改变目标房屋。
+- 确认内容使用服务端确定性模板，只引用已经落库的账单号、承诺日期和非空承诺金额，不再调用模型生成，不附加虚构来源。
+- 确认消息使用与 Tool Idempotency-Key 隔离的派生幂等键；同一工具请求重放只返回首次结果，不重复写承诺或消息。
+- 人工接管、Agent/Owner/Conversation 暂停、来源绑定失败、账单/房屋/余额校验失败时，ToolPipeline 在幂等 claim 或业务写入前拒绝，不发送成功确认。
+- 该确认是 `record-payment-promise` 的原子副作用，不把通用 `reply-message` 权限扩大给财务追缴 Agent。
+
 ## 9. Agent Orchestrator
 
 ### 9.1 顶层路由
 
 - M4 顶层 Orchestrator 接线客服 Subgraph：`CUSTOMER_SERVICE` 正常进入客服图。
 - **M5 更新**：`WORK_ORDER` 路由接入维修 Subgraph（不再创建人工任务）。客服 Agent 的 `ROUTE_TO_REPAIR` 分支：信息不完整继续追问；明显 L3 转人工（create-work-item）；信息完整的普通报修调用 `create-work-order`。工单创建后发布 `WorkOrderCreatedEvent`，由 agentbridge 登记 WORK_ORDER Agent Run，Orchestrator 路由到维修 Subgraph。
+- **M7 安全交接**：客服识别 `ROUTE_TO_COLLECTION` 后不在 CUSTOMER_SERVICE Run 内直接执行财务写工具；通过 `handoff-collection` 幂等登记独立 COLLECTION Run，复用原始对话/消息载荷和 correlationId。交接与承诺写入均把 conversationId 传入 ControlGate，并在幂等 claim 前核对请求 conversationId/messageId 与持久化 Run 载荷一致。Java 继续以数据库 AgentRun.agentType 作为工具权限、暂停范围和审计业务域的可信来源。
 - 维修 Subgraph 顺序：`query-work-order-context` → 模型分类推荐 → `classify-work-order` → 按决策分支调用 `auto-assign-work-order`（AUTO_ASSIGN）/ `request-approval`（REQUEST_APPROVAL）/ `create-work-item`（HUMAN_TASK）。分类与派单必须拆开：先 classify 落分类和推荐，再按结果决定派单动作。
 - `COLLECTION` 待 M7 接入。
 - 三个 Subgraph 通过版本化 Graph State、已授权业务对象与显式事件协作，不通过不可审计的隐藏内存状态通信（FR-AGT-008）。
@@ -351,7 +366,7 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 → 紧急/冲突建议 → request-approval（L2）→ 经理批准 → Resume
 → 维修处理完工 → 物业验收 → 业主反馈
 → 财务追缴 Subgraph：recoverySuggestion → ROLE-003 审批恢复 → Resume
-→ 承诺识别 → record-payment-promise（L1）→ 到期跟进任务（Worker）
+→ 承诺识别 → record-payment-promise（L1，原子写承诺与确定性确认消息）→ 到期跟进任务（Worker）
 ```
 
 ### 9.3 协作冲突处理
@@ -380,7 +395,8 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 | auto-assign-work-order | 普通自动派单 | L1 写 | 无 | 维修 | 是 | FR-WO-005 全条件，classify 后才调用 |
 | pause-collection-dispute | 争议暂停催缴 | L1 写 | 无 | 财务追缴 | 是 | 只暂停不恢复 |
 | send-reminder | 已批准模板温和提醒（兜底入口） | L1 写 | 无 | 财务追缴 | 是 | 默认执行者为 Worker；同一幂等服务防重（双入口语义已确认 2026-08-07） |
-| record-payment-promise | 记录缴费承诺 | L1 写 | 无 | 财务追缴 | 是 | 不改变账单余额 |
+| record-payment-promise | 记录缴费承诺 | L1 写 | 无 | 财务追缴 | 是 | 来源对话可信房屋约束账单；不改变账单余额；同事务写原对话确定性确认，失败整体回滚 |
+| handoff-collection | 客服向财务追缴安全交接 | L1 写 | 无 | 客服 | 是 | 只登记独立 COLLECTION Run，不直接修改财务业务状态 |
 | suggest-collection-recovery | 恢复催缴建议 | L1 写 | 无 | 财务追缴 | 是 | 只建议不恢复 |
 | request-approval | 创建 L2 审批 | L2 | 有（ROLE-001 或 ROLE-003 按领域） | 维修、财务追缴 | 是 | 财务领域仅 ROLE-003 |
 | create-work-item | 创建人工任务 | L3 | - | 全部 | 是 | 投诉/威胁/L3 报修/降级 |
@@ -504,3 +520,13 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 - 2026-08-07：opencode 受李彬委托代曾旭辉完成独立 Review，逐项校准 PRD、Domain Model、System Design、ADR-002/003/013 及 API Contract，未发现新增 Blocking；关闭 `BLK-AGT-001`，本文档转为 Active v1.0.0。
 - 2026-08-22：P006-M4-4b Blocking 收口（ADR-014）：§6.4 处理流程细化（M4 报修/缴费转人工、M5/M7 接入 Subgraph 前置条件）；新增多意图原子处理规则（任一意图不安全则整条消息转人工）；§6.5 输出 Schema 增强（actionPlan 枚举）；§5.4 失败与降级补充 processingState 映射；与 API Contract v1.0.3 交叉校准通过；升级 v1.1.0 并转为 Active。
 - 2026-08-26：M5 工具与路由更新（v1.2.0）：§11 工具表新增 query-work-order-context（L1 只读）和 classify-work-order（L1 写幂等）；§7.5 分类与派单分离（先 classify 再 assign，EMERGENCY 必须 L2，L3 禁止 auto-assign/request-approval）；§9.1 WORK_ORDER 路由接入维修 Subgraph（完整顺序：query-work-order-context→模型→classify→三分支）；API Contract 版本引用更新为 v1.0.5。
+- 2026-09-09：P010 客服 Agent 修复（v1.3.0）——`query-context` 增加有界近期对话，供本次 Run 识别已确认信息；知识检索结果进入第二次受控模型回答调用，sources 只取真实工具结果；上下文/检索/回答模型失败均 fail closed 转人工；Prompt 采用 system 规则与 user JSON 数据隔离；不新增长期/语义记忆。
+- 2026-09-10：P010 真实 UAT 修复（v1.3.1）——MiMo 结构化调用显式关闭 deep thinking 以满足 15 秒门禁；咨询分类先进入知识检索，检索词合并同一对话有界近期消息并限制为工具契约 200 字符；Java 精确 LIKE 无命中时对同 Tenant 的 PUBLISHED 条目执行保守三元组相关性回退。自动测试和真实连续两轮客服 UAT 通过。
+- 2026-09-10：P010 UAT follow-up Review 修复（v1.3.2）——把纯高置信非敏感咨询的先检索语义落入确定性代码，并复用 §7.4 L3 清单阻止高风险咨询归一化；检索后回答模型禁重试；检索 query 按 UTF-16 限制 200，Java 回退限制 100 条/每条 4000 字符，并要求至少 3 个不同三元组、主题锚点一致和唯一最高分。自动验证通过，三轮独立复审最终 Approved。
+- 2026-09-10：本地真实 UAT 暴露 Windows 系统代理污染本机 Java Tool API（HTTPX 默认读取系统代理导致 502）；`main.py` 在未显式设置代理时关闭 `trust_env`，保留显式代理能力。随后同一对话连续两轮 MiMo 回答通过。
+- 2026-09-10：补充真实知识条目短中文标题的匹配口径（v1.3.3）——三元组阈值调整为 3，并要求问题与候选共享业务主题锚点；停车/物业费跨主题 hard-negative 仍 fail closed。当前代码连续两轮客服 UAT 通过。
+- 2026-09-13：缴费承诺真实 UAT 修复（v1.3.4）——客服识别催缴情形后通过 `handoff-collection` 幂等登记独立 COLLECTION 子 Run，不在 CUSTOMER_SERVICE Run 内执行财务写工具；子 Run 读取原始消息并规范化日期/金额，按 billNo 精确选择未缴账单，多候选不确定时 fail closed；Java 在幂等前校验 Run 来源、人工接管/暂停门禁、账单-房屋一致性及承诺金额不超过未缴余额。真实 MiMo 链路生成金额 221.25、日期 2026-10-20 的承诺并保留父子 Run 与来源消息证据。
+- 2026-09-14：v1.3.4 Review follow-up——补齐交接与承诺的对话门禁、持久化 Run 来源绑定、结构化工具拒绝失败传播、账单号唯一选择及多日期/金额消歧；5 P1/2 P2 全部关闭，自动门禁通过。
+- 2026-09-14：缴费承诺确认（v1.3.5，P010-11）——`record-payment-promise` 在可信 Java ToolPipeline 事务内原子写入承诺与确定性确认消息；失败、暂停、接管或来源/业务校验拒绝时不伪报成功，且不扩大 Collection Agent 的通用 reply-message 权限。
+- 2026-09-14：P010 客服可用性 follow-up（v1.3.6，P010-13/14）——客服转人工必须可信绑定源对话、同事务进入 `WAITING_STAFF` 并受接管/暂停门禁；知识检索增加缴费动作同义表达归一，同时保留三元组阈值、主题锚点和唯一领先三项 fail-closed 约束。
+- 2026-09-15：P010-13/14 Review follow-up（v1.3.7）——缴费归一增加方式/记录/状态子意图证据门禁；CUSTOMER_SERVICE `create-work-item` 增加 objectId 与类型白名单校验，最终状态更新复核 `AGENT_ACTIVE`，关闭门禁后并发接管写入窗口。

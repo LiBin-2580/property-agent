@@ -19,17 +19,19 @@ public class ApprovalRequestRepositoryImpl implements ApprovalRequestRepository 
         UUID id = UUID.randomUUID(); jdbc.update("INSERT INTO approval_request(id,tenant_id,community_id,action_type,target_type,target_id,target_summary,target_version,status,risk_level,requester_id,requester_name,reason,expected_side_effects,payload,previous_request_id,expires_at) VALUES(?,?,?,?,?,?,?,?, 'PENDING','L2',?,?,?,?,?::jsonb,?,?)", id, tenant, community, "WORK_ORDER_ASSIGNMENT", "workOrder", target, targetSummary, targetVersion, requester, name, reason, expectedSideEffects, payloadJson, previous, Timestamp.from(expiresAt)); return id;
     }
     public UUID insertWithActionType(UUID tenant, UUID community, UUID requester, String name,
-            String actionType, UUID target, long targetVersion, String targetSummary, String reason,
+            String actionType, String targetType, UUID target, long targetVersion,
+            String targetSummary, String reason,
             String expectedSideEffects, String payloadJson, UUID previous, Instant expiresAt,
             boolean requiresRole003) {
         UUID id = UUID.randomUUID();
         jdbc.update("INSERT INTO approval_request(id,tenant_id,community_id,action_type,target_type,target_id,target_summary,target_version,status,risk_level,requires_role003,requester_id,requester_name,reason,expected_side_effects,payload,previous_request_id,expires_at) VALUES(?,?,?,?,?,?,?,?, 'PENDING','L2',?,?,?,?,?,?::jsonb,?,?)",
-                id, tenant, community, actionType, "collection", target, targetSummary, targetVersion,
+                id, tenant, community, actionType, targetType, target, targetSummary, targetVersion,
                 requiresRole003, requester, name, reason, expectedSideEffects, payloadJson, previous,
                 Timestamp.from(expiresAt));
         return id;
     }
     public Optional<ApprovalDtos.ApprovalRequestResponse> find(UUID tenant, UUID id) { return jdbc.query("SELECT * FROM approval_request WHERE tenant_id=? AND id=?", (rs,n) -> map(rs), tenant,id).stream().findFirst(); }
+    public Optional<ApprovalDtos.ApprovalRequestResponse> findForUpdate(UUID tenant, UUID id) { return jdbc.query("SELECT * FROM approval_request WHERE tenant_id=? AND id=? FOR UPDATE", (rs,n) -> map(rs), tenant,id).stream().findFirst(); }
     public List<ApprovalDtos.ApprovalRequestResponse> list(UUID tenant, String status, UUID requester, List<Boolean> financeList, boolean mine, long offset, int limit) {
         String sql = "SELECT * FROM approval_request WHERE tenant_id=?";
         var p = new java.util.ArrayList<Object>();
@@ -112,7 +114,6 @@ public class ApprovalRequestRepositoryImpl implements ApprovalRequestRepository 
         return n == null ? 0 : n;
     }
     public int decide(UUID tenant, UUID id, long version, String from, String to, UUID actorId, String actorName, String comment) { return jdbc.update("UPDATE approval_request SET status=?,comment=?,decided_by_id=?,decided_by_name=?,decided_at=NOW(),updated_at=NOW(),version=version+1 WHERE tenant_id=? AND id=? AND status=? AND version=?",to,comment,actorId,actorName,tenant,id,from,version); }
-    public int expire(UUID tenant, Instant now) { return jdbc.update("UPDATE approval_request SET status='EXPIRED',updated_at=NOW(),version=version+1 WHERE tenant_id=? AND status='PENDING' AND expires_at<?",tenant,Timestamp.from(now)); }
     public int expireOne(UUID tenant, UUID community, UUID id, Instant now) { return jdbc.update("UPDATE approval_request SET status='EXPIRED',updated_at=NOW(),version=version+1 WHERE tenant_id=? AND community_id=? AND id=? AND status='PENDING' AND expires_at<=?",tenant,community,id,Timestamp.from(now)); }
     public int invalidatePending(UUID tenant, UUID community, UUID target, String reason) { return jdbc.update("UPDATE approval_request SET status='INVALIDATED',comment=?,updated_at=NOW(),version=version+1 WHERE tenant_id=? AND community_id=? AND target_type='workOrder' AND target_id=? AND status='PENDING'",reason,tenant,community,target); }
     public int invalidateOne(UUID tenant, UUID id, long version, String reason) { return jdbc.update("UPDATE approval_request SET status='INVALIDATED',comment=?,updated_at=NOW(),version=version+1 WHERE tenant_id=? AND id=? AND status='PENDING' AND version=?",reason,tenant,id,version); }

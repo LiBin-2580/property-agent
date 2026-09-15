@@ -106,7 +106,7 @@ def test_previous_secret_accepted_within_grace_period(client: TestClient) -> Non
 
 def test_unprotected_healthz_needs_no_auth(client: TestClient) -> None:
     resp = client.get("/healthz")
-    assert resp.status_code == 200
+    assert resp.status_code == 503  # unauthenticated readiness, no initialized storage
 
 
 def test_failures_write_security_audit_log(

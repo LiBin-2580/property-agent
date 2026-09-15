@@ -16,6 +16,10 @@ export function canSetExpectedCompletion(status: string, roles: readonly string[
   return CANCELABLE.has(status) && roles.includes('ROLE-001')
 }
 
+export function canInspectWorkOrder(status: string, roles: readonly string[]): boolean {
+  return status === 'PENDING_INSPECTION' && (roles.includes('ROLE-001') || roles.includes('ROLE-002'))
+}
+
 export function canViewTimeoutSettings(roles: readonly string[]): boolean {
   return roles.includes('ROLE-001')
 }

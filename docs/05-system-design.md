@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.0.3
+version: 1.0.6
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-09-03
+last_updated: 2026-09-14
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - V1 系统架构、模块边界与依赖方向
@@ -329,6 +329,8 @@ Message 原文、Payment、PaymentAdjustment、已确认 Bill 计算快照、Wor
 
 修改业务对象必须携带版本，推荐通过请求字段或 `If-Match` 传输。版本不一致返回 `409 Conflict`，同时给出最新版本和安全错误码，不自动覆盖。
 
+缴费承诺到期扫描与账单缴清事件按承诺行 `FOR UPDATE` 串行化。缴费事务沿用 `Bill → PaymentPromise` 锁序；daily scan 不反向锁 Bill，只锁定 PaymentPromise 后创建到期 WorkItem 并检查乐观更新结果。缴费赢得竞态时扫描不得创建 WorkItem；扫描先完成时，缴费在同一事务把承诺置为 `FULFILLED`、关联活跃 WorkItem 置为 `DONE` 并写审计。
+
 ### 9.3 业务唯一键
 
 - 有效正式账单：Tenant + Community + 房屋 + 费用类型 + 计费期间。
@@ -480,7 +482,8 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN | SUCCEEDED | FAILED | C
 - **暂停/接管检查**（V13 ControlGate）：`assertWritable` 联合检查 HUMAN_TAKEOVER（M3）与三范围 PAUSED——CONVERSATION(conversationId)、OWNER(ownerAccountId，经 `ConversationContextQueryService`)、AGENT(AgentScopeConstants 预置 UUID)；任一命中返回 409 STATE_CONFLICT。只读工具（query-context/knowledge-search）不经过 ControlGate。`agent_control` 表（FORCE RLS，部分唯一索引防重复 PAUSED）存储暂停记录，`AgentControlQueryService`（`agentbridge.api` @NamedInterface）提供 `isPaused(scopeType, scopeId)` 查询。
 - 模型看到的是最小必要、已脱敏上下文；密钥、密码、跨 Tenant 数据和无权财务字段永不进入 Prompt。
 - **tool_client（M4-4a）**：Python Agent Runtime 通过 `tool_client` 模块调用 Java Tool API 的四个白名单端点（query-context、knowledge-search、reply-message、create-work-item）。每次调用携带 `X-Agent-Run-Id`，写工具携带 `Idempotency-Key`（SHA-256 确定性生成，前缀 `agent-tool:`），使用现有 serviceAuth HMAC 签名，总超时 5 秒。错误映射为稳定结构化结果（SERVICE_UNAVAILABLE / UNAUTHENTICATED / FORBIDDEN / STATE_CONFLICT / INVALID_INPUT / IDEMPOTENCY_CONFLICT），不把原始异常交给模型猜测。tool_client 不自动重试，Runtime/Orchestrator 作为唯一重试决策层。
-- **PostgresSaver Checkpoint（M4-4a）**：LangGraph Checkpoint 使用 `langgraph-checkpoint-postgres` 接入独立 `agent_runtime` 库（psycopg 3.3.4），幂等 setup 建表。Checkpoint 只描述编排进度（RuntimeState TypedDict：当前节点/Subgraph、工具结果引用、审批恢复元数据），不保存业务事实。Checkpoint 丢失时将相关 Run 降级为人工处理，不从 Checkpoint 倒灌业务状态。
+- **PostgresSaver Checkpoint（M4-4a）**：LangGraph Checkpoint 使用 `langgraph-checkpoint-postgres` 接入独立 `agent_runtime` 库（psycopg 3.3.4），独立初始化命令以 migration_role 幂等 setup 建表，服务进程不得持有迁移凭据；服务只以 agent_role 连接已准备的表。`/livez` 仅报告存活，`/healthz` 检查数据库身份、Schema 版本和必要 DML 权限；存储不可用返回 503，依赖 Checkpoint 的请求也返回 503。Checkpoint 只描述编排进度（RuntimeState TypedDict：当前节点/Subgraph、工具结果引用、审批恢复元数据），不保存业务事实。Checkpoint 丢失时将相关 Run 降级为人工处理，不从 Checkpoint 倒灌业务状态。
+- **P010 有界对话上下文**：客服 Agent 的“记忆”由每次 Run 通过 Java `query-context` 从 `property_app.message` 权威事实读取最近 10 条消息实现，每条内容最多 500 字符且排除当前触发消息。历史只在当前 Run 的 Prompt 中使用，不写入 `agent_runtime` Checkpoint，不建立长期/语义记忆副本；Tenant/Community 隔离继续由 Java Tool API 强制执行。
 
 ## 14. 审计、日志与可观测性
 
@@ -674,3 +677,7 @@ Blocking：
 - 2026-08-12：M1/P002 落实后的版本基线同步：Python 3.13.14 → 3.13.12（Agent Runtime 实际采用，uv standalone 最高支持，见 ADR-004 修订记录）；§17 统一验证命令回填为已落地命令（`npm run verify` / `verify:security`）；ADR-007/009/011 精确版本锁定补充。
 - 2026-08-19：§16.2 补 Nginx 部署形态注记——本地开发（`host.docker.internal:8080`）与比赛部署（compose 服务名 `http://server:8080`）差异与回归要求（v1.0.2，P003-M2-6）。
 - 2026-09-03：§10.2 M8-3a 来源 SPI 冻结——`FailedTaskSourceHandler`（sourceType/findSource/submitRetry）和 `FailedTaskRetryResultService`（recovered/failed）接口契约；operations 只依赖自己的 API/SPI；V24_2 Migration 规范（v1.0.3，P009-M8-3a）。
+- 2026-09-09：P010 客服上下文边界——明确“记忆”复用 Java 权威消息事实，以最近 10 条、单条 500 字符的有界上下文进入本次 Prompt，不新增 Runtime 长期/语义记忆或 Checkpoint 业务副本（v1.0.4）。
+
+- 2026-09-12：P010 Runtime 边界修复（v1.0.5）——初始化进程与服务凭据分离，Runtime 配置白名单与专属环境文件，增加真实就绪检查及存储不可用 503。
+- 2026-09-14：P010-12 Review follow-up（v1.0.6）——冻结到期扫描/缴费的 `Bill → PaymentPromise` 单向锁序、乐观更新结果检查及关联 WorkItem 自动完成语义。

@@ -27,6 +27,7 @@ public interface BillSummaryQueryService {
      */
     record CustomerServiceBillSummary(
             UUID billId,
+            String billNo,
             String feeType,
             BigDecimal unpaidAmount,
             BigDecimal paidAmount,

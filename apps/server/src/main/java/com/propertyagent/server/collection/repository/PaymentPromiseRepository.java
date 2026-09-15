@@ -21,6 +21,9 @@ public interface PaymentPromiseRepository {
 
     Optional<PaymentPromise> findById(UUID tenantId, UUID id);
 
+    /** 按固定锁序读取承诺行，串行化到期转换与缴费兑现。 */
+    Optional<PaymentPromise> findByIdForUpdate(UUID tenantId, UUID id);
+
     void insert(PaymentPromise promise);
 
     int update(PaymentPromise promise);

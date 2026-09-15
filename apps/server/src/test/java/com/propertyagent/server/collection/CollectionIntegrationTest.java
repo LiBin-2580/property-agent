@@ -4,8 +4,15 @@ import com.propertyagent.server.collection.application.CollectionDailyScanServic
 import com.propertyagent.server.collection.application.CollectionLetterSendExecutor;
 import com.propertyagent.server.collection.application.PaymentPromiseApplicationService;
 import com.propertyagent.server.collection.application.ServiceDisputeApplicationService;
+import com.propertyagent.server.collection.api.CollectionReminderCommandService;
 import com.propertyagent.server.approval.api.ApprovalActionContext;
+import com.propertyagent.server.approval.api.ApprovalRequestService;
+import com.propertyagent.server.approval.application.ApprovalRequestApplicationService;
+import com.propertyagent.server.approval.dto.ApprovalDtos;
+import com.propertyagent.server.approval.repository.ApprovalRequestRepository;
 import com.propertyagent.server.collection.dto.CollectionDtos;
+import com.propertyagent.server.customerservice.api.AgentMessageService;
+import com.propertyagent.server.operations.api.WorkItemService;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.ServiceAuthSigner;
 import com.propertyagent.server.shared.TenantContext;
@@ -31,9 +38,12 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -50,13 +60,21 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -137,14 +155,21 @@ class CollectionIntegrationTest {
     @Autowired ObjectMapper objectMapper;
     @Autowired PasswordEncoder passwordEncoder;
     @MockitoBean MinioClient minioClient;
+    @MockitoSpyBean ApprovalRequestRepository approvalRepositorySpy;
+    @MockitoSpyBean AgentMessageService agentMessageServiceSpy;
+    @MockitoSpyBean WorkItemService workItemServiceSpy;
 
     // ── 应用服务（直接注入，测试状态机转换） ──
     @Autowired PaymentPromiseApplicationService promiseService;
     @Autowired ServiceDisputeApplicationService disputeService;
     @Autowired CollectionDailyScanServiceImpl dailyScanService;
     @Autowired CollectionLetterSendExecutor letterSendExecutor;
+    @Autowired CollectionReminderCommandService reminderCommandService;
+    @Autowired ApprovalRequestService approvalRequestService;
+    @Autowired ApprovalRequestApplicationService approvalApplicationService;
     @Autowired AgentRunRegistrationService agentRunRegistrationService;
     @Autowired ServiceAuthSigner serviceAuthSigner;
+    @Autowired PlatformTransactionManager transactionManager;
 
     private final JdbcTemplate seed = new JdbcTemplate(new DriverManagerDataSource(
             POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
@@ -248,6 +273,30 @@ class CollectionIntegrationTest {
                 List.of(() -> "ROLE-003"));
         auth.setDetails(new TenantContext(TENANT, COMMUNITY, OWNER_ID));
         SecurityContextHolder.getContext().setAuthentication(auth);
+    }
+
+    private void setupFinanceSecurityContext() {
+        var auth = new UsernamePasswordAuthenticationToken(
+                "a-finance", null, List.of(() -> "ROLE-003"));
+        auth.setDetails(new TenantContext(TENANT, COMMUNITY, FINANCE_ID));
+        SecurityContextHolder.getContext().setAuthentication(auth);
+    }
+
+    private void approveRecovery(UUID disputeId) {
+        disputeService.markServiceResolved(TENANT, disputeId);
+        disputeService.markRecoveryPending(TENANT, disputeId, "测试批准恢复");
+        Map<String, Object> approval = seed.queryForMap(
+                "SELECT id,version FROM approval_request WHERE action_type='COLLECTION_RESUME' "
+                        + "AND target_id=? AND status='PENDING'", disputeId);
+        setupFinanceSecurityContext();
+        try {
+            approvalApplicationService.approve(
+                    (UUID) approval.get("id"), approval.get("version").toString(),
+                    "approve-recovery-" + UUID.randomUUID(),
+                    new ApprovalDtos.ApprovalDecisionRequest("批准恢复", null));
+        } finally {
+            setupSecurityContext();
+        }
     }
 
     // =====================================================================
@@ -477,7 +526,7 @@ class CollectionIntegrationTest {
         assertEquals("ACTIVE", taskStatus, "新创建的任务应为 ACTIVE");
 
         // Step 2: 关闭种子 DISPUTE_1 后创建新争议 → 任务应被暂停
-        disputeService.closeDisputeAndResume(TENANT, DISPUTE_1, MANAGER_ID);
+        approveRecovery(DISPUTE_1);
         var disputeResult = disputeService.createDispute(
                 TENANT, COMMUNITY, UNIT, OWNER_ID, "测试争议暂停", MSG_ID, null);
 
@@ -493,7 +542,7 @@ class CollectionIntegrationTest {
         assertEquals("DISPUTE", pausedReason, "暂停原因应为 DISPUTE");
 
         // Step 3: 关闭争议 → 任务恢复 ACTIVE
-        disputeService.closeDisputeAndResume(TENANT, disputeResult.id(), MANAGER_ID);
+        approveRecovery(disputeResult.id());
 
         String resumedStatus = seed.queryForObject(
                 "SELECT status FROM collection_task WHERE id=?", String.class, lifecycleTask);
@@ -560,6 +609,11 @@ class CollectionIntegrationTest {
         String fulfilledStatus = seed.queryForObject(
                 "SELECT status FROM payment_promise WHERE id=?", String.class, promiseResp.id());
         assertEquals("FULFILLED", fulfilledStatus, "已兑现承诺应为 FULFILLED");
+        assertEquals("DONE", seed.queryForObject(
+                "SELECT status FROM work_item WHERE id=?", String.class,
+                seed.queryForObject("SELECT follow_up_task_id FROM payment_promise WHERE id=?",
+                        UUID.class, promiseResp.id())),
+                "承诺兑现后关联到期待办应自动完成");
     }
 
     /**
@@ -622,14 +676,14 @@ class CollectionIntegrationTest {
         assertEquals("OPEN", dispute2New.status());
 
         // 关闭 UNIT 的 DISPUTE_1
-        disputeService.closeDisputeAndResume(TENANT, DISPUTE_1, MANAGER_ID);
+        approveRecovery(DISPUTE_1);
 
         // 创建 dispute1New（OPEN），暂停任务
         var dispute1New = disputeService.createDispute(
                 TENANT, COMMUNITY, UNIT, OWNER_ID, "新争议A", MSG_ID, null);
 
         // 关闭 dispute1New → CLOSED
-        disputeService.closeDisputeAndResume(TENANT, dispute1New.id(), MANAGER_ID);
+        approveRecovery(dispute1New.id());
         // dispute1New 已 CLOSED，不再阻止恢复；创建 dispute1B
         var dispute1B = disputeService.createDispute(
                 TENANT, COMMUNITY, UNIT, OWNER_ID, "新争议B", MSG_ID, null);
@@ -640,13 +694,13 @@ class CollectionIntegrationTest {
         assertEquals("PAUSED", task1Status, "仍有 OPEN 争议时任务不应恢复");
 
         // 关闭 dispute1B — 无其他 OPEN 争议 → 恢复
-        disputeService.closeDisputeAndResume(TENANT, dispute1B.id(), MANAGER_ID);
+        approveRecovery(dispute1B.id());
         String task1Resumed = seed.queryForObject(
                 "SELECT status FROM collection_task WHERE id=?", String.class, TASK_1);
         assertEquals("ACTIVE", task1Resumed, "所有争议关闭后任务应恢复 ACTIVE");
 
         // 清理 UNIT2 的争议
-        disputeService.closeDisputeAndResume(TENANT, dispute2New.id(), MANAGER_ID);
+        approveRecovery(dispute2New.id());
     }
 
     /**
@@ -655,7 +709,7 @@ class CollectionIntegrationTest {
     @Test
     void disputeStateMachine_resolvedAndRecoveryPending() {
         // 先关闭 DISPUTE_1，创建新争议用于测试状态转换
-        disputeService.closeDisputeAndResume(TENANT, DISPUTE_1, MANAGER_ID);
+        approveRecovery(DISPUTE_1);
 
         var dispute = disputeService.createDispute(
                 TENANT, COMMUNITY, UNIT, OWNER_ID, "测试状态转换", MSG_ID, null);
@@ -672,9 +726,420 @@ class CollectionIntegrationTest {
         assertEquals("RECOVERY_PENDING", pending.status());
     }
 
+    @Test
+    void recoveryApprovalFailureRollsBackDisputeState() {
+        disputeService.markServiceResolved(TENANT, DISPUTE_1);
+        long version = Long.parseLong(disputeService.getDispute(TENANT, DISPUTE_1).version());
+        approvalRequestService.createCollectionResume(
+                TENANT, COMMUNITY, DISPUTE_1, version + 1, "预占重复审批",
+                null, null, ApprovalRequestService.RequesterType.AGENT,
+                UUID.randomUUID(), "测试 Agent");
+
+        assertThrows(BusinessException.class,
+                () -> disputeService.markRecoveryPending(TENANT, DISPUTE_1, "建议恢复"));
+        assertEquals("SERVICE_RESOLVED", disputeService.getDispute(TENANT, DISPUTE_1).status(),
+                "审批创建失败必须回滚争议状态");
+    }
+
+    @Test
+    void rejectedExpiredAndReturnedRecoveryApprovalsReturnToServiceResolved() throws Exception {
+        disputeService.markServiceResolved(TENANT, DISPUTE_1);
+        disputeService.markRecoveryPending(TENANT, DISPUTE_1, "建议恢复");
+        Map<String, Object> approval = seed.queryForMap(
+                "SELECT id,version,target_type FROM approval_request "
+                        + "WHERE action_type='COLLECTION_RESUME' AND target_id=?",
+                DISPUTE_1);
+        assertEquals("serviceDispute", approval.get("target_type"));
+
+        Auth finance = loginInternal("a-finance");
+        mockMvc.perform(post("/api/v1/approval-requests/" + approval.get("id") + "/reject")
+                        .with(auth(finance)).header("If-Match", approval.get("version").toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"comment\":\"服务仍需观察\"}"))
+                .andExpect(status().isOk());
+        setupSecurityContext();
+        assertEquals("SERVICE_RESOLVED", disputeService.getDispute(TENANT, DISPUTE_1).status());
+
+        disputeService.markRecoveryPending(TENANT, DISPUTE_1, "再次建议恢复");
+        UUID nextApprovalId = seed.queryForObject(
+                "SELECT id FROM approval_request WHERE action_type='COLLECTION_RESUME' "
+                        + "AND target_id=? AND status='PENDING'", UUID.class, DISPUTE_1);
+        assertEquals(1, approvalRequestService.expireApproval(
+                TENANT, COMMUNITY, nextApprovalId, java.time.Instant.now().plusSeconds(86400)));
+        assertEquals("SERVICE_RESOLVED", disputeService.getDispute(TENANT, DISPUTE_1).status(),
+                "恢复审批过期后必须允许再次发起恢复建议");
+
+        disputeService.markRecoveryPending(TENANT, DISPUTE_1, "第三次建议恢复");
+        Map<String, Object> returnedApproval = seed.queryForMap(
+                "SELECT id,version FROM approval_request WHERE action_type='COLLECTION_RESUME' "
+                        + "AND target_id=? AND status='PENDING'", DISPUTE_1);
+        mockMvc.perform(post("/api/v1/approval-requests/" + returnedApproval.get("id") + "/return")
+                        .with(auth(finance))
+                        .header("If-Match", returnedApproval.get("version").toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"comment\":\"请补充恢复依据\"}"))
+                .andExpect(status().isOk());
+        setupSecurityContext();
+        assertEquals("SERVICE_RESOLVED", disputeService.getDispute(TENANT, DISPUTE_1).status());
+    }
+
+
+    @Test
+    void staleRecoveryApprovalIsInvalidatedAndReturnsDisputeToServiceResolved() throws Exception {
+        seed.update("UPDATE collection_task SET status='PAUSED',paused_reason='DISPUTE',"
+                + "paused_at=NOW(),version=version+1 WHERE id=?", TASK_1);
+        disputeService.markServiceResolved(TENANT, DISPUTE_1);
+        disputeService.markRecoveryPending(TENANT, DISPUTE_1, "建议恢复");
+        Map<String, Object> approval = seed.queryForMap(
+                "SELECT id,version FROM approval_request WHERE action_type='COLLECTION_RESUME' "
+                        + "AND target_id=? AND status='PENDING'", DISPUTE_1);
+        seed.update("UPDATE service_dispute SET version=version+1 WHERE id=?", DISPUTE_1);
+
+        Auth finance = loginInternal("a-finance");
+        mockMvc.perform(post("/api/v1/approval-requests/" + approval.get("id") + "/approve")
+                        .with(auth(finance))
+                        .header("If-Match", approval.get("version").toString())
+                        .header("Idempotency-Key", "stale-recovery-approval")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"comment\":\"批准恢复\"}"))
+                .andExpect(status().isConflict());
+        setupSecurityContext();
+        assertEquals("INVALIDATED", seed.queryForObject(
+                "SELECT status FROM approval_request WHERE id=?", String.class, approval.get("id")));
+        assertEquals("SERVICE_RESOLVED", disputeService.getDispute(TENANT, DISPUTE_1).status());
+        assertEquals("PAUSED", seed.queryForObject(
+                "SELECT status FROM collection_task WHERE id=?", String.class, TASK_1),
+                "关闭争议条件更新失败时不得恢复催缴任务");
+    }
+
+    @Test
+    void expiredApproveCommitsExpiryWithoutRunningIdempotencyRecord() {
+        disputeService.markServiceResolved(TENANT, DISPUTE_1);
+        disputeService.markRecoveryPending(TENANT, DISPUTE_1, "建议恢复");
+        Map<String, Object> approval = seed.queryForMap(
+                "SELECT id,version FROM approval_request WHERE action_type='COLLECTION_RESUME' "
+                        + "AND target_id=? AND status='PENDING'", DISPUTE_1);
+        UUID approvalId = (UUID) approval.get("id");
+        String key = "expired-approve-" + UUID.randomUUID();
+        seed.update("UPDATE approval_request SET created_at=NOW()-INTERVAL '2 minutes',"
+                        + "expires_at=NOW()-INTERVAL '1 minute' WHERE id=?",
+                approvalId);
+
+        setupFinanceSecurityContext();
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> approvalApplicationService.approve(
+                        approvalId, approval.get("version").toString(), key,
+                        new ApprovalDtos.ApprovalDecisionRequest("过期批准", null)));
+        setupSecurityContext();
+
+        assertEquals("STATE_CONFLICT", error.getCode());
+        assertEquals("EXPIRED", seed.queryForObject(
+                "SELECT status FROM approval_request WHERE id=?", String.class, approvalId));
+        assertEquals("SERVICE_RESOLVED", disputeService.getDispute(TENANT, DISPUTE_1).status());
+        assertEquals(0, seed.queryForObject(
+                "SELECT count(*) FROM idempotency_record WHERE tenant_id=? AND key=?",
+                Integer.class, TENANT, key));
+    }
+
+    @Test
+    void concurrentApproveAndRejectUseApprovalFirstLockOrder() throws Exception {
+        seed.update("UPDATE collection_task SET status='PAUSED',paused_reason='DISPUTE',"
+                + "paused_at=NOW(),version=version+1 WHERE id=?", TASK_1);
+        disputeService.markServiceResolved(TENANT, DISPUTE_1);
+        disputeService.markRecoveryPending(TENANT, DISPUTE_1, "建议恢复");
+        Map<String, Object> approval = seed.queryForMap(
+                "SELECT id,version FROM approval_request WHERE action_type='COLLECTION_RESUME' "
+                        + "AND target_id=? AND status='PENDING'", DISPUTE_1);
+        UUID approvalId = (UUID) approval.get("id");
+        String approvalVersion = approval.get("version").toString();
+
+        CountDownLatch approveBeforeApprovalUpdate = new CountDownLatch(1);
+        CountDownLatch allowApproveUpdate = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            if ("APPROVED".equals(invocation.getArgument(4, String.class))) {
+                approveBeforeApprovalUpdate.countDown();
+                if (!allowApproveUpdate.await(5, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("等待继续审批更新超时");
+                }
+            }
+            return invocation.callRealMethod();
+        }).when(approvalRepositorySpy).decide(
+                any(UUID.class), any(UUID.class), anyLong(), anyString(), anyString(),
+                any(UUID.class), anyString(), any());
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Throwable> approveFuture = executor.submit(() -> {
+                setupFinanceSecurityContext();
+                try {
+                    approvalApplicationService.approve(
+                            approvalId, approvalVersion, "approve-race-" + UUID.randomUUID(),
+                            new ApprovalDtos.ApprovalDecisionRequest("批准恢复", null));
+                    return null;
+                } catch (Throwable ex) {
+                    return ex;
+                } finally {
+                    SecurityContextHolder.clearContext();
+                }
+            });
+            assertTrue(approveBeforeApprovalUpdate.await(5, TimeUnit.SECONDS),
+                    "approve 应在业务更新后、审批更新前暂停");
+
+            Future<Throwable> rejectFuture = executor.submit(() -> {
+                setupFinanceSecurityContext();
+                try {
+                    approvalApplicationService.reject(
+                            approvalId, approvalVersion,
+                            new ApprovalDtos.ApprovalDecisionRequest("拒绝恢复", null));
+                    return null;
+                } catch (Throwable ex) {
+                    return ex;
+                } finally {
+                    SecurityContextHolder.clearContext();
+                }
+            });
+            assertThrows(TimeoutException.class, () -> rejectFuture.get(300, TimeUnit.MILLISECONDS),
+                    "reject 应等待 approve 持有的审批行锁");
+
+            allowApproveUpdate.countDown();
+            assertNull(approveFuture.get(5, TimeUnit.SECONDS));
+            Throwable rejectError = rejectFuture.get(5, TimeUnit.SECONDS);
+            assertTrue(rejectError instanceof BusinessException,
+                    "并发失败方必须返回业务冲突而非数据库死锁: " + rejectError);
+            assertEquals(409, ((BusinessException) rejectError).getStatus().value());
+            assertTrue("STATE_CONFLICT".equals(((BusinessException) rejectError).getCode())
+                            || "VERSION_CONFLICT".equals(((BusinessException) rejectError).getCode()));
+        } finally {
+            allowApproveUpdate.countDown();
+            executor.shutdownNow();
+        }
+
+        assertEquals("APPROVED", seed.queryForObject(
+                "SELECT status FROM approval_request WHERE id=?", String.class, approvalId));
+        assertEquals("CLOSED", seed.queryForObject(
+                "SELECT status FROM service_dispute WHERE id=?", String.class, DISPUTE_1));
+        assertEquals("ACTIVE", seed.queryForObject(
+                "SELECT status FROM collection_task WHERE id=?", String.class, TASK_1));
+    }
+
+    @Test
+    void serviceResolvedDisputeBlocksNewCollectionTaskAndReminder() {
+        disputeService.markServiceResolved(TENANT, DISPUTE_1);
+        UUID blockedBill = UUID.randomUUID();
+        seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,"
+                        + "period_start,period_end,due_date,status,confirmed_at,version)"
+                        + " VALUES(?,?,?,?,?,'PROPERTY_FEE',300.00,0.00,300.00,?::date,?::date,?::date,'CONFIRMED_UNPAID',NOW(),0)",
+                blockedBill, TENANT, COMMUNITY, UNIT, "BILL-BLOCKED-RESOLVED",
+                "2025-11-01", "2025-11-30", "2025-12-15");
+
+        dailyScanService.handle("{}");
+
+        assertEquals(0, seed.queryForObject(
+                "SELECT count(*) FROM collection_task WHERE bill_id=?", Integer.class, blockedBill));
+    }
+
+    @Test
+    void reminderCommandRejectsOpenDisputeBeforeClaimOrSend() {
+        seed.update("UPDATE collection_reminder SET status='RETRY',sent_at=NULL WHERE id=?", REMINDER_1);
+        int messagesBefore = seed.queryForObject(
+                "SELECT count(*) FROM message WHERE conversation_id=?", Integer.class, CONV_ID);
+
+        assertThrows(BusinessException.class, () -> reminderCommandService.claimAndSend(
+                TENANT, COMMUNITY, REMINDER_1, OWNER_ID, UNIT));
+
+        assertEquals("RETRY", seed.queryForObject(
+                "SELECT status FROM collection_reminder WHERE id=?", String.class, REMINDER_1));
+        assertEquals(messagesBefore, seed.queryForObject(
+                "SELECT count(*) FROM message WHERE conversation_id=?", Integer.class, CONV_ID));
+    }
+
+    @Test
+    void letterExecutorRejectsOpenDisputeWithoutSendingOrChangingDraft() {
+        UUID draftId = UUID.randomUUID();
+        seed.update("INSERT INTO collection_reminder(id,tenant_id,community_id,collection_task_id,stage,"
+                        + "template_id,content,status,channel,business_key,created_at,updated_at) "
+                        + "VALUES(?,?,?,?,30,'COLLECTION_LETTER_V1','禁止发送','DRAFT_LETTER',"
+                        + "'OWNER_WEB',?,NOW(),NOW())",
+                draftId, TENANT, COMMUNITY, TASK_2, "blocked-letter-" + draftId);
+        long taskVersion = seed.queryForObject(
+                "SELECT version FROM collection_task WHERE id=?", Long.class, TASK_2);
+        int messagesBefore = seed.queryForObject(
+                "SELECT count(*) FROM message WHERE conversation_id=?", Integer.class, CONV_ID);
+
+        var context = new ApprovalActionContext(
+                UUID.randomUUID(), TENANT, COMMUNITY, TASK_2, taskVersion,
+                FINANCE_ID, "财务", null);
+        assertThrows(BusinessException.class, () -> letterSendExecutor.execute(context));
+
+        assertEquals("DRAFT_LETTER", seed.queryForObject(
+                "SELECT status FROM collection_reminder WHERE id=?", String.class, draftId));
+        assertEquals(messagesBefore, seed.queryForObject(
+                "SELECT count(*) FROM message WHERE conversation_id=?", Integer.class, CONV_ID));
+    }
+
+    @Test
+    void concurrentDisputeCommitSerializesDailyScanAndPreventsReminder() throws Exception {
+        UUID concurrentBill = UUID.randomUUID();
+        seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,"
+                        + "period_start,period_end,due_date,status,confirmed_at,version)"
+                        + " VALUES(?,?,?,?,?,'PROPERTY_FEE',320.00,0.00,320.00,?::date,?::date,?::date,'CONFIRMED_UNPAID',NOW(),0)",
+                concurrentBill, TENANT, COMMUNITY, UNIT2, "BILL-DISPUTE-RACE",
+                "2025-10-01", "2025-10-31", "2025-11-15");
+        var bill = new com.propertyagent.server.billing.api.CollectionBillingQueryService.UnpaidBillInfo(
+                concurrentBill, UNIT2, OWNER2_ID, "PROPERTY_FEE", new BigDecimal("320.00"),
+                LocalDate.of(2025, 11, 15), "CONFIRMED_UNPAID", "BILL-DISPUTE-RACE");
+
+        CountDownLatch disputeInserted = new CountDownLatch(1);
+        CountDownLatch allowDisputeCommit = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        TenantContext parentCtx = TenantContext.current();
+        try {
+            Future<?> disputeFuture = executor.submit(() -> {
+                TenantContext.set(parentCtx);
+                try {
+                    new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                        disputeService.createDispute(
+                                TENANT, COMMUNITY, UNIT2, OWNER2_ID,
+                                "并发争议", MSG_ID, null);
+                        disputeInserted.countDown();
+                        try {
+                            if (!allowDisputeCommit.await(5, TimeUnit.SECONDS)) {
+                                throw new IllegalStateException("等待释放争议事务超时");
+                            }
+                        } catch (InterruptedException ex) {
+                            Thread.currentThread().interrupt();
+                            throw new IllegalStateException(ex);
+                        }
+                    });
+                } finally {
+                    TenantContext.clear();
+                }
+            });
+            assertTrue(disputeInserted.await(5, TimeUnit.SECONDS), "争议事务应已插入但尚未提交");
+
+            Future<?> scanFuture = executor.submit(() -> {
+                TenantContext.set(parentCtx);
+                try {
+                    dailyScanService.processBillReminderInNewTransaction(
+                            TENANT, COMMUNITY, bill, LocalDate.of(2026, 1, 20));
+                } finally {
+                    TenantContext.clear();
+                }
+            });
+            assertThrows(TimeoutException.class, () -> scanFuture.get(300, TimeUnit.MILLISECONDS),
+                    "扫描必须等待同一房屋的争议事务提交");
+
+            allowDisputeCommit.countDown();
+            disputeFuture.get(5, TimeUnit.SECONDS);
+            scanFuture.get(5, TimeUnit.SECONDS);
+        } finally {
+            allowDisputeCommit.countDown();
+            executor.shutdownNow();
+        }
+
+        assertEquals(0, seed.queryForObject(
+                "SELECT count(*) FROM collection_task WHERE bill_id=?", Integer.class, concurrentBill));
+        assertEquals("PAUSED", seed.queryForObject(
+                "SELECT status FROM collection_task WHERE id=?", String.class, TASK_UNIT2));
+    }
+
+    @Test
+    void disputeRejectsRelatedWorkOrderFromAnotherUnit() {
+        assertThrows(BusinessException.class, () -> disputeService.createDispute(
+                TENANT, COMMUNITY, UNIT2, OWNER2_ID, "错误工单关联", MSG_ID, WORK_ORDER_ID));
+    }
+
     // =====================================================================
     //  TEST-COL-008: Daily Scan 集成测试（行为驱动）
     // =====================================================================
+
+    @Test
+    void dailyScan_transitionsOverduePromiseAndCreatesSingleFollowUpWorkItem() {
+        seed.update("UPDATE payment_promise SET promised_date=?::date WHERE id=?",
+                LocalDate.now().minusDays(1), PROMISE_1);
+
+        dailyScanService.handle("{}");
+
+        Map<String, Object> duePromise = seed.queryForMap(
+                "SELECT status,follow_up_task_id FROM payment_promise WHERE id=?", PROMISE_1);
+        assertEquals("DUE", duePromise.get("status"));
+        assertNotNull(duePromise.get("follow_up_task_id"));
+        String businessKey = "promise-due:" + TENANT + ":" + PROMISE_1;
+        assertEquals(1, seed.queryForObject(
+                "SELECT count(*) FROM work_item WHERE tenant_id=? AND business_key=?",
+                Integer.class, TENANT, businessKey));
+
+        dailyScanService.handle("{}");
+
+        assertEquals(1, seed.queryForObject(
+                "SELECT count(*) FROM work_item WHERE tenant_id=? AND business_key=?",
+                Integer.class, TENANT, businessKey),
+                "重复 daily scan 不得重复创建承诺到期 WorkItem");
+    }
+
+    @Test
+    void dailyScanAndPaymentRace_finishesPromiseAndFollowUpWorkItemConsistently() throws Exception {
+        seed.update("UPDATE payment_promise SET promised_date=?::date WHERE id=?",
+                LocalDate.now().minusDays(1), PROMISE_1);
+        CountDownLatch dailyBeforeWorkItem = new CountDownLatch(1);
+        CountDownLatch allowDailyWorkItem = new CountDownLatch(1);
+        String businessKey = "promise-due:" + TENANT + ":" + PROMISE_1;
+        doAnswer(invocation -> {
+            if (businessKey.equals(invocation.getArgument(6, String.class))) {
+                dailyBeforeWorkItem.countDown();
+                if (!allowDailyWorkItem.await(5, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("等待继续创建承诺 WorkItem 超时");
+                }
+            }
+            return invocation.callRealMethod();
+        }).when(workItemServiceSpy).createWorkItemIfAbsent(
+                any(UUID.class), any(UUID.class), anyString(), any(UUID.class),
+                anyString(), any(), anyString());
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> dailyFuture = executor.submit(() -> {
+                TenantContext.set(new TenantContext(TENANT, COMMUNITY, null));
+                try {
+                    dailyScanService.handle("{}");
+                } finally {
+                    TenantContext.clear();
+                }
+            });
+            assertTrue(dailyBeforeWorkItem.await(5, TimeUnit.SECONDS));
+
+            Future<?> paymentFuture = executor.submit(() -> {
+                TenantContext.set(new TenantContext(TENANT, COMMUNITY, null));
+                try {
+                    promiseService.fulfillPromisesByBillId(TENANT, BILL_A);
+                } finally {
+                    TenantContext.clear();
+                }
+            });
+            assertThrows(TimeoutException.class, () -> paymentFuture.get(300, TimeUnit.MILLISECONDS),
+                    "daily scan 持有承诺行锁时缴费应等待，不能越过后留下错误待办");
+
+            allowDailyWorkItem.countDown();
+            dailyFuture.get(5, TimeUnit.SECONDS);
+            paymentFuture.get(5, TimeUnit.SECONDS);
+        } finally {
+            allowDailyWorkItem.countDown();
+            executor.shutdownNow();
+        }
+
+        assertEquals("FULFILLED", seed.queryForObject(
+                "SELECT status FROM payment_promise WHERE id=?", String.class, PROMISE_1));
+        assertEquals("DONE", seed.queryForObject(
+                "SELECT status FROM work_item WHERE tenant_id=? AND business_key=?",
+                String.class, TENANT, businessKey));
+        UUID followUpWorkItemId = seed.queryForObject(
+                "SELECT id FROM work_item WHERE tenant_id=? AND business_key=?",
+                UUID.class, TENANT, businessKey);
+        assertEquals(1, seed.queryForObject(
+                "SELECT count(*) FROM audit_event WHERE tenant_id=? AND action='WORK_ITEM_COMPLETED' "
+                        + "AND object_type='work_item' AND object_id=?",
+                Integer.class, TENANT, followUpWorkItemId));
+    }
 
     /**
      * Daily scan 为逾期账单创建催缴任务和提醒。
@@ -682,7 +1147,7 @@ class CollectionIntegrationTest {
     @Test
     void dailyScan_createsTaskAndReminder() {
         // 关闭种子 DISPUTE_1（OPEN 争议会跳过 UNIT 的所有催缴）
-        disputeService.closeDisputeAndResume(TENANT, DISPUTE_1, MANAGER_ID);
+        approveRecovery(DISPUTE_1);
 
         // 确保 TenantContext 设置（scan 内部查询需要 RLS 上下文）
         com.propertyagent.server.shared.TenantContext.set(
@@ -721,7 +1186,7 @@ class CollectionIntegrationTest {
     @Test
     void dailyScan_day30_createsDraftLetter() {
         // 关闭种子 DISPUTE_1
-        disputeService.closeDisputeAndResume(TENANT, DISPUTE_1, MANAGER_ID);
+        approveRecovery(DISPUTE_1);
 
         // 确保 TenantContext 设置（scan 内部查询需要 RLS 上下文）
         com.propertyagent.server.shared.TenantContext.set(
@@ -756,7 +1221,7 @@ class CollectionIntegrationTest {
     @Test
     void dailyScan_sendFailure_statusFailed_stageNotAdvanced(CapturedOutput output) throws Exception {
         // 创建逾期账单，但先关闭 DISPUTE_1（它暂停了 TASK_1 的 unit）
-        disputeService.closeDisputeAndResume(TENANT, DISPUTE_1, MANAGER_ID);
+        approveRecovery(DISPUTE_1);
 
         UUID failBill = UUID.fromString("cccc0000-0004-0000-0000-000000000001");
         seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,"
@@ -789,6 +1254,7 @@ class CollectionIntegrationTest {
      */
     @Test
     void letterSendExecutor_draftToSent() {
+        approveRecovery(DISPUTE_1);
         // 创建带 DRAFT_LETTER 的任务
         UUID letterBill = UUID.fromString("dddd0000-0001-0000-0000-000000000001");
         UUID letterTask = UUID.fromString("dddd0000-0002-0000-0000-000000000001");
@@ -847,7 +1313,9 @@ class CollectionIntegrationTest {
         // 注册 COLLECTION Agent Run
         AgentRun run = agentRunRegistrationService.registerAgentRun(
                 TENANT, COMMUNITY, AgentRun.TYPE_COLLECTION,
-                "agent-run-v1", Map.of("test", true),
+                "agent-run-v1", Map.of(
+                        "conversationId", CONV_ID.toString(),
+                        "messageId", MSG_ID.toString()),
                 "test-collection-promise-" + UUID.randomUUID(), "test-corr-" + UUID.randomUUID());
 
         // 创建独立 bill 避免与其他测试的活跃承诺唯一约束冲突
@@ -856,6 +1324,7 @@ class CollectionIntegrationTest {
         seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area)"
                 + " VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING",
                 agentTestUnit, TENANT, COMMUNITY, BUILDING, "AGENT-TEST-UNIT", 55.00);
+        seed.update("UPDATE conversation SET unit_id=? WHERE id=?", agentTestUnit, CONV_ID);
         seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,"
                         + "period_start,period_end,due_date,status,confirmed_at,version)"
                         + " VALUES(?,?,?,?,?,'PROPERTY_FEE',200.00,0.00,200.00,?::date,?::date,?::date,'CONFIRMED_UNPAID',NOW(),0)",
@@ -865,15 +1334,184 @@ class CollectionIntegrationTest {
         insertTask(agentTestTask, agentTestBill, agentTestUnit, OWNER_ID, "ACTIVE", 0, null);
 
         String body = String.format(
-                "{\"collectionTaskId\":\"%s\",\"billId\":\"%s\",\"promisedDate\":\"%s\","
-                        + "\"amount\":200.00,\"sourceMessageId\":\"%s\"}",
-                agentTestTask, agentTestBill, LocalDate.now().plusDays(10), MSG_ID);
+                "{\"conversationId\":\"%s\",\"messageId\":\"%s\",\"unitId\":\"%s\","
+                        + "\"billId\":\"%s\",\"promisedDate\":\"%s\",\"amount\":200.00}",
+                CONV_ID, MSG_ID, agentTestUnit, agentTestBill, LocalDate.now().plusDays(10));
+
+        int messagesBefore = seed.queryForObject(
+                "SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='AGENT'",
+                Integer.class, CONV_ID);
+        String idempotencyKey = "idem-promise-" + UUID.randomUUID();
 
         MvcResult result = signedPost("/internal/agent-tools/record-payment-promise", body,
-                run.getAgentRunId(), "idem-promise-" + UUID.randomUUID());
+                run.getAgentRunId(), idempotencyKey);
 
         assertEquals(200, result.getResponse().getStatus(),
                 "record-payment-promise 应返回 200: " + result.getResponse().getContentAsString());
+        assertEquals(messagesBefore + 1, seed.queryForObject(
+                "SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='AGENT'",
+                Integer.class, CONV_ID));
+        String confirmation = seed.queryForObject(
+                "SELECT content FROM message WHERE conversation_id=? AND sender_type='AGENT' ORDER BY created_at DESC LIMIT 1",
+                String.class, CONV_ID);
+        assertNotNull(confirmation);
+        assertTrue(confirmation.contains("BILL-AGENT-TEST-001"));
+        assertTrue(confirmation.contains(LocalDate.now().plusDays(10).toString()));
+        assertTrue(confirmation.contains("200"));
+        assertEquals("WAITING_OWNER", seed.queryForObject(
+                "SELECT status FROM conversation WHERE id=?", String.class, CONV_ID));
+        Auth owner = loginOwner("13800000001");
+        JsonNode ownerDetail = json(mockMvc.perform(get("/api/v1/owner/conversations/" + CONV_ID)
+                        .with(auth(owner)))
+                .andExpect(status().isOk()).andReturn());
+        boolean confirmationVisible = false;
+        for (JsonNode message : ownerDetail.get("messages")) {
+            if ("AGENT".equals(message.get("senderType").asText())
+                    && message.get("content").asText().contains("BILL-AGENT-TEST-001")) {
+                confirmationVisible = true;
+                break;
+            }
+        }
+        assertTrue(confirmationVisible, "业主详情 API 必须返回确定性承诺确认消息");
+
+        MvcResult replay = signedPost("/internal/agent-tools/record-payment-promise", body,
+                run.getAgentRunId(), idempotencyKey);
+        assertEquals(200, replay.getResponse().getStatus());
+        assertEquals(messagesBefore + 1, seed.queryForObject(
+                "SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='AGENT'",
+                Integer.class, CONV_ID), "幂等重放不得重复确认消息");
+        assertEquals(1, seed.queryForObject(
+                "SELECT count(*) FROM payment_promise WHERE bill_id=?", Integer.class, agentTestBill),
+                "幂等重放不得重复承诺");
+    }
+
+    @Test
+    void agentTool_recordPaymentPromise_confirmationFailureRollsBackPromise() throws Exception {
+        UUID unitId = UUID.randomUUID();
+        UUID billId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area)"
+                        + " VALUES(?,?,?,?,?,?)",
+                unitId, TENANT, COMMUNITY, BUILDING, "PROMISE-ROLLBACK-UNIT", 55.00);
+        seed.update("UPDATE conversation SET unit_id=? WHERE id=?", unitId, CONV_ID);
+        insertBill(billId, unitId, "BILL-PROMISE-ROLLBACK", 200.00, 0.00, "2026-10-15");
+        insertTask(taskId, billId, unitId, OWNER_ID, "ACTIVE", 0, null);
+        AgentRun run = agentRunRegistrationService.registerAgentRun(
+                TENANT, COMMUNITY, AgentRun.TYPE_COLLECTION,
+                "agent-run-v1", Map.of(
+                        "conversationId", CONV_ID.toString(),
+                        "messageId", MSG_ID.toString()),
+                "test-promise-rollback-" + UUID.randomUUID(), null);
+        String body = String.format(
+                "{\"conversationId\":\"%s\",\"messageId\":\"%s\",\"billId\":\"%s\","
+                        + "\"unitId\":\"%s\",\"promisedDate\":\"%s\",\"amount\":100.00}",
+                CONV_ID, MSG_ID, billId, unitId, LocalDate.now().plusDays(10));
+        doAnswer(invocation -> {
+            throw new BusinessException("SERVICE_UNAVAILABLE", org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
+                    "确认消息写入失败");
+        }).when(agentMessageServiceSpy).sendAgentReply(
+                any(), any(), anyString(), anyString(), any(), any(), anyString());
+
+        MvcResult result = signedPost("/internal/agent-tools/record-payment-promise", body,
+                run.getAgentRunId(), "idem-promise-rollback-" + UUID.randomUUID());
+
+        assertEquals(503, result.getResponse().getStatus());
+        assertEquals(0, seed.queryForObject(
+                "SELECT count(*) FROM payment_promise WHERE bill_id=?", Integer.class, billId),
+                "确认消息写入失败时承诺必须整体回滚");
+    }
+
+    @Test
+    void agentTool_recordPaymentPromise_rejectsAmountAboveUnpaidBalance() throws Exception {
+        UUID unitId = UUID.randomUUID();
+        UUID billId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area)"
+                        + " VALUES(?,?,?,?,?,?)",
+                unitId, TENANT, COMMUNITY, BUILDING, "PROMISE-LIMIT-UNIT", 55.00);
+        seed.update("UPDATE conversation SET unit_id=? WHERE id=?", unitId, CONV_ID);
+        seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,"
+                        + "period_start,period_end,due_date,status,confirmed_at,version)"
+                        + " VALUES(?,?,?,?,?,'PROPERTY_FEE',200.00,0.00,200.00,?::date,?::date,?::date,'CONFIRMED_UNPAID',NOW(),0)",
+                billId, TENANT, COMMUNITY, unitId,
+                "BILL-LIMIT-" + billId.toString().substring(0, 8),
+                "2026-04-01", "2026-04-30", "2026-05-15");
+        insertTask(taskId, billId, unitId, OWNER_ID, "ACTIVE", 0, null);
+        AgentRun run = agentRunRegistrationService.registerAgentRun(
+                TENANT, COMMUNITY, AgentRun.TYPE_COLLECTION,
+                "agent-run-v1", Map.of(
+                        "conversationId", CONV_ID.toString(),
+                        "messageId", MSG_ID.toString()),
+                "test-promise-limit-" + UUID.randomUUID(), null);
+        String body = String.format(
+                "{\"conversationId\":\"%s\",\"messageId\":\"%s\",\"billId\":\"%s\","
+                        + "\"unitId\":\"%s\",\"promisedDate\":\"%s\",\"amount\":200.01}",
+                CONV_ID, MSG_ID, billId, unitId, LocalDate.now().plusDays(10));
+
+        int messagesBefore = seed.queryForObject(
+                "SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='AGENT'",
+                Integer.class, CONV_ID);
+        MvcResult result = signedPost("/internal/agent-tools/record-payment-promise", body,
+                run.getAgentRunId(), "idem-promise-limit-" + UUID.randomUUID());
+
+        assertEquals(400, result.getResponse().getStatus());
+        assertEquals(0, seed.queryForObject(
+                "SELECT count(*) FROM payment_promise WHERE bill_id=?", Integer.class, billId));
+        assertEquals(messagesBefore, seed.queryForObject(
+                "SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='AGENT'",
+                Integer.class, CONV_ID), "业务校验拒绝不得写成功确认");
+    }
+
+    @Test
+    void agentTool_recordPaymentPromise_rejectsBillFromAnotherConversationUnit() throws Exception {
+        seed.update("UPDATE conversation SET unit_id=? WHERE id=?", UNIT, CONV_ID);
+        AgentRun run = agentRunRegistrationService.registerAgentRun(
+                TENANT, COMMUNITY, AgentRun.TYPE_COLLECTION,
+                "agent-run-v1", Map.of(
+                        "conversationId", CONV_ID.toString(),
+                        "messageId", MSG_ID.toString()),
+                "test-promise-cross-unit-" + UUID.randomUUID(), null);
+        String body = String.format(
+                "{\"conversationId\":\"%s\",\"messageId\":\"%s\",\"billId\":\"%s\","
+                        + "\"promisedDate\":\"%s\",\"amount\":100.00}",
+                CONV_ID, MSG_ID, BILL_B, LocalDate.now().plusDays(10));
+        int messagesBefore = seed.queryForObject(
+                "SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='AGENT'",
+                Integer.class, CONV_ID);
+
+        MvcResult result = signedPost("/internal/agent-tools/record-payment-promise", body,
+                run.getAgentRunId(), "idem-promise-cross-unit-" + UUID.randomUUID());
+
+        assertEquals(404, result.getResponse().getStatus());
+        assertEquals(0, seed.queryForObject(
+                "SELECT count(*) FROM payment_promise WHERE bill_id=?", Integer.class, BILL_B));
+        assertEquals(messagesBefore, seed.queryForObject(
+                "SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='AGENT'",
+                Integer.class, CONV_ID), "跨房屋拒绝不得写成功确认");
+    }
+
+    @Test
+    void createPaymentPromise_rejectsUnitThatDoesNotBelongToBill() {
+        UUID billUnitId = UUID.randomUUID();
+        UUID otherUnitId = UUID.randomUUID();
+        UUID billId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area)"
+                        + " VALUES(?,?,?,?,?,?),(?,?,?,?,?,?)",
+                billUnitId, TENANT, COMMUNITY, BUILDING, "PROMISE-BILL-UNIT", 55.00,
+                otherUnitId, TENANT, COMMUNITY, BUILDING, "PROMISE-OTHER-UNIT", 66.00);
+        insertBill(billId, billUnitId, "BILL-UNIT-" + billId.toString().substring(0, 8),
+                200.00, 0.00, "2026-10-15");
+        insertTask(taskId, billId, billUnitId, OWNER_ID, "ACTIVE", 0, null);
+
+        BusinessException error = assertThrows(BusinessException.class, () ->
+                promiseService.createPromise(
+                        TENANT, COMMUNITY, billId, otherUnitId, OWNER_ID,
+                        LocalDate.now().plusDays(10), new BigDecimal("100.00"), MSG_ID));
+
+        assertEquals("VALIDATION_FAILED", error.getCode());
+        assertEquals(0, seed.queryForObject(
+                "SELECT count(*) FROM payment_promise WHERE bill_id=?", Integer.class, billId));
     }
 
     /**
@@ -882,7 +1520,7 @@ class CollectionIntegrationTest {
     @Test
     void agentTool_pauseCollectionDispute_success() throws Exception {
         // 先关闭已有的 UNIT 争议
-        disputeService.closeDisputeAndResume(TENANT, DISPUTE_1, MANAGER_ID);
+        approveRecovery(DISPUTE_1);
 
         // 注册 COLLECTION Agent Run
         AgentRun run = agentRunRegistrationService.registerAgentRun(
@@ -1012,7 +1650,7 @@ class CollectionIntegrationTest {
     void optimisticLock_concurrentUpdate_versionConflict() throws Exception {
         // 使用已有的 TASK_1
         // 第一个操作：关闭争议（会恢复任务）
-        disputeService.closeDisputeAndResume(TENANT, DISPUTE_1, MANAGER_ID);
+        approveRecovery(DISPUTE_1);
 
         // 读取当前版本
         long version1 = seed.queryForObject(
@@ -1223,7 +1861,7 @@ class CollectionIntegrationTest {
     @Test
     void reminderRetry_failedReminderIsRetriedAndSucceeds() throws Exception {
         // 关闭 UNIT 的 OPEN 争议（否则 send-reminder 会因 STATE_CONFLICT 拒绝）
-        disputeService.closeDisputeAndResume(TENANT, DISPUTE_1, MANAGER_ID);
+        approveRecovery(DISPUTE_1);
 
         // 注册 COLLECTION Agent Run
         AgentRun run = agentRunRegistrationService.registerAgentRun(
@@ -1274,12 +1912,25 @@ class CollectionIntegrationTest {
      */
     @Test
     void day30Approval_workerRequesterIsSystem() throws Exception {
-        Integer systemApprovalCount = seed.queryForObject(
-                "SELECT count(*) FROM approval_request"
-                        + " WHERE target_type='collectionTask'"
-                        + " AND requester_id='00000000-0000-0000-0000-000000000001'",
-                Integer.class);
-        assertNotNull(systemApprovalCount,
-                "SYSTEM_REQUESTER_ID 查询不应抛异常");
+        approvalRequestService.createCollectionLetterSend(
+                TENANT, COMMUNITY, TASK_2, 0L, "DAY30 催缴函",
+                null, null, ApprovalRequestService.RequesterType.SYSTEM,
+                UUID.fromString("00000000-0000-0000-0000-000000000001"), "系统定时任务");
+        Map<String, Object> approval = seed.queryForMap(
+                "SELECT id,target_type,target_id,status FROM approval_request "
+                        + "WHERE action_type='COLLECTION_LETTER_SEND' AND requester_id=?",
+                UUID.fromString("00000000-0000-0000-0000-000000000001"));
+        assertEquals("collectionTask", approval.get("target_type"));
+        assertEquals(TASK_2, approval.get("target_id"));
+        assertEquals("PENDING", approval.get("status"));
+
+        Auth finance = loginInternal("a-finance");
+        mockMvc.perform(post("/api/v1/bills/" + BILL_C + "/cancel")
+                        .with(auth(finance)).header("Idempotency-Key", "cancel-letter-approval")
+                        .header("If-Match", "0").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"账单范围错误\"}"))
+                .andExpect(status().isOk());
+        assertEquals("INVALIDATED", seed.queryForObject(
+                "SELECT status FROM approval_request WHERE id=?", String.class, approval.get("id")));
     }
 }

@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.securityContext;
@@ -92,10 +93,10 @@ class FailedTaskSecurityIntegrationTest {
         setContextAndMock("ROLE-001");
     }
 
-    // ==================== TEST-SEC-006: 跨 Tenant 与不存在逐字段一致 ====================
+    // ==================== TEST-SEC-006: 跨 Tenant ProblemDetails 精确字段比较 ====================
 
     @Test
-    void crossTenant_takeover_matchesRandomUuidResponse() throws Exception {
+    void crossTenant_takeover_matchesRandomUuidProblemDetails() throws Exception {
         UUID ftId = insertFailedTask(TENANT_A, COMMUNITY_A, "AGENT", 0);
 
         MockHttpServletResponse crossTenant = mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/takeover")
@@ -110,17 +111,11 @@ class FailedTaskSecurityIntegrationTest {
                         .with(authenticatedUser("ROLE-001", TENANT_A, COMMUNITY_A)).with(csrf()))
                 .andReturn().getResponse();
 
-        assertEquals(404, crossTenant.getStatus(), "跨 Tenant 必须 404");
-        assertEquals(404, randomUuid.getStatus(), "随机 UUID 必须 404");
-
-        JsonNode crossJson = MAPPER.readTree(crossTenant.getContentAsString());
-        JsonNode missingJson = MAPPER.readTree(randomUuid.getContentAsString());
-        assertEquals(crossJson.get("detail").asText(), missingJson.get("detail").asText(),
-                "跨租户与不存在的 detail 必须一致");
+        assertSameNotFoundProblem(crossTenant, randomUuid, "takeover 跨 Tenant vs 随机 UUID");
     }
 
     @Test
-    void crossTenant_retry_matchesRandomUuidResponse() throws Exception {
+    void crossTenant_retry_matchesRandomUuidProblemDetails() throws Exception {
         UUID ftId = insertFailedTaskWithRetryable(TENANT_A, COMMUNITY_A, "AGENT", 0, true);
 
         MockHttpServletResponse crossTenant = mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/retry")
@@ -135,16 +130,11 @@ class FailedTaskSecurityIntegrationTest {
                         .with(authenticatedUser("ROLE-001", TENANT_A, COMMUNITY_A)).with(csrf()))
                 .andReturn().getResponse();
 
-        assertEquals(404, crossTenant.getStatus());
-        assertEquals(404, randomUuid.getStatus());
-
-        JsonNode crossJson = MAPPER.readTree(crossTenant.getContentAsString());
-        JsonNode missingJson = MAPPER.readTree(randomUuid.getContentAsString());
-        assertEquals(crossJson.get("detail").asText(), missingJson.get("detail").asText());
+        assertSameNotFoundProblem(crossTenant, randomUuid, "retry 跨 Tenant vs 随机 UUID");
     }
 
     @Test
-    void crossTenant_getEvent_matchesRandomUuidResponse() throws Exception {
+    void crossTenant_auditDetail_matchesRandomUuidProblemDetails() throws Exception {
         UUID eventId = insertAuditEvent(TENANT_A, "AGENT");
 
         MockHttpServletResponse crossTenant = mockMvc.perform(
@@ -157,32 +147,97 @@ class FailedTaskSecurityIntegrationTest {
                                 .with(authenticatedUser("ROLE-001", TENANT_A, COMMUNITY_A)))
                 .andReturn().getResponse();
 
-        assertEquals(404, crossTenant.getStatus());
-        assertEquals(404, randomUuid.getStatus());
+        assertSameNotFoundProblem(crossTenant, randomUuid, "audit-event 跨 Tenant vs 随机 UUID");
     }
 
-    // ==================== TEST-AGT-001: 角色域越权 ====================
+    // ==================== 跨 Tenant 写请求无副作用 ====================
 
     @Test
-    void roleDomain_takeover_role002_agentDomain_returns403() throws Exception {
+    void crossTenant_takeover_noSideEffects() throws Exception {
         UUID ftId = insertFailedTask(TENANT_A, COMMUNITY_A, "AGENT", 0);
+        int workItemsBefore = countWorkItems();
+        int failedTaskCountBefore = countFailedTasks();
+        int auditBefore = countAuditEvents();
+        int idemBefore = countIdempotencyRecords();
+        int runningIdemBefore = countRunningIdempotencyRecords();
+        int sourceRunsBefore = countAgentRuns();
 
         mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/takeover")
-                        .header("Idempotency-Key", "forbidden-key")
+                        .header("Idempotency-Key", "cross-tenant-tk-noeffect")
+                        .header("If-Match", "0")
+                        .with(authenticatedUser("ROLE-001", TENANT_B, COMMUNITY_B)).with(csrf()))
+                .andExpect(status().isNotFound());
+
+        assertEquals(workItemsBefore, countWorkItems(), "跨 Tenant takeover 不得创建 WorkItem");
+        assertEquals(failedTaskCountBefore, countFailedTasks(), "跨 Tenant takeover 不得修改 failed_task 数量");
+        assertFailedTaskVersionUnchanged(ftId, 0L, "跨 Tenant takeover 不得改变原 FailedTask");
+        assertEquals(auditBefore, countAuditEvents(), "跨 Tenant takeover 不得产生审计");
+        assertEquals(idemBefore, countIdempotencyRecords(), "跨 Tenant takeover 不得产生幂等记录");
+        assertEquals(runningIdemBefore, countRunningIdempotencyRecords(), "跨 Tenant takeover 不得遗留 RUNNING 幂等");
+        assertEquals(sourceRunsBefore, countAgentRuns(), "跨 Tenant takeover 不得创建来源 AgentRun");
+    }
+
+    @Test
+    void crossTenant_retry_noSideEffects() throws Exception {
+        UUID ftId = insertFailedTaskWithRetryable(TENANT_A, COMMUNITY_A, "AGENT", 0, true);
+        int workItemsBefore = countWorkItems();
+        int failedTaskCountBefore = countFailedTasks();
+        int auditBefore = countAuditEvents();
+        int idemBefore = countIdempotencyRecords();
+        int runningIdemBefore = countRunningIdempotencyRecords();
+        int sourceRunsBefore = countAgentRuns();
+
+        mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/retry")
+                        .header("Idempotency-Key", "cross-tenant-rk-noeffect")
+                        .header("If-Match", "0")
+                        .with(authenticatedUser("ROLE-001", TENANT_B, COMMUNITY_B)).with(csrf()))
+                .andExpect(status().isNotFound());
+
+        assertEquals(workItemsBefore, countWorkItems(), "跨 Tenant retry 不得创建 WorkItem");
+        assertEquals(failedTaskCountBefore, countFailedTasks(), "跨 Tenant retry 不得修改 failed_task 数量");
+        assertFailedTaskVersionUnchanged(ftId, 0L, "跨 Tenant retry 不得改变原 FailedTask");
+        assertEquals(auditBefore, countAuditEvents(), "跨 Tenant retry 不得产生审计");
+        assertEquals(idemBefore, countIdempotencyRecords(), "跨 Tenant retry 不得产生幂等记录");
+        assertEquals(runningIdemBefore, countRunningIdempotencyRecords(), "跨 Tenant retry 不得遗留 RUNNING 幂等");
+        assertEquals(sourceRunsBefore, countAgentRuns(), "跨 Tenant retry 不得创建来源 AgentRun");
+    }
+
+    // ==================== TEST-AGT-001: 角色域越权 + 403 无副作用 ====================
+
+    @Test
+    void roleDomain_takeover_role002_agentDomain_returns403_noSideEffects() throws Exception {
+        UUID ftId = insertFailedTask(TENANT_A, COMMUNITY_A, "AGENT", 0);
+        int workItemsBefore = countWorkItems();
+        int auditBefore = countAuditEvents();
+        int idemBefore = countIdempotencyRecords();
+
+        mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/takeover")
+                        .header("Idempotency-Key", "forbidden-key-002")
                         .header("If-Match", "0")
                         .with(authenticatedUser("ROLE-002", TENANT_A, COMMUNITY_A)).with(csrf()))
                 .andExpect(status().isForbidden());
+
+        assertEquals(workItemsBefore, countWorkItems(), "403 不得创建 WorkItem");
+        assertEquals(auditBefore, countAuditEvents(), "403 不得产生越权成功审计");
+        assertEquals(idemBefore, countIdempotencyRecords(), "403 不得产生幂等记录");
     }
 
     @Test
-    void roleDomain_takeover_role003_agentDomain_returns403() throws Exception {
+    void roleDomain_takeover_role003_agentDomain_returns403_noSideEffects() throws Exception {
         UUID ftId = insertFailedTask(TENANT_A, COMMUNITY_A, "AGENT", 0);
+        int workItemsBefore = countWorkItems();
+        int auditBefore = countAuditEvents();
+        int idemBefore = countIdempotencyRecords();
 
         mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/takeover")
                         .header("Idempotency-Key", "forbidden-key-003")
                         .header("If-Match", "0")
                         .with(authenticatedUser("ROLE-003", TENANT_A, COMMUNITY_A)).with(csrf()))
                 .andExpect(status().isForbidden());
+
+        assertEquals(workItemsBefore, countWorkItems(), "403 不得创建 WorkItem");
+        assertEquals(auditBefore, countAuditEvents(), "403 不得产生越权成功审计");
+        assertEquals(idemBefore, countIdempotencyRecords(), "403 不得产生幂等记录");
     }
 
     @Test
@@ -196,6 +251,27 @@ class FailedTaskSecurityIntegrationTest {
                         .andExpect(status().isOk())
                         .andReturn().getResponse().getContentAsString());
         assertEquals(0, json.get("total").asInt());
+    }
+
+    // ==================== TEST-REL-001: 拒绝路径重试仍为稳定 403 ====================
+
+    @Test
+    void role002_takeover_retrySameKey_stable403() throws Exception {
+        UUID ftId = insertFailedTask(TENANT_A, COMMUNITY_A, "AGENT", 0);
+
+        // 第一次 403
+        mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/takeover")
+                        .header("Idempotency-Key", "stable-forbidden-key")
+                        .header("If-Match", "0")
+                        .with(authenticatedUser("ROLE-002", TENANT_A, COMMUNITY_A)).with(csrf()))
+                .andExpect(status().isForbidden());
+
+        // 同 Key 重试仍为 403，不得变成 TASK_IN_PROGRESS
+        mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/takeover")
+                        .header("Idempotency-Key", "stable-forbidden-key")
+                        .header("If-Match", "0")
+                        .with(authenticatedUser("ROLE-002", TENANT_A, COMMUNITY_A)).with(csrf()))
+                .andExpect(status().isForbidden());
     }
 
     // ==================== TEST-REL-002: 拒绝路径无副作用 ====================
@@ -272,36 +348,96 @@ class FailedTaskSecurityIntegrationTest {
                 .andExpect(status().isConflict());
     }
 
-    // ==================== 连续请求无上下文泄漏 ====================
+    @Test
+    void stateMachine_recoveredCannotBeRetried() throws Exception {
+        UUID ftId = insertRecoveredTask(TENANT_A, COMMUNITY_A, "AGENT");
+        int auditBefore = countAuditEvents();
+        int idemBefore = countIdempotencyRecords();
+        int sourceRunsBefore = countAgentRuns();
+
+        mockMvc.perform(post("/api/v1/failed-tasks/" + ftId + "/retry")
+                        .header("Idempotency-Key", "recovered-retry")
+                        .header("If-Match", "2")
+                        .with(authenticatedUser("ROLE-001", TENANT_A, COMMUNITY_A)).with(csrf()))
+                .andExpect(status().isConflict());
+
+        assertEquals(auditBefore, countAuditEvents(), "RECOVERED→retry 拒绝不得产生成功审计");
+        assertEquals(idemBefore, countIdempotencyRecords(), "RECOVERED→retry 拒绝不得产生幂等记录");
+        assertEquals(sourceRunsBefore, countAgentRuns(), "RECOVERED→retry 拒绝不得创建来源任务");
+    }
+
+    // ==================== A→B→A 三段上下文隔离 ====================
+
+    private static final UUID TENANT_C = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    private static final UUID COMMUNITY_C = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
 
     @Test
-    void consecutiveRequests_noContextLeak() throws Exception {
-        insertFailedTask(TENANT_A, COMMUNITY_A, "CUSTOMER_SERVICE", 0);
-        insertFailedTask(TENANT_B, COMMUNITY_B, "AGENT", 0);
+    void threeSegmentContextIsolation_eachTenantSeesOnlyOwnData() throws Exception {
+        // 三段使用不同 Tenant/Community/operatorId
+        insertFailedTask(TENANT_A, COMMUNITY_A, "AGENT", 0);
+        insertFailedTask(TENANT_B, COMMUNITY_B, "CUSTOMER_SERVICE", 0);
+        seed.update("INSERT INTO tenant(id,name,status) VALUES(?,'Tenant C','ACTIVE') ON CONFLICT DO NOTHING", TENANT_C);
+        seed.update("INSERT INTO community(id,tenant_id,name,status) VALUES(?,?,?,?) ON CONFLICT DO NOTHING",
+                COMMUNITY_C, TENANT_C, "Community C", "ACTIVE");
+        insertFailedTask(TENANT_C, COMMUNITY_C, "BILLING", 0);
 
+        // Segment A
         JsonNode jsonA = MAPPER.readTree(
                 mockMvc.perform(get("/api/v1/failed-tasks")
                                 .with(authenticatedUser("ROLE-001", TENANT_A, COMMUNITY_A)))
                         .andExpect(status().isOk())
                         .andReturn().getResponse().getContentAsString());
-        assertEquals(1, jsonA.get("total").asInt());
+        assertEquals(1, jsonA.get("total").asInt(), "Segment A: Tenant A 应只看到 1 条");
 
+        // Segment B
         JsonNode jsonB = MAPPER.readTree(
                 mockMvc.perform(get("/api/v1/failed-tasks")
                                 .with(authenticatedUser("ROLE-001", TENANT_B, COMMUNITY_B)))
                         .andExpect(status().isOk())
                         .andReturn().getResponse().getContentAsString());
-        assertEquals(1, jsonB.get("total").asInt());
+        assertEquals(1, jsonB.get("total").asInt(), "Segment B: Tenant B 应只看到 1 条");
 
+        // Segment C (第三个不同 Tenant)
+        JsonNode jsonC = MAPPER.readTree(
+                mockMvc.perform(get("/api/v1/failed-tasks")
+                                .with(authenticatedUser("ROLE-001", TENANT_C, COMMUNITY_C)))
+                        .andExpect(status().isOk())
+                        .andReturn().getResponse().getContentAsString());
+        assertEquals(1, jsonC.get("total").asInt(), "Segment C: Tenant C 应只看到 1 条");
+
+        // 回到 A，仍为 1
         JsonNode jsonA2 = MAPPER.readTree(
                 mockMvc.perform(get("/api/v1/failed-tasks")
                                 .with(authenticatedUser("ROLE-001", TENANT_A, COMMUNITY_A)))
                         .andExpect(status().isOk())
                         .andReturn().getResponse().getContentAsString());
-        assertEquals(1, jsonA2.get("total").asInt());
+        assertEquals(1, jsonA2.get("total").asInt(), "回 A: Tenant A 应仍看到 1 条");
+
+        // 清理并断言 ThreadLocal 无残留
+        SecurityContextHolder.clearContext();
+        assertNull(TenantContext.current(), "SecurityContext 清理后 TenantContext 不得残留");
     }
 
     // ==================== Helpers ====================
+
+    /**
+     * 断言两个 404 响应的 ProblemDetails 稳定字段完全一致（忽略 instance 路径）。
+     */
+    private void assertSameNotFoundProblem(MockHttpServletResponse a, MockHttpServletResponse b, String context)
+            throws Exception {
+        assertEquals(404, a.getStatus(), context + ": A 必须 404");
+        assertEquals(404, b.getStatus(), context + ": B 必须 404");
+
+        JsonNode jsonA = MAPPER.readTree(a.getContentAsString());
+        JsonNode jsonB = MAPPER.readTree(b.getContentAsString());
+
+        assertEquals(jsonA.get("type").asText(), jsonB.get("type").asText(), context + ": type 必须一致");
+        assertEquals(jsonA.get("title").asText(), jsonB.get("title").asText(), context + ": title 必须一致");
+        assertEquals(jsonA.get("status").asInt(), jsonB.get("status").asInt(), context + ": status 必须一致");
+        assertEquals(jsonA.get("code").asText(), jsonB.get("code").asText(), context + ": code 必须一致");
+        assertEquals(jsonA.get("detail").asText(), jsonB.get("detail").asText(), context + ": detail 必须一致");
+        // instance 含请求路径，忽略
+    }
 
     private UUID insertFailedTask(UUID tenant, UUID community, String domain, long version) {
         UUID id = UUID.randomUUID();
@@ -361,6 +497,38 @@ class FailedTaskSecurityIntegrationTest {
     private int countWorkItems() {
         Integer count = seed.queryForObject("SELECT count(*) FROM work_item", Integer.class);
         return count != null ? count : 0;
+    }
+
+    private int countFailedTasks() {
+        Integer count = seed.queryForObject("SELECT count(*) FROM failed_task", Integer.class);
+        return count != null ? count : 0;
+    }
+
+    private int countAuditEvents() {
+        Integer count = seed.queryForObject("SELECT count(*) FROM audit_event", Integer.class);
+        return count != null ? count : 0;
+    }
+
+    private int countIdempotencyRecords() {
+        Integer count = seed.queryForObject("SELECT count(*) FROM idempotency_record", Integer.class);
+        return count != null ? count : 0;
+    }
+
+    private int countRunningIdempotencyRecords() {
+        Integer count = seed.queryForObject(
+                "SELECT count(*) FROM idempotency_record WHERE status='RUNNING'", Integer.class);
+        return count != null ? count : 0;
+    }
+
+    private int countAgentRuns() {
+        Integer count = seed.queryForObject("SELECT count(*) FROM agent_run", Integer.class);
+        return count != null ? count : 0;
+    }
+
+    private void assertFailedTaskVersionUnchanged(UUID ftId, long expectedVersion, String context) {
+        Long version = seed.queryForObject(
+                "SELECT version FROM failed_task WHERE id=?::uuid", Long.class, ftId);
+        assertEquals(expectedVersion, version, context + ": version 不得改变");
     }
 
     private void setContextAndMock(String... roles) {

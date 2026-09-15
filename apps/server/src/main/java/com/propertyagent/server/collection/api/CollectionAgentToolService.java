@@ -15,7 +15,7 @@ import java.util.UUID;
 public interface CollectionAgentToolService {
 
     /**
-     * 记录缴费承诺（L1 写）。
+     * 记录缴费承诺（L1 写），返回可信账单与承诺字段供 ToolPipeline 生成确定性确认。
      *
      * <p>unitId / ownerAccountId 可传 null，由服务从账单可信上下文推导。</p>
      */
@@ -62,7 +62,7 @@ public interface CollectionAgentToolService {
     /** 查询指定 unit 的活跃缴费承诺。 */
     List<Map<String, Object>> listActivePromisesByUnit(UUID tenantId, UUID unitId);
 
-    record PromiseResult(UUID id, UUID billId, LocalDate promisedDate,
+    record PromiseResult(UUID id, UUID billId, String billNo, LocalDate promisedDate,
                          BigDecimal amount, String status) {}
 
     record DisputeResult(UUID id, UUID unitId, String reason, String status) {}

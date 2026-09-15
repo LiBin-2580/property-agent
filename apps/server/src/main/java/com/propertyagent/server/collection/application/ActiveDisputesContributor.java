@@ -36,7 +36,8 @@ public class ActiveDisputesContributor implements DashboardMetricContributor {
                 return DashboardMetricResult.success(0);
             }
             Integer count = jdbc.queryForObject(
-                    "SELECT count(*) FROM service_dispute WHERE tenant_id=? AND status IN ('OPEN','RECOVERY_PENDING')",
+                    "SELECT count(*) FROM service_dispute WHERE tenant_id=? "
+                            + "AND status IN ('OPEN','SERVICE_RESOLVED','RECOVERY_PENDING')",
                     Integer.class, context.tenantId());
             return DashboardMetricResult.success(count != null ? count : 0);
         } catch (Exception ex) {

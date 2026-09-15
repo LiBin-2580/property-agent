@@ -8,19 +8,12 @@ from __future__ import annotations
 import logging
 
 from agents.repair.schemas import AssignmentDecision, RiskLevel
+from agents.risk_rules import L3_SAFETY_KEYWORDS, match_l3_safety_risk
 
 logger = logging.getLogger("repair.routing")
 
 # L3 高风险清单（Agent Spec §7.4）
-L3_KEYWORDS = [
-    "火灾", "烟雾", "起火",
-    "燃气泄漏", "煤气泄漏", "天然气泄漏",
-    "触电", "裸露电线", "漏电",
-    "电梯困人", "电梯故障",
-    "水管爆裂", "严重积水", "水淹",
-    "结构裂缝", "坍塌", "墙体开裂",
-    "人身伤害", "受伤", "流血",
-]
+L3_KEYWORDS = list(L3_SAFETY_KEYWORDS)
 
 
 def validate_decision(
@@ -82,11 +75,7 @@ def check_l3_risk(description: str) -> tuple[bool, str]:
     返回 (is_l3, matched_keyword)。
     作为安全兜底，不依赖模型判断。
     """
-    desc_lower = description.lower()
-    for keyword in L3_KEYWORDS:
-        if keyword.lower() in desc_lower:
-            return True, keyword
-    return False, ""
+    return match_l3_safety_risk(description)
 
 
 def route_assignment_decision(state: dict[str, object]) -> str:

@@ -66,6 +66,19 @@ public class ConversationRepositoryImpl implements ConversationRepository {
     }
 
     @Override
+    public int markWaitingStaff(UUID tenantId, UUID conversationId, Instant updatedAt) {
+        return conversationMapper.update(null, new LambdaUpdateWrapper<Conversation>()
+                .eq(Conversation::getTenantId, tenantId)
+                .eq(Conversation::getId, conversationId)
+                .eq(Conversation::getControlState, Conversation.CONTROL_AGENT_ACTIVE)
+                .in(Conversation::getStatus,
+                        Conversation.STATUS_OPEN, Conversation.STATUS_WAITING_STAFF)
+                .set(Conversation::getStatus, Conversation.STATUS_WAITING_STAFF)
+                .setSql("version = version + 1")
+                .set(Conversation::getUpdatedAt, updatedAt));
+    }
+
+    @Override
     public long countByOwner(UUID tenantId, UUID ownerAccountId) {
         return conversationMapper.selectCount(new LambdaQueryWrapper<Conversation>()
                 .eq(Conversation::getTenantId, tenantId)

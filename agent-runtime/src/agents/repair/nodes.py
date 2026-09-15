@@ -248,7 +248,12 @@ async def classify_work_order(
 
     result = await tool_executor.classify_work_order(request, agent_run_id=agent_run_id)
 
+    next_version = state.get("work_order_version", "0")
+    if result.outcome.value == "EXECUTED":
+        next_version = str(int(next_version) + 1)
+
     return {
+        "work_order_version": next_version,
         "last_tool_name": "classify-work-order",
         "last_tool_outcome": result.outcome.value,
         "tool_result_ref": str(result.requestId),

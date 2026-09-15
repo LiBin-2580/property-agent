@@ -18,6 +18,10 @@ public interface MessageRepository {
     /** 对话内消息按时间升序（假设 5）。 */
     List<Message> listByConversation(UUID tenantId, UUID conversationId);
 
+    /** Agent 本次 Run 使用的有界近期消息；排除当前触发消息，返回时间升序。 */
+    List<Message> listRecentByConversation(UUID tenantId, UUID conversationId,
+                                           UUID excludedMessageId, int limit);
+
     /** 批量取每条对话最后一条消息（列表预览组装）。 */
     Map<UUID, Message> findLastByConversationIds(UUID tenantId, List<UUID> conversationIds);
 }

@@ -51,10 +51,14 @@ public class WorkItemServiceImpl implements WorkItemService {
 
     private final WorkItemRepository workItemRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final AuditEventService auditEventService;
 
-    public WorkItemServiceImpl(WorkItemRepository workItemRepository, ApplicationEventPublisher eventPublisher) {
+    public WorkItemServiceImpl(WorkItemRepository workItemRepository,
+                               ApplicationEventPublisher eventPublisher,
+                               AuditEventService auditEventService) {
         this.workItemRepository = workItemRepository;
         this.eventPublisher = eventPublisher;
+        this.auditEventService = auditEventService;
     }
 
     @Override
@@ -124,6 +128,38 @@ public class WorkItemServiceImpl implements WorkItemService {
     @Transactional(readOnly = true)
     public Optional<UUID> findByBusinessKey(UUID tenantId, String businessKey) {
         return workItemRepository.findByBusinessKey(tenantId, businessKey);
+    }
+
+    @Override
+    @Transactional
+    public boolean completeIfActive(UUID tenantId, UUID workItemId, String reason) {
+        Optional<WorkItem> existing = workItemRepository.findById(tenantId, workItemId);
+        if (existing.isEmpty()) {
+            log.warn("work_item_complete_skipped reason=not_found id={} tenantId={}", workItemId, tenantId);
+            return false;
+        }
+        WorkItem item = existing.get();
+        if (workItemRepository.completeIfActive(tenantId, workItemId, Instant.now()) != 1) {
+            return false;
+        }
+        String corrId = item.getBusinessKey() != null && item.getBusinessKey().length() > 64
+                ? item.getBusinessKey().substring(0, 64) : item.getBusinessKey();
+        // completeIfActive 可能在另一个 BEFORE_COMMIT 监听器中执行（例如真实 Payment → BillPaidEvent）。
+        // 此处必须直接加入当前事务，不能再次发布嵌套事务事件，否则该轮 BEFORE_COMMIT 不会消费。
+        auditEventService.append(new OperationsEvent(
+                UUID.randomUUID(),
+                tenantId, item.getCommunityId(),
+                Instant.now(), item.getBusinessDomain(),
+                AuditEventService.ACTOR_SYSTEM,
+                null, "系统", item.getAssignedToId(),
+                "WORK_ITEM_COMPLETED", null,
+                "work_item", workItemId,
+                item.getStatus(), WorkItem.STATUS_DONE,
+                AuditEventService.RESULT_SUCCESS,
+                reason, corrId, null));
+        log.info("work_item_completed id={} type={} tenantId={} reason={}",
+                workItemId, item.getType(), tenantId, reason);
+        return true;
     }
 
     @Override

@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 产品设计
 status: Active
-version: 1.0.4
+version: 1.0.6
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-09-03
+last_updated: 2026-09-15
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - V1 信息架构与导航
@@ -113,7 +113,7 @@ related_documents:
 1. 业主或客服补录消息，页面立即显示“处理中”。
 2. 客服 Agent 展示识别出的一个或多个意图、依据与下一动作。
 3. 有可靠依据的普通咨询可自动回复；缺信息时追问；报修和争议分别关联业务对象。
-4. 投诉、L3、低置信度或无依据时创建接管任务并显示“等待人工”。
+4. 投诉、L3、低置信度或无依据时创建接管任务，对话进入 `WAITING_STAFF`；管理端详情显示“Agent 已转人工”横幅，说明已创建人工任务，避免客服把无回复误判为 Agent 故障。
 5. 客服接管后输入区明确标记人工控制，Agent 只能生成内部建议；归还后才恢复自动处理。
 
 ### `FLOW-004` 报修与派单闭环
@@ -141,7 +141,7 @@ related_documents:
 
 1. 每日扫描为到期未缴账单创建或更新唯一有效任务。
 2. 逾期第 1、7、15 天在未暂停时发送批准模板提醒；第 30 天生成催缴函草稿。
-3. 明确缴费承诺形成跟进任务，但不改变账单余额。
+3. 明确缴费承诺成功记录后，在原对话显示包含账单号、日期和可用金额的确定性确认消息并形成到期跟进任务，但不改变账单余额；记录或确认失败时不显示成功确认。
 4. 服务争议自动暂停争议房屋下的催缴，并展示关联消息和工单。
 5. 服务问题验收后 Agent 只能提出恢复建议；仅 `ROLE-003` 可批准恢复或催缴函发送。
 6. 没有 `ROLE-003` 的经理审批时显示无权限，不产生副作用。
@@ -228,3 +228,5 @@ related_documents:
 - 2026-08-18：页面目录新增 `PAGE-ADM-005`（业主账号管理，ROLE-001/002，FR-ADM-006、AC-005）；§3.1 导航既有"账号"项落位（v1.0.1，P003-M2-5a）。
 - 2026-08-26：FLOW-004 步骤 7 更新（v1.0.2）：业主反馈未解决→reopenRequested→物业确认→IN_PROGRESS（与 API Contract v1.0.5 submitOwnerFeedback/confirmWorkOrderReopen 对齐）。
 - 2026-09-03：PAGE-AGT-002 失败任务 Tab 冲突处理统一——takeover/retry 三类 409 均返回 FailedTaskConflictProblem（current 为必填最新 FailedTaskResponse），前端用 current 直接刷新（v1.0.4，P009-M8-3a）。
+- 2026-09-14：FLOW-006 补充缴费承诺成功后的原对话确定性确认，失败不得伪报成功（v1.0.5，P010-11）。
+- 2026-09-14：FLOW-003 明确客服 Agent 转人工后进入 `WAITING_STAFF`，管理端详情显示人工任务提示横幅（v1.0.6，P010-13）。

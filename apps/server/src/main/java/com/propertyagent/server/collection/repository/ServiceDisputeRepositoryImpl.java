@@ -1,12 +1,14 @@
 package com.propertyagent.server.collection.repository;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.propertyagent.server.collection.domain.ServiceDispute;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.time.Instant;
 
 @Repository
 public class ServiceDisputeRepositoryImpl implements ServiceDisputeRepository {
@@ -45,11 +47,30 @@ public class ServiceDisputeRepositoryImpl implements ServiceDisputeRepository {
     }
 
     @Override
+    public int closeRecoveryPending(UUID tenantId, UUID disputeId, long expectedVersion,
+                                    String decidedBy, Instant decidedAt) {
+        return mapper.update(null, new LambdaUpdateWrapper<ServiceDispute>()
+                .eq(ServiceDispute::getTenantId, tenantId)
+                .eq(ServiceDispute::getId, disputeId)
+                .eq(ServiceDispute::getStatus, ServiceDispute.STATUS_RECOVERY_PENDING)
+                .eq(ServiceDispute::getVersion, expectedVersion)
+                .set(ServiceDispute::getStatus, ServiceDispute.STATUS_CLOSED)
+                .set(ServiceDispute::getDecisionOutcome, "APPROVED")
+                .set(ServiceDispute::getDecidedBy, decidedBy)
+                .set(ServiceDispute::getDecidedAt, decidedAt)
+                .set(ServiceDispute::getUpdatedAt, decidedAt)
+                .set(ServiceDispute::getVersion, expectedVersion + 1));
+    }
+
+    @Override
     public Optional<ServiceDispute> findOpenByUnitId(UUID tenantId, UUID unitId) {
         return mapper.selectList(new LambdaQueryWrapper<ServiceDispute>()
                         .eq(ServiceDispute::getTenantId, tenantId)
                         .eq(ServiceDispute::getUnitId, unitId)
-                        .in(ServiceDispute::getStatus, ServiceDispute.STATUS_OPEN, ServiceDispute.STATUS_RECOVERY_PENDING)
+                        .in(ServiceDispute::getStatus,
+                                ServiceDispute.STATUS_OPEN,
+                                ServiceDispute.STATUS_SERVICE_RESOLVED,
+                                ServiceDispute.STATUS_RECOVERY_PENDING)
                         .last("LIMIT 1"))
                 .stream().findFirst();
     }

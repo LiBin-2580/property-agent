@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 领域模型
 status: Active
-version: 1.0.4
+version: 1.0.6
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-09-03
+last_updated: 2026-09-14
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - V1 领域实体、关系与术语
@@ -151,7 +151,7 @@ related_documents:
 
 ### `STATE-PROM-001` 缴费承诺
 
-`RECORDED → DUE → FULFILLED | BROKEN | CANCELLED`。只有真实 Payment 可使承诺进入 `FULFILLED`；承诺本身不改变账单。
+`RECORDED → DUE → FULFILLED | BROKEN | CANCELLED`。只有真实 Payment 可使承诺进入 `FULFILLED`；承诺本身不改变账单。到期扫描与缴费兑现必须在承诺行上串行化：扫描创建的跟进 WorkItem 使用稳定 business key；若账单随后缴清，承诺进入 `FULFILLED`，关联活跃 WorkItem 同事务转为 `DONE` 并保留审计。
 
 ### `STATE-DSP-001` 服务争议
 
@@ -189,7 +189,7 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 - `RECOVERED`：重试成功，恢复正常。
 - `RETRY_SUBMITTED → FAILED`：重试失败时回退——attempts 增加、更新 lastErrorCode/lastErrorMessage、保留 retryTaskId/correlationId 审计链；达到 maxAttempts 或业务状态已无效后 retryable=false，不再允许重试。
 - `sourceType` 区分 AGENT_RUN / WORKFLOW_TASK；`sourceId` 记录来源对象。
-- **来源 SPI 冻结（M8-3a）**：`operations.api.FailedTaskSourceHandler` 接口由 `agentbridge` 和 `workflow` 分别实现——`sourceType()` 返回来源类型；`findSource(...)` 返回统一脱敏摘要；`submitRetry(...)` 提交重试。`operations.api.FailedTaskRetryResultService` 接口用于结果回写——`recovered(failedTaskId, retryTaskId, ...)`；`failed(failedTaskId, retryTaskId, errorCode, errorMessage, ...)`。约束：operations 只依赖自己的 API/SPI，不引用 agentbridge/workflow 的 application、repository、domain 或 DTO；businessDomain 由来源实现计算；回写必须校验 failedTaskId + retryTaskId + 状态为 RETRY_SUBMITTED；重复或过期回调不得覆盖当前状态。
+- **来源 SPI 冻结（M8-3a，M8-3 最终复审补充）**：`operations.api.FailedTaskSourceHandler` 接口由 `agentbridge` 和 `workflow` 分别实现——`sourceType()` 返回来源类型；`findSource(...)` 返回统一脱敏摘要；`submitRetry(...)` 提交重试。`operations.api.FailedTaskRetryResultService` 接口用于结果回写——`recovered(failedTaskId, retryTaskId, ...)`；`failed(failedTaskId, retryTaskId, errorCode, errorMessage, ...)`；`failedNonRetryable(...)` 用于人工取消等不可再次重试的失败。约束：operations 只依赖自己的 API/SPI，不引用 agentbridge/workflow 的 application、repository、domain 或 DTO；businessDomain 由来源实现计算；回写必须校验 failedTaskId + retryTaskId + 状态为 RETRY_SUBMITTED；重复、过期或未成功取得来源终态的回调不得覆盖当前状态。WorkflowTask 处于 RETRY_WAIT 时不得登记或回写 FailedTask；租约过期后的迟到成功仅在来源 RUNNING→SUCCEEDED 条件更新成功时才可回写 RECOVERED。
 - **business key 冻结（M8-3a）**：takeover WorkItem = `failed-task:takeover:{failedTaskId}`；retry = `failed-task:retry:{failedTaskId}:v{expectedVersion}`。
 - takeover 使用 Idempotency-Key + If-Match；retry 使用 Idempotency-Key + If-Match。
 - **404/403/409（M8-3a）**：404 = 失败任务不存在或不属于当前 Tenant；403 = 当前角色无权操作该业务域；409 三类（VERSION_CONFLICT / STATE_CONFLICT / IDEMPOTENCY_CONFLICT）均返回 `FailedTaskConflictProblem`（`current` 为必填最新 FailedTaskResponse），前端可用 `current` 字段直接刷新列表，不需要猜错误子类型。
@@ -274,3 +274,5 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 - 2026-08-22：`ENTITY-AGT-002` 补充 scope_id 取值约定（AGENT 级预置 UUID 常量，OWNER/CONVERSATION/COLLECTION 分别取 owner_account_id/conversation_id/collection_task_id）；v1.0.2，P006-M4-3 步骤 0。
 - 2026-08-31：M8 文档传播——`ENTITY-AGT-002` 冻结为单 scope 单当前行（UNIQUE 全量约束，ACTIVE↔PAUSED，历史由 AuditEvent 保存）；新增 `STATE-FT-001` 失败任务状态机（含 RETRY_SUBMITTED→FAILED 回退路径、attempts/retryable 语义）；新增 `ENTITY-OPS-003` FailedTask 实体（含 businessDomain 可信来源域、角色域授权）；`ENTITY-OPS-002` 增强 BusinessDomain/subjectActorId/correlationId/context；`ENTITY-OPS-001` 增加 FAILED_TASK 类型。v1.0.3，P009-M8-0。
 - 2026-09-03：M8-3a 失败任务契约冻结——`STATE-FT-001` 增加来源 SPI 冻结（AGENT_RUN/WORKFLOW_TASK 仅通过公开端口）、business key 冻结（takeover/retry）、404/403/409 规则、幂等和审计规则；冻结 Migration V24_2__failed_task_lifecycle.sql（增加 source_type/source_id/business_domain/takeover_by/takeover_at/takeover_work_item_id/retry_task_id/version）。v1.0.4，P009-M8-3a。
+- 2026-09-08：M8-3 最终生产链路复审——来源 SPI 增加 `failedNonRetryable`；冻结 Workflow RETRY_WAIT 不登记/回写、CANCELLED 不可重试回退和租约过期迟到成功条件更新规则。v1.0.5，代码 `149127e`。
+- 2026-09-14：P010-12 Review follow-up——STATE-PROM-001 冻结到期扫描与缴费的承诺行串行化；缴清后关联到期 WorkItem 自动 `DONE` 并写审计，避免已缴费仍待跟进。v1.0.6。

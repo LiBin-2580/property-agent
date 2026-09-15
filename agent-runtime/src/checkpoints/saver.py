@@ -9,9 +9,11 @@ P006-M4-4b 前置：新增 Run metadata 读写能力，支持进程重启恢复�
 from __future__ import annotations
 
 import logging
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
+import psycopg
 from langgraph.checkpoint.postgres import PostgresSaver
+from psycopg import sql
 
 from checkpoints.config import CheckpointConfig
 from checkpoints.runtime_state import RUN_METADATA_KEY, RunMetadata
@@ -66,13 +68,66 @@ class CheckpointManager:
         # pipeline=False：langgraph pipeline 模式在 psycopg 3.3.4 下裸 cursor
         # 查询（list_run_metadata）卡 ClientRead（M8 链路修复实测）；单进程单
         # 连接场景用非 pipeline 模式足够且稳定。
-        ctx = PostgresSaver.from_conn_string(self._config.dsn, pipeline=False)
-        self._saver = ctx.__enter__()
-        # 持有 ctx，避免生成器被 GC 关闭底层连接（from_conn_string 内部 with conn）
+        self._config.validate()
+        if not self._config.enabled:
+            raise RuntimeError("Checkpoint storage is not configured")
+        ctx = PostgresSaver.from_conn_string(self._config.connection_string(), pipeline=False)
+        saver = ctx.__enter__()
+        try:
+            self._verify_storage()
+        except Exception:
+            ctx.__exit__(None, None, None)
+            raise
+        self._saver = saver
         self._conn_ctx = ctx
-        # setup() 是幂等的（CREATE TABLE IF NOT EXISTS）
-        self._saver.setup()
         logger.info("checkpoint_setup_done")
+
+    def _verify_storage(self) -> None:
+        """Bounded read-only probe: identity, schema version and effective privileges."""
+        with psycopg.connect(self._config.connection_string(), autocommit=True) as connection:
+            row = connection.execute(
+                "SELECT current_user, current_database(), rolsuper, rolbypassrls, "
+                "rolcreatedb, rolcreaterole, has_schema_privilege(current_user,'public','CREATE') "
+                "FROM pg_roles WHERE rolname=current_user"
+            ).fetchone()
+            if row is None or row[:2] != ("agent_role", "agent_runtime") or any(row[2:]):
+                raise RuntimeError("Checkpoint role is not least privileged")
+            tables = ("checkpoints", "checkpoint_blobs", "checkpoint_writes")
+            for table in tables:
+                connection.execute(
+                    sql.SQL("SELECT 1 FROM {} LIMIT 0").format(sql.Identifier(table))
+                )
+                for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE"):
+                    allowed = connection.execute(
+                        "SELECT has_table_privilege(current_user,%s,%s)", (table, privilege)
+                    ).fetchone()
+                    if allowed is None or not allowed[0]:
+                        raise RuntimeError("Checkpoint privileges are incomplete")
+            version = connection.execute("SELECT max(v) FROM checkpoint_migrations").fetchone()
+            if version is None or version[0] != len(PostgresSaver.MIGRATIONS) - 1:
+                raise RuntimeError("Run the independent Checkpoint initializer")
+
+    def is_ready(self) -> bool:
+        saver = self._saver
+        if saver is None or getattr(saver.conn, "closed", False):
+            return False
+        try:
+            self._verify_storage()
+            # libpq.closed may stay false until IO observes a terminated backend.
+            # Probe the actual long-lived connection under the Saver's own lock.
+            # Do not enter saver._cursor() here: it would acquire this lock twice.
+            if not saver.lock.acquire(timeout=1.0):
+                return False
+            try:
+                connection = cast("psycopg.Connection[Any]", saver.conn)
+                with connection.cursor() as cursor:
+                    cursor.execute("SELECT 1")
+                    cursor.fetchone()
+            finally:
+                saver.lock.release()
+            return True
+        except Exception:
+            return False
 
     def close(self) -> None:
         """释放连接资源。"""
@@ -99,6 +154,7 @@ class CheckpointManager:
 
         # 构造最小 Checkpoint（空 channel_values）
         checkpoint: dict[str, Any] = {
+            "v": 1,
             "id": agent_run_id,  # 使用 agent_run_id 作为 checkpoint_id
             "ts": metadata.get("created_at", ""),
             "channel_values": {},
@@ -119,19 +175,24 @@ class CheckpointManager:
     def load_run_metadata(self, agent_run_id: str) -> RunMetadata | None:
         """从 Checkpoint metadata dict 加载 Run metadata。"""
         saver = self.get_saver()
-        config: dict[str, Any] = {"configurable": {"thread_id": agent_run_id, "checkpoint_ns": ""}}
-
-        tuple_result = saver.get_tuple(config)  # type: ignore[arg-type]
-        if tuple_result is None:
+        # Read metadata directly. Older minimal checkpoints did not contain the
+        # LangGraph checkpoint "v" field and cannot be deserialized by get_tuple.
+        with saver._cursor() as cur:
+            cur.execute(
+                "SELECT metadata FROM checkpoints WHERE thread_id = %s "
+                "ORDER BY checkpoint_id DESC LIMIT 1",
+                (agent_run_id,),
+            )
+            row = cur.fetchone()
+        if row is None:
             return None
-
-        metadata = tuple_result.metadata
+        metadata = row.get("metadata", {})
         run_metadata = metadata.get(RUN_METADATA_KEY)
         if run_metadata is None:
             return None
 
         logger.info("load_run_metadata agent_run_id=%s", agent_run_id)
-        return run_metadata  # type: ignore[return-value]
+        return cast("RunMetadata", run_metadata)
 
     def list_run_metadata(self) -> list[RunMetadata]:
         """列出所有 Run metadata（重启恢复用）。
@@ -144,6 +205,9 @@ class CheckpointManager:
         results: list[RunMetadata] = []
 
         try:
+            # PostgresSaver.from_conn_string uses a single connection. Do not call
+            # load_run_metadata while this cursor is still open, or startup
+            # recovery deadlocks as soon as at least one checkpoint exists.
             with saver._cursor() as cur:
                 cur.execute(
                     "SELECT thread_id, metadata FROM checkpoints"

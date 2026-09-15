@@ -16,6 +16,7 @@ regexes = [
     "agent_placeholder_2026",
     "active-secret-2026",
     "previous-secret-2026",
+    "forbidden-key-002",
     "forbidden-key-003",
     "secret-idempotency-key-12345",
 ]

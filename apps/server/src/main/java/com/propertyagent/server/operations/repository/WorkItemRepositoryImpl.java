@@ -46,6 +46,11 @@ public class WorkItemRepositoryImpl implements WorkItemRepository {
     }
 
     @Override
+    public int completeIfActive(UUID tenantId, UUID id, java.time.Instant updatedAt) {
+        return workItemMapper.completeIfActive(tenantId, id, updatedAt);
+    }
+
+    @Override
     public List<WorkItem> listMyWorkItems(UUID tenantId, UUID communityId,
                                            Set<String> allowedDomains, UUID assignedToId,
                                            String status, long offset, int limit) {

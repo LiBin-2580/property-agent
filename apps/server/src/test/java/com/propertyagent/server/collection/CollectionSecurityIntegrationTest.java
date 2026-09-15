@@ -217,9 +217,10 @@ class CollectionSecurityIntegrationTest {
                 uuid(BILL_A), uuid(TENANT_A), uuid(COMMUNITY_A), uuid(UNIT_A), "BILL-A-001");
 
         // Tenant A conversation + message
-        seed.update("INSERT INTO conversation(id,tenant_id,community_id,owner_account_id,status,control_state,version,created_at,updated_at)"
-                + " VALUES(?,?,?,?,?,?,0,NOW(),NOW())",
-                uuid(CONV_A), uuid(TENANT_A), uuid(COMMUNITY_A), uuid(OWNER_A), "OPEN", "AGENT_ACTIVE");
+        seed.update("INSERT INTO conversation(id,tenant_id,community_id,owner_account_id,unit_id,status,control_state,version,created_at,updated_at)"
+                + " VALUES(?,?,?,?,?,?,?,0,NOW(),NOW())",
+                uuid(CONV_A), uuid(TENANT_A), uuid(COMMUNITY_A), uuid(OWNER_A), uuid(UNIT_A),
+                "OPEN", "AGENT_ACTIVE");
         seed.update("INSERT INTO message(id,tenant_id,community_id,conversation_id,sender_type,sender_id,sender_name,channel,content,created_at)"
                 + " VALUES(?,?,?,?,?,?,?,?,?,NOW())",
                 uuid(MSG_A), uuid(TENANT_A), uuid(COMMUNITY_A), uuid(CONV_A), "OWNER", uuid(OWNER_A), "张三", "OWNER_WEB", "A消息");
@@ -400,14 +401,16 @@ class CollectionSecurityIntegrationTest {
         // 注册 Tenant A 的 COLLECTION Agent Run
         AgentRun run = agentRunRegistrationService.registerAgentRun(
                 uuid(TENANT_A), uuid(COMMUNITY_A), AgentRun.TYPE_COLLECTION,
-                "agent-run-v1", Map.of("test", true),
+                "agent-run-v1", Map.of(
+                        "conversationId", CONV_A,
+                        "messageId", MSG_A),
                 "security-test-promise-" + UUID.randomUUID(), "sec-corr-" + UUID.randomUUID());
 
         // 用 Tenant B 的账单 ID
         String body = String.format(
-                "{\"collectionTaskId\":\"%s\",\"billId\":\"%s\",\"promisedDate\":\"%s\","
-                        + "\"amount\":100.00,\"sourceMessageId\":\"%s\"}",
-                TASK_B, BILL_B, LocalDate.now().plusDays(10), MSG_A);
+                "{\"conversationId\":\"%s\",\"messageId\":\"%s\",\"unitId\":\"%s\","
+                        + "\"billId\":\"%s\",\"promisedDate\":\"%s\",\"amount\":100.00}",
+                CONV_A, MSG_A, UNIT_B, BILL_B, LocalDate.now().plusDays(10));
 
         MvcResult result = signedPost("/internal/agent-tools/record-payment-promise", body,
                 run.getAgentRunId(), "sec-promise-" + UUID.randomUUID());

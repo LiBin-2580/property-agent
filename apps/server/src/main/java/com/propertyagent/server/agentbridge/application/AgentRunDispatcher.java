@@ -14,6 +14,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.List;
@@ -48,6 +50,7 @@ public class AgentRunDispatcher {
     private final ConversationProcessingStateUpdater processingStateUpdater;
     private final FailedTaskService failedTaskService;
     private final FailedTaskRetryResultService retryResultService;
+    private final TransactionTemplate transactionTemplate;
     private final boolean schedulingEnabled;
 
     public AgentRunDispatcher(AgentRunRepository agentRunRepository,
@@ -55,12 +58,14 @@ public class AgentRunDispatcher {
                               ConversationProcessingStateUpdater processingStateUpdater,
                               FailedTaskService failedTaskService,
                               FailedTaskRetryResultService retryResultService,
+                              PlatformTransactionManager transactionManager,
                               @Value("${app.background-dispatchers.scheduling-enabled:true}") boolean schedulingEnabled) {
         this.agentRunRepository = agentRunRepository;
         this.runtimeClient = runtimeClient;
         this.processingStateUpdater = processingStateUpdater;
         this.failedTaskService = failedTaskService;
         this.retryResultService = retryResultService;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.schedulingEnabled = schedulingEnabled;
     }
 
@@ -119,6 +124,8 @@ public class AgentRunDispatcher {
             log.debug("dispatch_skip agentRunId={} reason=concurrent_claim", run.getAgentRunId());
             return;
         }
+        // markRunning 在数据库中原子递增 attempts；同步内存快照，避免失败登记少计一次。
+        run.setAttempts((run.getAttempts() != null ? run.getAttempts() : 0) + 1);
 
         try {
             RuntimeClient.AgentRunResponse response = runtimeClient.submitAgentRun(run);
@@ -132,8 +139,12 @@ public class AgentRunDispatcher {
                     run.getAgentRunId(), run.getAttempts(), backoff);
         } catch (RuntimeBusinessException ex) {
             // 业务错误：标记 FAILED 不重试 + 登记 failed_task
-            agentRunRepository.markTerminal(run.getId(), AgentRun.STATUS_FAILED, ex.getMessage(), now);
-            registerFailedTask(run, ex);
+            transactionTemplate.executeWithoutResult(status -> {
+                agentRunRepository.markTerminal(run.getId(), AgentRun.STATUS_FAILED, ex.getMessage(), now);
+                if (!writeBackRetryResult(run, AgentRun.STATUS_FAILED)) {
+                    registerFailedTask(run, String.valueOf(ex.getStatusCode()), ex.getMessage());
+                }
+            });
             log.warn("dispatch_business_error agentRunId={} status={} body={}",
                     run.getAgentRunId(), ex.getStatusCode(), ex.getResponseBody());
         }
@@ -158,10 +169,16 @@ public class AgentRunDispatcher {
             String runtimeStatus = response.status();
 
             if (isTerminal(runtimeStatus)) {
-                // 终态回写（在租户上下文内）
-                agentRunRepository.markTerminal(run.getId(), runtimeStatus, null, now);
-                updateProcessingState(run, runtimeStatus);
-                writeBackRetryResult(run, runtimeStatus);
+                // 终态、失败登记和重试回写必须同事务：回写失败时保留 RUNNING，
+                // 让下一轮 poll 重试，不能遗留永久 RETRY_SUBMITTED。
+                transactionTemplate.executeWithoutResult(status -> {
+                    agentRunRepository.markTerminal(run.getId(), runtimeStatus, null, now);
+                    boolean retryResultWritten = writeBackRetryResult(run, runtimeStatus);
+                    if (AgentRun.STATUS_FAILED.equals(runtimeStatus) && !retryResultWritten) {
+                        registerFailedTask(run, "RUNTIME_FAILED", "Agent Runtime 返回 FAILED");
+                    }
+                    updateProcessingState(run, runtimeStatus);
+                });
                 log.info("poll_terminal agentRunId={} runtimeStatus={}", run.getAgentRunId(), runtimeStatus);
             } else {
                 // 非终态：续租
@@ -176,9 +193,13 @@ public class AgentRunDispatcher {
             log.warn("poll_unavailable agentRunId={} error={}", run.getAgentRunId(), ex.getMessage());
         } catch (RuntimeBusinessException ex) {
             // 业务错误：标记 FAILED + 登记 failed_task + 回写 processing_state
-            agentRunRepository.markTerminal(run.getId(), AgentRun.STATUS_FAILED, ex.getMessage(), now);
-            registerFailedTask(run, ex);
-            updateProcessingState(run, AgentRun.STATUS_FAILED);
+            transactionTemplate.executeWithoutResult(status -> {
+                agentRunRepository.markTerminal(run.getId(), AgentRun.STATUS_FAILED, ex.getMessage(), now);
+                if (!writeBackRetryResult(run, AgentRun.STATUS_FAILED)) {
+                    registerFailedTask(run, String.valueOf(ex.getStatusCode()), ex.getMessage());
+                }
+                updateProcessingState(run, AgentRun.STATUS_FAILED);
+            });
             log.warn("poll_business_error agentRunId={} status={}", run.getAgentRunId(), ex.getStatusCode());
         }
     }
@@ -186,25 +207,14 @@ public class AgentRunDispatcher {
     /**
      * 登记失败任务（幂等：唯一约束 (tenant_id, task_id) 兜底）。
      */
-    private void registerFailedTask(AgentRun run, RuntimeBusinessException ex) {
-        try {
-            failedTaskService.register(
-                    run.getTenantId(),
-                    run.getCommunityId(),
-                    "AGENT_RUN",
-                    run.getAgentRunId(),
-                    "agent_run",
-                    run.getAttempts(),
-                    MAX_ATTEMPTS_DEFAULT,
-                    false,
-                    String.valueOf(ex.getStatusCode()),
-                    ex.getMessage(),
-                    run.getCorrelationId(),
-                    AuditEventService.DOMAIN_AGENT);
-        } catch (Exception registerEx) {
-            log.error("failed_task_register_error agentRunId={} error={}",
-                    run.getAgentRunId(), registerEx.getMessage(), registerEx);
-        }
+    private void registerFailedTask(AgentRun run, String errorCode, String errorMessage) {
+        int attempts = run.getAttempts() != null ? run.getAttempts() : 0;
+        boolean retryable = attempts < MAX_ATTEMPTS_DEFAULT;
+        failedTaskService.register(
+                run.getTenantId(), run.getCommunityId(), "AGENT_RUN", run.getAgentRunId(),
+                "agent_run", attempts, MAX_ATTEMPTS_DEFAULT, retryable,
+                errorCode, errorMessage, run.getCorrelationId(),
+                resolveBusinessDomain(run.getAgentType()));
     }
 
     private boolean isTerminal(String status) {
@@ -261,23 +271,32 @@ public class AgentRunDispatcher {
      * 重试结果回写：如果当前 AgentRun 是某个 FailedTask 的 retryTaskId，
      * 将终态结果写回 FailedTask（SUCCEEDED→RECOVERED，FAILED→FAILED 回退）。
      */
-    private void writeBackRetryResult(AgentRun run, String runtimeStatus) {
-        try {
-            failedTaskService.findSubmittedByRetryTaskId(run.getAgentRunId())
-                    .ifPresent(ref -> {
-                        if (AgentRun.STATUS_SUCCEEDED.equals(runtimeStatus)
-                                || AgentRun.STATUS_WAITING_HUMAN.equals(runtimeStatus)) {
-                            retryResultService.recovered(ref.tenantId(), ref.communityId(),
-                                    ref.failedTaskId(), run.getAgentRunId());
-                        } else if (AgentRun.STATUS_FAILED.equals(runtimeStatus)) {
-                            retryResultService.failed(ref.tenantId(), ref.communityId(),
-                                    ref.failedTaskId(), run.getAgentRunId(),
-                                    "RETRY_AGENT_RUN_FAILED", "重试 AgentRun 再次失败");
-                        }
-                    });
-        } catch (Exception ex) {
-            log.error("write_back_retry_result_error agentRunId={} error={}",
-                    run.getAgentRunId(), ex.getMessage(), ex);
+    private boolean writeBackRetryResult(AgentRun run, String runtimeStatus) {
+        var ref = failedTaskService.findSubmittedByRetryTaskId(run.getAgentRunId());
+        if (ref.isEmpty()) return false;
+        if (AgentRun.STATUS_SUCCEEDED.equals(runtimeStatus)
+                || AgentRun.STATUS_WAITING_HUMAN.equals(runtimeStatus)) {
+            retryResultService.recovered(ref.get().tenantId(), ref.get().communityId(),
+                    ref.get().failedTaskId(), run.getAgentRunId());
+        } else if (AgentRun.STATUS_FAILED.equals(runtimeStatus)) {
+            retryResultService.failed(ref.get().tenantId(), ref.get().communityId(),
+                    ref.get().failedTaskId(), run.getAgentRunId(),
+                    "RETRY_AGENT_RUN_FAILED", "重试 AgentRun 再次失败");
+        } else if (AgentRun.STATUS_CANCELLED.equals(runtimeStatus)) {
+            retryResultService.failedNonRetryable(ref.get().tenantId(), ref.get().communityId(),
+                    ref.get().failedTaskId(), run.getAgentRunId(),
+                    "RETRY_AGENT_RUN_CANCELLED", "重试 AgentRun 已取消");
         }
+        return true;
+    }
+
+    private static String resolveBusinessDomain(String agentType) {
+        if (agentType == null) return AuditEventService.DOMAIN_AGENT;
+        return switch (agentType) {
+            case AgentRun.TYPE_CUSTOMER_SERVICE -> AuditEventService.DOMAIN_CUSTOMER_SERVICE;
+            case AgentRun.TYPE_WORK_ORDER -> AuditEventService.DOMAIN_WORK_ORDER;
+            case AgentRun.TYPE_COLLECTION -> AuditEventService.DOMAIN_COLLECTION;
+            default -> AuditEventService.DOMAIN_AGENT;
+        };
     }
 }

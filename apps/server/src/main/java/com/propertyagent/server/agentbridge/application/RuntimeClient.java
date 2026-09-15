@@ -68,7 +68,7 @@ public class RuntimeClient {
     public AgentRunResponse submitAgentRun(AgentRun run) {
         String path = SUBMIT_PATH;
         // payload 在 agent_run 表为 JSON 字符串，需解析为 Map 提交（Runtime 契约 payload: dict）
-        Map<String, Object> payload = parsePayload(run.getPayload());
+        Map<String, Object> payload = payloadObject(run.getPayload());
         Map<String, Object> body = Map.of(
                 "agentRunId", run.getAgentRunId().toString(),
                 "agentType", run.getAgentType(),
@@ -194,7 +194,7 @@ public class RuntimeClient {
      * 解析失败按业务错误处理（Dispatcher 置 FAILED + 登记 failed_task，不静默丢载荷）。
      */
     @SuppressWarnings("unchecked")
-    private static Map<String, Object> parsePayload(String payloadJson) {
+    static Map<String, Object> payloadObject(String payloadJson) {
         try {
             com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
             Object parsed = mapper.readValue(payloadJson, Object.class);

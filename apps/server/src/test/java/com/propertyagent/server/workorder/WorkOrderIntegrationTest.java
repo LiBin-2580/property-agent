@@ -11,7 +11,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import io.minio.MinioClient;
+import com.propertyagent.server.workorder.api.WorkOrderApprovalCoordinationPort;
 import com.propertyagent.server.workorder.api.WorkOrderQueryService;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -29,10 +31,17 @@ import java.nio.charset.StandardCharsets;
 import java.io.ByteArrayInputStream;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -45,6 +54,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 
 /** TEST-WO-001、TEST-SM-004 前半及工单业主范围/附件校验集成测试。 */
 @Testcontainers(disabledWithoutDocker = true)
@@ -91,6 +103,7 @@ class WorkOrderIntegrationTest {
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired WorkOrderQueryService workOrderQueryService;
     @MockitoBean MinioClient minioClient;
+    @MockitoSpyBean WorkOrderApprovalCoordinationPort approvalCoordinationSpy;
 
     private final JdbcTemplate seed = new JdbcTemplate(new DriverManagerDataSource(
             POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
@@ -404,6 +417,41 @@ class WorkOrderIntegrationTest {
     }
 
     @Test
+    void inspectionFailureRejectsUnauthorizedRoleAndRepeatedTransition() throws Exception {
+        Auth owner = loginOwner();
+        Auth manager = loginManager();
+        Auth repairer = loginRepairer();
+        JsonNode completed = completeForInspection(owner, manager, repairer, "inspection-negative");
+        String workOrderId = completed.get("id").asText();
+        String pendingVersion = completed.get("version").asText();
+
+        mockMvc.perform(post("/api/v1/work-orders/" + workOrderId + "/inspection")
+                        .with(xsrf(loginFinance())).header("If-Match", pendingVersion)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"passed\":true,\"comment\":\"越权验收\"}"))
+                .andExpect(status().isForbidden());
+        assertEquals("PENDING_INSPECTION", seed.queryForObject(
+                "SELECT status FROM work_order WHERE id=?", String.class, UUID.fromString(workOrderId)));
+
+        JsonNode returned = json(mockMvc.perform(post("/api/v1/work-orders/" + workOrderId + "/inspection")
+                        .with(xsrf(loginCustomerService())).header("If-Match", pendingVersion)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"passed\":false,\"comment\":\"仍有渗漏，退回维修\"}"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("IN_PROGRESS", returned.get("status").asText());
+
+        JsonNode repeated = json(mockMvc.perform(post("/api/v1/work-orders/" + workOrderId + "/inspection")
+                        .with(xsrf(manager)).header("If-Match", returned.get("version").asText())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"passed\":true,\"comment\":\"重复验收\"}"))
+                .andExpect(status().isConflict()).andReturn());
+        assertEquals("STATE_CONFLICT", repeated.get("code").asText());
+        assertEquals(1, seed.queryForObject(
+                "SELECT count(*) FROM work_order_event WHERE work_order_id=? AND action='INSPECTION_FAILED'",
+                Integer.class, UUID.fromString(workOrderId)));
+    }
+
+    @Test
     void assignmentL1IdempotencyReplaysTheOriginalSnapshot() throws Exception {
         Auth owner = loginOwner(); Auth manager = loginManager(); Auth repairer = loginRepairer();
         UUID repairerId = seed.queryForObject("SELECT id FROM internal_account WHERE username='wo-repairer'", UUID.class);
@@ -480,6 +528,75 @@ class WorkOrderIntegrationTest {
         assertEquals(1, seed.queryForObject("SELECT count(*) FROM work_order_assignment WHERE work_order_id=?", Integer.class, id));
     }
 
+    @Test
+    void concurrentWorkOrderApproveAndCancelAvoidCrossModuleDeadlock() throws Exception {
+        Auth owner = loginOwner();
+        Auth requestManager = loginManager();
+        Auth approveManager = loginManager();
+        Auth cancelManager = loginManager();
+        UUID repairerId = seed.queryForObject(
+                "SELECT id FROM internal_account WHERE username='wo-repairer'", UUID.class);
+        JsonNode order = createOwnerOrder(owner, "m5-lock-order", "锁顺序测试");
+        UUID workOrderId = UUID.fromString(order.get("id").asText());
+        seed.update("UPDATE work_order SET risk_level='EMERGENCY' WHERE id=?", workOrderId);
+        JsonNode deferred = json(mockMvc.perform(post("/api/v1/work-orders/" + workOrderId + "/assignments")
+                        .with(xsrf(requestManager)).header("If-Match", "0")
+                        .header("Idempotency-Key", "lock-order-request")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"repairerId\":\"" + repairerId + "\",\"reason\":\"并发审批\"}"))
+                .andExpect(status().isAccepted()).andReturn());
+        UUID approvalId = UUID.fromString(deferred.get("approvalRequestId").asText());
+
+        CountDownLatch cancelBeforeInvalidation = new CountDownLatch(1);
+        CountDownLatch allowCancellationToInvalidate = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            cancelBeforeInvalidation.countDown();
+            if (!allowCancellationToInvalidate.await(5, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("等待继续取消失效超时");
+            }
+            return invocation.callRealMethod();
+        }).when(approvalCoordinationSpy).invalidatePending(
+                eq(TENANT), eq(COMMUNITY), eq(workOrderId), anyString());
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Integer> cancelFuture = executor.submit(() -> mockMvc.perform(
+                            post("/api/v1/work-orders/" + workOrderId + "/cancel")
+                                    .with(xsrf(cancelManager)).header("If-Match", "0")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content("{\"reason\":\"并发取消\"}"))
+                    .andReturn().getResponse().getStatus());
+            assertTrue(cancelBeforeInvalidation.await(5, TimeUnit.SECONDS),
+                    "取消事务应在工单更新后、审批失效前暂停");
+
+            Future<Integer> approveFuture = executor.submit(() -> mockMvc.perform(
+                            post("/api/v1/approval-requests/" + approvalId + "/approve")
+                                    .with(xsrf(approveManager)).header("If-Match", "0")
+                                    .header("Idempotency-Key", "lock-order-approve")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content("{\"comment\":\"批准派单\"}"))
+                    .andReturn().getResponse().getStatus());
+            assertThrows(TimeoutException.class,
+                    () -> approveFuture.get(300, TimeUnit.MILLISECONDS),
+                    "审批应等待取消事务持有的工单行锁");
+
+            allowCancellationToInvalidate.countDown();
+            assertEquals(200, cancelFuture.get(5, TimeUnit.SECONDS));
+            assertEquals(409, approveFuture.get(5, TimeUnit.SECONDS));
+        } finally {
+            allowCancellationToInvalidate.countDown();
+            executor.shutdownNow();
+        }
+
+        assertEquals("CANCELLED", seed.queryForObject(
+                "SELECT status FROM work_order WHERE id=?", String.class, workOrderId));
+        assertEquals("INVALIDATED", seed.queryForObject(
+                "SELECT status FROM approval_request WHERE id=?", String.class, approvalId));
+        assertEquals(0, seed.queryForObject(
+                "SELECT count(*) FROM work_order_assignment WHERE work_order_id=?",
+                Integer.class, workOrderId));
+    }
+
     private void assertDownload(Auth auth, String fileId, byte[] expectedBytes) throws Exception {
         var result = mockMvc.perform(get("/api/v1/files/" + fileId).with(xsrf(auth)))
                 .andExpect(status().isOk())
@@ -501,6 +618,26 @@ class WorkOrderIntegrationTest {
         return json(mockMvc.perform(post("/api/v1/owner/work-orders").with(xsrf(owner)).header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON).content(request(UNIT, "维修", description)))
                 .andExpect(status().isCreated()).andReturn());
+    }
+
+    private JsonNode completeForInspection(Auth owner, Auth manager, Auth repairer, String key) throws Exception {
+        JsonNode created = createOwnerOrder(owner, key, "待验收工单");
+        UUID repairerId = seed.queryForObject(
+                "SELECT id FROM internal_account WHERE username='wo-repairer'", UUID.class);
+        JsonNode assigned = json(mockMvc.perform(post("/api/v1/work-orders/" + created.get("id").asText() + "/assignments")
+                        .with(xsrf(manager)).header("If-Match", created.get("version").asText())
+                        .header("Idempotency-Key", key + "-assign")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"repairerId\":\"" + repairerId + "\",\"reason\":\"唯一匹配\"}"))
+                .andExpect(status().isOk()).andReturn());
+        JsonNode accepted = json(mockMvc.perform(post("/api/v1/repair/work-orders/" + created.get("id").asText() + "/accept")
+                        .with(xsrf(repairer)).header("If-Match", assigned.get("version").asText()))
+                .andExpect(status().isOk()).andReturn());
+        return json(mockMvc.perform(post("/api/v1/repair/work-orders/" + created.get("id").asText() + "/complete")
+                        .with(xsrf(repairer)).header("If-Match", accepted.get("version").asText())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"summary\":\"维修完成，等待验收\"}"))
+                .andExpect(status().isOk()).andReturn());
     }
 
     @Test

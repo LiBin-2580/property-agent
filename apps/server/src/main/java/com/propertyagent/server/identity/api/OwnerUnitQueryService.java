@@ -1,6 +1,9 @@
 package com.propertyagent.server.identity.api;
 
+import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -18,7 +21,12 @@ public interface OwnerUnitQueryService {
     /** 当前有效绑定房屋（effective_to IS NULL），组装 OwnerMeResponse.units。 */
     List<BoundUnit> listBoundUnits(UUID tenantId, UUID ownerAccountId);
 
-    /** 契约 OwnerMeResponse.units 内联元素（unitId/unitName/isPrimaryPayer，BR-023）。 */
-    record BoundUnit(UUID unitId, String unitName, boolean isPrimaryPayer) {
+    /** 批量查询一页账号的当前有效绑定，避免账号列表逐行查询。 */
+    Map<UUID, List<BoundUnit>> listBoundUnitsByOwnerAccountIds(
+            UUID tenantId, Collection<UUID> ownerAccountIds);
+
+    /** 当前有效绑定详情；OwnerMeResponse 使用房屋摘要，OwnerAccountResponse 使用完整绑定字段。 */
+    record BoundUnit(UUID bindingId, UUID unitId, String unitName, boolean isPrimaryPayer,
+                     LocalDate effectiveFrom, LocalDate effectiveTo, long version) {
     }
 }

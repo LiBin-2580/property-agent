@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import json
 import logging
+import re
+from datetime import date
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, cast
 
@@ -36,6 +39,119 @@ logger = logging.getLogger("collection.nodes")
 
 PROMPT_VERSION = "col-v1"
 SCHEMA_VERSION = "collection-output-schema-v1"
+
+
+def _normalize_promised_date(value: str, raw_message: str) -> str:
+    """Ground the selected promise date in the real message and return ISO."""
+    pattern = r"(\d{4})\s*(?:-|/|年)\s*(\d{1,2})\s*(?:-|/|月)\s*(\d{1,2})\s*日?"
+
+    def extract_dates(text: str) -> list[tuple[str, int]]:
+        dates: list[tuple[str, int]] = []
+        for match in re.finditer(pattern, text):
+            try:
+                normalized = date(*(int(part) for part in match.groups())).isoformat()
+            except ValueError:
+                continue
+            if normalized not in {item[0] for item in dates}:
+                dates.append((normalized, match.start()))
+        return dates
+
+    raw_entries = extract_dates(raw_message)
+    raw_dates = [item[0] for item in raw_entries]
+    model_entries = extract_dates(value)
+    selected = model_entries[0][0] if model_entries else ""
+    if len(raw_entries) == 1:
+        raw_date, start = raw_entries[0]
+        if selected == raw_date:
+            return raw_date
+        prefix = raw_message[max(0, start - 12):start]
+        if re.search(r"(?:承诺|保证|答应|约定|将在|会在).{0,4}$", prefix):
+            return raw_date
+        return ""
+    if raw_entries:
+        return selected if selected in raw_dates else ""
+    return selected
+
+
+def _normalize_promised_amount(value: str, raw_message: str) -> str:
+    """Ground the selected positive amount in values explicitly followed by 元."""
+    raw_matches = re.findall(
+        r"(?<!\d)(\d+(?:\.\d{1,2})?)\s*元",
+        raw_message.replace(",", ""),
+    )
+
+    def positive_decimal(candidate: str) -> Decimal | None:
+        normalized = candidate.strip().removesuffix("元")
+        if not re.fullmatch(r"\d+(?:\.\d{1,2})?", normalized):
+            return None
+        try:
+            amount = Decimal(normalized)
+        except InvalidOperation:
+            return None
+        return amount if amount > 0 else None
+
+    raw_amounts: list[Decimal] = []
+    for candidate in raw_matches:
+        amount = positive_decimal(candidate)
+        if amount is not None and amount not in raw_amounts:
+            raw_amounts.append(amount)
+    selected = positive_decimal(value)
+    if len(raw_amounts) == 1:
+        return format(raw_amounts[0], "f")
+    if raw_amounts:
+        return format(selected, "f") if selected in raw_amounts else ""
+    return format(selected, "f") if selected is not None else ""
+
+
+def _select_promise_bill(
+    bills: list[dict[str, object]],
+    raw_message: str,
+    promised_amount: str,
+) -> str:
+    """Resolve one unpaid bill from explicit source facts; never guess among peers."""
+    eligible: list[dict[str, object]] = []
+    for bill in bills:
+        bill_id = str(bill.get("billId", ""))
+        status = str(bill.get("status", ""))
+        if not bill_id or status in {"PAID", "CANCELLED"}:
+            continue
+        unpaid_raw = bill.get("unpaidAmount")
+        if unpaid_raw is not None:
+            try:
+                if Decimal(str(unpaid_raw)) <= 0:
+                    continue
+            except InvalidOperation:
+                continue
+        eligible.append(bill)
+
+    normalized_message = raw_message.upper()
+    explicit = [
+        bill for bill in eligible
+        if str(bill.get("billNo", ""))
+        and re.search(
+            rf"(?<![A-Z0-9-]){re.escape(str(bill.get('billNo', '')).upper())}(?![A-Z0-9-])",
+            normalized_message,
+        )
+    ]
+    if len(explicit) == 1:
+        return str(explicit[0]["billId"])
+    if "BILL-" in normalized_message:
+        return ""
+    if len(eligible) == 1:
+        return str(eligible[0]["billId"])
+
+    try:
+        selected_amount = Decimal(promised_amount)
+    except InvalidOperation:
+        return ""
+    amount_matches = []
+    for bill in eligible:
+        try:
+            if Decimal(str(bill.get("unpaidAmount", ""))) == selected_amount:
+                amount_matches.append(bill)
+        except InvalidOperation:
+            continue
+    return str(amount_matches[0]["billId"]) if len(amount_matches) == 1 else ""
 
 
 async def normalize_input(state: CollectionState) -> dict[str, Any]:
@@ -69,7 +185,10 @@ async def query_context(
         return {"context_status": "FAILED", "last_error_code": "MISSING_CONVERSATION_ID"}
 
     try:
-        request = AgentContextQueryRequest(conversationId=conversation_id)
+        request = AgentContextQueryRequest(
+            conversationId=conversation_id,
+            currentMessageId=state.get("message_id") or None,
+        )
         result = await tool_executor.query_context(
             request,
             agent_run_id=state.get("agent_run_id", ""),
@@ -95,7 +214,7 @@ async def query_context(
             "owner_account_id": owner_id,
             "unit_id": str(unit_id),
             "unpaid_bills": context_data.get("bills", []) or state.get("unpaid_bills", []),
-            "active_tasks": context_data.get("workOrders", []) or state.get("active_tasks", []),
+            "active_tasks": context_data.get("activeTasks", []) or state.get("active_tasks", []),
             "disputes": context_data.get("disputes", []) or state.get("disputes", []),
             "promises": context_data.get("promises", []) or state.get("promises", []),
             "current_node": "query_context",
@@ -119,6 +238,7 @@ async def model_identify(
         system_prompt = "你是财务追缴助手。根据上下文判断最佳催缴动作。"
 
     context_summary = json.dumps({
+        "current_message": state.get("raw_message", ""),
         "unpaid_bills": state.get("unpaid_bills", []),
         "active_tasks": state.get("active_tasks", []),
         "disputes": state.get("disputes", []),
@@ -146,13 +266,14 @@ async def model_identify(
 
         parsed = json.loads(response.content)
         output = CollectionOutputSchemaV1(**parsed)
+        raw_message = str(state.get("raw_message", ""))
 
         return {
             "decision_type": output.decisionType.value,
             "confidence": output.confidence,
             "reasoning": output.reasoning,
-            "promised_date": output.promisedDate or "",
-            "promised_amount": output.promisedAmount or "",
+            "promised_date": _normalize_promised_date(output.promisedDate or "", raw_message),
+            "promised_amount": _normalize_promised_amount(output.promisedAmount or "", raw_message),
             "dispute_reason": output.disputeReason or "",
             "recovery_suggestion": output.recoverySuggestion or "",
             "current_node": "model_identify",
@@ -221,24 +342,40 @@ async def record_promise(
     logger.info("record_promise promised_date=%s", state.get("promised_date"))
 
     try:
-        tasks: list[dict[str, object]] = state.get("active_tasks", [])
-        task_id = str(tasks[0].get("taskId", "")) if tasks else ""
         bills: list[dict[str, object]] = state.get("unpaid_bills", [])
-        bill_id = str(bills[0].get("billId", "")) if bills else None
+        bill_id = _select_promise_bill(
+            bills,
+            str(state.get("raw_message", "")),
+            str(state.get("promised_amount", "")),
+        )
+        if not bill_id:
+            return {
+                "last_tool_name": "record-payment-promise",
+                "last_tool_outcome": "FAILED",
+                "last_error_code": "BILL_SELECTION_AMBIGUOUS",
+                "current_node": "record_promise",
+            }
         request = AgentRecordPromiseRequest(
-            collectionTaskId=task_id,
+            conversationId=str(state.get("conversation_id", "")),
+            messageId=str(state.get("message_id", "")),
+            unitId=str(state.get("unit_id", "")) or None,
             billId=bill_id,
             promisedDate=str(state.get("promised_date", "")),
             amount=str(state.get("promised_amount", "")) or None,
-            sourceMessageId="",
         )
         result = await tool_executor.record_promise(
             request,
             agent_run_id=state.get("agent_run_id", ""),
         )
+        succeeded = result.outcome.value == "EXECUTED"
+        error_code = (
+            str(result.error.get("code", "TOOL_FAILED"))
+            if result.error else "TOOL_FAILED"
+        )
         return {
             "last_tool_name": "record-payment-promise",
             "last_tool_outcome": result.outcome.value,
+            "last_error_code": "" if succeeded else error_code,
             "tool_result_ref": str(result.requestId),
             "current_node": "record_promise",
         }

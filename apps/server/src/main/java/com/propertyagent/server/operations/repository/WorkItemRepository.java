@@ -19,6 +19,7 @@ public interface WorkItemRepository {
 
     Optional<WorkItem> findById(UUID tenantId, UUID id);
     Optional<UUID> findByBusinessKey(UUID tenantId, String businessKey);
+    int completeIfActive(UUID tenantId, UUID id, java.time.Instant updatedAt);
 
     /**
      * 个人待办列表（角色域过滤）。

@@ -39,6 +39,8 @@ class OrchestratorState(TypedDict, total=False):
     agent_type: str  # CUSTOMER_SERVICE | WORK_ORDER | COLLECTION | ORCHESTRATOR
     action_plan: str  # ANSWER | CLARIFY | ESCALATE | ROUTE_TO_REPAIR | ROUTE_TO_COLLECTION
     target_agent_type: str  # ORCHESTRATOR 时的目标 Subgraph
+    collection_handoff_attempted: bool
+    collection_handoff_completed: bool
 
     # 状态
     current_subgraph: str

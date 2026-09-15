@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from agents.customerservice.schemas import ActionPlan, AgentOutputSchemaV1, IntentType
 from agents.customerservice.state import IntentAction
+from agents.risk_rules import match_l3_safety_risk
 
 # 置信度阈值（Agent Spec §5.2）
 CONFIDENCE_THRESHOLD = 0.7
@@ -85,6 +86,32 @@ def validate_decision(
     return True, ""
 
 
+def normalize_consultation_action(
+    output: AgentOutputSchemaV1,
+    raw_message: str,
+) -> AgentOutputSchemaV1:
+    """把纯高置信咨询的提前 ESCALATE 归一化为先检索。
+
+    模型在 knowledge-search 之前无法判断是否无依据。仅当全部意图都是有证据、
+    高置信 CONSULTATION，且原消息不含已知敏感词时归一化；投诉、低置信度、
+    多意图风险及 CLARIFY 均保持原决策并继续 fail closed。
+    """
+    if output.actionPlan != ActionPlan.ESCALATE or not output.intents:
+        return output
+    if any(keyword in raw_message for keyword in SENSITIVE_KEYWORDS):
+        return output
+    if match_l3_safety_risk(raw_message)[0]:
+        return output
+    if not all(
+        intent.type == IntentType.CONSULTATION
+        and intent.confidence >= CONFIDENCE_THRESHOLD
+        and bool(intent.evidence.strip())
+        for intent in output.intents
+    ):
+        return output
+    return output.model_copy(update={"actionPlan": ActionPlan.ANSWER})
+
+
 def derive_intent_actions(
     output: AgentOutputSchemaV1,
     writes_allowed: bool,
@@ -153,7 +180,7 @@ def route_action(state: dict[str, object]) -> str:
     """路由到下一个节点。
 
     Spec §6.1：根据 actionPlan 和 writes_allowed 决定路由。
-    ROUTE_TO_COLLECTION 直接 finalize，不创建 WorkItem（Collection Agent 自行管理）。
+    ROUTE_TO_COLLECTION 交接独立 COLLECTION Run，不在客服 Run 内越权执行财务工具。
     ROUTE_TO_REPAIR 且信息完整时路由到 create_work_order（M5 接线）。
     """
     action_plan = state.get("action_plan", "")
@@ -167,13 +194,14 @@ def route_action(state: dict[str, object]) -> str:
     elif action_plan == ActionPlan.CLARIFY:
         return "compose_clarify"
     elif action_plan == ActionPlan.ROUTE_TO_COLLECTION.value:
-        return "finalize"
+        return "handoff_collection"
     elif action_plan == ActionPlan.ROUTE_TO_REPAIR.value:
         # M5 接线：信息完整时创建工单，否则降级到 create-work-item
         unit_id = state.get("unit_id", "")
-        user_message = state.get("user_message", "")
-        owner_phone = state.get("owner_phone", "")
-        if unit_id and user_message and owner_phone:
+        raw_message = str(state.get("raw_message", "") or state.get("user_message", ""))
+        import re
+        has_phone = bool(state.get("owner_phone")) or bool(re.search(r"1[3-9]\d{9}", raw_message))
+        if unit_id and raw_message and has_phone:
             return "create_work_order"
         return "create_work_item"
     else:

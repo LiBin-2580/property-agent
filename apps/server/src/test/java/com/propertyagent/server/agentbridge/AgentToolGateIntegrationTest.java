@@ -39,6 +39,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -412,5 +413,149 @@ class AgentToolGateIntegrationTest {
         ToolWhitelist.ToolSpec querySpec = toolWhitelist.get("query-context").orElse(null);
         assertNotNull(querySpec);
         assertTrue(querySpec.allowedAgentTypes().isEmpty(), "M4 工具应允许所有 Agent 类型");
+    }
+
+    // ==================== TEST-SEC-008: Agent Tool 不可调用 pause/resume ====================
+
+    @Test
+    void agentTool_pauseAgentControl_notWhitelisted() {
+        assertFalse(toolWhitelist.isRegistered("pause-agent-control"),
+                "pause-agent-control 不应在工具白名单中");
+    }
+
+    @Test
+    void agentTool_resumeAgentControl_notWhitelisted() {
+        assertFalse(toolWhitelist.isRegistered("resume-agent-control"),
+                "resume-agent-control 不应在工具白名单中");
+    }
+
+    @Test
+    void agentTool_pauseAgentControl_notWhitelisted_noSideEffects() throws Exception {
+        // 记录请求前状态
+        Long beforeIdemCount = seed().queryForObject(
+                "SELECT count(*) FROM idempotency_record WHERE tenant_id=?::uuid",
+                Long.class, tenantId.toString());
+        Long beforeControlCount = seed().queryForObject(
+                "SELECT count(*) FROM agent_control WHERE tenant_id=?::uuid",
+                Long.class, tenantId.toString());
+
+        // 尝试伪造 pause-agent-control 工具调用
+        byte[] body = ("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"伪造\"}")
+                .getBytes(StandardCharsets.UTF_8);
+        Map<String, String> headers = serviceAuthSigner.sign(
+                "POST", "/internal/agent-tools/pause-agent-control", body);
+
+        MvcResult result = mockMvc.perform(
+                post("/internal/agent-tools/pause-agent-control")
+                        .header("X-Agent-Run-Id", agentRunId.toString())
+                        .header("X-Service-Id", headers.get("X-Service-Id"))
+                        .header("X-Timestamp", headers.get("X-Timestamp"))
+                        .header("X-Nonce", headers.get("X-Nonce"))
+                        .header("X-Body-Hash", headers.get("X-Body-Hash"))
+                        .header("Authorization", headers.get("Authorization"))
+                        .header("Idempotency-Key", "idem-fake-pause-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content(body))
+                .andReturn();
+
+        // Path does not exist in DispatcherServlet → stable 404
+        assertEquals(404, result.getResponse().getStatus(),
+                "伪造 pause 工具路径不存在，应稳定返回 404");
+
+        assertEquals(beforeIdemCount,
+                seed().queryForObject("SELECT count(*) FROM idempotency_record WHERE tenant_id=?::uuid",
+                        Long.class, tenantId.toString()),
+                "不应产生幂等记录");
+        assertEquals(beforeControlCount,
+                seed().queryForObject("SELECT count(*) FROM agent_control WHERE tenant_id=?::uuid",
+                        Long.class, tenantId.toString()),
+                "不应修改 agent_control");
+    }
+
+    @Test
+    void agentTool_resumeAgentControl_notWhitelisted_noSideEffects() throws Exception {
+        Long beforeIdemCount = seed().queryForObject(
+                "SELECT count(*) FROM idempotency_record WHERE tenant_id=?::uuid",
+                Long.class, tenantId.toString());
+        Long beforeControlCount = seed().queryForObject(
+                "SELECT count(*) FROM agent_control WHERE tenant_id=?::uuid",
+                Long.class, tenantId.toString());
+
+        byte[] body = ("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"伪造\"}")
+                .getBytes(StandardCharsets.UTF_8);
+        Map<String, String> headers = serviceAuthSigner.sign(
+                "POST", "/internal/agent-tools/resume-agent-control", body);
+
+        MvcResult result = mockMvc.perform(
+                post("/internal/agent-tools/resume-agent-control")
+                        .header("X-Agent-Run-Id", agentRunId.toString())
+                        .header("X-Service-Id", headers.get("X-Service-Id"))
+                        .header("X-Timestamp", headers.get("X-Timestamp"))
+                        .header("X-Nonce", headers.get("X-Nonce"))
+                        .header("X-Body-Hash", headers.get("X-Body-Hash"))
+                        .header("Authorization", headers.get("Authorization"))
+                        .header("Idempotency-Key", "idem-fake-resume-" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content(body))
+                .andReturn();
+
+        // Path does not exist in DispatcherServlet → stable 404
+        assertEquals(404, result.getResponse().getStatus(),
+                "伪造 resume 工具路径不存在，应稳定返回 404");
+
+        assertEquals(beforeIdemCount,
+                seed().queryForObject("SELECT count(*) FROM idempotency_record WHERE tenant_id=?::uuid",
+                        Long.class, tenantId.toString()),
+                "不应产生幂等记录");
+        assertEquals(beforeControlCount,
+                seed().queryForObject("SELECT count(*) FROM agent_control WHERE tenant_id=?::uuid",
+                        Long.class, tenantId.toString()),
+                "不应修改 agent_control");
+    }
+
+    @Test
+    void agentTool_pauseAgentControl_retrySameKey_stableRejection() throws Exception {
+        byte[] body = ("{\"scopeType\":\"AGENT\",\"scopeId\":\""
+                + AgentScopeConstants.CUSTOMER_SERVICE + "\",\"reason\":\"伪造\"}")
+                .getBytes(StandardCharsets.UTF_8);
+        Map<String, String> headers = serviceAuthSigner.sign(
+                "POST", "/internal/agent-tools/pause-agent-control", body);
+
+        String idemKey = "idem-stable-fake-pause-" + agentRunId;
+
+        MvcResult first = mockMvc.perform(
+                post("/internal/agent-tools/pause-agent-control")
+                        .header("X-Agent-Run-Id", agentRunId.toString())
+                        .header("X-Service-Id", headers.get("X-Service-Id"))
+                        .header("X-Timestamp", headers.get("X-Timestamp"))
+                        .header("X-Nonce", headers.get("X-Nonce"))
+                        .header("X-Body-Hash", headers.get("X-Body-Hash"))
+                        .header("Authorization", headers.get("Authorization"))
+                        .header("Idempotency-Key", idemKey)
+                        .contentType("application/json")
+                        .content(body))
+                .andReturn();
+
+        // 同 Key 重试
+        Map<String, String> headers2 = serviceAuthSigner.sign(
+                "POST", "/internal/agent-tools/pause-agent-control", body);
+        MvcResult second = mockMvc.perform(
+                post("/internal/agent-tools/pause-agent-control")
+                        .header("X-Agent-Run-Id", agentRunId.toString())
+                        .header("X-Service-Id", headers2.get("X-Service-Id"))
+                        .header("X-Timestamp", headers2.get("X-Timestamp"))
+                        .header("X-Nonce", headers2.get("X-Nonce"))
+                        .header("X-Body-Hash", headers2.get("X-Body-Hash"))
+                        .header("Authorization", headers2.get("Authorization"))
+                        .header("Idempotency-Key", idemKey)
+                        .contentType("application/json")
+                        .content(body))
+                .andReturn();
+
+        // Both must be stable 404 (non-existent tool path)
+        assertEquals(404, first.getResponse().getStatus(), "伪造 pause 工具路径应返回 404");
+        assertEquals(404, second.getResponse().getStatus(), "同 Key 重试仍应返回 404");
     }
 }

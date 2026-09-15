@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.0.7
+version: 1.0.15
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-08-31
+last_updated: 2026-09-15
 last_reviewed: 2026-08-07
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
@@ -72,9 +72,9 @@ related_documents:
 | FR-CS-002 | BR-001、BR-002 | PAGE-OWN-003、PAGE-CS-001、FLOW-003 | ENTITY-CS-001、ENTITY-CS-002、STATE-CS-001 | createOwnerConversation、createOwnerMessage、createStaffMessage、listOwnerConversations、listConversations、getConversation | 不适用（补录为人工） | AC-005、AC-006 | TEST-CS-001 | Ready |
 | FR-CS-003 | BR-009 | PAGE-CS-002、FLOW-003 | ENTITY-CS-003、ENTITY-CS-001 | agentQueryContext、agentReplyMessage | AGENT-001（意图识别）；query-context、reply-message | AC-006 | TEST-AGENT-001 | Ready |
 | FR-CS-004 | BR-009 | PAGE-CS-002、FLOW-003 | ENTITY-CS-002、ENTITY-CS-003 | agentReplyMessage | AGENT-001（追问）；reply-message | AC-006 | TEST-AGENT-001 | Ready |
-| FR-CS-005 | BR-008、BR-009 | PAGE-CS-002、FLOW-003 | ENTITY-KB-001、ENTITY-CS-002 | agentKnowledgeSearch、agentReplyMessage | AGENT-001（回答）；knowledge-search、reply-message | AC-007 | TEST-AGENT-002 | Ready |
+| FR-CS-005 | BR-008、BR-009 | PAGE-CS-002、FLOW-003 | ENTITY-KB-001、ENTITY-CS-002 | agentKnowledgeSearch、agentReplyMessage | AGENT-001（回答）；knowledge-search、reply-message | AC-007 | TEST-AGENT-002、KnowledgeSearchServiceImplTest、KnowledgeArticleIntegrationTest | Ready |
 | FR-CS-006 | BR-001、BR-002 | PAGE-CS-002 | ENTITY-BILL-002、ENTITY-WO-001 | agentQueryContext、getCustomerServiceBillSummary | AGENT-001（业务查询）；query-context | AC-031 | TEST-SEC-010 | Ready |
-| FR-CS-007 | BR-009 | PAGE-CS-002、FLOW-003 | ENTITY-OPS-001、STATE-CS-001 | agentCreateWorkItem | AGENT-001（转人工）；create-work-item | AC-007 | TEST-AGENT-002 | Ready |
+| FR-CS-007 | BR-009 | PAGE-CS-002、FLOW-003 | ENTITY-OPS-001、STATE-CS-001 | agentCreateWorkItem | AGENT-001（转人工）；create-work-item | AC-007 | TEST-AGENT-002、AgentToolE2EIntegrationTest、conversation-escalation-banner.spec.ts | Ready |
 | FR-CS-008 | BR-009、INV-006 | PAGE-CS-002、FLOW-003 | ENTITY-AGT-002、STATE-CS-001 | takeoverConversation、releaseConversation | AGENT-001（接管期间只读建议） | AC-008 | TEST-CS-001、TEST-SM-003、AgentControlIntegrationTest | Ready |
 | FR-CS-009 | BR-001 | PAGE-CS-002、PAGE-OWN-003 | ENTITY-CS-002 | createOwnerMessage、createStaffMessage、getConversation | 不适用（消息为不可变事实） | AC-006（原消息保留） | TEST-CS-001 | Ready |
 | FR-CS-010 | BR-023、INV-004 | PAGE-CS-002 | ENTITY-BILL-002 | getCustomerServiceBillSummary | AGENT-001（摘要查询）；query-context | AC-031 | TEST-SEC-010 | Ready |
@@ -123,7 +123,7 @@ related_documents:
 | FR-COL-002 | BR-001、INV-008 | PAGE-COL-001 | ENTITY-COL-001、STATE-COL-001 | listCollectionTasks、listReminders | 不适用（确定性防重） | AC-017、AC-030 | TEST-COL-001、TEST-COL-007 | Ready |
 | FR-COL-003 | BR-016、INV-010 | PAGE-COL-001、PAGE-OWN-003、FLOW-006 | ENTITY-COL-001、STATE-COL-001 | agentSendReminder、skipReminder、listReminders | AGENT-003（L1 兜底发送）；send-reminder（默认 Worker 执行，双入口） | AC-017、AC-030 | TEST-COL-007 | Ready |
 | FR-COL-004 | BR-001 | PAGE-COL-001 | ENTITY-COL-001 | listReminders、getCollectionTask | 不适用 | AC-017、AC-030 | TEST-COL-007 | Ready |
-| FR-COL-005 | BR-015 | PAGE-COL-001、PAGE-OWN-003 | ENTITY-COL-002、STATE-PROM-001 | agentRecordPromise、listPaymentPromises、listOwnerPaymentPromises | AGENT-003（L1 承诺记录）；record-payment-promise | AC-018 | TEST-COL-002、TEST-SM-007 | Ready |
+| FR-COL-005 | BR-015 | PAGE-COL-001、PAGE-OWN-003、FLOW-006 | ENTITY-COL-002、STATE-PROM-001 | agentRecordPromise、listPaymentPromises、listOwnerPaymentPromises | AGENT-003（L1 承诺记录 + 原对话确定性确认）；record-payment-promise | AC-018 | TEST-COL-002、TEST-COL-008、TEST-SM-007 | Ready（P010-15 公开 Payment 原子成功/回滚回归通过；自然样本人工复验 Pending） |
 | FR-COL-006 | BR-025、INV-010 | PAGE-COL-001、FLOW-006 | ENTITY-COL-003、STATE-DSP-001 | agentPauseDispute、listServiceDisputes、getServiceDispute | AGENT-003（L1 争议暂停）；pause-collection-dispute | AC-019、AC-035 | TEST-COL-003、TEST-COL-008、TEST-SM-008 | Ready |
 | FR-COL-007 | BR-016、INV-010 | PAGE-COL-001 | ENTITY-COL-003、STATE-DSP-001 | getServiceDispute、listReminders | AGENT-003（暂停期间写工具拒绝） | AC-019 | TEST-COL-003 | Ready |
 | FR-COL-008 | BR-017、INV-004 | PAGE-COL-001、PAGE-AGT-001、FLOW-006 | ENTITY-COL-003、STATE-DSP-001、STATE-APR-001 | agentSuggestRecovery、requestCollectionRecovery、approveApprovalRequest | AGENT-003（L1 建议）；suggest-collection-recovery；审批仅 ROLE-003 | AC-020 | TEST-COL-004、TEST-SM-008 | Ready |
@@ -142,7 +142,7 @@ related_documents:
 | FR-AGT-005 | BR-017、BR-018、INV-004 | PAGE-AGT-001、FLOW-007 | ENTITY-AGT-001、STATE-APR-001 | approveApprovalRequest、rejectApprovalRequest、returnApprovalRequest、withdrawApprovalRequest | 审批为人工操作（Agent 不得冒充） | AC-020、AC-021 | TEST-COL-004、TEST-COL-005、TEST-SM-009 | Ready |
 | FR-AGT-006 | BR-001 | PAGE-AGT-002、FLOW-007 | ENTITY-AGT-002 | pauseAgentControl（scopeType+scopeId 幂等 upsert + Idempotency-Key）、resumeAgentControl（scopeType+scopeId + If-Match）、listAgentControls | 不适用（人工治理操作） | AC-008（对话暂停）、AC-019（催缴暂停） | TEST-AGT-001（并发 upsert/幂等/If-Match）、AgentControlIntegrationTest | Ready |
 | FR-AGT-007 | BR-009、INV-006 | PAGE-CS-002、PAGE-AGT-002 | ENTITY-AGT-002、STATE-CS-001 | takeoverConversation、releaseConversation、pauseAgentControl | AGENT-001~003（接管期间写工具拒绝） | AC-008 | TEST-CS-001、TEST-SM-003、AgentControlIntegrationTest | Ready |
-| FR-AGT-008 | BR-020、INV-011 | FLOW-008 | ENTITY-CS-003、ENTITY-WO-001、ENTITY-COL-003 | submitAgentRun、getAgentRun、listAgentRuns、resumeAgentRun | Orchestrator（AGENT-001~003 共享上下文） | AC-024 | TEST-E2E-001 | Ready |
+| FR-AGT-008 | BR-020、INV-011 | FLOW-008 | ENTITY-CS-003、ENTITY-WO-001、ENTITY-COL-003 | submitAgentRun、getAgentRun、listAgentRuns、resumeAgentRun、agentHandoffCollection | Orchestrator（AGENT-001~003 共享上下文）；handoff-collection | AC-024 | TEST-E2E-001、TEST-SEC-008 | Ready |
 | FR-AGT-009 | BR-020、NFR-REL-002 | PAGE-AGT-002、FLOW-007 | ENTITY-OPS-001、ENTITY-OPS-003、STATE-FT-001 | listFailedTasks、takeoverFailedTask（Idempotency-Key + If-Match → FailedTaskConflictProblem 409）、retryFailedTask（Idempotency-Key + If-Match → FailedTaskRetryResponse 202 / FailedTaskConflictProblem 409）；businessDomain 角色裁剪；来源 SPI（AGENT_RUN/WORKFLOW_TASK 仅公开端口）；business key 冻结 | 全部（降级路径） | AC-023 | TEST-AGT-001（四态转换/并发幂等/businessDomain 角色裁剪）、TEST-REL-002（失败→接管/重试/冲突/跨域越权）、TEST-SM-010（FailedTask 状态机） | Ready |
 | FR-AGT-010 | BR-020、NFR-REL-001 | PAGE-AGT-002 | ENTITY-AGT-001、ENTITY-COL-001 | 全部写工具（幂等键） | 全部（幂等语义） | AC-023 | TEST-REL-001 | Ready |
 
@@ -196,7 +196,7 @@ related_documents:
 1. `FR-WO-010`（未获业主反馈关闭）、`FR-OPS-004`（待办）、`FR-OPS-006`（看板）没有独立 `AC`。项目负责人已确认（2026-08-07，关闭 `BLK-TM-002`）：采用黄金场景人工验收与端到端抽查覆盖，不补充独立 `AC`；对应 `TEST-UAT-001` 与 `TEST-E2E-001` 必须覆盖这三项的可观察行为。
 2. `FR-ADM-004`（基础台账维护）由 `AC-001`（导入）与人工维护共同覆盖，未设独立 `AC`；如需单独验收请指出。
 3. 全部 35 个 `AC` 均已在 `docs/08-quality-spec.md` §19 映射到 `TEST` 或人工验收；本矩阵与 Quality Spec 的 `TEST` 编号双向一致。
-4. API 侧覆盖：140 个操作均已在各 `FR` 行引用；`agent-runtime` 内部端点（submitAgentRun、resumeAgentRun、getAgentRun 等）映射到 `FR-AGT-008`。
+4. API 侧覆盖：新增 `agentHandoffCollection` 已映射到 `FR-AGT-008`；`agent-runtime` 内部端点（submitAgentRun、resumeAgentRun、getAgentRun 等）同样映射到该需求。操作总数以 Active OpenAPI 为准，不在矩阵复制易漂移计数。
 5. 不存在无 `BR`、无 `AC` 或无 `TEST` 映射的 `FR` 行；所有"不适用"均为显式声明。
 6. **Checkpoint 追踪（M4-4a）**：PostgresSaver Checkpoint 持久化（langgraph-checkpoint-postgres + psycopg）映射到 `NFR-REL-002`（失败降级）和 `FR-AGT-008`（Runtime 端点），测试由 `test_checkpoints.py` 覆盖（幂等 setup、空图往返、恢复、重复 invoke）。Checkpoint 丢失降级策略在 Quality Spec §13 第 9 条定义。
 
@@ -236,3 +236,11 @@ related_documents:
 - 2026-08-19：`FR-ADM-006` 行 `BR` 列补 `INV-015`（一个联系人最多一个业主账号，含停用；决策 8 彻底强制，P003-M2-5 第 6 步，v1.0.3）。
 - 2026-08-26：`FR-WO-009` 行 `API` 列补 `confirmWorkOrderReopen`（M5 重开流程变更，v1.0.6）。
 - 2026-09-03：`FR-AGT-009` 行 `API` 列补 `FailedTaskConflictProblem`（VERSION_CONFLICT 409 返回 current FailedTaskResponse）、来源 SPI 冻结、business key 冻结（v1.0.7，P009-M8-3a）。
+- 2026-09-14：`FR-AGT-008` 补 `agentHandoffCollection` 与 `handoff-collection`，并映射跨 Agent 来源/暂停门禁负向 `TEST-SEC-008`；删除易漂移 API 总数副本（v1.0.8）。
+- 2026-09-14：`FR-COL-005` 补原对话确定性确认，仍复用 `record-payment-promise` 与 TEST-COL-002，不新增 API/TEST 编号（v1.0.9，P010-11）。
+- 2026-09-14：`FR-COL-005` 到期跟进补齐生产 `collection_daily_scan` 接线，复用既有 STATE-PROM-001、WorkItem 与 TEST-COL-008，不新增 API 或数据结构（v1.0.10，P010-12）。
+- 2026-09-14：P010-12 Review follow-up 增加到期扫描/缴费并发一致性、WorkItem 自动 `DONE` 与审计，仍复用 STATE-PROM-001、ENTITY-OPS-001 和 TEST-COL-008（v1.0.11）。
+- 2026-09-14：P010-13/14 为 `FR-CS-005/007` 补短中文检索、转人工可信绑定/状态原子性和管理端横幅自动回归映射（v1.0.12）。
+- 2026-09-15：P010-13/14 Review follow-up 为既有测试映射补缴费子意图 hard-negative、客服 WorkItem 参数/类型白名单和门禁后并发接管回滚覆盖（v1.0.13）。
+- 2026-09-15：真实日期复核发现 P010-15，`FR-COL-005` 因真实 Payment 路径缺 `WORK_ITEM_COMPLETED` 审计改为 Blocked，修复并复测前不得恢复 Ready（v1.0.14）。
+- 2026-09-15：P010-15 将 WorkItem 完成审计改为同事务直接追加，公开 Payment 成功路径与审计失败整体回滚回归通过，`FR-COL-005` 恢复 Ready；下一次自然到期样本人工复验作为 UAT 证据继续跟踪（v1.0.15）。

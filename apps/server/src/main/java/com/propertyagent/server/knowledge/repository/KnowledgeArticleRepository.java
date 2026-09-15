@@ -25,8 +25,12 @@ public interface KnowledgeArticleRepository {
     /** 乐观锁更新（@Version，返回受影响行数，0 表示版本冲突）。 */
     int updateArticle(KnowledgeArticle article);
 
-    /** 仅返回 PUBLISHED 条目（BR-008：Agent 自动回答依据；M4 检索端点复用）。 */
-    List<KnowledgeArticle> findPublishedByTenant(UUID tenantId);
+    /**
+     * 返回有界 PUBLISHED 搜索候选（BR-008）。候选数和正文长度都由调用方显式限制，
+     * 防止自然语言回退扫描无界知识正文。
+     */
+    List<KnowledgeArticle> findPublishedSearchCandidates(
+            UUID tenantId, int limit, int contentLength);
 
     /**
      * 按关键词搜索已发布知识库条目（P006-M4-2 agentKnowledgeSearch 工具）。

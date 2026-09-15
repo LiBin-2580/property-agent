@@ -97,11 +97,12 @@ public class CollectionTaskRepositoryImpl implements CollectionTaskRepository {
     }
 
     @Override
-    public int resumeAllByUnitId(UUID tenantId, UUID unitId) {
+    public int resumeDisputePausedByUnitId(UUID tenantId, UUID unitId) {
         return mapper.update(null, new LambdaUpdateWrapper<CollectionTask>()
                 .eq(CollectionTask::getTenantId, tenantId)
                 .eq(CollectionTask::getUnitId, unitId)
                 .eq(CollectionTask::getStatus, CollectionTask.STATUS_PAUSED)
+                .eq(CollectionTask::getPausedReason, "DISPUTE")
                 .set(CollectionTask::getStatus, CollectionTask.STATUS_ACTIVE)
                 .set(CollectionTask::getPausedReason, null)
                 .set(CollectionTask::getPausedAt, null)

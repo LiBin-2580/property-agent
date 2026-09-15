@@ -18,4 +18,10 @@ public interface ConversationProcessingStateUpdater {
      * @param processingState 新状态（PROCESSING/RESULT/WAITING_HUMAN/DEGRADED/FAILED）
      */
     void updateProcessingState(UUID tenantId, UUID conversationId, String processingState);
+
+    /**
+     * Agent 已创建人工处理任务后，把仍处于 OPEN 的源对话标记为等待客服。
+     * 已为 WAITING_STAFF 时按幂等成功处理，其他业务状态拒绝覆盖。
+     */
+    void markWaitingStaff(UUID tenantId, UUID conversationId);
 }

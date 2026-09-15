@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildObjectRoute, OBJECT_ROUTE_MAP } from '@/shared/routes/objectRoutes'
+import auditPageSource from '@/admin/audit/AuditEventPage.vue?raw'
 
 describe('objectRoutes', () => {
   describe('buildObjectRoute', () => {
@@ -36,5 +37,16 @@ describe('objectRoutes', () => {
       const route = OBJECT_ROUTE_MAP['work_order']
       if (route) expect(route.paramKey).toBe('workOrderId')
     })
+  })
+})
+
+describe('AuditEventPage filter presentation', () => {
+  it('keeps select values readable instead of collapsing to the clear icon', () => {
+    expect(auditPageSource.match(/class="filter-select"/g)).toHaveLength(4)
+    expect(auditPageSource).toMatch(/\.filter-select\s*\{[^}]*width:\s*180px/)
+  })
+
+  it('caps the detail drawer at the mobile viewport width', () => {
+    expect(auditPageSource).toMatch(/<el-drawer[^>]*size="min\(560px, 100vw\)"/s)
   })
 })

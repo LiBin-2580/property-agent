@@ -37,6 +37,7 @@ class CustomerServiceState(TypedDict, total=False):
 
     # 原始输入（仅进程内，Checkpoint 不保存完整 raw_message）
     raw_message: str
+    unit_id: str
     sender_type: str
     channel: str
 
@@ -44,6 +45,7 @@ class CustomerServiceState(TypedDict, total=False):
     context_status: str  # PENDING | SUCCESS | FAILED
     context_result_ref: str  # 上下文结果引用（不存完整实体）
     confirmed_facts: list[str]  # 已确认信息列表
+    conversation_history: list[dict[str, str]]  # 本次 Run 使用的有界近期消息，不进 Runtime metadata
 
     # 决策
     intents: list[dict[str, object]]  # 模型识别的意图列表
@@ -64,6 +66,7 @@ class CustomerServiceState(TypedDict, total=False):
     reply_kind: str  # ANSWER | CLARIFY
     reply_content: str
     reply_sources: list[dict[str, str]]  # [{reference, title, snippet}]
+    knowledge_results: list[dict[str, str]]  # 本次 Run 的真实检索结果
     follow_up_questions: list[str]
 
     # 控制与恢复
@@ -81,3 +84,5 @@ class CustomerServiceState(TypedDict, total=False):
     prompt_version: str
     schema_version: str
     last_error_code: str
+    collection_handoff_attempted: bool
+    collection_handoff_completed: bool

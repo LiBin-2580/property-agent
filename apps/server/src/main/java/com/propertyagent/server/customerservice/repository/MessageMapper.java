@@ -42,4 +42,19 @@ public interface MessageMapper extends BaseMapper<Message> {
             """)
     List<Message> selectLastByConversationIds(@Param("tenantId") Object tenantId,
                                               @Param("conversationIds") Collection<UUID> conversationIds);
+
+    @Select("""
+            SELECT id, tenant_id, community_id, conversation_id, sender_type,
+                   LEFT(content, 500) AS content, created_at
+            FROM message
+            WHERE tenant_id = #{tenantId}
+              AND conversation_id = #{conversationId}
+              AND (#{excludedMessageId}::uuid IS NULL OR id != #{excludedMessageId})
+            ORDER BY created_at DESC, id DESC
+            LIMIT #{limit}
+            """)
+    List<Message> selectRecentByConversation(@Param("tenantId") UUID tenantId,
+                                             @Param("conversationId") UUID conversationId,
+                                             @Param("excludedMessageId") UUID excludedMessageId,
+                                             @Param("limit") int limit);
 }

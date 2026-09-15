@@ -83,6 +83,15 @@ public class PaymentPromiseRepositoryImpl implements PaymentPromiseRepository {
     }
 
     @Override
+    public Optional<PaymentPromise> findByIdForUpdate(UUID tenantId, UUID id) {
+        return mapper.selectList(new LambdaQueryWrapper<PaymentPromise>()
+                        .eq(PaymentPromise::getTenantId, tenantId)
+                        .eq(PaymentPromise::getId, id)
+                        .last("FOR UPDATE"))
+                .stream().findFirst();
+    }
+
+    @Override
     public void insert(PaymentPromise promise) {
         mapper.insert(promise);
     }

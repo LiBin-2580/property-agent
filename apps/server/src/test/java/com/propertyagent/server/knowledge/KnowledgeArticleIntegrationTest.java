@@ -1,5 +1,6 @@
 package com.propertyagent.server.knowledge;
 
+import com.propertyagent.server.knowledge.api.KnowledgeSearchService;
 import com.propertyagent.server.knowledge.domain.KnowledgeArticle;
 import com.propertyagent.server.knowledge.repository.KnowledgeArticleRepository;
 import com.propertyagent.server.shared.TenantContext;
@@ -100,6 +101,9 @@ class KnowledgeArticleIntegrationTest {
 
     @Autowired
     private KnowledgeArticleRepository repository;
+
+    @Autowired
+    private KnowledgeSearchService knowledgeSearchService;
 
     /** MinIO mock：M2-3 importjob 引入的依赖 bean（本测试不涉及导入，仅需存在）。 */
     @MockitoBean
@@ -285,6 +289,88 @@ class KnowledgeArticleIntegrationTest {
         JsonNode publishedAgain = listArticles(admin, "PUBLISHED");
         assertEquals(1, publishedAgain.get("total").asLong());
         assertEquals(id, publishedAgain.get("items").get(0).get("id").asText());
+    }
+
+    @Test
+    void naturalLanguageSearchReturnsOnlyRelevantPublishedArticle() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        String billingId = createArticle(admin, "UAT-物业费计费说明",
+                "物业费按已启用收费标准和房屋面积计算，到期后按规定提醒。", "缴费");
+        publish(admin, billingId);
+        String repairId = createArticle(admin, "UAT-普通漏水报修处理",
+                "普通漏水报修需要记录房屋和漏水位置。", "报修");
+        publish(admin, repairId);
+        String parkingId = createArticle(admin, "UAT-停车收费标准",
+                "停车收费标准按车辆类型计算，到期后需要续费。", "停车");
+        publish(admin, parkingId);
+        createArticle(admin, "未发布物业费草稿",
+                "物业费收费标准仅供草稿测试。", "缴费");
+
+        setTestContext();
+        try {
+            var results = knowledgeSearchService.searchPublished(
+                    UUID.fromString(SEED_TENANT_ID),
+                    "我是 A 栋 101 的业主，想咨询物业费收费标准和到期后的处理办法。", 5);
+
+            assertEquals(1, results.size());
+            assertEquals(UUID.fromString(billingId), results.get(0).articleId());
+            assertEquals("UAT-物业费计费说明", results.get(0).title());
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
+    void shortChinesePaymentQuestionReturnsPaymentMethodArticle() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        String paymentMethodId = createArticle(admin, "物业费缴纳方式说明",
+                "物业费可通过以下方式缴纳，具体渠道以账单说明为准。", "缴费");
+        publish(admin, paymentMethodId);
+        String billingId = createArticle(admin, "物业费计费说明",
+                "物业费按收费标准和房屋面积计算，到期后按规定提醒。", "缴费");
+        publish(admin, billingId);
+        String parkingId = createArticle(admin, "停车费缴纳方式",
+                "停车费可以在线下服务中心缴纳。", "停车");
+        publish(admin, parkingId);
+
+        setTestContext();
+        try {
+            var results = knowledgeSearchService.searchPublished(
+                    UUID.fromString(SEED_TENANT_ID), "物业费怎么交", 5);
+
+            assertEquals(1, results.size());
+            assertEquals(UUID.fromString(paymentMethodId), results.get(0).articleId());
+            assertEquals("物业费缴纳方式说明", results.get(0).title());
+            assertTrue(knowledgeSearchService.searchPublished(
+                    UUID.fromString(SEED_TENANT_ID), "物业费缴费记录在哪里看", 5).isEmpty());
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
+    @Transactional
+    void publishedSearchCandidatesBoundCountAndContentLength() {
+        String longContent = "物业费" + "说明".repeat(2500);
+        for (int index = 0; index < 105; index++) {
+            seedJdbc.update(
+                    "INSERT INTO knowledge_article (id, tenant_id, community_id, title, content,"
+                            + " category, status, version, created_at, updated_at)"
+                            + " VALUES (?, ?, ?, ?, ?, '测试', 'PUBLISHED', 0, NOW(), NOW())",
+                    UUID.randomUUID(), UUID.fromString(SEED_TENANT_ID),
+                    UUID.fromString(SEED_COMMUNITY_ID), "候选-" + index, longContent);
+        }
+
+        setTestContext();
+        try {
+            List<KnowledgeArticle> candidates = repository.findPublishedSearchCandidates(
+                    UUID.fromString(SEED_TENANT_ID), 100, 4000);
+
+            assertEquals(100, candidates.size());
+            assertTrue(candidates.stream().allMatch(article -> article.getContent().length() <= 4000));
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
     }
 
     // ---------- TEST-SM-002：状态机负向 + 版本冲突 ----------

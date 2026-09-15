@@ -8,6 +8,18 @@ from pathlib import Path
 from env_loader import load_project_env
 
 
+def test_runtime_does_not_load_or_retain_migration_credentials(tmp_path, monkeypatch):
+    path = tmp_path / '.env'
+    path.write_text('AGENT_RUNTIME_MIGRATION_DATABASE_URL=fake-secret\n'
+                    'POSTGRES_MIGRATION_PASSWORD=fake-secret\n'
+                    'MODEL_GATEWAY_MODEL=test-model\n', encoding='utf-8')
+    monkeypatch.setenv('POSTGRES_MIGRATION_PASSWORD', 'inherited-secret')
+    monkeypatch.delenv('AGENT_RUNTIME_MIGRATION_DATABASE_URL', raising=False)
+    load_project_env(path)
+    assert 'AGENT_RUNTIME_MIGRATION_DATABASE_URL' not in os.environ
+    assert 'POSTGRES_MIGRATION_PASSWORD' not in os.environ
+
+
 def test_load_project_env_missing_file_is_noop() -> None:
     """不存在的 .env 文件静默跳过，不抛异常。"""
     load_project_env(Path("nonexistent-env-file"))

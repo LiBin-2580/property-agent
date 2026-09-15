@@ -16,6 +16,7 @@ from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import Depends, FastAPI
+from fastapi.responses import JSONResponse
 
 from checkpoints.config import CheckpointConfig
 from checkpoints.saver import CheckpointManager
@@ -29,7 +30,7 @@ from tool_client.client import ToolClient
 from tool_client.registry import ToolRegistry
 from tool_client.tools import ToolExecutor
 
-# IDE 直接运行时不加载 shell 环境，先补加载项目根 .env（不覆盖已存在变量）。
+# IDE 直跑只加载 Runtime 专属 .env 白名单；不加载项目根迁移配置。
 # 必须在读取任何环境变量之前执行。
 load_project_env()
 
@@ -46,7 +47,19 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     审查修订第 8 条：不在路由内手动 new 客户端。
     """
     # HTTP 客户端（复用连接池）
-    http_client = httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=5.0))
+    proxy_url = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+    mounts = {"https://": httpx.AsyncHTTPTransport(proxy=proxy_url)} if proxy_url else None
+    # Local Java Tool API calls must not inherit a machine-wide proxy (for
+    # example Clash on 127.0.0.1:7890).  HTTPX reads Windows proxy settings
+    # when trust_env=True even if HTTPS_PROXY is unset, which turns the local
+    # service call into a proxy 502.  An explicitly supplied HTTPS proxy is
+    # mounted below for the model gateway; disabling trust_env keeps it off
+    # local HTTP calls and prevents accidental system-proxy inheritance.
+    http_client = httpx.AsyncClient(
+        timeout=httpx.Timeout(30.0, connect=5.0),
+        mounts=mounts,
+        trust_env=False,
+    )
 
     # Model Gateway
     model_gateway = ModelGatewayClient(
@@ -95,12 +108,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.runtime_service = runtime_service
 
     logger.info("lifespan_started version=%s", APP_VERSION)
-    yield
-
-    # 释放资源
-    await http_client.aclose()
-    checkpoint_manager.close()
-    logger.info("lifespan_stopped")
+    try:
+        yield
+    finally:
+        await http_client.aclose()
+        checkpoint_manager.close()
+        logger.info("lifespan_stopped")
 
 
 def create_app(auth_verifier: ServiceAuthVerifier | None = None) -> FastAPI:
@@ -118,10 +131,21 @@ def create_app(auth_verifier: ServiceAuthVerifier | None = None) -> FastAPI:
         lifespan=lifespan,
     )
 
-    @app.get("/healthz", tags=["ops"])
-    def healthz() -> dict[str, str]:
-        """存活与就绪探针。"""
+    @app.get("/livez", tags=["ops"])
+    def livez() -> dict[str, str]:
+        """Process liveness only."""
         return {"service": SERVICE_ID, "version": APP_VERSION, "status": "ok"}
+
+    @app.get("/healthz", tags=["ops"])
+    def healthz() -> JSONResponse:
+        """Readiness: uninitialized or inaccessible Checkpoint storage is unavailable."""
+        manager = getattr(app.state, "checkpoint_manager", None)
+        ready = manager is not None and manager.is_ready()
+        return JSONResponse(
+            status_code=200 if ready else 503,
+            content={"service": SERVICE_ID, "version": APP_VERSION,
+                     "status": "ok" if ready else "unavailable"},
+        )
 
     @app.get(
         "/internal/healthz",

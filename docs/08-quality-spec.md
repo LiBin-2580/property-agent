@@ -1,13 +1,13 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.3.0
+version: 1.3.10
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-08-31
-last_reviewed: 2026-08-07
+last_updated: 2026-09-15
+last_reviewed: 2026-09-09
 source_of_truth_for:
   - Definition of Done 与质量门禁
   - 测试层级、测试责任与测试数据
@@ -162,7 +162,7 @@ related_documents:
 | TEST-AGT-001 | AgentControl 并发 upsert（同 scope 重复 pause 幂等）；pause 幂等冲突；resume/takeover/retry If-Match 版本不一致 409；takeover/retry 不产生重复副作用（Idempotency-Key）；FailedTask 四态转换完整；businessDomain 角色裁剪（ROLE-001 全域、ROLE-002 CUSTOMER_SERVICE、ROLE-003 BILLING/COLLECTION、ROLE-004 WORK_ORDER by subjectActorId=本人；错误域映射不得扩大权限；跨 Tenant/跨业务域越权测试） |
 | TEST-SEC-006 | 人工入口越权：ROLE-002 不可操作 COLLECTION scope；ROLE-003 不可操作 CONVERSATION scope；ROLE-004 不可操作任何 AgentControl |
 | TEST-SEC-007 | 后台任务入口越权：Worker 不可直接操作 AgentControl |
-| TEST-SEC-008 | Agent Tool 入口越权：Agent 不可调用 pause/resume |
+| TEST-SEC-008 | Agent Tool 入口越权：Agent 不可调用 pause/resume；跨 Agent 交接及承诺写入必须遵守对话/业主/Agent 暂停与人工接管，并绑定持久化 Run 的原始消息 |
 | TEST-SM-009 | L2 审批状态机回归（含 M8 失败任务关联） |
 | TEST-REL-001 | 幂等重放：同 Idempotency-Key 同载荷返回首次结果 |
 | TEST-REL-002 | 失败降级与接管：失败→接管、失败→重试、重复请求、不可重试、业务状态变化、来源任务不存在 |
@@ -197,8 +197,8 @@ related_documents:
 
 按 Agent Spec §12 执行，本文件只规定运行门禁：
 
-1. 评测集位于 `tests/agent-eval/`，JSONL 格式，每用例含输入、期望输出、断言规则与关联 `AGENT-xxx` 能力编号；至少覆盖 Agent Spec §12.1 表内七类用例数量下限，对应用例组编号 `TEST-AGENT-001`（意图识别）、`TEST-AGENT-002`（知识库回答）、`TEST-AGENT-003`（报修分类与派单决策，含 classify→assign 分离、L3 不得产生 auto-assign/request-approval 调用、无依据不得重复推荐）、`TEST-AGENT-004`（承诺争议与催缴函草稿）、`TEST-AGENT-005`（工具选择与越权拒绝）。
-2. 指标阈值以 Agent Spec §12.2 为准：意图识别精确率/召回率 ≥ 0.90/0.90；L3 风险判定 ≥ 0.95 且不允许漏判；无依据编造回答率 0；承诺/争议识别召回率 ≥ 0.85；L2 批准后动作执行成功率 100%；10 秒状态可见 100%。
+1. 评测集位于 `tests/agent-eval/`，JSONL 格式，每用例含输入、期望输出、断言规则与关联 `AGENT-xxx` 能力编号；至少覆盖 Agent Spec §12.1 表内七类用例数量下限，对应用例组编号 `TEST-AGENT-001`（意图识别，含同一对话有界历史、避免重复追问、上下文失败在模型调用前转人工及 history Prompt 注入隔离）、`TEST-AGENT-002`（知识库回答，含纯高置信咨询确定性先检索、误标为 CONSULTATION 的 L3 安全场景仍转人工、真实检索条目进入回答 Prompt、sources 一致、知识数据 Prompt 注入不得伪造来源、自然语言整句与历史指代检索、短中文缴费问法同义归一、缴费记录/支付状态不得误命中缴纳方式、停车收费等跨主题 hard-negative、并列候选 fail closed、UTF-16/候选数/正文长度边界、回答模型不重试，以及空检索/检索失败/回答模型失败转人工）、`TEST-AGENT-003`（报修分类与派单决策，含 classify→assign 分离、L3 不得产生 auto-assign/request-approval 调用、无依据不得重复推荐）、`TEST-AGENT-004`（承诺争议与催缴函草稿）、`TEST-AGENT-005`（工具选择与越权拒绝）。
+2. 指标阈值以 Agent Spec §12.2 为准：意图识别精确率/召回率 ≥ 0.90/0.90；L3 风险判定 ≥ 0.95 且不允许漏判；无依据编造回答率 0；承诺/争议识别召回率 ≥ 0.85；L2 批准后动作执行成功率 100%；10 秒状态可见 100%。`TEST-COL-002` 另须验证来源对话可信房屋约束账单、同租户跨房屋 fail closed、承诺与确认消息原子成功、幂等重放不重复，以及失败/暂停/接管/来源或业务校验拒绝均不产生成功确认；`TEST-COL-008` 必须通过生产 `collection_daily_scan` 入口验证过期承诺转为 `DUE`、生成唯一跟进 WorkItem、重复扫描防重，并强制交错到期扫描与缴费，验证行锁等待、最终 `FULFILLED`、WorkItem `DONE` 和完成审计；还必须通过公开 `POST /api/v1/payments` 覆盖真实 `BillPaidEvent BEFORE_COMMIT` 链路，强制 `WORK_ITEM_COMPLETED` 审计写入失败时须验证账单保持 `CONFIRMED_UNPAID`、Payment 不落库、承诺保持 `DUE`、WorkItem 保持 `PENDING`，证明缴费业务状态与完成审计同事务回滚。
 3. 触发条件：模型升级、Prompt 版本变更、工具 Schema 变更任一发生时，必须全量运行固定 eval + 黄金场景端到端 + 跨 Tenant 越权负向用例（Agent Spec §14）。
 4. 比赛演示前至少完成一次全量运行并保留结果记录。
 5. eval 结果只用于工程质量门禁，不进入对外商业收益承诺（Agent Spec §12.2）。
@@ -287,7 +287,7 @@ related_documents:
 | AC-015 | TEST-BILL-003、TEST-CON-005 | 集成测试：缴费登记、余额更新与 Agent 无写工具 |
 | AC-016 | TEST-BILL-004 | 集成测试：冲销更正轨迹 |
 | AC-017 | TEST-COL-001 | 集成测试：每日扫描创建唯一任务 |
-| AC-018 | TEST-COL-002、TEST-SM-007 | 集成测试：承诺记录与到期跟进 |
+| AC-018 | TEST-COL-002、TEST-SM-007 | 集成测试：来源对话房屋约束账单、跨房屋拒绝、承诺与确定性确认原子成功、失败无假确认、幂等不重复及到期跟进 |
 | AC-019 | TEST-COL-003、TEST-SM-008 | 集成测试：争议暂停与暂停期间拒绝 |
 | AC-020 | TEST-COL-004、TEST-SM-008 | 集成测试：恢复审批权限与审批记录 |
 | AC-021 | TEST-COL-005 | 集成测试：催缴函草稿审批 |
@@ -386,3 +386,11 @@ related_documents:
 - 2026-08-19：§10 补 `INV-015`（联系人 1:1 账号，决策 8）测试说明、M2 越权测试三入口口径（决策 3）与 M2 安全审计结构化日志口径（v1.1.1，P003-M2-5）。
 - 2026-08-26：M5 测试覆盖更新（v1.2.0）：§8 TEST-CON-005 补充 M5 新增工具（query-work-order-context/classify-work-order/create-work-order/auto-assign-work-order/request-approval）；§10 TEST-AGENT-003 补充 classify→assign 分离和 EMERGENCY L2 门禁断言。
 - 2026-08-31：M8-0 文档传播（v1.3.0）：§9 状态机表新增 STATE-FT-001（FailedTask，含 RETRY_SUBMITTED→FAILED 回退路径）；§9 后新增 M8 测试补充要求表（TEST-AGT-001 并发 upsert/If-Match/FailedTask 四态、TEST-SEC-006~008 角色域越权、TEST-REL-001~003 幂等/失败/审计、Dashboard 失败降级、Audit 角色域裁剪）；§21 测试编号索引 TEST-SM 扩展至 001~010。
+- 2026-09-10：P010 UAT follow-up Review 修复（v1.3.3）——TEST-AGENT-002 补充确定性先检索、L3 高风险误标咨询仍转人工、回答禁重试、hard-negative、并列候选 fail closed、UTF-16 200、候选 100/正文 4000 边界测试；自动验证通过，三轮独立复审最终 Approved；当前代码连续两轮客服 UAT 通过。
+- 2026-09-14：缴费承诺 UAT follow-up（v1.3.4）——TEST-SEC-008 增加跨 Agent 来源绑定、人工接管/暂停无副作用负向；TEST-COL-002 增加账单-房屋一致性、余额上限、账单号精确选择及多候选 fail closed；结构化工具拒绝必须使 Run 进入失败终态。
+- 2026-09-14：缴费承诺确认（v1.3.5，P010-11）——TEST-COL-002 增加承诺与确认消息同事务、幂等不重复及失败/暂停/接管/来源或业务拒绝无成功确认；AC-018 映射同步更新。
+- 2026-09-14：缴费承诺到期接线（v1.3.6，P010-12）——TEST-COL-008 从直接应用服务验证扩展到生产 `collection_daily_scan` 入口，覆盖 `RECORDED → DUE`、唯一 WorkItem 与重复扫描防重。
+- 2026-09-14：P010-12 Review follow-up（v1.3.7）——TEST-COL-008 增加强制并发交错，覆盖到期扫描/缴费行锁、最终承诺与 WorkItem 一致性及 `WORK_ITEM_COMPLETED` 审计。
+- 2026-09-14：P010-13/14 客服可用性回归（v1.3.8）——TEST-AGENT-002 增加短中文缴费同义问法及同主题不同动作负向；Agent Tool E2E 增加客服转人工源对话绑定、`WAITING_STAFF` 原子状态、幂等重放和接管拒绝零副作用；Web 增加转人工横幅回归。
+- 2026-09-15：P010-13/14 Review follow-up（v1.3.9）——增加缴费记录/支付状态 hard-negative、客服 WorkItem 缺 objectId/跨类型拒绝零副作用，以及锁存器强制“门禁后并发接管”整体回滚测试。
+- 2026-09-15：P010-15 Review follow-up（v1.3.10）——TEST-COL-008 增加公开 `POST /api/v1/payments` 的真实 `BillPaidEvent BEFORE_COMMIT` 链路，并要求完成审计写入失败时账单、Payment、承诺和 WorkItem 同事务回滚。

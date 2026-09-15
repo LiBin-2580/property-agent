@@ -1,4 +1,4 @@
-"""客服路由测试：ROUTE_TO_COLLECTION 不创建 WorkItem，直接 finalize。
+"""客服路由测试：ROUTE_TO_COLLECTION 不越权执行财务工具，交接独立 Run。
 
 验证：
 - PAYMENT 意图 → ROUTE_TO_COLLECTION → finalize（不调用 create_work_item）
@@ -18,6 +18,7 @@ from agents.customerservice.routing import (
     ActionPlan,
     check_writes_allowed,
     derive_intent_actions,
+    normalize_consultation_action,
     route_action,
 )
 from agents.customerservice.schemas import AgentOutputSchemaV1, Intent, IntentType
@@ -62,13 +63,13 @@ class TestRouteToCollectionRouting:
         allowed = check_writes_allowed(actions, "AGENT_ACTIVE")
         assert allowed is True, "ROUTE_TO_COLLECTION 应允许写工具"
 
-    def test_collection_route_goes_to_finalize(self):
-        """ROUTE_TO_COLLECTION 直接 finalize，不创建 WorkItem。"""
+    def test_collection_route_goes_to_handoff(self):
+        """ROUTE_TO_COLLECTION 交接独立 COLLECTION Run。"""
         state: dict[str, object] = {
             "action_plan": ActionPlan.ROUTE_TO_COLLECTION.value,
             "writes_allowed": True,
         }
-        assert route_action(state) == "finalize"
+        assert route_action(state) == "handoff_collection"
 
     def test_escalate_still_creates_work_item(self):
         """ESCALATE（投诉）仍走 create_work_item。"""
@@ -96,6 +97,74 @@ class TestRouteToCollectionRouting:
             "owner_phone": "13800000001",
         }
         assert route_action(state) == "create_work_order"
+
+
+class TestConsultationNormalization:
+    def test_high_confidence_consultation_escalate_becomes_answer(self):
+        output = AgentOutputSchemaV1(
+            intents=[Intent(
+                type=IntentType.CONSULTATION,
+                confidence=0.95,
+                evidence="物业费收费标准",
+            )],
+            actionPlan=ActionPlan.ESCALATE,
+        )
+
+        normalized = normalize_consultation_action(output, "物业费收费标准是什么？")
+
+        assert normalized.actionPlan == ActionPlan.ANSWER
+
+    @pytest.mark.parametrize(
+        ("output", "raw_message"),
+        [
+            (
+                AgentOutputSchemaV1(
+                    intents=[Intent(
+                        type=IntentType.CONSULTATION,
+                        confidence=0.95,
+                        evidence="我要投诉物业费",
+                    )],
+                    actionPlan=ActionPlan.ESCALATE,
+                ),
+                "我要投诉物业费问题",
+            ),
+            (
+                AgentOutputSchemaV1(
+                    intents=[Intent(
+                        type=IntentType.CONSULTATION,
+                        confidence=0.5,
+                        evidence="可能是物业费",
+                    )],
+                    actionPlan=ActionPlan.ESCALATE,
+                ),
+                "这个费用是什么？",
+            ),
+            (
+                AgentOutputSchemaV1(
+                    intents=[
+                        Intent(
+                            type=IntentType.CONSULTATION,
+                            confidence=0.95,
+                            evidence="咨询物业费",
+                        ),
+                        Intent(
+                            type=IntentType.COMPLAINT,
+                            confidence=0.95,
+                            evidence="投诉服务",
+                        ),
+                    ],
+                    actionPlan=ActionPlan.ESCALATE,
+                ),
+                "咨询物业费并投诉服务",
+            ),
+        ],
+    )
+    def test_risky_or_low_confidence_output_stays_escalate(
+        self, output: AgentOutputSchemaV1, raw_message: str
+    ):
+        normalized = normalize_consultation_action(output, raw_message)
+
+        assert normalized.actionPlan == ActionPlan.ESCALATE
 
 
 class TestCreateWorkItemSkipsCollection:
@@ -134,8 +203,8 @@ class TestCreateWorkItemSkipsCollection:
             "action_plan": ActionPlan.ROUTE_TO_COLLECTION.value,
             "writes_allowed": True,
         }
-        # route_action 应返回 finalize，不经过 create_work_item
-        assert route_action(state) == "finalize"
+        # route_action 应返回安全交接节点，不经过 create_work_item
+        assert route_action(state) == "handoff_collection"
 
 
 class TestCompiledCustomerServiceGraph:
@@ -168,6 +237,11 @@ class TestCompiledCustomerServiceGraph:
             },
         ))
         tool_executor.create_work_item = AsyncMock()
+        tool_executor.handoff_collection = AsyncMock(return_value=ToolResult(
+            requestId="handoff-request-1",
+            outcome=ToolOutcome.EXECUTED,
+            result={"agentRunId": "collection-run-1", "agentType": "COLLECTION"},
+        ))
 
         graph = build_customer_service_graph(model_gateway, tool_executor).compile()
         result = await graph.ainvoke({
@@ -185,4 +259,5 @@ class TestCompiledCustomerServiceGraph:
 
         assert result["action_plan"] == ActionPlan.ROUTE_TO_COLLECTION.value
         assert result["current_node"] == "finalize"
+        tool_executor.handoff_collection.assert_awaited_once()
         tool_executor.create_work_item.assert_not_awaited()

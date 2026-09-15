@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 交付计划
 status: Active
-version: 1.0.7
+version: 1.0.13
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-31
+last_updated: 2026-09-14
 last_reviewed: 2026-08-07
 source_of_truth_for:
   - 完整 V1 的交付里程碑与总体顺序
@@ -85,9 +85,10 @@ related_documents:
 | M6 | 账单与缴费 | US-005、US-006 | M2 | 否（人工专属） | 4—6 人日 |
 | M7 | 智能追缴与争议 | US-007 | M4、M5、M6 | 是（AGENT-003） | 5—7 人日 |
 | M8 | Agent 治理、审计与运营看板 | US-008、US-009、US-010 | M5、M7 | 否（整合验证） | 4—5 人日 |
-| M9 | 容量、性能与比赛交付 | 里程碑级 DoD | M8 | 否（全量回归） | 3—4 人日 |
+| M10 | UAT 问题修复 | M8 UAT 缺陷修复 | M8 | 否（缺陷修复） | 2—3 人日 |
+| M9 | 容量、性能与比赛交付 | 里程碑级 DoD | M8、M10 | 否（全量回归） | 3—4 人日 |
 
-依赖关系：`M1 → M2 → M3 → M4 → M5 → M7 → M8 → M9`，以及 `M2 → M6 → M7`。
+依赖关系：`M1 → M2 → M3 → M4 → M5 → M7 → M8 → M10 → M9`，以及 `M2 → M6 → M7`。M10 是 M8 人工 UAT 发现问题的修复门，必须在 M8/P009 关闭和 M9 开始前完成。
 
 ## 4. 里程碑详细定义
 
@@ -638,7 +639,7 @@ API Contract tag：`agent-controls`、`work-items`、`dashboard`、`audit`、`ta
 
 #### 前置依赖
 
-M8。
+M8 与 M10；M10 的人工 UAT、录屏和签字完成后才能开始 M9。
 
 #### 范围
 
@@ -704,6 +705,7 @@ Quality Spec §16.1 全部五项：demo 冒烟、黄金场景人工脚本、恢�
 | M6 | FR-BILL-001~014 | AC-013~016、AC-028、AC-029、AC-034 | US-005、US-006 |
 | M7 | FR-COL-001~011 | AC-017~022、AC-030、AC-035 | US-007 |
 | M8 | FR-AGT-001~010（完整）、FR-OPS-001~006 | AC-003、AC-023、AC-024、AC-027 | US-008、US-009、US-010 |
+| M10 | M8 UAT 缺陷修复，不新增 FR | 回归对应 M8 AC | 不新增 US |
 | M9 | 全部（回归） | AC-025、AC-026 及全部回归 | 全部 |
 
 73 个 `FR` 全部落入 M2—M8 且无遗漏；共享能力（Agent 门禁管线、approval、workflow、operations、Java Worker 定时骨架）在其首次出现的里程碑建立，后续里程碑只扩展与复用，不重建。`AC-008` 分阶段验收：M3 建立接管拒绝框架，M4 接入 Agent 后完成全链路验证，M5 起随工单闭环回归。
@@ -713,7 +715,7 @@ Quality Spec §16.1 全部五项：demo 冒烟、黄金场景人工脚本、恢�
 ### 6.1 依赖链
 
 ```
-M1 → M2 → M3 → M4 → M5 → M7 → M8 → M9
+M1 → M2 → M3 → M4 → M5 → M7 → M8 → M10 → M9
              ↘        ↗
                M6 ────┘
 ```
@@ -769,6 +771,62 @@ M6 与 M3/M4/M5 无依赖关系，是主要并行窗口；M8 的 operations 部�
 
 评审结论记录在 `docs/CURRENT.md` 与 P001 ExecPlan 进度中，不写入本文件。
 
+### M10 UAT 问题修复（缺陷修复）——进行中
+
+> 状态：🚧 Active。P010-01～12 已完成实现与自动验证；承诺到期人工复核、正式录屏和签字完成前不得关闭 M8/P009 或进入 M9。详见 P010 ExecPlan 与 `tasks/P010-uat-issue-tracker.md`。
+
+#### 业务目标
+
+修复 M8 UAT 测试及收口检查中发现的 12 个问题，确保系统功能完整可用，为 M9 性能与比赛交付做好准备。
+
+#### 前置依赖
+
+M8（人工 UAT 发现的问题）。
+
+#### 范围
+
+- P010-01：增加有界对话历史查询，让客服 Agent 记住当前会话前文
+- P010-02：添加工单验收按钮，实现工单闭环
+- P010-03：让 Agent 使用真实知识库检索条目生成回答
+- P010-04：填充并展示 OwnerAccountResponse.units
+- P010-05：前端逐字段展示真实知识来源
+- P010-06：添加管理端/维修端退出登录按钮
+- P010-07：添加已确认权限下的新建工单入口
+- P010-08：说明 property_app/agent_runtime 双数据库用途与最小权限启动方式
+- P010-09：管理端在手机宽度下使用可打开/关闭的离屏导航
+- P010-10：审计详情抽屉按视口限宽，避免移动端字段裁切
+- P010-11：缴费承诺成功后在原对话写入与落库记录一致的确定性确认消息
+- P010-12：把缴费承诺到期转换与跟进 WorkItem 创建接入生产每日催缴扫描
+
+#### 不在范围
+
+- 不新增业务功能
+- 不修改数据库结构（除非必要索引调整）
+- 不涉及性能优化（留 M9）
+- 不涉及 Agent 风险分级变更
+
+#### 负责人
+
+- 李彬：后端 API 修复、Agent 逻辑修复、文档补充
+- 曾旭辉：前端 UI 修复
+
+#### 影响文件
+
+- 前端：`WorkOrderDetailPage.vue`、`AdminLayout.vue`、`AuditEventPage.vue`、`RepairLayout.vue`、`ConversationDetailPage.vue`
+- 后端：`OwnerAccountApplicationService.java`、`CollectionDailyScanServiceImpl.java`、`PaymentPromiseApplicationService.java`
+- Agent：`nodes.py`、`state.py`、`cs-v1.txt`
+- 文档：`docs/05-system-design.md`、`README.md`、`.env.example`
+
+#### 交付物
+
+- 问题清单中的 12 个问题全部解决
+- 工单可以正常验收（管理端页面操作）
+- 客服 Agent 可以引用知识库回答问题
+- 客服 Agent 有对话记忆
+- 业主账号页面正确显示绑定的房屋
+- 管理端/维修端有退出登录按钮
+- 所有修改通过当前完整自动门禁；准确测试数字以 P010 ExecPlan 和 evidence 为准
+
 ## 10. Blocking 与假设
 
 ### 10.1 Blocking
@@ -814,3 +872,9 @@ M6 与 M3/M4/M5 无依赖关系，是主要并行窗口；M8 的 operations 部�
 - 2026-08-22：M6 实现与自验完成（v1.0.5）——收费标准、批量账单、线下缴费与分配、更正/取消、欠费与收缴率统计、业主字段级授权和四个页面交付；P005 转 Review，待项目负责人复核后归档，验收证据 `evidence/P005-M6-8-evidence.md`。
 - 2026-08-26：M5 负责人从李彬变更为曾旭辉（v1.0.6）——§2.5 分工、§4-M5 负责人与 §6.2 并行表同步（P007 决策 1 更新）；P007 Active v1.0.0，API Contract v1.0.5 Active；`BLK-DEL-003` M5 部分关闭。
 - 2026-08-31：M7 里程碑状态更新（v1.0.7）——M7-0~M7-7 实现完成，M7-8 进行中；M7 节添加完成状态标记。
+- 2026-09-12：M10 顺序与状态修正（v1.0.8）——权威依赖统一为 `M8 → M10 → M9`，M10 更新为 Active，并将八项问题编号统一为 canonical P010-01～08。
+- 2026-09-14：M10 移动端 UAT 传播（v1.0.9）——范围扩展为 P010-01～10；P010-09/10 完成移动导航与审计抽屉修复，Chrome/Edge 390×844 和桌面回归通过；剩余承诺到期人工跟进、录屏与签字。
+- 2026-09-14：M10 缴费承诺确认（v1.0.10）——范围扩展为 P010-01～11；P010-11 要求承诺与原对话确定性确认同事务成功，失败不得伪报成功。
+- 2026-09-14：M10 P010-11 完成（v1.0.11）——来源对话可信房屋约束账单，Java ToolPipeline 原子写承诺与确定性确认，ROLE-005 API 可见；完整门禁 Java 716/716、Python 130/130、Web 101/101。
+- 2026-09-14：M10 P010-12 完成（v1.0.12）——生产 `collection_daily_scan` 接入承诺到期转换与唯一跟进 WorkItem。
+- 2026-09-14：P010-12 Review follow-up（v1.0.13）——关闭到期扫描与缴费并发 P1，关联 WorkItem 缴清后自动 `DONE` 并审计；Collection 51/51、受影响 65/65、完整门禁 Java 718/718、Python 130/130、Web 101/101。

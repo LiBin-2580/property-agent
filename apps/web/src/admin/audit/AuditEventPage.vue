@@ -165,12 +165,12 @@ onMounted(load)
     <!-- Filters -->
     <el-form inline @submit.prevent="load" class="filter-form">
       <el-form-item label="业务域">
-        <el-select v-model="filters.businessDomain" clearable placeholder="全部" @change="onFilterChange">
+        <el-select v-model="filters.businessDomain" class="filter-select" clearable placeholder="全部" @change="onFilterChange">
           <el-option v-for="d in domains" :key="d" :label="d" :value="d" />
         </el-select>
       </el-form-item>
       <el-form-item label="操作者类型">
-        <el-select v-model="filters.actorType" clearable placeholder="全部" @change="onFilterChange">
+        <el-select v-model="filters.actorType" class="filter-select" clearable placeholder="全部" @change="onFilterChange">
           <el-option v-for="t in actorTypes" :key="t" :label="t" :value="t" />
         </el-select>
       </el-form-item>
@@ -178,12 +178,12 @@ onMounted(load)
         <el-input v-model="filters.action" placeholder="如 TOOL_CALL" clearable @keyup.enter="load" />
       </el-form-item>
       <el-form-item label="风险等级">
-        <el-select v-model="filters.riskLevel" clearable placeholder="全部" @change="onFilterChange">
+        <el-select v-model="filters.riskLevel" class="filter-select" clearable placeholder="全部" @change="onFilterChange">
           <el-option v-for="r in riskLevels" :key="r" :label="r" :value="r" />
         </el-select>
       </el-form-item>
       <el-form-item label="结果">
-        <el-select v-model="filters.result" clearable placeholder="全部" @change="onFilterChange">
+        <el-select v-model="filters.result" class="filter-select" clearable placeholder="全部" @change="onFilterChange">
           <el-option v-for="r in results" :key="r" :label="r" :value="r" />
         </el-select>
       </el-form-item>
@@ -243,7 +243,7 @@ onMounted(load)
     />
 
     <!-- Detail Drawer -->
-    <el-drawer v-model="drawerVisible" title="审计事件详情" size="560px" :destroy-on-close="true">
+    <el-drawer v-model="drawerVisible" title="审计事件详情" size="min(560px, 100vw)" :destroy-on-close="true">
       <div v-if="drawerLoading" v-loading="true" style="height: 200px;" />
       <el-alert v-if="drawerError" :title="drawerError" type="warning" show-icon :closable="false" style="margin-bottom: 12px;" />
       <div v-if="selectedEvent" class="detail-content">
@@ -311,6 +311,10 @@ onMounted(load)
 
 .filter-form {
   margin: 0;
+}
+
+.filter-select {
+  width: 180px;
 }
 
 .audit-table {

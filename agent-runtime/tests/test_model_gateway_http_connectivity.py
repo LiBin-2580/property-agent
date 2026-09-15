@@ -43,6 +43,8 @@ def _mock_handler(request: httpx.Request) -> httpx.Response:
     body = json.loads(request.content)
     if "messages" not in body:
         return httpx.Response(400, json={"error": "missing messages"})
+    if body.get("model") != "configured-model":
+        return httpx.Response(400, json={"error": "wrong model"})
     return httpx.Response(200, json=_MOCK_RESPONSE)
 
 
@@ -62,7 +64,7 @@ async def test_http_connectivity_success() -> None:
             client=client,
             base_url="http://mock.local/v1",
             api_key="test-key",
-            model="mimo-v2.5",
+            model="configured-model",
         )
         resp = await gw.chat_structured(_request(), agent_run_id="test-run")
 

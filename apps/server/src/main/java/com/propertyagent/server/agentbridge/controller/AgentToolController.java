@@ -1,6 +1,7 @@
 package com.propertyagent.server.agentbridge.controller;
 
 import com.propertyagent.server.agentbridge.application.AgentRunContextResolver;
+import com.propertyagent.server.agentbridge.application.AgentRunHandoffService;
 import com.propertyagent.server.agentbridge.application.AuditTarget;
 import com.propertyagent.server.agentbridge.application.ControlGate;
 import com.propertyagent.server.agentbridge.application.ToolContext;
@@ -11,6 +12,7 @@ import com.propertyagent.server.billing.api.BillSummaryQueryService;
 import com.propertyagent.server.collection.api.CollectionAgentToolService;
 import com.propertyagent.server.customerservice.api.AgentMessageService;
 import com.propertyagent.server.customerservice.api.ConversationContextQueryService;
+import com.propertyagent.server.customerservice.api.ConversationProcessingStateUpdater;
 import com.propertyagent.server.identity.api.RepairerQueryService;
 import com.propertyagent.server.knowledge.api.KnowledgeSearchService;
 import com.propertyagent.server.operations.api.AuditEventService;
@@ -41,6 +43,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -55,13 +58,18 @@ import java.util.UUID;
 @Transactional
 public class AgentToolController {
 
+    private static final Set<String> CUSTOMER_SERVICE_WORK_ITEM_TYPES =
+            Set.of("L3_CASE", "CONVERSATION");
+
     private final AgentRunContextResolver contextResolver;
+    private final AgentRunHandoffService handoffService;
     private final ToolPipeline toolPipeline;
     private final ConversationContextQueryService conversationContextQueryService;
     private final KnowledgeSearchService knowledgeSearchService;
     private final BillSummaryQueryService billSummaryQueryService;
     private final WorkItemService workItemService;
     private final AgentMessageService agentMessageService;
+    private final ConversationProcessingStateUpdater conversationStateUpdater;
     private final WorkOrderQueryService workOrderQueryService;
     private final RepairerQueryService repairerQueryService;
     private final AgentWorkOrderService agentWorkOrderService;
@@ -71,12 +79,14 @@ public class AgentToolController {
     private final tools.jackson.databind.ObjectMapper objectMapper;
 
     public AgentToolController(AgentRunContextResolver contextResolver,
+                               AgentRunHandoffService handoffService,
                                ToolPipeline toolPipeline,
                                ConversationContextQueryService conversationContextQueryService,
                                KnowledgeSearchService knowledgeSearchService,
                                BillSummaryQueryService billSummaryQueryService,
                                WorkItemService workItemService,
                                AgentMessageService agentMessageService,
+                               ConversationProcessingStateUpdater conversationStateUpdater,
                                WorkOrderQueryService workOrderQueryService,
                                RepairerQueryService repairerQueryService,
                                AgentWorkOrderService agentWorkOrderService,
@@ -85,12 +95,14 @@ public class AgentToolController {
                                ApprovalRequestService approvalRequestService,
                                tools.jackson.databind.ObjectMapper objectMapper) {
         this.contextResolver = contextResolver;
+        this.handoffService = handoffService;
         this.toolPipeline = toolPipeline;
         this.conversationContextQueryService = conversationContextQueryService;
         this.knowledgeSearchService = knowledgeSearchService;
         this.billSummaryQueryService = billSummaryQueryService;
         this.workItemService = workItemService;
         this.agentMessageService = agentMessageService;
+        this.conversationStateUpdater = conversationStateUpdater;
         this.workOrderQueryService = workOrderQueryService;
         this.repairerQueryService = repairerQueryService;
         this.agentWorkOrderService = agentWorkOrderService;
@@ -114,7 +126,8 @@ public class AgentToolController {
                 auditTargetOrAgentRun(ctx, "conversation", request.conversationId()), () -> {
             // 查询对话上下文
             ConversationContextQueryService.ConversationContext conversation =
-                    conversationContextQueryService.getContext(ctx.tenantId(), request.conversationId());
+                    conversationContextQueryService.getContext(
+                            ctx.tenantId(), request.conversationId(), request.currentMessageId());
 
             if (conversation == null) {
                 throw new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "对话不存在");
@@ -153,6 +166,13 @@ public class AgentToolController {
             response.put("activeTasks", activeTasks);
             response.put("disputes", disputes);
             response.put("promises", promises);
+            response.put("recentMessages", conversation.recentMessages().stream()
+                    .map(message -> Map.of(
+                            "id", message.id(),
+                            "senderType", message.senderType(),
+                            "content", message.content(),
+                            "createdAt", message.createdAt()))
+                    .toList());
 
             return response;
         });
@@ -242,19 +262,63 @@ public class AgentToolController {
             @RequestBody AgentCreateWorkItemRequest request) {
 
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
+        boolean customerServiceEscalation = "CUSTOMER_SERVICE".equals(ctx.agentType());
+        UUID conversationId = customerServiceEscalation && request.objectId() != null
+                ? request.objectId() : null;
 
-        return (Map<String, Object>) toolPipeline.run(ctx, "create-work-item", request, idempotencyKey, null,
-                auditTargetForWorkItem(ctx, request), () -> {
+        return (Map<String, Object>) toolPipeline.run(ctx, "create-work-item", request, idempotencyKey,
+                conversationId, auditTargetForWorkItem(ctx, request),
+                () -> {
+                    if (customerServiceEscalation) {
+                        validateCustomerServiceWorkItem(request);
+                        handoffService.assertConversationSourceBinding(ctx, request.objectId());
+                    }
+                }, () -> {
             UUID workItemId = workItemService.createWorkItem(
                     ctx.tenantId(), ctx.communityId(), request.type(),
                     request.objectId(), request.summary(), null, null,
                     trustedBusinessDomain(ctx));
+            if (customerServiceEscalation) {
+                conversationStateUpdater.markWaitingStaff(ctx.tenantId(), request.objectId());
+            }
 
             Map<String, Object> result = new HashMap<>();
             result.put("outcome", "WORK_ITEM_CREATED");
             result.put("workItemId", workItemId);
             return result;
         });
+    }
+
+    private static void validateCustomerServiceWorkItem(AgentCreateWorkItemRequest request) {
+        if (request.objectId() == null) {
+            throw new BusinessException("INVALID_TOOL_ARGUMENT", HttpStatus.BAD_REQUEST,
+                    "客服转人工必须关联源对话");
+        }
+        if (!CUSTOMER_SERVICE_WORK_ITEM_TYPES.contains(request.type())) {
+            throw new BusinessException("INVALID_TOOL_ARGUMENT", HttpStatus.BAD_REQUEST,
+                    "客服 Agent 不允许创建 WorkItem 类型: " + request.type());
+        }
+    }
+
+    /** Safely registers an independent COLLECTION Run from the parent CUSTOMER_SERVICE Run. */
+    @PostMapping("/handoff-collection")
+    public Map<String, Object> agentHandoffCollection(
+            @RequestHeader("X-Agent-Run-Id") String agentRunIdHeader,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestBody AgentCollectionHandoffRequest request) {
+        ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
+        return (Map<String, Object>) toolPipeline.run(
+                ctx, "handoff-collection", request, idempotencyKey, request.conversationId(),
+                auditTargetOrAgentRun(ctx, "conversation", request.conversationId()),
+                () -> handoffService.assertSourceBinding(
+                        ctx, request.conversationId(), request.messageId()), () -> {
+                    var child = handoffService.handoffCollection(
+                            ctx, request.conversationId(), request.messageId());
+                    return Map.of(
+                            "agentRunId", child.getAgentRunId().toString(),
+                            "agentType", child.getAgentType(),
+                            "status", child.getStatus());
+                });
     }
 
     // ==================== M5 维修 Agent 工具 ====================
@@ -472,7 +536,7 @@ public class AgentToolController {
     // ==================== M7 财务追缴 Agent 工具 ====================
 
     /**
-     * record-payment-promise（L1 写）：记录缴费承诺。
+     * record-payment-promise（L1 写）：原子记录缴费承诺并写入业主确认消息。
      */
     @PostMapping("/record-payment-promise")
     public Map<String, Object> agentRecordPaymentPromise(
@@ -482,18 +546,54 @@ public class AgentToolController {
 
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
-        AuditTarget promiseTarget = request.collectionTaskId() != null
-                ? new AuditTarget("collection_task", request.collectionTaskId())
-                : request.billId() != null
+        AuditTarget promiseTarget = request.billId() != null
                     ? new AuditTarget("bill", request.billId())
-                    : AuditTarget.agentRun(ctx.agentRunId());
+                    : auditTargetOrAgentRun(ctx, "unit", request.unitId());
         return (Map<String, Object>) toolPipeline.run(ctx, "record-payment-promise", request,
-                idempotencyKey, null, promiseTarget, () -> {
+                idempotencyKey, request.conversationId(), promiseTarget,
+                () -> handoffService.assertSourceBinding(
+                        ctx, request.conversationId(), request.messageId()), () -> {
+            ConversationContextQueryService.ConversationContext conversation =
+                    conversationContextQueryService.getContext(
+                            ctx.tenantId(), request.conversationId());
+            if (conversation == null) {
+                throw new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "对话不存在");
+            }
+            UUID conversationUnitId = conversation.unitId();
+            if (conversationUnitId == null) {
+                throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
+                        "缴费承诺来源对话必须关联房屋");
+            }
+            boolean billBelongsToConversationUnit = billSummaryQueryService
+                    .listByUnit(ctx.tenantId(), conversationUnitId).stream()
+                    .anyMatch(bill -> request.billId().equals(bill.billId()));
+            if (!billBelongsToConversationUnit) {
+                throw new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "账单不存在");
+            }
+            if (request.unitId() != null && !conversationUnitId.equals(request.unitId())) {
+                throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
+                        "承诺房屋与来源对话房屋不一致");
+            }
             CollectionAgentToolService.PromiseResult promise = collectionAgentToolService.recordPromise(
                     ctx.tenantId(), ctx.communityId(),
-                    request.billId(), null, null,
+                    request.billId(), conversationUnitId, null,
                     request.promisedDate(), request.amount(),
-                    request.sourceMessageId());
+                    request.messageId());
+
+            String amountText = promise.amount() == null
+                    ? ""
+                    : "，承诺金额 " + promise.amount().stripTrailingZeros().toPlainString() + " 元";
+            String confirmation = "已记录您针对账单 " + promise.billNo()
+                    + " 的缴费承诺：承诺日期 " + promise.promisedDate()
+                    + amountText + "。账单在实际缴费前仍保持未缴或部分缴状态。";
+            agentMessageService.sendAgentReply(
+                    ctx.tenantId(),
+                    request.conversationId(),
+                    confirmation,
+                    "ANSWER",
+                    List.of(),
+                    List.of(),
+                    "agent-reply:promise-confirmation:" + idempotencyKey);
 
             Map<String, Object> result = new HashMap<>();
             result.put("outcome", "EXECUTED");
@@ -579,8 +679,12 @@ public class AgentToolController {
     // ==================== 请求 DTO ====================
 
     public record AgentContextQueryRequest(
-            @NotNull UUID conversationId
+            @NotNull UUID conversationId,
+            UUID currentMessageId
     ) {
+        public AgentContextQueryRequest(UUID conversationId) {
+            this(conversationId, null);
+        }
     }
 
     public record KnowledgeSearchRequest(
@@ -633,7 +737,12 @@ public class AgentToolController {
         }
         String objectType = switch (request.type()) {
             case "CONVERSATION" -> "conversation";
-            case "WORK_ORDER_TIMEOUT", "L3_CASE" -> "work_order";
+            case "WORK_ORDER_TIMEOUT" -> "work_order";
+            case "L3_CASE" -> switch (ctx.agentType()) {
+                case "CUSTOMER_SERVICE" -> "conversation";
+                case "WORK_ORDER" -> "work_order";
+                default -> "agent_run";
+            };
             case "COLLECTION" -> "collection_task";
             case "APPROVAL" -> "approval_request";
             case "FAILED_TASK" -> "failed_task";
@@ -649,6 +758,12 @@ public class AgentToolController {
             UUID objectId,
             @NotBlank @Size(max = 2000) String summary,
             List<UUID> attachmentIds
+    ) {
+    }
+
+    public record AgentCollectionHandoffRequest(
+            @NotNull UUID conversationId,
+            @NotNull UUID messageId
     ) {
     }
 
@@ -704,11 +819,12 @@ public class AgentToolController {
     // ── M7 财务追缴 Agent 请求 DTO ──
 
     public record AgentRecordPaymentPromiseRequest(
-            UUID collectionTaskId,
-            UUID billId,
+            @NotNull UUID conversationId,
+            @NotNull UUID messageId,
+            UUID unitId,
+            @NotNull UUID billId,
             @NotNull LocalDate promisedDate,
-            BigDecimal amount,
-            UUID sourceMessageId
+            BigDecimal amount
     ) {
     }
 
