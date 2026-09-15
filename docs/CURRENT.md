@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.95.0
+version: 1.96.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -135,7 +135,7 @@ M1—M7 已完成并归档。2026-09-15 真实日期承诺复核发现 P010-15�
 
 ## 当前验证状态
 
-- Git：`origin/main` 最新为 PR #39 合并（M8 Review 完成记录，`881c98e`）；当前分支 `feat/m8-agent-governance-operations` 领先 main 30 个提交（P009 UAT 收尾与 P010-01~15 修复），尚未合回 main。
+- Git：`origin/main` 最新为 PR #40 合并（`5798e9e`，P009 UAT 收尾与 P010-01~15 修复、安全扫描修复已合入）；工作分支 `feat/m8-agent-governance-operations` 已全部合入 main。
 - 文档体系：全部稳定文档 Active，追踪矩阵 87 行 `Ready`，无未关闭阻塞级问题。
 - 产品代码基线：
   - Java：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9，Modulith 模块结构验证通过；Flyway V1~V24.4 已落地，`application_role` 无 BYPASSRLS 受 RLS 约束。
