@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 领域模型
 status: Active
-version: 1.0.6
+version: 1.0.7
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-09-14
+last_updated: 2026-09-19
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - V1 领域实体、关系与术语
@@ -58,7 +58,7 @@ related_documents:
 | `ENTITY-CS-003` | Intent | Agent 或人工确认的意图，可一条消息对应多个意图。 |
 | `ENTITY-WO-001` | WorkOrder | 报修聚合，拥有风险、状态、指派、预计完成时间和时间线。 |
 | `ENTITY-WO-002` | WorkOrderAssignment | 工单指派记录；改派不得覆盖历史指派。 |
-| `ENTITY-WO-003` | WorkOrderEvent | 工单分类、派单、处理、完工、验收、关闭和重开事件。 |
+| `ENTITY-WO-003` | WorkOrderEvent | 工单分类、L2 审批请求、派单、处理、完工、验收、关闭和重开事件；维修 Agent 创建 L2 审批时追加 `APPROVAL_REQUESTED` 并保存 approvalRequestId，供时间线还原真实执行路径。 |
 | `ENTITY-BILL-001` | ChargeStandard | 有生效期间的物业费或停车费收费标准。 |
 | `ENTITY-BILL-002` | Bill | 已确认应收账单，记录计算快照和余额。 |
 | `ENTITY-BILL-003` | Payment | 一次人工登记的线下收款事实，不可直接删除。 |
@@ -276,3 +276,4 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 - 2026-09-03：M8-3a 失败任务契约冻结——`STATE-FT-001` 增加来源 SPI 冻结（AGENT_RUN/WORKFLOW_TASK 仅通过公开端口）、business key 冻结（takeover/retry）、404/403/409 规则、幂等和审计规则；冻结 Migration V24_2__failed_task_lifecycle.sql（增加 source_type/source_id/business_domain/takeover_by/takeover_at/takeover_work_item_id/retry_task_id/version）。v1.0.4，P009-M8-3a。
 - 2026-09-08：M8-3 最终生产链路复审——来源 SPI 增加 `failedNonRetryable`；冻结 Workflow RETRY_WAIT 不登记/回写、CANCELLED 不可重试回退和租约过期迟到成功条件更新规则。v1.0.5，代码 `149127e`。
 - 2026-09-14：P010-12 Review follow-up——STATE-PROM-001 冻结到期扫描与缴费的承诺行串行化；缴清后关联到期 WorkItem 自动 `DONE` 并写审计，避免已缴费仍待跟进。v1.0.6。
+- 2026-09-19：P011 独立 Review——ENTITY-WO-003 增加维修 Agent `APPROVAL_REQUESTED` 事件及 approvalRequestId，用持久化事实还原 L2 路径。v1.0.7。

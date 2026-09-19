@@ -1,11 +1,11 @@
 ---
 title: 变更日志
 status: Active
-version: 1.12.15
+version: 1.12.17
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-15
+last_updated: 2026-09-19
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 已交付用户可见变化
@@ -22,6 +22,14 @@ related_documents:
 ## Unreleased
 
 ### Fixed
+
+- 演示环境重置：Bash/PowerShell 入口现在要求显式确认，以单事务和 `ON_ERROR_STOP` 清理完整业务、Agent、审计与 Session 状态，重启并检查 Java、Agent Runtime、Web；终端不再打印演示密码。
+
+- 维修 Agent 可观察性：内部工单详情返回并展示分类、置信度、风险原因、推荐维修人员、推荐理由和分类时间；业主详情不暴露内部决策字段。
+
+- Agent 治理演示体验：暂停对象由原始 UUID 输入改为按既有读取权限加载的业务对象选择；对话列表增加业务状态说明并补 `PAUSED` 防御性显示。
+
+- P011 Review 修复：维修 Agent 的 L2 请求追加 `APPROVAL_REQUESTED` 工单时间线，页面按最新分类/审批/派单/拒单事实展示且业主时间线脱敏，不再把推荐人或旧路径误报为当前 L1/L2；暂停对象增加 20 条分页与业主/对话远程搜索，不再截断第 101 条后的对象。
 
 - 缴费承诺完成审计：真实 Payment 在 `BillPaidEvent` 的事务提交前监听阶段完成跟进 WorkItem 时，改为把 `WORK_ITEM_COMPLETED` 直接写入同一事务，避免嵌套事务事件遗漏；审计写入失败会连同缴费、承诺和 WorkItem 状态整体回滚。
 

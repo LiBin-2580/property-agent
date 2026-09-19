@@ -1,13 +1,13 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.7
+  version: 1.1.8
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-09-14
+  last_updated: 2026-09-19
   last_reviewed: 2026-08-27
   source_of_truth_for:
     - HTTP API 字段与协议
@@ -22,12 +22,12 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.7
+  version: 1.1.8
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
 
-    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.7；每次契约修订递增。
+    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.8；每次契约修订递增。
 
     权威事实来源：
     - 需求与验收：docs/02-v1-prd.md
@@ -4377,6 +4377,12 @@ components:
         description: { type: string }
         status: { $ref: '#/components/schemas/WorkOrderStatus' }
         riskLevel: { $ref: '#/components/schemas/WorkOrderRisk' }
+        recommendedRepairerId: { type: [string, "null"], format: uuid, description: 维修 Agent 推荐人员 ID，仅内部详情可见 }
+        recommendedRepairerName: { type: [string, "null"], description: 维修 Agent 推荐人员显示名 }
+        recommendationReason: { type: [string, "null"], maxLength: 500, description: 维修 Agent 推荐理由 }
+        classificationConfidence: { type: [number, "null"], minimum: 0, maximum: 1, description: 分类置信度 }
+        l3Reason: { type: [string, "null"], maxLength: 500, description: L3 高风险原因 }
+        classifiedAt: { type: [string, "null"], format: date-time, description: Agent 分类完成时间 }
         assignedRepairerId: { type: [string, "null"], format: uuid }
         assignedRepairerName: { type: [string, "null"] }
         expectedCompletionAt: { type: [string, "null"], format: date-time }
@@ -5863,3 +5869,9 @@ x-revisions:
       P010-11 缴费承诺确认：record-payment-promise 的请求/响应 Schema 不变；补充可观察副作用——
       来源对话可信 unitId 约束目标 billId；承诺与原对话确定性确认消息同事务写入，跨房屋或其他
       失败整体回滚，幂等重放不重复，不扩大 COLLECTION 对通用 reply-message 的工具权限。
+  - 版本: 1.1.8
+    日期: 2026-09-19
+    内容: >-
+      P011 维修 Agent 决策可观察性：内部 WorkOrderDetailResponse 增加推荐维修人员、推荐理由、
+      分类置信度、L3 原因和分类时间只读字段；OwnerWorkOrderDetailResponse 保持不变，避免向业主端
+      暴露内部决策信息。

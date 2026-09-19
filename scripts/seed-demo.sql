@@ -6,52 +6,53 @@
 -- 注意：使用 TRUNCATE ... CASCADE 级联删除
 -- =====================================================================
 
--- 1. 清空现有业务数据（使用 CASCADE 级联删除外键约束）
-
--- 先禁用触发器（允许删除不可变表的数据）
-SET session_replication_role = 'replica';
-
--- 按依赖关系倒序截断
-TRUNCATE TABLE collection_reminder CASCADE;
-TRUNCATE TABLE payment_promise CASCADE;
-TRUNCATE TABLE service_dispute CASCADE;
-TRUNCATE TABLE collection_task CASCADE;
-
-TRUNCATE TABLE work_order_event CASCADE;
-TRUNCATE TABLE work_order_attachment CASCADE;
-TRUNCATE TABLE work_order_assignment CASCADE;
-TRUNCATE TABLE work_order_timeout_settings CASCADE;
-TRUNCATE TABLE work_order CASCADE;
-
-TRUNCATE TABLE payment_allocation CASCADE;
-TRUNCATE TABLE payment_adjustment CASCADE;
-TRUNCATE TABLE payment CASCADE;
-
-TRUNCATE TABLE bill_preview CASCADE;
-TRUNCATE TABLE bill CASCADE;
-TRUNCATE TABLE charge_standard CASCADE;
-
-TRUNCATE TABLE conversation_control_event CASCADE;
-TRUNCATE TABLE intent CASCADE;
-TRUNCATE TABLE message CASCADE;
-TRUNCATE TABLE conversation CASCADE;
-
-TRUNCATE TABLE knowledge_article_event CASCADE;
-TRUNCATE TABLE knowledge_article CASCADE;
-
-TRUNCATE TABLE owner_contact_unit CASCADE;
-TRUNCATE TABLE property_owner_binding CASCADE;
-TRUNCATE TABLE property_unit CASCADE;
-TRUNCATE TABLE building CASCADE;
-
-TRUNCATE TABLE owner_account CASCADE;
-TRUNCATE TABLE owner_contact CASCADE;
-
-TRUNCATE TABLE role_assignment CASCADE;
-TRUNCATE TABLE internal_account CASCADE;
-
--- 恢复触发器
-SET session_replication_role = 'origin';
+-- 1. 清空演示环境全部可变状态。
+-- reset-demo.sh/reset-demo.ps1 必须以 psql --single-transaction -v ON_ERROR_STOP=1 执行本文件；
+-- 任一建数语句失败时，TRUNCATE 与全部 INSERT 一并回滚。
+-- TRUNCATE 不触发不可变表的 DELETE/UPDATE trigger，因此不需要也不允许修改 session_replication_role。
+TRUNCATE TABLE
+    spring_session_attributes,
+    spring_session,
+    audit_event,
+    approval_request,
+    failed_task,
+    work_item,
+    agent_control,
+    agent_run,
+    workflow_task,
+    idempotency_record,
+    import_error,
+    import_batch,
+    collection_reminder,
+    payment_promise,
+    service_dispute,
+    collection_task,
+    work_order_event,
+    work_order_attachment,
+    work_order_assignment,
+    work_order_timeout_settings,
+    work_order,
+    payment_allocation,
+    payment_adjustment,
+    payment,
+    bill_preview,
+    bill,
+    charge_standard,
+    conversation_control_event,
+    intent,
+    message,
+    conversation,
+    knowledge_article_event,
+    knowledge_article,
+    owner_contact_unit,
+    property_owner_binding,
+    property_unit,
+    building,
+    owner_account,
+    owner_contact,
+    role_assignment,
+    internal_account
+RESTART IDENTITY CASCADE;
 
 -- 2. 插入内部账号
 
@@ -280,18 +281,20 @@ VALUES
 
 -- 12. 插入报修工单（5 条）
 
-INSERT INTO work_order (id, tenant_id, community_id, unit_id, no, category, description, contact_phone, status, risk_level, assigned_repairer_id, version)
+INSERT INTO work_order (id, tenant_id, community_id, unit_id, no, category, description, contact_phone,
+    status, risk_level, recommended_repairer_id, recommendation_reason, classification_confidence,
+    l3_reason, classified_at, assigned_repairer_id, version)
 VALUES
-    -- 待处理工单
-    ('aaaaaaaa-5000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222', 'eeeeeeee-0000-0000-0000-000000000001', 'WO-20260301-001', '漏水', '厨房水龙头漏水，需要维修', '13900001111', 'PENDING_ASSIGNMENT', 'NORMAL', NULL, 0),
+    -- 待处理工单：保留维修 Agent 分类与推荐结果，供详情页演示决策卡片
+    ('aaaaaaaa-5000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222', 'eeeeeeee-0000-0000-0000-000000000001', 'WO-20260301-001', '水管维修', '厨房水龙头漏水，需要维修', '13900001111', 'PENDING_ASSIGNMENT', 'NORMAL', 'aaaaaaaa-0000-0000-0000-000000000015', '具备水管维修技能且当前可接单', 0.93, NULL, '2026-03-01 09:55:00+08', NULL, 0),
 
     -- 处理中工单
-    ('aaaaaaaa-5000-0000-0000-000000000002', '11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222', 'eeeeeeee-0000-0000-0000-000000000003', 'WO-20260301-002', '电路', '客厅灯不亮，可能是线路问题', '13900001113', 'IN_PROGRESS', 'NORMAL', 'aaaaaaaa-0000-0000-0000-000000000015', 0),
-    ('aaaaaaaa-5000-0000-0000-000000000003', '11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222', 'eeeeeeee-0000-0000-0000-000000000005', 'WO-20260301-003', '门锁', '门锁损坏，需要更换', '13900001115', 'IN_PROGRESS', 'NORMAL', 'aaaaaaaa-0000-0000-0000-000000000015', 0),
+    ('aaaaaaaa-5000-0000-0000-000000000002', '11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222', 'eeeeeeee-0000-0000-0000-000000000003', 'WO-20260301-002', '电路', '客厅灯不亮，可能是线路问题', '13900001113', 'IN_PROGRESS', 'NORMAL', NULL, NULL, NULL, NULL, NULL, 'aaaaaaaa-0000-0000-0000-000000000015', 0),
+    ('aaaaaaaa-5000-0000-0000-000000000003', '11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222', 'eeeeeeee-0000-0000-0000-000000000005', 'WO-20260301-003', '门锁', '门锁损坏，需要更换', '13900001115', 'IN_PROGRESS', 'NORMAL', NULL, NULL, NULL, NULL, NULL, 'aaaaaaaa-0000-0000-0000-000000000015', 0),
 
     -- 已完成工单
-    ('aaaaaaaa-5000-0000-0000-000000000004', '11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222', 'eeeeeeee-0000-0000-0000-000000000007', 'WO-20260201-001', '空调', '空调不制冷，已维修完成', '13900001117', 'CLOSED', 'NORMAL', 'aaaaaaaa-0000-0000-0000-000000000015', 0),
-    ('aaaaaaaa-5000-0000-0000-000000000005', '11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222', 'eeeeeeee-0000-0000-0000-000000000009', 'WO-20260201-002', '水管', '卫生间水管破裂，已维修完成', '13900001119', 'CLOSED', 'NORMAL', 'aaaaaaaa-0000-0000-0000-000000000015', 0);
+    ('aaaaaaaa-5000-0000-0000-000000000004', '11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222', 'eeeeeeee-0000-0000-0000-000000000007', 'WO-20260201-001', '空调', '空调不制冷，已维修完成', '13900001117', 'CLOSED', 'NORMAL', NULL, NULL, NULL, NULL, NULL, 'aaaaaaaa-0000-0000-0000-000000000015', 0),
+    ('aaaaaaaa-5000-0000-0000-000000000005', '11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222', 'eeeeeeee-0000-0000-0000-000000000009', 'WO-20260201-002', '水管', '卫生间水管破裂，已维修完成', '13900001119', 'CLOSED', 'NORMAL', NULL, NULL, NULL, NULL, NULL, 'aaaaaaaa-0000-0000-0000-000000000015', 0);
 
 -- 13. 插入工单事件
 

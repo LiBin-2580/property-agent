@@ -353,6 +353,11 @@ class AgentToolE2EIntegrationTest {
         String response = result.getResponse().getContentAsString();
         assertTrue(response.contains("PENDING_APPROVAL"), "应返回 PENDING_APPROVAL");
         assertTrue(response.contains("approvalRequestId"), "应返回 approvalRequestId");
+        assertEquals(1, seed().queryForObject(
+                "SELECT count(*) FROM work_order_event WHERE work_order_id=? AND action='APPROVAL_REQUESTED'"
+                        + " AND approval_request_id IS NOT NULL AND actor_type='AGENT'",
+                Integer.class, workOrderId),
+                "Agent 的 L2 决策必须进入工单时间线供详情页展示");
 
         // 验证无派单副作用：工单仍为 PENDING_ASSIGNMENT
         String status = seed().queryForObject(

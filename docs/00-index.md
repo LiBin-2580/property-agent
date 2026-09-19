@@ -1,11 +1,11 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.66.0
+version: 1.67.1
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-15
+last_updated: 2026-09-19
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 文档清单
@@ -52,9 +52,9 @@ related_documents:
 | `docs/03-product-design.md` | 页面、流程、交互和页面状态 | Active | 李彬 |
 | `docs/04-domain-model.md` | 实体、状态机和业务不变量 | Active | 李彬 |
 | `docs/05-system-design.md` | 架构、模块、依赖和工程约束 | Active | 李彬 |
-| `docs/06-api-contract.yaml` | HTTP API 字段和协议（Active v1.1.7） | Active | 李彬 |
+| `docs/06-api-contract.yaml` | HTTP API 字段和协议（Active v1.1.8） | Active | 李彬 |
 | `docs/07-ai-agent-spec.md` | Agent 行为、工具权限、降级和评测（Active v1.3.7） | Active | 李彬 |
-| `docs/08-quality-spec.md` | 测试、质量门禁和验收方法（Active v1.3.10） | Active | 李彬 |
+| `docs/08-quality-spec.md` | 测试、质量门禁和验收方法（Active v1.3.12） | Active | 李彬 |
 | `docs/09-delivery-plan.md` | 完整 V1 里程碑和交付顺序 | Active | 李彬 |
 | `docs/traceability-matrix.md` | 需求到设计、API、验收和测试的映射 | Active | 李彬 |
 | `docs/design-system.md` | V1 视觉基线：设计 token、字体、Element Plus 主题映射 | Active | 李彬 |
@@ -82,6 +82,7 @@ related_documents:
 - `docs/plans/completed/P008-m7-collection-and-disputes.md`（已完成并归档，2026-09-01；M7 智能追缴交付，PR #33 合入 main）
 - `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.3.14；P010-12 并发 Review 通过，真实日期复核/录屏/签字待完成，负责人曾旭辉）
 - `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.22；P010-01～15 已完成代码、自动回归、统一门禁和独立 Review，下一次自然到期样本人工复验及录屏/签字 Pending；问题追踪表 `tasks/P010-uat-issue-tracker.md`）
+- `docs/plans/active/P011-m9-demo-experience-improvements.md`（Active v1.0.5，Independent Review Approved；演示重置安全、维修 Agent 决策可见、Agent scope 选择器、对话状态说明、IMP 状态校准与页面截图均完成）
 
 Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~17、P007→V18~V20、P008→V21~V22、P009→V23~V24（已确认占用），见 `docs/PLANS.md` §2。
 

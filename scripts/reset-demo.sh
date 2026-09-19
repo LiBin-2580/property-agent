@@ -1,133 +1,116 @@
-#!/bin/bash
-# =====================================================================
-# 重置演示环境脚本
-# 用途：清空现有数据，插入演示种子数据
-# 创建日期：2026-09-16
-# =====================================================================
+#!/usr/bin/env bash
+# 本地演示环境重置。破坏性操作：仅允许对固定 property_app/agent_runtime 演示库执行。
 
-set -e
+set -Eeuo pipefail
 
-echo "=== 重置演示环境 ==="
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SEED_SQL="$ROOT_DIR/scripts/seed-demo.sql"
+LOG_DIR="$ROOT_DIR/logs"
+DB_CONTAINER="property-agent-db"
+MIGRATION_PASSWORD="${POSTGRES_MIGRATION_PASSWORD:-mig_placeholder_2026}"
+RUNTIME_PYTHON="$ROOT_DIR/agent-runtime/.venv/bin/python"
 
-# 颜色定义
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-NC='\033[0m' # No Color
+cd "$ROOT_DIR"
 
-# 检查 Docker 是否运行
-echo -e "${YELLOW}检查 Docker 服务...${NC}"
-if ! docker info > /dev/null 2>&1; then
-    echo -e "${RED}错误：Docker 未运行，请先启动 Docker${NC}"
+if [[ "${DEMO_RESET_CONFIRM:-}" != "YES" ]]; then
+  echo "拒绝重置：请显式设置 DEMO_RESET_CONFIRM=YES，并确认当前是可销毁的本地演示库。" >&2
+  exit 2
+fi
+if [[ ! -f "$SEED_SQL" ]]; then
+  echo "找不到演示种子脚本：$SEED_SQL" >&2
+  exit 1
+fi
+if [[ ! -x "$RUNTIME_PYTHON" ]]; then
+  echo "Agent Runtime 虚拟环境不存在：$RUNTIME_PYTHON" >&2
+  exit 1
+fi
+
+mkdir -p "$LOG_DIR"
+
+if ! docker info >/dev/null 2>&1; then
+  echo "Docker 未运行。" >&2
+  exit 1
+fi
+
+docker compose -f infra/compose/docker-compose.yml up -d --pull never
+for _ in {1..30}; do
+  if docker exec "$DB_CONTAINER" pg_isready -U migration_role -d property_app >/dev/null 2>&1; then
+    break
+  fi
+  sleep 2
+done
+if ! docker exec "$DB_CONTAINER" pg_isready -U migration_role -d property_app >/dev/null 2>&1; then
+  echo "PostgreSQL 启动超时。" >&2
+  exit 1
+fi
+
+# 数据重置前按监听端口停止本项目三项服务，避免误杀其他 Java/Vite 项目。
+stop_port() {
+  local port="$1"
+  if command -v lsof >/dev/null 2>&1; then
+    local pids
+    pids="$(lsof -tiTCP:"$port" -sTCP:LISTEN || true)"
+    [[ -z "$pids" ]] || kill $pids
+  elif command -v fuser >/dev/null 2>&1; then
+    fuser -k "${port}/tcp" >/dev/null 2>&1 || true
+  else
+    echo "无法安全停止端口 $port：需要 lsof 或 fuser。" >&2
     exit 1
-fi
+  fi
+}
+for port in 8080 8081 5173; do stop_port "$port"; done
 
-# 检查 PostgreSQL 是否运行
-echo -e "${YELLOW}检查 PostgreSQL 服务...${NC}"
-if ! docker ps | grep -q "property-agent-db"; then
-    echo -e "${YELLOW}PostgreSQL 未运行，正在启动...${NC}"
-    cd infra/compose
-    docker compose up -d
-    cd ../..
-    sleep 10
-fi
+docker cp "$SEED_SQL" "$DB_CONTAINER:/tmp/property-agent-seed-demo.sql"
+docker exec -e PGPASSWORD="$MIGRATION_PASSWORD" "$DB_CONTAINER" \
+  psql -U migration_role -d property_app -v ON_ERROR_STOP=1 --single-transaction \
+  -f /tmp/property-agent-seed-demo.sql
 
-# 等待 PostgreSQL 就绪
-echo -e "${YELLOW}等待 PostgreSQL 就绪...${NC}"
-for i in {1..30}; do
-    if PGPASSWORD=mig_placeholder_2026 psql -h 127.0.0.1 -U migration_role -d property_app -c "SELECT 1" > /dev/null 2>&1; then
-        echo -e "${GREEN}PostgreSQL 已就绪${NC}"
-        break
-    fi
-    if [ $i -eq 30 ]; then
-        echo -e "${RED}错误：PostgreSQL 启动超时${NC}"
-        exit 1
+# Checkpoint 只保存编排进度；演示重置时清理业务 Run 对应的旧 Checkpoint，但保留迁移表。
+docker exec -i -e PGPASSWORD="$MIGRATION_PASSWORD" "$DB_CONTAINER" \
+  psql -U migration_role -d agent_runtime -v ON_ERROR_STOP=1 <<'SQL'
+DO $$
+DECLARE
+  tables_to_clear text;
+BEGIN
+  SELECT string_agg(format('%I', tablename), ', ')
+    INTO tables_to_clear
+    FROM pg_tables
+   WHERE schemaname = 'public'
+     AND tablename IN ('checkpoints', 'checkpoint_blobs', 'checkpoint_writes');
+  IF tables_to_clear IS NOT NULL THEN
+    EXECUTE 'TRUNCATE TABLE ' || tables_to_clear || ' CASCADE';
+  END IF;
+END $$;
+SQL
+
+(cd agent-runtime && nohup .venv/bin/python -m uvicorn main:app --app-dir src --port 8081 \
+  --log-level info >"$LOG_DIR/agent-runtime.log" 2>&1 &)
+(cd apps/server && nohup ./mvnw spring-boot:run >"$LOG_DIR/server.log" 2>&1 &)
+(cd apps/web && nohup npm run dev >"$LOG_DIR/web.log" 2>&1 &)
+
+wait_http() {
+  local url="$1"
+  local expected="$2"
+  local label="$3"
+  for _ in {1..60}; do
+    if curl --fail --silent "$url" | grep -q "$expected"; then
+      echo "$label 已就绪"
+      return 0
     fi
     sleep 2
-done
+  done
+  echo "$label 启动超时，请检查 $LOG_DIR。" >&2
+  return 1
+}
 
-# 停止 Java 后端（如果正在运行）
-echo -e "${YELLOW}停止 Java 后端...${NC}"
-# 查找并停止 Spring Boot 进程
-if pgrep -f "spring-boot:run" > /dev/null; then
-    pkill -f "spring-boot:run"
-    sleep 5
-    echo -e "${GREEN}Java 后端已停止${NC}"
-else
-    echo -e "${GREEN}Java 后端未运行${NC}"
-fi
+wait_http "http://127.0.0.1:8081/healthz" 'ok' "Agent Runtime"
+wait_http "http://127.0.0.1:8080/actuator/health" 'UP' "Java API"
+wait_http "http://localhost:5173" '<' "Web"
 
-# 执行种子数据脚本
-echo -e "${YELLOW}执行演示种子数据脚本...${NC}"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ -f "$SCRIPT_DIR/seed-demo.sql" ]; then
-    PGPASSWORD=mig_placeholder_2026 psql -h 127.0.0.1 -U migration_role -d property_app -f "$SCRIPT_DIR/seed-demo.sql"
-    echo -e "${GREEN}演示种子数据插入完成${NC}"
-else
-    echo -e "${RED}错误：找不到种子数据脚本 $SCRIPT_DIR/seed-demo.sql${NC}"
-    exit 1
-fi
+db_count() {
+  docker exec -e PGPASSWORD="$MIGRATION_PASSWORD" "$DB_CONTAINER" \
+    psql -U migration_role -d property_app -Atc "SELECT count(*) FROM $1"
+}
 
-# 重启 Java 后端
-echo -e "${YELLOW}重启 Java 后端...${NC}"
-cd apps/server
-nohup ./mvnw spring-boot:run > ../../logs/server.log 2>&1 &
-cd ../..
-
-# 等待 Java 后端启动
-echo -e "${YELLOW}等待 Java 后端启动...${NC}"
-for i in {1..60}; do
-    if curl -s http://localhost:8080/actuator/health | grep -q "UP"; then
-        echo -e "${GREEN}Java 后端已启动${NC}"
-        break
-    fi
-    if [ $i -eq 60 ]; then
-        echo -e "${RED}错误：Java 后端启动超时${NC}"
-        echo -e "${YELLOW}请查看日志：tail -f logs/server.log${NC}"
-        exit 1
-    fi
-    sleep 3
-done
-
-# 启动前端（如果未运行）
-echo -e "${YELLOW}检查前端服务...${NC}"
-if ! pgrep -f "vite" > /dev/null; then
-    echo -e "${YELLOW}启动前端服务...${NC}"
-    cd apps/web
-    nohup npm run dev > ../../logs/web.log 2>&1 &
-    cd ../..
-    sleep 5
-    echo -e "${GREEN}前端服务已启动${NC}"
-else
-    echo -e "${GREEN}前端服务已运行${NC}"
-fi
-
-# 验证数据
-echo -e "${YELLOW}验证演示数据...${NC}"
-OWNER_COUNT=$(PGPASSWORD=mig_placeholder_2026 psql -h 127.0.0.1 -U migration_role -d property_app -t -c "SELECT COUNT(*) FROM owner_account")
-BILL_COUNT=$(PGPASSWORD=mig_placeholder_2026 psql -h 127.0.0.1 -U migration_role -d property_app -t -c "SELECT COUNT(*) FROM bill")
-WORK_ORDER_COUNT=$(PGPASSWORD=mig_placeholder_2026 psql -h 127.0.0.1 -U migration_role -d property_app -t -c "SELECT COUNT(*) FROM work_order")
-
-echo -e "${GREEN}演示数据验证：${NC}"
-echo -e "  - 业主账号：${OWNER_COUNT} 个"
-echo -e "  - 账单：${BILL_COUNT} 条"
-echo -e "  - 工单：${WORK_ORDER_COUNT} 条"
-
-echo ""
-echo -e "${GREEN}=== 演示环境重置完成 ===${NC}"
-echo ""
-echo -e "${YELLOW}演示账号：${NC}"
-echo -e "  - 经理：seed-admin / Admin@2026"
-echo -e "  - 客服：demo-cs / Demo@2026"
-echo -e "  - 财务：demo-finance / Demo@2026"
-echo -e "  - 维修：demo-repair / Demo@2026"
-echo -e "  - 业主：13900001111 / Owner@2026"
-echo ""
-echo -e "${YELLOW}访问地址：${NC}"
-echo -e "  - 管理端：http://localhost:5173/login"
-echo -e "  - 业主端：http://localhost:5173/owner/login"
-echo -e "  - 维修端：http://localhost:5173/login"
-echo ""
-echo -e "${YELLOW}日志文件：${NC}"
-echo -e "  - 后端日志：tail -f logs/server.log"
-echo -e "  - 前端日志：tail -f logs/web.log"
+echo "演示环境重置完成：业主账号=$(db_count owner_account)，账单=$(db_count bill)，工单=$(db_count work_order)。"
+echo "账号信息见 docs/demo-accounts.md；脚本不在终端输出密码。"

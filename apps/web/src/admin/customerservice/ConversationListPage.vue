@@ -22,11 +22,13 @@ const STATUS_TAG: Record<string, 'primary' | 'warning' | 'success' | 'info'> = {
 const CONTROL_TEXT: Record<string, string> = {
   AGENT_ACTIVE: '自动处理',
   HUMAN_TAKEOVER: '人工接管中',
+  PAUSED: '已暂停',
 }
 
 const CONTROL_TAG: Record<string, 'info' | 'warning'> = {
   AGENT_ACTIVE: 'info',
   HUMAN_TAKEOVER: 'warning',
+  PAUSED: 'warning',
 }
 
 const router = useRouter()
@@ -94,6 +96,16 @@ onMounted(load)
   <div class="conversation-list-page">
     <div class="page-toolbar">
       <h3 class="page-title">对话列表</h3>
+      <el-popover placement="bottom-end" :width="420" trigger="click">
+        <template #reference><el-button link type="primary">状态说明</el-button></template>
+        <div class="status-help">
+          <p><b>待处理：</b>新对话或等待态收到业主新消息，需要 Agent 或客服处理。</p>
+          <p><b>等待业主：</b>Agent 或客服已回答，等待业主继续反馈。</p>
+          <p><b>客服处理中：</b>Agent 已转人工或需要客服补充处理。</p>
+          <p><b>已解决：</b>当前问题已经结束；收到业主新消息后回到“待处理”。</p>
+          <p><b>接管状态：</b>人工接管或暂停时，Agent 不执行写操作。</p>
+        </div>
+      </el-popover>
     </div>
 
     <el-form inline class="filter-bar">
@@ -206,5 +218,10 @@ onMounted(load)
 .pager {
   margin-top: var(--spacing-md);
   justify-content: center;
+}
+
+.status-help p {
+  margin: 0 0 var(--spacing-xs);
+  line-height: 1.6;
 }
 </style>

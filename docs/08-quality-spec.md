@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.3.10
+version: 1.3.12
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-09-15
+last_updated: 2026-09-19
 last_reviewed: 2026-09-09
 source_of_truth_for:
   - Definition of Done 与质量门禁
@@ -159,7 +159,7 @@ related_documents:
 
 | 编号 | 覆盖内容 |
 |---|---|
-| TEST-AGT-001 | AgentControl 并发 upsert（同 scope 重复 pause 幂等）；pause 幂等冲突；resume/takeover/retry If-Match 版本不一致 409；takeover/retry 不产生重复副作用（Idempotency-Key）；FailedTask 四态转换完整；businessDomain 角色裁剪（ROLE-001 全域、ROLE-002 CUSTOMER_SERVICE、ROLE-003 BILLING/COLLECTION、ROLE-004 WORK_ORDER by subjectActorId=本人；错误域映射不得扩大权限；跨 Tenant/跨业务域越权测试） |
+| TEST-AGT-001 | AgentControl 并发 upsert（同 scope 重复 pause 幂等）；pause 幂等冲突；resume/takeover/retry If-Match 版本不一致 409；takeover/retry 不产生重复副作用（Idempotency-Key）；FailedTask 四态转换完整；businessDomain 角色裁剪（ROLE-001 全域、ROLE-002 CUSTOMER_SERVICE、ROLE-003 BILLING/COLLECTION、ROLE-004 WORK_ORDER by subjectActorId=本人；错误域映射不得扩大权限；跨 Tenant/跨业务域越权测试）；前端暂停对象选择器只加载当前角色已有读取权限的数据、无 UUID 手输旁路，并以分页/远程搜索覆盖 100 条之后对象 |
 | TEST-SEC-006 | 人工入口越权：ROLE-002 不可操作 COLLECTION scope；ROLE-003 不可操作 CONVERSATION scope；ROLE-004 不可操作任何 AgentControl |
 | TEST-SEC-007 | 后台任务入口越权：Worker 不可直接操作 AgentControl |
 | TEST-SEC-008 | Agent Tool 入口越权：Agent 不可调用 pause/resume；跨 Agent 交接及承诺写入必须遵守对话/业主/Agent 暂停与人工接管，并绑定持久化 Run 的原始消息 |
@@ -278,7 +278,7 @@ related_documents:
 | AC-006 | TEST-AGENT-001 | Agent eval：多意图识别 |
 | AC-007 | TEST-AGENT-002 | Agent eval：无依据拒答与转人工 |
 | AC-008 | TEST-CS-001、TEST-SM-003、AgentControlIntegrationTest | 集成测试：接管期间写工具拒绝（ControlGate 三范围 PAUSED + HUMAN_TAKEOVER） |
-| AC-009 | TEST-WO-001、TEST-AGENT-003 | 集成测试 + eval：L1 自动派单 |
+| AC-009 | TEST-WO-001、TEST-AGENT-003 | 集成测试 + eval：L1 自动派单；内部工单详情返回分类、置信度、推荐人员、推荐理由、L3 原因与分类时间；决策记录按最新 `CLASSIFIED`/`APPROVAL_REQUESTED`/ASSIGNED/ASSIGNMENT_REJECTED 事件还原，不以推荐字段猜测；业主时间线不暴露内部分类、审批 ID 或理由 |
 | AC-010 | TEST-WO-002、TEST-AGENT-003 | 集成测试 + eval：紧急/冲突转审批或人工 |
 | AC-011 | TEST-WO-003、TEST-SM-004 | 集成测试：完工未验收保持待验收 |
 | AC-012 | TEST-WO-004、TEST-SM-004 | 集成测试：重开保留前次记录 |
@@ -394,3 +394,5 @@ related_documents:
 - 2026-09-14：P010-13/14 客服可用性回归（v1.3.8）——TEST-AGENT-002 增加短中文缴费同义问法及同主题不同动作负向；Agent Tool E2E 增加客服转人工源对话绑定、`WAITING_STAFF` 原子状态、幂等重放和接管拒绝零副作用；Web 增加转人工横幅回归。
 - 2026-09-15：P010-13/14 Review follow-up（v1.3.9）——增加缴费记录/支付状态 hard-negative、客服 WorkItem 缺 objectId/跨类型拒绝零副作用，以及锁存器强制“门禁后并发接管”整体回滚测试。
 - 2026-09-15：P010-15 Review follow-up（v1.3.10）——TEST-COL-008 增加公开 `POST /api/v1/payments` 的真实 `BillPaidEvent BEFORE_COMMIT` 链路，并要求完成审计写入失败时账单、Payment、承诺和 WorkItem 同事务回滚。
+- 2026-09-19：P011 演示体验门禁（v1.3.11）——TEST-AGT-001 增加暂停对象选择器无 UUID 旁路，AC-009 增加内部维修 Agent 决策详情与页面可观察性验证。
+- 2026-09-19：P011 独立 Review 修复（v1.3.12）——新增暂停对象第 101 条分页/搜索行为回归、维修推荐不得误报 L1、最新决策/拒单顺序、L2 `APPROVAL_REQUESTED` 时间线及业主时间线脱敏集成回归。

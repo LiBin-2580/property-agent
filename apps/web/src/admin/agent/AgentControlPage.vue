@@ -29,6 +29,11 @@ import {
 import { errorMessage } from '@/shared/api/errors'
 import { useAuthStore } from '@/stores/auth'
 import { getAllowedScopes, canPauseScope } from './agentControlPermissions'
+import {
+  loadScopeOptionPage,
+  SCOPE_OPTION_PAGE_SIZE,
+  type ScopeOption,
+} from './agentControlScopeOptions'
 
 const auth = useAuthStore()
 const activeTab = ref('controls')
@@ -51,6 +56,13 @@ const scopeTypes: AgentControlScope[] = ['AGENT', 'OWNER', 'CONVERSATION', 'COLL
 const pauseDialogVisible = ref(false)
 const pauseForm = ref<{ scopeType: AgentControlScope; scopeId: string; reason: string }>({ scopeType: 'AGENT', scopeId: '', reason: '' })
 const pauseLoading = ref(false)
+const scopeOptions = ref<ScopeOption[]>([])
+const scopeOptionsLoading = ref(false)
+const scopeOptionPage = ref(1)
+const scopeOptionTotal = ref(0)
+const scopeOptionKeyword = ref('')
+let scopeOptionRequest = 0
+const supportsRemoteScopeSearch = computed(() => ['OWNER', 'CONVERSATION'].includes(pauseForm.value.scopeType))
 
 // Resume form
 const resumeDialogVisible = ref(false)
@@ -84,12 +96,55 @@ function onScopeFilterChange() {
   loadControls()
 }
 
-function openPause(scopeType: AgentControlScope) {
+async function loadScopeOptions(scopeType: AgentControlScope, page = 1, keyword = '') {
+  const request = ++scopeOptionRequest
+  scopeOptionsLoading.value = true
+  scopeOptions.value = []
+  scopeOptionTotal.value = 0
+  try {
+    const result = await loadScopeOptionPage(scopeType, page, keyword)
+    if (request !== scopeOptionRequest || pauseForm.value.scopeType !== scopeType) return
+    scopeOptions.value = result.items
+    scopeOptionTotal.value = result.total
+    if (!scopeOptions.value.length) {
+      ElMessage.warning('当前没有可暂停的对象')
+    }
+  } catch (error) {
+    if (request === scopeOptionRequest && pauseForm.value.scopeType === scopeType) {
+      ElMessage.error(errorMessage(error, '加载暂停对象失败'))
+    }
+  } finally {
+    if (request === scopeOptionRequest) scopeOptionsLoading.value = false
+  }
+}
+
+async function openPause(scopeType: AgentControlScope) {
   pauseForm.value = { scopeType, scopeId: '', reason: '' }
+  scopeOptionPage.value = 1
+  scopeOptionTotal.value = 0
+  scopeOptionKeyword.value = ''
   pauseDialogVisible.value = true
+  await loadScopeOptions(scopeType, 1)
+}
+
+async function onScopeOptionPageChange(page: number) {
+  pauseForm.value.scopeId = ''
+  scopeOptionPage.value = page
+  await loadScopeOptions(pauseForm.value.scopeType, page, scopeOptionKeyword.value)
+}
+
+async function onScopeOptionSearch(keyword: string) {
+  pauseForm.value.scopeId = ''
+  scopeOptionKeyword.value = keyword
+  scopeOptionPage.value = 1
+  await loadScopeOptions(pauseForm.value.scopeType, 1, keyword)
 }
 
 async function doPause() {
+  if (!pauseForm.value.scopeId) {
+    ElMessage.warning('请选择暂停对象')
+    return
+  }
   if (!pauseForm.value.reason.trim()) {
     ElMessage.warning('请输入暂停原因')
     return
@@ -436,7 +491,27 @@ onMounted(() => {
           <el-input :model-value="pauseForm.scopeType" disabled />
         </el-form-item>
         <el-form-item label="范围 ID">
-          <el-input v-model="pauseForm.scopeId" placeholder="输入对象 UUID" />
+          <el-select
+            v-model="pauseForm.scopeId"
+            filterable
+            :remote="supportsRemoteScopeSearch"
+            :remote-method="onScopeOptionSearch"
+            :loading="scopeOptionsLoading"
+            placeholder="选择暂停对象"
+            style="width: 100%"
+          >
+            <el-option v-for="option in scopeOptions" :key="option.value" :label="option.label" :value="option.value" />
+          </el-select>
+          <el-pagination
+            v-if="scopeOptionTotal > SCOPE_OPTION_PAGE_SIZE"
+            v-model:current-page="scopeOptionPage"
+            :page-size="SCOPE_OPTION_PAGE_SIZE"
+            :total="scopeOptionTotal"
+            small
+            layout="prev,pager,next"
+            style="margin-top: 8px"
+            @current-change="onScopeOptionPageChange"
+          />
         </el-form-item>
         <el-form-item label="原因" required>
           <el-input v-model="pauseForm.reason" type="textarea" placeholder="暂停原因（必填，最多500字）" maxlength="500" />
@@ -444,7 +519,7 @@ onMounted(() => {
       </el-form>
       <template #footer>
         <el-button @click="pauseDialogVisible = false">取消</el-button>
-        <el-button type="danger" :loading="pauseLoading" @click="doPause">确认暂停</el-button>
+        <el-button type="danger" :loading="pauseLoading" :disabled="scopeOptionsLoading || !pauseForm.scopeId" @click="doPause">确认暂停</el-button>
       </template>
     </el-dialog>
 
