@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.0.17
+version: 1.0.18
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -178,7 +178,7 @@ related_documents:
 |---|---|---|---|
 | NFR-PERF-001 | System Design §2.1、§15.1；PRD AC-025 | TEST-PERF-001 | Ready |
 | NFR-PERF-002 | PRD AC-025 | TEST-PERF-001 | Ready |
-| NFR-PERF-003 | PRD AC-026；Agent Spec §13 | TEST-PERF-002 | Ready |
+| NFR-PERF-003 | PRD AC-026；Agent Spec §13；PAGE-CS-001/002 终态前最终刷新 | TEST-PERF-002、processing-polling.spec.ts | Ready |
 | NFR-SEC-001 | Domain Model INV-001；System Design §6.2、§7.2；PRD AC-003/027 | TEST-SEC-001~008 | Ready |
 | NFR-SEC-002 | System Design §14.1；Agent Spec §15 | TEST-SEC-011 | Ready |
 | NFR-SEC-003 | System Design §6.1；ADR-012 | TEST-SEC-012 | Ready |
@@ -246,3 +246,4 @@ related_documents:
 - 2026-09-15：P010-15 将 WorkItem 完成审计改为同事务直接追加，公开 Payment 成功路径与审计失败整体回滚回归通过，`FR-COL-005` 恢复 Ready；下一次自然到期样本人工复验作为 UAT 证据继续跟踪（v1.0.15）。
 - 2026-09-19：P011 将 `FR-WO-012` 映射到内部工单详情的 Agent 分类/推荐字段及 `TEST-WO-001`，保持业主 DTO 隔离（v1.0.16）。
 - 2026-09-19：P011 独立 Review 将 `FR-WO-006` 的 L2 请求映射到 `ENTITY-WO-003 APPROVAL_REQUESTED` 持久化事件，避免前端猜测执行路径（v1.0.17）。
+- 2026-09-19：IMP-007 将 `NFR-PERF-003` 补充映射到终态前最终详情刷新与 `processing-polling.spec.ts`（v1.0.18）。

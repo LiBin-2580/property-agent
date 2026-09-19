@@ -21,18 +21,18 @@ type ProcessingState = 'PROCESSING' | 'RESULT' | 'WAITING_HUMAN' | 'DEGRADED' | 
  * @param getState 从最新数据中提取 processingState 的函数
  */
 export function useProcessingPolling(
-  loadFn: () => Promise<void>,
+  loadFn: () => Promise<void | boolean>,
   getState: () => ProcessingState,
 ) {
   const polling = ref(false)
   let timer: ReturnType<typeof setInterval> | null = null
   let fetching = false
 
-  async function doLoad() {
-    if (fetching) return
+  async function doLoad(): Promise<boolean> {
+    if (fetching) return false
     fetching = true
     try {
-      await loadFn()
+      return (await loadFn()) !== false
     } finally {
       fetching = false
     }
@@ -42,11 +42,14 @@ export function useProcessingPolling(
     stopPolling()
     polling.value = true
     timer = setInterval(async () => {
-      if (getState() !== 'PROCESSING') {
-        stopPolling()
-        return
+      try {
+        const loaded = await doLoad()
+        if (loaded && getState() !== 'PROCESSING') {
+          stopPolling()
+        }
+      } catch {
+        // 保留轮询，由页面现有错误提示负责展示；下一周期继续尝试最终刷新。
       }
-      await doLoad()
     }, POLL_INTERVAL_MS)
   }
 
@@ -67,14 +70,14 @@ export function useProcessingPolling(
   }
 
   async function refreshAndEvaluate() {
-    await doLoad()
-    evaluateAndPoll()
+    const loaded = await doLoad()
+    if (loaded) evaluateAndPoll()
   }
 
   // visibilitychange：页面重新可见时重新查询
   function onVisibilityChange() {
     if (document.visibilityState === 'visible') {
-      refreshAndEvaluate()
+      void refreshAndEvaluate().catch(() => undefined)
     }
   }
 
@@ -94,9 +97,6 @@ export function useProcessingPolling(
     /** 手动停止轮询 */
     stopPolling,
     /** 发送消息后启动轮询（预期 processingState 变为 PROCESSING） */
-    startPollingAfterSend: async () => {
-      await doLoad()
-      evaluateAndPoll()
-    },
+    startPollingAfterSend: refreshAndEvaluate,
   }
 }

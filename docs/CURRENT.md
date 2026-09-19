@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.99.1
+version: 1.99.3
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -42,7 +42,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，下一次自然到期样本的人工复验、正式录屏和签字仍 Pending。P011-M9 演示改进已完成实现与 Docker 环境补证：重置脚本以单事务重建 10 个业主、20 张账单和 5 个工单，Agent/Audit 状态归零，Java/Agent Runtime/Web 健康检查分别为 `UP/ok/200`；维修 Agent 决策内部详情集成测试通过。连续 Review 发现的路径误判、历史决策覆盖、拒单状态、业主时间线泄露、对象前 100 条截断和源码字符串测试缺口均已修复。Web 115/115、类型、Lint、构建、OpenAPI、Python 130/130 均通过；Java 全量首轮其余 731 项通过，受影响 AgentTool/WorkOrder 两类集成测试 56/56 通过。最终独立 Review Approved，管理端决策卡片截图已归档到 `evidence/P011-M9-agent-decision-card-20260919.png`。
+M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，下一次自然到期样本的人工复验、正式录屏和签字仍 Pending。P011-M9 演示改进已完成实现与 Docker 环境补证：重置脚本以单事务重建 10 个业主、20 张账单和 5 个工单，Agent/Audit 状态归零，Java/Agent Runtime/Web 健康检查分别为 `UP/ok/200`；维修 Agent 决策内部详情集成测试通过。连续 Review 发现的路径误判、历史决策覆盖、拒单状态、业主时间线泄露、对象前 100 条截断、源码字符串测试缺口和 IMP-007 终态轮询漏拉均已修复。Web 119/119、类型、Lint、构建、OpenAPI、Python 130/130 均通过；Java 全量首轮其余 731 项通过，受影响 AgentTool/WorkOrder 两类集成测试 56/56 通过。最终独立 Review Approved，管理端决策卡片截图已归档到 `evidence/P011-M9-agent-decision-card-20260919.png`。
 
 ## 当前负责人
 
@@ -109,7 +109,7 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
 
 - P009-M8（Agent 治理、审计与运营看板）：**Active，UAT follow-up Review Approved**。桌面页面、缴费承诺登记和移动端 UAT 已通过；下一次自然到期样本的完成审计复验、录屏、签字 Pending。
 - P010-M10（UAT 问题修复）：**Active，P010-15 Review Approved**。P010-01～15 已完成代码、自动回归和完整门禁；下一次自然到期样本人工复验、录屏和签字 Pending。
-- P011-M9（演示环境与 Agent 可观察性改进）：**Active，Independent Review Approved，代码与证据完成**。演示库重置、三服务健康、维修决策/业主隔离、L2 时间线、拒单后重新决策、对象分页/搜索及管理端截图均已验证。IMP-006 保留为后续增强，不扩大自动执行权限。
+- P011-M9（演示环境与 Agent 可观察性改进）：**Active，IMP-007 Review Approved**。演示库重置、三服务健康、维修决策/业主隔离、L2 时间线、拒单后重新决策、对象分页/搜索、管理端截图及终态最终刷新均已验证。IMP-006 保留为后续增强，不扩大自动执行权限。
 
 ## 下一步
 

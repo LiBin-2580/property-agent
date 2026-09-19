@@ -1,13 +1,14 @@
 ---
 title: M9 演示环境与 Agent 可观察性改进计划
 status: Active
-version: 1.0.5
+version: 1.0.7
 owner: 曾旭辉
 reviewers:
   - 李彬
 last_updated: 2026-09-19
 source_of_truth_for:
   - IMP-003 至 IMP-006 的实施范围
+  - IMP-007 Agent 终态最终刷新修复
   - 演示环境重置安全性
   - 维修 Agent 决策展示
   - Agent 控制选择器与对话状态说明
@@ -124,6 +125,8 @@ Assumption：Agent scope 的三个 UUID 使用已冻结 `AgentScopeConstants`；
 - [x] 后续 Review 边界修复：最新决策顺序、拒单重决策、业主时间线脱敏。
 - [x] 最终独立 Review Approved，Blocking/P1/P2 为零。
 - [x] 管理端决策卡片截图归档：`evidence/P011-M9-agent-decision-card-20260919.png`。
+- [x] IMP-007：终态前最终加载、失败/异常重试与四类定时器行为回归。
+- [x] IMP-007 最终独立 Review Approved，Blocking/P1/P2 为零。
 
 ## 12 发现与意外
 
@@ -138,7 +141,7 @@ Assumption：Agent scope 的三个 UUID 使用已冻结 `AgentScopeConstants`；
 
 ## 14 结果与复盘
 
-实现结果：Web 20 个测试文件、115 项测试通过，typecheck、ESLint（0 error）和生产构建通过；OpenAPI v1.1.8 有效，生成 Client 前后哈希稳定并包含新增字段；PowerShell 重置入口通过语法解析，Bash 通过 `bash -n`，脚本行为回归 6/6；Python Ruff、mypy、pytest 130/130 通过。Docker 启动后的 Java 全量首轮共 732 项：其余 731 项通过，新增用例因测试夹具直接传 `Instant` 导致 JDBC 无法推断类型；改用 `Timestamp` 后目标用例通过。连续 Review 后，Agent L2 请求写入 `APPROVAL_REQUESTED`，页面按最新分类/审批/派单/拒单事实展示，业主时间线完成内部决策脱敏；暂停对象改为分页/远程搜索并增加第 101 条回归。受影响 AgentToolE2E/WorkOrder 两类 Java 集成测试 56/56、新增 Web 行为测试 7/7 通过。演示重置脚本完整退出：10 个业主、20 张账单、5 个工单，Agent/Audit 状态归零，种子维修决策置信度 0.9300，Java/Runtime/Web 健康为 `UP/ok/200`。管理端决策卡片截图已归档至 `evidence/P011-M9-agent-decision-card-20260919.png`。统一 `npm run verify` 仍会在 `check:client` 因当前生成文件尚未提交而看到预期 diff，提交后才能完成该项无漂移判定。
+实现结果：Web 增至 21 个测试文件、119 项测试，IMP-007 新增 4 项定时器回归；typecheck、ESLint（0 error）和生产构建通过。OpenAPI v1.1.8 有效，生成 Client 前后哈希稳定并包含新增字段；PowerShell 重置入口通过语法解析，Bash 通过 `bash -n`，脚本行为回归 6/6；Python Ruff、mypy、pytest 130/130 通过。Docker 启动后的 Java 全量首轮共 732 项：其余 731 项通过，新增用例因测试夹具直接传 `Instant` 导致 JDBC 无法推断类型；改用 `Timestamp` 后目标用例通过。连续 Review 后，Agent L2 请求写入 `APPROVAL_REQUESTED`，页面按最新分类/审批/派单/拒单事实展示，业主时间线完成内部决策脱敏；暂停对象改为分页/远程搜索并增加第 101 条回归。受影响 AgentToolE2E/WorkOrder 两类 Java 集成测试 56/56、新增维修/治理 Web 行为测试 7/7 通过。IMP-007 将公共轮询改为先加载后停，并在最终刷新失败/异常时继续重试；最终独立 Review 未发现 Blocking/P1/P2。演示重置脚本完整退出：10 个业主、20 张账单、5 个工单，Agent/Audit 状态归零，种子维修决策置信度 0.9300，Java/Runtime/Web 健康为 `UP/ok/200`。管理端决策卡片截图已归档至 `evidence/P011-M9-agent-decision-card-20260919.png`。
 
 复盘：Git worktree 会向父目录解析 `node_modules`，若不在当前 worktree 建立 `@property-agent/api-client` 链接，类型检查会误读主工作区旧生成文件；本轮已用当前工作树链接完成验证，该链接仅为本地忽略文件，不进入提交。
 
@@ -150,3 +153,5 @@ Assumption：Agent scope 的三个 UUID 使用已冻结 `AgentScopeConstants`；
 - 2026-09-19：v1.0.3 修复首轮 Review 的三项问题；L2 决策时间线、对象第 101 条分页与前端行为回归通过，进入第二轮 Review。
 - 2026-09-19：v1.0.4 继续修复历史决策顺序、拒单状态和业主时间线泄露；最终独立 Review Approved，自动门禁无新增 Blocking/P1/P2。
 - 2026-09-19：v1.0.5 归档管理端 Agent 决策卡片截图，P011 代码、自动验证、环境补证、Review 与人工证据全部完成。
+- 2026-09-19：v1.0.6 修复 IMP-007 Agent 终态轮询漏拉回复，并补失败/异常重试与独立 Review。
+- 2026-09-19：v1.0.7 完成 IMP-007 全量 Web 门禁与最终独立 Review，结论 Approved。

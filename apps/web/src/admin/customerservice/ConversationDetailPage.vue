@@ -96,8 +96,10 @@ async function load() {
   try {
     const { data } = await getConversation({ path: { conversationId: conversationId.value } })
     detail.value = data ?? null
+    return true
   } catch (err) {
     error.value = errorMessage(err, '加载对话详情失败')
+    return false
   } finally {
     loading.value = false
   }

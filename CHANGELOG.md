@@ -1,7 +1,7 @@
 ---
 title: 变更日志
 status: Active
-version: 1.12.17
+version: 1.12.18
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -22,6 +22,8 @@ related_documents:
 ## Unreleased
 
 ### Fixed
+
+- Agent 回复最终刷新：业主端与管理端公共轮询改为先加载详情、再按最新 processingState 停止；终态前刷新失败或异常时保留轮询并在下一周期重试，避免后端已有回复但前端永久缺失气泡。
 
 - 演示环境重置：Bash/PowerShell 入口现在要求显式确认，以单事务和 `ON_ERROR_STOP` 清理完整业务、Agent、审计与 Session 状态，重启并检查 Java、Agent Runtime、Web；终端不再打印演示密码。
 

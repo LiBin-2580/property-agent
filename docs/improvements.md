@@ -1,7 +1,7 @@
 ---
 title: 产品改进记录
 status: Active
-version: 1.1.1
+version: 1.2.0
 owner: 李彬
 last_updated: 2026-09-19
 source_of_truth_for:
@@ -348,3 +348,29 @@ status = (reply_kind == ANSWER) ? WAITING_OWNER : WAITING_STAFF
 - [x] 安全边界：服务争议只允许自动暂停，恢复催缴和催缴函发送继续要求 ROLE-003 L2 审批
 - [ ] 后续建立独立 Feature Spec，使用真实试点数据评估优先级、话术效果和误操作风险
 - [ ] 未经 PRD、Agent Spec、Quality Spec 与负责人确认，不进入实现
+
+---
+
+## IMP-007：Agent 进入终态时轮询提前停止，最后回复可能不显示
+
+**发现日期**: 2026-09-19
+**发现场景**: 李彬本地联调
+**严重程度**: 高（后端已有回复但业主端和管理端可能永久缺少最后一条 Agent 气泡）
+
+### 问题描述
+
+业主或客服发送消息后，公共 `useProcessingPolling` 每 2 秒刷新详情。旧实现先读取本地 `processingState`，发现非 `PROCESSING` 就停止并返回，因此状态在两次 tick 之间变为 `RESULT` 时不会执行最后一次详情加载。
+
+### 修复方案
+
+- 每个轮询 tick 先完成详情加载，再按加载后的状态决定停止。
+- `doLoad` 返回是否真实完成刷新；并发 tick 不重复请求，也不能据旧状态停止新轮询。
+- 管理端加载失败显式返回 false；请求返回 false 或抛出异常时保留轮询，下一周期继续尝试，避免瞬时网络失败再次漏消息。
+- 页面重新可见时的异步刷新显式吸收已由页面处理的异常，避免未处理 Promise rejection。
+
+### 实施状态
+
+- [x] 公共 composable 改为“先加载、后判终态”
+- [x] 管理端加载函数区分成功与失败
+- [x] 业主端与管理端继续共用同一修复
+- [x] 回归覆盖：tick 间终态、加载后终态、返回失败重试、抛异常重试
