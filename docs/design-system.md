@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 设计系统（视觉基线）
 status: Active
-version: 1.0.0
+version: 1.1.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-19
-last_reviewed: 2026-08-14
+last_updated: 2026-09-20
+last_reviewed: 2026-09-20
 source_of_truth_for:
   - V1 前端视觉基线（色彩、字体、间距、圆角、组件样式）
   - 设计 token 与 Element Plus 主题变量的映射
@@ -127,6 +127,13 @@ Token 命名遵循既有前缀约定（`--color-*`、`--spacing-*`、`--radius-*
 - 维修端与业主端（移动端）以 44px 以上触控目标为下限，导航与底部栏参照 `apps/web/src/layouts/` 现有骨架；
 - 移动端间距收紧一级（`--spacing-md` 降为 `--spacing-sm` 起），字号不低于 14px。
 
+### 7.1 P012 小程序视觉增量
+
+- 小程序使用浅灰页面背景、蓝色渐变品牌区、白色圆角卡片、状态标签、纵向时间线、图片上传网格和全宽主按钮；只借鉴参考视频的信息层级，不复制其品牌或素材。
+- 小程序 token 在 `apps/miniapp/src/styles/` 定义，语义与 Web token 对齐；禁止页面散落硬编码主题色。
+- 页面水平安全间距不小于 24rpx，触控目标不小于 44px，并适配底部安全区；375/390 宽度不得出现横向滚动。
+- 底部导航只承载已确认页面：业主首页/报修/账单/物业服务，维修工作台/工单/我的。
+
 ## 8. 与编码约定的关系
 
 编码层面（组件命名、样式作用域、页面状态等）的约定见 `docs/coding-conventions.md` 第 3 章；本文档只负责"长什么样"，不负责"怎么写"。
@@ -138,3 +145,4 @@ Token 命名遵循既有前缀约定（`--color-*`、`--spacing-*`、`--radius-*
 | 0.1.0 | 2026-08-14 | 首版：确立 Zapier 风格视觉基线、token 体系与 EP 覆盖层 | Draft |
 | 1.0.0 | 2026-08-14 | 项目负责人确认定稿，转 Active（不经独立 Review，P003 决策 4） | Active |
 | 1.0.0 | 2026-08-19 | 元数据修正：related_documents 移除已归档 ExecPlan 引用（P003 归档 completed/） | Active |
+| 1.1.0 | 2026-09-20 | 增加 P012 小程序视觉语言、token 位置、触控与安全区基线 | Active |

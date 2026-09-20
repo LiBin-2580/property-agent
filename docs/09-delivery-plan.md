@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 交付计划
 status: Active
-version: 1.0.13
+version: 1.1.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-14
-last_reviewed: 2026-08-07
+last_updated: 2026-09-20
+last_reviewed: 2026-09-20
 source_of_truth_for:
   - 完整 V1 的交付里程碑与总体顺序
   - 纵向业务增量的范围、依赖与负责人
@@ -87,6 +87,7 @@ related_documents:
 | M8 | Agent 治理、审计与运营看板 | US-008、US-009、US-010 | M5、M7 | 否（整合验证） | 4—5 人日 |
 | M10 | UAT 问题修复 | M8 UAT 缺陷修复 | M8 | 否（缺陷修复） | 2—3 人日 |
 | M9 | 容量、性能与比赛交付 | 里程碑级 DoD | M8、M10 | 否（全量回归） | 3—4 人日 |
+| M11/P012 | 业主与维修微信小程序增量 | 现有 US-002～005 的新渠道 | M5、M6、M8；P012-0 文档就绪 | 否（只展示既有 Agent 结果） | 5—8 人日 |
 
 依赖关系：`M1 → M2 → M3 → M4 → M5 → M7 → M8 → M10 → M9`，以及 `M2 → M6 → M7`。M10 是 M8 人工 UAT 发现问题的修复门，必须在 M8/P009 关闭和 M9 开始前完成。
 
@@ -829,6 +830,28 @@ M8（人工 UAT 发现的问题）。
 
 ## 10. Blocking 与假设
 
+### M11/P012 业主与维修微信小程序增量——进行中
+
+> 状态：🚧 Active。F001、ADR-016 与 P012 已确认；先执行 Session + CSRF 认证 PoC，PoC 通过后再迁移页面。
+
+#### 业务目标
+
+以 uni-app + Vue 3 + TypeScript 在本仓库新增本地演示用微信小程序，覆盖现有业主账单/报修/对话和维修工单流程；不替代管理端或原移动 Web。
+
+#### 范围与负责人
+
+- 曾旭辉：小程序工程、认证 transport、业主和维修页面、回归与录屏。
+- 李彬：管理端继续维护；P012 需要后端协议变更时参与架构 Review。
+- 不包含正式 AppID、微信登录/支付、生产发布、参考视频的新业务功能。
+
+#### 完成定义
+
+- `TEST-MP-001～007` 通过并保留微信开发者工具 UAT 证据。
+- 原 Web、OpenAPI 与受影响 Java 权限回归通过。
+- 独立 Review 无 Blocking/P1，P012 进度、CURRENT、Traceability 和 CHANGELOG 与实际一致。
+
+详细步骤、风险与恢复方式以 `docs/plans/active/P012-owner-repair-miniapp.md` 为准。
+
 ### 10.1 Blocking
 
 | 编号 | 问题 | 状态 |
@@ -857,6 +880,8 @@ M8（人工 UAT 发现的问题）。
 2026 年 8 月 7 日，opencode 受李彬委托代曾旭辉执行独立 Review，检查范围包括：73 个 `FR` 与 35 个 `AC` 全覆盖且无遗漏、10 个 `US` 归属、九个状态机里程碑归属、依赖链逻辑、22 个 API tag 与约 80 个 operationId 有效性、TEST 编号引用、分工与 CONTRIBUTING.md 一致性、BLK 编号唯一性、元数据合规。未发现 Blocking；修正 7 处一致性级问题（正文状态、FR-AGT 分阶段表述、M2 的 AC-028 口径、M5 误引 TEST-AGENT-004、M7 漏引 TEST-AGENT-004、M3 漏引 TEST-SM-002、M8 入口计数）与 4 处建议级问题（Worker 骨架归属、关键路径数字、M1 目录表述、四层防线措辞），并同步修正 Quality Spec §19/§21 与 Traceability Matrix 的源头编号错配。本文档满足转为 `Active` 的条件。
 
 ## 12. 修订记录
+
+- 2026-09-20：增加 M11/P012 业主与维修微信小程序增量里程碑，确认曾旭辉负责小程序、先认证 PoC 后页面迁移（v1.1.0）。
 
 - 2026-08-07：依据全部 Active 文档与 P001 里程碑 7 要求创建 Draft v0.1.0，建立 M1—M9 纵向业务增量拆分、依赖与并行策略、覆盖对照、风险与变更传播规则，登记 `BLK-DEL-001` 至 `BLK-DEL-003`。
 - 2026-08-07：项目负责人确认里程碑拆分、按业务纵向链路分工与 4 周排期；关闭 `BLK-DEL-002`，更新各里程碑负责人与并行安排，文档推进到 Review v0.2.0。

@@ -1,13 +1,13 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.0.18
+version: 1.1.0
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-09-19
-last_reviewed: 2026-08-07
+last_updated: 2026-09-20
+last_reviewed: 2026-09-20
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
   - 需求覆盖缺口与编码就绪逐行状态
@@ -38,11 +38,11 @@ related_documents:
 
 | 项 | 数量 | 说明 |
 |---|---|---|
-| 功能需求 `FR` | 73 | ADM 10、CS 10、WO 12、BILL 14、COL 11、AGT 10、OPS 6 |
+| 功能需求 `FR` | 79 | ADM 10、CS 10、WO 12、BILL 14、COL 11、AGT 10、OPS 6、MP 6 |
 | 验收标准 `AC` | 35 | 全部映射到 `TEST` 或人工验收（Quality Spec §19） |
 | 非功能要求 `NFR` | 14 | 全部映射到 `TEST` 或人工验收（Quality Spec §20） |
 | 用户场景 `US` | 10 | 含黄金场景 US-010 |
-| 页面 `PAGE` | 24 | 流程 `FLOW` 8 条 |
+| 页面 `PAGE` | 33 | 流程 `FLOW` 9 条 |
 | 实体 `ENTITY` | 29 | 状态机 `STATE` 9 个、不变量 `INV` 14 条 |
 | API 操作 | 140 | 123 个路径；73 个 `FR` 全部显式引用 |
 | Agent | 3 个 Subgraph | 工具 12 个 + 人工专属 4 类 |
@@ -157,6 +157,17 @@ related_documents:
 | FR-OPS-005 | BR-001、BR-002 | PAGE-OWN-003、PAGE-OWN-001 | ENTITY-CS-002、ENTITY-COL-001 | listOwnerConversations、listReminders、listOwnerWorkOrders、ownerMe | AGENT-001（回答）；reply-message | AC-005、AC-030 | TEST-SEC-005、TEST-COL-007 | Ready |
 | FR-OPS-006 | BR-001 | PAGE-HOME-001 | ENTITY-OPS-001、ENTITY-AGT-002 | getDashboardSummary（pendingWorkItems 按本人/其他按角色域汇总；Decimal 字符串；查询失败不伪造 0） | 不适用 | 人工验收覆盖（无独立 AC） | TEST-UAT-001、Dashboard 失败降级测试 | Ready |
 
+### 3.8 P012 微信小程序渠道（FR-MP-001~006）
+
+| FR | BR | PAGE/FLOW | ENTITY/STATE | API | AGENT | AC | TEST | 状态 |
+|---|---|---|---|---|---|---|---|---|
+| FR-MP-001 | BR-001、BR-002 | FLOW-MP-001 | 不新增 | ownerLogin、internalLogin、ownerMe、internalMe、ownerLogout、internalLogout | 不适用 | AC-MP-001、AC-MP-006 | TEST-MP-001、TEST-MP-006 | Ready |
+| FR-MP-002 | BR-002 | PAGE-MP-OWN-001、FLOW-MP-001 | 不新增 | ownerMe、getOwnerSummary | 不适用 | AC-MP-001 | TEST-MP-001 | Ready |
+| FR-MP-003 | BR-023、INV-004、INV-005 | PAGE-MP-OWN-002 | ENTITY-BILL-002、STATE-BILL-001 | listOwnerBills、getOwnerBill | 不适用 | AC-MP-002 | TEST-MP-002 | Ready |
+| FR-MP-004 | BR-001、BR-002、BR-009～012 | PAGE-MP-OWN-003～005、FLOW-003、FLOW-004 | ENTITY-WO-001、ENTITY-CS-001～003、STATE-WO-001、STATE-CS-001 | owner work-order/conversation 既有 operationId | AGENT-001/002 的既有结果只读展示 | AC-MP-003、AC-MP-004 | TEST-MP-003、TEST-MP-004 | Ready |
+| FR-MP-005 | BR-003、BR-011 | PAGE-MP-REP-001～003、FLOW-004 | ENTITY-WO-001～002、STATE-WO-001 | repair work-order 既有 operationId | AGENT-002 的既有结果只读展示 | AC-MP-005 | TEST-MP-005 | Ready |
+| FR-MP-006 | 不适用（渠道视觉） | 全部 PAGE-MP | 不适用 | 不适用 | 不适用 | AC-MP-007 | TEST-MP-007 | Ready |
+
 ## 4. 用户场景追踪矩阵
 
 | US | 覆盖的 FR | 验收 | 测试 |
@@ -246,4 +257,5 @@ related_documents:
 - 2026-09-15：P010-15 将 WorkItem 完成审计改为同事务直接追加，公开 Payment 成功路径与审计失败整体回滚回归通过，`FR-COL-005` 恢复 Ready；下一次自然到期样本人工复验作为 UAT 证据继续跟踪（v1.0.15）。
 - 2026-09-19：P011 将 `FR-WO-012` 映射到内部工单详情的 Agent 分类/推荐字段及 `TEST-WO-001`，保持业主 DTO 隔离（v1.0.16）。
 - 2026-09-19：P011 独立 Review 将 `FR-WO-006` 的 L2 请求映射到 `ENTITY-WO-003 APPROVAL_REQUESTED` 持久化事件，避免前端猜测执行路径（v1.0.17）。
+- 2026-09-20：增加 P012 的 FR-MP-001～006、9 个 PAGE-MP、FLOW-MP-001 与 TEST-MP-001～007 追踪（v1.1.0）。
 - 2026-09-19：IMP-007 将 `NFR-PERF-003` 补充映射到终态前最终详情刷新与 `processing-polling.spec.ts`（v1.0.18）。

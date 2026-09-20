@@ -1,0 +1,277 @@
+---
+title: 业主端与维修端微信小程序实施计划
+status: Active
+version: 1.0.0
+owner: 曾旭辉
+reviewers:
+  - 李彬
+last_updated: 2026-09-20
+source_of_truth_for:
+  - 业主端与维修端小程序实施顺序
+  - 小程序首期范围、门禁与验收
+  - 参考视频到现有功能的映射
+related_documents:
+  - docs/features/F001-owner-repair-miniapp.md
+  - docs/decisions/ADR-016-owner-repair-miniapp.md
+  - docs/02-v1-prd.md
+  - docs/03-product-design.md
+  - docs/05-system-design.md
+  - docs/06-api-contract.yaml
+  - docs/08-quality-spec.md
+  - docs/traceability-matrix.md
+  - docs/CURRENT.md
+---
+
+# 业主端与维修端微信小程序实施计划
+
+## 1 目标与最终结果
+
+在现有 monorepo 中新增一个可由微信开发者工具本地运行的小程序应用，覆盖当前业主 Web 和维修 Web 已交付的主要业务能力。管理端、Java API、Agent Runtime 以及原业主/维修 Web 保持可运行。最终演示应能分别以业主和维修身份完成真实 API 链路，并形成可录屏、可回退、可复验的交付物。
+
+本计划先解决技术与文档门禁，再实现页面。最高风险是微信运行时对现有 Session Cookie + CSRF 认证的兼容性，因此认证 PoC 是页面开发的硬前置，不允许跳过。
+
+## 2 当前工作区状态
+
+- 工作树：`D:/Workspace/projects/property-agent/.worktrees/miniapp`。
+- 分支：`feat/owner-repair-miniapp`，基线 `3509e1b`（PR #42 合入后的 `origin/main`）。
+- 当前 Git 状态在计划创建前为 clean。
+- 现有移动能力全部位于 `apps/web`：业主 `/owner/*`，维修 `/repair/*`。
+- 现有后端公开 API 已覆盖首期业务，但请求层依赖浏览器 Cookie、`document.cookie` 和 `X-XSRF-TOKEN`。
+- Active Project Context/PRD 原先把小程序列为范围外；2026-09-20 已确认 P012 作为本地演示增量渠道，相关稳定文档正在本计划 P012-0 传播。批量页面编码仍受认证 PoC 门禁约束。
+
+## 3 工作范围
+
+### 3.1 包含
+
+1. 新增小程序 workspace 应用、开发者工具配置示例、环境配置和统一验证命令。
+2. 完成认证/请求 PoC：业主登录、维修登录、Session/CSRF、退出、401/403/409 错误和身份互斥。
+3. 业主：首页、房屋摘要、账单列表/详情、报修列表/创建/详情/取消/反馈、对话列表/详情/发送消息/Agent 处理状态。
+4. 维修：首页、本人工单列表/详情、接单、驳回、过程记录、图片上传和完工。
+5. 复用现有 API 契约和业务权限，不新增数据库、不修改状态机、不扩大 Agent 权限。
+6. 按视频提炼移动视觉，不复制视频品牌、素材或未实现功能。
+7. 更新受影响的稳定文档、测试责任、追踪矩阵、CURRENT 和 CHANGELOG。
+
+### 3.2 不包含
+
+- 管理端小程序化或管理端新增功能。
+- AppID、微信登录/手机号授权、微信支付、模板消息、生产域名、体验版/正式版、审核发布。
+- AI 紧急度评分、角色切换、星级/标签评价，以及视频中超出现有系统的功能。
+- 新后端业务 API、Migration、领域状态、Agent 工具或风险等级。
+- 删除或替换原业主/维修 Web。
+
+## 4 参考视频拆解与功能映射
+
+本地视频时长约 11 分 55 秒、1280×720。约前 6 分钟为小程序参考，后半段为管理后台，后半段不进入 P012。
+
+| 视频参考 | P012 对应页面 | 处理方式 |
+|---|---|---|
+| 蓝色渐变首页、快捷入口、统计卡片、最近工单 | 业主首页、维修首页 | 采用信息层级和视觉语言，数据使用现有 summary/list API |
+| 报修分类、描述、图片上传 | 业主报修创建 | 复用现有分类、描述和最多 9 张图片规则 |
+| 工单详情、进度时间线 | 业主/维修工单详情 | 复用既有详情与时间线字段 |
+| 维修任务列表、接单、处理进度、完工图片 | 维修工单 | 首期完整迁移 |
+| 业主评价 | 现有满意/不满意 + 文本反馈 | 不新增星级和标签 |
+| AI 紧急度分数和智能建议 | 无 | 明确延期，不伪造后端能力 |
+| 角色切换 | 无 | 维持业主/内部账号边界，不实现 |
+| 视频后半段管理后台 | 现有 admin Web | 李彬后续处理，P012 不修改 |
+
+视觉基线：浅灰背景、蓝色渐变品牌区、白色圆角卡片、状态色标签、24px 左右页面边距、单列信息流、底部导航、全宽主按钮、图片上传网格和纵向时间线。精确 token 在 Product Design/Design System 更新时冻结。
+
+## 5 关键约束和权威事实来源
+
+- `docs/features/F001-owner-repair-miniapp.md`：首期功能与验收。
+- `docs/decisions/ADR-016-owner-repair-miniapp.md`：推荐工程形态与认证 PoC 门禁；Active 前不得安装新生产依赖。
+- `docs/02-v1-prd.md`、`docs/03-product-design.md`：既有业主/维修业务、页面、角色与流程。
+- `docs/04-domain-model.md`：工单、对话和账单状态机不变。
+- `docs/06-api-contract.yaml`：请求/响应字段与公开端点；页面不手写重复接口类型。
+- `docs/07-ai-agent-spec.md`：小程序只显示已有 Agent 结果，不新增 Agent 工具。
+- `docs/08-quality-spec.md`：权限、契约、状态机、移动端 UAT 和回归责任。
+- `docs/decisions/ADR-012-infrastructure-security-reliability.md`：服务端 Session + CSRF 安全基线；PoC 不能绕过。
+
+## 6 目标目录与受影响文件
+
+计划目录（ADR Active 后才能创建实现文件）：
+
+```text
+apps/miniapp/
+├── src/
+│   ├── pages/                 # 登录/身份入口等主包页面
+│   ├── pages-owner/           # 业主页分包
+│   ├── pages-repair/          # 维修页分包
+│   ├── api/                   # 微信 transport、Cookie/CSRF、上传与错误适配
+│   ├── stores/                # 业主/维修认证与最小跨页状态
+│   ├── components/            # 小程序内复用组件
+│   ├── styles/                # token、主题与安全区适配
+│   └── utils/                 # 无副作用纯函数
+├── manifest.json              # 本地开发配置，不提交真实密钥
+├── pages.json
+├── package.json
+└── tests/
+```
+
+其他可能受影响文件：
+
+- 根 `package.json`、`package-lock.json`、`scripts/verify.mjs`
+- `packages/api-client` 的可复用类型/transport 边界（不手改生成文件）
+- `docs/01-project-context.md`、`docs/02-v1-prd.md`、`docs/03-product-design.md`
+- `docs/05-system-design.md`、`docs/08-quality-spec.md`、`docs/09-delivery-plan.md`
+- `docs/design-system.md`、`docs/coding-conventions.md`、`docs/traceability-matrix.md`
+- `docs/CURRENT.md`、`docs/00-index.md`、`CHANGELOG.md`
+
+## 7 里程碑与实施顺序
+
+### P012-0 文档与技术决策冻结
+
+1. 李彬 Review `F001`、`ADR-016` 和本计划。
+2. 确认 uni-app + Vue 3 + TypeScript、本地账号登录和首期范围。
+3. 把 Project Context、PRD、Product Design、System Design、Quality Spec、Delivery Plan 和 Traceability Matrix 的冲突传播完毕。
+4. ADR/Feature/ExecPlan 转 Active，完成编码就绪复核。
+
+验收：文档无未关闭 Blocking；编码就绪从 Not Ready 变为 Ready。
+
+### P012-1 工程 Spike 与认证 PoC
+
+1. 创建最小 `apps/miniapp`，锁定兼容版本和构建命令。
+2. 实现 `wx.request` transport、Cookie jar、XSRF Token、Problem Details/error mapping。
+3. 验证业主登录/查询/修改/退出和维修登录/查询/修改/退出。
+4. 验证两个 Principal 不串号、Session 失效可恢复、CSRF 缺失会被服务端拒绝。
+5. 记录开发者工具设置与本地 API Base URL；不提交真实 AppID 或账号密码。
+
+停止条件：Cookie/CSRF 无法稳定工作时停止，不开始页面迁移，转认证 ADR 评审。
+
+### P012-2 小程序基础 UI 与导航
+
+1. 建立 token、状态标签、卡片、空/加载/错误页、图片选择和底部导航。
+2. 建立业主与维修独立认证 store、页面守卫和身份错误页。
+3. 以视频参考实现首页视觉骨架，数据必须来自真实 API。
+
+验收：两种身份首页在微信开发者工具可打开；未登录/错误角色正确跳转。
+
+### P012-3 业主账单与报修
+
+1. 账单列表、筛选、分页和详情。
+2. 报修列表、创建、图片上传、详情、时间线、取消和反馈。
+3. 附件部分失败、空数据、接口失败和版本冲突行为。
+
+验收：AC-MP-002/003 通过，服务端权限负向测试保持通过。
+
+### P012-4 业主物业对话
+
+1. 对话列表/详情、创建和发送消息。
+2. Agent processing 状态、先最终加载再停止轮询、失败重试和转人工提示。
+3. 引用依据按现有字段展示，不泄露管理端字段。
+
+验收：AC-MP-004 通过；不会复现终态漏拉最后一条 Agent 回复。
+
+### P012-5 维修工单
+
+1. 本人工单列表和详情。
+2. 接单、驳回、过程记录、图片上传和完工。
+3. 权限、状态与 `If-Match` 版本冲突提示。
+
+验收：AC-MP-005 通过；未分配工单不可见/不可操作。
+
+### P012-6 回归、演示与交付
+
+1. 小程序静态、单元、构建和微信开发者工具冒烟。
+2. Web/OpenAPI/Java 受影响专项；若只新增前端 channel，不重复无关 Python 全量。
+3. Chrome/Edge 原移动 Web 回归，确认可回退。
+4. 录制业主和维修关键链路，归档截图/录屏索引、已知限制和本地运行说明。
+5. 独立 Review 后修复问题，更新 CURRENT/CHANGELOG 并提交 PR。
+
+## 8 编码就绪门禁
+
+当前结论：**P012-1 Ready；P012-2～6 Not Ready**。
+
+已确认：
+
+- 用户要求把业主端和维修端改造成微信小程序。
+- 首期只在本地完成和录屏，不需要 AppID 或域名。
+- 先按现有功能实现；管理端和视频新增功能不属于 P012。
+- 现有角色、权限、API、状态机和 Agent 边界不变。
+
+Blocking：
+
+- `BLK-P012-003`：小程序复用 Session + CSRF 尚未在微信开发者工具中完成最小 PoC；这是 P012-2 以后页面开发的技术门禁。
+
+已关闭：
+
+- `BLK-P012-001`（Closed，2026-09-20）：确认 uni-app + Vue 3 + TypeScript、本地账号登录、原 Web 保留。
+- `BLK-P012-002`（Closed，2026-09-20）：F001、ADR-016 转 Active，稳定文档完成 P012 增量传播。
+
+允许执行 P012-1 的最小工程 Spike 与认证 PoC；BLK-P012-003 关闭前禁止批量页面迁移、关闭安全机制或修改核心业务。
+
+## 9 变更传播规则
+
+1. 小程序从范围外变为增量渠道：先更新 Project Context 和 PRD。
+2. 页面、导航、状态和异常交互：更新 Product Design 与 Design System。
+3. 新应用、transport、认证边界和部署：更新 System Design、ADR-006/007/012 的关联说明及 ADR-016。
+4. 若 API 不变，只更新调用渠道说明；若 PoC 证明必须改 API，先更新 OpenAPI 并单独评审。
+5. 测试责任：更新 Quality Spec 和 Traceability Matrix。
+6. 计划/进度变化：更新本计划、CURRENT 和索引；达到用户可见交付后更新 CHANGELOG。
+
+## 10 验证与人工验收
+
+### 最小自动门禁
+
+- 小程序：类型检查、Lint、单元测试、生产构建（具体命令在 P012-1 锁定并回填）。
+- 契约：`npm run check:openapi`、`npm run check:client`，仅当调用/适配边界受影响。
+- Web：`npm run typecheck:web`、`npm run lint:web`、`npm run test:web`、`npm run build:web`。
+- Java：认证与 owner/repair 相关目标集成测试；只有后端发生变更时才扩大到完整 Java 门禁。
+- 安全：跨业主、未分配维修工单、错误角色、缺失 CSRF、过期 Session 和附件越权。
+
+### 微信开发者工具人工 UAT
+
+1. 业主登录 → 首页 → 账单详情。
+2. 创建带图片报修 → 详情时间线 → 取消或反馈（按状态选择）。
+3. 发送咨询 → 处理中 → Agent 回复或转人工。
+4. 维修登录 → 本人工单 → 接单 → 进度 + 图片 → 完工。
+5. 退出与重新登录；错误账号、断网、Session 过期和状态冲突提示。
+6. 截图检查 375/390 宽度下无横向滚动、底部安全区不遮挡按钮。
+
+## 11 风险与恢复方式
+
+- 认证不兼容：PoC 失败即停，不用弱化安全的临时方案；保留 Web 演示入口。
+- 新依赖/构建污染：`apps/miniapp` 独立 workspace；失败可还原新增目录和根锁文件，不影响 Web。
+- 双端逻辑漂移：只复用 API 类型和纯业务规则，不复制服务端状态判断；验收以服务端响应为准。
+- 附件部分成功：先创建对象后上传时保留唯一对象 ID，重试只上传附件。
+- 轮询耗电/泄漏：页面隐藏/卸载时停表，终态前最终加载，失败不误停。
+- 视频参考侵权/错配：只借鉴布局语言，不复制品牌、素材、账号或未确认功能。
+
+## 12 进度
+
+- [x] 2026-09-20：从最新 `origin/main` 创建 `feat/owner-repair-miniapp` 独立 worktree。
+- [x] 2026-09-20：完成本地参考视频拆帧与前后半段范围识别。
+- [x] 2026-09-20：审计现有业主/维修 Web、认证边界和 Active 文档冲突。
+- [x] 2026-09-20：创建 F001、ADR-016 与 P012 Review 草案。
+- [x] 2026-09-20：确认 uni-app + Vue 3 + TypeScript、本地账号登录和原 Web 回退边界，关闭 BLK-P012-001。
+- [x] 2026-09-20：F001/ADR-016 转 Active，完成稳定文档传播与编码就绪复核，关闭 BLK-P012-002。
+- [ ] P012-1：工程 Spike 与认证 PoC。
+- [ ] P012-2：基础 UI 与导航。
+- [ ] P012-3：业主账单与报修。
+- [ ] P012-4：业主物业对话。
+- [ ] P012-5：维修工单。
+- [ ] P012-6：完整回归、录屏、Review 与 PR。
+
+## 13 发现与意外
+
+- Active 上游文档明确把小程序列为 V1 范围外，不能直接把聊天需求当作已经生效的稳定需求。
+- 现有浏览器 HTTP 层直接读取 `document.cookie`；小程序必须提供 transport/Cookie/CSRF 适配，不能直接复制页面请求代码。
+- 视频后半段主要是管理后台，与李彬“管理端后续再加”的分工一致，不能纳入曾旭辉的小程序首期。
+- 参考视频的若干功能在当前项目没有服务端事实；首期只迁移已有能力。
+
+## 14 决策日志
+
+- 2026-09-20：小程序采用增量应用思路，保留原 Web 作为回退，不在首期替换管理端。
+- 2026-09-20：推荐 uni-app + Vue 3 + TypeScript，但在 ADR-016 Active 前不安装依赖。
+- 2026-09-20：认证 PoC 为硬前置；失败时重新评审认证架构，不关闭 CSRF、不临时发长期 JWT。
+- 2026-09-20：参考视频只定义视觉和信息层级，不自动扩展业务需求。
+- 2026-09-20：确认采用 uni-app + Vue 3 + TypeScript、本地账号登录并保留原 Web；P012-1 可开始，批量页面仍等待认证 PoC。
+
+## 15 结果与复盘
+
+当前仅完成计划与设计审计，尚未进入实现。实现结果、验证证据、未完成项和经验在每个里程碑结束后持续更新。
+
+## 16 修订记录
+
+- 2026-09-20：创建 Review v0.1.0，冻结首期范围、参考视频映射、六个实施里程碑和三个 Blocking。
+- 2026-09-20：确认技术与范围，F001/ADR-016/P012 转 Active v1.0.0；关闭 BLK-P012-001/002，保留认证 PoC 门禁 BLK-P012-003。

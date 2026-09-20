@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 编码约定
 status: Active
-version: 1.2.0
+version: 1.3.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-21
-last_reviewed: 2026-08-14
+last_updated: 2026-09-20
+last_reviewed: 2026-09-20
 source_of_truth_for:
   - Java、Python 与前端代码的命名、分层、组织与实现约定
   - 测试编写约定（不重复测试方法与门禁细节）
@@ -499,6 +499,14 @@ agent-runtime/               # Python LangGraph Agent Runtime
 - 布局与页面级样式使用 scoped CSS；全局样式只允许存在于 `shared/styles/`（tokens.css、theme.css）。
 - 禁止内联样式（动态值除外，如进度条宽度）；禁止 `!important`（覆盖 EP 组件内部样式时用更深作用域选择器替代）。
 
+### 4.6 P012 小程序约定
+
+- `apps/miniapp` 使用 uni-app + Vue 3 + TypeScript；业主与维修页面按 `pages-owner/`、`pages-repair/` 分区，禁止跨身份引用业务页面或敏感 store。
+- 页面禁止直接调用 `uni.request`/`wx.request`；所有请求必须通过小程序 transport，类型来自 `packages/api-client`，生成文件不得手改。
+- Cookie jar、XSRF、上传和错误映射集中在 `src/api/`；密码、Tenant、角色和业务权限不得写入本地持久化。
+- 页面生命周期必须清理轮询和上传临时状态；终态轮询必须先完成最后一次加载再停止，加载失败不得误判为完成。
+- 样式使用小程序 token 和 `rpx`/安全区工具，不引入 Element Plus 或第二套大型 UI 组件库。
+
 ## 5. 测试约定
 
 - 测试框架、覆盖率、命名与门禁以 `docs/08-quality-spec.md` 为准；本文档只补充：
@@ -569,3 +577,4 @@ async def test_create_bill_validates_amount():
 | 1.0.0 | 2026-08-19 | 元数据修正：related_documents 移除已归档 ExecPlan 引用（P003 归档 completed/） | Active |
 | 1.1.0 | 2026-08-21 | 新增 Python 编码约定（§3）：PEP 8 + Google Style 适配、Ruff 工具链、类型提示、分层规范、Pydantic 模型、异步编程、目录结构；前端子章节编号顺调（§4） | Active |
 | 1.2.0 | 2026-08-21 | Python 约定优化：强化 Agent 开发规范（LangGraph Graph/State/Tool 设计、Prompt 管理）、Java 服务协作规范（httpx 异步调用、tenacity 重试、请求追踪）、FastAPI 规范（lifespan、依赖注入）；目录结构引用 `docs/05-system-design.md` §5.1；补充 Agent 测试约定（§5.2）；新增 LangGraph、httpx、tenacity 等参考来源 | Active |
+| 1.3.0 | 2026-09-20 | 增加 P012 uni-app 小程序目录、请求适配、身份隔离、轮询与样式约定 | Active |
