@@ -29,6 +29,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
 import java.io.ByteArrayInputStream;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -178,6 +179,75 @@ class WorkOrderIntegrationTest {
         assertEquals(1, detail.get("timeline").size());
         assertEquals("CREATED", detail.get("timeline").get(0).get("action").asText());
         assertEquals("PENDING_ASSIGNMENT", detail.get("timeline").get(0).get("toState").asText());
+    }
+
+    @Test
+    void staffDetailExposesRepairAgentDecisionWithoutExpandingOwnerDetail() throws Exception {
+        Auth owner = loginOwner();
+        JsonNode created = json(mockMvc.perform(post("/api/v1/owner/work-orders").with(xsrf(owner))
+                        .header("Idempotency-Key", "owner-agent-decision")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(request(UNIT, "漏水", "厨房水管漏水")))
+                .andExpect(status().isCreated()).andReturn());
+        UUID workOrderId = UUID.fromString(created.get("id").asText());
+        UUID repairerId = seed.queryForObject(
+                "SELECT id FROM internal_account WHERE username='wo-repairer'", UUID.class);
+        Instant classifiedAt = Instant.parse("2026-09-19T08:30:00Z");
+        seed.update("UPDATE work_order SET category=?, risk_level='NORMAL', recommended_repairer_id=?,"
+                        + " recommendation_reason=?, classification_confidence=?, l3_reason=NULL, classified_at=? WHERE id=?",
+                "水管维修", repairerId, "技能匹配且当前可接单", 0.93, Timestamp.from(classifiedAt), workOrderId);
+        UUID approvalRequestId = UUID.randomUUID();
+        seed.update("INSERT INTO work_order_event(id,tenant_id,community_id,work_order_id,action,from_state,to_state,"
+                        + "actor_type,actor_id,actor_name,comment,approval_request_id,occurred_at)"
+                        + " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                UUID.randomUUID(), TENANT, COMMUNITY, workOrderId, "APPROVAL_REQUESTED",
+                "PENDING_ASSIGNMENT", "PENDING_ASSIGNMENT", "AGENT", UUID.randomUUID(),
+                "维修 Agent", "内部审批原因", approvalRequestId, Timestamp.from(classifiedAt.plusSeconds(1)));
+        seed.update("INSERT INTO work_order_event(id,tenant_id,community_id,work_order_id,action,from_state,to_state,"
+                        + "actor_type,actor_id,actor_name,comment,approval_request_id,occurred_at)"
+                        + " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                UUID.randomUUID(), TENANT, COMMUNITY, workOrderId, "CLASSIFIED",
+                "PENDING_ASSIGNMENT", "PENDING_ASSIGNMENT", "AGENT", UUID.randomUUID(),
+                "维修 Agent", "内部推荐理由", null, Timestamp.from(classifiedAt));
+        seed.update("INSERT INTO work_order_event(id,tenant_id,community_id,work_order_id,action,from_state,to_state,"
+                        + "actor_type,actor_id,actor_name,comment,approval_request_id,occurred_at)"
+                        + " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                UUID.randomUUID(), TENANT, COMMUNITY, workOrderId, "ASSIGNED",
+                "PENDING_ASSIGNMENT", "PENDING_ACCEPTANCE", "STAFF", UUID.randomUUID(),
+                "经理", "审批后的内部派单理由", approvalRequestId, Timestamp.from(classifiedAt.plusSeconds(2)));
+
+        Auth manager = loginManager();
+        JsonNode detail = json(mockMvc.perform(get("/api/v1/work-orders/" + workOrderId)
+                        .with(xsrf(manager))).andExpect(status().isOk()).andReturn());
+        assertEquals("水管维修", detail.get("category").asText());
+        assertEquals(repairerId.toString(), detail.get("recommendedRepairerId").asText());
+        assertEquals("维修师傅", detail.get("recommendedRepairerName").asText());
+        assertEquals("技能匹配且当前可接单", detail.get("recommendationReason").asText());
+        assertEquals(0.93, detail.get("classificationConfidence").asDouble(), 0.001);
+        assertTrue(detail.get("l3Reason").isNull());
+        assertEquals(classifiedAt, Instant.parse(detail.get("classifiedAt").asText()));
+        assertTrue(java.util.stream.StreamSupport.stream(detail.get("timeline").spliterator(), false)
+                .anyMatch(event -> "APPROVAL_REQUESTED".equals(event.get("action").asText())
+                        && approvalRequestId.toString().equals(event.get("approvalRequestId").asText())));
+
+        JsonNode ownerDetail = json(mockMvc.perform(get("/api/v1/owner/work-orders/" + workOrderId)
+                        .with(xsrf(owner))).andExpect(status().isOk()).andReturn());
+        assertFalse(ownerDetail.has("recommendedRepairerId"));
+        assertFalse(ownerDetail.has("recommendationReason"));
+        assertFalse(ownerDetail.has("classificationConfidence"));
+        assertFalse(ownerDetail.has("l3Reason"));
+        assertFalse(java.util.stream.StreamSupport.stream(ownerDetail.get("timeline").spliterator(), false)
+                .anyMatch(event -> "APPROVAL_REQUESTED".equals(event.get("action").asText())),
+                "业主时间线不得暴露内部 L2 审批请求、原因或审批 ID");
+        assertFalse(java.util.stream.StreamSupport.stream(ownerDetail.get("timeline").spliterator(), false)
+                .anyMatch(event -> "CLASSIFIED".equals(event.get("action").asText())),
+                "业主时间线不得暴露 Agent 分类事件或推荐理由");
+        JsonNode ownerAssignment = java.util.stream.StreamSupport.stream(
+                        ownerDetail.get("timeline").spliterator(), false)
+                .filter(event -> "ASSIGNED".equals(event.get("action").asText()))
+                .findFirst().orElseThrow();
+        assertTrue(ownerAssignment.get("approvalRequestId").isNull());
+        assertTrue(ownerAssignment.get("comment").isNull());
     }
 
     @Test

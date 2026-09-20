@@ -715,11 +715,19 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         }
         String summary = wo.getNo() + " | " + unitName(wo.getUnitId()) + " | "
                 + wo.getDescription() + " | " + wo.getStatus();
-        return approvalCoordination.createAssignmentApproval(
+        UUID approvalRequestId = approvalCoordination.createAssignmentApproval(
                 ctx.tenantId(), ctx.communityId(), workOrderId,
                 versionNumber(wo), summary, agentRunId, "维修 Agent", reason,
                 new WorkOrderAssignmentPayload(wo.getRecommendedRepairerId(), null, expectedSideEffects),
                 previousRequestId);
+        WorkOrderEvent event = new WorkOrderEvent();
+        event.setId(UUID.randomUUID()); event.setTenantId(ctx.tenantId()); event.setCommunityId(ctx.communityId());
+        event.setWorkOrderId(workOrderId); event.setAction("APPROVAL_REQUESTED");
+        event.setFromState(wo.getStatus()); event.setToState(wo.getStatus());
+        event.setActorType("AGENT"); event.setActorId(agentRunId); event.setActorName("维修 Agent");
+        event.setComment(reason); event.setApprovalRequestId(approvalRequestId); event.setOccurredAt(Instant.now());
+        repository.insertEvent(event);
+        return approvalRequestId;
     }
 
     private WorkOrderDtos.RepairWorkOrderResponse repairTransition(UUID id, String ifMatch, String from, String to, String action, String comment) {
@@ -804,14 +812,24 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
     private String version(WorkOrder w) { return w.getVersion() == null ? "0" : String.valueOf(w.getVersion()); }
     private WorkOrderDtos.WorkOrderResponse toStaffResponse(WorkOrder w) { return new WorkOrderDtos.WorkOrderResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), ownerName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), w.getRiskLevel(), w.getAssignedRepairerId(), repairerName(w.getAssignedRepairerId()), w.getExpectedCompletionAt(), w.isCancelRequested(), w.getCreatedAt(), w.getUpdatedAt(), version(w)); }
     private WorkOrderDtos.OwnerWorkOrderResponse toOwnerResponse(WorkOrder w) { return new WorkOrderDtos.OwnerWorkOrderResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), w.isCancelRequested(), false, w.getCreatedAt(), w.getCompletedAt(), version(w)); }
-    private WorkOrderDtos.WorkOrderDetailResponse toStaffDetail(WorkOrder w) { return new WorkOrderDtos.WorkOrderDetailResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), ownerName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), w.getRiskLevel(), w.getAssignedRepairerId(), repairerName(w.getAssignedRepairerId()), w.getExpectedCompletionAt(), w.isCancelRequested(), w.getCancelRequestReason(), w.getRejectReason(), w.getOwnerFeedback(), w.isReopenRequested(), w.isClosedWithoutOwnerConfirmation(), files(w.getId()), assignmentHistory(w.getId()), timeline(w.getId()), w.getCreatedAt(), version(w)); }
-    private WorkOrderDtos.OwnerWorkOrderDetailResponse toOwnerDetail(WorkOrder w) { return new WorkOrderDtos.OwnerWorkOrderDetailResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), latestEventComment(w.getId(), "PROGRESS_RECORDED"), latestEventComment(w.getId(), "COMPLETED"), w.isCancelRequested(), w.isReopenRequested(), w.isClosedWithoutOwnerConfirmation(), files(w.getId()), timeline(w.getId()), w.getCreatedAt(), version(w)); }
+    private WorkOrderDtos.WorkOrderDetailResponse toStaffDetail(WorkOrder w) { return new WorkOrderDtos.WorkOrderDetailResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), ownerName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), w.getRiskLevel(), w.getRecommendedRepairerId(), repairerName(w.getRecommendedRepairerId()), w.getRecommendationReason(), w.getClassificationConfidence(), w.getL3Reason(), w.getClassifiedAt(), w.getAssignedRepairerId(), repairerName(w.getAssignedRepairerId()), w.getExpectedCompletionAt(), w.isCancelRequested(), w.getCancelRequestReason(), w.getRejectReason(), w.getOwnerFeedback(), w.isReopenRequested(), w.isClosedWithoutOwnerConfirmation(), files(w.getId()), assignmentHistory(w.getId()), timeline(w.getId()), w.getCreatedAt(), version(w)); }
+    private WorkOrderDtos.OwnerWorkOrderDetailResponse toOwnerDetail(WorkOrder w) { return new WorkOrderDtos.OwnerWorkOrderDetailResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), latestEventComment(w.getId(), "PROGRESS_RECORDED"), latestEventComment(w.getId(), "COMPLETED"), w.isCancelRequested(), w.isReopenRequested(), w.isClosedWithoutOwnerConfirmation(), files(w.getId()), ownerTimeline(w.getId()), w.getCreatedAt(), version(w)); }
     private String unitName(UUID id) { return units.findUnitNames(context().tenantId(), List.of(id)).get(id); }
     private String ownerName(UUID unitId) { UUID id = bindings.listPrimaryOwnerAccountIdsByUnitIds(context().tenantId(), List.of(unitId)).get(unitId); OwnerAccountBrief brief = id == null ? null : owners.findBriefs(context().tenantId(), List.of(id)).get(id); return brief == null ? null : brief.contactName(); }
     private String repairerName(UUID id) { return id == null ? null : staff.findDisplayNames(context().tenantId(), List.of(id)).get(id); }
     private List<WorkOrderDtos.FileReference> files(UUID id) { TenantContext c = context(); return repository.listAttachments(c.tenantId(), id).stream().map(a -> new WorkOrderDtos.FileReference(a.getId(), a.getFileName(), a.getMimeType(), a.getSizeBytes())).toList(); }
     private List<WorkOrderDtos.AssignmentHistory> assignmentHistory(UUID id) { TenantContext c = context(); return repository.listAssignments(c.tenantId(), id).stream().map(a -> new WorkOrderDtos.AssignmentHistory(a.getId(), a.getRepairerId(), repairerName(a.getRepairerId()), a.getStatus(), a.getAssignedAt(), a.getAcceptedAt(), a.getRejectedAt(), a.getRejectReason())).toList(); }
     private List<WorkOrderDtos.TimelineEvent> timeline(UUID id) { TenantContext c = context(); return repository.listEvents(c.tenantId(), id).stream().map(e -> new WorkOrderDtos.TimelineEvent(e.getId(), e.getOccurredAt(), e.getActorType(), e.getActorName(), e.getAction(), e.getFromState(), e.getToState(), e.getComment(), e.getApprovalRequestId())).toList(); }
+    private List<WorkOrderDtos.TimelineEvent> ownerTimeline(UUID id) {
+        return timeline(id).stream()
+                .filter(e -> !Set.of("CLASSIFIED", "APPROVAL_REQUESTED").contains(e.action()))
+                .map(e -> "ASSIGNED".equals(e.action())
+                        ? new WorkOrderDtos.TimelineEvent(e.id(), e.at(), e.actorType(), e.actorName(), e.action(),
+                                e.fromState(), e.toState(), null, null)
+                        : new WorkOrderDtos.TimelineEvent(e.id(), e.at(), e.actorType(), e.actorName(), e.action(),
+                                e.fromState(), e.toState(), e.comment(), null))
+                .toList();
+    }
     private String latestEventComment(UUID id, String action) { TenantContext c = context(); return repository.listEvents(c.tenantId(), id).stream().filter(e -> action.equals(e.getAction())).reduce((first, second) -> second).map(WorkOrderEvent::getComment).orElse(null); }
     private String staffName() { return actors.currentInternalActor().map(CurrentActorService.InternalActor::displayName).orElse("物业工作人员"); }
     private UUID claimOrReplay(UUID tenant, String key, String hash) { if (key == null || key.isBlank()) throw new BusinessException("INVALID_IDEMPOTENCY_KEY", HttpStatus.BAD_REQUEST, "Idempotency-Key 必填"); List<java.util.Map<String,Object>> rows = jdbc.queryForList("SELECT request_hash,status,response FROM idempotency_record WHERE tenant_id=? AND key=?", tenant, key); if (!rows.isEmpty()) { var r = rows.get(0); if (!hash.equals(r.get("request_hash"))) throw new BusinessException("IDEMPOTENCY_CONFLICT", HttpStatus.CONFLICT, "幂等键载荷冲突"); if ("RUNNING".equals(r.get("status"))) throw new BusinessException("TASK_IN_PROGRESS", HttpStatus.CONFLICT, "请求处理中"); String s = String.valueOf(r.get("response")); java.util.regex.Matcher m = java.util.regex.Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}").matcher(s); if (!m.find()) throw new IllegalStateException("幂等记录缺少工单 ID"); return UUID.fromString(m.group()); } int inserted = jdbc.update("INSERT INTO idempotency_record(tenant_id,key,request_hash,status,created_at,expires_at) VALUES(?,?,?,'RUNNING',NOW(),NOW()+INTERVAL '24 hours') ON CONFLICT (tenant_id,key) DO NOTHING", tenant, key, hash); return inserted == 1 ? null : claimOrReplay(tenant, key, hash); }

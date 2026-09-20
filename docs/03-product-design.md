@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 产品设计
 status: Active
-version: 1.0.6
+version: 1.0.9
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-09-15
+last_updated: 2026-09-19
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - V1 信息架构与导航
@@ -155,6 +155,21 @@ related_documents:
 5. 待审批项创建 24 小时后自动过期；目标对象状态或版本提前变化时立即失效。
 6. 发起人可以在待审批时撤回；被退回的请求不可原地修改，必须创建关联原请求的新审批。
 
+#### PAGE-CS-001 对话列表状态说明（M9 细化）
+
+- 列表顶部提供业务状态说明入口，解释 OPEN（待处理）、WAITING_OWNER（等待业主）、WAITING_STAFF（客服处理中）、RESOLVED（已解决）。
+- 明确任一等待态或已解决对话收到业主新消息后回到 OPEN，避免用户把状态理解为永久终态。
+- Agent 控制状态与业务状态分开展示；未知或未来新增控制状态使用中性标签，不直接裸露内部枚举。
+- 对话详情在 `PROCESSING` 时每 2 秒刷新；每个 tick 必须先拉取最新详情再判断是否进入终态。终态前的最后一次刷新失败时继续轮询，不能因本地状态变化漏掉 Agent 最后一条回复。
+
+#### PAGE-WO-002 维修 Agent 决策卡片（M9 细化）
+
+- 仅管理端内部工单详情展示，业主端 DTO 不增加内部决策字段。
+- 展示分类结果、分类置信度、风险等级、L3 原因、推荐维修人员、推荐理由和分类时间。
+- 决策/执行记录只使用最新已落库事实：`APPROVAL_REQUESTED`/带 approvalRequestId 的派单显示 L2，Agent 派单事件显示 L1，拒单后显示等待重新决策，新的 CLASSIFIED 事件会截断旧决策；L3_RISK 显示 L3。只有推荐人员但尚无执行事件时显示“已分类，等待执行”，不得把推荐误报为已选择自动派单。
+- 未分类工单显示“等待 Agent 决策”，缺失字段使用“未提供”，不伪造推理过程。
+- 业主时间线过滤 `CLASSIFIED`、`APPROVAL_REQUESTED`，并清空派单事件的内部理由和 approvalRequestId；内部决策只在管理端详情可见。
+
 #### PAGE-AGT-002 Agent 控制与失败任务（M8 细化）
 
 **布局**：两个 Tab——“控制项”和”失败任务”。
@@ -165,6 +180,8 @@ related_documents:
 - resume 操作：填写 reason（必填），携带 If-Match 版本头，409 VERSION_CONFLICT 时自动刷新。
 - 角色域按钮可见性：ROLE-001 可操作所有 scopeType；ROLE-002 仅 CONVERSATION scope 可见；ROLE-003 仅 COLLECTION scope 可见；AGENT scope 仅 ROLE-001；ROLE-004 无入口。
 - 已暂停项高亮显示，reason 和操作者始终可见。
+- pause 操作不允许手输 UUID。AGENT 使用三个预置 Agent 选项；OWNER、CONVERSATION、COLLECTION 分别调用现有列表接口，并按当前角色既有读取权限加载可选项。
+- 选项以 20 条分页加载，OWNER/CONVERSATION 支持服务端关键词搜索，确保第 101 条之后的授权对象仍可达；选项展示业务名称和必要摘要，提交值仍为原 `scopeId`。列表加载失败时禁止提交并显示错误，不回退到任意 UUID 输入。
 
 **失败任务 Tab**：
 - 列表展示 sourceType、sourceId、businessDomain、taskType、status（四态）、attempts/maxAttempts、lastErrorCode、retryable、correlationId、createdAt。
@@ -230,3 +247,6 @@ related_documents:
 - 2026-09-03：PAGE-AGT-002 失败任务 Tab 冲突处理统一——takeover/retry 三类 409 均返回 FailedTaskConflictProblem（current 为必填最新 FailedTaskResponse），前端用 current 直接刷新（v1.0.4，P009-M8-3a）。
 - 2026-09-14：FLOW-006 补充缴费承诺成功后的原对话确定性确认，失败不得伪报成功（v1.0.5，P010-11）。
 - 2026-09-14：FLOW-003 明确客服 Agent 转人工后进入 `WAITING_STAFF`，管理端详情显示人工任务提示横幅（v1.0.6，P010-13）。
+- 2026-09-19：PAGE-CS-001 增加业务状态说明；PAGE-WO-002 增加维修 Agent 决策卡片；PAGE-AGT-002 暂停对象改为权限内业务对象选择（v1.0.7，P011）。
+- 2026-09-19：P011 独立 Review 修复——维修路径按最新已落库审批/派单/拒单事实展示并隔离业主时间线；暂停对象增加分页和远程搜索（v1.0.8）。
+- 2026-09-19：IMP-007 修复业主端/管理端公共 processingState 轮询顺序，终态前强制最后刷新且失败可重试（v1.0.9）。

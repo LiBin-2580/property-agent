@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.0.15
+version: 1.0.18
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-09-15
+last_updated: 2026-09-19
 last_reviewed: 2026-08-07
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
@@ -88,13 +88,13 @@ related_documents:
 | FR-WO-003 | BR-009、BR-010 | PAGE-WO-002、FLOW-004 | ENTITY-WO-003 | agentQueryContext | AGENT-002（分类与风险）；query-context | AC-009、AC-010 | TEST-AGENT-003 | Ready |
 | FR-WO-004 | BR-010、INV-012 | PAGE-WO-002、FLOW-004 | ENTITY-WO-001、STATE-WO-001 | getWorkOrder、listWorkOrders、cancelWorkOrder、rejectWorkOrder、submitOwnerFeedback | 不适用（状态机为系统行为） | AC-011、AC-012 | TEST-SM-004 | Ready |
 | FR-WO-005 | BR-010、INV-011 | PAGE-WO-002、FLOW-004 | ENTITY-WO-001、STATE-WO-001 | agentAutoAssign | AGENT-002（L1 自动派单）；auto-assign-work-order | AC-009 | TEST-WO-001、TEST-AGENT-003 | Ready |
-| FR-WO-006 | BR-010、BR-019 | PAGE-WO-002、FLOW-004 | ENTITY-WO-001、STATE-WO-001 | agentCreateWorkItem、agentRequestApproval | AGENT-002（L3 转人工 / L2 审批）；create-work-item、request-approval | AC-010、AC-032 | TEST-WO-002、TEST-WO-005、TEST-AGENT-003 | Ready |
+| FR-WO-006 | BR-010、BR-019 | PAGE-WO-002、FLOW-004 | ENTITY-WO-001、ENTITY-WO-003、STATE-WO-001 | agentCreateWorkItem、agentRequestApproval | AGENT-002（L3 转人工 / L2 审批）；create-work-item、request-approval；L2 请求写入 APPROVAL_REQUESTED 时间线 | AC-010、AC-032 | TEST-WO-002、TEST-WO-005、TEST-AGENT-003 | Ready |
 | FR-WO-007 | BR-003、BR-011 | PAGE-WO-003、FLOW-004 | ENTITY-WO-001、ENTITY-WO-002、STATE-WO-001 | acceptWorkOrder、rejectAssignment、addRepairProgress、completeWorkOrder、setExpectedCompletion | 不适用（维修人员人工操作） | AC-004、AC-011 | TEST-WO-003 | Ready |
 | FR-WO-008 | BR-011 | PAGE-WO-002、FLOW-004 | ENTITY-WO-001、STATE-WO-001 | inspectWorkOrder | 不适用（客服/经理人工验收） | AC-011 | TEST-WO-003、TEST-SM-004 | Ready |
 | FR-WO-009 | BR-012、INV-012 | PAGE-OWN-004、PAGE-WO-002 | ENTITY-WO-001、STATE-WO-001 | submitOwnerFeedback、confirmWorkOrderReopen | 不适用（业主反馈+物业确认） | AC-012 | TEST-WO-004 | Ready |
 | FR-WO-010 | BR-011 | PAGE-WO-002 | ENTITY-WO-001、STATE-WO-001 | inspectWorkOrder | 不适用 | 人工验收覆盖（无独立 AC） | TEST-UAT-001 | Ready |
 | FR-WO-011 | BR-001 | PAGE-WO-002、PAGE-HOME-001 | ENTITY-WO-001、ENTITY-OPS-001 | getWorkOrderTimeoutSettings、updateWorkOrderTimeoutSettings | 不适用（Java Worker 确定性任务） | AC-033 | TEST-WO-006 | Ready |
-| FR-WO-012 | BR-001 | PAGE-WO-002、FLOW-008 | ENTITY-WO-003 | getWorkOrder、getAuditEvent | AGENT-002（决策事件入时间线） | AC-024（时间线端到端） | TEST-E2E-001 | Ready |
+| FR-WO-012 | BR-001 | PAGE-WO-002、FLOW-008 | ENTITY-WO-003 | getWorkOrder（内部详情含 Agent 分类与推荐字段）、getAuditEvent | AGENT-002（决策事件入时间线） | AC-024（时间线端到端） | TEST-WO-001、TEST-E2E-001 | Ready |
 
 ### 3.4 账单与缴费（FR-BILL-001~014）
 
@@ -178,7 +178,7 @@ related_documents:
 |---|---|---|---|
 | NFR-PERF-001 | System Design §2.1、§15.1；PRD AC-025 | TEST-PERF-001 | Ready |
 | NFR-PERF-002 | PRD AC-025 | TEST-PERF-001 | Ready |
-| NFR-PERF-003 | PRD AC-026；Agent Spec §13 | TEST-PERF-002 | Ready |
+| NFR-PERF-003 | PRD AC-026；Agent Spec §13；PAGE-CS-001/002 终态前最终刷新 | TEST-PERF-002、processing-polling.spec.ts | Ready |
 | NFR-SEC-001 | Domain Model INV-001；System Design §6.2、§7.2；PRD AC-003/027 | TEST-SEC-001~008 | Ready |
 | NFR-SEC-002 | System Design §14.1；Agent Spec §15 | TEST-SEC-011 | Ready |
 | NFR-SEC-003 | System Design §6.1；ADR-012 | TEST-SEC-012 | Ready |
@@ -244,3 +244,6 @@ related_documents:
 - 2026-09-15：P010-13/14 Review follow-up 为既有测试映射补缴费子意图 hard-negative、客服 WorkItem 参数/类型白名单和门禁后并发接管回滚覆盖（v1.0.13）。
 - 2026-09-15：真实日期复核发现 P010-15，`FR-COL-005` 因真实 Payment 路径缺 `WORK_ITEM_COMPLETED` 审计改为 Blocked，修复并复测前不得恢复 Ready（v1.0.14）。
 - 2026-09-15：P010-15 将 WorkItem 完成审计改为同事务直接追加，公开 Payment 成功路径与审计失败整体回滚回归通过，`FR-COL-005` 恢复 Ready；下一次自然到期样本人工复验作为 UAT 证据继续跟踪（v1.0.15）。
+- 2026-09-19：P011 将 `FR-WO-012` 映射到内部工单详情的 Agent 分类/推荐字段及 `TEST-WO-001`，保持业主 DTO 隔离（v1.0.16）。
+- 2026-09-19：P011 独立 Review 将 `FR-WO-006` 的 L2 请求映射到 `ENTITY-WO-003 APPROVAL_REQUESTED` 持久化事件，避免前端猜测执行路径（v1.0.17）。
+- 2026-09-19：IMP-007 将 `NFR-PERF-003` 补充映射到终态前最终详情刷新与 `processing-polling.spec.ts`（v1.0.18）。

@@ -532,6 +532,30 @@ export type WorkOrderDetailResponse = {
     description?: string;
     status: WorkOrderStatus;
     riskLevel: WorkOrderRisk;
+    /**
+     * 维修 Agent 推荐人员 ID，仅内部详情可见
+     */
+    recommendedRepairerId?: string | null;
+    /**
+     * 维修 Agent 推荐人员显示名
+     */
+    recommendedRepairerName?: string | null;
+    /**
+     * 维修 Agent 推荐理由
+     */
+    recommendationReason?: string | null;
+    /**
+     * 分类置信度
+     */
+    classificationConfidence?: number | null;
+    /**
+     * L3 高风险原因
+     */
+    l3Reason?: string | null;
+    /**
+     * Agent 分类完成时间
+     */
+    classifiedAt?: string | null;
     assignedRepairerId?: string | null;
     assignedRepairerName?: string | null;
     expectedCompletionAt?: string | null;

@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.96.0
+version: 1.99.3
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-15
+last_updated: 2026-09-19
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -17,6 +17,7 @@ related_documents:
   - docs/09-delivery-plan.md
   - docs/plans/active/P009-m8-agent-governance-audit-and-operations.md
   - docs/plans/active/P010-m10-uat-issue-fixes.md
+  - docs/plans/active/P011-m9-demo-experience-improvements.md
   - docs/decisions/ADR-001-multitenant-foundation.md
   - docs/decisions/ADR-002-agent-risk-levels.md
   - docs/decisions/ADR-003-langgraph-agent-runtime.md
@@ -41,7 +42,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1—M7 已完成并归档。2026-09-15 真实日期承诺复核发现 P010-15：Payment 已使账单 `PAID`、承诺 `FULFILLED`、WorkItem `DONE`，但嵌套 `BEFORE_COMMIT` 事件导致 `WORK_ITEM_COMPLETED` 审计遗漏。现已改为在 WorkItem 完成事务内直接追加审计，并补公开 `POST /payments` 原子成功/失败回滚集成回归；受影响 Java 68/68、完整 Java 731/731、Python 130/130、Web 102/102 及统一门禁全部通过。Quality Spec v1.3.10 已补齐公开 Payment 与审计失败整事务回滚要求，独立 Review Approved。原真实样本已终态，不能回写历史冒充复验；下一次自然到期样本仍需人工确认管理端审计可见。P009/P010 保持 Active，不进入 M9；正式录屏、自然样本复验和签字 Pending。
+M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，下一次自然到期样本的人工复验、正式录屏和签字仍 Pending。P011-M9 演示改进已完成实现与 Docker 环境补证：重置脚本以单事务重建 10 个业主、20 张账单和 5 个工单，Agent/Audit 状态归零，Java/Agent Runtime/Web 健康检查分别为 `UP/ok/200`；维修 Agent 决策内部详情集成测试通过。连续 Review 发现的路径误判、历史决策覆盖、拒单状态、业主时间线泄露、对象前 100 条截断、源码字符串测试缺口和 IMP-007 终态轮询漏拉均已修复。Web 119/119、类型、Lint、构建、OpenAPI、Python 130/130 均通过；Java 全量首轮其余 731 项通过，受影响 AgentTool/WorkOrder 两类集成测试 56/56 通过。最终独立 Review Approved，管理端决策卡片截图已归档到 `evidence/P011-M9-agent-decision-card-20260919.png`。
 
 ## 当前负责人
 
@@ -108,11 +109,13 @@ M1—M7 已完成并归档。2026-09-15 真实日期承诺复核发现 P010-15�
 
 - P009-M8（Agent 治理、审计与运营看板）：**Active，UAT follow-up Review Approved**。桌面页面、缴费承诺登记和移动端 UAT 已通过；下一次自然到期样本的完成审计复验、录屏、签字 Pending。
 - P010-M10（UAT 问题修复）：**Active，P010-15 Review Approved**。P010-01～15 已完成代码、自动回归和完整门禁；下一次自然到期样本人工复验、录屏和签字 Pending。
+- P011-M9（演示环境与 Agent 可观察性改进）：**Active，IMP-007 Review Approved**。演示库重置、三服务健康、维修决策/业主隔离、L2 时间线、拒单后重新决策、对象分页/搜索、管理端截图及终态最终刷新均已验证。IMP-006 保留为后续增强，不扩大自动执行权限。
 
 ## 下一步
 
 1. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 `WORK_ITEM_COMPLETED / PENDING → DONE`；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
 2. **M8 关闭与 M9**：上述人工项通过后归档 P009/P010，再启动容量、性能、eval、恢复演练和比赛交付包。P010-11 新鲜账单页面补证已于 2026-09-14 完成。
+3. **M9 演示改进收尾**：补管理端维修 Agent 决策卡片截图；提交后再运行依赖 Git clean/index 状态的 Client 无漂移统一门禁。
 
 ## 当前阻塞
 
@@ -147,7 +150,7 @@ M1—M7 已完成并归档。2026-09-15 真实日期承诺复核发现 P010-15�
   - 2026-09-14 Review follow-up Java：受影响专项 101/101；首次完整 714 项有 1 项旧测试夹具未适配新必填来源字段及 2 项 Worker 时序抖动，修正夹具并复跑安全+Worker 4/4；最终 `clean verify` 714/714，0 failure/error/skip，JAR 生成。
   - Web：2026-09-15 完整门禁 102/102；typecheck、lint（0 error/43 个存量 warning）、build 全部 exit 0；Chrome/Edge 390×844 各 5/5，1440×900 桌面布局回归通过（2026-09-14 为 101/101）。
   - Python：2026-09-15 当前完整门禁 130/130、ruff、mypy 通过；覆盖结构化拒绝传播、账单唯一选择及日期/金额消歧。
-  - OpenAPI/Client：v1.1.7 校验通过（72 个存量 warning），Client 重生成无漂移且 `check:client` 通过；P010-11 仅补充 record-payment-promise 原子确认副作用，Schema 不变。
+  - OpenAPI/Client：v1.1.8 校验通过（72 个存量 warning），Client 已按内部工单详情新增维修 Agent 决策只读字段重新生成。
   - Migration：V1~V24.4 全部通过。
 - CI 流水线（`.github/workflows/ci.yml`）按 Quality Spec §18 编排，PR/主干阻塞失败阻止合并。
 - M1 验收（2026-08-12）：P002-M1-6 人工验收清单 A—D 全部通过。P001 归档。

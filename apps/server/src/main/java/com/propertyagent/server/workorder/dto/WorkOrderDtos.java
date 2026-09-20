@@ -4,11 +4,12 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-/** Work-order HTTP DTOs aligned with API Contract v1.0.5. */
+/** Work-order HTTP DTOs aligned with API Contract v1.1.8. */
 public final class WorkOrderDtos {
     private WorkOrderDtos() { }
     public record CreateWorkOrderRequest(@NotNull UUID unitId, @Size(max = 64) String category,
@@ -34,7 +35,10 @@ public final class WorkOrderDtos {
     public record AssignmentHistory(UUID id, UUID repairerId, String repairerName, String status,
             Instant assignedAt, Instant acceptedAt, Instant rejectedAt, String rejectReason) { }
     public record WorkOrderDetailResponse(UUID id, String no, UUID unitId, String unitName, String ownerName,
-            String category, String description, String status, String riskLevel, UUID assignedRepairerId,
+            String category, String description, String status, String riskLevel,
+            UUID recommendedRepairerId, String recommendedRepairerName, String recommendationReason,
+            BigDecimal classificationConfidence, String l3Reason, Instant classifiedAt,
+            UUID assignedRepairerId,
             String assignedRepairerName, Instant expectedCompletionAt, boolean cancelRequested,
             String cancelRequestReason, String rejectReason, String ownerFeedback, boolean reopenRequested,
             boolean closedWithoutOwnerConfirmation, List<FileReference> attachments,
