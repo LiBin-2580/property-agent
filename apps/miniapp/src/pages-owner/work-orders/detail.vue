@@ -128,7 +128,8 @@ onLoad((query) => {
       </view>
 
       <view class="section-header"><text class="section-title">处理时间线</text></view>
-      <view class="surface-card timeline-card">
+      <PageState v-if="!detail.timeline.length" type="empty" message="暂无处理记录" />
+      <view v-else class="surface-card timeline-card">
         <view v-for="event in detail.timeline" :key="event.id" class="timeline-item">
           <view class="timeline-dot" />
           <view class="timeline-content">
