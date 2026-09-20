@@ -1,7 +1,7 @@
 ---
 title: 业主端与维修端微信小程序实施计划
 status: Active
-version: 1.0.0
+version: 1.0.1
 owner: 曾旭辉
 reviewers:
   - 李彬
@@ -245,7 +245,8 @@ Blocking：
 - [x] 2026-09-20：创建 F001、ADR-016 与 P012 Review 草案。
 - [x] 2026-09-20：确认 uni-app + Vue 3 + TypeScript、本地账号登录和原 Web 回退边界，关闭 BLK-P012-001。
 - [x] 2026-09-20：F001/ADR-016 转 Active，完成稳定文档传播与编码就绪复核，关闭 BLK-P012-002。
-- [ ] P012-1：工程 Spike 与认证 PoC。
+- [x] P012-1a：最小工程、Cookie/CSRF transport、单元测试、真实 Java API 集成与 mp-weixin 构建。
+- [ ] P012-1b：微信开发者工具人工执行两种身份认证链路并留证，关闭 BLK-P012-003。
 - [ ] P012-2：基础 UI 与导航。
 - [ ] P012-3：业主账单与报修。
 - [ ] P012-4：业主物业对话。
@@ -258,6 +259,8 @@ Blocking：
 - 现有浏览器 HTTP 层直接读取 `document.cookie`；小程序必须提供 transport/Cookie/CSRF 适配，不能直接复制页面请求代码。
 - 视频后半段主要是管理后台，与李彬“管理端后续再加”的分工一致，不能纳入曾旭辉的小程序首期。
 - 参考视频的若干功能在当前项目没有服务端事实；首期只迁移已有能力。
+- DCloud 5.26 Vue 3 正式版依赖仍锁定 Vite 5.2.8；`npm audit` 在 Vitest 升级到 3.2.7 后为 critical=0，但仍有 13 个 high，主要来自 DCloud 构建链。P012 本地演示继续记录，正式发布前必须升级或更换有安全维护的基线。
+- 微信开发者工具 Stable v2.01.2510280 能导入构建产物，但当前机器 CLI automation/service port 启动超时；真实 Java API 同语义 transport 集成测试 2/2 已通过，平台 UI 仍需人工点击完成最终认证证据。
 
 ## 14 决策日志
 
@@ -269,9 +272,10 @@ Blocking：
 
 ## 15 结果与复盘
 
-当前仅完成计划与设计审计，尚未进入实现。实现结果、验证证据、未完成项和经验在每个里程碑结束后持续更新。
+P012-1 已完成可构建的 uni-app 最小工程、内存 Cookie jar、`uni.request` transport、CSRF、Problem Details、业主/维修认证 API 和验证页面。Cookie/HTTP 单元测试 6/6、真实 Java API 认证集成测试 2/2、`vue-tsc` 与 mp-weixin 构建通过；构建产物明确调用 uni request 并传递 Cookie/XSRF Header。由于当前微信开发者工具自动化端口启动失败，`BLK-P012-003` 保持打开，P012-2 暂不开始。
 
 ## 16 修订记录
 
 - 2026-09-20：创建 Review v0.1.0，冻结首期范围、参考视频映射、六个实施里程碑和三个 Blocking。
 - 2026-09-20：确认技术与范围，F001/ADR-016/P012 转 Active v1.0.0；关闭 BLK-P012-001/002，保留认证 PoC 门禁 BLK-P012-003。
+- 2026-09-20：v1.0.1 完成 P012-1 代码、单元/真实 API 集成验证和微信构建；记录 DCloud 上游依赖风险与开发者工具自动化端口阻塞，等待人工平台 UAT 关闭 BLK-P012-003。

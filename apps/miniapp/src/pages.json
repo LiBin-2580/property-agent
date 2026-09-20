@@ -1,0 +1,18 @@
+{
+  "pages": [
+    {
+      "path": "pages/poc/index",
+      "style": {
+        "navigationBarTitleText": "认证验证",
+        "navigationBarBackgroundColor": "#2563eb",
+        "navigationBarTextStyle": "white"
+      }
+    }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "物业 Agent",
+    "navigationBarBackgroundColor": "#ffffff",
+    "backgroundColor": "#f4f7fb"
+  }
+}

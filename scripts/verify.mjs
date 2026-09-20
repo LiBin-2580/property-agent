@@ -50,6 +50,11 @@ function verifyDaily() {
   run({ name: '前端构建（vite build）' }, npmCmd, ['run', 'build:web'])
   run({ name: '前端单元测试（vitest）' }, npmCmd, ['run', 'test:web'])
 
+  // P012 小程序：严格类型、请求适配单元测试和微信小程序构建。
+  run({ name: '小程序类型检查（vue-tsc）' }, npmCmd, ['run', 'typecheck:miniapp'])
+  run({ name: '小程序单元测试（vitest）' }, npmCmd, ['run', 'test:miniapp'])
+  run({ name: '小程序构建（uni-app mp-weixin）' }, npmCmd, ['run', 'build:miniapp'])
+
   // 契约：OpenAPI 规范校验（TEST-CON-001）与生成 Client 一致性（TEST-CON-002）
   // Redocly 的版本检查在部分 Windows/Node 组合退出时触发 libuv async handle
   // 断言；CI=1 仅关闭联网版本检查，不改变 OpenAPI lint 规则或结果。
