@@ -39,12 +39,12 @@ onShow(load)
 <template>
   <view class="app-page with-tab-bar">
     <view class="hero-panel">
-      <view class="hero-topline">
-        <text class="hero-eyebrow">OWNER SERVICE</text>
-        <text class="logout-link" @click="session.logout">退出登录</text>
-      </view>
+      <text class="hero-eyebrow">OWNER SERVICE</text>
       <text class="hero-title">您好，{{ owner?.name ?? '业主' }}</text>
       <text class="hero-subtitle">查看房屋、账单和报修进度，随时联系物业。</text>
+      <view class="hero-actions">
+        <button class="logout-button" @click="session.logout">退出登录</button>
+      </view>
     </view>
 
     <PageState v-if="loading" type="loading" message="正在加载首页数据…" />
@@ -81,8 +81,8 @@ onShow(load)
 </template>
 
 <style scoped>
-.hero-topline { display: flex; align-items: center; justify-content: space-between; }
-.logout-link { padding: 8rpx 2rpx; color: rgba(255, 255, 255, .9); font-size: 23rpx; }
+.hero-actions { display: flex; justify-content: flex-end; margin-top: 18rpx; }
+.logout-button { min-height: 58rpx; margin: 0; padding: 0 24rpx; border: 1rpx solid rgba(255, 255, 255, .42); border-radius: 999rpx; color: #fff; background: rgba(255, 255, 255, .14); font-size: 23rpx; line-height: 58rpx; }
 .unit-card { padding: 6rpx 28rpx; }
 .unit-row { display: flex; align-items: center; justify-content: space-between; padding: 26rpx 0; border-bottom: 1rpx solid var(--pa-border); }
 .unit-row:last-child { border-bottom: 0; }
