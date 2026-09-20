@@ -1,12 +1,37 @@
 {
   "pages": [
     {
+      "path": "pages/login/index",
+      "style": {
+        "navigationStyle": "custom"
+      }
+    },
+    {
       "path": "pages/poc/index",
       "style": {
         "navigationBarTitleText": "认证验证",
         "navigationBarBackgroundColor": "#2563eb",
         "navigationBarTextStyle": "white"
       }
+    }
+  ],
+  "subPackages": [
+    {
+      "root": "pages-owner",
+      "pages": [
+        { "path": "home/index", "style": { "navigationStyle": "custom" } },
+        { "path": "work-orders/index", "style": { "navigationBarTitleText": "我的报修" } },
+        { "path": "bills/index", "style": { "navigationBarTitleText": "物业账单" } },
+        { "path": "conversations/index", "style": { "navigationBarTitleText": "物业服务" } }
+      ]
+    },
+    {
+      "root": "pages-repair",
+      "pages": [
+        { "path": "home/index", "style": { "navigationStyle": "custom" } },
+        { "path": "work-orders/index", "style": { "navigationBarTitleText": "我的维修工单" } },
+        { "path": "profile/index", "style": { "navigationBarTitleText": "我的" } }
+      ]
     }
   ],
   "globalStyle": {
