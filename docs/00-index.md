@@ -1,7 +1,7 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.68.6
+version: 1.68.8
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -84,7 +84,7 @@ related_documents:
 - `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.3.14；P010-12 并发 Review 通过，真实日期复核/录屏/签字待完成，负责人曾旭辉）
 - `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.22；P010-01～15 已完成代码、自动回归、统一门禁和独立 Review，下一次自然到期样本人工复验及录屏/签字 Pending；问题追踪表 `tasks/P010-uat-issue-tracker.md`）
 - `docs/plans/active/P011-m9-demo-experience-improvements.md`（Active v1.0.7，Independent Review Approved；含 IMP-007 终态最终刷新与失败重试）
-- `docs/plans/active/P012-owner-repair-miniapp.md`（Active v1.3.1；P012-3 取消申请契约漂移已修复，重启 Java 后人工复验 Pending）
+- `docs/plans/active/P012-owner-repair-miniapp.md`（Active v1.5.0；P012-1～3 完成，P012-4 自动实现完成、真实 Agent 人工走查 Pending）
 
 Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~17、P007→V18~V20、P008→V21~V22、P009→V23~V24（已确认占用），见 `docs/PLANS.md` §2。
 

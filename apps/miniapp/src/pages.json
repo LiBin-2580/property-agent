@@ -25,7 +25,8 @@
         { "path": "work-orders/detail", "style": { "navigationBarTitleText": "报修详情" } },
         { "path": "bills/index", "style": { "navigationBarTitleText": "物业账单", "enablePullDownRefresh": true } },
         { "path": "bills/detail", "style": { "navigationBarTitleText": "账单详情" } },
-        { "path": "conversations/index", "style": { "navigationBarTitleText": "物业服务" } }
+        { "path": "conversations/index", "style": { "navigationBarTitleText": "物业服务", "enablePullDownRefresh": true } },
+        { "path": "conversations/detail", "style": { "navigationBarTitleText": "物业对话" } }
       ]
     },
     {
