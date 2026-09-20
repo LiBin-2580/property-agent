@@ -11,6 +11,7 @@ import PageState from '@/components/PageState.vue'
 import {
   conversationStatusLabel,
   isAgentMessage,
+  lastItem,
   processingStateMessage,
   shouldContinueProcessingPolling,
 } from '@/shared/conversationDomain'
@@ -37,7 +38,7 @@ function stopPolling(): void {
 
 function scrollToLatest(): void {
   void nextTick(() => {
-    const last = detail.value?.messages.at(-1)
+    const last = detail.value ? lastItem(detail.value.messages) : undefined
     if (last) scrollTarget.value = `message-${last.id}`
   })
 }

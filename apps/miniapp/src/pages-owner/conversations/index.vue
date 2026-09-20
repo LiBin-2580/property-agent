@@ -12,6 +12,7 @@ import PageState from '@/components/PageState.vue'
 import {
   conversationPreview,
   conversationStatusLabel,
+  lastItem,
 } from '@/shared/conversationDomain'
 import { useSession } from '@/stores/session'
 
@@ -120,7 +121,7 @@ onReachBottom(() => load(false))
         <view class="card-row"><text class="card-title">物业对话</text><text class="status-badge">{{ conversationStatusLabel(item.status) }}</text></view>
         <text class="preview">{{ conversationPreview(item) }}</text>
         <view class="card-footer">
-          <text>{{ new Date(item.messages.at(-1)?.createdAt ?? '').toLocaleString() }}</text>
+          <text>{{ new Date(lastItem(item.messages)?.createdAt ?? '').toLocaleString() }}</text>
           <text v-if="item.processingState === 'PROCESSING'" class="processing">处理中…</text>
         </view>
       </button>

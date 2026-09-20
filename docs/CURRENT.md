@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 2.2.1
+version: 2.2.2
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -113,7 +113,7 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
 - P009-M8（Agent 治理、审计与运营看板）：**Active，UAT follow-up Review Approved**。桌面页面、缴费承诺登记和移动端 UAT 已通过；下一次自然到期样本的完成审计复验、录屏、签字 Pending。
 - P010-M10（UAT 问题修复）：**Active，P010-15 Review Approved**。P010-01～15 已完成代码、自动回归和完整门禁；下一次自然到期样本人工复验、录屏和签字 Pending。
 - P011-M9（演示环境与 Agent 可观察性改进）：**Active，IMP-007 Review Approved**。演示库重置、三服务健康、维修决策/业主隔离、L2 时间线、拒单后重新决策、对象分页/搜索、管理端截图及终态最终刷新均已验证。IMP-006 保留为后续增强，不扩大自动执行权限。
-- P012（业主端与维修端微信小程序）：**Active，P012-1～3 完成，P012-4 自动实现完成**。对话列表/新建/详情/发送、Agent 状态轮询、最终回复、引用依据和转人工提示已完成；小程序 18 项测试、类型与 mp-weixin 构建通过。等待启动真实 Agent Runtime 完成人工走查。
+- P012（业主端与维修端微信小程序）：**Active，P012-1～3 完成，P012-4 人工走查中**。首次微信运行详情页因 `Array.prototype.at()` 兼容性中断渲染，现已改为下标 helper；小程序 19 项测试、类型和构建通过，编译产物无 `.at(`。Java/Runtime 已就绪，等待重新编译后复验 Agent 回复与转人工。
 
 ## 下一步
 
@@ -142,7 +142,7 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
 - `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.3.14；P010-12 并发 Review 通过，真实日期复核/录屏/签字待完成，负责人曾旭辉）
 - `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.22；P010-01～15 已完成实现、自动验证和独立 Review，下一次自然到期人工复验/录屏/签字 Pending）
 - `docs/plans/active/P011-m9-demo-experience-improvements.md`（Active v1.0.7；Independent Review Approved）
-- `docs/plans/active/P012-owner-repair-miniapp.md`（Active v1.5.0；P012-1～3 完成，P012-4 人工走查 Pending）
+- `docs/plans/active/P012-owner-repair-miniapp.md`（Active v1.5.1；P012-4 兼容性修复后人工复验 Pending）
 
 ## 当前验证状态
 

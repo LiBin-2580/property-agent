@@ -1,7 +1,7 @@
 ---
 title: 业主端与维修端微信小程序实施计划
 status: Active
-version: 1.5.0
+version: 1.5.1
 owner: 曾旭辉
 reviewers:
   - 李彬
@@ -266,6 +266,7 @@ apps/miniapp/
 - `uni.chooseMedia` 官方类型在当前 DCloud 版本声明为 callback API，不能依赖 Promise 返回；P012-3 使用显式 callback→Promise 适配。多图按同一 `files` 字段逐张上传，任一失败保留已创建工单并显示部分成功提示。
 - P012-3 人工走查发现 OpenAPI 已声明 `requestCancelWorkOrder`，但 Java `OwnerWorkOrderController` 未实现端点，且 `canCancel` 始终错误返回 false。失败集成测试先复现后，补齐业主取消申请端点、绑定授权、状态/版本校验、时间线和 `canCancel` 计算；完整工单集成测试 21/21 通过。
 - P012-4 不能复用浏览器 `document.visibilityState`；小程序轮询改用 `onShow/onHide/onUnload` 生命周期。每个 tick 先拉详情再判断终态，加载失败继续轮询，避免复现 IMP-007 漏掉最后一条 Agent 回复。
+- P012-4 首次微信运行在详情页因 `Array.prototype.at()` 不受当前基础库稳定支持而中断渲染；改用兼容下标 helper，并增加空/非空数组回归。构建产物静态检查确认 `.at(` 为零。
 
 ## 14 决策日志
 
@@ -301,3 +302,4 @@ P012-4 自动部分已完成：对话列表/分页、新建诉求、详情消息
 - 2026-09-20：v1.3.1 修复 P012-3 走查发现的业主取消申请后端契约漂移；WorkOrderIntegrationTest 21/21 通过，等待重启 Java 后复验。
 - 2026-09-20：v1.4.0 完成 P012-3 人工复验并收口，进入 P012-4 物业对话。
 - 2026-09-20：v1.5.0 完成 P012-4 自动实现与 18 项回归，等待真实 Agent Runtime 人工走查。
+- 2026-09-20：v1.5.1 修复微信详情页 `.at()` 兼容性空白，测试增至 19 项，构建产物无 `.at(`。

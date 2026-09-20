@@ -5,6 +5,10 @@ import type {
 
 type ProcessingState = OwnerConversationResponse['processingState']
 
+export function lastItem<T>(items: readonly T[]): T | undefined {
+  return items.length > 0 ? items[items.length - 1] : undefined
+}
+
 export function conversationStatusLabel(status: ConversationStatus): string {
   const labels: Record<ConversationStatus, string> = {
     OPEN: '待处理',
@@ -31,7 +35,7 @@ export function shouldContinueProcessingPolling(state: ProcessingState, loaded: 
 }
 
 export function conversationPreview(conversation: OwnerConversationResponse): string {
-  return conversation.messages.at(-1)?.content || '暂无消息'
+  return lastItem(conversation.messages)?.content || '暂无消息'
 }
 
 export function isAgentMessage(senderType: string): boolean {

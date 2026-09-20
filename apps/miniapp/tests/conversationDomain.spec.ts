@@ -5,6 +5,7 @@ import type { OwnerConversationResponse } from '@property-agent/api-client'
 import {
   conversationPreview,
   conversationStatusLabel,
+  lastItem,
   processingStateMessage,
   shouldContinueProcessingPolling,
 } from '@/shared/conversationDomain'
@@ -32,5 +33,10 @@ describe('owner conversation presentation', () => {
       ],
     } satisfies OwnerConversationResponse
     expect(conversationPreview(conversation)).toBe('最新回复')
+  })
+
+  it('reads the final item without relying on Array.prototype.at', () => {
+    expect(lastItem(['first', 'last'])).toBe('last')
+    expect(lastItem([])).toBeUndefined()
   })
 })
