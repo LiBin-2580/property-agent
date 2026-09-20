@@ -167,7 +167,7 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         var unitNames = units.findUnitNames(ctx.tenantId(), values.stream().map(WorkOrder::getUnitId).distinct().toList());
         return values.stream().map(w -> new WorkOrderDtos.OwnerWorkOrderResponse(w.getId(), w.getNo(), w.getUnitId(),
                 unitNames.get(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), w.isCancelRequested(),
-                false, w.getCreatedAt(), w.getCompletedAt(), version(w))).toList();
+                canOwnerCancel(w), w.getCreatedAt(), w.getCompletedAt(), version(w))).toList();
     }
 
     private String ownerContactName(UUID ownerId, java.util.Map<UUID, OwnerAccountBrief> briefs) {
@@ -388,6 +388,33 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
             workItemService.createWorkItemIfAbsent(ctx.tenantId(), ctx.communityId(), "WORK_ORDER_INSPECTION", id, request.comment() == null ? "业主反馈未解决" : request.comment(), null, key);
         }
         recordEvent(ctx, id, "OWNER_FEEDBACK", wo.getStatus(), wo.getStatus(), "OWNER", ctx.operatorId(), "业主", request.comment());
+        return toOwnerResponse(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
+    }
+
+    @Transactional
+    public WorkOrderDtos.OwnerWorkOrderResponse requestOwnerCancellation(
+            UUID id, String ifMatch, WorkOrderDtos.OwnerCancelRequest request) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx.tenantId(), ctx.communityId());
+        WorkOrder wo = repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound);
+        if (!hasAuthority("ROLE-005") || !bindings.isBound(ctx.tenantId(), ctx.operatorId(), wo.getUnitId())) {
+            throw notFound();
+        }
+        long expected;
+        try {
+            expected = Long.parseLong(ifMatch);
+        } catch (NumberFormatException ex) {
+            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST, "If-Match 版本号无效");
+        }
+        if (versionNumber(wo) != expected) throw versionConflict();
+        if (!canOwnerCancel(wo)) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "当前状态不允许提交取消申请");
+        }
+        if (repository.requestOwnerCancellation(ctx.tenantId(), id, versionNumber(wo), request.reason()) == 0) {
+            throw versionConflict();
+        }
+        recordEvent(ctx, id, "CANCEL_REQUESTED", wo.getStatus(), wo.getStatus(),
+                "OWNER", ctx.operatorId(), "业主", request.reason());
         return toOwnerResponse(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
     }
 
@@ -811,7 +838,8 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
     private UUID recordEventWithId(TenantContext c, UUID id, String action, String from, String to, String type, UUID actorId, String name, String comment) { WorkOrderEvent e = new WorkOrderEvent(); e.setId(UUID.randomUUID()); e.setTenantId(c.tenantId()); e.setCommunityId(c.communityId()); e.setWorkOrderId(id); e.setAction(action); e.setFromState(from); e.setToState(to); e.setActorType(type); e.setActorId(actorId); e.setActorName(name); e.setComment(comment); e.setOccurredAt(Instant.now()); repository.insertEvent(e); return e.getId(); }
     private String version(WorkOrder w) { return w.getVersion() == null ? "0" : String.valueOf(w.getVersion()); }
     private WorkOrderDtos.WorkOrderResponse toStaffResponse(WorkOrder w) { return new WorkOrderDtos.WorkOrderResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), ownerName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), w.getRiskLevel(), w.getAssignedRepairerId(), repairerName(w.getAssignedRepairerId()), w.getExpectedCompletionAt(), w.isCancelRequested(), w.getCreatedAt(), w.getUpdatedAt(), version(w)); }
-    private WorkOrderDtos.OwnerWorkOrderResponse toOwnerResponse(WorkOrder w) { return new WorkOrderDtos.OwnerWorkOrderResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), w.isCancelRequested(), false, w.getCreatedAt(), w.getCompletedAt(), version(w)); }
+    private WorkOrderDtos.OwnerWorkOrderResponse toOwnerResponse(WorkOrder w) { return new WorkOrderDtos.OwnerWorkOrderResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), w.isCancelRequested(), canOwnerCancel(w), w.getCreatedAt(), w.getCompletedAt(), version(w)); }
+    private boolean canOwnerCancel(WorkOrder w) { return !w.isCancelRequested() && Set.of(WorkOrder.STATUS_PENDING_INFO, WorkOrder.STATUS_PENDING_ASSIGNMENT, WorkOrder.STATUS_PENDING_ACCEPTANCE).contains(w.getStatus()); }
     private WorkOrderDtos.WorkOrderDetailResponse toStaffDetail(WorkOrder w) { return new WorkOrderDtos.WorkOrderDetailResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), ownerName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), w.getRiskLevel(), w.getRecommendedRepairerId(), repairerName(w.getRecommendedRepairerId()), w.getRecommendationReason(), w.getClassificationConfidence(), w.getL3Reason(), w.getClassifiedAt(), w.getAssignedRepairerId(), repairerName(w.getAssignedRepairerId()), w.getExpectedCompletionAt(), w.isCancelRequested(), w.getCancelRequestReason(), w.getRejectReason(), w.getOwnerFeedback(), w.isReopenRequested(), w.isClosedWithoutOwnerConfirmation(), files(w.getId()), assignmentHistory(w.getId()), timeline(w.getId()), w.getCreatedAt(), version(w)); }
     private WorkOrderDtos.OwnerWorkOrderDetailResponse toOwnerDetail(WorkOrder w) { return new WorkOrderDtos.OwnerWorkOrderDetailResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), latestEventComment(w.getId(), "PROGRESS_RECORDED"), latestEventComment(w.getId(), "COMPLETED"), w.isCancelRequested(), w.isReopenRequested(), w.isClosedWithoutOwnerConfirmation(), files(w.getId()), ownerTimeline(w.getId()), w.getCreatedAt(), version(w)); }
     private String unitName(UUID id) { return units.findUnitNames(context().tenantId(), List.of(id)).get(id); }

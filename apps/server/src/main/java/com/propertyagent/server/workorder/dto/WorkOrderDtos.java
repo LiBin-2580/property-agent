@@ -22,6 +22,7 @@ public final class WorkOrderDtos {
     public record TimeoutSettingsResponse(int effectiveAcceptanceTimeoutMinutes, int effectiveInspectionTimeoutHours, String source, String version) { }
     public record WorkOrderPage(long offset, long limit, long total, List<WorkOrderResponse> items) { }
     public record OwnerWorkOrderPage(long offset, long limit, long total, List<OwnerWorkOrderResponse> items) { }
+    public record OwnerCancelRequest(@NotBlank @Size(max = 500) String reason) { }
     public record WorkOrderResponse(UUID id, String no, UUID unitId, String unitName, String ownerName,
             String category, String description, String status, String riskLevel, UUID assignedRepairerId,
             String assignedRepairerName, Instant expectedCompletionAt, boolean cancelRequested,

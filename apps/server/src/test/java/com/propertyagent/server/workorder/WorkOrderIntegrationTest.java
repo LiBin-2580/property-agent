@@ -266,6 +266,33 @@ class WorkOrderIntegrationTest {
     }
 
     @Test
+    void ownerCanRequestCancellationWithoutCancellingTheWorkOrder() throws Exception {
+        Auth owner = loginOwner();
+        JsonNode created = createOwnerOrder(owner, "owner-cancel-request", "厨房漏水后已自行处理");
+        assertTrue(created.get("canCancel").asBoolean(), "派单前应允许业主提交取消申请");
+
+        JsonNode requested = json(mockMvc.perform(post("/api/v1/owner/work-orders/" + created.get("id").asText() + "/cancel-request")
+                        .with(xsrf(owner))
+                        .header("If-Match", created.get("version").asText())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"问题已自行解决\"}"))
+                .andExpect(status().isAccepted()).andReturn());
+
+        assertEquals("PENDING_ASSIGNMENT", requested.get("status").asText());
+        assertTrue(requested.get("cancelRequested").asBoolean());
+        assertFalse(requested.get("canCancel").asBoolean());
+
+        JsonNode detail = json(mockMvc.perform(get("/api/v1/owner/work-orders/" + created.get("id").asText())
+                        .with(xsrf(owner)))
+                .andExpect(status().isOk()).andReturn());
+        assertTrue(detail.get("cancelRequested").asBoolean());
+        JsonNode event = detail.get("timeline").get(detail.get("timeline").size() - 1);
+        assertEquals("CANCEL_REQUESTED", event.get("action").asText());
+        assertEquals("PENDING_ASSIGNMENT", event.get("fromState").asText());
+        assertEquals("PENDING_ASSIGNMENT", event.get("toState").asText());
+    }
+
+    @Test
     void managerRejectsUnknownUnitAndOwnerCannotReadAnotherTenantOrder() throws Exception {
         Auth manager = loginManager();
         mockMvc.perform(post("/api/v1/work-orders").with(xsrf(manager)).header("Idempotency-Key", "manager-create-1").contentType(MediaType.APPLICATION_JSON)

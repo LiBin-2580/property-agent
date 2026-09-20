@@ -1,7 +1,7 @@
 ---
 title: 业主端与维修端微信小程序实施计划
 status: Active
-version: 1.3.0
+version: 1.3.1
 owner: 曾旭辉
 reviewers:
   - 李彬
@@ -263,6 +263,7 @@ apps/miniapp/
 - CLI automation/service port 失败不影响手工平台 UAT；人工在同一 DevTools 版本验证两种 Principal 的登录、Session 和 CSRF 退出全部成功。
 - uni-app 原生 tabBar 不能按 Principal 动态切换两套菜单；P012-2 使用受身份约束的自定义底部导航，业主 4 项、维修 3 项，导航模型通过纯函数测试隔离。
 - `uni.chooseMedia` 官方类型在当前 DCloud 版本声明为 callback API，不能依赖 Promise 返回；P012-3 使用显式 callback→Promise 适配。多图按同一 `files` 字段逐张上传，任一失败保留已创建工单并显示部分成功提示。
+- P012-3 人工走查发现 OpenAPI 已声明 `requestCancelWorkOrder`，但 Java `OwnerWorkOrderController` 未实现端点，且 `canCancel` 始终错误返回 false。失败集成测试先复现后，补齐业主取消申请端点、绑定授权、状态/版本校验、时间线和 `canCancel` 计算；完整工单集成测试 21/21 通过。
 
 ## 14 决策日志
 
@@ -291,3 +292,4 @@ P012-3 自动部分已完成：账单列表/状态筛选/分页/详情和字段�
 - 2026-09-20：v1.2.0 完成 P012-2 自动实现与 11 项回归，等待微信开发者工具人工检查首页、导航和退出。
 - 2026-09-20：v1.2.1 完成 P012-2 人工检查与安全区修复，P012-2 收口。
 - 2026-09-20：v1.3.0 完成 P012-3 自动实现与 15 项回归，等待微信开发者工具业务走查。
+- 2026-09-20：v1.3.1 修复 P012-3 走查发现的业主取消申请后端契约漂移；WorkOrderIntegrationTest 21/21 通过，等待重启 Java 后复验。

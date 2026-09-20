@@ -102,6 +102,15 @@ public class WorkOrderRepository {
                 reason, tenantId, id, version);
     }
 
+    public int requestOwnerCancellation(UUID tenantId, UUID id, long version, String reason) {
+        return jdbc.update("""
+                UPDATE work_order
+                   SET cancel_requested=TRUE, cancel_request_reason=?, updated_at=NOW(), version=version+1
+                 WHERE tenant_id=? AND id=? AND version=? AND cancel_requested=FALSE
+                   AND status IN ('PENDING_INFO','PENDING_ASSIGNMENT','PENDING_ACCEPTANCE')
+                """, reason, tenantId, id, version);
+    }
+
     public int rejectWorkOrder(UUID tenantId, UUID id, long version, String reason) {
         return jdbc.update("UPDATE work_order SET status='REJECTED', reject_reason=?, updated_at=NOW(), version=version+1 WHERE tenant_id=? AND id=? AND version=?",
                 reason, tenantId, id, version);
