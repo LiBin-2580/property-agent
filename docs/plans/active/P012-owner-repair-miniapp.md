@@ -1,7 +1,7 @@
 ---
 title: 业主端与维修端微信小程序实施计划
 status: Active
-version: 1.0.1
+version: 1.1.0
 owner: 曾旭辉
 reviewers:
   - 李彬
@@ -180,7 +180,7 @@ apps/miniapp/
 
 ## 8 编码就绪门禁
 
-当前结论：**P012-1 Ready；P012-2～6 Not Ready**。
+当前结论：**Ready**。
 
 已确认：
 
@@ -189,16 +189,13 @@ apps/miniapp/
 - 先按现有功能实现；管理端和视频新增功能不属于 P012。
 - 现有角色、权限、API、状态机和 Agent 边界不变。
 
-Blocking：
-
-- `BLK-P012-003`：小程序复用 Session + CSRF 尚未在微信开发者工具中完成最小 PoC；这是 P012-2 以后页面开发的技术门禁。
-
 已关闭：
 
 - `BLK-P012-001`（Closed，2026-09-20）：确认 uni-app + Vue 3 + TypeScript、本地账号登录、原 Web 保留。
 - `BLK-P012-002`（Closed，2026-09-20）：F001、ADR-016 转 Active，稳定文档完成 P012 增量传播。
+- `BLK-P012-003`（Closed，2026-09-20）：微信开发者工具人工验证业主/维修登录、Session 查询和 CSRF 退出全部通过，证据见 `evidence/P012-miniapp-evidence.md`。
 
-允许执行 P012-1 的最小工程 Spike 与认证 PoC；BLK-P012-003 关闭前禁止批量页面迁移、关闭安全机制或修改核心业务。
+关联稳定文档均为 Active、追踪矩阵为 Ready、无未关闭 Blocking，允许按 P012-2～6 顺序实施。
 
 ## 9 变更传播规则
 
@@ -246,7 +243,7 @@ Blocking：
 - [x] 2026-09-20：确认 uni-app + Vue 3 + TypeScript、本地账号登录和原 Web 回退边界，关闭 BLK-P012-001。
 - [x] 2026-09-20：F001/ADR-016 转 Active，完成稳定文档传播与编码就绪复核，关闭 BLK-P012-002。
 - [x] P012-1a：最小工程、Cookie/CSRF transport、单元测试、真实 Java API 集成与 mp-weixin 构建。
-- [ ] P012-1b：微信开发者工具人工执行两种身份认证链路并留证，关闭 BLK-P012-003。
+- [x] 2026-09-20：P012-1b 微信开发者工具完成业主/维修登录、Session 和 CSRF 退出，归档 6 张证据并关闭 BLK-P012-003。
 - [ ] P012-2：基础 UI 与导航。
 - [ ] P012-3：业主账单与报修。
 - [ ] P012-4：业主物业对话。
@@ -261,6 +258,7 @@ Blocking：
 - 参考视频的若干功能在当前项目没有服务端事实；首期只迁移已有能力。
 - DCloud 5.26 Vue 3 正式版依赖仍锁定 Vite 5.2.8；`npm audit` 在 Vitest 升级到 3.2.7 后为 critical=0，但仍有 13 个 high，主要来自 DCloud 构建链。P012 本地演示继续记录，正式发布前必须升级或更换有安全维护的基线。
 - 微信开发者工具 Stable v2.01.2510280 能导入构建产物，但当前机器 CLI automation/service port 启动超时；真实 Java API 同语义 transport 集成测试 2/2 已通过，平台 UI 仍需人工点击完成最终认证证据。
+- CLI automation/service port 失败不影响手工平台 UAT；人工在同一 DevTools 版本验证两种 Principal 的登录、Session 和 CSRF 退出全部成功。
 
 ## 14 决策日志
 
@@ -272,10 +270,11 @@ Blocking：
 
 ## 15 结果与复盘
 
-P012-1 已完成可构建的 uni-app 最小工程、内存 Cookie jar、`uni.request` transport、CSRF、Problem Details、业主/维修认证 API 和验证页面。Cookie/HTTP 单元测试 6/6、真实 Java API 认证集成测试 2/2、`vue-tsc` 与 mp-weixin 构建通过；构建产物明确调用 uni request 并传递 Cookie/XSRF Header。由于当前微信开发者工具自动化端口启动失败，`BLK-P012-003` 保持打开，P012-2 暂不开始。
+P012-1 已完成可构建的 uni-app 最小工程、内存 Cookie jar、`uni.request` transport、CSRF、Problem Details、业主/维修认证 API 和验证页面。Cookie/HTTP 单元测试 6/6、真实 Java API 认证集成测试 2/2、`vue-tsc` 与 mp-weixin 构建通过；微信开发者工具人工 UAT 两种身份全部通过并归档 6 张截图。`BLK-P012-003` 已关闭，P012-2 可开始。
 
 ## 16 修订记录
 
 - 2026-09-20：创建 Review v0.1.0，冻结首期范围、参考视频映射、六个实施里程碑和三个 Blocking。
 - 2026-09-20：确认技术与范围，F001/ADR-016/P012 转 Active v1.0.0；关闭 BLK-P012-001/002，保留认证 PoC 门禁 BLK-P012-003。
 - 2026-09-20：v1.0.1 完成 P012-1 代码、单元/真实 API 集成验证和微信构建；记录 DCloud 上游依赖风险与开发者工具自动化端口阻塞，等待人工平台 UAT 关闭 BLK-P012-003。
+- 2026-09-20：v1.1.0 完成 P012-1 微信开发者工具人工 UAT，关闭 BLK-P012-003；编码就绪结论更新为 Ready。

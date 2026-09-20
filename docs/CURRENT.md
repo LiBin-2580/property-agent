@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 2.0.1
+version: 2.1.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -113,21 +113,21 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
 - P009-M8（Agent 治理、审计与运营看板）：**Active，UAT follow-up Review Approved**。桌面页面、缴费承诺登记和移动端 UAT 已通过；下一次自然到期样本的完成审计复验、录屏、签字 Pending。
 - P010-M10（UAT 问题修复）：**Active，P010-15 Review Approved**。P010-01～15 已完成代码、自动回归和完整门禁；下一次自然到期样本人工复验、录屏和签字 Pending。
 - P011-M9（演示环境与 Agent 可观察性改进）：**Active，IMP-007 Review Approved**。演示库重置、三服务健康、维修决策/业主隔离、L2 时间线、拒单后重新决策、对象分页/搜索、管理端截图及终态最终刷新均已验证。IMP-006 保留为后续增强，不扩大自动执行权限。
-- P012（业主端与维修端微信小程序）：**Active，P012-1 自动验证完成、平台人工 UAT Pending**。uni-app 最小工程、Session/CSRF transport、业主/维修验证页已完成；单元 6/6、真实 Java API 集成 2/2、类型与 mp-weixin 构建通过。微信开发者工具 CLI 自动化端口在当前机器启动超时，BLK-P012-003 保持打开，P012-2 尚未开始。
+- P012（业主端与维修端微信小程序）：**Active，编码就绪 Ready**。P012-1 最小工程、Session/CSRF transport、业主/维修验证页已完成；单元 6/6、真实 Java API 集成 2/2、类型与 mp-weixin 构建通过。微信开发者工具人工完成两种身份“登录→Session→CSRF 退出”，6 张证据已归档，BLK-P012-003 关闭，进入 P012-2 基础 UI 与导航。
 
 ## 下一步
 
 1. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 `WORK_ITEM_COMPLETED / PENDING → DONE`；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
 2. **M8 关闭与 M9**：上述人工项通过后归档 P009/P010，再启动容量、性能、eval、恢复演练和比赛交付包。P010-11 新鲜账单页面补证已于 2026-09-14 完成。
 3. **M9 演示改进收尾**：补管理端维修 Agent 决策卡片截图；提交后再运行依赖 Git clean/index 状态的 Client 无漂移统一门禁。
-4. **P012 小程序门禁**：在微信开发者工具人工执行业主/维修“登录→验证会话→退出”两条链路并留证；通过后关闭 BLK-P012-003，再进入基础 UI 与页面迁移。
+4. **P012 小程序**：实施 P012-2 基础 UI、业主/维修分区导航与身份守卫；保持原 Web 回退。
 
 ## 当前阻塞
 
 - `BLK-DEL-003`（实现门禁）：M2 部分已关闭（2026-08-19），M3 部分已关闭（2026-08-20），M4 部分已关闭（2026-08-23），M5 部分已关闭（2026-08-26），M6 部分已关闭（2026-08-22），M7 部分随 P008 执行关闭；无未关闭阻塞。
 - `BLK-SYS-007`（真实 MiMo 联调）：**部分关闭（2026-08-23）**——网关连通成功 + 编造率 0 + 错误路径验证通过；P/R 未达标如实记录（精确率 0.692/召回率 0.667 < 0.90），不降阈值。图片多模态验证留 M9。
 - 无可靠来源的行业数字已排除出项目事实；效率和收益数字仅作为试点假设，不进入 V1 硬性验收。
-- `BLK-P012-001/002` 已于 2026-09-20 关闭；`BLK-P012-003`（Session + CSRF 微信开发者工具 PoC）只阻塞 P012-2～6，不影响 P012-1 或现有 V1/Web。
+- `BLK-P012-001/002/003` 均已于 2026-09-20 关闭；P012 当前无未关闭 Blocking。
 
 ## 活跃计划
 
@@ -142,7 +142,7 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
 - `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.3.14；P010-12 并发 Review 通过，真实日期复核/录屏/签字待完成，负责人曾旭辉）
 - `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.22；P010-01～15 已完成实现、自动验证和独立 Review，下一次自然到期人工复验/录屏/签字 Pending）
 - `docs/plans/active/P011-m9-demo-experience-improvements.md`（Active v1.0.7；Independent Review Approved）
-- `docs/plans/active/P012-owner-repair-miniapp.md`（Active v1.0.1；P012-1 自动验证完成、平台人工 UAT Pending）
+- `docs/plans/active/P012-owner-repair-miniapp.md`（Active v1.1.0；P012-1 完成，P012-2 进行中）
 
 ## 当前验证状态
 
