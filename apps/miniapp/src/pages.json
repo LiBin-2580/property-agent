@@ -20,8 +20,11 @@
       "root": "pages-owner",
       "pages": [
         { "path": "home/index", "style": { "navigationStyle": "custom" } },
-        { "path": "work-orders/index", "style": { "navigationBarTitleText": "我的报修" } },
-        { "path": "bills/index", "style": { "navigationBarTitleText": "物业账单" } },
+        { "path": "work-orders/index", "style": { "navigationBarTitleText": "我的报修", "enablePullDownRefresh": true } },
+        { "path": "work-orders/create", "style": { "navigationBarTitleText": "新建报修" } },
+        { "path": "work-orders/detail", "style": { "navigationBarTitleText": "报修详情" } },
+        { "path": "bills/index", "style": { "navigationBarTitleText": "物业账单", "enablePullDownRefresh": true } },
+        { "path": "bills/detail", "style": { "navigationBarTitleText": "账单详情" } },
         { "path": "conversations/index", "style": { "navigationBarTitleText": "物业服务" } }
       ]
     },

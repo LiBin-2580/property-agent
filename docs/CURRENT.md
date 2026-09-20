@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 2.1.2
+version: 2.1.3
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -113,14 +113,14 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
 - P009-M8（Agent 治理、审计与运营看板）：**Active，UAT follow-up Review Approved**。桌面页面、缴费承诺登记和移动端 UAT 已通过；下一次自然到期样本的完成审计复验、录屏、签字 Pending。
 - P010-M10（UAT 问题修复）：**Active，P010-15 Review Approved**。P010-01～15 已完成代码、自动回归和完整门禁；下一次自然到期样本人工复验、录屏和签字 Pending。
 - P011-M9（演示环境与 Agent 可观察性改进）：**Active，IMP-007 Review Approved**。演示库重置、三服务健康、维修决策/业主隔离、L2 时间线、拒单后重新决策、对象分页/搜索、管理端截图及终态最终刷新均已验证。IMP-006 保留为后续增强，不扩大自动执行权限。
-- P012（业主端与维修端微信小程序）：**Active，P012-1/2 完成**。认证 PoC、正式登录、身份守卫、统一基础 UI、分区导航和真实首页摘要均已通过自动与微信开发者工具人工检查；业主退出入口安全区问题已修复。进入 P012-3 业主账单与报修。
+- P012（业主端与维修端微信小程序）：**Active，P012-1/2 完成，P012-3 自动实现完成**。业主账单列表/筛选/分页/详情和报修列表/创建/图片/详情/取消/反馈已完成；小程序 15 项测试、类型与 mp-weixin 构建通过，等待微信开发者工具业务走查。
 
 ## 下一步
 
 1. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 `WORK_ITEM_COMPLETED / PENDING → DONE`；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
 2. **M8 关闭与 M9**：上述人工项通过后归档 P009/P010，再启动容量、性能、eval、恢复演练和比赛交付包。P010-11 新鲜账单页面补证已于 2026-09-14 完成。
 3. **M9 演示改进收尾**：补管理端维修 Agent 决策卡片截图；提交后再运行依赖 Git clean/index 状态的 Client 无漂移统一门禁。
-4. **P012 小程序**：实施 P012-3 业主账单与报修列表、详情、创建、附件、取消和反馈。
+4. **P012 小程序**：微信开发者工具走查 P012-3 账单与报修链路；通过后实施 P012-4 业主物业对话。
 
 ## 当前阻塞
 
@@ -142,7 +142,7 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
 - `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.3.14；P010-12 并发 Review 通过，真实日期复核/录屏/签字待完成，负责人曾旭辉）
 - `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.22；P010-01～15 已完成实现、自动验证和独立 Review，下一次自然到期人工复验/录屏/签字 Pending）
 - `docs/plans/active/P011-m9-demo-experience-improvements.md`（Active v1.0.7；Independent Review Approved）
-- `docs/plans/active/P012-owner-repair-miniapp.md`（Active v1.2.1；P012-1/2 完成，P012-3 进行中）
+- `docs/plans/active/P012-owner-repair-miniapp.md`（Active v1.3.0；P012-1/2 完成，P012-3 人工走查 Pending）
 
 ## 当前验证状态
 
