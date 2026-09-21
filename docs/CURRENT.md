@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.111.0
+version: 1.112.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -114,11 +114,11 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 ## 进行中
 
 - P012（三端可信智能运营视觉迁移）：**Active v1.1.0，待负责人确认移动端与三端收口边界**。已审计全局 Token、Element Plus 主题、字体依赖、37 个 Vue 文件和编码规范残留；管理端实现已拆至 P013，本计划保留业主/维修 H5 清理、临时兼容别名删除和三端最终验收。
-- P013（管理端可信智能运营前端迁移）：**Active v1.7.0，P013-UI-1～UI-7 已完成**。v2 Token、Element Plus 语义映射、Inter 字体基线、深色导航/浅色工作区、运营工作台、治理运营、收费/知识库/工单列表、台账/导入入口、导入结果/业主管理和客服/工单详情已落地；已迁页面 Legacy 零命中，临时别名只映射 v2 Token，后续由 P013/P012 分阶段删除。Web 128/128，typecheck/build 通过，Lint 0 error/57 个既有 warning；真实 API 页面截图和管理端最终人工验收留在 P013-7。
+- P013（管理端可信智能运营前端迁移）：**Active v1.8.0，P013-UI-1～UI-7 已完成，P013-7 验收进行中**。v2 Token、Element Plus 语义映射、Inter 字体基线、深色导航/浅色工作区、运营工作台、治理运营、收费/知识库/工单列表、台账/导入入口、导入结果/业主管理和客服/工单详情已落地；已迁页面 Legacy 零命中，临时别名只映射 v2 Token，后续由 P013/P012 分阶段删除。Web 128/128，typecheck/build 通过，Lint 0 error/57 个既有 warning；当前正在补真实 API 页面截图、人工验收与 P012 交接清单。
 
 ## 下一步
 
-1. **P013-7 管理端验收与交接**：运行完整门禁与 Legacy 扫描，补齐 `1440 × 900` 工作台/密集列表/Agent 或工单详情截图，完成人工状态、焦点、对比度和 L1/L2/L3 验收，并向 P012 交接兼容别名删除清单。
+1. **P013-7 管理端验收与交接（进行中）**：自动门禁和 Legacy 扫描已通过；继续补齐 `1440 × 900` 工作台/密集列表/Agent 或工单详情截图，完成人工状态、焦点、对比度和 L1/L2/L3 验收，并向 P012 交接兼容别名删除清单。
 2. **P012 移动端与三端收口**：P013 管理端验收完成后迁移登录、业主和维修 H5，删除临时兼容别名并执行三端 Legacy 最终清零。
 3. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 `WORK_ITEM_COMPLETED / PENDING → DONE`；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
 4. **M9 性能与比赛交付**：人工证据完成后，启动容量、性能、eval、恢复演练和比赛交付包。
@@ -143,7 +143,7 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - `docs/plans/completed/P010-m10-uat-issue-fixes.md`（已完成并归档，2026-09-21；M10 UAT 问题修复交付，P010-01～15 Review Approved）
 - `docs/plans/completed/P011-m9-demo-experience-improvements.md`（已完成并归档，2026-09-21；M9 演示环境与 Agent 可观察性改进交付，Independent Review Approved）
 - `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.1.0；三端视觉迁移总控，管理端拆至 P013，移动端与最终清零待确认）
-- `docs/plans/active/P013-admin-trusted-ai-frontend-migration.md`（Active v1.7.0；P013-UI-1～UI-7 完成，下一步 P013-7 管理端验收与交接）
+- `docs/plans/active/P013-admin-trusted-ai-frontend-migration.md`（Active v1.8.0；P013-UI-1～UI-7 完成，P013-7 验收进行中）
 
 ## 当前验证状态
 
