@@ -1,7 +1,7 @@
 ---
 title: 三端可信智能运营视觉系统迁移计划
 status: Active
-version: 1.0.0
+version: 1.1.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -11,6 +11,7 @@ source_of_truth_for:
   - 管理端视觉重构与现有业主端、维修端 H5 的 Legacy 清理边界
   - P012 视觉验收和回滚方式
 related_documents:
+  - docs/plans/active/P013-admin-trusted-ai-frontend-migration.md
   - docs/design-system.md
   - docs/coding-conventions.md
   - docs/03-product-design.md
@@ -22,14 +23,14 @@ related_documents:
 
 ## 1. 目标与最终结果
 
-将 `apps/web` 当前奶油白、暖黑、橙色的 Legacy Zapier 主题完整替换为 `docs/design-system.md` Active v2.0.0 的“可信智能运营（Calm Intelligence）”视觉系统。管理端落地深色导航、浅色工作区、靛蓝品牌操作色和青色 AI 语义；现有业主端、维修端 H5 清除 Legacy 色值和旧 Token，保持可用但不扩大功能，后续小程序直接复用同一语义规范。
+将 `apps/web` 当前奶油白、暖黑、橙色的 Legacy Zapier 主题完整替换为 `docs/design-system.md` Active v2.0.0 的“可信智能运营（Calm Intelligence）”视觉系统。管理端实现与验收已拆分到 `P013`；本计划继续统筹三端顺序，负责现有业主端、维修端 H5 的 Legacy 清理和最终三端收口。
 
 完成后，生产前端源码不得再包含旧主题色值、旧主题 Token 或 `Inter Tight`；管理端在 `1440 × 900`、移动端在 `390 × 844` 有可复核截图，业务行为和权限边界保持不变。
 
 ## 2. 当前工作区状态
 
-- 当前分支：`feat/m9-capacity-performance-delivery`，HEAD `f4d1a2c`。
-- 工作区已有 6 份未提交文档修改：`docs/design-system.md`、`docs/coding-conventions.md`、`docs/03-product-design.md`、`docs/08-quality-spec.md`、`docs/00-index.md`、`docs/CURRENT.md`；这些是本轮已确认的新视觉规范，必须保留。
+- 当前分支：`feat/m9-capacity-performance-delivery`；2026-09-21 检查时 HEAD 为 `653034a`。
+- 工作区有 3 个与视觉计划无关的未跟踪项：`API[Spring Boot API]`、`RP`、`WEB[Vue Web 静态资源]`；必须保留且不得纳入视觉迁移提交。
 - `apps/web/src/shared/styles/tokens.css` 与 `theme.css` 仍定义 `#ff4f00`、`#fffefb`、`#201515` 等 Legacy 色值。
 - `apps/web/src/main.ts` 和 `apps/web/package.json` 仍加载 `Inter Tight`。
 - 37 个 Vue 文件仍引用旧命名 Token；三端 Layout 仍是“骨架”样式，管理端尚未形成深色运营导航。
@@ -39,10 +40,10 @@ related_documents:
 
 ### 3.1 包含
 
-1. 重建全局 Design Token 与 Element Plus 映射，完整采用 Design System v2.0.0 的品牌、AI、中性、语义、间距、字号、圆角、阴影和焦点变量。
+1. 统筹全局 Design Token 与 Element Plus 映射；管理端所需底座由 P013 先行落地，移动端迁移完成后由本计划删除临时兼容别名并完成最终清零。
 2. 删除 `Inter Tight` 依赖与加载，只保留 Inter 和系统中文字体回退。
 3. 将全部 Vue 样式从旧 Token 名迁移到新语义 Token，并清理页面内硬编码颜色、字号和回退色。
-4. 重构管理端 Layout 与工作台视觉层级，保留现有菜单权限、路由和交互行为。
+4. 管理端 Layout、工作台和全部管理页面由 `docs/plans/active/P013-admin-trusted-ai-frontend-migration.md` 独立实施和验收，本计划只汇总其结果。
 5. 调整现有业主端、维修端 H5 壳层到新品牌基线；因两端将改为小程序，本计划不新增 H5 功能或复杂组件。
 6. 新增静态视觉契约测试，阻止旧色值、旧 Token 和 `Inter Tight` 回流。
 7. 生成管理端和两个移动端目标视口截图，执行自动检查和人工视觉验收。
@@ -67,26 +68,24 @@ related_documents:
 
 ## 5. 目标目录与受影响文件
 
-- 视觉底座：`apps/web/src/shared/styles/{tokens,theme}.css`、`apps/web/src/main.ts`、`apps/web/package.json`、`package-lock.json`。
-- 三端壳层与首页：`apps/web/src/layouts/*.vue`、`apps/web/src/admin/AdminHome.vue`、现有 owner/repair 页面。
-- 管理端页面样式：`apps/web/src/admin/**/*.vue`。
+- 共享视觉底座：`apps/web/src/shared/styles/{tokens,theme}.css`、`apps/web/src/main.ts`、`apps/web/package.json`、`package-lock.json`；由 P013 先行迁移，P012 最终删除移动端临时兼容别名。
+- 管理端：全部实现文件、测试和桌面截图由 P013 管理。
+- 移动端壳层与页面：`OwnerLayout.vue`、`RepairLayout.vue`、登录/错误页、现有 owner/repair 页面仍由 P012 管理。
 - 视觉契约测试：`apps/web/src/__tests__/visual-design-system.spec.ts` 与现有 Layout 测试。
 - 视觉证据：`evidence/P012-*.png`。
 - 收口文档：`docs/coding-conventions.md`、`docs/00-index.md`、`docs/CURRENT.md`、`CHANGELOG.md`、本计划。
-- 每个任务级 Spec 最多修改 5 个文件，具体分组见 `tasks/P012-UI-1-*` 至 `tasks/P012-UI-11-*`。
+- 管理端任务级 Spec 由 P013 重建并管理；P012 只保留移动端和三端收口所需 Spec，每份最多修改 5 个文件。
 
 ## 6. 里程碑与实施顺序
 
-1. **UI-1 视觉底座**：先替换 Token、Element Plus 映射和字体依赖，保证全局主题有唯一来源。
-2. **UI-2 管理端壳层**：实现深色导航、浅色工作区、清晰顶部栏和新工作台层级，补视觉契约测试。
-3. **UI-3～UI-7 管理页面清理**：按领域分批迁移旧 Token 与硬编码样式，每批不超过 5 个文件。
-4. **UI-8～UI-9 登录与移动端清理**：迁移登录、错误页、业主/维修 Layout 和现有 H5 页面，不扩展功能。
-5. **UI-10 视觉证据**：在指定视口生成三端截图并核对溢出、焦点、主操作和状态语义。
-6. **UI-11 文档收口**：更新规范残留说明、当前状态、索引、CHANGELOG、计划结果与验证证据。
+1. **P013 管理端先行**：由 P013 完成视觉底座、管理端壳层、工作台、全部管理页面、静态契约和 `1440 × 900` 验收；共享底座允许保留仅供未迁移移动 H5 使用的最小临时别名。
+2. **UI-8～UI-9 登录与移动端清理**：迁移登录、错误页、业主/维修 Layout 和现有 H5 页面，不扩展功能。
+3. **UI-10 三端清零与视觉证据**：删除 P013 临时兼容别名，执行全生产前端 Legacy 零命中，在指定视口生成三端截图并核对溢出、焦点、主操作和状态语义。
+4. **UI-11 文档收口**：汇总 P013 结果，更新规范残留说明、当前状态、索引、CHANGELOG、计划结果与验证证据。
 
 ## 7. 编码与实施就绪门禁
 
-状态：`Pending confirmation`。
+状态：`Pending confirmation`。P013 已拆出但仍为 Review；管理端编码以 P013 的就绪门禁为准。
 
 已确认：Design System v2.0.0 为 Active；迁移不涉及 API、权限、状态机、Migration 或 Agent 写操作；现有业务测试可作为行为不变的回归基线。
 
@@ -96,7 +95,7 @@ related_documents:
 2. 管理端做完整视觉重构；现有业主/维修 H5 只做统一 Token、壳层和 Legacy 清理，正式体验由后续小程序实现。
 3. 不新增图标库，本轮文字导航与 Element Plus 既有能力优先，避免为样式迁移引入依赖。
 
-项目负责人明确确认 P012 后改为 `Ready` 并开始代码修改。
+项目负责人需分别确认 P013 的管理端边界与本计划的移动端/三端收口边界；P013 完成不等于 P012 完成。
 
 ## 8. 变更传播规则
 
@@ -144,9 +143,8 @@ rg -n -i "#ff4f00|#cc3f00|#fffefb|#201515|#36342e|#939084|#c5c0b1|#eceae3|Inter 
 
 - [x] 2026-09-21：完成旧主题、字体、Token、Layout 和 Coding Conventions 残留审计。
 - [x] 2026-09-21：创建 P012 ExecPlan 与任务级 Spec，等待项目负责人确认。
-- [ ] UI-1：视觉底座与字体迁移。
-- [ ] UI-2：管理端壳层、工作台与静态防回流测试。
-- [ ] UI-3～UI-7：管理端各业务页面旧 Token 清理。
+- [x] 2026-09-21：将管理端实现与验收拆分为 P013 Review v0.1.0，P012 保留三端总控与最终清零责任。
+- [ ] P013：视觉底座、管理端壳层、工作台、业务页面和桌面验收。
 - [ ] UI-8～UI-9：登录、错误页和现有移动 H5 清理。
 - [ ] UI-10：三端截图与人工视觉验收。
 - [ ] UI-11：文档、CHANGELOG、计划与 CURRENT 收口。
@@ -155,6 +153,7 @@ rg -n -i "#ff4f00|#cc3f00|#fffefb|#201515|#36342e|#939084|#c5c0b1|#eceae3|Inter 
 ## 12. 发现与意外
 
 - 旧视觉并非只存在于两个全局 CSS：37 个 Vue 文件引用旧命名 Token，直接删除旧变量会造成大面积样式失效，必须分批迁移。
+- 管理端与移动端共享 `tokens.css`、`theme.css` 和字体入口；P013 先行时必须暂留映射到 v2 Token 的最小移动端兼容别名，最终由 P012 删除。
 - `docs/coding-conventions.md` 已无“继续采用旧风格”的有效规则；命中的 Zapier/旧橙色正文是禁止条款，不能删除，否则反而失去防回流约束。
 - `docs/plans/completed/P003-m2-identity-and-ledger.md` 中的旧视觉选择是当时决策记录，属于历史证据，不应篡改。
 - 页面还存在少量 `#fff`、`#f5f5f5`、字号和回退色硬编码，虽不全是旧 Zapier 色值，但违反现行编码规范，本计划一并清理。
@@ -164,6 +163,7 @@ rg -n -i "#ff4f00|#cc3f00|#fffefb|#201515|#36342e|#939084|#c5c0b1|#eceae3|Inter 
 - 2026-09-21：采用“生产实现零 Legacy、历史记录保留”的清理边界，兼顾彻底迁移与决策可追溯性。
 - 2026-09-21：管理端完整落地新风格；现有业主/维修 H5 只做去 Legacy 和统一基线，避免与即将建设的小程序重复投入。
 - 2026-09-21：不新增图标、字体或 UI 依赖，以现有 Element Plus 和 CSS 能力完成迁移。
+- 2026-09-21：P012 作为三端总控，P013 独立负责管理端；共享底座先由 P013 落地，移动端兼容别名由 P012 在三端收口时删除。
 
 ## 14. 结果与复盘
 
@@ -172,4 +172,4 @@ rg -n -i "#ff4f00|#cc3f00|#fffefb|#201515|#36342e|#939084|#c5c0b1|#eceae3|Inter 
 ## 15. 修订记录
 
 - 2026-09-21：创建 Active v1.0.0，记录全量 Legacy 审计、实施边界、任务拆分与验收门禁。
-
+- 2026-09-21：升级 Active v1.1.0；拆出 P013 管理端执行计划，补充共享 Token 两阶段迁移和三端最终清零边界。

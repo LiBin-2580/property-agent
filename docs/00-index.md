@@ -1,7 +1,7 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.70.0
+version: 1.72.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -83,7 +83,8 @@ related_documents:
 - `docs/plans/completed/P009-m8-agent-governance-audit-and-operations.md`（已完成并归档，2026-09-21；M8 Agent 治理、审计与运营看板交付，UAT follow-up Review Approved）
 - `docs/plans/completed/P010-m10-uat-issue-fixes.md`（已完成并归档，2026-09-21；M10 UAT 问题修复交付，P010-01～15 Review Approved）
 - `docs/plans/completed/P011-m9-demo-experience-improvements.md`（已完成并归档，2026-09-21；M9 演示环境与 Agent 可观察性改进交付，Independent Review Approved）
-- `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.0.0；三端可信智能运营视觉迁移，已完成审计与任务拆分，待负责人确认后编码）
+- `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.1.0；三端可信智能运营视觉迁移总控，管理端拆分至 P013，保留移动端与三端最终收口）
+- `docs/plans/active/P013-admin-trusted-ai-frontend-migration.md`（Active v1.0.0；P013-0 边界、任务级 Spec 与基线完成，编码就绪 Ready）
 
 Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~17、P007→V18~V20、P008→V21~V22、P009→V23~V24（已确认占用），见 `docs/PLANS.md` §2。
 
