@@ -103,4 +103,16 @@ onMounted(()=>{load();loadUnits().catch(err=>ElMessage.error(errorMessage(err,'�
     <el-dialog v-model="adjustmentVisible" title="冲销/更正" width="480px"><el-form label-width="80px"><el-form-item label="类型"><el-radio-group v-model="adjustment.type"><el-radio value="REVERSAL">冲销</el-radio><el-radio value="CORRECTION">更正</el-radio></el-radio-group></el-form-item><el-form-item label="金额"><el-input-number v-model="adjustment.amount" :min="0.01" :precision="2" /></el-form-item><el-form-item label="原因"><el-input v-model="adjustment.reason" type="textarea" /></el-form-item></el-form><template #footer><el-button @click="adjustmentVisible=false">取消</el-button><el-button type="primary" @click="submitAdjustment">提交</el-button></template></el-dialog>
   </section>
 </template>
-<style scoped>.bills-page{display:grid;gap:var(--spacing-md)}header h2{margin:0}header p{color:var(--color-text-secondary)}.toolbar{display:flex;gap:var(--spacing-sm);flex-wrap:wrap}.record{margin-bottom:var(--spacing-sm)}.record :deep(.el-card__body){display:flex;justify-content:space-between}.cancel-detail{margin-top:var(--spacing-md)}.allocations{display:grid;gap:var(--spacing-sm);width:100%}.allocation{display:grid;grid-template-columns:1fr 160px 48px;gap:var(--spacing-sm)}.allocation.invalid :deep(.el-input__wrapper),.allocation.invalid :deep(.el-select__wrapper){box-shadow:0 0 0 1px var(--el-color-danger) inset}.allocation-error{grid-column:1/-1;color:var(--el-color-danger);font-size:var(--font-size-sm)}</style>
+<style scoped>
+.bills-page { display: grid; gap: var(--spacing-4); }
+header h2 { margin: 0; color: var(--color-text-primary); font-size: var(--font-size-h2); line-height: var(--line-height-h2); }
+header p { margin: var(--spacing-2) 0 0; color: var(--color-text-secondary); }
+.toolbar { display: flex; gap: var(--spacing-2); flex-wrap: wrap; }
+.record { margin-bottom: var(--spacing-2); border: 1px solid var(--color-border); }
+.record :deep(.el-card__body) { display: flex; justify-content: space-between; }
+.cancel-detail { margin-top: var(--spacing-4); }
+.allocations { display: grid; gap: var(--spacing-2); width: 100%; }
+.allocation { display: grid; grid-template-columns: minmax(0, 1fr) 160px 48px; gap: var(--spacing-2); }
+.allocation.invalid :deep(.el-input__wrapper), .allocation.invalid :deep(.el-select__wrapper) { box-shadow: var(--shadow-focus); }
+.allocation-error { grid-column: 1 / -1; color: var(--color-danger-text); font-size: var(--font-size-secondary); }
+</style>

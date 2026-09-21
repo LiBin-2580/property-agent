@@ -143,5 +143,9 @@ onMounted(load)
 </template>
 
 <style scoped>
-.billing-page{display:grid;gap:var(--spacing-md)}.page-header{display:flex;justify-content:space-between;align-items:flex-start}.page-header h2{margin:0}.page-header p{color:var(--color-text-secondary)}.toolbar{display:flex;gap:var(--spacing-sm)}
+.billing-page { display: grid; gap: var(--spacing-4); }
+.page-header { display: flex; justify-content: space-between; align-items: flex-start; }
+.page-header h2 { margin: 0; color: var(--color-text-primary); font-size: var(--font-size-h2); line-height: var(--line-height-h2); }
+.page-header p { margin: var(--spacing-2) 0 0; color: var(--color-text-secondary); }
+.toolbar { display: flex; gap: var(--spacing-2); }
 </style>

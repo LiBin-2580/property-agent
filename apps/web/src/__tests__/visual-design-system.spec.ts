@@ -4,7 +4,12 @@ import agentControlSource from '@/admin/agent/AgentControlPage.vue?raw'
 import approvalQueueSource from '@/admin/agent/ApprovalQueuePage.vue?raw'
 import auditEventSource from '@/admin/audit/AuditEventPage.vue?raw'
 import adminHomeSource from '@/admin/AdminHome.vue?raw'
+import billGenerationSource from '@/admin/billing/BillGenerationPage.vue?raw'
+import billsSource from '@/admin/billing/BillsPage.vue?raw'
+import chargeStandardSource from '@/admin/billing/ChargeStandardPage.vue?raw'
 import collectionTasksSource from '@/admin/collection/CollectionTasksPage.vue?raw'
+import knowledgeBaseSource from '@/admin/knowledge/KnowledgeBasePage.vue?raw'
+import workOrderListSource from '@/admin/workorders/WorkOrderListPage.vue?raw'
 import adminLayoutSource from '@/layouts/AdminLayout.vue?raw'
 
 const productionModules = import.meta.glob('../**/*.{css,ts,vue}', {
@@ -24,6 +29,14 @@ const governanceSource = [
   approvalQueueSource,
   auditEventSource,
   collectionTasksSource,
+].join('\n')
+
+const billingSource = [
+  billGenerationSource,
+  billsSource,
+  chargeStandardSource,
+  knowledgeBaseSource,
+  workOrderListSource,
 ].join('\n')
 
 describe('管理端视觉系统静态契约', () => {
@@ -80,5 +93,17 @@ describe('管理端视觉系统静态契约', () => {
     expect(governanceSource).toContain('L2 人工审批')
     expect(governanceSource).toContain('L3 人工处理')
     expect(governanceSource).toContain('已暂停')
+  })
+
+  it('收费、知识库与工单列表页面保持 v2 Token 和中文状态层级', () => {
+    expect(billingSource).not.toMatch(/--color-(primary|bg|surface-alt)\b/)
+    expect(billingSource).not.toMatch(/--spacing-(xs|sm|md|lg|xl|2xl|3xl)\b/)
+    expect(billingSource).not.toMatch(/--font-size-(xs|sm|base|md|lg|xl|xxl)\b/)
+    expect(billingSource).not.toContain('--font-family-display')
+    expect(billingSource).not.toMatch(/#[0-9a-f]{3,8}\b/i)
+    expect(billingSource).not.toMatch(/rgba?\s*\(/i)
+    expect(billingSource).not.toMatch(/\sstyle\s*=/i)
+    expect(billingSource).toContain('L3 高风险')
+    expect(billingSource).toContain('可生成')
   })
 })

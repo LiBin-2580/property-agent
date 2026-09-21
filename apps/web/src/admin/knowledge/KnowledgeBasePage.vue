@@ -193,7 +193,7 @@ onMounted(load)
   <div class="knowledge-page">
     <div class="page-toolbar">
       <div class="filters">
-        <el-select v-model="query.status" placeholder="全部状态" clearable style="width: 140px" @change="search">
+        <el-select v-model="query.status" placeholder="全部状态" clearable class="status-select" @change="search">
           <el-option label="草稿" value="DRAFT" />
           <el-option label="已发布" value="PUBLISHED" />
           <el-option label="已停用" value="DISABLED" />
@@ -283,16 +283,20 @@ onMounted(load)
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--spacing-md);
+  margin-bottom: var(--spacing-4);
 }
 
 .filters {
   display: flex;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-2);
+}
+
+.status-select {
+  width: 140px;
 }
 
 .pager {
-  margin-top: var(--spacing-md);
+  margin-top: var(--spacing-4);
   justify-content: flex-end;
 }
 </style>

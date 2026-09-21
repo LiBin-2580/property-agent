@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.107.0
+version: 1.108.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -47,7 +47,7 @@ related_documents:
 
 M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）、P010-M10（UAT 问题修复）和 P011-M9（演示环境与 Agent 可观察性改进）已完成代码实现、自动回归和独立 Review，于 2026-09-21 归档至 `docs/plans/completed/`。下一次自然到期样本的人工复验、正式录屏和签字仍 Pending。
 
-2026-09-21，项目负责人确认三端采用“可信智能运营（Calm Intelligence）”视觉方向：管理端为 AI 运营驾驶舱，业主端为温暖轻服务，维修端为现场任务工作台。`docs/design-system.md` 已升级为 Active v2.0.0，并同步 Product Design、Coding Conventions 与 Quality Spec 的视觉门禁。P013-UI-1～UI-3 已完成 v2 Token、Element Plus 映射、字体迁移、管理端壳层、工作台和治理运营五页迁移，剩余业务页面仍待 UI-4～7 分域迁移；小程序技术架构、认证和 API 仍须另行确认。
+2026-09-21，项目负责人确认三端采用“可信智能运营（Calm Intelligence）”视觉方向：管理端为 AI 运营驾驶舱，业主端为温暖轻服务，维修端为现场任务工作台。`docs/design-system.md` 已升级为 Active v2.0.0，并同步 Product Design、Coding Conventions 与 Quality Spec 的视觉门禁。P013-UI-1～UI-4 已完成 v2 Token、Element Plus 映射、字体迁移、管理端壳层、工作台、治理运营五页和收费/知识库/工单列表五页迁移，剩余业务页面仍待 UI-5～7 分域迁移；小程序技术架构、认证和 API 仍须另行确认。
 
 ## 当前负责人
 
@@ -114,11 +114,11 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 ## 进行中
 
 - P012（三端可信智能运营视觉迁移）：**Active v1.1.0，待负责人确认移动端与三端收口边界**。已审计全局 Token、Element Plus 主题、字体依赖、37 个 Vue 文件和编码规范残留；管理端实现已拆至 P013，本计划保留业主/维修 H5 清理、临时兼容别名删除和三端最终验收。
-- P013（管理端可信智能运营前端迁移）：**Active v1.3.0，P013-UI-1～UI-3 已完成**。v2 Token、Element Plus 语义映射、Inter 字体基线、深色导航/浅色工作区、运营工作台和治理运营五页已落地；已迁页面 Legacy 零命中，临时别名只映射 v2 Token，后续由 P013/P012 分阶段删除。Web 124/124，typecheck/build 通过，Lint 0 error/59 个既有 warning；UI-2 的 1440 × 900 与 390 × 844 浏览器检查通过（Mock API）。
+- P013（管理端可信智能运营前端迁移）：**Active v1.4.0，P013-UI-1～UI-4 已完成**。v2 Token、Element Plus 语义映射、Inter 字体基线、深色导航/浅色工作区、运营工作台、治理运营五页和收费/知识库/工单列表五页已落地；已迁页面 Legacy 零命中，临时别名只映射 v2 Token，后续由 P013/P012 分阶段删除。Web 125/125，typecheck/build 通过，Lint 0 error/57 个既有 warning；UI-2 的 1440 × 900 与 390 × 844 浏览器检查通过（Mock API）。
 
 ## 下一步
 
-1. **P013-UI-4 收费、知识库与工单列表**：迁移账单生成、账单列表、收费标准、知识库和工单列表，保持金额、状态和表单行为不变。
+1. **P013-UI-5 台账、导入与业主管理**：迁移小区台账、楼栋/单元、导入向导、业主账号、联系人和绑定面板，保持上传、确认、错误和绑定流程不变。
 2. **P012 移动端与三端收口**：P013 管理端完成后迁移登录、业主和维修 H5，删除临时兼容别名并执行三端 Legacy 最终清零。
 3. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 `WORK_ITEM_COMPLETED / PENDING → DONE`；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
 4. **M9 性能与比赛交付**：人工证据完成后，启动容量、性能、eval、恢复演练和比赛交付包。
@@ -143,7 +143,7 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - `docs/plans/completed/P010-m10-uat-issue-fixes.md`（已完成并归档，2026-09-21；M10 UAT 问题修复交付，P010-01～15 Review Approved）
 - `docs/plans/completed/P011-m9-demo-experience-improvements.md`（已完成并归档，2026-09-21；M9 演示环境与 Agent 可观察性改进交付，Independent Review Approved）
 - `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.1.0；三端视觉迁移总控，管理端拆至 P013，移动端与最终清零待确认）
-- `docs/plans/active/P013-admin-trusted-ai-frontend-migration.md`（Active v1.3.0；P013-UI-1～UI-3 完成，下一步 P013-UI-4 收费/知识库/工单列表）
+- `docs/plans/active/P013-admin-trusted-ai-frontend-migration.md`（Active v1.4.0；P013-UI-1～UI-4 完成，下一步 P013-UI-5 台账/导入/业主管理）
 
 ## 当前验证状态
 
@@ -157,7 +157,7 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
   - Java：2026-09-15 P010-15 最终统一门禁 731/731，0 failure/error/skip（含公开 `POST /payments` 审计失败整事务回滚回归，此前 Worker 生命周期 3 项既有失败未复现）；2026-09-14 P010-12 Review 后曾为 718/718。
   - 2026-09-13 UAT 修复 Java：首次完整门禁 710 项中 2 项既有 Worker 时序失败，该类单独复跑 3/3；第二次完整门禁 710/710。
   - 2026-09-14 Review follow-up Java：受影响专项 101/101；首次完整 714 项有 1 项旧测试夹具未适配新必填来源字段及 2 项 Worker 时序抖动，修正夹具并复跑安全+Worker 4/4；最终 `clean verify` 714/714，0 failure/error/skip，JAR 生成。
-  - Web：2026-09-21 P013-UI-3 当前门禁 124/124（22 个测试文件）；typecheck、build 全部 exit 0；lint exit 0（59 个既有 warning，未新增）；构建产物已移除 Inter Tight。管理端 UI-2 的 1440×900 与 390×844 浏览器检查通过（脱敏 Mock API）。此前 P013-UI-1/UI-2 门禁分别为 119/119、123/123。
+  - Web：2026-09-21 P013-UI-4 当前门禁 125/125（22 个测试文件）；typecheck、build 全部 exit 0；lint exit 0（57 个既有 warning，未新增）；构建产物已移除 Inter Tight。管理端 UI-2 的 1440×900 与 390×844 浏览器检查通过（脱敏 Mock API）。此前 P013-UI-1/UI-2/UI-3 门禁分别为 119/119、123/123、124/124。
   - Python：2026-09-15 当前完整门禁 130/130、ruff、mypy 通过；覆盖结构化拒绝传播、账单唯一选择及日期/金额消歧。
   - OpenAPI/Client：v1.1.8 校验通过（72 个存量 warning），Client 已按内部工单详情新增维修 Agent 决策只读字段重新生成。
   - Migration：V1~V24.4 全部通过。
