@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 编码约定
 status: Active
-version: 1.2.0
+version: 1.3.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-08-21
+last_updated: 2026-09-21
 last_reviewed: 2026-08-14
 source_of_truth_for:
   - Java、Python 与前端代码的命名、分层、组织与实现约定
@@ -497,7 +497,27 @@ agent-runtime/               # Python LangGraph Agent Runtime
 ### 4.5 样式
 
 - 布局与页面级样式使用 scoped CSS；全局样式只允许存在于 `shared/styles/`（tokens.css、theme.css）。
-- 禁止内联样式（动态值除外，如进度条宽度）；禁止 `!important`（覆盖 EP 组件内部样式时用更深作用域选择器替代）。
+- `docs/design-system.md` 是视觉期望的唯一事实来源；管理端 Design Token 只在 `apps/web/src/shared/styles/tokens.css` 定义，Element Plus 映射只在 `theme.css` 定义。
+- 颜色、阴影、间距、字号、圆角、动效时长不得在页面和业务组件中硬编码；必须引用 Design Token 或已映射的 Element Plus 变量。
+- 禁止内联样式（数据驱动值除外，如进度条宽度和图表坐标）；数据驱动的颜色也必须从预定义语义映射取得，禁止接口返回任意 CSS 色值。
+- 禁止 `!important`；覆盖 Element Plus 时优先使用主题变量，其次使用可维护的作用域选择器，不 fork 组件源码。
+- 图标统一使用设计系统规定的线性图标；禁止 Emoji 充当正式功能或状态图标。
+- 旧橙色 Zapier 主题进入 Legacy。新增或重构页面不得继续引用旧主色；单个页面不得混用旧橙色和新靛蓝主色。
+
+### 4.6 三端实现约束
+
+- 管理端使用深色导航、浅色工作区和较高信息密度；Agent 建议嵌入业务对象，推荐与已执行事实分区展示。
+- 业主端隐藏内部置信度、工具调用、审批编号和模型错误；业务结果使用结构化卡片，不把所有能力做成聊天。
+- 维修端主操作触控目标优先不小于 48px，地点、时间、风险和下一动作不得使用低对比弱化文字。
+- 小程序技术方案确认后，必须建立全局 WXSS Token 文件并与 `docs/design-system.md` 的语义名称和值一致；不得在页面 WXSS 中复制品牌色和语义色。
+- Vue、H5 与小程序可以使用不同组件实现，但同一业务状态、风险等级和 Agent 阶段必须使用一致文案与视觉语义。
+
+### 4.7 视觉 Review
+
+- 前端任务级 Spec 必须引用 `docs/design-system.md`，列出端类型、目标视口、主要 Token、页面状态和 Legacy 迁移范围。
+- 涉及管理端视觉变化时提供 `1440 × 900` 截图；涉及业主/维修移动端时提供 `390 × 844` 截图和窄屏检查。
+- Review 必须检查主操作唯一性、完整页面状态、Agent/Risk 语义、键盘焦点、触控目标和非颜色信息表达。
+- 原型截图只证明方向，不替代真实组件、真实数据状态和交互验收。
 
 ## 5. 测试约定
 
@@ -569,3 +589,4 @@ async def test_create_bill_validates_amount():
 | 1.0.0 | 2026-08-19 | 元数据修正：related_documents 移除已归档 ExecPlan 引用（P003 归档 completed/） | Active |
 | 1.1.0 | 2026-08-21 | 新增 Python 编码约定（§3）：PEP 8 + Google Style 适配、Ruff 工具链、类型提示、分层规范、Pydantic 模型、异步编程、目录结构；前端子章节编号顺调（§4） | Active |
 | 1.2.0 | 2026-08-21 | Python 约定优化：强化 Agent 开发规范（LangGraph Graph/State/Tool 设计、Prompt 管理）、Java 服务协作规范（httpx 异步调用、tenacity 重试、请求追踪）、FastAPI 规范（lifespan、依赖注入）；目录结构引用 `docs/05-system-design.md` §5.1；补充 Agent 测试约定（§5.2）；新增 LangGraph、httpx、tenacity 等参考来源 | Active |
+| 1.3.0 | 2026-09-21 | 落实“可信智能运营”视觉基线：增加三端 Token 使用、Legacy 主题停止扩散、小程序 WXSS 映射与视觉截图 Review 门禁 | Active |
