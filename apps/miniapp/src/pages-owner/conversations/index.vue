@@ -35,7 +35,6 @@ const units = computed(() => [
 const selectedUnit = computed(() => units.value[unitIndex.value])
 
 async function load(reset = true): Promise<void> {
-  if (!await session.ensureOwner()) return
   if (reset) {
     loading.value = true
     error.value = ''
@@ -44,6 +43,7 @@ async function load(reset = true): Promise<void> {
     loadingMore.value = true
   }
   try {
+    if (!await session.ensureOwner()) return
     const offset = reset ? 0 : items.value.length
     const page = await listOwnerConversations(offset, PAGE_SIZE)
     items.value = reset ? page.items : [...items.value, ...page.items]

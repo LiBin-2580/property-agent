@@ -9,10 +9,10 @@ import {
 } from '@/api/conversationApi'
 import PageState from '@/components/PageState.vue'
 import {
+  conversationStateMessage,
   conversationStatusLabel,
   isAgentMessage,
   lastItem,
-  processingStateMessage,
   shouldContinueProcessingPolling,
 } from '@/shared/conversationDomain'
 import { createIdempotencyKey } from '@/shared/ownerDomain'
@@ -29,7 +29,9 @@ const scrollTarget = ref('')
 let timer: ReturnType<typeof setInterval> | null = null
 let fetching = false
 
-const stateMessage = computed(() => processingStateMessage(detail.value?.processingState))
+const stateMessage = computed(() => detail.value
+  ? conversationStateMessage(detail.value.status, detail.value.controlState, detail.value.processingState)
+  : '')
 
 function stopPolling(): void {
   if (timer) clearInterval(timer)

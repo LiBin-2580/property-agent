@@ -4,6 +4,7 @@ import type { OwnerConversationResponse } from '@property-agent/api-client'
 
 import {
   conversationPreview,
+  conversationStateMessage,
   conversationStatusLabel,
   lastItem,
   processingStateMessage,
@@ -14,6 +15,12 @@ describe('owner conversation presentation', () => {
   it('maps conversation and processing states', () => {
     expect(conversationStatusLabel('WAITING_STAFF')).toBe('客服处理中')
     expect(processingStateMessage('WAITING_HUMAN')).toBe('Agent 已转人工，物业人员将继续处理')
+  })
+
+  it('keeps the transfer-to-human explanation visible after processing reaches RESULT', () => {
+    expect(conversationStateMessage('WAITING_STAFF', 'AGENT_ACTIVE', 'RESULT'))
+      .toBe('Agent 已转人工，物业人员将继续处理')
+    expect(conversationStateMessage('WAITING_OWNER', 'AGENT_ACTIVE', 'RESULT')).toBe('')
   })
 
   it('polls only while processing and only after a successful load', () => {

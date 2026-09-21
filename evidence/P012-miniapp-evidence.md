@@ -40,3 +40,15 @@
 - P012-2：业主/维修首页与分区导航通过；业主退出入口移出微信胶囊安全区后复验通过。
 - P012-3：账单列表与详情、报修列表/创建/附件/详情通过。首次取消申请因 Java 缺失契约端点返回 404；补齐端点与 `canCancel` 后，用户于 2026-09-20 确认取消申请成功。旧种子工单无时间线时改为显示“暂无处理记录”。
 - Java 回归：`WorkOrderIntegrationTest` 21/21 通过。
+
+## P012-4 业主物业对话
+
+- 日期：2026-09-20
+- 环境：微信开发者工具 Stable 2.01.2510280，本地 Java API + Agent Runtime。
+- 普通回答：业主发送“物业费怎么交”后，页面显示业主消息、客服 Agent 回答、“回答”标记与“引用依据”；对话状态收口为“等待业主”，页面不再持续显示处理中。
+- 截图：`screenshots/P012-4-owner-agent-answer-20260920.png`。
+- 结论：普通问题的提交、Agent 回答、终态最终刷新和引用展示通过；低置信度转人工仍待复验。
+- 转人工首次走查：“嘿嘿嘿”触发后，数据库与 API 确认对话为 `WAITING_STAFF + AGENT_ACTIVE + RESULT`，Agent Run 为 `SUCCEEDED`，关联 `L3_CASE` WorkItem 为 `PENDING`；小程序顶部已显示“客服处理中”，但因只依赖 processingState 显示横幅，`RESULT` 终态下漏掉“Agent 已转人工”说明。
+- 失败截图：`screenshots/P012-4-escalation-missing-banner-before-20260920.png`。增加 `WAITING_STAFF + AGENT_ACTIVE + RESULT` 的回归与横幅映射后，清理微信编译缓存并重新加载，页面显示“Agent 已转人工，物业人员将继续处理”。
+- 通过截图：`screenshots/P012-4-owner-agent-escalation-20260920.png`。
+- P012-4 结论：普通回答、引用依据、终态最终刷新、低置信度转人工及明确提示全部通过。

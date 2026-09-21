@@ -64,7 +64,6 @@ async function loginAsRepairer(username: string, password: string): Promise<void
 }
 
 async function ensureOwner(): Promise<boolean> {
-  if (identity.value === 'owner' && owner.value) return true
   status.value = 'loading'
   try {
     setOwner(await getOwnerMe())
@@ -77,7 +76,6 @@ async function ensureOwner(): Promise<boolean> {
 }
 
 async function ensureRepairer(): Promise<boolean> {
-  if (identity.value === 'repair' && repairer.value && isRepairRole(repairer.value.roles)) return true
   status.value = 'loading'
   try {
     const me = await getInternalMe()
