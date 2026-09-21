@@ -87,15 +87,16 @@ function handleUploadChange(file: UploadFile) {
 
 <style scoped>
 .upload-step {
-  padding: var(--spacing-lg) 0;
+  padding: var(--spacing-6) 0;
 }
 
 .upload-icon {
-  font-size: 48px;
+  color: var(--color-brand-600);
+  font-size: var(--font-size-display);
 }
 
 .download-btn {
-  margin-bottom: var(--spacing-md);
+  margin-bottom: var(--spacing-4);
 }
 
 .upload-row {
@@ -105,7 +106,7 @@ function handleUploadChange(file: UploadFile) {
 
 .upload-tip {
   color: var(--color-text-secondary);
-  font-size: 12px;
-  margin-top: var(--spacing-xs);
+  font-size: var(--font-size-secondary);
+  margin-top: var(--spacing-1);
 }
 </style>

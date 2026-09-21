@@ -158,27 +158,29 @@ onBeforeUnmount(stopPolling)
 .import-page {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-md);
+  gap: var(--spacing-4);
 }
 
 .page-head {
   display: flex;
   align-items: baseline;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-2);
 }
 
 .page-title {
   margin: 0;
-  font-size: 20px;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h2);
+  line-height: var(--line-height-h2);
 }
 
 .page-sub {
   color: var(--color-text-secondary);
-  font-size: 12px;
+  font-size: var(--font-size-secondary);
 }
 
 .polling-progress {
   width: 320px;
-  margin-top: var(--spacing-md);
+  margin-top: var(--spacing-4);
 }
 </style>

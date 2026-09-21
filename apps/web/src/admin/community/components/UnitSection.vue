@@ -249,7 +249,7 @@ onMounted(loadTree)
     <el-dialog v-model="dialogVisible" :title="editing ? '编辑房屋' : '新建房屋'" width="480px">
       <el-form label-width="100px">
         <el-form-item label="所属楼栋">
-          <el-select v-model="form.buildingId" :disabled="!!editing" placeholder="选择楼栋" style="width: 100%">
+          <el-select v-model="form.buildingId" :disabled="!!editing" placeholder="选择楼栋" class="full-width">
             <el-option
               v-for="b in treeData"
               :key="b.id"
@@ -262,7 +262,7 @@ onMounted(loadTree)
           <el-input v-model="form.name" maxlength="64" placeholder="如：1-101（Community 内唯一）" />
         </el-form-item>
         <el-form-item label="面积（㎡）">
-          <el-input-number v-model="form.area" :min="0.01" :precision="2" :step="1" style="width: 100%" />
+          <el-input-number v-model="form.area" :min="0.01" :precision="2" :step="1" class="full-width" />
         </el-form-item>
         <el-form-item label="备注">
           <el-input v-model="form.remark" maxlength="256" type="textarea" :rows="2" />
@@ -280,7 +280,7 @@ onMounted(loadTree)
 .unit-section {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
-  padding: var(--spacing-lg);
+  padding: var(--spacing-6);
   background: var(--color-surface);
 }
 
@@ -288,20 +288,22 @@ onMounted(loadTree)
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--spacing-md);
-  gap: var(--spacing-md);
+  margin-bottom: var(--spacing-4);
+  gap: var(--spacing-4);
   flex-wrap: wrap;
 }
 
 .section-title {
   margin: 0;
-  font-size: var(--font-size-lg);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h2);
+  line-height: var(--line-height-h2);
   font-weight: 600;
 }
 
 .header-actions {
   display: flex;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-2);
   align-items: center;
 }
 
@@ -316,12 +318,12 @@ onMounted(loadTree)
 .tree-node {
   display: flex;
   align-items: center;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-2);
   min-width: 320px;
 }
 
 .tree-node-unit {
-  padding-right: var(--spacing-sm);
+  padding-right: var(--spacing-2);
 }
 
 .node-label {
@@ -329,8 +331,8 @@ onMounted(loadTree)
 }
 
 .node-meta {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-secondary);
 }
 
 .node-meta.muted {
@@ -338,5 +340,9 @@ onMounted(loadTree)
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.full-width {
+  width: 100%;
 }
 </style>

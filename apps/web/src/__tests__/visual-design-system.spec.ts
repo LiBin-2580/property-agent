@@ -7,7 +7,12 @@ import adminHomeSource from '@/admin/AdminHome.vue?raw'
 import billGenerationSource from '@/admin/billing/BillGenerationPage.vue?raw'
 import billsSource from '@/admin/billing/BillsPage.vue?raw'
 import chargeStandardSource from '@/admin/billing/ChargeStandardPage.vue?raw'
+import communityLedgerSource from '@/admin/community/CommunityLedgerPage.vue?raw'
+import buildingSectionSource from '@/admin/community/components/BuildingSection.vue?raw'
+import unitSectionSource from '@/admin/community/components/UnitSection.vue?raw'
 import collectionTasksSource from '@/admin/collection/CollectionTasksPage.vue?raw'
+import importWizardSource from '@/admin/imports/ImportWizardPage.vue?raw'
+import uploadStepSource from '@/admin/imports/components/UploadStep.vue?raw'
 import knowledgeBaseSource from '@/admin/knowledge/KnowledgeBasePage.vue?raw'
 import workOrderListSource from '@/admin/workorders/WorkOrderListPage.vue?raw'
 import adminLayoutSource from '@/layouts/AdminLayout.vue?raw'
@@ -37,6 +42,14 @@ const billingSource = [
   chargeStandardSource,
   knowledgeBaseSource,
   workOrderListSource,
+].join('\n')
+
+const communityImportSource = [
+  communityLedgerSource,
+  buildingSectionSource,
+  unitSectionSource,
+  importWizardSource,
+  uploadStepSource,
 ].join('\n')
 
 describe('管理端视觉系统静态契约', () => {
@@ -105,5 +118,17 @@ describe('管理端视觉系统静态契约', () => {
     expect(billingSource).not.toMatch(/\sstyle\s*=/i)
     expect(billingSource).toContain('L3 高风险')
     expect(billingSource).toContain('可生成')
+  })
+
+  it('台账与导入页面不回流旧 Token 或页面魔法样式', () => {
+    expect(communityImportSource).not.toMatch(/--color-(primary|bg|surface-alt)\b/)
+    expect(communityImportSource).not.toMatch(/--spacing-(xs|sm|md|lg|xl|2xl|3xl)\b/)
+    expect(communityImportSource).not.toMatch(/--font-size-(xs|sm|base|md|lg|xl|xxl)\b/)
+    expect(communityImportSource).not.toContain('--font-family-display')
+    expect(communityImportSource).not.toMatch(/#[0-9a-f]{3,8}\b/i)
+    expect(communityImportSource).not.toMatch(/rgba?\s*\(/i)
+    expect(communityImportSource).not.toMatch(/\sstyle\s*=/i)
+    expect(communityImportSource).toContain('上传')
+    expect(communityImportSource).toContain('full-width')
   })
 })

@@ -99,13 +99,13 @@ onMounted(load)
 .ledger-page {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-lg);
+  gap: var(--spacing-6);
 }
 
 .community-card {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
-  padding: var(--spacing-lg);
+  padding: var(--spacing-6);
   background: var(--color-surface);
 }
 
@@ -113,27 +113,29 @@ onMounted(load)
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--spacing-md);
+  margin-bottom: var(--spacing-4);
 }
 
 .card-title {
   margin: 0;
-  font-size: var(--font-size-lg);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h2);
+  line-height: var(--line-height-h2);
   font-weight: 600;
 }
 
 .card-field {
   display: flex;
-  gap: var(--spacing-md);
-  padding: var(--spacing-sm) 0;
+  gap: var(--spacing-4);
+  padding: var(--spacing-2) 0;
 }
 
 .field-label {
   width: 80px;
-  color: var(--color-text-muted);
+  color: var(--color-text-secondary);
 }
 
 .field-value {
-  color: var(--color-text);
+  color: var(--color-text-regular);
 }
 </style>
