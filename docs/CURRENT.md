@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.101.0
+version: 1.102.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -16,9 +16,9 @@ related_documents:
   - docs/00-index.md
   - docs/09-delivery-plan.md
   - docs/design-system.md
-  - docs/plans/active/P009-m8-agent-governance-audit-and-operations.md
-  - docs/plans/active/P010-m10-uat-issue-fixes.md
-  - docs/plans/active/P011-m9-demo-experience-improvements.md
+  - docs/plans/completed/P009-m8-agent-governance-audit-and-operations.md
+  - docs/plans/completed/P010-m10-uat-issue-fixes.md
+  - docs/plans/completed/P011-m9-demo-experience-improvements.md
   - docs/plans/active/P012-trusted-ai-visual-system-migration.md
   - docs/decisions/ADR-001-multitenant-foundation.md
   - docs/decisions/ADR-002-agent-risk-levels.md
@@ -44,7 +44,7 @@ related_documents:
 
 ## 当前里程碑
 
-M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，下一次自然到期样本的人工复验、正式录屏和签字仍 Pending。P011-M9 演示改进已完成实现与 Docker 环境补证：重置脚本以单事务重建 10 个业主、20 张账单和 5 个工单，Agent/Audit 状态归零，Java/Agent Runtime/Web 健康检查分别为 `UP/ok/200`；维修 Agent 决策内部详情集成测试通过。连续 Review 发现的路径误判、历史决策覆盖、拒单状态、业主时间线泄露、对象前 100 条截断、源码字符串测试缺口和 IMP-007 终态轮询漏拉均已修复。Web 119/119、类型、Lint、构建、OpenAPI、Python 130/130 均通过；Java 全量首轮其余 731 项通过，受影响 AgentTool/WorkOrder 两类集成测试 56/56 通过。最终独立 Review Approved，管理端决策卡片截图已归档到 `evidence/P011-M9-agent-decision-card-20260919.png`。
+M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）、P010-M10（UAT 问题修复）和 P011-M9（演示环境与 Agent 可观察性改进）已完成代码实现、自动回归和独立 Review，于 2026-09-21 归档至 `docs/plans/completed/`。下一次自然到期样本的人工复验、正式录屏和签字仍 Pending。
 
 2026-09-21，项目负责人确认三端采用“可信智能运营（Calm Intelligence）”视觉方向：管理端为 AI 运营驾驶舱，业主端为温暖轻服务，维修端为现场任务工作台。`docs/design-system.md` 已升级为 Active v2.0.0，并同步 Product Design、Coding Conventions 与 Quality Spec 的视觉门禁。当前只完成规范冻结，现有橙色主题代码尚未迁移；小程序技术架构、认证和 API 仍须另行确认。
 
@@ -113,16 +113,12 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
 ## 进行中
 
 - P012（三端可信智能运营视觉迁移）：**Active，待负责人确认任务级 Spec**。已审计全局 Token、Element Plus 主题、字体依赖、37 个 Vue 文件和编码规范残留；计划以管理端完整重构、现有业主/维修 H5 去 Legacy 为边界，不改变 API、权限和业务行为。
-- P009-M8（Agent 治理、审计与运营看板）：**Active，UAT follow-up Review Approved**。桌面页面、缴费承诺登记和移动端 UAT 已通过；下一次自然到期样本的完成审计复验、录屏、签字 Pending。
-- P010-M10（UAT 问题修复）：**Active，P010-15 Review Approved**。P010-01～15 已完成代码、自动回归和完整门禁；下一次自然到期样本人工复验、录屏和签字 Pending。
-- P011-M9（演示环境与 Agent 可观察性改进）：**Active，IMP-007 Review Approved**。演示库重置、三服务健康、维修决策/业主隔离、L2 时间线、拒单后重新决策、对象分页/搜索、管理端截图及终态最终刷新均已验证。IMP-006 保留为后续增强，不扩大自动执行权限。
 
 ## 下一步
 
 1. **P012 视觉迁移**：负责人确认 P012 任务级 Spec 后，先落地全局 Token、Element Plus 映射和字体迁移，再分域重构管理端并清理现有移动 H5 的 Legacy 引用。
 2. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 `WORK_ITEM_COMPLETED / PENDING → DONE`；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
-3. **M8 关闭与 M9**：上述人工项通过后归档 P009/P010，再启动容量、性能、eval、恢复演练和比赛交付包。P010-11 新鲜账单页面补证已于 2026-09-14 完成。
-4. **M9 演示改进收尾**：补管理端维修 Agent 决策卡片截图；提交后再运行依赖 Git clean/index 状态的 Client 无漂移统一门禁。
+3. **M9 性能与比赛交付**：人工证据完成后，启动容量、性能、eval、恢复演练和比赛交付包。
 
 ## 当前阻塞
 
@@ -140,9 +136,9 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
 - `docs/plans/completed/P006-m4-agent-runtime-and-customer-service-agent.md`（已完成并归档，2026-08-31；M4 Agent 运行时底座与客服 Agent 交付，M4 里程碑完成）
 - `docs/plans/completed/P007-m5-workorder-and-approval.md`（已完成并归档，2026-08-31；M5 报修工单闭环与 L2 审批交付，PR #32 合入 main）
 - `docs/plans/completed/P008-m7-collection-and-disputes.md`（已完成并归档，2026-09-01；M7 智能追缴交付，含 create-work-order 接线，PR #33 合入 main）
-- `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.3.14；P010-12 并发 Review 通过，真实日期复核/录屏/签字待完成，负责人曾旭辉）
-- `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.22；P010-01～15 已完成实现、自动验证和独立 Review，下一次自然到期人工复验/录屏/签字 Pending）
-- `docs/plans/active/P011-m9-demo-experience-improvements.md`（Active v1.0.7；Independent Review Approved，含 IMP-007 终态最终刷新与失败重试）
+- `docs/plans/completed/P009-m8-agent-governance-audit-and-operations.md`（已完成并归档，2026-09-21；M8 Agent 治理、审计与运营看板交付，UAT follow-up Review Approved）
+- `docs/plans/completed/P010-m10-uat-issue-fixes.md`（已完成并归档，2026-09-21；M10 UAT 问题修复交付，P010-01～15 Review Approved）
+- `docs/plans/completed/P011-m9-demo-experience-improvements.md`（已完成并归档，2026-09-21；M9 演示环境与 Agent 可观察性改进交付，Independent Review Approved）
 - `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.0.0；审计与拆分完成，代码迁移待负责人确认）
 
 ## 当前验证状态
@@ -169,6 +165,9 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
 - M5 验收（2026-08-29，P007-M5-8）：PR #32 于 2026-08-30 合入 main。P007 归档。
 - M6 验收（2026-08-22，P005-M6-8）：PR #30 合入 main。P005 归档。
 - M7 验收（2026-09-01，P008）：M7-0~M7-8 全部完成，含 create-work-order 接线，PR #33 已合入 main。P008 归档。
+- M8 验收（2026-09-14，P009）：桌面页面、缴费承诺登记和移动端 UAT 已通过；UAT follow-up Review Approved。下一次自然到期样本的完成审计复验、录屏、签字 Pending。P009 于 2026-09-21 归档。
+- M9 验收（2026-09-19，P011）：演示库重置、三服务健康、维修决策/业主隔离、L2 时间线、拒单后重新决策、对象分页/搜索、管理端截图及终态最终刷新均已验证；Independent Review Approved。P011 于 2026-09-21 归档。
+- M10 验收（2026-09-15，P010）：P010-01～15 已完成代码、自动回归和完整门禁；P010-15 Review Approved。下一次自然到期样本人工复验、录屏和签字 Pending。P010 于 2026-09-21 归档。
 
 ## 接手提示
 
@@ -177,4 +176,4 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
 1. `AGENTS.md`
 2. 本文件
 3. 检查 Git 状态（`git status --short` + `git log --oneline -10`）
-4. 按任务需要读取 `docs/00-index.md`、活跃 ExecPlan（`docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`）和相关 Active 文档
+4. 按任务需要读取 `docs/00-index.md`、活跃 ExecPlan（`docs/plans/active/P012-trusted-ai-visual-system-migration.md`）和相关 Active 文档
