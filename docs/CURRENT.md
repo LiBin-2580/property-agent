@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 2.2.18
+version: 2.2.19
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -117,10 +117,12 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
 
 ## 下一步
 
+**2026-09-21 收工安排：今天不再改功能，正式录屏暂缓。等待李彬提供前端修改计划，原则上 2026-09-22 收到并核对范围后再开始。交接与保留对象见 [今日交接](runbooks/P012-handoff-20260921.md)。**
+
 1. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 `WORK_ITEM_COMPLETED / PENDING → DONE`；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
 2. **M8 关闭与 M9**：上述人工项通过后归档 P009/P010，再启动容量、性能、eval、恢复演练和比赛交付包。P010-11 新鲜账单页面补证已于 2026-09-14 完成。
 3. **M9 演示改进收尾**：补管理端维修 Agent 决策卡片截图；提交后再运行依赖 Git clean/index 状态的 Client 无漂移统一门禁。
-4. **P012 小程序**：实现与验收提交 `d05d237` 已推送，已创建 [草稿 PR #43](https://github.com/LiBin-2580/property-agent/pull/43)。按 `docs/runbooks/P012-miniapp-local-demo.md` 交给李彬录屏与成员 Review，CI/安全风险未收口前不合并。保留 `WO-20260921-000008` 待派单拒单记录及 `WO-20260301-001` 待验收状态；代理专属 `WO-20260921-000009` 有 9 张边界图片，不用于正式录屏。旧详情 403/404 契约漂移列入评审。
+4. **P012 小程序**：实现与验收提交 `d05d237`、PR 回填 `2023b01` 已推送，[草稿 PR #43](https://github.com/LiBin-2580/property-agent/pull/43)保持 Draft，不合并。先等李彬的前端计划，明天核对后再改；正式录屏待页面稳定后恢复。保留 `WO-20260921-000008` 待派单拒单记录及 `WO-20260301-001` 待验收状态；代理专属 `WO-20260921-000009` 有 9 张边界图片，不用于正式录屏。CI/安全风险及旧详情 403/404 契约漂移仍待收口。
 
 ## 当前阻塞
 
@@ -142,7 +144,7 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
 - `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.3.14；P010-12 并发 Review 通过，真实日期复核/录屏/签字待完成，负责人曾旭辉）
 - `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.22；P010-01～15 已完成实现、自动验证和独立 Review，下一次自然到期人工复验/录屏/签字 Pending）
 - `docs/plans/active/P011-m9-demo-experience-improvements.md`（Active v1.0.7；Independent Review Approved）
-- `docs/plans/active/P012-owner-repair-miniapp.md`（Active v1.9.1；P012-1～5 完成；P012-6 代理和 Web 回退通过，草稿 PR #43 已创建，李彬录屏/成员 Review/CI 待收口）
+- `docs/plans/active/P012-owner-repair-miniapp.md`（Active v1.9.2；今日基线已保存，等待前端计划后明天继续；录屏暂缓，PR #43 保持草稿）
 
 ## 当前验证状态
 
