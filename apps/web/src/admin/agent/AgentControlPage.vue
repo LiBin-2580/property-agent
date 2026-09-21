@@ -314,6 +314,20 @@ function statusTagType(status: string): 'success' | 'info' | 'warning' | 'danger
   return 'danger'
 }
 
+function controlStateText(state: string): string {
+  return state === 'PAUSED' ? '已暂停' : state === 'ACTIVE' ? '运行中' : state
+}
+
+function failedStatusText(status: string): string {
+  const labels: Record<string, string> = {
+    FAILED: '失败',
+    RETRY_SUBMITTED: '重试已提交',
+    TAKEN_OVER: '已接管',
+    RECOVERED: '已恢复',
+  }
+  return labels[status] ?? status
+}
+
 function canTakeover(task: FailedTaskResponse): boolean {
   return task.status === 'FAILED'
 }
@@ -364,7 +378,7 @@ onMounted(() => {
           <el-table-column label="状态" width="100">
             <template #default="{ row }">
               <el-tag :type="row.state === 'PAUSED' ? 'danger' : 'success'" size="small">
-                {{ row.state }}
+                {{ controlStateText(row.state) }}
               </el-tag>
             </template>
           </el-table-column>
@@ -415,7 +429,7 @@ onMounted(() => {
           </el-table-column>
           <el-table-column label="状态" width="140">
             <template #default="{ row }">
-              <el-tag :type="statusTagType(row.status)" size="small">{{ row.status }}</el-tag>
+              <el-tag :type="statusTagType(row.status)" size="small">{{ failedStatusText(row.status) }}</el-tag>
             </template>
           </el-table-column>
           <el-table-column prop="taskType" label="类型" width="140" />
@@ -498,7 +512,7 @@ onMounted(() => {
             :remote-method="onScopeOptionSearch"
             :loading="scopeOptionsLoading"
             placeholder="选择暂停对象"
-            style="width: 100%"
+            class="full-width"
           >
             <el-option v-for="option in scopeOptions" :key="option.value" :label="option.label" :value="option.value" />
           </el-select>
@@ -509,7 +523,7 @@ onMounted(() => {
             :total="scopeOptionTotal"
             small
             layout="prev,pager,next"
-            style="margin-top: 8px"
+            class="scope-pagination"
             @current-change="onScopeOptionPageChange"
           />
         </el-form-item>
@@ -546,37 +560,47 @@ onMounted(() => {
 
 <style scoped>
 .agent-control-page {
-  padding: var(--spacing-md);
+  padding: var(--spacing-6);
 }
 
 .page-header {
-  margin-bottom: var(--spacing-lg);
+  margin-bottom: var(--spacing-6);
 }
 
 .page-title {
   margin: 0;
-  font-size: var(--font-size-lg);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h2);
+  line-height: var(--line-height-h2);
 }
 
 .tab-toolbar {
   display: flex;
-  gap: var(--spacing-sm);
-  margin-bottom: var(--spacing-md);
+  gap: var(--spacing-2);
+  margin-bottom: var(--spacing-4);
   flex-wrap: wrap;
 }
 
 .text-muted {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-secondary);
 }
 
 .id-link {
   font-family: monospace;
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-secondary);
 }
 
 .el-pagination {
-  margin-top: var(--spacing-md);
+  margin-top: var(--spacing-4);
   justify-content: flex-end;
+}
+
+.full-width {
+  width: 100%;
+}
+
+.scope-pagination {
+  margin-top: var(--spacing-2);
 }
 </style>

@@ -262,12 +262,12 @@ onMounted(load)
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--spacing-md);
+  margin-bottom: var(--spacing-4);
 }
 
 .filters {
   display: flex;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-2);
 }
 
 .filter-item {
@@ -275,11 +275,11 @@ onMounted(load)
 }
 
 .role-tag {
-  margin-right: var(--spacing-xs);
+  margin-right: var(--spacing-1);
 }
 
 .pager {
-  margin-top: var(--spacing-md);
+  margin-top: var(--spacing-4);
   justify-content: flex-end;
 }
 </style>

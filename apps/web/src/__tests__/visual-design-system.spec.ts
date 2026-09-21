@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import accountListSource from '@/admin/accounts/AccountList.vue?raw'
+import agentControlSource from '@/admin/agent/AgentControlPage.vue?raw'
+import approvalQueueSource from '@/admin/agent/ApprovalQueuePage.vue?raw'
+import auditEventSource from '@/admin/audit/AuditEventPage.vue?raw'
 import adminHomeSource from '@/admin/AdminHome.vue?raw'
+import collectionTasksSource from '@/admin/collection/CollectionTasksPage.vue?raw'
 import adminLayoutSource from '@/layouts/AdminLayout.vue?raw'
 
 const productionModules = import.meta.glob('../**/*.{css,ts,vue}', {
@@ -12,6 +17,14 @@ const productionSource = Object.entries(productionModules)
   .filter(([path]) => !path.includes('/__tests__/'))
   .map(([, source]) => source)
   .join('\n')
+
+const governanceSource = [
+  accountListSource,
+  agentControlSource,
+  approvalQueueSource,
+  auditEventSource,
+  collectionTasksSource,
+].join('\n')
 
 describe('管理端视觉系统静态契约', () => {
   it('管理端壳层和工作台不引用迁移别名或硬编码色值', () => {
@@ -54,5 +67,18 @@ describe('管理端视觉系统静态契约', () => {
     expect(adminHomeSource).toContain('@keydown.space.prevent')
     expect(adminHomeSource).toContain('核心指标')
     expect(adminHomeSource).toContain('业务动态与审批')
+  })
+
+  it('治理运营页面不回流 Legacy Token 或页面级硬编码视觉值', () => {
+    expect(governanceSource).not.toMatch(/--color-(primary|bg|surface-alt)\b/)
+    expect(governanceSource).not.toMatch(/--spacing-(xs|sm|md|lg|xl|2xl|3xl)\b/)
+    expect(governanceSource).not.toMatch(/--font-size-(xs|sm|base|md|lg|xl|xxl)\b/)
+    expect(governanceSource).not.toContain('--font-family-display')
+    expect(governanceSource).not.toMatch(/#[0-9a-f]{3,8}\b/i)
+    expect(governanceSource).not.toMatch(/rgba?\s*\(/i)
+    expect(governanceSource).not.toMatch(/\sstyle\s*=/i)
+    expect(governanceSource).toContain('L2 人工审批')
+    expect(governanceSource).toContain('L3 人工处理')
+    expect(governanceSource).toContain('已暂停')
   })
 })

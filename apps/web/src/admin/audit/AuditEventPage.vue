@@ -147,6 +147,14 @@ function riskTagType(risk: string | undefined): 'danger' | 'warning' | 'info' | 
   return undefined
 }
 
+function riskText(risk: string | undefined): string {
+  return ({ L1: 'L1 自动执行', L2: 'L2 人工审批', L3: 'L3 人工处理' } as Record<string, string>)[risk || ''] || risk || '-'
+}
+
+function resultText(result: string): string {
+  return ({ SUCCESS: '成功', FAILURE: '失败', REJECTED: '已拒绝' } as Record<string, string>)[result] || result
+}
+
 function formatTime(iso: string | undefined): string {
   if (!iso) return '-'
   return new Date(iso).toLocaleString()
@@ -220,7 +228,7 @@ onMounted(load)
       <el-table-column label="风险" width="80">
         <template #default="{ row }">
           <el-tag v-if="row.riskLevel" :type="riskTagType(row.riskLevel)" size="small">
-            {{ row.riskLevel }}
+            {{ riskText(row.riskLevel) }}
           </el-tag>
           <span v-else>-</span>
         </template>
@@ -228,7 +236,7 @@ onMounted(load)
       <el-table-column prop="objectType" label="对象类型" width="130" />
       <el-table-column label="结果" width="90">
         <template #default="{ row }">
-          <el-tag :type="resultTagType(row.result)" size="small">{{ row.result }}</el-tag>
+          <el-tag :type="resultTagType(row.result)" size="small">{{ resultText(row.result) }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column prop="correlationId" label="关联 ID" width="200" show-overflow-tooltip />
@@ -244,8 +252,8 @@ onMounted(load)
 
     <!-- Detail Drawer -->
     <el-drawer v-model="drawerVisible" title="审计事件详情" size="min(560px, 100vw)" :destroy-on-close="true">
-      <div v-if="drawerLoading" v-loading="true" style="height: 200px;" />
-      <el-alert v-if="drawerError" :title="drawerError" type="warning" show-icon :closable="false" style="margin-bottom: 12px;" />
+      <div v-if="drawerLoading" v-loading="true" class="drawer-loading" />
+      <el-alert v-if="drawerError" :title="drawerError" type="warning" show-icon :closable="false" class="drawer-alert" />
       <div v-if="selectedEvent" class="detail-content">
         <el-descriptions :column="1" border size="small">
           <el-descriptions-item label="ID">{{ selectedEvent.id }}</el-descriptions-item>
@@ -260,7 +268,7 @@ onMounted(load)
           <el-descriptions-item label="动作">{{ selectedEvent.action }}</el-descriptions-item>
           <el-descriptions-item label="风险等级">
             <el-tag v-if="selectedEvent.riskLevel" :type="riskTagType(selectedEvent.riskLevel)" size="small">
-              {{ selectedEvent.riskLevel }}
+              {{ riskText(selectedEvent.riskLevel) }}
             </el-tag>
             <span v-else>-</span>
           </el-descriptions-item>
@@ -273,7 +281,7 @@ onMounted(load)
           <el-descriptions-item label="前置状态">{{ selectedEvent.fromState ?? '-' }}</el-descriptions-item>
           <el-descriptions-item label="后置状态">{{ selectedEvent.toState ?? '-' }}</el-descriptions-item>
           <el-descriptions-item label="结果">
-            <el-tag :type="resultTagType(selectedEvent.result)" size="small">{{ selectedEvent.result }}</el-tag>
+            <el-tag :type="resultTagType(selectedEvent.result)" size="small">{{ resultText(selectedEvent.result) }}</el-tag>
           </el-descriptions-item>
           <el-descriptions-item label="原因">{{ selectedEvent.reason ?? '-' }}</el-descriptions-item>
           <el-descriptions-item label="关联 ID">{{ selectedEvent.correlationId ?? '-' }}</el-descriptions-item>
@@ -290,22 +298,24 @@ onMounted(load)
 
 <style scoped>
 .audit-page {
-  padding: var(--spacing-md);
+  padding: var(--spacing-6);
   display: grid;
-  gap: var(--spacing-md);
+  gap: var(--spacing-4);
 }
 
 .page-header {
-  margin-bottom: var(--spacing-sm);
+  margin-bottom: var(--spacing-2);
 }
 
 .page-title {
   margin: 0;
-  font-size: var(--font-size-lg);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h2);
+  line-height: var(--line-height-h2);
 }
 
 .page-desc {
-  margin: var(--spacing-xs) 0 0;
+  margin: var(--spacing-1) 0 0;
   color: var(--color-text-secondary);
 }
 
@@ -327,23 +337,32 @@ onMounted(load)
 
 .detail-content {
   display: grid;
-  gap: var(--spacing-md);
+  gap: var(--spacing-4);
 }
 
 .context-section h4 {
-  margin: var(--spacing-sm) 0;
-  font-size: var(--font-size-sm);
+  margin: var(--spacing-2) 0;
+  font-size: var(--font-size-secondary);
   color: var(--color-text-secondary);
 }
 
 .context-json {
-  background: var(--color-bg-page, #f5f5f5);
-  padding: var(--spacing-sm);
-  border-radius: var(--radius-sm, 4px);
-  font-size: var(--font-size-xs, 12px);
+  background: var(--color-surface-soft);
+  padding: var(--spacing-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-caption);
   overflow-x: auto;
   white-space: pre-wrap;
   word-break: break-all;
   max-height: 300px;
+}
+
+.drawer-loading {
+  height: 200px;
+}
+
+.drawer-alert {
+  margin-bottom: var(--spacing-3);
 }
 </style>

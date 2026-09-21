@@ -23,7 +23,7 @@ const activeTab = ref('tasks')
 
 const STATUS_TEXT: Record<string, string> = { ACTIVE: '活跃', PAUSED: '已暂停', COMPLETED: '已完成', CANCELLED: '已取消' }
 const STATUS_TAG: Record<string, 'warning' | 'primary' | 'success' | 'info'> = { ACTIVE: 'warning', PAUSED: 'primary', COMPLETED: 'success', CANCELLED: 'info' }
-const STAGE_TEXT: Record<number, string> = { 0: '未开始', 1: 'DAY_1', 7: 'DAY_7', 15: 'DAY_15', 30: 'DAY_30' }
+const STAGE_TEXT: Record<number, string> = { 0: '未开始', 1: 'DAY_1（第 1 天）', 7: 'DAY_7（第 7 天）', 15: 'DAY_15（第 15 天）', 30: 'DAY_30（第 30 天）' }
 
 async function loadTasks() {
   loading.value = true
@@ -156,22 +156,30 @@ onMounted(() => { loadTasks(); loadArrears() })
 <style scoped>
 .collection-page {
   display: grid;
-  gap: var(--spacing-md);
+  gap: var(--spacing-4);
 }
 header h2 {
   margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h2);
+  line-height: var(--line-height-h2);
 }
 header p {
+  margin: var(--spacing-2) 0 0;
   color: var(--color-text-secondary);
+  font-size: var(--font-size-body);
 }
 .toolbar {
   display: flex;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-2);
   flex-wrap: wrap;
-  margin-bottom: var(--spacing-md);
+  margin-bottom: var(--spacing-4);
 }
 h3 {
-  margin-top: var(--spacing-lg);
-  margin-bottom: var(--spacing-sm);
+  margin-top: var(--spacing-6);
+  margin-bottom: var(--spacing-2);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h3);
+  line-height: var(--line-height-h3);
 }
 </style>
