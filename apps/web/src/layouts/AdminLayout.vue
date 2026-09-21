@@ -49,9 +49,15 @@ async function logout() {
       aria-label="关闭管理端导航"
       @click="closeMobileMenu"
     />
-    <el-aside width="220px" class="admin-aside" :class="{ 'is-open': mobileMenuOpen }">
+    <el-aside width="248px" class="admin-aside" :class="{ 'is-open': mobileMenuOpen }">
       <div class="admin-brand-row">
-        <div class="admin-brand">物业 Agent 管理端</div>
+        <div class="admin-brand-block">
+          <span class="admin-brand-mark" aria-hidden="true">A</span>
+          <div>
+            <div class="admin-brand">物业 Agent</div>
+            <div class="admin-brand-caption">运营管理端</div>
+          </div>
+        </div>
         <el-button
           link
           class="mobile-menu-close"
@@ -61,7 +67,7 @@ async function logout() {
           关闭
         </el-button>
       </div>
-      <el-menu router default-active="admin-home" class="admin-menu" @select="closeMobileMenu">
+      <el-menu router default-active="/admin" class="admin-menu" @select="closeMobileMenu">
         <el-menu-item index="/admin">工作台</el-menu-item>
         <el-menu-item v-if="showAccounts" index="/admin/accounts">账号管理</el-menu-item>
         <el-menu-item v-if="showCommunity" index="/admin/community">小区台账</el-menu-item>
@@ -99,11 +105,22 @@ async function logout() {
           >
             菜单
           </el-button>
-          <span>物业管理端（骨架）</span>
+          <div>
+            <span class="admin-header-eyebrow">物业 Agent · 运营工作台</span>
+            <strong>管理端</strong>
+          </div>
         </div>
-        <el-button link type="primary" :loading="loggingOut" @click="logout">退出登录</el-button>
+        <el-button
+          link
+          type="primary"
+          class="admin-logout"
+          :loading="loggingOut"
+          @click="logout"
+        >
+          退出登录
+        </el-button>
       </el-header>
-      <el-main>
+      <el-main class="admin-main">
         <RouterView />
       </el-main>
     </el-container>
@@ -113,38 +130,141 @@ async function logout() {
 <style scoped>
 .admin-layout {
   min-height: 100vh;
+  background: var(--color-page);
+  color: var(--color-text-primary);
 }
 
 .admin-aside {
-  background: var(--color-surface);
-  border-right: 1px solid var(--color-border);
+  background: var(--color-nav);
+  border-right: 1px solid color-mix(in srgb, var(--color-surface) 10%, transparent);
+  color: var(--color-surface);
+  transition: width var(--duration-overlay) ease, transform var(--duration-overlay) ease;
 }
 
 .admin-brand-row,
+.admin-brand-block,
 .admin-header-title {
   display: flex;
   align-items: center;
 }
 
+.admin-brand-row {
+  min-height: 76px;
+  padding: 0 var(--spacing-6);
+  justify-content: space-between;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-surface) 10%, transparent);
+}
+
+.admin-brand-block {
+  gap: var(--spacing-3);
+}
+
+.admin-brand-mark {
+  display: inline-grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: var(--radius-md);
+  background: linear-gradient(145deg, var(--color-brand-500), var(--color-ai-500));
+  color: var(--color-surface);
+  font-size: var(--font-size-h3);
+  font-weight: 700;
+}
+
 .admin-brand {
-  padding: var(--spacing-md);
-  font-weight: 600;
+  color: var(--color-surface);
+  font-size: var(--font-size-h3);
+  font-weight: 700;
+  line-height: var(--line-height-h3);
+}
+
+.admin-brand-caption {
+  margin-top: var(--spacing-1);
+  color: color-mix(in srgb, var(--color-surface) 64%, transparent);
+  font-size: var(--font-size-secondary);
+  line-height: var(--line-height-secondary);
 }
 
 .admin-menu {
   border-right: none;
+  padding: var(--spacing-4) var(--spacing-3);
+  background: transparent;
+  --el-menu-bg-color: transparent;
+  --el-menu-text-color: color-mix(in srgb, var(--color-surface) 72%, transparent);
+  --el-menu-active-color: var(--color-surface);
+  --el-menu-hover-bg-color: color-mix(in srgb, var(--color-brand-500) 22%, transparent);
+  --el-menu-item-height: 44px;
+  --el-menu-sub-item-height: 40px;
+}
+
+.admin-menu :deep(.el-menu-item),
+.admin-menu :deep(.el-sub-menu__title) {
+  margin: var(--spacing-1) 0;
+  border-radius: var(--radius-sm);
+  line-height: 44px;
+  transition: background-color var(--duration-interaction) ease, color var(--duration-interaction) ease;
+}
+
+.admin-menu :deep(.el-menu-item.is-active),
+.admin-menu :deep(.el-sub-menu.is-active > .el-sub-menu__title) {
+  background: color-mix(in srgb, var(--color-brand-500) 30%, transparent);
+  font-weight: 600;
+}
+
+.admin-menu :deep(.el-menu-item:focus-visible),
+.admin-menu :deep(.el-sub-menu__title:focus-visible),
+.mobile-menu-button:focus-visible,
+.mobile-menu-close:focus-visible,
+.admin-menu-overlay:focus-visible,
+.admin-logout:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
 }
 
 .admin-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  height: 68px;
+  padding: 0 var(--spacing-8);
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface);
 }
 
+.admin-header-title {
+  gap: var(--spacing-4);
+  min-width: 0;
+}
+
+.admin-header-eyebrow {
+  display: block;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-secondary);
+  line-height: var(--line-height-secondary);
+}
+
+.admin-header-title strong {
+  display: block;
+  margin-top: var(--spacing-1);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h3);
+  line-height: var(--line-height-h3);
+}
+
+.admin-logout {
+  min-height: 36px;
+  padding-inline: var(--spacing-3);
+  border-radius: var(--radius-sm);
+}
+
 .admin-content {
   min-width: 0;
+  background: var(--color-page);
+}
+
+.admin-main {
+  min-width: 0;
+  padding: var(--spacing-8);
 }
 
 .mobile-menu-button,
@@ -159,7 +279,7 @@ async function logout() {
     inset: 0 auto 0 0;
     z-index: 2001;
     overflow-y: auto;
-    box-shadow: var(--el-box-shadow-dark);
+    box-shadow: var(--shadow-md);
     transform: translateX(-100%);
     transition: transform var(--el-transition-duration);
   }
@@ -169,7 +289,8 @@ async function logout() {
   }
 
   .admin-brand-row {
-    justify-content: space-between;
+    min-height: 68px;
+    padding: 0 var(--spacing-4);
   }
 
   .mobile-menu-button,
@@ -179,11 +300,11 @@ async function logout() {
   }
 
   .mobile-menu-button {
-    margin-right: var(--spacing-sm);
+    margin-right: var(--spacing-2);
   }
 
   .mobile-menu-close {
-    margin-right: var(--spacing-sm);
+    margin-right: var(--spacing-2);
   }
 
   .admin-menu-overlay {
@@ -198,12 +319,23 @@ async function logout() {
 
   .admin-header {
     height: auto;
-    min-height: var(--el-header-height, 60px);
-    padding: 0 var(--spacing-sm);
+    min-height: 60px;
+    padding: var(--spacing-3) var(--spacing-4);
   }
 
   .admin-header-title {
     min-width: 0;
+  }
+
+  .admin-main {
+    padding: var(--spacing-4);
+  }
+
+  .admin-header-eyebrow {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 42vw;
   }
 }
 </style>

@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest'
+import adminHomeSource from '@/admin/AdminHome.vue?raw'
+import adminLayoutSource from '@/layouts/AdminLayout.vue?raw'
+
+const productionModules = import.meta.glob('../**/*.{css,ts,vue}', {
+  eager: true,
+  query: '?raw',
+  import: 'default',
+}) as Record<string, string>
+
+const productionSource = Object.entries(productionModules)
+  .filter(([path]) => !path.includes('/__tests__/'))
+  .map(([, source]) => source)
+  .join('\n')
+
+describe('管理端视觉系统静态契约', () => {
+  it('管理端壳层和工作台不引用迁移别名或硬编码色值', () => {
+    const source = `${adminLayoutSource}\n${adminHomeSource}`
+
+    expect(source).not.toMatch(/--color-(primary|bg|surface-alt)\b/)
+    expect(source).not.toMatch(/--spacing-(xs|sm|md|lg|xl|2xl|3xl)\b/)
+    expect(source).not.toMatch(/--font-size-(xs|sm|base|md|lg|xl|xxl)\b/)
+    expect(source).not.toContain('--font-family-display')
+    expect(source).not.toMatch(/#[0-9a-f]{3,8}\b/i)
+    expect(source).not.toMatch(/rgba?\s*\(/i)
+    expect(source).not.toContain('物业管理端（骨架）')
+  })
+
+  it('生产前端不回流 Legacy 色板或 Inter Tight 字体', () => {
+    const legacyColors = [
+      '#409eff',
+      '#67c23a',
+      '#e6a23c',
+      '#f56c6c',
+      '#909399',
+      '#303133',
+      '#606266',
+      '#c0c4cc',
+      '#dcdfe6',
+      '#ebeef5',
+      '#f5f7fa',
+    ]
+
+    for (const color of legacyColors) {
+      expect(productionSource.toLowerCase()).not.toContain(color)
+    }
+    expect(productionSource.toLowerCase()).not.toContain('inter tight')
+    expect(productionSource.toLowerCase()).not.toContain('inter-tight')
+  })
+
+  it('管理端保留可见的 AI 状态和键盘工作入口', () => {
+    expect(adminHomeSource).toContain('AI 服务已接入')
+    expect(adminHomeSource).toContain('@keydown.enter.prevent')
+    expect(adminHomeSource).toContain('@keydown.space.prevent')
+    expect(adminHomeSource).toContain('核心指标')
+    expect(adminHomeSource).toContain('业务动态与审批')
+  })
+})

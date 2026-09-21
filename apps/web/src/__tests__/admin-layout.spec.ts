@@ -12,4 +12,14 @@ describe('AdminLayout mobile navigation', () => {
     expect(adminLayoutSource).toMatch(/\.admin-aside\s*\{[^}]*position:\s*fixed[^}]*transform:\s*translateX\(-100%\)/s)
     expect(adminLayoutSource).toMatch(/\.admin-aside\.is-open\s*\{[^}]*transform:\s*translateX\(0\)/s)
   })
+
+  it('keeps the management navigation, logout and trusted workspace hierarchy', () => {
+    expect(adminLayoutSource).toContain('router default-active="/admin"')
+    expect(adminLayoutSource).toContain('@select="closeMobileMenu"')
+    expect(adminLayoutSource).toContain('class="admin-logout"')
+    expect(adminLayoutSource).toContain('await auth.logout()')
+    expect(adminLayoutSource).toContain('var(--color-nav)')
+    expect(adminLayoutSource).toContain('var(--color-page)')
+    expect(adminLayoutSource).toContain('var(--shadow-focus)')
+  })
 })

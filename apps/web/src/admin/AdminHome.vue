@@ -66,47 +66,72 @@ async function loadDashboard() {
   }
 }
 
+function openEntry(path: string) {
+  void router.push(path)
+}
+
 onMounted(loadDashboard)
 </script>
 
 <template>
   <div class="admin-home">
     <section class="welcome">
-      <h2>{{ displayName }}，欢迎使用物业 Agent 管理端</h2>
-      <p v-if="roles" class="roles">{{ roles }}</p>
+      <div class="welcome-copy">
+        <span class="page-kicker">AI 运营驾驶舱</span>
+        <h1>{{ displayName }}，欢迎回来</h1>
+        <p v-if="roles" class="roles">当前身份：{{ roles }}</p>
+      </div>
+      <span class="ai-status" aria-label="AI 服务状态正常">
+        <span class="ai-orb" aria-hidden="true" />
+        AI 服务已接入
+      </span>
     </section>
 
-    <!-- Dashboard Summary -->
-    <section v-loading="loading" class="summary-grid">
-      <el-card class="summary-card" shadow="never">
-        <div class="metric-label">我的待办</div>
-        <div class="metric-value">{{ dashboard?.pendingWorkItems ?? '-' }}</div>
-      </el-card>
-      <el-card class="summary-card" shadow="never">
-        <div class="metric-label">超时工单</div>
-        <div class="metric-value">{{ dashboard?.overdueWorkOrders ?? '-' }}</div>
-      </el-card>
-      <el-card class="summary-card" shadow="never">
-        <div class="metric-label">待审批</div>
-        <div class="metric-value">{{ dashboard?.pendingApprovals ?? '-' }}</div>
-      </el-card>
-      <el-card class="summary-card" shadow="never">
-        <div class="metric-label">服务争议</div>
-        <div class="metric-value">{{ dashboard?.activeDisputes ?? '-' }}</div>
-      </el-card>
-      <el-card class="summary-card" shadow="never">
-        <div class="metric-label">暂停 Agent</div>
-        <div class="metric-value">{{ dashboard?.pausedAgents?.length ?? '-' }}</div>
-      </el-card>
-      <el-card class="summary-card" shadow="never">
-        <div class="metric-label">欠费</div>
-        <div class="metric-value">
-          {{ dashboard?.arrearsSummary ? `${dashboard.arrearsSummary.count} 笔` : '-' }}
+    <section v-loading="loading" class="summary-section">
+      <div class="section-heading">
+        <div>
+          <span class="section-kicker">运营摘要</span>
+          <h2>核心指标</h2>
         </div>
-        <div v-if="dashboard?.arrearsSummary" class="metric-sub">
-          {{ dashboard.arrearsSummary.amount }}
-        </div>
-      </el-card>
+        <span class="section-caption">数据来自当前小区业务状态</span>
+      </div>
+      <div class="summary-grid">
+        <el-card class="summary-card" shadow="never">
+          <div class="metric-label">我的待办</div>
+          <div class="metric-value">{{ dashboard?.pendingWorkItems ?? '-' }}</div>
+          <div class="metric-context">需要跟进的工作项</div>
+        </el-card>
+        <el-card class="summary-card" shadow="never">
+          <div class="metric-label">超时工单</div>
+          <div class="metric-value">{{ dashboard?.overdueWorkOrders ?? '-' }}</div>
+          <div class="metric-context">需要关注的服务请求</div>
+        </el-card>
+        <el-card class="summary-card metric-card-ai" shadow="never">
+          <div class="metric-label">待审批</div>
+          <div class="metric-value">{{ dashboard?.pendingApprovals ?? '-' }}</div>
+          <div class="metric-context">人工确认队列</div>
+        </el-card>
+        <el-card class="summary-card" shadow="never">
+          <div class="metric-label">服务争议</div>
+          <div class="metric-value">{{ dashboard?.activeDisputes ?? '-' }}</div>
+          <div class="metric-context">需要协调的事项</div>
+        </el-card>
+        <el-card class="summary-card" shadow="never">
+          <div class="metric-label">暂停 Agent</div>
+          <div class="metric-value">{{ dashboard?.pausedAgents?.length ?? '-' }}</div>
+          <div class="metric-context">当前暂停的自动化任务</div>
+        </el-card>
+        <el-card class="summary-card" shadow="never">
+          <div class="metric-label">欠费</div>
+          <div class="metric-value">
+            {{ dashboard?.arrearsSummary ? `${dashboard.arrearsSummary.count} 笔` : '-' }}
+          </div>
+          <div v-if="dashboard?.arrearsSummary" class="metric-context">
+            {{ dashboard.arrearsSummary.amount }}
+          </div>
+          <div v-else class="metric-context">当前暂无可用数据</div>
+        </el-card>
+      </div>
     </section>
 
     <el-alert
@@ -119,65 +144,169 @@ onMounted(loadDashboard)
       class="unavailable-alert"
     />
 
-    <!-- Navigation Entries -->
-    <section class="entry-grid">
-      <el-card
-        v-for="entry in entries"
-        :key="entry.path"
-        class="entry-card"
-        shadow="hover"
-        @click="router.push(entry.path)"
-      >
-        <h3>{{ entry.title }}</h3>
-        <p>{{ entry.desc }}</p>
-      </el-card>
+    <section class="entry-section">
+      <div class="section-heading">
+        <div>
+          <span class="section-kicker">业务动态与审批</span>
+          <h2>工作入口</h2>
+        </div>
+        <span class="section-caption">按权限展示可用功能</span>
+      </div>
+      <div class="entry-grid">
+        <el-card
+          v-for="entry in entries"
+          :key="entry.path"
+          class="entry-card"
+          shadow="hover"
+          tabindex="0"
+          role="button"
+          :aria-label="`打开${entry.title}`"
+          @click="openEntry(entry.path)"
+          @keydown.enter.prevent="openEntry(entry.path)"
+          @keydown.space.prevent="openEntry(entry.path)"
+        >
+          <div class="entry-card-header">
+            <h3>{{ entry.title }}</h3>
+            <span class="entry-arrow" aria-hidden="true">↗</span>
+          </div>
+          <p>{{ entry.desc }}</p>
+        </el-card>
+      </div>
     </section>
   </div>
 </template>
 
 <style scoped>
 .admin-home {
-  padding: var(--spacing-lg);
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-lg);
+  gap: var(--spacing-8);
 }
 
-.welcome h2 {
-  margin: 0 0 var(--spacing-xs);
+.welcome {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-6);
+}
+
+.page-kicker,
+.section-kicker {
+  display: block;
+  color: var(--color-brand-600);
+  font-size: var(--font-size-secondary);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: var(--line-height-secondary);
+  text-transform: uppercase;
+}
+
+.welcome h1,
+.section-heading h2 {
+  margin: var(--spacing-2) 0 0;
+  color: var(--color-text-primary);
+}
+
+.welcome h1 {
+  font-size: var(--font-size-h1);
+  line-height: var(--line-height-h1);
 }
 
 .roles {
+  margin: var(--spacing-2) 0 0;
   color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-body);
+}
+
+.ai-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  flex-shrink: 0;
+  padding: var(--spacing-2) var(--spacing-3);
+  border: 1px solid var(--color-ai-100);
+  border-radius: var(--radius-pill);
+  background: var(--color-ai-50);
+  color: var(--color-ai-600);
+  font-size: var(--font-size-secondary);
+  font-weight: 600;
+}
+
+.ai-orb {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-ai-500);
+  box-shadow: 0 0 0 4px var(--color-ai-100);
+}
+
+.summary-section,
+.entry-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-4);
+}
+
+.section-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--spacing-4);
+}
+
+.section-heading h2 {
+  font-size: var(--font-size-h2);
+  line-height: var(--line-height-h2);
+}
+
+.section-caption {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-secondary);
 }
 
 .summary-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: var(--spacing-md);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--spacing-4);
 }
 
 .summary-card {
-  text-align: center;
+  min-height: 142px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.summary-card :deep(.el-card__body) {
+  padding: var(--spacing-5);
+}
+
+.metric-card-ai {
+  border-color: var(--color-ai-100);
+  background: linear-gradient(135deg, var(--color-surface) 0%, var(--color-ai-50) 100%);
 }
 
 .metric-label {
-  font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
-  margin-bottom: var(--spacing-xs);
+  font-size: var(--font-size-secondary);
+  font-weight: 600;
+  line-height: var(--line-height-secondary);
 }
 
 .metric-value {
-  font-size: var(--font-size-xl, 28px);
-  font-weight: 700;
+  margin-top: var(--spacing-2);
   color: var(--color-text-primary);
+  font-size: var(--font-size-display);
+  font-weight: 700;
+  line-height: var(--line-height-display);
 }
 
-.metric-sub {
-  font-size: var(--font-size-sm);
+.metric-context {
+  margin-top: var(--spacing-2);
   color: var(--color-text-secondary);
-  margin-top: 2px;
+  font-size: var(--font-size-secondary);
+  line-height: var(--line-height-secondary);
 }
 
 .unavailable-alert {
@@ -186,21 +315,84 @@ onMounted(loadDashboard)
 
 .entry-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: var(--spacing-md);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--spacing-4);
 }
 
 .entry-card {
   cursor: pointer;
+  min-height: 112px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  transition: border-color var(--duration-interaction) ease, box-shadow var(--duration-interaction) ease,
+    transform var(--duration-interaction) ease;
+}
+
+.entry-card:hover {
+  border-color: var(--color-brand-200);
+  transform: translateY(-2px);
+}
+
+.entry-card:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.entry-card :deep(.el-card__body) {
+  padding: var(--spacing-5);
+}
+
+.entry-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-3);
 }
 
 .entry-card h3 {
-  margin: 0 0 var(--spacing-xs);
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h3);
+  line-height: var(--line-height-h3);
+}
+
+.entry-arrow {
+  color: var(--color-brand-600);
+  font-size: var(--font-size-h3);
+  font-weight: 700;
 }
 
 .entry-card p {
-  margin: 0;
+  margin: var(--spacing-3) 0 0;
   color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+}
+
+@media (max-width: 1100px) {
+  .summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .entry-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .welcome,
+  .section-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .ai-status {
+    align-self: flex-start;
+  }
+
+  .summary-grid,
+  .entry-grid {
+    grid-template-columns: 1fr;
+  }
 }
 </style>
