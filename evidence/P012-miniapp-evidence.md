@@ -52,3 +52,20 @@
 - 失败截图：`screenshots/P012-4-escalation-missing-banner-before-20260920.png`。增加 `WAITING_STAFF + AGENT_ACTIVE + RESULT` 的回归与横幅映射后，清理微信编译缓存并重新加载，页面显示“Agent 已转人工，物业人员将继续处理”。
 - 通过截图：`screenshots/P012-4-owner-agent-escalation-20260920.png`。
 - P012-4 结论：普通回答、引用依据、终态最终刷新、低置信度转人工及明确提示全部通过。
+
+## P012-5 维修工单
+
+- 日期：2026-09-21
+- 待接单样本：`WO-20260301-001`，通过正式派单 API 分配给 `demo-repair`。
+- 首次人工走查：列表、详情和接单通过，工单由“待接单”进入“处理中”；记录进度选图后上传失败。
+- 失败截图：`screenshots/P012-5-repair-progress-upload-failure-20260921.png`。
+- 诊断过程：小程序先增加 `uni.compressImage` 归一和真实错误提示，复验仍返回 500，截图见 `screenshots/P012-5-repair-progress-multipart-limit-before-20260921.png`。进一步取证确认原图约 7.1 MiB、微信压缩后约 3.8 MiB；业务契约允许 10 MiB，但 Spring 未配置 multipart 时默认单文件仅 1 MiB，请求在进入控制器前被拒并由全局兜底误报为 500。
+- 最终修复：`spring.servlet.multipart.max-file-size=10MB`、`max-request-size=91MB`，业务层继续校验单文件 10 MiB、最多 9 张、MIME 和文件头；超限统一映射为 `400 INVALID_FILE`。使用微信生成的同一张 3.8 MiB JPG 真实 multipart 上传已返回 201。
+- 2026-09-21 14:22 微信人工复验通过：上传处理图片后保存进度，再上传完工图片并提交完工，页面进入“待验收”，不再显示进度/完工操作按钮。
+- 通过截图：[P012-5 维修完工待验收](screenshots/P012-5-repair-completed-awaiting-inspection-20260921.png)。SHA-256：`A16CBE216FE2AD9E9236D1FA5DAEEAA72F0DFC049ED1BE76B90928991DA63E0E`。
+- 后台只读核对：工单 ID `aaaaaaaa-5000-0000-0000-000000000001`，状态 `PENDING_INSPECTION`，版本 `3`；14:22:14 上传 3,788,064 字节 JPEG，14:22:15 写入 `PROGRESS_RECORDED`（内容 `9`）；14:22:47 上传 3,249,636 字节 JPEG 并写入 `COMPLETED / IN_PROGRESS → PENDING_INSPECTION`（摘要 `6`）。总附件数为 4，其中 2 张来自此前诊断上传、2 张来自本次微信人工操作。
+- 验收范围：列表/详情、接单、处理图片、进度保存、完工图片和提交完工主链路通过；“待验收”不等于物业已验收关闭。拒单、版本冲突提示的微信人工抽查也已通过，见下方补证。
+- 验证口径：此前完整 Java 734/734 在 multipart 上限和异常映射修复前运行；2026-09-21 最终代码已完成 Java 740/740（0 failure/error/skip），真实 HTTP 10 MiB 成功、10 MiB + 1 byte 正确拒绝且无副作用。
+- 拒单/冲突补证：实际页面处理函数回归、Testcontainers 安全/状态/并发测试、真实 API 抽查均通过；独立本地样本 `WO-20260921-000007` 最终回到待派单且原维修账号无法访问，原因已留存。详细发现、修复、命令和结果见 [最终 Review 记录](P012-5-final-review-20260921.md)。平台自动化仍因工具问题未完成，后续改由用户真实点击复验。
+- 微信人工版本冲突通过：`WO-20260921-000008` / `e0ad1a3d-fe2c-48ac-be34-9fee91d302e3` 在页面保留版本 1、后台版本 2 时拒单返回 409，展示“工单状态已变化，已刷新”并关闭旧表单、加载新时间。截图见 [人工版本冲突通过](screenshots/P012-5-wechat-manual-version-conflict-20260921.png)；后台只读核对仍为版本 2 / 待接单，无拒单记录或原因，未产生错误副作用。
+- 微信人工正常拒单通过：用户再次提交后返回列表，截图见 [正常拒单返回列表](screenshots/P012-5-wechat-manual-reject-return-list-20260921.png)。后台只读核对版本 3 / 待派单、分配人员为空，恰有一条拒单记录，原因“该类型需重新派单，UAT拒单验证”完整保留；原维修账号全部 5 条列表中无此工单，旧详情返回 404。主链路待验收工单未变化。P012-5 维修工单验收收口，P012-6 交付检查未由本轮替代。

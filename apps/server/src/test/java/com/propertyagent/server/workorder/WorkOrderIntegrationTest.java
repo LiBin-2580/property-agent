@@ -5,6 +5,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -28,6 +29,11 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.io.ByteArrayInputStream;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -61,7 +67,8 @@ import static org.mockito.Mockito.doAnswer;
 
 /** TEST-WO-001、TEST-SM-004 前半及工单业主范围/附件校验集成测试。 */
 @Testcontainers(disabledWithoutDocker = true)
-@SpringBootTest
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "spring.config.additional-location=file:./src/main/resources/")
 @AutoConfigureMockMvc
 class WorkOrderIntegrationTest {
 
@@ -100,6 +107,7 @@ class WorkOrderIntegrationTest {
     }
 
     @Autowired MockMvc mockMvc;
+    @Value("${local.server.port}") int httpPort;
     @Autowired ObjectMapper objectMapper;
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired WorkOrderQueryService workOrderQueryService;
@@ -353,6 +361,189 @@ class WorkOrderIntegrationTest {
                 new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a});
         mockMvc.perform(multipart(path).file(failed).with(xsrf(owner))).andExpect(status().isInternalServerError());
         assertEquals(2, seed.queryForObject("SELECT count(*) FROM work_order_attachment WHERE tenant_id=?", Integer.class, TENANT));
+    }
+
+    @Test
+    void assignedRepairerCanUploadAttachmentButUnassignedRepairerGetsForbidden() throws Exception {
+        Auth owner = loginOwner();
+        Auth manager = loginManager();
+        Auth repairer = loginRepairer();
+        UUID repairerId = seed.queryForObject(
+                "SELECT id FROM internal_account WHERE username='wo-repairer'", UUID.class);
+        JsonNode created = createOwnerOrder(owner, "repair-upload-create", "维修端附件上传");
+        String workOrderId = created.get("id").asText();
+        mockMvc.perform(post("/api/v1/work-orders/" + workOrderId + "/assignments")
+                        .with(xsrf(manager)).header("If-Match", "0")
+                        .header("Idempotency-Key", "repair-upload-assign")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"repairerId\":\"" + repairerId + "\",\"reason\":\"附件验证\"}"))
+                .andExpect(status().isOk());
+
+        String path = "/api/v1/repair/work-orders/" + workOrderId + "/attachments";
+        MockMultipartFile first = new MockMultipartFile("files", "repair.jpg", "image/jpeg",
+                new byte[]{(byte) 0xff, (byte) 0xd8, 1});
+        mockMvc.perform(multipart(path).file(first).with(xsrf(repairer)))
+                .andExpect(status().isCreated());
+        assertEquals(1, seed.queryForObject(
+                "SELECT count(*) FROM work_order_attachment WHERE work_order_id=?",
+                Integer.class, UUID.fromString(workOrderId)));
+
+        seed.update("UPDATE work_order SET assigned_repairer_id=NULL WHERE id=?", UUID.fromString(workOrderId));
+        MockMultipartFile denied = new MockMultipartFile("files", "denied.jpg", "image/jpeg",
+                new byte[]{(byte) 0xff, (byte) 0xd8, 2});
+        mockMvc.perform(multipart(path).file(denied).with(xsrf(repairer)))
+                .andExpect(status().isForbidden())
+                .andExpect(result -> assertEquals("FORBIDDEN", json(result).get("code").asText()));
+        assertEquals(1, seed.queryForObject(
+                "SELECT count(*) FROM work_order_attachment WHERE work_order_id=?",
+                Integer.class, UUID.fromString(workOrderId)));
+    }
+
+    @Test
+    void repairRejectKeepsReasonRemovesAccessAndRejectsStaleVersionWithoutSideEffects() throws Exception {
+        Auth repairer = loginRepairer();
+        JsonNode assigned = createAssignedRepairOrder("reject-review");
+        UUID id = UUID.fromString(assigned.get("id").asText());
+        String base = "/api/v1/repair/work-orders/" + id;
+        mockMvc.perform(post(base + "/reject").with(xsrf(repairer)).header("If-Match", "0")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"old request\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(result -> assertEquals("VERSION_CONFLICT", json(result).get("code").asText()));
+        assertEquals("PENDING_ACCEPTANCE", seed.queryForObject("SELECT status FROM work_order WHERE id=?", String.class, id));
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM work_order_event WHERE work_order_id=? AND action='ASSIGNMENT_REJECTED'", Integer.class, id));
+
+        JsonNode rejected = json(mockMvc.perform(post(base + "/reject").with(xsrf(repairer))
+                        .header("If-Match", assigned.get("version").asText()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"无法处理该类型\"}"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("PENDING_ASSIGNMENT", rejected.get("status").asText());
+        assertEquals("无法处理该类型", seed.queryForObject("SELECT reject_reason FROM work_order_assignment WHERE work_order_id=?", String.class, id));
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM work_order WHERE id=? AND assigned_repairer_id IS NOT NULL", Integer.class, id));
+        JsonNode page = json(mockMvc.perform(get("/api/v1/repair/work-orders").with(xsrf(repairer)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(0, page.get("total").asInt());
+        mockMvc.perform(get(base).with(xsrf(repairer))).andExpect(status().isNotFound());
+        mockMvc.perform(post(base + "/accept").with(xsrf(repairer)).header("If-Match", rejected.get("version").asText()))
+                .andExpect(status().isNotFound());
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM work_order_event WHERE work_order_id=? AND action='ASSIGNMENT_REJECTED'", Integer.class, id));
+    }
+
+    @Test
+    void repairCannotRejectAfterAcceptingEvenWithCurrentVersion() throws Exception {
+        JsonNode assigned = createAssignedRepairOrder("reject-state-review");
+        Auth repairer = loginRepairer();
+        String base = "/api/v1/repair/work-orders/" + assigned.get("id").asText();
+        JsonNode accepted = json(mockMvc.perform(post(base + "/accept").with(xsrf(repairer))
+                        .header("If-Match", assigned.get("version").asText()))
+                .andExpect(status().isOk()).andReturn());
+        mockMvc.perform(post(base + "/reject").with(xsrf(repairer)).header("If-Match", accepted.get("version").asText())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"wrong state\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(result -> assertEquals("STATE_CONFLICT", json(result).get("code").asText()));
+        assertEquals("IN_PROGRESS", json(mockMvc.perform(get(base).with(xsrf(repairer)))
+                .andExpect(status().isOk()).andReturn()).get("status").asText());
+    }
+
+    @Test
+    void repairUploadEnforcesRoleCsrfAndCrossTenantIsolation() throws Exception {
+        JsonNode assigned = createAssignedRepairOrder("upload-auth-review");
+        Auth repairer = loginRepairer();
+        String path = "/api/v1/repair/work-orders/" + assigned.get("id").asText() + "/attachments";
+        MockMultipartFile image = new MockMultipartFile("files", "safe.jpg", "image/jpeg", new byte[]{(byte) 0xff, (byte) 0xd8, 1});
+        clearInvocations(minioClient);
+        mockMvc.perform(multipart(path).file(image).with(xsrf(loginOwner()))).andExpect(status().isForbidden());
+        mockMvc.perform(multipart(path).file(image).with(xsrf(loginFinance()))).andExpect(status().isForbidden());
+        mockMvc.perform(multipart(path).file(image).cookie(new Cookie("SESSION", repairer.sessionId),
+                new Cookie("XSRF-TOKEN", repairer.xsrfToken))).andExpect(status().isForbidden());
+        mockMvc.perform(multipart("/api/v1/repair/work-orders/" + TENANT_B_ORDER + "/attachments").file(image).with(xsrf(repairer)))
+                .andExpect(status().isNotFound());
+        verify(minioClient, never()).putObject(any());
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM work_order_attachment WHERE work_order_id=?",
+                Integer.class, UUID.fromString(assigned.get("id").asText())));
+    }
+
+    @Test
+    void simultaneousUploadsCannotExceedNineAttachments() throws Exception {
+        JsonNode assigned = createAssignedRepairOrder("upload-race-review");
+        UUID id = UUID.fromString(assigned.get("id").asText());
+        Auth repairer = loginRepairer();
+        for (int i = 0; i < 8; i++) {
+            seed.update("INSERT INTO work_order_attachment(id,tenant_id,community_id,work_order_id,object_key,file_name,mime_type,size_bytes,uploaded_by) VALUES(?,?,?,?,?,?,?,?,?)",
+                    UUID.randomUUID(), TENANT, COMMUNITY, id, "review-" + i, "review.jpg", "image/jpeg", 3, OWNER);
+        }
+        CountDownLatch firstWriting = new CountDownLatch(1);
+        CountDownLatch allowWrite = new CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicInteger writes = new java.util.concurrent.atomic.AtomicInteger();
+        doAnswer(invocation -> {
+            if (writes.incrementAndGet() == 1) {
+                firstWriting.countDown();
+                assertTrue(allowWrite.await(5, TimeUnit.SECONDS));
+            }
+            return null;
+        }).when(minioClient).putObject(any());
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Callable<Integer> upload = () -> mockMvc.perform(
+                    multipart("/api/v1/repair/work-orders/" + id + "/attachments")
+                            .file(new MockMultipartFile("files", "new.jpg", "image/jpeg", new byte[]{(byte) 0xff, (byte) 0xd8, 1}))
+                            .with(xsrf(repairer))).andReturn().getResponse().getStatus();
+            Future<Integer> first = executor.submit(upload);
+            assertTrue(firstWriting.await(5, TimeUnit.SECONDS));
+            Future<Integer> second = executor.submit(upload);
+            assertThrows(TimeoutException.class, () -> second.get(200, TimeUnit.MILLISECONDS));
+            allowWrite.countDown();
+            assertEquals(201, first.get(5, TimeUnit.SECONDS));
+            assertEquals(400, second.get(5, TimeUnit.SECONDS));
+        } finally {
+            allowWrite.countDown();
+            executor.shutdownNow();
+        }
+        assertEquals(9, seed.queryForObject("SELECT count(*) FROM work_order_attachment WHERE work_order_id=?", Integer.class, id));
+        assertEquals(1, writes.get());
+    }
+
+    @Test
+    void realHttpMultipartAcceptsTenMiBAndRejectsLargerFileWithoutWriting() throws Exception {
+        JsonNode assigned = createAssignedRepairOrder("multipart-http-review");
+        UUID id = UUID.fromString(assigned.get("id").asText());
+        Auth repairer = loginRepairer();
+        HttpResponse<String> accepted = uploadOverHttp(id, repairer, 10 * 1024 * 1024);
+        assertEquals(201, accepted.statusCode(), accepted.body());
+        assertEquals(10L * 1024 * 1024, seed.queryForObject("SELECT size_bytes FROM work_order_attachment WHERE work_order_id=?", Long.class, id));
+        clearInvocations(minioClient);
+        HttpResponse<String> rejected = uploadOverHttp(id, repairer, 10 * 1024 * 1024 + 1);
+        assertEquals(400, rejected.statusCode(), rejected.body());
+        assertEquals("INVALID_FILE", objectMapper.readTree(rejected.body()).get("code").asText());
+        assertFalse(rejected.body().contains("Exception"));
+        verify(minioClient, never()).putObject(any());
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM work_order_attachment WHERE work_order_id=?", Integer.class, id));
+    }
+
+    private HttpResponse<String> uploadOverHttp(UUID id, Auth auth, int size) throws Exception {
+        byte[] image = new byte[size];
+        image[0] = (byte) 0xff; image[1] = (byte) 0xd8;
+        String boundary = "p012-boundary";
+        byte[] prefix = ("--" + boundary + "\r\nContent-Disposition: form-data; name=\"files\"; filename=\"boundary.jpg\"\r\n"
+                + "Content-Type: image/jpeg\r\n\r\n").getBytes(StandardCharsets.UTF_8);
+        byte[] suffix = ("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8);
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + httpPort + "/api/v1/repair/work-orders/" + id + "/attachments"))
+                .timeout(Duration.ofSeconds(30))
+                .header("Cookie", "SESSION=" + auth.sessionId + "; XSRF-TOKEN=" + auth.xsrfToken)
+                .header("X-XSRF-TOKEN", auth.xsrfToken)
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .POST(HttpRequest.BodyPublishers.concat(HttpRequest.BodyPublishers.ofByteArray(prefix),
+                        HttpRequest.BodyPublishers.ofByteArray(image), HttpRequest.BodyPublishers.ofByteArray(suffix))).build();
+        return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private JsonNode createAssignedRepairOrder(String key) throws Exception {
+        JsonNode created = createOwnerOrder(loginOwner(), key, "P012 隔离回归样本");
+        UUID repairerId = seed.queryForObject("SELECT id FROM internal_account WHERE username='wo-repairer'", UUID.class);
+        return json(mockMvc.perform(post("/api/v1/work-orders/" + created.get("id").asText() + "/assignments")
+                        .with(xsrf(loginManager())).header("If-Match", created.get("version").asText())
+                        .header("Idempotency-Key", key + "-assign").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"repairerId\":\"" + repairerId + "\",\"reason\":\"P012 review\"}"))
+                .andExpect(status().isOk()).andReturn());
     }
 
     @Test

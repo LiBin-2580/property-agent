@@ -8,6 +8,7 @@ import AppTabBar from '@/components/AppTabBar.vue'
 import MetricCard from '@/components/MetricCard.vue'
 import PageState from '@/components/PageState.vue'
 import { summarizeRepairWorkOrders } from '@/shared/dashboard'
+import { repairWorkOrderStatusLabel } from '@/shared/repairDomain'
 import { useSession } from '@/stores/session'
 
 const session = useSession()
@@ -21,8 +22,8 @@ const summary = computed(() => summarizeRepairWorkOrders(items.value))
 async function load(): Promise<void> {
   loading.value = true
   error.value = ''
-  if (!await session.ensureRepairer()) return
   try {
+    if (!await session.ensureRepairer()) return
     const page = await getRepairWorkOrdersOverview()
     items.value = page.items ?? []
   } catch (loadError) {
@@ -34,6 +35,10 @@ async function load(): Promise<void> {
 
 function goOrders(): void {
   uni.reLaunch({ url: '/pages-repair/work-orders/index' })
+}
+
+function openOrder(id: string): void {
+  uni.navigateTo({ url: `/pages-repair/work-orders/detail?id=${encodeURIComponent(id)}` })
 }
 
 onShow(load)
@@ -62,8 +67,8 @@ onShow(load)
       </view>
       <PageState v-if="!items.length" type="empty" message="当前没有分配给你的维修工单" />
       <view v-else class="task-list">
-        <button v-for="item in items.slice(0, 3)" :key="item.id" class="surface-card task-card" @click="goOrders">
-          <view class="task-row"><text class="task-no">{{ item.no ?? item.id }}</text><text class="status-badge">{{ item.status }}</text></view>
+        <button v-for="item in items.slice(0, 3)" :key="item.id" class="surface-card task-card" @click="openOrder(item.id)">
+          <view class="task-row"><text class="task-no">{{ item.no ?? item.id }}</text><text class="status-badge">{{ repairWorkOrderStatusLabel(item.status) }}</text></view>
           <text class="task-unit">{{ item.unitName ?? item.unitAddress ?? '房屋信息待补充' }}</text>
           <text class="task-desc">{{ item.description ?? item.category ?? '暂无问题描述' }}</text>
         </button>

@@ -29,6 +29,8 @@ import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
 import io.minio.GetObjectArgs;
 import io.minio.RemoveObjectArgs;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -48,12 +50,14 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
 /** M5-1 work-order creation, query and atomic image upload service. */
 @Service
 public class WorkOrderApplicationService implements WorkOrderApprovalExecutionService, AgentWorkOrderService {
+    private static final Logger log = LoggerFactory.getLogger(WorkOrderApplicationService.class);
     private static final Set<String> MIME = Set.of("image/jpeg", "image/png", "image/webp");
     private static final long MAX_BYTES = 10L * 1024 * 1024;
     private static final int MAX_FILES = 9;
@@ -786,10 +790,20 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
     public List<WorkOrderDtos.FileReference> uploadOwnerAttachments(UUID id, List<MultipartFile> files) { return upload(id, files, false); }
     @Transactional
     public List<WorkOrderDtos.FileReference> uploadStaffAttachments(UUID id, List<MultipartFile> files) { return upload(id, files, true); }
+    @Transactional
+    public List<WorkOrderDtos.FileReference> uploadRepairAttachments(UUID id, List<MultipartFile> files) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx.tenantId(), ctx.communityId());
+        WorkOrder wo = repository.findWorkOrderForUpdate(ctx.tenantId(), id).orElseThrow(this::notFound);
+        if (ctx.operatorId() == null || !Objects.equals(ctx.operatorId(), wo.getAssignedRepairerId())) {
+            throw new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN, "仅分配给本人的工单可上传附件");
+        }
+        return upload(id, files, true);
+    }
 
     private List<WorkOrderDtos.FileReference> upload(UUID id, List<MultipartFile> files, boolean staff) {
         TenantContext ctx = context(); repository.activateContext(ctx.tenantId(), ctx.communityId());
-        WorkOrder wo = repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound);
+        WorkOrder wo = repository.findWorkOrderForUpdate(ctx.tenantId(), id).orElseThrow(this::notFound);
         if (!staff && !bindings.isBound(ctx.tenantId(), ctx.operatorId(), wo.getUnitId())) throw notFound();
         if (files == null || files.isEmpty() || files.size() > MAX_FILES) throw invalidFile("附件数量必须为 1-9 张");
         long existing = repository.countAttachments(ctx.tenantId(), id);
@@ -814,7 +828,12 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
             recordEvent(ctx, id, "ATTACHMENT_UPLOADED", null, null, staff ? "STAFF" : "OWNER", ctx.operatorId(), staff ? staffName() : "业主");
             return result;
         } catch (BusinessException ex) { cleanup(keys); throw ex;
-        } catch (Exception ex) { cleanup(keys); throw internalError("附件存储服务不可用"); }
+        } catch (Exception ex) {
+            cleanup(keys);
+            log.error("work_order_attachment_upload_failed workOrderId={} actorId={} errorType={}",
+                    id, ctx.operatorId(), ex.getClass().getSimpleName());
+            throw internalError("附件存储服务不可用");
+        }
     }
 
     private void validateImage(MultipartFile file) throws IOException {

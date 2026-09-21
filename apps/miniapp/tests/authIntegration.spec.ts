@@ -84,4 +84,36 @@ describe.runIf(integrationEnabled)('real Session + CSRF authentication', () => {
 
     await client.request('/auth/internal/logout', { method: 'POST' })
   })
+
+  it('lists a page and opens a work order visible to the repair principal', async () => {
+    const jar = new SessionCookieJar()
+    const client = new MiniappHttpClient(baseUrl, nodeRuntime, jar)
+    const login = await client.request<{ roles: string[] }>('/auth/internal/login', {
+      method: 'POST',
+      body: {
+        username: requiredEnv('MINIAPP_REPAIR_USERNAME'),
+        password: requiredEnv('MINIAPP_REPAIR_PASSWORD'),
+      },
+      csrf: false,
+    })
+    expect(login.roles).toContain('ROLE-004')
+
+    const page = await client.request<{
+      total: number
+      items: Array<{ id: string; status: string }>
+    }>('/repair/work-orders?offset=0&limit=100')
+    expect(page.total).toBeGreaterThanOrEqual(page.items.length)
+    expect(page.items.length).toBeGreaterThan(0)
+    expect(page.items.length).toBeLessThanOrEqual(100)
+    try {
+      const detail = await client.request<{ id: string; status: string; timeline?: unknown[] }>(
+        `/repair/work-orders/${encodeURIComponent(page.items[0].id)}`,
+      )
+      expect(detail.id).toBe(page.items[0].id)
+      expect(detail.status).toBe(page.items[0].status)
+      expect(Array.isArray(detail.timeline)).toBe(true)
+    } finally {
+      await client.request('/auth/internal/logout', { method: 'POST' })
+    }
+  })
 })

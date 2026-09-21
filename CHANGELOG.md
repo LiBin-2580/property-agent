@@ -1,11 +1,11 @@
 ---
 title: 变更日志
 status: Active
-version: 1.12.18
+version: 1.13.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-19
+last_updated: 2026-09-21
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 已交付用户可见变化
@@ -22,6 +22,9 @@ related_documents:
 ## Unreleased
 
 ### Fixed
+
+- 维修图片上传：补齐维修端附件接口与本人分配权限检查；HTTP 上传限制与单图 10 MiB/最多 9 张的业务限制对齐，超限返回明确错误，并发上传按工单串行校验容量。
+- 本地 Nginx API 代理允许 91 MiB multipart 请求，避免合法图片被默认 1 MiB 限制拦截；Java 的单图大小、总数和权限限制继续生效，代理链路正反测试已通过。
 
 - Agent 回复最终刷新：业主端与管理端公共轮询改为先加载详情、再按最新 processingState 停止；终态前刷新失败或异常时保留轮询并在下一周期重试，避免后端已有回复但前端永久缺失气泡。
 
@@ -60,6 +63,8 @@ related_documents:
 - P010 客服 Agent 稳定性：禁用未显式配置时 HTTPX 对 Windows 系统代理的继承，避免本机 Java Tool API 被代理返回 502；中文整句知识检索回退改为“至少 3 个三元组 + 业务主题锚点 + 唯一最高分”，真实连续两轮客服 UAT 已通过。
 
 ### Added
+
+- 微信小程序维修工单（P012-5，本地演示）：支持本人工单查询、接单/拒单、处理进度与图片、提交完工；版本冲突提示并刷新，拒单后返回列表，上传或保存失败保留可恢复的图片状态。维修主链路、版本冲突及正常拒单已完成人工验收；P012-6 整体交付检查另行进行，不代表已正式发布。
 
 - M7 智能追缴与争议（P008，2026-08-29~31，M7-0~M7-7 已完成）：
   - collection 模块（M7-1）：Migration V21（collection_task/collection_reminder/payment_promise/service_dispute 四表，FORCE RLS）+ V22（种子数据）；collection 模块分层（api/domain/repository/application/controller）；CollectionBillingQueryService 跨模块只读端口。

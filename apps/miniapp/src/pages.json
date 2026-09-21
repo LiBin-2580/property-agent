@@ -33,7 +33,8 @@
       "root": "pages-repair",
       "pages": [
         { "path": "home/index", "style": { "navigationStyle": "custom" } },
-        { "path": "work-orders/index", "style": { "navigationBarTitleText": "我的维修工单" } },
+        { "path": "work-orders/index", "style": { "navigationBarTitleText": "我的维修工单", "enablePullDownRefresh": true } },
+        { "path": "work-orders/detail", "style": { "navigationBarTitleText": "维修工单详情" } },
         { "path": "profile/index", "style": { "navigationBarTitleText": "我的" } }
       ]
     }

@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 2.2.6
+version: 2.2.17
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-19
+last_updated: 2026-09-21
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -113,14 +113,14 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
 - P009-M8（Agent 治理、审计与运营看板）：**Active，UAT follow-up Review Approved**。桌面页面、缴费承诺登记和移动端 UAT 已通过；下一次自然到期样本的完成审计复验、录屏、签字 Pending。
 - P010-M10（UAT 问题修复）：**Active，P010-15 Review Approved**。P010-01～15 已完成代码、自动回归和完整门禁；下一次自然到期样本人工复验、录屏和签字 Pending。
 - P011-M9（演示环境与 Agent 可观察性改进）：**Active，IMP-007 Review Approved**。演示库重置、三服务健康、维修决策/业主隔离、L2 时间线、拒单后重新决策、对象分页/搜索、管理端截图及终态最终刷新均已验证。IMP-006 保留为后续增强，不扩大自动执行权限。
-- P012（业主端与维修端微信小程序）：**Active，P012-1～4 完成，P012-5 待继续**。普通回答、引用依据、终态刷新和低置信度转人工均已在微信开发者工具通过，WorkItem/Agent Run/对话状态与页面横幅一致；小程序 22 项测试、真实认证 2/2、类型和构建通过。
+- P012（业主端与维修端微信小程序）：**Active，P012-1～5 完成，P012-6 自动交付检查通过**。维修主链路/拒单/冲突人工证据已齐，原生产代码最终 Java 740/740 与前端/契约检查通过。本轮修复 Nginx 请求体限制，真实代理上传边界和 Chrome/Edge 375/390 回退 8/8 通过。运行/录屏交接说明已准备，用户指定李彬录制正式微信视频；成员独立 Review、PR/CI 待收口，依赖审计仍有 13 high / 0 critical。详见 `evidence/P012-6-delivery-check-20260921.md`。
 
 ## 下一步
 
 1. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 `WORK_ITEM_COMPLETED / PENDING → DONE`；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
 2. **M8 关闭与 M9**：上述人工项通过后归档 P009/P010，再启动容量、性能、eval、恢复演练和比赛交付包。P010-11 新鲜账单页面补证已于 2026-09-14 完成。
 3. **M9 演示改进收尾**：补管理端维修 Agent 决策卡片截图；提交后再运行依赖 Git clean/index 状态的 Client 无漂移统一门禁。
-4. **P012 小程序**：实施 P012-5 维修工单，完成后进入 P012-6 回归、录屏、Review 与 PR。
+4. **P012 小程序**：按 `docs/runbooks/P012-miniapp-local-demo.md` 交给李彬录制正式微信主链路并执行成员 Review，准备草稿 PR/CI，未通过不合并。保留 `WO-20260921-000008` 待派单拒单记录及 `WO-20260301-001` 待验收状态；代理专属 `WO-20260921-000009` 有 9 张边界图片，不用于正式录屏。安全依赖与旧详情 403/404 契约漂移列入评审。
 
 ## 当前阻塞
 
@@ -142,7 +142,7 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
 - `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.3.14；P010-12 并发 Review 通过，真实日期复核/录屏/签字待完成，负责人曾旭辉）
 - `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.22；P010-01～15 已完成实现、自动验证和独立 Review，下一次自然到期人工复验/录屏/签字 Pending）
 - `docs/plans/active/P011-m9-demo-experience-improvements.md`（Active v1.0.7；Independent Review Approved）
-- `docs/plans/active/P012-owner-repair-miniapp.md`（Active v1.6.0；P012-1～4 完成，P012-5 待继续）
+- `docs/plans/active/P012-owner-repair-miniapp.md`（Active v1.9.0；P012-1～5 完成；P012-6 代理和 Web 回退通过，李彬录屏/成员 Review/PR/CI 待收口）
 
 ## 当前验证状态
 
