@@ -19,6 +19,11 @@ import knowledgeBaseSource from '@/admin/knowledge/KnowledgeBasePage.vue?raw'
 import ownerAccountsSource from '@/admin/owner/OwnerAccountsPage.vue?raw'
 import ownerContactSource from '@/admin/owner/OwnerContactPage.vue?raw'
 import bindingPanelSource from '@/admin/owner/components/BindingPanel.vue?raw'
+import contactListSource from '@/admin/owner/components/ContactList.vue?raw'
+import conversationDetailSource from '@/admin/customerservice/ConversationDetailPage.vue?raw'
+import conversationListSource from '@/admin/customerservice/ConversationListPage.vue?raw'
+import billSummarySource from '@/admin/customerservice/components/BillSummaryCard.vue?raw'
+import workOrderDetailSource from '@/admin/workorders/WorkOrderDetailPage.vue?raw'
 import workOrderListSource from '@/admin/workorders/WorkOrderListPage.vue?raw'
 import adminLayoutSource from '@/layouts/AdminLayout.vue?raw'
 
@@ -63,6 +68,14 @@ const ownerImportResultSource = [
   ownerAccountsSource,
   ownerContactSource,
   bindingPanelSource,
+].join('\n')
+
+const serviceDetailSource = [
+  contactListSource,
+  conversationDetailSource,
+  conversationListSource,
+  billSummarySource,
+  workOrderDetailSource,
 ].join('\n')
 
 describe('管理端视觉系统静态契约', () => {
@@ -156,5 +169,18 @@ describe('管理端视觉系统静态契约', () => {
     expect(ownerImportResultSource).toContain('full-width')
     expect(ownerImportResultSource).toContain('绑定业主账号')
     expect(ownerImportResultSource).toContain('错误')
+  })
+
+  it('客服与工单详情保持 AI 语义分区并阻止 Legacy 回流', () => {
+    expect(serviceDetailSource).not.toMatch(/--color-(primary|bg|surface-alt)\b/)
+    expect(serviceDetailSource).not.toMatch(/--spacing-(xs|sm|md|lg|xl|2xl|3xl)\b/)
+    expect(serviceDetailSource).not.toMatch(/--font-size-(xs|sm|base|md|lg|xl|xxl)\b/)
+    expect(serviceDetailSource).not.toContain('--font-family-display')
+    expect(serviceDetailSource).not.toMatch(/#[0-9a-f]{3,8}\b/i)
+    expect(serviceDetailSource).not.toMatch(/rgba?\s*\(/i)
+    expect(serviceDetailSource).not.toMatch(/\sstyle\s*=/i)
+    expect(serviceDetailSource).toContain('var(--color-ai-50)')
+    expect(serviceDetailSource).toContain('Agent 决策')
+    expect(serviceDetailSource).toContain('引用依据')
   })
 })

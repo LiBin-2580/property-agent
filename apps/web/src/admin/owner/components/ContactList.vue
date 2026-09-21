@@ -179,7 +179,7 @@ onMounted(() => {
             filterable
             :loading="unitLoading"
             placeholder="选择房屋（可多选，创建后不可改）"
-            style="width: 100%"
+            class="full-width"
           >
             <el-option v-for="u in unitOptions" :key="u.id" :label="u.name" :value="u.id" />
           </el-select>
@@ -200,7 +200,7 @@ onMounted(() => {
 .contact-section {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
-  padding: var(--spacing-lg);
+  padding: var(--spacing-6);
   background: var(--color-surface);
 }
 
@@ -208,20 +208,22 @@ onMounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--spacing-md);
-  gap: var(--spacing-md);
+  margin-bottom: var(--spacing-4);
+  gap: var(--spacing-4);
   flex-wrap: wrap;
 }
 
 .section-title {
   margin: 0;
-  font-size: var(--font-size-lg);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h2);
+  line-height: var(--line-height-h2);
   font-weight: 600;
 }
 
 .header-actions {
   display: flex;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-2);
   align-items: center;
 }
 
@@ -230,15 +232,19 @@ onMounted(() => {
 }
 
 .unit-tag {
-  margin-right: var(--spacing-xs);
+  margin-right: var(--spacing-1);
 }
 
 .muted {
-  color: var(--color-text-muted);
+  color: var(--color-text-secondary);
 }
 
 .pager {
-  margin-top: var(--spacing-md);
+  margin-top: var(--spacing-4);
   justify-content: flex-end;
+}
+
+.full-width {
+  width: 100%;
 }
 </style>

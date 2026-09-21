@@ -288,7 +288,7 @@ onMounted(async () => {
             v-for="message in detail.messages"
             :key="message.id"
             class="message-row"
-            :class="isStaff(message) ? 'staff' : 'owner'"
+            :class="[isStaff(message) ? 'staff' : 'owner', { agent: isAgent(message) }]"
           >
             <div class="bubble">
               <div class="bubble-meta">
@@ -385,12 +385,14 @@ onMounted(async () => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--spacing-md);
+  margin-bottom: var(--spacing-4);
 }
 
 .page-title {
   margin: 0;
-  font-size: var(--font-size-lg);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h2);
+  line-height: var(--line-height-h2);
 }
 
 .detail-body {
@@ -401,38 +403,38 @@ onMounted(async () => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--spacing-md);
+  margin-bottom: var(--spacing-4);
 }
 
 .header-info {
   display: flex;
   align-items: center;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-2);
 }
 
 .owner-name {
   font-weight: 600;
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-body);
 }
 
 .unit-name {
   color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-secondary);
 }
 
 .escalation-banner,
 .takeover-banner {
-  margin-bottom: var(--spacing-md);
+  margin-bottom: var(--spacing-4);
 }
 
 .message-list {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-2);
   max-height: 46vh;
   overflow-y: auto;
-  padding: var(--spacing-sm);
-  background: var(--color-surface-alt);
+  padding: var(--spacing-2);
+  background: var(--color-surface-soft);
   border-radius: var(--radius-lg);
 }
 
@@ -450,59 +452,65 @@ onMounted(async () => {
 
 .bubble {
   max-width: 72%;
-  padding: var(--spacing-sm) var(--spacing-md);
+  padding: var(--spacing-2) var(--spacing-4);
   background: var(--color-surface);
   border-radius: var(--radius-lg);
 }
 
 .message-row.staff .bubble {
-  background: var(--color-primary);
-  color: #fff;
+  background: var(--color-brand-600);
+  color: var(--color-surface);
+}
+
+.message-row.agent .bubble {
+  border: 1px solid var(--color-ai-100);
+  background: var(--color-ai-50);
+  color: var(--color-text-primary);
 }
 
 .bubble-meta {
   display: flex;
   align-items: center;
-  gap: var(--spacing-xs);
-  margin-bottom: var(--spacing-xs);
+  gap: var(--spacing-1);
+  margin-bottom: var(--spacing-1);
 }
 
 .sender-name {
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-secondary);
   font-weight: 600;
 }
 
 .channel-tag {
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-secondary);
   opacity: 0.85;
 }
 
 .bubble-text {
   margin: 0;
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-body);
   word-break: break-word;
 }
 
 .bubble-time {
   display: block;
-  margin-top: var(--spacing-xs);
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
+  margin-top: var(--spacing-1);
+  font-size: var(--font-size-secondary);
+  color: var(--color-text-secondary);
 }
 
 .message-row.staff .bubble-time,
 .message-row.staff .bubble-meta {
-  color: rgba(255, 255, 255, 0.85);
+  color: color-mix(in srgb, var(--color-surface) 85%, transparent);
 }
 
 .composer {
-  margin-top: var(--spacing-md);
-  padding-top: var(--spacing-md);
+  margin-top: var(--spacing-4);
+  padding-top: var(--spacing-4);
   border-top: 1px solid var(--color-border);
 }
 
 .composer-form {
-  margin-bottom: var(--spacing-xs);
+  margin-bottom: var(--spacing-1);
 }
 
 .channel-select {
@@ -510,20 +518,20 @@ onMounted(async () => {
 }
 
 .send-button {
-  margin-top: var(--spacing-sm);
+  margin-top: var(--spacing-2);
   width: 100%;
 }
 
 .takeover-tip {
-  margin: 0 0 var(--spacing-sm);
+  margin: 0 0 var(--spacing-2);
   color: var(--color-text-secondary);
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-body);
 }
 
 .follow-up-list {
-  margin: var(--spacing-xs) 0 0;
-  padding-left: var(--spacing-md);
-  font-size: var(--font-size-sm);
+  margin: var(--spacing-1) 0 0;
+  padding-left: var(--spacing-4);
+  font-size: var(--font-size-secondary);
   color: var(--color-text-secondary);
 }
 
@@ -532,16 +540,16 @@ onMounted(async () => {
 }
 
 .sources-block {
-  margin-top: var(--spacing-xs);
+  margin-top: var(--spacing-1);
 }
 
 .source-item {
-  margin-bottom: var(--spacing-xs);
+  margin-bottom: var(--spacing-1);
 }
 
 .source-snippet {
   margin: 2px 0 0;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
+  font-size: var(--font-size-secondary);
+  color: var(--color-text-secondary);
 }
 </style>

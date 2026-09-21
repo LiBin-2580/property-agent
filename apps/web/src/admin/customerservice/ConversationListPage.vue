@@ -191,16 +191,18 @@ onMounted(load)
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--spacing-md);
+  margin-bottom: var(--spacing-4);
 }
 
 .page-title {
   margin: 0;
-  font-size: var(--font-size-lg);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h2);
+  line-height: var(--line-height-h2);
 }
 
 .filter-bar {
-  margin-bottom: var(--spacing-md);
+  margin-bottom: var(--spacing-4);
 }
 
 .filter-select {
@@ -216,12 +218,12 @@ onMounted(load)
 }
 
 .pager {
-  margin-top: var(--spacing-md);
+  margin-top: var(--spacing-4);
   justify-content: center;
 }
 
 .status-help p {
-  margin: 0 0 var(--spacing-xs);
+  margin: 0 0 var(--spacing-1);
   line-height: 1.6;
 }
 </style>
