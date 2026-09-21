@@ -214,7 +214,7 @@ onMounted(() => {
         :loading="unitLoading"
         filterable
         placeholder="选择房屋查看绑定关系"
-        style="width: 280px"
+        class="unit-selector"
         @change="loadBindings"
       >
         <el-option v-for="u in units" :key="u.id" :label="u.name" :value="u" />
@@ -301,7 +301,7 @@ onMounted(() => {
             :loading="accountLoading"
             filterable
             placeholder="选择业主账号"
-            style="width: 100%"
+            class="full-width"
           >
             <el-option
               v-for="a in accounts"
@@ -325,7 +325,7 @@ onMounted(() => {
     <el-dialog v-model="terminateVisible" title="终止绑定关系" width="440px">
       <el-form label-width="100px">
         <el-form-item label="失效日期">
-          <el-date-picker v-model="terminateForm.effectiveTo" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+          <el-date-picker v-model="terminateForm.effectiveTo" type="date" value-format="YYYY-MM-DD" class="full-width" />
         </el-form-item>
         <el-form-item label="原因">
           <el-input v-model="terminateForm.reason" maxlength="256" type="textarea" :rows="2" placeholder="选填" />
@@ -343,25 +343,27 @@ onMounted(() => {
 .binding-section {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
-  padding: var(--spacing-lg);
+  padding: var(--spacing-6);
   background: var(--color-surface);
 }
 
 .section-header {
-  margin-bottom: var(--spacing-md);
+  margin-bottom: var(--spacing-4);
 }
 
 .section-title {
   margin: 0;
-  font-size: var(--font-size-lg);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h2);
+  line-height: var(--line-height-h2);
   font-weight: 600;
 }
 
 .unit-picker {
   display: flex;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-2);
   align-items: center;
-  margin-bottom: var(--spacing-md);
+  margin-bottom: var(--spacing-4);
   flex-wrap: wrap;
 }
 
@@ -373,7 +375,7 @@ onMounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--spacing-md);
+  margin-bottom: var(--spacing-4);
 }
 
 .unit-label {
@@ -381,32 +383,40 @@ onMounted(() => {
 }
 
 .muted {
-  color: var(--color-text-muted);
+  color: var(--color-text-secondary);
 }
 
 .switch-hint {
-  margin-left: var(--spacing-sm);
-  color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
+  margin-left: var(--spacing-2);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-secondary);
 }
 
 .history-section {
-  margin-top: var(--spacing-lg);
-  padding-top: var(--spacing-md);
+  margin-top: var(--spacing-6);
+  padding-top: var(--spacing-4);
   border-top: 1px dashed var(--color-border);
 }
 
 .history-title {
-  margin: 0 0 var(--spacing-sm);
-  font-size: var(--font-size-md);
+  margin: 0 0 var(--spacing-2);
+  font-size: var(--font-size-body);
   font-weight: 600;
 }
 
 .history-timeline {
-  padding-left: var(--spacing-sm);
+  padding-left: var(--spacing-2);
 }
 
 .history-current {
-  margin-left: var(--spacing-sm);
+  margin-left: var(--spacing-2);
+}
+
+.unit-selector {
+  width: 280px;
+}
+
+.full-width {
+  width: 100%;
 }
 </style>

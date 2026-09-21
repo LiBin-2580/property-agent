@@ -14,6 +14,6 @@ import BindingPanel from './components/BindingPanel.vue'
 .owner-page {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-lg);
+  gap: var(--spacing-6);
 }
 </style>

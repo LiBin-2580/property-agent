@@ -297,7 +297,7 @@ onMounted(load)
             :remote-method="searchContacts"
             :loading="contactLoading"
             placeholder="搜索姓名或手机号"
-            style="width: 100%"
+            class="full-width"
             @change="onContactSelected"
           >
             <el-option
@@ -328,12 +328,12 @@ onMounted(load)
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--spacing-md);
+  margin-bottom: var(--spacing-4);
 }
 
 .filters {
   display: flex;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-2);
 }
 
 .search-input {
@@ -344,7 +344,7 @@ onMounted(load)
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: var(--spacing-xs) 0;
+  padding: var(--spacing-1) 0;
 }
 
 .muted {
@@ -352,7 +352,11 @@ onMounted(load)
 }
 
 .pager {
-  margin-top: var(--spacing-md);
+  margin-top: var(--spacing-4);
   justify-content: flex-end;
+}
+
+.full-width {
+  width: 100%;
 }
 </style>

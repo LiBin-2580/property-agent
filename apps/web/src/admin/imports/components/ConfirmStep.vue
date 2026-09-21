@@ -81,11 +81,11 @@ async function doConfirm() {
 .confirm-step {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-md);
+  gap: var(--spacing-4);
 }
 
 .summary {
-  margin-top: var(--spacing-xs);
+  margin-top: var(--spacing-1);
 }
 
 .actions {

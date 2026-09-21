@@ -13,7 +13,12 @@ import unitSectionSource from '@/admin/community/components/UnitSection.vue?raw'
 import collectionTasksSource from '@/admin/collection/CollectionTasksPage.vue?raw'
 import importWizardSource from '@/admin/imports/ImportWizardPage.vue?raw'
 import uploadStepSource from '@/admin/imports/components/UploadStep.vue?raw'
+import confirmStepSource from '@/admin/imports/components/ConfirmStep.vue?raw'
+import errorReportStepSource from '@/admin/imports/components/ErrorReportStep.vue?raw'
 import knowledgeBaseSource from '@/admin/knowledge/KnowledgeBasePage.vue?raw'
+import ownerAccountsSource from '@/admin/owner/OwnerAccountsPage.vue?raw'
+import ownerContactSource from '@/admin/owner/OwnerContactPage.vue?raw'
+import bindingPanelSource from '@/admin/owner/components/BindingPanel.vue?raw'
 import workOrderListSource from '@/admin/workorders/WorkOrderListPage.vue?raw'
 import adminLayoutSource from '@/layouts/AdminLayout.vue?raw'
 
@@ -50,6 +55,14 @@ const communityImportSource = [
   unitSectionSource,
   importWizardSource,
   uploadStepSource,
+].join('\n')
+
+const ownerImportResultSource = [
+  confirmStepSource,
+  errorReportStepSource,
+  ownerAccountsSource,
+  ownerContactSource,
+  bindingPanelSource,
 ].join('\n')
 
 describe('管理端视觉系统静态契约', () => {
@@ -130,5 +143,18 @@ describe('管理端视觉系统静态契约', () => {
     expect(communityImportSource).not.toMatch(/\sstyle\s*=/i)
     expect(communityImportSource).toContain('上传')
     expect(communityImportSource).toContain('full-width')
+  })
+
+  it('导入结果与业主管理页面保持 v2 Token 和状态文字', () => {
+    expect(ownerImportResultSource).not.toMatch(/--color-(primary|bg|surface-alt)\b/)
+    expect(ownerImportResultSource).not.toMatch(/--spacing-(xs|sm|md|lg|xl|2xl|3xl)\b/)
+    expect(ownerImportResultSource).not.toMatch(/--font-size-(xs|sm|base|md|lg|xl|xxl)\b/)
+    expect(ownerImportResultSource).not.toContain('--font-family-display')
+    expect(ownerImportResultSource).not.toMatch(/#[0-9a-f]{3,8}\b/i)
+    expect(ownerImportResultSource).not.toMatch(/rgba?\s*\(/i)
+    expect(ownerImportResultSource).not.toMatch(/\sstyle\s*=/i)
+    expect(ownerImportResultSource).toContain('full-width')
+    expect(ownerImportResultSource).toContain('绑定业主账号')
+    expect(ownerImportResultSource).toContain('错误')
   })
 })
