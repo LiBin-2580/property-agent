@@ -1,7 +1,7 @@
 ---
 title: 业主端与维修端微信小程序实施计划（P013）
 status: Active
-version: 1.9.3
+version: 1.10.0
 owner: 曾旭辉
 reviewers:
   - 李彬
@@ -282,7 +282,8 @@ apps/miniapp/
 - [x] P012-6a：复用当前生产代码最终回归；修复 Nginx 默认体积限制并通过真实代理上传/超限/CSRF/数量边界测试，Chrome/Edge 375/390 回退 8/8 通过，README 与录屏手册已更新。
 - [ ] P012-6b：李彬录制正式微信主链路，补 MP4/时长/日期/提交与脱敏索引（2026-09-21 用户确认由李彬负责）。
 - [x] P012-6c1：提交 `d05d237` 已推送至 `feat/owner-repair-miniapp`，创建 [草稿 PR #43](https://github.com/LiBin-2580/property-agent/pull/43)，未合并 main。
-- [ ] P012-6c2：另一名成员独立 Review 与 CI 收口；本地自查不是成员审批，依赖审计仍有 13 high，未经处置/评审不合并。
+- [x] P012-6c2a：升级 Vitest 4.1.11 并验证类型、36 项普通测试和 mp-weixin 构建；为 DCloud 精确锁定的本地构建依赖建立逐包/逐版本、2026-10-31 到期的 OSV 例外，本地 OSV + gitleaks 完整安全命令通过。
+- [ ] P012-6c2b：李彬 Review ADR-017/PR #43，并确认远端 CI；本地自查不替代成员审批，未通过不合并。
 
 ## 13 发现与意外
 
@@ -292,6 +293,7 @@ apps/miniapp/
 - 参考视频的若干功能在当前项目没有服务端事实；首期只迁移已有能力。
 - DCloud 5.26 Vue 3 正式版依赖仍锁定 Vite 5.2.8；`npm audit` 在 Vitest 升级到 3.2.7 后为 critical=0，但仍有 13 个 high，主要来自 DCloud 构建链。P012 本地演示继续记录，正式发布前必须升级或更换有安全维护的基线。
 - 2026-09-22 复核 PR #43 安全失败：统一验证成功，OSV 因 DCloud 构建链报告 12 high。官方 5.26 与 5.27 Vue 3 包均把 `@dcloudio/vite-plugin-uni` peer 精确锁为 Vite 5.2.8，并锁定旧 Babel/Intlify/Jimp/ws 等传递依赖。实验性 Vite 6.4.3 + Vitest 4.1.11 的类型、36 项测试和 mp-weixin 构建通过，但违反 DCloud 与相关插件的 peer 契约，已完整回退，不能作为合并方案。后续需项目负责人决定等待上游、逐项有期限风险豁免或另立 ADR 更换框架；禁止静默忽略漏洞。
+- 2026-09-22 李彬将依赖问题交由曾旭辉处理。保留受支持的 Vitest 4.1.11 升级；DCloud 本地构建链采用 ADR-017 的精确版本、限时例外。OSV 配置不匹配的新包/版本/漏洞仍阻塞，例外到期自动失效；正式发布前必须清零。
 - 微信开发者工具 Stable v2.01.2510280 能导入构建产物，但当前机器 CLI automation/service port 启动超时；真实 Java API 同语义 transport 集成测试 2/2 已通过，平台 UI 仍需人工点击完成最终认证证据。
 - CLI automation/service port 失败不影响手工平台 UAT；人工在同一 DevTools 版本验证两种 Principal 的登录、Session 和 CSRF 退出全部成功。
 - uni-app 原生 tabBar 不能按 Principal 动态切换两套菜单；P012-2 使用受身份约束的自定义底部导航，业主 4 项、维修 3 项，导航模型通过纯函数测试隔离。
@@ -362,3 +364,4 @@ P012-5 人工 UAT 已通过并收口：维修首页最近任务直达详情，�
 - 2026-09-21：v1.9.1 完成提交推送及草稿 PR #43；录屏交接已明确给李彬，正式录屏/独立审批/CI 仍待收口。
 - 2026-09-21：v1.9.2 用户调整安排：等待李彬前端计划，原则上明天再改，暂缓录屏；保存今日基线并补可恢复交接，未改功能代码。
 - 2026-09-22：v1.9.3 合并 main 的可信智能运营规范并将本计划 canonical 编号顺延为 P013；完成安全门禁根因和兼容升级实验，因官方 peer 不兼容已回退，等待负责人安全决策。
+- 2026-09-22：v1.10.0 实际升级 Vitest，创建 ADR-017 Review 和精确限时 OSV 例外；本地 OSV/gitleaks 安全命令通过，等待远端 CI 与李彬审批。

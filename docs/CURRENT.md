@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 2.3.1
+version: 2.3.2
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -23,6 +23,7 @@ related_documents:
   - docs/plans/active/P012-trusted-ai-visual-system-migration.md
   - docs/plans/active/P013-owner-repair-miniapp.md
   - docs/decisions/ADR-016-owner-repair-miniapp.md
+  - docs/decisions/ADR-017-dcloud-build-security-exceptions.md
   - docs/decisions/ADR-001-multitenant-foundation.md
   - docs/decisions/ADR-002-agent-risk-levels.md
   - docs/decisions/ADR-003-langgraph-agent-runtime.md
@@ -119,12 +120,12 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
 - P009-M8（Agent 治理、审计与运营看板）：**Active，UAT follow-up Review Approved**。桌面页面、缴费承诺登记和移动端 UAT 已通过；下一次自然到期样本的完成审计复验、录屏、签字 Pending。
 - P010-M10（UAT 问题修复）：**Active，P010-15 Review Approved**。P010-01～15 已完成代码、自动回归和完整门禁；下一次自然到期样本人工复验、录屏和签字 Pending。
 - P011-M9（演示环境与 Agent 可观察性改进）：**Active，IMP-007 Review Approved**。演示库重置、三服务健康、维修决策/业主隔离、L2 时间线、拒单后重新决策、对象分页/搜索、管理端截图及终态最终刷新均已验证。IMP-006 保留为后续增强，不扩大自动执行权限。
-- P013（业主端与维修端微信小程序，历史实施标签 P012）：**Active，首期功能与自动交付检查通过**。维修主链路/拒单/冲突人工证据已齐，原生产代码最终 Java 740/740 与前端/契约检查通过；Nginx 代理边界和 Chrome/Edge 375/390 回退 8/8 通过。草稿 PR #43 的统一验证通过，依赖安全扫描失败（OSV 12 high；npm audit 13 high / 0 critical）；正式录屏暂缓，等待可信智能运营视觉范围对齐后再录。
+- P013（业主端与维修端微信小程序，历史实施标签 P012）：**Active，首期功能与自动交付检查通过**。PR #43 统一验证通过；Vitest 已升级，DCloud 锁定的本地构建依赖按 ADR-017 设置精确版本、2026-10-31 到期的例外，本地 OSV + gitleaks 通过。ADR 尚待李彬 Review，远端 CI 尚待确认；正式录屏暂缓。
 
 ## 下一步
 
 1. **P012 视觉迁移**：用户于 2026-09-22 要求开始；先完成 main 同步、编号/文档事实校准和任务级 Spec，再按 UI-1 从全局 Token、Element Plus 映射及字体迁移开始。管理端/H5 视觉迁移与 P013 小程序 PR 分开提交，不把大范围视觉重构塞入 #43。
-2. **P013 小程序**：草稿 PR #43 保持 Draft；统一验证已通过，安全扫描受 DCloud 官方锁定依赖阻塞。兼容升级实验已回退，等待李彬决定等待上游、逐项风险豁免或另立 ADR 更换框架；未经决策不改扫描规则、不合并。之后吸收 Design System v2.0 语义并补视觉回归/录屏。保留 `WO-20260921-000008`、`WO-20260301-001` 及代理样本状态，不重置演示库。
+2. **P013 小程序**：推送 Vitest 修复和 ADR-017 限时例外，等待 PR #43 远端 OSV/gitleaks 与李彬审批；到期或正式发布前必须清空例外。之后吸收 Design System v2.0 语义并补视觉回归/录屏。保留 `WO-20260921-000008`、`WO-20260301-001` 及代理样本状态，不重置演示库。
 3. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 `WORK_ITEM_COMPLETED / PENDING → DONE`；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
 4. **M8/M9 收尾**：完成上述人工项、管理端决策卡片和统一门禁后再归档 P009/P010/P011。
 
@@ -149,7 +150,7 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
 - `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.22；P010-01～15 已完成实现、自动验证和独立 Review，下一次自然到期人工复验/录屏/签字 Pending）
 - `docs/plans/active/P011-m9-demo-experience-improvements.md`（Active v1.0.7；Independent Review Approved，含 IMP-007 终态最终刷新与失败重试）
 - `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.0.0；审计与拆分完成，代码迁移待负责人确认）
-- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.9.3；原 P012 小程序计划顺延；业务门禁通过，DCloud 安全依赖待负责人决策，PR #43 保持草稿）
+- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.0；业务门禁与本地安全命令通过，ADR-017/远端 CI/李彬审批待完成）
 
 ## 当前验证状态
 

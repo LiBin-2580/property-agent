@@ -1,7 +1,7 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.70.1
+version: 1.70.2
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -85,7 +85,7 @@ related_documents:
 - `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.22；P010-01～15 已完成代码、自动回归、统一门禁和独立 Review，下一次自然到期样本人工复验及录屏/签字 Pending；问题追踪表 `tasks/P010-uat-issue-tracker.md`）
 - `docs/plans/active/P011-m9-demo-experience-improvements.md`（Active v1.0.7，Independent Review Approved；含 IMP-007 终态最终刷新与失败重试）
 - `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.0.0；三端可信智能运营视觉迁移，已完成审计与任务拆分，待负责人确认后编码）
-- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.9.3；原 P012 小程序计划顺延；业务门禁通过，DCloud 安全依赖待负责人决策，PR #43 保持草稿）
+- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.0；业务门禁与本地安全命令通过，ADR-017/远端 CI/李彬审批待完成）
 
 Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~17、P007→V18~V20、P008→V21~V22、P009→V23~V24（已确认占用），见 `docs/PLANS.md` §2。
 
@@ -106,6 +106,7 @@ Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~17�
 - `docs/decisions/ADR-013-internal-service-auth.md`：确认内部服务间认证采用 `X-Service-Id + X-Timestamp + X-Nonce + X-Body-Hash + HMAC-SHA256` 签名，±5 分钟时间窗口、Nonce 去重、双密钥轮换（宽限期 24 小时），失败统一 401。
 - `docs/decisions/ADR-014-m4-customer-service-runtime-boundaries.md`：冻结 M4 客服 Tool 安全语义、M4 报修/缴费转人工、Java `reply-message` 前置任务和 Checkpoint metadata 重启恢复边界。
 - `docs/decisions/ADR-016-owner-repair-miniapp.md`（Active）：以 uni-app + Vue 3 + TypeScript 增量建设本地演示用业主/维修小程序，认证 PoC 通过前不批量迁移页面。
+- `docs/decisions/ADR-017-dcloud-build-security-exceptions.md`（Review）：DCloud 本地构建依赖使用精确版本、到期日和缓解理由的限时 OSV 例外，正式发布前必须清零。
 
 ## 基础阅读顺序
 

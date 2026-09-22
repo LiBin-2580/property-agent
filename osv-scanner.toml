@@ -1,0 +1,134 @@
+# Time-limited exceptions for exact versions locked by the local-only DCloud
+# 5.26 Vue 3 compiler. These packages are used while compiling/debugging the
+# WeChat artifact and are not shipped as a Node server in the runtime image.
+# New package names, versions and vulnerability records remain blocking.
+# Re-evaluate by 2026-10-31 or earlier when DCloud publishes a compatible toolchain.
+
+[[PackageOverrides]]
+name = "@babel/core"
+version = "7.25.2"
+ecosystem = "npm"
+vulnerability.ignore = true
+effectiveUntil = 2026-10-31
+reason = "DCloud compiler pins this build-time parser; local input only, no untrusted source maps."
+
+[[PackageOverrides]]
+name = "@intlify/(core-base|message-compiler|message-resolver|runtime|vue-devtools)"
+nameIsRegex = true
+version = "9.1.9"
+ecosystem = "npm"
+vulnerability.ignore = true
+effectiveUntil = 2026-10-31
+reason = "DCloud compiler pins this private build-time i18n stack; application runtime uses patched vue-i18n 9.14.5."
+
+[[PackageOverrides]]
+name = "adm-zip"
+version = "0.5.16"
+ecosystem = "npm"
+vulnerability.ignore = true
+effectiveUntil = 2026-10-31
+reason = "DCloud build dependency; CI and local builds consume only repository-controlled archives."
+
+[[PackageOverrides]]
+name = "body-parser"
+version = "1.20.3"
+ecosystem = "npm"
+vulnerability.ignore = true
+effectiveUntil = 2026-10-31
+reason = "Transitive DCloud development server dependency; not deployed as the Property Agent API."
+
+[[PackageOverrides]]
+name = "cookie"
+version = "0.6.0"
+ecosystem = "npm"
+vulnerability.ignore = true
+effectiveUntil = 2026-10-31
+reason = "Transitive DCloud development server dependency; not deployed as the Property Agent API."
+
+[[PackageOverrides]]
+name = "esbuild"
+version = "0.20.2"
+ecosystem = "npm"
+vulnerability.ignore = true
+effectiveUntil = 2026-10-31
+reason = "DCloud compiler pins this build executable; it receives repository-controlled source in isolated CI/local builds."
+
+[[PackageOverrides]]
+name = "jpeg-js"
+version = "0.3.7"
+ecosystem = "npm"
+vulnerability.ignore = true
+effectiveUntil = 2026-10-31
+reason = "Only reachable through DCloud's local QR/automation image tooling, not application image uploads."
+
+[[PackageOverrides]]
+name = "path-to-regexp"
+version = "0.1.10"
+ecosystem = "npm"
+vulnerability.ignore = true
+effectiveUntil = 2026-10-31
+reason = "Transitive DCloud development server router; dev server remains loopback/local and is not deployed."
+
+[[PackageOverrides]]
+name = "phin"
+version = "2.9.3"
+ecosystem = "npm"
+vulnerability.ignore = true
+effectiveUntil = 2026-10-31
+reason = "Only reachable through DCloud's local QR/automation image tooling; no remote image fetch in the delivered app."
+
+[[PackageOverrides]]
+name = "postcss"
+version = "8.5.6"
+ecosystem = "npm"
+vulnerability.ignore = true
+effectiveUntil = 2026-10-31
+reason = "DCloud style compiler receives repository-controlled CSS during isolated builds."
+
+[[PackageOverrides]]
+name = "postcss-selector-parser"
+version = "6.1.2"
+ecosystem = "npm"
+vulnerability.ignore = true
+effectiveUntil = 2026-10-31
+reason = "DCloud style compiler receives repository-controlled selectors during isolated builds."
+
+[[PackageOverrides]]
+name = "qs"
+version = "6.11.0"
+ecosystem = "npm"
+vulnerability.ignore = true
+effectiveUntil = 2026-10-31
+reason = "Transitive DCloud development server parser; server is local-only and not deployed."
+
+[[PackageOverrides]]
+name = "qs"
+version = "6.13.0"
+ecosystem = "npm"
+vulnerability.ignore = true
+effectiveUntil = 2026-10-31
+reason = "Transitive DCloud development server parser; server is local-only and not deployed."
+
+[[PackageOverrides]]
+name = "send"
+version = "0.18.0"
+ecosystem = "npm"
+vulnerability.ignore = true
+effectiveUntil = 2026-10-31
+reason = "Transitive DCloud development static server; production traffic is served by Nginx, not this package."
+
+[[PackageOverrides]]
+name = "vite"
+version = "5.2.8"
+ecosystem = "npm"
+vulnerability.ignore = true
+effectiveUntil = 2026-10-31
+reason = "DCloud 5.26/5.27 requires this exact build-time peer; dev server is local-only and untrusted files are not opened."
+
+[[PackageOverrides]]
+name = "ws"
+version = "8.18.0"
+ecosystem = "npm"
+vulnerability.ignore = true
+effectiveUntil = 2026-10-31
+reason = "Only used by DCloud local automator tooling; no WebSocket server is shipped in the miniapp artifact."
