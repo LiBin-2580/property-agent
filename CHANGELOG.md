@@ -1,7 +1,7 @@
 ---
 title: 变更日志
 status: Active
-version: 1.13.2
+version: 1.13.3
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -21,13 +21,17 @@ related_documents:
 
 ## Unreleased
 
+### Added
+
+- 业主端与维修端微信小程序首期（P013，PR #43 合入 main）：新增 `apps/miniapp`（uni-app + Vue 3 + TypeScript），微信开发者工具本地运行；业主可登录、查看房屋/账单/报修/物业对话、发起报修（含图片）、取消申请与反馈；维修人员可查看本人工单、接单/拒单、记录进度、上传图片并提交完工。复用现有 Session + CSRF 认证与 API，不新增后端业务端点；原业主/维修 Web 保留为回退入口。
+
 ### Changed
 
 - 维修工单契约校准：`getRepairWorkOrder` 对非本人或不存在工单统一返回 404（原契约 403，实现一直为 404 隐藏资源存在性），`accept/reject/progress/complete` 补充 404 响应，`attachments` 补充工单不存在的 404 并保留非本人的 403；OpenAPI 升至 v1.1.9，生成 Client 同步，契约与实现一致。
 
 ### Security
 
-- 依赖安全收口：根 `package.json` 增加 overrides，把 DCloud 构建链锁定的 9 组高危传递依赖提升到修复版本（`@babel/core` 7.25.2→7.29.7、`@intlify/*` 9.1.9→9.14.5、`adm-zip` 0.5.16→0.6.1、`ws` 8.18.0→8.21.3、`express` 4.20.0→4.22.3、`jpeg-js` 0.3.7→0.4.4、`path-to-regexp` 0.1.10→0.1.13、`postcss` 8.5.6→8.5.28、`postcss-selector-parser` 6.1.2→6.1.4），`npm audit` 高威胁项由 13 降至 1；剩余 1 个 high 为 Vite 5.2.8 dev-server 类漏洞（`vite-plugin-uni` peer 精确锁定，无法经 overrides 覆盖，不影响 `uni build` 产物），正式微信发布前必须随 DCloud 基线升级处理。小程序测试框架升级至 Vitest 4.1.11；对仍由 DCloud 精确锁定、无法修复的本地构建依赖采用逐包逐版本、2026-10-31 到期的 OSV 例外（ADR-017）。修复 `vitest.config.ts` 在含中文路径下 `@` 别名解析失败（改用 `fileURLToPath`）。安全扫描和全历史密钥扫描继续阻塞新增问题；例外仅适用于本地演示，不能作为正式发布批准。
+- 依赖安全收口：根 `package.json` 增加 overrides，把 DCloud 构建链锁定的 9 组高危传递依赖提升到修复版本（`@babel/core` 7.25.2→7.29.7、`@intlify/*` 9.1.9→9.14.5、`adm-zip` 0.5.16→0.6.1、`ws` 8.18.0→8.21.3、`express` 4.20.0→4.22.3、`jpeg-js` 0.3.7→0.4.4、`path-to-regexp` 0.1.10→0.1.13、`postcss` 8.5.6→8.5.28、`postcss-selector-parser` 6.1.2→6.1.4），`npm audit` 高威胁项由 13 降至 1；剩余 1 个 high 为 Vite 5.2.8 dev-server 类漏洞（`vite-plugin-uni` peer 精确锁定，无法经 overrides 覆盖，不影响 `uni build` 产物），正式微信发布前必须随 DCloud 基线升级处理。对仍由 DCloud 精确锁定、无法修复的本地构建依赖（Vite 5.2.8、esbuild 0.20.2、phin 2.9.3）及测试工具 Vitest 3.2.7 采用逐包逐版本、2026-10-31 到期的 OSV 例外（ADR-017；Vitest 4.1.11 因 npm 全新解析丢依赖链回退 3.2.7）。修复 `vitest.config.ts` 在含中文路径下 `@` 别名解析失败（改用 `fileURLToPath`）。安全扫描和全历史密钥扫描继续阻塞新增问题；例外仅适用于本地演示，不能作为正式发布批准。
 
 ### Fixed
 

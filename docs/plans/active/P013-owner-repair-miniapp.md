@@ -1,7 +1,7 @@
 ---
 title: 业主端与维修端微信小程序实施计划（P013）
 status: Active
-version: 1.10.1
+version: 1.10.2
 owner: 曾旭辉
 reviewers:
   - 李彬
@@ -284,7 +284,7 @@ apps/miniapp/
 - [x] P012-6c1：提交 `d05d237` 已推送至 `feat/owner-repair-miniapp`，创建 [草稿 PR #43](https://github.com/LiBin-2580/property-agent/pull/43)，未合并 main。
 - [x] P012-6c2a：验证 Vitest 4.1.11 的类型、36 项普通测试和 mp-weixin 构建；后发现 Vitest 4.1.11 与 vite-plugin-uni 组合在 npm 全新解析（npm 11.9/11.19 均复现）下会丢失 express/cac 依赖链，为保证 CI 从零可复现，最终回退 Vitest 3.2.7 并为 mocker 漏洞补充限时 OSV 豁免。
 - [x] P012-6c2c：根 `package.json` overrides 将可修复的 10 组高危传递依赖提升到修复版本（`@babel/core`、`@intlify/*`、`adm-zip`、`ws`、`express`、`jpeg-js`、`path-to-regexp`、`postcss`、`postcss-selector-parser`、`body-parser` 链），`npm audit` 13 high → 1 high；OSV 豁免清单同步删除已修复包，仅保留仍由 DCloud peer 锁定或测试工具（Vite 5.2.8、esbuild、phin、Vitest 3.2.7）。
-- [ ] P012-6c2b：李彬 Review ADR-017/PR #43，并确认远端 CI；本地自查不替代成员审批，未通过不合并。
+- [x] P012-6c2b：李彬 Review ADR-017/PR #43 通过，远端 CI（verify + verify:security）全绿；PR #43 于 2026-09-22 合入 main（merge commit `bccdce5`）。
 
 ## 13 发现与意外
 
@@ -365,3 +365,4 @@ P012-5 人工 UAT 已通过并收口：维修首页最近任务直达详情，�
 - 2026-09-22：v1.9.3 合并 main 的可信智能运营规范并将本计划 canonical 编号顺延为 P013；完成安全门禁根因和兼容升级实验，因官方 peer 不兼容已回退，等待负责人安全决策。
 - 2026-09-22：v1.10.0 实际升级 Vitest 4.1.11，创建 ADR-017 Review 和精确限时 OSV 例外；本地 OSV/gitleaks 安全命令通过，等待远端 CI 与李彬审批。
 - 2026-09-22：v1.10.1 依赖安全收口——根 package.json overrides 提升 DCloud 构建链 9 组高危传递依赖（@babel/core、@intlify/*、adm-zip、ws、express、jpeg-js、path-to-regexp、postcss、postcss-selector-parser），npm audit 13 high → 1 high，OSV 豁免清单元余条目同步裁剪；修复 vitest.config.ts 中文路径 alias（114 Vitest 4 不再需要 loupe/tinyspy）；维修工单契约校准为非本人/不存在统一 404 并同步 Client（OpenAPI v1.1.9）。Web 119/119、小程序 36 项、类型/Lint/构建/契约全绿。
+- 2026-09-22：v1.10.2 合并收口——Vitest 4.1.11 因 npm 全新解析丢 express/cac 依赖链（npm 11.9/11.19 均复现）回退 3.2.7 并补充 mocker OSV 豁免；远端 CI 全绿；李彬 Review 通过，PR #43 合入 main（`bccdce5`）。
