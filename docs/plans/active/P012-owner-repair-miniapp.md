@@ -1,11 +1,11 @@
 ---
 title: 业主端与维修端微信小程序实施计划
 status: Active
-version: 1.9.2
+version: 1.10.0
 owner: 曾旭辉
 reviewers:
   - 李彬
-last_updated: 2026-09-21
+last_updated: 2026-09-22
 source_of_truth_for:
   - 业主端与维修端小程序实施顺序
   - 小程序首期范围、门禁与验收
@@ -279,7 +279,7 @@ apps/miniapp/
 - [x] P012-6a：复用当前生产代码最终回归；修复 Nginx 默认体积限制并通过真实代理上传/超限/CSRF/数量边界测试，Chrome/Edge 375/390 回退 8/8 通过，README 与录屏手册已更新。
 - [ ] P012-6b：李彬录制正式微信主链路，补 MP4/时长/日期/提交与脱敏索引（2026-09-21 用户确认由李彬负责）。
 - [x] P012-6c1：提交 `d05d237` 已推送至 `feat/owner-repair-miniapp`，创建 [草稿 PR #43](https://github.com/LiBin-2580/property-agent/pull/43)，未合并 main。
-- [ ] P012-6c2：另一名成员独立 Review 与 CI 收口；本地自查不是成员审批，依赖审计仍有 13 high，未经处置/评审不合并。
+- [ ] P012-6c2：另一名成员独立 Review 与 CI 收口；本地自查不是成员审批，剩余 1 high 依赖（Vite 5.2.8 dev-server 类，DCloud peer 锁定）已如实披露，未经处置/评审不合并。
 
 ## 13 发现与意外
 
@@ -287,7 +287,7 @@ apps/miniapp/
 - 现有浏览器 HTTP 层直接读取 `document.cookie`；小程序必须提供 transport/Cookie/CSRF 适配，不能直接复制页面请求代码。
 - 视频后半段主要是管理后台，与李彬“管理端后续再加”的分工一致，不能纳入曾旭辉的小程序首期。
 - 参考视频的若干功能在当前项目没有服务端事实；首期只迁移已有能力。
-- DCloud 5.26 Vue 3 正式版依赖仍锁定 Vite 5.2.8；`npm audit` 在 Vitest 升级到 3.2.7 后为 critical=0，但仍有 13 个 high，主要来自 DCloud 构建链。P012 本地演示继续记录，正式发布前必须升级或更换有安全维护的基线。
+- DCloud 5.26 Vue 3 正式版依赖仍锁定 Vite 5.2.8；`npm audit` 在 Vitest 升级到 3.2.7 后为 critical=0，但仍有 13 个 high，主要来自 DCloud 构建链。2026-09-22 通过根 `package.json` overrides 将 `@babel/core`、`@intlify/*`、`adm-zip`、`ws`、`express`、`jpeg-js`、`path-to-regexp`、`postcss`、`postcss-selector-parser` 提升到修复版本，13 high 降至 1 high；剩余 1 个 high 为 Vite 5.2.8（dev-server 类 `server.fs.deny` bypass/launch-editor 注入，`vite-plugin-uni` peer 精确锁定无法用 overrides 覆盖），不影响 `uni build` 产物。正式发布前仍必须升级或更换有安全维护的基线。另修复 Windows 中文路径下 `vitest.config.ts` alias 用 `fileURLToPath` 替代 `pathname`，并显式声明 vitest 传递依赖 `loupe`/`tinyspy` 修复 npm 重解析缺失。
 - 微信开发者工具 Stable v2.01.2510280 能导入构建产物，但当前机器 CLI automation/service port 启动超时；真实 Java API 同语义 transport 集成测试 2/2 已通过，平台 UI 仍需人工点击完成最终认证证据。
 - CLI automation/service port 失败不影响手工平台 UAT；人工在同一 DevTools 版本验证两种 Principal 的登录、Session 和 CSRF 退出全部成功。
 - uni-app 原生 tabBar 不能按 Principal 动态切换两套菜单；P012-2 使用受身份约束的自定义底部导航，业主 4 项、维修 3 项，导航模型通过纯函数测试隔离。
@@ -357,3 +357,4 @@ P012-5 人工 UAT 已通过并收口：维修首页最近任务直达详情，�
 - 2026-09-21：v1.9.0 P012-6 代理上传修复与 Chrome/Edge 回退 8/8 通过，运行/录屏手册和交付证据就绪；用户指定李彬录屏，正式录像与成员审批/PR/CI 继续 Pending，安全依赖风险未隐藏。
 - 2026-09-21：v1.9.1 完成提交推送及草稿 PR #43；录屏交接已明确给李彬，正式录屏/独立审批/CI 仍待收口。
 - 2026-09-21：v1.9.2 用户调整安排：等待李彬前端计划，原则上明天再改，暂缓录屏；保存今日基线并补可恢复交接，未改功能代码。
+- 2026-09-22：v1.10.0 依赖安全收口——根 package.json overrides 提升 DCloud 构建链 9 组高危传递依赖（@babel/core、@intlify/*、adm-zip、ws、express、jpeg-js、path-to-regexp、postcss、postcss-selector-parser），npm audit 13 high → 1 high；修复 vitest.config.ts 中文路径 alias 与 loupe/tinyspy 缺失；Web 119/119、小程序 36 项、类型/Lint/构建/契约全绿。剩余 1 high 为 Vite 5.2.8 dev-server 类漏洞（uni peer 锁定），不影响构建产物。

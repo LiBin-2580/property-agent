@@ -1,11 +1,11 @@
 ---
 title: 变更日志
 status: Active
-version: 1.13.0
+version: 1.13.1
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-21
+last_updated: 2026-09-22
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 已交付用户可见变化
@@ -20,6 +20,10 @@ related_documents:
 格式遵循 Added、Changed、Fixed、Removed、Security 分类。
 
 ## Unreleased
+
+### Security
+
+- 依赖安全收口：根 `package.json` 增加 overrides，把 DCloud 构建链锁定的 9 组高危传递依赖提升到修复版本（`@babel/core` 7.25.2→7.29.7、`@intlify/*` 9.1.9→9.14.5、`adm-zip` 0.5.16→0.6.1、`ws` 8.18.0→8.21.3、`express` 4.20.0→4.22.3、`jpeg-js` 0.3.7→0.4.4、`path-to-regexp` 0.1.10→0.1.13、`postcss` 8.5.6→8.5.28、`postcss-selector-parser` 6.1.2→6.1.4），`npm audit` 高威胁项由 13 降至 1；剩余 1 个 high 为 Vite 5.2.8 dev-server 类漏洞（`vite-plugin-uni` peer 精确锁定，无法经 overrides 覆盖，不影响 `uni build` 产物），正式微信发布前必须随 DCloud 基线升级处理。修复 `vitest.config.ts` 在含中文路径下 `@` 别名解析失败（改用 `fileURLToPath`），并显式声明 vitest 传递依赖 `loupe`/`tinyspy` 以修复 npm 重新解析后的缺失。
 
 ### Fixed
 

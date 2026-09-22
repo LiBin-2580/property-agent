@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 import { compileScript, parse } from '@vue/compiler-sfc'
 import { transformWithEsbuild } from 'vite'
@@ -16,7 +17,7 @@ export default defineConfig({
   }],
   resolve: {
     alias: {
-      '@': new URL('./src', import.meta.url).pathname,
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
   test: {
