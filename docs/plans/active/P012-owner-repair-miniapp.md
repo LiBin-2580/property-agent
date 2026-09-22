@@ -1,7 +1,7 @@
 ---
 title: 业主端与维修端微信小程序实施计划
 status: Active
-version: 1.10.0
+version: 1.10.1
 owner: 曾旭辉
 reviewers:
   - 李彬
@@ -298,7 +298,7 @@ apps/miniapp/
 - P012-4 微信热编译或 Java 重启后可以出现前端内存身份仍存在、Cookie jar 已丢失的失配。原守卫直接信任内存身份，且对话列表在认证失败时跳过 `finally`，会永久停在 loading。修复后每次页面守卫都向服务端复核 Session，列表认证失败也会正常收口 loading 并回到登录页。
 - P012-4 低置信度转人工的后端事实是 `WAITING_STAFF + AGENT_ACTIVE + RESULT`，而不一定保持 `WAITING_HUMAN`。原小程序只按 processingState 显示横幅，导致 WorkItem 已创建、Agent Run 已成功时仍缺少明确的转人工说明。现增加组合状态映射并覆盖终态回归。
 - P012-5 实施时发现 OpenAPI/Web 已声明维修端附件上传，但 Java `RepairWorkOrderController` 缺失 `/repair/work-orders/{id}/attachments` 路由。先用集成测试复现本人上传 404，再补齐路由与“必须分配给当前维修人员”的服务层校验；最终 Review 对齐该上传契约：本人 201、同租户取消分配后 403/FORBIDDEN 且不新增附件、跨租户/不存在对象 404。
-- `getRepairWorkOrder` 对非本人工单的实现与安全测试使用 404 隐藏资源存在性，OpenAPI 当前仍记录 403；小程序仅展示安全错误文案，功能不受阻，契约状态码校准留待项目负责人确认。
+- `getRepairWorkOrder` 对非本人工单的实现与安全测试使用 404 隐藏资源存在性；2026-09-22 已按实现校准契约：`getRepairWorkOrder` 的 403 改为 404，`accept/reject/progress/complete` 补充 404（工单不存在或非分配给本人），`attachments` 补充 404（工单不存在）并保留 403（工单存在但非本人）。OpenAPI v1.1.9，生成 Client 同步，契约与实现一致。
 - P012-6 复现代理上传 2 MiB 返回 413；Nginx `/api/` 增加 91m 请求体上限后同一探针返回 201，10 MiB、超限、缺 CSRF、9 张容量真实链路验证通过。Java 文件/权限限制未放宽。
 - P012-5 首次微信人工走查的接单与“处理中”界面通过，但选图后上传失败。取证确认微信压缩后文件约 3.8 MiB，业务契约允许 10 MiB，但 Spring 默认 multipart 单文件上限仅 1 MiB，请求在控制器前被拒并误报 500。现已将 HTTP 层调整为单文件 10MB/请求 91MB，业务层仍强制 10 MiB、9 张、MIME 和文件头校验，并将容器超限正确映射为 `400 INVALID_FILE`。微信生成的同一张 3.8 MiB JPG 真实上传已返回 201。
 
@@ -358,3 +358,4 @@ P012-5 人工 UAT 已通过并收口：维修首页最近任务直达详情，�
 - 2026-09-21：v1.9.1 完成提交推送及草稿 PR #43；录屏交接已明确给李彬，正式录屏/独立审批/CI 仍待收口。
 - 2026-09-21：v1.9.2 用户调整安排：等待李彬前端计划，原则上明天再改，暂缓录屏；保存今日基线并补可恢复交接，未改功能代码。
 - 2026-09-22：v1.10.0 依赖安全收口——根 package.json overrides 提升 DCloud 构建链 9 组高危传递依赖（@babel/core、@intlify/*、adm-zip、ws、express、jpeg-js、path-to-regexp、postcss、postcss-selector-parser），npm audit 13 high → 1 high；修复 vitest.config.ts 中文路径 alias 与 loupe/tinyspy 缺失；Web 119/119、小程序 36 项、类型/Lint/构建/契约全绿。剩余 1 high 为 Vite 5.2.8 dev-server 类漏洞（uni peer 锁定），不影响构建产物。
+- 2026-09-22：v1.10.1 维修工单契约校准——getRepairWorkOrder 非本人/不存在统一 404（原 403），accept/reject/progress/complete 补 404，attachments 补 404 保留 403；OpenAPI v1.1.9、生成 Client 同步，契约与实现一致。

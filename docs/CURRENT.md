@@ -113,7 +113,7 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
 - P009-M8（Agent 治理、审计与运营看板）：**Active，UAT follow-up Review Approved**。桌面页面、缴费承诺登记和移动端 UAT 已通过；下一次自然到期样本的完成审计复验、录屏、签字 Pending。
 - P010-M10（UAT 问题修复）：**Active，P010-15 Review Approved**。P010-01～15 已完成代码、自动回归和完整门禁；下一次自然到期样本人工复验、录屏和签字 Pending。
 - P011-M9（演示环境与 Agent 可观察性改进）：**Active，IMP-007 Review Approved**。演示库重置、三服务健康、维修决策/业主隔离、L2 时间线、拒单后重新决策、对象分页/搜索、管理端截图及终态最终刷新均已验证。IMP-006 保留为后续增强，不扩大自动执行权限。
-- P012（业主端与维修端微信小程序）：**Active，P012-1～5 完成，P012-6 自动交付检查通过**。维修主链路/拒单/冲突人工证据已齐，原生产代码最终 Java 740/740 与前端/契约检查通过。本轮修复 Nginx 请求体限制，真实代理上传边界和 Chrome/Edge 375/390 回退 8/8 通过；依赖审计经根 package.json overrides 由 13 high 降至 1 high（剩余为 Vite 5.2.8 dev-server 类，DCloud peer 锁定，不影响 `uni build` 产物）。运行/录屏交接说明已准备，用户指定李彬录制正式微信视频；成员独立 Review、PR/CI 待收口。详见 `evidence/P012-6-delivery-check-20260921.md`。
+- P012（业主端与维修端微信小程序）：**Active，P012-1～5 完成，P012-6 自动交付检查通过**。维修主链路/拒单/冲突人工证据已齐，原生产代码最终 Java 740/740 与前端/契约检查通过。本轮修复 Nginx 请求体限制，真实代理上传边界和 Chrome/Edge 375/390 回退 8/8 通过；依赖审计经根 package.json overrides 由 13 high 降至 1 high（剩余为 Vite 5.2.8 dev-server 类，DCloud peer 锁定，不影响 `uni build` 产物）；维修工单契约校准为非本人/不存在统一 404 并同步 Client（OpenAPI v1.1.9）。运行/录屏交接说明已准备，用户指定李彬录制正式微信视频；成员独立 Review、PR/CI 待收口。详见 `evidence/P012-6-delivery-check-20260921.md`。
 
 ## 下一步
 

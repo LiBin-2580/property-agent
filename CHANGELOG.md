@@ -1,7 +1,7 @@
 ---
 title: 变更日志
 status: Active
-version: 1.13.1
+version: 1.13.2
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -20,6 +20,10 @@ related_documents:
 格式遵循 Added、Changed、Fixed、Removed、Security 分类。
 
 ## Unreleased
+
+### Changed
+
+- 维修工单契约校准：`getRepairWorkOrder` 对非本人或不存在工单统一返回 404（原契约 403，实现一直为 404 隐藏资源存在性），`accept/reject/progress/complete` 补充 404 响应，`attachments` 补充工单不存在的 404 并保留非本人的 403；OpenAPI 升至 v1.1.9，生成 Client 同步，契约与实现一致。
 
 ### Security
 
