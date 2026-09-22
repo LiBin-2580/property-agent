@@ -19,7 +19,7 @@ related_documents:
   - docs/08-quality-spec.md
   - docs/traceability-matrix.md
   - docs/decisions/ADR-016-owner-repair-miniapp.md
-  - docs/plans/active/P012-owner-repair-miniapp.md
+  - docs/plans/active/P013-owner-repair-miniapp.md
 ---
 
 # F001 业主端与维修端微信小程序增量

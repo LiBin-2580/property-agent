@@ -1,5 +1,5 @@
 ---
-title: 业主端与维修端微信小程序实施计划
+title: 业主端与维修端微信小程序实施计划（P013）
 status: Active
 version: 1.9.2
 owner: 曾旭辉
@@ -10,6 +10,7 @@ source_of_truth_for:
   - 业主端与维修端小程序实施顺序
   - 小程序首期范围、门禁与验收
   - 参考视频到现有功能的映射
+  - 原 P012-* 实施标签与证据的历史映射
 related_documents:
   - docs/features/F001-owner-repair-miniapp.md
   - docs/decisions/ADR-016-owner-repair-miniapp.md
@@ -23,6 +24,8 @@ related_documents:
 ---
 
 # 业主端与维修端微信小程序实施计划
+
+> 编号说明：本计划最初在并行分支使用 P012，相关实现步骤、截图和证据文件已形成 `P012-*` 历史标签。2026-09-22 同步 main 时发现项目负责人已将“可信智能运营视觉迁移”登记为 P012；为保证 ExecPlan 编号唯一，本计划 canonical 编号顺延为 **P013**。历史标签不批量改名，避免破坏证据引用；新增进度与后续工作统一使用 P013。
 
 ## 1 目标与最终结果
 

@@ -19,7 +19,7 @@ related_documents:
   - docs/plans/active/P009-m8-agent-governance-audit-and-operations.md
   - docs/plans/active/P010-m10-uat-issue-fixes.md
   - docs/plans/active/P011-m9-demo-experience-improvements.md
-  - docs/plans/active/P012-owner-repair-miniapp.md
+  - docs/plans/active/P013-owner-repair-miniapp.md
   - docs/decisions/ADR-016-owner-repair-miniapp.md
   - docs/decisions/ADR-001-multitenant-foundation.md
   - docs/decisions/ADR-002-agent-risk-levels.md
@@ -144,7 +144,7 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
 - `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.3.14；P010-12 并发 Review 通过，真实日期复核/录屏/签字待完成，负责人曾旭辉）
 - `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.22；P010-01～15 已完成实现、自动验证和独立 Review，下一次自然到期人工复验/录屏/签字 Pending）
 - `docs/plans/active/P011-m9-demo-experience-improvements.md`（Active v1.0.7；Independent Review Approved）
-- `docs/plans/active/P012-owner-repair-miniapp.md`（Active v1.9.2；今日基线已保存，等待前端计划后明天继续；录屏暂缓，PR #43 保持草稿）
+- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.9.2；原 P012 小程序计划因并行计划重号顺延，历史 P012-* 证据标签保留；录屏暂缓，PR #43 保持草稿）
 
 ## 当前验证状态
 

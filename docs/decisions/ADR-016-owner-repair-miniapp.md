@@ -11,7 +11,7 @@ supersedes: null
 superseded_by: null
 related_documents:
   - docs/features/F001-owner-repair-miniapp.md
-  - docs/plans/active/P012-owner-repair-miniapp.md
+  - docs/plans/active/P013-owner-repair-miniapp.md
   - docs/decisions/ADR-006-multi-end-web-architecture.md
   - docs/decisions/ADR-007-frontend-stack.md
   - docs/decisions/ADR-012-infrastructure-security-reliability.md
