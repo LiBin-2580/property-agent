@@ -86,7 +86,9 @@ function verifySecurity() {
   }
 
   // 依赖漏洞扫描：根 package-lock.json、apps/server/pom.xml、agent-runtime/uv.lock（v2.4+ 发现漏洞默认退出码 1）
-  run({ name: '依赖漏洞扫描（osv-scanner）' }, osvScanner, ['scan', '.'], ROOT)
+  // Exact, expiring DCloud build-tool exceptions are reviewed in osv-scanner.toml.
+  // The scan remains blocking for every new package/version/advisory.
+  run({ name: '依赖漏洞扫描（osv-scanner）' }, osvScanner, ['scan', '--config', 'osv-scanner.toml', '.'], ROOT)
 
   // 密钥扫描：当前 Git 仓库全部提交与工作区（占位值/测试假密钥白名单见 .gitleaks.toml）
   run({ name: '密钥扫描（gitleaks）' }, gitleaks, ['detect', '--source', '.', '--config', '.gitleaks.toml', '--redact', '--no-banner'], ROOT)

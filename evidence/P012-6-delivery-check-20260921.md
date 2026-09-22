@@ -24,6 +24,8 @@
 - P012-5 同一 Java/小程序/Web 生产代码已有完整通过记录：Java 740/740、小程序 39 + 独立写入 1 项、类型/构建、Web/契约检查，见 [P012-5 记录](P012-5-final-review-20260921.md)。本轮只有 Nginx 生产配置新增，不重复已覆盖的 Java 全量；实际代理链路与移动 Web E2E 是本轮新增验证。
 - `node --check scripts/p012-proxy-upload-smoke.mjs`、`node --check scripts/p012-wechat-repair-uat.cjs`、对新增 E2E/config 的 TypeScript noEmit 检查通过。
 - `npm audit --json` exit 1：0 critical / 13 high / 24 moderate / 5 low（42 total）。这是既有依赖风险，未降低安全门禁或擅自升级 DCloud。不能宣称安全扫描通过。
+- 2026-09-22 PR #43 CI：统一验证成功；OSV 统计 19 个包 / 47 条（0 critical、12 high、28 medium、6 low、1 unknown）并阻塞安全 job。尝试将直接 Vite/Vitest 升到已修复版本：类型、36 项测试与 mp-weixin 构建通过，但 DCloud 5.26/5.27 仍精确要求 Vite 5.2.8，其他插件也不支持该组合；实验改动和生成 lock 已完整回退。不得以未受支持的依赖树或静默 ignore 伪造安全通过。
+- 李彬随后将该依赖问题交由曾旭辉处理。保留受支持且已验证的 Vitest 4.1.11 升级；其余 DCloud 构建工具漏洞按 ADR-017 用确切包/版本、可达性原因和 2026-10-31 到期日配置。OSV-Scanner 2.5.0 显式加载配置后无未接受问题，gitleaks 8.30.1 扫描 351 个提交无泄露；空配置反向扫描仍以 17 包 / 45 条、exit 1 失败，证明没有关闭扫描。这不表示依赖无漏洞，正式发布前仍须清零。远端 CI 与李彬 Review Pending。
 - 本地自 Review：Nginx 配置不扩大 Java 业务限制；专属样本隔离；浏览器截图等待动画；微信诊断脚本增加显式 opt-in，并禁止复用已拒单的验收对象重新派单。
 - 旧维修详情实现 404 与 OpenAPI 403 描述漂移仍需负责人决策，本轮不单方面修改安全契约。微信自动化仍无法建立稳定会话，正式录屏交由人工完成。
 
