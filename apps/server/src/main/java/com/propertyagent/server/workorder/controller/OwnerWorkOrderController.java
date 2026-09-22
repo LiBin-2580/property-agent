@@ -71,4 +71,13 @@ public class OwnerWorkOrderController {
     @PostMapping("/{workOrderId}/feedback")
     public WorkOrderDtos.OwnerWorkOrderResponse feedback(@PathVariable UUID workOrderId, @RequestHeader("If-Match") String ifMatch,
             @Valid @RequestBody WorkOrderDtos.OwnerFeedbackRequest request) { return service.submitOwnerFeedback(workOrderId, ifMatch, request); }
+
+    @PostMapping("/{workOrderId}/cancel-request")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public WorkOrderDtos.OwnerWorkOrderResponse requestCancellation(
+            @PathVariable UUID workOrderId,
+            @RequestHeader("If-Match") String ifMatch,
+            @Valid @RequestBody WorkOrderDtos.OwnerCancelRequest request) {
+        return service.requestOwnerCancellation(workOrderId, ifMatch, request);
+    }
 }

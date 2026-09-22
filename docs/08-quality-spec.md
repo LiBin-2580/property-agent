@@ -1,13 +1,13 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.0
+version: 1.4.1
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-09-21
-last_reviewed: 2026-09-09
+last_updated: 2026-09-22
+last_reviewed: 2026-09-21
 source_of_truth_for:
   - Definition of Done 与质量门禁
   - 测试层级、测试责任与测试数据
@@ -225,6 +225,16 @@ related_documents:
 3. 通用页面状态：加载、空、成功、校验失败、系统失败、无权限、状态冲突、Agent 处理中、等待审批、已暂停/已接管十类状态至少抽查（Product Design §6）。
 4. 长任务状态：Agent/导入长任务创建返回 202 与任务资源 URL，前端轮询 10 秒内展示结果、处理中、审批、降级或失败；Agent 对话轮询必须先刷新详情再按终态停止，最终刷新失败或抛异常时继续重试（NFR-PERF-003、AC-026）。
 
+### 14.1 P012 小程序质量门禁
+
+1. `TEST-MP-001`：在微信开发者工具验证业主/维修登录、Session Cookie 接收与转发、XSRF Header、退出和两个 Principal 互斥；缺失 CSRF 的状态修改必须失败。
+2. `TEST-MP-002`：业主账单列表/详情与跨业主负向授权。
+3. `TEST-MP-003`：业主报修创建、最多 9 张图片、附件部分失败不重复创建工单、详情/取消/反馈。
+4. `TEST-MP-004`：业主对话发送、处理中、Agent 最终回复或转人工；终态前最终加载，失败时继续重试。
+5. `TEST-MP-005`：维修人员仅可操作本人分配工单，接单/驳回/过程/上传/完工遵守状态与版本条件。
+6. `TEST-MP-006`：原管理端、业主 Web 和维修 Web 类型、测试与构建回归。
+7. `TEST-MP-007`：微信开发者工具人工视觉验收，375/390 宽度无横向滚动，安全区不遮挡按钮，加载/空/错误/禁用状态可见。
+
 ## 15. 性能与容量测试
 
 **冻结记录（2026-08-12，P002-M1-6，关闭 `BLK-QS-003`）**：
@@ -247,7 +257,8 @@ related_documents:
 3. 恢复演练：比赛环境每日备份验证与恢复演练，`RPO ≤ 24 小时、RTO ≤ 4 小时`（ADR-012、System Design §15.2）。
 4. 兼容性验收：在 NFR-UX-003 冻结版本的最新版 Chrome 和 Edge 执行核心流程（冻结版本在代码初始化时记录）。**冻结版本（2026-08，关闭 `BLK-QS-002`）**：Chrome 与 Edge 采用冻结时最新稳定版及上一稳定版（Chromium 151/150 基线，2026-08-12 经 endoflife.date 查证）；验收时以冻结日当时的最新版 Chrome 和 Edge 执行。
 5. 安全验收：确认日志与错误信息不泄露密码、Session、完整手机号、缴费凭据正文与未脱敏模型上下文（NFR-SEC-002、System Design §14.1）。
-6. 视觉基线验收：管理端使用 `1440 × 900`，业主/维修移动端使用 `390 × 844` 并增加窄屏检查；确认品牌色、Agent 阶段、L1/L2/L3、人工接管、加载/空/失败/无权限/冲突状态与 Design System 一致。小程序实现后另需在开发工具和至少一台真机检查触控与户外可读性。
+6. 小程序验收：按 `F001` 的 AC-MP-001～007 在微信开发者工具完成业主和维修两条真实 API 链路，并保留截图/录屏索引；本地演示通过不等于正式微信发布验收。
+7. 视觉基线验收：管理端使用 `1440 × 900`，业主/维修移动端使用 `390 × 844` 并增加窄屏检查；确认品牌色、Agent 阶段、L1/L2/L3、人工接管、加载/空/失败/无权限/冲突状态与 Design System 一致。小程序另需在开发者工具检查触控与户外可读性；正式发布前补至少一台真机检查。
 
 ### 16.2 人工验收记录要求
 
@@ -311,6 +322,8 @@ related_documents:
 | AC-034 | TEST-BILL-006 | 集成测试：收缴率口径 |
 | AC-035 | TEST-COL-008、TEST-SM-008 | 集成测试：争议暂停按房屋隔离 |
 
+P012 增量验收 `AC-MP-001` 至 `AC-MP-007` 分别由 `TEST-MP-001` 至 `TEST-MP-007` 覆盖；详细输入和可观察结果以 `docs/features/F001-owner-repair-miniapp.md` 为准。
+
 ## 20. NFR 到测试映射
 
 | NFR | 测试责任（TEST 编号） | 验证方式 |
@@ -353,6 +366,7 @@ related_documents:
 | TEST-AGENT-xxx | Agent eval 用例组 | TEST-AGENT-001~005（对应 Agent Spec §12.1 七类用例组，可扩展） |
 | TEST-E2E-xxx | 端到端 | TEST-E2E-001~003 |
 | TEST-UAT-xxx | 人工验收 | TEST-UAT-001~003 |
+| TEST-MP-xxx | P012 微信小程序 | TEST-MP-001~007 |
 
 ## 22. Blocking 与假设
 
@@ -383,6 +397,8 @@ related_documents:
 2026 年 8 月 7 日，Claude Code 受李彬委托代曾旭辉执行独立 Review，检查范围包括：73 个 `FR` 与 35 个 `AC` 全覆盖、14 个 `NFR` 三处一致、矩阵引用的 51 个 `TEST` 编号与 §21 索引双向一致、API operationId 与 `ENTITY/STATE`/`AGENT`/工具引用有效、无留空、测试层级与 System Design/Domain Model/Agent Spec 无冲突、未发现虚构验证命令、Blocking 状态合理、元数据合规。未发现新增 Blocking 或非争议一致性问题，本文档满足转为 `Active` 的条件。
 
 ## 24. 修订记录
+
+- 2026-09-20：增加 P012 小程序认证、业主、维修、回归和视觉验收 TEST-MP-001～007（v1.4.0）。
 
 - 2026-08-07：依据 Active PRD、Product Design、Domain Model、System Design、API Contract 与 AI Agent Spec 创建 Draft v0.1.0，建立 DoD、测试层级、状态机/权限/Migration/Agent eval/异常降级测试责任、AC/NFR 到 TEST 的映射、人工验收流程与测试编号体系，登记 `BLK-QS-001` 至 `BLK-QS-003`。
 - 2026-08-07：Claude Code 受李彬委托代曾旭辉完成独立 Review，未发现新增 Blocking；关闭 `BLK-QS-001`，本文档转为 `Active` v1.0.0。

@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 编码约定
 status: Active
-version: 1.3.0
+version: 1.3.1
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-21
-last_reviewed: 2026-08-14
+last_updated: 2026-09-22
+last_reviewed: 2026-09-21
 source_of_truth_for:
   - Java、Python 与前端代码的命名、分层、组织与实现约定
   - 测试编写约定（不重复测试方法与门禁细节）
@@ -509,7 +509,7 @@ agent-runtime/               # Python LangGraph Agent Runtime
 - 管理端使用深色导航、浅色工作区和较高信息密度；Agent 建议嵌入业务对象，推荐与已执行事实分区展示。
 - 业主端隐藏内部置信度、工具调用、审批编号和模型错误；业务结果使用结构化卡片，不把所有能力做成聊天。
 - 维修端主操作触控目标优先不小于 48px，地点、时间、风险和下一动作不得使用低对比弱化文字。
-- 小程序技术方案确认后，必须建立全局 WXSS Token 文件并与 `docs/design-system.md` 的语义名称和值一致；不得在页面 WXSS 中复制品牌色和语义色。
+- 已确认的小程序工程必须建立全局 Token 文件并与 `docs/design-system.md` 的语义名称和值一致；不得在页面样式中复制品牌色和语义色。
 - Vue、H5 与小程序可以使用不同组件实现，但同一业务状态、风险等级和 Agent 阶段必须使用一致文案与视觉语义。
 
 ### 4.7 视觉 Review
@@ -518,6 +518,14 @@ agent-runtime/               # Python LangGraph Agent Runtime
 - 涉及管理端视觉变化时提供 `1440 × 900` 截图；涉及业主/维修移动端时提供 `390 × 844` 截图和窄屏检查。
 - Review 必须检查主操作唯一性、完整页面状态、Agent/Risk 语义、键盘焦点、触控目标和非颜色信息表达。
 - 原型截图只证明方向，不替代真实组件、真实数据状态和交互验收。
+
+### 4.8 P013 小程序约定（历史实施标签 P012）
+
+- `apps/miniapp` 使用 uni-app + Vue 3 + TypeScript；业主与维修页面按 `pages-owner/`、`pages-repair/` 分区，禁止跨身份引用业务页面或敏感 store。
+- 页面禁止直接调用 `uni.request`/`wx.request`；所有请求必须通过小程序 transport，类型来自 `packages/api-client`，生成文件不得手改。
+- Cookie jar、XSRF、上传和错误映射集中在 `src/api/`；密码、Tenant、角色和业务权限不得写入本地持久化。
+- 页面生命周期必须清理轮询和上传临时状态；终态轮询必须先完成最后一次加载再停止，加载失败不得误判为完成。
+- 样式使用小程序 token 和 `rpx`/安全区工具，不引入 Element Plus 或第二套大型 UI 组件库。
 
 ## 5. 测试约定
 
@@ -590,3 +598,4 @@ async def test_create_bill_validates_amount():
 | 1.1.0 | 2026-08-21 | 新增 Python 编码约定（§3）：PEP 8 + Google Style 适配、Ruff 工具链、类型提示、分层规范、Pydantic 模型、异步编程、目录结构；前端子章节编号顺调（§4） | Active |
 | 1.2.0 | 2026-08-21 | Python 约定优化：强化 Agent 开发规范（LangGraph Graph/State/Tool 设计、Prompt 管理）、Java 服务协作规范（httpx 异步调用、tenacity 重试、请求追踪）、FastAPI 规范（lifespan、依赖注入）；目录结构引用 `docs/05-system-design.md` §5.1；补充 Agent 测试约定（§5.2）；新增 LangGraph、httpx、tenacity 等参考来源 | Active |
 | 1.3.0 | 2026-09-21 | 落实“可信智能运营”视觉基线：增加三端 Token 使用、Legacy 主题停止扩散、小程序 WXSS 映射与视觉截图 Review 门禁 | Active |
+| 1.3.1 | 2026-09-22 | 合并并行小程序工程约定：补 uni-app 目录、请求适配、身份隔离与轮询规则；canonical ExecPlan 顺延为 P013 | Active |

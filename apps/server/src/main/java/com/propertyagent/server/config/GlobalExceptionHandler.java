@@ -14,6 +14,7 @@ import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.net.URI;
@@ -101,6 +102,16 @@ public class GlobalExceptionHandler {
         pd.setType(URI.create("urn:problem:duplicate_key"));
         pd.setTitle("DUPLICATE_KEY");
         pd.setProperty("code", "DUPLICATE_KEY");
+        return pd;
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ProblemDetail handleMaxUploadSize(MaxUploadSizeExceededException ex) {
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
+                "附件大小超过限制");
+        pd.setType(URI.create("urn:problem:invalid_file"));
+        pd.setTitle("INVALID_FILE");
+        pd.setProperty("code", "INVALID_FILE");
         return pd;
     }
 

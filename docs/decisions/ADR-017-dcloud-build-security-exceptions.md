@@ -1,0 +1,56 @@
+---
+title: DCloud 本地构建链限时安全例外
+status: Review
+version: 0.1.0
+owner: 曾旭辉
+reviewers:
+  - 李彬
+last_updated: 2026-09-22
+source_of_truth_for:
+  - P013 小程序 DCloud 构建依赖的限时漏洞例外
+  - OSV 例外范围、缓解措施、到期与退出条件
+related_documents:
+  - docs/decisions/ADR-016-owner-repair-miniapp.md
+  - docs/plans/active/P013-owner-repair-miniapp.md
+  - docs/08-quality-spec.md
+  - osv-scanner.toml
+---
+
+# DCloud 本地构建链限时安全例外
+
+## 背景
+
+PR #43 的统一验证通过，但 OSV-Scanner 2.5.0 在 DCloud 5.26 Vue 3 构建链中报告 19 个包、47 条已知漏洞（0 critical、12 high）。DCloud 5.26 和 5.27 的官方 Vue 3 包仍精确要求 Vite 5.2.8，并锁定旧 Babel、Intlify、Jimp、ws 等传递依赖。
+
+2026-09-22 的整合处理（与根 `package.json` overrides 真修复并行）：
+- Vite 6.4.3 升级实验违反 `@dcloudio/vite-plugin-uni` 及相关插件的 peer 契约，已回退，不能作为受支持方案。
+- Vitest 4.1.11 实验后同样回退：该版本与 vite-plugin-uni 组合在 npm 全新解析（npm 11.9/11.19 均复现）下丢失 express/cac 依赖链，为保证 CI 从零可复现，保留受支持的 Vitest 3.2.7，其 mocker 漏洞并入本限时例外。
+- 同时，根 `package.json` overrides 已把可修复的 10 组 DCloud 锁定传递依赖（`@babel/core`、`@intlify/*`、`adm-zip`、`ws`、`express` 及 body-parser 链、`jpeg-js`、`path-to-regexp`、`postcss`、`postcss-selector-parser`）提升到修复版本，`npm audit` 13 high → 1 high；本例外仅保留仍被 DCloud 精确锁定、无兼容升级路径的条目（Vite 5.2.8、esbuild 0.20.2、phin 2.9.3、Vitest 3.2.7）。
+
+2026-09-22，李彬将该 PR 的依赖问题交由曾旭辉处理。鉴于首期仅用于本地微信开发者工具演示，不是生产发布，提出以下限时例外，等待 PR Review 确认。
+
+## 决策
+
+1. 保持 DCloud 5.26 官方锁定版本，不伪造 peer 兼容，不关闭 OSV 或 gitleaks。
+2. `osv-scanner.toml` 只对确切包名和确切版本设置 `vulnerability.ignore=true`，逐项写明可达性和缓解原因，统一于 2026-10-31 到期。
+3. 例外仅覆盖 DCloud 的本地编译、开发服务器、二维码/自动化工具依赖；任何新包、新版本或未列出的新漏洞继续使 CI 失败。
+4. 小程序不部署 Node 服务；生产业务 API 仍由 Java/Nginx 提供。DCloud 开发服务器只用于本地环境，不处理不可信项目或归档；CI 使用隔离仓库源码。
+5. `scripts/verify.mjs --security` 显式加载配置后继续执行完整 OSV 扫描，并在通过后扫描全部 Git 历史的密钥；不把“扫描通过”描述为依赖无漏洞，而表述为“无未接受漏洞”。
+6. 该例外不构成正式发布批准。正式 AppID、体验版或生产发布前，必须升级到官方修复基线或以新 ADR 更换框架，并清空例外。
+
+## 退出与复核
+
+- 每次 DCloud 发布新 Vue 3 compiler 时检查 peer 和传递依赖；可安全升级的包必须先升级，不续期旧例外。
+- 2026-10-31 前由李彬复核；未复核时配置自动失效，CI 再次阻塞。
+- 若出现 critical、远程可达的新利用路径、开发服务器对外暴露或正式发布需求，立即撤销例外并停止合并/发布。
+
+## 验证
+
+- 根 overrides 修复后：typecheck 通过、36/36 普通测试通过、mp-weixin 构建通过、`npm audit` 13 high → 1 high。
+- OSV-Scanner 2.5.0 使用配置扫描：无未接受漏洞（仅剩 4 组精确版本例外：Vite 5.2.8、esbuild 0.20.2、phin 2.9.3、Vitest 3.2.7）。
+- gitleaks 8.30.1：360 个提交，无密钥泄露。
+- GitHub CI 必须重新运行；本地成功不替代远端结果。
+
+## 状态
+
+当前为 Review。李彬在 PR #43 审批即视为接受该限时例外；审批前 PR 保持 Draft，不合并 main。

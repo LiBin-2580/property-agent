@@ -29,6 +29,8 @@ import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
 import io.minio.GetObjectArgs;
 import io.minio.RemoveObjectArgs;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -48,12 +50,14 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
 /** M5-1 work-order creation, query and atomic image upload service. */
 @Service
 public class WorkOrderApplicationService implements WorkOrderApprovalExecutionService, AgentWorkOrderService {
+    private static final Logger log = LoggerFactory.getLogger(WorkOrderApplicationService.class);
     private static final Set<String> MIME = Set.of("image/jpeg", "image/png", "image/webp");
     private static final long MAX_BYTES = 10L * 1024 * 1024;
     private static final int MAX_FILES = 9;
@@ -167,7 +171,7 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         var unitNames = units.findUnitNames(ctx.tenantId(), values.stream().map(WorkOrder::getUnitId).distinct().toList());
         return values.stream().map(w -> new WorkOrderDtos.OwnerWorkOrderResponse(w.getId(), w.getNo(), w.getUnitId(),
                 unitNames.get(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), w.isCancelRequested(),
-                false, w.getCreatedAt(), w.getCompletedAt(), version(w))).toList();
+                canOwnerCancel(w), w.getCreatedAt(), w.getCompletedAt(), version(w))).toList();
     }
 
     private String ownerContactName(UUID ownerId, java.util.Map<UUID, OwnerAccountBrief> briefs) {
@@ -388,6 +392,33 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
             workItemService.createWorkItemIfAbsent(ctx.tenantId(), ctx.communityId(), "WORK_ORDER_INSPECTION", id, request.comment() == null ? "业主反馈未解决" : request.comment(), null, key);
         }
         recordEvent(ctx, id, "OWNER_FEEDBACK", wo.getStatus(), wo.getStatus(), "OWNER", ctx.operatorId(), "业主", request.comment());
+        return toOwnerResponse(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
+    }
+
+    @Transactional
+    public WorkOrderDtos.OwnerWorkOrderResponse requestOwnerCancellation(
+            UUID id, String ifMatch, WorkOrderDtos.OwnerCancelRequest request) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx.tenantId(), ctx.communityId());
+        WorkOrder wo = repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound);
+        if (!hasAuthority("ROLE-005") || !bindings.isBound(ctx.tenantId(), ctx.operatorId(), wo.getUnitId())) {
+            throw notFound();
+        }
+        long expected;
+        try {
+            expected = Long.parseLong(ifMatch);
+        } catch (NumberFormatException ex) {
+            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST, "If-Match 版本号无效");
+        }
+        if (versionNumber(wo) != expected) throw versionConflict();
+        if (!canOwnerCancel(wo)) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "当前状态不允许提交取消申请");
+        }
+        if (repository.requestOwnerCancellation(ctx.tenantId(), id, versionNumber(wo), request.reason()) == 0) {
+            throw versionConflict();
+        }
+        recordEvent(ctx, id, "CANCEL_REQUESTED", wo.getStatus(), wo.getStatus(),
+                "OWNER", ctx.operatorId(), "业主", request.reason());
         return toOwnerResponse(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
     }
 
@@ -759,10 +790,20 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
     public List<WorkOrderDtos.FileReference> uploadOwnerAttachments(UUID id, List<MultipartFile> files) { return upload(id, files, false); }
     @Transactional
     public List<WorkOrderDtos.FileReference> uploadStaffAttachments(UUID id, List<MultipartFile> files) { return upload(id, files, true); }
+    @Transactional
+    public List<WorkOrderDtos.FileReference> uploadRepairAttachments(UUID id, List<MultipartFile> files) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx.tenantId(), ctx.communityId());
+        WorkOrder wo = repository.findWorkOrderForUpdate(ctx.tenantId(), id).orElseThrow(this::notFound);
+        if (ctx.operatorId() == null || !Objects.equals(ctx.operatorId(), wo.getAssignedRepairerId())) {
+            throw new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN, "仅分配给本人的工单可上传附件");
+        }
+        return upload(id, files, true);
+    }
 
     private List<WorkOrderDtos.FileReference> upload(UUID id, List<MultipartFile> files, boolean staff) {
         TenantContext ctx = context(); repository.activateContext(ctx.tenantId(), ctx.communityId());
-        WorkOrder wo = repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound);
+        WorkOrder wo = repository.findWorkOrderForUpdate(ctx.tenantId(), id).orElseThrow(this::notFound);
         if (!staff && !bindings.isBound(ctx.tenantId(), ctx.operatorId(), wo.getUnitId())) throw notFound();
         if (files == null || files.isEmpty() || files.size() > MAX_FILES) throw invalidFile("附件数量必须为 1-9 张");
         long existing = repository.countAttachments(ctx.tenantId(), id);
@@ -787,7 +828,12 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
             recordEvent(ctx, id, "ATTACHMENT_UPLOADED", null, null, staff ? "STAFF" : "OWNER", ctx.operatorId(), staff ? staffName() : "业主");
             return result;
         } catch (BusinessException ex) { cleanup(keys); throw ex;
-        } catch (Exception ex) { cleanup(keys); throw internalError("附件存储服务不可用"); }
+        } catch (Exception ex) {
+            cleanup(keys);
+            log.error("work_order_attachment_upload_failed workOrderId={} actorId={} errorType={}",
+                    id, ctx.operatorId(), ex.getClass().getSimpleName());
+            throw internalError("附件存储服务不可用");
+        }
     }
 
     private void validateImage(MultipartFile file) throws IOException {
@@ -811,7 +857,8 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
     private UUID recordEventWithId(TenantContext c, UUID id, String action, String from, String to, String type, UUID actorId, String name, String comment) { WorkOrderEvent e = new WorkOrderEvent(); e.setId(UUID.randomUUID()); e.setTenantId(c.tenantId()); e.setCommunityId(c.communityId()); e.setWorkOrderId(id); e.setAction(action); e.setFromState(from); e.setToState(to); e.setActorType(type); e.setActorId(actorId); e.setActorName(name); e.setComment(comment); e.setOccurredAt(Instant.now()); repository.insertEvent(e); return e.getId(); }
     private String version(WorkOrder w) { return w.getVersion() == null ? "0" : String.valueOf(w.getVersion()); }
     private WorkOrderDtos.WorkOrderResponse toStaffResponse(WorkOrder w) { return new WorkOrderDtos.WorkOrderResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), ownerName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), w.getRiskLevel(), w.getAssignedRepairerId(), repairerName(w.getAssignedRepairerId()), w.getExpectedCompletionAt(), w.isCancelRequested(), w.getCreatedAt(), w.getUpdatedAt(), version(w)); }
-    private WorkOrderDtos.OwnerWorkOrderResponse toOwnerResponse(WorkOrder w) { return new WorkOrderDtos.OwnerWorkOrderResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), w.isCancelRequested(), false, w.getCreatedAt(), w.getCompletedAt(), version(w)); }
+    private WorkOrderDtos.OwnerWorkOrderResponse toOwnerResponse(WorkOrder w) { return new WorkOrderDtos.OwnerWorkOrderResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), w.isCancelRequested(), canOwnerCancel(w), w.getCreatedAt(), w.getCompletedAt(), version(w)); }
+    private boolean canOwnerCancel(WorkOrder w) { return !w.isCancelRequested() && Set.of(WorkOrder.STATUS_PENDING_INFO, WorkOrder.STATUS_PENDING_ASSIGNMENT, WorkOrder.STATUS_PENDING_ACCEPTANCE).contains(w.getStatus()); }
     private WorkOrderDtos.WorkOrderDetailResponse toStaffDetail(WorkOrder w) { return new WorkOrderDtos.WorkOrderDetailResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), ownerName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), w.getRiskLevel(), w.getRecommendedRepairerId(), repairerName(w.getRecommendedRepairerId()), w.getRecommendationReason(), w.getClassificationConfidence(), w.getL3Reason(), w.getClassifiedAt(), w.getAssignedRepairerId(), repairerName(w.getAssignedRepairerId()), w.getExpectedCompletionAt(), w.isCancelRequested(), w.getCancelRequestReason(), w.getRejectReason(), w.getOwnerFeedback(), w.isReopenRequested(), w.isClosedWithoutOwnerConfirmation(), files(w.getId()), assignmentHistory(w.getId()), timeline(w.getId()), w.getCreatedAt(), version(w)); }
     private WorkOrderDtos.OwnerWorkOrderDetailResponse toOwnerDetail(WorkOrder w) { return new WorkOrderDtos.OwnerWorkOrderDetailResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), latestEventComment(w.getId(), "PROGRESS_RECORDED"), latestEventComment(w.getId(), "COMPLETED"), w.isCancelRequested(), w.isReopenRequested(), w.isClosedWithoutOwnerConfirmation(), files(w.getId()), ownerTimeline(w.getId()), w.getCreatedAt(), version(w)); }
     private String unitName(UUID id) { return units.findUnitNames(context().tenantId(), List.of(id)).get(id); }

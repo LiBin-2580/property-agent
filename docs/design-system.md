@@ -1,11 +1,12 @@
 ---
 title: 物业 Agent 统一设计系统（可信智能运营）
 status: Active
-version: 2.0.0
+version: 2.0.1
 owner: 李彬
 reviewers:
   - 李彬（项目负责人确认视觉方向）
-last_updated: 2026-09-21
+  - 曾旭辉（小程序既有实现事实校准）
+last_updated: 2026-09-22
 last_reviewed: 2026-09-21
 source_of_truth_for:
   - 管理端、业主端与维修端的统一视觉基线
@@ -313,10 +314,11 @@ BlinkMacSystemFont, Segoe UI, sans-serif
 
 ### 11.2 移动端/小程序
 
-- 在小程序技术方案确认后，必须建立全局 WXSS Token 文件，语义名称和值与本文一致。
+- 小程序技术方案已由 Active Feature/ADR/System Design 确认，现有 uni-app 工程在 `apps/miniapp`；必须建立全局 Token 文件，语义名称和值与本文一致。
 - 小程序可以使用平台原生组件或已批准组件库，但最终视觉必须映射到本文 Token。
 - 不得把管理端 Element Plus 组件结构机械翻译成小程序；业务语义统一，组件形态服从移动端场景。
-- 小程序框架、目录和构建工具不在本文确定，以后续 Active System Design/ADR 为准。
+- 页面水平安全间距不小于 24rpx；业主触控目标至少 44px，维修主操作优先 48px；适配底部安全区，375/390 宽度不得横向滚动。
+- 底部导航只承载已确认页面：业主首页/报修/账单/物业服务，维修工作台/工单/我的。
 
 ### 11.3 Legacy 迁移
 
@@ -383,3 +385,4 @@ PR/Review 至少检查：
 | 1.0.0 | 2026-08-14 | 项目负责人确认奶油白、暖黑和橙色主题 | Active |
 | 1.0.0 | 2026-08-19 | 修正文档元数据 | Active |
 | 2.0.0 | 2026-09-21 | 项目负责人确认“可信智能运营”方向；建立三端统一 Token、布局、Agent 视觉语义、可访问性、Legacy 迁移与 Review 门禁，旧 Zapier 风格停止扩散 | Active |
+| 2.0.1 | 2026-09-22 | 校准已落地的 uni-app 小程序架构、导航、安全区和触控基线；后续视觉迁移继续遵守 v2.0 语义 | Active |

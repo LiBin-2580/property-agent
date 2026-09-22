@@ -1,11 +1,11 @@
 ---
 title: 变更日志
 status: Active
-version: 1.12.18
+version: 1.13.2
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-19
+last_updated: 2026-09-22
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 已交付用户可见变化
@@ -21,7 +21,18 @@ related_documents:
 
 ## Unreleased
 
+### Changed
+
+- 维修工单契约校准：`getRepairWorkOrder` 对非本人或不存在工单统一返回 404（原契约 403，实现一直为 404 隐藏资源存在性），`accept/reject/progress/complete` 补充 404 响应，`attachments` 补充工单不存在的 404 并保留非本人的 403；OpenAPI 升至 v1.1.9，生成 Client 同步，契约与实现一致。
+
+### Security
+
+- 依赖安全收口：根 `package.json` 增加 overrides，把 DCloud 构建链锁定的 9 组高危传递依赖提升到修复版本（`@babel/core` 7.25.2→7.29.7、`@intlify/*` 9.1.9→9.14.5、`adm-zip` 0.5.16→0.6.1、`ws` 8.18.0→8.21.3、`express` 4.20.0→4.22.3、`jpeg-js` 0.3.7→0.4.4、`path-to-regexp` 0.1.10→0.1.13、`postcss` 8.5.6→8.5.28、`postcss-selector-parser` 6.1.2→6.1.4），`npm audit` 高威胁项由 13 降至 1；剩余 1 个 high 为 Vite 5.2.8 dev-server 类漏洞（`vite-plugin-uni` peer 精确锁定，无法经 overrides 覆盖，不影响 `uni build` 产物），正式微信发布前必须随 DCloud 基线升级处理。小程序测试框架升级至 Vitest 4.1.11；对仍由 DCloud 精确锁定、无法修复的本地构建依赖采用逐包逐版本、2026-10-31 到期的 OSV 例外（ADR-017）。修复 `vitest.config.ts` 在含中文路径下 `@` 别名解析失败（改用 `fileURLToPath`）。安全扫描和全历史密钥扫描继续阻塞新增问题；例外仅适用于本地演示，不能作为正式发布批准。
+
 ### Fixed
+
+- 维修图片上传：补齐维修端附件接口与本人分配权限检查；HTTP 上传限制与单图 10 MiB/最多 9 张的业务限制对齐，超限返回明确错误，并发上传按工单串行校验容量。
+- 本地 Nginx API 代理允许 91 MiB multipart 请求，避免合法图片被默认 1 MiB 限制拦截；Java 的单图大小、总数和权限限制继续生效，代理链路正反测试已通过。
 
 - Agent 回复最终刷新：业主端与管理端公共轮询改为先加载详情、再按最新 processingState 停止；终态前刷新失败或异常时保留轮询并在下一周期重试，避免后端已有回复但前端永久缺失气泡。
 
@@ -60,6 +71,8 @@ related_documents:
 - P010 客服 Agent 稳定性：禁用未显式配置时 HTTPX 对 Windows 系统代理的继承，避免本机 Java Tool API 被代理返回 502；中文整句知识检索回退改为“至少 3 个三元组 + 业务主题锚点 + 唯一最高分”，真实连续两轮客服 UAT 已通过。
 
 ### Added
+
+- 微信小程序维修工单（P012-5，本地演示）：支持本人工单查询、接单/拒单、处理进度与图片、提交完工；版本冲突提示并刷新，拒单后返回列表，上传或保存失败保留可恢复的图片状态。维修主链路、版本冲突及正常拒单已完成人工验收；P012-6 整体交付检查另行进行，不代表已正式发布。
 
 - M7 智能追缴与争议（P008，2026-08-29~31，M7-0~M7-7 已完成）：
   - collection 模块（M7-1）：Migration V21（collection_task/collection_reminder/payment_promise/service_dispute 四表，FORCE RLS）+ V22（种子数据）；collection 模块分层（api/domain/repository/application/controller）；CollectionBillingQueryService 跨模块只读端口。

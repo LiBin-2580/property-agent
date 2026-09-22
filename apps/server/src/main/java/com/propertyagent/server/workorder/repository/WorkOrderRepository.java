@@ -71,6 +71,12 @@ public class WorkOrderRepository {
                 WorkOrderRepository::mapWorkOrder, tenantId, id).stream().findFirst();
     }
 
+    /** Serialize attachment capacity checks and assignment changes for one order. */
+    public Optional<WorkOrder> findWorkOrderForUpdate(UUID tenantId, UUID id) {
+        return jdbc.query("SELECT * FROM work_order WHERE tenant_id=? AND id=? FOR UPDATE",
+                WorkOrderRepository::mapWorkOrder, tenantId, id).stream().findFirst();
+    }
+
     public record TimeoutCandidate(UUID id, UUID tenantId, UUID communityId, String status,
                                    Instant occurredAt, String occurrenceKey, int acceptanceMinutes, int inspectionHours) {}
 
@@ -100,6 +106,15 @@ public class WorkOrderRepository {
     public int cancelWorkOrder(UUID tenantId, UUID id, long version, String reason) {
         return jdbc.update("UPDATE work_order SET status='CANCELLED', cancel_request_reason=?, updated_at=NOW(), version=version+1 WHERE tenant_id=? AND id=? AND version=?",
                 reason, tenantId, id, version);
+    }
+
+    public int requestOwnerCancellation(UUID tenantId, UUID id, long version, String reason) {
+        return jdbc.update("""
+                UPDATE work_order
+                   SET cancel_requested=TRUE, cancel_request_reason=?, updated_at=NOW(), version=version+1
+                 WHERE tenant_id=? AND id=? AND version=? AND cancel_requested=FALSE
+                   AND status IN ('PENDING_INFO','PENDING_ASSIGNMENT','PENDING_ACCEPTANCE')
+                """, reason, tenantId, id, version);
     }
 
     public int rejectWorkOrder(UUID tenantId, UUID id, long version, String reason) {

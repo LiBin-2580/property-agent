@@ -15,6 +15,13 @@ spring:
     user: ${POSTGRES_MIGRATION_USER:migration_role}
     password: ${POSTGRES_MIGRATION_PASSWORD:}
     locations: classpath:db/migration
+  servlet:
+    multipart:
+      # Work-order and import contracts allow one file up to 10 MiB. A work-order
+      # request can carry up to nine files; domain services still validate count,
+      # content type, magic bytes and the exact per-file size.
+      max-file-size: 10MB
+      max-request-size: 91MB
   session:
     store-type: jdbc
     jdbc:

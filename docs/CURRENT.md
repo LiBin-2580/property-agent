@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.101.0
+version: 2.3.2
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-21
+last_updated: 2026-09-22
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -15,11 +15,15 @@ source_of_truth_for:
 related_documents:
   - docs/00-index.md
   - docs/09-delivery-plan.md
+  - docs/features/F001-owner-repair-miniapp.md
   - docs/design-system.md
   - docs/plans/active/P009-m8-agent-governance-audit-and-operations.md
   - docs/plans/active/P010-m10-uat-issue-fixes.md
   - docs/plans/active/P011-m9-demo-experience-improvements.md
   - docs/plans/active/P012-trusted-ai-visual-system-migration.md
+  - docs/plans/active/P013-owner-repair-miniapp.md
+  - docs/decisions/ADR-016-owner-repair-miniapp.md
+  - docs/decisions/ADR-017-dcloud-build-security-exceptions.md
   - docs/decisions/ADR-001-multitenant-foundation.md
   - docs/decisions/ADR-002-agent-risk-levels.md
   - docs/decisions/ADR-003-langgraph-agent-runtime.md
@@ -46,7 +50,7 @@ related_documents:
 
 M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，下一次自然到期样本的人工复验、正式录屏和签字仍 Pending。P011-M9 演示改进已完成实现与 Docker 环境补证：重置脚本以单事务重建 10 个业主、20 张账单和 5 个工单，Agent/Audit 状态归零，Java/Agent Runtime/Web 健康检查分别为 `UP/ok/200`；维修 Agent 决策内部详情集成测试通过。连续 Review 发现的路径误判、历史决策覆盖、拒单状态、业主时间线泄露、对象前 100 条截断、源码字符串测试缺口和 IMP-007 终态轮询漏拉均已修复。Web 119/119、类型、Lint、构建、OpenAPI、Python 130/130 均通过；Java 全量首轮其余 731 项通过，受影响 AgentTool/WorkOrder 两类集成测试 56/56 通过。最终独立 Review Approved，管理端决策卡片截图已归档到 `evidence/P011-M9-agent-decision-card-20260919.png`。
 
-2026-09-21，项目负责人确认三端采用“可信智能运营（Calm Intelligence）”视觉方向：管理端为 AI 运营驾驶舱，业主端为温暖轻服务，维修端为现场任务工作台。`docs/design-system.md` 已升级为 Active v2.0.0，并同步 Product Design、Coding Conventions 与 Quality Spec 的视觉门禁。当前只完成规范冻结，现有橙色主题代码尚未迁移；小程序技术架构、认证和 API 仍须另行确认。
+2026-09-21，项目负责人确认三端采用“可信智能运营（Calm Intelligence）”视觉方向：管理端为 AI 运营驾驶舱，业主端为温暖轻服务，维修端为现场任务工作台。`docs/design-system.md` 已升级为 Active v2.0.1，并同步 Product Design、Coding Conventions 与 Quality Spec 的视觉门禁。当前视觉代码迁移尚未开始；小程序技术架构、认证和 API 已由 P013 的 Active Feature/ADR/System Design 确认并完成首期实现，后续只迁移视觉，不重开业务架构决策。
 
 ## 当前负责人
 
@@ -116,19 +120,21 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
 - P009-M8（Agent 治理、审计与运营看板）：**Active，UAT follow-up Review Approved**。桌面页面、缴费承诺登记和移动端 UAT 已通过；下一次自然到期样本的完成审计复验、录屏、签字 Pending。
 - P010-M10（UAT 问题修复）：**Active，P010-15 Review Approved**。P010-01～15 已完成代码、自动回归和完整门禁；下一次自然到期样本人工复验、录屏和签字 Pending。
 - P011-M9（演示环境与 Agent 可观察性改进）：**Active，IMP-007 Review Approved**。演示库重置、三服务健康、维修决策/业主隔离、L2 时间线、拒单后重新决策、对象分页/搜索、管理端截图及终态最终刷新均已验证。IMP-006 保留为后续增强，不扩大自动执行权限。
+- P013（业主端与维修端微信小程序，历史实施标签 P012）：**Active，首期功能与自动交付检查通过**。维修主链路/拒单/冲突人工证据已齐；依赖安全双管齐下——根 overrides 将可修复的 9 组高危传递依赖提升到修复版本（npm audit 13 high → 1 high），仍由 DCloud peer 锁定的 Vite 5.2.8 等按 ADR-017 设置 2026-10-31 到期的 OSV 例外；小程序测试框架升级 Vitest 4.1.11，修复中文路径 alias。维修工单契约校准为非本人/不存在统一 404（OpenAPI v1.1.9）。ADR 尚待李彬 Review，远端 CI 尚待确认；正式录屏暂缓。
 
 ## 下一步
 
-1. **P012 视觉迁移**：负责人确认 P012 任务级 Spec 后，先落地全局 Token、Element Plus 映射和字体迁移，再分域重构管理端并清理现有移动 H5 的 Legacy 引用。
-2. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 `WORK_ITEM_COMPLETED / PENDING → DONE`；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
-3. **M8 关闭与 M9**：上述人工项通过后归档 P009/P010，再启动容量、性能、eval、恢复演练和比赛交付包。P010-11 新鲜账单页面补证已于 2026-09-14 完成。
-4. **M9 演示改进收尾**：补管理端维修 Agent 决策卡片截图；提交后再运行依赖 Git clean/index 状态的 Client 无漂移统一门禁。
+1. **P012 视觉迁移**：用户于 2026-09-22 要求开始；先完成 main 同步、编号/文档事实校准和任务级 Spec，再按 UI-1 从全局 Token、Element Plus 映射及字体迁移开始。管理端/H5 视觉迁移与 P013 小程序 PR 分开提交，不把大范围视觉重构塞入 #43。
+2. **P013 小程序**：推送 Vitest 修复和 ADR-017 限时例外，等待 PR #43 远端 OSV/gitleaks 与李彬审批；到期或正式发布前必须清空例外。之后吸收 Design System v2.0 语义并补视觉回归/录屏。保留 `WO-20260921-000008`、`WO-20260301-001` 及代理样本状态，不重置演示库。
+3. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 `WORK_ITEM_COMPLETED / PENDING → DONE`；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
+4. **M8/M9 收尾**：完成上述人工项、管理端决策卡片和统一门禁后再归档 P009/P010/P011。
 
 ## 当前阻塞
 
 - `BLK-DEL-003`（实现门禁）：M2 部分已关闭（2026-08-19），M3 部分已关闭（2026-08-20），M4 部分已关闭（2026-08-23），M5 部分已关闭（2026-08-26），M6 部分已关闭（2026-08-22），M7 部分随 P008 执行关闭；无未关闭阻塞。
 - `BLK-SYS-007`（真实 MiMo 联调）：**部分关闭（2026-08-23）**——网关连通成功 + 编造率 0 + 错误路径验证通过；P/R 未达标如实记录（精确率 0.692/召回率 0.667 < 0.90），不降阈值。图片多模态验证留 M9。
 - 无可靠来源的行业数字已排除出项目事实；效率和收益数字仅作为试点假设，不进入 V1 硬性验收。
+- `BLK-P012-001/002/003` 均已于 2026-09-20 关闭；P012 当前无未关闭 Blocking。
 
 ## 活跃计划
 
@@ -144,6 +150,7 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
 - `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.22；P010-01～15 已完成实现、自动验证和独立 Review，下一次自然到期人工复验/录屏/签字 Pending）
 - `docs/plans/active/P011-m9-demo-experience-improvements.md`（Active v1.0.7；Independent Review Approved，含 IMP-007 终态最终刷新与失败重试）
 - `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.0.0；审计与拆分完成，代码迁移待负责人确认）
+- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.0；业务门禁与本地安全命令通过，ADR-017/远端 CI/李彬审批待完成）
 
 ## 当前验证状态
 
