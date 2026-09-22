@@ -129,12 +129,18 @@ async function logout() {
 
 <style scoped>
 .admin-layout {
-  min-height: 100vh;
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
   background: var(--color-page);
   color: var(--color-text-primary);
 }
 
 .admin-aside {
+  height: 100vh;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
   background: var(--color-nav);
   border-right: 1px solid color-mix(in srgb, var(--color-surface) 10%, transparent);
   color: var(--color-surface);
@@ -258,12 +264,19 @@ async function logout() {
 }
 
 .admin-content {
+  height: 100vh;
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
   background: var(--color-page);
 }
 
 .admin-main {
+  flex: 1;
   min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
   padding: var(--spacing-8);
 }
 
