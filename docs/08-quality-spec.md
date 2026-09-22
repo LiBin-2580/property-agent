@@ -1,13 +1,13 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.0
+version: 1.4.1
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-09-20
-last_reviewed: 2026-09-20
+last_updated: 2026-09-22
+last_reviewed: 2026-09-21
 source_of_truth_for:
   - Definition of Done 与质量门禁
   - 测试层级、测试责任与测试数据
@@ -20,6 +20,7 @@ related_documents:
   - docs/05-system-design.md
   - docs/06-api-contract.yaml
   - docs/07-ai-agent-spec.md
+  - docs/design-system.md
   - docs/traceability-matrix.md
   - docs/decisions/ADR-002-agent-risk-levels.md
   - docs/decisions/ADR-003-langgraph-agent-runtime.md
@@ -58,13 +59,14 @@ related_documents:
 3. 不引入未批准的生产依赖；锁文件与依赖漏洞扫描通过（System Design §15.3）。
 4. 涉及公开契约时，OpenAPI 校验通过且生成 Client 无差异；涉及 Migration 时，空库升级与增量升级测试通过。
 5. 无未关闭的 Blocking；文档变更已完成 Review 或标记为 Review 状态。
+6. 涉及前端视觉或布局时，按 Design System §12 完成对应视口截图、页面状态、Agent/Risk 语义、键盘焦点与触控目标检查；新增样式未绕过 Token。
 
 ### 3.2 功能完成级（每个纵向业务增量满足）
 
 1. 该增量覆盖的 `AC` 全部通过自动化测试或完成人工验收记录。
 2. 关联状态机、权限不变量和幂等规则测试全部通过。
 3. Agent eval（若涉及）全量运行通过，指标达到 Agent Spec §12.2 阈值。
-4. 页面在对应视口（管理端桌面、业主/维修手机）完成冒烟。
+4. 页面在对应视口（管理端 `1440 × 900`、业主/维修 `390 × 844` 及窄屏）完成冒烟，并与 Active Design System 的三端视觉角色一致。
 5. 审计轨迹可查询，黄金场景相关对象可互相跳转（FLOW-008）。
 
 ### 3.3 里程碑级（比赛交付前满足）
@@ -89,6 +91,7 @@ related_documents:
 | Agent eval | 意图、分类、决策、草稿与工具选择 | `tests/agent-eval/` JSONL 评测集 | 模型/Prompt/Schema 变更及比赛前 |
 | 异常降级测试 | 幂等重放、并发冲突、超时、失败接管 | 集成测试、契约测试 | 涉及可靠性的 PR |
 | 端到端测试 | 黄金场景、三端关键流程、手机视口 | Playwright | 每功能增量、比赛前 |
+| 视觉与可用性验收 | Design Token、三端布局、状态语义、焦点、触控目标与截图对照 | 静态检查 + 浏览器/小程序开发工具 + 人工 | 每个前端视觉 PR |
 | 人工验收 | 脚本化演示、demo 冒烟、恢复演练 | 人工 + 脚本 | 里程碑、比赛前 |
 
 ## 5. 构建与静态检查
@@ -254,7 +257,8 @@ related_documents:
 3. 恢复演练：比赛环境每日备份验证与恢复演练，`RPO ≤ 24 小时、RTO ≤ 4 小时`（ADR-012、System Design §15.2）。
 4. 兼容性验收：在 NFR-UX-003 冻结版本的最新版 Chrome 和 Edge 执行核心流程（冻结版本在代码初始化时记录）。**冻结版本（2026-08，关闭 `BLK-QS-002`）**：Chrome 与 Edge 采用冻结时最新稳定版及上一稳定版（Chromium 151/150 基线，2026-08-12 经 endoflife.date 查证）；验收时以冻结日当时的最新版 Chrome 和 Edge 执行。
 5. 安全验收：确认日志与错误信息不泄露密码、Session、完整手机号、缴费凭据正文与未脱敏模型上下文（NFR-SEC-002、System Design §14.1）。
-6. P012 小程序验收：按 `F001` 的 AC-MP-001～007 在微信开发者工具完成业主和维修两条真实 API 链路，并保留截图/录屏索引；本地演示通过不等于正式微信发布验收。
+6. 小程序验收：按 `F001` 的 AC-MP-001～007 在微信开发者工具完成业主和维修两条真实 API 链路，并保留截图/录屏索引；本地演示通过不等于正式微信发布验收。
+7. 视觉基线验收：管理端使用 `1440 × 900`，业主/维修移动端使用 `390 × 844` 并增加窄屏检查；确认品牌色、Agent 阶段、L1/L2/L3、人工接管、加载/空/失败/无权限/冲突状态与 Design System 一致。小程序另需在开发者工具检查触控与户外可读性；正式发布前补至少一台真机检查。
 
 ### 16.2 人工验收记录要求
 
@@ -274,6 +278,7 @@ related_documents:
 
 1. CI 顺序：静态检查与构建 → 单元测试 → 契约与 Migration 测试 → 集成与权限测试 → 状态机与异常降级测试 → 前端测试 → 端到端（资源允许时）。任一阻塞失败阻止合并。
 2. 回归范围：需求或文档变化沿 `docs/traceability-matrix.md` 受影响行扩展回归；状态机变化必须回归 Product Design 入口、API、Agent 权限与状态机测试（P001 §8 变更传播）。
+3. 视觉变化：不新增业务需求编号；按 Design System 和本节 DoD 执行 Token 静态检查、目标视口截图与人工对照。若视觉调整改变页面动作、信息可见范围或状态入口，则必须回到 Product Design 并按需求链传播，不能以“只是样式”绕过评审。
 3. 发布流程：备份 → Migration → API/Worker 滚动替换 → 健康检查 → 黄金冒烟；失败用上一个不可变镜像恢复（System Design §16.2）。
 4. 统一验证命令在代码初始化时落地为跨平台单一入口，README、CI、System Design 与本文件共同引用同一组命令（System Design §17）。
 
@@ -413,3 +418,4 @@ P012 增量验收 `AC-MP-001` 至 `AC-MP-007` 分别由 `TEST-MP-001` 至 `TEST-
 - 2026-09-19：P011 演示体验门禁（v1.3.11）——TEST-AGT-001 增加暂停对象选择器无 UUID 旁路，AC-009 增加内部维修 Agent 决策详情与页面可观察性验证。
 - 2026-09-19：P011 独立 Review 修复（v1.3.12）——新增暂停对象第 101 条分页/搜索行为回归、维修推荐不得误报 L1、最新决策/拒单顺序、L2 `APPROVAL_REQUESTED` 时间线及业主时间线脱敏集成回归。
 - 2026-09-19：IMP-007（v1.3.13）——新增 processing polling 四类定时器回归：tick 间终态仍最终加载、加载后终态停止、显式失败继续、异常继续且无未处理 rejection。
+- 2026-09-21：三端视觉质量门禁（v1.4.0）——新增 Design Token、管理端 `1440 × 900`、移动端 `390 × 844`/窄屏、Agent/Risk 语义、键盘焦点、触控目标与小程序真机检查要求；纯视觉变更不新增 FR，但改变页面行为时必须按需求链传播。
