@@ -14,7 +14,7 @@ describe('AdminLayout mobile navigation', () => {
   })
 
   it('keeps the management navigation, logout and trusted workspace hierarchy', () => {
-    expect(adminLayoutSource).toContain('router default-active="/admin"')
+    expect(adminLayoutSource).toContain('router :default-active="route.path"')
     expect(adminLayoutSource).toContain('@select="closeMobileMenu"')
     expect(adminLayoutSource).toContain('class="admin-logout"')
     expect(adminLayoutSource).toContain('await auth.logout()')

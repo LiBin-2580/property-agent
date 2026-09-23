@@ -1,11 +1,11 @@
 ---
 title: 变更日志
 status: Active
-version: 1.12.19
+version: 1.12.20
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-21
+last_updated: 2026-09-23
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 已交付用户可见变化
@@ -22,6 +22,8 @@ related_documents:
 ## Unreleased
 
 ### Changed
+
+- 管理端七页按原型优化导航当前态、页头、筛选、列表和详情排版；审批队列可在同页查看现有详情，收费与 Agent 的既有枚举以中文显示，原有 API、权限和业务动作保持不变。
 
 - 归档 P009-M8（Agent 治理、审计与运营看板）、P010-M10（UAT 问题修复）和 P011-M9（演示环境与 Agent 可观察性改进）至 `docs/plans/completed/`。三个 ExecPlan 已完成代码实现、自动回归和独立 Review，下一次自然到期样本的人工复验、录屏和签字仍 Pending。
 

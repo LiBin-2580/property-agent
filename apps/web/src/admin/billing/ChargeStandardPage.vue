@@ -16,6 +16,8 @@ import { errorMessage } from '@/shared/api/errors'
 const auth = useAuthStore()
 const canEdit = auth.hasAnyRole(['ROLE-003'])
 const canDisable = auth.hasAnyRole(['ROLE-001'])
+const FEE_TYPE_TEXT: Record<string, string> = { PROPERTY_FEE: '物业费', PARKING_FEE: '停车费' }
+const BILLING_PERIOD_TEXT: Record<string, string> = { MONTH: '月', QUARTER: '季', YEAR: '年' }
 const loading = ref(false)
 const items = ref<ChargeStandardResponse[]>([])
 const total = ref(0)
@@ -112,22 +114,25 @@ onMounted(load)
 <template>
   <section class="billing-page">
     <header class="page-header">
-      <div><h2>收费标准</h2><p>维护物业费单价与停车费周期固定金额。</p></div>
+      <div><p class="page-path">收费管理 / 收费标准</p><h1>收费标准</h1><p>维护物业费单价与停车费周期固定金额。</p></div>
       <el-button v-if="canEdit" type="primary" @click="openCreate">新建标准</el-button>
     </header>
-    <div class="toolbar">
-      <el-select v-model="query.feeType" clearable placeholder="全部费用" @change="load"><el-option label="物业费" value="PROPERTY_FEE" /><el-option label="停车费" value="PARKING_FEE" /></el-select>
-      <el-select v-model="query.status" clearable placeholder="全部状态" @change="load"><el-option label="启用" value="ACTIVE" /><el-option label="停用" value="DISABLED" /></el-select>
-      <el-button @click="load">刷新</el-button>
-    </div>
-    <el-table v-loading="loading" :data="items" border>
-      <el-table-column prop="name" label="名称" min-width="140" /><el-table-column prop="feeType" label="费用类型" width="110" />
-      <el-table-column prop="unitPrice" label="金额" width="110" /><el-table-column prop="billingPeriod" label="周期" width="90" />
-      <el-table-column label="生效期间" min-width="200"><template #default="{row}">{{ row.effectiveFrom }} 至 {{ row.effectiveTo || '长期' }}</template></el-table-column>
-      <el-table-column label="状态" width="90"><template #default="{row}"><el-tag :type="row.status==='ACTIVE'?'success':'info'">{{ row.status==='ACTIVE'?'启用':'停用' }}</el-tag></template></el-table-column>
-      <el-table-column label="操作" width="170"><template #default="{row}"><el-button v-if="canEdit" link type="primary" @click="openEdit(asStandard(row))">编辑</el-button><el-button v-if="canDisable&&row.status==='ACTIVE'" link type="danger" @click="disable(asStandard(row))">停用</el-button></template></el-table-column>
-    </el-table>
-    <el-pagination v-model:current-page="page" :page-size="query.limit" :total="total" layout="total,prev,pager,next" @current-change="load" />
+    <section class="standard-panel" aria-label="收费标准列表">
+      <div class="panel-heading"><h2>收费标准列表</h2><span>当前筛选共 {{ total }} 项</span></div>
+      <div class="toolbar">
+        <el-select v-model="query.feeType" clearable placeholder="全部费用" @change="load"><el-option label="物业费" value="PROPERTY_FEE" /><el-option label="停车费" value="PARKING_FEE" /></el-select>
+        <el-select v-model="query.status" clearable placeholder="全部状态" @change="load"><el-option label="启用" value="ACTIVE" /><el-option label="停用" value="DISABLED" /></el-select>
+        <el-button @click="load">刷新</el-button>
+      </div>
+      <el-table v-loading="loading" :data="items" border>
+        <el-table-column prop="name" label="名称" min-width="140" /><el-table-column label="费用类型" width="110"><template #default="{ row }">{{ FEE_TYPE_TEXT[row.feeType] ?? row.feeType }}</template></el-table-column>
+        <el-table-column prop="unitPrice" label="金额" width="110" /><el-table-column label="周期" width="90"><template #default="{ row }">{{ BILLING_PERIOD_TEXT[row.billingPeriod] ?? row.billingPeriod }}</template></el-table-column>
+        <el-table-column label="生效期间" min-width="200"><template #default="{row}">{{ row.effectiveFrom }} 至 {{ row.effectiveTo || '长期' }}</template></el-table-column>
+        <el-table-column label="状态" width="90"><template #default="{row}"><el-tag :type="row.status==='ACTIVE'?'success':'info'">{{ row.status==='ACTIVE'?'启用':'停用' }}</el-tag></template></el-table-column>
+        <el-table-column label="操作" width="170"><template #default="{row}"><el-button v-if="canEdit" link type="primary" @click="openEdit(asStandard(row))">编辑</el-button><el-button v-if="canDisable&&row.status==='ACTIVE'" link type="danger" @click="disable(asStandard(row))">停用</el-button></template></el-table-column>
+      </el-table>
+      <el-pagination v-model:current-page="page" :page-size="query.limit" :total="total" layout="total,prev,pager,next" @current-change="load" />
+    </section>
     <el-dialog v-model="dialog" :title="editing?'编辑收费标准':'新建收费标准'" width="560px">
       <el-form label-width="100px">
         <el-form-item label="名称"><el-input v-model="form.name" maxlength="64" /></el-form-item>
@@ -143,9 +148,20 @@ onMounted(load)
 </template>
 
 <style scoped>
-.billing-page { display: grid; gap: var(--spacing-4); }
+.billing-page { display: grid; gap: var(--spacing-5); }
+.page-header { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--spacing-4); }
+.page-path { margin: 0; color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.page-header h1 { margin: var(--spacing-1) 0; font-size: var(--font-size-h1); }
+.page-header p:last-child { margin: 0; color: var(--color-text-secondary); }
+.standard-panel { min-width: 0; padding: var(--spacing-5); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
+.panel-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-3); margin-bottom: var(--spacing-4); }
+.panel-heading h2 { margin: 0; font-size: var(--font-size-h3); }
+.panel-heading span { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.standard-panel :deep(.el-table th.el-table__cell) { background: var(--color-surface-soft); }
+.standard-panel :deep(.el-pagination) { justify-content: flex-end; margin-top: var(--spacing-4); }
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; }
 .page-header h2 { margin: 0; color: var(--color-text-primary); font-size: var(--font-size-h2); line-height: var(--line-height-h2); }
 .page-header p { margin: var(--spacing-2) 0 0; color: var(--color-text-secondary); }
-.toolbar { display: flex; gap: var(--spacing-2); }
+.toolbar { display: flex; align-items: center; gap: var(--spacing-2); flex-wrap: wrap; margin-bottom: var(--spacing-4); }
+.toolbar :deep(.el-select) { width: calc(var(--spacing-12) * 4); flex: 0 0 auto; }
 </style>

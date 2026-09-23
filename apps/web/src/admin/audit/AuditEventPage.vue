@@ -165,90 +165,98 @@ onMounted(load)
 
 <template>
   <div class="audit-page">
-    <div class="page-header">
-      <h3 class="page-title">审计查询</h3>
+    <header class="page-header">
+      <p class="page-path">管理端 / 审计查询</p>
+      <h1 class="page-title">审计查询</h1>
       <p class="page-desc">按时间、业务域、操作者、动作、风险等级与结果查询审计事件。</p>
-    </div>
+    </header>
 
-    <!-- Filters -->
-    <el-form inline @submit.prevent="load" class="filter-form">
-      <el-form-item label="业务域">
-        <el-select v-model="filters.businessDomain" class="filter-select" clearable placeholder="全部" @change="onFilterChange">
-          <el-option v-for="d in domains" :key="d" :label="d" :value="d" />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="操作者类型">
-        <el-select v-model="filters.actorType" class="filter-select" clearable placeholder="全部" @change="onFilterChange">
-          <el-option v-for="t in actorTypes" :key="t" :label="t" :value="t" />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="动作">
-        <el-input v-model="filters.action" placeholder="如 TOOL_CALL" clearable @keyup.enter="load" />
-      </el-form-item>
-      <el-form-item label="风险等级">
-        <el-select v-model="filters.riskLevel" class="filter-select" clearable placeholder="全部" @change="onFilterChange">
-          <el-option v-for="r in riskLevels" :key="r" :label="r" :value="r" />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="结果">
-        <el-select v-model="filters.result" class="filter-select" clearable placeholder="全部" @change="onFilterChange">
-          <el-option v-for="r in results" :key="r" :label="r" :value="r" />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="关联 ID">
-        <el-input v-model="filters.correlationId" placeholder="correlationId" clearable @keyup.enter="load" />
-      </el-form-item>
-      <el-form-item label="对象类型">
-        <el-input v-model="filters.objectType" placeholder="如 failed_task" clearable @keyup.enter="load" />
-      </el-form-item>
-      <el-form-item label="对象 ID">
-        <el-input v-model="filters.objectId" placeholder="UUID" clearable @keyup.enter="load" />
-      </el-form-item>
-      <el-form-item label="从">
-        <el-date-picker v-model="filters.from" type="datetime" placeholder="开始时间" value-format="YYYY-MM-DDTHH:mm:ss" clearable />
-      </el-form-item>
-      <el-form-item label="至">
-        <el-date-picker v-model="filters.to" type="datetime" placeholder="结束时间" value-format="YYYY-MM-DDTHH:mm:ss" clearable />
-      </el-form-item>
-      <el-form-item>
-        <el-button type="primary" @click="page = 1; load()">查询</el-button>
-        <el-button @click="resetFilters">重置</el-button>
-      </el-form-item>
-    </el-form>
+    <section class="audit-panel" aria-label="审计日志查询">
+      <div class="panel-heading"><h2>审计日志</h2><span>当前筛选共 {{ total }} 条</span></div>
+      <!-- Filters -->
+      <el-form inline class="filter-form" @submit.prevent="load">
+        <el-form-item label="业务域">
+          <el-select v-model="filters.businessDomain" class="filter-select" clearable placeholder="全部" @change="onFilterChange">
+            <el-option v-for="d in domains" :key="d" :label="d" :value="d" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="操作者类型">
+          <el-select v-model="filters.actorType" class="filter-select" clearable placeholder="全部" @change="onFilterChange">
+            <el-option v-for="t in actorTypes" :key="t" :label="t" :value="t" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="动作">
+          <el-input v-model="filters.action" placeholder="如 TOOL_CALL" clearable @keyup.enter="load" />
+        </el-form-item>
+        <el-form-item label="风险等级">
+          <el-select v-model="filters.riskLevel" class="filter-select" clearable placeholder="全部" @change="onFilterChange">
+            <el-option v-for="r in riskLevels" :key="r" :label="r" :value="r" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="结果">
+          <el-select v-model="filters.result" class="filter-select" clearable placeholder="全部" @change="onFilterChange">
+            <el-option v-for="r in results" :key="r" :label="r" :value="r" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="关联 ID">
+          <el-input v-model="filters.correlationId" placeholder="correlationId" clearable @keyup.enter="load" />
+        </el-form-item>
+        <el-form-item label="对象类型">
+          <el-input v-model="filters.objectType" placeholder="如 failed_task" clearable @keyup.enter="load" />
+        </el-form-item>
+        <el-form-item label="对象 ID">
+          <el-input v-model="filters.objectId" placeholder="UUID" clearable @keyup.enter="load" />
+        </el-form-item>
+        <el-form-item label="从">
+          <el-date-picker v-model="filters.from" type="datetime" placeholder="开始时间" value-format="YYYY-MM-DDTHH:mm:ss" clearable />
+        </el-form-item>
+        <el-form-item label="至">
+          <el-date-picker v-model="filters.to" type="datetime" placeholder="结束时间" value-format="YYYY-MM-DDTHH:mm:ss" clearable />
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" @click="page = 1; load()">查询</el-button>
+          <el-button @click="resetFilters">重置</el-button>
+        </el-form-item>
+      </el-form>
 
-    <!-- Table -->
-    <el-table v-loading="loading" :data="items" border @row-click="openDetail" class="audit-table">
-      <el-table-column prop="occurredAt" label="时间" width="180">
-        <template #default="{ row }">{{ formatTime(row.occurredAt) }}</template>
-      </el-table-column>
-      <el-table-column prop="businessDomain" label="业务域" width="150" />
-      <el-table-column prop="actorType" label="操作者类型" width="100" />
-      <el-table-column prop="actorName" label="操作者" width="120" show-overflow-tooltip />
-      <el-table-column prop="action" label="动作" width="200" show-overflow-tooltip />
-      <el-table-column label="风险" width="80">
-        <template #default="{ row }">
-          <el-tag v-if="row.riskLevel" :type="riskTagType(row.riskLevel)" size="small">
-            {{ riskText(row.riskLevel) }}
-          </el-tag>
-          <span v-else>-</span>
-        </template>
-      </el-table-column>
-      <el-table-column prop="objectType" label="对象类型" width="130" />
-      <el-table-column label="结果" width="90">
-        <template #default="{ row }">
-          <el-tag :type="resultTagType(row.result)" size="small">{{ resultText(row.result) }}</el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column prop="correlationId" label="关联 ID" width="200" show-overflow-tooltip />
-    </el-table>
+      <!-- Table -->
+      <el-table v-loading="loading" :data="items" border class="audit-table" @row-click="openDetail">
+        <el-table-column prop="occurredAt" label="时间" width="180">
+          <template #default="{ row }">{{ formatTime(row.occurredAt) }}</template>
+        </el-table-column>
+        <el-table-column prop="businessDomain" label="业务域" width="125" />
+        <el-table-column prop="actorType" label="操作者类型" width="100" />
+        <el-table-column prop="actorName" label="操作者" width="120" show-overflow-tooltip />
+        <el-table-column prop="action" label="动作" width="170" show-overflow-tooltip />
+        <el-table-column label="风险" width="110">
+          <template #default="{ row }">
+            <el-tag v-if="row.riskLevel" :type="riskTagType(row.riskLevel)" size="small">
+              {{ riskText(row.riskLevel) }}
+            </el-tag>
+            <span v-else>-</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="objectType" label="对象类型" width="110" show-overflow-tooltip />
+        <el-table-column label="结果" width="90">
+          <template #default="{ row }">
+            <el-tag :type="resultTagType(row.result)" size="small">{{ resultText(row.result) }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="70">
+          <template #default="{ row }">
+            <el-button link type="primary" @click.stop="openDetail(row as AuditEventResponse)">详情</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
 
-    <el-empty v-if="!loading && !items.length" description="暂无审计事件" />
-    <el-pagination
-      v-model:current-page="page"
-      :page-size="20" :total="total"
-      layout="total,prev,pager,next"
-      @current-change="load"
-    />
+      <el-empty v-if="!loading && !items.length" description="暂无审计事件" />
+      <el-pagination
+        v-model:current-page="page"
+        :page-size="20" :total="total"
+        layout="total,prev,pager,next"
+        @current-change="load"
+      />
+    </section>
 
     <!-- Detail Drawer -->
     <el-drawer v-model="drawerVisible" title="审计事件详情" size="min(560px, 100vw)" :destroy-on-close="true">
@@ -298,21 +306,27 @@ onMounted(load)
 
 <style scoped>
 .audit-page {
-  padding: var(--spacing-6);
   display: grid;
-  gap: var(--spacing-4);
+  gap: var(--spacing-5);
 }
 
 .page-header {
-  margin-bottom: var(--spacing-2);
+  margin-bottom: 0;
 }
 
 .page-title {
-  margin: 0;
+  margin: var(--spacing-1) 0;
   color: var(--color-text-primary);
-  font-size: var(--font-size-h2);
-  line-height: var(--line-height-h2);
+  font-size: var(--font-size-h1);
+  line-height: var(--line-height-h1);
 }
+
+.page-path { margin: 0; color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.audit-panel { min-width: 0; padding: var(--spacing-5); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
+.panel-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-3); margin-bottom: var(--spacing-4); }
+.panel-heading h2 { margin: 0; font-size: var(--font-size-h3); }
+.panel-heading span { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.audit-panel :deep(.el-table th.el-table__cell) { background: var(--color-surface-soft); }
 
 .page-desc {
   margin: var(--spacing-1) 0 0;

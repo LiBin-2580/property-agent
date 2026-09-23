@@ -94,8 +94,12 @@ onMounted(load)
 
 <template>
   <div class="conversation-list-page">
-    <div class="page-toolbar">
-      <h3 class="page-title">对话列表</h3>
+    <header class="page-toolbar">
+      <div>
+        <p class="page-path">客服中心 / 对话列表</p>
+        <h1 class="page-title">对话列表</h1>
+        <p class="page-description">查看业主诉求和处理状态，进入详情继续跟进。</p>
+      </div>
       <el-popover placement="bottom-end" :width="420" trigger="click">
         <template #reference><el-button link type="primary">状态说明</el-button></template>
         <div class="status-help">
@@ -106,83 +110,86 @@ onMounted(load)
           <p><b>接管状态：</b>人工接管或暂停时，Agent 不执行写操作。</p>
         </div>
       </el-popover>
-    </div>
+    </header>
 
-    <el-form inline class="filter-bar">
-      <el-form-item label="业务状态">
-        <el-select v-model="filterStatus" placeholder="全部" clearable class="filter-select">
-          <el-option label="待处理" value="OPEN" />
-          <el-option label="等待业主" value="WAITING_OWNER" />
-          <el-option label="客服处理中" value="WAITING_STAFF" />
-          <el-option label="已解决" value="RESOLVED" />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="接管状态">
-        <el-select v-model="filterControl" placeholder="全部" clearable class="filter-select">
-          <el-option label="自动处理" value="AGENT_ACTIVE" />
-          <el-option label="人工接管中" value="HUMAN_TAKEOVER" />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="关键词">
-        <el-input
-          v-model="keyword"
-          placeholder="业主姓名 / 房屋 / 消息内容"
-          clearable
-          class="keyword-input"
-          @keydown.enter="search"
-        />
-      </el-form-item>
-      <el-form-item>
-        <el-button type="primary" @click="search">搜索</el-button>
-        <el-button @click="reset">重置</el-button>
-      </el-form-item>
-    </el-form>
+    <section class="conversation-panel" aria-label="会话列表">
+      <div class="panel-heading"><h2>会话列表</h2><span>当前筛选共 {{ total }} 条</span></div>
+      <el-form inline class="filter-bar">
+        <el-form-item label="业务状态">
+          <el-select v-model="filterStatus" placeholder="全部" clearable class="filter-select">
+            <el-option label="待处理" value="OPEN" />
+            <el-option label="等待业主" value="WAITING_OWNER" />
+            <el-option label="客服处理中" value="WAITING_STAFF" />
+            <el-option label="已解决" value="RESOLVED" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="接管状态">
+          <el-select v-model="filterControl" placeholder="全部" clearable class="filter-select">
+            <el-option label="自动处理" value="AGENT_ACTIVE" />
+            <el-option label="人工接管中" value="HUMAN_TAKEOVER" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="关键词">
+          <el-input
+            v-model="keyword"
+            placeholder="业主姓名 / 房屋 / 消息内容"
+            clearable
+            class="keyword-input"
+            @keydown.enter="search"
+          />
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" @click="search">搜索</el-button>
+          <el-button @click="reset">重置</el-button>
+        </el-form-item>
+      </el-form>
 
-    <el-empty v-if="!loading && total === 0" description="暂无对话" />
+      <el-empty v-if="!loading && total === 0" description="暂无对话" />
 
-    <el-table v-loading="loading" :data="items" class="conversation-table" @row-click="(row: ConversationSummaryResponse) => openDetail(row.id)">
-      <el-table-column label="业主姓名" prop="ownerName" min-width="110">
-        <template #default="{ row }">{{ row.ownerName || '—' }}</template>
-      </el-table-column>
-      <el-table-column label="房屋" prop="unitName" min-width="120">
-        <template #default="{ row }">{{ row.unitName || '—' }}</template>
-      </el-table-column>
-      <el-table-column label="业务状态" width="110">
-        <template #default="{ row }">
-          <el-tag :type="STATUS_TAG[row.status] ?? 'info'" size="small">
-            {{ STATUS_TEXT[row.status] ?? row.status }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="接管状态" width="120">
-        <template #default="{ row }">
-          <el-tag :type="CONTROL_TAG[row.controlState] ?? 'info'" size="small" effect="plain">
-            {{ CONTROL_TEXT[row.controlState] ?? row.controlState }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="最近消息" min-width="220">
-        <template #default="{ row }">{{ row.lastMessagePreview || '暂无消息' }}</template>
-      </el-table-column>
-      <el-table-column label="最后消息时间" width="170">
-        <template #default="{ row }">{{ formatTime(row.lastMessageAt) }}</template>
-      </el-table-column>
-      <el-table-column label="操作" width="90" fixed="right">
-        <template #default="{ row }">
-          <el-button link type="primary" @click.stop="openDetail(row.id)">查看详情</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
+      <el-table v-loading="loading" :data="items" class="conversation-table" @row-click="(row: ConversationSummaryResponse) => openDetail(row.id)">
+        <el-table-column label="业主姓名" prop="ownerName" min-width="110">
+          <template #default="{ row }">{{ row.ownerName || '—' }}</template>
+        </el-table-column>
+        <el-table-column label="房屋" prop="unitName" min-width="120">
+          <template #default="{ row }">{{ row.unitName || '—' }}</template>
+        </el-table-column>
+        <el-table-column label="业务状态" width="110">
+          <template #default="{ row }">
+            <el-tag :type="STATUS_TAG[row.status] ?? 'info'" size="small">
+              {{ STATUS_TEXT[row.status] ?? row.status }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="接管状态" width="120">
+          <template #default="{ row }">
+            <el-tag :type="CONTROL_TAG[row.controlState] ?? 'info'" size="small" effect="plain">
+              {{ CONTROL_TEXT[row.controlState] ?? row.controlState }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="最近消息" min-width="220">
+          <template #default="{ row }">{{ row.lastMessagePreview || '暂无消息' }}</template>
+        </el-table-column>
+        <el-table-column label="最后消息时间" width="170">
+          <template #default="{ row }">{{ formatTime(row.lastMessageAt) }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="90" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" @click.stop="openDetail(row.id)">查看详情</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
 
-    <el-pagination
-      v-if="total > pageSize"
-      v-model:current-page="page"
-      :page-size="pageSize"
-      :total="total"
-      layout="prev, pager, next"
-      class="pager"
-      @current-change="load"
-    />
+      <el-pagination
+        v-if="total > pageSize"
+        v-model:current-page="page"
+        :page-size="pageSize"
+        :total="total"
+        layout="prev, pager, next"
+        class="pager"
+        @current-change="load"
+      />
+    </section>
   </div>
 </template>
 
@@ -190,16 +197,26 @@ onMounted(load)
 .page-toolbar {
   display: flex;
   justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--spacing-4);
+  align-items: flex-end;
+  gap: var(--spacing-4);
 }
 
 .page-title {
-  margin: 0;
+  margin: var(--spacing-1) 0;
   color: var(--color-text-primary);
-  font-size: var(--font-size-h2);
-  line-height: var(--line-height-h2);
+  font-size: var(--font-size-h1);
+  line-height: var(--line-height-h1);
 }
+
+.conversation-list-page { display: grid; gap: var(--spacing-5); }
+.page-path,
+.page-description { margin: 0; color: var(--color-text-secondary); }
+.page-path { font-size: var(--font-size-secondary); }
+.conversation-panel { min-width: 0; padding: var(--spacing-5); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
+.panel-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-3); margin-bottom: var(--spacing-4); }
+.panel-heading h2 { margin: 0; font-size: var(--font-size-h3); }
+.panel-heading span { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.conversation-panel :deep(.el-table th.el-table__cell) { background: var(--color-surface-soft); }
 
 .filter-bar {
   margin-bottom: var(--spacing-4);

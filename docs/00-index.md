@@ -1,11 +1,11 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.79.0
+version: 1.81.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-21
+last_updated: 2026-09-23
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 文档清单
@@ -85,6 +85,7 @@ related_documents:
 - `docs/plans/completed/P011-m9-demo-experience-improvements.md`（已完成并归档，2026-09-21；M9 演示环境与 Agent 可观察性改进交付，Independent Review Approved）
 - `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.1.0；三端可信智能运营视觉迁移总控，管理端拆分至 P013，保留移动端与三端最终收口）
 - `docs/plans/active/P013-admin-trusted-ai-frontend-migration.md`（Active v1.9.0；P013-UI-1～UI-7 已完成，P013-7 验收进行中）
+- `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v1.1.0；七页排版 UI-1～UI-5 已完成，真实 API 人工验收待补）
 
 Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~17、P007→V18~V20、P008→V21~V22、P009→V23~V24（已确认占用），见 `docs/PLANS.md` §2。
 

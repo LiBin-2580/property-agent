@@ -207,11 +207,14 @@ onMounted(async () => {
 
 <template>
   <div class="conversation-detail-page">
-    <div class="detail-toolbar">
-      <el-button link @click="backToList">&lt; 返回列表</el-button>
-      <h3 class="page-title">对话详情</h3>
-      <span />
-    </div>
+    <header class="detail-toolbar">
+      <div>
+        <p class="page-path">客服中心 / 对话列表 / 对话详情</p>
+        <h1 class="page-title">对话详情</h1>
+        <p class="page-description">核对会话状态与消息记录，继续处理业主诉求。</p>
+      </div>
+      <el-button @click="backToList">返回列表</el-button>
+    </header>
 
     <div v-loading="loading" class="detail-body">
       <template v-if="error">
@@ -384,19 +387,28 @@ onMounted(async () => {
 .detail-toolbar {
   display: flex;
   justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--spacing-4);
+  align-items: flex-end;
+  gap: var(--spacing-4);
+  margin-bottom: var(--spacing-5);
 }
 
 .page-title {
-  margin: 0;
+  margin: var(--spacing-1) 0;
   color: var(--color-text-primary);
-  font-size: var(--font-size-h2);
-  line-height: var(--line-height-h2);
+  font-size: var(--font-size-h1);
+  line-height: var(--line-height-h1);
 }
+
+.page-path,
+.page-description { margin: 0; color: var(--color-text-secondary); }
+.page-path { font-size: var(--font-size-secondary); }
 
 .detail-body {
   min-height: 60vh;
+  padding: var(--spacing-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
 }
 
 .detail-header {
@@ -410,6 +422,7 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: var(--spacing-2);
+  flex-wrap: wrap;
 }
 
 .owner-name {
@@ -431,11 +444,12 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-2);
-  max-height: 46vh;
+  max-height: 54vh;
   overflow-y: auto;
-  padding: var(--spacing-2);
+  padding: var(--spacing-4);
   background: var(--color-surface-soft);
-  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
 }
 
 .message-row {
@@ -519,7 +533,8 @@ onMounted(async () => {
 
 .send-button {
   margin-top: var(--spacing-2);
-  width: 100%;
+  min-width: calc(var(--spacing-12) * 2);
+  float: right;
 }
 
 .takeover-tip {

@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.113.0
+version: 1.115.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-21
+last_updated: 2026-09-23
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -21,6 +21,7 @@ related_documents:
   - docs/plans/completed/P011-m9-demo-experience-improvements.md
   - docs/plans/active/P012-trusted-ai-visual-system-migration.md
   - docs/plans/active/P013-admin-trusted-ai-frontend-migration.md
+  - docs/plans/active/P014-admin-prototype-layout-refinement.md
   - docs/decisions/ADR-001-multitenant-foundation.md
   - docs/decisions/ADR-002-agent-risk-levels.md
   - docs/decisions/ADR-003-langgraph-agent-runtime.md
@@ -113,15 +114,17 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 
 ## 进行中
 
+- P014（七页管理端原型排版改造）：**Active v1.1.0，UI-1～UI-5 已完成，P014-6 真实 API 人工验收待补**。七页与壳层已按截图优化现有功能排版；`1440 × 900` 脱敏 Demo 截图、Web 129/129、typecheck/build 和 Lint 0 错误/55 条既有 warning 已记录。原型中的新增按钮与无数据口径指标留待后续业务/API 评审。
 - P012（三端可信智能运营视觉迁移）：**Active v1.1.0，待负责人确认移动端与三端收口边界**。已审计全局 Token、Element Plus 主题、字体依赖、37 个 Vue 文件和编码规范残留；管理端实现已拆至 P013，本计划保留业主/维修 H5 清理、临时兼容别名删除和三端最终验收。
 - P013（管理端可信智能运营前端迁移）：**Active v1.9.0，P013-UI-1～UI-7 已完成，P013-7 验收进行中**。已完成管理端壳层独立滚动修复：左侧菜单独立滚动，右侧 Header 固定，页面内容独立滚动；菜单、路由、权限和业务请求逻辑不变。Web 129/129，typecheck/build 通过，Lint 0 error/57 个既有 warning；当前继续补真实 API 页面截图、人工验收与 P012 交接清单。
 
 ## 下一步
 
-1. **P013-7 管理端验收与交接（进行中）**：自动门禁、Legacy 扫描和壳层独立滚动修复已通过；继续补齐 `1440 × 900` 工作台/密集列表/Agent 或工单详情截图，完成人工状态、焦点、对比度和 L1/L2/L3 验收，并向 P012 交接兼容别名删除清单。
-2. **P012 移动端与三端收口**：P013 管理端验收完成后迁移登录、业主和维修 H5，删除临时兼容别名并执行三端 Legacy 最终清零。
-3. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 `WORK_ITEM_COMPLETED / PENDING → DONE`；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
-4. **M9 性能与比赛交付**：人工证据完成后，启动容量、性能、eval、恢复演练和比赛交付包。
+1. **P014-6 管理端原型验收**：在真实 API 环境复核权限、筛选、详情、业务动作和异常状态；新后端 API 与统计口径另立需求。
+2. **P013-7 管理端验收与交接（进行中）**：自动门禁、Legacy 扫描和壳层独立滚动修复已通过；继续补齐 `1440 × 900` 工作台/密集列表/Agent 或工单详情截图，完成人工状态、焦点、对比度和 L1/L2/L3 验收，并向 P012 交接兼容别名删除清单。
+3. **P012 移动端与三端收口**：P013 管理端验收完成后迁移登录、业主和维修 H5，删除临时兼容别名并执行三端 Legacy 最终清零。
+4. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 `WORK_ITEM_COMPLETED / PENDING → DONE`；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
+5. **M9 性能与比赛交付**：人工证据完成后，启动容量、性能、eval、恢复演练和比赛交付包。
 
 ## 当前阻塞
 
@@ -144,6 +147,7 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - `docs/plans/completed/P011-m9-demo-experience-improvements.md`（已完成并归档，2026-09-21；M9 演示环境与 Agent 可观察性改进交付，Independent Review Approved）
 - `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.1.0；三端视觉迁移总控，管理端拆至 P013，移动端与最终清零待确认）
 - `docs/plans/active/P013-admin-trusted-ai-frontend-migration.md`（Active v1.9.0；P013-UI-1～UI-7 完成，P013-7 验收进行中）
+- `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v1.1.0；UI-1～UI-5 完成，P014-6 真实 API 人工验收待补）
 
 ## 当前验证状态
 

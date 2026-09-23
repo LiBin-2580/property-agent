@@ -59,58 +59,62 @@ onMounted(() => { loadTasks(); loadArrears() })
 <template>
   <section class="collection-page">
     <header>
-      <h2>催缴管理</h2>
+      <p class="page-path">收费管理 / 催缴管理</p>
+      <h1>催缴管理</h1>
       <p>查看欠费清单和催缴任务，管理缴费承诺与服务争议。</p>
     </header>
 
-    <el-tabs v-model="activeTab">
-      <el-tab-pane label="催缴任务" name="tasks">
-        <div class="toolbar">
-          <el-select v-model="query.status" clearable placeholder="全部状态" @change="loadTasks">
-            <el-option v-for="(label, key) in STATUS_TEXT" :key="key" :label="label" :value="key" />
-          </el-select>
-          <el-button @click="loadTasks">刷新</el-button>
-        </div>
+    <section class="collection-panel" aria-label="催缴任务与欠费清单">
+      <div class="panel-heading"><h2>催缴任务</h2><span>当前筛选共 {{ total }} 条任务</span></div>
+      <el-tabs v-model="activeTab">
+        <el-tab-pane label="催缴任务" name="tasks">
+          <div class="toolbar">
+            <el-select v-model="query.status" clearable placeholder="全部状态" @change="loadTasks">
+              <el-option v-for="(label, key) in STATUS_TEXT" :key="key" :label="label" :value="key" />
+            </el-select>
+            <el-button @click="loadTasks">刷新</el-button>
+          </div>
 
-        <el-table v-loading="loading" :data="tasks" border>
-          <el-table-column prop="id" label="任务 ID" min-width="280" show-overflow-tooltip>
-            <template #default="{ row }">
-              <el-button link type="primary" @click="openDetail(row as CollectionTaskResponse)">{{ row.id }}</el-button>
-            </template>
-          </el-table-column>
-          <el-table-column prop="billId" label="账单 ID" min-width="280" show-overflow-tooltip />
-          <el-table-column label="状态" width="100">
-            <template #default="{ row }">
-              <el-tag :type="STATUS_TAG[row.status]">{{ STATUS_TEXT[row.status] || row.status }}</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="createdAt" label="创建时间" width="180" />
-        </el-table>
+          <el-table v-loading="loading" :data="tasks" border>
+            <el-table-column prop="id" label="任务 ID" min-width="280" show-overflow-tooltip>
+              <template #default="{ row }">
+                <el-button link type="primary" @click="openDetail(row as CollectionTaskResponse)">{{ row.id }}</el-button>
+              </template>
+            </el-table-column>
+            <el-table-column prop="billId" label="账单 ID" min-width="280" show-overflow-tooltip />
+            <el-table-column label="状态" width="100">
+              <template #default="{ row }">
+                <el-tag :type="STATUS_TAG[row.status]">{{ STATUS_TEXT[row.status] || row.status }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="createdAt" label="创建时间" width="180" />
+          </el-table>
 
-        <el-pagination v-model:current-page="page" :page-size="query.limit" :total="total" layout="total,prev,pager,next" @current-change="loadTasks" />
-      </el-tab-pane>
+          <el-pagination v-model:current-page="page" :page-size="query.limit" :total="total" layout="total,prev,pager,next" @current-change="loadTasks" />
+        </el-tab-pane>
 
-      <el-tab-pane label="欠费清单" name="arrears">
-        <div class="toolbar">
-          <el-input-number v-model="query.arrearsDaysMin" :min="0" placeholder="最少逾期天数" clearable @change="loadArrears" />
-          <el-input-number v-model="query.arrearsDaysMax" :min="0" placeholder="最多逾期天数" clearable @change="loadArrears" />
-          <el-button @click="loadArrears">刷新</el-button>
-        </div>
+        <el-tab-pane label="欠费清单" name="arrears">
+          <div class="toolbar">
+            <el-input-number v-model="query.arrearsDaysMin" :min="0" placeholder="最少逾期天数" clearable @change="loadArrears" />
+            <el-input-number v-model="query.arrearsDaysMax" :min="0" placeholder="最多逾期天数" clearable @change="loadArrears" />
+            <el-button @click="loadArrears">刷新</el-button>
+          </div>
 
-        <el-table :data="arrears" border>
-          <el-table-column prop="ownerName" label="业主姓名" />
-          <el-table-column prop="unitName" label="房屋编号" />
-          <el-table-column prop="feeType" label="费用类型" width="100">
-            <template #default="{ row }">
-              {{ row.feeType === 'PROPERTY_FEE' ? '物业费' : '停车费' }}
-            </template>
-          </el-table-column>
-          <el-table-column prop="unpaidAmount" label="欠费金额" width="120" />
-          <el-table-column prop="dueDate" label="到期日" width="120" />
-          <el-table-column prop="arrearsDays" label="逾期天数" width="100" />
-        </el-table>
-      </el-tab-pane>
-    </el-tabs>
+          <el-table :data="arrears" border>
+            <el-table-column prop="ownerName" label="业主姓名" />
+            <el-table-column prop="unitName" label="房屋编号" />
+            <el-table-column prop="feeType" label="费用类型" width="100">
+              <template #default="{ row }">
+                {{ row.feeType === 'PROPERTY_FEE' ? '物业费' : '停车费' }}
+              </template>
+            </el-table-column>
+            <el-table-column prop="unpaidAmount" label="欠费金额" width="120" />
+            <el-table-column prop="dueDate" label="到期日" width="120" />
+            <el-table-column prop="arrearsDays" label="逾期天数" width="100" />
+          </el-table>
+        </el-tab-pane>
+      </el-tabs>
+    </section>
 
     <el-drawer v-model="detailVisible" title="催缴任务详情" size="700px">
       <template v-if="detail">
@@ -156,25 +160,34 @@ onMounted(() => { loadTasks(); loadArrears() })
 <style scoped>
 .collection-page {
   display: grid;
-  gap: var(--spacing-4);
+  gap: var(--spacing-5);
 }
-header h2 {
-  margin: 0;
+header h1 {
+  margin: var(--spacing-1) 0;
   color: var(--color-text-primary);
-  font-size: var(--font-size-h2);
-  line-height: var(--line-height-h2);
+  font-size: var(--font-size-h1);
+  line-height: var(--line-height-h1);
 }
-header p {
+header p:last-child {
   margin: var(--spacing-2) 0 0;
   color: var(--color-text-secondary);
   font-size: var(--font-size-body);
 }
+.page-path { margin: 0; color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.collection-panel { min-width: 0; padding: var(--spacing-5); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
+.panel-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-3); margin-bottom: var(--spacing-4); }
+.panel-heading h2 { margin: 0; font-size: var(--font-size-h3); }
+.panel-heading span { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.collection-panel :deep(.el-table th.el-table__cell) { background: var(--color-surface-soft); }
+.collection-panel :deep(.el-pagination) { justify-content: flex-end; margin-top: var(--spacing-4); }
 .toolbar {
   display: flex;
+  align-items: center;
   gap: var(--spacing-2);
   flex-wrap: wrap;
   margin-bottom: var(--spacing-4);
 }
+.toolbar :deep(.el-select) { width: calc(var(--spacing-12) * 4); flex: 0 0 auto; }
 h3 {
   margin-top: var(--spacing-6);
   margin-bottom: var(--spacing-2);

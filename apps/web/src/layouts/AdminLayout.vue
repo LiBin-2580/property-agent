@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { RouterView } from 'vue-router'
 import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
 const router = useRouter()
+const route = useRoute()
 const loggingOut = ref(false)
 const mobileMenuOpen = ref(false)
 const showAccounts = auth.hasAnyRole(['ROLE-001'])
@@ -52,10 +53,10 @@ async function logout() {
     <el-aside width="248px" class="admin-aside" :class="{ 'is-open': mobileMenuOpen }">
       <div class="admin-brand-row">
         <div class="admin-brand-block">
-          <span class="admin-brand-mark" aria-hidden="true">A</span>
+          <span class="admin-brand-mark" aria-hidden="true">物</span>
           <div>
             <div class="admin-brand">物业 Agent</div>
-            <div class="admin-brand-caption">运营管理端</div>
+            <div class="admin-brand-caption">让物业服务更智能</div>
           </div>
         </div>
         <el-button
@@ -67,7 +68,7 @@ async function logout() {
           关闭
         </el-button>
       </div>
-      <el-menu router default-active="/admin" class="admin-menu" @select="closeMobileMenu">
+      <el-menu router :default-active="route.path" class="admin-menu" @select="closeMobileMenu">
         <el-menu-item index="/admin">工作台</el-menu-item>
         <el-menu-item v-if="showAccounts" index="/admin/accounts">账号管理</el-menu-item>
         <el-menu-item v-if="showCommunity" index="/admin/community">小区台账</el-menu-item>
@@ -105,20 +106,24 @@ async function logout() {
           >
             菜单
           </el-button>
-          <div>
-            <span class="admin-header-eyebrow">物业 Agent · 运营工作台</span>
-            <strong>管理端</strong>
+          <div class="admin-header-context">
+            <span class="admin-header-eyebrow">物业 Agent · 管理端</span>
+            <strong>{{ auth.user?.communityName || '运营工作区' }}</strong>
           </div>
         </div>
-        <el-button
-          link
-          type="primary"
-          class="admin-logout"
-          :loading="loggingOut"
-          @click="logout"
-        >
-          退出登录
-        </el-button>
+        <div class="admin-account">
+          <span class="admin-account-avatar" aria-hidden="true">{{ auth.user?.displayName?.slice(0, 1) || '管' }}</span>
+          <span class="admin-account-name">{{ auth.user?.displayName || '管理员' }}</span>
+          <el-button
+            link
+            type="primary"
+            class="admin-logout"
+            :loading="loggingOut"
+            @click="logout"
+          >
+            退出登录
+          </el-button>
+        </div>
       </el-header>
       <el-main class="admin-main">
         <RouterView />
@@ -155,7 +160,7 @@ async function logout() {
 }
 
 .admin-brand-row {
-  min-height: 76px;
+  min-height: 88px;
   padding: 0 var(--spacing-6);
   justify-content: space-between;
   border-bottom: 1px solid color-mix(in srgb, var(--color-surface) 10%, transparent);
@@ -179,7 +184,7 @@ async function logout() {
 
 .admin-brand {
   color: var(--color-surface);
-  font-size: var(--font-size-h3);
+  font-size: var(--font-size-h2);
   font-weight: 700;
   line-height: var(--line-height-h3);
 }
@@ -193,7 +198,7 @@ async function logout() {
 
 .admin-menu {
   border-right: none;
-  padding: var(--spacing-4) var(--spacing-3);
+  padding: var(--spacing-5) var(--spacing-2);
   background: transparent;
   --el-menu-bg-color: transparent;
   --el-menu-text-color: color-mix(in srgb, var(--color-surface) 72%, transparent);
@@ -215,6 +220,7 @@ async function logout() {
 .admin-menu :deep(.el-sub-menu.is-active > .el-sub-menu__title) {
   background: color-mix(in srgb, var(--color-brand-500) 30%, transparent);
   font-weight: 600;
+  border-left: var(--spacing-1) solid var(--color-brand-500);
 }
 
 .admin-menu :deep(.el-menu-item:focus-visible),
@@ -240,6 +246,32 @@ async function logout() {
 .admin-header-title {
   gap: var(--spacing-4);
   min-width: 0;
+}
+
+.admin-header-context {
+  min-width: 0;
+}
+
+.admin-account {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3);
+  white-space: nowrap;
+}
+
+.admin-account-avatar {
+  display: inline-grid;
+  width: var(--spacing-10);
+  height: var(--spacing-10);
+  place-items: center;
+  border-radius: var(--radius-pill);
+  background: var(--color-brand-50);
+  color: var(--color-brand-700);
+  font-weight: 700;
+}
+
+.admin-account-name {
+  font-weight: 600;
 }
 
 .admin-header-eyebrow {
@@ -338,6 +370,11 @@ async function logout() {
 
   .admin-header-title {
     min-width: 0;
+  }
+
+  .admin-account-name,
+  .admin-account-avatar {
+    display: none;
   }
 
   .admin-main {
