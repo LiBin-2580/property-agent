@@ -51,6 +51,14 @@
   --el-box-shadow-dark: var(--shadow-md);
 }
 
+html,
+body,
+#app {
+  min-height: 100%;
+  margin: 0;
+  background: var(--color-page);
+}
+
 :focus-visible {
   outline: 2px solid var(--color-brand-600);
   outline-offset: 2px;

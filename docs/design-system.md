@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent 统一设计系统（可信智能运营）
 status: Active
-version: 2.0.1
+version: 2.0.2
 owner: 李彬
 reviewers:
   - 李彬（项目负责人确认视觉方向）
   - 曾旭辉（小程序既有实现事实校准）
-last_updated: 2026-09-22
+last_updated: 2026-09-23
 last_reviewed: 2026-09-21
 source_of_truth_for:
   - 管理端、业主端与维修端的统一视觉基线
@@ -140,6 +140,19 @@ related_documents:
 | `--shadow-focus` | `0 0 0 3px rgba(64, 84, 214, 0.16)` | 键盘或输入焦点 |
 
 表格、普通列表和密集数据卡片以边框分层；阴影只用于确有层级差的容器，不做满屏悬浮卡片。
+
+### 3.7 布局与交互
+
+| Token | 值 | 用途 |
+|---|---|---|
+| `--layout-admin-sidebar` | `244px` | 管理端桌面侧栏宽度 |
+| `--layout-admin-header` | `68px` | 管理端顶部栏高度 |
+| `--layout-content-max` | `1440px` | 管理端内容最大宽度 |
+| `--touch-target-default` | `44px` | 默认最小触控目标 |
+| `--transition-fast` | `160ms` | Hover、Press 与导航反馈 |
+| `--opacity-overlay` | `0.72` | 移动导航遮罩透明度 |
+
+以上 Token 只表达跨页面共享的稳定布局约束；单页网格数量和内容列宽仍由页面按真实信息密度决定。
 
 ## 4. 字体与排版
 
@@ -386,3 +399,4 @@ PR/Review 至少检查：
 | 1.0.0 | 2026-08-19 | 修正文档元数据 | Active |
 | 2.0.0 | 2026-09-21 | 项目负责人确认“可信智能运营”方向；建立三端统一 Token、布局、Agent 视觉语义、可访问性、Legacy 迁移与 Review 门禁，旧 Zapier 风格停止扩散 | Active |
 | 2.0.1 | 2026-09-22 | 校准已落地的 uni-app 小程序架构、导航、安全区和触控基线；后续视觉迁移继续遵守 v2.0 语义 | Active |
+| 2.0.2 | 2026-09-23 | 冻结管理端壳层尺寸、内容宽度、触控目标与快速反馈 Token，支撑 P012 UI-2 | Active |
