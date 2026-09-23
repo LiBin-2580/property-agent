@@ -1,7 +1,7 @@
 ---
 title: 三端可信智能运营视觉系统迁移计划
 status: Active
-version: 1.2.0
+version: 1.3.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -32,7 +32,8 @@ related_documents:
 - `apps/web/src/shared/styles/tokens.css` 与 `theme.css` 已采用可信智能运营 Token 和 Element Plus 映射；旧 Token 名暂作为指向新语义值的兼容别名，供后续页面分批迁移。
 - `Inter Tight` 依赖和入口导入已移除，Web 只保留自托管 Inter 与系统中文字体。
 - UI-2 已完成管理端深色运营导航、全局顶部栏、响应式侧栏、工作台信息层级与 Agent L1/L2/L3 治理卡；既有菜单权限、路由和退出逻辑保持不变。
-- 其余管理业务页及业主/维修 H5 仍存在旧命名 Token 兼容引用，继续由 UI-3～UI-9 分域清理；全局兼容别名暂不删除。
+- UI-3 已完成：首批按“基础管理”迁移内部账号页与台账导入向导，共 5 个生产页面/组件，结果见 `tasks/P012-UI-3-foundation-admin-visual.md`。
+- 其余 20 个管理业务页及 10 个业主/维修 H5/登录页面仍存在旧命名 Token 兼容引用，继续由 UI-4～UI-9 分域清理；全局兼容别名暂不删除。
 - `docs/coding-conventions.md` 正文已经把旧 Zapier 风格标为 Legacy，没有继续推荐旧风格；修订记录和已完成 ExecPlan 中的旧方案描述属于历史证据，不删除。
 
 ## 3. 工作范围
@@ -70,10 +71,10 @@ related_documents:
 - 视觉底座：`apps/web/src/shared/styles/{tokens,theme}.css`、`apps/web/src/main.ts`、`apps/web/package.json`、`package-lock.json`。
 - 三端壳层与首页：`apps/web/src/layouts/*.vue`、`apps/web/src/admin/AdminHome.vue`、现有 owner/repair 页面。
 - 管理端页面样式：`apps/web/src/admin/**/*.vue`。
-- 视觉契约测试：`apps/web/src/__tests__/visual-design-system.spec.ts` 与现有 Layout 测试。
+- 视觉契约测试：`apps/web/src/__tests__/*-visual.spec.ts` 与 `admin-layout.spec.ts`。
 - 视觉证据：`evidence/P012-*.png`。
 - 收口文档：`docs/coding-conventions.md`、`docs/00-index.md`、`docs/CURRENT.md`、`CHANGELOG.md`、本计划。
-- 每个任务级 Spec 最多修改 5 个文件，具体分组见 `tasks/P012-UI-1-*` 至 `tasks/P012-UI-11-*`。
+- UI-3～UI-9 每批最多修改 5 个生产页面/组件；配套任务 Spec、单一视觉契约测试和进度文档可随批次更新，但不得借此扩大业务范围。每批开工前创建对应 `tasks/P012-UI-*` Spec；当前 UI-3 见 `tasks/P012-UI-3-foundation-admin-visual.md`。
 
 ## 6. 里程碑与实施顺序
 
@@ -143,10 +144,11 @@ rg -n -i "#ff4f00|#cc3f00|#fffefb|#201515|#36342e|#939084|#c5c0b1|#eceae3|Inter 
 ## 11. 进度
 
 - [x] 2026-09-21：完成旧主题、字体、Token、Layout 和 Coding Conventions 残留审计。
-- [x] 2026-09-21：创建 P012 ExecPlan 与任务级 Spec，等待项目负责人确认。
+- [x] 2026-09-21：创建 P012 ExecPlan 并规划任务拆分；任务级 Spec 当时未持久化，从 UI-3 起按真实批次补建。
 - [x] UI-1：视觉底座与字体迁移。新 Token、Element Plus 映射和焦点样式已落地，Inter Tight 已移除；Web 类型、Lint（0 error）、119/119 测试和生产构建通过。
 - [x] UI-2：管理端壳层、工作台与静态防回流测试。深色导航、详情路由父菜单高亮、移动侧栏、中文角色、权限入口、六项真实看板指标、加载失败重试、全局字体、减少动态效果和 L1/L2/L3 治理语义已落地；静态测试直接扫描生产源码、Web `package.json` 与根锁文件，阻止旧八色、Inter Tight 及 UI-2 兼容 Token 回流。Web 129/129、类型、Lint（0 error/59 个存量 warning）和生产构建通过；第四轮独立 Review 无 P1/P2，状态 Ready。
-- [ ] UI-3～UI-7：管理端各业务页面旧 Token 清理。
+- [x] UI-3：基础管理（内部账号页 + 台账导入向导）5 个生产文件已清理旧 Token、硬编码字号和 Emoji，补标题层级、工具栏换行、响应式进度/上传区及窄屏 Dialog；业务脚本、API、权限、六阶段、轮询和幂等不变。定向 5/5、Web 134/134、类型、Lint（0 error/59 个存量 warning）和构建通过；两路独立 Review Ready，截图留 UI-10。
+- [ ] UI-4～UI-7：其余管理端业务页面旧 Token 清理。
 - [ ] UI-8～UI-9：登录、错误页和现有移动 H5 清理。
 - [ ] UI-10：三端截图与人工视觉验收。
 - [ ] UI-11：文档、CHANGELOG、计划与 CURRENT 收口。
@@ -158,10 +160,13 @@ rg -n -i "#ff4f00|#cc3f00|#fffefb|#201515|#36342e|#939084|#c5c0b1|#eceae3|Inter 
 - `docs/coding-conventions.md` 已无“继续采用旧风格”的有效规则；命中的 Zapier/旧橙色正文是禁止条款，不能删除，否则反而失去防回流约束。
 - `docs/plans/completed/P003-m2-identity-and-ledger.md` 中的旧视觉选择是当时决策记录，属于历史证据，不应篡改。
 - 页面还存在少量 `#fff`、`#f5f5f5`、字号和回退色硬编码，虽不全是旧 Zapier 色值，但违反现行编码规范，本计划一并清理。
-- UI-1 暂不删除旧 Token 名：37 个页面仍引用这些变量。兼容别名全部映射到 v2.0 新值，UI-3～UI-9 随页面迁移删除引用，最终 Legacy 零命中要求不变。
+- UI-1 完成时曾有 37 个页面引用旧 Token 名，因此暂不删除兼容别名；UI-3 完成后全 Web 仍有 30 个页面命中，继续由 UI-4～UI-9 清理，最终 Legacy 零命中要求不变。
 - UI-2 二审发现角色名称与 PRD 不一致、静态防回流测试只检查局部源码、无轮询却写“实时”、激活菜单缺左侧标识及全局 Reset 放在懒加载 Layout；均已按 PRD 与 Design System 修正后重新通过门禁。
 - UI-2 三审发现字体 Token 未应用到原生元素、缺少 `prefers-reduced-motion` 降级及角色数组测试不足；补齐全局字体、减少动态效果规则、权限数组断言和依赖文件扫描后，第四轮 Review 无 P1/P2。
 - Codex 内置浏览器运行时在本机导入受限模块失败，未生成新的视觉截图；UI-2 不以自动测试替代人工视觉结论，`1440 × 900` 与 `390 × 844` 截图继续归入 UI-10。
+- P012 原计划声称 UI-1～UI-11 的任务 Spec 已存在，但 Git 历史中没有对应文件；从 UI-3 起按批次补建真实 Spec，并将文件上限明确为生产页面/组件，避免过程文档与仓库事实脱节。
+- UI-3 审计发现 PRD 高层权限矩阵写“财务可查看导入结果”，而 PAGE-ADM-004 与当前路由仅允许 ROLE-001。本次视觉迁移没有裁决或固化该权限差异，后续如需调整必须走独立产品/权限变更链。
+- UI-3 完成后，Legacy 兼容 Token 命中的管理端生产 Vue 从 25 个降为 20 个，全 `apps/web/src` 从 35 个降为 30 个；UI-4～UI-9 仍可按每批 5 个生产页面/组件完成清理。
 
 ## 13. 决策日志
 
@@ -179,3 +184,4 @@ rg -n -i "#ff4f00|#cc3f00|#fffefb|#201515|#36342e|#939084|#c5c0b1|#eceae3|Inter 
 - 2026-09-21：创建 Active v1.0.0，记录全量 Legacy 审计、实施边界、任务拆分与验收门禁。
 - 2026-09-23：v1.1.0 从最新 main 重开统一视觉分支，迁移并验证 UI-1；旧视觉分支完成备份后清理。
 - 2026-09-23：v1.2.0 完成 UI-2 管理端壳层、工作台、静态防回流契约及四轮 Review 修正；截图验收保留到 UI-10。
+- 2026-09-23：v1.3.0 启动并完成 UI-3，明确“基础管理”五个生产文件边界，补建首个真实任务级 Spec、视觉契约与两路独立 Review。

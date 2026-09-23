@@ -61,9 +61,6 @@ function handleUploadChange(file: UploadFile) {
 <template>
   <div class="upload-step">
     <el-empty description="下载标准模板，填写楼栋 / 房屋 / 联系人数据后上传">
-      <template #image>
-        <span class="upload-icon">📄</span>
-      </template>
       <template #default>
         <el-button class="download-btn" @click="downloadTemplate">下载模板</el-button>
       </template>
@@ -87,15 +84,11 @@ function handleUploadChange(file: UploadFile) {
 
 <style scoped>
 .upload-step {
-  padding: var(--spacing-lg) 0;
-}
-
-.upload-icon {
-  font-size: 48px;
+  padding: var(--spacing-6) 0;
 }
 
 .download-btn {
-  margin-bottom: var(--spacing-md);
+  margin-bottom: var(--spacing-4);
 }
 
 .upload-row {
@@ -104,8 +97,26 @@ function handleUploadChange(file: UploadFile) {
 }
 
 .upload-tip {
+  max-width: 100%;
+  margin-top: var(--spacing-1);
   color: var(--color-text-secondary);
-  font-size: 12px;
-  margin-top: var(--spacing-xs);
+  font-size: var(--font-size-secondary);
+  line-height: var(--line-height-body);
+}
+
+@media (max-width: 767px) {
+  .upload-step {
+    padding: var(--spacing-4) 0;
+  }
+
+  .upload-row,
+  .upload-row :deep(.el-upload),
+  .upload-row :deep(.el-button) {
+    width: 100%;
+  }
+
+  .upload-tip {
+    text-align: left;
+  }
 }
 </style>

@@ -55,8 +55,9 @@ Desktop.ini
 .zcode/
 .claude/settings.local.json
 
-# 任务级 spec（个人/agent 工作记录，不上交；含已完成归档）
-tasks/
+# 任务级 spec 默认作为个人/agent 工作记录不上交；P012 UI Spec 被 Active ExecPlan 引用，需持久化
+tasks/*
+!tasks/P012-UI-*.md
 evidence/
 
 # Java 构建产物（apps/server）

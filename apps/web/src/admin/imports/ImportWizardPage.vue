@@ -98,10 +98,14 @@ onBeforeUnmount(stopPolling)
 
 <template>
   <div class="import-page">
-    <div class="page-head">
-      <h2 class="page-title">台账导入</h2>
+    <header class="page-head">
+      <div>
+        <span class="page-kicker">基础台账</span>
+        <h1 class="page-title">台账导入</h1>
+        <p class="page-description">使用标准模板批量校验楼栋、房屋、联系人和绑定数据。</p>
+      </div>
       <span v-if="batch" class="page-sub">批次 {{ batch.id }}</span>
-    </div>
+    </header>
 
     <el-card v-if="phase === 'upload'">
       <UploadStep @uploaded="onUploaded" />
@@ -158,27 +162,62 @@ onBeforeUnmount(stopPolling)
 .import-page {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-md);
+  gap: var(--spacing-6);
 }
 
 .page-head {
   display: flex;
-  align-items: baseline;
-  gap: var(--spacing-sm);
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-4);
 }
 
 .page-title {
-  margin: 0;
-  font-size: 20px;
+  margin: var(--spacing-1) 0 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h1);
+  line-height: var(--line-height-heading);
+}
+
+.page-kicker {
+  color: var(--color-brand-600);
+  font-size: var(--font-size-secondary);
+  font-weight: 800;
+}
+
+.page-description {
+  margin: var(--spacing-2) 0 0;
+  color: var(--color-text-secondary);
 }
 
 .page-sub {
+  max-width: 100%;
+  padding: var(--spacing-2) var(--spacing-3);
+  border: 1px solid var(--color-brand-100);
+  border-radius: var(--radius-pill);
   color: var(--color-text-secondary);
-  font-size: 12px;
+  background: var(--color-brand-50);
+  font-size: var(--font-size-secondary);
+  overflow-wrap: anywhere;
 }
 
 .polling-progress {
-  width: 320px;
-  margin-top: var(--spacing-md);
+  width: 100%;
+  max-width: 320px;
+  margin-top: var(--spacing-4);
+}
+
+@media (max-width: 767px) {
+  .import-page {
+    gap: var(--spacing-4);
+  }
+
+  .page-head {
+    flex-direction: column;
+  }
+
+  .page-title {
+    font-size: var(--font-size-h2);
+  }
 }
 </style>

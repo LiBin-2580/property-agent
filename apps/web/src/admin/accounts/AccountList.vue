@@ -170,6 +170,14 @@ onMounted(load)
 
 <template>
   <div class="account-page">
+    <header class="page-heading">
+      <div>
+        <span class="page-kicker">基础管理</span>
+        <h1>内部账号与角色</h1>
+        <p>维护物业内部账号、角色和启停状态。</p>
+      </div>
+    </header>
+
     <div class="page-toolbar">
       <div class="filters">
         <el-select v-model="query.role" placeholder="全部角色" clearable class="filter-item" @change="load">
@@ -227,7 +235,11 @@ onMounted(load)
       @current-change="load"
     />
 
-    <el-dialog v-model="dialogVisible" :title="editing ? '编辑账号' : '新建账号'" width="480px">
+    <el-dialog
+      v-model="dialogVisible"
+      :title="editing ? '编辑账号' : '新建账号'"
+      width="min(480px, calc(100vw - var(--spacing-8)))"
+    >
       <el-form :model="form" label-width="90px">
         <el-form-item label="账号">
           <el-input v-model="form.username" :disabled="!!editing" placeholder="登录账号" />
@@ -258,16 +270,45 @@ onMounted(load)
 </template>
 
 <style scoped>
+.account-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-4);
+}
+
+.page-heading h1 {
+  margin: var(--spacing-1) 0 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h1);
+  line-height: var(--line-height-heading);
+}
+
+.page-heading p {
+  margin: var(--spacing-2) 0 0;
+  color: var(--color-text-secondary);
+}
+
+.page-kicker {
+  color: var(--color-brand-600);
+  font-size: var(--font-size-secondary);
+  font-weight: 800;
+}
+
 .page-toolbar {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--spacing-md);
+  gap: var(--spacing-4);
+  padding: var(--spacing-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
 }
 
 .filters {
   display: flex;
-  gap: var(--spacing-sm);
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
 }
 
 .filter-item {
@@ -275,11 +316,31 @@ onMounted(load)
 }
 
 .role-tag {
-  margin-right: var(--spacing-xs);
+  margin-right: var(--spacing-1);
 }
 
 .pager {
-  margin-top: var(--spacing-md);
   justify-content: flex-end;
+}
+
+@media (max-width: 767px) {
+  .page-heading h1 {
+    font-size: var(--font-size-h2);
+  }
+
+  .page-toolbar,
+  .filters {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .filter-item,
+  .page-toolbar > .el-button {
+    width: 100%;
+  }
+
+  .pager {
+    justify-content: center;
+  }
 }
 </style>

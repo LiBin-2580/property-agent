@@ -64,7 +64,11 @@ async function doConfirm() {
       <el-button type="primary" @click="openConfirm">确认写入台账</el-button>
     </div>
 
-    <el-dialog v-model="dialogVisible" title="确认写入台账" width="480px">
+    <el-dialog
+      v-model="dialogVisible"
+      title="确认写入台账"
+      width="min(480px, calc(100vw - var(--spacing-8)))"
+    >
       <p>
         将写入 {{ props.batch.totalRows }} 行数据（新增 {{ props.batch.summary?.created ?? 0 }}，更新
         {{ props.batch.summary?.updated ?? 0 }}）。此操作不可撤销，确认继续？
@@ -81,15 +85,26 @@ async function doConfirm() {
 .confirm-step {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-md);
+  gap: var(--spacing-4);
 }
 
 .summary {
-  margin-top: var(--spacing-xs);
+  margin-top: var(--spacing-1);
+}
+
+.summary :deep(.el-descriptions__content) {
+  overflow-wrap: anywhere;
 }
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
+}
+
+@media (max-width: 767px) {
+  .actions .el-button {
+    width: 100%;
+  }
 }
 </style>
