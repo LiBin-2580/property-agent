@@ -28,6 +28,7 @@ related_documents:
 ### Changed
 
 - 维修工单契约校准：`getRepairWorkOrder` 对非本人或不存在工单统一返回 404（原契约 403，实现一直为 404 隐藏资源存在性），`accept/reject/progress/complete` 补充 404 响应，`attachments` 补充工单不存在的 404 并保留非本人的 403；OpenAPI 升至 v1.1.9，生成 Client 同步，契约与实现一致。
+- 可信智能运营视觉底座：Web 全局 Token 和 Element Plus 主题切换为靛蓝品牌、AI 青与独立业务语义色，补统一间距、圆角、阴影、排版和键盘焦点；移除 Inter Tight。现有页面通过临时兼容别名逐步迁移，管理端布局重构尚未完成。
 
 ### Security
 

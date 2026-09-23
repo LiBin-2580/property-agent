@@ -1,11 +1,11 @@
 ---
 title: 三端可信智能运营视觉系统迁移计划
 status: Active
-version: 1.0.0
+version: 1.1.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-21
+last_updated: 2026-09-23
 source_of_truth_for:
   - 现有 Vue 前端从 Legacy Zapier 主题迁移到可信智能运营设计系统的实施范围
   - 管理端视觉重构与现有业主端、维修端 H5 的 Legacy 清理边界
@@ -28,10 +28,9 @@ related_documents:
 
 ## 2. 当前工作区状态
 
-- 当前分支：`feat/m9-capacity-performance-delivery`，HEAD `f4d1a2c`。
-- 工作区已有 6 份未提交文档修改：`docs/design-system.md`、`docs/coding-conventions.md`、`docs/03-product-design.md`、`docs/08-quality-spec.md`、`docs/00-index.md`、`docs/CURRENT.md`；这些是本轮已确认的新视觉规范，必须保留。
-- `apps/web/src/shared/styles/tokens.css` 与 `theme.css` 仍定义 `#ff4f00`、`#fffefb`、`#201515` 等 Legacy 色值。
-- `apps/web/src/main.ts` 和 `apps/web/package.json` 仍加载 `Inter Tight`。
+- 当前分支：`feat/trusted-ai-visual-system-v2`，从 2026-09-23 最新 `origin/main` 新建；旧视觉分支的 UI-1 迁移为提交 `696d029`。
+- `apps/web/src/shared/styles/tokens.css` 与 `theme.css` 已采用可信智能运营 Token 和 Element Plus 映射；旧 Token 名暂作为指向新语义值的兼容别名，供后续页面分批迁移。
+- `Inter Tight` 依赖和入口导入已移除，Web 只保留自托管 Inter 与系统中文字体。
 - 37 个 Vue 文件仍引用旧命名 Token；三端 Layout 仍是“骨架”样式，管理端尚未形成深色运营导航。
 - `docs/coding-conventions.md` 正文已经把旧 Zapier 风格标为 Legacy，没有继续推荐旧风格；修订记录和已完成 ExecPlan 中的旧方案描述属于历史证据，不删除。
 
@@ -86,7 +85,7 @@ related_documents:
 
 ## 7. 编码与实施就绪门禁
 
-状态：`Pending confirmation`。
+状态：`Ready`。
 
 已确认：Design System v2.0.0 为 Active；迁移不涉及 API、权限、状态机、Migration 或 Agent 写操作；现有业务测试可作为行为不变的回归基线。
 
@@ -96,7 +95,7 @@ related_documents:
 2. 管理端做完整视觉重构；现有业主/维修 H5 只做统一 Token、壳层和 Legacy 清理，正式体验由后续小程序实现。
 3. 不新增图标库，本轮文字导航与 Element Plus 既有能力优先，避免为样式迁移引入依赖。
 
-项目负责人明确确认 P012 后改为 `Ready` 并开始代码修改。
+项目负责人已通过 PR #44 合入 Active 设计系统与本计划，用户于 2026-09-22/23 明确要求开始并统一到最新 main。编码就绪检查通过：只改视觉，不涉及 API、权限、状态机、Migration 或 Agent 写操作。
 
 ## 8. 变更传播规则
 
@@ -144,7 +143,7 @@ rg -n -i "#ff4f00|#cc3f00|#fffefb|#201515|#36342e|#939084|#c5c0b1|#eceae3|Inter 
 
 - [x] 2026-09-21：完成旧主题、字体、Token、Layout 和 Coding Conventions 残留审计。
 - [x] 2026-09-21：创建 P012 ExecPlan 与任务级 Spec，等待项目负责人确认。
-- [ ] UI-1：视觉底座与字体迁移。
+- [x] UI-1：视觉底座与字体迁移。新 Token、Element Plus 映射和焦点样式已落地，Inter Tight 已移除；Web 类型、Lint（0 error）、119/119 测试和生产构建通过。
 - [ ] UI-2：管理端壳层、工作台与静态防回流测试。
 - [ ] UI-3～UI-7：管理端各业务页面旧 Token 清理。
 - [ ] UI-8～UI-9：登录、错误页和现有移动 H5 清理。
@@ -158,6 +157,7 @@ rg -n -i "#ff4f00|#cc3f00|#fffefb|#201515|#36342e|#939084|#c5c0b1|#eceae3|Inter 
 - `docs/coding-conventions.md` 已无“继续采用旧风格”的有效规则；命中的 Zapier/旧橙色正文是禁止条款，不能删除，否则反而失去防回流约束。
 - `docs/plans/completed/P003-m2-identity-and-ledger.md` 中的旧视觉选择是当时决策记录，属于历史证据，不应篡改。
 - 页面还存在少量 `#fff`、`#f5f5f5`、字号和回退色硬编码，虽不全是旧 Zapier 色值，但违反现行编码规范，本计划一并清理。
+- UI-1 暂不删除旧 Token 名：37 个页面仍引用这些变量。兼容别名全部映射到 v2.0 新值，UI-3～UI-9 随页面迁移删除引用，最终 Legacy 零命中要求不变。
 
 ## 13. 决策日志
 
@@ -172,3 +172,4 @@ rg -n -i "#ff4f00|#cc3f00|#fffefb|#201515|#36342e|#939084|#c5c0b1|#eceae3|Inter 
 ## 15. 修订记录
 
 - 2026-09-21：创建 Active v1.0.0，记录全量 Legacy 审计、实施边界、任务拆分与验收门禁。
+- 2026-09-23：v1.1.0 从最新 main 重开统一视觉分支，迁移并验证 UI-1；旧视觉分支完成备份后清理。

@@ -1,11 +1,11 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.70.3
+version: 1.71.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-22
+last_updated: 2026-09-23
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 文档清单
@@ -84,7 +84,7 @@ related_documents:
 - `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.3.14；P010-12 并发 Review 通过，真实日期复核/录屏/签字待完成，负责人曾旭辉）
 - `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.22；P010-01～15 已完成代码、自动回归、统一门禁和独立 Review，下一次自然到期样本人工复验及录屏/签字 Pending；问题追踪表 `tasks/P010-uat-issue-tracker.md`）
 - `docs/plans/active/P011-m9-demo-experience-improvements.md`（Active v1.0.7，Independent Review Approved；含 IMP-007 终态最终刷新与失败重试）
-- `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.0.0；三端可信智能运营视觉迁移，已完成审计与任务拆分，待负责人确认后编码）
+- `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.1.0，Ready；UI-1 视觉底座、Element Plus 映射和字体迁移完成）
 - `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.2；首期功能已合入 main，PR #43 于 2026-09-22 合并；正式录屏与 OSV 例外到期清理 Pending）
 
 Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~17、P007→V18~V20、P008→V21~V22、P009→V23~V24（已确认占用），见 `docs/PLANS.md` §2。

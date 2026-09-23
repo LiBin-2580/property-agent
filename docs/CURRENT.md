@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 2.3.3
+version: 2.4.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-22
+last_updated: 2026-09-23
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -116,7 +116,7 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
 
 ## 进行中
 
-- P012（三端可信智能运营视觉迁移）：**Active，待负责人确认任务级 Spec**。已审计全局 Token、Element Plus 主题、字体依赖、37 个 Vue 文件和编码规范残留；计划以管理端完整重构、现有业主/维修 H5 去 Legacy 为边界，不改变 API、权限和业务行为。
+- P012（三端可信智能运营视觉迁移）：**Active，Ready，UI-1 完成**。最新 main 上的新分支 `feat/trusted-ai-visual-system-v2` 已落地全局 Token、Element Plus 映射、焦点样式和字体迁移；旧橙色值与 Inter Tight 在生产 Web/依赖中零命中。Web 类型、Lint 0 error、119/119 测试和构建通过。
 - P009-M8（Agent 治理、审计与运营看板）：**Active，UAT follow-up Review Approved**。桌面页面、缴费承诺登记和移动端 UAT 已通过；下一次自然到期样本的完成审计复验、录屏、签字 Pending。
 - P010-M10（UAT 问题修复）：**Active，P010-15 Review Approved**。P010-01～15 已完成代码、自动回归和完整门禁；下一次自然到期样本人工复验、录屏和签字 Pending。
 - P011-M9（演示环境与 Agent 可观察性改进）：**Active，IMP-007 Review Approved**。演示库重置、三服务健康、维修决策/业主隔离、L2 时间线、拒单后重新决策、对象分页/搜索、管理端截图及终态最终刷新均已验证。IMP-006 保留为后续增强，不扩大自动执行权限。
@@ -124,7 +124,7 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
 
 ## 下一步
 
-1. **P012 视觉迁移**：用户于 2026-09-22 要求开始；先完成 main 同步、编号/文档事实校准和任务级 Spec，再按 UI-1 从全局 Token、Element Plus 映射及字体迁移开始。管理端/H5 视觉迁移与 P013 小程序 PR 分开提交，不把大范围视觉重构塞入 #43。
+1. **P012 视觉迁移**：UI-1 已迁移到最新 main 并验证；下一步执行 UI-2 管理端壳层、工作台和静态防回流测试，再分域清理 Legacy 页面引用。
 2. **P013 小程序**：已合入 main（PR #43）。后续吸收 Design System v2.0 语义并补正式录屏；OSV 例外在 2026-10-31 到期或正式发布前必须清空。保留 `WO-20260921-000008`、`WO-20260301-001` 及代理样本状态，不重置演示库。
 3. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 `WORK_ITEM_COMPLETED / PENDING → DONE`；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
 4. **M8/M9 收尾**：完成上述人工项、管理端决策卡片和统一门禁后再归档 P009/P010/P011。
@@ -149,7 +149,7 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
 - `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.3.14；P010-12 并发 Review 通过，真实日期复核/录屏/签字待完成，负责人曾旭辉）
 - `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.22；P010-01～15 已完成实现、自动验证和独立 Review，下一次自然到期人工复验/录屏/签字 Pending）
 - `docs/plans/active/P011-m9-demo-experience-improvements.md`（Active v1.0.7；Independent Review Approved，含 IMP-007 终态最终刷新与失败重试）
-- `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.0.0；审计与拆分完成，代码迁移待负责人确认）
+- `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.1.0，Ready；UI-1 视觉底座、Element Plus 映射和字体迁移完成）
 - `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.0；业务门禁与本地安全命令通过，ADR-017/远端 CI/李彬审批待完成）
 
 ## 当前验证状态
