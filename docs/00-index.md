@@ -1,7 +1,7 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.71.0
+version: 1.72.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -57,7 +57,7 @@ related_documents:
 | `docs/08-quality-spec.md` | 测试、质量门禁和验收方法（Active v1.3.13） | Active | 李彬 |
 | `docs/09-delivery-plan.md` | 完整 V1 里程碑和交付顺序 | Active | 李彬 |
 | `docs/traceability-matrix.md` | 需求到设计、API、验收和测试的映射 | Active | 李彬 |
-| `docs/design-system.md` | 三端“可信智能运营”视觉基线：Design Token、布局、Agent/Risk 语义与 Review 门禁（Active v2.0.0） | Active | 李彬 |
+| `docs/design-system.md` | 三端“可信智能运营”视觉基线：Design Token、布局、Agent/Risk 语义与 Review 门禁（Active v2.0.2） | Active | 李彬 |
 | `docs/coding-conventions.md` | Java、Python 与三端前端编码约定（含视觉 Token 与截图 Review 纪律，Active v1.3.0） | Active | 李彬 |
 
 ## 过程文档
@@ -84,7 +84,7 @@ related_documents:
 - `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.3.14；P010-12 并发 Review 通过，真实日期复核/录屏/签字待完成，负责人曾旭辉）
 - `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.22；P010-01～15 已完成代码、自动回归、统一门禁和独立 Review，下一次自然到期样本人工复验及录屏/签字 Pending；问题追踪表 `tasks/P010-uat-issue-tracker.md`）
 - `docs/plans/active/P011-m9-demo-experience-improvements.md`（Active v1.0.7，Independent Review Approved；含 IMP-007 终态最终刷新与失败重试）
-- `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.1.0，Ready；UI-1 视觉底座、Element Plus 映射和字体迁移完成）
+- `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.2.0；UI-1/2 视觉底座、管理端壳层/工作台和静态防回流契约完成，截图验收留 UI-10）
 - `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.2；首期功能已合入 main，PR #43 于 2026-09-22 合并；正式录屏与 OSV 例外到期清理 Pending）
 
 Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~17、P007→V18~V20、P008→V21~V22、P009→V23~V24（已确认占用），见 `docs/PLANS.md` §2。

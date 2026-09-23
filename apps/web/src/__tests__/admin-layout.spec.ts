@@ -18,6 +18,8 @@ const { readdirSync, readFileSync } = nodeProcess.getBuiltinModule('node:fs') as
 const sourceRoot = new URL('..', import.meta.url)
 const tokenSource = readFileSync(new URL('../shared/styles/tokens.css', import.meta.url), 'utf8')
 const themeSource = readFileSync(new URL('../shared/styles/theme.css', import.meta.url), 'utf8')
+const webPackageSource = readFileSync(new URL('../../package.json', import.meta.url), 'utf8')
+const lockfileSource = readFileSync(new URL('../../../../package-lock.json', import.meta.url), 'utf8')
 
 function readProductionSources(directory: URL): string[] {
   const sources: string[] = []
@@ -51,6 +53,21 @@ describe('AdminLayout mobile navigation', () => {
     expect(adminLayoutSource).toContain('v-if="showAgentControls" index="agent"')
     expect(adminLayoutSource).toContain('v-if="showBilling" index="billing"')
     expect(adminLayoutSource).toContain('v-if="showBillGeneration" index="/admin/billing/generate"')
+    for (const guard of [
+      "const showAccounts = auth.hasAnyRole(['ROLE-001'])",
+      "const showCommunity = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])",
+      "const showOwnerContacts = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003'])",
+      "const showOwnerAccounts = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])",
+      "const showImports = auth.hasAnyRole(['ROLE-001'])",
+      "const showKnowledge = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003'])",
+      "const showConversations = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])",
+      "const showAgentControls = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003'])",
+      "const showBilling = auth.hasAnyRole(['ROLE-001', 'ROLE-003'])",
+      "const showBillGeneration = auth.hasAnyRole(['ROLE-003'])",
+      "const showWorkOrders = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])",
+      "const showCollection = auth.hasAnyRole(['ROLE-001', 'ROLE-003'])",
+      "const showAuditEvents = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003', 'ROLE-004'])",
+    ]) expect(adminLayoutSource).toContain(guard)
     expect(adminLayoutSource).toContain('await auth.logout()')
     expect(adminLayoutSource).toContain("await router.replace('/login')")
     expect(adminLayoutSource).toContain("ElMessage.error('退出登录失败，请重试')")
@@ -89,6 +106,8 @@ describe('AdminLayout mobile navigation', () => {
 
   it('keeps the full-height reset in the globally loaded theme', () => {
     expect(themeSource).toMatch(/html,\s*body,\s*#app\s*\{[^}]*min-height:\s*100%[^}]*margin:\s*0/s)
+    expect(themeSource).toMatch(/body\s*\{[^}]*font-family:\s*var\(--font-family-base\)[^}]*font-size:\s*var\(--font-size-body\)[^}]*line-height:\s*var\(--line-height-body\)/s)
+    expect(themeSource).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)/)
     expect(adminLayoutSource).not.toContain(':global(body)')
   })
 })
@@ -134,7 +153,7 @@ describe('AdminHome trusted operations hierarchy', () => {
   })
 
   it('blocks legacy colors, fonts and compatibility tokens from returning', () => {
-    const productionSource = readProductionSources(sourceRoot).join('\n')
+    const productionSource = [...readProductionSources(sourceRoot), webPackageSource, lockfileSource].join('\n')
     expect(productionSource).not.toMatch(/#ff4f00|#cc3f00|#fffefb|#201515|#36342e|#939084|#c5c0b1|#eceae3|Inter Tight|inter-tight/i)
     expect(`${adminLayoutSource}\n${adminHomeSource}`).not.toMatch(
       /--(?:color-primary(?:-dark)?|color-bg|color-surface-alt|spacing-(?:xs|sm|md|lg|xl|2xl|3xl))\b/i,

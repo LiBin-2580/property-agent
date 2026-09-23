@@ -1,7 +1,7 @@
 ---
 title: 三端可信智能运营视觉系统迁移计划
 status: Active
-version: 1.1.0
+version: 1.2.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -22,7 +22,7 @@ related_documents:
 
 ## 1. 目标与最终结果
 
-将 `apps/web` 当前奶油白、暖黑、橙色的 Legacy Zapier 主题完整替换为 `docs/design-system.md` Active v2.0.0 的“可信智能运营（Calm Intelligence）”视觉系统。管理端落地深色导航、浅色工作区、靛蓝品牌操作色和青色 AI 语义；现有业主端、维修端 H5 清除 Legacy 色值和旧 Token，保持可用但不扩大功能，后续小程序直接复用同一语义规范。
+将 `apps/web` 当前奶油白、暖黑、橙色的 Legacy Zapier 主题完整替换为 `docs/design-system.md` Active v2.0.2 的“可信智能运营（Calm Intelligence）”视觉系统。管理端落地深色导航、浅色工作区、靛蓝品牌操作色和青色 AI 语义；现有业主端、维修端 H5 清除 Legacy 色值和旧 Token，保持可用但不扩大功能，后续小程序直接复用同一语义规范。
 
 完成后，生产前端源码不得再包含旧主题色值、旧主题 Token 或 `Inter Tight`；管理端在 `1440 × 900`、移动端在 `390 × 844` 有可复核截图，业务行为和权限边界保持不变。
 
@@ -31,14 +31,15 @@ related_documents:
 - 当前分支：`feat/trusted-ai-visual-system-v2`，从 2026-09-23 最新 `origin/main` 新建；旧视觉分支的 UI-1 迁移为提交 `696d029`。
 - `apps/web/src/shared/styles/tokens.css` 与 `theme.css` 已采用可信智能运营 Token 和 Element Plus 映射；旧 Token 名暂作为指向新语义值的兼容别名，供后续页面分批迁移。
 - `Inter Tight` 依赖和入口导入已移除，Web 只保留自托管 Inter 与系统中文字体。
-- 37 个 Vue 文件仍引用旧命名 Token；三端 Layout 仍是“骨架”样式，管理端尚未形成深色运营导航。
+- UI-2 已完成管理端深色运营导航、全局顶部栏、响应式侧栏、工作台信息层级与 Agent L1/L2/L3 治理卡；既有菜单权限、路由和退出逻辑保持不变。
+- 其余管理业务页及业主/维修 H5 仍存在旧命名 Token 兼容引用，继续由 UI-3～UI-9 分域清理；全局兼容别名暂不删除。
 - `docs/coding-conventions.md` 正文已经把旧 Zapier 风格标为 Legacy，没有继续推荐旧风格；修订记录和已完成 ExecPlan 中的旧方案描述属于历史证据，不删除。
 
 ## 3. 工作范围
 
 ### 3.1 包含
 
-1. 重建全局 Design Token 与 Element Plus 映射，完整采用 Design System v2.0.0 的品牌、AI、中性、语义、间距、字号、圆角、阴影和焦点变量。
+1. 重建全局 Design Token 与 Element Plus 映射，完整采用 Design System v2.0.2 的品牌、AI、中性、语义、间距、字号、圆角、阴影和焦点变量。
 2. 删除 `Inter Tight` 依赖与加载，只保留 Inter 和系统中文字体回退。
 3. 将全部 Vue 样式从旧 Token 名迁移到新语义 Token，并清理页面内硬编码颜色、字号和回退色。
 4. 重构管理端 Layout 与工作台视觉层级，保留现有菜单权限、路由和交互行为。
@@ -87,7 +88,7 @@ related_documents:
 
 状态：`Ready`。
 
-已确认：Design System v2.0.0 为 Active；迁移不涉及 API、权限、状态机、Migration 或 Agent 写操作；现有业务测试可作为行为不变的回归基线。
+已确认：Design System v2.0.2 为 Active；迁移不涉及 API、权限、状态机、Migration 或 Agent 写操作；现有业务测试可作为行为不变的回归基线。
 
 待确认假设：
 
@@ -144,7 +145,7 @@ rg -n -i "#ff4f00|#cc3f00|#fffefb|#201515|#36342e|#939084|#c5c0b1|#eceae3|Inter 
 - [x] 2026-09-21：完成旧主题、字体、Token、Layout 和 Coding Conventions 残留审计。
 - [x] 2026-09-21：创建 P012 ExecPlan 与任务级 Spec，等待项目负责人确认。
 - [x] UI-1：视觉底座与字体迁移。新 Token、Element Plus 映射和焦点样式已落地，Inter Tight 已移除；Web 类型、Lint（0 error）、119/119 测试和生产构建通过。
-- [ ] UI-2：管理端壳层、工作台与静态防回流测试。
+- [x] UI-2：管理端壳层、工作台与静态防回流测试。深色导航、详情路由父菜单高亮、移动侧栏、中文角色、权限入口、六项真实看板指标、加载失败重试、全局字体、减少动态效果和 L1/L2/L3 治理语义已落地；静态测试直接扫描生产源码、Web `package.json` 与根锁文件，阻止旧八色、Inter Tight 及 UI-2 兼容 Token 回流。Web 129/129、类型、Lint（0 error/59 个存量 warning）和生产构建通过；第四轮独立 Review 无 P1/P2，状态 Ready。
 - [ ] UI-3～UI-7：管理端各业务页面旧 Token 清理。
 - [ ] UI-8～UI-9：登录、错误页和现有移动 H5 清理。
 - [ ] UI-10：三端截图与人工视觉验收。
@@ -158,12 +159,16 @@ rg -n -i "#ff4f00|#cc3f00|#fffefb|#201515|#36342e|#939084|#c5c0b1|#eceae3|Inter 
 - `docs/plans/completed/P003-m2-identity-and-ledger.md` 中的旧视觉选择是当时决策记录，属于历史证据，不应篡改。
 - 页面还存在少量 `#fff`、`#f5f5f5`、字号和回退色硬编码，虽不全是旧 Zapier 色值，但违反现行编码规范，本计划一并清理。
 - UI-1 暂不删除旧 Token 名：37 个页面仍引用这些变量。兼容别名全部映射到 v2.0 新值，UI-3～UI-9 随页面迁移删除引用，最终 Legacy 零命中要求不变。
+- UI-2 二审发现角色名称与 PRD 不一致、静态防回流测试只检查局部源码、无轮询却写“实时”、激活菜单缺左侧标识及全局 Reset 放在懒加载 Layout；均已按 PRD 与 Design System 修正后重新通过门禁。
+- UI-2 三审发现字体 Token 未应用到原生元素、缺少 `prefers-reduced-motion` 降级及角色数组测试不足；补齐全局字体、减少动态效果规则、权限数组断言和依赖文件扫描后，第四轮 Review 无 P1/P2。
+- Codex 内置浏览器运行时在本机导入受限模块失败，未生成新的视觉截图；UI-2 不以自动测试替代人工视觉结论，`1440 × 900` 与 `390 × 844` 截图继续归入 UI-10。
 
 ## 13. 决策日志
 
 - 2026-09-21：采用“生产实现零 Legacy、历史记录保留”的清理边界，兼顾彻底迁移与决策可追溯性。
 - 2026-09-21：管理端完整落地新风格；现有业主/维修 H5 只做去 Legacy 和统一基线，避免与即将建设的小程序重复投入。
 - 2026-09-21：不新增图标、字体或 UI 依赖，以现有 Element Plus 和 CSS 能力完成迁移。
+- 2026-09-23：工作台指标保持只读，不把展示卡改造成可能越权的跳转入口；业务入口继续按既有角色门禁过滤并使用原路由。
 
 ## 14. 结果与复盘
 
@@ -173,3 +178,4 @@ rg -n -i "#ff4f00|#cc3f00|#fffefb|#201515|#36342e|#939084|#c5c0b1|#eceae3|Inter 
 
 - 2026-09-21：创建 Active v1.0.0，记录全量 Legacy 审计、实施边界、任务拆分与验收门禁。
 - 2026-09-23：v1.1.0 从最新 main 重开统一视觉分支，迁移并验证 UI-1；旧视觉分支完成备份后清理。
+- 2026-09-23：v1.2.0 完成 UI-2 管理端壳层、工作台、静态防回流契约及四轮 Review 修正；截图验收保留到 UI-10。
