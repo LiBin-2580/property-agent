@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   getCollectionTask,
@@ -10,6 +10,7 @@ import {
   type CollectionTaskStatus,
 } from '@property-agent/api-client'
 import { errorMessage } from '@/shared/api/errors'
+import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 
 const loading = ref(false)
 const tasks = ref<CollectionTaskResponse[]>([])
@@ -20,6 +21,12 @@ const query = reactive({ status: '' as CollectionTaskStatus | '', arrearsDaysMin
 const detailVisible = ref(false)
 const detail = ref<CollectionTaskResponse | null>(null)
 const activeTab = ref('tasks')
+const summaryStats = computed(() => [
+  { label: '催缴任务', value: total.value, note: '当前筛选结果', tone: 'brand' as const, icon: 'document' as const },
+  { label: '进行中', value: tasks.value.filter((item) => item.status === 'ACTIVE').length, note: '本页任务', tone: 'warning' as const, icon: 'clock' as const },
+  { label: '已完成', value: tasks.value.filter((item) => item.status === 'COMPLETED').length, note: '本页任务', tone: 'success' as const, icon: 'chart' as const },
+  { label: '欠费记录', value: arrears.value.length, note: '已加载记录', tone: 'danger' as const, icon: 'alert' as const },
+])
 
 const STATUS_TEXT: Record<string, string> = { ACTIVE: '活跃', PAUSED: '已暂停', COMPLETED: '已完成', CANCELLED: '已取消' }
 const STATUS_TAG: Record<string, 'warning' | 'primary' | 'success' | 'info'> = { ACTIVE: 'warning', PAUSED: 'primary', COMPLETED: 'success', CANCELLED: 'info' }
@@ -63,6 +70,8 @@ onMounted(() => { loadTasks(); loadArrears() })
       <h1>催缴管理</h1>
       <p>查看欠费清单和催缴任务，管理缴费承诺与服务争议。</p>
     </header>
+
+    <PrototypeStatGrid :items="summaryStats" />
 
     <section class="collection-panel" aria-label="催缴任务与欠费清单">
       <div class="panel-heading"><h2>催缴任务</h2><span>当前筛选共 {{ total }} 条任务</span></div>

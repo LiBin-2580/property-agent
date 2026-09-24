@@ -9,6 +9,7 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import { errorMessage } from '@/shared/api/errors'
 import { centsToMoney, moneyToCents } from '@/shared/money'
+import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 import {
   allocationError as calcAllocationError,
   allocationTotalCents as calcAllocationTotalCents,
@@ -33,6 +34,15 @@ const paymentVisible = ref(false)
 const payment = reactive({ amount: 0, paidAt: '', method: 'BANK_TRANSFER', reference: '', note: '', allocations: [] as Array<{billId:string;amount:number}> })
 const adjustmentVisible = ref(false)
 const adjustment = reactive({ paymentId: '', type: 'REVERSAL', amount: 0, reason: '' })
+const summaryStats = computed(() => {
+  const sum = (field: 'amount' | 'paidAmount' | 'unpaidAmount') => items.value.reduce((value, item) => value + (Number(item[field]) || 0), 0)
+  return [
+    { label: '账单记录', value: total.value, note: '当前筛选结果', tone: 'brand' as const, icon: 'document' as const },
+    { label: '本页应收', value: `¥${sum('amount').toFixed(2)}`, note: '当前页合计', tone: 'brand' as const, icon: 'chart' as const },
+    { label: '本页已收', value: `¥${sum('paidAmount').toFixed(2)}`, note: '当前页合计', tone: 'success' as const, icon: 'document' as const },
+    { label: '本页未收', value: `¥${sum('unpaidAmount').toFixed(2)}`, note: '当前页合计', tone: 'warning' as const, icon: 'clock' as const },
+  ]
+})
 
 const STATUS_TEXT: Record<string,string> = { CONFIRMED_UNPAID:'未缴', PARTIALLY_PAID:'部分缴费', PAID:'已缴清', CANCELLED:'已取消', DRAFT_PREVIEW:'预览' }
 const FEE_TYPE_TEXT: Record<string, string> = { PROPERTY_FEE: '物业费', PARKING_FEE: '停车费' }
@@ -98,6 +108,7 @@ onMounted(()=>{load();loadUnits().catch(err=>ElMessage.error(errorMessage(err,'�
 <template>
   <section class="bills-page">
     <header><p class="page-path">收费管理 / 账单与缴费</p><h1>账单与缴费</h1><p>查询账单、登记线下收款并保留更正轨迹。</p></header>
+    <PrototypeStatGrid :items="summaryStats" />
     <section class="bills-panel" aria-label="账单与缴费记录">
       <div class="panel-heading"><h2>账单列表</h2><span>当前筛选共 {{ total }} 条</span></div>
       <div class="toolbar"><el-select v-model="query.feeType" clearable placeholder="全部费用" @change="load"><el-option label="物业费" value="PROPERTY_FEE" /><el-option label="停车费" value="PARKING_FEE" /></el-select><el-select v-model="query.status" clearable placeholder="全部状态" @change="load"><el-option v-for="(label,key) in STATUS_TEXT" :key="key" :label="label" :value="key" /></el-select><el-select v-model="query.unitId" clearable filterable placeholder="全部房屋" @change="load"><el-option v-for="unit in units" :key="unit.id" :label="`${unit.buildingName || ''}${unit.buildingName ? ' / ' : ''}${unit.name}`" :value="unit.id" /></el-select><el-date-picker v-model="query.periodStart" value-format="YYYY-MM-DD" clearable placeholder="账期开始" @change="load" /><el-date-picker v-model="query.periodEnd" value-format="YYYY-MM-DD" clearable placeholder="账期结束" @change="load" /><el-button @click="load">刷新</el-button></div>

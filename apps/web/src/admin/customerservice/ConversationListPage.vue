@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { listConversations, type ConversationStatus, type ConversationControlState, type ConversationSummaryResponse } from '@property-agent/api-client'
 import { errorMessage } from '@/shared/api/errors'
+import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 
 const STATUS_TEXT: Record<string, string> = {
   OPEN: '待处理',
@@ -42,6 +43,12 @@ const pageSize = 20
 const filterStatus = ref<ConversationStatus | ''>('')
 const filterControl = ref<ConversationControlState | ''>('')
 const keyword = ref('')
+const summaryStats = computed(() => [
+  { label: '对话总数', value: total.value, note: '当前筛选结果', tone: 'brand' as const, icon: 'people' as const },
+  { label: '待处理', value: items.value.filter((item) => item.status === 'OPEN').length, note: '本页对话', tone: 'warning' as const, icon: 'clock' as const },
+  { label: '人工接管', value: items.value.filter((item) => item.controlState === 'HUMAN_TAKEOVER').length, note: '本页对话', tone: 'ai' as const, icon: 'people' as const },
+  { label: '已解决', value: items.value.filter((item) => item.status === 'RESOLVED').length, note: '本页对话', tone: 'success' as const, icon: 'chart' as const },
+])
 
 async function load() {
   loading.value = true
@@ -111,6 +118,8 @@ onMounted(load)
         </div>
       </el-popover>
     </header>
+
+    <PrototypeStatGrid :items="summaryStats" />
 
     <section class="conversation-panel" aria-label="会话列表">
       <div class="panel-heading"><h2>会话列表</h2><span>当前筛选共 {{ total }} 条</span></div>

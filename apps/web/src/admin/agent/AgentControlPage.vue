@@ -29,6 +29,7 @@ import {
 import { errorMessage } from '@/shared/api/errors'
 import { useAuthStore } from '@/stores/auth'
 import { getAllowedScopes, canPauseScope } from './agentControlPermissions'
+import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 import {
   loadScopeOptionPage,
   SCOPE_OPTION_PAGE_SIZE,
@@ -224,6 +225,12 @@ const failedTasks = ref<FailedTaskResponse[]>([])
 const failedTotal = ref(0)
 const failedPage = ref(1)
 const retryableFilter = ref<boolean | undefined>(undefined)
+const summaryStats = computed(() => [
+  { label: '控制项', value: controlsTotal.value, note: '当前范围结果', tone: 'brand' as const, icon: 'document' as const },
+  { label: '运行中', value: controls.value.filter((item) => item.state === 'ACTIVE').length, note: '本页控制项', tone: 'success' as const, icon: 'chart' as const },
+  { label: '失败任务', value: failedTotal.value, note: '当前筛选结果', tone: 'danger' as const, icon: 'alert' as const },
+  { label: '可重试', value: failedTasks.value.filter((item) => item.retryable).length, note: '本页失败任务', tone: 'warning' as const, icon: 'clock' as const },
+])
 
 const takeoverLoading = ref<string | null>(null)
 const retryLoading = ref<string | null>(null)
@@ -368,6 +375,8 @@ onMounted(() => {
         <span>失败任务 {{ failedTotal }}</span>
       </div>
     </header>
+
+    <PrototypeStatGrid :items="summaryStats" />
 
     <section class="agent-panel" aria-label="Agent 控制台">
       <el-tabs v-model="activeTab">

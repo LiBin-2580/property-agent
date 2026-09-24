@@ -12,6 +12,7 @@ import {
 } from '@property-agent/api-client'
 import { useAuthStore } from '@/stores/auth'
 import { errorMessage } from '@/shared/api/errors'
+import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 
 const auth = useAuthStore()
 const canEdit = auth.hasAnyRole(['ROLE-003'])
@@ -23,6 +24,12 @@ const items = ref<ChargeStandardResponse[]>([])
 const total = ref(0)
 const page = ref(1)
 const query = reactive({ feeType: '', status: '', limit: 20 })
+const summaryStats = computed(() => [
+  { label: '收费标准', value: total.value, note: '当前筛选结果', tone: 'brand' as const, icon: 'document' as const },
+  { label: '启用中', value: items.value.filter((item) => item.status === 'ACTIVE').length, note: '本页标准', tone: 'success' as const, icon: 'chart' as const },
+  { label: '已停用', value: items.value.filter((item) => item.status !== 'ACTIVE').length, note: '本页标准', tone: 'warning' as const, icon: 'clock' as const },
+  { label: '费用类型', value: new Set(items.value.map((item) => item.feeType)).size, note: '本页覆盖类型', tone: 'ai' as const, icon: 'building' as const },
+])
 const dialog = ref(false)
 const editing = ref<ChargeStandardResponse | null>(null)
 const saving = ref(false)
@@ -117,6 +124,7 @@ onMounted(load)
       <div><p class="page-path">收费管理 / 收费标准</p><h1>收费标准</h1><p>维护物业费单价与停车费周期固定金额。</p></div>
       <el-button v-if="canEdit" type="primary" @click="openCreate">新建标准</el-button>
     </header>
+    <PrototypeStatGrid :items="summaryStats" />
     <section class="standard-panel" aria-label="收费标准列表">
       <div class="panel-heading"><h2>收费标准列表</h2><span>当前筛选共 {{ total }} 项</span></div>
       <div class="toolbar">

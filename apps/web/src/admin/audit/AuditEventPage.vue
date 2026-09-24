@@ -8,7 +8,7 @@
  * - 详情抽屉（context 脱敏展示）
  * - 对象跳转
  */
-import { ref, onMounted } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
@@ -21,6 +21,7 @@ import {
 } from '@property-agent/api-client'
 import { errorMessage } from '@/shared/api/errors'
 import { buildObjectRoute } from '@/shared/routes/objectRoutes'
+import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 
 const router = useRouter()
 
@@ -29,6 +30,17 @@ const loading = ref(false)
 const items = ref<AuditEventResponse[]>([])
 const total = ref(0)
 const page = ref(1)
+const summaryStats = computed(() => [
+  { label: '审计事件', value: total.value, note: '当前筛选结果', tone: 'brand' as const, icon: 'document' as const },
+  { label: '高风险', value: items.value.filter((item) => item.riskLevel === 'L3').length, note: '本页事件', tone: 'danger' as const, icon: 'alert' as const },
+  { label: '已拒绝', value: items.value.filter((item) => item.result === 'REJECTED').length, note: '本页事件', tone: 'warning' as const, icon: 'clock' as const },
+  { label: '操作人', value: new Set(items.value.map((item) => item.actorName).filter(Boolean)).size, note: '本页去重人数', tone: 'ai' as const, icon: 'people' as const },
+])
+const pageRiskCounts = computed(() => [
+  { label: '高风险', count: items.value.filter((item) => item.riskLevel === 'L3').length, tone: 'danger' },
+  { label: '中风险', count: items.value.filter((item) => item.riskLevel === 'L2').length, tone: 'warning' },
+  { label: '低风险', count: items.value.filter((item) => item.riskLevel === 'L1').length, tone: 'brand' },
+])
 
 const filters = ref({
   businessDomain: '' as BusinessDomain | '',
@@ -171,6 +183,8 @@ onMounted(load)
       <p class="page-desc">按时间、业务域、操作者、动作、风险等级与结果查询审计事件。</p>
     </header>
 
+    <PrototypeStatGrid :items="summaryStats" />
+
     <section class="audit-panel" aria-label="审计日志查询">
       <div class="panel-heading"><h2>审计日志</h2><span>当前筛选共 {{ total }} 条</span></div>
       <!-- Filters -->
@@ -219,43 +233,75 @@ onMounted(load)
         </el-form-item>
       </el-form>
 
-      <!-- Table -->
-      <el-table v-loading="loading" :data="items" border class="audit-table" @row-click="openDetail">
-        <el-table-column prop="occurredAt" label="时间" width="180">
-          <template #default="{ row }">{{ formatTime(row.occurredAt) }}</template>
-        </el-table-column>
-        <el-table-column prop="businessDomain" label="业务域" width="125" />
-        <el-table-column prop="actorType" label="操作者类型" width="100" />
-        <el-table-column prop="actorName" label="操作者" width="120" show-overflow-tooltip />
-        <el-table-column prop="action" label="动作" width="170" show-overflow-tooltip />
-        <el-table-column label="风险" width="110">
-          <template #default="{ row }">
-            <el-tag v-if="row.riskLevel" :type="riskTagType(row.riskLevel)" size="small">
-              {{ riskText(row.riskLevel) }}
-            </el-tag>
-            <span v-else>-</span>
-          </template>
-        </el-table-column>
-        <el-table-column prop="objectType" label="对象类型" width="110" show-overflow-tooltip />
-        <el-table-column label="结果" width="90">
-          <template #default="{ row }">
-            <el-tag :type="resultTagType(row.result)" size="small">{{ resultText(row.result) }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="70">
-          <template #default="{ row }">
-            <el-button link type="primary" @click.stop="openDetail(row as AuditEventResponse)">详情</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
+      <div class="audit-results-grid">
+        <div class="audit-results-main">
+          <!-- Table -->
+          <el-table v-loading="loading" :data="items" border class="audit-table" @row-click="openDetail">
+            <el-table-column prop="occurredAt" label="时间" width="180">
+              <template #default="{ row }">{{ formatTime(row.occurredAt) }}</template>
+            </el-table-column>
+            <el-table-column prop="businessDomain" label="业务域" width="125" />
+            <el-table-column prop="actorType" label="操作者类型" width="100" />
+            <el-table-column prop="actorName" label="操作者" width="120" show-overflow-tooltip />
+            <el-table-column prop="action" label="动作" width="170" show-overflow-tooltip />
+            <el-table-column label="风险" width="110">
+              <template #default="{ row }">
+                <el-tag v-if="row.riskLevel" :type="riskTagType(row.riskLevel)" size="small">
+                  {{ riskText(row.riskLevel) }}
+                </el-tag>
+                <span v-else>-</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="objectType" label="对象类型" width="110" show-overflow-tooltip />
+            <el-table-column label="结果" width="90">
+              <template #default="{ row }">
+                <el-tag :type="resultTagType(row.result)" size="small">{{ resultText(row.result) }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="70">
+              <template #default="{ row }">
+                <el-button link type="primary" @click.stop="openDetail(row as AuditEventResponse)">详情</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
 
-      <el-empty v-if="!loading && !items.length" description="暂无审计事件" />
-      <el-pagination
-        v-model:current-page="page"
-        :page-size="20" :total="total"
-        layout="total,prev,pager,next"
-        @current-change="load"
-      />
+          <el-empty v-if="!loading && !items.length" description="暂无审计事件" />
+          <el-pagination
+            v-model:current-page="page"
+            :page-size="20" :total="total"
+            layout="total,prev,pager,next"
+            @current-change="load"
+          />
+        </div>
+        <aside class="audit-insights" aria-label="当前页审计摘要">
+          <section class="insight-panel">
+            <h3>事件时间线 <span>本页</span></h3>
+            <el-empty v-if="!items.length" description="暂无事件" :image-size="52" />
+            <ol v-else class="event-timeline">
+              <li v-for="event in items.slice(0, 5)" :key="event.id" :class="`result-${event.result.toLowerCase()}`">
+                <strong>{{ event.actorName || event.actorType }} {{ event.action }}</strong>
+                <span>{{ formatTime(event.occurredAt) }} · {{ event.businessDomain }}</span>
+              </li>
+            </ol>
+          </section>
+          <section class="insight-panel">
+            <h3>风险等级分布 <span>当前页</span></h3>
+            <div v-for="risk in pageRiskCounts" :key="risk.label" class="risk-row">
+              <span class="risk-dot" :class="`risk-${risk.tone}`" />
+              <span>{{ risk.label }}</span>
+              <strong>{{ risk.count }}</strong>
+            </div>
+          </section>
+          <section class="insight-panel">
+            <h3>最近异常</h3>
+            <el-empty v-if="!items.some((event) => event.result !== 'SUCCESS')" description="本页暂无异常事件" :image-size="52" />
+            <div v-for="event in items.filter((entry) => entry.result !== 'SUCCESS').slice(0, 4)" :key="event.id" class="anomaly-row">
+              <el-tag :type="resultTagType(event.result)" size="small">{{ resultText(event.result) }}</el-tag>
+              <span>{{ event.action }} · {{ formatTime(event.occurredAt) }}</span>
+            </div>
+          </section>
+        </aside>
+      </div>
     </section>
 
     <!-- Detail Drawer -->
@@ -327,6 +373,26 @@ onMounted(load)
 .panel-heading h2 { margin: 0; font-size: var(--font-size-h3); }
 .panel-heading span { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
 .audit-panel :deep(.el-table th.el-table__cell) { background: var(--color-surface-soft); }
+.audit-results-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, .9fr); gap: var(--spacing-4); align-items: start; }
+.audit-results-main { min-width: 0; }
+.audit-insights { display: grid; gap: var(--spacing-4); }
+.insight-panel { min-width: 0; padding: var(--spacing-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
+.insight-panel h3 { display: flex; justify-content: space-between; margin: 0 0 var(--spacing-3); font-size: var(--font-size-h3); }
+.insight-panel h3 span { color: var(--color-text-secondary); font-size: var(--font-size-secondary); font-weight: 400; }
+.event-timeline { display: grid; gap: var(--spacing-3); margin: 0; padding: 0 0 0 var(--spacing-4); list-style: none; border-left: 2px solid var(--color-border); }
+.event-timeline li { display: grid; gap: var(--spacing-1); position: relative; }
+.event-timeline li::before { position: absolute; left: calc(-1 * var(--spacing-4) - 5px); top: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--color-brand-600); content: ''; }
+.event-timeline li.result-failure::before, .event-timeline li.result-rejected::before { background: var(--color-danger); }
+.event-timeline strong { overflow: hidden; color: var(--color-text-primary); font-size: var(--font-size-secondary); text-overflow: ellipsis; white-space: nowrap; }
+.event-timeline span { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.risk-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: var(--spacing-2); padding: var(--spacing-2) 0; border-bottom: 1px solid var(--color-border); color: var(--color-text-secondary); }
+.risk-row:last-child { border-bottom: 0; }
+.risk-row strong { color: var(--color-text-primary); }
+.risk-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--color-brand-600); }
+.risk-dot.risk-danger { background: var(--color-danger); }
+.risk-dot.risk-warning { background: var(--color-warning); }
+.anomaly-row { display: flex; align-items: center; gap: var(--spacing-2); padding: var(--spacing-2) 0; border-bottom: 1px solid var(--color-border); }
+.anomaly-row span { overflow: hidden; color: var(--color-text-secondary); font-size: var(--font-size-secondary); text-overflow: ellipsis; white-space: nowrap; }
 
 .page-desc {
   margin: var(--spacing-1) 0 0;
@@ -379,4 +445,5 @@ onMounted(load)
 .drawer-alert {
   margin-bottom: var(--spacing-3);
 }
+@media (max-width: 1050px) { .audit-results-grid { grid-template-columns: 1fr; } }
 </style>
