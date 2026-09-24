@@ -1,17 +1,27 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { getCommunity, updateCommunity, type CommunityResponse } from '@property-agent/api-client'
+import { getCommunity, listBuildings, listUnits, updateCommunity, type CommunityResponse } from '@property-agent/api-client'
 import { useAuthStore } from '@/stores/auth'
 import { errorMessage } from '@/shared/api/errors'
 import BuildingSection from './components/BuildingSection.vue'
 import UnitSection from './components/UnitSection.vue'
+import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 
 const auth = useAuthStore()
 const canEdit = auth.hasAnyRole(['ROLE-001'])
 
 const loading = ref(false)
 const community = ref<CommunityResponse | null>(null)
+const buildingTotal = ref(0)
+const unitTotal = ref(0)
+
+const summaryStats = computed(() => [
+  { label: '小区', value: community.value?.name ?? '-', note: community.value?.address || '暂无地址', tone: 'brand' as const, icon: 'building' as const },
+  { label: '楼栋数', value: buildingTotal.value, note: '当前小区楼栋', tone: 'success' as const, icon: 'chart' as const },
+  { label: '房屋数', value: unitTotal.value, note: '当前小区房屋', tone: 'ai' as const, icon: 'document' as const },
+  { label: '入住率', value: '-', note: '暂无可计算数据', tone: 'warning' as const, icon: 'clock' as const },
+])
 
 const editVisible = ref(false)
 const form = ref({ name: '', address: '' })
@@ -19,14 +29,18 @@ const submitting = ref(false)
 
 async function load() {
   loading.value = true
-  try {
-    const { data } = await getCommunity()
-    community.value = data ?? null
-  } catch (err) {
-    ElMessage.error(errorMessage(err, '加载小区信息失败'))
-  } finally {
-    loading.value = false
+  const [communityResult, buildingsResult, unitsResult] = await Promise.allSettled([
+    getCommunity(),
+    listBuildings(),
+    listUnits(),
+  ])
+  community.value = communityResult.status === 'fulfilled' ? (communityResult.value.data ?? null) : null
+  buildingTotal.value = buildingsResult.status === 'fulfilled' ? buildingsResult.value.data?.length ?? 0 : 0
+  unitTotal.value = unitsResult.status === 'fulfilled' ? unitsResult.value.data?.total ?? 0 : 0
+  if (communityResult.status === 'rejected') {
+    ElMessage.error(errorMessage(communityResult.reason, '加载小区信息失败'))
   }
+  loading.value = false
 }
 
 function openEdit() {
@@ -56,6 +70,16 @@ onMounted(load)
 
 <template>
   <div class="ledger-page">
+    <header class="page-heading">
+      <div>
+        <p class="page-path">业主与房屋 / 小区台账</p>
+        <h1>小区台账</h1>
+        <p>维护小区信息、楼栋与房屋结构，是业主与账单的主数据来源。</p>
+      </div>
+    </header>
+
+    <PrototypeStatGrid :items="summaryStats" />
+
     <div class="community-card">
       <div class="card-header">
         <h2 class="card-title">小区信息</h2>
@@ -96,6 +120,29 @@ onMounted(load)
 </template>
 
 <style scoped>
+.page-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-4);
+}
+
+.page-heading h1 {
+  margin: var(--spacing-1) 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h1);
+  line-height: var(--line-height-h1);
+}
+
+.page-heading p {
+  margin: var(--spacing-1) 0 0;
+  color: var(--color-text-secondary);
+}
+
+.page-path {
+  font-size: var(--font-size-secondary);
+}
+
 .ledger-page {
   display: flex;
   flex-direction: column;

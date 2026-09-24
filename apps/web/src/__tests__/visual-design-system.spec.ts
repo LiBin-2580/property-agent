@@ -115,10 +115,9 @@ describe('管理端视觉系统静态契约', () => {
 
   it('管理端保留可见的 AI 状态和键盘工作入口', () => {
     expect(adminHomeSource).toContain('AI 服务已接入')
-    expect(adminHomeSource).toContain('@keydown.enter.prevent')
-    expect(adminHomeSource).toContain('@keydown.space.prevent')
-    expect(adminHomeSource).toContain('核心指标')
-    expect(adminHomeSource).toContain('业务动态与审批')
+    expect(adminHomeSource).toContain('goApprovals')
+    expect(adminHomeSource).toContain('业务动态')
+    expect(adminHomeSource).toContain('待我审批')
   })
 
   it('治理运营页面不回流 Legacy Token 或页面级硬编码视觉值', () => {

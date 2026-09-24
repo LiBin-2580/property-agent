@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   createInternalAccount,
@@ -12,6 +12,7 @@ import {
   type InternalAccountResponse,
   type Role,
 } from '@property-agent/api-client'
+import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 
 const ROLE_OPTIONS: { value: Role; label: string }[] = [
   { value: 'ROLE-001', label: '经理/管理员' },
@@ -34,6 +35,13 @@ const query = reactive({
   limit: 20,
 })
 const page = ref(1)
+
+const summaryStats = computed(() => [
+  { label: '账号总数', value: total.value, note: '当前筛选结果', tone: 'brand' as const, icon: 'people' as const },
+  { label: '启用中', value: items.value.filter((item) => item.status === 'ACTIVE').length, note: '本页账号', tone: 'success' as const, icon: 'chart' as const },
+  { label: '已停用', value: items.value.filter((item) => item.status !== 'ACTIVE').length, note: '本页账号', tone: 'warning' as const, icon: 'clock' as const },
+  { label: '客服/财务在页', value: items.value.filter((item) => item.roles.some((r) => r === 'ROLE-002' || r === 'ROLE-003')).length, note: '本页账号', tone: 'ai' as const, icon: 'document' as const },
+])
 
 const dialogVisible = ref(false)
 const editing = ref<InternalAccountResponse | null>(null)
@@ -170,6 +178,16 @@ onMounted(load)
 
 <template>
   <div class="account-page">
+    <header class="page-heading">
+      <div>
+        <p class="page-path">管理系统 / 账号管理</p>
+        <h1>账号管理</h1>
+        <p>维护内部账号、角色分配与账号启停。</p>
+      </div>
+    </header>
+
+    <PrototypeStatGrid :items="summaryStats" />
+
     <div class="page-toolbar">
       <div class="filters">
         <el-select v-model="query.role" placeholder="全部角色" clearable class="filter-item" @change="load">
@@ -258,6 +276,34 @@ onMounted(load)
 </template>
 
 <style scoped>
+.page-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-4);
+}
+
+.page-heading h1 {
+  margin: var(--spacing-1) 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h1);
+  line-height: var(--line-height-h1);
+}
+
+.page-heading p {
+  margin: var(--spacing-1) 0 0;
+  color: var(--color-text-secondary);
+}
+
+.page-path {
+  font-size: var(--font-size-secondary);
+}
+
+.account-page {
+  display: grid;
+  gap: var(--spacing-4);
+}
+
 .page-toolbar {
   display: flex;
   justify-content: space-between;

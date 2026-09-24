@@ -98,8 +98,16 @@ onBeforeUnmount(stopPolling)
 
 <template>
   <div class="import-page">
+    <header class="page-heading">
+      <div>
+        <p class="page-path">业主与房屋 / 台账导入</p>
+        <h1>台账导入</h1>
+        <p>下载模板、上传 Excel，按行校验并二次确认后整批写入，失败不会留下部分数据。</p>
+      </div>
+    </header>
+
     <div class="page-head">
-      <h2 class="page-title">台账导入</h2>
+      <h2 class="page-title">导入向导</h2>
       <span v-if="batch" class="page-sub">批次 {{ batch.id }}</span>
     </div>
 
@@ -155,6 +163,29 @@ onBeforeUnmount(stopPolling)
 </template>
 
 <style scoped>
+.page-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-4);
+}
+
+.page-heading h1 {
+  margin: var(--spacing-1) 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h1);
+  line-height: var(--line-height-h1);
+}
+
+.page-heading p {
+  margin: var(--spacing-1) 0 0;
+  color: var(--color-text-secondary);
+}
+
+.page-path {
+  font-size: var(--font-size-secondary);
+}
+
 .import-page {
   display: flex;
   flex-direction: column;

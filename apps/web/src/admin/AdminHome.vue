@@ -1,11 +1,10 @@
 <script setup lang="ts">
 /**
- * PAGE-HOME-001：管理端首页。
+ * PAGE-HOME-001：管理端首页（AI 运营驾驶舱）。
  *
- * M8-6c 实现：
- * - 待办、超时工单、待审批、欠费、争议、暂停 Agent 摘要
- * - 不可用指标提示
- * - 授权导航
+ * 按原型「核心指标 → 业务动态 → 待我审批」组织；
+ * 不再使用入口宫格（Design System §6.1）。全部数字来自
+ * getDashboardSummary 真实字段，缺失显式用 '-' 或空态。
  */
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
@@ -13,6 +12,7 @@ import { ElMessage } from 'element-plus'
 import { getDashboardSummary, type DashboardSummary } from '@property-agent/api-client'
 import { useAuthStore } from '@/stores/auth'
 import { errorMessage } from '@/shared/api/errors'
+import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 
 const auth = useAuthStore()
 const router = useRouter()
@@ -22,24 +22,14 @@ const dashboard = ref<DashboardSummary | null>(null)
 const displayName = computed(() => auth.user?.displayName || auth.user?.username || '物业人员')
 const roles = computed(() => (auth.user?.roles ?? []).join(' / '))
 
-// 授权导航分区
-const entries = computed(() =>
-  [
-    { path: '/admin/accounts', title: '账号管理', desc: '内部账号与角色分配', roles: ['ROLE-001'] },
-    { path: '/admin/community', title: '小区台账', desc: '楼栋、房屋与小区设置', roles: ['ROLE-001', 'ROLE-002'] },
-    { path: '/admin/owner-contacts', title: '业主联系人', desc: '联系人信息维护', roles: ['ROLE-001', 'ROLE-002', 'ROLE-003'] },
-    { path: '/admin/owner-accounts', title: '业主账号', desc: '业主登录账号与密码', roles: ['ROLE-001', 'ROLE-002'] },
-    { path: '/admin/imports', title: '台账导入', desc: 'Excel 批量导入与确认', roles: ['ROLE-001'] },
-    { path: '/admin/knowledge', title: '知识库', desc: '客服知识条目管理', roles: ['ROLE-001', 'ROLE-002', 'ROLE-003'] },
-    { path: '/admin/work-orders', title: '工单管理', desc: '报修工单全流程', roles: ['ROLE-001', 'ROLE-002'] },
-    { path: '/admin/conversations', title: '客服对话', desc: '对话列表与消息', roles: ['ROLE-001', 'ROLE-002'] },
-    { path: '/admin/agent-controls', title: 'Agent 控制', desc: '暂停/恢复与失败任务', roles: ['ROLE-001', 'ROLE-002', 'ROLE-003'] },
-    { path: '/admin/approvals', title: '审批队列', desc: '待审批工单', roles: ['ROLE-001', 'ROLE-002', 'ROLE-003'] },
-    { path: '/admin/billing/bills', title: '账单与缴费', desc: '账单管理与缴费记录', roles: ['ROLE-001', 'ROLE-003'] },
-    { path: '/admin/collection', title: '催缴管理', desc: '催缴任务与提醒', roles: ['ROLE-001', 'ROLE-003'] },
-    { path: '/admin/audit-events', title: '审计查询', desc: '操作审计与追溯', roles: ['ROLE-001', 'ROLE-002', 'ROLE-003', 'ROLE-004'] },
-  ].filter((entry) => auth.hasAnyRole(entry.roles)),
-)
+const summaryStats = computed(() => [
+  { label: '我的待办', value: dashboard.value?.pendingWorkItems ?? '-', note: '需要跟进的工作项', tone: 'brand' as const, icon: 'document' as const },
+  { label: '超时工单', value: dashboard.value?.overdueWorkOrders ?? '-', note: '需要关注的服务请求', tone: 'warning' as const, icon: 'clock' as const },
+  { label: '待审批', value: dashboard.value?.pendingApprovals ?? '-', note: '人工确认队列', tone: 'danger' as const, icon: 'alert' as const },
+  { label: '服务争议', value: dashboard.value?.activeDisputes ?? '-', note: '需要协调的事项', tone: 'success' as const, icon: 'chart' as const },
+])
+
+const pausedAgents = computed(() => dashboard.value?.pausedAgents ?? [])
 
 const unavailableCount = computed(() => {
   // Count null metrics as unavailable
@@ -66,73 +56,28 @@ async function loadDashboard() {
   }
 }
 
-function openEntry(path: string) {
-  void router.push(path)
+function goApprovals() {
+  void router.push('/admin/approvals')
 }
 
 onMounted(loadDashboard)
 </script>
 
 <template>
-  <div class="admin-home">
-    <section class="welcome">
-      <div class="welcome-copy">
-        <span class="page-kicker">AI 运营驾驶舱</span>
-        <h1>{{ displayName }}，欢迎回来</h1>
-        <p v-if="roles" class="roles">当前身份：{{ roles }}</p>
+  <div v-loading="loading" class="admin-home">
+    <header class="page-heading">
+      <div>
+        <p class="page-path">首页 / 工作台</p>
+        <h1>工作台</h1>
+        <p>欢迎回来，{{ displayName }}<span v-if="roles">（{{ roles }}）</span>。以下为核心运营指标与需要您处理的事项。</p>
       </div>
       <span class="ai-status" aria-label="AI 服务状态正常">
         <span class="ai-orb" aria-hidden="true" />
         AI 服务已接入
       </span>
-    </section>
+    </header>
 
-    <section v-loading="loading" class="summary-section">
-      <div class="section-heading">
-        <div>
-          <span class="section-kicker">运营摘要</span>
-          <h2>核心指标</h2>
-        </div>
-        <span class="section-caption">数据来自当前小区业务状态</span>
-      </div>
-      <div class="summary-grid">
-        <el-card class="summary-card" shadow="never">
-          <div class="metric-label">我的待办</div>
-          <div class="metric-value">{{ dashboard?.pendingWorkItems ?? '-' }}</div>
-          <div class="metric-context">需要跟进的工作项</div>
-        </el-card>
-        <el-card class="summary-card" shadow="never">
-          <div class="metric-label">超时工单</div>
-          <div class="metric-value">{{ dashboard?.overdueWorkOrders ?? '-' }}</div>
-          <div class="metric-context">需要关注的服务请求</div>
-        </el-card>
-        <el-card class="summary-card metric-card-ai" shadow="never">
-          <div class="metric-label">待审批</div>
-          <div class="metric-value">{{ dashboard?.pendingApprovals ?? '-' }}</div>
-          <div class="metric-context">人工确认队列</div>
-        </el-card>
-        <el-card class="summary-card" shadow="never">
-          <div class="metric-label">服务争议</div>
-          <div class="metric-value">{{ dashboard?.activeDisputes ?? '-' }}</div>
-          <div class="metric-context">需要协调的事项</div>
-        </el-card>
-        <el-card class="summary-card" shadow="never">
-          <div class="metric-label">暂停 Agent</div>
-          <div class="metric-value">{{ dashboard?.pausedAgents?.length ?? '-' }}</div>
-          <div class="metric-context">当前暂停的自动化任务</div>
-        </el-card>
-        <el-card class="summary-card" shadow="never">
-          <div class="metric-label">欠费</div>
-          <div class="metric-value">
-            {{ dashboard?.arrearsSummary ? `${dashboard.arrearsSummary.count} 笔` : '-' }}
-          </div>
-          <div v-if="dashboard?.arrearsSummary" class="metric-context">
-            {{ dashboard.arrearsSummary.amount }}
-          </div>
-          <div v-else class="metric-context">当前暂无可用数据</div>
-        </el-card>
-      </div>
-    </section>
+    <PrototypeStatGrid :items="summaryStats" />
 
     <el-alert
       v-if="unavailableCount > 0"
@@ -144,34 +89,53 @@ onMounted(loadDashboard)
       class="unavailable-alert"
     />
 
-    <section class="entry-section">
-      <div class="section-heading">
-        <div>
-          <span class="section-kicker">业务动态与审批</span>
-          <h2>工作入口</h2>
+    <section class="dashboard-grid">
+      <article class="dashboard-panel">
+        <div class="panel-heading">
+          <h2>业务动态</h2>
+          <span class="panel-caption">暂停 Agent 与欠费摘要</span>
         </div>
-        <span class="section-caption">按权限展示可用功能</span>
-      </div>
-      <div class="entry-grid">
-        <el-card
-          v-for="entry in entries"
-          :key="entry.path"
-          class="entry-card"
-          shadow="hover"
-          tabindex="0"
-          role="button"
-          :aria-label="`打开${entry.title}`"
-          @click="openEntry(entry.path)"
-          @keydown.enter.prevent="openEntry(entry.path)"
-          @keydown.space.prevent="openEntry(entry.path)"
-        >
-          <div class="entry-card-header">
-            <h3>{{ entry.title }}</h3>
-            <span class="entry-arrow" aria-hidden="true">↗</span>
+        <div class="dynamic-row">
+          <div class="dynamic-block">
+            <h3>暂停 Agent</h3>
+            <el-empty
+              v-if="!pausedAgents.length"
+              description="当前没有暂停的 Agent 范围"
+              :image-size="48"
+            />
+            <ul v-else class="pause-list">
+              <li v-for="(item, index) in pausedAgents" :key="index">
+                <strong>{{ item.scopeName || '未命名范围' }}</strong>
+                <span>{{ item.reason || '未填写原因' }}</span>
+              </li>
+            </ul>
           </div>
-          <p>{{ entry.desc }}</p>
-        </el-card>
-      </div>
+          <div class="dynamic-block">
+            <h3>欠费摘要</h3>
+            <template v-if="dashboard?.arrearsSummary">
+              <div class="arrears-total">
+                <strong>{{ dashboard.arrearsSummary.count }} 笔</strong>
+                <span>{{ dashboard.arrearsSummary.amount }}</span>
+              </div>
+              <p class="dynamic-note">当前小区欠费账单数量与合计金额</p>
+            </template>
+            <el-empty v-else description="暂无可用欠费数据" :image-size="48" />
+          </div>
+        </div>
+      </article>
+
+      <article class="dashboard-panel">
+        <div class="panel-heading">
+          <h2>待我审批</h2>
+          <span class="panel-caption">L2 人工审批队列</span>
+        </div>
+        <div class="approval-total">
+          <strong>{{ dashboard?.pendingApprovals ?? '-' }}</strong>
+          <span>项等待审批</span>
+        </div>
+        <p class="dynamic-note">人工确认对象快照、风险等级与执行影响后再批准、退回或拒绝。</p>
+        <el-button type="primary" @click="goApprovals">前往审批队列</el-button>
+      </article>
     </section>
   </div>
 </template>
@@ -180,50 +144,39 @@ onMounted(loadDashboard)
 .admin-home {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-8);
-}
-
-.welcome {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
   gap: var(--spacing-6);
 }
 
-.page-kicker,
-.section-kicker {
-  display: block;
-  color: var(--color-brand-600);
-  font-size: var(--font-size-secondary);
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  line-height: var(--line-height-secondary);
-  text-transform: uppercase;
+.page-heading,
+.panel-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-4);
 }
 
-.welcome h1,
-.section-heading h2 {
-  margin: var(--spacing-2) 0 0;
+.page-heading h1 {
+  margin: var(--spacing-1) 0;
   color: var(--color-text-primary);
-}
-
-.welcome h1 {
   font-size: var(--font-size-h1);
   line-height: var(--line-height-h1);
 }
 
-.roles {
-  margin: var(--spacing-2) 0 0;
+.page-heading p {
+  margin: var(--spacing-1) 0 0;
   color: var(--color-text-secondary);
-  font-size: var(--font-size-body);
+}
+
+.page-path {
+  font-size: var(--font-size-secondary);
 }
 
 .ai-status {
   display: inline-flex;
   align-items: center;
   gap: var(--spacing-2);
-  flex-shrink: 0;
-  padding: var(--spacing-2) var(--spacing-3);
+  flex: 0 0 auto;
+  padding: var(--spacing-2) var(--spacing-4);
   border: 1px solid var(--color-ai-100);
   border-radius: var(--radius-pill);
   background: var(--color-ai-50);
@@ -233,165 +186,129 @@ onMounted(loadDashboard)
 }
 
 .ai-orb {
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
-  background: var(--color-ai-500);
-  box-shadow: 0 0 0 4px var(--color-ai-100);
+  background: linear-gradient(135deg, var(--color-brand-500), var(--color-ai-500));
 }
 
-.summary-section,
-.entry-section {
-  display: flex;
-  flex-direction: column;
+.unavailable-alert {
+  margin-bottom: var(--spacing-2);
+}
+
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr);
   gap: var(--spacing-4);
+  align-items: start;
 }
 
-.section-heading {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--spacing-4);
+.dashboard-panel {
+  min-width: 0;
+  padding: var(--spacing-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
 }
 
-.section-heading h2 {
+.panel-heading {
+  align-items: center;
+  margin-bottom: var(--spacing-4);
+  border-bottom: 1px solid var(--color-border);
+  padding-bottom: var(--spacing-3);
+}
+
+.panel-heading h2 {
+  margin: 0;
+  color: var(--color-text-primary);
   font-size: var(--font-size-h2);
   line-height: var(--line-height-h2);
 }
 
-.section-caption {
+.panel-caption {
   color: var(--color-text-secondary);
   font-size: var(--font-size-secondary);
 }
 
-.summary-grid {
+.dynamic-row {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: 1fr 1fr;
   gap: var(--spacing-4);
 }
 
-.summary-card {
-  min-height: 142px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-sm);
-}
-
-.summary-card :deep(.el-card__body) {
-  padding: var(--spacing-5);
-}
-
-.metric-card-ai {
-  border-color: var(--color-ai-100);
-  background: linear-gradient(135deg, var(--color-surface) 0%, var(--color-ai-50) 100%);
-}
-
-.metric-label {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-secondary);
-  font-weight: 600;
-  line-height: var(--line-height-secondary);
-}
-
-.metric-value {
-  margin-top: var(--spacing-2);
-  color: var(--color-text-primary);
-  font-size: var(--font-size-display);
-  font-weight: 700;
-  line-height: var(--line-height-display);
-}
-
-.metric-context {
-  margin-top: var(--spacing-2);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-secondary);
-  line-height: var(--line-height-secondary);
-}
-
-.unavailable-alert {
-  margin: 0;
-}
-
-.entry-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--spacing-4);
-}
-
-.entry-card {
-  cursor: pointer;
-  min-height: 112px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  transition: border-color var(--duration-interaction) ease, box-shadow var(--duration-interaction) ease,
-    transform var(--duration-interaction) ease;
-}
-
-.entry-card:hover {
-  border-color: var(--color-brand-200);
-  transform: translateY(-2px);
-}
-
-.entry-card:focus-visible {
-  outline: none;
-  box-shadow: var(--shadow-focus);
-}
-
-.entry-card :deep(.el-card__body) {
-  padding: var(--spacing-5);
-}
-
-.entry-card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--spacing-3);
-}
-
-.entry-card h3 {
-  margin: 0;
+.dynamic-block h3 {
+  margin: 0 0 var(--spacing-3);
   color: var(--color-text-primary);
   font-size: var(--font-size-h3);
   line-height: var(--line-height-h3);
 }
 
-.entry-arrow {
-  color: var(--color-brand-600);
-  font-size: var(--font-size-h3);
-  font-weight: 700;
+.pause-list {
+  display: grid;
+  gap: var(--spacing-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.entry-card p {
-  margin: var(--spacing-3) 0 0;
+.pause-list li {
+  display: grid;
+  gap: var(--spacing-1);
+  padding: var(--spacing-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-soft);
+}
+
+.pause-list strong {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-body);
+}
+
+.pause-list span,
+.dynamic-note {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-secondary);
+  line-height: var(--line-height-secondary);
+}
+
+.arrears-total,
+.approval-total {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacing-2);
+  margin-bottom: var(--spacing-2);
+}
+
+.arrears-total strong,
+.approval-total strong {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h1);
+  line-height: var(--line-height-h1);
+}
+
+.arrears-total span,
+.approval-total span {
   color: var(--color-text-secondary);
   font-size: var(--font-size-body);
-  line-height: var(--line-height-body);
+}
+
+.dynamic-note {
+  margin: 0 0 var(--spacing-4);
+}
+
+.approval-total {
+  margin-top: var(--spacing-2);
 }
 
 @media (max-width: 1100px) {
-  .summary-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .entry-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .dashboard-grid {
+    grid-template-columns: 1fr;
   }
 }
 
-@media (max-width: 767px) {
-  .welcome,
-  .section-heading {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .ai-status {
-    align-self: flex-start;
-  }
-
-  .summary-grid,
-  .entry-grid {
+@media (max-width: 640px) {
+  .dynamic-row {
     grid-template-columns: 1fr;
   }
 }

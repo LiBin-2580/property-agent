@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   createKnowledgeArticle,
@@ -12,6 +12,7 @@ import {
 } from '@property-agent/api-client'
 import { useAuthStore } from '@/stores/auth'
 import { errorMessage } from '@/shared/api/errors'
+import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 
 const STATUS_TEXT: Record<string, string> = {
   DRAFT: '草稿',
@@ -37,6 +38,13 @@ const query = reactive({
   limit: 20,
 })
 const page = ref(1)
+
+const summaryStats = computed(() => [
+  { label: '知识条目', value: total.value, note: '当前筛选结果', tone: 'brand' as const, icon: 'document' as const },
+  { label: '已发布', value: items.value.filter((item) => item.status === 'PUBLISHED').length, note: '本页条目', tone: 'success' as const, icon: 'chart' as const },
+  { label: '草稿', value: items.value.filter((item) => item.status === 'DRAFT').length, note: '本页条目', tone: 'warning' as const, icon: 'clock' as const },
+  { label: '分类数', value: new Set(items.value.map((item) => item.category).filter(Boolean)).size, note: '本页覆盖分类', tone: 'ai' as const, icon: 'building' as const },
+])
 
 const dialogVisible = ref(false)
 const editingId = ref('')
@@ -191,6 +199,16 @@ onMounted(load)
 
 <template>
   <div class="knowledge-page">
+    <header class="page-heading">
+      <div>
+        <p class="page-path">客服中心 / 知识库</p>
+        <h1>知识库</h1>
+        <p>维护客服 Agent 自动回答的依据条目，发布后立即生效。</p>
+      </div>
+    </header>
+
+    <PrototypeStatGrid :items="summaryStats" />
+
     <div class="page-toolbar">
       <div class="filters">
         <el-select v-model="query.status" placeholder="全部状态" clearable class="status-select" @change="search">
@@ -279,6 +297,34 @@ onMounted(load)
 </template>
 
 <style scoped>
+.page-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-4);
+}
+
+.page-heading h1 {
+  margin: var(--spacing-1) 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h1);
+  line-height: var(--line-height-h1);
+}
+
+.page-heading p {
+  margin: var(--spacing-1) 0 0;
+  color: var(--color-text-secondary);
+}
+
+.page-path {
+  font-size: var(--font-size-secondary);
+}
+
+.knowledge-page {
+  display: grid;
+  gap: var(--spacing-4);
+}
+
 .page-toolbar {
   display: flex;
   justify-content: space-between;

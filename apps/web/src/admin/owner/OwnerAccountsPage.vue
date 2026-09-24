@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   createOwnerAccount,
@@ -13,6 +13,7 @@ import {
 } from '@property-agent/api-client'
 import { useAuthStore } from '@/stores/auth'
 import { errorMessage } from '@/shared/api/errors'
+import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 
 const PHONE_PATTERN = /^1[3-9]\d{9}$/
 
@@ -28,6 +29,13 @@ const query = reactive({
   limit: 20,
 })
 const page = ref(1)
+
+const summaryStats = computed(() => [
+  { label: '业主账号', value: total.value, note: '当前筛选结果', tone: 'brand' as const, icon: 'people' as const },
+  { label: '正常', value: items.value.filter((item) => item.status === 'ACTIVE').length, note: '本页账号', tone: 'success' as const, icon: 'chart' as const },
+  { label: '已停用', value: items.value.filter((item) => item.status !== 'ACTIVE').length, note: '本页账号', tone: 'warning' as const, icon: 'clock' as const },
+  { label: '已绑定房屋', value: items.value.reduce((sum, item) => sum + (item.units?.length ?? 0), 0), note: '本页账号房屋数', tone: 'ai' as const, icon: 'building' as const },
+])
 
 const dialogVisible = ref(false)
 const contactLoading = ref(false)
@@ -217,6 +225,16 @@ onMounted(load)
 
 <template>
   <div class="owner-accounts-page">
+    <header class="page-heading">
+      <div>
+        <p class="page-path">业主与房屋 / 业主账号</p>
+        <h1>业主账号</h1>
+        <p>管理业主登录账号、房屋绑定与账号启停。</p>
+      </div>
+    </header>
+
+    <PrototypeStatGrid :items="summaryStats" />
+
     <div class="page-toolbar">
       <div class="filters">
         <el-input
@@ -324,6 +342,34 @@ onMounted(load)
 </template>
 
 <style scoped>
+.page-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-4);
+}
+
+.page-heading h1 {
+  margin: var(--spacing-1) 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h1);
+  line-height: var(--line-height-h1);
+}
+
+.page-heading p {
+  margin: var(--spacing-1) 0 0;
+  color: var(--color-text-secondary);
+}
+
+.page-path {
+  font-size: var(--font-size-secondary);
+}
+
+.owner-accounts-page {
+  display: grid;
+  gap: var(--spacing-4);
+}
+
 .page-toolbar {
   display: flex;
   justify-content: space-between;
