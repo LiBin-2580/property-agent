@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.130.0
+version: 1.131.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -118,12 +118,12 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 
 ## 进行中
 
-- P014-UI-7 15 菜单原型细节补齐：账号、小区台账、业主联系人、业主账号、台账导入、知识库、工单列表七页已补主/辅分区；其余八页沿用已实现分区。真实字段和明确空态替代原型虚构数据。七页 1440×900 浏览器无整页横向溢出，账号、联系人详情、工单、知识库和导入已做可见检查；typecheck/build 通过，Lint 0 error/55 条既有 warning。本轮未运行 Web 自动测试和写操作复验，待验收后关闭 UI-7。
-- P012（三端可信智能运营视觉迁移）：**Active v1.1.0，待负责人确认移动端与三端收口边界**。已审计全局 Token、Element Plus 主题、字体依赖、37 个 Vue 文件和编码规范残留；管理端实现已拆至 P013，本计划保留业主/维修 H5 清理、临时兼容别名删除和三端最终验收。
+- P014-UI-7 / UI-12 管理端 15 菜单：UI-7 的七页辅助区已补齐；UI-12 已实现账号同屏样板、管理端局部 Token、共享摘要卡和 15 菜单默认首屏，15/15 路由无整页横向溢出。账号双截图与静态门禁见 `evidence/P014-UI-12-visual-fidelity.md`；后续 API 候选见 P014 §“后续 API 候选清单”。筛选、详情、弹窗和写链路尚未逐项复验，UI-7/UI-12 保持进行中。
+- P012（三端可信智能运营视觉迁移）：**Active v1.2.0，待负责人确认移动端与三端收口边界**。已审计全局 Token、Element Plus 主题、字体依赖、37 个 Vue 文件和编码规范残留；管理端 P014 使用 Design System §6.1 局部原型蓝规则，业主/维修共享靛蓝不变。本计划保留业主/维修 H5 清理、临时兼容别名删除和三端最终验收。
 
 ## 下一步
 
-1. **P014-UI-7 细节验收**：复核七页真实数据状态及已有八页主/辅分区，补 Web 自动门禁与现有写链路回归证据后归档。
+1. **P014-UI-12 高还原**：继续逐页检查 15 菜单的筛选、详情、弹窗和空态，按可见差异定点修正；复核七页真实数据状态及已有八页主/辅分区。UI-7 的 Web 自动门禁与现有写链路回归证据仍待补齐。
 2. **P012 移动端与三端收口**：按负责人确认的边界迁移登录、业主和维修 H5，删除临时兼容别名并执行三端 Legacy 最终清零。
 3. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 `WORK_ITEM_COMPLETED / PENDING → DONE`；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
 4. **M9 性能与比赛交付**：人工证据完成后，启动容量、性能、eval、恢复演练和比赛交付包。
@@ -147,9 +147,9 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - `docs/plans/completed/P009-m8-agent-governance-audit-and-operations.md`（已完成并归档，2026-09-21；M8 Agent 治理、审计与运营看板交付，UAT follow-up Review Approved）
 - `docs/plans/completed/P010-m10-uat-issue-fixes.md`（已完成并归档，2026-09-21；M10 UAT 问题修复交付，P010-01～15 Review Approved）
 - `docs/plans/completed/P011-m9-demo-experience-improvements.md`（已完成并归档，2026-09-21；M9 演示环境与 Agent 可观察性改进交付，Independent Review Approved）
-- `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.1.0；三端视觉迁移总控，管理端拆至 P013，移动端与最终清零待确认）
+- `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.2.0；三端视觉迁移总控，管理端原型蓝局部覆写，保留移动端与最终收口）
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均验收完成）
-- `docs/plans/active/P014-admin-prototype-layout-refinement.md`（七页返工已获签收；P014-UI-7 因辅助区遗漏重新打开，细节补齐与验收进行中）
+- `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.0；七页返工已获签收，UI-7 复核与 UI-12 高还原进行中）
 
 ## 当前验证状态
 

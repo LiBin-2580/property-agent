@@ -224,11 +224,15 @@ onMounted(() => {
             </div>
           </div>
           <div class="role-grid">
-            <div v-for="role in roleOverview" :key="role.value" class="role-card">
-              <span class="role-count">{{ role.count }}</span>
-              <strong>{{ role.label }}</strong>
+            <div v-for="role in roleOverview" :key="role.value" class="role-card" :class="`role-${role.value}`">
+              <div class="role-card-heading">
+                <span class="role-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="4" /></svg></span>
+                <div>
+                  <strong>{{ role.label }}</strong>
+                  <span class="role-count">{{ role.count }} 人</span>
+                </div>
+              </div>
               <span class="role-description">{{ role.description }}</span>
-              <span class="role-code">{{ role.value }} · 本页账号</span>
             </div>
           </div>
         </section>
@@ -254,23 +258,23 @@ onMounted(() => {
           </div>
 
           <el-table v-loading="loading" :data="items" border stripe>
-            <el-table-column prop="username" label="账号" min-width="140" />
-            <el-table-column prop="displayName" label="姓名" min-width="120" />
-            <el-table-column label="角色" min-width="200">
+            <el-table-column prop="username" label="账号" min-width="110" />
+            <el-table-column prop="displayName" label="姓名" min-width="100" />
+            <el-table-column label="角色" min-width="130">
               <template #default="{ row }">
                 <el-tag v-for="r in row.roles" :key="r" class="role-tag" size="small">
                   {{ ROLE_LABEL[r] ?? r }}
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="状态" width="90">
+            <el-table-column label="状态" width="75">
               <template #default="{ row }">
                 <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'" size="small">
                   {{ row.status === 'ACTIVE' ? '正常' : '停用' }}
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="300" fixed="right">
+            <el-table-column label="操作" min-width="235">
               <template #default="{ row }">
                 <el-button size="small" @click="openEdit(asAccount(row))">编辑</el-button>
                 <el-button size="small" @click="confirmReset(asAccount(row))">重置密码</el-button>
@@ -383,31 +387,28 @@ onMounted(() => {
   font-size: var(--font-size-secondary);
 }
 
-.account-page {
-  display: grid;
-  gap: var(--spacing-4);
-}
+.account-page { display: grid; gap: var(--spacing-3); }
 
 .account-content {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 300px);
+  grid-template-columns: minmax(0, 2.2fr) minmax(280px, .9fr);
   align-items: start;
-  gap: var(--spacing-4);
+  gap: var(--spacing-3);
   min-width: 0;
 }
 
 .account-main,
 .account-aside {
   display: grid;
-  gap: var(--spacing-4);
+  gap: var(--spacing-3);
   min-width: 0;
 }
 
 .account-panel {
   min-width: 0;
-  padding: var(--spacing-5);
+  padding: var(--admin-panel-padding);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--color-surface);
   box-shadow: var(--shadow-sm);
 }
@@ -417,7 +418,7 @@ onMounted(() => {
   align-items: start;
   justify-content: space-between;
   gap: var(--spacing-3);
-  margin-bottom: var(--spacing-4);
+  margin-bottom: var(--spacing-3);
 }
 
 .panel-heading h2 {
@@ -429,7 +430,6 @@ onMounted(() => {
 .panel-heading p,
 .panel-empty,
 .role-description,
-.role-code,
 .activity-list time {
   color: var(--color-text-secondary);
   font-size: var(--font-size-secondary);
@@ -441,24 +441,44 @@ onMounted(() => {
 
 .role-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--spacing-3);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--spacing-2);
 }
 
 .role-card {
   display: grid;
-  gap: var(--spacing-1);
-  padding: var(--spacing-4);
+  align-content: start;
+  gap: var(--spacing-2);
+  padding: var(--spacing-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-surface-soft);
 }
 
+.role-card-heading { display: flex; align-items: center; gap: var(--spacing-2); }
+.role-card-heading > div { display: grid; gap: var(--spacing-1); }
+.role-card-heading strong { font-size: var(--font-size-secondary); }
+.role-icon {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: var(--radius-md);
+  background: var(--color-brand-600);
+  color: var(--color-surface);
+}
+.role-icon svg { width: 20px; height: 20px; }
 .role-count {
-  color: var(--color-brand-600);
-  font-size: var(--font-size-h2);
+  display: block;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h3);
   font-weight: 700;
 }
+
+.role-ROLE-002 .role-icon { background: var(--color-success); }
+.role-ROLE-003 .role-icon { background: var(--color-admin-violet); }
+.role-ROLE-004 .role-icon { background: var(--color-warning); }
 
 .activity-list {
   display: grid;
@@ -511,6 +531,7 @@ onMounted(() => {
 }
 
 @media (max-width: 1100px) {
+  .role-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .account-content {
     grid-template-columns: minmax(0, 1fr);
   }

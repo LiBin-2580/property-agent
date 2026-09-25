@@ -50,7 +50,7 @@ async function logout() {
       aria-label="关闭管理端导航"
       @click="closeMobileMenu"
     />
-    <el-aside width="240px" class="admin-aside" :class="{ 'is-open': mobileMenuOpen }">
+    <el-aside width="228px" class="admin-aside" :class="{ 'is-open': mobileMenuOpen }">
       <div class="admin-brand-row">
         <div class="admin-brand-block">
           <span class="admin-brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1V10Z" fill="currentColor" /><path d="M9 21v-6h6v6" stroke="var(--color-nav)" stroke-width="1.5" stroke-linejoin="round" /></svg></span>
@@ -146,7 +146,7 @@ async function logout() {
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  background: var(--color-nav);
+  background: linear-gradient(180deg, var(--color-admin-nav-start), var(--color-admin-nav-end));
   border-right: 1px solid color-mix(in srgb, var(--color-surface) 10%, transparent);
   color: var(--color-surface);
   transition: width var(--duration-overlay) ease, transform var(--duration-overlay) ease;
@@ -160,7 +160,7 @@ async function logout() {
 }
 
 .admin-brand-row {
-  min-height: 88px;
+  min-height: 64px;
   padding: 0 var(--spacing-6);
   justify-content: space-between;
   border-bottom: 1px solid color-mix(in srgb, var(--color-surface) 10%, transparent);
@@ -172,8 +172,8 @@ async function logout() {
 
 .admin-brand-mark {
   display: inline-grid;
-  width: 32px;
-  height: 32px;
+  width: 38px;
+  height: 38px;
   place-items: center;
   border-radius: var(--radius-md);
   background: linear-gradient(145deg, var(--color-brand-500), var(--color-ai-500));
@@ -200,13 +200,13 @@ async function logout() {
 
 .admin-menu {
   border-right: none;
-  padding: var(--spacing-5) var(--spacing-2);
+  padding: var(--spacing-3) var(--spacing-2);
   background: transparent;
   --el-menu-bg-color: transparent;
   --el-menu-text-color: color-mix(in srgb, var(--color-surface) 72%, transparent);
   --el-menu-active-color: var(--color-surface);
   --el-menu-hover-bg-color: color-mix(in srgb, var(--color-brand-500) 22%, transparent);
-  --el-menu-item-height: 48px;
+  --el-menu-item-height: 47px;
   --el-menu-sub-item-height: 40px;
 }
 
@@ -214,7 +214,7 @@ async function logout() {
 .admin-menu :deep(.el-sub-menu__title) {
   margin: var(--spacing-1) 0;
   border-radius: var(--radius-sm);
-  line-height: 48px;
+  line-height: 47px;
   transition: background-color var(--duration-interaction) ease, color var(--duration-interaction) ease;
 }
 
@@ -241,9 +241,10 @@ async function logout() {
   align-items: center;
   justify-content: space-between;
   height: 64px;
-  padding: 0 var(--spacing-6);
+  padding: 0 var(--admin-content-inline);
   border-bottom: 1px solid var(--color-border);
-  background: var(--color-surface);
+  background: color-mix(in srgb, var(--color-surface) 94%, transparent);
+  backdrop-filter: blur(var(--admin-header-blur));
 }
 
 .admin-header-title {
@@ -312,7 +313,7 @@ async function logout() {
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: var(--spacing-6);
+  padding: var(--spacing-5) var(--admin-content-inline) var(--spacing-8);
 }
 
 .mobile-menu-button,

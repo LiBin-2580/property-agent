@@ -1,7 +1,7 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.87.0
+version: 1.88.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -57,8 +57,8 @@ related_documents:
 | `docs/08-quality-spec.md` | 测试、质量门禁和验收方法（Active v1.3.13） | Active | 李彬 |
 | `docs/09-delivery-plan.md` | 完整 V1 里程碑和交付顺序 | Active | 李彬 |
 | `docs/traceability-matrix.md` | 需求到设计、API、验收和测试的映射 | Active | 李彬 |
-| `docs/design-system.md` | 三端“可信智能运营”视觉基线：Design Token、布局、Agent/Risk 语义与 Review 门禁（Active v2.0.2） | Active | 李彬 |
-| `docs/coding-conventions.md` | Java、Python 与三端前端编码约定（含视觉 Token 与截图 Review 纪律，Active v1.3.0） | Active | 李彬 |
+| `docs/design-system.md` | 三端“可信智能运营”视觉基线：Design Token、布局、Agent/Risk 语义与 Review 门禁（Active v2.1.0，管理端原型局部规则） | Active | 李彬 |
+| `docs/coding-conventions.md` | Java、Python 与三端前端编码约定（含管理端局部 Token 与截图 Review 纪律，Active v1.4.0） | Active | 李彬 |
 
 ## 过程文档
 
@@ -83,9 +83,9 @@ related_documents:
 - `docs/plans/completed/P009-m8-agent-governance-audit-and-operations.md`（已完成并归档，2026-09-21；M8 Agent 治理、审计与运营看板交付，UAT follow-up Review Approved）
 - `docs/plans/completed/P010-m10-uat-issue-fixes.md`（已完成并归档，2026-09-21；M10 UAT 问题修复交付，P010-01～15 Review Approved）
 - `docs/plans/completed/P011-m9-demo-experience-improvements.md`（已完成并归档，2026-09-21；M9 演示环境与 Agent 可观察性改进交付，Independent Review Approved）
-- `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.1.0；三端可信智能运营视觉迁移总控，管理端拆分至 P013，保留移动端与三端最终收口）
+- `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.2.0；三端可信智能运营视觉迁移总控，管理端 P014 采用原型蓝局部规则，保留移动端与三端最终收口）
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均完成，负责人接受验收豁免）
-- `docs/plans/active/P014-admin-prototype-layout-refinement.md`（七页返工已签收；P014-UI-7 因 15 菜单辅助区细节遗漏重新打开，任务 Spec 位于 `tasks/`）
+- `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.0；七页返工已签收，P014-UI-7 细节复核及 UI-12 管理端高还原进行中；后续 API 候选已列出）
 
 Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~17、P007→V18~V20、P008→V21~V22、P009→V23~V24（已确认占用），见 `docs/PLANS.md` §2。
 

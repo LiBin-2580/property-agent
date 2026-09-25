@@ -83,3 +83,75 @@ html:root {
 body {
   margin: 0;
 }
+
+/* 管理端原型蓝只影响管理端路由；弹窗传送到 body 时仍读取根节点 Token。 */
+html:root:has(.admin-layout) .admin-layout .el-button--primary:not(.is-link):not(.is-plain):not(.is-disabled) {
+  background: linear-gradient(135deg, var(--color-brand-600), var(--color-admin-button-end));
+  border-color: var(--color-brand-600);
+  box-shadow: var(--shadow-admin-button);
+}
+
+html:root:has(.admin-layout) .admin-layout .el-button--primary:not(.is-link):not(.is-plain):not(.is-disabled):hover {
+  filter: brightness(1.06);
+}
+
+html:root:has(.admin-layout) .admin-layout :is(
+  .panel-heading h2, .support-heading h2, h2.panel-title,
+  .contact-panel > h2, .owner-account-panel > h2, .workorder-panel > h2,
+  .knowledge-panel > h2, .dashboard-panel > h2, .community-card h2.card-title,
+  .import-page .page-head > h2
+) {
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-text-primary);
+  font-size: var(--admin-panel-heading-size);
+}
+
+html:root:has(.admin-layout) .admin-layout :is(
+  .panel-heading h2, .support-heading h2, h2.panel-title,
+  .contact-panel > h2, .owner-account-panel > h2, .workorder-panel > h2,
+  .knowledge-panel > h2, .dashboard-panel > h2, .community-card h2.card-title,
+  .import-page .page-head > h2
+)::before {
+  display: inline-block;
+  width: var(--spacing-1);
+  height: 23px;
+  margin-right: var(--spacing-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-brand-600);
+  content: '';
+}
+
+/* 15 个菜单共用紧凑的原型网格节奏；只作用于管理端内容区。 */
+html:root:has(.admin-layout) .admin-main :is(
+  .admin-home, .approval-page, .audit-page, .agent-control-page,
+  .billing-page, .bills-page, .conversation-list-page, .generation-page,
+  .ledger-page, .collection-page, .knowledge-page, .import-page,
+  .work-orders, .owner-page, .owner-accounts-page
+) {
+  gap: var(--spacing-3);
+}
+
+html:root:has(.admin-layout) .admin-main :is(
+  .dashboard-panel, .approval-list-panel, .approval-detail-panel, .support-panel,
+  .audit-panel, .insight-panel, .agent-panel, .agent-support-panel,
+  .standard-panel, .standard-support-panel, .bills-panel, .bill-side-panel,
+  .conversation-panel, .conversation-focus-panel, .collection-panel,
+  .collection-support-panel, .knowledge-panel, .import-panel,
+  .workorder-panel, .contact-panel, .owner-account-panel, .community-card
+) {
+  padding: var(--admin-panel-padding);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+}
+
+html:root:has(.admin-layout) .admin-main :is(
+  .dashboard-grid, .approval-workspace, .approval-support-grid,
+  .audit-results-grid, .audit-insights, .agent-support-grid,
+  .standard-support-grid, .bill-overview-grid, .bills-workspace,
+  .conversation-workspace, .collection-support-grid, .ledger-overview,
+  .ledger-aside, .import-content, .workorder-content, .workorder-aside,
+  .contact-content, .contact-aside, .owner-account-content, .owner-account-aside
+) {
+  gap: var(--spacing-3);
+}

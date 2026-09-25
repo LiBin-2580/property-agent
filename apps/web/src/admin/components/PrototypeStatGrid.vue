@@ -53,11 +53,12 @@ defineProps<{ items: PrototypeStat[] }>()
 
 .stat-card {
   display: flex;
+  box-sizing: border-box;
   min-width: 0;
-  min-height: 112px;
+  min-height: 115px;
   align-items: center;
   gap: var(--spacing-4);
-  padding: var(--spacing-4) var(--spacing-5);
+  padding: var(--spacing-4);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-surface);
@@ -66,8 +67,8 @@ defineProps<{ items: PrototypeStat[] }>()
 
 .stat-icon {
   display: grid;
-  width: 56px;
-  height: 56px;
+  width: var(--admin-metric-icon-size);
+  height: var(--admin-metric-icon-size);
   flex: 0 0 auto;
   place-items: center;
   border-radius: var(--radius-md);
@@ -83,7 +84,7 @@ defineProps<{ items: PrototypeStat[] }>()
 .tone-ai { background: var(--color-ai-500); }
 .stat-copy { display: grid; min-width: 0; gap: var(--spacing-1); }
 .stat-label, .stat-note { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
-.stat-value { color: var(--color-text-primary); font-size: var(--font-size-h2); line-height: var(--line-height-h2); }
+.stat-value { color: var(--color-text-primary); font-size: var(--admin-metric-value-size); line-height: 1.2; }
 
 @media (max-width: 1100px) {
   .prototype-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -121,3 +121,34 @@
   --font-size-xxl: var(--font-size-h1);
   --font-family-display: var(--font-family-base);
 }
+
+/* P014 管理端原型局部视觉：路由离开管理端后，共享移动端 Token 自动恢复。 */
+html:root:has(.admin-layout) {
+  --color-brand-50: #eff6ff;
+  --color-brand-100: #dceaff;
+  --color-brand-200: #aec9ff;
+  --color-brand-500: #2e7ef7;
+  --color-brand-600: #1859f4;
+  --color-brand-700: #1248c7;
+  --color-info: var(--color-brand-600);
+  --color-info-soft: var(--color-brand-50);
+  --color-nav: #0d1a30;
+  --color-page: #f3f7fd;
+  --color-border: #dfe7f2;
+  --color-surface-soft: #f5f8fc;
+  --color-text-primary: #10203d;
+  --color-text-regular: #405372;
+  --color-text-secondary: #60718e;
+  --color-admin-violet: #7e59f6;
+  --color-admin-nav-start: #0a1528;
+  --color-admin-nav-end: #0e1b31;
+  --color-admin-button-end: #1b4ee8;
+  --shadow-sm: 0 4px 16px rgba(33, 74, 130, 0.055);
+  --shadow-admin-button: 0 6px 14px rgba(24, 89, 244, 0.18);
+  --admin-content-inline: 26px;
+  --admin-panel-padding: 15px;
+  --admin-metric-icon-size: 61px;
+  --admin-metric-value-size: 25px;
+  --admin-panel-heading-size: 18px;
+  --admin-header-blur: 12px;
+}
