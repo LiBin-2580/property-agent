@@ -50,10 +50,10 @@ async function logout() {
       aria-label="关闭管理端导航"
       @click="closeMobileMenu"
     />
-    <el-aside width="248px" class="admin-aside" :class="{ 'is-open': mobileMenuOpen }">
+    <el-aside width="240px" class="admin-aside" :class="{ 'is-open': mobileMenuOpen }">
       <div class="admin-brand-row">
         <div class="admin-brand-block">
-          <span class="admin-brand-mark" aria-hidden="true">物</span>
+          <span class="admin-brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1V10Z" fill="currentColor" /><path d="M9 21v-6h6v6" stroke="var(--color-nav)" stroke-width="1.5" stroke-linejoin="round" /></svg></span>
           <div>
             <div class="admin-brand">物业 Agent</div>
             <div class="admin-brand-caption">让物业服务更智能</div>
@@ -182,6 +182,8 @@ async function logout() {
   font-weight: 700;
 }
 
+.admin-brand-mark svg { width: 23px; height: 23px; }
+
 .admin-brand {
   color: var(--color-surface);
   font-size: var(--font-size-h2);
@@ -204,7 +206,7 @@ async function logout() {
   --el-menu-text-color: color-mix(in srgb, var(--color-surface) 72%, transparent);
   --el-menu-active-color: var(--color-surface);
   --el-menu-hover-bg-color: color-mix(in srgb, var(--color-brand-500) 22%, transparent);
-  --el-menu-item-height: 44px;
+  --el-menu-item-height: 48px;
   --el-menu-sub-item-height: 40px;
 }
 
@@ -212,15 +214,16 @@ async function logout() {
 .admin-menu :deep(.el-sub-menu__title) {
   margin: var(--spacing-1) 0;
   border-radius: var(--radius-sm);
-  line-height: 44px;
+  line-height: 48px;
   transition: background-color var(--duration-interaction) ease, color var(--duration-interaction) ease;
 }
 
 .admin-menu :deep(.el-menu-item.is-active),
 .admin-menu :deep(.el-sub-menu.is-active > .el-sub-menu__title) {
-  background: color-mix(in srgb, var(--color-brand-500) 30%, transparent);
+  background: color-mix(in srgb, var(--color-brand-500) 38%, transparent);
   font-weight: 600;
   border-left: var(--spacing-1) solid var(--color-brand-500);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-brand-200) 18%, transparent);
 }
 
 .admin-menu :deep(.el-menu-item:focus-visible),
@@ -237,8 +240,8 @@ async function logout() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 68px;
-  padding: 0 var(--spacing-8);
+  height: 64px;
+  padding: 0 var(--spacing-6);
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface);
 }
@@ -309,7 +312,7 @@ async function logout() {
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: var(--spacing-8);
+  padding: var(--spacing-6);
 }
 
 .mobile-menu-button,

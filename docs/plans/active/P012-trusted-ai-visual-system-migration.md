@@ -11,7 +11,7 @@ source_of_truth_for:
   - 管理端视觉重构与现有业主端、维修端 H5 的 Legacy 清理边界
   - P012 视觉验收和回滚方式
 related_documents:
-  - docs/plans/active/P013-admin-trusted-ai-frontend-migration.md
+  - docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md
   - docs/design-system.md
   - docs/coding-conventions.md
   - docs/03-product-design.md
@@ -43,7 +43,7 @@ related_documents:
 1. 统筹全局 Design Token 与 Element Plus 映射；管理端所需底座由 P013 先行落地，移动端迁移完成后由本计划删除临时兼容别名并完成最终清零。
 2. 删除 `Inter Tight` 依赖与加载，只保留 Inter 和系统中文字体回退。
 3. 将全部 Vue 样式从旧 Token 名迁移到新语义 Token，并清理页面内硬编码颜色、字号和回退色。
-4. 管理端 Layout、工作台和全部管理页面由 `docs/plans/active/P013-admin-trusted-ai-frontend-migration.md` 独立实施和验收，本计划只汇总其结果。
+4. 管理端 Layout、工作台和全部管理页面由 `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md` 独立实施和验收，本计划只汇总其结果。
 5. 调整现有业主端、维修端 H5 壳层到新品牌基线；因两端将改为小程序，本计划不新增 H5 功能或复杂组件。
 6. 新增静态视觉契约测试，阻止旧色值、旧 Token 和 `Inter Tight` 回流。
 7. 生成管理端和两个移动端目标视口截图，执行自动检查和人工视觉验收。

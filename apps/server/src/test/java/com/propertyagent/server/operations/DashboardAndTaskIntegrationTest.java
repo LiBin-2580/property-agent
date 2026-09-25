@@ -98,6 +98,7 @@ class DashboardAndTaskIntegrationTest {
         seed.execute("TRUNCATE TABLE agent_run CASCADE");
         seed.execute("TRUNCATE TABLE audit_event CASCADE");
         seed.execute("TRUNCATE TABLE agent_control CASCADE");
+        seed.execute("TRUNCATE TABLE approval_request CASCADE");
         seed.execute("DELETE FROM idempotency_record WHERE key LIKE 'failed-task:%'");
         seed.update("INSERT INTO tenant(id,name,status) VALUES(?,?,'ACTIVE') ON CONFLICT DO NOTHING", TENANT_B, "Tenant B");
         seed.update("INSERT INTO community(id,tenant_id,name,status) VALUES(?,?,?,?) ON CONFLICT DO NOTHING",
@@ -145,6 +146,60 @@ class DashboardAndTaskIntegrationTest {
                 .andExpect(jsonPath("$.arrearsSummary.amount").isString())
                 .andExpect(jsonPath("$.unavailableMetrics").isArray())
                 .andExpect(jsonPath("$.unavailableMetrics.length()").value(0));
+    }
+
+    @Test
+    void dashboard_pendingApprovalsMatchesRole001QueueAndExcludesHiddenFinance() throws Exception {
+        insertApproval(false, OTHER_USER);
+        insertApproval(false, OPERATOR_ID);
+        insertApproval(true, OTHER_USER);
+
+        mockMvc.perform(get("/api/v1/approval-requests?scope=pending")
+                        .with(authenticatedUser("ROLE-001")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(2));
+        mockMvc.perform(get("/api/v1/dashboard/summary").with(authenticatedUser("ROLE-001")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pendingApprovals").value(2));
+    }
+
+    @Test
+    void dashboard_pendingApprovalsMatchesRole002OwnRequestsOnly() throws Exception {
+        insertApproval(false, OPERATOR_ID);
+        insertApproval(false, OTHER_USER);
+        insertApproval(true, OTHER_USER);
+
+        mockMvc.perform(get("/api/v1/approval-requests?scope=pending")
+                        .with(authenticatedUser("ROLE-002")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1));
+        mockMvc.perform(get("/api/v1/dashboard/summary").with(authenticatedUser("ROLE-002")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pendingApprovals").value(1));
+    }
+
+    @Test
+    void dashboard_pendingApprovalsMatchesCombinedRoleQueueUnion() throws Exception {
+        insertApproval(false, OPERATOR_ID);
+        insertApproval(true, OTHER_USER);
+        insertApproval(false, OTHER_USER);
+
+        mockMvc.perform(get("/api/v1/approval-requests?scope=pending")
+                        .with(authenticatedUser("ROLE-002", "ROLE-003")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(2));
+        mockMvc.perform(get("/api/v1/dashboard/summary")
+                        .with(authenticatedUser("ROLE-002", "ROLE-003")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pendingApprovals").value(2));
+    }
+
+    @Test
+    void dashboard_pendingApprovalsIsZeroWithoutApprovalReadRole() throws Exception {
+        insertApproval(false, OTHER_USER);
+        mockMvc.perform(get("/api/v1/dashboard/summary").with(authenticatedUser("ROLE-004")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pendingApprovals").value(0));
     }
 
     @Test
@@ -426,6 +481,18 @@ class DashboardAndTaskIntegrationTest {
 
     private void insertWorkItem(String domain, String status) {
         insertWorkItemFor(domain, status, OPERATOR_ID);
+    }
+
+    private void insertApproval(boolean financeOnly, UUID requesterId) {
+        UUID id = UUID.randomUUID();
+        seed.update("INSERT INTO approval_request(id,tenant_id,community_id,action_type,target_type,target_id,"
+                        + "target_summary,target_version,status,risk_level,requires_role003,requester_id,requester_name,"
+                        + "reason,expected_side_effects,payload,expires_at) "
+                        + "VALUES(?,?,?,?,?,?,?,0,'PENDING','L2',?,?,?,?,?,?::jsonb,NOW()+INTERVAL '1 day')",
+                id, TENANT_A, COMMUNITY_A,
+                financeOnly ? "COLLECTION_RESUME" : "WORK_ORDER_ASSIGNMENT",
+                financeOnly ? "serviceDispute" : "workOrder", UUID.randomUUID(), "测试审批",
+                financeOnly, requesterId, "测试发起人", "回归测试", "无", "{}");
     }
 
     private void insertWorkItemFor(String domain, String status, UUID assignedTo) {

@@ -109,11 +109,39 @@ onMounted(()=>{load();loadUnits().catch(err=>ElMessage.error(errorMessage(err,'�
   <section class="bills-page">
     <header><p class="page-path">收费管理 / 账单与缴费</p><h1>账单与缴费</h1><p>查询账单、登记线下收款并保留更正轨迹。</p></header>
     <PrototypeStatGrid :items="summaryStats" />
-    <section class="bills-panel" aria-label="账单与缴费记录">
-      <div class="panel-heading"><h2>账单列表</h2><span>当前筛选共 {{ total }} 条</span></div>
-      <div class="toolbar"><el-select v-model="query.feeType" clearable placeholder="全部费用" @change="load"><el-option label="物业费" value="PROPERTY_FEE" /><el-option label="停车费" value="PARKING_FEE" /></el-select><el-select v-model="query.status" clearable placeholder="全部状态" @change="load"><el-option v-for="(label,key) in STATUS_TEXT" :key="key" :label="label" :value="key" /></el-select><el-select v-model="query.unitId" clearable filterable placeholder="全部房屋" @change="load"><el-option v-for="unit in units" :key="unit.id" :label="`${unit.buildingName || ''}${unit.buildingName ? ' / ' : ''}${unit.name}`" :value="unit.id" /></el-select><el-date-picker v-model="query.periodStart" value-format="YYYY-MM-DD" clearable placeholder="账期开始" @change="load" /><el-date-picker v-model="query.periodEnd" value-format="YYYY-MM-DD" clearable placeholder="账期结束" @change="load" /><el-button @click="load">刷新</el-button></div>
-      <el-table v-loading="loading" :data="items" border><el-table-column prop="no" label="账单号" min-width="170" /><el-table-column prop="unitName" label="房屋" /><el-table-column prop="ownerName" label="责任人" /><el-table-column label="费用"><template #default="{ row }">{{ FEE_TYPE_TEXT[row.feeType] ?? row.feeType }}</template></el-table-column><el-table-column prop="amount" label="应缴" /><el-table-column prop="paidAmount" label="已缴" /><el-table-column prop="unpaidAmount" label="未缴" /><el-table-column label="状态"><template #default="{row}"><el-tag :type="STATUS_TAG[row.status]">{{ STATUS_TEXT[row.status] }}</el-tag></template></el-table-column><el-table-column label="操作" width="180"><template #default="{row}"><el-button link type="primary" @click="openDetail(asBill(row))">详情</el-button><el-button v-if="canFinance&&['CONFIRMED_UNPAID','PARTIALLY_PAID'].includes(row.status)" link type="success" @click="openPayment(asBill(row))">登记缴费</el-button></template></el-table-column></el-table><el-pagination v-model:current-page="page" :page-size="query.limit" :total="total" layout="total,prev,pager,next" @current-change="load" />
-    </section>
+    <div class="bill-overview-grid" aria-label="账单统计">
+      <section class="bill-side-panel bill-trend-panel">
+        <div class="panel-heading"><h2>账单趋势</h2><span>趋势 API 待接入</span></div>
+        <div class="unavailable-chart"><el-empty description="接入趋势统计接口后显示" :image-size="58" /></div>
+      </section>
+      <section class="bill-side-panel bill-channel-panel">
+        <div class="panel-heading"><h2>支付渠道占比</h2></div>
+        <div class="unavailable-chart"><el-empty description="账单列表不含渠道汇总数据" :image-size="58" /></div>
+      </section>
+    </div>
+    <div class="bills-workspace">
+      <section class="bills-panel" aria-label="账单与缴费记录">
+        <div class="panel-heading"><h2>账单列表</h2><span>当前筛选共 {{ total }} 条</span></div>
+        <div class="bill-status-summary" aria-label="本页缴费状态">
+          <span>本页 {{ items.length }} 条</span>
+          <span>已缴清 <strong>{{ items.filter((item) => item.status === 'PAID').length }}</strong></span>
+          <span>部分缴费 <strong>{{ items.filter((item) => item.status === 'PARTIALLY_PAID').length }}</strong></span>
+          <span>未缴 <strong>{{ items.filter((item) => item.status === 'CONFIRMED_UNPAID').length }}</strong></span>
+        </div>
+        <div class="toolbar"><el-select v-model="query.feeType" clearable placeholder="全部费用" @change="load"><el-option label="物业费" value="PROPERTY_FEE" /><el-option label="停车费" value="PARKING_FEE" /></el-select><el-select v-model="query.status" clearable placeholder="全部状态" @change="load"><el-option v-for="(label,key) in STATUS_TEXT" :key="key" :label="label" :value="key" /></el-select><el-select v-model="query.unitId" clearable filterable placeholder="全部房屋" @change="load"><el-option v-for="unit in units" :key="unit.id" :label="`${unit.buildingName || ''}${unit.buildingName ? ' / ' : ''}${unit.name}`" :value="unit.id" /></el-select><el-date-picker v-model="query.periodStart" value-format="YYYY-MM-DD" clearable placeholder="账期开始" @change="load" /><el-date-picker v-model="query.periodEnd" value-format="YYYY-MM-DD" clearable placeholder="账期结束" @change="load" /><el-button @click="load">刷新</el-button></div>
+        <el-table v-loading="loading" :data="items" border><el-table-column prop="no" label="账单号" min-width="170" /><el-table-column prop="unitName" label="房屋" /><el-table-column prop="ownerName" label="责任人" /><el-table-column label="费用"><template #default="{ row }">{{ FEE_TYPE_TEXT[row.feeType] ?? row.feeType }}</template></el-table-column><el-table-column prop="amount" label="应缴" /><el-table-column prop="paidAmount" label="已缴" /><el-table-column prop="unpaidAmount" label="未缴" /><el-table-column label="状态"><template #default="{row}"><el-tag :type="STATUS_TAG[row.status]">{{ STATUS_TEXT[row.status] }}</el-tag></template></el-table-column><el-table-column label="操作" width="180"><template #default="{row}"><el-button link type="primary" @click="openDetail(asBill(row))">详情</el-button><el-button v-if="canFinance&&['CONFIRMED_UNPAID','PARTIALLY_PAID'].includes(row.status)" link type="success" @click="openPayment(asBill(row))">登记缴费</el-button></template></el-table-column></el-table><el-pagination v-model:current-page="page" :page-size="query.limit" :total="total" layout="total,prev,pager,next" @current-change="load" />
+      </section>
+      <aside class="bills-side-panels" aria-label="账单辅助信息">
+        <section class="bill-side-panel">
+          <div class="panel-heading"><h2>最近缴费记录</h2></div>
+          <el-empty description="请打开账单详情查看实际缴费记录" :image-size="58" />
+        </section>
+        <section class="bill-side-panel">
+          <div class="panel-heading"><h2>异常支付提醒</h2></div>
+          <el-empty description="当前接口未提供异常支付汇总" :image-size="58" />
+        </section>
+      </aside>
+    </div>
     <el-drawer v-model="detailVisible" title="账单详情" size="640px"><template v-if="detail"><el-descriptions border :column="2"><el-descriptions-item label="账单号">{{ detail.no }}</el-descriptions-item><el-descriptions-item label="房屋">{{ detail.unitName }}</el-descriptions-item><el-descriptions-item label="计算依据" :span="2">{{ detail.basis }}</el-descriptions-item><el-descriptions-item label="应缴">{{ detail.amount }}</el-descriptions-item><el-descriptions-item label="已缴">{{ detail.paidAmount }}</el-descriptions-item><el-descriptions-item label="未缴">{{ detail.unpaidAmount }}</el-descriptions-item></el-descriptions><el-button v-if="canCancelDetail" class="cancel-detail" type="danger" plain @click="doCancel(detail)">取消该账单</el-button><h3>缴费记录</h3><el-empty v-if="!detail.payments?.length" description="暂无缴费记录" /><el-card v-for="p in detail.payments" :key="p.id" class="record"><div>{{ p.paidAt }} · {{ p.method }} · {{ p.amount }}</div><el-button v-if="canFinance" link type="primary" @click="openAdjustment(p.id)">冲销/更正</el-button></el-card><h3>更正轨迹</h3><el-timeline><el-timeline-item v-for="a in detail.adjustments" :key="a.id" :timestamp="a.createdAt">{{ a.type }} {{ a.amount }}：{{ a.reason }}<span v-if="a.operatorName"> · {{ a.operatorName }}</span></el-timeline-item></el-timeline></template></el-drawer>
     <el-dialog v-model="paymentVisible" title="登记线下缴费" width="680px"><el-form label-width="90px"><el-form-item label="收款金额"><el-input-number v-model="payment.amount" :min="0.01" :precision="2" /></el-form-item><el-form-item label="收款时间"><el-date-picker v-model="payment.paidAt" type="datetime" value-format="YYYY-MM-DDTHH:mm" /></el-form-item><el-form-item label="方式"><el-select v-model="payment.method"><el-option label="现金" value="CASH" /><el-option label="银行转账" value="BANK_TRANSFER" /><el-option label="微信" value="WECHAT" /><el-option label="支付宝" value="ALIPAY" /><el-option label="其他" value="OTHER" /></el-select></el-form-item><el-form-item label="凭据"><el-input v-model="payment.reference" /></el-form-item><el-form-item label="备注"><el-input v-model="payment.note" /></el-form-item><el-form-item label="账单分配"><div class="allocations"><div v-for="(row,index) in payment.allocations" :key="index" class="allocation" :class="{invalid:!!allocationError(row,index)}"><el-select v-model="row.billId" filterable placeholder="选择账单"><el-option v-for="bill in payableBills" :key="bill.id" :label="`${bill.no} · ${bill.unitName}（未缴 ${bill.unpaidAmount}）`" :value="bill.id" /></el-select><el-input-number v-model="row.amount" :min="0.01" :precision="2" /><el-button link type="danger" @click="removeAllocation(index)">移除</el-button><span v-if="allocationError(row,index)" class="allocation-error">{{ allocationError(row,index) }}</span></div><el-button link type="primary" @click="addAllocation">添加账单</el-button><el-alert :type="allocationValid?'success':'warning'" :title="`已分配 ${allocationTotalText} / 收款 ${paymentAmountText}`" :closable="false" /></div></el-form-item></el-form><template #footer><el-button @click="paymentVisible=false">取消</el-button><el-button type="primary" :disabled="!allocationValid" @click="submitPayment">确认登记</el-button></template></el-dialog>
     <el-dialog v-model="adjustmentVisible" title="冲销/更正" width="480px"><el-form label-width="80px"><el-form-item label="类型"><el-radio-group v-model="adjustment.type"><el-radio value="REVERSAL">冲销</el-radio><el-radio value="CORRECTION">更正</el-radio></el-radio-group></el-form-item><el-form-item label="金额"><el-input-number v-model="adjustment.amount" :min="0.01" :precision="2" /></el-form-item><el-form-item label="原因"><el-input v-model="adjustment.reason" type="textarea" /></el-form-item></el-form><template #footer><el-button @click="adjustmentVisible=false">取消</el-button><el-button type="primary" @click="submitAdjustment">提交</el-button></template></el-dialog>
@@ -121,10 +149,20 @@ onMounted(()=>{load();loadUnits().catch(err=>ElMessage.error(errorMessage(err,'�
 </template>
 <style scoped>
 .bills-page { display: grid; gap: var(--spacing-5); }
+.bill-overview-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: var(--spacing-4); align-items: stretch; }
+.bills-workspace { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: var(--spacing-4); align-items: start; }
 header h1 { margin: var(--spacing-1) 0; color: var(--color-text-primary); font-size: var(--font-size-h1); line-height: var(--line-height-h1); }
 header p { margin: var(--spacing-2) 0 0; color: var(--color-text-secondary); }
 .page-path { margin: 0; font-size: var(--font-size-secondary); }
 .bills-panel { min-width: 0; padding: var(--spacing-5); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
+.bills-side-panels { display: grid; gap: var(--spacing-4); min-width: 0; }
+.bill-side-panel { min-width: 0; padding: var(--spacing-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
+.bill-side-panel .panel-heading { margin-bottom: var(--spacing-2); }
+.bill-side-panel .panel-heading h2 { margin: 0; font-size: var(--font-size-h3); }
+.bill-side-panel .panel-heading span { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.unavailable-chart { display: grid; min-height: 168px; place-items: center; }
+.bill-status-summary { display: flex; align-items: center; gap: var(--spacing-4); flex-wrap: wrap; padding: 0 0 var(--spacing-3); margin-bottom: var(--spacing-3); border-bottom: 1px solid var(--color-border); color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.bill-status-summary strong { margin-left: var(--spacing-1); color: var(--color-text-primary); }
 .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-3); margin-bottom: var(--spacing-4); }
 .panel-heading h2 { margin: 0; font-size: var(--font-size-h3); }
 .panel-heading span { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
@@ -140,4 +178,5 @@ header p { margin: var(--spacing-2) 0 0; color: var(--color-text-secondary); }
 .allocation { display: grid; grid-template-columns: minmax(0, 1fr) 160px 48px; gap: var(--spacing-2); }
 .allocation.invalid :deep(.el-input__wrapper), .allocation.invalid :deep(.el-select__wrapper) { box-shadow: var(--shadow-focus); }
 .allocation-error { grid-column: 1 / -1; color: var(--color-danger-text); font-size: var(--font-size-secondary); }
+@media (max-width: 1100px) { .bill-overview-grid, .bills-workspace { grid-template-columns: 1fr; } }
 </style>

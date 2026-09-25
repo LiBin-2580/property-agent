@@ -172,6 +172,9 @@ class ApprovalIntegrationTest {
         org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(auth);
         Set<UUID> visible = approvals.list(null, null, 0, 50).items().stream()
                 .map(ApprovalDtos.ApprovalRequestResponse::id).collect(Collectors.toSet());
+        var pendingPage = approvals.list(null, "pending", 0, 50);
+        assertEquals(pendingPage.total(), approvals.countVisiblePending(),
+                "Dashboard 计数应复用 ROLE-001/002 队列范围");
         assertEquals(true, visible.contains(nonFinance), "ROLE-001 应可见非财务审批");
         assertEquals(true, visible.contains(ownApproval), "ROLE-002 应可见本人发起的审批");
         assertEquals(false, visible.contains(otherFinance), "ROLE-001 不应可见他人发起的财务审批");
@@ -193,6 +196,9 @@ class ApprovalIntegrationTest {
         org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(auth);
         Set<UUID> visible = approvals.list(null, null, 0, 50).items().stream()
                 .map(ApprovalDtos.ApprovalRequestResponse::id).collect(Collectors.toSet());
+        var pendingPage = approvals.list(null, "pending", 0, 50);
+        assertEquals(pendingPage.total(), approvals.countVisiblePending(),
+                "Dashboard 计数应复用 ROLE-002/003 队列并集");
         assertEquals(true, visible.contains(ownNonFinance), "ROLE-002 应可见本人发起的审批");
         assertEquals(false, visible.contains(otherNonFinance), "ROLE-003 不应可见他人发起的非财务审批");
         assertEquals(true, visible.contains(otherFinance), "ROLE-003 应可见财务审批");
@@ -212,8 +218,20 @@ class ApprovalIntegrationTest {
         org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(auth);
         Set<UUID> visible = approvals.list(null, null, 0, 50).items().stream()
                 .map(ApprovalDtos.ApprovalRequestResponse::id).collect(Collectors.toSet());
+        var pendingPage = approvals.list(null, "pending", 0, 50);
+        assertEquals(pendingPage.total(), approvals.countVisiblePending(),
+                "ROLE-001/003 应仅按队列可见范围并集计数");
         assertEquals(true, visible.contains(nonFinance), "ROLE-001 应可见非财务审批");
         assertEquals(true, visible.contains(finance), "ROLE-003 应可见财务审批");
+    }
+
+    @Test void role004HasNoVisiblePendingApprovalCount() {
+        var auth = new UsernamePasswordAuthenticationToken("role-004", null,
+                List.of(new SimpleGrantedAuthority("ROLE-004")));
+        auth.setDetails(new TenantContext(TENANT, COMMUNITY, UUID.randomUUID()));
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(auth);
+        assertEquals(0, approvals.list(null, "pending", 0, 50).total());
+        assertEquals(0, approvals.countVisiblePending());
     }
 
     @org.junit.jupiter.api.AfterEach

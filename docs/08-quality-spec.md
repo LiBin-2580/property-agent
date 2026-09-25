@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.0
+version: 1.4.1
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-09-21
+last_updated: 2026-09-25
 last_reviewed: 2026-09-09
 source_of_truth_for:
   - Definition of Done 与质量门禁
@@ -172,6 +172,7 @@ related_documents:
 | TEST-REL-003 | 审计关联：correlationId 贯穿同一业务链 |
 | TEST-E2E-001 | US-010 黄金场景全 10 步（mock 网关）：关联 ID、暂停/恢复、审批、维修、承诺和审计 |
 | Dashboard | 查询失败降级为明确不可用，不伪造 0；金额 Decimal 字符串；pendingWorkItems 按本人可处理；其他按角色域汇总 |
+| TEST-OPS-001 | Dashboard `pendingApprovals` 与同身份 `scope=pending` 队列 `total` 一致；覆盖 ROLE-001 不计入不可见财务审批、ROLE-002 本人发起范围、ROLE-003 财务范围、多角色并集、无审批读取范围计 0，以及查询失败返回 unavailable/null |
 | Audit | 角色域裁剪：ROLE-001 全域、ROLE-002 CUSTOMER_SERVICE、ROLE-003 BILLING/COLLECTION、ROLE-004 WORK_ORDER(subjectActorId=本人)、多角色并集；审批事件域按目标对象归属（WORK_ORDER_ASSIGNMENT→WORK_ORDER、COLLECTION_RESUME/LETTER_SEND→COLLECTION、通用 APPROVAL 仅 ROLE-001）；SECURITY 域 ROLE-001 全量/其他仅本人；错误域映射不得扩大权限；不可修改/删除 |
 
 ## 10. 权限与租户隔离测试
@@ -353,6 +354,7 @@ related_documents:
 | TEST-AGENT-xxx | Agent eval 用例组 | TEST-AGENT-001~005（对应 Agent Spec §12.1 七类用例组，可扩展） |
 | TEST-E2E-xxx | 端到端 | TEST-E2E-001~003 |
 | TEST-UAT-xxx | 人工验收 | TEST-UAT-001~003 |
+| TEST-OPS-xxx | 运营看板 | TEST-OPS-001 |
 
 ## 22. Blocking 与假设
 
@@ -403,3 +405,4 @@ related_documents:
 - 2026-09-19：P011 独立 Review 修复（v1.3.12）——新增暂停对象第 101 条分页/搜索行为回归、维修推荐不得误报 L1、最新决策/拒单顺序、L2 `APPROVAL_REQUESTED` 时间线及业主时间线脱敏集成回归。
 - 2026-09-19：IMP-007（v1.3.13）——新增 processing polling 四类定时器回归：tick 间终态仍最终加载、加载后终态停止、显式失败继续、异常继续且无未处理 rejection。
 - 2026-09-21：三端视觉质量门禁（v1.4.0）——新增 Design Token、管理端 `1440 × 900`、移动端 `390 × 844`/窄屏、Agent/Risk 语义、键盘焦点、触控目标与小程序真机检查要求；纯视觉变更不新增 FR，但改变页面行为时必须按需求链传播。
+- 2026-09-25：新增 TEST-OPS-001，验证 Dashboard 待审批汇总严格等于同账号待审批队列可见总数并覆盖单角色、多角色、无权限与查询失败语义（v1.4.1，P013-8a）。

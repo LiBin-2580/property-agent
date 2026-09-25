@@ -1,7 +1,7 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.8
+  version: 1.1.9
   owner: 李彬
   reviewers:
     - 曾旭辉
@@ -22,7 +22,7 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.8
+  version: 1.1.9
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -2518,7 +2518,7 @@ paths:
       operationId: listApprovalRequests
       tags: [approvals]
       summary: L2 审批列表
-      description: 待审批与历史（PAGE-AGT-001）；ROLE-002 可读取本人发起的审批（scope=mine）；财务领域
+      description: 待审批与历史（PAGE-AGT-001）；scope=pending 仅返回 PENDING 且当前账号可见的项目，按现有角色范围并集过滤；ROLE-002 可读取本人发起的审批（scope=mine）；财务领域
         动作仅 ROLE-003 可审批，WORK_ORDER_ASSIGNMENT 仅 ROLE-001 可审批（FR-AGT-005）。
       x-roles: [ROLE-001, ROLE-002, ROLE-003]
       parameters:
@@ -2530,7 +2530,7 @@ paths:
             $ref: '#/components/schemas/ApprovalRequestStatus'
         - name: scope
           in: query
-          description: mine=只看可审批或本人发起
+          description: pending=只看当前账号可见的 PENDING 项目；mine=只看可审批或本人发起
           schema:
             type: string
             enum: [pending, all, mine]
@@ -2924,7 +2924,8 @@ paths:
       description: >
         待处理工单、超时工单、欠费摘要、待审批、服务争议与 Agent 暂停状态（FR-OPS-006）。
         BLK-P009-005 决策：pendingWorkItems 按本人可处理；其他指标按角色可见业务域的 Tenant 汇总；
-        金额使用 Decimal 字符串。查询失败降级为明确不可用，不伪造 0。
+        pendingApprovals 仅统计当前账号在 listApprovalRequests(scope=pending) 队列中可见的 PENDING 项目，
+        数量与同身份队列 total 一致，多角色沿用队列可见范围并集；金额使用 Decimal 字符串。查询失败降级为明确不可用，不伪造 0。
       x-roles: [ROLE-001, ROLE-002, ROLE-003, ROLE-004]
       x-role-domains: >
         ROLE-001 全域；ROLE-002 CUSTOMER_SERVICE；ROLE-003 BILLING/COLLECTION；
@@ -5306,7 +5307,7 @@ components:
       properties:
         pendingWorkItems: { type: ["integer", "null"], minimum: 0, description: 按当前操作者可处理范围；查询失败返回 null }
         overdueWorkOrders: { type: ["integer", "null"], minimum: 0, description: 按角色可见 WORK_ORDER；查询失败返回 null }
-        pendingApprovals: { type: ["integer", "null"], minimum: 0, description: 按目标业务域；查询失败返回 null }
+        pendingApprovals: { type: ["integer", "null"], minimum: 0, description: 当前账号 scope=pending 队列可见的 PENDING 项目数；与队列 total 一致；查询失败返回 null }
         activeDisputes: { type: ["integer", "null"], minimum: 0, description: 按角色可见 COLLECTION；查询失败返回 null }
         pausedAgents:
           type: ["array", "null"]
@@ -5875,3 +5876,8 @@ x-revisions:
       P011 维修 Agent 决策可观察性：内部 WorkOrderDetailResponse 增加推荐维修人员、推荐理由、
       分类置信度、L3 原因和分类时间只读字段；OwnerWorkOrderDetailResponse 保持不变，避免向业主端
       暴露内部决策信息。
+  - 版本: 1.1.9
+    日期: 2026-09-25
+    内容: >-
+      P013-8a 明确管理看板 pendingApprovals 按同一账号 listApprovalRequests(scope=pending)
+      可见的 PENDING 项目计数，数量与队列 total 一致；多角色复用既有可见范围并集，查询失败仍返回 null。

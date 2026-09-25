@@ -1,4 +1,5 @@
 # P010 UAT 问题追踪表
+> 状态：进行中 | 2026-09-25
 
 **计划：** `docs/plans/active/P010-m10-uat-issue-fixes.md`
 **来源：** M8 UAT 观察记录

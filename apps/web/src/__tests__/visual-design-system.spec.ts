@@ -79,6 +79,10 @@ const serviceDetailSource = [
 ].join('\n')
 
 describe('管理端视觉系统静态契约', () => {
+  it('工作台待审批指标标明当前账号可见范围', () => {
+    expect(adminHomeSource).toContain("label: '当前账号待审批'")
+  })
+
   it('管理端壳层和工作台不引用迁移别名或硬编码色值', () => {
     const source = `${adminLayoutSource}\n${adminHomeSource}`
 

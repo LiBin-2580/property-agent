@@ -231,6 +231,19 @@ const summaryStats = computed(() => [
   { label: '失败任务', value: failedTotal.value, note: '当前筛选结果', tone: 'danger' as const, icon: 'alert' as const },
   { label: '可重试', value: failedTasks.value.filter((item) => item.retryable).length, note: '本页失败任务', tone: 'warning' as const, icon: 'clock' as const },
 ])
+const failureReasons = computed(() => {
+  const counts = new Map<string, number>()
+  for (const task of failedTasks.value) {
+    const reason = task.lastErrorCode || '未提供错误码'
+    counts.set(reason, (counts.get(reason) || 0) + 1)
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)
+})
+const visibleFailedStatuses = computed(() => {
+  const counts = new Map<string, number>()
+  for (const task of failedTasks.value) counts.set(task.status, (counts.get(task.status) || 0) + 1)
+  return [...counts.entries()].map(([status, count]) => ({ status, count, label: failedStatusText(status) }))
+})
 
 const takeoverLoading = ref<string | null>(null)
 const retryLoading = ref<string | null>(null)
@@ -520,6 +533,43 @@ onMounted(() => {
       </el-tabs>
     </section>
 
+    <section class="agent-support-grid" aria-label="失败任务辅助信息">
+      <article class="agent-support-panel">
+        <div class="support-heading"><h2>失败原因分布</h2><span>当前页</span></div>
+        <el-empty v-if="!failureReasons.length" description="当前页暂无失败原因" :image-size="54" />
+        <div v-for="[reason, count] in failureReasons" :key="reason" class="support-list-row">
+          <span class="support-color-dot" />
+          <span class="support-row-label">{{ reason }}</span>
+          <strong>{{ count }}</strong>
+        </div>
+      </article>
+      <article class="agent-support-panel">
+        <div class="support-heading"><h2>最近失败任务</h2><span>当前页</span></div>
+        <el-empty v-if="!failedTasks.length" description="当前页暂无任务" :image-size="54" />
+        <div v-for="task in failedTasks.slice(0, 4)" :key="task.id" class="support-task-row">
+          <el-tag :type="statusTagType(task.status)" size="small">{{ failedStatusText(task.status) }}</el-tag>
+          <div><strong>{{ task.taskType }}</strong><span>{{ task.lastErrorMessage || task.lastErrorCode || '没有错误摘要' }}</span></div>
+          <time>{{ formatTime(task.createdAt) }}</time>
+        </div>
+      </article>
+      <article class="agent-support-panel">
+        <div class="support-heading"><h2>重试概览</h2><span>当前页</span></div>
+        <div class="retry-summary-row"><span>允许重试</span><strong>{{ failedTasks.filter((task) => task.retryable).length }}</strong></div>
+        <div class="retry-summary-row"><span>暂不可重试</span><strong>{{ failedTasks.filter((task) => !task.retryable).length }}</strong></div>
+        <div class="retry-summary-row"><span>已提交重试</span><strong>{{ failedTasks.filter((task) => task.status === 'RETRY_SUBMITTED').length }}</strong></div>
+        <p class="support-caption">具体操作仍以任务状态、权限和服务端校验为准。</p>
+      </article>
+      <article class="agent-support-panel">
+        <div class="support-heading"><h2>任务处理状态</h2><span>当前页</span></div>
+        <el-empty v-if="!visibleFailedStatuses.length" description="当前页暂无状态记录" :image-size="54" />
+        <div v-for="entry in visibleFailedStatuses" :key="entry.status" class="support-list-row">
+          <span class="support-color-dot" :class="`status-${entry.status.toLowerCase()}`" />
+          <span class="support-row-label">{{ entry.label }}</span>
+          <strong>{{ entry.count }}</strong>
+        </div>
+      </article>
+    </section>
+
     <!-- Pause Dialog -->
     <el-dialog v-model="pauseDialogVisible" title="暂停控制" width="480px">
       <el-form label-width="80px">
@@ -608,6 +658,25 @@ onMounted(() => {
 .agent-panel { min-width: 0; padding: var(--spacing-5); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
 .agent-panel :deep(.el-table) { width: 100%; }
 .agent-panel :deep(.el-table th.el-table__cell) { background: var(--color-surface-soft); }
+.agent-support-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--spacing-4); }
+.agent-support-panel { min-width: 0; padding: var(--spacing-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
+.support-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-2); margin-bottom: var(--spacing-3); }
+.support-heading h2 { margin: 0; font-size: var(--font-size-h3); }
+.support-heading > span { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.support-list-row, .retry-summary-row { display: flex; align-items: center; gap: var(--spacing-2); min-height: 38px; border-bottom: 1px solid var(--color-border); }
+.support-list-row:last-child, .retry-summary-row:last-of-type { border-bottom: 0; }
+.support-color-dot { width: 9px; height: 9px; flex: 0 0 auto; border-radius: 50%; background: var(--color-danger); }
+.support-color-dot.status-recovered { background: var(--color-success); }
+.support-color-dot.status-retry_submitted { background: var(--color-warning); }
+.support-color-dot.status-taken_over { background: var(--color-ai-600); }
+.support-row-label { flex: 1; overflow: hidden; color: var(--color-text-secondary); text-overflow: ellipsis; white-space: nowrap; }
+.support-list-row strong, .retry-summary-row strong { color: var(--color-text-primary); }
+.support-task-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--spacing-2); padding: var(--spacing-2) 0; border-bottom: 1px solid var(--color-border); }
+.support-task-row > div { display: grid; min-width: 0; gap: var(--spacing-1); }
+.support-task-row strong, .support-task-row span, .support-task-row time { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.support-task-row > div span, .support-task-row time, .support-caption { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.support-task-row time { grid-column: 2; }
+.support-caption { margin: var(--spacing-3) 0 0; }
 
 .tab-toolbar {
   display: flex;
@@ -639,7 +708,10 @@ onMounted(() => {
 
 @media (max-width: 900px) {
   .page-header { align-items: flex-start; flex-direction: column; }
+  .agent-support-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+@media (max-width: 560px) { .agent-support-grid { grid-template-columns: 1fr; } }
 
 .scope-pagination {
   margin-top: var(--spacing-2);

@@ -25,7 +25,7 @@ const roles = computed(() => (auth.user?.roles ?? []).join(' / '))
 const summaryStats = computed(() => [
   { label: '我的待办', value: dashboard.value?.pendingWorkItems ?? '-', note: '需要跟进的工作项', tone: 'brand' as const, icon: 'document' as const },
   { label: '超时工单', value: dashboard.value?.overdueWorkOrders ?? '-', note: '需要关注的服务请求', tone: 'warning' as const, icon: 'clock' as const },
-  { label: '待审批', value: dashboard.value?.pendingApprovals ?? '-', note: '人工确认队列', tone: 'danger' as const, icon: 'alert' as const },
+  { label: '当前账号待审批', value: dashboard.value?.pendingApprovals ?? '-', note: '人工确认队列', tone: 'danger' as const, icon: 'alert' as const },
   { label: '服务争议', value: dashboard.value?.activeDisputes ?? '-', note: '需要协调的事项', tone: 'success' as const, icon: 'chart' as const },
 ])
 

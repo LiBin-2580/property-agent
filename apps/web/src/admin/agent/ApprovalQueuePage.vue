@@ -26,11 +26,65 @@ const statusText = (status?: string) => ({ PENDING: '待审批', APPROVED: '已�
 const handleRowClick = (row: unknown) => { if (row) void open(row as ApprovalRequestResponse) }
 const riskText = (risk?: string) => ({ L1: 'L1 自动执行', L2: 'L2 人工审批', L3: 'L3 人工处理' })[risk || ''] || risk || '-'
 
-async function load() { loading.value = true; try { const { data } = await listApprovalRequests({ query: { scope: tab.value, offset: (page.value - 1) * limit, limit } }); items.value = data?.items || []; total.value = Number(data?.total || 0) } catch (e) { ElMessage.error(errorMessage(e, '加载审批失败')) } finally { loading.value = false } }
+async function load() {
+  loading.value = true
+  try {
+    const { data } = await listApprovalRequests({ query: { scope: tab.value, offset: (page.value - 1) * limit, limit } })
+    items.value = data?.items || []
+    total.value = Number(data?.total || 0)
+    if (selected.value && !items.value.some((item) => item.id === selected.value?.id)) {
+      selected.value = null
+      dialog.value = false
+    }
+    if (!selected.value && items.value[0]) await open(items.value[0])
+  } catch (e) {
+    ElMessage.error(errorMessage(e, '加载审批失败'))
+  } finally {
+    loading.value = false
+  }
+}
 async function open(item: ApprovalRequestResponse) { repairerId.value = null; try { const { data } = await getApprovalRequest({ path: { requestId: item.id } }); selected.value = data || item; dialog.value = true } catch (e) { ElMessage.error(errorMessage(e, '加载审批详情失败')) } }
-async function decide(kind: 'approve' | 'reject' | 'return' | 'withdraw') { if (!selected.value) return; try { if (kind === 'withdraw') await withdrawApprovalRequest({ path: { requestId: selected.value.id }, headers: { 'If-Match': selected.value.version || '0' } }); else { const comment = (await ElMessageBox.prompt('请输入审批意见', '审批操作', { inputValidator: value => !!value?.trim() || '意见不能为空' })).value; const base = { path: { requestId: selected.value.id }, headers: { 'If-Match': selected.value.version || '0' }, body: { comment, repairerId: repairerId.value } }; if (kind === 'approve') await approveApprovalRequest({ ...base, headers: { ...base.headers, 'Idempotency-Key': `approval-${selected.value.id}` } }); else if (kind === 'reject') await rejectApprovalRequest(base); else await returnApprovalRequest(base) } dialog.value = false; await load() } catch (e) { if (e instanceof Error && e.name === 'CanceledError') return; ElMessage.error(errorMessage(e, '审批操作失败')); if (errorMessage(e, '').includes('状态')) { await load(); if (selected.value) await open(selected.value) } } }
+async function decide(kind: 'approve' | 'reject' | 'return' | 'withdraw') {
+  if (!selected.value) return
+  const requestId = selected.value.id
+  try {
+    if (kind === 'withdraw') {
+      await withdrawApprovalRequest({ path: { requestId }, headers: { 'If-Match': selected.value.version || '0' } })
+    } else {
+      const comment = (await ElMessageBox.prompt('请输入审批意见', '审批操作', {
+        inputValidator: (value) => !!value?.trim() || '意见不能为空',
+      })).value
+      const base = {
+        path: { requestId },
+        headers: { 'If-Match': selected.value.version || '0' },
+        body: { comment, repairerId: repairerId.value },
+      }
+      if (kind === 'approve') {
+        await approveApprovalRequest({ ...base, headers: { ...base.headers, 'Idempotency-Key': `approval-${requestId}` } })
+      } else if (kind === 'reject') {
+        await rejectApprovalRequest(base)
+      } else {
+        await returnApprovalRequest(base)
+      }
+    }
+    await load()
+    const refreshed = items.value.find((item) => item.id === requestId)
+    if (refreshed) await open(refreshed)
+  } catch (e) {
+    if (e instanceof Error && e.name === 'CanceledError') return
+    ElMessage.error(errorMessage(e, '审批操作失败'))
+    if (errorMessage(e, '').includes('状态')) {
+      await load()
+      const refreshed = items.value.find((item) => item.id === requestId)
+      if (refreshed) await open(refreshed)
+    }
+  }
+}
 async function loadRepairers() { try { const { data } = await listInternalAccounts({ query: { role: 'ROLE-004', status: 'ACTIVE', offset: 0, limit: 100 } }); repairers.value = data?.items || [] } catch (e) { ElMessage.error(errorMessage(e, '加载维修人员失败')) } }
-onMounted(async () => { await auth.fetchMe(); await Promise.all([load(), loadRepairers()]) })
+onMounted(async () => {
+  await auth.fetchMe()
+  await Promise.all([load(), loadRepairers()])
+})
 </script>
 <template>
   <section class="approval-page">
@@ -56,8 +110,7 @@ onMounted(async () => { await auth.fetchMe(); await Promise.all([load(), loadRep
           <el-tab-pane label="全部" name="all" />
           <el-tab-pane label="我的" name="mine" />
         </el-tabs>
-        <el-empty v-if="!items.length && !loading" description="当前范围暂无审批事项" />
-        <el-table v-loading="loading" :data="items" border class="approval-table" @row-click="handleRowClick">
+        <el-table v-loading="loading" :data="items" border class="approval-table" empty-text="当前范围暂无审批事项" @row-click="handleRowClick">
           <el-table-column type="index" label="#" width="48" />
           <el-table-column prop="id" label="审批编号" min-width="150" show-overflow-tooltip />
           <el-table-column prop="actionType" label="审批类型" min-width="125" show-overflow-tooltip />
@@ -92,14 +145,16 @@ onMounted(async () => { await auth.fetchMe(); await Promise.all([load(), loadRep
             <el-button v-if="canWithdrawApproval(auth.user?.roles || [], selected, auth.user?.accountId || '')" @click="decide('withdraw')">撤回</el-button>
           </div>
         </template>
-        <el-empty v-else description="选择左侧审批项查看对象与操作" />
+        <div v-else class="detail-empty" role="status">
+          <p>选择左侧审批项查看对象与操作</p>
+        </div>
       </aside>
     </div>
 
     <section class="approval-support-grid" aria-label="审批辅助信息">
       <article class="support-panel">
         <h2>审批流程示意</h2>
-        <div class="approval-flow"><span>Agent 申请</span><b>→</b><span>人工审批</span><b>→</b><span>结果反馈</span></div>
+        <div class="approval-flow"><span>1. Agent 申请</span><b>→</b><span>2. 人工审批</span><b>→</b><span>3. 系统执行</span><b>→</b><span>4. 结果反馈</span></div>
         <p>审批结果以系统返回状态为准；每项操作保留版本校验。</p>
       </article>
       <article class="support-panel">
@@ -129,7 +184,7 @@ onMounted(async () => { await auth.fetchMe(); await Promise.all([load(), loadRep
 .page-heading h1 { margin: var(--spacing-1) 0; font-size: var(--font-size-h1); }
 .page-heading p { margin: 0; color: var(--color-text-secondary); }
 .page-path { font-size: var(--font-size-secondary); }
-.approval-workspace { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr); gap: var(--spacing-4); align-items: start; }
+.approval-workspace { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(300px, 1fr); gap: var(--spacing-4); align-items: stretch; }
 .approval-list-panel,
 .approval-detail-panel {
   min-width: 0;
@@ -144,6 +199,10 @@ onMounted(async () => { await auth.fetchMe(); await Promise.all([load(), loadRep
 .row-meta { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
 .approval-table { cursor: pointer; }
 .approval-list-panel :deep(.el-table th.el-table__cell) { background: var(--color-surface-soft); }
+.approval-list-panel :deep(.el-table__empty-block) { min-height: 72px; }
+.approval-detail-panel { min-height: 320px; }
+.detail-empty { display: grid; min-height: 248px; place-items: center; color: var(--color-text-secondary); }
+.detail-empty p { margin: 0; }
 .approval-descriptions { margin-top: var(--spacing-4); }
 .detail-actions { justify-content: flex-start; flex-wrap: wrap; margin-top: var(--spacing-5); }
 .approval-list-panel :deep(.el-pagination) { margin-top: var(--spacing-4); justify-content: flex-end; }
@@ -157,6 +216,8 @@ onMounted(async () => { await auth.fetchMe(); await Promise.all([load(), loadRep
 .recent-item strong { color: var(--color-text-secondary); }
 @media (max-width: 1050px) {
   .approval-workspace { grid-template-columns: 1fr; }
+  .approval-detail-panel { min-height: 0; }
+  .detail-empty { min-height: 120px; }
 }
 @media (max-width: 760px) { .approval-support-grid { grid-template-columns: 1fr; } }
 </style>

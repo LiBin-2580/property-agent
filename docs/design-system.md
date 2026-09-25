@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent 统一设计系统（可信智能运营）
 status: Active
-version: 2.0.0
+version: 2.0.1
 owner: 李彬
 reviewers:
   - 李彬（项目负责人确认视觉方向）
-last_updated: 2026-09-21
+last_updated: 2026-09-25
 last_reviewed: 2026-09-21
 source_of_truth_for:
   - 管理端、业主端与维修端的统一视觉基线
@@ -97,10 +97,10 @@ related_documents:
 |---|---|---|---|
 | `--color-success` | `#12A66A` | `#E9F8F1` | 成功、完成、正常 |
 | `--color-warning` | `#E58A0A` | `#FFF5DF` | 注意、即将到期、等待确认 |
-| `--color-danger` | `#D63C4A` | `#FFF0F1` | 高风险、失败、破坏性操作 |
+| `--color-danger` | `#B42332` | `#FFF0F1` | 高风险、失败、破坏性操作；与浅底对比度 5.88:1 |
 | `--color-info` | `#4054D6` | `#EEF1FF` | 普通信息、处理中 |
 
-语义色用于图标、边框和强调；白底小号正文分别使用 `--color-success-text: #087B4B`、`--color-warning-text: #9A5800`、`--color-danger-text: #D63C4A`，不得直接使用对比度不足的成功绿或警告橙。
+语义色用于图标、边框和强调；小号正文使用 `--color-success-text: #087B4B`、`--color-warning-text: #9A5800`、`--color-danger-text: #B42332`。危险正文色对白底对比度为 6.51:1、对浅危险底为 5.88:1，均达到 WCAG AA；危险标签文字与浅危险底使用同一组合。
 
 语义色只表示状态，不参与品牌装饰。成功、警告和危险状态必须同时提供图标或文字，不得只换颜色。
 
@@ -382,4 +382,5 @@ PR/Review 至少检查：
 | 0.1.0 | 2026-08-14 | 首版：确立 Zapier 风格视觉基线 | Draft |
 | 1.0.0 | 2026-08-14 | 项目负责人确认奶油白、暖黑和橙色主题 | Active |
 | 1.0.0 | 2026-08-19 | 修正文档元数据 | Active |
-| 2.0.0 | 2026-09-21 | 项目负责人确认“可信智能运营”方向；建立三端统一 Token、布局、Agent 视觉语义、可访问性、Legacy 迁移与 Review 门禁，旧 Zapier 风格停止扩散 | Active |
+| 2.0.0 | 2026-09-21 | 项目负责人确认“可信智能运营”方向；建立三端统一 Token、布局、Agent 视觉语义、可访问性、Legacy 迁移与 Review 门禁，旧 Zapier 风格停止扩散 | Superseded |
+| 2.0.1 | 2026-09-25 | 加深危险语义色以满足浅危险底和白底正文的 WCAG AA 对比度要求 | Active |

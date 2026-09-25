@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.0.18
+version: 1.0.19
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-09-19
+last_updated: 2026-09-25
 last_reviewed: 2026-08-07
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
@@ -155,7 +155,7 @@ related_documents:
 | FR-OPS-003 | BR-001 | PAGE-AUDIT-001 | ENTITY-OPS-002 | listAuditEvents（角色域裁剪：ROLE-001 全域、ROLE-002 客服域、ROLE-003 财务域、ROLE-004 维修域、多角色并集；SECURITY 域 ROLE-001 全量/其他仅本人） | 不适用 | AC-024 | TEST-SEC-006~008（角色域）、TEST-E2E-001 | Ready |
 | FR-OPS-004 | BR-001 | PAGE-HOME-001 | ENTITY-OPS-001 | listMyWorkItems、getTask | 不适用 | 人工验收覆盖（无独立 AC） | TEST-UAT-001 | Ready |
 | FR-OPS-005 | BR-001、BR-002 | PAGE-OWN-003、PAGE-OWN-001 | ENTITY-CS-002、ENTITY-COL-001 | listOwnerConversations、listReminders、listOwnerWorkOrders、ownerMe | AGENT-001（回答）；reply-message | AC-005、AC-030 | TEST-SEC-005、TEST-COL-007 | Ready |
-| FR-OPS-006 | BR-001 | PAGE-HOME-001 | ENTITY-OPS-001、ENTITY-AGT-002 | getDashboardSummary（pendingWorkItems 按本人/其他按角色域汇总；Decimal 字符串；查询失败不伪造 0） | 不适用 | 人工验收覆盖（无独立 AC） | TEST-UAT-001、Dashboard 失败降级测试 | Ready |
+| FR-OPS-006 | BR-001 | PAGE-HOME-001 | ENTITY-OPS-001、ENTITY-AGT-002 | getDashboardSummary（pendingApprovals 与同账号 listApprovalRequests(scope=pending) total 一致；pendingWorkItems 按本人/其他按角色域汇总；Decimal 字符串；查询失败不伪造 0） | 不适用 | 人工验收覆盖（无独立 AC） | TEST-UAT-001、TEST-OPS-001、Dashboard 失败降级测试 | Ready |
 
 ## 4. 用户场景追踪矩阵
 
@@ -247,3 +247,4 @@ related_documents:
 - 2026-09-19：P011 将 `FR-WO-012` 映射到内部工单详情的 Agent 分类/推荐字段及 `TEST-WO-001`，保持业主 DTO 隔离（v1.0.16）。
 - 2026-09-19：P011 独立 Review 将 `FR-WO-006` 的 L2 请求映射到 `ENTITY-WO-003 APPROVAL_REQUESTED` 持久化事件，避免前端猜测执行路径（v1.0.17）。
 - 2026-09-19：IMP-007 将 `NFR-PERF-003` 补充映射到终态前最终详情刷新与 `processing-polling.spec.ts`（v1.0.18）。
+- 2026-09-25：`FR-OPS-006` 增加 TEST-OPS-001 映射，明确 Dashboard 待审批数与当前账号待审批队列 total 一致（v1.0.19，P013-8a）。

@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 产品设计
 status: Active
-version: 1.1.0
+version: 1.1.1
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-09-21
+last_updated: 2026-09-25
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - V1 信息架构与导航
@@ -98,6 +98,8 @@ related_documents:
 | `PAGE-OWN-002` | 业主账单 | ROLE-005 | FR-BILL-006～007、AC-028 |
 | `PAGE-OWN-003` | 业主消息 | ROLE-005 | FR-CS-002、FR-OPS-005 |
 | `PAGE-OWN-004` | 业主报修 | ROLE-005 | FR-WO-001～002、FR-WO-009 |
+
+管理工作台待审批指标标注为“当前账号待审批”，其数量必须等于同一账号调用 `GET /api/v1/approval-requests?scope=pending` 返回的 `total`。该列表已有的角色可见范围与多角色并集规则保持不变；没有待审批队列读取范围时计为 0，指标查询失败时显示不可用，不得伪造为 0。
 
 ## 5. 核心流程
 
@@ -259,3 +261,4 @@ related_documents:
 - 2026-09-19：P011 独立 Review 修复——维修路径按最新已落库审批/派单/拒单事实展示并隔离业主时间线；暂停对象增加分页和远程搜索（v1.0.8）。
 - 2026-09-19：IMP-007 修复业主端/管理端公共 processingState 轮询顺序，终态前强制最后刷新且失败可重试（v1.0.9）。
 - 2026-09-21：项目负责人确认“可信智能运营”三端视觉方向；管理端采用 AI 运营驾驶舱，业主端采用温暖轻服务，维修端采用现场任务工作台；仅传播视觉与布局原则，不提前确认小程序技术架构（v1.1.0）。
+- 2026-09-25：`PAGE-HOME-001` 明确“当前账号待审批”指标与同账号 `scope=pending` 队列总数一致，沿用队列可见范围与不可用语义（v1.1.1，P013-8a）。

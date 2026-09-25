@@ -2,12 +2,12 @@
 title: 管理端七页原型排版改造计划
 plan_id: P014
 status: Active
-version: 1.1.0
+version: 1.8.0
 owner: 李彬
 reviewers:
   - 曾旭辉
 created_at: 2026-09-23
-last_updated: 2026-09-24
+last_updated: 2026-09-25
 scope:
   - 管理端七页原型的壳层、信息层级和页面排版
   - 现有业务能力在新排版中的展示与回归
@@ -16,12 +16,19 @@ out_of_scope:
   - 业主端、维修端和小程序
 governing_document: docs/PLANS.md
 related_documents:
-  - docs/plans/active/P013-admin-trusted-ai-frontend-migration.md
+  - docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md
   - docs/design-system.md
   - docs/03-product-design.md
   - docs/coding-conventions.md
   - docs/08-quality-spec.md
   - docs/CURRENT.md
+  - evidence/P014-high-fidelity-rework-evidence.md
+  - evidence/P014-6-admin-prototype-evidence.md
+  - tasks/P014-UI-6-high-fidelity-shell-approval.md
+  - tasks/P014-UI-8-service-audit-high-fidelity.md
+  - tasks/P014-UI-9-billing-high-fidelity.md
+  - tasks/P014-UI-10-agent-collection-high-fidelity.md
+  - tasks/P014-UI-11-approval-bills-layout-correction.md
 ---
 
 # 管理端七页原型排版改造
@@ -73,6 +80,13 @@ related_documents:
 | UI-3 | 客服与审计 | `admin/customerservice/ConversationListPage.vue`、`ConversationDetailPage.vue`、`admin/audit/AuditEventPage.vue` |
 | UI-4 | 收费 | `admin/billing/ChargeStandardPage.vue`、`BillsPage.vue` |
 | UI-5 | 催缴 | `admin/collection/CollectionTasksPage.vue` |
+| UI-6 | 高还原样板返工 | `layouts/AdminLayout.vue`、`admin/agent/ApprovalQueuePage.vue` |
+| UI-8 | 客服与审计辅助区 | `admin/customerservice/ConversationListPage.vue`、`admin/audit/AuditEventPage.vue` |
+| UI-9 | 收费辅助区 | `admin/billing/ChargeStandardPage.vue`、`BillsPage.vue` |
+| UI-10 | Agent 与催缴辅助区 | `admin/agent/AgentControlPage.vue`、`admin/collection/CollectionTasksPage.vue` |
+| UI-11 | 审批、账单与收费标准布局校正 | `admin/agent/ApprovalQueuePage.vue`、`admin/billing/BillsPage.vue`、`admin/billing/ChargeStandardPage.vue` |
+
+`P014-UI-7` 的 15 菜单 HTML 原型属于独立任务，不作为本次七张 PNG 的视觉来源，也不纳入本次返工验收。
 
 各批任务级 Spec 逐项限定文件，单任务不超过五个代码文件。
 
@@ -84,7 +98,7 @@ related_documents:
 4. **P014-UI-3：客服与审计。** 优化列表和详情的关系，保留现有路由、轮询、脱敏和审计对象跳转。
 5. **P014-UI-4：收费。** 优化标准与账单表格、信息层级；线上支付指标和额外费用类型不进入页面。
 6. **P014-UI-5：催缴。** 优化任务列表和欠费信息；不引入手动创建或批量发送。
-7. **P014-6：验收。** 七页各提供 `1440 × 900` 截图，对照原型；运行 Web 测试、类型、Lint、构建，人工检查焦点、对比度和既有操作。
+7. **P014-6：负责人验收。** 七页视觉验收由负责人整体签收；2026-09-25 负责人进一步明确同意直接通过，逐项 API 冒烟与最终自动门禁作为验收豁免记录，不虚构逐项结果。
 
 ## 7. 编码就绪门禁
 
@@ -98,10 +112,11 @@ related_documents:
 
 ## 9. 验证和人工验收
 
-- 在仓库根目录运行 `npm run test:web`、`npm run typecheck:web`、`npm run lint:web`、`npm run build:web`。
-- 在 `1440 × 900` 截取七页真实组件画面；标明数据来源为真实 API 或脱敏 Demo，不用原型截图代替。
-- 检查左侧菜单、右侧 Header 与主内容独立滚动；检查角色可见性、已有表单/按钮、列表分页、详情和状态冲突。
-- 重点核查客服人工接管与轮询、审批 L2、Agent 失败任务重试/接管、收费金额、催缴暂停、审计脱敏。
+- 2026-09-25，负责人明确要求 P014-6 直接按整体验收通过收口；据此接受七页改造结果。
+- 本次没有逐页记录功能操作，也没有为本次收口重新运行 Web 门禁。历史测试和各 UI 批次门禁仅作为历史记录，不表述为本次重新验证；负责人接受此验收边界。
+- 2026-09-25，负责人确认已自行对照七张 PNG 完成视觉验收，整体“样子差不多”；本轮无助手生成截图。
+- 负责人整体验收覆盖结论已确认通过；左侧菜单、右侧 Header 与内容独立滚动等既有视觉验收保持已记录状态。
+- 客服接管、审批、Agent 重试/接管、收费、催缴暂停和审计脱敏等逐项 API 操作未在本次收尾单独留证，按负责人决定接受豁免。
 
 ## 10. 风险与恢复方式
 
@@ -115,14 +130,17 @@ related_documents:
 - [x] 2026-09-23：收到七张原型，确认第一阶段只借用排版、沿用现有功能。
 - [x] 2026-09-23：P014-0 计划和任务级 Spec 已获负责人确认。
 - [x] 2026-09-23：P014-UI-1～UI-5 第一轮页面实现与脱敏 Demo 检查完成；Web 129/129、类型检查和构建通过，Lint 0 错误/55 条既有 warning。
-- [ ] 2026-09-24：负责人反馈七页与 PNG 整体结构差距仍大，高还原返工进行中；本轮只借用排版，现有 API 与业务能力不变。
-- [ ] P014-6：返工后由负责人自行浏览器对照验收；真实 API 下业务动作、权限与异常状态验收及 P013 证据交接仍待补。
+- [x] 2026-09-24：负责人反馈七页与 PNG 整体结构差距较大，按“只借用排版、现有 API 与业务能力不变”完成高还原返工。
+- [x] 2026-09-24：UI-6、UI-8～UI-10 页面结构返工与类型检查、Lint、构建完成；Lint 0 错误/55 条未触碰页面既有 warning。本轮未运行测试或生成截图。
+- [x] 2026-09-24：负责人反馈后完成 UI-11 页面校正；审批、账单布局与收费标准按钮区已更新。typecheck/build 通过，Lint 0 错误/55 条未修改页面既有 warning，`git diff --check` 通过；未运行测试或生成截图。
+- [x] 2026-09-25：负责人确认七页整体“样子差不多”，视觉验收通过；未要求截图留证。
+- [x] 2026-09-25：P014-6 经负责人明确确认整体验收通过并收口；逐页 API 冒烟与本次 Web 门禁未单独留证，作为负责人接受的验收豁免记录。P013-7 验收与 P012 交接继续由 P013 计划跟踪。
 
 ## 12. 发现与意外
 
 - 外部《前端原型工程化改造方案》把已完成的 v2 Token/主题/壳层迁移视作待做，且建议多个现有 API 不支持的指标与按钮；本计划以当前代码和 Active 文档为准。
 - 现有客服列表与详情是独立路由；第一阶段保留路由行为，不为模拟截图强行合并业务页面。
-- 第一轮七页组件曾生成 `1440 × 900` 截图，但负责人反馈整体还原度不足；2026-09-24 返工轮次遵循负责人要求，不再使用 Playwright 或自动截图，真实 API 的操作和异常链路仍须人工验收。
+- 第一轮七页组件曾生成 `1440 × 900` 截图，但负责人反馈整体还原度不足；2026-09-24 返工轮次遵循负责人要求，不再使用 Playwright 或自动截图。2026-09-25 负责人接受整体验收并豁免逐项 API 操作与最终门禁；P013-7 真实 API 验收仍独立进行。
 
 ## 13. 决策日志
 
@@ -131,7 +149,19 @@ related_documents:
 
 ## 14. 结果与复盘
 
-五个排版批次已落地：管理端壳层、审批/Agent、客服/审计、收费、催缴保持原有 API 与权限，菜单当前态、列表密度、筛选和详情层级按原型调整。审计详情入口、收费中文枚举、Agent 范围中文展示只改变呈现。P014-6 的真实环境人工验收仍开放；不把 Demo 截图当作后端能力交付证明。
+五个排版批次已落地：管理端壳层、审批/Agent、客服/审计、收费、催缴保持原有 API 与权限，菜单当前态、列表密度、筛选和详情层级按原型调整。审计详情入口、收费中文枚举、Agent 范围中文展示只改变呈现。2026-09-25 负责人明确接受 P014-6 整体验收并批准收口；逐项 API 行为和最终自动门禁未重新留证，不据此声称已逐项验证。
+
+2026-09-24 高还原返工已补入审计/Agent/催缴辅助区、对话摘要侧栏、收费标准下方分区、账单右侧辅助区和审批默认详情，并调整壳层尺寸/标记。趋势、支付渠道和历史记录 API 未提供的区域使用明确空态。
+
+2026-09-24 负责人浏览后指出审批空数据时的表格/空态堆叠，以及账单趋势、渠道和右栏的区块顺序与 PNG 差异较大。UI-11 针对这两页做定点布局校正，其他五页不动。负责人随后确认开始补齐收费标准页右上角三按钮排版。
+
+UI-11 执行结果：审批空列表现在只在表格中显示紧凑提示，详情空态不再占用大型插画区域；账单页将趋势/支付渠道双区放在列表上方，近期记录和异常支付提醒留在表格右侧，本页状态数量收进列表区。收费标准页显示新建/批量导入/导出按钮组：新建沿用现有 ROLE-003 权限和创建流程，导入/导出禁用并提示后续接入。静态检查通过，2026-09-25 负责人确认整体视觉验收通过。
+
+收费标准页复用现有新建表单/API 并保留 ROLE-003 限制；批量导入和导出按原型占位但禁用，等待未来能力/API 评审。
+
+2026-09-25 负责人完成七页浏览器视觉验收，反馈“样子差不多”。P014 后续聚焦当前已实现 API 的功能复核；视觉验收不等于筛选、权限和写操作链路均已验证。
+
+2026-09-25，负责人先同意简化验收范围，随后明确要求直接通过 P014-6。按负责人验收决策收口；逐项功能操作与本次门禁未单独留证，不虚构测试结果。P013-7 的真实 API 证据与兼容别名交接仍在 P013 中跟踪。
 
 ## 15. 修订记录
 
@@ -139,3 +169,9 @@ related_documents:
 - 2026-09-23：负责人确认后转为 Active v1.0.0，纯排版批次通过编码就绪门禁。
 - 2026-09-23：v1.1.0，UI-1～UI-5 实施完成并归档任务级 Spec；P014-6 保留真实 API 人工验收待办。
 - 2026-09-24：v1.2.0，负责人指出原型整体还原度不足，启动七页高还原返工；由负责人自行浏览器验收，本轮不使用 Playwright 截图或自动化检查。
+- 2026-09-24：v1.3.0，拆出 UI-6、UI-8～UI-10 返工批次；与采用另一份 HTML 原型的 P014-UI-7 区分；负责人保留最终视觉验收。
+- 2026-09-24：v1.4.0，根据负责人实际浏览反馈新增 UI-11，仅校正审批和账单两页的卡片布局。
+- 2026-09-24：v1.5.0，负责人确认在 UI-11 中补齐收费标准右上角三按钮布局；新建沿用现有权限与 API，导入/导出保持禁用。
+- 2026-09-25：v1.6.0，记录负责人七页视觉验收通过；P014 保持 Active，等待现有 API 功能回归及 P013 交接。
+- 2026-09-25：v1.7.0，按负责人确认将 P014-6 收窄为轻量抽样冒烟。
+- 2026-09-25：v1.8.0，负责人明确确认 P014-6 整体验收通过；记录验收豁免范围，P013-7 后续事项继续独立跟踪。
