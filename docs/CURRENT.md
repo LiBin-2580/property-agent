@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.129.0
+version: 1.130.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -21,7 +21,7 @@ related_documents:
   - docs/plans/completed/P011-m9-demo-experience-improvements.md
   - docs/plans/active/P012-trusted-ai-visual-system-migration.md
   - docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md
-  - docs/plans/completed/P014-admin-prototype-layout-refinement.md
+  - docs/plans/active/P014-admin-prototype-layout-refinement.md
   - docs/decisions/ADR-001-multitenant-foundation.md
   - docs/decisions/ADR-002-agent-risk-levels.md
   - docs/decisions/ADR-003-langgraph-agent-runtime.md
@@ -59,7 +59,8 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 
 - [x] P013（管理端可信智能运营前端迁移）：2026-09-25 完成 P013-UI-1～UI-7、P013-8a/b 与 P013-7。危险色对浅危险底为 5.88:1；Web 130/130、typecheck/build 通过、Lint 0 error/55 warnings。负责人接受既有真实 API 截图和视觉检查结果，并豁免修色后认证态重复截图及逐页复验；计划归档至 `docs/plans/completed/`。
 - [x] P014（七页管理端原型排版改造）：2026-09-25 经负责人明确确认整体验收通过并收口。逐页 API 操作和本次 Web 门禁未单独留证，作为负责人接受的验收豁免；未实现的导入/导出、趋势和支付渠道能力留待后续需求/API 评审。
-- [x] P014-UI-7（管理端 15 菜单原型工程化）：15 路由、焦点/对比度、ROLE-001/003 可见边界、隔离库线下缴费、催缴暂停/恢复、失败任务接管与审计详情验收完成；Web 131/131、typecheck/build 通过、Lint 0 error/55 条既有 warning。审批队列/Agent 暂停对象为空，外部 Runtime 重试和无输入的导入链路未执行且未声称通过；隔离库已删除。Spec 与证据归档见 `tasks/completed/P014-UI-7-admin-15-menu-prototype.md`、`evidence/P014-UI-7-evidence.md`。
+- [x] P014-UI-7 第一轮（管理端 15 菜单原型工程化）：15 路由、焦点/对比度、ROLE-001/003 可见边界、隔离库线下缴费、催缴暂停/恢复、失败任务接管与审计详情验收完成；当时 Web 131/131、typecheck/build 通过、Lint 0 error/55 条既有 warning。审批队列/Agent 暂停对象为空，外部 Runtime 重试和无输入的导入链路未执行且未声称通过；隔离库已删除。后续发现辅助区细节遗漏，已重新打开 UI-7。
+
 - [x] 确认并激活三端“可信智能运营”视觉基线 v2.0.0：冻结品牌/AI/语义 Token、三端差异化布局、Agent 阶段与 L1/L2/L3 视觉语义、可访问性、Legacy 迁移和截图 Review 门禁；未修改现有前端代码，未提前确认小程序技术架构。
 - [x] P008-M7（智能追缴与争议）：M7-0~M7-8 全部完成（2026-08-29~09-01），PR #33 已合入 main，P008 归档 completed/。collection 模块全量实现：Migration V21/V22（collection 四表 + 种子）、每日扫描 Worker、缴费承诺状态机、服务争议状态机、审批执行器、财务追缴 Agent Subgraph（10 节点）、Orchestrator COLLECTION 路由切换、M7-8 验收文档与前端页面。Phase 3-6b 修复全部完成（33 个提交）。Java 338/338 全绿（含 45 个 M7 新增）、Python 88/88 全绿（含 13 个 collection eval）。**M7 里程碑完成，PR #33 已合入 main。**
 - [x] P007-M5（报修与审批）：M5-0~M5-8 全部完成（2026-08-26~29），PR #32 于 2026-08-30 合入 main，P007 归档 completed/。workorder、approval、超时提醒、前端三端页面、维修 Agent 四个工具端点与 Python 维修子图已完成；对抗 eval、安全矩阵和端到端链路通过。Java 287/287、前端 65/65、Python 67/67 全绿。**M5 里程碑完成。**
@@ -117,13 +118,15 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 
 ## 进行中
 
+- P014-UI-7 15 菜单原型细节补齐：账号、小区台账、业主联系人、业主账号、台账导入、知识库、工单列表七页已补主/辅分区；其余八页沿用已实现分区。真实字段和明确空态替代原型虚构数据。七页 1440×900 浏览器无整页横向溢出，账号、联系人详情、工单、知识库和导入已做可见检查；typecheck/build 通过，Lint 0 error/55 条既有 warning。本轮未运行 Web 自动测试和写操作复验，待验收后关闭 UI-7。
 - P012（三端可信智能运营视觉迁移）：**Active v1.1.0，待负责人确认移动端与三端收口边界**。已审计全局 Token、Element Plus 主题、字体依赖、37 个 Vue 文件和编码规范残留；管理端实现已拆至 P013，本计划保留业主/维修 H5 清理、临时兼容别名删除和三端最终验收。
 
 ## 下一步
 
-1. **P012 移动端与三端收口**：按负责人确认的边界迁移登录、业主和维修 H5，删除临时兼容别名并执行三端 Legacy 最终清零。
-2. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 `WORK_ITEM_COMPLETED / PENDING → DONE`；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
-3. **M9 性能与比赛交付**：人工证据完成后，启动容量、性能、eval、恢复演练和比赛交付包。
+1. **P014-UI-7 细节验收**：复核七页真实数据状态及已有八页主/辅分区，补 Web 自动门禁与现有写链路回归证据后归档。
+2. **P012 移动端与三端收口**：按负责人确认的边界迁移登录、业主和维修 H5，删除临时兼容别名并执行三端 Legacy 最终清零。
+3. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 `WORK_ITEM_COMPLETED / PENDING → DONE`；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
+4. **M9 性能与比赛交付**：人工证据完成后，启动容量、性能、eval、恢复演练和比赛交付包。
 
 ## 当前阻塞
 
@@ -146,7 +149,7 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - `docs/plans/completed/P011-m9-demo-experience-improvements.md`（已完成并归档，2026-09-21；M9 演示环境与 Agent 可观察性改进交付，Independent Review Approved）
 - `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.1.0；三端视觉迁移总控，管理端拆至 P013，移动端与最终清零待确认）
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均验收完成）
-- `docs/plans/completed/P014-admin-prototype-layout-refinement.md`（2026-09-25 完成归档；七页返工及 P014-UI-7 15 菜单验收均已完成）
+- `docs/plans/active/P014-admin-prototype-layout-refinement.md`（七页返工已获签收；P014-UI-7 因辅助区遗漏重新打开，细节补齐与验收进行中）
 
 ## 当前验证状态
 

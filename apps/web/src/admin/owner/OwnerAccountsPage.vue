@@ -235,74 +235,93 @@ onMounted(load)
 
     <PrototypeStatGrid :items="summaryStats" />
 
-    <div class="page-toolbar">
-      <div class="filters">
-        <el-input
-          v-model="query.keyword"
-          placeholder="搜索手机号或姓名"
-          clearable
-          class="search-input"
-          @keyup.enter="search"
-          @clear="search"
-        />
-        <el-button @click="search">搜索</el-button>
-      </div>
-      <el-button type="primary" @click="openCreate">新建业主账号</el-button>
-    </div>
+    <div class="owner-account-content">
+      <section class="owner-account-panel" aria-labelledby="owner-account-list-title">
+        <h2 id="owner-account-list-title">业主账号列表</h2>
+        <div class="page-toolbar">
+          <div class="filters">
+            <el-input
+              v-model="query.keyword"
+              placeholder="搜索手机号或姓名"
+              clearable
+              class="search-input"
+              @keyup.enter="search"
+              @clear="search"
+            />
+            <el-button @click="search">搜索</el-button>
+          </div>
+          <el-button type="primary" @click="openCreate">新建业主账号</el-button>
+        </div>
 
-    <el-table v-loading="loading" :data="items" border stripe>
-      <el-table-column prop="contactName" label="联系人" min-width="120">
-        <template #default="{ row }">{{ row.contactName || '—' }}</template>
-      </el-table-column>
-      <el-table-column prop="phone" label="手机号" min-width="130" />
-      <el-table-column label="绑定房屋" min-width="150">
-        <template #default="{ row }">
-          <template v-if="row.units && row.units.length > 0">
-            <el-popover placement="bottom" width="260" trigger="hover">
-              <template #reference>
-                <el-link type="primary">{{ row.units.length }} 套</el-link>
+        <el-table v-loading="loading" :data="items" border stripe>
+          <el-table-column prop="contactName" label="联系人" min-width="120">
+            <template #default="{ row }">{{ row.contactName || '—' }}</template>
+          </el-table-column>
+          <el-table-column prop="phone" label="手机号" min-width="130" />
+          <el-table-column label="绑定房屋" min-width="150">
+            <template #default="{ row }">
+              <template v-if="row.units && row.units.length > 0">
+                <el-popover placement="bottom" width="260" trigger="hover">
+                  <template #reference>
+                    <el-link type="primary">{{ row.units.length }} 套</el-link>
+                  </template>
+                  <div v-for="u in row.units" :key="u.id" class="unit-line">
+                    <span>{{ u.unitName }}</span>
+                    <el-tag v-if="u.isPrimaryPayer" type="danger" size="small">主要缴费责任人</el-tag>
+                  </div>
+                </el-popover>
               </template>
-              <div v-for="u in row.units" :key="u.id" class="unit-line">
-                <span>{{ u.unitName }}</span>
-                <el-tag v-if="u.isPrimaryPayer" type="danger" size="small">主要缴费责任人</el-tag>
-              </div>
-            </el-popover>
-          </template>
-          <span v-else class="muted">未绑定</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="状态" width="90">
-        <template #default="{ row }">
-          <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'" size="small">
-            {{ row.status === 'ACTIVE' ? '正常' : '停用' }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column v-if="canManage" label="操作" width="240" fixed="right">
-        <template #default="{ row }">
-          <el-button size="small" @click="confirmReset(asAccount(row))">重置密码</el-button>
-          <el-button
-            v-if="row.status === 'ACTIVE'"
-            size="small"
-            type="danger"
-            plain
-            @click="confirmDisable(asAccount(row))"
-          >
-            停用
-          </el-button>
-          <el-button v-else size="small" type="success" plain @click="confirmEnable(asAccount(row))">启用</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
+              <span v-else class="muted">未绑定</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="状态" width="90">
+            <template #default="{ row }">
+              <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'" size="small">
+                {{ row.status === 'ACTIVE' ? '正常' : '停用' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="canManage" label="操作" width="240" fixed="right">
+            <template #default="{ row }">
+              <el-button size="small" @click="confirmReset(asAccount(row))">重置密码</el-button>
+              <el-button
+                v-if="row.status === 'ACTIVE'"
+                size="small"
+                type="danger"
+                plain
+                @click="confirmDisable(asAccount(row))"
+              >
+                停用
+              </el-button>
+              <el-button v-else size="small" type="success" plain @click="confirmEnable(asAccount(row))">启用</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
 
-    <el-pagination
-      v-model:current-page="page"
-      :page-size="query.limit"
-      :total="total"
-      layout="total, prev, pager, next"
-      class="pager"
-      @current-change="load"
-    />
+        <el-pagination
+          v-model:current-page="page"
+          :page-size="query.limit"
+          :total="total"
+          layout="total, prev, pager, next"
+          class="pager"
+          @current-change="load"
+        />
+      </section>
+      <aside class="owner-account-aside">
+        <section class="owner-account-panel" aria-labelledby="opening-process-title">
+          <h2 id="opening-process-title">开通流程</h2>
+          <ol class="opening-steps">
+            <li>先维护业主联系人与联系方式</li>
+            <li>选择联系人，创建业主登录账号</li>
+            <li>按房屋关系完成绑定并核对主要缴费责任人</li>
+          </ol>
+        </section>
+        <section class="owner-account-panel" aria-labelledby="recent-registration-title">
+          <h2 id="recent-registration-title">最近注册记录</h2>
+          <p class="panel-empty">账号列表接口未提供创建时间，暂无法按注册时间展示记录。</p>
+        </section>
+      </aside>
+    </div>
 
     <el-dialog v-model="dialogVisible" title="新建业主账号" width="480px">
       <el-form :model="form" label-width="90px">
@@ -342,6 +361,14 @@ onMounted(load)
 </template>
 
 <style scoped>
+.owner-account-content { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 300px); align-items: start; gap: var(--spacing-4); min-width: 0; }
+.owner-account-aside { display: grid; gap: var(--spacing-4); min-width: 0; }
+.owner-account-panel { min-width: 0; padding: var(--spacing-5); border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); box-shadow: var(--shadow-sm); }
+.owner-account-panel h2 { margin: 0 0 var(--spacing-4); color: var(--color-text-primary); font-size: var(--font-size-h3); }
+.opening-steps { display: grid; gap: var(--spacing-4); margin: 0; padding-left: var(--spacing-5); color: var(--color-text-regular); }
+.panel-empty { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+@media (max-width: 1100px) { .owner-account-content { grid-template-columns: minmax(0, 1fr); } .owner-account-aside { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .owner-account-aside { grid-template-columns: minmax(0, 1fr); } }
 .page-heading {
   display: flex;
   align-items: flex-start;

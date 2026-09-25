@@ -111,58 +111,89 @@ onBeforeUnmount(stopPolling)
       <span v-if="batch" class="page-sub">批次 {{ batch.id }}</span>
     </div>
 
-    <el-card v-if="phase === 'upload'">
-      <UploadStep @uploaded="onUploaded" />
-    </el-card>
+    <div class="import-content">
+      <div class="import-main">
+        <el-card v-if="phase === 'upload'">
+          <UploadStep @uploaded="onUploaded" />
+        </el-card>
 
-    <el-card v-else-if="phase === 'polling'">
-      <el-empty :description="`校验处理中（${STATUS_TEXT[batch?.status ?? ''] ?? batch?.status}）`">
-        <template #default>
-          <el-progress :percentage="60" :indeterminate="true" class="polling-progress" />
-        </template>
-      </el-empty>
-    </el-card>
+        <el-card v-else-if="phase === 'polling'">
+          <el-empty :description="`校验处理中（${STATUS_TEXT[batch?.status ?? ''] ?? batch?.status}）`">
+            <template #default>
+              <el-progress :percentage="60" :indeterminate="true" class="polling-progress" />
+            </template>
+          </el-empty>
+        </el-card>
 
-    <el-card v-else-if="phase === 'invalid' && batch">
-      <ErrorReportStep
-        :batch="batch"
-        @revalidated="onRevalidated"
-        @reuploaded="onReuploaded"
-      />
-    </el-card>
+        <el-card v-else-if="phase === 'invalid' && batch">
+          <ErrorReportStep
+            :batch="batch"
+            @revalidated="onRevalidated"
+            @reuploaded="onReuploaded"
+          />
+        </el-card>
 
-    <el-card v-else-if="phase === 'ready' && batch">
-      <ConfirmStep :batch="batch" @confirmed="onConfirmed" />
-    </el-card>
+        <el-card v-else-if="phase === 'ready' && batch">
+          <ConfirmStep :batch="batch" @confirmed="onConfirmed" />
+        </el-card>
 
-    <el-card v-else-if="phase === 'success' && batch">
-      <el-result icon="success" title="导入完成">
-        <template #sub-title>
-          <p>
-            批次 {{ batch.id }} 已确认写入台账（新增 {{ batch.summary?.created ?? 0 }}，更新
-            {{ batch.summary?.updated ?? 0 }}）。
-          </p>
-        </template>
-        <template #extra>
-          <el-button type="primary" @click="restart">继续导入</el-button>
-        </template>
-      </el-result>
-    </el-card>
+        <el-card v-else-if="phase === 'success' && batch">
+          <el-result icon="success" title="导入完成">
+            <template #sub-title>
+              <p>
+                批次 {{ batch.id }} 已确认写入台账（新增 {{ batch.summary?.created ?? 0 }}，更新
+                {{ batch.summary?.updated ?? 0 }}）。
+              </p>
+            </template>
+            <template #extra>
+              <el-button type="primary" @click="restart">继续导入</el-button>
+            </template>
+          </el-result>
+        </el-card>
 
-    <el-card v-else-if="phase === 'failed' && batch">
-      <el-result icon="error" title="导入失败">
-        <template #sub-title>
-          <p>整批写入未完成，未写入任何数据。请修正数据后重新上传（FAILED 为终态）。</p>
-        </template>
-        <template #extra>
-          <el-button type="primary" @click="restart">重新上传</el-button>
-        </template>
-      </el-result>
-    </el-card>
+        <el-card v-else-if="phase === 'failed' && batch">
+          <el-result icon="error" title="导入失败">
+            <template #sub-title>
+              <p>整批写入未完成，未写入任何数据。请修正数据后重新上传（FAILED 为终态）。</p>
+            </template>
+            <template #extra>
+              <el-button type="primary" @click="restart">重新上传</el-button>
+            </template>
+          </el-result>
+        </el-card>
+      </div>
+      <aside class="import-aside">
+        <section class="import-panel" aria-labelledby="import-flow-title">
+          <h2 id="import-flow-title">导入流程</h2>
+          <ol class="flow-list">
+            <li>下载模板，填写楼栋、房屋与联系人信息</li>
+            <li>上传 Excel，等待逐行校验</li>
+            <li>修正错误后重新校验，确认摘要再整批写入</li>
+          </ol>
+        </section>
+        <section class="import-panel" aria-labelledby="mapping-preview-title">
+          <h2 id="mapping-preview-title">字段映射预览</h2>
+          <p class="panel-empty">当前接口未提供上传前的字段映射预览；请以下载模板和校验结果为准。</p>
+        </section>
+        <section class="import-panel" aria-labelledby="import-history-title">
+          <h2 id="import-history-title">最近导入记录</h2>
+          <p v-if="batch" class="panel-empty">当前批次：{{ batch.id }} · {{ STATUS_TEXT[batch.status] ?? batch.status }}</p>
+          <p v-else class="panel-empty">当前接口未提供导入历史列表。</p>
+        </section>
+      </aside>
+    </div>
   </div>
 </template>
 
 <style scoped>
+.import-content { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 300px); align-items: start; gap: var(--spacing-4); min-width: 0; }
+.import-main, .import-aside { display: grid; gap: var(--spacing-4); min-width: 0; }
+.import-panel { min-width: 0; padding: var(--spacing-5); border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); }
+.import-panel h2 { margin: 0 0 var(--spacing-4); color: var(--color-text-primary); font-size: var(--font-size-h3); }
+.flow-list { display: grid; gap: var(--spacing-4); margin: 0; padding-left: var(--spacing-5); color: var(--color-text-regular); }
+.panel-empty { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+@media (max-width: 1100px) { .import-content { grid-template-columns: minmax(0, 1fr); } .import-aside { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .import-aside { grid-template-columns: minmax(0, 1fr); } }
 .page-heading {
   display: flex;
   align-items: flex-start;

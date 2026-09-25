@@ -13,6 +13,7 @@ import { useAuthStore } from '@/stores/auth'
 import { errorMessage } from '@/shared/api/errors'
 
 const auth = useAuthStore()
+const emit = defineEmits<{ select: [contact: OwnerContactResponse] }>()
 const canCreate = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
 const canEdit = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
 
@@ -104,6 +105,10 @@ async function submitForm() {
     }
     dialogVisible.value = false
     await load()
+    if (editing.value) {
+      const updated = items.value.find((contact) => contact.id === editing.value?.id)
+      if (updated) emit('select', updated)
+    }
   } catch (err) {
     ElMessage.error(errorMessage(err, editing.value ? '更新失败' : '创建失败'))
   } finally {
@@ -147,9 +152,10 @@ onMounted(() => {
           <span v-if="row.units.length === 0" class="muted">未关联</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canEdit" label="操作" width="90" fixed="right">
+      <el-table-column label="操作" width="140" fixed="right">
         <template #default="{ row }">
-          <el-button size="small" @click="openEdit(asContact(row))">编辑</el-button>
+          <el-button size="small" link type="primary" @click="emit('select', asContact(row))">详情</el-button>
+          <el-button v-if="canEdit" size="small" @click="openEdit(asContact(row))">编辑</el-button>
         </template>
       </el-table-column>
     </el-table>
