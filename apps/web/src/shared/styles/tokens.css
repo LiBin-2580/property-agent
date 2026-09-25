@@ -57,7 +57,7 @@
   /* Elevation and focus */
   --shadow-sm: 0 2px 8px rgba(17, 24, 39, 0.05);
   --shadow-md: 0 12px 32px rgba(30, 42, 80, 0.1);
-  --shadow-focus: 0 0 0 3px rgba(64, 84, 214, 0.16);
+  --shadow-focus: 0 0 0 3px var(--color-brand-600);
 
   /* Desktop typography */
   --font-size-display: 32px;

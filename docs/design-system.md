@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent 统一设计系统（可信智能运营）
 status: Active
-version: 2.0.1
+version: 2.0.2
 owner: 李彬
 reviewers:
   - 李彬（项目负责人确认视觉方向）
@@ -82,7 +82,7 @@ related_documents:
 | `--color-text-primary` | `#182230` | 标题、关键数据、正文主信息 |
 | `--color-text-regular` | `#475467` | 普通正文 |
 | `--color-text-secondary` | `#667085` | 次级说明、时间戳 |
-| `--color-text-placeholder` | `#98A2B3` | 占位与禁用提示 |
+| `--color-text-placeholder` | `#98A2B3` | 禁用提示；可编辑输入框的 placeholder 映射到次级文字 |
 | `--color-border` | `#E5EAF2` | 默认边框与分隔 |
 | `--color-border-strong` | `#D7DEEA` | Hover、结构强调 |
 | `--color-page` | `#F4F6FA` | 页面背景 |
@@ -136,7 +136,7 @@ related_documents:
 |---|---|---|
 | `--shadow-sm` | `0 2px 8px rgba(17, 24, 39, 0.05)` | 默认浮起卡片 |
 | `--shadow-md` | `0 12px 32px rgba(30, 42, 80, 0.10)` | 弹窗、AI 重点卡片 |
-| `--shadow-focus` | `0 0 0 3px rgba(64, 84, 214, 0.16)` | 键盘或输入焦点 |
+| `--shadow-focus` | `0 0 0 3px var(--color-brand-600)` | 键盘或输入焦点；与白色工作区对比度 6.07:1，与深色导航对比度 3.03:1 |
 
 表格、普通列表和密集数据卡片以边框分层；阴影只用于确有层级差的容器，不做满屏悬浮卡片。
 
@@ -296,7 +296,7 @@ BlinkMacSystemFont, Segoe UI, sans-serif
 ## 10. 可访问性与可用性
 
 - 正文和背景对比度目标不低于 WCAG AA；大字和图形也要保持清晰边界。
-- 键盘焦点必须可见；管理端所有核心操作支持 Tab 顺序访问。
+- 键盘焦点必须可见，焦点指示与相邻背景的对比度至少为 3:1；管理端所有核心操作支持 Tab 顺序访问。
 - 图标按钮必须有可访问名称；表单错误与对应字段建立关联。
 - 触控目标：业主端至少 `44 × 44px`，维修端优先 `48 × 48px`。
 - 不以颜色作为唯一信息来源；风险、成功、禁用必须同时有文字或图标。
@@ -309,6 +309,7 @@ BlinkMacSystemFont, Segoe UI, sans-serif
 - `docs/design-system.md` 是期望视觉的权威来源。
 - Vue 实现的 Token 单一来源仍为 `apps/web/src/shared/styles/tokens.css`；Element Plus 映射位于 `theme.css`。
 - Element Plus 主色映射到 `--color-brand-600`，语义色使用本文第 3.3 节，不从品牌色派生。
+- 主题映射必须压过 Element Plus 后续载入的默认变量；可编辑输入框 placeholder 映射到 `--color-text-secondary`，禁用文字保留 `--color-text-placeholder`。
 - 页面和组件不得复制十六进制色值、阴影、圆角或间距。
 
 ### 11.2 移动端/小程序
@@ -383,4 +384,5 @@ PR/Review 至少检查：
 | 1.0.0 | 2026-08-14 | 项目负责人确认奶油白、暖黑和橙色主题 | Active |
 | 1.0.0 | 2026-08-19 | 修正文档元数据 | Active |
 | 2.0.0 | 2026-09-21 | 项目负责人确认“可信智能运营”方向；建立三端统一 Token、布局、Agent 视觉语义、可访问性、Legacy 迁移与 Review 门禁，旧 Zapier 风格停止扩散 | Superseded |
-| 2.0.1 | 2026-09-25 | 加深危险语义色以满足浅危险底和白底正文的 WCAG AA 对比度要求 | Active |
+| 2.0.1 | 2026-09-25 | 加深危险语义色以满足浅危险底和白底正文的 WCAG AA 对比度要求 | Superseded |
+| 2.0.2 | 2026-09-25 | 提升键盘焦点指示对比度并区分输入 placeholder 与禁用文字映射 | Active |

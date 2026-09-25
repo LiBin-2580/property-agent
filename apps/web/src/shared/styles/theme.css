@@ -1,4 +1,5 @@
-:root {
+/* 高于 Element Plus 后续载入的 :root 默认变量，保证语义映射持续生效。 */
+html:root {
   /* Brand */
   --el-color-primary: var(--color-brand-600);
   --el-color-primary-light-3: var(--color-brand-500);
@@ -7,6 +8,7 @@
   --el-color-primary-light-8: var(--color-brand-100);
   --el-color-primary-light-9: var(--color-brand-50);
   --el-color-primary-dark-2: var(--color-brand-700);
+  --el-input-focus-border-color: var(--color-brand-600);
 
   /* Business semantics */
   --el-color-success: var(--color-success);
@@ -59,7 +61,7 @@
   --el-text-color-primary: var(--color-text-primary);
   --el-text-color-regular: var(--color-text-regular);
   --el-text-color-secondary: var(--color-text-secondary);
-  --el-text-color-placeholder: var(--color-text-placeholder);
+  --el-text-color-placeholder: var(--color-text-secondary);
   --el-text-color-disabled: var(--color-text-placeholder);
 
   /* Shape, type, elevation and motion */

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+// @ts-expect-error Node fs is available in Vitest's Node runtime, not in the browser app.
+import { readFileSync } from 'node:fs'
 import accountListSource from '@/admin/accounts/AccountList.vue?raw'
 import agentControlSource from '@/admin/agent/AgentControlPage.vue?raw'
 import approvalQueueSource from '@/admin/agent/ApprovalQueuePage.vue?raw'
@@ -37,6 +39,8 @@ const productionSource = Object.entries(productionModules)
   .filter(([path]) => !path.includes('/__tests__/'))
   .map(([, source]) => source)
   .join('\n')
+const themeSource = readFileSync(new URL('../shared/styles/theme.css', import.meta.url), 'utf8')
+const tokensSource = readFileSync(new URL('../shared/styles/tokens.css', import.meta.url), 'utf8')
 
 const governanceSource = [
   accountListSource,
@@ -79,6 +83,15 @@ const serviceDetailSource = [
 ].join('\n')
 
 describe('管理端视觉系统静态契约', () => {
+  it('Element Plus 主题映射优先于组件基础样式的默认主色', () => {
+    expect(themeSource).toContain('html:root {')
+    expect(themeSource).toContain('--el-color-primary: var(--color-brand-600)')
+    expect(themeSource).toContain('--el-input-focus-border-color: var(--color-brand-600)')
+    expect(themeSource).toContain('--el-text-color-placeholder: var(--color-text-secondary)')
+    expect(themeSource).toContain('--el-text-color-disabled: var(--color-text-placeholder)')
+    expect(tokensSource).toContain('--shadow-focus: 0 0 0 3px var(--color-brand-600)')
+  })
+
   it('工作台待审批指标标明当前账号可见范围', () => {
     expect(adminHomeSource).toContain("label: '当前账号待审批'")
   })
