@@ -13,12 +13,16 @@ import { useAuthStore } from '@/stores/auth'
 import { errorMessage } from '@/shared/api/errors'
 
 const auth = useAuthStore()
-const emit = defineEmits<{ select: [contact: OwnerContactResponse] }>()
+const emit = defineEmits<{
+  select: [contact: OwnerContactResponse]
+  summary: [summary: { total: number; pageContacts: number; linkedContacts: number; linkedUnits: number }]
+}>()
 const canCreate = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
 const canEdit = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
 
 const loading = ref(false)
 const items = ref<OwnerContactResponse[]>([])
+const selectedId = ref<string | null>(null)
 const total = ref(0)
 const query = reactive({ keyword: '', offset: 0, limit: 20 })
 const page = ref(1)
@@ -44,6 +48,16 @@ async function load() {
     if (data) {
       items.value = data.items
       total.value = data.total
+      emit('summary', {
+        total: data.total,
+        pageContacts: data.items.length,
+        linkedContacts: data.items.filter((contact) => contact.units.length > 0).length,
+        linkedUnits: data.items.reduce((count, contact) => count + contact.units.length, 0),
+      })
+      const firstContact = data.items[0]
+      if (selectedId.value === null && page.value === 1 && firstContact) {
+        selectContact(firstContact)
+      }
     }
   } catch (err) {
     ElMessage.error(errorMessage(err, '加载联系人列表失败'))
@@ -118,6 +132,11 @@ async function submitForm() {
 
 const asContact = (row: unknown) => row as OwnerContactResponse
 
+function selectContact(contact: OwnerContactResponse) {
+  selectedId.value = contact.id
+  emit('select', contact)
+}
+
 onMounted(() => {
   load()
   loadUnitOptions()
@@ -127,7 +146,7 @@ onMounted(() => {
 <template>
   <div class="contact-section">
     <div class="section-header">
-      <h3 class="section-title">业主联系人</h3>
+      <h3 class="section-title">联系人列表</h3>
       <div class="header-actions">
         <el-input
           v-model="query.keyword"
@@ -141,7 +160,15 @@ onMounted(() => {
         <el-button v-if="canCreate" type="primary" @click="openCreate">新建联系人</el-button>
       </div>
     </div>
-    <el-table v-loading="loading" :data="items" border stripe size="small">
+    <el-table
+      v-loading="loading"
+      :data="items"
+      :row-class-name="({ row }) => row.id === selectedId ? 'selected-contact-row' : ''"
+      border
+      stripe
+      size="small"
+      @row-click="selectContact"
+    >
       <el-table-column prop="name" label="姓名" min-width="120" />
       <el-table-column prop="phone" label="手机号" min-width="130" />
       <el-table-column label="关联房屋" min-width="180">
@@ -154,7 +181,7 @@ onMounted(() => {
       </el-table-column>
       <el-table-column label="操作" width="140" fixed="right">
         <template #default="{ row }">
-          <el-button size="small" link type="primary" @click="emit('select', asContact(row))">详情</el-button>
+          <el-button size="small" link type="primary" @click.stop="selectContact(asContact(row))">详情</el-button>
           <el-button v-if="canEdit" size="small" @click="openEdit(asContact(row))">编辑</el-button>
         </template>
       </el-table-column>
@@ -239,6 +266,10 @@ onMounted(() => {
 
 .unit-tag {
   margin-right: var(--spacing-1);
+}
+
+:deep(.selected-contact-row td) {
+  background: var(--color-brand-50) !important;
 }
 
 .muted {
