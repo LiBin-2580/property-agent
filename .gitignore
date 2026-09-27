@@ -41,6 +41,8 @@ playwright-report/
 .playwright-mcp/
 gui-test-screenshots/
 temp/
+/.playwright-cli/
+/output/
 
 # 编辑器与操作系统文件
 .idea/
@@ -54,6 +56,12 @@ Desktop.ini
 .codex/
 .zcode/
 .claude/settings.local.json
+/.zcodeignore
+
+# 本地临时占位文件
+/RP
+/API\[Spring Boot API\]
+/WEB\[Vue Web 静态资源\]
 
 # 任务级 spec（个人/agent 工作记录，不上交；含已完成归档）
 tasks/

@@ -6,6 +6,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
+import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -13,6 +16,8 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import io.minio.MinioClient;
 import com.propertyagent.server.workorder.api.WorkOrderApprovalCoordinationPort;
 import com.propertyagent.server.workorder.api.WorkOrderQueryService;
@@ -29,11 +34,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.time.Duration;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.io.ByteArrayInputStream;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -70,7 +72,16 @@ import static org.mockito.Mockito.doAnswer;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "spring.config.additional-location=file:./src/main/resources/")
 @AutoConfigureMockMvc
+@Import(WorkOrderIntegrationTest.Nio2TomcatTestConfig.class)
 class WorkOrderIntegrationTest {
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class Nio2TomcatTestConfig {
+        @Bean
+        WebServerFactoryCustomizer<TomcatServletWebServerFactory> useNio2Protocol() {
+            return factory -> factory.setProtocol("org.apache.coyote.http11.Http11Nio2Protocol");
+        }
+    }
 
     private static final UUID TENANT = UUID.fromString("11111111-1111-1111-1111-111111111111");
     private static final UUID COMMUNITY = UUID.fromString("22222222-2222-2222-2222-222222222222");
@@ -507,11 +518,11 @@ class WorkOrderIntegrationTest {
         JsonNode assigned = createAssignedRepairOrder("multipart-http-review");
         UUID id = UUID.fromString(assigned.get("id").asText());
         Auth repairer = loginRepairer();
-        HttpResponse<String> accepted = uploadOverHttp(id, repairer, 10 * 1024 * 1024);
+        HttpResult accepted = uploadOverHttp(id, repairer, 10 * 1024 * 1024);
         assertEquals(201, accepted.statusCode(), accepted.body());
         assertEquals(10L * 1024 * 1024, seed.queryForObject("SELECT size_bytes FROM work_order_attachment WHERE work_order_id=?", Long.class, id));
         clearInvocations(minioClient);
-        HttpResponse<String> rejected = uploadOverHttp(id, repairer, 10 * 1024 * 1024 + 1);
+        HttpResult rejected = uploadOverHttp(id, repairer, 10 * 1024 * 1024 + 1);
         assertEquals(400, rejected.statusCode(), rejected.body());
         assertEquals("INVALID_FILE", objectMapper.readTree(rejected.body()).get("code").asText());
         assertFalse(rejected.body().contains("Exception"));
@@ -519,21 +530,36 @@ class WorkOrderIntegrationTest {
         assertEquals(1, seed.queryForObject("SELECT count(*) FROM work_order_attachment WHERE work_order_id=?", Integer.class, id));
     }
 
-    private HttpResponse<String> uploadOverHttp(UUID id, Auth auth, int size) throws Exception {
+    private HttpResult uploadOverHttp(UUID id, Auth auth, int size) throws Exception {
         byte[] image = new byte[size];
         image[0] = (byte) 0xff; image[1] = (byte) 0xd8;
         String boundary = "p012-boundary";
         byte[] prefix = ("--" + boundary + "\r\nContent-Disposition: form-data; name=\"files\"; filename=\"boundary.jpg\"\r\n"
                 + "Content-Type: image/jpeg\r\n\r\n").getBytes(StandardCharsets.UTF_8);
         byte[] suffix = ("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8);
-        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + httpPort + "/api/v1/repair/work-orders/" + id + "/attachments"))
-                .timeout(Duration.ofSeconds(30))
-                .header("Cookie", "SESSION=" + auth.sessionId + "; XSRF-TOKEN=" + auth.xsrfToken)
-                .header("X-XSRF-TOKEN", auth.xsrfToken)
-                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
-                .POST(HttpRequest.BodyPublishers.concat(HttpRequest.BodyPublishers.ofByteArray(prefix),
-                        HttpRequest.BodyPublishers.ofByteArray(image), HttpRequest.BodyPublishers.ofByteArray(suffix))).build();
-        return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+        HttpURLConnection connection = (HttpURLConnection) new URL(
+                "http://127.0.0.1:" + httpPort + "/api/v1/repair/work-orders/" + id + "/attachments").openConnection();
+        connection.setConnectTimeout(30_000);
+        connection.setReadTimeout(30_000);
+        connection.setDoOutput(true);
+        connection.setRequestMethod("POST");
+        connection.setRequestProperty("Cookie", "SESSION=" + auth.sessionId + "; XSRF-TOKEN=" + auth.xsrfToken);
+        connection.setRequestProperty("X-XSRF-TOKEN", auth.xsrfToken);
+        connection.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+        connection.setFixedLengthStreamingMode(prefix.length + image.length + suffix.length);
+        try (var output = connection.getOutputStream()) {
+            output.write(prefix);
+            output.write(image);
+            output.write(suffix);
+        }
+        int statusCode = connection.getResponseCode();
+        var stream = statusCode >= 400 ? connection.getErrorStream() : connection.getInputStream();
+        String body = stream == null ? "" : new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        connection.disconnect();
+        return new HttpResult(statusCode, body);
+    }
+
+    private record HttpResult(int statusCode, String body) {
     }
 
     private JsonNode createAssignedRepairOrder(String key) throws Exception {

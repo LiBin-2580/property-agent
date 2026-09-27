@@ -1,6 +1,8 @@
-# Property Agent 微信小程序（P012）
+# Property Agent 微信小程序（P013）
 
-本应用使用 uni-app + Vue 3 + TypeScript，首期只用于微信开发者工具本地演示。管理端和原业主/维修 Web 继续保留。
+本应用使用 uni-app + Vue 3 + TypeScript，面向微信开发者工具本地演示。管理端和原业主/维修 Web 继续保留；小程序是业主与维修端的增量渠道，不替代原移动 Web。
+
+实施计划的 canonical 编号为 P013。编号调整前创建的认证 PoC、步骤和证据沿用历史标签 `P012-*`；编号映射与完整实施边界见 [P013 实施计划](../../docs/plans/active/P013-owner-repair-miniapp.md)。项目当前进度统一查看 [docs/CURRENT.md](../../docs/CURRENT.md)。
 
 ## 环境要求
 
@@ -35,7 +37,7 @@ apps/miniapp/dist/build/mp-weixin
 
 本地调试时关闭“校验合法域名、web-view（业务域名）、TLS 版本以及 HTTPS 证书”。正式发布不允许使用该设置，必须另行评审合法域名、TLS、AppID、隐私和审核配置。
 
-## P012-1 认证 PoC
+## 认证与会话边界
 
 历史认证 PoC 页面为 `pages/poc/index`，正式入口现为 `pages/login/index`。PoC 验证内容：
 
@@ -57,15 +59,15 @@ $env:MINIAPP_REPAIR_PASSWORD='演示密码'
 npm run test:miniapp -- --run tests/authIntegration.spec.ts
 ```
 
-## 已知限制
+## 演示与发布边界
 
-- P012-1～5 已完成：双身份登录/导航、业主账单/报修/物业对话、维修工单接单/拒单/进度/图片/完工；人工验收证据见 [验收记录](../../evidence/P012-miniapp-evidence.md)。P012-6 交付检查进行中，正式录屏和另一名成员审批未完成。
-- 微信开发者工具 Stable v2.01.2510280 / 基础库 3.17.2 的服务端口可以开启，但本机游客模式自动化仍出现元素查询挂起、导航/截图超时；人工操作已验证通过。不要为此开启登录票据权限或填写虚构正式 AppID。
-- DCloud 5.26 Vue 3 工具链要求 Vite 5.2.8；2026-09-21 `npm audit` 报告 13 high / 24 moderate / 5 low / 0 critical，安全门禁不是全绿。已知上游风险只接受于本地演示，不作为生产发布基线。
+- 当前交付状态、待办和验收证据以 [docs/CURRENT.md](../../docs/CURRENT.md) 和 [P013 实施计划](../../docs/plans/active/P013-owner-repair-miniapp.md) 为准；历史步骤标签及证据文件保留 `P012-*` 名称。
+- 本应用当前用于本地开发与演示，不代表已具备微信正式发布条件。AppID、合法域名、TLS、隐私配置和审核发布需另行评审；构建依赖安全例外见 [ADR-017](../../docs/decisions/ADR-017-dcloud-build-security-exceptions.md)。
+- 不要为绕过本地工具限制而开启登录票据权限、关闭服务端安全校验或填写虚构正式 AppID。
 
 ## 本地运行、代理与录屏
 
-- Java、数据库和对象存储按仓库根 README 启动；已有验收数据时不要执行演示环境重置脚本。
+- Java、数据库和对象存储按[仓库根 README](../../README.md)启动；已有验收数据时不要执行演示环境重置脚本。
 - 默认 API 地址是 `http://127.0.0.1:8080/api/v1`。需要代理演示时，在构建前设置 `$env:VITE_API_BASE_URL='http://127.0.0.1/api/v1'`，然后重新构建和导入；只影响本次构建，改回默认时移除该环境变量再构建。
 - Nginx `/api/` 请求体上限为 91 MiB（9 × 10 MiB 加 multipart 开销）；Java 仍强制逐文件 10 MiB、最多 9 张、MIME/文件头、Session/CSRF 和对象权限。不存在放开单图大小或越权上传。
 - 原移动 Web 回退：`http://localhost/owner/login`（业主）、`http://localhost/login`（维修）；使用演示账号，凭据从本地安全渠道获取，不写进录屏或提交内容。
