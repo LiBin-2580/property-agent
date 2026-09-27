@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.12
+version: 1.131.13
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -122,7 +122,7 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 
 ## 进行中
 
-- P014-UI-7 / UI-12 管理端 15 菜单：UI-7 的七页辅助区已补齐；UI-12 已实现账号同屏样板、管理端局部 Token 和 15 菜单默认首屏。2026-09-27 按负责人反馈调整台账导入页、工作台、小区台账、业主联系人、业主账号、知识库、工单管理、对话列表、Agent 控制、审批队列和催缴管理页；页面只展示当前真实接口数据，缺少的统计、时间、搜索口径不造数。上述页面静态门禁通过后，均待负责人完成视觉验收。相关 API 缺口已登记在 P014，待前端高还原完成后再评审和实现真实请求；当前不改 OpenAPI 或服务端。筛选、详情、弹窗和写链路尚未逐项复验，UI-7/UI-12 保持进行中。
+- P014-UI-7 / UI-12 管理端 15 菜单：UI-7 的七页辅助区已补齐；UI-12 已实现账号同屏样板、管理端局部 Token 和 15 菜单默认首屏。2026-09-27 按负责人反馈调整台账导入页、工作台、小区台账、业主联系人、业主账号、知识库、工单管理、对话列表、Agent 控制、审批队列、催缴管理和收费标准页；页面只展示当前真实接口数据，缺少的统计、时间、搜索口径不造数。上述页面静态门禁通过后，均待负责人完成视觉验收。相关 API 缺口已登记在 P014，待前端高还原完成后再评审和实现真实请求；当前不改 OpenAPI 或服务端。筛选、详情、弹窗和写链路尚未逐项复验，UI-7/UI-12 保持进行中。
 - P013 业主/维修小程序（历史实施标签 P012）：首期已合入 main（PR #43）；正式录屏和 ADR-017 OSV 例外到期清理仍 Pending。小程序复用既有 API，不改变服务端业务权限；原业主/维修 Web 保留回退入口。
 - P012（三端可信智能运营视觉迁移）：**Active v1.2.0，待负责人确认移动端与三端收口边界**。已审计全局 Token、Element Plus 主题、字体依赖、37 个 Vue 文件和编码规范残留；管理端 P014 使用 Design System §6.1 局部原型蓝规则，业主/维修共享靛蓝不变。本计划保留业主/维修 H5 清理、临时兼容别名删除和三端最终验收。
 
@@ -155,7 +155,7 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.2.0；三端视觉迁移总控，管理端原型蓝局部覆写，保留移动端与最终收口）
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均验收完成）
 - `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.2；小程序首期已合入 main，正式录屏与 OSV 例外清理 Pending）
-- `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.12；七页返工已获签收，UI-7 复核与 UI-12 高还原进行中）
+- `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.13；七页返工已获签收，UI-7 复核与 UI-12 高还原进行中）
 
 ## 当前验证状态
 

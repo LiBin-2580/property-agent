@@ -25,10 +25,10 @@ const total = ref(0)
 const page = ref(1)
 const query = reactive({ feeType: '', status: '', limit: 20 })
 const summaryStats = computed(() => [
-  { label: '收费标准', value: total.value, note: '当前筛选结果', tone: 'brand' as const, icon: 'document' as const },
-  { label: '启用中', value: items.value.filter((item) => item.status === 'ACTIVE').length, note: '本页标准', tone: 'success' as const, icon: 'chart' as const },
-  { label: '已停用', value: items.value.filter((item) => item.status !== 'ACTIVE').length, note: '本页标准', tone: 'warning' as const, icon: 'clock' as const },
-  { label: '费用类型', value: new Set(items.value.map((item) => item.feeType)).size, note: '本页覆盖类型', tone: 'ai' as const, icon: 'building' as const },
+  { label: '收费标准', value: loading.value ? '—' : total.value, note: '当前筛选结果', tone: 'brand' as const, icon: 'document' as const },
+  { label: '启用中', value: loading.value ? '—' : items.value.filter((item) => item.status === 'ACTIVE').length, note: '当前页标准', tone: 'success' as const, icon: 'chart' as const },
+  { label: '已停用', value: loading.value ? '—' : items.value.filter((item) => item.status !== 'ACTIVE').length, note: '当前页标准', tone: 'warning' as const, icon: 'clock' as const },
+  { label: '费用类型', value: loading.value ? '—' : new Set(items.value.map((item) => item.feeType)).size, note: '当前页覆盖类型', tone: 'ai' as const, icon: 'building' as const },
 ])
 const feeTypeCounts = computed(() => [
   { label: '物业费', count: items.value.filter((item) => item.feeType === 'PROPERTY_FEE').length, tone: 'brand' },
@@ -70,6 +70,13 @@ function openCreate() {
   editing.value = null
   Object.assign(form, { name: '', feeType: 'PROPERTY_FEE', unitPrice: null, billingPeriod: 'MONTH', effectiveFrom: '', effectiveTo: '' })
   dialog.value = true
+}
+
+function resetFilters() {
+  query.feeType = ''
+  query.status = ''
+  page.value = 1
+  load()
 }
 
 function openEdit(row: ChargeStandardResponse) {
@@ -125,7 +132,7 @@ onMounted(load)
 <template>
   <section class="billing-page">
     <header class="page-header">
-      <div><p class="page-path">收费管理 / 收费标准</p><h1>收费标准</h1><p>维护物业费单价与停车费周期固定金额。</p></div>
+      <div><p class="page-path">收费管理 / 收费标准</p><h1>收费标准</h1><p>统一维护收费项目、计费周期和生效日期，保证标准清晰可追溯。</p></div>
       <div class="page-actions" aria-label="收费标准操作">
         <el-button v-if="canEdit" type="primary" @click="openCreate">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
@@ -153,9 +160,10 @@ onMounted(load)
     <section class="standard-panel" aria-label="收费标准列表">
       <div class="panel-heading"><h2>收费标准列表</h2><span>当前筛选共 {{ total }} 项</span></div>
       <div class="toolbar">
-        <el-select v-model="query.feeType" clearable placeholder="全部费用" @change="load"><el-option label="物业费" value="PROPERTY_FEE" /><el-option label="停车费" value="PARKING_FEE" /></el-select>
-        <el-select v-model="query.status" clearable placeholder="全部状态" @change="load"><el-option label="启用" value="ACTIVE" /><el-option label="停用" value="DISABLED" /></el-select>
-        <el-button @click="load">刷新</el-button>
+        <el-select v-model="query.feeType" clearable placeholder="全部费用类型"><el-option label="物业费" value="PROPERTY_FEE" /><el-option label="停车费" value="PARKING_FEE" /></el-select>
+        <el-select v-model="query.status" clearable placeholder="全部状态"><el-option label="启用" value="ACTIVE" /><el-option label="停用" value="DISABLED" /></el-select>
+        <el-button type="primary" @click="page = 1; load()">查询</el-button>
+        <el-button @click="resetFilters">重置</el-button>
       </div>
       <el-table v-loading="loading" :data="items" border>
         <el-table-column prop="name" label="名称" min-width="140" /><el-table-column label="费用类型" width="110"><template #default="{ row }">{{ FEE_TYPE_TEXT[row.feeType] ?? row.feeType }}</template></el-table-column>
@@ -218,6 +226,7 @@ onMounted(load)
 .standard-panel { min-width: 0; padding: var(--spacing-5); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
 .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-3); margin-bottom: var(--spacing-4); }
 .panel-heading h2 { margin: 0; font-size: var(--font-size-h3); }
+.panel-heading h2::before { display: inline-block; width: 3px; height: 18px; margin-right: var(--spacing-2); border-radius: var(--radius-full); background: var(--color-brand-600); content: ''; vertical-align: -3px; }
 .panel-heading span { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
 .standard-panel :deep(.el-table th.el-table__cell) { background: var(--color-surface-soft); }
 .standard-panel :deep(.el-pagination) { justify-content: flex-end; margin-top: var(--spacing-4); }
