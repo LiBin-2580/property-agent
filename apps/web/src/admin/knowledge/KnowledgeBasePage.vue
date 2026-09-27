@@ -30,6 +30,7 @@ const auth = useAuthStore()
 const canManage = auth.hasAnyRole(['ROLE-001'])
 
 const loading = ref(false)
+const statsLoaded = ref(false)
 const items = ref<KnowledgeArticleResponse[]>([])
 const total = ref(0)
 const query = reactive({
@@ -40,10 +41,10 @@ const query = reactive({
 const page = ref(1)
 
 const summaryStats = computed(() => [
-  { label: '知识条目', value: total.value, note: '当前筛选结果', tone: 'brand' as const, icon: 'document' as const },
-  { label: '已发布', value: items.value.filter((item) => item.status === 'PUBLISHED').length, note: '本页条目', tone: 'success' as const, icon: 'chart' as const },
-  { label: '草稿', value: items.value.filter((item) => item.status === 'DRAFT').length, note: '本页条目', tone: 'warning' as const, icon: 'clock' as const },
-  { label: '分类数', value: new Set(items.value.map((item) => item.category).filter(Boolean)).size, note: '本页覆盖分类', tone: 'ai' as const, icon: 'building' as const },
+  { label: '知识条目', value: statsLoaded.value ? total.value : '—', note: '当前筛选结果', tone: 'brand' as const, icon: 'document' as const },
+  { label: '已发布', value: statsLoaded.value ? items.value.filter((item) => item.status === 'PUBLISHED').length : '—', note: '本页条目', tone: 'success' as const, icon: 'chart' as const },
+  { label: '草稿', value: statsLoaded.value ? items.value.filter((item) => item.status === 'DRAFT').length : '—', note: '本页条目', tone: 'warning' as const, icon: 'clock' as const },
+  { label: '分类数', value: statsLoaded.value ? new Set(items.value.map((item) => item.category).filter(Boolean)).size : '—', note: '本页覆盖分类', tone: 'ai' as const, icon: 'building' as const },
 ])
 const pageCategories = computed(() => {
   const counts = new Map<string, number>()
@@ -66,6 +67,7 @@ const submitting = ref(false)
 
 async function load() {
   loading.value = true
+  statsLoaded.value = false
   try {
     const { data } = await listKnowledgeArticles({
       query: {
@@ -77,6 +79,7 @@ async function load() {
     if (data) {
       items.value = data.items
       total.value = data.total
+      statsLoaded.value = true
     }
   } catch (err) {
     ElMessage.error(errorMessage(err, '加载知识库失败'))
@@ -211,95 +214,112 @@ onMounted(load)
       <div>
         <p class="page-path">客服中心 / 知识库</p>
         <h1>知识库</h1>
-        <p>维护客服 Agent 自动回答的依据条目，发布后立即生效。</p>
+        <p>整理物业服务 SOP、常见问题及应答素材，提升客服效率与服务质量。</p>
       </div>
     </header>
 
     <PrototypeStatGrid :items="summaryStats" />
 
     <div class="knowledge-content">
-      <section class="knowledge-panel" aria-labelledby="knowledge-list-title">
-        <h2 id="knowledge-list-title">知识列表</h2>
-        <div class="page-toolbar">
-          <div class="filters">
-            <el-select v-model="query.status" placeholder="全部状态" clearable class="status-select" @change="search">
-              <el-option label="草稿" value="DRAFT" />
-              <el-option label="已发布" value="PUBLISHED" />
-              <el-option label="已停用" value="DISABLED" />
-            </el-select>
-            <el-button @click="search">刷新</el-button>
+      <div class="knowledge-main">
+        <section class="knowledge-panel category-panel" aria-labelledby="category-title">
+          <div class="panel-heading">
+            <h2 id="category-title">当前页分类</h2>
+            <span class="panel-caption">按当前结果汇总</span>
           </div>
-          <el-button v-if="canManage" type="primary" @click="openCreate">新建知识条目</el-button>
-        </div>
-
-        <el-table v-loading="loading" :data="items" border stripe>
-          <el-table-column prop="title" label="标题" min-width="220" show-overflow-tooltip />
-          <el-table-column prop="content" label="内容" min-width="280" show-overflow-tooltip />
-          <el-table-column prop="category" label="分类" min-width="100">
-            <template #default="{ row }">{{ row.category || '—' }}</template>
-          </el-table-column>
-          <el-table-column label="状态" width="100">
-            <template #default="{ row }">
-              <el-tag :type="STATUS_TAG[row.status]" size="small">{{ STATUS_TEXT[row.status] }}</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="发布时间" min-width="160">
-            <template #default="{ row }">
-              {{ row.publishedAt ? new Date(row.publishedAt).toLocaleString() : '—' }}
-            </template>
-          </el-table-column>
-          <el-table-column v-if="canManage" label="操作" width="220" fixed="right">
-            <template #default="{ row }">
-              <el-button size="small" @click="openEdit(asArticle(row))">编辑</el-button>
-              <el-button
-                v-if="row.status === 'DRAFT' || row.status === 'DISABLED'"
-                size="small"
-                type="success"
-                plain
-                @click="confirmPublish(asArticle(row))"
-              >
-                发布
-              </el-button>
-              <el-button
-                v-if="row.status === 'PUBLISHED'"
-                size="small"
-                type="danger"
-                plain
-                @click="confirmDisable(asArticle(row))"
-              >
-                停用
-              </el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-
-        <el-pagination
-          v-model:current-page="page"
-          :page-size="query.limit"
-          :total="total"
-          layout="total, prev, pager, next"
-          class="pager"
-          @current-change="load"
-        />
-      </section>
-      <aside class="knowledge-aside">
-        <section class="knowledge-panel" aria-labelledby="category-title">
-          <h2 id="category-title">搜索与分类</h2>
-          <p class="panel-caption">当前筛选页 · 仅展示已有分类</p>
-          <p v-if="!pageCategories.length" class="panel-empty">当前页没有知识条目。</p>
+          <p v-if="loading" class="panel-empty">正在加载当前页分类…</p>
+          <p v-else-if="!pageCategories.length" class="panel-empty">当前页没有知识条目。</p>
           <ul v-else class="category-list">
             <li v-for="category in pageCategories" :key="category.label">
               <span>{{ category.label }}</span><strong>{{ category.count }}</strong>
             </li>
           </ul>
+          <p class="panel-caption category-note">当前接口支持按状态筛选；关键词和分类筛选待接口补齐。</p>
         </section>
+
+        <section class="knowledge-panel" aria-labelledby="knowledge-list-title">
+          <div class="panel-heading">
+            <h2 id="knowledge-list-title">知识列表 <span class="panel-caption">共 {{ statsLoaded ? total : '—' }} 条</span></h2>
+          </div>
+          <div class="page-toolbar">
+            <div class="filters">
+              <el-select v-model="query.status" placeholder="全部状态" clearable class="status-select" @change="search">
+                <el-option label="草稿" value="DRAFT" />
+                <el-option label="已发布" value="PUBLISHED" />
+                <el-option label="已停用" value="DISABLED" />
+              </el-select>
+              <el-button @click="search">刷新</el-button>
+            </div>
+            <el-button v-if="canManage" type="primary" @click="openCreate">新建知识条目</el-button>
+          </div>
+
+          <el-table v-loading="loading" :data="items" border stripe>
+            <el-table-column prop="title" label="标题" min-width="220" show-overflow-tooltip />
+            <el-table-column prop="content" label="内容" min-width="280" show-overflow-tooltip />
+            <el-table-column prop="category" label="分类" min-width="100">
+              <template #default="{ row }">{{ row.category || '—' }}</template>
+            </el-table-column>
+            <el-table-column label="状态" width="100">
+              <template #default="{ row }">
+                <el-tag :type="STATUS_TAG[row.status]" size="small">{{ STATUS_TEXT[row.status] }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="发布时间" min-width="160">
+              <template #default="{ row }">
+                {{ row.publishedAt ? new Date(row.publishedAt).toLocaleString() : '—' }}
+              </template>
+            </el-table-column>
+            <el-table-column v-if="canManage" label="操作" width="220" fixed="right">
+              <template #default="{ row }">
+                <el-button size="small" @click="openEdit(asArticle(row))">编辑</el-button>
+                <el-button
+                  v-if="row.status === 'DRAFT' || row.status === 'DISABLED'"
+                  size="small"
+                  type="success"
+                  plain
+                  @click="confirmPublish(asArticle(row))"
+                >
+                  发布
+                </el-button>
+                <el-button
+                  v-if="row.status === 'PUBLISHED'"
+                  size="small"
+                  type="danger"
+                  plain
+                  @click="confirmDisable(asArticle(row))"
+                >
+                  停用
+                </el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+
+          <el-pagination
+            v-model:current-page="page"
+            :page-size="query.limit"
+            :total="total"
+            layout="total, prev, pager, next"
+            class="pager"
+            @current-change="load"
+          />
+        </section>
+      </div>
+      <aside class="knowledge-aside">
         <section class="knowledge-panel" aria-labelledby="knowledge-hit-title">
-          <h2 id="knowledge-hit-title">知识命中率</h2>
-          <p class="panel-empty">当前接口没有知识命中统计口径，暂无法展示。</p>
+          <div class="panel-heading"><h2 id="knowledge-hit-title">知识命中率</h2></div>
+          <div class="unavailable-state">
+            <span aria-hidden="true">◌</span>
+            <p>命中率暂不可用</p>
+            <small>当前接口没有咨询总量、命中次数和统计周期。</small>
+          </div>
         </section>
         <section class="knowledge-panel" aria-labelledby="popular-questions-title">
-          <h2 id="popular-questions-title">热门问答</h2>
-          <p class="panel-empty">当前接口没有问答排行，暂无法展示。</p>
+          <div class="panel-heading"><h2 id="popular-questions-title">热门问答</h2></div>
+          <div class="unavailable-state">
+            <span aria-hidden="true">≋</span>
+            <p>暂无问答排行</p>
+            <small>当前接口没有客服问答与知识引用统计。</small>
+          </div>
         </section>
       </aside>
     </div>
@@ -332,18 +352,25 @@ onMounted(load)
 <style scoped>
 .knowledge-content {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 300px);
+  grid-template-columns: minmax(0, 2.2fr) minmax(280px, 0.9fr);
   align-items: start;
-  gap: var(--spacing-4);
+  gap: var(--spacing-3);
   min-width: 0;
 }
 
-.knowledge-aside { display: grid; gap: var(--spacing-4); min-width: 0; }
-.knowledge-panel { min-width: 0; padding: var(--spacing-5); border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); box-shadow: var(--shadow-sm); }
-.knowledge-panel h2 { margin: 0 0 var(--spacing-4); color: var(--color-text-primary); font-size: var(--font-size-h3); }
+.knowledge-main, .knowledge-aside { display: grid; gap: var(--spacing-3); min-width: 0; }
+.knowledge-panel { min-width: 0; padding: var(--spacing-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-sm); }
+.panel-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-3); padding-bottom: var(--spacing-3); border-bottom: 1px solid var(--color-border); }
+.knowledge-panel h2 { margin: 0; color: var(--color-text-primary); font-size: var(--font-size-h3); }
 .panel-caption, .panel-empty { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
-.category-list { display: grid; gap: var(--spacing-3); margin: var(--spacing-4) 0 0; padding: 0; list-style: none; }
-.category-list li { display: flex; justify-content: space-between; gap: var(--spacing-3); padding-bottom: var(--spacing-2); border-bottom: 1px solid var(--color-border); }
+.category-list { display: flex; flex-wrap: wrap; gap: var(--spacing-2); margin: var(--spacing-3) 0 0; padding: 0; list-style: none; }
+.category-list li { display: flex; align-items: center; gap: var(--spacing-2); padding: var(--spacing-1) var(--spacing-3); border: 1px solid var(--color-border); border-radius: var(--radius-pill); color: var(--color-text-regular); font-size: var(--font-size-secondary); }
+.category-list strong { color: var(--color-brand-700); font-weight: 600; }
+.category-note { margin: var(--spacing-3) 0 0; }
+.unavailable-state { display: flex; min-height: 144px; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.unavailable-state > span { color: var(--color-text-placeholder); font-size: 26px; line-height: 1; }
+.unavailable-state p { margin: var(--spacing-2) 0 var(--spacing-1); color: var(--color-text-regular); font-size: var(--font-size-body); }
+.unavailable-state small { max-width: 250px; color: var(--color-text-secondary); font-size: var(--font-size-secondary); line-height: var(--line-height-secondary); }
 @media (max-width: 1100px) { .knowledge-content { grid-template-columns: minmax(0, 1fr); } .knowledge-aside { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 700px) { .knowledge-aside { grid-template-columns: minmax(0, 1fr); } }
 .page-heading {
