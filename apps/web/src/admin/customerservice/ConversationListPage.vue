@@ -35,6 +35,7 @@ const CONTROL_TAG: Record<string, 'info' | 'warning'> = {
 const router = useRouter()
 
 const loading = ref(false)
+const statsLoaded = ref(false)
 const items = ref<ConversationSummaryResponse[]>([])
 const total = ref(0)
 const page = ref(1)
@@ -44,14 +45,15 @@ const filterStatus = ref<ConversationStatus | ''>('')
 const filterControl = ref<ConversationControlState | ''>('')
 const keyword = ref('')
 const summaryStats = computed(() => [
-  { label: '对话总数', value: total.value, note: '当前筛选结果', tone: 'brand' as const, icon: 'people' as const },
-  { label: '待处理', value: items.value.filter((item) => item.status === 'OPEN').length, note: '本页对话', tone: 'warning' as const, icon: 'clock' as const },
-  { label: '人工接管', value: items.value.filter((item) => item.controlState === 'HUMAN_TAKEOVER').length, note: '本页对话', tone: 'ai' as const, icon: 'people' as const },
-  { label: '已解决', value: items.value.filter((item) => item.status === 'RESOLVED').length, note: '本页对话', tone: 'success' as const, icon: 'chart' as const },
+  { label: '对话总数', value: statsLoaded.value ? total.value : '—', note: '当前筛选结果', tone: 'brand' as const, icon: 'people' as const },
+  { label: '待处理', value: statsLoaded.value ? items.value.filter((item) => item.status === 'OPEN').length : '—', note: '本页对话', tone: 'warning' as const, icon: 'clock' as const },
+  { label: '人工接管', value: statsLoaded.value ? items.value.filter((item) => item.controlState === 'HUMAN_TAKEOVER').length : '—', note: '本页对话', tone: 'ai' as const, icon: 'people' as const },
+  { label: '已解决', value: statsLoaded.value ? items.value.filter((item) => item.status === 'RESOLVED').length : '—', note: '本页对话', tone: 'success' as const, icon: 'chart' as const },
 ])
 
 async function load() {
   loading.value = true
+  statsLoaded.value = false
   try {
     const { data } = await listConversations({
       query: {
@@ -65,6 +67,7 @@ async function load() {
     if (data) {
       items.value = data.items
       total.value = data.total
+      statsLoaded.value = true
     }
   } catch (err) {
     ElMessage.error(errorMessage(err, '加载对话列表失败'))
@@ -105,7 +108,7 @@ onMounted(load)
       <div>
         <p class="page-path">客服中心 / 对话列表</p>
         <h1 class="page-title">对话列表</h1>
-        <p class="page-description">查看业主诉求和处理状态，进入详情继续跟进。</p>
+        <p class="page-description">查看与管理业主会话，及时响应业主需求，提升服务质量。</p>
       </div>
       <el-popover placement="bottom-end" :width="420" trigger="click">
         <template #reference><el-button link type="primary">状态说明</el-button></template>
@@ -123,7 +126,7 @@ onMounted(load)
 
     <div class="conversation-workspace">
       <section class="conversation-panel" aria-label="会话列表">
-        <div class="panel-heading"><h2>会话列表</h2><span>当前筛选共 {{ total }} 条</span></div>
+        <div class="panel-heading"><h2>会话列表</h2><span>当前筛选共 {{ statsLoaded ? total : '—' }} 条</span></div>
         <el-form inline class="filter-bar">
           <el-form-item label="业务状态">
             <el-select v-model="filterStatus" placeholder="全部" clearable class="filter-select">
@@ -202,7 +205,8 @@ onMounted(load)
       </section>
       <aside class="conversation-focus-panel" aria-label="最近会话摘要">
         <div class="panel-heading"><h2>最近会话</h2><span>本页数据</span></div>
-        <template v-if="items[0]">
+        <el-skeleton v-if="loading && !items.length" :rows="5" animated />
+        <template v-else-if="items[0]">
           <div class="conversation-owner">
             <span class="conversation-avatar" aria-hidden="true">{{ items[0].ownerName?.slice(0, 1) || '业' }}</span>
             <div><strong>{{ items[0].ownerName || '业主信息未提供' }}</strong><span>{{ items[0].unitName || '房屋信息未提供' }}</span></div>
@@ -245,8 +249,8 @@ onMounted(load)
 }
 
 .conversation-list-page { display: grid; gap: var(--spacing-5); }
-.conversation-workspace { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(300px, .9fr); gap: var(--spacing-4); align-items: start; }
-.conversation-focus-panel { min-width: 0; padding: var(--spacing-5); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
+.conversation-workspace { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(300px, .9fr); gap: var(--spacing-3); align-items: start; }
+.conversation-focus-panel { min-width: 0; padding: var(--spacing-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-sm); }
 .conversation-owner { display: flex; align-items: center; gap: var(--spacing-3); padding: var(--spacing-3) 0 var(--spacing-4); border-bottom: 1px solid var(--color-border); }
 .conversation-avatar { display: grid; width: 48px; height: 48px; flex: 0 0 auto; place-items: center; border-radius: 50%; background: var(--color-ai-100); color: var(--color-ai-600); font-size: var(--font-size-h2); font-weight: 700; }
 .conversation-owner div { display: grid; min-width: 0; gap: var(--spacing-1); }
@@ -269,9 +273,10 @@ onMounted(load)
 .page-path,
 .page-description { margin: 0; color: var(--color-text-secondary); }
 .page-path { font-size: var(--font-size-secondary); }
-.conversation-panel { min-width: 0; padding: var(--spacing-5); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
+.conversation-panel { min-width: 0; padding: var(--spacing-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-sm); }
 .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-3); margin-bottom: var(--spacing-4); }
 .panel-heading h2 { margin: 0; font-size: var(--font-size-h3); }
+.conversation-panel .panel-heading h2::before, .conversation-focus-panel .panel-heading h2::before { display: inline-block; width: 4px; height: 20px; margin-right: var(--spacing-2); border-radius: var(--radius-pill); background: var(--color-brand-600); content: ''; vertical-align: -4px; }
 .panel-heading span { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
 .conversation-panel :deep(.el-table th.el-table__cell) { background: var(--color-surface-soft); }
 
