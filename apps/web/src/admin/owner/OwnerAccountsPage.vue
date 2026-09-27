@@ -21,6 +21,7 @@ const auth = useAuthStore()
 const canManage = auth.hasAnyRole(['ROLE-001'])
 
 const loading = ref(false)
+const statsLoaded = ref(false)
 const items = ref<OwnerAccountResponse[]>([])
 const total = ref(0)
 const query = reactive({
@@ -31,10 +32,10 @@ const query = reactive({
 const page = ref(1)
 
 const summaryStats = computed(() => [
-  { label: '业主账号', value: total.value, note: '当前筛选结果', tone: 'brand' as const, icon: 'people' as const },
-  { label: '正常', value: items.value.filter((item) => item.status === 'ACTIVE').length, note: '本页账号', tone: 'success' as const, icon: 'chart' as const },
-  { label: '已停用', value: items.value.filter((item) => item.status !== 'ACTIVE').length, note: '本页账号', tone: 'warning' as const, icon: 'clock' as const },
-  { label: '已绑定房屋', value: items.value.reduce((sum, item) => sum + (item.units?.length ?? 0), 0), note: '本页账号房屋数', tone: 'ai' as const, icon: 'building' as const },
+  { label: '业主账号', value: statsLoaded.value ? total.value : '—', note: '当前筛选结果', tone: 'brand' as const, icon: 'people' as const },
+  { label: '正常', value: statsLoaded.value ? items.value.filter((item) => item.status === 'ACTIVE').length : '—', note: '本页账号', tone: 'success' as const, icon: 'chart' as const },
+  { label: '已停用', value: statsLoaded.value ? items.value.filter((item) => item.status !== 'ACTIVE').length : '—', note: '本页账号', tone: 'warning' as const, icon: 'clock' as const },
+  { label: '已绑定房屋', value: statsLoaded.value ? items.value.reduce((sum, item) => sum + (item.units?.length ?? 0), 0) : '—', note: '本页账号房屋数', tone: 'ai' as const, icon: 'building' as const },
 ])
 
 const dialogVisible = ref(false)
@@ -50,6 +51,7 @@ let contactSearchTimer: ReturnType<typeof window.setTimeout> | undefined
 
 async function load() {
   loading.value = true
+  statsLoaded.value = false
   try {
     const { data } = await listOwnerAccounts({
       query: {
@@ -61,6 +63,7 @@ async function load() {
     if (data) {
       items.value = data.items
       total.value = data.total
+      statsLoaded.value = true
     }
   } catch (err) {
     ElMessage.error(errorMessage(err, '加载业主账号列表失败'))
@@ -229,7 +232,7 @@ onMounted(load)
       <div>
         <p class="page-path">业主与房屋 / 业主账号</p>
         <h1>业主账号</h1>
-        <p>管理业主登录账号、房屋绑定与账号启停。</p>
+        <p>管理业主的登录账号、绑定关系及访问状态，便于业主使用小程序及相关服务。</p>
       </div>
     </header>
 
@@ -311,9 +314,22 @@ onMounted(load)
         <section class="owner-account-panel" aria-labelledby="opening-process-title">
           <h2 id="opening-process-title">开通流程</h2>
           <ol class="opening-steps">
-            <li>先维护业主联系人与联系方式</li>
-            <li>选择联系人，创建业主登录账号</li>
-            <li>按房屋关系完成绑定并核对主要缴费责任人</li>
+            <li>
+              <strong>维护业主联系人</strong>
+              <small>补齐姓名和手机号等基础信息。</small>
+            </li>
+            <li>
+              <strong>开通登录账号</strong>
+              <small>选择联系人并设置登录手机号与初始密码。</small>
+            </li>
+            <li>
+              <strong>绑定房屋关系</strong>
+              <small>在房屋绑定面板关联业主账号与房屋。</small>
+            </li>
+            <li>
+              <strong>管理账号状态</strong>
+              <small>按需启用、停用或重置登录密码。</small>
+            </li>
           </ol>
         </section>
         <section class="owner-account-panel" aria-labelledby="recent-registration-title">
@@ -361,11 +377,15 @@ onMounted(load)
 </template>
 
 <style scoped>
-.owner-account-content { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 300px); align-items: start; gap: var(--spacing-4); min-width: 0; }
+.owner-account-content { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(300px, 0.9fr); align-items: start; gap: var(--spacing-3); min-width: 0; }
 .owner-account-aside { display: grid; gap: var(--spacing-4); min-width: 0; }
-.owner-account-panel { min-width: 0; padding: var(--spacing-5); border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); box-shadow: var(--shadow-sm); }
-.owner-account-panel h2 { margin: 0 0 var(--spacing-4); color: var(--color-text-primary); font-size: var(--font-size-h3); }
-.opening-steps { display: grid; gap: var(--spacing-4); margin: 0; padding-left: var(--spacing-5); color: var(--color-text-regular); }
+.owner-account-panel { min-width: 0; padding: var(--spacing-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-sm); }
+.owner-account-panel h2 { margin: 0 0 var(--spacing-3); color: var(--color-text-primary); font-size: var(--font-size-h3); }
+.opening-steps { display: grid; gap: var(--spacing-3); margin: 0; padding: 0; list-style: none; counter-reset: opening-step; }
+.opening-steps li { position: relative; display: grid; gap: var(--spacing-1); min-height: 42px; padding-left: 34px; counter-increment: opening-step; }
+.opening-steps li::before { position: absolute; top: 0; left: 0; display: grid; width: 24px; height: 24px; place-items: center; border-radius: var(--radius-pill); background: var(--color-brand-50); color: var(--color-brand-700); content: counter(opening-step); font-size: var(--font-size-secondary); font-weight: 600; }
+.opening-steps strong { color: var(--color-text-primary); font-size: var(--font-size-body); font-weight: 600; }
+.opening-steps small { color: var(--color-text-secondary); font-size: var(--font-size-secondary); line-height: var(--line-height-secondary); }
 .panel-empty { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
 @media (max-width: 1100px) { .owner-account-content { grid-template-columns: minmax(0, 1fr); } .owner-account-aside { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 700px) { .owner-account-aside { grid-template-columns: minmax(0, 1fr); } }
