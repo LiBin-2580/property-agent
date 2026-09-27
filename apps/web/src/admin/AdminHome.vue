@@ -93,16 +93,15 @@ onMounted(loadDashboard)
       <article class="dashboard-panel">
         <div class="panel-heading">
           <h2>业务动态</h2>
-          <span class="panel-caption">暂停 Agent 与欠费摘要</span>
+          <span class="panel-caption">Agent 运行与欠费情况</span>
         </div>
         <div class="dynamic-row">
           <div class="dynamic-block">
             <h3>暂停 Agent</h3>
-            <el-empty
-              v-if="!pausedAgents.length"
-              description="当前没有暂停的 Agent 范围"
-              :image-size="48"
-            />
+            <div v-if="!pausedAgents.length" class="compact-empty">
+              <span class="empty-mark" aria-hidden="true">✓</span>
+              <span>当前没有暂停的 Agent 范围</span>
+            </div>
             <ul v-else class="pause-list">
               <li v-for="(item, index) in pausedAgents" :key="index">
                 <strong>{{ item.scopeName || '未命名范围' }}</strong>
@@ -119,7 +118,10 @@ onMounted(loadDashboard)
               </div>
               <p class="dynamic-note">当前小区欠费账单数量与合计金额</p>
             </template>
-            <el-empty v-else description="暂无可用欠费数据" :image-size="48" />
+            <div v-else class="compact-empty">
+              <span class="empty-mark empty-mark-muted" aria-hidden="true">—</span>
+              <span>欠费摘要暂不可用</span>
+            </div>
           </div>
         </div>
       </article>
@@ -198,9 +200,9 @@ onMounted(loadDashboard)
 
 .dashboard-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr);
+  grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.65fr);
   gap: var(--spacing-4);
-  align-items: start;
+  align-items: stretch;
 }
 
 .dashboard-panel {
@@ -241,6 +243,33 @@ onMounted(loadDashboard)
   color: var(--color-text-primary);
   font-size: var(--font-size-h3);
   line-height: var(--line-height-h3);
+}
+
+.compact-empty {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  min-height: 36px;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-secondary);
+}
+
+.empty-mark {
+  display: inline-grid;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--color-success-soft);
+  color: var(--color-success-text);
+  font-size: var(--font-size-secondary);
+  font-weight: 700;
+}
+
+.empty-mark-muted {
+  background: var(--color-surface-soft);
+  color: var(--color-text-secondary);
 }
 
 .pause-list {
