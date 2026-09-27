@@ -13,16 +13,17 @@ const canEdit = auth.hasAnyRole(['ROLE-001'])
 
 const loading = ref(false)
 const community = ref<CommunityResponse | null>(null)
-const buildingTotal = ref(0)
+const buildingTotal = ref<number | null>(null)
 const buildings = ref<BuildingResponse[]>([])
 const buildingsLoadFailed = ref(false)
-const unitTotal = ref(0)
+const unitTotal = ref<number | null>(null)
+const unitsLoadFailed = ref(false)
 
 const summaryStats = computed(() => [
-  { label: '小区', value: community.value?.name ?? '-', note: community.value?.address || '暂无地址', tone: 'brand' as const, icon: 'building' as const },
-  { label: '楼栋数', value: buildingTotal.value, note: '当前小区楼栋', tone: 'success' as const, icon: 'chart' as const },
-  { label: '房屋数', value: unitTotal.value, note: '当前小区房屋', tone: 'ai' as const, icon: 'document' as const },
-  { label: '入住率', value: '-', note: '暂无可计算数据', tone: 'warning' as const, icon: 'clock' as const },
+  { label: '在管小区', value: community.value ? '1 个' : '-', note: community.value?.name ?? '小区信息暂不可用', tone: 'brand' as const, icon: 'building' as const },
+  { label: '楼栋数', value: buildingTotal.value ?? '-', note: '当前小区楼栋', tone: 'success' as const, icon: 'chart' as const },
+  { label: '房屋数', value: unitTotal.value ?? '-', note: '当前小区房屋', tone: 'ai' as const, icon: 'document' as const },
+  { label: '入住率', value: '-', note: '台账接口未提供入住统计', tone: 'warning' as const, icon: 'clock' as const },
 ])
 
 const editVisible = ref(false)
@@ -39,8 +40,9 @@ async function load() {
   community.value = communityResult.status === 'fulfilled' ? (communityResult.value.data ?? null) : null
   buildings.value = buildingsResult.status === 'fulfilled' ? buildingsResult.value.data ?? [] : []
   buildingsLoadFailed.value = buildingsResult.status === 'rejected'
-  buildingTotal.value = buildings.value.length
-  unitTotal.value = unitsResult.status === 'fulfilled' ? unitsResult.value.data?.total ?? 0 : 0
+  buildingTotal.value = buildingsResult.status === 'fulfilled' ? buildings.value.length : null
+  unitTotal.value = unitsResult.status === 'fulfilled' ? unitsResult.value.data?.total ?? 0 : null
+  unitsLoadFailed.value = unitsResult.status === 'rejected'
   if (communityResult.status === 'rejected') {
     ElMessage.error(errorMessage(communityResult.reason, '加载小区信息失败'))
   }
@@ -78,51 +80,67 @@ onMounted(load)
       <div>
         <p class="page-path">业主与房屋 / 小区台账</p>
         <h1>小区台账</h1>
-        <p>维护小区信息、楼栋与房屋结构，是业主与账单的主数据来源。</p>
+        <p>管理小区、楼栋、房屋及入住等基础数据，支持查看现有台账并维护楼栋与房屋信息。</p>
       </div>
+      <el-button v-if="canEdit && community" type="primary" plain @click="openEdit">编辑小区信息</el-button>
     </header>
 
     <PrototypeStatGrid :items="summaryStats" />
 
-    <div class="ledger-overview">
-      <div class="community-card">
-        <div class="card-header">
-          <h2 class="card-title">小区信息</h2>
-          <el-button v-if="canEdit" size="small" type="primary" plain @click="openEdit">编辑</el-button>
-        </div>
-        <el-skeleton v-if="loading" :rows="2" animated />
-        <template v-else-if="community">
-          <div class="card-field">
-            <span class="field-label">小区名称</span>
-            <span class="field-value">{{ community.name }}</span>
-          </div>
-          <div class="card-field">
-            <span class="field-label">地址</span>
-            <span class="field-value">{{ community.address || '未填写' }}</span>
-          </div>
-        </template>
-        <el-empty v-else description="小区信息加载失败" />
-      </div>
-
-      <aside class="ledger-aside">
-        <section class="community-card" aria-labelledby="building-overview-title">
+    <section class="insight-grid" aria-label="台账概览">
+      <article class="insight-card" aria-labelledby="building-overview-title">
+        <div class="insight-heading">
           <h2 id="building-overview-title" class="card-title">楼栋分布</h2>
-          <p class="card-note">当前小区楼栋清单</p>
-          <p v-if="buildingsLoadFailed" class="card-note">楼栋数据加载失败，请刷新页面重试。</p>
-          <p v-else-if="!buildings.length" class="card-note">暂无可展示的楼栋。</p>
-          <ul v-else class="building-overview-list">
-            <li v-for="building in buildings" :key="building.id">{{ building.name }}</li>
-          </ul>
-        </section>
-        <section class="community-card" aria-labelledby="recent-update-title">
-          <h2 id="recent-update-title" class="card-title">最近更新</h2>
-          <p class="card-note">当前台账接口未提供更新时间或变更记录，暂无法展示。</p>
-        </section>
-      </aside>
-    </div>
+          <span class="insight-total">{{ buildingTotal ?? '—' }} 栋</span>
+        </div>
+        <p class="card-note">当前小区楼栋清单</p>
+        <el-skeleton v-if="loading" :rows="2" animated />
+        <el-alert v-else-if="buildingsLoadFailed" title="楼栋数据加载失败，请刷新页面重试。" type="error" :closable="false" />
+        <el-empty v-else-if="!buildings.length" description="暂无可展示的楼栋" :image-size="48" />
+        <ul v-else class="building-overview-list">
+          <li v-for="building in buildings" :key="building.id">
+            <span>{{ building.name }}</span>
+            <span v-if="building.code" class="building-code">{{ building.code }}</span>
+          </li>
+        </ul>
+        <p class="data-boundary">当前接口没有楼栋类型字段，暂不计算高层、多层等分类占比。</p>
+      </article>
 
-    <BuildingSection />
-    <UnitSection />
+      <article class="insight-card" aria-labelledby="unit-overview-title">
+        <div class="insight-heading">
+          <h2 id="unit-overview-title" class="card-title">房屋结构</h2>
+          <span class="insight-total">{{ unitTotal ?? '—' }} 套</span>
+        </div>
+        <div class="unavailable-state">
+          <span class="unavailable-mark" aria-hidden="true">⌂</span>
+          <p>{{ unitsLoadFailed ? '房屋数据加载失败' : '暂无户型结构统计' }}</p>
+          <small>{{ unitsLoadFailed ? '请刷新页面重试。' : '房屋接口未提供户型分类字段，现阶段仅展示房屋总数。' }}</small>
+        </div>
+      </article>
+
+      <article class="insight-card" aria-labelledby="recent-update-title">
+        <div class="insight-heading">
+          <h2 id="recent-update-title" class="card-title">最近更新</h2>
+        </div>
+        <div class="unavailable-state">
+          <span class="unavailable-mark" aria-hidden="true">◷</span>
+          <p>暂无更新记录</p>
+          <small>当前台账接口未提供变更记录或更新时间。</small>
+        </div>
+      </article>
+    </section>
+
+    <section class="ledger-maintenance" aria-labelledby="ledger-maintenance-title">
+      <div class="section-heading">
+        <div>
+          <h2 id="ledger-maintenance-title">台账维护</h2>
+          <p v-if="community">{{ community.name }}<span v-if="community.address"> · {{ community.address }}</span></p>
+          <p v-else>小区信息加载失败，请刷新页面重试。</p>
+        </div>
+      </div>
+      <BuildingSection />
+      <UnitSection />
+    </section>
 
     <el-dialog v-model="editVisible" title="编辑小区信息" width="480px">
       <el-form label-width="90px">
@@ -171,27 +189,26 @@ onMounted(load)
   gap: var(--spacing-6);
 }
 
-.ledger-overview { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 300px); align-items: start; gap: var(--spacing-4); min-width: 0; }
-.ledger-aside { display: grid; gap: var(--spacing-4); min-width: 0; }
-.building-overview-list { display: flex; flex-wrap: wrap; gap: var(--spacing-2); padding: 0; list-style: none; }
-.building-overview-list li { padding: var(--spacing-1) var(--spacing-2); border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface-soft); }
-.card-note { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
-@media (max-width: 1100px) { .ledger-overview { grid-template-columns: minmax(0, 1fr); } .ledger-aside { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 700px) { .ledger-aside { grid-template-columns: minmax(0, 1fr); } }
-
-.community-card {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: var(--spacing-6);
-  background: var(--color-surface);
-}
-
-.card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--spacing-4);
-}
+.insight-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--spacing-3); min-width: 0; }
+.insight-card { min-width: 0; min-height: 224px; padding: var(--spacing-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-sm); }
+.insight-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-2); padding-bottom: var(--spacing-3); border-bottom: 1px solid var(--color-border); }
+.insight-heading .card-title { font-size: var(--font-size-h3); }
+.insight-total { color: var(--color-text-secondary); font-size: var(--font-size-secondary); white-space: nowrap; }
+.card-note { margin: var(--spacing-3) 0; color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.building-overview-list { display: flex; flex-direction: column; gap: var(--spacing-2); max-height: 116px; overflow: auto; padding: 0; list-style: none; }
+.building-overview-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-2); padding: var(--spacing-2) var(--spacing-3); border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface-soft); }
+.building-code { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.data-boundary { margin: var(--spacing-2) 0 0; color: var(--color-text-secondary); font-size: var(--font-size-caption); line-height: var(--line-height-secondary); }
+.unavailable-state { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 154px; text-align: center; }
+.unavailable-mark { color: var(--color-text-placeholder); font-size: 26px; line-height: 1; }
+.unavailable-state p { margin: var(--spacing-2) 0 var(--spacing-1); color: var(--color-text-regular); font-size: var(--font-size-body); }
+.unavailable-state small { max-width: 280px; color: var(--color-text-secondary); font-size: var(--font-size-secondary); line-height: var(--line-height-secondary); }
+.ledger-maintenance { display: flex; flex-direction: column; gap: var(--spacing-3); }
+.section-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-4); }
+.section-heading h2 { margin: 0; color: var(--color-text-primary); font-size: var(--font-size-h2); }
+.section-heading p { margin: var(--spacing-1) 0 0; color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+@media (max-width: 1000px) { .insight-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .insight-card:last-child { grid-column: 1 / -1; } }
+@media (max-width: 700px) { .insight-grid { grid-template-columns: minmax(0, 1fr); } .insight-card:last-child { grid-column: auto; } }
 
 .card-title {
   margin: 0;
@@ -201,18 +218,4 @@ onMounted(load)
   font-weight: 600;
 }
 
-.card-field {
-  display: flex;
-  gap: var(--spacing-4);
-  padding: var(--spacing-2) 0;
-}
-
-.field-label {
-  width: 80px;
-  color: var(--color-text-secondary);
-}
-
-.field-value {
-  color: var(--color-text-regular);
-}
 </style>
