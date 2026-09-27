@@ -93,10 +93,14 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="conversation-list-page">
-    <div class="page-toolbar">
-      <h3 class="page-title">对话列表</h3>
-      <el-popover placement="bottom-end" :width="420" trigger="click">
+  <section class="conversation-list-page">
+    <header class="page-heading">
+      <div>
+        <span class="page-kicker">客服运营</span>
+        <h1 class="page-title">对话列表</h1>
+        <p class="page-description">按业务状态和接管状态查看客服对话，明确 Agent 与人工处理边界。</p>
+      </div>
+      <el-popover placement="bottom-end" width="min(420px, calc(100vw - var(--spacing-8)))" trigger="click">
         <template #reference><el-button link type="primary">状态说明</el-button></template>
         <div class="status-help">
           <p><b>待处理：</b>新对话或等待态收到业主新消息，需要 Agent 或客服处理。</p>
@@ -106,7 +110,7 @@ onMounted(load)
           <p><b>接管状态：</b>人工接管或暂停时，Agent 不执行写操作。</p>
         </div>
       </el-popover>
-    </div>
+    </header>
 
     <el-form inline class="filter-bar">
       <el-form-item label="业务状态">
@@ -140,7 +144,15 @@ onMounted(load)
 
     <el-empty v-if="!loading && total === 0" description="暂无对话" />
 
-    <el-table v-loading="loading" :data="items" class="conversation-table" @row-click="(row: ConversationSummaryResponse) => openDetail(row.id)">
+    <el-table
+      v-loading="loading"
+      :data="items"
+      border
+      stripe
+      size="small"
+      class="conversation-table"
+      @row-click="(row: ConversationSummaryResponse) => openDetail(row.id)"
+    >
       <el-table-column label="业主姓名" prop="ownerName" min-width="110">
         <template #default="{ row }">{{ row.ownerName || '—' }}</template>
       </el-table-column>
@@ -183,24 +195,64 @@ onMounted(load)
       class="pager"
       @current-change="load"
     />
-  </div>
+  </section>
 </template>
 
 <style scoped>
+.conversation-list-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-6);
+}
+
+.page-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-4);
+}
+
+.page-kicker {
+  color: var(--color-ai-600);
+  font-size: var(--font-size-secondary);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
 .page-toolbar {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--spacing-md);
+  gap: var(--spacing-4);
 }
 
 .page-title {
-  margin: 0;
-  font-size: var(--font-size-lg);
+  margin: var(--spacing-1) 0 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h1);
+  line-height: var(--line-height-heading);
+}
+
+.page-description {
+  margin: var(--spacing-2) 0 0;
+  color: var(--color-text-secondary);
+  line-height: var(--line-height-body);
 }
 
 .filter-bar {
-  margin-bottom: var(--spacing-md);
+  display: flex;
+  align-items: flex-end;
+  gap: var(--spacing-3);
+  margin: 0;
+  padding: var(--spacing-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.filter-bar :deep(.el-form-item) {
+  margin: 0;
 }
 
 .filter-select {
@@ -213,15 +265,56 @@ onMounted(load)
 
 .conversation-table {
   width: 100%;
+  overflow-x: auto;
 }
 
 .pager {
-  margin-top: var(--spacing-md);
-  justify-content: center;
+  margin-top: var(--spacing-4);
+  justify-content: flex-end;
 }
 
 .status-help p {
-  margin: 0 0 var(--spacing-xs);
-  line-height: 1.6;
+  margin: 0 0 var(--spacing-2);
+  color: var(--color-text-regular);
+  line-height: var(--line-height-body);
+}
+
+.status-help p:last-child {
+  margin-bottom: 0;
+}
+
+@media (max-width: 767px) {
+  .conversation-list-page {
+    gap: var(--spacing-4);
+  }
+
+  .page-heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .page-title {
+    font-size: var(--font-size-h2);
+  }
+
+  .page-heading :deep(.el-button) {
+    align-self: flex-start;
+  }
+
+  .filter-bar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .filter-bar :deep(.el-form-item),
+  .filter-select,
+  .keyword-input,
+  .filter-bar :deep(.el-button) {
+    width: 100%;
+  }
+
+  .pager {
+    justify-content: center;
+  }
 }
 </style>

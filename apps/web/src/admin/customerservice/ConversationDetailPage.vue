@@ -206,12 +206,15 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="conversation-detail-page">
-    <div class="detail-toolbar">
-      <el-button link @click="backToList">&lt; 返回列表</el-button>
-      <h3 class="page-title">对话详情</h3>
-      <span />
-    </div>
+  <section class="conversation-detail-page">
+    <header class="detail-toolbar">
+      <el-button link class="back-button" @click="backToList">&lt; 返回列表</el-button>
+      <div class="page-heading">
+        <span class="page-kicker">客服中心 · 人工协作</span>
+        <h1 class="page-title">对话详情</h1>
+      </div>
+      <span class="toolbar-spacer" aria-hidden="true" />
+    </header>
 
     <div v-loading="loading" class="detail-body">
       <template v-if="error">
@@ -226,27 +229,27 @@ onMounted(async () => {
       <template v-else-if="detail">
         <div class="detail-header">
           <div class="header-info">
-            <span class="owner-name">{{ detail.ownerName || '—' }}</span>
-            <span class="unit-name">{{ detail.unitName || '未关联房屋' }}</span>
-            <el-tag :type="STATUS_TAG[detail.status] ?? 'info'" size="small">
-              {{ STATUS_TEXT[detail.status] ?? detail.status }}
-            </el-tag>
-            <el-tag
-              :type="isTakeover ? 'warning' : 'info'"
-              size="small"
-              effect="plain"
-            >
-              {{ isTakeover ? '人工接管中' : '自动处理' }}
-            </el-tag>
-            <!-- M4-5：processingState 标签（非 RESULT 时显示） -->
-            <el-tag
-              v-if="detail.processingState && detail.processingState !== 'RESULT'"
-              :type="PROCESSING_STATE_TYPE[detail.processingState] ?? 'warning'"
-              size="small"
-              effect="plain"
-            >
-              {{ PROCESSING_STATE_TEXT[detail.processingState] ?? detail.processingState }}
-            </el-tag>
+            <div class="conversation-identity">
+              <span class="owner-name">{{ detail.ownerName || '—' }}</span>
+              <span class="unit-name">{{ detail.unitName || '未关联房屋' }}</span>
+            </div>
+            <div class="status-group" aria-live="polite">
+              <el-tag :type="STATUS_TAG[detail.status] ?? 'info'" size="small">
+                {{ STATUS_TEXT[detail.status] ?? detail.status }}
+              </el-tag>
+              <el-tag :type="isTakeover ? 'warning' : 'info'" size="small" effect="plain">
+                {{ isTakeover ? '人工接管中' : '自动处理' }}
+              </el-tag>
+              <!-- M4-5：processingState 标签（非 RESULT 时显示） -->
+              <el-tag
+                v-if="detail.processingState && detail.processingState !== 'RESULT'"
+                :type="PROCESSING_STATE_TYPE[detail.processingState] ?? 'warning'"
+                size="small"
+                effect="plain"
+              >
+                {{ PROCESSING_STATE_TEXT[detail.processingState] ?? detail.processingState }}
+              </el-tag>
+            </div>
           </div>
           <div class="header-actions">
             <el-button v-if="!isTakeover" type="warning" @click="openTakeover">接管</el-button>
@@ -275,57 +278,70 @@ onMounted(async () => {
         />
 
         <!-- 账单摘要卡片（relatedObjects.billIds 非空时展示，M3 恒空，M6/M7 数据接线后自然可见） -->
-        <template v-if="detail.relatedObjects?.billIds?.length">
+        <div v-if="detail.relatedObjects?.billIds?.length" class="bill-summary-list">
           <BillSummaryCard
             v-for="billId in detail.relatedObjects.billIds"
             :key="billId"
             :bill-id="billId"
           />
-        </template>
+        </div>
 
-        <div class="message-list">
-          <div
-            v-for="message in detail.messages"
-            :key="message.id"
-            class="message-row"
-            :class="isStaff(message) ? 'staff' : 'owner'"
-          >
-            <div class="bubble">
-              <div class="bubble-meta">
-                <!-- M4-5：Agent 消息标识 -->
-                <span v-if="isAgent(message)" class="sender-name">客服 Agent</span>
-                <span v-else class="sender-name">{{ message.senderName }}</span>
-                <el-tag v-if="isAgent(message) && message.kind" size="small" effect="plain" type="info">
-                  {{ message.kind === 'ANSWER' ? '回答' : '追问' }}
-                </el-tag>
-                <span v-if="isStaff(message)" class="channel-tag">
-                  {{ CHANNEL_TEXT[message.channel as MessageChannel] ?? message.channel }}
-                </span>
-              </div>
-              <p class="bubble-text">{{ message.content }}</p>
-              <!-- M4-5：追问问题列表 -->
-              <ul v-if="isAgent(message) && message.followUpQuestions?.length" class="follow-up-list">
-                <li v-for="(q, i) in message.followUpQuestions" :key="i">{{ q }}</li>
-              </ul>
-              <!-- M4-5：引用依据 -->
-              <div v-if="isAgent(message) && message.sources?.length" class="sources-block">
-                <el-collapse>
-                  <el-collapse-item title="引用依据">
-                    <div v-for="(s, i) in message.sources" :key="i" class="source-item">
-                      <strong>{{ s.title ?? s.reference }}</strong>
-                      <p v-if="s.snippet" class="source-snippet">{{ s.snippet }}</p>
-                    </div>
-                  </el-collapse-item>
-                </el-collapse>
-              </div>
-              <span class="bubble-time">{{ formatTime(message.createdAt) }}</span>
+        <div class="message-panel">
+          <div class="panel-heading">
+            <div>
+              <span class="section-kicker">沟通记录</span>
+              <h2>消息时间线</h2>
             </div>
+            <span class="panel-note">{{ detail.messages.length }} 条消息</span>
           </div>
-          <el-empty v-if="detail.messages.length === 0" description="暂无消息" />
+          <div class="message-list">
+            <div
+              v-for="message in detail.messages"
+              :key="message.id"
+              class="message-row"
+              :class="isStaff(message) ? 'staff' : 'owner'"
+            >
+              <div class="bubble">
+                <div class="bubble-meta">
+                  <!-- M4-5：Agent 消息标识 -->
+                  <span v-if="isAgent(message)" class="sender-name">客服 Agent</span>
+                  <span v-else class="sender-name">{{ message.senderName }}</span>
+                  <el-tag v-if="isAgent(message) && message.kind" size="small" effect="plain" type="info">
+                    {{ message.kind === 'ANSWER' ? '回答' : '追问' }}
+                  </el-tag>
+                  <span v-if="isStaff(message)" class="channel-tag">
+                    {{ CHANNEL_TEXT[message.channel as MessageChannel] ?? message.channel }}
+                  </span>
+                </div>
+                <p class="bubble-text">{{ message.content }}</p>
+                <!-- M4-5：追问问题列表 -->
+                <ul v-if="isAgent(message) && message.followUpQuestions?.length" class="follow-up-list">
+                  <li v-for="(q, i) in message.followUpQuestions" :key="i">{{ q }}</li>
+                </ul>
+                <!-- M4-5：引用依据 -->
+                <div v-if="isAgent(message) && message.sources?.length" class="sources-block">
+                  <el-collapse>
+                    <el-collapse-item title="引用依据">
+                      <div v-for="(s, i) in message.sources" :key="i" class="source-item">
+                        <strong>{{ s.title ?? s.reference }}</strong>
+                        <p v-if="s.snippet" class="source-snippet">{{ s.snippet }}</p>
+                      </div>
+                    </el-collapse-item>
+                  </el-collapse>
+                </div>
+                <span class="bubble-time">{{ formatTime(message.createdAt) }}</span>
+              </div>
+            </div>
+            <el-empty v-if="detail.messages.length === 0" description="暂无消息" />
+          </div>
         </div>
 
         <div class="composer">
-          <el-form inline class="composer-form">
+          <div class="composer-heading">
+            <span class="section-kicker">人工回复</span>
+            <span class="panel-note">Enter 发送</span>
+          </div>
+          <el-form class="composer-form" inline>
             <el-form-item label="渠道">
               <el-select v-model="channel" class="channel-select">
                 <el-option
@@ -360,7 +376,12 @@ onMounted(async () => {
       <el-skeleton v-else :rows="6" animated />
     </div>
 
-    <el-dialog v-model="takeoverVisible" title="接管对话" width="480px">
+    <el-dialog
+      v-model="takeoverVisible"
+      title="接管对话"
+      width="min(520px, calc(100vw - var(--spacing-8)))"
+      class="takeover-dialog"
+    >
       <p class="takeover-tip">接管后 Agent 将停止自动处理该对话，由人工全程处理。</p>
       <el-input
         v-model="takeoverReason"
@@ -377,20 +398,49 @@ onMounted(async () => {
         </el-button>
       </template>
     </el-dialog>
-  </div>
+  </section>
 </template>
 
 <style scoped>
+.conversation-detail-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-6);
+}
+
 .detail-toolbar {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--spacing-md);
+  gap: var(--spacing-4);
+}
+
+.back-button {
+  flex: 0 0 auto;
+}
+
+.page-heading {
+  min-width: 0;
+  flex: 1;
+  text-align: center;
+}
+
+.page-kicker,
+.section-kicker {
+  color: var(--color-ai-600);
+  font-size: var(--font-size-secondary);
+  font-weight: 800;
+  letter-spacing: 0.02em;
 }
 
 .page-title {
-  margin: 0;
-  font-size: var(--font-size-lg);
+  margin: var(--spacing-1) 0 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h1);
+  line-height: var(--line-height-heading);
+}
+
+.toolbar-spacer {
+  width: var(--spacing-8);
 }
 
 .detail-body {
@@ -399,45 +449,113 @@ onMounted(async () => {
 
 .detail-header {
   display: flex;
+  align-items: flex-start;
   justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--spacing-md);
+  gap: var(--spacing-4);
+  margin-bottom: var(--spacing-4);
+  padding: var(--spacing-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
 }
 
 .header-info {
   display: flex;
   align-items: center;
-  gap: var(--spacing-sm);
+  flex-wrap: wrap;
+  gap: var(--spacing-3);
+  min-width: 0;
+}
+
+.conversation-identity {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+  min-width: 0;
 }
 
 .owner-name {
-  font-weight: 600;
-  font-size: var(--font-size-base);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h3);
+  font-weight: 700;
 }
 
 .unit-name {
   color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-secondary);
+  overflow-wrap: anywhere;
+}
+
+.status-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+}
+
+.header-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: var(--spacing-2);
 }
 
 .escalation-banner,
 .takeover-banner {
-  margin-bottom: var(--spacing-md);
+  margin-bottom: var(--spacing-4);
+}
+
+.bill-summary-list {
+  display: grid;
+  gap: var(--spacing-3);
+}
+
+.message-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+  padding: var(--spacing-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.panel-heading,
+.composer-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-4);
+}
+
+.panel-heading h2 {
+  margin: var(--spacing-1) 0 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h2);
+  line-height: var(--line-height-heading);
+}
+
+.panel-note {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-secondary);
+  line-height: var(--line-height-secondary);
 }
 
 .message-list {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-3);
   max-height: 46vh;
   overflow-y: auto;
-  padding: var(--spacing-sm);
-  background: var(--color-surface-alt);
+  padding: var(--spacing-3);
+  background: var(--color-surface-soft);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
 }
 
 .message-row {
   display: flex;
+  min-width: 0;
 }
 
 .message-row.staff {
@@ -450,59 +568,73 @@ onMounted(async () => {
 
 .bubble {
   max-width: 72%;
-  padding: var(--spacing-sm) var(--spacing-md);
-  background: var(--color-surface);
+  min-width: 0;
+  padding: var(--spacing-3) var(--spacing-4);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
+  background: var(--color-surface);
 }
 
 .message-row.staff .bubble {
-  background: var(--color-primary);
-  color: #fff;
+  border-color: var(--color-brand-600);
+  background: var(--color-brand-600);
+  color: var(--color-surface);
 }
 
 .bubble-meta {
   display: flex;
   align-items: center;
-  gap: var(--spacing-xs);
-  margin-bottom: var(--spacing-xs);
+  flex-wrap: wrap;
+  gap: var(--spacing-1);
+  margin-bottom: var(--spacing-1);
 }
 
 .sender-name {
-  font-size: var(--font-size-sm);
-  font-weight: 600;
+  color: inherit;
+  font-size: var(--font-size-secondary);
+  font-weight: 700;
 }
 
 .channel-tag {
-  font-size: var(--font-size-sm);
+  color: inherit;
+  font-size: var(--font-size-secondary);
   opacity: 0.85;
 }
 
 .bubble-text {
   margin: 0;
-  font-size: var(--font-size-base);
-  word-break: break-word;
+  color: inherit;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .bubble-time {
   display: block;
-  margin-top: var(--spacing-xs);
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
+  margin-top: var(--spacing-1);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-secondary);
 }
 
 .message-row.staff .bubble-time,
 .message-row.staff .bubble-meta {
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--color-brand-100);
 }
 
 .composer {
-  margin-top: var(--spacing-md);
-  padding-top: var(--spacing-md);
-  border-top: 1px solid var(--color-border);
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  margin-top: var(--spacing-4);
+  padding: var(--spacing-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
 }
 
 .composer-form {
-  margin-bottom: var(--spacing-xs);
+  margin: 0;
 }
 
 .channel-select {
@@ -510,38 +642,93 @@ onMounted(async () => {
 }
 
 .send-button {
-  margin-top: var(--spacing-sm);
-  width: 100%;
+  align-self: flex-end;
+  min-width: 96px;
 }
 
 .takeover-tip {
-  margin: 0 0 var(--spacing-sm);
+  margin: 0 0 var(--spacing-3);
   color: var(--color-text-secondary);
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
 }
 
 .follow-up-list {
-  margin: var(--spacing-xs) 0 0;
-  padding-left: var(--spacing-md);
-  font-size: var(--font-size-sm);
+  margin: var(--spacing-2) 0 0;
+  padding-left: var(--spacing-4);
   color: var(--color-text-secondary);
+  font-size: var(--font-size-secondary);
 }
 
 .follow-up-list li {
-  margin-bottom: 2px;
+  margin-bottom: var(--spacing-1);
 }
 
 .sources-block {
-  margin-top: var(--spacing-xs);
+  margin-top: var(--spacing-2);
 }
 
 .source-item {
-  margin-bottom: var(--spacing-xs);
+  margin-bottom: var(--spacing-1);
 }
 
 .source-snippet {
-  margin: 2px 0 0;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
+  margin: var(--spacing-1) 0 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-secondary);
+  line-height: var(--line-height-body);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 767px) {
+  .conversation-detail-page {
+    gap: var(--spacing-4);
+  }
+
+  .detail-toolbar {
+    align-items: flex-start;
+  }
+
+  .page-title {
+    font-size: var(--font-size-h2);
+  }
+
+  .toolbar-spacer {
+    display: none;
+  }
+
+  .detail-header {
+    flex-direction: column;
+    padding: var(--spacing-3);
+  }
+
+  .header-actions,
+  .header-actions :deep(.el-button) {
+    width: 100%;
+  }
+
+  .bubble {
+    max-width: 90%;
+  }
+
+  .message-panel,
+  .composer {
+    padding: var(--spacing-3);
+  }
+
+  .panel-heading,
+  .composer-heading {
+    flex-direction: column;
+    gap: var(--spacing-1);
+  }
+
+  .channel-select,
+  .send-button {
+    width: 100%;
+  }
+
+  .send-button {
+    align-self: stretch;
+  }
 }
 </style>

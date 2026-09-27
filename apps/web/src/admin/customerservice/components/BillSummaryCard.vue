@@ -38,7 +38,13 @@ onMounted(load)
 <template>
   <el-card v-loading="loading" class="bill-summary-card" shadow="never">
     <template #header>
-      <span class="card-title">账单摘要</span>
+      <div class="card-heading">
+        <div>
+          <span class="card-kicker">客服可见 · 脱敏摘要</span>
+          <h2 class="card-title">账单摘要</h2>
+        </div>
+        <span class="privacy-note">不含支付凭据</span>
+      </div>
     </template>
 
     <template v-if="error">
@@ -102,42 +108,107 @@ onMounted(load)
 
 <style scoped>
 .bill-summary-card {
-  margin-bottom: var(--spacing-md);
+  border: 1px solid var(--color-ai-100);
+  border-radius: var(--radius-md);
+  background: var(--color-ai-50);
+}
+
+.bill-summary-card :deep(.el-card__header),
+.bill-summary-card :deep(.el-card__body) {
+  background: var(--color-ai-50);
+}
+
+.card-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-4);
+}
+
+.card-kicker {
+  color: var(--color-ai-600);
+  font-size: var(--font-size-secondary);
+  font-weight: 800;
+  letter-spacing: 0.02em;
 }
 
 .card-title {
-  font-weight: 600;
-  font-size: var(--font-size-base);
+  margin: var(--spacing-1) 0 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h3);
+  line-height: var(--line-height-heading);
+}
+
+.privacy-note {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-secondary);
+  line-height: var(--line-height-secondary);
+  text-align: right;
 }
 
 .summary-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: var(--spacing-sm);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--spacing-3);
 }
 
 .summary-item {
   display: flex;
+  min-width: 0;
   flex-direction: column;
-  gap: var(--spacing-xs);
+  gap: var(--spacing-1);
+  padding: var(--spacing-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+
+.summary-item.highlight {
+  border-color: var(--color-warning);
+  background: var(--color-warning-soft);
 }
 
 .item-label {
-  font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
+  font-size: var(--font-size-secondary);
 }
 
 .item-value {
-  font-size: var(--font-size-base);
+  min-width: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  overflow-wrap: anywhere;
 }
 
 .item-value.amount {
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .item-value.unpaid {
-  font-weight: 600;
-  font-size: var(--font-size-lg);
-  color: var(--color-danger);
+  color: var(--color-warning-text);
+  font-size: var(--font-size-h3);
+  font-weight: 700;
+}
+
+@media (max-width: 767px) {
+  .card-heading {
+    flex-direction: column;
+    gap: var(--spacing-1);
+  }
+
+  .privacy-note {
+    text-align: left;
+  }
+
+  .summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .summary-grid {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

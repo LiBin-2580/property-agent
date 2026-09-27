@@ -190,10 +190,18 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="knowledge-page">
+  <section class="knowledge-page">
+    <header class="page-heading">
+      <div>
+        <span class="page-kicker">客服知识</span>
+        <h1 class="page-title">知识库</h1>
+        <p class="page-description">维护客服 Agent 可引用的可信依据；只有已发布条目参与自动回答。</p>
+      </div>
+    </header>
+
     <div class="page-toolbar">
       <div class="filters">
-        <el-select v-model="query.status" placeholder="全部状态" clearable style="width: 140px" @change="search">
+        <el-select v-model="query.status" placeholder="全部状态" clearable class="filter-select" @change="search">
           <el-option label="草稿" value="DRAFT" />
           <el-option label="已发布" value="PUBLISHED" />
           <el-option label="已停用" value="DISABLED" />
@@ -203,7 +211,7 @@ onMounted(load)
       <el-button v-if="canManage" type="primary" @click="openCreate">新建知识条目</el-button>
     </div>
 
-    <el-table v-loading="loading" :data="items" border stripe>
+    <el-table v-loading="loading" :data="items" border stripe size="small" class="knowledge-table">
       <el-table-column prop="title" label="标题" min-width="220" show-overflow-tooltip />
       <el-table-column prop="content" label="内容" min-width="280" show-overflow-tooltip />
       <el-table-column prop="category" label="分类" min-width="100">
@@ -253,8 +261,12 @@ onMounted(load)
       @current-change="load"
     />
 
-    <el-dialog v-model="dialogVisible" :title="editingId ? '编辑知识条目' : '新建知识条目'" width="560px">
-      <el-form :model="form" label-width="80px">
+    <el-dialog
+      v-model="dialogVisible"
+      :title="editingId ? '编辑知识条目' : '新建知识条目'"
+      width="min(640px, calc(100vw - var(--spacing-8)))"
+    >
+      <el-form :model="form" label-position="top" class="knowledge-form">
         <el-form-item label="标题">
           <el-input v-model="form.title" maxlength="200" show-word-limit placeholder="如：电梯困人处理流程" />
         </el-form-item>
@@ -275,24 +287,97 @@ onMounted(load)
         <el-button type="primary" :loading="submitting" @click="submitForm">保存</el-button>
       </template>
     </el-dialog>
-  </div>
+  </section>
 </template>
 
 <style scoped>
+.knowledge-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-6);
+}
+
+.page-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-4);
+}
+
+.page-kicker {
+  color: var(--color-ai-600);
+  font-size: var(--font-size-secondary);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.page-title {
+  margin: var(--spacing-1) 0 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h1);
+  line-height: var(--line-height-heading);
+}
+
+.page-description {
+  margin: var(--spacing-2) 0 0;
+  color: var(--color-text-secondary);
+  line-height: var(--line-height-body);
+}
+
 .page-toolbar {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--spacing-md);
+  gap: var(--spacing-4);
+  padding: var(--spacing-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
 }
 
 .filters {
   display: flex;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-2);
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.filter-select {
+  width: 160px;
+}
+
+.knowledge-table {
+  overflow-x: auto;
 }
 
 .pager {
-  margin-top: var(--spacing-md);
+  margin-top: var(--spacing-4);
   justify-content: flex-end;
+}
+
+@media (max-width: 767px) {
+  .knowledge-page {
+    gap: var(--spacing-4);
+  }
+
+  .page-title {
+    font-size: var(--font-size-h2);
+  }
+
+  .page-toolbar,
+  .filters {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .filter-select,
+  .page-toolbar > :deep(.el-button) {
+    width: 100%;
+  }
+
+  .pager {
+    justify-content: center;
+  }
 }
 </style>

@@ -339,60 +339,68 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="agent-control-page">
-    <div class="page-header">
-      <h3 class="page-title">Agent 控制与失败任务</h3>
-    </div>
+  <section class="agent-control-page">
+    <header class="page-heading">
+      <div>
+        <span class="page-kicker">Agent 中心 · 人工门禁</span>
+        <h1 class="page-title">Agent 控制与失败任务</h1>
+        <p class="page-description">暂停自动动作、恢复控制权，并处理需要人工接管的失败任务。</p>
+      </div>
+    </header>
 
-    <el-tabs v-model="activeTab">
+    <el-tabs v-model="activeTab" class="agent-tabs">
       <!-- Controls Tab -->
       <el-tab-pane label="控制项" name="controls">
         <div class="tab-toolbar">
-          <el-select v-model="scopeTypeFilter" clearable placeholder="范围类型" @change="onScopeFilterChange">
+          <el-select v-model="scopeTypeFilter" class="scope-filter" clearable placeholder="全部范围" @change="onScopeFilterChange">
             <el-option v-for="t in scopeTypes" :key="t" :label="t" :value="t" />
           </el-select>
-          <el-button-group>
+          <el-button-group class="pause-actions">
             <el-button v-for="t in allowedScopes" :key="t" size="small" @click="openPause(t)">
               暂停 {{ t }}
             </el-button>
           </el-button-group>
         </div>
 
-        <el-table v-loading="controlsLoading" :data="controls" border>
-          <el-table-column prop="scopeType" label="范围" width="140" />
-          <el-table-column prop="scopeName" label="名称" min-width="200" />
-          <el-table-column label="状态" width="100">
-            <template #default="{ row }">
-              <el-tag :type="row.state === 'PAUSED' ? 'danger' : 'success'" size="small">
-                {{ row.state }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="reason" label="原因" min-width="200" show-overflow-tooltip />
-          <el-table-column prop="operatedBy" label="操作者" width="120" />
-          <el-table-column prop="operatedAt" label="操作时间" width="180">
-            <template #default="{ row }">
-              {{ formatTime(row.operatedAt) }}
-            </template>
-          </el-table-column>
-          <el-table-column prop="version" label="版本" width="80" />
-          <el-table-column label="操作" width="100" fixed="right">
-            <template #default="{ row }">
-              <el-button
-                v-if="row.state === 'PAUSED' && canPause(row.scopeType)"
-                link type="primary" size="small"
-                @click="openResume(row as AgentControlResponse)"
-              >
-                恢复
-              </el-button>
-            </template>
-          </el-table-column>
-        </el-table>
+        <div class="table-wrap">
+          <el-table v-loading="controlsLoading" :data="controls" border stripe class="control-table">
+            <el-table-column prop="scopeType" label="范围" width="140" />
+            <el-table-column prop="scopeName" label="名称" min-width="200" show-overflow-tooltip />
+            <el-table-column label="状态" width="100">
+              <template #default="{ row }">
+                <el-tag :type="row.state === 'PAUSED' ? 'danger' : 'success'" size="small">
+                  {{ row.state === 'PAUSED' ? '已暂停' : '运行中' }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="reason" label="原因" min-width="200" show-overflow-tooltip />
+            <el-table-column prop="operatedBy" label="操作者" width="120" show-overflow-tooltip />
+            <el-table-column prop="operatedAt" label="操作时间" width="180">
+              <template #default="{ row }">
+                {{ formatTime(row.operatedAt) }}
+              </template>
+            </el-table-column>
+            <el-table-column prop="version" label="版本" width="80" />
+            <el-table-column label="操作" width="100" fixed="right">
+              <template #default="{ row }">
+                <el-button
+                  v-if="row.state === 'PAUSED' && canPause(row.scopeType)"
+                  link type="primary" size="small"
+                  @click="openResume(row as AgentControlResponse)"
+                >
+                  恢复
+                </el-button>
+                <span v-else class="text-muted">—</span>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
         <el-empty v-if="!controlsLoading && !controls.length" description="暂无控制项" />
         <el-pagination
           v-model:current-page="controlPage"
           :page-size="20" :total="controlsTotal"
           layout="total,prev,pager,next"
+          class="pager"
           @current-change="loadControls"
         />
       </el-tab-pane>
@@ -400,105 +408,110 @@ onMounted(() => {
       <!-- Failed Tasks Tab -->
       <el-tab-pane label="失败任务" name="failed">
         <div class="tab-toolbar">
-          <el-select v-model="retryableFilter" clearable placeholder="可重试" @change="onRetryableFilterChange">
+          <el-select v-model="retryableFilter" class="scope-filter" clearable placeholder="全部重试状态" @change="onRetryableFilterChange">
             <el-option label="可重试" :value="true" />
             <el-option label="不可重试" :value="false" />
           </el-select>
         </div>
 
-        <el-table v-loading="failedLoading" :data="failedTasks" border>
-          <el-table-column prop="sourceType" label="来源" width="120" />
-          <el-table-column label="来源 ID" width="120">
-            <template #default="{ row }">
-              <span class="id-link">{{ truncatedId(row.sourceId) }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="状态" width="140">
-            <template #default="{ row }">
-              <el-tag :type="statusTagType(row.status)" size="small">{{ row.status }}</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="taskType" label="类型" width="140" />
-          <el-table-column prop="businessDomain" label="业务域" width="140" />
-          <el-table-column label="尝试" width="80">
-            <template #default="{ row }">{{ row.attempts }}/{{ row.maxAttempts }}</template>
-          </el-table-column>
-          <el-table-column prop="lastErrorCode" label="错误码" width="120" show-overflow-tooltip />
-          <el-table-column prop="lastErrorMessage" label="错误信息" min-width="200" show-overflow-tooltip />
-          <el-table-column prop="correlationId" label="关联 ID" width="160" show-overflow-tooltip />
-          <el-table-column prop="createdAt" label="创建时间" width="170">
-            <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
-          </el-table-column>
-          <el-table-column label="可重试" width="80">
-            <template #default="{ row }">
-              <el-tag :type="row.retryable ? 'success' : 'info'" size="small">
-                {{ row.retryable ? '是' : '否' }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="接管信息" min-width="200">
-            <template #default="{ row }">
-              <template v-if="row.takeoverBy">
-                <div>{{ row.takeoverBy }}</div>
-                <div class="text-muted">{{ formatTime(row.takeoverAt) }}</div>
-                <div v-if="row.takeoverWorkItemId" class="text-muted">工单 {{ truncatedId(row.takeoverWorkItemId) }}</div>
+        <div class="table-wrap">
+          <el-table v-loading="failedLoading" :data="failedTasks" border stripe class="failed-task-table">
+            <el-table-column prop="sourceType" label="来源" width="120" />
+            <el-table-column label="来源 ID" width="140">
+              <template #default="{ row }">
+                <span class="id-link" :title="row.sourceId">{{ truncatedId(row.sourceId) }}</span>
               </template>
-              <span v-else>-</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="重试任务" width="140">
-            <template #default="{ row }">
-              <span v-if="row.retryTaskId" class="id-link">{{ truncatedId(row.retryTaskId) }}</span>
-              <span v-else>-</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="操作" width="160" fixed="right">
-            <template #default="{ row }">
-              <el-button
-                v-if="canTakeover(row as FailedTaskResponse)"
-                link type="primary" size="small"
-                :loading="takeoverLoading === row.id"
-                @click="doTakeover(row as FailedTaskResponse)"
-              >
-                接管
-              </el-button>
-              <el-button
-                v-if="canRetry(row as FailedTaskResponse)"
-                link type="warning" size="small"
-                :loading="retryLoading === row.id"
-                @click="doRetry(row as FailedTaskResponse)"
-              >
-                重试
-              </el-button>
-              <span v-if="!canTakeover(row as FailedTaskResponse) && !canRetry(row as FailedTaskResponse)" class="text-muted">-</span>
-            </template>
-          </el-table-column>
-        </el-table>
+            </el-table-column>
+            <el-table-column label="状态" width="140">
+              <template #default="{ row }">
+                <el-tag :type="statusTagType(row.status)" size="small">
+                  {{ row.status === 'FAILED' ? '失败' : row.status === 'TAKEN_OVER' ? '已接管' : row.status === 'RETRY_SUBMITTED' ? '重试中' : '已恢复' }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="taskType" label="类型" width="140" show-overflow-tooltip />
+            <el-table-column prop="businessDomain" label="业务域" width="140" />
+            <el-table-column label="尝试" width="80">
+              <template #default="{ row }">{{ row.attempts }}/{{ row.maxAttempts }}</template>
+            </el-table-column>
+            <el-table-column prop="lastErrorCode" label="错误码" width="120" show-overflow-tooltip />
+            <el-table-column prop="lastErrorMessage" label="错误信息" min-width="200" show-overflow-tooltip />
+            <el-table-column prop="correlationId" label="关联 ID" width="160" show-overflow-tooltip />
+            <el-table-column prop="createdAt" label="创建时间" width="170">
+              <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
+            </el-table-column>
+            <el-table-column label="可重试" width="80">
+              <template #default="{ row }">
+                <el-tag :type="row.retryable ? 'success' : 'info'" size="small">
+                  {{ row.retryable ? '是' : '否' }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="接管信息" min-width="200">
+              <template #default="{ row }">
+                <template v-if="row.takeoverBy">
+                  <div>{{ row.takeoverBy }}</div>
+                  <div class="text-muted">{{ formatTime(row.takeoverAt) }}</div>
+                  <div v-if="row.takeoverWorkItemId" class="text-muted" :title="row.takeoverWorkItemId">工单 {{ truncatedId(row.takeoverWorkItemId) }}</div>
+                </template>
+                <span v-else class="text-muted">—</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="重试任务" width="140">
+              <template #default="{ row }">
+                <span v-if="row.retryTaskId" class="id-link" :title="row.retryTaskId">{{ truncatedId(row.retryTaskId) }}</span>
+                <span v-else class="text-muted">—</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="160" fixed="right">
+              <template #default="{ row }">
+                <el-button
+                  v-if="canTakeover(row as FailedTaskResponse)"
+                  link type="primary" size="small"
+                  :loading="takeoverLoading === row.id"
+                  @click="doTakeover(row as FailedTaskResponse)"
+                >
+                  接管
+                </el-button>
+                <el-button
+                  v-if="canRetry(row as FailedTaskResponse)"
+                  link type="warning" size="small"
+                  :loading="retryLoading === row.id"
+                  @click="doRetry(row as FailedTaskResponse)"
+                >
+                  重试
+                </el-button>
+                <span v-if="!canTakeover(row as FailedTaskResponse) && !canRetry(row as FailedTaskResponse)" class="text-muted">—</span>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
         <el-empty v-if="!failedLoading && !failedTasks.length" description="暂无失败任务" />
         <el-pagination
           v-model:current-page="failedPage"
           :page-size="20" :total="failedTotal"
           layout="total,prev,pager,next"
+          class="pager"
           @current-change="loadFailedTasks"
         />
       </el-tab-pane>
     </el-tabs>
 
     <!-- Pause Dialog -->
-    <el-dialog v-model="pauseDialogVisible" title="暂停控制" width="480px">
-      <el-form label-width="80px">
+    <el-dialog v-model="pauseDialogVisible" title="暂停控制" width="min(520px, calc(100vw - var(--spacing-8)))" class="control-dialog">
+      <el-form class="control-form" label-position="top">
         <el-form-item label="范围类型">
           <el-input :model-value="pauseForm.scopeType" disabled />
         </el-form-item>
         <el-form-item label="范围 ID">
           <el-select
             v-model="pauseForm.scopeId"
+            class="scope-select"
             filterable
             :remote="supportsRemoteScopeSearch"
             :remote-method="onScopeOptionSearch"
             :loading="scopeOptionsLoading"
             placeholder="选择暂停对象"
-            style="width: 100%"
           >
             <el-option v-for="option in scopeOptions" :key="option.value" :label="option.label" :value="option.value" />
           </el-select>
@@ -509,7 +522,7 @@ onMounted(() => {
             :total="scopeOptionTotal"
             small
             layout="prev,pager,next"
-            style="margin-top: 8px"
+            class="scope-option-pager"
             @current-change="onScopeOptionPageChange"
           />
         </el-form-item>
@@ -524,8 +537,8 @@ onMounted(() => {
     </el-dialog>
 
     <!-- Resume Dialog -->
-    <el-dialog v-model="resumeDialogVisible" title="恢复控制" width="480px">
-      <el-form label-width="80px">
+    <el-dialog v-model="resumeDialogVisible" title="恢复控制" width="min(520px, calc(100vw - var(--spacing-8)))" class="control-dialog">
+      <el-form class="control-form" label-position="top">
         <el-form-item label="范围类型">
           <el-input :model-value="resumeForm.scopeType" disabled />
         </el-form-item>
@@ -541,42 +554,133 @@ onMounted(() => {
         <el-button type="primary" :loading="resumeLoading" @click="doResume">确认恢复</el-button>
       </template>
     </el-dialog>
-  </div>
+  </section>
 </template>
 
 <style scoped>
 .agent-control-page {
-  padding: var(--spacing-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-6);
 }
 
-.page-header {
-  margin-bottom: var(--spacing-lg);
+.page-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-4);
+}
+
+.page-kicker {
+  color: var(--color-ai-600);
+  font-size: var(--font-size-secondary);
+  font-weight: 800;
+  letter-spacing: 0.02em;
 }
 
 .page-title {
-  margin: 0;
-  font-size: var(--font-size-lg);
+  margin: var(--spacing-1) 0 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h1);
+  line-height: var(--line-height-heading);
+}
+
+.page-description {
+  margin: var(--spacing-2) 0 0;
+  color: var(--color-text-secondary);
+  line-height: var(--line-height-body);
+}
+
+.agent-tabs {
+  min-width: 0;
 }
 
 .tab-toolbar {
   display: flex;
-  gap: var(--spacing-sm);
-  margin-bottom: var(--spacing-md);
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-3);
+  margin-bottom: var(--spacing-4);
+}
+
+.scope-filter {
+  width: 180px;
+}
+
+.pause-actions {
+  display: flex;
   flex-wrap: wrap;
 }
 
+.table-wrap {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.control-table {
+  min-width: 900px;
+}
+
+.failed-task-table {
+  min-width: 1500px;
+}
+
 .text-muted {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-secondary);
 }
 
 .id-link {
-  font-family: monospace;
-  font-size: var(--font-size-sm);
+  color: var(--color-brand-600);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: var(--font-size-secondary);
+  overflow-wrap: anywhere;
 }
 
-.el-pagination {
-  margin-top: var(--spacing-md);
-  justify-content: flex-end;
+.pager {
+  align-self: flex-end;
+  margin-top: var(--spacing-4);
+}
+
+.control-dialog :deep(.el-dialog__body) {
+  min-width: 0;
+}
+
+.control-form :deep(.el-input),
+.control-form :deep(.el-select),
+.scope-select {
+  width: 100%;
+}
+
+.scope-option-pager {
+  margin-top: var(--spacing-2);
+}
+
+@media (max-width: 767px) {
+  .agent-control-page {
+    gap: var(--spacing-4);
+  }
+
+  .page-title {
+    font-size: var(--font-size-h2);
+  }
+
+  .tab-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .scope-filter,
+  .pause-actions {
+    width: 100%;
+  }
+
+  .pause-actions :deep(.el-button) {
+    flex: 1 1 auto;
+  }
+
+  .pager {
+    align-self: center;
+  }
 }
 </style>
