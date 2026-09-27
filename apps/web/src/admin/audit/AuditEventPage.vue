@@ -75,6 +75,7 @@ const RESULT_TEXT: Record<string, string> = { SUCCESS: '成功', FAILURE: '失�
 const drawerVisible = ref(false)
 const drawerLoading = ref(false)
 const selectedEvent = ref<AuditEventResponse | null>(null)
+const activeDetailTab = ref('overview')
 
 async function load() {
   loading.value = true
@@ -129,6 +130,7 @@ async function openDetail(event: AuditEventResponse) {
   drawerLoading.value = true
   drawerError.value = null
   selectedEvent.value = null
+  activeDetailTab.value = 'overview'
   try {
     const { data } = await getAuditEvent({ path: { eventId: event.id } })
     selectedEvent.value = data ?? event
@@ -320,47 +322,90 @@ onMounted(load)
     </section>
 
     <!-- Detail Drawer -->
-    <el-drawer v-model="drawerVisible" title="审计事件详情" size="min(560px, 100vw)" :destroy-on-close="true">
+    <el-drawer v-model="drawerVisible" title="审计事件详情" size="min(860px, 96vw)" class="audit-detail-drawer" :destroy-on-close="true">
       <div v-if="drawerLoading" v-loading="true" class="drawer-loading" />
       <el-alert v-if="drawerError" :title="drawerError" type="warning" show-icon :closable="false" class="drawer-alert" />
-      <div v-if="selectedEvent" class="detail-content">
-        <el-descriptions :column="1" border size="small">
-          <el-descriptions-item label="ID">{{ selectedEvent.id }}</el-descriptions-item>
-          <el-descriptions-item label="时间">{{ formatTime(selectedEvent.occurredAt) }}</el-descriptions-item>
-          <el-descriptions-item label="业务域">
-            <el-tag size="small">{{ domainText(selectedEvent.businessDomain) }}</el-tag>
-          </el-descriptions-item>
-          <el-descriptions-item label="操作者类型">{{ actorTypeText(selectedEvent.actorType) }}</el-descriptions-item>
-          <el-descriptions-item label="操作者 ID">{{ selectedEvent.actorId ?? '-' }}</el-descriptions-item>
-          <el-descriptions-item label="操作者名称">{{ selectedEvent.actorName ?? '-' }}</el-descriptions-item>
-          <el-descriptions-item label="被操作者">{{ selectedEvent.subjectActorId ?? '-' }}</el-descriptions-item>
-          <el-descriptions-item label="动作">{{ selectedEvent.action }}</el-descriptions-item>
-          <el-descriptions-item label="风险等级">
-            <el-tag v-if="selectedEvent.riskLevel" :type="riskTagType(selectedEvent.riskLevel)" size="small">
-              {{ riskText(selectedEvent.riskLevel) }}
-            </el-tag>
-            <span v-else>-</span>
-          </el-descriptions-item>
-          <el-descriptions-item label="对象类型">{{ selectedEvent.objectType }}</el-descriptions-item>
-          <el-descriptions-item label="对象 ID">
-            <el-link type="primary" @click="navigateToObject(selectedEvent!)">
-              {{ selectedEvent.objectId }}
-            </el-link>
-          </el-descriptions-item>
-          <el-descriptions-item label="前置状态">{{ selectedEvent.fromState ?? '-' }}</el-descriptions-item>
-          <el-descriptions-item label="后置状态">{{ selectedEvent.toState ?? '-' }}</el-descriptions-item>
-          <el-descriptions-item label="结果">
-            <el-tag :type="resultTagType(selectedEvent.result)" size="small">{{ resultText(selectedEvent.result) }}</el-tag>
-          </el-descriptions-item>
-          <el-descriptions-item label="原因">{{ selectedEvent.reason ?? '-' }}</el-descriptions-item>
-          <el-descriptions-item label="关联 ID">{{ selectedEvent.correlationId ?? '-' }}</el-descriptions-item>
-        </el-descriptions>
+      <template v-if="selectedEvent">
+        <section class="audit-detail-hero">
+          <div class="audit-detail-identity">
+            <span class="audit-detail-id">{{ selectedEvent.id }}</span>
+            <h2>{{ selectedEvent.action }}</h2>
+            <div class="audit-detail-badges">
+              <el-tag size="small" type="primary">{{ domainText(selectedEvent.businessDomain) }}</el-tag>
+              <el-tag size="small" :type="resultTagType(selectedEvent.result)">{{ resultText(selectedEvent.result) }}</el-tag>
+              <el-tag v-if="selectedEvent.riskLevel" size="small" :type="riskTagType(selectedEvent.riskLevel)">{{ riskText(selectedEvent.riskLevel) }}</el-tag>
+              <el-tag v-else size="small" type="info">未标记风险</el-tag>
+            </div>
+          </div>
+          <div class="audit-detail-summary-grid">
+            <article class="audit-detail-summary-card"><span>发生时间</span><strong>{{ formatTime(selectedEvent.occurredAt) }}</strong><small>审计事件时间</small></article>
+            <article class="audit-detail-summary-card"><span>操作人</span><strong>{{ selectedEvent.actorName || '未提供' }}</strong><small>{{ actorTypeText(selectedEvent.actorType) }}</small></article>
+            <article class="audit-detail-summary-card"><span>操作对象</span><strong>{{ selectedEvent.objectType || '未提供' }}</strong><small>{{ selectedEvent.objectId ? '可查看对象详情' : '未关联对象 ID' }}</small></article>
+            <article class="audit-detail-summary-card"><span>事件结果</span><strong>{{ resultText(selectedEvent.result) }}</strong><small>{{ selectedEvent.riskLevel ? riskText(selectedEvent.riskLevel) : '无风险等级标记' }}</small></article>
+          </div>
+        </section>
 
-        <div v-if="selectedEvent.context" class="context-section">
-          <h4>上下文（脱敏摘要）</h4>
-          <pre class="context-json">{{ JSON.stringify(selectedEvent.context, null, 2) }}</pre>
-        </div>
-      </div>
+        <el-tabs v-model="activeDetailTab" class="audit-detail-tabs">
+          <el-tab-pane label="事件概览" name="overview">
+            <section class="audit-detail-section">
+              <div class="audit-detail-section-head"><div><h3>事件信息</h3><p>记录本次操作的业务域、动作、结果与原因</p></div></div>
+              <dl class="audit-detail-kv">
+                <div><dt>事件 ID</dt><dd>{{ selectedEvent.id }}</dd></div>
+                <div><dt>发生时间</dt><dd>{{ formatTime(selectedEvent.occurredAt) }}</dd></div>
+                <div><dt>业务域</dt><dd>{{ domainText(selectedEvent.businessDomain) }}</dd></div>
+                <div><dt>动作</dt><dd>{{ selectedEvent.action }}</dd></div>
+                <div><dt>风险等级</dt><dd><el-tag v-if="selectedEvent.riskLevel" size="small" :type="riskTagType(selectedEvent.riskLevel)">{{ riskText(selectedEvent.riskLevel) }}</el-tag><span v-else>未标记</span></dd></div>
+                <div><dt>结果</dt><dd><el-tag size="small" :type="resultTagType(selectedEvent.result)">{{ resultText(selectedEvent.result) }}</el-tag></dd></div>
+                <div v-if="selectedEvent.reason" class="audit-detail-kv-full"><dt>原因</dt><dd>{{ selectedEvent.reason }}</dd></div>
+              </dl>
+            </section>
+          </el-tab-pane>
+
+          <el-tab-pane label="操作主体与对象" name="actors">
+            <div class="audit-detail-two-column">
+              <section class="audit-detail-section">
+                <div class="audit-detail-section-head"><div><h3>操作主体</h3><p>发起本次审计事件的身份</p></div></div>
+                <dl class="audit-detail-kv audit-detail-kv-single">
+                  <div><dt>操作者类型</dt><dd>{{ actorTypeText(selectedEvent.actorType) }}</dd></div>
+                  <div><dt>操作者名称</dt><dd>{{ selectedEvent.actorName || '未提供' }}</dd></div>
+                  <div><dt>操作者 ID</dt><dd>{{ selectedEvent.actorId || '未提供' }}</dd></div>
+                  <div><dt>被操作者 ID</dt><dd>{{ selectedEvent.subjectActorId || '未涉及' }}</dd></div>
+                </dl>
+              </section>
+              <section class="audit-detail-section">
+                <div class="audit-detail-section-head"><div><h3>业务对象</h3><p>事件实际关联的对象</p></div></div>
+                <dl class="audit-detail-kv audit-detail-kv-single">
+                  <div><dt>对象类型</dt><dd>{{ selectedEvent.objectType || '未提供' }}</dd></div>
+                  <div><dt>对象 ID</dt><dd><el-link v-if="selectedEvent.objectId" type="primary" @click="navigateToObject(selectedEvent)">{{ selectedEvent.objectId }}</el-link><span v-else>未关联对象</span></dd></div>
+                </dl>
+              </section>
+            </div>
+          </el-tab-pane>
+
+          <el-tab-pane label="状态与关联" name="state">
+            <section class="audit-detail-section">
+              <div class="audit-detail-section-head"><div><h3>状态变化</h3><p>仅当事件记录了状态变化时展示</p></div></div>
+              <div v-if="selectedEvent.fromState || selectedEvent.toState" class="audit-state-transition">
+                <div><span>前置状态</span><strong>{{ selectedEvent.fromState || '未提供' }}</strong></div>
+                <span class="audit-state-arrow" aria-hidden="true">→</span>
+                <div><span>后置状态</span><strong>{{ selectedEvent.toState || '未提供' }}</strong></div>
+              </div>
+              <el-empty v-else description="该事件未记录状态变化" :image-size="56" />
+              <dl class="audit-detail-kv audit-detail-kv-single audit-correlation-row">
+                <div><dt>关联 ID</dt><dd>{{ selectedEvent.correlationId || '未关联' }}</dd></div>
+              </dl>
+            </section>
+          </el-tab-pane>
+
+          <el-tab-pane label="脱敏上下文" name="context">
+            <section class="audit-detail-section">
+              <div class="audit-detail-section-head"><div><h3>上下文摘要</h3><p>仅展示审计接口返回的脱敏摘要</p></div></div>
+              <pre v-if="selectedEvent.context" class="context-json">{{ JSON.stringify(selectedEvent.context, null, 2) }}</pre>
+              <el-empty v-else description="该事件没有附加上下文摘要" :image-size="56" />
+            </section>
+          </el-tab-pane>
+        </el-tabs>
+      </template>
     </el-drawer>
   </div>
 </template>
@@ -431,27 +476,51 @@ onMounted(load)
   justify-content: flex-end;
 }
 
-.detail-content {
-  display: grid;
-  gap: var(--spacing-4);
-}
-
-.context-section h4 {
-  margin: var(--spacing-2) 0;
-  font-size: var(--font-size-secondary);
-  color: var(--color-text-secondary);
-}
+.audit-detail-drawer :deep(.el-drawer__body) { padding: 0 var(--spacing-4) var(--spacing-4); overflow-x: hidden; }
+.audit-detail-hero { display: grid; gap: var(--spacing-4); padding: var(--spacing-5); margin: 0 calc(-1 * var(--spacing-4)) var(--spacing-4); border-bottom: 1px solid var(--color-border); background: linear-gradient(135deg, var(--color-surface) 0%, var(--color-surface-soft) 100%); }
+.audit-detail-identity { min-width: 0; }
+.audit-detail-id { display: inline-flex; max-width: 100%; overflow-wrap: anywhere; padding: 4px 8px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-brand-700); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--font-size-secondary); }
+.audit-detail-identity h2 { margin: var(--spacing-2) 0 0; overflow-wrap: anywhere; color: var(--color-text-primary); font-size: var(--font-size-h2); }
+.audit-detail-badges { display: flex; flex-wrap: wrap; gap: var(--spacing-2); margin-top: var(--spacing-3); }
+.audit-detail-summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--spacing-3); }
+.audit-detail-summary-card { display: grid; min-width: 0; gap: var(--spacing-1); padding: var(--spacing-3); border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: rgba(255,255,255,.82); }
+.audit-detail-summary-card span, .audit-detail-summary-card small { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.audit-detail-summary-card strong { overflow-wrap: anywhere; color: var(--color-text-primary); font-size: var(--font-size-body); }
+.audit-detail-tabs { padding: 0 var(--spacing-1); }
+.audit-detail-tabs :deep(.el-tabs__header) { position: sticky; top: 0; z-index: 2; margin-bottom: var(--spacing-4); background: var(--color-surface); }
+.audit-detail-tabs :deep(.el-tabs__content) { overflow: visible; }
+.audit-detail-section { min-width: 0; padding: var(--spacing-5); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
+.audit-detail-section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--spacing-3); margin-bottom: var(--spacing-4); }
+.audit-detail-section-head h3 { margin: 0; color: var(--color-text-primary); font-size: var(--font-size-h3); }
+.audit-detail-section-head h3::before { display: inline-block; width: 3px; height: 18px; margin-right: var(--spacing-2); border-radius: var(--radius-pill); background: var(--color-brand-600); content: ''; vertical-align: -3px; }
+.audit-detail-section-head p { margin: var(--spacing-1) 0 0; color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.audit-detail-kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; border-top: 1px solid var(--color-border); border-left: 1px solid var(--color-border); }
+.audit-detail-kv > div { min-width: 0; padding: var(--spacing-3); border-right: 1px solid var(--color-border); border-bottom: 1px solid var(--color-border); }
+.audit-detail-kv dt { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.audit-detail-kv dd { margin: var(--spacing-1) 0 0; overflow-wrap: anywhere; color: var(--color-text-primary); }
+.audit-detail-kv-single { grid-template-columns: 1fr; }
+.audit-detail-kv-full { grid-column: 1 / -1; }
+.audit-detail-two-column { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-4); align-items: start; }
+.audit-state-transition { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: var(--spacing-3); align-items: center; padding: var(--spacing-4); border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface-soft); }
+.audit-state-transition div { display: grid; gap: var(--spacing-1); min-width: 0; }
+.audit-state-transition span { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.audit-state-transition strong { overflow-wrap: anywhere; color: var(--color-text-primary); }
+.audit-state-arrow { color: var(--color-brand-600) !important; font-size: var(--font-size-h2) !important; }
+.audit-correlation-row { margin-top: var(--spacing-4); }
 
 .context-json {
   background: var(--color-surface-soft);
-  padding: var(--spacing-2);
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--spacing-4);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   font-size: var(--font-size-caption);
   overflow-x: auto;
   white-space: pre-wrap;
   word-break: break-all;
-  max-height: 300px;
+  max-height: min(55vh, 520px);
+  color: var(--color-text-primary);
 }
 
 .drawer-loading {
@@ -462,4 +531,5 @@ onMounted(load)
   margin-bottom: var(--spacing-3);
 }
 @media (max-width: 1050px) { .audit-results-grid { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .audit-detail-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .audit-detail-two-column { grid-template-columns: 1fr; } .audit-detail-kv { grid-template-columns: 1fr; } .audit-detail-kv-full { grid-column: auto; } }
 </style>
