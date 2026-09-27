@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 2.6.0
+version: 2.7.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-23
+last_updated: 2026-09-27
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -50,7 +50,7 @@ related_documents:
 
 M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，下一次自然到期样本的人工复验、正式录屏和签字仍 Pending。P011-M9 演示改进已完成实现与 Docker 环境补证：重置脚本以单事务重建 10 个业主、20 张账单和 5 个工单，Agent/Audit 状态归零，Java/Agent Runtime/Web 健康检查分别为 `UP/ok/200`；维修 Agent 决策内部详情集成测试通过。连续 Review 发现的路径误判、历史决策覆盖、拒单状态、业主时间线泄露、对象前 100 条截断、源码字符串测试缺口和 IMP-007 终态轮询漏拉均已修复。Web 119/119、类型、Lint、构建、OpenAPI、Python 130/130 均通过；Java 全量首轮其余 731 项通过，受影响 AgentTool/WorkOrder 两类集成测试 56/56 通过。最终独立 Review Approved，管理端决策卡片截图已归档到 `evidence/P011-M9-agent-decision-card-20260919.png`。
 
-2026-09-23，P012 视觉迁移已完成 UI-1～3：全局可信智能运营 Token 与字体基线、管理端壳层/工作台，以及内部账号和台账导入首批基础管理页面已落地；权限、路由、API 和业务状态机未改。小程序技术架构、认证和 API 已由 P013 的 Active Feature/ADR/System Design 确认并完成首期实现，后续只迁移视觉，不重开业务架构决策。
+截至 2026-09-27，P012 视觉迁移已完成 UI-1～4：全局视觉底座、管理端壳层/工作台、基础管理，以及收费、催缴与审批页面已落地；权限、路由、API、金额算法和业务状态机未改。小程序技术架构、认证和 API 已由 P013 的 Active Feature/ADR/System Design 确认并完成首期实现，后续只迁移视觉，不重开业务架构决策。
 
 ## 当前负责人
 
@@ -59,6 +59,7 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
 
 ## 已完成
 
+- [x] P012 UI-4 收费、催缴与审批视觉迁移：5 个生产页面完成 Active Token、响应式 Dialog/Drawer、窄屏摘要/缴费分配和审批键盘入口迁移。定向 45/45、Web 140/140、类型、Lint 0 error、构建通过，两路独立 Review Ready；`VERSION_CONFLICT` 自动刷新作为既有恢复缺口另行处理，UI-10 截图仍 Pending。
 - [x] P012 UI-3 基础管理视觉迁移：内部账号与台账导入 5 个生产页面/组件完成 Active Token、标题层级和窄屏布局迁移；导入六阶段、2 秒轮询、上传限制、防重、错误恢复和确认幂等保持不变。Web 134/134、类型、Lint 0 error、构建通过，两路独立 Review Ready；截图仍留 UI-10。
 - [x] P012 UI-2 管理端壳层与工作台：保留全部菜单角色门禁、路由、退出逻辑和六项真实 Dashboard 指标，补详情父菜单高亮、移动导航、中文角色、失败重试、键盘可达入口及旧色/字体/UI-2 兼容 Token 防回流测试。Web 129/129、类型、Lint 0 error、生产构建通过；指定视口截图仍按计划留到 UI-10。
 - [x] 确认并激活三端“可信智能运营”视觉基线 v2.0.0：冻结品牌/AI/语义 Token、三端差异化布局、Agent 阶段与 L1/L2/L3 视觉语义、可访问性、Legacy 迁移和截图 Review 门禁；未修改现有前端代码，未提前确认小程序技术架构。
@@ -118,7 +119,7 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
 
 ## 进行中
 
-- P012（三端可信智能运营视觉迁移）：**Active，UI-1～3 完成**。分支 `feat/trusted-ai-visual-system-v2` 已落地视觉底座、管理端壳层/工作台、基础管理首批页面和静态防回流契约；Web 134/134、类型、Lint 0 error、构建通过。UI-4～UI-9 分域 Legacy 清理及 UI-10 截图验收 Pending。
+- P012（三端可信智能运营视觉迁移）：**Active，UI-1～4 完成**。分支 `feat/trusted-ai-visual-system-v2` 已落地视觉底座、管理端壳层/工作台、基础管理与财务运营首批页面；Web 140/140、类型、Lint 0 error、构建通过。UI-5～UI-9 分域 Legacy 清理及 UI-10 截图验收 Pending。
 - P009-M8（Agent 治理、审计与运营看板）：**Active，UAT follow-up Review Approved**。桌面页面、缴费承诺登记和移动端 UAT 已通过；下一次自然到期样本的完成审计复验、录屏、签字 Pending。
 - P010-M10（UAT 问题修复）：**Active，P010-15 Review Approved**。P010-01～15 已完成代码、自动回归和完整门禁；下一次自然到期样本人工复验、录屏和签字 Pending。
 - P011-M9（演示环境与 Agent 可观察性改进）：**Active，IMP-007 Review Approved**。演示库重置、三服务健康、维修决策/业主隔离、L2 时间线、拒单后重新决策、对象分页/搜索、管理端截图及终态最终刷新均已验证。IMP-006 保留为后续增强，不扩大自动执行权限。
@@ -126,7 +127,7 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
 
 ## 下一步
 
-1. **P012 视觉迁移**：UI-1～3 已完成并验证；下一步执行 UI-4 管理页领域批次，保持 WIP=1，截图统一留到 UI-10。
+1. **P012 视觉迁移**：UI-1～4 已完成并验证；下一步执行 UI-5 管理页领域批次，保持 WIP=1，截图统一留到 UI-10。
 2. **P013 小程序**：已合入 main（PR #43）。后续吸收 Design System v2.0 语义并补正式录屏；OSV 例外在 2026-10-31 到期或正式发布前必须清空。保留 `WO-20260921-000008`、`WO-20260301-001` 及代理样本状态，不重置演示库。
 3. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 `WORK_ITEM_COMPLETED / PENDING → DONE`；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
 4. **M8/M9 收尾**：完成上述人工项、管理端决策卡片和统一门禁后再归档 P009/P010/P011。
@@ -151,13 +152,13 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
 - `docs/plans/active/P009-m8-agent-governance-audit-and-operations.md`（Active v1.3.14；P010-12 并发 Review 通过，真实日期复核/录屏/签字待完成，负责人曾旭辉）
 - `docs/plans/active/P010-m10-uat-issue-fixes.md`（Active v1.0.22；P010-01～15 已完成实现、自动验证和独立 Review，下一次自然到期人工复验/录屏/签字 Pending）
 - `docs/plans/active/P011-m9-demo-experience-improvements.md`（Active v1.0.7；Independent Review Approved，含 IMP-007 终态最终刷新与失败重试）
-- `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.3.0；UI-1～3 视觉底座、管理端壳层/工作台、基础管理首批页面与静态防回流契约完成）
+- `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.4.0；UI-1～4 视觉底座、管理端壳层/工作台、基础管理与财务运营首批页面完成）
 - `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.0；业务门禁与本地安全命令通过，ADR-017/远端 CI/李彬审批待完成）
 
 ## 当前验证状态
 
 - Git：`origin/main` 最新为 `ae4b357`（PR #45，P013 合并状态文档收口）；P012 当前工作分支为 `feat/trusted-ai-visual-system-v2`。
-- 文档体系：全部稳定文档 Active，追踪矩阵 87 行 `Ready`，无未关闭阻塞级问题；三端视觉基线为 Design System v2.0.2，视觉底座、管理端壳层/工作台及基础管理首批页面已迁移，其余管理业务页与业主/维修 H5 留 UI-4～UI-9 分域迁移。
+- 文档体系：全部稳定文档 Active，追踪矩阵 87 行 `Ready`，无未关闭阻塞级问题；三端视觉基线为 Design System v2.0.2，视觉底座、管理端壳层/工作台、基础管理及财务运营首批页面已迁移，其余管理业务页与业主/维修 H5 留 UI-5～UI-9 分域迁移。
 - 产品代码基线：
   - Java：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9，Modulith 模块结构验证通过；Flyway V1~V24.4 已落地，`application_role` 无 BYPASSRLS 受 RLS 约束。
   - 前端：Vue 3.5.41 + Vite 7.3.6 + Element Plus 2.14.4，`vue-tsc`/ESLint/build 全绿；`packages/api-client` 生成 Client 入 Git，`check:client` 通过。
@@ -166,7 +167,7 @@ M1—M7 已完成并归档。P009/P010 的代码与自动回归已经收口，�
   - Java：2026-09-15 P010-15 最终统一门禁 731/731，0 failure/error/skip（含公开 `POST /payments` 审计失败整事务回滚回归，此前 Worker 生命周期 3 项既有失败未复现）；2026-09-14 P010-12 Review 后曾为 718/718。
   - 2026-09-13 UAT 修复 Java：首次完整门禁 710 项中 2 项既有 Worker 时序失败，该类单独复跑 3/3；第二次完整门禁 710/710。
   - 2026-09-14 Review follow-up Java：受影响专项 101/101；首次完整 714 项有 1 项旧测试夹具未适配新必填来源字段及 2 项 Worker 时序抖动，修正夹具并复跑安全+Worker 4/4；最终 `clean verify` 714/714，0 failure/error/skip，JAR 生成。
-  - Web：2026-09-23 P012 UI-3 完整门禁 134/134；typecheck、lint（0 error/59 个存量 warning）、build 全部 exit 0。UI-10 指定视口截图尚未执行，不以自动门禁替代人工视觉验收。
+  - Web：2026-09-27 P012 UI-4 完整门禁 140/140；typecheck、lint（0 error/59 个存量 warning）、build 全部 exit 0。UI-10 指定视口截图尚未执行，不以自动门禁替代人工视觉验收。
   - Python：2026-09-15 当前完整门禁 130/130、ruff、mypy 通过；覆盖结构化拒绝传播、账单唯一选择及日期/金额消歧。
   - OpenAPI/Client：v1.1.8 校验通过（72 个存量 warning），Client 已按内部工单详情新增维修 Agent 决策只读字段重新生成。
   - Migration：V1~V24.4 全部通过。

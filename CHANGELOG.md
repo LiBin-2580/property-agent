@@ -1,11 +1,11 @@
 ---
 title: 变更日志
 status: Active
-version: 1.13.5
+version: 1.13.6
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-23
+last_updated: 2026-09-27
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 已交付用户可见变化
@@ -30,6 +30,7 @@ related_documents:
 - 维修工单契约校准：`getRepairWorkOrder` 对非本人或不存在工单统一返回 404（原契约 403，实现一直为 404 隐藏资源存在性），`accept/reject/progress/complete` 补充 404 响应，`attachments` 补充工单不存在的 404 并保留非本人的 403；OpenAPI 升至 v1.1.9，生成 Client 同步，契约与实现一致。
 - 可信智能运营视觉底座与管理端工作台：Web 全局 Token 和 Element Plus 主题切换为靛蓝品牌、AI 青与独立业务语义色，移除 Inter Tight；管理端新增深色运营导航、响应式侧栏、中文角色、详情父菜单高亮、运营总览及 Agent L1/L2/L3 人工门禁说明。现有权限、路由、Dashboard 数据来源和退出逻辑保持不变；其余业务页面继续通过兼容别名分域迁移。
 - 基础管理视觉迁移：内部账号页补齐页面标题、说明和响应式筛选面板；台账导入向导统一上传、校验中、错误报告、确认、成功与失败阶段的 Active Token 和窄屏布局，移除 Emoji 文件图标。账号及导入 API、权限、轮询、上传限制和幂等行为保持不变。
+- 财务运营视觉迁移：收费标准、账单生成、账单缴费、催缴管理和 L2 审批统一为可信智能运营层级，补窄屏摘要/缴费分配、响应式 Dialog/Drawer 与审批卡键盘入口；金额计算、API、权限、版本条件和幂等行为保持不变。
 
 ### Security
 
