@@ -37,10 +37,10 @@ const adjustment = reactive({ paymentId: '', type: 'REVERSAL', amount: 0, reason
 const summaryStats = computed(() => {
   const sum = (field: 'amount' | 'paidAmount' | 'unpaidAmount') => items.value.reduce((value, item) => value + (Number(item[field]) || 0), 0)
   return [
-    { label: '账单记录', value: total.value, note: '当前筛选结果', tone: 'brand' as const, icon: 'document' as const },
-    { label: '本页应收', value: `¥${sum('amount').toFixed(2)}`, note: '当前页合计', tone: 'brand' as const, icon: 'chart' as const },
-    { label: '本页已收', value: `¥${sum('paidAmount').toFixed(2)}`, note: '当前页合计', tone: 'success' as const, icon: 'document' as const },
-    { label: '本页未收', value: `¥${sum('unpaidAmount').toFixed(2)}`, note: '当前页合计', tone: 'warning' as const, icon: 'clock' as const },
+    { label: '账单记录', value: loading.value ? '—' : total.value, note: '当前筛选结果', tone: 'brand' as const, icon: 'document' as const },
+    { label: '本页应收', value: loading.value ? '—' : `¥${sum('amount').toFixed(2)}`, note: '当前页合计', tone: 'brand' as const, icon: 'chart' as const },
+    { label: '本页已收', value: loading.value ? '—' : `¥${sum('paidAmount').toFixed(2)}`, note: '当前页合计', tone: 'success' as const, icon: 'document' as const },
+    { label: '本页未收', value: loading.value ? '—' : `¥${sum('unpaidAmount').toFixed(2)}`, note: '当前页合计', tone: 'warning' as const, icon: 'clock' as const },
   ]
 })
 
@@ -91,6 +91,11 @@ async function load() {
     if (data) { items.value = data.items; total.value = data.total }
   } catch (err) { ElMessage.error(errorMessage(err, '加载账单失败')) } finally { loading.value = false }
 }
+function resetFilters() {
+  Object.assign(query, { feeType: '', status: '', unitId: '', periodStart: '', periodEnd: '' })
+  page.value = 1
+  load()
+}
 async function openDetail(row: BillResponse) { try { const {data}=await getBill({path:{billId:row.id}}); detail.value=data||null; detailVisible.value=true } catch(err){ElMessage.error(errorMessage(err,'加载账单详情失败'))} }
 async function openPayment(row?: BillResponse) { const target=row||detail.value; if(!target)return;try{await loadPayableBills();Object.assign(payment,{amount:Number(target.unpaidAmount),paidAt:new Date().toISOString().slice(0,16),method:'BANK_TRANSFER',reference:'',note:'',allocations:[{billId:target.id,amount:Number(target.unpaidAmount)}]});paymentVisible.value=true}catch(err){ElMessage.error(errorMessage(err,'加载可缴账单失败'))} }
 function addAllocation(){payment.allocations.push({billId:'',amount:0})}
@@ -107,7 +112,7 @@ onMounted(()=>{load();loadUnits().catch(err=>ElMessage.error(errorMessage(err,'�
 
 <template>
   <section class="bills-page">
-    <header><p class="page-path">收费管理 / 账单与缴费</p><h1>账单与缴费</h1><p>查询账单、登记线下收款并保留更正轨迹。</p></header>
+    <header><p class="page-path">收费管理 / 账单与缴费</p><h1>账单与缴费</h1><p>管理账单、缴费记录和支付状态；线下收款与更正轨迹在此留痕。</p></header>
     <PrototypeStatGrid :items="summaryStats" />
     <div class="bill-overview-grid" aria-label="账单统计">
       <section class="bill-side-panel bill-trend-panel">
@@ -128,7 +133,7 @@ onMounted(()=>{load();loadUnits().catch(err=>ElMessage.error(errorMessage(err,'�
           <span>部分缴费 <strong>{{ items.filter((item) => item.status === 'PARTIALLY_PAID').length }}</strong></span>
           <span>未缴 <strong>{{ items.filter((item) => item.status === 'CONFIRMED_UNPAID').length }}</strong></span>
         </div>
-        <div class="toolbar"><el-select v-model="query.feeType" clearable placeholder="全部费用" @change="load"><el-option label="物业费" value="PROPERTY_FEE" /><el-option label="停车费" value="PARKING_FEE" /></el-select><el-select v-model="query.status" clearable placeholder="全部状态" @change="load"><el-option v-for="(label,key) in STATUS_TEXT" :key="key" :label="label" :value="key" /></el-select><el-select v-model="query.unitId" clearable filterable placeholder="全部房屋" @change="load"><el-option v-for="unit in units" :key="unit.id" :label="`${unit.buildingName || ''}${unit.buildingName ? ' / ' : ''}${unit.name}`" :value="unit.id" /></el-select><el-date-picker v-model="query.periodStart" value-format="YYYY-MM-DD" clearable placeholder="账期开始" @change="load" /><el-date-picker v-model="query.periodEnd" value-format="YYYY-MM-DD" clearable placeholder="账期结束" @change="load" /><el-button @click="load">刷新</el-button></div>
+        <div class="toolbar"><el-select v-model="query.feeType" clearable placeholder="全部费用类型"><el-option label="物业费" value="PROPERTY_FEE" /><el-option label="停车费" value="PARKING_FEE" /></el-select><el-select v-model="query.status" clearable placeholder="全部状态"><el-option v-for="(label,key) in STATUS_TEXT" :key="key" :label="label" :value="key" /></el-select><el-select v-model="query.unitId" clearable filterable placeholder="全部房屋"><el-option v-for="unit in units" :key="unit.id" :label="`${unit.buildingName || ''}${unit.buildingName ? ' / ' : ''}${unit.name}`" :value="unit.id" /></el-select><el-date-picker v-model="query.periodStart" value-format="YYYY-MM-DD" clearable placeholder="账期开始" /><el-date-picker v-model="query.periodEnd" value-format="YYYY-MM-DD" clearable placeholder="账期结束" /><el-button type="primary" @click="page = 1; load()">查询</el-button><el-button @click="resetFilters">重置</el-button></div>
         <el-table v-loading="loading" :data="items" border><el-table-column prop="no" label="账单号" min-width="170" /><el-table-column prop="unitName" label="房屋" /><el-table-column prop="ownerName" label="责任人" /><el-table-column label="费用"><template #default="{ row }">{{ FEE_TYPE_TEXT[row.feeType] ?? row.feeType }}</template></el-table-column><el-table-column prop="amount" label="应缴" /><el-table-column prop="paidAmount" label="已缴" /><el-table-column prop="unpaidAmount" label="未缴" /><el-table-column label="状态"><template #default="{row}"><el-tag :type="STATUS_TAG[row.status]">{{ STATUS_TEXT[row.status] }}</el-tag></template></el-table-column><el-table-column label="操作" width="180"><template #default="{row}"><el-button link type="primary" @click="openDetail(asBill(row))">详情</el-button><el-button v-if="canFinance&&['CONFIRMED_UNPAID','PARTIALLY_PAID'].includes(row.status)" link type="success" @click="openPayment(asBill(row))">登记缴费</el-button></template></el-table-column></el-table><el-pagination v-model:current-page="page" :page-size="query.limit" :total="total" layout="total,prev,pager,next" @current-change="load" />
       </section>
       <aside class="bills-side-panels" aria-label="账单辅助信息">
