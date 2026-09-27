@@ -2,12 +2,14 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
+  getBill,
   getCollectionTask,
   listArrears,
   listCollectionTasks,
   type ArrearsItemResponse,
   type CollectionTaskResponse,
   type CollectionTaskStatus,
+  type BillDetailResponse,
 } from '@property-agent/api-client'
 import { errorMessage } from '@/shared/api/errors'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
@@ -21,7 +23,16 @@ const page = ref(1)
 const query = reactive({ status: '' as CollectionTaskStatus | '', arrearsDaysMin: undefined as number | undefined, arrearsDaysMax: undefined as number | undefined, limit: 20 })
 const detailVisible = ref(false)
 const detail = ref<CollectionTaskResponse | null>(null)
+const detailBill = ref<BillDetailResponse | null>(null)
+const detailBillLoading = ref(false)
+const detailBillError = ref(false)
 const activeTab = ref('tasks')
+const activeDetailTab = ref('overview')
+const PROMISE_STATUS_TEXT: Record<string, string> = { RECORDED: '已登记', DUE: '待跟进', FULFILLED: '已履约', BROKEN: '未履约', CANCELLED: '已取消' }
+const DISPUTE_STATUS_TEXT: Record<string, string> = { OPEN: '处理中', SERVICE_RESOLVED: '服务问题已解决', RECOVERY_PENDING: '待恢复催缴', CLOSED: '已关闭' }
+const REMINDER_STATUS_TEXT: Record<string, string> = { PENDING: '待发送', SENT: '已发送', SKIPPED: '已跳过', FAILED: '发送失败', DRAFT_LETTER: '催缴函待审批' }
+const FEE_TYPE_LABEL: Record<string, string> = { PROPERTY_FEE: '物业费', PARKING_FEE: '停车费' }
+const latestPromise = computed(() => [...(detail.value?.promises || [])].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0] || null)
 const summaryStats = computed(() => [
   { label: '催缴任务', value: loading.value ? '—' : total.value, note: '当前筛选结果', tone: 'brand' as const, icon: 'document' as const },
   { label: '进行中', value: loading.value ? '—' : tasks.value.filter((item) => item.status === 'ACTIVE').length, note: '当前页任务', tone: 'warning' as const, icon: 'clock' as const },
@@ -64,7 +75,22 @@ async function openDetail(row: CollectionTaskResponse) {
   try {
     const { data } = await getCollectionTask({ path: { taskId: row.id } })
     detail.value = data || null
+    detailBill.value = null
+    detailBillLoading.value = false
+    detailBillError.value = false
+    activeDetailTab.value = 'overview'
     detailVisible.value = true
+    if (data?.billId) {
+      detailBillLoading.value = true
+      try {
+        const { data: bill } = await getBill({ path: { billId: data.billId } })
+        if (detail.value?.id === data.id) detailBill.value = bill || null
+      } catch {
+        if (detail.value?.id === data.id) detailBillError.value = true
+      } finally {
+        if (detail.value?.id === data.id) detailBillLoading.value = false
+      }
+    }
   } catch (err) { ElMessage.error(errorMessage(err, '加载催缴任务详情失败')) }
 }
 
@@ -164,42 +190,132 @@ onMounted(() => { loadTasks(); loadArrears() })
       </article>
     </section>
 
-    <el-drawer v-model="detailVisible" title="催缴任务详情" size="700px">
+    <el-drawer v-model="detailVisible" title="催缴任务详情" size="min(920px, 96vw)" class="collection-detail-drawer">
       <template v-if="detail">
-        <el-descriptions border :column="2">
-          <el-descriptions-item label="任务 ID">{{ detail.id }}</el-descriptions-item>
-          <el-descriptions-item label="状态">
-            <el-tag :type="STATUS_TAG[detail.status]">{{ STATUS_TEXT[detail.status] || detail.status }}</el-tag>
-          </el-descriptions-item>
-          <el-descriptions-item label="创建时间">{{ detail.createdAt }}</el-descriptions-item>
-        </el-descriptions>
+        <section class="collection-detail-hero">
+          <div class="collection-detail-hero-head">
+            <div class="collection-detail-identity">
+              <span class="detail-code">{{ detail.id }}</span>
+              <h2>{{ detail.ownerName || '业主信息未提供' }}<span v-if="detail.unitName"> · {{ detail.unitName }}</span></h2>
+              <p>关联账单 {{ detail.billNo || detail.billId }}<span v-if="detail.workOrderNo"> · 关联工单 {{ detail.workOrderNo }}</span></p>
+              <div class="detail-badges">
+                <el-tag :type="STATUS_TAG[detail.status]">{{ STATUS_TEXT[detail.status] || detail.status }}</el-tag>
+                <el-tag v-if="detail.status === 'PAUSED'" type="warning">催缴已暂停</el-tag>
+                <el-tag v-if="detail.disputes?.some((item) => item.status !== 'CLOSED')" type="warning">关联服务争议</el-tag>
+              </div>
+            </div>
+          </div>
 
-        <h3>提醒记录</h3>
-        <el-empty v-if="!detail.reminders?.length" description="暂无提醒记录" />
-        <el-table v-else :data="detail.reminders" border size="small">
-          <el-table-column prop="stage" label="阶段" width="80">
-            <template #default="{ row }">{{ STAGE_TEXT[row.stage] || `DAY_${row.stage}` }}</template>
-          </el-table-column>
-          <el-table-column prop="status" label="状态" width="100" />
-          <el-table-column prop="sentAt" label="发送时间" width="180" />
-          <el-table-column prop="templateId" label="模板" />
-        </el-table>
+          <div class="collection-detail-summary-grid">
+            <article class="collection-summary-card">
+              <span>当前未缴金额</span>
+              <strong v-if="detailBillLoading">加载中…</strong>
+              <strong v-else-if="detailBill">¥ {{ detailBill.unpaidAmount }}</strong>
+              <strong v-else>—</strong>
+              <small>{{ detailBill ? FEE_TYPE_LABEL[detailBill.feeType] || detailBill.feeType : '关联账单金额' }}</small>
+            </article>
+            <article class="collection-summary-card">
+              <span>账单到期日</span>
+              <strong v-if="detailBillLoading">加载中…</strong>
+              <strong v-else>{{ detailBill?.dueDate || '—' }}</strong>
+              <small>{{ detailBillError ? '账单详情暂不可用' : '来自关联账单详情' }}</small>
+            </article>
+            <article class="collection-summary-card">
+              <span>最近缴费承诺</span>
+              <strong>{{ latestPromise?.promisedDate || '暂无承诺' }}</strong>
+              <small v-if="latestPromise">{{ PROMISE_STATUS_TEXT[latestPromise.status] || latestPromise.status }}<span v-if="latestPromise.amount"> · ¥ {{ latestPromise.amount }}</span></small>
+              <small v-else>以当前任务真实记录为准</small>
+            </article>
+            <article class="collection-summary-card">
+              <span>下次处理时间</span>
+              <strong>{{ detail.nextActionAt || '未安排' }}</strong>
+              <small>创建于 {{ detail.createdAt }}</small>
+            </article>
+          </div>
+        </section>
 
-        <h3>缴费承诺</h3>
-        <el-empty v-if="!detail.promises?.length" description="暂无缴费承诺" />
-        <el-table v-else :data="detail.promises" border size="small">
-          <el-table-column prop="promisedDate" label="承诺日期" width="120" />
-          <el-table-column prop="promisedAmount" label="承诺金额" width="120" />
-          <el-table-column prop="status" label="状态" width="100" />
-        </el-table>
+        <el-tabs v-model="activeDetailTab" class="collection-detail-tabs">
+          <el-tab-pane label="任务概览" name="overview">
+            <section class="collection-detail-section">
+              <div class="support-heading"><div><h3>任务与关联信息</h3><p>数据来自催缴任务和关联账单接口</p></div></div>
+              <dl class="collection-detail-kv">
+                <div><dt>任务编号</dt><dd>{{ detail.id }}</dd></div>
+                <div><dt>任务状态</dt><dd><el-tag size="small" :type="STATUS_TAG[detail.status]">{{ STATUS_TEXT[detail.status] || detail.status }}</el-tag></dd></div>
+                <div><dt>业主</dt><dd>{{ detail.ownerName || '未提供' }}</dd></div>
+                <div><dt>房屋</dt><dd>{{ detail.unitName || '未提供' }}</dd></div>
+                <div><dt>关联账单</dt><dd>{{ detail.billNo || detail.billId }}</dd></div>
+                <div><dt>账单费用类型</dt><dd>{{ detailBill ? FEE_TYPE_LABEL[detailBill.feeType] || detailBill.feeType : '未提供' }}</dd></div>
+                <div><dt>账单应缴</dt><dd>{{ detailBill ? `¥ ${detailBill.amount}` : '未提供' }}</dd></div>
+                <div><dt>账单已缴</dt><dd>{{ detailBill ? `¥ ${detailBill.paidAmount}` : '未提供' }}</dd></div>
+                <div><dt>账单未缴</dt><dd>{{ detailBill ? `¥ ${detailBill.unpaidAmount}` : '未提供' }}</dd></div>
+                <div><dt>账单到期日</dt><dd>{{ detailBill?.dueDate || '未提供' }}</dd></div>
+                <div><dt>最近处理时间</dt><dd>{{ detail.nextActionAt || '未安排' }}</dd></div>
+                <div><dt>任务创建时间</dt><dd>{{ detail.createdAt }}</dd></div>
+                <div v-if="detail.pausedReason" class="collection-detail-kv-full"><dt>暂停原因</dt><dd>{{ detail.pausedReason }}</dd></div>
+                <div v-if="detail.workOrderNo"><dt>关联工单</dt><dd>{{ detail.workOrderNo }} · {{ detail.workOrderStatus || '状态未提供' }}</dd></div>
+              </dl>
+              <el-alert v-if="detailBillError" class="collection-detail-note" type="warning" :closable="false" title="关联账单详情暂不可用" description="催缴任务信息仍可查看；请稍后重试或从账单列表核对金额与到期日。" />
+            </section>
+            <section class="collection-detail-section collection-detail-secondary">
+              <div class="support-heading"><div><h3>服务争议摘要</h3><p>只展示关联任务中已记录的争议</p></div><span>{{ detail.disputes?.length || 0 }} 条</span></div>
+              <el-empty v-if="!detail.disputes?.length" description="当前任务没有关联服务争议" :image-size="52" />
+              <div v-for="dispute in detail.disputes" :key="dispute.id" class="collection-dispute-row">
+                <div><strong>{{ DISPUTE_STATUS_TEXT[dispute.status] || dispute.status }}</strong><p>{{ dispute.reason }}</p><small>{{ dispute.relatedWorkOrderId ? `关联工单 ${dispute.relatedWorkOrderId}` : '未关联工单' }} · {{ dispute.createdAt }}</small></div>
+                <el-tag size="small" :type="dispute.status === 'CLOSED' ? 'success' : 'warning'">{{ dispute.status === 'CLOSED' ? '已关闭' : '需关注' }}</el-tag>
+              </div>
+            </section>
+          </el-tab-pane>
 
-        <h3>服务争议</h3>
-        <el-empty v-if="!detail.disputes?.length" description="暂无服务争议" />
-        <el-table v-else :data="detail.disputes" border size="small">
-          <el-table-column prop="status" label="状态" width="120" />
-          <el-table-column prop="reason" label="原因" />
-          <el-table-column prop="createdAt" label="创建时间" width="180" />
-        </el-table>
+          <el-tab-pane label="提醒记录" name="reminders">
+            <section class="collection-detail-section">
+              <div class="support-heading"><div><h3>提醒发送记录</h3><p>展示服务端记录的触达阶段和结果</p></div><span>{{ detail.reminders?.length || 0 }} 条</span></div>
+              <el-empty v-if="!detail.reminders?.length" description="暂无提醒记录" :image-size="64" />
+              <el-table v-else :data="[...detail.reminders].sort((a, b) => a.scheduledDay - b.scheduledDay)" border>
+                <el-table-column label="催缴阶段" width="145"><template #default="{ row }">DAY_{{ row.scheduledDay }}<small class="table-secondary">逾期第 {{ row.scheduledDay }} 天</small></template></el-table-column>
+                <el-table-column label="状态" width="140"><template #default="{ row }"><el-tag size="small" :type="row.status === 'SENT' ? 'success' : row.status === 'FAILED' ? 'danger' : row.status === 'DRAFT_LETTER' ? 'warning' : 'info'">{{ REMINDER_STATUS_TEXT[row.status] || row.status }}</el-tag></template></el-table-column>
+                <el-table-column label="发送时间" min-width="180"><template #default="{ row }">{{ row.sentAt || '—' }}</template></el-table-column>
+                <el-table-column label="模板" min-width="180"><template #default="{ row }">{{ row.templateId || '—' }}</template></el-table-column>
+                <el-table-column label="记录说明" min-width="220"><template #default="{ row }">{{ row.skipReason || row.content || '—' }}</template></el-table-column>
+              </el-table>
+              <el-alert class="collection-detail-note" type="info" :closable="false" title="提醒渠道未包含在当前详情字段中" description="V2 原型里的渠道名称和发送内容样例不属于当前任务详情接口返回值。" />
+            </section>
+          </el-tab-pane>
+
+          <el-tab-pane label="缴费承诺" name="promises">
+            <section class="collection-detail-section">
+              <div class="support-heading"><div><h3>缴费承诺记录</h3><p>展示已登记的承诺日期、金额与履约状态</p></div><span>{{ detail.promises?.length || 0 }} 条</span></div>
+              <el-empty v-if="!detail.promises?.length" description="暂无缴费承诺" :image-size="64" />
+              <el-table v-else :data="detail.promises" border>
+                <el-table-column prop="billNo" label="账单编号" min-width="155"><template #default="{ row }">{{ row.billNo || detail.billNo || '—' }}</template></el-table-column>
+                <el-table-column prop="promisedDate" label="承诺日期" width="150" />
+                <el-table-column label="承诺金额" width="140"><template #default="{ row }">{{ row.amount ? `¥ ${row.amount}` : '未提供' }}</template></el-table-column>
+                <el-table-column label="状态" width="140"><template #default="{ row }"><el-tag size="small" :type="row.status === 'FULFILLED' ? 'success' : row.status === 'BROKEN' ? 'danger' : 'warning'">{{ PROMISE_STATUS_TEXT[row.status] || row.status }}</el-tag></template></el-table-column>
+                <el-table-column prop="createdAt" label="登记时间" min-width="180" />
+              </el-table>
+            </section>
+          </el-tab-pane>
+
+          <el-tab-pane label="服务争议" name="disputes">
+            <section class="collection-detail-section">
+              <div class="support-heading"><div><h3>关联服务争议</h3><p>关联争议可能影响催缴进度，状态由业务记录决定</p></div><span>{{ detail.disputes?.length || 0 }} 条</span></div>
+              <el-empty v-if="!detail.disputes?.length" description="当前任务没有关联服务争议" :image-size="64" />
+              <el-table v-else :data="detail.disputes" border>
+                <el-table-column label="状态" width="170"><template #default="{ row }"><el-tag size="small" :type="row.status === 'CLOSED' ? 'success' : 'warning'">{{ DISPUTE_STATUS_TEXT[row.status] || row.status }}</el-tag></template></el-table-column>
+                <el-table-column prop="reason" label="争议原因" min-width="240" />
+                <el-table-column label="关联工单" min-width="160"><template #default="{ row }">{{ row.relatedWorkOrderId || '—' }}</template></el-table-column>
+                <el-table-column label="恢复建议" min-width="200"><template #default="{ row }">{{ row.recoverySuggestion || '—' }}</template></el-table-column>
+                <el-table-column prop="createdAt" label="登记时间" min-width="180" />
+              </el-table>
+            </section>
+          </el-tab-pane>
+
+          <el-tab-pane label="处理时间线" name="timeline">
+            <section class="collection-detail-section">
+              <div class="support-heading"><div><h3>催缴任务时间线</h3><p>当前任务详情不含完整操作事件序列</p></div></div>
+              <el-empty description="操作时间线接口待接入；提醒、承诺与争议分别查看各自记录。" :image-size="72" />
+            </section>
+          </el-tab-pane>
+        </el-tabs>
       </template>
     </el-drawer>
   </section>
@@ -238,6 +354,32 @@ header p:last-child {
 .panel-heading span { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
 .collection-panel :deep(.el-table th.el-table__cell) { background: var(--color-surface-soft); }
 .collection-panel :deep(.el-pagination) { justify-content: flex-end; margin-top: var(--spacing-4); }
+.collection-detail-hero { padding: var(--spacing-5); margin: calc(-1 * var(--spacing-4)) calc(-1 * var(--spacing-4)) var(--spacing-4); border-bottom: 1px solid var(--color-border); background: linear-gradient(135deg, var(--color-surface) 0%, var(--color-surface-soft) 100%); }
+.collection-detail-hero-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--spacing-4); }
+.collection-detail-identity { min-width: 0; }
+.detail-code { display: inline-flex; padding: 4px 8px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-brand-700); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--font-size-secondary); }
+.collection-detail-identity h2 { margin: var(--spacing-2) 0 0; color: var(--color-text-primary); font-size: var(--font-size-h2); }
+.collection-detail-identity p { margin: var(--spacing-1) 0 0; color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.detail-badges { display: flex; flex-wrap: wrap; gap: var(--spacing-2); margin-top: var(--spacing-3); }
+.collection-detail-summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--spacing-3); margin-top: var(--spacing-4); }
+.collection-summary-card { display: grid; min-width: 0; gap: var(--spacing-1); padding: var(--spacing-3); border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: rgba(255,255,255,.82); }
+.collection-summary-card span, .collection-summary-card small { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.collection-summary-card strong { overflow-wrap: anywhere; color: var(--color-text-primary); font-size: var(--font-size-body); }
+.collection-detail-tabs { padding: 0 var(--spacing-4) var(--spacing-4); }
+.collection-detail-tabs :deep(.el-tabs__header) { position: sticky; top: 0; z-index: 2; margin-bottom: var(--spacing-4); background: var(--color-surface); }
+.collection-detail-section { min-width: 0; padding: var(--spacing-5); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
+.collection-detail-secondary { margin-top: var(--spacing-4); }
+.collection-detail-kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; border-top: 1px solid var(--color-border); border-left: 1px solid var(--color-border); }
+.collection-detail-kv > div { min-width: 0; padding: var(--spacing-3); border-right: 1px solid var(--color-border); border-bottom: 1px solid var(--color-border); }
+.collection-detail-kv dt { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.collection-detail-kv dd { margin: var(--spacing-1) 0 0; overflow-wrap: anywhere; color: var(--color-text-primary); }
+.collection-detail-kv-full { grid-column: 1 / -1; }
+.collection-detail-note { margin-top: var(--spacing-4); }
+.collection-dispute-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--spacing-4); padding: var(--spacing-3) 0; border-bottom: 1px solid var(--color-border); }
+.collection-dispute-row:last-child { border-bottom: 0; }
+.collection-dispute-row strong { color: var(--color-text-primary); }
+.collection-dispute-row p { margin: var(--spacing-1) 0; color: var(--color-text-regular); }
+.collection-dispute-row small, .table-secondary { display: block; margin-top: var(--spacing-1); color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
 .toolbar {
   display: flex;
   align-items: center;
@@ -255,4 +397,5 @@ h3 {
 }
 @media (max-width: 1050px) { .collection-support-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .collection-support-grid { grid-template-columns: 1fr; } }
+@media (max-width: 720px) { .collection-detail-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .collection-detail-kv { grid-template-columns: 1fr; } .collection-detail-kv-full { grid-column: auto; } }
 </style>
