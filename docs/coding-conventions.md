@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 编码约定
 status: Active
-version: 1.3.1
+version: 1.4.1
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-22
-last_reviewed: 2026-09-21
+last_updated: 2026-09-27
+last_reviewed: 2026-08-14
 source_of_truth_for:
   - Java、Python 与前端代码的命名、分层、组织与实现约定
   - 测试编写约定（不重复测试方法与门禁细节）
@@ -502,14 +502,15 @@ agent-runtime/               # Python LangGraph Agent Runtime
 - 禁止内联样式（数据驱动值除外，如进度条宽度和图表坐标）；数据驱动的颜色也必须从预定义语义映射取得，禁止接口返回任意 CSS 色值。
 - 禁止 `!important`；覆盖 Element Plus 时优先使用主题变量，其次使用可维护的作用域选择器，不 fork 组件源码。
 - 图标统一使用设计系统规定的线性图标；禁止 Emoji 充当正式功能或状态图标。
-- 旧橙色 Zapier 主题进入 Legacy。新增或重构页面不得继续引用旧主色；单个页面不得混用旧橙色和新靛蓝主色。
+- 旧橙色 Zapier 主题进入 Legacy。管理端使用 `docs/design-system.md` §6.1 的原型蓝局部 Token；业主/维修端继续使用共享靛蓝。不得在单页混用旧橙色主题与新品牌主色。
+- 管理端原型局部 Token 在 `tokens.css` 按管理端路由作用域定义，Element Plus 对应映射仍集中在 `theme.css`；页面不直接复制原型十六进制色值。
 
 ### 4.6 三端实现约束
 
 - 管理端使用深色导航、浅色工作区和较高信息密度；Agent 建议嵌入业务对象，推荐与已执行事实分区展示。
 - 业主端隐藏内部置信度、工具调用、审批编号和模型错误；业务结果使用结构化卡片，不把所有能力做成聊天。
 - 维修端主操作触控目标优先不小于 48px，地点、时间、风险和下一动作不得使用低对比弱化文字。
-- 已确认的小程序工程必须建立全局 Token 文件并与 `docs/design-system.md` 的语义名称和值一致；不得在页面样式中复制品牌色和语义色。
+- 小程序技术方案确认后，必须建立全局 WXSS Token 文件并与 `docs/design-system.md` 的语义名称和值一致；不得在页面 WXSS 中复制品牌色和语义色。
 - Vue、H5 与小程序可以使用不同组件实现，但同一业务状态、风险等级和 Agent 阶段必须使用一致文案与视觉语义。
 
 ### 4.7 视觉 Review
@@ -518,14 +519,15 @@ agent-runtime/               # Python LangGraph Agent Runtime
 - 涉及管理端视觉变化时提供 `1440 × 900` 截图；涉及业主/维修移动端时提供 `390 × 844` 截图和窄屏检查。
 - Review 必须检查主操作唯一性、完整页面状态、Agent/Risk 语义、键盘焦点、触控目标和非颜色信息表达。
 - 原型截图只证明方向，不替代真实组件、真实数据状态和交互验收。
+- P014 的管理端高还原页面必须与 HTML 原型在相同 `1440 × 900` 视口、缩放及页面状态下截图并列核对；优先修复壳层、卡片、列宽、表格行高和空态差异。
 
 ### 4.8 P013 小程序约定（历史实施标签 P012）
 
 - `apps/miniapp` 使用 uni-app + Vue 3 + TypeScript；业主与维修页面按 `pages-owner/`、`pages-repair/` 分区，禁止跨身份引用业务页面或敏感 store。
-- 页面禁止直接调用 `uni.request`/`wx.request`；所有请求必须通过小程序 transport，类型来自 `packages/api-client`，生成文件不得手改。
+- 页面禁止直接调用 `uni.request`/`wx.request`；请求通过小程序 transport，类型来自 `packages/api-client`，生成文件不得手改。
 - Cookie jar、XSRF、上传和错误映射集中在 `src/api/`；密码、Tenant、角色和业务权限不得写入本地持久化。
 - 页面生命周期必须清理轮询和上传临时状态；终态轮询必须先完成最后一次加载再停止，加载失败不得误判为完成。
-- 样式使用小程序 token 和 `rpx`/安全区工具，不引入 Element Plus 或第二套大型 UI 组件库。
+- 样式使用小程序 Token 与 `rpx`/安全区工具，不引入 Element Plus 或第二套大型 UI 组件库。
 
 ## 5. 测试约定
 
@@ -597,5 +599,6 @@ async def test_create_bill_validates_amount():
 | 1.0.0 | 2026-08-19 | 元数据修正：related_documents 移除已归档 ExecPlan 引用（P003 归档 completed/） | Active |
 | 1.1.0 | 2026-08-21 | 新增 Python 编码约定（§3）：PEP 8 + Google Style 适配、Ruff 工具链、类型提示、分层规范、Pydantic 模型、异步编程、目录结构；前端子章节编号顺调（§4） | Active |
 | 1.2.0 | 2026-08-21 | Python 约定优化：强化 Agent 开发规范（LangGraph Graph/State/Tool 设计、Prompt 管理）、Java 服务协作规范（httpx 异步调用、tenacity 重试、请求追踪）、FastAPI 规范（lifespan、依赖注入）；目录结构引用 `docs/05-system-design.md` §5.1；补充 Agent 测试约定（§5.2）；新增 LangGraph、httpx、tenacity 等参考来源 | Active |
-| 1.3.0 | 2026-09-21 | 落实“可信智能运营”视觉基线：增加三端 Token 使用、Legacy 主题停止扩散、小程序 WXSS 映射与视觉截图 Review 门禁 | Active |
-| 1.3.1 | 2026-09-22 | 合并并行小程序工程约定：补 uni-app 目录、请求适配、身份隔离与轮询规则；canonical ExecPlan 顺延为 P013 | Active |
+| 1.3.0 | 2026-09-21 | 落实“可信智能运营”视觉基线：增加三端 Token 使用、Legacy 主题停止扩散、小程序 WXSS 映射与视觉截图 Review 门禁 | Superseded |
+| 1.4.0 | 2026-09-25 | 增加管理端原型蓝局部 Token 与同屏截图对照规则，移动端共享品牌基线保持不变 | Active |
+| 1.4.1 | 2026-09-27 | 补齐已落地小程序的页面隔离、请求适配、安全存储、轮询和样式约定 | Active |

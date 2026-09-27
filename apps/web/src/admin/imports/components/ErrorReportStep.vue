@@ -109,11 +109,11 @@ defineExpose({ loadErrors })
 .error-step {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-md);
+  gap: var(--spacing-4);
 }
 
 .toolbar {
   display: flex;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-2);
 }
 </style>

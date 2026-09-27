@@ -13,11 +13,16 @@ import { useAuthStore } from '@/stores/auth'
 import { errorMessage } from '@/shared/api/errors'
 
 const auth = useAuthStore()
+const emit = defineEmits<{
+  select: [contact: OwnerContactResponse]
+  summary: [summary: { total: number; pageContacts: number; linkedContacts: number; linkedUnits: number }]
+}>()
 const canCreate = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
 const canEdit = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
 
 const loading = ref(false)
 const items = ref<OwnerContactResponse[]>([])
+const selectedId = ref<string | null>(null)
 const total = ref(0)
 const query = reactive({ keyword: '', offset: 0, limit: 20 })
 const page = ref(1)
@@ -43,6 +48,16 @@ async function load() {
     if (data) {
       items.value = data.items
       total.value = data.total
+      emit('summary', {
+        total: data.total,
+        pageContacts: data.items.length,
+        linkedContacts: data.items.filter((contact) => contact.units.length > 0).length,
+        linkedUnits: data.items.reduce((count, contact) => count + contact.units.length, 0),
+      })
+      const firstContact = data.items[0]
+      if (selectedId.value === null && page.value === 1 && firstContact) {
+        selectContact(firstContact)
+      }
     }
   } catch (err) {
     ElMessage.error(errorMessage(err, '加载联系人列表失败'))
@@ -104,6 +119,10 @@ async function submitForm() {
     }
     dialogVisible.value = false
     await load()
+    if (editing.value) {
+      const updated = items.value.find((contact) => contact.id === editing.value?.id)
+      if (updated) emit('select', updated)
+    }
   } catch (err) {
     ElMessage.error(errorMessage(err, editing.value ? '更新失败' : '创建失败'))
   } finally {
@@ -112,6 +131,11 @@ async function submitForm() {
 }
 
 const asContact = (row: unknown) => row as OwnerContactResponse
+
+function selectContact(contact: OwnerContactResponse) {
+  selectedId.value = contact.id
+  emit('select', contact)
+}
 
 onMounted(() => {
   load()
@@ -122,7 +146,7 @@ onMounted(() => {
 <template>
   <div class="contact-section">
     <div class="section-header">
-      <h3 class="section-title">业主联系人</h3>
+      <h3 class="section-title">联系人列表</h3>
       <div class="header-actions">
         <el-input
           v-model="query.keyword"
@@ -136,7 +160,15 @@ onMounted(() => {
         <el-button v-if="canCreate" type="primary" @click="openCreate">新建联系人</el-button>
       </div>
     </div>
-    <el-table v-loading="loading" :data="items" border stripe size="small">
+    <el-table
+      v-loading="loading"
+      :data="items"
+      :row-class-name="({ row }) => row.id === selectedId ? 'selected-contact-row' : ''"
+      border
+      stripe
+      size="small"
+      @row-click="selectContact"
+    >
       <el-table-column prop="name" label="姓名" min-width="120" />
       <el-table-column prop="phone" label="手机号" min-width="130" />
       <el-table-column label="关联房屋" min-width="180">
@@ -147,9 +179,10 @@ onMounted(() => {
           <span v-if="row.units.length === 0" class="muted">未关联</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canEdit" label="操作" width="90" fixed="right">
+      <el-table-column label="操作" width="140" fixed="right">
         <template #default="{ row }">
-          <el-button size="small" @click="openEdit(asContact(row))">编辑</el-button>
+          <el-button size="small" link type="primary" @click.stop="selectContact(asContact(row))">详情</el-button>
+          <el-button v-if="canEdit" size="small" @click="openEdit(asContact(row))">编辑</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -179,7 +212,7 @@ onMounted(() => {
             filterable
             :loading="unitLoading"
             placeholder="选择房屋（可多选，创建后不可改）"
-            style="width: 100%"
+            class="full-width"
           >
             <el-option v-for="u in unitOptions" :key="u.id" :label="u.name" :value="u.id" />
           </el-select>
@@ -200,7 +233,7 @@ onMounted(() => {
 .contact-section {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
-  padding: var(--spacing-lg);
+  padding: var(--spacing-6);
   background: var(--color-surface);
 }
 
@@ -208,20 +241,22 @@ onMounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--spacing-md);
-  gap: var(--spacing-md);
+  margin-bottom: var(--spacing-4);
+  gap: var(--spacing-4);
   flex-wrap: wrap;
 }
 
 .section-title {
   margin: 0;
-  font-size: var(--font-size-lg);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h2);
+  line-height: var(--line-height-h2);
   font-weight: 600;
 }
 
 .header-actions {
   display: flex;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-2);
   align-items: center;
 }
 
@@ -230,15 +265,23 @@ onMounted(() => {
 }
 
 .unit-tag {
-  margin-right: var(--spacing-xs);
+  margin-right: var(--spacing-1);
+}
+
+:deep(.selected-contact-row td) {
+  background: var(--color-brand-50) !important;
 }
 
 .muted {
-  color: var(--color-text-muted);
+  color: var(--color-text-secondary);
 }
 
 .pager {
-  margin-top: var(--spacing-md);
+  margin-top: var(--spacing-4);
   justify-content: flex-end;
+}
+
+.full-width {
+  width: 100%;
 }
 </style>

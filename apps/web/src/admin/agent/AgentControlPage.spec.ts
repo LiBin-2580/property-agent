@@ -8,7 +8,7 @@ describe('AgentControlPage presentation contract', () => {
   })
 
   it('keeps control and failed-task actions visible at the right edge', () => {
-    const fixedActionColumns = source.match(/label="操作"\s+width="(?:100|160)"\s+fixed="right"/g)
+    const fixedActionColumns = source.match(/label="操作"\s+width="\d+"\s+fixed="right"/g)
     expect(fixedActionColumns).toHaveLength(2)
   })
 })

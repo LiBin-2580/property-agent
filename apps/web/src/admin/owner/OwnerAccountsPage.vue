@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   createOwnerAccount,
@@ -13,6 +13,7 @@ import {
 } from '@property-agent/api-client'
 import { useAuthStore } from '@/stores/auth'
 import { errorMessage } from '@/shared/api/errors'
+import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 
 const PHONE_PATTERN = /^1[3-9]\d{9}$/
 
@@ -20,6 +21,7 @@ const auth = useAuthStore()
 const canManage = auth.hasAnyRole(['ROLE-001'])
 
 const loading = ref(false)
+const statsLoaded = ref(false)
 const items = ref<OwnerAccountResponse[]>([])
 const total = ref(0)
 const query = reactive({
@@ -28,6 +30,13 @@ const query = reactive({
   limit: 20,
 })
 const page = ref(1)
+
+const summaryStats = computed(() => [
+  { label: '业主账号', value: statsLoaded.value ? total.value : '—', note: '当前筛选结果', tone: 'brand' as const, icon: 'people' as const },
+  { label: '正常', value: statsLoaded.value ? items.value.filter((item) => item.status === 'ACTIVE').length : '—', note: '本页账号', tone: 'success' as const, icon: 'chart' as const },
+  { label: '已停用', value: statsLoaded.value ? items.value.filter((item) => item.status !== 'ACTIVE').length : '—', note: '本页账号', tone: 'warning' as const, icon: 'clock' as const },
+  { label: '已绑定房屋', value: statsLoaded.value ? items.value.reduce((sum, item) => sum + (item.units?.length ?? 0), 0) : '—', note: '本页账号房屋数', tone: 'ai' as const, icon: 'building' as const },
+])
 
 const dialogVisible = ref(false)
 const contactLoading = ref(false)
@@ -42,6 +51,7 @@ let contactSearchTimer: ReturnType<typeof window.setTimeout> | undefined
 
 async function load() {
   loading.value = true
+  statsLoaded.value = false
   try {
     const { data } = await listOwnerAccounts({
       query: {
@@ -53,6 +63,7 @@ async function load() {
     if (data) {
       items.value = data.items
       total.value = data.total
+      statsLoaded.value = true
     }
   } catch (err) {
     ElMessage.error(errorMessage(err, '加载业主账号列表失败'))
@@ -217,74 +228,116 @@ onMounted(load)
 
 <template>
   <div class="owner-accounts-page">
-    <div class="page-toolbar">
-      <div class="filters">
-        <el-input
-          v-model="query.keyword"
-          placeholder="搜索手机号或姓名"
-          clearable
-          class="search-input"
-          @keyup.enter="search"
-          @clear="search"
-        />
-        <el-button @click="search">搜索</el-button>
+    <header class="page-heading">
+      <div>
+        <p class="page-path">业主与房屋 / 业主账号</p>
+        <h1>业主账号</h1>
+        <p>管理业主的登录账号、绑定关系及访问状态，便于业主使用小程序及相关服务。</p>
       </div>
-      <el-button type="primary" @click="openCreate">新建业主账号</el-button>
-    </div>
+    </header>
 
-    <el-table v-loading="loading" :data="items" border stripe>
-      <el-table-column prop="contactName" label="联系人" min-width="120">
-        <template #default="{ row }">{{ row.contactName || '—' }}</template>
-      </el-table-column>
-      <el-table-column prop="phone" label="手机号" min-width="130" />
-      <el-table-column label="绑定房屋" min-width="150">
-        <template #default="{ row }">
-          <template v-if="row.units && row.units.length > 0">
-            <el-popover placement="bottom" width="260" trigger="hover">
-              <template #reference>
-                <el-link type="primary">{{ row.units.length }} 套</el-link>
+    <PrototypeStatGrid :items="summaryStats" />
+
+    <div class="owner-account-content">
+      <section class="owner-account-panel" aria-labelledby="owner-account-list-title">
+        <h2 id="owner-account-list-title">业主账号列表</h2>
+        <div class="page-toolbar">
+          <div class="filters">
+            <el-input
+              v-model="query.keyword"
+              placeholder="搜索手机号或姓名"
+              clearable
+              class="search-input"
+              @keyup.enter="search"
+              @clear="search"
+            />
+            <el-button @click="search">搜索</el-button>
+          </div>
+          <el-button type="primary" @click="openCreate">新建业主账号</el-button>
+        </div>
+
+        <el-table v-loading="loading" :data="items" border stripe>
+          <el-table-column prop="contactName" label="联系人" min-width="120">
+            <template #default="{ row }">{{ row.contactName || '—' }}</template>
+          </el-table-column>
+          <el-table-column prop="phone" label="手机号" min-width="130" />
+          <el-table-column label="绑定房屋" min-width="150">
+            <template #default="{ row }">
+              <template v-if="row.units && row.units.length > 0">
+                <el-popover placement="bottom" width="260" trigger="hover">
+                  <template #reference>
+                    <el-link type="primary">{{ row.units.length }} 套</el-link>
+                  </template>
+                  <div v-for="u in row.units" :key="u.id" class="unit-line">
+                    <span>{{ u.unitName }}</span>
+                    <el-tag v-if="u.isPrimaryPayer" type="danger" size="small">主要缴费责任人</el-tag>
+                  </div>
+                </el-popover>
               </template>
-              <div v-for="u in row.units" :key="u.id" class="unit-line">
-                <span>{{ u.unitName }}</span>
-                <el-tag v-if="u.isPrimaryPayer" type="danger" size="small">主要缴费责任人</el-tag>
-              </div>
-            </el-popover>
-          </template>
-          <span v-else class="muted">未绑定</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="状态" width="90">
-        <template #default="{ row }">
-          <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'" size="small">
-            {{ row.status === 'ACTIVE' ? '正常' : '停用' }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column v-if="canManage" label="操作" width="240" fixed="right">
-        <template #default="{ row }">
-          <el-button size="small" @click="confirmReset(asAccount(row))">重置密码</el-button>
-          <el-button
-            v-if="row.status === 'ACTIVE'"
-            size="small"
-            type="danger"
-            plain
-            @click="confirmDisable(asAccount(row))"
-          >
-            停用
-          </el-button>
-          <el-button v-else size="small" type="success" plain @click="confirmEnable(asAccount(row))">启用</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
+              <span v-else class="muted">未绑定</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="状态" width="90">
+            <template #default="{ row }">
+              <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'" size="small">
+                {{ row.status === 'ACTIVE' ? '正常' : '停用' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="canManage" label="操作" width="240" fixed="right">
+            <template #default="{ row }">
+              <el-button size="small" @click="confirmReset(asAccount(row))">重置密码</el-button>
+              <el-button
+                v-if="row.status === 'ACTIVE'"
+                size="small"
+                type="danger"
+                plain
+                @click="confirmDisable(asAccount(row))"
+              >
+                停用
+              </el-button>
+              <el-button v-else size="small" type="success" plain @click="confirmEnable(asAccount(row))">启用</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
 
-    <el-pagination
-      v-model:current-page="page"
-      :page-size="query.limit"
-      :total="total"
-      layout="total, prev, pager, next"
-      class="pager"
-      @current-change="load"
-    />
+        <el-pagination
+          v-model:current-page="page"
+          :page-size="query.limit"
+          :total="total"
+          layout="total, prev, pager, next"
+          class="pager"
+          @current-change="load"
+        />
+      </section>
+      <aside class="owner-account-aside">
+        <section class="owner-account-panel" aria-labelledby="opening-process-title">
+          <h2 id="opening-process-title">开通流程</h2>
+          <ol class="opening-steps">
+            <li>
+              <strong>维护业主联系人</strong>
+              <small>补齐姓名和手机号等基础信息。</small>
+            </li>
+            <li>
+              <strong>开通登录账号</strong>
+              <small>选择联系人并设置登录手机号与初始密码。</small>
+            </li>
+            <li>
+              <strong>绑定房屋关系</strong>
+              <small>在房屋绑定面板关联业主账号与房屋。</small>
+            </li>
+            <li>
+              <strong>管理账号状态</strong>
+              <small>按需启用、停用或重置登录密码。</small>
+            </li>
+          </ol>
+        </section>
+        <section class="owner-account-panel" aria-labelledby="recent-registration-title">
+          <h2 id="recent-registration-title">最近注册记录</h2>
+          <p class="panel-empty">账号列表接口未提供创建时间，暂无法按注册时间展示记录。</p>
+        </section>
+      </aside>
+    </div>
 
     <el-dialog v-model="dialogVisible" title="新建业主账号" width="480px">
       <el-form :model="form" label-width="90px">
@@ -297,7 +350,7 @@ onMounted(load)
             :remote-method="searchContacts"
             :loading="contactLoading"
             placeholder="搜索姓名或手机号"
-            style="width: 100%"
+            class="full-width"
             @change="onContactSelected"
           >
             <el-option
@@ -324,16 +377,56 @@ onMounted(load)
 </template>
 
 <style scoped>
+.owner-account-content { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(300px, 0.9fr); align-items: start; gap: var(--spacing-3); min-width: 0; }
+.owner-account-aside { display: grid; gap: var(--spacing-4); min-width: 0; }
+.owner-account-panel { min-width: 0; padding: var(--spacing-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-sm); }
+.owner-account-panel h2 { margin: 0 0 var(--spacing-3); color: var(--color-text-primary); font-size: var(--font-size-h3); }
+.opening-steps { display: grid; gap: var(--spacing-3); margin: 0; padding: 0; list-style: none; counter-reset: opening-step; }
+.opening-steps li { position: relative; display: grid; gap: var(--spacing-1); min-height: 42px; padding-left: 34px; counter-increment: opening-step; }
+.opening-steps li::before { position: absolute; top: 0; left: 0; display: grid; width: 24px; height: 24px; place-items: center; border-radius: var(--radius-pill); background: var(--color-brand-50); color: var(--color-brand-700); content: counter(opening-step); font-size: var(--font-size-secondary); font-weight: 600; }
+.opening-steps strong { color: var(--color-text-primary); font-size: var(--font-size-body); font-weight: 600; }
+.opening-steps small { color: var(--color-text-secondary); font-size: var(--font-size-secondary); line-height: var(--line-height-secondary); }
+.panel-empty { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+@media (max-width: 1100px) { .owner-account-content { grid-template-columns: minmax(0, 1fr); } .owner-account-aside { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .owner-account-aside { grid-template-columns: minmax(0, 1fr); } }
+.page-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-4);
+}
+
+.page-heading h1 {
+  margin: var(--spacing-1) 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h1);
+  line-height: var(--line-height-h1);
+}
+
+.page-heading p {
+  margin: var(--spacing-1) 0 0;
+  color: var(--color-text-secondary);
+}
+
+.page-path {
+  font-size: var(--font-size-secondary);
+}
+
+.owner-accounts-page {
+  display: grid;
+  gap: var(--spacing-4);
+}
+
 .page-toolbar {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--spacing-md);
+  margin-bottom: var(--spacing-4);
 }
 
 .filters {
   display: flex;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-2);
 }
 
 .search-input {
@@ -344,7 +437,7 @@ onMounted(load)
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: var(--spacing-xs) 0;
+  padding: var(--spacing-1) 0;
 }
 
 .muted {
@@ -352,7 +445,11 @@ onMounted(load)
 }
 
 .pager {
-  margin-top: var(--spacing-md);
+  margin-top: var(--spacing-4);
   justify-content: flex-end;
+}
+
+.full-width {
+  width: 100%;
 }
 </style>

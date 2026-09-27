@@ -1,23 +1,26 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   createInternalAccount,
   disableInternalAccount,
   enableInternalAccount,
+  listAuditEvents,
   listInternalAccounts,
   resetInternalPassword,
   updateInternalAccount,
   type AccountStatus,
+  type AuditEventResponse,
   type InternalAccountResponse,
   type Role,
 } from '@property-agent/api-client'
+import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 
-const ROLE_OPTIONS: { value: Role; label: string }[] = [
-  { value: 'ROLE-001', label: '经理/管理员' },
-  { value: 'ROLE-002', label: '客服人员' },
-  { value: 'ROLE-003', label: '财务/收费' },
-  { value: 'ROLE-004', label: '维修人员' },
+const ROLE_OPTIONS: { value: Role; label: string; description: string }[] = [
+  { value: 'ROLE-001', label: '经理/管理员', description: '账号与角色、全局查看、审批和 Agent 治理' },
+  { value: 'ROLE-002', label: '客服人员', description: '业主对话、报修跟进和人工接管' },
+  { value: 'ROLE-003', label: '财务/收费', description: '账单、缴费、催缴和财务审批' },
+  { value: 'ROLE-004', label: '维修人员', description: '分配给自己的工单、处理记录与完工提交' },
 ]
 
 const ROLE_LABEL: Record<string, string> = Object.fromEntries(
@@ -34,6 +37,34 @@ const query = reactive({
   limit: 20,
 })
 const page = ref(1)
+
+const summaryStats = computed(() => [
+  { label: '账号总数', value: total.value, note: '当前筛选结果', tone: 'brand' as const, icon: 'people' as const },
+  { label: '启用中', value: items.value.filter((item) => item.status === 'ACTIVE').length, note: '本页账号', tone: 'success' as const, icon: 'chart' as const },
+  { label: '已停用', value: items.value.filter((item) => item.status !== 'ACTIVE').length, note: '本页账号', tone: 'warning' as const, icon: 'clock' as const },
+  { label: '客服/财务在页', value: items.value.filter((item) => item.roles.some((r) => r === 'ROLE-002' || r === 'ROLE-003')).length, note: '本页账号', tone: 'ai' as const, icon: 'document' as const },
+])
+
+const roleOverview = computed(() => ROLE_OPTIONS.map((role) => ({
+  ...role,
+  count: items.value.filter((account) => account.roles.includes(role.value)).length,
+})))
+const activityStatus = ref<'idle' | 'loading' | 'success' | 'error'>('idle')
+const recentLogins = ref<AuditEventResponse[]>([])
+
+async function loadRecentLogins() {
+  activityStatus.value = 'loading'
+  try {
+    const { data } = await listAuditEvents({
+      query: { businessDomain: 'IDENTITY', action: 'LOGIN_SUCCEEDED', result: 'SUCCESS', offset: 0, limit: 4 },
+    })
+    recentLogins.value = data?.items ?? []
+    activityStatus.value = 'success'
+  } catch {
+    recentLogins.value = []
+    activityStatus.value = 'error'
+  }
+}
 
 const dialogVisible = ref(false)
 const editing = ref<InternalAccountResponse | null>(null)
@@ -165,67 +196,142 @@ async function confirmReset(account: InternalAccountResponse) {
 
 const asAccount = (row: unknown) => row as InternalAccountResponse
 
-onMounted(load)
+onMounted(() => {
+  void load()
+  void loadRecentLogins()
+})
 </script>
 
 <template>
   <div class="account-page">
-    <div class="page-toolbar">
-      <div class="filters">
-        <el-select v-model="query.role" placeholder="全部角色" clearable class="filter-item" @change="load">
-          <el-option v-for="o in ROLE_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
-        </el-select>
-        <el-select v-model="query.status" placeholder="全部状态" clearable class="filter-item" @change="load">
-          <el-option label="正常" value="ACTIVE" />
-          <el-option label="停用" value="DISABLED" />
-        </el-select>
+    <header class="page-heading">
+      <div>
+        <p class="page-path">管理系统 / 账号管理</p>
+        <h1>账号管理</h1>
+        <p>维护内部账号、角色分配与账号启停。</p>
       </div>
-      <el-button type="primary" @click="openCreate">新建账号</el-button>
+    </header>
+
+    <PrototypeStatGrid :items="summaryStats" />
+
+    <div class="account-content">
+      <div class="account-main">
+        <section class="account-panel" aria-labelledby="role-overview-title">
+          <div class="panel-heading">
+            <div>
+              <h2 id="role-overview-title">角色权限概览</h2>
+              <p>现有角色分配 · 人数为当前筛选页，兼任账号可能重复计入</p>
+            </div>
+          </div>
+          <div class="role-grid">
+            <div v-for="role in roleOverview" :key="role.value" class="role-card" :class="`role-${role.value}`">
+              <div class="role-card-heading">
+                <span class="role-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="4" /></svg></span>
+                <div>
+                  <strong>{{ role.label }}</strong>
+                  <span class="role-count">{{ role.count }} 人</span>
+                </div>
+              </div>
+              <span class="role-description">{{ role.description }}</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="account-panel" aria-labelledby="account-list-title">
+          <div class="panel-heading">
+            <div>
+              <h2 id="account-list-title">账号列表</h2>
+              <p>按角色和状态筛选内部账号</p>
+            </div>
+            <el-button type="primary" @click="openCreate">新建账号</el-button>
+          </div>
+          <div class="page-toolbar">
+            <div class="filters">
+              <el-select v-model="query.role" placeholder="全部角色" clearable class="filter-item" @change="page = 1; load()">
+                <el-option v-for="o in ROLE_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
+              </el-select>
+              <el-select v-model="query.status" placeholder="全部状态" clearable class="filter-item" @change="page = 1; load()">
+                <el-option label="正常" value="ACTIVE" />
+                <el-option label="停用" value="DISABLED" />
+              </el-select>
+            </div>
+          </div>
+
+          <el-table v-loading="loading" :data="items" border stripe>
+            <el-table-column prop="username" label="账号" min-width="110" />
+            <el-table-column prop="displayName" label="姓名" min-width="100" />
+            <el-table-column label="角色" min-width="130">
+              <template #default="{ row }">
+                <el-tag v-for="r in row.roles" :key="r" class="role-tag" size="small">
+                  {{ ROLE_LABEL[r] ?? r }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="状态" width="75">
+              <template #default="{ row }">
+                <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'" size="small">
+                  {{ row.status === 'ACTIVE' ? '正常' : '停用' }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" min-width="235">
+              <template #default="{ row }">
+                <el-button size="small" @click="openEdit(asAccount(row))">编辑</el-button>
+                <el-button size="small" @click="confirmReset(asAccount(row))">重置密码</el-button>
+                <el-button
+                  v-if="row.status === 'ACTIVE'"
+                  size="small"
+                  type="danger"
+                  plain
+                  @click="confirmDisable(asAccount(row))"
+                >
+                  停用
+                </el-button>
+                <el-button v-else size="small" type="success" plain @click="confirmEnable(asAccount(row))">启用</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+
+          <el-pagination
+            v-model:current-page="page"
+            :page-size="query.limit"
+            :total="total"
+            layout="total, prev, pager, next"
+            class="pager"
+            @current-change="load"
+          />
+        </section>
+      </div>
+      <aside class="account-aside">
+        <section class="account-panel" aria-labelledby="account-activity-title">
+          <div class="panel-heading">
+            <div>
+              <h2 id="account-activity-title">近期账号动态</h2>
+              <p>最近 4 条成功登录审计</p>
+            </div>
+          </div>
+          <p v-if="activityStatus === 'loading'" class="panel-empty">正在加载登录记录…</p>
+          <p v-else-if="activityStatus === 'error'" class="panel-empty">登录记录加载失败，请稍后重试。</p>
+          <p v-else-if="!recentLogins.length" class="panel-empty">暂无可展示的登录记录。</p>
+          <ol v-else class="activity-list">
+            <li v-for="event in recentLogins" :key="event.id">
+              <strong>{{ event.actorName || '内部账号' }} 登录成功</strong>
+              <time :datetime="event.occurredAt">{{ new Date(event.occurredAt).toLocaleString('zh-CN') }}</time>
+            </li>
+          </ol>
+        </section>
+        <section class="account-panel" aria-labelledby="permission-history-title">
+          <div class="panel-heading">
+            <div>
+              <h2 id="permission-history-title">权限变更记录</h2>
+              <p>账号角色调整追溯</p>
+            </div>
+          </div>
+          <p class="panel-empty">当前接口未提供角色变更记录，暂无法展示历史明细。</p>
+          <RouterLink class="audit-link" to="/admin/audit-events">查看现有审计事件</RouterLink>
+        </section>
+      </aside>
     </div>
-
-    <el-table v-loading="loading" :data="items" border stripe>
-      <el-table-column prop="username" label="账号" min-width="140" />
-      <el-table-column prop="displayName" label="姓名" min-width="120" />
-      <el-table-column label="角色" min-width="200">
-        <template #default="{ row }">
-          <el-tag v-for="r in row.roles" :key="r" class="role-tag" size="small">
-            {{ ROLE_LABEL[r] ?? r }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="状态" width="90">
-        <template #default="{ row }">
-          <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'" size="small">
-            {{ row.status === 'ACTIVE' ? '正常' : '停用' }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="操作" width="300" fixed="right">
-        <template #default="{ row }">
-          <el-button size="small" @click="openEdit(asAccount(row))">编辑</el-button>
-          <el-button size="small" @click="confirmReset(asAccount(row))">重置密码</el-button>
-          <el-button
-            v-if="row.status === 'ACTIVE'"
-            size="small"
-            type="danger"
-            plain
-            @click="confirmDisable(asAccount(row))"
-          >
-            停用
-          </el-button>
-          <el-button v-else size="small" type="success" plain @click="confirmEnable(asAccount(row))">启用</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
-
-    <el-pagination
-      v-model:current-page="page"
-      :page-size="query.limit"
-      :total="total"
-      layout="total, prev, pager, next"
-      class="pager"
-      @current-change="load"
-    />
 
     <el-dialog v-model="dialogVisible" :title="editing ? '编辑账号' : '新建账号'" width="480px">
       <el-form :model="form" label-width="90px">
@@ -258,16 +364,157 @@ onMounted(load)
 </template>
 
 <style scoped>
+.page-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-4);
+}
+
+.page-heading h1 {
+  margin: var(--spacing-1) 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h1);
+  line-height: var(--line-height-h1);
+}
+
+.page-heading p {
+  margin: var(--spacing-1) 0 0;
+  color: var(--color-text-secondary);
+}
+
+.page-path {
+  font-size: var(--font-size-secondary);
+}
+
+.account-page { display: grid; gap: var(--spacing-3); }
+
+.account-content {
+  display: grid;
+  grid-template-columns: minmax(0, 2.2fr) minmax(280px, .9fr);
+  align-items: start;
+  gap: var(--spacing-3);
+  min-width: 0;
+}
+
+.account-main,
+.account-aside {
+  display: grid;
+  gap: var(--spacing-3);
+  min-width: 0;
+}
+
+.account-panel {
+  min-width: 0;
+  padding: var(--admin-panel-padding);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.panel-heading {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--spacing-3);
+  margin-bottom: var(--spacing-3);
+}
+
+.panel-heading h2 {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h3);
+}
+
+.panel-heading p,
+.panel-empty,
+.role-description,
+.activity-list time {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-secondary);
+}
+
+.panel-heading p {
+  margin: var(--spacing-2) 0 0;
+}
+
+.role-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--spacing-2);
+}
+
+.role-card {
+  display: grid;
+  align-content: start;
+  gap: var(--spacing-2);
+  padding: var(--spacing-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-soft);
+}
+
+.role-card-heading { display: flex; align-items: center; gap: var(--spacing-2); }
+.role-card-heading > div { display: grid; gap: var(--spacing-1); }
+.role-card-heading strong { font-size: var(--font-size-secondary); }
+.role-icon {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: var(--radius-md);
+  background: var(--color-brand-600);
+  color: var(--color-surface);
+}
+.role-icon svg { width: 20px; height: 20px; }
+.role-count {
+  display: block;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h3);
+  font-weight: 700;
+}
+
+.role-ROLE-002 .role-icon { background: var(--color-success); }
+.role-ROLE-003 .role-icon { background: var(--color-admin-violet); }
+.role-ROLE-004 .role-icon { background: var(--color-warning); }
+
+.activity-list {
+  display: grid;
+  gap: var(--spacing-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.activity-list li {
+  display: grid;
+  gap: var(--spacing-1);
+  padding-bottom: var(--spacing-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.audit-link {
+  color: var(--color-brand-600);
+  font-size: var(--font-size-secondary);
+}
+
+.audit-link:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
 .page-toolbar {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--spacing-md);
+  margin-bottom: var(--spacing-4);
 }
 
 .filters {
   display: flex;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-2);
 }
 
 .filter-item {
@@ -275,11 +522,29 @@ onMounted(load)
 }
 
 .role-tag {
-  margin-right: var(--spacing-xs);
+  margin-right: var(--spacing-1);
 }
 
 .pager {
-  margin-top: var(--spacing-md);
+  margin-top: var(--spacing-4);
   justify-content: flex-end;
+}
+
+@media (max-width: 1100px) {
+  .role-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .account-content {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .account-aside {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 700px) {
+  .account-aside,
+  .role-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

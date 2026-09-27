@@ -1,13 +1,13 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.1
+version: 1.4.3
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-09-22
-last_reviewed: 2026-09-21
+last_updated: 2026-09-27
+last_reviewed: 2026-09-09
 source_of_truth_for:
   - Definition of Done 与质量门禁
   - 测试层级、测试责任与测试数据
@@ -172,6 +172,7 @@ related_documents:
 | TEST-REL-003 | 审计关联：correlationId 贯穿同一业务链 |
 | TEST-E2E-001 | US-010 黄金场景全 10 步（mock 网关）：关联 ID、暂停/恢复、审批、维修、承诺和审计 |
 | Dashboard | 查询失败降级为明确不可用，不伪造 0；金额 Decimal 字符串；pendingWorkItems 按本人可处理；其他按角色域汇总 |
+| TEST-OPS-001 | Dashboard `pendingApprovals` 与同身份 `scope=pending` 队列 `total` 一致；覆盖 ROLE-001 不计入不可见财务审批、ROLE-002 本人发起范围、ROLE-003 财务范围、多角色并集、无审批读取范围计 0，以及查询失败返回 unavailable/null |
 | Audit | 角色域裁剪：ROLE-001 全域、ROLE-002 CUSTOMER_SERVICE、ROLE-003 BILLING/COLLECTION、ROLE-004 WORK_ORDER(subjectActorId=本人)、多角色并集；审批事件域按目标对象归属（WORK_ORDER_ASSIGNMENT→WORK_ORDER、COLLECTION_RESUME/LETTER_SEND→COLLECTION、通用 APPROVAL 仅 ROLE-001）；SECURITY 域 ROLE-001 全量/其他仅本人；错误域映射不得扩大权限；不可修改/删除 |
 
 ## 10. 权限与租户隔离测试
@@ -225,16 +226,6 @@ related_documents:
 3. 通用页面状态：加载、空、成功、校验失败、系统失败、无权限、状态冲突、Agent 处理中、等待审批、已暂停/已接管十类状态至少抽查（Product Design §6）。
 4. 长任务状态：Agent/导入长任务创建返回 202 与任务资源 URL，前端轮询 10 秒内展示结果、处理中、审批、降级或失败；Agent 对话轮询必须先刷新详情再按终态停止，最终刷新失败或抛异常时继续重试（NFR-PERF-003、AC-026）。
 
-### 14.1 P012 小程序质量门禁
-
-1. `TEST-MP-001`：在微信开发者工具验证业主/维修登录、Session Cookie 接收与转发、XSRF Header、退出和两个 Principal 互斥；缺失 CSRF 的状态修改必须失败。
-2. `TEST-MP-002`：业主账单列表/详情与跨业主负向授权。
-3. `TEST-MP-003`：业主报修创建、最多 9 张图片、附件部分失败不重复创建工单、详情/取消/反馈。
-4. `TEST-MP-004`：业主对话发送、处理中、Agent 最终回复或转人工；终态前最终加载，失败时继续重试。
-5. `TEST-MP-005`：维修人员仅可操作本人分配工单，接单/驳回/过程/上传/完工遵守状态与版本条件。
-6. `TEST-MP-006`：原管理端、业主 Web 和维修 Web 类型、测试与构建回归。
-7. `TEST-MP-007`：微信开发者工具人工视觉验收，375/390 宽度无横向滚动，安全区不遮挡按钮，加载/空/错误/禁用状态可见。
-
 ## 15. 性能与容量测试
 
 **冻结记录（2026-08-12，P002-M1-6，关闭 `BLK-QS-003`）**：
@@ -257,8 +248,9 @@ related_documents:
 3. 恢复演练：比赛环境每日备份验证与恢复演练，`RPO ≤ 24 小时、RTO ≤ 4 小时`（ADR-012、System Design §15.2）。
 4. 兼容性验收：在 NFR-UX-003 冻结版本的最新版 Chrome 和 Edge 执行核心流程（冻结版本在代码初始化时记录）。**冻结版本（2026-08，关闭 `BLK-QS-002`）**：Chrome 与 Edge 采用冻结时最新稳定版及上一稳定版（Chromium 151/150 基线，2026-08-12 经 endoflife.date 查证）；验收时以冻结日当时的最新版 Chrome 和 Edge 执行。
 5. 安全验收：确认日志与错误信息不泄露密码、Session、完整手机号、缴费凭据正文与未脱敏模型上下文（NFR-SEC-002、System Design §14.1）。
-6. 小程序验收：按 `F001` 的 AC-MP-001～007 在微信开发者工具完成业主和维修两条真实 API 链路，并保留截图/录屏索引；本地演示通过不等于正式微信发布验收。
+6. 小程序验收：按 F001 的 AC-MP-001～007 在微信开发者工具完成业主和维修两条真实 API 链路，并保留截图/录屏索引；本地演示通过不等于正式微信发布验收。
 7. 视觉基线验收：管理端使用 `1440 × 900`，业主/维修移动端使用 `390 × 844` 并增加窄屏检查；确认品牌色、Agent 阶段、L1/L2/L3、人工接管、加载/空/失败/无权限/冲突状态与 Design System 一致。小程序另需在开发者工具检查触控与户外可读性；正式发布前补至少一台真机检查。
+8. P014 15 菜单高还原验收：HTML 原型与真实页面使用相同 `1440 × 900` 视口和浏览器缩放，记录侧栏、页头、四指标卡、主辅列宽、面板标题、表格密度及弹窗/抽屉的并列截图；动态内容差异和无 API 空态单独标注，不以假数据填充截图。原型颜色由 Design System §6.1 的管理端局部 Token 映射，语义色与权限不以原型替代。
 
 ### 16.2 人工验收记录要求
 
@@ -322,8 +314,6 @@ related_documents:
 | AC-034 | TEST-BILL-006 | 集成测试：收缴率口径 |
 | AC-035 | TEST-COL-008、TEST-SM-008 | 集成测试：争议暂停按房屋隔离 |
 
-P012 增量验收 `AC-MP-001` 至 `AC-MP-007` 分别由 `TEST-MP-001` 至 `TEST-MP-007` 覆盖；详细输入和可观察结果以 `docs/features/F001-owner-repair-miniapp.md` 为准。
-
 ## 20. NFR 到测试映射
 
 | NFR | 测试责任（TEST 编号） | 验证方式 |
@@ -366,7 +356,8 @@ P012 增量验收 `AC-MP-001` 至 `AC-MP-007` 分别由 `TEST-MP-001` 至 `TEST-
 | TEST-AGENT-xxx | Agent eval 用例组 | TEST-AGENT-001~005（对应 Agent Spec §12.1 七类用例组，可扩展） |
 | TEST-E2E-xxx | 端到端 | TEST-E2E-001~003 |
 | TEST-UAT-xxx | 人工验收 | TEST-UAT-001~003 |
-| TEST-MP-xxx | P012 微信小程序 | TEST-MP-001~007 |
+| TEST-OPS-xxx | 运营看板 | TEST-OPS-001 |
+| TEST-MP-xxx | 业主与维修小程序 | TEST-MP-001~007 |
 
 ## 22. Blocking 与假设
 
@@ -398,8 +389,6 @@ P012 增量验收 `AC-MP-001` 至 `AC-MP-007` 分别由 `TEST-MP-001` 至 `TEST-
 
 ## 24. 修订记录
 
-- 2026-09-20：增加 P012 小程序认证、业主、维修、回归和视觉验收 TEST-MP-001～007（v1.4.0）。
-
 - 2026-08-07：依据 Active PRD、Product Design、Domain Model、System Design、API Contract 与 AI Agent Spec 创建 Draft v0.1.0，建立 DoD、测试层级、状态机/权限/Migration/Agent eval/异常降级测试责任、AC/NFR 到 TEST 的映射、人工验收流程与测试编号体系，登记 `BLK-QS-001` 至 `BLK-QS-003`。
 - 2026-08-07：Claude Code 受李彬委托代曾旭辉完成独立 Review，未发现新增 Blocking；关闭 `BLK-QS-001`，本文档转为 `Active` v1.0.0。
 - 2026-08-07：Delivery Plan 独立 Review 发现两处一致性修正（bump v1.0.1）：§19 `AC-032` 的 eval 责任由 `TEST-AGENT-004`（承诺争议与催缴函草稿）更正为 `TEST-AGENT-003`（报修分类与派单决策，含全部 L3）；§21 契约测试索引由 `TEST-CON-001~004` 补齐为 `TEST-CON-001~005`（含 §8 已定义的 Agent 工具契约与人工专属负向）。
@@ -419,3 +408,6 @@ P012 增量验收 `AC-MP-001` 至 `AC-MP-007` 分别由 `TEST-MP-001` 至 `TEST-
 - 2026-09-19：P011 独立 Review 修复（v1.3.12）——新增暂停对象第 101 条分页/搜索行为回归、维修推荐不得误报 L1、最新决策/拒单顺序、L2 `APPROVAL_REQUESTED` 时间线及业主时间线脱敏集成回归。
 - 2026-09-19：IMP-007（v1.3.13）——新增 processing polling 四类定时器回归：tick 间终态仍最终加载、加载后终态停止、显式失败继续、异常继续且无未处理 rejection。
 - 2026-09-21：三端视觉质量门禁（v1.4.0）——新增 Design Token、管理端 `1440 × 900`、移动端 `390 × 844`/窄屏、Agent/Risk 语义、键盘焦点、触控目标与小程序真机检查要求；纯视觉变更不新增 FR，但改变页面行为时必须按需求链传播。
+- 2026-09-25：新增 TEST-OPS-001，验证 Dashboard 待审批汇总严格等于同账号待审批队列可见总数并覆盖单角色、多角色、无权限与查询失败语义（v1.4.1，P013-8a）。
+- 2026-09-25：管理端 15 菜单同屏原型对照与缺 API 空态记录（v1.4.2，P014-UI-12）；视觉几何与业务数据验收分开记录。
+- 2026-09-22：增加小程序认证、业主/维修链路、Web 回归及视觉验收 TEST-MP-001～007（v1.4.3，F001/P013）。

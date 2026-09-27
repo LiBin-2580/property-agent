@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -52,6 +52,13 @@ const conversationId = computed(() => String(route.params.id))
 const loading = ref(false)
 const detail = ref<ConversationDetailResponse | null>(null)
 const error = ref('')
+type MessageListElement = {
+  scrollHeight: number
+  scrollTop: number
+  clientHeight: number
+  scrollTo: (options: { top: number; behavior?: 'auto' | 'smooth' }) => void
+}
+const messageListRef = ref<MessageListElement | null>(null)
 
 // ---- 消息发送 ----
 const newContent = ref('')
@@ -91,11 +98,13 @@ const { loadAndEvaluate, startPollingAfterSend } = useProcessingPolling(
 )
 
 async function load() {
+  const shouldFollowLatest = !detail.value || isMessageListNearBottom()
   loading.value = true
   error.value = ''
   try {
     const { data } = await getConversation({ path: { conversationId: conversationId.value } })
     detail.value = data ?? null
+    if (shouldFollowLatest) await scrollMessagesToLatest()
     return true
   } catch (err) {
     error.value = errorMessage(err, '加载对话详情失败')
@@ -114,6 +123,25 @@ function formatTime(iso: string | undefined) {
     return ''
   }
   return new Date(iso).toLocaleString()
+}
+
+function messageDisplayContent(content: string) {
+  return content
+    .replace(/\r\n?/g, '\n')
+    .replace(/\\r\\n/g, '\n')
+    .replace(/\\n/g, '\n')
+}
+
+function isMessageListNearBottom() {
+  const element = messageListRef.value
+  if (!element) return true
+  return element.scrollHeight - element.scrollTop - element.clientHeight < 100
+}
+
+async function scrollMessagesToLatest(behavior: 'auto' | 'smooth' = 'auto') {
+  await nextTick()
+  const element = messageListRef.value
+  if (element) element.scrollTo({ top: element.scrollHeight, behavior })
 }
 
 const isStaff = (m: MessageResponse) => m.senderType === 'STAFF'
@@ -137,6 +165,7 @@ async function sendMessage() {
     newContent.value = ''
     if (data && detail.value) {
       detail.value.messages.push(data)
+      await scrollMessagesToLatest('smooth')
     }
     // M4-5：发送消息后启动轮询
     await startPollingAfterSend()
@@ -207,13 +236,16 @@ onMounted(async () => {
 
 <template>
   <div class="conversation-detail-page">
-    <div class="detail-toolbar">
-      <el-button link @click="backToList">&lt; 返回列表</el-button>
-      <h3 class="page-title">对话详情</h3>
-      <span />
-    </div>
+    <header class="detail-toolbar">
+      <div>
+        <p class="page-path">客服中心 / 对话列表 / 对话详情</p>
+        <h1 class="page-title">对话详情</h1>
+        <p class="page-description">核对会话状态与消息记录，继续处理业主诉求。</p>
+      </div>
+      <el-button @click="backToList">返回列表</el-button>
+    </header>
 
-    <div v-loading="loading" class="detail-body">
+    <div v-loading="loading" class="detail-body" :class="{ 'conversation-loaded': detail && !error }">
       <template v-if="error">
         <el-result icon="error" title="加载失败" :sub-title="error">
           <template #extra>
@@ -283,12 +315,12 @@ onMounted(async () => {
           />
         </template>
 
-        <div class="message-list">
+        <div ref="messageListRef" class="message-list" aria-label="对话消息记录" aria-live="polite">
           <div
             v-for="message in detail.messages"
             :key="message.id"
             class="message-row"
-            :class="isStaff(message) ? 'staff' : 'owner'"
+            :class="[isStaff(message) ? 'staff' : 'owner', { agent: isAgent(message) }]"
           >
             <div class="bubble">
               <div class="bubble-meta">
@@ -302,7 +334,7 @@ onMounted(async () => {
                   {{ CHANNEL_TEXT[message.channel as MessageChannel] ?? message.channel }}
                 </span>
               </div>
-              <p class="bubble-text">{{ message.content }}</p>
+              <p class="bubble-text">{{ messageDisplayContent(message.content) }}</p>
               <!-- M4-5：追问问题列表 -->
               <ul v-if="isAgent(message) && message.followUpQuestions?.length" class="follow-up-list">
                 <li v-for="(q, i) in message.followUpQuestions" :key="i">{{ q }}</li>
@@ -337,23 +369,25 @@ onMounted(async () => {
               </el-select>
             </el-form-item>
           </el-form>
-          <el-input
-            v-model="newContent"
-            type="textarea"
-            :rows="2"
-            maxlength="4000"
-            placeholder="输入客服回复或补录其他渠道收到的诉求内容"
-            @keydown.enter.exact.prevent="sendMessage"
-          />
-          <el-button
-            class="send-button"
-            type="primary"
-            :loading="sending"
-            :disabled="!newContent.trim()"
-            @click="sendMessage"
-          >
-            发送
-          </el-button>
+          <div class="composer-input-row">
+            <el-input
+              v-model="newContent"
+              type="textarea"
+              :autosize="{ minRows: 2, maxRows: 5 }"
+              maxlength="4000"
+              placeholder="输入客服回复或补录其他渠道收到的诉求内容（Enter 发送，Shift+Enter 换行）"
+              @keydown.enter.exact.prevent="sendMessage"
+            />
+            <el-button
+              class="send-button"
+              type="primary"
+              :loading="sending"
+              :disabled="!newContent.trim()"
+              @click="sendMessage"
+            >
+              发送
+            </el-button>
+          </div>
         </div>
       </template>
 
@@ -384,56 +418,77 @@ onMounted(async () => {
 .detail-toolbar {
   display: flex;
   justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--spacing-md);
+  align-items: flex-end;
+  gap: var(--spacing-4);
+  margin-bottom: var(--spacing-5);
 }
 
 .page-title {
-  margin: 0;
-  font-size: var(--font-size-lg);
+  margin: var(--spacing-1) 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h1);
+  line-height: var(--line-height-h1);
 }
+
+.page-path,
+.page-description { margin: 0; color: var(--color-text-secondary); }
+.page-path { font-size: var(--font-size-secondary); }
 
 .detail-body {
   min-height: 60vh;
+  padding: var(--spacing-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.detail-body.conversation-loaded {
+  display: flex;
+  min-height: 72vh;
+  flex-direction: column;
 }
 
 .detail-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--spacing-md);
+  margin-bottom: var(--spacing-4);
 }
 
 .header-info {
   display: flex;
   align-items: center;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-2);
+  flex-wrap: wrap;
 }
 
 .owner-name {
   font-weight: 600;
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-body);
 }
 
 .unit-name {
   color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-secondary);
 }
 
 .escalation-banner,
 .takeover-banner {
-  margin-bottom: var(--spacing-md);
+  margin-bottom: var(--spacing-4);
 }
 
 .message-list {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
-  gap: var(--spacing-sm);
-  max-height: 46vh;
+  gap: var(--spacing-2);
+  min-height: 240px;
+  max-height: 54vh;
   overflow-y: auto;
-  padding: var(--spacing-sm);
-  background: var(--color-surface-alt);
-  border-radius: var(--radius-lg);
+  padding: var(--spacing-4);
+  background: var(--color-surface-soft);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
 }
 
 .message-row {
@@ -450,80 +505,96 @@ onMounted(async () => {
 
 .bubble {
   max-width: 72%;
-  padding: var(--spacing-sm) var(--spacing-md);
+  padding: var(--spacing-2) var(--spacing-4);
   background: var(--color-surface);
   border-radius: var(--radius-lg);
 }
 
 .message-row.staff .bubble {
-  background: var(--color-primary);
-  color: #fff;
+  background: var(--color-brand-600);
+  color: var(--color-surface);
+}
+
+.message-row.agent .bubble {
+  border: 1px solid var(--color-ai-100);
+  background: var(--color-ai-50);
+  color: var(--color-text-primary);
 }
 
 .bubble-meta {
   display: flex;
   align-items: center;
-  gap: var(--spacing-xs);
-  margin-bottom: var(--spacing-xs);
+  gap: var(--spacing-1);
+  margin-bottom: var(--spacing-1);
 }
 
 .sender-name {
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-secondary);
   font-weight: 600;
 }
 
 .channel-tag {
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-secondary);
   opacity: 0.85;
 }
 
 .bubble-text {
   margin: 0;
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-body);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   word-break: break-word;
 }
 
 .bubble-time {
   display: block;
-  margin-top: var(--spacing-xs);
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
+  margin-top: var(--spacing-1);
+  font-size: var(--font-size-secondary);
+  color: var(--color-text-secondary);
 }
 
 .message-row.staff .bubble-time,
 .message-row.staff .bubble-meta {
-  color: rgba(255, 255, 255, 0.85);
+  color: color-mix(in srgb, var(--color-surface) 85%, transparent);
 }
 
 .composer {
-  margin-top: var(--spacing-md);
-  padding-top: var(--spacing-md);
+  flex: 0 0 auto;
+  margin-top: var(--spacing-4);
+  padding-top: var(--spacing-4);
   border-top: 1px solid var(--color-border);
 }
 
 .composer-form {
-  margin-bottom: var(--spacing-xs);
+  margin-bottom: var(--spacing-1);
 }
 
 .channel-select {
   width: 140px;
 }
 
+.composer-input-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--spacing-3);
+}
+
 .send-button {
-  margin-top: var(--spacing-sm);
-  width: 100%;
+  min-width: calc(var(--spacing-12) * 2);
+  min-height: 40px;
 }
 
 .takeover-tip {
-  margin: 0 0 var(--spacing-sm);
+  margin: 0 0 var(--spacing-2);
   color: var(--color-text-secondary);
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-body);
 }
 
 .follow-up-list {
-  margin: var(--spacing-xs) 0 0;
-  padding-left: var(--spacing-md);
-  font-size: var(--font-size-sm);
+  margin: var(--spacing-1) 0 0;
+  padding-left: var(--spacing-4);
+  font-size: var(--font-size-secondary);
   color: var(--color-text-secondary);
 }
 
@@ -532,16 +603,55 @@ onMounted(async () => {
 }
 
 .sources-block {
-  margin-top: var(--spacing-xs);
+  margin-top: var(--spacing-1);
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+
+.sources-block :deep(.el-collapse) {
+  border: 0;
+}
+
+.sources-block :deep(.el-collapse-item__header) {
+  min-height: 38px;
+  padding: 0 var(--spacing-3);
+  border-bottom: 0;
+  color: var(--color-brand-700);
+  font-size: var(--font-size-secondary);
+  font-weight: 600;
+}
+
+.sources-block :deep(.el-collapse-item__wrap) {
+  border-bottom: 0;
+  background: var(--color-surface-soft);
+}
+
+.sources-block :deep(.el-collapse-item__content) {
+  padding: var(--spacing-2) var(--spacing-3);
 }
 
 .source-item {
-  margin-bottom: var(--spacing-xs);
+  padding: var(--spacing-2) 0;
+  overflow-wrap: anywhere;
+}
+
+.source-item + .source-item {
+  border-top: 1px solid var(--color-border);
 }
 
 .source-snippet {
   margin: 2px 0 0;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
+  font-size: var(--font-size-secondary);
+  color: var(--color-text-secondary);
+}
+
+@media (max-width: 760px) {
+  .detail-body.conversation-loaded { min-height: 65vh; }
+  .message-list { min-height: 200px; max-height: 48vh; padding: var(--spacing-3); }
+  .bubble { max-width: 88%; }
+  .composer-input-row { grid-template-columns: 1fr; }
+  .send-button { justify-self: end; }
 }
 </style>

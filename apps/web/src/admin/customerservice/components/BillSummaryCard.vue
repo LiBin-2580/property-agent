@@ -102,33 +102,33 @@ onMounted(load)
 
 <style scoped>
 .bill-summary-card {
-  margin-bottom: var(--spacing-md);
+  margin-bottom: var(--spacing-4);
 }
 
 .card-title {
   font-weight: 600;
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-body);
 }
 
 .summary-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: var(--spacing-sm);
+  gap: var(--spacing-2);
 }
 
 .summary-item {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-xs);
+  gap: var(--spacing-1);
 }
 
 .item-label {
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-secondary);
   color: var(--color-text-secondary);
 }
 
 .item-value {
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-body);
 }
 
 .item-value.amount {
@@ -137,7 +137,7 @@ onMounted(load)
 
 .item-value.unpaid {
   font-weight: 600;
-  font-size: var(--font-size-lg);
-  color: var(--color-danger);
+  font-size: var(--font-size-h2);
+  color: var(--color-danger-text);
 }
 </style>

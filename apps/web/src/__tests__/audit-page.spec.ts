@@ -47,6 +47,6 @@ describe('AuditEventPage filter presentation', () => {
   })
 
   it('caps the detail drawer at the mobile viewport width', () => {
-    expect(auditPageSource).toMatch(/<el-drawer[^>]*size="min\(560px, 100vw\)"/s)
+    expect(auditPageSource).toMatch(/<el-drawer[^>]*size="min\(860px, 96vw\)"/s)
   })
 })

@@ -1,41 +1,157 @@
-:root {
-  --el-color-primary: #ff4f00;
-  --el-color-primary-light-3: #ff844d;
-  --el-color-primary-light-5: #ffa780;
-  --el-color-primary-light-7: #ffcab3;
-  --el-color-primary-light-8: #ffdccc;
-  --el-color-primary-light-9: #ffede6;
-  --el-color-primary-dark-2: #cc3f00;
+/* 高于 Element Plus 后续载入的 :root 默认变量，保证语义映射持续生效。 */
+html:root {
+  /* Brand */
+  --el-color-primary: var(--color-brand-600);
+  --el-color-primary-light-3: var(--color-brand-500);
+  --el-color-primary-light-5: var(--color-brand-200);
+  --el-color-primary-light-7: var(--color-brand-100);
+  --el-color-primary-light-8: var(--color-brand-100);
+  --el-color-primary-light-9: var(--color-brand-50);
+  --el-color-primary-dark-2: var(--color-brand-700);
+  --el-input-focus-border-color: var(--color-brand-600);
 
-  --el-bg-color: #fffefb;
-  --el-bg-color-page: #fffefb;
-  --el-bg-color-overlay: #fffefb;
-  --el-fill-color-blank: #fffefb;
-  --el-fill-color: #eceae3;
-  --el-fill-color-light: #eceae3;
-  --el-fill-color-lighter: #eceae3;
-  --el-fill-color-extra-light: #fffdf9;
-  --el-fill-color-dark: #d3cfc2;
+  /* Business semantics */
+  --el-color-success: var(--color-success);
+  --el-color-success-light-3: color-mix(in srgb, var(--color-success) 70%, var(--color-surface));
+  --el-color-success-light-5: color-mix(in srgb, var(--color-success) 50%, var(--color-surface));
+  --el-color-success-light-7: color-mix(in srgb, var(--color-success) 30%, var(--color-surface));
+  --el-color-success-light-8: color-mix(in srgb, var(--color-success) 20%, var(--color-surface));
+  --el-color-success-light-9: var(--color-success-soft);
+  --el-color-success-dark-2: var(--color-success-text);
+  --el-color-warning: var(--color-warning);
+  --el-color-warning-light-3: color-mix(in srgb, var(--color-warning) 70%, var(--color-surface));
+  --el-color-warning-light-5: color-mix(in srgb, var(--color-warning) 50%, var(--color-surface));
+  --el-color-warning-light-7: color-mix(in srgb, var(--color-warning) 30%, var(--color-surface));
+  --el-color-warning-light-8: color-mix(in srgb, var(--color-warning) 20%, var(--color-surface));
+  --el-color-warning-light-9: var(--color-warning-soft);
+  --el-color-warning-dark-2: var(--color-warning-text);
+  --el-color-danger: var(--color-danger);
+  --el-color-danger-light-3: color-mix(in srgb, var(--color-danger) 70%, var(--color-surface));
+  --el-color-danger-light-5: color-mix(in srgb, var(--color-danger) 50%, var(--color-surface));
+  --el-color-danger-light-7: color-mix(in srgb, var(--color-danger) 30%, var(--color-surface));
+  --el-color-danger-light-8: color-mix(in srgb, var(--color-danger) 20%, var(--color-surface));
+  --el-color-danger-light-9: var(--color-danger-soft);
+  --el-color-danger-dark-2: var(--color-danger-text);
+  --el-color-info: var(--color-info);
+  --el-color-info-light-3: var(--color-brand-500);
+  --el-color-info-light-5: var(--color-brand-200);
+  --el-color-info-light-7: var(--color-brand-100);
+  --el-color-info-light-8: var(--color-brand-100);
+  --el-color-info-light-9: var(--color-info-soft);
+  --el-color-info-dark-2: var(--color-brand-700);
 
-  --el-border-color: #c5c0b1;
-  --el-border-color-light: #d3cfc2;
-  --el-border-color-lighter: #e2dfd4;
-  --el-border-color-extra-light: #eceae3;
-  --el-border-color-dark: #b5b2aa;
-  --el-border-color-hover: #b5b2aa;
+  /* Surface and text */
+  --el-bg-color: var(--color-surface);
+  --el-bg-color-page: var(--color-page);
+  --el-bg-color-overlay: var(--color-surface);
+  --el-fill-color-blank: var(--color-surface);
+  --el-fill-color: var(--color-surface-soft);
+  --el-fill-color-light: var(--color-surface-soft);
+  --el-fill-color-lighter: var(--color-surface-soft);
+  --el-fill-color-extra-light: var(--color-surface);
+  --el-fill-color-dark: var(--color-border-strong);
 
-  --el-text-color-primary: #201515;
-  --el-text-color-regular: #36342e;
-  --el-text-color-secondary: #939084;
-  --el-text-color-placeholder: #939084;
-  --el-text-color-disabled: #b5b2aa;
+  --el-border-color: var(--color-border);
+  --el-border-color-light: var(--color-border);
+  --el-border-color-lighter: var(--color-border);
+  --el-border-color-extra-light: var(--color-surface-soft);
+  --el-border-color-dark: var(--color-border-strong);
+  --el-border-color-hover: var(--color-border-strong);
 
-  --el-border-radius-base: 4px;
-  --el-border-radius-small: 4px;
-  --el-border-radius-round: 20px;
+  --el-text-color-primary: var(--color-text-primary);
+  --el-text-color-regular: var(--color-text-regular);
+  --el-text-color-secondary: var(--color-text-secondary);
+  --el-text-color-placeholder: var(--color-text-secondary);
+  --el-text-color-disabled: var(--color-text-placeholder);
 
+  /* Shape, type, elevation and motion */
+  --el-border-radius-base: var(--radius-sm);
+  --el-border-radius-small: var(--radius-sm);
+  --el-border-radius-round: var(--radius-pill);
   --el-font-family: var(--font-family-base);
+  --el-font-size-base: var(--font-size-body);
+  --el-transition-duration: var(--duration-interaction);
+  --el-transition-duration-fast: var(--duration-interaction);
+  --el-box-shadow-light: var(--shadow-sm);
+  --el-box-shadow: var(--shadow-sm);
+  --el-box-shadow-dark: var(--shadow-md);
+  --el-card-border-color: var(--color-border);
+  --el-card-border-radius: var(--radius-md);
+  --el-card-box-shadow: var(--shadow-sm);
+}
 
-  --el-card-border-color: var(--el-border-color);
-  --el-card-box-shadow: 0 0 0 1px var(--el-border-color);
+body {
+  margin: 0;
+}
+
+/* 管理端原型蓝只影响管理端路由；弹窗传送到 body 时仍读取根节点 Token。 */
+html:root:has(.admin-layout) .admin-layout .el-button--primary:not(.is-link):not(.is-plain):not(.is-disabled) {
+  background: linear-gradient(135deg, var(--color-brand-600), var(--color-admin-button-end));
+  border-color: var(--color-brand-600);
+  box-shadow: var(--shadow-admin-button);
+}
+
+html:root:has(.admin-layout) .admin-layout .el-button--primary:not(.is-link):not(.is-plain):not(.is-disabled):hover {
+  filter: brightness(1.06);
+}
+
+html:root:has(.admin-layout) .admin-layout :is(
+  .panel-heading h2, .support-heading h2, h2.panel-title,
+  .contact-panel > h2, .owner-account-panel > h2, .workorder-panel > h2,
+  .knowledge-panel > h2, .dashboard-panel > h2, .community-card h2.card-title,
+  .import-page .page-head > h2
+) {
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-text-primary);
+  font-size: var(--admin-panel-heading-size);
+}
+
+html:root:has(.admin-layout) .admin-layout :is(
+  .panel-heading h2, .support-heading h2, h2.panel-title,
+  .contact-panel > h2, .owner-account-panel > h2, .workorder-panel > h2,
+  .knowledge-panel > h2, .dashboard-panel > h2, .community-card h2.card-title,
+  .import-page .page-head > h2
+)::before {
+  display: inline-block;
+  width: var(--spacing-1);
+  height: 23px;
+  margin-right: var(--spacing-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-brand-600);
+  content: '';
+}
+
+/* 15 个菜单共用紧凑的原型网格节奏；只作用于管理端内容区。 */
+html:root:has(.admin-layout) .admin-main :is(
+  .admin-home, .approval-page, .audit-page, .agent-control-page,
+  .billing-page, .bills-page, .conversation-list-page, .generation-page,
+  .ledger-page, .collection-page, .knowledge-page, .import-page,
+  .work-orders, .owner-page, .owner-accounts-page
+) {
+  gap: var(--spacing-3);
+}
+
+html:root:has(.admin-layout) .admin-main :is(
+  .dashboard-panel, .approval-list-panel, .approval-detail-panel, .support-panel,
+  .audit-panel, .insight-panel, .agent-panel, .agent-support-panel,
+  .standard-panel, .standard-support-panel, .bills-panel, .bill-side-panel,
+  .conversation-panel, .conversation-focus-panel, .collection-panel,
+  .collection-support-panel, .knowledge-panel, .import-panel,
+  .workorder-panel, .contact-panel, .owner-account-panel, .community-card
+) {
+  padding: var(--admin-panel-padding);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+}
+
+html:root:has(.admin-layout) .admin-main :is(
+  .dashboard-grid, .approval-workspace, .approval-support-grid,
+  .audit-results-grid, .audit-insights, .agent-support-grid,
+  .standard-support-grid, .bill-overview-grid, .bills-workspace,
+  .conversation-workspace, .collection-support-grid, .ledger-overview,
+  .ledger-aside, .import-content, .workorder-content, .workorder-aside,
+  .contact-content, .contact-aside, .owner-account-content, .owner-account-aside
+) {
+  gap: var(--spacing-3);
 }

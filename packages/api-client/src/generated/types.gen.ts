@@ -1450,7 +1450,7 @@ export type DashboardSummary = {
      */
     overdueWorkOrders?: number | null;
     /**
-     * 按目标业务域；查询失败返回 null
+     * 当前账号 scope=pending 队列可见的 PENDING 项目数；与队列 total 一致；查询失败返回 null
      */
     pendingApprovals: number | null;
     /**
@@ -4864,7 +4864,7 @@ export type ListApprovalRequestsData = {
         limit?: number;
         status?: ApprovalRequestStatus;
         /**
-         * mine=只看可审批或本人发起
+         * pending=只看当前账号可见的 PENDING 项目；mine=只看可审批或本人发起
          */
         scope?: 'pending' | 'all' | 'mine';
     };

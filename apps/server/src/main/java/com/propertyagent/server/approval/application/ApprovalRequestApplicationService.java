@@ -167,24 +167,40 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
             return new ApprovalDtos.ApprovalRequestPage(offset, limit,
                     repository.count(c.tenantId(), status, requester, financeList, true), items);
         }
-        // 非 mine 路径：构建 OR 谓词，各角色范围取并集
-        java.util.List<String> orConditions = new java.util.ArrayList<>();
-        java.util.List<Object> orParams = new java.util.ArrayList<>();
-        if (has002) {
-            orConditions.add("requester_id=?");
-            orParams.add(c.operatorId());
-        }
-        if (has001) {
-            orConditions.add("requires_role003=false");
-        }
-        if (has003) {
-            orConditions.add("requires_role003=true");
+        ApprovalVisibilityScope visibleScope = visibleScope(c);
+        // 防止无审批读取角色传入空 OR 条件后退化成无范围查询。
+        if (visibleScope.conditions().isEmpty()) {
+            return new ApprovalDtos.ApprovalRequestPage(offset, limit, 0, java.util.List.of());
         }
         java.util.List<ApprovalDtos.ApprovalRequestResponse> items =
-                repository.list(c.tenantId(), status, orConditions, orParams, offset, limit);
+                repository.list(c.tenantId(), status, visibleScope.conditions(), visibleScope.parameters(), offset, limit);
         return new ApprovalDtos.ApprovalRequestPage(offset, limit,
-                repository.count(c.tenantId(), status, orConditions, orParams), items);
+                repository.count(c.tenantId(), status, visibleScope.conditions(), visibleScope.parameters()), items);
     }
+
+    /** 与审批待办列表共用可见范围，仅返回当前账号可读的 PENDING 项目数。 */
+    @Transactional(readOnly = true)
+    public long countVisiblePending() {
+        TenantContext c = context();
+        activate(c.tenantId(), c.communityId());
+        ApprovalVisibilityScope visibleScope = visibleScope(c);
+        if (visibleScope.conditions().isEmpty()) return 0;
+        return repository.count(c.tenantId(), "PENDING", visibleScope.conditions(), visibleScope.parameters());
+    }
+
+    private ApprovalVisibilityScope visibleScope(TenantContext context) {
+        java.util.List<String> conditions = new java.util.ArrayList<>();
+        java.util.List<Object> parameters = new java.util.ArrayList<>();
+        if (has("ROLE-002")) {
+            conditions.add("requester_id=?");
+            parameters.add(context.operatorId());
+        }
+        if (has("ROLE-001")) conditions.add("requires_role003=false");
+        if (has("ROLE-003")) conditions.add("requires_role003=true");
+        return new ApprovalVisibilityScope(conditions, parameters);
+    }
+
+    private record ApprovalVisibilityScope(java.util.List<String> conditions, java.util.List<Object> parameters) { }
 
     @Transactional(readOnly = true)
     public ApprovalDtos.ApprovalRequestResponse get(UUID id) {

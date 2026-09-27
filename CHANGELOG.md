@@ -1,11 +1,11 @@
 ---
 title: 变更日志
 status: Active
-version: 1.13.3
+version: 1.13.5
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-22
+last_updated: 2026-09-27
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 已交付用户可见变化
@@ -23,22 +23,37 @@ related_documents:
 
 ### Added
 
-- 业主端与维修端微信小程序首期（P013，PR #43 合入 main）：新增 `apps/miniapp`（uni-app + Vue 3 + TypeScript），微信开发者工具本地运行；业主可登录、查看房屋/账单/报修/物业对话、发起报修（含图片）、取消申请与反馈；维修人员可查看本人工单、接单/拒单、记录进度、上传图片并提交完工。复用现有 Session + CSRF 认证与 API，不新增后端业务端点；原业主/维修 Web 保留为回退入口。
+- 业主端与维修端微信小程序首期（P013，PR #43）：新增 `apps/miniapp`，复用现有 Session + CSRF 认证和 API；业主可查看房屋、账单、报修与物业对话并发起报修，维修人员可处理本人分配工单。原业主/维修 Web 保留为回退入口。
 
 ### Changed
 
-- 维修工单契约校准：`getRepairWorkOrder` 对非本人或不存在工单统一返回 404（原契约 403，实现一直为 404 隐藏资源存在性），`accept/reject/progress/complete` 补充 404 响应，`attachments` 补充工单不存在的 404 并保留非本人的 403；OpenAPI 升至 v1.1.9，生成 Client 同步，契约与实现一致。
+- 管理端按 15 菜单 HTML 原型局部调整蓝色、228px 导航、64px 顶栏、115px 摘要卡和紧凑面板；账号页角色权限概览改为四列，近期登录展示真实审计，缺少 API 的权限变更历史明确为空态。
 
-### Security
+- 管理端 15 菜单进一步按原型重排辅助面板与详情：完善导入向导、工作台主辅栏、台账/联系人/账号/知识库/工单/对话/Agent/审批/催缴/收费/账单/审计布局，以及工单、催缴、账单、审计和客服对话详情。负责人确认本轮视觉验收通过；缺少 API 的趋势、摘要、历史等数据继续显示能力边界，不展示演示数据。筛选、详情及写链路功能复核仍在进行。
 
-- 依赖安全收口：根 `package.json` 增加 overrides，把 DCloud 构建链锁定的 9 组高危传递依赖提升到修复版本（`@babel/core` 7.25.2→7.29.7、`@intlify/*` 9.1.9→9.14.5、`adm-zip` 0.5.16→0.6.1、`ws` 8.18.0→8.21.3、`express` 4.20.0→4.22.3、`jpeg-js` 0.3.7→0.4.4、`path-to-regexp` 0.1.10→0.1.13、`postcss` 8.5.6→8.5.28、`postcss-selector-parser` 6.1.2→6.1.4），`npm audit` 高威胁项由 13 降至 1；剩余 1 个 high 为 Vite 5.2.8 dev-server 类漏洞（`vite-plugin-uni` peer 精确锁定，无法经 overrides 覆盖，不影响 `uni build` 产物），正式微信发布前必须随 DCloud 基线升级处理。对仍由 DCloud 精确锁定、无法修复的本地构建依赖（Vite 5.2.8、esbuild 0.20.2、phin 2.9.3）及测试工具 Vitest 3.2.7 采用逐包逐版本、2026-10-31 到期的 OSV 例外（ADR-017；Vitest 4.1.11 因 npm 全新解析丢依赖链回退 3.2.7）。修复 `vitest.config.ts` 在含中文路径下 `@` 别名解析失败（改用 `fileURLToPath`）。安全扫描和全历史密钥扫描继续阻塞新增问题；例外仅适用于本地演示，不能作为正式发布批准。
+- 管理端七页按原型优化导航当前态、页头、筛选、列表和详情排版；审批队列可在同页查看现有详情，收费与 Agent 的既有枚举以中文显示，原有 API、权限和业务动作保持不变。
+
+- 管理端 15 菜单布局、焦点和表单色彩映射复核完成；修正后的靛蓝焦点、可编辑输入提示色符合当前视觉 Token，未接入的数据和操作维持明确空态或禁用状态。
+
+- 归档 P009-M8（Agent 治理、审计与运营看板）、P010-M10（UAT 问题修复）和 P011-M9（演示环境与 Agent 可观察性改进）至 `docs/plans/completed/`。三个 ExecPlan 已完成代码实现、自动回归和独立 Review，下一次自然到期样本的人工复验、录屏和签字仍 Pending。
 
 ### Fixed
 
-- 维修图片上传：补齐维修端附件接口与本人分配权限检查；HTTP 上传限制与单图 10 MiB/最多 9 张的业务限制对齐，超限返回明确错误，并发上传按工单串行校验容量。
-- 本地 Nginx API 代理允许 91 MiB multipart 请求，避免合法图片被默认 1 MiB 限制拦截；Java 的单图大小、总数和权限限制继续生效，代理链路正反测试已通过。
+- 管理端危险语义标签文字调整为满足 WCAG AA 的深红色，浅危险底对比度达到 5.88:1；P013 管理端迁移于 2026-09-25 通过负责人验收。
+
+- 管理端键盘焦点改用品牌靛蓝描边，修正 Element Plus 默认色覆盖设计 Token 的问题；可编辑输入框 placeholder 使用次级文字色，禁用态仍保留禁用文字色。
+
+- 工作台“当前账号待审批”数字现与同账号待审批队列一致，按既有角色可见范围计数，不再暴露无权查看的财务审批数量；审批队列权限与审批操作保持不变。
 
 - Agent 回复最终刷新：业主端与管理端公共轮询改为先加载详情、再按最新 processingState 停止；终态前刷新失败或异常时保留轮询并在下一周期重试，避免后端已有回复但前端永久缺失气泡。
+
+- 维修工单契约校准：非本人或不存在工单统一返回 404，附件接口保留非本人 403；OpenAPI v1.1.9 与生成 Client 同步。
+
+- 维修图片上传补齐本人分配权限检查、单图 10 MiB/最多 9 张限制与明确错误；Nginx multipart 限制调整至 91 MiB。
+
+### Security
+
+- 小程序构建依赖按 ADR-017 登记有到期时间的 OSV 例外，升级可修复的高危传递依赖；剩余 DCloud 锁定依赖例外须于 2026-10-31 或正式发布前清理，不构成正式发布批准。
 
 - 演示环境重置：Bash/PowerShell 入口现在要求显式确认，以单事务和 `ON_ERROR_STOP` 清理完整业务、Agent、审计与 Session 状态，重启并检查 Java、Agent Runtime、Web；终端不再打印演示密码。
 
@@ -75,8 +90,6 @@ related_documents:
 - P010 客服 Agent 稳定性：禁用未显式配置时 HTTPX 对 Windows 系统代理的继承，避免本机 Java Tool API 被代理返回 502；中文整句知识检索回退改为“至少 3 个三元组 + 业务主题锚点 + 唯一最高分”，真实连续两轮客服 UAT 已通过。
 
 ### Added
-
-- 微信小程序维修工单（P012-5，本地演示）：支持本人工单查询、接单/拒单、处理进度与图片、提交完工；版本冲突提示并刷新，拒单后返回列表，上传或保存失败保留可恢复的图片状态。维修主链路、版本冲突及正常拒单已完成人工验收；P012-6 整体交付检查另行进行，不代表已正式发布。
 
 - M7 智能追缴与争议（P008，2026-08-29~31，M7-0~M7-7 已完成）：
   - collection 模块（M7-1）：Migration V21（collection_task/collection_reminder/payment_promise/service_dispute 四表，FORCE RLS）+ V22（种子数据）；collection 模块分层（api/domain/repository/application/controller）；CollectionBillingQueryService 跨模块只读端口。

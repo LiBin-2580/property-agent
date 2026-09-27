@@ -65,4 +65,11 @@ onMounted(() => loadUnits().catch(err => ElMessage.error(errorMessage(err, 'åŠ è
     </template>
   </section>
 </template>
-<style scoped>.generation-page{display:grid;gap:var(--spacing-md)}header h2{margin:0}header p{color:var(--color-text-secondary)}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--spacing-sm)}.summary :deep(.el-card__body){display:flex;justify-content:space-between}.summary b{font-size:var(--font-size-xl)}</style>
+<style scoped>
+.generation-page { display: grid; gap: var(--spacing-4); }
+header h2 { margin: 0; color: var(--color-text-primary); font-size: var(--font-size-h2); line-height: var(--line-height-h2); }
+header p { margin: var(--spacing-2) 0 0; color: var(--color-text-secondary); }
+.summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--spacing-2); }
+.summary :deep(.el-card__body) { display: flex; justify-content: space-between; align-items: center; }
+.summary b { color: var(--color-text-primary); font-size: var(--font-size-h2); line-height: var(--line-height-h2); }
+</style>

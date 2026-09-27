@@ -1846,7 +1846,7 @@ export const requestCollectionRecovery = <ThrowOnError extends boolean = false>(
 /**
  * L2 审批列表
  *
- * 待审批与历史（PAGE-AGT-001）；ROLE-002 可读取本人发起的审批（scope=mine）；财务领域 动作仅 ROLE-003 可审批，WORK_ORDER_ASSIGNMENT 仅 ROLE-001 可审批（FR-AGT-005）。
+ * 待审批与历史（PAGE-AGT-001）；scope=pending 仅返回 PENDING 且当前账号可见的项目，按现有角色范围并集过滤；ROLE-002 可读取本人发起的审批（scope=mine）；财务领域 动作仅 ROLE-003 可审批，WORK_ORDER_ASSIGNMENT 仅 ROLE-001 可审批（FR-AGT-005）。
  */
 export const listApprovalRequests = <ThrowOnError extends boolean = false>(options?: Options<ListApprovalRequestsData, ThrowOnError>): RequestResult<ListApprovalRequestsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListApprovalRequestsResponses, unknown, ThrowOnError>({
     security: [{
@@ -2066,7 +2066,7 @@ export const listMyWorkItems = <ThrowOnError extends boolean = false>(options?: 
 /**
  * 管理看板摘要
  *
- * 待处理工单、超时工单、欠费摘要、待审批、服务争议与 Agent 暂停状态（FR-OPS-006）。 BLK-P009-005 决策：pendingWorkItems 按本人可处理；其他指标按角色可见业务域的 Tenant 汇总； 金额使用 Decimal 字符串。查询失败降级为明确不可用，不伪造 0。
+ * 待处理工单、超时工单、欠费摘要、待审批、服务争议与 Agent 暂停状态（FR-OPS-006）。 BLK-P009-005 决策：pendingWorkItems 按本人可处理；其他指标按角色可见业务域的 Tenant 汇总； pendingApprovals 仅统计当前账号在 listApprovalRequests(scope=pending) 队列中可见的 PENDING 项目， 数量与同身份队列 total 一致，多角色沿用队列可见范围并集；金额使用 Decimal 字符串。查询失败降级为明确不可用，不伪造 0。
  *
  */
 export const getDashboardSummary = <ThrowOnError extends boolean = false>(options?: Options<GetDashboardSummaryData, ThrowOnError>): RequestResult<GetDashboardSummaryResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetDashboardSummaryResponses, unknown, ThrowOnError>({

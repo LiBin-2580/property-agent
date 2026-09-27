@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { approveApprovalRequest, getApprovalRequest, listApprovalRequests, listInternalAccounts, rejectApprovalRequest, returnApprovalRequest, withdrawApprovalRequest, type ApprovalRequestResponse, type InternalAccountResponse } from '@property-agent/api-client'
 import { useAuthStore } from '@/stores/auth'
 import { errorMessage } from '@/shared/api/errors'
 import { canApproveApproval, canWithdrawApproval } from './approvalPermissions'
+import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 
 const auth = useAuthStore()
 const items = ref<ApprovalRequestResponse[]>([])
@@ -13,23 +14,218 @@ const repairers = ref<InternalAccountResponse[]>([])
 const repairerId = ref<string | null>(null)
 const tab = ref<'pending' | 'all' | 'mine'>('pending')
 const page = ref(1), total = ref(0), loading = ref(false), dialog = ref(false)
+const statsLoaded = ref(false)
 const limit = 10
+const summaryStats = computed(() => [
+  { label: '审批事项', value: statsLoaded.value ? total.value : '—', note: '当前筛选结果', tone: 'brand' as const, icon: 'document' as const },
+  { label: '待审批', value: statsLoaded.value ? items.value.filter((item) => item.status === 'PENDING').length : '—', note: '本页事项', tone: 'warning' as const, icon: 'clock' as const },
+  { label: 'L2 人工审批', value: statsLoaded.value ? items.value.filter((item) => item.riskLevel === 'L2').length : '—', note: '本页标记', tone: 'danger' as const, icon: 'alert' as const },
+  { label: '已处理', value: statsLoaded.value ? items.value.filter((item) => terminal(item.status)).length : '—', note: '本页事项', tone: 'success' as const, icon: 'chart' as const },
+])
 const terminal = (status?: string) => ['APPROVED', 'REJECTED', 'RETURNED', 'WITHDRAWN', 'EXPIRED', 'INVALIDATED'].includes(status || '')
+const statusText = (status?: string) => ({ PENDING: '待审批', APPROVED: '已批准', REJECTED: '已拒绝', RETURNED: '已退回', WITHDRAWN: '已撤回', EXPIRED: '已过期', INVALIDATED: '已失效' })[status || ''] || status || '-'
+const handleRowClick = (row: unknown) => { if (row) void open(row as ApprovalRequestResponse) }
+const riskText = (risk?: string) => ({ L1: 'L1 自动执行', L2: 'L2 人工审批', L3: 'L3 人工处理' })[risk || ''] || risk || '-'
 
-async function load() { loading.value = true; try { const { data } = await listApprovalRequests({ query: { scope: tab.value, offset: (page.value - 1) * limit, limit } }); items.value = data?.items || []; total.value = Number(data?.total || 0) } catch (e) { ElMessage.error(errorMessage(e, '加载审批失败')) } finally { loading.value = false } }
+async function load() {
+  loading.value = true
+  statsLoaded.value = false
+  try {
+    const { data } = await listApprovalRequests({ query: { scope: tab.value, offset: (page.value - 1) * limit, limit } })
+    items.value = data?.items || []
+    total.value = Number(data?.total || 0)
+    statsLoaded.value = true
+    if (selected.value && !items.value.some((item) => item.id === selected.value?.id)) {
+      selected.value = null
+      dialog.value = false
+    }
+    if (!selected.value && items.value[0]) await open(items.value[0])
+  } catch (e) {
+    ElMessage.error(errorMessage(e, '加载审批失败'))
+  } finally {
+    loading.value = false
+  }
+}
 async function open(item: ApprovalRequestResponse) { repairerId.value = null; try { const { data } = await getApprovalRequest({ path: { requestId: item.id } }); selected.value = data || item; dialog.value = true } catch (e) { ElMessage.error(errorMessage(e, '加载审批详情失败')) } }
-async function decide(kind: 'approve' | 'reject' | 'return' | 'withdraw') { if (!selected.value) return; try { if (kind === 'withdraw') await withdrawApprovalRequest({ path: { requestId: selected.value.id }, headers: { 'If-Match': selected.value.version || '0' } }); else { const comment = (await ElMessageBox.prompt('请输入审批意见', '审批操作', { inputValidator: value => !!value?.trim() || '意见不能为空' })).value; const base = { path: { requestId: selected.value.id }, headers: { 'If-Match': selected.value.version || '0' }, body: { comment, repairerId: repairerId.value } }; if (kind === 'approve') await approveApprovalRequest({ ...base, headers: { ...base.headers, 'Idempotency-Key': `approval-${selected.value.id}` } }); else if (kind === 'reject') await rejectApprovalRequest(base); else await returnApprovalRequest(base) } dialog.value = false; await load() } catch (e) { if (e instanceof Error && e.name === 'CanceledError') return; ElMessage.error(errorMessage(e, '审批操作失败')); if (errorMessage(e, '').includes('状态')) { await load(); if (selected.value) await open(selected.value) } } }
+async function decide(kind: 'approve' | 'reject' | 'return' | 'withdraw') {
+  if (!selected.value) return
+  const requestId = selected.value.id
+  try {
+    if (kind === 'withdraw') {
+      await withdrawApprovalRequest({ path: { requestId }, headers: { 'If-Match': selected.value.version || '0' } })
+    } else {
+      const comment = (await ElMessageBox.prompt('请输入审批意见', '审批操作', {
+        inputValidator: (value) => !!value?.trim() || '意见不能为空',
+      })).value
+      const base = {
+        path: { requestId },
+        headers: { 'If-Match': selected.value.version || '0' },
+        body: { comment, repairerId: repairerId.value },
+      }
+      if (kind === 'approve') {
+        await approveApprovalRequest({ ...base, headers: { ...base.headers, 'Idempotency-Key': `approval-${requestId}` } })
+      } else if (kind === 'reject') {
+        await rejectApprovalRequest(base)
+      } else {
+        await returnApprovalRequest(base)
+      }
+    }
+    await load()
+    const refreshed = items.value.find((item) => item.id === requestId)
+    if (refreshed) await open(refreshed)
+  } catch (e) {
+    if (e instanceof Error && e.name === 'CanceledError') return
+    ElMessage.error(errorMessage(e, '审批操作失败'))
+    if (errorMessage(e, '').includes('状态')) {
+      await load()
+      const refreshed = items.value.find((item) => item.id === requestId)
+      if (refreshed) await open(refreshed)
+    }
+  }
+}
 async function loadRepairers() { try { const { data } = await listInternalAccounts({ query: { role: 'ROLE-004', status: 'ACTIVE', offset: 0, limit: 100 } }); repairers.value = data?.items || [] } catch (e) { ElMessage.error(errorMessage(e, '加载维修人员失败')) } }
-onMounted(async () => { await auth.fetchMe(); await Promise.all([load(), loadRepairers()]) })
+onMounted(async () => {
+  await auth.fetchMe()
+  await Promise.all([load(), loadRepairers()])
+})
 </script>
 <template>
-  <section v-loading="loading" class="approval-page">
-    <el-page-header content="审批队列" />
-    <el-tabs v-model="tab" @tab-change="page = 1; load()"><el-tab-pane label="待审批" name="pending" /><el-tab-pane label="全部" name="all" /><el-tab-pane label="我的" name="mine" /></el-tabs>
-    <el-empty v-if="!items.length && !loading" description="暂无审批事项" />
-    <el-card v-for="item in items" :key="item.id" class="approval-card" @click="open(item)"><div class="row"><strong>{{ item.actionType }}</strong><el-tag>{{ item.status }}</el-tag></div><div>{{ item.targetSummary }}</div><small>版本 {{ item.targetVersion }} · 发起人 {{ item.requesterName }} · 审批人 {{ item.decidedByName || '—' }}</small></el-card>
-    <el-pagination v-if="total" v-model:current-page="page" :page-size="limit" :total="total" layout="prev,pager,next" @current-change="load" />
-    <el-dialog v-model="dialog" title="审批详情"><template v-if="selected"><el-descriptions :column="1" border><el-descriptions-item label="快照">{{ selected.targetSummary }}</el-descriptions-item><el-descriptions-item label="版本/风险">{{ selected.targetVersion }} / {{ selected.riskLevel }}</el-descriptions-item><el-descriptions-item label="预计副作用">{{ selected.expectedSideEffects }}</el-descriptions-item><el-descriptions-item label="发起人/审批人">{{ selected.requesterName }} / {{ selected.decidedByName || '—' }}</el-descriptions-item><el-descriptions-item v-if="selected.actionType === 'WORK_ORDER_ASSIGNMENT'" label="维修人员"><el-select v-model="repairerId" placeholder="选择 ACTIVE ROLE-004"><el-option v-for="r in repairers" :key="r.id" :label="r.displayName" :value="r.id" /></el-select></el-descriptions-item></el-descriptions></template><template #footer><template v-if="selected && !terminal(selected.status)"><el-button v-if="canApproveApproval(auth.user?.roles || [], selected)" type="success" @click="decide('approve')">批准</el-button><el-button v-if="canApproveApproval(auth.user?.roles || [], selected)" type="warning" @click="decide('return')">退回</el-button><el-button v-if="canApproveApproval(auth.user?.roles || [], selected)" type="danger" @click="decide('reject')">拒绝</el-button><el-button v-if="canWithdrawApproval(auth.user?.roles || [], selected, auth.user?.accountId || '')" @click="decide('withdraw')">撤回</el-button></template></template></el-dialog>
+  <section class="approval-page">
+    <header class="page-heading">
+      <div>
+        <p class="page-path">Agent 中心 / 审批队列</p>
+        <h1>审批队列</h1>
+        <p>集中处理 Agent 需要人工审批的关键操作，确保业务安全合规。</p>
+      </div>
+    </header>
+
+    <PrototypeStatGrid :items="summaryStats" />
+
+    <div class="approval-workspace">
+      <div class="approval-main">
+        <section v-loading="loading" class="approval-list-panel" aria-label="审批列表">
+          <div class="panel-heading">
+            <h2>审批列表</h2>
+            <span>当前范围 {{ statsLoaded ? total : '—' }} 项</span>
+          </div>
+          <el-tabs v-model="tab" @tab-change="page = 1; load()">
+            <el-tab-pane label="待审批" name="pending" />
+            <el-tab-pane label="全部" name="all" />
+            <el-tab-pane label="我的" name="mine" />
+          </el-tabs>
+          <el-table v-loading="loading" :data="items" border class="approval-table" empty-text="当前范围暂无审批事项" @row-click="handleRowClick">
+            <el-table-column type="index" label="#" width="48" />
+            <el-table-column prop="id" label="审批编号" min-width="150" show-overflow-tooltip />
+            <el-table-column prop="actionType" label="审批类型" min-width="125" show-overflow-tooltip />
+            <el-table-column prop="targetType" label="对象类型" min-width="110" />
+            <el-table-column prop="requesterName" label="申请人" width="100" />
+            <el-table-column label="风险等级" width="110"><template #default="{ row }">{{ riskText(row.riskLevel) }}</template></el-table-column>
+            <el-table-column prop="createdAt" label="提交时间" min-width="150"><template #default="{ row }">{{ new Date(row.createdAt).toLocaleString() }}</template></el-table-column>
+            <el-table-column label="状态" width="94"><template #default="{ row }"><el-tag size="small" :type="row.status === 'PENDING' ? 'warning' : 'success'">{{ statusText(row.status) }}</el-tag></template></el-table-column>
+            <el-table-column label="操作" width="74" fixed="right"><template #default="{ row }"><el-button link type="primary" @click.stop="handleRowClick(row)">查看</el-button></template></el-table-column>
+          </el-table>
+          <el-pagination v-if="total" v-model:current-page="page" :page-size="limit" :total="total" layout="total,prev,pager,next" @current-change="load" />
+        </section>
+
+        <section class="approval-support-grid" aria-label="审批辅助信息">
+          <article class="support-panel">
+            <div class="support-heading"><h2>审批流程示意</h2></div>
+            <div class="approval-flow"><span>1. Agent 申请</span><b>→</b><span>2. 人工审批</span><b>→</b><span>3. 系统执行</span><b>→</b><span>4. 结果反馈</span></div>
+            <p>审批结果以系统返回状态为准；每项操作保留版本校验。</p>
+          </article>
+          <article class="support-panel">
+            <div class="support-heading"><h2>最近审批动态</h2><span>当前页记录</span></div>
+            <el-empty v-if="!items.some((item) => terminal(item.status))" description="当前筛选暂无已处理事项" :image-size="54" />
+            <div v-for="item in items.filter((entry) => terminal(entry.status)).slice(0, 4)" :key="item.id" class="recent-item">
+              <span>{{ item.actionType }}</span><strong>{{ statusText(item.status) }}</strong>
+            </div>
+          </article>
+        </section>
+      </div>
+
+      <aside class="approval-detail-panel" aria-label="审批详情">
+        <template v-if="dialog && selected">
+          <div class="panel-heading"><h2>审批详情</h2><el-button link @click="dialog = false">关闭</el-button></div>
+          <el-tag :type="selected.status === 'PENDING' ? 'warning' : 'info'">{{ statusText(selected.status) }}</el-tag>
+          <el-descriptions :column="1" border class="approval-descriptions">
+            <el-descriptions-item label="审批动作">{{ selected.actionType }}</el-descriptions-item>
+            <el-descriptions-item label="对象快照">{{ selected.targetSummary }}</el-descriptions-item>
+            <el-descriptions-item label="版本 / 风险">{{ selected.targetVersion }} / {{ riskText(selected.riskLevel) }}</el-descriptions-item>
+            <el-descriptions-item label="预计副作用">{{ selected.expectedSideEffects }}</el-descriptions-item>
+            <el-descriptions-item label="发起人 / 审批人">{{ selected.requesterName }} / {{ selected.decidedByName || '—' }}</el-descriptions-item>
+            <el-descriptions-item v-if="selected.actionType === 'WORK_ORDER_ASSIGNMENT'" label="维修人员">
+              <el-select v-model="repairerId" placeholder="选择在岗维修人员"><el-option v-for="r in repairers" :key="r.id" :label="r.displayName" :value="r.id" /></el-select>
+            </el-descriptions-item>
+          </el-descriptions>
+          <div v-if="!terminal(selected.status)" class="detail-actions">
+            <el-button v-if="canApproveApproval(auth.user?.roles || [], selected)" type="primary" @click="decide('approve')">批准</el-button>
+            <el-button v-if="canApproveApproval(auth.user?.roles || [], selected)" type="warning" plain @click="decide('return')">退回</el-button>
+            <el-button v-if="canApproveApproval(auth.user?.roles || [], selected)" type="danger" plain @click="decide('reject')">拒绝</el-button>
+            <el-button v-if="canWithdrawApproval(auth.user?.roles || [], selected, auth.user?.accountId || '')" @click="decide('withdraw')">撤回</el-button>
+          </div>
+        </template>
+        <div v-else class="detail-empty" role="status">
+          <p>选择左侧审批项查看对象与操作</p>
+        </div>
+      </aside>
+    </div>
   </section>
 </template>
-<style scoped>.approval-page{display:grid;gap:var(--spacing-md)}.approval-card{cursor:pointer}.row{display:flex;justify-content:space-between}small{color:var(--el-text-color-secondary)}</style>
+<style scoped>
+.approval-page {
+  display: grid;
+  gap: var(--spacing-4);
+}
+.page-heading,
+.panel-heading,
+.row-top,
+.detail-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-3);
+}
+.page-heading h1 { margin: var(--spacing-1) 0; font-size: var(--font-size-h1); }
+.page-heading p { margin: 0; color: var(--color-text-secondary); }
+.page-path { font-size: var(--font-size-secondary); }
+.approval-workspace { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(300px, 1fr); gap: var(--spacing-3); align-items: start; }
+.approval-main { display: grid; gap: var(--spacing-3); min-width: 0; }
+.approval-list-panel,
+.approval-detail-panel {
+  min-width: 0;
+  padding: var(--spacing-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+.panel-heading { margin-bottom: var(--spacing-4); }
+.panel-heading h2 { margin: 0; font-size: var(--font-size-h3); }
+.panel-heading h2::before, .support-heading h2::before { display: inline-block; width: 4px; height: 20px; margin-right: var(--spacing-2); border-radius: var(--radius-pill); background: var(--color-brand-600); content: ''; vertical-align: -4px; }
+.panel-heading span,
+.row-meta { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.approval-table { cursor: pointer; }
+.approval-list-panel :deep(.el-table th.el-table__cell) { background: var(--color-surface-soft); }
+.approval-list-panel :deep(.el-table__empty-block) { min-height: 72px; }
+.approval-detail-panel { min-height: 320px; }
+.detail-empty { display: grid; min-height: 248px; place-items: center; color: var(--color-text-secondary); }
+.detail-empty p { margin: 0; }
+.approval-descriptions { margin-top: var(--spacing-4); }
+.detail-actions { justify-content: flex-start; flex-wrap: wrap; margin-top: var(--spacing-5); }
+.approval-list-panel :deep(.el-pagination) { margin-top: var(--spacing-4); justify-content: flex-end; }
+.approval-support-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--spacing-3); }
+.support-panel { min-width: 0; padding: var(--spacing-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-sm); }
+.support-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-2); padding-bottom: var(--spacing-3); border-bottom: 1px solid var(--color-border); }
+.support-heading h2 { margin: 0; font-size: var(--font-size-h3); }
+.support-heading > span { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.approval-flow { display: flex; align-items: center; justify-content: space-around; gap: var(--spacing-2); min-height: 72px; color: var(--color-brand-700); font-weight: 600; }
+.approval-flow span { padding: var(--spacing-3); border-radius: var(--radius-sm); background: var(--color-brand-50); }
+.support-panel p { margin: var(--spacing-2) 0 0; color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.recent-item { display: flex; justify-content: space-between; gap: var(--spacing-3); padding: var(--spacing-3) 0; border-bottom: 1px solid var(--color-border); }
+.recent-item strong { color: var(--color-text-secondary); }
+@media (max-width: 1050px) {
+  .approval-workspace { grid-template-columns: 1fr; }
+  .approval-detail-panel { min-height: 0; }
+  .detail-empty { min-height: 120px; }
+}
+@media (max-width: 760px) { .approval-support-grid { grid-template-columns: 1fr; } .approval-flow { flex-wrap: wrap; justify-content: flex-start; } }
+</style>
