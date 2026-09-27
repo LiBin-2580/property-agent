@@ -14,12 +14,13 @@ const repairers = ref<InternalAccountResponse[]>([])
 const repairerId = ref<string | null>(null)
 const tab = ref<'pending' | 'all' | 'mine'>('pending')
 const page = ref(1), total = ref(0), loading = ref(false), dialog = ref(false)
+const statsLoaded = ref(false)
 const limit = 10
 const summaryStats = computed(() => [
-  { label: '审批事项', value: total.value, note: '当前筛选结果', tone: 'brand' as const, icon: 'document' as const },
-  { label: '待审批', value: items.value.filter((item) => item.status === 'PENDING').length, note: '本页事项', tone: 'warning' as const, icon: 'clock' as const },
-  { label: 'L2 人工审批', value: items.value.filter((item) => item.riskLevel === 'L2').length, note: '本页标记', tone: 'danger' as const, icon: 'alert' as const },
-  { label: '已处理', value: items.value.filter((item) => terminal(item.status)).length, note: '本页事项', tone: 'success' as const, icon: 'chart' as const },
+  { label: '审批事项', value: statsLoaded.value ? total.value : '—', note: '当前筛选结果', tone: 'brand' as const, icon: 'document' as const },
+  { label: '待审批', value: statsLoaded.value ? items.value.filter((item) => item.status === 'PENDING').length : '—', note: '本页事项', tone: 'warning' as const, icon: 'clock' as const },
+  { label: 'L2 人工审批', value: statsLoaded.value ? items.value.filter((item) => item.riskLevel === 'L2').length : '—', note: '本页标记', tone: 'danger' as const, icon: 'alert' as const },
+  { label: '已处理', value: statsLoaded.value ? items.value.filter((item) => terminal(item.status)).length : '—', note: '本页事项', tone: 'success' as const, icon: 'chart' as const },
 ])
 const terminal = (status?: string) => ['APPROVED', 'REJECTED', 'RETURNED', 'WITHDRAWN', 'EXPIRED', 'INVALIDATED'].includes(status || '')
 const statusText = (status?: string) => ({ PENDING: '待审批', APPROVED: '已批准', REJECTED: '已拒绝', RETURNED: '已退回', WITHDRAWN: '已撤回', EXPIRED: '已过期', INVALIDATED: '已失效' })[status || ''] || status || '-'
@@ -28,10 +29,12 @@ const riskText = (risk?: string) => ({ L1: 'L1 自动执行', L2: 'L2 人工审�
 
 async function load() {
   loading.value = true
+  statsLoaded.value = false
   try {
     const { data } = await listApprovalRequests({ query: { scope: tab.value, offset: (page.value - 1) * limit, limit } })
     items.value = data?.items || []
     total.value = Number(data?.total || 0)
+    statsLoaded.value = true
     if (selected.value && !items.value.some((item) => item.id === selected.value?.id)) {
       selected.value = null
       dialog.value = false
@@ -92,37 +95,53 @@ onMounted(async () => {
       <div>
         <p class="page-path">Agent 中心 / 审批队列</p>
         <h1>审批队列</h1>
-        <p>集中处理需要人工审批的 Agent 动作，核对对象快照与执行影响。</p>
+        <p>集中处理 Agent 需要人工审批的关键操作，确保业务安全合规。</p>
       </div>
-      <el-tag type="warning" effect="light">当前范围 {{ total }} 项</el-tag>
     </header>
 
     <PrototypeStatGrid :items="summaryStats" />
 
     <div class="approval-workspace">
-      <section v-loading="loading" class="approval-list-panel" aria-label="审批列表">
-        <div class="panel-heading">
-          <h2>审批列表</h2>
-          <span>请选择一项查看详情</span>
-        </div>
-        <el-tabs v-model="tab" @tab-change="page = 1; load()">
-          <el-tab-pane label="待审批" name="pending" />
-          <el-tab-pane label="全部" name="all" />
-          <el-tab-pane label="我的" name="mine" />
-        </el-tabs>
-        <el-table v-loading="loading" :data="items" border class="approval-table" empty-text="当前范围暂无审批事项" @row-click="handleRowClick">
-          <el-table-column type="index" label="#" width="48" />
-          <el-table-column prop="id" label="审批编号" min-width="150" show-overflow-tooltip />
-          <el-table-column prop="actionType" label="审批类型" min-width="125" show-overflow-tooltip />
-          <el-table-column prop="targetType" label="对象类型" min-width="110" />
-          <el-table-column prop="requesterName" label="申请人" width="100" />
-          <el-table-column label="风险等级" width="110"><template #default="{ row }">{{ riskText(row.riskLevel) }}</template></el-table-column>
-          <el-table-column prop="createdAt" label="提交时间" min-width="150"><template #default="{ row }">{{ new Date(row.createdAt).toLocaleString() }}</template></el-table-column>
-          <el-table-column label="状态" width="94"><template #default="{ row }"><el-tag size="small" :type="row.status === 'PENDING' ? 'warning' : 'success'">{{ statusText(row.status) }}</el-tag></template></el-table-column>
-          <el-table-column label="操作" width="74" fixed="right"><template #default="{ row }"><el-button link type="primary" @click.stop="handleRowClick(row)">查看</el-button></template></el-table-column>
-        </el-table>
-        <el-pagination v-if="total" v-model:current-page="page" :page-size="limit" :total="total" layout="total,prev,pager,next" @current-change="load" />
-      </section>
+      <div class="approval-main">
+        <section v-loading="loading" class="approval-list-panel" aria-label="审批列表">
+          <div class="panel-heading">
+            <h2>审批列表</h2>
+            <span>当前范围 {{ statsLoaded ? total : '—' }} 项</span>
+          </div>
+          <el-tabs v-model="tab" @tab-change="page = 1; load()">
+            <el-tab-pane label="待审批" name="pending" />
+            <el-tab-pane label="全部" name="all" />
+            <el-tab-pane label="我的" name="mine" />
+          </el-tabs>
+          <el-table v-loading="loading" :data="items" border class="approval-table" empty-text="当前范围暂无审批事项" @row-click="handleRowClick">
+            <el-table-column type="index" label="#" width="48" />
+            <el-table-column prop="id" label="审批编号" min-width="150" show-overflow-tooltip />
+            <el-table-column prop="actionType" label="审批类型" min-width="125" show-overflow-tooltip />
+            <el-table-column prop="targetType" label="对象类型" min-width="110" />
+            <el-table-column prop="requesterName" label="申请人" width="100" />
+            <el-table-column label="风险等级" width="110"><template #default="{ row }">{{ riskText(row.riskLevel) }}</template></el-table-column>
+            <el-table-column prop="createdAt" label="提交时间" min-width="150"><template #default="{ row }">{{ new Date(row.createdAt).toLocaleString() }}</template></el-table-column>
+            <el-table-column label="状态" width="94"><template #default="{ row }"><el-tag size="small" :type="row.status === 'PENDING' ? 'warning' : 'success'">{{ statusText(row.status) }}</el-tag></template></el-table-column>
+            <el-table-column label="操作" width="74" fixed="right"><template #default="{ row }"><el-button link type="primary" @click.stop="handleRowClick(row)">查看</el-button></template></el-table-column>
+          </el-table>
+          <el-pagination v-if="total" v-model:current-page="page" :page-size="limit" :total="total" layout="total,prev,pager,next" @current-change="load" />
+        </section>
+
+        <section class="approval-support-grid" aria-label="审批辅助信息">
+          <article class="support-panel">
+            <div class="support-heading"><h2>审批流程示意</h2></div>
+            <div class="approval-flow"><span>1. Agent 申请</span><b>→</b><span>2. 人工审批</span><b>→</b><span>3. 系统执行</span><b>→</b><span>4. 结果反馈</span></div>
+            <p>审批结果以系统返回状态为准；每项操作保留版本校验。</p>
+          </article>
+          <article class="support-panel">
+            <div class="support-heading"><h2>最近审批动态</h2><span>当前页记录</span></div>
+            <el-empty v-if="!items.some((item) => terminal(item.status))" description="当前筛选暂无已处理事项" :image-size="54" />
+            <div v-for="item in items.filter((entry) => terminal(entry.status)).slice(0, 4)" :key="item.id" class="recent-item">
+              <span>{{ item.actionType }}</span><strong>{{ statusText(item.status) }}</strong>
+            </div>
+          </article>
+        </section>
+      </div>
 
       <aside class="approval-detail-panel" aria-label="审批详情">
         <template v-if="dialog && selected">
@@ -150,27 +169,12 @@ onMounted(async () => {
         </div>
       </aside>
     </div>
-
-    <section class="approval-support-grid" aria-label="审批辅助信息">
-      <article class="support-panel">
-        <h2>审批流程示意</h2>
-        <div class="approval-flow"><span>1. Agent 申请</span><b>→</b><span>2. 人工审批</span><b>→</b><span>3. 系统执行</span><b>→</b><span>4. 结果反馈</span></div>
-        <p>审批结果以系统返回状态为准；每项操作保留版本校验。</p>
-      </article>
-      <article class="support-panel">
-        <h2>最近审批动态</h2>
-        <el-empty v-if="!items.some((item) => terminal(item.status))" description="当前筛选暂无已处理事项" :image-size="54" />
-        <div v-for="item in items.filter((entry) => terminal(entry.status)).slice(0, 4)" :key="item.id" class="recent-item">
-          <span>{{ item.actionType }}</span><strong>{{ statusText(item.status) }}</strong>
-        </div>
-      </article>
-    </section>
   </section>
 </template>
 <style scoped>
 .approval-page {
   display: grid;
-  gap: var(--spacing-6);
+  gap: var(--spacing-4);
 }
 .page-heading,
 .panel-heading,
@@ -184,17 +188,19 @@ onMounted(async () => {
 .page-heading h1 { margin: var(--spacing-1) 0; font-size: var(--font-size-h1); }
 .page-heading p { margin: 0; color: var(--color-text-secondary); }
 .page-path { font-size: var(--font-size-secondary); }
-.approval-workspace { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(300px, 1fr); gap: var(--spacing-4); align-items: stretch; }
+.approval-workspace { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(300px, 1fr); gap: var(--spacing-3); align-items: start; }
+.approval-main { display: grid; gap: var(--spacing-3); min-width: 0; }
 .approval-list-panel,
 .approval-detail-panel {
   min-width: 0;
-  padding: var(--spacing-5);
+  padding: var(--spacing-4);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-surface);
 }
 .panel-heading { margin-bottom: var(--spacing-4); }
 .panel-heading h2 { margin: 0; font-size: var(--font-size-h3); }
+.panel-heading h2::before, .support-heading h2::before { display: inline-block; width: 4px; height: 20px; margin-right: var(--spacing-2); border-radius: var(--radius-pill); background: var(--color-brand-600); content: ''; vertical-align: -4px; }
 .panel-heading span,
 .row-meta { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
 .approval-table { cursor: pointer; }
@@ -206,9 +212,11 @@ onMounted(async () => {
 .approval-descriptions { margin-top: var(--spacing-4); }
 .detail-actions { justify-content: flex-start; flex-wrap: wrap; margin-top: var(--spacing-5); }
 .approval-list-panel :deep(.el-pagination) { margin-top: var(--spacing-4); justify-content: flex-end; }
-.approval-support-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--spacing-4); }
-.support-panel { min-width: 0; padding: var(--spacing-5); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
-.support-panel h2 { margin: 0 0 var(--spacing-4); font-size: var(--font-size-h3); }
+.approval-support-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--spacing-3); }
+.support-panel { min-width: 0; padding: var(--spacing-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-sm); }
+.support-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-2); padding-bottom: var(--spacing-3); border-bottom: 1px solid var(--color-border); }
+.support-heading h2 { margin: 0; font-size: var(--font-size-h3); }
+.support-heading > span { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
 .approval-flow { display: flex; align-items: center; justify-content: space-around; gap: var(--spacing-2); min-height: 72px; color: var(--color-brand-700); font-weight: 600; }
 .approval-flow span { padding: var(--spacing-3); border-radius: var(--radius-sm); background: var(--color-brand-50); }
 .support-panel p { margin: var(--spacing-2) 0 0; color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
@@ -219,5 +227,5 @@ onMounted(async () => {
   .approval-detail-panel { min-height: 0; }
   .detail-empty { min-height: 120px; }
 }
-@media (max-width: 760px) { .approval-support-grid { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .approval-support-grid { grid-template-columns: 1fr; } .approval-flow { flex-wrap: wrap; justify-content: flex-start; } }
 </style>
