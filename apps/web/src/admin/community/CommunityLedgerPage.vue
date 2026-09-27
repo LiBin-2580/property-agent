@@ -55,10 +55,21 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="ledger-page">
+  <section class="ledger-page">
+    <header class="page-heading">
+      <div>
+        <span class="page-kicker">基础台账</span>
+        <h1 class="page-title">小区台账</h1>
+        <p class="page-description">维护小区、楼栋与房屋信息，让运营对象和数据来源清晰可追溯。</p>
+      </div>
+    </header>
+
     <div class="community-card">
       <div class="card-header">
-        <h2 class="card-title">小区信息</h2>
+        <div>
+          <span class="card-kicker">社区基础信息</span>
+          <h2 class="card-title">小区信息</h2>
+        </div>
         <el-button v-if="canEdit" size="small" type="primary" plain @click="openEdit">编辑</el-button>
       </div>
       <el-skeleton v-if="loading" :rows="2" animated />
@@ -78,8 +89,12 @@ onMounted(load)
     <BuildingSection />
     <UnitSection />
 
-    <el-dialog v-model="editVisible" title="编辑小区信息" width="480px">
-      <el-form label-width="90px">
+    <el-dialog
+      v-model="editVisible"
+      title="编辑小区信息"
+      width="min(480px, calc(100vw - var(--spacing-8)))"
+    >
+      <el-form label-position="top">
         <el-form-item label="小区名称">
           <el-input v-model="form.name" maxlength="128" placeholder="小区名称" />
         </el-form-item>
@@ -92,48 +107,113 @@ onMounted(load)
         <el-button type="primary" :loading="submitting" @click="submitEdit">保存</el-button>
       </template>
     </el-dialog>
-  </div>
+  </section>
 </template>
 
 <style scoped>
 .ledger-page {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-lg);
+  gap: var(--spacing-6);
+}
+
+.page-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-4);
+}
+
+.page-kicker,
+.card-kicker {
+  color: var(--color-brand-600);
+  font-size: var(--font-size-secondary);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.page-title {
+  margin: var(--spacing-1) 0 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h1);
+  line-height: var(--line-height-heading);
+}
+
+.page-description {
+  margin: var(--spacing-2) 0 0;
+  color: var(--color-text-secondary);
+  line-height: var(--line-height-body);
 }
 
 .community-card {
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: var(--spacing-lg);
+  border-radius: var(--radius-md);
+  padding: var(--spacing-6);
   background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
 }
 
 .card-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--spacing-md);
+  gap: var(--spacing-4);
+  margin-bottom: var(--spacing-4);
 }
 
 .card-title {
-  margin: 0;
-  font-size: var(--font-size-lg);
-  font-weight: 600;
+  margin: var(--spacing-1) 0 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h2);
+  line-height: var(--line-height-heading);
 }
 
 .card-field {
   display: flex;
-  gap: var(--spacing-md);
-  padding: var(--spacing-sm) 0;
+  gap: var(--spacing-4);
+  padding: var(--spacing-3) 0;
+  border-top: 1px solid var(--color-border);
 }
 
 .field-label {
-  width: 80px;
-  color: var(--color-text-muted);
+  flex: 0 0 80px;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-secondary);
+  font-weight: 700;
 }
 
 .field-value {
-  color: var(--color-text);
+  min-width: 0;
+  color: var(--color-text-primary);
+  line-height: var(--line-height-body);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 767px) {
+  .ledger-page {
+    gap: var(--spacing-4);
+  }
+
+  .page-title {
+    font-size: var(--font-size-h2);
+  }
+
+  .page-heading,
+  .card-header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .card-header :deep(.el-button) {
+    align-self: flex-start;
+  }
+
+  .community-card {
+    padding: var(--spacing-4);
+  }
+
+  .card-field {
+    gap: var(--spacing-3);
+  }
 }
 </style>

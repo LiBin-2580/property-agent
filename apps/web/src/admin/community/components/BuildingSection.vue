@@ -81,10 +81,13 @@ onMounted(load)
 <template>
   <div class="building-section">
     <div class="section-header">
-      <h3 class="section-title">楼栋</h3>
+      <div class="section-heading">
+        <span class="section-kicker">空间结构</span>
+        <h2 class="section-title">楼栋</h2>
+      </div>
       <el-button v-if="canEdit" size="small" type="primary" @click="openCreate">新建楼栋</el-button>
     </div>
-    <el-table v-loading="loading" :data="items" border stripe size="small">
+    <el-table v-loading="loading" :data="items" border stripe size="small" class="building-table">
       <el-table-column prop="name" label="楼栋名称" min-width="160" />
       <el-table-column prop="code" label="楼栋编码" min-width="120">
         <template #default="{ row }">{{ row.code || '—' }}</template>
@@ -97,8 +100,12 @@ onMounted(load)
     </el-table>
     <el-empty v-if="!loading && items.length === 0" description="暂无楼栋" :image-size="60" />
 
-    <el-dialog v-model="dialogVisible" :title="editing ? '编辑楼栋' : '新建楼栋'" width="420px">
-      <el-form label-width="90px">
+    <el-dialog
+      v-model="dialogVisible"
+      :title="editing ? '编辑楼栋' : '新建楼栋'"
+      width="min(480px, calc(100vw - var(--spacing-8)))"
+    >
+      <el-form label-position="top">
         <el-form-item label="楼栋名称">
           <el-input v-model="form.name" maxlength="64" placeholder="如：1 号楼" />
         </el-form-item>
@@ -117,21 +124,54 @@ onMounted(load)
 <style scoped>
 .building-section {
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: var(--spacing-lg);
+  border-radius: var(--radius-md);
+  padding: var(--spacing-6);
   background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
 }
 
 .section-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--spacing-md);
+  gap: var(--spacing-4);
+  margin-bottom: var(--spacing-4);
+}
+
+.section-heading {
+  min-width: 0;
+}
+
+.section-kicker {
+  color: var(--color-ai-600);
+  font-size: var(--font-size-secondary);
+  font-weight: 800;
+  letter-spacing: 0.02em;
 }
 
 .section-title {
-  margin: 0;
-  font-size: var(--font-size-lg);
-  font-weight: 600;
+  margin: var(--spacing-1) 0 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h2);
+  line-height: var(--line-height-heading);
+}
+
+.building-table {
+  overflow-x: auto;
+}
+
+@media (max-width: 767px) {
+  .building-section {
+    padding: var(--spacing-4);
+  }
+
+  .section-header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .section-header :deep(.el-button) {
+    align-self: flex-start;
+  }
 }
 </style>

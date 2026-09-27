@@ -1,7 +1,7 @@
 ---
 title: 三端可信智能运营视觉系统迁移计划
 status: Active
-version: 1.4.1
+version: 1.5.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -34,7 +34,8 @@ related_documents:
 - UI-2 已完成管理端深色运营导航、全局顶部栏、响应式侧栏、工作台信息层级与 Agent L1/L2/L3 治理卡；既有菜单权限、路由和退出逻辑保持不变。
 - UI-3 已完成：首批按“基础管理”迁移内部账号页与台账导入向导，共 5 个生产页面/组件，结果见 `tasks/P012-UI-3-foundation-admin-visual.md`。
 - UI-4 已完成：收费标准、账单生成、账单缴费、催缴任务和 L2 审批 5 页完成视觉与响应式迁移，结果见 `tasks/P012-UI-4-finance-operations-visual.md`。
-- 其余 15 个管理业务页及 10 个业主/维修 H5/登录页面仍存在旧命名 Token 兼容引用，继续由 UI-5～UI-9 分域清理；全局兼容别名暂不删除。
+- UI-5 已完成：小区/楼栋/房屋台账与管理端工单列表/详情 5 页完成视觉与响应式迁移，结果见 `tasks/P012-UI-5-property-workorders-visual.md`。
+- 其余 10 个管理业务页及 10 个业主/维修 H5/登录页面仍存在旧命名 Token 兼容引用，继续由 UI-6～UI-9 分域清理；全局兼容别名暂不删除。
 - `docs/coding-conventions.md` 正文已经把旧 Zapier 风格标为 Legacy，没有继续推荐旧风格；修订记录和已完成 ExecPlan 中的旧方案描述属于历史证据，不删除。
 
 ## 3. 工作范围
@@ -150,7 +151,8 @@ rg -n -i "#ff4f00|#cc3f00|#fffefb|#201515|#36342e|#939084|#c5c0b1|#eceae3|Inter 
 - [x] UI-2：管理端壳层、工作台与静态防回流测试。深色导航、详情路由父菜单高亮、移动侧栏、中文角色、权限入口、六项真实看板指标、加载失败重试、全局字体、减少动态效果和 L1/L2/L3 治理语义已落地；静态测试直接扫描生产源码、Web `package.json` 与根锁文件，阻止旧八色、Inter Tight 及 UI-2 兼容 Token 回流。Web 129/129、类型、Lint（0 error/59 个存量 warning）和生产构建通过；第四轮独立 Review 无 P1/P2，状态 Ready。
 - [x] UI-3：基础管理（内部账号页 + 台账导入向导）5 个生产文件已清理旧 Token、硬编码字号和 Emoji，补标题层级、工具栏换行、响应式进度/上传区及窄屏 Dialog；业务脚本、API、权限、六阶段、轮询和幂等不变。定向 5/5、Web 134/134、类型、Lint（0 error/59 个存量 warning）和构建通过；两路独立 Review Ready，截图留 UI-10。
 - [x] UI-4：收费、催缴与审批 5 页完成 Active Token、响应式 Dialog/Drawer、窄屏分配/摘要和审批键盘入口迁移；金额、权限、API、状态、If-Match 与幂等行为不变。定向 45/45、Web 140/140、类型、Lint（0 error/59 个存量 warning）和构建通过；两路独立 Review Ready，截图留 UI-10。
-- [ ] UI-5～UI-7：其余管理端业务页面旧 Token 清理。
+- [x] UI-5：物业台账与报修工单 5 页完成 Active Token、响应式 Dialog、表格/树滚动与详情信息层级迁移；台账 CRUD、工单权限/If-Match/附件/超时/Agent 决策事实不变。定向 30/30、Web 153/153、类型、Lint（0 error/2 个存量 warning）和构建通过；三路独立 Review Ready，截图留 UI-10。
+- [ ] UI-6～UI-7：其余管理端业务页面旧 Token 清理。
 - [ ] UI-8～UI-9：登录、错误页和现有移动 H5 清理。
 - [ ] UI-10：三端截图与人工视觉验收。
 - [ ] UI-11：文档、CHANGELOG、计划与 CURRENT 收口。
@@ -172,6 +174,7 @@ rg -n -i "#ff4f00|#cc3f00|#fffefb|#201515|#36342e|#939084|#c5c0b1|#eceae3|Inter 
 - UI-4 Review 发现账单生成五列表单在 1024px 管理端内容区可能溢出，已把两列断点提升到 1279px并补精确契约；审批页固定 L2 文案改为实际 `riskLevel`，可选审批角色使用三态安全文案。
 - UI-4 Review 发现的审批 `VERSION_CONFLICT` 恢复缺口已由独立 UI-4a 修复：页面使用稳定错误码识别状态/版本冲突，刷新列表并重新读取当前详情，普通错误和用户取消不额外刷新。
 - UI-4 完成后，Legacy 兼容 Token 命中的管理端生产 Vue 从 20 个降为 15 个，全 `apps/web/src` 从 30 个降为 25 个。
+- UI-5 完成后，Legacy 兼容 Token 命中的管理端生产 Vue 从 15 个降为 10 个，全 `apps/web/src` 从 25 个降为 20 个；五个页面脚本哈希与迁移前一致。
 
 ## 13. 决策日志
 
@@ -192,3 +195,4 @@ rg -n -i "#ff4f00|#cc3f00|#fffefb|#201515|#36342e|#939084|#c5c0b1|#eceae3|Inter 
 - 2026-09-23：v1.3.0 启动并完成 UI-3，明确“基础管理”五个生产文件边界，补建首个真实任务级 Spec、视觉契约与两路独立 Review。
 - 2026-09-27：v1.4.0 完成 UI-4 收费、催缴与审批五页迁移，补响应式与键盘入口、行为契约和两路独立 Review；截图留 UI-10。
 - 2026-09-27：v1.4.1 完成 UI-4a 审批版本冲突恢复，补稳定错误码判断、测试先行证据与独立 Review。
+- 2026-09-27：v1.5.0 完成 UI-5 物业台账与报修工单五页迁移，补视觉契约、响应式处理和三路独立 Review；截图留 UI-10。

@@ -192,13 +192,16 @@ onMounted(loadTree)
 <template>
   <div class="unit-section">
     <div class="section-header">
-      <h3 class="section-title">房屋（楼栋-房屋树）</h3>
+      <div class="section-heading">
+        <span class="section-kicker">空间结构</span>
+        <h2 class="section-title">房屋（楼栋-房屋树）</h2>
+      </div>
       <div class="header-actions">
         <el-input
           v-model="keyword"
           placeholder="房屋编号关键字"
           clearable
-          class="filter-item"
+          class="filter-item unit-search"
           @keyup.enter="search()"
           @clear="search()"
         />
@@ -246,10 +249,19 @@ onMounted(loadTree)
       :image-size="60"
     />
 
-    <el-dialog v-model="dialogVisible" :title="editing ? '编辑房屋' : '新建房屋'" width="480px">
-      <el-form label-width="100px">
+    <el-dialog
+      v-model="dialogVisible"
+      :title="editing ? '编辑房屋' : '新建房屋'"
+      width="min(520px, calc(100vw - var(--spacing-8)))"
+    >
+      <el-form label-position="top">
         <el-form-item label="所属楼栋">
-          <el-select v-model="form.buildingId" :disabled="!!editing" placeholder="选择楼栋" style="width: 100%">
+          <el-select
+            v-model="form.buildingId"
+            :disabled="!!editing"
+            placeholder="选择楼栋"
+            class="form-control"
+          >
             <el-option
               v-for="b in treeData"
               :key="b.id"
@@ -262,7 +274,13 @@ onMounted(loadTree)
           <el-input v-model="form.name" maxlength="64" placeholder="如：1-101（Community 内唯一）" />
         </el-form-item>
         <el-form-item label="面积（㎡）">
-          <el-input-number v-model="form.area" :min="0.01" :precision="2" :step="1" style="width: 100%" />
+          <el-input-number
+            v-model="form.area"
+            :min="0.01"
+            :precision="2"
+            :step="1"
+            class="form-control"
+          />
         </el-form-item>
         <el-form-item label="备注">
           <el-input v-model="form.remark" maxlength="256" type="textarea" :rows="2" />
@@ -279,64 +297,128 @@ onMounted(loadTree)
 <style scoped>
 .unit-section {
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: var(--spacing-lg);
+  border-radius: var(--radius-md);
+  padding: var(--spacing-6);
   background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
 }
 
 .section-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--spacing-md);
-  gap: var(--spacing-md);
+  margin-bottom: var(--spacing-4);
+  gap: var(--spacing-4);
   flex-wrap: wrap;
 }
 
+.section-heading {
+  min-width: 0;
+}
+
+.section-kicker {
+  color: var(--color-ai-600);
+  font-size: var(--font-size-secondary);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
 .section-title {
-  margin: 0;
-  font-size: var(--font-size-lg);
-  font-weight: 600;
+  margin: var(--spacing-1) 0 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h2);
+  line-height: var(--line-height-heading);
 }
 
 .header-actions {
   display: flex;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-2);
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .filter-item {
   width: 220px;
 }
 
+.form-control {
+  width: 100%;
+}
+
 .unit-tree {
   background: transparent;
+}
+
+.unit-tree :deep(.el-tree-node__content) {
+  min-height: var(--touch-target-default);
+  padding: var(--spacing-2) var(--spacing-3);
+  border-radius: var(--radius-sm);
+}
+
+.unit-tree :deep(.el-tree-node__content:hover) {
+  background: var(--color-brand-50);
 }
 
 .tree-node {
   display: flex;
   align-items: center;
-  gap: var(--spacing-sm);
-  min-width: 320px;
+  gap: var(--spacing-2);
+  width: 100%;
+  min-width: 0;
+  flex-wrap: wrap;
 }
 
 .tree-node-unit {
-  padding-right: var(--spacing-sm);
+  padding-right: var(--spacing-2);
 }
 
 .node-label {
+  min-width: 0;
+  max-width: min(320px, 45vw);
+  overflow-wrap: anywhere;
+  color: var(--color-text-primary);
   font-weight: 500;
 }
 
 .node-meta {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-secondary);
 }
 
 .node-meta.muted {
-  max-width: 220px;
+  max-width: min(220px, 35vw);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+@media (max-width: 767px) {
+  .unit-section {
+    padding: var(--spacing-4);
+  }
+
+  .section-header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .header-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .filter-item,
+  .header-actions :deep(.el-button) {
+    width: 100%;
+  }
+
+  .node-label {
+    max-width: 100%;
+  }
+
+  .node-meta.muted {
+    max-width: 100%;
+  }
 }
 </style>
