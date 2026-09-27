@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -52,6 +52,13 @@ const conversationId = computed(() => String(route.params.id))
 const loading = ref(false)
 const detail = ref<ConversationDetailResponse | null>(null)
 const error = ref('')
+type MessageListElement = {
+  scrollHeight: number
+  scrollTop: number
+  clientHeight: number
+  scrollTo: (options: { top: number; behavior?: 'auto' | 'smooth' }) => void
+}
+const messageListRef = ref<MessageListElement | null>(null)
 
 // ---- 消息发送 ----
 const newContent = ref('')
@@ -91,11 +98,13 @@ const { loadAndEvaluate, startPollingAfterSend } = useProcessingPolling(
 )
 
 async function load() {
+  const shouldFollowLatest = !detail.value || isMessageListNearBottom()
   loading.value = true
   error.value = ''
   try {
     const { data } = await getConversation({ path: { conversationId: conversationId.value } })
     detail.value = data ?? null
+    if (shouldFollowLatest) await scrollMessagesToLatest()
     return true
   } catch (err) {
     error.value = errorMessage(err, '加载对话详情失败')
@@ -114,6 +123,25 @@ function formatTime(iso: string | undefined) {
     return ''
   }
   return new Date(iso).toLocaleString()
+}
+
+function messageDisplayContent(content: string) {
+  return content
+    .replace(/\r\n?/g, '\n')
+    .replace(/\\r\\n/g, '\n')
+    .replace(/\\n/g, '\n')
+}
+
+function isMessageListNearBottom() {
+  const element = messageListRef.value
+  if (!element) return true
+  return element.scrollHeight - element.scrollTop - element.clientHeight < 100
+}
+
+async function scrollMessagesToLatest(behavior: 'auto' | 'smooth' = 'auto') {
+  await nextTick()
+  const element = messageListRef.value
+  if (element) element.scrollTo({ top: element.scrollHeight, behavior })
 }
 
 const isStaff = (m: MessageResponse) => m.senderType === 'STAFF'
@@ -137,6 +165,7 @@ async function sendMessage() {
     newContent.value = ''
     if (data && detail.value) {
       detail.value.messages.push(data)
+      await scrollMessagesToLatest('smooth')
     }
     // M4-5：发送消息后启动轮询
     await startPollingAfterSend()
@@ -216,7 +245,7 @@ onMounted(async () => {
       <el-button @click="backToList">返回列表</el-button>
     </header>
 
-    <div v-loading="loading" class="detail-body">
+    <div v-loading="loading" class="detail-body" :class="{ 'conversation-loaded': detail && !error }">
       <template v-if="error">
         <el-result icon="error" title="加载失败" :sub-title="error">
           <template #extra>
@@ -286,7 +315,7 @@ onMounted(async () => {
           />
         </template>
 
-        <div class="message-list">
+        <div ref="messageListRef" class="message-list" aria-label="对话消息记录" aria-live="polite">
           <div
             v-for="message in detail.messages"
             :key="message.id"
@@ -305,7 +334,7 @@ onMounted(async () => {
                   {{ CHANNEL_TEXT[message.channel as MessageChannel] ?? message.channel }}
                 </span>
               </div>
-              <p class="bubble-text">{{ message.content }}</p>
+              <p class="bubble-text">{{ messageDisplayContent(message.content) }}</p>
               <!-- M4-5：追问问题列表 -->
               <ul v-if="isAgent(message) && message.followUpQuestions?.length" class="follow-up-list">
                 <li v-for="(q, i) in message.followUpQuestions" :key="i">{{ q }}</li>
@@ -340,23 +369,25 @@ onMounted(async () => {
               </el-select>
             </el-form-item>
           </el-form>
-          <el-input
-            v-model="newContent"
-            type="textarea"
-            :rows="2"
-            maxlength="4000"
-            placeholder="输入客服回复或补录其他渠道收到的诉求内容"
-            @keydown.enter.exact.prevent="sendMessage"
-          />
-          <el-button
-            class="send-button"
-            type="primary"
-            :loading="sending"
-            :disabled="!newContent.trim()"
-            @click="sendMessage"
-          >
-            发送
-          </el-button>
+          <div class="composer-input-row">
+            <el-input
+              v-model="newContent"
+              type="textarea"
+              :autosize="{ minRows: 2, maxRows: 5 }"
+              maxlength="4000"
+              placeholder="输入客服回复或补录其他渠道收到的诉求内容（Enter 发送，Shift+Enter 换行）"
+              @keydown.enter.exact.prevent="sendMessage"
+            />
+            <el-button
+              class="send-button"
+              type="primary"
+              :loading="sending"
+              :disabled="!newContent.trim()"
+              @click="sendMessage"
+            >
+              发送
+            </el-button>
+          </div>
         </div>
       </template>
 
@@ -411,6 +442,12 @@ onMounted(async () => {
   background: var(--color-surface);
 }
 
+.detail-body.conversation-loaded {
+  display: flex;
+  min-height: 72vh;
+  flex-direction: column;
+}
+
 .detail-header {
   display: flex;
   justify-content: space-between;
@@ -442,8 +479,10 @@ onMounted(async () => {
 
 .message-list {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: var(--spacing-2);
+  min-height: 240px;
   max-height: 54vh;
   overflow-y: auto;
   padding: var(--spacing-4);
@@ -502,6 +541,8 @@ onMounted(async () => {
 .bubble-text {
   margin: 0;
   font-size: var(--font-size-body);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   word-break: break-word;
 }
 
@@ -518,6 +559,7 @@ onMounted(async () => {
 }
 
 .composer {
+  flex: 0 0 auto;
   margin-top: var(--spacing-4);
   padding-top: var(--spacing-4);
   border-top: 1px solid var(--color-border);
@@ -531,10 +573,16 @@ onMounted(async () => {
   width: 140px;
 }
 
+.composer-input-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--spacing-3);
+}
+
 .send-button {
-  margin-top: var(--spacing-2);
   min-width: calc(var(--spacing-12) * 2);
-  float: right;
+  min-height: 40px;
 }
 
 .takeover-tip {
@@ -556,15 +604,54 @@ onMounted(async () => {
 
 .sources-block {
   margin-top: var(--spacing-1);
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+
+.sources-block :deep(.el-collapse) {
+  border: 0;
+}
+
+.sources-block :deep(.el-collapse-item__header) {
+  min-height: 38px;
+  padding: 0 var(--spacing-3);
+  border-bottom: 0;
+  color: var(--color-brand-700);
+  font-size: var(--font-size-secondary);
+  font-weight: 600;
+}
+
+.sources-block :deep(.el-collapse-item__wrap) {
+  border-bottom: 0;
+  background: var(--color-surface-soft);
+}
+
+.sources-block :deep(.el-collapse-item__content) {
+  padding: var(--spacing-2) var(--spacing-3);
 }
 
 .source-item {
-  margin-bottom: var(--spacing-1);
+  padding: var(--spacing-2) 0;
+  overflow-wrap: anywhere;
+}
+
+.source-item + .source-item {
+  border-top: 1px solid var(--color-border);
 }
 
 .source-snippet {
   margin: 2px 0 0;
   font-size: var(--font-size-secondary);
   color: var(--color-text-secondary);
+}
+
+@media (max-width: 760px) {
+  .detail-body.conversation-loaded { min-height: 65vh; }
+  .message-list { min-height: 200px; max-height: 48vh; padding: var(--spacing-3); }
+  .bubble { max-width: 88%; }
+  .composer-input-row { grid-template-columns: 1fr; }
+  .send-button { justify-self: end; }
 }
 </style>
