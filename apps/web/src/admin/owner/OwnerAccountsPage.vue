@@ -216,7 +216,15 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="owner-accounts-page">
+  <section class="owner-accounts-page">
+    <header class="page-heading">
+      <div>
+        <span class="page-kicker">基础管理 · 业主服务</span>
+        <h1 class="page-title">业主账号</h1>
+        <p class="page-description">维护业主登录账号、绑定房屋和账号状态。</p>
+      </div>
+    </header>
+
     <div class="page-toolbar">
       <div class="filters">
         <el-input
@@ -227,56 +235,61 @@ onMounted(load)
           @keyup.enter="search"
           @clear="search"
         />
-        <el-button @click="search">搜索</el-button>
+        <el-button @click="search">搜索账号</el-button>
       </div>
       <el-button type="primary" @click="openCreate">新建业主账号</el-button>
     </div>
 
-    <el-table v-loading="loading" :data="items" border stripe>
-      <el-table-column prop="contactName" label="联系人" min-width="120">
-        <template #default="{ row }">{{ row.contactName || '—' }}</template>
-      </el-table-column>
-      <el-table-column prop="phone" label="手机号" min-width="130" />
-      <el-table-column label="绑定房屋" min-width="150">
-        <template #default="{ row }">
-          <template v-if="row.units && row.units.length > 0">
-            <el-popover placement="bottom" width="260" trigger="hover">
-              <template #reference>
-                <el-link type="primary">{{ row.units.length }} 套</el-link>
-              </template>
-              <div v-for="u in row.units" :key="u.id" class="unit-line">
-                <span>{{ u.unitName }}</span>
-                <el-tag v-if="u.isPrimaryPayer" type="danger" size="small">主要缴费责任人</el-tag>
-              </div>
-            </el-popover>
+    <div class="table-wrap">
+      <el-table v-loading="loading" :data="items" border stripe class="owner-accounts-table">
+        <el-table-column prop="contactName" label="联系人" min-width="140" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.contactName || '—' }}</template>
+        </el-table-column>
+        <el-table-column prop="phone" label="手机号" min-width="140" />
+        <el-table-column label="绑定房屋" min-width="170">
+          <template #default="{ row }">
+            <template v-if="row.units && row.units.length > 0">
+              <el-popover placement="bottom" trigger="hover">
+                <template #reference>
+                  <el-link type="primary">{{ row.units.length }} 套</el-link>
+                </template>
+                <div v-for="u in row.units" :key="u.id" class="unit-line">
+                  <span class="unit-name">{{ u.unitName }}</span>
+                  <el-tag v-if="u.isPrimaryPayer" type="danger" size="small">主要缴费责任人</el-tag>
+                </div>
+              </el-popover>
+            </template>
+            <span v-else class="muted">未绑定</span>
           </template>
-          <span v-else class="muted">未绑定</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="状态" width="90">
-        <template #default="{ row }">
-          <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'" size="small">
-            {{ row.status === 'ACTIVE' ? '正常' : '停用' }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column v-if="canManage" label="操作" width="240" fixed="right">
-        <template #default="{ row }">
-          <el-button size="small" @click="confirmReset(asAccount(row))">重置密码</el-button>
-          <el-button
-            v-if="row.status === 'ACTIVE'"
-            size="small"
-            type="danger"
-            plain
-            @click="confirmDisable(asAccount(row))"
-          >
-            停用
-          </el-button>
-          <el-button v-else size="small" type="success" plain @click="confirmEnable(asAccount(row))">启用</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
+        </el-table-column>
+        <el-table-column label="状态" width="96">
+          <template #default="{ row }">
+            <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'" size="small">
+              {{ row.status === 'ACTIVE' ? '正常' : '停用' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="canManage" label="操作" width="240" fixed="right">
+          <template #default="{ row }">
+            <div class="row-actions">
+              <el-button size="small" @click="confirmReset(asAccount(row))">重置密码</el-button>
+              <el-button
+                v-if="row.status === 'ACTIVE'"
+                size="small"
+                type="danger"
+                plain
+                @click="confirmDisable(asAccount(row))"
+              >
+                停用
+              </el-button>
+              <el-button v-else size="small" type="success" plain @click="confirmEnable(asAccount(row))">启用</el-button>
+            </div>
+          </template>
+        </el-table-column>
+      </el-table>
+    </div>
 
+    <el-empty v-if="!loading && !items.length" description="暂无业主账号" />
     <el-pagination
       v-model:current-page="page"
       :page-size="query.limit"
@@ -286,18 +299,23 @@ onMounted(load)
       @current-change="load"
     />
 
-    <el-dialog v-model="dialogVisible" title="新建业主账号" width="480px">
-      <el-form :model="form" label-width="90px">
+    <el-dialog
+      v-model="dialogVisible"
+      title="新建业主账号"
+      width="min(520px, calc(100vw - var(--spacing-8)))"
+      class="owner-dialog"
+    >
+      <el-form :model="form" class="owner-form" label-position="top">
         <el-form-item label="联系人">
           <el-select
             v-model="form.contactId"
+            class="contact-select"
             filterable
             remote
             clearable
             :remote-method="searchContacts"
             :loading="contactLoading"
             placeholder="搜索姓名或手机号"
-            style="width: 100%"
             @change="onContactSelected"
           >
             <el-option
@@ -320,31 +338,92 @@ onMounted(load)
         <el-button type="primary" :loading="submitting" @click="submitForm">创建</el-button>
       </template>
     </el-dialog>
-  </div>
+  </section>
 </template>
 
 <style scoped>
+.owner-accounts-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-6);
+}
+
+.page-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-4);
+}
+
+.page-kicker {
+  color: var(--color-ai-600);
+  font-size: var(--font-size-secondary);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.page-title {
+  margin: var(--spacing-1) 0 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h1);
+  line-height: var(--line-height-heading);
+}
+
+.page-description {
+  margin: var(--spacing-2) 0 0;
+  color: var(--color-text-secondary);
+  line-height: var(--line-height-body);
+}
+
 .page-toolbar {
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
   align-items: center;
-  margin-bottom: var(--spacing-md);
+  justify-content: space-between;
+  gap: var(--spacing-4);
+  padding: var(--spacing-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
 }
 
 .filters {
   display: flex;
-  gap: var(--spacing-sm);
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+  min-width: 0;
 }
 
 .search-input {
-  width: 260px;
+  width: min(260px, 100%);
+}
+
+.table-wrap {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.owner-accounts-table {
+  min-width: 720px;
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-1);
 }
 
 .unit-line {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  padding: var(--spacing-xs) 0;
+  justify-content: space-between;
+  gap: var(--spacing-2);
+  padding: var(--spacing-1) 0;
+}
+
+.unit-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .muted {
@@ -352,7 +431,40 @@ onMounted(load)
 }
 
 .pager {
-  margin-top: var(--spacing-md);
-  justify-content: flex-end;
+  align-self: flex-end;
+}
+
+.contact-select,
+.owner-form :deep(.el-input) {
+  width: 100%;
+}
+
+@media (max-width: 767px) {
+  .owner-accounts-page {
+    gap: var(--spacing-4);
+  }
+
+  .page-title {
+    font-size: var(--font-size-h2);
+  }
+
+  .page-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+    padding: var(--spacing-3);
+  }
+
+  .filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .search-input {
+    width: auto;
+  }
+
+  .pager {
+    align-self: center;
+  }
 }
 </style>

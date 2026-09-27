@@ -120,9 +120,12 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="contact-section">
+  <section class="contact-section">
     <div class="section-header">
-      <h3 class="section-title">业主联系人</h3>
+      <div class="section-heading">
+        <span class="section-kicker">联系人资料</span>
+        <h2 class="section-title">业主联系人</h2>
+      </div>
       <div class="header-actions">
         <el-input
           v-model="query.keyword"
@@ -136,7 +139,7 @@ onMounted(() => {
         <el-button v-if="canCreate" type="primary" @click="openCreate">新建联系人</el-button>
       </div>
     </div>
-    <el-table v-loading="loading" :data="items" border stripe size="small">
+    <el-table v-loading="loading" :data="items" border stripe size="small" class="contact-table">
       <el-table-column prop="name" label="姓名" min-width="120" />
       <el-table-column prop="phone" label="手机号" min-width="130" />
       <el-table-column label="关联房屋" min-width="180">
@@ -164,8 +167,12 @@ onMounted(() => {
       @current-change="load"
     />
 
-    <el-dialog v-model="dialogVisible" :title="editing ? '编辑联系人' : '新建联系人'" width="480px">
-      <el-form label-width="90px">
+    <el-dialog
+      v-model="dialogVisible"
+      :title="editing ? '编辑联系人' : '新建联系人'"
+      width="min(560px, calc(100vw - var(--spacing-8)))"
+    >
+      <el-form label-position="top">
         <el-form-item label="姓名">
           <el-input v-model="form.name" maxlength="64" placeholder="业主姓名" />
         </el-form-item>
@@ -179,7 +186,7 @@ onMounted(() => {
             filterable
             :loading="unitLoading"
             placeholder="选择房屋（可多选，创建后不可改）"
-            style="width: 100%"
+            class="form-control"
           >
             <el-option v-for="u in unitOptions" :key="u.id" :label="u.name" :value="u.id" />
           </el-select>
@@ -193,36 +200,51 @@ onMounted(() => {
         <el-button type="primary" :loading="submitting" @click="submitForm">保存</el-button>
       </template>
     </el-dialog>
-  </div>
+  </section>
 </template>
 
 <style scoped>
 .contact-section {
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: var(--spacing-lg);
+  border-radius: var(--radius-md);
+  padding: var(--spacing-6);
   background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
 }
 
 .section-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--spacing-md);
-  gap: var(--spacing-md);
+  margin-bottom: var(--spacing-4);
+  gap: var(--spacing-4);
   flex-wrap: wrap;
 }
 
+.section-heading {
+  min-width: 0;
+}
+
+.section-kicker {
+  color: var(--color-ai-600);
+  font-size: var(--font-size-secondary);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
 .section-title {
-  margin: 0;
-  font-size: var(--font-size-lg);
-  font-weight: 600;
+  margin: var(--spacing-1) 0 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h2);
+  line-height: var(--line-height-heading);
 }
 
 .header-actions {
   display: flex;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-2);
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .filter-item {
@@ -230,15 +252,48 @@ onMounted(() => {
 }
 
 .unit-tag {
-  margin-right: var(--spacing-xs);
+  margin-right: var(--spacing-1);
 }
 
 .muted {
-  color: var(--color-text-muted);
+  color: var(--color-text-secondary);
 }
 
 .pager {
-  margin-top: var(--spacing-md);
+  margin-top: var(--spacing-4);
   justify-content: flex-end;
+}
+
+.contact-table {
+  overflow-x: auto;
+}
+
+.form-control {
+  width: 100%;
+}
+
+@media (max-width: 767px) {
+  .contact-section {
+    padding: var(--spacing-4);
+  }
+
+  .section-header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .header-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .filter-item,
+  .header-actions :deep(.el-button) {
+    width: 100%;
+  }
+
+  .pager {
+    justify-content: center;
+  }
 }
 </style>

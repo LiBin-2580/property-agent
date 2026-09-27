@@ -195,9 +195,12 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="binding-section">
+  <section class="binding-section">
     <div class="section-header">
-      <h3 class="section-title">房屋绑定</h3>
+      <div class="section-heading">
+        <span class="section-kicker">关系与责任</span>
+        <h2 class="section-title">房屋绑定</h2>
+      </div>
     </div>
 
     <div class="unit-picker">
@@ -214,7 +217,7 @@ onMounted(() => {
         :loading="unitLoading"
         filterable
         placeholder="选择房屋查看绑定关系"
-        style="width: 280px"
+        class="unit-select"
         @change="loadBindings"
       >
         <el-option v-for="u in units" :key="u.id" :label="u.name" :value="u" />
@@ -231,11 +234,14 @@ onMounted(() => {
 
     <template v-if="selectedUnit">
       <div class="bind-toolbar">
-        <span class="unit-label">当前房屋：{{ selectedUnit.name }}</span>
+        <div class="unit-context">
+          <span class="field-label">当前房屋</span>
+          <strong class="unit-label">{{ selectedUnit.name }}</strong>
+        </div>
         <el-button v-if="canBind" size="small" type="primary" @click="openBind">绑定业主账号</el-button>
       </div>
 
-      <el-table v-loading="bindingLoading" :data="bindings" border stripe size="small">
+      <el-table v-loading="bindingLoading" :data="bindings" border stripe size="small" class="binding-table">
         <el-table-column label="业主" min-width="120">
           <template #default="{ row }">{{ row.ownerName || row.ownerAccountId }}</template>
         </el-table-column>
@@ -293,15 +299,19 @@ onMounted(() => {
     </template>
     <el-empty v-else description="请先选择房屋" :image-size="60" />
 
-    <el-dialog v-model="bindVisible" title="绑定业主账号" width="440px">
-      <el-form label-width="120px">
+    <el-dialog
+      v-model="bindVisible"
+      title="绑定业主账号"
+      width="min(520px, calc(100vw - var(--spacing-8)))"
+    >
+      <el-form label-position="top">
         <el-form-item label="业主账号">
           <el-select
             v-model="bindForm.ownerAccountId"
             :loading="accountLoading"
             filterable
             placeholder="选择业主账号"
-            style="width: 100%"
+            class="form-control"
           >
             <el-option
               v-for="a in accounts"
@@ -322,10 +332,19 @@ onMounted(() => {
       </template>
     </el-dialog>
 
-    <el-dialog v-model="terminateVisible" title="终止绑定关系" width="440px">
-      <el-form label-width="100px">
+    <el-dialog
+      v-model="terminateVisible"
+      title="终止绑定关系"
+      width="min(520px, calc(100vw - var(--spacing-8)))"
+    >
+      <el-form label-position="top">
         <el-form-item label="失效日期">
-          <el-date-picker v-model="terminateForm.effectiveTo" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+          <el-date-picker
+            v-model="terminateForm.effectiveTo"
+            type="date"
+            value-format="YYYY-MM-DD"
+            class="form-control"
+          />
         </el-form-item>
         <el-form-item label="原因">
           <el-input v-model="terminateForm.reason" maxlength="256" type="textarea" :rows="2" placeholder="选填" />
@@ -336,32 +355,49 @@ onMounted(() => {
         <el-button type="danger" :loading="terminateSubmit" @click="submitTerminate">确认终止</el-button>
       </template>
     </el-dialog>
-  </div>
+  </section>
 </template>
 
 <style scoped>
 .binding-section {
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: var(--spacing-lg);
+  border-radius: var(--radius-md);
+  padding: var(--spacing-6);
   background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
 }
 
 .section-header {
-  margin-bottom: var(--spacing-md);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-4);
+  margin-bottom: var(--spacing-4);
+}
+
+.section-heading {
+  min-width: 0;
+}
+
+.section-kicker {
+  color: var(--color-ai-600);
+  font-size: var(--font-size-secondary);
+  font-weight: 800;
+  letter-spacing: 0.02em;
 }
 
 .section-title {
-  margin: 0;
-  font-size: var(--font-size-lg);
-  font-weight: 600;
+  margin: var(--spacing-1) 0 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h2);
+  line-height: var(--line-height-heading);
 }
 
 .unit-picker {
   display: flex;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-2);
   align-items: center;
-  margin-bottom: var(--spacing-md);
+  margin-bottom: var(--spacing-4);
   flex-wrap: wrap;
 }
 
@@ -373,40 +409,100 @@ onMounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--spacing-md);
+  gap: var(--spacing-4);
+  margin-bottom: var(--spacing-4);
+  flex-wrap: wrap;
+}
+
+.unit-context {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacing-2);
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.field-label {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-secondary);
+  font-weight: 700;
 }
 
 .unit-label {
-  font-weight: 600;
+  min-width: 0;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
 }
 
 .muted {
-  color: var(--color-text-muted);
+  color: var(--color-text-secondary);
 }
 
 .switch-hint {
-  margin-left: var(--spacing-sm);
-  color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
+  margin-left: var(--spacing-2);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-secondary);
+  line-height: var(--line-height-body);
 }
 
 .history-section {
-  margin-top: var(--spacing-lg);
-  padding-top: var(--spacing-md);
+  margin-top: var(--spacing-6);
+  padding-top: var(--spacing-4);
   border-top: 1px dashed var(--color-border);
 }
 
 .history-title {
-  margin: 0 0 var(--spacing-sm);
-  font-size: var(--font-size-md);
-  font-weight: 600;
+  margin: 0 0 var(--spacing-3);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-h3);
+  line-height: var(--line-height-heading);
 }
 
 .history-timeline {
-  padding-left: var(--spacing-sm);
+  padding-left: var(--spacing-2);
 }
 
 .history-current {
-  margin-left: var(--spacing-sm);
+  margin-left: var(--spacing-2);
+}
+
+.unit-select {
+  width: 280px;
+}
+
+.form-control {
+  width: 100%;
+}
+
+.binding-table {
+  overflow-x: auto;
+}
+
+@media (max-width: 767px) {
+  .binding-section {
+    padding: var(--spacing-4);
+  }
+
+  .unit-picker,
+  .bind-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .unit-search,
+  .unit-select,
+  .bind-toolbar :deep(.el-button) {
+    width: 100%;
+  }
+
+  .unit-context {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: var(--spacing-1);
+  }
+
+  .unit-picker :deep(.el-pagination) {
+    align-self: center;
+  }
 }
 </style>
