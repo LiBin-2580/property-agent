@@ -47,6 +47,7 @@ function canPause(scopeType: string): boolean {
 
 // ==================== Controls Tab ====================
 const controlsLoading = ref(false)
+const controlsLoaded = ref(false)
 const controls = ref<AgentControlResponse[]>([])
 const controlsTotal = ref(0)
 const controlPage = ref(1)
@@ -76,6 +77,7 @@ const resumeVersion = ref('')
 
 async function loadControls() {
   controlsLoading.value = true
+  controlsLoaded.value = false
   try {
     const { data } = await listAgentControls({
       query: {
@@ -87,6 +89,7 @@ async function loadControls() {
     if (data) {
       controls.value = data.items ?? []
       controlsTotal.value = data.total ?? 0
+      controlsLoaded.value = true
     }
   } catch (error) {
     ElMessage.error(errorMessage(error, '加载控制项失败'))
@@ -221,15 +224,16 @@ async function doResume() {
 
 // ==================== Failed Tasks Tab ====================
 const failedLoading = ref(false)
+const failedLoaded = ref(false)
 const failedTasks = ref<FailedTaskResponse[]>([])
 const failedTotal = ref(0)
 const failedPage = ref(1)
 const retryableFilter = ref<boolean | undefined>(undefined)
 const summaryStats = computed(() => [
-  { label: '控制项', value: controlsTotal.value, note: '当前范围结果', tone: 'brand' as const, icon: 'document' as const },
-  { label: '运行中', value: controls.value.filter((item) => item.state === 'ACTIVE').length, note: '本页控制项', tone: 'success' as const, icon: 'chart' as const },
-  { label: '失败任务', value: failedTotal.value, note: '当前筛选结果', tone: 'danger' as const, icon: 'alert' as const },
-  { label: '可重试', value: failedTasks.value.filter((item) => item.retryable).length, note: '本页失败任务', tone: 'warning' as const, icon: 'clock' as const },
+  { label: '控制项', value: controlsLoaded.value ? controlsTotal.value : '—', note: '当前范围结果', tone: 'brand' as const, icon: 'document' as const },
+  { label: '运行控制项', value: controlsLoaded.value ? controls.value.filter((item) => item.state === 'ACTIVE').length : '—', note: '本页控制项', tone: 'success' as const, icon: 'chart' as const },
+  { label: '失败任务', value: failedLoaded.value ? failedTotal.value : '—', note: '当前筛选结果', tone: 'danger' as const, icon: 'alert' as const },
+  { label: '可重试', value: failedLoaded.value ? failedTasks.value.filter((item) => item.retryable).length : '—', note: '本页失败任务', tone: 'warning' as const, icon: 'clock' as const },
 ])
 const failureReasons = computed(() => {
   const counts = new Map<string, number>()
@@ -250,6 +254,7 @@ const retryLoading = ref<string | null>(null)
 
 async function loadFailedTasks() {
   failedLoading.value = true
+  failedLoaded.value = false
   try {
     const { data } = await listFailedTasks({
       query: {
@@ -261,6 +266,7 @@ async function loadFailedTasks() {
     if (data) {
       failedTasks.value = data.items ?? []
       failedTotal.value = data.total ?? 0
+      failedLoaded.value = true
     }
   } catch (error) {
     ElMessage.error(errorMessage(error, '加载失败任务失败'))
@@ -381,11 +387,7 @@ onMounted(() => {
       <div>
         <p class="page-path">Agent 中心 / 控制与失败任务</p>
         <h1 class="page-title">控制与失败任务</h1>
-        <p class="page-description">查看控制范围与失败任务，按现有权限处理暂停、恢复、接管和重试。</p>
-      </div>
-      <div class="scope-summary" aria-label="当前可见记录数">
-        <span>控制项 {{ controlsTotal }}</span>
-        <span>失败任务 {{ failedTotal }}</span>
+        <p class="page-description">实时监控 Agent 任务执行情况，处理失败任务，保障业务稳定运行。</p>
       </div>
     </header>
 
@@ -536,7 +538,8 @@ onMounted(() => {
     <section class="agent-support-grid" aria-label="失败任务辅助信息">
       <article class="agent-support-panel">
         <div class="support-heading"><h2>失败原因分布</h2><span>当前页</span></div>
-        <el-empty v-if="!failureReasons.length" description="当前页暂无失败原因" :image-size="54" />
+        <el-empty v-if="failedLoading" description="正在加载失败任务…" :image-size="54" />
+        <el-empty v-else-if="!failureReasons.length" description="当前页暂无失败原因" :image-size="54" />
         <div v-for="[reason, count] in failureReasons" :key="reason" class="support-list-row">
           <span class="support-color-dot" />
           <span class="support-row-label">{{ reason }}</span>
@@ -545,7 +548,8 @@ onMounted(() => {
       </article>
       <article class="agent-support-panel">
         <div class="support-heading"><h2>最近失败任务</h2><span>当前页</span></div>
-        <el-empty v-if="!failedTasks.length" description="当前页暂无任务" :image-size="54" />
+        <el-empty v-if="failedLoading" description="正在加载失败任务…" :image-size="54" />
+        <el-empty v-else-if="!failedTasks.length" description="当前页暂无任务" :image-size="54" />
         <div v-for="task in failedTasks.slice(0, 4)" :key="task.id" class="support-task-row">
           <el-tag :type="statusTagType(task.status)" size="small">{{ failedStatusText(task.status) }}</el-tag>
           <div><strong>{{ task.taskType }}</strong><span>{{ task.lastErrorMessage || task.lastErrorCode || '没有错误摘要' }}</span></div>
@@ -554,14 +558,18 @@ onMounted(() => {
       </article>
       <article class="agent-support-panel">
         <div class="support-heading"><h2>重试概览</h2><span>当前页</span></div>
-        <div class="retry-summary-row"><span>允许重试</span><strong>{{ failedTasks.filter((task) => task.retryable).length }}</strong></div>
-        <div class="retry-summary-row"><span>暂不可重试</span><strong>{{ failedTasks.filter((task) => !task.retryable).length }}</strong></div>
-        <div class="retry-summary-row"><span>已提交重试</span><strong>{{ failedTasks.filter((task) => task.status === 'RETRY_SUBMITTED').length }}</strong></div>
+        <p v-if="failedLoading" class="support-caption">正在加载当前页任务…</p>
+        <template v-else>
+          <div class="retry-summary-row"><span>允许重试</span><strong>{{ failedTasks.filter((task) => task.retryable).length }}</strong></div>
+          <div class="retry-summary-row"><span>暂不可重试</span><strong>{{ failedTasks.filter((task) => !task.retryable).length }}</strong></div>
+          <div class="retry-summary-row"><span>已提交重试</span><strong>{{ failedTasks.filter((task) => task.status === 'RETRY_SUBMITTED').length }}</strong></div>
+        </template>
         <p class="support-caption">具体操作仍以任务状态、权限和服务端校验为准。</p>
       </article>
       <article class="agent-support-panel">
         <div class="support-heading"><h2>任务处理状态</h2><span>当前页</span></div>
-        <el-empty v-if="!visibleFailedStatuses.length" description="当前页暂无状态记录" :image-size="54" />
+        <el-empty v-if="failedLoading" description="正在加载失败任务…" :image-size="54" />
+        <el-empty v-else-if="!visibleFailedStatuses.length" description="当前页暂无状态记录" :image-size="54" />
         <div v-for="entry in visibleFailedStatuses" :key="entry.status" class="support-list-row">
           <span class="support-color-dot" :class="`status-${entry.status.toLowerCase()}`" />
           <span class="support-row-label">{{ entry.label }}</span>
@@ -633,7 +641,7 @@ onMounted(() => {
 <style scoped>
 .agent-control-page {
   display: grid;
-  gap: var(--spacing-5);
+  gap: var(--spacing-4);
 }
 
 .page-header {
@@ -653,15 +661,14 @@ onMounted(() => {
 .page-path,
 .page-description { margin: 0; color: var(--color-text-secondary); }
 .page-path { font-size: var(--font-size-secondary); }
-.scope-summary { display: flex; flex-wrap: wrap; gap: var(--spacing-2); }
-.scope-summary span { padding: var(--spacing-2) var(--spacing-3); border: 1px solid var(--color-brand-200); border-radius: var(--radius-sm); background: var(--color-brand-50); color: var(--color-brand-700); white-space: nowrap; }
-.agent-panel { min-width: 0; padding: var(--spacing-5); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
+.agent-panel { min-width: 0; padding: var(--spacing-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-sm); }
 .agent-panel :deep(.el-table) { width: 100%; }
 .agent-panel :deep(.el-table th.el-table__cell) { background: var(--color-surface-soft); }
-.agent-support-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--spacing-4); }
+.agent-support-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--spacing-3); }
 .agent-support-panel { min-width: 0; padding: var(--spacing-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
 .support-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-2); margin-bottom: var(--spacing-3); }
 .support-heading h2 { margin: 0; font-size: var(--font-size-h3); }
+.support-heading h2::before { display: inline-block; width: 4px; height: 20px; margin-right: var(--spacing-2); border-radius: var(--radius-pill); background: var(--color-brand-600); content: ''; vertical-align: -4px; }
 .support-heading > span { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
 .support-list-row, .retry-summary-row { display: flex; align-items: center; gap: var(--spacing-2); min-height: 38px; border-bottom: 1px solid var(--color-border); }
 .support-list-row:last-child, .retry-summary-row:last-of-type { border-bottom: 0; }
