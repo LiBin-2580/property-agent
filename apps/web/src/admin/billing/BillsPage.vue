@@ -283,7 +283,7 @@ header p { margin: var(--spacing-2) 0 0; color: var(--color-text-secondary); }
 .bill-detail-badges { margin-top: var(--spacing-3); }
 .bill-detail-actions { justify-content: flex-end; align-content: start; }
 .bill-detail-summary-grid { display: grid; grid-column: 1 / -1; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--spacing-3); }
-.bill-detail-summary-card { display: grid; min-width: 0; gap: var(--spacing-1); padding: var(--spacing-3); border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: rgba(255,255,255,.82); }
+.bill-detail-summary-card { display: grid; min-width: 0; gap: var(--spacing-1); padding: var(--spacing-3); border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface-soft); }
 .bill-detail-summary-card span, .bill-detail-summary-card small { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
 .bill-detail-summary-card strong { overflow-wrap: anywhere; color: var(--color-text-primary); font-size: var(--font-size-body); }
 .bill-detail-tabs { padding: 0 var(--spacing-1); }

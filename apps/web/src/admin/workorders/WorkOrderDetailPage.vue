@@ -205,7 +205,7 @@ onMounted(load)
               <div><dt>分类结果</dt><dd>{{ detail.category || '未提供' }}</dd></div>
               <div><dt>分类置信度</dt><dd>{{ confidenceText }}</dd></div>
               <div><dt>风险等级</dt><dd><el-tag size="small" :type="riskTagType(detail.riskLevel)">{{ WORK_ORDER_RISK_TEXT[detail.riskLevel] || detail.riskLevel }}</el-tag></dd></div>
-              <div><dt>决策/执行状态</dt><dd>{{ decisionPath }}</dd></div>
+              <div><dt>决策/执行记录</dt><dd>{{ decisionPath }}</dd></div>
               <div><dt>推荐维修人员</dt><dd>{{ detail.recommendedRepairerName || '未提供' }}</dd></div>
               <div><dt>分类时间</dt><dd>{{ detail.classifiedAt ? formatTime(detail.classifiedAt) : '未提供' }}</dd></div>
               <div class="detail-kv-item-full"><dt>推荐理由</dt><dd>{{ detail.recommendationReason || '未提供' }}</dd></div>
@@ -282,7 +282,7 @@ onMounted(load)
 .detail-badges { display: flex; flex-wrap: wrap; gap: var(--spacing-2); margin-top: var(--spacing-3); }
 .detail-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--spacing-2); }
 .detail-summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--spacing-3); margin-top: var(--spacing-5); }
-.detail-summary-card { display: grid; min-width: 0; gap: var(--spacing-1); padding: var(--spacing-3); border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: rgba(255,255,255,.82); }
+.detail-summary-card { display: grid; min-width: 0; gap: var(--spacing-1); padding: var(--spacing-3); border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface-soft); }
 .detail-summary-card span, .detail-summary-card small { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
 .detail-summary-card strong { overflow-wrap: anywhere; color: var(--color-text-primary); font-size: var(--font-size-body); }
 .detail-tabs { min-width: 0; padding: 0 var(--spacing-4) var(--spacing-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }

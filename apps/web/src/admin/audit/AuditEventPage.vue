@@ -483,7 +483,7 @@ onMounted(load)
 .audit-detail-identity h2 { margin: var(--spacing-2) 0 0; overflow-wrap: anywhere; color: var(--color-text-primary); font-size: var(--font-size-h2); }
 .audit-detail-badges { display: flex; flex-wrap: wrap; gap: var(--spacing-2); margin-top: var(--spacing-3); }
 .audit-detail-summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--spacing-3); }
-.audit-detail-summary-card { display: grid; min-width: 0; gap: var(--spacing-1); padding: var(--spacing-3); border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: rgba(255,255,255,.82); }
+.audit-detail-summary-card { display: grid; min-width: 0; gap: var(--spacing-1); padding: var(--spacing-3); border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface-soft); }
 .audit-detail-summary-card span, .audit-detail-summary-card small { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
 .audit-detail-summary-card strong { overflow-wrap: anywhere; color: var(--color-text-primary); font-size: var(--font-size-body); }
 .audit-detail-tabs { padding: 0 var(--spacing-1); }
