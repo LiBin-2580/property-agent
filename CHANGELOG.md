@@ -1,7 +1,7 @@
 ---
 title: 变更日志
 status: Active
-version: 1.13.6
+version: 1.13.7
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -37,6 +37,8 @@ related_documents:
 - 依赖安全收口：根 `package.json` 增加 overrides，把 DCloud 构建链锁定的 9 组高危传递依赖提升到修复版本（`@babel/core` 7.25.2→7.29.7、`@intlify/*` 9.1.9→9.14.5、`adm-zip` 0.5.16→0.6.1、`ws` 8.18.0→8.21.3、`express` 4.20.0→4.22.3、`jpeg-js` 0.3.7→0.4.4、`path-to-regexp` 0.1.10→0.1.13、`postcss` 8.5.6→8.5.28、`postcss-selector-parser` 6.1.2→6.1.4），`npm audit` 高威胁项由 13 降至 1；剩余 1 个 high 为 Vite 5.2.8 dev-server 类漏洞（`vite-plugin-uni` peer 精确锁定，无法经 overrides 覆盖，不影响 `uni build` 产物），正式微信发布前必须随 DCloud 基线升级处理。对仍由 DCloud 精确锁定、无法修复的本地构建依赖（Vite 5.2.8、esbuild 0.20.2、phin 2.9.3）及测试工具 Vitest 3.2.7 采用逐包逐版本、2026-10-31 到期的 OSV 例外（ADR-017；Vitest 4.1.11 因 npm 全新解析丢依赖链回退 3.2.7）。修复 `vitest.config.ts` 在含中文路径下 `@` 别名解析失败（改用 `fileURLToPath`）。安全扫描和全历史密钥扫描继续阻塞新增问题；例外仅适用于本地演示，不能作为正式发布批准。
 
 ### Fixed
+
+- 审批版本冲突恢复：审批操作遇到对象状态或版本并发变化时，页面按稳定错误码刷新列表并重新读取当前详情，不再因 `VERSION_CONFLICT` 文案不含“状态”而停留在旧审批快照。
 
 - 维修图片上传：补齐维修端附件接口与本人分配权限检查；HTTP 上传限制与单图 10 MiB/最多 9 张的业务限制对齐，超限返回明确错误，并发上传按工单串行校验容量。
 - 本地 Nginx API 代理允许 91 MiB multipart 请求，避免合法图片被默认 1 MiB 限制拦截；Java 的单图大小、总数和权限限制继续生效，代理链路正反测试已通过。

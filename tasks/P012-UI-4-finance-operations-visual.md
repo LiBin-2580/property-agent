@@ -85,7 +85,7 @@ Blocking：无。
 
 - 待审批/全部/我的 Tab、分页、详情读取和维修人员加载 API 不变。
 - `canApproveApproval`、`canWithdrawApproval` helper 与当前角色输入不变；审批操作继续携带 `If-Match`，批准继续使用稳定 `Idempotency-Key`。
-- `terminal` 状态继续禁止审批操作；当前实现仅在错误信息包含“状态”时刷新列表并重新打开详情，不执行旧动作。由 `If-Match` 导致的 `VERSION_CONFLICT` 当前不会自动刷新，这是既有恢复缺口，另开任务处理，本批不扩大范围或宣称已覆盖全部 409。
+- `terminal` 状态继续禁止审批操作；UI-4 完成时发现 `VERSION_CONFLICT` 不会刷新，该既有缺口随后由独立 UI-4a 恢复任务修复，当前 `STATE_CONFLICT` 与 `VERSION_CONFLICT` 均重新读取列表和详情，不执行旧动作。
 - 审批卡片支持 Tab 聚焦，并以 Enter/Space 打开详情；风险等级、对象快照、预计副作用和操作者信息保持可见。
 
 ## 视觉约束
@@ -101,7 +101,7 @@ Blocking：无。
 `finance-admin-visual.spec.ts` 从 Vue raw source 检查：
 
 1. Legacy alias 完整零命中，特别是精确拦截 `--color-text`，不误伤活动的 `--color-text-primary`、`--color-text-regular`、`--color-text-secondary` 等后缀；同时阻止 hex、硬编码 font、非 Token `box-shadow` 和模板 inline spacing。
-2. 五页仍保留关键 API/handler、现有 `ROLE-*` helper、`If-Match`、`Idempotency-Key`、预览异常门禁、金额分配校验、当前“状态”错误分支刷新和审批终态门禁；不把该分支扩大解释为 `VERSION_CONFLICT` 自动恢复。
+2. 五页仍保留关键 API/handler、现有 `ROLE-*` helper、`If-Match`、`Idempotency-Key`、预览异常门禁、金额分配校验、审批冲突刷新和终态门禁。
 3. 560/640/700px Drawer/Dialog 具备 viewport 宽度约束；账单生成摘要和缴费分配在窄屏有单列表达；审批卡提供 Tab/Enter/Space 入口。
 
 首轮在生产页面尚未迁移时应红灯，记录 Legacy alias、Bills 硬编码阴影和缺少窄屏/键盘表达的证据；生产页面完成后重跑并作为本批视觉门禁之一。
@@ -130,7 +130,7 @@ git diff --check
 - 不修改上述 5 个生产页面之外的生产文件、路由、API、角色权限、状态机、金额算法或后端。
 - 不通过删除行为断言、跳过测试或放宽 Legacy 正则来制造绿灯。
 - 不裁决 Product Design/路由已有权限差异；需要权限调整时另开产品/权限任务。
-- 不把当前“状态”错误分支刷新描述扩大为所有 409；`VERSION_CONFLICT` 自动刷新缺口保留给独立恢复任务。
+- 不把审批冲突恢复扩大到其它 409；仅稳定错误码 `STATE_CONFLICT` 与 `VERSION_CONFLICT` 触发刷新。
 - 不把自动测试结果当作 UI-10 人工截图验收，不在本批新增依赖或图标/字体。
 
 ## 实施结果
@@ -140,5 +140,5 @@ git diff --check
 - 账单生成在 `1279px` 以下进入两列、`767px` 以下进入单列；560/680/480px Dialog 与 640/700px Drawer 均增加 viewport 约束；缴费分配在窄屏改为单列。
 - 新增 `finance-admin-visual.spec.ts`，视觉与关键行为契约 6/6；连同 billing/collection/approval 逻辑定向测试共 45/45，通过 Web 全量 140/140、typecheck、Lint（0 error/59 个存量 warning）、生产构建和 `git diff --check`。
 - 两路独立 Review 发现并修复账单生成窄桌面溢出、审批风险等级硬编码与测试假绿问题；最终均为 `Ready`，无 P1/P2。
-- 已知恢复缺口：审批 `VERSION_CONFLICT` 当前不会自动刷新列表/详情；该行为在 UI-4 前已存在，超出纯视觉授权，需另开恢复任务。状态冲突的既有刷新行为保持不变。
+- UI-4 Review 发现的审批 `VERSION_CONFLICT` 恢复缺口已在后续独立 UI-4a 任务中以稳定错误码判断和聚焦测试修复；视觉任务本身未借机改变审批权限、状态机或写操作。
 - UI-10 截图验收继续保持 Pending，未以静态测试或构建结果替代人工视觉结论。
