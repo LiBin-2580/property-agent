@@ -36,6 +36,7 @@ related_documents:
 | `AGENTS.md` | Codex 工作规则、任务路由和完成门禁 | Active | 李彬 |
 | `CLAUDE.md` | Claude Code 适配入口，复用 `AGENTS.md` 和项目级 Skill | Active | 李彬 |
 | `README.md` | 项目说明、安装、运行和文档入口 | Active | 李彬 |
+| `apps/miniapp/README.md` | 业主/维修微信小程序的本地开发、构建和演示入口；实现状态以 `docs/CURRENT.md` 与 P013 实施计划为准 | Active | 曾旭辉 |
 | `CONTRIBUTING.md` | 双人协作、分支、PR 和 Review 规则 | Active | 李彬 |
 | `.env.example` | 环境变量契约 | Active | 李彬 |
 | `CHANGELOG.md` | 已交付用户可见变化 | Active | 李彬 |
