@@ -13,6 +13,7 @@ import { errorMessage } from '@/shared/api/errors'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 
 const loading = ref(false)
+const arrearsLoading = ref(false)
 const tasks = ref<CollectionTaskResponse[]>([])
 const arrears = ref<ArrearsItemResponse[]>([])
 const total = ref(0)
@@ -22,10 +23,10 @@ const detailVisible = ref(false)
 const detail = ref<CollectionTaskResponse | null>(null)
 const activeTab = ref('tasks')
 const summaryStats = computed(() => [
-  { label: '催缴任务', value: total.value, note: '当前筛选结果', tone: 'brand' as const, icon: 'document' as const },
-  { label: '进行中', value: tasks.value.filter((item) => item.status === 'ACTIVE').length, note: '本页任务', tone: 'warning' as const, icon: 'clock' as const },
-  { label: '已完成', value: tasks.value.filter((item) => item.status === 'COMPLETED').length, note: '本页任务', tone: 'success' as const, icon: 'chart' as const },
-  { label: '欠费记录', value: arrears.value.length, note: '已加载记录', tone: 'danger' as const, icon: 'alert' as const },
+  { label: '催缴任务', value: loading.value ? '—' : total.value, note: '当前筛选结果', tone: 'brand' as const, icon: 'document' as const },
+  { label: '进行中', value: loading.value ? '—' : tasks.value.filter((item) => item.status === 'ACTIVE').length, note: '当前页任务', tone: 'warning' as const, icon: 'clock' as const },
+  { label: '已完成', value: loading.value ? '—' : tasks.value.filter((item) => item.status === 'COMPLETED').length, note: '当前页任务', tone: 'success' as const, icon: 'chart' as const },
+  { label: '欠费记录', value: arrearsLoading.value ? '—' : arrears.value.length, note: '当前已加载记录', tone: 'danger' as const, icon: 'alert' as const },
 ])
 
 const STATUS_TEXT: Record<string, string> = { ACTIVE: '活跃', PAUSED: '已暂停', COMPLETED: '已完成', CANCELLED: '已取消' }
@@ -43,13 +44,20 @@ async function loadTasks() {
 }
 
 async function loadArrears() {
+  arrearsLoading.value = true
   try {
     const q: Record<string, unknown> = { offset: 0, limit: 100 }
     if (query.arrearsDaysMin !== undefined) q.arrearsDaysMin = query.arrearsDaysMin
     if (query.arrearsDaysMax !== undefined) q.arrearsDaysMax = query.arrearsDaysMax
     const { data } = await listArrears({ query: q as { offset: number; limit: number; arrearsDaysMin?: number; arrearsDaysMax?: number } })
     if (data) { arrears.value = data.items }
-  } catch (err) { ElMessage.error(errorMessage(err, '加载欠费清单失败')) }
+  } catch (err) { ElMessage.error(errorMessage(err, '加载欠费清单失败')) } finally { arrearsLoading.value = false }
+}
+
+function resetTaskFilters() {
+  query.status = ''
+  page.value = 1
+  loadTasks()
 }
 
 async function openDetail(row: CollectionTaskResponse) {
@@ -74,14 +82,15 @@ onMounted(() => { loadTasks(); loadArrears() })
     <PrototypeStatGrid :items="summaryStats" />
 
     <section class="collection-panel" aria-label="催缴任务与欠费清单">
-      <div class="panel-heading"><h2>催缴任务</h2><span>当前筛选共 {{ total }} 条任务</span></div>
+      <div class="panel-heading"><h2>催缴任务列表</h2><span>当前筛选共 {{ total }} 条任务</span></div>
       <el-tabs v-model="activeTab">
         <el-tab-pane label="催缴任务" name="tasks">
           <div class="toolbar">
-            <el-select v-model="query.status" clearable placeholder="全部状态" @change="loadTasks">
+            <el-select v-model="query.status" clearable placeholder="全部状态">
               <el-option v-for="(label, key) in STATUS_TEXT" :key="key" :label="label" :value="key" />
             </el-select>
-            <el-button @click="loadTasks">刷新</el-button>
+            <el-button type="primary" @click="page = 1; loadTasks()">查询</el-button>
+            <el-button @click="resetTaskFilters">重置</el-button>
           </div>
 
           <el-table v-loading="loading" :data="tasks" border>
@@ -107,9 +116,10 @@ onMounted(() => { loadTasks(); loadArrears() })
 
         <el-tab-pane label="欠费清单" name="arrears">
           <div class="toolbar">
-            <el-input-number v-model="query.arrearsDaysMin" :min="0" placeholder="最少逾期天数" clearable @change="loadArrears" />
-            <el-input-number v-model="query.arrearsDaysMax" :min="0" placeholder="最多逾期天数" clearable @change="loadArrears" />
-            <el-button @click="loadArrears">刷新</el-button>
+            <el-input-number v-model="query.arrearsDaysMin" :min="0" placeholder="最少逾期天数" clearable />
+            <el-input-number v-model="query.arrearsDaysMax" :min="0" placeholder="最多逾期天数" clearable />
+            <el-button type="primary" @click="loadArrears">查询</el-button>
+            <el-button @click="query.arrearsDaysMin = undefined; query.arrearsDaysMax = undefined; loadArrears()">重置</el-button>
           </div>
 
           <el-table :data="arrears" border>
@@ -128,30 +138,29 @@ onMounted(() => { loadTasks(); loadArrears() })
       </el-tabs>
     </section>
 
-    <section class="collection-support-grid" aria-label="催缴辅助信息">
+    <section class="collection-support-grid" aria-label="催缴趋势与辅助信息">
       <article class="collection-support-panel">
-        <div class="support-heading"><h2>逾期情况</h2><span>已加载欠费清单</span></div>
-        <el-empty v-if="!arrears.length" description="当前没有欠费记录" :image-size="54" />
+        <div class="support-heading"><h2>回款趋势</h2><span>统计接口待接入</span></div>
+        <el-empty description="当前没有回款趋势统计，待 API 提供时间序列数据" :image-size="54" />
+      </article>
+      <article class="collection-support-panel">
+        <div class="support-heading"><h2>催缴阶段</h2><span>系统阶段枚举</span></div>
+        <div v-for="[stage, label] in Object.entries(STAGE_TEXT)" :key="stage" class="stage-preview-row">
+          <span>{{ label }}</span><el-tag size="small" effect="plain">DAY_{{ stage }}</el-tag>
+        </div>
+      </article>
+      <article class="collection-support-panel">
+        <div class="support-heading"><h2>逾期情况</h2><span>当前已加载欠费记录</span></div>
+        <el-empty v-if="arrearsLoading" description="正在加载欠费记录" :image-size="54" />
+        <el-empty v-else-if="!arrears.length" description="当前没有欠费记录" :image-size="54" />
         <div v-for="row in [...arrears].sort((a, b) => b.arrearsDays - a.arrearsDays).slice(0, 4)" :key="row.billId" class="arrears-preview-row">
           <span><strong>{{ row.ownerName || '业主' }}</strong><small>{{ row.unitName }}</small></span>
           <b>{{ row.arrearsDays }} 天</b>
         </div>
       </article>
       <article class="collection-support-panel">
-        <div class="support-heading"><h2>催缴阶段</h2><span>系统阶段</span></div>
-        <div v-for="[stage, label] in Object.entries(STAGE_TEXT)" :key="stage" class="stage-preview-row">
-          <span>{{ label }}</span><el-tag size="small" effect="plain">DAY_{{ stage }}</el-tag>
-        </div>
-      </article>
-      <article class="collection-support-panel">
-        <div class="support-heading"><h2>任务状态分布</h2><span>当前页</span></div>
-        <div v-for="(label, status) in STATUS_TEXT" :key="status" class="collection-status-row">
-          <span>{{ label }}</span><strong>{{ tasks.filter((task) => task.status === status).length }}</strong>
-        </div>
-      </article>
-      <article class="collection-support-panel">
-        <div class="support-heading"><h2>最近沟通</h2></div>
-        <el-empty description="沟通记录请在催缴任务详情查看" :image-size="54" />
+        <div class="support-heading"><h2>最近沟通记录</h2><span>记录列表 API 待接入</span></div>
+        <el-empty description="暂未提供催缴沟通记录列表，请在任务详情查看提醒记录" :image-size="54" />
       </article>
     </section>
 
@@ -214,7 +223,7 @@ header p:last-child {
 }
 .page-path { margin: 0; color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
 .collection-panel { min-width: 0; padding: var(--spacing-5); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
-.collection-support-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--spacing-4); }
+.collection-support-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-4); }
 .collection-support-panel { min-width: 0; padding: var(--spacing-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
 .support-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-2); margin-bottom: var(--spacing-3); }
 .support-heading h2 { margin: 0; font-size: var(--font-size-h3); }
@@ -223,9 +232,7 @@ header p:last-child {
 .arrears-preview-row span { display: grid; min-width: 0; gap: var(--spacing-1); }
 .arrears-preview-row small { overflow: hidden; color: var(--color-text-secondary); font-size: var(--font-size-secondary); text-overflow: ellipsis; white-space: nowrap; }
 .arrears-preview-row b { flex: 0 0 auto; color: var(--color-danger-text); }
-.stage-preview-row:last-child, .collection-status-row:last-child { border-bottom: 0; }
-.collection-status-row span { color: var(--color-text-secondary); }
-.collection-status-row strong { color: var(--color-text-primary); }
+.stage-preview-row:last-child { border-bottom: 0; }
 .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-3); margin-bottom: var(--spacing-4); }
 .panel-heading h2 { margin: 0; font-size: var(--font-size-h3); }
 .panel-heading span { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
