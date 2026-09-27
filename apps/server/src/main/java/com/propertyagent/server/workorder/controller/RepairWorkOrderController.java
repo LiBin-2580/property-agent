@@ -6,8 +6,10 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -31,4 +33,10 @@ public class RepairWorkOrderController {
     public WorkOrderDtos.RepairProgressResponse progress(@PathVariable UUID workOrderId, @Valid @RequestBody WorkOrderDtos.RepairProgressRequest request) { return service.addRepairProgress(workOrderId, request); }
     @PostMapping("/{workOrderId}/complete")
     public WorkOrderDtos.RepairWorkOrderResponse complete(@PathVariable UUID workOrderId, @RequestHeader("If-Match") String ifMatch, @Valid @RequestBody WorkOrderDtos.RepairCompleteRequest request) { return service.completeWorkOrder(workOrderId, ifMatch, request); }
+    @PostMapping("/{workOrderId}/attachments")
+    @ResponseStatus(HttpStatus.CREATED)
+    public List<WorkOrderDtos.FileReference> uploadAttachments(@PathVariable UUID workOrderId,
+            @RequestParam("files") List<MultipartFile> files) {
+        return service.uploadRepairAttachments(workOrderId, files);
+    }
 }

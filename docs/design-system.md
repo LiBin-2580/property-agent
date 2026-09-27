@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent 统一设计系统（可信智能运营）
 status: Active
-version: 2.1.0
+version: 2.1.1
 owner: 李彬
 reviewers:
   - 李彬（项目负责人确认视觉方向）
-last_updated: 2026-09-25
+last_updated: 2026-09-27
 last_reviewed: 2026-09-25
 source_of_truth_for:
   - 管理端、业主端与维修端的统一视觉基线
@@ -334,10 +334,11 @@ BlinkMacSystemFont, Segoe UI, sans-serif
 
 ### 11.2 移动端/小程序
 
-- 在小程序技术方案确认后，必须建立全局 WXSS Token 文件，语义名称和值与本文一致。
+- 小程序技术方案已由 Active Feature/ADR/System Design 确认，现有 uni-app 工程在 `apps/miniapp`；必须建立全局 WXSS Token 文件，语义名称和值与本文一致。
 - 小程序可以使用平台原生组件或已批准组件库，但最终视觉必须映射到本文 Token。
 - 不得把管理端 Element Plus 组件结构机械翻译成小程序；业务语义统一，组件形态服从移动端场景。
-- 小程序框架、目录和构建工具不在本文确定，以后续 Active System Design/ADR 为准。
+- 页面水平安全间距不小于 24rpx；业主触控目标至少 44px，维修主操作优先 48px；适配底部安全区，375/390 宽度不得横向滚动。
+- 底部导航只承载已确认页面：业主首页/报修/账单/物业服务，维修工作台/工单/我的。
 
 ### 11.3 Legacy 迁移
 
@@ -407,3 +408,4 @@ PR/Review 至少检查：
 | 2.0.1 | 2026-09-25 | 加深危险语义色以满足浅危险底和白底正文的 WCAG AA 对比度要求 | Superseded |
 | 2.0.2 | 2026-09-25 | 提升键盘焦点指示对比度并区分输入 placeholder 与禁用文字映射 | Superseded |
 | 2.1.0 | 2026-09-25 | 负责人同意管理端按 15 菜单原型提高还原度；增加管理端局部蓝色 Token、228px 导航、指标卡和面板几何及同屏对照门禁，移动端共享基线不变 | Active |
+| 2.1.1 | 2026-09-27 | 校准已落地 uni-app 小程序的安全间距、触控目标、底部安全区与导航范围；管理端原型局部规则保持不变 | Active |

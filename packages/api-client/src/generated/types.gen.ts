@@ -3781,9 +3781,9 @@ export type GetRepairWorkOrderData = {
 
 export type GetRepairWorkOrderErrors = {
     /**
-     * 非分配给本人的工单 code=FORBIDDEN
+     * 工单不存在或非分配给本人 code=NOT_FOUND
      */
-    403: ProblemDetails;
+    404: ProblemDetails;
 };
 
 export type GetRepairWorkOrderError = GetRepairWorkOrderErrors[keyof GetRepairWorkOrderErrors];
@@ -3813,6 +3813,10 @@ export type AcceptWorkOrderData = {
 };
 
 export type AcceptWorkOrderErrors = {
+    /**
+     * 工单不存在或非分配给本人 code=NOT_FOUND
+     */
+    404: ProblemDetails;
     /**
      * RFC 9457 错误响应
      */
@@ -3847,6 +3851,10 @@ export type RejectAssignmentData = {
 
 export type RejectAssignmentErrors = {
     /**
+     * 工单不存在或非分配给本人 code=NOT_FOUND
+     */
+    404: ProblemDetails;
+    /**
      * RFC 9457 错误响应
      */
     409: ProblemDetails;
@@ -3871,6 +3879,15 @@ export type AddRepairProgressData = {
     query?: never;
     url: '/repair/work-orders/{workOrderId}/progress';
 };
+
+export type AddRepairProgressErrors = {
+    /**
+     * 工单不存在或非分配给本人 code=NOT_FOUND
+     */
+    404: ProblemDetails;
+};
+
+export type AddRepairProgressError = AddRepairProgressErrors[keyof AddRepairProgressErrors];
 
 export type AddRepairProgressResponses = {
     /**
@@ -3897,6 +3914,10 @@ export type CompleteWorkOrderData = {
 };
 
 export type CompleteWorkOrderErrors = {
+    /**
+     * 工单不存在或非分配给本人 code=NOT_FOUND
+     */
+    404: ProblemDetails;
     /**
      * RFC 9457 错误响应
      */
@@ -3937,6 +3958,10 @@ export type UploadRepairWorkOrderAttachmentsErrors = {
      * 非分配给本人的工单 code=FORBIDDEN
      */
     403: unknown;
+    /**
+     * 工单不存在 code=NOT_FOUND
+     */
+    404: ProblemDetails;
 };
 
 export type UploadRepairWorkOrderAttachmentsError = UploadRepairWorkOrderAttachmentsErrors[keyof UploadRepairWorkOrderAttachmentsErrors];

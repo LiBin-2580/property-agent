@@ -50,6 +50,11 @@ function verifyDaily() {
   run({ name: '前端构建（vite build）' }, npmCmd, ['run', 'build:web'])
   run({ name: '前端单元测试（vitest）' }, npmCmd, ['run', 'test:web'])
 
+  // P012 小程序：严格类型、请求适配单元测试和微信小程序构建。
+  run({ name: '小程序类型检查（vue-tsc）' }, npmCmd, ['run', 'typecheck:miniapp'])
+  run({ name: '小程序单元测试（vitest）' }, npmCmd, ['run', 'test:miniapp'])
+  run({ name: '小程序构建（uni-app mp-weixin）' }, npmCmd, ['run', 'build:miniapp'])
+
   // 契约：OpenAPI 规范校验（TEST-CON-001）与生成 Client 一致性（TEST-CON-002）
   // Redocly 的版本检查在部分 Windows/Node 组合退出时触发 libuv async handle
   // 断言；CI=1 仅关闭联网版本检查，不改变 OpenAPI lint 规则或结果。
@@ -81,7 +86,9 @@ function verifySecurity() {
   }
 
   // 依赖漏洞扫描：根 package-lock.json、apps/server/pom.xml、agent-runtime/uv.lock（v2.4+ 发现漏洞默认退出码 1）
-  run({ name: '依赖漏洞扫描（osv-scanner）' }, osvScanner, ['scan', '.'], ROOT)
+  // Exact, expiring DCloud build-tool exceptions are reviewed in osv-scanner.toml.
+  // The scan remains blocking for every new package/version/advisory.
+  run({ name: '依赖漏洞扫描（osv-scanner）' }, osvScanner, ['scan', '--config', 'osv-scanner.toml', '.'], ROOT)
 
   // 密钥扫描：当前 Git 仓库全部提交与工作区（占位值/测试假密钥白名单见 .gitleaks.toml）
   run({ name: '密钥扫描（gitleaks）' }, gitleaks, ['detect', '--source', '.', '--config', '.gitleaks.toml', '--redact', '--no-banner'], ROOT)

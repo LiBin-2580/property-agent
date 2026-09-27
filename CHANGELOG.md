@@ -1,11 +1,11 @@
 ---
 title: 变更日志
 status: Active
-version: 1.12.24
+version: 1.13.4
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-25
+last_updated: 2026-09-27
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 已交付用户可见变化
@@ -20,6 +20,10 @@ related_documents:
 格式遵循 Added、Changed、Fixed、Removed、Security 分类。
 
 ## Unreleased
+
+### Added
+
+- 业主端与维修端微信小程序首期（P013，PR #43）：新增 `apps/miniapp`，复用现有 Session + CSRF 认证和 API；业主可查看房屋、账单、报修与物业对话并发起报修，维修人员可处理本人分配工单。原业主/维修 Web 保留为回退入口。
 
 ### Changed
 
@@ -40,6 +44,14 @@ related_documents:
 - 工作台“当前账号待审批”数字现与同账号待审批队列一致，按既有角色可见范围计数，不再暴露无权查看的财务审批数量；审批队列权限与审批操作保持不变。
 
 - Agent 回复最终刷新：业主端与管理端公共轮询改为先加载详情、再按最新 processingState 停止；终态前刷新失败或异常时保留轮询并在下一周期重试，避免后端已有回复但前端永久缺失气泡。
+
+- 维修工单契约校准：非本人或不存在工单统一返回 404，附件接口保留非本人 403；OpenAPI v1.1.9 与生成 Client 同步。
+
+- 维修图片上传补齐本人分配权限检查、单图 10 MiB/最多 9 张限制与明确错误；Nginx multipart 限制调整至 91 MiB。
+
+### Security
+
+- 小程序构建依赖按 ADR-017 登记有到期时间的 OSV 例外，升级可修复的高危传递依赖；剩余 DCloud 锁定依赖例外须于 2026-10-31 或正式发布前清理，不构成正式发布批准。
 
 - 演示环境重置：Bash/PowerShell 入口现在要求显式确认，以单事务和 `ON_ERROR_STOP` 清理完整业务、Agent、审计与 Session 状态，重启并检查 Java、Agent Runtime、Web；终端不再打印演示密码。
 

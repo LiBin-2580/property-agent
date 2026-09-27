@@ -1,11 +1,11 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.88.0
+version: 1.88.1
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-25
+last_updated: 2026-09-27
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 文档清单
@@ -48,17 +48,17 @@ related_documents:
 | 文档 | 权威范围 | 状态 | 负责人 |
 |---|---|---|---|
 | `docs/01-project-context.md` | 产品定位、用户、问题、长期边界和约束 | Active | 李彬 |
-| `docs/02-v1-prd.md` | 完整 V1 范围、需求和产品验收目标 | Active | 李彬 |
-| `docs/03-product-design.md` | 页面、流程、交互和页面状态 | Active | 李彬 |
+| `docs/02-v1-prd.md` | 完整 V1 范围、需求和产品验收目标（Active v1.1.1） | Active | 李彬 |
+| `docs/03-product-design.md` | 页面、流程、交互和页面状态（Active v1.1.2） | Active | 李彬 |
 | `docs/04-domain-model.md` | 实体、状态机和业务不变量 | Active | 李彬 |
 | `docs/05-system-design.md` | 架构、模块、依赖和工程约束 | Active | 李彬 |
-| `docs/06-api-contract.yaml` | HTTP API 字段和协议（Active v1.1.8） | Active | 李彬 |
+| `docs/06-api-contract.yaml` | HTTP API 字段和协议（Active v1.1.9） | Active | 李彬 |
 | `docs/07-ai-agent-spec.md` | Agent 行为、工具权限、降级和评测（Active v1.3.7） | Active | 李彬 |
-| `docs/08-quality-spec.md` | 测试、质量门禁和验收方法（Active v1.3.13） | Active | 李彬 |
+| `docs/08-quality-spec.md` | 测试、质量门禁和验收方法（Active v1.4.3） | Active | 李彬 |
 | `docs/09-delivery-plan.md` | 完整 V1 里程碑和交付顺序 | Active | 李彬 |
 | `docs/traceability-matrix.md` | 需求到设计、API、验收和测试的映射 | Active | 李彬 |
-| `docs/design-system.md` | 三端“可信智能运营”视觉基线：Design Token、布局、Agent/Risk 语义与 Review 门禁（Active v2.1.0，管理端原型局部规则） | Active | 李彬 |
-| `docs/coding-conventions.md` | Java、Python 与三端前端编码约定（含管理端局部 Token 与截图 Review 纪律，Active v1.4.0） | Active | 李彬 |
+| `docs/design-system.md` | 三端“可信智能运营”视觉基线：Design Token、布局、Agent/Risk 语义与 Review 门禁（Active v2.1.1，含管理端原型局部规则及小程序基线） | Active | 李彬 |
+| `docs/coding-conventions.md` | Java、Python 与三端前端编码约定（含管理端局部 Token、小程序工程约定及截图 Review 纪律，Active v1.4.1） | Active | 李彬 |
 
 ## 过程文档
 
@@ -86,6 +86,8 @@ related_documents:
 - `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.2.0；三端可信智能运营视觉迁移总控，管理端 P014 采用原型蓝局部规则，保留移动端与三端最终收口）
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均完成，负责人接受验收豁免）
 - `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.3；七页返工已签收，P014-UI-7 细节复核及 UI-12 管理端高还原进行中；导入页和工作台待负责人视觉验收；API 候选登记并延期至 UI 高还原收口后评审）
+- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.2；业主端与维修端微信小程序首期已合入 main，正式录屏及 OSV 例外清理 Pending）
+- `docs/features/F001-owner-repair-miniapp.md`（Active；业主/维修微信小程序渠道增量需求 FR-MP-001～006）
 
 Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~17、P007→V18~V20、P008→V21~V22、P009→V23~V24（已确认占用），见 `docs/PLANS.md` §2。
 
@@ -105,6 +107,8 @@ Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~17�
 - `docs/decisions/ADR-012-infrastructure-security-reliability.md`：确认单机 Docker Compose 比赛拓扑、私有对象存储与文件上限、服务端 Session + CSRF，以及 RPO/RTO 和恢复演练基线。
 - `docs/decisions/ADR-013-internal-service-auth.md`：确认内部服务间认证采用 `X-Service-Id + X-Timestamp + X-Nonce + X-Body-Hash + HMAC-SHA256` 签名，±5 分钟时间窗口、Nonce 去重、双密钥轮换（宽限期 24 小时），失败统一 401。
 - `docs/decisions/ADR-014-m4-customer-service-runtime-boundaries.md`：冻结 M4 客服 Tool 安全语义、M4 报修/缴费转人工、Java `reply-message` 前置任务和 Checkpoint metadata 重启恢复边界。
+- `docs/decisions/ADR-016-owner-repair-miniapp.md`：确认业主端与维修端微信小程序复用现有认证/API，原移动 Web 继续作为回退入口。
+- `docs/decisions/ADR-017-dcloud-build-security-exceptions.md`：登记小程序构建链中无法立即升级的依赖例外、范围和到期条件。
 
 ## 基础阅读顺序
 

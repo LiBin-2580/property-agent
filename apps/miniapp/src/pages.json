@@ -1,0 +1,48 @@
+{
+  "pages": [
+    {
+      "path": "pages/login/index",
+      "style": {
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/poc/index",
+      "style": {
+        "navigationBarTitleText": "认证验证",
+        "navigationBarBackgroundColor": "#2563eb",
+        "navigationBarTextStyle": "white"
+      }
+    }
+  ],
+  "subPackages": [
+    {
+      "root": "pages-owner",
+      "pages": [
+        { "path": "home/index", "style": { "navigationStyle": "custom" } },
+        { "path": "work-orders/index", "style": { "navigationBarTitleText": "我的报修", "enablePullDownRefresh": true } },
+        { "path": "work-orders/create", "style": { "navigationBarTitleText": "新建报修" } },
+        { "path": "work-orders/detail", "style": { "navigationBarTitleText": "报修详情" } },
+        { "path": "bills/index", "style": { "navigationBarTitleText": "物业账单", "enablePullDownRefresh": true } },
+        { "path": "bills/detail", "style": { "navigationBarTitleText": "账单详情" } },
+        { "path": "conversations/index", "style": { "navigationBarTitleText": "物业服务", "enablePullDownRefresh": true } },
+        { "path": "conversations/detail", "style": { "navigationBarTitleText": "物业对话" } }
+      ]
+    },
+    {
+      "root": "pages-repair",
+      "pages": [
+        { "path": "home/index", "style": { "navigationStyle": "custom" } },
+        { "path": "work-orders/index", "style": { "navigationBarTitleText": "我的维修工单", "enablePullDownRefresh": true } },
+        { "path": "work-orders/detail", "style": { "navigationBarTitleText": "维修工单详情" } },
+        { "path": "profile/index", "style": { "navigationBarTitleText": "我的" } }
+      ]
+    }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "物业 Agent",
+    "navigationBarBackgroundColor": "#ffffff",
+    "backgroundColor": "#f4f7fb"
+  }
+}

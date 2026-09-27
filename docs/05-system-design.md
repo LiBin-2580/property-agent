@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.0.6
+version: 1.1.0
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-09-14
-last_reviewed: 2026-08-06
+last_updated: 2026-09-20
+last_reviewed: 2026-09-20
 source_of_truth_for:
   - V1 系统架构、模块边界与依赖方向
   - 技术栈、数据隔离、持久化与工程约束
@@ -128,6 +128,12 @@ flowchart LR
 
 三端共享设计 Token、基础组件、请求基础设施和 OpenAPI 生成的 Client，但不共享业务页面、导航、权限路由或敏感业务 Store。浏览器端之间不直接通信；维修提交、物业验收、业主查看等跨端变化都先由 Java API 原子更新业务事实，其他端再查询最新状态。前端路由守卫只改善交互，Java API 的 Session、对象归属、角色、字段和状态校验才是安全边界。
 
+### 3.4 P012 小程序增量架构
+
+根据 `ADR-016`，仓库新增 `apps/miniapp`，使用 uni-app + Vue 3 + TypeScript 生成微信小程序，承载业主与维修两个身份分区。小程序是现有 Web 之外的增量客户端，不替代 `apps/web`，不直接访问数据库、对象存储管理端或 Agent Runtime。
+
+小程序通过专用 transport 适配 `wx.request`、Cookie jar、CSRF Header、文件上传和 Problem Details；页面只使用 OpenAPI 生成类型及既有公开 API，不修改生成文件。首期采用现有业主/内部账号登录，仅用于本地开发者工具演示。认证 PoC 必须证明 Session、CSRF、退出和 Principal 互斥均有效；失败时停止迁移并重新评审，不允许关闭 CSRF 或临时引入长期 JWT。
+
 ## 4. 已确认技术栈
 
 JDK 17 与 Python 3.13.12 已由 `ADR-004` 确认，前端技术栈已由 `ADR-007` 确认，Java 后端与数据访问技术栈已由 `ADR-011` 确认，数据库与租户隔离已由 `ADR-009` 确认。精确 patch、锁文件和兼容测试在代码初始化时冻结（P002 已落地，见 §17），不改变本节已经确认的架构组件。
@@ -176,6 +182,7 @@ JDK 17 与 Python 3.13.12 已由 `ADR-004` 确认，前端技术栈已由 `ADR-0
 ```text
 apps/
   web/                    # 单一 Vue 工程
+  miniapp/                # P012 uni-app 微信小程序（业主/维修，本地演示）
     src/
       admin/              # /admin：物业管理端页面、路由与布局
       repair/             # /repair：维修移动端页面、路由与布局
@@ -233,6 +240,7 @@ docs/
 - 密码使用 Spring Security 支持的自适应哈希，推荐 Argon2id；禁止明文、可逆加密和日志记录密码。
 - 所有状态修改接口启用 CSRF 防护；登录端点同时采用反向代理限流、账号/IP 失败计数和安全审计。
 - API 与 Web 通过同一站点入口部署，减少跨域、Cookie 和 CSRF 配置复杂度。
+- P012 小程序不具备浏览器 Cookie 自动管理能力，由受测 transport 显式维护服务端返回的 Session/XSRF Cookie 并为状态修改请求设置 `X-XSRF-TOKEN`；本地存储不得包含密码、Tenant、角色或业务权限。
 
 ### 6.2 可信上下文
 
@@ -425,6 +433,7 @@ Redis 能用于 Session、缓存、限流、分布式锁、任务队列和 Agent
 | 通信双方 | 方式 | 可靠性与安全 |
 |---|---|---|
 | 浏览器 → Java API | 同源 HTTPS REST/JSON；文件使用 multipart 或授权下载 | Session Cookie + CSRF；Tenant 从可信身份建立 |
+| P012 小程序 → Java API | 本地开发者工具中的 REST/JSON；文件使用 `wx.uploadFile`/授权下载 | 复用 Session + CSRF，经认证 PoC 后启用；Tenant/角色仍由服务端身份建立 |
 | 浏览器 ← 长任务状态 | 首版轮询任务资源；普通回答需要逐字展示时可使用 SSE | 任务 ID、版本和相关 ID；断线后可继续查询 |
 | Java → Agent Runtime | Outbox Dispatcher 调用内部 HTTPS/REST，提交幂等 Agent Run | 服务身份、时间戳、相关 ID、超时、重试；重复提交返回同一 Run |
 | Agent Runtime → Java Tool API | 内部 HTTPS/REST/JSON | 只暴露白名单 Tool；Java 重新校验 Tenant、权限、状态、版本和风险等级 |
@@ -660,6 +669,8 @@ Blocking：
 已顺手修正不改变既有架构决策的表述问题：技术栈表补齐 Agent Runtime 与 Agent HTTP 行的"（已确认）"标注；架构图中明确任务、事件与 Outbox 表位于 `property_app` 内。独立 Review 未发现新增 Blocking，本文档满足转为 `Active` 的条件。
 
 ## 23. 修订记录
+
+- 2026-09-20：增加 P012 uni-app 小程序增量架构、目录、transport 与 Session/CSRF PoC 门禁；现有 Web、后端和 Agent 边界不变（v1.1.0）。
 
 - 2026-08-06：依据 Active Project Context、V1 PRD、Product Design、Domain Model、ADR-001 和 ADR-002 创建 Draft v0.1.0；形成模块化单体、共享库 RLS、多层授权、PostgreSQL 持久化任务、S3-compatible 文件、统一 Model Gateway、单机 Docker Compose 部署等推荐方案，登记八项 System Design Blocking。
 - 2026-08-06：项目负责人确认独立多 Agent Runtime；创建并激活 ADR-003，将架构修订为 Java 模块化业务单体加 Python LangGraph Agent Runtime，补充 Subgraph、内部 Tool API、Outbox + HTTP 通信及消息中间件延后条件，形成 Draft v0.2.0。

@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.2
+version: 1.131.3
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -21,7 +21,9 @@ related_documents:
   - docs/plans/completed/P011-m9-demo-experience-improvements.md
   - docs/plans/active/P012-trusted-ai-visual-system-migration.md
   - docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md
+  - docs/plans/active/P013-owner-repair-miniapp.md
   - docs/plans/active/P014-admin-prototype-layout-refinement.md
+  - docs/features/F001-owner-repair-miniapp.md
   - docs/decisions/ADR-001-multitenant-foundation.md
   - docs/decisions/ADR-002-agent-risk-levels.md
   - docs/decisions/ADR-003-langgraph-agent-runtime.md
@@ -36,6 +38,8 @@ related_documents:
   - docs/decisions/ADR-012-infrastructure-security-reliability.md
   - docs/decisions/ADR-013-internal-service-auth.md
   - docs/decisions/ADR-014-m4-customer-service-runtime-boundaries.md
+  - docs/decisions/ADR-016-owner-repair-miniapp.md
+  - docs/decisions/ADR-017-dcloud-build-security-exceptions.md
 ---
 
 # 当前项目状态
@@ -48,7 +52,7 @@ related_documents:
 
 M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）、P010-M10（UAT 问题修复）和 P011-M9（演示环境与 Agent 可观察性改进）已完成代码实现、自动回归和独立 Review，于 2026-09-21 归档至 `docs/plans/completed/`。下一次自然到期样本的人工复验、正式录屏和签字仍 Pending。
 
-2026-09-21，项目负责人确认三端采用“可信智能运营（Calm Intelligence）”视觉方向：管理端为 AI 运营驾驶舱，业主端为温暖轻服务，维修端为现场任务工作台。`docs/design-system.md` 已升级为 Active v2.0.1，并同步 Product Design、Coding Conventions 与 Quality Spec 的视觉门禁。P013-UI-1～UI-7 已完成 v2 Token、Element Plus 映射、字体迁移、管理端壳层、工作台、治理运营、收费/知识库/工单列表、台账/导入入口、导入结果/业主管理以及客服/工单详情迁移；P013-7 于 2026-09-25 经负责人验收通过并归档。业主/维修移动端迁移、小程序技术架构、认证和 API 仍由 P012 后续确认。
+2026-09-21，项目负责人确认三端采用“可信智能运营（Calm Intelligence）”视觉方向：管理端为 AI 运营驾驶舱，业主端为温暖轻服务，维修端为现场任务工作台。P013 管理端迁移已于 2026-09-25 经负责人验收归档。业主/维修微信小程序的渠道需求、架构与认证边界已由 F001/ADR-016/System Design 确认，首期实现已合入 main；P012 继续负责业主/维修 H5 视觉迁移和三端收口。Design System v2.1.1 同时维护管理端原型局部规则与小程序移动基线。
 
 ## 当前负责人
 
@@ -119,6 +123,7 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 ## 进行中
 
 - P014-UI-7 / UI-12 管理端 15 菜单：UI-7 的七页辅助区已补齐；UI-12 已实现账号同屏样板、管理端局部 Token 和 15 菜单默认首屏。2026-09-27 按负责人反馈调整台账导入页，并收紧工作台业务动态空态与主辅栏比例；静态门禁通过后均由负责人完成视觉验收。工作台健康度/AI 摘要/实时动态、台账导入累计指标/字段映射/历史记录等 API 缺口已登记在 P014，待前端高还原完成后再评审和实现真实请求；当前不改 OpenAPI 或服务端。筛选、详情、弹窗和写链路尚未逐项复验，UI-7/UI-12 保持进行中。
+- P013 业主/维修小程序（历史实施标签 P012）：首期已合入 main（PR #43）；正式录屏和 ADR-017 OSV 例外到期清理仍 Pending。小程序复用既有 API，不改变服务端业务权限；原业主/维修 Web 保留回退入口。
 - P012（三端可信智能运营视觉迁移）：**Active v1.2.0，待负责人确认移动端与三端收口边界**。已审计全局 Token、Element Plus 主题、字体依赖、37 个 Vue 文件和编码规范残留；管理端 P014 使用 Design System §6.1 局部原型蓝规则，业主/维修共享靛蓝不变。本计划保留业主/维修 H5 清理、临时兼容别名删除和三端最终验收。
 
 ## 下一步
@@ -149,7 +154,8 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - `docs/plans/completed/P011-m9-demo-experience-improvements.md`（已完成并归档，2026-09-21；M9 演示环境与 Agent 可观察性改进交付，Independent Review Approved）
 - `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.2.0；三端视觉迁移总控，管理端原型蓝局部覆写，保留移动端与最终收口）
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均验收完成）
-- `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.0；七页返工已获签收，UI-7 复核与 UI-12 高还原进行中）
+- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.2；小程序首期已合入 main，正式录屏与 OSV 例外清理 Pending）
+- `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.3；七页返工已获签收，UI-7 复核与 UI-12 高还原进行中）
 
 ## 当前验证状态
 

@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 编码约定
 status: Active
-version: 1.4.0
+version: 1.4.1
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-21
+last_updated: 2026-09-27
 last_reviewed: 2026-08-14
 source_of_truth_for:
   - Java、Python 与前端代码的命名、分层、组织与实现约定
@@ -521,6 +521,14 @@ agent-runtime/               # Python LangGraph Agent Runtime
 - 原型截图只证明方向，不替代真实组件、真实数据状态和交互验收。
 - P014 的管理端高还原页面必须与 HTML 原型在相同 `1440 × 900` 视口、缩放及页面状态下截图并列核对；优先修复壳层、卡片、列宽、表格行高和空态差异。
 
+### 4.8 P013 小程序约定（历史实施标签 P012）
+
+- `apps/miniapp` 使用 uni-app + Vue 3 + TypeScript；业主与维修页面按 `pages-owner/`、`pages-repair/` 分区，禁止跨身份引用业务页面或敏感 store。
+- 页面禁止直接调用 `uni.request`/`wx.request`；请求通过小程序 transport，类型来自 `packages/api-client`，生成文件不得手改。
+- Cookie jar、XSRF、上传和错误映射集中在 `src/api/`；密码、Tenant、角色和业务权限不得写入本地持久化。
+- 页面生命周期必须清理轮询和上传临时状态；终态轮询必须先完成最后一次加载再停止，加载失败不得误判为完成。
+- 样式使用小程序 Token 与 `rpx`/安全区工具，不引入 Element Plus 或第二套大型 UI 组件库。
+
 ## 5. 测试约定
 
 - 测试框架、覆盖率、命名与门禁以 `docs/08-quality-spec.md` 为准；本文档只补充：
@@ -593,3 +601,4 @@ async def test_create_bill_validates_amount():
 | 1.2.0 | 2026-08-21 | Python 约定优化：强化 Agent 开发规范（LangGraph Graph/State/Tool 设计、Prompt 管理）、Java 服务协作规范（httpx 异步调用、tenacity 重试、请求追踪）、FastAPI 规范（lifespan、依赖注入）；目录结构引用 `docs/05-system-design.md` §5.1；补充 Agent 测试约定（§5.2）；新增 LangGraph、httpx、tenacity 等参考来源 | Active |
 | 1.3.0 | 2026-09-21 | 落实“可信智能运营”视觉基线：增加三端 Token 使用、Legacy 主题停止扩散、小程序 WXSS 映射与视觉截图 Review 门禁 | Superseded |
 | 1.4.0 | 2026-09-25 | 增加管理端原型蓝局部 Token 与同屏截图对照规则，移动端共享品牌基线保持不变 | Active |
+| 1.4.1 | 2026-09-27 | 补齐已落地小程序的页面隔离、请求适配、安全存储、轮询和样式约定 | Active |

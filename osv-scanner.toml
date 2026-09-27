@@ -1,0 +1,51 @@
+# Time-limited exceptions for exact versions locked by the local-only DCloud
+# 5.26 Vue 3 compiler. These packages are used while compiling/debugging the
+# WeChat artifact and are not shipped as a Node server in the runtime image.
+# New package names, versions and vulnerability records remain blocking.
+# Re-evaluate by 2026-10-31 or earlier when DCloud publishes a compatible toolchain.
+#
+# 2026-09-22: 大部分 DCloud 锁定依赖已通过根 package.json overrides 修复
+# （@babel/core、@intlify/*、adm-zip、ws、jpeg-js、path-to-regexp、postcss、
+# postcss-selector-parser、express/body-parser 链）；Vitest 4.1.11 会触发 npm
+# 全新解析丢 express 链的 bug（npm 11.9/11.19 均复现），故回退 Vitest 3.2.7，
+# 其 mocker 漏洞作为开发测试工具限时豁免。下方仅保留无兼容升级路径的条目。
+
+[[PackageOverrides]]
+name = "@vitest/mocker"
+version = "3.2.7"
+ecosystem = "npm"
+vulnerability.ignore = true
+effectiveUntil = 2026-10-31
+reason = "Vitest 4.1.11 与 vite-plugin-uni 组合在 npm 全新解析下丢失 express 链（已复现），回退 3.2.7；mocker 仅用于本地测试执行器，不入交付产物。"
+
+[[PackageOverrides]]
+name = "vitest"
+version = "3.2.7"
+ecosystem = "npm"
+vulnerability.ignore = true
+effectiveUntil = 2026-10-31
+reason = "Vitest 4.1.11 与 vite-plugin-uni 组合在 npm 全新解析下丢失 express 链（已复现），回退 3.2.7；测试执行器不入交付产物。"
+
+[[PackageOverrides]]
+name = "esbuild"
+version = "0.20.2"
+ecosystem = "npm"
+vulnerability.ignore = true
+effectiveUntil = 2026-10-31
+reason = "DCloud compiler pins this build executable; it receives repository-controlled source in isolated CI/local builds."
+
+[[PackageOverrides]]
+name = "phin"
+version = "2.9.3"
+ecosystem = "npm"
+vulnerability.ignore = true
+effectiveUntil = 2026-10-31
+reason = "Only reachable through DCloud's local QR/automation image tooling; no remote image fetch in the delivered app."
+
+[[PackageOverrides]]
+name = "vite"
+version = "5.2.8"
+ecosystem = "npm"
+vulnerability.ignore = true
+effectiveUntil = 2026-10-31
+reason = "DCloud 5.26/5.27 requires this exact build-time peer; dev server is local-only and untrusted files are not opened."
