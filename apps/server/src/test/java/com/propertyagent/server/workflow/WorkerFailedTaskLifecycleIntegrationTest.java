@@ -137,7 +137,7 @@ class WorkerFailedTaskLifecycleIntegrationTest {
         firstWorker.start();
         assertTrue(failingHandler.awaitFirstInvocation(), "第一个 Worker 必须进入 handler");
 
-        seed.update("UPDATE workflow_task SET lease_until=NOW() - INTERVAL '1 second' WHERE id=?", retryTaskId);
+        seed.update("UPDATE workflow_task SET lease_until=NOW() - INTERVAL '1 minute' WHERE id=?", retryTaskId);
         dispatcher.poll();
         assertEquals("RETRY_WAIT", workflowStatus(retryTaskId));
         assertEquals("RETRY_SUBMITTED", failedTaskStatus(failedTaskId));
@@ -156,14 +156,14 @@ class WorkerFailedTaskLifecycleIntegrationTest {
                 INSERT INTO workflow_task(id,tenant_id,community_id,type,payload,payload_version,business_key,
                     status,attempts,max_attempts,available_at,correlation_id,created_at,updated_at)
                 VALUES(?,?,?,'m8_test_failure','{}'::jsonb,'v1',?,'PENDING',?,?,
-                    NOW() - INTERVAL '1 second',?,NOW(),NOW())
+                    NOW() - INTERVAL '1 minute',?,NOW(),NOW())
                 """, id, TENANT_ID, COMMUNITY_ID, "m8-worker-" + id,
                 attempts, maxAttempts, "worker-correlation-" + id);
         return id;
     }
 
     private void makeAvailable(UUID taskId) {
-        seed.update("UPDATE workflow_task SET available_at=NOW() - INTERVAL '1 second' WHERE id=?", taskId);
+        seed.update("UPDATE workflow_task SET available_at=NOW() - INTERVAL '1 minute' WHERE id=?", taskId);
     }
 
     private String workflowStatus(UUID id) {
