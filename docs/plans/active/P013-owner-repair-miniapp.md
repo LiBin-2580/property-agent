@@ -1,11 +1,11 @@
 ---
 title: 业主端与维修端微信小程序实施计划（P013）
 status: Active
-version: 1.10.2
+version: 1.10.3
 owner: 曾旭辉
 reviewers:
   - 李彬
-last_updated: 2026-09-22
+last_updated: 2026-09-27
 source_of_truth_for:
   - 业主端与维修端小程序实施顺序
   - 小程序首期范围、门禁与验收
@@ -239,6 +239,14 @@ apps/miniapp/
 
 ## 12 进度
 
+### 2026-09-27 P012-6 当前复核
+
+- P012-6a、P012-6c1、P012-6c2a、P012-6c2b 已完成；PR #43 已由 `bccdce5` 合入 `main`，远端 `npm run verify` 与 `verify:security` check 均成功。
+- P012-6b 仍未完成：仓库、全部 worktree 和相关工作区没有正式微信 MP4，无法登记文件名、实际路径、时长、日期、提交和脱敏索引。
+- GitHub REST API 对 PR #43 的 formal reviews 查询返回 0 条 review、0 条 `APPROVED`、0 个 requested reviewer。计划与后续交接中“李彬 Review 通过”的项目记录保留，但当前缺少可独立复核的审批记录，需维护者确认。
+- 微信开发者工具已安装，但本次接手没有人工点击和屏幕录制权限；自动化端口也未形成可复验的平台 UI 证据。不得用 Web 回退、静态截图或伪造数据替代。
+- 结论：P013 保持 `Active`；只有 MP4 七段主链路、元数据/证据索引和可复核 Review/审批记录齐备后，才重新评估关闭 P012/P013。
+
 ### 2026-09-21 收工 / 下一次接续
 
 今天的代码、自动/人工验收和截图作为已保存基线保留；等待李彬今晚提供前端修改计划，用户倾向 2026-09-22 核对后再实施。当前不继续改功能，正式录屏暂缓，PR #43 保持 Draft 且不合并。新计划内容尚未收到，不提前扩大范围；恢复前读取 [今日交接](../../runbooks/P012-handoff-20260921.md)。录屏手册暂作参考，待前端稳定后再由李彬录制。
@@ -284,7 +292,7 @@ apps/miniapp/
 - [x] P012-6c1：提交 `d05d237` 已推送至 `feat/owner-repair-miniapp`，创建 [草稿 PR #43](https://github.com/LiBin-2580/property-agent/pull/43)，未合并 main。
 - [x] P012-6c2a：验证 Vitest 4.1.11 的类型、36 项普通测试和 mp-weixin 构建；后发现 Vitest 4.1.11 与 vite-plugin-uni 组合在 npm 全新解析（npm 11.9/11.19 均复现）下会丢失 express/cac 依赖链，为保证 CI 从零可复现，最终回退 Vitest 3.2.7 并为 mocker 漏洞补充限时 OSV 豁免。
 - [x] P012-6c2c：根 `package.json` overrides 将可修复的 10 组高危传递依赖提升到修复版本（`@babel/core`、`@intlify/*`、`adm-zip`、`ws`、`express`、`jpeg-js`、`path-to-regexp`、`postcss`、`postcss-selector-parser`、`body-parser` 链），`npm audit` 13 high → 1 high；OSV 豁免清单同步删除已修复包，仅保留仍由 DCloud peer 锁定或测试工具（Vite 5.2.8、esbuild、phin、Vitest 3.2.7）。
-- [x] P012-6c2b：李彬 Review ADR-017/PR #43 通过，远端 CI（verify + verify:security）全绿；PR #43 于 2026-09-22 合入 main（merge commit `bccdce5`）。
+- [x] P012-6c2b：项目记录李彬 Review ADR-017/PR #43 通过，远端 CI（verify + verify:security）全绿；PR #43 于 2026-09-22 合入 main（merge commit `bccdce5`）。2026-09-27 GitHub formal reviews 查询未找到 review/approval 记录，审批证据待维护者确认。
 
 ## 13 发现与意外
 

@@ -31,4 +31,8 @@
 
 ## 交接
 
-运行与录屏步骤：[P012 手册](../docs/runbooks/P012-miniapp-local-demo.md)。用户已确认由李彬录屏，交接说明已准备。PR #43 为 Draft，尚未合并；正式微信 MP4、另一名成员审批与远端 CI 尚未齐备，P012-6 保持 Active，不表述为已正式上线。首次 Git push 遇 TLS 握手失败，使用单次命令的 HTTP/1.1 设置重试后成功，未关闭证书校验或修改全局网络设置。
+运行与录屏步骤：[P012 手册](../docs/runbooks/P012-miniapp-local-demo.md)。用户已确认由李彬录屏，交接说明已准备。以下 PR/CI 描述是 2026-09-21 交付检查时的历史状态；后续 PR #43 已于 2026-09-22 以 `bccdce5` 合入 main，远端 verify 与 verify:security check 成功。正式微信 MP4 仍未归档，且 2026-09-27 GitHub formal reviews 查询无 review/approval 记录，P012-6b 继续保持 Active，不表述为已正式上线。首次 Git push 遇 TLS 握手失败，使用单次命令的 HTTP/1.1 设置重试后成功，未关闭证书校验或修改全局网络设置。
+
+### 2026-09-27 复核
+
+正式录屏和可复核的另一名成员审批仍是外部待办；本记录不替代微信开发者工具真实点击，也不替代 MP4 证据。详见 [P012-6b 状态复核](P012-6b-status-20260927.md)。
