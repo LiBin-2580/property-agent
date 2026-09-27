@@ -30,11 +30,12 @@ const loading = ref(false)
 const items = ref<AuditEventResponse[]>([])
 const total = ref(0)
 const page = ref(1)
+const advancedFiltersVisible = ref(false)
 const summaryStats = computed(() => [
-  { label: '审计事件', value: total.value, note: '当前筛选结果', tone: 'brand' as const, icon: 'document' as const },
-  { label: '高风险', value: items.value.filter((item) => item.riskLevel === 'L3').length, note: '本页事件', tone: 'danger' as const, icon: 'alert' as const },
-  { label: '已拒绝', value: items.value.filter((item) => item.result === 'REJECTED').length, note: '本页事件', tone: 'warning' as const, icon: 'clock' as const },
-  { label: '操作人', value: new Set(items.value.map((item) => item.actorName).filter(Boolean)).size, note: '本页去重人数', tone: 'ai' as const, icon: 'people' as const },
+  { label: '审计事件', value: loading.value ? '—' : total.value, note: '当前筛选结果', tone: 'brand' as const, icon: 'document' as const },
+  { label: '高风险', value: loading.value ? '—' : items.value.filter((item) => item.riskLevel === 'L3').length, note: '当前页事件', tone: 'danger' as const, icon: 'alert' as const },
+  { label: '已拒绝', value: loading.value ? '—' : items.value.filter((item) => item.result === 'REJECTED').length, note: '当前页事件', tone: 'warning' as const, icon: 'clock' as const },
+  { label: '操作人', value: loading.value ? '—' : new Set(items.value.map((item) => item.actorName).filter(Boolean)).size, note: '当前页去重人数', tone: 'ai' as const, icon: 'people' as const },
 ])
 const pageRiskCounts = computed(() => [
   { label: '高风险', count: items.value.filter((item) => item.riskLevel === 'L3').length, tone: 'danger' },
@@ -63,6 +64,12 @@ const domains: BusinessDomain[] = [
 const actorTypes: AuditActorType[] = ['STAFF', 'OWNER', 'AGENT', 'SYSTEM', 'WORKER']
 const riskLevels: RiskLevel[] = ['L1', 'L2', 'L3']
 const results = ['SUCCESS', 'FAILURE', 'REJECTED'] as const
+const DOMAIN_TEXT: Record<BusinessDomain, string> = {
+  IDENTITY: '账号与身份', PROPERTY: '小区台账', CUSTOMER_SERVICE: '客服中心', WORK_ORDER: '工单',
+  BILLING: '收费', COLLECTION: '催缴', APPROVAL: '审批', AGENT: 'Agent', OPERATIONS: '运营', SECURITY: '安全',
+}
+const ACTOR_TYPE_TEXT: Record<AuditActorType, string> = { STAFF: '物业员工', OWNER: '业主', AGENT: 'Agent', SYSTEM: '系统', WORKER: '维修人员' }
+const RESULT_TEXT: Record<string, string> = { SUCCESS: '成功', FAILURE: '失败', REJECTED: '已拒绝' }
 
 // ==================== Detail Drawer ====================
 const drawerVisible = ref(false)
@@ -162,10 +169,14 @@ function riskTagType(risk: string | undefined): 'danger' | 'warning' | 'info' | 
 function riskText(risk: string | undefined): string {
   return ({ L1: 'L1 自动执行', L2: 'L2 人工审批', L3: 'L3 人工处理' } as Record<string, string>)[risk || ''] || risk || '-'
 }
+function riskFilterText(risk: RiskLevel): string { return ({ L1: '低风险 · L1', L2: '中风险 · L2', L3: '高风险 · L3' } as Record<RiskLevel, string>)[risk] }
 
 function resultText(result: string): string {
-  return ({ SUCCESS: '成功', FAILURE: '失败', REJECTED: '已拒绝' } as Record<string, string>)[result] || result
+  return RESULT_TEXT[result] || result
 }
+
+function domainText(domain: string | undefined): string { return domain ? DOMAIN_TEXT[domain as BusinessDomain] || domain : '-' }
+function actorTypeText(actorType: string | undefined): string { return actorType ? ACTOR_TYPE_TEXT[actorType as AuditActorType] || actorType : '-' }
 
 function formatTime(iso: string | undefined): string {
   if (!iso) return '-'
@@ -180,23 +191,23 @@ onMounted(load)
     <header class="page-header">
       <p class="page-path">管理端 / 审计查询</p>
       <h1 class="page-title">审计查询</h1>
-      <p class="page-desc">按时间、业务域、操作者、动作、风险等级与结果查询审计事件。</p>
+      <p class="page-desc">查询系统操作日志，识别风险行为，保障系统安全与合规。</p>
     </header>
 
     <PrototypeStatGrid :items="summaryStats" />
 
     <section class="audit-panel" aria-label="审计日志查询">
-      <div class="panel-heading"><h2>审计日志</h2><span>当前筛选共 {{ total }} 条</span></div>
+      <div class="panel-heading"><h2>审计日志查询</h2><span>当前筛选共 {{ total }} 条</span></div>
       <!-- Filters -->
       <el-form inline class="filter-form" @submit.prevent="load">
         <el-form-item label="业务域">
-          <el-select v-model="filters.businessDomain" class="filter-select" clearable placeholder="全部" @change="onFilterChange">
-            <el-option v-for="d in domains" :key="d" :label="d" :value="d" />
+          <el-select v-model="filters.businessDomain" class="filter-select" clearable placeholder="全部模块" @change="onFilterChange">
+            <el-option v-for="d in domains" :key="d" :label="domainText(d)" :value="d" />
           </el-select>
         </el-form-item>
-        <el-form-item label="操作者类型">
+        <el-form-item v-if="advancedFiltersVisible" label="操作者类型">
           <el-select v-model="filters.actorType" class="filter-select" clearable placeholder="全部" @change="onFilterChange">
-            <el-option v-for="t in actorTypes" :key="t" :label="t" :value="t" />
+            <el-option v-for="t in actorTypes" :key="t" :label="actorTypeText(t)" :value="t" />
           </el-select>
         </el-form-item>
         <el-form-item label="动作">
@@ -204,21 +215,24 @@ onMounted(load)
         </el-form-item>
         <el-form-item label="风险等级">
           <el-select v-model="filters.riskLevel" class="filter-select" clearable placeholder="全部" @change="onFilterChange">
-            <el-option v-for="r in riskLevels" :key="r" :label="r" :value="r" />
+            <el-option v-for="r in riskLevels" :key="r" :label="riskFilterText(r)" :value="r" />
           </el-select>
         </el-form-item>
         <el-form-item label="结果">
           <el-select v-model="filters.result" class="filter-select" clearable placeholder="全部" @change="onFilterChange">
-            <el-option v-for="r in results" :key="r" :label="r" :value="r" />
+            <el-option v-for="r in results" :key="r" :label="RESULT_TEXT[r]" :value="r" />
           </el-select>
         </el-form-item>
-        <el-form-item label="关联 ID">
+        <el-form-item v-if="advancedFiltersVisible" label="操作人 ID">
+          <el-input v-model="filters.actorId" placeholder="请输入操作人 ID" clearable @keyup.enter="load" />
+        </el-form-item>
+        <el-form-item v-if="advancedFiltersVisible" label="关联 ID">
           <el-input v-model="filters.correlationId" placeholder="correlationId" clearable @keyup.enter="load" />
         </el-form-item>
-        <el-form-item label="对象类型">
+        <el-form-item v-if="advancedFiltersVisible" label="对象类型">
           <el-input v-model="filters.objectType" placeholder="如 failed_task" clearable @keyup.enter="load" />
         </el-form-item>
-        <el-form-item label="对象 ID">
+        <el-form-item v-if="advancedFiltersVisible" label="对象 ID">
           <el-input v-model="filters.objectId" placeholder="UUID" clearable @keyup.enter="load" />
         </el-form-item>
         <el-form-item label="从">
@@ -228,6 +242,7 @@ onMounted(load)
           <el-date-picker v-model="filters.to" type="datetime" placeholder="结束时间" value-format="YYYY-MM-DDTHH:mm:ss" clearable />
         </el-form-item>
         <el-form-item>
+          <el-button @click="advancedFiltersVisible = !advancedFiltersVisible">{{ advancedFiltersVisible ? '收起筛选' : '更多筛选' }}</el-button>
           <el-button type="primary" @click="page = 1; load()">查询</el-button>
           <el-button @click="resetFilters">重置</el-button>
         </el-form-item>
@@ -240,8 +255,8 @@ onMounted(load)
             <el-table-column prop="occurredAt" label="时间" width="180">
               <template #default="{ row }">{{ formatTime(row.occurredAt) }}</template>
             </el-table-column>
-            <el-table-column prop="businessDomain" label="业务域" width="125" />
-            <el-table-column prop="actorType" label="操作者类型" width="100" />
+            <el-table-column label="业务域" width="125"><template #default="{ row }">{{ domainText(row.businessDomain) }}</template></el-table-column>
+            <el-table-column label="操作者类型" width="100"><template #default="{ row }">{{ actorTypeText(row.actorType) }}</template></el-table-column>
             <el-table-column prop="actorName" label="操作者" width="120" show-overflow-tooltip />
             <el-table-column prop="action" label="动作" width="170" show-overflow-tooltip />
             <el-table-column label="风险" width="110">
@@ -280,7 +295,7 @@ onMounted(load)
             <ol v-else class="event-timeline">
               <li v-for="event in items.slice(0, 5)" :key="event.id" :class="`result-${event.result.toLowerCase()}`">
                 <strong>{{ event.actorName || event.actorType }} {{ event.action }}</strong>
-                <span>{{ formatTime(event.occurredAt) }} · {{ event.businessDomain }}</span>
+                <span>{{ formatTime(event.occurredAt) }} · {{ domainText(event.businessDomain) }}</span>
               </li>
             </ol>
           </section>
@@ -313,9 +328,9 @@ onMounted(load)
           <el-descriptions-item label="ID">{{ selectedEvent.id }}</el-descriptions-item>
           <el-descriptions-item label="时间">{{ formatTime(selectedEvent.occurredAt) }}</el-descriptions-item>
           <el-descriptions-item label="业务域">
-            <el-tag size="small">{{ selectedEvent.businessDomain }}</el-tag>
+            <el-tag size="small">{{ domainText(selectedEvent.businessDomain) }}</el-tag>
           </el-descriptions-item>
-          <el-descriptions-item label="操作者类型">{{ selectedEvent.actorType }}</el-descriptions-item>
+          <el-descriptions-item label="操作者类型">{{ actorTypeText(selectedEvent.actorType) }}</el-descriptions-item>
           <el-descriptions-item label="操作者 ID">{{ selectedEvent.actorId ?? '-' }}</el-descriptions-item>
           <el-descriptions-item label="操作者名称">{{ selectedEvent.actorName ?? '-' }}</el-descriptions-item>
           <el-descriptions-item label="被操作者">{{ selectedEvent.subjectActorId ?? '-' }}</el-descriptions-item>
@@ -371,6 +386,7 @@ onMounted(load)
 .audit-panel { min-width: 0; padding: var(--spacing-5); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
 .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-3); margin-bottom: var(--spacing-4); }
 .panel-heading h2 { margin: 0; font-size: var(--font-size-h3); }
+.panel-heading h2::before { display: inline-block; width: 3px; height: 18px; margin-right: var(--spacing-2); border-radius: var(--radius-full); background: var(--color-brand-600); content: ''; vertical-align: -3px; }
 .panel-heading span { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
 .audit-panel :deep(.el-table th.el-table__cell) { background: var(--color-surface-soft); }
 .audit-results-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, .9fr); gap: var(--spacing-4); align-items: start; }
