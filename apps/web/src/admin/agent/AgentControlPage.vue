@@ -28,7 +28,7 @@ import {
 } from '@property-agent/api-client'
 import { errorMessage, isStateOrVersionConflict } from '@/shared/api/errors'
 import { useAuthStore } from '@/stores/auth'
-import { getAllowedScopes, canPauseScope } from './agentControlPermissions'
+import { getAllowedScopes, canOperateFailedTaskDomain, canPauseScope } from './agentControlPermissions'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 import {
   loadScopeOptionPage,
@@ -279,6 +279,9 @@ const visibleFailedStatuses = computed(() => {
 
 const takeoverLoading = ref<string | null>(null)
 const retryLoading = ref<string | null>(null)
+const failedTaskPending = ref<string | null>(null)
+const takeoverAttempt = ref<{ fingerprint: string; key: string } | null>(null)
+const retryAttempt = ref<{ fingerprint: string; key: string } | null>(null)
 
 async function loadFailedTasks() {
   failedLoading.value = true
@@ -308,59 +311,74 @@ function onRetryableFilterChange() {
   loadFailedTasks()
 }
 
+async function refreshFailedTaskConflict(error: unknown): Promise<boolean> {
+  const problem = error as Record<string, unknown> | undefined
+  if (problem?.status !== 409) return false
+  if (problem.current) {
+    const current = problem.current as FailedTaskResponse
+    const idx = failedTasks.value.findIndex((task) => task.id === current.id)
+    if (idx >= 0) failedTasks.value.splice(idx, 1, current)
+    else await loadFailedTasks()
+  } else {
+    await loadFailedTasks()
+  }
+  ElMessage.warning(errorMessage(error, '数据已被他人修改，已刷新'))
+  return true
+}
+
 async function doTakeover(task: FailedTaskResponse) {
+  if (failedTaskPending.value || !canTakeover(task)) return
+  const fingerprint = `${task.id}:${task.version}`
+  if (!takeoverAttempt.value || takeoverAttempt.value.fingerprint !== fingerprint) {
+    takeoverAttempt.value = { fingerprint, key: globalThis.crypto.randomUUID() }
+  }
+  failedTaskPending.value = `takeover:${task.id}`
   takeoverLoading.value = task.id
   try {
     await takeoverFailedTask({
       path: { taskId: task.id },
       headers: {
-        'Idempotency-Key': `takeover-${task.id}-${Date.now()}`,
+        'Idempotency-Key': takeoverAttempt.value.key,
         'If-Match': String(task.version),
       },
     })
+    takeoverAttempt.value = null
     ElMessage.success('接管成功')
-    loadFailedTasks()
+    await loadFailedTasks()
   } catch (error: unknown) {
-    const problem = error as Record<string, unknown> | undefined
-    if (problem?.status === 409 && problem.current) {
-      const current = problem.current as FailedTaskResponse
-      const idx = failedTasks.value.findIndex((t) => t.id === current.id)
-      if (idx >= 0) failedTasks.value.splice(idx, 1, current)
-      else loadFailedTasks()
-      ElMessage.warning(errorMessage(error, '数据已被他人修改，已刷新'))
-    } else {
-      ElMessage.error(errorMessage(error, '接管失败'))
-    }
+    if (await refreshFailedTaskConflict(error)) takeoverAttempt.value = null
+    else ElMessage.error(errorMessage(error, '接管失败'))
   } finally {
     takeoverLoading.value = null
+    failedTaskPending.value = null
   }
 }
 
 async function doRetry(task: FailedTaskResponse) {
+  if (failedTaskPending.value || !canRetry(task)) return
+  const fingerprint = `${task.id}:${task.version}`
+  if (!retryAttempt.value || retryAttempt.value.fingerprint !== fingerprint) {
+    retryAttempt.value = { fingerprint, key: globalThis.crypto.randomUUID() }
+  }
+  failedTaskPending.value = `retry:${task.id}`
   retryLoading.value = task.id
   try {
     await retryFailedTask({
       path: { taskId: task.id },
       headers: {
-        'Idempotency-Key': `retry-${task.id}-${Date.now()}`,
+        'Idempotency-Key': retryAttempt.value.key,
         'If-Match': String(task.version),
       },
     })
+    retryAttempt.value = null
     ElMessage.success('重试已提交')
-    loadFailedTasks()
+    await loadFailedTasks()
   } catch (error: unknown) {
-    const problem = error as Record<string, unknown> | undefined
-    if (problem?.status === 409 && problem.current) {
-      const current = problem.current as FailedTaskResponse
-      const idx = failedTasks.value.findIndex((t) => t.id === current.id)
-      if (idx >= 0) failedTasks.value.splice(idx, 1, current)
-      else loadFailedTasks()
-      ElMessage.warning(errorMessage(error, '数据已被他人修改，已刷新'))
-    } else {
-      ElMessage.error(errorMessage(error, '重试失败'))
-    }
+    if (await refreshFailedTaskConflict(error)) retryAttempt.value = null
+    else ElMessage.error(errorMessage(error, '重试失败'))
   } finally {
     retryLoading.value = null
+    failedTaskPending.value = null
   }
 }
 
@@ -386,11 +404,13 @@ function failedStatusText(status: string): string {
 }
 
 function canTakeover(task: FailedTaskResponse): boolean {
-  return task.status === 'FAILED'
+  return canOperateFailedTaskDomain(auth.user?.roles ?? [], task.businessDomain) && task.status === 'FAILED'
 }
 
 function canRetry(task: FailedTaskResponse): boolean {
-  return (task.status === 'FAILED' || task.status === 'TAKEN_OVER') && task.retryable
+  return canOperateFailedTaskDomain(auth.user?.roles ?? [], task.businessDomain)
+    && (task.status === 'FAILED' || task.status === 'TAKEN_OVER')
+    && task.retryable
 }
 
 function truncatedId(id: string | null | undefined): string {
@@ -536,6 +556,7 @@ onMounted(() => {
                   v-if="canTakeover(row as FailedTaskResponse)"
                   link type="primary" size="small"
                   :loading="takeoverLoading === row.id"
+                  :disabled="failedTaskPending !== null"
                   @click="doTakeover(row as FailedTaskResponse)"
                 >
                   接管
@@ -544,6 +565,7 @@ onMounted(() => {
                   v-if="canRetry(row as FailedTaskResponse)"
                   link type="warning" size="small"
                   :loading="retryLoading === row.id"
+                  :disabled="failedTaskPending !== null"
                   @click="doRetry(row as FailedTaskResponse)"
                 >
                   重试
