@@ -20,6 +20,10 @@ export function canInspectWorkOrder(status: string, roles: readonly string[]): b
   return status === 'PENDING_INSPECTION' && (roles.includes('ROLE-001') || roles.includes('ROLE-002'))
 }
 
+export function canConfirmWorkOrderReopen(status: string, reopenRequested: boolean | null | undefined, roles: readonly string[]): boolean {
+  return status === 'CLOSED' && reopenRequested === true && (roles.includes('ROLE-001') || roles.includes('ROLE-002'))
+}
+
 export function canViewTimeoutSettings(roles: readonly string[]): boolean {
   return roles.includes('ROLE-001')
 }

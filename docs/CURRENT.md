@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.20
+version: 1.131.25
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-27
+last_updated: 2026-09-28
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -23,6 +23,8 @@ related_documents:
   - docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md
   - docs/plans/active/P013-owner-repair-miniapp.md
   - docs/plans/active/P014-admin-prototype-layout-refinement.md
+  - docs/plans/completed/P015-admin-api-gap-review.md
+  - tasks/P016-API-01-work-order-reopen-confirmation.md
   - docs/features/F001-owner-repair-miniapp.md
   - docs/decisions/ADR-001-multitenant-foundation.md
   - docs/decisions/ADR-002-agent-risk-levels.md
@@ -122,13 +124,13 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 
 ## 进行中
 
-- P014-UI-7 / UI-12 管理端 15 菜单：UI-7 的七页辅助区已补齐；UI-12 已实现账号同屏样板、管理端局部 Token 和 15 菜单默认首屏。2026-09-27 按负责人反馈完成台账导入、工作台、小区台账、业主联系人、业主账号、知识库、工单、对话列表/详情、Agent 控制、审批、催缴、收费标准、账单、审计及 V2 工单/催缴/账单/审计详情优化；负责人已确认本轮视觉验收全部通过。页面只展示当前真实接口数据，缺少的统计、时间、搜索口径不造数。Web 131/131、typecheck、lint、build 通过；P014 API 候选仍待逐项评审，筛选、详情、弹窗和既有业务写链路的专项功能复核仍待补齐，因此计划保持进行中。
+- P014-UI-7 / UI-12 管理端 15 菜单：UI-7 的七页辅助区已补齐；UI-12 已实现账号同屏样板、管理端局部 Token 和 15 菜单默认首屏。2026-09-27 按负责人反馈完成台账导入、工作台、小区台账、业主联系人、业主账号、知识库、工单、对话列表/详情、Agent 控制、审批、催缴、收费标准、账单、审计及 V2 工单/催缴/账单/审计详情优化；负责人已确认本轮视觉验收全部通过。页面只展示当前真实接口数据，缺少的统计、时间、搜索口径不造数。P015 API Gap Review 已完成并归档；P016 已接通工单重开确认，按钮仅在 CLOSED 且存在重开申请时对 ROLE-001/002 显示。Web 133/133、typecheck、lint 通过；隔离环境下的真实角色、成功写入及并发 409 手工验收待办。其他 API 候选维持 Not Ready/待决，UI-7 与 UI-12 专项功能复核仍待补齐。
 - P013 业主/维修小程序（历史实施标签 P012）：首期已合入 main（PR #43）；正式录屏和 ADR-017 OSV 例外到期清理仍 Pending。小程序复用既有 API，不改变服务端业务权限；原业主/维修 Web 保留回退入口。
 - P012（三端可信智能运营视觉迁移）：**Active v1.2.0，待负责人确认移动端与三端收口边界**。已审计全局 Token、Element Plus 主题、字体依赖、37 个 Vue 文件和编码规范残留；管理端 P014 使用 Design System §6.1 局部原型蓝规则，业主/维修共享靛蓝不变。本计划保留业主/维修 H5 清理、临时兼容别名删除和三端最终验收。
 
 ## 下一步
 
-1. **P014-UI-7 / UI-12 收口**：15 菜单及专项详情视觉验收已于 2026-09-27 由负责人确认通过；继续逐页复核筛选、详情、弹窗、空态和既有写链路，并补 UI-7 Web 自动门禁与业务证据。功能复核收口后，按 P014 候选表评审并另开真实 API 实施任务。
+1. **P014-UI-7 / UI-12 功能收口**：15 菜单及专项详情视觉验收已于 2026-09-27 由负责人确认通过；继续逐页复核筛选、详情、弹窗、空态和既有写链路，并补 UI-7 Web 自动门禁与业务证据。P016 自动化门禁已通过；具备隔离测试账号及工单数据后，补做工单重开成功与并发冲突的浏览器手工验收。不从原型扩展驳回或其他写操作。
 2. **P012 移动端与三端收口**：按负责人确认的边界迁移登录、业主和维修 H5，删除临时兼容别名并执行三端 Legacy 最终清零。
 3. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 `WORK_ITEM_COMPLETED / PENDING → DONE`；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
 4. **M9 性能与比赛交付**：人工证据完成后，启动容量、性能、eval、恢复演练和比赛交付包。
@@ -155,7 +157,9 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.2.0；三端视觉迁移总控，管理端原型蓝局部覆写，保留移动端与最终收口）
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均验收完成）
 - `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.2；小程序首期已合入 main，正式录屏与 OSV 例外清理 Pending）
-- `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.19；七页返工已获签收，UI-7 复核与 UI-12 高还原进行中）
+- `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.25；七页返工已获签收，UI-7 复核与 UI-12 功能复核进行中；P015 已归档，P016 API-32 自动化验证完成、手工验收待办）
+- `docs/plans/completed/P015-admin-api-gap-review.md`（2026-09-28 完成；P014-API-01～32 分类已收口）
+- `tasks/P016-API-01-work-order-reopen-confirmation.md`（负责人确认仅 CLOSED；前端接线与自动化验证完成，隔离环境手工验收待办）
 
 ## 当前验证状态
 
@@ -169,7 +173,7 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
   - Java：2026-09-15 P010-15 最终统一门禁 731/731，0 failure/error/skip（含公开 `POST /payments` 审计失败整事务回滚回归，此前 Worker 生命周期 3 项既有失败未复现）；2026-09-14 P010-12 Review 后曾为 718/718。
   - 2026-09-13 UAT 修复 Java：首次完整门禁 710 项中 2 项既有 Worker 时序失败，该类单独复跑 3/3；第二次完整门禁 710/710。
   - 2026-09-14 Review follow-up Java：受影响专项 101/101；首次完整 714 项有 1 项旧测试夹具未适配新必填来源字段及 2 项 Worker 时序抖动，修正夹具并复跑安全+Worker 4/4；最终 `clean verify` 714/714，0 failure/error/skip，JAR 生成。
-  - Web：2026-09-25 P013-7 本地真实 API 验收与 P013-8b 待审批修复后全量 130/130（22 个测试文件）；typecheck、build、diff check 通过；lint exit 0（55 warnings）；构建产物已移除 Inter Tight。工作台、工单列表、Agent 控制/失败任务三类 1440×900 截图、焦点环与无横向溢出检查完成；待审批摘要/队列差异已修复。P013-7 随后修正危险色、量化代表性 Token 对比度并复核 L1/L2/L3、Agent 事实源码；负责人接受现有证据并豁免修色后认证态截图与逐页复验。P013 已验收归档。随后 ROLE-002 单角色 API 对照新增回归，DashboardAndTaskIntegrationTest 29/29 通过。P014-UI-7 Web 全量门禁 131/131，typecheck/build 通过、Lint 0 error/55 条既有 warning；15 菜单焦点/对比度、隔离库动作与角色边界验收完成。此前 P013-UI-1/UI-2/UI-3/UI-4/UI-5/UI-6/UI-7 门禁分别为 119/119、123/123、124/124、125/125、126/126、127/127、128/128。
+  - Web：2026-09-28 P016 工单重开确认接线后，Web 22 个测试文件、133/133 通过，typecheck 与 lint 通过；真实账号/工单环境下的写链路手工验收待办。2026-09-25 P013-7 本地真实 API 验收与 P013-8b 待审批修复后全量 130/130（22 个测试文件）；typecheck、build、diff check 通过；lint exit 0（55 warnings）；构建产物已移除 Inter Tight。工作台、工单列表、Agent 控制/失败任务三类 1440×900 截图、焦点环与无横向溢出检查完成；待审批摘要/队列差异已修复。P013-7 随后修正危险色、量化代表性 Token 对比度并复核 L1/L2/L3、Agent 事实源码；负责人接受现有证据并豁免修色后认证态截图与逐页复验。P013 已验收归档。随后 ROLE-002 单角色 API 对照新增回归，DashboardAndTaskIntegrationTest 29/29 通过。P014-UI-7 Web 全量门禁 131/131，typecheck/build 通过、Lint 0 error/55 条既有 warning；15 菜单焦点/对比度、隔离库动作与角色边界验收完成。此前 P013-UI-1/UI-2/UI-3/UI-4/UI-5/UI-6/UI-7 门禁分别为 119/119、123/123、124/124、125/125、126/126、127/127、128/128。
   - Python：2026-09-15 当前完整门禁 130/130、ruff、mypy 通过；覆盖结构化拒绝传播、账单唯一选择及日期/金额消歧。
   - OpenAPI/Client：v1.1.9 校验通过（72 个现存 lint warning），Client 已按管理看板待审批可见范围说明重新生成。
   - Migration：V1~V24.4 全部通过。

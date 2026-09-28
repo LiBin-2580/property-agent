@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canCancelWorkOrder, canInspectWorkOrder, canRejectWorkOrder, canSetExpectedCompletion, canViewTimeoutSettings, canManageTimeoutSettings } from './workOrderPermissions'
+import { canCancelWorkOrder, canConfirmWorkOrderReopen, canInspectWorkOrder, canRejectWorkOrder, canSetExpectedCompletion, canViewTimeoutSettings, canManageTimeoutSettings } from './workOrderPermissions'
 
 describe('work-order operation visibility', () => {
   it('limits manager operations to the contract states', () => {
@@ -26,6 +26,18 @@ describe('work-order operation visibility', () => {
     expect(canInspectWorkOrder('IN_PROGRESS', ['ROLE-001'])).toBe(false)
     expect(canInspectWorkOrder('PENDING_INSPECTION', ['ROLE-003'])).toBe(false)
     expect(canInspectWorkOrder('PENDING_INSPECTION', ['ROLE-004'])).toBe(false)
+  })
+  it('allows reopen confirmation only for manager or customer service on a closed work order with a request', () => {
+    expect(canConfirmWorkOrderReopen('CLOSED', true, ['ROLE-001'])).toBe(true)
+    expect(canConfirmWorkOrderReopen('CLOSED', true, ['ROLE-002'])).toBe(true)
+    expect(canConfirmWorkOrderReopen('CLOSED', true, ['ROLE-003'])).toBe(false)
+    expect(canConfirmWorkOrderReopen('CLOSED', true, ['ROLE-004'])).toBe(false)
+    expect(canConfirmWorkOrderReopen('CLOSED', true, ['ROLE-005'])).toBe(false)
+    expect(canConfirmWorkOrderReopen('CLOSED', true, [])).toBe(false)
+    expect(canConfirmWorkOrderReopen('CLOSED', false, ['ROLE-001'])).toBe(false)
+    expect(canConfirmWorkOrderReopen('CLOSED', undefined, ['ROLE-001'])).toBe(false)
+    expect(canConfirmWorkOrderReopen('IN_PROGRESS', true, ['ROLE-001'])).toBe(false)
+    expect(canConfirmWorkOrderReopen('PENDING_INSPECTION', true, ['ROLE-001'])).toBe(false)
   })
   it('restricts timeout settings management to ROLE-001 only', () => {
     expect(canViewTimeoutSettings(['ROLE-001'])).toBe(true)
