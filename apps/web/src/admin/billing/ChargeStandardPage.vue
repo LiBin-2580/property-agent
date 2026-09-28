@@ -11,7 +11,7 @@ import {
   type FeeType,
 } from '@property-agent/api-client'
 import { useAuthStore } from '@/stores/auth'
-import { errorMessage } from '@/shared/api/errors'
+import { errorMessage, isStateOrVersionConflict, isUserCancellation } from '@/shared/api/errors'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 
 const auth = useAuthStore()
@@ -37,6 +37,7 @@ const feeTypeCounts = computed(() => [
 const dialog = ref(false)
 const editing = ref<ChargeStandardResponse | null>(null)
 const saving = ref(false)
+const disablePendingId = ref<string | null>(null)
 const form = reactive({
   name: '', feeType: 'PROPERTY_FEE', unitPrice: null as number | null, billingPeriod: 'MONTH',
   effectiveFrom: '', effectiveTo: '',
@@ -87,8 +88,13 @@ function openEdit(row: ChargeStandardResponse) {
 }
 
 async function save() {
-  if (!form.name.trim() || !form.unitPrice || !form.effectiveFrom) {
+  if (saving.value) return
+  if (!form.name.trim() || form.unitPrice === null || form.unitPrice <= 0 || !form.effectiveFrom) {
     ElMessage.warning('请填写名称、金额和生效日期')
+    return
+  }
+  if (form.effectiveTo && form.effectiveTo < form.effectiveFrom) {
+    ElMessage.warning('结束日期不能早于生效日期')
     return
   }
   saving.value = true
@@ -108,19 +114,31 @@ async function save() {
     ElMessage.success('收费标准已保存')
     dialog.value = false
     await load()
-  } catch (err) { ElMessage.error(errorMessage(err, '保存收费标准失败')) }
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '保存收费标准失败'))
+    if (isStateOrVersionConflict(err)) {
+      dialog.value = false
+      editing.value = null
+      await load()
+    }
+  }
   finally { saving.value = false }
 }
 
 async function disable(row: ChargeStandardResponse) {
+  if (disablePendingId.value) return
+  disablePendingId.value = row.id
   try {
     await ElMessageBox.confirm(`确定停用「${row.name}」？已确认账单不会改变。`, '停用收费标准', { type: 'warning' })
     await disableChargeStandard({ path: { standardId: row.id }, headers: { 'If-Match': row.version || '0' } })
     ElMessage.success('已停用')
     await load()
   } catch (err) {
-    if (err instanceof Error && err.name === 'CanceledError') return
+    if (isUserCancellation(err)) return
     ElMessage.error(errorMessage(err, '停用失败'))
+    if (isStateOrVersionConflict(err)) await load()
+  } finally {
+    disablePendingId.value = null
   }
 }
 
@@ -170,7 +188,7 @@ onMounted(load)
         <el-table-column prop="unitPrice" label="金额" width="110" /><el-table-column label="周期" width="90"><template #default="{ row }">{{ BILLING_PERIOD_TEXT[row.billingPeriod] ?? row.billingPeriod }}</template></el-table-column>
         <el-table-column label="生效期间" min-width="200"><template #default="{row}">{{ row.effectiveFrom }} 至 {{ row.effectiveTo || '长期' }}</template></el-table-column>
         <el-table-column label="状态" width="90"><template #default="{row}"><el-tag :type="row.status==='ACTIVE'?'success':'info'">{{ row.status==='ACTIVE'?'启用':'停用' }}</el-tag></template></el-table-column>
-        <el-table-column label="操作" width="170"><template #default="{row}"><el-button v-if="canEdit" link type="primary" @click="openEdit(asStandard(row))">编辑</el-button><el-button v-if="canDisable&&row.status==='ACTIVE'" link type="danger" @click="disable(asStandard(row))">停用</el-button></template></el-table-column>
+        <el-table-column label="操作" width="170"><template #default="{row}"><el-button v-if="canEdit" link type="primary" @click="openEdit(asStandard(row))">编辑</el-button><el-button v-if="canDisable&&row.status==='ACTIVE'" link type="danger" :loading="disablePendingId === row.id" :disabled="disablePendingId !== null" @click="disable(asStandard(row))">停用</el-button></template></el-table-column>
       </el-table>
       <el-pagination v-model:current-page="page" :page-size="query.limit" :total="total" layout="total,prev,pager,next" @current-change="load" />
     </section>
@@ -203,12 +221,12 @@ onMounted(load)
       <el-form label-width="100px">
         <el-form-item label="名称"><el-input v-model="form.name" maxlength="64" /></el-form-item>
         <el-form-item label="费用类型"><el-select v-model="form.feeType" :disabled="!!editing"><el-option label="物业费" value="PROPERTY_FEE" /><el-option label="停车费" value="PARKING_FEE" /></el-select></el-form-item>
-        <el-form-item label="金额"><el-input-number v-model="form.unitPrice" :min="0" :precision="2" :controls="false" /></el-form-item>
+        <el-form-item label="金额"><el-input-number v-model="form.unitPrice" :min="0.01" :precision="2" :controls="false" /></el-form-item>
         <el-form-item label="收费周期"><el-select v-model="form.billingPeriod"><el-option label="月" value="MONTH" /><el-option label="季" value="QUARTER" /><el-option label="年" value="YEAR" /></el-select></el-form-item>
         <el-form-item label="生效日期"><el-date-picker v-model="form.effectiveFrom" value-format="YYYY-MM-DD" :disabled="!!editing" /></el-form-item>
         <el-form-item label="结束日期"><el-date-picker v-model="form.effectiveTo" value-format="YYYY-MM-DD" clearable /></el-form-item>
         <el-alert v-if="overlapWarning" :title="overlapWarning" type="warning" :closable="false" />
-      </el-form><template #footer><el-button @click="dialog=false">取消</el-button><el-button type="primary" :loading="saving" @click="save">保存</el-button></template>
+      </el-form><template #footer><el-button :disabled="saving" @click="dialog=false">取消</el-button><el-button type="primary" :loading="saving" :disabled="saving" @click="save">保存</el-button></template>
     </el-dialog>
   </section>
 </template>

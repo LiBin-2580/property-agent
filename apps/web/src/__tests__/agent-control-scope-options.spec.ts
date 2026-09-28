@@ -36,6 +36,6 @@ describe('Agent control scope option paging', () => {
 
     await loadScopeOptionPage('COLLECTION', 3)
 
-    expect(api.listCollectionTasks).toHaveBeenCalledWith({ query: { offset: 40, limit: 20 } })
+    expect(api.listCollectionTasks).toHaveBeenCalledWith({ query: { offset: 40, limit: 20, status: 'ACTIVE' } })
   })
 })

@@ -26,9 +26,9 @@ import {
   type AgentControlScope,
   type FailedTaskResponse,
 } from '@property-agent/api-client'
-import { errorMessage } from '@/shared/api/errors'
+import { errorMessage, isStateOrVersionConflict } from '@/shared/api/errors'
 import { useAuthStore } from '@/stores/auth'
-import { getAllowedScopes, canPauseScope } from './agentControlPermissions'
+import { getAllowedScopes, canOperateFailedTaskDomain, canPauseScope } from './agentControlPermissions'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 import {
   loadScopeOptionPage,
@@ -61,6 +61,7 @@ const SCOPE_TEXT: Record<AgentControlScope, string> = {
 const pauseDialogVisible = ref(false)
 const pauseForm = ref<{ scopeType: AgentControlScope; scopeId: string; reason: string }>({ scopeType: 'AGENT', scopeId: '', reason: '' })
 const pauseLoading = ref(false)
+const pauseAttempt = ref<{ fingerprint: string; key: string } | null>(null)
 const scopeOptions = ref<ScopeOption[]>([])
 const scopeOptionsLoading = ref(false)
 const scopeOptionPage = ref(1)
@@ -74,6 +75,7 @@ const resumeDialogVisible = ref(false)
 const resumeForm = ref<{ scopeType: AgentControlScope; scopeId: string; reason: string }>({ scopeType: 'AGENT', scopeId: '', reason: '' })
 const resumeLoading = ref(false)
 const resumeVersion = ref('')
+const resumeAttempt = ref<{ fingerprint: string; key: string } | null>(null)
 
 async function loadControls() {
   controlsLoading.value = true
@@ -127,6 +129,7 @@ async function loadScopeOptions(scopeType: AgentControlScope, page = 1, keyword 
 
 async function openPause(scopeType: AgentControlScope) {
   pauseForm.value = { scopeType, scopeId: '', reason: '' }
+  pauseAttempt.value = null
   scopeOptionPage.value = 1
   scopeOptionTotal.value = 0
   scopeOptionKeyword.value = ''
@@ -148,6 +151,7 @@ async function onScopeOptionSearch(keyword: string) {
 }
 
 async function doPause() {
+  if (pauseLoading.value) return
   if (!pauseForm.value.scopeId) {
     ElMessage.warning('请选择暂停对象')
     return
@@ -156,22 +160,33 @@ async function doPause() {
     ElMessage.warning('请输入暂停原因')
     return
   }
+  const body = { ...pauseForm.value, reason: pauseForm.value.reason.trim() }
+  const fingerprint = JSON.stringify(body)
+  if (!pauseAttempt.value || pauseAttempt.value.fingerprint !== fingerprint) {
+    pauseAttempt.value = { fingerprint, key: globalThis.crypto.randomUUID() }
+  }
   pauseLoading.value = true
   try {
     await pauseAgentControl({
-      body: pauseForm.value,
-      headers: { 'Idempotency-Key': `pause-${pauseForm.value.scopeType}-${pauseForm.value.scopeId}-${Date.now()}` },
+      body,
+      headers: { 'Idempotency-Key': pauseAttempt.value.key },
     })
+    pauseAttempt.value = null
     ElMessage.success('暂停成功')
     pauseDialogVisible.value = false
-    loadControls()
+    await loadControls()
   } catch (error: unknown) {
     const problem = error as Record<string, unknown> | undefined
-    if (problem?.status === 409 && problem.current) {
-      const current = problem.current as AgentControlResponse
-      const idx = controls.value.findIndex((c) => c.id === current.id)
-      if (idx >= 0) controls.value.splice(idx, 1, current)
-      else loadControls()
+    if (isStateOrVersionConflict(error)) {
+      if (problem?.current) {
+        const current = problem.current as AgentControlResponse
+        const idx = controls.value.findIndex((c) => c.id === current.id)
+        if (idx >= 0) controls.value.splice(idx, 1, current)
+        else await loadControls()
+      } else {
+        await loadControls()
+      }
+      pauseAttempt.value = null
       pauseDialogVisible.value = false
       ElMessage.warning(errorMessage(error, '数据已被他人修改，已刷新'))
     } else {
@@ -185,33 +200,46 @@ async function doPause() {
 function openResume(control: AgentControlResponse) {
   resumeForm.value = { scopeType: control.scopeType as AgentControlScope, scopeId: control.scopeId, reason: '' }
   resumeVersion.value = String(control.version)
+  resumeAttempt.value = null
   resumeDialogVisible.value = true
 }
 
 async function doResume() {
+  if (resumeLoading.value) return
   if (!resumeForm.value.reason.trim()) {
     ElMessage.warning('请输入恢复原因')
     return
   }
+  const body = { ...resumeForm.value, reason: resumeForm.value.reason.trim() }
+  const fingerprint = JSON.stringify({ ...body, version: resumeVersion.value })
+  if (!resumeAttempt.value || resumeAttempt.value.fingerprint !== fingerprint) {
+    resumeAttempt.value = { fingerprint, key: globalThis.crypto.randomUUID() }
+  }
   resumeLoading.value = true
   try {
     await resumeAgentControl({
-      body: resumeForm.value,
+      body,
       headers: {
-        'Idempotency-Key': `resume-${resumeForm.value.scopeType}-${resumeForm.value.scopeId}-${Date.now()}`,
+        'Idempotency-Key': resumeAttempt.value.key,
         'If-Match': resumeVersion.value,
       },
     })
+    resumeAttempt.value = null
     ElMessage.success('恢复成功')
     resumeDialogVisible.value = false
-    loadControls()
+    await loadControls()
   } catch (error: unknown) {
     const problem = error as Record<string, unknown> | undefined
-    if (problem?.status === 409 && problem.current) {
-      const current = problem.current as AgentControlResponse
-      const idx = controls.value.findIndex((c) => c.id === current.id)
-      if (idx >= 0) controls.value.splice(idx, 1, current)
-      else loadControls()
+    if (isStateOrVersionConflict(error)) {
+      if (problem?.current) {
+        const current = problem.current as AgentControlResponse
+        const idx = controls.value.findIndex((c) => c.id === current.id)
+        if (idx >= 0) controls.value.splice(idx, 1, current)
+        else await loadControls()
+      } else {
+        await loadControls()
+      }
+      resumeAttempt.value = null
       resumeDialogVisible.value = false
       ElMessage.warning(errorMessage(error, '数据已被他人修改，已刷新'))
     } else {
@@ -251,6 +279,9 @@ const visibleFailedStatuses = computed(() => {
 
 const takeoverLoading = ref<string | null>(null)
 const retryLoading = ref<string | null>(null)
+const failedTaskPending = ref<string | null>(null)
+const takeoverAttempt = ref<{ fingerprint: string; key: string } | null>(null)
+const retryAttempt = ref<{ fingerprint: string; key: string } | null>(null)
 
 async function loadFailedTasks() {
   failedLoading.value = true
@@ -280,59 +311,74 @@ function onRetryableFilterChange() {
   loadFailedTasks()
 }
 
+async function refreshFailedTaskConflict(error: unknown): Promise<boolean> {
+  const problem = error as Record<string, unknown> | undefined
+  if (problem?.status !== 409) return false
+  if (problem.current) {
+    const current = problem.current as FailedTaskResponse
+    const idx = failedTasks.value.findIndex((task) => task.id === current.id)
+    if (idx >= 0) failedTasks.value.splice(idx, 1, current)
+    else await loadFailedTasks()
+  } else {
+    await loadFailedTasks()
+  }
+  ElMessage.warning(errorMessage(error, '数据已被他人修改，已刷新'))
+  return true
+}
+
 async function doTakeover(task: FailedTaskResponse) {
+  if (failedTaskPending.value || !canTakeover(task)) return
+  const fingerprint = `${task.id}:${task.version}`
+  if (!takeoverAttempt.value || takeoverAttempt.value.fingerprint !== fingerprint) {
+    takeoverAttempt.value = { fingerprint, key: globalThis.crypto.randomUUID() }
+  }
+  failedTaskPending.value = `takeover:${task.id}`
   takeoverLoading.value = task.id
   try {
     await takeoverFailedTask({
       path: { taskId: task.id },
       headers: {
-        'Idempotency-Key': `takeover-${task.id}-${Date.now()}`,
+        'Idempotency-Key': takeoverAttempt.value.key,
         'If-Match': String(task.version),
       },
     })
+    takeoverAttempt.value = null
     ElMessage.success('接管成功')
-    loadFailedTasks()
+    await loadFailedTasks()
   } catch (error: unknown) {
-    const problem = error as Record<string, unknown> | undefined
-    if (problem?.status === 409 && problem.current) {
-      const current = problem.current as FailedTaskResponse
-      const idx = failedTasks.value.findIndex((t) => t.id === current.id)
-      if (idx >= 0) failedTasks.value.splice(idx, 1, current)
-      else loadFailedTasks()
-      ElMessage.warning(errorMessage(error, '数据已被他人修改，已刷新'))
-    } else {
-      ElMessage.error(errorMessage(error, '接管失败'))
-    }
+    if (await refreshFailedTaskConflict(error)) takeoverAttempt.value = null
+    else ElMessage.error(errorMessage(error, '接管失败'))
   } finally {
     takeoverLoading.value = null
+    failedTaskPending.value = null
   }
 }
 
 async function doRetry(task: FailedTaskResponse) {
+  if (failedTaskPending.value || !canRetry(task)) return
+  const fingerprint = `${task.id}:${task.version}`
+  if (!retryAttempt.value || retryAttempt.value.fingerprint !== fingerprint) {
+    retryAttempt.value = { fingerprint, key: globalThis.crypto.randomUUID() }
+  }
+  failedTaskPending.value = `retry:${task.id}`
   retryLoading.value = task.id
   try {
     await retryFailedTask({
       path: { taskId: task.id },
       headers: {
-        'Idempotency-Key': `retry-${task.id}-${Date.now()}`,
+        'Idempotency-Key': retryAttempt.value.key,
         'If-Match': String(task.version),
       },
     })
+    retryAttempt.value = null
     ElMessage.success('重试已提交')
-    loadFailedTasks()
+    await loadFailedTasks()
   } catch (error: unknown) {
-    const problem = error as Record<string, unknown> | undefined
-    if (problem?.status === 409 && problem.current) {
-      const current = problem.current as FailedTaskResponse
-      const idx = failedTasks.value.findIndex((t) => t.id === current.id)
-      if (idx >= 0) failedTasks.value.splice(idx, 1, current)
-      else loadFailedTasks()
-      ElMessage.warning(errorMessage(error, '数据已被他人修改，已刷新'))
-    } else {
-      ElMessage.error(errorMessage(error, '重试失败'))
-    }
+    if (await refreshFailedTaskConflict(error)) retryAttempt.value = null
+    else ElMessage.error(errorMessage(error, '重试失败'))
   } finally {
     retryLoading.value = null
+    failedTaskPending.value = null
   }
 }
 
@@ -358,11 +404,13 @@ function failedStatusText(status: string): string {
 }
 
 function canTakeover(task: FailedTaskResponse): boolean {
-  return task.status === 'FAILED'
+  return canOperateFailedTaskDomain(auth.user?.roles ?? [], task.businessDomain) && task.status === 'FAILED'
 }
 
 function canRetry(task: FailedTaskResponse): boolean {
-  return (task.status === 'FAILED' || task.status === 'TAKEN_OVER') && task.retryable
+  return canOperateFailedTaskDomain(auth.user?.roles ?? [], task.businessDomain)
+    && (task.status === 'FAILED' || task.status === 'TAKEN_OVER')
+    && task.retryable
 }
 
 function truncatedId(id: string | null | undefined): string {
@@ -508,6 +556,7 @@ onMounted(() => {
                   v-if="canTakeover(row as FailedTaskResponse)"
                   link type="primary" size="small"
                   :loading="takeoverLoading === row.id"
+                  :disabled="failedTaskPending !== null"
                   @click="doTakeover(row as FailedTaskResponse)"
                 >
                   接管
@@ -516,6 +565,7 @@ onMounted(() => {
                   v-if="canRetry(row as FailedTaskResponse)"
                   link type="warning" size="small"
                   :loading="retryLoading === row.id"
+                  :disabled="failedTaskPending !== null"
                   @click="doRetry(row as FailedTaskResponse)"
                 >
                   重试
@@ -612,8 +662,8 @@ onMounted(() => {
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="pauseDialogVisible = false">取消</el-button>
-        <el-button type="danger" :loading="pauseLoading" :disabled="scopeOptionsLoading || !pauseForm.scopeId" @click="doPause">确认暂停</el-button>
+        <el-button :disabled="pauseLoading" @click="pauseDialogVisible = false">取消</el-button>
+        <el-button type="danger" :loading="pauseLoading" :disabled="scopeOptionsLoading || !pauseForm.scopeId || pauseLoading" @click="doPause">确认暂停</el-button>
       </template>
     </el-dialog>
 
@@ -631,8 +681,8 @@ onMounted(() => {
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="resumeDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="resumeLoading" @click="doResume">确认恢复</el-button>
+        <el-button :disabled="resumeLoading" @click="resumeDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="resumeLoading" :disabled="resumeLoading" @click="doResume">确认恢复</el-button>
       </template>
     </el-dialog>
   </div>

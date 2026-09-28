@@ -11,7 +11,7 @@ import {
   type MessageChannel,
   type MessageResponse,
 } from '@property-agent/api-client'
-import { errorMessage } from '@/shared/api/errors'
+import { errorMessage, isStateOrVersionConflict, isUserCancellation } from '@/shared/api/errors'
 import { useProcessingPolling } from '@/shared/composables/useProcessingPolling'
 import BillSummaryCard from './components/BillSummaryCard.vue'
 
@@ -68,7 +68,7 @@ const sending = ref(false)
 // ---- 接管/归还 ----
 const takeoverVisible = ref(false)
 const takeoverReason = ref('')
-const takeoverSubmitting = ref(false)
+const controlPending = ref<'takeover' | 'release' | null>(null)
 
 const isTakeover = computed(() => detail.value?.controlState === 'HUMAN_TAKEOVER')
 const showEscalationBanner = computed(
@@ -177,11 +177,13 @@ async function sendMessage() {
 }
 
 function openTakeover() {
+  if (controlPending.value) return
   takeoverReason.value = ''
   takeoverVisible.value = true
 }
 
 async function submitTakeover() {
+  if (controlPending.value) return
   const reason = takeoverReason.value.trim()
   if (!reason) {
     ElMessage.warning('请填写接管原因')
@@ -191,7 +193,7 @@ async function submitTakeover() {
     ElMessage.warning('接管原因最长 500 字')
     return
   }
-  takeoverSubmitting.value = true
+  controlPending.value = 'takeover'
   try {
     await takeoverConversation({
       path: { conversationId: conversationId.value },
@@ -201,14 +203,21 @@ async function submitTakeover() {
     await load()
     ElMessage.success('已接管该对话')
   } catch (err) {
-    ElMessage.error(errorMessage(err, '接管失败'))
-    await load()
+    if (isStateOrVersionConflict(err)) {
+      await load()
+      ElMessage.warning(errorMessage(err, '对话控制状态已变化，已刷新'))
+    } else {
+      ElMessage.error(errorMessage(err, '接管失败'))
+      await load()
+    }
   } finally {
-    takeoverSubmitting.value = false
+    controlPending.value = null
   }
 }
 
 async function submitRelease() {
+  if (controlPending.value) return
+  controlPending.value = 'release'
   try {
     await ElMessageBox.confirm('确认归还对话控制权？归还后恢复 Agent 自动处理。', '归还确认', {
       confirmButtonText: '确认归还',
@@ -219,11 +228,16 @@ async function submitRelease() {
     await load()
     ElMessage.success('已归还对话控制权')
   } catch (err) {
-    if (err === 'cancel' || err === 'close') {
-      return
+    if (isUserCancellation(err)) return
+    if (isStateOrVersionConflict(err)) {
+      await load()
+      ElMessage.warning(errorMessage(err, '对话控制状态已变化，已刷新'))
+    } else {
+      ElMessage.error(errorMessage(err, '归还失败'))
+      await load()
     }
-    ElMessage.error(errorMessage(err, '归还失败'))
-    await load()
+  } finally {
+    controlPending.value = null
   }
 }
 
@@ -281,8 +295,8 @@ onMounted(async () => {
             </el-tag>
           </div>
           <div class="header-actions">
-            <el-button v-if="!isTakeover" type="warning" @click="openTakeover">接管</el-button>
-            <el-button v-else type="info" @click="submitRelease">归还</el-button>
+            <el-button v-if="!isTakeover" type="warning" :loading="controlPending === 'takeover'" :disabled="controlPending !== null" @click="openTakeover">接管</el-button>
+            <el-button v-else type="info" :loading="controlPending === 'release'" :disabled="controlPending !== null" @click="submitRelease">归还</el-button>
           </div>
         </div>
 
@@ -394,7 +408,14 @@ onMounted(async () => {
       <el-skeleton v-else :rows="6" animated />
     </div>
 
-    <el-dialog v-model="takeoverVisible" title="接管对话" width="480px">
+    <el-dialog
+      v-model="takeoverVisible"
+      title="接管对话"
+      width="480px"
+      :close-on-click-modal="controlPending === null"
+      :close-on-press-escape="controlPending === null"
+      :show-close="controlPending === null"
+    >
       <p class="takeover-tip">接管后 Agent 将停止自动处理该对话，由人工全程处理。</p>
       <el-input
         v-model="takeoverReason"
@@ -402,11 +423,12 @@ onMounted(async () => {
         :rows="3"
         maxlength="500"
         show-word-limit
+        :disabled="controlPending !== null"
         placeholder="请填写接管原因（必填）"
       />
       <template #footer>
-        <el-button @click="takeoverVisible = false">取消</el-button>
-        <el-button type="warning" :loading="takeoverSubmitting" @click="submitTakeover">
+        <el-button :disabled="controlPending !== null" @click="takeoverVisible = false">取消</el-button>
+        <el-button type="warning" :loading="controlPending === 'takeover'" :disabled="controlPending !== null" @click="submitTakeover">
           确认接管
         </el-button>
       </template>
