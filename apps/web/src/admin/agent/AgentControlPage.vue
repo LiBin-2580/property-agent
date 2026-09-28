@@ -26,7 +26,7 @@ import {
   type AgentControlScope,
   type FailedTaskResponse,
 } from '@property-agent/api-client'
-import { errorMessage } from '@/shared/api/errors'
+import { errorMessage, isStateOrVersionConflict } from '@/shared/api/errors'
 import { useAuthStore } from '@/stores/auth'
 import { getAllowedScopes, canPauseScope } from './agentControlPermissions'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
@@ -61,6 +61,7 @@ const SCOPE_TEXT: Record<AgentControlScope, string> = {
 const pauseDialogVisible = ref(false)
 const pauseForm = ref<{ scopeType: AgentControlScope; scopeId: string; reason: string }>({ scopeType: 'AGENT', scopeId: '', reason: '' })
 const pauseLoading = ref(false)
+const pauseAttempt = ref<{ fingerprint: string; key: string } | null>(null)
 const scopeOptions = ref<ScopeOption[]>([])
 const scopeOptionsLoading = ref(false)
 const scopeOptionPage = ref(1)
@@ -74,6 +75,7 @@ const resumeDialogVisible = ref(false)
 const resumeForm = ref<{ scopeType: AgentControlScope; scopeId: string; reason: string }>({ scopeType: 'AGENT', scopeId: '', reason: '' })
 const resumeLoading = ref(false)
 const resumeVersion = ref('')
+const resumeAttempt = ref<{ fingerprint: string; key: string } | null>(null)
 
 async function loadControls() {
   controlsLoading.value = true
@@ -127,6 +129,7 @@ async function loadScopeOptions(scopeType: AgentControlScope, page = 1, keyword 
 
 async function openPause(scopeType: AgentControlScope) {
   pauseForm.value = { scopeType, scopeId: '', reason: '' }
+  pauseAttempt.value = null
   scopeOptionPage.value = 1
   scopeOptionTotal.value = 0
   scopeOptionKeyword.value = ''
@@ -148,6 +151,7 @@ async function onScopeOptionSearch(keyword: string) {
 }
 
 async function doPause() {
+  if (pauseLoading.value) return
   if (!pauseForm.value.scopeId) {
     ElMessage.warning('请选择暂停对象')
     return
@@ -156,22 +160,33 @@ async function doPause() {
     ElMessage.warning('请输入暂停原因')
     return
   }
+  const body = { ...pauseForm.value, reason: pauseForm.value.reason.trim() }
+  const fingerprint = JSON.stringify(body)
+  if (!pauseAttempt.value || pauseAttempt.value.fingerprint !== fingerprint) {
+    pauseAttempt.value = { fingerprint, key: globalThis.crypto.randomUUID() }
+  }
   pauseLoading.value = true
   try {
     await pauseAgentControl({
-      body: pauseForm.value,
-      headers: { 'Idempotency-Key': `pause-${pauseForm.value.scopeType}-${pauseForm.value.scopeId}-${Date.now()}` },
+      body,
+      headers: { 'Idempotency-Key': pauseAttempt.value.key },
     })
+    pauseAttempt.value = null
     ElMessage.success('暂停成功')
     pauseDialogVisible.value = false
-    loadControls()
+    await loadControls()
   } catch (error: unknown) {
     const problem = error as Record<string, unknown> | undefined
-    if (problem?.status === 409 && problem.current) {
-      const current = problem.current as AgentControlResponse
-      const idx = controls.value.findIndex((c) => c.id === current.id)
-      if (idx >= 0) controls.value.splice(idx, 1, current)
-      else loadControls()
+    if (isStateOrVersionConflict(error)) {
+      if (problem?.current) {
+        const current = problem.current as AgentControlResponse
+        const idx = controls.value.findIndex((c) => c.id === current.id)
+        if (idx >= 0) controls.value.splice(idx, 1, current)
+        else await loadControls()
+      } else {
+        await loadControls()
+      }
+      pauseAttempt.value = null
       pauseDialogVisible.value = false
       ElMessage.warning(errorMessage(error, '数据已被他人修改，已刷新'))
     } else {
@@ -185,33 +200,46 @@ async function doPause() {
 function openResume(control: AgentControlResponse) {
   resumeForm.value = { scopeType: control.scopeType as AgentControlScope, scopeId: control.scopeId, reason: '' }
   resumeVersion.value = String(control.version)
+  resumeAttempt.value = null
   resumeDialogVisible.value = true
 }
 
 async function doResume() {
+  if (resumeLoading.value) return
   if (!resumeForm.value.reason.trim()) {
     ElMessage.warning('请输入恢复原因')
     return
   }
+  const body = { ...resumeForm.value, reason: resumeForm.value.reason.trim() }
+  const fingerprint = JSON.stringify({ ...body, version: resumeVersion.value })
+  if (!resumeAttempt.value || resumeAttempt.value.fingerprint !== fingerprint) {
+    resumeAttempt.value = { fingerprint, key: globalThis.crypto.randomUUID() }
+  }
   resumeLoading.value = true
   try {
     await resumeAgentControl({
-      body: resumeForm.value,
+      body,
       headers: {
-        'Idempotency-Key': `resume-${resumeForm.value.scopeType}-${resumeForm.value.scopeId}-${Date.now()}`,
+        'Idempotency-Key': resumeAttempt.value.key,
         'If-Match': resumeVersion.value,
       },
     })
+    resumeAttempt.value = null
     ElMessage.success('恢复成功')
     resumeDialogVisible.value = false
-    loadControls()
+    await loadControls()
   } catch (error: unknown) {
     const problem = error as Record<string, unknown> | undefined
-    if (problem?.status === 409 && problem.current) {
-      const current = problem.current as AgentControlResponse
-      const idx = controls.value.findIndex((c) => c.id === current.id)
-      if (idx >= 0) controls.value.splice(idx, 1, current)
-      else loadControls()
+    if (isStateOrVersionConflict(error)) {
+      if (problem?.current) {
+        const current = problem.current as AgentControlResponse
+        const idx = controls.value.findIndex((c) => c.id === current.id)
+        if (idx >= 0) controls.value.splice(idx, 1, current)
+        else await loadControls()
+      } else {
+        await loadControls()
+      }
+      resumeAttempt.value = null
       resumeDialogVisible.value = false
       ElMessage.warning(errorMessage(error, '数据已被他人修改，已刷新'))
     } else {
@@ -612,8 +640,8 @@ onMounted(() => {
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="pauseDialogVisible = false">取消</el-button>
-        <el-button type="danger" :loading="pauseLoading" :disabled="scopeOptionsLoading || !pauseForm.scopeId" @click="doPause">确认暂停</el-button>
+        <el-button :disabled="pauseLoading" @click="pauseDialogVisible = false">取消</el-button>
+        <el-button type="danger" :loading="pauseLoading" :disabled="scopeOptionsLoading || !pauseForm.scopeId || pauseLoading" @click="doPause">确认暂停</el-button>
       </template>
     </el-dialog>
 
@@ -631,8 +659,8 @@ onMounted(() => {
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="resumeDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="resumeLoading" @click="doResume">确认恢复</el-button>
+        <el-button :disabled="resumeLoading" @click="resumeDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="resumeLoading" :disabled="resumeLoading" @click="doResume">确认恢复</el-button>
       </template>
     </el-dialog>
   </div>

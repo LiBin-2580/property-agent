@@ -1,19 +1,26 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   getBill,
   getCollectionTask,
   listArrears,
   listCollectionTasks,
+  requestCollectionRecovery,
+  skipReminder,
   type ArrearsItemResponse,
+  type ReminderRecord,
   type CollectionTaskResponse,
   type CollectionTaskStatus,
   type BillDetailResponse,
+  type ServiceDisputeResponse,
 } from '@property-agent/api-client'
-import { errorMessage } from '@/shared/api/errors'
+import { errorMessage, isStateOrVersionConflict, isUserCancellation } from '@/shared/api/errors'
+import { useAuthStore } from '@/stores/auth'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
+import { canRequestCollectionRecovery, canSkipCollectionReminder } from './collectionPermissions'
 
+const auth = useAuthStore()
 const loading = ref(false)
 const arrearsLoading = ref(false)
 const tasks = ref<CollectionTaskResponse[]>([])
@@ -28,6 +35,8 @@ const detailBillLoading = ref(false)
 const detailBillError = ref(false)
 const activeTab = ref('tasks')
 const activeDetailTab = ref('overview')
+const pendingAction = ref<string | null>(null)
+const recoveryAttempt = ref<{ fingerprint: string; key: string } | null>(null)
 const PROMISE_STATUS_TEXT: Record<string, string> = { RECORDED: '已登记', DUE: '待跟进', FULFILLED: '已履约', BROKEN: '未履约', CANCELLED: '已取消' }
 const DISPUTE_STATUS_TEXT: Record<string, string> = { OPEN: '处理中', SERVICE_RESOLVED: '服务问题已解决', RECOVERY_PENDING: '待恢复催缴', CLOSED: '已关闭' }
 const REMINDER_STATUS_TEXT: Record<string, string> = { PENDING: '待发送', SENT: '已发送', SKIPPED: '已跳过', FAILED: '发送失败', DRAFT_LETTER: '催缴函待审批' }
@@ -71,14 +80,14 @@ function resetTaskFilters() {
   loadTasks()
 }
 
-async function openDetail(row: CollectionTaskResponse) {
+async function openDetail(row: Pick<CollectionTaskResponse, 'id'>, resetTab = true) {
   try {
     const { data } = await getCollectionTask({ path: { taskId: row.id } })
     detail.value = data || null
     detailBill.value = null
     detailBillLoading.value = false
     detailBillError.value = false
-    activeDetailTab.value = 'overview'
+    if (resetTab) activeDetailTab.value = 'overview'
     detailVisible.value = true
     if (data?.billId) {
       detailBillLoading.value = true
@@ -92,6 +101,66 @@ async function openDetail(row: CollectionTaskResponse) {
       }
     }
   } catch (err) { ElMessage.error(errorMessage(err, '加载催缴任务详情失败')) }
+}
+
+async function refreshCollectionTask(taskId: string) {
+  await loadTasks()
+  await openDetail({ id: taskId }, false)
+}
+
+function validateActionReason(value: string): true | string {
+  const reason = value.trim()
+  if (!reason) return '请输入原因'
+  if (reason.length > 500) return '原因不能超过 500 个字符'
+  return true
+}
+
+async function skipCollectionReminder(row: ReminderRecord) {
+  if (!detail.value || pendingAction.value) return
+  const taskId = detail.value.id
+  const action = `skip:${row.id}`
+  pendingAction.value = action
+  try {
+    const { value } = await ElMessageBox.prompt('请输入跳过原因', '跳过提醒', { inputValidator: validateActionReason })
+    await skipReminder({ path: { taskId, reminderId: row.id }, body: { reason: value.trim() } })
+    ElMessage.success('提醒已跳过')
+    await refreshCollectionTask(taskId)
+  } catch (err) {
+    if (isUserCancellation(err)) return
+    ElMessage.error(errorMessage(err, '跳过提醒失败'))
+    if (isStateOrVersionConflict(err)) await refreshCollectionTask(taskId)
+  } finally {
+    pendingAction.value = null
+  }
+}
+
+async function requestRecovery(row: ServiceDisputeResponse) {
+  if (!detail.value || pendingAction.value) return
+  const taskId = detail.value.id
+  const action = `recover:${row.id}`
+  pendingAction.value = action
+  try {
+    const { value } = await ElMessageBox.prompt('请输入恢复催缴说明', '提交恢复审批', { inputValidator: validateActionReason })
+    const comment = value.trim()
+    const fingerprint = JSON.stringify({ disputeId: row.id, comment })
+    if (!recoveryAttempt.value || recoveryAttempt.value.fingerprint !== fingerprint) {
+      recoveryAttempt.value = { fingerprint, key: globalThis.crypto.randomUUID() }
+    }
+    await requestCollectionRecovery({
+      path: { disputeId: row.id },
+      headers: { 'Idempotency-Key': recoveryAttempt.value.key },
+      body: { comment },
+    })
+    recoveryAttempt.value = null
+    ElMessage.success('恢复催缴申请已提交审批')
+    await refreshCollectionTask(taskId)
+  } catch (err) {
+    if (isUserCancellation(err)) return
+    ElMessage.error(errorMessage(err, '提交恢复审批失败'))
+    if (isStateOrVersionConflict(err)) await refreshCollectionTask(taskId)
+  } finally {
+    pendingAction.value = null
+  }
 }
 
 onMounted(() => { loadTasks(); loadArrears() })
@@ -276,6 +345,7 @@ onMounted(() => { loadTasks(); loadArrears() })
                 <el-table-column label="发送时间" min-width="180"><template #default="{ row }">{{ row.sentAt || '—' }}</template></el-table-column>
                 <el-table-column label="模板" min-width="180"><template #default="{ row }">{{ row.templateId || '—' }}</template></el-table-column>
                 <el-table-column label="记录说明" min-width="220"><template #default="{ row }">{{ row.skipReason || row.content || '—' }}</template></el-table-column>
+                <el-table-column label="操作" width="100"><template #default="{ row }"><el-button v-if="canSkipCollectionReminder(auth.user?.roles || [], detail.status, row.status)" link type="danger" :loading="pendingAction === `skip:${row.id}`" :disabled="pendingAction !== null" @click="skipCollectionReminder(row as ReminderRecord)">跳过</el-button><span v-else>—</span></template></el-table-column>
               </el-table>
               <el-alert class="collection-detail-note" type="info" :closable="false" title="提醒渠道未包含在当前详情字段中" description="V2 原型里的渠道名称和发送内容样例不属于当前任务详情接口返回值。" />
             </section>
@@ -305,6 +375,7 @@ onMounted(() => { loadTasks(); loadArrears() })
                 <el-table-column label="关联工单" min-width="160"><template #default="{ row }">{{ row.relatedWorkOrderId || '—' }}</template></el-table-column>
                 <el-table-column label="恢复建议" min-width="200"><template #default="{ row }">{{ row.recoverySuggestion || '—' }}</template></el-table-column>
                 <el-table-column prop="createdAt" label="登记时间" min-width="180" />
+                <el-table-column label="操作" width="130"><template #default="{ row }"><el-button v-if="canRequestCollectionRecovery(auth.user?.roles || [], detail.status, row.status)" link type="primary" :loading="pendingAction === `recover:${row.id}`" :disabled="pendingAction !== null" @click="requestRecovery(row as ServiceDisputeResponse)">申请恢复</el-button><span v-else>—</span></template></el-table-column>
               </el-table>
             </section>
           </el-tab-pane>
