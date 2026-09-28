@@ -7,7 +7,7 @@ import {
   type BillStatus, type FeeType, type PaymentSummary, type UnitResponse,
 } from '@property-agent/api-client'
 import { useAuthStore } from '@/stores/auth'
-import { errorMessage } from '@/shared/api/errors'
+import { errorMessage, isStateOrVersionConflict } from '@/shared/api/errors'
 import { centsToMoney, moneyToCents } from '@/shared/money'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 import {
@@ -33,8 +33,15 @@ const detail = ref<BillDetailResponse | null>(null)
 const billDetailTab = ref('overview')
 const paymentVisible = ref(false)
 const payment = reactive({ amount: 0, paidAt: '', method: 'BANK_TRANSFER', reference: '', note: '', allocations: [] as Array<{billId:string;amount:number}> })
+const paymentSubmitting = ref(false)
+const paymentSubmissionKey = ref('')
+const paymentSubmissionFingerprint = ref('')
 const adjustmentVisible = ref(false)
 const adjustment = reactive({ paymentId: '', type: 'REVERSAL', amount: 0, reason: '' })
+const adjustmentSubmitting = ref(false)
+const adjustmentSubmissionKey = ref('')
+const adjustmentSubmissionFingerprint = ref('')
+const cancelSubmitting = ref(false)
 const summaryStats = computed(() => {
   const sum = (field: 'amount' | 'paidAmount' | 'unpaidAmount') => items.value.reduce((value, item) => value + (Number(item[field]) || 0), 0)
   return [
@@ -57,6 +64,10 @@ const paymentAmountText = computed(() => centsToMoney(paymentAmountCents.value ?
 const hasAllocationErrors = computed(() => payment.allocations.some((row, index) => !!allocationError(row, index)))
 const allocationValid = computed(() => calcAllocationValid(
   paymentAmountCents.value, allocationTotalCents.value, payment.allocations.length, hasAllocationErrors.value))
+const adjustmentValid = computed(() => {
+  const amount = moneyToCents(adjustment.amount)
+  return amount !== null && amount > 0 && adjustment.reason.trim().length > 0
+})
 
 async function loadUnits() {
   const loaded: UnitResponse[] = []
@@ -115,15 +126,117 @@ async function openDetail(row: BillResponse) {
     ElMessage.error(errorMessage(err, '加载账单详情失败'))
   }
 }
-async function openPayment(row?: BillResponse) { const target=row||detail.value; if(!target)return;try{await loadPayableBills();Object.assign(payment,{amount:Number(target.unpaidAmount),paidAt:new Date().toISOString().slice(0,16),method:'BANK_TRANSFER',reference:'',note:'',allocations:[{billId:target.id,amount:Number(target.unpaidAmount)}]});paymentVisible.value=true}catch(err){ElMessage.error(errorMessage(err,'加载可缴账单失败'))} }
+async function refreshBill(billId?: string) {
+  await load()
+  if (!billId) return
+  try {
+    const { data } = await getBill({ path: { billId } })
+    detail.value = data || null
+    detailVisible.value = Boolean(data)
+  } catch {
+    detail.value = null
+    detailVisible.value = false
+  }
+}
+async function openPayment(row?: BillResponse) {
+  const target = row || detail.value
+  if (!target) return
+  try {
+    await loadPayableBills()
+    Object.assign(payment, { amount: Number(target.unpaidAmount), paidAt: new Date().toISOString().slice(0, 16), method: 'BANK_TRANSFER', reference: '', note: '', allocations: [{ billId: target.id, amount: Number(target.unpaidAmount) }] })
+    paymentSubmissionKey.value = ''
+    paymentSubmissionFingerprint.value = ''
+    paymentVisible.value = true
+  } catch (err) { ElMessage.error(errorMessage(err, '加载可缴账单失败')) }
+}
 function addAllocation(){payment.allocations.push({billId:'',amount:0})}
 function removeAllocation(index:number){payment.allocations.splice(index,1)}
 // moneyForSubmission imported from billingLogic
-async function submitPayment(){if(!allocationValid.value||paymentAmountCents.value===null){ElMessage.warning('请确认分配总额等于收款金额，且不超过各账单未缴余额');return}try{await registerPayment({headers:{'Idempotency-Key':globalThis.crypto.randomUUID()},body:{amount:centsToMoney(paymentAmountCents.value),paidAt:new Date(payment.paidAt).toISOString(),method:payment.method as 'CASH'|'BANK_TRANSFER'|'WECHAT'|'ALIPAY'|'OTHER',reference:payment.reference||undefined,note:payment.note||undefined,allocations:payment.allocations.map(row=>({billId:row.billId,amount:moneyForSubmission(row.amount)}))}});ElMessage.success('缴费登记成功');paymentVisible.value=false;await load();if(detail.value)await openDetail(detail.value)}catch(err){ElMessage.error(errorMessage(err,'缴费登记失败'))}}
-function openAdjustment(paymentId:string){Object.assign(adjustment,{paymentId,type:'REVERSAL',amount:0,reason:''});adjustmentVisible.value=true}
-async function submitAdjustment(){try{await createPaymentAdjustment({path:{paymentId:adjustment.paymentId},headers:{'Idempotency-Key':globalThis.crypto.randomUUID()},body:{type:adjustment.type as 'REVERSAL'|'CORRECTION',amount:moneyForSubmission(adjustment.amount),reason:adjustment.reason}});ElMessage.success('更正轨迹已记录');adjustmentVisible.value=false;if(detail.value)await openDetail(detail.value);await load()}catch(err){ElMessage.error(errorMessage(err,'更正失败'))}}
+async function submitPayment() {
+  if (paymentSubmitting.value) return
+  if (!allocationValid.value || paymentAmountCents.value === null || !payment.paidAt) {
+    ElMessage.warning('请填写收款时间，并确认分配总额等于收款金额且不超过各账单未缴余额')
+    return
+  }
+  const body = {
+    amount: centsToMoney(paymentAmountCents.value),
+    paidAt: new Date(payment.paidAt).toISOString(),
+    method: payment.method as 'CASH' | 'BANK_TRANSFER' | 'WECHAT' | 'ALIPAY' | 'OTHER',
+    reference: payment.reference || undefined,
+    note: payment.note || undefined,
+    allocations: payment.allocations.map((row) => ({ billId: row.billId, amount: moneyForSubmission(row.amount) })),
+  }
+  const fingerprint = JSON.stringify(body)
+  if (!paymentSubmissionKey.value || paymentSubmissionFingerprint.value !== fingerprint) {
+    paymentSubmissionKey.value = globalThis.crypto.randomUUID()
+    paymentSubmissionFingerprint.value = fingerprint
+  }
+  paymentSubmitting.value = true
+  try {
+    await registerPayment({ headers: { 'Idempotency-Key': paymentSubmissionKey.value }, body })
+    ElMessage.success('缴费登记成功')
+    paymentVisible.value = false
+    paymentSubmissionKey.value = ''
+    paymentSubmissionFingerprint.value = ''
+    await refreshBill(detail.value?.id)
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '缴费登记失败'))
+    if (isStateOrVersionConflict(err)) await refreshBill(detail.value?.id)
+  } finally {
+    paymentSubmitting.value = false
+  }
+}
+function openAdjustment(paymentId:string) {
+  Object.assign(adjustment, { paymentId, type: 'REVERSAL', amount: 0, reason: '' })
+  adjustmentSubmissionKey.value = ''
+  adjustmentSubmissionFingerprint.value = ''
+  adjustmentVisible.value = true
+}
+async function submitAdjustment() {
+  if (adjustmentSubmitting.value) return
+  if (!adjustmentValid.value) {
+    ElMessage.warning('请输入大于 0 的更正金额和原因')
+    return
+  }
+  const body = { type: adjustment.type as 'REVERSAL' | 'CORRECTION', amount: moneyForSubmission(adjustment.amount), reason: adjustment.reason }
+  const fingerprint = JSON.stringify(body)
+  if (!adjustmentSubmissionKey.value || adjustmentSubmissionFingerprint.value !== fingerprint) {
+    adjustmentSubmissionKey.value = globalThis.crypto.randomUUID()
+    adjustmentSubmissionFingerprint.value = fingerprint
+  }
+  adjustmentSubmitting.value = true
+  try {
+    await createPaymentAdjustment({ path: { paymentId: adjustment.paymentId }, headers: { 'Idempotency-Key': adjustmentSubmissionKey.value }, body })
+    ElMessage.success('更正轨迹已记录')
+    adjustmentVisible.value = false
+    adjustmentSubmissionKey.value = ''
+    adjustmentSubmissionFingerprint.value = ''
+    await refreshBill(detail.value?.id)
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '更正失败'))
+    if (isStateOrVersionConflict(err)) await refreshBill(detail.value?.id)
+  } finally {
+    adjustmentSubmitting.value = false
+  }
+}
 const canCancelDetail=computed(()=>calcCanCancelDetail(detail.value, canFinance))
-async function doCancel(row:BillResponse){try{const {value}=await ElMessageBox.prompt('请输入取消原因','取消账单',{inputValidator:v=>!!v.trim()||'请输入原因'});await cancelBill({path:{billId:row.id},headers:{'Idempotency-Key':globalThis.crypto.randomUUID(),'If-Match':row.version||'0'},body:{reason:value}});ElMessage.success('账单已取消');detailVisible.value=false;await load()}catch(err){if(err instanceof Error&&err.name==='CanceledError')return;ElMessage.error(errorMessage(err,'取消失败'))}}
+async function doCancel(row:BillResponse) {
+  if (cancelSubmitting.value) return
+  cancelSubmitting.value = true
+  try {
+    const { value } = await ElMessageBox.prompt('请输入取消原因', '取消账单', { inputValidator: (input) => !!input.trim() || '请输入原因' })
+    await cancelBill({ path: { billId: row.id }, headers: { 'Idempotency-Key': globalThis.crypto.randomUUID(), 'If-Match': row.version || '0' }, body: { reason: value } })
+    ElMessage.success('账单已取消')
+    detailVisible.value = false
+    await load()
+  } catch (err) {
+    if (err instanceof Error && err.name === 'CanceledError') return
+    ElMessage.error(errorMessage(err, '取消失败'))
+    if (isStateOrVersionConflict(err)) await refreshBill(row.id)
+  } finally {
+    cancelSubmitting.value = false
+  }
+}
 const asBill=(row:unknown)=>row as BillResponse
 onMounted(()=>{load();loadUnits().catch(err=>ElMessage.error(errorMessage(err,'加载房屋列表失败')))})
 </script>
@@ -180,7 +293,7 @@ onMounted(()=>{load();loadUnits().catch(err=>ElMessage.error(errorMessage(err,'�
           </div>
           <div class="bill-detail-actions">
             <el-button v-if="canFinance && ['CONFIRMED_UNPAID', 'PARTIALLY_PAID'].includes(detail.status)" type="primary" @click="openPayment(detail)">登记缴费</el-button>
-            <el-button v-if="canCancelDetail" type="danger" plain @click="doCancel(detail)">取消账单</el-button>
+            <el-button v-if="canCancelDetail" type="danger" plain :loading="cancelSubmitting" :disabled="cancelSubmitting" @click="doCancel(detail)">取消账单</el-button>
           </div>
           <div class="bill-detail-summary-grid">
             <article class="bill-detail-summary-card"><span>应缴金额</span><strong>¥ {{ detail.amount }}</strong><small>账单总额</small></article>
@@ -245,8 +358,8 @@ onMounted(()=>{load();loadUnits().catch(err=>ElMessage.error(errorMessage(err,'�
         </el-tabs>
       </template>
     </el-drawer>
-    <el-dialog v-model="paymentVisible" title="登记线下缴费" width="680px"><el-form label-width="90px"><el-form-item label="收款金额"><el-input-number v-model="payment.amount" :min="0.01" :precision="2" /></el-form-item><el-form-item label="收款时间"><el-date-picker v-model="payment.paidAt" type="datetime" value-format="YYYY-MM-DDTHH:mm" /></el-form-item><el-form-item label="方式"><el-select v-model="payment.method"><el-option label="现金" value="CASH" /><el-option label="银行转账" value="BANK_TRANSFER" /><el-option label="微信" value="WECHAT" /><el-option label="支付宝" value="ALIPAY" /><el-option label="其他" value="OTHER" /></el-select></el-form-item><el-form-item label="凭据"><el-input v-model="payment.reference" /></el-form-item><el-form-item label="备注"><el-input v-model="payment.note" /></el-form-item><el-form-item label="账单分配"><div class="allocations"><div v-for="(row,index) in payment.allocations" :key="index" class="allocation" :class="{invalid:!!allocationError(row,index)}"><el-select v-model="row.billId" filterable placeholder="选择账单"><el-option v-for="bill in payableBills" :key="bill.id" :label="`${bill.no} · ${bill.unitName}（未缴 ${bill.unpaidAmount}）`" :value="bill.id" /></el-select><el-input-number v-model="row.amount" :min="0.01" :precision="2" /><el-button link type="danger" @click="removeAllocation(index)">移除</el-button><span v-if="allocationError(row,index)" class="allocation-error">{{ allocationError(row,index) }}</span></div><el-button link type="primary" @click="addAllocation">添加账单</el-button><el-alert :type="allocationValid?'success':'warning'" :title="`已分配 ${allocationTotalText} / 收款 ${paymentAmountText}`" :closable="false" /></div></el-form-item></el-form><template #footer><el-button @click="paymentVisible=false">取消</el-button><el-button type="primary" :disabled="!allocationValid" @click="submitPayment">确认登记</el-button></template></el-dialog>
-    <el-dialog v-model="adjustmentVisible" title="冲销/更正" width="480px"><el-form label-width="80px"><el-form-item label="类型"><el-radio-group v-model="adjustment.type"><el-radio value="REVERSAL">冲销</el-radio><el-radio value="CORRECTION">更正</el-radio></el-radio-group></el-form-item><el-form-item label="金额"><el-input-number v-model="adjustment.amount" :min="0.01" :precision="2" /></el-form-item><el-form-item label="原因"><el-input v-model="adjustment.reason" type="textarea" /></el-form-item></el-form><template #footer><el-button @click="adjustmentVisible=false">取消</el-button><el-button type="primary" @click="submitAdjustment">提交</el-button></template></el-dialog>
+    <el-dialog v-model="paymentVisible" title="登记线下缴费" width="680px"><el-form label-width="90px"><el-form-item label="收款金额"><el-input-number v-model="payment.amount" :min="0.01" :precision="2" /></el-form-item><el-form-item label="收款时间"><el-date-picker v-model="payment.paidAt" type="datetime" value-format="YYYY-MM-DDTHH:mm" /></el-form-item><el-form-item label="方式"><el-select v-model="payment.method"><el-option label="现金" value="CASH" /><el-option label="银行转账" value="BANK_TRANSFER" /><el-option label="微信" value="WECHAT" /><el-option label="支付宝" value="ALIPAY" /><el-option label="其他" value="OTHER" /></el-select></el-form-item><el-form-item label="凭据"><el-input v-model="payment.reference" /></el-form-item><el-form-item label="备注"><el-input v-model="payment.note" /></el-form-item><el-form-item label="账单分配"><div class="allocations"><div v-for="(row,index) in payment.allocations" :key="index" class="allocation" :class="{invalid:!!allocationError(row,index)}"><el-select v-model="row.billId" filterable placeholder="选择账单"><el-option v-for="bill in payableBills" :key="bill.id" :label="`${bill.no} · ${bill.unitName}（未缴 ${bill.unpaidAmount}）`" :value="bill.id" /></el-select><el-input-number v-model="row.amount" :min="0.01" :precision="2" /><el-button link type="danger" @click="removeAllocation(index)">移除</el-button><span v-if="allocationError(row,index)" class="allocation-error">{{ allocationError(row,index) }}</span></div><el-button link type="primary" @click="addAllocation">添加账单</el-button><el-alert :type="allocationValid?'success':'warning'" :title="`已分配 ${allocationTotalText} / 收款 ${paymentAmountText}`" :closable="false" /></div></el-form-item></el-form><template #footer><el-button :disabled="paymentSubmitting" @click="paymentVisible=false">取消</el-button><el-button type="primary" :loading="paymentSubmitting" :disabled="!allocationValid || paymentSubmitting" @click="submitPayment">确认登记</el-button></template></el-dialog>
+    <el-dialog v-model="adjustmentVisible" title="冲销/更正" width="480px"><el-form label-width="80px"><el-form-item label="类型"><el-radio-group v-model="adjustment.type"><el-radio value="REVERSAL">冲销</el-radio><el-radio value="CORRECTION">更正</el-radio></el-radio-group></el-form-item><el-form-item label="金额"><el-input-number v-model="adjustment.amount" :min="0.01" :precision="2" /></el-form-item><el-form-item label="原因"><el-input v-model="adjustment.reason" type="textarea" /></el-form-item></el-form><template #footer><el-button :disabled="adjustmentSubmitting" @click="adjustmentVisible=false">取消</el-button><el-button type="primary" :loading="adjustmentSubmitting" :disabled="!adjustmentValid || adjustmentSubmitting" @click="submitAdjustment">提交</el-button></template></el-dialog>
   </section>
 </template>
 <style scoped>
