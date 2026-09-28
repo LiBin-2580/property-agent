@@ -60,6 +60,11 @@ public class WorkOrderController {
         return service.listWorkOrders(status, riskLevel, buildingId, keyword, unitId, offset, limit);
     }
 
+    @GetMapping("/statistics")
+    public WorkOrderDtos.WorkOrderStatistics getWorkOrderStatistics() {
+        return service.getWorkOrderStatistics();
+    }
+
     @GetMapping("/{workOrderId}")
     public WorkOrderDtos.WorkOrderDetailResponse getWorkOrder(@PathVariable UUID workOrderId) {
         return service.getWorkOrder(workOrderId);

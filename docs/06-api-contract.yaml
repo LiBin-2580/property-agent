@@ -1,13 +1,13 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.9
+  version: 1.1.10
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-09-22
+  last_updated: 2026-09-28
   last_reviewed: 2026-08-27
   source_of_truth_for:
     - HTTP API 字段与协议
@@ -22,12 +22,12 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.9
+  version: 1.1.10
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
 
-    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.8；每次契约修订递增。
+    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.10；每次契约修订递增。
 
     权威事实来源：
     - 需求与验收：docs/02-v1-prd.md
@@ -1309,6 +1309,25 @@ paths:
               schema:
                 $ref: '#/components/schemas/WorkOrderResponse'
         '400': { $ref: '#/components/responses/ProblemResponse' }
+  /work-orders/statistics:
+    get:
+      operationId: getWorkOrderStatistics
+      tags: [work-orders]
+      summary: 管理端工单趋势与 SLA 统计
+      description: >-
+        返回最近 7 个 Asia/Shanghai 自然日（含今天）的新建趋势，以及查询时当前状态的 SLA 快照。
+        趋势不受工单列表筛选影响。缺少必要计时事实的活动工单从超时数排除并计入 incompleteTimeFactCount；
+        底层查询失败时返回错误，不以合法的零值替代。无“即将超时”指标。
+      x-roles: [ROLE-001, ROLE-002]
+      responses:
+        '200':
+          description: 工单统计
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkOrderStatistics' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '500': { $ref: '#/components/responses/ProblemResponse' }
   /work-orders/{workOrderId}:
     get:
       operationId: getWorkOrder
@@ -4376,6 +4395,44 @@ components:
             items:
               type: array
               items: { $ref: '#/components/schemas/WorkOrderResponse' }
+    WorkOrderStatistics:
+      type: object
+      description: 管理端工单每日创建趋势与当前 SLA 超时快照（FR-WO-013、AC-036）。
+      required: [timeZone, trendStartDate, trendEndDate, dailyCreatedTrend, slaSnapshot]
+      properties:
+        timeZone: { type: string, const: Asia/Shanghai }
+        trendStartDate:
+          type: string
+          format: date
+          description: Asia/Shanghai 最近 7 日窗口首日，包含该日。
+        trendEndDate:
+          type: string
+          format: date
+          description: Asia/Shanghai 今天，包含该日。
+        dailyCreatedTrend:
+          type: array
+          minItems: 7
+          maxItems: 7
+          description: 按本地自然日升序返回；没有工单的日期 count 为 0。
+          items:
+            type: object
+            required: [date, count]
+            properties:
+              date: { type: string, format: date }
+              count: { type: integer, minimum: 0 }
+        slaSnapshot:
+          type: object
+          required: [asOf, overdueCount, incompleteTimeFactCount]
+          properties:
+            asOf: { type: string, format: date-time }
+            overdueCount:
+              type: integer
+              minimum: 0
+              description: 当前待接单、处理中、待验收且已超出 FR-WO-011 生效阈值的工单数；终态和缺失必要计时事实者排除。
+            incompleteTimeFactCount:
+              type: integer
+              minimum: 0
+              description: 当前属于待接单、处理中、待验收但缺少判定其 SLA 所需计时事实的工单数。
     TimelineEvent:
       type: object
       required: [id, at, actorType, action]

@@ -2,11 +2,12 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { listWorkOrders, type WorkOrderResponse, type WorkOrderRisk, type WorkOrderStatus } from '@property-agent/api-client'
+import { getWorkOrderStatistics, listWorkOrders, type WorkOrderResponse, type WorkOrderRisk, type WorkOrderStatistics, type WorkOrderStatus } from '@property-agent/api-client'
 import { errorMessage } from '@/shared/api/errors'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 const router = useRouter()
 const loading = ref(false), statsLoaded = ref(false), items = ref<WorkOrderResponse[]>([]), total = ref(0), page = ref(1)
+const statisticsLoading = ref(false), statisticsError = ref(false), statistics = ref<WorkOrderStatistics | null>(null)
 const filters = ref({ status: '', riskLevel: '', buildingId: '', keyword: '' })
 const statuses = ['PENDING_INFO','PENDING_ASSIGNMENT','PENDING_ACCEPTANCE','IN_PROGRESS','PENDING_INSPECTION','CLOSED','CANCELLED','REJECTED']
 const summaryStats = computed(() => [
@@ -29,7 +30,9 @@ function riskText(risk: string): string {
   return ({ NORMAL: '普通', EMERGENCY: '紧急', L3_RISK: 'L3 高风险' } as Record<string, string>)[risk] || risk
 }
 async function load() { loading.value = true; statsLoaded.value = false; try { const { data } = await listWorkOrders({ query: { ...filters.value, status: (filters.value.status || undefined) as WorkOrderStatus | undefined, riskLevel: (filters.value.riskLevel || undefined) as WorkOrderRisk | undefined, buildingId: filters.value.buildingId || undefined, keyword: filters.value.keyword || undefined, offset: (page.value - 1) * 20, limit: 20 } }); if (data) { items.value = data.items; total.value = data.total; statsLoaded.value = true } } catch (error) { ElMessage.error(errorMessage(error, '加载工单失败')) } finally { loading.value = false } }
-onMounted(load)
+async function loadStatistics() { statisticsLoading.value = true; statisticsError.value = false; try { const { data } = await getWorkOrderStatistics(); if (!data) throw new Error('工单统计接口未返回数据'); statistics.value = data } catch { statistics.value = null; statisticsError.value = true } finally { statisticsLoading.value = false } }
+const trendMax = computed(() => Math.max(1, ...(statistics.value?.dailyCreatedTrend.map((item) => item.count) ?? [])))
+onMounted(() => { void load(); void loadStatistics() })
 </script>
 <template>
   <section class="work-orders">
@@ -94,10 +97,28 @@ onMounted(load)
         </section>
         <section class="workorder-panel trend-panel" aria-labelledby="workorder-trend-title">
           <div class="panel-heading"><h2 id="workorder-trend-title">工单趋势</h2></div>
-          <div class="unavailable-state">
+          <div v-if="statisticsLoading" class="unavailable-state" role="status">
+            <p>正在加载工单统计…</p>
+          </div>
+          <div v-else-if="statisticsError || !statistics" class="unavailable-state" role="status">
             <span aria-hidden="true">⌁</span>
-            <p>趋势数据暂不可用</p>
-            <small>当前接口没有工单按日状态汇总。</small>
+            <p>统计数据暂不可用</p>
+            <small>工单列表仍可使用，请稍后重试。</small>
+          </div>
+          <div v-else class="statistics-content">
+            <p class="panel-caption">{{ statistics.trendStartDate }} 至 {{ statistics.trendEndDate }} · {{ statistics.timeZone }}</p>
+            <ul class="trend-list" aria-label="近七日新增工单数">
+              <li v-for="day in statistics.dailyCreatedTrend" :key="day.date">
+                <span>{{ day.date.slice(5) }}</span>
+                <span class="trend-count">{{ day.count }}</span>
+                <span class="trend-track"><span class="trend-bar" :style="{ width: `${day.count / trendMax * 100}%` }" /></span>
+              </li>
+            </ul>
+            <dl class="sla-summary">
+              <div><dt>当前超时</dt><dd>{{ statistics.slaSnapshot.overdueCount }}</dd></div>
+              <div><dt>缺少时间依据</dt><dd>{{ statistics.slaSnapshot.incompleteTimeFactCount }}</dd></div>
+            </dl>
+            <small class="snapshot-time">统计截至 {{ statistics.slaSnapshot.asOf }}</small>
           </div>
         </section>
       </aside>
@@ -129,6 +150,17 @@ p { margin: var(--spacing-1) 0 0; color: var(--color-text-secondary); }
 .unavailable-state > span { color: var(--color-text-placeholder); font-size: 26px; line-height: 1; }
 .unavailable-state p { margin: var(--spacing-2) 0 var(--spacing-1); color: var(--color-text-regular); font-size: var(--font-size-body); }
 .unavailable-state small { max-width: 240px; color: var(--color-text-secondary); font-size: var(--font-size-secondary); line-height: var(--line-height-secondary); }
+.statistics-content > .panel-caption { margin: var(--spacing-3) 0; }
+.trend-list { display: grid; gap: var(--spacing-2); margin: 0; padding: 0; list-style: none; }
+.trend-list li { display: grid; grid-template-columns: 52px 28px minmax(0, 1fr); align-items: center; gap: var(--spacing-2); color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.trend-count { color: var(--color-text-primary); text-align: right; font-variant-numeric: tabular-nums; }
+.trend-track { height: 8px; overflow: hidden; border-radius: var(--radius-full); background: var(--color-surface-soft); }
+.trend-bar { display: block; height: 100%; border-radius: inherit; background: var(--color-brand-600); }
+.sla-summary { display: grid; grid-template-columns: 1fr 1fr; gap: var(--spacing-2); margin: var(--spacing-4) 0 var(--spacing-2); }
+.sla-summary div { padding: var(--spacing-2); border-radius: var(--radius-sm); background: var(--color-surface-soft); }
+.sla-summary dt { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.sla-summary dd { margin: var(--spacing-1) 0 0; color: var(--color-text-primary); font-size: var(--font-size-h3); font-weight: 600; font-variant-numeric: tabular-nums; }
+.snapshot-time { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
 @media (max-width: 1100px) { .workorder-content { grid-template-columns: minmax(0, 1fr); } .workorder-aside { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 700px) { .workorder-aside { grid-template-columns: minmax(0, 1fr); } }
 </style>

@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.1.0
+version: 1.1.1
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-09-20
+last_updated: 2026-09-28
 last_reviewed: 2026-09-20
 source_of_truth_for:
   - V1 系统架构、模块边界与依赖方向
@@ -298,7 +298,7 @@ actor_type + account_id + tenant_id + community_id + active_roles + data_scope
 ### 8.1 类型基线
 
 - 主键使用 UUID；外部 API 不暴露数据库自增序号。
-- 时间使用 UTC `timestamptz`，API 使用 ISO 8601；页面按配置时区显示。
+- 时间使用 UTC `timestamptz`，API 使用 ISO 8601；V1 页面和报表自然日按 `Asia/Shanghai` 显示/分桶。V1 不支持 Community 单独配置时区；如未来增加时区配置，必须保证页面日期显示和报表分桶共用同一有效时区。
 - 金额使用固定精度十进制，禁止 `float`/`double`；币种 V1 固定为 CNY，但字段和计算服务保留明确币种语义。
 - 所有可并发修改的聚合包含 `version`，通过乐观锁和 API 条件更新拒绝陈旧写入。
 - 模型输出、审批快照等可使用 JSONB 保存版本化结构；核心查询、金额、状态和权限字段必须是强类型列。
@@ -692,3 +692,4 @@ Blocking：
 
 - 2026-09-12：P010 Runtime 边界修复（v1.0.5）——初始化进程与服务凭据分离，Runtime 配置白名单与专属环境文件，增加真实就绪检查及存储不可用 503。
 - 2026-09-14：P010-12 Review follow-up（v1.0.6）——冻结到期扫描/缴费的 `Bill → PaymentPromise` 单向锁序、乐观更新结果检查及关联 WorkItem 自动完成语义。
+- 2026-09-28：明确 V1 管理端和报表自然日统一使用 `Asia/Shanghai`，不引入 Community 时区配置（v1.1.1，P016-B01）。

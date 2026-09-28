@@ -2,7 +2,7 @@
 title: 管理端 API 实施分批路线图
 plan_id: P016
 status: Active
-version: 0.5.0
+version: 0.5.4
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -89,23 +89,23 @@ source_of_truth_for:
 
   | Phase | 子项 / 类别 | 工作与进入下一 Phase 的条件 | 全局波次 |
   |---|---|---|---|
-  | 1 既有闭环与查询基线 | 先跟踪 `32 D` 的 P016 隔离环境手工验收，再依次回归 `12.a D`、`13.a D` 的列表、详情和角色范围；不重复开发已接线功能 | W1 / 已完成接线待验收 |
-  | 2 工单统计查询 | `12.b B` 在 Batch Spec 中定义 SLA 时间窗、暂停和终态口径，Spec Review 通过后单独实施和验收 | W2 |
-  | 3 决策证据扩展 | Phase 2 完成后处理 `13.b B`，确认人员绩效、技能匹配、规则版本/日志来源与脱敏，并先实现仅依赖已批准 Java 事实的范围。若某字段只能来自 Runtime，须把该字段/子范围单独记为 B06 Phase 4 的 W7 依赖；负责人明确延期该子范围后，B01 可完成其余 W2 验收并进入 Phase 4。延期部分不计为已交付，禁止浏览器直连 Runtime | W2；Runtime 子范围 W7 |
+  | 1 既有闭环与查询基线 | `32 D` 隔离环境手工验收及 `12.a D`、`13.a D` 列表/详情与角色回归 | W1 / 2026-09-28 已完成 |
+  | 2 工单统计查询 | `12.b B`：最近 7 个 `Asia/Shanghai` 自然日（含今天）按 `createdAt` 统计；SLA 为查询时当前快照，沿用 FR-WO-011，覆盖待接单/处理中/待验收并排除终态；缺少必要计时事实排除于 overdue 并计入 incomplete；完整聚合失败显示 unavailable，空日为 0；不含“即将超时”。C01 Spec Review/Coding Readiness、实施及验证均完成 | W2 / 2026-09-28 已完成 |
+  | 3 决策证据扩展 | 负责人确认当前 B01 不新增人员绩效、技能细项、规则日志或 Runtime 证据字段；`13.b` 保留在升级路线但延期，不计为已交付。Phase 3 作为明确的范围处置门槛记录延期后，才可按序进入 Phase 4；若未来重新启动须重新确认业务必要性、权限、来源和隐私规则。Runtime 子范围如重启仍走 B06 Phase 4/W7，禁止浏览器直连 | W2；延期子范围不实施 |
   | 4 单笔普通写 | `22.a A` 创建/单条分派；依赖 B03 已有房屋/楼栋读取基线（`04.a D`），不等待 B03 的统计/导出；通过独立 Spec 后再接线 | W3 |
   | 5 批量写 | `22.b C`；在 Spec 中定义批量权限、逐单冲突、部分成功、幂等、重试与审计语义，并传播 Active 文档后实施 | W4 |
 
-  Phase 严格串行：`32` 的隔离环境手工验收未完成时，B01 后续代码实施仍按既定 Phase 门槛等待；这不阻止编写 B01 Batch Spec。`12.b` 或 `13.b` 的口径须在对应 Spec 和 Active 文档变更中明确，Spec 未通过 Review 前不得实施该项或越过其既定 Phase。
-- **风险：** 低：沿用 `12.a/13.a` 现有查询并为既有实现做回归。中：`22.a` 新 UI 写入口，要求单笔授权、If-Match/并发和字段校验；`32` 的前端接线及自动化门禁已完成，但隔离环境手工验收尚待完成。高：SLA 指标、员工性能数据、批量分派和跨 Conversation 链接。
-- **Batch Spec 待定义：** `12.b` 的 SLA 时间窗/暂停与终态口径；`13.b` 的人员绩效、技能匹配和规则日志来源/脱敏；`22.b` 批量结果/幂等/失败补偿。`22.a` 虽为 A，仍需任务 Spec 核准具体表单与权限。
+  Phase 严格串行：B01 Phase 1（API-32 隔离验收、12.a/13.a 回归）和 Phase 2 C01（12.b SLA/趋势统计）均已完成；下一门槛为 Phase 3 的 13.b 延期处置记录，后续 22.a 等 Phase 不在本轮启动。`12.b` 统计口径已传播到 Active PRD/Product Design/System Design/OpenAPI/Quality/Traceability；“即将超时”提前量未获批前不得增加该子指标。`13.b` 按负责人当前决定在本 Batch 延期、不计交付；Phase 3 只能以记录该延期处置完成，不得把现有 13.a 字段说成 13.b 已交付。各项须通过相应 Spec Review 后方可实施或推进后续 Phase。
+- **风险：** 低：沿用 `12.a/13.a` 现有查询并为既有实现做回归。中：`22.a` 新 UI 写入口，要求单笔授权、If-Match/并发和字段校验；`32` 的隔离环境手工验收仍待完成。高：批量分派和跨 Conversation 链接。
+- **Batch Spec / 实施状态：** `12.b` 语义及响应已写入 C01/Active 文档，Spec Review、Coding Readiness、Phase 2 实施和验证均完成；“即将超时”仍不展示。`13.b` 当前 B01 延期、不计交付；`22.b` 仍需批量入口/对象范围、上限、失败继续策略、幂等与审计语义。`22.a` 虽为 A，仍需任务 Spec 核准具体表单与权限。
 - **涉及页面：** `WorkOrderListPage.vue`、`WorkOrderDetailPage.vue`。
 - **Java 模块：** `workorder`；需要审批协同时使用现有 `approval` 接口；既有审计走 `operations`。
 - **Python 模块：** 默认无；若 `13.b` 的决策原始事实只能从 Runtime 获取，须在 W7 边界评审后再纳入 `agent-runtime/src/agents/repair/`，不允许浏览器直连。
 - **领域实体：** WorkOrder、WorkOrderAssignment、WorkOrderEvent；必要时 ApprovalRequest、AuditEvent。
 - **数据库：** 既有工单、指派、事件及 timeout settings。指标如需新增历史快照/人员绩效事实，当前无授权 schema；`22.b` 需评估批次/逐单审计存储，但不预设建表。
-- **权限：** ROLE-001/002/004 按各 operation 和页面 Active 规则；不可因复用 API 扩大可操作角色。
+- **权限：** 管理端工单列表/详情、统计和写操作按现有 OpenAPI 限 ROLE-001/002；ROLE-004 仅访问个人维修端页面及维修 API，不进入管理端全量查询或聚合；不可因复用 API 扩大可操作角色。
 - **状态机：** `STATE-WO-001`；重开仅保留 P016 已确定的 CLOSED 前端范围；批量分派逐工单校验状态/版本。
-- **测试范围：** 工单列表筛选/分页/角色隔离；单笔创建与指派成功、拒绝和重复提交；If-Match 冲突与状态冲突；重开按钮仅 CLOSED 且有申请；批量方案经 Spec Review 后逐单部分失败、重试与审计；SLA 指标的时间边界。
+- **测试范围：** 工单列表筛选/分页/管理端与维修端角色隔离；单笔创建与指派成功、拒绝和重复提交；If-Match 冲突与状态冲突；重开按钮仅 CLOSED 且有申请；批量方案经 Spec Review 后逐单部分失败、重试与审计；SLA 指标的时间边界。B01 当前不实现 13.b 新增证据字段；12.b 不包含未获批的“即将超时”指标。
 
 ### Batch B02 — 身份、账号与运营审计
 
@@ -281,7 +281,7 @@ source_of_truth_for:
 
 | Batch | 主 Batch Spec 可纳入的范围 | 必须独立 Spec 的能力 | 已有任务 / 无需新 Spec |
 |---|---|---|---|
-| B01 工单 | `12.a/13.a D` 仅作回归基线；普通列表字段可纳入主 Spec。`22.a` 复用现有请求、权限及 If-Match 语义时可纳入；若改变并发/状态处理则拆分 | `12.b` 复杂 SLA/超时统计口径；`13.b` 人员绩效/决策证据统计或 Runtime 子范围；`22.b` 批量分派（部分成功、逐项审计、重试） | `32` 已有 `tasks/P016-API-01-work-order-reopen-confirmation.md`，继续在原任务跟踪手工验收；不重建 Spec。`12.a/13.a` 为 D，不单独建 Spec |
+| B01 工单 | `12.a/13.a D` 仅作回归基线；普通列表字段可纳入主 Spec。`22.a` 复用现有请求、权限及 If-Match 语义时可纳入；若改变并发/状态处理则拆分 | `12.b` 复杂 SLA/超时统计口径；`13.b` 人员绩效/决策证据统计或 Runtime 子范围；`22.b` 批量分派（部分成功、逐项审计、重试） | `32` 已有 `tasks/completed/P016-API-01-work-order-reopen-confirmation.md`，Phase 1 隔离手验已完成并归档；不重建 Spec。`12.a/13.a` 为 D，不单独建 Spec |
 | B02 身份/审计 | `01.b`、`02.c.1` 两个既有只读能力接线，可依 Phase 顺序纳入一份主 Spec | `03.b` 异常统计；`02.c.2` 复杂审计写入/脱敏；`03.c` 新异常状态闭环；`06.b` 业主账号编辑及绑定不变量；`06.d/06.e` 注册/微信身份统计；`20` 批量通知；`30` 审计导出 | `02.a/02.b/03.a/06.a/06.c` 为 D，仅回归，不单独建 Spec |
 | B03 台账/联系人/导入 | D 项只回归；普通展示/查询按 Phase 纳入主 Spec | `04.b/05.b` 新字段、DB 或复杂完整率统计；`10.b` 历史批次分页/累计统计；`10.c` 文件读取/解析或上传；`18/19.b` 台账及联系人复杂导出（个人数据/跨页/审计） | `04.a/05.a/10.a/19.a` 为 D，复用现有台账和通用 Import Wizard，不另建导入 Spec |
 | B04 客服/知识库 | `07.a/11.a/21.a/23.a D` 仅回归；普通列表字段/筛选可纳入主 Spec | `07.b/11.b` 复杂客服或知识命中统计/隐私字段；`23.b` 新员工会话流程及主体/房屋校验；`21.b` 文件导入/扫描/草稿审核；`23.c` 跨 Conversation/WorkOrder 事务、幂等和审计 | D 项仅回归，不另建 Spec |
@@ -329,7 +329,7 @@ flowchart TD
 
 ## 7. Gap Review 现状与 Batch Spec 定义事项
 
-本节逐项对照 P015 v1.2.1 及 Active PRD、Product Design、Domain Model、Agent Spec 和 API 契约。**P015 的分类与 Ready 状态保留为现状 Gap Review 结论；负责人已确认 P016 中全部 Candidate 都是产品升级路线的一部分，且执行顺序沿用本路线图。** P015 的 Not Ready 不代表不做、冻结或需要重新决定功能范围，而表示当前能力/契约/服务实现与目标功能之间仍有缺口，或实现细节尚未定义。Batch Spec 可按既定顺序编写，并在对应 Spec 中补业务规则、影响文档、接口/数据设计与验收；Spec Review 和编码就绪门禁通过前，不开始该能力的代码实施。
+本节逐项对照 P015 v1.2.2 及 Active PRD、Product Design、Domain Model、Agent Spec 和 API 契约。**P015 的分类与 Ready 状态保留为现状 Gap Review 结论；负责人已确认 P016 中全部 Candidate 都是产品升级路线的一部分，且执行顺序沿用本路线图。** P015 的 Not Ready 不代表不做、冻结或需要重新决定功能范围，而表示当前能力/契约/服务实现与目标功能之间仍有缺口，或实现细节尚未定义。Batch Spec 可按既定顺序编写，并在对应 Spec 中补业务规则、影响文档、接口/数据设计与验收；Spec Review 和编码就绪门禁通过前，不开始该能力的代码实施。
 
 ### 7.1 可按现有 Active 需求进入技术任务拆解
 
@@ -380,8 +380,8 @@ flowchart TD
 | `09.b` 审批风险/日期/动态 | 可用风险枚举、日期范围/时区、事件列表字段/分页、财务与其他审批域的角色裁剪 | PRD/Domain/Quality；不得引入新审批状态或把任意高风险等同审批风险 |
 | `10.b` 导入历史/累计指标 | 历史批次可见范围/保留期/分页；累计指标定义、失败和重试是否计入 | PRD/Product Design/Domain；仅单批详情已存在不等于历史查询已存在 |
 | `11.b` 知识命中/搜索/分类统计 | 命中事件如何产生/去重、时间窗、搜索与分类维度、脱敏及角色可见范围 | PRD/Quality；FR-CS 当前未定义这些分析口径，需在对应升级 Spec 中补齐 |
-| `12.b` 工单 SLA 统计 | 时钟起点/终点、暂停时段、终态、时区/窗口及 SLA 规则来源 | PRD/Domain/Quality；必须与 WorkOrder 状态机一致 |
-| `13.b` 员工绩效/技能匹配/规则日志 | 绩效指标与公平边界、技能事实源、规则版本/运行日志字段和脱敏范围 | PRD/Domain/Agent Spec；Runtime 子范围仍按 W7 条件管理 |
+| `12.b` 工单 SLA 统计 | 已定义最近 7 个 `Asia/Shanghai` 自然日（含今天）、按 createdAt 分桶且不受列表筛选影响；SLA 使用一次请求的当前状态快照与 FR-WO-011 阈值；缺失必要计时事实排除并单独计数，完整聚合失败不可用，空日返回 0；不展示“即将超时” | 已传播 PRD/Product Design/System Design/OpenAPI/Quality/Traceability；不改 Domain 状态机；进入编码前完成 C01 Spec Review、Phase 1 和 Coding Readiness |
+| `13.b` 员工绩效/技能匹配/规则日志 | 负责人决定当前 B01 不新增字段并延期、不计交付；若未来重启，再定义业务必要性、字段白名单、公平/隐私边界和证据来源 | 保留为升级路线 Candidate；PRD/Domain/Agent Spec Review 前不编码，Runtime 子范围重启后仍按 W7 |
 | `14.b` 账单趋势 | 入账/收款/退款/押金分别采用什么统计事实源、统计时间窗及金额口径 | PRD/Domain/Quality；必须与 Billing 一致 |
 | `14.d` 欠费风险/日期筛选 | 风险等级的定义、逾期基准日及日期/关键字筛选字段 | PRD/Domain/Quality；不得从欠费天数自行推导风险等级 |
 | `15.b` 提醒状态/逾期摘要 | “已发送”还是“已送达”、状态事实源、逾期摘要窗口、失败/重试展示以及对话记录脱敏 | PRD/Product Design/Domain；不同渠道不能混用同一送达语义 |
@@ -430,3 +430,7 @@ flowchart TD
 - 2026-09-28：按负责人提出的复杂度触发条件，确定七个 Batch 主 Spec 与独立 Spec 的边界；只记录粒度决定，本轮不创建任何 Spec 文件（v0.3.0）。
 - 2026-09-28：将原主题式 Not Ready 汇总拆成候选级处置与最小解阻条件（v0.4.0）。
 - 2026-09-28：负责人确认全部 Candidate 属于产品升级路线，执行顺序不变；Not Ready 不阻塞 Batch Spec 编写，细则在对应 Spec 中定义并 Review（v0.5.0）。
+- 2026-09-28：负责人接受 B01 Review 建议：12.b 的每日新建趋势按 createdAt、SLA 超时采用当前状态快照且不展示未定阈值的“即将超时”；13.b 新证据字段延期、不计为交付；管理端工单页面限 ROLE-001/002，ROLE-004 仅走个人维修端。更新 B01 门槛和权限边界，Candidate 总路线顺序不变（v0.5.1）。
+- 2026-09-28：解决 B01 C01 统计口径 blocker：固定 7 个上海自然日、缺失计时事实单独计数、整项失败不可用及空日为零；完成 Active 文档传播并保持 Phase 1 执行门槛（v0.5.2）。
+- 2026-09-28：API-32 已在克隆隔离库完成人工验收并清理，12.a/13.a 回归完成；C01 通过 Spec Review/Coding Readiness，B01 进入 Phase 2。当前只实施 C01，路线顺序与 Candidate 范围不变（v0.5.3）。
+- 2026-09-28：C01 Phase 2 按 OpenAPI → Client → Backend → Frontend → Test 顺序完成；工单集成 29/29、Web 136/136、typecheck/lint/build 与契约/Client 检查通过，无 Migration。B01 后续 Phase 未启动（v0.5.4）。

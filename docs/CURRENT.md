@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.37
+version: 1.131.40
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -25,7 +25,8 @@ related_documents:
   - docs/plans/active/P014-admin-prototype-layout-refinement.md
   - docs/plans/active/P015-admin-api-gap-review.md
   - docs/plans/active/P016-admin-api-implementation-roadmap.md
-  - tasks/P016-API-01-work-order-reopen-confirmation.md
+  - tasks/completed/P016-API-01-work-order-reopen-confirmation.md
+  - tasks/completed/P016-B01-C01-work-order-sla-statistics.md
   - tasks/completed/P010-uat-issue-tracker.md
   - tasks/completed/P012-UI-8-login-mobile-shells.md
   - tasks/completed/P012-UI-9-owner-repair-pages.md
@@ -128,13 +129,13 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 
 ## 进行中
 
-- P014-UI-7 / UI-12 管理端 15 菜单：UI-7 的七页辅助区已补齐；UI-12 已实现账号同屏样板、管理端局部 Token 和 15 菜单默认首屏。2026-09-27 按负责人反馈完成台账导入、工作台、小区台账、业主联系人、业主账号、知识库、工单、对话列表/详情、Agent 控制、审批、催缴、收费标准、账单、审计及 V2 工单/催缴/账单/审计详情优化；负责人已确认本轮视觉验收全部通过。页面只展示当前真实接口数据，缺少的统计、时间、搜索口径不造数。P015 已完成 P014-API-01～32 第二轮源码、契约、Client、前端及 Active 需求静态复核，负责人于 2026-09-28 确认本轮 Gap Review 通过；源码核查不代表端点经过运行时验证，Review 通过也不授权直接编码。P016 已接通工单重开确认，按钮仅在 CLOSED 且存在重开申请时对 ROLE-001/002 显示。P016 Web 133/133、typecheck、lint 通过；隔离环境下的真实角色、成功写入及并发 409 手工验收待办。基于 P015 的 P016 API 实施 Roadmap v0.3.0 已由负责人确认并转为 Active；v0.5.0 记录全部 Candidate 纳入产品升级路线、执行顺序不变，并取消 Not Ready 对 Batch Spec 编写的总闸。7 个业务 Batch 已细化为严格串行 Phase，并标出主 Batch Spec 与独立 Spec 边界；当前进入按序编写 Batch Spec 阶段。P015 Not Ready 保留为 Gap Review 现状，详细规则在相应 Spec 中定义；代码实施仍需 Spec Review 和编码就绪门禁；UI-7 与 UI-12 专项功能复核仍待补齐。
+- P014-UI-7 / UI-12 管理端 15 菜单：UI-7 的七页辅助区已补齐；UI-12 已实现账号同屏样板、管理端局部 Token 和 15 菜单默认首屏。2026-09-27 按负责人反馈完成台账导入、工作台、小区台账、业主联系人、业主账号、知识库、工单、对话列表/详情、Agent 控制、审批、催缴、收费标准、账单、审计及 V2 工单/催缴/账单/审计详情优化；负责人已确认本轮视觉验收全部通过。页面只展示当前真实接口数据，缺少的统计、时间、搜索口径不造数。P015 已完成 P014-API-01～32 第二轮源码、契约、Client、前端及 Active 需求静态复核，负责人于 2026-09-28 确认本轮 Gap Review 通过；源码核查不代表端点经过运行时验证。P016 工单重开确认 API-32 已在克隆隔离库完成 ROLE-001/002 成功写入、旧版本 409 及其他角色拒绝；原任务已归档，测试库已删除，常驻演示库未写入。B01 Phase 1 的 12.a/13.a 列表/详情和角色回归已完成。C01 的业务口径 blocker 已解决并通过 Spec Review/Coding Readiness；P016 B01 Phase 2 C01 已完成统计 API 与页面接线及验证，无 Schema 变化，具体结果见归档 C01 Spec。下一门槛为 Phase 3 记录 13.b 延期处置；22.a 尚未启动，22.b 批量语义仍待决。P015 Not Ready 保留为 Gap Review 现状；UI-7 与 UI-12 专项功能复核仍待补齐。
 - P013 业主/维修小程序（历史实施标签 P012）：首期已合入 main（PR #43）；正式录屏和 ADR-017 OSV 例外到期清理仍 Pending。小程序复用既有 API，不改变服务端业务权限；原业主/维修 Web 保留回退入口。
 - P012（三端可信智能运营视觉迁移）：**Active v1.2.1，待负责人确认移动端与三端收口边界**。已审计全局 Token、Element Plus 主题、字体依赖、37 个 Vue 文件和编码规范残留；管理端 P014 使用 Design System §6.1 局部原型蓝规则，业主/维修共享靛蓝不变。P012-UI-8/9 的未确认 Spec 已按负责人指示归档；登录与业主/维修 H5 未实施、未验收，后续是否新建任务待边界确认。
 
 ## 下一步
 
-1. **P014-UI-7 / UI-12 功能收口**：15 菜单及专项详情视觉验收已于 2026-09-27 由负责人确认通过；继续逐页复核筛选、详情、弹窗、空态和既有写链路，并补 UI-7 Web 自动门禁与业务证据。P016 自动化门禁已通过；具备隔离测试账号及工单数据后，补做工单重开成功与并发冲突的浏览器手工验收。不从原型扩展驳回或其他写操作。
+1. **P016 B01 后续门槛**：C01 Phase 2 已完成；按路线记录 13.b 当前 B01 延期处置后，22.a 仍须完成自身 Spec Review/Coding Readiness 才能实施。当前不进入 22.a。P014-UI-7 / UI-12 的视觉和功能复核另行继续，不与本批混做。
 2. **P012 移动端与三端收口**：负责人已指示归档未确认的 UI-8/9 Spec；相关登录和业主/维修 H5 清理未实施、未验收。确认是否建立新任务或调整最终收口边界后，再安排迁移与 Legacy 清零。
 3. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 `WORK_ITEM_COMPLETED / PENDING → DONE`；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
 4. **M9 性能与比赛交付**：人工证据完成后，启动容量、性能、eval、恢复演练和比赛交付包。
@@ -161,10 +162,11 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.2.1；UI-8/9 未确认 Spec 已归档，移动端实现未完成，最终边界待确认）
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均验收完成）
 - `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.2；小程序首期已合入 main，正式录屏与 OSV 例外清理 Pending）
-- `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.27；七页返工已获签收，UI-7 复核与 UI-12 功能复核进行中；P015 API Gap Review 本轮已通过，P016 API-32 自动化验证完成、手工验收待办）
+- `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.29；七页返工已获签收，UI-7 复核与 UI-12 功能复核进行中；P015 API Gap Review 本轮已通过，P016 API-32 与 C01 Phase 2 已完成）
 - `docs/plans/active/P015-admin-api-gap-review.md`（Active v1.2.1；P014-API-01～32 第二轮现状复核已通过；A 项后续逐个建任务 Spec，B/C 项先补 Active 产品事实）
-- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.5.0；全部 Candidate 纳入升级路线、顺序不变，Not Ready 不阻塞 Batch Spec 编写，当前进入按序编写 Spec 阶段）
-- `tasks/P016-API-01-work-order-reopen-confirmation.md`（负责人确认仅 CLOSED；前端接线与自动化验证完成，隔离环境手工验收待办）
+- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.5.4；Candidate 与批次顺序不变；B01 Phase 1、Phase 2 C01 已完成，下一门槛为 Phase 3）
+- `tasks/P016-B01-work-orders.md`、`tasks/completed/P016-B01-C01-work-order-sla-statistics.md`（B01 主 Spec 进行中；C01 已完成归档）
+- `tasks/completed/P016-API-01-work-order-reopen-confirmation.md`（API-32 隔离手验通过并归档）
 - `tasks/completed/P010-uat-issue-tracker.md`（负责人指示归档；代码与自动验证完成，真实样本人工验收仍 Pending）
 - `tasks/completed/P012-UI-8-login-mobile-shells.md`、`tasks/completed/P012-UI-9-owner-repair-pages.md`（负责人指示归档未确认 Spec；未实施/未验收）
 
@@ -180,7 +182,7 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
   - Java：2026-09-15 P010-15 最终统一门禁 731/731，0 failure/error/skip（含公开 `POST /payments` 审计失败整事务回滚回归，此前 Worker 生命周期 3 项既有失败未复现）；2026-09-14 P010-12 Review 后曾为 718/718。
   - 2026-09-13 UAT 修复 Java：首次完整门禁 710 项中 2 项既有 Worker 时序失败，该类单独复跑 3/3；第二次完整门禁 710/710。
   - 2026-09-14 Review follow-up Java：受影响专项 101/101；首次完整 714 项有 1 项旧测试夹具未适配新必填来源字段及 2 项 Worker 时序抖动，修正夹具并复跑安全+Worker 4/4；最终 `clean verify` 714/714，0 failure/error/skip，JAR 生成。
-  - Web：2026-09-28 P016 工单重开确认接线后，Web 22 个测试文件、133/133 通过，typecheck 与 lint 通过；真实账号/工单环境下的写链路手工验收待办。2026-09-25 P013-7 本地真实 API 验收与 P013-8b 待审批修复后全量 130/130（22 个测试文件）；typecheck、build、diff check 通过；lint exit 0（55 warnings）；构建产物已移除 Inter Tight。工作台、工单列表、Agent 控制/失败任务三类 1440×900 截图、焦点环与无横向溢出检查完成；待审批摘要/队列差异已修复。P013-7 随后修正危险色、量化代表性 Token 对比度并复核 L1/L2/L3、Agent 事实源码；负责人接受现有证据并豁免修色后认证态截图与逐页复验。P013 已验收归档。随后 ROLE-002 单角色 API 对照新增回归，DashboardAndTaskIntegrationTest 29/29 通过。P014-UI-7 Web 全量门禁 131/131，typecheck/build 通过、Lint 0 error/55 条既有 warning；15 菜单焦点/对比度、隔离库动作与角色边界验收完成。此前 P013-UI-1/UI-2/UI-3/UI-4/UI-5/UI-6/UI-7 门禁分别为 119/119、123/123、124/124、125/125、126/126、127/127、128/128。
+  - Web：2026-09-28 P016 C01 统计接线：23 个测试文件、136/136 通过，typecheck、lint、build 通过；OpenAPI 校验通过（71 条既有 warning）。生成 Client 重新生成稳定，确认 Index 原为空后临时暂存生成文件执行 `check:client` 通过，随后撤销暂存。Java Clock 固定时刻下 `WorkOrderIntegrationTest` 29/29 通过，统计专项 2/2。P016 API-32 克隆隔离库手工验收已通过，详见归档任务；常驻演示库未写入。2026-09-25 P013-7 本地真实 API 验收与 P013-8b 待审批修复后全量 130/130（22 个测试文件）；typecheck、build、diff check 通过；lint exit 0（55 warnings）；构建产物已移除 Inter Tight。工作台、工单列表、Agent 控制/失败任务三类 1440×900 截图、焦点环与无横向溢出检查完成；待审批摘要/队列差异已修复。P013-7 随后修正危险色、量化代表性 Token 对比度并复核 L1/L2/L3、Agent 事实源码；负责人接受现有证据并豁免修色后认证态截图与逐页复验。P013 已验收归档。P014-UI-7 Web 全量门禁 131/131，typecheck/build 通过、Lint 0 error/55 条既有 warning。
   - Python：2026-09-15 当前完整门禁 130/130、ruff、mypy 通过；覆盖结构化拒绝传播、账单唯一选择及日期/金额消歧。
   - OpenAPI/Client：v1.1.9 校验通过（72 个现存 lint warning），Client 已按管理看板待审批可见范围说明重新生成。
   - Migration：V1~V24.4 全部通过。

@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.3
+version: 1.4.4
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-09-27
+last_updated: 2026-09-28
 last_reviewed: 2026-09-09
 source_of_truth_for:
   - Definition of Done 与质量门禁
@@ -128,6 +128,7 @@ related_documents:
 5. 会话与账号停用：Session 存 PostgreSQL，停用后会话撤销（System Design §6.1）。
 6. Excel 导入：整批事务写入、阻塞错误不写部分数据、错误报告生成（System Design §11.2）。
 7. 内部服务认证：serviceAuth 签名校验、时间窗口、Nonce 去重（ADR-013、Agent Spec §16.1）。
+8. 管理端工单聚合（`TEST-WO-007`）：使用固定时钟验证 Asia/Shanghai 最近 7 个自然日含今天、跨 UTC 日期边界时的 `createdAt` 分桶、升序日期及空日补 0；验证列表筛选不影响趋势。SLA 快照覆盖待接单/处理中/待验收阈值前后、终态排除、缺少相应 `assignedAt`/`expectedCompletionAt`/`completedAt` 时只增加不完整计数、Agent 暂停不暂停计时；覆盖 ROLE-001/002 允许、ROLE-004/其他角色拒绝及跨 Tenant 隔离。注入聚合读取失败时确认 API 不返回伪造的零值、页面显示不可用；响应不得包含“即将超时”字段。
 
 ## 8. 契约测试
 
@@ -313,6 +314,7 @@ related_documents:
 | AC-033 | TEST-WO-006 | 集成测试：超时提醒与阈值调整 |
 | AC-034 | TEST-BILL-006 | 集成测试：收缴率口径 |
 | AC-035 | TEST-COL-008、TEST-SM-008 | 集成测试：争议暂停按房屋隔离 |
+| AC-036 | TEST-WO-007 | API/集成 + 前端状态：7 日上海自然日边界、SLA 当前快照、缺失计时事实、角色授权、合法零值与查询失败语义 |
 
 ## 20. NFR 到测试映射
 
@@ -343,7 +345,7 @@ related_documents:
 | TEST-IMP-xxx | Excel 导入 | TEST-IMP-001、TEST-IMP-002 |
 | TEST-KB-xxx | 知识库 | TEST-KB-001 |
 | TEST-CS-xxx | 客服对话 | TEST-CS-001 |
-| TEST-WO-xxx | 工单 | TEST-WO-001~006 |
+| TEST-WO-xxx | 工单 | TEST-WO-001~007 |
 | TEST-BILL-xxx | 账单与缴费 | TEST-BILL-001~006 |
 | TEST-COL-xxx | 催缴与争议 | TEST-COL-001~008 |
 | TEST-AGT-xxx | Agent 治理与降级 | TEST-AGT-001 |
@@ -411,3 +413,4 @@ related_documents:
 - 2026-09-25：新增 TEST-OPS-001，验证 Dashboard 待审批汇总严格等于同账号待审批队列可见总数并覆盖单角色、多角色、无权限与查询失败语义（v1.4.1，P013-8a）。
 - 2026-09-25：管理端 15 菜单同屏原型对照与缺 API 空态记录（v1.4.2，P014-UI-12）；视觉几何与业务数据验收分开记录。
 - 2026-09-22：增加小程序认证、业主/维修链路、Web 回归及视觉验收 TEST-MP-001～007（v1.4.3，F001/P013）。
+- 2026-09-28：增加 TEST-WO-007，覆盖管理端工单 7 日趋势、当前 SLA 快照、角色/租户边界及查询失败状态（v1.4.4，P016-B01）。

@@ -36,6 +36,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -43,7 +44,10 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.security.MessageDigest;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -63,6 +67,7 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
     private static final int MAX_FILES = 9;
     private static final DateTimeFormatter NO_DATE = DateTimeFormatter.ofPattern("yyyyMMdd").withZone(ZoneOffset.UTC);
     private final WorkOrderRepository repository;
+    private final Clock clock;
     private final UnitOwnerBindingQueryService bindings;
     private final CurrentActorService actors;
     private final ConversationUnitQueryService units;
@@ -77,13 +82,13 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
     private final ObjectMapper objectMapper;
     private final WorkOrderApprovalCoordinationPort approvalCoordination;
 
-    public WorkOrderApplicationService(WorkOrderRepository repository, UnitOwnerBindingQueryService bindings,
+    public WorkOrderApplicationService(WorkOrderRepository repository, Clock clock, UnitOwnerBindingQueryService bindings,
             CurrentActorService actors, ConversationUnitQueryService units, OwnerAccountQueryService owners,
             InternalAccountQueryService staff, MinioClient minio, ObjectStorageProperties storage, JdbcTemplate jdbc,
             org.springframework.context.ApplicationEventPublisher events, WorkItemService workItemService,
             RepairerQueryService repairers, ObjectMapper objectMapper,
             WorkOrderApprovalCoordinationPort approvalCoordination) {
-        this.repository = repository; this.bindings = bindings; this.actors = actors;
+        this.repository = repository; this.clock = clock; this.bindings = bindings; this.actors = actors;
         this.units = units; this.owners = owners; this.staff = staff;
         this.minio = minio; this.storage = storage; this.jdbc = jdbc; this.events = events;
         this.workItemService = workItemService;
@@ -130,6 +135,30 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         List<WorkOrder> items = repository.listWorkOrders(ctx.tenantId(), status, riskLevel, filters.filterUnitIds(), keyword, filters.keywordUnitIds(), offset, limit);
         long total = repository.countWorkOrders(ctx.tenantId(), status, riskLevel, filters.filterUnitIds(), keyword, filters.keywordUnitIds());
         return new WorkOrderDtos.WorkOrderPage(offset, limit, total, toStaffResponses(ctx, items));
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public WorkOrderDtos.WorkOrderStatistics getWorkOrderStatistics() {
+        TenantContext ctx = context();
+        repository.activateContext(ctx.tenantId(), ctx.communityId());
+        ZoneId timeZone = ZoneId.of("Asia/Shanghai");
+        Instant asOf = clock.instant();
+        LocalDate endDate = asOf.atZone(timeZone).toLocalDate();
+        LocalDate startDate = endDate.minusDays(6);
+        Instant startInclusive = startDate.atStartOfDay(timeZone).toInstant();
+        Instant endExclusive = endDate.plusDays(1).atStartOfDay(timeZone).toInstant();
+        Map<LocalDate, Long> dailyCounts = repository.countDailyCreated(
+                ctx.tenantId(), ctx.communityId(), startInclusive, endExclusive);
+        var slaCounts = repository.countCurrentSla(ctx.tenantId(), ctx.communityId(), asOf);
+        List<WorkOrderDtos.DailyCreatedCount> trend = new ArrayList<>(7);
+        for (int day = 0; day < 7; day++) {
+            LocalDate date = startDate.plusDays(day);
+            trend.add(new WorkOrderDtos.DailyCreatedCount(date, dailyCounts.getOrDefault(date, 0L)));
+        }
+        var snapshot = new WorkOrderDtos.WorkOrderSlaSnapshot(
+                asOf, slaCounts.overdueCount(), slaCounts.incompleteTimeFactCount());
+        return new WorkOrderDtos.WorkOrderStatistics(
+                timeZone.getId(), startDate, endDate, trend, snapshot);
     }
 
     /** Resolve cross-module filters before entering workorder persistence; repository only sees work_order IDs. */

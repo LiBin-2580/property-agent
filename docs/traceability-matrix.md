@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.1
+version: 1.1.2
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-09-27
+last_updated: 2026-09-28
 last_reviewed: 2026-08-07
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
@@ -38,13 +38,13 @@ related_documents:
 
 | 项 | 数量 | 说明 |
 |---|---|---|
-| 功能需求 `FR` | 73 | ADM 10、CS 10、WO 12、BILL 14、COL 11、AGT 10、OPS 6 |
-| 验收标准 `AC` | 35 | 全部映射到 `TEST` 或人工验收（Quality Spec §19） |
+| 功能需求 `FR` | 74 | ADM 10、CS 10、WO 13、BILL 14、COL 11、AGT 10、OPS 6 |
+| 验收标准 `AC` | 36 | 全部映射到 `TEST` 或人工验收（Quality Spec §19） |
 | 非功能要求 `NFR` | 14 | 全部映射到 `TEST` 或人工验收（Quality Spec §20） |
 | 用户场景 `US` | 10 | 含黄金场景 US-010 |
 | 页面 `PAGE` | 24 | 流程 `FLOW` 8 条 |
 | 实体 `ENTITY` | 29 | 状态机 `STATE` 9 个、不变量 `INV` 14 条 |
-| API 操作 | 140 | 123 个路径；73 个 `FR` 全部显式引用 |
+| API 操作 | 141 | 124 个路径；74 个 `FR` 全部显式引用 |
 | Agent | 3 个 Subgraph | 工具 12 个 + 人工专属 4 类 |
 
 ## 3. 功能需求追踪矩阵
@@ -95,6 +95,7 @@ related_documents:
 | FR-WO-010 | BR-011 | PAGE-WO-002 | ENTITY-WO-001、STATE-WO-001 | inspectWorkOrder | 不适用 | 人工验收覆盖（无独立 AC） | TEST-UAT-001 | Ready |
 | FR-WO-011 | BR-001 | PAGE-WO-002、PAGE-HOME-001 | ENTITY-WO-001、ENTITY-OPS-001 | getWorkOrderTimeoutSettings、updateWorkOrderTimeoutSettings | 不适用（Java Worker 确定性任务） | AC-033 | TEST-WO-006 | Ready |
 | FR-WO-012 | BR-001 | PAGE-WO-002、FLOW-008 | ENTITY-WO-003 | getWorkOrder（内部详情含 Agent 分类与推荐字段）、getAuditEvent | AGENT-002（决策事件入时间线） | AC-024（时间线端到端） | TEST-WO-001、TEST-E2E-001 | Ready |
+| FR-WO-013 | BR-027 | PAGE-WO-001 | ENTITY-WO-001、STATE-WO-001 | getWorkOrderStatistics | 不适用（确定性统计，无 Agent） | AC-036 | TEST-WO-007 | Ready |
 
 ### 3.4 账单与缴费（FR-BILL-001~014）
 
@@ -175,7 +176,7 @@ related_documents:
 | US-001 初始化物业组织与基础台账 | FR-ADM-001~010 | AC-001、AC-002 | TEST-IMP-001、TEST-IMP-002、TEST-IDN-001 |
 | US-002 业主登录与自助查询 | FR-ADM-006、FR-BILL-006/007、FR-OPS-005 | AC-005、AC-028 | TEST-SEC-005、TEST-SEC-009 |
 | US-003 业主消息与客服接管 | FR-CS-001~010 | AC-006、AC-007、AC-008、AC-031 | TEST-AGENT-001、TEST-AGENT-002、TEST-CS-001、TEST-SEC-010 |
-| US-004 报修工单闭环 | FR-WO-001~012 | AC-004、AC-009~012、AC-032、AC-033 | TEST-WO-001~006、TEST-SM-004、TEST-AGENT-003 |
+| US-004 报修工单闭环 | FR-WO-001~013 | AC-004、AC-009~012、AC-032、AC-033、AC-036 | TEST-WO-001~007、TEST-SM-004、TEST-AGENT-003 |
 | US-005 账单生成与查询 | FR-BILL-001~007、FR-BILL-014 | AC-013、AC-014、AC-034 | TEST-BILL-001、TEST-BILL-002、TEST-BILL-006 |
 | US-006 人工登记缴费与更正 | FR-BILL-008~010、FR-BILL-012/013 | AC-015、AC-016、AC-029 | TEST-BILL-003~005 |
 | US-007 欠费提醒、承诺和服务争议 | FR-COL-001~011 | AC-017~022、AC-030、AC-035 | TEST-COL-001~008、TEST-SM-007、TEST-SM-008 |
@@ -261,3 +262,4 @@ related_documents:
 - 2026-09-25：`FR-OPS-006` 增加 TEST-OPS-001 映射，明确 Dashboard 待审批数与当前账号待审批队列 total 一致（v1.0.19，P013-8a）。
 - 2026-09-22：新增 FR-MP-001～006 对应的小程序页面、既有 API、AC 和 TEST 追踪行（v1.1.0，F001/P013）。
 - 2026-09-27：合并小程序渠道追踪行与待审批看板权限映射（v1.1.1）。
+- 2026-09-28：增加 FR-WO-013 / AC-036 的 `getWorkOrderStatistics`、TEST-WO-007 映射，并更新覆盖统计（v1.1.2，P016-B01）。

@@ -6,6 +6,7 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -21,6 +22,10 @@ public final class WorkOrderDtos {
     public record TimeoutSettingsRequest(@jakarta.validation.constraints.Min(1) int acceptanceTimeoutMinutes, @jakarta.validation.constraints.Min(1) int inspectionTimeoutHours) { }
     public record TimeoutSettingsResponse(int effectiveAcceptanceTimeoutMinutes, int effectiveInspectionTimeoutHours, String source, String version) { }
     public record WorkOrderPage(long offset, long limit, long total, List<WorkOrderResponse> items) { }
+    public record WorkOrderStatistics(String timeZone, LocalDate trendStartDate, LocalDate trendEndDate,
+            List<DailyCreatedCount> dailyCreatedTrend, WorkOrderSlaSnapshot slaSnapshot) { }
+    public record DailyCreatedCount(LocalDate date, long count) { }
+    public record WorkOrderSlaSnapshot(Instant asOf, long overdueCount, long incompleteTimeFactCount) { }
     public record OwnerWorkOrderPage(long offset, long limit, long total, List<OwnerWorkOrderResponse> items) { }
     public record OwnerCancelRequest(@NotBlank @Size(max = 500) String reason) { }
     public record WorkOrderResponse(UUID id, String no, UUID unitId, String unitName, String ownerName,

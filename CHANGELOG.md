@@ -1,11 +1,11 @@
 ---
 title: 变更日志
 status: Active
-version: 1.13.5
+version: 1.13.6
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-27
+last_updated: 2026-09-28
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 已交付用户可见变化
@@ -22,6 +22,8 @@ related_documents:
 ## Unreleased
 
 ### Added
+
+- 管理端工单新增最近 7 个上海自然日的创建趋势和当前 SLA 超时/计时事实不完整统计；统计失败单独显示不可用，不影响工单列表。
 
 - 业主端与维修端微信小程序首期（P013，PR #43）：新增 `apps/miniapp`，复用现有 Session + CSRF 认证和 API；业主可查看房屋、账单、报修与物业对话并发起报修，维修人员可处理本人分配工单。原业主/维修 Web 保留为回退入口。
 

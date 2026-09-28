@@ -507,6 +507,65 @@ export type WorkOrderPage = PageInfo & {
     items: Array<WorkOrderResponse>;
 };
 
+/**
+ * 管理端工单每日创建趋势与当前 SLA 超时快照（FR-WO-013、AC-036）。
+ */
+export type WorkOrderStatistics = {
+    timeZone: 'Asia/Shanghai';
+    /**
+     * Asia/Shanghai 最近 7 日窗口首日，包含该日。
+     */
+    trendStartDate: string;
+    /**
+     * Asia/Shanghai 今天，包含该日。
+     */
+    trendEndDate: string;
+    /**
+     * 按本地自然日升序返回；没有工单的日期 count 为 0。
+     */
+    dailyCreatedTrend: [
+        {
+            date: string;
+            count: number;
+        },
+        {
+            date: string;
+            count: number;
+        },
+        {
+            date: string;
+            count: number;
+        },
+        {
+            date: string;
+            count: number;
+        },
+        {
+            date: string;
+            count: number;
+        },
+        {
+            date: string;
+            count: number;
+        },
+        {
+            date: string;
+            count: number;
+        }
+    ];
+    slaSnapshot: {
+        asOf: string;
+        /**
+         * 当前待接单、处理中、待验收且已超出 FR-WO-011 生效阈值的工单数；终态和缺失必要计时事实者排除。
+         */
+        overdueCount: number;
+        /**
+         * 当前属于待接单、处理中、待验收但缺少判定其 SLA 所需计时事实的工单数。
+         */
+        incompleteTimeFactCount: number;
+    };
+};
+
 export type TimelineEvent = {
     id: string;
     at: string;
@@ -3431,6 +3490,39 @@ export type CreateWorkOrderResponses = {
 };
 
 export type CreateWorkOrderResponse = CreateWorkOrderResponses[keyof CreateWorkOrderResponses];
+
+export type GetWorkOrderStatisticsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/work-orders/statistics';
+};
+
+export type GetWorkOrderStatisticsErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    500: ProblemDetails;
+};
+
+export type GetWorkOrderStatisticsError = GetWorkOrderStatisticsErrors[keyof GetWorkOrderStatisticsErrors];
+
+export type GetWorkOrderStatisticsResponses = {
+    /**
+     * 工单统计
+     */
+    200: WorkOrderStatistics;
+};
+
+export type GetWorkOrderStatisticsResponse = GetWorkOrderStatisticsResponses[keyof GetWorkOrderStatisticsResponses];
 
 export type GetWorkOrderData = {
     body?: never;

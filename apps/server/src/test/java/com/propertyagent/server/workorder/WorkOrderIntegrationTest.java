@@ -11,6 +11,7 @@ import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -21,6 +22,7 @@ import org.springframework.context.annotation.Import;
 import io.minio.MinioClient;
 import com.propertyagent.server.workorder.api.WorkOrderApprovalCoordinationPort;
 import com.propertyagent.server.workorder.api.WorkOrderQueryService;
+import com.propertyagent.server.workorder.repository.WorkOrderRepository;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -38,7 +40,10 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.io.ByteArrayInputStream;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -123,13 +128,16 @@ class WorkOrderIntegrationTest {
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired WorkOrderQueryService workOrderQueryService;
     @MockitoBean MinioClient minioClient;
+    @MockitoBean Clock clock;
     @MockitoSpyBean WorkOrderApprovalCoordinationPort approvalCoordinationSpy;
+    @MockitoSpyBean WorkOrderRepository workOrderRepositorySpy;
 
     private final JdbcTemplate seed = new JdbcTemplate(new DriverManagerDataSource(
             POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
 
     @BeforeEach
     void seedFixture() {
+        when(clock.instant()).thenAnswer(invocation -> Instant.now());
         seed.execute("TRUNCATE TABLE work_order_attachment,work_order_event,work_order_assignment,"
                 + "work_order_timeout_settings,work_order,workflow_task,work_item,"
                 + "property_owner_binding,owner_contact_unit,property_unit,building,owner_account,"
@@ -967,6 +975,101 @@ class WorkOrderIntegrationTest {
         assertListTotal(manager, "no-such-filter", 0);
         assertListTotal(manager, "1-101", 1, "buildingId", BUILDING.toString());
         assertListTotal(manager, "1-101", 1, "unitId", UNIT.toString());
+    }
+
+    @Test
+    void workOrderStatisticsReturnsShanghaiTrendAndCurrentSlaSnapshotForAllowedRoles() throws Exception {
+        Auth owner = loginOwner();
+        Auth manager = loginManager();
+        Auth customerService = loginCustomerService();
+        ZoneId shanghai = ZoneId.of("Asia/Shanghai");
+        Instant asOf = Instant.parse("2026-09-28T12:00:00Z");
+        when(clock.instant()).thenReturn(asOf);
+        LocalDate today = asOf.atZone(shanghai).toLocalDate();
+
+        Instant shanghaiStartBoundary = today.minusDays(6).atTime(0, 15).atZone(shanghai).toInstant();
+        seedStatisticsOrder(owner, "statistics-trend-start", "PENDING_ASSIGNMENT", shanghaiStartBoundary,
+                null, null, null);
+        seedStatisticsOrder(owner, "statistics-trend-today", "PENDING_ASSIGNMENT", asOf,
+                null, null, null);
+        Instant outsideWindow = today.minusDays(7).atStartOfDay(shanghai).toInstant().minusSeconds(1);
+        seedStatisticsOrder(owner, "statistics-outside", "PENDING_ASSIGNMENT", outsideWindow,
+                null, null, null);
+
+        seedStatisticsOrder(owner, "statistics-acceptance-overdue", "PENDING_ACCEPTANCE", asOf,
+                null, null, asOf.minusSeconds(31 * 60L));
+        seedStatisticsOrder(owner, "statistics-acceptance-incomplete", "PENDING_ACCEPTANCE", asOf,
+                null, null, null);
+        seedStatisticsOrder(owner, "statistics-progress-overdue", "IN_PROGRESS", asOf,
+                asOf.minusSeconds(1), null, null);
+        seedStatisticsOrder(owner, "statistics-progress-incomplete", "IN_PROGRESS", asOf,
+                null, null, null);
+        seedStatisticsOrder(owner, "statistics-inspection-overdue", "PENDING_INSPECTION", asOf,
+                null, asOf.minusSeconds(25 * 60 * 60L), null);
+        seedStatisticsOrder(owner, "statistics-inspection-incomplete", "PENDING_INSPECTION", asOf,
+                null, null, null);
+        seedStatisticsOrder(owner, "statistics-terminal", "CLOSED", asOf,
+                asOf.minusSeconds(60), asOf.minusSeconds(60 * 60L), null);
+        seedStatisticsOrder(owner, "statistics-acceptance-within-threshold", "PENDING_ACCEPTANCE", asOf,
+                null, null, asOf.minusSeconds(29 * 60L));
+        seedStatisticsOrder(owner, "statistics-progress-within-threshold", "IN_PROGRESS", asOf,
+                asOf.plusSeconds(60), null, null);
+        seedStatisticsOrder(owner, "statistics-inspection-within-threshold", "PENDING_INSPECTION", asOf,
+                null, asOf.minusSeconds(23 * 60 * 60L), null);
+
+        JsonNode result = json(mockMvc.perform(get("/api/v1/work-orders/statistics").with(xsrf(manager)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("Asia/Shanghai", result.get("timeZone").asText());
+        assertEquals(today.minusDays(6).toString(), result.get("trendStartDate").asText());
+        assertEquals(today.toString(), result.get("trendEndDate").asText());
+        assertEquals(7, result.get("dailyCreatedTrend").size());
+        assertEquals(1, result.get("dailyCreatedTrend").get(0).get("count").asInt());
+        for (int day = 1; day < 6; day++) {
+            JsonNode bucket = result.get("dailyCreatedTrend").get(day);
+            assertEquals(today.minusDays(6 - day).toString(), bucket.get("date").asText());
+            assertEquals(0, bucket.get("count").asInt());
+        }
+        assertEquals(11, result.get("dailyCreatedTrend").get(6).get("count").asInt());
+        assertEquals(3, result.get("slaSnapshot").get("overdueCount").asInt());
+        assertEquals(3, result.get("slaSnapshot").get("incompleteTimeFactCount").asInt());
+        assertNotNull(result.get("slaSnapshot").get("asOf").asText());
+
+        mockMvc.perform(get("/api/v1/work-orders/statistics").with(xsrf(customerService)))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/work-orders/statistics").with(xsrf(loginFinance())))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/work-orders/statistics").with(xsrf(loginRepairer())))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/work-orders/statistics").with(xsrf(owner)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/work-orders/statistics"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void workOrderStatisticsReturnsServerErrorWhenAggregateQueryFails() throws Exception {
+        doThrow(new DataAccessResourceFailureException("统计查询测试故障"))
+                .when(workOrderRepositorySpy).countDailyCreated(any(UUID.class), any(UUID.class), any(Instant.class), any(Instant.class));
+        mockMvc.perform(get("/api/v1/work-orders/statistics").with(xsrf(loginManager())))
+                .andExpect(status().isInternalServerError());
+    }
+
+    private void seedStatisticsOrder(Auth owner, String key, String status, Instant createdAt,
+            Instant expectedCompletionAt, Instant completedAt, Instant assignedAt) throws Exception {
+        JsonNode created = createOwnerOrder(owner, key, "统计验收样本 " + key);
+        UUID id = UUID.fromString(created.get("id").asText());
+        UUID repairerId = seed.queryForObject(
+                "SELECT id FROM internal_account WHERE username='wo-repairer'", UUID.class);
+        seed.update("UPDATE work_order SET status=?,created_at=?,expected_completion_at=?,completed_at=?,assigned_repairer_id=? WHERE id=?",
+                status, Timestamp.from(createdAt), expectedCompletionAt == null ? null : Timestamp.from(expectedCompletionAt),
+                completedAt == null ? null : Timestamp.from(completedAt), assignedAt == null ? null : repairerId, id);
+        if (assignedAt != null) {
+            UUID managerId = seed.queryForObject(
+                    "SELECT id FROM internal_account WHERE username='wo-manager'", UUID.class);
+            seed.update("INSERT INTO work_order_assignment(id,tenant_id,community_id,work_order_id,repairer_id,assigned_by_type,assigned_by,reason,assigned_at,status)"
+                            + " VALUES(?,?,?,?,?,'STAFF',?,'统计测试派单',?,'ASSIGNED')",
+                    UUID.randomUUID(), TENANT, COMMUNITY, id, repairerId, managerId, Timestamp.from(assignedAt));
+        }
     }
 
     @Test

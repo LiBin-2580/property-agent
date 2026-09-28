@@ -2,7 +2,7 @@
 title: 管理端 API 缺口评审计划
 plan_id: P015
 status: Active
-version: 1.2.1
+version: 1.2.3
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -17,7 +17,7 @@ out_of_scope:
 governing_document: docs/PLANS.md
 related_documents:
   - docs/plans/active/P014-admin-prototype-layout-refinement.md
-  - tasks/P016-API-01-work-order-reopen-confirmation.md
+  - tasks/completed/P016-API-01-work-order-reopen-confirmation.md
   - tasks/P014-UI-12-admin-prototype-fidelity.md
   - docs/02-v1-prd.md
   - docs/03-product-design.md
@@ -98,10 +98,10 @@ source_of_truth_for:
 | P014-API-10.c 字段映射结果/预览 | 上传文件表头与模板字段映射 | B（实现边界待定） | 当前只有模板/上传/批次/错误 operations；没有映射预览/映射结果字段契约 | Validator 能解析固定模板字段；未见独立映射预览 DTO/operation | 当前 Client 没有映射预览方法 | `ImportWizardPage.vue` 明确提示“当前接口未提供上传前的字段映射预览” | `ImportBatchResponse` 不含原始表头映射关系；缺的是 Active FR-ADM-007 所需的字段映射结果。是由浏览器读本地文件还是由现有服务返回，不能在 Gap Review 中预设 | FR-ADM-007 明确要求字段映射结果/导入预览；ROLE-001；STATE-IMP-001；若在现有上传校验流程扩展可复用批次 DB，另需核事务/文件读取；无已确认跨服务新增 | 容易把固定模板校验误称为任意列映射；未定数据来源 | **Not Ready**：确认当前固定模板字段结果是否满足 FR；确定生成端后再判断扩展 operation 或只补前端能力 |
 | P014-API-11.a 知识文章读取/详情 | 知识库内容管理 | D | `listKnowledgeArticles`、`getKnowledgeArticle` 有 | Java Knowledge Article 实现有 | 有 | `KnowledgeBasePage.vue` 调列表；未调用独立详情 | List items 与 Detail 共用 `KnowledgeArticleResponse`，包含页面当前所需正文/状态字段；详情调用没有已证实缺口 | FR-CS-001、PAGE-KB-001；ROLE-001；文章发布状态已定义；文章 DB 已有 | 列表响应若未来裁剪正文再复核 | **Ready**：现状满足时不新增详情请求 |
 | P014-API-11.b 搜索、分类、命中/热门统计 | 知识检索分析 | B | 列表有状态类查询；未证明具备任意关键词/分类和命中统计 | 文章读写服务存在；未发现点击/命中分析实现 | 基础方法有 | 前端列表可按现有字段使用，未调用独立搜索统计 | 缺命中事件、时间窗、去重/去标识和排序口径；列表 DTO 不包含分析聚合 | FR-CS-001 只授权知识库管理/发布；ROLE-001；文章状态机既有，命中事件 DB/跨服务来源未批准 | 追踪业主问题可能形成个人画像 | **Not Ready**：先确认统计是否属于 V1 与埋点/隐私边界 |
-| P014-API-12.a 工单列表查询与基础状态统计 | 工单管理 | D | `listWorkOrders` 有 status/risk/building/keyword 分页查询 | Java WorkOrder 查询源码有 | 有 | `WorkOrderListPage.vue` 已接列表/筛选，并明确标注统计基于当前页 | 已有 status、risk、building、keyword 与分页 total；当前页状态数量不是全局统计 | FR-WO-004、PAGE-WO-001；ROLE-001/002/004 按源码/契约域过滤；STATE-WO-001；DB 已有；无跨服务 | 当前页数字不得标成全局量 | **Ready**：现有查询/页面能力保留 |
-| P014-API-12.b 趋势/SLA 超时与即将超时统计 | 工单运营聚合 | B | 列表和 `getWorkOrderTimeoutSettings` 有；候选聚合未见 | Java 查询/超时设置实现有；时间序列/预警聚合未发现 | 基础方法有 | WorkOrder 页面 trend panel 显示统计待接入 | 工单/设置字段存在，但缺趋势数据、超时窗口和即将超时规则定义 | FR-WO-004/011、PAGE-WO-001/002；ROLE-001/002/004 数据域；STATE-WO-001 终态/暂停规则需明确；可复用现有 DB，暂无已授权跨服务新增 | 误报 SLA、跨角色汇总维修人员数据 | **Not Ready**：定创建/截止基准、暂停/终态和预警窗口后再定扩展 |
-| P014-API-13.a 已有工单决策字段 | 工单详情已有证据展示 | D | `getWorkOrder` 有 | Java 工单查询实现有 | 有 | `WorkOrderDetailPage.vue` 已显示推荐人、分类时间、推荐理由、L3 原因和决策/执行记录 | Detail DTO 已有 recommendedRepairerId/Name、recommendationReason、classificationConfidence、l3Reason、classifiedAt、timeline；现有 UI 已消费其中多项 | FR-WO-003/005/012；按内部详情角色访问；STATE-WO-001；工单/事件 DB 已有；Java 内 | Agent 建议不得伪装为最终派单 | **Ready**：这部分无需新增 API 或重复接线 |
-| P014-API-13.b 维修人员性能、匹配明细、规则版本/原始日志 | 工单详情 V2 证据扩展 | B | `getWorkOrder` 有，性能/版本/原始日志 schema 未见 | Java 工单实现有；未发现该运营统计/历史决策聚合 | 基础 Client 有 | 前端未展示距离、负载、准时率或规则版本原始记录 | 现有 DTO 已有推荐理由/分类置信度/分类时间，但没有距离、负载、准时率、技能逐项匹配、规则版本及原始决策日志 | FR-WO-003/005/012 只覆盖分类/推荐/当前详情，不自动授权员工绩效；ROLE-001/002/004 及人员隐私；工单状态不变；持久化/审计字段需核实；可能跨 Agent Runtime | 暴露员工绩效或内部模型上下文 | **Not Ready**：确认业务必要性、字段来源、脱敏和授权后再扩展 |
+| P014-API-12.a 工单列表查询与基础状态统计 | 工单管理 | D | `listWorkOrders` 有 status/risk/building/keyword 分页查询 | Java WorkOrder 查询源码有 | 有 | `WorkOrderListPage.vue` 已接列表/筛选，并明确标注统计基于当前页 | 已有 status、risk、building、keyword 与分页 total；当前页状态数量不是全局统计 | FR-WO-004、PAGE-WO-001；管理端 ROLE-001/002；ROLE-004 使用维修端个人工单 API；STATE-WO-001；DB 已有；无跨服务 | 当前页数字不得标成全局量；不可向 ROLE-004 暴露管理端全量列表 | **Ready**：现有查询/页面能力保留 |
+| P014-API-12.b 趋势/SLA 超时与即将超时统计 | 工单运营聚合 | B | 列表和 `getWorkOrderTimeoutSettings` 有；候选聚合未见 | Java 查询/超时设置实现有；时间序列/预警聚合未发现 | 基础方法有 | WorkOrder 页面 trend panel 显示统计待接入 | 工单/设置字段存在，但缺趋势时间窗和“即将超时”窗口；负责人已确认管理端统计限 ROLE-001/002，ROLE-004 不进入跨人员汇总 | FR-WO-004/011、PAGE-WO-001/002；管理端 ROLE-001/002；STATE-WO-001 终态处理按负责人决策；可复用现有 DB，暂无已授权跨服务新增 | 误报 SLA、跨角色汇总维修人员数据 | **Not Ready**：趋势查询范围与“即将超时”窗口未定；本次范围决定不代表完整指标已实现 |
+| P014-API-13.a 已有工单决策字段 | 工单详情已有证据展示 | D | `getWorkOrder` 有 | Java 工单查询实现有 | 有 | `WorkOrderDetailPage.vue` 已显示推荐人、分类时间、推荐理由、L3 原因和决策/执行记录 | Detail DTO 已有 recommendedRepairerId/Name、recommendationReason、classificationConfidence、l3Reason、classifiedAt、timeline；现有 UI 已消费其中多项 | FR-WO-003/005/012；管理端详情 ROLE-001/002；ROLE-004 使用维修端个人详情 API；STATE-WO-001；工单/事件 DB 已有；Java 内 | Agent 建议不得伪装为最终派单 | **Ready**：这部分无需新增 API 或重复接线 |
+| P014-API-13.b 维修人员性能、匹配明细、规则版本/原始日志 | 工单详情 V2 证据扩展 | B | `getWorkOrder` 有，性能/版本/原始日志 schema 未见 | Java 工单实现有；未发现该运营统计/历史决策聚合 | 基础 Client 有 | 前端未展示距离、负载、准时率或规则版本原始记录 | 现有 DTO 已有推荐理由/分类置信度/分类时间，但没有距离、负载、准时率、技能逐项匹配、规则版本及原始决策日志 | FR-WO-003/005/012 不自动授权员工绩效；本次 B01 不新增人员绩效、技能细项或 Runtime 日志；管理端 ROLE-001/002，ROLE-004 仅个人维修范围 | 暴露员工绩效或内部模型上下文 | **Not Ready**：负责人决定将新增证据范围从当前 B01 延期；仍保留 Candidate，不代表已交付 |
 | P014-API-14.a 账单/缴费/欠费/催缴基础读取 | 当前财务与催缴页面数据 | D | `listBills`、`getBill`、`getPayment`、`listArrears`、`getCollectionRateStats`、催缴查询有 | Java Billing/Collection Controllers/Services 有 | 有 | Bills/Collection 页面接列表、账单及催缴详情；Candidate 中部分 detail operations 只被后续页复用 | 已有账单金额/状态/支付记录、欠费行、催缴任务及部分期间指标 DTO；基本资料不是 API 缺口 | FR-BILL-006/011/014、FR-COL-001/011；ROLE-003/001 按数据域；账单/催缴状态和 DB 已有；Java 内 | 财务金额、缴费凭据按角色脱敏 | **Ready**：复用现有数据；缺口按后续子项判断 |
 | P014-API-14.b 账单趋势/支付渠道/回款趋势 | 财务趋势分析 | B | `getCollectionRateStats` 有账期汇总和现金收款金额；无时间序列及支付渠道聚合 operation | Billing 聚合查询存在；趋势/渠道序列未发现 | 基础方法有 | `BillsPage.vue` 已显示趋势占位，未生成趋势数据 | 已有账期收缴率/现金收款总额；缺多时间点序列及按支付方式分组；现存单笔 PaymentSummary 含 method，但没有全量聚合 | FR-BILL-011/014、BR-026；ROLE-003/001；账单支付状态/DB 已有；可在 Billing 域内聚合 | 不能把现金金额当渠道分布或时间趋势 | **Not Ready**：确认窗口、期间、实际收款/账期口径后评估扩展 |
 | P014-API-14.c 已有催缴筛选与单社区范围 | 催缴任务列表现有筛选 | D | `listCollectionTasks(status, unitId)`；V1 每 Tenant 单 Community | Java 查询实现支持现有筛选 | 有 | 页面已接 status；账单欠费支持逾期天数等现有查询 | 单 Community 无需额外 community 筛选；任务状态/房屋筛选存在；不应重复加同义筛选 | FR-COL-001、BR-001/单 Community 限制；ROLE-001/003；STATE-COL-001；DB 已有；无跨服务 | 避免把房屋过滤与社区选择混淆 | **Ready**：现有过滤可复用 |
@@ -175,7 +175,7 @@ source_of_truth_for:
 - 接口/Client：`docs/06-api-contract.yaml` 对应 operation 与 Schema；`packages/api-client/src/generated/sdk.gen.ts`、`types.gen.ts`。
 - 代码调用：按 Candidate 页面列于 `apps/web/src/admin/`；Java 端对应模块位于 `apps/server/src/main/java/com/propertyagent/server/` 下的 `operations`、`identity`、`property`、`importjob`、`knowledge`、`customerservice`、`workorder`、`billing`、`collection`、`approval`、`agentbridge`。Agent Runtime 在 `apps/agent-runtime/`。
 - 追踪/测试：`docs/traceability-matrix.md` §3 FR 对照；`docs/08-quality-spec.md` AC/TEST 对照，尤其 AC-012 / TEST-WO-004。Quality Spec 中的覆盖映射不代表本轮重新执行了对应测试。
-- API-32 最新前端任务及边界：`tasks/P016-API-01-work-order-reopen-confirmation.md`；代码调用点 `apps/web/src/admin/workorders/WorkOrderDetailPage.vue`。
+- API-32 实施结果与边界：`tasks/completed/P016-API-01-work-order-reopen-confirmation.md`；代码调用点 `apps/web/src/admin/workorders/WorkOrderDetailPage.vue`。本文件分类为 P015 Review 时的现状快照，后续手验结果由 P016 任务记录。
 
 ## 7. 更新文件、验证和完成条件
 
@@ -198,6 +198,7 @@ source_of_truth_for:
 - [x] 2026-09-28：二次检查 Candidate 所列 operationId 覆盖；将 Agent Runtime 恢复、知识文章既有创建/发布、Agent 失败任务重试、控制状态查询、催缴单次跳过与批量提醒拆分或明确，避免父 Candidate 掩盖已有能力。
 - [x] 2026-09-28：负责人确认本轮 Review 通过，认可分类、子项拆分与 Ready 建议；本确认不授权任何 API 编码或绕过独立任务 Spec Review。
 - [ ] 后续仅对负责人批准的 A 项建立独立实施任务 Spec；B/C 项先补 Active 产品事实。
+- [x] 2026-09-28：P016-B01 Review 确认工单管理端 PAGE/API 限 ROLE-001/002，ROLE-004 使用个人维修端；更新 12.a/12.b/13.a/13.b 权限事实，保留既有 Candidate 分类及未实现边界。
 
 ### 决策日志
 
@@ -206,6 +207,8 @@ source_of_truth_for:
 - 2026-09-28：API-22 拆出已有单笔创建/分派 A 与未授权批量分派 C；其他原型写入口按 Active 流程授权单独判断。
 - 2026-09-28：API-27 复查发现 `skipReminder` 虽有 OpenAPI 与 Client，但 Collection Java Controller/命令服务无对应实现；改为 B/Not Ready，记录契约与源码不一致，避免仅凭 operationId 判为已有可调用能力。
 - 2026-09-28：负责人确认本轮 Gap Review 通过；通过范围仅为现状分类、缺口证据和 Ready 建议，不代表 A 项已获编码授权，B/C 项仍须先补齐产品事实。
+- 2026-09-28：负责人确认工单管理端/维修端角色边界；修订相关 Candidate 的页面/API 权限范围，原 Gap Ready 分类与代码现状结论不变（v1.2.2）。
+- 2026-09-28：P016 完成 API-32 隔离环境成功/并发冲突/角色验收，克隆测试库已清理；该结果关闭 P016 Phase 1 手验门槛，不改变 P015 本轮 Gap 分类快照（v1.2.3）。
 
 ## 9. 修订记录
 
@@ -213,3 +216,4 @@ source_of_truth_for:
 - 2026-09-28：负责人确认首轮评审完成，归档为 v1.1.0。
 - 2026-09-28：负责人要求重新完整核查；移回 Active，更新分类证据、Ready 状态和运行时验证限制（v1.2.0）。
 - 2026-09-28：负责人确认本轮 Review 通过，记录审批范围与后续门槛（v1.2.1）。
+- 2026-09-28：补记 P016 API-32 后续隔离手验已通过，不回写改变本轮现状分类结论（v1.2.3）。

@@ -2,8 +2,11 @@ package com.propertyagent.server;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.context.annotation.Bean;
 import org.springframework.modulith.Modulith;
 import org.springframework.scheduling.annotation.EnableScheduling;
+
+import java.time.Clock;
 
 /**
  * 物业 Agent V1 业务后端入口。
@@ -15,6 +18,11 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @Modulith
 @EnableScheduling
 public class PropertyAgentServerApplication {
+
+    @Bean
+    Clock applicationClock() {
+        return Clock.systemUTC();
+    }
 
     public static void main(String[] args) {
         SpringApplication.run(PropertyAgentServerApplication.class, args);
