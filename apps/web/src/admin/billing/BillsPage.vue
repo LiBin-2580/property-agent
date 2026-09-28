@@ -7,7 +7,7 @@ import {
   type BillStatus, type FeeType, type PaymentSummary, type UnitResponse,
 } from '@property-agent/api-client'
 import { useAuthStore } from '@/stores/auth'
-import { errorMessage, isStateOrVersionConflict } from '@/shared/api/errors'
+import { errorMessage, isStateOrVersionConflict, isUserCancellation } from '@/shared/api/errors'
 import { centsToMoney, moneyToCents } from '@/shared/money'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 import {
@@ -230,7 +230,7 @@ async function doCancel(row:BillResponse) {
     detailVisible.value = false
     await load()
   } catch (err) {
-    if (err instanceof Error && err.name === 'CanceledError') return
+    if (isUserCancellation(err)) return
     ElMessage.error(errorMessage(err, '取消失败'))
     if (isStateOrVersionConflict(err)) await refreshBill(row.id)
   } finally {

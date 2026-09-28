@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { centsToMoney, moneyToCents } from '../shared/money'
-import { errorMessage, isStateOrVersionConflict } from '../shared/api/errors'
+import { errorMessage, hasProblemCode, isStateOrVersionConflict, isUserCancellation } from '../shared/api/errors'
 
 describe('billing money helpers', () => {
   it('sums decimal amounts exactly in integer cents', () => {
@@ -40,5 +40,18 @@ describe('billing conflict messages', () => {
     expect(isStateOrVersionConflict(problem('STATE_CONFLICT'))).toBe(true)
     expect(isStateOrVersionConflict(problem('IDEMPOTENCY_CONFLICT'))).toBe(false)
     expect(isStateOrVersionConflict(new Error('network error'))).toBe(false)
+  })
+
+  it('identifies selected problem codes and Element Plus cancellation actions', () => {
+    const problem = { type: 'about:blank', title: 'Conflict', status: 409, code: 'PREVIEW_EXPIRED' }
+    const canceledError = new Error('canceled')
+    canceledError.name = 'CanceledError'
+
+    expect(hasProblemCode(problem, ['PREVIEW_EXPIRED'])).toBe(true)
+    expect(hasProblemCode(problem, ['VERSION_CONFLICT'])).toBe(false)
+    expect(isUserCancellation('cancel')).toBe(true)
+    expect(isUserCancellation('close')).toBe(true)
+    expect(isUserCancellation(canceledError)).toBe(true)
+    expect(isUserCancellation(new Error('network error'))).toBe(false)
   })
 })

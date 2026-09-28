@@ -76,3 +76,12 @@ export function isStateOrVersionConflict(err: unknown): boolean {
   const problem = toProblemDetails(err)
   return problem?.code === 'STATE_CONFLICT' || problem?.code === 'VERSION_CONFLICT'
 }
+
+export function hasProblemCode(err: unknown, codes: readonly string[]): boolean {
+  const problem = toProblemDetails(err)
+  return typeof problem?.code === 'string' && codes.includes(problem.code)
+}
+
+export function isUserCancellation(err: unknown): boolean {
+  return err === 'cancel' || err === 'close' || (err instanceof Error && err.name === 'CanceledError')
+}

@@ -26,4 +26,8 @@ describe('billing write safety', () => {
     expect(billsPageSource).toContain('isStateOrVersionConflict(err)')
     expect(billsPageSource).toMatch(/refreshBill[\s\S]*await load\(\)[\s\S]*getBill/)
   })
+
+  it('treats closing the cancellation prompt as a user action', () => {
+    expect(billsPageSource).toContain('isUserCancellation(err)')
+  })
 })
