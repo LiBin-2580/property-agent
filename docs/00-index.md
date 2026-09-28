@@ -1,7 +1,7 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.88.6
+version: 1.88.18
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -84,10 +84,11 @@ related_documents:
 - `docs/plans/completed/P009-m8-agent-governance-audit-and-operations.md`（已完成并归档，2026-09-21；M8 Agent 治理、审计与运营看板交付，UAT follow-up Review Approved）
 - `docs/plans/completed/P010-m10-uat-issue-fixes.md`（已完成并归档，2026-09-21；M10 UAT 问题修复交付，P010-01～15 Review Approved）
 - `docs/plans/completed/P011-m9-demo-experience-improvements.md`（已完成并归档，2026-09-21；M9 演示环境与 Agent 可观察性改进交付，Independent Review Approved）
-- `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.2.0；三端可信智能运营视觉迁移总控，管理端 P014 采用原型蓝局部规则，保留移动端与三端最终收口）
+- `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.2.1；三端视觉迁移总控；P012-UI-8/9 未确认 Spec 已按负责人指示归档，相关页面仍未实施/验收）
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均完成，负责人接受验收豁免）
-- `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.25；P014-UI-7 复核及 UI-12 功能复核进行中，视觉验收已通过；P015 已归档，P016 API-32 前端接线及自动化验证完成，隔离环境手工验收待办）
-- `docs/plans/completed/P015-admin-api-gap-review.md`（2026-09-28 完成；P014-API-01～32 分类评审完成，API-32 转入 P016 任务级 Spec）
+- `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.27；P014-UI-7 复核及 UI-12 功能复核进行中，视觉验收已通过；P015 API Gap Review 本轮已通过，P016 API-32 前端接线及自动化验证完成，隔离环境手工验收待办）
+- `docs/plans/active/P015-admin-api-gap-review.md`（Active v1.2.1；P014-API-01～32 第二轮现状复核及负责人 Review 已通过；A 项逐个建任务 Spec，B/C 项先补 Active 产品事实）
+- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.5.0；32 个父 Candidate 分为 7 个业务 Batch，已确认全部纳入升级路线且顺序不变；Not Ready 不阻塞 Batch Spec 编写，当前进入按序编写 Spec 阶段）
 - `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.2；业主端与维修端微信小程序首期已合入 main，正式录屏及 OSV 例外清理 Pending）
 - `docs/features/F001-owner-repair-miniapp.md`（Active；业主/维修微信小程序渠道增量需求 FR-MP-001～006）
 

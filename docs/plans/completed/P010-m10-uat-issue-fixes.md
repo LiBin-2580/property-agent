@@ -1,15 +1,15 @@
 ---
 title: P010 M10 UAT 问题修复
 status: Active
-version: 1.0.22
+version: 1.0.23
 owner: 李彬
 created: 2026-09-09
-last_updated: 2026-09-15
+last_updated: 2026-09-28
 related_documents:
   - docs/09-delivery-plan.md
   - docs/08-quality-spec.md
   - docs/07-ai-agent-spec.md
-  - tasks/P010-uat-issue-tracker.md
+  - tasks/completed/P010-uat-issue-tracker.md
 ---
 
 # P010: M10 UAT 问题修复
@@ -24,7 +24,7 @@ M8（人工 UAT 发现的问题）。
 
 ## 3. 范围
 
-修复 `tasks/P010-uat-issue-tracker.md` 中记录的 15 个问题：
+修复 `tasks/completed/P010-uat-issue-tracker.md` 中记录的 15 个问题：
 
 | 编号 | 问题 | 严重程度 | 涉及模块 |
 |---|---|---|---|
@@ -53,7 +53,7 @@ M8（人工 UAT 发现的问题）。
 
 ## 5. 实施计划
 
-实现前置门禁：本计划与 `tasks/P010-uat-issue-tracker.md` 完成 Review 后，先处理 P1 条目。P010-01（Agent 记忆）和 P010-03（知识库结果进入 LLM）开始编码前，通知项目负责人切换 `Sol High`；其余条目按风险使用 Terra/Luna。P1 全部通过后重新执行浏览器 UAT，再录正式演示视频。
+实现前置门禁：本计划与 `tasks/completed/P010-uat-issue-tracker.md` 完成 Review 后，先处理 P1 条目。P010-01（Agent 记忆）和 P010-03（知识库结果进入 LLM）开始编码前，通知项目负责人切换 `Sol High`；其余条目按风险使用 Terra/Luna。P1 全部通过后重新执行浏览器 UAT，再录正式演示视频。
 
 ### M10-1：前端 UI 修复（P1 + P2 前端问题）
 
@@ -284,3 +284,7 @@ Review follow-up 专项验证通过：Agent Tool E2E 36/36、知识库集成 9/9
 Review 未发现代码 Blocking/P1/P2。首次文档复核发现 1 个 P2：Quality Spec 的 `TEST-COL-008` 尚未把公开 Payment 入口和审计失败整事务回滚纳入权威验收范围。现已在 Quality Spec v1.3.10 补齐公开 `POST /api/v1/payments → BillPaidEvent BEFORE_COMMIT` 成功路径，以及强制 `WORK_ITEM_COMPLETED` 审计失败时账单、Payment、承诺和 WorkItem 全部回滚的负向要求；Review 结论为 **Approved**。
 
 P010-15 已完成代码、自动回归、统一门禁和独立 Review。原真实样本的历史审计缺失不追补，下一次自然到期样本的管理端人工复验、正式录屏和验收签字继续 Pending，因此 P009/P010 保持 Active。
+
+## 28. 任务追踪表归档处置（2026-09-28）
+
+项目负责人指示将 `tasks/completed/P010-uat-issue-tracker.md` 归档。P010-01～15 的代码和自动验证已完成；自然到期样本人工复验、正式录屏和签字仍 Pending。本次是追踪表的负责人指示归档，不表示手工验收通过，也不关闭 M8/P009；本计划中相关门禁与全局待办保持原结论。

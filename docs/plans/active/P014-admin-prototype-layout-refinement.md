@@ -2,7 +2,7 @@
 title: 管理端七页原型排版改造计划
 plan_id: P014
 status: Active
-version: 2.2.25
+version: 2.2.27
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -31,7 +31,7 @@ related_documents:
   - tasks/P014-UI-11-approval-bills-layout-correction.md
   - tasks/P014-UI-7-admin-15-menu-prototype.md
   - tasks/P014-UI-12-admin-prototype-fidelity.md
-  - docs/plans/completed/P015-admin-api-gap-review.md
+  - docs/plans/active/P015-admin-api-gap-review.md
   - tasks/P016-API-01-work-order-reopen-confirmation.md
 ---
 
@@ -219,11 +219,11 @@ P014-UI-7 是采用完整 15 菜单 HTML 原型的独立扩展，不改变本计
 
 ### 后续 API 候选清单
 
-前端原型与管理端代码/API 契约对照后得到的 32 项能力缺口或未接线动作、现有契约基线和评审问题统一登记在 [`tasks/P014-UI-12-admin-prototype-fidelity.md`](../../../tasks/P014-UI-12-admin-prototype-fidelity.md) 的“后续 API 候选清单（P014-API-01～32）”。该 task 是候选原始明细的唯一维护位置；分类核查结论由 [`P015 管理端 API 缺口评审计划`](../completed/P015-admin-api-gap-review.md) 单独维护。候选均未获需求批准，不得由原型推定 API 路径、字段、业务口径、权限或 Agent 写操作。
+前端原型与管理端代码/API 契约对照后得到的 32 项能力缺口或未接线动作、现有契约基线和评审问题统一登记在 [`tasks/P014-UI-12-admin-prototype-fidelity.md`](../../../tasks/P014-UI-12-admin-prototype-fidelity.md) 的“后续 API 候选清单（P014-API-01～32）”。该 task 是候选原始明细的唯一维护位置；当前分类核查结论由 [`P015 管理端 API 缺口评审计划`](P015-admin-api-gap-review.md) 单独维护。候选均未获需求批准，不得由原型推定 API 路径、字段、业务口径、权限或 Agent 写操作。
 
 #### API 后续实施顺序与门槛
 
-当前阶段先完成 15 菜单前端高还原与逐页视觉验收；候选 API 不推导新增路径、字段或业务口径。负责人已于 2026-09-27 确认 UI-7/UI-12 本轮视觉验收全部通过。筛选、详情、弹窗和既有写链路功能复核以及 UI-7 Web 自动门禁仍待收口；P015 Gap Review 已完成并归档。API-32 的 P016 前端接线已按负责人确认的 CLOSED 状态范围完成，Web 133/133、typecheck、lint 通过；真实隔离环境下的角色、成功写入及并发 409 手工验收待测试数据就绪后执行。其余未就绪候选保持 Not Ready。
+当前阶段先完成 15 菜单前端高还原与逐页视觉验收；候选 API 不推导新增路径、字段或业务口径。负责人已于 2026-09-27 确认 UI-7/UI-12 本轮视觉验收全部通过。筛选、详情、弹窗和既有写链路功能复核以及 UI-7 Web 自动门禁仍待收口。P015 Gap Review 已于 2026-09-28 重新打开，对 32 个候选重核服务源码和前端调用，并将 API-32 更新为 P016 已接线、真环境手工验收待办；负责人已确认本轮分类 Review 通过。其余 A/B/C/D 分类与 Ready 状态见 [`P015`](P015-admin-api-gap-review.md)，不得以首轮归档版本为准。后续仅对 A 项逐项建立独立任务级 Spec；Review 通过不等于代码实施授权。
 
 2026-09-27，负责人指出台账导入页与原型仍有明显差距，并明确由负责人完成最终视觉验收。页面已按原型重排为“上传文件/导入模板”并列、五步流程横排、底部“字段映射预览/最近导入记录”双栏；增加拖放上传样式，继续使用既有 `.xlsx`、10 MiB 限制、批次校验、错误重验与二次确认行为。原型的累计导入指标和导入历史列表没有现有 API，继续列在 API 候选，不展示虚构数据。此项编码待负责人浏览器视觉验收后确认，不将本轮静态门禁视为视觉签收。
 
@@ -269,6 +269,8 @@ P014-UI-7 是采用完整 15 菜单 HTML 原型的独立扩展，不改变本计
 - 2026-09-27：v2.2.22，逐项对照管理端原型按钮、Vue 页面 API 接线和 OpenAPI，补入未登记的导出/批量操作/规则策略候选及已有 API 未接线项；增加 P014-API-17～32，并明确已有 API 与缺失契约的区别。
 - 2026-09-28：v2.2.23，新增 P015 API Gap Review 独立分类结论；不在 P014 UI 范围内实现 API，待负责人评审后仅为 Ready 项建立任务级 Spec。
 - 2026-09-28：v2.2.24，按负责人确认归档 P015，并为唯一选定的 API-32 建立 P016 前端接线 Spec；实施仍须等待 Spec Review。
+- 2026-09-28：v2.2.26，按负责人要求重新打开 P015，对 P014-API-01～32 进行源码、Client、前端和 Active 需求复核；P015 完成本轮 Review 前以其 Active 版为当前分类依据。
+- 2026-09-28：v2.2.27，记录负责人确认 P015 本轮 Gap Review 通过；后续 A 项仍须逐项建立任务级 Spec，B/C 项先补产品事实。
 - 2026-09-28：v2.2.25，负责人确认 P016 仅在 CLOSED 状态显示确认重开；前端接线和自动化验证完成，隔离环境手工验收待办。
 - 2026-09-25：v2.2.0，负责人授权管理端局部调整 Design System 并按样板、共享组件、15 页顺序高还原；登记未来 API 候选而不实施接口。
 - 2026-09-27：v2.2.1，按负责人反馈重排台账导入页主要区块，保持既有上传与确认业务链路，等待负责人自行完成视觉验收。

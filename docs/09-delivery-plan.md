@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 交付计划
 status: Active
-version: 1.1.0
+version: 1.1.1
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-20
+last_updated: 2026-09-28
 last_reviewed: 2026-09-20
 source_of_truth_for:
   - 完整 V1 的交付里程碑与总体顺序
@@ -774,7 +774,7 @@ M6 与 M3/M4/M5 无依赖关系，是主要并行窗口；M8 的 operations 部�
 
 ### M10 UAT 问题修复（缺陷修复）——进行中
 
-> 状态：🚧 Active。P010-01～12 已完成实现与自动验证；承诺到期人工复核、正式录屏和签字完成前不得关闭 M8/P009 或进入 M9。详见 P010 ExecPlan 与 `tasks/P010-uat-issue-tracker.md`。
+> 状态：🚧 Active。P010-01～15 已完成实现与自动验证；承诺到期人工复核、正式录屏和签字完成前不得关闭 M8/P009 或进入 M9。P010 追踪表已按负责人指示归档，详见 P010 ExecPlan 与 `tasks/completed/P010-uat-issue-tracker.md`；归档不代表人工验收通过。
 
 #### 业务目标
 

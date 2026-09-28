@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.25
+version: 1.131.37
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -23,8 +23,12 @@ related_documents:
   - docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md
   - docs/plans/active/P013-owner-repair-miniapp.md
   - docs/plans/active/P014-admin-prototype-layout-refinement.md
-  - docs/plans/completed/P015-admin-api-gap-review.md
+  - docs/plans/active/P015-admin-api-gap-review.md
+  - docs/plans/active/P016-admin-api-implementation-roadmap.md
   - tasks/P016-API-01-work-order-reopen-confirmation.md
+  - tasks/completed/P010-uat-issue-tracker.md
+  - tasks/completed/P012-UI-8-login-mobile-shells.md
+  - tasks/completed/P012-UI-9-owner-repair-pages.md
   - docs/features/F001-owner-repair-miniapp.md
   - docs/decisions/ADR-001-multitenant-foundation.md
   - docs/decisions/ADR-002-agent-risk-levels.md
@@ -124,14 +128,14 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 
 ## 进行中
 
-- P014-UI-7 / UI-12 管理端 15 菜单：UI-7 的七页辅助区已补齐；UI-12 已实现账号同屏样板、管理端局部 Token 和 15 菜单默认首屏。2026-09-27 按负责人反馈完成台账导入、工作台、小区台账、业主联系人、业主账号、知识库、工单、对话列表/详情、Agent 控制、审批、催缴、收费标准、账单、审计及 V2 工单/催缴/账单/审计详情优化；负责人已确认本轮视觉验收全部通过。页面只展示当前真实接口数据，缺少的统计、时间、搜索口径不造数。P015 API Gap Review 已完成并归档；P016 已接通工单重开确认，按钮仅在 CLOSED 且存在重开申请时对 ROLE-001/002 显示。Web 133/133、typecheck、lint 通过；隔离环境下的真实角色、成功写入及并发 409 手工验收待办。其他 API 候选维持 Not Ready/待决，UI-7 与 UI-12 专项功能复核仍待补齐。
+- P014-UI-7 / UI-12 管理端 15 菜单：UI-7 的七页辅助区已补齐；UI-12 已实现账号同屏样板、管理端局部 Token 和 15 菜单默认首屏。2026-09-27 按负责人反馈完成台账导入、工作台、小区台账、业主联系人、业主账号、知识库、工单、对话列表/详情、Agent 控制、审批、催缴、收费标准、账单、审计及 V2 工单/催缴/账单/审计详情优化；负责人已确认本轮视觉验收全部通过。页面只展示当前真实接口数据，缺少的统计、时间、搜索口径不造数。P015 已完成 P014-API-01～32 第二轮源码、契约、Client、前端及 Active 需求静态复核，负责人于 2026-09-28 确认本轮 Gap Review 通过；源码核查不代表端点经过运行时验证，Review 通过也不授权直接编码。P016 已接通工单重开确认，按钮仅在 CLOSED 且存在重开申请时对 ROLE-001/002 显示。P016 Web 133/133、typecheck、lint 通过；隔离环境下的真实角色、成功写入及并发 409 手工验收待办。基于 P015 的 P016 API 实施 Roadmap v0.3.0 已由负责人确认并转为 Active；v0.5.0 记录全部 Candidate 纳入产品升级路线、执行顺序不变，并取消 Not Ready 对 Batch Spec 编写的总闸。7 个业务 Batch 已细化为严格串行 Phase，并标出主 Batch Spec 与独立 Spec 边界；当前进入按序编写 Batch Spec 阶段。P015 Not Ready 保留为 Gap Review 现状，详细规则在相应 Spec 中定义；代码实施仍需 Spec Review 和编码就绪门禁；UI-7 与 UI-12 专项功能复核仍待补齐。
 - P013 业主/维修小程序（历史实施标签 P012）：首期已合入 main（PR #43）；正式录屏和 ADR-017 OSV 例外到期清理仍 Pending。小程序复用既有 API，不改变服务端业务权限；原业主/维修 Web 保留回退入口。
-- P012（三端可信智能运营视觉迁移）：**Active v1.2.0，待负责人确认移动端与三端收口边界**。已审计全局 Token、Element Plus 主题、字体依赖、37 个 Vue 文件和编码规范残留；管理端 P014 使用 Design System §6.1 局部原型蓝规则，业主/维修共享靛蓝不变。本计划保留业主/维修 H5 清理、临时兼容别名删除和三端最终验收。
+- P012（三端可信智能运营视觉迁移）：**Active v1.2.1，待负责人确认移动端与三端收口边界**。已审计全局 Token、Element Plus 主题、字体依赖、37 个 Vue 文件和编码规范残留；管理端 P014 使用 Design System §6.1 局部原型蓝规则，业主/维修共享靛蓝不变。P012-UI-8/9 的未确认 Spec 已按负责人指示归档；登录与业主/维修 H5 未实施、未验收，后续是否新建任务待边界确认。
 
 ## 下一步
 
 1. **P014-UI-7 / UI-12 功能收口**：15 菜单及专项详情视觉验收已于 2026-09-27 由负责人确认通过；继续逐页复核筛选、详情、弹窗、空态和既有写链路，并补 UI-7 Web 自动门禁与业务证据。P016 自动化门禁已通过；具备隔离测试账号及工单数据后，补做工单重开成功与并发冲突的浏览器手工验收。不从原型扩展驳回或其他写操作。
-2. **P012 移动端与三端收口**：按负责人确认的边界迁移登录、业主和维修 H5，删除临时兼容别名并执行三端 Legacy 最终清零。
+2. **P012 移动端与三端收口**：负责人已指示归档未确认的 UI-8/9 Spec；相关登录和业主/维修 H5 清理未实施、未验收。确认是否建立新任务或调整最终收口边界后，再安排迁移与 Legacy 清零。
 3. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 `WORK_ITEM_COMPLETED / PENDING → DONE`；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
 4. **M9 性能与比赛交付**：人工证据完成后，启动容量、性能、eval、恢复演练和比赛交付包。
 
@@ -152,14 +156,17 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - `docs/plans/completed/P007-m5-workorder-and-approval.md`（已完成并归档，2026-08-31；M5 报修工单闭环与 L2 审批交付，PR #32 合入 main）
 - `docs/plans/completed/P008-m7-collection-and-disputes.md`（已完成并归档，2026-09-01；M7 智能追缴交付，含 create-work-order 接线，PR #33 合入 main）
 - `docs/plans/completed/P009-m8-agent-governance-audit-and-operations.md`（已完成并归档，2026-09-21；M8 Agent 治理、审计与运营看板交付，UAT follow-up Review Approved）
-- `docs/plans/completed/P010-m10-uat-issue-fixes.md`（已完成并归档，2026-09-21；M10 UAT 问题修复交付，P010-01～15 Review Approved）
+- `docs/plans/completed/P010-m10-uat-issue-fixes.md`（已完成并归档，2026-09-21；M10 UAT 问题修复交付，P010-01～15 Review Approved；追踪表已按负责人指示归档，真实样本/录屏/签字仍 Pending）
 - `docs/plans/completed/P011-m9-demo-experience-improvements.md`（已完成并归档，2026-09-21；M9 演示环境与 Agent 可观察性改进交付，Independent Review Approved）
-- `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.2.0；三端视觉迁移总控，管理端原型蓝局部覆写，保留移动端与最终收口）
+- `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.2.1；UI-8/9 未确认 Spec 已归档，移动端实现未完成，最终边界待确认）
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均验收完成）
 - `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.2；小程序首期已合入 main，正式录屏与 OSV 例外清理 Pending）
-- `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.25；七页返工已获签收，UI-7 复核与 UI-12 功能复核进行中；P015 已归档，P016 API-32 自动化验证完成、手工验收待办）
-- `docs/plans/completed/P015-admin-api-gap-review.md`（2026-09-28 完成；P014-API-01～32 分类已收口）
+- `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.27；七页返工已获签收，UI-7 复核与 UI-12 功能复核进行中；P015 API Gap Review 本轮已通过，P016 API-32 自动化验证完成、手工验收待办）
+- `docs/plans/active/P015-admin-api-gap-review.md`（Active v1.2.1；P014-API-01～32 第二轮现状复核已通过；A 项后续逐个建任务 Spec，B/C 项先补 Active 产品事实）
+- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.5.0；全部 Candidate 纳入升级路线、顺序不变，Not Ready 不阻塞 Batch Spec 编写，当前进入按序编写 Spec 阶段）
 - `tasks/P016-API-01-work-order-reopen-confirmation.md`（负责人确认仅 CLOSED；前端接线与自动化验证完成，隔离环境手工验收待办）
+- `tasks/completed/P010-uat-issue-tracker.md`（负责人指示归档；代码与自动验证完成，真实样本人工验收仍 Pending）
+- `tasks/completed/P012-UI-8-login-mobile-shells.md`、`tasks/completed/P012-UI-9-owner-repair-pages.md`（负责人指示归档未确认 Spec；未实施/未验收）
 
 ## 当前验证状态
 
