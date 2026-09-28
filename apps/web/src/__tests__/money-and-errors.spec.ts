@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { centsToMoney, moneyToCents } from '../shared/money'
-import { errorMessage } from '../shared/api/errors'
+import { errorMessage, isStateOrVersionConflict } from '../shared/api/errors'
 
 describe('billing money helpers', () => {
   it('sums decimal amounts exactly in integer cents', () => {
@@ -31,5 +31,14 @@ describe('billing conflict messages', () => {
     }, 'operation failed')
 
     expect(message).toContain('刷新后重试')
+  })
+
+  it('identifies state and version conflicts without relying on translated text', () => {
+    const problem = (code: string) => ({ type: 'about:blank', title: 'Conflict', status: 409, code })
+
+    expect(isStateOrVersionConflict(problem('VERSION_CONFLICT'))).toBe(true)
+    expect(isStateOrVersionConflict(problem('STATE_CONFLICT'))).toBe(true)
+    expect(isStateOrVersionConflict(problem('IDEMPOTENCY_CONFLICT'))).toBe(false)
+    expect(isStateOrVersionConflict(new Error('network error'))).toBe(false)
   })
 })

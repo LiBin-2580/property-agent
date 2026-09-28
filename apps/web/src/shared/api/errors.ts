@@ -71,3 +71,8 @@ export function errorMessage(err: unknown, fallback: string): string {
   }
   return problem.detail || fallback
 }
+
+export function isStateOrVersionConflict(err: unknown): boolean {
+  const problem = toProblemDetails(err)
+  return problem?.code === 'STATE_CONFLICT' || problem?.code === 'VERSION_CONFLICT'
+}
