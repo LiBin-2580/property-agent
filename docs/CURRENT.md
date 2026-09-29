@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.60
+version: 1.131.61
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -131,13 +131,13 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 
 ## 进行中
 
-- P014-UI-7 / UI-12 管理端 15 菜单：视觉工作继续按当前计划进行。P015 已完成 P014-API-01～32 第二轮源码、契约、Client、前端及 Active 需求静态复核，负责人于 2026-09-28 确认 Gap Review 通过；源码核查不代表端点运行时验证。P016 B01 Phase 1–5 已完成；13.b 延期且不计交付；22.a 自动化验证通过，完整写路径浏览器 E2E 和统计接口最新后端复验仍是负责人接受的既有遗留（负责人 2026-09-29 指示不做浏览器视觉验收）。22.b 同步方案 20 项 Testcontainers P95=3232ms 超门槛的实现事实保留，已按批准方案改为异步受理。负责人于 2026-09-29 确认异步 Worker、RUNNING 长期保留/完成后 24 小时清理、FailedTask correlationId 恢复、不设完成 SLA，接受 ADR-018 reason 暂存规则，并批准 ADR-019：仅批量派单可在自动上限后通过既有 Retry 最多提交 3 次，其他任务策略不变。Phase 5.5 验收于 2026-09-29 完成：RLS 跨租户/社区、租约过期重领与部分提交后中断恢复、24 小时清理边界与 FailedTask 长期保留、L2/L3 风险竞态均通过自动化用例（`WorkOrderIntegrationTest` 全类 40/40）；真实进程登录态端到端在一次性隔离库验证 202 → COMPLETED、逐项成功、无重复派单、审计关联与 payload 清理，隔离环境已清理，常驻演示库未写入。全量 `clean verify` 曾报 workorder↔workflow 模块环（`C03-BLK-MODULITH-001`），负责人批准方案 Z：`workorder.api` 新增 `BatchAssignmentTaskPort`（入队/清理，workflow 实现）与 `BatchAssignmentExecutionPort`（状态/续跑，workorder 实现），批量 TaskHandler 归入 `workflow`，依赖恢复 workflow → workorder.api 单向并同步 System Design §7.3（v1.1.9）；Modulith 结构验证与全量门禁通过。B01 待负责人确认关闭；P015 C / Not Ready 保留为 Gap Review 快照。
+- P014-UI-7 / UI-12 管理端 15 菜单：视觉工作继续按当前计划进行。P015 已完成 P014-API-01～32 第二轮源码、契约、Client、前端及 Active 需求静态复核，负责人于 2026-09-28 确认 Gap Review 通过；源码核查不代表端点运行时验证。P016 B01 Phase 1–5 已完成并于 2026-09-29 关闭；13.b 延期且不计交付；22.a 自动化验证通过，完整写路径浏览器 E2E 和统计接口最新后端复验仍是负责人接受的既有遗留（负责人 2026-09-29 指示不做浏览器视觉验收）。22.b 同步方案 20 项 Testcontainers P95=3232ms 超门槛的实现事实保留，已按批准方案改为异步受理。负责人于 2026-09-29 确认异步 Worker、RUNNING 长期保留/完成后 24 小时清理、FailedTask correlationId 恢复、不设完成 SLA，接受 ADR-018 reason 暂存规则，并批准 ADR-019：仅批量派单可在自动上限后通过既有 Retry 最多提交 3 次，其他任务策略不变。Phase 5.5 验收于 2026-09-29 完成：RLS 跨租户/社区、租约过期重领与部分提交后中断恢复、24 小时清理边界与 FailedTask 长期保留、L2/L3 风险竞态均通过自动化用例（`WorkOrderIntegrationTest` 全类 40/40）；真实进程登录态端到端在一次性隔离库验证 202 → COMPLETED、逐项成功、无重复派单、审计关联与 payload 清理，隔离环境已清理，常驻演示库未写入。全量 `clean verify` 曾报 workorder↔workflow 模块环（`C03-BLK-MODULITH-001`），负责人批准方案 Z：`workorder.api` 新增 `BatchAssignmentTaskPort`（入队/清理，workflow 实现）与 `BatchAssignmentExecutionPort`（状态/续跑，workorder 实现），批量 TaskHandler 归入 `workflow`，依赖恢复 workflow → workorder.api 单向并同步 System Design §7.3（v1.1.9）；Modulith 结构验证与全量门禁通过。P015 C / Not Ready 保留为 Gap Review 快照。
 - P013 业主/维修小程序（历史实施标签 P012）：首期已合入 main（PR #43）；正式录屏和 ADR-017 OSV 例外到期清理仍 Pending。小程序复用既有 API，不改变服务端业务权限；原业主/维修 Web 保留回退入口。
 - P012（三端可信智能运营视觉迁移）：**Active v1.2.1，待负责人确认移动端与三端收口边界**。已审计全局 Token、Element Plus 主题、字体依赖、37 个 Vue 文件和编码规范残留；管理端 P014 使用 Design System §6.1 局部原型蓝规则，业主/维修共享靛蓝不变。P012-UI-8/9 的未确认 Spec 已按负责人指示归档；登录与业主/维修 H5 未实施、未验收，后续是否新建任务待边界确认。
 
 ## 下一步
 
-1. **P016 B01 收口**：Phase 5.5 验收完成（RLS、真实进程中断恢复、24 小时物理清理、登录态端到端与 TEST-WO-009 断言均有证据）；全量门禁发现的 workorder↔workflow 模块环已按负责人批准的方案 Z 解除（`workorder.api` 声明批量任务端口、TaskHandler 归 `workflow`），Modulith 与全量 `clean verify` 通过。B01 Phase 1–5 全部完成，待负责人确认关闭；关闭后按路线图启动 B02（身份、账号与运营审计）。22.a 完整写路径浏览器 E2E 和统计接口最新后端复验仍为负责人接受的既有遗留。
+1. **P016 B02（身份、账号与运营审计）**：B01 已由负责人于 2026-09-29 确认关闭；B01 Phase 5.5、Modulith 解环及全量 `clean verify` 均通过，Spec 已归档。下一步按 P016 B02 Phase 顺序启动独立 Batch Spec/Review；本次只完成 B01 收口，不自动开始 B02。22.a 完整写路径浏览器 E2E 和统计接口最新后端复验仍为负责人接受的既有遗留。
 2. **P012 移动端与三端收口**：负责人已指示归档未确认的 UI-8/9 Spec；相关登录和业主/维修 H5 清理未实施、未验收。确认是否建立新任务或调整最终收口边界后，再安排迁移与 Legacy 清零。
 3. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 WORK_ITEM_COMPLETED / PENDING → DONE；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
 4. **M9 性能与比赛交付**：人工证据完成后，启动容量、性能、eval、恢复演练和比赛交付包。
@@ -168,8 +168,8 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.2；小程序首期已合入 main，正式录屏与 OSV 例外清理 Pending）
 - `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.29；七页返工已获签收，UI-7 复核与 UI-12 功能复核进行中；P015 API Gap Review 本轮已通过，P016 API-32 与 C01 Phase 2 已完成）
 - `docs/plans/active/P015-admin-api-gap-review.md`（Active v1.2.3；P014-API-01～32 第二轮现状复核已通过；A 项后续逐个建任务 Spec，B/C 项先补 Active 产品事实）
-- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.7.6；B01 Phase 1–5 验收完成，模块环按方案 Z 解除、全量门禁通过，待负责人确认关闭）
-- `tasks/P016-B01-work-orders.md`、`tasks/P016-B01-C03-batch-work-order-assignment.md`、`tasks/completed/P016-B01-C01-work-order-sla-statistics.md`、`tasks/completed/P016-B01-C02-work-order-decision-evidence.md`（B01 主 Spec 与 C03 Phase 5.5 验收完成，模块环已按方案 Z 解除，待负责人确认关闭；C01 已完成，C02 延期且不计交付）
+- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.7.7；B01 Phase 1–5 验收完成并于 2026-09-29 关闭；下一批为 B02）
+- `tasks/completed/P016-B01-work-orders.md`、`tasks/completed/P016-B01-C03-batch-work-order-assignment.md`、`tasks/completed/P016-B01-C01-work-order-sla-statistics.md`、`tasks/completed/P016-B01-C02-work-order-decision-evidence.md`（B01 已关闭；C01 完成，C02 延期且不计交付）
 - `tasks/completed/P016-API-01-work-order-reopen-confirmation.md`（API-32 隔离手验通过并归档）
 - `tasks/completed/P010-uat-issue-tracker.md`（负责人指示归档；代码与自动验证完成，真实样本人工验收仍 Pending）
 - `tasks/completed/P012-UI-8-login-mobile-shells.md`、`tasks/completed/P012-UI-9-owner-repair-pages.md`（负责人指示归档未确认 Spec；未实施/未验收）
@@ -177,7 +177,7 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 ## 当前验证状态
 
 - Git：`origin/main` 最新为 PR #40 合并（`5798e9e`，P009 UAT 收尾与 P010-01~15 修复、安全扫描修复已合入）；工作分支 `feat/m8-agent-governance-operations` 已全部合入 main。
-- 文档体系：PRD、Product Design、Domain Model v1.1.4、System Design v1.1.9、OpenAPI v1.1.17、Quality Spec v1.4.14、Traceability v1.1.12 与 ADR-018/019 已同步确认 reason 生命周期、批量派单最多 3 次独立人工 Retry、Phase 5.5 验收证据及方案 Z 模块边界。业务规则与实现门禁均无未决阻塞；B01 待负责人确认关闭。
+- 文档体系：PRD、Product Design、Domain Model v1.1.4、System Design v1.1.9、OpenAPI v1.1.17、Quality Spec v1.4.14、Traceability v1.1.12 与 ADR-018/019 已同步确认 reason 生命周期、批量派单最多 3 次独立人工 Retry、Phase 5.5 验收证据及方案 Z 模块边界。B01 已关闭；P016 下一批为 B02。
 - 产品代码基线：
   - Java：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9；P016-B01-C03 新增 V25/V26/V27，空库迁移至 V27（`MigrationTest` 31 项迁移计数）；`WorkOrderIntegrationTest` 全类 40/40（含 RLS、中断恢复、清理边界、风险竞态与既有单笔/角色/Tenant 回归）；**Modulith 模块结构验证通过**（模块环按方案 Z 解除：`workorder.api` 声明批量任务端口、批量 TaskHandler 归 `workflow`）；全量 `clean verify` 758/758，0 failure/error/skip，JAR 生成。
   - 前端：Vue 3.5.41 + Vite 7.3.6 + Element Plus 2.14.4，Web 143/143、typecheck/lint/build 全绿；批量派单真实会话登录态端到端在一次性隔离库通过（202 → COMPLETED、逐项成功、无重复派单、审计与 payload 断言）；生成 Client 前后哈希一致。`check:client` 与 HEAD 比较因工作区已有预期生成差异而返回非零（生成确定性由前后哈希一致证明）。

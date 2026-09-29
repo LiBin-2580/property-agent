@@ -17,7 +17,7 @@ related_documents:
   - docs/06-api-contract.yaml
   - docs/08-quality-spec.md
   - docs/traceability-matrix.md
-  - tasks/P016-B01-C03-batch-work-order-assignment.md
+  - tasks/completed/P016-B01-C03-batch-work-order-assignment.md
 ---
 
 # ADR-018 工单批量分派 reason 暂存与清理

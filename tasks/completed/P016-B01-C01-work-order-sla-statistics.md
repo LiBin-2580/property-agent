@@ -3,7 +3,7 @@
 
 ## 1. 目标、依据与范围
 
-- **父 Spec / Phase / Candidate：** `tasks/P016-B01-work-orders.md` / Phase 2（W2）/ P014-API-12.b。
+- **父 Spec / Phase / Candidate：** `tasks/completed/P016-B01-work-orders.md` / Phase 2（W2）/ P014-API-12.b。
 - **目标：** 在工单列表提供可核验的七日新建趋势和当前 SLA 快照；缺少计时事实或查询失败不得冒充超时为零。
 - **依据：** Active PRD v1.1.2（FR-WO-011/013、BR-027、AC-033/036）、Product Design v1.1.4（PAGE-WO-001）、System Design v1.1.1（§8.1）、OpenAPI v1.1.10（getWorkOrderStatistics）、Quality Spec v1.4.4（TEST-WO-007）、Traceability Matrix v1.1.2。领域状态复用 Active Domain Model `STATE-WO-001`，本功能不改状态机。
 - **范围：** 一个只读聚合 API；管理端工单列表展示最近 7 个上海自然日的创建数量、当前超时数、计时事实不完整数，并处理 loading、合法零值与 unavailable 状态。

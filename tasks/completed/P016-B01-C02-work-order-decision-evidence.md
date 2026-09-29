@@ -5,7 +5,7 @@
 
 ## 目标、范围与关联
 
-- **父 Spec / Phase / Candidate：** `tasks/P016-B01-work-orders.md` / Phase 3（W2；Runtime 条件子范围 W7）/ P014-API-13.b。
+- **父 Spec / Phase / Candidate：** `tasks/completed/P016-B01-work-orders.md` / Phase 3（W2；Runtime 条件子范围 W7）/ P014-API-13.b。
 - **目标：** 记录负责人对当前 B01 新增决策证据字段的延期决定；保留未来重启时需重新审查的候选范围，不把已有 13.a 字段重复计作 13.b 交付。
 - **Out of Scope：** 当前 B01 不实现任何 13.b 新增字段、绩效/排名、技能细项、规则日志或 Runtime 证据；不改 Agent 派单策略和工单状态机；不展示原始 Prompt/Chain-of-thought；不从浏览器直连 Runtime；不采集未经批准的新历史数据。
 - **当前实现：** `getWorkOrder` 已返回推荐维修人员、推荐理由、置信度、L3 原因、分类时间、指派历史与时间线，前端已使用多项；未发现距离、负载、准时率、技能逐项匹配、规则版本及原始决策日志的已持久化统计/详情契约。P015 为 B / Not Ready。

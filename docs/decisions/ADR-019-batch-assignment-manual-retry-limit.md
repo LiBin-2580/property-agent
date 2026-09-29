@@ -17,7 +17,7 @@ related_documents:
   - docs/05-system-design.md
   - docs/06-api-contract.yaml
   - docs/08-quality-spec.md
-  - tasks/P016-B01-C03-batch-work-order-assignment.md
+  - tasks/completed/P016-B01-C03-batch-work-order-assignment.md
 ---
 
 # ADR-019：批量派单人工重试上限

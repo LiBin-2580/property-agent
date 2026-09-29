@@ -1,11 +1,11 @@
 ---
 title: 变更日志
 status: Active
-version: 1.13.6
+version: 1.13.7
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-28
+last_updated: 2026-09-29
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 已交付用户可见变化
@@ -22,6 +22,8 @@ related_documents:
 ## Unreleased
 
 ### Added
+
+- 管理端新增批量派单异步处理：一次提交 1–20 张工单，可查看批次进度和逐项结果；失败批次支持安全恢复，自动重试耗尽后可通过既有 Retry 最多人工重试 3 次。批量操作按 Tenant/Community 隔离并记录逐项审计。
 
 - 管理端工单新增最近 7 个上海自然日的创建趋势和当前 SLA 超时/计时事实不完整统计；统计失败单独显示不可用，不影响工单列表。
 
