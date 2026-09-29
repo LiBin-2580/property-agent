@@ -2,12 +2,12 @@
 title: 管理端 API 实施分批路线图
 plan_id: P016
 status: Active
-version: 0.5.4
+version: 0.7.6
 owner: 李彬
 reviewers:
   - 曾旭辉
 created_at: 2026-09-28
-last_updated: 2026-09-28
+last_updated: 2026-09-29
 scope:
   - 基于已 Review 通过的 P015，将保留的 P014 API Candidate 按业务域和依赖关系规划实施批次与顺序
   - 标出分类、Ready 状态、跨批次依赖、影响范围与验证重点
@@ -91,18 +91,18 @@ source_of_truth_for:
   |---|---|---|---|
   | 1 既有闭环与查询基线 | `32 D` 隔离环境手工验收及 `12.a D`、`13.a D` 列表/详情与角色回归 | W1 / 2026-09-28 已完成 |
   | 2 工单统计查询 | `12.b B`：最近 7 个 `Asia/Shanghai` 自然日（含今天）按 `createdAt` 统计；SLA 为查询时当前快照，沿用 FR-WO-011，覆盖待接单/处理中/待验收并排除终态；缺少必要计时事实排除于 overdue 并计入 incomplete；完整聚合失败显示 unavailable，空日为 0；不含“即将超时”。C01 Spec Review/Coding Readiness、实施及验证均完成 | W2 / 2026-09-28 已完成 |
-  | 3 决策证据扩展 | 负责人确认当前 B01 不新增人员绩效、技能细项、规则日志或 Runtime 证据字段；`13.b` 保留在升级路线但延期，不计为已交付。Phase 3 作为明确的范围处置门槛记录延期后，才可按序进入 Phase 4；若未来重新启动须重新确认业务必要性、权限、来源和隐私规则。Runtime 子范围如重启仍走 B06 Phase 4/W7，禁止浏览器直连 | W2；延期子范围不实施 |
-  | 4 单笔普通写 | `22.a A` 创建/单条分派；依赖 B03 已有房屋/楼栋读取基线（`04.a D`），不等待 B03 的统计/导出；通过独立 Spec 后再接线 | W3 |
-  | 5 批量写 | `22.b C`；在 Spec 中定义批量权限、逐单冲突、部分成功、幂等、重试与审计语义，并传播 Active 文档后实施 | W4 |
+  | 3 决策证据扩展 | 负责人确认当前 B01 不新增人员绩效、技能细项、规则日志或 Runtime 证据字段；`13.b` 保留在升级路线但延期，不计为已交付。延期处置记录已于 2026-09-28 完成（C02 已归档），关闭本 Batch Phase 3 门槛；若未来重新启动须重新确认业务必要性、权限、来源和隐私规则。Runtime 子范围如重启仍走 B06 Phase 4/W7，禁止浏览器直连 | W2；延期子范围不实施；Phase 3 已完成 |
+  | 4 单笔普通写 | `22.a A` 创建/单条分派；依赖 B03 已有房屋/楼栋读取基线（`04.a D`），不等待 B03 的统计/导出；已实施并验证：Web 141/141、typecheck/lint/build、OpenAPI 与 Client 检查通过；ROLE-001 登录态只读冒烟通过；完整写操作浏览器验收待隔离数据环境 | W3 / 已完成 |
+  | 5 批量写 | `22.b C`；异步 Worker、无完成 SLA、ADR-018 reason 生命周期及 ADR-019 批次专属最多 3 次人工 Retry 已确认；OpenAPI v1.1.17、V27/Client/实现完成；Phase 5.5 验收完成（2026-09-29），模块环按方案 Z 解除，Modulith 与全量门禁通过，B01 待负责人确认关闭 | W4 |
 
-  Phase 严格串行：B01 Phase 1（API-32 隔离验收、12.a/13.a 回归）和 Phase 2 C01（12.b SLA/趋势统计）均已完成；下一门槛为 Phase 3 的 13.b 延期处置记录，后续 22.a 等 Phase 不在本轮启动。`12.b` 统计口径已传播到 Active PRD/Product Design/System Design/OpenAPI/Quality/Traceability；“即将超时”提前量未获批前不得增加该子指标。`13.b` 按负责人当前决定在本 Batch 延期、不计交付；Phase 3 只能以记录该延期处置完成，不得把现有 13.a 字段说成 13.b 已交付。各项须通过相应 Spec Review 后方可实施或推进后续 Phase。
-- **风险：** 低：沿用 `12.a/13.a` 现有查询并为既有实现做回归。中：`22.a` 新 UI 写入口，要求单笔授权、If-Match/并发和字段校验；`32` 的隔离环境手工验收仍待完成。高：批量分派和跨 Conversation 链接。
-- **Batch Spec / 实施状态：** `12.b` 语义及响应已写入 C01/Active 文档，Spec Review、Coding Readiness、Phase 2 实施和验证均完成；“即将超时”仍不展示。`13.b` 当前 B01 延期、不计交付；`22.b` 仍需批量入口/对象范围、上限、失败继续策略、幂等与审计语义。`22.a` 虽为 A，仍需任务 Spec 核准具体表单与权限。
+  Phase 严格串行：B01 Phase 1–4 已完成；13.b Candidate 仍延期且不计交付。22.a 自动化及构建验证通过；ROLE-001 登录态只读冒烟完成，完整写路径浏览器 E2E 与统计接口最新后端复验仍为既有遗留（负责人指示不做浏览器视觉验收，本轮未执行）。Phase 5（22.b）同步实现 P95 超过 1 秒目标，已按批准方案改为异步。Phase 5.1–5.4 已完成；Phase 5.5 验收完成（2026-09-29）：新增 RLS 跨租户/社区、租约过期重领与部分提交后中断恢复、24 小时清理边界与 FailedTask 长期保留、L2/L3 风险竞态测试，`WorkOrderIntegrationTest` 全类 40/40；真实进程登录态端到端在一次性隔离库验证 202 → COMPLETED、逐项 SUCCEEDED、无重复派单、审计关联与 payload 清理，隔离库与临时服务已清理，常驻演示库未写入。全量 `clean verify` 曾报 workorder↔workflow 模块环（`C03-BLK-MODULITH-001`），负责人批准方案 Z 后改为 `workorder.api` 声明任务平台端口、批量 TaskHandler 归 workflow，依赖恢复单向并同步 System Design §7.3（v1.1.9）；`MigrationTest` 计数修复为 31，Modulith 与全量门禁通过。`C03-BLK-RETRY-001` 决策与实现门槛均已解除。B01 待负责人确认关闭，确认前不进入后续 Batch。
+- **风险：** 低：沿用 `12.a/13.a` 现有查询并为既有实现做回归。中：`22.a` 新 UI 写入口，要求单笔授权、If-Match/并发和字段校验；`32` 的隔离环境手工验收已完成并归档。高：批量分派和跨 Conversation 链接。
+- **Batch Spec / 实施状态：** `12.b` C01 已完成；`13.b` 在当前 Batch 延期且不计交付；`22.a` Phase 4 自动验证通过，登录态只读冒烟已完成，完整写路径浏览器 E2E 与统计接口最新后端复验仍为负责人接受的既有遗留。`22.b` reason 生命周期已记入 ADR-018；ADR-019 批次专属最多 3 次人工 Retry 已实现并通过边界、并发和隔离回归。V27/Client/Backend/Frontend 实施完成；Phase 5.5 验收完成（RLS、真实进程中断恢复、24 小时物理清理、登录态端到端），模块环按方案 Z 解除后 Modulith 与全量门禁通过；B01 待负责人确认关闭，不自动进入下一 Batch。
 - **涉及页面：** `WorkOrderListPage.vue`、`WorkOrderDetailPage.vue`。
 - **Java 模块：** `workorder`；需要审批协同时使用现有 `approval` 接口；既有审计走 `operations`。
 - **Python 模块：** 默认无；若 `13.b` 的决策原始事实只能从 Runtime 获取，须在 W7 边界评审后再纳入 `agent-runtime/src/agents/repair/`，不允许浏览器直连。
 - **领域实体：** WorkOrder、WorkOrderAssignment、WorkOrderEvent；必要时 ApprovalRequest、AuditEvent。
-- **数据库：** 既有工单、指派、事件及 timeout settings。指标如需新增历史快照/人员绩效事实，当前无授权 schema；`22.b` 需评估批次/逐单审计存储，但不预设建表。
+- **数据库：** 既有工单、指派、事件及 timeout settings。V25 创建批次/项表；V26 forward-only 调整保留期；新增 V27 为 FailedTask 增加批量专属人工 Retry 计数/上限字段。均禁止修改既有 Migration。
 - **权限：** 管理端工单列表/详情、统计和写操作按现有 OpenAPI 限 ROLE-001/002；ROLE-004 仅访问个人维修端页面及维修 API，不进入管理端全量查询或聚合；不可因复用 API 扩大可操作角色。
 - **状态机：** `STATE-WO-001`；重开仅保留 P016 已确定的 CLOSED 前端范围；批量分派逐工单校验状态/版本。
 - **测试范围：** 工单列表筛选/分页/管理端与维修端角色隔离；单笔创建与指派成功、拒绝和重复提交；If-Match 冲突与状态冲突；重开按钮仅 CLOSED 且有申请；批量方案经 Spec Review 后逐单部分失败、重试与审计；SLA 指标的时间边界。B01 当前不实现 13.b 新增证据字段；12.b 不包含未获批的“即将超时”指标。
@@ -434,3 +434,13 @@ flowchart TD
 - 2026-09-28：解决 B01 C01 统计口径 blocker：固定 7 个上海自然日、缺失计时事实单独计数、整项失败不可用及空日为零；完成 Active 文档传播并保持 Phase 1 执行门槛（v0.5.2）。
 - 2026-09-28：API-32 已在克隆隔离库完成人工验收并清理，12.a/13.a 回归完成；C01 通过 Spec Review/Coding Readiness，B01 进入 Phase 2。当前只实施 C01，路线顺序与 Candidate 范围不变（v0.5.3）。
 - 2026-09-28：C01 Phase 2 按 OpenAPI → Client → Backend → Frontend → Test 顺序完成；工单集成 29/29、Web 136/136、typecheck/lint/build 与契约/Client 检查通过，无 Migration。B01 后续 Phase 未启动（v0.5.4）。
+- 2026-09-28：负责人接受 B01 22.a 的推荐维修人确认交互及创建 409 契约修正；Product Design/OpenAPI/Client/Quality/Traceability 与主 Spec 已同步，22.a Spec Review/Coding Readiness Ready，仅放行 Phase 4（v0.5.7）。
+- 2026-09-28：完成 B01 Phase 4（22.a）单笔创建/派单 UI；Web 141/141、typecheck/lint/build、OpenAPI/生成 Client 一致性检查通过，无 Backend/Migration 变化；补做 ROLE-001 登录态只读冒烟，列表、详情和写入弹窗可见；不提交演示库写请求。统计接口 400 来自启动早于当前控制器编译时间的后端进程，需最新进程复验；完整写路径浏览器验收未完成；负责人确认 22.b 六项业务规则并传播 Active 文档；C03 技术/体验方案已具体化并提交负责人 Review，尚未批准（v0.6.1）。
+- 2026-09-28：负责人批准 C03 六项技术/体验决定；同步 PRD、Product Design、Domain Model、System Design、OpenAPI（新增 `batchAssignWorkOrders`/`getWorkOrderAssignmentBatch`）、Quality Spec、Traceability 和 Batch/Child Spec；Design Ready，Coding Ready 等待负责人完整 Spec Review（v0.6.2）。
+- 2026-09-28：负责人通过 C03 完整 Spec Review 并授权执行；C03 Coding Ready，B01 Phase 5 进入实施；按全局 Migration 纪律分配 V25（v0.6.3）。
+- 2026-09-29：负责人确认 RUNNING 批次/项不清理、COMPLETED 后保留 24 小时；更新 P016-B01-C03、PRD、Product Design、Domain Model、System Design、OpenAPI、Quality Spec 和 Traceability。异步最终失败状态/恢复界面及批次完成 SLA 仍待负责人 Review；不改业务代码、不关闭 Batch、不进入下一批（v0.6.7）。
+- 2026-09-29：负责人确认并接受 ADR-018 reason 生命周期：WorkflowTask payload 暂存逐项 reason，批次完成事务清除所有关联原始/Retry payload；未完成任务可无固定期限保留；批次数据、响应、日志、错误和 AuditEvent context 不暴露 reason，既有 Assignment/Event 继续保存。PRD、Product Design、Domain Model、System Design、OpenAPI、Quality、Traceability 已传播；Client 同步；C03 Spec Review/Coding Readiness Ready，开始 Phase 5.2（v0.7.1）。
+- 2026-09-29：负责人确认仅批量派单可在自动上限后通过既有 Retry 再提交 3 次，次数独立于自动 attempts；其他任务保持原策略。同步 ADR-019、Active 需求/设计/领域/系统/契约/质量/追踪及 C03 Spec Review；`C03-BLK-RETRY-001` 决策层面关闭。Phase 5.3/5.4 实施与 5.5 验收仍进行中（v0.7.3）。
+- 2026-09-29：完成 V27、FailedTask 批次专属人工计数、API/Client 字段、白名单门禁、前端次数反馈及并发 If-Match 验证；Java 受影响集成回归 62/62、并发边界专项通过，Web 143/143、typecheck/lint/build 与 OpenAPI lint 通过。Phase 5.5 尚余 RLS、真实进程中断恢复、24 小时物理清理和登录态端到端验证；Batch 保持进行中（v0.7.4）。
+- 2026-09-29：完成 B01 Phase 5.5 功能验收：`WorkOrderIntegrationTest` 新增 RLS 跨 Tenant/Community（数据库级读写 + 接口级 404 隐藏）、租约过期重领恢复、部分提交后中断恢复（无重复副作用与 payload 清理）、24 小时清理边界与 FailedTask 长期保留、L2/L3 风险竞态五项用例，全类 40/40 通过；在一次性隔离库与隔离进程（API 18080）上完成真实会话登录态端到端：202 → 轮询 COMPLETED、3 项 SUCCEEDED、工单转 PENDING_ACCEPTANCE、同键重放 200、每单仅 1 条派单记录、3 条审计关联、payload tombstone 且不含 reason。负责人指示不做浏览器视觉验收；隔离库、临时前端配置与验证脚本已清理，常驻演示库未写入。`MigrationTest` 迁移计数修复为 31 并复跑 12/12（v0.7.5）。
+- 2026-09-29：全量 `clean verify` 发现 workorder↔workflow 模块环（C03-BLK-MODULITH-001）；负责人批准方案 Z——`workorder.api` 新增 `BatchAssignmentTaskPort`（入队/payload 清理，workflow 实现）与 `BatchAssignmentExecutionPort`（状态/续跑，workorder 实现），批量 TaskHandler 归 `workflow` 模块，依赖恢复 workflow → workorder.api 单向；System Design §7.3 与修订记录同步（v1.1.9），Modulith 与全量门禁通过。B01 待负责人确认关闭（v0.7.6）。

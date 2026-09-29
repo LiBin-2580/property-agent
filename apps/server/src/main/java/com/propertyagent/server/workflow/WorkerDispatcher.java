@@ -140,12 +140,14 @@ public class WorkerDispatcher {
             int attempts = current.getAttempts() != null ? current.getAttempts() : 0;
             int maxAttempts = current.getMaxAttempts() != null ? current.getMaxAttempts() : 10;
             if (!writeBackRetryResult(current, false, error)) {
+                TaskHandler failedHandler = handlers.get(current.getType());
+                int manualRetryLimit = failedHandler != null ? failedHandler.manualRetryLimit() : 0;
                 failedTaskService.register(
                         current.getTenantId(), current.getCommunityId(),
                         "WORKFLOW_TASK", current.getId(), current.getType(),
-                        attempts, maxAttempts, attempts < maxAttempts,
+                        attempts, maxAttempts, attempts < maxAttempts || manualRetryLimit > 0,
                         "WORKFLOW_TASK_FAILED", error, current.getCorrelationId(),
-                        resolveBusinessDomain(current.getType()));
+                        resolveBusinessDomain(current.getType()), manualRetryLimit);
             }
         });
     }

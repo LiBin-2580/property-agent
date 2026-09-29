@@ -507,6 +507,59 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         return new WorkOrderDtos.AssignmentCommandResult(payload, false);
     }
 
+    /**
+     * 批量入口专用的普通风险派单路径。调用者须处于独立逐项事务，且已登记完整 item hash。
+     * 此路径明确拒绝 L2/L3，不能把竞态变化的高风险工单送入审批或 Agent 人工任务。
+     */
+    @Transactional
+    public WorkOrderDtos.WorkOrderResponse assignWorkOrderForBatch(UUID id, String version,
+            String idempotencyKey, String itemRequestHash, WorkOrderDtos.AssignmentRequest request) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx.tenantId(), ctx.communityId());
+        if (!hasAuthority("ROLE-001")) {
+            throw new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN, "仅经理可批量派单");
+        }
+        List<Map<String, Object>> idemRows = jdbc.queryForList(
+                "SELECT request_hash,status FROM idempotency_record WHERE tenant_id=? AND key=?",
+                ctx.tenantId(), idempotencyKey);
+        if (idemRows.size() != 1 || !itemRequestHash.equals(String.valueOf(idemRows.get(0).get("request_hash")))
+                || !"RUNNING".equals(String.valueOf(idemRows.get(0).get("status")))) {
+            throw new BusinessException("IDEMPOTENCY_CONFLICT", HttpStatus.CONFLICT, "逐项幂等记录与请求不匹配");
+        }
+
+        WorkOrder wo = loadForWrite(ctx, id, version);
+        if (!WorkOrder.STATUS_PENDING_ASSIGNMENT.equals(wo.getStatus())
+                || !WorkOrder.RISK_NORMAL.equals(wo.getRiskLevel())) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "工单状态或风险不符合批量派单条件");
+        }
+        UUID repairer = wo.getRecommendedRepairerId();
+        if (repairer == null || !isAvailableRepairer(ctx, repairer)) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "没有可用推荐维修人员");
+        }
+        if (repository.assignRepairer(ctx.tenantId(), id, repairer, versionNumber(wo), request.expectedCompletionAt()) == 0) {
+            throw versionConflict();
+        }
+        WorkOrderAssignment assignment = new WorkOrderAssignment();
+        assignment.setId(UUID.randomUUID());
+        assignment.setTenantId(ctx.tenantId());
+        assignment.setCommunityId(ctx.communityId());
+        assignment.setWorkOrderId(id);
+        assignment.setRepairerId(repairer);
+        assignment.setAssignedByType("STAFF");
+        assignment.setAssignedBy(ctx.operatorId());
+        assignment.setReason(request.reason());
+        assignment.setAssignedAt(clock.instant());
+        assignment.setStatus(WorkOrderAssignment.STATUS_ASSIGNED);
+        repository.insertAssignment(assignment);
+        recordEvent(ctx, id, "ASSIGNED", wo.getStatus(), WorkOrder.STATUS_PENDING_ACCEPTANCE,
+                "STAFF", ctx.operatorId(), staffName(), request.reason());
+        approvalCoordination.invalidatePending(ctx.tenantId(), ctx.communityId(), id, "工单已完成派单");
+        WorkOrderDtos.WorkOrderResponse response = toStaffResponse(
+                repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
+        completeIdempotencySnapshot(ctx.tenantId(), idempotencyKey, response);
+        return response;
+    }
+
     @Override
     @Transactional(readOnly = true)
     public void validateApprovedAssignment(ApprovedWorkOrderAssignment context) {

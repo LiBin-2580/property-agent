@@ -53,7 +53,7 @@ ExecPlan 是复杂任务从设计到验证的自包含执行文档。读者只�
 Flyway Migration 编号必须全局唯一且单调递增（Flyway 默认禁止 out-of-order），并行分支若各自从同一编号开始，合入 `main` 时必然冲突。因此：
 
 1. 每个 ExecPlan 创建时，其 Migration 编号区间在创建时全局登记占用（登记在 `docs/00-index.md` 当前活跃计划节），不与既有与并行的计划重叠。
-2. 当前占用：P006（M4）→ V12~V13（agent_run/agent_control/work_item/failed_task）、P005（M6）→ V16~V17（billing）、P007（M5）→ V18~V20（work_order/approval_request + V20 超时默认值种子行）、P008（M7）→ V21~V22（collection/dispute/promise + V22 种子）。
+2. 当前占用：P006（M4）→ V12~V13（agent_run/agent_control/work_item/failed_task）、P005（M6）→ V16~V17（billing）、P007（M5）→ V18~V20（work_order/approval_request + V20 超时默认值种子行）、P008（M7）→ V21~V22（collection/dispute/promise + V22 种子）、P009→V23~V24、P016-B01-C03→V25（工单批量分派批次/项表）、V26（异步保留期调整）及 V27（批量派单 FailedTask 人工 Retry 计数，均 forward-only）。
 3. 若未来出现乱序合入（编号小者后合入），由合入 PR 在合并前重命名低版本 Migration 文件保持单调，不启用 `flyway.outOfOrder`。
 4. 计划内多个 Migration 文件编号连续分配；后续计划顺延占用。
 
@@ -142,3 +142,5 @@ Flyway Migration 编号必须全局唯一且单调递增（Flyway 默认禁止 o
 - 2026-08-05：创建规范。
 - 2026-08-21：新增 §2.1 并行计划的 Migration 编号纪律（P006→V12~13、P007→V14~15、P005→V16~17 全局占用登记，乱序合入由 PR 重命名，不启用 flyway outOfOrder）；当前占用登记于 `docs/00-index.md`（v1.1.0）。
 - 2026-08-26：Migration 编号更新（M5 从 V14~V15 改为 V18~V19，因 M4/M6 已合入 main 占用 V12~V17）；当前占用：P006→V12~13、P005→V16~17、P007→V18~19。
+- 2026-09-29：P016-B01-C03 增加 V26 占用，用 forward-only Migration 将 V25 批次表 `expires_at` 改为 nullable 并按批次完成时间设置保留期；不得编辑 V25。
+- 2026-09-29：P016-B01-C03 按 ADR-019 增加 V27 占用，为 FailedTask 增加批量派单专属人工 Retry 次数与上限字段；不得编辑 V24_2、V25、V26。

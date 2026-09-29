@@ -471,11 +471,23 @@ onMounted(() => {
             <el-table-column prop="taskType" label="类型" width="140" />
             <el-table-column prop="businessDomain" label="业务域" width="140" />
             <el-table-column label="尝试" width="80">
-              <template #default="{ row }">{{ row.attempts }}/{{ row.maxAttempts }}</template>
+              <template #default="{ row }">
+                <div>{{ row.attempts }}/{{ row.maxAttempts }}</div>
+                <div v-if="row.manualRetryLimit > 0" class="text-muted">
+                  人工 {{ row.manualRetryCount }}/{{ row.manualRetryLimit }}
+                </div>
+              </template>
             </el-table-column>
             <el-table-column prop="lastErrorCode" label="错误码" width="120" show-overflow-tooltip />
             <el-table-column prop="lastErrorMessage" label="错误信息" min-width="200" show-overflow-tooltip />
-            <el-table-column prop="correlationId" label="关联 ID" width="160" show-overflow-tooltip />
+            <el-table-column label="关联 ID" width="180" show-overflow-tooltip>
+              <template #default="{ row }">
+                <span v-if="row.taskType === 'batch_work_order_assignment' && row.correlationId" :title="row.correlationId">
+                  批量派单批次 {{ truncatedId(row.correlationId) }}
+                </span>
+                <span v-else>{{ row.correlationId || '-' }}</span>
+              </template>
+            </el-table-column>
             <el-table-column prop="createdAt" label="创建时间" width="170">
               <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
             </el-table-column>

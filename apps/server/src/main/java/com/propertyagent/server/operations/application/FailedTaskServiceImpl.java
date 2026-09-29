@@ -42,7 +42,7 @@ public class FailedTaskServiceImpl implements FailedTaskService {
                          String taskType,
                          int attempts, int maxAttempts, boolean retryable,
                          String lastErrorCode, String lastErrorMessage, String correlationId,
-                         String businessDomain) {
+                         String businessDomain, int manualRetryLimit) {
         Instant now = Instant.now();
 
         FailedTask failedTask = new FailedTask();
@@ -56,6 +56,8 @@ public class FailedTaskServiceImpl implements FailedTaskService {
         failedTask.setStatus(FailedTask.STATUS_FAILED);
         failedTask.setAttempts(attempts);
         failedTask.setMaxAttempts(maxAttempts);
+        failedTask.setManualRetryCount(0);
+        failedTask.setManualRetryLimit(manualRetryLimit);
         failedTask.setRetryable(retryable);
         failedTask.setLastErrorCode(lastErrorCode);
         failedTask.setLastErrorMessage(lastErrorMessage);

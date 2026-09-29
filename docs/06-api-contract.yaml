@@ -1,14 +1,14 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.10
+  version: 1.1.17
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-09-28
-  last_reviewed: 2026-08-27
+  last_updated: 2026-09-29
+  last_reviewed: 2026-09-29
   source_of_truth_for:
     - HTTP API 字段与协议
     - 权限、状态、幂等与并发约定
@@ -22,12 +22,12 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.10
+  version: 1.1.17
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
 
-    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.10；每次契约修订递增。
+    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.17；每次契约修订递增。
 
     权威事实来源：
     - 需求与验收：docs/02-v1-prd.md
@@ -1291,7 +1291,8 @@ paths:
       tags: [work-orders]
       summary: 客服创建工单
       description: 客服补录或代为创建报修（FLOW-004）；创建后由维修 Agent 分类与风险判定。L3 高风险
-        直接转人工（FR-WO-006）。
+        直接转人工（FR-WO-006）。同一幂等键载荷不一致（IDEMPOTENCY_CONFLICT）或相同请求仍在处理中
+        （TASK_IN_PROGRESS）返回 409。
       x-roles: [ROLE-001, ROLE-002]
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKeyParam' }
@@ -1309,6 +1310,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/WorkOrderResponse'
         '400': { $ref: '#/components/responses/ProblemResponse' }
+        '409':
+          description: 幂等键同键异载荷，或相同请求仍在处理中
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /work-orders/statistics:
     get:
       operationId: getWorkOrderStatistics
@@ -1392,6 +1399,7 @@ paths:
       description: 统一派单入口：服务端按 FR-WO-005 与 FR-WO-006 风险门禁判定——满足 L1 条件的普通
         工单直接指派（STATE-WO-001 → PENDING_ACCEPTANCE）；紧急、冲突、无人可派、低置信度或 L3
         场景不自动执行：L3 创建人工任务（202 + workItem），其余创建 L2 审批（202 + approvalRequest）。
+        普通风险直接派单路径无可用维修人员时返回 409；L2/L3 仍按既有风险门禁进入 202 分支。管理端确认推荐维修人时可省略 repairerId，由服务端使用既有推荐及风险决策。
         需要 Idempotency-Key。
       x-roles: [ROLE-001, ROLE-002]
       parameters:
@@ -1418,6 +1426,76 @@ paths:
               schema:
                 $ref: '#/components/schemas/AssignmentDeferredResponse'
         '409': { $ref: '#/components/responses/ProblemResponse' }
+  /work-orders/batch-assignments:
+    post:
+      operationId: batchAssignWorkOrders
+      x-design-status: Active
+      tags: [work-orders]
+      summary: 批量分派工单
+      description: >-
+        ROLE-001 对同一可信 Tenant/Community 下 1–20 个 PENDING_ASSIGNMENT 且 NORMAL 的工单逐项分派；
+        复用现有 PostgreSQL workflow_task/WorkerDispatcher。首次请求只原子登记批次与任务，返回 202 + batchId；
+        后台逐项处理，每项仅使用已记录的推荐维修人，逐项事务和审计。结构无效时整批拒绝；业务失败逐项记录并继续。
+        Idempotency-Key 是批次键；相同键及规范化请求相同可恢复/重放，异载荷冲突。RUNNING 批次及逐项记录不清理；
+        批次 COMPLETED 后保留 24 小时再清理；reason 不写入批次头/项、进度响应、AuditEvent context、日志或错误文本；为异步执行和既有 FailedTask Retry，逐项 reason 暂存于 WorkflowTask payload，并在批次完成事务清除该批关联任务 payload 中的原文。未完成批次无固定清理时限，故暂存原文可能无固定期限保留；成功派单仍按既有规则写入 WorkOrderAssignment/WorkOrderEvent。客户端使用原键和原请求体进行传输级安全重放。相同批次仍在处理时返回 TASK_IN_PROGRESS 与 batchId。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/BatchIdempotencyKeyParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchWorkOrderAssignmentRequest'
+      responses:
+        '202':
+          description: 批次已可靠登记，后台处理中；返回当前批次标识与进度查询入口
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchWorkOrderAssignmentResponse'
+        '200':
+          description: 已完成批次重放；逐项结果按输入顺序返回，部分失败仍为 200
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchWorkOrderAssignmentResponse'
+        '400':
+          description: 请求字段、数量或重复键/工单违反整批结构校验
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/BatchAssignmentValidationProblem'
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '409':
+          description: 相同键异载荷或同一批次正在执行
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/BatchAssignmentConflictProblem'
+  /work-order-assignment-batches/{batchId}:
+    get:
+      operationId: getWorkOrderAssignmentBatch
+      x-design-status: Active
+      tags: [work-orders]
+      summary: 查询批量分派进度与结果
+      description: >-
+        ROLE-001 可在同一可信 Tenant/Community 域读取批次及逐项进度，不限于批次发起者。
+        RUNNING 批次在完成前持续可读且不清理；COMPLETED 后可读 24 小时，之后清理；Tenant/Community 不匹配与不存在统一返回 404。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/BatchIdParam' }
+      responses:
+        '200':
+          description: 当前批次快照；处理中项可为 PENDING
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchWorkOrderAssignmentResponse'
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
   /work-orders/{workOrderId}/inspection:
     post:
       operationId: inspectWorkOrder
@@ -3637,6 +3715,17 @@ components:
       required: true
       description: 幂等键（≤64 字符）；同键同载荷返回首次结果，同键不同载荷 409
       schema: { type: string, maxLength: 64 }
+    BatchIdempotencyKeyParam:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 批次幂等键（1–64 字符）；同键同载荷恢复/重放，同键异载荷返回 409 IDEMPOTENCY_CONFLICT
+      schema: { type: string, minLength: 1, maxLength: 64 }
+    BatchIdParam:
+      name: batchId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     IfMatchParam:
       name: If-Match
       in: header
@@ -4507,11 +4596,82 @@ components:
         fileName: { type: string }
         mimeType: { type: string }
         sizeBytes: { type: integer, minimum: 1 }
+    BatchWorkOrderAssignmentRequest:
+      type: object
+      required: [items]
+      additionalProperties: false
+      description: >-
+        Tenant/Community 由可信登录态推导。JSON 结构错误、0 或超过 20 项、重复 workOrderId、重复 itemIdempotencyKey、
+        缺失/超长字段均在任何业务副作用前整批返回 400。reason 按单笔派单规则必填；reason 不写入批次表。
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/BatchWorkOrderAssignmentItemRequest'
+    BatchWorkOrderAssignmentItemRequest:
+      type: object
+      required: [workOrderId, version, itemIdempotencyKey, reason]
+      additionalProperties: false
+      properties:
+        workOrderId: { type: string, format: uuid }
+        version: { type: string, description: 与 WorkOrderResponse.version 相同编码的当前对象版本 }
+        itemIdempotencyKey: { type: string, minLength: 1, maxLength: 64, description: 逐项派单幂等键 }
+        reason: { type: string, minLength: 1, maxLength: 500, description: 派单理由；不写入批次记录和进度响应；暂存于 WorkflowTask payload 直至批次完成并清除，既有派单记录仍保存 }
+        expectedCompletionAt: { type: string, format: date-time }
+    BatchWorkOrderAssignmentResponse:
+      type: object
+      required: [batchId, status, items, createdAt, expiresAt]
+      properties:
+        batchId: { type: string, format: uuid }
+        status: { type: string, enum: [RUNNING, COMPLETED] }
+        items:
+          type: array
+          description: 与请求输入顺序一致；GET 可返回尚未处理的 PENDING 项。
+          items:
+            $ref: '#/components/schemas/BatchWorkOrderAssignmentItemResult'
+        createdAt: { type: string, format: date-time }
+        completedAt: { type: [string, "null"], format: date-time }
+        expiresAt: { type: [string, "null"], format: date-time, description: RUNNING 时为 null；COMPLETED 时为 completedAt + 24 小时 }
+    BatchWorkOrderAssignmentItemResult:
+      type: object
+      required: [workOrderId, status]
+      properties:
+        workOrderId: { type: string, format: uuid }
+        status: { type: string, enum: [PENDING, SUCCEEDED, FAILED] }
+        workOrder:
+          allOf:
+            - { $ref: '#/components/schemas/WorkOrderResponse' }
+          description: SUCCEEDED 时的单笔派单结果；其他状态省略。
+        error:
+          allOf:
+            - { $ref: '#/components/schemas/ProblemDetails' }
+            - type: object
+              required: [code]
+              properties:
+                code: { type: string, enum: [NOT_FOUND, VERSION_CONFLICT, STATE_CONFLICT] }
+          description: FAILED 时的稳定逐项错误；不含 SQL、堆栈或跨 Tenant 对象是否存在信息。
+    BatchAssignmentConflictProblem:
+      allOf:
+        - { $ref: '#/components/schemas/ProblemDetails' }
+        - type: object
+          required: [code]
+          properties:
+            code: { type: string, enum: [IDEMPOTENCY_CONFLICT, TASK_IN_PROGRESS] }
+            batchId: { type: [string, "null"], format: uuid, description: TASK_IN_PROGRESS 时可用于查询进度 }
+    BatchAssignmentValidationProblem:
+      allOf:
+        - { $ref: '#/components/schemas/ProblemDetails' }
+        - type: object
+          required: [code]
+          properties:
+            code: { type: string, enum: [VALIDATION_FAILED] }
     AssignmentRequest:
       type: object
       required: [reason]
       properties:
-        repairerId: { type: string, format: uuid, description: 指定维修人员（可空，服务端按推荐决策） }
+        repairerId: { type: string, format: uuid, description: 指定维修人员（可选；省略时服务端按既有推荐及风险门禁决策） }
         expectedCompletionAt: { type: string, format: date-time, description: 预计完成时间 }
         reason: { type: string, minLength: 1, maxLength: 500 }
         previousRequestId: { type: [string, "null"], format: uuid, description: 退回后关联原审批请求 }
@@ -5319,7 +5479,7 @@ components:
       description: 失败任务来源类型
     FailedTaskResponse:
       type: object
-      required: [id, sourceType, sourceId, businessDomain, taskType, status, attempts, maxAttempts, retryable, version, createdAt, updatedAt]
+      required: [id, sourceType, sourceId, businessDomain, taskType, status, attempts, maxAttempts, manualRetryCount, manualRetryLimit, retryable, version, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
         sourceType: { $ref: '#/components/schemas/FailedTaskSourceType' }
@@ -5329,6 +5489,8 @@ components:
         status: { $ref: '#/components/schemas/FailedTaskStatus' }
         attempts: { type: integer, minimum: 0 }
         maxAttempts: { type: integer, minimum: 1 }
+        manualRetryCount: { type: integer, minimum: 0, description: 已提交的批量派单人工重试次数；其他任务类型为 0 }
+        manualRetryLimit: { type: integer, minimum: 0, description: 批量派单为 3，其他任务类型为 0 }
         lastErrorCode: { type: string }
         lastErrorMessage: { type: string }
         retryable: { type: boolean }
@@ -5829,6 +5991,9 @@ x-resolved:
     解决: 项目负责人确认催缴函草稿承载于 CollectionTask DAY_30 提醒记录（ReminderStatus=DRAFT_LETTER），
       审批载荷必含 collectionTaskId 与 reminderId（2026-08-07），已冻结在 AgentRequestApprovalRequest.payload
       与 AI Agent Spec §8.4。
+  - 编号: P016-B01-C03-DECISIONS
+    内容: 批量工单分派异步执行/持久恢复、查询角色范围、请求字段与校验粒度、HTTP/重试、完成后 24 小时保留与 reason 隐私、失败尝试审计原子性尚未最终确认。
+    解决: 项目负责人于 2026-09-28 批准原始六项决定，并于 2026-09-29 批准 RUNNING 不清理、COMPLETED 后保留 24 小时、FailedTask 关联恢复闭环、无批次完成 SLA及批量派单最多 3 次独立人工 Retry；详见 P016-B01-C03 与 ADR-019。
 x-revisions:
   - 版本: 0.1.0
     日期: 2026-08-07
@@ -5970,3 +6135,28 @@ x-revisions:
     内容: >-
       P013-8a 明确管理看板 pendingApprovals 按同一账号 listApprovalRequests(scope=pending)
       可见的 PENDING 项目计数，数量与队列 total 一致；多角色复用既有可见范围并集，查询失败仍返回 null。
+  - 版本: 1.1.12
+    日期: 2026-09-28
+    内容: >-
+      P016-B01-C03：新增 ROLE-001 批量工单分派和批次进度查询，定义批次/逐项请求与结果、结构错误整批拒绝、
+      逐项业务错误、幂等/并发/中断恢复、24 小时保留、同域查询权限及失败审计原子性；不包含实现或生成 Client。
+  - 版本: 1.1.13
+    日期: 2026-09-29
+    内容: >-
+      P016-B01-C03 性能复审：加入复用 WorkflowTask/WorkerDispatcher 的异步执行 202 方案和首次批次进度响应；
+      该修订仅供 Review，不同步生成 Client。
+  - 版本: 1.1.14
+    日期: 2026-09-29
+    内容: >-
+      P016-B01-C03 异步复审：明确 RUNNING 批次 expiresAt 为空且不清理，COMPLETED 后保留 24 小时；
+      202 响应/Worker 最终失败映射仍为 Review，生成 Client 暂未同步。
+  - 版本: 1.1.15
+    日期: 2026-09-29
+    内容: >-
+      负责人确认异步失败闭环：WorkflowTask 最终失败关联既有 FailedTask，批次保持 RUNNING、未完成项 PENDING，
+      通过 correlationId=batchId 复用既有 Retry 恢复；不设批次完成 SLA。独立 Review 通过，契约转 Active。
+  - 版本: 1.1.17
+    日期: 2026-09-29
+    内容: >-
+      ADR-019：FailedTaskResponse 增加 manualRetryCount/manualRetryLimit；仅批量派单在自动上限后可经既有 Retry
+      最多提交 3 次，其他任务类型及自动 attempts 上限保持不变。

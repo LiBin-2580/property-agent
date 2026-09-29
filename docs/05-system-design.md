@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.1.1
+version: 1.1.9
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-09-28
-last_reviewed: 2026-09-20
+last_updated: 2026-09-29
+last_reviewed: 2026-09-29
 source_of_truth_for:
   - V1 系统架构、模块边界与依赖方向
   - 技术栈、数据隔离、持久化与工程约束
@@ -32,6 +32,8 @@ related_documents:
   - docs/decisions/ADR-010-outbox-internal-http.md
   - docs/decisions/ADR-011-mybatis-plus-data-access.md
   - docs/decisions/ADR-012-infrastructure-security-reliability.md
+  - docs/decisions/ADR-018-work-order-batch-reason-lifecycle.md
+  - docs/decisions/ADR-019-batch-assignment-manual-retry-limit.md
 ---
 
 # 物业 Agent V1 系统设计
@@ -311,6 +313,24 @@ actor_type + account_id + tenant_id + community_id + active_roles + data_scope
 - Excel 确认按 ImportBatch 整批事务写入；解析和校验不占用长事务。
 - 模型调用和对象存储网络请求不放在数据库事务中；先持久化意图，Worker 调用外部服务，再用新事务提交受门禁保护的结果。
 
+#### P016-B01-C03 批量工单分派事务
+
+- 批量分派使用 `work_order_assignment_batch`（Tenant/Community、batchId、批次幂等键、规范请求摘要、发起人、状态和创建/完成/过期时间）及 `work_order_assignment_batch_item`（批次/顺序、工单/版本、逐项键、状态、安全错误结果和时间）两张新表；两表均启用 `FORCE ROW LEVEL SECURITY` 并同时校验 Tenant、Community。批次头对 `(tenant_id, idempotency_key)` 唯一；逐项幂等键沿用既有 Tenant 范围幂等记录唯一性。批次头、项和结果不得保存 reason 正文，也不得重复保存完整 WorkOrder DTO。
+- 注册批次与项目采用短事务。协调器锁定批次头行并串行逐项处理；每项通过独立 Spring Proxy `REQUIRES_NEW` 事务提交工单派单、单项幂等结果、WorkOrderEvent、项目终态和 AuditEvent。失败项的安全错误、FAILED 终态与失败尝试 AuditEvent 在独立结果事务中原子提交；审计或终态写入失败时不得置终态，暂停协调并保留 RUNNING/PENDING 供原键恢复。
+- 批次处于 RUNNING 时，批次头及所有项均不得清理且 `expires_at` 为空；转为 COMPLETED 时，在同一事务将头记录和所有项的 `expires_at` 设为 `completed_at + 24 hours`。仅 COMPLETED 且到期的记录可清理。客户端在完成后的 24 小时内用相同批次键、相同载荷读取/恢复；终态失败项的显式新尝试使用新批次键和逐项键。负责人已于 2026-09-29 批准该起算语义。
+
+#### P016-B01-C03 异步 Worker 实施设计（Active；已实现并完成 Phase 5.5 验收）
+
+- 性能复测的 20 项同步请求 P95 为 3232ms，超出 §15.1 的 1 秒目标。负责人批准复用现有异步 Worker：在线 POST 只可靠登记并返回 202，实际批量执行由 WorkflowTask Handler 完成。
+- 复用现有 PostgreSQL `workflow_task`/`WorkerDispatcher`，不新增 Redis、消息代理或外部依赖。新请求在同一数据库事务内创建批次头、全部批次项与一条 WorkflowTask；事务提交后 Worker 才能领取，避免“批次已登记但任务未入队”或“任务可见但批次未提交”。payload 含 schema version、batchId、逐项命令（包括 `reason`）；Tenant/Community 仅从 WorkflowTask 可信列恢复，任务记录的可信域与批次表 FORCE RLS 上下文必须一致。`reason` 是受限的暂存数据：不得复制到 batch/item、管理端任务详情响应、FailedTask 摘要、lastError、AuditEvent context、应用日志或错误文本；批次进入 COMPLETED 的同一事务中清除同一 `correlationId=batchId` 下所有原始和 Retry WorkflowTask payload 的逐项 reason。完成批次重放依赖 request hash 与持久化结果，不依赖已清除的 payload。由于 RUNNING 批次没有过期清理或完成 SLA，最终 FAILED 后未人工 Retry 的 payload 可无固定期限保留；该隐私/存储后果已由负责人接受。成功派单仍由既有单笔规则将 reason 写入 WorkOrderAssignment 与 WorkOrderEvent。清理通过 `workorder.api.BatchAssignmentTaskPort`（workflow 实现）完成，workorder 既不直连 workflow Repository、也不引用 workflow.api：workorder 只声明入队与 payload 清理的业务端口，批量派单 TaskHandler 归 workflow 模块并通过 `workorder.api.BatchAssignmentExecutionPort` 回到 workorder 执行，模块依赖保持 workflow → workorder.api 单向（§5.2 无环）；每个关联 payload 替换为仅含 schemaVersion、batchId、`reasonScrubbed=true` 的 tombstone。Handler 先识别 tombstone 并读取批次状态；若已 COMPLETED 则幂等返回，避免完成事务已提交、Worker 状态更新尚未提交时重投造成重复派单。批次完成状态、统一 expires_at 和全部 payload 清理在同一事务提交，事务回滚时一并回滚。
+- **实现状态：** Active OpenAPI v1.1.17 与生成 Client 定义 202 原子受理、完成重放 200、处理中/异载荷 409、进度查询及 FailedTask 人工 Retry 计数字段。当前 Controller 只做结构校验和原子登记，不在 HTTP 请求内执行工单副作用。
+- TaskHandler（位于 workflow 模块）用 WorkflowTask 可信 Tenant/Community 建立 RLS 作用域；批次头行锁串行协调，逐项独立 `REQUIRES_NEW` 重验状态/风险/版本，WorkOrderEvent、AuditEvent 与逐项结果原子提交。已提交项通过持久状态跳过；`WorkOrderIntegrationTest` 全类 40/40 通过，覆盖跨 Tenant/Community RLS（数据库级读写与接口级 404）、租约过期重领、部分提交后中断恢复、24 小时清理边界、长期 FailedTask 保留与 L2/L3 风险竞态；真实进程登录态端到端已在一次性隔离库验证。
+- **恢复规则：** Worker 自动尝试失败后批次保持 RUNNING、未完成项保持 PENDING，FailedTask 按 `correlationId=batchId` 关联；复用既有 Retry 续跑并保留原 payload。负责人批准仅 `batch_work_order_assignment` 可以在自动 attempts 达到 maxAttempts 后继续人工 Retry，最多 3 次/同一 FailedTask 链；其他任务类型仍严格遵守原上限。
+- **租约与性能：** 保持现有 30 秒 Worker 租约，不改全局租约配置；批次头 `FOR UPDATE NOWAIT` 是同批并发屏障。租约过期重领、进程中断恢复与重复投递不产生重复副作用已由 Phase 5.5 集成用例验证。POST 受理 P95≤1 秒，GET 保持 §15.1 通用目标；端到端批次完成时限不设 SLA，不按时间自动失败。
+- **保留与清理：** RUNNING 批次和项不清理；COMPLETED 后保留 24 小时。V26 允许 RUNNING 时 `expires_at=NULL`，完成事务设置统一到期时间；空库升级与约束测试通过，物理清理边界（未到期保留、到期由下一次登记删除批次头与项、RUNNING 与长期 FailedTask 不清理）已由 Phase 5.5 集成用例验证。长期 FAILED/待恢复任务持续保留并观察，不得按年龄清理。
+- **人工 Retry 数据与事务边界（ADR-019）：** V27 为 `failed_task` 增加 `manual_retry_count` 与 `manual_retry_limit`，其他任务默认均为 0；批量派单最终失败登记 limit=3。既有 Retry 的任务创建、FailedTask `RETRY_SUBMITTED` 更新、manual count 原子递增和幂等完成同属当前事务；并发使用 If-Match/version 条件更新，最多一个请求获准。独立计数不突破 `attempts <= max_attempts` 数据库约束；失败回退时批量派单保持 attempts 不超 maxAttempts，并以 manualRetryCount/Limit 决定 retryable。成功仍写既有恢复状态和审计。第 3 次失败后 retryable=false，批次继续 RUNNING，未完成项继续 PENDING。
+- **来源策略隔离：** `TaskHandler` 默认为 0 次人工额外 Retry，仅批量派单 Handler 声明 3；Worker 最终失败登记时传递此可信策略值。`FailedTaskRetryService` 仅当 taskType=`batch_work_order_assignment`、sourceType=`WORKFLOW_TASK`、人工次数未耗尽时绕过 `attempts >= maxAttempts` 检查；AgentRun 和其他 WorkflowTask 不得绕过。UI 展示 `manualRetryCount/manualRetryLimit`，达到上限禁用按钮；服务端仍为授权、并发与状态的最终边界。
+
 ### 8.3 不可变记录
 
 Message 原文、Payment、PaymentAdjustment、已确认 Bill 计算快照、WorkOrderEvent、ApprovalRequest 快照和 AuditEvent 不提供普通更新/删除。修正通过追加关联记录完成；通用“软删除”不得代替领域停用、取消或失效状态。
@@ -348,6 +368,12 @@ Message 原文、Payment、PaymentAdjustment、已确认 Bill 计算快照、Wor
 
 数据库唯一约束是最后防线，应用层先返回可理解的业务错误。
 
+### 9.4 批量派单幂等与恢复
+
+- `POST /work-orders/batch-assignments` 的 `Idempotency-Key` 作为批次键；每项 `itemIdempotencyKey` 进入既有 Tenant 范围幂等记录。批次头 `SELECT ... FOR UPDATE NOWAIT` 排斥同键并行协调。相同规范化请求恢复或重放；请求摘要不同返回 409 `IDEMPOTENCY_CONFLICT`，正在协调返回 409 `TASK_IN_PROGRESS` 与 batchId。
+- 进程退出释放行锁；已经提交的终态项保留。客户端用原批次键和原请求体重发，取得锁后跳过 SUCCEEDED/FAILED 项并继续 PENDING 项。失败终态不会由同一请求重新执行业务副作用；显式再次尝试必须创建新批次和新项键。
+- RUNNING 批次/项持续保留；COMPLETED 后保留 24 小时再清理。客户端使用 `GET /work-order-assignment-batches/{batchId}` 查询，ROLE-001 在同一 Tenant/Community 内不限原发起者可读。不存在和跨 Tenant/Community 对象统一返回相同逐项 NOT_FOUND，不泄漏对象存在性。
+
 ## 10. 异步任务与领域事件
 
 ### 10.1 已确认方案
@@ -370,6 +396,7 @@ Message 原文、Payment、PaymentAdjustment、已确认 Bill 计算快照、Wor
   - `operations.api.FailedTaskSourceHandler`（由 `agentbridge` 和 `workflow` 分别实现）：`sourceType()` 返回来源类型；`findSource(...)` 返回统一脱敏摘要；`submitRetry(...)` 提交重试。
   - `operations.api.FailedTaskRetryResultService`（结果回写端口）：`recovered(failedTaskId, retryTaskId, ...)`；`failed(failedTaskId, retryTaskId, errorCode, errorMessage, ...)`。
   - 约束：operations 只依赖自己的 API/SPI，不引用 agentbridge/workflow 的 application/repository/domain/DTO；businessDomain 由来源实现计算；回写必须校验 failedTaskId + retryTaskId + 状态为 RETRY_SUBMITTED；重复或过期回调不得覆盖当前状态。
+  - P016-B01-C03 人工重试扩展：`TaskHandler.manualRetryLimit()` 默认 0，批量分派 Handler 返回 3；Worker 最终失败登记时传入此可信策略。operations 仅依据 FailedTask 持久字段计数，不查询 workflow 内部状态。Retry 条件更新须用 `manual_retry_count < manual_retry_limit` 防止并发超额，并与新任务创建、版本更新及幂等结果同事务；批量重试失败回写不递增超出 maxAttempts 的 FailedTask attempts。AgentRun 与其他 WorkflowTask 保持原策略。
 
 ### 10.3 事件一致性
 
@@ -502,6 +529,7 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN | SUCCEEDED | FAILED | C
 - 技术日志用于排错和运行监控，不替代 AuditEvent；日志默认 JSON，包含 `trace_id`、`correlation_id`、Tenant、运行单元、错误码和耗时。
 - 日志不记录密码、Session、API Key、完整手机号、缴费凭据正文或未经脱敏的模型上下文。
 - HTTP 请求、后台任务、Agent Run、工具调用、审批和领域事件沿用同一 `correlation_id`。
+- P016-B01-C03 的成功派单与已分类失败尝试均需 AuditEvent，并与对应项目终态处于同一项目级事务。审计失败时项目不进入终态，批次协调暂停供原键恢复；不能记录“失败”来掩盖审计写入失败。
 
 ### 14.2 最小运行观测
 
@@ -693,3 +721,10 @@ Blocking：
 - 2026-09-12：P010 Runtime 边界修复（v1.0.5）——初始化进程与服务凭据分离，Runtime 配置白名单与专属环境文件，增加真实就绪检查及存储不可用 503。
 - 2026-09-14：P010-12 Review follow-up（v1.0.6）——冻结到期扫描/缴费的 `Bill → PaymentPromise` 单向锁序、乐观更新结果检查及关联 WorkItem 自动完成语义。
 - 2026-09-28：明确 V1 管理端和报表自然日统一使用 `Asia/Shanghai`，不引入 Community 时区配置（v1.1.1，P016-B01）。
+- 2026-09-28：负责人批准 P016-B01-C03 六项批量分派技术/体验决定；新增两张批次/项表、Tenant/Community FORCE RLS、24 小时保留、批次锁续跑、逐项事务/审计原子性和性能验证要求（v1.1.2）。
+- 2026-09-29：负责人批准 RUNNING 批次及项不清理、COMPLETED 后 24 小时清理；补入 `expires_at` 起算与长期 FailedTask 保留风险。其余异步失败映射/恢复、租约和完成 SLA 仍处 Review（v1.1.4，P016-B01-C03）。
+- 2026-09-29：负责人确认最终失败任务与批次关联、复用既有 Retry、批次不设完成 SLA；明确 30 秒租约及头行锁单飞为验证门禁，独立 Review 通过并转 Active（v1.1.5，P016-B01-C03）。
+- 2026-09-29：负责人接受批量 reason 生命周期规则：WorkflowTask payload 暂存逐项 reason 并于批次完成事务清除关联任务中的原文；未完成任务可无固定期限保留，管理端任务摘要、日志、错误和 AuditEvent context 不得暴露原文；更新 §8.2 批量事务/持久化边界（v1.1.6，P016-B01-C03）。
+- 2026-09-29：确认 C03 WorkflowTask payload 清理需写入最小 tombstone 并与批次 COMPLETED 原子提交；验收增加重投幂等与事务回滚断言。实现验证发现最大尝试后的 FailedTask 被通用重试上限拒绝，登记 C03-BLK-RETRY-001（v1.1.7）。负责人随后批准仅批量派单最多 3 次独立人工 Retry；增加 V27、TaskHandler 白名单策略、服务端次数门禁与失败任务页计数显示（v1.1.8，ADR-019）。
+- 2026-09-28：负责人选择转异步 Worker；记录复用 workflow_task 的原子入队、租户 RLS 与逐项事务提案，并登记通用 Worker 最终失败恢复未决；本文转 Review（v1.1.3，P016-B01-C03 性能复审）。
+- 2026-09-29：B01 Phase 5.5 验收完成；全量门禁发现 workorder↔workflow 模块环后按方案 Z 解环——批量派单的任务平台需求改由 `workorder.api.BatchAssignmentTaskPort`（workflow 实现）声明、TaskHandler 归 workflow 并经 `workorder.api.BatchAssignmentExecutionPort` 回到 workorder 执行，依赖保持 workflow → workorder.api 单向；§7.3 实施状态、租约与清理边界同步更新（v1.1.9，P016-B01-C03）。

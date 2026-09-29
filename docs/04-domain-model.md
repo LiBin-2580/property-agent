@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 领域模型
 status: Active
-version: 1.0.7
+version: 1.1.4
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-09-19
-last_reviewed: 2026-08-06
+last_updated: 2026-09-29
+last_reviewed: 2026-09-29
 source_of_truth_for:
   - V1 领域实体、关系与术语
   - 业务状态机与转换条件
@@ -59,6 +59,8 @@ related_documents:
 | `ENTITY-WO-001` | WorkOrder | 报修聚合，拥有风险、状态、指派、预计完成时间和时间线。 |
 | `ENTITY-WO-002` | WorkOrderAssignment | 工单指派记录；改派不得覆盖历史指派。 |
 | `ENTITY-WO-003` | WorkOrderEvent | 工单分类、L2 审批请求、派单、处理、完工、验收、关闭和重开事件；维修 Agent 创建 L2 审批时追加 `APPROVAL_REQUESTED` 并保存 approvalRequestId，供时间线还原真实执行路径。 |
+| `ENTITY-WO-004` | WorkOrderAssignmentBatch | ROLE-001 发起的批量分派持久化头记录；Tenant/Community 隔离，按批次幂等键唯一，保存规范请求摘要、发起人、RUNNING/COMPLETED 和过期时间；RUNNING 时不过期，COMPLETED 后保留 24 小时，不保存逐项 reason 正文。 |
+| `ENTITY-WO-005` | WorkOrderAssignmentBatchItem | 批量分派中的逐项持久记录；保存输入顺序、工单/版本引用、逐项幂等键、PENDING/SUCCEEDED/FAILED、稳定错误结果和时间。成功 DTO 从对应幂等结果恢复，不重复保存完整工单详情。 |
 | `ENTITY-BILL-001` | ChargeStandard | 有生效期间的物业费或停车费收费标准。 |
 | `ENTITY-BILL-002` | Bill | 已确认应收账单，记录计算快照和余额。 |
 | `ENTITY-BILL-003` | Payment | 一次人工登记的线下收款事实，不可直接删除。 |
@@ -71,7 +73,7 @@ related_documents:
 | `ENTITY-AGT-002` | AgentControl | Agent、业主自动动作、对话或催缴的暂停/接管控制。**单 scope 单当前行**：`UNIQUE(tenant_id, community_id, scope_type, scope_id)` 全量唯一约束（非部分索引），每 scope 同时只有一行，状态 ACTIVE↔PAUSED。scope_id 取值约定：AGENT 级使用预置 UUID 常量（AgentScopeConstants 映射 CUSTOMER_SERVICE/WORK_ORDER/COLLECTION），OWNER=owner_account_id、CONVERSATION=conversation_id、COLLECTION=collection_task_id。pause 为幂等 upsert（Idempotency-Key），resume 使用 If-Match 版本头。历史操作由 AuditEvent 保存，AgentControl 表不保留历史行。 |
 | `ENTITY-OPS-001` | WorkItem | 分配给人工的对话、工单、验收、催缴、审批或失败待办。M8 新增 FAILED_TASK 类型，关联 FailedTask 接管记录。 |
 | `ENTITY-OPS-002` | AuditEvent | 只追加的安全、业务、Agent、工具与审批审计事件。M8 增强：businessDomain 枚举（IDENTITY/PROPERTY/CUSTOMER_SERVICE/WORK_ORDER/BILLING/COLLECTION/APPROVAL/AGENT/OPERATIONS/SECURITY）用于角色域裁剪；subjectActorId 记录被操作者；correlationId 关联同一业务链；context JSONB 只存脱敏摘要。审批事件域按目标对象归属：WORK_ORDER_ASSIGNMENT→WORK_ORDER，COLLECTION_RESUME/COLLECTION_LETTER_SEND→COLLECTION，通用审批基础设施事件→APPROVAL（默认仅 ROLE-001）。普通业务角色无 UPDATE/DELETE 入口。 |
-| `ENTITY-OPS-003` | FailedTask | Agent/Worker 最终失败任务记录。`sourceType`（AGENT_RUN/WORKFLOW_TASK）+ `sourceId` 标识来源；`businessDomain` 为可信来源业务域，登记时由 AgentRun/WorkflowTask 来源解析，客户端不得提交或覆盖，用于角色域授权；`status` 遵循 `STATE-FT-001`（FAILED/TAKEN_OVER/RETRY_SUBMITTED/RECOVERED）；`takeoverBy`/`takeoverAt`/`takeoverWorkItemId` 记录接管；`retryTaskId` 记录重试新任务；`version` 乐观锁；原记录不可删除。 |
+| `ENTITY-OPS-003` | FailedTask | Agent/Worker 最终失败任务记录。`sourceType`（AGENT_RUN/WORKFLOW_TASK）+ `sourceId` 标识来源；`businessDomain` 为可信来源业务域，登记时由 AgentRun/WorkflowTask 来源解析，客户端不得提交或覆盖，用于角色域授权；`status` 遵循 `STATE-FT-001`（FAILED/TAKEN_OVER/RETRY_SUBMITTED/RECOVERED）；`takeoverBy`/`takeoverAt`/`takeoverWorkItemId` 记录接管；`retryTaskId` 记录重试新任务；`manualRetryCount`/`manualRetryLimit` 独立记录批量派单人工重试次数（仅 `batch_work_order_assignment` 的 limit=3，其他类型为 0）；`version` 乐观锁；原记录不可删除。 |
 
 ## 4. 核心关系与基数
 
@@ -84,6 +86,7 @@ related_documents:
 7. Payment 1:N PaymentAllocation；每个分配只指向一张 Bill。
 8. Bill 1:N CollectionTask 历史记录，但同一催缴阶段最多一个有效任务。
 9. ApprovalRequest 只引用一个待执行动作及其目标对象快照；批准记录不替代业务对象自身事件。
+10. WorkOrderAssignmentBatch 1:N WorkOrderAssignmentBatchItem；每项对应单一工单及该项幂等结果。批次头行锁只协调同一批次请求，逐项结果与各自业务副作用/AuditEvent 原子提交。
 
 ## 5. 状态机
 
@@ -187,7 +190,7 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 - `TAKEN_OVER`：人工接管，原子创建 FAILED_TASK WorkItem（takeoverWorkItemId），人工在业务页面处理。
 - `RETRY_SUBMITTED`：重试已提交，创建新任务（retryTaskId），等待结果。同一失败任务只能存在一个有效重试（Idempotency-Key + If-Match）。
 - `RECOVERED`：重试成功，恢复正常。
-- `RETRY_SUBMITTED → FAILED`：重试失败时回退——attempts 增加、更新 lastErrorCode/lastErrorMessage、保留 retryTaskId/correlationId 审计链；达到 maxAttempts 或业务状态已无效后 retryable=false，不再允许重试。
+- `RETRY_SUBMITTED → FAILED`：普通任务重试失败时 attempts 增加、更新错误摘要，达到 maxAttempts 后 retryable=false。批量派单例外不增加超过 maxAttempts 的 FailedTask attempts；每个新 WorkflowTask 仍自行运行既有自动上限，人工提交时原子增加 `manualRetryCount`，失败回退后仅当 `manualRetryCount < manualRetryLimit` 且来源状态仍有效时 retryable=true。其他来源/任务类型不得使用该例外。
 - `sourceType` 区分 AGENT_RUN / WORKFLOW_TASK；`sourceId` 记录来源对象。
 - **来源 SPI 冻结（M8-3a，M8-3 最终复审补充）**：`operations.api.FailedTaskSourceHandler` 接口由 `agentbridge` 和 `workflow` 分别实现——`sourceType()` 返回来源类型；`findSource(...)` 返回统一脱敏摘要；`submitRetry(...)` 提交重试。`operations.api.FailedTaskRetryResultService` 接口用于结果回写——`recovered(failedTaskId, retryTaskId, ...)`；`failed(failedTaskId, retryTaskId, errorCode, errorMessage, ...)`；`failedNonRetryable(...)` 用于人工取消等不可再次重试的失败。约束：operations 只依赖自己的 API/SPI，不引用 agentbridge/workflow 的 application、repository、domain 或 DTO；businessDomain 由来源实现计算；回写必须校验 failedTaskId + retryTaskId + 状态为 RETRY_SUBMITTED；重复、过期或未成功取得来源终态的回调不得覆盖当前状态。WorkflowTask 处于 RETRY_WAIT 时不得登记或回写 FailedTask；租约过期后的迟到成功仅在来源 RUNNING→SUCCEEDED 条件更新成功时才可回写 RECOVERED。
 - **business key 冻结（M8-3a）**：takeover WorkItem = `failed-task:takeover:{failedTaskId}`；retry = `failed-task:retry:{failedTaskId}:v{expectedVersion}`。
@@ -197,8 +200,16 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 - 审计：takeover 记录 FAILED_TASK_TAKEN_OVER；retry 记录 FAILED_TASK_RETRY_SUBMITTED；回退记录 FAILED_TASK_RETRY_FAILED；恢复记录 FAILED_TASK_RECOVERED。
 - 角色域（M8-3a）：ROLE-001 全域；ROLE-002 CUSTOMER_SERVICE 域；ROLE-003 BILLING/COLLECTION 域；ROLE-004 无入口。
 - 原任务上下文、失败码、correlationId、重试结果均可追溯。
+- 批量派单 `manualRetryLimit=3`，按同一 FailedTask 重试链独立计数；同一 batchId 对应的任务恢复仍通过原 FailedTask/correlationId 链操作。第 3 次人工提交后不可再提交；该重试最终失败时批次保持 RUNNING、未完成项保持 PENDING。该规则不改变 WorkflowTask 单次自动尝试上限及其他任务策略。
 - 来源任务状态变化时 retry 返回 409 STATE_CONFLICT，不修改旧失败记录。
 - **Migration V24_2__failed_task_lifecycle.sql 冻结（M8-3a）**：`task_id` RENAME COLUMN → `source_id`（不长期并存）；新增 `source_type`、`business_domain`、`takeover_by`、`takeover_at`、`takeover_work_item_id`、`retry_task_id`、`version`。旧数据回填：`source_type = 'AGENT_RUN'`、`business_domain = 'AGENT'`、`version = 0`。删除旧唯一约束 `uq_failed_task_task`，改为 `UNIQUE(tenant_id, community_id, source_type, source_id)`。CHECK 约束：`source_type IN (AGENT_RUN, WORKFLOW_TASK)`、`status IN (FAILED, TAKEN_OVER, RETRY_SUBMITTED, RECOVERED)`、`business_domain IN` 已确认10个域、`attempts >= 0`、`max_attempts >= 1`、`attempts <= max_attempts`、`version >= 0`。状态字段一致性：TAKEN_OVER 必须有 takeover_by/takeover_at/takeover_work_item_id；RETRY_SUBMITTED/RECOVERED 必须有 retry_task_id；FAILED 可保留历史 retry_task_id；takeover_work_item_id 非空时唯一。RLS Policy 同时包含 USING 和 WITH CHECK，Tenant 和 Community 均校验。原 FailedTask 不可删除：application_role 不提供 DELETE、数据库 trigger 阻止 DELETE、测试清理使用 TRUNCATE。索引：`(tenant_id, community_id, status, updated_at DESC, id DESC)` 和 `(tenant_id, community_id, retryable, updated_at DESC, id DESC)`；来源唯一约束已支持来源精确查询，无需额外 `idx_failed_task_source(source_type, source_id)`。Flyway forward-only，验证：空库升级、从 V24_1 增量升级、数据回填、约束与 RLS。不修改历史 Migration，不占用 V25。
+
+### `STATE-WO-BATCH-001` 批量分派协调状态
+
+- 批次：`RUNNING → COMPLETED`。仅全部项目均为 `SUCCEEDED` 或 `FAILED` 后进入 `COMPLETED`；进程中断或无法写审计时保持 `RUNNING`，由相同批次键及原请求体恢复。
+- 项目：`PENDING → SUCCEEDED | FAILED`。已终态项目恢复时跳过副作用并读取已有结果；失败尝试及失败结果的 AuditEvent 同事务落库，任一写入失败时项目仍为 `PENDING`、批次暂停恢复。
+- 该协调状态机不改变 `STATE-WO-001`；逐项派单仍由现有 WorkOrder 状态机决定结果。RUNNING 批次及 PENDING 项不清理；批次转为 COMPLETED 时，为头记录及所有项设置同一 `expires_at = completed_at + 24 hours`，仅该期限届满后可清理。reason 不进入批次头/项、结果响应、AuditEvent context、日志或错误文本；为 Worker 和既有 FailedTask Retry 暂存于 WorkflowTask payload，批次转 COMPLETED 的同一事务中清除该批关联原始及重试任务中的 reason。RUNNING 批次无固定清理期限，payload 中的 reason 也可能无固定期限保留；该保留后果已由负责人确认。成功派单仍按现有业务规则写入 WorkOrderAssignment 和 WorkOrderEvent。
+- WorkflowTask 与批次协调：Worker 正常领取时批次保持 `RUNNING`；WorkflowTask 达最大尝试次数后进入 `FAILED` 并登记既有 FailedTask，批次仍为 `RUNNING`、未完成项仍为 `PENDING`。FailedTask 通过 `correlationId=batchId` 关联批次；复用既有 WorkflowTask Retry 后，恢复任务沿用 correlationId 和原 payload，依批次/项持久状态跳过终态项并续跑 PENDING 项。该恢复不新增批次状态或角色；批次无完成 SLA，也不按时间自动失败。RUNNING 长期未恢复的数据持续保留并进入运营观察，不得自动清理。
 
 ## 6. 权限与业务不变量
 
@@ -217,6 +228,7 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 13. `INV-013`：存在任何缴费、分配或更正记录的正式账单不可取消。
 14. `INV-014`：过期、失效、撤回、拒绝或退回的审批不得执行；退回后必须创建关联的新请求。
 15. `INV-015`：一个业主联系人最多一个业主账号（含停用账号）；停用代替删除语义下停用账号仍占用名额，只能启用原账号，不得为同一联系人重建（决策 8，2026-08-18 项目负责人批准）。
+16. `INV-016`：批量派单只允许 ROLE-001 对同一可信 Tenant/Community 下 1 至 20 个 `PENDING_ASSIGNMENT`、`NORMAL` 工单发起；每项使用自身推荐维修人、版本、必填 reason、逐项幂等键，可选 expectedCompletionAt。格式错误整批拒绝，业务失败逐项返回并继续。每项业务结果与对应成功/已分类失败 AuditEvent 在该项事务中一致提交；审计失败时不落逐项终态并暂停批次恢复。批次及逐项键同键同载荷安全重放、同键异载荷冲突；显式重试终态失败须用新键。ROLE-001 在同 Tenant/Community 可读批次。RUNNING 批次和逐项记录不清理；COMPLETED 后统一保留 24 小时再清理。reason 不进入批次头/项、结果响应、AuditEvent context、日志或错误文本；WorkflowTask payload 为执行和既有 FailedTask Retry 暂存 reason，批次完成事务清除所有关联任务 payload 中的 reason。未完成批次无固定清理期限，reason 可能无固定期限保留，此后果经负责人接受；成功派单仍在 WorkOrderAssignment/WorkOrderEvent 保存 reason。仅 `batch_work_order_assignment` 在自动 attempts 达到 maxAttempts 后仍允许 ROLE-001 使用既有 FailedTask Retry，最多提交 3 次/同一 FailedTask 链，次数独立记录在 manualRetryCount；其他任务类型保持原上限。人工次数耗尽且最终失败后批次仍 RUNNING、未完成项仍 PENDING。批量路径不得调用 Agent 私有工具，不得引入新的工单主状态转换。
 
 ## 7. 幂等、并发与审计
 
@@ -277,3 +289,10 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 - 2026-09-08：M8-3 最终生产链路复审——来源 SPI 增加 `failedNonRetryable`；冻结 Workflow RETRY_WAIT 不登记/回写、CANCELLED 不可重试回退和租约过期迟到成功条件更新规则。v1.0.5，代码 `149127e`。
 - 2026-09-14：P010-12 Review follow-up——STATE-PROM-001 冻结到期扫描与缴费的承诺行串行化；缴清后关联到期 WorkItem 自动 `DONE` 并写审计，避免已缴费仍待跟进。v1.0.6。
 - 2026-09-19：P011 独立 Review——ENTITY-WO-003 增加维修 Agent `APPROVAL_REQUESTED` 事件及 approvalRequestId，用持久化事实还原 L2 路径。v1.0.7。
+- 2026-09-28：经负责人确认登记 `INV-016`，冻结批量派单角色、范围、逐项事务/冲突/审计及幂等业务不变量；不新增 WorkOrder 主状态。具体批次恢复、持久化方案待 C03 评审（v1.0.8，P016-B01-22.b）。
+- 2026-09-28：负责人批准 C03 六项技术/体验决定；新增批次/逐项实体与协调状态机，明确字段、查询授权、恢复、24 小时保留和失败审计暂停条件（v1.0.9，P016-B01-C03）。
+- 2026-09-29：负责人确认 RUNNING 批次/逐项不清理，COMPLETED 后 24 小时清理；将 `expires_at` 明确为完成时起算，RUNNING 时为空（v1.1.1，P016-B01-C03）。
+- 2026-09-29：负责人确认 WorkflowTask 最终失败后批次保持 RUNNING、未完成项保持 PENDING，按 correlationId 复用 FailedTask Retry 恢复且不设完成 SLA；独立 Review 通过，转 Active v1.1.2（P016-B01-C03）。
+- 2026-09-29：负责人接受 reason 生命周期例外：WorkflowTask payload 暂存原文供执行和 Retry，批次完成事务清除关联 payload；未完成批次可无固定期限保留，既有派单记录仍保存 reason。更新 INV-016 与批次实体状态规则（v1.1.3，P016-B01-C03）。
+- 2026-09-29：负责人批准批量派单 FailedTask 在自动尝试上限后最多人工 Retry 3 次；独立计数，不改变通用 attempts/上限及其他任务类型，人工次数耗尽后保持批次 RUNNING/项目 PENDING（v1.1.4，P016-B01-C03）。
+- 2026-09-28：负责人选择将 C03 协调工作转交现有异步 Worker；批次既有 RUNNING/COMPLETED 与项状态暂不变，任务最终失败建议复用现有 WORKFLOW_TASK FailedTask Retry，原批次/项状态不变，correlationId 关联批次；本文待 Spec Review，不授权编码（v1.1.0，P016-B01-C03 性能复审）。

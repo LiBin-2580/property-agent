@@ -656,9 +656,75 @@ export type FileReference = {
     sizeBytes?: number;
 };
 
+/**
+ * Tenant/Community 由可信登录态推导。JSON 结构错误、0 或超过 20 项、重复 workOrderId、重复 itemIdempotencyKey、 缺失/超长字段均在任何业务副作用前整批返回 400。reason 按单笔派单规则必填；reason 不写入批次表。
+ */
+export type BatchWorkOrderAssignmentRequest = {
+    items: Array<BatchWorkOrderAssignmentItemRequest>;
+};
+
+export type BatchWorkOrderAssignmentItemRequest = {
+    workOrderId: string;
+    /**
+     * 与 WorkOrderResponse.version 相同编码的当前对象版本
+     */
+    version: string;
+    /**
+     * 逐项派单幂等键
+     */
+    itemIdempotencyKey: string;
+    /**
+     * 派单理由；不写入批次记录和进度响应；暂存于 WorkflowTask payload 直至批次完成并清除，既有派单记录仍保存
+     */
+    reason: string;
+    expectedCompletionAt?: string;
+};
+
+export type BatchWorkOrderAssignmentResponse = {
+    batchId: string;
+    status: 'RUNNING' | 'COMPLETED';
+    /**
+     * 与请求输入顺序一致；GET 可返回尚未处理的 PENDING 项。
+     */
+    items: Array<BatchWorkOrderAssignmentItemResult>;
+    createdAt: string;
+    completedAt?: string | null;
+    /**
+     * RUNNING 时为 null；COMPLETED 时为 completedAt + 24 小时
+     */
+    expiresAt: string | null;
+};
+
+export type BatchWorkOrderAssignmentItemResult = {
+    workOrderId: string;
+    status: 'PENDING' | 'SUCCEEDED' | 'FAILED';
+    /**
+     * SUCCEEDED 时的单笔派单结果；其他状态省略。
+     */
+    workOrder?: WorkOrderResponse;
+    /**
+     * FAILED 时的稳定逐项错误；不含 SQL、堆栈或跨 Tenant 对象是否存在信息。
+     */
+    error?: ProblemDetails & {
+        code: 'NOT_FOUND' | 'VERSION_CONFLICT' | 'STATE_CONFLICT';
+    };
+};
+
+export type BatchAssignmentConflictProblem = ProblemDetails & {
+    code: 'IDEMPOTENCY_CONFLICT' | 'TASK_IN_PROGRESS';
+    /**
+     * TASK_IN_PROGRESS 时可用于查询进度
+     */
+    batchId?: string | null;
+};
+
+export type BatchAssignmentValidationProblem = ProblemDetails & {
+    code: 'VALIDATION_FAILED';
+};
+
 export type AssignmentRequest = {
     /**
-     * 指定维修人员（可空，服务端按推荐决策）
+     * 指定维修人员（可选；省略时服务端按既有推荐及风险门禁决策）
      */
     repairerId?: string;
     /**
@@ -1439,6 +1505,14 @@ export type FailedTaskResponse = {
     status: FailedTaskStatus;
     attempts: number;
     maxAttempts: number;
+    /**
+     * 已提交的批量派单人工重试次数；其他任务类型为 0
+     */
+    manualRetryCount: number;
+    /**
+     * 批量派单为 3，其他任务类型为 0
+     */
+    manualRetryLimit: number;
     lastErrorCode?: string;
     lastErrorMessage?: string;
     retryable: boolean;
@@ -1944,6 +2018,13 @@ export type SortParam = string;
  * 幂等键（≤64 字符）；同键同载荷返回首次结果，同键不同载荷 409
  */
 export type IdempotencyKeyParam = string;
+
+/**
+ * 批次幂等键（1–64 字符）；同键同载荷恢复/重放，同键异载荷返回 409 IDEMPOTENCY_CONFLICT
+ */
+export type BatchIdempotencyKeyParam = string;
+
+export type BatchIdParam = string;
 
 /**
  * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
@@ -3478,6 +3559,10 @@ export type CreateWorkOrderErrors = {
      * RFC 9457 错误响应
      */
     400: ProblemDetails;
+    /**
+     * 幂等键同键异载荷，或相同请求仍在处理中
+     */
+    409: ProblemDetails;
 };
 
 export type CreateWorkOrderError = CreateWorkOrderErrors[keyof CreateWorkOrderErrors];
@@ -3623,6 +3708,88 @@ export type AssignWorkOrderResponses = {
 };
 
 export type AssignWorkOrderResponse = AssignWorkOrderResponses[keyof AssignWorkOrderResponses];
+
+export type BatchAssignWorkOrdersData = {
+    body: BatchWorkOrderAssignmentRequest;
+    headers: {
+        /**
+         * 批次幂等键（1–64 字符）；同键同载荷恢复/重放，同键异载荷返回 409 IDEMPOTENCY_CONFLICT
+         */
+        'Idempotency-Key': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/work-orders/batch-assignments';
+};
+
+export type BatchAssignWorkOrdersErrors = {
+    /**
+     * 请求字段、数量或重复键/工单违反整批结构校验
+     */
+    400: BatchAssignmentValidationProblem;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * 相同键异载荷或同一批次正在执行
+     */
+    409: BatchAssignmentConflictProblem;
+};
+
+export type BatchAssignWorkOrdersError = BatchAssignWorkOrdersErrors[keyof BatchAssignWorkOrdersErrors];
+
+export type BatchAssignWorkOrdersResponses = {
+    /**
+     * 已完成批次重放；逐项结果按输入顺序返回，部分失败仍为 200
+     */
+    200: BatchWorkOrderAssignmentResponse;
+    /**
+     * 批次已可靠登记，后台处理中；返回当前批次标识与进度查询入口
+     */
+    202: BatchWorkOrderAssignmentResponse;
+};
+
+export type BatchAssignWorkOrdersResponse = BatchAssignWorkOrdersResponses[keyof BatchAssignWorkOrdersResponses];
+
+export type GetWorkOrderAssignmentBatchData = {
+    body?: never;
+    path: {
+        batchId: string;
+    };
+    query?: never;
+    url: '/work-order-assignment-batches/{batchId}';
+};
+
+export type GetWorkOrderAssignmentBatchErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+};
+
+export type GetWorkOrderAssignmentBatchError = GetWorkOrderAssignmentBatchErrors[keyof GetWorkOrderAssignmentBatchErrors];
+
+export type GetWorkOrderAssignmentBatchResponses = {
+    /**
+     * 当前批次快照；处理中项可为 PENDING
+     */
+    200: BatchWorkOrderAssignmentResponse;
+};
+
+export type GetWorkOrderAssignmentBatchResponse = GetWorkOrderAssignmentBatchResponses[keyof GetWorkOrderAssignmentBatchResponses];
 
 export type InspectWorkOrderData = {
     body: InspectionRequest;

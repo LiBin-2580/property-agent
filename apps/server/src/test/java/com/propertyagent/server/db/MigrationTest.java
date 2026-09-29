@@ -85,7 +85,7 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(28, result.migrationsExecuted, "V1~V24_4 全部执行（含 V12_1、V13、V13_1、V16~V24_4）");
+        assertEquals(31, result.migrationsExecuted, "V1~V27 全部执行（含 V12_1、V13、V13_1、V16~V24_4、V25~V27）");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()

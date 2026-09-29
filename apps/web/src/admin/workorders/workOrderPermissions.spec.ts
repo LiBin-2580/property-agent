@@ -1,7 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import { canCancelWorkOrder, canConfirmWorkOrderReopen, canInspectWorkOrder, canRejectWorkOrder, canSetExpectedCompletion, canViewTimeoutSettings, canManageTimeoutSettings } from './workOrderPermissions'
+import { canAssignWorkOrder, canBatchAssignWorkOrders, canCancelWorkOrder, canConfirmWorkOrderReopen, canInspectWorkOrder, canRejectWorkOrder, canSetExpectedCompletion, canViewTimeoutSettings, canManageTimeoutSettings } from './workOrderPermissions'
 
 describe('work-order operation visibility', () => {
+  it('restricts batch assignment to manager role', () => {
+    expect(canBatchAssignWorkOrders(['ROLE-001'])).toBe(true)
+    expect(canBatchAssignWorkOrders(['ROLE-002'])).toBe(false)
+    expect(canBatchAssignWorkOrders(['ROLE-001', 'ROLE-002'])).toBe(true)
+    expect(canBatchAssignWorkOrders([])).toBe(false)
+  })
+  it('allows manager and customer service to dispatch only pending assignments', () => {
+    expect(canAssignWorkOrder('PENDING_ASSIGNMENT', ['ROLE-001'])).toBe(true)
+    expect(canAssignWorkOrder('PENDING_ASSIGNMENT', ['ROLE-002'])).toBe(true)
+    expect(canAssignWorkOrder('PENDING_ASSIGNMENT', ['ROLE-003'])).toBe(false)
+    expect(canAssignWorkOrder('PENDING_ASSIGNMENT', ['ROLE-004'])).toBe(false)
+    expect(canAssignWorkOrder('PENDING_ACCEPTANCE', ['ROLE-001'])).toBe(false)
+    expect(canAssignWorkOrder('CLOSED', ['ROLE-001', 'ROLE-002'])).toBe(false)
+  })
   it('limits manager operations to the contract states', () => {
     expect(canCancelWorkOrder('IN_PROGRESS', ['ROLE-001'])).toBe(true)
     expect(canSetExpectedCompletion('PENDING_INSPECTION', ['ROLE-001'])).toBe(true)

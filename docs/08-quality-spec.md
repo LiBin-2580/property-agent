@@ -1,13 +1,13 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.4
+version: 1.4.14
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-09-28
-last_reviewed: 2026-09-09
+last_updated: 2026-09-29
+last_reviewed: 2026-09-29
 source_of_truth_for:
   - Definition of Done 与质量门禁
   - 测试层级、测试责任与测试数据
@@ -129,6 +129,8 @@ related_documents:
 6. Excel 导入：整批事务写入、阻塞错误不写部分数据、错误报告生成（System Design §11.2）。
 7. 内部服务认证：serviceAuth 签名校验、时间窗口、Nonce 去重（ADR-013、Agent Spec §16.1）。
 8. 管理端工单聚合（`TEST-WO-007`）：使用固定时钟验证 Asia/Shanghai 最近 7 个自然日含今天、跨 UTC 日期边界时的 `createdAt` 分桶、升序日期及空日补 0；验证列表筛选不影响趋势。SLA 快照覆盖待接单/处理中/待验收阈值前后、终态排除、缺少相应 `assignedAt`/`expectedCompletionAt`/`completedAt` 时只增加不完整计数、Agent 暂停不暂停计时；覆盖 ROLE-001/002 允许、ROLE-004/其他角色拒绝及跨 Tenant 隔离。注入聚合读取失败时确认 API 不返回伪造的零值、页面显示不可用；响应不得包含“即将超时”字段。
+9. 管理端工单单笔操作（`TEST-WO-008`）：覆盖 ROLE-001/002 创建和单笔派单、ROLE-003/004 拒绝；创建必填字段与 201 结果、同一意图重试复用幂等键、同键异载荷/处理中 409；派单只可确认详情已有推荐维修人且请求省略 `repairerId`，分别验证普通风险成功 200、L2/L3 路由 202、普通风险直接派单路径无可用维修人或版本/状态冲突 409。409 后显示冲突并刷新详情、不自动重试；202 文案不得宣称已派出；验证加载、禁用、字段错误、服务错误和成功反馈。
+10. 管理端工单批量分派（`TEST-WO-009`）：按 `FR-WO-014`/`INV-016` 覆盖仅 ROLE-001 可用、ROLE-002/003/004 拒绝；1/20 项边界、空批次/21 项/重复工单或逐项键/缺失或超长字段整批 400 且无业务副作用；只接受同 Tenant/Community 的 `PENDING_ASSIGNMENT`+`NORMAL` 工单及既有推荐人；业务资格/版本冲突逐项失败并继续，跨 Tenant 与不存在工单同为逐项 NOT_FOUND；混合结果输入顺序稳定，失败项不可伪报成功，成功项不回滚/补偿。首次 POST 仅原子登记批次与 WorkflowTask，返回 HTTP 202；已完成重放 200；相同批次键及规范载荷安全恢复、同键异载荷 409、并发同键 `TASK_IN_PROGRESS`+batchId；同 Tenant/Community 的 ROLE-001 均可 GET 进度。注入入队事务回滚、Worker 领取后中断、逐项提交后中断及审计写失败，确认至少一次投递不重复副作用。两表 FORCE RLS；RUNNING 批次及项不得清理，COMPLETED 后保留 24 小时再清理；批次头/项、响应、AuditEvent context、日志和错误文本不得包含 reason。为执行与既有 Retry，WorkflowTask payload 暂存逐项 reason；批次 COMPLETED 事务必须通过 workflow.api 清理该 batch correlationId 下所有原始/Retry payload，并保留仅含 batchId 的 tombstone；模拟完成提交后 Worker 状态更新前重投，Handler 识别 tombstone 后确认批次已 COMPLETED 并无副作用返回。事务回滚时批次状态、到期时间和所有 payload 更新一并回滚。最终失败仍 RUNNING 时保留以支持人工 Retry，可能无固定期限，测试断言该行为。验证管理端任务详情和 FailedTask 快照不暴露 payload/reason；Retry 创建的新任务保留 reason 并只续跑 PENDING；完成后所有关联 payload 均已 scrub，完成重放只依赖 hash/批次结果；成功派单 WorkOrderAssignment/WorkOrderEvent 保留既有 reason。每个成功和已分类失败均写与逐项结果原子提交的 AuditEvent。验证批量派单在自动 attempts 达到 maxAttempts 后通过既有 Retry 可最多提交 3 次：初始 FailedTask 显示 0/3，提交后计数在同事务加一，失败回退保留计数且前两次仍可重试；第三次失败后 3/3、retryable=false、再次提交返回 400，批次仍 RUNNING/项目仍 PENDING。第四次请求不创建 WorkflowTask、不增加审计提交次数；并发两个请求只有一个可消费名额。`attempts` 始终不超过 `maxAttempts`。AgentRun 和其他 WorkflowTask 在 maxAttempts 后仍不可 Retry，attempts/自动策略无变化。FailedTaskResponse 与 409 current 快照均返回两个计数字段，UI 显示计数且 3/3 禁用。终态业务失败显式重试须使用新键。批次无完成 SLA，不按时间自动失败；验证 POST 可靠受理 P95≤1 秒、GET 符合 §15.1 通用查询目标。覆盖 30 秒租约过期/暂停/重复领取对同批并发及进度的影响、长期 FailedTask 保留与关联可观察性。Agent L2/L3 路径不可从批量入口触发。
 
 ## 8. 契约测试
 
@@ -155,7 +157,7 @@ related_documents:
 | `STATE-PROM-001` 缴费承诺 | RECORDED→DUE→FULFILLED|BROKEN|CANCELLED；承诺不改变账单余额（BR-015） |
 | `STATE-DSP-001` 服务争议 | OPEN 暂停争议房屋；SERVICE_RESOLVED 仍暂停；RECOVERY_PENDING；ROLE-003 批准后 CLOSED 并解除暂停；拒绝回 SERVICE_RESOLVED；按房屋隔离（BR-025） |
 | `STATE-APR-001` L2 审批 | 24 小时过期；对象变化立即 INVALIDATED；撤回、拒绝、退回；退回后必须创建关联新请求（INV-014）；财务领域仅 ROLE-003 可 APPROVED（INV-004） |
-| `STATE-FT-001` 失败任务（M8） | FAILED→TAKEN_OVER（原子创建 FAILED_TASK WorkItem）；FAILED→RETRY_SUBMITTED；TAKEN_OVER→RETRY_SUBMITTED；RETRY_SUBMITTED→RECOVERED（重试成功）；RETRY_SUBMITTED→FAILED（重试失败回退：attempts 增加、更新错误摘要、保留 retryTaskId/correlationId 审计、达到 maxAttempts 或业务状态无效后 retryable=false）；原失败记录不可删除；来源状态变化时 retry 409 STATE_CONFLICT；并发 takeover/retry 幂等。TEST-SM-010 |
+| `STATE-FT-001` 失败任务（M8） | FAILED→TAKEN_OVER（原子创建 FAILED_TASK WorkItem）；FAILED→RETRY_SUBMITTED；TAKEN_OVER→RETRY_SUBMITTED；RETRY_SUBMITTED→RECOVERED（重试成功）；RETRY_SUBMITTED→FAILED（一般任务 attempts 增加并按 maxAttempts 禁止重试；批量派单人工 Retry 使用独立 manualRetryCount/Limit，不超过既有 attempts 约束，3/3 后 retryable=false）；原失败记录不可删除；来源状态变化时 retry 409 STATE_CONFLICT；并发 takeover/retry 幂等。TEST-SM-010、TEST-WO-009 |
 
 非法转换测试：每个状态机必须包含未授权角色、错误前置状态、版本过期三类负向用例，确认状态不被改变且无副作用。
 
@@ -315,6 +317,7 @@ related_documents:
 | AC-034 | TEST-BILL-006 | 集成测试：收缴率口径 |
 | AC-035 | TEST-COL-008、TEST-SM-008 | 集成测试：争议暂停按房屋隔离 |
 | AC-036 | TEST-WO-007 | API/集成 + 前端状态：7 日上海自然日边界、SLA 当前快照、缺失计时事实、角色授权、合法零值与查询失败语义 |
+| AC-037 | TEST-WO-009 | `batchAssignWorkOrders`、`getWorkOrderAssignmentBatch`；批量 API/集成 + 前端状态：结构拒绝、角色/租户、逐项结果、幂等恢复、RUNNING 保留与完成后 24 小时清理、审计原子性及仅批量派单最多 3 次人工 Retry |
 
 ## 20. NFR 到测试映射
 
@@ -414,3 +417,12 @@ related_documents:
 - 2026-09-25：管理端 15 菜单同屏原型对照与缺 API 空态记录（v1.4.2，P014-UI-12）；视觉几何与业务数据验收分开记录。
 - 2026-09-22：增加小程序认证、业主/维修链路、Web 回归及视觉验收 TEST-MP-001～007（v1.4.3，F001/P013）。
 - 2026-09-28：增加 TEST-WO-007，覆盖管理端工单 7 日趋势、当前 SLA 快照、角色/租户边界及查询失败状态（v1.4.4，P016-B01）。
+- 2026-09-28：增加 TEST-WO-008，覆盖管理端单笔创建/派单的角色、幂等、推荐人、L1/L2/L3 响应与冲突反馈（v1.4.5，P016-B01-22.a）。
+- 2026-09-28：经负责人确认新增 TEST-WO-009 业务验收范围，覆盖批量分派逐项隔离、权限、上限、版本、幂等与审计（v1.4.6，P016-B01-22.b）。
+- 2026-09-28：负责人批准 C03 六项技术/体验决定，TEST-WO-009 冻结请求校验、HTTP/恢复、进度授权、表/RLS/保留、两连接竞争、P95 及失败审计写入故障断言（v1.4.7，P016-B01-C03）。
+- 2026-09-28：负责人选择异步 Worker 方向，更新 TEST-WO-009 的受理/恢复验证提案；Worker 最终失败恢复和完成 SLA 未确认，本文转 Review，不授权编码（v1.4.8，P016-B01-C03 性能复审）。
+- 2026-09-29：按负责人确认更新 TEST-WO-009 清理边界：RUNNING 不清理，COMPLETED 后保留 24 小时；增加失败 Worker 长期待恢复的数据保留/监控验收。其余异步恢复交互与完成 SLA 仍待 Review（v1.4.9，P016-B01-C03）。
+- 2026-09-29：负责人确认 FailedTask 关联恢复闭环与无完成 SLA；更新 TEST-WO-009 异步 Worker、租约、恢复、性能断言，独立 Review 通过并转 Active（v1.4.10，P016-B01-C03）。
+- 2026-09-29：负责人接受 reason 暂存例外及未完成批次无固定期限保留后果；TEST-WO-009 增加 WorkflowTask/Retry payload 生命周期、完成时清除、接口/日志/审计脱敏及既有派单记录保留断言（v1.4.11，P016-B01-C03）。
+- 2026-09-29：TEST-WO-009 增加批次完成与 payload tombstone 原子提交/回滚、提交后重投幂等断言。实现复验登记 C03-BLK-RETRY-001；负责人确认仅批量派单可额外人工 Retry 3 次后，新增限额、并发、审计和其他任务类型隔离验证（v1.4.13，P016-B01-C03 / ADR-019）。
+- 2026-09-29：B01 Phase 5.5 验收完成：RLS 跨 Tenant/Community（数据库级读写 + 接口级 404 隐藏）、租约过期重领与部分提交后中断恢复（无重复副作用、payload tombstone）、24 小时清理边界与长期 FailedTask 保留、L2/L3 风险竞态无审批/工作项副作用五项集成用例通过（`WorkOrderIntegrationTest` 全类 40/40）；真实进程登录态端到端在一次性隔离库验证 202 → COMPLETED、逐项成功、审计关联与 payload 清理。TEST-WO-009 断言均有验收证据。同轮全量 `clean verify` 曾报 workorder↔workflow 模块环（C03-BLK-MODULITH-001），负责人批准方案 Z（`workorder.api` 声明批量任务端口、批量 TaskHandler 归 workflow）解环后，Modulith 结构验证与全量门禁通过（v1.4.14，P016-B01-C03）。

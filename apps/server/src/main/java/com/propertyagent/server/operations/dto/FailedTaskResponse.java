@@ -15,6 +15,8 @@ public record FailedTaskResponse(
         String status,
         int attempts,
         int maxAttempts,
+        int manualRetryCount,
+        int manualRetryLimit,
         String lastErrorCode,
         String lastErrorMessage,
         boolean retryable,

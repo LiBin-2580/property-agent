@@ -12,6 +12,7 @@ import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -23,6 +24,7 @@ import io.minio.MinioClient;
 import com.propertyagent.server.workorder.api.WorkOrderApprovalCoordinationPort;
 import com.propertyagent.server.workorder.api.WorkOrderQueryService;
 import com.propertyagent.server.workorder.repository.WorkOrderRepository;
+import com.propertyagent.server.workflow.WorkerDispatcher;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -39,6 +41,10 @@ import java.nio.charset.StandardCharsets;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.io.ByteArrayInputStream;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
@@ -75,7 +81,8 @@ import static org.mockito.Mockito.doAnswer;
 /** TEST-WO-001、TEST-SM-004 前半及工单业主范围/附件校验集成测试。 */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "spring.config.additional-location=file:./src/main/resources/")
+        properties = {"spring.config.additional-location=file:./src/main/resources/",
+                "app.background-dispatchers.scheduling-enabled=false"})
 @AutoConfigureMockMvc
 @Import(WorkOrderIntegrationTest.Nio2TomcatTestConfig.class)
 class WorkOrderIntegrationTest {
@@ -127,6 +134,7 @@ class WorkOrderIntegrationTest {
     @Autowired ObjectMapper objectMapper;
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired WorkOrderQueryService workOrderQueryService;
+    @Autowired WorkerDispatcher workerDispatcher;
     @MockitoBean MinioClient minioClient;
     @MockitoBean Clock clock;
     @MockitoSpyBean WorkOrderApprovalCoordinationPort approvalCoordinationSpy;
@@ -138,6 +146,8 @@ class WorkOrderIntegrationTest {
     @BeforeEach
     void seedFixture() {
         when(clock.instant()).thenAnswer(invocation -> Instant.now());
+        seed.execute("TRUNCATE TABLE work_order_assignment_batch CASCADE");
+        seed.update("DELETE FROM idempotency_record WHERE tenant_id=?", TENANT);
         seed.execute("TRUNCATE TABLE work_order_attachment,work_order_event,work_order_assignment,"
                 + "work_order_timeout_settings,work_order,workflow_task,work_item,"
                 + "property_owner_binding,owner_contact_unit,property_unit,building,owner_account,"
@@ -1085,6 +1095,299 @@ class WorkOrderIntegrationTest {
         assertEquals("VALIDATION_FAILED", tooLong.get("code").asText());
     }
 
+    @Test
+    void batchAssignmentReturnsOrderedPerItemResultsAndReplaysWithoutDuplicateSideEffects() throws Exception {
+        Auth owner = loginOwner();
+        Auth manager = loginManager();
+        UUID orderId = seedBatchAssignableOrder(owner, "batch-assign-success", "批量成功样本");
+        UUID foreignOrMissingId = TENANT_B_ORDER;
+        String batchKey = "batch-" + UUID.randomUUID();
+        String body = objectMapper.writeValueAsString(java.util.Map.of("items", java.util.List.of(
+                java.util.Map.of("workOrderId", foreignOrMissingId, "version", "0",
+                        "itemIdempotencyKey", "item-" + UUID.randomUUID(), "reason", "跨租户对象不得泄露"),
+                java.util.Map.of("workOrderId", orderId, "version", "0",
+                        "itemIdempotencyKey", "item-" + UUID.randomUUID(), "reason", "安排维修人员处理"))));
+
+        String path = "/api/v1/work-orders/batch-assignments";
+        JsonNode accepted = json(mockMvc.perform(post(path).with(xsrf(manager)).header("Idempotency-Key", batchKey)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isAccepted()).andReturn());
+        assertEquals("RUNNING", accepted.get("status").asText());
+        assertEquals("PENDING", accepted.get("items").get(1).get("status").asText());
+        assertEquals("跨租户对象不得泄露", seed.queryForObject("SELECT payload->'items'->0->>'reason' FROM workflow_task WHERE correlation_id=?",
+                String.class, accepted.get("batchId").asText()));
+        workerDispatcher.poll();
+        String batchId = accepted.get("batchId").asText();
+        JsonNode progress = json(mockMvc.perform(get("/api/v1/work-order-assignment-batches/" + batchId)
+                        .with(xsrf(manager)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("COMPLETED", progress.get("status").asText());
+        assertEquals(foreignOrMissingId.toString(), progress.get("items").get(0).get("workOrderId").asText());
+        assertEquals("FAILED", progress.get("items").get(0).get("status").asText());
+        assertEquals("NOT_FOUND", progress.get("items").get(0).get("error").get("code").asText());
+        assertEquals("SUCCEEDED", progress.get("items").get(1).get("status").asText());
+        assertEquals("PENDING_ACCEPTANCE", progress.get("items").get(1).get("workOrder").get("status").asText());
+        assertTrue(seed.queryForObject("SELECT bool_and(payload->>'reasonScrubbed'='true') FROM workflow_task WHERE correlation_id=?",
+                Boolean.class, batchId));
+        UUID redeliveryId = UUID.randomUUID();
+        String tombstone = seed.queryForObject("SELECT payload::text FROM workflow_task WHERE correlation_id=? LIMIT 1",
+                String.class, batchId);
+        seed.update("INSERT INTO workflow_task(id,tenant_id,community_id,type,payload,payload_version,business_key,status,attempts,"
+                        + "correlation_id,created_at,updated_at,available_at,max_attempts) "
+                        + "VALUES(?,?,?,'batch_work_order_assignment',?::jsonb,'v1',?,'PENDING',0,?,now(),now(),now(),10)",
+                redeliveryId, TENANT, COMMUNITY, tombstone, "redelivery:" + redeliveryId, batchId);
+        for (int attempt = 0; attempt < 5; attempt++) workerDispatcher.poll();
+        assertEquals("SUCCEEDED", seed.queryForObject("SELECT status FROM workflow_task WHERE id=?", String.class, redeliveryId));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM work_order_assignment WHERE work_order_id=?",
+                Integer.class, orderId));
+        assertEquals(2, seed.queryForObject("SELECT count(*) FROM audit_event WHERE correlation_id=?",
+                Integer.class, batchId));
+
+        JsonNode replay = json(mockMvc.perform(post(path).with(xsrf(manager)).header("Idempotency-Key", batchKey)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(accepted.get("batchId").asText(), replay.get("batchId").asText());
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM work_order_assignment WHERE work_order_id=?",
+                Integer.class, orderId));
+        assertEquals(2, seed.queryForObject("SELECT count(*) FROM audit_event WHERE correlation_id=?",
+                Integer.class, batchId));
+
+        String changedBody = body.replace("安排维修人员处理", "变更载荷必须冲突");
+        JsonNode conflict = json(mockMvc.perform(post(path).with(xsrf(manager)).header("Idempotency-Key", batchKey)
+                        .contentType(MediaType.APPLICATION_JSON).content(changedBody))
+                .andExpect(status().isConflict()).andReturn());
+        assertEquals("IDEMPOTENCY_CONFLICT", conflict.get("code").asText());
+    }
+
+    @Test
+    void batchAssignmentManualRetryAllowsThreeAttemptsAfterAutomaticCapAndThenStops() throws Exception {
+        Auth manager = loginManager();
+        String batchKey = "batch-audit-failure-" + UUID.randomUUID();
+        String body = objectMapper.writeValueAsString(java.util.Map.of("items", java.util.List.of(
+                java.util.Map.of("workOrderId", TENANT_B_ORDER, "version", "0",
+                        "itemIdempotencyKey", "item-audit-failure-" + UUID.randomUUID(), "reason", "失败尝试不泄露对象"))));
+        seed.execute("CREATE FUNCTION fail_batch_assignment_audit() RETURNS trigger LANGUAGE plpgsql AS $$ "
+                + "BEGIN IF NEW.action LIKE 'BATCH_WORK_ORDER_ASSIGNMENT%' THEN RAISE EXCEPTION 'injected batch audit failure'; END IF; RETURN NEW; END $$");
+        seed.execute("CREATE TRIGGER fail_batch_assignment_audit BEFORE INSERT ON audit_event "
+                + "FOR EACH ROW EXECUTE FUNCTION fail_batch_assignment_audit()");
+        String batchId;
+        UUID failedTaskId;
+        try {
+            JsonNode accepted = json(mockMvc.perform(post("/api/v1/work-orders/batch-assignments").with(xsrf(manager)).header("Idempotency-Key", batchKey)
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isAccepted()).andReturn());
+            batchId = accepted.get("batchId").asText();
+            seed.update("UPDATE workflow_task SET attempts=0,max_attempts=1,available_at=now()-interval '1 second' WHERE correlation_id=?", batchId);
+            workerDispatcher.poll();
+            assertEquals("RUNNING", seed.queryForObject("SELECT status FROM work_order_assignment_batch WHERE batch_id=?::uuid",
+                    String.class, batchId));
+            assertEquals("PENDING", seed.queryForObject("SELECT status FROM work_order_assignment_batch_item WHERE batch_id=?::uuid",
+                    String.class, batchId));
+            assertEquals(0, seed.queryForObject("SELECT count(*) FROM audit_event WHERE correlation_id=? AND action LIKE 'BATCH_WORK_ORDER_ASSIGNMENT%'",
+                    Integer.class, batchId));
+
+            assertTrue(seed.queryForObject("SELECT payload->>'items' IS NOT NULL FROM workflow_task WHERE correlation_id=?",
+                    Boolean.class, batchId));
+            assertFalse(seed.queryForObject("SELECT last_error LIKE '%失败尝试不泄露对象%' FROM workflow_task WHERE correlation_id=?",
+                    Boolean.class, batchId));
+            failedTaskId = seed.queryForObject("SELECT id FROM failed_task WHERE correlation_id=?", UUID.class, batchId);
+            assertTrue(seed.queryForObject("SELECT retryable FROM failed_task WHERE id=?", Boolean.class, failedTaskId));
+            assertEquals(0, seed.queryForObject("SELECT manual_retry_count FROM failed_task WHERE id=?", Integer.class, failedTaskId));
+            assertEquals(3, seed.queryForObject("SELECT manual_retry_limit FROM failed_task WHERE id=?", Integer.class, failedTaskId));
+            String firstFailedVersion = seed.queryForObject("SELECT version::text FROM failed_task WHERE id=?", String.class, failedTaskId);
+            CountDownLatch retryReady = new CountDownLatch(2);
+            CountDownLatch retryStart = new CountDownLatch(1);
+            ExecutorService retryPool = Executors.newFixedThreadPool(2);
+            try {
+                Future<Integer> retryOne = retryPool.submit(() -> {
+                    retryReady.countDown();
+                    retryStart.await();
+                    return mockMvc.perform(post("/api/v1/failed-tasks/" + failedTaskId + "/retry").with(xsrf(manager))
+                                    .header("Idempotency-Key", "retry-batch-concurrent-a-" + UUID.randomUUID())
+                                    .header("If-Match", firstFailedVersion))
+                            .andReturn().getResponse().getStatus();
+                });
+                Future<Integer> retryTwo = retryPool.submit(() -> {
+                    retryReady.countDown();
+                    retryStart.await();
+                    return mockMvc.perform(post("/api/v1/failed-tasks/" + failedTaskId + "/retry").with(xsrf(manager))
+                                    .header("Idempotency-Key", "retry-batch-concurrent-b-" + UUID.randomUUID())
+                                    .header("If-Match", firstFailedVersion))
+                            .andReturn().getResponse().getStatus();
+                });
+                assertTrue(retryReady.await(10, TimeUnit.SECONDS));
+                retryStart.countDown();
+                int firstStatus = retryOne.get(20, TimeUnit.SECONDS);
+                int secondStatus = retryTwo.get(20, TimeUnit.SECONDS);
+                assertEquals(1, java.util.List.of(firstStatus, secondStatus).stream().filter(code -> code == 202).count());
+                assertEquals(1, java.util.List.of(firstStatus, secondStatus).stream().filter(code -> code == 409).count());
+                assertEquals(1, seed.queryForObject("SELECT manual_retry_count FROM failed_task WHERE id=?", Integer.class, failedTaskId));
+                workerDispatcher.poll();
+                assertEquals("FAILED", seed.queryForObject("SELECT status FROM failed_task WHERE id=?", String.class, failedTaskId));
+                assertEquals(1, seed.queryForObject("SELECT manual_retry_count FROM failed_task WHERE id=?", Integer.class, failedTaskId));
+            } finally {
+                retryPool.shutdownNow();
+            }
+            for (int retry = 2; retry <= 3; retry++) {
+                String failedVersion = seed.queryForObject("SELECT version::text FROM failed_task WHERE id=?", String.class, failedTaskId);
+                JsonNode submitted = json(mockMvc.perform(post("/api/v1/failed-tasks/" + failedTaskId + "/retry").with(xsrf(manager))
+                                .header("Idempotency-Key", "retry-batch-" + retry + "-" + UUID.randomUUID())
+                                .header("If-Match", failedVersion))
+                        .andExpect(status().isAccepted()).andReturn());
+                assertEquals(retry, submitted.get("failedTask").get("manualRetryCount").asInt());
+                assertEquals(3, submitted.get("failedTask").get("manualRetryLimit").asInt());
+                workerDispatcher.poll();
+                assertEquals("FAILED", seed.queryForObject("SELECT status FROM failed_task WHERE id=?", String.class, failedTaskId));
+                assertEquals(retry, seed.queryForObject("SELECT manual_retry_count FROM failed_task WHERE id=?", Integer.class, failedTaskId));
+                assertEquals(1, seed.queryForObject("SELECT attempts FROM failed_task WHERE id=?", Integer.class, failedTaskId));
+                assertEquals(retry < 3, seed.queryForObject("SELECT retryable FROM failed_task WHERE id=?", Boolean.class, failedTaskId));
+            }
+        } finally {
+            seed.execute("DROP TRIGGER IF EXISTS fail_batch_assignment_audit ON audit_event");
+            seed.execute("DROP FUNCTION IF EXISTS fail_batch_assignment_audit()");
+        }
+
+        String exhaustedVersion = seed.queryForObject("SELECT version::text FROM failed_task WHERE id=?", String.class, failedTaskId);
+        JsonNode retryConflict = json(mockMvc.perform(post("/api/v1/failed-tasks/" + failedTaskId + "/retry").with(xsrf(manager))
+                        .header("Idempotency-Key", "retry-batch-fourth-" + UUID.randomUUID())
+                        .header("If-Match", exhaustedVersion))
+                .andExpect(status().isBadRequest()).andReturn());
+        assertEquals("VALIDATION_FAILED", retryConflict.get("code").asText());
+        assertEquals(4, seed.queryForObject("SELECT count(*) FROM workflow_task WHERE correlation_id=?", Integer.class, batchId));
+        assertEquals(3, seed.queryForObject("SELECT manual_retry_count FROM failed_task WHERE id=?", Integer.class, failedTaskId));
+        mockMvc.perform(post("/api/v1/work-orders/batch-assignments").with(xsrf(manager))
+                        .header("Idempotency-Key", batchKey).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isConflict());
+        assertEquals(4, seed.queryForObject("SELECT count(*) FROM workflow_task WHERE correlation_id=? AND status='FAILED'",
+                Integer.class, batchId));
+    }
+
+    @Test
+    void batchAssignmentReturnsTaskInProgressWhenBatchHeaderIsLocked() throws Exception {
+        Auth owner = loginOwner();
+        Auth manager = loginManager();
+        UUID orderId = seedBatchAssignableOrder(owner, "batch-lock-order", "批次行锁样本");
+        String batchKey = "batch-lock-" + UUID.randomUUID();
+        String body = objectMapper.writeValueAsString(java.util.Map.of("items", java.util.List.of(
+                java.util.Map.of("workOrderId", orderId, "version", "0",
+                        "itemIdempotencyKey", "item-lock-" + UUID.randomUUID(), "reason", "测试处理中冲突"))));
+        JsonNode accepted = json(mockMvc.perform(post("/api/v1/work-orders/batch-assignments").with(xsrf(manager))
+                        .header("Idempotency-Key", batchKey).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isAccepted()).andReturn());
+        String batchId = accepted.get("batchId").asText();
+
+        try (Connection lock = DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())) {
+            lock.setAutoCommit(false);
+            try (var statement = lock.prepareStatement("SELECT batch_id FROM work_order_assignment_batch WHERE tenant_id=? AND batch_id=?::uuid FOR UPDATE")) {
+                statement.setObject(1, TENANT);
+                statement.setString(2, batchId);
+                try (var rows = statement.executeQuery()) { assertTrue(rows.next()); }
+            }
+            JsonNode conflict = json(mockMvc.perform(post("/api/v1/work-orders/batch-assignments").with(xsrf(manager))
+                            .header("Idempotency-Key", batchKey).contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isConflict()).andReturn());
+            assertEquals("TASK_IN_PROGRESS", conflict.get("code").asText());
+            assertEquals(batchId, conflict.get("batchId").asText());
+            lock.rollback();
+        }
+    }
+
+    @Test
+    void batchAssignmentTaskEnqueueFailureRollsBackBatchItemsAndItemKeys() throws Exception {
+        Auth manager = loginManager();
+        String batchKey = "batch-enqueue-failure-" + UUID.randomUUID();
+        String itemKey = "item-enqueue-failure-" + UUID.randomUUID();
+        String body = objectMapper.writeValueAsString(java.util.Map.of("items", java.util.List.of(
+                java.util.Map.of("workOrderId", TENANT_B_ORDER, "version", "0",
+                        "itemIdempotencyKey", itemKey, "reason", "入队失败不留下孤立批次"))));
+        seed.execute("CREATE FUNCTION fail_batch_assignment_enqueue() RETURNS trigger LANGUAGE plpgsql AS $$ "
+                + "BEGIN IF NEW.type = 'batch_work_order_assignment' THEN RAISE EXCEPTION 'injected enqueue failure'; END IF; RETURN NEW; END $$");
+        seed.execute("CREATE TRIGGER fail_batch_assignment_enqueue BEFORE INSERT ON workflow_task "
+                + "FOR EACH ROW EXECUTE FUNCTION fail_batch_assignment_enqueue()");
+        try {
+            mockMvc.perform(post("/api/v1/work-orders/batch-assignments").with(xsrf(manager))
+                            .header("Idempotency-Key", batchKey).contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isInternalServerError());
+            assertEquals(0, seed.queryForObject("SELECT count(*) FROM work_order_assignment_batch WHERE idempotency_key=?",
+                    Integer.class, batchKey));
+            assertEquals(0, seed.queryForObject("SELECT count(*) FROM work_order_assignment_batch_item WHERE item_idempotency_key=?",
+                    Integer.class, itemKey));
+            assertEquals(0, seed.queryForObject("SELECT count(*) FROM idempotency_record WHERE tenant_id=? AND key=?",
+                    Integer.class, TENANT, itemKey));
+        } finally {
+            seed.execute("DROP TRIGGER IF EXISTS fail_batch_assignment_enqueue ON workflow_task");
+            seed.execute("DROP FUNCTION IF EXISTS fail_batch_assignment_enqueue()");
+        }
+    }
+
+    @Test
+    void batchAssignmentTwentyItemAcceptanceStaysWithinOneSecond() throws Exception {
+        Auth manager = loginManager();
+        UUID repairerId = seed.queryForObject("SELECT id FROM internal_account WHERE username='wo-repairer'", UUID.class);
+        java.util.List<Long> durationsMillis = new java.util.ArrayList<>();
+        for (int batch = 0; batch < 5; batch++) {
+            java.util.List<java.util.Map<String, Object>> items = new java.util.ArrayList<>();
+            for (int position = 0; position < 20; position++) {
+                UUID orderId = UUID.randomUUID();
+                seed.update("INSERT INTO work_order(id,tenant_id,community_id,unit_id,no,category,description,contact_phone,status,risk_level,recommended_repairer_id) "
+                                + "VALUES(?,?,?,?,?,? ,?,'13800000001','PENDING_ASSIGNMENT','NORMAL',?)",
+                        orderId, TENANT, COMMUNITY, UNIT, "WO-BATCH-" + batch + "-" + position,
+                        "测试", "二十单吞吐样本", repairerId);
+                items.add(java.util.Map.of("workOrderId", orderId, "version", "0",
+                        "itemIdempotencyKey", "item-p95-" + batch + "-" + position,
+                        "reason", "批量吞吐验收"));
+            }
+            String body = objectMapper.writeValueAsString(java.util.Map.of("items", items));
+            long startedAt = System.nanoTime();
+            JsonNode result = json(mockMvc.perform(post("/api/v1/work-orders/batch-assignments").with(xsrf(manager))
+                            .header("Idempotency-Key", "batch-p95-" + batch)
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isAccepted()).andReturn());
+            durationsMillis.add(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt));
+            assertEquals("RUNNING", result.get("status").asText());
+            assertEquals(20, result.get("items").size());
+            assertTrue(java.util.stream.StreamSupport.stream(result.get("items").spliterator(), false)
+                    .allMatch(item -> "PENDING".equals(item.get("status").asText())));
+        }
+        durationsMillis.sort(Long::compareTo);
+        long p95Millis = durationsMillis.get((int) Math.ceil(durationsMillis.size() * 0.95) - 1);
+        assertTrue(p95Millis <= 1_000, "20 项批量派单 P95 超过 1 秒，观测值：" + durationsMillis + " ms");
+    }
+
+    @Test
+    void batchAssignmentRejectsStructureBeforeWritesAndIsManagerOnly() throws Exception {
+        Auth owner = loginOwner();
+        Auth manager = loginManager();
+        Auth customerService = loginCustomerService();
+        UUID orderId = seedBatchAssignableOrder(owner, "batch-assign-validation", "批量结构校验样本");
+        String duplicateBody = objectMapper.writeValueAsString(java.util.Map.of("items", java.util.List.of(
+                java.util.Map.of("workOrderId", orderId, "version", "0", "itemIdempotencyKey", "dup-a", "reason", "理由一"),
+                java.util.Map.of("workOrderId", orderId, "version", "0", "itemIdempotencyKey", "dup-b", "reason", "理由二"))));
+        JsonNode invalid = json(mockMvc.perform(post("/api/v1/work-orders/batch-assignments").with(xsrf(manager))
+                        .header("Idempotency-Key", "invalid-batch")
+                        .contentType(MediaType.APPLICATION_JSON).content(duplicateBody))
+                .andExpect(status().isBadRequest()).andReturn());
+        assertEquals("VALIDATION_FAILED", invalid.get("code").asText());
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM work_order_assignment WHERE work_order_id=?",
+                Integer.class, orderId));
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM work_order_assignment_batch",
+                Integer.class));
+
+        mockMvc.perform(post("/api/v1/work-orders/batch-assignments").with(xsrf(customerService))
+                        .header("Idempotency-Key", "role-denied-batch")
+                        .contentType(MediaType.APPLICATION_JSON).content(duplicateBody))
+                .andExpect(status().isForbidden());
+    }
+
+    private UUID seedBatchAssignableOrder(Auth owner, String key, String description) throws Exception {
+        JsonNode order = createOwnerOrder(owner, key, description);
+        UUID orderId = UUID.fromString(order.get("id").asText());
+        UUID repairerId = seed.queryForObject("SELECT id FROM internal_account WHERE username='wo-repairer'", UUID.class);
+        seed.update("UPDATE work_order SET status='PENDING_ASSIGNMENT',risk_level='NORMAL',recommended_repairer_id=? WHERE id=?",
+                repairerId, orderId);
+        return orderId;
+    }
+
     private void assertListTotal(Auth manager, String keyword, int total, String... extra) throws Exception {
         var builder = get("/api/v1/work-orders").param("keyword", keyword).with(xsrf(manager));
         for (int i = 0; i < extra.length; i += 2) builder.param(extra[i], extra[i + 1]);
@@ -1109,6 +1412,359 @@ class WorkOrderIntegrationTest {
                 .andExpect(status().isOk()).andReturn());
         assertEquals(1, detail.get("attachments").size());
         assertEquals("photo.jpg", detail.get("attachments").get(0).get("fileName").asText());
+    }
+
+    // ---------- TEST-WO-009：批量派单 RLS、中断恢复、保留清理与风险竞态 ----------
+
+    @Test
+    void batchAssignmentRlsIsolatesTenantAndCommunityRecords() throws Exception {
+        UUID batchA = UUID.randomUUID();
+        UUID batchB = UUID.randomUUID();
+        UUID batchA2 = UUID.randomUUID();
+        UUID communityA2 = UUID.randomUUID();
+        // 同租户第二社区必须为非 ACTIVE（uq_community_one_active_per_tenant），仅用于验证 RLS 社区隔离
+        seed.update("INSERT INTO community(id,tenant_id,name,status) VALUES(?,?,?,'INACTIVE')", communityA2, TENANT, "A2 隔离小区");
+        seed.update("INSERT INTO work_order_assignment_batch(tenant_id,community_id,batch_id,idempotency_key,request_hash,requested_by,status,expires_at)"
+                        + " VALUES(?,?,?,?,?,?,'RUNNING',NULL)",
+                TENANT, COMMUNITY, batchA, "rls-batch-a-" + batchA, "a".repeat(64), UUID.randomUUID());
+        seed.update("INSERT INTO work_order_assignment_batch_item(tenant_id,community_id,batch_id,position,work_order_id,requested_version,item_idempotency_key,request_hash,status,expires_at)"
+                        + " VALUES(?,?,?,0,?,?,?,?,'PENDING',NULL)",
+                TENANT, COMMUNITY, batchA, UUID.randomUUID(), "0", "rls-item-" + batchA, "a".repeat(64));
+        seed.update("INSERT INTO work_order_assignment_batch(tenant_id,community_id,batch_id,idempotency_key,request_hash,requested_by,status,expires_at)"
+                        + " VALUES(?,?,?,?,?,?,'RUNNING',NULL)",
+                TENANT_B, COMMUNITY_B, batchB, "rls-batch-b-" + batchB, "b".repeat(64), UUID.randomUUID());
+        seed.update("INSERT INTO work_order_assignment_batch(tenant_id,community_id,batch_id,idempotency_key,request_hash,requested_by,status,expires_at)"
+                        + " VALUES(?,?,?,?,?,?,'RUNNING',NULL)",
+                TENANT, communityA2, batchA2, "rls-batch-a2-" + batchA2, "c".repeat(64), UUID.randomUUID());
+
+        // 数据库层：application_role 必须受两表 FORCE RLS 约束
+        try (Connection conn = DriverManager.getConnection(POSTGRES.getJdbcUrl(), "application_role", "app_placeholder_2026")) {
+            conn.setAutoCommit(false);
+            try (Statement st = conn.createStatement()) {
+                assertEquals(0, queryAsInt(st, "SELECT count(*) FROM work_order_assignment_batch"),
+                        "未设置租户上下文时批次表必须 0 行");
+                assertEquals(0, queryAsInt(st, "SELECT count(*) FROM work_order_assignment_batch_item"),
+                        "未设置租户上下文时批项表必须 0 行");
+                st.execute("SELECT set_config('app.tenant_id', '" + TENANT + "', true)");
+                st.execute("SELECT set_config('app.community_id', '" + COMMUNITY + "', true)");
+                assertEquals(1, queryAsInt(st, "SELECT count(*) FROM work_order_assignment_batch"),
+                        "本社区上下文只能看到本批次");
+                assertEquals(1, queryAsInt(st, "SELECT count(*) FROM work_order_assignment_batch_item"),
+                        "本社区上下文只能看到本批项");
+                assertEquals(0, st.executeUpdate("UPDATE work_order_assignment_batch SET request_hash='" + "d".repeat(64)
+                        + "' WHERE batch_id='" + batchB + "'"), "跨租户更新必须 0 行");
+                assertEquals(0, st.executeUpdate("UPDATE work_order_assignment_batch SET request_hash='" + "d".repeat(64)
+                        + "' WHERE batch_id='" + batchA2 + "'"), "跨社区更新必须 0 行");
+                assertEquals(0, st.executeUpdate("DELETE FROM work_order_assignment_batch_item WHERE batch_id='" + batchA2 + "'"),
+                        "跨社区删除必须 0 行");
+                assertEquals(1, st.executeUpdate("UPDATE work_order_assignment_batch SET request_hash='" + "f".repeat(64)
+                        + "' WHERE batch_id='" + batchA + "'"), "本租户更新必须命中");
+                SQLException denied = assertThrows(SQLException.class, () -> st.executeUpdate(
+                        "INSERT INTO work_order_assignment_batch(tenant_id,community_id,batch_id,idempotency_key,request_hash,requested_by,status,expires_at)"
+                                + " VALUES('" + TENANT_B + "','" + COMMUNITY_B + "','" + UUID.randomUUID() + "','rls-write','"
+                                + "e".repeat(64) + "','" + UUID.randomUUID() + "','RUNNING',NULL)"));
+                assertTrue(denied.getMessage().contains("row-level security"), "跨租户写入必须被 WITH CHECK 拒绝");
+            } finally {
+                conn.rollback();
+            }
+        }
+
+        // 接口层：跨 Tenant / 跨 Community 与不存在对象响应一致，不泄露存在性
+        Auth manager = loginManager();
+        JsonNode crossTenant = json(mockMvc.perform(get("/api/v1/work-order-assignment-batches/" + batchB).with(xsrf(manager)))
+                .andExpect(status().isNotFound()).andReturn());
+        JsonNode crossCommunity = json(mockMvc.perform(get("/api/v1/work-order-assignment-batches/" + batchA2).with(xsrf(manager)))
+                .andExpect(status().isNotFound()).andReturn());
+        JsonNode missing = json(mockMvc.perform(get("/api/v1/work-order-assignment-batches/" + UUID.randomUUID()).with(xsrf(manager)))
+                .andExpect(status().isNotFound()).andReturn());
+        for (JsonNode hidden : java.util.List.of(crossTenant, crossCommunity)) {
+            assertEquals(missing.get("type").asText(), hidden.get("type").asText());
+            assertEquals(missing.get("detail").asText(), hidden.get("detail").asText());
+            assertEquals(missing.get("code").asText(), hidden.get("code").asText());
+            assertEquals(404, hidden.get("status").asInt());
+        }
+        JsonNode own = json(mockMvc.perform(get("/api/v1/work-order-assignment-batches/" + batchA).with(xsrf(manager)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("RUNNING", own.get("status").asText());
+    }
+
+    @Test
+    void batchAssignmentRecoversAfterWorkerCrashBeforeItemCommit() throws Exception {
+        Auth owner = loginOwner();
+        Auth manager = loginManager();
+        UUID orderId = seedBatchAssignableOrder(owner, "batch-crash-recovery", "崩溃恢复样本");
+        String batchKey = "batch-crash-" + UUID.randomUUID();
+        String body = objectMapper.writeValueAsString(java.util.Map.of("items", java.util.List.of(
+                java.util.Map.of("workOrderId", orderId, "version", "0",
+                        "itemIdempotencyKey", "item-crash-" + UUID.randomUUID(), "reason", "崩溃恢复续跑"))));
+        JsonNode accepted = json(mockMvc.perform(post("/api/v1/work-orders/batch-assignments").with(xsrf(manager))
+                        .header("Idempotency-Key", batchKey).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isAccepted()).andReturn());
+        String batchId = accepted.get("batchId").asText();
+
+        // 模拟 Worker 领取后进程崩溃：任务 RUNNING 且租约已过期，没有任何逐项提交
+        seed.update("UPDATE workflow_task SET status='RUNNING', attempts=1, lease_until=now()-interval '1 second', updated_at=now()"
+                + " WHERE correlation_id=?", batchId);
+        JsonNode interrupted = json(mockMvc.perform(get("/api/v1/work-order-assignment-batches/" + batchId).with(xsrf(manager)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("RUNNING", interrupted.get("status").asText(), "中断期间批次保持 RUNNING 可观察");
+        assertEquals("PENDING", interrupted.get("items").get(0).get("status").asText(), "中断期间未完成项保持 PENDING");
+
+        // 租约到期后 Dispatcher 重领，从 PENDING 项续跑
+        workerDispatcher.poll();
+        JsonNode recovered = json(mockMvc.perform(get("/api/v1/work-order-assignment-batches/" + batchId).with(xsrf(manager)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("COMPLETED", recovered.get("status").asText());
+        assertEquals("SUCCEEDED", recovered.get("items").get(0).get("status").asText());
+        assertEquals("SUCCEEDED", seed.queryForObject("SELECT status FROM workflow_task WHERE correlation_id=?", String.class, batchId));
+        assertEquals(2, seed.queryForObject("SELECT attempts FROM workflow_task WHERE correlation_id=?", Integer.class, batchId),
+                "崩溃重领必须复用同任务并按次递增 attempts");
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM work_order_assignment WHERE work_order_id=?", Integer.class, orderId));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM audit_event WHERE correlation_id=?", Integer.class, batchId));
+        workerDispatcher.poll();
+        workerDispatcher.poll();
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM work_order_assignment WHERE work_order_id=?", Integer.class, orderId),
+                "恢复完成后重复投递不得产生第二次派单");
+    }
+
+    @Test
+    void batchAssignmentResumesAfterPartialCommitWithoutDuplicateSideEffects() throws Exception {
+        Auth owner = loginOwner();
+        Auth manager = loginManager();
+        UUID successOrder = seedBatchAssignableOrder(owner, "batch-resume-success", "恢复样本一");
+        UUID crashOrder = seedBatchAssignableOrder(owner, "batch-resume-crash", "恢复样本三");
+        String batchKey = "batch-resume-" + UUID.randomUUID();
+        String body = objectMapper.writeValueAsString(java.util.Map.of("items", java.util.List.of(
+                java.util.Map.of("workOrderId", successOrder, "version", "0",
+                        "itemIdempotencyKey", "item-resume-1-" + UUID.randomUUID(), "reason", "恢复样本一理由"),
+                java.util.Map.of("workOrderId", TENANT_B_ORDER, "version", "0",
+                        "itemIdempotencyKey", "item-resume-2-" + UUID.randomUUID(), "reason", "恢复样本二理由"),
+                java.util.Map.of("workOrderId", crashOrder, "version", "0",
+                        "itemIdempotencyKey", "item-resume-3-" + UUID.randomUUID(), "reason", "恢复样本三理由"))));
+        // 第三项第一次执行时注入崩溃：模拟前两项已独立提交、执行中进程中断
+        seed.execute("CREATE FUNCTION crash_batch_resume_item() RETURNS trigger LANGUAGE plpgsql AS $$ "
+                + "BEGIN IF NEW.work_order_id = '" + crashOrder + "'::uuid THEN RAISE EXCEPTION 'injected batch resume crash'; END IF; RETURN NEW; END $$");
+        seed.execute("CREATE TRIGGER crash_batch_resume_item BEFORE INSERT ON work_order_assignment "
+                + "FOR EACH ROW EXECUTE FUNCTION crash_batch_resume_item()");
+        String batchId;
+        try {
+            JsonNode accepted = json(mockMvc.perform(post("/api/v1/work-orders/batch-assignments").with(xsrf(manager))
+                            .header("Idempotency-Key", batchKey).contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isAccepted()).andReturn());
+            batchId = accepted.get("batchId").asText();
+            workerDispatcher.poll();
+
+            // 中断现场：成功项与失败结果均已独立提交，第三项保持 PENDING，批次保持 RUNNING
+            JsonNode interrupted = json(mockMvc.perform(get("/api/v1/work-order-assignment-batches/" + batchId).with(xsrf(manager)))
+                    .andExpect(status().isOk()).andReturn());
+            assertEquals("RUNNING", interrupted.get("status").asText());
+            assertEquals("SUCCEEDED", interrupted.get("items").get(0).get("status").asText());
+            assertEquals("FAILED", interrupted.get("items").get(1).get("status").asText());
+            assertEquals("NOT_FOUND", interrupted.get("items").get(1).get("error").get("code").asText());
+            assertEquals("PENDING", interrupted.get("items").get(2).get("status").asText());
+            assertEquals(1, seed.queryForObject("SELECT count(*) FROM work_order_assignment WHERE work_order_id=?",
+                    Integer.class, successOrder));
+            assertEquals(0, seed.queryForObject("SELECT count(*) FROM work_order_assignment WHERE work_order_id=?",
+                    Integer.class, crashOrder));
+            assertEquals(2, seed.queryForObject("SELECT count(*) FROM audit_event WHERE correlation_id=?", Integer.class, batchId));
+            assertEquals("RETRY_WAIT", seed.queryForObject("SELECT status FROM workflow_task WHERE correlation_id=?", String.class, batchId));
+            assertFalse(seed.queryForObject("SELECT last_error LIKE '%恢复样本%' FROM workflow_task WHERE correlation_id=?",
+                    Boolean.class, batchId), "任务错误文本不得泄漏 reason");
+        } finally {
+            seed.execute("DROP TRIGGER IF EXISTS crash_batch_resume_item ON work_order_assignment");
+            seed.execute("DROP FUNCTION IF EXISTS crash_batch_resume_item()");
+        }
+
+        // 恢复：退避到期重领后跳过终态项，只续跑 PENDING 项且不重复副作用
+        seed.update("UPDATE workflow_task SET available_at=now()-interval '1 second' WHERE correlation_id=?", batchId);
+        workerDispatcher.poll();
+        JsonNode recovered = json(mockMvc.perform(get("/api/v1/work-order-assignment-batches/" + batchId).with(xsrf(manager)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("COMPLETED", recovered.get("status").asText());
+        assertEquals("SUCCEEDED", recovered.get("items").get(2).get("status").asText());
+        assertEquals("SUCCEEDED", seed.queryForObject("SELECT status FROM workflow_task WHERE correlation_id=?", String.class, batchId));
+        assertEquals(2, seed.queryForObject("SELECT attempts FROM workflow_task WHERE correlation_id=?", Integer.class, batchId));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM work_order_assignment WHERE work_order_id=?",
+                Integer.class, successOrder), "已成功项不得重复派单");
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM work_order_assignment WHERE work_order_id=?",
+                Integer.class, crashOrder));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM audit_event WHERE correlation_id=? AND action='BATCH_WORK_ORDER_ASSIGNMENT_REJECTED'",
+                Integer.class, batchId), "失败结果与失败审计不得重复写入");
+        assertEquals(3, seed.queryForObject("SELECT count(*) FROM audit_event WHERE correlation_id=?", Integer.class, batchId));
+        assertTrue(seed.queryForObject("SELECT bool_and(payload->>'reasonScrubbed'='true') FROM workflow_task WHERE correlation_id=?",
+                Boolean.class, batchId), "批次完成后所有关联任务 payload 必须清理为 tombstone");
+        workerDispatcher.poll();
+        workerDispatcher.poll();
+        assertEquals(3, seed.queryForObject("SELECT count(*) FROM audit_event WHERE correlation_id=?", Integer.class, batchId));
+    }
+
+    @Test
+    void batchAssignmentRetainsRunningAndFailedTasksAndPurgesOnlyExpiredCompletedBatches() throws Exception {
+        Auth owner = loginOwner();
+        Auth manager = loginManager();
+        // 批次 A：审计故障使 Worker 达到最大尝试并登记 FailedTask，批次保持 RUNNING 待人工恢复
+        UUID retainedOrder = seedBatchAssignableOrder(owner, "batch-retain-running", "长期保留样本");
+        String retainedKey = "batch-retain-" + UUID.randomUUID();
+        String retainedBody = objectMapper.writeValueAsString(java.util.Map.of("items", java.util.List.of(
+                java.util.Map.of("workOrderId", retainedOrder, "version", "0",
+                        "itemIdempotencyKey", "item-retain-" + UUID.randomUUID(), "reason", "长期保留合理"))));
+        JsonNode retained = json(mockMvc.perform(post("/api/v1/work-orders/batch-assignments").with(xsrf(manager))
+                        .header("Idempotency-Key", retainedKey).contentType(MediaType.APPLICATION_JSON).content(retainedBody))
+                .andExpect(status().isAccepted()).andReturn());
+        String retainedBatchId = retained.get("batchId").asText();
+        seed.update("UPDATE workflow_task SET attempts=0, max_attempts=1, available_at=now()-interval '1 second'"
+                + " WHERE correlation_id=?", retainedBatchId);
+        seed.execute("CREATE FUNCTION fail_retained_batch_audit() RETURNS trigger LANGUAGE plpgsql AS $$ "
+                + "BEGIN IF NEW.action LIKE 'BATCH_WORK_ORDER_ASSIGN%' THEN RAISE EXCEPTION 'injected retained batch audit failure'; END IF; RETURN NEW; END $$");
+        seed.execute("CREATE TRIGGER fail_retained_batch_audit BEFORE INSERT ON audit_event "
+                + "FOR EACH ROW EXECUTE FUNCTION fail_retained_batch_audit()");
+        try {
+            workerDispatcher.poll();
+        } finally {
+            seed.execute("DROP TRIGGER IF EXISTS fail_retained_batch_audit ON audit_event");
+            seed.execute("DROP FUNCTION IF EXISTS fail_retained_batch_audit()");
+        }
+        assertEquals("RUNNING", seed.queryForObject("SELECT status FROM work_order_assignment_batch WHERE batch_id=?::uuid",
+                String.class, retainedBatchId));
+        assertEquals("PENDING", seed.queryForObject("SELECT status FROM work_order_assignment_batch_item WHERE batch_id=?::uuid",
+                String.class, retainedBatchId));
+        assertEquals("FAILED", seed.queryForObject("SELECT status FROM workflow_task WHERE correlation_id=?",
+                String.class, retainedBatchId));
+        UUID failedTaskId = seed.queryForObject("SELECT id FROM failed_task WHERE correlation_id=?", UUID.class, retainedBatchId);
+        assertTrue(seed.queryForObject("SELECT retryable FROM failed_task WHERE id=?", Boolean.class, failedTaskId),
+                "批量派单最终失败必须保留人工 Retry 能力");
+        assertEquals(3, seed.queryForObject("SELECT manual_retry_limit FROM failed_task WHERE id=?", Integer.class, failedTaskId));
+
+        // 批次 B：正常完成后进入 24 小时保留窗口
+        UUID completedOrder = seedBatchAssignableOrder(owner, "batch-purge-completed", "到期清理样本");
+        String completedKey = "batch-purge-" + UUID.randomUUID();
+        String completedBody = objectMapper.writeValueAsString(java.util.Map.of("items", java.util.List.of(
+                java.util.Map.of("workOrderId", completedOrder, "version", "0",
+                        "itemIdempotencyKey", "item-purge-" + UUID.randomUUID(), "reason", "到期清理合理"))));
+        JsonNode completed = json(mockMvc.perform(post("/api/v1/work-orders/batch-assignments").with(xsrf(manager))
+                        .header("Idempotency-Key", completedKey).contentType(MediaType.APPLICATION_JSON).content(completedBody))
+                .andExpect(status().isAccepted()).andReturn());
+        String completedBatchId = completed.get("batchId").asText();
+        workerDispatcher.poll();
+        assertEquals("COMPLETED", seed.queryForObject("SELECT status FROM work_order_assignment_batch WHERE batch_id=?::uuid",
+                String.class, completedBatchId));
+        assertNotNull(seed.queryForObject("SELECT expires_at FROM work_order_assignment_batch WHERE batch_id=?::uuid",
+                Timestamp.class, completedBatchId), "COMPLETED 批次必须带 24 小时到期时间");
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM work_order_assignment_batch_item"
+                        + " WHERE batch_id=?::uuid AND expires_at IS NULL",
+                Integer.class, completedBatchId), "完成事务必须为全部项设置到期时间");
+
+        // V26 边界：RUNNING 必须 expires_at IS NULL，COMPLETED 必须非空
+        assertThrows(DataIntegrityViolationException.class, () -> seed.update(
+                "UPDATE work_order_assignment_batch SET expires_at=now()+interval '1 hour' WHERE batch_id=?::uuid", retainedBatchId));
+        assertThrows(DataIntegrityViolationException.class, () -> seed.update(
+                "UPDATE work_order_assignment_batch SET expires_at=NULL WHERE batch_id=?::uuid", completedBatchId));
+
+        // 长期化：批次、项、任务与 FailedTask 时间改到 100 天前
+        seed.update("UPDATE work_order_assignment_batch SET created_at=now()-interval '100 days' WHERE batch_id=?::uuid", retainedBatchId);
+        seed.update("UPDATE work_order_assignment_batch_item SET created_at=now()-interval '100 days' WHERE batch_id=?::uuid", retainedBatchId);
+        seed.update("UPDATE workflow_task SET created_at=now()-interval '100 days' WHERE correlation_id=?", retainedBatchId);
+        seed.update("UPDATE failed_task SET created_at=now()-interval '100 days', updated_at=now()-interval '100 days' WHERE id=?",
+                failedTaskId);
+
+        // 登记探针批次触发清理：未到期 COMPLETED 与长期 RUNNING/FAILED 数据都必须保留
+        String probeOneKey = "batch-probe-one-" + UUID.randomUUID();
+        mockMvc.perform(post("/api/v1/work-orders/batch-assignments").with(xsrf(manager))
+                        .header("Idempotency-Key", probeOneKey).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(java.util.Map.of("items", java.util.List.of(
+                                java.util.Map.of("workOrderId", TENANT_B_ORDER, "version", "0",
+                                        "itemIdempotencyKey", "item-probe-one-" + UUID.randomUUID(), "reason", "清理探针一"))))))
+                .andExpect(status().isAccepted());
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM work_order_assignment_batch WHERE batch_id=?::uuid",
+                Integer.class, completedBatchId), "未到期 COMPLETED 批次不得清理");
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM failed_task WHERE id=?", Integer.class, failedTaskId),
+                "长期待恢复 FailedTask 必须保留并可关联");
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM work_order_assignment_batch_item"
+                        + " WHERE batch_id=?::uuid AND status='PENDING'",
+                Integer.class, retainedBatchId), "未完成项必须保持 PENDING 可续跑");
+        JsonNode retainedProgress = json(mockMvc.perform(get("/api/v1/work-order-assignment-batches/" + retainedBatchId).with(xsrf(manager)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("RUNNING", retainedProgress.get("status").asText(), "长期 RUNNING 批次不得按年龄清理");
+        assertEquals("PENDING", retainedProgress.get("items").get(0).get("status").asText());
+
+        // 到期清理边界：COMPLETED 满 24 小时后由下一次登记物理删除批次头与项
+        seed.update("UPDATE work_order_assignment_batch SET completed_at=now()-interval '24 hours' - interval '1 second',"
+                + " expires_at=now()-interval '1 second' WHERE batch_id=?::uuid", completedBatchId);
+        seed.update("UPDATE work_order_assignment_batch_item SET expires_at=now()-interval '1 second' WHERE batch_id=?::uuid",
+                completedBatchId);
+        String probeTwoKey = "batch-probe-two-" + UUID.randomUUID();
+        mockMvc.perform(post("/api/v1/work-orders/batch-assignments").with(xsrf(manager))
+                        .header("Idempotency-Key", probeTwoKey).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(java.util.Map.of("items", java.util.List.of(
+                                java.util.Map.of("workOrderId", TENANT_B_ORDER, "version", "0",
+                                        "itemIdempotencyKey", "item-probe-two-" + UUID.randomUUID(), "reason", "清理探针二"))))))
+                .andExpect(status().isAccepted());
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM work_order_assignment_batch WHERE batch_id=?::uuid",
+                Integer.class, completedBatchId), "到期 COMPLETED 批次必须被物理清理");
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM work_order_assignment_batch_item WHERE batch_id=?::uuid",
+                Integer.class, completedBatchId), "到期批次的项必须级联清理");
+        mockMvc.perform(get("/api/v1/work-order-assignment-batches/" + completedBatchId).with(xsrf(manager)))
+                .andExpect(status().isNotFound());
+        assertEquals("RUNNING", seed.queryForObject("SELECT status FROM work_order_assignment_batch WHERE batch_id=?::uuid",
+                String.class, retainedBatchId), "清理不得误删 RUNNING 批次");
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM failed_task WHERE id=?", Integer.class, failedTaskId),
+                "清理不得误删失败任务");
+    }
+
+    @Test
+    void batchAssignmentRejectsRiskChangedItemsWithoutApprovalOrWorkItemSideEffects() throws Exception {
+        Auth owner = loginOwner();
+        Auth manager = loginManager();
+        UUID l2Order = seedBatchAssignableOrder(owner, "batch-risk-l2", "竞态 L2 样本");
+        UUID l3Order = seedBatchAssignableOrder(owner, "batch-risk-l3", "竞态 L3 样本");
+        String batchKey = "batch-risk-" + UUID.randomUUID();
+        String body = objectMapper.writeValueAsString(java.util.Map.of("items", java.util.List.of(
+                java.util.Map.of("workOrderId", l2Order, "version", "0",
+                        "itemIdempotencyKey", "item-risk-l2-" + UUID.randomUUID(), "reason", "风险竞态样本一"),
+                java.util.Map.of("workOrderId", l3Order, "version", "0",
+                        "itemIdempotencyKey", "item-risk-l3-" + UUID.randomUUID(), "reason", "风险竞态样本二"))));
+        JsonNode accepted = json(mockMvc.perform(post("/api/v1/work-orders/batch-assignments").with(xsrf(manager))
+                        .header("Idempotency-Key", batchKey).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isAccepted()).andReturn());
+        String batchId = accepted.get("batchId").asText();
+
+        // 登记后、Worker 处理前风险等级被并发改变（版本与状态不变）
+        seed.update("UPDATE work_order SET risk_level='EMERGENCY' WHERE id=?", l2Order);
+        seed.update("UPDATE work_order SET risk_level='L3_RISK' WHERE id=?", l3Order);
+        workerDispatcher.poll();
+
+        JsonNode result = json(mockMvc.perform(get("/api/v1/work-order-assignment-batches/" + batchId).with(xsrf(manager)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("COMPLETED", result.get("status").asText());
+        for (int position = 0; position < 2; position++) {
+            assertEquals("FAILED", result.get("items").get(position).get("status").asText());
+            assertEquals("STATE_CONFLICT", result.get("items").get(position).get("error").get("code").asText());
+        }
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM approval_request WHERE target_id IN (?,?)",
+                Integer.class, l2Order, l3Order), "风险竞态项不得创建 L2 审批");
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM work_item", Integer.class),
+                "风险竞态项不得创建 L3 人工工作项");
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM work_order_assignment WHERE work_order_id IN (?,?)",
+                Integer.class, l2Order, l3Order), "风险竞态项不得产生派单");
+        assertEquals(2, seed.queryForObject("SELECT count(*) FROM audit_event WHERE correlation_id=? AND result='REJECTED'",
+                Integer.class, batchId), "已分类失败项必须逐项审计");
+        assertEquals("PENDING_ASSIGNMENT", seed.queryForObject("SELECT status FROM work_order WHERE id=?", String.class, l2Order));
+        assertEquals("L3_RISK", seed.queryForObject("SELECT risk_level FROM work_order WHERE id=?", String.class, l3Order));
+
+        // 重放返回同一终态结果且无新副作用
+        JsonNode replay = json(mockMvc.perform(post("/api/v1/work-orders/batch-assignments").with(xsrf(manager))
+                        .header("Idempotency-Key", batchKey).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(batchId, replay.get("batchId").asText());
+        assertEquals("FAILED", replay.get("items").get(0).get("status").asText());
+        assertEquals(2, seed.queryForObject("SELECT count(*) FROM audit_event WHERE correlation_id=?", Integer.class, batchId));
+    }
+
+    private static int queryAsInt(Statement statement, String sql) throws SQLException {
+        try (java.sql.ResultSet rows = statement.executeQuery(sql)) {
+            rows.next();
+            return rows.getInt(1);
+        }
     }
 
     private Auth loginOwner() throws Exception { return login("/api/v1/auth/owner/login", "{\"phone\":\"13800000001\",\"password\":\"" + PASSWORD + "\"}"); }

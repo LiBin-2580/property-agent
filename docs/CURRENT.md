@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.40
+version: 1.131.60
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-28
+last_updated: 2026-09-29
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -47,6 +47,8 @@ related_documents:
   - docs/decisions/ADR-014-m4-customer-service-runtime-boundaries.md
   - docs/decisions/ADR-016-owner-repair-miniapp.md
   - docs/decisions/ADR-017-dcloud-build-security-exceptions.md
+  - docs/decisions/ADR-018-work-order-batch-reason-lifecycle.md
+  - docs/decisions/ADR-019-batch-assignment-manual-retry-limit.md
 ---
 
 # 当前项目状态
@@ -129,15 +131,15 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 
 ## 进行中
 
-- P014-UI-7 / UI-12 管理端 15 菜单：UI-7 的七页辅助区已补齐；UI-12 已实现账号同屏样板、管理端局部 Token 和 15 菜单默认首屏。2026-09-27 按负责人反馈完成台账导入、工作台、小区台账、业主联系人、业主账号、知识库、工单、对话列表/详情、Agent 控制、审批、催缴、收费标准、账单、审计及 V2 工单/催缴/账单/审计详情优化；负责人已确认本轮视觉验收全部通过。页面只展示当前真实接口数据，缺少的统计、时间、搜索口径不造数。P015 已完成 P014-API-01～32 第二轮源码、契约、Client、前端及 Active 需求静态复核，负责人于 2026-09-28 确认本轮 Gap Review 通过；源码核查不代表端点经过运行时验证。P016 工单重开确认 API-32 已在克隆隔离库完成 ROLE-001/002 成功写入、旧版本 409 及其他角色拒绝；原任务已归档，测试库已删除，常驻演示库未写入。B01 Phase 1 的 12.a/13.a 列表/详情和角色回归已完成。C01 的业务口径 blocker 已解决并通过 Spec Review/Coding Readiness；P016 B01 Phase 2 C01 已完成统计 API 与页面接线及验证，无 Schema 变化，具体结果见归档 C01 Spec。下一门槛为 Phase 3 记录 13.b 延期处置；22.a 尚未启动，22.b 批量语义仍待决。P015 Not Ready 保留为 Gap Review 现状；UI-7 与 UI-12 专项功能复核仍待补齐。
+- P014-UI-7 / UI-12 管理端 15 菜单：视觉工作继续按当前计划进行。P015 已完成 P014-API-01～32 第二轮源码、契约、Client、前端及 Active 需求静态复核，负责人于 2026-09-28 确认 Gap Review 通过；源码核查不代表端点运行时验证。P016 B01 Phase 1–5 已完成；13.b 延期且不计交付；22.a 自动化验证通过，完整写路径浏览器 E2E 和统计接口最新后端复验仍是负责人接受的既有遗留（负责人 2026-09-29 指示不做浏览器视觉验收）。22.b 同步方案 20 项 Testcontainers P95=3232ms 超门槛的实现事实保留，已按批准方案改为异步受理。负责人于 2026-09-29 确认异步 Worker、RUNNING 长期保留/完成后 24 小时清理、FailedTask correlationId 恢复、不设完成 SLA，接受 ADR-018 reason 暂存规则，并批准 ADR-019：仅批量派单可在自动上限后通过既有 Retry 最多提交 3 次，其他任务策略不变。Phase 5.5 验收于 2026-09-29 完成：RLS 跨租户/社区、租约过期重领与部分提交后中断恢复、24 小时清理边界与 FailedTask 长期保留、L2/L3 风险竞态均通过自动化用例（`WorkOrderIntegrationTest` 全类 40/40）；真实进程登录态端到端在一次性隔离库验证 202 → COMPLETED、逐项成功、无重复派单、审计关联与 payload 清理，隔离环境已清理，常驻演示库未写入。全量 `clean verify` 曾报 workorder↔workflow 模块环（`C03-BLK-MODULITH-001`），负责人批准方案 Z：`workorder.api` 新增 `BatchAssignmentTaskPort`（入队/清理，workflow 实现）与 `BatchAssignmentExecutionPort`（状态/续跑，workorder 实现），批量 TaskHandler 归入 `workflow`，依赖恢复 workflow → workorder.api 单向并同步 System Design §7.3（v1.1.9）；Modulith 结构验证与全量门禁通过。B01 待负责人确认关闭；P015 C / Not Ready 保留为 Gap Review 快照。
 - P013 业主/维修小程序（历史实施标签 P012）：首期已合入 main（PR #43）；正式录屏和 ADR-017 OSV 例外到期清理仍 Pending。小程序复用既有 API，不改变服务端业务权限；原业主/维修 Web 保留回退入口。
 - P012（三端可信智能运营视觉迁移）：**Active v1.2.1，待负责人确认移动端与三端收口边界**。已审计全局 Token、Element Plus 主题、字体依赖、37 个 Vue 文件和编码规范残留；管理端 P014 使用 Design System §6.1 局部原型蓝规则，业主/维修共享靛蓝不变。P012-UI-8/9 的未确认 Spec 已按负责人指示归档；登录与业主/维修 H5 未实施、未验收，后续是否新建任务待边界确认。
 
 ## 下一步
 
-1. **P016 B01 后续门槛**：C01 Phase 2 已完成；按路线记录 13.b 当前 B01 延期处置后，22.a 仍须完成自身 Spec Review/Coding Readiness 才能实施。当前不进入 22.a。P014-UI-7 / UI-12 的视觉和功能复核另行继续，不与本批混做。
+1. **P016 B01 收口**：Phase 5.5 验收完成（RLS、真实进程中断恢复、24 小时物理清理、登录态端到端与 TEST-WO-009 断言均有证据）；全量门禁发现的 workorder↔workflow 模块环已按负责人批准的方案 Z 解除（`workorder.api` 声明批量任务端口、TaskHandler 归 `workflow`），Modulith 与全量 `clean verify` 通过。B01 Phase 1–5 全部完成，待负责人确认关闭；关闭后按路线图启动 B02（身份、账号与运营审计）。22.a 完整写路径浏览器 E2E 和统计接口最新后端复验仍为负责人接受的既有遗留。
 2. **P012 移动端与三端收口**：负责人已指示归档未确认的 UI-8/9 Spec；相关登录和业主/维修 H5 清理未实施、未验收。确认是否建立新任务或调整最终收口边界后，再安排迁移与 Legacy 清零。
-3. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 `WORK_ITEM_COMPLETED / PENDING → DONE`；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
+3. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 WORK_ITEM_COMPLETED / PENDING → DONE；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
 4. **M9 性能与比赛交付**：人工证据完成后，启动容量、性能、eval、恢复演练和比赛交付包。
 
 ## 当前阻塞
@@ -145,6 +147,8 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - `BLK-DEL-003`（实现门禁）：M2 部分已关闭（2026-08-19），M3 部分已关闭（2026-08-20），M4 部分已关闭（2026-08-23），M5 部分已关闭（2026-08-26），M6 部分已关闭（2026-08-22），M7 部分随 P008 执行关闭；无未关闭阻塞。
 - `BLK-SYS-007`（真实 MiMo 联调）：**部分关闭（2026-08-23）**——网关连通成功 + 编造率 0 + 错误路径验证通过；P/R 未达标如实记录（精确率 0.692/召回率 0.667 < 0.90），不降阈值。图片多模态验证留 M9。
 - 无可靠来源的行业数字已排除出项目事实；效率和收益数字仅作为试点假设，不进入 V1 硬性验收。
+- **P016 B01 Phase 5 实施门禁：已解除（2026-09-29）。** 同步 20 项 P95=3232ms 超门槛的实现事实保留，异步受理方案已完成功能验收：3 次边界、并发原子性、授权/审计、attempts 约束、RLS、中断恢复与 24 小时清理均有自动化证据；真实会话登录态端到端通过。
+- **`C03-BLK-MODULITH-001`（已解决，2026-09-29）：** 全量 `clean verify` 曾报 Modulith 结构验证失败——`Cycle detected: Slice workflow -> Slice workorder -> Slice workflow`。按负责人批准的方案 Z：`workorder.api` 新增 `BatchAssignmentTaskPort`（入队、payload 清理，workflow 实现）与 `BatchAssignmentExecutionPort`（批次状态、续跑，workorder 实现），批量 TaskHandler 归 `workflow` 模块；依赖恢复 workflow → workorder.api 单向，System Design §7.3 与修订记录同步（v1.1.9）。`ModulithStructureTest` 与全量门禁通过。
 
 ## 活跃计划
 
@@ -163,9 +167,9 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均验收完成）
 - `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.2；小程序首期已合入 main，正式录屏与 OSV 例外清理 Pending）
 - `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.29；七页返工已获签收，UI-7 复核与 UI-12 功能复核进行中；P015 API Gap Review 本轮已通过，P016 API-32 与 C01 Phase 2 已完成）
-- `docs/plans/active/P015-admin-api-gap-review.md`（Active v1.2.1；P014-API-01～32 第二轮现状复核已通过；A 项后续逐个建任务 Spec，B/C 项先补 Active 产品事实）
-- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.5.4；Candidate 与批次顺序不变；B01 Phase 1、Phase 2 C01 已完成，下一门槛为 Phase 3）
-- `tasks/P016-B01-work-orders.md`、`tasks/completed/P016-B01-C01-work-order-sla-statistics.md`（B01 主 Spec 进行中；C01 已完成归档）
+- `docs/plans/active/P015-admin-api-gap-review.md`（Active v1.2.3；P014-API-01～32 第二轮现状复核已通过；A 项后续逐个建任务 Spec，B/C 项先补 Active 产品事实）
+- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.7.6；B01 Phase 1–5 验收完成，模块环按方案 Z 解除、全量门禁通过，待负责人确认关闭）
+- `tasks/P016-B01-work-orders.md`、`tasks/P016-B01-C03-batch-work-order-assignment.md`、`tasks/completed/P016-B01-C01-work-order-sla-statistics.md`、`tasks/completed/P016-B01-C02-work-order-decision-evidence.md`（B01 主 Spec 与 C03 Phase 5.5 验收完成，模块环已按方案 Z 解除，待负责人确认关闭；C01 已完成，C02 延期且不计交付）
 - `tasks/completed/P016-API-01-work-order-reopen-confirmation.md`（API-32 隔离手验通过并归档）
 - `tasks/completed/P010-uat-issue-tracker.md`（负责人指示归档；代码与自动验证完成，真实样本人工验收仍 Pending）
 - `tasks/completed/P012-UI-8-login-mobile-shells.md`、`tasks/completed/P012-UI-9-owner-repair-pages.md`（负责人指示归档未确认 Spec；未实施/未验收）
@@ -173,19 +177,19 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 ## 当前验证状态
 
 - Git：`origin/main` 最新为 PR #40 合并（`5798e9e`，P009 UAT 收尾与 P010-01~15 修复、安全扫描修复已合入）；工作分支 `feat/m8-agent-governance-operations` 已全部合入 main。
-- 文档体系：全部稳定文档 Active，追踪矩阵 87 行 `Ready`，无未关闭阻塞级问题；三端视觉基线为 Design System v2.0.2，管理端已完成可信智能视觉迁移，业主端/维修端与登录页仍由 P012 收口。
+- 文档体系：PRD、Product Design、Domain Model v1.1.4、System Design v1.1.9、OpenAPI v1.1.17、Quality Spec v1.4.14、Traceability v1.1.12 与 ADR-018/019 已同步确认 reason 生命周期、批量派单最多 3 次独立人工 Retry、Phase 5.5 验收证据及方案 Z 模块边界。业务规则与实现门禁均无未决阻塞；B01 待负责人确认关闭。
 - 产品代码基线：
-  - Java：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9，Modulith 模块结构验证通过；Flyway V1~V24.4 已落地，`application_role` 无 BYPASSRLS 受 RLS 约束。
-  - 前端：Vue 3.5.41 + Vite 7.3.6 + Element Plus 2.14.4，`vue-tsc`/ESLint/build 全绿；`packages/api-client` 生成 Client 入 Git，`check:client` 通过。
+  - Java：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9；P016-B01-C03 新增 V25/V26/V27，空库迁移至 V27（`MigrationTest` 31 项迁移计数）；`WorkOrderIntegrationTest` 全类 40/40（含 RLS、中断恢复、清理边界、风险竞态与既有单笔/角色/Tenant 回归）；**Modulith 模块结构验证通过**（模块环按方案 Z 解除：`workorder.api` 声明批量任务端口、批量 TaskHandler 归 `workflow`）；全量 `clean verify` 758/758，0 failure/error/skip，JAR 生成。
+  - 前端：Vue 3.5.41 + Vite 7.3.6 + Element Plus 2.14.4，Web 143/143、typecheck/lint/build 全绿；批量派单真实会话登录态端到端在一次性隔离库通过（202 → COMPLETED、逐项成功、无重复派单、审计与 payload 断言）；生成 Client 前后哈希一致。`check:client` 与 HEAD 比较因工作区已有预期生成差异而返回非零（生成确定性由前后哈希一致证明）。
   - Agent Runtime：Python 3.13.12 + FastAPI + LangGraph 1.2.10，`ruff`/`mypy`/`pytest`（130 个）全绿；`serviceAuth` 契约两端落地；Model Gateway 完成真实 HTTP mock 网关连通验证。
 - 测试基线：
-  - Java：2026-09-15 P010-15 最终统一门禁 731/731，0 failure/error/skip（含公开 `POST /payments` 审计失败整事务回滚回归，此前 Worker 生命周期 3 项既有失败未复现）；2026-09-14 P010-12 Review 后曾为 718/718。
+  - Java：**2026-09-29 P016 B01 C03 全量 `clean verify` 758/758，0 failure/error/skip，JAR 生成**（含 `ModulithStructureTest` 模块结构、`WorkOrderIntegrationTest` 40/40、`AgentBridgeIntegrationTest`、`FailedTaskReliabilityIntegrationTest`、`MigrationTest` 31 项迁移计数）；2026-09-15 P010-15 统一门禁 731/731；2026-09-14 P010-12 Review 后曾为 718/718。
   - 2026-09-13 UAT 修复 Java：首次完整门禁 710 项中 2 项既有 Worker 时序失败，该类单独复跑 3/3；第二次完整门禁 710/710。
   - 2026-09-14 Review follow-up Java：受影响专项 101/101；首次完整 714 项有 1 项旧测试夹具未适配新必填来源字段及 2 项 Worker 时序抖动，修正夹具并复跑安全+Worker 4/4；最终 `clean verify` 714/714，0 failure/error/skip，JAR 生成。
-  - Web：2026-09-28 P016 C01 统计接线：23 个测试文件、136/136 通过，typecheck、lint、build 通过；OpenAPI 校验通过（71 条既有 warning）。生成 Client 重新生成稳定，确认 Index 原为空后临时暂存生成文件执行 `check:client` 通过，随后撤销暂存。Java Clock 固定时刻下 `WorkOrderIntegrationTest` 29/29 通过，统计专项 2/2。P016 API-32 克隆隔离库手工验收已通过，详见归档任务；常驻演示库未写入。2026-09-25 P013-7 本地真实 API 验收与 P013-8b 待审批修复后全量 130/130（22 个测试文件）；typecheck、build、diff check 通过；lint exit 0（55 warnings）；构建产物已移除 Inter Tight。工作台、工单列表、Agent 控制/失败任务三类 1440×900 截图、焦点环与无横向溢出检查完成；待审批摘要/队列差异已修复。P013-7 随后修正危险色、量化代表性 Token 对比度并复核 L1/L2/L3、Agent 事实源码；负责人接受现有证据并豁免修色后认证态截图与逐页复验。P013 已验收归档。P014-UI-7 Web 全量门禁 131/131，typecheck/build 通过、Lint 0 error/55 条既有 warning。
+  - Web：2026-09-29 P016 B01 C03：全量 24 个测试文件、143/143 通过，typecheck、lint、build 通过；OpenAPI 校验通过（71 条既有 warning）；生成 Client 连续生成哈希一致。Java `WorkOrderIntegrationTest`、`FailedTaskReliabilityIntegrationTest`、`AgentBridgeIntegrationTest` 合计 62/62 通过，随后人工 Retry 并发边界专项 1/1 通过。2026-09-28 P016 C01 统计接线 Java `WorkOrderIntegrationTest` 29/29、统计专项 2/2；P016 API-32 克隆隔离库手工验收已通过，详见归档任务；常驻演示库未写入。此前 P013/P014 验证记录保留为历史。
   - Python：2026-09-15 当前完整门禁 130/130、ruff、mypy 通过；覆盖结构化拒绝传播、账单唯一选择及日期/金额消歧。
   - OpenAPI/Client：v1.1.9 校验通过（72 个现存 lint warning），Client 已按管理看板待审批可见范围说明重新生成。
-  - Migration：V1~V24.4 全部通过。
+   - Migration：既有 V1~V24.4 基线通过；P016-B01-C03 V25/V26/V27 随本次提交入库，`MigrationTest.emptyDatabaseMigratesSuccessfully` 更新为 31 项并通过；V27 约束、独立跨 Tenant/Community RLS 与 24 小时清理边界均已由集成测试验证。
 - CI 流水线（`.github/workflows/ci.yml`）按 Quality Spec §18 编排，PR/主干阻塞失败阻止合并。
 - M1 验收（2026-08-12）：P002-M1-6 人工验收清单 A—D 全部通过。P001 归档。
 - M2 验收（2026-08-19，P003-M2-6）：US-001/US-002 完整链路通过，AC-001~005/AC-028 验收完成。P003 归档。
