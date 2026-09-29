@@ -176,7 +176,7 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 
 ## 当前验证状态
 
-- Git：`origin/main` 最新为 PR #40 合并（`5798e9e`，P009 UAT 收尾与 P010-01~15 修复、安全扫描修复已合入）；工作分支 `feat/m8-agent-governance-operations` 已全部合入 main。
+- Git：`origin/main` 最新为 PR #48 合并（`79f9bf6`，M9 容量与性能交付）；当前工作分支 `codex/admin-api-implementation`（P016 B01 批量派单实现 `ceff78a`、B01 关闭 `fc87082` 与 main 合并 `00b812f` 已推送 `origin`，尚未合入 main）；本地 `main` 已同步至 `79f9bf6`。
 - 文档体系：PRD、Product Design、Domain Model v1.1.4、System Design v1.1.9、OpenAPI v1.1.17、Quality Spec v1.4.14、Traceability v1.1.12 与 ADR-018/019 已同步确认 reason 生命周期、批量派单最多 3 次独立人工 Retry、Phase 5.5 验收证据及方案 Z 模块边界。B01 已关闭；P016 下一批为 B02。
 - 产品代码基线：
   - Java：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9；P016-B01-C03 新增 V25/V26/V27，空库迁移至 V27（`MigrationTest` 31 项迁移计数）；`WorkOrderIntegrationTest` 全类 40/40（含 RLS、中断恢复、清理边界、风险竞态与既有单笔/角色/Tenant 回归）；**Modulith 模块结构验证通过**（模块环按方案 Z 解除：`workorder.api` 声明批量任务端口、批量 TaskHandler 归 `workflow`）；全量 `clean verify` 758/758，0 failure/error/skip，JAR 生成。
