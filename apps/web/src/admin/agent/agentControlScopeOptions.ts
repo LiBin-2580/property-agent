@@ -57,7 +57,7 @@ export async function loadScopeOptionPage(
     }
   }
 
-  const { data } = await listCollectionTasks({ query })
+  const { data } = await listCollectionTasks({ query: { ...query, status: 'ACTIVE' } })
   return {
     items: (data?.items ?? []).map((task: CollectionTaskResponse) => ({
       value: task.id,

@@ -24,3 +24,9 @@ export function getAllowedScopes(roles: string[]): AgentControlScope[] {
 export function canPauseScope(roles: string[], scopeType: string): boolean {
   return getAllowedScopes(roles).includes(scopeType as AgentControlScope)
 }
+
+export function canOperateFailedTaskDomain(roles: string[], businessDomain: string): boolean {
+  if (roles.includes('ROLE-001')) return true
+  if (roles.includes('ROLE-002') && businessDomain === 'CUSTOMER_SERVICE') return true
+  return roles.includes('ROLE-003') && ['BILLING', 'COLLECTION'].includes(businessDomain)
+}

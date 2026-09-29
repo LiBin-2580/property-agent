@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { approveApprovalRequest, getApprovalRequest, listApprovalRequests, listInternalAccounts, rejectApprovalRequest, returnApprovalRequest, withdrawApprovalRequest, type ApprovalRequestResponse, type InternalAccountResponse } from '@property-agent/api-client'
 import { useAuthStore } from '@/stores/auth'
-import { errorMessage } from '@/shared/api/errors'
+import { errorMessage, isStateOrVersionConflict } from '@/shared/api/errors'
 import { canApproveApproval, canWithdrawApproval } from './approvalPermissions'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 
@@ -14,6 +14,7 @@ const repairers = ref<InternalAccountResponse[]>([])
 const repairerId = ref<string | null>(null)
 const tab = ref<'pending' | 'all' | 'mine'>('pending')
 const page = ref(1), total = ref(0), loading = ref(false), dialog = ref(false)
+const pendingAction = ref<'approve' | 'reject' | 'return' | 'withdraw' | null>(null)
 const statsLoaded = ref(false)
 const limit = 10
 const summaryStats = computed(() => [
@@ -47,9 +48,21 @@ async function load() {
   }
 }
 async function open(item: ApprovalRequestResponse) { repairerId.value = null; try { const { data } = await getApprovalRequest({ path: { requestId: item.id } }); selected.value = data || item; dialog.value = true } catch (e) { ElMessage.error(errorMessage(e, '加载审批详情失败')) } }
+async function refreshApproval(requestId: string) {
+  await load()
+  try {
+    const { data } = await getApprovalRequest({ path: { requestId } })
+    selected.value = data || null
+    dialog.value = Boolean(data)
+  } catch {
+    selected.value = null
+    dialog.value = false
+  }
+}
 async function decide(kind: 'approve' | 'reject' | 'return' | 'withdraw') {
-  if (!selected.value) return
+  if (!selected.value || pendingAction.value) return
   const requestId = selected.value.id
+  pendingAction.value = kind
   try {
     if (kind === 'withdraw') {
       await withdrawApprovalRequest({ path: { requestId }, headers: { 'If-Match': selected.value.version || '0' } })
@@ -70,20 +83,24 @@ async function decide(kind: 'approve' | 'reject' | 'return' | 'withdraw') {
         await returnApprovalRequest(base)
       }
     }
-    await load()
-    const refreshed = items.value.find((item) => item.id === requestId)
-    if (refreshed) await open(refreshed)
+    await refreshApproval(requestId)
   } catch (e) {
     if (e instanceof Error && e.name === 'CanceledError') return
     ElMessage.error(errorMessage(e, '审批操作失败'))
-    if (errorMessage(e, '').includes('状态')) {
-      await load()
-      const refreshed = items.value.find((item) => item.id === requestId)
-      if (refreshed) await open(refreshed)
+    if (isStateOrVersionConflict(e)) {
+      await refreshApproval(requestId)
     }
+  } finally {
+    pendingAction.value = null
   }
 }
-async function loadRepairers() { try { const { data } = await listInternalAccounts({ query: { role: 'ROLE-004', status: 'ACTIVE', offset: 0, limit: 100 } }); repairers.value = data?.items || [] } catch (e) { ElMessage.error(errorMessage(e, '加载维修人员失败')) } }
+async function loadRepairers() {
+  if (!(auth.user?.roles || []).includes('ROLE-001')) {
+    repairers.value = []
+    return
+  }
+  try { const { data } = await listInternalAccounts({ query: { role: 'ROLE-004', status: 'ACTIVE', offset: 0, limit: 100 } }); repairers.value = data?.items || [] } catch (e) { ElMessage.error(errorMessage(e, '加载维修人员失败')) }
+}
 onMounted(async () => {
   await auth.fetchMe()
   await Promise.all([load(), loadRepairers()])
@@ -158,10 +175,10 @@ onMounted(async () => {
             </el-descriptions-item>
           </el-descriptions>
           <div v-if="!terminal(selected.status)" class="detail-actions">
-            <el-button v-if="canApproveApproval(auth.user?.roles || [], selected)" type="primary" @click="decide('approve')">批准</el-button>
-            <el-button v-if="canApproveApproval(auth.user?.roles || [], selected)" type="warning" plain @click="decide('return')">退回</el-button>
-            <el-button v-if="canApproveApproval(auth.user?.roles || [], selected)" type="danger" plain @click="decide('reject')">拒绝</el-button>
-            <el-button v-if="canWithdrawApproval(auth.user?.roles || [], selected, auth.user?.accountId || '')" @click="decide('withdraw')">撤回</el-button>
+            <el-button v-if="canApproveApproval(auth.user?.roles || [], selected)" type="primary" :loading="pendingAction === 'approve'" :disabled="pendingAction !== null" @click="decide('approve')">批准</el-button>
+            <el-button v-if="canApproveApproval(auth.user?.roles || [], selected)" type="warning" plain :loading="pendingAction === 'return'" :disabled="pendingAction !== null" @click="decide('return')">退回</el-button>
+            <el-button v-if="canApproveApproval(auth.user?.roles || [], selected)" type="danger" plain :loading="pendingAction === 'reject'" :disabled="pendingAction !== null" @click="decide('reject')">拒绝</el-button>
+            <el-button v-if="canWithdrawApproval(auth.user?.roles || [], selected, auth.user?.accountId || '')" :loading="pendingAction === 'withdraw'" :disabled="pendingAction !== null" @click="decide('withdraw')">撤回</el-button>
           </div>
         </template>
         <div v-else class="detail-empty" role="status">
