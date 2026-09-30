@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.14
+version: 1.4.15
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -174,8 +174,9 @@ related_documents:
 | TEST-REL-002 | 失败降级与接管：失败→接管、失败→重试、重复请求、不可重试、业务状态变化、来源任务不存在 |
 | TEST-REL-003 | 审计关联：correlationId 贯穿同一业务链 |
 | TEST-E2E-001 | US-010 黄金场景全 10 步（mock 网关）：关联 ID、暂停/恢复、审批、维修、承诺和审计 |
-| Dashboard | 查询失败降级为明确不可用，不伪造 0；金额 Decimal 字符串；pendingWorkItems 按本人可处理；其他按角色域汇总 |
+| Dashboard | 查询失败降级为明确不可用，不伪造 0；金额 Decimal 字符串；pendingWorkItems 按当前账号角色可见范围（FR-OPS-004）；其他按角色域汇总 |
 | TEST-OPS-001 | Dashboard `pendingApprovals` 与同身份 `scope=pending` 队列 `total` 一致；覆盖 ROLE-001 不计入不可见财务审批、ROLE-002 本人发起范围、ROLE-003 财务范围、多角色并集、无审批读取范围计 0，以及查询失败返回 unavailable/null |
+| TEST-OPS-002 | 管理工作台“我的待办”列表复用 `listMyWorkItems`，条目与 `total` 跟同身份可见范围一致：ROLE-001 全域、ROLE-002 客服域、ROLE-003 计费与催缴域、ROLE-004 工单域，多角色并集，不按个人指派过滤；覆盖状态筛选、分页偏移与总数、空态、查询失败不伪造 0、跨 Tenant 隔离及无写请求 |
 | Audit | 角色域裁剪：ROLE-001 全域、ROLE-002 CUSTOMER_SERVICE、ROLE-003 BILLING/COLLECTION、ROLE-004 WORK_ORDER(subjectActorId=本人)、多角色并集；审批事件域按目标对象归属（WORK_ORDER_ASSIGNMENT→WORK_ORDER、COLLECTION_RESUME/LETTER_SEND→COLLECTION、通用 APPROVAL 仅 ROLE-001）；SECURITY 域 ROLE-001 全量/其他仅本人；错误域映射不得扩大权限；不可修改/删除 |
 
 ## 10. 权限与租户隔离测试
@@ -361,7 +362,7 @@ related_documents:
 | TEST-AGENT-xxx | Agent eval 用例组 | TEST-AGENT-001~005（对应 Agent Spec §12.1 七类用例组，可扩展） |
 | TEST-E2E-xxx | 端到端 | TEST-E2E-001~003 |
 | TEST-UAT-xxx | 人工验收 | TEST-UAT-001~003 |
-| TEST-OPS-xxx | 运营看板 | TEST-OPS-001 |
+| TEST-OPS-xxx | 运营看板 | TEST-OPS-001、TEST-OPS-002 |
 | TEST-MP-xxx | 业主与维修小程序 | TEST-MP-001~007 |
 
 ## 22. Blocking 与假设
@@ -426,3 +427,4 @@ related_documents:
 - 2026-09-29：负责人接受 reason 暂存例外及未完成批次无固定期限保留后果；TEST-WO-009 增加 WorkflowTask/Retry payload 生命周期、完成时清除、接口/日志/审计脱敏及既有派单记录保留断言（v1.4.11，P016-B01-C03）。
 - 2026-09-29：TEST-WO-009 增加批次完成与 payload tombstone 原子提交/回滚、提交后重投幂等断言。实现复验登记 C03-BLK-RETRY-001；负责人确认仅批量派单可额外人工 Retry 3 次后，新增限额、并发、审计和其他任务类型隔离验证（v1.4.13，P016-B01-C03 / ADR-019）。
 - 2026-09-29：B01 Phase 5.5 验收完成：RLS 跨 Tenant/Community（数据库级读写 + 接口级 404 隐藏）、租约过期重领与部分提交后中断恢复（无重复副作用、payload tombstone）、24 小时清理边界与长期 FailedTask 保留、L2/L3 风险竞态无审批/工作项副作用五项集成用例通过（`WorkOrderIntegrationTest` 全类 40/40）；真实进程登录态端到端在一次性隔离库验证 202 → COMPLETED、逐项成功、审计关联与 payload 清理。TEST-WO-009 断言均有验收证据。同轮全量 `clean verify` 曾报 workorder↔workflow 模块环（C03-BLK-MODULITH-001），负责人批准方案 Z（`workorder.api` 声明批量任务端口、批量 TaskHandler 归 workflow）解环后，Modulith 结构验证与全量门禁通过（v1.4.14，P016-B01-C03）。
+- 2026-09-30：负责人确认 FR-OPS-004“我的待办”为角色可见范围语义（ROLE-001 全域/002 客服/003 计费与催缴/004 工单，多角色并集，不按个人指派）；修正 Dashboard 指标口径并新增 TEST-OPS-002 覆盖工作台待办列表的范围、分页、空态、失败与跨租户（v1.4.15，P016-B02-C01）。

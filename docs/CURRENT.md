@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.62
+version: 1.131.63
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -132,13 +132,13 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 ## 进行中
 
 - P014-UI-7 / UI-12 管理端 15 菜单：视觉工作继续按当前计划进行。P015 已完成 P014-API-01～32 第二轮源码、契约、Client、前端及 Active 需求静态复核，负责人于 2026-09-28 确认 Gap Review 通过；源码核查不代表端点运行时验证。P016 B01 Phase 1–5 已完成并于 2026-09-29 关闭；13.b 延期且不计交付；22.a 自动化验证通过，完整写路径浏览器 E2E 和统计接口最新后端复验仍是负责人接受的既有遗留（负责人 2026-09-29 指示不做浏览器视觉验收）。22.b 同步方案 20 项 Testcontainers P95=3232ms 超门槛的实现事实保留，已按批准方案改为异步受理。负责人于 2026-09-29 确认异步 Worker、RUNNING 长期保留/完成后 24 小时清理、FailedTask correlationId 恢复、不设完成 SLA，接受 ADR-018 reason 暂存规则，并批准 ADR-019：仅批量派单可在自动上限后通过既有 Retry 最多提交 3 次，其他任务策略不变。Phase 5.5 验收于 2026-09-29 完成：RLS 跨租户/社区、租约过期重领与部分提交后中断恢复、24 小时清理边界与 FailedTask 长期保留、L2/L3 风险竞态均通过自动化用例（`WorkOrderIntegrationTest` 全类 40/40）；真实进程登录态端到端在一次性隔离库验证 202 → COMPLETED、逐项成功、无重复派单、审计关联与 payload 清理，隔离环境已清理，常驻演示库未写入。全量 `clean verify` 曾报 workorder↔workflow 模块环（`C03-BLK-MODULITH-001`），负责人批准方案 Z：`workorder.api` 新增 `BatchAssignmentTaskPort`（入队/清理，workflow 实现）与 `BatchAssignmentExecutionPort`（状态/续跑，workorder 实现），批量 TaskHandler 归入 `workflow`，依赖恢复 workflow → workorder.api 单向并同步 System Design §7.3（v1.1.9）；Modulith 结构验证与全量门禁通过。P015 C / Not Ready 保留为 Gap Review 快照。
-- P016 B02（身份、账号与运营审计）：主 Batch Spec 与 C01～C10 Child Spec 草案已完成并自查 Review，负责人 Review 待完成。Review 发现 C01 `FR-OPS-004` 本人待办要求与现有 WorkItem ROLE-001/002/003 全业务域查询语义冲突；C01-BLK-001 待负责人决定。C02 可单独提交 Review；C03～C10 规则未确认，均 Not Ready，不进入代码实施。
+- P016 B02（身份、账号与运营审计）：主 Batch Spec 与 C01～C10 Child Spec 已完成作者自查 Review。负责人于 2026-09-30 确认 FR-OPS-004“我的待办”为角色可见范围语义（ROLE-001 全域 / ROLE-002 客服域 / ROLE-003 计费与催缴域 / ROLE-004 工单域，多角色并集，不按个人指派过滤），关闭 `C01-BLK-001`；服务端 `WorkItemQueryService` 已统一为可见域并集，管理端 `AdminHome.vue` 新增“我的待办”面板并补前端测试，C01 待负责人验收。C02 待负责人 Review；C03～C10 规则未确认，均 Not Ready，不进入代码实施。
 - P013 业主/维修小程序（历史实施标签 P012）：首期已合入 main（PR #43）；正式录屏和 ADR-017 OSV 例外到期清理仍 Pending。小程序复用既有 API，不改变服务端业务权限；原业主/维修 Web 保留回退入口。
 - P012（三端可信智能运营视觉迁移）：**Active v1.2.1，待负责人确认移动端与三端收口边界**。已审计全局 Token、Element Plus 主题、字体依赖、37 个 Vue 文件和编码规范残留；管理端 P014 使用 Design System §6.1 局部原型蓝规则，业主/维修共享靛蓝不变。P012-UI-8/9 的未确认 Spec 已按负责人指示归档；登录与业主/维修 H5 未实施、未验收，后续是否新建任务待边界确认。
 
 ## 下一步
 
-1. **P016 B02（身份、账号与运营审计）**：B01 已关闭；B02 主 Spec 和 C01～C10 草案已完成作者自查 Review，待负责人 Review。先决定 C01-BLK-001（本人 WorkItem 的逐角色范围）并确认 C02 接线 Spec；C03～C10 在各自规则确认前保持 Not Ready。B02 整体未达到 Coding Ready，本轮未执行代码。
+1. **P016 B02（身份、账号与运营审计）**：B01 已关闭；B02 主 Spec 与 C01～C10 已完成作者自查 Review。`C01-BLK-001` 已由负责人 2026-09-30 决策为角色可见范围语义并完成实施（服务端可见域并集 + 工作台“我的待办”面板 + 前端测试），待负责人验收；随后按 Phase 1 顺序处理 C02（账号最近登录接线，待 Review），C03～C10 在各自规则确认前保持 Not Ready。
 2. **P012 移动端与三端收口**：负责人已指示归档未确认的 UI-8/9 Spec；相关登录和业主/维修 H5 清理未实施、未验收。确认是否建立新任务或调整最终收口边界后，再安排迁移与 Legacy 清零。
 3. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 WORK_ITEM_COMPLETED / PENDING → DONE；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
 4. **M9 性能与比赛交付**：人工证据完成后，启动容量、性能、eval、恢复演练和比赛交付包。
@@ -150,7 +150,7 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - 无可靠来源的行业数字已排除出项目事实；效率和收益数字仅作为试点假设，不进入 V1 硬性验收。
 - **P016 B01 Phase 5 实施门禁：已解除（2026-09-29）。** 同步 20 项 P95=3232ms 超门槛的实现事实保留，异步受理方案已完成功能验收：3 次边界、并发原子性、授权/审计、attempts 约束、RLS、中断恢复与 24 小时清理均有自动化证据；真实会话登录态端到端通过。
 - **`C03-BLK-MODULITH-001`（已解决，2026-09-29）：** 全量 `clean verify` 曾报 Modulith 结构验证失败——`Cycle detected: Slice workflow -> Slice workorder -> Slice workflow`。按负责人批准的方案 Z：`workorder.api` 新增 `BatchAssignmentTaskPort`（入队、payload 清理，workflow 实现）与 `BatchAssignmentExecutionPort`（批次状态、续跑，workorder 实现），批量 TaskHandler 归 `workflow` 模块；依赖恢复 workflow → workorder.api 单向，System Design §7.3 与修订记录同步（v1.1.9）。`ModulithStructureTest` 与全量门禁通过。
-- **P016 B02 Blocker：** `C01-BLK-001`——FR-OPS-004 要求“分配给自己的待办”，但当前 `WorkItemQueryService` 对 ROLE-001 返回全域、ROLE-002/003 返回各自业务域全量，只有 ROLE-004 的 WORK_ORDER 按本人过滤。负责人确认逐角色预期并更新权威文档前，C01 不得编码。C03～C10 的产品规则 Blocker 分别记录在 Child Spec。
+- **P016 B02 Blocker：** `C01-BLK-001` **已解决（2026-09-30）**——负责人确认“我的待办”为角色可见范围语义：ROLE-001 全域、ROLE-002 客服域、ROLE-003 计费与催缴域、ROLE-004 工单域，多角色并集，不按个人指派过滤（WorkItem 写入侧无指派来源）；PRD/Product Design/Quality/Traceability 已同步，服务端与工作台已按该语义实施。C03～C10 的产品规则 Blocker 分别记录在 Child Spec。
 
 ## 活跃计划
 
@@ -180,16 +180,16 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 ## 当前验证状态
 
 - Git：`origin/main` 最新为 PR #48 合并（`79f9bf6`，M9 容量与性能交付）；当前工作分支 `codex/admin-api-implementation`（P016 B01 批量派单实现 `ceff78a`、B01 关闭 `fc87082` 与 main 合并 `00b812f` 已推送 `origin`，尚未合入 main）；本地 `main` 已同步至 `79f9bf6`。
-- 文档体系：PRD、Product Design、Domain Model v1.1.4、System Design v1.1.9、OpenAPI v1.1.17、Quality Spec v1.4.14、Traceability v1.1.12 与 ADR-018/019 已同步确认 reason 生命周期、批量派单最多 3 次独立人工 Retry、Phase 5.5 验收证据及方案 Z 模块边界。B01 已关闭；P016 下一批为 B02。
+- 文档体系：PRD v1.1.10、Product Design v1.1.13、Domain Model v1.1.4、System Design v1.1.9、OpenAPI v1.1.17、Quality Spec v1.4.15、Traceability v1.1.13 与 ADR-018/019 已同步确认 reason 生命周期、批量派单最多 3 次独立人工 Retry、Phase 5.5 验收证据、方案 Z 模块边界及 FR-OPS-004“我的待办”角色可见范围。B01 已关闭；B02 C01 实施完成待验收，C02 待 Review，C03～C10 Not Ready。
 - 产品代码基线：
-  - Java：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9；P016-B01-C03 新增 V25/V26/V27，空库迁移至 V27（`MigrationTest` 31 项迁移计数）；`WorkOrderIntegrationTest` 全类 40/40（含 RLS、中断恢复、清理边界、风险竞态与既有单笔/角色/Tenant 回归）；**Modulith 模块结构验证通过**（模块环按方案 Z 解除：`workorder.api` 声明批量任务端口、批量 TaskHandler 归 `workflow`）；全量 `clean verify` 758/758，0 failure/error/skip，JAR 生成。
-  - 前端：Vue 3.5.41 + Vite 7.3.6 + Element Plus 2.14.4，Web 143/143、typecheck/lint/build 全绿；批量派单真实会话登录态端到端在一次性隔离库通过（202 → COMPLETED、逐项成功、无重复派单、审计与 payload 断言）；生成 Client 前后哈希一致。`check:client` 与 HEAD 比较因工作区已有预期生成差异而返回非零（生成确定性由前后哈希一致证明）。
+  - Java：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9；P016-B01-C03 新增 V25/V26/V27，空库迁移至 V27（`MigrationTest` 31 项迁移计数）；`WorkOrderIntegrationTest` 全类 40/40（含 RLS、中断恢复、清理边界、风险竞态与既有单笔/角色/Tenant 回归）；**Modulith 模块结构验证通过**（模块环按方案 Z 解除：`workorder.api` 声明批量任务端口、批量 TaskHandler 归 `workflow`）；P016-B02-C01 已把 `WorkItemQueryService` 统一为角色可见域并集（ROLE-001 全域、ROLE-002 客服域、ROLE-003 计费与催缴域、ROLE-004 工单域，多角色并集，不按 `assignedToId` 过滤）；全量 `clean verify` 758/758，0 failure/error/skip，JAR 生成。
+  - 前端：Vue 3.5.41 + Vite 7.3.6 + Element Plus 2.14.4，Web 30 个测试文件 181/181、typecheck/lint/build 全绿；管理端工作台新增“我的待办”面板（复用生成 Client `listMyWorkItems`，P016-B02-C01）；批量派单真实会话登录态端到端在一次性隔离库通过（202 → COMPLETED、逐项成功、无重复派单、审计与 payload 断言）；生成 Client 前后哈希一致。`check:client` 与 HEAD 比较因工作区已有预期生成差异而返回非零（生成确定性由前后哈希一致证明）。
   - Agent Runtime：Python 3.13.12 + FastAPI + LangGraph 1.2.10，`ruff`/`mypy`/`pytest`（130 个）全绿；`serviceAuth` 契约两端落地；Model Gateway 完成真实 HTTP mock 网关连通验证。
 - 测试基线：
-  - Java：**2026-09-29 P016 B01 C03 全量 `clean verify` 758/758，0 failure/error/skip，JAR 生成**（含 `ModulithStructureTest` 模块结构、`WorkOrderIntegrationTest` 40/40、`AgentBridgeIntegrationTest`、`FailedTaskReliabilityIntegrationTest`、`MigrationTest` 31 项迁移计数）；2026-09-15 P010-15 统一门禁 731/731；2026-09-14 P010-12 Review 后曾为 718/718。
+  - Java：**2026-09-30 P016 B02 C01 全量 `clean verify` 758/758，0 failure/error/skip，JAR 生成**（含 `WorkItemControllerIntegrationTest` 13/13 的角色可见域语义与既有 B01 用例）；2026-09-29 P016 B01 C03 全量 758/758（含 `ModulithStructureTest`、`WorkOrderIntegrationTest` 40/40、`MigrationTest` 31 项迁移计数）；2026-09-15 P010-15 统一门禁 731/731；2026-09-14 P010-12 Review 后曾为 718/718。
   - 2026-09-13 UAT 修复 Java：首次完整门禁 710 项中 2 项既有 Worker 时序失败，该类单独复跑 3/3；第二次完整门禁 710/710。
   - 2026-09-14 Review follow-up Java：受影响专项 101/101；首次完整 714 项有 1 项旧测试夹具未适配新必填来源字段及 2 项 Worker 时序抖动，修正夹具并复跑安全+Worker 4/4；最终 `clean verify` 714/714，0 failure/error/skip，JAR 生成。
-  - Web：2026-09-29 P016 B01 C03：全量 24 个测试文件、143/143 通过，typecheck、lint、build 通过；OpenAPI 校验通过（71 条既有 warning）；生成 Client 连续生成哈希一致。Java `WorkOrderIntegrationTest`、`FailedTaskReliabilityIntegrationTest`、`AgentBridgeIntegrationTest` 合计 62/62 通过，随后人工 Retry 并发边界专项 1/1 通过。2026-09-28 P016 C01 统计接线 Java `WorkOrderIntegrationTest` 29/29、统计专项 2/2；P016 API-32 克隆隔离库手工验收已通过，详见归档任务；常驻演示库未写入。此前 P013/P014 验证记录保留为历史。
+  - Web：2026-09-30 P016 B02 C01：30 个测试文件、181/181 通过，typecheck、lint、build 通过；新增 `admin-home-work-items.spec.ts`（生成 Client 调用、分页与状态参数、文案与状态分支、只读无写操作）。2026-09-29 P016 B01 C03：全量 24 个测试文件、143/143 通过，typecheck、lint、build 通过；OpenAPI 校验通过（71 条既有 warning）；生成 Client 连续生成哈希一致。Java `WorkOrderIntegrationTest`、`FailedTaskReliabilityIntegrationTest`、`AgentBridgeIntegrationTest` 合计 62/62 通过，随后人工 Retry 并发边界专项 1/1 通过。2026-09-28 P016 C01 统计接线 Java `WorkOrderIntegrationTest` 29/29、统计专项 2/2；P016 API-32 克隆隔离库手工验收已通过，详见归档任务；常驻演示库未写入。此前 P013/P014 验证记录保留为历史。
   - Python：2026-09-15 当前完整门禁 130/130、ruff、mypy 通过；覆盖结构化拒绝传播、账单唯一选择及日期/金额消歧。
   - OpenAPI/Client：v1.1.9 校验通过（72 个现存 lint warning），Client 已按管理看板待审批可见范围说明重新生成。
    - Migration：既有 V1~V24.4 基线通过；P016-B01-C03 V25/V26/V27 随本次提交入库，`MigrationTest.emptyDatabaseMigratesSuccessfully` 更新为 31 项并通过；V27 约束、独立跨 Tenant/Community RLS 与 24 小时清理边界均已由集成测试验证。

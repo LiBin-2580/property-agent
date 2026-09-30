@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.12
+version: 1.1.13
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -155,7 +155,7 @@ related_documents:
 | FR-OPS-001 | BR-001、INV-009 | PAGE-AUDIT-001 | ENTITY-OPS-002 | getAuditEvent、listAuditEvents（businessDomain/actorType/action/result/correlationId 过滤） | 全部（每次模型与工具调用写审计） | AC-003（安全事件）、AC-024 | TEST-SEC-001~003（跨 Tenant）、TEST-REL-003（correlationId 关联）、TEST-E2E-001 | Ready |
 | FR-OPS-002 | BR-001、INV-009 | PAGE-AUDIT-001 | ENTITY-OPS-002 | listAuditEvents、getAuditEvent（只追加，无 UPDATE/DELETE） | 全部 | AC-003 | TEST-SEC-001~003（不可修改/删除负向）、TEST-REL-003 | Ready |
 | FR-OPS-003 | BR-001 | PAGE-AUDIT-001 | ENTITY-OPS-002 | listAuditEvents（角色域裁剪：ROLE-001 全域、ROLE-002 客服域、ROLE-003 财务域、ROLE-004 维修域、多角色并集；SECURITY 域 ROLE-001 全量/其他仅本人） | 不适用 | AC-024 | TEST-SEC-006~008（角色域）、TEST-E2E-001 | Ready |
-| FR-OPS-004 | BR-001 | PAGE-HOME-001 | ENTITY-OPS-001 | listMyWorkItems、getTask | 不适用 | 人工验收覆盖（无独立 AC） | TEST-UAT-001 | Ready |
+| FR-OPS-004 | BR-001 | PAGE-HOME-001 | ENTITY-OPS-001 | listMyWorkItems、getTask | 不适用 | 人工验收覆盖（无独立 AC） | TEST-OPS-002、TEST-UAT-001 | Ready |
 | FR-OPS-005 | BR-001、BR-002 | PAGE-OWN-003、PAGE-OWN-001 | ENTITY-CS-002、ENTITY-COL-001 | listOwnerConversations、listReminders、listOwnerWorkOrders、ownerMe | AGENT-001（回答）；reply-message | AC-005、AC-030 | TEST-SEC-005、TEST-COL-007 | Ready |
 | FR-OPS-006 | BR-001 | PAGE-HOME-001 | ENTITY-OPS-001、ENTITY-AGT-002 | getDashboardSummary（pendingApprovals 与同账号 listApprovalRequests(scope=pending) total 一致；pendingWorkItems 按本人/其他按角色域汇总；Decimal 字符串；查询失败不伪造 0） | 不适用 | 人工验收覆盖（无独立 AC） | TEST-UAT-001、TEST-OPS-001、Dashboard 失败降级测试 | Ready |
 
@@ -274,3 +274,4 @@ related_documents:
 - 2026-09-29：负责人接受 reason 暂存于 WorkflowTask payload 并在批次完成后清除、未完成批次可能无固定期限保留；更新 FR-WO-014 的规则/测试证据映射，需求链保持 Ready（v1.1.10，P016-B01-C03）。
 - 2026-09-29：负责人批准批量派单自动上限后最多 3 次人工 Retry；FR-WO-014 增加 FailedTask 独立计数字段与类型隔离追踪，映射 TEST-WO-009、ADR-019（v1.1.11，P016-B01-C03）。
 - 2026-09-29：B01 Phase 5.5 验收完成，FR-WO-014 的 TEST-WO-009 断言（RLS、租约过期与部分提交后中断恢复、24 小时清理边界、登录态端到端、无重复副作用与 payload 清理）均有验收证据；AC-037 行保持 Ready。同轮全量 `clean verify` 曾报 workorder↔workflow 模块环（C03-BLK-MODULITH-001），按方案 Z 解环后 Modulith 与全量门禁通过（v1.1.12，P016-B01-C03）。
+- 2026-09-30：负责人确认 FR-OPS-004“我的待办”为角色可见范围语义并关闭 C01-BLK-001（ROLE-001 全域/002 客服/003 计费与催缴/004 工单，多角色并集，不按个人指派）；FR-OPS-004 增加 TEST-OPS-002 映射并在映射中登记管理端 AdminHome 接线，保持 Ready（v1.1.13，P016-B02-C01）。
