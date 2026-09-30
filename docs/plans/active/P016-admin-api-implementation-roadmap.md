@@ -2,7 +2,7 @@
 title: 管理端 API 实施分批路线图
 plan_id: P016
 status: Active
-version: 0.8.3
+version: 0.8.4
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -116,7 +116,7 @@ source_of_truth_for:
   | Phase | 子项 / 类别 | 工作与进入下一 Phase 的条件 | 全局波次 |
   |---|---|---|---|
   | 1 既有能力接线 | 先接 `01.b A` 本人 WorkItem，再接 `02.c.1 A` 账号登录记录；分别建立 Spec 并完成角色可见范围与审计域核对，不并行修改。`01.b` 按负责人确认的角色可见范围语义实施并于 2026-09-30 通过视觉验收（`95cd108`）；`02.c.1` 经授权实施完成并于同日验收通过（`839b58e`，账号行只读“登录记录” + 右侧面板账号上下文/加载/空态/失败重试/请求序号防串数据）。**Phase 1 已闭环** | W0 |
-  | 2 现状回归基线 | 回归 `02.a/02.b/03.a/06.a/06.c D` 的账号、审计 DTO 和角色域，不重复建详情 API | W1 |
+  | 2 现状回归基线 | 回归 `02.a/02.b/03.a/06.a/06.c D` 的账号、审计 DTO 和角色域，不重复建详情 API。**已完成（2026-09-30）**：身份/审计/业主账号与安全隔离既有用例合计 108/108，Web 185/185，无回归、未新增端点 | W1 |
   | 3 普通查询扩展 | 先处理 `03.b B` 的异常定义与可见范围，再处理 `06.d B` 注册字段、最后处理 `06.e B` 微信绑定来源/分母口径；每项 Spec Review 通过并验收后进入下一项 | W2 |
   | 4 审计记录与账号普通写 | 先确认并补齐 `02.c.2 B` 既有账号动作的 AuditEvent 写入/脱敏；之后在 Spec 中定义 `06.b C` 的可编辑字段/角色/绑定约束并传播到 Active 文档，再按 W3 实施，不属于 W6 策略项 | W3 |
   | 5 批量通知 | `20 C`；受众、同意/退订、渠道、限频、失败处理和审计全部确认后方可拆 Spec | W4 |
@@ -450,3 +450,4 @@ flowchart TD
 - 2026-09-30：负责人接受 C01 功能与自动化验收证据，视觉验收保留为负责人手工步骤；负责人确认 C02 行级“登录记录”入口与右侧面板交互，已同步 PAGE-ADM-001（Product Design v1.1.14）。C02 Spec Review Ready / Design Ready；实施仍需等 C01 视觉验收及单独执行授权，未修改业务代码（v0.8.1）。
 - 2026-09-30：负责人通过 C01 视觉验收并授权 C02 编码。C02 按已确认交互实施：`AccountList.vue` 账号行新增只读“登录记录”，按 `objectType=internal_account`/`objectId` + `LOGIN_SUCCEEDED`/`SUCCESS` 查询最近 4 条，右侧面板展示账号上下文与加载/空态/失败重试，请求序号防串数据；`AuditEventQueryIntegrationTest` 补 objectType/objectId 组合筛选断言（28/28）；新增前端测试 `account-list-login-history.spec.ts`；未改生产 API/Backend/DB。C02 待负责人验收（v0.8.2）。
 - 2026-09-30：负责人验收通过 C02（`839b58e`）。B02 Phase 1 两项（C01、C02）均验收闭环；下一步按 P016 顺序进入 **Phase 2 现状回归基线**（`02.a/02.b/03.a/06.a/06.c` D 项，只验证既有身份/审计 DTO、角色域与 Tenant 隔离，不新增端点），C03～C10 保持 Not Ready（v0.8.3）。
+- 2026-09-30：执行 B02 Phase 2 现状回归：`IdentityIntegrationTest` 10/10、`OwnerPortalIntegrationTest` 18/18、`OwnerAccountApplicationServiceTest` 1/1、`AuditIntegrationTest` 34/34、`AuditEventQueryIntegrationTest` 28/28、`AuditEventConcurrencyIntegrationTest` 2/2、`SecurityIsolationIntegrationTest` 15/15，合计 108/108；前端 Web 185/185。身份/审计 DTO、角色域与 Tenant 隔离无回归，未新增端点；**Phase 2 完成**。后续 Phase 3（`03.b/06.d/06.e` 查询扩展）与 C03～C10 仍待产品规则确认，保持 Not Ready（v0.8.4）。
