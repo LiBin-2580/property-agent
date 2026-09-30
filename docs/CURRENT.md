@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.66
+version: 1.131.67
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -132,13 +132,13 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 ## 进行中
 
 - P014-UI-7 / UI-12 管理端 15 菜单：视觉工作继续按当前计划进行。P015 已完成 P014-API-01～32 第二轮源码、契约、Client、前端及 Active 需求静态复核，负责人于 2026-09-28 确认 Gap Review 通过；源码核查不代表端点运行时验证。P016 B01 Phase 1–5 已完成并于 2026-09-29 关闭；13.b 延期且不计交付；22.a 自动化验证通过，完整写路径浏览器 E2E 和统计接口最新后端复验仍是负责人接受的既有遗留（负责人 2026-09-29 指示不做浏览器视觉验收）。22.b 同步方案 20 项 Testcontainers P95=3232ms 超门槛的实现事实保留，已按批准方案改为异步受理。负责人于 2026-09-29 确认异步 Worker、RUNNING 长期保留/完成后 24 小时清理、FailedTask correlationId 恢复、不设完成 SLA，接受 ADR-018 reason 暂存规则，并批准 ADR-019：仅批量派单可在自动上限后通过既有 Retry 最多提交 3 次，其他任务策略不变。Phase 5.5 验收于 2026-09-29 完成：RLS 跨租户/社区、租约过期重领与部分提交后中断恢复、24 小时清理边界与 FailedTask 长期保留、L2/L3 风险竞态均通过自动化用例（`WorkOrderIntegrationTest` 全类 40/40）；真实进程登录态端到端在一次性隔离库验证 202 → COMPLETED、逐项成功、无重复派单、审计关联与 payload 清理，隔离环境已清理，常驻演示库未写入。全量 `clean verify` 曾报 workorder↔workflow 模块环（`C03-BLK-MODULITH-001`），负责人批准方案 Z：`workorder.api` 新增 `BatchAssignmentTaskPort`（入队/清理，workflow 实现）与 `BatchAssignmentExecutionPort`（状态/续跑，workorder 实现），批量 TaskHandler 归入 `workflow`，依赖恢复 workflow → workorder.api 单向并同步 System Design §7.3（v1.1.9）；Modulith 结构验证与全量门禁通过。P015 C / Not Ready 保留为 Gap Review 快照。
-- P016 B02（身份、账号与运营审计）：负责人于 2026-09-30 确认 FR-OPS-004“我的待办”为角色可见范围语义并关闭 `C01-BLK-001`，C01 已交付（`95cd108`）并通过负责人视觉验收，服务端 `WorkItemQueryService` 统一为可见域并集、工作台新增“我的待办”面板。C02 按负责人授权实施完成：账号行只读“登录记录”按 `objectType=internal_account`/`objectId` + `LOGIN_SUCCEEDED`/`SUCCESS` 查询最近 4 条，右侧面板展示账号上下文、加载/空态/失败重试并用请求序号防串数据；未改生产 API/Backend/DB。C02 待负责人验收；C03～C10 规则未确认，均 Not Ready，不进入代码实施。
+- P016 B02（身份、账号与运营审计）：**Phase 1 已闭环**。C01 已交付（`95cd108`）并通过负责人视觉验收（服务端 `WorkItemQueryService` 统一为可见域并集、工作台新增“我的待办”面板）；C02 已交付（`839b58e`）并于 2026-09-30 验收通过（账号行只读“登录记录”按 `objectType=internal_account`/`objectId` + `LOGIN_SUCCEEDED`/`SUCCESS` 查询最近 4 条，右侧面板展示账号上下文、加载/空态/失败重试并用请求序号防串数据；未改生产 API/Backend/DB）。下一步按 P016 顺序执行 Phase 2 现状回归基线；C03～C10 规则未确认，均 Not Ready。
 - P013 业主/维修小程序（历史实施标签 P012）：首期已合入 main（PR #43）；正式录屏和 ADR-017 OSV 例外到期清理仍 Pending。小程序复用既有 API，不改变服务端业务权限；原业主/维修 Web 保留回退入口。
 - P012（三端可信智能运营视觉迁移）：**Active v1.2.1，待负责人确认移动端与三端收口边界**。已审计全局 Token、Element Plus 主题、字体依赖、37 个 Vue 文件和编码规范残留；管理端 P014 使用 Design System §6.1 局部原型蓝规则，业主/维修共享靛蓝不变。P012-UI-8/9 的未确认 Spec 已按负责人指示归档；登录与业主/维修 H5 未实施、未验收，后续是否新建任务待边界确认。
 
 ## 下一步
 
-1. **P016 B02（身份、账号与运营审计）**：B01 已关闭；C01 已通过负责人视觉验收并交付（`95cd108`）。C02 实施完成待验收；验收后按 P016 顺序进入 Phase 2（现状回归基线：`02.a/02.b/03.a/06.a/06.c D`），C03～C10 在各自规则确认前保持 Not Ready。
+1. **P016 B02 Phase 2（现状回归基线）**：Phase 1（C01 工作台待办、C02 账号登录记录）已由负责人验收闭环。按 B02 主 Spec 回归 `02.a/02.b/03.a/06.a/06.c` D 项的身份/审计 DTO、角色域与 Tenant 隔离，只验证既有行为、不新增端点；回归通过后按顺序进入 Phase 3（查询扩展，规则待确认）。C03～C10 在各自规则确认前保持 Not Ready。
 2. **P012 移动端与三端收口**：负责人已指示归档未确认的 UI-8/9 Spec；相关登录和业主/维修 H5 清理未实施、未验收。确认是否建立新任务或调整最终收口边界后，再安排迁移与 Legacy 清零。
 3. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 WORK_ITEM_COMPLETED / PENDING → DONE；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
 4. **M9 性能与比赛交付**：人工证据完成后，启动容量、性能、eval、恢复演练和比赛交付包。

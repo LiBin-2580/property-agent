@@ -88,7 +88,7 @@ related_documents:
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均完成，负责人接受验收豁免）
 - `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.29；P014-UI-7 复核及 UI-12 功能复核进行中，视觉验收已通过；P015 API Gap Review 本轮已通过，P016 API-32 与 C01 Phase 2 已完成）
 - `docs/plans/active/P015-admin-api-gap-review.md`（Active v1.2.3；P014-API-01～32 第二轮现状复核及负责人 Review 已通过；P016 API-32 隔离手验随后通过，不改变 Gap 分类快照）
-- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.8.2；Candidate 与 Batch 顺序不变；B01 已关闭；B02 C01 已通过负责人视觉验收并交付，C02 实施完成待验收；C03～C10 仍 Not Ready）
+- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.8.3；Candidate 与 Batch 顺序不变；B01 已关闭；B02 Phase 1（C01、C02）已验收闭环，下一步 Phase 2 现状回归基线；C03～C10 仍 Not Ready）
 - `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.2；业主端与维修端微信小程序首期已合入 main，正式录屏及 OSV 例外清理 Pending）
 - `docs/features/F001-owner-repair-miniapp.md`（Active；业主/维修微信小程序渠道增量需求 FR-MP-001～006）
 
