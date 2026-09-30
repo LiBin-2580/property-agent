@@ -2,12 +2,12 @@
 title: 管理端 API 实施分批路线图
 plan_id: P016
 status: Active
-version: 0.7.7
+version: 0.7.8
 owner: 李彬
 reviewers:
   - 曾旭辉
 created_at: 2026-09-28
-last_updated: 2026-09-29
+last_updated: 2026-09-30
 scope:
   - 基于已 Review 通过的 P015，将保留的 P014 API Candidate 按业务域和依赖关系规划实施批次与顺序
   - 标出分类、Ready 状态、跨批次依赖、影响范围与验证重点
@@ -124,6 +124,7 @@ source_of_truth_for:
   | 7 状态化异常处理 | `03.c C`；在 Spec 中定义异常处理状态机、操作者和审计，并完成 Active 文档传播后实施 | W6 |
 
   查询扩展先于审计写入；账号编辑、通知、导出、异常闭环按既定 Phase 和 Spec 粒度处理。Phase 严格串行；Spec 可按序编写，只有未通过 Spec Review 的能力及其依赖实施被阻塞。
+- **Batch Spec / Review 状态（2026-09-30）：** 主 Spec 与 C01～C10 Child Spec 草案已创建并完成作者自查，见 `tasks/P016-B02-identity-and-operations-audit.md` 与 `tasks/P016-B02-spec-review.md`。C01 因 FR-OPS-004“本人待办”与服务端 ROLE-001/002/003 当前角色域全量查询语义冲突而 Not Ready；C02 可提交负责人 Review；C03～C10 均因规则待确认而 Not Ready。负责人 Review 未完成，B02 整体非 Coding Ready，未实施代码。
 - **风险：** 低：`01.b/02.c.1` 复用现有过滤与字段。高：账号变更审计脱敏、业主账号编辑与绑定不变量、微信身份数据、批量通知和审计导出。
 - **Batch Spec 待定义：** `02.c.2` 依现有审计规范逐项核实账号变更事件和脱敏；`03.b` 异常定义/可见范围；`03.c` 处理状态的状态机/操作者；`06.b` 可编辑字段/账号不变量；`06.d/e` 注册/微信来源与分母口径；`20` 通知产品流程/同意机制；`30` 导出字段/权限/留痕。
 - **涉及页面：** `AdminHome.vue`、`AccountList.vue` / 内部账号页、`OwnerAccountsPage.vue`、`AuditEventPage.vue`。
@@ -444,3 +445,4 @@ flowchart TD
 - 2026-09-29：完成 V27、FailedTask 批次专属人工计数、API/Client 字段、白名单门禁、前端次数反馈及并发 If-Match 验证；Java 受影响集成回归 62/62、并发边界专项通过，Web 143/143、typecheck/lint/build 与 OpenAPI lint 通过。Phase 5.5 尚余 RLS、真实进程中断恢复、24 小时物理清理和登录态端到端验证；Batch 保持进行中（v0.7.4）。
 - 2026-09-29：完成 B01 Phase 5.5 功能验收：`WorkOrderIntegrationTest` 新增 RLS 跨 Tenant/Community（数据库级读写 + 接口级 404 隐藏）、租约过期重领恢复、部分提交后中断恢复（无重复副作用与 payload 清理）、24 小时清理边界与 FailedTask 长期保留、L2/L3 风险竞态五项用例，全类 40/40 通过；在一次性隔离库与隔离进程（API 18080）上完成真实会话登录态端到端：202 → 轮询 COMPLETED、3 项 SUCCEEDED、工单转 PENDING_ACCEPTANCE、同键重放 200、每单仅 1 条派单记录、3 条审计关联、payload tombstone 且不含 reason。负责人指示不做浏览器视觉验收；隔离库、临时前端配置与验证脚本已清理，常驻演示库未写入。`MigrationTest` 迁移计数修复为 31 并复跑 12/12（v0.7.5）。
 - 2026-09-29：全量 `clean verify` 发现 workorder↔workflow 模块环（C03-BLK-MODULITH-001）；负责人批准方案 Z——`workorder.api` 新增 `BatchAssignmentTaskPort`（入队/payload 清理，workflow 实现）与 `BatchAssignmentExecutionPort`（状态/续跑，workorder 实现），批量 TaskHandler 归 `workflow` 模块，依赖恢复 workflow → workorder.api 单向；System Design §7.3 与修订记录同步（v1.1.9），Modulith 与全量门禁通过。负责人于 2026-09-29 确认关闭 B01，主 Spec/C03 Child Spec 归档；路线图下一批为 B02（v0.7.7）。
+- 2026-09-30：创建 P016-B02 主 Batch Spec、C01～C10 Child Spec 并完成作者自查 Review；发现 C01 本人待办与当前 WorkItem 服务端角色过滤语义冲突，C01 及 C03～C10 保持 Not Ready，C02 可提交负责人 Review。同步 `docs/CURRENT.md` 与 `docs/00-index.md`，不改变 Candidate/Phase 规则、不修改业务代码（v0.7.8）。

@@ -1,11 +1,11 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.88.37
+version: 1.88.38
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-29
+last_updated: 2026-09-30
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 文档清单
@@ -88,7 +88,7 @@ related_documents:
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均完成，负责人接受验收豁免）
 - `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.29；P014-UI-7 复核及 UI-12 功能复核进行中，视觉验收已通过；P015 API Gap Review 本轮已通过，P016 API-32 与 C01 Phase 2 已完成）
 - `docs/plans/active/P015-admin-api-gap-review.md`（Active v1.2.3；P014-API-01～32 第二轮现状复核及负责人 Review 已通过；P016 API-32 隔离手验随后通过，不改变 Gap 分类快照）
-- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.7.7；Candidate 与 Batch 顺序不变；B01 Phase 1–5 验收完成并已关闭，下一批为 B02）
+- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.7.8；Candidate 与 Batch 顺序不变；B01 已关闭；B02 主 Spec/C01～C10 已起草并自查 Review，负责人 Review 待完成，C01 当前 Not Ready）
 - `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.2；业主端与维修端微信小程序首期已合入 main，正式录屏及 OSV 例外清理 Pending）
 - `docs/features/F001-owner-repair-miniapp.md`（Active；业主/维修微信小程序渠道增量需求 FR-MP-001～006）
 
