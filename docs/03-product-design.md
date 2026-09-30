@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 产品设计
 status: Active
-version: 1.1.13
+version: 1.1.14
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-09-29
-last_reviewed: 2026-09-29
+last_updated: 2026-09-30
+last_reviewed: 2026-09-30
 source_of_truth_for:
   - V1 信息架构与导航
   - 页面、用户流程与交互状态
@@ -106,6 +106,13 @@ related_documents:
 | `PAGE-MP-REP-001` | 小程序维修工作台 | ROLE-004 | FR-MP-001、FR-MP-005 |
 | `PAGE-MP-REP-002` | 小程序维修工单列表 | ROLE-004 | FR-MP-005 |
 | `PAGE-MP-REP-003` | 小程序维修工单详情与处理 | ROLE-004 | FR-MP-005 |
+
+### `PAGE-ADM-001` 内部账号最近登录记录（P016-B02-C02）
+
+- 仅 ROLE-001 在内部账号列表中使用。账号行提供只读“登录记录”操作；点击后在页面右侧既有动态面板展示所选账号的登录历史，不离开当前列表。
+- 面板明确显示所选账号名称，并按时间倒序呈现最近 4 条成功登录记录；只展示操作者显示名和登录时间，不显示 AuditEvent context、IP 或设备等未纳入本需求的信息。
+- 账号切换后结果和标题一并切换。切换期间的旧请求响应不得覆盖新账号结果；无记录显示空态，查询失败显示错误态并提供重试，加载中显示 loading。
+- 查询使用生成 Client `listAuditEvents`，固定 `businessDomain=IDENTITY`、`action=LOGIN_SUCCEEDED`、`result=SUCCESS`、`objectType=internal_account`、`objectId=所选账号 ID`。Tenant 与审计域权限仍由服务端上下文和既有规则执行；不新增 API、数据库字段或写操作。
 
 工单管理端列表与详情仅供 ROLE-001/002 使用；ROLE-004 只能通过 `PAGE-WO-003` 及对应维修端 API 查看和处理分配给本人的工单，不复用管理端列表/详情查询。
 
@@ -299,3 +306,4 @@ related_documents:
 - 2026-09-29：负责人确认批量分派达到自动尝试上限后可通过既有 FailedTask Retry 手动恢复，最多 3 次/批次；失败任务页展示 `manualRetryCount/3`，次数耗尽后禁用 Retry 并保持批次 RUNNING/项 PENDING（v1.1.12，P016-B01-C03）。
 - 2026-09-28：负责人选择转异步 Worker；提出受理态与后台进度交互，任务最终失败状态待确认；本文转 Review（v1.1.8，P016-B01-C03 性能复审）。
 - 2026-09-30：按负责人确认补充 `PAGE-HOME-001`“我的待办”列表的逐角色可见范围（ROLE-001 全域/002 客服/003 计费与催缴/004 工单，多角色并集）、加载/空态/失败语义与“我的待办”文案含义；指标卡与列表同范围（v1.1.13，P016-B02-C01）。
+- 2026-09-30：负责人确认 P016-B02-C02 账号行“登录记录”入口及右侧动态面板方案；定义最近 4 条成功登录、账号上下文、loading/empty/error/retry、快速切换防旧响应覆盖及只读字段范围（v1.1.14）。

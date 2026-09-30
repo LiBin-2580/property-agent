@@ -51,19 +51,50 @@ const roleOverview = computed(() => ROLE_OPTIONS.map((role) => ({
 })))
 const activityStatus = ref<'idle' | 'loading' | 'success' | 'error'>('idle')
 const recentLogins = ref<AuditEventResponse[]>([])
+const loginHistoryAccount = ref<InternalAccountResponse | null>(null)
+let loginRequestSeq = 0
 
-async function loadRecentLogins() {
+/**
+ * 最近成功登录：选中账号时按 objectType/objectId 过滤（P016-B02-C02），
+ * 未选中时保留全局概览。请求序号用于忽略过期响应，避免快速切换账号时串数据。
+ */
+async function loadRecentLogins(account: InternalAccountResponse | null = loginHistoryAccount.value) {
+  const seq = ++loginRequestSeq
   activityStatus.value = 'loading'
   try {
     const { data } = await listAuditEvents({
-      query: { businessDomain: 'IDENTITY', action: 'LOGIN_SUCCEEDED', result: 'SUCCESS', offset: 0, limit: 4 },
+      query: {
+        businessDomain: 'IDENTITY',
+        objectType: account ? 'internal_account' : undefined,
+        objectId: account?.id,
+        action: 'LOGIN_SUCCEEDED',
+        result: 'SUCCESS',
+        offset: 0,
+        limit: 4,
+      },
     })
+    if (seq !== loginRequestSeq) return
     recentLogins.value = data?.items ?? []
     activityStatus.value = 'success'
   } catch {
+    if (seq !== loginRequestSeq) return
     recentLogins.value = []
     activityStatus.value = 'error'
   }
+}
+
+function openLoginHistory(account: InternalAccountResponse) {
+  loginHistoryAccount.value = account
+  void loadRecentLogins(account)
+}
+
+function clearLoginHistory() {
+  loginHistoryAccount.value = null
+  void loadRecentLogins(null)
+}
+
+function retryLoginHistory() {
+  void loadRecentLogins()
 }
 
 const dialogVisible = ref(false)
@@ -274,8 +305,9 @@ onMounted(() => {
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" min-width="235">
+            <el-table-column label="操作" min-width="300">
               <template #default="{ row }">
+                <el-button size="small" @click="openLoginHistory(asAccount(row))">登录记录</el-button>
                 <el-button size="small" @click="openEdit(asAccount(row))">编辑</el-button>
                 <el-button size="small" @click="confirmReset(asAccount(row))">重置密码</el-button>
                 <el-button
@@ -306,13 +338,22 @@ onMounted(() => {
         <section class="account-panel" aria-labelledby="account-activity-title">
           <div class="panel-heading">
             <div>
-              <h2 id="account-activity-title">近期账号动态</h2>
-              <p>最近 4 条成功登录审计</p>
+              <h2 id="account-activity-title">{{ loginHistoryAccount ? '账号登录记录' : '近期账号动态' }}</h2>
+              <p v-if="loginHistoryAccount">
+                账号：{{ loginHistoryAccount.displayName }}（{{ loginHistoryAccount.username }}）· 最近 4 条成功登录
+              </p>
+              <p v-else>最近 4 条成功登录审计</p>
             </div>
+            <el-button v-if="loginHistoryAccount" link type="primary" @click="clearLoginHistory">查看全部</el-button>
           </div>
           <p v-if="activityStatus === 'loading'" class="panel-empty">正在加载登录记录…</p>
-          <p v-else-if="activityStatus === 'error'" class="panel-empty">登录记录加载失败，请稍后重试。</p>
-          <p v-else-if="!recentLogins.length" class="panel-empty">暂无可展示的登录记录。</p>
+          <p v-else-if="activityStatus === 'error'" class="panel-empty">
+            登录记录加载失败，请稍后重试。
+            <el-button link type="primary" @click="retryLoginHistory">重试</el-button>
+          </p>
+          <p v-else-if="!recentLogins.length" class="panel-empty">
+            {{ loginHistoryAccount ? '该账号暂无成功登录记录。' : '暂无可展示的登录记录。' }}
+          </p>
           <ol v-else class="activity-list">
             <li v-for="event in recentLogins" :key="event.id">
               <strong>{{ event.actorName || '内部账号' }} 登录成功</strong>

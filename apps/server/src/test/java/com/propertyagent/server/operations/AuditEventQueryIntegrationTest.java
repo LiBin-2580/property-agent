@@ -403,7 +403,64 @@ class AuditEventQueryIntegrationTest {
                 .andExpect(jsonPath("$.items.length()").value(2));
     }
 
+    // ==================== P016-B02-C02：按账号查看最近成功登录 ====================
+
+    @Test
+    void list_loginHistory_filtersByObjectTypeAndObjectId() throws Exception {
+        UUID accountA = UUID.randomUUID();
+        UUID accountB = UUID.randomUUID();
+        appendInternalAccountLogin(accountA, "SUCCESS");
+        appendInternalAccountLogin(accountA, "SUCCESS");
+        appendInternalAccountLogin(accountB, "SUCCESS");
+        appendInternalAccountLogin(accountA, "FAILURE"); // 失败登录不进入“最近登录”
+        appendEvent("IDENTITY", "STAFF", accountA);      // 非登录动作不进入历史
+
+        mockMvc.perform(get("/api/v1/audit-events")
+                        .param("businessDomain", "IDENTITY")
+                        .param("objectType", "internal_account")
+                        .param("objectId", accountA.toString())
+                        .param("action", "LOGIN_SUCCEEDED")
+                        .param("result", "SUCCESS")
+                        .param("offset", "0")
+                        .param("limit", "4")
+                        .with(authenticatedUser("ROLE-001")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(2))
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].objectId").value(accountA.toString()));
+    }
+
+    @Test
+    void list_loginHistory_doesNotReturnOtherAccountEvents() throws Exception {
+        UUID accountA = UUID.randomUUID();
+        UUID accountB = UUID.randomUUID();
+        appendInternalAccountLogin(accountA, "SUCCESS");
+        appendInternalAccountLogin(accountB, "SUCCESS");
+
+        mockMvc.perform(get("/api/v1/audit-events")
+                        .param("businessDomain", "IDENTITY")
+                        .param("objectType", "internal_account")
+                        .param("objectId", accountB.toString())
+                        .param("action", "LOGIN_SUCCEEDED")
+                        .param("result", "SUCCESS")
+                        .with(authenticatedUser("ROLE-001")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].objectId").value(accountB.toString()));
+    }
+
     // ==================== Helpers ====================
+
+    /** P016-B02-C02：内部账号登录事件（IDENTITY 域，objectType=internal_account）。 */
+    private UUID appendInternalAccountLogin(UUID accountId, String result) {
+        UUID id = UUID.randomUUID();
+        seed.update("INSERT INTO audit_event(id,tenant_id,community_id,business_domain,occurred_at,"
+                        + "actor_type,actor_id,action,object_type,object_id,result,correlation_id,event_hash,created_at)"
+                        + " VALUES(?,?,?,'IDENTITY',NOW(),'STAFF',?,'LOGIN_SUCCEEDED','internal_account',?,?,?,?,NOW())",
+                id, TENANT_A, COMMUNITY_A, accountId, accountId, result, "login-correlation",
+                String.format("%064x", new java.math.BigInteger(id.toString().replace("-", ""), 16)));
+        return id;
+    }
 
     private UUID appendEvent(String domain, String actorType, UUID actorId) {
         return appendEventForTenant(domain, actorType, actorId, TENANT_A, COMMUNITY_A);

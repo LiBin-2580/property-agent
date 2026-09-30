@@ -1,7 +1,7 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.88.38
+version: 1.88.40
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -50,7 +50,7 @@ related_documents:
 |---|---|---|---|
 | `docs/01-project-context.md` | 产品定位、用户、问题、长期边界和约束 | Active | 李彬 |
 | `docs/02-v1-prd.md` | 完整 V1 范围、需求和产品验收目标（Active v1.1.10；C03 reason 生命周期、批次人工 Retry 与 FR-OPS-004“我的待办”角色可见范围） | Active | 李彬 |
-| `docs/03-product-design.md` | 页面、流程和交互状态（Active v1.1.13；C03 进度/恢复/重试计数与 PAGE-HOME-001 待办可见范围及“我的待办”文案） | Active | 李彬 |
+| `docs/03-product-design.md` | 页面、流程和交互状态（Active v1.1.14；含 PAGE-ADM-001 账号最近登录记录接线交互） | Active | 李彬 |
 | `docs/04-domain-model.md` | 实体、状态机和业务不变量（Active v1.1.4；C03 独立人工重试计数已确认） | Active | 李彬 |
 | `docs/05-system-design.md` | 架构、模块、依赖和工程约束（Active v1.1.9；C03 异步 Worker、V27 与批次专属 Retry 上限及方案 Z 模块边界） | Active | 李彬 |
 | `docs/06-api-contract.yaml` | HTTP API 字段和协议（Active v1.1.17；批次异步进度及 FailedTask 人工重试计数字段） | Active | 李彬 |
@@ -88,7 +88,7 @@ related_documents:
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均完成，负责人接受验收豁免）
 - `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.29；P014-UI-7 复核及 UI-12 功能复核进行中，视觉验收已通过；P015 API Gap Review 本轮已通过，P016 API-32 与 C01 Phase 2 已完成）
 - `docs/plans/active/P015-admin-api-gap-review.md`（Active v1.2.3；P014-API-01～32 第二轮现状复核及负责人 Review 已通过；P016 API-32 隔离手验随后通过，不改变 Gap 分类快照）
-- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.7.9；Candidate 与 Batch 顺序不变；B01 已关闭；B02 C01 已按负责人确认的角色可见范围语义实施并待验收，C02 待 Review，C03～C10 仍 Not Ready）
+- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.8.2；Candidate 与 Batch 顺序不变；B01 已关闭；B02 C01 已通过负责人视觉验收并交付，C02 实施完成待验收；C03～C10 仍 Not Ready）
 - `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.2；业主端与维修端微信小程序首期已合入 main，正式录屏及 OSV 例外清理 Pending）
 - `docs/features/F001-owner-repair-miniapp.md`（Active；业主/维修微信小程序渠道增量需求 FR-MP-001～006）
 

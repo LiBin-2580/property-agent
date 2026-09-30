@@ -2,7 +2,7 @@
 title: 管理端 API 实施分批路线图
 plan_id: P016
 status: Active
-version: 0.7.9
+version: 0.8.2
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -115,7 +115,7 @@ source_of_truth_for:
 
   | Phase | 子项 / 类别 | 工作与进入下一 Phase 的条件 | 全局波次 |
   |---|---|---|---|
-  | 1 既有能力接线 | 先接 `01.b A` 本人 WorkItem，再接 `02.c.1 A` 账号登录记录；分别建立 Spec 并完成角色可见范围与审计域核对，不并行修改。`01.b` 已由负责人 2026-09-30 确认“我的待办”为角色可见范围语义（ROLE-001 全域 / ROLE-002 客服域 / ROLE-003 计费与催缴域 / ROLE-004 工单域，多角色并集，不按个人指派过滤），C01 实施完成待验收；`02.c.1` C02 待负责人 Review | W0 |
+  | 1 既有能力接线 | 先接 `01.b A` 本人 WorkItem，再接 `02.c.1 A` 账号登录记录；分别建立 Spec 并完成角色可见范围与审计域核对，不并行修改。`01.b` 已按负责人确认的角色可见范围语义实施，并于 2026-09-30 通过视觉验收；`02.c.1` 经负责人授权实施完成（账号行只读“登录记录” + 右侧面板账号上下文与加载/空态/失败重试、请求序号防串数据），待验收 | W0 |
   | 2 现状回归基线 | 回归 `02.a/02.b/03.a/06.a/06.c D` 的账号、审计 DTO 和角色域，不重复建详情 API | W1 |
   | 3 普通查询扩展 | 先处理 `03.b B` 的异常定义与可见范围，再处理 `06.d B` 注册字段、最后处理 `06.e B` 微信绑定来源/分母口径；每项 Spec Review 通过并验收后进入下一项 | W2 |
   | 4 审计记录与账号普通写 | 先确认并补齐 `02.c.2 B` 既有账号动作的 AuditEvent 写入/脱敏；之后在 Spec 中定义 `06.b C` 的可编辑字段/角色/绑定约束并传播到 Active 文档，再按 W3 实施，不属于 W6 策略项 | W3 |
@@ -124,7 +124,7 @@ source_of_truth_for:
   | 7 状态化异常处理 | `03.c C`；在 Spec 中定义异常处理状态机、操作者和审计，并完成 Active 文档传播后实施 | W6 |
 
   查询扩展先于审计写入；账号编辑、通知、导出、异常闭环按既定 Phase 和 Spec 粒度处理。Phase 严格串行；Spec 可按序编写，只有未通过 Spec Review 的能力及其依赖实施被阻塞。
-- **Batch Spec / Review 状态（2026-09-30）：** 主 Spec 与 C01～C10 Child Spec 草案已创建并完成作者自查，见 `tasks/P016-B02-identity-and-operations-audit.md` 与 `tasks/P016-B02-spec-review.md`。C01 因 FR-OPS-004“本人待办”与服务端 ROLE-001/002/003 当前角色域全量查询语义冲突而 Not Ready；C02 可提交负责人 Review；C03～C10 均因规则待确认而 Not Ready。负责人 Review 未完成，B02 整体非 Coding Ready，未实施代码。
+- **Batch Spec / Review 状态（2026-09-30）：** 主 Spec 与 C01～C10 Child Spec 已完成作者自查。负责人已确认 C01 角色可见范围语义并完成实施，接受功能与自动化验收证据；视觉验收由负责人手工完成，当前 Pending。C02 已完成 Spec Review，负责人确认的行级入口/右侧面板交互已同步到 Product Design v1.1.14；C02 达到 Design Ready / Spec Review Ready，但须等 C01 视觉验收及负责人单独执行授权才进入编码。C03～C10 仍因规则待确认而 Not Ready；B02 整体非 Coding Ready，本轮无新代码实施。
 - **风险：** 低：`01.b/02.c.1` 复用现有过滤与字段。高：账号变更审计脱敏、业主账号编辑与绑定不变量、微信身份数据、批量通知和审计导出。
 - **Batch Spec 待定义：** `02.c.2` 依现有审计规范逐项核实账号变更事件和脱敏；`03.b` 异常定义/可见范围；`03.c` 处理状态的状态机/操作者；`06.b` 可编辑字段/账号不变量；`06.d/e` 注册/微信来源与分母口径；`20` 通知产品流程/同意机制；`30` 导出字段/权限/留痕。
 - **涉及页面：** `AdminHome.vue`、`AccountList.vue` / 内部账号页、`OwnerAccountsPage.vue`、`AuditEventPage.vue`。
@@ -447,3 +447,5 @@ flowchart TD
 - 2026-09-29：全量 `clean verify` 发现 workorder↔workflow 模块环（C03-BLK-MODULITH-001）；负责人批准方案 Z——`workorder.api` 新增 `BatchAssignmentTaskPort`（入队/payload 清理，workflow 实现）与 `BatchAssignmentExecutionPort`（状态/续跑，workorder 实现），批量 TaskHandler 归 `workflow` 模块，依赖恢复 workflow → workorder.api 单向；System Design §7.3 与修订记录同步（v1.1.9），Modulith 与全量门禁通过。负责人于 2026-09-29 确认关闭 B01，主 Spec/C03 Child Spec 归档；路线图下一批为 B02（v0.7.7）。
 - 2026-09-30：创建 P016-B02 主 Batch Spec、C01～C10 Child Spec 并完成作者自查 Review；发现 C01 本人待办与当前 WorkItem 服务端角色过滤语义冲突，C01 及 C03～C10 保持 Not Ready，C02 可提交负责人 Review。同步 `docs/CURRENT.md` 与 `docs/00-index.md`，不改变 Candidate/Phase 规则、不修改业务代码（v0.7.8）。
 - 2026-09-30：负责人确认 FR-OPS-004“我的待办”采用角色可见范围语义（方案 B：ROLE-001 全域、ROLE-002 客服域、ROLE-003 计费与催缴域、ROLE-004 工单域，多角色并集，不按个人指派过滤；页面保留“我的待办”文案），关闭 `C01-BLK-001`。同步 PRD v1.1.10、Product Design v1.1.13、Quality Spec v1.4.15（新增 TEST-OPS-002）与 Traceability v1.1.13；`WorkItemQueryService` 统一为可见域并集，`AdminHome.vue` 新增“我的待办”面板并补前端测试；C01 实施完成待负责人验收，其余 Candidate 状态不变（v0.7.9）。
+- 2026-09-30：负责人接受 C01 功能与自动化验收证据，视觉验收保留为负责人手工步骤；负责人确认 C02 行级“登录记录”入口与右侧面板交互，已同步 PAGE-ADM-001（Product Design v1.1.14）。C02 Spec Review Ready / Design Ready；实施仍需等 C01 视觉验收及单独执行授权，未修改业务代码（v0.8.1）。
+- 2026-09-30：负责人通过 C01 视觉验收并授权 C02 编码。C02 按已确认交互实施：`AccountList.vue` 账号行新增只读“登录记录”，按 `objectType=internal_account`/`objectId` + `LOGIN_SUCCEEDED`/`SUCCESS` 查询最近 4 条，右侧面板展示账号上下文与加载/空态/失败重试，请求序号防串数据；`AuditEventQueryIntegrationTest` 补 objectType/objectId 组合筛选断言（28/28）；新增前端测试 `account-list-login-history.spec.ts`；未改生产 API/Backend/DB。C02 待负责人验收（v0.8.2）。
