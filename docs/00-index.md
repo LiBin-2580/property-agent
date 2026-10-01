@@ -109,7 +109,7 @@ Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~17�
 - `docs/decisions/ADR-013-internal-service-auth.md`：确认内部服务间认证采用 `X-Service-Id + X-Timestamp + X-Nonce + X-Body-Hash + HMAC-SHA256` 签名，±5 分钟时间窗口、Nonce 去重、双密钥轮换（宽限期 24 小时），失败统一 401。
 - `docs/decisions/ADR-014-m4-customer-service-runtime-boundaries.md`：冻结 M4 客服 Tool 安全语义、M4 报修/缴费转人工、Java `reply-message` 前置任务和 Checkpoint metadata 重启恢复边界。
 - `docs/decisions/ADR-016-owner-repair-miniapp.md`：确认业主端与维修端微信小程序复用现有认证/API，原移动 Web 继续作为回退入口。
-- `docs/decisions/ADR-017-dcloud-build-security-exceptions.md`（Review v0.1.2）：Vitest 两条例外已于 2026-10-01 退出，剩余 Vite/esbuild/phin 三项于 2026-10-31 到期；P013 归档前需完成 Review 与例外退出。
+- `docs/decisions/ADR-017-dcloud-build-security-exceptions.md`（Review v0.1.2）：Vitest 两条例外已于 2026-10-01 退出，剩余 Vite/esbuild/phin 三项于 2026-10-31 到期；P013 本地演示范围归档前需完成 Review 并转 Active，例外仍须按到期/正式发布门禁退出。
 
 ## 基础阅读顺序
 

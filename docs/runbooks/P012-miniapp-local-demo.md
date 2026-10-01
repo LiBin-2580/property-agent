@@ -70,7 +70,7 @@ Get-FileHash -LiteralPath 'D:\录屏归档\实际文件.mp4' -Algorithm SHA256
 
 PR #43 的 GitHub review 数组为空，只说明未查到平台上的正式 review，不足以否定已有项目文档记录的线下或受托 Review。请由另一名成员补充评审人、日期、覆盖提交、范围、结论及可定位来源（PR review、评论或签字记录），无需为此重开或重新合并 PR #43。
 
-七段视频及元数据复核通过后才勾选 `P012-6b`；Review 补证单独登记在 [P012-6c2b Review 补证记录](../../evidence/P012-6c2b-review-evidence-20260927.md)。只有另一名成员对实际覆盖提交给出 `Approved` 且所有 requested changes 已关闭，Review 补证才完成；找不到既有来源时执行新的独立 Review。P013 归档还要求 ADR-017 不再停留在 `Review`，并完成限时 OSV 例外退出：清空例外，或由新的 Active 决策明确接续处置。三项完成后，按 P013 完成定义运行适用的最终门禁并评估归档。此处 P012-* 为小程序历史标签，不表示可关闭另一个 P012 视觉迁移计划。
+七段视频及元数据复核通过后才勾选 `P012-6b`；Review 补证单独登记在 [P012-6c2b Review 补证记录](../../evidence/P012-6c2b-review-evidence-20260927.md)。只有另一名成员对实际覆盖提交给出 `Approved` 且所有 requested changes 已关闭，Review 补证才完成；找不到既有来源时执行新的独立 Review。P013 本地演示范围归档还要求 ADR-017 完成 Review 并转 `Active`；剩余三条例外继续按 2026-10-31 到期日和正式发布门禁清理。三项完成后，按 P013 完成定义运行适用最终门禁并评估归档。此处 P012-* 为小程序历史标签，不表示可关闭另一个 P012 视觉迁移计划。
 
 ## 回退
 
