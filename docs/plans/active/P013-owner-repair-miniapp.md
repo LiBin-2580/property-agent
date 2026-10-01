@@ -1,7 +1,7 @@
 ---
 title: 业主端与维修端微信小程序实施计划（P013）
 status: Active
-version: 1.10.4
+version: 1.10.5
 owner: 曾旭辉
 reviewers:
   - 李彬
@@ -295,11 +295,12 @@ apps/miniapp/
 - [x] P012-6a：复用当前生产代码最终回归；修复 Nginx 默认体积限制并通过真实代理上传/超限/CSRF/数量边界测试，Chrome/Edge 375/390 回退 8/8 通过，README 与录屏手册已更新。
 - [ ] P012-6b：李彬录制正式微信主链路，补 MP4/时长/日期/提交与脱敏索引（2026-09-21 用户确认由李彬负责）。
 - [x] P012-6c1：提交 `d05d237` 已推送至 `feat/owner-repair-miniapp`，创建 [草稿 PR #43](https://github.com/LiBin-2580/property-agent/pull/43)，未合并 main。
-- [x] P012-6c2a：验证 Vitest 4.1.11 的类型、36 项普通测试和 mp-weixin 构建；后发现 Vitest 4.1.11 与 vite-plugin-uni 组合在 npm 全新解析（npm 11.9/11.19 均复现）下会丢失 express/cac 依赖链，为保证 CI 从零可复现，最终回退 Vitest 3.2.7 并为 mocker 漏洞补充限时 OSV 豁免。
-- [x] P012-6c2c：根 `package.json` overrides 将可修复的 10 组高危传递依赖提升到修复版本（`@babel/core`、`@intlify/*`、`adm-zip`、`ws`、`express`、`jpeg-js`、`path-to-regexp`、`postcss`、`postcss-selector-parser`、`body-parser` 链），`npm audit` 13 high → 1 high；OSV 豁免清单同步删除已修复包，仅保留仍由 DCloud peer 锁定或测试工具（Vite 5.2.8、esbuild、phin、Vitest 3.2.7）。
+- [x] P012-6c2a（2026-09-22 当时状态）：验证 Vitest 4.1.11 的类型、36 项普通测试和 mp-weixin 构建；后发现 Vitest 4.1.11 与 vite-plugin-uni 组合在 npm 全新解析（npm 11.9/11.19 均复现）下会丢失 express/cac 依赖链，为保证当时 CI 从零可复现，回退 Vitest 3.2.7 并为 mocker 漏洞补充限时 OSV 豁免；2026-10-01 的重新验证与最终升级见 P012-6c2c1。
+- [x] P012-6c2c（2026-09-22 当时状态）：根 `package.json` overrides 将可修复的 10 组高危传递依赖提升到修复版本（`@babel/core`、`@intlify/*`、`adm-zip`、`ws`、`express`、`jpeg-js`、`path-to-regexp`、`postcss`、`postcss-selector-parser`、`body-parser` 链），`npm audit` 13 high → 1 high；当时 OSV 豁免清单仅保留 Vite 5.2.8、esbuild、phin、Vitest 3.2.7，后续 Vitest 两项已由 P012-6c2c1 退出。
 - [x] P012-6c2b：项目记录李彬 Review ADR-017/PR #43 通过，远端 CI（verify + verify:security）全绿；PR #43 于 2026-09-22 合入 main（merge commit `bccdce5`）。2026-09-27 GitHub formal reviews 查询未找到 review/approval 记录，审批证据待维护者确认。
 - [ ] P012-6c2b-review-evidence（2026-09-27）：补充既有另一名成员 Review 的评审人、日期、覆盖提交、结论及可定位来源，见 [证据模板](../../../evidence/P012-6c2b-review-evidence-20260927.md)。GitHub review 数组为空不等于没有线下评审；此项与 P012-6b 录屏验收分别核对，不重开已合入 PR。只有结论为 `Approved` 且 requested changes 已关闭才算完成；找不到既有来源时执行新的独立 Review。
-- [ ] P012-6c2c-security-exit：ADR-017 从 `Review` 收口，并在 2026-10-31 到期前或任何正式发布前清空限时 OSV 例外；若无法清空，必须由新的 Active 决策明确接续处置，不能静默续期。
+- [x] P012-6c2c1-vitest-exit（2026-10-01）：独立空依赖 worktree 中将 miniapp Vitest 升级到 4.1.11，`npm ci`、小程序三项门禁和完整 `npm run verify` 通过，移除 Vitest/@vitest/mocker 两条 OSV 例外；证据见 `evidence/P012-6c2c-vitest-security-exit-20261001.md`。
+- [ ] P012-6c2c-security-exit：ADR-017 从 `Review` 收口，并在 2026-10-31 到期前或任何正式发布前清空 Vite 5.2.8、esbuild 0.20.2、phin 2.9.3 三条剩余例外；若上游仍无兼容版本，必须由新的 Active 决策明确接续处置，不能静默续期。
 
 ## 13 发现与意外
 
@@ -307,7 +308,7 @@ apps/miniapp/
 - 现有浏览器 HTTP 层直接读取 `document.cookie`；小程序必须提供 transport/Cookie/CSRF 适配，不能直接复制页面请求代码。
 - 视频后半段主要是管理后台，与李彬“管理端后续再加”的分工一致，不能纳入曾旭辉的小程序首期。
 - 参考视频的若干功能在当前项目没有服务端事实；首期只迁移已有能力。
-- DCloud 5.26 Vue 3 正式版依赖仍锁定 Vite 5.2.8；`npm audit` 在 Vitest 升级到 3.2.7 后为 critical=0，但仍有 13 个 high，主要来自 DCloud 构建链。2026-09-22 通过根 `package.json` overrides 将 `@babel/core`、`@intlify/*`、`adm-zip`、`ws`、`express`、`jpeg-js`、`path-to-regexp`、`postcss`、`postcss-selector-parser` 提升到修复版本，13 high 降至 1 high；剩余 1 个 high 为 Vite 5.2.8（dev-server 类 `server.fs.deny` bypass/launch-editor 注入，`vite-plugin-uni` peer 精确锁定无法用 overrides 覆盖），不影响 `uni build` 产物。OSV 例外清单（ADR-017）同步删除已修复包，仅保留仍被锁定的条目（Vite 5.2.8、esbuild 0.20.2、phin 2.9.3、Vitest 3.2.7），2026-10-31 到期，正式发布前必须清零。另修复 Windows 中文路径下 `vitest.config.ts` alias 用 `fileURLToPath` 替代 `pathname`，并显式声明 vitest 传递依赖 `loupe`/`tinyspy` 修复 npm 重新解析缺失。Vitest 4.1.11 实验后回退：该版本与 vite-plugin-uni 组合在 npm 全新解析下丢失 express/cac 依赖链（npm 11.9/11.19 均复现），为保证 CI 从零可复现，保留受支持的 Vitest 3.2.7。
+- DCloud 5.26 Vue 3 正式版及 2026-09-30 发布的 5.03.1 alpha 仍精确锁定 Vite 5.2.8、esbuild 0.20.2、Jimp 0.10.3 → phin 2.x；升级 alpha 没有安全收益。2026-09-22 根 overrides 已修复 10 组可兼容提升的传递依赖。2026-10-01 重新验证 Vitest 4.1.11 的全新安装成功并移除其两条例外，ADR-017 当前只剩 Vite、esbuild、phin 三项，2026-10-31 到期且正式发布前必须清零或由新的 Active 决策接续。
 - 微信开发者工具 Stable v2.01.2510280 能导入构建产物，但当前机器 CLI automation/service port 启动超时；真实 Java API 同语义 transport 集成测试 2/2 已通过，平台 UI 仍需人工点击完成最终认证证据。
 - CLI automation/service port 失败不影响手工平台 UAT；人工在同一 DevTools 版本验证两种 Principal 的登录、Session 和 CSRF 退出全部成功。
 - uni-app 原生 tabBar 不能按 Principal 动态切换两套菜单；P012-2 使用受身份约束的自定义底部导航，业主 4 项、维修 3 项，导航模型通过纯函数测试隔离。
@@ -382,3 +383,4 @@ P012-5 人工 UAT 已通过并收口：维修首页最近任务直达详情，�
 - 2026-09-22：v1.10.1 依赖安全收口——根 package.json overrides 提升 DCloud 构建链 9 组高危传递依赖（@babel/core、@intlify/*、adm-zip、ws、express、jpeg-js、path-to-regexp、postcss、postcss-selector-parser），npm audit 13 high → 1 high，OSV 豁免清单元余条目同步裁剪；修复 vitest.config.ts 中文路径 alias（114 Vitest 4 不再需要 loupe/tinyspy）；维修工单契约校准为非本人/不存在统一 404 并同步 Client（OpenAPI v1.1.9）。Web 119/119、小程序 36 项、类型/Lint/构建/契约全绿。
 - 2026-09-22：v1.10.2 合并收口——Vitest 4.1.11 因 npm 全新解析丢 express/cac 依赖链（npm 11.9/11.19 均复现）回退 3.2.7 并补充 mocker OSV 豁免；远端 CI 全绿；李彬 Review 通过，PR #43 合入 main（`bccdce5`）。
 - 2026-10-01：v1.10.4 交付复核——补齐七段 MP4 元数据模板和 Review 补证模板，明确本机搜索边界、历史/当前状态和 P012/P014 边界；P012-6b、Review 补证及 ADR-017 安全例外退出仍 Pending。
+- 2026-10-01：v1.10.5 Vitest 安全退出——npm 11.12.1 空依赖安装成功，Vitest 4.1.11、小程序三项门禁及完整统一门禁通过；删除 Vitest/@vitest/mocker 例外，剩余 Vite/esbuild/phin 三项由 DCloud/Jimp 锁定。

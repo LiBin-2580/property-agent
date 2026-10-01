@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.22
+version: 1.131.23
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -123,7 +123,7 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 ## 进行中
 
 - P014-UI-7 / UI-12 管理端 15 菜单：UI-7 的七页辅助区已补齐；UI-12 已实现账号同屏样板、管理端局部 Token 和 15 菜单默认首屏。2026-09-27 按负责人反馈完成台账导入、工作台、小区台账、业主联系人、业主账号、知识库、工单、对话列表/详情、Agent 控制、审批、催缴、收费标准、账单、审计及 V2 工单/催缴/账单/审计详情优化；负责人已确认本轮视觉验收全部通过。页面只展示当前真实接口数据，缺少的统计、时间、搜索口径不造数。Web 131/131、typecheck、lint、build 通过；P014 API 候选仍待逐项评审，筛选、详情、弹窗和既有业务写链路的专项功能复核仍待补齐，因此计划保持进行中。
-- P013 业主/维修小程序（历史实施标签 P012）：首期已合入 main（PR #43）；正式 MP4 在已检查本机范围尚未找到，Review 来源待补证，ADR-017 OSV 例外仍需到期清理。小程序复用既有 API，不改变服务端业务权限；原业主/维修 Web 保留回退入口。
+- P013 业主/维修小程序（历史实施标签 P012）：首期已合入 main（PR #43）；正式 MP4 在已检查本机范围尚未找到，Review 来源待补证。Vitest 已升级 4.1.11 并移除两条例外，ADR-017 仍有 Vite/esbuild/phin 三项到期清理。小程序复用既有 API，不改变服务端业务权限；原业主/维修 Web 保留回退入口。
 - P012（三端可信智能运营视觉迁移）：**Active v1.2.0，待负责人确认移动端与三端收口边界**。已审计全局 Token、Element Plus 主题、字体依赖、37 个 Vue 文件和编码规范残留；管理端 P014 使用 Design System §6.1 局部原型蓝规则，业主/维修共享靛蓝不变。本计划保留业主/维修 H5 清理、临时兼容别名删除和三端最终验收。
 
 ## 下一步
@@ -141,7 +141,7 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - 无可靠来源的行业数字已排除出项目事实；效率和收益数字仅作为试点假设，不进入 V1 硬性验收。
 - `BLK-P012-001/002/003` 均已于 2026-09-20 关闭；核心实现无未关闭 Blocking，但 P013 交付证据仍未完成，计划不能归档。
 - P013 交付阻塞：P012-6b 在已检查本机范围尚无正式微信 MP4；P012-6c2b Review 补证仍待维护者填写 `evidence/P012-6c2b-review-evidence-20260927.md`。人工录屏和 Approved Review 补证完成前，P013 不归档。
-- P013 安全退出阻塞：ADR-017 仍为 `Review`，限时 OSV 例外 2026-10-31 到期；清空例外或由新的 Active 决策明确接续处置前，P013 不归档。
+- P013 安全退出阻塞：ADR-017 仍为 `Review`；Vitest/@vitest/mocker 两项已退出，Vite 5.2.8、esbuild 0.20.2、phin 2.9.3 三条例外于 2026-10-31 到期。清空例外或由新的 Active 决策明确接续处置前，P013 不归档。
 
 ## 活跃计划
 
@@ -158,7 +158,7 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - `docs/plans/completed/P011-m9-demo-experience-improvements.md`（已完成并归档，2026-09-21；M9 演示环境与 Agent 可观察性改进交付，Independent Review Approved）
 - `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.2.0；三端视觉迁移总控，管理端原型蓝局部覆写，保留移动端与最终收口）
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均验收完成）
-- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.4；小程序首期已合入 main，正式 MP4、Review 补证与 OSV 例外清理 Pending）
+- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.5；小程序首期已合入 main，Vitest 两条例外已退出，正式 MP4、Review 补证与三条 OSV 例外清理 Pending）
 - `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.19；七页返工已获签收，UI-7 复核与 UI-12 高还原进行中）
 
 ## 当前验证状态
