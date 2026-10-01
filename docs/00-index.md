@@ -1,11 +1,11 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.88.2
+version: 1.88.3
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-27
+last_updated: 2026-10-01
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 文档清单
@@ -87,7 +87,7 @@ related_documents:
 - `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.2.0；三端可信智能运营视觉迁移总控，管理端 P014 采用原型蓝局部规则，保留移动端与三端最终收口）
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均完成，负责人接受验收豁免）
 - `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.19；七页返工已签收，P014-UI-7 细节复核及 UI-12 管理端高还原进行中；导入页、工作台、小区台账、联系人、业主账号、知识库、工单、对话列表/详情、Agent 控制、审批队列、催缴管理、收费标准、账单、审计查询及 V2 工单/催缴/账单/审计详情页待负责人视觉验收；API 候选登记并延期至 UI 高还原收口后评审）
-- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.3；业主端与维修端微信小程序首期已合入 main，正式 MP4、Review 补证及 OSV 例外清理 Pending）
+- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.4；业主端与维修端微信小程序首期已合入 main，正式 MP4、Review 补证及 OSV 例外清理 Pending）
 - `docs/features/F001-owner-repair-miniapp.md`（Active；业主/维修微信小程序渠道增量需求 FR-MP-001～006）
 
 Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~17、P007→V18~V20、P008→V21~V22、P009→V23~V24（已确认占用），见 `docs/PLANS.md` §2。
@@ -109,7 +109,7 @@ Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~17�
 - `docs/decisions/ADR-013-internal-service-auth.md`：确认内部服务间认证采用 `X-Service-Id + X-Timestamp + X-Nonce + X-Body-Hash + HMAC-SHA256` 签名，±5 分钟时间窗口、Nonce 去重、双密钥轮换（宽限期 24 小时），失败统一 401。
 - `docs/decisions/ADR-014-m4-customer-service-runtime-boundaries.md`：冻结 M4 客服 Tool 安全语义、M4 报修/缴费转人工、Java `reply-message` 前置任务和 Checkpoint metadata 重启恢复边界。
 - `docs/decisions/ADR-016-owner-repair-miniapp.md`：确认业主端与维修端微信小程序复用现有认证/API，原移动 Web 继续作为回退入口。
-- `docs/decisions/ADR-017-dcloud-build-security-exceptions.md`：登记小程序构建链中无法立即升级的依赖例外、范围和到期条件。
+- `docs/decisions/ADR-017-dcloud-build-security-exceptions.md`（Review v0.1.1）：登记小程序构建链中无法立即升级的依赖例外、范围和到期条件；2026-10-31 到期，P013 归档前需完成 Review 与例外退出。
 
 ## 基础阅读顺序
 

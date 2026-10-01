@@ -1,11 +1,11 @@
 ---
 title: DCloud 本地构建链限时安全例外
 status: Review
-version: 0.1.0
+version: 0.1.1
 owner: 曾旭辉
 reviewers:
   - 李彬
-last_updated: 2026-09-22
+last_updated: 2026-10-01
 source_of_truth_for:
   - P013 小程序 DCloud 构建依赖的限时漏洞例外
   - OSV 例外范围、缓解措施、到期与退出条件
@@ -53,4 +53,6 @@ PR #43 的统一验证通过，但 OSV-Scanner 2.5.0 在 DCloud 5.26 Vue 3 构�
 
 ## 状态
 
-当前为 Review。李彬在 PR #43 审批即视为接受该限时例外；审批前 PR 保持 Draft，不合并 main。
+当前仍为 Review。PR #43 已于 2026-09-22 合入 main，但 2026-09-27 查询 GitHub formal reviews 未发现 review/approval 记录，因此不能仅凭合并事实把本 ADR 推断为已接受。维护者需补充既有 Review 的可定位来源，或执行新的独立 Review；任何 requested changes 必须关闭。
+
+本例外于 2026-10-31 自动到期，且不构成正式发布批准。P013 归档前应清空例外；若届时仍无兼容修复路径，必须创建新的 Active 决策明确替代方案、期限和风险责任，不能静默续期当前 Review 文档。

@@ -1,11 +1,11 @@
 ---
 title: 业主端与维修端微信小程序实施计划（P013）
 status: Active
-version: 1.10.3
+version: 1.10.4
 owner: 曾旭辉
 reviewers:
   - 李彬
-last_updated: 2026-09-27
+last_updated: 2026-10-01
 source_of_truth_for:
   - 业主端与维修端小程序实施顺序
   - 小程序首期范围、门禁与验收
@@ -14,6 +14,7 @@ source_of_truth_for:
 related_documents:
   - docs/features/F001-owner-repair-miniapp.md
   - docs/decisions/ADR-016-owner-repair-miniapp.md
+  - docs/decisions/ADR-017-dcloud-build-security-exceptions.md
   - docs/02-v1-prd.md
   - docs/03-product-design.md
   - docs/05-system-design.md
@@ -34,6 +35,10 @@ related_documents:
 本计划先解决技术与文档门禁，再实现页面。最高风险是微信运行时对现有 Session Cookie + CSRF 认证的兼容性，因此认证 PoC 是页面开发的硬前置，不允许跳过。
 
 ## 2 当前工作区状态
+
+截至 2026-09-27，小程序已合入 `origin/main` `ae4b357`；原 `feat/owner-repair-miniapp` 分支已删除，原 `.worktrees/miniapp` 不再登记。本轮文档收口位于独立 worktree `D:/Workspace/projects/property-agent-p012-6b-closeout`，分支 `codex/p012-6b-status-20260927`。只更新交付文档与证据索引；验证采用 diff、相对链接和状态一致性检查，不重复未变化代码的已通过测试。
+
+以下为 2026-09-20 建立计划时的历史环境，不能作为当前导入路径或分支指引：
 
 - 工作树：`D:/Workspace/projects/property-agent/.worktrees/miniapp`。
 - 分支：`feat/owner-repair-miniapp`，基线 `3509e1b`（PR #42 合入后的 `origin/main`）。
@@ -242,10 +247,10 @@ apps/miniapp/
 ### 2026-09-27 P012-6 当前复核
 
 - P012-6a、P012-6c1、P012-6c2a、P012-6c2b 已完成；PR #43 已由 `bccdce5` 合入 `main`，远端 `npm run verify` 与 `verify:security` check 均成功。
-- P012-6b 仍未完成：仓库、全部 worktree 和相关工作区没有正式微信 MP4，无法登记文件名、实际路径、时长、日期、提交和脱敏索引。
+- P012-6b 仍未完成：在已检查的仓库、登记 worktree 和相关本地工作区未找到正式微信 MP4，尚未收到可登记的视频；不能据此断言其他成员未录制。
 - GitHub REST API 对 PR #43 的 formal reviews 查询返回 0 条 review、0 条 `APPROVED`、0 个 requested reviewer。计划与后续交接中“李彬 Review 通过”的项目记录保留，但当前缺少可独立复核的审批记录，需维护者确认。
-- 微信开发者工具已安装，但本次接手没有人工点击和屏幕录制权限；自动化端口也未形成可复验的平台 UI 证据。不得用 Web 回退、静态截图或伪造数据替代。
-- 结论：P013 保持 `Active`；只有 MP4 七段主链路、元数据/证据索引和可复核 Review/审批记录齐备后，才重新评估关闭 P012/P013。
+- 微信开发者工具已安装，但本次接手没有可用的桌面点击/录屏工具通道；自动化端口也未形成可复验的平台 UI 证据。这是能力限制，不是已收到的权限拒绝。不得用 Web 回退、静态截图或伪造数据替代。
+- 结论：P013 保持 `Active`；七段录像及元数据/索引、Approved Review 补证、ADR-017 限时 OSV 例外退出三项齐备后，再通过适用最终门禁评估归档。P012-* 仅指本计划历史标签，不改变 P012 视觉迁移或 P014 的状态。
 
 ### 2026-09-21 收工 / 下一次接续
 
@@ -293,6 +298,8 @@ apps/miniapp/
 - [x] P012-6c2a：验证 Vitest 4.1.11 的类型、36 项普通测试和 mp-weixin 构建；后发现 Vitest 4.1.11 与 vite-plugin-uni 组合在 npm 全新解析（npm 11.9/11.19 均复现）下会丢失 express/cac 依赖链，为保证 CI 从零可复现，最终回退 Vitest 3.2.7 并为 mocker 漏洞补充限时 OSV 豁免。
 - [x] P012-6c2c：根 `package.json` overrides 将可修复的 10 组高危传递依赖提升到修复版本（`@babel/core`、`@intlify/*`、`adm-zip`、`ws`、`express`、`jpeg-js`、`path-to-regexp`、`postcss`、`postcss-selector-parser`、`body-parser` 链），`npm audit` 13 high → 1 high；OSV 豁免清单同步删除已修复包，仅保留仍由 DCloud peer 锁定或测试工具（Vite 5.2.8、esbuild、phin、Vitest 3.2.7）。
 - [x] P012-6c2b：项目记录李彬 Review ADR-017/PR #43 通过，远端 CI（verify + verify:security）全绿；PR #43 于 2026-09-22 合入 main（merge commit `bccdce5`）。2026-09-27 GitHub formal reviews 查询未找到 review/approval 记录，审批证据待维护者确认。
+- [ ] P012-6c2b-review-evidence（2026-09-27）：补充既有另一名成员 Review 的评审人、日期、覆盖提交、结论及可定位来源，见 [证据模板](../../../evidence/P012-6c2b-review-evidence-20260927.md)。GitHub review 数组为空不等于没有线下评审；此项与 P012-6b 录屏验收分别核对，不重开已合入 PR。只有结论为 `Approved` 且 requested changes 已关闭才算完成；找不到既有来源时执行新的独立 Review。
+- [ ] P012-6c2c-security-exit：ADR-017 从 `Review` 收口，并在 2026-10-31 到期前或任何正式发布前清空限时 OSV 例外；若无法清空，必须由新的 Active 决策明确接续处置，不能静默续期。
 
 ## 13 发现与意外
 
@@ -374,3 +381,4 @@ P012-5 人工 UAT 已通过并收口：维修首页最近任务直达详情，�
 - 2026-09-22：v1.10.0 实际升级 Vitest 4.1.11，创建 ADR-017 Review 和精确限时 OSV 例外；本地 OSV/gitleaks 安全命令通过，等待远端 CI 与李彬审批。
 - 2026-09-22：v1.10.1 依赖安全收口——根 package.json overrides 提升 DCloud 构建链 9 组高危传递依赖（@babel/core、@intlify/*、adm-zip、ws、express、jpeg-js、path-to-regexp、postcss、postcss-selector-parser），npm audit 13 high → 1 high，OSV 豁免清单元余条目同步裁剪；修复 vitest.config.ts 中文路径 alias（114 Vitest 4 不再需要 loupe/tinyspy）；维修工单契约校准为非本人/不存在统一 404 并同步 Client（OpenAPI v1.1.9）。Web 119/119、小程序 36 项、类型/Lint/构建/契约全绿。
 - 2026-09-22：v1.10.2 合并收口——Vitest 4.1.11 因 npm 全新解析丢 express/cac 依赖链（npm 11.9/11.19 均复现）回退 3.2.7 并补充 mocker OSV 豁免；远端 CI 全绿；李彬 Review 通过，PR #43 合入 main（`bccdce5`）。
+- 2026-10-01：v1.10.4 交付复核——补齐七段 MP4 元数据模板和 Review 补证模板，明确本机搜索边界、历史/当前状态和 P012/P014 边界；P012-6b、Review 补证及 ADR-017 安全例外退出仍 Pending。

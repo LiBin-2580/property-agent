@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.21
+version: 1.131.22
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-27
+last_updated: 2026-10-01
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -130,7 +130,7 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 
 1. **P014-UI-7 / UI-12 收口**：15 菜单及专项详情视觉验收已于 2026-09-27 由负责人确认通过；继续逐页复核筛选、详情、弹窗、空态和既有写链路，并补 UI-7 Web 自动门禁与业务证据。功能复核收口后，按 P014 候选表评审并另开真实 API 实施任务。
 2. **P012 移动端与三端收口**：按负责人确认的边界迁移登录、业主和维修 H5，删除临时兼容别名并执行三端 Legacy 最终清零。
-3. **P013 小程序**：由录屏负责人完成七段真实操作并补 MP4 元数据/索引；维护者补充既有另一名成员 Review 的可定位来源。保留三张既有验收对象状态，不重置演示库，不修改 P014。
+3. **P013 小程序**：由录屏负责人完成七段真实操作并补 MP4 元数据/索引；维护者填写 `evidence/P012-6c2b-review-evidence-20260927.md` 的 Approved Review 来源；ADR-017 在到期或正式发布前完成例外退出。保留三张既有验收对象状态，不重置演示库，不修改 P014。
 4. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 `WORK_ITEM_COMPLETED / PENDING → DONE`；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
 5. **M9 性能与比赛交付**：人工证据完成后，启动容量、性能、eval、恢复演练和比赛交付包。
 
@@ -139,8 +139,9 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - `BLK-DEL-003`（实现门禁）：M2 部分已关闭（2026-08-19），M3 部分已关闭（2026-08-20），M4 部分已关闭（2026-08-23），M5 部分已关闭（2026-08-26），M6 部分已关闭（2026-08-22），M7 部分随 P008 执行关闭；无未关闭阻塞。
 - `BLK-SYS-007`（真实 MiMo 联调）：**部分关闭（2026-08-23）**——网关连通成功 + 编造率 0 + 错误路径验证通过；P/R 未达标如实记录（精确率 0.692/召回率 0.667 < 0.90），不降阈值。图片多模态验证留 M9。
 - 无可靠来源的行业数字已排除出项目事实；效率和收益数字仅作为试点假设，不进入 V1 硬性验收。
-- `BLK-P012-001/002/003` 均已于 2026-09-20 关闭；核心实现无未关闭 Blocking，但 P012-6b 的人工录屏与审批证据仍未完成，P013 不能归档。
-- P012-6b 交付阻塞：已检查本机范围尚无可登记的正式微信 MP4，Review 来源仍待补证；人工录屏和补证完成前，P013 不归档。
+- `BLK-P012-001/002/003` 均已于 2026-09-20 关闭；核心实现无未关闭 Blocking，但 P013 交付证据仍未完成，计划不能归档。
+- P013 交付阻塞：P012-6b 在已检查本机范围尚无正式微信 MP4；P012-6c2b Review 补证仍待维护者填写 `evidence/P012-6c2b-review-evidence-20260927.md`。人工录屏和 Approved Review 补证完成前，P013 不归档。
+- P013 安全退出阻塞：ADR-017 仍为 `Review`，限时 OSV 例外 2026-10-31 到期；清空例外或由新的 Active 决策明确接续处置前，P013 不归档。
 
 ## 活跃计划
 
@@ -157,7 +158,7 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - `docs/plans/completed/P011-m9-demo-experience-improvements.md`（已完成并归档，2026-09-21；M9 演示环境与 Agent 可观察性改进交付，Independent Review Approved）
 - `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.2.0；三端视觉迁移总控，管理端原型蓝局部覆写，保留移动端与最终收口）
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均验收完成）
-- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.3；小程序首期已合入 main，正式 MP4、Review 补证与 OSV 例外清理 Pending）
+- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.4；小程序首期已合入 main，正式 MP4、Review 补证与 OSV 例外清理 Pending）
 - `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.19；七页返工已获签收，UI-7 复核与 UI-12 高还原进行中）
 
 ## 当前验证状态
