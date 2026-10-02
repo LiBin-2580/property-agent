@@ -1,8 +1,8 @@
 ---
 title: P016-B02-C03 内部账号变更审计实施计划
 plan_id: P016-B02-C03
-status: Active
-version: 0.2.2
+status: Archived
+version: 1.0.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -18,14 +18,14 @@ related_documents:
   - docs/06-api-contract.yaml
   - docs/08-quality-spec.md
   - docs/traceability-matrix.md
-  - tasks/P016-B02-C03-internal-account-audit.md
+  - tasks/completed/P016-B02-C03-internal-account-audit.md
 ---
 
 # P016-B02-C03 内部账号变更审计实施计划
 
 ## 当前门槛
 
-C03 Child Spec 已由负责人通过 Review；2026-10-02 正式 Coding Readiness 已核对并通过。实现与自动门禁完成，现待负责人功能验收；验收前不推进 C06，B02 仍未关闭。
+C03 Child Spec 已由负责人通过 Review；2026-10-02 正式 Coding Readiness 已核对并通过，实施与自动门禁完成。负责人于 2026-10-02 明确确认 C03 验收通过，C03 已关闭并归档；按路线图转入 C06 解阻，B02 仍未关闭。
 
 ## 目标与边界
 
@@ -66,5 +66,5 @@ C03 Child Spec 已由负责人通过 Review；2026-10-02 正式 Coding Readiness
 
 - Java 全量 `clean verify`：776/776，0 failure/error/skip，JAR 生成；关键回归含 `IdentityIntegrationTest` 15/15、`SecurityIsolationIntegrationTest` 15/15、`AuditIntegrationTest` 34/34、`ModulithStructureTest` 1/1、`WorkOrderIntegrationTest` 40/40。
 - Web：32 个测试文件 194/194；typecheck、lint、build 通过。
-- 负责人功能验收仍 Pending；验收前不关闭 C03、不进入 C06、不关闭 B02。
+- 负责人于 2026-10-02 明确确认 C03 验收通过；C03 关闭。C06 仍 Not Ready，须先完成产品规则确认与 Active 文档传播；B02 仍未关闭。
 - 验证证据：`evidence/P016-B02-C03-evidence.md`（本地忽略文件，不提交）。

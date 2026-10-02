@@ -1,7 +1,7 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.88.54
+version: 1.88.55
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -88,10 +88,10 @@ related_documents:
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均完成，负责人接受验收豁免）
 - `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.29；P014-UI-7 复核及 UI-12 功能复核进行中，视觉验收已通过；P015 API Gap Review 本轮已通过，P016 API-32 与 C01 Phase 2 已完成）
 - `docs/plans/active/P015-admin-api-gap-review.md`（Active v1.2.3；P014-API-01～32 第二轮现状复核及负责人 Review 已通过；P016 API-32 隔离手验随后通过，不改变 Gap 分类快照）
-- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.9.8；B01 已关闭；B02 Phase 1–3 已完成；C04/C07 已验收，C08 Deferred；C03 自动门禁通过，待负责人功能验收）
-- `docs/plans/active/P016-B02-C03-internal-account-audit.md`（Active v0.2.2；C03 编码及自动门禁完成，待负责人功能验收）
+- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.9.9；B01 已关闭；B02 Phase 1–3 已完成；C04/C07/C03 已验收关闭，C08 Deferred；Phase 4 下一项 C06 Not Ready，待产品规则确认）
 - `docs/plans/completed/P016-B02-C07-owner-registration-statistics-implementation.md`（Archived v0.4.0；C07 实施、自动门禁、最终 Review 和负责人验收完成）
 - `docs/plans/completed/P016-B02-C04-audit-statistics-implementation.md`（Archived v0.4.0；C04 实施、自动化验证和负责人验收完成，2026-10-02 归档）
+- `docs/plans/completed/P016-B02-C03-internal-account-audit.md`（Archived v1.0.0；C03 实施、自动门禁及负责人验收完成，2026-10-02 归档）
 - `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.2；业主端与维修端微信小程序首期已合入 main，正式录屏及 OSV 例外清理 Pending）
 - `docs/features/F001-owner-repair-miniapp.md`（Active；业主/维修微信小程序渠道增量需求 FR-MP-001～006）
 
