@@ -3,6 +3,7 @@ package com.propertyagent.server.operations.controller;
 import com.propertyagent.server.operations.application.AuditEventQueryService;
 import com.propertyagent.server.operations.dto.AuditEventPage;
 import com.propertyagent.server.operations.dto.AuditEventResponse;
+import com.propertyagent.server.operations.dto.AuditEventStatisticsResponse;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -55,5 +56,10 @@ public class AuditEventController {
     @GetMapping("/{eventId}")
     public AuditEventResponse getAuditEvent(@PathVariable UUID eventId) {
         return queryService.getEvent(eventId);
+    }
+
+    @GetMapping("/statistics")
+    public AuditEventStatisticsResponse getAuditEventStatistics() {
+        return queryService.getStatistics();
     }
 }

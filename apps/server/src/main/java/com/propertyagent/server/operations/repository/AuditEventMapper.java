@@ -5,6 +5,8 @@ import com.propertyagent.server.operations.domain.AuditEvent;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Result;
+import org.apache.ibatis.annotations.Results;
 import org.apache.ibatis.annotations.Select;
 
 import java.time.Instant;
@@ -31,6 +33,61 @@ public interface AuditEventMapper extends BaseMapper<AuditEvent> {
             ON CONFLICT (id) DO NOTHING
             """)
     int insertOnConflictDoNothing(@Param("e") AuditEvent event);
+
+    @Select("""
+            SELECT (date_trunc('month', occurred_at AT TIME ZONE 'Asia/Shanghai'))::date AS month,
+                   COUNT(*) AS event_count
+            FROM audit_event
+            WHERE tenant_id = #{tenantId}
+              AND community_id = #{communityId}
+              AND occurred_at >= #{from}
+              AND occurred_at < #{to}
+            GROUP BY 1
+            ORDER BY 1
+            """)
+    @Results(id = "auditEventMonthlyCountRow", value = {
+            @Result(column = "month", property = "month"),
+            @Result(column = "event_count", property = "eventCount")
+    })
+    List<AuditEventMonthlyCountRow> countMonthlyEvents(
+            @Param("tenantId") UUID tenantId,
+            @Param("communityId") UUID communityId,
+            @Param("from") Instant from,
+            @Param("to") Instant to);
+
+    @Select("""
+            WITH login_failures AS (
+                SELECT actor_id, occurred_at
+                FROM audit_event
+                WHERE tenant_id = #{tenantId}
+                  AND community_id = #{communityId}
+                  AND occurred_at >= #{from}
+                  AND occurred_at < #{to}
+                  AND actor_type = 'STAFF'
+                  AND business_domain = 'SECURITY'
+                  AND action = 'LOGIN_FAILED'
+                  AND result = 'FAILURE'
+                  AND object_type = 'internal_account'
+                  AND actor_id IS NOT NULL
+                  AND actor_id = object_id
+            ), account_windows AS (
+                SELECT actor_id,
+                       occurred_at,
+                       LEAD(occurred_at, 4) OVER (
+                           PARTITION BY actor_id ORDER BY occurred_at
+                       ) AS fifth_occurred_at
+                FROM login_failures
+            )
+            SELECT COUNT(DISTINCT actor_id)
+            FROM account_windows
+            WHERE fifth_occurred_at IS NOT NULL
+              AND fifth_occurred_at <= occurred_at + INTERVAL '10 minutes'
+            """)
+    long countSuspectedAnomalyAccounts(
+            @Param("tenantId") UUID tenantId,
+            @Param("communityId") UUID communityId,
+            @Param("from") Instant from,
+            @Param("to") Instant to);
 
     @Select("<script>"
             + "SELECT * FROM audit_event WHERE tenant_id = #{tenantId}"

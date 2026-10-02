@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 产品设计
 status: Active
-version: 1.1.14
+version: 1.1.17
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
@@ -80,7 +80,7 @@ related_documents:
 | `PAGE-ADM-002` | Community、楼栋与房屋 | ROLE-001、ROLE-002 | FR-ADM-003～005 |
 | `PAGE-ADM-003` | 业主与房屋绑定 | ROLE-001、ROLE-002、ROLE-003 | FR-ADM-005、FR-ADM-010 |
 | `PAGE-ADM-004` | Excel 导入向导 | ROLE-001 | FR-ADM-007～009、AC-001 |
-| `PAGE-ADM-005` | 业主账号管理 | ROLE-001、ROLE-002 | FR-ADM-006、AC-005 |
+| `PAGE-ADM-005` | 业主账号管理 | ROLE-001、ROLE-002 | FR-ADM-006、FR-ADM-011、AC-005、AC-039 |
 | `PAGE-KB-001` | 知识库管理 | ROLE-001 | FR-CS-001 |
 | `PAGE-CS-001` | 对话列表 | ROLE-001、ROLE-002 | FR-CS-002～009 |
 | `PAGE-CS-002` | 对话详情与接管 | ROLE-001、ROLE-002 | FR-CS-003～010、AC-006～008 |
@@ -93,7 +93,7 @@ related_documents:
 | `PAGE-COL-001` | 欠费与催缴任务 | ROLE-003、ROLE-001 | FR-BILL-011、FR-COL-001～011 |
 | `PAGE-AGT-001` | L2 审批队列 | ROLE-001、ROLE-003 | FR-AGT-003～005 |
 | `PAGE-AGT-002` | Agent 控制与失败任务 | ROLE-001、ROLE-002、ROLE-003 | FR-AGT-006～010 |
-| `PAGE-AUDIT-001` | 审计查询 | ROLE-001～004 | FR-OPS-001～003 |
+| `PAGE-AUDIT-001` | 审计查询与统计 | ROLE-001～004（统计仅 ROLE-001） | FR-OPS-001～003、FR-OPS-007 |
 | `PAGE-OWN-001` | 业主首页与房屋 | ROLE-005 | US-002、AC-005、AC-028 |
 | `PAGE-OWN-002` | 业主账单 | ROLE-005 | FR-BILL-006～007、AC-028 |
 | `PAGE-OWN-003` | 业主消息 | ROLE-005 | FR-CS-002、FR-OPS-005 |
@@ -113,6 +113,19 @@ related_documents:
 - 面板明确显示所选账号名称，并按时间倒序呈现最近 4 条成功登录记录；只展示操作者显示名和登录时间，不显示 AuditEvent context、IP 或设备等未纳入本需求的信息。
 - 账号切换后结果和标题一并切换。切换期间的旧请求响应不得覆盖新账号结果；无记录显示空态，查询失败显示错误态并提供重试，加载中显示 loading。
 - 查询使用生成 Client `listAuditEvents`，固定 `businessDomain=IDENTITY`、`action=LOGIN_SUCCEEDED`、`result=SUCCESS`、`objectType=internal_account`、`objectId=所选账号 ID`。Tenant 与审计域权限仍由服务端上下文和既有规则执行；不新增 API、数据库字段或写操作。
+
+### `PAGE-ADM-005` 业主账号本周新增统计（P016-B02-C07）
+
+- ROLE-001/002 在业主账号管理页查看当前 Tenant/Community 的“本周新增账号”汇总卡片；不提供账号明细入口。账号创建按 `OwnerAccount.createdAt` 计数，手工创建和导入确认创建均计入；停用账号仍保留创建计数，首次登录/激活不另计。
+- 服务端使用单一 `asOf`，周起点为其所在 Asia/Shanghai 自然周的周一 00:00，统计 `[weekStart, asOf)`。卡片显示 `asOf` 和周起点；合法零值显示 0，加载、查询失败分别显示 loading/unavailable，不把失败显示成 0。
+- 微信身份绑定统计不在当前页面提供：当前 Active 小程序流程不含微信授权登录/绑定，页面不得以房屋/联系人绑定代替微信身份关系，也不得显示推算的 0%。
+
+### `PAGE-AUDIT-001` 审计趋势与疑似异常登录账号统计（P016-B02-C04）
+
+- 仅 ROLE-001 可查看统计卡片。统计沿用服务端可信 Tenant/Community 上下文；ROLE-002/003/004 不得通过聚合结果读取其他账号或业务域信息。
+- 月趋势显示最近六个 Asia/Shanghai 自然月，含当前月份；当前月明确标为“进行中”。单次统计以服务端 `asOf` 为唯一右边界，统计区间为 `[asOf 所在上海自然月及前五个月中最早月份的首日 00:00, asOf)`；事件按 `occurredAt` 的上海自然月归桶，恰好等于 `asOf` 的事件不计入。每月统计范围内全部 AuditEvent，统计窗口不受列表筛选、分页或当前页影响。无事件的月份显示 0。
+- “疑似异常登录账号”显示最近 30×24 小时满足 FR-OPS-007 判定条件的不同内部账号数量，不显示账号名单或身份标识。页面明确提示这是筛查提示，不表示账号已被入侵；不提供冻结、通知或处置操作。
+- 统计请求以同一个服务端 `asOf` 时间计算两个指标。无数据显示 0；请求失败显示不可用状态，不显示 0；统计整体失败时不展示部分更新的指标。
 
 工单管理端列表与详情仅供 ROLE-001/002 使用；ROLE-004 只能通过 `PAGE-WO-003` 及对应维修端 API 查看和处理分配给本人的工单，不复用管理端列表/详情查询。
 
@@ -307,3 +320,6 @@ related_documents:
 - 2026-09-28：负责人选择转异步 Worker；提出受理态与后台进度交互，任务最终失败状态待确认；本文转 Review（v1.1.8，P016-B01-C03 性能复审）。
 - 2026-09-30：按负责人确认补充 `PAGE-HOME-001`“我的待办”列表的逐角色可见范围（ROLE-001 全域/002 客服/003 计费与催缴/004 工单，多角色并集）、加载/空态/失败语义与“我的待办”文案含义；指标卡与列表同范围（v1.1.13，P016-B02-C01）。
 - 2026-09-30：负责人确认 P016-B02-C02 账号行“登录记录”入口及右侧动态面板方案；定义最近 4 条成功登录、账号上下文、loading/empty/error/retry、快速切换防旧响应覆盖及只读字段范围（v1.1.14）。
+- 2026-09-30：负责人确认 P016-B02-C04 审计统计口径；PAGE-AUDIT-001 增加仅 ROLE-001 可见的六个月事件趋势和疑似异常登录账号计数、提示语及不可用状态（v1.1.15）。
+- 2026-09-30：明确 PAGE-AUDIT-001 月趋势使用 `[六个月窗口上海月初, asOf)`，月桶按 occurredAt 上海自然月归属并排除等于 asOf 的事件（v1.1.16，P016-B02-C04 Review 修订）。
+- 2026-09-30：按负责人授权的 C07 口径，为 PAGE-ADM-005 增加本周新增账号汇总卡片、上海周起点/`asOf` 左闭右开边界、导入与停用计数及失败状态；记录 C08 当前不显示微信绑定统计（v1.1.17，P016-B02-C07/C08）。

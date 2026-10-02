@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.13
+version: 1.1.17
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-09-29
+last_updated: 2026-10-02
 last_reviewed: 2026-09-29
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
@@ -38,18 +38,18 @@ related_documents:
 
 | 项 | 数量 | 说明 |
 |---|---|---|
-| 功能需求 `FR` | 75 | ADM 10、CS 10、WO 14、BILL 14、COL 11、AGT 10、OPS 6 |
-| 验收标准 `AC` | 37 | 全部映射到 `TEST` 或人工验收（Quality Spec §19） |
+| 功能需求 `FR` | 77 | ADM 11、CS 10、WO 14、BILL 14、COL 11、AGT 10、OPS 7 |
+| 验收标准 `AC` | 39 | 全部映射到 `TEST` 或人工验收（Quality Spec §19） |
 | 非功能要求 `NFR` | 14 | 全部映射到 `TEST` 或人工验收（Quality Spec §20） |
 | 用户场景 `US` | 10 | 含黄金场景 US-010 |
 | 页面 `PAGE` | 24 | 流程 `FLOW` 8 条 |
 | 实体 `ENTITY` | 31 | 状态机 `STATE` 10 个、不变量 `INV` 14 条 |
-| API 操作 | 149 | 132 个路径；含 C03 新增批量派单及批次查询操作 |
+| API 操作 | 151 | 134 个路径；含 C03 批量派单及批次查询、C04 审计统计、C07 业主账号统计 |
 | Agent | 3 个 Subgraph | 工具 12 个 + 人工专属 4 类 |
 
 ## 3. 功能需求追踪矩阵
 
-### 3.1 账号、角色与基础台账（FR-ADM-001~010）
+### 3.1 账号、角色与基础台账（FR-ADM-001~011）
 
 | FR | BR | PAGE/FLOW | ENTITY/STATE | API | AGENT | AC | TEST | 状态 |
 |---|---|---|---|---|---|---|---|---|
@@ -63,6 +63,7 @@ related_documents:
 | FR-ADM-008 | BR-001 | PAGE-ADM-004、FLOW-002 | ENTITY-IMP-001、STATE-IMP-001 | uploadImport、revalidateImport、confirmImport、getImportBatch | 不适用 | AC-001 | TEST-IMP-002 | Ready |
 | FR-ADM-009 | BR-001 | PAGE-ADM-004、FLOW-002 | ENTITY-IMP-001、STATE-IMP-001 | listImportErrors、downloadImportErrorReport、revalidateImport | 不适用 | AC-001 | TEST-IMP-002 | Ready |
 | FR-ADM-010 | BR-002、BR-023、INV-003 | PAGE-ADM-003 | ENTITY-PROP-004 | createBinding、updateBinding、terminateBinding、listUnitBindings | 不适用 | AC-028 | TEST-SEC-009 | Ready |
+| FR-ADM-011 | BR-001、FR-ADM-006 | PAGE-ADM-005 | ENTITY-IDN-002（只读聚合，不新增实体/状态） | getOwnerAccountStatistics | 不适用 | AC-039 | TEST-IDN-004 | Ready |
 
 ### 3.2 知识库与客服沟通（FR-CS-001~010）
 
@@ -148,7 +149,7 @@ related_documents:
 | FR-AGT-009 | BR-020、NFR-REL-002 | PAGE-AGT-002、FLOW-007 | ENTITY-OPS-001、ENTITY-OPS-003、STATE-FT-001 | listFailedTasks、takeoverFailedTask（Idempotency-Key + If-Match → FailedTaskConflictProblem 409）、retryFailedTask（Idempotency-Key + If-Match → FailedTaskRetryResponse 202 / FailedTaskConflictProblem 409）；businessDomain 角色裁剪；来源 SPI（AGENT_RUN/WORKFLOW_TASK 仅公开端口）；business key 冻结 | 全部（降级路径） | AC-023 | TEST-AGT-001（四态转换/并发幂等/businessDomain 角色裁剪）、TEST-REL-002（失败→接管/重试/冲突/跨域越权）、TEST-SM-010（FailedTask 状态机） | Ready |
 | FR-AGT-010 | BR-020、NFR-REL-001 | PAGE-AGT-002 | ENTITY-AGT-001、ENTITY-COL-001 | 全部写工具（幂等键） | 全部（幂等语义） | AC-023 | TEST-REL-001 | Ready |
 
-### 3.7 审计、通知与运营看板（FR-OPS-001~006）
+### 3.7 审计、通知与运营看板（FR-OPS-001~007）
 
 | FR | BR | PAGE/FLOW | ENTITY/STATE | API | AGENT | AC | TEST | 状态 |
 |---|---|---|---|---|---|---|---|---|
@@ -158,6 +159,7 @@ related_documents:
 | FR-OPS-004 | BR-001 | PAGE-HOME-001 | ENTITY-OPS-001 | listMyWorkItems、getTask | 不适用 | 人工验收覆盖（无独立 AC） | TEST-OPS-002、TEST-UAT-001 | Ready |
 | FR-OPS-005 | BR-001、BR-002 | PAGE-OWN-003、PAGE-OWN-001 | ENTITY-CS-002、ENTITY-COL-001 | listOwnerConversations、listReminders、listOwnerWorkOrders、ownerMe | AGENT-001（回答）；reply-message | AC-005、AC-030 | TEST-SEC-005、TEST-COL-007 | Ready |
 | FR-OPS-006 | BR-001 | PAGE-HOME-001 | ENTITY-OPS-001、ENTITY-AGT-002 | getDashboardSummary（pendingApprovals 与同账号 listApprovalRequests(scope=pending) total 一致；pendingWorkItems 按本人/其他按角色域汇总；Decimal 字符串；查询失败不伪造 0） | 不适用 | 人工验收覆盖（无独立 AC） | TEST-UAT-001、TEST-OPS-001、Dashboard 失败降级测试 | Ready |
+| FR-OPS-007 | BR-001、INV-009 | PAGE-AUDIT-001 | ENTITY-OPS-002（只读聚合，不新增实体/状态） | getAuditEventStatistics（ROLE-001；按 `[asOf 所在上海自然月及前五个月中最早月份的首日 00:00, asOf)` 统计六个月趋势；30×24 小时疑似异常登录账号去重数；可信 Tenant/Community；共同 asOf） | 不适用 | AC-038 | TEST-OPS-003（覆盖窗口起点、asOf 等值排除与自然月归属） | Ready |
 
 ### 3.8 P013 微信小程序渠道（FR-MP-001~006）
 
@@ -275,3 +277,7 @@ related_documents:
 - 2026-09-29：负责人批准批量派单自动上限后最多 3 次人工 Retry；FR-WO-014 增加 FailedTask 独立计数字段与类型隔离追踪，映射 TEST-WO-009、ADR-019（v1.1.11，P016-B01-C03）。
 - 2026-09-29：B01 Phase 5.5 验收完成，FR-WO-014 的 TEST-WO-009 断言（RLS、租约过期与部分提交后中断恢复、24 小时清理边界、登录态端到端、无重复副作用与 payload 清理）均有验收证据；AC-037 行保持 Ready。同轮全量 `clean verify` 曾报 workorder↔workflow 模块环（C03-BLK-MODULITH-001），按方案 Z 解环后 Modulith 与全量门禁通过（v1.1.12，P016-B01-C03）。
 - 2026-09-30：负责人确认 FR-OPS-004“我的待办”为角色可见范围语义并关闭 C01-BLK-001（ROLE-001 全域/002 客服/003 计费与催缴/004 工单，多角色并集，不按个人指派）；FR-OPS-004 增加 TEST-OPS-002 映射并在映射中登记管理端 AdminHome 接线，保持 Ready（v1.1.13，P016-B02-C01）。
+- 2026-09-30：负责人确认 P016-B02-C04 审计统计规则；新增 FR-OPS-007、AC-038、`getAuditEventStatistics` 与 TEST-OPS-003 映射。C04 达 Design Ready，尚未编码或验收；C07/C08 仍待各自规则确认（v1.1.14）。
+- 2026-09-30：FR-OPS-007 追踪补充月趋势与共同 `asOf` 的左闭右开窗口 `[月窗口起点, asOf)`，关联 AC-038/TEST-OPS-003 的起点计入、asOf 等值排除及上海自然月归属断言（v1.1.15，P016-B02-C04 Review 修订）。
+- 2026-09-30：负责人授权采用 C07 创建事实与本周口径；新增 FR-ADM-011/AC-039、`getOwnerAccountStatistics`、TEST-IDN-004 映射。C08 依据当前 F001 不含微信授权登录/绑定的范围决定延期，不建立推算统计或返回 0%（v1.1.16，P016-B02-C07/C08）。
+- 2026-10-02：C04 `FR-OPS-007/AC-038` 按 TEST-OPS-003 完成 API、审计页与自动化验证，Java `clean verify` 766/766、Web 188/188；负责人确认验收通过。需求追踪行仍标 Ready（表示需求/契约/测试映射齐全），实施与验收状态同步记录在 P016/CURRENT（v1.1.17）。

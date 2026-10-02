@@ -3,8 +3,10 @@ package com.propertyagent.server.operations.application;
 import com.propertyagent.server.operations.api.AuditEventService;
 import com.propertyagent.server.operations.dto.AuditEventPage;
 import com.propertyagent.server.operations.dto.AuditEventResponse;
+import com.propertyagent.server.operations.dto.AuditEventStatisticsResponse;
 import com.propertyagent.server.operations.domain.AuditEvent;
 import com.propertyagent.server.operations.repository.AuditEventRepository;
+import com.propertyagent.server.operations.repository.AuditEventMonthlyCountRow;
 import com.propertyagent.server.operations.repository.AuditEventRepository.DomainPredicate;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
@@ -16,6 +18,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.time.Clock;
+import java.time.ZoneId;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -35,10 +40,52 @@ import java.util.stream.Collectors;
 @Service
 public class AuditEventQueryService {
 
-    private final AuditEventRepository auditEventRepository;
+    private static final ZoneId STATISTICS_ZONE = ZoneId.of("Asia/Shanghai");
 
-    public AuditEventQueryService(AuditEventRepository auditEventRepository) {
+    private final AuditEventRepository auditEventRepository;
+    private final Clock clock;
+
+    public AuditEventQueryService(AuditEventRepository auditEventRepository, Clock clock) {
         this.auditEventRepository = auditEventRepository;
+        this.clock = clock;
+    }
+
+    @Transactional(readOnly = true)
+    public AuditEventStatisticsResponse getStatistics() {
+        Set<String> roles = getRoles();
+        if (!roles.contains("ROLE-001")) {
+            throw new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN,
+                    "仅 ROLE-001 可查看审计统计");
+        }
+
+        TenantContext ctx = TenantContext.current();
+        if (ctx == null) {
+            throw new BusinessException("UNAUTHENTICATED", HttpStatus.UNAUTHORIZED,
+                    "缺少可信 Tenant 上下文");
+        }
+
+        Instant asOf = clock.instant();
+        YearMonth currentMonth = YearMonth.from(asOf.atZone(STATISTICS_ZONE));
+        YearMonth firstMonth = currentMonth.minusMonths(5);
+        Instant monthlyWindowStart = firstMonth.atDay(1).atStartOfDay(STATISTICS_ZONE).toInstant();
+        Instant anomalyWindowStart = asOf.minusSeconds(30L * 24 * 60 * 60);
+
+        List<AuditEventMonthlyCountRow> rows = auditEventRepository.countMonthlyEvents(
+                ctx.tenantId(), ctx.communityId(), monthlyWindowStart, asOf);
+        long suspectedAnomalyAccountCount = auditEventRepository.countSuspectedAnomalyAccounts(
+                ctx.tenantId(), ctx.communityId(), anomalyWindowStart, asOf);
+
+        var rowCounts = rows.stream().collect(Collectors.toMap(
+                row -> YearMonth.from(row.getMonth()), AuditEventMonthlyCountRow::getEventCount));
+        List<AuditEventStatisticsResponse.MonthlyEventCount> monthlyCounts = new ArrayList<>(6);
+        for (int i = 0; i < 6; i++) {
+            YearMonth month = firstMonth.plusMonths(i);
+            monthlyCounts.add(new AuditEventStatisticsResponse.MonthlyEventCount(
+                    month.toString(), rowCounts.getOrDefault(month, 0L), month.equals(currentMonth)));
+        }
+
+        return new AuditEventStatisticsResponse(asOf, "Asia/Shanghai", monthlyCounts,
+                suspectedAnomalyAccountCount, anomalyWindowStart);
     }
 
     @Transactional(readOnly = true)

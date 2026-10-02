@@ -14,7 +14,9 @@ import { ElMessage } from 'element-plus'
 import {
   listAuditEvents,
   getAuditEvent,
+  getAuditEventStatistics,
   type AuditEventResponse,
+  type AuditEventStatistics,
   type BusinessDomain,
   type AuditActorType,
   type RiskLevel,
@@ -27,6 +29,9 @@ const router = useRouter()
 
 // ==================== Filters ====================
 const loading = ref(false)
+const statisticsLoading = ref(false)
+const statisticsUnavailable = ref(false)
+const statistics = ref<AuditEventStatistics | null>(null)
 const items = ref<AuditEventResponse[]>([])
 const total = ref(0)
 const page = ref(1)
@@ -42,6 +47,14 @@ const pageRiskCounts = computed(() => [
   { label: '中风险', count: items.value.filter((item) => item.riskLevel === 'L2').length, tone: 'warning' },
   { label: '低风险', count: items.value.filter((item) => item.riskLevel === 'L1').length, tone: 'brand' },
 ])
+const monthlyTrend = computed(() => {
+  const counts = statistics.value?.monthlyEventCounts ?? []
+  const maxCount = Math.max(1, ...counts.map((item) => item.eventCount))
+  return counts.map((item) => ({
+    ...item,
+    width: `${Math.max(item.eventCount > 0 ? 4 : 0, (item.eventCount / maxCount) * 100)}%`,
+  }))
+})
 
 const filters = ref({
   businessDomain: '' as BusinessDomain | '',
@@ -105,6 +118,21 @@ async function load() {
     ElMessage.error(errorMessage(error, '加载审计事件失败'))
   } finally {
     loading.value = false
+  }
+}
+
+async function loadStatistics() {
+  statisticsLoading.value = true
+  statisticsUnavailable.value = false
+  statistics.value = null
+  try {
+    const { data } = await getAuditEventStatistics()
+    if (data) statistics.value = data
+    else statisticsUnavailable.value = true
+  } catch {
+    statisticsUnavailable.value = true
+  } finally {
+    statisticsLoading.value = false
   }
 }
 
@@ -185,7 +213,10 @@ function formatTime(iso: string | undefined): string {
   return new Date(iso).toLocaleString()
 }
 
-onMounted(load)
+onMounted(() => {
+  void load()
+  void loadStatistics()
+})
 </script>
 
 <template>
@@ -197,6 +228,32 @@ onMounted(load)
     </header>
 
     <PrototypeStatGrid :items="summaryStats" />
+
+    <section class="audit-statistics audit-panel" aria-label="审计统计">
+      <div class="panel-heading">
+        <div><h2>审计趋势与安全筛查</h2><p>统计范围不受当前列表筛选和分页影响</p></div>
+        <span v-if="statistics">统计截至 {{ formatTime(statistics.asOf) }}</span>
+      </div>
+      <div v-if="statisticsLoading" class="statistics-state" role="status">正在加载审计统计…</div>
+      <div v-else-if="statisticsUnavailable" class="statistics-state statistics-error" role="alert">
+        <span>统计暂不可用，请重试。</span>
+        <el-button size="small" @click="loadStatistics">重试</el-button>
+      </div>
+      <div v-else-if="statistics" class="audit-statistics-grid">
+        <article class="anomaly-summary">
+          <span class="statistics-label">疑似异常登录账号</span>
+          <strong>{{ statistics.suspectedAnomalyAccountCount }}</strong>
+          <small>最近 30 天的筛查提示，不代表账号已被入侵</small>
+        </article>
+        <div class="monthly-statistics" aria-label="最近六个月审计事件趋势">
+          <div v-for="month in monthlyTrend" :key="month.month" class="monthly-row">
+            <span class="monthly-label">{{ month.month }}<em v-if="month.currentMonth">进行中</em></span>
+            <div class="monthly-track"><span :style="{ width: month.width }" /></div>
+            <strong>{{ month.eventCount }}</strong>
+          </div>
+        </div>
+      </div>
+    </section>
 
     <section class="audit-panel" aria-label="审计日志查询">
       <div class="panel-heading"><h2>审计日志查询</h2><span>当前筛选共 {{ total }} 条</span></div>
@@ -415,6 +472,23 @@ onMounted(load)
   display: grid;
   gap: var(--spacing-5);
 }
+.audit-statistics { margin-top: var(--spacing-4); }
+.audit-statistics .panel-heading { align-items: flex-start; }
+.audit-statistics .panel-heading h2 { margin: 0; }
+.audit-statistics .panel-heading p { margin: var(--spacing-1) 0 0; color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.statistics-state { display: flex; align-items: center; justify-content: center; gap: var(--spacing-3); min-height: 112px; color: var(--color-text-secondary); }
+.statistics-error { color: var(--color-danger-text); }
+.audit-statistics-grid { display: grid; grid-template-columns: minmax(180px, 0.7fr) minmax(0, 2fr); gap: var(--spacing-5); align-items: stretch; }
+.anomaly-summary { display: grid; align-content: center; gap: var(--spacing-2); padding: var(--spacing-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface-soft); }
+.statistics-label, .anomaly-summary small { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.anomaly-summary strong { color: var(--color-text-primary); font-size: var(--font-size-h1); line-height: 1.15; }
+.monthly-statistics { display: grid; gap: var(--spacing-3); align-content: center; }
+.monthly-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) 56px; gap: var(--spacing-3); align-items: center; }
+.monthly-label { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.monthly-label em { display: inline-block; margin-left: var(--spacing-1); color: var(--color-brand-700); font-style: normal; }
+.monthly-track { height: 10px; overflow: hidden; border-radius: var(--radius-pill); background: var(--color-surface-soft); }
+.monthly-track span { display: block; height: 100%; min-width: 0; border-radius: inherit; background: var(--color-brand-600); transition: width 180ms ease; }
+.monthly-row strong { color: var(--color-text-primary); font-size: var(--font-size-secondary); text-align: right; }
 
 .page-header {
   margin-bottom: 0;
@@ -530,6 +604,6 @@ onMounted(load)
 .drawer-alert {
   margin-bottom: var(--spacing-3);
 }
-@media (max-width: 1050px) { .audit-results-grid { grid-template-columns: 1fr; } }
-@media (max-width: 760px) { .audit-detail-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .audit-detail-two-column { grid-template-columns: 1fr; } .audit-detail-kv { grid-template-columns: 1fr; } .audit-detail-kv-full { grid-column: auto; } }
+@media (max-width: 1050px) { .audit-results-grid { grid-template-columns: 1fr; } .audit-statistics-grid { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .audit-detail-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .audit-detail-two-column { grid-template-columns: 1fr; } .audit-detail-kv { grid-template-columns: 1fr; } .audit-detail-kv-full { grid-column: auto; } .monthly-row { grid-template-columns: 82px minmax(0, 1fr) 42px; gap: var(--spacing-2); } }
 </style>

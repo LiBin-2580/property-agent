@@ -1,11 +1,11 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.88.40
+version: 1.88.46
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-30
+last_updated: 2026-10-02
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 文档清单
@@ -49,15 +49,15 @@ related_documents:
 | 文档 | 权威范围 | 状态 | 负责人 |
 |---|---|---|---|
 | `docs/01-project-context.md` | 产品定位、用户、问题、长期边界和约束 | Active | 李彬 |
-| `docs/02-v1-prd.md` | 完整 V1 范围、需求和产品验收目标（Active v1.1.10；C03 reason 生命周期、批次人工 Retry 与 FR-OPS-004“我的待办”角色可见范围） | Active | 李彬 |
-| `docs/03-product-design.md` | 页面、流程和交互状态（Active v1.1.14；含 PAGE-ADM-001 账号最近登录记录接线交互） | Active | 李彬 |
+| `docs/02-v1-prd.md` | 完整 V1 范围、需求和产品验收目标（Active v1.1.13；含业主账号本周新增统计） | Active | 李彬 |
+| `docs/03-product-design.md` | 页面、流程和交互状态（Active v1.1.17；含 PAGE-ADM-005 业主账号统计） | Active | 李彬 |
 | `docs/04-domain-model.md` | 实体、状态机和业务不变量（Active v1.1.4；C03 独立人工重试计数已确认） | Active | 李彬 |
 | `docs/05-system-design.md` | 架构、模块、依赖和工程约束（Active v1.1.9；C03 异步 Worker、V27 与批次专属 Retry 上限及方案 Z 模块边界） | Active | 李彬 |
-| `docs/06-api-contract.yaml` | HTTP API 字段和协议（Active v1.1.17；批次异步进度及 FailedTask 人工重试计数字段） | Active | 李彬 |
+| `docs/06-api-contract.yaml` | HTTP API 字段和协议（Active v1.1.20；含审计与业主账号统计契约） | Active | 李彬 |
 | `docs/07-ai-agent-spec.md` | Agent 行为、工具权限、降级和评测（Active v1.3.7） | Active | 李彬 |
-| `docs/08-quality-spec.md` | 测试、质量门禁和验收方法（Active v1.4.15；C03 验收证据与 TEST-OPS-002 工作台待办范围） | Active | 李彬 |
+| `docs/08-quality-spec.md` | 测试、质量门禁和验收方法（Active v1.4.18；含 TEST-IDN-004、TEST-OPS-003） | Active | 李彬 |
 | `docs/09-delivery-plan.md` | 完整 V1 里程碑和交付顺序 | Active | 李彬 |
-| `docs/traceability-matrix.md` | 需求到设计、API、验收和测试的映射（Active v1.1.13；FR-WO-014/AC-037 与 FR-OPS-004/TEST-OPS-002 映射 Ready） | Active | 李彬 |
+| `docs/traceability-matrix.md` | 需求到设计、API、验收和测试的映射（Active v1.1.17；含 C04 验收证据与 FR-ADM-011/AC-039/TEST-IDN-004） | Active | 李彬 |
 | `docs/design-system.md` | 三端“可信智能运营”视觉基线：Design Token、布局、Agent/Risk 语义与 Review 门禁（Active v2.1.1，含管理端原型局部规则及小程序基线） | Active | 李彬 |
 | `docs/coding-conventions.md` | Java、Python 与三端前端编码约定（含管理端局部 Token、小程序工程约定及截图 Review 纪律，Active v1.4.1） | Active | 李彬 |
 
@@ -88,7 +88,8 @@ related_documents:
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均完成，负责人接受验收豁免）
 - `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.29；P014-UI-7 复核及 UI-12 功能复核进行中，视觉验收已通过；P015 API Gap Review 本轮已通过，P016 API-32 与 C01 Phase 2 已完成）
 - `docs/plans/active/P015-admin-api-gap-review.md`（Active v1.2.3；P014-API-01～32 第二轮现状复核及负责人 Review 已通过；P016 API-32 隔离手验随后通过，不改变 Gap 分类快照）
-- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.8.4；Candidate 与 Batch 顺序不变；B01 已关闭；B02 Phase 1 验收闭环、Phase 2 现状回归基线完成（108/108）；Phase 3 与 C03～C10 待规则确认，仍 Not Ready）
+- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.9.1；B01 已关闭；B02 Phase 1/2 完成；C04 已验收，C07 Design Ready 并待 Coding Ready 核查/负责人 Review，C08 Deferred）
+- `docs/plans/completed/P016-B02-C04-audit-statistics-implementation.md`（Archived v0.4.0；C04 实施、自动化验证和负责人验收完成，2026-10-02 归档）
 - `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.2；业主端与维修端微信小程序首期已合入 main，正式录屏及 OSV 例外清理 Pending）
 - `docs/features/F001-owner-repair-miniapp.md`（Active；业主/维修微信小程序渠道增量需求 FR-MP-001～006）
 

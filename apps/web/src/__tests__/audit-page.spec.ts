@@ -50,3 +50,26 @@ describe('AuditEventPage filter presentation', () => {
     expect(auditPageSource).toMatch(/<el-drawer[^>]*size="min\(860px, 96vw\)"/s)
   })
 })
+
+describe('AuditEventPage aggregate statistics', () => {
+  it('loads global statistics through the generated Client independently of list filters', () => {
+    expect(auditPageSource).toMatch(/getAuditEventStatistics/)
+    expect(auditPageSource).toMatch(/async function loadStatistics\(\)/)
+    expect(auditPageSource).toMatch(/onMounted\(\(\) => \{[\s\S]*?void load\(\)[\s\S]*?void loadStatistics\(\)/)
+    expect(auditPageSource).toMatch(/getAuditEventStatistics\(\)/)
+  })
+
+  it('distinguishes loading and unavailable states without rendering stale zero values', () => {
+    expect(auditPageSource).toMatch(/statisticsLoading/)
+    expect(auditPageSource).toMatch(/statisticsUnavailable/)
+    expect(auditPageSource).toMatch(/统计暂不可用，请重试/)
+    expect(auditPageSource).toMatch(/statistics\.value = null/)
+  })
+
+  it('shows the current month marker and screening disclaimer without account identities or actions', () => {
+    expect(auditPageSource).toMatch(/month\.currentMonth/)
+    expect(auditPageSource).toMatch(/不代表账号已被入侵/)
+    expect(auditPageSource).toMatch(/疑似异常登录账号/)
+    expect(auditPageSource).not.toMatch(/冻结账号|通知账号|处置异常账号/)
+  })
+})

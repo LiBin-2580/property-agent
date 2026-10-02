@@ -235,6 +235,21 @@ export type OwnerAccountPage = PageInfo & {
     items: Array<OwnerAccountResponse>;
 };
 
+export type OwnerAccountStatisticsResponse = {
+    /**
+     * 本次统计的服务端统一时点
+     */
+    asOf: string;
+    /**
+     * Asia/Shanghai 本周周一 00:00 对应时点
+     */
+    weekStart: string;
+    /**
+     * [weekStart, asOf) 内创建的 OwnerAccount 数，含手工与导入创建、含之后停用账号
+     */
+    thisWeekCreatedCount: number;
+};
+
 export type BindingCreateRequest = {
     ownerAccountId: string;
     /**
@@ -1669,6 +1684,57 @@ export type AuditEventPage = PageInfo & {
     items: Array<AuditEventResponse>;
 };
 
+export type AuditEventStatistics = {
+    /**
+     * 两项指标共同使用的服务端统计时点
+     */
+    asOf: string;
+    timezone: 'Asia/Shanghai';
+    /**
+     * 最近六个 Asia/Shanghai 自然月，按月份升序；窗口为 [asOf 所在上海自然月前五个月的首日 00:00, asOf)，asOf 等值事件不计；当前月份统计到 asOf。
+     */
+    monthlyEventCounts: [
+        {
+            month: string;
+            eventCount: number;
+            currentMonth: boolean;
+        },
+        {
+            month: string;
+            eventCount: number;
+            currentMonth: boolean;
+        },
+        {
+            month: string;
+            eventCount: number;
+            currentMonth: boolean;
+        },
+        {
+            month: string;
+            eventCount: number;
+            currentMonth: boolean;
+        },
+        {
+            month: string;
+            eventCount: number;
+            currentMonth: boolean;
+        },
+        {
+            month: string;
+            eventCount: number;
+            currentMonth: boolean;
+        }
+    ];
+    /**
+     * 最近 30×24 小时内至少 5 条符合 FR-OPS-007 且任意 5 条在 10 分钟内的不同内部账号数；不返回账号身份。
+     */
+    suspectedAnomalyAccountCount: number;
+    /**
+     * 异常账号统计窗口左边界，含该时点；窗口右边界为 asOf。
+     */
+    anomalyWindowStart: string;
+};
+
 export type TaskState = 'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'RETRY_WAIT' | 'FAILED' | 'CANCELLED';
 
 export type TaskResponse = {
@@ -2792,11 +2858,40 @@ export type ListOwnerAccountsResponses = {
 
 export type ListOwnerAccountsResponse = ListOwnerAccountsResponses[keyof ListOwnerAccountsResponses];
 
+export type GetOwnerAccountStatisticsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/owner-accounts/statistics';
+};
+
+export type GetOwnerAccountStatisticsErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    500: ProblemDetails;
+};
+
+export type GetOwnerAccountStatisticsError = GetOwnerAccountStatisticsErrors[keyof GetOwnerAccountStatisticsErrors];
+
+export type GetOwnerAccountStatisticsResponses = {
+    /**
+     * 本周新增账号汇总
+     */
+    200: OwnerAccountStatisticsResponse;
+};
+
+export type GetOwnerAccountStatisticsResponse = GetOwnerAccountStatisticsResponses[keyof GetOwnerAccountStatisticsResponses];
+
 export type CreateOwnerAccountData = {
     body: OwnerAccountCreateRequest;
     path?: never;
     query?: never;
-    url: '/owner-accounts';
+    url: '/owner-accounts/statistics';
 };
 
 export type CreateOwnerAccountErrors = {
@@ -5590,6 +5685,39 @@ export type ListAuditEventsResponses = {
 };
 
 export type ListAuditEventsResponse = ListAuditEventsResponses[keyof ListAuditEventsResponses];
+
+export type GetAuditEventStatisticsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/audit-events/statistics';
+};
+
+export type GetAuditEventStatisticsErrors = {
+    /**
+     * 未登录
+     */
+    401: ProblemDetails;
+    /**
+     * 仅 ROLE-001 可查看统计
+     */
+    403: ProblemDetails;
+    /**
+     * 统计查询失败；不返回部分结果
+     */
+    500: ProblemDetails;
+};
+
+export type GetAuditEventStatisticsError = GetAuditEventStatisticsErrors[keyof GetAuditEventStatisticsErrors];
+
+export type GetAuditEventStatisticsResponses = {
+    /**
+     * 审计统计结果
+     */
+    200: AuditEventStatistics;
+};
+
+export type GetAuditEventStatisticsResponse = GetAuditEventStatisticsResponses[keyof GetAuditEventStatisticsResponses];
 
 export type GetAuditEventData = {
     body?: never;

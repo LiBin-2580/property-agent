@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.15
+version: 1.4.18
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-09-29
+last_updated: 2026-09-30
 last_reviewed: 2026-09-29
 source_of_truth_for:
   - Definition of Done 与质量门禁
@@ -177,6 +177,7 @@ related_documents:
 | Dashboard | 查询失败降级为明确不可用，不伪造 0；金额 Decimal 字符串；pendingWorkItems 按当前账号角色可见范围（FR-OPS-004）；其他按角色域汇总 |
 | TEST-OPS-001 | Dashboard `pendingApprovals` 与同身份 `scope=pending` 队列 `total` 一致；覆盖 ROLE-001 不计入不可见财务审批、ROLE-002 本人发起范围、ROLE-003 财务范围、多角色并集、无审批读取范围计 0，以及查询失败返回 unavailable/null |
 | TEST-OPS-002 | 管理工作台“我的待办”列表复用 `listMyWorkItems`，条目与 `total` 跟同身份可见范围一致：ROLE-001 全域、ROLE-002 客服域、ROLE-003 计费与催缴域、ROLE-004 工单域，多角色并集，不按个人指派过滤；覆盖状态筛选、分页偏移与总数、空态、查询失败不伪造 0、跨 Tenant 隔离及无写请求 |
+| TEST-OPS-003 | `getAuditEventStatistics`：仅 ROLE-001 成功、ROLE-002/003/004 403；可信 Tenant/Community 隔离；月趋势按 `[asOf 所在上海自然月及前五个月中最早月份的首日 00:00, asOf)` 取数，起点等值计入、asOf 等值及之后排除，并按上海自然月归桶；六个月桶含当前部分月、空月为 0，不受列表筛选/分页影响；异常账号按 FR-OPS-007 在 `[asOf-30×24h, asOf)` 去重，覆盖窗口边界、不足/达到 5 条、任意 5 条 10 分钟等值及超界、滑动窗口、未知账号 `actorId=null` 排除、同账号重复事件仅计 1；共同 `asOf`；无记录返回零值；任一聚合失败整体 unavailable，不返回部分成功或伪装为 0；响应不含账号身份标识，不写状态或审计副作用 |
 | Audit | 角色域裁剪：ROLE-001 全域、ROLE-002 CUSTOMER_SERVICE、ROLE-003 BILLING/COLLECTION、ROLE-004 WORK_ORDER(subjectActorId=本人)、多角色并集；审批事件域按目标对象归属（WORK_ORDER_ASSIGNMENT→WORK_ORDER、COLLECTION_RESUME/LETTER_SEND→COLLECTION、通用 APPROVAL 仅 ROLE-001）；SECURITY 域 ROLE-001 全量/其他仅本人；错误域映射不得扩大权限；不可修改/删除 |
 
 ## 10. 权限与租户隔离测试
@@ -319,6 +320,8 @@ related_documents:
 | AC-035 | TEST-COL-008、TEST-SM-008 | 集成测试：争议暂停按房屋隔离 |
 | AC-036 | TEST-WO-007 | API/集成 + 前端状态：7 日上海自然日边界、SLA 当前快照、缺失计时事实、角色授权、合法零值与查询失败语义 |
 | AC-037 | TEST-WO-009 | `batchAssignWorkOrders`、`getWorkOrderAssignmentBatch`；批量 API/集成 + 前端状态：结构拒绝、角色/租户、逐项结果、幂等恢复、RUNNING 保留与完成后 24 小时清理、审计原子性及仅批量派单最多 3 次人工 Retry |
+| AC-038 | TEST-OPS-003 | 审计统计 API/集成 + 前端状态：六个月趋势、异常登录账号阈值/窗口、ROLE-001 授权、未知账号排除、租户隔离、空值和整体失败语义 |
+| AC-039 | TEST-IDN-004 | 业主账号统计 API/集成 + 前端状态：上海自然周边界、手工/导入创建、停用保留、ROLE-001/002、Tenant 隔离、零值、失败态与汇总不泄露明细 |
 
 ## 20. NFR 到测试映射
 
@@ -345,7 +348,7 @@ related_documents:
 
 | 前缀 | 类别 | 编号示例 |
 |---|---|---|
-| TEST-IDN-xxx | 身份、角色与账号 | TEST-IDN-001 |
+| TEST-IDN-xxx | 身份、角色与账号 | TEST-IDN-001、TEST-IDN-004 |
 | TEST-IMP-xxx | Excel 导入 | TEST-IMP-001、TEST-IMP-002 |
 | TEST-KB-xxx | 知识库 | TEST-KB-001 |
 | TEST-CS-xxx | 客服对话 | TEST-CS-001 |
@@ -362,7 +365,7 @@ related_documents:
 | TEST-AGENT-xxx | Agent eval 用例组 | TEST-AGENT-001~005（对应 Agent Spec §12.1 七类用例组，可扩展） |
 | TEST-E2E-xxx | 端到端 | TEST-E2E-001~003 |
 | TEST-UAT-xxx | 人工验收 | TEST-UAT-001~003 |
-| TEST-OPS-xxx | 运营看板 | TEST-OPS-001、TEST-OPS-002 |
+| TEST-OPS-xxx | 运营看板 | TEST-OPS-001~003 |
 | TEST-MP-xxx | 业主与维修小程序 | TEST-MP-001~007 |
 
 ## 22. Blocking 与假设
@@ -428,3 +431,6 @@ related_documents:
 - 2026-09-29：TEST-WO-009 增加批次完成与 payload tombstone 原子提交/回滚、提交后重投幂等断言。实现复验登记 C03-BLK-RETRY-001；负责人确认仅批量派单可额外人工 Retry 3 次后，新增限额、并发、审计和其他任务类型隔离验证（v1.4.13，P016-B01-C03 / ADR-019）。
 - 2026-09-29：B01 Phase 5.5 验收完成：RLS 跨 Tenant/Community（数据库级读写 + 接口级 404 隐藏）、租约过期重领与部分提交后中断恢复（无重复副作用、payload tombstone）、24 小时清理边界与长期 FailedTask 保留、L2/L3 风险竞态无审批/工作项副作用五项集成用例通过（`WorkOrderIntegrationTest` 全类 40/40）；真实进程登录态端到端在一次性隔离库验证 202 → COMPLETED、逐项成功、审计关联与 payload 清理。TEST-WO-009 断言均有验收证据。同轮全量 `clean verify` 曾报 workorder↔workflow 模块环（C03-BLK-MODULITH-001），负责人批准方案 Z（`workorder.api` 声明批量任务端口、批量 TaskHandler 归 workflow）解环后，Modulith 结构验证与全量门禁通过（v1.4.14，P016-B01-C03）。
 - 2026-09-30：负责人确认 FR-OPS-004“我的待办”为角色可见范围语义（ROLE-001 全域/002 客服/003 计费与催缴/004 工单，多角色并集，不按个人指派）；修正 Dashboard 指标口径并新增 TEST-OPS-002 覆盖工作台待办列表的范围、分页、空态、失败与跨租户（v1.4.15，P016-B02-C01）。
+- 2026-09-30：负责人确认 P016-B02-C04 审计统计规则；新增 TEST-OPS-003，覆盖六个上海自然月趋势、30×24 小时登录异常账号规则、ROLE-001 限制、未知账号排除、租户隔离及整体失败语义（v1.4.16）。
+- 2026-09-30：TEST-OPS-003 补充月趋势 `[月窗口起点, asOf)` 的左闭右开边界样本，断言窗口起点计入、asOf 等值及之后排除，并明确上海月桶归属和异常统计同一 asOf（v1.4.17，P016-B02-C04 Review 修订）。
+- 2026-09-30：新增 TEST-IDN-004，覆盖 C07 本周 OwnerAccount.createdAt 汇总、手工/导入来源、停用账号、上海周边界、ROLE-001/002、Tenant 隔离、零值/失败态及不返回账号明细（v1.4.18，P016-B02-C07）。

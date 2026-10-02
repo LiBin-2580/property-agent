@@ -52,6 +52,19 @@ public class AuditEventRepositoryImpl implements AuditEventRepository {
 
     @Override
     @Transactional(readOnly = true)
+    public List<AuditEventMonthlyCountRow> countMonthlyEvents(UUID tenantId, UUID communityId,
+                                                              Instant from, Instant to) {
+        return mapper.countMonthlyEvents(tenantId, communityId, from, to);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public long countSuspectedAnomalyAccounts(UUID tenantId, UUID communityId, Instant from, Instant to) {
+        return mapper.countSuspectedAnomalyAccounts(tenantId, communityId, from, to);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<AuditEvent> list(UUID tenantId, String businessDomain, String actorType,
                                   String actorId, String action, String objectType, UUID objectId,
                                   String result, String riskLevel, String correlationId,

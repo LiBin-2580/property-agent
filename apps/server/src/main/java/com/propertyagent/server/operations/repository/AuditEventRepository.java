@@ -20,6 +20,11 @@ public interface AuditEventRepository {
 
     Optional<AuditEvent> findById(UUID tenantId, UUID id);
 
+    List<AuditEventMonthlyCountRow> countMonthlyEvents(UUID tenantId, UUID communityId,
+                                                       Instant from, Instant to);
+
+    long countSuspectedAnomalyAccounts(UUID tenantId, UUID communityId, Instant from, Instant to);
+
     List<AuditEvent> list(UUID tenantId, String businessDomain, String actorType,
                           String actorId, String action, String objectType, UUID objectId,
                           String result, String riskLevel, String correlationId,
