@@ -1,13 +1,13 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.20
+  version: 1.1.21
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-09-30
+  last_updated: 2026-10-02
   last_reviewed: 2026-09-30
   source_of_truth_for:
     - HTTP API 字段与协议
@@ -22,12 +22,12 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.20
+  version: 1.1.21
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
 
-    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.19；每次契约修订递增。
+    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.21；每次契约修订递增。
 
     权威事实来源：
     - 需求与验收：docs/02-v1-prd.md
@@ -167,7 +167,7 @@ paths:
       operationId: changeOwnPassword
       tags: [auth]
       summary: 本人修改密码
-      description: 内部账号修改自己的密码；旧密码校验失败返回 400 code=INVALID_OLD_PASSWORD。
+      description: 内部账号修改自己的密码；旧密码校验失败返回 400 code=INVALID_OLD_PASSWORD。密码更新、本人其他会话撤销与 IDENTITY/INTERNAL_PASSWORD_CHANGED AuditEvent 同事务提交，审计不含密码/hash/session。
       x-roles: [ROLE-001, ROLE-002, ROLE-003, ROLE-004]
       requestBody:
         required: true
@@ -264,7 +264,7 @@ paths:
       operationId: createInternalAccount
       tags: [admin-accounts]
       summary: 创建内部账号
-      description: 初始密码由管理员设置；账号停用后不得登录（BR-005）。
+      description: 初始密码由管理员设置；账号停用后不得登录（BR-005）。成功创建与 IDENTITY/INTERNAL_ACCOUNT_CREATED AuditEvent 同事务提交；审计仅记录字段名及角色代码，不记录字段值或密码。
       x-roles: [ROLE-001]
       requestBody:
         required: true
@@ -307,7 +307,7 @@ paths:
       operationId: updateInternalAccount
       tags: [admin-accounts]
       summary: 更新内部账号
-      description: 更新显示名与角色分配（FR-ADM-002）；角色取显式角色并集，不因兼岗隐式扩权。
+      description: 更新显示名与角色分配（FR-ADM-002）；角色取显式角色并集，不因兼岗隐式扩权。成功后与 IDENTITY/INTERNAL_ACCOUNT_UPDATED AuditEvent 同事务提交；context 仅记录变更字段名及角色代码新增/移除差量。
       x-roles: [ROLE-001]
       parameters:
         - { $ref: '#/components/parameters/AccountIdParam' }
@@ -331,7 +331,7 @@ paths:
       operationId: resetInternalPassword
       tags: [admin-accounts]
       summary: 管理员重置密码
-      description: 重置后该账号全部会话失效；结果写安全审计。
+      description: 重置后该账号全部会话失效；密码更新、会话撤销与 IDENTITY/INTERNAL_PASSWORD_RESET AuditEvent 同事务提交，context 不含密码/hash/session。
       x-roles: [ROLE-001]
       parameters:
         - { $ref: '#/components/parameters/AccountIdParam' }
@@ -351,7 +351,7 @@ paths:
       operationId: disableInternalAccount
       tags: [admin-accounts]
       summary: 停用内部账号
-      description: 停用后撤销全部会话并禁止新操作（BR-005）；历史记录保留原操作者标识。
+      description: 停用后撤销全部会话并禁止新操作（BR-005）；实际状态变更与 IDENTITY/INTERNAL_ACCOUNT_DISABLED AuditEvent 同事务提交；重复调用的 no-op 不产生变更事件。
       x-roles: [ROLE-001]
       parameters:
         - { $ref: '#/components/parameters/AccountIdParam' }
@@ -364,6 +364,7 @@ paths:
       operationId: enableInternalAccount
       tags: [admin-accounts]
       summary: 启用内部账号
+      description: 实际状态变更与 IDENTITY/INTERNAL_ACCOUNT_ENABLED AuditEvent 同事务提交；重复调用的 no-op 不产生变更事件。
       x-roles: [ROLE-001]
       parameters:
         - { $ref: '#/components/parameters/AccountIdParam' }
@@ -6262,3 +6263,8 @@ x-revisions:
       P016-B02-C07：新增 ROLE-001/002 getOwnerAccountStatistics 与 OwnerAccountStatisticsResponse，
       以 OwnerAccount.createdAt 统计上海本周 [weekStart, asOf) 创建总数，含手工/导入创建及之后停用账号；
       不返回账号明细，不接受客户端 Tenant 或时间范围参数。
+  - 版本: 1.1.21
+    日期: 2026-10-02
+    内容: >-
+      P016-B02-C03：明确内部账号成功写操作与 IDENTITY AuditEvent 同事务，权限拒绝写 SECURITY/REJECTED，
+      记录动作、字段名/角色差量/状态转换；密码与个人信息原值不入审计；普通校验和版本冲突不记失败事件。

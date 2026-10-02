@@ -1,7 +1,6 @@
 package com.propertyagent.server.config;
 
 import com.propertyagent.server.shared.HmacServiceAuthFilter;
-import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -11,7 +10,10 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.beans.factory.annotation.Qualifier;
+import jakarta.servlet.http.HttpServletResponse;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -45,9 +47,13 @@ public class SecurityConfig {
     };
 
     private final HmacServiceAuthFilter hmacServiceAuthFilter;
+    private final AccessDeniedHandler internalAccountAccessDeniedHandler;
 
-    public SecurityConfig(HmacServiceAuthFilter hmacServiceAuthFilter) {
+    public SecurityConfig(HmacServiceAuthFilter hmacServiceAuthFilter,
+                          @Qualifier("internalAccountAccessDeniedHandler")
+                          AccessDeniedHandler internalAccountAccessDeniedHandler) {
         this.hmacServiceAuthFilter = hmacServiceAuthFilter;
+        this.internalAccountAccessDeniedHandler = internalAccountAccessDeniedHandler;
     }
 
     @Bean
@@ -196,7 +202,7 @@ public class SecurityConfig {
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((req, res, e) -> writeProblem(res, 401, "UNAUTHENTICATED", "未登录或会话已过期"))
-                        .accessDeniedHandler((req, res, e) -> writeProblem(res, 403, "FORBIDDEN", "无权限执行该操作")))
+                        .accessDeniedHandler(internalAccountAccessDeniedHandler))
                 .formLogin(form -> form.disable())
                 .httpBasic(basic -> basic.disable());
         return http.build();
@@ -217,4 +223,5 @@ public class SecurityConfig {
                         + "\",\"status\":" + status + ",\"detail\":\"" + detail
                         + "\",\"code\":\"" + code + "\"}");
     }
+
 }

@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 产品设计
 status: Active
-version: 1.1.17
+version: 1.1.18
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-09-30
+last_updated: 2026-10-02
 last_reviewed: 2026-09-30
 source_of_truth_for:
   - V1 信息架构与导航
@@ -113,6 +113,13 @@ related_documents:
 - 面板明确显示所选账号名称，并按时间倒序呈现最近 4 条成功登录记录；只展示操作者显示名和登录时间，不显示 AuditEvent context、IP 或设备等未纳入本需求的信息。
 - 账号切换后结果和标题一并切换。切换期间的旧请求响应不得覆盖新账号结果；无记录显示空态，查询失败显示错误态并提供重试，加载中显示 loading。
 - 查询使用生成 Client `listAuditEvents`，固定 `businessDomain=IDENTITY`、`action=LOGIN_SUCCEEDED`、`result=SUCCESS`、`objectType=internal_account`、`objectId=所选账号 ID`。Tenant 与审计域权限仍由服务端上下文和既有规则执行；不新增 API、数据库字段或写操作。
+
+### `PAGE-ADM-001` 内部账号操作历史（P016-B02-C03）
+
+- ROLE-001 在内部账号行使用只读“操作历史”入口（扩展 C02 既有“登录记录”入口）；页面右侧动态面板同时展示该账号最近 4 条成功登录和最近 4 条成功账号变更记录，分别显示在现有登录与“权限变更记录”卡片中，不离开账号列表。
+- 账号变更卡片仅包括 `INTERNAL_ACCOUNT_CREATED`、`INTERNAL_ACCOUNT_UPDATED`、`INTERNAL_ACCOUNT_ENABLED`、`INTERNAL_ACCOUNT_DISABLED`、`INTERNAL_PASSWORD_RESET`、`INTERNAL_PASSWORD_CHANGED` 六种 `IDENTITY/SUCCESS` 事件。复用生成 Client `listAuditEvents`，以现有单一 `action` 条件分别查询六种动作、相同 `objectType=internal_account` 与所选账号 `objectId`；前端按 occurredAt 降序、id 降序合并去重后取最近 4 条。六个请求任一失败时显示 unavailable，不显示不完整结果。
+- 卡片仅展示动作的中文固定标签、操作者账号 ID 和时间；不得展示 `context`、角色差量、字段名、显示名/手机号或密码/session 信息。权限拒绝事件属于 `SECURITY` 域，不混入账号成功变更历史；无需展示其他账号的失败尝试。
+- 未选中账号时提示先从账号行选择；加载中、无记录、失败/重试分别可见。切换账号时，登录和变更查询各自丢弃旧请求响应，避免 A 的迟到结果覆盖 B；不新增 API、AuditEvent 字段或数据库结构。
 
 ### `PAGE-ADM-005` 业主账号本周新增统计（P016-B02-C07）
 
@@ -323,3 +330,4 @@ related_documents:
 - 2026-09-30：负责人确认 P016-B02-C04 审计统计口径；PAGE-AUDIT-001 增加仅 ROLE-001 可见的六个月事件趋势和疑似异常登录账号计数、提示语及不可用状态（v1.1.15）。
 - 2026-09-30：明确 PAGE-AUDIT-001 月趋势使用 `[六个月窗口上海月初, asOf)`，月桶按 occurredAt 上海自然月归属并排除等于 asOf 的事件（v1.1.16，P016-B02-C04 Review 修订）。
 - 2026-09-30：按负责人授权的 C07 口径，为 PAGE-ADM-005 增加本周新增账号汇总卡片、上海周起点/`asOf` 左闭右开边界、导入与停用计数及失败状态；记录 C08 当前不显示微信绑定统计（v1.1.17，P016-B02-C07/C08）。
+- 2026-10-02：为 P016-B02-C03 补充 PAGE-ADM-001 账号操作历史卡片：复用现有审计查询按六种成功动作取最近记录，脱敏显示动作/操作者 ID/时间，并明确并发切换、空态和失败状态（v1.1.18）。

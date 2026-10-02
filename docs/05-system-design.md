@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.1.9
+version: 1.1.11
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-09-29
-last_reviewed: 2026-09-29
+last_updated: 2026-10-02
+last_reviewed: 2026-10-02
 source_of_truth_for:
   - V1 系统架构、模块边界与依赖方向
   - 技术栈、数据隔离、持久化与工程约束
@@ -530,6 +530,8 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN | SUCCEEDED | FAILED | C
 - 日志不记录密码、Session、API Key、完整手机号、缴费凭据正文或未经脱敏的模型上下文。
 - HTTP 请求、后台任务、Agent Run、工具调用、审批和领域事件沿用同一 `correlation_id`。
 - P016-B01-C03 的成功派单与已分类失败尝试均需 AuditEvent，并与对应项目终态处于同一项目级事务。审计失败时项目不进入终态，批次协调暂停供原键恢复；不能记录“失败”来掩盖审计写入失败。
+- **P016-B02-C03 内部账号操作：** `InternalAccountApplicationService` 在既有 `identity` 事务中直接追加成功 `IDENTITY` AuditEvent；账号/角色数据库变更、账号启停或密码操作的 Session 撤销与审计原子提交，审计写失败整体回滚。仅针对内部账号变更端点的已认证 ROLE 拒绝，以及应用层隐藏对象拒绝，通过适用的安全拒绝路径调用 `appendIsolated` 写 `SECURITY/REJECTED`，action 为 `INTERNAL_ACCOUNT_MUTATION_REJECTED`，objectType 为 `internal_account_management`、objectId 为可信 Community ID，subjectActorId 为被拒绝操作者，context 仅含契约 operationId；目标对象仍按既有 404 隐藏策略响应，拒绝审计持久化失败时返回服务端错误。拒绝事件不记录原始路径参数、请求体或密码。普通验证、旧密码错误、版本冲突不新增失败事件。
+- C03 成功事件的 context 白名单仅包括 `changedFields`、`rolesAdded`、`rolesRemoved` 等非值摘要；状态转换放在 `fromState/toState`。显示名/手机号的新旧值、密码/hash/session、Session ID、完整请求体不得进入 AuditEvent。
 
 ### 14.2 最小运行观测
 
@@ -728,3 +730,4 @@ Blocking：
 - 2026-09-29：确认 C03 WorkflowTask payload 清理需写入最小 tombstone 并与批次 COMPLETED 原子提交；验收增加重投幂等与事务回滚断言。实现验证发现最大尝试后的 FailedTask 被通用重试上限拒绝，登记 C03-BLK-RETRY-001（v1.1.7）。负责人随后批准仅批量派单最多 3 次独立人工 Retry；增加 V27、TaskHandler 白名单策略、服务端次数门禁与失败任务页计数显示（v1.1.8，ADR-019）。
 - 2026-09-28：负责人选择转异步 Worker；记录复用 workflow_task 的原子入队、租户 RLS 与逐项事务提案，并登记通用 Worker 最终失败恢复未决；本文转 Review（v1.1.3，P016-B01-C03 性能复审）。
 - 2026-09-29：B01 Phase 5.5 验收完成；全量门禁发现 workorder↔workflow 模块环后按方案 Z 解环——批量派单的任务平台需求改由 `workorder.api.BatchAssignmentTaskPort`（workflow 实现）声明、TaskHandler 归 workflow 并经 `workorder.api.BatchAssignmentExecutionPort` 回到 workorder 执行，依赖保持 workflow → workorder.api 单向；§7.3 实施状态、租约与清理边界同步更新（v1.1.9，P016-B01-C03）。
+- 2026-10-02：负责人通过 P016-B02-C03 Child Spec Review；校准账号变更拒绝事件的 subjectActorId 为被拒绝操作者，与 SECURITY 本人可见裁剪一致（v1.1.11）。

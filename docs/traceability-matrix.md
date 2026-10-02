@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.17
+version: 1.1.18
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -39,7 +39,7 @@ related_documents:
 | 项 | 数量 | 说明 |
 |---|---|---|
 | 功能需求 `FR` | 77 | ADM 11、CS 10、WO 14、BILL 14、COL 11、AGT 10、OPS 7 |
-| 验收标准 `AC` | 39 | 全部映射到 `TEST` 或人工验收（Quality Spec §19） |
+| 验收标准 `AC` | 40 | 全部映射到 `TEST` 或人工验收（Quality Spec §19） |
 | 非功能要求 `NFR` | 14 | 全部映射到 `TEST` 或人工验收（Quality Spec §20） |
 | 用户场景 `US` | 10 | 含黄金场景 US-010 |
 | 页面 `PAGE` | 24 | 流程 `FLOW` 8 条 |
@@ -53,8 +53,8 @@ related_documents:
 
 | FR | BR | PAGE/FLOW | ENTITY/STATE | API | AGENT | AC | TEST | 状态 |
 |---|---|---|---|---|---|---|---|---|
-| FR-ADM-001 | BR-001、BR-005 | PAGE-AUTH-001、PAGE-ADM-001、FLOW-001 | ENTITY-IDN-001、ENTITY-IDN-003、STATE-APR-001（停用会话） | internalLogin、internalLogout、internalMe、changeOwnPassword、disableInternalAccount、enableInternalAccount、resetInternalPassword、updateInternalAccount | 不适用 | AC-002、AC-003（停用后会话） | TEST-IDN-001 | Ready |
-| FR-ADM-002 | BR-001、BR-004 | PAGE-ADM-001、FLOW-001 | ENTITY-IDN-001、ENTITY-IDN-003 | createInternalAccount、updateInternalAccount、getInternalAccount、listInternalAccounts | 不适用 | AC-002 | TEST-IDN-001 | Ready |
+| FR-ADM-001 | BR-001、BR-005 | PAGE-AUTH-001、PAGE-ADM-001、FLOW-001 | ENTITY-IDN-001、ENTITY-IDN-003、ENTITY-OPS-002、STATE-APR-001（停用会话） | internalLogin、internalLogout、internalMe、changeOwnPassword、disableInternalAccount、enableInternalAccount、resetInternalPassword、updateInternalAccount | 不适用 | AC-002、AC-003（停用后会话）、AC-040 | TEST-IDN-001、TEST-IDN-005 | Ready |
+| FR-ADM-002 | BR-001、BR-004 | PAGE-ADM-001、FLOW-001 | ENTITY-IDN-001、ENTITY-IDN-003、ENTITY-OPS-002 | createInternalAccount、updateInternalAccount、getInternalAccount、listInternalAccounts | 不适用 | AC-002、AC-040 | TEST-IDN-001、TEST-IDN-005 | Ready |
 | FR-ADM-003 | BR-006、INV-002 | PAGE-ADM-002 | ENTITY-TEN-001、ENTITY-COM-001 | getCommunity、updateCommunity | 不适用 | AC-003 | TEST-SEC-001~003 | Ready |
 | FR-ADM-004 | BR-006 | PAGE-ADM-002 | ENTITY-PROP-001、ENTITY-PROP-002 | createBuilding、updateBuilding、listBuildings、createUnit、updateUnit、listUnits | 不适用 | AC-001（房屋台账数据） | TEST-IMP-001 | Ready |
 | FR-ADM-005 | BR-001、BR-002 | PAGE-ADM-002、PAGE-ADM-003 | ENTITY-PROP-003、ENTITY-PROP-004 | createOwnerContact、updateOwnerContact、listOwnerContacts、createBinding、updateBinding、terminateBinding、listUnitBindings | 不适用 | AC-028 | TEST-SEC-009 | Ready |
@@ -153,8 +153,8 @@ related_documents:
 
 | FR | BR | PAGE/FLOW | ENTITY/STATE | API | AGENT | AC | TEST | 状态 |
 |---|---|---|---|---|---|---|---|---|
-| FR-OPS-001 | BR-001、INV-009 | PAGE-AUDIT-001 | ENTITY-OPS-002 | getAuditEvent、listAuditEvents（businessDomain/actorType/action/result/correlationId 过滤） | 全部（每次模型与工具调用写审计） | AC-003（安全事件）、AC-024 | TEST-SEC-001~003（跨 Tenant）、TEST-REL-003（correlationId 关联）、TEST-E2E-001 | Ready |
-| FR-OPS-002 | BR-001、INV-009 | PAGE-AUDIT-001 | ENTITY-OPS-002 | listAuditEvents、getAuditEvent（只追加，无 UPDATE/DELETE） | 全部 | AC-003 | TEST-SEC-001~003（不可修改/删除负向）、TEST-REL-003 | Ready |
+| FR-OPS-001 | BR-001、INV-009 | PAGE-AUDIT-001 | ENTITY-OPS-002 | getAuditEvent、listAuditEvents（businessDomain/actorType/action/result/correlationId 过滤） | 全部（每次模型与工具调用写审计） | AC-003（安全事件）、AC-024、AC-040 | TEST-SEC-001~003（跨 Tenant）、TEST-REL-003（correlationId 关联）、TEST-E2E-001、TEST-IDN-005 | Ready |
+| FR-OPS-002 | BR-001、INV-009 | PAGE-AUDIT-001 | ENTITY-OPS-002 | listAuditEvents、getAuditEvent（只追加，无 UPDATE/DELETE） | 全部 | AC-003、AC-040 | TEST-SEC-001~003（不可修改/删除负向）、TEST-REL-003、TEST-IDN-005 | Ready |
 | FR-OPS-003 | BR-001 | PAGE-AUDIT-001 | ENTITY-OPS-002 | listAuditEvents（角色域裁剪：ROLE-001 全域、ROLE-002 客服域、ROLE-003 财务域、ROLE-004 维修域、多角色并集；SECURITY 域 ROLE-001 全量/其他仅本人） | 不适用 | AC-024 | TEST-SEC-006~008（角色域）、TEST-E2E-001 | Ready |
 | FR-OPS-004 | BR-001 | PAGE-HOME-001 | ENTITY-OPS-001 | listMyWorkItems、getTask | 不适用 | 人工验收覆盖（无独立 AC） | TEST-OPS-002、TEST-UAT-001 | Ready |
 | FR-OPS-005 | BR-001、BR-002 | PAGE-OWN-003、PAGE-OWN-001 | ENTITY-CS-002、ENTITY-COL-001 | listOwnerConversations、listReminders、listOwnerWorkOrders、ownerMe | AGENT-001（回答）；reply-message | AC-005、AC-030 | TEST-SEC-005、TEST-COL-007 | Ready |
@@ -281,3 +281,4 @@ related_documents:
 - 2026-09-30：FR-OPS-007 追踪补充月趋势与共同 `asOf` 的左闭右开窗口 `[月窗口起点, asOf)`，关联 AC-038/TEST-OPS-003 的起点计入、asOf 等值排除及上海自然月归属断言（v1.1.15，P016-B02-C04 Review 修订）。
 - 2026-09-30：负责人授权采用 C07 创建事实与本周口径；新增 FR-ADM-011/AC-039、`getOwnerAccountStatistics`、TEST-IDN-004 映射。C08 依据当前 F001 不含微信授权登录/绑定的范围决定延期，不建立推算统计或返回 0%（v1.1.16，P016-B02-C07/C08）。
 - 2026-10-02：C04 `FR-OPS-007/AC-038` 按 TEST-OPS-003 完成 API、审计页与自动化验证，Java `clean verify` 766/766、Web 188/188；负责人确认验收通过。需求追踪行仍标 Ready（表示需求/契约/测试映射齐全），实施与验收状态同步记录在 P016/CURRENT（v1.1.17）。
+- 2026-10-02：负责人接受 C03 内部账号审计动作、脱敏和事务建议；FR-ADM-001/002 与 FR-OPS-001/002 增加 AC-040/TEST-IDN-005 映射，覆盖成功与拒绝审计及回滚语义（v1.1.18）。

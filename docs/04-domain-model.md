@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 领域模型
 status: Active
-version: 1.1.4
+version: 1.1.5
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
@@ -237,6 +237,8 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 - 一笔 Payment 及其全部 PaymentAllocation 原子成功或整体失败。
 - 自动提醒以账单、催缴阶段和计划节点建立唯一业务键。
 - AuditEvent 只追加，至少记录 Tenant、Community、对象、操作者或 Agent、动作、风险等级、前后状态、时间、结果、原因和关联上下文。
+- **P016-B02-C03 内部账号审计：** 成功的内部账号创建、资料/角色更新、enable/disable 实际状态转换、管理员重置密码和本人改密各追加一条 `IDENTITY` AuditEvent；动作依次为 `INTERNAL_ACCOUNT_CREATED`、`INTERNAL_ACCOUNT_UPDATED`、`INTERNAL_ACCOUNT_ENABLED`/`INTERNAL_ACCOUNT_DISABLED`、`INTERNAL_PASSWORD_RESET`、`INTERNAL_PASSWORD_CHANGED`。事件使用 `STAFF` actor、`internal_account` object 与 subject；只在 context 记录变更字段名、角色代码新增/移除差量，不记录显示名/手机号原值、密码/hash/session。enable/disable 仅在状态实际变化时写事件，重复调用的成功 no-op 不产生变更审计。账号状态变化写 before/after；密码操作不伪造账号状态变化。
+- C03 中成功业务变更（包括角色分配和适用的 Session 撤销）与 AuditEvent 同事务提交；审计失败回滚该操作。已认证但无权执行的账号变更请求及对象级不可达/越权拒绝写 `SECURITY` 域 `REJECTED` AuditEvent，动作为 `INTERNAL_ACCOUNT_MUTATION_REJECTED`，objectType=`internal_account_management`、objectId=可信 Community ID、subjectActorId=被拒绝的操作者，审计在独立事务提交；目标隐藏规则维持原 HTTP 404，不在事件中暴露猜测的 accountId 是否存在。普通校验失败、旧密码错误及版本冲突不新增失败 AuditEvent；拒绝审计写入失败返回服务端错误。
 
 ## 8. 删除与归档
 
