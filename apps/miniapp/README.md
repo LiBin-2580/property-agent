@@ -62,6 +62,7 @@ npm run test:miniapp -- --run tests/authIntegration.spec.ts
 ## 演示与发布边界
 
 - 当前交付状态、待办和验收证据以 [docs/CURRENT.md](../../docs/CURRENT.md) 和 [P013 实施计划](../../docs/plans/active/P013-owner-repair-miniapp.md) 为准；历史步骤标签及证据文件保留 `P012-*` 名称。
+- 首期双身份登录、业主账单/报修/物业对话和维修工单闭环已由 PR #43 合入 main；用户已确认将 P012-6b 正式录屏延期，P012-6c2b Review 补证仍在收口。延期不阻塞代码合入，但不能据代码合入或自动检查宣称整体交付完成。
 - 本应用当前用于本地开发与演示，不代表已具备微信正式发布条件。AppID、合法域名、TLS、隐私配置和审核发布需另行评审；构建依赖安全例外见 [ADR-017](../../docs/decisions/ADR-017-dcloud-build-security-exceptions.md)。
 - 不要为绕过本地工具限制而开启登录票据权限、关闭服务端安全校验或填写虚构正式 AppID。
 

@@ -1,11 +1,11 @@
 ---
 title: DCloud 本地构建链限时安全例外
 status: Review
-version: 0.1.0
+version: 0.1.2
 owner: 曾旭辉
 reviewers:
   - 李彬
-last_updated: 2026-09-22
+last_updated: 2026-10-01
 source_of_truth_for:
   - P013 小程序 DCloud 构建依赖的限时漏洞例外
   - OSV 例外范围、缓解措施、到期与退出条件
@@ -24,8 +24,8 @@ PR #43 的统一验证通过，但 OSV-Scanner 2.5.0 在 DCloud 5.26 Vue 3 构�
 
 2026-09-22 的整合处理（与根 `package.json` overrides 真修复并行）：
 - Vite 6.4.3 升级实验违反 `@dcloudio/vite-plugin-uni` 及相关插件的 peer 契约，已回退，不能作为受支持方案。
-- Vitest 4.1.11 实验后同样回退：该版本与 vite-plugin-uni 组合在 npm 全新解析（npm 11.9/11.19 均复现）下丢失 express/cac 依赖链，为保证 CI 从零可复现，保留受支持的 Vitest 3.2.7，其 mocker 漏洞并入本限时例外。
-- 同时，根 `package.json` overrides 已把可修复的 10 组 DCloud 锁定传递依赖（`@babel/core`、`@intlify/*`、`adm-zip`、`ws`、`express` 及 body-parser 链、`jpeg-js`、`path-to-regexp`、`postcss`、`postcss-selector-parser`）提升到修复版本，`npm audit` 13 high → 1 high；本例外仅保留仍被 DCloud 精确锁定、无兼容升级路径的条目（Vite 5.2.8、esbuild 0.20.2、phin 2.9.3、Vitest 3.2.7）。
+- 2026-09-22 的 Vitest 4.1.11 实验因 npm 全新解析丢失 express/cac 依赖链而回退。2026-10-01 在独立空 `node_modules` worktree 使用 npm 11.12.1 重试后，`npm ci` 成功，express/cac 均存在；小程序三项门禁及完整 `npm run verify` 通过，因此正式升级 Vitest 4.1.11，并删除 Vitest/@vitest/mocker 两条例外。
+- 根 `package.json` overrides 已把可修复的 10 组 DCloud 锁定传递依赖（`@babel/core`、`@intlify/*`、`adm-zip`、`ws`、`express` 及 body-parser 链、`jpeg-js`、`path-to-regexp`、`postcss`、`postcss-selector-parser`）提升到修复版本，`npm audit` 13 high → 1 high；本例外当前仅保留仍被 DCloud/Jimp 锁定、无受支持兼容升级路径的条目（Vite 5.2.8、esbuild 0.20.2、phin 2.9.3）。
 
 2026-09-22，李彬将该 PR 的依赖问题交由曾旭辉处理。鉴于首期仅用于本地微信开发者工具演示，不是生产发布，提出以下限时例外，等待 PR Review 确认。
 
@@ -46,11 +46,13 @@ PR #43 的统一验证通过，但 OSV-Scanner 2.5.0 在 DCloud 5.26 Vue 3 构�
 
 ## 验证
 
-- 根 overrides 修复后：typecheck 通过、36/36 普通测试通过、mp-weixin 构建通过、`npm audit` 13 high → 1 high。
-- OSV-Scanner 2.5.0 使用配置扫描：无未接受漏洞（仅剩 4 组精确版本例外：Vite 5.2.8、esbuild 0.20.2、phin 2.9.3、Vitest 3.2.7）。
+- 2026-10-01 Vitest 4.1.11 全新安装后：小程序 36 项普通测试通过、4 个真实凭据集成用例跳过，typecheck 与 mp-weixin 构建通过；完整门禁 Web 166/166、Java 745/745、Python 130/130 通过。
+- `osv-scanner.toml` 已删除 Vitest/@vitest/mocker 例外，只保留 3 组精确版本例外：Vite 5.2.8、esbuild 0.20.2、phin 2.9.3。最终安全结论以 PR CI 的锁定版 OSV-Scanner 2.5.0 结果为准。
 - gitleaks 8.30.1：360 个提交，无密钥泄露。
 - GitHub CI 必须重新运行；本地成功不替代远端结果。
 
 ## 状态
 
-当前为 Review。李彬在 PR #43 审批即视为接受该限时例外；审批前 PR 保持 Draft，不合并 main。
+当前仍为 Review。PR #43 已于 2026-09-22 合入 main，但 2026-09-27 查询 GitHub formal reviews 未发现 review/approval 记录，因此不能仅凭合并事实把本 ADR 推断为已接受。维护者需补充既有 Review 的可定位来源，或执行新的独立 Review；任何 requested changes 必须关闭。
+
+本例外于 2026-10-31 自动到期，且不构成正式发布批准。P013 本地演示范围归档前，本 ADR 必须完成 Review 并转为 `Active`；三条剩余例外仍须在到期日或任何正式发布前清空。若届时仍无兼容修复路径，必须创建新的 Active 决策明确替代方案、期限和风险责任，不能静默续期。
