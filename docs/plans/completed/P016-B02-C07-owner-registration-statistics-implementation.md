@@ -1,7 +1,7 @@
 ---
 title: P016-B02-C07 业主账号本周新增统计实施计划
-status: Active
-version: 0.3.0
+status: Archived
+version: 0.4.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -31,7 +31,7 @@ related_documents:
 
 - 2026-10-02：C04 已验收关闭，C07 为 P016 B02 Phase 3 下一项。
 - C07 业务口径已获负责人授权并同步到 Active 文档；负责人于 2026-10-02 明确回复“通过review开始编码”，Spec Review 通过并授权实施。
-- 当前为 Active / Coding Ready，按 P016 Phase 3 开始实现；B02 保持未关闭。
+- 已完成负责人验收并关闭 C07；B02 保持未关闭，下一项转 Phase 4 C03。
 - 本工作区已有 C07 文档修改，本次在其上继续；不覆盖无关或既有修改。
 
 ## 3. 范围与排除项
@@ -65,7 +65,7 @@ related_documents:
 4. **Backend 测试：** [x] 覆盖区间边界、停用账号、空结果 0、角色 200/403、未认证 401、跨 Tenant/Community、响应不含明细、聚合失败 Problem 500。手工与导入共用 `OwnerAccount.createdAt` 创建事实由契约和现有路径支持。
 5. **Web：** [x] 接入生成 Client 和汇总卡片，统计请求独立于列表；新卡片仅 ROLE-001/002 可见，ROLE-003 原有概览不变；实现 unavailable 与时间区间展示。
 6. **验证：** [x] Java 全量 `clean verify` 771/771，0 failure/error/skip，JAR 生成；随后最终代码微调后的 Java 定向集成/单测 6/6、Web 全量 191/191、typecheck/lint/build、OpenAPI lint（有效，71 条警告）、Client 重复生成稳定性与 `check:client` 均通过；`git diff --check` 通过。
-7. **验收与同步：** 按 AC-039/TEST-IDN-004 完成自动和负责人功能/视觉验收；同步任务、Roadmap、CURRENT、Traceability 与 CHANGELOG（仅达到交付条件后）。C07 完成后停在 Phase 3 当前批次，不自动进入 C08/C03。
+7. **验收与同步：** [x] 自动门禁通过；负责人于 2026-10-02 确认 C07 功能/视觉验收通过，按 AC-039/TEST-IDN-004 关闭 C07；同步任务归档、Roadmap、CURRENT、索引与 CHANGELOG。C08 保持 Deferred，Phase 4 下一项 C03 尚待解阻。
 
 ## 7. Coding Ready 门禁
 
@@ -104,7 +104,8 @@ related_documents:
 - [x] 负责人 Spec Review 与开始实施授权（2026-10-02）
 - [x] Backend、Web 与定向自动化验证；核验现有 Client 并确认重生成稳定
 - [x] Java 全量 `clean verify` 771/771，0 failure/error/skip，JAR 生成；最终微调后定向 Java 6/6 与 Web 全量 191/191 通过；最终差异复核、`git diff --check` 通过
-- [ ] 负责人功能/视觉验收（未执行）；完成前不关闭 C07/B02
+- [x] 2026-10-02 负责人确认 C07 验收通过；C07 关闭
+- [x] 同步 B02/P016/CURRENT/索引/CHANGELOG；C08 Deferred，转入 Phase 4 C03 Spec 解阻
 
 ## 12. 发现与意外
 
@@ -118,7 +119,7 @@ related_documents:
 
 ## 14. 结果与复盘
 
-自动化实现、Java 全量门禁和最终差异 Review 通过。全量 Java `clean verify` 771/771，最终微调后定向 Java 6/6；Web 191/191 且 typecheck/lint/build 通过。仍待负责人页面功能/视觉验收，故 C07 与 B02 均保持开放；C08 Deferred。
+自动化实现、Java 全量门禁、最终差异 Review 和负责人功能/视觉验收均通过。全量 Java `clean verify` 771/771，最终微调后定向 Java 6/6；Web 191/191 且 typecheck/lint/build 通过。C07 已关闭；C08 Deferred，B02 保持打开，下一项为 Phase 4 C03 Spec 解阻。
 
 ## 15. 修订记录
 
@@ -126,3 +127,4 @@ related_documents:
 - 2026-10-02：负责人批准 Spec 并授权开始编码；计划转 Active，启动 C07 Phase 3 实施（v0.2.0）。
 - 2026-10-02：完成 Backend、Web 实现；Client operation 已在 HEAD，重生成稳定且无产物差异；定向 Java 6 项与 Web 191 项通过，OpenAPI 有效、Web typecheck/lint/build 通过；等待 Java 全量门禁及负责人功能/视觉验收（v0.2.0）。
 - 2026-10-02：Java `clean verify` 771/771、0 failure/error/skip，JAR 生成；最终差异检查修正 Mapper 参数为 UUID 并按统计卡片可见权限适配四/五列布局，之后 Java 定向 6/6、Web 191/191、`git diff --check` 通过；负责人功能/视觉验收待执行（v0.3.0）。
+- 2026-10-02：负责人确认 C07 功能/视觉验收通过，C07 关闭；C08 仍 Deferred，下一项为 Phase 4 C03 Spec 解阻；计划归档（v0.4.0）。
