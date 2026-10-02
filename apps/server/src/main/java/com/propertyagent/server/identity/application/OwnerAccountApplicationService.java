@@ -15,6 +15,8 @@ import com.propertyagent.server.identity.dto.OwnerMeResponse;
 import com.propertyagent.server.identity.dto.ResetPasswordRequest;
 import com.propertyagent.server.identity.repository.OwnerAccountRepository;
 import com.propertyagent.server.identity.session.InternalSessionManager;
+import com.propertyagent.server.operations.api.AuditEventService;
+import com.propertyagent.server.operations.api.OperationsEvent;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
 import jakarta.servlet.http.HttpServletRequest;
@@ -78,6 +80,7 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
     private final InternalSessionManager sessionManager;
     private final JdbcTemplate jdbcTemplate;
     private final OwnerUnitQueryService ownerUnitQueryService;
+    private final AuditEventService auditEventService;
     private final Clock clock;
 
     private final UUID seedTenantId;
@@ -91,6 +94,7 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
                                           InternalSessionManager sessionManager,
                                           JdbcTemplate jdbcTemplate,
                                           OwnerUnitQueryService ownerUnitQueryService,
+                                          AuditEventService auditEventService,
                                           Clock clock,
                                           @Value("${app.seed.tenant-id}") UUID seedTenantId,
                                           @Value("${app.seed.community-id}") UUID seedCommunityId) {
@@ -99,6 +103,7 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
         this.sessionManager = sessionManager;
         this.jdbcTemplate = jdbcTemplate;
         this.ownerUnitQueryService = ownerUnitQueryService;
+        this.auditEventService = auditEventService;
         this.clock = clock;
         this.seedTenantId = seedTenantId;
         this.seedCommunityId = seedCommunityId;
@@ -224,7 +229,7 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
                         account.getPhone(), account.getStatus()));
     }
 
-    /** 更新业主账号（契约 PUT /owner-accounts/{ownerAccountId}），仅 phone，无版本校验（假设 6）。 */
+    /** 更新业主账号（契约 PUT /owner-accounts/{ownerAccountId}），仅更新手机号。 */
     @Transactional
     public OwnerAccountResponse updateOwnerAccount(UUID ownerAccountId, OwnerAccountUpdateRequest request) {
         InternalAccountPrincipal operator = currentInternalPrincipal();
@@ -234,12 +239,17 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
                     denied(operator.accountId(), "owner_account", ownerAccountId, "updateOwnerAccount");
                     return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "业主账号不存在");
                 });
-        if (!account.getPhone().equals(request.phone())
+        String oldPhone = account.getPhone();
+        if (!oldPhone.equals(request.phone())
                 && accountRepository.findByPhone(operator.tenantId(), request.phone()).isPresent()) {
             throw new BusinessException("DUPLICATE_KEY", HttpStatus.CONFLICT, "手机号已存在业主账号");
         }
-        // 登录标识变更：撤销旧手机号全部会话（BR-005，principal 索引随登录名）
-        String oldPhone = account.getPhone();
+        if (oldPhone.equals(request.phone())) {
+            OwnerAccountBrief brief = accountRepository
+                    .findBriefs(operator.tenantId(), List.of(ownerAccountId)).get(ownerAccountId);
+            return toAccountResponse(account, brief);
+        }
+
         account.setPhone(request.phone());
         account.setUpdatedBy(operator.accountId());
         account.setUpdatedAt(Instant.now());
@@ -247,13 +257,20 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
         if (updated == 0) {
             throw new BusinessException("VERSION_CONFLICT", HttpStatus.CONFLICT, "版本冲突，请刷新后重试");
         }
-        if (!oldPhone.equals(request.phone())) {
-            sessionManager.revokeAll(oldPhone);
-        }
+        // principal 索引以手机号为键；SQL 删除加入当前事务，审计失败时一并回滚。
+        sessionManager.revokeAllAtomically(oldPhone);
+        auditEventService.append(new OperationsEvent(
+                UUID.randomUUID(), operator.tenantId(), operator.communityId(), Instant.now(),
+                AuditEventService.DOMAIN_IDENTITY, AuditEventService.ACTOR_STAFF,
+                operator.accountId(), operator.username(), null,
+                "OWNER_ACCOUNT_UPDATED", null,
+                "owner_account", ownerAccountId, null, null,
+                AuditEventService.RESULT_SUCCESS, null, null,
+                Map.of("fields", List.of("phone"))));
         OwnerAccountBrief brief = accountRepository
                 .findBriefs(operator.tenantId(), List.of(ownerAccountId)).get(ownerAccountId);
-        log.info("更新业主账号 operatorId={} ownerAccountId={} phone={}",
-                operator.accountId(), ownerAccountId, request.phone());
+        log.info("更新业主账号 operatorId={} ownerAccountId={} changedFields=[phone]",
+                operator.accountId(), ownerAccountId);
         return toAccountResponse(account, brief);
     }
 

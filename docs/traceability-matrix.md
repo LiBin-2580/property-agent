@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.18
+version: 1.1.19
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -58,7 +58,7 @@ related_documents:
 | FR-ADM-003 | BR-006、INV-002 | PAGE-ADM-002 | ENTITY-TEN-001、ENTITY-COM-001 | getCommunity、updateCommunity | 不适用 | AC-003 | TEST-SEC-001~003 | Ready |
 | FR-ADM-004 | BR-006 | PAGE-ADM-002 | ENTITY-PROP-001、ENTITY-PROP-002 | createBuilding、updateBuilding、listBuildings、createUnit、updateUnit、listUnits | 不适用 | AC-001（房屋台账数据） | TEST-IMP-001 | Ready |
 | FR-ADM-005 | BR-001、BR-002 | PAGE-ADM-002、PAGE-ADM-003 | ENTITY-PROP-003、ENTITY-PROP-004 | createOwnerContact、updateOwnerContact、listOwnerContacts、createBinding、updateBinding、terminateBinding、listUnitBindings | 不适用 | AC-028 | TEST-SEC-009 | Ready |
-| FR-ADM-006 | BR-007、INV-015 | PAGE-AUTH-002、PAGE-ADM-005 | ENTITY-IDN-002 | createOwnerAccount、updateOwnerAccount、disableOwnerAccount、enableOwnerAccount、resetOwnerPassword、ownerLogin | 不适用 | AC-005 | TEST-SEC-005 | Ready |
+| FR-ADM-006 | BR-007、BR-029、INV-015 | PAGE-AUTH-002、PAGE-ADM-005 | ENTITY-IDN-002、ENTITY-OPS-002（手机号更新审计） | createOwnerAccount、updateOwnerAccount、disableOwnerAccount、enableOwnerAccount、resetOwnerPassword、ownerLogin | 不适用 | AC-005、AC-041 | TEST-SEC-005、TEST-IDN-006 | Ready |
 | FR-ADM-007 | BR-001 | PAGE-ADM-004、FLOW-002 | ENTITY-IMP-001、STATE-IMP-001 | downloadImportTemplate、uploadImport、getImportBatch、listImportErrors、downloadImportErrorReport | 不适用 | AC-001 | TEST-IMP-001 | Ready |
 | FR-ADM-008 | BR-001 | PAGE-ADM-004、FLOW-002 | ENTITY-IMP-001、STATE-IMP-001 | uploadImport、revalidateImport、confirmImport、getImportBatch | 不适用 | AC-001 | TEST-IMP-002 | Ready |
 | FR-ADM-009 | BR-001 | PAGE-ADM-004、FLOW-002 | ENTITY-IMP-001、STATE-IMP-001 | listImportErrors、downloadImportErrorReport、revalidateImport | 不适用 | AC-001 | TEST-IMP-002 | Ready |
@@ -282,3 +282,4 @@ related_documents:
 - 2026-09-30：负责人授权采用 C07 创建事实与本周口径；新增 FR-ADM-011/AC-039、`getOwnerAccountStatistics`、TEST-IDN-004 映射。C08 依据当前 F001 不含微信授权登录/绑定的范围决定延期，不建立推算统计或返回 0%（v1.1.16，P016-B02-C07/C08）。
 - 2026-10-02：C04 `FR-OPS-007/AC-038` 按 TEST-OPS-003 完成 API、审计页与自动化验证，Java `clean verify` 766/766、Web 188/188；负责人确认验收通过。需求追踪行仍标 Ready（表示需求/契约/测试映射齐全），实施与验收状态同步记录在 P016/CURRENT（v1.1.17）。
 - 2026-10-02：负责人接受 C03 内部账号审计动作、脱敏和事务建议；FR-ADM-001/002 与 FR-OPS-001/002 增加 AC-040/TEST-IDN-005 映射，覆盖成功与拒绝审计及回滚语义（v1.1.18）。
+- 2026-10-02：负责人批准 C06 业主账号手机号编辑规则；FR-ADM-006 增加 BR-029、AC-041、updateOwnerAccount 与 TEST-IDN-006 映射，覆盖角色/Tenant、并发、Session 撤销和审计原子性（v1.1.19）。

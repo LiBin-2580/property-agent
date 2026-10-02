@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 领域模型
 status: Active
-version: 1.1.5
+version: 1.1.6
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-09-29
+last_updated: 2026-10-02
 last_reviewed: 2026-09-29
 source_of_truth_for:
   - V1 领域实体、关系与术语
@@ -240,6 +240,8 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 - **P016-B02-C03 内部账号审计：** 成功的内部账号创建、资料/角色更新、enable/disable 实际状态转换、管理员重置密码和本人改密各追加一条 `IDENTITY` AuditEvent；动作依次为 `INTERNAL_ACCOUNT_CREATED`、`INTERNAL_ACCOUNT_UPDATED`、`INTERNAL_ACCOUNT_ENABLED`/`INTERNAL_ACCOUNT_DISABLED`、`INTERNAL_PASSWORD_RESET`、`INTERNAL_PASSWORD_CHANGED`。事件使用 `STAFF` actor、`internal_account` object 与 subject；只在 context 记录变更字段名、角色代码新增/移除差量，不记录显示名/手机号原值、密码/hash/session。enable/disable 仅在状态实际变化时写事件，重复调用的成功 no-op 不产生变更审计。账号状态变化写 before/after；密码操作不伪造账号状态变化。
 - C03 中成功业务变更（包括角色分配和适用的 Session 撤销）与 AuditEvent 同事务提交；审计失败回滚该操作。已认证但无权执行的账号变更请求及对象级不可达/越权拒绝写 `SECURITY` 域 `REJECTED` AuditEvent，动作为 `INTERNAL_ACCOUNT_MUTATION_REJECTED`，objectType=`internal_account_management`、objectId=可信 Community ID、subjectActorId=被拒绝的操作者，审计在独立事务提交；目标隐藏规则维持原 HTTP 404，不在事件中暴露猜测的 accountId 是否存在。普通校验失败、旧密码错误及版本冲突不新增失败 AuditEvent；拒绝审计写入失败返回服务端错误。
 
+- **P016-B02-C06 业主账号手机号编辑：** ROLE-001/002 仅可修改 OwnerAccount 的登录手机号。实际变更追加一条 `IDENTITY/SUCCESS/OWNER_ACCOUNT_UPDATED` AuditEvent，actor 为执行操作的内部账号，objectType=`owner_account`、objectId 为目标账号 ID；context 仅含变更字段名 `phone`，不得写入新旧手机号。账号更新、旧手机号全部 Session 撤销和成功审计同事务提交；审计或 Session 撤销失败时整体回滚。相同手机号提交为无变更，不撤销 Session、不追加变更审计。并发更新冲突不覆盖先提交值并返回 409 `VERSION_CONFLICT`。该规则不改变 INV-015 或房屋/联系人绑定。
+
 ## 8. 删除与归档
 
 - 账号停用、知识条目停用、收费标准停用代替物理删除。停用账号仍占用"联系人 1:1 账号"名额（INV-015），只能启用原账号，不得重建。
@@ -297,4 +299,5 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 - 2026-09-29：负责人确认 WorkflowTask 最终失败后批次保持 RUNNING、未完成项保持 PENDING，按 correlationId 复用 FailedTask Retry 恢复且不设完成 SLA；独立 Review 通过，转 Active v1.1.2（P016-B01-C03）。
 - 2026-09-29：负责人接受 reason 生命周期例外：WorkflowTask payload 暂存原文供执行和 Retry，批次完成事务清除关联 payload；未完成批次可无固定期限保留，既有派单记录仍保存 reason。更新 INV-016 与批次实体状态规则（v1.1.3，P016-B01-C03）。
 - 2026-09-29：负责人批准批量派单 FailedTask 在自动尝试上限后最多人工 Retry 3 次；独立计数，不改变通用 attempts/上限及其他任务类型，人工次数耗尽后保持批次 RUNNING/项目 PENDING（v1.1.4，P016-B01-C03）。
+- 2026-10-02：负责人批准 C06 仅编辑业主账号登录手机号；新增成功变更审计、旧 Session 撤销与账号更新原子性、同值无副作用及并发冲突规则，不改变 INV-015（v1.1.6）。
 - 2026-09-28：负责人选择将 C03 协调工作转交现有异步 Worker；批次既有 RUNNING/COMPLETED 与项状态暂不变，任务最终失败建议复用现有 WORKFLOW_TASK FailedTask Retry，原批次/项状态不变，correlationId 关联批次；本文待 Spec Review，不授权编码（v1.1.0，P016-B01-C03 性能复审）。

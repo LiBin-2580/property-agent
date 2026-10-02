@@ -2939,6 +2939,23 @@ export type UpdateOwnerAccountData = {
     url: '/owner-accounts/{ownerAccountId}';
 };
 
+export type UpdateOwnerAccountErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * 手机号已占用（DUPLICATE_KEY）或并发版本冲突（VERSION_CONFLICT）
+     */
+    409: ProblemDetails;
+};
+
+export type UpdateOwnerAccountError = UpdateOwnerAccountErrors[keyof UpdateOwnerAccountErrors];
+
 export type UpdateOwnerAccountResponses = {
     /**
      * 更新成功

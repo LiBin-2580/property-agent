@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.20
+version: 1.4.21
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -180,6 +180,7 @@ related_documents:
 | TEST-OPS-003 | `getAuditEventStatistics`：仅 ROLE-001 成功、ROLE-002/003/004 403；可信 Tenant/Community 隔离；月趋势按 `[asOf 所在上海自然月及前五个月中最早月份的首日 00:00, asOf)` 取数，起点等值计入、asOf 等值及之后排除，并按上海自然月归桶；六个月桶含当前部分月、空月为 0，不受列表筛选/分页影响；异常账号按 FR-OPS-007 在 `[asOf-30×24h, asOf)` 去重，覆盖窗口边界、不足/达到 5 条、任意 5 条 10 分钟等值及超界、滑动窗口、未知账号 `actorId=null` 排除、同账号重复事件仅计 1；共同 `asOf`；无记录返回零值；任一聚合失败整体 unavailable，不返回部分成功或伪装为 0；响应不含账号身份标识，不写状态或审计副作用 |
 | TEST-IDN-004 | `getOwnerAccountStatistics`：ROLE-001/002 返回 200，ROLE-003/004 返回 403，未认证返回 401；前端 ROLE-001/002 均显示统计卡片，卡片授权不复用仅 ROLE-001 的 `canManage` 操作列门禁；以固定 `asOf` 核对上海本周周一 00:00 左闭、`asOf` 右开（等于和晚于 `asOf` 均排除）；手工创建与导入确认创建的 OwnerAccount 均计数，之后停用仍计数；SQL 明确受当前可信 Tenant/Community 限制并验证跨 Tenant/Community 隔离；空集返回 0；响应仅含 `asOf`、`weekStart`、`thisWeekCreatedCount`；注入聚合查询失败时 API 返回 Problem 500、页面显示 unavailable，不得将失败显示为 0 或泄露账号明细；不产生写请求或审计副作用 |
 | TEST-IDN-005 | C03 内部账号 AuditEvent 与历史：覆盖创建、显示名/角色更新、实际 enable/disable 状态转换、管理员重置密码、本人改密；断言每个成功路径仅产生预期 `IDENTITY` action，Tenant/Community/actor/subject/object/result 正确，字段 context 只含变更字段名和角色代码差量，状态转换写入 from/to；enable/disable 重复 no-op 不产生事件。以事务故障注入确认审计写失败会回滚账号、角色及数据库 Session 撤销；安全拒绝测试覆盖 ROLE 403 与对象级隐藏 404 的 `SECURITY/INTERNAL_ACCOUNT_MUTATION_REJECTED/REJECTED` 独立事件，拒绝审计失败返回服务端错误；普通校验、旧密码错误和版本冲突不新增事件；断言显示名/手机号原值、密码/hash/session/Session ID/完整请求体均不进入审计；跨 Tenant/Community 与 SECURITY 角色裁剪保持有效。前端 `AccountList.vue` 以六个 `listAuditEvents` action 查询合并显示最近 4 条成功账号变更，检查动作标签/actorId/time、不渲染 context，任一请求失败不呈现部分结果，空态/重试/账号快速切换隔离正确 |
+| TEST-IDN-006 | C06 业主账号手机号编辑：ROLE-001/002 可更新、其他角色 403、跨 Tenant/Community 隐藏 404；手机号格式校验 400、Tenant 内重复手机号 409 `DUPLICATE_KEY`；两个并发更新仅一个成功，另一个 409 `VERSION_CONFLICT` 且不覆盖先提交值；不需要 `If-Match`；实际变更撤销旧手机号全部 Session 并恰好写一条 `IDENTITY/SUCCESS/OWNER_ACCOUNT_UPDATED`，对象为 `owner_account`，context 仅含 `phone` 字段名且无新旧手机号；同值更新不撤销 Session、不审计；注入 AuditEvent 写入或 Session 删除失败时账号值、旧 Session 与成功事件均保持事务回滚前状态。前端仅提供手机号字段，覆盖 loading/重复提交禁用/成功/冲突/失败及禁止修改其他字段 |
 | Audit | 角色域裁剪：ROLE-001 全域、ROLE-002 CUSTOMER_SERVICE、ROLE-003 BILLING/COLLECTION、ROLE-004 WORK_ORDER(subjectActorId=本人)、多角色并集；审批事件域按目标对象归属（WORK_ORDER_ASSIGNMENT→WORK_ORDER、COLLECTION_RESUME/LETTER_SEND→COLLECTION、通用 APPROVAL 仅 ROLE-001）；SECURITY 域 ROLE-001 全量/其他仅本人；错误域映射不得扩大权限；不可修改/删除 |
 
 ## 10. 权限与租户隔离测试
@@ -325,6 +326,7 @@ related_documents:
 | AC-038 | TEST-OPS-003 | 审计统计 API/集成 + 前端状态：六个月趋势、异常登录账号阈值/窗口、ROLE-001 授权、未知账号排除、租户隔离、空值和整体失败语义 |
 | AC-039 | TEST-IDN-004 | 业主账号统计 API/集成 + 前端状态：上海自然周边界、手工/导入创建、停用保留、ROLE-001/002、Tenant 隔离、零值、失败态与汇总不泄露明细 |
 | AC-040 | TEST-IDN-005 | 内部账号变更审计：成功动作矩阵、拒绝事件、脱敏白名单、审计/业务事务原子性、审计失败回滚、校验和版本冲突无失败事件 |
+| AC-041 | TEST-IDN-006 | 业主账号手机号编辑：角色/Tenant 边界、手机号校验/重复冲突、并发 409、Session 撤销、AuditEvent 脱敏与同事务回滚、页面状态 |
 
 ## 20. NFR 到测试映射
 
@@ -351,7 +353,7 @@ related_documents:
 
 | 前缀 | 类别 | 编号示例 |
 |---|---|---|
-| TEST-IDN-xxx | 身份、角色与账号 | TEST-IDN-001、TEST-IDN-004/005 |
+| TEST-IDN-xxx | 身份、角色与账号 | TEST-IDN-001、TEST-IDN-004/005/006 |
 | TEST-IMP-xxx | Excel 导入 | TEST-IMP-001、TEST-IMP-002 |
 | TEST-KB-xxx | 知识库 | TEST-KB-001 |
 | TEST-CS-xxx | 客服对话 | TEST-CS-001 |
@@ -439,3 +441,4 @@ related_documents:
 - 2026-09-30：新增 TEST-IDN-004，覆盖 C07 本周 OwnerAccount.createdAt 汇总、手工/导入来源、停用账号、上海周边界、ROLE-001/002、Tenant 隔离、零值/失败态及不返回账号明细（v1.4.18，P016-B02-C07）。
 - 2026-10-02：补全 TEST-IDN-004 可执行断言：明确当前统计端点的角色矩阵（含 ROLE-003 通配路由风险）、认证失败、Tenant/Community 隔离、asOf 前后边界、只读副作用与页面不可用态（v1.4.19，P016-B02-C07 Coding Ready 核查）。
 - 2026-10-02：负责人接受 P016-B02-C03 内部账号审计建议；新增 TEST-IDN-005/AC-040 覆盖账号变更动作、审计原子性/拒绝独立审计、脱敏、角色隔离和失败语义，并覆盖 AccountList 操作历史面板（v1.4.20）。
+- 2026-10-02：按负责人批准的 C06 规则新增 TEST-IDN-006/AC-041，覆盖业主账号手机号编辑的角色、租户、并发、Session、审计脱敏/原子性和前端状态（v1.4.21）。

@@ -1,7 +1,7 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.21
+  version: 1.1.22
   owner: 李彬
   reviewers:
     - 曾旭辉
@@ -22,12 +22,12 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.21
+  version: 1.1.22
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
 
-    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.21；每次契约修订递增。
+    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.22；每次契约修订递增。
 
     权威事实来源：
     - 需求与验收：docs/02-v1-prd.md
@@ -683,7 +683,7 @@ paths:
       operationId: updateOwnerAccount
       tags: [community]
       summary: 更新业主账号
-      description: 修改显示信息与初始密码（ROLE-001）；停用账号见 disable 端点。
+      description: ROLE-001/002 仅可编辑登录手机号（FR-ADM-006、BR-029）；不得变更联系人、房屋绑定、主要缴费责任人关系、账号状态、密码或微信身份。手机号实际变化时撤销旧手机号 Session，并与脱敏 OWNER_ACCOUNT_UPDATED 审计同事务提交；不新增 If-Match，乐观并发冲突返回 VERSION_CONFLICT。停用账号见 disable 端点。
       x-roles: [ROLE-001, ROLE-002]
       parameters:
         - { $ref: '#/components/parameters/OwnerAccountIdParam' }
@@ -700,6 +700,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerAccountResponse'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409':
+          description: 手机号已占用（DUPLICATE_KEY）或并发版本冲突（VERSION_CONFLICT）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /owner-accounts/{ownerAccountId}/reset-password:
     post:
       operationId: resetOwnerPassword
@@ -6268,3 +6276,8 @@ x-revisions:
     内容: >-
       P016-B02-C03：明确内部账号成功写操作与 IDENTITY AuditEvent 同事务，权限拒绝写 SECURITY/REJECTED，
       记录动作、字段名/角色差量/状态转换；密码与个人信息原值不入审计；普通校验和版本冲突不记失败事件。
+  - 版本: 1.1.22
+    日期: 2026-10-02
+    内容: >-
+      P016-B02-C06：校准 updateOwnerAccount 为 ROLE-001/002 的手机号字段更新；明确 Tenant 内重复手机号、乐观并发冲突、
+      不使用 If-Match、旧手机号 Session 撤销及脱敏 OWNER_ACCOUNT_UPDATED 审计的同事务规则。

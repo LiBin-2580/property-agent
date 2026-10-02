@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.1.11
+version: 1.1.12
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
@@ -239,6 +239,7 @@ docs/
 - 内部账号与业主账号使用不同登录端点和 Principal 类型，业主身份不能进入管理端授权链。维修人员仍是拥有 `ROLE-004` 的内部账号，通过 `/repair/*` 独立访问分区进入，不新增第三套账号体系。
 - 采用服务端 Session；浏览器只持有 `Secure`、`HttpOnly`、`SameSite=Lax` Cookie。
 - Session 存入 PostgreSQL `property_app`，支持账号停用后撤销全部会话；Cookie 中不保存 Tenant、角色或业务权限。只有出现多实例高并发 Session 读写瓶颈时才评估 Redis。
+- 业主账号登录手机号变更时，旧手机号 principal 下的全部 Session 必须与账号更新及成功 AuditEvent 同事务撤销；实现应使用参与调用方事务的持久化删除，不能使用独立提交的 Session Repository 删除接口。任一写入失败均回滚整项变更。
 - 密码使用 Spring Security 支持的自适应哈希，推荐 Argon2id；禁止明文、可逆加密和日志记录密码。
 - 所有状态修改接口启用 CSRF 防护；登录端点同时采用反向代理限流、账号/IP 失败计数和安全审计。
 - API 与 Web 通过同一站点入口部署，减少跨域、Cookie 和 CSRF 配置复杂度。
@@ -731,3 +732,4 @@ Blocking：
 - 2026-09-28：负责人选择转异步 Worker；记录复用 workflow_task 的原子入队、租户 RLS 与逐项事务提案，并登记通用 Worker 最终失败恢复未决；本文转 Review（v1.1.3，P016-B01-C03 性能复审）。
 - 2026-09-29：B01 Phase 5.5 验收完成；全量门禁发现 workorder↔workflow 模块环后按方案 Z 解环——批量派单的任务平台需求改由 `workorder.api.BatchAssignmentTaskPort`（workflow 实现）声明、TaskHandler 归 workflow 并经 `workorder.api.BatchAssignmentExecutionPort` 回到 workorder 执行，依赖保持 workflow → workorder.api 单向；§7.3 实施状态、租约与清理边界同步更新（v1.1.9，P016-B01-C03）。
 - 2026-10-02：负责人通过 P016-B02-C03 Child Spec Review；校准账号变更拒绝事件的 subjectActorId 为被拒绝操作者，与 SECURITY 本人可见裁剪一致（v1.1.11）。
+- 2026-10-02：按负责人批准的 C06 规则，要求手机号 principal 对应的全部持久化 Session 删除参与 OwnerAccount 更新与 AuditEvent 的同一事务，避免 Session Repository 独立提交破坏回滚语义（v1.1.12）。
