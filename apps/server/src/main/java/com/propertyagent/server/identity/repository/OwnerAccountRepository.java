@@ -3,6 +3,7 @@ package com.propertyagent.server.identity.repository;
 import com.propertyagent.server.identity.api.OwnerAccountBrief;
 import com.propertyagent.server.identity.domain.OwnerAccount;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +24,9 @@ public interface OwnerAccountRepository {
     List<OwnerAccount> list(UUID tenantId, String keyword, long offset, int limit);
 
     long count(UUID tenantId, String keyword);
+
+    /** 按可信租户和社区统计创建区间内的业主账号，不按账号状态过滤。 */
+    long countCreated(UUID tenantId, UUID communityId, Instant fromInclusive, Instant toExclusive);
 
     /** 批量查询（供 property 模块组装绑定响应，§5.2 公开查询 DTO 边界）。 */
     Map<UUID, OwnerAccount> findByIds(UUID tenantId, Collection<UUID> accountIds);

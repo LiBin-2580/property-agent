@@ -8,6 +8,8 @@ import {
   listOwnerAccounts,
   listOwnerContacts,
   resetOwnerPassword,
+  getOwnerAccountStatistics,
+  type OwnerAccountStatisticsResponse,
   type OwnerAccountResponse,
   type OwnerContactResponse,
 } from '@property-agent/api-client'
@@ -19,9 +21,13 @@ const PHONE_PATTERN = /^1[3-9]\d{9}$/
 
 const auth = useAuthStore()
 const canManage = auth.hasAnyRole(['ROLE-001'])
+const canViewStatistics = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
 
 const loading = ref(false)
 const statsLoaded = ref(false)
+const ownerStatistics = ref<OwnerAccountStatisticsResponse | null>(null)
+const ownerStatisticsLoading = ref(false)
+const ownerStatisticsUnavailable = ref(false)
 const items = ref<OwnerAccountResponse[]>([])
 const total = ref(0)
 const query = reactive({
@@ -36,6 +42,9 @@ const summaryStats = computed(() => [
   { label: '正常', value: statsLoaded.value ? items.value.filter((item) => item.status === 'ACTIVE').length : '—', note: '本页账号', tone: 'success' as const, icon: 'chart' as const },
   { label: '已停用', value: statsLoaded.value ? items.value.filter((item) => item.status !== 'ACTIVE').length : '—', note: '本页账号', tone: 'warning' as const, icon: 'clock' as const },
   { label: '已绑定房屋', value: statsLoaded.value ? items.value.reduce((sum, item) => sum + (item.units?.length ?? 0), 0) : '—', note: '本页账号房屋数', tone: 'ai' as const, icon: 'building' as const },
+  ...(canViewStatistics
+    ? [{ label: '本周新增', value: ownerStatistics.value?.thisWeekCreatedCount ?? (ownerStatisticsLoading.value ? '…' : '—'), note: '按账号创建时间统计', tone: 'brand' as const, icon: 'chart' as const }]
+    : []),
 ])
 
 const dialogVisible = ref(false)
@@ -50,6 +59,9 @@ const submitting = ref(false)
 let contactSearchTimer: ReturnType<typeof window.setTimeout> | undefined
 
 async function load() {
+  if (canViewStatistics) {
+    void loadStatistics()
+  }
   loading.value = true
   statsLoaded.value = false
   try {
@@ -69,6 +81,21 @@ async function load() {
     ElMessage.error(errorMessage(err, '加载业主账号列表失败'))
   } finally {
     loading.value = false
+  }
+}
+
+async function loadStatistics() {
+  ownerStatisticsLoading.value = true
+  ownerStatisticsUnavailable.value = false
+  try {
+    const { data } = await getOwnerAccountStatistics()
+    ownerStatistics.value = data ?? null
+    ownerStatisticsUnavailable.value = !data
+  } catch {
+    ownerStatistics.value = null
+    ownerStatisticsUnavailable.value = true
+  } finally {
+    ownerStatisticsLoading.value = false
   }
 }
 
@@ -236,7 +263,13 @@ onMounted(load)
       </div>
     </header>
 
-    <PrototypeStatGrid :items="summaryStats" />
+    <PrototypeStatGrid :class="{ 'owner-account-stat-grid': canViewStatistics }" :items="summaryStats" />
+    <p v-if="canViewStatistics && ownerStatisticsUnavailable" role="status" class="statistics-unavailable">
+      本周新增统计暂不可用，账号列表仍可正常使用。
+    </p>
+    <p v-else-if="canViewStatistics && ownerStatistics" class="statistics-period">
+      统计周期：{{ ownerStatistics.weekStart }} 至 {{ ownerStatistics.asOf }}（上海时间周一开始）
+    </p>
 
     <div class="owner-account-content">
       <section class="owner-account-panel" aria-labelledby="owner-account-list-title">
@@ -387,7 +420,10 @@ onMounted(load)
 .opening-steps strong { color: var(--color-text-primary); font-size: var(--font-size-body); font-weight: 600; }
 .opening-steps small { color: var(--color-text-secondary); font-size: var(--font-size-secondary); line-height: var(--line-height-secondary); }
 .panel-empty { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.statistics-unavailable, .statistics-period { margin: calc(-1 * var(--spacing-3)) 0 0; color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.owner-account-stat-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 @media (max-width: 1100px) { .owner-account-content { grid-template-columns: minmax(0, 1fr); } .owner-account-aside { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 1100px) { .owner-account-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 700px) { .owner-account-aside { grid-template-columns: minmax(0, 1fr); } }
 .page-heading {
   display: flex;

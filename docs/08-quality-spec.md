@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.18
+version: 1.4.19
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-09-30
+last_updated: 2026-10-02
 last_reviewed: 2026-09-29
 source_of_truth_for:
   - Definition of Done 与质量门禁
@@ -178,6 +178,7 @@ related_documents:
 | TEST-OPS-001 | Dashboard `pendingApprovals` 与同身份 `scope=pending` 队列 `total` 一致；覆盖 ROLE-001 不计入不可见财务审批、ROLE-002 本人发起范围、ROLE-003 财务范围、多角色并集、无审批读取范围计 0，以及查询失败返回 unavailable/null |
 | TEST-OPS-002 | 管理工作台“我的待办”列表复用 `listMyWorkItems`，条目与 `total` 跟同身份可见范围一致：ROLE-001 全域、ROLE-002 客服域、ROLE-003 计费与催缴域、ROLE-004 工单域，多角色并集，不按个人指派过滤；覆盖状态筛选、分页偏移与总数、空态、查询失败不伪造 0、跨 Tenant 隔离及无写请求 |
 | TEST-OPS-003 | `getAuditEventStatistics`：仅 ROLE-001 成功、ROLE-002/003/004 403；可信 Tenant/Community 隔离；月趋势按 `[asOf 所在上海自然月及前五个月中最早月份的首日 00:00, asOf)` 取数，起点等值计入、asOf 等值及之后排除，并按上海自然月归桶；六个月桶含当前部分月、空月为 0，不受列表筛选/分页影响；异常账号按 FR-OPS-007 在 `[asOf-30×24h, asOf)` 去重，覆盖窗口边界、不足/达到 5 条、任意 5 条 10 分钟等值及超界、滑动窗口、未知账号 `actorId=null` 排除、同账号重复事件仅计 1；共同 `asOf`；无记录返回零值；任一聚合失败整体 unavailable，不返回部分成功或伪装为 0；响应不含账号身份标识，不写状态或审计副作用 |
+| TEST-IDN-004 | `getOwnerAccountStatistics`：ROLE-001/002 返回 200，ROLE-003/004 返回 403，未认证返回 401；前端 ROLE-001/002 均显示统计卡片，卡片授权不复用仅 ROLE-001 的 `canManage` 操作列门禁；以固定 `asOf` 核对上海本周周一 00:00 左闭、`asOf` 右开（等于和晚于 `asOf` 均排除）；手工创建与导入确认创建的 OwnerAccount 均计数，之后停用仍计数；SQL 明确受当前可信 Tenant/Community 限制并验证跨 Tenant/Community 隔离；空集返回 0；响应仅含 `asOf`、`weekStart`、`thisWeekCreatedCount`；注入聚合查询失败时 API 返回 Problem 500、页面显示 unavailable，不得将失败显示为 0 或泄露账号明细；不产生写请求或审计副作用 |
 | Audit | 角色域裁剪：ROLE-001 全域、ROLE-002 CUSTOMER_SERVICE、ROLE-003 BILLING/COLLECTION、ROLE-004 WORK_ORDER(subjectActorId=本人)、多角色并集；审批事件域按目标对象归属（WORK_ORDER_ASSIGNMENT→WORK_ORDER、COLLECTION_RESUME/LETTER_SEND→COLLECTION、通用 APPROVAL 仅 ROLE-001）；SECURITY 域 ROLE-001 全量/其他仅本人；错误域映射不得扩大权限；不可修改/删除 |
 
 ## 10. 权限与租户隔离测试
@@ -434,3 +435,4 @@ related_documents:
 - 2026-09-30：负责人确认 P016-B02-C04 审计统计规则；新增 TEST-OPS-003，覆盖六个上海自然月趋势、30×24 小时登录异常账号规则、ROLE-001 限制、未知账号排除、租户隔离及整体失败语义（v1.4.16）。
 - 2026-09-30：TEST-OPS-003 补充月趋势 `[月窗口起点, asOf)` 的左闭右开边界样本，断言窗口起点计入、asOf 等值及之后排除，并明确上海月桶归属和异常统计同一 asOf（v1.4.17，P016-B02-C04 Review 修订）。
 - 2026-09-30：新增 TEST-IDN-004，覆盖 C07 本周 OwnerAccount.createdAt 汇总、手工/导入来源、停用账号、上海周边界、ROLE-001/002、Tenant 隔离、零值/失败态及不返回账号明细（v1.4.18，P016-B02-C07）。
+- 2026-10-02：补全 TEST-IDN-004 可执行断言：明确当前统计端点的角色矩阵（含 ROLE-003 通配路由风险）、认证失败、Tenant/Community 隔离、asOf 前后边界、只读副作用与页面不可用态（v1.4.19，P016-B02-C07 Coding Ready 核查）。

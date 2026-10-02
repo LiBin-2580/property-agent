@@ -94,6 +94,9 @@ public class SecurityConfig {
                         .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003")
                         .requestMatchers(HttpMethod.GET, "/api/v1/owner-accounts")
                         .hasAnyAuthority("ROLE-001", "ROLE-002")
+                        // C07 统计仅 ROLE-001/002 可读；必须先于包含 ROLE-003 的账号 GET 通配规则。
+                        .requestMatchers(HttpMethod.GET, "/api/v1/owner-accounts/statistics")
+                        .hasAnyAuthority("ROLE-001", "ROLE-002")
                         .requestMatchers(HttpMethod.GET, "/api/v1/owner-accounts/**")
                         .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003")
                         // 业主账号写端点门禁（BR-007 收口，假设 2，契约 x-roles）：

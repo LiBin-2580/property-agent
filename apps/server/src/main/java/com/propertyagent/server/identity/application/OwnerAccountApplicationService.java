@@ -8,6 +8,7 @@ import com.propertyagent.server.identity.domain.OwnerAccount;
 import com.propertyagent.server.identity.dto.OwnerAccountCreateRequest;
 import com.propertyagent.server.identity.dto.OwnerAccountPage;
 import com.propertyagent.server.identity.dto.OwnerAccountResponse;
+import com.propertyagent.server.identity.dto.OwnerAccountStatisticsResponse;
 import com.propertyagent.server.identity.dto.OwnerAccountUpdateRequest;
 import com.propertyagent.server.identity.dto.OwnerLoginRequest;
 import com.propertyagent.server.identity.dto.OwnerMeResponse;
@@ -36,6 +37,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.security.SecureRandom;
 import java.sql.PreparedStatement;
 import java.time.Instant;
+import java.time.Clock;
+import java.time.DayOfWeek;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.ArrayDeque;
 import java.util.Base64;
 import java.util.Collection;
@@ -61,6 +66,8 @@ import java.util.concurrent.ConcurrentHashMap;
 @Service
 public class OwnerAccountApplicationService implements OwnerAccountQueryService, OwnerAccountWriteService {
 
+    private static final ZoneId STATISTICS_ZONE = ZoneId.of("Asia/Shanghai");
+
     private static final Logger log = LoggerFactory.getLogger(OwnerAccountApplicationService.class);
 
     private static final int FAILURE_WINDOW_SECONDS = 600;
@@ -71,6 +78,7 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
     private final InternalSessionManager sessionManager;
     private final JdbcTemplate jdbcTemplate;
     private final OwnerUnitQueryService ownerUnitQueryService;
+    private final Clock clock;
 
     private final UUID seedTenantId;
     private final UUID seedCommunityId;
@@ -83,6 +91,7 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
                                           InternalSessionManager sessionManager,
                                           JdbcTemplate jdbcTemplate,
                                           OwnerUnitQueryService ownerUnitQueryService,
+                                          Clock clock,
                                           @Value("${app.seed.tenant-id}") UUID seedTenantId,
                                           @Value("${app.seed.community-id}") UUID seedCommunityId) {
         this.accountRepository = accountRepository;
@@ -90,6 +99,7 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
         this.sessionManager = sessionManager;
         this.jdbcTemplate = jdbcTemplate;
         this.ownerUnitQueryService = ownerUnitQueryService;
+        this.clock = clock;
         this.seedTenantId = seedTenantId;
         this.seedCommunityId = seedCommunityId;
     }
@@ -154,6 +164,24 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
     }
 
     // ---------- 业主账号写（契约 tag：community，FR-ADM-006） ----------
+
+    /** 查询可信 Tenant/Community 的上海自然周业主账号创建数（C07）。 */
+    @Transactional(readOnly = true)
+    public OwnerAccountStatisticsResponse getStatistics() {
+        TenantContext context = TenantContext.current();
+        if (context == null) {
+            throw new BusinessException("UNAUTHENTICATED", HttpStatus.UNAUTHORIZED,
+                    "缺少可信 Tenant 上下文");
+        }
+        Instant asOf = clock.instant();
+        ZonedDateTime localNow = asOf.atZone(STATISTICS_ZONE);
+        Instant weekStart = localNow.toLocalDate()
+                .with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                .atStartOfDay(STATISTICS_ZONE).toInstant();
+        long count = accountRepository.countCreated(
+                context.tenantId(), context.communityId(), weekStart, asOf);
+        return new OwnerAccountStatisticsResponse(asOf, weekStart, count);
+    }
 
     /** 创建业主账号（契约 POST /owner-accounts），初始密码由管理员设置（FR-ADM-006）。 */
     @Transactional

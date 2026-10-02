@@ -12,6 +12,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.LocalDate;
+import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -48,6 +49,7 @@ class OwnerAccountApplicationServiceTest {
                 mock(InternalSessionManager.class),
                 mock(JdbcTemplate.class),
                 unitQuery,
+                Clock.systemUTC(),
                 tenantId,
                 communityId);
 

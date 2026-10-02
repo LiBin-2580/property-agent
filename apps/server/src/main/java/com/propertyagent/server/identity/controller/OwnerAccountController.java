@@ -4,6 +4,7 @@ import com.propertyagent.server.identity.application.OwnerAccountApplicationServ
 import com.propertyagent.server.identity.dto.OwnerAccountCreateRequest;
 import com.propertyagent.server.identity.dto.OwnerAccountPage;
 import com.propertyagent.server.identity.dto.OwnerAccountResponse;
+import com.propertyagent.server.identity.dto.OwnerAccountStatisticsResponse;
 import com.propertyagent.server.identity.dto.OwnerAccountUpdateRequest;
 import com.propertyagent.server.identity.dto.ResetPasswordRequest;
 import jakarta.validation.Valid;
@@ -48,6 +49,11 @@ public class OwnerAccountController {
             @RequestParam(defaultValue = "0") @Min(0) long offset,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int limit) {
         return applicationService.listOwnerAccounts(keyword, offset, limit);
+    }
+
+    @GetMapping("/statistics")
+    public OwnerAccountStatisticsResponse getOwnerAccountStatistics() {
+        return applicationService.getStatistics();
     }
 
     @GetMapping("/{ownerAccountId}")

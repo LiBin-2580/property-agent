@@ -2,7 +2,7 @@
 title: 管理端 API 实施分批路线图
 plan_id: P016
 status: Active
-version: 0.9.1
+version: 0.9.4
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -117,16 +117,16 @@ source_of_truth_for:
   |---|---|---|---|
   | 1 既有能力接线 | 先接 `01.b A` 本人 WorkItem，再接 `02.c.1 A` 账号登录记录；分别建立 Spec 并完成角色可见范围与审计域核对，不并行修改。`01.b` 按负责人确认的角色可见范围语义实施并于 2026-09-30 通过视觉验收（`95cd108`）；`02.c.1` 经授权实施完成并于同日验收通过（`839b58e`，账号行只读“登录记录” + 右侧面板账号上下文/加载/空态/失败重试/请求序号防串数据）。**Phase 1 已闭环** | W0 |
   | 2 现状回归基线 | 回归 `02.a/02.b/03.a/06.a/06.c D` 的账号、审计 DTO 和角色域，不重复建详情 API。**已完成（2026-09-30）**：身份/审计/业主账号与安全隔离既有用例合计 108/108，Web 185/185，无回归、未新增端点 | W1 |
-  | 3 普通查询扩展 | 顺序仍为 `03.b` → `06.d` → `06.e`。C04 已于 2026-10-02 完成负责人验收；C07 规则已确认并形成 Design Ready Spec，现可进入单项 Coding Ready 核查与负责人 Review，获批前不编码。C08 按当前 Active F001 不含微信授权登录/身份绑定的边界决定延期，不建统计接口、不返回推算 0%；该延期不阻塞无依赖的后续 Phase Spec 准备，C08 不编码，除非未来批准身份绑定产品流程及数据源 | W2 |
+  | 3 普通查询扩展 | 顺序仍为 `03.b` → `06.d` → `06.e`。C04 已于 2026-10-02 完成负责人验收；C07 已通过负责人 Spec Review、Coding Ready、实施、Java 全量门禁及最终代码 Review，当前仅待负责人功能/视觉验收。C08 按当前 Active F001 不含微信授权登录/身份绑定的边界决定延期，不建统计接口、不返回推算 0%；该延期不阻塞无依赖的后续 Phase Spec 准备，C08 不编码，除非未来批准身份绑定产品流程及数据源 | W2 |
   | 4 审计记录与账号普通写 | 先确认并补齐 `02.c.2 B` 既有账号动作的 AuditEvent 写入/脱敏；之后在 Spec 中定义 `06.b C` 的可编辑字段/角色/绑定约束并传播到 Active 文档，再按 W3 实施，不属于 W6 策略项 | W3 |
   | 5 批量通知 | `20 C`；受众、同意/退订、渠道、限频、失败处理和审计全部确认后方可拆 Spec | W4 |
   | 6 审计导出 | `30 C`；先确认字段、范围、权限、脱敏和留痕，再评估实现 | W5 |
   | 7 状态化异常处理 | `03.c C`；在 Spec 中定义异常处理状态机、操作者和审计，并完成 Active 文档传播后实施 | W6 |
 
   查询扩展先于审计写入；账号编辑、通知、导出、异常闭环按既定 Phase 和 Spec 粒度处理。Phase 严格串行；Spec 可按序编写，只有未通过 Spec Review 的能力及其依赖实施被阻塞。
-- **Batch Spec / Review 状态（2026-10-02）：** 主 Spec 与 C01～C10 Child Spec 已完成作者自查。C01/C02 已交付；C04 Spec Review、Coding Ready、实施和负责人验收均完成；C07 规则确认并 Design Ready，是 Phase 3 下一项，需单独完成 Coding Ready 核查与负责人 Review；C08 当前版本延期；C03/C05/C06/C09/C10 仍 Not Ready。Phase 3 顺序仍是 C04 → C07，B02 整体非 Coding Ready。
+- **Batch Spec / Review 状态（2026-10-02）：** 主 Spec 与 C01～C10 Child Spec 已完成作者自查。C01/C02 已交付；C04 Spec Review、Coding Ready、实施和负责人验收均完成；C07 负责人 Spec Review、编码授权、实施、Java 全量门禁和最终代码 Review 均通过，仍待负责人功能/视觉验收；配套 ExecPlan 为 Active。C08 当前版本延期；C03/C05/C06/C09/C10 仍 Not Ready。Phase 3 顺序仍是 C04 → C07，B02 未关闭。
 - **风险：** 低：`01.b/02.c.1` 复用现有过滤与字段。高：账号变更审计脱敏、业主账号编辑与绑定不变量、微信身份数据、批量通知和审计导出。
-- **Batch Spec 状态：** `03.b` C04 Spec Review、Coding Ready、实施、自动化验证及负责人验收已完成（2026-10-02）；`06.d` C07 规则确认、Design Ready，待单项 Coding Ready 核查与负责人 Review；`06.e` C08 当前版本 Deferred，不显示微信绑定统计，未来 Active 身份绑定能力获批后重开。仍待定义：`02.c.2` 账号变更事件与脱敏；`03.c` 处理状态机/操作者；`06.b` 可编辑字段/账号不变量；`20` 通知产品流程/同意机制；`30` 导出字段/权限/留痕。
+- **Batch Spec 状态：** `03.b` C04 Spec Review、Coding Ready、实施、自动化验证及负责人验收已完成（2026-10-02）；`06.d` C07 负责人 Spec Review、编码授权、Coding Ready、实施、自动化验证和最终代码 Review 已通过，负责人功能/视觉验收待执行；`06.e` C08 当前版本 Deferred，不显示微信绑定统计，未来 Active 身份绑定能力获批后重开。仍待定义：`02.c.2` 账号变更事件与脱敏；`03.c` 处理状态机/操作者；`06.b` 可编辑字段/账号不变量；`20` 通知产品流程/同意机制；`30` 导出字段/权限/留痕。
 - **涉及页面：** `AdminHome.vue`、`AccountList.vue` / 内部账号页、`OwnerAccountsPage.vue`、`AuditEventPage.vue`。
 - **Java 模块：** `identity`、`operations`；通知发送服务/Worker 的实际边界需依据获批方案再映射，不预设新模块。
 - **Python 模块：** 当前无必需修改；若通知只通过已有 Agent/Runtime 通道，则须重新评估其边界，不能把 Agent 工具当管理端授权。
@@ -458,3 +458,5 @@ flowchart TD
 - 2026-09-30：负责人同意开始 C04；完成 coding-readiness 核查并通过，创建 C04 实施 ExecPlan，进入 Phase 3 第一项实施。C07 仍等待 C04 验收；C08 维持 Deferred（v0.8.9）。
 - 2026-09-30：C04 统计契约、生成 Client、Operations 聚合端点、审计页接线和自动化测试已实现；Java/Web/OpenAPI/前端静态门禁完成，等待负责人功能与视觉验收。C07 保持 Design Ready 且等待 C04 验收；C08 维持 Deferred，不进入下一 Candidate（v0.9.0）。
 - 2026-10-02：负责人确认 C04 验收通过；关闭 C04 Child Spec 与实施 ExecPlan，Phase 3 下一项为 C07 单项 Coding Ready 核查及负责人 Spec Review。未授权 C07 编码，B02 其他 Not Ready 项状态不变（v0.9.1）。
+- 2026-10-02：完成 C07 技术就绪核查与独立六维 Review；核实 `SecurityConfig` 的 GET 通配规则包含 ROLE-003，将统计精确角色 matcher 前置与 403 覆盖写入 Spec/TEST-IDN-004；建立 Review 状态实施计划（v0.9.2）。负责人随后通过 C07 Spec Review 并明确授权编码；C07 Coding Ready，Client/Backend/Web 实现和定向验证进行中，B02 仍未关闭（v0.9.3）。
+- 2026-10-02：C07 实现完成；全量 Java `clean verify` 771/771、0 failure/error/skip，最终差异 Review 及最后微调后的 Java 定向/Web 全量验证通过。C07 待负责人功能/视觉验收，B02 未关闭且 C08 Deferred（v0.9.4）。

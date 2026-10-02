@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -20,6 +21,15 @@ import java.util.UUID;
  */
 @Mapper
 public interface OwnerAccountMapper extends BaseMapper<OwnerAccount> {
+
+    /** 本周创建账号聚合；租户/社区条件与 RLS 双重限定。 */
+    @Select("SELECT COUNT(*) FROM owner_account WHERE tenant_id = #{tenantId} "
+            + "AND community_id = #{communityId} AND created_at >= #{fromInclusive} "
+            + "AND created_at < #{toExclusive}")
+    long countCreated(@Param("tenantId") UUID tenantId,
+                      @Param("communityId") UUID communityId,
+                      @Param("fromInclusive") Instant fromInclusive,
+                      @Param("toExclusive") Instant toExclusive);
 
     /** 批量返回账号摘要（含联系人姓名，供绑定响应与账号列表组装）。 */
     @Select("""
