@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.27
+version: 1.131.28
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -141,7 +141,7 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - 无可靠来源的行业数字已排除出项目事实；效率和收益数字仅作为试点假设，不进入 V1 硬性验收。
 - `BLK-P012-001/002/003` 均已于 2026-09-20 关闭；核心实现无未关闭 Blocking，但 P013 交付证据仍未完成，计划不能归档。
 - P013 交付阻塞：用户已确认 P012-6b 录屏延期；2026-10-03 李彬已在 PR #49 Conversation 明确确认 Review 通过，Review 补证完成。七段正式微信 MP4 及元数据恢复并复核前，P013 不归档。
-- P013 安全阻塞：ADR-017 v1.0.0 曾由李彬确认并激活；PR #50 的 `braces@3.0.3 / GHSA-vfj7-8cjw-p6xm` 确切例外已通过 OSV 验证，但 gitleaks 随后报告 1 条未定位命中，安全门禁仍失败。已在保留 100% 脱敏和阻塞退出码的前提下启用 verbose 定位；查明并处置密钥命中、李彬确认 ADR-017 v1.1.0 前，PR #50 不合并。全部例外均须在 2026-10-31 或正式发布前清理。
+- P013 安全阻塞：PR #50 的 braces 确切例外已通过 OSV 验证；gitleaks 命中已脱敏定位为其他分支 P016 集成测试中的固定幂等键，并以提交 + 文件 + 规则 + 行号的精确 fingerprint 排除，不放宽全文件或规则。等待远端确认 gitleaks 0 条未接受命中及李彬确认 ADR-017 v1.1.0；此前 PR #50 不合并。全部漏洞例外均须在 2026-10-31 或正式发布前清理。
 
 ## 活跃计划
 
@@ -158,13 +158,13 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - `docs/plans/completed/P011-m9-demo-experience-improvements.md`（已完成并归档，2026-09-21；M9 演示环境与 Agent 可观察性改进交付，Independent Review Approved）
 - `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.2.0；三端视觉迁移总控，管理端原型蓝局部覆写，保留移动端与最终收口）
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均验收完成）
-- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.9；PR #50 的 braces 例外已通过 OSV 验证，gitleaks 一条命中待脱敏定位；ADR-017 v1.1.0 重新 Review，录屏继续延期）
+- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.10；PR #50 的 braces 例外已通过 OSV 验证，gitleaks 测试幂等键误报已精确处置并待 CI 复核；ADR-017 v1.1.0 重新 Review，录屏继续延期）
 - `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.19；七页返工已获签收，UI-7 复核与 UI-12 高还原进行中）
 
 ## 当前验证状态
 
 - Git：PR #49 head `751b65b` 已于 2026-10-02 由李彬合入 `main`，merge commit `8358a092`；`npm run verify` 与 `verify:security` 均成功。录屏恢复时重新拉取最新干净 main 并构建，不使用历史产物或存在其他 WIP 的工作树。
-- PR #50 门禁：`npm run verify` 成功；第二次 `verify:security` 已确认 braces 确切例外生效且 OSV 输出 `No issues found`，但 gitleaks 扫描 440 个提交后报告 1 条命中并退出 1。下一轮使用 `--redact --verbose` 获取安全定位；未查明前不声称安全门禁通过。
+- PR #50 门禁：`npm run verify` 成功；OSV 已确认 braces 确切例外生效并输出 `No issues found`。gitleaks 的 1 条命中已定位为 P016 集成测试固定幂等键，并以精确 fingerprint 处置；等待下一轮远端扫描确认，当前仍不声称安全门禁通过。
 - 文档体系：全部稳定文档 Active，追踪矩阵 87 行 `Ready`，无未关闭阻塞级问题；三端视觉基线为 Design System v2.0.2，管理端已完成可信智能视觉迁移，业主端/维修端与登录页仍由 P012 收口。
 - 产品代码基线：
   - Java：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9，Modulith 模块结构验证通过；Flyway V1~V24.4 已落地，`application_role` 无 BYPASSRLS 受 RLS 约束。

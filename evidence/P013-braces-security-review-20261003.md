@@ -54,3 +54,16 @@ ADR-017 v1.1.0 已重新进入 `Review`。李彬需确认：
 - 推送确切 GHSA ID 例外后，OSV-Scanner 明确显示该公告及一个 alias 因既定原因被过滤，随后输出 `No issues found`；说明 braces 例外的范围和配置字段已经生效。
 - 安全 job 随后进入 gitleaks，扫描 440 个提交并报告 `leaks found: 1`，因此仍以退出码 1 阻塞。当前命令未启用 verbose，只给出数量，无法定位文件、规则和提交。
 - `scripts/verify.mjs` 保留 `--redact` 并增加 `--verbose`，使下一轮 CI 输出 100% 脱敏后的定位信息；没有修改 allowlist，也没有降低密钥扫描退出条件。
+
+## gitleaks 脱敏定位与处置
+
+启用 `--redact --verbose` 后，第三次远端扫描定位到：
+
+- 规则：`generic-api-key`；
+- 文件：`apps/server/src/test/java/com/propertyagent/server/identity/OwnerPortalIntegrationTest.java`；
+- 提交：`f63c406822cad7edc7c29cb5343fc9bee1ee2f43`（P016 C09 测试提交，来自其他远端分支历史）；
+- 行：309；用途为集成测试中固定的 `Idempotency-Key`，验证同一请求键重放返回同一批次。
+
+脱敏核对确认：该值长度 22，不带已知真实 Token 前缀，仅在该测试文件出现一次，作为局部变量传给测试请求头；不是环境变量、账号凭据或生产密钥。无需轮换，也不修改 P016 代码。
+
+处置采用 `.gitleaksignore` 的精确 fingerprint（提交 + 文件 + 规则 + 行号），只排除这一条历史误报；不按文件、规则或字符串模式放宽扫描。下一轮 CI 必须确认 gitleaks 继续扫描全部历史且 0 条未接受命中。

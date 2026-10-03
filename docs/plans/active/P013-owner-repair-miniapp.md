@@ -1,7 +1,7 @@
 ---
 title: 业主端与维修端微信小程序实施计划（P013）
 status: Active
-version: 1.10.9
+version: 1.10.10
 owner: 曾旭辉
 reviewers:
   - 李彬
@@ -250,6 +250,7 @@ apps/miniapp/
 - 提议在 `osv-scanner.toml` 使用 `IgnoredVulns` 仅接受确切 GHSA ID 至 2026-10-31，不对 `braces` 的未来其他漏洞整体放行；正式发布前必须清零。处置证据见 [braces 安全 Review 记录](../../../evidence/P013-braces-security-review-20261003.md)。
 - 该风险未包含在 PR #49 对 ADR-017 v1.0.0 的批准范围内，因此 ADR-017 v1.1.0 重新进入 `Review`。李彬确认且远端安全门禁成功前，PR #50 不合并，P013 继续保持 `Active`。
 - 第二次远端扫描确认 braces 确切 GHSA 例外生效，OSV 输出 `No issues found`；随后 gitleaks 报告 1 条未定位命中。为避免盲目加 allowlist，安全命令保留 `--redact` 并增加 `--verbose`，下一轮仅输出脱敏后的规则、文件和提交定位；查明前门禁继续阻塞。
+- 第三次远端扫描将 gitleaks 命中定位为其他分支 P016 集成测试中的固定 `Idempotency-Key`；脱敏核对确认不是凭据。使用提交 + 文件 + 规则 + 行号的精确 fingerprint 排除该历史误报，不修改 P016、不放宽整个文件或规则；等待下一轮 CI 验证。
 
 ### 2026-10-03 Review 与 ADR-017 收口
 
@@ -408,3 +409,4 @@ P012-5 人工 UAT 已通过并收口：维修首页最近任务直达详情，�
 - 2026-10-03：v1.10.7 Review/决策收口——PR #49 已由李彬合入且两个 CI check 成功；李彬在 PR Conversation 明确确认 Review 通过并同意 ADR-017 转 `Active`。Review 补证与安全 Review 完成，仅正式微信 MP4/元数据继续阻塞 P012-6b 和 P013 归档。
 - 2026-10-03：v1.10.8 新公告处置——PR #50 的统一验证成功，安全扫描因无修复版本的 `braces` 高危公告正确阻塞；新增确切 GHSA ID、限时至 2026-10-31 的提议例外，ADR-017 v1.1.0 重新进入 Review，等待 CI 和李彬确认。
 - 2026-10-03：v1.10.9 密钥扫描定位——远端确认 braces 确切例外生效且 OSV 无未接受问题；gitleaks 报告 1 条命中但默认日志未定位，安全命令保留 100% 脱敏并启用 verbose，等待下一轮 CI 给出规则、文件和提交后再处置。
+- 2026-10-03：v1.10.10 gitleaks 精确处置——命中确认为 P016 集成测试固定幂等键误报；新增单一 fingerprint，不忽略文件/规则/字符串模式，等待远端安全门禁复核。
