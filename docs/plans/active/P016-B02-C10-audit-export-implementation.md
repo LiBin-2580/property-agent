@@ -75,8 +75,8 @@ Out of Scope：异步任务、对象存储/磁盘/缓存留存、重复下载 UR
 
 审计页复用现有筛选并强制 from/to；展示范围/上限提示；loading 时禁用重复提交；成功下载附件；Problem Details 错误不触发下载。修正后需负责人复验查询和下载。
 
-- 负责人反馈查询时间筛选异常、CSV 无法下载。根因是列表将无时区的本地日期时间直接传给 `Instant` 参数，且生成 Client 默认把 `text/csv` 解析为文本；页面的下载流程要求 Blob。
-- 修正列表时间参数为带 `Z` 的 ISO 8601 时间，并为导出请求显式设置 `parseAs: 'blob'`。Web typecheck、lint、production build 通过；浏览器功能复验仍由负责人完成。
+- 负责人反馈查询时间筛选异常、CSV 无法下载。查询截图显示“至”日期被控件默认成当天 `00:00:00`，会排除所选结束日期白天的事件；同一截图还显示结果筛选为“失败”。此外，列表本地日期时间需转换为带时区时间，CSV 响应需按 Blob 读取。
+- 结束日期控件现在默认到当天 `23:59:59.999`，仍可手动调整；列表按这个时刻查询，导出则将含末尾时刻转换成右开 API 上界。日期查询统一序列化为 ISO 8601，导出显式设置 `parseAs: 'blob'`。Web typecheck/lint/build 通过，Nginx 已返回含新结束日默认值的 bundle；负责人仍需刷新页面、清除不需要的“失败”筛选并复验。
 
 ### M4：质量门禁与收尾
 
@@ -107,7 +107,7 @@ TEST-OPS-005 与 Java/Web 自动化测试本轮未执行，亦未新增测试文
 
 - [x] 2026-10-03：负责人确认 C10 完整规则包；Active 文档、OpenAPI、Quality、Traceability 已传播。
 - [x] 2026-10-03：负责人 C10 Child Spec 六维 Review 通过并明确授权编码；修正有界查询方案与 correlationId 实现约定。
-- [x] 2026-10-03：修复列表时间筛选和 CSV 响应解析；Web typecheck、lint、production build 通过。
+- [x] 2026-10-03：修复列表时间时区序列化、结束日期默认时刻和 CSV 响应解析；Web typecheck、lint、production build 通过，Nginx 返回新 bundle。
 - [ ] M4 自动化验证、契约验证与 C10 收尾；负责人复验功能/视觉效果。
 
 ## 11. 发现与意外

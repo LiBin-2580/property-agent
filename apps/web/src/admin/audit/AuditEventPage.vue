@@ -88,6 +88,7 @@ const DOMAIN_TEXT: Record<BusinessDomain, string> = {
 }
 const ACTOR_TYPE_TEXT: Record<AuditActorType, string> = { STAFF: '物业员工', OWNER: '业主', AGENT: 'Agent', SYSTEM: '系统', WORKER: '维修人员' }
 const RESULT_TEXT: Record<string, string> = { SUCCESS: '成功', FAILURE: '失败', REJECTED: '已拒绝' }
+const endOfSelectedDay = new Date(2000, 0, 1, 23, 59, 59, 999)
 
 function toApiTimestamp(value: string): string | undefined {
   if (!value) return undefined
@@ -153,8 +154,9 @@ async function exportCurrentFilter() {
   }
   const from = new Date(filters.value.from)
   const to = new Date(filters.value.to)
+  const toExclusive = new Date(to.getTime() + 1)
   const now = Date.now()
-  const range = to.getTime() - from.getTime()
+  const range = toExclusive.getTime() - from.getTime()
   if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime())
       || range <= 0 || range > 31 * 24 * 60 * 60 * 1000 || from.getTime() >= now) {
     ElMessage.error('时间范围无效：起点须早于终点和当前时间，且范围不超过 31 天')
@@ -167,7 +169,7 @@ async function exportCurrentFilter() {
       parseAs: 'blob',
       body: {
         from: from.toISOString(),
-        to: to.toISOString(),
+        to: toExclusive.toISOString(),
         businessDomain: filters.value.businessDomain || undefined,
         objectType: filters.value.objectType || undefined,
         objectId: filters.value.objectId || undefined,
@@ -361,7 +363,7 @@ onMounted(() => {
           <el-date-picker v-model="filters.from" type="datetime" placeholder="开始时间" value-format="YYYY-MM-DDTHH:mm:ss" clearable />
         </el-form-item>
         <el-form-item label="至">
-          <el-date-picker v-model="filters.to" type="datetime" placeholder="结束时间" value-format="YYYY-MM-DDTHH:mm:ss" clearable />
+          <el-date-picker v-model="filters.to" type="datetime" placeholder="结束时间（含所选时刻）" format="YYYY-MM-DD HH:mm:ss" value-format="YYYY-MM-DDTHH:mm:ss.SSS" :default-time="endOfSelectedDay" clearable />
         </el-form-item>
         <el-form-item>
           <el-button @click="advancedFiltersVisible = !advancedFiltersVisible">{{ advancedFiltersVisible ? '收起筛选' : '更多筛选' }}</el-button>
