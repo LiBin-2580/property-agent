@@ -135,13 +135,13 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 ## 进行中
 
 - P014-UI-7 / UI-12 管理端 15 菜单：视觉工作继续按当前计划进行。P015 已完成 P014-API-01～32 第二轮源码、契约、Client、前端及 Active 需求静态复核，负责人于 2026-09-28 确认 Gap Review 通过；源码核查不代表端点运行时验证。P016 B01 Phase 1–5 已完成并于 2026-09-29 关闭；13.b 延期且不计交付；22.a 自动化验证通过，完整写路径浏览器 E2E 和统计接口最新后端复验仍是负责人接受的既有遗留（负责人 2026-09-29 指示不做浏览器视觉验收）。22.b 同步方案 20 项 Testcontainers P95=3232ms 超门槛的实现事实保留，已按批准方案改为异步受理。负责人于 2026-09-29 确认异步 Worker、RUNNING 长期保留/完成后 24 小时清理、FailedTask correlationId 恢复、不设完成 SLA，接受 ADR-018 reason 暂存规则，并批准 ADR-019：仅批量派单可在自动上限后通过既有 Retry 最多提交 3 次，其他任务策略不变。Phase 5.5 验收于 2026-09-29 完成：RLS 跨租户/社区、租约过期重领与部分提交后中断恢复、24 小时清理边界与 FailedTask 长期保留、L2/L3 风险竞态均通过自动化用例（`WorkOrderIntegrationTest` 全类 40/40）；真实进程登录态端到端在一次性隔离库验证 202 → COMPLETED、逐项成功、无重复派单、审计关联与 payload 清理，隔离环境已清理，常驻演示库未写入。全量 `clean verify` 曾报 workorder↔workflow 模块环（`C03-BLK-MODULITH-001`），负责人批准方案 Z：`workorder.api` 新增 `BatchAssignmentTaskPort`（入队/清理，workflow 实现）与 `BatchAssignmentExecutionPort`（状态/续跑，workorder 实现），批量 TaskHandler 归入 `workflow`，依赖恢复 workflow → workorder.api 单向并同步 System Design §7.3（v1.1.9）；Modulith 结构验证与全量门禁通过。P015 C / Not Ready 保留为 Gap Review 快照。
-- P016 B02（身份、账号与运营审计）：**Phase 1–5 已完成；C03/C04/C06/C07/C09 均经负责人验收关闭。**C01/C02 已交付；C08 当前 Deferred。C10 Child Spec Review 已通过并授权，CSV 导出 Client、Java 查询/编码/审计和管理端下载已实现；Java 主源码编译、Web typecheck/lint/build、OpenAPI 与 Client 确定性检查通过。本轮未新增或运行测试；TEST-OPS-005 与负责人功能/视觉验收仍待完成，Phase 6 未关闭，B02 保持打开。
+- P016 B02（身份、账号与运营审计）：**Phase 1–5 已完成；C03/C04/C06/C07/C09 均经负责人验收关闭。**C01/C02 已交付；C08 当前 Deferred。C10 Child Spec Review 已通过并授权，CSV 导出 Client、Java 查询/编码/审计和管理端下载已实现；发现并修复列表查询时间缺少时区、CSV 响应被按文本解析的问题。Java 主源码编译、Web typecheck/lint/build、OpenAPI 与 Client 确定性检查通过。本轮未新增或运行测试；TEST-OPS-005 与负责人功能/视觉验收仍待完成，Phase 6 未关闭，B02 保持打开。
 - P013 业主/维修小程序（历史实施标签 P012）：首期已合入 main（PR #43）；正式录屏和 ADR-017 OSV 例外到期清理仍 Pending。小程序复用既有 API，不改变服务端业务权限；原业主/维修 Web 保留回退入口。
 - P012（三端可信智能运营视觉迁移）：**Active v1.2.1，待负责人确认移动端与三端收口边界**。已审计全局 Token、Element Plus 主题、字体依赖、37 个 Vue 文件和编码规范残留；管理端 P014 使用 Design System §6.1 局部原型蓝规则，业主/维修共享靛蓝不变。P012-UI-8/9 的未确认 Spec 已按负责人指示归档；登录与业主/维修 H5 未实施、未验收，后续是否新建任务待边界确认。
 
 ## 下一步
 
-1. **P016 B02 Phase 6：** C09 已由负责人于 2026-10-03 确认功能/视觉验收通过并关闭。C10 规则已确认并完成正式 Child Spec Review，负责人已授权编码；API、Client、后端、管理端代码已完成并通过非测试静态门禁。下一步完成 TEST-OPS-005 自动化验证，并由负责人进行功能/视觉验收；验收前不关闭 Phase 6、不启动 Phase 7 C05。
+1. **P016 B02 Phase 6：** C09 已由负责人于 2026-10-03 确认功能/视觉验收通过并关闭。C10 规则已确认并完成正式 Child Spec Review，负责人已授权编码；API、Client、后端、管理端代码已完成并通过非测试静态门禁，审计查询时间序列和 CSV Blob 解析缺陷已修复。下一步完成 TEST-OPS-005 自动化验证，并由负责人复验查询、下载及功能/视觉效果；验收前不关闭 Phase 6、不启动 Phase 7 C05。
 2. **P012 移动端与三端收口**：负责人已指示归档未确认的 UI-8/9 Spec；相关登录和业主/维修 H5 清理未实施、未验收。确认是否建立新任务或调整最终收口边界后，再安排迁移与 Legacy 清零。
 3. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 WORK_ITEM_COMPLETED / PENDING → DONE；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
 4. **M9 性能与比赛交付**：人工证据完成后，启动容量、性能、eval、恢复演练和比赛交付包。
@@ -153,7 +153,7 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - 无可靠来源的行业数字已排除出项目事实；效率和收益数字仅作为试点假设，不进入 V1 硬性验收。
 - **P016 B01 Phase 5 实施门禁：已解除（2026-09-29）。** 同步 20 项 P95=3232ms 超门槛的实现事实保留，异步受理方案已完成功能验收：3 次边界、并发原子性、授权/审计、attempts 约束、RLS、中断恢复与 24 小时清理均有自动化证据；真实会话登录态端到端通过。
 - **`C03-BLK-MODULITH-001`（已解决，2026-09-29）：** 全量 `clean verify` 曾报 Modulith 结构验证失败——`Cycle detected: Slice workflow -> Slice workorder -> Slice workflow`。按负责人批准的方案 Z：`workorder.api` 新增 `BatchAssignmentTaskPort`（入队、payload 清理，workflow 实现）与 `BatchAssignmentExecutionPort`（批次状态、续跑，workorder 实现），批量 TaskHandler 归 `workflow` 模块；依赖恢复 workflow → workorder.api 单向，System Design §7.3 与修订记录同步（v1.1.9）。`ModulithStructureTest` 与全量门禁通过。
-- **P016 B02 状态：** `C01-BLK-001` 已解决；C03/C04/C06/C07/C09 已验收关闭，C08 Deferred。Phase 6 C10 正在编码收尾：正式 Spec Review/Coding Readiness/授权通过，静态门禁通过；TEST-OPS-005 与负责人功能/视觉验收未完成。Phase 7 C05 按顺序等待。B02 不关闭。
+- **P016 B02 状态：** `C01-BLK-001` 已解决；C03/C04/C06/C07/C09 已验收关闭，C08 Deferred。Phase 6 C10 正在编码收尾：正式 Spec Review/Coding Readiness/授权通过，查询时间序列与 CSV Blob 解析问题已修复，静态门禁通过；TEST-OPS-005 与负责人功能/视觉验收未完成。Phase 7 C05 按顺序等待。B02 不关闭。
 
 ## 活跃计划
 
@@ -175,11 +175,11 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.29；七页返工已获签收，UI-7 复核与 UI-12 功能复核进行中；P015 API Gap Review 本轮已通过，P016 API-32 与 C01 Phase 2 已完成）
 - `docs/plans/active/P015-admin-api-gap-review.md`（Active v1.2.3；P014-API-01～32 第二轮现状复核已通过；A 项后续逐个建任务 Spec，B/C 项先补 Active 产品事实）
 - `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.9.17；B01 已关闭；B02 Phase 1–5 已完成；C08 Deferred；C10 编码中）
-- `docs/plans/active/P016-B02-C10-audit-export-implementation.md`（Active v0.2.0；C10 编码完成，TEST-OPS-005 和负责人验收待办）
+- `docs/plans/active/P016-B02-C10-audit-export-implementation.md`（Active v0.3.0；C10 编码及查询/CSV 缺陷修正完成，TEST-OPS-005 和负责人验收待办）
 - `docs/plans/completed/P016-B02-C09-owner-notification-implementation.md`（Archived v0.3.0；V28、Java/Web 与定向回归完成；2026-10-03 负责人功能/视觉验收通过）
 - `docs/plans/completed/P016-B02-C07-owner-registration-statistics-implementation.md`（Archived v0.4.0；C07 实施、自动门禁、最终 Review 和负责人验收完成）
 - `docs/plans/completed/P016-B02-C04-audit-statistics-implementation.md`（Archived v0.4.0；C04 实施、自动化验证和负责人验收完成，2026-10-02 归档）
-- `tasks/P016-B02-identity-and-operations-audit.md`、`tasks/P016-B02-spec-review.md`、`tasks/P016-B02-C01`～`C08`、`tasks/completed/P016-B02-C09-batch-owner-notification.md`、`tasks/P016-B02-C10-audit-export.md`（C03/C04/C06/C07/C09 已验收关闭；C08 Deferred；C10 Spec Review/Coding Ready/授权通过、实现静态检查通过，TEST-OPS-005 与负责人验收待办；C05 按 Phase 7 等待；B02 未关闭）
+- `tasks/P016-B02-identity-and-operations-audit.md`、`tasks/P016-B02-spec-review.md`、`tasks/P016-B02-C01`～`C08`、`tasks/completed/P016-B02-C09-batch-owner-notification.md`、`tasks/P016-B02-C10-audit-export.md`（C03/C04/C06/C07/C09 已验收关闭；C08 Deferred；C10 Spec Review/Coding Ready/授权通过、查询/CSV 缺陷修正且静态检查通过，TEST-OPS-005 与负责人验收待办；C05 按 Phase 7 等待；B02 未关闭）
 - `tasks/completed/P016-B01-work-orders.md`、`tasks/completed/P016-B01-C03-batch-work-order-assignment.md`、`tasks/completed/P016-B01-C01-work-order-sla-statistics.md`、`tasks/completed/P016-B01-C02-work-order-decision-evidence.md`（B01 已关闭；C01 完成，C02 延期且不计交付）
 - `tasks/completed/P016-API-01-work-order-reopen-confirmation.md`（API-32 隔离手验通过并归档）
 - `tasks/completed/P010-uat-issue-tracker.md`（负责人指示归档；代码与自动验证完成，真实样本人工验收仍 Pending）
