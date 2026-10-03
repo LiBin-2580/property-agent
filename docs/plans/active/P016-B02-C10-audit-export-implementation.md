@@ -2,7 +2,7 @@
 title: P016 B02 C10 审计报告导出实施计划
 plan_id: P016-B02-C10
 status: Active
-version: 0.1.0
+version: 0.3.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -27,8 +27,8 @@ ROLE-001 能从管理端审计页按明确时间及业务筛选导出可信 Tena
 
 - C09 已由负责人功能/视觉验收并关闭；P016 当前 Phase 6 为 C10。
 - C10 规则包于 2026-10-03 确认，已传播 Active 文档。
-- 当前仍有 C09 未提交实现与文档变更；执行时保留所有无关内容，不重置或覆盖。
-- 本计划创建时尚未获得 C10 编码授权，处于 Spec/Coding Readiness 门槛维护阶段。
+- C09 已提交并推送；C10 当前有本计划内实现改动尚未提交，未覆盖或重置既有内容。
+- C10 Child Spec 六维 Review 已通过，count/select 并发竞态修正为单条 `LIMIT 10001` 有界查询；负责人已明确授权编码，进入实施阶段。
 
 ## 3. 范围与约束
 
@@ -50,34 +50,37 @@ Out of Scope：异步任务、对象存储/磁盘/缓存留存、重复下载 UR
 
 ## 5. 受影响文件（实施前按源码复核）
 
-- OpenAPI、`packages/api-client/src/generated/`。
-- Java `operations` API/controller/application/service/query adapter；复用审计数据层时避免扩大既有 `listAuditEvents` 权限。
-- Web `AuditEventPage.vue` 及 API 组合逻辑。
-- Java 查询/CSV/审计集成测试与前端导出测试。
+- OpenAPI、`packages/api-client/src/generated/`（已更新，生成两次哈希一致）。
+- Java `operations` controller/application/repository/mapper 与 `SecurityConfig`（已实现，导出 SQL 显式选择白名单列并限制可信 Tenant/Community）。
+- Web `AuditEventPage.vue` 与共享错误码映射（已实现 ROLE-001 入口、当前筛选、加载/失败/下载反馈）。
+- Java/前端自动化测试：按 TEST-OPS-005 仍待后续执行，本轮未新增或运行。
 - Quality、Traceability、本文、Batch Spec、P016、CURRENT、Index；验收后 CHANGELOG 与计划归档。
 - Database/Migration：不适用；无持久化实体。
 
 ## 6. 里程碑与顺序
 
-### M0：Review/Coding Readiness 门禁
+### M0：Review/Coding Readiness 门禁（已通过）
 
-负责人审 Child Spec 六维 Review；核验 Active 文档、权限/过滤实现边界与无 Blocking；之后还需明确编码授权。未满足时不编辑业务代码。
+正式六维 Review 已通过；Active 文档、权限/过滤实现边界已核验，无 Blocking；负责人明确授权后进入实施。
 
-### M1：契约与 Client
+### M1：契约与 Client（完成）
 
-核对实际 audit API 响应提交机制和 Client 生成命令；稳定 `POST` 请求/响应/问题码/附件头契约；生成 Client 并校验生成结果。
+完成导出 OpenAPI、生成 Client；Client 连续生成两次，三个生成文件 SHA-256 一致；OpenAPI lint 合法，保留 70 条仓库 warning。
 
-### M2：后端只读检索与导出审计
+### M2：后端只读检索与导出审计（完成，未跑自动化测试）
 
-使用可信 Tenant/Community 和 ROLE-001；按同一 `asOf` 过滤，先 count 判断 10k 上限，完整集稳定排序；严格映射白名单并做 UTF-8 BOM、CSV escaping 和公式防护。操作 AuditEvent 在任何响应体写出前提交；审计失败返回 500 且零文件字节。确认不产生文件/数据库留存。
+使用可信 Tenant/Community 和 ROLE-001；按同一 `asOf` 过滤，单条有序 SQL 最多读取 10,001 行作为上限判断并物化完整合格集；严格映射白名单并做 UTF-8 BOM、CSV escaping 和公式防护。操作 AuditEvent 在任何响应体写出前提交；审计失败返回 500 且零文件字节。确认不产生文件/数据库留存。
 
-### M3：管理端下载体验
+### M3：管理端下载体验（完成，功能缺陷修正待负责人复验）
 
-审计页复用现有筛选并强制 from/to；展示范围/上限提示；loading 时禁用重复提交；成功下载附件；400/401/403/422/500 各自反馈且错误不触发下载。
+审计页复用现有筛选并强制 from/to；展示范围/上限提示；loading 时禁用重复提交；成功下载附件；Problem Details 错误不触发下载。修正后需负责人复验查询和下载。
+
+- 负责人反馈查询时间筛选异常、CSV 无法下载。根因是列表将无时区的本地日期时间直接传给 `Instant` 参数，且生成 Client 默认把 `text/csv` 解析为文本；页面的下载流程要求 Blob。
+- 修正列表时间参数为带 `Z` 的 ISO 8601 时间，并为导出请求显式设置 `parseAs: 'blob'`。Web typecheck、lint、production build 通过；浏览器功能复验仍由负责人完成。
 
 ### M4：质量门禁与收尾
 
-执行 TEST-OPS-005 与项目全部适用门禁；检查权限矩阵、租户隔离、OpenAPI/Client 确定性和 Git diff；修正后再验证。负责人执行功能验收；通过后归档 Child Spec/计划，更新 Traceability、Batch/P016、CURRENT、Index 与 CHANGELOG。Phase 6 关闭后再开始 Phase 7 C05。
+TEST-OPS-005 与 Java/Web 自动化测试本轮未执行，亦未新增测试文件。已完成 Java 主源码 compile、Web typecheck/lint/build、OpenAPI lint、Client 确定性生成和 Git diff 检查。下一步需补自动化验证并由负责人复验功能/视觉效果；通过后归档 Child Spec/计划，更新 Traceability、Batch/P016、CURRENT、Index 与 CHANGELOG。Phase 6 关闭后再开始 Phase 7 C05。
 
 ## 7. 编码就绪门禁
 
@@ -90,11 +93,11 @@ Out of Scope：异步任务、对象存储/磁盘/缓存留存、重复下载 UR
 ## 8. 验证与人工验收
 
 自动验证以 `TEST-OPS-005` 为准：角色、Tenant/Community、`from`/`to`/`asOf`、31×24h 边界、10k/10001、字段与公式安全、审计各结果及故障阻断、附件/缓存头/无留存、前端状态。不得把未执行命令记为通过。
-人工验收：ROLE-001 输入可见区间并完成一次下载；使用电子表格或文本查看确认字段、BOM、行数与时间边界；尝试超限时确认提示且没有下载文件；其他角色无入口且 API 返回拒绝。
+人工验收（待负责人执行）：ROLE-001 输入可见区间并完成一次下载；使用电子表格或文本查看确认字段、BOM、行数与时间边界；尝试超限时确认提示且没有下载文件；其他角色无入口且 API 返回拒绝。
 
 ## 9. 风险与恢复
 
-- 超过 10k 查询占用资源：先 count，再受限查询；边界和查询计划在真实数据规模评估。
+- 超过 10k 查询占用资源：单条有界查询避免 count/select 竞态；索引与真实数据规模性能仍需验证。
 - HTTP 响应已提交后无法撤回：缓冲上限内 CSV，提交成功审计后再写响应。
 - CSV 注入：危险起始值在 CSV quoting 之前前缀单引号；覆盖前导空格/Tab/CR/LF。
 - 审计摘要泄漏筛选身份：只记录筛选字段名和范围，禁止筛选 UUID 值及行内容。
@@ -103,9 +106,9 @@ Out of Scope：异步任务、对象存储/磁盘/缓存留存、重复下载 UR
 ## 10. 进度
 
 - [x] 2026-10-03：负责人确认 C10 完整规则包；Active 文档、OpenAPI、Quality、Traceability 已传播。
-- [x] 2026-10-03：Child Spec 作者六维 Review 和 Readiness 预检完成；Coding Readiness 因负责人 Review 未通过/未完成而 Not Ready。
-- [ ] 负责人 C10 Child Spec Review 与编码授权。
-- [ ] M1–M4 实施、验证、人工验收。
+- [x] 2026-10-03：负责人 C10 Child Spec 六维 Review 通过并明确授权编码；修正有界查询方案与 correlationId 实现约定。
+- [x] 2026-10-03：修复列表时间筛选和 CSV 响应解析；Web typecheck、lint、production build 通过。
+- [ ] M4 自动化验证、契约验证与 C10 收尾；负责人复验功能/视觉效果。
 
 ## 11. 发现与意外
 
@@ -115,6 +118,9 @@ Out of Scope：异步任务、对象存储/磁盘/缓存留存、重复下载 UR
 ## 12. 决策日志
 
 - 2026-10-03：负责人确认规则建议包：ROLE-001、可信 Tenant、31×24h、最多 10,000、CSV UTF-8 BOM/字段白名单/公式防护、响应即下即弃、每次已认证导出审计且审计失败不返回文件。POST 为支持筛选 JSON body 与审计写副作用的合同选择。无新增实体或 Migration。
+- 2026-10-03：正式 Child Spec Review 通过并获编码授权。审查将 count 后独立取数改为单 SQL `LIMIT 10001`，明确服务端生成 UUID correlationId，消除历史事件并发补写时的行数竞态。
+- 2026-10-03：完成 M1–M3 编码；静态门禁通过。Spring MVC 响应采用 `ResponseEntity<byte[]>`，CSV 在内存完整编码并成功追加隔离审计后才作为响应体返回。
+- 2026-10-03：修正管理端查询时间的时区序列化与 CSV Blob 解析；浏览器复验由负责人执行。
 
 ## 13. 结果与复盘
 
@@ -123,3 +129,5 @@ Out of Scope：异步任务、对象存储/磁盘/缓存留存、重复下载 UR
 ## 14. 修订记录
 
 - 2026-10-03：创建 C10 实施计划，记录规则批准、实现顺序、风险和编码门禁（v0.1.0）。
+- 2026-10-03：补入正式 Review 结论、并发有界查询修正、实现文件清单及静态验证结果；测试与负责人验收明确保留待办（v0.2.0）。
+- 2026-10-03：记录审计页日期时区与 CSV Blob 解析修正（v0.3.0）。

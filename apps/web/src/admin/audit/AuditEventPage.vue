@@ -13,6 +13,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   listAuditEvents,
+  exportAuditEvents,
   getAuditEvent,
   getAuditEventStatistics,
   type AuditEventResponse,
@@ -22,13 +23,17 @@ import {
   type RiskLevel,
 } from '@property-agent/api-client'
 import { errorMessage } from '@/shared/api/errors'
+import { useAuthStore } from '@/stores/auth'
 import { buildObjectRoute } from '@/shared/routes/objectRoutes'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 
 const router = useRouter()
+const auth = useAuthStore()
+const canExport = auth.hasAnyRole(['ROLE-001'])
 
 // ==================== Filters ====================
 const loading = ref(false)
+const exportLoading = ref(false)
 const statisticsLoading = ref(false)
 const statisticsUnavailable = ref(false)
 const statistics = ref<AuditEventStatistics | null>(null)
@@ -84,6 +89,11 @@ const DOMAIN_TEXT: Record<BusinessDomain, string> = {
 const ACTOR_TYPE_TEXT: Record<AuditActorType, string> = { STAFF: '物业员工', OWNER: '业主', AGENT: 'Agent', SYSTEM: '系统', WORKER: '维修人员' }
 const RESULT_TEXT: Record<string, string> = { SUCCESS: '成功', FAILURE: '失败', REJECTED: '已拒绝' }
 
+function toApiTimestamp(value: string): string | undefined {
+  if (!value) return undefined
+  return new Date(value).toISOString()
+}
+
 // ==================== Detail Drawer ====================
 const drawerVisible = ref(false)
 const drawerLoading = ref(false)
@@ -106,8 +116,8 @@ async function load() {
         riskLevel: (filters.value.riskLevel || undefined) as RiskLevel | undefined,
         result: (filters.value.result || undefined) as 'SUCCESS' | 'FAILURE' | 'REJECTED' | undefined,
         correlationId: filters.value.correlationId || undefined,
-        from: filters.value.from || undefined,
-        to: filters.value.to || undefined,
+        from: toApiTimestamp(filters.value.from),
+        to: toApiTimestamp(filters.value.to),
       },
     })
     if (data) {
@@ -133,6 +143,59 @@ async function loadStatistics() {
     statisticsUnavailable.value = true
   } finally {
     statisticsLoading.value = false
+  }
+}
+
+async function exportCurrentFilter() {
+  if (!filters.value.from || !filters.value.to) {
+    ElMessage.warning('请先填写导出起止时间')
+    return
+  }
+  const from = new Date(filters.value.from)
+  const to = new Date(filters.value.to)
+  const now = Date.now()
+  const range = to.getTime() - from.getTime()
+  if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime())
+      || range <= 0 || range > 31 * 24 * 60 * 60 * 1000 || from.getTime() >= now) {
+    ElMessage.error('时间范围无效：起点须早于终点和当前时间，且范围不超过 31 天')
+    return
+  }
+
+  exportLoading.value = true
+  try {
+    const { data } = await exportAuditEvents({
+      parseAs: 'blob',
+      body: {
+        from: from.toISOString(),
+        to: to.toISOString(),
+        businessDomain: filters.value.businessDomain || undefined,
+        objectType: filters.value.objectType || undefined,
+        objectId: filters.value.objectId || undefined,
+        actorType: filters.value.actorType || undefined,
+        actorId: filters.value.actorId || undefined,
+        action: filters.value.action || undefined,
+        riskLevel: filters.value.riskLevel || undefined,
+        result: filters.value.result || undefined,
+        correlationId: filters.value.correlationId || undefined,
+      },
+    })
+    if (!(data instanceof Blob)) {
+      ElMessage.error('服务器未返回可下载的 CSV 文件')
+      return
+    }
+    const url = URL.createObjectURL(data)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'audit-events.csv'
+    document.body.append(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    ElMessage.success('审计事件已导出')
+  } catch (error) {
+    ElMessage.error(errorMessage(error, '导出审计事件失败'))
+  } finally {
+    exportLoading.value = false
   }
 }
 
@@ -303,9 +366,11 @@ onMounted(() => {
         <el-form-item>
           <el-button @click="advancedFiltersVisible = !advancedFiltersVisible">{{ advancedFiltersVisible ? '收起筛选' : '更多筛选' }}</el-button>
           <el-button type="primary" @click="page = 1; load()">查询</el-button>
+          <el-button v-if="canExport" type="success" :loading="exportLoading" :disabled="exportLoading" @click="exportCurrentFilter">导出 CSV</el-button>
           <el-button @click="resetFilters">重置</el-button>
         </el-form-item>
       </el-form>
+      <el-alert v-if="canExport" title="导出使用当前筛选，不受列表分页影响；时间范围最多 31 天，匹配超过 10,000 条时不会生成部分文件。" type="info" :closable="false" show-icon class="export-hint" />
 
       <div class="audit-results-grid">
         <div class="audit-results-main">
@@ -536,6 +601,10 @@ onMounted(() => {
 
 .filter-form {
   margin: 0;
+}
+
+.export-hint {
+  margin-top: var(--spacing-3);
 }
 
 .filter-select {

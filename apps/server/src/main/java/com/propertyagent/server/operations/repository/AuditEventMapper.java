@@ -16,6 +16,38 @@ import java.util.UUID;
 @Mapper
 public interface AuditEventMapper extends BaseMapper<AuditEvent> {
 
+    @Select("<script>"
+            + "SELECT id, occurred_at, business_domain, actor_type, action, risk_level, "
+            + "object_type, object_id, from_state, to_state, result, correlation_id "
+            + "FROM audit_event WHERE tenant_id = #{tenantId}"
+            + " AND community_id = #{communityId}"
+            + " AND occurred_at &gt;= #{from} AND occurred_at &lt; #{to}"
+            + "<if test='businessDomain != null'> AND business_domain = #{businessDomain}</if>"
+            + "<if test='objectType != null'> AND object_type = #{objectType}</if>"
+            + "<if test='objectId != null'> AND object_id = #{objectId}</if>"
+            + "<if test='actorType != null'> AND actor_type = #{actorType}</if>"
+            + "<if test='actorId != null'> AND actor_id = #{actorId}</if>"
+            + "<if test='action != null'> AND action = #{action}</if>"
+            + "<if test='riskLevel != null'> AND risk_level = #{riskLevel}</if>"
+            + "<if test='result != null'> AND result = #{result}</if>"
+            + "<if test='correlationId != null'> AND correlation_id = #{correlationId}</if>"
+            + " ORDER BY occurred_at ASC, id ASC LIMIT 10001"
+            + "</script>")
+    List<AuditEvent> selectExportRows(
+            @Param("tenantId") UUID tenantId,
+            @Param("communityId") UUID communityId,
+            @Param("from") Instant from,
+            @Param("to") Instant to,
+            @Param("businessDomain") String businessDomain,
+            @Param("objectType") String objectType,
+            @Param("objectId") UUID objectId,
+            @Param("actorType") String actorType,
+            @Param("actorId") UUID actorId,
+            @Param("action") String action,
+            @Param("riskLevel") String riskLevel,
+            @Param("result") String result,
+            @Param("correlationId") String correlationId);
+
     @Insert("""
             INSERT INTO audit_event (
                 id, tenant_id, community_id, business_domain, occurred_at,

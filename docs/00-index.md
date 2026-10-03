@@ -1,7 +1,7 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.88.59
+version: 1.88.60
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -53,7 +53,7 @@ related_documents:
 | `docs/03-product-design.md` | 页面、流程和交互状态（Active v1.1.21；含 C10 审计导出交互） | Active | 李彬 |
 | `docs/04-domain-model.md` | 实体、状态机和业务不变量（Active v1.1.8；含 C10 INV-018） | Active | 李彬 |
 | `docs/05-system-design.md` | 架构、模块、依赖和工程约束（Active v1.1.15；含 C10 同步 CSV 与审计先提交约束） | Active | 李彬 |
-| `docs/06-api-contract.yaml` | HTTP API 字段和协议（Active v1.1.24；含 C10 exportAuditEvents） | Active | 李彬 |
+| `docs/06-api-contract.yaml` | HTTP API 字段和协议（Active v1.1.25；含 C10 exportAuditEvents） | Active | 李彬 |
 | `docs/07-ai-agent-spec.md` | Agent 行为、工具权限、降级和评测（Active v1.3.7） | Active | 李彬 |
 | `docs/08-quality-spec.md` | 测试、质量门禁和验收方法（Active v1.4.23；含 C10 TEST-OPS-005） | Active | 李彬 |
 | `docs/09-delivery-plan.md` | 完整 V1 里程碑和交付顺序 | Active | 李彬 |
@@ -88,8 +88,8 @@ related_documents:
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均完成，负责人接受验收豁免）
 - `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.29；P014-UI-7 复核及 UI-12 功能复核进行中，视觉验收已通过；P015 API Gap Review 本轮已通过，P016 API-32 与 C01 Phase 2 已完成）
 - `docs/plans/active/P015-admin-api-gap-review.md`（Active v1.2.3；P014-API-01～32 第二轮现状复核及负责人 Review 已通过；P016 API-32 隔离手验随后通过，不改变 Gap 分类快照）
-- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.9.16；B01 已关闭；B02 Phase 1–5 已完成；C08 Deferred；C10 规则已确认、待负责人 Spec Review）
-- `docs/plans/active/P016-B02-C10-audit-export-implementation.md`（Active v0.1.0；C10 审计导出实施计划）
+- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.9.17；B01 已关闭；B02 Phase 1–5 已完成；C08 Deferred；C10 编码中）
+- `docs/plans/active/P016-B02-C10-audit-export-implementation.md`（Active v0.2.0；C10 审计导出编码已完成，自动化/负责人验收待办）
 - `docs/plans/completed/P016-B02-C09-owner-notification-implementation.md`（Archived v0.3.0；C09 编码、自动验证及负责人功能/视觉验收通过）
 - `docs/plans/completed/P016-B02-C07-owner-registration-statistics-implementation.md`（Archived v0.4.0；C07 实施、自动门禁、最终 Review 和负责人验收完成）
 - `docs/plans/completed/P016-B02-C04-audit-statistics-implementation.md`（Archived v0.4.0；C04 实施、自动化验证和负责人验收完成，2026-10-02 归档）

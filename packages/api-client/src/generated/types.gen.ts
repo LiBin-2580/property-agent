@@ -5965,6 +5965,65 @@ export type ListAuditEventsResponses = {
 
 export type ListAuditEventsResponse = ListAuditEventsResponses[keyof ListAuditEventsResponses];
 
+export type ExportAuditEventsData = {
+    body: {
+        /**
+         * 时间范围起点（含）
+         */
+        from: string;
+        /**
+         * 时间范围终点（不含），查询上界还受服务端 asOf 限制
+         */
+        to: string;
+        businessDomain?: BusinessDomain;
+        objectType?: string;
+        objectId?: string;
+        actorType?: AuditActorType;
+        actorId?: string;
+        action?: string;
+        riskLevel?: RiskLevel;
+        result?: 'SUCCESS' | 'FAILURE' | 'REJECTED';
+        correlationId?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/audit-events/export';
+};
+
+export type ExportAuditEventsErrors = {
+    /**
+     * 时间范围或 UUID 筛选值非法
+     */
+    400: ProblemDetails;
+    /**
+     * 未登录
+     */
+    401: ProblemDetails;
+    /**
+     * 仅 ROLE-001 可导出
+     */
+    403: ProblemDetails;
+    /**
+     * 匹配事件超过 10,000 行，不含部分 CSV
+     */
+    422: ProblemDetails;
+    /**
+     * 查询或导出审计失败，不返回 CSV
+     */
+    500: ProblemDetails;
+};
+
+export type ExportAuditEventsError = ExportAuditEventsErrors[keyof ExportAuditEventsErrors];
+
+export type ExportAuditEventsResponses = {
+    /**
+     * 完整 CSV 文件；成功响应不缓存且不在服务端保留副本
+     */
+    200: Blob | File;
+};
+
+export type ExportAuditEventsResponse = ExportAuditEventsResponses[keyof ExportAuditEventsResponses];
+
 export type GetAuditEventStatisticsData = {
     body?: never;
     path?: never;

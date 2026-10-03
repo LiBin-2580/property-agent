@@ -1,7 +1,7 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.24
+  version: 1.1.25
   owner: 李彬
   reviewers:
     - 曾旭辉
@@ -22,12 +22,12 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.24
+  version: 1.1.25
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
 
-    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.23；每次契约修订递增。
+    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.25；每次契约修订递增。
 
     权威事实来源：
     - 需求与验收：docs/02-v1-prd.md
@@ -3305,7 +3305,7 @@ paths:
             text/csv:
               schema: { type: string, format: binary }
         '400':
-          description: 时间范围非法
+          description: 时间范围或 UUID 筛选值非法
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -6563,3 +6563,12 @@ x-revisions:
     内容: >-
       P016-B02-C09：新增 ROLE-001 站内公告预览、异步受理与批次查询，以及 ROLE-005 本人公告列表；
       冻结受众指纹、1000 人上限、10 分钟限频、幂等/部分结果/受阻语义，不扩外部通知渠道或 Agent 工具。
+  - 版本: 1.1.24
+    日期: 2026-10-03
+    内容: >-
+      P016-B02-C10：新增 ROLE-001 审计事件 CSV 导出 operation，定义必填时间范围、过滤字段、10,000 行上限、
+      附件/no-store 响应及 INVALID_EXPORT_RANGE/EXPORT_LIMIT_EXCEEDED 问题码。
+  - 版本: 1.1.25
+    日期: 2026-10-03
+    内容: >-
+      P016-B02-C10：明确导出时间和 UUID 筛选值的 400 校验响应；下载仍限定 ROLE-001，CSV 附件仅随本次响应返回。

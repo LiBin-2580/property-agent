@@ -2,7 +2,7 @@
 title: 管理端 API 实施分批路线图
 plan_id: P016
 status: Active
-version: 0.9.16
+version: 0.9.17
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -124,9 +124,9 @@ source_of_truth_for:
   | 7 状态化异常处理 | `03.c C`；在 Spec 中定义异常处理状态机、操作者和审计，并完成 Active 文档传播后实施 | W6 |
 
   查询扩展先于审计写入；账号编辑、通知、导出、异常闭环按既定 Phase 和 Spec 粒度处理。Phase 严格串行；Spec 可按序编写，只有未通过 Spec Review 的能力及其依赖实施被阻塞。
-- **Batch Spec / Review 状态（2026-10-03）：** C01/C02 已交付；C03/C04/C06/C07 经负责人验收关闭，C08 Deferred。C09 完成编码、自动验证及负责人功能/视觉验收，Phase 5 关闭；全量 Web 200/201 的既有导入结果页 Token 断言失败单独保留。C10 规则包已由负责人确认并传播 Active；作者六维 Review 通过，当前等待负责人完整 Child Spec Review，未获编码授权。C05 属 Phase 7，继续等待 Phase 6 完成；B02 未关闭。
+- **Batch Spec / Review 状态（2026-10-03）：** C01/C02 已交付；C03/C04/C06/C07/C09 经负责人验收关闭，C08 Deferred。C10 Child Spec 六维 Review 通过并获编码授权；API/Client、Java 查询与 CSV/审计、管理端下载已实现，静态门禁通过；测试与负责人功能/视觉验收待完成。C05 属 Phase 7，继续等待 Phase 6 完成；B02 未关闭。
 - **风险：** 低：`01.b/02.c.1` 复用现有过滤与字段。高：账号变更审计脱敏、业主账号编辑与绑定不变量、微信身份数据、批量通知和审计导出。
-- **Batch Spec 状态：** `03.b` C04 与 `06.d` C07 已关闭，`06.e` C08 Deferred；Phase 4 的 C03/C06 已关闭。Phase 5 C09 已完成并由负责人验收关闭，实施记录归档于 `docs/plans/completed/P016-B02-C09-owner-notification-implementation.md`；Phase 6 C10 规则已确认，Spec 作者 Review 已通过，当前等待负责人完整 Spec Review；实施计划见 `docs/plans/active/P016-B02-C10-audit-export-implementation.md`。`03.c` C05 按 Phase 7 顺序暂不推进。
+- **Batch Spec 状态：** `03.b` C04 与 `06.d` C07 已关闭，`06.e` C08 Deferred；Phase 4 的 C03/C06 已关闭。Phase 5 C09 已完成并由负责人验收关闭，实施记录归档于 `docs/plans/completed/P016-B02-C09-owner-notification-implementation.md`；Phase 6 C10 正在编码收尾，测试和负责人验收待完成；实施计划见 `docs/plans/active/P016-B02-C10-audit-export-implementation.md`。`03.c` C05 按 Phase 7 顺序暂不推进。
 - **涉及页面：** `AdminHome.vue`、`AccountList.vue` / 内部账号页、`OwnerAccountsPage.vue`、`AuditEventPage.vue`。
 - **Java 模块：** `identity`、`operations`；通知发送服务/Worker 的实际边界需依据获批方案再映射，不预设新模块。
 - **Python 模块：** 当前无必需修改；若通知只通过已有 Agent/Runtime 通道，则须重新评估其边界，不能把 Agent 工具当管理端授权。
@@ -470,3 +470,4 @@ flowchart TD
 - 2026-10-02：负责人对 C09 默认规则包回复“继续”；新增 FR-OPS-008/BR-030/031、STATE-NOT-001/INV-017、四个 OpenAPI operation、AC-042/TEST-OPS-004，覆盖站内服务公告、ROLE-001、有效绑定受众、预览/异步逐项入箱、限频/重试/中断、审计和演示阶段保留。C09 作者六维 Review 无新增 Blocking、Design Ready；完成版 Spec 待负责人 Review，尚未 Coding Ready/实施，B02 保持打开（v0.9.13）。
 - 2026-10-03：负责人明确通过 C09 完成版 Child Spec Review 并授权执行，后确认 `operations.api` 声明账号/受众只读端口、identity/property 分别实现。同步 System Design §10.6 v1.1.14 后 Modulith 结构验证通过；完成 V28、Client、后端 API/Worker、双端页面和测试。Java 全量 `clean verify` 786/786，Web 定向 4/4、typecheck/lint/build、OpenAPI 与 `check:client` 通过；全量 Web 200/201，唯一失败为既有 OwnerImportResultPage Token 断言。负责人随后确认功能/视觉验收通过，关闭 C09 与 Phase 5；Phase 6 下一项 C10，导出规则仍待确认，B02 保持打开（v0.9.15）。
 - 2026-10-03：负责人确认 C10 完整建议规则包；新增 FR-OPS-009/BR-032/INV-018/AC-043、PAGE-AUDIT-001 交互、POST `exportAuditEvents`、TEST-OPS-005 与追踪映射；创建 C10 Child Spec 和实施 ExecPlan。作者六维 Review 无 Blocking、规则级 Readiness 通过；当前等待负责人完整 Spec Review/编码授权，不改业务代码（v0.9.16）。
+- 2026-10-03：负责人通过 C10 Child Spec Review 并授权编码。正式六维 Review 将 count/select 竞态改为单条 `LIMIT 10001` 有界查询；完成 OpenAPI/Client、ROLE-001 后端 CSV 与操作审计、管理端下载入口。Java 编译、Web typecheck/lint/build、OpenAPI 与 Client 确定性检查通过；本轮未新增/运行测试，负责人功能/视觉验收待完成，Phase 6 未关闭（v0.9.17）。
