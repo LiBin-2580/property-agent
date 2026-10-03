@@ -1,13 +1,13 @@
 ---
 title: 管理端七页原型排版改造计划
 plan_id: P014
-status: Active
-version: 2.2.29
+status: Archived
+version: 2.3.0
 owner: 李彬
 reviewers:
   - 曾旭辉
 created_at: 2026-09-23
-last_updated: 2026-09-28
+last_updated: 2026-10-03
 scope:
   - 管理端七页原型的壳层、信息层级和页面排版
   - 现有业务能力在新排版中的展示与回归
@@ -24,13 +24,13 @@ related_documents:
   - docs/CURRENT.md
   - evidence/P014-high-fidelity-rework-evidence.md
   - evidence/P014-6-admin-prototype-evidence.md
-  - tasks/P014-UI-6-high-fidelity-shell-approval.md
-  - tasks/P014-UI-8-service-audit-high-fidelity.md
-  - tasks/P014-UI-9-billing-high-fidelity.md
-  - tasks/P014-UI-10-agent-collection-high-fidelity.md
-  - tasks/P014-UI-11-approval-bills-layout-correction.md
-  - tasks/P014-UI-7-admin-15-menu-prototype.md
-  - tasks/P014-UI-12-admin-prototype-fidelity.md
+  - tasks/completed/P014-UI-6-high-fidelity-shell-approval.md
+  - tasks/completed/P014-UI-8-service-audit-high-fidelity.md
+  - tasks/completed/P014-UI-9-billing-high-fidelity.md
+  - tasks/completed/P014-UI-10-agent-collection-high-fidelity.md
+  - tasks/completed/P014-UI-11-approval-bills-layout-correction.md
+  - tasks/completed/P014-UI-7-admin-15-menu-prototype.md
+  - tasks/completed/P014-UI-12-admin-prototype-fidelity.md
   - docs/plans/active/P015-admin-api-gap-review.md
   - tasks/completed/P016-API-01-work-order-reopen-confirmation.md
 ---
@@ -171,6 +171,17 @@ UI-11 执行结果：审批空列表现在只在表格中显示紧凑提示，�
 
 P014-UI-7 是采用完整 15 菜单 HTML 原型的独立扩展，不改变本计划七页返工的来源与范围。2026-09-25 使用本地 Vite + Java API 逐路由检查后，确认初次 `theme.css :root` 映射被 Element Plus 后续 `base.css :root` 默认值覆盖；将映射优先级提至 `html:root`，并将品牌焦点描边和可编辑输入 placeholder 映射到满足可读性的 Token。浏览器测得焦点边在白色工作区为 6.07:1、深色导航为 3.03:1，代表性正文/状态组合均达到 AA。随后以数据库快照建立并删除一次性隔离库；ROLE-003 线下缴费、COLLECTION 暂停/恢复、ROLE-001 失败任务接管均通过 UI 与 API，审计详情展示对象和状态变化，ROLE-001 账单页未出现缴费写入口。新源码 API 的工作台与审批队列均为 0，权限可见范围一致。无待审队列、无 AGENT 暂停对象、当前失败记录无可重试样本；没有制造业务数据或调用外部 Agent Runtime，故审批决策、Agent 暂停/重试和无输入的导入写链路未宣称通过。Web 131/131、typecheck、build、Lint 0 error/55 既有 warning、Legacy 零命中及 diff 检查均通过，证据见 `evidence/P014-UI-7-evidence.md`，任务 Spec 已归档。
 
+## 16. 归档（2026-10-03）
+
+2026-10-03 负责人确认管理端 UI 升级阶段结束、后续工作转为补足原型所需 API（P016），指示直接归档本计划。归档时如实记录未收口项，不把未执行内容写成已验证：
+
+- **视觉验收**：负责人 2026-09-25 整体签收七页返工（含验收豁免），2026-09-27 确认 P014-UI-7/UI-12 本轮 15 菜单视觉验收全部通过。
+- **未收口项一（功能复核）**：UI-12 的“筛选、详情、弹窗和既有写链路功能复核”未单独执行；其暴露的 32 项能力缺口已登记为 `P014-API-01～32`，由 P015 Gap Review 复核分类、P016 分批实施。本计划不声称这些功能已逐项验证。
+- **未收口项二（门禁）**：UI-7 第二轮（辅助区细节补齐）的 Web 自动门禁未重跑。归档前补跑 Web 全量：220 项中 219 通过，唯一失败为未修改的 `OwnerImportResultPage` 旧 Token 断言，与 UI-7/UI-12 无关。
+- 两个任务级 Spec（`P014-UI-7-admin-15-menu-prototype.md`、`P014-UI-12-admin-prototype-fidelity.md`）随本计划归档至 `tasks/completed/`。
+
+负责人 2026-10-03 确认上述豁免与移交方式，本计划关闭；P012 三端收口与 P013 小程序尾项仍由各自计划跟踪。
+
 ## 15. 修订记录
 
 - 2026-09-23：建立 Review v0.1.0，待任务级 Spec 确认。
@@ -210,7 +221,7 @@ P014-UI-7 是采用完整 15 菜单 HTML 原型的独立扩展，不改变本计
 
 ## P014-UI-12 管理端原型高还原（负责人 2026-09-25 确认）
 
-负责人同意对 Design System 作**管理端局部**调整，以完整 15 菜单 HTML 原型作为视觉参照，并按“账号页同屏样板 → 共享组件 → 15 页逐页”顺序推进。三端共享品牌基础、业主/维修端界面、API、权限、状态机和 Agent 写操作均不随本次视觉调整改变。新规范见 `docs/design-system.md` §6.1，任务级 Spec 见 `tasks/P014-UI-12-admin-prototype-fidelity.md`。
+负责人同意对 Design System 作**管理端局部**调整，以完整 15 菜单 HTML 原型作为视觉参照，并按“账号页同屏样板 → 共享组件 → 15 页逐页”顺序推进。三端共享品牌基础、业主/维修端界面、API、权限、状态机和 Agent 写操作均不随本次视觉调整改变。新规范见 `docs/design-system.md` §6.1，任务级 Spec 见 `tasks/completed/P014-UI-12-admin-prototype-fidelity.md`。
 
 1. 固定 `1440 × 900`、100% 缩放和相同页面状态，记录原型账号页与真实账号页的几何差距：侧栏、顶栏、页头、指标卡、四角色卡、主辅区、表格与右侧动态。
 2. 先改账号页为可复核样板；获批管理端 Token 在共享样式中集中实现，复用到壳层、指标卡、面板标题、筛选与表格。原型无 API 的字段和写入口不伪造。
@@ -219,7 +230,7 @@ P014-UI-7 是采用完整 15 菜单 HTML 原型的独立扩展，不改变本计
 
 ### 后续 API 候选清单
 
-前端原型与管理端代码/API 契约对照后得到的 32 项能力缺口或未接线动作、现有契约基线和评审问题统一登记在 [`tasks/P014-UI-12-admin-prototype-fidelity.md`](../../../tasks/P014-UI-12-admin-prototype-fidelity.md) 的“后续 API 候选清单（P014-API-01～32）”。该 task 是候选原始明细的唯一维护位置；当前分类核查结论由 [`P015 管理端 API 缺口评审计划`](P015-admin-api-gap-review.md) 单独维护。候选均未获需求批准，不得由原型推定 API 路径、字段、业务口径、权限或 Agent 写操作。
+前端原型与管理端代码/API 契约对照后得到的 32 项能力缺口或未接线动作、现有契约基线和评审问题统一登记在 [`tasks/completed/P014-UI-12-admin-prototype-fidelity.md`](../../../tasks/completed/P014-UI-12-admin-prototype-fidelity.md) 的“后续 API 候选清单（P014-API-01～32）”。该 task 是候选原始明细的唯一维护位置；当前分类核查结论由 [`P015 管理端 API 缺口评审计划`](P015-admin-api-gap-review.md) 单独维护。候选均未获需求批准，不得由原型推定 API 路径、字段、业务口径、权限或 Agent 写操作。
 
 #### API 后续实施顺序与门槛
 
@@ -294,3 +305,4 @@ P014-UI-7 是采用完整 15 菜单 HTML 原型的独立扩展，不改变本计
 - 2026-09-27：v2.2.17，参照详情页样式重排账单详情抽屉，补齐真实账单摘要、分摊缴费记录与更正时间线；保持既有权限和业务动作，不新增 API，视觉验收待负责人完成。
 - 2026-09-27：v2.2.18，按详情页样式重排审计事件详情，明确事件结果/风险/主体/对象/状态及脱敏上下文层级；保留原详情 API 与对象跳转，不新增数据或 API，视觉验收待负责人完成。
 - 2026-09-27：v2.2.19，优化客服对话消息换行、滚动区高度、贴底跟随、回复框排布和引用依据；保留既有消息发送、接管/归还与轮询规则，视觉验收待负责人完成。
+- 2026-10-03：v2.3.0，管理端 UI 升级阶段结束；负责人确认直接归档。功能复核缺口（`P014-API-01～32`）移交 P015/P016，归档前补跑 Web 全量 219/220（唯一失败为未修改的 OwnerImportResultPage 旧 Token 断言）。计划与 UI-7/UI-12 Spec 转入 `docs/plans/completed/` 与 `tasks/completed/`。

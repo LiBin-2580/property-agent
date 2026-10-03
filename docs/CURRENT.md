@@ -22,7 +22,7 @@ related_documents:
   - docs/plans/active/P012-trusted-ai-visual-system-migration.md
   - docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md
   - docs/plans/active/P013-owner-repair-miniapp.md
-  - docs/plans/active/P014-admin-prototype-layout-refinement.md
+  - docs/plans/completed/P014-admin-prototype-layout-refinement.md
   - docs/plans/active/P015-admin-api-gap-review.md
   - docs/plans/active/P016-admin-api-implementation-roadmap.md
   - docs/plans/completed/P016-B02-C10-audit-export-implementation.md
@@ -58,7 +58,7 @@ related_documents:
 
 ## 当前版本
 
-物业 Agent V1 持续完善与商务推广阶段。M1—M7 已完成并归档，P009/P010/P011 已完成；当前并行跟踪 P012 三端视觉收口、P013 小程序尾项、P014 UI 复核和 P016 管理端 API 分批升级。比赛交付日 2026-09-05 已过。
+物业 Agent V1 持续完善与商务推广阶段。M1—M7 已完成并归档，P009/P010/P011 已完成；P014 管理端 UI 升级已于 2026-10-03 归档；当前并行跟踪 P012 三端视觉收口、P013 小程序尾项和 P016 管理端 API 分批升级。比赛交付日 2026-09-05 已过。
 
 ## 当前里程碑
 
@@ -134,7 +134,7 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 
 ## 进行中
 
-- P014-UI-7 / UI-12 管理端 15 菜单：视觉工作继续按当前计划进行。P015 已完成 P014-API-01～32 第二轮源码、契约、Client、前端及 Active 需求静态复核，负责人于 2026-09-28 确认 Gap Review 通过；源码核查不代表端点运行时验证。P016 B01 Phase 1–5 已完成并于 2026-09-29 关闭；13.b 延期且不计交付；22.a 自动化验证通过，完整写路径浏览器 E2E 和统计接口最新后端复验仍是负责人接受的既有遗留（负责人 2026-09-29 指示不做浏览器视觉验收）。22.b 同步方案 20 项 Testcontainers P95=3232ms 超门槛的实现事实保留，已按批准方案改为异步受理。负责人于 2026-09-29 确认异步 Worker、RUNNING 长期保留/完成后 24 小时清理、FailedTask correlationId 恢复、不设完成 SLA，接受 ADR-018 reason 暂存规则，并批准 ADR-019：仅批量派单可在自动上限后通过既有 Retry 最多提交 3 次，其他任务策略不变。Phase 5.5 验收于 2026-09-29 完成：RLS 跨租户/社区、租约过期重领与部分提交后中断恢复、24 小时清理边界与 FailedTask 长期保留、L2/L3 风险竞态均通过自动化用例（`WorkOrderIntegrationTest` 全类 40/40）；真实进程登录态端到端在一次性隔离库验证 202 → COMPLETED、逐项成功、无重复派单、审计关联与 payload 清理，隔离环境已清理，常驻演示库未写入。全量 `clean verify` 曾报 workorder↔workflow 模块环（`C03-BLK-MODULITH-001`），负责人批准方案 Z：`workorder.api` 新增 `BatchAssignmentTaskPort`（入队/清理，workflow 实现）与 `BatchAssignmentExecutionPort`（状态/续跑，workorder 实现），批量 TaskHandler 归入 `workflow`，依赖恢复 workflow → workorder.api 单向并同步 System Design §7.3（v1.1.9）；Modulith 结构验证与全量门禁通过。P015 C / Not Ready 保留为 Gap Review 快照。
+- P014-UI-7 / UI-12 管理端 15 菜单：**已于 2026-10-03 由负责人确认收口归档**；功能复核暴露的 32 项能力缺口移交 P015/P016，未执行项如实记录。P015 已完成 P014-API-01～32 第二轮源码、契约、Client、前端及 Active 需求静态复核，负责人于 2026-09-28 确认 Gap Review 通过；源码核查不代表端点运行时验证。P016 B01 Phase 1–5 已完成并于 2026-09-29 关闭；13.b 延期且不计交付；22.a 自动化验证通过，完整写路径浏览器 E2E 和统计接口最新后端复验仍是负责人接受的既有遗留（负责人 2026-09-29 指示不做浏览器视觉验收）。22.b 同步方案 20 项 Testcontainers P95=3232ms 超门槛的实现事实保留，已按批准方案改为异步受理。负责人于 2026-09-29 确认异步 Worker、RUNNING 长期保留/完成后 24 小时清理、FailedTask correlationId 恢复、不设完成 SLA，接受 ADR-018 reason 暂存规则，并批准 ADR-019：仅批量派单可在自动上限后通过既有 Retry 最多提交 3 次，其他任务策略不变。Phase 5.5 验收于 2026-09-29 完成：RLS 跨租户/社区、租约过期重领与部分提交后中断恢复、24 小时清理边界与 FailedTask 长期保留、L2/L3 风险竞态均通过自动化用例（`WorkOrderIntegrationTest` 全类 40/40）；真实进程登录态端到端在一次性隔离库验证 202 → COMPLETED、逐项成功、无重复派单、审计关联与 payload 清理，隔离环境已清理，常驻演示库未写入。全量 `clean verify` 曾报 workorder↔workflow 模块环（`C03-BLK-MODULITH-001`），负责人批准方案 Z：`workorder.api` 新增 `BatchAssignmentTaskPort`（入队/清理，workflow 实现）与 `BatchAssignmentExecutionPort`（状态/续跑，workorder 实现），批量 TaskHandler 归入 `workflow`，依赖恢复 workflow → workorder.api 单向并同步 System Design §7.3（v1.1.9）；Modulith 结构验证与全量门禁通过。P015 C / Not Ready 保留为 Gap Review 快照。
 - P016 B02（身份、账号与运营审计）：**Phase 1–6 已完成；C03/C04/C06/C07/C09/C10 均经负责人验收关闭并完成自动化验证。**C01/C02 已交付；C08 当前 Deferred。C10 审计 CSV 导出于 2026-10-03 完成 TEST-OPS-005 自动化验证（CSV 编码器 11 项、导出集成 37 项、前端导出 19 项），后端全量 `clean verify` 834/834、前端 typecheck/lint/build 通过；Phase 6 关闭、C10 归档。下一步按 P016 顺序进入 Phase 7 C05；B02 保持打开。
 - P013 业主/维修小程序（历史实施标签 P012）：首期已合入 main（PR #43）；正式录屏和 ADR-017 OSV 例外到期清理仍 Pending。小程序复用既有 API，不改变服务端业务权限；原业主/维修 Web 保留回退入口。
 - P012（三端可信智能运营视觉迁移）：**Active v1.2.1，待负责人确认移动端与三端收口边界**。已审计全局 Token、Element Plus 主题、字体依赖、37 个 Vue 文件和编码规范残留；管理端 P014 使用 Design System §6.1 局部原型蓝规则，业主/维修共享靛蓝不变。P012-UI-8/9 的未确认 Spec 已按负责人指示归档；登录与业主/维修 H5 未实施、未验收，后续是否新建任务待边界确认。
@@ -172,7 +172,7 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.2.1；UI-8/9 未确认 Spec 已归档，移动端实现未完成，最终边界待确认）
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均验收完成）
 - `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.2；小程序首期已合入 main，正式录屏与 OSV 例外清理 Pending）
-- `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.29；七页返工已获签收，UI-7 复核与 UI-12 功能复核进行中；P015 API Gap Review 本轮已通过，P016 API-32 与 C01 Phase 2 已完成）
+- `docs/plans/completed/P014-admin-prototype-layout-refinement.md`（Archived v2.3.0；管理端七页返工与 15 菜单视觉验收完成，功能复核缺口移交 P015/P016，2026-10-03 归档）
 - `docs/plans/active/P015-admin-api-gap-review.md`（Active v1.2.3；P014-API-01～32 第二轮现状复核已通过；A 项后续逐个建任务 Spec，B/C 项先补 Active 产品事实）
 - `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.9.19；B01 已关闭；B02 Phase 1–6 已完成；C08 Deferred；C10 完成自动化验证并归档，下一步 Phase 7 C05）
 - `docs/plans/completed/P016-B02-C10-audit-export-implementation.md`（Archived v0.5.0；C10 实施、TEST-OPS-005 自动化验证与负责人功能/视觉验收完成，2026-10-03 归档）

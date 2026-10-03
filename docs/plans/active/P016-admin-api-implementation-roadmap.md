@@ -18,8 +18,8 @@ out_of_scope:
 governing_document: docs/PLANS.md
 related_documents:
   - docs/plans/active/P015-admin-api-gap-review.md
-  - docs/plans/active/P014-admin-prototype-layout-refinement.md
-  - tasks/P014-UI-12-admin-prototype-fidelity.md
+  - docs/plans/completed/P014-admin-prototype-layout-refinement.md
+  - tasks/completed/P014-UI-12-admin-prototype-fidelity.md
   - docs/02-v1-prd.md
   - docs/03-product-design.md
   - docs/04-domain-model.md
@@ -44,7 +44,7 @@ source_of_truth_for:
 ## 2. 规划依据和约束
 
 - 输入基线：`docs/plans/active/P015-admin-api-gap-review.md` v1.2.1，负责人已确认本轮 Review 通过；32 个父 Candidate 拆为 75 个子能力：A=3、B=20、C=24、D=28。
-- 当前 API Candidate 及编号来自 `tasks/P014-UI-12-admin-prototype-fidelity.md`；不因出现在原型或本路线图中而获得产品授权。
+- 当前 API Candidate 及编号来自 `tasks/completed/P014-UI-12-admin-prototype-fidelity.md`（P014 已于 2026-10-03 归档，候选清单随其归档）；不因出现在原型或本路线图中而获得产品授权。
 - 页面和流程以 Active PRD / Product Design / Domain Model / AI Agent Spec / Quality Spec 为准；Java 为 `apps/server/src/main/java/com/propertyagent/server/` 下的模块化单体，前端位于 `apps/web/src/admin/`，Python Agent Runtime 的实际仓库路径是根目录 `agent-runtime/`。
 - PostgreSQL 是现有业务事实源；`agent-runtime` Checkpoint 使用独立逻辑库。每一批所列“数据库”表示可能触及的既有实体或需要评估的结构影响，不预先承诺新增 Migration。
 - P015 的源码证据为静态核查，不是运行时端点验证。路线图不把 operationId 或生成 Client 的存在当成 Java/Python 已运行可用。

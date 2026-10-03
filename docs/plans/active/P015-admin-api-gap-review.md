@@ -16,9 +16,9 @@ out_of_scope:
   - 根据原型新增产品规则、API 设计或操作授权
 governing_document: docs/PLANS.md
 related_documents:
-  - docs/plans/active/P014-admin-prototype-layout-refinement.md
+  - docs/plans/completed/P014-admin-prototype-layout-refinement.md
   - tasks/completed/P016-API-01-work-order-reopen-confirmation.md
-  - tasks/P014-UI-12-admin-prototype-fidelity.md
+  - tasks/completed/P014-UI-12-admin-prototype-fidelity.md
   - docs/02-v1-prd.md
   - docs/03-product-design.md
   - docs/04-domain-model.md
@@ -34,7 +34,7 @@ source_of_truth_for:
 
 ## 1. 目标与结论口径
 
-对 `tasks/P014-UI-12-admin-prototype-fidelity.md` 登记的 32 个 API Candidate 逐项复核实际契约、源码、Client、Vue 调用点、DTO 和 Active 产品授权。本文件只登记现状和缺口，供后续排期；Ready 表示可进入独立实施规划，不代表已经运行验证或获准越过任务 Spec Review。
+对 `tasks/completed/P014-UI-12-admin-prototype-fidelity.md` 登记的 32 个 API Candidate 逐项复核实际契约、源码、Client、Vue 调用点、DTO 和 Active 产品授权。本文件只登记现状和缺口，供后续排期；Ready 表示可进入独立实施规划，不代表已经运行验证或获准越过任务 Spec Review。
 
 分类定义：
 
@@ -46,7 +46,7 @@ source_of_truth_for:
 
 ## 2. 核查范围与证据边界
 
-- Candidate 原始语义与列出的 operationId：`tasks/P014-UI-12-admin-prototype-fidelity.md` §“后续 API 候选清单（P014-API-01～32）”。
+- Candidate 原始语义与列出的 operationId：`tasks/completed/P014-UI-12-admin-prototype-fidelity.md` §“后续 API 候选清单（P014-API-01～32）”。
 - Active 产品授权：PRD（`FR-*`、`BR-*`）、Product Design（`PAGE-*`、`FLOW-*`）、Domain Model（`ENTITY-*`、`STATE-*`、`INV-*`）、AI Agent Spec、Quality Spec 和 Traceability Matrix。
 - 当前契约及生成物：`docs/06-api-contract.yaml`、`packages/api-client/src/generated/sdk.gen.ts`、`types.gen.ts`。
 - 当前服务源码：`apps/server/src/main/java/` 和 `apps/agent-runtime/`；管理端调用点：`apps/web/src/admin/`。
@@ -169,7 +169,7 @@ source_of_truth_for:
 
 ## 6. 证据索引
 
-- Candidate 原始明细：`tasks/P014-UI-12-admin-prototype-fidelity.md:60-97`。
+- Candidate 原始明细：`tasks/completed/P014-UI-12-admin-prototype-fidelity.md:60-97`。
 - 需求与权限：`docs/02-v1-prd.md` §角色、BR-001/004、FR-ADM-001～009、FR-WO-001～009、FR-BILL-001～014、FR-COL-001～011、FR-AGT-003～010、FR-OPS-001～006。
 - 页面/流程：`docs/03-product-design.md` 页面目录，`FLOW-002`、`FLOW-004`～`FLOW-008`；`docs/04-domain-model.md` `STATE-WO-001`、`STATE-IMP-001`、`STATE-COL-001`、`STATE-APR-001`、`ENTITY-OPS-002`、§7/§8。
 - 接口/Client：`docs/06-api-contract.yaml` 对应 operation 与 Schema；`packages/api-client/src/generated/sdk.gen.ts`、`types.gen.ts`。
@@ -182,7 +182,7 @@ source_of_truth_for:
 | 文件 | 本次作用 |
 |---|---|
 | `docs/plans/active/P015-admin-api-gap-review.md` | 重新打开 P015 并记录 32 项完整复核 |
-| `docs/plans/active/P014-admin-prototype-layout-refinement.md` | 更新候选评审入口和 API-32/P015 状态链接 |
+| `docs/plans/completed/P014-admin-prototype-layout-refinement.md` | 更新候选评审入口和 API-32/P015 状态链接 |
 | `docs/CURRENT.md`、`docs/00-index.md` | 登记 P015 当前 Active 状态与文档入口 |
 
 - 本轮只允许修改上述计划/索引文档；不得修改业务源码、Migration、OpenAPI、生成 Client 或前端。
