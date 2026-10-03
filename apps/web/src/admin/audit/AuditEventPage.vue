@@ -9,11 +9,12 @@
  * - 对象跳转
  */
 import { computed, ref, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   listAuditEvents,
   exportAuditEvents,
+  createAuditExceptionCase,
   getAuditEvent,
   getAuditEventStatistics,
   type AuditEventResponse,
@@ -29,12 +30,14 @@ import { buildAuditExportBody, isCsvBlob, triggerCsvDownload } from './auditExpo
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 
 const router = useRouter()
+const route = useRoute()
 const auth = useAuthStore()
 const canExport = auth.hasAnyRole(['ROLE-001'])
 
 // ==================== Filters ====================
 const loading = ref(false)
 const exportLoading = ref(false)
+const caseSubmitting = ref(false)
 const statisticsLoading = ref(false)
 const statisticsUnavailable = ref(false)
 const statistics = ref<AuditEventStatistics | null>(null)
@@ -172,6 +175,25 @@ async function exportCurrentFilter() {
   }
 }
 
+/** P016-B02-C05：从当前事件建案；重复/并发创建打开既有 Case，不重复写创建审计。 */
+async function createCaseFromEvent(event: AuditEventResponse) {
+  if (caseSubmitting.value) return
+  caseSubmitting.value = true
+  try {
+    const { data } = await createAuditExceptionCase({ path: { eventId: event.id } })
+    if (!data) {
+      ElMessage.error('创建处置 Case 未返回结果')
+      return
+    }
+    ElMessage.success('已打开处置 Case')
+    router.push({ name: 'admin-audit-exceptions', query: { caseId: data.id } })
+  } catch (error) {
+    ElMessage.error(errorMessage(error, '创建处置 Case 失败'))
+  } finally {
+    caseSubmitting.value = false
+  }
+}
+
 function onFilterChange() {
   page.value = 1
   load()
@@ -252,6 +274,10 @@ function formatTime(iso: string | undefined): string {
 onMounted(() => {
   void load()
   void loadStatistics()
+  const eventId = route.query.eventId
+  if (typeof eventId === 'string' && eventId) {
+    void openDetail({ id: eventId } as AuditEventResponse)
+  }
 })
 </script>
 
@@ -430,6 +456,8 @@ onMounted(() => {
               <el-tag size="small" :type="resultTagType(selectedEvent.result)">{{ resultText(selectedEvent.result) }}</el-tag>
               <el-tag v-if="selectedEvent.riskLevel" size="small" :type="riskTagType(selectedEvent.riskLevel)">{{ riskText(selectedEvent.riskLevel) }}</el-tag>
               <el-tag v-else size="small" type="info">未标记风险</el-tag>
+              <el-button v-if="canExport" type="primary" size="small" :loading="caseSubmitting" :disabled="caseSubmitting"
+                         @click="createCaseFromEvent(selectedEvent)">创建处置 Case</el-button>
             </div>
           </div>
           <div class="audit-detail-summary-grid">

@@ -1,5 +1,5 @@
 # 任务级 Batch Spec：P016-B02 身份、账号与运营审计
-> 状态：Phase 1–6 已完成；C03/C04/C06/C07/C09/C10 已验收关闭并完成自动化验证；C08 Deferred；C05 Phase 7 已 Coding Ready，等待另行指派实施；B02 未关闭 | 2026-10-03
+> 状态：Phase 1–6 已完成；C03/C04/C06/C07/C09/C10 已验收关闭并完成自动化验证；C08 Deferred；Phase 7 C05 已由 zcode 完成实施与自动验证，等待负责人功能/视觉验收；B02 未关闭 | 2026-10-03
 
 ## 目标与依据
 
@@ -19,7 +19,7 @@
 | `02.c.2` 账号角色/启停/重置历史 | B / 是 | Audit API/Client 已有；内部账号成功写路径无完整 AuditEvent；账号页“权限变更记录”是未接线占位。本人改密也未审计 | 是：负责人通过 C03 Spec Review；审计动作/脱敏/事务规则和账号历史面板已同步 Active 文档 | 是：负责人 Spec Review 通过，正式 Coding Readiness Ready | C03 已实施、自动门禁通过并于 2026-10-02 负责人验收关闭 |
 | `03.a` 审计列表/详情 | D / 不新增 Gap | `listAuditEvents`/`getAuditEvent`、Client、Java Controller/QueryService、`AuditEventPage.vue` 与审计查询测试存在 | 既有 | 否：仅回归 | 不重复造列表/详情 API |
 | `03.b` 趋势/异常账号统计 | B / 是 | API、生成 Client 与审计页统计已实施；当前页旧计数与新全量统计分离 | 是：FR-OPS-007、PAGE-AUDIT-001、AC-038、`getAuditEventStatistics`、TEST-OPS-003 已同步 | 是：Review、Coding Ready、自动化门禁和负责人验收通过 | 已关闭（2026-10-02）；Phase 3 下一项 C07 |
-| `03.c` 审计异常处理闭环 | C / 是 | 无处置 operation、前端流程或对应领域状态；AuditEvent 按 ENTITY-OPS-002 只追加。负责人于 2026-10-03 确认 D1–D8 | 是：FR-OPS-010/BR-033/AC-044、PAGE-AUDIT-001/002/FLOW-010、ENTITY-OPS-006/STATE-EXC-001/INV-019、System Design §10.7、OpenAPI 七个 operation、TEST-SM-011/TEST-OPS-006 和 Traceability 已 Active | Ready：六维 Spec Review 通过；C05 Child Spec 与 ExecPlan、文件清单、V29、操作顺序及验收齐全。实现和验证尚未开始 | [C05 Child Spec](P016-B02-C05-audit-exception-lifecycle.md)；Phase 7 已可交编码智能体，等待另行指派 |
+| `03.c` 审计异常处理闭环 | C / 是 | 无处置 operation、前端流程或对应领域状态；AuditEvent 按 ENTITY-OPS-002 只追加。负责人于 2026-10-03 确认 D1–D8 | 是：FR-OPS-010/BR-033/AC-044、PAGE-AUDIT-001/002/FLOW-010、ENTITY-OPS-006/STATE-EXC-001/INV-019、System Design §10.7、OpenAPI 七个 operation、TEST-SM-011/TEST-OPS-006 和 Traceability 已 Active | Ready：六维 Spec Review 通过；已由 zcode 完成 M1–M5 实施与 TEST-SM-011/TEST-OPS-006 自动验证（集成 35、PostgreSQL 6、前端 12；后端全量 `clean verify` 875/875） | [C05 Child Spec](P016-B02-C05-audit-exception-lifecycle.md)；Phase 7 等待负责人功能/视觉验收 |
 | `06.a` 业主账号列表 | D / 不新增 Gap | 现有 OwnerAccount 查询、Client、页面和服务端权限测试存在 | 既有 | 否：仅回归 | 复用现状 |
 | `06.b` 编辑业主账号 | C / 是 | OpenAPI `updateOwnerAccount` 和 Backend 方法存在；`OwnerAccountsPage.vue` 未接线。负责人已批准仅编辑手机号、ROLE-001/002；INV-015 绑定关系保持不变，更新审计、旧 Session 和乐观并发规则已同步 Active 文档 | 是：FR-ADM-006/BR-029、PAGE-ADM-005、AC-041、OpenAPI、TEST-IDN-006 已同步 | Ready：六维 Spec Review、Coding Readiness、实施和自动门禁完成；负责人功能/视觉验收通过 | [已完成 C06](completed/P016-B02-C06-owner-account-edit.md)；Phase 4 已关闭 |
 | `06.c` 当前状态分组 | D / 不新增 Gap | 列表 DTO 已有状态，OwnerAccounts 页面按既有状态分组 | 既有 | 否：仅回归 | 不新增“冻结”等状态 |
@@ -38,7 +38,7 @@
 | 4 审计记录与账号普通写（W3） | 先 `02.c.2`，再 `06.b` | [C03 内部账号变更审计](completed/P016-B02-C03-internal-account-audit.md)、[C06 业主账号编辑](completed/P016-B02-C06-owner-account-edit.md) | C03、C06 均完成实施、自动门禁和负责人功能验收；Phase 4 已关闭 |
 | 5 批量通知（W4） | `20` | [C09 业主批量通知](completed/P016-B02-C09-batch-owner-notification.md) | 实施与定向自动验证完成；负责人于 2026-10-03 确认功能/视觉验收通过，Phase 5 关闭。全量 Web 有一条既有无关 Token 断言失败，详见证据 |
 | 6 审计导出（W5） | `30` | [C10 审计导出](completed/P016-B02-C10-audit-export.md) | Child Spec Review/Coding Readiness/授权、实现、负责人功能/视觉验收与 TEST-OPS-005 自动化验证均通过；Phase 6 已关闭、C10 归档 |
-| 7 状态化异常处理（W6） | `03.c` | [C05 审计异常处置状态机](P016-B02-C05-audit-exception-lifecycle.md) 与 [C05 实施 ExecPlan](../docs/plans/active/P016-B02-C05-audit-exception-lifecycle.md) | Coding Ready；V29 已占号；由负责人另行指派编码智能体，完成自动验证和负责人验收后方可关闭 Phase 7 |
+| 7 状态化异常处理（W6） | `03.c` | [C05 审计异常处置状态机](P016-B02-C05-audit-exception-lifecycle.md) 与 [C05 实施 ExecPlan](../docs/plans/active/P016-B02-C05-audit-exception-lifecycle.md) | 已由 zcode 完成实施与自动验证（V29、operations 后端、Identity 资格端口、管理端建案入口与队列/详情；后端全量 `clean verify` 875/875，0 failure/error/skip）；等待负责人功能/视觉验收后关闭 Phase 7 |
 
 **实施规则：** Phase 严格串行；各 Child Spec 可按顺序设计和 Review。任何 Not Ready 子项及依赖不得编码；独立已通过门禁的子项只能在它所属 Phase 放行时实施。此处 Review 是作者自查结果，负责人 Review 尚未完成，不授权执行。
 
@@ -82,7 +82,7 @@
 | [C09 业主批量通知](completed/P016-B02-C09-batch-owner-notification.md) | `20` / 5 | Gap Ready；Design Ready 是；Coding Ready 是 | 已实施、定向门禁通过并于 2026-10-03 经负责人功能/视觉验收关闭 |
 | [C10 审计导出](completed/P016-B02-C10-audit-export.md) | `30` / 6 | 已完成并归档（2026-10-03）：实现、静态门禁、负责人功能/视觉验收与 TEST-OPS-005 自动化验证均通过 | 已关闭 |
 
-**当前门槛：** Phase 3 C04/C07、Phase 4 C03/C06、Phase 5 C09、Phase 6 C10 均已完成实施、自动化验证及负责人验收并关闭；C08 Deferred。Phase 7 C05 的八项建议已确认、Active 文档传播和六维 Review/Coding Readiness 已完成，V29 与实施 ExecPlan 已登记；下一步由负责人另行指派编码智能体。C05 实施、自动化验证和负责人功能/视觉验收尚未完成；B02 未关闭。
+**当前门槛：** Phase 3 C04/C07、Phase 4 C03/C06、Phase 5 C09、Phase 6 C10 均已完成实施、自动化验证及负责人验收并关闭；C08 Deferred。Phase 7 C05 的 D1–D8 已确认、Active 文档传播和六维 Review/Coding Readiness 已完成，并已由 zcode 完成 M1–M5 实施与 TEST-SM-011/TEST-OPS-006 自动验证（集成 35、PostgreSQL 6、前端 12；后端全量 `clean verify` 875/875，0 failure/error/skip）。剩余门槛为负责人功能/视觉验收；通过前 Phase 7 与 B02 保持打开。
 
 ## 作者自查 Review（2026-09-30；不替代负责人 Review）
 

@@ -196,6 +196,12 @@ public class SecurityConfig {
                         .hasAuthority("ROLE-001")
                         .requestMatchers(HttpMethod.GET, "/api/v1/audit-events", "/api/v1/audit-events/**")
                         .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003", "ROLE-004")
+                        // P016-B02-C05 审计异常 Case：放行 ROLE-001～004 到应用层，由服务层限制 ROLE-001
+                        // 并记录已认证内部角色的写拒绝审计（BR-033）。SecurityFilterChain 不提前 403，
+                        // 否则拒绝审计丢失；ROLE-005/匿名仍被阻止。
+                        .requestMatchers("/api/v1/audit-exception-cases", "/api/v1/audit-exception-cases/**",
+                                "/api/v1/audit-events/*/exception-case")
+                        .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003", "ROLE-004")
                         // M5 工单：管理端 ROLE-001/002，业主端 ROLE-005（契约 work-orders tag x-roles）
                         .requestMatchers("/api/v1/work-orders", "/api/v1/work-orders/**")
                         .hasAnyAuthority("ROLE-001", "ROLE-002")

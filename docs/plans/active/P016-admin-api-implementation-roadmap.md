@@ -121,7 +121,7 @@ source_of_truth_for:
   | 4 审计记录与账号普通写 | 先完成 `02.c.2 B` 既有账号动作的 AuditEvent 写入/脱敏；之后在 Spec 中定义 `06.b C` 的可编辑字段/角色/绑定约束并传播到 Active 文档，再按 W3 实施，不属于 W6 策略项。C03、C06 均完成实施、自动门禁和负责人功能验收并关闭 | W3 / 已完成 |
   | 5 批量通知 | `20 C`；C09 Child Spec Review 通过、Coding Ready；已完成 V28、公告 API/Worker、管理端和业主端页面。Java 全量 `clean verify` 786/786，Web 定向 4/4、typecheck/lint/build 与 OpenAPI 均通过；全量 Web 200/201，余一项既有导入结果页 Token 断言失败。负责人于 2026-10-03 确认功能/视觉验收通过 | W4 / 已完成，Phase 5 关闭 |
   | 6 审计导出 | `30 C`；规则已由负责人确认，Child Spec Review/Coding Readiness/实现/静态门禁、负责人功能/视觉验收与 TEST-OPS-005 自动化验证均通过；Phase 6 已关闭、C10 归档 | W5 / 已完成 |
-  | 7 状态化异常处理 | `03.c C`；负责人已确认 D1–D8；PRD/Design/Domain/System/OpenAPI/Quality/Traceability 均已完成 Active 传播；C05 六维 Spec Review 与 Coding Readiness 通过；V29 已登记。下一步交由负责人另行指派编码智能体执行本 Child Spec 与 ExecPlan | W6 / Coding Ready |
+  | 7 状态化异常处理 | `03.c C`；D1–D8 已确认并完成 Active 传播，六维 Spec Review 与 Coding Readiness 通过；zcode 完成 M1–M5 实施（V29、operations 后端、Identity 资格端口、管理端建案入口与队列/详情）与 TEST-SM-011/TEST-OPS-006 自动验证（后端全量 `clean verify` 875/875），等待负责人功能/视觉验收 | W6 / 待验收 |
 
   查询扩展先于审计写入；账号编辑、通知、导出、异常闭环按既定 Phase 和 Spec 粒度处理。Phase 严格串行；Spec 可按序编写，只有未通过 Spec Review 的能力及其依赖实施被阻塞。
 - **Batch Spec / Review 状态（2026-10-03）：** C01/C02 已交付；C03/C04/C06/C07/C09/C10 经负责人验收关闭，C08 Deferred。C10 Phase 6 已关闭并归档。C05 D1–D8 已获负责人确认，七份 Active 文档完成传播；C05 Child Spec 六维 Review 通过且 Coding Ready，C05 ExecPlan 与 V29 均已登记。下一步为另行指派编码智能体执行 C05；当前没有启动 C05 实施，B02 未关闭。

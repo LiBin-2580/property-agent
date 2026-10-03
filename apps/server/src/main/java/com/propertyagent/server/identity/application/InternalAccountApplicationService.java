@@ -1,6 +1,7 @@
 package com.propertyagent.server.identity.application;
 
 import com.propertyagent.server.operations.api.AuditEventService;
+import com.propertyagent.server.operations.api.ExceptionCaseAssigneeEligibilityPort;
 import com.propertyagent.server.operations.api.OperationsEvent;
 import com.propertyagent.server.identity.domain.InternalAccount;
 import com.propertyagent.server.identity.api.InternalAccountQueryService;
@@ -55,7 +56,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * 存于服务端 Session（ADR-012）；停用/重置密码撤销全部会话（BR-005）。</p>
  */
 @Service
-public class InternalAccountApplicationService implements InternalAccountQueryService {
+public class InternalAccountApplicationService
+        implements InternalAccountQueryService, ExceptionCaseAssigneeEligibilityPort {
 
     private static final Logger log = LoggerFactory.getLogger(InternalAccountApplicationService.class);
 
@@ -105,6 +107,31 @@ public class InternalAccountApplicationService implements InternalAccountQuerySe
             return Map.of();
         }
         return accountRepository.findDisplayNames(tenantId, accountIds.stream().distinct().toList());
+    }
+
+    /**
+     * P016-B02-C05 转派资格：同 Tenant/Community 下 ACTIVE 且具有 ROLE-001 的内部账号。
+     *
+     * <p>账号在当前范围不可见（未知或跨域）返回 UNKNOWN；可见但停用或无 ROLE-001 返回 INELIGIBLE。
+     * 依赖调用方事务内已设置租户上下文（RLS 生效）。</p>
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public AssigneeStatus evaluate(UUID tenantId, UUID communityId, UUID actorId) {
+        if (tenantId == null || communityId == null || actorId == null) {
+            return AssigneeStatus.UNKNOWN;
+        }
+        List<String> statuses = jdbcTemplate.queryForList(
+                "SELECT status FROM internal_account WHERE tenant_id = ? AND community_id = ? AND id = ?",
+                String.class, tenantId, communityId, actorId);
+        if (statuses.isEmpty()) {
+            return AssigneeStatus.UNKNOWN;
+        }
+        if (!InternalAccount.STATUS_ACTIVE.equals(statuses.get(0))) {
+            return AssigneeStatus.INELIGIBLE;
+        }
+        List<String> roles = accountRepository.findEffectiveRoles(tenantId, actorId);
+        return roles.contains("ROLE-001") ? AssigneeStatus.ELIGIBLE : AssigneeStatus.INELIGIBLE;
     }
 
     /** 内部账号登录（契约 POST /auth/internal/login）。 */

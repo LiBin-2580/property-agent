@@ -2,7 +2,7 @@
 title: P016-B02-C05 审计异常 Case 生命周期实施计划
 plan_id: P016-B02-C05
 status: Active
-version: 0.1.0
+version: 0.2.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -213,7 +213,12 @@ related_documents:
 
 - [x] 2026-10-03：D1–D8 获负责人确认，Active 文档传播和 C05 六维 Review/Coding Readiness 完成。
 - [x] 2026-10-03：完成执行文件清单、实施顺序、自动与人工验收方案、风险恢复措施；V29 已登记。
-- [ ] 后续受指派编码智能体：M1–M5 尚未开始；本轮不执行。
+- [x] 2026-10-03：M1 契约校验与生成 Client 完成（7 个 operation，生成确定性通过）。
+- [x] 2026-10-03：M2 V29 完成（双域候选键、Case 表、复合外键、CHECK、FORCE RLS、队列索引、最小权限）。
+- [x] 2026-10-03：M3 后端完成（领域/端口/资格实现/服务事务与审计/Controller/SecurityConfig 放行 ROLE-001～004 到应用层）。
+- [x] 2026-10-03：M4 管理端完成（事件详情建案入口、Case 队列/详情、路由与 ROLE-001 导航）。
+- [x] 2026-10-03：M5 自动验证完成（TEST-SM-011/TEST-OPS-006：集成 35、PostgreSQL 6、前端 12；全量门禁见 §14）。
+- [ ] 负责人功能/视觉验收；通过前 Phase 7 与 B02 保持打开。
 
 ## 12. 发现与意外
 
@@ -241,8 +246,17 @@ related_documents:
 
 ### 实施后的结果记录
 
-后续实施者应按实际证据填写提交/PR、执行命令与结果、人工验收、剩余风险和复盘；在所有门槛通过前保持本计划 Active。
+2026-10-03，ZCode 完成 M1–M5：
+
+- **交付**：V29 Migration；operations 领域/api/dto/repository/application/controller；Identity 资格端口实现；SecurityConfig 放行 ROLE-001～004 到应用层；管理端事件详情建案入口与 `/admin/audit-exceptions` 队列/详情；生成 Client。
+- **自动验证**：`AuditExceptionCaseIntegrationTest` 35/35、`AuditExceptionCasePostgreSQLIntegrationTest` 6/6、前端 `audit-exception-cases.spec.ts` 12/12；OpenAPI 与 Client 确定性通过；后端全量 `clean verify` 见下。
+- **引入并修复的既有回归**：V29 给 `audit_event` 新增复合唯一索引后，(a) 三个审计测试类的 `TRUNCATE TABLE audit_event` 被外键拒绝（71 Error），改为 `CASCADE`；(b) `AuditEventMapper` 的 `ON CONFLICT (id) DO NOTHING` 无法捕获新约束，破坏同 id 幂等重放（1 Failure），改为 `ON CONFLICT DO NOTHING`。受影响 7 个测试类 148/148 通过。
+- **剩余**：负责人功能/视觉验收未完成；Phase 7 与 B02 保持打开。
+- **证据**：`evidence/P016-B02-C05-evidence.md`。
+
+**全量门禁：** 后端 `clean verify` 875/875，0 Failures/Errors/Skipped，BUILD SUCCESS，JAR 生成（834 基线 + C05 新增 41）。
 
 ## 15. 修订记录
 
 - 2026-10-03：创建 C05 实施 ExecPlan；同步确认方案、Active 文档传播、V29 预留、实施文件、验证门槛与负责人验收要求。状态为 Active，等待另行指派编码。
+- 2026-10-03：v0.2.0，M1–M5 实施与自动验证完成；修复 V29 复合唯一索引引发的既有 TRUNCATE 与审计幂等重放回归；等待负责人功能/视觉验收。

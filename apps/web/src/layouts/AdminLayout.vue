@@ -24,6 +24,7 @@ const showBillGeneration = auth.hasAnyRole(['ROLE-003'])
 const showWorkOrders = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
 const showCollection = auth.hasAnyRole(['ROLE-001', 'ROLE-003'])
 const showAuditEvents = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003', 'ROLE-004'])
+const showAuditExceptions = auth.hasAnyRole(['ROLE-001'])
 
 function closeMobileMenu() {
   mobileMenuOpen.value = false
@@ -96,6 +97,7 @@ async function logout() {
         </el-sub-menu>
         <el-menu-item v-if="showCollection" index="/admin/collection">催缴管理</el-menu-item>
         <el-menu-item v-if="showAuditEvents" index="/admin/audit-events">审计查询</el-menu-item>
+        <el-menu-item v-if="showAuditExceptions" index="/admin/audit-exceptions">异常处置</el-menu-item>
       </el-menu>
     </el-aside>
     <el-container class="admin-content">

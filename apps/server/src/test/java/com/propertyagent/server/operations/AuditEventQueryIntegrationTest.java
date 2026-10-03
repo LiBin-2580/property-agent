@@ -81,7 +81,7 @@ class AuditEventQueryIntegrationTest {
             seed = new JdbcTemplate(new DriverManagerDataSource(
                     POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
         }
-        seed.execute("TRUNCATE TABLE audit_event");
+        seed.execute("TRUNCATE TABLE audit_event CASCADE");
         // Create Tenant B for cross-tenant tests
         seed.update("INSERT INTO tenant(id,name) VALUES(?,?) ON CONFLICT DO NOTHING",
                 TENANT_B, "Tenant B");

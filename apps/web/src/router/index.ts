@@ -102,6 +102,12 @@ const routes: RouteRecordRaw[] = [
         meta: { roles: ['ROLE-001', 'ROLE-002', 'ROLE-003', 'ROLE-004'] },
       },
       {
+        path: 'audit-exceptions',
+        name: 'admin-audit-exceptions',
+        component: () => import('@/admin/audit/AuditExceptionCasesPage.vue'),
+        meta: { roles: ['ROLE-001'] },
+      },
+      {
         path: 'approvals',
         name: 'admin-approvals',
         component: () => import('@/admin/agent/ApprovalQueuePage.vue'),

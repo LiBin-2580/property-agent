@@ -62,7 +62,7 @@ public interface AuditEventMapper extends BaseMapper<AuditEvent> {
                 #{e.fromState}, #{e.toState}, #{e.result}, #{e.reason},
                 #{e.correlationId}, #{e.context}::jsonb, #{e.eventHash}, #{e.createdAt}
             )
-            ON CONFLICT (id) DO NOTHING
+            ON CONFLICT DO NOTHING
             """)
     int insertOnConflictDoNothing(@Param("e") AuditEvent event);
 
