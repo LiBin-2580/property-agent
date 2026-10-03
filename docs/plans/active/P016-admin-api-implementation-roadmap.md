@@ -2,7 +2,7 @@
 title: 管理端 API 实施分批路线图
 plan_id: P016
 status: Active
-version: 0.9.19
+version: 0.9.20
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -121,12 +121,12 @@ source_of_truth_for:
   | 4 审计记录与账号普通写 | 先完成 `02.c.2 B` 既有账号动作的 AuditEvent 写入/脱敏；之后在 Spec 中定义 `06.b C` 的可编辑字段/角色/绑定约束并传播到 Active 文档，再按 W3 实施，不属于 W6 策略项。C03、C06 均完成实施、自动门禁和负责人功能验收并关闭 | W3 / 已完成 |
   | 5 批量通知 | `20 C`；C09 Child Spec Review 通过、Coding Ready；已完成 V28、公告 API/Worker、管理端和业主端页面。Java 全量 `clean verify` 786/786，Web 定向 4/4、typecheck/lint/build 与 OpenAPI 均通过；全量 Web 200/201，余一项既有导入结果页 Token 断言失败。负责人于 2026-10-03 确认功能/视觉验收通过 | W4 / 已完成，Phase 5 关闭 |
   | 6 审计导出 | `30 C`；规则已由负责人确认，Child Spec Review/Coding Readiness/实现/静态门禁、负责人功能/视觉验收与 TEST-OPS-005 自动化验证均通过；Phase 6 已关闭、C10 归档 | W5 / 已完成 |
-  | 7 状态化异常处理 | `03.c C`；在 Spec 中定义异常处理状态机、操作者和审计，并完成 Active 文档传播后实施 | W6 |
+  | 7 状态化异常处理 | `03.c C`；负责人已确认 D1–D8；PRD/Design/Domain/System/OpenAPI/Quality/Traceability 均已完成 Active 传播；C05 六维 Spec Review 与 Coding Readiness 通过；V29 已登记。下一步交由负责人另行指派编码智能体执行本 Child Spec 与 ExecPlan | W6 / Coding Ready |
 
   查询扩展先于审计写入；账号编辑、通知、导出、异常闭环按既定 Phase 和 Spec 粒度处理。Phase 严格串行；Spec 可按序编写，只有未通过 Spec Review 的能力及其依赖实施被阻塞。
-- **Batch Spec / Review 状态（2026-10-03）：** C01/C02 已交付；C03/C04/C06/C07/C09/C10 经负责人验收关闭，C08 Deferred。C10 Child Spec 六维 Review、编码授权、实现、静态门禁、负责人功能/视觉验收与 TEST-OPS-005 自动化验证均通过，Phase 6 关闭、C10 归档。C05 属 Phase 7，按顺序成为下一步；B02 未关闭。
-- **风险：** 低：`01.b/02.c.1` 复用现有过滤与字段。高：账号变更审计脱敏、业主账号编辑与绑定不变量、微信身份数据、批量通知和审计导出。
-- **Batch Spec 状态：** `03.b` C04 与 `06.d` C07 已关闭，`06.e` C08 Deferred；Phase 4 的 C03/C06 已关闭。Phase 5 C09 已完成并由负责人验收关闭，实施记录归档于 `docs/plans/completed/P016-B02-C09-owner-notification-implementation.md`；Phase 6 C10 已完成实施、负责人功能/视觉验收与 TEST-OPS-005 自动化验证，Phase 6 关闭，实施计划与 Child Spec 归档于 `docs/plans/completed/P016-B02-C10-audit-export-implementation.md` 与 `tasks/completed/P016-B02-C10-audit-export.md`。`03.c` C05 为 Phase 7 下一步。
+- **Batch Spec / Review 状态（2026-10-03）：** C01/C02 已交付；C03/C04/C06/C07/C09/C10 经负责人验收关闭，C08 Deferred。C10 Phase 6 已关闭并归档。C05 D1–D8 已获负责人确认，七份 Active 文档完成传播；C05 Child Spec 六维 Review 通过且 Coding Ready，C05 ExecPlan 与 V29 均已登记。下一步为另行指派编码智能体执行 C05；当前没有启动 C05 实施，B02 未关闭。
+- **风险：** C05 的高风险点及恢复步骤见独立 ExecPlan：V29 复合外键/RLS、SecurityConfig 提前拒绝造成拒绝审计丢失、事务内成功审计、模块依赖环和隐私脱敏。
+- **Batch Spec 状态：** `03.b` C04 与 `06.d` C07 已关闭，`06.e` C08 Deferred；Phase 4 的 C03/C06 已关闭。Phase 5 C09 已完成并由负责人验收关闭，实施记录归档于 `docs/plans/completed/P016-B02-C09-owner-notification-implementation.md`；Phase 6 C10 已完成实施、负责人功能/视觉验收与 TEST-OPS-005 自动化验证，Phase 6 关闭。`03.c` C05 的 Active 文档传播、Coding Ready Spec 和实施 ExecPlan 均已完成，Coding Ready；代码仍未开始，等待另行指派实施。
 - **涉及页面：** `AdminHome.vue`、`AccountList.vue` / 内部账号页、`OwnerAccountsPage.vue`、`AuditEventPage.vue`。
 - **Java 模块：** `identity`、`operations`；通知发送服务/Worker 的实际边界需依据获批方案再映射，不预设新模块。
 - **Python 模块：** 当前无必需修改；若通知只通过已有 Agent/Runtime 通道，则须重新评估其边界，不能把 Agent 工具当管理端授权。
@@ -473,3 +473,4 @@ flowchart TD
 - 2026-10-03：负责人通过 C10 Child Spec Review 并授权编码。正式六维 Review 将 count/select 竞态改为单条 `LIMIT 10001` 有界查询；完成 OpenAPI/Client、ROLE-001 后端 CSV 与操作审计、管理端下载入口。Java 编译、Web typecheck/lint/build、OpenAPI 与 Client 确定性检查通过；本轮未新增/运行测试，负责人功能/视觉验收待完成，Phase 6 未关闭（v0.9.17）。
 - 2026-10-03：负责人确认 C10 功能/视觉验收通过（v0.9.18）。
 - 2026-10-03：C10 TEST-OPS-005 自动化验证全量通过——新增 CSV 编码器 11 项、导出集成 37 项（权限/角色、Tenant 与 Community 隔离、时间边界与 `asOf`、10,000/10,001 上限、CSV 安全、操作审计与审计失败零文件字节、响应头与无留存）与前端导出 19 项；后端全量 `clean verify` 834/834（786 基线 + 48），0 failure/error/skip，前端 typecheck/lint/build 通过。Phase 6 关闭，C10 实施计划与 Child Spec 归档；下一步 Phase 7 C05，B02 保持打开（v0.9.19）。
+- 2026-10-03：负责人确认 C05 D1–D8 建议方案；完成 PRD/Design/Domain/System/OpenAPI/Quality/Traceability 传播、C05 六维 Review 与 Coding Readiness；登记 Migration V29，创建 C05 实施 ExecPlan。C05 现为 Coding Ready，等待负责人另行指派编码；未修改业务代码、未运行实现测试（v0.9.20）。

@@ -1785,6 +1785,51 @@ export type AuditEventPage = PageInfo & {
     items: Array<AuditEventResponse>;
 };
 
+export type AuditExceptionCaseStatus = 'OPEN' | 'IN_PROGRESS' | 'CLOSED';
+
+export type AuditExceptionCaseResolution = 'FIXED' | 'FALSE_POSITIVE';
+
+export type AuditExceptionCaseListItem = {
+    id: string;
+    sourceAuditEventId: string;
+    sourceEvent: {
+        occurredAt: string;
+        businessDomain: BusinessDomain;
+        action: string;
+        result: 'SUCCESS' | 'FAILURE' | 'REJECTED';
+    };
+    status: AuditExceptionCaseStatus;
+    assigneeActorId: string | null;
+    createdAt: string;
+    updatedAt: string;
+    version: number;
+};
+
+export type AuditExceptionCaseResponse = {
+    id: string;
+    sourceAuditEventId: string;
+    sourceEvent: {
+        occurredAt: string;
+        businessDomain: BusinessDomain;
+        action: string;
+        result: 'SUCCESS' | 'FAILURE' | 'REJECTED';
+    };
+    status: AuditExceptionCaseStatus;
+    assigneeActorId: string | null;
+    createdByActorId: string;
+    resolution: AuditExceptionCaseResolution | null;
+    reason: string | null;
+    closedByActorId: string | null;
+    closedAt: string | null;
+    createdAt: string;
+    updatedAt: string;
+    version: number;
+};
+
+export type AuditExceptionCasePage = PageInfo & {
+    items: Array<AuditExceptionCaseListItem>;
+};
+
 export type AuditEventStatistics = {
     /**
      * 两项指标共同使用的服务端统计时点
@@ -2246,6 +2291,8 @@ export type TaskIdParam = string;
 export type FileIdParam = string;
 
 export type AuditEventIdParam = string;
+
+export type AuditExceptionCaseIdParam = string;
 
 export type AgentRunIdParam = string;
 
@@ -6074,6 +6121,365 @@ export type GetAuditEventResponses = {
 };
 
 export type GetAuditEventResponse = GetAuditEventResponses[keyof GetAuditEventResponses];
+
+export type CreateAuditExceptionCaseData = {
+    body?: never;
+    path: {
+        eventId: string;
+    };
+    query?: never;
+    url: '/audit-events/{eventId}/exception-case';
+};
+
+export type CreateAuditExceptionCaseErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    500: ProblemDetails;
+};
+
+export type CreateAuditExceptionCaseError = CreateAuditExceptionCaseErrors[keyof CreateAuditExceptionCaseErrors];
+
+export type CreateAuditExceptionCaseResponses = {
+    /**
+     * 该事件已有关联 Case；返回既有记录且无副作用
+     */
+    200: AuditExceptionCaseResponse;
+    /**
+     * 新建 OPEN 未分派 Case
+     */
+    201: AuditExceptionCaseResponse;
+};
+
+export type CreateAuditExceptionCaseResponse = CreateAuditExceptionCaseResponses[keyof CreateAuditExceptionCaseResponses];
+
+export type ListAuditExceptionCasesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * 分页偏移（稳定分页）
+         */
+        offset?: number;
+        /**
+         * 每页数量
+         */
+        limit?: number;
+        status?: AuditExceptionCaseStatus;
+        assigneeActorId?: string;
+        /**
+         * 仅返回 assigneeActorId 为空的 Case；与 assigneeActorId 不能同时使用
+         */
+        unassigned?: boolean;
+    };
+    url: '/audit-exception-cases';
+};
+
+export type ListAuditExceptionCasesErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    500: ProblemDetails;
+};
+
+export type ListAuditExceptionCasesError = ListAuditExceptionCasesErrors[keyof ListAuditExceptionCasesErrors];
+
+export type ListAuditExceptionCasesResponses = {
+    /**
+     * Case 分页队列
+     */
+    200: AuditExceptionCasePage;
+};
+
+export type ListAuditExceptionCasesResponse = ListAuditExceptionCasesResponses[keyof ListAuditExceptionCasesResponses];
+
+export type GetAuditExceptionCaseData = {
+    body?: never;
+    path: {
+        caseId: string;
+    };
+    query?: never;
+    url: '/audit-exception-cases/{caseId}';
+};
+
+export type GetAuditExceptionCaseErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    500: ProblemDetails;
+};
+
+export type GetAuditExceptionCaseError = GetAuditExceptionCaseErrors[keyof GetAuditExceptionCaseErrors];
+
+export type GetAuditExceptionCaseResponses = {
+    /**
+     * Case 详情
+     */
+    200: AuditExceptionCaseResponse;
+};
+
+export type GetAuditExceptionCaseResponse = GetAuditExceptionCaseResponses[keyof GetAuditExceptionCaseResponses];
+
+export type ClaimAuditExceptionCaseData = {
+    body?: never;
+    headers: {
+        /**
+         * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
+         */
+        'If-Match': string;
+    };
+    path: {
+        caseId: string;
+    };
+    query?: never;
+    url: '/audit-exception-cases/{caseId}/claim';
+};
+
+export type ClaimAuditExceptionCaseErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    500: ProblemDetails;
+};
+
+export type ClaimAuditExceptionCaseError = ClaimAuditExceptionCaseErrors[keyof ClaimAuditExceptionCaseErrors];
+
+export type ClaimAuditExceptionCaseResponses = {
+    /**
+     * 已认领，或 IN_PROGRESS 当前处理人使用匹配版本进行无副作用重试
+     */
+    200: AuditExceptionCaseResponse;
+};
+
+export type ClaimAuditExceptionCaseResponse = ClaimAuditExceptionCaseResponses[keyof ClaimAuditExceptionCaseResponses];
+
+export type ReassignAuditExceptionCaseData = {
+    body: {
+        assigneeActorId: string;
+    };
+    headers: {
+        /**
+         * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
+         */
+        'If-Match': string;
+    };
+    path: {
+        caseId: string;
+    };
+    query?: never;
+    url: '/audit-exception-cases/{caseId}/reassign';
+};
+
+export type ReassignAuditExceptionCaseErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    500: ProblemDetails;
+};
+
+export type ReassignAuditExceptionCaseError = ReassignAuditExceptionCaseErrors[keyof ReassignAuditExceptionCaseErrors];
+
+export type ReassignAuditExceptionCaseResponses = {
+    /**
+     * 已转派或转派至当前处理人的无副作用响应
+     */
+    200: AuditExceptionCaseResponse;
+};
+
+export type ReassignAuditExceptionCaseResponse = ReassignAuditExceptionCaseResponses[keyof ReassignAuditExceptionCaseResponses];
+
+export type CloseAuditExceptionCaseData = {
+    body: {
+        resolution: AuditExceptionCaseResolution;
+        /**
+         * 去除首尾空白后 1–500 Unicode code point；不得包含姓名、手机号等个人信息
+         */
+        reason: string;
+    };
+    headers: {
+        /**
+         * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
+         */
+        'If-Match': string;
+    };
+    path: {
+        caseId: string;
+    };
+    query?: never;
+    url: '/audit-exception-cases/{caseId}/close';
+};
+
+export type CloseAuditExceptionCaseErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    500: ProblemDetails;
+};
+
+export type CloseAuditExceptionCaseError = CloseAuditExceptionCaseErrors[keyof CloseAuditExceptionCaseErrors];
+
+export type CloseAuditExceptionCaseResponses = {
+    /**
+     * 已关闭 Case
+     */
+    200: AuditExceptionCaseResponse;
+};
+
+export type CloseAuditExceptionCaseResponse = CloseAuditExceptionCaseResponses[keyof CloseAuditExceptionCaseResponses];
+
+export type ReopenAuditExceptionCaseData = {
+    body: {
+        /**
+         * 去除首尾空白后 1–500 Unicode code point；不得包含姓名、手机号等个人信息
+         */
+        reason: string;
+    };
+    headers: {
+        /**
+         * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
+         */
+        'If-Match': string;
+    };
+    path: {
+        caseId: string;
+    };
+    query?: never;
+    url: '/audit-exception-cases/{caseId}/reopen';
+};
+
+export type ReopenAuditExceptionCaseErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    500: ProblemDetails;
+};
+
+export type ReopenAuditExceptionCaseError = ReopenAuditExceptionCaseErrors[keyof ReopenAuditExceptionCaseErrors];
+
+export type ReopenAuditExceptionCaseResponses = {
+    /**
+     * 已重开 Case
+     */
+    200: AuditExceptionCaseResponse;
+};
+
+export type ReopenAuditExceptionCaseResponse = ReopenAuditExceptionCaseResponses[keyof ReopenAuditExceptionCaseResponses];
 
 export type GetTaskData = {
     body?: never;

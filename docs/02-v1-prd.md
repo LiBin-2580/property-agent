@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 产品需求文档
 status: Active
-version: 1.1.17
+version: 1.1.18
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
 last_updated: 2026-10-03
-last_reviewed: 2026-09-30
+last_reviewed: 2026-10-03
 source_of_truth_for:
   - 完整 V1 产品范围
   - 用户角色与用户场景
@@ -274,13 +274,14 @@ V1 必须同时满足：
 
 ### 7.7 审计、通知与运营看板
 
-- `FR-OPS-001`：系统必须记录登录安全事件、数据导入、关键业务变更、Agent 决策、工具调用、自动动作、审批、拒绝、暂停、接管和恢复。内部账号创建、资料/角色更新、启用、停用、管理员重置密码和本人改密成功后必须记录 `IDENTITY` AuditEvent；针对内部账号变更接口的权限拒绝记录 `SECURITY` 域 `REJECTED` AuditEvent。普通输入校验失败和版本冲突不新增失败审计事件。
+- `FR-OPS-001`：系统必须记录登录安全事件、数据导入、关键业务变更、Agent 决策、工具调用、自动动作、审批、拒绝、暂停、接管和恢复。内部账号创建、资料/角色更新、启用、停用、管理员重置密码和本人改密成功后必须记录 `IDENTITY` AuditEvent；针对内部账号变更接口及 C05 Case 写接口的权限拒绝记录对应的 `SECURITY/REJECTED` AuditEvent。普通输入校验失败和版本冲突不新增失败审计事件。
 - `FR-OPS-002`：审计记录必须包含 Tenant、业务对象、操作者或 Agent、动作、风险等级、时间、结果和关联上下文，且普通业务用户不得修改或删除。
 - `FR-OPS-003`：经理必须能够按时间、业务对象、人员、Agent、风险等级和结果查询审计记录。
 - `FR-OPS-004`：内部用户必须在管理端“我的待办”中看到其角色可见范围内的待办，包括待处理对话、工单、验收、催缴任务和审批。可见范围为 ROLE-001 全域、ROLE-002 客服域、ROLE-003 计费与催缴域、ROLE-004 工单域；多角色取可见域并集，不得展示可见范围之外的项目。“我的待办”表示当前账号可处理的待办集合，V1 不提供逐条个人指派。
 - `FR-OPS-005`：业主必须在手机 Web 端看到发送给自己的消息、提醒和业务状态变化；V1 不承诺操作系统级推送。
 - `FR-OPS-008`：ROLE-001 可向当前可信 Tenant/Community 内符合 `BR-030` 的业主账号批量发送人工编写的物业公共服务站内公告。管理员先预览收件名单和数量，确认后异步受理；业主仅在本人 Web 消息页查看已写入本人收件箱的公告。该能力不发送短信、微信、邮件或系统推送，不创建客服对话，也不调用 Agent 或催缴发送入口。
 - `FR-OPS-009`：仅 ROLE-001 可将当前可信 Tenant/Community 范围内的审计事件导出为 CSV。请求必须指定半开时间区间并复用 `listAuditEvents` 业务筛选；导出最多 10,000 行，字段、公式注入处理、失败语义及操作审计按 `BR-032` 执行。文件仅作为本次同步 HTTP 响应返回，不在服务器持久化。
+- `FR-OPS-010`：仅 ROLE-001 可从其有权查看的 AuditEvent 详情人工创建并管理审计异常 Case；一个审计事件最多关联一个 Case，Case 提供待处理、处理中、已关闭及重开流程。处置原因、成功与拒绝审计、并发冲突、Tenant/Community 隔离和页面行为按 `BR-033` 执行。Case 为独立处置记录，不修改或删除 AuditEvent，不由 Agent 自动创建或变更。
 - `FR-OPS-006`：管理看板必须展示待处理工单、超时工单、欠费摘要、待审批动作、服务争议和 Agent 暂停状态，但不得把未经验证的商业目标当作实际收益。待审批汇总只计入当前账号在 `scope=pending` 审批队列中可见的待审批项目；多角色按既有可见范围并集计算，不得通过聚合数字披露不可见项目。
 - `FR-OPS-007`：审计页必须为 ROLE-001 提供 Tenant/Community 范围内最近六个 Asia/Shanghai 自然月（含当前未结束月份）的审计事件月趋势，以及最近连续 30×24 小时内“疑似异常登录账号”去重计数。月趋势使用单一服务端 `asOf`，统计半开区间 `[asOf 所在上海自然月及前五个月中最早月份的首日 00:00, asOf)` 内发生的审计事件；各月按 `occurredAt` 的 Asia/Shanghai 月份归桶，恰好等于 `asOf` 的事件不计入该响应。异常账号定义为存在至少 5 条 `actorType=STAFF`、`businessDomain=SECURITY`、`action=LOGIN_FAILED`、`result=FAILURE`、`objectType=internal_account` 且 `actorId=objectId` 非空事件，并且其中任意 5 条的最早与最晚 `occurredAt` 相差不超过 10 分钟；同一账号最多计 1。匿名/未知账号事件不计入账号数。该指标仅为审计筛查提示，不代表账号已被入侵，不自动冻结、通知或创建处置状态。无数据返回零值；查询失败必须呈现不可用，不得伪装为零。
 
@@ -336,6 +337,7 @@ V1 必须同时满足：
 - `BR-030`：批量公告只限物业公共服务与设施维修安排等非个案运营信息；不得用于营销、催缴、个案客服答复或 Agent 生成内容。ROLE-001 手工填写纯文本标题（1–100 字符）和正文（1–1000 字符），无附件、模板变量或外部渠道。受众可选整社区、当前社区的楼栋集合或显式账号集合；只纳入 ACTIVE 且在当前社区有生效房屋绑定的 OwnerAccount，同账号多房屋只收一份。显式账号集合中有停用/无有效绑定账号则整批 400，不静默剔除；未知或跨社区 ID 统一 404。管理员可预览完整收件名单与数量；提交时重新计算受众，若与预览指纹不一致则 409 `PREVIEW_STALE`，重新预览后才能确认；批次最多 1000 个不同账号，空受众或超量整批拒绝。提交后固定受众快照；执行前再次检查账号/绑定，已失效者记为 SKIPPED，不发消息。服务公告依据本产品的物业服务通知授权范围发送，V1 不提供退订；账号存在本身不代表营销授权，真实试点仍须按 §14 完成隐私和合规 Review。
 - `BR-031`：批量公告由 Java 异步可靠受理并逐账号处理，同 Tenant/Community 同时至多一批 RUNNING，任意两次成功受理至少间隔 10 分钟。受理请求必须有 Idempotency-Key；同键同请求重放返回同一批次且不重复生成收件记录，同键异请求返回 409 `IDEMPOTENCY_CONFLICT`。每项 PENDING→SENT/SKIPPED/FAILED；SENT 只表示站内收件记录已提交，不表示业主已读或外部送达。单项失败不阻断其他账号；仅暂时性基础设施故障自动重试，最多 3 次，已终态项目不再写入；本期不提供同批人工重试。无法继续时批次为 INTERRUPTED，未完成项保留 PENDING，并显示需要管理员重新预览这些账号、另建批次；旧任务不会再自动发送。所有项终态后批次为 COMPLETED，结果可为全成功、部分成功或全失败。批次登记、快照、任务及 `OWNER_NOTIFICATION_BATCH_CREATED` 审计同事务提交；完成/中断状态与对应汇总审计同事务提交。审计只记操作者、筛选范围摘要、批次 ID 和计数，不复制正文、手机号或完整收件名单。V1 批次、收件记录与正文不自动删除；进入真实试点前按 §14 确认保留、导出和删除规则。
 - `BR-032`：审计导出仅允许 ROLE-001，并始终使用服务端当前可信 Tenant/Community，不接受客户端 Tenant 标识。请求复用 `listAuditEvents` 的 `businessDomain`、`objectType`、`objectId`、`actorType`、`actorId`、`action`、`riskLevel`、`result`、`correlationId` 筛选，不接受分页参数；`from`、`to` 必填，按 `occurredAt >= from AND occurredAt < to` 过滤，要求 `from < to`、请求区间不超过连续 31×24 小时且 `from < asOf`。`asOf` 为服务端收到请求时刻，查询实际上界为 `min(to, asOf)`。完整匹配集超过 10,000 行时返回 422 `EXPORT_LIMIT_EXCEEDED`，不得返回部分文件。CSV 使用 UTF-8 BOM；仅输出 `id`、`occurredAt`、`businessDomain`、`actorType`、`action`、`riskLevel`、`objectType`、`objectId`、`fromState`、`toState`、`result`、`correlationId`，空值为空单元格；不得输出 actor/subject 身份字段、reason 或 context。单元格在去除用于检测的开头 ASCII 空格、制表符、回车和换行后若以 `= + - @` 开始，则在原值前加单引号，再按 CSV 规则转义。请求同步生成且仅随当前响应下载，不在对象存储或服务器文件系统持久化；重新下载必须重新鉴权、重新查询并重新审计。每个已认证 ROLE-001 导出请求（包括参数校验、超限和执行失败）写一条 `OPERATIONS/AUDIT_EVENTS_EXPORTED` AuditEvent，记录操作者、时间、时间范围、筛选字段名集合、结果、行数（无法计算时为空）和 correlationId；不记录筛选 UUID 值、导出行内容或文件内容。审计事件与 CSV 响应遵循先提交审计再发送响应体；审计写入失败时不返回 CSV，返回服务端错误。时间区间非法返回 400 `INVALID_EXPORT_RANGE`；身份验证/授权沿用 401/403。
+- `BR-033`：审计异常 Case 只允许 ROLE-001 操作，Tenant/Community 只从可信登录身份取得。ROLE-001 可从任一当前有权查看的 AuditEvent 手动建案；一个 Case 只关联一个 AuditEvent，`(tenant_id, community_id, source_audit_event_id)` 唯一。同事件并发/重复创建返回既有 Case（HTTP 200），不重复写创建审计；首次创建返回 HTTP 201。创建为 `OPEN` 且未分派。未分派 `OPEN` Case 才可认领，成功后变为 `IN_PROGRESS` 并分派给操作者；`IN_PROGRESS` 当前处理人的同请求重试返回当前 Case，不改版本、不新增审计；重开后仍分派的 `OPEN` 不可认领，须使用转派命令。已被他人认领时要求显式转派。已分派且未关闭的 Case（包括重开后仍有处理人的 `OPEN` Case）可显式转派；未分派 `OPEN` 不可转派，`CLOSED` 不可转派。转派只允许目标为同一可信 Tenant/Community 下 ACTIVE 且具 ROLE-001 的内部账号；转派不改变 Case 状态，同一处理人目标仅在 Case 可转派且目标当前仍符合资格时为无操作。`OPEN` 或 `IN_PROGRESS` 均可由 ROLE-001 关闭，必须提交 `FIXED` 或 `FALSE_POSITIVE` 结论及去除首尾空白后 1–500 个 Unicode code point 的原因；不得包含姓名、手机号等个人信息。关闭保留当前处理人。已关闭 Case 可由 ROLE-001 重开为 `OPEN`，须提交同样长度限制的原因；重开保留当前处理人，并清空当前态结论/关闭字段，历史由 AuditEvent 保留。所有 Case 更新命令要求携带当前版本 `If-Match`；版本不匹配始终返回 409 `VERSION_CONFLICT`，即使重试目标已达成；版本匹配时才进行状态/命令校验，非法状态边返回 409 `STATE_CONFLICT`。未知或跨 Tenant/Community 对象统一 404 `NOT_FOUND`。首次有效创建、认领、转派、关闭、重开分别追加一条 `OPERATIONS/SUCCESS` AuditEvent（action 见 Domain Model §7）；Case 变更和成功审计同事务，审计失败时整体回滚。`IN_PROGRESS` 当前处理人重复认领、可转派且目标仍符合资格时转派给当前处理人、重复创建均为无状态变化，不追加事件。已认证的 ROLE 拒绝和写操作的对象级隐藏拒绝追加脱敏 `SECURITY/REJECTED/AUDIT_EXCEPTION_MUTATION_REJECTED` AuditEvent，独立事务提交；拒绝审计失败返回服务端错误。普通字段校验失败、版本冲突和状态冲突不产生拒绝审计。原因存入 Case 当前关闭信息及相应 AuditEvent 的 `reason`，事件 `context` 只允许 Case/源事件标识、状态/处理人变化和结论，不复制源 AuditEvent 内容、context 或个人信息。V1 不批量、不删除/自动清理 Case，不开放 Agent 写入口；Case 列表/详情仅 ROLE-001 可读，其他角色沿用既有审计读取权限但不得读取 Case 处置字段。
 
 ## 10. 异常与降级要求
 
@@ -441,6 +443,7 @@ V1 必须同时满足：
 - `AC-041`：给定当前 Tenant/Community 中的业主账号，ROLE-001/002 仅能提交手机号字段编辑；其他内部角色返回 403，跨 Tenant/Community 目标按既有对象隐藏规则返回 404。手机号格式非法返回 400，已被另一账号使用返回 409 `DUPLICATE_KEY`；并发更新冲突返回 409 `VERSION_CONFLICT` 且不覆盖先提交的值，不要求客户端提供 `If-Match`。手机号发生变化时响应显示新手机号，旧手机号下全部 Session 失效，并产生恰好一条不含手机号原值的 `IDENTITY/SUCCESS/OWNER_ACCOUNT_UPDATED` AuditEvent（对象为 `owner_account`，context 仅含字段名 `phone`）；同值提交不撤销 Session、不新增审计。注入审计写入或 Session 撤销故障时，账号手机号与相关 Session 均保持变更前状态且不留下成功事件。页面验证只接受手机号；加载、保存、冲突、失败和成功反馈均可观察，不能编辑联系人、房屋绑定、主要缴费责任人关系、状态、密码或微信身份。
 - `AC-042`：给定同社区 3 个有效账号（其中一个绑定两套房）、一个停用账号与一个外社区账号，ROLE-001 预览整社区/楼栋/指定账号时仅看到符合条件的去重名单和数量，其他角色 403、跨 Tenant/Community 的对象不可见；显式指定停用或无有效绑定账号时整批 400 `INELIGIBLE_RECIPIENT`，指定未知或跨社区 ID 时统一 404。确认原预览后 API 返回 202 与 batchId；若受众在预览后变化则 409 `PREVIEW_STALE` 且无批次/消息；空/超 1000 人为 400；同社区已有 RUNNING 批次为 409，距上次成功受理不足 10 分钟为 429。逐项完成后，业主 Web 消息页只显示自己的公告；SENT 仅表示站内可见，账号在执行前失效则 SKIPPED。相同 Idempotency-Key/载荷重放不新增收件记录；同键异载荷 409。注入单项永久失败时其余项继续且进度显示失败数；注入暂时故障时最多重试 3 次、已 SENT 项不重复；耗尽后显示 INTERRUPTED/PENDING 和重新预览指引，不发生迟到重复发送。批次创建、完成或中断审计与对应状态原子，审计不含正文/手机号/名单；前端能区分 loading、空名单、过期预览、处理中、部分失败、受阻和查询失败，不把查询失败显示为成功。
 - `AC-043`：给定 ROLE-001 在可信 Tenant/Community 内提交合法时间区间与筛选，响应为 CSV UTF-8 BOM，事件集合仅含 `from <= occurredAt < min(to, asOf)` 且字段严格符合 BR-032 白名单，其他角色为 403、未认证为 401、跨 Tenant 数据不出现；超过 31×24 小时或 `from >= to` 返回 400 `INVALID_EXPORT_RANGE`。准备 10,000 条匹配事件时完整返回，准备 10,001 条时返回 422 `EXPORT_LIMIT_EXCEEDED` 且无 CSV 响应体。包含以空格/制表符后跟 `= + - @` 开始值的单元格均以单引号防护；CSV 引号、逗号和换行按 CSV 规则编码。每次已认证 ROLE-001 尝试产生且只产生一条 `OPERATIONS/AUDIT_EVENTS_EXPORTED`，包含允许的范围/筛选摘要与结果，不含筛选 UUID 值或导出内容；注入审计写入失败时不得返回 CSV。响应使用附件下载及 no-store；服务端不保留文件，重复请求重新鉴权并重新生成。
+- `AC-044`：给定当前可信 Tenant/Community 内的一条 ROLE-001 可见 AuditEvent，首次从事件详情创建 Case 返回 201/OPEN；重复或并发创建返回同一 Case（200）且只留一条创建审计。未登录返回 401，ROLE-002/003/004 对 Case API 写入返回 403 并依 BR-033 记录拒绝审计；未知或跨 Tenant/Community Case/Event 返回相同 404，不泄漏存在性。覆盖 OPEN 未分派认领、两个不同 ROLE-001 并发认领最多一方成功、IN_PROGRESS 当前处理人同版本重试无副作用、重开后已分派 OPEN 不可认领而可转派、显式转派仅接受同社区 ACTIVE ROLE-001、OPEN/IN_PROGRESS 关闭要求 FIXED/FALSE_POSITIVE 与 1–500 Unicode code point 原因、CLOSED 重开保留处理人并清空当前关闭信息；空白/超长/非法状态分别返回 400/409，任何陈旧 If-Match 均返回 409 `VERSION_CONFLICT`（包括目标已达成的无操作重试）。每个实际状态/归属变化仅有一条对应 AuditEvent，审计失败回滚 Case 写入；拒绝审计独立提交，拒绝审计失败返回服务端错误；普通校验、版本及状态冲突不新增拒绝审计。跨 Tenant/Community 的数据库读写受 FORCE RLS 保护；源事件只读且不可变，Case 无物理删除和自动清理。ROLE-001 可在独立 Case 队列按状态/处理人筛选、打开详情、返回源事件；列表/详情及创建/认领/转派/关闭/重开操作均有 loading、空态、错误、冲突、成功反馈。
 
 ## 13. 黄金场景验收脚本
 
@@ -542,3 +545,4 @@ V1 必须同时满足：
 - 2026-10-02：负责人批准 P016-B02-C06 仅编辑登录手机号、沿用 ROLE-001/002 与现有 409 乐观并发语义、不新增 If-Match；实际变更撤销旧手机号 Session 并与脱敏 `OWNER_ACCOUNT_UPDATED` 审计同事务提交。新增 BR-029/AC-041 并同步页面、领域、系统设计、OpenAPI、Quality、Traceability 和 C06 Spec（v1.1.15）。
 - 2026-10-02：负责人在 C09 完整建议规则包后指示“继续”；新增 FR-OPS-008、BR-030/031、AC-042，确认仅 ROLE-001 的物业服务 Web 站内公告、有效绑定受众、预览/异步结果、1000 人和 10 分钟限额、三次暂时故障重试、脱敏审计及 V1 不自动删除（v1.1.16）。
 - 2026-10-03：负责人确认 C10 整套建议规则；新增 FR-OPS-009、BR-032、AC-043，冻结仅 ROLE-001、31 天半开窗口、10,000 行、CSV 字段与公式注入防护、单次响应下载和导出审计语义（v1.1.17）。
+- 2026-10-03：负责人确认 C05 八项建议方案；新增 FR-OPS-010、BR-033、AC-044，冻结人工建案、单事件唯一关联、ROLE-001 状态机、原因限制、拒绝审计、If-Match、FORCE RLS、独立案件队列及无 Agent/批量/删除路径。复核明确重开后已分派 OPEN 不可认领，且所有过期 If-Match 优先返回 VERSION_CONFLICT（v1.1.18）。

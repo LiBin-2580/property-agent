@@ -1,12 +1,12 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.88.60
+version: 1.88.61
 owner: 李彬
 reviewers:
   - 曾旭辉
 last_updated: 2026-10-03
-last_reviewed: 2026-08-06
+last_reviewed: 2026-10-03
 source_of_truth_for:
   - 文档清单
   - 文档状态
@@ -49,15 +49,15 @@ related_documents:
 | 文档 | 权威范围 | 状态 | 负责人 |
 |---|---|---|---|
 | `docs/01-project-context.md` | 产品定位、用户、问题、长期边界和约束 | Active | 李彬 |
-| `docs/02-v1-prd.md` | 完整 V1 范围、需求和产品验收目标（Active v1.1.17；含 C10 FR-OPS-009/BR-032/AC-043） | Active | 李彬 |
-| `docs/03-product-design.md` | 页面、流程和交互状态（Active v1.1.21；含 C10 审计导出交互） | Active | 李彬 |
-| `docs/04-domain-model.md` | 实体、状态机和业务不变量（Active v1.1.8；含 C10 INV-018） | Active | 李彬 |
-| `docs/05-system-design.md` | 架构、模块、依赖和工程约束（Active v1.1.15；含 C10 同步 CSV 与审计先提交约束） | Active | 李彬 |
-| `docs/06-api-contract.yaml` | HTTP API 字段和协议（Active v1.1.25；含 C10 exportAuditEvents） | Active | 李彬 |
+| `docs/02-v1-prd.md` | 完整 V1 范围、需求和产品验收目标（Active v1.1.18；含 C05/C10 运营审计规则） | Active | 李彬 |
+| `docs/03-product-design.md` | 页面、流程和交互状态（Active v1.1.22；含 C05 Case 队列/详情及 C10 审计导出交互） | Active | 李彬 |
+| `docs/04-domain-model.md` | 实体、状态机和业务不变量（Active v1.1.9；含 C05 STATE-EXC-001/INV-019） | Active | 李彬 |
+| `docs/05-system-design.md` | 架构、模块、依赖和工程约束（Active v1.1.16；含 C05 数据隔离与事务设计） | Active | 李彬 |
+| `docs/06-api-contract.yaml` | HTTP API 字段和协议（Active v1.1.26；含 C05 Case API 与 C10 exportAuditEvents） | Active | 李彬 |
 | `docs/07-ai-agent-spec.md` | Agent 行为、工具权限、降级和评测（Active v1.3.7） | Active | 李彬 |
-| `docs/08-quality-spec.md` | 测试、质量门禁和验收方法（Active v1.4.23；含 C10 TEST-OPS-005） | Active | 李彬 |
+| `docs/08-quality-spec.md` | 测试、质量门禁和验收方法（Active v1.4.24；含 C05 TEST-SM-011/TEST-OPS-006 与 C10 TEST-OPS-005） | Active | 李彬 |
 | `docs/09-delivery-plan.md` | 完整 V1 里程碑和交付顺序 | Active | 李彬 |
-| `docs/traceability-matrix.md` | 需求到设计、API、验收和测试的映射（Active v1.1.23；含 C10 FR-OPS-009 追踪） | Active | 李彬 |
+| `docs/traceability-matrix.md` | 需求到设计、API、验收和测试的映射（Active v1.1.24；含 C05/C10 运营审计追踪） | Active | 李彬 |
 | `docs/design-system.md` | 三端“可信智能运营”视觉基线：Design Token、布局、Agent/Risk 语义与 Review 门禁（Active v2.1.1，含管理端原型局部规则及小程序基线） | Active | 李彬 |
 | `docs/coding-conventions.md` | Java、Python 与三端前端编码约定（含管理端局部 Token、小程序工程约定及截图 Review 纪律，Active v1.4.1） | Active | 李彬 |
 
@@ -88,7 +88,8 @@ related_documents:
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均完成，负责人接受验收豁免）
 - `docs/plans/completed/P014-admin-prototype-layout-refinement.md`（Archived v2.3.0；管理端 UI 升级视觉验收完成，功能复核缺口移交 P015/P016，2026-10-03 负责人确认归档）
 - `docs/plans/active/P015-admin-api-gap-review.md`（Active v1.2.3；P014-API-01～32 第二轮现状复核及负责人 Review 已通过；P016 API-32 隔离手验随后通过，不改变 Gap 分类快照）
-- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.9.19；B01 已关闭；B02 Phase 1–6 已完成；C08 Deferred；C10 完成自动化验证并归档，下一步 Phase 7 C05）
+- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.9.20；B01 已关闭；B02 Phase 1–6 已完成；C08 Deferred；C10 已归档；C05 Coding Ready）
+- `docs/plans/active/P016-B02-C05-audit-exception-lifecycle.md`（Active v0.1.0；C05 Active 文档传播与六维 Spec Review/Coding Readiness 通过；等待另行指派编码）
 - `docs/plans/completed/P016-B02-C10-audit-export-implementation.md`（Archived v0.5.0；C10 实施、TEST-OPS-005 自动化验证及负责人功能/视觉验收通过，2026-10-03 归档）
 - `docs/plans/completed/P016-B02-C09-owner-notification-implementation.md`（Archived v0.3.0；C09 编码、自动验证及负责人功能/视觉验收通过）
 - `docs/plans/completed/P016-B02-C07-owner-registration-statistics-implementation.md`（Archived v0.4.0；C07 实施、自动门禁、最终 Review 和负责人验收完成）
@@ -97,7 +98,7 @@ related_documents:
 - `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.2；业主端与维修端微信小程序首期已合入 main，正式录屏及 OSV 例外清理 Pending）
 - `docs/features/F001-owner-repair-miniapp.md`（Active；业主/维修微信小程序渠道增量需求 FR-MP-001～006）
 
-Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~V17、P007→V18~V20、P008→V21~V22、P009→V23~V24（已确认占用）、P016-B01-C03→V25（批次表）、V26（异步保留期调整）及 V27（FailedTask 批量人工 Retry 计数）；P016-B02-C09→V28（业主站内公告批次/收件项），见 `docs/PLANS.md` §2。
+Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~V17、P007→V18~V20、P008→V21~V22、P009→V23~V24（已确认占用）、P016-B01-C03→V25（批次表）、V26（异步保留期调整）及 V27（FailedTask 批量人工 Retry 计数）；P016-B02-C09→V28（业主站内公告批次/收件项）；P016-B02-C05→V29（审计异常 Case 与双域复合约束），见 `docs/PLANS.md` §2。
 
 关键业务决策：`docs/decisions/ADR-018-work-order-batch-reason-lifecycle.md`（Active；批量派单 reason 在 WorkflowTask 暂存、批次完成后清除；未完成任务可能无固定期限保留）；`docs/decisions/ADR-019-batch-assignment-manual-retry-limit.md`（Active；批量派单最多 3 次独立人工 Retry，其他任务策略不变）。
 

@@ -1,13 +1,13 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.23
+version: 1.1.24
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
 last_updated: 2026-10-03
-last_reviewed: 2026-09-29
+last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
   - 需求覆盖缺口与编码就绪逐行状态
@@ -149,7 +149,7 @@ related_documents:
 | FR-AGT-009 | BR-020、NFR-REL-002 | PAGE-AGT-002、FLOW-007 | ENTITY-OPS-001、ENTITY-OPS-003、STATE-FT-001 | listFailedTasks、takeoverFailedTask（Idempotency-Key + If-Match → FailedTaskConflictProblem 409）、retryFailedTask（Idempotency-Key + If-Match → FailedTaskRetryResponse 202 / FailedTaskConflictProblem 409）；businessDomain 角色裁剪；来源 SPI（AGENT_RUN/WORKFLOW_TASK 仅公开端口）；business key 冻结 | 全部（降级路径） | AC-023 | TEST-AGT-001（四态转换/并发幂等/businessDomain 角色裁剪）、TEST-REL-002（失败→接管/重试/冲突/跨域越权）、TEST-SM-010（FailedTask 状态机） | Ready |
 | FR-AGT-010 | BR-020、NFR-REL-001 | PAGE-AGT-002 | ENTITY-AGT-001、ENTITY-COL-001 | 全部写工具（幂等键） | 全部（幂等语义） | AC-023 | TEST-REL-001 | Ready |
 
-### 3.7 审计、通知与运营看板（FR-OPS-001~009）
+### 3.7 审计、通知与运营看板（FR-OPS-001~010）
 
 | FR | BR | PAGE/FLOW | ENTITY/STATE | API | AGENT | AC | TEST | 状态 |
 |---|---|---|---|---|---|---|---|---|
@@ -162,6 +162,7 @@ related_documents:
 | FR-OPS-007 | BR-001、INV-009 | PAGE-AUDIT-001 | ENTITY-OPS-002（只读聚合，不新增实体/状态） | getAuditEventStatistics（ROLE-001；按 `[asOf 所在上海自然月及前五个月中最早月份的首日 00:00, asOf)` 统计六个月趋势；30×24 小时疑似异常登录账号去重数；可信 Tenant/Community；共同 asOf） | 不适用 | AC-038 | TEST-OPS-003（覆盖窗口起点、asOf 等值排除与自然月归属） | Ready |
 | FR-OPS-008 | BR-030、BR-031、INV-017 | PAGE-ADM-006、PAGE-OWN-003、FLOW-009 | ENTITY-OPS-002/004/005、STATE-NOT-001 | previewOwnerNotificationBatch、createOwnerNotificationBatch、getOwnerNotificationBatch、listOwnerNotices | 不适用（人工 ROLE-001 发起，Java Worker 执行，不调用 Agent） | AC-042 | TEST-OPS-004 | Ready（实现、定向自动验证及负责人功能/视觉验收通过；全量 Web 另有既有无关断言失败） |
 | FR-OPS-009 | BR-032、INV-018 | PAGE-AUDIT-001 | ENTITY-OPS-002（只读导出，不新增实体/状态） | exportAuditEvents（POST；ROLE-001；可信 Tenant/Community；完整匹配集最多 10,000 行；CSV 白名单） | 不适用 | AC-043 | TEST-OPS-005 | Ready（规则和设计闭环；负责人完整 Child Spec Review 与 Coding Readiness 放行前不编码） |
+| FR-OPS-010 | BR-033、INV-019 | PAGE-AUDIT-001、PAGE-AUDIT-002、FLOW-010 | ENTITY-OPS-006、ENTITY-OPS-002、STATE-EXC-001 | listAuditExceptionCases、getAuditExceptionCase、createAuditExceptionCase、claimAuditExceptionCase、reassignAuditExceptionCase、closeAuditExceptionCase、reopenAuditExceptionCase | 不适用（纯人工 ROLE-001 操作，无 Agent/Worker 写入） | AC-044 | TEST-SM-011、TEST-OPS-006 | Coding Ready（负责人确认规则，Active 文档传播、Child Spec 六维 Review 与 Coding Readiness 均通过；尚未实施） |
 
 ### 3.8 P013 微信小程序渠道（FR-MP-001~006）
 
@@ -288,3 +289,4 @@ related_documents:
 - 2026-10-02：C09 站内公告规则传播，新增 FR-OPS-008、BR-030/031、INV-017、STATE-NOT-001、AC-042 与 TEST-OPS-004 映射；FR-OPS-005 加入本人公告列表。Ready 仅表示设计闭环，实施状态以 P016/CURRENT 为准（v1.1.20）。
 - 2026-10-03：C09 编码与自动化验证完成，负责人确认功能/视觉验收通过；FR-OPS-008 保持 Ready。全量 Web 的既有无关断言失败仍记录于 C09 evidence（v1.1.22）。
 - 2026-10-03：负责人确认 C10 审计导出规则；新增 FR-OPS-009、BR-032、INV-018、PAGE-AUDIT-001、exportAuditEvents、AC-043 与 TEST-OPS-005 追踪映射。设计映射 Ready；实施状态仍受 Child Spec Review/Coding Readiness 门槛控制（v1.1.23）。
+- 2026-10-03：负责人确认 C05 八项方案；新增 FR-OPS-010 到 BR-033、INV-019、PAGE-AUDIT-001/002、FLOW-010、ENTITY-OPS-006、STATE-EXC-001、7 个 Case API operationId、AC-044 与 TEST-SM-011/TEST-OPS-006 的完整追踪行。完成 Coding Readiness；实现等待负责人另行指派（v1.1.24）。

@@ -1,14 +1,14 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.25
+  version: 1.1.26
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
   last_updated: 2026-10-03
-  last_reviewed: 2026-09-30
+  last_reviewed: 2026-10-03
   source_of_truth_for:
     - HTTP API 字段与协议
     - 权限、状态、幂等与并发约定
@@ -22,12 +22,12 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.25
+  version: 1.1.26
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
 
-    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.25；每次契约修订递增。
+    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.26；每次契约修订递增。
 
     权威事实来源：
     - 需求与验收：docs/02-v1-prd.md
@@ -3380,6 +3380,218 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuditEventResponse'
+  /audit-events/{eventId}/exception-case:
+    post:
+      operationId: createAuditExceptionCase
+      tags: [audit]
+      summary: 从审计事件创建处置 Case
+      description: >
+        仅 ROLE-001 可从当前 Tenant/Community 内可见的 AuditEvent 人工建案。首次创建返回 201；
+        同事件重复或并发创建返回同一 Case（200），不重复追加创建审计。Tenant/Community 来自可信身份。
+        AuditEvent 不修改；未知/跨范围事件统一 404，并按 BR-033 记录脱敏拒绝审计。
+      x-roles: [ROLE-001]
+      security: [{ sessionAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/AuditEventIdParam' }
+      responses:
+        '201':
+          description: 新建 OPEN 未分派 Case
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditExceptionCaseResponse' }
+        '200':
+          description: 该事件已有关联 Case；返回既有记录且无副作用
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditExceptionCaseResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '500': { $ref: '#/components/responses/ProblemResponse' }
+  /audit-exception-cases:
+    get:
+      operationId: listAuditExceptionCases
+      tags: [audit]
+      summary: 查询审计异常 Case 队列
+      description: >
+        仅 ROLE-001 可用；Tenant/Community 从可信身份取得。未传 status 时返回 OPEN 与 IN_PROGRESS；
+        显式 status 可查询单一状态。按 updatedAt DESC、id DESC 稳定排序。列表仅包含安全的源事件摘要，
+        不返回 Case 当前原因或源事件 context。
+      x-roles: [ROLE-001]
+      security: [{ sessionAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/AuditExceptionCaseStatus' }
+        - name: assigneeActorId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: unassigned
+          in: query
+          description: 仅返回 assigneeActorId 为空的 Case；与 assigneeActorId 不能同时使用
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Case 分页队列
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditExceptionCasePage' }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '500': { $ref: '#/components/responses/ProblemResponse' }
+  /audit-exception-cases/{caseId}:
+    get:
+      operationId: getAuditExceptionCase
+      tags: [audit]
+      summary: 查看审计异常 Case 详情
+      description: 仅 ROLE-001 可读；仅返回最小源事件摘要和 Case 当前态，不返回源事件 context。Tenant/Community 来自可信身份。
+      x-roles: [ROLE-001]
+      security: [{ sessionAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/AuditExceptionCaseIdParam' }
+      responses:
+        '200':
+          description: Case 详情
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditExceptionCaseResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '500': { $ref: '#/components/responses/ProblemResponse' }
+  /audit-exception-cases/{caseId}/claim:
+    post:
+      operationId: claimAuditExceptionCase
+      tags: [audit]
+      summary: 认领审计异常 Case
+      description: >
+        仅未分派 OPEN 可认领。IN_PROGRESS 当前处理人使用匹配版本重试时返回当前记录且不改 version/审计；
+        重开后已分派 OPEN 不可认领，即使操作者是当前处理人也返回 STATE_CONFLICT。所有命令先比较 If-Match；
+        版本过期始终返回 VERSION_CONFLICT，包括 no-op 重试。成功更新和审计同事务。
+      x-roles: [ROLE-001]
+      security: [{ sessionAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/AuditExceptionCaseIdParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
+      responses:
+        '200':
+          description: 已认领，或 IN_PROGRESS 当前处理人使用匹配版本进行无副作用重试
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditExceptionCaseResponse' }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '500': { $ref: '#/components/responses/ProblemResponse' }
+  /audit-exception-cases/{caseId}/reassign:
+    post:
+      operationId: reassignAuditExceptionCase
+      tags: [audit]
+      summary: 转派审计异常 Case
+      description: >
+        仅可转派至同 Tenant/Community 下 ACTIVE 且具有 ROLE-001 的内部账号；目标不合格为 400 VALIDATION_FAILED。
+        仅已分派且未关闭的 OPEN/IN_PROGRESS Case 可转派；重开后已分派 OPEN 允许转派，未分派 OPEN/CLOSED 返回 STATE_CONFLICT。
+        转派不改变状态；在允许转派状态下，目标当前仍符合 ACTIVE ROLE-001 资格且 If-Match 匹配时，转派给当前处理人为无副作用成功。版本过期始终 VERSION_CONFLICT。
+        Case 与成功审计同事务。
+      x-roles: [ROLE-001]
+      security: [{ sessionAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/AuditExceptionCaseIdParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [assigneeActorId]
+              properties:
+                assigneeActorId: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 已转派或转派至当前处理人的无副作用响应
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditExceptionCaseResponse' }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '500': { $ref: '#/components/responses/ProblemResponse' }
+  /audit-exception-cases/{caseId}/close:
+    post:
+      operationId: closeAuditExceptionCase
+      tags: [audit]
+      summary: 关闭审计异常 Case
+      description: 仅 OPEN/IN_PROGRESS 可关闭；需要 FIXED 或 FALSE_POSITIVE 及 trim 后 1–500 Unicode code point 的原因。需 If-Match。
+      x-roles: [ROLE-001]
+      security: [{ sessionAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/AuditExceptionCaseIdParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [resolution, reason]
+              properties:
+                resolution: { $ref: '#/components/schemas/AuditExceptionCaseResolution' }
+                reason: { type: string, minLength: 1, maxLength: 500, description: 去除首尾空白后 1–500 Unicode code point；不得包含姓名、手机号等个人信息 }
+      responses:
+        '200':
+          description: 已关闭 Case
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditExceptionCaseResponse' }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '500': { $ref: '#/components/responses/ProblemResponse' }
+  /audit-exception-cases/{caseId}/reopen:
+    post:
+      operationId: reopenAuditExceptionCase
+      tags: [audit]
+      summary: 重开审计异常 Case
+      description: 仅 CLOSED 可重开至 OPEN；保留当前处理人并清空当前关闭字段，必填 trim 后 1–500 Unicode code point 原因。需 If-Match。
+      x-roles: [ROLE-001]
+      security: [{ sessionAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/AuditExceptionCaseIdParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 500, description: 去除首尾空白后 1–500 Unicode code point；不得包含姓名、手机号等个人信息 }
+      responses:
+        '200':
+          description: 已重开 Case
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditExceptionCaseResponse' }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '500': { $ref: '#/components/responses/ProblemResponse' }
   /tasks/{taskId}:
     get:
       operationId: getTask
@@ -4087,6 +4299,11 @@ components:
       schema: { type: string, format: uuid }
     AuditEventIdParam:
       name: eventId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    AuditExceptionCaseIdParam:
+      name: caseId
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -5970,6 +6187,68 @@ components:
             items:
               type: array
               items: { $ref: '#/components/schemas/AuditEventResponse' }
+    AuditExceptionCaseStatus:
+      type: string
+      enum: [OPEN, IN_PROGRESS, CLOSED]
+    AuditExceptionCaseResolution:
+      type: string
+      enum: [FIXED, FALSE_POSITIVE]
+    AuditExceptionCaseListItem:
+      type: object
+      additionalProperties: false
+      required: [id, sourceAuditEventId, sourceEvent, status, assigneeActorId, createdAt, updatedAt, version]
+      properties:
+        id: { type: string, format: uuid }
+        sourceAuditEventId: { type: string, format: uuid }
+        sourceEvent:
+          type: object
+          additionalProperties: false
+          required: [occurredAt, businessDomain, action, result]
+          properties:
+            occurredAt: { type: string, format: date-time }
+            businessDomain: { $ref: '#/components/schemas/BusinessDomain' }
+            action: { type: string }
+            result: { type: string, enum: [SUCCESS, FAILURE, REJECTED] }
+        status: { $ref: '#/components/schemas/AuditExceptionCaseStatus' }
+        assigneeActorId: { type: [string, "null"], format: uuid }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        version: { type: integer, minimum: 0 }
+    AuditExceptionCaseResponse:
+      type: object
+      additionalProperties: false
+      required: [id, sourceAuditEventId, sourceEvent, status, assigneeActorId, createdByActorId, resolution, reason, closedByActorId, closedAt, createdAt, updatedAt, version]
+      properties:
+        id: { type: string, format: uuid }
+        sourceAuditEventId: { type: string, format: uuid }
+        sourceEvent:
+          type: object
+          additionalProperties: false
+          required: [occurredAt, businessDomain, action, result]
+          properties:
+            occurredAt: { type: string, format: date-time }
+            businessDomain: { $ref: '#/components/schemas/BusinessDomain' }
+            action: { type: string }
+            result: { type: string, enum: [SUCCESS, FAILURE, REJECTED] }
+        status: { $ref: '#/components/schemas/AuditExceptionCaseStatus' }
+        assigneeActorId: { type: [string, "null"], format: uuid }
+        createdByActorId: { type: string, format: uuid }
+        resolution: { oneOf: [{ $ref: '#/components/schemas/AuditExceptionCaseResolution' }, { type: "null" }] }
+        reason: { type: [string, "null"], maxLength: 500 }
+        closedByActorId: { type: [string, "null"], format: uuid }
+        closedAt: { type: [string, "null"], format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        version: { type: integer, minimum: 0 }
+    AuditExceptionCasePage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/AuditExceptionCaseListItem' }
     AuditEventStatistics:
       type: object
       required: [asOf, timezone, monthlyEventCounts, suspectedAnomalyAccountCount, anomalyWindowStart]
@@ -6572,3 +6851,8 @@ x-revisions:
     日期: 2026-10-03
     内容: >-
       P016-B02-C10：明确导出时间和 UUID 筛选值的 400 校验响应；下载仍限定 ROLE-001，CSV 附件仅随本次响应返回。
+  - 版本: 1.1.26
+    日期: 2026-10-03
+    内容: >-
+      P016-B02-C05：新增 ROLE-001 审计异常 Case 创建、队列/详情、认领、转派、关闭和重开契约；
+      冻结唯一事件关联、If-Match、原因/结论、最小源事件摘要与成功/拒绝审计错误语义。

@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.1.15
+version: 1.1.16
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
 last_updated: 2026-10-03
-last_reviewed: 2026-10-02
+last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 系统架构、模块边界与依赖方向
   - 技术栈、数据隔离、持久化与工程约束
@@ -226,6 +226,7 @@ docs/
 
 1. 每个业务模块只暴露应用服务接口、命令/查询 DTO 和已发布领域事件；其他模块不得引用其 `internal` 实现或 Repository。
 2. `identity` 和 `property` 是基础模块；业务纵向模块只依赖它们公开的只读能力或标识类型。
+3. `operations` 模块拥有 C05 `AuditExceptionCase`、处置命令和查询；通过自身的审计事实与授权查询读取源 AuditEvent，不新增从 `identity`/`property` 返回 `operations` 的依赖。转派目标资格仅通过公开的内部账号资格端口验证 ACTIVE ROLE-001。
 3. `workflow` 负责需要单事务跨模块完成的动作，例如取消账单时同时终止催缴和失效审批。
 4. `agentbridge` 只负责 Runtime 连接、Tool API 和风险门禁；Python Agent Runtime 不拥有业务 Repository 或业务数据库权限。
 5. 业务模块不得依赖 Python Agent Runtime；需要触发 Agent 时在业务事务内写入 Outbox，投递失败不回滚已成立的业务事实。
@@ -281,6 +282,7 @@ actor_type + account_id + tenant_id + community_id + active_roles + data_scope
 
 - 所有适用的唯一约束包含 Tenant 或 Community 维度，例如房屋编号、手机号登录标识和有效账单业务键。
 - 外键优先携带租户维度，防止跨 Tenant 引用；Migration 必须为高风险表补充约束测试。
+- C05 `audit_exception_case` 对 `audit_event`、`community` 与内部账号使用 Tenant/Community 复合外键；源事件 ID 在 Tenant/Community 内唯一。表启用并强制 RLS，Policy 的 USING 和 WITH CHECK 均校验 tenant_id 与 community_id。
 - V1 单 Community 规则由数据库部分唯一索引或等价约束与应用校验共同保证。
 - 审计、任务、幂等和 Agent Run 同样携带 Tenant/Community，不设“系统任务默认全租户”后门。
 
@@ -309,6 +311,7 @@ actor_type + account_id + tenant_id + community_id + active_roles + data_scope
 ### 8.2 事务边界
 
 - 一个命令对应一个应用事务；事务内重新读取并校验权限、状态、版本和不变量。
+- C05 Case 的每个有效变更与唯一成功 AuditEvent 在同一事务提交；审计失败回滚 Case。已认证越权和对象隐藏拒绝经安全拒绝路径 `appendIsolated` 独立提交，失败时返回服务端错误。普通字段校验和 VERSION/STATE 冲突不产生拒绝 AuditEvent。
 - Payment 与全部 PaymentAllocation 原子提交；失败不更新任何账单余额。
 - 账单取消、有效催缴终止和待审批失效由 `workflow` 在同一事务完成。
 - Excel 确认按 ImportBatch 整批事务写入；解析和校验不占用长事务。
@@ -342,6 +345,7 @@ Message 原文、Payment、PaymentAdjustment、已确认 Bill 计算快照、Wor
 - 表、索引、约束、RLS Policy、数据库角色和必要参考数据均进入 Migration。
 - 生产变更先备份，在与生产同版本 PostgreSQL 上验证升级和回滚方案。
 - 破坏性 Schema 变更采用 expand/contract（先扩展兼容、迁移数据、再收缩）流程。
+- P016-B02-C05 保留 Migration V29，新增 `audit_exception_case` 当前态表、唯一源事件约束、复合 Tenant/Community 外键、状态/版本/原因检查、队列查询索引与 FORCE RLS Policy；不回填推断 Case、不改历史 Migration、不建 CaseHistory 表。为支持复合外键，V29 为既有 `audit_event` 与 `internal_account` 分别增加 `(tenant_id, community_id, id)` 唯一候选键；其 `id` 已全局唯一，实施前仍须校验现存数据并在同一 forward-only Migration（只前进迁移）落地。
 
 ## 9. 幂等、并发与一致性
 
@@ -357,6 +361,8 @@ Message 原文、Payment、PaymentAdjustment、已确认 Bill 计算快照、Wor
 ### 9.2 乐观并发
 
 修改业务对象必须携带版本，推荐通过请求字段或 `If-Match` 传输。版本不一致返回 `409 Conflict`，同时给出最新版本和安全错误码，不自动覆盖。
+
+C05 的 claim、reassign、close、reopen 命令全部要求 If-Match；所有命令先比较版本，陈旧版本始终返回 `409 VERSION_CONFLICT`，即使重试目标已达成；版本匹配后才校验状态和目标资格。唯一有效更新递增 Case version。`IN_PROGRESS` 当前处理人以匹配版本重复认领、可转派的未关闭 Case 在目标仍符合 ACTIVE ROLE-001 资格时指向当前处理人为明确 no-op，不递增 version、不写成功事件；重开后已分派 OPEN 不可认领，CLOSED 不可转派；其他非法状态边返回 `409 STATE_CONFLICT`。
 
 缴费承诺到期扫描与账单缴清事件按承诺行 `FOR UPDATE` 串行化。缴费事务沿用 `Bill → PaymentPromise` 锁序；daily scan 不反向锁 Bill，只锁定 PaymentPromise 后创建到期 WorkItem 并检查乐观更新结果。缴费赢得竞态时扫描不得创建 WorkItem；扫描先完成时，缴费在同一事务把承诺置为 `FULFILLED`、关联活跃 WorkItem 置为 `DONE` 并写审计。
 
@@ -433,6 +439,14 @@ Redis 能用于 Session、缓存、限流、分布式锁、任务队列和 Agent
 - 新表以 Migration 增量创建，均带 tenant_id/community_id、复合外键、索引及 FORCE RLS；batch 保存标题/正文一份，item 保存收件账号、状态与错误码，`UNIQUE(batch_id, owner_account_id)` 防重复。正文不进入 WorkflowTask payload、FailedTask 摘要、AuditEvent context、错误文本或日志。owner 公告列表按认证 ownerAccountId 与可信 Tenant/Community 只返回本人 SENT 项并关联 batch 取正文；其他账号猜 ID 不可读。
 - Worker 使用任务可信 Tenant/Community 建立 RLS 上下文，批次头锁协调同批执行。逐项新事务检查账号 ACTIVE 与有效绑定；失效写 SKIPPED，成功把 item 原子转 SENT，该行立即成为业主收件记录，可分类永久失败写 FAILED。已终态项在租约过期重领时直接跳过。暂时性数据库/审计故障使该项保持 PENDING，沿用 WorkflowTask 退避重试但此任务 maxAttempts=3；扩展 `TaskHandler` 的任务终失败钩子，在 `WorkerDispatcher.finalizeFailure` 的事务中与 FAILED/FailedTask 登记一起将批次及汇总审计原子转 INTERRUPTED。若终失败事务不可提交，租约到期重领时发现 attempts 已达上限，先查批次事实：已 COMPLETED 则仅补记 WorkflowTask 成功；否则只重试终失败登记，不再次执行逐项 handler。未完成项保留 PENDING，旧任务不会再次执行；同批无人工 Retry。所有项目终态时批次及汇总审计原子转 COMPLETED。终态审计不可写则保持原状态并在恢复路径重试，不以响应伪报完成。
 - V1 不新增外部发送服务、Redis 或消息队列；批次与收件项不自动清理。进入真实试点前遵循 PRD §14 补充隐私告知、保留、导出与删除设计。合同中的 SENT 是站内入箱，不存在设备送达或已读回执。
+
+### 10.7 P016-B02-C05 审计异常处置
+
+- Case 当前态归属 `operations` 模块，源 AuditEvent 保持只追加。仅 ROLE-001 可从其可见事件详情创建 Case，独立队列/详情只允许 ROLE-001；不改写审计查询角色域，不向 ROLE-002/003/004 返回 Case 处置字段。
+- Migration V29 新表 `audit_exception_case` 保存状态、唯一源事件、创建者、当前处理人、当前关闭结论/原因、关闭者、版本及时间元数据；唯一约束使每个可信事件最多一个 Case，源 AuditEvent、Community 和 InternalAccount 均以复合 Tenant/Community 外键约束。V29 为 `audit_event` 与 `internal_account` 增加复合候选键以支持这些引用。一个 Case 不额外建立历史表，所有处置历史来自同事务写入的 AuditEvent。
+- Case 的读写在每个事务设置可信 RLS 上下文；数据库 Policy 使用 FORCE RLS，application_role 无 DELETE 权限。Repository 和 Service 同时校验 Tenant/Community 与 ROLE-001；ACTIVE ROLE-001 目标验证通过 `operations.api` 发布、由 `identity` 实现的内部账号资格端口，不形成反向模块依赖。404 对象隐藏与数据库隔离互为防线。
+- 明确状态仅 OPEN、IN_PROGRESS、CLOSED；目标处理人限同 Community ACTIVE ROLE-001。重开后的 OPEN 可以保留处理人；已分派且未关闭的 Case 可以转派，未分派 OPEN 与 CLOSED 不可转派。原因 trim 后 1–500 Unicode code point，页面提示不得填写个人信息。版本更新、状态转换、无操作语义和成功/拒绝审计按 PRD BR-033 与 Domain Model STATE-EXC-001/INV-019。
+- 不引入 Agent Runtime、WorkflowTask、批量框架、告警或通知入口。源事件不自动判定为异常；Case 仅表示管理员决定跟进。
 
 ## 11. 文件与 Excel 导入
 
@@ -544,6 +558,7 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN | SUCCEEDED | FAILED | C
 - **P016-B02-C03 内部账号操作：** `InternalAccountApplicationService` 在既有 `identity` 事务中直接追加成功 `IDENTITY` AuditEvent；账号/角色数据库变更、账号启停或密码操作的 Session 撤销与审计原子提交，审计写失败整体回滚。仅针对内部账号变更端点的已认证 ROLE 拒绝，以及应用层隐藏对象拒绝，通过适用的安全拒绝路径调用 `appendIsolated` 写 `SECURITY/REJECTED`，action 为 `INTERNAL_ACCOUNT_MUTATION_REJECTED`，objectType 为 `internal_account_management`、objectId 为可信 Community ID，subjectActorId 为被拒绝操作者，context 仅含契约 operationId；目标对象仍按既有 404 隐藏策略响应，拒绝审计持久化失败时返回服务端错误。拒绝事件不记录原始路径参数、请求体或密码。普通验证、旧密码错误、版本冲突不新增失败事件。
 - C03 成功事件的 context 白名单仅包括 `changedFields`、`rolesAdded`、`rolesRemoved` 等非值摘要；状态转换放在 `fromState/toState`。显示名/手机号的新旧值、密码/hash/session、Session ID、完整请求体不得进入 AuditEvent。
 - **P016-B02-C10 审计导出审计：** 每个已认证 ROLE-001 的导出请求追加 `OPERATIONS/AUDIT_EVENTS_EXPORTED` AuditEvent。context 只含 from/to、筛选字段名集合、结果和行数；不含 actorId/objectId 等筛选 UUID 值、审计行或文件内容。该事件记录写入成功后才提交 CSV 响应；记录失败时返回服务端错误且不发送文件。实现须保证响应体开始发送前审计已提交；不新增导出任务表、对象存储对象或 Migration。
+- **P016-B02-C05 Case 审计：** Case 创建/认领/转派/关闭/重开分别记 `OPERATIONS/SUCCESS` 的 `AUDIT_EXCEPTION_CASE_CREATED/CLAIMED/REASSIGNED/CLOSED/REOPENED`，对象类型 `exception_case`，objectId 与 correlationId 为 Case ID。context 只含源 AuditEvent 引用、状态、处理人标识与关闭结论等白名单，不复制源 context 或个人信息；reason 使用 AuditEvent 独立 reason 字段并限 500 code point。成功变更与成功事件同事务；ROLE 拒绝/对象隐藏拒绝以 `SECURITY/REJECTED/AUDIT_EXCEPTION_MUTATION_REJECTED` 通过 `appendIsolated` 写入；写入失败返回服务端错误，且拒绝上下文不含客户端猜测对象 ID。校验、版本与状态冲突不追加拒绝事件。
 
 ### 14.2 最小运行观测
 
@@ -748,3 +763,4 @@ Blocking：
 - 2026-10-03：按负责人确认修订受众端口方向：窄端口声明于 operations.api、identity/property 分别实现，operations 不反向依赖这两个模块，避免现有依赖环（v1.1.14）。
 
 - 2026-10-03：新增 C10 同步审计 CSV 响应和审计先提交约束；导出不使用对象存储、临时文件或 Migration（v1.1.15）。
+- 2026-10-03：C05 设计传播：operations 负责 Case 当前态，预留 V29 复合外键/FORCE RLS；冻结显式状态操作、If-Match 版本优先、状态合法时的 no-op、成功审计原子提交及拒绝审计独立事务，不引入 Agent/批量路径（v1.1.16）。

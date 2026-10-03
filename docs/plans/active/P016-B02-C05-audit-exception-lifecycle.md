@@ -1,0 +1,248 @@
+---
+title: P016-B02-C05 审计异常 Case 生命周期实施计划
+plan_id: P016-B02-C05
+status: Active
+version: 0.1.0
+owner: 李彬
+reviewers:
+  - 曾旭辉
+created_at: 2026-10-03
+last_updated: 2026-10-03
+scope:
+  - 按已确认并传播的 C05 Active 规则，实现审计异常 Case 的建案、队列、详情与人工处置
+  - 建立新 Case 表、可信租户/社区复合引用、状态并发控制和成功/拒绝审计
+  - 完成 TEST-SM-011、TEST-OPS-006、受影响回归和负责人功能/视觉验收
+out_of_scope:
+  - 修改或删除既有 AuditEvent
+  - 自动发现/自动创建 Case、Agent 写操作、批量处置或 Case 物理删除
+  - 扩大 C05 以外 Candidate 或改变 P016 Phase 顺序
+governing_document: docs/PLANS.md
+related_documents:
+  - docs/CURRENT.md
+  - docs/00-index.md
+  - docs/plans/active/P016-admin-api-implementation-roadmap.md
+  - tasks/P016-B02-identity-and-operations-audit.md
+  - tasks/P016-B02-C05-audit-exception-lifecycle.md
+  - docs/02-v1-prd.md
+  - docs/03-product-design.md
+  - docs/04-domain-model.md
+  - docs/05-system-design.md
+  - docs/06-api-contract.yaml
+  - docs/08-quality-spec.md
+  - docs/traceability-matrix.md
+  - docs/design-system.md
+  - docs/coding-conventions.md
+---
+
+# P016-B02-C05 审计异常 Case 生命周期实施计划
+
+## 1. 目标与最终结果
+
+为 ROLE-001 管理员提供一套可追溯的人工审计异常处置闭环：从可见审计事件建案，在专用队列中认领或转派、关闭、重开，并能从 Case 详情返回源事件。处置过程不改写 AuditEvent，权限和数据边界由服务端与 PostgreSQL 强制执行。
+
+本计划只在编码智能体接手后实施。当前文档任务的完成条件是 C05 Child Spec 达到 Coding Ready；代码、Migration、生成 Client 和实现测试均尚未开始。
+
+## 2. 当前工作区状态
+
+- 2026-10-03：负责人确认 C05 D1–D8 八项建议；对应 PRD、Product Design、Domain Model、System Design、OpenAPI、Quality、Traceability 已传播并保持 Active。
+- C05 Child Spec 已完成六维 Review，Coding Readiness 为 Ready；Batch B02 Phase 1–6 已关闭，C05 是 Phase 7 当前项。
+- 现有运行时基础：`audit_event` 在 V23 建立并由 `AuditEventService` 写入；`internal_account` 在 V4 建立；`operations.api` 与 `identity` 的依赖边界按 System Design §7 执行。
+- 当前分支和工作树状态由接手者在实施前重新核实；本计划不假设代码工作区干净，不覆盖他人修改。
+- 尚无 C05 业务代码、V29 Migration 或自动化验证结果。本计划不把文档 Review 等同于实现完成。
+
+## 3. 工作范围与明确不包含内容
+
+### 范围
+
+- 新建审计异常 Case 当前态数据、7 个 OpenAPI operation、服务端授权/事务/API、ROLE-001 管理端入口、队列、详情和动作。
+- 用 V29 前向 Migration 增加支持复合引用的候选键及 `audit_exception_case` 表、约束、索引和 FORCE RLS。
+- 按 D1–D8 固定建案唯一性、角色、状态、原因、审计、错误、Schema/RLS 和页面流程。
+
+### 不包含
+
+- 不修改、删除、补写或复制既有 AuditEvent 内容；不新增 CaseHistory 表。
+- 不启用 Agent、定时规则、批量操作、物理删除；不改变 AuditEvent 原有角色读取范围。
+- 不改 C08 Deferred 或 P016 中其他 Candidate，不关闭整个 B02。
+- 不把自动化门禁通过视为负责人视觉/功能验收通过。
+
+## 4. 关键约束与权威事实来源
+
+- 需求、业务规则与验收：`docs/02-v1-prd.md` 的 `FR-OPS-010`、`BR-033`、`AC-044`。
+- 页面和流程：`docs/03-product-design.md` 的 `PAGE-AUDIT-001/002`、`FLOW-010`。
+- 实体、状态机与不变量：`docs/04-domain-model.md` 的 `ENTITY-OPS-006`、`STATE-EXC-001`、`INV-019`。
+- 架构、模块与数据隔离：`docs/05-system-design.md` §5.2、§7、§8、§9、§10.7、§14。
+- HTTP 契约：Active `docs/06-api-contract.yaml` 中 C05 的七个 operation。客户端 Tenant/Community 不可信，始终取服务端上下文。
+- 测试映射：`docs/08-quality-spec.md` 的 `TEST-SM-011`、`TEST-OPS-006`；追踪映射见 `docs/traceability-matrix.md`。
+- 前端视觉和编码约定：管理端沿用 `docs/design-system.md` §6.1 Token 与 `docs/coding-conventions.md` §2/§4；不新增颜色或生产依赖。
+- Agent Spec 无 C05 Agent 变化；本计划不添加 Agent 工具或写入口。
+- 技术栈、Migration、Session、Problem Details、模块方向遵循 Active System Design 和现有实现，不自行引入生产依赖。
+- Migration 编号已全局登记：C05 仅使用 V29；forward-only，不修改 V23/V28 或其他既有 Migration。
+
+## 5. 目标文件与目录
+
+### 后端与数据库
+
+- `apps/server/src/main/resources/db/migration/V29__audit_exception_case.sql`
+- `apps/server/src/main/java/com/propertyagent/server/operations/domain/AuditExceptionCase.java`
+- `apps/server/src/main/java/com/propertyagent/server/operations/api/ExceptionCaseAssigneeEligibilityPort.java`
+- `apps/server/src/main/java/com/propertyagent/server/operations/dto/AuditExceptionCaseResponse.java`
+- `apps/server/src/main/java/com/propertyagent/server/operations/dto/AuditExceptionCasePage.java`
+- `apps/server/src/main/java/com/propertyagent/server/operations/dto/AuditExceptionCaseListItem.java`
+- `apps/server/src/main/java/com/propertyagent/server/operations/repository/AuditExceptionCaseMapper.java`
+- `apps/server/src/main/java/com/propertyagent/server/operations/repository/AuditExceptionCaseRepository.java`
+- `apps/server/src/main/java/com/propertyagent/server/operations/repository/AuditExceptionCaseRepositoryImpl.java`
+- `apps/server/src/main/java/com/propertyagent/server/operations/application/AuditExceptionCaseService.java`
+- `apps/server/src/main/java/com/propertyagent/server/operations/application/AuditExceptionCaseServiceImpl.java`
+- `apps/server/src/main/java/com/propertyagent/server/operations/controller/AuditExceptionCaseController.java`
+- `apps/server/src/main/java/com/propertyagent/server/identity/application/InternalAccountApplicationService.java`
+- `apps/server/src/main/java/com/propertyagent/server/config/SecurityConfig.java`
+
+### OpenAPI 生成 Client 与管理端
+
+- 以 `docs/06-api-contract.yaml` 为源生成 `packages/api-client/src/generated/`，不得手改生成物。
+- `apps/web/src/admin/audit/AuditEventPage.vue`
+- `apps/web/src/admin/audit/AuditExceptionCasesPage.vue`
+- `apps/web/src/router/index.ts`
+- `apps/web/src/layouts/AdminLayout.vue`
+
+### 自动化验证
+
+- `apps/server/src/test/java/com/propertyagent/server/operations/AuditExceptionCaseIntegrationTest.java`
+- `apps/server/src/test/java/com/propertyagent/server/operations/AuditExceptionCasePostgreSQLIntegrationTest.java`
+- `apps/web/src/__tests__/audit-exception-cases.spec.ts`
+- 必要时修改既有 Security/审计测试夹具；新增文件须与上述 Active Quality Spec 对齐。
+
+## 6. 实施步骤与里程碑
+
+每步在仓库根目录 `D:\Development\summer_holiday\项目二` 执行；进入实施前再次读取 `AGENTS.md`、`docs/CURRENT.md`、本计划及 `git status --short`。
+
+### M1：契约和生成 Client
+
+1. 确认 OpenAPI 中七个 operation、角色扩展、必需 `If-Match`、筛选互斥、响应码和问题详情码均与 C05 Spec 一致。
+2. 运行 `npm run check:openapi`。
+3. 运行 `npm run generate -w @property-agent/api-client` 生成 Client，再运行 `npm run check:client` 验证生成确定性。
+
+**可观察结果：** OpenAPI lint 成功；Client 包含七个 operation 和对应输入/输出类型；重复生成无差异。
+
+### M2：V29 数据层与隔离
+
+1. 只新增 V29：为 `audit_event`、`internal_account` 增加 `(tenant_id, community_id, id)` 候选键；建立 Case 表、唯一源事件、复合外键、状态/原因约束及两个队列索引。
+2. 启用并 FORCE RLS；USING/WITH CHECK 均校验当前 Tenant/Community；`application_role` 无 DELETE 权限。
+3. 实现后运行 `./mvnw -f apps/server/pom.xml verify`，包括从空库、现有 V28 增量升级和跨租户/社区隔离用例。
+
+**可观察结果：** 全量 Migration 成功；重复源事件和越域复合引用被数据库拒绝；SELECT/INSERT/UPDATE 受 RLS 约束，DELETE 被拒绝。
+
+### M3：服务端权限、状态与审计
+
+1. 在 operations 定义资格端口，由 identity 实现同社区 ACTIVE ROLE-001 检查；依赖保持单向，不从 operations 引用 identity 内部实现。
+2. 实现 Case 查询和命令，状态/版本校验与更新事务原子；成功 AuditEvent 与写操作同事务提交。
+3. 让 ROLE-001～004 的已认证 C05 写请求可到达 application 授权边界，ROLE-002/003/004 拒绝时经独立事务留下脱敏拒绝审计；ROLE-005/匿名按既有管理端边界阻止。
+4. 对象未知/跨域写隐藏为 404，普通输入错误、状态/版本冲突不写拒绝事件；审计失败不得伪报成功。
+
+**可观察结果：** HTTP 权限矩阵、201/200 幂等建案、状态转换、409 冲突、拒绝审计和审计失败回滚均符合 `BR-033`。
+
+### M4：管理端队列与详情
+
+1. 用事件详情入口建案/打开既有 Case；新增 ROLE-001 队列/详情、未分派或处理人筛选、源事件链接和处置审计时间线。
+2. 实现认领、转派、关闭、重开交互；每个更新携带当前 `If-Match`，409 保留用户输入且不自动重试。
+3. 提供 loading、empty、validation、permission、404、409、500 和 audit failure 状态；不显示源事件 context，不增加 Agent、批量或删除入口。
+
+**可观察结果：** 使用 ROLE-001 能完成闭环并追溯原事件；ROLE-002/003/004 不显示 Case 菜单、队列或处置字段。
+
+### M5：自动验证与人工验收
+
+1. 完成 TEST-SM-011、TEST-OPS-006 和受影响回归，运行 `npm run verify`、`npm run check:openapi`、`npm run check:client`；记录各门禁真实结果和必要证据。
+2. 使用管理端实际页面按 Spec 的角色、创建、冲突、失败和跨域场景验收；负责人进行功能/视觉验收。
+3. 自动门禁与负责人验收分别记录；任一未完成时 Phase 7 和 B02 均保持打开。
+
+**可观察结果：** AC-044 映射的自动与人工验收有可复核证据；无失败门禁被标为通过。
+
+## 7. 编码就绪门禁
+
+实施开始前须满足：
+
+- C05 Child Spec 通过六维 Review 并标为 Coding Ready；相关稳定文档均为 Active。
+- 七项 D1–D8 已确认；无未关闭业务 Blocking，V29 已在 `docs/00-index.md` 和 `docs/PLANS.md` 登记。
+- 实施者已核实工作区并保护既有修改；本计划列出的路径与实际代码结构如有差异，先记录具体差异并按 Active 文档决定是否调整，不能临场改业务语义。
+- 当前已满足。本计划创建后，工作应由负责人另行指派；本轮 Codex 不实施代码。
+
+## 8. 变更传播规则
+
+- 业务规则变化先改 PRD，再按 `product-doc-driven-design` 的 document map 传播到 Design、Domain、System、OpenAPI、Quality、Traceability；必要时重新 Review 和 Coding Readiness。
+- API 以 OpenAPI 为唯一事实源，修改后重新生成 Client 并检查确定性。
+- 数据结构只通过 V29 forward-only Migration 实施；不得编辑历史 Migration；Migration 冲突须在合并前调整未发布计划并更新索引。
+- 进度变化更新本计划、C05 Child Spec、B02 Batch Spec、P016 路线图和 `docs/CURRENT.md`；只有达到交付条件的用户可见变化才更新 `CHANGELOG.md`。
+- 完成验收后再归档计划与 Child Spec；实施未验收前不得关闭 Phase 7 或 B02。
+
+## 9. 验证与人工验收方案
+
+### 自动化
+
+- OpenAPI：在仓库根运行 `npm run check:openapi`；预期 lint 成功。
+- Client：运行 `npm run generate -w @property-agent/api-client`，再运行 `npm run check:client`；预期生成稳定且工作树无生成差异。
+- Java：在仓库根运行 `./mvnw -f apps/server/pom.xml verify`；预期 TEST-SM-011、TEST-OPS-006 与既有适用测试全绿，Migration 空库及增量升级通过。
+- Web：按 `apps/web/package.json` 中既有测试/typecheck/lint/build scripts 运行；预期新增 C05 页面用例和相关既有门禁通过。
+- 最终：仓库根运行 `npm run verify`、`npm run check:openapi`、`npm run check:client`；以退出码和完整摘要记录结果。
+- 本任务文档阶段未运行上述自动化或实现测试；它们全部属于后续实施责任。
+
+### 负责人实际页面验收
+
+1. 以 ROLE-001 打开审计事件详情，首次建案看到 OPEN 未分派 Case；重复创建打开同一 Case。
+2. 在 Case 队列分别按状态、未分派和处理人筛选；由一名 ROLE-001 认领，另一名 ROLE-001 刷新后只能显式转派。
+3. 关闭必须选择结论并填写有效原因；重开后原因要求再次满足，原处理人保留，既有审计时间线仍可查。
+4. 模拟过期 If-Match，页面保留填写内容、提示冲突并要求刷新，不自动提交。
+5. 以 ROLE-002/003/004 确认无 Case 读取入口；原审计读取权限保持；以 ROLE-005/匿名确认被既有管理端认证边界阻止。
+6. 对未知/跨 Tenant 或 Community 的 Case、源事件和转派目标确认统一隐藏响应，不暴露是否存在。
+
+负责人视觉验收在 `1440 × 900` 视口下截图复核，使用 `docs/design-system.md` §6.1 现有管理端 Token 与 `docs/coding-conventions.md` §4 的 scoped 样式规则，不在页面硬编码颜色或间距；自动化结果不代替人工验收。
+
+## 10. 风险与恢复方式
+
+| 风险 | 预防与恢复 |
+|---|---|
+| V29 复合候选键或外键与既有数据冲突 | 发布前验证唯一性；只新增 forward-only Migration。失败时停止发布并修复新迁移，不改 V23/V28，不启用 out-of-order。 |
+| 唯一竞争导致重复创建审计 | 只有成功插入 Case 的事务写创建事件；唯一冲突路径读取现有 Case，不写第二条事件。 |
+| SecurityFilterChain 提前 403 导致角色拒绝无审计 | 对 ROLE-001～004 只放行到 C05 application 授权；实际通过 SecurityFilterChain 的集成用例验证。 |
+| 审计失败导致状态与审计不一致 | 成功事件与 Case 更新同事务；拒绝审计使用独立事务。故障测试后检查业务态与审计态。 |
+| RLS 或复合 FK 越域 | 从可信会话构造范围；数据库复合引用和 FORCE RLS 双重约束；失败时保留隔离，不退化成仅应用过滤。 |
+| operations/identity 模块依赖环 | operations.api 声明资格端口、identity 实现；Modulith 验证失败则调整接口归属，不引入反向内部依赖。 |
+| 用户原因或源事件隐私泄露 | API 响应和 AuditEvent context 严格白名单；不复制源 context；500/501 code point、敏感字段断言失败即阻止验收。 |
+| 应用回退时 Migration 已执行 | 备份后发布；应用回滚保留 V29 schema，不手工删除数据或 downgrade；按 Flyway failed migration 修复流程恢复。 |
+
+## 11. 进度
+
+- [x] 2026-10-03：D1–D8 获负责人确认，Active 文档传播和 C05 六维 Review/Coding Readiness 完成。
+- [x] 2026-10-03：完成执行文件清单、实施顺序、自动与人工验收方案、风险恢复措施；V29 已登记。
+- [ ] 后续受指派编码智能体：M1–M5 尚未开始；本轮不执行。
+
+## 12. 发现与意外
+
+- 既有 `audit_event` V23 与 `internal_account` V4 只有单列 `id` 主键。D7 要求 Tenant/Community 复合引用，因此 V29 必须增加 `(tenant_id, community_id, id)` 候选键，再由 Case 复合外键引用。
+- 既有 SecurityConfig 对审计读取开放 ROLE-001～004；若 C05 POST 仅在过滤器层要求 ROLE-001，其他已认证角色会提前 403，无法完成负责人确认的 SECURITY/REJECTED 审计。必须让这些请求到达 application 授权层。
+- 重开保留 assignee，因此 Case 可以处于已分派 OPEN；这个状态允许转派但不能认领，已在 Domain、页面、API 和测试规则中明确。
+- 用户确认的业务规则没有为 Case 引入 Agent 行为、额外消息通道或自动规则。
+
+## 13. 决策日志
+
+| 日期 | 决策 | 依据与影响 |
+|---|---|---|
+| 2026-10-03 | D1–D8 均按已确认的推荐方案实施。 | 负责人确认；规则已传播到七份 Active 产品/工程文档及 C05 Spec。 |
+| 2026-10-03 | C05 使用 V29；新增双域候选键和 Case 复合引用，历史审计保持不可变。 | 既有 V23/V4 schema 与 D7 数据隔离要求。 |
+| 2026-10-03 | C05 不接入 Agent、批量动作或物理删除。 | `FR-OPS-010`、`BR-033`、Coding Ready C05 Child Spec。 |
+| 2026-10-03 | 本轮停止在 Coding Ready，不实施业务代码与自动测试。 | 负责人明确交给其他智能体执行。 |
+
+## 14. 结果与复盘
+
+### 当前规格阶段结果
+
+- C05 Active 规则已完成传播；七个 API operation、V29 Schema 约束、服务事务、权限拒绝审计、页面行为和 AC-044 测试均可直接作为实施输入。
+- Child Spec 六维 Review 和 Coding Readiness 通过，达到向编码智能体交接条件。
+- 业务代码、Migration、Client 生成、自动测试和负责人功能/视觉验收均未执行；不宣称 C05 或 Phase 7 已交付/关闭。
+
+### 实施后的结果记录
+
+后续实施者应按实际证据填写提交/PR、执行命令与结果、人工验收、剩余风险和复盘；在所有门槛通过前保持本计划 Active。
+
+## 15. 修订记录
+
+- 2026-10-03：创建 C05 实施 ExecPlan；同步确认方案、Active 文档传播、V29 预留、实施文件、验证门槛与负责人验收要求。状态为 Active，等待另行指派编码。
