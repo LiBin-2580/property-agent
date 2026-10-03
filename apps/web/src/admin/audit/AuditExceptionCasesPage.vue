@@ -86,14 +86,23 @@ async function loadCandidates() {
   }
 }
 
-async function openDetail(caseId: string) {
+/** 清空动作表单：仅在进入新 Case 或操作成功后调用；冲突刷新必须保留用户输入。 */
+function resetActionForm() {
+  reassignTarget.value = ''
+  closeResolution.value = 'FIXED'
+  closeReason.value = ''
+  reopenReason.value = ''
+}
+
+/** 打开或刷新 Case 详情；preserveForm=true 用于冲突恢复，保留已填写的动作输入。 */
+async function openDetail(caseId: string, options: { preserveForm?: boolean } = {}) {
   detailVisible.value = true
   detailLoading.value = true
   detail.value = null
   timeline.value = []
-  closeReason.value = ''
-  reopenReason.value = ''
-  reassignTarget.value = ''
+  if (!options.preserveForm) {
+    resetActionForm()
+  }
   try {
     const { data } = await getAuditExceptionCase({ path: { caseId } })
     detail.value = data ?? null
@@ -120,7 +129,8 @@ async function runAction(caseId: string, action: () => Promise<unknown>, success
   } catch (error) {
     if (isStateOrVersionConflict(error)) {
       await load()
-      await openDetail(caseId)
+      // 冲突恢复：只刷新详情，保留已填写的关闭/重开/转派输入，不自动重放写命令
+      await openDetail(caseId, { preserveForm: true })
       ElMessage.warning(errorMessage(error, 'Case 已被他人更新，请基于最新版本重试'))
     } else {
       ElMessage.error(errorMessage(error, '操作失败'))

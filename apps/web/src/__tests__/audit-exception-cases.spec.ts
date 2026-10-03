@@ -49,9 +49,17 @@ describe('审计异常处置队列与详情', () => {
 
   it('冲突时保留填写内容、刷新详情且不自动重放', () => {
     expect(exceptionPageSource).toContain('isStateOrVersionConflict(error)')
-    expect(exceptionPageSource).toContain('await openDetail(caseId)')
     expect(exceptionPageSource).toContain('请基于最新版本重试')
     expect(exceptionPageSource).not.toContain('retry(')
+
+    // 冲突分支必须用 preserveForm 刷新详情，不能重置动作表单（回归防护）
+    const conflictAt = exceptionPageSource.indexOf('isStateOrVersionConflict(error)')
+    const conflictBranch = exceptionPageSource.slice(conflictAt, conflictAt + 400)
+    expect(conflictBranch).toContain('openDetail(caseId, { preserveForm: true })')
+
+    // 表单重置只允许在不保留时发生
+    expect(exceptionPageSource).toContain('if (!options.preserveForm)')
+    expect(exceptionPageSource).toContain('function resetActionForm()')
   })
 
   it('动作按当前状态与归属显示', () => {

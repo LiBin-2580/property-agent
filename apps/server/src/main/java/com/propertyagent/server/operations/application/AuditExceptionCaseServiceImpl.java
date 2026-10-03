@@ -205,10 +205,11 @@ public class AuditExceptionCaseServiceImpl implements AuditExceptionCaseService 
     public AuditExceptionCaseResponse close(UUID caseId, long expectedVersion, String resolution, String reason) {
         TenantContext ctx = requireContext();
         requireRole001ForWrite(ctx, "closeAuditExceptionCase");
+        AuditExceptionCase current = loadForWrite(ctx, caseId, "closeAuditExceptionCase");
+        // 所有命令先比较 If-Match：过期版本优先 409，再校验结论/原因格式
+        requireVersion(current, expectedVersion);
         String resolutionValue = validateResolution(resolution);
         String reasonValue = validateReason(reason);
-        AuditExceptionCase current = loadForWrite(ctx, caseId, "closeAuditExceptionCase");
-        requireVersion(current, expectedVersion);
 
         if (!AuditExceptionCase.STATUS_OPEN.equals(current.getStatus())
                 && !AuditExceptionCase.STATUS_IN_PROGRESS.equals(current.getStatus())) {
@@ -234,9 +235,10 @@ public class AuditExceptionCaseServiceImpl implements AuditExceptionCaseService 
     public AuditExceptionCaseResponse reopen(UUID caseId, long expectedVersion, String reason) {
         TenantContext ctx = requireContext();
         requireRole001ForWrite(ctx, "reopenAuditExceptionCase");
-        String reasonValue = validateReason(reason);
         AuditExceptionCase current = loadForWrite(ctx, caseId, "reopenAuditExceptionCase");
+        // 所有命令先比较 If-Match：过期版本优先 409，再校验原因格式
         requireVersion(current, expectedVersion);
+        String reasonValue = validateReason(reason);
 
         if (!AuditExceptionCase.STATUS_CLOSED.equals(current.getStatus())) {
             throw stateConflict();

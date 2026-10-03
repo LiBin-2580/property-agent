@@ -1,7 +1,7 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.26
+  version: 1.1.27
   owner: 李彬
   reviewers:
     - 曾旭辉
@@ -22,12 +22,12 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.26
+  version: 1.1.27
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
 
-    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.26；每次契约修订递增。
+    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.27；每次契约修订递增。
 
     权威事实来源：
     - 需求与验收：docs/02-v1-prd.md
@@ -243,7 +243,6 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/OffsetParam' }
         - { $ref: '#/components/parameters/LimitParam' }
-        - { $ref: '#/components/parameters/SortParam' }
         - name: role
           in: query
           description: 按角色筛选
@@ -859,12 +858,31 @@ paths:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
               schema: { type: string, format: binary }
   /imports:
+    get:
+      operationId: listImportBatches
+      tags: [imports]
+      summary: 查询导入批次历史
+      description: 仅 ROLE-001 可查看当前可信 Tenant/Community 中仍保留的批次元数据；状态计数覆盖全部仍保留批次且独立于当前页。响应不含文件名、任务 ID、文件内容或逐行错误（FR-ADM-012、AC-045）。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - { $ref: '#/components/parameters/SortParam' }
+      responses:
+        '200':
+          description: 分页批次元数据及全量状态计数
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportBatchHistoryPage'
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
     post:
       operationId: uploadImport
       tags: [imports]
       summary: 上传台账 Excel
-      description: multipart 上传 .xlsx（≤10 MiB）。创建 ImportBatch 并返回 202；解析校验在后台进行
-        （STATE-IMP-001 UPLOADED → VALIDATING）。原文件进入私有对象存储（FR-ADM-007）。
+      description: multipart 上传 .xlsx（≤10 MiB）。服务端在创建 ImportBatch 前再次验证 V1 固定模板版本、八列名称和顺序；结构不符返回 400 UNSUPPORTED_TEMPLATE。通过后创建 ImportBatch 并返回 202，后台逐行解析校验（STATE-IMP-001 UPLOADED → VALIDATING），原文件进入私有对象存储（FR-ADM-007）。
       x-roles: [ROLE-001]
       requestBody:
         required: true
@@ -890,10 +908,43 @@ paths:
               schema:
                 $ref: '#/components/schemas/ImportBatchResponse'
         '400':
-          description: 文件类型或大小不符合限制 code=INVALID_FILE
+          description: 文件类型/大小不符合限制 code=INVALID_FILE；模板版本/列头结构不支持 code=UNSUPPORTED_TEMPLATE
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /imports/mapping-preview:
+    post:
+      operationId: previewImportMapping
+      tags: [imports]
+      summary: 预检导入模板字段映射
+      description: 仅 ROLE-001 可提交不超过 10 MiB 的 .xlsx；服务端只读取固定模板列头和 I1 版本格，在请求内存中完成预检。返回预期列及匹配状态，不返回文件原始表头/数据行，不创建批次、任务或持久文件（FR-ADM-007、AC-046）。
+      x-roles: [ROLE-001]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: .xlsx 文件，不超过 10 MiB
+      responses:
+        '200':
+          description: 模板支持状态与固定字段映射；不返回单元格内容
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportMappingPreviewResponse'
+        '400':
+          description: 文件为空、格式/大小/签名错误或解析失败，code=INVALID_FILE
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
   /imports/{importBatchId}:
     get:
       operationId: getImportBatch
@@ -4680,6 +4731,63 @@ components:
         created: { type: integer, minimum: 0 }
         updated: { type: integer, minimum: 0 }
         conflicts: { type: integer, minimum: 0 }
+    ImportBatchStatusCounts:
+      type: object
+      required: [UPLOADED, VALIDATING, INVALID, READY, CONFIRMED, FAILED]
+      properties:
+        UPLOADED: { type: integer, minimum: 0 }
+        VALIDATING: { type: integer, minimum: 0 }
+        INVALID: { type: integer, minimum: 0 }
+        READY: { type: integer, minimum: 0 }
+        CONFIRMED: { type: integer, minimum: 0 }
+        FAILED: { type: integer, minimum: 0 }
+    ImportBatchHistoryItem:
+      type: object
+      required: [id, templateVersion, status, totalRows, validRows, errorCount, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        templateVersion: { type: string }
+        status: { $ref: '#/components/schemas/ImportBatchStatus' }
+        totalRows: { type: integer, minimum: 0 }
+        validRows: { type: integer, minimum: 0 }
+        errorCount: { type: integer, minimum: 0 }
+        summary:
+          oneOf:
+            - $ref: '#/components/schemas/ImportBatchSummary'
+            - type: "null"
+        createdAt: { type: string, format: date-time }
+        confirmedAt: { type: [string, "null"], format: date-time }
+    ImportBatchHistoryPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items, statusCounts]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/ImportBatchHistoryItem' }
+            statusCounts: { $ref: '#/components/schemas/ImportBatchStatusCounts' }
+    ImportMappingPreviewColumn:
+      type: object
+      required: [index, expectedHeader, matched]
+      properties:
+        index: { type: integer, minimum: 1, maximum: 8 }
+        expectedHeader: { type: string }
+        matched: { type: boolean }
+    ImportMappingPreviewResponse:
+      type: object
+      required: [supported, templateVersion, columns, issues]
+      properties:
+        supported: { type: boolean }
+        templateVersion: { type: [string, "null"] }
+        columns:
+          type: array
+          items: { $ref: '#/components/schemas/ImportMappingPreviewColumn' }
+        issues:
+          type: array
+          items:
+            type: string
+            enum: [TEMPLATE_VERSION_UNSUPPORTED, HEADERS_MISMATCH]
     ImportBatchResponse:
       type: object
       required: [id, fileName, templateVersion, status, totalRows, createdAt]

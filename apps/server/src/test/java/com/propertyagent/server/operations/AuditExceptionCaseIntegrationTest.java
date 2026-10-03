@@ -456,6 +456,26 @@ class AuditExceptionCaseIntegrationTest {
     }
 
     @Test
+    void close_staleVersionWithInvalidBody_prefersVersionConflict() throws Exception {
+        UUID caseId = createCase(insertSourceEvent(TENANT_A, COMMUNITY_A), OPERATOR_1);
+
+        // 过期 If-Match 与非法原因同时出现：所有命令先比较版本，必须返回 409
+        mockMvc.perform(closeRequest(caseId, "7", "FIXED", "   "))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
+    }
+
+    @Test
+    void reopen_staleVersionWithInvalidReason_prefersVersionConflict() throws Exception {
+        UUID caseId = createCase(insertSourceEvent(TENANT_A, COMMUNITY_A), OPERATOR_1);
+        mockMvc.perform(closeRequest(caseId, "0", "FIXED", "已处理")).andExpect(status().isOk());
+
+        mockMvc.perform(reopenRequest(caseId, "9", "   "))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
+    }
+
+    @Test
     void reopen_keepsAssigneeAndClearsClosedFields() throws Exception {
         UUID caseId = createCase(insertSourceEvent(TENANT_A, COMMUNITY_A), OPERATOR_1);
         mockMvc.perform(claimRequest(caseId, "0", OPERATOR_1)).andExpect(status().isOk());

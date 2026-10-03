@@ -2,7 +2,7 @@
 title: 管理端 API 实施分批路线图
 plan_id: P016
 status: Active
-version: 0.9.20
+version: 0.9.23
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -121,12 +121,12 @@ source_of_truth_for:
   | 4 审计记录与账号普通写 | 先完成 `02.c.2 B` 既有账号动作的 AuditEvent 写入/脱敏；之后在 Spec 中定义 `06.b C` 的可编辑字段/角色/绑定约束并传播到 Active 文档，再按 W3 实施，不属于 W6 策略项。C03、C06 均完成实施、自动门禁和负责人功能验收并关闭 | W3 / 已完成 |
   | 5 批量通知 | `20 C`；C09 Child Spec Review 通过、Coding Ready；已完成 V28、公告 API/Worker、管理端和业主端页面。Java 全量 `clean verify` 786/786，Web 定向 4/4、typecheck/lint/build 与 OpenAPI 均通过；全量 Web 200/201，余一项既有导入结果页 Token 断言失败。负责人于 2026-10-03 确认功能/视觉验收通过 | W4 / 已完成，Phase 5 关闭 |
   | 6 审计导出 | `30 C`；规则已由负责人确认，Child Spec Review/Coding Readiness/实现/静态门禁、负责人功能/视觉验收与 TEST-OPS-005 自动化验证均通过；Phase 6 已关闭、C10 归档 | W5 / 已完成 |
-  | 7 状态化异常处理 | `03.c C`；D1–D8 已确认并完成 Active 传播，六维 Spec Review 与 Coding Readiness 通过；zcode 完成 M1–M5 实施（V29、operations 后端、Identity 资格端口、管理端建案入口与队列/详情）与 TEST-SM-011/TEST-OPS-006 自动验证（后端全量 `clean verify` 875/875），等待负责人功能/视觉验收 | W6 / 待验收 |
+  | 7 状态化异常处理 | `03.c C`；D1–D8 已确认并完成 Active 传播；zcode 完成 M1–M5 实施与自动验证；负责人确认视觉验收通过并指示归档，独立实现 Review 遗留延期，功能验收未单独记录 | W6 / 按负责人指示归档；Review 遗留待处置 |
 
   查询扩展先于审计写入；账号编辑、通知、导出、异常闭环按既定 Phase 和 Spec 粒度处理。Phase 严格串行；Spec 可按序编写，只有未通过 Spec Review 的能力及其依赖实施被阻塞。
-- **Batch Spec / Review 状态（2026-10-03）：** C01/C02 已交付；C03/C04/C06/C07/C09/C10 经负责人验收关闭，C08 Deferred。C10 Phase 6 已关闭并归档。C05 D1–D8 已获负责人确认，七份 Active 文档完成传播；C05 Child Spec 六维 Review 通过且 Coding Ready，C05 ExecPlan 与 V29 均已登记。下一步为另行指派编码智能体执行 C05；当前没有启动 C05 实施，B02 未关闭。
-- **风险：** C05 的高风险点及恢复步骤见独立 ExecPlan：V29 复合外键/RLS、SecurityConfig 提前拒绝造成拒绝审计丢失、事务内成功审计、模块依赖环和隐私脱敏。
-- **Batch Spec 状态：** `03.b` C04 与 `06.d` C07 已关闭，`06.e` C08 Deferred；Phase 4 的 C03/C06 已关闭。Phase 5 C09 已完成并由负责人验收关闭，实施记录归档于 `docs/plans/completed/P016-B02-C09-owner-notification-implementation.md`；Phase 6 C10 已完成实施、负责人功能/视觉验收与 TEST-OPS-005 自动化验证，Phase 6 关闭。`03.c` C05 的 Active 文档传播、Coding Ready Spec 和实施 ExecPlan 均已完成，Coding Ready；代码仍未开始，等待另行指派实施。
+- **Batch Spec / Review 状态（2026-10-03）：** C01/C02 已交付；C03/C04/C06/C07/C09/C10 经负责人验收关闭，C08 Deferred。C05 已完成实施及作者记录的自动验证；负责人确认视觉验收通过并指示归档，Phase 7 按指示关闭。隔离环境接口验证仍未完成：`java` 当前指向 JDK 8，而验证 JAR 要求 JDK 17；已定位 `D:\JAVA\JDK_17`，待切换后续跑。独立实现 Review 的 Major 遗留延期，功能验收未单独记录；B02 整体保持打开，待遗留处置与批次收口。
+- **风险：** C05 归档时仍有未解决实现 Review 遗留：409 后原因输入丢失；已认证非 ROLE-001 读拒绝审计要求与 Active 文档/实现不一致；过期 If-Match 与非法请求体并存时的错误优先级。详情与既有 V29/RLS、事务审计、模块依赖和隐私风险恢复步骤见归档 ExecPlan。
+- **Batch Spec 状态：** `03.b` C04 与 `06.d` C07 已关闭，`06.e` C08 Deferred；Phase 4 的 C03/C06 已关闭。Phase 5 C09 已完成并由负责人验收关闭，实施记录归档于 `docs/plans/completed/P016-B02-C09-owner-notification-implementation.md`；Phase 6 C10 已完成实施、负责人功能/视觉验收与 TEST-OPS-005 自动化验证，Phase 6 关闭。`03.c` C05 已按负责人指示归档并关闭 Phase 7，遗留 Review 项延期；B02 不整体关闭。
 - **涉及页面：** `AdminHome.vue`、`AccountList.vue` / 内部账号页、`OwnerAccountsPage.vue`、`AuditEventPage.vue`。
 - **Java 模块：** `identity`、`operations`；通知发送服务/Worker 的实际边界需依据获批方案再映射，不预设新模块。
 - **Python 模块：** 当前无必需修改；若通知只通过已有 Agent/Runtime 通道，则须重新评估其边界，不能把 Agent 工具当管理端授权。
@@ -138,28 +138,28 @@ source_of_truth_for:
 
 ### Batch B03 — 社区台账、联系人与 Excel 导入
 
-- **业务目标：** 先巩固社区/房屋和联系人现有数据，再解决确有授权的统计/映射呈现；沿用通用 Import Wizard，禁止造一套联系人专属导入。
+- **业务目标：** 先巩固社区/房屋和联系人现有数据，再补齐获准的导入历史与固定模板映射预检；沿用通用 Import Wizard，禁止造一套联系人专属导入。
 - **包含 Candidate / 分类：** `04.a D`、`04.b B`、`05.a D`、`05.b B`、`10.a D`、`10.b B`、`10.c B`、`18 C`、`19.a D`、`19.b C`。
 - **Batch 内部 Phase（按序放行）：**
 
   | Phase | 子项 / 类别 | 工作与进入下一 Phase 的条件 | 全局波次 |
   |---|---|---|---|
   | 1 既有台账与导入基线 | 回归 `04.a/05.a/10.a/19.a D` 的列表、房屋关联、模板和通用 Import Wizard；只复用，不建联系人专属导入 | W1 |
-  | 2 普通历史查询 | `10.b B` 先确认批次历史/累计统计口径，再决定是否扩展分页或统计 | W2 |
-  | 3 查询与映射扩展 | 依次确认 `04.b B` 入住/更新时间事实，再确认 `05.b B` 联系人关系/完整率口径，最后确认 `10.c B` 固定模板映射预览语义；纯展示留在本 Phase | W2 |
-  | 4 文件处理及导出 | 若 `10.c` 确认必须服务端解析/上传，先单独完成该范围；再做 `18 C` 小区台账导出，最后做 `19.b C` 联系人导出。每项均须先批准列、权限、脱敏、全量分页和审计 | W5 |
+  | 2 普通历史查询 | `10.b B`：仅 ROLE-001 查询可信 Tenant/Community 仍保留批次的白名单元数据和六状态全量计数；默认 20、最大 100，按 createdAt/id 倒序稳定分页；不新增保留策略 | W2 |
+  | 3 查询与映射扩展 | `04.b B`、`05.b B` 按负责人指示 Deferred，不计交付、不阻塞后续；继续处理 `10.c B` 固定 V1 模板的字段映射预检语义 | W2 |
+  | 4 文件处理及导出 | `10.c` 服务端预检按条件先完成；`18 C` 与 `19.b C` 均按负责人指示 Deferred，不计交付、不实施。未来若重启导出，必须分别重新获得 V1 授权并完成 Active 文档与 Coding Readiness | W5 |
 
-  Phase 严格串行；Batch Spec 可按序编写。确认映射的产品规则按 FR-ADM-007 细化，不默认创建批次或写业务数据；该 Phase Spec 未 Review 通过前不实施。
-- **风险：** 低：复用 `04.a/05.a/10.a/19.a`。中：统计与上传前映射若不改变写入语义。高：新增个人关系/紧急程度字段、入住定义、台账和联系人全量导出、错误导入造成批次部分写入。
-- **Batch Spec 待定义：** `04.b` 入住和更新时间事实源；`05.b` 关系/紧急程度/完整率字段与权限；`10.b` 留存/统计口径；`10.c` 依 FR-ADM-007 核验现有页面与 DTO 是否已实现映射/预览，再确定浏览器复用或服务端扩展；`18/19.b` 导出字段、角色、审计和全量分页。
+  Phase 严格串行；Batch Spec 可按序编写。10.c 预检只返回固定列匹配状态、不创建批次或写业务数据；最终 Spec Review/Coding Readiness 通过前不实施。
+- **风险：** 低：复用 `04.a/05.a/10.a/19.a`。中：只读批次历史与服务端文件预检需守住 ROLE-001、字段/文件不落日志及 Tenant 边界。高：未批准入住/联系人字段、未授权批量导出、错误导入造成批次部分写入。
+- **Batch Spec / 实施状态（2026-10-03）：** 七份 B03 Spec 状态均按 `tasks/README.md` 改为合法值 `待确认`。P015 分类保持 Gap Review 快照：`04.b/05.b/10.b/10.c=B Not Ready`、`18/19.b=C Not Ready`。负责人本轮决定 `04.b/05.b/18/19.b` Deferred，不计交付；10.b/10.c 的具体规则已传播至 PRD、Product Design、System Design、OpenAPI、Quality、Traceability，分别新增 FR-ADM-012/AC-045 和 AC-046/TEST-IMP-003。两项均为 Design Ready，Coding Ready 尚未完成：最终负责人 Spec Review 与独立 ExecPlan 仍待完成；本轮不授权编码。
 - **涉及页面：** `CommunityLedgerPage.vue`、`OwnerContactPage.vue`、`ContactList.vue`、`ImportWizardPage.vue`。
 - **Java 模块：** `property`、`importjob`，以及联系人与业主账号绑定时的 `identity`；文件访问按现有对象存储/上传服务边界。
 - **Python 模块：** 无。
 - **领域实体：** Community、Building、PropertyUnit、OwnerContact、OwnerContactUnit、OwnerAccount、PropertyOwnerBinding、ImportBatch。
-- **数据库：** 既有 Property Ledger 与 ImportBatch/Error 表。关系类型/入住事实若需保存需先产品确认再评估 Migration；导出本身不当然要求新增 DB；映射预览不应默认创建批次或写入数据。
-- **权限：** 台账/联系人按 ROLE-001/002 字段域；通用导入限 ROLE-001；批量导出需逐实体重核个人信息、家庭关系和 Tenant 范围。
+- **数据库：** 既有 Property Ledger 与 ImportBatch/Error 表。04.b/05.b Deferred，不加字段；10.b/10.c 复用既有实体和状态，预检不创建批次或持久化文件；18/19.b Deferred。
+- **权限：** 台账/联系人既有 API 按 ROLE-001/002 字段域；通用导入、导入历史、映射预检限 ROLE-001；18/19.b Deferred，不开放导出权限。
 - **状态机：** 导入沿用 `STATE-IMP-001` 上传—校验—确认/失败；必须保持确认事务整批原子写入、幂等和错误报告；不得把户主绑定等同入住。
-- **测试范围：** 导入模板/兼容字段、表头映射和校验一致性、重复联系人多房屋复用、INV-015、整批失败回滚、确认幂等、分页完整性、导出敏感字段/租户裁剪与筛选一致性。
+- **测试范围：** Phase 1 回归既有模板、重复联系人多房屋复用、INV-015、整批失败回滚和确认幂等；TEST-IMP-003 覆盖历史列表角色/Tenant/分页/计数/字段白名单及服务端预检模板结构、文件限制和零副作用。Deferred Candidate 不实施、不纳入测试。
 
 ### Batch B04 — 客服会话与知识库
 
@@ -339,7 +339,7 @@ flowchart TD
 | 子 Candidate | 已确认依据 | 尚未完成的技术门槛 | 下一步 |
 |---|---|---|---|
 | `02.c.2` 内部账号变更审计 | FR-OPS-001/002、ENTITY-OPS-002；负责人于 2026-10-02 确认成功动作、权限拒绝、脱敏和事务口径；现有 `listAuditEvents` 与 append-only AuditEvent 可复用 | 成功 create/update/角色变化/实际 enable-disable/admin reset/本人改密写 `IDENTITY`；权限拒绝写 `SECURITY/REJECTED`；成功与审计同事务，拒绝用独立事务；账号页现有“权限变更记录”占位需接通 | C03 Child Spec、PAGE-ADM-001、TEST-IDN-005 已更新；复用 `listAuditEvents` 查询动作历史，不新增 API；完成负责人 Spec Review、正式 Coding Readiness 后实施 |
-| `10.c` 导入字段映射结果/预览 | FR-ADM-007 明确要求字段映射结果、逐行校验和导入预览 | 现有 Wizard 与 `upload/validate` 响应是否已覆盖映射预览；预览数据应由浏览器基于已有字段映射生成，还是服务端回传；不可在确认前写入业务数据 | 先按现有 Import DTO / 页面做逐字段映射核验，再决定纯前端复用或既有导入服务扩展；不增加新的产品流程，不默认新增 API |
+| `10.c` 导入字段映射结果/预览 | FR-ADM-007 明确要求字段映射结果、逐行校验和导入预览；负责人本轮采纳 Java 服务端固定 V1 模板预检建议 | 只接受 `.xlsx`、≤10 MiB、PK 文件头、`v1` 与八个精确列头及顺序；预检只返回固定列匹配状态，不回传行值、不持久化、不建 ImportBatch/WorkflowTask/Error、不写审计或台账；正式上传再次校验结构 | 已新增 `previewImportMapping`、`ImportMappingPreviewResponse`、AC-046/TEST-IMP-003；按 OpenAPI → Client → Backend → Frontend 实施，预检无副作用且不支持任意映射 |
 | `27.b` 跳过单次计划提醒 | FR-COL-003 已授权 ROLE-003 对单个未发送计划提醒执行跳过；P015 已确认 OpenAPI/Client 有契约，Java Controller/Service 缺实现 | 契约与 Java 路由/服务实现一致；验证允许跳过的提醒状态、争议暂停约束、并发/重复请求结果、审计事实及错误响应 | 建独立服务端实现任务，严格实现既有契约和状态机；服务端验证并通过 Spec Review 后，才安排管理端接线。不扩大为批量提醒，也不新加状态 |
 
 ### 7.2 复杂升级能力：在对应 Batch Spec 中定义实施规则
@@ -379,7 +379,7 @@ flowchart TD
 | `07.b` 客服会话统计 | 今日量时间边界/时区、响应时长起止事件、待接入定义、来源/主题/客服归属事实和隐私范围 | PRD/Product Design/Quality；不能用当前分页计数冒充总量 |
 | `08.b` Agent 运营统计 | 运行统计窗口/分母、告警条件与去重、策略概览含义、Java/Runtime 事实源和角色域 | Agent Spec/PRD/System Design；不得将 Runtime 状态推演成运营结论 |
 | `09.b` 审批风险/日期/动态 | 可用风险枚举、日期范围/时区、事件列表字段/分页、财务与其他审批域的角色裁剪 | PRD/Domain/Quality；不得引入新审批状态或把任意高风险等同审批风险 |
-| `10.b` 导入历史/累计指标 | 历史批次可见范围/保留期/分页；累计指标定义、失败和重试是否计入 | PRD/Product Design/Domain；仅单批详情已存在不等于历史查询已存在 |
+| `10.b` 导入历史/累计指标 | 已冻结为仅 ROLE-001 查当前可信 Tenant/Community 仍保留批次的白名单元数据与六状态全量计数；分页默认 20、最大 100，固定 createdAt/id 倒序；不设时间窗、不新增清理策略、不返回文件名/任务/行数据 | 已传播 PRD FR-ADM-012/AC-045、PAGE-ADM-004/FLOW-002、OpenAPI `listImportBatches`、Quality TEST-IMP-003 与 Traceability；Client/代码待 Coding Ready |
 | `11.b` 知识命中/搜索/分类统计 | 命中事件如何产生/去重、时间窗、搜索与分类维度、脱敏及角色可见范围 | PRD/Quality；FR-CS 当前未定义这些分析口径，需在对应升级 Spec 中补齐 |
 | `12.b` 工单 SLA 统计 | 已定义最近 7 个 `Asia/Shanghai` 自然日（含今天）、按 createdAt 分桶且不受列表筛选影响；SLA 使用一次请求的当前状态快照与 FR-WO-011 阈值；缺失必要计时事实排除并单独计数，完整聚合失败不可用，空日返回 0；不展示“即将超时” | 已传播 PRD/Product Design/System Design/OpenAPI/Quality/Traceability；不改 Domain 状态机；进入编码前完成 C01 Spec Review、Phase 1 和 Coding Readiness |
 | `13.b` 员工绩效/技能匹配/规则日志 | 负责人决定当前 B01 不新增字段并延期、不计交付；若未来重启，再定义业务必要性、字段白名单、公平/隐私边界和证据来源 | 保留为升级路线 Candidate；PRD/Domain/Agent Spec Review 前不编码，Runtime 子范围重启后仍按 W7 |
@@ -474,3 +474,6 @@ flowchart TD
 - 2026-10-03：负责人确认 C10 功能/视觉验收通过（v0.9.18）。
 - 2026-10-03：C10 TEST-OPS-005 自动化验证全量通过——新增 CSV 编码器 11 项、导出集成 37 项（权限/角色、Tenant 与 Community 隔离、时间边界与 `asOf`、10,000/10,001 上限、CSV 安全、操作审计与审计失败零文件字节、响应头与无留存）与前端导出 19 项；后端全量 `clean verify` 834/834（786 基线 + 48），0 failure/error/skip，前端 typecheck/lint/build 通过。Phase 6 关闭，C10 实施计划与 Child Spec 归档；下一步 Phase 7 C05，B02 保持打开（v0.9.19）。
 - 2026-10-03：负责人确认 C05 D1–D8 建议方案；完成 PRD/Design/Domain/System/OpenAPI/Quality/Traceability 传播、C05 六维 Review 与 Coding Readiness；登记 Migration V29，创建 C05 实施 ExecPlan。C05 现为 Coding Ready，等待负责人另行指派编码；未修改业务代码、未运行实现测试（v0.9.20）。
+- 2026-10-03：C05 M1–M5 实施及自动化验证已完成；负责人确认视觉验收通过并指示直接收口归档。按负责人指示关闭 Phase 7 并归档 C05 Child Spec/ExecPlan。独立实现 Review 的 Major 遗留（409 后输入清空、已认证非 ROLE-001 读拒绝审计规则与 Active 文档/实现不一致）及一项 If-Match 错误优先级问题未修复，明确延期；功能验收未单独记录。B02 整体保持打开，等待遗留处置与批次收口（v0.9.21）。
+- 2026-10-03：B03 主 Spec 与 6 份 Child Spec 按 Spec Review 报告修订：拆分 P015 分类/结论与 Gap Ready；补充导出未获授权时的 Deferred/不计交付分支；更新 C05 依赖基线描述；明确测试编号按 Quality §21 分配、Quality §19 维护 AC/TEST 映射并在规则确认后细化条件式验收。六个 Candidate 保持 Not Ready，未改变产品规则。同步 `docs/CURRENT.md` 与 `docs/00-index.md`；C05 隔离接口验证 JDK 8/17 阻塞另行如实记录（v0.9.22）。
+- 2026-10-03：负责人采纳 B03 保守建议：04.b/05.b/18/19.b Deferred、不计交付；10.b/10.c 规则传播到 Active 文档，新增 FR-ADM-012/AC-045/046、TEST-IMP-003 与两项 OpenAPI operation。七份 Spec 状态修正为合法 `待确认`；10.b/10.c Design Ready，最终负责人 Review 与独立 ExecPlan 前不进入 Coding Ready（v0.9.23）。

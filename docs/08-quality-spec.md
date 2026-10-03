@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.24
+version: 1.4.26
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -158,7 +158,7 @@ related_documents:
 | `STATE-DSP-001` 服务争议 | OPEN 暂停争议房屋；SERVICE_RESOLVED 仍暂停；RECOVERY_PENDING；ROLE-003 批准后 CLOSED 并解除暂停；拒绝回 SERVICE_RESOLVED；按房屋隔离（BR-025） |
 | `STATE-APR-001` L2 审批 | 24 小时过期；对象变化立即 INVALIDATED；撤回、拒绝、退回；退回后必须创建关联新请求（INV-014）；财务领域仅 ROLE-003 可 APPROVED（INV-004） |
 | `STATE-FT-001` 失败任务（M8） | FAILED→TAKEN_OVER（原子创建 FAILED_TASK WorkItem）；FAILED→RETRY_SUBMITTED；TAKEN_OVER→RETRY_SUBMITTED；RETRY_SUBMITTED→RECOVERED（重试成功）；RETRY_SUBMITTED→FAILED（一般任务 attempts 增加并按 maxAttempts 禁止重试；批量派单人工 Retry 使用独立 manualRetryCount/Limit，不超过既有 attempts 约束，3/3 后 retryable=false）；原失败记录不可删除；来源状态变化时 retry 409 STATE_CONFLICT；并发 takeover/retry 幂等。TEST-SM-010、TEST-WO-009 |
-| `STATE-EXC-001` 审计异常 Case（C05） | OPEN 未分派→IN_PROGRESS 仅由 ROLE-001 认领；重开后已分派 OPEN 不可认领；IN_PROGRESS 当前处理人使用匹配版本重试认领为 no-op；已分派且未关闭只能转派至同社区 ACTIVE ROLE-001；OPEN/IN_PROGRESS→CLOSED 必须 FIXED/FALSE_POSITIVE 与 1–500 code point 原因；CLOSED→OPEN 重开保留处理人并清除当前关闭快照；所有命令先检查 If-Match，任何过期版本均 409 VERSION_CONFLICT（包括 no-op 重试），版本匹配后才判 no-op/状态边；非法边 409 STATE_CONFLICT；成功 AuditEvent 原子、拒绝审计独立。TEST-SM-011、TEST-OPS-006 |
+| `STATE-EXC-001` 审计异常 Case（C05） | OPEN 未分派→IN_PROGRESS 仅由 ROLE-001 认领；重开后已分派 OPEN 不可认领；IN_PROGRESS 当前处理人使用匹配版本重试认领为 no-op；已分派且未关闭只能转派至同社区 ACTIVE ROLE-001；OPEN/IN_PROGRESS→CLOSED 必须 FIXED/FALSE_POSITIVE 与 1–500 code point 原因；CLOSED→OPEN 重开保留处理人并清除当前关闭快照；所有命令先检查 If-Match，任何过期版本均 409 VERSION_CONFLICT（包括 no-op 重试），版本匹配后才判 no-op/状态边；非法边 409 STATE_CONFLICT；成功 AuditEvent 原子、写拒绝审计独立（读拒绝不写）。TEST-SM-011、TEST-OPS-006 |
 
 非法转换测试：每个状态机必须包含未授权角色、错误前置状态、版本过期三类负向用例，确认状态不被改变且无副作用。
 
@@ -181,7 +181,7 @@ related_documents:
 | TEST-OPS-003 | `getAuditEventStatistics`：仅 ROLE-001 成功、ROLE-002/003/004 403；可信 Tenant/Community 隔离；月趋势按 `[asOf 所在上海自然月及前五个月中最早月份的首日 00:00, asOf)` 取数，起点等值计入、asOf 等值及之后排除，并按上海自然月归桶；六个月桶含当前部分月、空月为 0，不受列表筛选/分页影响；异常账号按 FR-OPS-007 在 `[asOf-30×24h, asOf)` 去重，覆盖窗口边界、不足/达到 5 条、任意 5 条 10 分钟等值及超界、滑动窗口、未知账号 `actorId=null` 排除、同账号重复事件仅计 1；共同 `asOf`；无记录返回零值；任一聚合失败整体 unavailable，不返回部分成功或伪装为 0；响应不含账号身份标识，不写状态或审计副作用 |
 | TEST-OPS-004 | C09 站内公告批次：ROLE-001 预览/提交/查询与 ROLE-005 本人读取，其他角色 403、跨 Tenant/Community 404/隔离；整社区/楼栋/显式账号三种受众、ACTIVE+生效绑定、同账号多房去重、显式停用/无绑定账号 400 `INELIGIBLE_RECIPIENT` 与未知/跨社区 ID 404、空/1000/1001 边界、预览后成员变化 409 且无副作用；同键重放与异载荷冲突、并发单 RUNNING、10 分钟限频边界；创建事务中批次/快照/任务/审计原子性，逐项 SENT/SKIPPED/FAILED 与收件箱可见性、部分失败继续；Worker 租约重领及三次暂时故障后 INTERRUPTED/PENDING、不重复入箱；终态审计失败不伪造 COMPLETED/INTERRUPTED；正文/手机号/名单不进审计、任务载荷/错误/日志，公告不触发 Conversation/Agent/Collection；前端预览确认、loading/空/错误/过期/处理中/部分失败/受阻/本人空态；Migration 空库/增量、复合外键/唯一约束/FORCE RLS 与无自动清理 |
 | TEST-OPS-005 | C10 审计 CSV 导出：ROLE-001 成功、未登录 401、其他角色 403、可信 Tenant/Community 隔离；`from`/`to` 必填、左闭右开、`asOf` 截断和 31×24 小时边界；完整集合不分页，10,000 行成功、10,001 行 422 且无部分响应；字段白名单/空值、UTF-8 BOM、CSV 特殊字符转义、公式起始字符与前导空白防护；过滤字段与业务筛选一致；每次已认证 ROLE-001 请求恰好写一条操作审计，摘要不含 UUID 值/导出内容，审计写失败不返回文件；附件与 `Cache-Control: no-store`、不落盘/对象存储、再次请求重新授权审计；前端下载 loading/成功/400/403/422/500 状态且错误响应不触发下载 |
-| TEST-OPS-006 | C05 审计异常 Case：仅 ROLE-001 创建/读写、ROLE-002/003/004 可按原审计权限读源事件但不能读 Case、未认证 401；可信 Tenant/Community 与不存在对象统一 404，Case/事件/Community/处理人复合引用和 FORCE RLS 跨租户/跨社区读写负向；同源事件唯一约束、并发重复创建只一条 Case/创建审计（首个 201、重放 200）；并发认领最多一方成功；IN_PROGRESS 当前处理人同版本 claim 重试无副作用、已分派 OPEN（重开态）不可认领但可转派；显式转派、ACTIVE ROLE-001 目标校验（含当前处理人资格失效时不接受 no-op）、关闭 FIXED/FALSE_POSITIVE、原因 trim/空白/500/501 code point 边界、重开保留处理人并清空当前关闭字段；If-Match 缺失拒绝、任何旧版本（含 claim/reassign no-op 重试）VERSION_CONFLICT、匹配版本非法状态 STATE_CONFLICT；每个有效变更恰好一条指定成功审计且事务故障回滚 Case，重复无操作无增量；权限和对象隐藏拒绝 appendIsolated，验证对象 ID 脱敏、拒绝审计失败返回 500；普通校验/版本/状态冲突不写拒绝审计；AuditEvent 原文不变、Case 无删除/自动清理、无 Agent/批量写入口；Migration V29 空库/增量升级、复合唯一候选键/外键/检查约束/FORCE RLS；前端建案、队列的状态/未分派/处理人筛选、详情、动作、loading/empty/error/409 冲突保留输入且不自动重放；assigneeActorId 与 unassigned 同时传入时返回 400 |
+| TEST-OPS-006 | C05 审计异常 Case：仅 ROLE-001 创建/读写、ROLE-002/003/004 可按原审计权限读源事件但不能读 Case、未认证 401；可信 Tenant/Community 与不存在对象统一 404，Case/事件/Community/处理人复合引用和 FORCE RLS 跨租户/跨社区读写负向；同源事件唯一约束、并发重复创建只一条 Case/创建审计（首个 201、重放 200）；并发认领最多一方成功；IN_PROGRESS 当前处理人同版本 claim 重试无副作用、已分派 OPEN（重开态）不可认领但可转派；显式转派、ACTIVE ROLE-001 目标校验（含当前处理人资格失效时不接受 no-op）、关闭 FIXED/FALSE_POSITIVE、原因 trim/空白/500/501 code point 边界、重开保留处理人并清空当前关闭字段；If-Match 缺失拒绝、任何旧版本（含 claim/reassign no-op 重试）VERSION_CONFLICT、匹配版本非法状态 STATE_CONFLICT；每个有效变更恰好一条指定成功审计且事务故障回滚 Case，重复无操作无增量；已认证 ROLE 的写拒绝和写操作的对象隐藏拒绝 appendIsolated，验证对象 ID 脱敏、拒绝审计失败返回 500（读拒绝不写）；普通校验/版本/状态冲突不写拒绝审计；AuditEvent 原文不变、Case 无删除/自动清理、无 Agent/批量写入口；Migration V29 空库/增量升级、复合唯一候选键/外键/检查约束/FORCE RLS；前端建案、队列的状态/未分派/处理人筛选、详情、动作、loading/empty/error/409 冲突保留输入且不自动重放；assigneeActorId 与 unassigned 同时传入时返回 400 |
 | TEST-IDN-004 | `getOwnerAccountStatistics`：ROLE-001/002 返回 200，ROLE-003/004 返回 403，未认证返回 401；前端 ROLE-001/002 均显示统计卡片，卡片授权不复用仅 ROLE-001 的 `canManage` 操作列门禁；以固定 `asOf` 核对上海本周周一 00:00 左闭、`asOf` 右开（等于和晚于 `asOf` 均排除）；手工创建与导入确认创建的 OwnerAccount 均计数，之后停用仍计数；SQL 明确受当前可信 Tenant/Community 限制并验证跨 Tenant/Community 隔离；空集返回 0；响应仅含 `asOf`、`weekStart`、`thisWeekCreatedCount`；注入聚合查询失败时 API 返回 Problem 500、页面显示 unavailable，不得将失败显示为 0 或泄露账号明细；不产生写请求或审计副作用 |
 | TEST-IDN-005 | C03 内部账号 AuditEvent 与历史：覆盖创建、显示名/角色更新、实际 enable/disable 状态转换、管理员重置密码、本人改密；断言每个成功路径仅产生预期 `IDENTITY` action，Tenant/Community/actor/subject/object/result 正确，字段 context 只含变更字段名和角色代码差量，状态转换写入 from/to；enable/disable 重复 no-op 不产生事件。以事务故障注入确认审计写失败会回滚账号、角色及数据库 Session 撤销；安全拒绝测试覆盖 ROLE 403 与对象级隐藏 404 的 `SECURITY/INTERNAL_ACCOUNT_MUTATION_REJECTED/REJECTED` 独立事件，拒绝审计失败返回服务端错误；普通校验、旧密码错误和版本冲突不新增事件；断言显示名/手机号原值、密码/hash/session/Session ID/完整请求体均不进入审计；跨 Tenant/Community 与 SECURITY 角色裁剪保持有效。前端 `AccountList.vue` 以六个 `listAuditEvents` action 查询合并显示最近 4 条成功账号变更，检查动作标签/actorId/time、不渲染 context，任一请求失败不呈现部分结果，空态/重试/账号快速切换隔离正确 |
 | TEST-IDN-006 | C06 业主账号手机号编辑：ROLE-001/002 可更新、其他角色 403、跨 Tenant/Community 隐藏 404；手机号格式校验 400、Tenant 内重复手机号 409 `DUPLICATE_KEY`；两个并发更新仅一个成功，另一个 409 `VERSION_CONFLICT` 且不覆盖先提交值；不需要 `If-Match`；实际变更撤销旧手机号全部 Session 并恰好写一条 `IDENTITY/SUCCESS/OWNER_ACCOUNT_UPDATED`，对象为 `owner_account`，context 仅含 `phone` 字段名且无新旧手机号；同值更新不撤销 Session、不审计；注入 AuditEvent 写入或 Session 删除失败时账号值、旧 Session 与成功事件均保持事务回滚前状态。前端仅提供手机号字段，覆盖 loading/重复提交禁用/成功/冲突/失败及禁止修改其他字段 |
@@ -334,6 +334,8 @@ related_documents:
 | AC-042 | TEST-OPS-004 | 业主站内公告预览、受理、逐项入箱与恢复：角色/Tenant/同意用途、人数与限频、预览一致性、幂等、异步/部分结果、隐私审计、本人收件箱和页面状态 |
 | AC-043 | TEST-OPS-005 | 审计 CSV 导出：ROLE-001/可信 Tenant、31 天半开范围、asOf、字段/公式防护、10,000 行原子上限、操作审计先提交、无服务器留存与页面下载状态 |
 | AC-044 | TEST-SM-011、TEST-OPS-006 | C05 Case 创建唯一性、ROLE-001 权限、状态/并发、原因边界、复合引用/RLS、成功与拒绝审计、页面队列和错误反馈 |
+| AC-045 | TEST-IMP-003 | 导入历史列表/状态计数：ROLE-001、可信 Tenant/Community、分页排序、完整状态分布、字段白名单、空值与查询失败 UI |
+| AC-046 | TEST-IMP-003 | 固定模板映射预检：V1 八列及顺序/版本、文件边界、非法模板拒绝、ROLE-001、无批次/任务/对象存储/台账/审计副作用 |
 
 ## 20. NFR 到测试映射
 
@@ -361,7 +363,7 @@ related_documents:
 | 前缀 | 类别 | 编号示例 |
 |---|---|---|
 | TEST-IDN-xxx | 身份、角色与账号 | TEST-IDN-001、TEST-IDN-004/005/006 |
-| TEST-IMP-xxx | Excel 导入 | TEST-IMP-001、TEST-IMP-002 |
+| TEST-IMP-xxx | Excel 导入 | TEST-IMP-001~003 |
 | TEST-KB-xxx | 知识库 | TEST-KB-001 |
 | TEST-CS-xxx | 客服对话 | TEST-CS-001 |
 | TEST-WO-xxx | 工单 | TEST-WO-001~007 |
@@ -453,3 +455,5 @@ related_documents:
 
 - 2026-10-03：负责人确认 C10 导出规则；新增 TEST-OPS-005/AC-043，覆盖权限/租户、范围/上限、CSV 安全、操作审计先提交与无服务器留存（v1.4.23）。
 - 2026-10-03：按负责人确认的 C05 规则新增 TEST-SM-011/TEST-OPS-006，并将状态机索引更新至 001~011；补齐 Case 队列未分派筛选、重开后已分派 OPEN 可转派、已分派 OPEN 禁止认领、If-Match 先于 no-op 及转派目标资格失效时不接受 no-op 的断言（v1.4.24）。
+- 2026-10-03：TEST-SM-011/TEST-OPS-006 明确拒绝审计仅限写拒绝、Case 读取被拒不写拒绝事件，与 PRD BR-033 口径统一（v1.4.25）。
+- 2026-10-03：新增 TEST-IMP-003，映射 AC-045/046，覆盖 ROLE-001 历史列表分页/全量状态计数/字段白名单与固定模板预检的文件边界、模板错配及零持久化副作用（v1.4.26）。

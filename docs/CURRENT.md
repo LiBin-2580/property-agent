@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.97
+version: 1.131.101
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -25,10 +25,11 @@ related_documents:
   - docs/plans/completed/P014-admin-prototype-layout-refinement.md
   - docs/plans/active/P015-admin-api-gap-review.md
   - docs/plans/active/P016-admin-api-implementation-roadmap.md
-  - docs/plans/active/P016-B02-C05-audit-exception-lifecycle.md
+  - docs/plans/completed/P016-B02-C05-audit-exception-lifecycle.md
   - docs/plans/completed/P016-B02-C10-audit-export-implementation.md
   - docs/plans/completed/P016-B02-C03-internal-account-audit.md
   - tasks/completed/P016-B02-C06-owner-account-edit.md
+  - tasks/completed/P016-B02-C05-audit-exception-lifecycle.md
   - tasks/completed/P016-API-01-work-order-reopen-confirmation.md
   - tasks/completed/P016-B01-C01-work-order-sla-statistics.md
   - tasks/completed/P010-uat-issue-tracker.md
@@ -136,15 +137,15 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 ## 进行中
 
 - P014-UI-7 / UI-12 管理端 15 菜单：**已于 2026-10-03 由负责人确认收口归档**；功能复核暴露的 32 项能力缺口移交 P015/P016，未执行项如实记录。P015 已完成 P014-API-01～32 第二轮源码、契约、Client、前端及 Active 需求静态复核，负责人于 2026-09-28 确认 Gap Review 通过；源码核查不代表端点运行时验证。P016 B01 Phase 1–5 已完成并于 2026-09-29 关闭；13.b 延期且不计交付；22.a 自动化验证通过，完整写路径浏览器 E2E 和统计接口最新后端复验仍是负责人接受的既有遗留（负责人 2026-09-29 指示不做浏览器视觉验收）。22.b 同步方案 20 项 Testcontainers P95=3232ms 超门槛的实现事实保留，已按批准方案改为异步受理。负责人于 2026-09-29 确认异步 Worker、RUNNING 长期保留/完成后 24 小时清理、FailedTask correlationId 恢复、不设完成 SLA，接受 ADR-018 reason 暂存规则，并批准 ADR-019：仅批量派单可在自动上限后通过既有 Retry 最多提交 3 次，其他任务策略不变。Phase 5.5 验收于 2026-09-29 完成：RLS 跨租户/社区、租约过期重领与部分提交后中断恢复、24 小时清理边界与 FailedTask 长期保留、L2/L3 风险竞态均通过自动化用例（`WorkOrderIntegrationTest` 全类 40/40）；真实进程登录态端到端在一次性隔离库验证 202 → COMPLETED、逐项成功、无重复派单、审计关联与 payload 清理，隔离环境已清理，常驻演示库未写入。全量 `clean verify` 曾报 workorder↔workflow 模块环（`C03-BLK-MODULITH-001`），负责人批准方案 Z：`workorder.api` 新增 `BatchAssignmentTaskPort`（入队/清理，workflow 实现）与 `BatchAssignmentExecutionPort`（状态/续跑，workorder 实现），批量 TaskHandler 归入 `workflow`，依赖恢复 workflow → workorder.api 单向并同步 System Design §7.3（v1.1.9）；Modulith 结构验证与全量门禁通过。P015 C / Not Ready 保留为 Gap Review 快照。
-- P016 B02（身份、账号与运营审计）：**Phase 1–6 已完成；C03/C04/C06/C07/C09/C10 均经负责人验收关闭并完成自动化验证。**C01/C02 已交付；C08 当前 Deferred。C10 已于 2026-10-03 通过 TEST-OPS-005、负责人功能/视觉验收并归档。Phase 7 C05 的 D1–D8 已确认，PRD/Design/Domain/System/OpenAPI/Quality/Traceability Active 传播完成，六维 Spec Review 与 Coding Readiness 通过；C05 ExecPlan 和 V29 已登记。C05 由 zcode 完成 M1–M5 实施：V29 数据层、operations 后端、Identity 资格端口、管理端建案入口与处置队列/详情均已实现，自动验证通过（集成 35、PostgreSQL 6、前端 12；后端全量 `clean verify` 875/875，0 failure/error/skip）。负责人功能/视觉验收待完成，Phase 7 与 B02 保持打开。
-- P016 B03（社区台账、联系人与 Excel 导入）：Batch Spec 与 6 份 Candidate Child Spec 已起草，待负责人 Review；业务口径未确认项均保持 Not Ready。本轮只写 Spec，未改代码、OpenAPI、Client、Migration 或测试，也未授权 B03 编码。B03 与 C05 实施可并行推进 Spec Review；B03 实施仍须依 P016 Phase 和各自 Coding Ready 门槛。
+- P016 B02（身份、账号与运营审计）：**Phase 1–6 已完成；C03/C04/C06/C07/C09/C10 均经负责人验收关闭并完成自动化验证。**C01/C02 已交付；C08 当前 Deferred。C10 已通过 TEST-OPS-005、负责人功能/视觉验收并归档。Phase 7 C05 已完成实施及作者记录的自动验证，负责人于 2026-10-03 确认视觉验收通过并指示收口归档；隔离环境接口验证尚未完成：`java` 指向 JDK 8、验证 JAR 要求 JDK 17，已定位 `D:\JAVA\JDK_17` 待续跑。归档时未单独记录功能验收。独立实现 Review 的三条遗留（409 保留输入、读拒绝审计口径、If-Match 优先级）已于 2026-10-03 按负责人“现在修”修复并重跑门禁（后端全量 877/877，0 failure/error/skip；前端定向 12/12、typecheck/lint/build 通过）。Phase 7 按负责人指示关闭；B02 保持打开，待批次收口决策。
+- P016 B03（社区台账、联系人与 Excel 导入）：负责人已授权本批 Active 产品/契约传播；Spec 文件头状态已按事实对齐——10.b/10.c 为 Design Ready（业务规则已传播），04.b/05.b/18/19.b 为 Deferred（无 Active 业务事实或负责人决定暂不纳入 V1，不计交付）。P015 分类保留历史快照；10.b/10.c 规则已传播至 Active PRD、Product Design、System Design、OpenAPI、Quality、Traceability（新增 FR-ADM-012、AC-045/046、TEST-IMP-003 及 `listImportBatches`/`previewImportMapping`）。Coding Ready 仍待最终负责人 Spec Review 与独立 ExecPlan。未改业务代码、Client、Migration 或测试，未授权编码。
 - P013 业主/维修小程序（历史实施标签 P012）：首期已合入 main（PR #43）；正式录屏和 ADR-017 OSV 例外到期清理仍 Pending。小程序复用既有 API，不改变服务端业务权限；原业主/维修 Web 保留回退入口。
 - P012（三端可信智能运营视觉迁移）：**Active v1.2.1，待负责人确认移动端与三端收口边界**。已审计全局 Token、Element Plus 主题、字体依赖、37 个 Vue 文件和编码规范残留；管理端 P014 使用 Design System §6.1 局部原型蓝规则，业主/维修共享靛蓝不变。P012-UI-8/9 的未确认 Spec 已按负责人指示归档；登录与业主/维修 H5 未实施、未验收，后续是否新建任务待边界确认。
 
 ## 下一步
 
-1. **P016 B02 Phase 7：** C05（`03.c`）由 zcode 完成 M1–M5 实施与 TEST-SM-011/TEST-OPS-006 自动验证（后端全量 `clean verify` 875/875，0 failure/error/skip；前端 typecheck/lint/build 通过）。下一步由负责人进行功能/视觉验收；验收通过后再关闭 Phase 7，B02 仍保持打开。
-2. **P016 B03 Spec Review：** [B03 Batch Spec](../tasks/P016-B03-community-ledger-contact-import.md) 与六份 Candidate Child Spec 已起草，待负责人 Review。业务口径未确认的子项保持 Not Ready；Review/Active 文档传播/Coding Readiness 完成前不得实施。实施仍须遵循 B03 Phase 顺序。
+1. **P016 B02 遗留收口：** C05 已按负责人指示归档，视觉验收通过；独立实现 Review 的三条遗留已于 2026-10-03 按负责人“现在修”修复并重跑门禁（后端全量 877/877，0 failure/error/skip；前端 12/12 与 typecheck/lint/build 通过）。功能验收未单独记录；B02 目前不标记整体关闭。
+2. **P016 B03 Spec Review：** [B03 Batch Spec](../tasks/P016-B03-community-ledger-contact-import.md) 与六份 Child Spec 已按 Review 建议修订，七份状态行均合法。请负责人审阅最终稿；通过后为 10.b/10.c 建立独立 ExecPlan 并完成 Coding Readiness。04.b/05.b/18/19.b 当前 Deferred、不计交付。实施仍须遵循 B03 Phase 顺序。
 3. **P012 移动端与三端收口**：负责人已指示归档未确认的 UI-8/9 Spec；相关登录和业主/维修 H5 清理未实施、未验收。确认是否建立新任务或调整最终收口边界后，再安排迁移与 Legacy 清零。
 4. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 WORK_ITEM_COMPLETED / PENDING → DONE；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
 5. **M9 性能与比赛交付**：人工证据完成后，启动容量、性能、eval、恢复演练和比赛交付包。
@@ -156,7 +157,7 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - 无可靠来源的行业数字已排除出项目事实；效率和收益数字仅作为试点假设，不进入 V1 硬性验收。
 - **P016 B01 Phase 5 实施门禁：已解除（2026-09-29）。** 同步 20 项 P95=3232ms 超门槛的实现事实保留，异步受理方案已完成功能验收：3 次边界、并发原子性、授权/审计、attempts 约束、RLS、中断恢复与 24 小时清理均有自动化证据；真实会话登录态端到端通过。
 - **`C03-BLK-MODULITH-001`（已解决，2026-09-29）：** 全量 `clean verify` 曾报 Modulith 结构验证失败——`Cycle detected: Slice workflow -> Slice workorder -> Slice workflow`。按负责人批准的方案 Z：`workorder.api` 新增 `BatchAssignmentTaskPort`（入队、payload 清理，workflow 实现）与 `BatchAssignmentExecutionPort`（批次状态、续跑，workorder 实现），批量 TaskHandler 归 `workflow` 模块；依赖恢复 workflow → workorder.api 单向，System Design §7.3 与修订记录同步（v1.1.9）。`ModulithStructureTest` 与全量门禁通过。
-- **P016 B02 状态：** `C01-BLK-001` 已解决；C03/C04/C06/C07/C09/C10 已验收关闭，C08 Deferred。C05 D1–D8 已确认，Active 文档传播、六维 Spec Review、Coding Readiness 和实施 ExecPlan 均完成，V29 已登记。当前没有 C05 实现代码或验证结果；下一步交由负责人另行指派编码智能体。B02 暂不关闭。
+- **P016 B02 状态：** `C01-BLK-001` 已解决；C03/C04/C06/C07/C09/C10 已验收关闭，C08 Deferred。C05 已实施并按负责人指示归档，视觉验收通过；隔离接口验证未完成（JDK 8/JAR 需 JDK 17，已定位 `D:\JAVA\JDK_17`）；三条实现 Review 遗留（409 保留输入、读拒绝审计口径、If-Match 优先级）已于 2026-10-03 修复并重跑门禁（后端全量 877/877）；功能验收未单独记录。Phase 7 标记为负责人指示关闭，B02 暂不关闭。
 
 ## 活跃计划
 
@@ -177,13 +178,13 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.2；小程序首期已合入 main，正式录屏与 OSV 例外清理 Pending）
 - `docs/plans/completed/P014-admin-prototype-layout-refinement.md`（Archived v2.3.0；管理端七页返工与 15 菜单视觉验收完成，功能复核缺口移交 P015/P016，2026-10-03 归档）
 - `docs/plans/active/P015-admin-api-gap-review.md`（Active v1.2.3；P014-API-01～32 第二轮现状复核已通过；A 项后续逐个建任务 Spec，B/C 项先补 Active 产品事实）
-- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.9.20；B01 已关闭；B02 Phase 1–6 已完成；C08 Deferred；C10 已归档；C05 Coding Ready）
-- `docs/plans/active/P016-B02-C05-audit-exception-lifecycle.md`（Active v0.1.0；C05 Coding Ready；等待另行指派实施）
+- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.9.23；B01 已关闭；B02 Phase 1–7 状态见 Batch；C08 Deferred；C05 按负责人指示归档但保留 Review 遗留；B03 10.b/10.c 规则已传播，最终 Spec Review/ExecPlan 待完成）
+- `docs/plans/completed/P016-B02-C05-audit-exception-lifecycle.md`（Archived v0.3.0；C05 实施完成、自动验证沿用实施记录、负责人视觉验收通过；实现 Review 遗留延期，功能验收未单独记录）
 - `docs/plans/completed/P016-B02-C10-audit-export-implementation.md`（Archived v0.5.0；C10 实施、TEST-OPS-005 自动化验证与负责人功能/视觉验收完成，2026-10-03 归档）
 - `docs/plans/completed/P016-B02-C09-owner-notification-implementation.md`（Archived v0.3.0；V28、Java/Web 与定向回归完成；2026-10-03 负责人功能/视觉验收通过）
 - `docs/plans/completed/P016-B02-C07-owner-registration-statistics-implementation.md`（Archived v0.4.0；C07 实施、自动门禁、最终 Review 和负责人验收完成）
 - `docs/plans/completed/P016-B02-C04-audit-statistics-implementation.md`（Archived v0.4.0；C04 实施、自动化验证和负责人验收完成，2026-10-02 归档）
-- `tasks/P016-B02-identity-and-operations-audit.md`、`tasks/P016-B02-spec-review.md`、`tasks/P016-B02-C01`～`C08`、`tasks/completed/P016-B02-C09-batch-owner-notification.md`、`tasks/completed/P016-B02-C10-audit-export.md`（C03/C04/C06/C07/C09/C10 已验收关闭并完成自动化验证；C08 Deferred；C05 Coding Ready 且实施中；B02 未关闭）
+- `tasks/P016-B02-identity-and-operations-audit.md`、`tasks/P016-B02-spec-review.md`、`tasks/P016-B02-C01`～`C04`、`tasks/P016-B02-C06`～`C08`、`tasks/completed/P016-B02-C05-audit-exception-lifecycle.md`、`tasks/completed/P016-B02-C09-batch-owner-notification.md`、`tasks/completed/P016-B02-C10-audit-export.md`（C05 视觉验收通过并按负责人指示归档；实现 Review 遗留延期；B02 未整体关闭）
 - `tasks/P016-B03-community-ledger-contact-import.md`、`tasks/P016-B03-04b-ledger-occupancy-and-updates.md`、`tasks/P016-B03-05b-contact-operations-fields-and-metrics.md`、`tasks/P016-B03-10b-import-history.md`、`tasks/P016-B03-10c-import-field-mapping-preview.md`、`tasks/P016-B03-18-community-ledger-export.md`、`tasks/P016-B03-19b-contact-export.md`（Spec 草案待负责人 Review；未授权编码）
 - `tasks/completed/P016-B01-work-orders.md`、`tasks/completed/P016-B01-C03-batch-work-order-assignment.md`、`tasks/completed/P016-B01-C01-work-order-sla-statistics.md`、`tasks/completed/P016-B01-C02-work-order-decision-evidence.md`（B01 已关闭；C01 完成，C02 延期且不计交付）
 - `tasks/completed/P016-API-01-work-order-reopen-confirmation.md`（API-32 隔离手验通过并归档）
@@ -193,7 +194,7 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 ## 当前验证状态
 
 - Git：`origin/main` 最新为 PR #48 合并（`79f9bf6`，M9 容量与性能交付）；当前工作分支 `codex/admin-api-implementation`，C03/C06 实施及 C06 验收收口记录均在本地，分支预计领先 `origin/codex/admin-api-implementation` 6 个提交，尚未推送/合入 main；本地 `main` 已同步至 `79f9bf6`。B01 批量派单实现 `ceff78a`、关闭 `fc87082` 与 main 合并 `00b812f` 已推送 origin，尚未合入 main。
-- 文档体系：PRD v1.1.17、Product Design v1.1.21、Domain Model v1.1.8、System Design v1.1.15、OpenAPI v1.1.25、Quality v1.4.23、Traceability v1.1.23 已同步 C09/C10 规则；C09/C10 均已完成负责人功能/视觉验收与自动化验证并关闭，C10 实施计划已归档（v0.5.0）；ADR-018/019 与 C06 历史规则保持不变。
+- 文档体系：PRD v1.1.20、Product Design v1.1.23、Domain Model v1.1.10、System Design v1.1.17、OpenAPI v1.1.27、Quality v1.4.26、Traceability v1.1.26 已同步 C05 与本轮 B03 规则；C09/C10 均已完成负责人功能/视觉验收与自动化验证并关闭，C10 实施计划已归档（v0.5.0）；ADR-018/019 与 C06 历史规则保持不变。
 - 产品代码基线：
   - Java：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9；C09 新增 V28，空库 Migration 计数 32；**2026-10-03 C10 全量 `clean verify` 834/834**（786 基线 + C10 新增 CSV 编码器 11、导出集成 37），0 failure/error/skip，BUILD SUCCESS，JAR 生成。新增覆盖导出权限/角色、可信 Tenant/Community 隔离、`from`/`to` 与 31 天边界和 `asOf` 截断、10,000 成功与 10,001 为 422 无部分 CSV、CSV 字段白名单/空值/BOM/转义/公式防护、操作审计与审计写失败零文件字节、响应头与不落对象存储；Modulith 结构验证通过。
   - 前端：Vue 3.5.41 + Vite 7.3.6 + Element Plus 2.14.4；C10 抽取导出纯逻辑并新增 19 项导出测试，typecheck/lint/build 通过；全量 Web 219/220（唯一失败是既有未修改的 OwnerImportResultPage 旧 Token 断言）。C10 导出不显示白名单外字段；生成 Client 重生成 SHA-256 稳定。

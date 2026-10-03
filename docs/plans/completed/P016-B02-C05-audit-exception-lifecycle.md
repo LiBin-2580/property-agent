@@ -1,8 +1,8 @@
 ---
 title: P016-B02-C05 审计异常 Case 生命周期实施计划
 plan_id: P016-B02-C05
-status: Active
-version: 0.2.0
+status: Archived
+version: 0.3.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -22,7 +22,7 @@ related_documents:
   - docs/00-index.md
   - docs/plans/active/P016-admin-api-implementation-roadmap.md
   - tasks/P016-B02-identity-and-operations-audit.md
-  - tasks/P016-B02-C05-audit-exception-lifecycle.md
+  - tasks/completed/P016-B02-C05-audit-exception-lifecycle.md
   - docs/02-v1-prd.md
   - docs/03-product-design.md
   - docs/04-domain-model.md
@@ -40,15 +40,15 @@ related_documents:
 
 为 ROLE-001 管理员提供一套可追溯的人工审计异常处置闭环：从可见审计事件建案，在专用队列中认领或转派、关闭、重开，并能从 Case 详情返回源事件。处置过程不改写 AuditEvent，权限和数据边界由服务端与 PostgreSQL 强制执行。
 
-本计划只在编码智能体接手后实施。当前文档任务的完成条件是 C05 Child Spec 达到 Coding Ready；代码、Migration、生成 Client 和实现测试均尚未开始。
+本计划建立于 C05 Child Spec 达到 Coding Ready 后，现记录 M1–M5 实施、实施记录中的自动验证以及负责人视觉验收。2026-10-03 负责人要求直接收口归档；功能验收未单独记录，独立实现 Review 留有未修复问题，详见 §16。
 
 ## 2. 当前工作区状态
 
 - 2026-10-03：负责人确认 C05 D1–D8 八项建议；对应 PRD、Product Design、Domain Model、System Design、OpenAPI、Quality、Traceability 已传播并保持 Active。
-- C05 Child Spec 已完成六维 Review，Coding Readiness 为 Ready；Batch B02 Phase 1–6 已关闭，C05 是 Phase 7 当前项。
+- C05 Child Spec 曾完成六维 Spec Review 与 Coding Readiness；Batch B02 Phase 1–6 已关闭，C05 当时为 Phase 7 当前项。
 - 现有运行时基础：`audit_event` 在 V23 建立并由 `AuditEventService` 写入；`internal_account` 在 V4 建立；`operations.api` 与 `identity` 的依赖边界按 System Design §7 执行。
 - 当前分支和工作树状态由接手者在实施前重新核实；本计划不假设代码工作区干净，不覆盖他人修改。
-- 尚无 C05 业务代码、V29 Migration 或自动化验证结果。本计划不把文档 Review 等同于实现完成。
+- zcode 已完成 C05 业务代码、V29 Migration、生成 Client 和自动化验证；结果来自实施记录，本次归档未重跑测试。本计划不把自动化结果等同于实现 Review 或功能验收通过。
 
 ## 3. 工作范围与明确不包含内容
 
@@ -218,7 +218,8 @@ related_documents:
 - [x] 2026-10-03：M3 后端完成（领域/端口/资格实现/服务事务与审计/Controller/SecurityConfig 放行 ROLE-001～004 到应用层）。
 - [x] 2026-10-03：M4 管理端完成（事件详情建案入口、Case 队列/详情、路由与 ROLE-001 导航）。
 - [x] 2026-10-03：M5 自动验证完成（TEST-SM-011/TEST-OPS-006：集成 35、PostgreSQL 6、前端 12；全量门禁见 §14）。
-- [ ] 负责人功能/视觉验收；通过前 Phase 7 与 B02 保持打开。
+- [x] 2026-10-03：负责人确认视觉验收通过并指示直接归档。功能验收未单独记录；按负责人指示关闭 Phase 7，B02 保持打开。
+- [x] 2026-10-03：归档时登记独立实现 Review 遗留；未修复，按负责人指示延期。
 
 ## 12. 发现与意外
 
@@ -226,6 +227,7 @@ related_documents:
 - 既有 SecurityConfig 对审计读取开放 ROLE-001～004；若 C05 POST 仅在过滤器层要求 ROLE-001，其他已认证角色会提前 403，无法完成负责人确认的 SECURITY/REJECTED 审计。必须让这些请求到达 application 授权层。
 - 重开保留 assignee，因此 Case 可以处于已分派 OPEN；这个状态允许转派但不能认领，已在 Domain、页面、API 和测试规则中明确。
 - 用户确认的业务规则没有为 Case 引入 Agent 行为、额外消息通道或自动规则。
+- 独立实现 Review 发现 PRD/Quality 对已认证角色的读拒绝审计要求与 Domain/Child Spec 及当前实现测试不一致；本次归档不擅自选择产品语义，保留为待决一致性事项。
 
 ## 13. 决策日志
 
@@ -234,15 +236,15 @@ related_documents:
 | 2026-10-03 | D1–D8 均按已确认的推荐方案实施。 | 负责人确认；规则已传播到七份 Active 产品/工程文档及 C05 Spec。 |
 | 2026-10-03 | C05 使用 V29；新增双域候选键和 Case 复合引用，历史审计保持不可变。 | 既有 V23/V4 schema 与 D7 数据隔离要求。 |
 | 2026-10-03 | C05 不接入 Agent、批量动作或物理删除。 | `FR-OPS-010`、`BR-033`、Coding Ready C05 Child Spec。 |
-| 2026-10-03 | 本轮停止在 Coding Ready，不实施业务代码与自动测试。 | 负责人明确交给其他智能体执行。 |
+| 2026-10-03 | 负责人确认视觉验收通过并要求直接收口归档 C05。 | 按负责人指示关闭 Phase 7；实现 Review 遗留延期，B02 不整体关闭。 |
 
 ## 14. 结果与复盘
 
-### 当前规格阶段结果
+### 编码前规格阶段快照
 
 - C05 Active 规则已完成传播；七个 API operation、V29 Schema 约束、服务事务、权限拒绝审计、页面行为和 AC-044 测试均可直接作为实施输入。
 - Child Spec 六维 Review 和 Coding Readiness 通过，达到向编码智能体交接条件。
-- 业务代码、Migration、Client 生成、自动测试和负责人功能/视觉验收均未执行；不宣称 C05 或 Phase 7 已交付/关闭。
+- 以上记录是本计划创建时的规格阶段快照；之后实施及验收状态见下节。
 
 ### 实施后的结果记录
 
@@ -251,7 +253,9 @@ related_documents:
 - **交付**：V29 Migration；operations 领域/api/dto/repository/application/controller；Identity 资格端口实现；SecurityConfig 放行 ROLE-001～004 到应用层；管理端事件详情建案入口与 `/admin/audit-exceptions` 队列/详情；生成 Client。
 - **自动验证**：`AuditExceptionCaseIntegrationTest` 35/35、`AuditExceptionCasePostgreSQLIntegrationTest` 6/6、前端 `audit-exception-cases.spec.ts` 12/12；OpenAPI 与 Client 确定性通过；后端全量 `clean verify` 见下。
 - **引入并修复的既有回归**：V29 给 `audit_event` 新增复合唯一索引后，(a) 三个审计测试类的 `TRUNCATE TABLE audit_event` 被外键拒绝（71 Error），改为 `CASCADE`；(b) `AuditEventMapper` 的 `ON CONFLICT (id) DO NOTHING` 无法捕获新约束，破坏同 id 幂等重放（1 Failure），改为 `ON CONFLICT DO NOTHING`。受影响 7 个测试类 148/148 通过。
-- **剩余**：负责人功能/视觉验收未完成；Phase 7 与 B02 保持打开。
+- **负责人验收**：负责人于 2026-10-03 确认视觉验收通过并指示直接归档；未单独记录功能验收。
+- **归档状态**：Phase 7 按负责人指示关闭；B02 整体保持打开。
+- **独立实现 Review**：未通过；两项 Major 遗留和一项错误优先级问题未修复，按负责人指示延期，详见 §16。不得将本次归档表述为 Review 通过。
 - **证据**：`evidence/P016-B02-C05-evidence.md`。
 
 **全量门禁：** 后端 `clean verify` 875/875，0 Failures/Errors/Skipped，BUILD SUCCESS，JAR 生成（834 基线 + C05 新增 41）。
@@ -260,3 +264,17 @@ related_documents:
 
 - 2026-10-03：创建 C05 实施 ExecPlan；同步确认方案、Active 文档传播、V29 预留、实施文件、验证门槛与负责人验收要求。状态为 Active，等待另行指派编码。
 - 2026-10-03：v0.2.0，M1–M5 实施与自动验证完成；修复 V29 复合唯一索引引发的既有 TRUNCATE 与审计幂等重放回归；等待负责人功能/视觉验收。
+- 2026-10-03：v0.3.0，负责人确认视觉验收通过并指示直接归档；Phase 7 按指示关闭。记录独立实现 Review 遗留并延期，功能验收未单独记录；B02 保持打开。
+- 2026-10-03：v0.4.0，按负责人“现在修”指示修复三条 Review 遗留（409 保留输入、读拒绝审计口径收窄、错误响应优先级），补回归测试并重跑门禁。
+
+## 16. 归档处置与未解决 Review 遗留
+
+负责人于 2026-10-03 明确确认 C05 视觉验收通过，并要求直接收口归档。本次按负责人指示将本计划与 Child Spec 移入完成目录并关闭 Phase 7；功能验收未单独确认。
+
+**2026-10-03 后续（负责人指示“现在修”）：三条遗留已全部修复并重跑门禁，不再以延期状态保留。**
+
+1. **已修复 — 409 后原因输入丢失（Major）。** `AuditExceptionCasesPage.vue` 拆出 `resetActionForm()` 并给 `openDetail` 增加 `preserveForm` 选项；冲突恢复路径改用 `openDetail(caseId, { preserveForm: true })`，只刷新详情、保留已填写的关闭/重开/转派输入。前端测试新增回归断言：冲突分支必须 `preserveForm: true`，表单重置只在 `!options.preserveForm` 时发生。
+2. **已修复 — 读拒绝审计契约不一致（Major）。** 采纳“仅写拒绝审计”口径：收窄 PRD `BR-033`（v1.1.19）、Quality `TEST-SM-011/TEST-OPS-006`（v1.4.25）与 Domain `INV-019`（v1.1.10）措辞为“已认证 ROLE 的写拒绝”，明确 Case 读取被拒（403）不写 `AUDIT_EXCEPTION_MUTATION_REJECTED`。与 AC-044、Child Spec 及现有实现/测试一致，实现未改。
+3. **已修复 — 错误响应优先级（次要）。** `close`/`reopen` 顺序调整为：加载(404) → 比较 If-Match 版本(409) → 校验结论/原因(400) → 状态边(409)，符合“所有命令先检查 If-Match”；新增两条集成用例覆盖“过期版本 + 非法请求体 → VERSION_CONFLICT”。
+
+**验证（2026-10-03 重跑）：** 前端 C05 定向 12/12、typecheck/lint(0 error)/build 通过，全量 231/232（唯一失败为与本任务无关的 `OwnerImportResultPage` 旧 Token 断言）；后端 `AuditExceptionCaseIntegrationTest` 37/37、`AuditExceptionCasePostgreSQLIntegrationTest` 6/6；全量 `clean verify` **877/877，0 failure/error/skip**（875 基线 + 本次新增 2 条优先级边界用例）。

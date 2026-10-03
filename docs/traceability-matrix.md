@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.24
+version: 1.1.26
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -38,18 +38,18 @@ related_documents:
 
 | 项 | 数量 | 说明 |
 |---|---|---|
-| 功能需求 `FR` | 77 | ADM 11、CS 10、WO 14、BILL 14、COL 11、AGT 10、OPS 7 |
-| 验收标准 `AC` | 40 | 全部映射到 `TEST` 或人工验收（Quality Spec §19） |
+| 功能需求 `FR` | 78 | ADM 12、CS 10、WO 14、BILL 14、COL 11、AGT 10、OPS 7 |
+| 验收标准 `AC` | 42 | 全部映射到 `TEST` 或人工验收（Quality Spec §19） |
 | 非功能要求 `NFR` | 14 | 全部映射到 `TEST` 或人工验收（Quality Spec §20） |
 | 用户场景 `US` | 10 | 含黄金场景 US-010 |
 | 页面 `PAGE` | 24 | 流程 `FLOW` 8 条 |
 | 实体 `ENTITY` | 31 | 状态机 `STATE` 10 个、不变量 `INV` 14 条 |
-| API 操作 | 151 | 134 个路径；含 C03 批量派单及批次查询、C04 审计统计、C07 业主账号统计 |
+| API 操作 | 153 | 136 个路径；含 C03 批量派单及批次查询、C04 审计统计、C07 业主账号统计和 B03 导入历史/映射预检 |
 | Agent | 3 个 Subgraph | 工具 12 个 + 人工专属 4 类 |
 
 ## 3. 功能需求追踪矩阵
 
-### 3.1 账号、角色与基础台账（FR-ADM-001~011）
+### 3.1 账号、角色与基础台账（FR-ADM-001~012）
 
 | FR | BR | PAGE/FLOW | ENTITY/STATE | API | AGENT | AC | TEST | 状态 |
 |---|---|---|---|---|---|---|---|---|
@@ -59,11 +59,12 @@ related_documents:
 | FR-ADM-004 | BR-006 | PAGE-ADM-002 | ENTITY-PROP-001、ENTITY-PROP-002 | createBuilding、updateBuilding、listBuildings、createUnit、updateUnit、listUnits | 不适用 | AC-001（房屋台账数据） | TEST-IMP-001 | Ready |
 | FR-ADM-005 | BR-001、BR-002 | PAGE-ADM-002、PAGE-ADM-003 | ENTITY-PROP-003、ENTITY-PROP-004 | createOwnerContact、updateOwnerContact、listOwnerContacts、createBinding、updateBinding、terminateBinding、listUnitBindings | 不适用 | AC-028 | TEST-SEC-009 | Ready |
 | FR-ADM-006 | BR-007、BR-029、INV-015 | PAGE-AUTH-002、PAGE-ADM-005 | ENTITY-IDN-002、ENTITY-OPS-002（手机号更新审计） | createOwnerAccount、updateOwnerAccount、disableOwnerAccount、enableOwnerAccount、resetOwnerPassword、ownerLogin | 不适用 | AC-005、AC-041 | TEST-SEC-005、TEST-IDN-006 | Ready |
-| FR-ADM-007 | BR-001 | PAGE-ADM-004、FLOW-002 | ENTITY-IMP-001、STATE-IMP-001 | downloadImportTemplate、uploadImport、getImportBatch、listImportErrors、downloadImportErrorReport | 不适用 | AC-001 | TEST-IMP-001 | Ready |
+| FR-ADM-007 | BR-001 | PAGE-ADM-004、FLOW-002 | ENTITY-IMP-001、STATE-IMP-001 | downloadImportTemplate、previewImportMapping、uploadImport、getImportBatch、listImportErrors、downloadImportErrorReport | 不适用 | AC-001、AC-046 | TEST-IMP-001、TEST-IMP-002、TEST-IMP-003 | Ready |
 | FR-ADM-008 | BR-001 | PAGE-ADM-004、FLOW-002 | ENTITY-IMP-001、STATE-IMP-001 | uploadImport、revalidateImport、confirmImport、getImportBatch | 不适用 | AC-001 | TEST-IMP-002 | Ready |
 | FR-ADM-009 | BR-001 | PAGE-ADM-004、FLOW-002 | ENTITY-IMP-001、STATE-IMP-001 | listImportErrors、downloadImportErrorReport、revalidateImport | 不适用 | AC-001 | TEST-IMP-002 | Ready |
 | FR-ADM-010 | BR-002、BR-023、INV-003 | PAGE-ADM-003 | ENTITY-PROP-004 | createBinding、updateBinding、terminateBinding、listUnitBindings | 不适用 | AC-028 | TEST-SEC-009 | Ready |
 | FR-ADM-011 | BR-001、FR-ADM-006 | PAGE-ADM-005 | ENTITY-IDN-002（只读聚合，不新增实体/状态） | getOwnerAccountStatistics | 不适用 | AC-039 | TEST-IDN-004 | Ready |
+| FR-ADM-012 | BR-001 | PAGE-ADM-004、FLOW-002 | ENTITY-IMP-001、STATE-IMP-001（只读历史/计数，不新增实体/状态） | listImportBatches | 不适用 | AC-045 | TEST-IMP-003 | Ready |
 
 ### 3.2 知识库与客服沟通（FR-CS-001~010）
 
@@ -162,7 +163,7 @@ related_documents:
 | FR-OPS-007 | BR-001、INV-009 | PAGE-AUDIT-001 | ENTITY-OPS-002（只读聚合，不新增实体/状态） | getAuditEventStatistics（ROLE-001；按 `[asOf 所在上海自然月及前五个月中最早月份的首日 00:00, asOf)` 统计六个月趋势；30×24 小时疑似异常登录账号去重数；可信 Tenant/Community；共同 asOf） | 不适用 | AC-038 | TEST-OPS-003（覆盖窗口起点、asOf 等值排除与自然月归属） | Ready |
 | FR-OPS-008 | BR-030、BR-031、INV-017 | PAGE-ADM-006、PAGE-OWN-003、FLOW-009 | ENTITY-OPS-002/004/005、STATE-NOT-001 | previewOwnerNotificationBatch、createOwnerNotificationBatch、getOwnerNotificationBatch、listOwnerNotices | 不适用（人工 ROLE-001 发起，Java Worker 执行，不调用 Agent） | AC-042 | TEST-OPS-004 | Ready（实现、定向自动验证及负责人功能/视觉验收通过；全量 Web 另有既有无关断言失败） |
 | FR-OPS-009 | BR-032、INV-018 | PAGE-AUDIT-001 | ENTITY-OPS-002（只读导出，不新增实体/状态） | exportAuditEvents（POST；ROLE-001；可信 Tenant/Community；完整匹配集最多 10,000 行；CSV 白名单） | 不适用 | AC-043 | TEST-OPS-005 | Ready（规则和设计闭环；负责人完整 Child Spec Review 与 Coding Readiness 放行前不编码） |
-| FR-OPS-010 | BR-033、INV-019 | PAGE-AUDIT-001、PAGE-AUDIT-002、FLOW-010 | ENTITY-OPS-006、ENTITY-OPS-002、STATE-EXC-001 | listAuditExceptionCases、getAuditExceptionCase、createAuditExceptionCase、claimAuditExceptionCase、reassignAuditExceptionCase、closeAuditExceptionCase、reopenAuditExceptionCase | 不适用（纯人工 ROLE-001 操作，无 Agent/Worker 写入） | AC-044 | TEST-SM-011、TEST-OPS-006 | Coding Ready（负责人确认规则，Active 文档传播、Child Spec 六维 Review 与 Coding Readiness 均通过；尚未实施） |
+| FR-OPS-010 | BR-033、INV-019 | PAGE-AUDIT-001、PAGE-AUDIT-002、FLOW-010 | ENTITY-OPS-006、ENTITY-OPS-002、STATE-EXC-001 | listAuditExceptionCases、getAuditExceptionCase、createAuditExceptionCase、claimAuditExceptionCase、reassignAuditExceptionCase、closeAuditExceptionCase、reopenAuditExceptionCase | 不适用（纯人工 ROLE-001 操作，无 Agent/Worker 写入） | AC-044 | TEST-SM-011、TEST-OPS-006 | Ready（需求与实现映射完整；C05 按负责人指示归档，视觉验收通过；实现 Review 遗留见归档 Child Spec/ExecPlan） |
 
 ### 3.8 P013 微信小程序渠道（FR-MP-001~006）
 
@@ -290,3 +291,5 @@ related_documents:
 - 2026-10-03：C09 编码与自动化验证完成，负责人确认功能/视觉验收通过；FR-OPS-008 保持 Ready。全量 Web 的既有无关断言失败仍记录于 C09 evidence（v1.1.22）。
 - 2026-10-03：负责人确认 C10 审计导出规则；新增 FR-OPS-009、BR-032、INV-018、PAGE-AUDIT-001、exportAuditEvents、AC-043 与 TEST-OPS-005 追踪映射。设计映射 Ready；实施状态仍受 Child Spec Review/Coding Readiness 门槛控制（v1.1.23）。
 - 2026-10-03：负责人确认 C05 八项方案；新增 FR-OPS-010 到 BR-033、INV-019、PAGE-AUDIT-001/002、FLOW-010、ENTITY-OPS-006、STATE-EXC-001、7 个 Case API operationId、AC-044 与 TEST-SM-011/TEST-OPS-006 的完整追踪行。完成 Coding Readiness；实现等待负责人另行指派（v1.1.24）。
+- 2026-10-03：更新 FR-OPS-010 的实施状态：C05 已实施，负责人确认视觉验收通过并指示归档；实现 Review 遗留延期，细节见归档 Child Spec/ExecPlan。追踪映射仍完整（v1.1.25）。
+- 2026-10-03：新增 FR-ADM-012 导入历史追踪行，并将 FR-ADM-007 扩展到 `previewImportMapping`；映射 AC-045/046 与 TEST-IMP-003。覆盖统计同步增加 1 个 FR、2 个 AC 和 2 个 OpenAPI operation（v1.1.26）。
