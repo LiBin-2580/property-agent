@@ -14,6 +14,7 @@ const showAccounts = auth.hasAnyRole(['ROLE-001'])
 const showCommunity = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
 const showOwnerContacts = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003'])
 const showOwnerAccounts = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
+const showOwnerNotifications = auth.hasAnyRole(['ROLE-001'])
 const showImports = auth.hasAnyRole(['ROLE-001'])
 const showKnowledge = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003'])
 const showConversations = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
@@ -74,6 +75,7 @@ async function logout() {
         <el-menu-item v-if="showCommunity" index="/admin/community">小区台账</el-menu-item>
         <el-menu-item v-if="showOwnerContacts" index="/admin/owner-contacts">业主联系人</el-menu-item>
         <el-menu-item v-if="showOwnerAccounts" index="/admin/owner-accounts">业主账号</el-menu-item>
+        <el-menu-item v-if="showOwnerNotifications" index="/admin/owner-notifications">业主公告</el-menu-item>
         <el-menu-item v-if="showImports" index="/admin/imports">台账导入</el-menu-item>
         <el-menu-item v-if="showKnowledge" index="/admin/knowledge">知识库</el-menu-item>
         <el-menu-item v-if="showWorkOrders" index="/admin/work-orders">工单管理</el-menu-item>

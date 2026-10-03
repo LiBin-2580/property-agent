@@ -16,6 +16,8 @@ import com.propertyagent.server.identity.dto.ResetPasswordRequest;
 import com.propertyagent.server.identity.repository.OwnerAccountRepository;
 import com.propertyagent.server.identity.session.InternalSessionManager;
 import com.propertyagent.server.operations.api.AuditEventService;
+import com.propertyagent.server.operations.api.OwnerNotificationAccount;
+import com.propertyagent.server.operations.api.OwnerNotificationAccountPort;
 import com.propertyagent.server.operations.api.OperationsEvent;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
@@ -66,7 +68,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * 写端点操作员为内部账号（ROLE-001/002，BR-007 门禁在 SecurityConfig）。</p>
  */
 @Service
-public class OwnerAccountApplicationService implements OwnerAccountQueryService, OwnerAccountWriteService {
+public class OwnerAccountApplicationService implements OwnerAccountQueryService, OwnerAccountWriteService,
+        OwnerNotificationAccountPort {
 
     private static final ZoneId STATISTICS_ZONE = ZoneId.of("Asia/Shanghai");
 
@@ -378,6 +381,14 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
             return Map.of();
         }
         return accountRepository.findBriefs(tenantId, new LinkedHashSet<>(ownerAccountIds));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<UUID, OwnerNotificationAccount> findAccounts(UUID tenantId, List<UUID> ownerAccountIds) {
+        return findBriefs(tenantId, ownerAccountIds).values().stream().collect(
+                java.util.stream.Collectors.toMap(OwnerAccountBrief::accountId,
+                        brief -> new OwnerNotificationAccount(brief.accountId(), brief.contactName(), brief.status())));
     }
 
     @Override

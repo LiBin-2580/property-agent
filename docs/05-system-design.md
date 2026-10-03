@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.1.12
+version: 1.1.15
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-10-02
+last_updated: 2026-10-03
 last_reviewed: 2026-10-02
 source_of_truth_for:
   - V1 系统架构、模块边界与依赖方向
@@ -426,6 +426,14 @@ Redis 能用于 Session、缓存、限流、分布式锁、任务队列和 Agent
 
 根据 `ADR-005`，Redis 不属于 V1 基础设施，也不预留“先装上以后再说”的空依赖。达到任一触发条件后必须用压测或故障证据创建新 ADR，再决定引入用途和数据一致性边界。
 
+### 10.6 P016-B02-C09 业主站内公告批次
+
+- 业务所有者为 `operations`。为兼容现存依赖图并防止 `identity → operations → identity` 模块环，受众读取端口由 `operations.api` 声明，分别由 `identity` 实现账号状态/姓名查询、由 `property` 实现楼栋/绑定资格查询；`operations` 仅依赖自身公开端口，不依赖 identity/property。identity 与 property 不新增反向依赖。WorkflowTask Handler 位于 `workflow`，经 `operations.api` 执行批次；`operations.api` 声明入队端口（由 workflow 实现）和执行端口（由 operations 实现），保持 workflow 对业务的单向调用。Python Agent Runtime 不参与。
+- 管理端预览按认证身份建立 Tenant/Community，查询 ACTIVE OwnerAccount 与 `effective_to IS NULL` 且已生效的房屋绑定，按账号去重并以稳定 ID 顺序给出完整名单、人数和受众指纹。提交对相同筛选重新求值，指纹不同 409；受理事务创建 `owner_notification_batch`、`owner_notification_batch_item` 全部快照、一条仅含 schemaVersion/batchId 的 WorkflowTask 和创建 AuditEvent。提交前以 Community 范围行锁/数据库唯一约束串行检查“同刻至多一批 RUNNING”和“距上次受理至少 10 分钟”，并用 Tenant/Community + Idempotency-Key 唯一键抵御并发重放。
+- 新表以 Migration 增量创建，均带 tenant_id/community_id、复合外键、索引及 FORCE RLS；batch 保存标题/正文一份，item 保存收件账号、状态与错误码，`UNIQUE(batch_id, owner_account_id)` 防重复。正文不进入 WorkflowTask payload、FailedTask 摘要、AuditEvent context、错误文本或日志。owner 公告列表按认证 ownerAccountId 与可信 Tenant/Community 只返回本人 SENT 项并关联 batch 取正文；其他账号猜 ID 不可读。
+- Worker 使用任务可信 Tenant/Community 建立 RLS 上下文，批次头锁协调同批执行。逐项新事务检查账号 ACTIVE 与有效绑定；失效写 SKIPPED，成功把 item 原子转 SENT，该行立即成为业主收件记录，可分类永久失败写 FAILED。已终态项在租约过期重领时直接跳过。暂时性数据库/审计故障使该项保持 PENDING，沿用 WorkflowTask 退避重试但此任务 maxAttempts=3；扩展 `TaskHandler` 的任务终失败钩子，在 `WorkerDispatcher.finalizeFailure` 的事务中与 FAILED/FailedTask 登记一起将批次及汇总审计原子转 INTERRUPTED。若终失败事务不可提交，租约到期重领时发现 attempts 已达上限，先查批次事实：已 COMPLETED 则仅补记 WorkflowTask 成功；否则只重试终失败登记，不再次执行逐项 handler。未完成项保留 PENDING，旧任务不会再次执行；同批无人工 Retry。所有项目终态时批次及汇总审计原子转 COMPLETED。终态审计不可写则保持原状态并在恢复路径重试，不以响应伪报完成。
+- V1 不新增外部发送服务、Redis 或消息队列；批次与收件项不自动清理。进入真实试点前遵循 PRD §14 补充隐私告知、保留、导出与删除设计。合同中的 SENT 是站内入箱，不存在设备送达或已读回执。
+
 ## 11. 文件与 Excel 导入
 
 ### 11.1 对象存储
@@ -437,6 +445,8 @@ Redis 能用于 Session、缓存、限流、分布式锁、任务队列和 Agent
 - 上传失败、数据库提交失败和孤儿对象由补偿任务清理；对象删除也采用可审计的延迟清理。
 
 报修图片只允许 JPEG、PNG、WebP，单文件不超过 10 MiB、单次不超过 9 张；Excel 只允许 `.xlsx`，单文件不超过 10 MiB。前端、Nginx、API 与安全测试必须使用同一限制，服务端校验是最终边界。
+
+审计报告导出是受控的同步响应，不使用对象存储或临时服务器文件：服务端先在可信 Tenant/Community 与 ROLE-001 边界内物化最多 10,000 行，再构造 CSV 响应；超过上限整批返回 Problem Details，不发送部分内容。成功响应设置附件文件名及 `Cache-Control: no-store`，响应结束后不保留文件副本。CSV UTF-8 BOM、字段白名单和公式注入防护由 BR-032 定义。
 
 ### 11.2 Excel 导入
 
@@ -533,6 +543,7 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN | SUCCEEDED | FAILED | C
 - P016-B01-C03 的成功派单与已分类失败尝试均需 AuditEvent，并与对应项目终态处于同一项目级事务。审计失败时项目不进入终态，批次协调暂停供原键恢复；不能记录“失败”来掩盖审计写入失败。
 - **P016-B02-C03 内部账号操作：** `InternalAccountApplicationService` 在既有 `identity` 事务中直接追加成功 `IDENTITY` AuditEvent；账号/角色数据库变更、账号启停或密码操作的 Session 撤销与审计原子提交，审计写失败整体回滚。仅针对内部账号变更端点的已认证 ROLE 拒绝，以及应用层隐藏对象拒绝，通过适用的安全拒绝路径调用 `appendIsolated` 写 `SECURITY/REJECTED`，action 为 `INTERNAL_ACCOUNT_MUTATION_REJECTED`，objectType 为 `internal_account_management`、objectId 为可信 Community ID，subjectActorId 为被拒绝操作者，context 仅含契约 operationId；目标对象仍按既有 404 隐藏策略响应，拒绝审计持久化失败时返回服务端错误。拒绝事件不记录原始路径参数、请求体或密码。普通验证、旧密码错误、版本冲突不新增失败事件。
 - C03 成功事件的 context 白名单仅包括 `changedFields`、`rolesAdded`、`rolesRemoved` 等非值摘要；状态转换放在 `fromState/toState`。显示名/手机号的新旧值、密码/hash/session、Session ID、完整请求体不得进入 AuditEvent。
+- **P016-B02-C10 审计导出审计：** 每个已认证 ROLE-001 的导出请求追加 `OPERATIONS/AUDIT_EVENTS_EXPORTED` AuditEvent。context 只含 from/to、筛选字段名集合、结果和行数；不含 actorId/objectId 等筛选 UUID 值、审计行或文件内容。该事件记录写入成功后才提交 CSV 响应；记录失败时返回服务端错误且不发送文件。实现须保证响应体开始发送前审计已提交；不新增导出任务表、对象存储对象或 Migration。
 
 ### 14.2 最小运行观测
 
@@ -733,3 +744,7 @@ Blocking：
 - 2026-09-29：B01 Phase 5.5 验收完成；全量门禁发现 workorder↔workflow 模块环后按方案 Z 解环——批量派单的任务平台需求改由 `workorder.api.BatchAssignmentTaskPort`（workflow 实现）声明、TaskHandler 归 workflow 并经 `workorder.api.BatchAssignmentExecutionPort` 回到 workorder 执行，依赖保持 workflow → workorder.api 单向；§7.3 实施状态、租约与清理边界同步更新（v1.1.9，P016-B01-C03）。
 - 2026-10-02：负责人通过 P016-B02-C03 Child Spec Review；校准账号变更拒绝事件的 subjectActorId 为被拒绝操作者，与 SECURITY 本人可见裁剪一致（v1.1.11）。
 - 2026-10-02：按负责人批准的 C06 规则，要求手机号 principal 对应的全部持久化 Session 删除参与 OwnerAccount 更新与 AuditEvent 的同一事务，避免 Session Repository 独立提交破坏回滚语义（v1.1.12）。
+- 2026-10-02：C09 §10.6 确定 operations 公告事实源、workflow 异步处理与终失败原子回写、独立 batch/item FORCE RLS 存储、正文单份保存及无 Agent/Conversation/Collection 发送路径（v1.1.13）。
+- 2026-10-03：按负责人确认修订受众端口方向：窄端口声明于 operations.api、identity/property 分别实现，operations 不反向依赖这两个模块，避免现有依赖环（v1.1.14）。
+
+- 2026-10-03：新增 C10 同步审计 CSV 响应和审计先提交约束；导出不使用对象存储、临时文件或 Migration（v1.1.15）。

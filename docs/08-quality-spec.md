@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.21
+version: 1.4.23
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-10-02
+last_updated: 2026-10-03
 last_reviewed: 2026-09-29
 source_of_truth_for:
   - Definition of Done 与质量门禁
@@ -178,6 +178,8 @@ related_documents:
 | TEST-OPS-001 | Dashboard `pendingApprovals` 与同身份 `scope=pending` 队列 `total` 一致；覆盖 ROLE-001 不计入不可见财务审批、ROLE-002 本人发起范围、ROLE-003 财务范围、多角色并集、无审批读取范围计 0，以及查询失败返回 unavailable/null |
 | TEST-OPS-002 | 管理工作台“我的待办”列表复用 `listMyWorkItems`，条目与 `total` 跟同身份可见范围一致：ROLE-001 全域、ROLE-002 客服域、ROLE-003 计费与催缴域、ROLE-004 工单域，多角色并集，不按个人指派过滤；覆盖状态筛选、分页偏移与总数、空态、查询失败不伪造 0、跨 Tenant 隔离及无写请求 |
 | TEST-OPS-003 | `getAuditEventStatistics`：仅 ROLE-001 成功、ROLE-002/003/004 403；可信 Tenant/Community 隔离；月趋势按 `[asOf 所在上海自然月及前五个月中最早月份的首日 00:00, asOf)` 取数，起点等值计入、asOf 等值及之后排除，并按上海自然月归桶；六个月桶含当前部分月、空月为 0，不受列表筛选/分页影响；异常账号按 FR-OPS-007 在 `[asOf-30×24h, asOf)` 去重，覆盖窗口边界、不足/达到 5 条、任意 5 条 10 分钟等值及超界、滑动窗口、未知账号 `actorId=null` 排除、同账号重复事件仅计 1；共同 `asOf`；无记录返回零值；任一聚合失败整体 unavailable，不返回部分成功或伪装为 0；响应不含账号身份标识，不写状态或审计副作用 |
+| TEST-OPS-004 | C09 站内公告批次：ROLE-001 预览/提交/查询与 ROLE-005 本人读取，其他角色 403、跨 Tenant/Community 404/隔离；整社区/楼栋/显式账号三种受众、ACTIVE+生效绑定、同账号多房去重、显式停用/无绑定账号 400 `INELIGIBLE_RECIPIENT` 与未知/跨社区 ID 404、空/1000/1001 边界、预览后成员变化 409 且无副作用；同键重放与异载荷冲突、并发单 RUNNING、10 分钟限频边界；创建事务中批次/快照/任务/审计原子性，逐项 SENT/SKIPPED/FAILED 与收件箱可见性、部分失败继续；Worker 租约重领及三次暂时故障后 INTERRUPTED/PENDING、不重复入箱；终态审计失败不伪造 COMPLETED/INTERRUPTED；正文/手机号/名单不进审计、任务载荷/错误/日志，公告不触发 Conversation/Agent/Collection；前端预览确认、loading/空/错误/过期/处理中/部分失败/受阻/本人空态；Migration 空库/增量、复合外键/唯一约束/FORCE RLS 与无自动清理 |
+| TEST-OPS-005 | C10 审计 CSV 导出：ROLE-001 成功、未登录 401、其他角色 403、可信 Tenant/Community 隔离；`from`/`to` 必填、左闭右开、`asOf` 截断和 31×24 小时边界；完整集合不分页，10,000 行成功、10,001 行 422 且无部分响应；字段白名单/空值、UTF-8 BOM、CSV 特殊字符转义、公式起始字符与前导空白防护；过滤字段与业务筛选一致；每次已认证 ROLE-001 请求恰好写一条操作审计，摘要不含 UUID 值/导出内容，审计写失败不返回文件；附件与 `Cache-Control: no-store`、不落盘/对象存储、再次请求重新授权审计；前端下载 loading/成功/400/403/422/500 状态且错误响应不触发下载 |
 | TEST-IDN-004 | `getOwnerAccountStatistics`：ROLE-001/002 返回 200，ROLE-003/004 返回 403，未认证返回 401；前端 ROLE-001/002 均显示统计卡片，卡片授权不复用仅 ROLE-001 的 `canManage` 操作列门禁；以固定 `asOf` 核对上海本周周一 00:00 左闭、`asOf` 右开（等于和晚于 `asOf` 均排除）；手工创建与导入确认创建的 OwnerAccount 均计数，之后停用仍计数；SQL 明确受当前可信 Tenant/Community 限制并验证跨 Tenant/Community 隔离；空集返回 0；响应仅含 `asOf`、`weekStart`、`thisWeekCreatedCount`；注入聚合查询失败时 API 返回 Problem 500、页面显示 unavailable，不得将失败显示为 0 或泄露账号明细；不产生写请求或审计副作用 |
 | TEST-IDN-005 | C03 内部账号 AuditEvent 与历史：覆盖创建、显示名/角色更新、实际 enable/disable 状态转换、管理员重置密码、本人改密；断言每个成功路径仅产生预期 `IDENTITY` action，Tenant/Community/actor/subject/object/result 正确，字段 context 只含变更字段名和角色代码差量，状态转换写入 from/to；enable/disable 重复 no-op 不产生事件。以事务故障注入确认审计写失败会回滚账号、角色及数据库 Session 撤销；安全拒绝测试覆盖 ROLE 403 与对象级隐藏 404 的 `SECURITY/INTERNAL_ACCOUNT_MUTATION_REJECTED/REJECTED` 独立事件，拒绝审计失败返回服务端错误；普通校验、旧密码错误和版本冲突不新增事件；断言显示名/手机号原值、密码/hash/session/Session ID/完整请求体均不进入审计；跨 Tenant/Community 与 SECURITY 角色裁剪保持有效。前端 `AccountList.vue` 以六个 `listAuditEvents` action 查询合并显示最近 4 条成功账号变更，检查动作标签/actorId/time、不渲染 context，任一请求失败不呈现部分结果，空态/重试/账号快速切换隔离正确 |
 | TEST-IDN-006 | C06 业主账号手机号编辑：ROLE-001/002 可更新、其他角色 403、跨 Tenant/Community 隐藏 404；手机号格式校验 400、Tenant 内重复手机号 409 `DUPLICATE_KEY`；两个并发更新仅一个成功，另一个 409 `VERSION_CONFLICT` 且不覆盖先提交值；不需要 `If-Match`；实际变更撤销旧手机号全部 Session 并恰好写一条 `IDENTITY/SUCCESS/OWNER_ACCOUNT_UPDATED`，对象为 `owner_account`，context 仅含 `phone` 字段名且无新旧手机号；同值更新不撤销 Session、不审计；注入 AuditEvent 写入或 Session 删除失败时账号值、旧 Session 与成功事件均保持事务回滚前状态。前端仅提供手机号字段，覆盖 loading/重复提交禁用/成功/冲突/失败及禁止修改其他字段 |
@@ -327,6 +329,8 @@ related_documents:
 | AC-039 | TEST-IDN-004 | 业主账号统计 API/集成 + 前端状态：上海自然周边界、手工/导入创建、停用保留、ROLE-001/002、Tenant 隔离、零值、失败态与汇总不泄露明细 |
 | AC-040 | TEST-IDN-005 | 内部账号变更审计：成功动作矩阵、拒绝事件、脱敏白名单、审计/业务事务原子性、审计失败回滚、校验和版本冲突无失败事件 |
 | AC-041 | TEST-IDN-006 | 业主账号手机号编辑：角色/Tenant 边界、手机号校验/重复冲突、并发 409、Session 撤销、AuditEvent 脱敏与同事务回滚、页面状态 |
+| AC-042 | TEST-OPS-004 | 业主站内公告预览、受理、逐项入箱与恢复：角色/Tenant/同意用途、人数与限频、预览一致性、幂等、异步/部分结果、隐私审计、本人收件箱和页面状态 |
+| AC-043 | TEST-OPS-005 | 审计 CSV 导出：ROLE-001/可信 Tenant、31 天半开范围、asOf、字段/公式防护、10,000 行原子上限、操作审计先提交、无服务器留存与页面下载状态 |
 
 ## 20. NFR 到测试映射
 
@@ -370,7 +374,7 @@ related_documents:
 | TEST-AGENT-xxx | Agent eval 用例组 | TEST-AGENT-001~005（对应 Agent Spec §12.1 七类用例组，可扩展） |
 | TEST-E2E-xxx | 端到端 | TEST-E2E-001~003 |
 | TEST-UAT-xxx | 人工验收 | TEST-UAT-001~003 |
-| TEST-OPS-xxx | 运营看板 | TEST-OPS-001~003 |
+| TEST-OPS-xxx | 运营与公告 | TEST-OPS-001~004 |
 | TEST-MP-xxx | 业主与维修小程序 | TEST-MP-001~007 |
 
 ## 22. Blocking 与假设
@@ -442,3 +446,6 @@ related_documents:
 - 2026-10-02：补全 TEST-IDN-004 可执行断言：明确当前统计端点的角色矩阵（含 ROLE-003 通配路由风险）、认证失败、Tenant/Community 隔离、asOf 前后边界、只读副作用与页面不可用态（v1.4.19，P016-B02-C07 Coding Ready 核查）。
 - 2026-10-02：负责人接受 P016-B02-C03 内部账号审计建议；新增 TEST-IDN-005/AC-040 覆盖账号变更动作、审计原子性/拒绝独立审计、脱敏、角色隔离和失败语义，并覆盖 AccountList 操作历史面板（v1.4.20）。
 - 2026-10-02：按负责人批准的 C06 规则新增 TEST-IDN-006/AC-041，覆盖业主账号手机号编辑的角色、租户、并发、Session、审计脱敏/原子性和前端状态（v1.4.21）。
+- 2026-10-02：按负责人继续推进的 C09 规则新增 TEST-OPS-004/AC-042，覆盖站内服务公告的受众预览、异步逐项入箱、限频、失败恢复、隐私审计和本人可见性（v1.4.22）。
+
+- 2026-10-03：负责人确认 C10 导出规则；新增 TEST-OPS-005/AC-043，覆盖权限/租户、范围/上限、CSV 安全、操作审计先提交与无服务器留存（v1.4.23）。

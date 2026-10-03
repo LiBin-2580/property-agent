@@ -6,7 +6,9 @@ import {
   createOwnerMessage,
   getOwnerConversation,
   listOwnerConversations,
+  listOwnerNotices,
   type MessageResponse,
+  type OwnerNoticeResponse,
   type OwnerConversationResponse,
 } from '@property-agent/api-client'
 import { useOwnerAuthStore } from '@/stores/ownerAuth'
@@ -29,6 +31,28 @@ const STATUS_TAG: Record<string, 'primary' | 'warning' | 'success' | 'info'> = {
 
 const ownerAuth = useOwnerAuthStore()
 const units = computed(() => ownerAuth.user?.units ?? [])
+const activeSection = ref<'conversations' | 'notices'>('conversations')
+const notices = ref<OwnerNoticeResponse[]>([])
+const noticesLoading = ref(false)
+const noticesError = ref('')
+
+async function loadNotices() {
+  noticesLoading.value = true
+  noticesError.value = ''
+  try {
+    const { data } = await listOwnerNotices({ query: { offset: 0, limit: 100 } })
+    notices.value = data?.items ?? []
+  } catch (err) {
+    noticesError.value = errorMessage(err, '物业公告暂时无法加载')
+  } finally {
+    noticesLoading.value = false
+  }
+}
+
+function changeSection(value: string | number) {
+  activeSection.value = value === 'notices' ? 'notices' : 'conversations'
+  if (activeSection.value === 'notices') void loadNotices()
+}
 
 // ---- 列表视图 ----
 const loading = ref(false)
@@ -198,7 +222,25 @@ onMounted(load)
 
 <template>
   <div class="conversations-page">
-    <template v-if="!currentId">
+    <el-tabs v-if="!currentId" :model-value="activeSection" class="message-tabs" @tab-change="changeSection">
+      <el-tab-pane label="客服对话" name="conversations" />
+      <el-tab-pane label="物业公告" name="notices" />
+    </el-tabs>
+
+    <section v-if="!currentId && activeSection === 'notices'" class="notices-section">
+      <div class="page-toolbar"><h3 class="page-title">物业公告</h3><el-button v-if="noticesError" link @click="loadNotices">重试</el-button></div>
+      <el-alert v-if="noticesError" :title="noticesError" type="error" show-icon :closable="false" />
+      <el-empty v-else-if="!noticesLoading && notices.length === 0" description="暂无物业公告" />
+      <div v-loading="noticesLoading" class="notice-list">
+        <el-card v-for="notice in notices" :key="notice.id" class="notice-card" shadow="never">
+          <h4>{{ notice.title }}</h4>
+          <p class="notice-content">{{ notice.content }}</p>
+          <time>{{ formatTime(notice.sentAt) }}</time>
+        </el-card>
+      </div>
+    </section>
+
+    <template v-if="!currentId && activeSection === 'conversations'">
       <div class="page-toolbar">
         <h3 class="page-title">物业服务</h3>
         <el-button type="primary" size="small" @click="openCreate">发起诉求</el-button>
@@ -238,7 +280,7 @@ onMounted(load)
       />
     </template>
 
-    <template v-else>
+    <template v-if="currentId">
       <div v-loading="detailLoading" class="detail-view">
         <div class="detail-header">
           <el-button link @click="backToList">&lt; 返回列表</el-button>
@@ -367,6 +409,13 @@ onMounted(load)
   margin: 0;
   font-size: var(--font-size-lg);
 }
+
+.message-tabs { margin-bottom: var(--spacing-md); }
+.notices-section { display: grid; gap: var(--spacing-md); }
+.notice-list { display: grid; gap: var(--spacing-sm); }
+.notice-card h4 { margin: 0 0 var(--spacing-sm); color: var(--color-text-primary); }
+.notice-content { white-space: pre-wrap; line-height: 1.65; }
+.notice-card time { color: var(--color-text-secondary); font-size: var(--font-size-sm); }
 
 .conversation-list {
   display: grid;

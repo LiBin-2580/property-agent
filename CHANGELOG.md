@@ -1,11 +1,11 @@
 ---
 title: 变更日志
 status: Active
-version: 1.15.0
+version: 1.16.0
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-10-02
+last_updated: 2026-10-03
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 已交付用户可见变化
@@ -22,6 +22,8 @@ related_documents:
 ## Unreleased
 
 ### Added
+
+- 管理端新增业主站内服务公告批次：ROLE-001 可预览有效受众、确认异步发布并查看逐项结果；业主可在本人账号中查看已入箱公告。批次执行受权限、幂等、限频、租户隔离与审计规则约束，不接入短信、微信、催缴或 Agent。
 
 - 管理端新增批量派单异步处理：一次提交 1–20 张工单，可查看批次进度和逐项结果；失败批次支持安全恢复，自动重试耗尽后可通过既有 Retry 最多人工重试 3 次。批量操作按 Tenant/Community 隔离并记录逐项审计。
 

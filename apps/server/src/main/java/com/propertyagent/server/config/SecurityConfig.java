@@ -137,6 +137,14 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/owner/conversations",
                                 "/api/v1/owner/conversations/**")
                         .hasAuthority("ROLE-005")
+                        // C09 公告管理只允许 ROLE-001，本人收件箱只允许 ROLE-005。
+                        .requestMatchers(HttpMethod.POST, "/api/v1/owner-notification-batches",
+                                "/api/v1/owner-notification-batches/preview")
+                        .hasAuthority("ROLE-001")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/owner-notification-batches/*")
+                        .hasAuthority("ROLE-001")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/owner/notices")
+                        .hasAuthority("ROLE-005")
                         // 业主首页摘要门禁（ROLE-005）
                         .requestMatchers("/api/v1/owner/dashboard-summary")
                         .hasAuthority("ROLE-005")

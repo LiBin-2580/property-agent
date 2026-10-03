@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 领域模型
 status: Active
-version: 1.1.6
+version: 1.1.8
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-10-02
+last_updated: 2026-10-03
 last_reviewed: 2026-09-29
 source_of_truth_for:
   - V1 领域实体、关系与术语
@@ -74,6 +74,8 @@ related_documents:
 | `ENTITY-OPS-001` | WorkItem | 分配给人工的对话、工单、验收、催缴、审批或失败待办。M8 新增 FAILED_TASK 类型，关联 FailedTask 接管记录。 |
 | `ENTITY-OPS-002` | AuditEvent | 只追加的安全、业务、Agent、工具与审批审计事件。M8 增强：businessDomain 枚举（IDENTITY/PROPERTY/CUSTOMER_SERVICE/WORK_ORDER/BILLING/COLLECTION/APPROVAL/AGENT/OPERATIONS/SECURITY）用于角色域裁剪；subjectActorId 记录被操作者；correlationId 关联同一业务链；context JSONB 只存脱敏摘要。审批事件域按目标对象归属：WORK_ORDER_ASSIGNMENT→WORK_ORDER，COLLECTION_RESUME/COLLECTION_LETTER_SEND→COLLECTION，通用审批基础设施事件→APPROVAL（默认仅 ROLE-001）。普通业务角色无 UPDATE/DELETE 入口。 |
 | `ENTITY-OPS-003` | FailedTask | Agent/Worker 最终失败任务记录。`sourceType`（AGENT_RUN/WORKFLOW_TASK）+ `sourceId` 标识来源；`businessDomain` 为可信来源业务域，登记时由 AgentRun/WorkflowTask 来源解析，客户端不得提交或覆盖，用于角色域授权；`status` 遵循 `STATE-FT-001`（FAILED/TAKEN_OVER/RETRY_SUBMITTED/RECOVERED）；`takeoverBy`/`takeoverAt`/`takeoverWorkItemId` 记录接管；`retryTaskId` 记录重试新任务；`manualRetryCount`/`manualRetryLimit` 独立记录批量派单人工重试次数（仅 `batch_work_order_assignment` 的 limit=3，其他类型为 0）；`version` 乐观锁；原记录不可删除。 |
+| `ENTITY-OPS-004` | OwnerNotificationBatch | C09 物业服务站内公告批次：可信 Tenant/Community、发起人、范围类型与筛选 ID、规范请求摘要、幂等键、标题/正文、收件快照指纹、受理时间和 RUNNING/COMPLETED/INTERRUPTED 状态；正文只在此保存一份，不进入 WorkflowTask payload、AuditEvent 或技术日志。V1 不自动删除。 |
+| `ENTITY-OPS-005` | OwnerNotificationBatchItem | 固定收件快照，一批中每个 OwnerAccount 恰好一项；记录收件账号、PENDING/SENT/SKIPPED/FAILED、稳定错误码与处理时间。SENT 项本身就是该账号的站内收件记录，业主仅能按本人账号读取；不创建客服 Conversation/Message。V1 不自动删除。 |
 
 ## 4. 核心关系与基数
 
@@ -87,6 +89,7 @@ related_documents:
 8. Bill 1:N CollectionTask 历史记录，但同一催缴阶段最多一个有效任务。
 9. ApprovalRequest 只引用一个待执行动作及其目标对象快照；批准记录不替代业务对象自身事件。
 10. WorkOrderAssignmentBatch 1:N WorkOrderAssignmentBatchItem；每项对应单一工单及该项幂等结果。批次头行锁只协调同一批次请求，逐项结果与各自业务副作用/AuditEvent 原子提交。
+11. OwnerNotificationBatch 1:N OwnerNotificationBatchItem；同一批次内每个 ownerAccountId 唯一。单项 SENT 与站内可见性是同一持久化事实；批次正文通过 batchId 读取，不在收件项复制。
 
 ## 5. 状态机
 
@@ -107,6 +110,12 @@ related_documents:
 业务处理状态：`OPEN → WAITING_OWNER | WAITING_STAFF | RESOLVED`，新消息可使 `WAITING_*` 或 `RESOLVED` 返回 `OPEN`。
 
 控制状态独立记录：`AGENT_ACTIVE ↔ HUMAN_TAKEOVER`，以及可叠加的 `PAUSED`。人工接管或暂停时 Agent 不得执行该范围内写操作。
+
+### `STATE-NOT-001` 业主站内公告批次
+
+- 批次由 ROLE-001 确认预览后原子建立为 RUNNING，并冻结去重收件快照与一条 WorkflowTask；不支持人工取消或在同批改正文/受众。所有项终态后转 COMPLETED；Worker 三次暂时故障尝试耗尽而仍有 PENDING 时转 INTERRUPTED，不再自动执行旧任务。同批不提供人工重试；重新发送未完成/失败账号必须重新预览、另建批次并遵守限频。
+- 项目 `PENDING → SENT | SKIPPED | FAILED`，终态不可逆。执行时再次校验账号 ACTIVE 和有效房屋绑定；失效为 SKIPPED。站内收件记录与 SENT 项是同一行的原子状态，不因批次后续中断回滚已提交项目。暂时性基础设施异常保持 PENDING 并由 Worker 重试；可分类的永久单项异常写 FAILED，其他项继续。数据库暂不可写时不能伪造终态或审计；恢复后重试或可靠登记中断。
+- `SENT` 仅表示本人 Web 收件箱查询可见；不代表已读、外部送达或客服已回复。汇总审计与 COMPLETED/INTERRUPTED 状态同事务。所有批次与项在 V1 无自动过期/清理；真实试点前补保留与删除规则。
 
 ### `STATE-WO-001` 工单
 
@@ -229,6 +238,8 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 14. `INV-014`：过期、失效、撤回、拒绝或退回的审批不得执行；退回后必须创建关联的新请求。
 15. `INV-015`：一个业主联系人最多一个业主账号（含停用账号）；停用代替删除语义下停用账号仍占用名额，只能启用原账号，不得为同一联系人重建（决策 8，2026-08-18 项目负责人批准）。
 16. `INV-016`：批量派单只允许 ROLE-001 对同一可信 Tenant/Community 下 1 至 20 个 `PENDING_ASSIGNMENT`、`NORMAL` 工单发起；每项使用自身推荐维修人、版本、必填 reason、逐项幂等键，可选 expectedCompletionAt。格式错误整批拒绝，业务失败逐项返回并继续。每项业务结果与对应成功/已分类失败 AuditEvent 在该项事务中一致提交；审计失败时不落逐项终态并暂停批次恢复。批次及逐项键同键同载荷安全重放、同键异载荷冲突；显式重试终态失败须用新键。ROLE-001 在同 Tenant/Community 可读批次。RUNNING 批次和逐项记录不清理；COMPLETED 后统一保留 24 小时再清理。reason 不进入批次头/项、结果响应、AuditEvent context、日志或错误文本；WorkflowTask payload 为执行和既有 FailedTask Retry 暂存 reason，批次完成事务清除所有关联任务 payload 中的 reason。未完成批次无固定清理期限，reason 可能无固定期限保留，此后果经负责人接受；成功派单仍在 WorkOrderAssignment/WorkOrderEvent 保存 reason。仅 `batch_work_order_assignment` 在自动 attempts 达到 maxAttempts 后仍允许 ROLE-001 使用既有 FailedTask Retry，最多提交 3 次/同一 FailedTask 链，次数独立记录在 manualRetryCount；其他任务类型保持原上限。人工次数耗尽且最终失败后批次仍 RUNNING、未完成项仍 PENDING。批量路径不得调用 Agent 私有工具，不得引入新的工单主状态转换。
+17. `INV-017`：C09 批量公告仅 ROLE-001 对当前可信 Tenant/Community 的 1–1000 个不同 ACTIVE 且有有效房屋绑定的账号发起；预览与提交之间受众指纹必须一致。同社区同刻至多一个 RUNNING 批次，两次成功受理至少间隔 10 分钟。批次头、固定快照、任务、创建审计原子提交；同一 Tenant/Community 的幂等键只对应一份规范请求。每项在同一批次按账号唯一，终态不可回退；账号/绑定执行前失效只 SKIPPED，不发送。业主本人只读自己的 SENT 项，ROLE-001 可读同社区批次/逐项，其他角色不能发起或查询。正文、手机号和完整名单不进入审计或 WorkflowTask payload；V1 无自动删除。
+18. `INV-018`：C10 导出只允许 ROLE-001 访问当前可信 Tenant/Community 内的 AuditEvent；一次请求完整返回至多 10,000 行，不产生部分文件。字段严格受 BR-032 白名单约束并执行 CSV 公式防护。导出操作审计必须先提交成功才允许发送文件；审计失败不得向调用方返回 CSV。导出文件不在服务器持久化。
 
 ## 7. 幂等、并发与审计
 
@@ -237,6 +248,7 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 - 一笔 Payment 及其全部 PaymentAllocation 原子成功或整体失败。
 - 自动提醒以账单、催缴阶段和计划节点建立唯一业务键。
 - AuditEvent 只追加，至少记录 Tenant、Community、对象、操作者或 Agent、动作、风险等级、前后状态、时间、结果、原因和关联上下文。
+- **P016-B02-C09 公告审计：** `OPERATIONS` 域 `OWNER_NOTIFICATION_BATCH_CREATED` 与 `OWNER_NOTIFICATION_BATCH_COMPLETED`/`OWNER_NOTIFICATION_BATCH_INTERRUPTED`，对象为 `owner_notification_batch`、objectId=batchId、actor 为发起 ROLE-001 的内部账号、correlationId=batchId；context 仅可包含 scopeType 与受理/成功/跳过/失败/未完成计数，不写标题、正文、手机号或收件账号列表。创建事件与批次/项/任务同事务，终态事件与批次状态同事务；审计失败则不得宣称受理或终态成功。逐项事实由不可变终态收件项承载，不生成每个账号的 AuditEvent。
 - **P016-B02-C03 内部账号审计：** 成功的内部账号创建、资料/角色更新、enable/disable 实际状态转换、管理员重置密码和本人改密各追加一条 `IDENTITY` AuditEvent；动作依次为 `INTERNAL_ACCOUNT_CREATED`、`INTERNAL_ACCOUNT_UPDATED`、`INTERNAL_ACCOUNT_ENABLED`/`INTERNAL_ACCOUNT_DISABLED`、`INTERNAL_PASSWORD_RESET`、`INTERNAL_PASSWORD_CHANGED`。事件使用 `STAFF` actor、`internal_account` object 与 subject；只在 context 记录变更字段名、角色代码新增/移除差量，不记录显示名/手机号原值、密码/hash/session。enable/disable 仅在状态实际变化时写事件，重复调用的成功 no-op 不产生变更审计。账号状态变化写 before/after；密码操作不伪造账号状态变化。
 - C03 中成功业务变更（包括角色分配和适用的 Session 撤销）与 AuditEvent 同事务提交；审计失败回滚该操作。已认证但无权执行的账号变更请求及对象级不可达/越权拒绝写 `SECURITY` 域 `REJECTED` AuditEvent，动作为 `INTERNAL_ACCOUNT_MUTATION_REJECTED`，objectType=`internal_account_management`、objectId=可信 Community ID、subjectActorId=被拒绝的操作者，审计在独立事务提交；目标隐藏规则维持原 HTTP 404，不在事件中暴露猜测的 accountId 是否存在。普通校验失败、旧密码错误及版本冲突不新增失败 AuditEvent；拒绝审计写入失败返回服务端错误。
 
@@ -300,4 +312,6 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 - 2026-09-29：负责人接受 reason 生命周期例外：WorkflowTask payload 暂存原文供执行和 Retry，批次完成事务清除关联 payload；未完成批次可无固定期限保留，既有派单记录仍保存 reason。更新 INV-016 与批次实体状态规则（v1.1.3，P016-B01-C03）。
 - 2026-09-29：负责人批准批量派单 FailedTask 在自动尝试上限后最多人工 Retry 3 次；独立计数，不改变通用 attempts/上限及其他任务类型，人工次数耗尽后保持批次 RUNNING/项目 PENDING（v1.1.4，P016-B01-C03）。
 - 2026-10-02：负责人批准 C06 仅编辑业主账号登录手机号；新增成功变更审计、旧 Session 撤销与账号更新原子性、同值无副作用及并发冲突规则，不改变 INV-015（v1.1.6）。
+- 2026-10-02：C09 新增独立站内公告批次/收件项 ENTITY-OPS-004/005、STATE-NOT-001 与 INV-017；冻结受众快照、逐项终态、INTERRUPTED 恢复、批次汇总审计和 V1 保留边界（v1.1.7）。
+- 2026-10-03：负责人批准 C10 审计导出规则；新增 INV-018，明确 ROLE-001/可信 Tenant、字段白名单、整批上限、审计先提交和无服务器文件留存（v1.1.8）。
 - 2026-09-28：负责人选择将 C03 协调工作转交现有异步 Worker；批次既有 RUNNING/COMPLETED 与项状态暂不变，任务最终失败建议复用现有 WORKFLOW_TASK FailedTask Retry，原批次/项状态不变，correlationId 关联批次；本文待 Spec Review，不授权编码（v1.1.0，P016-B01-C03 性能复审）。

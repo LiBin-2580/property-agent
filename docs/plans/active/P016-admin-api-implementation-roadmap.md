@@ -2,12 +2,12 @@
 title: 管理端 API 实施分批路线图
 plan_id: P016
 status: Active
-version: 0.9.12
+version: 0.9.16
 owner: 李彬
 reviewers:
   - 曾旭辉
 created_at: 2026-09-28
-last_updated: 2026-10-02
+last_updated: 2026-10-03
 scope:
   - 基于已 Review 通过的 P015，将保留的 P014 API Candidate 按业务域和依赖关系规划实施批次与顺序
   - 标出分类、Ready 状态、跨批次依赖、影响范围与验证重点
@@ -119,20 +119,20 @@ source_of_truth_for:
   | 2 现状回归基线 | 回归 `02.a/02.b/03.a/06.a/06.c D` 的账号、审计 DTO 和角色域，不重复建详情 API。**已完成（2026-09-30）**：身份/审计/业主账号与安全隔离既有用例合计 108/108，Web 185/185，无回归、未新增端点 | W1 |
   | 3 普通查询扩展 | 顺序仍为 `03.b` → `06.d` → `06.e`。C04、C07 均于 2026-10-02 完成负责人验收并关闭；C08 按当前 Active F001 不含微信授权登录/身份绑定的边界 Deferred，不建统计接口、不返回推算 0%。Phase 3 收口，转入 Phase 4 C03；Deferred 的 C08 不编码 | W2 |
   | 4 审计记录与账号普通写 | 先完成 `02.c.2 B` 既有账号动作的 AuditEvent 写入/脱敏；之后在 Spec 中定义 `06.b C` 的可编辑字段/角色/绑定约束并传播到 Active 文档，再按 W3 实施，不属于 W6 策略项。C03、C06 均完成实施、自动门禁和负责人功能验收并关闭 | W3 / 已完成 |
-  | 5 批量通知 | `20 C`；V1 通道为 Web 站内消息；用途/内容、Actor/受众、通知偏好/同意依据、限频、失败恢复和审计仍需负责人确认，确认前不进入编码 | W4 |
-  | 6 审计导出 | `30 C`；先确认字段、范围、权限、脱敏和留痕，再评估实现 | W5 |
+  | 5 批量通知 | `20 C`；C09 Child Spec Review 通过、Coding Ready；已完成 V28、公告 API/Worker、管理端和业主端页面。Java 全量 `clean verify` 786/786，Web 定向 4/4、typecheck/lint/build 与 OpenAPI 均通过；全量 Web 200/201，余一项既有导入结果页 Token 断言失败。负责人于 2026-10-03 确认功能/视觉验收通过 | W4 / 已完成，Phase 5 关闭 |
+  | 6 审计导出 | `30 C`；规则已由负责人确认，按 Active BR-032/INV-018 实现；完成 Child Spec Review 与 Coding Readiness 后放行 | W5 |
   | 7 状态化异常处理 | `03.c C`；在 Spec 中定义异常处理状态机、操作者和审计，并完成 Active 文档传播后实施 | W6 |
 
   查询扩展先于审计写入；账号编辑、通知、导出、异常闭环按既定 Phase 和 Spec 粒度处理。Phase 严格串行；Spec 可按序编写，只有未通过 Spec Review 的能力及其依赖实施被阻塞。
-- **Batch Spec / Review 状态（2026-10-02）：** 主 Spec 与 C01～C10 Child Spec 已完成作者自查。C01/C02 已交付；C04、C07 完成负责人验收并关闭；C08 当前版本 Deferred。Phase 4 C03、C06 均完成实施、自动门禁和负责人功能验收并关闭。Phase 5 下一项为 C09；V1 通道已由 Active PRD/System Design 限定为业主 Web 站内消息，其余用途/Actor/受众/通知偏好与同意/限频/失败恢复/审计留存规则仍待负责人确认，C09 为 Gap Ready、Design Ready 否、Coding Ready 否。C05、C10 依照 Phase 顺序不提前推进。B02 未关闭。
+- **Batch Spec / Review 状态（2026-10-03）：** C01/C02 已交付；C03/C04/C06/C07 经负责人验收关闭，C08 Deferred。C09 完成编码、自动验证及负责人功能/视觉验收，Phase 5 关闭；全量 Web 200/201 的既有导入结果页 Token 断言失败单独保留。C10 规则包已由负责人确认并传播 Active；作者六维 Review 通过，当前等待负责人完整 Child Spec Review，未获编码授权。C05 属 Phase 7，继续等待 Phase 6 完成；B02 未关闭。
 - **风险：** 低：`01.b/02.c.1` 复用现有过滤与字段。高：账号变更审计脱敏、业主账号编辑与绑定不变量、微信身份数据、批量通知和审计导出。
-- **Batch Spec 状态：** `03.b` C04 与 `06.d` C07 于 2026-10-02 完成实施、自动门禁、负责人验收并关闭；`06.e` C08 当前版本 Deferred，不显示微信绑定统计，未来 Active 身份绑定能力获批后重开。Phase 4 的 C03、C06 已完成并关闭。Phase 5 C09 是当前下一项，先推进规则确认与 Spec Review，不进入编码；`03.c` 异常处理状态机/操作者与 `30` 导出字段/权限/留痕按后续 Phase 处理。
+- **Batch Spec 状态：** `03.b` C04 与 `06.d` C07 已关闭，`06.e` C08 Deferred；Phase 4 的 C03/C06 已关闭。Phase 5 C09 已完成并由负责人验收关闭，实施记录归档于 `docs/plans/completed/P016-B02-C09-owner-notification-implementation.md`；Phase 6 C10 规则已确认，Spec 作者 Review 已通过，当前等待负责人完整 Spec Review；实施计划见 `docs/plans/active/P016-B02-C10-audit-export-implementation.md`。`03.c` C05 按 Phase 7 顺序暂不推进。
 - **涉及页面：** `AdminHome.vue`、`AccountList.vue` / 内部账号页、`OwnerAccountsPage.vue`、`AuditEventPage.vue`。
 - **Java 模块：** `identity`、`operations`；通知发送服务/Worker 的实际边界需依据获批方案再映射，不预设新模块。
 - **Python 模块：** 当前无必需修改；若通知只通过已有 Agent/Runtime 通道，则须重新评估其边界，不能把 Agent 工具当管理端授权。
 - **领域实体：** InternalAccount、OwnerAccount、RoleAssignment、AuditEvent、WorkItem；通知与收件状态实体由 B02 Spec 定义。
 - **数据库：** 现有 identity、role assignment、audit_event、work_item。账号变更审计可评估复用 append-only AuditEvent；异常闭环、通知回执或新增账号统计事实若需新字段/表，须先审 schema 和 migration 必要性。
-- **权限：** 内部账号/审计主要 ROLE-001；业主账号按 ROLE-001/002 页面和 API 字段域；批量通知需逐角色确认受众和同意规则。
+- **权限：** 内部账号/审计主要 ROLE-001；业主账号按 ROLE-001/002 页面和 API 字段域；C09 仅 ROLE-001 发起/查询批次，ROLE-005 仅本人收件，受众为同社区 ACTIVE 且有有效房屋绑定的账号；C10 导出仅 ROLE-001 且绑定可信 Tenant/Community。
 - **状态机：** 账号 ACTIVE/停用及绑定不变量 INV-015；AuditEvent 只追加；若做 `03.c` 必须新评审异常处理状态，不得改写审计事实。
 - **测试范围：** 按 accountId 的登录事件过滤、Tenant/角色越权、context 脱敏、账号停用/编辑不破坏绑定、审计追加失败语义、统计窗口边界、通知同意/退订/限频/部分失败、导出范围与操作留痕。
 
@@ -353,7 +353,7 @@ flowchart TD
 | `08.c` Runtime Run 恢复 | 可恢复的业务对象与 Run 状态、触发前置、操作者权限、原因、审批、冲突及审计 | 内部 `resumeAgentRun` 不能直接暴露；明确管理端受控入口及 Java/Runtime 信任边界 |
 | `08.d`、`25.b` Agent 策略配置 | 策略实体/字段、校验、版本、生效/回滚、审批、角色和跨 Runtime 同步 | 按独立 Spec 处理，不从 Agent 风险分级推导策略字段或默认权限 |
 | `14.f` 对话与催缴沟通关联 | Conversation—CollectionTask 关系、可见角色、引用消息、脱敏/保留及跨模块一致性 | 按独立 Spec；不得默认复制完整对话内容到财务域 |
-| `17`、`18`、`19.b`、`28`、`30` 报告/台账/联系人/催缴/审计导出 | 用途、字段、筛选一致性、全量分页、角色范围、脱敏、留存和导出审计 | 逐 Candidate 定义；读取权限不自动映射成文件导出字段范围 |
+| `17`、`18`、`19.b`、`28` 报告/台账/联系人/催缴导出 | 用途、字段、筛选一致性、全量分页、角色范围、脱敏、留存和导出审计 | 逐 Candidate 定义；读取权限不自动映射成文件导出字段范围。`30` 已由 C10 BR-032 单独定义 |
 | `20` 业主账号批量通知 | 渠道、模板、受众筛选、同意/退订、频控、发送状态、失败重试和审计 | 批量写操作独立 Spec，明确重复发送和部分失败处理 |
 | `21.b` 知识文档文件导入 | 文件类型/限制、扫描解析、来源追踪、草稿审核、去重和失败恢复 | 与台账 Excel 导入区分；按独立文件导入 Spec |
 | `22.b` 工单批量分派 | 批量权限、逐单状态/版本校验、全成/部分成功、幂等、重试、补偿和审计 | 单工单分派稳定后按独立批量写 Spec 实施 |
@@ -467,3 +467,6 @@ flowchart TD
 - 2026-10-02：负责人批准 C06 最小编辑规则；Active 文档传播到 PRD/页面/领域/系统设计/OpenAPI/Quality/Traceability，新增 AC-041/BR-029 与 TEST-IDN-006。C06 Child Spec 六维 Review 无阻断项，Coding Readiness Ready；尚未授权启动业务代码实施，B02 保持打开（v0.9.10）。
 - 2026-10-02：负责人授权启动 C06 coding。完成手机号编辑 Web 表单、Backend 乐观更新后事务内旧 Session 撤销与脱敏成功审计，并覆盖角色、校验、重复/同值、并发与 Session/Audit 故障回滚。`npm run verify` 全部通过：Java 782/782、Python 130/130、Web 197/197，miniapp 36 通过/4 跳过，OpenAPI 校验、Client、typecheck/lint/build 通过。C06 等待负责人功能/视觉验收，Phase 4 暂不放行、B02 未关闭（v0.9.11）。
 - 2026-10-02：负责人确认 C06 功能/视觉验收通过，C06 Child Spec 更新为已完成并归档至 `tasks/completed/`，Phase 4 关闭。按 P016 顺序推进 Phase 5 C09；核对发现 Active PRD/System Design 已确认 V1 仅 Web 站内消息，但用途/内容、Actor/受众、通知偏好/同意依据、批次失败/重试和审计留存未定。C09 保持 Not Ready，不改业务代码；准备负责人决策项（v0.9.12）。
+- 2026-10-02：负责人对 C09 默认规则包回复“继续”；新增 FR-OPS-008/BR-030/031、STATE-NOT-001/INV-017、四个 OpenAPI operation、AC-042/TEST-OPS-004，覆盖站内服务公告、ROLE-001、有效绑定受众、预览/异步逐项入箱、限频/重试/中断、审计和演示阶段保留。C09 作者六维 Review 无新增 Blocking、Design Ready；完成版 Spec 待负责人 Review，尚未 Coding Ready/实施，B02 保持打开（v0.9.13）。
+- 2026-10-03：负责人明确通过 C09 完成版 Child Spec Review 并授权执行，后确认 `operations.api` 声明账号/受众只读端口、identity/property 分别实现。同步 System Design §10.6 v1.1.14 后 Modulith 结构验证通过；完成 V28、Client、后端 API/Worker、双端页面和测试。Java 全量 `clean verify` 786/786，Web 定向 4/4、typecheck/lint/build、OpenAPI 与 `check:client` 通过；全量 Web 200/201，唯一失败为既有 OwnerImportResultPage Token 断言。负责人随后确认功能/视觉验收通过，关闭 C09 与 Phase 5；Phase 6 下一项 C10，导出规则仍待确认，B02 保持打开（v0.9.15）。
+- 2026-10-03：负责人确认 C10 完整建议规则包；新增 FR-OPS-009/BR-032/INV-018/AC-043、PAGE-AUDIT-001 交互、POST `exportAuditEvents`、TEST-OPS-005 与追踪映射；创建 C10 Child Spec 和实施 ExecPlan。作者六维 Review 无 Blocking、规则级 Readiness 通过；当前等待负责人完整 Spec Review/编码授权，不改业务代码（v0.9.16）。

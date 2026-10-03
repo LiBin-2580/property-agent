@@ -93,6 +93,16 @@ public class WorkerDispatcher {
             }
             log.info("执行任务 taskId={} type={} businessKey={}",
                     task.getId(), task.getType(), task.getBusinessKey());
+            // 曾在终态事务失败的任务只补记终态，不重新执行已有副作用。
+            if (task.getAttempts() != null && task.getMaxAttempts() != null
+                    && task.getAttempts() >= task.getMaxAttempts()) {
+                if (handler.completedAfterExhaustion(task.getPayload())) {
+                    finalizeSuccess(task);
+                } else {
+                    finalizeFailure(task, "TASK_ATTEMPTS_EXHAUSTED");
+                }
+                return;
+            }
             try {
                 handler.handle(task.getPayload());
             } catch (Exception ex) {
@@ -136,6 +146,9 @@ public class WorkerDispatcher {
             if (!WorkflowTask.STATUS_FAILED.equals(current.getStatus())) {
                 return;
             }
+
+            TaskHandler terminalHandler = handlers.get(current.getType());
+            if (terminalHandler != null) terminalHandler.onFinalFailure(current.getPayload());
 
             int attempts = current.getAttempts() != null ? current.getAttempts() : 0;
             int maxAttempts = current.getMaxAttempts() != null ? current.getMaxAttempts() : 10;

@@ -355,6 +355,107 @@ export type KnowledgeArticlePage = PageInfo & {
     items: Array<KnowledgeArticleResponse>;
 };
 
+/**
+ * COMMUNITY 不带 ID；BUILDINGS 带 1–100 个当前社区 buildingIds；ACCOUNTS 带 1–1000 个 ownerAccountIds；多余或重复 ID 返回 400。
+ */
+export type OwnerNotificationAudience = {
+    scope: 'COMMUNITY' | 'BUILDINGS' | 'ACCOUNTS';
+    buildingIds?: Array<string>;
+    ownerAccountIds?: Array<string>;
+};
+
+export type OwnerNotificationDraft = {
+    /**
+     * 纯文本、去首尾空白后校验
+     */
+    title: string;
+    /**
+     * 纯文本、去首尾空白后校验；无附件/模板变量
+     */
+    content: string;
+    audience: OwnerNotificationAudience;
+};
+
+export type OwnerNotificationSubmitRequest = {
+    /**
+     * 与预览相同的纯文本标题
+     */
+    title: string;
+    /**
+     * 与预览相同的纯文本正文
+     */
+    content: string;
+    audience: OwnerNotificationAudience;
+    /**
+     * 预览的规范化草稿与当前收件名单 SHA-256 指纹
+     */
+    previewFingerprint: string;
+};
+
+export type OwnerNotificationPreviewRecipient = {
+    ownerAccountId: string;
+    /**
+     * 仅 ROLE-001 预览；不含手机号
+     */
+    contactName: string;
+};
+
+export type OwnerNotificationPreviewResponse = {
+    recipientCount: number;
+    recipients: Array<OwnerNotificationPreviewRecipient>;
+    previewFingerprint: string;
+};
+
+export type OwnerNotificationBatchStatus = 'RUNNING' | 'COMPLETED' | 'INTERRUPTED';
+
+export type OwnerNotificationItemStatus = 'PENDING' | 'SENT' | 'SKIPPED' | 'FAILED';
+
+export type OwnerNotificationBatchItemResponse = {
+    ownerAccountId: string;
+    status: OwnerNotificationItemStatus;
+    /**
+     * 安全分类码；不含正文/手机号/异常原文
+     */
+    errorCode?: string | null;
+    processedAt?: string | null;
+};
+
+export type OwnerNotificationBatchResponse = {
+    id: string;
+    /**
+     * 仅 ROLE-001 的授权批次详情可读
+     */
+    title: string;
+    /**
+     * 仅 ROLE-001 的授权批次详情可读
+     */
+    content: string;
+    status: OwnerNotificationBatchStatus;
+    recipientCount: number;
+    sentCount: number;
+    skippedCount: number;
+    failedCount: number;
+    pendingCount: number;
+    acceptedAt: string;
+    completedAt?: string | null;
+    items: Array<OwnerNotificationBatchItemResponse>;
+};
+
+export type OwnerNoticeResponse = {
+    /**
+     * 收件项 ID
+     */
+    id: string;
+    batchId: string;
+    title: string;
+    content: string;
+    sentAt: string;
+};
+
+export type OwnerNoticePage = PageInfo & {
+    items: Array<OwnerNoticeResponse>;
+};
+
 export type ConversationStatus = 'OPEN' | 'WAITING_OWNER' | 'WAITING_STAFF' | 'RESOLVED';
 
 /**
@@ -3534,6 +3635,167 @@ export type ReleaseConversationResponses = {
 };
 
 export type ReleaseConversationResponse = ReleaseConversationResponses[keyof ReleaseConversationResponses];
+
+export type PreviewOwnerNotificationBatchData = {
+    body: OwnerNotificationDraft;
+    path?: never;
+    query?: never;
+    url: '/owner-notification-batches/preview';
+};
+
+export type PreviewOwnerNotificationBatchErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * 筛选 ID 不存在或不属于当前 Tenant/Community，统一隐藏
+     */
+    404: ProblemDetails;
+};
+
+export type PreviewOwnerNotificationBatchError = PreviewOwnerNotificationBatchErrors[keyof PreviewOwnerNotificationBatchErrors];
+
+export type PreviewOwnerNotificationBatchResponses = {
+    /**
+     * 当前受众预览，提交前变更草稿须重新预览
+     */
+    200: OwnerNotificationPreviewResponse;
+};
+
+export type PreviewOwnerNotificationBatchResponse = PreviewOwnerNotificationBatchResponses[keyof PreviewOwnerNotificationBatchResponses];
+
+export type CreateOwnerNotificationBatchData = {
+    body: OwnerNotificationSubmitRequest;
+    headers: {
+        /**
+         * 批次幂等键（1–64 字符）；同键同载荷恢复/重放，同键异载荷返回 409 IDEMPOTENCY_CONFLICT
+         */
+        'Idempotency-Key': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/owner-notification-batches';
+};
+
+export type CreateOwnerNotificationBatchErrors = {
+    /**
+     * 空受众、超过 1000 人、内容或筛选结构无效
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * PREVIEW_STALE、BATCH_IN_PROGRESS 或 IDEMPOTENCY_CONFLICT；均无新批次副作用
+     */
+    409: ProblemDetails;
+    /**
+     * NOTIFICATION_RATE_LIMITED；不足 10 分钟，按 Retry-After 秒数再试
+     */
+    429: ProblemDetails;
+};
+
+export type CreateOwnerNotificationBatchError = CreateOwnerNotificationBatchErrors[keyof CreateOwnerNotificationBatchErrors];
+
+export type CreateOwnerNotificationBatchResponses = {
+    /**
+     * 已可靠受理或同键同载荷重放
+     */
+    202: OwnerNotificationBatchResponse;
+};
+
+export type CreateOwnerNotificationBatchResponse = CreateOwnerNotificationBatchResponses[keyof CreateOwnerNotificationBatchResponses];
+
+export type GetOwnerNotificationBatchData = {
+    body?: never;
+    path: {
+        batchId: string;
+    };
+    query?: never;
+    url: '/owner-notification-batches/{batchId}';
+};
+
+export type GetOwnerNotificationBatchErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+};
+
+export type GetOwnerNotificationBatchError = GetOwnerNotificationBatchErrors[keyof GetOwnerNotificationBatchErrors];
+
+export type GetOwnerNotificationBatchResponses = {
+    /**
+     * RUNNING/COMPLETED/INTERRUPTED 批次及逐项快照
+     */
+    200: OwnerNotificationBatchResponse;
+};
+
+export type GetOwnerNotificationBatchResponse = GetOwnerNotificationBatchResponses[keyof GetOwnerNotificationBatchResponses];
+
+export type ListOwnerNoticesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * 分页偏移（稳定分页）
+         */
+        offset?: number;
+        /**
+         * 每页数量
+         */
+        limit?: number;
+    };
+    url: '/owner/notices';
+};
+
+export type ListOwnerNoticesErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+};
+
+export type ListOwnerNoticesError = ListOwnerNoticesErrors[keyof ListOwnerNoticesErrors];
+
+export type ListOwnerNoticesResponses = {
+    /**
+     * 本人站内公告列表
+     */
+    200: OwnerNoticePage;
+};
+
+export type ListOwnerNoticesResponse = ListOwnerNoticesResponses[keyof ListOwnerNoticesResponses];
 
 export type ListOwnerConversationsData = {
     body?: never;

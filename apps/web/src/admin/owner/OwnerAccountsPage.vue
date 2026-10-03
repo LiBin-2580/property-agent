@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   createOwnerAccount,
@@ -21,6 +22,7 @@ import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 const PHONE_PATTERN = /^1[3-9]\d{9}$/
 
 const auth = useAuthStore()
+const router = useRouter()
 const canManage = auth.hasAnyRole(['ROLE-001'])
 const canEditOwnerAccount = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
 const canViewStatistics = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
@@ -321,7 +323,10 @@ onMounted(load)
             />
             <el-button @click="search">搜索</el-button>
           </div>
-          <el-button type="primary" @click="openCreate">新建业主账号</el-button>
+          <div class="toolbar-actions">
+            <el-button v-if="canManage" @click="router.push('/admin/owner-notifications')">发布物业公告</el-button>
+            <el-button type="primary" @click="openCreate">新建业主账号</el-button>
+          </div>
         </div>
 
         <el-table v-loading="loading" :data="items" border stripe>
@@ -516,6 +521,8 @@ onMounted(load)
   display: flex;
   gap: var(--spacing-2);
 }
+
+.toolbar-actions { display: flex; flex-wrap: wrap; gap: var(--spacing-sm); }
 
 .search-input {
   width: 260px;
