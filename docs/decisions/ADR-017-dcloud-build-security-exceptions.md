@@ -1,11 +1,11 @@
 ---
 title: DCloud 本地构建链限时安全例外
-status: Review
-version: 0.1.2
+status: Active
+version: 1.0.0
 owner: 曾旭辉
 reviewers:
   - 李彬
-last_updated: 2026-10-01
+last_updated: 2026-10-03
 source_of_truth_for:
   - P013 小程序 DCloud 构建依赖的限时漏洞例外
   - OSV 例外范围、缓解措施、到期与退出条件
@@ -27,7 +27,7 @@ PR #43 的统一验证通过，但 OSV-Scanner 2.5.0 在 DCloud 5.26 Vue 3 构�
 - 2026-09-22 的 Vitest 4.1.11 实验因 npm 全新解析丢失 express/cac 依赖链而回退。2026-10-01 在独立空 `node_modules` worktree 使用 npm 11.12.1 重试后，`npm ci` 成功，express/cac 均存在；小程序三项门禁及完整 `npm run verify` 通过，因此正式升级 Vitest 4.1.11，并删除 Vitest/@vitest/mocker 两条例外。
 - 根 `package.json` overrides 已把可修复的 10 组 DCloud 锁定传递依赖（`@babel/core`、`@intlify/*`、`adm-zip`、`ws`、`express` 及 body-parser 链、`jpeg-js`、`path-to-regexp`、`postcss`、`postcss-selector-parser`）提升到修复版本，`npm audit` 13 high → 1 high；本例外当前仅保留仍被 DCloud/Jimp 锁定、无受支持兼容升级路径的条目（Vite 5.2.8、esbuild 0.20.2、phin 2.9.3）。
 
-2026-09-22，李彬将该 PR 的依赖问题交由曾旭辉处理。鉴于首期仅用于本地微信开发者工具演示，不是生产发布，提出以下限时例外，等待 PR Review 确认。
+2026-09-22，李彬将该 PR 的依赖问题交由曾旭辉处理。鉴于首期仅用于本地微信开发者工具演示，不是生产发布，提出以下限时例外。2026-10-03，李彬在 PR #49 留下“Review 通过，同意 ADR-017 转为 Active”的可定位评论，本决策据此完成 Review。
 
 ## 决策
 
@@ -49,10 +49,10 @@ PR #43 的统一验证通过，但 OSV-Scanner 2.5.0 在 DCloud 5.26 Vue 3 构�
 - 2026-10-01 Vitest 4.1.11 全新安装后：小程序 36 项普通测试通过、4 个真实凭据集成用例跳过，typecheck 与 mp-weixin 构建通过；完整门禁 Web 166/166、Java 745/745、Python 130/130 通过。
 - `osv-scanner.toml` 已删除 Vitest/@vitest/mocker 例外，只保留 3 组精确版本例外：Vite 5.2.8、esbuild 0.20.2、phin 2.9.3。最终安全结论以 PR CI 的锁定版 OSV-Scanner 2.5.0 结果为准。
 - gitleaks 8.30.1：360 个提交，无密钥泄露。
-- GitHub CI 必须重新运行；本地成功不替代远端结果。
+- PR #49 head `751b65b` 的 `npm run verify` 与 `verify:security` 均为 `completed/success`；PR 于 2026-10-02 由李彬合入 `main`，merge commit 为 `8358a092`。
 
 ## 状态
 
-当前仍为 Review。PR #43 已于 2026-09-22 合入 main，但 2026-09-27 查询 GitHub formal reviews 未发现 review/approval 记录，因此不能仅凭合并事实把本 ADR 推断为已接受。维护者需补充既有 Review 的可定位来源，或执行新的独立 Review；任何 requested changes 必须关闭。
+2026-10-03，评审人李彬在 [PR #49](https://github.com/LiBin-2580/property-agent/pull/49) 的 Conversation 中明确评论“Review 通过，同意 ADR-017 转为 Active”。该评论与 PR head `751b65b`、成功的统一验证/安全检查及随后由李彬完成的合并共同形成可定位审批证据；GitHub formal reviews API 仍为 0，故这里不将普通评论表述为平台 `APPROVED` review。本 ADR 状态转为 `Active`。
 
-本例外于 2026-10-31 自动到期，且不构成正式发布批准。P013 本地演示范围归档前，本 ADR 必须完成 Review 并转为 `Active`；三条剩余例外仍须在到期日或任何正式发布前清空。若届时仍无兼容修复路径，必须创建新的 Active 决策明确替代方案、期限和风险责任，不能静默续期。
+本例外于 2026-10-31 自动到期，且不构成正式发布批准。P013 本地演示范围归档所需的 ADR Review/激活条件已满足；三条剩余例外仍须在到期日或任何正式发布前清空。若届时仍无兼容修复路径，必须创建新的 Active 决策明确替代方案、期限和风险责任，不能静默续期。

@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.24
+version: 1.131.25
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-10-01
+last_updated: 2026-10-03
 last_reviewed: 2026-08-06
 source_of_truth_for:
   - 当前里程碑
@@ -140,8 +140,8 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - `BLK-SYS-007`（真实 MiMo 联调）：**部分关闭（2026-08-23）**——网关连通成功 + 编造率 0 + 错误路径验证通过；P/R 未达标如实记录（精确率 0.692/召回率 0.667 < 0.90），不降阈值。图片多模态验证留 M9。
 - 无可靠来源的行业数字已排除出项目事实；效率和收益数字仅作为试点假设，不进入 V1 硬性验收。
 - `BLK-P012-001/002/003` 均已于 2026-09-20 关闭；核心实现无未关闭 Blocking，但 P013 交付证据仍未完成，计划不能归档。
-- P013 交付阻塞：用户已确认 P012-6b 录屏延期；P012-6c2b Review 补证仍待维护者填写 `evidence/P012-6c2b-review-evidence-20260927.md`。录屏恢复并完成 Approved Review 前，P013 不归档。
-- P013 安全 Review 阻塞：ADR-017 仍为 `Review`；另一名成员确认本地演示风险边界并转 `Active` 前，P013 不归档。Vitest/@vitest/mocker 两项已退出；Vite 5.2.8、esbuild 0.20.2、phin 2.9.3 三项继续在 2026-10-31 或正式发布前清理，不能静默续期。
+- P013 交付阻塞：用户已确认 P012-6b 录屏延期；2026-10-03 李彬已在 PR #49 Conversation 明确确认 Review 通过，Review 补证完成。七段正式微信 MP4 及元数据恢复并复核前，P013 不归档。
+- P013 安全状态：ADR-017 已由李彬确认并转为 `Active`；Vitest/@vitest/mocker 两项已退出。Vite 5.2.8、esbuild 0.20.2、phin 2.9.3 三项继续在 2026-10-31 或正式发布前清理，不能静默续期；该限时例外不构成正式发布批准。
 
 ## 活跃计划
 
@@ -158,12 +158,12 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - `docs/plans/completed/P011-m9-demo-experience-improvements.md`（已完成并归档，2026-09-21；M9 演示环境与 Agent 可观察性改进交付，Independent Review Approved）
 - `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.2.0；三端视觉迁移总控，管理端原型蓝局部覆写，保留移动端与最终收口）
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均验收完成）
-- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.6；小程序首期已合入 main，录屏已按用户确认延期，Vitest 两条例外已退出，Review 补证与三条 OSV 例外清理 Pending）
+- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.7；PR #49 已合入且 CI 全绿，Review 补证与 ADR-017 激活完成；录屏已按用户确认延期，三条 OSV 例外继续按期限清理）
 - `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.19；七页返工已获签收，UI-7 复核与 UI-12 高还原进行中）
 
 ## 当前验证状态
 
-- Git：`origin/main` 最新为 PR #48 合并（`79f9bf6`）；PR #43 小程序实现已由 `bccdce5` 合入 main。录屏使用干净的 main 构建产物，不使用存在其他 WIP 的工作树。
+- Git：PR #49 head `751b65b` 已于 2026-10-02 由李彬合入 `main`，merge commit `8358a092`；`npm run verify` 与 `verify:security` 均成功。录屏恢复时重新拉取最新干净 main 并构建，不使用历史产物或存在其他 WIP 的工作树。
 - 文档体系：全部稳定文档 Active，追踪矩阵 87 行 `Ready`，无未关闭阻塞级问题；三端视觉基线为 Design System v2.0.2，管理端已完成可信智能视觉迁移，业主端/维修端与登录页仍由 P012 收口。
 - 产品代码基线：
   - Java：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9，Modulith 模块结构验证通过；Flyway V1~V24.4 已落地，`application_role` 无 BYPASSRLS 受 RLS 约束。
