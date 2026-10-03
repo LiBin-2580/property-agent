@@ -1,8 +1,8 @@
 ---
 title: P016 B02 C10 审计报告导出实施计划
 plan_id: P016-B02-C10
-status: Active
-version: 0.4.0
+status: Archived
+version: 0.5.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -78,9 +78,9 @@ Out of Scope：异步任务、对象存储/磁盘/缓存留存、重复下载 UR
 - 负责人反馈查询时间筛选异常、CSV 无法下载。查询截图显示“至”日期被控件默认成当天 `00:00:00`，会排除所选结束日期白天的事件；同一截图还显示结果筛选为“失败”。此外，列表本地日期时间需转换为带时区时间，CSV 响应需按 Blob 读取。
 - 结束日期控件现在默认到当天 `23:59:59.999`，仍可手动调整；列表按这个时刻查询，导出则将含末尾时刻转换成右开 API 上界。日期查询统一序列化为 ISO 8601，导出显式设置 `parseAs: 'blob'`。Web typecheck/lint/build 通过，Nginx 已返回含新结束日默认值的 bundle。负责人于 2026-10-03 明确确认 C10 功能/视觉验收通过。
 
-### M4：质量门禁与收尾
+### M4：质量门禁与收尾（完成）
 
-TEST-OPS-005 与 Java/Web 自动化测试本轮未执行，亦未新增测试文件。已完成 Java 主源码 compile、Web typecheck/lint/build、OpenAPI lint、Client 确定性生成和 Git diff 检查；负责人于 2026-10-03 确认功能/视觉验收通过。下一步只剩自动化验证；通过后归档 Child Spec/计划，更新 Traceability、Batch/P016、CURRENT、Index 与 CHANGELOG。Phase 6 关闭后再开始 Phase 7 C05。
+TEST-OPS-005 已按 Quality Spec 全量执行：新增 `AuditEventCsvEncoderTest`（11 项）与 `AuditEventExportIntegrationTest`（37 项，MockMvc + 真实认证 + 真实 PostgreSQL + 真实审计写入），前端抽取 `auditExport.ts` 并新增 `audit-export.spec.ts`（19 项）。覆盖权限与角色、可信 Tenant/Community 隔离、`from`/`to` 必填与左闭右开、`asOf` 截断、31×24h 边界、10,000 成功与 10,001 为 422 且无部分响应、字段白名单/空值/BOM/转义/公式与前导空白防护、筛选一致、操作审计与摘要脱敏、审计写失败零文件字节、响应头与不落对象存储、重复请求重新审计、前端 loading/成功/400/403/422/500 与错误不触发下载。后端全量 `clean verify` 834/834（786 基线 + 48 新增），0 failure/error/skip，JAR 生成；前端 typecheck/lint/build 与 19 项定向测试通过。负责人已确认功能/视觉验收通过，Phase 6 关闭，C10 归档；下一步按 P016 顺序进入 Phase 7 C05。
 
 ## 7. 编码就绪门禁
 
@@ -92,8 +92,8 @@ TEST-OPS-005 与 Java/Web 自动化测试本轮未执行，亦未新增测试文
 
 ## 8. 验证与人工验收
 
-自动验证以 `TEST-OPS-005` 为准：角色、Tenant/Community、`from`/`to`/`asOf`、31×24h 边界、10k/10001、字段与公式安全、审计各结果及故障阻断、附件/缓存头/无留存、前端状态。不得把未执行命令记为通过。
-人工验收：负责人于 2026-10-03 确认 C10 功能/视觉验收通过。TEST-OPS-005 中的自动化角色、隔离、时间边界、导出上限、CSV 安全、审计失败阻断及前端状态覆盖仍待执行。
+自动验证以 `TEST-OPS-005` 为准：角色、Tenant/Community、`from`/`to`/`asOf`、31×24h 边界、10k/10001、字段与公式安全、审计各结果及故障阻断、附件/缓存头/无留存、前端状态。不得把未执行命令记为通过。上述自动化覆盖已于 2026-10-03 全量执行并通过（见 §13 与 `evidence/P016-B02-C10-TEST-OPS-005-evidence.md`）。
+人工验收：负责人于 2026-10-03 确认 C10 功能/视觉验收通过；自动化结果不替代人工结论。
 
 ## 9. 风险与恢复
 
@@ -109,7 +109,7 @@ TEST-OPS-005 与 Java/Web 自动化测试本轮未执行，亦未新增测试文
 - [x] 2026-10-03：负责人 C10 Child Spec 六维 Review 通过并明确授权编码；修正有界查询方案与 correlationId 实现约定。
 - [x] 2026-10-03：修复列表时间时区序列化、结束日期默认时刻和 CSV 响应解析；Web typecheck、lint、production build 通过，Nginx 返回新 bundle。
 - [x] 2026-10-03：负责人确认 C10 功能/视觉验收通过。
-- [ ] M4 自动化验证、契约验证与 C10 收尾（TEST-OPS-005 待执行）。
+- [x] 2026-10-03：M4 自动化验证与收尾完成——新增 CSV 编码器 11 项、导出集成 37 项（权限/隔离/时间边界/10k-10001 上限/CSV 安全/审计/响应头）、前端导出 19 项；后端全量 `clean verify` 834/834 0 failure/error/skip、前端 typecheck/lint/build 通过；Phase 6 关闭，C10 归档。
 
 ## 11. 发现与意外
 
@@ -125,10 +125,16 @@ TEST-OPS-005 与 Java/Web 自动化测试本轮未执行，亦未新增测试文
 
 ## 13. 结果与复盘
 
-待实施与负责人验收后补充。
+TEST-OPS-005 自动化验证全绿后，Phase 6 关闭、C10 归档。验证以接口测试为主（MockMvc + 真实认证 + 真实 PostgreSQL + 真实审计写入），视觉与下载体验仍由负责人人工验收，两者不互相替代。
+
+- 覆盖：权限与角色（ROLE-001 成功 / 未登录 401 / 其他角色 403 / 非 ROLE 不写导出审计）、可信 Tenant 与 Community 隔离（含伪造 header 忽略）、`from`/`to` 必填与左闭右开、`asOf` 截断、31×24h 恰好允许与超 1ms 拒绝、10,000 行成功与 10,001 行 422 无部分 CSV、字段白名单与 null 空单元格、UTF-8 BOM、转义、公式与前导空白防护、筛选一致、稳定升序、每次请求恰好一条操作审计且摘要不含筛选 UUID 值与导出内容、查询失败与审计写失败的 500 及零文件字节、`Cache-Control: no-store` 与附件名、不落对象存储、重复请求重新鉴权与审计、前端导出状态。
+- 复盘：CSV 编码器与"非 Blob 不下载"门禁抽为纯逻辑后可直接单测，避免了组件挂载与浏览器依赖；`object_id` 为 NOT NULL 列，null 空单元格用例改为覆盖可空列（riskLevel/fromState/toState/correlationId）。
+- 遗留：前端全量 `vitest run` 仍有 1 项既有失败（`OwnerImportResultPage` 旧 Token 断言，非本次引入，见 CURRENT 基线）；浏览器视觉与下载体验由负责人验收。
 
 ## 14. 修订记录
 
 - 2026-10-03：创建 C10 实施计划，记录规则批准、实现顺序、风险和编码门禁（v0.1.0）。
 - 2026-10-03：补入正式 Review 结论、并发有界查询修正、实现文件清单及静态验证结果；测试与负责人验收明确保留待办（v0.2.0）。
 - 2026-10-03：记录审计页日期时区与 CSV Blob 解析修正（v0.3.0）。
+- 2026-10-03：负责人确认功能/视觉验收通过（v0.4.0）。
+- 2026-10-03：完成 TEST-OPS-005 自动化验证（CSV 编码器 11、导出集成 37、前端导出 19）；后端全量 `clean verify` 834/834、前端 typecheck/lint/build 通过；Phase 6 关闭、C10 归档（v0.5.0）。

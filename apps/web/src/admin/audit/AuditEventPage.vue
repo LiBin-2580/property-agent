@@ -25,6 +25,7 @@ import {
 import { errorMessage } from '@/shared/api/errors'
 import { useAuthStore } from '@/stores/auth'
 import { buildObjectRoute } from '@/shared/routes/objectRoutes'
+import { buildAuditExportBody, isCsvBlob, triggerCsvDownload } from './auditExport'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 
 const router = useRouter()
@@ -148,51 +149,21 @@ async function loadStatistics() {
 }
 
 async function exportCurrentFilter() {
-  if (!filters.value.from || !filters.value.to) {
-    ElMessage.warning('请先填写导出起止时间')
-    return
-  }
-  const from = new Date(filters.value.from)
-  const to = new Date(filters.value.to)
-  const toExclusive = new Date(to.getTime() + 1)
-  const now = Date.now()
-  const range = toExclusive.getTime() - from.getTime()
-  if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime())
-      || range <= 0 || range > 31 * 24 * 60 * 60 * 1000 || from.getTime() >= now) {
-    ElMessage.error('时间范围无效：起点须早于终点和当前时间，且范围不超过 31 天')
+  const check = buildAuditExportBody(filters.value, filters.value.from, filters.value.to, Date.now())
+  if (!check.ok) {
+    if (check.reason === 'required') ElMessage.warning(check.message)
+    else ElMessage.error(check.message)
     return
   }
 
   exportLoading.value = true
   try {
-    const { data } = await exportAuditEvents({
-      parseAs: 'blob',
-      body: {
-        from: from.toISOString(),
-        to: toExclusive.toISOString(),
-        businessDomain: filters.value.businessDomain || undefined,
-        objectType: filters.value.objectType || undefined,
-        objectId: filters.value.objectId || undefined,
-        actorType: filters.value.actorType || undefined,
-        actorId: filters.value.actorId || undefined,
-        action: filters.value.action || undefined,
-        riskLevel: filters.value.riskLevel || undefined,
-        result: filters.value.result || undefined,
-        correlationId: filters.value.correlationId || undefined,
-      },
-    })
-    if (!(data instanceof Blob)) {
+    const { data } = await exportAuditEvents({ parseAs: 'blob', body: check.body })
+    if (!isCsvBlob(data)) {
       ElMessage.error('服务器未返回可下载的 CSV 文件')
       return
     }
-    const url = URL.createObjectURL(data)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = 'audit-events.csv'
-    document.body.append(link)
-    link.click()
-    link.remove()
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    triggerCsvDownload(data)
     ElMessage.success('审计事件已导出')
   } catch (error) {
     ElMessage.error(errorMessage(error, '导出审计事件失败'))
