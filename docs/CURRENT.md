@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.25
+version: 1.131.26
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -123,14 +123,14 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 ## 进行中
 
 - P014-UI-7 / UI-12 管理端 15 菜单：UI-7 的七页辅助区已补齐；UI-12 已实现账号同屏样板、管理端局部 Token 和 15 菜单默认首屏。2026-09-27 按负责人反馈完成台账导入、工作台、小区台账、业主联系人、业主账号、知识库、工单、对话列表/详情、Agent 控制、审批、催缴、收费标准、账单、审计及 V2 工单/催缴/账单/审计详情优化；负责人已确认本轮视觉验收全部通过。页面只展示当前真实接口数据，缺少的统计、时间、搜索口径不造数。Web 131/131、typecheck、lint、build 通过；P014 API 候选仍待逐项评审，筛选、详情、弹窗和既有业务写链路的专项功能复核仍待补齐，因此计划保持进行中。
-- P013 业主/维修小程序（历史实施标签 P012）：首期已合入 main（PR #43）；用户已确认正式录屏延期，Review 来源待补证。Vitest 已升级 4.1.11 并移除两条例外，ADR-017 仍有 Vite/esbuild/phin 三项到期清理。小程序复用既有 API，不改变服务端业务权限；原业主/维修 Web 保留回退入口。
+- P013 业主/维修小程序（历史实施标签 P012）：首期已合入 main（PR #43），PR #49 的 Review 补证已完成；用户已确认正式录屏延期。Vitest 已升级 4.1.11 并移除两条例外；PR #50 新命中无修复版本的 braces 公告，ADR-017 v1.1.0 重新 Review。小程序复用既有 API，不改变服务端业务权限；原业主/维修 Web 保留回退入口。
 - P012（三端可信智能运营视觉迁移）：**Active v1.2.0，待负责人确认移动端与三端收口边界**。已审计全局 Token、Element Plus 主题、字体依赖、37 个 Vue 文件和编码规范残留；管理端 P014 使用 Design System §6.1 局部原型蓝规则，业主/维修共享靛蓝不变。本计划保留业主/维修 H5 清理、临时兼容别名删除和三端最终验收。
 
 ## 下一步
 
 1. **P014-UI-7 / UI-12 收口**：15 菜单及专项详情视觉验收已于 2026-09-27 由负责人确认通过；继续逐页复核筛选、详情、弹窗、空态和既有写链路，并补 UI-7 Web 自动门禁与业务证据。功能复核收口后，按 P014 候选表评审并另开真实 API 实施任务。
 2. **P012 移动端与三端收口**：按负责人确认的边界迁移登录、业主和维修 H5，删除临时兼容别名并执行三端 Legacy 最终清零。
-3. **P013 小程序**：录屏按用户决定延期；维护者填写 `evidence/P012-6c2b-review-evidence-20260927.md` 的 Approved Review 来源，并将 ADR-017 从 Review 转 Active。恢复录屏后补 MP4 元数据/索引；三条剩余例外继续在 2026-10-31 或正式发布前清理。保留三张既有验收对象状态，不重置演示库，不修改 P014。
+3. **P013 小程序**：录屏按用户决定延期；PR #49 Review 补证已完成。先完成 PR #50 的 braces 确切 GHSA 例外安全门禁和 ADR-017 v1.1.0 Review，再恢复录屏并补 MP4 元数据/索引；三项包级例外和一项漏洞 ID 例外继续在 2026-10-31 或正式发布前清理。保留三张既有验收对象状态，不重置演示库，不修改 P014。
 4. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 `WORK_ITEM_COMPLETED / PENDING → DONE`；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
 5. **M9 性能与比赛交付**：人工证据完成后，启动容量、性能、eval、恢复演练和比赛交付包。
 
@@ -141,7 +141,7 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - 无可靠来源的行业数字已排除出项目事实；效率和收益数字仅作为试点假设，不进入 V1 硬性验收。
 - `BLK-P012-001/002/003` 均已于 2026-09-20 关闭；核心实现无未关闭 Blocking，但 P013 交付证据仍未完成，计划不能归档。
 - P013 交付阻塞：用户已确认 P012-6b 录屏延期；2026-10-03 李彬已在 PR #49 Conversation 明确确认 Review 通过，Review 补证完成。七段正式微信 MP4 及元数据恢复并复核前，P013 不归档。
-- P013 安全状态：ADR-017 已由李彬确认并转为 `Active`；Vitest/@vitest/mocker 两项已退出。Vite 5.2.8、esbuild 0.20.2、phin 2.9.3 三项继续在 2026-10-31 或正式发布前清理，不能静默续期；该限时例外不构成正式发布批准。
+- P013 安全阻塞：ADR-017 v1.0.0 曾由李彬确认并激活；2026-10-03 PR #50 新命中无修复版本的 `braces@3.0.3 / GHSA-vfj7-8cjw-p6xm`，v1.1.0 修订已重新进入 `Review`。李彬确认新增确切 GHSA 例外前，PR #50 不合并。Vite、esbuild、phin 三项包级例外及 braces 一项漏洞 ID 例外均须在 2026-10-31 或正式发布前清理，不能静默续期。
 
 ## 活跃计划
 
@@ -158,12 +158,13 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - `docs/plans/completed/P011-m9-demo-experience-improvements.md`（已完成并归档，2026-09-21；M9 演示环境与 Agent 可观察性改进交付，Independent Review Approved）
 - `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.2.0；三端视觉迁移总控，管理端原型蓝局部覆写，保留移动端与最终收口）
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均验收完成）
-- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.7；PR #49 已合入且 CI 全绿，Review 补证与 ADR-017 激活完成；录屏已按用户确认延期，三条 OSV 例外继续按期限清理）
+- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.8；PR #50 统一验证成功但新 braces 公告阻塞安全扫描；ADR-017 v1.1.0 重新 Review，录屏继续延期）
 - `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.19；七页返工已获签收，UI-7 复核与 UI-12 高还原进行中）
 
 ## 当前验证状态
 
 - Git：PR #49 head `751b65b` 已于 2026-10-02 由李彬合入 `main`，merge commit `8358a092`；`npm run verify` 与 `verify:security` 均成功。录屏恢复时重新拉取最新干净 main 并构建，不使用历史产物或存在其他 WIP 的工作树。
+- PR #50 首次门禁：`npm run verify` 成功；`verify:security` 因新公告 `braces@3.0.3 / GHSA-vfj7-8cjw-p6xm` 失败。确切漏洞 ID 的限时例外和 ADR-017 v1.1.0 已提议，等待重新扫描与李彬 Review，未声称安全门禁通过。
 - 文档体系：全部稳定文档 Active，追踪矩阵 87 行 `Ready`，无未关闭阻塞级问题；三端视觉基线为 Design System v2.0.2，管理端已完成可信智能视觉迁移，业主端/维修端与登录页仍由 P012 收口。
 - 产品代码基线：
   - Java：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9，Modulith 模块结构验证通过；Flyway V1~V24.4 已落地，`application_role` 无 BYPASSRLS 受 RLS 约束。

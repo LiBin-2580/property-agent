@@ -9,7 +9,15 @@
 # postcss-selector-parser、express/body-parser 链）。2026-10-01 在 npm 11.12.1
 # 全新安装中验证 Vitest 4.1.11 可与 miniapp 的嵌套 Vite 5.2.8、根 Vite 7.3.6
 # 共存，小程序测试、类型检查与构建通过，故移除 Vitest/@vitest/mocker 例外。
-# 下方只保留仍被 DCloud/Jimp 锁定、没有受支持兼容升级路径的条目。
+# 下方 PackageOverrides 只保留仍被 DCloud/Jimp 锁定、没有受支持兼容升级路径的条目。
+# 2026-10-03：GHSA-vfj7-8cjw-p6xm 新增披露 braces <=3.0.3 的栈耗尽
+# 风险，且尚无修复版本。braces 仅由 DCloud CLI 的 chokidar/fast-glob 构建链
+# 引入；按漏洞 ID 单独限时接受，不豁免该包未来出现的其他漏洞。
+
+[[IgnoredVulns]]
+id = "GHSA-vfj7-8cjw-p6xm"
+ignoreUntil = 2026-10-31
+reason = "braces 3.0.3 has no patched release and is reachable only from the local/isolated DCloud build chain with repository-controlled glob patterns; no Node service is shipped."
 
 [[PackageOverrides]]
 name = "esbuild"
