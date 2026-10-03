@@ -2,7 +2,7 @@
 title: P016 B02 C10 审计报告导出实施计划
 plan_id: P016-B02-C10
 status: Active
-version: 0.3.0
+version: 0.4.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -27,7 +27,7 @@ ROLE-001 能从管理端审计页按明确时间及业务筛选导出可信 Tena
 
 - C09 已由负责人功能/视觉验收并关闭；P016 当前 Phase 6 为 C10。
 - C10 规则包于 2026-10-03 确认，已传播 Active 文档。
-- C09 已提交并推送；C10 当前有本计划内实现改动尚未提交，未覆盖或重置既有内容。
+- C09 与 C10 查询/CSV 缺陷修正已提交并推送；本次剩余改动仅为验收进度文档，不含未提交的业务代码。
 - C10 Child Spec 六维 Review 已通过，count/select 并发竞态修正为单条 `LIMIT 10001` 有界查询；负责人已明确授权编码，进入实施阶段。
 
 ## 3. 范围与约束
@@ -71,16 +71,16 @@ Out of Scope：异步任务、对象存储/磁盘/缓存留存、重复下载 UR
 
 使用可信 Tenant/Community 和 ROLE-001；按同一 `asOf` 过滤，单条有序 SQL 最多读取 10,001 行作为上限判断并物化完整合格集；严格映射白名单并做 UTF-8 BOM、CSV escaping 和公式防护。操作 AuditEvent 在任何响应体写出前提交；审计失败返回 500 且零文件字节。确认不产生文件/数据库留存。
 
-### M3：管理端下载体验（完成，功能缺陷修正待负责人复验）
+### M3：管理端下载体验（完成，负责人验收通过）
 
-审计页复用现有筛选并强制 from/to；展示范围/上限提示；loading 时禁用重复提交；成功下载附件；Problem Details 错误不触发下载。修正后需负责人复验查询和下载。
+审计页复用现有筛选并强制 from/to；展示范围/上限提示；loading 时禁用重复提交；成功下载附件；Problem Details 错误不触发下载。查询/下载缺陷修正后，负责人已确认验收通过。
 
 - 负责人反馈查询时间筛选异常、CSV 无法下载。查询截图显示“至”日期被控件默认成当天 `00:00:00`，会排除所选结束日期白天的事件；同一截图还显示结果筛选为“失败”。此外，列表本地日期时间需转换为带时区时间，CSV 响应需按 Blob 读取。
-- 结束日期控件现在默认到当天 `23:59:59.999`，仍可手动调整；列表按这个时刻查询，导出则将含末尾时刻转换成右开 API 上界。日期查询统一序列化为 ISO 8601，导出显式设置 `parseAs: 'blob'`。Web typecheck/lint/build 通过，Nginx 已返回含新结束日默认值的 bundle；负责人仍需刷新页面、清除不需要的“失败”筛选并复验。
+- 结束日期控件现在默认到当天 `23:59:59.999`，仍可手动调整；列表按这个时刻查询，导出则将含末尾时刻转换成右开 API 上界。日期查询统一序列化为 ISO 8601，导出显式设置 `parseAs: 'blob'`。Web typecheck/lint/build 通过，Nginx 已返回含新结束日默认值的 bundle。负责人于 2026-10-03 明确确认 C10 功能/视觉验收通过。
 
 ### M4：质量门禁与收尾
 
-TEST-OPS-005 与 Java/Web 自动化测试本轮未执行，亦未新增测试文件。已完成 Java 主源码 compile、Web typecheck/lint/build、OpenAPI lint、Client 确定性生成和 Git diff 检查。下一步需补自动化验证并由负责人复验功能/视觉效果；通过后归档 Child Spec/计划，更新 Traceability、Batch/P016、CURRENT、Index 与 CHANGELOG。Phase 6 关闭后再开始 Phase 7 C05。
+TEST-OPS-005 与 Java/Web 自动化测试本轮未执行，亦未新增测试文件。已完成 Java 主源码 compile、Web typecheck/lint/build、OpenAPI lint、Client 确定性生成和 Git diff 检查；负责人于 2026-10-03 确认功能/视觉验收通过。下一步只剩自动化验证；通过后归档 Child Spec/计划，更新 Traceability、Batch/P016、CURRENT、Index 与 CHANGELOG。Phase 6 关闭后再开始 Phase 7 C05。
 
 ## 7. 编码就绪门禁
 
@@ -93,7 +93,7 @@ TEST-OPS-005 与 Java/Web 自动化测试本轮未执行，亦未新增测试文
 ## 8. 验证与人工验收
 
 自动验证以 `TEST-OPS-005` 为准：角色、Tenant/Community、`from`/`to`/`asOf`、31×24h 边界、10k/10001、字段与公式安全、审计各结果及故障阻断、附件/缓存头/无留存、前端状态。不得把未执行命令记为通过。
-人工验收（待负责人执行）：ROLE-001 输入可见区间并完成一次下载；使用电子表格或文本查看确认字段、BOM、行数与时间边界；尝试超限时确认提示且没有下载文件；其他角色无入口且 API 返回拒绝。
+人工验收：负责人于 2026-10-03 确认 C10 功能/视觉验收通过。TEST-OPS-005 中的自动化角色、隔离、时间边界、导出上限、CSV 安全、审计失败阻断及前端状态覆盖仍待执行。
 
 ## 9. 风险与恢复
 
@@ -108,7 +108,8 @@ TEST-OPS-005 与 Java/Web 自动化测试本轮未执行，亦未新增测试文
 - [x] 2026-10-03：负责人确认 C10 完整规则包；Active 文档、OpenAPI、Quality、Traceability 已传播。
 - [x] 2026-10-03：负责人 C10 Child Spec 六维 Review 通过并明确授权编码；修正有界查询方案与 correlationId 实现约定。
 - [x] 2026-10-03：修复列表时间时区序列化、结束日期默认时刻和 CSV 响应解析；Web typecheck、lint、production build 通过，Nginx 返回新 bundle。
-- [ ] M4 自动化验证、契约验证与 C10 收尾；负责人复验功能/视觉效果。
+- [x] 2026-10-03：负责人确认 C10 功能/视觉验收通过。
+- [ ] M4 自动化验证、契约验证与 C10 收尾（TEST-OPS-005 待执行）。
 
 ## 11. 发现与意外
 
