@@ -1,7 +1,7 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.88.7
+version: 1.88.8
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -87,7 +87,7 @@ related_documents:
 - `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.2.0；三端可信智能运营视觉迁移总控，管理端 P014 采用原型蓝局部规则，保留移动端与三端最终收口）
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均完成，负责人接受验收豁免）
 - `docs/plans/active/P014-admin-prototype-layout-refinement.md`（Active v2.2.19；七页返工已签收，P014-UI-7 细节复核及 UI-12 管理端高还原进行中；导入页、工作台、小区台账、联系人、业主账号、知识库、工单、对话列表/详情、Agent 控制、审批队列、催缴管理、收费标准、账单、审计查询及 V2 工单/催缴/账单/审计详情页待负责人视觉验收；API 候选登记并延期至 UI 高还原收口后评审）
-- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.8；PR #50 新命中 braces 无修复版本公告，ADR-017 v1.1.0 重新 Review；录屏按用户确认延期）
+- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.9；PR #50 的 braces 例外已通过 OSV 验证，gitleaks 一条命中待脱敏定位；ADR-017 v1.1.0 重新 Review，录屏按用户确认延期）
 - `docs/features/F001-owner-repair-miniapp.md`（Active；业主/维修微信小程序渠道增量需求 FR-MP-001～006）
 
 Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~17、P007→V18~V20、P008→V21~V22、P009→V23~V24（已确认占用），见 `docs/PLANS.md` §2。

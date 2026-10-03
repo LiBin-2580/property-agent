@@ -48,3 +48,9 @@ ADR-017 v1.1.0 已重新进入 `Review`。李彬需确认：
 1. 推送配置和文档修订，确认 PR #50 的 `verify:security` 从该 OSV 失败变为成功，并继续执行 gitleaks。
 2. 确认 `npm run verify` 仍成功；本次不修改依赖锁文件或业务代码。
 3. Review 通过后再转 ADR-017 为 `Active`，重新运行 PR 门禁。
+
+## 第二次远端结果
+
+- 推送确切 GHSA ID 例外后，OSV-Scanner 明确显示该公告及一个 alias 因既定原因被过滤，随后输出 `No issues found`；说明 braces 例外的范围和配置字段已经生效。
+- 安全 job 随后进入 gitleaks，扫描 440 个提交并报告 `leaks found: 1`，因此仍以退出码 1 阻塞。当前命令未启用 verbose，只给出数量，无法定位文件、规则和提交。
+- `scripts/verify.mjs` 保留 `--redact` 并增加 `--verbose`，使下一轮 CI 输出 100% 脱敏后的定位信息；没有修改 allowlist，也没有降低密钥扫描退出条件。
