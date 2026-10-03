@@ -1,8 +1,13 @@
 # P013 braces 新增安全公告处置记录（2026-10-03）
 
-状态：Pending Review
+状态：Approved（2026-10-03），PR #50 已合入；审批记录见文末。
 
 ## 失败复现
+
+## 已完成审批和最终门禁
+
+2026-10-03 20:39 CST，李彬在 [PR #50 评论](https://github.com/LiBin-2580/property-agent/pull/50#issuecomment-5969251546) 明确确认“review通过，同意合并”；覆盖 head `cebbedf`（含 ADR-017 v1.1.0），PR 已由李彬合入 main（`1d85043`）。两个 CI check 均成功，见 [CI run 37107176423](https://github.com/LiBin-2580/property-agent/actions/runs/37107176423)。
+ADR-017 已登记为 Active v1.1.1；正式微信录屏继续延期，P012-6b/P013 未关闭。
 
 - PR：[PR #50](https://github.com/LiBin-2580/property-agent/pull/50)
 - 提交：`a175fb2842a7d3d3f580af512dc3547e7afd213a`
@@ -33,7 +38,7 @@
 - `braces` 发布修复版本或 DCloud 移除依赖后立即升级并删除例外，不等待到期日。
 - 若出现远程可达路径、外部不可信 glob 输入或 critical 升级，立即撤销例外并阻塞合并/发布。
 
-## 待 Review
+## Review 要求（已由 PR #50 审批满足）
 
 ADR-017 v1.1.0 已重新进入 `Review`。李彬需确认：
 
@@ -41,7 +46,7 @@ ADR-017 v1.1.0 已重新进入 `Review`。李彬需确认：
 2. 接受确切 GHSA ID 的临时例外，而非包级静默放行；
 3. 接受 2026-10-31 到期和正式发布前必须清零的边界。
 
-确认后才将 ADR-017 转回 `Active`；在此之前 PR #50 不合并。
+上述要求已随李彬对 PR #50 的确认和合并收口，ADR-017 已登记为 `Active v1.1.1`。
 
 ## 验证计划
 

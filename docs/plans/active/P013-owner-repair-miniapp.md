@@ -1,7 +1,7 @@
 ---
 title: 业主端与维修端微信小程序实施计划（P013）
 status: Active
-version: 1.10.10
+version: 1.10.11
 owner: 曾旭辉
 reviewers:
   - 李彬
@@ -244,6 +244,11 @@ apps/miniapp/
 
 ## 12 进度
 
+### 2026-10-03 最终审批登记
+
+2026-10-03 20:39 CST，李彬在 [PR #50 评论](https://github.com/LiBin-2580/property-agent/pull/50#issuecomment-5969251546) 明确确认“review通过，同意合并”；覆盖 head `cebbedf`（含 ADR-017 v1.1.0），PR 已由李彬合入 main（`1d85043`）。两个 CI check 均成功，见 [CI run 37107176423](https://github.com/LiBin-2580/property-agent/actions/runs/37107176423)。
+ADR-017 已登记为 Active v1.1.1；正式微信录屏继续延期，P012-6b/P013 未关闭。
+
 ### 2026-10-03 braces 新安全公告
 
 - PR #50 的 `npm run verify` 成功，`verify:security` 在 OSV 阶段因 `braces@3.0.3 / GHSA-vfj7-8cjw-p6xm` 失败；公告 CVSS 8.7，当前无修复版本。该依赖由 DCloud CLI 的 chokidar/fast-glob 构建链传递引入，不是本 PR 文档变更新增。
@@ -270,7 +275,7 @@ apps/miniapp/
 - P012-6b 仍未完成：在已检查的仓库、登记 worktree 和相关本地工作区未找到正式微信 MP4，尚未收到可登记的视频；不能据此断言其他成员未录制。
 - GitHub REST API 对 PR #43 的 formal reviews 查询返回 0 条 review、0 条 `APPROVED`、0 个 requested reviewer。计划与后续交接中“李彬 Review 通过”的项目记录保留，但当前缺少可独立复核的审批记录，需维护者确认。
 - 微信开发者工具已安装，但本次接手没有可用的桌面点击/录屏工具通道；自动化端口也未形成可复验的平台 UI 证据。这是能力限制，不是已收到的权限拒绝。不得用 Web 回退、静态截图或伪造数据替代。
-- 结论：PR #49 Review 补证与 ADR-017 v1.0.0 激活已于 2026-10-03 完成；随后新增 braces 公告使 ADR-017 v1.1.0 重新进入 Review。P013 因新增安全例外审批及七段录像/元数据索引缺失保持 `Active`。李彬确认新例外、远端安全门禁成功并恢复录屏复核后，再通过适用最终门禁评估本地演示范围归档。全部例外仍须在 2026-10-31 或任何正式发布前清零或由新 Active 决策接续。P012-* 仅指本计划历史标签，不改变 P012 视觉迁移或 P014 的状态。
+- 当前结论：PR #50 已由李彬 Review 并合入，两个 CI 成功，ADR-017 已激活。七段正式微信 MP4 及元数据/索引仍缺失，P012-6b 未完成，P013 保持 Active。恢复录屏后通过适用最终门禁再评估归档；全部漏洞例外仍按到期日/正式发布门禁清理。
 
 ### 2026-09-21 收工 / 下一次接续
 
@@ -321,7 +326,7 @@ apps/miniapp/
 - [x] P012-6c2b-review-evidence（2026-10-03）：李彬在 PR #49 Conversation 对 head `751b65b` 明确给出“Review 通过”的结论；评审人、日期、覆盖提交、范围、结论和来源已登记至 [Review 补证记录](../../../evidence/P012-6c2b-review-evidence-20260927.md)。该证据为普通 PR 评论，不伪写为 GitHub formal `APPROVED` review。
 - [x] P012-6c2c1-vitest-exit（2026-10-01）：独立空依赖 worktree 中将 miniapp Vitest 升级到 4.1.11，`npm ci`、小程序三项门禁和完整 `npm run verify` 通过，移除 Vitest/@vitest/mocker 两条 OSV 例外；证据见 `evidence/P012-6c2c-vitest-security-exit-20261001.md`。
 - [x] P012-6c2c-security-review（2026-10-03）：李彬在 PR #49 Conversation 同意 ADR-017 转为 `Active`，本地演示风险边界完成 Review。Vite 5.2.8、esbuild 0.20.2、phin 2.9.3 三条剩余例外仍必须在 2026-10-31 或任何正式发布前清空；若上游仍无兼容版本，必须由新的 Active 决策明确接续处置，不能静默续期。
-- [ ] P012-6c2c2-braces-review（2026-10-03）：PR #50 新命中 `braces@3.0.3 / GHSA-vfj7-8cjw-p6xm`；确切漏洞 ID 的限时例外已提议，等待远端安全门禁和李彬对 ADR-017 v1.1.0 的 Review。既有 v1.0.0 审批不自动覆盖该新增漏洞。
+- [x] P012-6c2c2-braces-review（2026-10-03）：李彬确认 PR #50 并合入，head `cebbedf` 两个 CI 成功，ADR-017 已激活；审批和门禁来源见 [安全处置证据](../../../evidence/P013-braces-security-review-20261003.md)。
 
 ## 13 发现与意外
 
