@@ -97,7 +97,7 @@ related_documents:
 - `docs/plans/completed/P016-B02-C07-owner-registration-statistics-implementation.md`（Archived v0.4.0；C07 实施、自动门禁、最终 Review 和负责人验收完成）
 - `docs/plans/completed/P016-B02-C04-audit-statistics-implementation.md`（Archived v0.4.0；C04 实施、自动化验证和负责人验收完成，2026-10-02 归档）
 - `docs/plans/completed/P016-B02-C03-internal-account-audit.md`（Archived v1.0.0；C03 实施、自动门禁及负责人验收完成，2026-10-02 归档）
-- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.2；业主端与维修端微信小程序首期已合入 main，正式录屏及 OSV 例外清理 Pending）
+- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.11；PR #50 Review/合并与两个 CI 已收口，ADR-017 已激活；正式微信录屏继续延期）
 - `docs/features/F001-owner-repair-miniapp.md`（Active；业主/维修微信小程序渠道增量需求 FR-MP-001～006）
 
 Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~V17、P007→V18~V20、P008→V21~V22、P009→V23~V24（已确认占用）、P016-B01-C03→V25（批次表）、V26（异步保留期调整）及 V27（FailedTask 批量人工 Retry 计数）；P016-B02-C09→V28（业主站内公告批次/收件项）；P016-B02-C05→V29（审计异常 Case 与双域复合约束），见 `docs/PLANS.md` §2。
@@ -121,7 +121,7 @@ Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~V17�
 - `docs/decisions/ADR-013-internal-service-auth.md`：确认内部服务间认证采用 `X-Service-Id + X-Timestamp + X-Nonce + X-Body-Hash + HMAC-SHA256` 签名，±5 分钟时间窗口、Nonce 去重、双密钥轮换（宽限期 24 小时），失败统一 401。
 - `docs/decisions/ADR-014-m4-customer-service-runtime-boundaries.md`：冻结 M4 客服 Tool 安全语义、M4 报修/缴费转人工、Java `reply-message` 前置任务和 Checkpoint metadata 重启恢复边界。
 - `docs/decisions/ADR-016-owner-repair-miniapp.md`：确认业主端与维修端微信小程序复用现有认证/API，原移动 Web 继续作为回退入口。
-- `docs/decisions/ADR-017-dcloud-build-security-exceptions.md`：登记小程序构建链中无法立即升级的依赖例外、范围和到期条件。
+- `docs/decisions/ADR-017-dcloud-build-security-exceptions.md`（Active v1.1.1）：李彬已确认并合入 PR #50，两个 CI 成功；三项包级例外和一项确切 GHSA 例外于 2026-10-31 到期，正式发布前必须清零。
 
 ## 基础阅读顺序
 

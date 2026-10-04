@@ -1,0 +1,3 @@
+# P016 integration-test idempotency key fixture (not a credential).
+# Scope is exact commit + file + rule + line; every other generic-api-key finding remains blocking.
+f63c406822cad7edc7c29cb5343fc9bee1ee2f43:apps/server/src/test/java/com/propertyagent/server/identity/OwnerPortalIntegrationTest.java:generic-api-key:309

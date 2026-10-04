@@ -91,7 +91,8 @@ function verifySecurity() {
   run({ name: '依赖漏洞扫描（osv-scanner）' }, osvScanner, ['scan', '--config', 'osv-scanner.toml', '.'], ROOT)
 
   // 密钥扫描：当前 Git 仓库全部提交与工作区（占位值/测试假密钥白名单见 .gitleaks.toml）
-  run({ name: '密钥扫描（gitleaks）' }, gitleaks, ['detect', '--source', '.', '--config', '.gitleaks.toml', '--redact', '--no-banner'], ROOT)
+  // verbose 输出规则、文件和提交定位；redact 仍对命中内容执行 100% 脱敏，便于 CI 失败后安全修复。
+  run({ name: '密钥扫描（gitleaks）' }, gitleaks, ['detect', '--source', '.', '--config', '.gitleaks.toml', '--redact', '--no-banner', '--verbose'], ROOT)
 
   console.log('\n========================================')
   console.log('SECURITY CHECKS PASSED（扫描未发现高危漏洞与密钥）')
