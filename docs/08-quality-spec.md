@@ -1,13 +1,13 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.26
+version: 1.4.27
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-10-03
-last_reviewed: 2026-10-03
+last_updated: 2026-10-04
+last_reviewed: 2026-10-04
 source_of_truth_for:
   - Definition of Done 与质量门禁
   - 测试层级、测试责任与测试数据
@@ -335,7 +335,7 @@ related_documents:
 | AC-043 | TEST-OPS-005 | 审计 CSV 导出：ROLE-001/可信 Tenant、31 天半开范围、asOf、字段/公式防护、10,000 行原子上限、操作审计先提交、无服务器留存与页面下载状态 |
 | AC-044 | TEST-SM-011、TEST-OPS-006 | C05 Case 创建唯一性、ROLE-001 权限、状态/并发、原因边界、复合引用/RLS、成功与拒绝审计、页面队列和错误反馈 |
 | AC-045 | TEST-IMP-003 | 导入历史列表/状态计数：ROLE-001、可信 Tenant/Community、分页排序、完整状态分布、字段白名单、空值与查询失败 UI |
-| AC-046 | TEST-IMP-003 | 固定模板映射预检：V1 八列及顺序/版本、文件边界、非法模板拒绝、ROLE-001、无批次/任务/对象存储/台账/审计副作用 |
+| AC-046 | TEST-IMP-003 | 固定模板映射预检：V1 八列及顺序/版本、文件边界、非法模板拒绝、ROLE-001、无批次/任务/对象存储/台账/审计副作用，且容器请求期临时文件在成功/失败响应结束后清理 |
 
 ## 20. NFR 到测试映射
 
@@ -457,3 +457,4 @@ related_documents:
 - 2026-10-03：按负责人确认的 C05 规则新增 TEST-SM-011/TEST-OPS-006，并将状态机索引更新至 001~011；补齐 Case 队列未分派筛选、重开后已分派 OPEN 可转派、已分派 OPEN 禁止认领、If-Match 先于 no-op 及转派目标资格失效时不接受 no-op 的断言（v1.4.24）。
 - 2026-10-03：TEST-SM-011/TEST-OPS-006 明确拒绝审计仅限写拒绝、Case 读取被拒不写拒绝事件，与 PRD BR-033 口径统一（v1.4.25）。
 - 2026-10-03：新增 TEST-IMP-003，映射 AC-045/046，覆盖 ROLE-001 历史列表分页/全量状态计数/字段白名单与固定模板预检的文件边界、模板错配及零持久化副作用（v1.4.26）。
+- 2026-10-04：按 ADR-020 将 TEST-IMP-003 的 AC-046 验收细化为：Multipart 容器临时缓冲仅限请求期，成功与失败响应结束后均无残留文件（v1.4.27）。

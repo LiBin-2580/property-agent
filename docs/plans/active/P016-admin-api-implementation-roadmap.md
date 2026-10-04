@@ -2,12 +2,12 @@
 title: 管理端 API 实施分批路线图
 plan_id: P016
 status: Active
-version: 0.9.24
+version: 0.9.28
 owner: 李彬
 reviewers:
   - 曾旭辉
 created_at: 2026-09-28
-last_updated: 2026-10-03
+last_updated: 2026-10-04
 scope:
   - 基于已 Review 通过的 P015，将保留的 P014 API Candidate 按业务域和依赖关系规划实施批次与顺序
   - 标出分类、Ready 状态、跨批次依赖、影响范围与验证重点
@@ -121,12 +121,12 @@ source_of_truth_for:
   | 4 审计记录与账号普通写 | 先完成 `02.c.2 B` 既有账号动作的 AuditEvent 写入/脱敏；之后在 Spec 中定义 `06.b C` 的可编辑字段/角色/绑定约束并传播到 Active 文档，再按 W3 实施，不属于 W6 策略项。C03、C06 均完成实施、自动门禁和负责人功能验收并关闭 | W3 / 已完成 |
   | 5 批量通知 | `20 C`；C09 Child Spec Review 通过、Coding Ready；已完成 V28、公告 API/Worker、管理端和业主端页面。Java 全量 `clean verify` 786/786，Web 定向 4/4、typecheck/lint/build 与 OpenAPI 均通过；全量 Web 200/201，余一项既有导入结果页 Token 断言失败。负责人于 2026-10-03 确认功能/视觉验收通过 | W4 / 已完成，Phase 5 关闭 |
   | 6 审计导出 | `30 C`；规则已由负责人确认，Child Spec Review/Coding Readiness/实现/静态门禁、负责人功能/视觉验收与 TEST-OPS-005 自动化验证均通过；Phase 6 已关闭、C10 归档 | W5 / 已完成 |
-  | 7 状态化异常处理 | `03.c C`；D1–D8 已确认并完成 Active 传播；zcode 完成 M1–M5 实施与自动验证；负责人确认视觉验收通过并指示归档，独立实现 Review 遗留延期，功能验收未单独记录 | W6 / 按负责人指示归档；Review 遗留待处置 |
+  | 7 状态化异常处理 | `03.c C`；D1–D8 已确认并完成 Active 传播；zcode 完成 M1–M5 实施与自动验证；负责人确认视觉验收通过并指示归档；三条实现 Review 遗留已修复并重跑门禁（877/877）；2026-10-04 隔离环境真实 HTTP 验证 38 项通过 | W6 / 按负责人指示归档；自动门禁与隔离接口验证已收口 |
 
   查询扩展先于审计写入；账号编辑、通知、导出、异常闭环按既定 Phase 和 Spec 粒度处理。Phase 严格串行；Spec 可按序编写，只有未通过 Spec Review 的能力及其依赖实施被阻塞。
-- **Batch Spec / Review 状态（2026-10-03）：** C01/C02 已交付；C03/C04/C06/C07/C09/C10 经负责人验收关闭，C08 Deferred。C05 已完成实施及作者记录的自动验证；负责人确认视觉验收通过并指示归档，Phase 7 按指示关闭。隔离环境接口验证仍未完成：`java` 当前指向 JDK 8，而验证 JAR 要求 JDK 17；已定位 `D:\JAVA\JDK_17`，待切换后续跑。独立实现 Review 的 Major 遗留延期，功能验收未单独记录；B02 整体保持打开，待遗留处置与批次收口。
-- **风险：** C05 归档时仍有未解决实现 Review 遗留：409 后原因输入丢失；已认证非 ROLE-001 读拒绝审计要求与 Active 文档/实现不一致；过期 If-Match 与非法请求体并存时的错误优先级。详情与既有 V29/RLS、事务审计、模块依赖和隐私风险恢复步骤见归档 ExecPlan。
-- **Batch Spec 状态：** `03.b` C04 与 `06.d` C07 已关闭，`06.e` C08 Deferred；Phase 4 的 C03/C06 已关闭。Phase 5 C09 已完成并由负责人验收关闭，实施记录归档于 `docs/plans/completed/P016-B02-C09-owner-notification-implementation.md`；Phase 6 C10 已完成实施、负责人功能/视觉验收与 TEST-OPS-005 自动化验证，Phase 6 关闭。`03.c` C05 已按负责人指示归档并关闭 Phase 7，遗留 Review 项延期；B02 不整体关闭。
+- **Batch Spec / Review 状态（2026-10-04）：** C01/C02 已交付；C03/C04/C06/C07/C09/C10 经负责人验收关闭，C08 Deferred。C05 于 2026-10-04 完成独立 Review 并正式关闭：三条实现 Review 遗留已修复并重跑门禁（877/877）；隔离环境真实 HTTP 验证 38 项全部通过，环境已清理、常驻演示库零写入（证据见 `evidence/P016-B02-C05-evidence.md`）。负责人视觉验收已通过；功能页面验收未单独记录。B02 整体保持打开，待批次收口决策。
+- **风险：** C05 归档时的三项实现 Review 遗留（409 后原因输入丢失、读拒绝审计口径、If-Match 错误优先级）已于 2026-10-03 全部修复并重跑门禁；隔离接口验证已于 2026-10-04 完成。既有 V29/RLS、事务审计、模块依赖和隐私风险恢复步骤见归档 ExecPlan。
+- **Batch Spec 状态：** `03.b` C04 与 `06.d` C07 已关闭，`06.e` C08 Deferred；Phase 4 的 C03/C06 已关闭。Phase 5 C09 已完成并由负责人验收关闭，实施记录归档于 `docs/plans/completed/P016-B02-C09-owner-notification-implementation.md`；Phase 6 C10 已完成实施、负责人功能/视觉验收与 TEST-OPS-005 自动化验证，Phase 6 关闭。`03.c` C05 已经独立 Review 并正式关闭，Phase 7 完成；B02 不整体关闭。
 - **涉及页面：** `AdminHome.vue`、`AccountList.vue` / 内部账号页、`OwnerAccountsPage.vue`、`AuditEventPage.vue`。
 - **Java 模块：** `identity`、`operations`；通知发送服务/Worker 的实际边界需依据获批方案再映射，不预设新模块。
 - **Python 模块：** 当前无必需修改；若通知只通过已有 Agent/Runtime 通道，则须重新评估其边界，不能把 Agent 工具当管理端授权。
@@ -150,8 +150,8 @@ source_of_truth_for:
   | 4 文件处理及导出 | `10.c` 服务端预检按条件先完成；`18 C` 与 `19.b C` 均按负责人指示 Deferred，不计交付、不实施。未来若重启导出，必须分别重新获得 V1 授权并完成 Active 文档与 Coding Readiness | W5 |
 
   Phase 严格串行；Batch Spec 可按序编写。10.c 预检只返回固定列匹配状态、不创建批次或写业务数据；正式上传须在对象存储/建批次前重复校验结构。最终 Spec Review/Coding Readiness 通过前不实施。
-- **风险：** 低：复用 `04.a/05.a/10.a/19.a`。中：只读批次历史与服务端文件预检需守住 ROLE-001、字段/文件不落日志及 Tenant 边界。高：Multipart 请求期临时文件语义与 Active System Design “请求内存”措辞冲突；未批准入住/联系人字段、未授权批量导出、错误导入造成批次部分写入。
-- **Batch Spec / 实施状态（2026-10-03）：** 七份 B03 Spec 状态均按 `tasks/README.md` 改为合法值 `待确认`。P015 分类保持 Gap Review 快照：`04.b/05.b/10.b/10.c=B Not Ready`、`18/19.b=C Not Ready`。负责人决定 `04.b/05.b/18/19.b` Deferred，不计交付；10.b/10.c 规则已传播至 PRD、Product Design、System Design、OpenAPI、Quality、Traceability。OpenAPI 当前 v1.1.28，已删去与固定排序冲突的通用 sort 参数并明确固定 8 列。10.b/10.c 各有独立 Review 状态 ExecPlan；两项仍未 Coding Ready：最终负责人 Spec/Plan Review 待完成，10.b 还需 Phase 1 D 项回归；10.c 还需负责人决定 Multipart 临时文件语义，并等待 10.b Phase 2 验收及 Phase 3 放行。本轮不授权编码。
+- **风险：** 低：复用 `04.a/05.a/10.a/19.a`。中：只读批次历史与服务端文件预检需守住 ROLE-001、字段/文件不落日志及 Tenant 边界；容器请求期临时缓冲必须在成功/失败后清理。未批准入住/联系人字段、未授权批量导出、错误导入造成批次部分写入仍是边界。
+- **Batch Spec / 实施状态（2026-10-04）：** P015 分类保持 Gap Review 快照：`04.b/05.b/10.b/10.c=B Not Ready`、`18/19.b=C Not Ready`。负责人决定 `04.b/05.b/18/19.b` Deferred，不计交付；负责人通过 10.b Spec/ExecPlan Review，10.b Coding Ready；Phase 1 D 项回归及分页 total 核验已于 2026-10-04 完成（28/28 + 探针 3/3，证据 `evidence/P016-B03-phase1-regression-evidence.md`），负责人同日授权 10.b Phase 2 编码（仅限 10.b），实施进行中。10.c 的容器临时缓冲语义按 ADR-020 批准，已传播到 PRD v1.1.21、System Design v1.1.18、OpenAPI v1.1.29、Quality v1.4.27；10.c 方案 Review 通过，正式 Phase 3 Coding Readiness 等 10.b Phase 2 验收后再放行。Client 已在 `613e4d2` 按 OpenAPI 1.1.28 生成，实施时按 1.1.29 重生成验证。
 - **涉及页面：** `CommunityLedgerPage.vue`、`OwnerContactPage.vue`、`ContactList.vue`、`ImportWizardPage.vue`。
 - **Java 模块：** `property`、`importjob`，以及联系人与业主账号绑定时的 `identity`；文件访问按现有对象存储/上传服务边界。
 - **Python 模块：** 无。
@@ -379,7 +379,7 @@ flowchart TD
 | `07.b` 客服会话统计 | 今日量时间边界/时区、响应时长起止事件、待接入定义、来源/主题/客服归属事实和隐私范围 | PRD/Product Design/Quality；不能用当前分页计数冒充总量 |
 | `08.b` Agent 运营统计 | 运行统计窗口/分母、告警条件与去重、策略概览含义、Java/Runtime 事实源和角色域 | Agent Spec/PRD/System Design；不得将 Runtime 状态推演成运营结论 |
 | `09.b` 审批风险/日期/动态 | 可用风险枚举、日期范围/时区、事件列表字段/分页、财务与其他审批域的角色裁剪 | PRD/Domain/Quality；不得引入新审批状态或把任意高风险等同审批风险 |
-| `10.b` 导入历史/累计指标 | 已冻结为仅 ROLE-001 查当前可信 Tenant/Community 仍保留批次的白名单元数据与六状态全量计数；分页默认 20、最大 100，固定 createdAt/id 倒序；不设时间窗、不新增清理策略、不返回文件名/任务/行数据 | 已传播 PRD FR-ADM-012/AC-045、PAGE-ADM-004/FLOW-002、OpenAPI `listImportBatches`、Quality TEST-IMP-003 与 Traceability；Client/代码待 Coding Ready |
+| `10.b` 导入历史/累计指标 | 已冻结为仅 ROLE-001 查当前可信 Tenant/Community 仍保留批次的白名单元数据与六状态全量计数；分页默认 20、最大 100，固定 createdAt/id 倒序；不设时间窗、不新增清理策略、不返回文件名/任务/行数据 | 已传播 PRD FR-ADM-012/AC-045、PAGE-ADM-004/FLOW-002、OpenAPI `listImportBatches`、Quality TEST-IMP-003 与 Traceability；Client 已于 `613e4d2` 基于 OpenAPI 1.1.28 生成，服务端聚合与页面接线待 Phase 2 实施门槛通过后开展 |
 | `11.b` 知识命中/搜索/分类统计 | 命中事件如何产生/去重、时间窗、搜索与分类维度、脱敏及角色可见范围 | PRD/Quality；FR-CS 当前未定义这些分析口径，需在对应升级 Spec 中补齐 |
 | `12.b` 工单 SLA 统计 | 已定义最近 7 个 `Asia/Shanghai` 自然日（含今天）、按 createdAt 分桶且不受列表筛选影响；SLA 使用一次请求的当前状态快照与 FR-WO-011 阈值；缺失必要计时事实排除并单独计数，完整聚合失败不可用，空日返回 0；不展示“即将超时” | 已传播 PRD/Product Design/System Design/OpenAPI/Quality/Traceability；不改 Domain 状态机；进入编码前完成 C01 Spec Review、Phase 1 和 Coding Readiness |
 | `13.b` 员工绩效/技能匹配/规则日志 | 负责人决定当前 B01 不新增字段并延期、不计交付；若未来重启，再定义业务必要性、字段白名单、公平/隐私边界和证据来源 | 保留为升级路线 Candidate；PRD/Domain/Agent Spec Review 前不编码，Runtime 子范围重启后仍按 W7 |
@@ -478,3 +478,7 @@ flowchart TD
 - 2026-10-03：B03 主 Spec 与 6 份 Child Spec 按 Spec Review 报告修订：拆分 P015 分类/结论与 Gap Ready；补充导出未获授权时的 Deferred/不计交付分支；更新 C05 依赖基线描述；明确测试编号按 Quality §21 分配、Quality §19 维护 AC/TEST 映射并在规则确认后细化条件式验收。六个 Candidate 保持 Not Ready，未改变产品规则。同步 `docs/CURRENT.md` 与 `docs/00-index.md`；C05 隔离接口验证 JDK 8/17 阻塞另行如实记录（v0.9.22）。
 - 2026-10-03：负责人采纳 B03 保守建议：04.b/05.b/18/19.b Deferred、不计交付；10.b/10.c 规则传播到 Active 文档，新增 FR-ADM-012/AC-045/046、TEST-IMP-003 与两项 OpenAPI operation。七份 Spec 状态修正为合法 `待确认`；10.b/10.c Design Ready，最终负责人 Review 与独立 ExecPlan 前不进入 Coding Ready（v0.9.23）。
 - 2026-10-03：继续 B03 就绪审查，补齐 OpenAPI 1.1.27 的修订历史；将固定排序从契约中移除 sort 参数，并明确历史页/映射预检数组边界（OpenAPI v1.1.28）。静态源码核查补录 SecurityConfig matcher、正式上传结构复验缺口、SAX 忽略额外列，以及 multipart threshold 默认落临时目录的技术冲突。建立 10.b/10.c 独立 Review 状态 ExecPlan；Coding Ready 仍待负责人 Review/授权、Phase 门槛和 10.c 临时文件语义决策（v0.9.24）。
+- 2026-10-04：负责人批准 ADR-020 请求期容器临时缓冲边界并 Review 10.b/10.c 方案；同步 PRD/System Design/OpenAPI/Quality。10.b 达 Coding Ready，Phase 2 仍待 Phase 1 回归与单独授权；10.c 正式 Coding Readiness 仍按 P016 等 Phase 2 验收后放行。新增 ADR-020；路线图更新至 v0.9.25。
+- 2026-10-04：C05 遗留收口——三条实现 Review 遗留已修复（v0.9.21 后）并补完隔离环境真实 HTTP 验证：JDK 17 启动真实 JAR（877/877 产物）连接一次性克隆库，七个 operation 的 38 项场景全部通过；隔离环境已清理，常驻演示库零写入。独立 Review 未发现未解决的 Blocking/Major，负责人确认 C05 正式关闭；功能页面验收未单独记录。B02 整体保持打开待批次收口（v0.9.27）。
+- 2026-10-04：B03 Phase 1 D 项回归完成——定向 `PropertyLedgerIntegrationTest` 6/6、`ImportIntegrationTest` 7/7、`SecurityIsolationIntegrationTest` 15/15，合计 28/28 通过（JDK 17 进程级环境 + Testcontainers 一次性库，常驻演示库零写入）；台账/联系人列表分页 total 无直接断言的既有缺口如实记录。未改任何代码、契约、Client 或测试；Phase 2 实施仍待负责人单独编码授权（v0.9.27）。
+- 2026-10-04：B03 Phase 1 分页 total 缺口以临时探针隔离核验通过（3/3，total 全量语义、翻页不变、探针即删）；负责人同日授权 10.b Phase 2 编码（仅限 10.b），实施进行中；10.c/Deferred 项不在授权内（v0.9.28）。

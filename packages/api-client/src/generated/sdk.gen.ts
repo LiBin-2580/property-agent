@@ -672,7 +672,7 @@ export const uploadImport = <ThrowOnError extends boolean = false>(options: Opti
 /**
  * 预检导入模板字段映射
  *
- * 仅 ROLE-001 可提交不超过 10 MiB 的 .xlsx；服务端只读取固定模板列头和 I1 版本格，在请求内存中完成预检。返回预期列及匹配状态，不返回文件原始表头/数据行，不创建批次、任务或持久文件（FR-ADM-007、AC-046）。
+ * 仅 ROLE-001 可提交不超过 10 MiB 的 .xlsx；服务端只读取固定模板列头和 I1 版本格完成预检。multipart 容器可在受保护的非持久化临时目录缓冲请求内容，响应结束（成功或失败）后自动清理；不写对象存储或其他持久位置，不调整全局 multipart 内存阈值。返回预期列及匹配状态，不返回文件原始表头/数据行，不创建批次、任务或持久文件（FR-ADM-007、AC-046、ADR-020）。
  */
 export const previewImportMapping = <ThrowOnError extends boolean = false>(options: Options<PreviewImportMappingData, ThrowOnError>): RequestResult<PreviewImportMappingResponses, PreviewImportMappingErrors, ThrowOnError> => (options.client ?? client).post<PreviewImportMappingResponses, PreviewImportMappingErrors, ThrowOnError>({
     ...formDataBodySerializer,

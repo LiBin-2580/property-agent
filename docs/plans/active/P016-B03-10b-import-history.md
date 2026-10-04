@@ -1,13 +1,13 @@
 ---
 title: P016 B03 10.b 导入批次历史实施计划
 plan_id: P016-B03-10B
-status: Review
-version: 0.1.0
+status: Active
+version: 0.3.0
 owner: 李彬
 reviewers:
   - 曾旭辉
 created_at: 2026-10-03
-last_updated: 2026-10-03
+last_updated: 2026-10-04
 scope:
   - B03 Phase 2：导入历史列表、状态计数与管理端接线
   - 复用 ImportBatch 数据和现有导入向导，不改变导入状态机
@@ -15,7 +15,7 @@ out_of_scope:
   - B03 Phase 1 回归本身（作为本计划进入门槛）
   - B03 Phase 3/4 与 Deferred Candidate
   - Migration、数据留存策略、任务历史、文件或逐行错误展示
-entry_gate: 负责人通过 10.b Child Spec 与本 ExecPlan Review、Coding Readiness 无 Blocking、B03 Phase 1 回归完成，并明确授权编码
+entry_gate: B03 Phase 1 回归完成；负责人另行明确授权 Phase 2 编码
 ---
 
 # P016 B03 10.b 导入批次历史实施计划
@@ -28,11 +28,11 @@ ROLE-001 在现有 Import Wizard 中查看当前可信 Tenant/Community 下仍�
 
 ## 2. 当前工作区状态
 
-- 相关 Active 文档：PRD v1.1.20、Product Design v1.1.23、Domain Model v1.1.10、System Design v1.1.17、OpenAPI v1.1.28、Quality v1.4.26、Traceability v1.1.26。
-- `listImportBatches` 契约和 `TEST-IMP-003` 已存在；生成 Client 与 API/UI 实现不存在。
+- 相关 Active 文档：PRD v1.1.21、Product Design v1.1.23、Domain Model v1.1.10、System Design v1.1.18、OpenAPI v1.1.29、Quality v1.4.27、Traceability v1.1.26。
+- `listImportBatches` 契约、生成 Client 产物和 `TEST-IMP-003` 已存在；Client 于提交 `613e4d2` 按 OpenAPI 1.1.28 生成。当前 OpenAPI 1.1.29 未改变此 operation 的类型，获准实施时仍需从 Active 契约重生成并验证确定性；API/UI 服务端实现仍不存在。
 - `ImportBatch` 持久化、单批详情、错误查询和通用导入向导已存在；单批 DTO 包含本列表禁止公开的 `fileName/taskId`。
-- 当前 Spec 与本 ExecPlan 等待负责人 Review；尚未获得编码授权。本计划创建本身不放行编码。
-- 本轮只读核对与文档准备，没有运行测试、构建或 OpenAPI lint。
+- 负责人于 2026-10-04 通过当前 Child Spec/ExecPlan Review；Coding Readiness 无内容 Blocking。Phase 2 仍须完成 Phase 1 D 项回归并获得单独编码授权，本计划获批不等于编码授权。
+- 本轮进入实施：Phase 1 D 项回归与分页 total 核验已于 2026-10-04 完成并留证（`evidence/P016-B03-phase1-regression-evidence.md`）；负责人同日下达 10.b 编码授权。10.b 新增测试与构建随实施阶段运行。
 
 ## 3. 工作范围与明确不包含内容
 
@@ -96,13 +96,14 @@ ROLE-001 在现有 Import Wizard 中查看当前可信 Tenant/Community 下仍�
 
 ### M0：Review / Coding Readiness 门禁
 
-- 负责人通过 10.b Child Spec 与本 ExecPlan Review。
-- 按 `.agents/skills/product-doc-driven-design/references/coding-readiness.md` 对照全部 Active 文档、Quality/Traceability 和实现差异，无 Blocking。
-- B03 Phase 1 D 项回归全部完成，负责人明确授权编码。任何一项未满足即停止。
+- [x] 负责人于 2026-10-04 通过 10.b Child Spec 与本 ExecPlan Review。
+- [x] 按 `.agents/skills/product-doc-driven-design/references/coding-readiness.md` 对照 Active 文档、Quality/Traceability 和实现差异；无需求、权限、契约、数据或验收 Blocking。
+- [x] B03 Phase 1 D 项回归全部完成（2026-10-04，定向三测试类 28/28 通过，证据 `evidence/P016-B03-phase1-regression-evidence.md`）。
+- [x] 负责人另行明确授权编码（2026-10-04，仅限 10.b；10.c、Deferred 项与其他批次不在授权内）。
 
 ### M1：OpenAPI Client
 
-- 使用根目录 `npm run generate:client` 从 Active OpenAPI 生成 Client。
+- 从 Active OpenAPI 1.1.29 核对并生成 Client；已有操作签名来自 1.1.28，实施时核对生成结果及差异，确保确定性，不手改产物。
 - 核对操作签名只有 offset/limit，返回类型含 `total`、六状态 `statusCounts` 与白名单 `items`。
 - 连续生成并比较生成文件 SHA-256，确认结果确定；不得手改生成产物。
 
@@ -128,10 +129,10 @@ ROLE-001 在现有 Import Wizard 中查看当前可信 Tenant/Community 下仍�
 ## 8. 编码或实施就绪门禁
 
 - 稳定文档均为 Active，版本号与本计划 §4 一致；Traceability 的 FR-ADM-012/AC-045/TEST-IMP-003 行有效。
-- 负责人通过任务 Spec 与本计划 Review；Coding Readiness 无 Blocking；明确编码授权。
-- B03 Phase 1 D 项回归完成。
-- 10.b 验收覆盖同快照、排序并列键、全量六状态计数、跨页总数、ROLE/Tenant/Community 隔离、字段白名单及 UI 失败/空状态。
-- 未满足前仅允许文档 Review，不允许实现、生成 Client 或运行任务测试。
+- 负责人已通过任务 Spec 与本计划 Review；Coding Readiness 无内容 Blocking。Coding Ready 已达成。
+- **实施授权（2026-10-04 已获）：** 实施授权独立于 Coding Ready；Phase 1 回归与分页 total 核验完成后，负责人已明确授权 10.b Phase 2 编码（仅限 10.b）。
+- B03 Phase 1 D 项回归完成（2026-10-04，28/28 通过，见 `evidence/P016-B03-phase1-regression-evidence.md`）。
+- 10.b 验收覆盖同快照、排序并列键、全量六状态计数、跨页总数、ROLE/Tenant/Community 隔离、字段白名单及 UI 失败/空状态（随实施验收）。
 
 ## 9. 变更传播规则
 
@@ -160,8 +161,9 @@ ROLE-001 在现有 Import Wizard 中查看当前可信 Tenant/Community 下仍�
 ## 12. 进度
 
 - [x] 2026-10-03：只读核对 Active 文档、现有 Controller/Service/Mapper/Entity、SecurityConfig、页面和测试位置；未运行测试。
-- [ ] 负责人 Review 本 Child Spec、本 ExecPlan 并授权编码。
-- [ ] B03 Phase 1 D 项回归完成。
+- [x] 2026-10-04：负责人通过本 Child Spec 与本 ExecPlan；Coding Readiness 无内容 Blocking。
+- [x] B03 Phase 1 D 项回归完成（2026-10-04，定向 `PropertyLedgerIntegrationTest` 6/6、`ImportIntegrationTest` 7/7、`SecurityIsolationIntegrationTest` 15/15；证据 `evidence/P016-B03-phase1-regression-evidence.md`）。
+- [x] 负责人另行明确授权 Phase 2 编码（2026-10-04，仅限 10.b）。
 - [ ] M1–M4 实施、验证及负责人验收。
 
 ## 13. 发现与意外
@@ -179,8 +181,11 @@ ROLE-001 在现有 Import Wizard 中查看当前可信 Tenant/Community 下仍�
 
 ## 15. 结果与复盘
 
-尚未实施。当前可复核成果是有序实施清单、权限/快照/白名单门槛和验证方案；不得将文档准备表述为 API 已交付。
+实施进行中（M1–M4）。Phase 1 回归与分页 total 核验已完成并留证；10.b 的 API/页面交付以 M4 综合验证与负责人验收为准，在此之前不得表述为已交付。
 
 ## 16. 修订记录
 
-- 2026-10-03：建立 Review 状态 ExecPlan，实施仍待负责人 Review、Phase 1 回归与明确编码授权。
+- 2026-10-03：建立 Review 状态 ExecPlan，Phase 2 实施待负责人 Review、Phase 1 回归与明确编码授权。
+- 2026-10-04：负责人通过 Spec/ExecPlan Review，Coding Ready；Phase 1 回归和单独编码授权保留为实施门槛，计划转 Active v0.2.0。
+- 2026-10-04：Phase 1 D 项回归完成——定向三测试类 28/28 通过（PropertyLedger 6、Import 7、SecurityIsolation 15），JDK 17 进程级环境 + Testcontainers 一次性库，常驻演示库零写入；未改任何代码/契约/测试。Phase 2 编码授权仍未获得（v0.2.1）。
+- 2026-10-04：分页 total 缺口以临时探针隔离核验通过（3/3，total 全量语义、探针即删）；负责人同日授权 10.b Phase 2 编码（仅限 10.b），进入 M1–M4 实施（v0.3.0）。

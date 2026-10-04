@@ -40,7 +40,7 @@ related_documents:
 
 为 ROLE-001 管理员提供一套可追溯的人工审计异常处置闭环：从可见审计事件建案，在专用队列中认领或转派、关闭、重开，并能从 Case 详情返回源事件。处置过程不改写 AuditEvent，权限和数据边界由服务端与 PostgreSQL 强制执行。
 
-本计划建立于 C05 Child Spec 达到 Coding Ready 后，现记录 M1–M5 实施、实施记录中的自动验证以及负责人视觉验收。2026-10-03 负责人要求直接收口归档；功能验收未单独记录，独立实现 Review 留有未修复问题，详见 §16。
+本计划建立于 C05 Child Spec 达到 Coding Ready 后，现记录 M1–M5 实施、自动验证、负责人视觉验收、Review 遗留修复及隔离环境真实 HTTP 验证。负责人于 2026-10-03 要求直接收口归档；功能页面验收未单独记录。三条实现 Review 遗留已于 2026-10-03 修复，38 项 HTTP 场景已于 2026-10-04 通过，详见 §16。
 
 ## 2. 当前工作区状态
 
@@ -219,7 +219,7 @@ related_documents:
 - [x] 2026-10-03：M4 管理端完成（事件详情建案入口、Case 队列/详情、路由与 ROLE-001 导航）。
 - [x] 2026-10-03：M5 自动验证完成（TEST-SM-011/TEST-OPS-006：集成 35、PostgreSQL 6、前端 12；全量门禁见 §14）。
 - [x] 2026-10-03：负责人确认视觉验收通过并指示直接归档。功能验收未单独记录；按负责人指示关闭 Phase 7，B02 保持打开。
-- [x] 2026-10-03：归档时登记独立实现 Review 遗留；未修复，按负责人指示延期。
+- [x] 2026-10-03：归档时登记独立实现 Review 遗留并暂缓；负责人随后指示修复，三项已修复并重跑门禁，见 §16。
 
 ## 12. 发现与意外
 
@@ -227,7 +227,7 @@ related_documents:
 - 既有 SecurityConfig 对审计读取开放 ROLE-001～004；若 C05 POST 仅在过滤器层要求 ROLE-001，其他已认证角色会提前 403，无法完成负责人确认的 SECURITY/REJECTED 审计。必须让这些请求到达 application 授权层。
 - 重开保留 assignee，因此 Case 可以处于已分派 OPEN；这个状态允许转派但不能认领，已在 Domain、页面、API 和测试规则中明确。
 - 用户确认的业务规则没有为 Case 引入 Agent 行为、额外消息通道或自动规则。
-- 独立实现 Review 发现 PRD/Quality 对已认证角色的读拒绝审计要求与 Domain/Child Spec 及当前实现测试不一致；本次归档不擅自选择产品语义，保留为待决一致性事项。
+- 独立实现 Review 最初发现 PRD/Quality 对已认证角色的读拒绝审计要求与 Domain/Child Spec 及实现测试不一致；后续负责人确认收窄为“仅写拒绝审计”，并完成 Active 文档传播，详见 §16。
 
 ## 13. 决策日志
 
@@ -255,7 +255,7 @@ related_documents:
 - **引入并修复的既有回归**：V29 给 `audit_event` 新增复合唯一索引后，(a) 三个审计测试类的 `TRUNCATE TABLE audit_event` 被外键拒绝（71 Error），改为 `CASCADE`；(b) `AuditEventMapper` 的 `ON CONFLICT (id) DO NOTHING` 无法捕获新约束，破坏同 id 幂等重放（1 Failure），改为 `ON CONFLICT DO NOTHING`。受影响 7 个测试类 148/148 通过。
 - **负责人验收**：负责人于 2026-10-03 确认视觉验收通过并指示直接归档；未单独记录功能验收。
 - **归档状态**：Phase 7 按负责人指示关闭；B02 整体保持打开。
-- **独立实现 Review**：未通过；两项 Major 遗留和一项错误优先级问题未修复，按负责人指示延期，详见 §16。不得将本次归档表述为 Review 通过。
+- **独立实现 Review**：归档时曾有两项 Major 遗留和一项错误优先级问题；三项均于 2026-10-03 修复并重跑门禁，详见 §16。归档时的历史结论不代表后续修复 Review 未通过。
 - **证据**：`evidence/P016-B02-C05-evidence.md`。
 
 **全量门禁：** 后端 `clean verify` 875/875，0 Failures/Errors/Skipped，BUILD SUCCESS，JAR 生成（834 基线 + C05 新增 41）。
@@ -268,7 +268,7 @@ related_documents:
 - 2026-10-03：v0.4.0，按负责人“现在修”指示修复三条 Review 遗留（409 保留输入、读拒绝审计口径收窄、错误响应优先级），补回归测试并重跑门禁。
 - 2026-10-04：v0.5.0，补完归档时搁置的隔离环境真实 HTTP 验证：JDK 17 启动真实 JAR 连一次性克隆库，C05 七个 operation 38 项场景全部通过，证据追加至 evidence 文件；隔离环境已清理，常驻演示库零写入。
 
-## 16. 归档处置与未解决 Review 遗留
+## 16. 归档处置、Review 遗留修复与接口验证
 
 负责人于 2026-10-03 明确确认 C05 视觉验收通过，并要求直接收口归档。本次按负责人指示将本计划与 Child Spec 移入完成目录并关闭 Phase 7；功能验收未单独确认。
 
@@ -281,3 +281,5 @@ related_documents:
 **验证（2026-10-03 重跑）：** 前端 C05 定向 12/12、typecheck/lint(0 error)/build 通过，全量 231/232（唯一失败为与本任务无关的 `OwnerImportResultPage` 旧 Token 断言）；后端 `AuditExceptionCaseIntegrationTest` 37/37、`AuditExceptionCasePostgreSQLIntegrationTest` 6/6；全量 `clean verify` **877/877，0 failure/error/skip**（875 基线 + 本次新增 2 条优先级边界用例）。
 
 **2026-10-04 隔离环境真实 HTTP 验证（补完 M5 搁置项）：** 归档时搁置的接口验证已完成——`java` 指向 JDK 8 的问题以 `D:\JAVA\JDK_17`（OpenJDK 17.0.16）启动真实 JAR（877/877 产物，`mvnw package` 复核判定与 `cd943a7` 工作树一致）解决；数据库使用常驻演示库 `property_app` 的一次性克隆 `property_app_c05verify`（pg_dump/restore），进程经 `SPRING_DATASOURCE_URL`/`SPRING_FLYWAY_URL` 环境变量指向克隆库、端口 18080，未改任何代码或配置。C05 七个 operation 38 项场景全部符合 Active 契约与 `BR-033`：权限矩阵（匿名 401、ROLE-002/003/004 读 403 不写审计、写 403 各恰好一条脱敏拒绝审计、ROLE-005 业主会话 403）、建案 201/200 幂等与并发同 id 唯一创建审计、状态机（认领/无副作用重试/转派资格/双重 409 语义/关闭重开闭环）、If-Match 缺失 400 与过期 409 优先级、未知对象 404 隐藏、审计 reason 与 previousResolution 落库。隔离环境已清理（进程停止、克隆库 DROP、临时文件删除），常驻演示库零写入（核对 `audit_exception_case` 仍为既有 1 行）。完整矩阵与发现记录见 `evidence/P016-B02-C05-evidence.md` §2026-10-04。
+
+**正式关闭结论（2026-10-04）：** 独立实现 Review 的三条遗留均已修复并有回归门禁记录；隔离环境真实 HTTP 38 项通过；复核未发现未解决的 Blocking/Major。按负责人确认，C05 子项正式关闭。负责人视觉验收已通过；功能页面验收未单独记录，此限制保留在归档中。B02 是独立批次状态，本结论不关闭 B02。

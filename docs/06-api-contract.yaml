@@ -1,14 +1,14 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.28
+  version: 1.1.29
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-10-03
-  last_reviewed: 2026-10-03
+  last_updated: 2026-10-04
+  last_reviewed: 2026-10-04
   source_of_truth_for:
     - HTTP API 字段与协议
     - 权限、状态、幂等与并发约定
@@ -22,12 +22,12 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.28
+  version: 1.1.29
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
 
-    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.28；每次契约修订递增。
+    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.29；每次契约修订递增。
 
     权威事实来源：
     - 需求与验收：docs/02-v1-prd.md
@@ -916,7 +916,7 @@ paths:
       operationId: previewImportMapping
       tags: [imports]
       summary: 预检导入模板字段映射
-      description: 仅 ROLE-001 可提交不超过 10 MiB 的 .xlsx；服务端只读取固定模板列头和 I1 版本格，在请求内存中完成预检。返回预期列及匹配状态，不返回文件原始表头/数据行，不创建批次、任务或持久文件（FR-ADM-007、AC-046）。
+      description: 仅 ROLE-001 可提交不超过 10 MiB 的 .xlsx；服务端只读取固定模板列头和 I1 版本格完成预检。multipart 容器可在受保护的非持久化临时目录缓冲请求内容，响应结束（成功或失败）后自动清理；不写对象存储或其他持久位置，不调整全局 multipart 内存阈值。返回预期列及匹配状态，不返回文件原始表头/数据行，不创建批次、任务或持久文件（FR-ADM-007、AC-046、ADR-020）。
       x-roles: [ROLE-001]
       requestBody:
         required: true
@@ -6971,3 +6971,8 @@ x-revisions:
     内容: >-
       P016-B03 契约校准：导入历史固定 createdAt/id 倒序并移除通用 sort 参数；
       显式约束历史页最多 100 项、预检响应固定 8 列。
+  - 版本: 1.1.29
+    日期: 2026-10-04
+    内容: >-
+      P016-B03 10.c 按 ADR-020 明确 multipart 可在请求期使用容器临时目录缓冲，响应结束后清理；
+      禁止持久留存，不调整全局 multipart 内存阈值。
