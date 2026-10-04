@@ -2,12 +2,12 @@
 title: P016-B02-C05 审计异常 Case 生命周期实施计划
 plan_id: P016-B02-C05
 status: Archived
-version: 0.3.0
+version: 0.5.0
 owner: 李彬
 reviewers:
   - 曾旭辉
 created_at: 2026-10-03
-last_updated: 2026-10-03
+last_updated: 2026-10-04
 scope:
   - 按已确认并传播的 C05 Active 规则，实现审计异常 Case 的建案、队列、详情与人工处置
   - 建立新 Case 表、可信租户/社区复合引用、状态并发控制和成功/拒绝审计
@@ -266,6 +266,7 @@ related_documents:
 - 2026-10-03：v0.2.0，M1–M5 实施与自动验证完成；修复 V29 复合唯一索引引发的既有 TRUNCATE 与审计幂等重放回归；等待负责人功能/视觉验收。
 - 2026-10-03：v0.3.0，负责人确认视觉验收通过并指示直接归档；Phase 7 按指示关闭。记录独立实现 Review 遗留并延期，功能验收未单独记录；B02 保持打开。
 - 2026-10-03：v0.4.0，按负责人“现在修”指示修复三条 Review 遗留（409 保留输入、读拒绝审计口径收窄、错误响应优先级），补回归测试并重跑门禁。
+- 2026-10-04：v0.5.0，补完归档时搁置的隔离环境真实 HTTP 验证：JDK 17 启动真实 JAR 连一次性克隆库，C05 七个 operation 38 项场景全部通过，证据追加至 evidence 文件；隔离环境已清理，常驻演示库零写入。
 
 ## 16. 归档处置与未解决 Review 遗留
 
@@ -278,3 +279,5 @@ related_documents:
 3. **已修复 — 错误响应优先级（次要）。** `close`/`reopen` 顺序调整为：加载(404) → 比较 If-Match 版本(409) → 校验结论/原因(400) → 状态边(409)，符合“所有命令先检查 If-Match”；新增两条集成用例覆盖“过期版本 + 非法请求体 → VERSION_CONFLICT”。
 
 **验证（2026-10-03 重跑）：** 前端 C05 定向 12/12、typecheck/lint(0 error)/build 通过，全量 231/232（唯一失败为与本任务无关的 `OwnerImportResultPage` 旧 Token 断言）；后端 `AuditExceptionCaseIntegrationTest` 37/37、`AuditExceptionCasePostgreSQLIntegrationTest` 6/6；全量 `clean verify` **877/877，0 failure/error/skip**（875 基线 + 本次新增 2 条优先级边界用例）。
+
+**2026-10-04 隔离环境真实 HTTP 验证（补完 M5 搁置项）：** 归档时搁置的接口验证已完成——`java` 指向 JDK 8 的问题以 `D:\JAVA\JDK_17`（OpenJDK 17.0.16）启动真实 JAR（877/877 产物，`mvnw package` 复核判定与 `cd943a7` 工作树一致）解决；数据库使用常驻演示库 `property_app` 的一次性克隆 `property_app_c05verify`（pg_dump/restore），进程经 `SPRING_DATASOURCE_URL`/`SPRING_FLYWAY_URL` 环境变量指向克隆库、端口 18080，未改任何代码或配置。C05 七个 operation 38 项场景全部符合 Active 契约与 `BR-033`：权限矩阵（匿名 401、ROLE-002/003/004 读 403 不写审计、写 403 各恰好一条脱敏拒绝审计、ROLE-005 业主会话 403）、建案 201/200 幂等与并发同 id 唯一创建审计、状态机（认领/无副作用重试/转派资格/双重 409 语义/关闭重开闭环）、If-Match 缺失 400 与过期 409 优先级、未知对象 404 隐藏、审计 reason 与 previousResolution 落库。隔离环境已清理（进程停止、克隆库 DROP、临时文件删除），常驻演示库零写入（核对 `audit_exception_case` 仍为既有 1 行）。完整矩阵与发现记录见 `evidence/P016-B02-C05-evidence.md` §2026-10-04。
