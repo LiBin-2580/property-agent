@@ -2,7 +2,7 @@
 title: 管理端 API 实施分批路线图
 plan_id: P016
 status: Active
-version: 0.9.23
+version: 0.9.24
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -149,9 +149,9 @@ source_of_truth_for:
   | 3 查询与映射扩展 | `04.b B`、`05.b B` 按负责人指示 Deferred，不计交付、不阻塞后续；继续处理 `10.c B` 固定 V1 模板的字段映射预检语义 | W2 |
   | 4 文件处理及导出 | `10.c` 服务端预检按条件先完成；`18 C` 与 `19.b C` 均按负责人指示 Deferred，不计交付、不实施。未来若重启导出，必须分别重新获得 V1 授权并完成 Active 文档与 Coding Readiness | W5 |
 
-  Phase 严格串行；Batch Spec 可按序编写。10.c 预检只返回固定列匹配状态、不创建批次或写业务数据；最终 Spec Review/Coding Readiness 通过前不实施。
-- **风险：** 低：复用 `04.a/05.a/10.a/19.a`。中：只读批次历史与服务端文件预检需守住 ROLE-001、字段/文件不落日志及 Tenant 边界。高：未批准入住/联系人字段、未授权批量导出、错误导入造成批次部分写入。
-- **Batch Spec / 实施状态（2026-10-03）：** 七份 B03 Spec 状态均按 `tasks/README.md` 改为合法值 `待确认`。P015 分类保持 Gap Review 快照：`04.b/05.b/10.b/10.c=B Not Ready`、`18/19.b=C Not Ready`。负责人本轮决定 `04.b/05.b/18/19.b` Deferred，不计交付；10.b/10.c 的具体规则已传播至 PRD、Product Design、System Design、OpenAPI、Quality、Traceability，分别新增 FR-ADM-012/AC-045 和 AC-046/TEST-IMP-003。两项均为 Design Ready，Coding Ready 尚未完成：最终负责人 Spec Review 与独立 ExecPlan 仍待完成；本轮不授权编码。
+  Phase 严格串行；Batch Spec 可按序编写。10.c 预检只返回固定列匹配状态、不创建批次或写业务数据；正式上传须在对象存储/建批次前重复校验结构。最终 Spec Review/Coding Readiness 通过前不实施。
+- **风险：** 低：复用 `04.a/05.a/10.a/19.a`。中：只读批次历史与服务端文件预检需守住 ROLE-001、字段/文件不落日志及 Tenant 边界。高：Multipart 请求期临时文件语义与 Active System Design “请求内存”措辞冲突；未批准入住/联系人字段、未授权批量导出、错误导入造成批次部分写入。
+- **Batch Spec / 实施状态（2026-10-03）：** 七份 B03 Spec 状态均按 `tasks/README.md` 改为合法值 `待确认`。P015 分类保持 Gap Review 快照：`04.b/05.b/10.b/10.c=B Not Ready`、`18/19.b=C Not Ready`。负责人决定 `04.b/05.b/18/19.b` Deferred，不计交付；10.b/10.c 规则已传播至 PRD、Product Design、System Design、OpenAPI、Quality、Traceability。OpenAPI 当前 v1.1.28，已删去与固定排序冲突的通用 sort 参数并明确固定 8 列。10.b/10.c 各有独立 Review 状态 ExecPlan；两项仍未 Coding Ready：最终负责人 Spec/Plan Review 待完成，10.b 还需 Phase 1 D 项回归；10.c 还需负责人决定 Multipart 临时文件语义，并等待 10.b Phase 2 验收及 Phase 3 放行。本轮不授权编码。
 - **涉及页面：** `CommunityLedgerPage.vue`、`OwnerContactPage.vue`、`ContactList.vue`、`ImportWizardPage.vue`。
 - **Java 模块：** `property`、`importjob`，以及联系人与业主账号绑定时的 `identity`；文件访问按现有对象存储/上传服务边界。
 - **Python 模块：** 无。
@@ -477,3 +477,4 @@ flowchart TD
 - 2026-10-03：C05 M1–M5 实施及自动化验证已完成；负责人确认视觉验收通过并指示直接收口归档。按负责人指示关闭 Phase 7 并归档 C05 Child Spec/ExecPlan。独立实现 Review 的 Major 遗留（409 后输入清空、已认证非 ROLE-001 读拒绝审计规则与 Active 文档/实现不一致）及一项 If-Match 错误优先级问题未修复，明确延期；功能验收未单独记录。B02 整体保持打开，等待遗留处置与批次收口（v0.9.21）。
 - 2026-10-03：B03 主 Spec 与 6 份 Child Spec 按 Spec Review 报告修订：拆分 P015 分类/结论与 Gap Ready；补充导出未获授权时的 Deferred/不计交付分支；更新 C05 依赖基线描述；明确测试编号按 Quality §21 分配、Quality §19 维护 AC/TEST 映射并在规则确认后细化条件式验收。六个 Candidate 保持 Not Ready，未改变产品规则。同步 `docs/CURRENT.md` 与 `docs/00-index.md`；C05 隔离接口验证 JDK 8/17 阻塞另行如实记录（v0.9.22）。
 - 2026-10-03：负责人采纳 B03 保守建议：04.b/05.b/18/19.b Deferred、不计交付；10.b/10.c 规则传播到 Active 文档，新增 FR-ADM-012/AC-045/046、TEST-IMP-003 与两项 OpenAPI operation。七份 Spec 状态修正为合法 `待确认`；10.b/10.c Design Ready，最终负责人 Review 与独立 ExecPlan 前不进入 Coding Ready（v0.9.23）。
+- 2026-10-03：继续 B03 就绪审查，补齐 OpenAPI 1.1.27 的修订历史；将固定排序从契约中移除 sort 参数，并明确历史页/映射预检数组边界（OpenAPI v1.1.28）。静态源码核查补录 SecurityConfig matcher、正式上传结构复验缺口、SAX 忽略额外列，以及 multipart threshold 默认落临时目录的技术冲突。建立 10.b/10.c 独立 Review 状态 ExecPlan；Coding Ready 仍待负责人 Review/授权、Phase 门槛和 10.c 临时文件语义决策（v0.9.24）。

@@ -290,6 +290,54 @@ export type ImportBatchSummary = {
     conflicts?: number;
 };
 
+export type ImportBatchStatusCounts = {
+    UPLOADED: number;
+    VALIDATING: number;
+    INVALID: number;
+    READY: number;
+    CONFIRMED: number;
+    FAILED: number;
+};
+
+export type ImportBatchHistoryItem = {
+    id: string;
+    templateVersion: string;
+    status: ImportBatchStatus;
+    totalRows: number;
+    validRows: number;
+    errorCount: number;
+    summary?: ImportBatchSummary | null;
+    createdAt: string;
+    confirmedAt?: string | null;
+};
+
+export type ImportBatchHistoryPage = PageInfo & {
+    items: Array<ImportBatchHistoryItem>;
+    statusCounts: ImportBatchStatusCounts;
+};
+
+export type ImportMappingPreviewColumn = {
+    index: number;
+    expectedHeader: string;
+    matched: boolean;
+};
+
+export type ImportMappingPreviewResponse = {
+    supported: boolean;
+    templateVersion: string | null;
+    columns: [
+        ImportMappingPreviewColumn,
+        ImportMappingPreviewColumn,
+        ImportMappingPreviewColumn,
+        ImportMappingPreviewColumn,
+        ImportMappingPreviewColumn,
+        ImportMappingPreviewColumn,
+        ImportMappingPreviewColumn,
+        ImportMappingPreviewColumn
+    ];
+    issues: Array<'TEMPLATE_VERSION_UNSUPPORTED' | 'HEADERS_MISMATCH'>;
+};
+
 export type ImportBatchResponse = {
     id: string;
     fileName: string;
@@ -2222,11 +2270,6 @@ export type OffsetParam = number;
 export type LimitParam = number;
 
 /**
- * 排序字段（服务端白名单），- 前缀表示倒序，如 createdAt、-createdAt
- */
-export type SortParam = string;
-
-/**
  * 幂等键（≤64 字符）；同键同载荷返回首次结果，同键不同载荷 409
  */
 export type IdempotencyKeyParam = string;
@@ -2499,10 +2542,6 @@ export type ListInternalAccountsData = {
          * 每页数量
          */
         limit?: number;
-        /**
-         * 排序字段（服务端白名单），- 前缀表示倒序，如 createdAt、-createdAt
-         */
-        sort?: string;
         /**
          * 按角色筛选
          */
@@ -3277,6 +3316,48 @@ export type DownloadImportTemplateResponses = {
 
 export type DownloadImportTemplateResponse = DownloadImportTemplateResponses[keyof DownloadImportTemplateResponses];
 
+export type ListImportBatchesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * 分页偏移（稳定分页）
+         */
+        offset?: number;
+        /**
+         * 每页数量
+         */
+        limit?: number;
+    };
+    url: '/imports';
+};
+
+export type ListImportBatchesErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+};
+
+export type ListImportBatchesError = ListImportBatchesErrors[keyof ListImportBatchesErrors];
+
+export type ListImportBatchesResponses = {
+    /**
+     * 分页批次元数据及全量状态计数
+     */
+    200: ImportBatchHistoryPage;
+};
+
+export type ListImportBatchesResponse = ListImportBatchesResponses[keyof ListImportBatchesResponses];
+
 export type UploadImportData = {
     body: {
         /**
@@ -3291,7 +3372,7 @@ export type UploadImportData = {
 
 export type UploadImportErrors = {
     /**
-     * 文件类型或大小不符合限制 code=INVALID_FILE
+     * 文件类型/大小不符合限制 code=INVALID_FILE；模板版本/列头结构不支持 code=UNSUPPORTED_TEMPLATE
      */
     400: ProblemDetails;
 };
@@ -3306,6 +3387,44 @@ export type UploadImportResponses = {
 };
 
 export type UploadImportResponse = UploadImportResponses[keyof UploadImportResponses];
+
+export type PreviewImportMappingData = {
+    body: {
+        /**
+         * .xlsx 文件，不超过 10 MiB
+         */
+        file: Blob | File;
+    };
+    path?: never;
+    query?: never;
+    url: '/imports/mapping-preview';
+};
+
+export type PreviewImportMappingErrors = {
+    /**
+     * 文件为空、格式/大小/签名错误或解析失败，code=INVALID_FILE
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+};
+
+export type PreviewImportMappingError = PreviewImportMappingErrors[keyof PreviewImportMappingErrors];
+
+export type PreviewImportMappingResponses = {
+    /**
+     * 模板支持状态与固定字段映射；不返回单元格内容
+     */
+    200: ImportMappingPreviewResponse;
+};
+
+export type PreviewImportMappingResponse = PreviewImportMappingResponses[keyof PreviewImportMappingResponses];
 
 export type GetImportBatchData = {
     body?: never;

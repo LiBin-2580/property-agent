@@ -1,7 +1,7 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.88.64
+version: 1.88.65
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -49,15 +49,15 @@ related_documents:
 | 文档 | 权威范围 | 状态 | 负责人 |
 |---|---|---|---|
 | `docs/01-project-context.md` | 产品定位、用户、问题、长期边界和约束 | Active | 李彬 |
-| `docs/02-v1-prd.md` | 完整 V1 范围、需求和产品验收目标（Active v1.1.19；含 C05/C10 运营审计规则） | Active | 李彬 |
-| `docs/03-product-design.md` | 页面、流程和交互状态（Active v1.1.22；含 C05 Case 队列/详情及 C10 审计导出交互） | Active | 李彬 |
+| `docs/02-v1-prd.md` | 完整 V1 范围、需求和产品验收目标（Active v1.1.20；含 C05/C10 运营审计规则及 B03 导入能力） | Active | 李彬 |
+| `docs/03-product-design.md` | 页面、流程和交互状态（Active v1.1.23；含 C05 Case 队列/详情、C10 审计导出及 B03 导入交互） | Active | 李彬 |
 | `docs/04-domain-model.md` | 实体、状态机和业务不变量（Active v1.1.10；含 C05 STATE-EXC-001/INV-019） | Active | 李彬 |
-| `docs/05-system-design.md` | 架构、模块、依赖和工程约束（Active v1.1.16；含 C05 数据隔离与事务设计） | Active | 李彬 |
-| `docs/06-api-contract.yaml` | HTTP API 字段和协议（Active v1.1.26；含 C05 Case API 与 C10 exportAuditEvents） | Active | 李彬 |
+| `docs/05-system-design.md` | 架构、模块、依赖和工程约束（Active v1.1.17；含 C05 数据隔离与事务设计及 B03 导入边界） | Active | 李彬 |
+| `docs/06-api-contract.yaml` | HTTP API 字段和协议（Active v1.1.28；含 C05 Case API、C10 exportAuditEvents 与 B03 导入历史/映射预检） | Active | 李彬 |
 | `docs/07-ai-agent-spec.md` | Agent 行为、工具权限、降级和评测（Active v1.3.7） | Active | 李彬 |
-| `docs/08-quality-spec.md` | 测试、质量门禁和验收方法（Active v1.4.25；含 C05 TEST-SM-011/TEST-OPS-006 与 C10 TEST-OPS-005） | Active | 李彬 |
+| `docs/08-quality-spec.md` | 测试、质量门禁和验收方法（Active v1.4.26；含 C05 TEST-SM-011/TEST-OPS-006、C10 TEST-OPS-005 与 B03 TEST-IMP-003） | Active | 李彬 |
 | `docs/09-delivery-plan.md` | 完整 V1 里程碑和交付顺序 | Active | 李彬 |
-| `docs/traceability-matrix.md` | 需求到设计、API、验收和测试的映射（Active v1.1.25；含 C05/C10 运营审计追踪） | Active | 李彬 |
+| `docs/traceability-matrix.md` | 需求到设计、API、验收和测试的映射（Active v1.1.26；含 C05/C10 运营审计及 B03 导入需求追踪） | Active | 李彬 |
 | `docs/design-system.md` | 三端“可信智能运营”视觉基线：Design Token、布局、Agent/Risk 语义与 Review 门禁（Active v2.1.1，含管理端原型局部规则及小程序基线） | Active | 李彬 |
 | `docs/coding-conventions.md` | Java、Python 与三端前端编码约定（含管理端局部 Token、小程序工程约定及截图 Review 纪律，Active v1.4.1） | Active | 李彬 |
 
@@ -88,7 +88,9 @@ related_documents:
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均完成，负责人接受验收豁免）
 - `docs/plans/completed/P014-admin-prototype-layout-refinement.md`（Archived v2.3.0；管理端 UI 升级视觉验收完成，功能复核缺口移交 P015/P016，2026-10-03 负责人确认归档）
 - `docs/plans/active/P015-admin-api-gap-review.md`（Active v1.2.3；P014-API-01～32 第二轮现状复核及负责人 Review 已通过；P016 API-32 隔离手验随后通过，不改变 Gap 分类快照）
-- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.9.23；B01 已关闭；B02 C05 Phase 7 按负责人指示归档但保留实现 Review 遗留，隔离接口验证因 JDK 版本尚未完成；B03 10.b/10.c 已传播 Active 规则，04.b/05.b/18/19.b Deferred，Coding Ready 待最终 Spec Review/ExecPlan）
+- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.9.24；B01 已关闭；B02 C05 Phase 7 按负责人指示归档但保留实现 Review 遗留，隔离接口验证因 JDK 版本尚未完成；B03 10.b/10.c 已传播 Active 规则，04.b/05.b/18/19.b Deferred，两个独立 ExecPlan 待负责人 Review）
+- `docs/plans/active/P016-B03-10b-import-history.md`（Review v0.1.0；B03 Phase 2；待负责人 Spec/Plan Review、Phase 1 D 项回归与编码授权）
+- `docs/plans/active/P016-B03-10c-import-mapping-preview.md`（Review v0.1.0；B03 Phase 3/4 条件工作；待 Multipart 临时文件语义决策、Phase 2 验收及负责人授权）
 - `docs/plans/completed/P016-B02-C05-audit-exception-lifecycle.md`（Archived v0.3.0；C05 实施完成、负责人视觉验收通过并指示归档；实现 Review 遗留延期，功能验收未单独记录）
 - `docs/plans/completed/P016-B02-C10-audit-export-implementation.md`（Archived v0.5.0；C10 实施、TEST-OPS-005 自动化验证及负责人功能/视觉验收通过，2026-10-03 归档）
 - `docs/plans/completed/P016-B02-C09-owner-notification-implementation.md`（Archived v0.3.0；C09 编码、自动验证及负责人功能/视觉验收通过）
