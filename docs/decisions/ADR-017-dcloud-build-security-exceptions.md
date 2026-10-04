@@ -1,7 +1,7 @@
 ---
 title: DCloud 本地构建链限时安全例外
-status: Review
-version: 1.1.0
+status: Active
+version: 1.1.1
 owner: 曾旭辉
 reviewers:
   - 李彬
@@ -61,4 +61,4 @@ PR #43 的统一验证通过，但 OSV-Scanner 2.5.0 在 DCloud 5.26 Vue 3 构�
 
 2026-10-03，评审人李彬在 [PR #49](https://github.com/LiBin-2580/property-agent/pull/49) 的 Conversation 中明确评论“Review 通过，同意 ADR-017 转为 Active”，v1.0.0 据此激活。该评论不覆盖随后由新公告触发的 `braces` 例外。
 
-v1.1.0 当前为 `Review`。李彬必须在 PR #50 对 `GHSA-vfj7-8cjw-p6xm` 的无修复版本事实、本地构建可达性、2026-10-31 到期日及正式发布禁用边界给出明确结论；确认后才能转回 `Active` 并合并。本例外不构成正式发布批准。三项包级例外和一项漏洞 ID 例外仍须在到期日或任何正式发布前清空；若届时仍无兼容修复路径，必须创建新的 Active 决策明确替代方案、期限和风险责任，不能静默续期。
+2026-10-03 20:39 CST，李彬在 [PR #50 评论](https://github.com/LiBin-2580/property-agent/pull/50#issuecomment-5969251546) 明确确认“review通过，同意合并”；覆盖 head `cebbedf`（含 ADR-017 v1.1.0），PR 已由李彬合入 main（`1d85043`）。两个 CI check 均成功，见 [CI run 37107176423](https://github.com/LiBin-2580/property-agent/actions/runs/37107176423)。 本修订状态转为 `Active v1.1.1`，仅登记审批结果，例外范围和到期日保持不变。三项包级例外及一项漏洞 ID 例外仍于 2026-10-31 到期，且正式发布前必须清零。
