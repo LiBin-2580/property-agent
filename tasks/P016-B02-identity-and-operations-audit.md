@@ -1,5 +1,5 @@
 # 任务级 Batch Spec：P016-B02 身份、账号与运营审计
-> 状态：Phase 1–6 已完成；C03/C04/C06/C07/C09/C10 已验收关闭并完成自动化验证；C08 Deferred；Phase 7 C05 已实施归档，三条 Review 遗留已修复并重跑门禁，2026-10-04 隔离环境真实 HTTP 验证 38 项通过；B02 未关闭，待批次收口决策 | 2026-10-04
+> 状态：Phase 1–6 已完成；Phase 7 C05 于 2026-10-04 经 Review 正式关闭；C03/C04/C06/C07/C09/C10 已验收关闭并完成自动化验证；C08 Deferred；B02 整体未关闭，待批次收口决策 | 2026-10-04
 
 ## 目标与依据
 
@@ -19,7 +19,7 @@
 | `02.c.2` 账号角色/启停/重置历史 | B / 是 | Audit API/Client 已有；内部账号成功写路径无完整 AuditEvent；账号页“权限变更记录”是未接线占位。本人改密也未审计 | 是：负责人通过 C03 Spec Review；审计动作/脱敏/事务规则和账号历史面板已同步 Active 文档 | 是：负责人 Spec Review 通过，正式 Coding Readiness Ready | C03 已实施、自动门禁通过并于 2026-10-02 负责人验收关闭 |
 | `03.a` 审计列表/详情 | D / 不新增 Gap | `listAuditEvents`/`getAuditEvent`、Client、Java Controller/QueryService、`AuditEventPage.vue` 与审计查询测试存在 | 既有 | 否：仅回归 | 不重复造列表/详情 API |
 | `03.b` 趋势/异常账号统计 | B / 是 | API、生成 Client 与审计页统计已实施；当前页旧计数与新全量统计分离 | 是：FR-OPS-007、PAGE-AUDIT-001、AC-038、`getAuditEventStatistics`、TEST-OPS-003 已同步 | 是：Review、Coding Ready、自动化门禁和负责人验收通过 | 已关闭（2026-10-02）；Phase 3 下一项 C07 |
-| `03.c` 审计异常处理闭环 | C / 是 | 审计异常 Case API/状态机、V29、管理端入口与队列/详情已实施；D1–D8 已传播至 Active 文档 | 是：FR-OPS-010/BR-033/AC-044、PAGE-AUDIT-001/002/FLOW-010、ENTITY-OPS-006/STATE-EXC-001/INV-019、System Design §10.7、OpenAPI 七个 operation、TEST-SM-011/TEST-OPS-006 和 Traceability 已 Active | 实施与自动验证完成（集成 37、PostgreSQL 6、前端 12；后端全量 `clean verify` 877/877）；2026-10-04 隔离环境真实 HTTP 验证 38 项通过 | [已归档 C05 Child Spec](completed/P016-B02-C05-audit-exception-lifecycle.md)；负责人视觉验收通过并指示归档，Phase 7 按指示关闭；三条 Review 遗留已修复 |
+| `03.c` 审计异常处理闭环 | C / 是 | 审计异常 Case API/状态机、V29、管理端入口与队列/详情已实施；D1–D8 已传播至 Active 文档 | 是：FR-OPS-010/BR-033/AC-044、PAGE-AUDIT-001/002/FLOW-010、ENTITY-OPS-006/STATE-EXC-001/INV-019、System Design §10.7、OpenAPI 七个 operation、TEST-SM-011/TEST-OPS-006 和 Traceability 已 Active | 实施与自动验证完成（集成 37、PostgreSQL 6、前端 12；后端全量 `clean verify` 877/877）；2026-10-04 隔离环境真实 HTTP 验证 38 项通过 | [已归档 C05 Child Spec](completed/P016-B02-C05-audit-exception-lifecycle.md)；独立 Review 未发现未解决的 Blocking/Major，C05 于 2026-10-04 正式关闭；负责人视觉验收通过，功能页面验收未单独记录 |
 | `06.a` 业主账号列表 | D / 不新增 Gap | 现有 OwnerAccount 查询、Client、页面和服务端权限测试存在 | 既有 | 否：仅回归 | 复用现状 |
 | `06.b` 编辑业主账号 | C / 是 | OpenAPI `updateOwnerAccount` 和 Backend 方法存在；`OwnerAccountsPage.vue` 未接线。负责人已批准仅编辑手机号、ROLE-001/002；INV-015 绑定关系保持不变，更新审计、旧 Session 和乐观并发规则已同步 Active 文档 | 是：FR-ADM-006/BR-029、PAGE-ADM-005、AC-041、OpenAPI、TEST-IDN-006 已同步 | Ready：六维 Spec Review、Coding Readiness、实施和自动门禁完成；负责人功能/视觉验收通过 | [已完成 C06](completed/P016-B02-C06-owner-account-edit.md)；Phase 4 已关闭 |
 | `06.c` 当前状态分组 | D / 不新增 Gap | 列表 DTO 已有状态，OwnerAccounts 页面按既有状态分组 | 既有 | 否：仅回归 | 不新增“冻结”等状态 |
@@ -32,7 +32,7 @@
 
 | Phase（严格沿用 P016） | 子项及行内顺序 | Spec / 工作范围 | 前置依赖与放行门槛 |
 |---|---|---|---|
-| 1 既有能力接线（W0） | 先 `01.b`，再 `02.c.1` | [C01 本人待办接线](P016-B02-C01-my-work-items-wiring.md)（验收通过）、[C02 账号最近登录接线](P016-B02-C02-account-login-history-wiring.md)（验收通过） | **已完成（2026-09-30）**：两项分别实施、验证并由负责人验收通过；Phase 1 闭环 |
+| 1 既有能力接线（W0） | 先 `01.b`，再 `02.c.1` | [C01 本人待办接线](completed/P016-B02-C01-my-work-items-wiring.md)（验收通过）、[C02 账号最近登录接线](completed/P016-B02-C02-account-login-history-wiring.md)（验收通过） | **已完成（2026-09-30）**：两项分别实施、验证并由负责人验收通过；Phase 1 闭环 |
 | 2 现状回归基线（W1） | `02.a/02.b/03.a/06.a/06.c` | Batch 主 Spec 回归清单；只验证既有行为，不新增端点 | **已完成（2026-09-30）**：`IdentityIntegrationTest` 10/10、`OwnerPortalIntegrationTest` 18/18、`OwnerAccountApplicationServiceTest` 1/1、`AuditIntegrationTest` 34/34、`AuditEventQueryIntegrationTest` 28/28、`AuditEventConcurrencyIntegrationTest` 2/2、`SecurityIsolationIntegrationTest` 15/15，合计 108/108；前端 Web 185/185。身份/审计 DTO、角色域与 Tenant 隔离回归通过，未新增端点 |
 | 3 普通查询扩展（W2） | 先 `03.b`，再 `06.d`，`06.e` 延期 | [C04 审计异常统计](completed/P016-B02-C04-audit-anomaly-statistics.md)、[C07 业主注册统计](completed/P016-B02-C07-owner-registration-statistics.md)、[C08 微信绑定统计](P016-B02-C08-wechat-binding-statistics.md) | C04、C07 均已验收关闭；C08 当前无实施范围，Deferred |
 | 4 审计记录与账号普通写（W3） | 先 `02.c.2`，再 `06.b` | [C03 内部账号变更审计](completed/P016-B02-C03-internal-account-audit.md)、[C06 业主账号编辑](completed/P016-B02-C06-owner-account-edit.md) | C03、C06 均完成实施、自动门禁和负责人功能验收；Phase 4 已关闭 |
@@ -71,8 +71,8 @@
 
 | Child Spec | Candidate / Phase | 当前结论 | 主要解阻条件 |
 |---|---|---|---|
-| [C01 本人工作项接线](P016-B02-C01-my-work-items-wiring.md) | `01.b` / 1 | 已实施；功能与自动化验收已确认，视觉验收待负责人手工完成 | 视觉验收确认后归档；完成前 Phase 1 不放行 C02 实施 |
-| [C02 账号登录历史接线](P016-B02-C02-account-login-history-wiring.md) | `02.c.1` / 1 | 验收通过（2026-09-30）：按账号过滤现有成功登录审计，面板展示账号上下文与状态分支，请求序号防串数据 | 归档随 B02 关闭执行 |
+| [C01 本人工作项接线](completed/P016-B02-C01-my-work-items-wiring.md) | `01.b` / 1 | 已完成：功能、自动化与视觉验收均通过（负责人 2026-09-30 确认） | 已归档（2026-10-04） |
+| [C02 账号登录历史接线](completed/P016-B02-C02-account-login-history-wiring.md) | `02.c.1` / 1 | 验收通过（2026-09-30）：按账号过滤现有成功登录审计，面板展示账号上下文与状态分支，请求序号防串数据 | 已归档（2026-10-04） |
 | [C03 内部账号变更审计](completed/P016-B02-C03-internal-account-audit.md) | `02.c.2` / 4 | 负责人 Spec Review、Coding Readiness、实施、Java/Web 自动门禁及功能验收均通过；已关闭 | 已关闭；Phase 4 后续 C06 也已完成 |
 | [C04 审计异常统计](completed/P016-B02-C04-audit-anomaly-statistics.md) | `03.b` / 3 | 已完成并由负责人验收通过（2026-10-02）；Spec 已归档 | 已关闭；C07 前置依赖解除 |
 | [C05 审计异常处置状态机](completed/P016-B02-C05-audit-exception-lifecycle.md) | `03.c` / 7 | 已实施并归档；负责人视觉验收通过；三条实现 Review 遗留已修复并重跑门禁（877/877）；2026-10-04 隔离环境真实 HTTP 验证 38 项通过 | Phase 7 按负责人指示关闭；功能页面验收未单独记录（视觉验收由负责人确认）；B02 整体不关闭 |
@@ -82,7 +82,7 @@
 | [C09 业主批量通知](completed/P016-B02-C09-batch-owner-notification.md) | `20` / 5 | Gap Ready；Design Ready 是；Coding Ready 是 | 已实施、定向门禁通过并于 2026-10-03 经负责人功能/视觉验收关闭 |
 | [C10 审计导出](completed/P016-B02-C10-audit-export.md) | `30` / 6 | 已完成并归档（2026-10-03）：实现、静态门禁、负责人功能/视觉验收与 TEST-OPS-005 自动化验证均通过 | 已关闭 |
 
-**当前门槛：** Phase 3 C04/C07、Phase 4 C03/C06、Phase 5 C09、Phase 6 C10 均已完成并关闭；C08 Deferred。Phase 7 C05 已由 zcode 实施并完成作者记录的自动验证；负责人确认视觉验收通过并指示归档，故 Phase 7 按负责人指示关闭。独立实现 Review 的三项遗留已于 2026-10-03 全部修复并重跑门禁（后端全量 877/877）；2026-10-04 隔离环境真实 HTTP 验证 38 项全部通过。功能页面验收未单独记录（视觉验收由负责人确认）；B02 整体保持打开，待批次收口决策。
+**当前门槛：** Phase 3 C04/C07、Phase 4 C03/C06、Phase 5 C09、Phase 6 C10 均已完成并关闭；C08 Deferred。Phase 7 C05 于 2026-10-04 经独立 Review 正式关闭：三项遗留均已修复，后端全量门禁 877/877，隔离环境真实 HTTP 验证 38 项通过。负责人视觉验收通过；功能页面验收未单独记录。B02 整体保持打开，待批次收口决策。
 
 ## 作者自查 Review（2026-09-30；不替代负责人 Review）
 
@@ -109,6 +109,7 @@
 - 2026-10-03：负责人确认 C05 D1–D8 全部建议；完成 FR-OPS-010/BR-033/AC-044 及页面、领域、系统、API、Quality、Traceability 的 Active 文档传播，登记 V29，完成 C05 六维 Review/Coding Readiness 并建立实施 ExecPlan。C05 现为 Coding Ready，等待另行指派实施；本轮不修改业务代码、不运行实现测试。
 - 2026-10-03：C05 M1–M5 实施和 TEST-SM-011/TEST-OPS-006 自动验证由实施记录完成；负责人确认视觉验收通过并要求直接收口归档。按负责人指示归档 C05 Child Spec 与 ExecPlan并关闭 Phase 7。独立实现 Review 的 Major 遗留与一项错误优先级问题未修复，功能验收未单独记录；B02 整体不关闭，遗留处理方式待定。
 - 2026-10-04：在三条实现 Review 遗留修复并重跑门禁（后端全量 877/877）的基础上，完成此前搁置的隔离环境真实 HTTP 验证：`D:\JAVA\JDK_17` 启动真实 JAR（877/877 产物）连接一次性克隆库（演示库快照，端口 18080），C05 七个 operation 38 项场景全部符合 Active 契约与 BR-033（权限矩阵、建案幂等与并发、状态机双重 409、If-Match 优先级、脱敏拒绝审计、ROLE-005/匿名边界、审计 reason/previousResolution 落库）；隔离环境已清理，常驻演示库零写入。证据追加至 `evidence/P016-B02-C05-evidence.md`；B02 保持打开，待批次收口决策。
+- 2026-10-04：按 `tasks/README.md` 防遗漏机制补齐归档——C01、C02（均 2026-09-30 验收通过）与 C10-TEST-OPS-005（验证实际已于 2026-10-03 完成，状态行由过时"待执行"修正）移入 `tasks/completed/`；C01 行同步修正为视觉验收已通过的事实。C03/C05/C06/C09 归档件按 README"completed/ 提交到 GitHub"惯例补入 Git。根目录仅余未关闭/未完成件（Batch Spec、Review 报告、C08 Deferred、B03 系列、P014 本地清理 Spec）。
 - 2026-10-02：负责人确认 C04 验收通过；C04 Child Spec 转入 `tasks/completed/`，C04 实施计划归档；C07 成为 Phase 3 下一项，仅进入 Coding Ready 核查与负责人 Spec Review，不代表已授权编码。
 - 2026-09-30：完成 C04 API、Client、Web 和自动化测试；Java 全量门禁 766/766，Web 全量 188/188，未改数据库结构。
 - 2026-09-30：负责人批准 C04 Spec Review；授权采用 C07 推荐的 OwnerAccount 创建统计口径并同步 Active 文档/OpenAPI/Quality/Traceability；C08 根据 F001 当前不含微信身份绑定决定延期。仅完成 Spec/文档评审，不生成 Client、不修改业务代码、不运行测试。
