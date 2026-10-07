@@ -7,6 +7,7 @@ import com.propertyagent.server.property.domain.OwnerContactUnit;
 import com.propertyagent.server.property.domain.PropertyOwnerBinding;
 import com.propertyagent.server.property.domain.PropertyUnit;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
@@ -28,6 +29,12 @@ public interface PropertyLedgerRepository {
 
     /** 无乐观锁更新（契约 CommunityResponse 无 version）。 */
     int updateCommunity(Community community);
+
+    /**
+     * 台账最近编辑时间（FR-ADM-013/AC-052）：可信范围内 Community/Building/PropertyUnit
+     * `updatedAt` 的最大值；community 记录缺失时返回 null（数据完整性事故，应用层按契约 500 处理）。
+     */
+    Instant findLastLedgerEdit(UUID tenantId, UUID communityId);
 
     // ---- 楼栋 ----
     Optional<Building> findBuildingById(UUID tenantId, UUID buildingId);

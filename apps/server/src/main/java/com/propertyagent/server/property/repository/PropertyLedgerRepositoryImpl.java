@@ -11,6 +11,7 @@ import com.propertyagent.server.property.domain.PropertyOwnerBinding;
 import com.propertyagent.server.property.domain.PropertyUnit;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -64,6 +65,11 @@ public class PropertyLedgerRepositoryImpl implements PropertyLedgerRepository {
     @Override
     public int updateCommunity(Community community) {
         return communityMapper.updateById(community);
+    }
+
+    @Override
+    public Instant findLastLedgerEdit(UUID tenantId, UUID communityId) {
+        return communityMapper.selectLastLedgerEdit(tenantId, communityId);
     }
 
     @Override

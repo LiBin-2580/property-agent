@@ -1,8 +1,8 @@
 ---
 title: P016 B03 10.b 导入批次历史实施计划
 plan_id: P016-B03-10B
-status: Active
-version: 0.3.0
+status: Archived
+version: 0.5.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -29,10 +29,10 @@ ROLE-001 在现有 Import Wizard 中查看当前可信 Tenant/Community 下仍�
 ## 2. 当前工作区状态
 
 - 相关 Active 文档：PRD v1.1.21、Product Design v1.1.23、Domain Model v1.1.10、System Design v1.1.18、OpenAPI v1.1.29、Quality v1.4.27、Traceability v1.1.26。
-- `listImportBatches` 契约、生成 Client 产物和 `TEST-IMP-003` 已存在；Client 于提交 `613e4d2` 按 OpenAPI 1.1.28 生成。当前 OpenAPI 1.1.29 未改变此 operation 的类型，获准实施时仍需从 Active 契约重生成并验证确定性；API/UI 服务端实现仍不存在。
+- `listImportBatches` 契约、生成 Client 产物和 `TEST-IMP-003` 已存在；Client 已按 OpenAPI 1.1.29 重生成并完成确定性核验。10.b 的服务端接口、页面接线及对应自动化测试已于 2026-10-04 实施完成，详见 `evidence/P016-B03-10b-evidence.md`。
 - `ImportBatch` 持久化、单批详情、错误查询和通用导入向导已存在；单批 DTO 包含本列表禁止公开的 `fileName/taskId`。
-- 负责人于 2026-10-04 通过当前 Child Spec/ExecPlan Review；Coding Readiness 无内容 Blocking。Phase 2 仍须完成 Phase 1 D 项回归并获得单独编码授权，本计划获批不等于编码授权。
-- 本轮进入实施：Phase 1 D 项回归与分页 total 核验已于 2026-10-04 完成并留证（`evidence/P016-B03-phase1-regression-evidence.md`）；负责人同日下达 10.b 编码授权。10.b 新增测试与构建随实施阶段运行。
+- 负责人于 2026-10-04 通过当前 Child Spec/ExecPlan Review；Coding Readiness 无内容 Blocking。Phase 1 D 项回归与分页 total 核验已完成并留证（`evidence/P016-B03-phase1-regression-evidence.md`），负责人随后单独授权 10.b Phase 2 编码。
+- **当前状态：** Phase 2 实施、自动化验证与负责人隔离环境功能/视觉验收均已完成（2026-10-04）；10.c Phase 3 Coding Readiness 已正式通过。本计划完成归档，不授权 10.c 编码。
 
 ## 3. 工作范围与明确不包含内容
 
@@ -51,7 +51,7 @@ ROLE-001 在现有 Import Wizard 中查看当前可信 Tenant/Community 下仍�
 
 ## 4. 权威来源
 
-- `tasks/P016-B03-10b-import-history.md`：本项业务语义与验收。
+- `tasks/completed/P016-B03-10b-import-history.md`：本项业务语义与验收归档。
 - `docs/02-v1-prd.md`：FR-ADM-012、AC-045。
 - `docs/03-product-design.md`：PAGE-ADM-004、FLOW-002。
 - `docs/04-domain-model.md`：ENTITY-IMP-001、STATE-IMP-001。
@@ -103,28 +103,35 @@ ROLE-001 在现有 Import Wizard 中查看当前可信 Tenant/Community 下仍�
 
 ### M1：OpenAPI Client
 
-- 从 Active OpenAPI 1.1.29 核对并生成 Client；已有操作签名来自 1.1.28，实施时核对生成结果及差异，确保确定性，不手改产物。
-- 核对操作签名只有 offset/limit，返回类型含 `total`、六状态 `statusCounts` 与白名单 `items`。
-- 连续生成并比较生成文件 SHA-256，确认结果确定；不得手改生成产物。
+- [x] 从 Active OpenAPI 1.1.29 重新生成 Client；`listImportBatches` 操作签名不变（仅 `previewImportMapping` JSDoc 注释同步 ADR-020 描述），连续两次生成 SHA-256 一致，未手改产物。
 
 ### M2：Backend 查询与权限
 
-- 在 `importjob` 增加专用页查询和状态聚合；按项目既有查询约定实现 Tenant/Community 显式过滤及同快照读取。
-- 新增专用白名单响应 DTO；不要调用 WorkflowTask 查询，也不要复用泄露文件/任务字段的单批 assembler。
-- 在 `SecurityConfig` 明确限制集合 GET 为 ROLE-001，并确保 matcher 顺序正确。
-- 扩充 `ImportIntegrationTest` 与 `SecurityIsolationIntegrationTest`，覆盖数据与权限边界。
+- [x] `importjob` 新增 `ImportBatchHistoryPage/Item/StatusCounts` 白名单 DTO 与
+  `countBatchesByCommunity`/`countBatchesByStatus`/`listBatchesPage` 查询（列投影不含
+  fileName/objectKey/createdBy）；`listBatches` 以 `REPEATABLE READ` 只读事务保证同快照。
+- [x] `SecurityConfig` 新增精确 `GET /api/v1/imports` ROLE-001 matcher（先于批次详情通配）。
+- [x] `ImportIntegrationTest` 新增 4 项（白名单+全量计数+并列排序+翻页、空态全零、跨租户排除、
+  分页越界 400）；`SecurityIsolationIntegrationTest` 新增 `importHistoryListRequiresRole001`
+  （ROLE-002/003/004 均 403、匿名 401、ROLE-001 200）。
 
 ### M3：Import Wizard
 
-- 生成 Client 接入历史列表与计数，列表按契约顺序显示；显示批次状态、行数、既有汇总与时间。
-- 覆盖首次加载、空数据、失败/重试、权限拒绝和刷新；查询失败不展示 0，且不破坏当前批次上传、错误报告和确认步骤。
-- 新增 `import-history.spec.ts` 测页面状态和 API 入参/响应映射。
+- [x] 新增 `importHistory.ts` 纯逻辑模块（loading/ready/unavailable/forbidden 四态、分页、重试）；
+  `ImportWizardPage.vue` 最近导入区域接入历史列表、六状态汇总、上一页/下一页与刷新；
+  上传/重新校验/确认/重新上传后自动刷新；失败呈现不可用/重试而非伪零。
+- [x] 新增 `import-history.spec.ts`（逻辑 6 项 + 页面接线源码断言 2 项）。
 
 ### M4：综合验证与 Phase 收口
 
-- 完成 TEST-IMP-003 相关后端与前端测试、TypeScript typecheck/lint/build、OpenAPI lint、Client 确定性检查。
-- 执行根目录 `npm run verify` 全量门禁；命令仅在获准编码后的执行阶段运行，本次准备阶段不运行。
-- 负责人在隔离环境验收页面可观察行为后，更新 Spec 和 Roadmap；Phase 2 完成后方可放行 Phase 3。
+- [x] 后端定向 `ImportIntegrationTest` 11/11、`SecurityIsolationIntegrationTest` 16/16；
+  **Java 全量 `./mvnw verify` 882/882，BUILD SUCCESS，JAR 生成**。
+- [x] 前端 `import-history.spec.ts` 8/8、typecheck/lint(0 error)/build 通过；miniapp 36 通过/4 既有跳过；
+  Python ruff/mypy/pytest 130/130；OpenAPI 校验通过（70 条既有 warning）。
+- [x] 根 `npm run verify` 在前端单元测试步骤 fail-fast：唯一失败为 `OwnerAccountsPage.vue` 旧 Token
+  既有断言（C09 提交 `f63c406` 引入，非本次改动，CURRENT.md 已记录）；其余步骤按清单逐一补跑全过。
+- [x] 负责人于 2026-10-04 确认隔离环境功能/视觉验收通过：最近批次、六状态计数、翻页、空态、失败/重试及原上传/确认流程可用；验收记录见 `evidence/P016-B03-10b-evidence.md`。
+- [x] 10.b 验收后已更新 Child Spec、P016 Roadmap、CURRENT 并放行 10.c Phase 3 Coding Readiness；10.c 编码仍须单独授权。
 
 ## 8. 编码或实施就绪门禁
 
@@ -164,7 +171,8 @@ ROLE-001 在现有 Import Wizard 中查看当前可信 Tenant/Community 下仍�
 - [x] 2026-10-04：负责人通过本 Child Spec 与本 ExecPlan；Coding Readiness 无内容 Blocking。
 - [x] B03 Phase 1 D 项回归完成（2026-10-04，定向 `PropertyLedgerIntegrationTest` 6/6、`ImportIntegrationTest` 7/7、`SecurityIsolationIntegrationTest` 15/15；证据 `evidence/P016-B03-phase1-regression-evidence.md`）。
 - [x] 负责人另行明确授权 Phase 2 编码（2026-10-04，仅限 10.b）。
-- [ ] M1–M4 实施、验证及负责人验收。
+- [x] 2026-10-04：M1–M4 实施与自动验证完成（Java 全量 882/882、前端 8/8 新增、miniapp/Python/OpenAPI 全过；证据 `evidence/P016-B03-10b-evidence.md`）。
+- [x] 2026-10-04：负责人隔离环境功能/视觉验收通过，完成 Phase 2 用户验收门槛。
 
 ## 13. 发现与意外
 
@@ -181,7 +189,9 @@ ROLE-001 在现有 Import Wizard 中查看当前可信 Tenant/Community 下仍�
 
 ## 15. 结果与复盘
 
-实施进行中（M1–M4）。Phase 1 回归与分页 total 核验已完成并留证；10.b 的 API/页面交付以 M4 综合验证与负责人验收为准，在此之前不得表述为已交付。
+**已实施（2026-10-04）**：`GET /api/v1/imports` 仅 ROLE-001，返回白名单元数据（id/templateVersion/status/totalRows/validRows/errorCount/summary/createdAt/confirmedAt）、全量六状态计数与 total；固定 `createdAt DESC, id DESC`，offset/limit 1..100（越界 400 VALIDATION_FAILED）；`REPEATABLE READ` 只读事务保证 items/total/counts 同快照；列投影不含 fileName/objectKey/createdBy，响应无文件名/任务 ID/逐行错误；未动 WorkflowTask、状态机、留存策略，未新增 Migration。前端最近导入区域四态渲染 + 分页 + 重试。验证见 `evidence/P016-B03-10b-evidence.md`。
+
+**负责人验收（2026-10-04）**：负责人确认隔离环境功能/视觉验收通过，覆盖最近批次、六状态计数、翻页、空态、失败/重试及原上传/确认流程。自动验证中唯一全仓 fail-fast 项仍为既有 `OwnerAccountsPage.vue` 旧 Token 断言；相关步骤已单独补跑并记录，未归因于 10.b。
 
 ## 16. 修订记录
 
@@ -189,3 +199,7 @@ ROLE-001 在现有 Import Wizard 中查看当前可信 Tenant/Community 下仍�
 - 2026-10-04：负责人通过 Spec/ExecPlan Review，Coding Ready；Phase 1 回归和单独编码授权保留为实施门槛，计划转 Active v0.2.0。
 - 2026-10-04：Phase 1 D 项回归完成——定向三测试类 28/28 通过（PropertyLedger 6、Import 7、SecurityIsolation 15），JDK 17 进程级环境 + Testcontainers 一次性库，常驻演示库零写入；未改任何代码/契约/测试。Phase 2 编码授权仍未获得（v0.2.1）。
 - 2026-10-04：分页 total 缺口以临时探针隔离核验通过（3/3，total 全量语义、探针即删）；负责人同日授权 10.b Phase 2 编码（仅限 10.b），进入 M1–M4 实施（v0.3.0）。
+- 2026-10-04：M1–M4 实施与自动验证完成——Java 全量 882/882（新增后端 5 项）、前端 import-history 8/8、
+  typecheck/lint/build、miniapp、Python、OpenAPI 全过；根 verify 前端步骤 1 项既有失败（OwnerAccountsPage
+  旧 Token，非本次改动）如实记录。实施仅限 10.b，未动 10.c/Deferred 项；负责人隔离环境验收待完成（v0.4.0）。
+- 2026-10-04：负责人确认 10.b 隔离环境功能/视觉验收通过；完成 Phase 2 收口并放行 10.c Phase 3 Coding Readiness。10.c Coding Ready 不构成编码授权；本计划转 Archived v0.5.0。

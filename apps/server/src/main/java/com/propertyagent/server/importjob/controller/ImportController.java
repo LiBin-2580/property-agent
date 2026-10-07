@@ -4,11 +4,11 @@ import tools.jackson.databind.ObjectMapper;
 import com.propertyagent.server.importjob.application.ImportApplicationService;
 import com.propertyagent.server.importjob.application.ImportConfirmService;
 import com.propertyagent.server.importjob.application.ImportFileService;
+import com.propertyagent.server.importjob.dto.ImportBatchHistoryPage;
 import com.propertyagent.server.importjob.dto.ImportBatchResponse;
 import com.propertyagent.server.importjob.dto.ImportErrorPage;
+import com.propertyagent.server.importjob.dto.ImportMappingPreviewResponse;
 import com.propertyagent.server.shared.BusinessException;
-import jakarta.validation.constraints.Max;
-import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpHeaders;
@@ -76,18 +76,68 @@ public class ImportController {
                 .body(response);
     }
 
+    /**
+     * 模板映射预检（契约 previewImportMapping，FR-ADM-007/AC-046，仅 ROLE-001）。
+     *
+     * <p>只解析请求文件的固定 V1 模板结构，返回固定 8 列匹配状态与问题码；
+     * 不创建批次/任务/错误/审计，不写对象存储，不返回原始表头或数据行。
+     * 权限由 SecurityConfig 的 {@code /api/v1/imports/**} → ROLE-001 覆盖
+     * （匿名 401、其他角色 403）。</p>
+     */
+    @PostMapping("/mapping-preview")
+    public ImportMappingPreviewResponse previewImportMapping(
+            @RequestPart("file") MultipartFile file) {
+        return applicationService.previewMapping(file);
+    }
+
+    /**
+     * 导入批次历史（契约 listImportBatches，FR-ADM-012，仅 ROLE-001）。
+     *
+     * <p>集合路由与上传 POST 同路径；只读白名单元数据 + 全量状态计数，
+     * 响应不含文件名/任务 ID/文件内容或逐行错误。权限在 SecurityConfig
+     * 以精确 GET matcher 限定（先于批次详情通配规则）。
+     * 分页越界由方法体显式校验（契约 400；类级 @Validated 代理路径无
+     * ConstraintViolationException 400 映射，不走注解校验）。</p>
+     */
+    @GetMapping
+    public ImportBatchHistoryPage listImportBatches(
+            @RequestParam(defaultValue = "0") long offset,
+            @RequestParam(defaultValue = "20") int limit) {
+        if (offset < 0) {
+            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST, "offset 不可为负");
+        }
+        if (limit < 1 || limit > 100) {
+            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
+                    "limit 取值须在 1..100");
+        }
+        return applicationService.listBatches(offset, limit);
+    }
+
     /** 批次详情（契约 getImportBatch，ROLE-001/002/003）。 */
     @GetMapping("/{importBatchId}")
     public ImportBatchResponse getImportBatch(@PathVariable UUID importBatchId) {
         return applicationService.getBatch(importBatchId);
     }
 
-    /** 逐行错误列表（契约 listImportErrors，ROLE-001/002/003）。 */
+    /**
+     * 逐行错误列表（契约 listImportErrors，ROLE-001/002/003）。
+     *
+     * <p>分页越界由方法体显式校验（契约 400；与 {@link #listImportBatches} 同款）：
+     * 类级 {@code @Validated} 代理路径抛 ConstraintViolationException 无 400 映射，
+     * 注解校验会返回 500，故不走注解（P016-B03-DEFECT）。</p>
+     */
     @GetMapping("/{importBatchId}/errors")
     public ImportErrorPage listImportErrors(
             @PathVariable UUID importBatchId,
-            @RequestParam(defaultValue = "0") @Min(0) long offset,
-            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int limit) {
+            @RequestParam(defaultValue = "0") long offset,
+            @RequestParam(defaultValue = "20") int limit) {
+        if (offset < 0) {
+            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST, "offset 不可为负");
+        }
+        if (limit < 1 || limit > 100) {
+            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
+                    "limit 取值须在 1..100");
+        }
         return applicationService.listErrors(importBatchId, offset, limit);
     }
 

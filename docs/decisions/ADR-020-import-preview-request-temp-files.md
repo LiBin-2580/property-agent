@@ -1,7 +1,7 @@
 ---
 title: 导入映射预检的请求期临时文件边界
 status: Active
-version: 1.0.0
+version: 1.0.1
 owner: 李彬
 reviewers:
   - 李彬
@@ -14,7 +14,7 @@ related_documents:
   - docs/05-system-design.md
   - docs/06-api-contract.yaml
   - docs/08-quality-spec.md
-  - docs/plans/active/P016-B03-10c-import-mapping-preview.md
+  - docs/plans/completed/P016-B03-10c-import-mapping-preview.md
 ---
 
 # ADR-020：导入映射预检的请求期临时文件边界

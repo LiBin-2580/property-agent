@@ -81,6 +81,9 @@ public class SecurityConfig {
                         .hasAuthority("ROLE-005")
                         // 台账角色门禁（契约 community tag x-roles，P003-M2-2 假设 5）：
                         // getCommunity 全员（ROLE-001~004），其余读写按契约，ROLE-004 一律 403
+                        // 台账最近编辑时间仅 ROLE-001/002（FR-ADM-013）；精确路径必须先于 getCommunity 规则
+                        .requestMatchers(HttpMethod.GET, "/api/v1/community/last-edit")
+                        .hasAnyAuthority("ROLE-001", "ROLE-002")
                         .requestMatchers(HttpMethod.GET, "/api/v1/community")
                         .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003", "ROLE-004")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/community").hasAuthority("ROLE-001")
@@ -120,8 +123,11 @@ public class SecurityConfig {
                         .hasAnyAuthority("ROLE-001", "ROLE-002")
                         // 台账导入角色门禁（契约 imports tag x-roles，P003-M2-3 关键配置）：
                         // template/upload/errors/report/revalidate/confirm 仅 ROLE-001；
-                        // getImportBatch/listImportErrors 例外 ROLE-001/002/003
+                        // getImportBatch/listImportErrors 例外 ROLE-001/002/003；
+                        // 集合历史 GET（10.b，FR-ADM-012）仅 ROLE-001，精确 matcher
+                        // 必须先于批次详情通配规则（防 ROLE-002/003 意外获得列表权限）
                         .requestMatchers(HttpMethod.GET, "/api/v1/imports/template").hasAuthority("ROLE-001")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/imports").hasAuthority("ROLE-001")
                         .requestMatchers(HttpMethod.GET, "/api/v1/imports/*",
                                 "/api/v1/imports/*/errors")
                         .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003")

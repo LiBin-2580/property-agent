@@ -75,8 +75,9 @@ public class ImportFileService {
             throw invalidFile("未收到文件");
         }
         String name = file.getOriginalFilename() == null ? "" : file.getOriginalFilename();
+        // 错误详情与日志均不回显文件名（NFR-SEC-002 脱敏；预检与正式上传共用此校验）
         if (!name.toLowerCase().endsWith(".xlsx")) {
-            throw invalidFile("仅支持 .xlsx 文件，收到：" + name);
+            throw invalidFile("仅支持 .xlsx 文件");
         }
         if (file.getSize() > MAX_UPLOAD_BYTES) {
             throw invalidFile("文件超过 10 MiB 上限");
@@ -88,12 +89,13 @@ public class ImportFileService {
                 throw invalidFile("文件内容不是有效的 Excel（.xlsx）文件");
             }
         } catch (IOException ex) {
-            throw invalidFile("读取文件失败：" + ex.getMessage());
+            throw invalidFile("读取文件失败");
         }
         String mime = file.getContentType();
         if (mime != null && !mime.isBlank()
                 && !mime.equals("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) {
-            log.warn("上传 MIME 异常（软校验，仅记录）：file={} mime={}", name, mime);
+            // 软校验仅记录 MIME，不记录文件名（NFR-SEC-002）
+            log.warn("上传 MIME 异常（软校验，仅记录）：mime={}", mime);
         }
     }
 
