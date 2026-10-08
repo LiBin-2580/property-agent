@@ -24,6 +24,10 @@ import java.util.UUID;
 @Repository
 public class ConversationRepositoryImpl implements ConversationRepository {
 
+    /** 客服 Agent 预置 scope_id（Domain Model ENTITY-AGT-002 约定；不跨模块引用 agentbridge 常量，ADR-021）。 */
+    private static final UUID CUSTOMER_SERVICE_AGENT_SCOPE_ID =
+            UUID.fromString("a0000000-0000-0000-0000-000000000001");
+
     private final ConversationMapper conversationMapper;
 
     public ConversationRepositoryImpl(ConversationMapper conversationMapper) {
@@ -113,65 +117,68 @@ public class ConversationRepositoryImpl implements ConversationRepository {
     }
 
     @Override
-    public long countForStaff(UUID tenantId, String status, String controlState,
-                              List<UUID> ownerAccountIds, List<UUID> unitIds, String keyword) {
-        return conversationMapper.selectCount(buildStaffWrapper(tenantId, status, controlState,
-                ownerAccountIds, unitIds, keyword));
+    public long countForStaff(UUID tenantId, UUID communityId, String status, String controlState, String keyword) {
+        return conversationMapper.selectCount(buildStaffWrapper(tenantId, communityId, status, controlState, keyword));
     }
 
     @Override
-    public List<Conversation> pageForStaff(UUID tenantId, String status, String controlState,
-                                           List<UUID> ownerAccountIds, List<UUID> unitIds,
+    public List<Conversation> pageForStaff(UUID tenantId, UUID communityId, String status, String controlState,
                                            String keyword, long offset, int limit) {
-        return conversationMapper.selectList(buildStaffWrapper(tenantId, status, controlState,
-                        ownerAccountIds, unitIds, keyword)
+        return conversationMapper.selectList(buildStaffWrapper(tenantId, communityId, status, controlState, keyword)
                 .orderByDesc(Conversation::getUpdatedAt)
                 .last("LIMIT " + limit + " OFFSET " + offset));
     }
 
-    private LambdaQueryWrapper<Conversation> buildStaffWrapper(UUID tenantId, String status,
-                                                               String controlState,
-                                                               List<UUID> ownerAccountIds,
-                                                               List<UUID> unitIds,
-                                                               String keyword) {
+    private LambdaQueryWrapper<Conversation> buildStaffWrapper(UUID tenantId, UUID communityId, String status,
+                                                               String controlState, String keyword) {
         LambdaQueryWrapper<Conversation> wrapper = new LambdaQueryWrapper<Conversation>()
-                .eq(Conversation::getTenantId, tenantId);
+                .eq(Conversation::getTenantId, tenantId)
+                .eq(Conversation::getCommunityId, communityId);
         if (status != null && !status.isBlank()) {
             wrapper.eq(Conversation::getStatus, status);
         }
-        if (controlState != null && !controlState.isBlank()) {
+        if ("PAUSED".equals(controlState)) {
+            // D26/ADR-021：客服 Agent、Owner、Conversation 任一适用 scope 有效暂停即命中；
+            // 集合谓词下推数据库，替代逐会话 isPaused（无 N+1、无无界 ID 物化）。
+            wrapper.apply("EXISTS (SELECT 1 FROM agent_control ac "
+                            + "WHERE ac.tenant_id = {0} AND ac.community_id = {1} AND ac.state = 'PAUSED' "
+                            + "AND ((ac.scope_type = 'CONVERSATION' AND ac.scope_id = conversation.id) "
+                            + "OR (ac.scope_type = 'OWNER' AND ac.scope_id = conversation.owner_account_id) "
+                            + "OR (ac.scope_type = 'AGENT' AND ac.scope_id = {2})))",
+                    tenantId, communityId, CUSTOMER_SERVICE_AGENT_SCOPE_ID);
+        } else if (controlState != null && !controlState.isBlank()) {
             wrapper.eq(Conversation::getControlState, controlState);
         }
-        applyKeyword(wrapper, ownerAccountIds, unitIds, keyword);
+        applyKeyword(wrapper, tenantId, communityId, keyword);
         return wrapper;
     }
 
+    /**
+     * keyword 三段并集以数据库内 EXISTS 谓词表达（ADR-021/M2 约束 1，M5 Review ⚠️-2）：
+     * 姓名段/房屋段/消息内容段不向 Java 下推 ID 列表，与统计侧共享同一匹配语义
+     * （字面子串、LIKE 转义后参数化绑定）。
+     */
     private void applyKeyword(LambdaQueryWrapper<Conversation> wrapper,
-                              List<UUID> ownerAccountIds, List<UUID> unitIds, String keyword) {
+                              UUID tenantId, UUID communityId, String keyword) {
         if (keyword == null || keyword.isBlank()) {
             return;
         }
-        String escaped = escapeLike(keyword);
-        wrapper.and(inner -> {
-            boolean first = true;
-            if (ownerAccountIds != null && !ownerAccountIds.isEmpty()) {
-                inner.in(Conversation::getOwnerAccountId, ownerAccountIds);
-                first = false;
-            }
-            if (unitIds != null && !unitIds.isEmpty()) {
-                if (!first) {
-                    inner.or();
-                }
-                inner.in(Conversation::getUnitId, unitIds);
-                first = false;
-            }
-            if (!first) {
-                inner.or();
-            }
-            inner.apply("EXISTS (SELECT 1 FROM message m "
-                    + "WHERE m.conversation_id = conversation.id "
-                    + "AND m.content LIKE '%' || {0} || '%' ESCAPE '\\')", escaped);
-        });
+        String escaped = escapeLike(keyword.trim());
+        wrapper.and(inner -> inner.apply(
+                "(EXISTS (SELECT 1 FROM owner_account oa "
+                        + "JOIN owner_contact oc ON oc.id = oa.contact_id "
+                        + "WHERE oc.tenant_id = {0} AND oc.community_id = {1} "
+                        + "AND oa.id = conversation.owner_account_id "
+                        + "AND oc.name LIKE '%' || {2} || '%' ESCAPE '\\') "
+                        + "OR EXISTS (SELECT 1 FROM property_unit pu "
+                        + "WHERE pu.tenant_id = {0} AND pu.community_id = {1} "
+                        + "AND pu.id = conversation.unit_id "
+                        + "AND pu.name LIKE '%' || {2} || '%' ESCAPE '\\') "
+                        + "OR EXISTS (SELECT 1 FROM message km "
+                        + "WHERE km.tenant_id = {0} AND km.community_id = {1} "
+                        + "AND km.conversation_id = conversation.id "
+                        + "AND km.content LIKE '%' || {2} || '%' ESCAPE '\\'))",
+                tenantId, communityId, escaped));
     }
 
     /** LIKE 模式转义：\\ % _ 前缀反斜杠，配合 ESCAPE '\\' 使用。 */

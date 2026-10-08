@@ -32,17 +32,18 @@ public final class ConversationResponseAssembler {
     /** 客服视角列表项（preview 截断 100 字符，假设 5）。 */
     public static ConversationSummaryResponse summary(UUID conversationId, String ownerName,
                                                       String unitName, Conversation conversation,
-                                                      Message lastMessage) {
+                                                      Message lastMessage, boolean agentPaused) {
         String preview = lastMessage == null ? "" : truncate(lastMessage.getContent(), 100);
         return new ConversationSummaryResponse(conversationId, ownerName, unitName,
                 conversation.getStatus(), conversation.getControlState(),
                 lastMessage == null ? conversation.getUpdatedAt() : lastMessage.getCreatedAt(),
-                preview);
+                preview, agentPaused);
     }
 
     /** 客服视角详情（relatedObjects M3 恒空，契约字段保留；processingState M4-5 默认 RESULT）。 */
     public static ConversationDetailResponse detail(Conversation conversation, String ownerName,
-                                                    String unitName, List<Message> messages) {
+                                                    String unitName, List<Message> messages,
+                                                    boolean agentPaused) {
         String processingState = conversation.getProcessingState();
         if (processingState == null) {
             processingState = "RESULT";
@@ -51,7 +52,7 @@ public final class ConversationResponseAssembler {
                 conversation.getControlState(), ownerName, unitName,
                 messages.stream().map(ConversationResponseAssembler::message).toList(),
                 new RelatedObjects(List.of(), List.of(), List.of(), List.of()),
-                processingState);
+                processingState, agentPaused);
     }
 
     /** 业主视角详情（processingState 读取列值，默认 RESULT，M3 行为不变）。 */
