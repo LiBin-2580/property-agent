@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.26
+version: 1.1.43
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-10-03
+last_updated: 2026-10-07
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
@@ -38,13 +38,13 @@ related_documents:
 
 | 项 | 数量 | 说明 |
 |---|---|---|
-| 功能需求 `FR` | 78 | ADM 12、CS 10、WO 14、BILL 14、COL 11、AGT 10、OPS 7 |
-| 验收标准 `AC` | 42 | 全部映射到 `TEST` 或人工验收（Quality Spec §19） |
+| 功能需求 `FR` | 93 | ADM 13、CS 15、WO 14、BILL 14、COL 11、AGT 10、OPS 10、MP 6 |
+| 验收标准 `AC` | 52 | 全部映射到 `TEST` 或人工验收（Quality Spec §19） |
 | 非功能要求 `NFR` | 14 | 全部映射到 `TEST` 或人工验收（Quality Spec §20） |
 | 用户场景 `US` | 10 | 含黄金场景 US-010 |
-| 页面 `PAGE` | 24 | 流程 `FLOW` 8 条 |
-| 实体 `ENTITY` | 31 | 状态机 `STATE` 10 个、不变量 `INV` 14 条 |
-| API 操作 | 153 | 136 个路径；含 C03 批量派单及批次查询、C04 审计统计、C07 业主账号统计和 B03 导入历史/映射预检 |
+| 页面 `PAGE` | 24 | 流程 `FLOW` 11 条 |
+| 实体 `ENTITY` | 33 | 状态机 `STATE` 10 个、不变量 `INV` 23 条 |
+| API 操作 | 156 | 138 个路径；含 B04 员工建会话/人工转工单及 B03 导入历史/映射预检/台账最近编辑时间 |
 | Agent | 3 个 Subgraph | 工具 12 个 + 人工专属 4 类 |
 
 ## 3. 功能需求追踪矩阵
@@ -65,8 +65,9 @@ related_documents:
 | FR-ADM-010 | BR-002、BR-023、INV-003 | PAGE-ADM-003 | ENTITY-PROP-004 | createBinding、updateBinding、terminateBinding、listUnitBindings | 不适用 | AC-028 | TEST-SEC-009 | Ready |
 | FR-ADM-011 | BR-001、FR-ADM-006 | PAGE-ADM-005 | ENTITY-IDN-002（只读聚合，不新增实体/状态） | getOwnerAccountStatistics | 不适用 | AC-039 | TEST-IDN-004 | Ready |
 | FR-ADM-012 | BR-001 | PAGE-ADM-004、FLOW-002 | ENTITY-IMP-001、STATE-IMP-001（只读历史/计数，不新增实体/状态） | listImportBatches | 不适用 | AC-045 | TEST-IMP-003 | Ready |
+| FR-ADM-013 | BR-006 | PAGE-ADM-002 | ENTITY-COM-001、ENTITY-PROP-001/002（只读聚合，不新增实体/状态） | getCommunityLastEdit | 不适用 | AC-052（新增/实际变化计入，无变化与非台账活动排除） | TEST-PROP-001、TEST-SEC-014、TEST-CON-006、TEST-UAT-004 | Ready |
 
-### 3.2 知识库与客服沟通（FR-CS-001~010）
+### 3.2 知识库与客服沟通（FR-CS-001~015）
 
 | FR | BR | PAGE/FLOW | ENTITY/STATE | API | AGENT | AC | TEST | 状态 |
 |---|---|---|---|---|---|---|---|---|
@@ -80,6 +81,11 @@ related_documents:
 | FR-CS-008 | BR-009、INV-006 | PAGE-CS-002、FLOW-003 | ENTITY-AGT-002、STATE-CS-001 | takeoverConversation、releaseConversation | AGENT-001（接管期间只读建议） | AC-008 | TEST-CS-001、TEST-SM-003、AgentControlIntegrationTest | Ready |
 | FR-CS-009 | BR-001 | PAGE-CS-002、PAGE-OWN-003 | ENTITY-CS-002 | createOwnerMessage、createStaffMessage、getConversation | 不适用（消息为不可变事实） | AC-006（原消息保留） | TEST-CS-001 | Ready |
 | FR-CS-010 | BR-023、INV-004 | PAGE-CS-002 | ENTITY-BILL-002 | getCustomerServiceBillSummary | AGENT-001（摘要查询）；query-context | AC-031 | TEST-SEC-010 | Ready |
+| FR-CS-011 | BR-034 | PAGE-CS-001 | ENTITY-CS-001～003、STATE-CS-001、ENTITY-AGT-002 | listConversations/getConversationStatistics（OpenAPI v1.1.39；ROLE-001 当前可信 Tenant/Community 全域，ROLE-002 同范围客服域全量、不按个人指派；status/controlState/keyword 一致筛选；PAUSED 按适用客服 Agent/Owner/Conversation scope 的有效 AgentControl 事实筛选，Conversation 列表/详情项保留底层 controlState 并返回 agentPaused，统计响应只返回聚合值）；统计不分页；唯一 asOf 下状态取同一一致性快照可见当前事实，事件需快照可见且 createdAt <= asOf；历史 statDate 只选 cohort、不回放历史状态；Intent 按 D22 单独 unavailable | 不适用（只读聚合；无个人排名） | AC-047（cohort/跨日回填、asOf 边界与历史状态限制；授权与 PAUSED overlay，D25/D26；Intent 暂缓，D22） | TEST-CS-002 | Ready（2026-10-08 已实施收口：M5 全量 923/923、k6 P95 全过、M6 豁免视觉验收） |
+| FR-CS-012 | BR-035 | PAGE-KB-001 | ENTITY-KB-001、ENTITY-CS-002 | listKnowledgeArticles（category 精确筛选、keyword 标题/正文字面子串）；分析 operation 与来源覆盖待 Review；命中率在 B04-D23 暂缓，不新增遥测 | AGENT-001（只使用 PUBLISHED 引用） | AC-048（搜索规则已确认；命中率暂缓、热门依赖引用覆盖，D23） | TEST-KB-002 | Not Ready |
+| FR-CS-013 | BR-036 | PAGE-KB-001、FLOW-011 | ENTITY-KB-001/002、STATE-KB-001 | 待解阻（取证：全仓无恶意扫描实现/依赖；sync/async 上传契约待定） | AGENT-001（仅人工发布后可检索） | AC-049（导入幂等边界 B04-D19） | TEST-KB-003、TEST-SEC-013、TEST-REL-004 | Not Ready |
+| FR-CS-014 | BR-037、INV-020 | PAGE-CS-001、FLOW-012 | ENTITY-CS-001/002、ENTITY-IDN-002、ENTITY-PROP-004、STATE-CS-001 | createStaffConversation | 明确禁止初建触发 Agent Run | AC-050（幂等保留期统一 24 小时，B04-D20） | TEST-CS-003、TEST-SEC-013、TEST-REL-004 | Not Ready |
+| FR-CS-015 | BR-038、INV-021 | PAGE-CS-002、FLOW-013 | ENTITY-CS-001/002/004、ENTITY-WO-001、STATE-CS-001/WO-001 | createWorkOrderFromConversation | 人工专属，不调用 Agent 私有 API | AC-051（仅 OWNER/STAFF 人工消息；同 Key 异载荷 IDEMPOTENCY_CONFLICT，新 Key 下按 B01 规范化四字段及原始指纹比较 DUPLICATE_KEY，B04-D18/D24） | TEST-CS-004、TEST-SEC-013、TEST-REL-004 | Not Ready |
 
 ### 3.3 报修工单（FR-WO-001~012）
 
@@ -203,7 +209,7 @@ related_documents:
 | NFR-SEC-003 | System Design §6.1；ADR-012 | TEST-SEC-012 | Ready |
 | NFR-SEC-004 | PRD AC-003/027；System Design §7.2 | TEST-SEC-001~008、TEST-CON-004 | Ready |
 | NFR-REL-001 | System Design §9.1、§10.2；Domain Model §7 | TEST-REL-001 | Ready |
-| NFR-REL-002 | System Design §7.4、§10.2、§15.2；Agent Spec §5.4 | TEST-REL-002、TEST-AGT-001、test_checkpoints.py | Ready |
+| NFR-REL-002 | System Design §7.4、§10.2、§12、§15.2；Agent Spec §5.4；ADR-022 | TEST-REL-002、TEST-AGT-001、TEST-REL-005、test_checkpoints.py | Ready |
 | NFR-REL-003 | System Design §14.1；Domain Model §7 | TEST-REL-003 | Ready |
 | NFR-UX-001 | System Design §3.3 | TEST-E2E-002 | Ready |
 | NFR-UX-002 | System Design §3.3 | TEST-E2E-003 | Ready |
@@ -228,6 +234,11 @@ related_documents:
 | `BLK-TM-001`（Closed） | 本文件 Draft 需要项目负责人 Review 与独立 Review 后转 Active | 独立 Review 已完成（2026-08-07，Claude Code 受李彬委托代曾旭辉执行），未发现新增 Blocking，文档转为 Active |
 | `BLK-TM-002`（Closed） | `FR-WO-010`、`FR-OPS-004`、`FR-OPS-006` 无独立 `AC` | 项目负责人已确认（2026-08-07）：采用人工验收与端到端抽查覆盖，不补充独立 `AC`，已更新第 6 节说明 |
 | `BLK-TM-003`（Closed） | 转 `Active` 时需逐行把状态从 `Not Ready` 更新为 `Ready`，并复核 `TEST` 编号与 Quality Spec 一致 | 已执行（2026-08-07）：87 行状态更新为 `Ready`；`TEST` 编号双向一致性由独立 Review 复核通过 |
+| `BLK-TM-B04-001`（Closed） | 07.b 全部编码前门槛已闭合：查询形状冻结与合成基准 EXPLAIN/事务/RLS/唯一 `asOf` 证据审查通过（evidence/P016-B04-07b-evidence.md）、B04 正式 Review、Phase 1 负责人验收与 Coding Readiness 经负责人拍板通过（2026-10-07）；Intent 按 D22 暂缓且不阻断；D15 已验证 | FR-CS-011 已转 Ready；实施待 Phase 2 单独编码授权；k6 P95≤1 秒属于实施后的 M5 |
+| `BLK-TM-B04-002`（Open） | 11.b 检索执行分母缺 Java 持久事实（取证：引用已在 `message.sources`，检索执行仅在 Runtime checkpoint/日志）；按 B04-D23 本批暂缓命中率且不新增遥测 | FR-CS-012 保持 Not Ready；若保留热门统计，先证明来源引用覆盖并冻结分析契约；覆盖未证实时该指标 unavailable；关键词/分类搜索可按现有契约继续 |
+| `BLK-TM-B04-003`（Open） | 21.b 恶意内容扫描能力缺失（取证：全仓无扫描实现/依赖）、导入处理模式和来源数据模型未评审 | FR-CS-013 保持 Not Ready；完成扫描技术选型与依赖审批、存储/清理/失败补偿 Review |
+| `BLK-TM-B04-004`（Open） | 23.b Owner/Unit 授权与幂等唯一约束待实现设计（取证：授权可组合证明；幂等复用 `idempotency_record`，D20 统一 24 小时） | FR-CS-014 保持 Not Ready；完成组合授权校验（补 community 显式条件）与幂等并发唯一约束 Review |
+| `BLK-TM-B04-005`（Open） | 23.c B01 前置、人工公开建单端口与工单来源载体缺失（取证：仅有 Agent 专用端口；`work_order` 无来源列/关联表）、同事务边界未证明 | FR-CS-015 保持 Not Ready；按已确认 D16/D18 完成公开端口、来源关系 Migration 与同事务 Review，并复核 B01 22.a/23.b |
 
 ### 7.2 假设
 
@@ -293,3 +304,20 @@ related_documents:
 - 2026-10-03：负责人确认 C05 八项方案；新增 FR-OPS-010 到 BR-033、INV-019、PAGE-AUDIT-001/002、FLOW-010、ENTITY-OPS-006、STATE-EXC-001、7 个 Case API operationId、AC-044 与 TEST-SM-011/TEST-OPS-006 的完整追踪行。完成 Coding Readiness；实现等待负责人另行指派（v1.1.24）。
 - 2026-10-03：更新 FR-OPS-010 的实施状态：C05 已实施，负责人确认视觉验收通过并指示归档；实现 Review 遗留延期，细节见归档 Child Spec/ExecPlan。追踪映射仍完整（v1.1.25）。
 - 2026-10-03：新增 FR-ADM-012 导入历史追踪行，并将 FR-ADM-007 扩展到 `previewImportMapping`；映射 AC-045/046 与 TEST-IMP-003。覆盖统计同步增加 1 个 FR、2 个 AC 和 2 个 OpenAPI operation（v1.1.26）。
+- 2026-10-07：按 P016-B03-04.b 已批准契约新增 `getCommunityLastEdit`，将 FR-ADM-013/AC-052 映射到 TEST-PROP-001、TEST-SEC-014、TEST-CON-006、TEST-UAT-004；覆盖统计增加 1 个 FR、1 个 AC、1 个 API operation（v1.1.35）。
+- 2026-10-07：按 07.b M2 Review 更新 FR-CS-011/AC-047 与 `BLK-TM-B04-001`：asOf 明确为同一快照可见状态与 `createdAt <= asOf` 事件上界，历史 statDate 不回放历史状态；编码前查询形状/负载配置/SQL-EXPLAIN 仍待确认；k6 P95≤1 秒归授权实施后的 M5（v1.1.36）。
+- 2026-10-07：登记 07.b 契约/Spec Review 六维通过；更新 `BLK-TM-B04-001` 解阻条件，移除已完成的 07.b Review，保留编码前技术证据、B04 正式 Review 与 Phase 1 负责人验收（v1.1.37）。
+- 2026-10-07：同步 OpenAPI v1.1.39 的偶数样本中位数规则；记录测试用合成负载路径已选，但具体数值、目标 cohort、比例分母与 AgentControl 重叠仍待负责人确认，`BLK-TM-B04-001` 保持 Open（v1.1.38）。
+- 2026-10-07：负责人按推荐方案确认 07.b 测试用合成负载的规模、cohort、比例分母与 AgentControl 重叠；更新 `BLK-TM-B04-001`，将负载确认移出 blocker，新增跨模块只读查询所有权、pause/keyword 查询形状及 SQL/EXPLAIN/事务/RLS 证据门槛（v1.1.39）。
+- 2026-10-07：负责人批准 ADR-021 的 07.b 专用只读组合查询边界；将 `BLK-TM-B04-001` 中“查询所有权待决”更新为已决，并保留精确 SQL/EXPLAIN、事务/RLS/唯一 `asOf`、B04 正式 Review 与 Phase 1 负责人验收门槛（v1.1.40）。
+- 2026-10-08：NFR-REL-002 增补 ADR-022 与 TEST-REL-005，追踪数据库连接故障在 Filter/MVC 层统一返回 503 Problem Details（v1.1.42）。
+- 2026-10-04：传播 P016-B04 FR-CS-011～015 与 AC-047～051，新增 5 条 Not Ready 追踪行、B04 blocker 和 TEST-CS/KB/SEC/REL 映射；OpenAPI 当前仅覆盖 category、员工建会话和会话转工单，其余统计/上传契约待证据及 Review（v1.1.27）。
+- 2026-10-04：独立 Spec Review 将 23.c 来源消息发送方资格加入 `BLK-TM-B04-005`，FR-CS-015 继续保持 Not Ready（v1.1.28）。
+- 2026-10-04：负责人确认 B04-D14～D16：首响采用中位数并返回样本数；知识关键词搜标题/正文、去首尾空白后大小写不敏感字面匹配，空白词视为无过滤且不存储/记录/回显；转工单来源仅接受 OWNER/STAFF 人工消息。更新 AC 映射；移除算法/关键词/发送方类型决策阻塞，保留数据覆盖与技术设计阻塞（v1.1.29）。
+- 2026-10-04：负责人依独立 Review 建议确认 B04-D17～D20 并同步追踪：FR-CS-011/013/014/015 的 AC 描述补首响样本归属与零样本语义、导入幂等边界、幂等保留期 24 小时、同来源内容冲突 409；五条 B04 Blocker 解阻条件写入只读取证结论（Intent 无写入路径、检索分母缺 Java 事实、无扫描实现、授权可组合证明、公开端口与来源载体缺失）（v1.1.30）。
+- 2026-10-04：按负责人指示落实 B04-D21～D24：FR-CS-011/012/015 与 AC-047/048/051 补跨日统计、Intent/命中率暂缓、D18 原始指纹比较；BLK-TM-B04-001/002 改为统计/分析契约及来源覆盖门槛，不再把暂缓指标的数据采集列作本批硬阻塞（v1.1.31）。
+- 2026-10-05：负责人确认 07.b 独立统计接口与字段集，`getConversationStatistics` 契约冻结进 OpenAPI v1.1.35；FR-CS-011 行 API 列更新并保持 Not Ready（待契约 Review），BLK-TM-B04-001 解阻条件改为完成契约 Review（v1.1.32）。
+- 2026-10-05：负责人确认 B04-D25/D26 并同步 FR-CS-011 追踪：ROLE-002 访问当前可信范围客服域全量而非个人指派；PAUSED 按适用 AgentControl scope 作为 overlay 筛选；会话列表/详情项保留底层状态并返回 `agentPaused`，统计响应只含聚合值。OpenAPI 升至 v1.1.36；FR-CS-011 仍 Not Ready，等待契约 Review、Phase 1 验收与技术门槛（v1.1.33）。
+- 2026-10-05：负责人批准 D15 Nginx 脱敏配置实施；锁定镜像 `nginx -t`/`nginx -T` 通过，临时容器同时发送 query 与 Referer 探针，access log 样例不含二者。更新 `BLK-TM-B04-001`：移除已解除的 D15 验证条件，保留契约 Review、单快照/性能设计和 Phase 1 负责人验收；FR-CS-011 仍 Not Ready（v1.1.34）。
+- 2026-10-07：负责人拍板通过 07.b 三道门槛（B04 正式 Review、Phase 1 负责人验收、完整 Coding Readiness）；FR-CS-011 转 Ready、BLK-TM-B04-001 关闭；实施待 Phase 2 单独编码授权（v1.1.41）。
+- 2026-10-08：07.b 收口归档（M6 负责人豁免页面视觉验收、真实 HTTP 证据替代）；FR-CS-011 行补实施收口事实（v1.1.43）。

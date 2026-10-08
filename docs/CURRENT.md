@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.105
+version: 1.131.144
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-10-04
+last_updated: 2026-10-08
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - 当前里程碑
@@ -25,6 +25,8 @@ related_documents:
   - docs/plans/completed/P014-admin-prototype-layout-refinement.md
   - docs/plans/active/P015-admin-api-gap-review.md
   - docs/plans/active/P016-admin-api-implementation-roadmap.md
+  - docs/plans/completed/P016-B04-07b-conversation-statistics.md
+  - docs/plans/completed/P016-B03-10c-import-mapping-preview.md
   - docs/plans/completed/P016-B02-C05-audit-exception-lifecycle.md
   - docs/plans/completed/P016-B02-C10-audit-export-implementation.md
   - docs/plans/completed/P016-B02-C03-internal-account-audit.md
@@ -55,6 +57,7 @@ related_documents:
   - docs/decisions/ADR-018-work-order-batch-reason-lifecycle.md
   - docs/decisions/ADR-019-batch-assignment-manual-retry-limit.md
   - docs/decisions/ADR-020-import-preview-request-temp-files.md
+  - docs/decisions/ADR-021-b04-conversation-statistics-readonly-query.md
 ---
 
 # 当前项目状态
@@ -137,22 +140,28 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 
 ## 进行中
 
+- P016 B04（客服会话与知识库）：D01～D26 已传播至对应 Active 文档与主/子 Spec。07.b 统计 API、ROLE-002 全客服域可见范围及 PAUSED overlay 筛选已冻结进 OpenAPI v1.1.40；暂停筛选按客服 Agent/Owner/Conversation 任一适用 AgentControl scope 的有效事实，列表/详情会话项保留底层 `controlState` 并返回 `agentPaused`，统计使用同一筛选谓词。原 ROLE-002/PAUSED 语义冲突已由 D25/D26 关闭。Phase 1 定向 Java 57/57、Web 12/12 通过并经负责人于 2026-10-07 验收；D15 Nginx 脱敏配置和 query 探针日志样例已在锁定镜像验证。M2 技术方向 Review 有条件通过；负责人已确认 TEST-PERF-001 的测试用合成基准（2,000 Conversation/20,000 Message、目标 cohort 500、比例分母及 AgentControl 重叠），Quality §15 已同步，并通过 ADR-021 批准 07.b 专用只读组合 Mapper 例外。编码前查询形状与 SQL/EXPLAIN、事务/RLS/`asOf` 证据已于 2026-10-07 取证审查通过（evidence/P016-B04-07b-evidence.md）；k6 P95≤1 秒移至获授权实施后的 M5。07.b 契约/Spec Review、B04 正式 Review、Phase 1 负责人验收与完整 Coding Readiness 已于 2026-10-07 经负责人拍板通过；同日授权 Phase 2 编码后 M4/M5 于 2026-10-08 完成（k6 五场景 P95 27.73～43.55ms、真实 HTTP 七场景、独立 Review 14/15 修复、全量 verify 923/923）；负责人豁免 M6 页面视觉验收（真实 HTTP 证据替代，豁免如实记录），**07.b 已收口归档**。遗留：escapeLike 四处重复收敛（登记技术债）、新增 UI 渲染未经人眼核验（发现可重开）。其他 Candidate 门槛：11.b 热门引用覆盖；21.b 恶意扫描技术选型/依赖审批；23.b/23.c 幂等作用域到唯一存储键映射；23.c 人工公开建单端口与工单来源载体。D22/D23 暂缓项不再阻断其他统计；Owner/Unit 授权可组合证明、幂等保留期统一 24 小时。07.b 已收口归档（M6 豁免视觉验收）；11.b/21.b/23.b/23.c 未 Coding Ready，未授权实现。
+
 - P014-UI-7 / UI-12 管理端 15 菜单：**已于 2026-10-03 由负责人确认收口归档**；功能复核暴露的 32 项能力缺口移交 P015/P016，未执行项如实记录。P015 已完成 P014-API-01～32 第二轮源码、契约、Client、前端及 Active 需求静态复核，负责人于 2026-09-28 确认 Gap Review 通过；源码核查不代表端点运行时验证。P016 B01 Phase 1–5 已完成并于 2026-09-29 关闭；13.b 延期且不计交付；22.a 自动化验证通过，完整写路径浏览器 E2E 和统计接口最新后端复验仍是负责人接受的既有遗留（负责人 2026-09-29 指示不做浏览器视觉验收）。22.b 同步方案 20 项 Testcontainers P95=3232ms 超门槛的实现事实保留，已按批准方案改为异步受理。负责人于 2026-09-29 确认异步 Worker、RUNNING 长期保留/完成后 24 小时清理、FailedTask correlationId 恢复、不设完成 SLA，接受 ADR-018 reason 暂存规则，并批准 ADR-019：仅批量派单可在自动上限后通过既有 Retry 最多提交 3 次，其他任务策略不变。Phase 5.5 验收于 2026-09-29 完成：RLS 跨租户/社区、租约过期重领与部分提交后中断恢复、24 小时清理边界与 FailedTask 长期保留、L2/L3 风险竞态均通过自动化用例（`WorkOrderIntegrationTest` 全类 40/40）；真实进程登录态端到端在一次性隔离库验证 202 → COMPLETED、逐项成功、无重复派单、审计关联与 payload 清理，隔离环境已清理，常驻演示库未写入。全量 `clean verify` 曾报 workorder↔workflow 模块环（`C03-BLK-MODULITH-001`），负责人批准方案 Z：`workorder.api` 新增 `BatchAssignmentTaskPort`（入队、清理，workflow 实现）与 `BatchAssignmentExecutionPort`（状态/续跑，workorder 实现），批量 TaskHandler 归入 `workflow`，依赖恢复 workflow → workorder.api 单向并同步 System Design §7.3（v1.1.9）；Modulith 结构验证与全量门禁通过。P015 C / Not Ready 保留为 Gap Review 快照。
 - P016 B02（身份、账号与运营审计）：**Phase 1–6 已完成；C03/C04/C06/C07/C09/C10 均经负责人验收关闭并完成自动化验证。**C01/C02 已交付；C08 当前 Deferred。C10 已通过 TEST-OPS-005、负责人功能/视觉验收并归档。Phase 7 C05 已完成实施及作者记录的自动验证，负责人于 2026-10-03 确认视觉验收通过并指示收口归档；独立实现 Review 的三条遗留（409 保留输入、读拒绝审计口径、If-Match 优先级）已于 2026-10-03 修复并重跑门禁（后端全量 877/877，0 failure/error/skip；前端定向 12/12、typecheck/lint/build 通过）。**2026-10-04 隔离环境真实 HTTP 验证完成并正式关闭 C05**：JDK 17 启动真实 JAR（877/877 产物）连接一次性克隆库，C05 七个 operation 的 38 项场景全部符合 Active 契约与 BR-033；隔离环境已清理，常驻演示库零写入，证据摘要见 `evidence/P016-B02-C05-evidence.md`。负责人视觉验收已通过，功能页面验收未单独记录。B02 整体仍保持打开，待批次收口决策。
-- P016 B03（社区台账、联系人与 Excel 导入）：04.b/05.b/18/19.b 按负责人决定 Deferred、不计交付；P015 Not Ready 分类保留为历史快照。负责人于 2026-10-04 通过 10.b Spec/ExecPlan Review，10.b Coding Ready；**同日 Phase 1 D 项回归完成**（04.a/05.a/10.a/19.a 定向回归 28/28 通过：PropertyLedger 6、Import 7、SecurityIsolation 15）且**分页 total 缺口以临时探针隔离核验通过**（3/3，total 全量语义、探针即删），JDK 17 进程级环境 + Testcontainers 一次性库，常驻演示库零写入，证据 `evidence/P016-B03-phase1-regression-evidence.md`；负责人同日授权 10.b Phase 2 编码（仅限 10.b），实施进行中。10.c 的预检临时缓冲语义已由 ADR-020 批准，并传播到 PRD v1.1.21、System Design v1.1.18、OpenAPI v1.1.29、Quality v1.4.27；10.c 正式 Coding Readiness 等 10.b Phase 2 验收后按 P016 放行。B03 Client 已于 `613e4d2` 基于 OpenAPI 1.1.28 生成，实施时按 1.1.29 重生成验证。
+- P016 B03（社区台账、联系人与 Excel 导入）：**Batch 状态：已关闭（2026-10-07）。** 10.b 与 10.c 已完成实施、自动验证及负责人隔离环境功能/视觉验收；独立分页缺陷也已修复并归档。阶段证据分别见 `evidence/P016-B03-10b-evidence.md`、`evidence/P016-B03-10c-evidence.md`。04.b 窄范围"台账最近编辑时间"已交付（契约 `GET /api/v1/community/last-edit`/`getCommunityLastEdit`，隔离环境验收 TEST-UAT-004 完整通过）。批次关闭时遗留登记的 API 韧性父任务已于 2026-10-08 完成：Child 01 的 Filter/MVC 503 Problem Details、OpenAPI/Client 传播与真实 HTTP 故障恢复验证完成；Child 02 页面 15 秒单请求超时及负责人功能/视觉验收通过，父任务及两个 Child Spec 已归档。**负责人已单独授权编码，实施于 2026-10-07 完成并经一轮代码核查退回修正（no-op 响应版本同步、并发验证去 RLS 假阳性、补跨 Tenant 负向断言、新增服务层测试 4 项）：Java 全量 902/902（890 基线 + 新增 12）、Web 定向 4/4 与全量 253/254（唯一失败为既有 P012 旧 Token 断言）、typecheck/lint/build 通过；同日负责人委托 agent 完成隔离环境真实 HTTP 验证（步骤 1/2/3/5 通过；停库约 60 秒服务端返回真实 500、错误体为 Tomcat HTML 非 Problem Details——全局异常处理缺口已登记 API 韧性任务 `tasks/completed/P016-API-RES-api-resilience.md`）并于浏览器手动确认页面通过（不可用态/重试/恢复显示），TEST-UAT-004 完整通过，**04.b 已计交付**。**05.b/18/19.b 继续 Deferred、不计交付（Spec 留 `tasks/` 根目录作为重启入口）；**B03 批次已关闭归档**：主 Spec 与 04.b Spec 移 `tasks/completed/`，04.b ExecPlan 移 `docs/plans/completed/P016-B03-04b-ledger-last-edit.md`；P015 Not Ready 分类保留为历史快照。
 - P013 业主/维修小程序（历史实施标签 P012）：首期已合入 main（PR #43），PR #49 的 Review 补证已完成；用户已确认正式录屏延期。Vitest 已升级 4.1.11 并移除两条例外；PR #50 已经李彬 Review 并合入，两个 CI 通过；ADR-017 当前为 Active v1.1.1。小程序复用既有 API，不改变服务端业务权限；原业主/维修 Web 保留回退入口。
 - P012（三端可信智能运营视觉迁移）：**Active v1.2.1，待负责人确认移动端与三端收口边界**。已审计全局 Token、Element Plus 主题、字体依赖、37 个 Vue 文件和编码规范残留；管理端 P014 使用 Design System §6.1 局部原型蓝规则，业主/维修共享靛蓝不变。P012-UI-8/9 的未确认 Spec 已按负责人指示归档；登录与业主/维修 H5 未实施、未验收，后续是否新建任务待边界确认。
 
 ## 下一步
 
+P016 B04 与 B03 可并行推进文档工作；07.b 统计契约及 D25/D26 已传播至 OpenAPI v1.1.40，D15 Nginx 脱敏配置及 query 探针日志样例已验证。M2 技术方向 Review 有条件通过；07.b 测试用合成负载已由负责人确认并同步 Quality §15，跨模块查询边界已按 ADR-021 批准。编码前证据已全部完成并审查通过（evidence/P016-B04-07b-evidence.md）；k6 P95≤1 秒属于 M5 验收。07.b 已于 2026-10-08 收口归档（Phase 2 编码授权后 M4 实施、M5 独立实现 Review 与 k6 P95、真实 HTTP 验证完成，M6 负责人豁免页面视觉验收）。其余 Candidate（11.b/21.b/23.b/23.c）仍按自身 Phase 顺序执行，不进入编码直到各自 Coding Readiness 通过并获单独授权。
+
 1. **P016 B02 遗留收口：** C05 子项已于 2026-10-04 经独立 Review 正式关闭：三条 Review 遗留已修复、后端全量 877/877、隔离环境真实 HTTP 验证 38 项通过；负责人视觉验收已通过，功能页面验收未单独记录。B02 整体仍打开，批次收口另行决策。
-2. **P016 B03 后续门槛：** 10.b 已 Coding Ready；Phase 1 D 项回归（28/28）与分页 total 核验（3/3）已于 2026-10-04 完成，负责人同日授权 10.b Phase 2 编码（仅限 10.b），实施进行中。10.b 实施验收后，正式完成 10.c Phase 3 Coding Readiness，再按序进入 Phase 4；ADR-020 已确认请求期间容器临时缓冲并在成功/失败响应结束后清理。04.b/05.b/18/19.b Deferred、不计交付；10.c 及其余项未授权。
+2. **P016 B03 后续状态：** 批次已于 2026-10-07 关闭归档：10.b、10.c、04.b 均完成实施、自动验证与负责人隔离环境验收并计交付；05.b/18/19.b Deferred、不计交付（Spec 留根目录）。10.c Child Spec 与 ExecPlan 已归档，证据见 `evidence/P016-B03-10c-evidence.md`。04.b Spec Review、Design Ready、Coding Ready 均已通过；`GET /api/v1/community/last-edit` / `getCommunityLastEdit` 已按现有契约惯例同步至 OpenAPI、Client、Quality 和 Traceability。**04.b 已完成收口并计交付（TEST-UAT-004 完整通过），随批次关闭归档。**B03 批次剩余 05.b/18/19.b Deferred、不计交付；批次整体关闭（含 Spec 归档）待负责人决策。
 3. **P012 移动端与三端收口**：负责人已指示归档未确认的 UI-8/9 Spec；相关登录和业主/维修 H5 清理未实施、未验收。确认是否建立新任务或调整最终收口边界后，再安排迁移与 Legacy 清零。
 4. **P013 小程序**：PR #50 已由李彬确认并合入，两个 CI 成功，ADR-017 已激活。正式录屏继续按用户决定延期，恢复时补齐七段 MP4 元数据/索引并运行适用最终门禁。三项包级例外及一项漏洞 ID 例外按 2026-10-31/正式发布门禁清理。
 5. **人工证据**：下一次自然到期样本缴清后，在管理端确认唯一 WORK_ITEM_COMPLETED / PENDING → DONE；补正式录屏索引和负责人签字，不用自动化结果代替人工结论。
 6. **M9 性能与比赛交付**：人工证据完成后，启动容量、性能、eval、恢复演练和比赛交付包。
 
 ## 当前阻塞
+
+- **P016 B04 Coding Readiness（07.b 已 Ready，其余 Open）：** D14～D26 已按负责人指示确认并传播；D21 为上海 `statDate` cohort 与跨日首响回填，D22 暂缓 Intent 主题且单项 unavailable，D23 暂缓命中率且不新增检索遥测（热门统计须证实来源覆盖），D24 固定 D18 的 B01 规范化四字段和原始请求指纹；D25/D26 已明确 ROLE-002 客服域全量范围与 AgentControl PAUSED overlay 筛选。07.b 契约已冻结进 OpenAPI v1.1.40；此前发现的角色范围/PAUSED 冲突已关闭；D15 Nginx 脱敏配置与 query 探针样例验证已通过。M2 技术方向 Review 有条件通过；负责人已确认 TEST-PERF-001 的测试用合成基准（2,000/20,000、目标 cohort 500、比例分母与 scope 重叠），并通过 ADR-021 批准专用只读组合查询边界。现有逐项 Service/ID 列表端口无法将 pause/keyword 谓词下推至全量数据库聚合；ADR-021 允许 07.b 专用参数化只读 Mapper。07.b 编码前查询形状与 SQL/EXPLAIN、事务/RLS/`asOf` 证据已完成（evidence/P016-B04-07b-evidence.md）；B04 正式 Review、Phase 1 负责人验收与完整 Coding Readiness 已于 2026-10-07 经负责人拍板通过。k6 P95≤1 秒属于获授权实施后的 M5。D22 暂缓不要求补 Intent 写入。其余门槛：11.b 热门分析的引用覆盖证明（检索分母本批暂缓）；21.b 恶意扫描技术选型/依赖审批；23.b/23.c 幂等语义域安全映射到 `(tenant_id,key)`；23.c 人工公开建单端口、来源载体与事务设计。23.b Owner/Unit 授权可组合证明，幂等保留期统一 24 小时。定向 Java 57/57、Web 12/12 已通过并经负责人验收；07.b 已收口归档（M5 全量 923/923 + k6 P95 全过 + M6 豁免视觉验收）；11.b/21.b/23.b/23.c 未 Coding Ready、未授权。详见 PRD §16.1、B04 主 Spec Review 报告及 P016 Roadmap B04。
 
 - `BLK-DEL-003`（实现门禁）：M2 部分已关闭（2026-08-19），M3 部分已关闭（2026-08-20），M4 部分已关闭（2026-08-23），M5 部分已关闭（2026-08-26），M6 部分已关闭（2026-08-22），M7 部分随 P008 执行关闭；无未关闭阻塞。
 - `BLK-SYS-007`（真实 MiMo 联调）：**部分关闭（2026-08-23）**——网关连通成功 + 编造率 0 + 错误路径验证通过；P/R 未达标如实记录（精确率 0.692/召回率 0.667 < 0.90），不降阈值。图片多模态验证留 M9。
@@ -183,16 +192,19 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.11；PR #50 Review/合并与两个 CI 已收口，ADR-017 已激活；正式微信录屏继续延期）
 - `docs/plans/completed/P014-admin-prototype-layout-refinement.md`（Archived v2.3.0；管理端七页返工与 15 菜单视觉验收完成，功能复核缺口移交 P015/P016，2026-10-03 归档）
 - `docs/plans/active/P015-admin-api-gap-review.md`（Active v1.2.3；P014-API-01～32 第二轮现状复核已通过；A 项后续逐个建任务 Spec，B/C 项先补 Active 产品事实）
-- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.9.25；B01 已关闭；B02 状态见 Batch；B03 10.b Coding Ready，10.c 等 Phase 2 验收后正式就绪评估；ADR-020 已确认请求期缓冲边界）
-- `docs/plans/active/P016-B03-10b-import-history.md`（Active v0.2.0；Phase 2 Coding Ready；Phase 1 回归与单独编码授权待完成）
-- `docs/plans/active/P016-B03-10c-import-mapping-preview.md`（Active v0.2.0；方案已批；Phase 2 验收后正式完成 Phase 3 Coding Readiness，Phase 4 编码授权待另行确认）
+- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.9.65；B01 已关闭；B02 状态见 Batch；B03 已关闭（2026-10-07）：10.b/10.c/04.b 已交付验收，05.b/18/19.b Deferred；API 韧性父任务已于 2026-10-08 完成并归档；B04-D01～D26 已传播，07.b 统计契约已升级至 OpenAPI v1.1.40；M2 技术方向 Review 有条件通过，07.b 契约/Spec Review 已通过；负责人已确认测试合成基准并批准 ADR-021 专用只读查询边界；仍待 pause/keyword 查询形状、SQL/EXPLAIN 与事务/RLS/唯一 `asOf` 证据、B04 正式 Review 和 Phase 1 负责人验收；k6 P95≤1 秒归授权实施后的 M5；Intent/命中率在 B04 暂缓；ADR-020 已确认请求期缓冲边界）
+- `docs/plans/completed/P016-B03-04b-ledger-last-edit.md`（Archived v0.1.5；04.b 已交付并经隔离环境验收，随 B03 关闭归档）
+- `docs/plans/completed/P016-B04-07b-conversation-statistics.md`（Archived v1.0.0；07.b 已于 2026-10-08 收口归档：M4 实施、M5 独立 Review 14/15 修复与 k6 P95 27.73～43.55ms、真实 HTTP 七场景验证完成，M6 负责人豁免页面视觉验收（HTTP 证据替代、豁免如实记录）；遗留 escapeLike 四处重复收敛技术债）
+- `docs/plans/completed/P016-B03-10b-import-history.md`（Archived v0.5.0；实施、自动验证及负责人隔离环境验收完成）
+- `tasks/completed/P016-B03-community-ledger-contact-import.md` 与 `tasks/completed/P016-B03-04b-ledger-occupancy-and-updates.md`（B03 主 Spec 与 04.b Child Spec，随批次关闭归档；05.b/18/19.b Deferred 件留 `tasks/` 根目录）
+- `docs/plans/completed/P016-B03-10c-import-mapping-preview.md`（Archived v0.5.0；实施、自动验证及负责人隔离环境功能/视觉验收完成，2026-10-04 归档）
 - `docs/plans/completed/P016-B02-C05-audit-exception-lifecycle.md`（Archived v0.5.0；C05 实施完成、负责人视觉验收通过；三条 Review 遗留已修复并重跑门禁；2026-10-04 隔离环境真实 HTTP 验证 38 项通过）
 - `docs/plans/completed/P016-B02-C10-audit-export-implementation.md`（Archived v0.5.0；C10 实施、TEST-OPS-005 自动化验证与负责人功能/视觉验收完成，2026-10-03 归档）
 - `docs/plans/completed/P016-B02-C09-owner-notification-implementation.md`（Archived v0.3.0；V28、Java/Web 与定向回归完成；2026-10-03 负责人功能/视觉验收通过）
 - `docs/plans/completed/P016-B02-C07-owner-registration-statistics-implementation.md`（Archived v0.4.0；C07 实施、自动门禁、最终 Review 和负责人验收完成）
 - `docs/plans/completed/P016-B02-C04-audit-statistics-implementation.md`（Archived v0.4.0；C04 实施、自动化验证和负责人验收完成，2026-10-02 归档）
 - `tasks/P016-B02-identity-and-operations-audit.md`、`tasks/P016-B02-spec-review.md`、`tasks/P016-B02-C08-wechat-binding-statistics.md`（未关闭件与 Deferred 件留根目录）；`tasks/completed/` 已归档 C01～C10 全部已完成 Child Spec 及 C10-TEST-OPS-005（C01/C02/C10-TEST-OPS-005 于 2026-10-04 按 README 防遗漏机制补归档，C03/C05/C06/C09 归档件同步补入 Git；C05 视觉验收通过、三条 Review 遗留已修复、2026-10-04 隔离 HTTP 验证 38 项通过；B02 未整体关闭）
-- `tasks/P016-B03-community-ledger-contact-import.md` 与 10.b/10.c Child Spec（10.b Coding Ready；10.c 方案已批准、正式 Coding Readiness 等 Phase 2 验收后；当前未授权编码）；04.b/05.b/18/19.b Deferred、不计交付。
+- `tasks/completed/P016-B03-community-ledger-contact-import.md`（B03 主 Spec，批次已关闭归档）；`tasks/completed/P016-B03-10b-import-history.md`、`tasks/completed/P016-B03-10c-import-field-mapping-preview.md`、`tasks/completed/P016-B03-04b-ledger-occupancy-and-updates.md`、`tasks/completed/P016-B03-DEFECT-import-errors-pagination-400.md`（均已归档：10.b/10.c/04.b 负责人隔离环境验收通过，分页缺陷修复完成）；`tasks/P016-B03-05b-contact-operations-fields-and-metrics.md`、`tasks/P016-B03-18-community-ledger-export.md`、`tasks/P016-B03-19b-contact-export.md`（Deferred 件留根目录，不计交付）。B03 批次已关闭（2026-10-07）。
 - `tasks/completed/P016-B01-work-orders.md`、`tasks/completed/P016-B01-C03-batch-work-order-assignment.md`、`tasks/completed/P016-B01-C01-work-order-sla-statistics.md`、`tasks/completed/P016-B01-C02-work-order-decision-evidence.md`（B01 已关闭；C01 完成，C02 延期且不计交付）
 - `tasks/completed/P016-API-01-work-order-reopen-confirmation.md`（API-32 隔离手验通过并归档）
 - `tasks/completed/P010-uat-issue-tracker.md`（负责人指示归档；代码与自动验证完成，真实样本人工验收仍 Pending）
@@ -203,12 +215,16 @@ M1—M7 已完成并归档。P009-M8（Agent 治理、审计与运营看板）�
 - Git：`origin/main` 最新为 PR #51 合并（`1c94432`，P013 收尾、miniapp Vitest 升级与 ADR-017 激活）；本地 `main` 已同步至 `1c94432`。工作分支 `codex/admin-api-implementation` 于 2026-10-04 合并该 main 快照并解决 `docs/00-index.md`、`docs/CURRENT.md` 文档冲突（融合 P013/P014 收尾事实与 P016 B01/B02/B03 实施状态），P016 实施提交随合并保留，尚未推送/合入 main。
 - PR #49 门禁（历史记录保留）：head `751b65b` 已于 2026-10-02 由李彬合入 `main`，merge commit `8358a092`；`npm run verify` 与 `verify:security` 均成功。录屏恢复时重新拉取最新干净 main 并构建，不使用历史产物或存在其他 WIP 的工作树。
 - PR #50 门禁（历史记录保留）：head `cebbedf` 的统一验证及安全扫描均 completed/success（CI run `37107176423`）；李彬 Review 通过，PR 已合入 main（`1d85043`）。
-- 文档体系：PRD v1.1.21、Product Design v1.1.23、Domain Model v1.1.10、System Design v1.1.18、OpenAPI v1.1.29、Quality v1.4.27、Traceability v1.1.26 已同步 C05 与 B03 规则；ADR-020 记录 10.c 请求期临时缓冲决策；ADR-017 激活（Active v1.1.1，例外 2026-10-31 到期）。C09/C10 均已完成负责人功能/视觉验收与自动化验证并关闭，C10 实施计划已归档（v0.5.0）；ADR-018/019 与 C06 历史规则保持不变。
+- 文档体系：PRD v1.1.31、Product Design v1.1.31、Domain Model v1.1.14、System Design v1.1.24、OpenAPI v1.1.40、AI Agent Spec v1.3.8、Quality v1.4.42、Traceability v1.1.43、Coding Convention v1.4.2。OpenAPI 含 B04 07.b `getConversationStatistics` 与 B03 `getCommunityLastEdit`；本轮 `npm run check:openapi -- --format json` 通过（0 errors/69 warnings，warning 数与既有基线一致）；Client 已按当前契约生成；一致性验证结果记录于 07.b ExecPlan。B03 04.b 的 PRD/页面事实、OpenAPI、Quality、Traceability 与 ExecPlan 已同步，Spec Review/Design Ready/Coding Ready 均达成；负责人授权编码后实施、退回修正、隔离环境验证与页面确认于 2026-10-07 完成（Java 全量 902/902）并计交付。API 韧性父任务已于 2026-10-08 完成并归档：Child 01 最外层 Filter 覆盖 REQUEST/ERROR dispatch，Filter/MVC 连接故障均返回安全 503 Problem Details，真实 HTTP 故障与恢复重试通过；Java 全量 verify 923/923；Web 全量 253/254，唯一失败为既有 OwnerImportResultPage 旧 Token 断言，typecheck/lint/build 通过；Child 02 PAGE-ADM-002 per-request 15 秒超时已通过自动验证，负责人确认页面功能/视觉验收通过。详细验证与遗留 Web 基线失败见两份 evidence。B04 Intent 主题/命中率暂缓；D15 脱敏 Nginx access log 配置与探针样例验证已通过。M2 技术方向 Review 有条件通过；ADR-021 已批准 07.b 专用只读组合查询边界，编码前仍待 pause/keyword 查询形状、SQL/EXPLAIN 与事务/RLS/唯一 `asOf` 证据，k6 P95≤1 秒归授权实施后的 M5；07.b 契约/Spec Review 已通过；另待 Phase 1 负责人验收与 B04 正式 Review，以及其他 Candidate 门槛，详见上方阻塞项。ADR-020 记录 10.c 请求期缓冲决策；ADR-017 激活（Active v1.1.1，例外 2026-10-31 到期）。C09/C10 均已完成负责人功能/视觉验收与自动化验证并关闭，C10 实施计划已归档（v0.5.0）；ADR-018/019 与 C06 历史规则保持不变；ADR-021 记录 07.b 只读查询例外。
 - 产品代码基线：
   - Java：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9；C09 新增 V28，空库 Migration 计数 32；**2026-10-03 C10 全量 `clean verify` 834/834**（786 基线 + C10 新增 CSV 编码器 11、导出集成 37），0 failure/error/skip，BUILD SUCCESS，JAR 生成。新增覆盖导出权限/角色、可信 Tenant/Community 隔离、`from`/`to` 与 31 天边界和 `asOf` 截断、10,000 成功与 10,001 为 422 无部分 CSV、CSV 字段白名单/空值/BOM/转义/公式防护、操作审计与审计写失败零文件字节、响应头与不落对象存储；Modulith 结构验证通过。
   - 前端：Vue 3.5.41 + Vite 7.3.6 + Element Plus 2.14.4；C10 抽取导出纯逻辑并新增 19 项导出测试，typecheck/lint/build 通过；全量 Web 219/220（唯一失败是既有未修改的 OwnerImportResultPage 旧 Token 断言）。C10 导出不显示白名单外字段；生成 Client 重生成 SHA-256 稳定。
   - Agent Runtime：Python 3.13.12 + FastAPI + LangGraph 1.2.10，`ruff`/`mypy`/`pytest`（130 个）全绿；`serviceAuth` 契约两端落地；Model Gateway 完成真实 HTTP mock 网关连通验证。
 - 测试基线：
+  - Java：**2026-10-04 P016 B03 10.c 全量 `./mvnw -o verify` 890/890，0 failure/error/skip，BUILD SUCCESS，JAR 生成**（883 基线 + 10.c 新增 7 项：预检精确/错配/版本/非法文件/绕过前端直传 5 项 + `SecurityIsolationIntegrationTest` 预检角色矩阵 1 项 + `ImportMappingPreviewMultipartLifecycleTest` 真实 multipart 请求期临时文件生命周期 1 项）；定向 `ImportIntegrationTest` 17/17、`SecurityIsolationIntegrationTest` 17/17、`ImportMappingPreviewMultipartLifecycleTest` 1/1。
+  - Web：2026-10-04 P016 B03 10.c 新增 `import-mapping-preview.spec.ts` 10/10（预检纯逻辑 6 + 页面接线 4）；typecheck、lint（0 error，新增文件 0 warning）、build 通过；全量 249/250（唯一失败仍为既有未修改的 `OwnerImportResultPage` 旧 Token 断言）。
+  - Java：**2026-10-04 P016 B03 10.b 全量 `./mvnw verify` 882/882，0 failure/error/skip，BUILD SUCCESS，JAR 生成**（877 C05 基线 + 10.b 新增后端 5 项：`ImportIntegrationTest` 历史 4 项 + `SecurityIsolationIntegrationTest` 角色矩阵 1 项）；定向 `ImportIntegrationTest` 11/11、`SecurityIsolationIntegrationTest` 16/16。此前 2026-10-03 C05 全量 877/877；2026-10-02 C10 全量 834/834、C07 全量 771/771 等记录保留。
+  - Web：2026-10-04 P016 B03 10.b 新增 `import-history.spec.ts` 8/8（历史逻辑 6 + 页面接线 2），typecheck、lint（0 error，新增文件 0 warning）、build 通过；全量 239/240（唯一失败是既有未修改的 OwnerAccountsPage 旧 Token 断言，C09 提交 `f63c406` 引入，P012 视觉迁移遗留）。miniapp typecheck/build 通过（36 项通过、4 项既有跳过）；Python ruff/mypy/pytest 130/130。
   - Java：**2026-10-02 P016 B02 C07 全量 `clean verify` 771/771，0 failure/error/skip，JAR 生成**（含 C07 新增 `OwnerAccountStatisticsIntegrationTest` 5 项与应用服务测试 1 项）；最终类型/布局微调后 C07 定向测试再次 6/6。此前 2026-09-30 C04 全量 `clean verify` 766/766（含 `AuditEventStatisticsIntegrationTest` 6/6）；C01/C02 全量 760/760，Phase 2 回归专项 108/108，`WorkItemControllerIntegrationTest` 13/13，`AuditEventQueryIntegrationTest` 28/28；更早批次验证记录保留如下：2026-09-30 P016 B02 C01 全量 758/758；2026-09-29 P016 B01 C03 全量 758/758（含 `ModulithStructureTest`、`WorkOrderIntegrationTest` 40/40、`MigrationTest` 31 项迁移计数）；2026-09-15 P010-15 统一门禁 731/731。
   - Java：**2026-10-02 P016 B02 C06 全量 `npm run verify` 中 Maven `verify` 782/782，0 failure/error/skip，BUILD SUCCESS、JAR 生成**；C06 定向 `OwnerPortalIntegrationTest` + `OwnerAccountApplicationServiceTest` 25/25。此前 C03 全量 `clean verify` 776/776（含审计失败回滚）、C07 771/771、C04 766/766、C01/C02 760/760 与 Phase 2 回归 108/108 等记录保留。
   - Web：2026-10-02 C06 全量 33 个测试文件、197/197 通过，typecheck、lint、build 通过；新增手机号编辑入口/字段边界/校验与错误反馈测试。此前 C03 32 个测试文件、194/194（账号历史面板）、C02 31 个测试文件、185/185，C01 30 个测试文件、181/181 等记录保留。

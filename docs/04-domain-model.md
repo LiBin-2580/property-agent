@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 领域模型
 status: Active
-version: 1.1.10
+version: 1.1.14
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-10-03
+last_updated: 2026-10-05
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 领域实体、关系与术语
@@ -53,9 +53,11 @@ related_documents:
 | `ENTITY-PROP-004` | PropertyOwnerBinding | 房屋与业主账号的时态关系，包含是否主要缴费责任人及生效期间。 |
 | `ENTITY-IMP-001` | ImportBatch | 一次 Excel 上传、校验、确认与结果。 |
 | `ENTITY-KB-001` | KnowledgeArticle | 知识库条目，只有已发布版本可用于自动回答。 |
+| `ENTITY-KB-002` | KnowledgeDocumentSource | 一次知识文件导入的非正文来源元数据，关联一条由该文件创建的 DRAFT KnowledgeArticle；记录 Tenant/Community、文件格式与摘要哈希、导入人/时间、来源标识及原件留存截止点。原件对象与长期保留的非敏感元数据分开管理；具体物理模型待 Review。 |
 | `ENTITY-CS-001` | Conversation | 业主与物业围绕一个或多个诉求的对话容器。 |
 | `ENTITY-CS-002` | Message | 不可变原始消息，记录发送方、渠道、时间与关联对象。 |
 | `ENTITY-CS-003` | Intent | Agent 或人工确认的意图，可一条消息对应多个意图。 |
+| `ENTITY-CS-004` | ConversationWorkOrderSource | 显式客服转工单来源关系，关联一条 Conversation、一条源 Message 与一张 WorkOrder；不复制会话/消息正文。物理存储方式待设计 Review。 |
 | `ENTITY-WO-001` | WorkOrder | 报修聚合，拥有风险、状态、指派、预计完成时间和时间线。 |
 | `ENTITY-WO-002` | WorkOrderAssignment | 工单指派记录；改派不得覆盖历史指派。 |
 | `ENTITY-WO-003` | WorkOrderEvent | 工单分类、L2 审批请求、派单、处理、完工、验收、关闭和重开事件；维修 Agent 创建 L2 审批时追加 `APPROVAL_REQUESTED` 并保存 approvalRequestId，供时间线还原真实执行路径。 |
@@ -92,6 +94,8 @@ related_documents:
 10. WorkOrderAssignmentBatch 1:N WorkOrderAssignmentBatchItem；每项对应单一工单及该项幂等结果。批次头行锁只协调同一批次请求，逐项结果与各自业务副作用/AuditEvent 原子提交。
 11. OwnerNotificationBatch 1:N OwnerNotificationBatchItem；同一批次内每个 ownerAccountId 唯一。单项 SENT 与站内可见性是同一持久化事实；批次正文通过 batchId 读取，不在收件项复制。
 12. AuditExceptionCase N:1 AuditEvent；每个 AuditEvent 在其可信 Tenant/Community 中至多关联一个 Case。Case、源 AuditEvent 与 Tenant/Community 使用复合外键保持同域；Case 处置变更历史只通过不可变 AuditEvent 关联查询，不维护重复的 CaseHistory。
+13. KnowledgeDocumentSource 1:1 KnowledgeArticle（该文章由本次文件导入创建）；每篇导入文章至多关联一个来源。原件对象自 DRAFT 创建起保留 90 天，期满删除；来源 ID、格式、摘要哈希、导入人/时间等非敏感元数据保留。实际存储字段/外键在模型 Review 中确认。
+14. Conversation 1:N ConversationWorkOrderSource；每条关系引用一条本会话 Message 和一张 WorkOrder。每个 WorkOrder 至多关联一条此来源关系，同一 sourceMessageId 全局于其 Tenant/Community 唯一；一条 Conversation 可来源于多个不同 Message 并创建多张 WorkOrder。
 
 ## 5. 状态机
 
@@ -111,7 +115,7 @@ related_documents:
 
 业务处理状态：`OPEN → WAITING_OWNER | WAITING_STAFF | RESOLVED`，新消息可使 `WAITING_*` 或 `RESOLVED` 返回 `OPEN`。
 
-控制状态独立记录：`AGENT_ACTIVE ↔ HUMAN_TAKEOVER`，以及可叠加的 `PAUSED`。人工接管或暂停时 Agent 不得执行该范围内写操作。
+Conversation 底层控制状态独立记录：`AGENT_ACTIVE ↔ HUMAN_TAKEOVER`。`AgentControl` 的暂停状态是叠加事实，不覆盖底层状态；客服 Agent scope、Owner scope 或 Conversation scope 任一适用范围处于 `PAUSED`，该 Conversation 的有效 `agentPaused` 即为 true。客服管理列表/统计的 `controlState=PAUSED` 筛选按有效暂停判断，响应分别返回底层 `controlState` 与 `agentPaused`。人工接管或任一适用范围暂停时，Agent 不得执行该范围内写操作。
 
 ### `STATE-NOT-001` 业主站内公告批次
 
@@ -259,6 +263,11 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 18. `INV-018`：C10 导出只允许 ROLE-001 访问当前可信 Tenant/Community 内的 AuditEvent；一次请求完整返回至多 10,000 行，不产生部分文件。字段严格受 BR-032 白名单约束并执行 CSV 公式防护。导出操作审计必须先提交成功才允许发送文件；审计失败不得向调用方返回 CSV。导出文件不在服务器持久化。
 19. `INV-019`：C05 Case 只允许 ROLE-001 读取处置字段并执行写操作；Tenant/Community 来自可信身份，Case 到 AuditEvent 和内部账号的引用由包含 Tenant/Community 的复合外键及 FORCE RLS 隔离。一个源 AuditEvent 最多一个 Case。创建、认领、转派、关闭和重开每个有效变更只写一条指定 `OPERATIONS/SUCCESS` AuditEvent，并与 Case 原子提交；写拒绝审计沿用独立事务（Case 读取被拒不写），普通校验/版本/状态冲突不新增拒绝事件。AuditEvent 不可变；V1 不自动创建、批量、Agent 写或物理删除/清理 Case。
 
+20. `INV-020`：员工新建 Conversation 仅限 ROLE-001/002 在各自当前客服数据域操作；目标 OwnerAccount 必须 ACTIVE 且位于可信 Tenant/Community。可选 PropertyUnit 必须有该账号当前有效绑定。Conversation 与首条 STAFF Message 及成功审计同事务提交，初态为 WAITING_STAFF/HUMAN_TAKEOVER，默认不触发 Agent；来源不得为 OWNER_WEB。Idempotency-Key 同键同载荷返回原资源，同键异载荷冲突。
+21. `INV-021`：客服转单只允许 OPEN/WAITING_STAFF Conversation；HUMAN_TAKEOVER/PAUSED 不阻止人工操作。sourceMessage 必须属于该会话且发送方为 OWNER 或 STAFF 人工消息，AGENT/系统消息不可作为工单来源。服务端校验会话、Message、OwnerAccount、PropertyUnit、WorkOrder 与可信 Tenant/Community 归属匹配。每个 WorkOrder 至多有一个来源关系，每个 source Message 至多创建一个 WorkOrder；WorkOrder、显式来源关系与成功 AuditEvent 原子提交，且不得复制完整 Conversation/Message 内容。新 Idempotency-Key 转同一 source Message 时，按 B01 规范化字段 `unitId`、`category`、`description`、`contactPhone` 比较首次关联时固定的原始请求指纹：字段一致返回既有 WorkOrder，任一字段不同返回 409 `DUPLICATE_KEY` 并指出既有 WorkOrder；同一幂等语义域内同 Key 异载荷优先返回 409 `IDEMPOTENCY_CONFLICT`。后续 WorkOrder 可变字段不得改变该比较结果，指纹物理存储形式待设计 Review。此操作经公开 WorkOrder 模块应用边界沿用 B01 建单规则，不走 Agent 私有入口。
+22. `INV-022`：单次知识文件导入至多创建一条 DRAFT KnowledgeArticle 和对应来源元数据；上传永不自动发布或覆盖已有条目，只有人工显式发布的内容可进入 Agent 检索。原件自 DRAFT 创建时间起保留 90 天后删除，非敏感来源元数据与审计保留；正文不得进入 AuditEvent 或应用日志。扫描能力未验证前不得受理解析。导入处理的 sync/async 状态与物理模型留待设计 Review，不从文件上传事实推导新状态机。
+23. `INV-023`：客服/知识分析只聚合有持久事实支撑的记录。客服首响样本按上海时区 Conversation 最早 OWNER 入站消息的日期归组；只计入 `asOf` 前已发生的首条人工 STAFF 回复，回复跨日时仍回填至来源消息日期，排除 AGENT。首响以中位数汇总并返回样本数；B04 的 Intent 主题指标单独显示 unavailable，不阻断其他统计。B04 不提供知识检索命中率，也不新增检索遥测；热门文章/主题统计仅在持久化引用覆盖已证明完整时可用，覆盖未证实时显示 unavailable。任何分析不得推断或补造缺失事实；聚合不暴露原始检索词、业主/会话/消息标识或正文，也不引入客服个人排名。
+
 ## 7. 幂等、并发与审计
 
 - 账单确认、缴费登记、付款分配、派单、提醒发送、审批执行和导入确认必须携带幂等标识；具体传输方式由 API Contract 定义。
@@ -280,6 +289,7 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 - 业主与房屋关系通过失效时间结束，不覆盖历史主要缴费责任人。
 - 工单、账单、缴费、催缴、审批和审计不提供普通业务用户物理删除入口。
 - AuditExceptionCase 与其关联 AuditEvent 在 V1 不提供物理删除或自动清理；无需另建 CaseHistory 表。
+- KnowledgeDocumentSource 的原件对象在 DRAFT 创建满 90 天时删除；摘要哈希、来源标识、格式、导入人/时间等非敏感元数据和审计保留。清理失败必须可被发现并重试；不因原件到期删除知识文章或其发布状态历史。
 - 比赛 V1 的具体保留期限和长期归档方案不在本阶段臆定，进入真实试点前完成合规 Review。
 
 ## 9. 页面与转换入口
@@ -338,4 +348,8 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 - 2026-10-03：负责人批准 C10 审计导出规则；新增 INV-018，明确 ROLE-001/可信 Tenant、字段白名单、整批上限、审计先提交和无服务器文件留存（v1.1.8）。
 - 2026-10-03：负责人确认 C05 八项方案；新增 ENTITY-OPS-006、STATE-EXC-001、INV-019，冻结事件唯一关联、状态与转派、原因、并发、原子审计、RLS 复合引用及 V1 保留边界；明确 IN_PROGRESS 当前处理人可同版本重试认领 no-op、重开后已分派 OPEN 不可认领、版本冲突先于 no-op，并且转派 no-op 仍须通过目标资格校验（v1.1.9）。
 - 2026-10-03：INV-019 明确写拒绝审计沿用独立事务、Case 读取被拒不写拒绝事件，与 PRD BR-033 口径统一（v1.1.10）。
+- 2026-10-04：传播 P016-B04 领域规则，新增 KnowledgeDocumentSource 与 ConversationWorkOrderSource 概念关系及 INV-020～023；冻结员工会话初态/Agent 禁止、工单来源基数/原子提交、知识原件 90 天删除和分析事实边界。未决定物理模型或处理状态机（v1.1.11）。
+- 2026-10-04：负责人确认首响中位数+样本数及会话转工单来源仅限 OWNER/STAFF 人工消息；更新 INV-021/023，Intent 与检索事实完整性仍待技术核实（v1.1.12）。
 - 2026-09-28：负责人选择将 C03 协调工作转交现有异步 Worker；批次既有 RUNNING/COMPLETED 与项状态暂不变，任务最终失败建议复用现有 WORKFLOW_TASK FailedTask Retry，原批次/项状态不变，correlationId 关联批次；本文待 Spec Review，不授权编码（v1.1.0，P016-B01-C03 性能复审）。
+- 2026-10-04：负责人确认 B04-D21～D24，细化 INV-021 的原始请求指纹比较及幂等冲突优先级，并在 INV-023 冻结上海日期 cohort/跨日首响回填、Intent 主题暂缓、检索命中率不纳入 B04 与引用覆盖不足时热门指标不可用（v1.1.13）。
+- 2026-10-05：负责人确认 B04-D26：STATE-CS-001 明确 Conversation 底层接管状态与客服 Agent/Owner/Conversation scope 的 AgentControl PAUSED overlay 独立；有效暂停不覆盖底层状态（v1.1.14）。

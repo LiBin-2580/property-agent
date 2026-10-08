@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.1.18
+version: 1.1.24
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-10-04
+last_updated: 2026-10-08
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - V1 系统架构、模块边界与依赖方向
@@ -34,6 +34,8 @@ related_documents:
   - docs/decisions/ADR-012-infrastructure-security-reliability.md
   - docs/decisions/ADR-018-work-order-batch-reason-lifecycle.md
   - docs/decisions/ADR-019-batch-assignment-manual-retry-limit.md
+  - docs/decisions/ADR-021-b04-conversation-statistics-readonly-query.md
+  - docs/decisions/ADR-022-api-infrastructure-failure-responses.md
 ---
 
 # 物业 Agent V1 系统设计
@@ -233,6 +235,8 @@ docs/
 6. `operations` 通过已提交事件构建待办、看板和审计视图，不反向控制业务状态机。
 7. CI 使用 Spring Modulith 结构验证阻止模块环依赖和未声明依赖。
 
+**P016-B04 07.b 只读组合查询例外（ADR-021）：** 为客服会话列表的 PAUSED/keyword 过滤与全量统计，`customerservice` 可在专用参数化 Mapper 中以只读 SQL 组合读取 `conversation`、`message`、`agent_control`、Owner 联系人/账号及 Property Unit 的必要事实；事实表仍归原模块所有。查询只可用 `EXISTS` 等集合谓词完成过滤/聚合，不得跨模块引用内部 Repository、领域对象或 DTO，不得返回无界跨模块实体/ID 列表，不得跨模块写入。所有 SQL 显式绑定可信 Tenant/Community 并受现有 FORCE RLS 保护；相关列表与统计使用同一 DataSource、只读 `REPEATABLE_READ` 事务和数据库快照。该例外仅适用于 P016-B04 07.b，经 ADR-021 明确批准；不授权新增 Migration、索引、视图/函数、数据库权限或其他 Candidate 的类似查询。若 EXPLAIN/事务/RLS 证据需要改变这些边界，须先重新 Review 并取得负责人决策。
+
 ## 6. 请求、身份与授权
 
 ### 6.1 认证方案
@@ -347,6 +351,13 @@ Message 原文、Payment、PaymentAdjustment、已确认 Bill 计算快照、Wor
 - 破坏性 Schema 变更采用 expand/contract（先扩展兼容、迁移数据、再收缩）流程。
 - P016-B02-C05 保留 Migration V29，新增 `audit_exception_case` 当前态表、唯一源事件约束、复合 Tenant/Community 外键、状态/版本/原因检查、队列查询索引与 FORCE RLS Policy；不回填推断 Case、不改历史 Migration、不建 CaseHistory 表。为支持复合外键，V29 为既有 `audit_event` 与 `internal_account` 分别增加 `(tenant_id, community_id, id)` 唯一候选键；其 `id` 已全局唯一，实施前仍须校验现存数据并在同一 forward-only Migration（只前进迁移）落地。
 
+#### P016-B04 客服转工单事务边界
+
+- `customerservice` 调用 `workorder.api` 暴露的最小管理端建单应用端口；模块之间不得引用 WorkOrder Controller、内部 Repository 或 Agent 私有 DTO/API。该端口复用 B01 22.a 的授权、字段校验、幂等和工单创建规则。
+- 转单须在同一 `property_app` 数据库事务内提交 WorkOrder、ConversationWorkOrderSource 关系和成功 AuditEvent；任一写入失败整体回滚。外部服务调用不得放入该事务。若模块当前不能提供单事务实现，先完成端口/事务设计 Review，不编码绕过方案。
+- 新显式关系须包含可信 Tenant/Community 范围并能强制校验 Conversation、Message、OwnerAccount、PropertyUnit 和 WorkOrder 同域；具体表、约束和历史迁移策略留待 Data Model Review，不以 Message.related_object_ids JSONB 代替。
+- 为落实 B04-D18/D24，同来源 Message 的重试比较依据 B01 规范化后的 `unitId`、`category`、`description`、`contactPhone`。首次成功建立来源关系时须固定保存原始规范化请求指纹，后续比较不得依赖可变 WorkOrder 当前字段；具体物理载体和与关系/工单的事务绑定由 Data Model Review 决定。
+
 ## 9. 幂等、并发与一致性
 
 ### 9.1 API 幂等
@@ -356,7 +367,8 @@ Message 原文、Payment、PaymentAdjustment、已确认 Bill 计算快照、Wor
 - 同 Key、同请求返回首次结果；
 - 同 Key、不同请求返回冲突；
 - 处理中重试返回可查询的执行状态；
-- 幂等记录的保留期在 API Contract 和 Quality Spec 中确定。
+- 幂等记录的保留期统一为 24 小时（`idempotency_record.expires_at`，与审批过期对齐，B04-D20），并在 API Contract 与 Quality Spec 中固化；agentbridge/importjob/operations/customerservice 各接口引用同一策略，不各自定义。
+- 幂等语义域为可信 Tenant、可信账号/Agent、操作类型（`operationId`）和客户端 `Idempotency-Key` 的组合。现有 `idempotency_record` 主键为 `(tenant_id,key)`，新操作必须在实现设计中证明物理键映射不会让不同 actor/operation 的请求碰撞；建议以 `operationId` 和可信 actor 范围命名空间化存储键，并对客户端 Key 做安全摘要，`request_hash` 仅比较同一语义域内的规范化请求。物理映射或唯一约束不满足时须先完成存储设计 Review；本条不预先决定 Migration。
 
 ### 9.2 乐观并发
 
@@ -472,11 +484,20 @@ Redis 能用于 Session、缓存、限流、分布式锁、任务队列和 Agent
 6. ROLE-001 导入历史查询只读 `ImportBatch` 元数据，使用可信 Tenant/Community 与 FORCE RLS；列表字段白名单不含原文件名、任务 ID、文件内容和逐行错误。全量状态计数与当前分页列表在同一响应快照内计算，offset/limit 使用通用默认 20、最大 100，按 `created_at DESC, id DESC` 稳定排序。此能力不增加 ImportBatch、原文件或错误报告的保留/删除策略；历史只展示仍存在的批次记录，不提供下载入口。
 7. 经理以 Idempotency-Key 和批次版本确认，单事务整批写入；失败进入 `FAILED` 且不留部分数据。
 
+### 11.3 知识文档导入
+
+- 只接受可提取文本的 PDF/DOCX，单文件不超过 10 MiB，不支持 OCR；解析前必须由实际部署可用的恶意内容扫描能力判定通过。扩展名、MIME 和文件签名检查不能替代恶意内容扫描；能力未核实或不可用时拒绝导入。不得未经 Review 增加生产依赖。
+- 对象存储使用既有私有 S3-compatible 边界；对象 Key 由服务端生成且包含可信 Tenant 分区与随机值，绝不公开读。上传标题由 ROLE-001 在请求中手工提供，category 可空或取现存值，不用原文件名作为 KnowledgeArticle 标题。
+- 扫描/解析和对象存储网络 I/O 不进入数据库事务；任何失败都不得创建部分 DRAFT。只有提取文本、文章来源元数据和成功 AuditEvent 可在业务数据库事务中提交；对象上传后提交失败需清理对象并支持清理失败的发现/重试。具体同步或异步处理方式和持久模型未决，不先增状态机。
+- 每份文件最多创建一条 DRAFT，仍由 ROLE-001 人工编辑并调用现有发布操作；自动导入不得发布或覆盖文章。来源元数据保存来源标识、格式、文件摘要哈希、导入人/时间、Article 关联和原件删除期限；AuditEvent/应用日志不写文件正文或原文件名。
+- 原件自关联 DRAFT 创建时间起保留 90 天，期满删除原件并保留非敏感来源元数据/审计。删除任务须能发现并重试失败；清理机制不得删除 Article 或发布历史。存储字段、清理执行机制、扫描能力和恢复路径通过独立数据模型/安全 Review 后才允许实施。
+
 ## 12. HTTP API 与前端通信
 
 - API 统一前缀 `/api/v1`，使用 JSON；文件上传和下载使用专用端点。
 - OpenAPI 3.1 是 HTTP 字段与协议唯一事实来源；Controller、前端 Client 和 Mock 不手写重复类型。
 - 错误采用 RFC 9457 Problem Details 风格，包含稳定业务错误码、相关 ID 和安全中文提示，不返回堆栈或 SQL。
+- 数据库连接/资源不可用统一返回 HTTP 503 `SERVICE_UNAVAILABLE` 与 `application/problem+json`；最外层 API Filter 覆盖进入 Spring Session/MVC 前的故障，MVC 全局异常处理覆盖已进入 DispatcherServlet 的故障。异常分类与响应提交边界见 ADR-022；普通 SQL/业务异常保持原映射。
 - 列表使用游标或稳定分页；审计和时间线按时间加唯一 ID 排序。
 - 长任务创建返回 `202 Accepted` 与任务资源 URL；前端每 2 秒轮询状态，确保 Agent 请求 10 秒内展示处理、审批、降级或失败状态。V1 不为此引入 WebSocket。
 - 所有写接口明确声明所需角色、数据范围、允许状态、幂等要求和并发版本。
@@ -555,6 +576,7 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN | SUCCEEDED | FAILED | C
 - AuditEvent 是不可变业务/安全事实，存于 PostgreSQL，面向有权限用户查询。
 - 技术日志用于排错和运行监控，不替代 AuditEvent；日志默认 JSON，包含 `trace_id`、`correlation_id`、Tenant、运行单元、错误码和耗时。
 - 日志不记录密码、Session、API Key、完整手机号、缴费凭据正文或未经脱敏的模型上下文。
+- **P016-B04-D15 查询隐私：** Nginx 必须显式设置脱敏 access log 格式，保留必要运维字段（方法、无 query 的规范化路径、状态、耗时、请求关联 ID），不得记录 `$request`、`$request_uri`、`$args`、`$query_string` 或 `$http_referer`。部署 Review 须检查实际生效配置及样例日志，确保 keyword 不进入访问日志；不要求关闭全部访问日志。
 - HTTP 请求、后台任务、Agent Run、工具调用、审批和领域事件沿用同一 `correlation_id`。
 - P016-B01-C03 的成功派单与已分类失败尝试均需 AuditEvent，并与对应项目终态处于同一项目级事务。审计失败时项目不进入终态，批次协调暂停供原键恢复；不能记录“失败”来掩盖审计写入失败。
 - **P016-B02-C03 内部账号操作：** `InternalAccountApplicationService` 在既有 `identity` 事务中直接追加成功 `IDENTITY` AuditEvent；账号/角色数据库变更、账号启停或密码操作的 Session 撤销与审计原子提交，审计写失败整体回滚。仅针对内部账号变更端点的已认证 ROLE 拒绝，以及应用层隐藏对象拒绝，通过适用的安全拒绝路径调用 `appendIsolated` 写 `SECURITY/REJECTED`，action 为 `INTERNAL_ACCOUNT_MUTATION_REJECTED`，objectType 为 `internal_account_management`、objectId 为可信 Community ID，subjectActorId 为被拒绝操作者，context 仅含契约 operationId；目标对象仍按既有 404 隐藏策略响应，拒绝审计持久化失败时返回服务端错误。拒绝事件不记录原始路径参数、请求体或密码。普通验证、旧密码错误、版本冲突不新增失败事件。
@@ -768,3 +790,9 @@ Blocking：
 - 2026-10-03：C05 设计传播：operations 负责 Case 当前态，预留 V29 复合外键/FORCE RLS；冻结显式状态操作、If-Match 版本优先、状态合法时的 no-op、成功审计原子提交及拒绝审计独立事务，不引入 Agent/批量路径（v1.1.16）。
 - 2026-10-03：B03 增加服务端固定模板映射预检和 ROLE-001 导入历史读取边界：预检内存处理、不建批次/任务/文件；上传前再次验证固定模板；历史只读白名单元数据与全量状态计数，不改现有导入留存（v1.1.17）。
 - 2026-10-04：按 ADR-020 将映射预检改为允许容器临时目录在请求期间缓冲；成功/失败响应结束后清理，不进入持久卷或对象存储，不调整全局 multipart 内存阈值（v1.1.18）。
+- 2026-10-04：补充 P016-B04 客服转工单公开模块应用端口/单数据库事务约束及知识文件导入私有存储、扫描前置、失败补偿、DRAFT 原件 90 天清理边界；未决定物理模型、扫描产品或 sync/async 实现（v1.1.19）。
+- 2026-10-04：B04-D20 将幂等记录保留期固化为统一 24 小时（与审批过期对齐），§9.1 由“待 API Contract 和 Quality Spec 确定”改为已定口径并引用统一策略；同步 OpenAPI 通用约定与 Quality Spec（v1.1.20）。
+- 2026-10-04：按负责人指示落实 B04 建议：§9.1 明确可信 Tenant/actor/operationId/客户端 Key 幂等语义域，要求适配现有 `(tenant_id,key)` 唯一键；§7.3 固定 D18/D24 原始请求指纹比较约束；§14.1 要求 D15 使用排除 query/Referer 的脱敏 Nginx access log；未预设 Migration（v1.1.21）。
+- 2026-10-07：按负责人批准的 ADR-021，为 P016-B04 07.b 增加 `customerservice` 专用只读组合查询例外；限定查询事实、集合谓词、可信 Tenant/Community、FORCE RLS 与同一只读 `REPEATABLE_READ` 快照，明确不授权 Migration、索引或其他 Candidate 扩展（v1.1.22）。
+- 2026-10-08：新增 ADR-022，冻结数据库连接不可用时 Filter/MVC 两层统一 503 Problem Details、异常分类和响应提交边界；验证要求纳入 Quality TEST-REL-005（v1.1.23）。
+- 2026-10-08：按完整套件故障注入结果，将事务回滚基础设施异常与 PostgreSQL `57P` 管理端终止纳入 503 分类，同时明确查询取消 `57014` 不升级；全量 Java 验证 923/923（v1.1.24）。

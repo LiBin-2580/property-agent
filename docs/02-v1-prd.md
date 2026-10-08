@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 产品需求文档
 status: Active
-version: 1.1.21
+version: 1.1.31
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-10-04
+last_updated: 2026-10-05
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - 完整 V1 产品范围
@@ -198,6 +198,7 @@ V1 必须同时满足：
 - `FR-ADM-010`：一个房屋必须允许绑定多个业主账号，并在任一时间指定唯一主要缴费责任人；责任人变更必须记录生效时间和历史关系。
 - `FR-ADM-011`：业主账号管理页必须展示本周新增业主账号数。新增以 `OwnerAccount.createdAt` 记录的账号创建为准，物业人员手工创建与导入确认创建均计入；首次登录/激活和微信身份关系不作为创建事件。统计使用服务端单一 `asOf`，按 Asia/Shanghai 自然周（周一 00:00 至 `asOf`，左闭右开）；账号之后停用不回溯扣减创建周计数。仅 ROLE-001/002 可查看当前 Tenant/Community 汇总，不提供账号明细；无记录为 0，查询失败为不可用。
 - `FR-ADM-012`：仅 ROLE-001 可查看当前可信 Tenant/Community 中仍保留的导入批次历史与各状态数量。历史列表只返回批次元数据和既有导入汇总，不返回原文件名、文件/单元格内容、逐行错误或后台任务 ID；不新增批次/文件清理策略。列表按创建时间倒序并用批次 ID 稳定并列顺序，采用通用 offset/limit 分页；状态数量覆盖同一可信范围内全部仍保留批次，不受当前页影响。无批次时总数与各状态数均为 0，查询失败显示不可用而非 0。
+- `FR-ADM-013`：社区台账必须提供“最近一次台账编辑时间”。台账编辑指当前可信 Tenant/Community 内 Community、Building、PropertyUnit 三类台账记录的新增，以及产生实际字段变化的修改；物业人员手工编辑与导入确认造成的新增/实际字段更新均计入，字段无实际变化的提交不计入——包括手工提交与现值完全相同的数据和重复导入完全相同内容。业主联系人、房屋绑定与业主账号活动不计入台账编辑。展示值为上述台账记录 `updatedAt` 的最大值；台账记录不可删除，新增记录以创建时刻计入。仅 ROLE-001/002 可查看；时间以 ISO 8601 UTC 返回，页面按 Asia/Shanghai 显示。不提供编辑历史、操作者追踪或审计事件查询；查询失败显示不可用，不显示伪造时间。入住率与楼栋/房屋分类统计不在本需求范围内（Deferred），不得以业主绑定关系推算入住状态。
 
 ### 7.2 知识库与客服沟通
 
@@ -211,6 +212,11 @@ V1 必须同时满足：
 - `FR-CS-008`：客服必须能够接管和归还对话；接管期间 Agent 不得继续自动发送消息，但可以提供只读建议。
 - `FR-CS-009`：每条消息必须保留发送方、来源渠道、发送时间、关联业务对象和处理状态。
 - `FR-CS-010`：客服查看账单时只允许看到应缴、已缴、未缴、到期日、欠费时长、缴费承诺和服务争议状态，不得查看付款方式、缴费凭据、冲销记录或财务内部备注。
+- `FR-CS-011`：ROLE-001/002 可查看服务端客服会话统计；ROLE-001 在可信 Tenant/Community 内查看全域，ROLE-002 查看同一可信范围内的客服域会话，不按个人指派过滤（当前没有可信指派事实）。单次统计响应使用唯一 `asOf`，全部状态类指标来自同一一致性数据库快照在该时点可见的当前事实；历史 `statDate` 只改变 cohort，不重建该日期的历史状态。可指定上海时区 `statDate`（未提供时从本次统计时间锚点推导当日），按最早 OWNER 入站消息的上海日期选择会话 cohort；该日期窗口为 `[statDate 00:00, 次日 00:00)`，与列表采用同一显式筛选并统计完整授权结果集，不受分页影响。首响为最早 OWNER 入站消息至其后首条人工 STAFF 回复，排除 AGENT；回复可发生在 cohort 日期之后，只要该消息在快照中可见且 `createdAt <= asOf` 即归回原 `statDate`，历史日期的首响统计随迟到回复补齐。无人工回复计入未首响数且不进入首响时长样本；中位数同时返回样本数，样本为偶数时取中间两个值的算术平均并保留小数。列表与统计的 `controlState=PAUSED` 筛选均匹配有效暂停叠加事实；会话列表/详情项保留底层 `controlState` 并另返 `agentPaused`，统计响应只返回聚合值。B04 不实现 Intent 写入/枚举补齐，Intent 主题指标单独显示不可用，不影响其他可用统计；没有可信客服指派事实时不展示客服归属或个人排名。统计失败或必要来源事实缺失时显示不可用，不伪装为 0。
+- `FR-CS-012`：知识库页面必须支持按文章标题/正文关键词和现有 `category` 筛选；关键词去首尾空白后按大小写不敏感的字面子串匹配，查询词不持久化、不写入应用或访问日志、不在响应中回显；分类按现有字符串精确匹配，不新增分类字典。知识分析按单一 `asOf` 的 30 日滚动窗口匿名聚合最终 Agent 回复中持久化的文章引用；只有确认来源引用覆盖完整时才展示热门文章/主题。检索命中率在 B04 范围内暂不提供，不新增检索遥测或持久化事实；来源覆盖未证实时相关热门指标显示不可用，不伪装为 0。不得存储或展示原始检索词、业主身份、会话/消息标识或正文。
+- `FR-CS-013`：ROLE-001 可上传单个不超过 10 MiB、可提取文本的 PDF 或 DOCX 知识文档；不支持 OCR。解析前必须使用已验证可用的恶意内容扫描能力。上传表单要求员工手工填写知识标题，分类可留空或选择现有值，标题不得取自原文件名。每个文件最多创建一条 DRAFT，由 ROLE-001 编辑并显式发布；不得自动发布或覆盖文章。记录来源标识、文件摘要哈希和脱敏导入审计；原件自 DRAFT 创建起保留 90 天，期满删除原件并保留非敏感元数据和审计。
+- `FR-CS-014`：ROLE-001/002 可在各自现有客服数据域内为当前 Tenant/Community 的 ACTIVE OwnerAccount 新建会话；`unitId` 可选，提供时必须验证为该账号当前有效绑定房屋。Conversation 与首条 STAFF Message 同事务创建，初始为 `WAITING_STAFF` / `HUMAN_TAKEOVER`，默认不触发 Agent。来源只允许 PHONE、WECHAT、OFFLINE、OTHER，不得用 OWNER_WEB 伪装员工来源；写操作必需 `Idempotency-Key`，同键同载荷重放原结果、同键异载荷返回 409；审计仅保留脱敏白名单字段。
+- `FR-CS-015`：有权读取会话且有权按 B01 22.a 单笔建单的 ROLE-001/002 可人工将符合状态的客服会话转为工单。仅 `OPEN` / `WAITING_STAFF` 会话可转单，`HUMAN_TAKEOVER` / `PAUSED` 不阻止人工操作；需选择来源 Message 并确认工单信息。Conversation 可关联多个 WorkOrder；每个 WorkOrder 最多关联一个来源 Conversation 和一条来源 Message；每条来源 Message 最多创建一张 WorkOrder。通过 WorkOrder 公开模块应用端口沿用 B01 建单规则，WorkOrder、来源关系和成功审计同事务提交；不得调用 Agent 私有 API 或复制完整会话。
 
 ### 7.3 报修工单
 
@@ -340,6 +346,12 @@ V1 必须同时满足：
 - `BR-032`：审计导出仅允许 ROLE-001，并始终使用服务端当前可信 Tenant/Community，不接受客户端 Tenant 标识。请求复用 `listAuditEvents` 的 `businessDomain`、`objectType`、`objectId`、`actorType`、`actorId`、`action`、`riskLevel`、`result`、`correlationId` 筛选，不接受分页参数；`from`、`to` 必填，按 `occurredAt >= from AND occurredAt < to` 过滤，要求 `from < to`、请求区间不超过连续 31×24 小时且 `from < asOf`。`asOf` 为服务端收到请求时刻，查询实际上界为 `min(to, asOf)`。完整匹配集超过 10,000 行时返回 422 `EXPORT_LIMIT_EXCEEDED`，不得返回部分文件。CSV 使用 UTF-8 BOM；仅输出 `id`、`occurredAt`、`businessDomain`、`actorType`、`action`、`riskLevel`、`objectType`、`objectId`、`fromState`、`toState`、`result`、`correlationId`，空值为空单元格；不得输出 actor/subject 身份字段、reason 或 context。单元格在去除用于检测的开头 ASCII 空格、制表符、回车和换行后若以 `= + - @` 开始，则在原值前加单引号，再按 CSV 规则转义。请求同步生成且仅随当前响应下载，不在对象存储或服务器文件系统持久化；重新下载必须重新鉴权、重新查询并重新审计。每个已认证 ROLE-001 导出请求（包括参数校验、超限和执行失败）写一条 `OPERATIONS/AUDIT_EVENTS_EXPORTED` AuditEvent，记录操作者、时间、时间范围、筛选字段名集合、结果、行数（无法计算时为空）和 correlationId；不记录筛选 UUID 值、导出行内容或文件内容。审计事件与 CSV 响应遵循先提交审计再发送响应体；审计写入失败时不返回 CSV，返回服务端错误。时间区间非法返回 400 `INVALID_EXPORT_RANGE`；身份验证/授权沿用 401/403。
 - `BR-033`：审计异常 Case 只允许 ROLE-001 操作，Tenant/Community 只从可信登录身份取得。ROLE-001 可从任一当前有权查看的 AuditEvent 手动建案；一个 Case 只关联一个 AuditEvent，`(tenant_id, community_id, source_audit_event_id)` 唯一。同事件并发/重复创建返回既有 Case（HTTP 200），不重复写创建审计；首次创建返回 HTTP 201。创建为 `OPEN` 且未分派。未分派 `OPEN` Case 才可认领，成功后变为 `IN_PROGRESS` 并分派给操作者；`IN_PROGRESS` 当前处理人的同请求重试返回当前 Case，不改版本、不新增审计；重开后仍分派的 `OPEN` 不可认领，须使用转派命令。已被他人认领时要求显式转派。已分派且未关闭的 Case（包括重开后仍有处理人的 `OPEN` Case）可显式转派；未分派 `OPEN` 不可转派，`CLOSED` 不可转派。转派只允许目标为同一可信 Tenant/Community 下 ACTIVE 且具 ROLE-001 的内部账号；转派不改变 Case 状态，同一处理人目标仅在 Case 可转派且目标当前仍符合资格时为无操作。`OPEN` 或 `IN_PROGRESS` 均可由 ROLE-001 关闭，必须提交 `FIXED` 或 `FALSE_POSITIVE` 结论及去除首尾空白后 1–500 个 Unicode code point 的原因；不得包含姓名、手机号等个人信息。关闭保留当前处理人。已关闭 Case 可由 ROLE-001 重开为 `OPEN`，须提交同样长度限制的原因；重开保留当前处理人，并清空当前态结论/关闭字段，历史由 AuditEvent 保留。所有 Case 更新命令要求携带当前版本 `If-Match`；版本不匹配始终返回 409 `VERSION_CONFLICT`，即使重试目标已达成；版本匹配时才进行状态/命令校验，非法状态边返回 409 `STATE_CONFLICT`。未知或跨 Tenant/Community 对象统一 404 `NOT_FOUND`。首次有效创建、认领、转派、关闭、重开分别追加一条 `OPERATIONS/SUCCESS` AuditEvent（action 见 Domain Model §7）；Case 变更和成功审计同事务，审计失败时整体回滚。`IN_PROGRESS` 当前处理人重复认领、可转派且目标仍符合资格时转派给当前处理人、重复创建均为无状态变化，不追加事件。已认证 ROLE 的写拒绝（非 ROLE-001 调用 Case 写接口）和写操作的对象级隐藏拒绝追加脱敏 `SECURITY/REJECTED/AUDIT_EXCEPTION_MUTATION_REJECTED` AuditEvent，独立事务提交；Case 读取被拒（403）不写此事件；拒绝审计失败返回服务端错误。普通字段校验失败、版本冲突和状态冲突不产生拒绝审计。原因存入 Case 当前关闭信息及相应 AuditEvent 的 `reason`，事件 `context` 只允许 Case/源事件标识、状态/处理人变化和结论，不复制源 AuditEvent 内容、context 或个人信息。V1 不批量、不删除/自动清理 Case，不开放 Agent 写入口；Case 列表/详情仅 ROLE-001 可读，其他角色沿用既有审计读取权限但不得读取 Case 处置字段。
 
+`BR-034`：ROLE-001 在可信 Tenant/Community 内查看客服全域；ROLE-002 查看该范围内客服域的全部会话，不以个人指派过滤。会话列表与统计使用相同角色及 Tenant/Community 授权范围。`status` 筛选按业务状态精确匹配；会话底层 `controlState` 仅为 `AGENT_ACTIVE` 或 `HUMAN_TAKEOVER`。有效暂停是 `AgentControl` 叠加事实：客服 Agent 的 AGENT scope、该业主的 OWNER scope 或该会话的 CONVERSATION scope 任一处于 PAUSED，即该会话 `agentPaused=true`；列表与统计的 `controlState=PAUSED` 筛选均按此有效暂停事实执行，`AGENT_ACTIVE`/`HUMAN_TAKEOVER` 筛选按底层状态执行。会话列表/详情项返回底层 `controlState` 与 `agentPaused`；统计响应只包含聚合结果。暂停本身不改变或覆盖人工接管事实，`humanTakeoverCount` 仅统计底层为 `HUMAN_TAKEOVER` 的会话。其余统计规则：使用同一服务端 `asOf` 和同一一致性数据库快照，状态计数仅反映该快照可见的当前状态；请求可指定上海时区 `statDate`，省略时由统计时间锚点推导当日；历史 `statDate` 仅用于 cohort 选择，不重建历史状态。按 Conversation 最早 OWNER 入站消息的上海日期归组，日期 cohort 为 `[statDate 00:00, 次日 00:00)`。首响为最早 OWNER 入站消息至其后首条人工 STAFF 回复，排除 AGENT；首条人工回复可发生在 cohort 日期之后，但须在快照中可见且 `createdAt <= asOf`，才计入原 `statDate`，因此历史日期的首响统计可随迟到回复补齐。无回复会话计入未首响数量，不进入首响时长样本；首响中位数和样本数仅基于 `asOf` 前已发生的首响。来源取最早业主入站消息的 channel。B04 暂不实现 Intent 写入路径或枚举；Intent 主题单独显示不可用，不阻断其余可计算统计。零个首响样本时中位数为 `null`、样本数为 `0`，页面显示“暂无样本”；数据失败显示不可用，两者不得混淆。不据此推导客服指派或个人排名。
+`BR-035`：知识搜索分类沿用当前授权范围；`keyword` 搜索文章标题与正文，去首尾空白后按大小写不敏感的字面子串匹配；空白 keyword 等同未提供筛选。查询词不持久化、不写入应用或访问日志、不在响应中回显。`category` 对已有字符串精确匹配，不创建新字典。热门统计仅在来源引用覆盖已核实的前提下，按 30 日滚动窗口和共同 `asOf` 统计最终 Agent 回复中持久化的文章引用；同一回复内同一 `articleId` 只计一次，不同回复分别计数。B04 暂不提供检索命中率，不新增检索遥测或持久化事实；来源覆盖未证实则对应热门指标显示不可用，不以 0 冒充。统计只输出匿名文章/主题聚合，不保存或返回原始检索词、业主/会话/消息标识或正文。
+`BR-036`：知识文件导入限 ROLE-001、单个 PDF/DOCX、10 MiB、可提取文本且不支持 OCR；实际可用的恶意内容扫描必须先于解析。损坏、加密、扫描拒绝、解析资源超限或无提取文本整份拒绝，不留部分草稿。每份文件最多创建一条由人工编辑和显式发布的 DRAFT，不自动发布、不覆盖文章；上传标题由 ROLE-001 手工填写，不采用原文件名，分类可空或使用现有值。文件导入以 `Idempotency-Key` 为重试去重边界：同一键重试返回同一 DRAFT，新键允许建立新 DRAFT；文件内容摘要哈希仅用于来源记录与脱敏审计，不构成“相同文件禁止重复导入”规则。原件自 DRAFT 创建起保留 90 天，期满删除原件并保留非敏感来源元数据与脱敏审计；AuditEvent/日志不含文件正文。
+`BR-037`：员工新建会话只接受当前可信 Tenant/Community 下 ACTIVE OwnerAccount；可选房屋必须是该账号当前有效绑定。会话和首条 STAFF 消息、成功审计原子创建；初态 `WAITING_STAFF` / `HUMAN_TAKEOVER`，不产生 Agent 触发。来源仅 PHONE/WECHAT/OFFLINE/OTHER。Idempotency-Key 同键同载荷返回首次创建结果，同键异载荷冲突；审计上下文不得复制消息正文或其他敏感信息。
+`BR-038`：客服转工单沿用 B01 22.a 建单字段与角色规则，并由服务端重新验证会话、消息、账号、房屋及可信 Tenant/Community 的匹配关系。仅 OPEN/WAITING_STAFF 可转单，HUMAN_TAKEOVER/PAUSED 不阻止人工转单。每个 WorkOrder 至多有一个会话/消息来源，每条来源消息至多关联一个 WorkOrder；显式来源关系、工单创建和成功审计原子提交。同一幂等语义域中，同 Idempotency-Key 异载荷优先按通用规则返回 409 `IDEMPOTENCY_CONFLICT`。新 Key 请求同一来源消息时，以 B01 建单请求的 `unitId`、`category`、`description`、`contactPhone` 按 B01 既有规范化规则比较；四字段一致返回既有工单，任一字段不同返回 409 `DUPLICATE_KEY` 并指出既有工单。比较基准是首次成功关联时固定保存的原始规范化请求，不得从后续可变 WorkOrder 字段重算。新建单笔应用入口必须经公开 WorkOrder 模块边界，不依赖 Agent 内部 API；不复制完整会话内容。
+
 ## 10. 异常与降级要求
 
 1. 登录失败不得泄露账号是否存在；连续异常尝试必须可被审计，具体限制由安全设计确定。
@@ -448,6 +460,14 @@ V1 必须同时满足：
 - `AC-045`：给定当前 Tenant/Community 下分别处于 `UPLOADED`、`VALIDATING`、`INVALID`、`READY`、`CONFIRMED`、`FAILED` 的批次，以及其他 Tenant/Community 的批次，ROLE-001 查询导入历史时只返回当前可信范围数据；响应总数和六种状态计数覆盖全部仍保留批次且不受 offset/limit 影响，列表按 `createdAt DESC, id DESC` 稳定排序。分页默认 20、最大 100。列表项只含批次 ID、模板版本、状态、总行数、有效行数、错误数、既有 created/updated/conflicts 汇总、创建时间和确认时间；不含文件名、任务 ID、原文件、行级数据或错误明细。无记录时总数和六种状态计数为 0；ROLE-002/003/004 返回 403，未认证返回 401，查询失败时页面显示不可用并可重试，不显示伪造的零值。
 - `AC-046`：给定标准 V1 `.xlsx` 模板（版本 `v1`，8 个固定列头、顺序及 I1 版本单元格正确），ROLE-001 在向导选择文件后先执行服务端映射预检；响应只返回模板版本、8 个固定列的预期字段/匹配结果和支持状态，不返回任何数据行或用户提供的文件内容。对列缺失、重排、改名、额外列或非 `v1` 模板返回 `supported=false` 和稳定问题码，页面禁止正式上传并提示重新下载模板；文件为空、非 `.xlsx`、PK 文件头无效、超过 10 MiB 或解析失败返回 400 `INVALID_FILE`。预检不创建 `ImportBatch`/`WorkflowTask`，不写入台账/错误报告/审计，也不改变计费或状态；允许 multipart 容器在请求期间将上传内容缓冲到受保护的容器临时目录，响应结束（成功或失败）后自动清理，不得写入对象存储或其他持久位置、不得在请求结束后留存文件副本（临时文件边界见 ADR-020）。仅精确匹配的文件可继续正式上传，正式导入仍沿 `STATE-IMP-001` 执行逐行校验、预览和整批确认。未登录返回 401，ROLE-002/003/004 返回 403。
 
+`AC-047`：给定当前可信 Tenant/Community 中最早 OWNER 入站消息分布于所选上海日期前后、首条人工 STAFF 回复发生在次日或更晚的会话及不同 status/controlState/keyword 筛选，ROLE-001/002 请求 `statDate`（省略时按统计时间锚点推导上海当日）后，统计响应使用唯一 `asOf` 和同一一致性数据库快照，按最早 OWNER 入站消息日期选择 cohort，并与完整授权筛选集一致，不随 offset/limit 或当前页变化。状态类指标反映该快照可见的当前状态；历史 `statDate` 不重建历史状态。ROLE-001 只见当前可信范围全域，ROLE-002 可见该范围客服域全部会话且不按个人指派过滤；跨 Tenant/Community 请求被拒绝或隔离。分别建立 AGENT、OWNER、CONVERSATION 三种有效暂停事实，验证 `controlState=PAUSED` 列表和统计筛选均返回这些会话；列表/详情项返回底层 `AGENT_ACTIVE`/`HUMAN_TAKEOVER` 与 `agentPaused=true`，统计响应只返回聚合值。`controlState=AGENT_ACTIVE` 或 `HUMAN_TAKEOVER` 按底层状态筛选。暂停不改写底层状态，`humanTakeoverCount` 只计底层 `HUMAN_TAKEOVER`。跨日首响仍归入原 `statDate`，且仅计入快照可见、`createdAt <= asOf` 的首条人工 STAFF 回复；等于 `asOf` 的事件按上界规则计入，晚于 `asOf` 的事件排除；较晚查询历史 `statDate` 时该样本可补齐。无回复计入未首响数、不进入首响时长样本；有样本返回中位数与样本数，零样本返回 `null`/0 并显示“暂无样本”。Intent 主题单独显示不可用，不影响其他统计；必要事实缺失或查询失败显示不可用，不伪造 0。响应不得包含正文、业主明细、客服归属或个人排名。
+`AC-048`：给定 30 日滚动窗口内最终 Agent 回复的持久化文章引用、重复引用、不同回复和不同 category 的文章，ROLE-001 的知识分析按单一 `asOf` 统计匿名文章/主题聚合；只有来源引用覆盖完整性已核实时才显示热门统计，同一最终回复与 articleId 只计一次，不同回复分别计数。B04 不提供检索命中率，也不新增检索遥测或持久化事实；热门引用覆盖未证实时显示不可用而非 0。原始检索词、业主/会话/消息标识和正文不进入响应、日志或持久化。category 精确匹配已有字符串、不创建分类字典；keyword 在标题/正文中按去首尾空白、大小写不敏感的字面子串匹配，空白 keyword 等同未提供筛选。
+`AC-049`：给定 PDF/DOCX、超限、损坏、加密、扫描拒绝、解析超限和无文本样例，ROLE-001 只可在实际恶意内容扫描能力已验证后发起导入；合法上传要求标题由用户手工填写、category 可空或为现有值，每份文件最多产生一条 DRAFT，永不自动发布或覆盖已有文章。同一 `Idempotency-Key` 重试返回同一 DRAFT、新键允许新 DRAFT，内容哈希不构成“相同文件禁止重复导入”。原件从 DRAFT 创建时起保留 90 天，期满删除且来源哈希/非敏感元数据/审计仍可读；异常不得留下部分 DRAFT，审计和日志不得包含文档正文。未认证 401、其他角色 403、跨 Tenant/Community 对象不可见。页面清晰区分选择、扫描/提取、成功草稿、失败和重试；扫描能力缺失时拒绝进入上传流程。
+`AC-050`：给定当前可信 Tenant/Community 内 ACTIVE/停用 OwnerAccount、有效/失效房屋绑定及各来源渠道，ROLE-001/002 仅能为 ACTIVE OwnerAccount 创建会话；提供 unitId 时必须有当前有效绑定。合法创建原子产生 Conversation 与首条 STAFF Message，消息正文不变，初态为 WAITING_STAFF/HUMAN_TAKEOVER，Agent 不被触发；渠道仅 PHONE/WECHAT/OFFLINE/OTHER。幂等同键同载荷重放返回同一资源，同键异载荷 409，幂等记录保留期统一 24 小时；失败不留部分记录；审计上下文仅含获批脱敏字段。其他角色 403、未知或跨域主体按隐藏规则处理。页面提供选择/输入/加载/失败/成功到详情状态。
+`AC-051`：给定授权客服可见的 OPEN、WAITING_STAFF、其他状态以及 HUMAN_TAKEOVER/PAUSED 会话、归属不匹配或已关联来源消息，ROLE-001/002 仅可从 OPEN/WAITING_STAFF 人工转单；HUMAN_TAKEOVER/PAUSED 本身不阻止转单。服务端复核来源 Message 属于 Conversation 且发送方为 OWNER 或 STAFF 人工消息（AGENT/系统消息拒绝）、OwnerAccount/Unit 匹配并在可信范围内；建单字段符合 B01 22.a。每个 WorkOrder 至多一个来源 Conversation/Message、每条来源 Message 至多一个 WorkOrder。同一幂等语义域中相同 Idempotency-Key 改载荷返回 409 `IDEMPOTENCY_CONFLICT`；使用新 Key 时，比较 `unitId`、`category`、`description`、`contactPhone` 四个字段的 B01 规范化值：完全一致返回既有工单，改变任一字段均返回 409 `DUPLICATE_KEY` 并指出既有工单。即使既有 WorkOrder 后续字段被修改，比较仍使用首次关联时固定的原始请求指纹。WorkOrder、显式来源关系和成功审计同事务，任一失败整体回滚；不得调用 Agent 私有 API 或复制对话正文。页面显示成功工单号和来源会话链接；越权对象不泄露存在性。
+
+`AC-052`：给定当前可信 Tenant/Community 内含社区信息、多栋楼与多套房屋的台账，ROLE-001/002 查询台账最近编辑时间返回 Community、Building、PropertyUnit 三类记录 `updatedAt` 的最大值（ISO 8601 UTC，页面按 Asia/Shanghai 显示）。手工实际修改小区信息、楼栋信息或某房屋面积后，该时间变为被修改记录在本次实际字段更新时写入的 `updatedAt`；手工新建楼栋后变为该楼栋创建时刻；导入确认实际更新某房屋字段后变为该记录实际字段更新时写入的 `updatedAt`（逐条记录分别取写入时间，不要求统一事务开始时间）。手工提交与现值完全相同的小区/楼栋/房屋数据（无实际字段变化）不改变该时间；重复导入完全相同内容不改变该时间；业主联系人、绑定或账号变更不改变该时间。仅社区记录存在（无楼栋/房屋）时返回社区记录 `updatedAt`。其他 Tenant/Community 的台账编辑不影响返回值；ROLE-003/004 返回 403，未认证返回 401；查询失败时页面显示不可用并可重试，不显示伪造时间。响应仅含该时间，不含操作者、来源类型或编辑历史。
+
 ## 13. 黄金场景验收脚本
 
 1. 准备一个存在欠费账单和未完工漏水工单的业主账号。
@@ -497,6 +517,13 @@ V1 必须同时满足：
 7. `BLK-PRD-007`（Closed）：账期收缴率采用实缴金额除以已确认应缴金额，并与现金收款金额分开统计。
 8. `BLK-PRD-008`（Closed）：服务争议暂停争议房屋下全部自动催缴，不影响同一业主的其他房屋。
 9. `BLK-PRD-009`（Closed）：财务领域 L2 动作仅允许 `ROLE-003` 审批；经理必须显式获得该角色才能审批恢复催缴和催缴函发送。
+
+### 16.1 P016-B04 当前解阻项
+
+- `BLK-PRD-B04-001`（Closed，2026-10-04）：首响时长采用符合筛选/窗口条件的首响样本中位数，并返回样本数；无人工回复不进入样本。
+- `BLK-PRD-B04-002`（Closed，2026-10-04）：keyword 搜索文章标题与正文；去首尾空白后做大小写不敏感的字面子串匹配，空白值等同未提供；查询词不持久化、不写应用或访问日志、不回显。
+- `BLK-PRD-B04-003`（Closed，2026-10-04）：会话转工单仅接受会话内 OWNER/STAFF 人工消息作为 sourceMessage；拒绝 AGENT/系统消息。客服显式选择来源并人工核对建单内容。
+- 07.b 统计 operation/`statDate` 响应契约仍待 Review；Intent 主题按 B04-D22 暂缓，不要求本批补 Intent 写入路径。11.b 检索命中率按 D23 暂缓、不新增遥测；若本批提供热门文章/主题，须先证明持久引用覆盖。21.b 实际恶意内容扫描能力、23.b/23.c 幂等作用域到物理唯一键的映射、23.c B01 字段/权限、WorkOrder 公开应用端口/显式来源关系/事务边界，以及 D15 Nginx 脱敏日志仍需按对应 Spec 核实或 Review。暂缓指标不伪装为 0；其他相关 Candidate 保持 Not Ready，直至各自契约与技术门槛完成。
 
 ## 17. 下游文档约束
 
@@ -552,3 +579,13 @@ V1 必须同时满足：
 - 2026-10-03：收窄 BR-033 拒绝审计口径为“已认证 ROLE 的写拒绝”，明确 Case 读取被拒（403）不写 `AUDIT_EXCEPTION_MUTATION_REJECTED`，与 AC-044、Domain/Quality 及实现一致（v1.1.19）。
 - 2026-10-03：负责人采纳 B03 保守建议；新增 FR-ADM-012 导入历史元数据/状态计数规则，AC-045/046 冻结历史权限/分页/字段白名单与 V1 固定模板映射预检/无副作用。04.b/05.b/18/19.b 按负责人指示 Deferred（v1.1.20）。
 - 2026-10-04：负责人批准映射预检使用容器管理的请求期临时缓冲；AC-046 明确仅响应期间暂存、结束后清理且不进入持久存储或对象存储（v1.1.21）。
+- 2026-10-04：传播 P016-B04-D01～D13 到 FR-CS-011～015、BR-034～038 与 AC-047～051；加入统计来源、文件扫描与保留、员工建会话及会话转工单边界。首响汇总算法、关键词匹配规则及多项实现证据仍列为 Blocking，相关 Candidate 不得编码（v1.1.22）。
+- 2026-10-04：独立 Spec Review 发现 AC-051 来源消息发送方范围未冻结，新增 `BLK-PRD-B04-003`；同时将 11.b 大小写归一化纳入待决说明。建议仅限 OWNER/STAFF 人工来源并排除 AGENT/系统消息，关键词建议大小写不敏感；相关 Candidate 继续 Not Ready（v1.1.23）。
+- 2026-10-04：负责人采纳独立 Review 的三项建议：首响中位数+样本数、标题/正文大小写不敏感字面关键词、转单来源仅 OWNER/STAFF 人工消息；关闭 `BLK-PRD-B04-001～003` 并同步 AC/BR（v1.1.24）。
+- 2026-10-04：负责人依独立 Review 建议确认 B04-D17～D19 并传播：BR-034 补首响样本按当日首次业主入站消息时间归组及零样本 `null`/样本数 0/“暂无样本”语义；BR-036 补文件导入以 Idempotency-Key 为去重边界、哈希不构成禁止重复规则；BR-038 补同一来源消息内容不同时返回 409 并指出既有工单（v1.1.25）。
+- 2026-10-04：按负责人指示落实 B04 Review 建议 D21～D24：会话统计增加上海 `statDate` 与跨日首响回填；Intent 主题和检索命中率分别明确为 B04 暂缓且显示不可用；D18 比较 B01 规范化建单字段并固定原始请求指纹。同步 FR/BR/AC 与隐私、测试追踪（v1.1.26）。
+- 2026-10-05：负责人批准 P016-B03 04.b 窄范围方案（六项决策按 Child Spec 推荐落定）：新增 FR-ADM-013 定义社区台账“最近一次台账编辑时间”——编辑范围限 Community/Building/PropertyUnit 三类记录的新增与实际字段变化（手工与导入均计入，无变化重复导入不计入；联系人/绑定/账号活动不计入），展示三表 `updatedAt` 最大值，仅 ROLE-001/002 可见，不做编辑历史/操作者追踪；AC-052 冻结验收口径。入住率与分类统计维持 Deferred；读取接口契约与实施待 Spec Review 及单独授权（v1.1.27）。
+- 2026-10-05：负责人确认 B04-D25/D26：ROLE-002 查看可信 Tenant/Community 内客服域全部会话、不按个人指派过滤；会话底层接管状态与 AgentControl 暂停 overlay 分开，适用客服 Agent/Owner/Conversation 任一 scope 暂停均筛为 PAUSED；列表/详情项返回底层状态与 `agentPaused`，统计响应只包含聚合值。补充 FR-CS-011、BR-034、AC-047（v1.1.28）。
+- 2026-10-05：按 04.b Spec Review 意见修订：FR-ADM-013 明确手工提交与现值完全相同的数据（无实际字段变化）同样不计入台账编辑；AC-052 将导入更新时间措辞改为“该记录实际字段更新时写入的 `updatedAt`”（逐条分别取写入时间，不要求统一事务开始时间），并补齐手工小区/楼栋实际更新与手工相同值提交不改变时间的断言（v1.1.29）。
+- 2026-10-07：按负责人确认的 07.b M2 Review 修订统计时点语义：状态指标来自统一一致性快照可见的当前状态；历史 `statDate` 仅选择 cohort，不回放历史状态；首响回复须同时满足快照可见及 `createdAt <= asOf`。性能负载具体分布不在本需求中臆造，待 Coding Readiness 确认（v1.1.30）。
+- 2026-10-07：负责人采纳契约/Spec Review 建议改进：FR-CS-011 首响中位数明确偶数样本取中间两个值的算术平均并保留小数（v1.1.31）。
