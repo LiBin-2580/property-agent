@@ -743,6 +743,59 @@ class SecurityIsolationIntegrationTest {
         assertTrue(output.getOut().contains("action=getKnowledgeArticle"), "日志必须含 action");
     }
 
+    // ---------- TEST-SEC-001 扩展：11.b 管理列表 items/total 双域隔离与角色矩阵 ----------
+
+    @Test
+    void knowledgeListScopedByTenantCommunityAndRoleMatrix() throws Exception {
+        // 同 Tenant 第二 Community 夹具 + 跨域同词文章
+        String community2Id = UUID.randomUUID().toString();
+        String articleA2Id = UUID.randomUUID().toString();
+        // uq_community_one_active_per_tenant：第二社区用非 ACTIVE 状态（隔离语义与 status 无关）
+        seedJdbc.update("INSERT INTO community (id, tenant_id, name, status) VALUES (?, ?, '第二社区', 'INACTIVE')",
+                UUID.fromString(community2Id), UUID.fromString(SEED_TENANT_ID));
+        seedJdbc.update(
+                "INSERT INTO knowledge_article (id, tenant_id, community_id, title, content, status, version,"
+                        + " created_by, created_at, updated_by, updated_at)"
+                        + " VALUES (?, ?, ?, 'A2 知识条目', '隔离探针内容', 'PUBLISHED', 1, ?, NOW(), ?, NOW())",
+                UUID.fromString(articleA2Id), UUID.fromString(SEED_TENANT_ID), UUID.fromString(community2Id),
+                UUID.fromString(ACCOUNT_A_ID), UUID.fromString(ACCOUNT_A_ID));
+
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+
+        // 列表 total/items 只含本 Tenant 本 Community：不见 A2（跨社区）、不见 B（跨租户）
+        JsonNode list = readJson(mockMvc.perform(get("/api/v1/knowledge/articles").with(withXsrf(admin)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(1, list.get("total").asLong(), "列表 total 只统计本双域");
+        assertEquals(ARTICLE_A_ID, list.get("items").get(0).get("id").asText());
+
+        // keyword 同词跨域探针：内容含“知识条目”的 A/B/A2 三行，只有 A 命中
+        JsonNode keyword = readJson(mockMvc.perform(get("/api/v1/knowledge/articles")
+                        .param("keyword", "知识条目").with(withXsrf(admin)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(1, keyword.get("total").asLong(), "跨域同词文章不得混入");
+        assertEquals(ARTICLE_A_ID, keyword.get("items").get(0).get("id").asText());
+
+        // 角色矩阵：001/002/003 可读列表；004/005 403；匿名 401
+        seedInternalAccount("iso-list-agent", "ListAgent@2026", "ROLE-002");
+        seedInternalAccount("iso-list-staff", "ListStaff@2026", "ROLE-003");
+        seedInternalAccount("iso-list-repair", "ListRepair@2026", "ROLE-004");
+        Auth agent = authenticate("iso-list-agent", "ListAgent@2026");
+        Auth staff = authenticate("iso-list-staff", "ListStaff@2026");
+        Auth repair = authenticate("iso-list-repair", "ListRepair@2026");
+        Auth owner = authenticateOwner(OWNER_A_PHONE, OWNER_PASSWORD);
+
+        assertEquals(200, mockMvc.perform(get("/api/v1/knowledge/articles").with(withXsrf(agent)))
+                .andReturn().getResponse().getStatus(), "ROLE-002 列表可读");
+        assertEquals(200, mockMvc.perform(get("/api/v1/knowledge/articles").with(withXsrf(staff)))
+                .andReturn().getResponse().getStatus(), "ROLE-003 列表可读");
+        assertEquals(403, mockMvc.perform(get("/api/v1/knowledge/articles").with(withXsrf(repair)))
+                .andReturn().getResponse().getStatus(), "ROLE-004 列表 403");
+        assertEquals(403, mockMvc.perform(get("/api/v1/knowledge/articles").with(withXsrf(owner)))
+                .andReturn().getResponse().getStatus(), "ROLE-005 列表 403");
+        assertEquals(401, mockMvc.perform(get("/api/v1/knowledge/articles"))
+                .andReturn().getResponse().getStatus(), "匿名列表 401");
+    }
+
     // ---------- TEST-SEC-002 扩展：M3 业主入口跨 Tenant 越权 ----------
 
     @Test

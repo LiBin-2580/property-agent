@@ -35,30 +35,36 @@ public class KnowledgeArticleRepositoryImpl implements KnowledgeArticleRepositor
     }
 
     @Override
-    public List<KnowledgeArticle> listArticles(UUID tenantId, String status, long offset, int limit) {
-        LambdaQueryWrapper<KnowledgeArticle> wrapper = new LambdaQueryWrapper<KnowledgeArticle>()
-                .eq(KnowledgeArticle::getTenantId, tenantId);
-        if (status != null && !status.isBlank()) {
-            wrapper.eq(KnowledgeArticle::getStatus, status);
-        } else {
-            // 假设 1：无 status 时仅返回 DRAFT/PUBLISHED（不含 DISABLED）
-            wrapper.in(KnowledgeArticle::getStatus, "DRAFT", "PUBLISHED");
-        }
-        return articleMapper.selectList(wrapper
-                .orderByDesc(KnowledgeArticle::getUpdatedAt)
-                .last("LIMIT " + limit + " OFFSET " + offset));
+    public List<KnowledgeArticle> listArticles(UUID tenantId, UUID communityId, String status,
+                                               String keyword, String category,
+                                               long offset, int limit) {
+        return articleMapper.selectManagedPage(tenantId, communityId, status,
+                toLikePattern(keyword), category, offset, limit);
     }
 
     @Override
-    public long countArticles(UUID tenantId, String status) {
-        LambdaQueryWrapper<KnowledgeArticle> wrapper = new LambdaQueryWrapper<KnowledgeArticle>()
-                .eq(KnowledgeArticle::getTenantId, tenantId);
-        if (status != null && !status.isBlank()) {
-            wrapper.eq(KnowledgeArticle::getStatus, status);
-        } else {
-            wrapper.in(KnowledgeArticle::getStatus, "DRAFT", "PUBLISHED");
+    public long countArticles(UUID tenantId, UUID communityId, String status,
+                              String keyword, String category) {
+        return articleMapper.countManaged(tenantId, communityId, status,
+                toLikePattern(keyword), category);
+    }
+
+    /**
+     * keyword → 字面子串 LIKE pattern（M0 取证 evidence §2.2 冻结算法）。
+     *
+     * <p>必须先转义反斜杠本身，再转义 {@code %} 与 {@code _}，配合 SQL 端
+     * {@code ESCAPE '\'}；顺序不可换，否则二次转义。keyword 为空白返回 null
+     * （不加过滤条件）。</p>
+     */
+    private static String toLikePattern(String keyword) {
+        if (keyword == null || keyword.isBlank()) {
+            return null;
         }
-        return articleMapper.selectCount(wrapper);
+        String escaped = keyword.trim()
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+        return "%" + escaped + "%";
     }
 
     @Override

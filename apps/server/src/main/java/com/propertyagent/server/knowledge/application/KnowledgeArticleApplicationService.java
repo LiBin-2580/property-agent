@@ -14,6 +14,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
@@ -160,15 +161,102 @@ public class KnowledgeArticleApplicationService {
                 });
     }
 
-    /** 知识条目分页列表（契约 listKnowledgeArticles，ROLE-001/002/003；假设 1/4）。 */
-    @Transactional(readOnly = true)
-    public KnowledgeArticlePage listKnowledgeArticles(String status, long offset, int limit) {
+    /**
+     * 知识条目分页列表（契约 listKnowledgeArticles，ROLE-001/002/003；BR-035/FR-CS-012）。
+     *
+     * <p>只读 REPEATABLE_READ：count 与 page 在同一连接、同一快照完成
+     * （M0 取证 evidence §2.5）；参数校验失败抛固定安全 400
+     * （code=VALIDATION_FAILED，detail 不含查询词/rejectedValue）。</p>
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public KnowledgeArticlePage listKnowledgeArticles(String status, String keyword,
+                                                      String category, String offsetParam,
+                                                      String limitParam) {
         TenantContext ctx = requireContext();
-        long total = repository.countArticles(ctx.tenantId(), status);
-        var items = repository.listArticles(ctx.tenantId(), status, offset, limit).stream()
+        long offset = parseOffset(offsetParam);
+        int limit = parseLimit(limitParam);
+        String validatedStatus = validateStatus(status);
+        String validatedCategory = validateCategory(category);
+        String normalizedKeyword = normalizeKeyword(keyword);
+
+        long total = repository.countArticles(ctx.tenantId(), ctx.communityId(),
+                validatedStatus, normalizedKeyword, validatedCategory);
+        var items = repository.listArticles(ctx.tenantId(), ctx.communityId(),
+                        validatedStatus, normalizedKeyword, validatedCategory, offset, limit)
+                .stream()
                 .map(this::toResponse)
                 .toList();
         return new KnowledgeArticlePage(offset, limit, total, items);
+    }
+
+    // ---------- 知识列表参数校验（契约 listKnowledgeArticles，失败一律固定安全 400） ----------
+
+    /** offset 缺省 0；非整数、负值或溢出为 400（契约 int64 边界按 Java long）。 */
+    private long parseOffset(String raw) {
+        if (raw == null) {
+            return 0L;
+        }
+        try {
+            long value = Long.parseLong(raw);
+            if (value < 0) {
+                throw validationFailed();
+            }
+            return value;
+        } catch (NumberFormatException ex) {
+            throw validationFailed();
+        }
+    }
+
+    /** limit 缺省 20；整数 1～100 之外（含 0/负数/超限/非整数/溢出）为 400。 */
+    private int parseLimit(String raw) {
+        if (raw == null) {
+            return 20;
+        }
+        try {
+            int value = Integer.parseInt(raw);
+            if (value < 1 || value > 100) {
+                throw validationFailed();
+            }
+            return value;
+        } catch (NumberFormatException ex) {
+            throw validationFailed();
+        }
+    }
+
+    /** status 缺省返回 null（Repository 默认 DRAFT/PUBLISHED）；显式空串/枚举外值 400。 */
+    private String validateStatus(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        if (STATUS_DRAFT.equals(raw) || STATUS_PUBLISHED.equals(raw) || STATUS_DISABLED.equals(raw)) {
+            return raw;
+        }
+        throw validationFailed();
+    }
+
+    /** category 不 trim、保留大小写与首尾字符；显式空串按空串精确匹配；超 64 字符 400。 */
+    private String validateCategory(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        if (raw.length() > 64) {
+            throw validationFailed();
+        }
+        return raw;
+    }
+
+    /** keyword trim 后纯空白等同未提供（返回 null）；有效值返回 trim 结果。 */
+    private String normalizeKeyword(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private BusinessException validationFailed() {
+        return new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
+                "知识列表查询参数无效");
     }
 
     // ---------- 私有辅助 ----------
