@@ -35,7 +35,7 @@ export type ProblemDetails = {
      */
     instance?: string;
     /**
-     * 稳定业务错误码：VALIDATION_FAILED / UNAUTHENTICATED / FORBIDDEN / NOT_FOUND / VERSION_CONFLICT / STATE_CONFLICT / IDEMPOTENCY_CONFLICT / TASK_IN_PROGRESS / DUPLICATE_KEY / CONTACT_ACCOUNT_EXISTS / INVALID_FILE / INVALID_OLD_PASSWORD / ALLOCATION_MISMATCH / BILL_GENERATION_CONFLICT / PRIMARY_PAYER_CONFLICT / RATE_LIMITED / INTERNAL_ERROR
+     * 稳定业务错误码：VALIDATION_FAILED / UNAUTHENTICATED / FORBIDDEN / NOT_FOUND / VERSION_CONFLICT / STATE_CONFLICT / IDEMPOTENCY_CONFLICT / TASK_IN_PROGRESS / DUPLICATE_KEY / CONTACT_ACCOUNT_EXISTS / INVALID_FILE / INVALID_OLD_PASSWORD / ALLOCATION_MISMATCH / BILL_GENERATION_CONFLICT / PRIMARY_PAYER_CONFLICT / RATE_LIMITED / INTERNAL_ERROR / SERVICE_UNAVAILABLE
      */
     code?: string;
     /**
@@ -129,6 +129,13 @@ export type CommunityResponse = {
     id: string;
     name: string;
     address?: string;
+};
+
+export type CommunityLastEditResponse = {
+    /**
+     * 三类台账记录 updatedAt 的最大值，ISO 8601 UTC
+     */
+    lastEditedAt: string;
 };
 
 export type CommunityUpdateRequest = {
@@ -507,9 +514,14 @@ export type OwnerNoticePage = PageInfo & {
 export type ConversationStatus = 'OPEN' | 'WAITING_OWNER' | 'WAITING_STAFF' | 'RESOLVED';
 
 /**
- * PAUSED 可与 AGENT_ACTIVE/HUMAN_TAKEOVER 叠加（独立控制状态）
+ * Conversation 持久化的底层控制状态；PAUSED 是独立叠加事实，通过 agentPaused 返回
  */
-export type ConversationControlState = 'AGENT_ACTIVE' | 'HUMAN_TAKEOVER' | 'PAUSED';
+export type ConversationControlState = 'AGENT_ACTIVE' | 'HUMAN_TAKEOVER';
+
+/**
+ * 列表/统计筛选值；AGENT_ACTIVE/HUMAN_TAKEOVER 按底层状态过滤，PAUSED 匹配适用客服 Agent、Owner 或 Conversation scope 中任一 PAUSED 事实
+ */
+export type ConversationControlStateFilter = 'AGENT_ACTIVE' | 'HUMAN_TAKEOVER' | 'PAUSED';
 
 export type SenderType = 'OWNER' | 'STAFF' | 'AGENT' | 'SYSTEM';
 
@@ -518,12 +530,78 @@ export type SenderType = 'OWNER' | 'STAFF' | 'AGENT' | 'SYSTEM';
  */
 export type MessageChannel = 'OWNER_WEB' | 'PHONE' | 'WECHAT' | 'OFFLINE' | 'OTHER';
 
+/**
+ * 员工新建会话来源；不允许 OWNER_WEB（FR-CS-014、BR-037）
+ */
+export type StaffConversationChannel = 'PHONE' | 'WECHAT' | 'OFFLINE' | 'OTHER';
+
+/**
+ * 管理端客服会话统计（FR-CS-011、AC-047、BR-034）。统计与列表相同的显式筛选并覆盖完整授权结果集， 不受分页影响；会话按最早 OWNER 入站消息的 Asia/Shanghai 日期归入 statDate cohort （窗口 [statDate 00:00, 次日 00:00)），无 OWNER 入站消息的会话不进入该日 cohort。 最早 OWNER Message 按 createdAt 升序、时间相同按 Message UUID 升序稳定确定。 各计数为各自谓词的独立统计，加和不承诺等于 totalCount。
+ */
+export type ConversationStatisticsResponse = {
+    /**
+     * 统计 cohort 的 Asia/Shanghai 日期；省略请求参数时为请求时上海当日
+     */
+    statDate: string;
+    timeZone: 'Asia/Shanghai';
+    /**
+     * 本次统计的唯一服务端时点；状态指标来自同一一致性数据库快照可见的当前状态，事件指标仅纳入快照可见且 createdAt <= asOf 的事实。历史 statDate 仅选择 cohort，不重建历史状态
+     */
+    asOf: string;
+    /**
+     * cohort 内符合当前筛选的会话总数
+     */
+    totalCount: number;
+    /**
+     * cohort 内 status=OPEN 的会话数（待处理口径，不含 WAITING_OWNER/WAITING_STAFF）
+     */
+    openCount: number;
+    /**
+     * cohort 内底层 controlState=HUMAN_TAKEOVER 的会话数；与 status/agentPaused 维度正交，PAUSED 叠加本身不改变该状态或增加该计数
+     */
+    humanTakeoverCount: number;
+    /**
+     * cohort 内 status=RESOLVED 的会话数
+     */
+    resolvedCount: number;
+    /**
+     * cohort 内截至 asOf 尚无首条人工 STAFF 回复的会话数；AGENT 回复不构成首响
+     */
+    unansweredCount: number;
+    /**
+     * 首响时长（最早 OWNER 入站消息至其后首条人工 STAFF 回复，排除 AGENT）的中位数，单位秒； 样本为偶数时取中间两个值的算术平均并保留小数。回复发生在 cohort 日期之后但早于 asOf 时回填原 statDate。 无合格样本时为 null 且样本数为 0（前端显示“暂无样本”），与查询失败区分
+     */
+    firstResponseMedianSeconds: number | null;
+    /**
+     * cohort 内符合当前筛选且截至 asOf 已有人工 STAFF 首响的会话样本数
+     */
+    firstResponseSampleCount: number;
+    /**
+     * 按最早 OWNER 入站消息的 MessageChannel 分组的会话数；枚举键全部显式返回，无会话的渠道为 0
+     */
+    sourceCounts: {
+        OWNER_WEB: number;
+        PHONE: number;
+        WECHAT: number;
+        OFFLINE: number;
+        OTHER: number;
+    };
+    /**
+     * Intent 主题指标可用性；B04 按 D22 暂缓 Intent 写入与主题统计，固定 UNAVAILABLE。未来恢复时新增数据字段，不改变本枚举语义
+     */
+    intentTopicAvailability: 'UNAVAILABLE';
+};
+
 export type ConversationSummaryResponse = {
     id: string;
     ownerName?: string;
     unitName?: string;
     status: ConversationStatus;
     controlState: ConversationControlState;
+    /**
+     * 适用的客服 Agent、Owner 或 Conversation scope 中至少存在一条 PAUSED AgentControl 记录
+     */
+    agentPaused: boolean;
     lastMessageAt: string;
     lastMessagePreview?: string;
 };
@@ -570,6 +648,10 @@ export type ConversationDetailResponse = {
     id: string;
     status: ConversationStatus;
     controlState: ConversationControlState;
+    /**
+     * 适用的客服 Agent、Owner 或 Conversation scope 中至少存在一条 PAUSED AgentControl 记录
+     */
+    agentPaused: boolean;
     ownerName?: string;
     unitName?: string;
     messages: Array<MessageResponse>;
@@ -604,6 +686,16 @@ export type OwnerConversationCreateRequest = {
     unitId?: string;
     content: string;
     attachmentIds?: Array<string>;
+};
+
+export type StaffConversationCreateRequest = {
+    ownerAccountId: string;
+    /**
+     * 可选；提供时必须是该业主当前有效绑定房屋
+     */
+    unitId?: string;
+    channel: StaffConversationChannel;
+    content: string;
 };
 
 export type OwnerMessageCreateRequest = {
@@ -641,6 +733,10 @@ export type WorkOrderCreateRequest = {
     category?: string;
     description: string;
     contactPhone: string;
+};
+
+export type WorkOrderFromConversationCreateRequest = WorkOrderCreateRequest & {
+    sourceMessageId: string;
 };
 
 export type WorkOrderResponse = {
@@ -2359,6 +2455,10 @@ export type InternalLoginErrors = {
      * RFC 9457 错误响应
      */
     429: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type InternalLoginError = InternalLoginErrors[keyof InternalLoginErrors];
@@ -2384,6 +2484,10 @@ export type InternalLogoutErrors = {
      * RFC 9457 错误响应
      */
     401: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type InternalLogoutError = InternalLogoutErrors[keyof InternalLogoutErrors];
@@ -2409,6 +2513,10 @@ export type InternalMeErrors = {
      * RFC 9457 错误响应
      */
     401: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type InternalMeError = InternalMeErrors[keyof InternalMeErrors];
@@ -2438,6 +2546,10 @@ export type ChangeOwnPasswordErrors = {
      * RFC 9457 错误响应
      */
     401: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type ChangeOwnPasswordError = ChangeOwnPasswordErrors[keyof ChangeOwnPasswordErrors];
@@ -2467,6 +2579,10 @@ export type OwnerLoginErrors = {
      * RFC 9457 错误响应
      */
     429: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type OwnerLoginError = OwnerLoginErrors[keyof OwnerLoginErrors];
@@ -2492,6 +2608,10 @@ export type OwnerLogoutErrors = {
      * RFC 9457 错误响应
      */
     401: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type OwnerLogoutError = OwnerLogoutErrors[keyof OwnerLogoutErrors];
@@ -2517,6 +2637,10 @@ export type OwnerMeErrors = {
      * RFC 9457 错误响应
      */
     401: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type OwnerMeError = OwnerMeErrors[keyof OwnerMeErrors];
@@ -2560,6 +2684,10 @@ export type ListInternalAccountsErrors = {
      * RFC 9457 错误响应
      */
     403: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type ListInternalAccountsError = ListInternalAccountsErrors[keyof ListInternalAccountsErrors];
@@ -2597,6 +2725,10 @@ export type CreateInternalAccountErrors = {
      * 用户名重复 code=DUPLICATE_KEY
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type CreateInternalAccountError = CreateInternalAccountErrors[keyof CreateInternalAccountErrors];
@@ -2624,6 +2756,10 @@ export type GetInternalAccountErrors = {
      * RFC 9457 错误响应
      */
     404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type GetInternalAccountError = GetInternalAccountErrors[keyof GetInternalAccountErrors];
@@ -2655,6 +2791,10 @@ export type UpdateInternalAccountErrors = {
      * RFC 9457 错误响应
      */
     404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type UpdateInternalAccountError = UpdateInternalAccountErrors[keyof UpdateInternalAccountErrors];
@@ -2686,6 +2826,10 @@ export type ResetInternalPasswordErrors = {
      * RFC 9457 错误响应
      */
     404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type ResetInternalPasswordError = ResetInternalPasswordErrors[keyof ResetInternalPasswordErrors];
@@ -2713,6 +2857,10 @@ export type DisableInternalAccountErrors = {
      * RFC 9457 错误响应
      */
     404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type DisableInternalAccountError = DisableInternalAccountErrors[keyof DisableInternalAccountErrors];
@@ -2740,6 +2888,10 @@ export type EnableInternalAccountErrors = {
      * RFC 9457 错误响应
      */
     404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type EnableInternalAccountError = EnableInternalAccountErrors[keyof EnableInternalAccountErrors];
@@ -2765,6 +2917,10 @@ export type GetCommunityErrors = {
      * RFC 9457 错误响应
      */
     401: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type GetCommunityError = GetCommunityErrors[keyof GetCommunityErrors];
@@ -2785,6 +2941,15 @@ export type UpdateCommunityData = {
     url: '/community';
 };
 
+export type UpdateCommunityErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type UpdateCommunityError = UpdateCommunityErrors[keyof UpdateCommunityErrors];
+
 export type UpdateCommunityResponses = {
     /**
      * 更新成功
@@ -2793,6 +2958,43 @@ export type UpdateCommunityResponses = {
 };
 
 export type UpdateCommunityResponse = UpdateCommunityResponses[keyof UpdateCommunityResponses];
+
+export type GetCommunityLastEditData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/community/last-edit';
+};
+
+export type GetCommunityLastEditErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    500: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetCommunityLastEditError = GetCommunityLastEditErrors[keyof GetCommunityLastEditErrors];
+
+export type GetCommunityLastEditResponses = {
+    /**
+     * 台账最近编辑时间
+     */
+    200: CommunityLastEditResponse;
+};
+
+export type GetCommunityLastEditResponse = GetCommunityLastEditResponses[keyof GetCommunityLastEditResponses];
 
 export type ListBuildingsData = {
     body?: never;
@@ -2806,6 +3008,10 @@ export type ListBuildingsErrors = {
      * RFC 9457 错误响应
      */
     401: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type ListBuildingsError = ListBuildingsErrors[keyof ListBuildingsErrors];
@@ -2831,6 +3037,10 @@ export type CreateBuildingErrors = {
      * 名称或编码重复 code=DUPLICATE_KEY
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type CreateBuildingError = CreateBuildingErrors[keyof CreateBuildingErrors];
@@ -2852,6 +3062,15 @@ export type UpdateBuildingData = {
     query?: never;
     url: '/buildings/{buildingId}';
 };
+
+export type UpdateBuildingErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type UpdateBuildingError = UpdateBuildingErrors[keyof UpdateBuildingErrors];
 
 export type UpdateBuildingResponses = {
     /**
@@ -2888,6 +3107,10 @@ export type ListUnitsErrors = {
      * RFC 9457 错误响应
      */
     401: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type ListUnitsError = ListUnitsErrors[keyof ListUnitsErrors];
@@ -2913,6 +3136,10 @@ export type CreateUnitErrors = {
      * 编号重复 code=DUPLICATE_KEY
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type CreateUnitError = CreateUnitErrors[keyof CreateUnitErrors];
@@ -2934,6 +3161,15 @@ export type UpdateUnitData = {
     query?: never;
     url: '/units/{unitId}';
 };
+
+export type UpdateUnitErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type UpdateUnitError = UpdateUnitErrors[keyof UpdateUnitErrors];
 
 export type UpdateUnitResponses = {
     /**
@@ -2964,6 +3200,15 @@ export type ListOwnerContactsData = {
     url: '/owner-contacts';
 };
 
+export type ListOwnerContactsErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListOwnerContactsError = ListOwnerContactsErrors[keyof ListOwnerContactsErrors];
+
 export type ListOwnerContactsResponses = {
     /**
      * 联系人分页列表
@@ -2985,6 +3230,10 @@ export type CreateOwnerContactErrors = {
      * 手机号重复 code=DUPLICATE_KEY
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type CreateOwnerContactError = CreateOwnerContactErrors[keyof CreateOwnerContactErrors];
@@ -3006,6 +3255,15 @@ export type UpdateOwnerContactData = {
     query?: never;
     url: '/owner-contacts/{contactId}';
 };
+
+export type UpdateOwnerContactErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type UpdateOwnerContactError = UpdateOwnerContactErrors[keyof UpdateOwnerContactErrors];
 
 export type UpdateOwnerContactResponses = {
     /**
@@ -3036,6 +3294,15 @@ export type ListOwnerAccountsData = {
     url: '/owner-accounts';
 };
 
+export type ListOwnerAccountsErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListOwnerAccountsError = ListOwnerAccountsErrors[keyof ListOwnerAccountsErrors];
+
 export type ListOwnerAccountsResponses = {
     /**
      * 业主账号分页列表
@@ -3061,6 +3328,10 @@ export type GetOwnerAccountStatisticsErrors = {
      * RFC 9457 错误响应
      */
     500: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type GetOwnerAccountStatisticsError = GetOwnerAccountStatisticsErrors[keyof GetOwnerAccountStatisticsErrors];
@@ -3086,6 +3357,10 @@ export type CreateOwnerAccountErrors = {
      * 手机号重复 code=DUPLICATE_KEY；联系人已有业主账号（决策 8：一个联系人最多一个业主账号，含停用）code=CONTACT_ACCOUNT_EXISTS
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type CreateOwnerAccountError = CreateOwnerAccountErrors[keyof CreateOwnerAccountErrors];
@@ -3107,6 +3382,15 @@ export type GetOwnerAccountData = {
     query?: never;
     url: '/owner-accounts/{ownerAccountId}';
 };
+
+export type GetOwnerAccountErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetOwnerAccountError = GetOwnerAccountErrors[keyof GetOwnerAccountErrors];
 
 export type GetOwnerAccountResponses = {
     /**
@@ -3139,6 +3423,10 @@ export type UpdateOwnerAccountErrors = {
      * 手机号已占用（DUPLICATE_KEY）或并发版本冲突（VERSION_CONFLICT）
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type UpdateOwnerAccountError = UpdateOwnerAccountErrors[keyof UpdateOwnerAccountErrors];
@@ -3170,6 +3458,10 @@ export type ResetOwnerPasswordErrors = {
      * RFC 9457 错误响应
      */
     404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type ResetOwnerPasswordError = ResetOwnerPasswordErrors[keyof ResetOwnerPasswordErrors];
@@ -3192,6 +3484,15 @@ export type DisableOwnerAccountData = {
     url: '/owner-accounts/{ownerAccountId}/disable';
 };
 
+export type DisableOwnerAccountErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type DisableOwnerAccountError = DisableOwnerAccountErrors[keyof DisableOwnerAccountErrors];
+
 export type DisableOwnerAccountResponses = {
     /**
      * 已停用
@@ -3210,6 +3511,15 @@ export type EnableOwnerAccountData = {
     url: '/owner-accounts/{ownerAccountId}/enable';
 };
 
+export type EnableOwnerAccountErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type EnableOwnerAccountError = EnableOwnerAccountErrors[keyof EnableOwnerAccountErrors];
+
 export type EnableOwnerAccountResponses = {
     /**
      * 已启用
@@ -3227,6 +3537,15 @@ export type ListUnitBindingsData = {
     query?: never;
     url: '/units/{unitId}/bindings';
 };
+
+export type ListUnitBindingsErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListUnitBindingsError = ListUnitBindingsErrors[keyof ListUnitBindingsErrors];
 
 export type ListUnitBindingsResponses = {
     /**
@@ -3251,6 +3570,10 @@ export type CreateBindingErrors = {
      * 责任人变更冲突 code=PRIMARY_PAYER_CONFLICT
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type CreateBindingError = CreateBindingErrors[keyof CreateBindingErrors];
@@ -3273,6 +3596,15 @@ export type UpdateBindingData = {
     url: '/bindings/{bindingId}';
 };
 
+export type UpdateBindingErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type UpdateBindingError = UpdateBindingErrors[keyof UpdateBindingErrors];
+
 export type UpdateBindingResponses = {
     /**
      * 变更成功
@@ -3291,6 +3623,15 @@ export type TerminateBindingData = {
     url: '/bindings/{bindingId}/terminate';
 };
 
+export type TerminateBindingErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type TerminateBindingError = TerminateBindingErrors[keyof TerminateBindingErrors];
+
 export type TerminateBindingResponses = {
     /**
      * 关系已结束
@@ -3306,6 +3647,15 @@ export type DownloadImportTemplateData = {
     query?: never;
     url: '/imports/template';
 };
+
+export type DownloadImportTemplateErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type DownloadImportTemplateError = DownloadImportTemplateErrors[keyof DownloadImportTemplateErrors];
 
 export type DownloadImportTemplateResponses = {
     /**
@@ -3345,6 +3695,10 @@ export type ListImportBatchesErrors = {
      * RFC 9457 错误响应
      */
     403: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type ListImportBatchesError = ListImportBatchesErrors[keyof ListImportBatchesErrors];
@@ -3375,6 +3729,10 @@ export type UploadImportErrors = {
      * 文件类型/大小不符合限制 code=INVALID_FILE；模板版本/列头结构不支持 code=UNSUPPORTED_TEMPLATE
      */
     400: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type UploadImportError = UploadImportErrors[keyof UploadImportErrors];
@@ -3413,6 +3771,10 @@ export type PreviewImportMappingErrors = {
      * RFC 9457 错误响应
      */
     403: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type PreviewImportMappingError = PreviewImportMappingErrors[keyof PreviewImportMappingErrors];
@@ -3440,6 +3802,10 @@ export type GetImportBatchErrors = {
      * RFC 9457 错误响应
      */
     404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type GetImportBatchError = GetImportBatchErrors[keyof GetImportBatchErrors];
@@ -3471,6 +3837,19 @@ export type ListImportErrorsData = {
     url: '/imports/{importBatchId}/errors';
 };
 
+export type ListImportErrorsErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListImportErrorsError = ListImportErrorsErrors[keyof ListImportErrorsErrors];
+
 export type ListImportErrorsResponses = {
     /**
      * 错误分页列表
@@ -3488,6 +3867,15 @@ export type DownloadImportErrorReportData = {
     query?: never;
     url: '/imports/{importBatchId}/errors/report';
 };
+
+export type DownloadImportErrorReportErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type DownloadImportErrorReportError = DownloadImportErrorReportErrors[keyof DownloadImportErrorReportErrors];
 
 export type DownloadImportErrorReportResponses = {
     /**
@@ -3512,6 +3900,10 @@ export type RevalidateImportErrors = {
      * 状态不允许重新校验 code=STATE_CONFLICT
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type RevalidateImportError = RevalidateImportErrors[keyof RevalidateImportErrors];
@@ -3545,6 +3937,10 @@ export type ConfirmImportErrors = {
      * RFC 9457 错误响应
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type ConfirmImportError = ConfirmImportErrors[keyof ConfirmImportErrors];
@@ -3571,9 +3967,26 @@ export type ListKnowledgeArticlesData = {
          */
         limit?: number;
         status?: KnowledgeArticleStatus;
+        /**
+         * 搜索文章标题与正文；服务端去首尾空白后按大小写不敏感的字面子串匹配。 空白值等同未提供筛选；不得持久化、记录或在响应中回显查询词（FR-CS-012、BR-035）。
+         */
+        keyword?: string;
+        /**
+         * 按现有 category 字符串精确匹配；不创建新分类字典（FR-CS-012、BR-035）。
+         */
+        category?: string;
     };
     url: '/knowledge/articles';
 };
+
+export type ListKnowledgeArticlesErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListKnowledgeArticlesError = ListKnowledgeArticlesErrors[keyof ListKnowledgeArticlesErrors];
 
 export type ListKnowledgeArticlesResponses = {
     /**
@@ -3590,6 +4003,15 @@ export type CreateKnowledgeArticleData = {
     query?: never;
     url: '/knowledge/articles';
 };
+
+export type CreateKnowledgeArticleErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type CreateKnowledgeArticleError = CreateKnowledgeArticleErrors[keyof CreateKnowledgeArticleErrors];
 
 export type CreateKnowledgeArticleResponses = {
     /**
@@ -3609,6 +4031,15 @@ export type GetKnowledgeArticleData = {
     url: '/knowledge/articles/{articleId}';
 };
 
+export type GetKnowledgeArticleErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetKnowledgeArticleError = GetKnowledgeArticleErrors[keyof GetKnowledgeArticleErrors];
+
 export type GetKnowledgeArticleResponses = {
     /**
      * 条目详情
@@ -3626,6 +4057,15 @@ export type UpdateKnowledgeArticleData = {
     query?: never;
     url: '/knowledge/articles/{articleId}';
 };
+
+export type UpdateKnowledgeArticleErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type UpdateKnowledgeArticleError = UpdateKnowledgeArticleErrors[keyof UpdateKnowledgeArticleErrors];
 
 export type UpdateKnowledgeArticleResponses = {
     /**
@@ -3650,6 +4090,10 @@ export type PublishKnowledgeArticleErrors = {
      * RFC 9457 错误响应
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type PublishKnowledgeArticleError = PublishKnowledgeArticleErrors[keyof PublishKnowledgeArticleErrors];
@@ -3671,6 +4115,15 @@ export type DisableKnowledgeArticleData = {
     query?: never;
     url: '/knowledge/articles/{articleId}/disable';
 };
+
+export type DisableKnowledgeArticleErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type DisableKnowledgeArticleError = DisableKnowledgeArticleErrors[keyof DisableKnowledgeArticleErrors];
 
 export type DisableKnowledgeArticleResponses = {
     /**
@@ -3694,7 +4147,7 @@ export type ListConversationsData = {
          */
         limit?: number;
         status?: ConversationStatus;
-        controlState?: ConversationControlState;
+        controlState?: ConversationControlStateFilter;
         /**
          * 业主姓名/房屋/消息关键词
          */
@@ -3702,6 +4155,15 @@ export type ListConversationsData = {
     };
     url: '/conversations';
 };
+
+export type ListConversationsErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListConversationsError = ListConversationsErrors[keyof ListConversationsErrors];
 
 export type ListConversationsResponses = {
     /**
@@ -3711,6 +4173,109 @@ export type ListConversationsResponses = {
 };
 
 export type ListConversationsResponse = ListConversationsResponses[keyof ListConversationsResponses];
+
+export type CreateStaffConversationData = {
+    body: StaffConversationCreateRequest;
+    headers: {
+        /**
+         * 幂等键（≤64 字符）；同键同载荷返回首次结果，同键不同载荷 409
+         */
+        'Idempotency-Key': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/conversations';
+};
+
+export type CreateStaffConversationErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type CreateStaffConversationError = CreateStaffConversationErrors[keyof CreateStaffConversationErrors];
+
+export type CreateStaffConversationResponses = {
+    /**
+     * 会话和首条 STAFF 消息已创建
+     */
+    201: ConversationDetailResponse;
+};
+
+export type CreateStaffConversationResponse = CreateStaffConversationResponses[keyof CreateStaffConversationResponses];
+
+export type GetConversationStatisticsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * 统计 cohort 的 Asia/Shanghai 日期；省略时为请求时上海当日
+         */
+        statDate?: string;
+        status?: ConversationStatus;
+        controlState?: ConversationControlStateFilter;
+        /**
+         * 业主姓名/房屋/消息关键词（与列表一致；不回显、不持久化、不写入应用或 Nginx 日志，见 D15）
+         */
+        keyword?: string;
+    };
+    url: '/conversations/statistics';
+};
+
+export type GetConversationStatisticsErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    500: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetConversationStatisticsError = GetConversationStatisticsErrors[keyof GetConversationStatisticsErrors];
+
+export type GetConversationStatisticsResponses = {
+    /**
+     * 对话统计
+     */
+    200: ConversationStatisticsResponse;
+};
+
+export type GetConversationStatisticsResponse = GetConversationStatisticsResponses[keyof GetConversationStatisticsResponses];
 
 export type GetConversationData = {
     body?: never;
@@ -3726,6 +4291,10 @@ export type GetConversationErrors = {
      * RFC 9457 错误响应
      */
     404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type GetConversationError = GetConversationErrors[keyof GetConversationErrors];
@@ -3739,6 +4308,59 @@ export type GetConversationResponses = {
 
 export type GetConversationResponse = GetConversationResponses[keyof GetConversationResponses];
 
+export type CreateWorkOrderFromConversationData = {
+    body: WorkOrderFromConversationCreateRequest;
+    headers: {
+        /**
+         * 幂等键（≤64 字符）；同键同载荷返回首次结果，同键不同载荷 409
+         */
+        'Idempotency-Key': string;
+    };
+    path: {
+        conversationId: string;
+    };
+    query?: never;
+    url: '/conversations/{conversationId}/work-orders';
+};
+
+export type CreateWorkOrderFromConversationErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type CreateWorkOrderFromConversationError = CreateWorkOrderFromConversationErrors[keyof CreateWorkOrderFromConversationErrors];
+
+export type CreateWorkOrderFromConversationResponses = {
+    /**
+     * 工单已创建并关联来源消息
+     */
+    201: WorkOrderResponse;
+};
+
+export type CreateWorkOrderFromConversationResponse = CreateWorkOrderFromConversationResponses[keyof CreateWorkOrderFromConversationResponses];
+
 export type CreateStaffMessageData = {
     body: StaffMessageCreateRequest;
     path: {
@@ -3747,6 +4369,15 @@ export type CreateStaffMessageData = {
     query?: never;
     url: '/conversations/{conversationId}/messages';
 };
+
+export type CreateStaffMessageErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type CreateStaffMessageError = CreateStaffMessageErrors[keyof CreateStaffMessageErrors];
 
 export type CreateStaffMessageResponses = {
     /**
@@ -3771,6 +4402,10 @@ export type TakeoverConversationErrors = {
      * 已由他人接管 code=STATE_CONFLICT
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type TakeoverConversationError = TakeoverConversationErrors[keyof TakeoverConversationErrors];
@@ -3792,6 +4427,15 @@ export type ReleaseConversationData = {
     query?: never;
     url: '/conversations/{conversationId}/release';
 };
+
+export type ReleaseConversationErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ReleaseConversationError = ReleaseConversationErrors[keyof ReleaseConversationErrors];
 
 export type ReleaseConversationResponses = {
     /**
@@ -3826,6 +4470,10 @@ export type PreviewOwnerNotificationBatchErrors = {
      * 筛选 ID 不存在或不属于当前 Tenant/Community，统一隐藏
      */
     404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type PreviewOwnerNotificationBatchError = PreviewOwnerNotificationBatchErrors[keyof PreviewOwnerNotificationBatchErrors];
@@ -3877,6 +4525,10 @@ export type CreateOwnerNotificationBatchErrors = {
      * NOTIFICATION_RATE_LIMITED；不足 10 分钟，按 Retry-After 秒数再试
      */
     429: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type CreateOwnerNotificationBatchError = CreateOwnerNotificationBatchErrors[keyof CreateOwnerNotificationBatchErrors];
@@ -3912,6 +4564,10 @@ export type GetOwnerNotificationBatchErrors = {
      * RFC 9457 错误响应
      */
     404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type GetOwnerNotificationBatchError = GetOwnerNotificationBatchErrors[keyof GetOwnerNotificationBatchErrors];
@@ -3950,6 +4606,10 @@ export type ListOwnerNoticesErrors = {
      * RFC 9457 错误响应
      */
     403: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type ListOwnerNoticesError = ListOwnerNoticesErrors[keyof ListOwnerNoticesErrors];
@@ -3979,6 +4639,15 @@ export type ListOwnerConversationsData = {
     url: '/owner/conversations';
 };
 
+export type ListOwnerConversationsErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListOwnerConversationsError = ListOwnerConversationsErrors[keyof ListOwnerConversationsErrors];
+
 export type ListOwnerConversationsResponses = {
     /**
      * 对话分页列表
@@ -3994,6 +4663,15 @@ export type CreateOwnerConversationData = {
     query?: never;
     url: '/owner/conversations';
 };
+
+export type CreateOwnerConversationErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type CreateOwnerConversationError = CreateOwnerConversationErrors[keyof CreateOwnerConversationErrors];
 
 export type CreateOwnerConversationResponses = {
     /**
@@ -4018,6 +4696,10 @@ export type GetOwnerConversationErrors = {
      * 非本人对话 code=FORBIDDEN
      */
     403: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type GetOwnerConversationError = GetOwnerConversationErrors[keyof GetOwnerConversationErrors];
@@ -4039,6 +4721,15 @@ export type CreateOwnerMessageData = {
     query?: never;
     url: '/owner/conversations/{conversationId}/messages';
 };
+
+export type CreateOwnerMessageErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type CreateOwnerMessageError = CreateOwnerMessageErrors[keyof CreateOwnerMessageErrors];
 
 export type CreateOwnerMessageResponses = {
     /**
@@ -4072,6 +4763,15 @@ export type ListWorkOrdersData = {
     url: '/work-orders';
 };
 
+export type ListWorkOrdersErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListWorkOrdersError = ListWorkOrdersErrors[keyof ListWorkOrdersErrors];
+
 export type ListWorkOrdersResponses = {
     /**
      * 工单分页列表
@@ -4103,6 +4803,10 @@ export type CreateWorkOrderErrors = {
      * 幂等键同键异载荷，或相同请求仍在处理中
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type CreateWorkOrderError = CreateWorkOrderErrors[keyof CreateWorkOrderErrors];
@@ -4136,6 +4840,10 @@ export type GetWorkOrderStatisticsErrors = {
      * RFC 9457 错误响应
      */
     500: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type GetWorkOrderStatisticsError = GetWorkOrderStatisticsErrors[keyof GetWorkOrderStatisticsErrors];
@@ -4163,6 +4871,10 @@ export type GetWorkOrderErrors = {
      * RFC 9457 错误响应
      */
     404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type GetWorkOrderError = GetWorkOrderErrors[keyof GetWorkOrderErrors];
@@ -4195,6 +4907,10 @@ export type UploadWorkOrderAttachmentsErrors = {
      * 文件类型或数量/大小超限 code=INVALID_FILE
      */
     400: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type UploadWorkOrderAttachmentsError = UploadWorkOrderAttachmentsErrors[keyof UploadWorkOrderAttachmentsErrors];
@@ -4232,6 +4948,10 @@ export type AssignWorkOrderErrors = {
      * RFC 9457 错误响应
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type AssignWorkOrderError = AssignWorkOrderErrors[keyof AssignWorkOrderErrors];
@@ -4279,6 +4999,10 @@ export type BatchAssignWorkOrdersErrors = {
      * 相同键异载荷或同一批次正在执行
      */
     409: BatchAssignmentConflictProblem;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type BatchAssignWorkOrdersError = BatchAssignWorkOrdersErrors[keyof BatchAssignWorkOrdersErrors];
@@ -4318,6 +5042,10 @@ export type GetWorkOrderAssignmentBatchErrors = {
      * RFC 9457 错误响应
      */
     404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type GetWorkOrderAssignmentBatchError = GetWorkOrderAssignmentBatchErrors[keyof GetWorkOrderAssignmentBatchErrors];
@@ -4351,6 +5079,10 @@ export type InspectWorkOrderErrors = {
      * RFC 9457 错误响应
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type InspectWorkOrderError = InspectWorkOrderErrors[keyof InspectWorkOrderErrors];
@@ -4394,6 +5126,10 @@ export type ConfirmWorkOrderReopenErrors = {
      * RFC 9457 错误响应
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type ConfirmWorkOrderReopenError = ConfirmWorkOrderReopenErrors[keyof ConfirmWorkOrderReopenErrors];
@@ -4431,6 +5167,10 @@ export type CancelWorkOrderErrors = {
      * RFC 9457 错误响应
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type CancelWorkOrderError = CancelWorkOrderErrors[keyof CancelWorkOrderErrors];
@@ -4464,6 +5204,10 @@ export type RejectWorkOrderErrors = {
      * RFC 9457 错误响应
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type RejectWorkOrderError = RejectWorkOrderErrors[keyof RejectWorkOrderErrors];
@@ -4492,6 +5236,15 @@ export type SetExpectedCompletionData = {
     url: '/work-orders/{workOrderId}/expected-completion';
 };
 
+export type SetExpectedCompletionErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type SetExpectedCompletionError = SetExpectedCompletionErrors[keyof SetExpectedCompletionErrors];
+
 export type SetExpectedCompletionResponses = {
     /**
      * 已更新
@@ -4509,6 +5262,15 @@ export type GetWorkOrderTimeoutSettingsData = {
     query?: never;
     url: '/work-orders/{workOrderId}/timeout-settings';
 };
+
+export type GetWorkOrderTimeoutSettingsErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetWorkOrderTimeoutSettingsError = GetWorkOrderTimeoutSettingsErrors[keyof GetWorkOrderTimeoutSettingsErrors];
 
 export type GetWorkOrderTimeoutSettingsResponses = {
     /**
@@ -4533,6 +5295,15 @@ export type UpdateWorkOrderTimeoutSettingsData = {
     query?: never;
     url: '/work-orders/{workOrderId}/timeout-settings';
 };
+
+export type UpdateWorkOrderTimeoutSettingsErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type UpdateWorkOrderTimeoutSettingsError = UpdateWorkOrderTimeoutSettingsErrors[keyof UpdateWorkOrderTimeoutSettingsErrors];
 
 export type UpdateWorkOrderTimeoutSettingsResponses = {
     /**
@@ -4560,6 +5331,15 @@ export type ListMyRepairWorkOrdersData = {
     url: '/repair/work-orders';
 };
 
+export type ListMyRepairWorkOrdersErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListMyRepairWorkOrdersError = ListMyRepairWorkOrdersErrors[keyof ListMyRepairWorkOrdersErrors];
+
 export type ListMyRepairWorkOrdersResponses = {
     /**
      * 我的工单分页列表
@@ -4583,6 +5363,10 @@ export type GetRepairWorkOrderErrors = {
      * 工单不存在或非分配给本人 code=NOT_FOUND
      */
     404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type GetRepairWorkOrderError = GetRepairWorkOrderErrors[keyof GetRepairWorkOrderErrors];
@@ -4620,6 +5404,10 @@ export type AcceptWorkOrderErrors = {
      * RFC 9457 错误响应
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type AcceptWorkOrderError = AcceptWorkOrderErrors[keyof AcceptWorkOrderErrors];
@@ -4657,6 +5445,10 @@ export type RejectAssignmentErrors = {
      * RFC 9457 错误响应
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type RejectAssignmentError = RejectAssignmentErrors[keyof RejectAssignmentErrors];
@@ -4684,6 +5476,10 @@ export type AddRepairProgressErrors = {
      * 工单不存在或非分配给本人 code=NOT_FOUND
      */
     404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type AddRepairProgressError = AddRepairProgressErrors[keyof AddRepairProgressErrors];
@@ -4721,6 +5517,10 @@ export type CompleteWorkOrderErrors = {
      * RFC 9457 错误响应
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type CompleteWorkOrderError = CompleteWorkOrderErrors[keyof CompleteWorkOrderErrors];
@@ -4761,6 +5561,10 @@ export type UploadRepairWorkOrderAttachmentsErrors = {
      * 工单不存在 code=NOT_FOUND
      */
     404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type UploadRepairWorkOrderAttachmentsError = UploadRepairWorkOrderAttachmentsErrors[keyof UploadRepairWorkOrderAttachmentsErrors];
@@ -4780,6 +5584,15 @@ export type GetOwnerDashboardSummaryData = {
     query?: never;
     url: '/owner/dashboard-summary';
 };
+
+export type GetOwnerDashboardSummaryErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetOwnerDashboardSummaryError = GetOwnerDashboardSummaryErrors[keyof GetOwnerDashboardSummaryErrors];
 
 export type GetOwnerDashboardSummaryResponses = {
     /**
@@ -4807,6 +5620,15 @@ export type ListOwnerWorkOrdersData = {
     url: '/owner/work-orders';
 };
 
+export type ListOwnerWorkOrdersErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListOwnerWorkOrdersError = ListOwnerWorkOrdersErrors[keyof ListOwnerWorkOrdersErrors];
+
 export type ListOwnerWorkOrdersResponses = {
     /**
      * 报修分页列表
@@ -4828,6 +5650,15 @@ export type CreateOwnerWorkOrderData = {
     query?: never;
     url: '/owner/work-orders';
 };
+
+export type CreateOwnerWorkOrderErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type CreateOwnerWorkOrderError = CreateOwnerWorkOrderErrors[keyof CreateOwnerWorkOrderErrors];
 
 export type CreateOwnerWorkOrderResponses = {
     /**
@@ -4852,6 +5683,10 @@ export type GetOwnerWorkOrderErrors = {
      * 不存在或无权访问的工单统一返回 code=NOT_FOUND
      */
     404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type GetOwnerWorkOrderError = GetOwnerWorkOrderErrors[keyof GetOwnerWorkOrderErrors];
@@ -4880,6 +5715,15 @@ export type RequestCancelWorkOrderData = {
     url: '/owner/work-orders/{workOrderId}/cancel-request';
 };
 
+export type RequestCancelWorkOrderErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type RequestCancelWorkOrderError = RequestCancelWorkOrderErrors[keyof RequestCancelWorkOrderErrors];
+
 export type RequestCancelWorkOrderResponses = {
     /**
      * 取消申请已提交，等待物业确认
@@ -4903,6 +5747,15 @@ export type SubmitOwnerFeedbackData = {
     query?: never;
     url: '/owner/work-orders/{workOrderId}/feedback';
 };
+
+export type SubmitOwnerFeedbackErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type SubmitOwnerFeedbackError = SubmitOwnerFeedbackErrors[keyof SubmitOwnerFeedbackErrors];
 
 export type SubmitOwnerFeedbackResponses = {
     /**
@@ -4929,6 +5782,10 @@ export type UploadOwnerWorkOrderAttachmentsErrors = {
      * 文件类型或数量/大小超限 code=INVALID_FILE
      */
     400: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type UploadOwnerWorkOrderAttachmentsError = UploadOwnerWorkOrderAttachmentsErrors[keyof UploadOwnerWorkOrderAttachmentsErrors];
@@ -4960,6 +5817,15 @@ export type ListChargeStandardsData = {
     url: '/charge-standards';
 };
 
+export type ListChargeStandardsErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListChargeStandardsError = ListChargeStandardsErrors[keyof ListChargeStandardsErrors];
+
 export type ListChargeStandardsResponses = {
     /**
      * 收费标准分页列表
@@ -4981,6 +5847,10 @@ export type CreateChargeStandardErrors = {
      * RFC 9457 错误响应
      */
     400: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type CreateChargeStandardError = CreateChargeStandardErrors[keyof CreateChargeStandardErrors];
@@ -5014,6 +5884,10 @@ export type UpdateChargeStandardErrors = {
      * 版本冲突 code=VERSION_CONFLICT
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type UpdateChargeStandardError = UpdateChargeStandardErrors[keyof UpdateChargeStandardErrors];
@@ -5047,6 +5921,10 @@ export type DisableChargeStandardErrors = {
      * 版本冲突 code=VERSION_CONFLICT
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type DisableChargeStandardError = DisableChargeStandardErrors[keyof DisableChargeStandardErrors];
@@ -5072,6 +5950,10 @@ export type PreviewBillsErrors = {
      * RFC 9457 错误响应
      */
     400: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type PreviewBillsError = PreviewBillsErrors[keyof PreviewBillsErrors];
@@ -5103,6 +5985,10 @@ export type GenerateBillsErrors = {
      * 含重复等异常项 code=BILL_GENERATION_CONFLICT
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type GenerateBillsError = GenerateBillsErrors[keyof GenerateBillsErrors];
@@ -5137,6 +6023,15 @@ export type ListBillsData = {
     url: '/bills';
 };
 
+export type ListBillsErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListBillsError = ListBillsErrors[keyof ListBillsErrors];
+
 export type ListBillsResponses = {
     /**
      * 账单分页列表
@@ -5160,6 +6055,10 @@ export type GetBillErrors = {
      * RFC 9457 错误响应
      */
     404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type GetBillError = GetBillErrors[keyof GetBillErrors];
@@ -5201,6 +6100,10 @@ export type CancelBillErrors = {
      * RFC 9457 错误响应
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type CancelBillError = CancelBillErrors[keyof CancelBillErrors];
@@ -5228,6 +6131,10 @@ export type GetCustomerServiceBillSummaryErrors = {
      * RFC 9457 错误响应
      */
     404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type GetCustomerServiceBillSummaryError = GetCustomerServiceBillSummaryErrors[keyof GetCustomerServiceBillSummaryErrors];
@@ -5263,6 +6170,10 @@ export type RegisterPaymentErrors = {
      * RFC 9457 错误响应
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type RegisterPaymentError = RegisterPaymentErrors[keyof RegisterPaymentErrors];
@@ -5290,6 +6201,10 @@ export type GetPaymentErrors = {
      * RFC 9457 错误响应
      */
     404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type GetPaymentError = GetPaymentErrors[keyof GetPaymentErrors];
@@ -5317,6 +6232,15 @@ export type CreatePaymentAdjustmentData = {
     query?: never;
     url: '/payments/{paymentId}/adjustments';
 };
+
+export type CreatePaymentAdjustmentErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type CreatePaymentAdjustmentError = CreatePaymentAdjustmentErrors[keyof CreatePaymentAdjustmentErrors];
 
 export type CreatePaymentAdjustmentResponses = {
     /**
@@ -5358,6 +6282,15 @@ export type ListArrearsData = {
     url: '/billing/arrears';
 };
 
+export type ListArrearsErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListArrearsError = ListArrearsErrors[keyof ListArrearsErrors];
+
 export type ListArrearsResponses = {
     /**
      * 欠费分页列表
@@ -5376,6 +6309,15 @@ export type GetCollectionRateStatsData = {
     };
     url: '/billing/stats/collection-rate';
 };
+
+export type GetCollectionRateStatsErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetCollectionRateStatsError = GetCollectionRateStatsErrors[keyof GetCollectionRateStatsErrors];
 
 export type GetCollectionRateStatsResponses = {
     /**
@@ -5403,6 +6345,15 @@ export type ListOwnerBillsData = {
     url: '/owner/bills';
 };
 
+export type ListOwnerBillsErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListOwnerBillsError = ListOwnerBillsErrors[keyof ListOwnerBillsErrors];
+
 export type ListOwnerBillsResponses = {
     /**
      * 账单分页列表
@@ -5426,6 +6377,10 @@ export type GetOwnerBillErrors = {
      * 非本人房屋账单 code=FORBIDDEN
      */
     403: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type GetOwnerBillError = GetOwnerBillErrors[keyof GetOwnerBillErrors];
@@ -5457,6 +6412,15 @@ export type ListCollectionTasksData = {
     url: '/collection-tasks';
 };
 
+export type ListCollectionTasksErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListCollectionTasksError = ListCollectionTasksErrors[keyof ListCollectionTasksErrors];
+
 export type ListCollectionTasksResponses = {
     /**
      * 催缴任务分页列表
@@ -5474,6 +6438,15 @@ export type GetCollectionTaskData = {
     query?: never;
     url: '/collection-tasks/{taskId}';
 };
+
+export type GetCollectionTaskErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetCollectionTaskError = GetCollectionTaskErrors[keyof GetCollectionTaskErrors];
 
 export type GetCollectionTaskResponses = {
     /**
@@ -5493,6 +6466,15 @@ export type ListRemindersData = {
     url: '/collection-tasks/{taskId}/reminders';
 };
 
+export type ListRemindersErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListRemindersError = ListRemindersErrors[keyof ListRemindersErrors];
+
 export type ListRemindersResponses = {
     /**
      * 提醒记录列表
@@ -5511,6 +6493,15 @@ export type SkipReminderData = {
     query?: never;
     url: '/collection-tasks/{taskId}/reminders/{reminderId}/skip';
 };
+
+export type SkipReminderErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type SkipReminderError = SkipReminderErrors[keyof SkipReminderErrors];
 
 export type SkipReminderResponses = {
     /**
@@ -5538,6 +6529,15 @@ export type ListPaymentPromisesData = {
     url: '/payment-promises';
 };
 
+export type ListPaymentPromisesErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListPaymentPromisesError = ListPaymentPromisesErrors[keyof ListPaymentPromisesErrors];
+
 export type ListPaymentPromisesResponses = {
     /**
      * 承诺分页列表
@@ -5562,6 +6562,15 @@ export type ListOwnerPaymentPromisesData = {
     };
     url: '/owner/payment-promises';
 };
+
+export type ListOwnerPaymentPromisesErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListOwnerPaymentPromisesError = ListOwnerPaymentPromisesErrors[keyof ListOwnerPaymentPromisesErrors];
 
 export type ListOwnerPaymentPromisesResponses = {
     /**
@@ -5589,6 +6598,15 @@ export type ListServiceDisputesData = {
     url: '/service-disputes';
 };
 
+export type ListServiceDisputesErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListServiceDisputesError = ListServiceDisputesErrors[keyof ListServiceDisputesErrors];
+
 export type ListServiceDisputesResponses = {
     /**
      * 争议分页列表
@@ -5606,6 +6624,15 @@ export type GetServiceDisputeData = {
     query?: never;
     url: '/service-disputes/{disputeId}';
 };
+
+export type GetServiceDisputeErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetServiceDisputeError = GetServiceDisputeErrors[keyof GetServiceDisputeErrors];
 
 export type GetServiceDisputeResponses = {
     /**
@@ -5636,6 +6663,10 @@ export type RequestCollectionRecoveryErrors = {
      * 无 ROLE-003 审批资格 code=FORBIDDEN
      */
     403: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type RequestCollectionRecoveryError = RequestCollectionRecoveryErrors[keyof RequestCollectionRecoveryErrors];
@@ -5670,6 +6701,15 @@ export type ListApprovalRequestsData = {
     url: '/approval-requests';
 };
 
+export type ListApprovalRequestsErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListApprovalRequestsError = ListApprovalRequestsErrors[keyof ListApprovalRequestsErrors];
+
 export type ListApprovalRequestsResponses = {
     /**
      * 审批分页列表
@@ -5693,6 +6733,10 @@ export type GetApprovalRequestErrors = {
      * RFC 9457 错误响应
      */
     404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type GetApprovalRequestError = GetApprovalRequestErrors[keyof GetApprovalRequestErrors];
@@ -5734,6 +6778,10 @@ export type ApproveApprovalRequestErrors = {
      * 已过期/已失效/对象状态变化 code=STATE_CONFLICT
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type ApproveApprovalRequestError = ApproveApprovalRequestErrors[keyof ApproveApprovalRequestErrors];
@@ -5762,6 +6810,15 @@ export type RejectApprovalRequestData = {
     url: '/approval-requests/{requestId}/reject';
 };
 
+export type RejectApprovalRequestErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type RejectApprovalRequestError = RejectApprovalRequestErrors[keyof RejectApprovalRequestErrors];
+
 export type RejectApprovalRequestResponses = {
     /**
      * 已拒绝
@@ -5785,6 +6842,15 @@ export type ReturnApprovalRequestData = {
     query?: never;
     url: '/approval-requests/{requestId}/return';
 };
+
+export type ReturnApprovalRequestErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ReturnApprovalRequestError = ReturnApprovalRequestErrors[keyof ReturnApprovalRequestErrors];
 
 export type ReturnApprovalRequestResponses = {
     /**
@@ -5815,6 +6881,10 @@ export type WithdrawApprovalRequestErrors = {
      * 非发起人 code=FORBIDDEN
      */
     403: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type WithdrawApprovalRequestError = WithdrawApprovalRequestErrors[keyof WithdrawApprovalRequestErrors];
@@ -5844,6 +6914,15 @@ export type ListAgentControlsData = {
     };
     url: '/agent-controls';
 };
+
+export type ListAgentControlsErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListAgentControlsError = ListAgentControlsErrors[keyof ListAgentControlsErrors];
 
 export type ListAgentControlsResponses = {
     /**
@@ -5876,6 +6955,10 @@ export type PauseAgentControlErrors = {
      * 版本冲突（并发 resume 后再 pause）
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type PauseAgentControlError = PauseAgentControlErrors[keyof PauseAgentControlErrors];
@@ -5911,6 +6994,10 @@ export type ResumeAgentControlErrors = {
      * 版本冲突（返回最新状态快照）
      */
     409: AgentControlConflictProblem;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type ResumeAgentControlError = ResumeAgentControlErrors[keyof ResumeAgentControlErrors];
@@ -5940,6 +7027,15 @@ export type ListFailedTasksData = {
     };
     url: '/failed-tasks';
 };
+
+export type ListFailedTasksErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListFailedTasksError = ListFailedTasksErrors[keyof ListFailedTasksErrors];
 
 export type ListFailedTasksResponses = {
     /**
@@ -5987,6 +7083,10 @@ export type TakeoverFailedTaskErrors = {
      *
      */
     409: FailedTaskConflictProblem;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type TakeoverFailedTaskError = TakeoverFailedTaskErrors[keyof TakeoverFailedTaskErrors];
@@ -6037,6 +7137,10 @@ export type RetryFailedTaskErrors = {
      *
      */
     409: FailedTaskConflictProblem;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type RetryFailedTaskError = RetryFailedTaskErrors[keyof RetryFailedTaskErrors];
@@ -6067,6 +7171,15 @@ export type ListMyWorkItemsData = {
     url: '/my-work-items';
 };
 
+export type ListMyWorkItemsErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListMyWorkItemsError = ListMyWorkItemsErrors[keyof ListMyWorkItemsErrors];
+
 export type ListMyWorkItemsResponses = {
     /**
      * 待办分页列表
@@ -6082,6 +7195,15 @@ export type GetDashboardSummaryData = {
     query?: never;
     url: '/dashboard/summary';
 };
+
+export type GetDashboardSummaryErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetDashboardSummaryError = GetDashboardSummaryErrors[keyof GetDashboardSummaryErrors];
 
 export type GetDashboardSummaryResponses = {
     /**
@@ -6121,6 +7243,15 @@ export type ListAuditEventsData = {
     };
     url: '/audit-events';
 };
+
+export type ListAuditEventsErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListAuditEventsError = ListAuditEventsErrors[keyof ListAuditEventsErrors];
 
 export type ListAuditEventsResponses = {
     /**
@@ -6177,6 +7308,10 @@ export type ExportAuditEventsErrors = {
      * 查询或导出审计失败，不返回 CSV
      */
     500: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type ExportAuditEventsError = ExportAuditEventsErrors[keyof ExportAuditEventsErrors];
@@ -6210,6 +7345,10 @@ export type GetAuditEventStatisticsErrors = {
      * 统计查询失败；不返回部分结果
      */
     500: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type GetAuditEventStatisticsError = GetAuditEventStatisticsErrors[keyof GetAuditEventStatisticsErrors];
@@ -6231,6 +7370,15 @@ export type GetAuditEventData = {
     query?: never;
     url: '/audit-events/{eventId}';
 };
+
+export type GetAuditEventErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetAuditEventError = GetAuditEventErrors[keyof GetAuditEventErrors];
 
 export type GetAuditEventResponses = {
     /**
@@ -6267,6 +7415,10 @@ export type CreateAuditExceptionCaseErrors = {
      * RFC 9457 错误响应
      */
     500: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type CreateAuditExceptionCaseError = CreateAuditExceptionCaseErrors[keyof CreateAuditExceptionCaseErrors];
@@ -6323,6 +7475,10 @@ export type ListAuditExceptionCasesErrors = {
      * RFC 9457 错误响应
      */
     500: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type ListAuditExceptionCasesError = ListAuditExceptionCasesErrors[keyof ListAuditExceptionCasesErrors];
@@ -6362,6 +7518,10 @@ export type GetAuditExceptionCaseErrors = {
      * RFC 9457 错误响应
      */
     500: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type GetAuditExceptionCaseError = GetAuditExceptionCaseErrors[keyof GetAuditExceptionCaseErrors];
@@ -6415,6 +7575,10 @@ export type ClaimAuditExceptionCaseErrors = {
      * RFC 9457 错误响应
      */
     500: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type ClaimAuditExceptionCaseError = ClaimAuditExceptionCaseErrors[keyof ClaimAuditExceptionCaseErrors];
@@ -6470,6 +7634,10 @@ export type ReassignAuditExceptionCaseErrors = {
      * RFC 9457 错误响应
      */
     500: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type ReassignAuditExceptionCaseError = ReassignAuditExceptionCaseErrors[keyof ReassignAuditExceptionCaseErrors];
@@ -6529,6 +7697,10 @@ export type CloseAuditExceptionCaseErrors = {
      * RFC 9457 错误响应
      */
     500: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type CloseAuditExceptionCaseError = CloseAuditExceptionCaseErrors[keyof CloseAuditExceptionCaseErrors];
@@ -6587,6 +7759,10 @@ export type ReopenAuditExceptionCaseErrors = {
      * RFC 9457 错误响应
      */
     500: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type ReopenAuditExceptionCaseError = ReopenAuditExceptionCaseErrors[keyof ReopenAuditExceptionCaseErrors];
@@ -6614,6 +7790,10 @@ export type GetTaskErrors = {
      * RFC 9457 错误响应
      */
     404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type GetTaskError = GetTaskErrors[keyof GetTaskErrors];
@@ -6641,6 +7821,10 @@ export type DownloadFileErrors = {
      * RFC 9457 错误响应
      */
     404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type DownloadFileError = DownloadFileErrors[keyof DownloadFileErrors];
@@ -6672,6 +7856,10 @@ export type AgentQueryContextErrors = {
      * 暂停/接管状态拒绝 code=FORBIDDEN
      */
     403: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type AgentQueryContextError = AgentQueryContextErrors[keyof AgentQueryContextErrors];
@@ -6697,6 +7885,15 @@ export type AgentKnowledgeSearchData = {
     query?: never;
     url: '/internal/agent-tools/knowledge-search';
 };
+
+export type AgentKnowledgeSearchErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type AgentKnowledgeSearchError = AgentKnowledgeSearchErrors[keyof AgentKnowledgeSearchErrors];
 
 export type AgentKnowledgeSearchResponses = {
     /**
@@ -6729,6 +7926,10 @@ export type AgentReplyMessageErrors = {
      * RFC 9457 错误响应
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type AgentReplyMessageError = AgentReplyMessageErrors[keyof AgentReplyMessageErrors];
@@ -6766,6 +7967,10 @@ export type AgentQueryWorkOrderContextErrors = {
      * 工单不存在 code=NOT_FOUND
      */
     404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type AgentQueryWorkOrderContextError = AgentQueryWorkOrderContextErrors[keyof AgentQueryWorkOrderContextErrors];
@@ -6809,6 +8014,10 @@ export type AgentClassifyWorkOrderErrors = {
      * RFC 9457 错误响应
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type AgentClassifyWorkOrderError = AgentClassifyWorkOrderErrors[keyof AgentClassifyWorkOrderErrors];
@@ -6844,6 +8053,10 @@ export type AgentCreateWorkOrderErrors = {
      * RFC 9457 错误响应
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type AgentCreateWorkOrderError = AgentCreateWorkOrderErrors[keyof AgentCreateWorkOrderErrors];
@@ -6873,6 +8086,15 @@ export type AgentAutoAssignData = {
     query?: never;
     url: '/internal/agent-tools/auto-assign-work-order';
 };
+
+export type AgentAutoAssignErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type AgentAutoAssignError = AgentAutoAssignErrors[keyof AgentAutoAssignErrors];
 
 export type AgentAutoAssignResponses = {
     /**
@@ -6909,6 +8131,10 @@ export type AgentHandoffCollectionErrors = {
      * RFC 9457 错误响应
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type AgentHandoffCollectionError = AgentHandoffCollectionErrors[keyof AgentHandoffCollectionErrors];
@@ -6939,6 +8165,15 @@ export type AgentPauseDisputeData = {
     url: '/internal/agent-tools/pause-collection-dispute';
 };
 
+export type AgentPauseDisputeErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type AgentPauseDisputeError = AgentPauseDisputeErrors[keyof AgentPauseDisputeErrors];
+
 export type AgentPauseDisputeResponses = {
     /**
      * 已暂停或已存在争议
@@ -6964,6 +8199,15 @@ export type AgentSendReminderData = {
     query?: never;
     url: '/internal/agent-tools/send-reminder';
 };
+
+export type AgentSendReminderErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type AgentSendReminderError = AgentSendReminderErrors[keyof AgentSendReminderErrors];
 
 export type AgentSendReminderResponses = {
     /**
@@ -6991,6 +8235,15 @@ export type AgentRecordPromiseData = {
     url: '/internal/agent-tools/record-payment-promise';
 };
 
+export type AgentRecordPromiseErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type AgentRecordPromiseError = AgentRecordPromiseErrors[keyof AgentRecordPromiseErrors];
+
 export type AgentRecordPromiseResponses = {
     /**
      * 承诺与原对话确定性确认消息已原子写入
@@ -7016,6 +8269,15 @@ export type AgentSuggestRecoveryData = {
     query?: never;
     url: '/internal/agent-tools/suggest-collection-recovery';
 };
+
+export type AgentSuggestRecoveryErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type AgentSuggestRecoveryError = AgentSuggestRecoveryErrors[keyof AgentSuggestRecoveryErrors];
 
 export type AgentSuggestRecoveryResponses = {
     /**
@@ -7043,6 +8305,15 @@ export type AgentRequestApprovalData = {
     url: '/internal/agent-tools/request-approval';
 };
 
+export type AgentRequestApprovalErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type AgentRequestApprovalError = AgentRequestApprovalErrors[keyof AgentRequestApprovalErrors];
+
 export type AgentRequestApprovalResponses = {
     /**
      * 审批已创建
@@ -7069,6 +8340,15 @@ export type AgentCreateWorkItemData = {
     url: '/internal/agent-tools/create-work-item';
 };
 
+export type AgentCreateWorkItemErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type AgentCreateWorkItemError = AgentCreateWorkItemErrors[keyof AgentCreateWorkItemErrors];
+
 export type AgentCreateWorkItemResponses = {
     /**
      * 人工任务已创建
@@ -7094,6 +8374,15 @@ export type ListAgentRunsData = {
     };
     url: '/internal/runtime/runs';
 };
+
+export type ListAgentRunsErrors = {
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListAgentRunsError = ListAgentRunsErrors[keyof ListAgentRunsErrors];
 
 export type ListAgentRunsResponses = {
     /**
@@ -7126,6 +8415,10 @@ export type SubmitAgentRunErrors = {
      * 同键不同载荷 code=IDEMPOTENCY_CONFLICT
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type SubmitAgentRunError = SubmitAgentRunErrors[keyof SubmitAgentRunErrors];
@@ -7153,6 +8446,10 @@ export type GetAgentRunErrors = {
      * RFC 9457 错误响应
      */
     404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type GetAgentRunError = GetAgentRunErrors[keyof GetAgentRunErrors];
@@ -7180,6 +8477,10 @@ export type ResumeAgentRunErrors = {
      * 版本或审批不匹配 code=STATE_CONFLICT
      */
     409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
 };
 
 export type ResumeAgentRunError = ResumeAgentRunErrors[keyof ResumeAgentRunErrors];

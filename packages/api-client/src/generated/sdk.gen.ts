@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { AcceptWorkOrderData, AcceptWorkOrderErrors, AcceptWorkOrderResponses, AddRepairProgressData, AddRepairProgressErrors, AddRepairProgressResponses, AgentAutoAssignData, AgentAutoAssignResponses, AgentClassifyWorkOrderData, AgentClassifyWorkOrderErrors, AgentClassifyWorkOrderResponses, AgentCreateWorkItemData, AgentCreateWorkItemResponses, AgentCreateWorkOrderData, AgentCreateWorkOrderErrors, AgentCreateWorkOrderResponses, AgentHandoffCollectionData, AgentHandoffCollectionErrors, AgentHandoffCollectionResponses, AgentKnowledgeSearchData, AgentKnowledgeSearchResponses, AgentPauseDisputeData, AgentPauseDisputeResponses, AgentQueryContextData, AgentQueryContextErrors, AgentQueryContextResponses, AgentQueryWorkOrderContextData, AgentQueryWorkOrderContextErrors, AgentQueryWorkOrderContextResponses, AgentRecordPromiseData, AgentRecordPromiseResponses, AgentReplyMessageData, AgentReplyMessageErrors, AgentReplyMessageResponses, AgentRequestApprovalData, AgentRequestApprovalResponses, AgentSendReminderData, AgentSendReminderResponses, AgentSuggestRecoveryData, AgentSuggestRecoveryResponses, ApproveApprovalRequestData, ApproveApprovalRequestErrors, ApproveApprovalRequestResponses, AssignWorkOrderData, AssignWorkOrderErrors, AssignWorkOrderResponses, BatchAssignWorkOrdersData, BatchAssignWorkOrdersErrors, BatchAssignWorkOrdersResponses, CancelBillData, CancelBillErrors, CancelBillResponses, CancelWorkOrderData, CancelWorkOrderErrors, CancelWorkOrderResponses, ChangeOwnPasswordData, ChangeOwnPasswordErrors, ChangeOwnPasswordResponses, ClaimAuditExceptionCaseData, ClaimAuditExceptionCaseErrors, ClaimAuditExceptionCaseResponses, CloseAuditExceptionCaseData, CloseAuditExceptionCaseErrors, CloseAuditExceptionCaseResponses, CompleteWorkOrderData, CompleteWorkOrderErrors, CompleteWorkOrderResponses, ConfirmImportData, ConfirmImportErrors, ConfirmImportResponses, ConfirmWorkOrderReopenData, ConfirmWorkOrderReopenErrors, ConfirmWorkOrderReopenResponses, CreateAuditExceptionCaseData, CreateAuditExceptionCaseErrors, CreateAuditExceptionCaseResponses, CreateBindingData, CreateBindingErrors, CreateBindingResponses, CreateBuildingData, CreateBuildingErrors, CreateBuildingResponses, CreateChargeStandardData, CreateChargeStandardErrors, CreateChargeStandardResponses, CreateInternalAccountData, CreateInternalAccountErrors, CreateInternalAccountResponses, CreateKnowledgeArticleData, CreateKnowledgeArticleResponses, CreateOwnerAccountData, CreateOwnerAccountErrors, CreateOwnerAccountResponses, CreateOwnerContactData, CreateOwnerContactErrors, CreateOwnerContactResponses, CreateOwnerConversationData, CreateOwnerConversationResponses, CreateOwnerMessageData, CreateOwnerMessageResponses, CreateOwnerNotificationBatchData, CreateOwnerNotificationBatchErrors, CreateOwnerNotificationBatchResponses, CreateOwnerWorkOrderData, CreateOwnerWorkOrderResponses, CreatePaymentAdjustmentData, CreatePaymentAdjustmentResponses, CreateStaffMessageData, CreateStaffMessageResponses, CreateUnitData, CreateUnitErrors, CreateUnitResponses, CreateWorkOrderData, CreateWorkOrderErrors, CreateWorkOrderResponses, DisableChargeStandardData, DisableChargeStandardErrors, DisableChargeStandardResponses, DisableInternalAccountData, DisableInternalAccountErrors, DisableInternalAccountResponses, DisableKnowledgeArticleData, DisableKnowledgeArticleResponses, DisableOwnerAccountData, DisableOwnerAccountResponses, DownloadFileData, DownloadFileErrors, DownloadFileResponses, DownloadImportErrorReportData, DownloadImportErrorReportResponses, DownloadImportTemplateData, DownloadImportTemplateResponses, EnableInternalAccountData, EnableInternalAccountErrors, EnableInternalAccountResponses, EnableOwnerAccountData, EnableOwnerAccountResponses, ExportAuditEventsData, ExportAuditEventsErrors, ExportAuditEventsResponses, GenerateBillsData, GenerateBillsErrors, GenerateBillsResponses, GetAgentRunData, GetAgentRunErrors, GetAgentRunResponses, GetApprovalRequestData, GetApprovalRequestErrors, GetApprovalRequestResponses, GetAuditEventData, GetAuditEventResponses, GetAuditEventStatisticsData, GetAuditEventStatisticsErrors, GetAuditEventStatisticsResponses, GetAuditExceptionCaseData, GetAuditExceptionCaseErrors, GetAuditExceptionCaseResponses, GetBillData, GetBillErrors, GetBillResponses, GetCollectionRateStatsData, GetCollectionRateStatsResponses, GetCollectionTaskData, GetCollectionTaskResponses, GetCommunityData, GetCommunityErrors, GetCommunityResponses, GetConversationData, GetConversationErrors, GetConversationResponses, GetCustomerServiceBillSummaryData, GetCustomerServiceBillSummaryErrors, GetCustomerServiceBillSummaryResponses, GetDashboardSummaryData, GetDashboardSummaryResponses, GetImportBatchData, GetImportBatchErrors, GetImportBatchResponses, GetInternalAccountData, GetInternalAccountErrors, GetInternalAccountResponses, GetKnowledgeArticleData, GetKnowledgeArticleResponses, GetOwnerAccountData, GetOwnerAccountResponses, GetOwnerAccountStatisticsData, GetOwnerAccountStatisticsErrors, GetOwnerAccountStatisticsResponses, GetOwnerBillData, GetOwnerBillErrors, GetOwnerBillResponses, GetOwnerConversationData, GetOwnerConversationErrors, GetOwnerConversationResponses, GetOwnerDashboardSummaryData, GetOwnerDashboardSummaryResponses, GetOwnerNotificationBatchData, GetOwnerNotificationBatchErrors, GetOwnerNotificationBatchResponses, GetOwnerWorkOrderData, GetOwnerWorkOrderErrors, GetOwnerWorkOrderResponses, GetPaymentData, GetPaymentErrors, GetPaymentResponses, GetRepairWorkOrderData, GetRepairWorkOrderErrors, GetRepairWorkOrderResponses, GetServiceDisputeData, GetServiceDisputeResponses, GetTaskData, GetTaskErrors, GetTaskResponses, GetWorkOrderAssignmentBatchData, GetWorkOrderAssignmentBatchErrors, GetWorkOrderAssignmentBatchResponses, GetWorkOrderData, GetWorkOrderErrors, GetWorkOrderResponses, GetWorkOrderStatisticsData, GetWorkOrderStatisticsErrors, GetWorkOrderStatisticsResponses, GetWorkOrderTimeoutSettingsData, GetWorkOrderTimeoutSettingsResponses, InspectWorkOrderData, InspectWorkOrderErrors, InspectWorkOrderResponses, InternalLoginData, InternalLoginErrors, InternalLoginResponses, InternalLogoutData, InternalLogoutErrors, InternalLogoutResponses, InternalMeData, InternalMeErrors, InternalMeResponses, ListAgentControlsData, ListAgentControlsResponses, ListAgentRunsData, ListAgentRunsResponses, ListApprovalRequestsData, ListApprovalRequestsResponses, ListArrearsData, ListArrearsResponses, ListAuditEventsData, ListAuditEventsResponses, ListAuditExceptionCasesData, ListAuditExceptionCasesErrors, ListAuditExceptionCasesResponses, ListBillsData, ListBillsResponses, ListBuildingsData, ListBuildingsErrors, ListBuildingsResponses, ListChargeStandardsData, ListChargeStandardsResponses, ListCollectionTasksData, ListCollectionTasksResponses, ListConversationsData, ListConversationsResponses, ListFailedTasksData, ListFailedTasksResponses, ListImportBatchesData, ListImportBatchesErrors, ListImportBatchesResponses, ListImportErrorsData, ListImportErrorsResponses, ListInternalAccountsData, ListInternalAccountsErrors, ListInternalAccountsResponses, ListKnowledgeArticlesData, ListKnowledgeArticlesResponses, ListMyRepairWorkOrdersData, ListMyRepairWorkOrdersResponses, ListMyWorkItemsData, ListMyWorkItemsResponses, ListOwnerAccountsData, ListOwnerAccountsResponses, ListOwnerBillsData, ListOwnerBillsResponses, ListOwnerContactsData, ListOwnerContactsResponses, ListOwnerConversationsData, ListOwnerConversationsResponses, ListOwnerNoticesData, ListOwnerNoticesErrors, ListOwnerNoticesResponses, ListOwnerPaymentPromisesData, ListOwnerPaymentPromisesResponses, ListOwnerWorkOrdersData, ListOwnerWorkOrdersResponses, ListPaymentPromisesData, ListPaymentPromisesResponses, ListRemindersData, ListRemindersResponses, ListServiceDisputesData, ListServiceDisputesResponses, ListUnitBindingsData, ListUnitBindingsResponses, ListUnitsData, ListUnitsErrors, ListUnitsResponses, ListWorkOrdersData, ListWorkOrdersResponses, OwnerLoginData, OwnerLoginErrors, OwnerLoginResponses, OwnerLogoutData, OwnerLogoutErrors, OwnerLogoutResponses, OwnerMeData, OwnerMeErrors, OwnerMeResponses, PauseAgentControlData, PauseAgentControlErrors, PauseAgentControlResponses, PreviewBillsData, PreviewBillsErrors, PreviewBillsResponses, PreviewImportMappingData, PreviewImportMappingErrors, PreviewImportMappingResponses, PreviewOwnerNotificationBatchData, PreviewOwnerNotificationBatchErrors, PreviewOwnerNotificationBatchResponses, PublishKnowledgeArticleData, PublishKnowledgeArticleErrors, PublishKnowledgeArticleResponses, ReassignAuditExceptionCaseData, ReassignAuditExceptionCaseErrors, ReassignAuditExceptionCaseResponses, RegisterPaymentData, RegisterPaymentErrors, RegisterPaymentResponses, RejectApprovalRequestData, RejectApprovalRequestResponses, RejectAssignmentData, RejectAssignmentErrors, RejectAssignmentResponses, RejectWorkOrderData, RejectWorkOrderErrors, RejectWorkOrderResponses, ReleaseConversationData, ReleaseConversationResponses, ReopenAuditExceptionCaseData, ReopenAuditExceptionCaseErrors, ReopenAuditExceptionCaseResponses, RequestCancelWorkOrderData, RequestCancelWorkOrderResponses, RequestCollectionRecoveryData, RequestCollectionRecoveryErrors, RequestCollectionRecoveryResponses, ResetInternalPasswordData, ResetInternalPasswordErrors, ResetInternalPasswordResponses, ResetOwnerPasswordData, ResetOwnerPasswordErrors, ResetOwnerPasswordResponses, ResumeAgentControlData, ResumeAgentControlErrors, ResumeAgentControlResponses, ResumeAgentRunData, ResumeAgentRunErrors, ResumeAgentRunResponses, RetryFailedTaskData, RetryFailedTaskErrors, RetryFailedTaskResponses, ReturnApprovalRequestData, ReturnApprovalRequestResponses, RevalidateImportData, RevalidateImportErrors, RevalidateImportResponses, SetExpectedCompletionData, SetExpectedCompletionResponses, SkipReminderData, SkipReminderResponses, SubmitAgentRunData, SubmitAgentRunErrors, SubmitAgentRunResponses, SubmitOwnerFeedbackData, SubmitOwnerFeedbackResponses, TakeoverConversationData, TakeoverConversationErrors, TakeoverConversationResponses, TakeoverFailedTaskData, TakeoverFailedTaskErrors, TakeoverFailedTaskResponses, TerminateBindingData, TerminateBindingResponses, UpdateBindingData, UpdateBindingResponses, UpdateBuildingData, UpdateBuildingResponses, UpdateChargeStandardData, UpdateChargeStandardErrors, UpdateChargeStandardResponses, UpdateCommunityData, UpdateCommunityResponses, UpdateInternalAccountData, UpdateInternalAccountErrors, UpdateInternalAccountResponses, UpdateKnowledgeArticleData, UpdateKnowledgeArticleResponses, UpdateOwnerAccountData, UpdateOwnerAccountErrors, UpdateOwnerAccountResponses, UpdateOwnerContactData, UpdateOwnerContactResponses, UpdateUnitData, UpdateUnitResponses, UpdateWorkOrderTimeoutSettingsData, UpdateWorkOrderTimeoutSettingsResponses, UploadImportData, UploadImportErrors, UploadImportResponses, UploadOwnerWorkOrderAttachmentsData, UploadOwnerWorkOrderAttachmentsErrors, UploadOwnerWorkOrderAttachmentsResponses, UploadRepairWorkOrderAttachmentsData, UploadRepairWorkOrderAttachmentsErrors, UploadRepairWorkOrderAttachmentsResponses, UploadWorkOrderAttachmentsData, UploadWorkOrderAttachmentsErrors, UploadWorkOrderAttachmentsResponses, WithdrawApprovalRequestData, WithdrawApprovalRequestErrors, WithdrawApprovalRequestResponses } from './types.gen';
+import type { AcceptWorkOrderData, AcceptWorkOrderErrors, AcceptWorkOrderResponses, AddRepairProgressData, AddRepairProgressErrors, AddRepairProgressResponses, AgentAutoAssignData, AgentAutoAssignErrors, AgentAutoAssignResponses, AgentClassifyWorkOrderData, AgentClassifyWorkOrderErrors, AgentClassifyWorkOrderResponses, AgentCreateWorkItemData, AgentCreateWorkItemErrors, AgentCreateWorkItemResponses, AgentCreateWorkOrderData, AgentCreateWorkOrderErrors, AgentCreateWorkOrderResponses, AgentHandoffCollectionData, AgentHandoffCollectionErrors, AgentHandoffCollectionResponses, AgentKnowledgeSearchData, AgentKnowledgeSearchErrors, AgentKnowledgeSearchResponses, AgentPauseDisputeData, AgentPauseDisputeErrors, AgentPauseDisputeResponses, AgentQueryContextData, AgentQueryContextErrors, AgentQueryContextResponses, AgentQueryWorkOrderContextData, AgentQueryWorkOrderContextErrors, AgentQueryWorkOrderContextResponses, AgentRecordPromiseData, AgentRecordPromiseErrors, AgentRecordPromiseResponses, AgentReplyMessageData, AgentReplyMessageErrors, AgentReplyMessageResponses, AgentRequestApprovalData, AgentRequestApprovalErrors, AgentRequestApprovalResponses, AgentSendReminderData, AgentSendReminderErrors, AgentSendReminderResponses, AgentSuggestRecoveryData, AgentSuggestRecoveryErrors, AgentSuggestRecoveryResponses, ApproveApprovalRequestData, ApproveApprovalRequestErrors, ApproveApprovalRequestResponses, AssignWorkOrderData, AssignWorkOrderErrors, AssignWorkOrderResponses, BatchAssignWorkOrdersData, BatchAssignWorkOrdersErrors, BatchAssignWorkOrdersResponses, CancelBillData, CancelBillErrors, CancelBillResponses, CancelWorkOrderData, CancelWorkOrderErrors, CancelWorkOrderResponses, ChangeOwnPasswordData, ChangeOwnPasswordErrors, ChangeOwnPasswordResponses, ClaimAuditExceptionCaseData, ClaimAuditExceptionCaseErrors, ClaimAuditExceptionCaseResponses, CloseAuditExceptionCaseData, CloseAuditExceptionCaseErrors, CloseAuditExceptionCaseResponses, CompleteWorkOrderData, CompleteWorkOrderErrors, CompleteWorkOrderResponses, ConfirmImportData, ConfirmImportErrors, ConfirmImportResponses, ConfirmWorkOrderReopenData, ConfirmWorkOrderReopenErrors, ConfirmWorkOrderReopenResponses, CreateAuditExceptionCaseData, CreateAuditExceptionCaseErrors, CreateAuditExceptionCaseResponses, CreateBindingData, CreateBindingErrors, CreateBindingResponses, CreateBuildingData, CreateBuildingErrors, CreateBuildingResponses, CreateChargeStandardData, CreateChargeStandardErrors, CreateChargeStandardResponses, CreateInternalAccountData, CreateInternalAccountErrors, CreateInternalAccountResponses, CreateKnowledgeArticleData, CreateKnowledgeArticleErrors, CreateKnowledgeArticleResponses, CreateOwnerAccountData, CreateOwnerAccountErrors, CreateOwnerAccountResponses, CreateOwnerContactData, CreateOwnerContactErrors, CreateOwnerContactResponses, CreateOwnerConversationData, CreateOwnerConversationErrors, CreateOwnerConversationResponses, CreateOwnerMessageData, CreateOwnerMessageErrors, CreateOwnerMessageResponses, CreateOwnerNotificationBatchData, CreateOwnerNotificationBatchErrors, CreateOwnerNotificationBatchResponses, CreateOwnerWorkOrderData, CreateOwnerWorkOrderErrors, CreateOwnerWorkOrderResponses, CreatePaymentAdjustmentData, CreatePaymentAdjustmentErrors, CreatePaymentAdjustmentResponses, CreateStaffConversationData, CreateStaffConversationErrors, CreateStaffConversationResponses, CreateStaffMessageData, CreateStaffMessageErrors, CreateStaffMessageResponses, CreateUnitData, CreateUnitErrors, CreateUnitResponses, CreateWorkOrderData, CreateWorkOrderErrors, CreateWorkOrderFromConversationData, CreateWorkOrderFromConversationErrors, CreateWorkOrderFromConversationResponses, CreateWorkOrderResponses, DisableChargeStandardData, DisableChargeStandardErrors, DisableChargeStandardResponses, DisableInternalAccountData, DisableInternalAccountErrors, DisableInternalAccountResponses, DisableKnowledgeArticleData, DisableKnowledgeArticleErrors, DisableKnowledgeArticleResponses, DisableOwnerAccountData, DisableOwnerAccountErrors, DisableOwnerAccountResponses, DownloadFileData, DownloadFileErrors, DownloadFileResponses, DownloadImportErrorReportData, DownloadImportErrorReportErrors, DownloadImportErrorReportResponses, DownloadImportTemplateData, DownloadImportTemplateErrors, DownloadImportTemplateResponses, EnableInternalAccountData, EnableInternalAccountErrors, EnableInternalAccountResponses, EnableOwnerAccountData, EnableOwnerAccountErrors, EnableOwnerAccountResponses, ExportAuditEventsData, ExportAuditEventsErrors, ExportAuditEventsResponses, GenerateBillsData, GenerateBillsErrors, GenerateBillsResponses, GetAgentRunData, GetAgentRunErrors, GetAgentRunResponses, GetApprovalRequestData, GetApprovalRequestErrors, GetApprovalRequestResponses, GetAuditEventData, GetAuditEventErrors, GetAuditEventResponses, GetAuditEventStatisticsData, GetAuditEventStatisticsErrors, GetAuditEventStatisticsResponses, GetAuditExceptionCaseData, GetAuditExceptionCaseErrors, GetAuditExceptionCaseResponses, GetBillData, GetBillErrors, GetBillResponses, GetCollectionRateStatsData, GetCollectionRateStatsErrors, GetCollectionRateStatsResponses, GetCollectionTaskData, GetCollectionTaskErrors, GetCollectionTaskResponses, GetCommunityData, GetCommunityErrors, GetCommunityLastEditData, GetCommunityLastEditErrors, GetCommunityLastEditResponses, GetCommunityResponses, GetConversationData, GetConversationErrors, GetConversationResponses, GetConversationStatisticsData, GetConversationStatisticsErrors, GetConversationStatisticsResponses, GetCustomerServiceBillSummaryData, GetCustomerServiceBillSummaryErrors, GetCustomerServiceBillSummaryResponses, GetDashboardSummaryData, GetDashboardSummaryErrors, GetDashboardSummaryResponses, GetImportBatchData, GetImportBatchErrors, GetImportBatchResponses, GetInternalAccountData, GetInternalAccountErrors, GetInternalAccountResponses, GetKnowledgeArticleData, GetKnowledgeArticleErrors, GetKnowledgeArticleResponses, GetOwnerAccountData, GetOwnerAccountErrors, GetOwnerAccountResponses, GetOwnerAccountStatisticsData, GetOwnerAccountStatisticsErrors, GetOwnerAccountStatisticsResponses, GetOwnerBillData, GetOwnerBillErrors, GetOwnerBillResponses, GetOwnerConversationData, GetOwnerConversationErrors, GetOwnerConversationResponses, GetOwnerDashboardSummaryData, GetOwnerDashboardSummaryErrors, GetOwnerDashboardSummaryResponses, GetOwnerNotificationBatchData, GetOwnerNotificationBatchErrors, GetOwnerNotificationBatchResponses, GetOwnerWorkOrderData, GetOwnerWorkOrderErrors, GetOwnerWorkOrderResponses, GetPaymentData, GetPaymentErrors, GetPaymentResponses, GetRepairWorkOrderData, GetRepairWorkOrderErrors, GetRepairWorkOrderResponses, GetServiceDisputeData, GetServiceDisputeErrors, GetServiceDisputeResponses, GetTaskData, GetTaskErrors, GetTaskResponses, GetWorkOrderAssignmentBatchData, GetWorkOrderAssignmentBatchErrors, GetWorkOrderAssignmentBatchResponses, GetWorkOrderData, GetWorkOrderErrors, GetWorkOrderResponses, GetWorkOrderStatisticsData, GetWorkOrderStatisticsErrors, GetWorkOrderStatisticsResponses, GetWorkOrderTimeoutSettingsData, GetWorkOrderTimeoutSettingsErrors, GetWorkOrderTimeoutSettingsResponses, InspectWorkOrderData, InspectWorkOrderErrors, InspectWorkOrderResponses, InternalLoginData, InternalLoginErrors, InternalLoginResponses, InternalLogoutData, InternalLogoutErrors, InternalLogoutResponses, InternalMeData, InternalMeErrors, InternalMeResponses, ListAgentControlsData, ListAgentControlsErrors, ListAgentControlsResponses, ListAgentRunsData, ListAgentRunsErrors, ListAgentRunsResponses, ListApprovalRequestsData, ListApprovalRequestsErrors, ListApprovalRequestsResponses, ListArrearsData, ListArrearsErrors, ListArrearsResponses, ListAuditEventsData, ListAuditEventsErrors, ListAuditEventsResponses, ListAuditExceptionCasesData, ListAuditExceptionCasesErrors, ListAuditExceptionCasesResponses, ListBillsData, ListBillsErrors, ListBillsResponses, ListBuildingsData, ListBuildingsErrors, ListBuildingsResponses, ListChargeStandardsData, ListChargeStandardsErrors, ListChargeStandardsResponses, ListCollectionTasksData, ListCollectionTasksErrors, ListCollectionTasksResponses, ListConversationsData, ListConversationsErrors, ListConversationsResponses, ListFailedTasksData, ListFailedTasksErrors, ListFailedTasksResponses, ListImportBatchesData, ListImportBatchesErrors, ListImportBatchesResponses, ListImportErrorsData, ListImportErrorsErrors, ListImportErrorsResponses, ListInternalAccountsData, ListInternalAccountsErrors, ListInternalAccountsResponses, ListKnowledgeArticlesData, ListKnowledgeArticlesErrors, ListKnowledgeArticlesResponses, ListMyRepairWorkOrdersData, ListMyRepairWorkOrdersErrors, ListMyRepairWorkOrdersResponses, ListMyWorkItemsData, ListMyWorkItemsErrors, ListMyWorkItemsResponses, ListOwnerAccountsData, ListOwnerAccountsErrors, ListOwnerAccountsResponses, ListOwnerBillsData, ListOwnerBillsErrors, ListOwnerBillsResponses, ListOwnerContactsData, ListOwnerContactsErrors, ListOwnerContactsResponses, ListOwnerConversationsData, ListOwnerConversationsErrors, ListOwnerConversationsResponses, ListOwnerNoticesData, ListOwnerNoticesErrors, ListOwnerNoticesResponses, ListOwnerPaymentPromisesData, ListOwnerPaymentPromisesErrors, ListOwnerPaymentPromisesResponses, ListOwnerWorkOrdersData, ListOwnerWorkOrdersErrors, ListOwnerWorkOrdersResponses, ListPaymentPromisesData, ListPaymentPromisesErrors, ListPaymentPromisesResponses, ListRemindersData, ListRemindersErrors, ListRemindersResponses, ListServiceDisputesData, ListServiceDisputesErrors, ListServiceDisputesResponses, ListUnitBindingsData, ListUnitBindingsErrors, ListUnitBindingsResponses, ListUnitsData, ListUnitsErrors, ListUnitsResponses, ListWorkOrdersData, ListWorkOrdersErrors, ListWorkOrdersResponses, OwnerLoginData, OwnerLoginErrors, OwnerLoginResponses, OwnerLogoutData, OwnerLogoutErrors, OwnerLogoutResponses, OwnerMeData, OwnerMeErrors, OwnerMeResponses, PauseAgentControlData, PauseAgentControlErrors, PauseAgentControlResponses, PreviewBillsData, PreviewBillsErrors, PreviewBillsResponses, PreviewImportMappingData, PreviewImportMappingErrors, PreviewImportMappingResponses, PreviewOwnerNotificationBatchData, PreviewOwnerNotificationBatchErrors, PreviewOwnerNotificationBatchResponses, PublishKnowledgeArticleData, PublishKnowledgeArticleErrors, PublishKnowledgeArticleResponses, ReassignAuditExceptionCaseData, ReassignAuditExceptionCaseErrors, ReassignAuditExceptionCaseResponses, RegisterPaymentData, RegisterPaymentErrors, RegisterPaymentResponses, RejectApprovalRequestData, RejectApprovalRequestErrors, RejectApprovalRequestResponses, RejectAssignmentData, RejectAssignmentErrors, RejectAssignmentResponses, RejectWorkOrderData, RejectWorkOrderErrors, RejectWorkOrderResponses, ReleaseConversationData, ReleaseConversationErrors, ReleaseConversationResponses, ReopenAuditExceptionCaseData, ReopenAuditExceptionCaseErrors, ReopenAuditExceptionCaseResponses, RequestCancelWorkOrderData, RequestCancelWorkOrderErrors, RequestCancelWorkOrderResponses, RequestCollectionRecoveryData, RequestCollectionRecoveryErrors, RequestCollectionRecoveryResponses, ResetInternalPasswordData, ResetInternalPasswordErrors, ResetInternalPasswordResponses, ResetOwnerPasswordData, ResetOwnerPasswordErrors, ResetOwnerPasswordResponses, ResumeAgentControlData, ResumeAgentControlErrors, ResumeAgentControlResponses, ResumeAgentRunData, ResumeAgentRunErrors, ResumeAgentRunResponses, RetryFailedTaskData, RetryFailedTaskErrors, RetryFailedTaskResponses, ReturnApprovalRequestData, ReturnApprovalRequestErrors, ReturnApprovalRequestResponses, RevalidateImportData, RevalidateImportErrors, RevalidateImportResponses, SetExpectedCompletionData, SetExpectedCompletionErrors, SetExpectedCompletionResponses, SkipReminderData, SkipReminderErrors, SkipReminderResponses, SubmitAgentRunData, SubmitAgentRunErrors, SubmitAgentRunResponses, SubmitOwnerFeedbackData, SubmitOwnerFeedbackErrors, SubmitOwnerFeedbackResponses, TakeoverConversationData, TakeoverConversationErrors, TakeoverConversationResponses, TakeoverFailedTaskData, TakeoverFailedTaskErrors, TakeoverFailedTaskResponses, TerminateBindingData, TerminateBindingErrors, TerminateBindingResponses, UpdateBindingData, UpdateBindingErrors, UpdateBindingResponses, UpdateBuildingData, UpdateBuildingErrors, UpdateBuildingResponses, UpdateChargeStandardData, UpdateChargeStandardErrors, UpdateChargeStandardResponses, UpdateCommunityData, UpdateCommunityErrors, UpdateCommunityResponses, UpdateInternalAccountData, UpdateInternalAccountErrors, UpdateInternalAccountResponses, UpdateKnowledgeArticleData, UpdateKnowledgeArticleErrors, UpdateKnowledgeArticleResponses, UpdateOwnerAccountData, UpdateOwnerAccountErrors, UpdateOwnerAccountResponses, UpdateOwnerContactData, UpdateOwnerContactErrors, UpdateOwnerContactResponses, UpdateUnitData, UpdateUnitErrors, UpdateUnitResponses, UpdateWorkOrderTimeoutSettingsData, UpdateWorkOrderTimeoutSettingsErrors, UpdateWorkOrderTimeoutSettingsResponses, UploadImportData, UploadImportErrors, UploadImportResponses, UploadOwnerWorkOrderAttachmentsData, UploadOwnerWorkOrderAttachmentsErrors, UploadOwnerWorkOrderAttachmentsResponses, UploadRepairWorkOrderAttachmentsData, UploadRepairWorkOrderAttachmentsErrors, UploadRepairWorkOrderAttachmentsResponses, UploadWorkOrderAttachmentsData, UploadWorkOrderAttachmentsErrors, UploadWorkOrderAttachmentsResponses, WithdrawApprovalRequestData, WithdrawApprovalRequestErrors, WithdrawApprovalRequestResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -256,7 +256,7 @@ export const getCommunity = <ThrowOnError extends boolean = false>(options?: Opt
 /**
  * 更新 Community 基础信息
  */
-export const updateCommunity = <ThrowOnError extends boolean = false>(options: Options<UpdateCommunityData, ThrowOnError>): RequestResult<UpdateCommunityResponses, unknown, ThrowOnError> => (options.client ?? client).put<UpdateCommunityResponses, unknown, ThrowOnError>({
+export const updateCommunity = <ThrowOnError extends boolean = false>(options: Options<UpdateCommunityData, ThrowOnError>): RequestResult<UpdateCommunityResponses, UpdateCommunityErrors, ThrowOnError> => (options.client ?? client).put<UpdateCommunityResponses, UpdateCommunityErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -268,6 +268,21 @@ export const updateCommunity = <ThrowOnError extends boolean = false>(options: O
         'Content-Type': 'application/json',
         ...options.headers
     }
+});
+
+/**
+ * 当前 Tenant/Community 台账最近编辑时间
+ *
+ * 返回当前可信 Tenant/Community 内 Community、Building、PropertyUnit 的 updatedAt 最大值（FR-ADM-013）。仅统计记录新增或实际字段变化，不包含 no-op、联系人、绑定或业主账号活动。
+ */
+export const getCommunityLastEdit = <ThrowOnError extends boolean = false>(options?: Options<GetCommunityLastEditData, ThrowOnError>): RequestResult<GetCommunityLastEditResponses, GetCommunityLastEditErrors, ThrowOnError> => (options?.client ?? client).get<GetCommunityLastEditResponses, GetCommunityLastEditErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'SESSION',
+            type: 'apiKey'
+        }],
+    url: '/community/last-edit',
+    ...options
 });
 
 /**
@@ -305,7 +320,7 @@ export const createBuilding = <ThrowOnError extends boolean = false>(options: Op
 /**
  * 更新楼栋
  */
-export const updateBuilding = <ThrowOnError extends boolean = false>(options: Options<UpdateBuildingData, ThrowOnError>): RequestResult<UpdateBuildingResponses, unknown, ThrowOnError> => (options.client ?? client).put<UpdateBuildingResponses, unknown, ThrowOnError>({
+export const updateBuilding = <ThrowOnError extends boolean = false>(options: Options<UpdateBuildingData, ThrowOnError>): RequestResult<UpdateBuildingResponses, UpdateBuildingErrors, ThrowOnError> => (options.client ?? client).put<UpdateBuildingResponses, UpdateBuildingErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -356,7 +371,7 @@ export const createUnit = <ThrowOnError extends boolean = false>(options: Option
 /**
  * 更新房屋
  */
-export const updateUnit = <ThrowOnError extends boolean = false>(options: Options<UpdateUnitData, ThrowOnError>): RequestResult<UpdateUnitResponses, unknown, ThrowOnError> => (options.client ?? client).put<UpdateUnitResponses, unknown, ThrowOnError>({
+export const updateUnit = <ThrowOnError extends boolean = false>(options: Options<UpdateUnitData, ThrowOnError>): RequestResult<UpdateUnitResponses, UpdateUnitErrors, ThrowOnError> => (options.client ?? client).put<UpdateUnitResponses, UpdateUnitErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -373,7 +388,7 @@ export const updateUnit = <ThrowOnError extends boolean = false>(options: Option
 /**
  * 业主联系人列表
  */
-export const listOwnerContacts = <ThrowOnError extends boolean = false>(options?: Options<ListOwnerContactsData, ThrowOnError>): RequestResult<ListOwnerContactsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListOwnerContactsResponses, unknown, ThrowOnError>({
+export const listOwnerContacts = <ThrowOnError extends boolean = false>(options?: Options<ListOwnerContactsData, ThrowOnError>): RequestResult<ListOwnerContactsResponses, ListOwnerContactsErrors, ThrowOnError> => (options?.client ?? client).get<ListOwnerContactsResponses, ListOwnerContactsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -407,7 +422,7 @@ export const createOwnerContact = <ThrowOnError extends boolean = false>(options
  *
  * 财务仅可维护收费责任所需信息（FR-ADM-005）。
  */
-export const updateOwnerContact = <ThrowOnError extends boolean = false>(options: Options<UpdateOwnerContactData, ThrowOnError>): RequestResult<UpdateOwnerContactResponses, unknown, ThrowOnError> => (options.client ?? client).put<UpdateOwnerContactResponses, unknown, ThrowOnError>({
+export const updateOwnerContact = <ThrowOnError extends boolean = false>(options: Options<UpdateOwnerContactData, ThrowOnError>): RequestResult<UpdateOwnerContactResponses, UpdateOwnerContactErrors, ThrowOnError> => (options.client ?? client).put<UpdateOwnerContactResponses, UpdateOwnerContactErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -424,7 +439,7 @@ export const updateOwnerContact = <ThrowOnError extends boolean = false>(options
 /**
  * 业主账号列表
  */
-export const listOwnerAccounts = <ThrowOnError extends boolean = false>(options?: Options<ListOwnerAccountsData, ThrowOnError>): RequestResult<ListOwnerAccountsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListOwnerAccountsResponses, unknown, ThrowOnError>({
+export const listOwnerAccounts = <ThrowOnError extends boolean = false>(options?: Options<ListOwnerAccountsData, ThrowOnError>): RequestResult<ListOwnerAccountsResponses, ListOwnerAccountsErrors, ThrowOnError> => (options?.client ?? client).get<ListOwnerAccountsResponses, ListOwnerAccountsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -471,7 +486,7 @@ export const createOwnerAccount = <ThrowOnError extends boolean = false>(options
 /**
  * 业主账号详情
  */
-export const getOwnerAccount = <ThrowOnError extends boolean = false>(options: Options<GetOwnerAccountData, ThrowOnError>): RequestResult<GetOwnerAccountResponses, unknown, ThrowOnError> => (options.client ?? client).get<GetOwnerAccountResponses, unknown, ThrowOnError>({
+export const getOwnerAccount = <ThrowOnError extends boolean = false>(options: Options<GetOwnerAccountData, ThrowOnError>): RequestResult<GetOwnerAccountResponses, GetOwnerAccountErrors, ThrowOnError> => (options.client ?? client).get<GetOwnerAccountResponses, GetOwnerAccountErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -524,7 +539,7 @@ export const resetOwnerPassword = <ThrowOnError extends boolean = false>(options
  *
  * 停用后撤销全部会话并禁止登录（BR-005）。
  */
-export const disableOwnerAccount = <ThrowOnError extends boolean = false>(options: Options<DisableOwnerAccountData, ThrowOnError>): RequestResult<DisableOwnerAccountResponses, unknown, ThrowOnError> => (options.client ?? client).post<DisableOwnerAccountResponses, unknown, ThrowOnError>({
+export const disableOwnerAccount = <ThrowOnError extends boolean = false>(options: Options<DisableOwnerAccountData, ThrowOnError>): RequestResult<DisableOwnerAccountResponses, DisableOwnerAccountErrors, ThrowOnError> => (options.client ?? client).post<DisableOwnerAccountResponses, DisableOwnerAccountErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -537,7 +552,7 @@ export const disableOwnerAccount = <ThrowOnError extends boolean = false>(option
 /**
  * 启用业主账号
  */
-export const enableOwnerAccount = <ThrowOnError extends boolean = false>(options: Options<EnableOwnerAccountData, ThrowOnError>): RequestResult<EnableOwnerAccountResponses, unknown, ThrowOnError> => (options.client ?? client).post<EnableOwnerAccountResponses, unknown, ThrowOnError>({
+export const enableOwnerAccount = <ThrowOnError extends boolean = false>(options: Options<EnableOwnerAccountData, ThrowOnError>): RequestResult<EnableOwnerAccountResponses, EnableOwnerAccountErrors, ThrowOnError> => (options.client ?? client).post<EnableOwnerAccountResponses, EnableOwnerAccountErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -552,7 +567,7 @@ export const enableOwnerAccount = <ThrowOnError extends boolean = false>(options
  *
  * 含历史关系与主要缴费责任人标识（FR-ADM-010、AC-028）。
  */
-export const listUnitBindings = <ThrowOnError extends boolean = false>(options: Options<ListUnitBindingsData, ThrowOnError>): RequestResult<ListUnitBindingsResponses, unknown, ThrowOnError> => (options.client ?? client).get<ListUnitBindingsResponses, unknown, ThrowOnError>({
+export const listUnitBindings = <ThrowOnError extends boolean = false>(options: Options<ListUnitBindingsData, ThrowOnError>): RequestResult<ListUnitBindingsResponses, ListUnitBindingsErrors, ThrowOnError> => (options.client ?? client).get<ListUnitBindingsResponses, ListUnitBindingsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -586,7 +601,7 @@ export const createBinding = <ThrowOnError extends boolean = false>(options: Opt
  *
  * 用于设置/取消主要缴费责任人（AC-028）；生效时间与历史保留。
  */
-export const updateBinding = <ThrowOnError extends boolean = false>(options: Options<UpdateBindingData, ThrowOnError>): RequestResult<UpdateBindingResponses, unknown, ThrowOnError> => (options.client ?? client).put<UpdateBindingResponses, unknown, ThrowOnError>({
+export const updateBinding = <ThrowOnError extends boolean = false>(options: Options<UpdateBindingData, ThrowOnError>): RequestResult<UpdateBindingResponses, UpdateBindingErrors, ThrowOnError> => (options.client ?? client).put<UpdateBindingResponses, UpdateBindingErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -605,7 +620,7 @@ export const updateBinding = <ThrowOnError extends boolean = false>(options: Opt
  *
  * 通过失效时间结束，不物理删除（Domain Model 删除与归档规则）。
  */
-export const terminateBinding = <ThrowOnError extends boolean = false>(options: Options<TerminateBindingData, ThrowOnError>): RequestResult<TerminateBindingResponses, unknown, ThrowOnError> => (options.client ?? client).post<TerminateBindingResponses, unknown, ThrowOnError>({
+export const terminateBinding = <ThrowOnError extends boolean = false>(options: Options<TerminateBindingData, ThrowOnError>): RequestResult<TerminateBindingResponses, TerminateBindingErrors, ThrowOnError> => (options.client ?? client).post<TerminateBindingResponses, TerminateBindingErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -624,7 +639,7 @@ export const terminateBinding = <ThrowOnError extends boolean = false>(options: 
  *
  * 下载标准 Excel 模板（.xlsx），携带模板版本号（FR-ADM-007）。
  */
-export const downloadImportTemplate = <ThrowOnError extends boolean = false>(options?: Options<DownloadImportTemplateData, ThrowOnError>): RequestResult<DownloadImportTemplateResponses, unknown, ThrowOnError> => (options?.client ?? client).get<DownloadImportTemplateResponses, unknown, ThrowOnError>({
+export const downloadImportTemplate = <ThrowOnError extends boolean = false>(options?: Options<DownloadImportTemplateData, ThrowOnError>): RequestResult<DownloadImportTemplateResponses, DownloadImportTemplateErrors, ThrowOnError> => (options?.client ?? client).get<DownloadImportTemplateResponses, DownloadImportTemplateErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -709,7 +724,7 @@ export const getImportBatch = <ThrowOnError extends boolean = false>(options: Op
  *
  * 按行号、字段与错误码返回（FR-ADM-009）；重新上传或重新校验不覆盖历史报告。
  */
-export const listImportErrors = <ThrowOnError extends boolean = false>(options: Options<ListImportErrorsData, ThrowOnError>): RequestResult<ListImportErrorsResponses, unknown, ThrowOnError> => (options.client ?? client).get<ListImportErrorsResponses, unknown, ThrowOnError>({
+export const listImportErrors = <ThrowOnError extends boolean = false>(options: Options<ListImportErrorsData, ThrowOnError>): RequestResult<ListImportErrorsResponses, ListImportErrorsErrors, ThrowOnError> => (options.client ?? client).get<ListImportErrorsResponses, ListImportErrorsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -724,7 +739,7 @@ export const listImportErrors = <ThrowOnError extends boolean = false>(options: 
  *
  * 生成可下载的逐行错误报告（.xlsx），含修复建议。
  */
-export const downloadImportErrorReport = <ThrowOnError extends boolean = false>(options: Options<DownloadImportErrorReportData, ThrowOnError>): RequestResult<DownloadImportErrorReportResponses, unknown, ThrowOnError> => (options.client ?? client).get<DownloadImportErrorReportResponses, unknown, ThrowOnError>({
+export const downloadImportErrorReport = <ThrowOnError extends boolean = false>(options: Options<DownloadImportErrorReportData, ThrowOnError>): RequestResult<DownloadImportErrorReportResponses, DownloadImportErrorReportErrors, ThrowOnError> => (options.client ?? client).get<DownloadImportErrorReportResponses, DownloadImportErrorReportErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -769,7 +784,7 @@ export const confirmImport = <ThrowOnError extends boolean = false>(options: Opt
  *
  * 默认包含 DRAFT 与 PUBLISHED；已发布内容可被 ROLE-002、ROLE-003 查看（FR-CS-001）。
  */
-export const listKnowledgeArticles = <ThrowOnError extends boolean = false>(options?: Options<ListKnowledgeArticlesData, ThrowOnError>): RequestResult<ListKnowledgeArticlesResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListKnowledgeArticlesResponses, unknown, ThrowOnError>({
+export const listKnowledgeArticles = <ThrowOnError extends boolean = false>(options?: Options<ListKnowledgeArticlesData, ThrowOnError>): RequestResult<ListKnowledgeArticlesResponses, ListKnowledgeArticlesErrors, ThrowOnError> => (options?.client ?? client).get<ListKnowledgeArticlesResponses, ListKnowledgeArticlesErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -784,7 +799,7 @@ export const listKnowledgeArticles = <ThrowOnError extends boolean = false>(opti
  *
  * 新条目进入 DRAFT（STATE-KB-001）；只有 PUBLISHED 可用于 Agent 自动回答（BR-008）。
  */
-export const createKnowledgeArticle = <ThrowOnError extends boolean = false>(options: Options<CreateKnowledgeArticleData, ThrowOnError>): RequestResult<CreateKnowledgeArticleResponses, unknown, ThrowOnError> => (options.client ?? client).post<CreateKnowledgeArticleResponses, unknown, ThrowOnError>({
+export const createKnowledgeArticle = <ThrowOnError extends boolean = false>(options: Options<CreateKnowledgeArticleData, ThrowOnError>): RequestResult<CreateKnowledgeArticleResponses, CreateKnowledgeArticleErrors, ThrowOnError> => (options.client ?? client).post<CreateKnowledgeArticleResponses, CreateKnowledgeArticleErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -801,7 +816,7 @@ export const createKnowledgeArticle = <ThrowOnError extends boolean = false>(opt
 /**
  * 知识条目详情
  */
-export const getKnowledgeArticle = <ThrowOnError extends boolean = false>(options: Options<GetKnowledgeArticleData, ThrowOnError>): RequestResult<GetKnowledgeArticleResponses, unknown, ThrowOnError> => (options.client ?? client).get<GetKnowledgeArticleResponses, unknown, ThrowOnError>({
+export const getKnowledgeArticle = <ThrowOnError extends boolean = false>(options: Options<GetKnowledgeArticleData, ThrowOnError>): RequestResult<GetKnowledgeArticleResponses, GetKnowledgeArticleErrors, ThrowOnError> => (options.client ?? client).get<GetKnowledgeArticleResponses, GetKnowledgeArticleErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -816,7 +831,7 @@ export const getKnowledgeArticle = <ThrowOnError extends boolean = false>(option
  *
  * 已发布条目编辑后版本递增；停用后重新发布必须产生新发布事件（STATE-KB-001）。
  */
-export const updateKnowledgeArticle = <ThrowOnError extends boolean = false>(options: Options<UpdateKnowledgeArticleData, ThrowOnError>): RequestResult<UpdateKnowledgeArticleResponses, unknown, ThrowOnError> => (options.client ?? client).put<UpdateKnowledgeArticleResponses, unknown, ThrowOnError>({
+export const updateKnowledgeArticle = <ThrowOnError extends boolean = false>(options: Options<UpdateKnowledgeArticleData, ThrowOnError>): RequestResult<UpdateKnowledgeArticleResponses, UpdateKnowledgeArticleErrors, ThrowOnError> => (options.client ?? client).put<UpdateKnowledgeArticleResponses, UpdateKnowledgeArticleErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -850,7 +865,7 @@ export const publishKnowledgeArticle = <ThrowOnError extends boolean = false>(op
  *
  * PUBLISHED → DISABLED（STATE-KB-001）；停用内容不得用于自动回答。
  */
-export const disableKnowledgeArticle = <ThrowOnError extends boolean = false>(options: Options<DisableKnowledgeArticleData, ThrowOnError>): RequestResult<DisableKnowledgeArticleResponses, unknown, ThrowOnError> => (options.client ?? client).post<DisableKnowledgeArticleResponses, unknown, ThrowOnError>({
+export const disableKnowledgeArticle = <ThrowOnError extends boolean = false>(options: Options<DisableKnowledgeArticleData, ThrowOnError>): RequestResult<DisableKnowledgeArticleResponses, DisableKnowledgeArticleErrors, ThrowOnError> => (options.client ?? client).post<DisableKnowledgeArticleResponses, DisableKnowledgeArticleErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -863,15 +878,49 @@ export const disableKnowledgeArticle = <ThrowOnError extends boolean = false>(op
 /**
  * 对话列表（管理端）
  *
- * 支持状态、接管状态与关键词筛选；ROLE-001 全部可见，ROLE-002 可见本人处理范围。
+ * 支持业务状态、底层接管状态/有效暂停及关键词筛选。ROLE-001 查看当前可信 Tenant/Community 全域； ROLE-002 查看同一可信范围内客服域全部会话，不按个人指派过滤。暂停可能来自客服 Agent、Owner 或 Conversation scope， 与底层 controlState 分开返回；列表与统计共享相同筛选语义。
  */
-export const listConversations = <ThrowOnError extends boolean = false>(options?: Options<ListConversationsData, ThrowOnError>): RequestResult<ListConversationsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListConversationsResponses, unknown, ThrowOnError>({
+export const listConversations = <ThrowOnError extends boolean = false>(options?: Options<ListConversationsData, ThrowOnError>): RequestResult<ListConversationsResponses, ListConversationsErrors, ThrowOnError> => (options?.client ?? client).get<ListConversationsResponses, ListConversationsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
             type: 'apiKey'
         }],
     url: '/conversations',
+    ...options
+});
+
+/**
+ * 员工新建客服会话
+ *
+ * ROLE-001/002 为当前可信 Tenant/Community 下 ACTIVE OwnerAccount 建立 Conversation 和首条 STAFF Message；可选 unitId 必须为该账号当前有效绑定。 会话以 WAITING_STAFF/HUMAN_TAKEOVER 初始化，默认不触发 Agent；成功审计与两条业务记录同事务（FR-CS-014、BR-037）。 Idempotency-Key 同键同载荷返回首次结果，同键异载荷 409。
+ */
+export const createStaffConversation = <ThrowOnError extends boolean = false>(options: Options<CreateStaffConversationData, ThrowOnError>): RequestResult<CreateStaffConversationResponses, CreateStaffConversationErrors, ThrowOnError> => (options.client ?? client).post<CreateStaffConversationResponses, CreateStaffConversationErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'SESSION',
+            type: 'apiKey'
+        }],
+    url: '/conversations',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * 对话统计（管理端）
+ *
+ * 与 listConversations 共享 status/controlState/keyword 筛选语义及角色数据范围（FR-CS-011、AC-047、BR-034）： ROLE-001 查看当前可信 Tenant/Community 全域，ROLE-002 查看该范围客服域全部会话，不按个人指派过滤。 PAUSED 按客服 Agent、Owner 或 Conversation scope 的任一有效 AgentControl 暂停事实匹配；统计完整授权结果集，不接收分页参数。 statDate 按 Asia/Shanghai 解释，省略时为请求时上海当日；会话按最早 OWNER 入站消息的上海日期 归入该日 cohort，跨日的首条人工 STAFF 回复只要早于本次 asOf 即回填原 statDate。 Intent 主题指标单独 unavailable，不影响其他统计；必需聚合失败时返回错误，不以零值替代。
+ */
+export const getConversationStatistics = <ThrowOnError extends boolean = false>(options?: Options<GetConversationStatisticsData, ThrowOnError>): RequestResult<GetConversationStatisticsResponses, GetConversationStatisticsErrors, ThrowOnError> => (options?.client ?? client).get<GetConversationStatisticsResponses, GetConversationStatisticsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'SESSION',
+            type: 'apiKey'
+        }],
+    url: '/conversations/statistics',
     ...options
 });
 
@@ -891,11 +940,30 @@ export const getConversation = <ThrowOnError extends boolean = false>(options: O
 });
 
 /**
+ * 从客服会话人工创建工单
+ *
+ * ROLE-001/002 对其有权读取的 OPEN/WAITING_STAFF 会话人工转单；HUMAN_TAKEOVER/PAUSED 不阻止人工操作。 服务端重新校验会话、sourceMessageId、业主、房屋及可信 Tenant/Community 的匹配；沿用 B01 22.a 建单字段和业务规则。 WorkOrder、显式来源关系和成功 AuditEvent 同事务；不得调用 Agent 私有 API 或复制完整会话（FR-CS-015、BR-038）。 同一幂等范围内，Idempotency-Key 同键同载荷返回首次结果、同键异载荷优先返回通用 409 code=IDEMPOTENCY_CONFLICT。同一来源消息以新 Key 再次转单时，按 B01 22.a 的规范化规则比较 `unitId`、`category`、`description`、`contactPhone`：四字段一致返回既有工单，任一字段不同返回 409 code=DUPLICATE_KEY 并在 detail 指出既有工单标识（B04-D18/D24）。比较基准为首次成功关联时固定的原始规范化请求指纹，不从后续可变 WorkOrder 字段重算。
+ */
+export const createWorkOrderFromConversation = <ThrowOnError extends boolean = false>(options: Options<CreateWorkOrderFromConversationData, ThrowOnError>): RequestResult<CreateWorkOrderFromConversationResponses, CreateWorkOrderFromConversationErrors, ThrowOnError> => (options.client ?? client).post<CreateWorkOrderFromConversationResponses, CreateWorkOrderFromConversationErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'SESSION',
+            type: 'apiKey'
+        }],
+    url: '/conversations/{conversationId}/work-orders',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * 客服补录/发送消息
  *
  * 客服补录其他渠道诉求并标明来源（FR-CS-002、FR-CS-009）；接管期间 Agent 不得自动发送 （AC-008），人工消息不受影响。消息原文不可变。
  */
-export const createStaffMessage = <ThrowOnError extends boolean = false>(options: Options<CreateStaffMessageData, ThrowOnError>): RequestResult<CreateStaffMessageResponses, unknown, ThrowOnError> => (options.client ?? client).post<CreateStaffMessageResponses, unknown, ThrowOnError>({
+export const createStaffMessage = <ThrowOnError extends boolean = false>(options: Options<CreateStaffMessageData, ThrowOnError>): RequestResult<CreateStaffMessageResponses, CreateStaffMessageErrors, ThrowOnError> => (options.client ?? client).post<CreateStaffMessageResponses, CreateStaffMessageErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -933,7 +1001,7 @@ export const takeoverConversation = <ThrowOnError extends boolean = false>(optio
  *
  * 归还后恢复 Agent 自动处理（FR-CS-008）。
  */
-export const releaseConversation = <ThrowOnError extends boolean = false>(options: Options<ReleaseConversationData, ThrowOnError>): RequestResult<ReleaseConversationResponses, unknown, ThrowOnError> => (options.client ?? client).post<ReleaseConversationResponses, unknown, ThrowOnError>({
+export const releaseConversation = <ThrowOnError extends boolean = false>(options: Options<ReleaseConversationData, ThrowOnError>): RequestResult<ReleaseConversationResponses, ReleaseConversationErrors, ThrowOnError> => (options.client ?? client).post<ReleaseConversationResponses, ReleaseConversationErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -1016,7 +1084,7 @@ export const listOwnerNotices = <ThrowOnError extends boolean = false>(options?:
  *
  * 仅返回本人对话（AC-005、FR-OPS-005 站内消息与业务状态变化）；列表在页面激活时重新查询。
  */
-export const listOwnerConversations = <ThrowOnError extends boolean = false>(options?: Options<ListOwnerConversationsData, ThrowOnError>): RequestResult<ListOwnerConversationsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListOwnerConversationsResponses, unknown, ThrowOnError>({
+export const listOwnerConversations = <ThrowOnError extends boolean = false>(options?: Options<ListOwnerConversationsData, ThrowOnError>): RequestResult<ListOwnerConversationsResponses, ListOwnerConversationsErrors, ThrowOnError> => (options?.client ?? client).get<ListOwnerConversationsResponses, ListOwnerConversationsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -1031,7 +1099,7 @@ export const listOwnerConversations = <ThrowOnError extends boolean = false>(opt
  *
  * 业主发起首条消息（FR-CS-002）；Agent 回复立即显示"处理中"状态（FLOW-003）。
  */
-export const createOwnerConversation = <ThrowOnError extends boolean = false>(options: Options<CreateOwnerConversationData, ThrowOnError>): RequestResult<CreateOwnerConversationResponses, unknown, ThrowOnError> => (options.client ?? client).post<CreateOwnerConversationResponses, unknown, ThrowOnError>({
+export const createOwnerConversation = <ThrowOnError extends boolean = false>(options: Options<CreateOwnerConversationData, ThrowOnError>): RequestResult<CreateOwnerConversationResponses, CreateOwnerConversationErrors, ThrowOnError> => (options.client ?? client).post<CreateOwnerConversationResponses, CreateOwnerConversationErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -1063,7 +1131,7 @@ export const getOwnerConversation = <ThrowOnError extends boolean = false>(optio
  *
  * 仅本人对话可发；发送后页面立即展示处理中（NFR-PERF-003）。
  */
-export const createOwnerMessage = <ThrowOnError extends boolean = false>(options: Options<CreateOwnerMessageData, ThrowOnError>): RequestResult<CreateOwnerMessageResponses, unknown, ThrowOnError> => (options.client ?? client).post<CreateOwnerMessageResponses, unknown, ThrowOnError>({
+export const createOwnerMessage = <ThrowOnError extends boolean = false>(options: Options<CreateOwnerMessageData, ThrowOnError>): RequestResult<CreateOwnerMessageResponses, CreateOwnerMessageErrors, ThrowOnError> => (options.client ?? client).post<CreateOwnerMessageResponses, CreateOwnerMessageErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -1082,7 +1150,7 @@ export const createOwnerMessage = <ThrowOnError extends boolean = false>(options
  *
  * 支持状态、风险、楼栋与关键词筛选（FR-WO-004 全阶段覆盖）；维修人员使用 /repair 端点，不访问本端点。
  */
-export const listWorkOrders = <ThrowOnError extends boolean = false>(options?: Options<ListWorkOrdersData, ThrowOnError>): RequestResult<ListWorkOrdersResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListWorkOrdersResponses, unknown, ThrowOnError>({
+export const listWorkOrders = <ThrowOnError extends boolean = false>(options?: Options<ListWorkOrdersData, ThrowOnError>): RequestResult<ListWorkOrdersResponses, ListWorkOrdersErrors, ThrowOnError> => (options?.client ?? client).get<ListWorkOrdersResponses, ListWorkOrdersErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -1295,7 +1363,7 @@ export const rejectWorkOrder = <ThrowOnError extends boolean = false>(options: O
  *
  * 经理调整单个工单预计完成时间（FR-WO-011），调整记录保留；超时提醒按新阈值执行（AC-033）。
  */
-export const setExpectedCompletion = <ThrowOnError extends boolean = false>(options: Options<SetExpectedCompletionData, ThrowOnError>): RequestResult<SetExpectedCompletionResponses, unknown, ThrowOnError> => (options.client ?? client).put<SetExpectedCompletionResponses, unknown, ThrowOnError>({
+export const setExpectedCompletion = <ThrowOnError extends boolean = false>(options: Options<SetExpectedCompletionData, ThrowOnError>): RequestResult<SetExpectedCompletionResponses, SetExpectedCompletionErrors, ThrowOnError> => (options.client ?? client).put<SetExpectedCompletionResponses, SetExpectedCompletionErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -1314,7 +1382,7 @@ export const setExpectedCompletion = <ThrowOnError extends boolean = false>(opti
  *
  * 返回待接单/待验收默认阈值（FR-WO-011）。
  */
-export const getWorkOrderTimeoutSettings = <ThrowOnError extends boolean = false>(options: Options<GetWorkOrderTimeoutSettingsData, ThrowOnError>): RequestResult<GetWorkOrderTimeoutSettingsResponses, unknown, ThrowOnError> => (options.client ?? client).get<GetWorkOrderTimeoutSettingsResponses, unknown, ThrowOnError>({
+export const getWorkOrderTimeoutSettings = <ThrowOnError extends boolean = false>(options: Options<GetWorkOrderTimeoutSettingsData, ThrowOnError>): RequestResult<GetWorkOrderTimeoutSettingsResponses, GetWorkOrderTimeoutSettingsErrors, ThrowOnError> => (options.client ?? client).get<GetWorkOrderTimeoutSettingsResponses, GetWorkOrderTimeoutSettingsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -1329,7 +1397,7 @@ export const getWorkOrderTimeoutSettings = <ThrowOnError extends boolean = false
  *
  * 经理对单个工单设置超时阈值覆盖（FR-WO-011、AC-033）；未配置时使用租户默认值（30分钟/24小时）； 调整写审计并按新阈值执行。
  */
-export const updateWorkOrderTimeoutSettings = <ThrowOnError extends boolean = false>(options: Options<UpdateWorkOrderTimeoutSettingsData, ThrowOnError>): RequestResult<UpdateWorkOrderTimeoutSettingsResponses, unknown, ThrowOnError> => (options.client ?? client).put<UpdateWorkOrderTimeoutSettingsResponses, unknown, ThrowOnError>({
+export const updateWorkOrderTimeoutSettings = <ThrowOnError extends boolean = false>(options: Options<UpdateWorkOrderTimeoutSettingsData, ThrowOnError>): RequestResult<UpdateWorkOrderTimeoutSettingsResponses, UpdateWorkOrderTimeoutSettingsErrors, ThrowOnError> => (options.client ?? client).put<UpdateWorkOrderTimeoutSettingsResponses, UpdateWorkOrderTimeoutSettingsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -1348,7 +1416,7 @@ export const updateWorkOrderTimeoutSettings = <ThrowOnError extends boolean = fa
  *
  * 维修移动端入口（PAGE-WO-003）；只返回分配给本人的工单与最小必要信息（BR-003、AC-004）， 不返回账单类字段。
  */
-export const listMyRepairWorkOrders = <ThrowOnError extends boolean = false>(options?: Options<ListMyRepairWorkOrdersData, ThrowOnError>): RequestResult<ListMyRepairWorkOrdersResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListMyRepairWorkOrdersResponses, unknown, ThrowOnError>({
+export const listMyRepairWorkOrders = <ThrowOnError extends boolean = false>(options?: Options<ListMyRepairWorkOrdersData, ThrowOnError>): RequestResult<ListMyRepairWorkOrdersResponses, ListMyRepairWorkOrdersErrors, ThrowOnError> => (options?.client ?? client).get<ListMyRepairWorkOrdersResponses, ListMyRepairWorkOrdersErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -1471,7 +1539,7 @@ export const uploadRepairWorkOrderAttachments = <ThrowOnError extends boolean = 
  * 一次性返回欠费账单数、进行中报修数、未读消息数。 欠费覆盖 CONFIRMED_UNPAID 和 PARTIALLY_PAID；进行中覆盖 PENDING_INFO/ PENDING_ASSIGNMENT/PENDING_ACCEPTANCE/IN_PROGRESS/PENDING_INSPECTION； 未读消息为 has_unread_for_owner=true 的对话数。
  *
  */
-export const getOwnerDashboardSummary = <ThrowOnError extends boolean = false>(options?: Options<GetOwnerDashboardSummaryData, ThrowOnError>): RequestResult<GetOwnerDashboardSummaryResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetOwnerDashboardSummaryResponses, unknown, ThrowOnError>({
+export const getOwnerDashboardSummary = <ThrowOnError extends boolean = false>(options?: Options<GetOwnerDashboardSummaryData, ThrowOnError>): RequestResult<GetOwnerDashboardSummaryResponses, GetOwnerDashboardSummaryErrors, ThrowOnError> => (options?.client ?? client).get<GetOwnerDashboardSummaryResponses, GetOwnerDashboardSummaryErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -1486,7 +1554,7 @@ export const getOwnerDashboardSummary = <ThrowOnError extends boolean = false>(o
  *
  * 仅本人绑定房屋范围内的报修（AC-005）。支持按状态过滤。
  */
-export const listOwnerWorkOrders = <ThrowOnError extends boolean = false>(options?: Options<ListOwnerWorkOrdersData, ThrowOnError>): RequestResult<ListOwnerWorkOrdersResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListOwnerWorkOrdersResponses, unknown, ThrowOnError>({
+export const listOwnerWorkOrders = <ThrowOnError extends boolean = false>(options?: Options<ListOwnerWorkOrdersData, ThrowOnError>): RequestResult<ListOwnerWorkOrdersResponses, ListOwnerWorkOrdersErrors, ThrowOnError> => (options?.client ?? client).get<ListOwnerWorkOrdersResponses, ListOwnerWorkOrdersErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -1501,7 +1569,7 @@ export const listOwnerWorkOrders = <ThrowOnError extends boolean = false>(option
  *
  * 创建前至少确认房屋、问题与联系信息（FR-WO-001）；材料可稍后补充（FLOW-004）。
  */
-export const createOwnerWorkOrder = <ThrowOnError extends boolean = false>(options: Options<CreateOwnerWorkOrderData, ThrowOnError>): RequestResult<CreateOwnerWorkOrderResponses, unknown, ThrowOnError> => (options.client ?? client).post<CreateOwnerWorkOrderResponses, unknown, ThrowOnError>({
+export const createOwnerWorkOrder = <ThrowOnError extends boolean = false>(options: Options<CreateOwnerWorkOrderData, ThrowOnError>): RequestResult<CreateOwnerWorkOrderResponses, CreateOwnerWorkOrderErrors, ThrowOnError> => (options.client ?? client).post<CreateOwnerWorkOrderResponses, CreateOwnerWorkOrderErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -1535,7 +1603,7 @@ export const getOwnerWorkOrder = <ThrowOnError extends boolean = false>(options:
  *
  * 业主只能创建取消申请，不直接改变工单状态（STATE-WO-001、INV-012）；由客服或经理确认取消。
  */
-export const requestCancelWorkOrder = <ThrowOnError extends boolean = false>(options: Options<RequestCancelWorkOrderData, ThrowOnError>): RequestResult<RequestCancelWorkOrderResponses, unknown, ThrowOnError> => (options.client ?? client).post<RequestCancelWorkOrderResponses, unknown, ThrowOnError>({
+export const requestCancelWorkOrder = <ThrowOnError extends boolean = false>(options: Options<RequestCancelWorkOrderData, ThrowOnError>): RequestResult<RequestCancelWorkOrderResponses, RequestCancelWorkOrderErrors, ThrowOnError> => (options.client ?? client).post<RequestCancelWorkOrderResponses, RequestCancelWorkOrderErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -1554,7 +1622,7 @@ export const requestCancelWorkOrder = <ThrowOnError extends boolean = false>(opt
  *
  * 满意/未解决/补充说明（FR-WO-009）。satisfied=true 记录反馈不改变主状态；satisfied=false 记录反馈、设置 reopenRequested=true 并创建 WORK_ORDER_INSPECTION 人工提醒，工单主状态不变； ROLE-001/002 通过 confirmWorkOrderReopen 确认后才重开（BR-012、AC-012）。
  */
-export const submitOwnerFeedback = <ThrowOnError extends boolean = false>(options: Options<SubmitOwnerFeedbackData, ThrowOnError>): RequestResult<SubmitOwnerFeedbackResponses, unknown, ThrowOnError> => (options.client ?? client).post<SubmitOwnerFeedbackResponses, unknown, ThrowOnError>({
+export const submitOwnerFeedback = <ThrowOnError extends boolean = false>(options: Options<SubmitOwnerFeedbackData, ThrowOnError>): RequestResult<SubmitOwnerFeedbackResponses, SubmitOwnerFeedbackErrors, ThrowOnError> => (options.client ?? client).post<SubmitOwnerFeedbackResponses, SubmitOwnerFeedbackErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -1593,7 +1661,7 @@ export const uploadOwnerWorkOrderAttachments = <ThrowOnError extends boolean = f
  *
  * 财务维护、经理查看与停用（FR-BILL-001）；收费周期支持月、季和年（FR-BILL-003）。
  */
-export const listChargeStandards = <ThrowOnError extends boolean = false>(options?: Options<ListChargeStandardsData, ThrowOnError>): RequestResult<ListChargeStandardsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListChargeStandardsResponses, unknown, ThrowOnError>({
+export const listChargeStandards = <ThrowOnError extends boolean = false>(options?: Options<ListChargeStandardsData, ThrowOnError>): RequestResult<ListChargeStandardsResponses, ListChargeStandardsErrors, ThrowOnError> => (options?.client ?? client).get<ListChargeStandardsResponses, ListChargeStandardsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -1699,7 +1767,7 @@ export const generateBills = <ThrowOnError extends boolean = false>(options: Opt
  *
  * 支持房屋、费用类型、账期与状态筛选（FR-BILL-011）。
  */
-export const listBills = <ThrowOnError extends boolean = false>(options?: Options<ListBillsData, ThrowOnError>): RequestResult<ListBillsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListBillsResponses, unknown, ThrowOnError>({
+export const listBills = <ThrowOnError extends boolean = false>(options?: Options<ListBillsData, ThrowOnError>): RequestResult<ListBillsResponses, ListBillsErrors, ThrowOnError> => (options?.client ?? client).get<ListBillsResponses, ListBillsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -1795,7 +1863,7 @@ export const getPayment = <ThrowOnError extends boolean = false>(options: Option
  *
  * 通过关联记录更正，原记录不可删除（FR-BILL-010、AC-016、INV-009）；重算账单余额。 需要 Idempotency-Key。
  */
-export const createPaymentAdjustment = <ThrowOnError extends boolean = false>(options: Options<CreatePaymentAdjustmentData, ThrowOnError>): RequestResult<CreatePaymentAdjustmentResponses, unknown, ThrowOnError> => (options.client ?? client).post<CreatePaymentAdjustmentResponses, unknown, ThrowOnError>({
+export const createPaymentAdjustment = <ThrowOnError extends boolean = false>(options: Options<CreatePaymentAdjustmentData, ThrowOnError>): RequestResult<CreatePaymentAdjustmentResponses, CreatePaymentAdjustmentErrors, ThrowOnError> => (options.client ?? client).post<CreatePaymentAdjustmentResponses, CreatePaymentAdjustmentErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -1814,7 +1882,7 @@ export const createPaymentAdjustment = <ThrowOnError extends boolean = false>(op
  *
  * 按房屋、当前主要缴费责任人、费用类型、账期与欠费时长筛选（FR-BILL-011）。
  */
-export const listArrears = <ThrowOnError extends boolean = false>(options?: Options<ListArrearsData, ThrowOnError>): RequestResult<ListArrearsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListArrearsResponses, unknown, ThrowOnError>({
+export const listArrears = <ThrowOnError extends boolean = false>(options?: Options<ListArrearsData, ThrowOnError>): RequestResult<ListArrearsResponses, ListArrearsErrors, ThrowOnError> => (options?.client ?? client).get<ListArrearsResponses, ListArrearsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -1829,7 +1897,7 @@ export const listArrears = <ThrowOnError extends boolean = false>(options?: Opti
  *
  * 两个独立口径（FR-BILL-014、BR-026、AC-034）：账期收缴率 = 累计实缴 ÷ 已确认应缴； 取消账单不进分母，部分缴费进分子，未到期不参与；另展示按实际收款日期统计的现金收款金额。
  */
-export const getCollectionRateStats = <ThrowOnError extends boolean = false>(options: Options<GetCollectionRateStatsData, ThrowOnError>): RequestResult<GetCollectionRateStatsResponses, unknown, ThrowOnError> => (options.client ?? client).get<GetCollectionRateStatsResponses, unknown, ThrowOnError>({
+export const getCollectionRateStats = <ThrowOnError extends boolean = false>(options: Options<GetCollectionRateStatsData, ThrowOnError>): RequestResult<GetCollectionRateStatsResponses, GetCollectionRateStatsErrors, ThrowOnError> => (options.client ?? client).get<GetCollectionRateStatsResponses, GetCollectionRateStatsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -1844,7 +1912,7 @@ export const getCollectionRateStats = <ThrowOnError extends boolean = false>(opt
  *
  * 仅本人绑定房屋账单（BR-002、AC-005、FR-BILL-007）；金额与状态对全部绑定业主可见，付款方式与凭据 仅主要缴费责任人可见（BR-023、AC-028）——本端点不返回敏感字段，敏感字段见详情端点并按责任人裁剪。
  */
-export const listOwnerBills = <ThrowOnError extends boolean = false>(options?: Options<ListOwnerBillsData, ThrowOnError>): RequestResult<ListOwnerBillsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListOwnerBillsResponses, unknown, ThrowOnError>({
+export const listOwnerBills = <ThrowOnError extends boolean = false>(options?: Options<ListOwnerBillsData, ThrowOnError>): RequestResult<ListOwnerBillsResponses, ListOwnerBillsErrors, ThrowOnError> => (options?.client ?? client).get<ListOwnerBillsResponses, ListOwnerBillsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -1874,7 +1942,7 @@ export const getOwnerBill = <ThrowOnError extends boolean = false>(options: Opti
  *
  * 欠费催缴任务（PAGE-COL-001、FR-COL-001 每日扫描产物）；支持状态与房屋筛选。
  */
-export const listCollectionTasks = <ThrowOnError extends boolean = false>(options?: Options<ListCollectionTasksData, ThrowOnError>): RequestResult<ListCollectionTasksResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListCollectionTasksResponses, unknown, ThrowOnError>({
+export const listCollectionTasks = <ThrowOnError extends boolean = false>(options?: Options<ListCollectionTasksData, ThrowOnError>): RequestResult<ListCollectionTasksResponses, ListCollectionTasksErrors, ThrowOnError> => (options?.client ?? client).get<ListCollectionTasksResponses, ListCollectionTasksErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -1889,7 +1957,7 @@ export const listCollectionTasks = <ThrowOnError extends boolean = false>(option
  *
  * 含提醒记录、承诺、争议与关联工单（FR-COL-011）。
  */
-export const getCollectionTask = <ThrowOnError extends boolean = false>(options: Options<GetCollectionTaskData, ThrowOnError>): RequestResult<GetCollectionTaskResponses, unknown, ThrowOnError> => (options.client ?? client).get<GetCollectionTaskResponses, unknown, ThrowOnError>({
+export const getCollectionTask = <ThrowOnError extends boolean = false>(options: Options<GetCollectionTaskData, ThrowOnError>): RequestResult<GetCollectionTaskResponses, GetCollectionTaskErrors, ThrowOnError> => (options.client ?? client).get<GetCollectionTaskResponses, GetCollectionTaskErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -1904,7 +1972,7 @@ export const getCollectionTask = <ThrowOnError extends boolean = false>(options:
  *
  * 记录每次提醒的对象、模板、内容、触发规则、发送时间与结果（FR-COL-002、FR-COL-004、 AC-030）；每节点最多一次有效提醒。
  */
-export const listReminders = <ThrowOnError extends boolean = false>(options: Options<ListRemindersData, ThrowOnError>): RequestResult<ListRemindersResponses, unknown, ThrowOnError> => (options.client ?? client).get<ListRemindersResponses, unknown, ThrowOnError>({
+export const listReminders = <ThrowOnError extends boolean = false>(options: Options<ListRemindersData, ThrowOnError>): RequestResult<ListRemindersResponses, ListRemindersErrors, ThrowOnError> => (options.client ?? client).get<ListRemindersResponses, ListRemindersErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -1919,7 +1987,7 @@ export const listReminders = <ThrowOnError extends boolean = false>(options: Opt
  *
  * 财务可暂停或跳过单次提醒（FR-COL-003）；跳过后该节点不再自动发送。
  */
-export const skipReminder = <ThrowOnError extends boolean = false>(options: Options<SkipReminderData, ThrowOnError>): RequestResult<SkipReminderResponses, unknown, ThrowOnError> => (options.client ?? client).post<SkipReminderResponses, unknown, ThrowOnError>({
+export const skipReminder = <ThrowOnError extends boolean = false>(options: Options<SkipReminderData, ThrowOnError>): RequestResult<SkipReminderResponses, SkipReminderErrors, ThrowOnError> => (options.client ?? client).post<SkipReminderResponses, SkipReminderErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -1938,7 +2006,7 @@ export const skipReminder = <ThrowOnError extends boolean = false>(options: Opti
  *
  * 承诺不是缴费事实（BR-015、AC-018）；展示跟进状态。
  */
-export const listPaymentPromises = <ThrowOnError extends boolean = false>(options?: Options<ListPaymentPromisesData, ThrowOnError>): RequestResult<ListPaymentPromisesResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListPaymentPromisesResponses, unknown, ThrowOnError>({
+export const listPaymentPromises = <ThrowOnError extends boolean = false>(options?: Options<ListPaymentPromisesData, ThrowOnError>): RequestResult<ListPaymentPromisesResponses, ListPaymentPromisesErrors, ThrowOnError> => (options?.client ?? client).get<ListPaymentPromisesResponses, ListPaymentPromisesErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -1953,7 +2021,7 @@ export const listPaymentPromises = <ThrowOnError extends boolean = false>(option
  *
  * 业主查看本人承诺与跟进状态（FR-COL-005）。
  */
-export const listOwnerPaymentPromises = <ThrowOnError extends boolean = false>(options?: Options<ListOwnerPaymentPromisesData, ThrowOnError>): RequestResult<ListOwnerPaymentPromisesResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListOwnerPaymentPromisesResponses, unknown, ThrowOnError>({
+export const listOwnerPaymentPromises = <ThrowOnError extends boolean = false>(options?: Options<ListOwnerPaymentPromisesData, ThrowOnError>): RequestResult<ListOwnerPaymentPromisesResponses, ListOwnerPaymentPromisesErrors, ThrowOnError> => (options?.client ?? client).get<ListOwnerPaymentPromisesResponses, ListOwnerPaymentPromisesErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -1968,7 +2036,7 @@ export const listOwnerPaymentPromises = <ThrowOnError extends boolean = false>(o
  *
  * 争议与催缴暂停状态（PAGE-COL-001）。
  */
-export const listServiceDisputes = <ThrowOnError extends boolean = false>(options?: Options<ListServiceDisputesData, ThrowOnError>): RequestResult<ListServiceDisputesResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListServiceDisputesResponses, unknown, ThrowOnError>({
+export const listServiceDisputes = <ThrowOnError extends boolean = false>(options?: Options<ListServiceDisputesData, ThrowOnError>): RequestResult<ListServiceDisputesResponses, ListServiceDisputesErrors, ThrowOnError> => (options?.client ?? client).get<ListServiceDisputesResponses, ListServiceDisputesErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -1983,7 +2051,7 @@ export const listServiceDisputes = <ThrowOnError extends boolean = false>(option
  *
  * 关联消息、工单与催缴状态（FR-COL-011）。
  */
-export const getServiceDispute = <ThrowOnError extends boolean = false>(options: Options<GetServiceDisputeData, ThrowOnError>): RequestResult<GetServiceDisputeResponses, unknown, ThrowOnError> => (options.client ?? client).get<GetServiceDisputeResponses, unknown, ThrowOnError>({
+export const getServiceDispute = <ThrowOnError extends boolean = false>(options: Options<GetServiceDisputeData, ThrowOnError>): RequestResult<GetServiceDisputeResponses, GetServiceDisputeErrors, ThrowOnError> => (options.client ?? client).get<GetServiceDisputeResponses, GetServiceDisputeErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -2017,7 +2085,7 @@ export const requestCollectionRecovery = <ThrowOnError extends boolean = false>(
  *
  * 待审批与历史（PAGE-AGT-001）；scope=pending 仅返回 PENDING 且当前账号可见的项目，按现有角色范围并集过滤；ROLE-002 可读取本人发起的审批（scope=mine）；财务领域 动作仅 ROLE-003 可审批，WORK_ORDER_ASSIGNMENT 仅 ROLE-001 可审批（FR-AGT-005）。
  */
-export const listApprovalRequests = <ThrowOnError extends boolean = false>(options?: Options<ListApprovalRequestsData, ThrowOnError>): RequestResult<ListApprovalRequestsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListApprovalRequestsResponses, unknown, ThrowOnError>({
+export const listApprovalRequests = <ThrowOnError extends boolean = false>(options?: Options<ListApprovalRequestsData, ThrowOnError>): RequestResult<ListApprovalRequestsResponses, ListApprovalRequestsErrors, ThrowOnError> => (options?.client ?? client).get<ListApprovalRequestsResponses, ListApprovalRequestsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -2066,7 +2134,7 @@ export const approveApprovalRequest = <ThrowOnError extends boolean = false>(opt
  *
  * PENDING → REJECTED（STATE-APR-001）；需填写意见。
  */
-export const rejectApprovalRequest = <ThrowOnError extends boolean = false>(options: Options<RejectApprovalRequestData, ThrowOnError>): RequestResult<RejectApprovalRequestResponses, unknown, ThrowOnError> => (options.client ?? client).post<RejectApprovalRequestResponses, unknown, ThrowOnError>({
+export const rejectApprovalRequest = <ThrowOnError extends boolean = false>(options: Options<RejectApprovalRequestData, ThrowOnError>): RequestResult<RejectApprovalRequestResponses, RejectApprovalRequestErrors, ThrowOnError> => (options.client ?? client).post<RejectApprovalRequestResponses, RejectApprovalRequestErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -2085,7 +2153,7 @@ export const rejectApprovalRequest = <ThrowOnError extends boolean = false>(opti
  *
  * PENDING → RETURNED（STATE-APR-001）；退回后不可原地修改，发起人必须创建关联 previous_request_id 的新请求（BLK-DOM-003、INV-014）。
  */
-export const returnApprovalRequest = <ThrowOnError extends boolean = false>(options: Options<ReturnApprovalRequestData, ThrowOnError>): RequestResult<ReturnApprovalRequestResponses, unknown, ThrowOnError> => (options.client ?? client).post<ReturnApprovalRequestResponses, unknown, ThrowOnError>({
+export const returnApprovalRequest = <ThrowOnError extends boolean = false>(options: Options<ReturnApprovalRequestData, ThrowOnError>): RequestResult<ReturnApprovalRequestResponses, ReturnApprovalRequestErrors, ThrowOnError> => (options.client ?? client).post<ReturnApprovalRequestResponses, ReturnApprovalRequestErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -2119,7 +2187,7 @@ export const withdrawApprovalRequest = <ThrowOnError extends boolean = false>(op
  *
  * Agent、业主自动动作、对话或催缴的暂停状态（PAGE-AGT-002、FR-AGT-006）。
  */
-export const listAgentControls = <ThrowOnError extends boolean = false>(options?: Options<ListAgentControlsData, ThrowOnError>): RequestResult<ListAgentControlsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListAgentControlsResponses, unknown, ThrowOnError>({
+export const listAgentControls = <ThrowOnError extends boolean = false>(options?: Options<ListAgentControlsData, ThrowOnError>): RequestResult<ListAgentControlsResponses, ListAgentControlsErrors, ThrowOnError> => (options?.client ?? client).get<ListAgentControlsResponses, ListAgentControlsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -2175,7 +2243,7 @@ export const resumeAgentControl = <ThrowOnError extends boolean = false>(options
  * 工具失败、模型失败与权限失败任务（FR-AGT-009、FR-AGT-010、FLOW-007）；达到最大尝试 次数后进入本列表，不静默丢弃（System Design 任务语义）；失败不得造成重复派单、重复提醒或重复 账务记录。
  *
  */
-export const listFailedTasks = <ThrowOnError extends boolean = false>(options?: Options<ListFailedTasksData, ThrowOnError>): RequestResult<ListFailedTasksResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListFailedTasksResponses, unknown, ThrowOnError>({
+export const listFailedTasks = <ThrowOnError extends boolean = false>(options?: Options<ListFailedTasksData, ThrowOnError>): RequestResult<ListFailedTasksResponses, ListFailedTasksErrors, ThrowOnError> => (options?.client ?? client).get<ListFailedTasksResponses, ListFailedTasksErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -2222,7 +2290,7 @@ export const retryFailedTask = <ThrowOnError extends boolean = false>(options: O
  *
  * 待处理对话、工单、验收、催缴与审批（FR-OPS-004、PAGE-HOME-001）。
  */
-export const listMyWorkItems = <ThrowOnError extends boolean = false>(options?: Options<ListMyWorkItemsData, ThrowOnError>): RequestResult<ListMyWorkItemsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListMyWorkItemsResponses, unknown, ThrowOnError>({
+export const listMyWorkItems = <ThrowOnError extends boolean = false>(options?: Options<ListMyWorkItemsData, ThrowOnError>): RequestResult<ListMyWorkItemsResponses, ListMyWorkItemsErrors, ThrowOnError> => (options?.client ?? client).get<ListMyWorkItemsResponses, ListMyWorkItemsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -2238,7 +2306,7 @@ export const listMyWorkItems = <ThrowOnError extends boolean = false>(options?: 
  * 待处理工单、超时工单、欠费摘要、待审批、服务争议与 Agent 暂停状态（FR-OPS-006）。 BLK-P009-005 决策：pendingWorkItems 按本人可处理；其他指标按角色可见业务域的 Tenant 汇总； pendingApprovals 仅统计当前账号在 listApprovalRequests(scope=pending) 队列中可见的 PENDING 项目， 数量与同身份队列 total 一致，多角色沿用队列可见范围并集；金额使用 Decimal 字符串。查询失败降级为明确不可用，不伪造 0。
  *
  */
-export const getDashboardSummary = <ThrowOnError extends boolean = false>(options?: Options<GetDashboardSummaryData, ThrowOnError>): RequestResult<GetDashboardSummaryResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetDashboardSummaryResponses, unknown, ThrowOnError>({
+export const getDashboardSummary = <ThrowOnError extends boolean = false>(options?: Options<GetDashboardSummaryData, ThrowOnError>): RequestResult<GetDashboardSummaryResponses, GetDashboardSummaryErrors, ThrowOnError> => (options?.client ?? client).get<GetDashboardSummaryResponses, GetDashboardSummaryErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -2254,7 +2322,7 @@ export const getDashboardSummary = <ThrowOnError extends boolean = false>(option
  * 按时间、业务对象、人员、Agent、风险等级与结果查询（FR-OPS-003、US-009）。审计覆盖 登录安全事件、导入、关键业务变更、Agent 决策、工具调用、审批与暂停接管（FR-OPS-001），且普通 业务用户不得修改或删除（FR-OPS-002）。 BLK-P009-004 决策：ROLE-001 全域；ROLE-002 CUSTOMER_SERVICE；ROLE-003 BILLING/COLLECTION； ROLE-004 subjectActorId/assignedToId=本人范围内的 WORK_ORDER；多角色并集。 审批事件域按目标对象归属：WORK_ORDER_ASSIGNMENT→WORK_ORDER，COLLECTION_RESUME/COLLECTION_LETTER_SEND→COLLECTION， 通用审批基础设施事件 APPROVAL 默认仅 ROLE-001。 SECURITY 域特殊规则：ROLE-001 可查询 Tenant 全部安全审计； 其他内部角色只允许查询 actorId=本人的安全事件。 错误域映射不得扩大权限。
  *
  */
-export const listAuditEvents = <ThrowOnError extends boolean = false>(options?: Options<ListAuditEventsData, ThrowOnError>): RequestResult<ListAuditEventsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListAuditEventsResponses, unknown, ThrowOnError>({
+export const listAuditEvents = <ThrowOnError extends boolean = false>(options?: Options<ListAuditEventsData, ThrowOnError>): RequestResult<ListAuditEventsResponses, ListAuditEventsErrors, ThrowOnError> => (options?.client ?? client).get<ListAuditEventsResponses, ListAuditEventsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -2303,7 +2371,7 @@ export const getAuditEventStatistics = <ThrowOnError extends boolean = false>(op
 /**
  * 审计详情
  */
-export const getAuditEvent = <ThrowOnError extends boolean = false>(options: Options<GetAuditEventData, ThrowOnError>): RequestResult<GetAuditEventResponses, unknown, ThrowOnError> => (options.client ?? client).get<GetAuditEventResponses, unknown, ThrowOnError>({
+export const getAuditEvent = <ThrowOnError extends boolean = false>(options: Options<GetAuditEventData, ThrowOnError>): RequestResult<GetAuditEventResponses, GetAuditEventErrors, ThrowOnError> => (options.client ?? client).get<GetAuditEventResponses, GetAuditEventErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'SESSION',
@@ -2484,7 +2552,7 @@ export const agentQueryContext = <ThrowOnError extends boolean = false>(options:
  *
  * 仅检索 PUBLISHED 条目（BR-008）；无依据时返回空集，不编造答案（FR-CS-005）。
  */
-export const agentKnowledgeSearch = <ThrowOnError extends boolean = false>(options: Options<AgentKnowledgeSearchData, ThrowOnError>): RequestResult<AgentKnowledgeSearchResponses, unknown, ThrowOnError> => (options.client ?? client).post<AgentKnowledgeSearchResponses, unknown, ThrowOnError>({
+export const agentKnowledgeSearch = <ThrowOnError extends boolean = false>(options: Options<AgentKnowledgeSearchData, ThrowOnError>): RequestResult<AgentKnowledgeSearchResponses, AgentKnowledgeSearchErrors, ThrowOnError> => (options.client ?? client).post<AgentKnowledgeSearchResponses, AgentKnowledgeSearchErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/internal/agent-tools/knowledge-search',
     ...options,
@@ -2559,7 +2627,7 @@ export const agentCreateWorkOrder = <ThrowOnError extends boolean = false>(optio
  *
  * L1 写：仅当前置条件、权限、Tenant 范围、业务状态与暂停状态全部满足时执行（FR-AGT-002、 FR-WO-005、AC-009）；否则返回需人工决策结果（AC-010）。需要 Idempotency-Key。
  */
-export const agentAutoAssign = <ThrowOnError extends boolean = false>(options: Options<AgentAutoAssignData, ThrowOnError>): RequestResult<AgentAutoAssignResponses, unknown, ThrowOnError> => (options.client ?? client).post<AgentAutoAssignResponses, unknown, ThrowOnError>({
+export const agentAutoAssign = <ThrowOnError extends boolean = false>(options: Options<AgentAutoAssignData, ThrowOnError>): RequestResult<AgentAutoAssignResponses, AgentAutoAssignErrors, ThrowOnError> => (options.client ?? client).post<AgentAutoAssignResponses, AgentAutoAssignErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/internal/agent-tools/auto-assign-work-order',
     ...options,
@@ -2589,7 +2657,7 @@ export const agentHandoffCollection = <ThrowOnError extends boolean = false>(opt
  *
  * L1 写：按房屋暂停自动催缴（FR-COL-006、FR-COL-007、AC-019、BR-025）；只允许暂停， 不允许自动恢复（风险基线）；暂停期间争议房屋自动提醒、催缴函与升级均被拒绝（AC-019）。
  */
-export const agentPauseDispute = <ThrowOnError extends boolean = false>(options: Options<AgentPauseDisputeData, ThrowOnError>): RequestResult<AgentPauseDisputeResponses, unknown, ThrowOnError> => (options.client ?? client).post<AgentPauseDisputeResponses, unknown, ThrowOnError>({
+export const agentPauseDispute = <ThrowOnError extends boolean = false>(options: Options<AgentPauseDisputeData, ThrowOnError>): RequestResult<AgentPauseDisputeResponses, AgentPauseDisputeErrors, ThrowOnError> => (options.client ?? client).post<AgentPauseDisputeResponses, AgentPauseDisputeErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/internal/agent-tools/pause-collection-dispute',
     ...options,
@@ -2604,7 +2672,7 @@ export const agentPauseDispute = <ThrowOnError extends boolean = false>(options:
  *
  * L1 写：未暂停、未接管、未命中风险条件时按节点发送（FR-COL-003、AC-030）；同节点最多 一次（FR-COL-002）。需要 Idempotency-Key。
  */
-export const agentSendReminder = <ThrowOnError extends boolean = false>(options: Options<AgentSendReminderData, ThrowOnError>): RequestResult<AgentSendReminderResponses, unknown, ThrowOnError> => (options.client ?? client).post<AgentSendReminderResponses, unknown, ThrowOnError>({
+export const agentSendReminder = <ThrowOnError extends boolean = false>(options: Options<AgentSendReminderData, ThrowOnError>): RequestResult<AgentSendReminderResponses, AgentSendReminderErrors, ThrowOnError> => (options.client ?? client).post<AgentSendReminderResponses, AgentSendReminderErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/internal/agent-tools/send-reminder',
     ...options,
@@ -2619,7 +2687,7 @@ export const agentSendReminder = <ThrowOnError extends boolean = false>(options:
  *
  * L1 写：识别明确承诺并记录（FR-COL-005、AC-018）；服务端以来源 conversationId 的可信 unitId 约束 billId，不接受跨房屋目标；校验通过后在同一事务写入承诺及包含可信账单号、 承诺日期和可用金额的确定性确认消息。归属校验、承诺或确认任一步失败时整体回滚，不返回成功； 幂等重放不重复写承诺或消息。承诺不改变账单余额（BR-015）。
  */
-export const agentRecordPromise = <ThrowOnError extends boolean = false>(options: Options<AgentRecordPromiseData, ThrowOnError>): RequestResult<AgentRecordPromiseResponses, unknown, ThrowOnError> => (options.client ?? client).post<AgentRecordPromiseResponses, unknown, ThrowOnError>({
+export const agentRecordPromise = <ThrowOnError extends boolean = false>(options: Options<AgentRecordPromiseData, ThrowOnError>): RequestResult<AgentRecordPromiseResponses, AgentRecordPromiseErrors, ThrowOnError> => (options.client ?? client).post<AgentRecordPromiseResponses, AgentRecordPromiseErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/internal/agent-tools/record-payment-promise',
     ...options,
@@ -2634,7 +2702,7 @@ export const agentRecordPromise = <ThrowOnError extends boolean = false>(options
  *
  * L1 写：服务问题验收后只能提出建议（FR-COL-008），恢复必须由 ROLE-003 审批（AC-020）。
  */
-export const agentSuggestRecovery = <ThrowOnError extends boolean = false>(options: Options<AgentSuggestRecoveryData, ThrowOnError>): RequestResult<AgentSuggestRecoveryResponses, unknown, ThrowOnError> => (options.client ?? client).post<AgentSuggestRecoveryResponses, unknown, ThrowOnError>({
+export const agentSuggestRecovery = <ThrowOnError extends boolean = false>(options: Options<AgentSuggestRecoveryData, ThrowOnError>): RequestResult<AgentSuggestRecoveryResponses, AgentSuggestRecoveryErrors, ThrowOnError> => (options.client ?? client).post<AgentSuggestRecoveryResponses, AgentSuggestRecoveryErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/internal/agent-tools/suggest-collection-recovery',
     ...options,
@@ -2649,7 +2717,7 @@ export const agentSuggestRecovery = <ThrowOnError extends boolean = false>(optio
  *
  * L2 写：紧急/冲突派单、催缴恢复、催缴函发送（含逾期 30 天催缴函草稿，FR-COL-009）等 动作只创建 ApprovalRequest（FR-AGT-003），批准前不产生业务副作用（INV-007）；财务领域动作审批 资格由 Java 重新校验（FR-AGT-005）。
  */
-export const agentRequestApproval = <ThrowOnError extends boolean = false>(options: Options<AgentRequestApprovalData, ThrowOnError>): RequestResult<AgentRequestApprovalResponses, unknown, ThrowOnError> => (options.client ?? client).post<AgentRequestApprovalResponses, unknown, ThrowOnError>({
+export const agentRequestApproval = <ThrowOnError extends boolean = false>(options: Options<AgentRequestApprovalData, ThrowOnError>): RequestResult<AgentRequestApprovalResponses, AgentRequestApprovalErrors, ThrowOnError> => (options.client ?? client).post<AgentRequestApprovalResponses, AgentRequestApprovalErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/internal/agent-tools/request-approval',
     ...options,
@@ -2664,7 +2732,7 @@ export const agentRequestApproval = <ThrowOnError extends boolean = false>(optio
  *
  * L3 写：投诉、威胁、法律诉求、L3 报修与降级场景只创建 WorkItem 和材料摘要（FR-AGT-004、 FR-CS-007、FR-COL-010、AC-007/022）；不存在自动执行入口（BR-019）。
  */
-export const agentCreateWorkItem = <ThrowOnError extends boolean = false>(options: Options<AgentCreateWorkItemData, ThrowOnError>): RequestResult<AgentCreateWorkItemResponses, unknown, ThrowOnError> => (options.client ?? client).post<AgentCreateWorkItemResponses, unknown, ThrowOnError>({
+export const agentCreateWorkItem = <ThrowOnError extends boolean = false>(options: Options<AgentCreateWorkItemData, ThrowOnError>): RequestResult<AgentCreateWorkItemResponses, AgentCreateWorkItemErrors, ThrowOnError> => (options.client ?? client).post<AgentCreateWorkItemResponses, AgentCreateWorkItemErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/internal/agent-tools/create-work-item',
     ...options,
@@ -2679,7 +2747,7 @@ export const agentCreateWorkItem = <ThrowOnError extends boolean = false>(option
  *
  * 供 Dispatcher 查询未确认投递状态。
  */
-export const listAgentRuns = <ThrowOnError extends boolean = false>(options?: Options<ListAgentRunsData, ThrowOnError>): RequestResult<ListAgentRunsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListAgentRunsResponses, unknown, ThrowOnError>({
+export const listAgentRuns = <ThrowOnError extends boolean = false>(options?: Options<ListAgentRunsData, ThrowOnError>): RequestResult<ListAgentRunsResponses, ListAgentRunsErrors, ThrowOnError> => (options?.client ?? client).get<ListAgentRunsResponses, ListAgentRunsErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/internal/runtime/runs',
     ...options

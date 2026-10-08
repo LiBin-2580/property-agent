@@ -1,13 +1,13 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.29
+  version: 1.1.40
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-10-04
+  last_updated: 2026-10-07
   last_reviewed: 2026-10-04
   source_of_truth_for:
     - HTTP API 字段与协议
@@ -22,12 +22,12 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.29
+  version: 1.1.40
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
 
-    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.29；每次契约修订递增。
+    版本口径：`info.version` 与 `x-doc.version` 同步递增，每次契约修订递增。
 
     权威事实来源：
     - 需求与验收：docs/02-v1-prd.md
@@ -39,11 +39,17 @@ info:
     1. 统一前缀 /api/v1，JSON 交互；文件上传使用 multipart，下载为流式响应。
     2. 错误采用 RFC 9457 Problem Details 风格（见 ProblemDetails Schema），包含稳定业务
        错误码 code、安全中文提示 detail 和关联 ID（instance）。返回体不包含堆栈或 SQL。
+       所有 operation 均可能因数据库连接不可用返回 503 `SERVICE_UNAVAILABLE`；MVC 与 Session Filter
+       阶段均使用 `application/problem+json`，详见 `InfrastructureUnavailableResponse`。
     3. 列表使用 offset/limit 稳定分页（limit 默认 20，最大 100），排序字段由服务端白名单
        控制，sort 取值如 createdAt、-createdAt（- 表示倒序），非法值返回 400。
-    4. 写命令使用 Idempotency-Key 请求头（见通用参数）。同 Key 同载荷返回首次结果并在
+    4. 写命令使用 Idempotency-Key 请求头（见通用参数）。幂等范围由可信 Tenant、可信账号/Agent、操作类型（operationId）
+       和客户端 Key 共同确定；客户端不得指定可信范围。各操作必须保证物理存储键保留该范围且不同范围不会冲突。相同范围内
+       同 Key 同载荷返回首次结果并在
        Idempotency-Replayed 响应头标记 true；同 Key 不同载荷返回 409 code=IDEMPOTENCY_CONFLICT；
        处理中重试返回 409 code=TASK_IN_PROGRESS 且 detail 携带任务资源。
+       幂等记录保留期统一为 24 小时（`idempotency_record.expires_at`，与审批过期对齐，
+       B04-D20）；各接口引用同一策略，不各自定义。
     5. 并发控制使用 If-Match 请求头携带对象 version；不一致返回 409 code=VERSION_CONFLICT，
        并在 detail 中给出最新版本，不自动覆盖。
     6. 金额为固定精度十进制字符串（元，两位小数），禁止浮点；时间一律 ISO 8601 UTC（date-time）。
@@ -138,6 +144,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '429': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /auth/internal/logout:
     post:
       operationId: internalLogout
@@ -149,6 +156,7 @@ paths:
         '204':
           description: 登出成功
         '401': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /auth/internal/me:
     get:
       operationId: internalMe
@@ -164,6 +172,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/InternalMeResponse'
         '401': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /auth/internal/password:
     post:
       operationId: changeOwnPassword
@@ -182,6 +191,7 @@ paths:
           description: 修改成功，其余会话失效
         '400': { $ref: '#/components/responses/ProblemResponse' }
         '401': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /auth/owner/login:
     post:
       operationId: ownerLogin
@@ -208,6 +218,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '429': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /auth/owner/logout:
     post:
       operationId: ownerLogout
@@ -218,6 +229,7 @@ paths:
         '204':
           description: 登出成功
         '401': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /auth/owner/me:
     get:
       operationId: ownerMe
@@ -233,6 +245,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/OwnerMeResponse'
         '401': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /admin/accounts:
     get:
       operationId: listInternalAccounts
@@ -261,6 +274,7 @@ paths:
                 $ref: '#/components/schemas/InternalAccountPage'
         '401': { $ref: '#/components/responses/ProblemResponse' }
         '403': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     post:
       operationId: createInternalAccount
       tags: [admin-accounts]
@@ -288,6 +302,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /admin/accounts/{accountId}:
     get:
       operationId: getInternalAccount
@@ -304,6 +319,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/InternalAccountResponse'
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     put:
       operationId: updateInternalAccount
       tags: [admin-accounts]
@@ -327,6 +343,7 @@ paths:
                 $ref: '#/components/schemas/InternalAccountResponse'
         '400': { $ref: '#/components/responses/ProblemResponse' }
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /admin/accounts/{accountId}/reset-password:
     post:
       operationId: resetInternalPassword
@@ -347,6 +364,7 @@ paths:
           description: 重置成功
         '400': { $ref: '#/components/responses/ProblemResponse' }
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /admin/accounts/{accountId}/disable:
     post:
       operationId: disableInternalAccount
@@ -360,6 +378,7 @@ paths:
         '204':
           description: 已停用
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /admin/accounts/{accountId}/enable:
     post:
       operationId: enableInternalAccount
@@ -373,6 +392,7 @@ paths:
         '204':
           description: 已启用
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /community:
     get:
       operationId: getCommunity
@@ -388,6 +408,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/CommunityResponse'
         '401': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     put:
       operationId: updateCommunity
       tags: [community]
@@ -406,6 +427,25 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CommunityResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /community/last-edit:
+    get:
+      operationId: getCommunityLastEdit
+      tags: [community]
+      summary: 当前 Tenant/Community 台账最近编辑时间
+      description: 返回当前可信 Tenant/Community 内 Community、Building、PropertyUnit 的 updatedAt 最大值（FR-ADM-013）。仅统计记录新增或实际字段变化，不包含 no-op、联系人、绑定或业主账号活动。
+      x-roles: [ROLE-001, ROLE-002]
+      responses:
+        '200':
+          description: 台账最近编辑时间
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommunityLastEditResponse'
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '500': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /buildings:
     get:
       operationId: listBuildings
@@ -421,6 +461,7 @@ paths:
                 type: array
                 items: { $ref: '#/components/schemas/BuildingResponse' }
         '401': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     post:
       operationId: createBuilding
       tags: [community]
@@ -445,6 +486,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /buildings/{buildingId}:
     put:
       operationId: updateBuilding
@@ -466,6 +508,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BuildingResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /units:
     get:
       operationId: listUnits
@@ -491,6 +534,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/UnitPage'
         '401': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     post:
       operationId: createUnit
       tags: [community]
@@ -515,6 +559,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /units/{unitId}:
     put:
       operationId: updateUnit
@@ -536,6 +581,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UnitResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner-contacts:
     get:
       operationId: listOwnerContacts
@@ -556,6 +602,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerContactPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     post:
       operationId: createOwnerContact
       tags: [community]
@@ -580,6 +627,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner-contacts/{contactId}:
     put:
       operationId: updateOwnerContact
@@ -602,6 +650,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerContactResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner-accounts:
     get:
       operationId: listOwnerAccounts
@@ -622,6 +671,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerAccountPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner-accounts/statistics:
     get:
       operationId: getOwnerAccountStatistics
@@ -641,6 +691,7 @@ paths:
                 $ref: '#/components/schemas/OwnerAccountStatisticsResponse'
         '403': { $ref: '#/components/responses/ProblemResponse' }
         '500': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     post:
       operationId: createOwnerAccount
       tags: [community]
@@ -665,6 +716,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner-accounts/{ownerAccountId}:
     get:
       operationId: getOwnerAccount
@@ -680,6 +732,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerAccountResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     put:
       operationId: updateOwnerAccount
       tags: [community]
@@ -709,6 +762,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner-accounts/{ownerAccountId}/reset-password:
     post:
       operationId: resetOwnerPassword
@@ -729,6 +783,7 @@ paths:
           description: 重置成功
         '400': { $ref: '#/components/responses/ProblemResponse' }
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner-accounts/{ownerAccountId}/disable:
     post:
       operationId: disableOwnerAccount
@@ -741,6 +796,7 @@ paths:
       responses:
         '204':
           description: 已停用
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner-accounts/{ownerAccountId}/enable:
     post:
       operationId: enableOwnerAccount
@@ -752,6 +808,7 @@ paths:
       responses:
         '204':
           description: 已启用
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /units/{unitId}/bindings:
     get:
       operationId: listUnitBindings
@@ -769,6 +826,7 @@ paths:
               schema:
                 type: array
                 items: { $ref: '#/components/schemas/BindingResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     post:
       operationId: createBinding
       tags: [community]
@@ -796,6 +854,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /bindings/{bindingId}:
     put:
       operationId: updateBinding
@@ -818,6 +877,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BindingResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /bindings/{bindingId}/terminate:
     post:
       operationId: terminateBinding
@@ -840,6 +900,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BindingResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /imports/template:
     get:
       operationId: downloadImportTemplate
@@ -857,6 +918,7 @@ paths:
           content:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
               schema: { type: string, format: binary }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /imports:
     get:
       operationId: listImportBatches
@@ -877,6 +939,7 @@ paths:
         '401': { $ref: '#/components/responses/ProblemResponse' }
         '403': { $ref: '#/components/responses/ProblemResponse' }
         '400': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     post:
       operationId: uploadImport
       tags: [imports]
@@ -911,6 +974,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /imports/mapping-preview:
     post:
       operationId: previewImportMapping
@@ -944,6 +1008,7 @@ paths:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '401': { $ref: '#/components/responses/ProblemResponse' }
         '403': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /imports/{importBatchId}:
     get:
       operationId: getImportBatch
@@ -961,6 +1026,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ImportBatchResponse'
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /imports/{importBatchId}/errors:
     get:
       operationId: listImportErrors
@@ -979,6 +1045,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ImportErrorPage'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /imports/{importBatchId}/errors/report:
     get:
       operationId: downloadImportErrorReport
@@ -994,6 +1062,7 @@ paths:
           content:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
               schema: { type: string, format: binary }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /imports/{importBatchId}/revalidate:
     post:
       operationId: revalidateImport
@@ -1015,6 +1084,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /imports/{importBatchId}/confirm:
     post:
       operationId: confirmImport
@@ -1034,6 +1104,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ImportBatchResponse'
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /knowledge/articles:
     get:
       operationId: listKnowledgeArticles
@@ -1048,6 +1119,16 @@ paths:
           in: query
           schema:
             $ref: '#/components/schemas/KnowledgeArticleStatus'
+        - name: keyword
+          in: query
+          description: >-
+            搜索文章标题与正文；服务端去首尾空白后按大小写不敏感的字面子串匹配。
+            空白值等同未提供筛选；不得持久化、记录或在响应中回显查询词（FR-CS-012、BR-035）。
+          schema: { type: string }
+        - name: category
+          in: query
+          description: 按现有 category 字符串精确匹配；不创建新分类字典（FR-CS-012、BR-035）。
+          schema: { type: string, maxLength: 64 }
       responses:
         '200':
           description: 知识条目分页列表
@@ -1055,6 +1136,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KnowledgeArticlePage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     post:
       operationId: createKnowledgeArticle
       tags: [knowledge]
@@ -1074,6 +1156,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KnowledgeArticleResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /knowledge/articles/{articleId}:
     get:
       operationId: getKnowledgeArticle
@@ -1089,6 +1172,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KnowledgeArticleResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     put:
       operationId: updateKnowledgeArticle
       tags: [knowledge]
@@ -1110,6 +1194,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KnowledgeArticleResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /knowledge/articles/{articleId}/publish:
     post:
       operationId: publishKnowledgeArticle
@@ -1127,6 +1212,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/KnowledgeArticleResponse'
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /knowledge/articles/{articleId}/disable:
     post:
       operationId: disableKnowledgeArticle
@@ -1143,12 +1229,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KnowledgeArticleResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /conversations:
     get:
       operationId: listConversations
       tags: [conversations]
       summary: 对话列表（管理端）
-      description: 支持状态、接管状态与关键词筛选；ROLE-001 全部可见，ROLE-002 可见本人处理范围。
+      description: >-
+        支持业务状态、底层接管状态/有效暂停及关键词筛选。ROLE-001 查看当前可信 Tenant/Community 全域；
+        ROLE-002 查看同一可信范围内客服域全部会话，不按个人指派过滤。暂停可能来自客服 Agent、Owner 或 Conversation scope，
+        与底层 controlState 分开返回；列表与统计共享相同筛选语义。
       x-roles: [ROLE-001, ROLE-002]
       parameters:
         - { $ref: '#/components/parameters/OffsetParam' }
@@ -1160,7 +1250,7 @@ paths:
         - name: controlState
           in: query
           schema:
-            $ref: '#/components/schemas/ConversationControlState'
+            $ref: '#/components/schemas/ConversationControlStateFilter'
         - name: keyword
           in: query
           description: 业主姓名/房屋/消息关键词
@@ -1172,6 +1262,78 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConversationPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+    post:
+      operationId: createStaffConversation
+      tags: [conversations]
+      summary: 员工新建客服会话
+      description: ROLE-001/002 为当前可信 Tenant/Community 下 ACTIVE OwnerAccount 建立 Conversation 和首条 STAFF Message；可选 unitId 必须为该账号当前有效绑定。
+        会话以 WAITING_STAFF/HUMAN_TAKEOVER 初始化，默认不触发 Agent；成功审计与两条业务记录同事务（FR-CS-014、BR-037）。
+        Idempotency-Key 同键同载荷返回首次结果，同键异载荷 409。
+      x-roles: [ROLE-001, ROLE-002]
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffConversationCreateRequest'
+      responses:
+        '201':
+          description: 会话和首条 STAFF 消息已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationDetailResponse'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /conversations/statistics:
+    get:
+      operationId: getConversationStatistics
+      tags: [conversations]
+      summary: 对话统计（管理端）
+      description: >-
+        与 listConversations 共享 status/controlState/keyword 筛选语义及角色数据范围（FR-CS-011、AC-047、BR-034）：
+        ROLE-001 查看当前可信 Tenant/Community 全域，ROLE-002 查看该范围客服域全部会话，不按个人指派过滤。
+        PAUSED 按客服 Agent、Owner 或 Conversation scope 的任一有效 AgentControl 暂停事实匹配；统计完整授权结果集，不接收分页参数。
+        statDate 按 Asia/Shanghai 解释，省略时为请求时上海当日；会话按最早 OWNER 入站消息的上海日期
+        归入该日 cohort，跨日的首条人工 STAFF 回复只要早于本次 asOf 即回填原 statDate。
+        Intent 主题指标单独 unavailable，不影响其他统计；必需聚合失败时返回错误，不以零值替代。
+      x-roles: [ROLE-001, ROLE-002]
+      parameters:
+        - name: statDate
+          in: query
+          description: 统计 cohort 的 Asia/Shanghai 日期；省略时为请求时上海当日
+          schema: { type: string, format: date }
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/ConversationStatus'
+        - name: controlState
+          in: query
+          schema:
+            $ref: '#/components/schemas/ConversationControlStateFilter'
+        - name: keyword
+          in: query
+          description: 业主姓名/房屋/消息关键词（与列表一致；不回显、不持久化、不写入应用或 Nginx 日志，见 D15）
+          schema: { type: string }
+      responses:
+        '200':
+          description: 对话统计
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationStatisticsResponse'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '500': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /conversations/{conversationId}:
     get:
       operationId: getConversation
@@ -1189,6 +1351,40 @@ paths:
               schema:
                 $ref: '#/components/schemas/ConversationDetailResponse'
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /conversations/{conversationId}/work-orders:
+    post:
+      operationId: createWorkOrderFromConversation
+      tags: [conversations, work-orders]
+      summary: 从客服会话人工创建工单
+      description: ROLE-001/002 对其有权读取的 OPEN/WAITING_STAFF 会话人工转单；HUMAN_TAKEOVER/PAUSED 不阻止人工操作。
+        服务端重新校验会话、sourceMessageId、业主、房屋及可信 Tenant/Community 的匹配；沿用 B01 22.a 建单字段和业务规则。
+        WorkOrder、显式来源关系和成功 AuditEvent 同事务；不得调用 Agent 私有 API 或复制完整会话（FR-CS-015、BR-038）。
+        同一幂等范围内，Idempotency-Key 同键同载荷返回首次结果、同键异载荷优先返回通用 409 code=IDEMPOTENCY_CONFLICT。同一来源消息以新 Key 再次转单时，按 B01 22.a 的规范化规则比较 `unitId`、`category`、`description`、`contactPhone`：四字段一致返回既有工单，任一字段不同返回 409 code=DUPLICATE_KEY 并在 detail 指出既有工单标识（B04-D18/D24）。比较基准为首次成功关联时固定的原始规范化请求指纹，不从后续可变 WorkOrder 字段重算。
+      x-roles: [ROLE-001, ROLE-002]
+      x-allow-states: [OPEN, WAITING_STAFF]
+      parameters:
+        - { $ref: '#/components/parameters/ConversationIdParam' }
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkOrderFromConversationCreateRequest'
+      responses:
+        '201':
+          description: 工单已创建并关联来源消息
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkOrderResponse'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /conversations/{conversationId}/messages:
     post:
       operationId: createStaffMessage
@@ -1212,6 +1408,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MessageResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /conversations/{conversationId}/takeover:
     post:
       operationId: takeoverConversation
@@ -1239,6 +1436,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /conversations/{conversationId}/release:
     post:
       operationId: releaseConversation
@@ -1255,6 +1453,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConversationControlStateResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner-notification-batches/preview:
     post:
       operationId: previewOwnerNotificationBatch
@@ -1283,6 +1482,7 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner-notification-batches:
     post:
       operationId: createOwnerNotificationBatch
@@ -1328,6 +1528,7 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner-notification-batches/{batchId}:
     get:
       operationId: getOwnerNotificationBatch
@@ -1346,6 +1547,7 @@ paths:
         '401': { $ref: '#/components/responses/ProblemResponse' }
         '403': { $ref: '#/components/responses/ProblemResponse' }
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner/notices:
     get:
       operationId: listOwnerNotices
@@ -1364,6 +1566,7 @@ paths:
               schema: { $ref: '#/components/schemas/OwnerNoticePage' }
         '401': { $ref: '#/components/responses/ProblemResponse' }
         '403': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner/conversations:
     get:
       operationId: listOwnerConversations
@@ -1381,6 +1584,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerConversationPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     post:
       operationId: createOwnerConversation
       tags: [owner-conversations]
@@ -1400,6 +1604,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerConversationResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner/conversations/{conversationId}:
     get:
       operationId: getOwnerConversation
@@ -1420,6 +1625,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner/conversations/{conversationId}/messages:
     post:
       operationId: createOwnerMessage
@@ -1442,6 +1648,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MessageResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /work-orders:
     get:
       operationId: listWorkOrders
@@ -1475,6 +1682,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WorkOrderPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     post:
       operationId: createWorkOrder
       tags: [work-orders]
@@ -1505,6 +1713,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /work-orders/statistics:
     get:
       operationId: getWorkOrderStatistics
@@ -1524,6 +1733,7 @@ paths:
         '401': { $ref: '#/components/responses/ProblemResponse' }
         '403': { $ref: '#/components/responses/ProblemResponse' }
         '500': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /work-orders/{workOrderId}:
     get:
       operationId: getWorkOrder
@@ -1542,6 +1752,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/WorkOrderDetailResponse'
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /work-orders/{workOrderId}/attachments:
     post:
       operationId: uploadWorkOrderAttachments
@@ -1580,6 +1791,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /work-orders/{workOrderId}/assignments:
     post:
       operationId: assignWorkOrder
@@ -1615,6 +1827,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/AssignmentDeferredResponse'
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /work-orders/batch-assignments:
     post:
       operationId: batchAssignWorkOrders
@@ -1663,6 +1876,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/BatchAssignmentConflictProblem'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /work-order-assignment-batches/{batchId}:
     get:
       operationId: getWorkOrderAssignmentBatch
@@ -1685,6 +1899,7 @@ paths:
         '401': { $ref: '#/components/responses/ProblemResponse' }
         '403': { $ref: '#/components/responses/ProblemResponse' }
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /work-orders/{workOrderId}/inspection:
     post:
       operationId: inspectWorkOrder
@@ -1711,6 +1926,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/WorkOrderResponse'
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /work-orders/{workOrderId}/confirm-reopen:
     post:
       operationId: confirmWorkOrderReopen
@@ -1741,6 +1957,7 @@ paths:
                 $ref: '#/components/schemas/WorkOrderResponse'
         '404': { $ref: '#/components/responses/ProblemResponse' }
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /work-orders/{workOrderId}/cancel:
     post:
       operationId: cancelWorkOrder
@@ -1768,6 +1985,7 @@ paths:
                 $ref: '#/components/schemas/WorkOrderResponse'
         '403': { $ref: '#/components/responses/ProblemResponse' }
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /work-orders/{workOrderId}/reject:
     post:
       operationId: rejectWorkOrder
@@ -1793,6 +2011,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/WorkOrderResponse'
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /work-orders/{workOrderId}/expected-completion:
     put:
       operationId: setExpectedCompletion
@@ -1816,6 +2035,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WorkOrderResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /work-orders/{workOrderId}/timeout-settings:
     get:
       operationId: getWorkOrderTimeoutSettings
@@ -1832,6 +2052,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TimeoutSettingsResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     put:
       operationId: updateWorkOrderTimeoutSettings
       tags: [work-orders]
@@ -1855,6 +2076,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TimeoutSettingsResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /repair/work-orders:
     get:
       operationId: listMyRepairWorkOrders
@@ -1877,6 +2099,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/RepairWorkOrderPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /repair/work-orders/{workOrderId}:
     get:
       operationId: getRepairWorkOrder
@@ -1899,6 +2122,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /repair/work-orders/{workOrderId}/accept:
     post:
       operationId: acceptWorkOrder
@@ -1922,6 +2146,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /repair/work-orders/{workOrderId}/reject:
     post:
       operationId: rejectAssignment
@@ -1951,6 +2176,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /repair/work-orders/{workOrderId}/progress:
     post:
       operationId: addRepairProgress
@@ -1978,6 +2204,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /repair/work-orders/{workOrderId}/complete:
     post:
       operationId: completeWorkOrder
@@ -2007,6 +2234,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /repair/work-orders/{workOrderId}/attachments:
     post:
       operationId: uploadRepairWorkOrderAttachments
@@ -2049,6 +2277,7 @@ paths:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '403':
           description: 非分配给本人的工单 code=FORBIDDEN
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner/dashboard-summary:
     get:
       operationId: getOwnerDashboardSummary
@@ -2067,6 +2296,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerDashboardSummary'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner/work-orders:
     post:
       operationId: createOwnerWorkOrder
@@ -2089,6 +2319,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerWorkOrderResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     get:
       operationId: listOwnerWorkOrders
       tags: [owner-work-orders]
@@ -2109,6 +2340,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerWorkOrderPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner/work-orders/{workOrderId}:
     get:
       operationId: getOwnerWorkOrder
@@ -2130,6 +2362,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner/work-orders/{workOrderId}/cancel-request:
     post:
       operationId: requestCancelWorkOrder
@@ -2153,6 +2386,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerWorkOrderResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner/work-orders/{workOrderId}/feedback:
     post:
       operationId: submitOwnerFeedback
@@ -2178,6 +2412,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerWorkOrderResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner/work-orders/{workOrderId}/attachments:
     post:
       operationId: uploadOwnerWorkOrderAttachments
@@ -2214,6 +2449,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /charge-standards:
     get:
       operationId: listChargeStandards
@@ -2239,6 +2475,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ChargeStandardPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     post:
       operationId: createChargeStandard
       tags: [billing]
@@ -2259,6 +2496,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ChargeStandardResponse'
         '400': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /charge-standards/{standardId}:
     put:
       operationId: updateChargeStandard
@@ -2287,6 +2525,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /charge-standards/{standardId}/disable:
     post:
       operationId: disableChargeStandard
@@ -2309,6 +2548,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /bills/preview:
     post:
       operationId: previewBills
@@ -2331,6 +2571,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/BillPreviewResponse'
         '400': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /bills/generate:
     post:
       operationId: generateBills
@@ -2360,6 +2601,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /bills:
     get:
       operationId: listBills
@@ -2394,6 +2636,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BillPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /bills/{billId}:
     get:
       operationId: getBill
@@ -2412,6 +2655,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/BillDetailResponse'
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /bills/{billId}/cancel:
     post:
       operationId: cancelBill
@@ -2444,6 +2688,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /customer-service/bills/{billId}:
     get:
       operationId: getCustomerServiceBillSummary
@@ -2462,6 +2707,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/CustomerServiceBillSummary'
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /payments:
     post:
       operationId: registerPayment
@@ -2492,6 +2738,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /payments/{paymentId}:
     get:
       operationId: getPayment
@@ -2508,6 +2755,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaymentResponse'
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /payments/{paymentId}/adjustments:
     post:
       operationId: createPaymentAdjustment
@@ -2532,6 +2780,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PaymentAdjustmentResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /billing/arrears:
     get:
       operationId: listArrears
@@ -2571,6 +2820,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ArrearsPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /billing/stats/collection-rate:
     get:
       operationId: getCollectionRateStats
@@ -2595,6 +2845,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CollectionRateStats'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner/bills:
     get:
       operationId: listOwnerBills
@@ -2617,6 +2868,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerBillPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner/bills/{billId}:
     get:
       operationId: getOwnerBill
@@ -2639,6 +2891,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /collection-tasks:
     get:
       operationId: listCollectionTasks
@@ -2663,6 +2916,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CollectionTaskPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /collection-tasks/{taskId}:
     get:
       operationId: getCollectionTask
@@ -2679,6 +2933,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CollectionTaskResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /collection-tasks/{taskId}/reminders:
     get:
       operationId: listReminders
@@ -2698,6 +2953,7 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/ReminderRecord'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /collection-tasks/{taskId}/reminders/{reminderId}/skip:
     post:
       operationId: skipReminder
@@ -2721,6 +2977,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ReminderRecord'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /payment-promises:
     get:
       operationId: listPaymentPromises
@@ -2742,6 +2999,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PaymentPromisePage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner/payment-promises:
     get:
       operationId: listOwnerPaymentPromises
@@ -2759,6 +3017,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerPaymentPromisePage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /service-disputes:
     get:
       operationId: listServiceDisputes
@@ -2780,6 +3039,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ServiceDisputePage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /service-disputes/{disputeId}:
     get:
       operationId: getServiceDispute
@@ -2796,6 +3056,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ServiceDisputeResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /service-disputes/{disputeId}/recovery:
     post:
       operationId: requestCollectionRecovery
@@ -2825,6 +3086,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /approval-requests:
     get:
       operationId: listApprovalRequests
@@ -2853,6 +3115,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApprovalRequestPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /approval-requests/{requestId}:
     get:
       operationId: getApprovalRequest
@@ -2870,6 +3133,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApprovalRequestResponse'
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /approval-requests/{requestId}/approve:
     post:
       operationId: approveApprovalRequest
@@ -2907,6 +3171,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /approval-requests/{requestId}/reject:
     post:
       operationId: rejectApprovalRequest
@@ -2930,6 +3195,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApprovalRequestResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /approval-requests/{requestId}/return:
     post:
       operationId: returnApprovalRequest
@@ -2954,6 +3220,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApprovalRequestResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /approval-requests/{requestId}/withdraw:
     post:
       operationId: withdrawApprovalRequest
@@ -2976,6 +3243,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /agent-controls:
     get:
       operationId: listAgentControls
@@ -2997,6 +3265,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AgentControlPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /agent-controls/pause:
     post:
       operationId: pauseAgentControl
@@ -3037,6 +3306,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /agent-controls/resume:
     post:
       operationId: resumeAgentControl
@@ -3076,6 +3346,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AgentControlConflictProblem'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /failed-tasks:
     get:
       operationId: listFailedTasks
@@ -3102,6 +3373,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FailedTaskPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /failed-tasks/{taskId}/takeover:
     post:
       operationId: takeoverFailedTask
@@ -3155,6 +3427,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FailedTaskConflictProblem'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /failed-tasks/{taskId}/retry:
     post:
       operationId: retryFailedTask
@@ -3207,6 +3480,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/FailedTaskConflictProblem' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /my-work-items:
     get:
       operationId: listMyWorkItems
@@ -3228,6 +3502,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WorkItemPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /dashboard/summary:
     get:
       operationId: getDashboardSummary
@@ -3249,6 +3524,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DashboardSummary'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /audit-events:
     get:
       operationId: listAuditEvents
@@ -3312,6 +3588,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuditEventPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /audit-events/export:
     post:
       operationId: exportAuditEvents
@@ -3379,6 +3656,7 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /audit-events/statistics:
     get:
       operationId: getAuditEventStatistics
@@ -3415,6 +3693,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /audit-events/{eventId}:
     get:
       operationId: getAuditEvent
@@ -3430,6 +3709,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuditEventResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /audit-events/{eventId}/exception-case:
     post:
       operationId: createAuditExceptionCase
@@ -3458,6 +3738,7 @@ paths:
         '403': { $ref: '#/components/responses/ProblemResponse' }
         '404': { $ref: '#/components/responses/ProblemResponse' }
         '500': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /audit-exception-cases:
     get:
       operationId: listAuditExceptionCases
@@ -3492,6 +3773,7 @@ paths:
         '401': { $ref: '#/components/responses/ProblemResponse' }
         '403': { $ref: '#/components/responses/ProblemResponse' }
         '500': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /audit-exception-cases/{caseId}:
     get:
       operationId: getAuditExceptionCase
@@ -3512,6 +3794,7 @@ paths:
         '403': { $ref: '#/components/responses/ProblemResponse' }
         '404': { $ref: '#/components/responses/ProblemResponse' }
         '500': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /audit-exception-cases/{caseId}/claim:
     post:
       operationId: claimAuditExceptionCase
@@ -3538,6 +3821,7 @@ paths:
         '404': { $ref: '#/components/responses/ProblemResponse' }
         '409': { $ref: '#/components/responses/ProblemResponse' }
         '500': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /audit-exception-cases/{caseId}/reassign:
     post:
       operationId: reassignAuditExceptionCase
@@ -3575,6 +3859,7 @@ paths:
         '404': { $ref: '#/components/responses/ProblemResponse' }
         '409': { $ref: '#/components/responses/ProblemResponse' }
         '500': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /audit-exception-cases/{caseId}/close:
     post:
       operationId: closeAuditExceptionCase
@@ -3609,6 +3894,7 @@ paths:
         '404': { $ref: '#/components/responses/ProblemResponse' }
         '409': { $ref: '#/components/responses/ProblemResponse' }
         '500': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /audit-exception-cases/{caseId}/reopen:
     post:
       operationId: reopenAuditExceptionCase
@@ -3642,6 +3928,7 @@ paths:
         '404': { $ref: '#/components/responses/ProblemResponse' }
         '409': { $ref: '#/components/responses/ProblemResponse' }
         '500': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /tasks/{taskId}:
     get:
       operationId: getTask
@@ -3659,6 +3946,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/TaskResponse'
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /files/{fileId}:
     get:
       operationId: downloadFile
@@ -3680,6 +3968,7 @@ paths:
             application/octet-stream:
               schema: { type: string, format: binary }
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/query-context:
     post:
       operationId: agentQueryContext
@@ -3710,6 +3999,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/knowledge-search:
     post:
       operationId: agentKnowledgeSearch
@@ -3734,6 +4024,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KnowledgeSearchResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/reply-message:
     post:
       operationId: agentReplyMessage
@@ -3761,6 +4052,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ToolResult'
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/query-work-order-context:
     post:
       operationId: agentQueryWorkOrderContext
@@ -3800,6 +4092,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/classify-work-order:
     post:
       operationId: agentClassifyWorkOrder
@@ -3837,6 +4130,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/create-work-order:
     post:
       operationId: agentCreateWorkOrder
@@ -3864,6 +4158,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ToolResult'
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/auto-assign-work-order:
     post:
       operationId: agentAutoAssign
@@ -3890,6 +4185,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ToolResult'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/handoff-collection:
     post:
       operationId: agentHandoffCollection
@@ -3918,6 +4214,7 @@ paths:
                 $ref: '#/components/schemas/ToolResult'
         '403': { $ref: '#/components/responses/ProblemResponse' }
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/pause-collection-dispute:
     post:
       operationId: agentPauseDispute
@@ -3944,6 +4241,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ToolResult'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/send-reminder:
     post:
       operationId: agentSendReminder
@@ -3970,6 +4268,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ToolResult'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/record-payment-promise:
     post:
       operationId: agentRecordPromise
@@ -3999,6 +4298,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ToolResult'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/suggest-collection-recovery:
     post:
       operationId: agentSuggestRecovery
@@ -4024,6 +4324,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ToolResult'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/request-approval:
     post:
       operationId: agentRequestApproval
@@ -4051,6 +4352,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ToolResult'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/create-work-item:
     post:
       operationId: agentCreateWorkItem
@@ -4077,6 +4379,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ToolResult'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/runtime/runs:
     post:
       operationId: submitAgentRun
@@ -4109,6 +4412,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     get:
       operationId: listAgentRuns
       tags: [agent-runtime]
@@ -4131,6 +4435,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AgentRunPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/runtime/runs/{runId}:
     get:
       operationId: getAgentRun
@@ -4149,6 +4454,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/AgentRunResponse'
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/runtime/runs/{runId}/resume:
     post:
       operationId: resumeAgentRun
@@ -4179,6 +4485,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
 components:
   securitySchemes:
     sessionAuth:
@@ -4364,6 +4671,12 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/ProblemDetails'
+    InfrastructureUnavailableResponse:
+      description: 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
   schemas:
     Role:
       type: string
@@ -4402,7 +4715,7 @@ components:
             VERSION_CONFLICT / STATE_CONFLICT / IDEMPOTENCY_CONFLICT / TASK_IN_PROGRESS /
             DUPLICATE_KEY / CONTACT_ACCOUNT_EXISTS / INVALID_FILE / INVALID_OLD_PASSWORD /
             ALLOCATION_MISMATCH / BILL_GENERATION_CONFLICT / PRIMARY_PAYER_CONFLICT /
-            RATE_LIMITED / INTERNAL_ERROR
+            RATE_LIMITED / INTERNAL_ERROR / SERVICE_UNAVAILABLE
         traceId:
           type: string
           description: 技术日志关联 ID
@@ -4537,6 +4850,12 @@ components:
         id: { type: string, format: uuid }
         name: { type: string }
         address: { type: string }
+    CommunityLastEditResponse:
+      type: object
+      additionalProperties: false
+      required: [lastEditedAt]
+      properties:
+        lastEditedAt: { type: string, format: date-time, description: 三类台账记录 updatedAt 的最大值，ISO 8601 UTC }
     CommunityUpdateRequest:
       type: object
       required: [name]
@@ -4961,8 +5280,12 @@ components:
       enum: [OPEN, WAITING_OWNER, WAITING_STAFF, RESOLVED]
     ConversationControlState:
       type: string
+      enum: [AGENT_ACTIVE, HUMAN_TAKEOVER]
+      description: Conversation 持久化的底层控制状态；PAUSED 是独立叠加事实，通过 agentPaused 返回
+    ConversationControlStateFilter:
+      type: string
       enum: [AGENT_ACTIVE, HUMAN_TAKEOVER, PAUSED]
-      description: PAUSED 可与 AGENT_ACTIVE/HUMAN_TAKEOVER 叠加（独立控制状态）
+      description: 列表/统计筛选值；AGENT_ACTIVE/HUMAN_TAKEOVER 按底层状态过滤，PAUSED 匹配适用客服 Agent、Owner 或 Conversation scope 中任一 PAUSED 事实
     SenderType:
       type: string
       enum: [OWNER, STAFF, AGENT, SYSTEM]
@@ -4970,15 +5293,86 @@ components:
       type: string
       enum: [OWNER_WEB, PHONE, WECHAT, OFFLINE, OTHER]
       description: 消息来源渠道（Assumption：渠道枚举待项目负责人确认）
+    StaffConversationChannel:
+      type: string
+      enum: [PHONE, WECHAT, OFFLINE, OTHER]
+      description: 员工新建会话来源；不允许 OWNER_WEB（FR-CS-014、BR-037）
+    ConversationStatisticsResponse:
+      type: object
+      description: >-
+        管理端客服会话统计（FR-CS-011、AC-047、BR-034）。统计与列表相同的显式筛选并覆盖完整授权结果集，
+        不受分页影响；会话按最早 OWNER 入站消息的 Asia/Shanghai 日期归入 statDate cohort
+        （窗口 [statDate 00:00, 次日 00:00)），无 OWNER 入站消息的会话不进入该日 cohort。
+        最早 OWNER Message 按 createdAt 升序、时间相同按 Message UUID 升序稳定确定。
+        各计数为各自谓词的独立统计，加和不承诺等于 totalCount。
+      required: [statDate, timeZone, asOf, totalCount, openCount, humanTakeoverCount, resolvedCount, unansweredCount, firstResponseMedianSeconds, firstResponseSampleCount, sourceCounts, intentTopicAvailability]
+      properties:
+        statDate:
+          type: string
+          format: date
+          description: 统计 cohort 的 Asia/Shanghai 日期；省略请求参数时为请求时上海当日
+        timeZone: { type: string, const: Asia/Shanghai }
+        asOf:
+          type: string
+          format: date-time
+          description: 本次统计的唯一服务端时点；状态指标来自同一一致性数据库快照可见的当前状态，事件指标仅纳入快照可见且 createdAt <= asOf 的事实。历史 statDate 仅选择 cohort，不重建历史状态
+        totalCount:
+          type: integer
+          minimum: 0
+          description: cohort 内符合当前筛选的会话总数
+        openCount:
+          type: integer
+          minimum: 0
+          description: cohort 内 status=OPEN 的会话数（待处理口径，不含 WAITING_OWNER/WAITING_STAFF）
+        humanTakeoverCount:
+          type: integer
+          minimum: 0
+          description: cohort 内底层 controlState=HUMAN_TAKEOVER 的会话数；与 status/agentPaused 维度正交，PAUSED 叠加本身不改变该状态或增加该计数
+        resolvedCount:
+          type: integer
+          minimum: 0
+          description: cohort 内 status=RESOLVED 的会话数
+        unansweredCount:
+          type: integer
+          minimum: 0
+          description: cohort 内截至 asOf 尚无首条人工 STAFF 回复的会话数；AGENT 回复不构成首响
+        firstResponseMedianSeconds:
+          type: [number, "null"]
+          description: >-
+            首响时长（最早 OWNER 入站消息至其后首条人工 STAFF 回复，排除 AGENT）的中位数，单位秒；
+            样本为偶数时取中间两个值的算术平均并保留小数。回复发生在 cohort 日期之后但早于 asOf 时回填原 statDate。
+            无合格样本时为 null 且样本数为 0（前端显示“暂无样本”），与查询失败区分
+        firstResponseSampleCount:
+          type: integer
+          minimum: 0
+          description: cohort 内符合当前筛选且截至 asOf 已有人工 STAFF 首响的会话样本数
+        sourceCounts:
+          type: object
+          description: 按最早 OWNER 入站消息的 MessageChannel 分组的会话数；枚举键全部显式返回，无会话的渠道为 0
+          required: [OWNER_WEB, PHONE, WECHAT, OFFLINE, OTHER]
+          additionalProperties: false
+          properties:
+            OWNER_WEB: { type: integer, minimum: 0 }
+            PHONE: { type: integer, minimum: 0 }
+            WECHAT: { type: integer, minimum: 0 }
+            OFFLINE: { type: integer, minimum: 0 }
+            OTHER: { type: integer, minimum: 0 }
+        intentTopicAvailability:
+          type: string
+          enum: [UNAVAILABLE]
+          description: Intent 主题指标可用性；B04 按 D22 暂缓 Intent 写入与主题统计，固定 UNAVAILABLE。未来恢复时新增数据字段，不改变本枚举语义
     ConversationSummaryResponse:
       type: object
-      required: [id, status, controlState, lastMessageAt]
+      required: [id, status, controlState, agentPaused, lastMessageAt]
       properties:
         id: { type: string, format: uuid }
         ownerName: { type: string }
         unitName: { type: string }
         status: { $ref: '#/components/schemas/ConversationStatus' }
         controlState: { $ref: '#/components/schemas/ConversationControlState' }
+        agentPaused:
+          type: boolean
+          description: 适用的客服 Agent、Owner 或 Conversation scope 中至少存在一条 PAUSED AgentControl 记录
         lastMessageAt: { type: string, format: date-time }
         lastMessagePreview: { type: string, maxLength: 100 }
     ConversationPage:
@@ -5037,11 +5431,14 @@ components:
           items: { type: string, format: uuid }
     ConversationDetailResponse:
       type: object
-      required: [id, status, controlState, messages]
+      required: [id, status, controlState, agentPaused, messages]
       properties:
         id: { type: string, format: uuid }
         status: { $ref: '#/components/schemas/ConversationStatus' }
         controlState: { $ref: '#/components/schemas/ConversationControlState' }
+        agentPaused:
+          type: boolean
+          description: 适用的客服 Agent、Owner 或 Conversation scope 中至少存在一条 PAUSED AgentControl 记录
         ownerName: { type: string }
         unitName: { type: string }
         messages:
@@ -5083,6 +5480,15 @@ components:
         attachmentIds:
           type: array
           items: { type: string, format: uuid }
+    StaffConversationCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [ownerAccountId, channel, content]
+      properties:
+        ownerAccountId: { type: string, format: uuid }
+        unitId: { type: string, format: uuid, description: 可选；提供时必须是该业主当前有效绑定房屋 }
+        channel: { $ref: '#/components/schemas/StaffConversationChannel' }
+        content: { type: string, minLength: 1, maxLength: 4000 }
     OwnerMessageCreateRequest:
       type: object
       required: [content]
@@ -5129,6 +5535,13 @@ components:
         category: { type: string, maxLength: 64, description: 维修分类（Agent 判定或人工指定） }
         description: { type: string, minLength: 1, maxLength: 2000 }
         contactPhone: { type: string, pattern: '^1[3-9]\d{9}$' }
+    WorkOrderFromConversationCreateRequest:
+      allOf:
+        - $ref: '#/components/schemas/WorkOrderCreateRequest'
+        - type: object
+          required: [sourceMessageId]
+          properties:
+            sourceMessageId: { type: string, format: uuid }
     WorkOrderResponse:
       type: object
       required: [id, unitId, status, riskLevel, createdAt]
@@ -6736,7 +7149,17 @@ x-assumptions:
     内容: 客服/经理人工派单的普通场景也复用同一派单端点，由服务端判定是否命中审批条件。
       已确认（2026-08-07 独立 Review）。
     依据: Domain Model 允许"有权限人工/获批 L2 派单"，具体等级由服务端门禁执行，不降低 FR-WO-006 边界。
-x-blocking: []
+x-blocking:
+  - 编号: P016-B04-07B-METRICS
+    内容: 首响中位数/样本数与零样本语义已确认；统计 operation、响应字段及上海 statDate/跨日回填规则尚未冻结。Intent 主题按 B04-D22 暂缓并单项 unavailable，不要求本批新增 Intent 写入路径。
+  - 编号: P016-B04-11B-ANALYTICS
+    内容: GET /knowledge/articles 的 keyword 字段/匹配规则已冻结；命中率按 B04-D23 暂缓且不新增检索遥测；热门分析仅在最终回复文章引用覆盖得到证明后纳入契约，否则指标 unavailable。
+  - 编号: P016-B04-21B-IMPORT
+    内容: 实际部署可用恶意内容扫描能力及同步/异步处理设计待核实；未关闭前不定义上传 operation/处理状态资源。
+  - 编号: P016-B04-23B-IDEMPOTENCY
+    内容: 员工新建会话 operation 已定义；Coding Ready 前须核实 Idempotency-Key 的可信 Tenant/actor/operationId 作用域到物理唯一键的映射、并发唯一约束及目标主体选择 API 的授权事实。
+  - 编号: P016-B04-23C-DATA-TRANSACTION
+    内容: sourceMessageId 已限定为会话内 OWNER/STAFF 人工消息；D18/D24 按 B01 规范化四字段和首次关联原始请求指纹比较。Coding Ready 前仍须完成 B01 字段/权限前置核实、WorkOrder 公开应用端口、显式来源/指纹载体及同事务约束 Review。
 x-resolved:
   - 编号: BLK-API-001
     内容: 本契约 Draft 需要项目负责人 Review 确认后转为 Active。
@@ -6755,6 +7178,15 @@ x-resolved:
   - 编号: P016-B01-C03-DECISIONS
     内容: 批量工单分派异步执行/持久恢复、查询角色范围、请求字段与校验粒度、HTTP/重试、完成后 24 小时保留与 reason 隐私、失败尝试审计原子性尚未最终确认。
     解决: 项目负责人于 2026-09-28 批准原始六项决定，并于 2026-09-29 批准 RUNNING 不清理、COMPLETED 后保留 24 小时、FailedTask 关联恢复闭环、无批次完成 SLA及批量派单最多 3 次独立人工 Retry；详见 P016-B01-C03 与 ADR-019。
+  - 编号: BLK-PRD-B04-001
+    内容: 首响时长汇总算法未确认。
+    解决: 负责人于 2026-10-04 确认采用符合筛选/窗口条件的首响样本中位数，并返回样本数；统计 operation 仍待 Intent 来源事实核实。
+  - 编号: BLK-PRD-B04-002
+    内容: 知识文章 keyword 搜索字段和匹配规则未确认。
+    解决: 负责人于 2026-10-04 确认搜索标题与正文，去首尾空白后大小写不敏感字面子串匹配；空白值等同未提供，不持久化/记录/回显查询词。
+  - 编号: BLK-PRD-B04-003
+    内容: 会话转工单来源消息发送方类型未确认。
+    解决: 负责人于 2026-10-04 确认只接受会话内 OWNER/STAFF 人工消息，拒绝 AGENT/系统消息。
 x-revisions:
   - 版本: 0.1.0
     日期: 2026-08-07
@@ -6976,3 +7408,53 @@ x-revisions:
     内容: >-
       P016-B03 10.c 按 ADR-020 明确 multipart 可在请求期使用容器临时目录缓冲，响应结束后清理；
       禁止持久留存，不调整全局 multipart 内存阈值。
+  - 版本: 1.1.30
+    日期: 2026-10-04
+    内容: >-
+      P016-B04 规则传播：为知识文章列表增加现有 category 精确过滤；新增员工新建会话与客服会话人工转工单 operation，
+      冻结角色/来源/状态/幂等及来源消息字段。07.b/11.b 统计契约和 21.b 文件上传契约因数据/安全门槛保持未定义。
+  - 版本: 1.1.31
+    日期: 2026-10-04
+    内容: >-
+      P016-B04 独立 Spec Review 补记 23.c 来源消息发送方类型为未决契约门槛；冻结前须由负责人决定，
+      建议仅接受 OWNER/STAFF 人工消息并排除 AGENT/系统消息。
+  - 版本: 1.1.32
+    日期: 2026-10-04
+    内容: >-
+      负责人采纳 B04 三项建议：首响中位数及样本数、文章标题/正文 keyword 大小写不敏感字面匹配、
+      转单来源限 OWNER/STAFF 人工消息；OpenAPI 增加知识列表 keyword 参数，统计聚合与分析 operation 仍受事实门槛阻塞。
+  - 版本: 1.1.33
+    日期: 2026-10-04
+    内容: >-
+      负责人依独立 Review 建议确认 B04-D17～D20：general 幂等约定补统一 24 小时保留期（D20）；
+      createWorkOrderFromConversation 补同一来源消息内容不同时 409 DUPLICATE_KEY 并指出既有工单（D18）；
+      首响样本归属与零样本语义（D17）、文件导入幂等边界（D19）在 PRD/Quality 落地，相应统计与导入 operation 仍受事实门槛阻塞。
+  - 版本: 1.1.34
+    日期: 2026-10-04
+    内容: >-
+      按负责人指示落实 B04-D21/D24：通用幂等约定明确可信 actor 与 operationId 共同作用域；
+      createWorkOrderFromConversation 明确按 B01 规范化 unitId/category/description/contactPhone 比较，
+      并以首次关联时固定的原始请求指纹判定同来源消息重试；统计 operation 尚未创建，待 Phase 2 契约 Review。
+  - 版本: 1.1.35
+    日期: 2026-10-05
+    内容: >-
+      负责人确认 07.b 独立统计接口提案后落契约（P016-B04-07.b）：新增 GET /conversations/statistics
+      （getConversationStatistics，ROLE-001/002），携带与 listConversations 相同的 status/controlState/keyword
+      及按 Asia/Shanghai 解释的可选 statDate，不接收分页参数；新增 ConversationStatisticsResponse
+      （statDate/timeZone/asOf、状态与人工接管计数、未首响数、首响中位数秒与样本数、sourceCounts、
+      intentTopicAvailability=UNAVAILABLE），计数按各自谓词独立统计。实现待 Phase 2 单独授权。
+  - 版本: 1.1.36
+    日期: 2026-10-05
+    内容: >-
+      负责人确认 ROLE-002 会话权限为当前可信 Tenant/Community 内客服域全量范围、不按个人指派过滤；
+      明确 Conversation 底层 controlState 与 AgentControl PAUSED 叠加事实分离，列表/统计 PAUSED 筛选覆盖适用的客服 Agent、Owner、Conversation scopes；
+      ConversationSummaryResponse 与 ConversationDetailResponse 增加 agentPaused，保留底层 controlState。
+  - 版本: 1.1.38
+    日期: 2026-10-07
+    内容: >-
+      按 07.b M2 Review 明确 ConversationStatisticsResponse.asOf 的一致性语义：状态统计来自同一数据库快照可见的当前事实，
+      事件事实须同时满足快照可见与 createdAt 不晚于 asOf；历史 statDate 只筛选 cohort，不表示历史状态回放。
+  - 版本: 1.1.39
+    日期: 2026-10-07
+    内容: >-
+      负责人采纳契约/Spec Review 建议：firstResponseMedianSeconds 明确偶数样本取中间两个值的算术平均并保留小数。
