@@ -1,17 +1,28 @@
 package com.propertyagent.server.operations.controller;
 
 import com.propertyagent.server.operations.application.AuditEventQueryService;
+import com.propertyagent.server.operations.application.AuditEventExportService;
+import com.propertyagent.server.operations.dto.AuditEventExportRequest;
 import com.propertyagent.server.operations.dto.AuditEventPage;
 import com.propertyagent.server.operations.dto.AuditEventResponse;
+import com.propertyagent.server.operations.dto.AuditEventStatisticsResponse;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -26,9 +37,22 @@ import java.util.UUID;
 public class AuditEventController {
 
     private final AuditEventQueryService queryService;
+    private final AuditEventExportService exportService;
 
-    public AuditEventController(AuditEventQueryService queryService) {
+    public AuditEventController(AuditEventQueryService queryService, AuditEventExportService exportService) {
         this.queryService = queryService;
+        this.exportService = exportService;
+    }
+
+    @PostMapping(value = "/export", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<byte[]> exportAuditEvents(@RequestBody AuditEventExportRequest request) {
+        byte[] csv = exportService.export(request);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("text/csv; charset=utf-8"))
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename("audit-events.csv", StandardCharsets.UTF_8).build().toString())
+                .body(csv);
     }
 
     @GetMapping
@@ -55,5 +79,10 @@ public class AuditEventController {
     @GetMapping("/{eventId}")
     public AuditEventResponse getAuditEvent(@PathVariable UUID eventId) {
         return queryService.getEvent(eventId);
+    }
+
+    @GetMapping("/statistics")
+    public AuditEventStatisticsResponse getAuditEventStatistics() {
+        return queryService.getStatistics();
     }
 }

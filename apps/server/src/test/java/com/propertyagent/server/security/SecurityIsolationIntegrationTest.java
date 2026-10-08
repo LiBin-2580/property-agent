@@ -12,6 +12,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -42,6 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -400,6 +402,147 @@ class SecurityIsolationIntegrationTest {
                 String.class, UUID.fromString(SEED_TENANT_ID));
         assertNotNull(aBatchId);
         assertEquals(200, getImportBatch(admin, aBatchId).getStatus());
+    }
+
+    // ---------- 10.b：导入批次历史集合路由仅 ROLE-001（FR-ADM-012） ----------
+
+    @Test
+    void importHistoryListRequiresRole001() throws Exception {
+        // 集合历史 GET 不继承批次详情的 ROLE-001/002/003 通配：其他内部角色一律 403
+        seedInternalAccount("iso-agent", "Agent@2026", "ROLE-002");
+        seedInternalAccount("iso-staff", "Staff@2026", "ROLE-003");
+        seedInternalAccount("iso-repair", "Repair@2026", "ROLE-004");
+        Auth agent = authenticate("iso-agent", "Agent@2026");
+        Auth staff = authenticate("iso-staff", "Staff@2026");
+        Auth repair = authenticate("iso-repair", "Repair@2026");
+        assertEquals(403, mockMvc.perform(get("/api/v1/imports").with(withXsrf(agent)))
+                .andReturn().getResponse().getStatus(), "ROLE-002 历史列表 403");
+        assertEquals(403, mockMvc.perform(get("/api/v1/imports").with(withXsrf(staff)))
+                .andReturn().getResponse().getStatus(), "ROLE-003 历史列表 403");
+        assertEquals(403, mockMvc.perform(get("/api/v1/imports").with(withXsrf(repair)))
+                .andReturn().getResponse().getStatus(), "ROLE-004 历史列表 403");
+
+        // 未认证 401
+        assertEquals(401, mockMvc.perform(get("/api/v1/imports"))
+                .andReturn().getResponse().getStatus(), "匿名历史列表 401");
+
+        // 对照：ROLE-001 正常 200（精确 matcher 不误伤合法角色）
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        assertEquals(200, mockMvc.perform(get("/api/v1/imports").with(withXsrf(admin)))
+                .andReturn().getResponse().getStatus(), "ROLE-001 历史列表 200");
+    }
+
+    // ---------- 10.c：映射预检仅 ROLE-001（FR-ADM-007/AC-046） ----------
+
+    @Test
+    void mappingPreviewRequiresRole001() throws Exception {
+        seedInternalAccount("iso-agent-p", "Agent@2026", "ROLE-002");
+        seedInternalAccount("iso-staff-p", "Staff@2026", "ROLE-003");
+        seedInternalAccount("iso-repair-p", "Repair@2026", "ROLE-004");
+        Auth agent = authenticate("iso-agent-p", "Agent@2026");
+        Auth staff = authenticate("iso-staff-p", "Staff@2026");
+        Auth repair = authenticate("iso-repair-p", "Repair@2026");
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+
+        MockMultipartFile probe = new MockMultipartFile("file", "probe.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                new byte[]{0x50, 0x4B, 0x03, 0x04, 0, 0, 0, 0});
+
+        assertEquals(403, mockMvc.perform(multipart("/api/v1/imports/mapping-preview").file(probe)
+                        .with(withXsrf(agent))).andReturn().getResponse().getStatus(),
+                "ROLE-002 预检 403");
+        assertEquals(403, mockMvc.perform(multipart("/api/v1/imports/mapping-preview").file(probe)
+                        .with(withXsrf(staff))).andReturn().getResponse().getStatus(),
+                "ROLE-003 预检 403");
+        assertEquals(403, mockMvc.perform(multipart("/api/v1/imports/mapping-preview").file(probe)
+                        .with(withXsrf(repair))).andReturn().getResponse().getStatus(),
+                "ROLE-004 预检 403");
+
+        // 匿名 401（携带有效 CSRF、无 SESSION 会话：未认证 → UNAUTHENTICATED）
+        MvcResult anonymous = mockMvc.perform(multipart("/api/v1/imports/mapping-preview").file(probe)
+                        .cookie(new Cookie("XSRF-TOKEN", admin.xsrfToken()))
+                        .header("X-XSRF-TOKEN", admin.xsrfToken()))
+                .andExpect(status().isUnauthorized()).andReturn();
+        assertEquals("UNAUTHENTICATED", readJson(anonymous).get("code").asText());
+
+        // ROLE-001 通过授权层：文件本身非法 → 400 INVALID_FILE（而非 403）
+        MvcResult authorized = mockMvc.perform(multipart("/api/v1/imports/mapping-preview").file(probe)
+                        .with(withXsrf(admin)))
+                .andReturn();
+        assertEquals(400, authorized.getResponse().getStatus(),
+                "ROLE-001 预检通过授权，按文件内容返回 400");
+        assertEquals("INVALID_FILE", readJson(authorized).get("code").asText());
+    }
+
+    // ---------- 04.b：台账最近编辑时间仅 ROLE-001/002（FR-ADM-013，TEST-SEC-014） ----------
+
+    @Test
+    void ledgerLastEditRequiresRole001Or002() throws Exception {
+        seedInternalAccount("iso-ledger-staff", "Staff@2026", "ROLE-003");
+        seedInternalAccount("iso-ledger-repair", "Repair@2026", "ROLE-004");
+        seedInternalAccount("iso-ledger-agent", "Agent@2026", "ROLE-002");
+        Auth staff = authenticate("iso-ledger-staff", "Staff@2026");
+        Auth repair = authenticate("iso-ledger-repair", "Repair@2026");
+        Auth agent = authenticate("iso-ledger-agent", "Agent@2026");
+
+        // ROLE-003/004 一律 403：精确 matcher 不继承 getCommunity 的 ROLE-003/004 通配
+        assertEquals(403, mockMvc.perform(get("/api/v1/community/last-edit").with(withXsrf(staff)))
+                .andReturn().getResponse().getStatus(), "ROLE-003 最近编辑时间 403");
+        assertEquals(403, mockMvc.perform(get("/api/v1/community/last-edit").with(withXsrf(repair)))
+                .andReturn().getResponse().getStatus(), "ROLE-004 最近编辑时间 403");
+
+        // ROLE-002 可读（契约 x-roles ROLE-001/002）
+        assertEquals(200, mockMvc.perform(get("/api/v1/community/last-edit").with(withXsrf(agent)))
+                .andReturn().getResponse().getStatus(), "ROLE-002 最近编辑时间 200");
+
+        // 未认证 401
+        assertEquals(401, mockMvc.perform(get("/api/v1/community/last-edit"))
+                .andReturn().getResponse().getStatus(), "匿名最近编辑时间 401");
+
+        // 对照：ROLE-001 正常 200
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        assertEquals(200, mockMvc.perform(get("/api/v1/community/last-edit").with(withXsrf(admin)))
+                .andReturn().getResponse().getStatus(), "ROLE-001 最近编辑时间 200");
+    }
+
+    @Test
+    void ledgerLastEditDoesNotLeakTenantBLedgerTimestamps() throws Exception {
+        // 跨 Tenant 隔离负向（TEST-SEC-014）：Tenant B 台账 updated_at 显式设为远期哨兵，
+        // A 租户的最近编辑时间聚合不得包含该时间；同 Tenant 内 V1 单 Community（BR-006），
+        // community 维度与 tenant 维度在聚合 SQL 的显式条件中一并覆盖。
+        java.time.Instant sentinel = java.time.Instant.parse("2031-01-01T00:00:00Z");
+        seedJdbc.update("UPDATE community SET updated_at = '2031-01-01T00:00:00Z' WHERE tenant_id = ?",
+                UUID.fromString(TENANT_B_ID));
+        seedJdbc.update("UPDATE building SET updated_at = '2031-01-01T00:00:00Z' WHERE tenant_id = ?",
+                UUID.fromString(TENANT_B_ID));
+        seedJdbc.update("UPDATE property_unit SET updated_at = '2031-01-01T00:00:00Z' WHERE tenant_id = ?",
+                UUID.fromString(TENANT_B_ID));
+
+        // 防种子失效：确认 B 范围内远期哨兵行确实存在（B 楼 1 行 + B-101 1 行）
+        Long sentinelRows = seedJdbc.queryForObject(
+                "SELECT COUNT(*) FROM building WHERE tenant_id = ? AND updated_at >= '2031-01-01T00:00:00Z'",
+                Long.class, UUID.fromString(TENANT_B_ID));
+        assertEquals(1L, sentinelRows, "哨兵行必须存在，否则本测试失去证明力");
+
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        MvcResult result = mockMvc.perform(get("/api/v1/community/last-edit").with(withXsrf(admin)))
+                .andExpect(status().isOk()).andReturn();
+        java.time.Instant lastEdit = java.time.Instant.parse(
+                readJson(result).get("lastEditedAt").asText());
+        assertTrue(lastEdit.isBefore(sentinel),
+                "A 租户最近编辑时间不得包含 Tenant B 的台账时间");
+    }
+
+    private void seedInternalAccount(String username, String password, String role) {
+        seedJdbc.update(
+                "INSERT INTO internal_account (id, tenant_id, community_id, username, display_name,"
+                        + " password_hash, status, version) VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', 0)",
+                UUID.randomUUID(), UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID),
+                username, username, hash(password));
+        seedJdbc.update(
+                "INSERT INTO role_assignment (id, account_id, tenant_id, role)"
+                        + " VALUES (?, (SELECT id FROM internal_account WHERE username = ?), ?, ?)",
+                UUID.randomUUID(), username, UUID.fromString(SEED_TENANT_ID), role);
     }
 
     // ---------- 发现 19 回归：无契约 GET 路径返回 405（P003-FIX19） ----------

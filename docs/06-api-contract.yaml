@@ -1,14 +1,14 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.9
+  version: 1.1.40
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-09-22
-  last_reviewed: 2026-08-27
+  last_updated: 2026-10-07
+  last_reviewed: 2026-10-04
   source_of_truth_for:
     - HTTP API 字段与协议
     - 权限、状态、幂等与并发约定
@@ -22,12 +22,12 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.9
+  version: 1.1.40
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
 
-    版本口径：`info.version` 与 `x-doc.version` 均为当前契约版本 1.1.8；每次契约修订递增。
+    版本口径：`info.version` 与 `x-doc.version` 同步递增，每次契约修订递增。
 
     权威事实来源：
     - 需求与验收：docs/02-v1-prd.md
@@ -39,11 +39,17 @@ info:
     1. 统一前缀 /api/v1，JSON 交互；文件上传使用 multipart，下载为流式响应。
     2. 错误采用 RFC 9457 Problem Details 风格（见 ProblemDetails Schema），包含稳定业务
        错误码 code、安全中文提示 detail 和关联 ID（instance）。返回体不包含堆栈或 SQL。
+       所有 operation 均可能因数据库连接不可用返回 503 `SERVICE_UNAVAILABLE`；MVC 与 Session Filter
+       阶段均使用 `application/problem+json`，详见 `InfrastructureUnavailableResponse`。
     3. 列表使用 offset/limit 稳定分页（limit 默认 20，最大 100），排序字段由服务端白名单
        控制，sort 取值如 createdAt、-createdAt（- 表示倒序），非法值返回 400。
-    4. 写命令使用 Idempotency-Key 请求头（见通用参数）。同 Key 同载荷返回首次结果并在
+    4. 写命令使用 Idempotency-Key 请求头（见通用参数）。幂等范围由可信 Tenant、可信账号/Agent、操作类型（operationId）
+       和客户端 Key 共同确定；客户端不得指定可信范围。各操作必须保证物理存储键保留该范围且不同范围不会冲突。相同范围内
+       同 Key 同载荷返回首次结果并在
        Idempotency-Replayed 响应头标记 true；同 Key 不同载荷返回 409 code=IDEMPOTENCY_CONFLICT；
        处理中重试返回 409 code=TASK_IN_PROGRESS 且 detail 携带任务资源。
+       幂等记录保留期统一为 24 小时（`idempotency_record.expires_at`，与审批过期对齐，
+       B04-D20）；各接口引用同一策略，不各自定义。
     5. 并发控制使用 If-Match 请求头携带对象 version；不一致返回 409 code=VERSION_CONFLICT，
        并在 detail 中给出最新版本，不自动覆盖。
     6. 金额为固定精度十进制字符串（元，两位小数），禁止浮点；时间一律 ISO 8601 UTC（date-time）。
@@ -72,6 +78,8 @@ tags:
     description: 管理端对话与人工接管
   - name: owner-conversations
     description: 业主端对话
+  - name: owner-notifications
+    description: 物业服务站内公告批次与业主收件箱
   - name: work-orders
     description: 管理端报修工单
   - name: repair-work-orders
@@ -136,6 +144,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '429': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /auth/internal/logout:
     post:
       operationId: internalLogout
@@ -147,6 +156,7 @@ paths:
         '204':
           description: 登出成功
         '401': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /auth/internal/me:
     get:
       operationId: internalMe
@@ -162,12 +172,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/InternalMeResponse'
         '401': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /auth/internal/password:
     post:
       operationId: changeOwnPassword
       tags: [auth]
       summary: 本人修改密码
-      description: 内部账号修改自己的密码；旧密码校验失败返回 400 code=INVALID_OLD_PASSWORD。
+      description: 内部账号修改自己的密码；旧密码校验失败返回 400 code=INVALID_OLD_PASSWORD。密码更新、本人其他会话撤销与 IDENTITY/INTERNAL_PASSWORD_CHANGED AuditEvent 同事务提交，审计不含密码/hash/session。
       x-roles: [ROLE-001, ROLE-002, ROLE-003, ROLE-004]
       requestBody:
         required: true
@@ -180,6 +191,7 @@ paths:
           description: 修改成功，其余会话失效
         '400': { $ref: '#/components/responses/ProblemResponse' }
         '401': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /auth/owner/login:
     post:
       operationId: ownerLogin
@@ -206,6 +218,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '429': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /auth/owner/logout:
     post:
       operationId: ownerLogout
@@ -216,6 +229,7 @@ paths:
         '204':
           description: 登出成功
         '401': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /auth/owner/me:
     get:
       operationId: ownerMe
@@ -231,6 +245,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/OwnerMeResponse'
         '401': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /admin/accounts:
     get:
       operationId: listInternalAccounts
@@ -241,7 +256,6 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/OffsetParam' }
         - { $ref: '#/components/parameters/LimitParam' }
-        - { $ref: '#/components/parameters/SortParam' }
         - name: role
           in: query
           description: 按角色筛选
@@ -260,11 +274,12 @@ paths:
                 $ref: '#/components/schemas/InternalAccountPage'
         '401': { $ref: '#/components/responses/ProblemResponse' }
         '403': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     post:
       operationId: createInternalAccount
       tags: [admin-accounts]
       summary: 创建内部账号
-      description: 初始密码由管理员设置；账号停用后不得登录（BR-005）。
+      description: 初始密码由管理员设置；账号停用后不得登录（BR-005）。成功创建与 IDENTITY/INTERNAL_ACCOUNT_CREATED AuditEvent 同事务提交；审计仅记录字段名及角色代码，不记录字段值或密码。
       x-roles: [ROLE-001]
       requestBody:
         required: true
@@ -287,6 +302,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /admin/accounts/{accountId}:
     get:
       operationId: getInternalAccount
@@ -303,11 +319,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/InternalAccountResponse'
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     put:
       operationId: updateInternalAccount
       tags: [admin-accounts]
       summary: 更新内部账号
-      description: 更新显示名与角色分配（FR-ADM-002）；角色取显式角色并集，不因兼岗隐式扩权。
+      description: 更新显示名与角色分配（FR-ADM-002）；角色取显式角色并集，不因兼岗隐式扩权。成功后与 IDENTITY/INTERNAL_ACCOUNT_UPDATED AuditEvent 同事务提交；context 仅记录变更字段名及角色代码新增/移除差量。
       x-roles: [ROLE-001]
       parameters:
         - { $ref: '#/components/parameters/AccountIdParam' }
@@ -326,12 +343,13 @@ paths:
                 $ref: '#/components/schemas/InternalAccountResponse'
         '400': { $ref: '#/components/responses/ProblemResponse' }
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /admin/accounts/{accountId}/reset-password:
     post:
       operationId: resetInternalPassword
       tags: [admin-accounts]
       summary: 管理员重置密码
-      description: 重置后该账号全部会话失效；结果写安全审计。
+      description: 重置后该账号全部会话失效；密码更新、会话撤销与 IDENTITY/INTERNAL_PASSWORD_RESET AuditEvent 同事务提交，context 不含密码/hash/session。
       x-roles: [ROLE-001]
       parameters:
         - { $ref: '#/components/parameters/AccountIdParam' }
@@ -346,12 +364,13 @@ paths:
           description: 重置成功
         '400': { $ref: '#/components/responses/ProblemResponse' }
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /admin/accounts/{accountId}/disable:
     post:
       operationId: disableInternalAccount
       tags: [admin-accounts]
       summary: 停用内部账号
-      description: 停用后撤销全部会话并禁止新操作（BR-005）；历史记录保留原操作者标识。
+      description: 停用后撤销全部会话并禁止新操作（BR-005）；实际状态变更与 IDENTITY/INTERNAL_ACCOUNT_DISABLED AuditEvent 同事务提交；重复调用的 no-op 不产生变更事件。
       x-roles: [ROLE-001]
       parameters:
         - { $ref: '#/components/parameters/AccountIdParam' }
@@ -359,11 +378,13 @@ paths:
         '204':
           description: 已停用
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /admin/accounts/{accountId}/enable:
     post:
       operationId: enableInternalAccount
       tags: [admin-accounts]
       summary: 启用内部账号
+      description: 实际状态变更与 IDENTITY/INTERNAL_ACCOUNT_ENABLED AuditEvent 同事务提交；重复调用的 no-op 不产生变更事件。
       x-roles: [ROLE-001]
       parameters:
         - { $ref: '#/components/parameters/AccountIdParam' }
@@ -371,6 +392,7 @@ paths:
         '204':
           description: 已启用
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /community:
     get:
       operationId: getCommunity
@@ -386,6 +408,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/CommunityResponse'
         '401': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     put:
       operationId: updateCommunity
       tags: [community]
@@ -404,6 +427,25 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CommunityResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /community/last-edit:
+    get:
+      operationId: getCommunityLastEdit
+      tags: [community]
+      summary: 当前 Tenant/Community 台账最近编辑时间
+      description: 返回当前可信 Tenant/Community 内 Community、Building、PropertyUnit 的 updatedAt 最大值（FR-ADM-013）。仅统计记录新增或实际字段变化，不包含 no-op、联系人、绑定或业主账号活动。
+      x-roles: [ROLE-001, ROLE-002]
+      responses:
+        '200':
+          description: 台账最近编辑时间
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommunityLastEditResponse'
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '500': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /buildings:
     get:
       operationId: listBuildings
@@ -419,6 +461,7 @@ paths:
                 type: array
                 items: { $ref: '#/components/schemas/BuildingResponse' }
         '401': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     post:
       operationId: createBuilding
       tags: [community]
@@ -443,6 +486,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /buildings/{buildingId}:
     put:
       operationId: updateBuilding
@@ -464,6 +508,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BuildingResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /units:
     get:
       operationId: listUnits
@@ -489,6 +534,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/UnitPage'
         '401': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     post:
       operationId: createUnit
       tags: [community]
@@ -513,6 +559,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /units/{unitId}:
     put:
       operationId: updateUnit
@@ -534,6 +581,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UnitResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner-contacts:
     get:
       operationId: listOwnerContacts
@@ -554,6 +602,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerContactPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     post:
       operationId: createOwnerContact
       tags: [community]
@@ -578,6 +627,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner-contacts/{contactId}:
     put:
       operationId: updateOwnerContact
@@ -600,6 +650,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerContactResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner-accounts:
     get:
       operationId: listOwnerAccounts
@@ -620,6 +671,27 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerAccountPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /owner-accounts/statistics:
+    get:
+      operationId: getOwnerAccountStatistics
+      tags: [community]
+      summary: 查询业主账号本周新增统计
+      description: >-
+        按当前 Tenant/Community 的 OwnerAccount.createdAt 统计本周创建账号数。统计范围为
+        Asia/Shanghai 当前自然周周一 00:00（含）至服务端 asOf（不含）；手工创建和导入确认创建均计入，
+        停用账号保留创建计数，不按首次登录/激活计数。仅返回汇总，不返回账号明细；不接受客户端时间或租户范围参数。
+      x-roles: [ROLE-001, ROLE-002]
+      responses:
+        '200':
+          description: 本周新增账号汇总
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerAccountStatisticsResponse'
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '500': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     post:
       operationId: createOwnerAccount
       tags: [community]
@@ -644,6 +716,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner-accounts/{ownerAccountId}:
     get:
       operationId: getOwnerAccount
@@ -659,11 +732,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerAccountResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     put:
       operationId: updateOwnerAccount
       tags: [community]
       summary: 更新业主账号
-      description: 修改显示信息与初始密码（ROLE-001）；停用账号见 disable 端点。
+      description: ROLE-001/002 仅可编辑登录手机号（FR-ADM-006、BR-029）；不得变更联系人、房屋绑定、主要缴费责任人关系、账号状态、密码或微信身份。手机号实际变化时撤销旧手机号 Session，并与脱敏 OWNER_ACCOUNT_UPDATED 审计同事务提交；不新增 If-Match，乐观并发冲突返回 VERSION_CONFLICT。停用账号见 disable 端点。
       x-roles: [ROLE-001, ROLE-002]
       parameters:
         - { $ref: '#/components/parameters/OwnerAccountIdParam' }
@@ -680,6 +754,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerAccountResponse'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409':
+          description: 手机号已占用（DUPLICATE_KEY）或并发版本冲突（VERSION_CONFLICT）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner-accounts/{ownerAccountId}/reset-password:
     post:
       operationId: resetOwnerPassword
@@ -700,6 +783,7 @@ paths:
           description: 重置成功
         '400': { $ref: '#/components/responses/ProblemResponse' }
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner-accounts/{ownerAccountId}/disable:
     post:
       operationId: disableOwnerAccount
@@ -712,6 +796,7 @@ paths:
       responses:
         '204':
           description: 已停用
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner-accounts/{ownerAccountId}/enable:
     post:
       operationId: enableOwnerAccount
@@ -723,6 +808,7 @@ paths:
       responses:
         '204':
           description: 已启用
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /units/{unitId}/bindings:
     get:
       operationId: listUnitBindings
@@ -740,6 +826,7 @@ paths:
               schema:
                 type: array
                 items: { $ref: '#/components/schemas/BindingResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     post:
       operationId: createBinding
       tags: [community]
@@ -767,6 +854,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /bindings/{bindingId}:
     put:
       operationId: updateBinding
@@ -789,6 +877,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BindingResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /bindings/{bindingId}/terminate:
     post:
       operationId: terminateBinding
@@ -811,6 +900,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BindingResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /imports/template:
     get:
       operationId: downloadImportTemplate
@@ -828,13 +918,33 @@ paths:
           content:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
               schema: { type: string, format: binary }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /imports:
+    get:
+      operationId: listImportBatches
+      tags: [imports]
+      summary: 查询导入批次历史
+      description: 仅 ROLE-001 可查看当前可信 Tenant/Community 中仍保留的批次元数据；items 固定按 createdAt DESC、id DESC 排序，无客户端排序参数；状态计数覆盖全部仍保留批次且独立于当前页。响应不含文件名、任务 ID、文件内容或逐行错误（FR-ADM-012、AC-045）。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+      responses:
+        '200':
+          description: 分页批次元数据及全量状态计数
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportBatchHistoryPage'
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     post:
       operationId: uploadImport
       tags: [imports]
       summary: 上传台账 Excel
-      description: multipart 上传 .xlsx（≤10 MiB）。创建 ImportBatch 并返回 202；解析校验在后台进行
-        （STATE-IMP-001 UPLOADED → VALIDATING）。原文件进入私有对象存储（FR-ADM-007）。
+      description: multipart 上传 .xlsx（≤10 MiB）。服务端在创建 ImportBatch 前再次验证 V1 固定模板版本、八列名称和顺序；结构不符返回 400 UNSUPPORTED_TEMPLATE。通过后创建 ImportBatch 并返回 202，后台逐行解析校验（STATE-IMP-001 UPLOADED → VALIDATING），原文件进入私有对象存储（FR-ADM-007）。
       x-roles: [ROLE-001]
       requestBody:
         required: true
@@ -860,10 +970,45 @@ paths:
               schema:
                 $ref: '#/components/schemas/ImportBatchResponse'
         '400':
-          description: 文件类型或大小不符合限制 code=INVALID_FILE
+          description: 文件类型/大小不符合限制 code=INVALID_FILE；模板版本/列头结构不支持 code=UNSUPPORTED_TEMPLATE
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /imports/mapping-preview:
+    post:
+      operationId: previewImportMapping
+      tags: [imports]
+      summary: 预检导入模板字段映射
+      description: 仅 ROLE-001 可提交不超过 10 MiB 的 .xlsx；服务端只读取固定模板列头和 I1 版本格完成预检。multipart 容器可在受保护的非持久化临时目录缓冲请求内容，响应结束（成功或失败）后自动清理；不写对象存储或其他持久位置，不调整全局 multipart 内存阈值。返回预期列及匹配状态，不返回文件原始表头/数据行，不创建批次、任务或持久文件（FR-ADM-007、AC-046、ADR-020）。
+      x-roles: [ROLE-001]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: .xlsx 文件，不超过 10 MiB
+      responses:
+        '200':
+          description: 模板支持状态与固定字段映射；不返回单元格内容
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportMappingPreviewResponse'
+        '400':
+          description: 文件为空、格式/大小/签名错误或解析失败，code=INVALID_FILE
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /imports/{importBatchId}:
     get:
       operationId: getImportBatch
@@ -881,6 +1026,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ImportBatchResponse'
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /imports/{importBatchId}/errors:
     get:
       operationId: listImportErrors
@@ -899,6 +1045,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ImportErrorPage'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /imports/{importBatchId}/errors/report:
     get:
       operationId: downloadImportErrorReport
@@ -914,6 +1062,7 @@ paths:
           content:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
               schema: { type: string, format: binary }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /imports/{importBatchId}/revalidate:
     post:
       operationId: revalidateImport
@@ -935,6 +1084,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /imports/{importBatchId}/confirm:
     post:
       operationId: confirmImport
@@ -954,6 +1104,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ImportBatchResponse'
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /knowledge/articles:
     get:
       operationId: listKnowledgeArticles
@@ -968,6 +1119,16 @@ paths:
           in: query
           schema:
             $ref: '#/components/schemas/KnowledgeArticleStatus'
+        - name: keyword
+          in: query
+          description: >-
+            搜索文章标题与正文；服务端去首尾空白后按大小写不敏感的字面子串匹配。
+            空白值等同未提供筛选；不得持久化、记录或在响应中回显查询词（FR-CS-012、BR-035）。
+          schema: { type: string }
+        - name: category
+          in: query
+          description: 按现有 category 字符串精确匹配；不创建新分类字典（FR-CS-012、BR-035）。
+          schema: { type: string, maxLength: 64 }
       responses:
         '200':
           description: 知识条目分页列表
@@ -975,6 +1136,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KnowledgeArticlePage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     post:
       operationId: createKnowledgeArticle
       tags: [knowledge]
@@ -994,6 +1156,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KnowledgeArticleResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /knowledge/articles/{articleId}:
     get:
       operationId: getKnowledgeArticle
@@ -1009,6 +1172,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KnowledgeArticleResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     put:
       operationId: updateKnowledgeArticle
       tags: [knowledge]
@@ -1030,6 +1194,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KnowledgeArticleResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /knowledge/articles/{articleId}/publish:
     post:
       operationId: publishKnowledgeArticle
@@ -1047,6 +1212,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/KnowledgeArticleResponse'
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /knowledge/articles/{articleId}/disable:
     post:
       operationId: disableKnowledgeArticle
@@ -1063,12 +1229,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KnowledgeArticleResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /conversations:
     get:
       operationId: listConversations
       tags: [conversations]
       summary: 对话列表（管理端）
-      description: 支持状态、接管状态与关键词筛选；ROLE-001 全部可见，ROLE-002 可见本人处理范围。
+      description: >-
+        支持业务状态、底层接管状态/有效暂停及关键词筛选。ROLE-001 查看当前可信 Tenant/Community 全域；
+        ROLE-002 查看同一可信范围内客服域全部会话，不按个人指派过滤。暂停可能来自客服 Agent、Owner 或 Conversation scope，
+        与底层 controlState 分开返回；列表与统计共享相同筛选语义。
       x-roles: [ROLE-001, ROLE-002]
       parameters:
         - { $ref: '#/components/parameters/OffsetParam' }
@@ -1080,7 +1250,7 @@ paths:
         - name: controlState
           in: query
           schema:
-            $ref: '#/components/schemas/ConversationControlState'
+            $ref: '#/components/schemas/ConversationControlStateFilter'
         - name: keyword
           in: query
           description: 业主姓名/房屋/消息关键词
@@ -1092,6 +1262,78 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConversationPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+    post:
+      operationId: createStaffConversation
+      tags: [conversations]
+      summary: 员工新建客服会话
+      description: ROLE-001/002 为当前可信 Tenant/Community 下 ACTIVE OwnerAccount 建立 Conversation 和首条 STAFF Message；可选 unitId 必须为该账号当前有效绑定。
+        会话以 WAITING_STAFF/HUMAN_TAKEOVER 初始化，默认不触发 Agent；成功审计与两条业务记录同事务（FR-CS-014、BR-037）。
+        Idempotency-Key 同键同载荷返回首次结果，同键异载荷 409。
+      x-roles: [ROLE-001, ROLE-002]
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffConversationCreateRequest'
+      responses:
+        '201':
+          description: 会话和首条 STAFF 消息已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationDetailResponse'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /conversations/statistics:
+    get:
+      operationId: getConversationStatistics
+      tags: [conversations]
+      summary: 对话统计（管理端）
+      description: >-
+        与 listConversations 共享 status/controlState/keyword 筛选语义及角色数据范围（FR-CS-011、AC-047、BR-034）：
+        ROLE-001 查看当前可信 Tenant/Community 全域，ROLE-002 查看该范围客服域全部会话，不按个人指派过滤。
+        PAUSED 按客服 Agent、Owner 或 Conversation scope 的任一有效 AgentControl 暂停事实匹配；统计完整授权结果集，不接收分页参数。
+        statDate 按 Asia/Shanghai 解释，省略时为请求时上海当日；会话按最早 OWNER 入站消息的上海日期
+        归入该日 cohort，跨日的首条人工 STAFF 回复只要早于本次 asOf 即回填原 statDate。
+        Intent 主题指标单独 unavailable，不影响其他统计；必需聚合失败时返回错误，不以零值替代。
+      x-roles: [ROLE-001, ROLE-002]
+      parameters:
+        - name: statDate
+          in: query
+          description: 统计 cohort 的 Asia/Shanghai 日期；省略时为请求时上海当日
+          schema: { type: string, format: date }
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/ConversationStatus'
+        - name: controlState
+          in: query
+          schema:
+            $ref: '#/components/schemas/ConversationControlStateFilter'
+        - name: keyword
+          in: query
+          description: 业主姓名/房屋/消息关键词（与列表一致；不回显、不持久化、不写入应用或 Nginx 日志，见 D15）
+          schema: { type: string }
+      responses:
+        '200':
+          description: 对话统计
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationStatisticsResponse'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '500': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /conversations/{conversationId}:
     get:
       operationId: getConversation
@@ -1109,6 +1351,40 @@ paths:
               schema:
                 $ref: '#/components/schemas/ConversationDetailResponse'
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /conversations/{conversationId}/work-orders:
+    post:
+      operationId: createWorkOrderFromConversation
+      tags: [conversations, work-orders]
+      summary: 从客服会话人工创建工单
+      description: ROLE-001/002 对其有权读取的 OPEN/WAITING_STAFF 会话人工转单；HUMAN_TAKEOVER/PAUSED 不阻止人工操作。
+        服务端重新校验会话、sourceMessageId、业主、房屋及可信 Tenant/Community 的匹配；沿用 B01 22.a 建单字段和业务规则。
+        WorkOrder、显式来源关系和成功 AuditEvent 同事务；不得调用 Agent 私有 API 或复制完整会话（FR-CS-015、BR-038）。
+        同一幂等范围内，Idempotency-Key 同键同载荷返回首次结果、同键异载荷优先返回通用 409 code=IDEMPOTENCY_CONFLICT。同一来源消息以新 Key 再次转单时，按 B01 22.a 的规范化规则比较 `unitId`、`category`、`description`、`contactPhone`：四字段一致返回既有工单，任一字段不同返回 409 code=DUPLICATE_KEY 并在 detail 指出既有工单标识（B04-D18/D24）。比较基准为首次成功关联时固定的原始规范化请求指纹，不从后续可变 WorkOrder 字段重算。
+      x-roles: [ROLE-001, ROLE-002]
+      x-allow-states: [OPEN, WAITING_STAFF]
+      parameters:
+        - { $ref: '#/components/parameters/ConversationIdParam' }
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkOrderFromConversationCreateRequest'
+      responses:
+        '201':
+          description: 工单已创建并关联来源消息
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkOrderResponse'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /conversations/{conversationId}/messages:
     post:
       operationId: createStaffMessage
@@ -1132,6 +1408,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MessageResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /conversations/{conversationId}/takeover:
     post:
       operationId: takeoverConversation
@@ -1159,6 +1436,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /conversations/{conversationId}/release:
     post:
       operationId: releaseConversation
@@ -1175,6 +1453,120 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConversationControlStateResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /owner-notification-batches/preview:
+    post:
+      operationId: previewOwnerNotificationBatch
+      tags: [owner-notifications]
+      summary: 预览批量公告收件名单
+      description: >-
+        ROLE-001 只读预览；仅当前可信 Tenant/Community 的 ACTIVE、有有效房屋绑定的账号，按账号去重。
+        返回完整名单、人数和由规范化内容/筛选/名单计算的预览指纹；无写入、无消息/审计副作用。
+      x-roles: [ROLE-001]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OwnerNotificationDraft' }
+      responses:
+        '200':
+          description: 当前受众预览，提交前变更草稿须重新预览
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OwnerNotificationPreviewResponse' }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404':
+          description: 筛选 ID 不存在或不属于当前 Tenant/Community，统一隐藏
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /owner-notification-batches:
+    post:
+      operationId: createOwnerNotificationBatch
+      tags: [owner-notifications]
+      summary: 确认并异步受理业主站内公告批次
+      description: >-
+        ROLE-001；服务端重新计算受众并与 previewFingerprint 比对，提交时冻结 1–1000 人快照。
+        同社区同时最多一批 RUNNING，连续两次成功受理间隔至少 10 分钟。批次/快照/WorkflowTask/创建审计同事务；
+        Idempotency-Key 同键同载荷始终返回原批次 202，带 Idempotency-Replayed=true；同键异载荷 409。
+        202 仅表示可靠受理，不表示入箱/已读/外部送达。V1 同批无人工重试。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/BatchIdempotencyKeyParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OwnerNotificationSubmitRequest' }
+      responses:
+        '202':
+          description: 已可靠受理或同键同载荷重放
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OwnerNotificationBatchResponse' }
+        '400':
+          description: 空受众、超过 1000 人、内容或筛选结构无效
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409':
+          description: PREVIEW_STALE、BATCH_IN_PROGRESS 或 IDEMPOTENCY_CONFLICT；均无新批次副作用
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '429':
+          description: NOTIFICATION_RATE_LIMITED；不足 10 分钟，按 Retry-After 秒数再试
+          headers:
+            Retry-After:
+              schema: { type: integer, minimum: 1 }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /owner-notification-batches/{batchId}:
+    get:
+      operationId: getOwnerNotificationBatch
+      tags: [owner-notifications]
+      summary: 查询业主公告批次及逐项结果
+      description: ROLE-001 可查当前可信 Tenant/Community 的批次；跨域与不存在均返回 404。逐项内容不含正文或手机号。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/BatchIdParam' }
+      responses:
+        '200':
+          description: RUNNING/COMPLETED/INTERRUPTED 批次及逐项快照
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OwnerNotificationBatchResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /owner/notices:
+    get:
+      operationId: listOwnerNotices
+      tags: [owner-notifications]
+      summary: 查询本人站内公告
+      description: ROLE-005 仅能读取本人 SENT 收件项，按 sentAt 倒序、itemId 倒序分页；无任意账号筛选参数。
+      x-roles: [ROLE-005]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+      responses:
+        '200':
+          description: 本人站内公告列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OwnerNoticePage' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner/conversations:
     get:
       operationId: listOwnerConversations
@@ -1192,6 +1584,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerConversationPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     post:
       operationId: createOwnerConversation
       tags: [owner-conversations]
@@ -1211,6 +1604,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerConversationResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner/conversations/{conversationId}:
     get:
       operationId: getOwnerConversation
@@ -1231,6 +1625,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner/conversations/{conversationId}/messages:
     post:
       operationId: createOwnerMessage
@@ -1253,6 +1648,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MessageResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /work-orders:
     get:
       operationId: listWorkOrders
@@ -1286,12 +1682,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WorkOrderPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     post:
       operationId: createWorkOrder
       tags: [work-orders]
       summary: 客服创建工单
       description: 客服补录或代为创建报修（FLOW-004）；创建后由维修 Agent 分类与风险判定。L3 高风险
-        直接转人工（FR-WO-006）。
+        直接转人工（FR-WO-006）。同一幂等键载荷不一致（IDEMPOTENCY_CONFLICT）或相同请求仍在处理中
+        （TASK_IN_PROGRESS）返回 409。
       x-roles: [ROLE-001, ROLE-002]
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKeyParam' }
@@ -1309,6 +1707,33 @@ paths:
               schema:
                 $ref: '#/components/schemas/WorkOrderResponse'
         '400': { $ref: '#/components/responses/ProblemResponse' }
+        '409':
+          description: 幂等键同键异载荷，或相同请求仍在处理中
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /work-orders/statistics:
+    get:
+      operationId: getWorkOrderStatistics
+      tags: [work-orders]
+      summary: 管理端工单趋势与 SLA 统计
+      description: >-
+        返回最近 7 个 Asia/Shanghai 自然日（含今天）的新建趋势，以及查询时当前状态的 SLA 快照。
+        趋势不受工单列表筛选影响。缺少必要计时事实的活动工单从超时数排除并计入 incompleteTimeFactCount；
+        底层查询失败时返回错误，不以合法的零值替代。无“即将超时”指标。
+      x-roles: [ROLE-001, ROLE-002]
+      responses:
+        '200':
+          description: 工单统计
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkOrderStatistics' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '500': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /work-orders/{workOrderId}:
     get:
       operationId: getWorkOrder
@@ -1327,6 +1752,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/WorkOrderDetailResponse'
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /work-orders/{workOrderId}/attachments:
     post:
       operationId: uploadWorkOrderAttachments
@@ -1365,6 +1791,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /work-orders/{workOrderId}/assignments:
     post:
       operationId: assignWorkOrder
@@ -1373,6 +1800,7 @@ paths:
       description: 统一派单入口：服务端按 FR-WO-005 与 FR-WO-006 风险门禁判定——满足 L1 条件的普通
         工单直接指派（STATE-WO-001 → PENDING_ACCEPTANCE）；紧急、冲突、无人可派、低置信度或 L3
         场景不自动执行：L3 创建人工任务（202 + workItem），其余创建 L2 审批（202 + approvalRequest）。
+        普通风险直接派单路径无可用维修人员时返回 409；L2/L3 仍按既有风险门禁进入 202 分支。管理端确认推荐维修人时可省略 repairerId，由服务端使用既有推荐及风险决策。
         需要 Idempotency-Key。
       x-roles: [ROLE-001, ROLE-002]
       parameters:
@@ -1399,6 +1827,79 @@ paths:
               schema:
                 $ref: '#/components/schemas/AssignmentDeferredResponse'
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /work-orders/batch-assignments:
+    post:
+      operationId: batchAssignWorkOrders
+      x-design-status: Active
+      tags: [work-orders]
+      summary: 批量分派工单
+      description: >-
+        ROLE-001 对同一可信 Tenant/Community 下 1–20 个 PENDING_ASSIGNMENT 且 NORMAL 的工单逐项分派；
+        复用现有 PostgreSQL workflow_task/WorkerDispatcher。首次请求只原子登记批次与任务，返回 202 + batchId；
+        后台逐项处理，每项仅使用已记录的推荐维修人，逐项事务和审计。结构无效时整批拒绝；业务失败逐项记录并继续。
+        Idempotency-Key 是批次键；相同键及规范化请求相同可恢复/重放，异载荷冲突。RUNNING 批次及逐项记录不清理；
+        批次 COMPLETED 后保留 24 小时再清理；reason 不写入批次头/项、进度响应、AuditEvent context、日志或错误文本；为异步执行和既有 FailedTask Retry，逐项 reason 暂存于 WorkflowTask payload，并在批次完成事务清除该批关联任务 payload 中的原文。未完成批次无固定清理时限，故暂存原文可能无固定期限保留；成功派单仍按既有规则写入 WorkOrderAssignment/WorkOrderEvent。客户端使用原键和原请求体进行传输级安全重放。相同批次仍在处理时返回 TASK_IN_PROGRESS 与 batchId。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/BatchIdempotencyKeyParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchWorkOrderAssignmentRequest'
+      responses:
+        '202':
+          description: 批次已可靠登记，后台处理中；返回当前批次标识与进度查询入口
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchWorkOrderAssignmentResponse'
+        '200':
+          description: 已完成批次重放；逐项结果按输入顺序返回，部分失败仍为 200
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchWorkOrderAssignmentResponse'
+        '400':
+          description: 请求字段、数量或重复键/工单违反整批结构校验
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/BatchAssignmentValidationProblem'
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '409':
+          description: 相同键异载荷或同一批次正在执行
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/BatchAssignmentConflictProblem'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /work-order-assignment-batches/{batchId}:
+    get:
+      operationId: getWorkOrderAssignmentBatch
+      x-design-status: Active
+      tags: [work-orders]
+      summary: 查询批量分派进度与结果
+      description: >-
+        ROLE-001 可在同一可信 Tenant/Community 域读取批次及逐项进度，不限于批次发起者。
+        RUNNING 批次在完成前持续可读且不清理；COMPLETED 后可读 24 小时，之后清理；Tenant/Community 不匹配与不存在统一返回 404。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/BatchIdParam' }
+      responses:
+        '200':
+          description: 当前批次快照；处理中项可为 PENDING
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchWorkOrderAssignmentResponse'
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /work-orders/{workOrderId}/inspection:
     post:
       operationId: inspectWorkOrder
@@ -1425,6 +1926,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/WorkOrderResponse'
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /work-orders/{workOrderId}/confirm-reopen:
     post:
       operationId: confirmWorkOrderReopen
@@ -1455,6 +1957,7 @@ paths:
                 $ref: '#/components/schemas/WorkOrderResponse'
         '404': { $ref: '#/components/responses/ProblemResponse' }
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /work-orders/{workOrderId}/cancel:
     post:
       operationId: cancelWorkOrder
@@ -1482,6 +1985,7 @@ paths:
                 $ref: '#/components/schemas/WorkOrderResponse'
         '403': { $ref: '#/components/responses/ProblemResponse' }
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /work-orders/{workOrderId}/reject:
     post:
       operationId: rejectWorkOrder
@@ -1507,6 +2011,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/WorkOrderResponse'
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /work-orders/{workOrderId}/expected-completion:
     put:
       operationId: setExpectedCompletion
@@ -1530,6 +2035,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WorkOrderResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /work-orders/{workOrderId}/timeout-settings:
     get:
       operationId: getWorkOrderTimeoutSettings
@@ -1546,6 +2052,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TimeoutSettingsResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     put:
       operationId: updateWorkOrderTimeoutSettings
       tags: [work-orders]
@@ -1569,6 +2076,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TimeoutSettingsResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /repair/work-orders:
     get:
       operationId: listMyRepairWorkOrders
@@ -1591,6 +2099,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/RepairWorkOrderPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /repair/work-orders/{workOrderId}:
     get:
       operationId: getRepairWorkOrder
@@ -1613,6 +2122,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /repair/work-orders/{workOrderId}/accept:
     post:
       operationId: acceptWorkOrder
@@ -1636,6 +2146,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /repair/work-orders/{workOrderId}/reject:
     post:
       operationId: rejectAssignment
@@ -1665,6 +2176,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /repair/work-orders/{workOrderId}/progress:
     post:
       operationId: addRepairProgress
@@ -1692,6 +2204,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /repair/work-orders/{workOrderId}/complete:
     post:
       operationId: completeWorkOrder
@@ -1721,6 +2234,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /repair/work-orders/{workOrderId}/attachments:
     post:
       operationId: uploadRepairWorkOrderAttachments
@@ -1763,6 +2277,7 @@ paths:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '403':
           description: 非分配给本人的工单 code=FORBIDDEN
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner/dashboard-summary:
     get:
       operationId: getOwnerDashboardSummary
@@ -1781,6 +2296,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerDashboardSummary'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner/work-orders:
     post:
       operationId: createOwnerWorkOrder
@@ -1803,6 +2319,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerWorkOrderResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     get:
       operationId: listOwnerWorkOrders
       tags: [owner-work-orders]
@@ -1823,6 +2340,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerWorkOrderPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner/work-orders/{workOrderId}:
     get:
       operationId: getOwnerWorkOrder
@@ -1844,6 +2362,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner/work-orders/{workOrderId}/cancel-request:
     post:
       operationId: requestCancelWorkOrder
@@ -1867,6 +2386,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerWorkOrderResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner/work-orders/{workOrderId}/feedback:
     post:
       operationId: submitOwnerFeedback
@@ -1892,6 +2412,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerWorkOrderResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner/work-orders/{workOrderId}/attachments:
     post:
       operationId: uploadOwnerWorkOrderAttachments
@@ -1928,6 +2449,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /charge-standards:
     get:
       operationId: listChargeStandards
@@ -1953,6 +2475,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ChargeStandardPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     post:
       operationId: createChargeStandard
       tags: [billing]
@@ -1973,6 +2496,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ChargeStandardResponse'
         '400': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /charge-standards/{standardId}:
     put:
       operationId: updateChargeStandard
@@ -2001,6 +2525,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /charge-standards/{standardId}/disable:
     post:
       operationId: disableChargeStandard
@@ -2023,6 +2548,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /bills/preview:
     post:
       operationId: previewBills
@@ -2045,6 +2571,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/BillPreviewResponse'
         '400': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /bills/generate:
     post:
       operationId: generateBills
@@ -2074,6 +2601,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /bills:
     get:
       operationId: listBills
@@ -2108,6 +2636,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BillPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /bills/{billId}:
     get:
       operationId: getBill
@@ -2126,6 +2655,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/BillDetailResponse'
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /bills/{billId}/cancel:
     post:
       operationId: cancelBill
@@ -2158,6 +2688,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /customer-service/bills/{billId}:
     get:
       operationId: getCustomerServiceBillSummary
@@ -2176,6 +2707,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/CustomerServiceBillSummary'
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /payments:
     post:
       operationId: registerPayment
@@ -2206,6 +2738,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /payments/{paymentId}:
     get:
       operationId: getPayment
@@ -2222,6 +2755,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaymentResponse'
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /payments/{paymentId}/adjustments:
     post:
       operationId: createPaymentAdjustment
@@ -2246,6 +2780,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PaymentAdjustmentResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /billing/arrears:
     get:
       operationId: listArrears
@@ -2285,6 +2820,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ArrearsPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /billing/stats/collection-rate:
     get:
       operationId: getCollectionRateStats
@@ -2309,6 +2845,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CollectionRateStats'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner/bills:
     get:
       operationId: listOwnerBills
@@ -2331,6 +2868,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerBillPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner/bills/{billId}:
     get:
       operationId: getOwnerBill
@@ -2353,6 +2891,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /collection-tasks:
     get:
       operationId: listCollectionTasks
@@ -2377,6 +2916,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CollectionTaskPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /collection-tasks/{taskId}:
     get:
       operationId: getCollectionTask
@@ -2393,6 +2933,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CollectionTaskResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /collection-tasks/{taskId}/reminders:
     get:
       operationId: listReminders
@@ -2412,6 +2953,7 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/ReminderRecord'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /collection-tasks/{taskId}/reminders/{reminderId}/skip:
     post:
       operationId: skipReminder
@@ -2435,6 +2977,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ReminderRecord'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /payment-promises:
     get:
       operationId: listPaymentPromises
@@ -2456,6 +2999,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PaymentPromisePage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner/payment-promises:
     get:
       operationId: listOwnerPaymentPromises
@@ -2473,6 +3017,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OwnerPaymentPromisePage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /service-disputes:
     get:
       operationId: listServiceDisputes
@@ -2494,6 +3039,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ServiceDisputePage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /service-disputes/{disputeId}:
     get:
       operationId: getServiceDispute
@@ -2510,6 +3056,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ServiceDisputeResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /service-disputes/{disputeId}/recovery:
     post:
       operationId: requestCollectionRecovery
@@ -2539,6 +3086,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /approval-requests:
     get:
       operationId: listApprovalRequests
@@ -2567,6 +3115,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApprovalRequestPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /approval-requests/{requestId}:
     get:
       operationId: getApprovalRequest
@@ -2584,6 +3133,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApprovalRequestResponse'
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /approval-requests/{requestId}/approve:
     post:
       operationId: approveApprovalRequest
@@ -2621,6 +3171,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /approval-requests/{requestId}/reject:
     post:
       operationId: rejectApprovalRequest
@@ -2644,6 +3195,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApprovalRequestResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /approval-requests/{requestId}/return:
     post:
       operationId: returnApprovalRequest
@@ -2668,6 +3220,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApprovalRequestResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /approval-requests/{requestId}/withdraw:
     post:
       operationId: withdrawApprovalRequest
@@ -2690,6 +3243,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /agent-controls:
     get:
       operationId: listAgentControls
@@ -2711,6 +3265,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AgentControlPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /agent-controls/pause:
     post:
       operationId: pauseAgentControl
@@ -2751,6 +3306,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /agent-controls/resume:
     post:
       operationId: resumeAgentControl
@@ -2790,6 +3346,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AgentControlConflictProblem'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /failed-tasks:
     get:
       operationId: listFailedTasks
@@ -2816,6 +3373,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FailedTaskPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /failed-tasks/{taskId}/takeover:
     post:
       operationId: takeoverFailedTask
@@ -2869,6 +3427,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FailedTaskConflictProblem'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /failed-tasks/{taskId}/retry:
     post:
       operationId: retryFailedTask
@@ -2921,6 +3480,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/FailedTaskConflictProblem' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /my-work-items:
     get:
       operationId: listMyWorkItems
@@ -2942,6 +3502,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WorkItemPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /dashboard/summary:
     get:
       operationId: getDashboardSummary
@@ -2963,6 +3524,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DashboardSummary'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /audit-events:
     get:
       operationId: listAuditEvents
@@ -3026,6 +3588,112 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuditEventPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /audit-events/export:
+    post:
+      operationId: exportAuditEvents
+      tags: [audit]
+      summary: 导出审计事件 CSV
+      description: >
+        仅 ROLE-001 可调用。Tenant/Community 从当前可信身份取得。时间范围必填且不超过连续
+        31×24 小时，使用 occurredAt >= from 且 occurredAt < min(to, 服务端 asOf)；完整匹配结果最多
+        10,000 行，超过时整批返回 422，不返回部分文件。只导出 BR-032 白名单字段，CSV 使用 UTF-8 BOM
+        并防护公式注入。每个已认证 ROLE-001 请求记 OPERATIONS/AUDIT_EVENTS_EXPORTED；审计写入失败不返回文件。
+        文件只在本次响应中返回，不在服务端留存。再次下载必须重新授权、查询和审计。
+      x-roles: [ROLE-001]
+      security: [{ sessionAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [from, to]
+              properties:
+                from: { type: string, format: date-time, description: 时间范围起点（含） }
+                to: { type: string, format: date-time, description: 时间范围终点（不含），查询上界还受服务端 asOf 限制 }
+                businessDomain: { $ref: '#/components/schemas/BusinessDomain' }
+                objectType: { type: string }
+                objectId: { type: string, format: uuid }
+                actorType: { $ref: '#/components/schemas/AuditActorType' }
+                actorId: { type: string, format: uuid }
+                action: { type: string }
+                riskLevel: { $ref: '#/components/schemas/RiskLevel' }
+                result: { type: string, enum: [SUCCESS, FAILURE, REJECTED] }
+                correlationId: { type: string }
+      responses:
+        '200':
+          description: 完整 CSV 文件；成功响应不缓存且不在服务端保留副本
+          headers:
+            Content-Disposition: { schema: { type: string }, description: attachment 下载文件名 }
+            Cache-Control: { schema: { type: string, const: no-store } }
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+        '400':
+          description: 时间范围或 UUID 筛选值非法
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '401':
+          description: 未登录
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '403':
+          description: 仅 ROLE-001 可导出
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '422':
+          description: 匹配事件超过 10,000 行，不含部分 CSV
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '500':
+          description: 查询或导出审计失败，不返回 CSV
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /audit-events/statistics:
+    get:
+      operationId: getAuditEventStatistics
+      tags: [audit]
+      summary: 审计趋势与疑似异常登录账号统计
+      description: >
+        返回最近六个 Asia/Shanghai 自然月（含当前月份）的 Tenant/Community 范围审计事件数，按 occurredAt 归月，
+        月趋势统计区间为 [asOf 所在上海自然月及前五个月中最早月份的首日 00:00, asOf)，asOf 等值事件不计入；
+        另返回以同一 asOf 为右边界、最近连续 30×24 小时内满足 FR-OPS-007 条件的疑似异常登录账号去重数。
+        统计只对 ROLE-001 开放；
+        其他角色不得通过聚合绕过既有审计域授权。匿名/未知账号事件不计入异常账号数。统计是筛查提示，
+        不等同账号入侵结论，不触发冻结、通知或状态写入。两个指标使用同一个 asOf 时间；任一统计失败时
+        整个请求失败，不返回部分结果。
+      x-roles: [ROLE-001]
+      responses:
+        '200':
+          description: 审计统计结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEventStatistics'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '403':
+          description: 仅 ROLE-001 可查看统计
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '500':
+          description: 统计查询失败；不返回部分结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /audit-events/{eventId}:
     get:
       operationId: getAuditEvent
@@ -3041,6 +3709,226 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuditEventResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /audit-events/{eventId}/exception-case:
+    post:
+      operationId: createAuditExceptionCase
+      tags: [audit]
+      summary: 从审计事件创建处置 Case
+      description: >
+        仅 ROLE-001 可从当前 Tenant/Community 内可见的 AuditEvent 人工建案。首次创建返回 201；
+        同事件重复或并发创建返回同一 Case（200），不重复追加创建审计。Tenant/Community 来自可信身份。
+        AuditEvent 不修改；未知/跨范围事件统一 404，并按 BR-033 记录脱敏拒绝审计。
+      x-roles: [ROLE-001]
+      security: [{ sessionAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/AuditEventIdParam' }
+      responses:
+        '201':
+          description: 新建 OPEN 未分派 Case
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditExceptionCaseResponse' }
+        '200':
+          description: 该事件已有关联 Case；返回既有记录且无副作用
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditExceptionCaseResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '500': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /audit-exception-cases:
+    get:
+      operationId: listAuditExceptionCases
+      tags: [audit]
+      summary: 查询审计异常 Case 队列
+      description: >
+        仅 ROLE-001 可用；Tenant/Community 从可信身份取得。未传 status 时返回 OPEN 与 IN_PROGRESS；
+        显式 status 可查询单一状态。按 updatedAt DESC、id DESC 稳定排序。列表仅包含安全的源事件摘要，
+        不返回 Case 当前原因或源事件 context。
+      x-roles: [ROLE-001]
+      security: [{ sessionAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/AuditExceptionCaseStatus' }
+        - name: assigneeActorId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: unassigned
+          in: query
+          description: 仅返回 assigneeActorId 为空的 Case；与 assigneeActorId 不能同时使用
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Case 分页队列
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditExceptionCasePage' }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '500': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /audit-exception-cases/{caseId}:
+    get:
+      operationId: getAuditExceptionCase
+      tags: [audit]
+      summary: 查看审计异常 Case 详情
+      description: 仅 ROLE-001 可读；仅返回最小源事件摘要和 Case 当前态，不返回源事件 context。Tenant/Community 来自可信身份。
+      x-roles: [ROLE-001]
+      security: [{ sessionAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/AuditExceptionCaseIdParam' }
+      responses:
+        '200':
+          description: Case 详情
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditExceptionCaseResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '500': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /audit-exception-cases/{caseId}/claim:
+    post:
+      operationId: claimAuditExceptionCase
+      tags: [audit]
+      summary: 认领审计异常 Case
+      description: >
+        仅未分派 OPEN 可认领。IN_PROGRESS 当前处理人使用匹配版本重试时返回当前记录且不改 version/审计；
+        重开后已分派 OPEN 不可认领，即使操作者是当前处理人也返回 STATE_CONFLICT。所有命令先比较 If-Match；
+        版本过期始终返回 VERSION_CONFLICT，包括 no-op 重试。成功更新和审计同事务。
+      x-roles: [ROLE-001]
+      security: [{ sessionAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/AuditExceptionCaseIdParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
+      responses:
+        '200':
+          description: 已认领，或 IN_PROGRESS 当前处理人使用匹配版本进行无副作用重试
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditExceptionCaseResponse' }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '500': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /audit-exception-cases/{caseId}/reassign:
+    post:
+      operationId: reassignAuditExceptionCase
+      tags: [audit]
+      summary: 转派审计异常 Case
+      description: >
+        仅可转派至同 Tenant/Community 下 ACTIVE 且具有 ROLE-001 的内部账号；目标不合格为 400 VALIDATION_FAILED。
+        仅已分派且未关闭的 OPEN/IN_PROGRESS Case 可转派；重开后已分派 OPEN 允许转派，未分派 OPEN/CLOSED 返回 STATE_CONFLICT。
+        转派不改变状态；在允许转派状态下，目标当前仍符合 ACTIVE ROLE-001 资格且 If-Match 匹配时，转派给当前处理人为无副作用成功。版本过期始终 VERSION_CONFLICT。
+        Case 与成功审计同事务。
+      x-roles: [ROLE-001]
+      security: [{ sessionAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/AuditExceptionCaseIdParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [assigneeActorId]
+              properties:
+                assigneeActorId: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 已转派或转派至当前处理人的无副作用响应
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditExceptionCaseResponse' }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '500': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /audit-exception-cases/{caseId}/close:
+    post:
+      operationId: closeAuditExceptionCase
+      tags: [audit]
+      summary: 关闭审计异常 Case
+      description: 仅 OPEN/IN_PROGRESS 可关闭；需要 FIXED 或 FALSE_POSITIVE 及 trim 后 1–500 Unicode code point 的原因。需 If-Match。
+      x-roles: [ROLE-001]
+      security: [{ sessionAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/AuditExceptionCaseIdParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [resolution, reason]
+              properties:
+                resolution: { $ref: '#/components/schemas/AuditExceptionCaseResolution' }
+                reason: { type: string, minLength: 1, maxLength: 500, description: 去除首尾空白后 1–500 Unicode code point；不得包含姓名、手机号等个人信息 }
+      responses:
+        '200':
+          description: 已关闭 Case
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditExceptionCaseResponse' }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '500': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /audit-exception-cases/{caseId}/reopen:
+    post:
+      operationId: reopenAuditExceptionCase
+      tags: [audit]
+      summary: 重开审计异常 Case
+      description: 仅 CLOSED 可重开至 OPEN；保留当前处理人并清空当前关闭字段，必填 trim 后 1–500 Unicode code point 原因。需 If-Match。
+      x-roles: [ROLE-001]
+      security: [{ sessionAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/AuditExceptionCaseIdParam' }
+        - { $ref: '#/components/parameters/IfMatchParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 500, description: 去除首尾空白后 1–500 Unicode code point；不得包含姓名、手机号等个人信息 }
+      responses:
+        '200':
+          description: 已重开 Case
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditExceptionCaseResponse' }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '500': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /tasks/{taskId}:
     get:
       operationId: getTask
@@ -3058,6 +3946,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/TaskResponse'
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /files/{fileId}:
     get:
       operationId: downloadFile
@@ -3079,6 +3968,7 @@ paths:
             application/octet-stream:
               schema: { type: string, format: binary }
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/query-context:
     post:
       operationId: agentQueryContext
@@ -3109,6 +3999,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/knowledge-search:
     post:
       operationId: agentKnowledgeSearch
@@ -3133,6 +4024,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KnowledgeSearchResponse'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/reply-message:
     post:
       operationId: agentReplyMessage
@@ -3160,6 +4052,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ToolResult'
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/query-work-order-context:
     post:
       operationId: agentQueryWorkOrderContext
@@ -3199,6 +4092,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/classify-work-order:
     post:
       operationId: agentClassifyWorkOrder
@@ -3236,6 +4130,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/create-work-order:
     post:
       operationId: agentCreateWorkOrder
@@ -3263,6 +4158,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ToolResult'
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/auto-assign-work-order:
     post:
       operationId: agentAutoAssign
@@ -3289,6 +4185,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ToolResult'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/handoff-collection:
     post:
       operationId: agentHandoffCollection
@@ -3317,6 +4214,7 @@ paths:
                 $ref: '#/components/schemas/ToolResult'
         '403': { $ref: '#/components/responses/ProblemResponse' }
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/pause-collection-dispute:
     post:
       operationId: agentPauseDispute
@@ -3343,6 +4241,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ToolResult'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/send-reminder:
     post:
       operationId: agentSendReminder
@@ -3369,6 +4268,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ToolResult'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/record-payment-promise:
     post:
       operationId: agentRecordPromise
@@ -3398,6 +4298,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ToolResult'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/suggest-collection-recovery:
     post:
       operationId: agentSuggestRecovery
@@ -3423,6 +4324,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ToolResult'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/request-approval:
     post:
       operationId: agentRequestApproval
@@ -3450,6 +4352,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ToolResult'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/create-work-item:
     post:
       operationId: agentCreateWorkItem
@@ -3476,6 +4379,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ToolResult'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/runtime/runs:
     post:
       operationId: submitAgentRun
@@ -3508,6 +4412,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     get:
       operationId: listAgentRuns
       tags: [agent-runtime]
@@ -3530,6 +4435,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AgentRunPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/runtime/runs/{runId}:
     get:
       operationId: getAgentRun
@@ -3548,6 +4454,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/AgentRunResponse'
         '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/runtime/runs/{runId}/resume:
     post:
       operationId: resumeAgentRun
@@ -3578,6 +4485,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
 components:
   securitySchemes:
     sessionAuth:
@@ -3607,17 +4515,23 @@ components:
       in: query
       description: 每页数量
       schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
-    SortParam:
-      name: sort
-      in: query
-      description: 排序字段（服务端白名单），- 前缀表示倒序，如 createdAt、-createdAt
-      schema: { type: string }
     IdempotencyKeyParam:
       name: Idempotency-Key
       in: header
       required: true
       description: 幂等键（≤64 字符）；同键同载荷返回首次结果，同键不同载荷 409
       schema: { type: string, maxLength: 64 }
+    BatchIdempotencyKeyParam:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 批次幂等键（1–64 字符）；同键同载荷恢复/重放，同键异载荷返回 409 IDEMPOTENCY_CONFLICT
+      schema: { type: string, minLength: 1, maxLength: 64 }
+    BatchIdParam:
+      name: batchId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     IfMatchParam:
       name: If-Match
       in: header
@@ -3740,6 +4654,11 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    AuditExceptionCaseIdParam:
+      name: caseId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     AgentRunIdParam:
       name: runId
       in: path
@@ -3748,6 +4667,12 @@ components:
   responses:
     ProblemResponse:
       description: RFC 9457 错误响应
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    InfrastructureUnavailableResponse:
+      description: 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
       content:
         application/problem+json:
           schema:
@@ -3790,7 +4715,7 @@ components:
             VERSION_CONFLICT / STATE_CONFLICT / IDEMPOTENCY_CONFLICT / TASK_IN_PROGRESS /
             DUPLICATE_KEY / CONTACT_ACCOUNT_EXISTS / INVALID_FILE / INVALID_OLD_PASSWORD /
             ALLOCATION_MISMATCH / BILL_GENERATION_CONFLICT / PRIMARY_PAYER_CONFLICT /
-            RATE_LIMITED / INTERNAL_ERROR
+            RATE_LIMITED / INTERNAL_ERROR / SERVICE_UNAVAILABLE
         traceId:
           type: string
           description: 技术日志关联 ID
@@ -3925,6 +4850,12 @@ components:
         id: { type: string, format: uuid }
         name: { type: string }
         address: { type: string }
+    CommunityLastEditResponse:
+      type: object
+      additionalProperties: false
+      required: [lastEditedAt]
+      properties:
+        lastEditedAt: { type: string, format: date-time, description: 三类台账记录 updatedAt 的最大值，ISO 8601 UTC }
     CommunityUpdateRequest:
       type: object
       required: [name]
@@ -4062,6 +4993,16 @@ components:
             items:
               type: array
               items: { $ref: '#/components/schemas/OwnerAccountResponse' }
+    OwnerAccountStatisticsResponse:
+      type: object
+      required: [asOf, weekStart, thisWeekCreatedCount]
+      properties:
+        asOf: { type: string, format: date-time, description: 本次统计的服务端统一时点 }
+        weekStart: { type: string, format: date-time, description: Asia/Shanghai 本周周一 00:00 对应时点 }
+        thisWeekCreatedCount:
+          type: integer
+          minimum: 0
+          description: '[weekStart, asOf) 内创建的 OwnerAccount 数，含手工与导入创建、含之后停用账号'
     BindingCreateRequest:
       type: object
       required: [ownerAccountId, isPrimaryPayer]
@@ -4103,6 +5044,66 @@ components:
         created: { type: integer, minimum: 0 }
         updated: { type: integer, minimum: 0 }
         conflicts: { type: integer, minimum: 0 }
+    ImportBatchStatusCounts:
+      type: object
+      required: [UPLOADED, VALIDATING, INVALID, READY, CONFIRMED, FAILED]
+      properties:
+        UPLOADED: { type: integer, minimum: 0 }
+        VALIDATING: { type: integer, minimum: 0 }
+        INVALID: { type: integer, minimum: 0 }
+        READY: { type: integer, minimum: 0 }
+        CONFIRMED: { type: integer, minimum: 0 }
+        FAILED: { type: integer, minimum: 0 }
+    ImportBatchHistoryItem:
+      type: object
+      required: [id, templateVersion, status, totalRows, validRows, errorCount, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        templateVersion: { type: string }
+        status: { $ref: '#/components/schemas/ImportBatchStatus' }
+        totalRows: { type: integer, minimum: 0 }
+        validRows: { type: integer, minimum: 0 }
+        errorCount: { type: integer, minimum: 0 }
+        summary:
+          oneOf:
+            - $ref: '#/components/schemas/ImportBatchSummary'
+            - type: "null"
+        createdAt: { type: string, format: date-time }
+        confirmedAt: { type: [string, "null"], format: date-time }
+    ImportBatchHistoryPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items, statusCounts]
+          properties:
+            items:
+              type: array
+              maxItems: 100
+              items: { $ref: '#/components/schemas/ImportBatchHistoryItem' }
+            statusCounts: { $ref: '#/components/schemas/ImportBatchStatusCounts' }
+    ImportMappingPreviewColumn:
+      type: object
+      required: [index, expectedHeader, matched]
+      properties:
+        index: { type: integer, minimum: 1, maximum: 8 }
+        expectedHeader: { type: string }
+        matched: { type: boolean }
+    ImportMappingPreviewResponse:
+      type: object
+      required: [supported, templateVersion, columns, issues]
+      properties:
+        supported: { type: boolean }
+        templateVersion: { type: [string, "null"] }
+        columns:
+          type: array
+          minItems: 8
+          maxItems: 8
+          items: { $ref: '#/components/schemas/ImportMappingPreviewColumn' }
+        issues:
+          type: array
+          items:
+            type: string
+            enum: [TEMPLATE_VERSION_UNSUPPORTED, HEADERS_MISMATCH]
     ImportBatchResponse:
       type: object
       required: [id, fileName, templateVersion, status, totalRows, createdAt]
@@ -4175,13 +5176,116 @@ components:
             items:
               type: array
               items: { $ref: '#/components/schemas/KnowledgeArticleResponse' }
+    OwnerNotificationAudience:
+      type: object
+      additionalProperties: false
+      required: [scope]
+      description: COMMUNITY 不带 ID；BUILDINGS 带 1–100 个当前社区 buildingIds；ACCOUNTS 带 1–1000 个 ownerAccountIds；多余或重复 ID 返回 400。
+      properties:
+        scope: { type: string, enum: [COMMUNITY, BUILDINGS, ACCOUNTS] }
+        buildingIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { type: string, format: uuid }
+        ownerAccountIds:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items: { type: string, format: uuid }
+    OwnerNotificationDraft:
+      type: object
+      additionalProperties: false
+      required: [title, content, audience]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 100, description: 纯文本、去首尾空白后校验 }
+        content: { type: string, minLength: 1, maxLength: 1000, description: 纯文本、去首尾空白后校验；无附件/模板变量 }
+        audience: { $ref: '#/components/schemas/OwnerNotificationAudience' }
+    OwnerNotificationSubmitRequest:
+      type: object
+      additionalProperties: false
+      required: [title, content, audience, previewFingerprint]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 100, description: 与预览相同的纯文本标题 }
+        content: { type: string, minLength: 1, maxLength: 1000, description: 与预览相同的纯文本正文 }
+        audience: { $ref: '#/components/schemas/OwnerNotificationAudience' }
+        previewFingerprint: { type: string, pattern: '^[a-f0-9]{64}$', description: 预览的规范化草稿与当前收件名单 SHA-256 指纹 }
+    OwnerNotificationPreviewRecipient:
+      type: object
+      required: [ownerAccountId, contactName]
+      properties:
+        ownerAccountId: { type: string, format: uuid }
+        contactName: { type: string, description: 仅 ROLE-001 预览；不含手机号 }
+    OwnerNotificationPreviewResponse:
+      type: object
+      required: [recipientCount, recipients, previewFingerprint]
+      properties:
+        recipientCount: { type: integer, minimum: 1, maximum: 1000 }
+        recipients:
+          type: array
+          items: { $ref: '#/components/schemas/OwnerNotificationPreviewRecipient' }
+        previewFingerprint: { type: string, pattern: '^[a-f0-9]{64}$' }
+    OwnerNotificationBatchStatus:
+      type: string
+      enum: [RUNNING, COMPLETED, INTERRUPTED]
+    OwnerNotificationItemStatus:
+      type: string
+      enum: [PENDING, SENT, SKIPPED, FAILED]
+    OwnerNotificationBatchItemResponse:
+      type: object
+      required: [ownerAccountId, status]
+      properties:
+        ownerAccountId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/OwnerNotificationItemStatus' }
+        errorCode: { type: [string, 'null'], description: 安全分类码；不含正文/手机号/异常原文 }
+        processedAt: { type: [string, 'null'], format: date-time }
+    OwnerNotificationBatchResponse:
+      type: object
+      required: [id, title, content, status, recipientCount, sentCount, skippedCount, failedCount, pendingCount, items, acceptedAt]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string, description: 仅 ROLE-001 的授权批次详情可读 }
+        content: { type: string, description: 仅 ROLE-001 的授权批次详情可读 }
+        status: { $ref: '#/components/schemas/OwnerNotificationBatchStatus' }
+        recipientCount: { type: integer, minimum: 1, maximum: 1000 }
+        sentCount: { type: integer, minimum: 0 }
+        skippedCount: { type: integer, minimum: 0 }
+        failedCount: { type: integer, minimum: 0 }
+        pendingCount: { type: integer, minimum: 0 }
+        acceptedAt: { type: string, format: date-time }
+        completedAt: { type: [string, 'null'], format: date-time }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/OwnerNotificationBatchItemResponse' }
+    OwnerNoticeResponse:
+      type: object
+      required: [id, batchId, title, content, sentAt]
+      properties:
+        id: { type: string, format: uuid, description: 收件项 ID }
+        batchId: { type: string, format: uuid }
+        title: { type: string }
+        content: { type: string }
+        sentAt: { type: string, format: date-time }
+    OwnerNoticePage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/OwnerNoticeResponse' }
     ConversationStatus:
       type: string
       enum: [OPEN, WAITING_OWNER, WAITING_STAFF, RESOLVED]
     ConversationControlState:
       type: string
+      enum: [AGENT_ACTIVE, HUMAN_TAKEOVER]
+      description: Conversation 持久化的底层控制状态；PAUSED 是独立叠加事实，通过 agentPaused 返回
+    ConversationControlStateFilter:
+      type: string
       enum: [AGENT_ACTIVE, HUMAN_TAKEOVER, PAUSED]
-      description: PAUSED 可与 AGENT_ACTIVE/HUMAN_TAKEOVER 叠加（独立控制状态）
+      description: 列表/统计筛选值；AGENT_ACTIVE/HUMAN_TAKEOVER 按底层状态过滤，PAUSED 匹配适用客服 Agent、Owner 或 Conversation scope 中任一 PAUSED 事实
     SenderType:
       type: string
       enum: [OWNER, STAFF, AGENT, SYSTEM]
@@ -4189,15 +5293,86 @@ components:
       type: string
       enum: [OWNER_WEB, PHONE, WECHAT, OFFLINE, OTHER]
       description: 消息来源渠道（Assumption：渠道枚举待项目负责人确认）
+    StaffConversationChannel:
+      type: string
+      enum: [PHONE, WECHAT, OFFLINE, OTHER]
+      description: 员工新建会话来源；不允许 OWNER_WEB（FR-CS-014、BR-037）
+    ConversationStatisticsResponse:
+      type: object
+      description: >-
+        管理端客服会话统计（FR-CS-011、AC-047、BR-034）。统计与列表相同的显式筛选并覆盖完整授权结果集，
+        不受分页影响；会话按最早 OWNER 入站消息的 Asia/Shanghai 日期归入 statDate cohort
+        （窗口 [statDate 00:00, 次日 00:00)），无 OWNER 入站消息的会话不进入该日 cohort。
+        最早 OWNER Message 按 createdAt 升序、时间相同按 Message UUID 升序稳定确定。
+        各计数为各自谓词的独立统计，加和不承诺等于 totalCount。
+      required: [statDate, timeZone, asOf, totalCount, openCount, humanTakeoverCount, resolvedCount, unansweredCount, firstResponseMedianSeconds, firstResponseSampleCount, sourceCounts, intentTopicAvailability]
+      properties:
+        statDate:
+          type: string
+          format: date
+          description: 统计 cohort 的 Asia/Shanghai 日期；省略请求参数时为请求时上海当日
+        timeZone: { type: string, const: Asia/Shanghai }
+        asOf:
+          type: string
+          format: date-time
+          description: 本次统计的唯一服务端时点；状态指标来自同一一致性数据库快照可见的当前状态，事件指标仅纳入快照可见且 createdAt <= asOf 的事实。历史 statDate 仅选择 cohort，不重建历史状态
+        totalCount:
+          type: integer
+          minimum: 0
+          description: cohort 内符合当前筛选的会话总数
+        openCount:
+          type: integer
+          minimum: 0
+          description: cohort 内 status=OPEN 的会话数（待处理口径，不含 WAITING_OWNER/WAITING_STAFF）
+        humanTakeoverCount:
+          type: integer
+          minimum: 0
+          description: cohort 内底层 controlState=HUMAN_TAKEOVER 的会话数；与 status/agentPaused 维度正交，PAUSED 叠加本身不改变该状态或增加该计数
+        resolvedCount:
+          type: integer
+          minimum: 0
+          description: cohort 内 status=RESOLVED 的会话数
+        unansweredCount:
+          type: integer
+          minimum: 0
+          description: cohort 内截至 asOf 尚无首条人工 STAFF 回复的会话数；AGENT 回复不构成首响
+        firstResponseMedianSeconds:
+          type: [number, "null"]
+          description: >-
+            首响时长（最早 OWNER 入站消息至其后首条人工 STAFF 回复，排除 AGENT）的中位数，单位秒；
+            样本为偶数时取中间两个值的算术平均并保留小数。回复发生在 cohort 日期之后但早于 asOf 时回填原 statDate。
+            无合格样本时为 null 且样本数为 0（前端显示“暂无样本”），与查询失败区分
+        firstResponseSampleCount:
+          type: integer
+          minimum: 0
+          description: cohort 内符合当前筛选且截至 asOf 已有人工 STAFF 首响的会话样本数
+        sourceCounts:
+          type: object
+          description: 按最早 OWNER 入站消息的 MessageChannel 分组的会话数；枚举键全部显式返回，无会话的渠道为 0
+          required: [OWNER_WEB, PHONE, WECHAT, OFFLINE, OTHER]
+          additionalProperties: false
+          properties:
+            OWNER_WEB: { type: integer, minimum: 0 }
+            PHONE: { type: integer, minimum: 0 }
+            WECHAT: { type: integer, minimum: 0 }
+            OFFLINE: { type: integer, minimum: 0 }
+            OTHER: { type: integer, minimum: 0 }
+        intentTopicAvailability:
+          type: string
+          enum: [UNAVAILABLE]
+          description: Intent 主题指标可用性；B04 按 D22 暂缓 Intent 写入与主题统计，固定 UNAVAILABLE。未来恢复时新增数据字段，不改变本枚举语义
     ConversationSummaryResponse:
       type: object
-      required: [id, status, controlState, lastMessageAt]
+      required: [id, status, controlState, agentPaused, lastMessageAt]
       properties:
         id: { type: string, format: uuid }
         ownerName: { type: string }
         unitName: { type: string }
         status: { $ref: '#/components/schemas/ConversationStatus' }
         controlState: { $ref: '#/components/schemas/ConversationControlState' }
+        agentPaused:
+          type: boolean
+          description: 适用的客服 Agent、Owner 或 Conversation scope 中至少存在一条 PAUSED AgentControl 记录
         lastMessageAt: { type: string, format: date-time }
         lastMessagePreview: { type: string, maxLength: 100 }
     ConversationPage:
@@ -4256,11 +5431,14 @@ components:
           items: { type: string, format: uuid }
     ConversationDetailResponse:
       type: object
-      required: [id, status, controlState, messages]
+      required: [id, status, controlState, agentPaused, messages]
       properties:
         id: { type: string, format: uuid }
         status: { $ref: '#/components/schemas/ConversationStatus' }
         controlState: { $ref: '#/components/schemas/ConversationControlState' }
+        agentPaused:
+          type: boolean
+          description: 适用的客服 Agent、Owner 或 Conversation scope 中至少存在一条 PAUSED AgentControl 记录
         ownerName: { type: string }
         unitName: { type: string }
         messages:
@@ -4302,6 +5480,15 @@ components:
         attachmentIds:
           type: array
           items: { type: string, format: uuid }
+    StaffConversationCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [ownerAccountId, channel, content]
+      properties:
+        ownerAccountId: { type: string, format: uuid }
+        unitId: { type: string, format: uuid, description: 可选；提供时必须是该业主当前有效绑定房屋 }
+        channel: { $ref: '#/components/schemas/StaffConversationChannel' }
+        content: { type: string, minLength: 1, maxLength: 4000 }
     OwnerMessageCreateRequest:
       type: object
       required: [content]
@@ -4348,6 +5535,13 @@ components:
         category: { type: string, maxLength: 64, description: 维修分类（Agent 判定或人工指定） }
         description: { type: string, minLength: 1, maxLength: 2000 }
         contactPhone: { type: string, pattern: '^1[3-9]\d{9}$' }
+    WorkOrderFromConversationCreateRequest:
+      allOf:
+        - $ref: '#/components/schemas/WorkOrderCreateRequest'
+        - type: object
+          required: [sourceMessageId]
+          properties:
+            sourceMessageId: { type: string, format: uuid }
     WorkOrderResponse:
       type: object
       required: [id, unitId, status, riskLevel, createdAt]
@@ -4376,6 +5570,44 @@ components:
             items:
               type: array
               items: { $ref: '#/components/schemas/WorkOrderResponse' }
+    WorkOrderStatistics:
+      type: object
+      description: 管理端工单每日创建趋势与当前 SLA 超时快照（FR-WO-013、AC-036）。
+      required: [timeZone, trendStartDate, trendEndDate, dailyCreatedTrend, slaSnapshot]
+      properties:
+        timeZone: { type: string, const: Asia/Shanghai }
+        trendStartDate:
+          type: string
+          format: date
+          description: Asia/Shanghai 最近 7 日窗口首日，包含该日。
+        trendEndDate:
+          type: string
+          format: date
+          description: Asia/Shanghai 今天，包含该日。
+        dailyCreatedTrend:
+          type: array
+          minItems: 7
+          maxItems: 7
+          description: 按本地自然日升序返回；没有工单的日期 count 为 0。
+          items:
+            type: object
+            required: [date, count]
+            properties:
+              date: { type: string, format: date }
+              count: { type: integer, minimum: 0 }
+        slaSnapshot:
+          type: object
+          required: [asOf, overdueCount, incompleteTimeFactCount]
+          properties:
+            asOf: { type: string, format: date-time }
+            overdueCount:
+              type: integer
+              minimum: 0
+              description: 当前待接单、处理中、待验收且已超出 FR-WO-011 生效阈值的工单数；终态和缺失必要计时事实者排除。
+            incompleteTimeFactCount:
+              type: integer
+              minimum: 0
+              description: 当前属于待接单、处理中、待验收但缺少判定其 SLA 所需计时事实的工单数。
     TimelineEvent:
       type: object
       required: [id, at, actorType, action]
@@ -4450,11 +5682,82 @@ components:
         fileName: { type: string }
         mimeType: { type: string }
         sizeBytes: { type: integer, minimum: 1 }
+    BatchWorkOrderAssignmentRequest:
+      type: object
+      required: [items]
+      additionalProperties: false
+      description: >-
+        Tenant/Community 由可信登录态推导。JSON 结构错误、0 或超过 20 项、重复 workOrderId、重复 itemIdempotencyKey、
+        缺失/超长字段均在任何业务副作用前整批返回 400。reason 按单笔派单规则必填；reason 不写入批次表。
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/BatchWorkOrderAssignmentItemRequest'
+    BatchWorkOrderAssignmentItemRequest:
+      type: object
+      required: [workOrderId, version, itemIdempotencyKey, reason]
+      additionalProperties: false
+      properties:
+        workOrderId: { type: string, format: uuid }
+        version: { type: string, description: 与 WorkOrderResponse.version 相同编码的当前对象版本 }
+        itemIdempotencyKey: { type: string, minLength: 1, maxLength: 64, description: 逐项派单幂等键 }
+        reason: { type: string, minLength: 1, maxLength: 500, description: 派单理由；不写入批次记录和进度响应；暂存于 WorkflowTask payload 直至批次完成并清除，既有派单记录仍保存 }
+        expectedCompletionAt: { type: string, format: date-time }
+    BatchWorkOrderAssignmentResponse:
+      type: object
+      required: [batchId, status, items, createdAt, expiresAt]
+      properties:
+        batchId: { type: string, format: uuid }
+        status: { type: string, enum: [RUNNING, COMPLETED] }
+        items:
+          type: array
+          description: 与请求输入顺序一致；GET 可返回尚未处理的 PENDING 项。
+          items:
+            $ref: '#/components/schemas/BatchWorkOrderAssignmentItemResult'
+        createdAt: { type: string, format: date-time }
+        completedAt: { type: [string, "null"], format: date-time }
+        expiresAt: { type: [string, "null"], format: date-time, description: RUNNING 时为 null；COMPLETED 时为 completedAt + 24 小时 }
+    BatchWorkOrderAssignmentItemResult:
+      type: object
+      required: [workOrderId, status]
+      properties:
+        workOrderId: { type: string, format: uuid }
+        status: { type: string, enum: [PENDING, SUCCEEDED, FAILED] }
+        workOrder:
+          allOf:
+            - { $ref: '#/components/schemas/WorkOrderResponse' }
+          description: SUCCEEDED 时的单笔派单结果；其他状态省略。
+        error:
+          allOf:
+            - { $ref: '#/components/schemas/ProblemDetails' }
+            - type: object
+              required: [code]
+              properties:
+                code: { type: string, enum: [NOT_FOUND, VERSION_CONFLICT, STATE_CONFLICT] }
+          description: FAILED 时的稳定逐项错误；不含 SQL、堆栈或跨 Tenant 对象是否存在信息。
+    BatchAssignmentConflictProblem:
+      allOf:
+        - { $ref: '#/components/schemas/ProblemDetails' }
+        - type: object
+          required: [code]
+          properties:
+            code: { type: string, enum: [IDEMPOTENCY_CONFLICT, TASK_IN_PROGRESS] }
+            batchId: { type: [string, "null"], format: uuid, description: TASK_IN_PROGRESS 时可用于查询进度 }
+    BatchAssignmentValidationProblem:
+      allOf:
+        - { $ref: '#/components/schemas/ProblemDetails' }
+        - type: object
+          required: [code]
+          properties:
+            code: { type: string, enum: [VALIDATION_FAILED] }
     AssignmentRequest:
       type: object
       required: [reason]
       properties:
-        repairerId: { type: string, format: uuid, description: 指定维修人员（可空，服务端按推荐决策） }
+        repairerId: { type: string, format: uuid, description: 指定维修人员（可选；省略时服务端按既有推荐及风险门禁决策） }
         expectedCompletionAt: { type: string, format: date-time, description: 预计完成时间 }
         reason: { type: string, minLength: 1, maxLength: 500 }
         previousRequestId: { type: [string, "null"], format: uuid, description: 退回后关联原审批请求 }
@@ -5262,7 +6565,7 @@ components:
       description: 失败任务来源类型
     FailedTaskResponse:
       type: object
-      required: [id, sourceType, sourceId, businessDomain, taskType, status, attempts, maxAttempts, retryable, version, createdAt, updatedAt]
+      required: [id, sourceType, sourceId, businessDomain, taskType, status, attempts, maxAttempts, manualRetryCount, manualRetryLimit, retryable, version, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
         sourceType: { $ref: '#/components/schemas/FailedTaskSourceType' }
@@ -5272,6 +6575,8 @@ components:
         status: { $ref: '#/components/schemas/FailedTaskStatus' }
         attempts: { type: integer, minimum: 0 }
         maxAttempts: { type: integer, minimum: 1 }
+        manualRetryCount: { type: integer, minimum: 0, description: 已提交的批量派单人工重试次数；其他任务类型为 0 }
+        manualRetryLimit: { type: integer, minimum: 0, description: 批量派单为 3，其他任务类型为 0 }
         lastErrorCode: { type: string }
         lastErrorMessage: { type: string }
         retryable: { type: boolean }
@@ -5400,6 +6705,94 @@ components:
             items:
               type: array
               items: { $ref: '#/components/schemas/AuditEventResponse' }
+    AuditExceptionCaseStatus:
+      type: string
+      enum: [OPEN, IN_PROGRESS, CLOSED]
+    AuditExceptionCaseResolution:
+      type: string
+      enum: [FIXED, FALSE_POSITIVE]
+    AuditExceptionCaseListItem:
+      type: object
+      additionalProperties: false
+      required: [id, sourceAuditEventId, sourceEvent, status, assigneeActorId, createdAt, updatedAt, version]
+      properties:
+        id: { type: string, format: uuid }
+        sourceAuditEventId: { type: string, format: uuid }
+        sourceEvent:
+          type: object
+          additionalProperties: false
+          required: [occurredAt, businessDomain, action, result]
+          properties:
+            occurredAt: { type: string, format: date-time }
+            businessDomain: { $ref: '#/components/schemas/BusinessDomain' }
+            action: { type: string }
+            result: { type: string, enum: [SUCCESS, FAILURE, REJECTED] }
+        status: { $ref: '#/components/schemas/AuditExceptionCaseStatus' }
+        assigneeActorId: { type: [string, "null"], format: uuid }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        version: { type: integer, minimum: 0 }
+    AuditExceptionCaseResponse:
+      type: object
+      additionalProperties: false
+      required: [id, sourceAuditEventId, sourceEvent, status, assigneeActorId, createdByActorId, resolution, reason, closedByActorId, closedAt, createdAt, updatedAt, version]
+      properties:
+        id: { type: string, format: uuid }
+        sourceAuditEventId: { type: string, format: uuid }
+        sourceEvent:
+          type: object
+          additionalProperties: false
+          required: [occurredAt, businessDomain, action, result]
+          properties:
+            occurredAt: { type: string, format: date-time }
+            businessDomain: { $ref: '#/components/schemas/BusinessDomain' }
+            action: { type: string }
+            result: { type: string, enum: [SUCCESS, FAILURE, REJECTED] }
+        status: { $ref: '#/components/schemas/AuditExceptionCaseStatus' }
+        assigneeActorId: { type: [string, "null"], format: uuid }
+        createdByActorId: { type: string, format: uuid }
+        resolution: { oneOf: [{ $ref: '#/components/schemas/AuditExceptionCaseResolution' }, { type: "null" }] }
+        reason: { type: [string, "null"], maxLength: 500 }
+        closedByActorId: { type: [string, "null"], format: uuid }
+        closedAt: { type: [string, "null"], format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        version: { type: integer, minimum: 0 }
+    AuditExceptionCasePage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/AuditExceptionCaseListItem' }
+    AuditEventStatistics:
+      type: object
+      required: [asOf, timezone, monthlyEventCounts, suspectedAnomalyAccountCount, anomalyWindowStart]
+      properties:
+        asOf: { type: string, format: date-time, description: 两项指标共同使用的服务端统计时点 }
+        timezone: { type: string, const: Asia/Shanghai }
+        monthlyEventCounts:
+          type: array
+          minItems: 6
+          maxItems: 6
+          description: 最近六个 Asia/Shanghai 自然月，按月份升序；窗口为 [asOf 所在上海自然月前五个月的首日 00:00, asOf)，asOf 等值事件不计；当前月份统计到 asOf。
+          items:
+            type: object
+            required: [month, eventCount, currentMonth]
+            properties:
+              month: { type: string, pattern: '^\d{4}-(0[1-9]|1[0-2])$' }
+              eventCount: { type: integer, minimum: 0 }
+              currentMonth: { type: boolean }
+        suspectedAnomalyAccountCount:
+          type: integer
+          minimum: 0
+          description: 最近 30×24 小时内至少 5 条符合 FR-OPS-007 且任意 5 条在 10 分钟内的不同内部账号数；不返回账号身份。
+        anomalyWindowStart:
+          type: string
+          format: date-time
+          description: 异常账号统计窗口左边界，含该时点；窗口右边界为 asOf。
     TaskState:
       type: string
       enum: [PENDING, RUNNING, SUCCEEDED, RETRY_WAIT, FAILED, CANCELLED]
@@ -5756,7 +7149,17 @@ x-assumptions:
     内容: 客服/经理人工派单的普通场景也复用同一派单端点，由服务端判定是否命中审批条件。
       已确认（2026-08-07 独立 Review）。
     依据: Domain Model 允许"有权限人工/获批 L2 派单"，具体等级由服务端门禁执行，不降低 FR-WO-006 边界。
-x-blocking: []
+x-blocking:
+  - 编号: P016-B04-07B-METRICS
+    内容: 首响中位数/样本数与零样本语义已确认；统计 operation、响应字段及上海 statDate/跨日回填规则尚未冻结。Intent 主题按 B04-D22 暂缓并单项 unavailable，不要求本批新增 Intent 写入路径。
+  - 编号: P016-B04-11B-ANALYTICS
+    内容: GET /knowledge/articles 的 keyword 字段/匹配规则已冻结；命中率按 B04-D23 暂缓且不新增检索遥测；热门分析仅在最终回复文章引用覆盖得到证明后纳入契约，否则指标 unavailable。
+  - 编号: P016-B04-21B-IMPORT
+    内容: 实际部署可用恶意内容扫描能力及同步/异步处理设计待核实；未关闭前不定义上传 operation/处理状态资源。
+  - 编号: P016-B04-23B-IDEMPOTENCY
+    内容: 员工新建会话 operation 已定义；Coding Ready 前须核实 Idempotency-Key 的可信 Tenant/actor/operationId 作用域到物理唯一键的映射、并发唯一约束及目标主体选择 API 的授权事实。
+  - 编号: P016-B04-23C-DATA-TRANSACTION
+    内容: sourceMessageId 已限定为会话内 OWNER/STAFF 人工消息；D18/D24 按 B01 规范化四字段和首次关联原始请求指纹比较。Coding Ready 前仍须完成 B01 字段/权限前置核实、WorkOrder 公开应用端口、显式来源/指纹载体及同事务约束 Review。
 x-resolved:
   - 编号: BLK-API-001
     内容: 本契约 Draft 需要项目负责人 Review 确认后转为 Active。
@@ -5772,6 +7175,18 @@ x-resolved:
     解决: 项目负责人确认催缴函草稿承载于 CollectionTask DAY_30 提醒记录（ReminderStatus=DRAFT_LETTER），
       审批载荷必含 collectionTaskId 与 reminderId（2026-08-07），已冻结在 AgentRequestApprovalRequest.payload
       与 AI Agent Spec §8.4。
+  - 编号: P016-B01-C03-DECISIONS
+    内容: 批量工单分派异步执行/持久恢复、查询角色范围、请求字段与校验粒度、HTTP/重试、完成后 24 小时保留与 reason 隐私、失败尝试审计原子性尚未最终确认。
+    解决: 项目负责人于 2026-09-28 批准原始六项决定，并于 2026-09-29 批准 RUNNING 不清理、COMPLETED 后保留 24 小时、FailedTask 关联恢复闭环、无批次完成 SLA及批量派单最多 3 次独立人工 Retry；详见 P016-B01-C03 与 ADR-019。
+  - 编号: BLK-PRD-B04-001
+    内容: 首响时长汇总算法未确认。
+    解决: 负责人于 2026-10-04 确认采用符合筛选/窗口条件的首响样本中位数，并返回样本数；统计 operation 仍待 Intent 来源事实核实。
+  - 编号: BLK-PRD-B04-002
+    内容: 知识文章 keyword 搜索字段和匹配规则未确认。
+    解决: 负责人于 2026-10-04 确认搜索标题与正文，去首尾空白后大小写不敏感字面子串匹配；空白值等同未提供，不持久化/记录/回显查询词。
+  - 编号: BLK-PRD-B04-003
+    内容: 会话转工单来源消息发送方类型未确认。
+    解决: 负责人于 2026-10-04 确认只接受会话内 OWNER/STAFF 人工消息，拒绝 AGENT/系统消息。
 x-revisions:
   - 版本: 0.1.0
     日期: 2026-08-07
@@ -5913,3 +7328,133 @@ x-revisions:
     内容: >-
       P013-8a 明确管理看板 pendingApprovals 按同一账号 listApprovalRequests(scope=pending)
       可见的 PENDING 项目计数，数量与队列 total 一致；多角色复用既有可见范围并集，查询失败仍返回 null。
+  - 版本: 1.1.12
+    日期: 2026-09-28
+    内容: >-
+      P016-B01-C03：新增 ROLE-001 批量工单分派和批次进度查询，定义批次/逐项请求与结果、结构错误整批拒绝、
+      逐项业务错误、幂等/并发/中断恢复、24 小时保留、同域查询权限及失败审计原子性；不包含实现或生成 Client。
+  - 版本: 1.1.13
+    日期: 2026-09-29
+    内容: >-
+      P016-B01-C03 性能复审：加入复用 WorkflowTask/WorkerDispatcher 的异步执行 202 方案和首次批次进度响应；
+      该修订仅供 Review，不同步生成 Client。
+  - 版本: 1.1.14
+    日期: 2026-09-29
+    内容: >-
+      P016-B01-C03 异步复审：明确 RUNNING 批次 expiresAt 为空且不清理，COMPLETED 后保留 24 小时；
+      202 响应/Worker 最终失败映射仍为 Review，生成 Client 暂未同步。
+  - 版本: 1.1.15
+    日期: 2026-09-29
+    内容: >-
+      负责人确认异步失败闭环：WorkflowTask 最终失败关联既有 FailedTask，批次保持 RUNNING、未完成项 PENDING，
+      通过 correlationId=batchId 复用既有 Retry 恢复；不设批次完成 SLA。独立 Review 通过，契约转 Active。
+  - 版本: 1.1.17
+    日期: 2026-09-29
+    内容: >-
+      ADR-019：FailedTaskResponse 增加 manualRetryCount/manualRetryLimit；仅批量派单在自动上限后可经既有 Retry
+      最多提交 3 次，其他任务类型及自动 attempts 上限保持不变。
+  - 版本: 1.1.19
+    日期: 2026-09-30
+    内容: >-
+      P016-B02-C04：新增 ROLE-001 getAuditEventStatistics 与审计六个月上海自然月趋势、疑似异常账号统计；
+      统一 asOf 与 [窗口起点, asOf) 边界，不返回账号身份或处置操作。
+  - 版本: 1.1.20
+    日期: 2026-09-30
+    内容: >-
+      P016-B02-C07：新增 ROLE-001/002 getOwnerAccountStatistics 与 OwnerAccountStatisticsResponse，
+      以 OwnerAccount.createdAt 统计上海本周 [weekStart, asOf) 创建总数，含手工/导入创建及之后停用账号；
+      不返回账号明细，不接受客户端 Tenant 或时间范围参数。
+  - 版本: 1.1.21
+    日期: 2026-10-02
+    内容: >-
+      P016-B02-C03：明确内部账号成功写操作与 IDENTITY AuditEvent 同事务，权限拒绝写 SECURITY/REJECTED，
+      记录动作、字段名/角色差量/状态转换；密码与个人信息原值不入审计；普通校验和版本冲突不记失败事件。
+  - 版本: 1.1.22
+    日期: 2026-10-02
+    内容: >-
+      P016-B02-C06：校准 updateOwnerAccount 为 ROLE-001/002 的手机号字段更新；明确 Tenant 内重复手机号、乐观并发冲突、
+      不使用 If-Match、旧手机号 Session 撤销及脱敏 OWNER_ACCOUNT_UPDATED 审计的同事务规则。
+  - 版本: 1.1.23
+    日期: 2026-10-02
+    内容: >-
+      P016-B02-C09：新增 ROLE-001 站内公告预览、异步受理与批次查询，以及 ROLE-005 本人公告列表；
+      冻结受众指纹、1000 人上限、10 分钟限频、幂等/部分结果/受阻语义，不扩外部通知渠道或 Agent 工具。
+  - 版本: 1.1.24
+    日期: 2026-10-03
+    内容: >-
+      P016-B02-C10：新增 ROLE-001 审计事件 CSV 导出 operation，定义必填时间范围、过滤字段、10,000 行上限、
+      附件/no-store 响应及 INVALID_EXPORT_RANGE/EXPORT_LIMIT_EXCEEDED 问题码。
+  - 版本: 1.1.25
+    日期: 2026-10-03
+    内容: >-
+      P016-B02-C10：明确导出时间和 UUID 筛选值的 400 校验响应；下载仍限定 ROLE-001，CSV 附件仅随本次响应返回。
+  - 版本: 1.1.26
+    日期: 2026-10-03
+    内容: >-
+      P016-B02-C05：新增 ROLE-001 审计异常 Case 创建、队列/详情、认领、转派、关闭和重开契约；
+      冻结唯一事件关联、If-Match、原因/结论、最小源事件摘要与成功/拒绝审计错误语义。
+  - 版本: 1.1.27
+    日期: 2026-10-03
+    内容: >-
+      P016-B03：新增 ROLE-001 导入批次历史 listImportBatches 与固定模板预检 previewImportMapping；
+      冻结导入历史白名单/全量状态计数及 V1 固定模板预检的文件限制、响应和零持久化副作用。
+  - 版本: 1.1.28
+    日期: 2026-10-03
+    内容: >-
+      P016-B03 契约校准：导入历史固定 createdAt/id 倒序并移除通用 sort 参数；
+      显式约束历史页最多 100 项、预检响应固定 8 列。
+  - 版本: 1.1.29
+    日期: 2026-10-04
+    内容: >-
+      P016-B03 10.c 按 ADR-020 明确 multipart 可在请求期使用容器临时目录缓冲，响应结束后清理；
+      禁止持久留存，不调整全局 multipart 内存阈值。
+  - 版本: 1.1.30
+    日期: 2026-10-04
+    内容: >-
+      P016-B04 规则传播：为知识文章列表增加现有 category 精确过滤；新增员工新建会话与客服会话人工转工单 operation，
+      冻结角色/来源/状态/幂等及来源消息字段。07.b/11.b 统计契约和 21.b 文件上传契约因数据/安全门槛保持未定义。
+  - 版本: 1.1.31
+    日期: 2026-10-04
+    内容: >-
+      P016-B04 独立 Spec Review 补记 23.c 来源消息发送方类型为未决契约门槛；冻结前须由负责人决定，
+      建议仅接受 OWNER/STAFF 人工消息并排除 AGENT/系统消息。
+  - 版本: 1.1.32
+    日期: 2026-10-04
+    内容: >-
+      负责人采纳 B04 三项建议：首响中位数及样本数、文章标题/正文 keyword 大小写不敏感字面匹配、
+      转单来源限 OWNER/STAFF 人工消息；OpenAPI 增加知识列表 keyword 参数，统计聚合与分析 operation 仍受事实门槛阻塞。
+  - 版本: 1.1.33
+    日期: 2026-10-04
+    内容: >-
+      负责人依独立 Review 建议确认 B04-D17～D20：general 幂等约定补统一 24 小时保留期（D20）；
+      createWorkOrderFromConversation 补同一来源消息内容不同时 409 DUPLICATE_KEY 并指出既有工单（D18）；
+      首响样本归属与零样本语义（D17）、文件导入幂等边界（D19）在 PRD/Quality 落地，相应统计与导入 operation 仍受事实门槛阻塞。
+  - 版本: 1.1.34
+    日期: 2026-10-04
+    内容: >-
+      按负责人指示落实 B04-D21/D24：通用幂等约定明确可信 actor 与 operationId 共同作用域；
+      createWorkOrderFromConversation 明确按 B01 规范化 unitId/category/description/contactPhone 比较，
+      并以首次关联时固定的原始请求指纹判定同来源消息重试；统计 operation 尚未创建，待 Phase 2 契约 Review。
+  - 版本: 1.1.35
+    日期: 2026-10-05
+    内容: >-
+      负责人确认 07.b 独立统计接口提案后落契约（P016-B04-07.b）：新增 GET /conversations/statistics
+      （getConversationStatistics，ROLE-001/002），携带与 listConversations 相同的 status/controlState/keyword
+      及按 Asia/Shanghai 解释的可选 statDate，不接收分页参数；新增 ConversationStatisticsResponse
+      （statDate/timeZone/asOf、状态与人工接管计数、未首响数、首响中位数秒与样本数、sourceCounts、
+      intentTopicAvailability=UNAVAILABLE），计数按各自谓词独立统计。实现待 Phase 2 单独授权。
+  - 版本: 1.1.36
+    日期: 2026-10-05
+    内容: >-
+      负责人确认 ROLE-002 会话权限为当前可信 Tenant/Community 内客服域全量范围、不按个人指派过滤；
+      明确 Conversation 底层 controlState 与 AgentControl PAUSED 叠加事实分离，列表/统计 PAUSED 筛选覆盖适用的客服 Agent、Owner、Conversation scopes；
+      ConversationSummaryResponse 与 ConversationDetailResponse 增加 agentPaused，保留底层 controlState。
+  - 版本: 1.1.38
+    日期: 2026-10-07
+    内容: >-
+      按 07.b M2 Review 明确 ConversationStatisticsResponse.asOf 的一致性语义：状态统计来自同一数据库快照可见的当前事实，
+      事件事实须同时满足快照可见与 createdAt 不晚于 asOf；历史 statDate 只筛选 cohort，不表示历史状态回放。
+  - 版本: 1.1.39
+    日期: 2026-10-07
+    内容: >-
+      负责人采纳契约/Spec Review 建议：firstResponseMedianSeconds 明确偶数样本取中间两个值的算术平均并保留小数。

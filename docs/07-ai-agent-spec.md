@@ -1,13 +1,13 @@
 ---
 title: 物业 Agent V1 AI Agent 规格
 status: Active
-version: 1.3.7
+version: 1.3.8
 owner: 李彬
 reviewers:
   - 曾旭辉
   - opencode（受李彬委托代曾旭辉执行独立 Review）
   - ZCode（受李彬委托执行 v1.1.0 Review）
-last_updated: 2026-09-15
+last_updated: 2026-10-04
 last_reviewed: 2026-09-09
 source_of_truth_for:
   - Agent 目标、业务职责与禁止事项
@@ -173,12 +173,14 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN → SUCCEEDED | FAILED |
 - 不得覆盖人工已确认信息（BR-009）。
 - 投诉、威胁、媒体曝光、法律诉求、敏感内容、低置信度或知识库无答案时，不得自动承诺，必须转人工（FR-CS-007、AC-007）。
 - 对话被接管或暂停期间不得自动发送消息或执行写工具（AC-008）。
+- 由物业员工新建的会话以 `WAITING_STAFF` / `HUMAN_TAKEOVER` 初始化；创建 Conversation 和首条 STAFF Message 不触发 Agent Run、消息派发或自动处理。将来若要增加员工新建后的 Agent 入口，必须单独更新 PRD、Agent 触发条件和权限门禁并完成 Review。
 - 客服账单查询只允许摘要字段（应缴、已缴、未缴、到期日、欠费时长、承诺、争议状态），不得读取付款方式、凭据、冲销与财务内部备注（FR-CS-010、AC-031）。
 
 ### 6.3 触发条件
 
 - 业主在 `POST /owner/conversations`、`POST /owner/conversations/{id}/messages` 提交新消息；
 - 客服补录线下/电话/微信诉求（`POST /conversations/{id}/messages`，channel 非 OWNER_WEB）。
+- 员工创建会话（`POST /conversations`）仅建立人工待处理记录；该创建操作不是 Agent 触发条件。
 
 ### 6.4 处理流程
 
@@ -530,3 +532,4 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 - 2026-09-14：缴费承诺确认（v1.3.5，P010-11）——`record-payment-promise` 在可信 Java ToolPipeline 事务内原子写入承诺与确定性确认消息；失败、暂停、接管或来源/业务校验拒绝时不伪报成功，且不扩大 Collection Agent 的通用 reply-message 权限。
 - 2026-09-14：P010 客服可用性 follow-up（v1.3.6，P010-13/14）——客服转人工必须可信绑定源对话、同事务进入 `WAITING_STAFF` 并受接管/暂停门禁；知识检索增加缴费动作同义表达归一，同时保留三元组阈值、主题锚点和唯一领先三项 fail-closed 约束。
 - 2026-09-15：P010-13/14 Review follow-up（v1.3.7）——缴费归一增加方式/记录/状态子意图证据门禁；CUSTOMER_SERVICE `create-work-item` 增加 objectId 与类型白名单校验，最终状态更新复核 `AGENT_ACTIVE`，关闭门禁后并发接管写入窗口。
+- 2026-10-04：传播 P016-B04-D08，明确员工新建会话的首条 STAFF Message 不触发 Agent Run/派发/自动处理；未来新增触发需单独 Review（v1.3.8）。

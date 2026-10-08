@@ -8,6 +8,7 @@ import com.propertyagent.server.property.dto.BindingUpdateRequest;
 import com.propertyagent.server.property.dto.BuildingCreateRequest;
 import com.propertyagent.server.property.dto.BuildingResponse;
 import com.propertyagent.server.property.dto.BuildingUpdateRequest;
+import com.propertyagent.server.property.dto.CommunityLastEditResponse;
 import com.propertyagent.server.property.dto.CommunityResponse;
 import com.propertyagent.server.property.dto.CommunityUpdateRequest;
 import com.propertyagent.server.property.dto.OwnerContactCreateRequest;
@@ -62,6 +63,12 @@ public class PropertyLedgerController {
     @PutMapping("/community")
     public CommunityResponse updateCommunity(@Valid @RequestBody CommunityUpdateRequest request) {
         return applicationService.updateCommunity(request);
+    }
+
+    /** 台账最近编辑时间（契约 getCommunityLastEdit，ROLE-001/002；FR-ADM-013）。 */
+    @GetMapping("/community/last-edit")
+    public CommunityLastEditResponse getCommunityLastEdit() {
+        return applicationService.getCommunityLastEdit();
     }
 
     @GetMapping("/buildings")

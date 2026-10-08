@@ -1,6 +1,7 @@
 package com.propertyagent.server.identity.application;
 
 import com.propertyagent.server.operations.api.AuditEventService;
+import com.propertyagent.server.operations.api.ExceptionCaseAssigneeEligibilityPort;
 import com.propertyagent.server.operations.api.OperationsEvent;
 import com.propertyagent.server.identity.domain.InternalAccount;
 import com.propertyagent.server.identity.api.InternalAccountQueryService;
@@ -36,7 +37,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.sql.PreparedStatement;
 import java.time.Instant;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -53,7 +56,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * 存于服务端 Session（ADR-012）；停用/重置密码撤销全部会话（BR-005）。</p>
  */
 @Service
-public class InternalAccountApplicationService implements InternalAccountQueryService {
+public class InternalAccountApplicationService
+        implements InternalAccountQueryService, ExceptionCaseAssigneeEligibilityPort {
 
     private static final Logger log = LoggerFactory.getLogger(InternalAccountApplicationService.class);
 
@@ -103,6 +107,31 @@ public class InternalAccountApplicationService implements InternalAccountQuerySe
             return Map.of();
         }
         return accountRepository.findDisplayNames(tenantId, accountIds.stream().distinct().toList());
+    }
+
+    /**
+     * P016-B02-C05 转派资格：同 Tenant/Community 下 ACTIVE 且具有 ROLE-001 的内部账号。
+     *
+     * <p>账号在当前范围不可见（未知或跨域）返回 UNKNOWN；可见但停用或无 ROLE-001 返回 INELIGIBLE。
+     * 依赖调用方事务内已设置租户上下文（RLS 生效）。</p>
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public AssigneeStatus evaluate(UUID tenantId, UUID communityId, UUID actorId) {
+        if (tenantId == null || communityId == null || actorId == null) {
+            return AssigneeStatus.UNKNOWN;
+        }
+        List<String> statuses = jdbcTemplate.queryForList(
+                "SELECT status FROM internal_account WHERE tenant_id = ? AND community_id = ? AND id = ?",
+                String.class, tenantId, communityId, actorId);
+        if (statuses.isEmpty()) {
+            return AssigneeStatus.UNKNOWN;
+        }
+        if (!InternalAccount.STATUS_ACTIVE.equals(statuses.get(0))) {
+            return AssigneeStatus.INELIGIBLE;
+        }
+        List<String> roles = accountRepository.findEffectiveRoles(tenantId, actorId);
+        return roles.contains("ROLE-001") ? AssigneeStatus.ELIGIBLE : AssigneeStatus.INELIGIBLE;
     }
 
     /** 内部账号登录（契约 POST /auth/internal/login）。 */
@@ -215,7 +244,9 @@ public class InternalAccountApplicationService implements InternalAccountQuerySe
 
         String sessionId = servletRequest.getSession(false) != null
                 ? servletRequest.getSession(false).getId() : null;
-        sessionManager.revokeOthers(principal.username(), sessionId);
+        sessionManager.revokeOthersAtomically(principal.username(), sessionId);
+        appendAccountAudit(principal, principal.accountId(), "INTERNAL_PASSWORD_CHANGED",
+                null, null, Map.of());
         log.info("内部账号修改密码 accountId={} username={}", principal.accountId(), principal.username());
     }
 
@@ -226,13 +257,14 @@ public class InternalAccountApplicationService implements InternalAccountQuerySe
         InternalAccount account = accountRepository
                 .findById(operator.tenantId(), accountId)
                 .orElseThrow(() -> {
-                    denied(operator.accountId(), "internal_account", accountId, "resetInternalPassword");
+                    deniedMutation(operator, accountId, "resetInternalPassword");
                     return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "账号不存在");
                 });
         account.setPasswordHash(passwordEncoder.encode(request.newPassword()));
         account.setUpdatedAt(Instant.now());
         accountRepository.update(account);
-        sessionManager.revokeAll(account.getUsername());
+        sessionManager.revokeAllAtomically(account.getUsername());
+        appendAccountAudit(operator, account.getId(), "INTERNAL_PASSWORD_RESET", null, null, Map.of());
         log.info("管理员重置密码 operatorId={} accountId={} username={}",
                 operator.accountId(), accountId, account.getUsername());
     }
@@ -262,6 +294,10 @@ public class InternalAccountApplicationService implements InternalAccountQuerySe
         account.setUpdatedAt(Instant.now());
         accountRepository.insert(account);
         accountRepository.insertAssignments(operator.tenantId(), account.getId(), roles, Instant.now());
+
+        appendAccountAudit(operator, account.getId(), "INTERNAL_ACCOUNT_CREATED", null, null,
+                Map.of("changedFields", List.of("username", "displayName", "phone"),
+                        "rolesAdded", roles));
 
         log.info("创建内部账号 operatorId={} accountId={} username={} roles={}",
                 operator.accountId(), account.getId(), account.getUsername(), roles);
@@ -304,7 +340,7 @@ public class InternalAccountApplicationService implements InternalAccountQuerySe
         InternalAccount account = accountRepository
                 .findById(operator.tenantId(), accountId)
                 .orElseThrow(() -> {
-                    denied(operator.accountId(), "internal_account", accountId, "updateInternalAccount");
+                    deniedMutation(operator, accountId, "updateInternalAccount");
                     return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "账号不存在");
                 });
 
@@ -315,20 +351,23 @@ public class InternalAccountApplicationService implements InternalAccountQuerySe
             }
         }
 
+        String previousDisplayName = account.getDisplayName();
         account.setDisplayName(request.displayName());
         account.setUpdatedBy(operator.accountId());
         account.setUpdatedAt(Instant.now());
 
         List<String> newRoles = null;
+        List<String> rolesAdded = List.of();
+        List<String> rolesRemoved = List.of();
         if (request.roles() != null) {
             List<String> validatedRoles = validateRoles(request.roles());
             newRoles = validatedRoles;
             List<String> currentRoles =
                     accountRepository.findEffectiveRoles(operator.tenantId(), accountId);
-            List<String> removed = currentRoles.stream().filter(r -> !validatedRoles.contains(r)).toList();
-            List<String> added = validatedRoles.stream().filter(r -> !currentRoles.contains(r)).toList();
-            accountRepository.endEffectiveAssignments(operator.tenantId(), accountId, removed, Instant.now());
-            accountRepository.insertAssignments(operator.tenantId(), accountId, added, Instant.now());
+            rolesRemoved = currentRoles.stream().filter(r -> !validatedRoles.contains(r)).toList();
+            rolesAdded = validatedRoles.stream().filter(r -> !currentRoles.contains(r)).toList();
+            accountRepository.endEffectiveAssignments(operator.tenantId(), accountId, rolesRemoved, Instant.now());
+            accountRepository.insertAssignments(operator.tenantId(), accountId, rolesAdded, Instant.now());
         }
         int updated = accountRepository.update(account);
         if (updated == 0) {
@@ -336,6 +375,15 @@ public class InternalAccountApplicationService implements InternalAccountQuerySe
         }
         List<String> effectiveRoles = newRoles != null ? newRoles
                 : accountRepository.findEffectiveRoles(operator.tenantId(), accountId);
+        List<String> changedFields = new ArrayList<>();
+        if (!Objects.equals(previousDisplayName, account.getDisplayName())) {
+            changedFields.add("displayName");
+        }
+        Map<String, Object> auditContext = new HashMap<>();
+        auditContext.put("changedFields", changedFields);
+        if (!rolesAdded.isEmpty()) auditContext.put("rolesAdded", rolesAdded);
+        if (!rolesRemoved.isEmpty()) auditContext.put("rolesRemoved", rolesRemoved);
+        appendAccountAudit(operator, account.getId(), "INTERNAL_ACCOUNT_UPDATED", null, null, auditContext);
         log.info("更新内部账号 operatorId={} accountId={} username={} roles={}",
                 operator.accountId(), accountId, account.getUsername(), effectiveRoles);
         return toAccountResponse(account, effectiveRoles);
@@ -348,15 +396,18 @@ public class InternalAccountApplicationService implements InternalAccountQuerySe
         InternalAccount account = accountRepository
                 .findById(operator.tenantId(), accountId)
                 .orElseThrow(() -> {
-                    denied(operator.accountId(), "internal_account", accountId, "disableInternalAccount");
+                    deniedMutation(operator, accountId, "disableInternalAccount");
                     return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "账号不存在");
                 });
         if (InternalAccount.STATUS_ACTIVE.equals(account.getStatus())) {
+            String previousStatus = account.getStatus();
             account.setStatus(InternalAccount.STATUS_DISABLED);
             account.setUpdatedBy(operator.accountId());
             account.setUpdatedAt(Instant.now());
             accountRepository.update(account);
-            sessionManager.revokeAll(account.getUsername());
+            sessionManager.revokeAllAtomically(account.getUsername());
+            appendAccountAudit(operator, account.getId(), "INTERNAL_ACCOUNT_DISABLED",
+                    previousStatus, account.getStatus(), Map.of());
             log.info("停用内部账号 operatorId={} accountId={} username={}",
                     operator.accountId(), accountId, account.getUsername());
         }
@@ -369,14 +420,17 @@ public class InternalAccountApplicationService implements InternalAccountQuerySe
         InternalAccount account = accountRepository
                 .findById(operator.tenantId(), accountId)
                 .orElseThrow(() -> {
-                    denied(operator.accountId(), "internal_account", accountId, "enableInternalAccount");
+                    deniedMutation(operator, accountId, "enableInternalAccount");
                     return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "账号不存在");
                 });
         if (InternalAccount.STATUS_DISABLED.equals(account.getStatus())) {
+            String previousStatus = account.getStatus();
             account.setStatus(InternalAccount.STATUS_ACTIVE);
             account.setUpdatedBy(operator.accountId());
             account.setUpdatedAt(Instant.now());
             accountRepository.update(account);
+            appendAccountAudit(operator, account.getId(), "INTERNAL_ACCOUNT_ENABLED",
+                    previousStatus, account.getStatus(), Map.of());
             log.info("启用内部账号 operatorId={} accountId={} username={}",
                     operator.accountId(), accountId, account.getUsername());
         }
@@ -392,6 +446,32 @@ public class InternalAccountApplicationService implements InternalAccountQuerySe
     private void denied(UUID operatorId, String targetType, UUID targetId, String action) {
         log.warn("security_event operatorId={} targetType={} targetId={} action={} result=DENIED",
                 operatorId, targetType, targetId, action);
+    }
+
+    private void deniedMutation(InternalAccountPrincipal operator, UUID targetId, String operationId) {
+        denied(operator.accountId(), "internal_account", targetId, operationId);
+        appendRejectedAccountMutation(operator, operationId);
+    }
+
+    private void appendRejectedAccountMutation(InternalAccountPrincipal operator, String operationId) {
+        auditEventService.appendIsolated(new OperationsEvent(
+                UUID.randomUUID(), operator.tenantId(), operator.communityId(), Instant.now(),
+                AuditEventService.DOMAIN_SECURITY, AuditEventService.ACTOR_STAFF,
+                operator.accountId(), operator.username(), operator.accountId(),
+                "INTERNAL_ACCOUNT_MUTATION_REJECTED", null,
+                "internal_account_management", operator.communityId(),
+                null, null, AuditEventService.RESULT_REJECTED,
+                null, null, Map.of("operationId", operationId)));
+    }
+
+    private void appendAccountAudit(InternalAccountPrincipal operator, UUID accountId, String action,
+                                    String fromState, String toState, Map<String, Object> context) {
+        auditEventService.append(new OperationsEvent(
+                UUID.randomUUID(), operator.tenantId(), operator.communityId(), Instant.now(),
+                AuditEventService.DOMAIN_IDENTITY, AuditEventService.ACTOR_STAFF,
+                operator.accountId(), operator.username(), accountId, action, null,
+                "internal_account", accountId, fromState, toState,
+                AuditEventService.RESULT_SUCCESS, null, null, context));
     }
 
     /** 登录事务内注入种子上下文（假设 1）：FORCE RLS 下未认证查询的唯一放行路径。 */

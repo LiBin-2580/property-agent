@@ -48,6 +48,20 @@ describe('M9 Agent decision visibility', () => {
   })
 })
 
+describe('P016 work-order reopen confirmation wiring', () => {
+  it('uses the existing confirmation API with the current version and reloads after success or conflict', () => {
+    expect(workOrderDetailSource).toContain('confirmWorkOrderReopen')
+    expect(workOrderDetailSource).toContain("headers:{'If-Match':detail.value.version||'0'}")
+    expect(workOrderDetailSource).toContain('body:{approved:true}')
+    expect(workOrderDetailSource).toContain("ElMessage.success('工单已重开');await load()")
+    expect(workOrderDetailSource).toContain("if(stateConflict(e)){await load();ElMessage.error('工单状态已变化，请重试')")
+    expect(workOrderDetailSource).toContain('canConfirmWorkOrderReopen(detail.status, detail.reopenRequested, auth.user?.roles || [])')
+    expect(workOrderDetailSource).toContain(':loading="reopenSubmitting"')
+    expect(workOrderDetailSource).not.toContain('approved:false')
+    expect(workOrderDetailSource).not.toContain('驳回重开')
+  })
+})
+
 describe('M9 governance usability', () => {
   it('uses permission-aware object selection instead of an editable UUID input', () => {
     expect(agentControlSource).toContain('loadScopeOptionPage')

@@ -47,6 +47,20 @@ public class WorkflowTaskApplicationService implements TaskEnqueueService, TaskQ
     @Override
     @Transactional
     public UUID enqueueAt(String type, String payloadJson, String businessKey, Instant availableAt) {
+        return enqueueWithAttemptsAt(type, payloadJson, businessKey, availableAt, 10);
+    }
+
+    @Override
+    @Transactional
+    public UUID enqueueWithAttempts(String type, String payloadJson, String businessKey, int maxAttempts) {
+        return enqueueWithAttemptsAt(type, payloadJson, businessKey, Instant.now(), maxAttempts);
+    }
+
+    private UUID enqueueWithAttemptsAt(String type, String payloadJson, String businessKey,
+                                        Instant availableAt, int maxAttempts) {
+        if (maxAttempts < 1 || maxAttempts > 10) {
+            throw new IllegalArgumentException("任务最大尝试次数必须为 1–10");
+        }
         TenantContext ctx = TenantContext.current();
         if (ctx == null) {
             throw new BusinessException("UNAUTHENTICATED", HttpStatus.UNAUTHORIZED, "未登录或会话已过期");
@@ -62,7 +76,7 @@ public class WorkflowTaskApplicationService implements TaskEnqueueService, TaskQ
         task.setStatus(WorkflowTask.STATUS_PENDING);
         task.setAttempts(0);
         task.setAvailableAt(availableAt);
-        task.setMaxAttempts(10);
+        task.setMaxAttempts(maxAttempts);
         task.setCorrelationId(businessKey);
         task.setCreatedBy(ctx.operatorId());
         task.setCreatedAt(Instant.now());

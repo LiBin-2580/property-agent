@@ -56,13 +56,12 @@ public interface ConversationRepository {
 
     /**
      * 客服视角对话计数（status/controlState 精确过滤 + keyword 三段并集
-     * ——姓名段/房屋段/消息内容段，假设 1）。
+     * ——姓名段/房屋段/消息内容段，假设 1）。controlState=PAUSED 按 AgentControl
+     * 任一适用 scope 的有效暂停事实过滤（D26、ADR-021 只读组合谓词）。
      */
-    long countForStaff(UUID tenantId, String status, String controlState,
-                       List<UUID> ownerAccountIds, List<UUID> unitIds, String keyword);
+    long countForStaff(UUID tenantId, UUID communityId, String status, String controlState, String keyword);
 
-    List<Conversation> pageForStaff(UUID tenantId, String status, String controlState,
-                                    List<UUID> ownerAccountIds, List<UUID> unitIds,
+    List<Conversation> pageForStaff(UUID tenantId, UUID communityId, String status, String controlState,
                                     String keyword, long offset, int limit);
 
     /** 批量按 ID 查询（selectList 纪律，供 ConversationContextQueryService 批量组装 scopeName）。 */

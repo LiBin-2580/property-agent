@@ -165,15 +165,15 @@ class WorkItemControllerIntegrationTest {
     }
 
     @Test
-    void list_role004_seesOnlyAssignedWorkOrders() throws Exception {
+    void list_role004_seesWorkOrderDomain() throws Exception {
         insertWorkItem("WORK_ORDER", "PENDING", OPERATOR_ID);
-        insertWorkItem("WORK_ORDER", "PENDING", OTHER_USER); // 分配给他人
+        insertWorkItem("WORK_ORDER", "PENDING", OTHER_USER); // 个人指派不参与 V1 过滤
         insertWorkItem("BILLING", "PENDING", OPERATOR_ID);
         insertWorkItem("CUSTOMER_SERVICE", "PENDING", OPERATOR_ID);
 
         mockMvc.perform(get("/api/v1/my-work-items").with(authenticatedUser("ROLE-004")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.total").value(1)); // 只看到分配给自己的 WORK_ORDER
+                .andExpect(jsonPath("$.total").value(2)); // 工单域全部可见，不按 assignedToId 过滤（FR-OPS-004）
     }
 
     @Test
@@ -196,30 +196,30 @@ class WorkItemControllerIntegrationTest {
     }
 
     @Test
-    void list_role002and004_csAndAssignedWorkOrders() throws Exception {
+    void list_role002and004_csAndWorkOrderDomains() throws Exception {
         insertWorkItem("CUSTOMER_SERVICE", "PENDING", OPERATOR_ID);
-        insertWorkItem("WORK_ORDER", "PENDING", OPERATOR_ID); // 分配给本人
-        insertWorkItem("WORK_ORDER", "PENDING", UUID.randomUUID()); // 分配给他人
+        insertWorkItem("WORK_ORDER", "PENDING", OPERATOR_ID);
+        insertWorkItem("WORK_ORDER", "PENDING", OTHER_USER);
         insertWorkItem("BILLING", "PENDING", OPERATOR_ID); // ROLE-002 不可见
 
-        // ROLE-002 看 CS 域全部 + ROLE-004 看 WORK_ORDER 仅本人
+        // ROLE-002 与 ROLE-004 按业务域并集，均不按个人指派过滤
         mockMvc.perform(get("/api/v1/my-work-items").with(authenticatedUser("ROLE-002", "ROLE-004")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.total").value(2)); // CS(1) + WORK_ORDER assigned to me(1)
+                .andExpect(jsonPath("$.total").value(3)); // CS(1) + WORK_ORDER(2)
     }
 
     @Test
-    void list_role003and004_billingCollectionAndAssignedWorkOrders() throws Exception {
+    void list_role003and004_billingCollectionAndWorkOrderDomains() throws Exception {
         insertWorkItem("BILLING", "PENDING", OPERATOR_ID);
         insertWorkItem("COLLECTION", "PENDING", OPERATOR_ID);
-        insertWorkItem("WORK_ORDER", "PENDING", OPERATOR_ID); // 分配给本人
-        insertWorkItem("WORK_ORDER", "PENDING", UUID.randomUUID()); // 分配给他人
+        insertWorkItem("WORK_ORDER", "PENDING", OPERATOR_ID);
+        insertWorkItem("WORK_ORDER", "PENDING", OTHER_USER);
         insertWorkItem("CUSTOMER_SERVICE", "PENDING", OPERATOR_ID); // ROLE-003 不可见
 
-        // ROLE-003 看 BILLING+COLLECTION + ROLE-004 看 WORK_ORDER 仅本人
+        // ROLE-003 业务域 + ROLE-004 工单域并集，均不按个人指派过滤
         mockMvc.perform(get("/api/v1/my-work-items").with(authenticatedUser("ROLE-003", "ROLE-004")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.total").value(3)); // BILLING(1) + COLLECTION(1) + WORK_ORDER assigned to me(1)
+                .andExpect(jsonPath("$.total").value(4)); // BILLING(1) + COLLECTION(1) + WORK_ORDER(2)
     }
 
     // ==================== Tenant 隔离 ====================

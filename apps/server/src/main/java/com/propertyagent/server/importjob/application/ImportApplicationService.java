@@ -3,10 +3,14 @@ package com.propertyagent.server.importjob.application;
 import tools.jackson.databind.ObjectMapper;
 import com.propertyagent.server.importjob.domain.ImportBatch;
 import com.propertyagent.server.importjob.domain.ImportError;
+import com.propertyagent.server.importjob.dto.ImportBatchHistoryItem;
+import com.propertyagent.server.importjob.dto.ImportBatchHistoryPage;
 import com.propertyagent.server.importjob.dto.ImportBatchResponse;
 import com.propertyagent.server.importjob.dto.ImportBatchResponseAssembler;
+import com.propertyagent.server.importjob.dto.ImportBatchStatusCounts;
 import com.propertyagent.server.importjob.dto.ImportErrorItem;
 import com.propertyagent.server.importjob.dto.ImportErrorPage;
+import com.propertyagent.server.importjob.dto.ImportMappingPreviewResponse;
 import com.propertyagent.server.importjob.repository.ImportJobRepository;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
@@ -16,6 +20,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -42,6 +47,7 @@ public class ImportApplicationService {
 
     private final ImportJobRepository importJobRepository;
     private final ImportFileService importFileService;
+    private final ImportTemplateValidator importTemplateValidator;
     private final ImportConfirmService importConfirmService;
     private final TaskEnqueueService taskEnqueueService;
     private final TaskQueryService taskQueryService;
@@ -49,12 +55,14 @@ public class ImportApplicationService {
 
     public ImportApplicationService(ImportJobRepository importJobRepository,
                                     ImportFileService importFileService,
+                                    ImportTemplateValidator importTemplateValidator,
                                     ImportConfirmService importConfirmService,
                                     TaskEnqueueService taskEnqueueService,
                                     TaskQueryService taskQueryService,
                                     ObjectMapper objectMapper) {
         this.importJobRepository = importJobRepository;
         this.importFileService = importFileService;
+        this.importTemplateValidator = importTemplateValidator;
         this.importConfirmService = importConfirmService;
         this.taskEnqueueService = taskEnqueueService;
         this.taskQueryService = taskQueryService;
@@ -67,6 +75,9 @@ public class ImportApplicationService {
     public ImportBatchResponse upload(MultipartFile file) {
         TenantContext ctx = requireContext();
         importFileService.validateUpload(file);
+        // 结构校验必须早于任意持久副作用（对象存储写入、ImportBatch、WorkflowTask）：
+        // 不支持模板 → 400 UNSUPPORTED_TEMPLATE 且三者零新增（FR-ADM-007、AC-046）
+        importTemplateValidator.assertSupportedTemplate(file);
 
         // 原文件先入对象存储（事务外副作用：失败不产生批次）
         String objectKey;
@@ -97,6 +108,22 @@ public class ImportApplicationService {
         log.info("上传导入批次 batchId={} fileName={} operatorId={}",
                 batch.getId(), file.getOriginalFilename(), ctx.operatorId());
         return ImportBatchResponseAssembler.from(batch, taskId);
+    }
+
+    // ---------- 映射预检（10.c，FR-ADM-007/AC-046：无持久副作用） ----------
+
+    /**
+     * 模板映射预检（契约 previewImportMapping，仅 ROLE-001）。
+     *
+     * <p>只解析请求文件的固定模板结构：不读取社区业务数据，不创建
+     * ImportBatch/WorkflowTask/ImportError，不调用对象存储，不写 AuditEvent。
+     * 不开启事务（不触碰数据库与 RLS 上下文）。文件为空/非 .xlsx/超 10 MiB/
+     * 签名或解析失败 → 400 {@code INVALID_FILE}；可解析但版本或列头不支持 →
+     * 200 {@code supported=false} 与稳定问题码。</p>
+     */
+    public ImportMappingPreviewResponse previewMapping(MultipartFile file) {
+        requireContext();
+        return importTemplateValidator.preview(file);
     }
 
     // ---------- 重新校验（INVALID → VALIDATING，202 + Location） ----------
@@ -155,6 +182,45 @@ public class ImportApplicationService {
                         e.getErrorCode(), e.getMessage(), e.getSuggestion()))
                 .toList();
         return new ImportErrorPage(offset, limit, total, items);
+    }
+
+    // ---------- 批次历史（10.b，FR-ADM-012：只读白名单元数据 + 全量状态计数） ----------
+
+    /**
+     * 历史分页查询（契约 listImportBatches，仅 ROLE-001）。
+     *
+     * <p>REPEATABLE READ 只读事务保证 items/total/statusCounts 同一读快照
+     * （ExecPlan §6；PostgreSQL 事务级快照）；查询显式携带租户条件，
+     * RLS 上下文由 TenantSqlInterceptor 注入（双重保护）。
+     * 行载体仅取白名单投影列，组装时不带 fileName/objectKey/createdBy。</p>
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public ImportBatchHistoryPage listBatches(long offset, int limit) {
+        TenantContext ctx = requireContext();
+        long total = importJobRepository.countBatchesByCommunity(ctx.tenantId(), ctx.communityId());
+        java.util.Map<String, Long> byStatus = importJobRepository
+                .countBatchesByStatus(ctx.tenantId(), ctx.communityId());
+        List<ImportBatchHistoryItem> items = importJobRepository
+                .listBatchesPage(ctx.tenantId(), ctx.communityId(), offset, limit)
+                .stream()
+                .map(b -> new ImportBatchHistoryItem(
+                        b.getId(), b.getTemplateVersion(), b.getStatus(),
+                        b.getTotalRows(), b.getValidRows(), b.getErrorCount(),
+                        ImportBatchResponseAssembler.parseSummaryShared(b.getSummary()),
+                        b.getCreatedAt(), b.getConfirmedAt()))
+                .toList();
+        ImportBatchStatusCounts counts = new ImportBatchStatusCounts(
+                statusCount(byStatus, ImportBatch.STATUS_UPLOADED),
+                statusCount(byStatus, ImportBatch.STATUS_VALIDATING),
+                statusCount(byStatus, ImportBatch.STATUS_INVALID),
+                statusCount(byStatus, ImportBatch.STATUS_READY),
+                statusCount(byStatus, ImportBatch.STATUS_CONFIRMED),
+                statusCount(byStatus, ImportBatch.STATUS_FAILED));
+        return new ImportBatchHistoryPage(offset, limit, total, items, counts);
+    }
+
+    private static int statusCount(java.util.Map<String, Long> byStatus, String status) {
+        return byStatus.getOrDefault(status, 0L).intValue();
     }
 
     @Transactional(readOnly = true)

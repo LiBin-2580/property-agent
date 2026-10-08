@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   createOwnerAccount,
@@ -8,6 +9,9 @@ import {
   listOwnerAccounts,
   listOwnerContacts,
   resetOwnerPassword,
+  updateOwnerAccount,
+  getOwnerAccountStatistics,
+  type OwnerAccountStatisticsResponse,
   type OwnerAccountResponse,
   type OwnerContactResponse,
 } from '@property-agent/api-client'
@@ -18,10 +22,16 @@ import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 const PHONE_PATTERN = /^1[3-9]\d{9}$/
 
 const auth = useAuthStore()
+const router = useRouter()
 const canManage = auth.hasAnyRole(['ROLE-001'])
+const canEditOwnerAccount = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
+const canViewStatistics = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
 
 const loading = ref(false)
 const statsLoaded = ref(false)
+const ownerStatistics = ref<OwnerAccountStatisticsResponse | null>(null)
+const ownerStatisticsLoading = ref(false)
+const ownerStatisticsUnavailable = ref(false)
 const items = ref<OwnerAccountResponse[]>([])
 const total = ref(0)
 const query = reactive({
@@ -36,6 +46,9 @@ const summaryStats = computed(() => [
   { label: '正常', value: statsLoaded.value ? items.value.filter((item) => item.status === 'ACTIVE').length : '—', note: '本页账号', tone: 'success' as const, icon: 'chart' as const },
   { label: '已停用', value: statsLoaded.value ? items.value.filter((item) => item.status !== 'ACTIVE').length : '—', note: '本页账号', tone: 'warning' as const, icon: 'clock' as const },
   { label: '已绑定房屋', value: statsLoaded.value ? items.value.reduce((sum, item) => sum + (item.units?.length ?? 0), 0) : '—', note: '本页账号房屋数', tone: 'ai' as const, icon: 'building' as const },
+  ...(canViewStatistics
+    ? [{ label: '本周新增', value: ownerStatistics.value?.thisWeekCreatedCount ?? (ownerStatisticsLoading.value ? '…' : '—'), note: '按账号创建时间统计', tone: 'brand' as const, icon: 'chart' as const }]
+    : []),
 ])
 
 const dialogVisible = ref(false)
@@ -47,9 +60,16 @@ const form = reactive({
   password: '',
 })
 const submitting = ref(false)
+const editDialogVisible = ref(false)
+const editingAccount = ref<OwnerAccountResponse | null>(null)
+const editPhone = ref('')
+const editSubmitting = ref(false)
 let contactSearchTimer: ReturnType<typeof window.setTimeout> | undefined
 
 async function load() {
+  if (canViewStatistics) {
+    void loadStatistics()
+  }
   loading.value = true
   statsLoaded.value = false
   try {
@@ -69,6 +89,21 @@ async function load() {
     ElMessage.error(errorMessage(err, '加载业主账号列表失败'))
   } finally {
     loading.value = false
+  }
+}
+
+async function loadStatistics() {
+  ownerStatisticsLoading.value = true
+  ownerStatisticsUnavailable.value = false
+  try {
+    const { data } = await getOwnerAccountStatistics()
+    ownerStatistics.value = data ?? null
+    ownerStatisticsUnavailable.value = !data
+  } catch {
+    ownerStatistics.value = null
+    ownerStatisticsUnavailable.value = true
+  } finally {
+    ownerStatisticsLoading.value = false
   }
 }
 
@@ -162,6 +197,35 @@ async function submitForm() {
   }
 }
 
+function openEdit(account: OwnerAccountResponse) {
+  editingAccount.value = account
+  editPhone.value = account.phone
+  editDialogVisible.value = true
+}
+
+async function submitEdit() {
+  const account = editingAccount.value
+  if (!account || editSubmitting.value) return
+  if (!PHONE_PATTERN.test(editPhone.value)) {
+    ElMessage.warning('请输入正确的 11 位手机号')
+    return
+  }
+  editSubmitting.value = true
+  try {
+    await updateOwnerAccount({
+      path: { ownerAccountId: account.id },
+      body: { phone: editPhone.value },
+    })
+    ElMessage.success('登录手机号已更新，业主需要使用新手机号重新登录')
+    editDialogVisible.value = false
+    await load()
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '手机号更新失败，请刷新后重试'))
+  } finally {
+    editSubmitting.value = false
+  }
+}
+
 async function confirmDisable(account: OwnerAccountResponse) {
   try {
     await ElMessageBox.confirm(
@@ -236,7 +300,13 @@ onMounted(load)
       </div>
     </header>
 
-    <PrototypeStatGrid :items="summaryStats" />
+    <PrototypeStatGrid :class="{ 'owner-account-stat-grid': canViewStatistics }" :items="summaryStats" />
+    <p v-if="canViewStatistics && ownerStatisticsUnavailable" role="status" class="statistics-unavailable">
+      本周新增统计暂不可用，账号列表仍可正常使用。
+    </p>
+    <p v-else-if="canViewStatistics && ownerStatistics" class="statistics-period">
+      统计周期：{{ ownerStatistics.weekStart }} 至 {{ ownerStatistics.asOf }}（上海时间周一开始）
+    </p>
 
     <div class="owner-account-content">
       <section class="owner-account-panel" aria-labelledby="owner-account-list-title">
@@ -253,7 +323,10 @@ onMounted(load)
             />
             <el-button @click="search">搜索</el-button>
           </div>
-          <el-button type="primary" @click="openCreate">新建业主账号</el-button>
+          <div class="toolbar-actions">
+            <el-button v-if="canManage" @click="router.push('/admin/owner-notifications')">发布物业公告</el-button>
+            <el-button type="primary" @click="openCreate">新建业主账号</el-button>
+          </div>
         </div>
 
         <el-table v-loading="loading" :data="items" border stripe>
@@ -284,9 +357,10 @@ onMounted(load)
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column v-if="canManage" label="操作" width="240" fixed="right">
+          <el-table-column v-if="canManage || canEditOwnerAccount" label="操作" width="300" fixed="right">
             <template #default="{ row }">
-              <el-button size="small" @click="confirmReset(asAccount(row))">重置密码</el-button>
+              <el-button v-if="canEditOwnerAccount" size="small" @click="openEdit(asAccount(row))">编辑手机号</el-button>
+              <el-button v-if="canManage" size="small" @click="confirmReset(asAccount(row))">重置密码</el-button>
               <el-button
                 v-if="row.status === 'ACTIVE'"
                 size="small"
@@ -373,6 +447,22 @@ onMounted(load)
         <el-button type="primary" :loading="submitting" @click="submitForm">创建</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="editDialogVisible" title="编辑业主账号手机号" width="440px">
+      <el-form label-width="90px" @submit.prevent="submitEdit">
+        <el-form-item label="联系人">
+          <el-input :model-value="editingAccount?.contactName || '—'" disabled />
+        </el-form-item>
+        <el-form-item label="登录手机号">
+          <el-input v-model="editPhone" maxlength="11" autocomplete="tel" />
+        </el-form-item>
+        <p class="edit-account-hint">保存后，旧手机号的登录会话将退出。</p>
+      </el-form>
+      <template #footer>
+        <el-button :disabled="editSubmitting" @click="editDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="editSubmitting" @click="submitEdit">保存</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -387,7 +477,10 @@ onMounted(load)
 .opening-steps strong { color: var(--color-text-primary); font-size: var(--font-size-body); font-weight: 600; }
 .opening-steps small { color: var(--color-text-secondary); font-size: var(--font-size-secondary); line-height: var(--line-height-secondary); }
 .panel-empty { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.statistics-unavailable, .statistics-period { margin: calc(-1 * var(--spacing-3)) 0 0; color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.owner-account-stat-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 @media (max-width: 1100px) { .owner-account-content { grid-template-columns: minmax(0, 1fr); } .owner-account-aside { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 1100px) { .owner-account-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 700px) { .owner-account-aside { grid-template-columns: minmax(0, 1fr); } }
 .page-heading {
   display: flex;
@@ -429,6 +522,8 @@ onMounted(load)
   gap: var(--spacing-2);
 }
 
+.toolbar-actions { display: flex; flex-wrap: wrap; gap: var(--spacing-2); }
+
 .search-input {
   width: 260px;
 }
@@ -451,5 +546,11 @@ onMounted(load)
 
 .full-width {
   width: 100%;
+}
+
+.edit-account-hint {
+  margin: 0 0 0 90px;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-secondary);
 }
 </style>

@@ -8,12 +8,17 @@ import com.propertyagent.server.identity.domain.OwnerAccount;
 import com.propertyagent.server.identity.dto.OwnerAccountCreateRequest;
 import com.propertyagent.server.identity.dto.OwnerAccountPage;
 import com.propertyagent.server.identity.dto.OwnerAccountResponse;
+import com.propertyagent.server.identity.dto.OwnerAccountStatisticsResponse;
 import com.propertyagent.server.identity.dto.OwnerAccountUpdateRequest;
 import com.propertyagent.server.identity.dto.OwnerLoginRequest;
 import com.propertyagent.server.identity.dto.OwnerMeResponse;
 import com.propertyagent.server.identity.dto.ResetPasswordRequest;
 import com.propertyagent.server.identity.repository.OwnerAccountRepository;
 import com.propertyagent.server.identity.session.InternalSessionManager;
+import com.propertyagent.server.operations.api.AuditEventService;
+import com.propertyagent.server.operations.api.OwnerNotificationAccount;
+import com.propertyagent.server.operations.api.OwnerNotificationAccountPort;
+import com.propertyagent.server.operations.api.OperationsEvent;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
 import jakarta.servlet.http.HttpServletRequest;
@@ -36,6 +41,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.security.SecureRandom;
 import java.sql.PreparedStatement;
 import java.time.Instant;
+import java.time.Clock;
+import java.time.DayOfWeek;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.ArrayDeque;
 import java.util.Base64;
 import java.util.Collection;
@@ -59,7 +68,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * 写端点操作员为内部账号（ROLE-001/002，BR-007 门禁在 SecurityConfig）。</p>
  */
 @Service
-public class OwnerAccountApplicationService implements OwnerAccountQueryService, OwnerAccountWriteService {
+public class OwnerAccountApplicationService implements OwnerAccountQueryService, OwnerAccountWriteService,
+        OwnerNotificationAccountPort {
+
+    private static final ZoneId STATISTICS_ZONE = ZoneId.of("Asia/Shanghai");
 
     private static final Logger log = LoggerFactory.getLogger(OwnerAccountApplicationService.class);
 
@@ -71,6 +83,8 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
     private final InternalSessionManager sessionManager;
     private final JdbcTemplate jdbcTemplate;
     private final OwnerUnitQueryService ownerUnitQueryService;
+    private final AuditEventService auditEventService;
+    private final Clock clock;
 
     private final UUID seedTenantId;
     private final UUID seedCommunityId;
@@ -83,6 +97,8 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
                                           InternalSessionManager sessionManager,
                                           JdbcTemplate jdbcTemplate,
                                           OwnerUnitQueryService ownerUnitQueryService,
+                                          AuditEventService auditEventService,
+                                          Clock clock,
                                           @Value("${app.seed.tenant-id}") UUID seedTenantId,
                                           @Value("${app.seed.community-id}") UUID seedCommunityId) {
         this.accountRepository = accountRepository;
@@ -90,6 +106,8 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
         this.sessionManager = sessionManager;
         this.jdbcTemplate = jdbcTemplate;
         this.ownerUnitQueryService = ownerUnitQueryService;
+        this.auditEventService = auditEventService;
+        this.clock = clock;
         this.seedTenantId = seedTenantId;
         this.seedCommunityId = seedCommunityId;
     }
@@ -155,6 +173,24 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
 
     // ---------- 业主账号写（契约 tag：community，FR-ADM-006） ----------
 
+    /** 查询可信 Tenant/Community 的上海自然周业主账号创建数（C07）。 */
+    @Transactional(readOnly = true)
+    public OwnerAccountStatisticsResponse getStatistics() {
+        TenantContext context = TenantContext.current();
+        if (context == null) {
+            throw new BusinessException("UNAUTHENTICATED", HttpStatus.UNAUTHORIZED,
+                    "缺少可信 Tenant 上下文");
+        }
+        Instant asOf = clock.instant();
+        ZonedDateTime localNow = asOf.atZone(STATISTICS_ZONE);
+        Instant weekStart = localNow.toLocalDate()
+                .with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                .atStartOfDay(STATISTICS_ZONE).toInstant();
+        long count = accountRepository.countCreated(
+                context.tenantId(), context.communityId(), weekStart, asOf);
+        return new OwnerAccountStatisticsResponse(asOf, weekStart, count);
+    }
+
     /** 创建业主账号（契约 POST /owner-accounts），初始密码由管理员设置（FR-ADM-006）。 */
     @Transactional
     public OwnerAccountResponse createOwnerAccount(OwnerAccountCreateRequest request) {
@@ -196,7 +232,7 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
                         account.getPhone(), account.getStatus()));
     }
 
-    /** 更新业主账号（契约 PUT /owner-accounts/{ownerAccountId}），仅 phone，无版本校验（假设 6）。 */
+    /** 更新业主账号（契约 PUT /owner-accounts/{ownerAccountId}），仅更新手机号。 */
     @Transactional
     public OwnerAccountResponse updateOwnerAccount(UUID ownerAccountId, OwnerAccountUpdateRequest request) {
         InternalAccountPrincipal operator = currentInternalPrincipal();
@@ -206,12 +242,17 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
                     denied(operator.accountId(), "owner_account", ownerAccountId, "updateOwnerAccount");
                     return new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "业主账号不存在");
                 });
-        if (!account.getPhone().equals(request.phone())
+        String oldPhone = account.getPhone();
+        if (!oldPhone.equals(request.phone())
                 && accountRepository.findByPhone(operator.tenantId(), request.phone()).isPresent()) {
             throw new BusinessException("DUPLICATE_KEY", HttpStatus.CONFLICT, "手机号已存在业主账号");
         }
-        // 登录标识变更：撤销旧手机号全部会话（BR-005，principal 索引随登录名）
-        String oldPhone = account.getPhone();
+        if (oldPhone.equals(request.phone())) {
+            OwnerAccountBrief brief = accountRepository
+                    .findBriefs(operator.tenantId(), List.of(ownerAccountId)).get(ownerAccountId);
+            return toAccountResponse(account, brief);
+        }
+
         account.setPhone(request.phone());
         account.setUpdatedBy(operator.accountId());
         account.setUpdatedAt(Instant.now());
@@ -219,13 +260,20 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
         if (updated == 0) {
             throw new BusinessException("VERSION_CONFLICT", HttpStatus.CONFLICT, "版本冲突，请刷新后重试");
         }
-        if (!oldPhone.equals(request.phone())) {
-            sessionManager.revokeAll(oldPhone);
-        }
+        // principal 索引以手机号为键；SQL 删除加入当前事务，审计失败时一并回滚。
+        sessionManager.revokeAllAtomically(oldPhone);
+        auditEventService.append(new OperationsEvent(
+                UUID.randomUUID(), operator.tenantId(), operator.communityId(), Instant.now(),
+                AuditEventService.DOMAIN_IDENTITY, AuditEventService.ACTOR_STAFF,
+                operator.accountId(), operator.username(), null,
+                "OWNER_ACCOUNT_UPDATED", null,
+                "owner_account", ownerAccountId, null, null,
+                AuditEventService.RESULT_SUCCESS, null, null,
+                Map.of("fields", List.of("phone"))));
         OwnerAccountBrief brief = accountRepository
                 .findBriefs(operator.tenantId(), List.of(ownerAccountId)).get(ownerAccountId);
-        log.info("更新业主账号 operatorId={} ownerAccountId={} phone={}",
-                operator.accountId(), ownerAccountId, request.phone());
+        log.info("更新业主账号 operatorId={} ownerAccountId={} changedFields=[phone]",
+                operator.accountId(), ownerAccountId);
         return toAccountResponse(account, brief);
     }
 
@@ -333,6 +381,14 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
             return Map.of();
         }
         return accountRepository.findBriefs(tenantId, new LinkedHashSet<>(ownerAccountIds));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<UUID, OwnerNotificationAccount> findAccounts(UUID tenantId, List<UUID> ownerAccountIds) {
+        return findBriefs(tenantId, ownerAccountIds).values().stream().collect(
+                java.util.stream.Collectors.toMap(OwnerAccountBrief::accountId,
+                        brief -> new OwnerNotificationAccount(brief.accountId(), brief.contactName(), brief.status())));
     }
 
     @Override

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { getCommunity, listBuildings, listUnits, updateCommunity, type BuildingResponse, type CommunityResponse } from '@property-agent/api-client'
+import { getCommunity, getCommunityLastEdit, listBuildings, listUnits, updateCommunity, type BuildingResponse, type CommunityResponse } from '@property-agent/api-client'
 import { useAuthStore } from '@/stores/auth'
 import { errorMessage } from '@/shared/api/errors'
 import BuildingSection from './components/BuildingSection.vue'
@@ -10,6 +10,8 @@ import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 
 const auth = useAuthStore()
 const canEdit = auth.hasAnyRole(['ROLE-001'])
+// 台账最近编辑时间仅 ROLE-001/002（契约 x-roles）；前端不发无效请求，服务端仍强制校验
+const canViewLastEdit = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
 
 const loading = ref(false)
 const community = ref<CommunityResponse | null>(null)
@@ -18,6 +20,46 @@ const buildings = ref<BuildingResponse[]>([])
 const buildingsLoadFailed = ref(false)
 const unitTotal = ref<number | null>(null)
 const unitsLoadFailed = ref(false)
+
+// 台账最近编辑时间（FR-ADM-013）：独立加载，失败不影响页面其他区块
+const lastEditLoading = ref(false)
+const lastEditedAt = ref<string | null>(null)
+const lastEditUnavailable = ref(false)
+const lastEditFetch: typeof globalThis.fetch = (input, init) => globalThis.fetch(input, {
+  ...init,
+  signal: globalThis.AbortSignal.timeout(15_000),
+})
+
+function formatLastEditedAt(value: string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleString('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+}
+
+async function loadLastEdit() {
+  if (!canViewLastEdit) return
+  lastEditLoading.value = true
+  lastEditUnavailable.value = false
+  try {
+    const { data } = await getCommunityLastEdit({ fetch: lastEditFetch })
+    lastEditedAt.value = data?.lastEditedAt ?? null
+    if (!lastEditedAt.value) lastEditUnavailable.value = true
+  } catch {
+    // 查询失败显示不可用并可重试；不得显示 0、客户端当前时间或过期旧值
+    lastEditedAt.value = null
+    lastEditUnavailable.value = true
+  } finally {
+    lastEditLoading.value = false
+  }
+}
 
 const summaryStats = computed(() => [
   { label: '在管小区', value: community.value ? '1 个' : '-', note: community.value?.name ?? '小区信息暂不可用', tone: 'brand' as const, icon: 'building' as const },
@@ -71,7 +113,10 @@ async function submitEdit() {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  void load()
+  void loadLastEdit()
+})
 </script>
 
 <template>
@@ -122,10 +167,21 @@ onMounted(load)
         <div class="insight-heading">
           <h2 id="recent-update-title" class="card-title">最近更新</h2>
         </div>
-        <div class="unavailable-state">
+        <el-skeleton v-if="lastEditLoading" :rows="2" animated />
+        <div v-else-if="!canViewLastEdit" class="unavailable-state">
           <span class="unavailable-mark" aria-hidden="true">◷</span>
-          <p>暂无更新记录</p>
-          <small>当前台账接口未提供变更记录或更新时间。</small>
+          <p>无权查看最近编辑时间</p>
+          <small>台账最近编辑时间仅对经理与客服角色开放。</small>
+        </div>
+        <div v-else-if="lastEditUnavailable" class="unavailable-state">
+          <span class="unavailable-mark" aria-hidden="true">◷</span>
+          <p>最近编辑时间暂不可用</p>
+          <small>查询失败，请重试。</small>
+          <el-button class="unavailable-retry" size="small" @click="loadLastEdit">重试</el-button>
+        </div>
+        <div v-else class="last-edit-state">
+          <p class="last-edit-time">{{ formatLastEditedAt(lastEditedAt ?? '') }}</p>
+          <small>台账最近编辑时间（北京时间）</small>
         </div>
       </article>
     </section>
@@ -200,6 +256,10 @@ onMounted(load)
 .building-code { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
 .data-boundary { margin: var(--spacing-2) 0 0; color: var(--color-text-secondary); font-size: var(--font-size-caption); line-height: var(--line-height-secondary); }
 .unavailable-state { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 154px; text-align: center; }
+.unavailable-state .unavailable-retry { margin-top: var(--spacing-2); }
+.last-edit-state { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 154px; text-align: center; }
+.last-edit-time { margin: var(--spacing-2) 0 var(--spacing-1); color: var(--color-text-primary); font-size: var(--font-size-h3); font-variant-numeric: tabular-nums; }
+.last-edit-state small { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
 .unavailable-mark { color: var(--color-text-placeholder); font-size: 26px; line-height: 1; }
 .unavailable-state p { margin: var(--spacing-2) 0 var(--spacing-1); color: var(--color-text-regular); font-size: var(--font-size-body); }
 .unavailable-state small { max-width: 280px; color: var(--color-text-secondary); font-size: var(--font-size-secondary); line-height: var(--line-height-secondary); }

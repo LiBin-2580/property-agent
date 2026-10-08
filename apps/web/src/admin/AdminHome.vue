@@ -9,7 +9,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { getDashboardSummary, type DashboardSummary } from '@property-agent/api-client'
+import { getDashboardSummary, listMyWorkItems, type DashboardSummary, type WorkItemResponse, type WorkItemStatus } from '@property-agent/api-client'
 import { useAuthStore } from '@/stores/auth'
 import { errorMessage } from '@/shared/api/errors'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
@@ -60,7 +60,80 @@ function goApprovals() {
   void router.push('/admin/approvals')
 }
 
-onMounted(loadDashboard)
+// 我的待办：按当前账号角色可见范围只读查询（P016-B02-C01，FR-OPS-004）。
+const workItems = ref<WorkItemResponse[]>([])
+const workItemTotal = ref(0)
+const workItemStatus = ref<WorkItemStatus | ''>('')
+const workItemsLoading = ref(false)
+const workItemsError = ref('')
+const workItemPageSize = 20
+const workItemsHasMore = computed(() => workItems.value.length < workItemTotal.value)
+
+async function loadWorkItems(reset = true) {
+  if (reset) {
+    workItems.value = []
+    workItemTotal.value = 0
+  }
+  workItemsLoading.value = true
+  workItemsError.value = ''
+  try {
+    const { data, error } = await listMyWorkItems({
+      query: {
+        offset: workItems.value.length,
+        limit: workItemPageSize,
+        status: workItemStatus.value || undefined,
+      },
+    })
+    if (error) throw error
+    if (!data) throw new Error('待办响应为空')
+    workItems.value = reset ? data.items : [...workItems.value, ...data.items]
+    workItemTotal.value = data.total
+  } catch (error) {
+    workItemsError.value = errorMessage(error, '待办加载失败')
+  } finally {
+    workItemsLoading.value = false
+  }
+}
+
+function reloadWorkItems() {
+  void loadWorkItems(true)
+}
+
+function loadMoreWorkItems() {
+  void loadWorkItems(false)
+}
+
+function workItemStatusText(status: string): string {
+  return ({ PENDING: '待处理', IN_PROGRESS: '进行中', DONE: '已完成', CANCELLED: '已取消' } as Record<string, string>)[status] || status
+}
+
+function workItemTagType(status: string): 'danger' | 'warning' | 'success' | 'info' {
+  if (status === 'DONE') return 'success'
+  if (status === 'IN_PROGRESS') return 'warning'
+  if (status === 'CANCELLED') return 'info'
+  return 'danger'
+}
+
+function workItemTypeText(type: string): string {
+  return ({
+    CONVERSATION: '待处理对话',
+    WORK_ORDER_INSPECTION: '工单验收',
+    WORK_ORDER_TIMEOUT: '超时工单',
+    COLLECTION: '催缴任务',
+    FAILED_TASK: '失败任务',
+  } as Record<string, string>)[type] || type
+}
+
+function formatWorkItemTime(value?: string | null): string {
+  if (!value) return ''
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('zh-CN', { hour12: false })
+}
+
+onMounted(() => {
+  void loadDashboard()
+  void loadWorkItems(true)
+})
 </script>
 
 <template>
@@ -137,6 +210,41 @@ onMounted(loadDashboard)
         </div>
         <p class="dynamic-note">人工确认对象快照、风险等级与执行影响后再批准、退回或拒绝。</p>
         <el-button type="primary" @click="goApprovals">前往审批队列</el-button>
+      </article>
+
+      <article class="dashboard-panel work-item-panel">
+        <div class="panel-heading">
+          <h2>我的待办</h2>
+          <span class="panel-caption">{{ workItemTotal > 0 ? `共 ${workItemTotal} 项` : '按当前角色可见范围' }}</span>
+        </div>
+        <div class="work-item-toolbar">
+          <el-select v-model="workItemStatus" class="short-filter" clearable placeholder="全部状态" @change="reloadWorkItems">
+            <el-option label="待处理" value="PENDING" />
+            <el-option label="进行中" value="IN_PROGRESS" />
+            <el-option label="已完成" value="DONE" />
+            <el-option label="已取消" value="CANCELLED" />
+          </el-select>
+          <el-button :loading="workItemsLoading" @click="reloadWorkItems">刷新</el-button>
+        </div>
+        <p v-if="workItemsLoading && !workItems.length" class="panel-empty">正在加载待办…</p>
+        <p v-else-if="workItemsError" class="panel-empty">
+          {{ workItemsError }}
+          <el-button link type="primary" @click="reloadWorkItems">重试</el-button>
+        </p>
+        <div v-else-if="!workItems.length" class="compact-empty">
+          <span class="empty-mark" aria-hidden="true">✓</span>
+          <span>当前没有需要处理的待办</span>
+        </div>
+        <ul v-else class="work-item-list">
+          <li v-for="item in workItems" :key="item.id">
+            <div class="work-item-main">
+              <strong>{{ item.summary || item.type }}</strong>
+              <span class="work-item-meta">{{ workItemTypeText(item.type) }} · {{ workItemStatusText(item.status) }} · {{ formatWorkItemTime(item.createdAt) }}</span>
+            </div>
+            <el-tag :type="workItemTagType(item.status)" size="small">{{ workItemStatusText(item.status) }}</el-tag>
+          </li>
+        </ul>
+        <el-button v-if="workItemsHasMore" :loading="workItemsLoading" @click="loadMoreWorkItems">加载更多</el-button>
       </article>
     </section>
   </div>
@@ -328,6 +436,56 @@ onMounted(loadDashboard)
 
 .approval-total {
   margin-top: var(--spacing-2);
+}
+
+.work-item-panel {
+  grid-column: 1 / -1;
+}
+
+.work-item-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  margin-bottom: var(--spacing-3);
+}
+
+.short-filter {
+  width: 160px;
+}
+
+.work-item-list {
+  display: grid;
+  gap: var(--spacing-2);
+  margin: 0 0 var(--spacing-3);
+  padding: 0;
+  list-style: none;
+}
+
+.work-item-list li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-3);
+  padding: var(--spacing-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-soft);
+}
+
+.work-item-main {
+  display: grid;
+  gap: var(--spacing-1);
+  min-width: 0;
+}
+
+.work-item-main strong {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-body);
+}
+
+.work-item-meta {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-secondary);
 }
 
 @media (max-width: 1100px) {

@@ -39,6 +39,8 @@ const CODE_MESSAGES: Record<string, string> = {
   INVALID_PAYMENT_METHOD: '收款方式无效',
   INVALID_ADJUSTMENT_TYPE: '冲销或更正类型无效',
   INVALID_PERIOD: '日期区间无效',
+  INVALID_EXPORT_RANGE: '导出时间范围无效，请检查起止时间和 31 天限制',
+  EXPORT_LIMIT_EXCEEDED: '匹配记录超过 10,000 条，请缩短时间范围或增加筛选条件',
   PRIMARY_PAYER_CONFLICT: '该房屋已存在有效的主要缴费责任人',
   RATE_LIMITED: '操作过于频繁，请稍后重试',
   INTERNAL_ERROR: '系统繁忙，请稍后重试',

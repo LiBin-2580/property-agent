@@ -23,6 +23,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import jakarta.servlet.http.Cookie;
 import io.minio.MinioClient;
+import com.propertyagent.server.workflow.WorkerDispatcher;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -113,6 +114,7 @@ class OwnerPortalIntegrationTest {
         registry.add("service-auth.active-secret", () -> "test-service-auth-secret");
         registry.add("app.seed.tenant-id", () -> SEED_TENANT_ID);
         registry.add("app.seed.community-id", () -> SEED_COMMUNITY_ID);
+        registry.add("app.background-dispatchers.scheduling-enabled", () -> "false");
     }
 
     @Autowired
@@ -124,6 +126,9 @@ class OwnerPortalIntegrationTest {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
+    @Autowired
+    private WorkerDispatcher workerDispatcher;
+
     /** MinIO mock：M2-3 importjob 引入的依赖 bean（本测试不涉及导入，仅需存在）。 */
     @MockitoBean
     private MinioClient minioClient;
@@ -134,6 +139,9 @@ class OwnerPortalIntegrationTest {
     @BeforeEach
     void seedFixture() {
         // 业务表（FORCE RLS）：夹具由超级用户写入（与 IdentityIntegrationTest 同哲学）
+        seedJdbc.update("DELETE FROM workflow_task WHERE type='owner_notification_batch'");
+        seedJdbc.update("DELETE FROM owner_notification_batch_item");
+        seedJdbc.update("DELETE FROM owner_notification_batch");
         seedJdbc.update("DELETE FROM property_owner_binding");
         seedJdbc.update("DELETE FROM owner_contact_unit");
         seedJdbc.update("DELETE FROM owner_account");
@@ -256,6 +264,113 @@ class OwnerPortalIntegrationTest {
                         + " VALUES (?, ?, ?, ?, ?, ?, ?, 0)",
                 UUID.randomUUID(), UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID),
                 UUID.fromString(unitId), UUID.fromString(ownerAccountId), primaryPayer, effectiveFrom);
+    }
+
+    // ---------- C09：业主站内公告 ----------
+
+    @Test
+    void notificationPreviewDeduplicatesBoundAccountsAndDoesNotWrite() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        int batchesBefore = seedJdbc.queryForObject("SELECT count(*) FROM owner_notification_batch", Integer.class);
+        MvcResult result = mockMvc.perform(post("/api/v1/owner-notification-batches/preview")
+                        .with(withXsrf(admin)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"电梯检修\",\"content\":\"本周五检修\","
+                                + "\"audience\":{\"scope\":\"COMMUNITY\"}}"))
+                .andExpect(status().isOk()).andReturn();
+
+        JsonNode preview = readJson(result);
+        assertEquals(2, preview.get("recipientCount").asInt(), "多套房屋的同一账号只出现一次");
+        assertEquals(2, preview.get("recipients").size());
+        String response = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertTrue(!response.contains(OWNER_A_PHONE) && !response.contains(OWNER_B_PHONE),
+                "预览不能返回业主手机号");
+        assertEquals(batchesBefore, seedJdbc.queryForObject("SELECT count(*) FROM owner_notification_batch", Integer.class),
+                "预览不得写公告批次");
+
+        Auth customerService = authenticate(CS_USERNAME, CS_PASSWORD);
+        mockMvc.perform(post("/api/v1/owner-notification-batches/preview").with(withXsrf(customerService))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"电梯检修\",\"content\":\"本周五检修\","
+                                + "\"audience\":{\"scope\":\"COMMUNITY\"}}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void notificationSubmissionIsAtomicAndSameIdempotencyKeyReplaysTheAcceptedBatch() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        String draft = "{\"title\":\"电梯检修\",\"content\":\"本周五检修\","
+                + "\"audience\":{\"scope\":\"COMMUNITY\"}}";
+        JsonNode preview = readJson(mockMvc.perform(post("/api/v1/owner-notification-batches/preview")
+                        .with(withXsrf(admin)).contentType(MediaType.APPLICATION_JSON).content(draft))
+                .andExpect(status().isOk()).andReturn());
+        String submit = "{\"title\":\"电梯检修\",\"content\":\"本周五检修\","
+                + "\"audience\":{\"scope\":\"COMMUNITY\"},\"previewFingerprint\":\""
+                + preview.get("previewFingerprint").asText() + "\"}";
+        String key = "c09-idempotency-key-01";
+
+        MvcResult accepted = mockMvc.perform(post("/api/v1/owner-notification-batches")
+                        .with(withXsrf(admin)).header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON).content(submit))
+                .andExpect(status().isAccepted()).andReturn();
+        JsonNode batch = readJson(accepted);
+        assertEquals("false", accepted.getResponse().getHeader("Idempotency-Replayed"));
+        assertEquals("RUNNING", batch.get("status").asText());
+        assertEquals(2, batch.get("pendingCount").asInt());
+
+        MvcResult replay = mockMvc.perform(post("/api/v1/owner-notification-batches")
+                        .with(withXsrf(admin)).header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON).content(submit))
+                .andExpect(status().isAccepted()).andReturn();
+        assertEquals("true", replay.getResponse().getHeader("Idempotency-Replayed"));
+        assertEquals(batch.get("id").asText(), readJson(replay).get("id").asText());
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM owner_notification_batch", Integer.class));
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM workflow_task WHERE type='owner_notification_batch'", Integer.class));
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM audit_event "
+                + "WHERE action='OWNER_NOTIFICATION_BATCH_CREATED'", Integer.class));
+
+        workerDispatcher.poll();
+        MvcResult completed = mockMvc.perform(get("/api/v1/owner-notification-batches/" + batch.get("id").asText())
+                        .with(withXsrf(admin)))
+                .andExpect(status().isOk()).andReturn();
+        JsonNode finished = readJson(completed);
+        assertEquals("COMPLETED", finished.get("status").asText());
+        assertEquals(2, finished.get("sentCount").asInt());
+        assertEquals(0, finished.get("pendingCount").asInt());
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM audit_event "
+                + "WHERE action='OWNER_NOTIFICATION_BATCH_COMPLETED'", Integer.class));
+
+        Auth owner = authenticateOwner(OWNER_A_PHONE, OWNER_PASSWORD);
+        JsonNode inbox = readJson(mockMvc.perform(get("/api/v1/owner/notices").with(withXsrf(owner)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(1, inbox.get("total").asInt());
+        assertEquals("电梯检修", inbox.get("items").get(0).get("title").asText());
+    }
+
+    @Test
+    void ownerNoticesOnlyReturnsTheAuthenticatedAccountsSentItems() throws Exception {
+        UUID batchId = UUID.randomUUID();
+        UUID adminId = seedJdbc.queryForObject("SELECT id FROM internal_account WHERE username=?", UUID.class,
+                ADMIN_USERNAME);
+        seedJdbc.update("INSERT INTO owner_notification_batch(id,tenant_id,community_id,created_by,idempotency_key,"
+                        + "request_hash,scope_type,scope_ids,title,content,preview_fingerprint,status,recipient_count,accepted_at,completed_at) "
+                        + "VALUES(?,?,?,?,?,repeat('a',64),'COMMUNITY','[]'::jsonb,'维修通知','请查看',repeat('b',64),'COMPLETED',2,NOW(),NOW())",
+                batchId, UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID), adminId,
+                "seed-" + batchId);
+        for (String accountId : List.of(ACCOUNT_A_ID, ACCOUNT_B_ID2)) {
+            seedJdbc.update("INSERT INTO owner_notification_batch_item(id,tenant_id,community_id,batch_id,"
+                            + "owner_account_id,status,processed_at) VALUES(?,?,?,?,?,'SENT',NOW())",
+                    UUID.randomUUID(), UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID), batchId,
+                    UUID.fromString(accountId));
+        }
+
+        Auth owner = authenticateOwner(OWNER_A_PHONE, OWNER_PASSWORD);
+        MvcResult result = mockMvc.perform(get("/api/v1/owner/notices").with(withXsrf(owner)))
+                .andExpect(status().isOk()).andReturn();
+        JsonNode page = readJson(result);
+        assertEquals(1, page.get("total").asInt());
+        assertEquals("维修通知", page.get("items").get(0).get("title").asText());
+        assertTrue(!result.getResponse().getContentAsString(StandardCharsets.UTF_8).contains(ACCOUNT_B_ID2),
+                "本人收件箱不能暴露其他账号的收件项");
     }
 
     private String hash(String password) {
@@ -430,11 +545,18 @@ class OwnerPortalIntegrationTest {
         Auth owner = authenticateOwner(OWNER_NO_BINDING_PHONE, OWNER_PASSWORD);
         Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
         String newPhone = "13800000011";
+        int auditsBefore = ownerAccountAuditCount(ACCOUNT_NO_BINDING_ID);
 
         mockMvc.perform(put("/api/v1/owner-accounts/" + ACCOUNT_NO_BINDING_ID).with(withXsrf(admin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"phone\":\"" + newPhone + "\"}"))
                 .andExpect(status().isOk());
+
+        assertEquals(auditsBefore + 1, ownerAccountAuditCount(ACCOUNT_NO_BINDING_ID));
+        String auditContext = ownerAccountAuditContext(ACCOUNT_NO_BINDING_ID);
+        assertTrue(auditContext.contains("phone"));
+        assertTrue(!auditContext.contains(OWNER_NO_BINDING_PHONE) && !auditContext.contains(newPhone),
+                "审计不得保存新旧手机号");
 
         // 登录标识变更：旧会话撤销（BR-005），旧手机号不能登录，新手机号可以
         mockMvc.perform(get("/api/v1/auth/owner/me").with(withXsrf(owner)))
@@ -443,10 +565,104 @@ class OwnerPortalIntegrationTest {
         assertEquals(200, ownerLogin(newPhone, OWNER_PASSWORD).getResponse().getStatus());
 
         // 改回他人手机号 → 409（Tenant 内唯一）
+        int auditsBeforeDuplicate = ownerAccountAuditCount(ACCOUNT_NO_BINDING_ID);
         mockMvc.perform(put("/api/v1/owner-accounts/" + ACCOUNT_NO_BINDING_ID).with(withXsrf(admin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"phone\":\"" + OWNER_A_PHONE + "\"}"))
                 .andExpect(status().isConflict());
+        assertEquals(auditsBeforeDuplicate, ownerAccountAuditCount(ACCOUNT_NO_BINDING_ID));
+    }
+
+    @Test
+    void invalidPhoneReturnsBadRequestWithoutAudit() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        int auditsBefore = ownerAccountAuditCount(ACCOUNT_NO_BINDING_ID);
+        mockMvc.perform(put("/api/v1/owner-accounts/" + ACCOUNT_NO_BINDING_ID).with(withXsrf(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phone\":\"12345\"}"))
+                .andExpect(status().isBadRequest());
+        assertEquals(OWNER_NO_BINDING_PHONE, ownerAccountPhone(ACCOUNT_NO_BINDING_ID));
+        assertEquals(auditsBefore, ownerAccountAuditCount(ACCOUNT_NO_BINDING_ID));
+    }
+
+    @Test
+    void otherInternalRoleCannotEditOwnerPhone() throws Exception {
+        seedJdbc.update("DELETE FROM role_assignment WHERE account_id = "
+                + "(SELECT id FROM internal_account WHERE username = ?)", CS_USERNAME);
+        seedJdbc.update("INSERT INTO role_assignment (id, account_id, tenant_id, role) "
+                        + "VALUES (?, (SELECT id FROM internal_account WHERE username = ?), ?, 'ROLE-003')",
+                UUID.randomUUID(), CS_USERNAME, UUID.fromString(SEED_TENANT_ID));
+        Auth manager = authenticate(CS_USERNAME, CS_PASSWORD);
+        int auditsBefore = ownerAccountAuditCount(ACCOUNT_NO_BINDING_ID);
+        mockMvc.perform(put("/api/v1/owner-accounts/" + ACCOUNT_NO_BINDING_ID).with(withXsrf(manager))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phone\":\"13800000014\"}"))
+                .andExpect(status().isForbidden());
+        assertEquals(OWNER_NO_BINDING_PHONE, ownerAccountPhone(ACCOUNT_NO_BINDING_ID));
+        assertEquals(auditsBefore, ownerAccountAuditCount(ACCOUNT_NO_BINDING_ID));
+    }
+
+    @Test
+    void samePhoneUpdateDoesNotChangeSessionOrAppendAudit() throws Exception {
+        Auth owner = authenticateOwner(OWNER_NO_BINDING_PHONE, OWNER_PASSWORD);
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        int auditsBefore = ownerAccountAuditCount(ACCOUNT_NO_BINDING_ID);
+
+        mockMvc.perform(put("/api/v1/owner-accounts/" + ACCOUNT_NO_BINDING_ID).with(withXsrf(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phone\":\"" + OWNER_NO_BINDING_PHONE + "\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/auth/owner/me").with(withXsrf(owner)))
+                .andExpect(status().isOk());
+        assertEquals(auditsBefore, ownerAccountAuditCount(ACCOUNT_NO_BINDING_ID));
+    }
+
+    @Test
+    void role002CanEditOwnerPhone() throws Exception {
+        Auth customerService = authenticate(CS_USERNAME, CS_PASSWORD);
+        int auditsBefore = ownerAccountAuditCount(ACCOUNT_NO_BINDING_ID);
+        mockMvc.perform(put("/api/v1/owner-accounts/" + ACCOUNT_NO_BINDING_ID).with(withXsrf(customerService))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phone\":\"13800000012\"}"))
+                .andExpect(status().isOk());
+        assertEquals(auditsBefore + 1, ownerAccountAuditCount(ACCOUNT_NO_BINDING_ID));
+    }
+
+    @Test
+    void sessionOrAuditFailureRollsBackOwnerPhoneAndSessionDeletion() throws Exception {
+        Auth owner = authenticateOwner(OWNER_NO_BINDING_PHONE, OWNER_PASSWORD);
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        int auditsBefore = ownerAccountAuditCount(ACCOUNT_NO_BINDING_ID);
+        installFailureTrigger("spring_session", "fail_owner_session_revoke", "fail_owner_session_revoke_fn",
+                "DELETE", OWNER_NO_BINDING_PHONE);
+        try {
+            mockMvc.perform(put("/api/v1/owner-accounts/" + ACCOUNT_NO_BINDING_ID).with(withXsrf(admin))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"phone\":\"13800000013\"}"))
+                    .andExpect(status().isInternalServerError());
+            assertEquals(OWNER_NO_BINDING_PHONE, ownerAccountPhone(ACCOUNT_NO_BINDING_ID));
+            assertEquals(auditsBefore, ownerAccountAuditCount(ACCOUNT_NO_BINDING_ID));
+            mockMvc.perform(get("/api/v1/auth/owner/me").with(withXsrf(owner)))
+                    .andExpect(status().isOk());
+        } finally {
+            dropFailureTrigger("spring_session", "fail_owner_session_revoke", "fail_owner_session_revoke_fn");
+        }
+
+        installFailureTrigger("audit_event", "fail_owner_account_audit", "fail_owner_account_audit_fn",
+                "INSERT", "OWNER_ACCOUNT_UPDATED");
+        try {
+            mockMvc.perform(put("/api/v1/owner-accounts/" + ACCOUNT_NO_BINDING_ID).with(withXsrf(admin))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"phone\":\"13800000013\"}"))
+                    .andExpect(status().isInternalServerError());
+            assertEquals(OWNER_NO_BINDING_PHONE, ownerAccountPhone(ACCOUNT_NO_BINDING_ID));
+            assertEquals(auditsBefore, ownerAccountAuditCount(ACCOUNT_NO_BINDING_ID));
+            mockMvc.perform(get("/api/v1/auth/owner/me").with(withXsrf(owner)))
+                    .andExpect(status().isOk());
+        } finally {
+            dropFailureTrigger("audit_event", "fail_owner_account_audit", "fail_owner_account_audit_fn");
+        }
     }
 
     @Test
@@ -670,5 +886,40 @@ class OwnerPortalIntegrationTest {
     private JsonNode readJson(MvcResult result) throws Exception {
         return objectMapper.readTree(
                 result.getResponse().getContentAsString(StandardCharsets.UTF_8));
+    }
+
+    private int ownerAccountAuditCount(String ownerAccountId) {
+        return seedJdbc.queryForObject(
+                "SELECT COUNT(*) FROM audit_event WHERE action = 'OWNER_ACCOUNT_UPDATED' "
+                        + "AND business_domain = 'IDENTITY' AND actor_type = 'STAFF' "
+                        + "AND object_type = 'owner_account' AND result = 'SUCCESS' AND object_id = ?::uuid",
+                Integer.class, ownerAccountId);
+    }
+
+    private String ownerAccountAuditContext(String ownerAccountId) {
+        return seedJdbc.queryForObject(
+                "SELECT context::text FROM audit_event WHERE action = 'OWNER_ACCOUNT_UPDATED' AND object_id = ?::uuid "
+                        + "ORDER BY occurred_at DESC LIMIT 1",
+                String.class, ownerAccountId);
+    }
+
+    private String ownerAccountPhone(String ownerAccountId) {
+        return seedJdbc.queryForObject("SELECT phone FROM owner_account WHERE id = ?::uuid", String.class,
+                ownerAccountId);
+    }
+
+    private void installFailureTrigger(String table, String trigger, String function, String operation,
+                                       String failureValue) {
+        seedJdbc.execute("CREATE FUNCTION " + function + "() RETURNS trigger AS $$ BEGIN "
+                + "IF " + ("DELETE".equals(operation) ? "OLD.principal_name" : "NEW.action")
+                + " = '" + failureValue + "' THEN RAISE EXCEPTION 'forced test failure'; END IF; "
+                + "RETURN NEW; END; $$ LANGUAGE plpgsql");
+        seedJdbc.execute("CREATE TRIGGER " + trigger + " BEFORE " + operation + " ON " + table
+                + " FOR EACH ROW EXECUTE FUNCTION " + function + "()");
+    }
+
+    private void dropFailureTrigger(String table, String trigger, String function) {
+        seedJdbc.execute("DROP TRIGGER IF EXISTS " + trigger + " ON " + table);
+        seedJdbc.execute("DROP FUNCTION IF EXISTS " + function + "()");
     }
 }

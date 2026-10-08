@@ -42,6 +42,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -622,6 +623,384 @@ class ImportIntegrationTest {
         assertEquals("INVALID", rerun.get("status").asText(), "重跑结果一致");
         assertEquals(errors, count("import_error", "batch_id = '" + batchId + "'"),
                 "重跑错误集一致（不叠加不丢失）");
+    }
+
+    // ---------- TEST-IMP-003：导入批次历史（10.b，FR-ADM-012/AC-045） ----------
+
+    @Test
+    void importHistoryReturnsWhitelistMetadataWithFullCounts() throws Exception {
+        // 7 批次覆盖六状态；CONFIRMED 两条同 createdAt（并列键排序）；
+        // createdAt 递增插入，最新为 FAILED
+        Instant base = Instant.now().minusSeconds(600);
+        insertBatch("UPLOADED", base, null, null);
+        insertBatch("VALIDATING", base.plusSeconds(10), null, null);
+        insertBatch("INVALID", base.plusSeconds(20), null, null);
+        insertBatch("READY", base.plusSeconds(30), null, null);
+        Instant tieAt = base.plusSeconds(40);
+        UUID tieA = insertBatch("CONFIRMED", tieAt, tieAt,
+                "{\"created\":3,\"updated\":1,\"conflicts\":0}");
+        UUID tieB = insertBatch("CONFIRMED", tieAt, tieAt,
+                "{\"created\":1,\"updated\":0,\"conflicts\":2}");
+        UUID newest = insertBatch("FAILED", base.plusSeconds(50), null, null);
+
+        // 第一页 limit=2：total/counts 覆盖全量 7 批次，不随页变化
+        JsonNode page = listHistory("offset=0&limit=2");
+        assertEquals(7, page.get("total").asInt(), "total 为全量批次数");
+        assertEquals(0, page.get("offset").asInt());
+        assertEquals(2, page.get("limit").asInt());
+        JsonNode counts = page.get("statusCounts");
+        assertEquals(1, counts.get("UPLOADED").asInt());
+        assertEquals(1, counts.get("VALIDATING").asInt());
+        assertEquals(1, counts.get("INVALID").asInt());
+        assertEquals(1, counts.get("READY").asInt());
+        assertEquals(2, counts.get("CONFIRMED").asInt(), "状态计数覆盖全部保留批次");
+        assertEquals(1, counts.get("FAILED").asInt());
+
+        // items：最新 FAILED 先；CONFIRMED 并列组按 id DESC（与 DB 声明排序一致）
+        JsonNode items = page.get("items");
+        assertEquals(2, items.size());
+        assertEquals("FAILED", items.get(0).get("status").asText());
+        assertEquals(newest.toString(), items.get(0).get("id").asText());
+        List<String> expectedTieOrder = seedJdbc.queryForList(
+                "SELECT id::text FROM import_batch WHERE id IN (?, ?) ORDER BY id DESC",
+                String.class, UUID.fromString(tieA.toString()), UUID.fromString(tieB.toString()));
+        assertEquals(expectedTieOrder.get(0), items.get(1).get("id").asText(),
+                "createdAt 并列时按 id DESC");
+
+        // 白名单字段：无 fileName/taskId/objectKey/createdBy/version
+        List<String> fieldNames = new ArrayList<>(items.get(0).propertyNames());
+        assertEquals(List.of("id", "templateVersion", "status", "totalRows", "validRows",
+                "errorCount", "summary", "createdAt", "confirmedAt"), fieldNames,
+                "历史条目仅含白名单字段");
+
+        // 翻页：total/counts 不随 offset 改变；并列组次序与 DB 期望序一致
+        JsonNode page2 = listHistory("offset=2&limit=4");
+        assertEquals(7, page2.get("total").asInt(), "offset=2 时 total 仍为全量");
+        assertEquals(2, page2.get("statusCounts").get("CONFIRMED").asInt(),
+                "状态计数不随分页改变");
+        JsonNode page2Items = page2.get("items");
+        assertEquals(4, page2Items.size());
+        List<String> expectedPage2 = seedJdbc.queryForList(
+                "SELECT id::text FROM import_batch WHERE tenant_id = ? AND community_id = ?"
+                        + " ORDER BY created_at DESC, id DESC LIMIT 4 OFFSET 2",
+                String.class, UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID));
+        List<String> actualPage2 = new ArrayList<>();
+        page2Items.valueStream().forEach(n -> actualPage2.add(n.get("id").asText()));
+        assertEquals(expectedPage2, actualPage2, "翻页顺序与声明排序一致");
+
+        // summary 为既有汇总解析：两条 CONFIRMED 的 (created, conflicts) 组合不依赖随机 id 序
+        JsonNode secondConfirmed = page2Items.valueStream()
+                .filter(n -> n.get("status").asText().equals("CONFIRMED"))
+                .findFirst().orElseThrow();
+        var summaryPairs = new java.util.HashSet<String>();
+        for (JsonNode node : List.of(items.get(1), secondConfirmed)) {
+            summaryPairs.add(node.get("summary").get("created").asInt()
+                    + ":" + node.get("summary").get("conflicts").asInt());
+        }
+        assertEquals(java.util.Set.of("3:0", "1:2"), summaryPairs,
+                "summary 为既有汇总 JSONB 解析");
+        assertFalse(items.get(1).get("confirmedAt").isNull(), "CONFIRMED 有确认时间");
+    }
+
+    @Test
+    void importHistoryEmptyReturnsZeroCounts() throws Exception {
+        JsonNode page = listHistory("offset=0&limit=20");
+        assertEquals(0, page.get("total").asInt());
+        assertTrue(page.get("items").isEmpty(), "空态 items 为空数组");
+        JsonNode counts = page.get("statusCounts");
+        for (String s : List.of("UPLOADED", "VALIDATING", "INVALID", "READY", "CONFIRMED", "FAILED")) {
+            assertEquals(0, counts.get(s).asInt(), "空态 " + s + " 显式为 0");
+        }
+    }
+
+    @Test
+    void importHistoryExcludesOtherTenantBatches() throws Exception {
+        // 本社区 2 个批次 + 租户 B 1 个批次：total 与计数只含本 Tenant/Community
+        Instant now = Instant.now();
+        insertBatch("READY", now, null, null);
+        insertBatch("FAILED", now.minusSeconds(5), null, null);
+        seedJdbc.update("DELETE FROM community WHERE tenant_id = ?",
+                UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd"));
+        seedJdbc.update("DELETE FROM tenant WHERE id = ?",
+                UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd"));
+        seedJdbc.update("INSERT INTO tenant (id, name, status) VALUES (?, '租户 B', 'ACTIVE')",
+                UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd"));
+        seedJdbc.update("INSERT INTO community (id, tenant_id, name, status) VALUES (?, ?, 'B 小区', 'ACTIVE')",
+                UUID.fromString("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"),
+                UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd"));
+        insertBatch("dddddddd-dddd-dddd-dddd-dddddddddddd",
+                "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee",
+                "CONFIRMED", now, now, null);
+
+        JsonNode page = listHistory("offset=0&limit=20");
+        assertEquals(2, page.get("total").asInt(), "跨租户批次绝不出现");
+        assertEquals(1, page.get("statusCounts").get("READY").asInt());
+        assertEquals(0, page.get("statusCounts").get("CONFIRMED").asInt(), "租户 B 的 CONFIRMED 不计入");
+    }
+
+    @Test
+    void importHistoryRejectsInvalidPagination() throws Exception {
+        // 契约 LimitParam：1..100；offset ≥ 0；越界 400
+        mockMvc.perform(get("/api/v1/imports?offset=0&limit=101").with(withXsrf(admin)))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/v1/imports?offset=0&limit=0").with(withXsrf(admin)))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/v1/imports?offset=-1&limit=20").with(withXsrf(admin)))
+                .andExpect(status().isBadRequest());
+    }
+
+    /** 超级用户插入历史批次夹具（状态/时间可控；不走向导链路）。 */
+    private UUID insertBatch(String status, Instant createdAt, Instant confirmedAt,
+                             String summaryJson) {
+        return insertBatch(SEED_TENANT_ID, SEED_COMMUNITY_ID, status, createdAt, confirmedAt,
+                summaryJson);
+    }
+
+    private UUID insertBatch(String tenantId, String communityId, String status,
+                             Instant createdAt, Instant confirmedAt, String summaryJson) {
+        UUID id = UUID.randomUUID();
+        seedJdbc.update("INSERT INTO import_batch (id, tenant_id, community_id, file_name,"
+                        + " template_version, status, object_key, total_rows, valid_rows, error_count,"
+                        + " summary, created_at, confirmed_at)"
+                        + " VALUES (?, ?, ?, 'probe.xlsx', 'I1', ?, 'tenant/probe/imports/probe.xlsx',"
+                        + " 4, 3, 1, COALESCE(?::jsonb, '{}'::jsonb), ?, ?)",
+                id, UUID.fromString(tenantId), UUID.fromString(communityId), status,
+                summaryJson, java.sql.Timestamp.from(createdAt),
+                confirmedAt == null ? null : java.sql.Timestamp.from(confirmedAt));
+        return id;
+    }
+
+    private JsonNode listHistory(String query) throws Exception {
+        MvcResult result = mockMvc.perform(get("/api/v1/imports?" + query).with(withXsrf(admin)))
+                .andExpect(status().isOk()).andReturn();
+        return readJson(result);
+    }
+
+    // ---------- P016-B03-DEFECT：错误列表分页越界 400（listImportErrors） ----------
+
+    @Test
+    void importErrorsPaginationRejectsOutOfRangeWith400() throws Exception {
+        // 夹具：含错误行的 INVALID 批次（非空批次，排除 404 掩盖；同款构造见 blockingErrors 用例）
+        byte[] filled = fillTemplate(downloadTemplate(), List.of(
+                new RowData("分页楼", "P-01", "P-101", "-5", "", "王五", "13800000003", "N"))); // INVALID_AREA
+        JsonNode batch = uploadAndDriveTo(filled, "err-pagination.xlsx", "INVALID");
+        String batchId = batch.get("id").asText();
+        assertEquals(1, batch.get("errorCount").asInt(), "夹具含 1 条真实错误行");
+
+        // 越界负例：契约 offset >= 0、limit 1..100，越界返回 400 VALIDATION_FAILED（修复前为 500）
+        for (String query : List.of("offset=-1&limit=20", "offset=0&limit=0", "offset=0&limit=101")) {
+            MvcResult result = mockMvc.perform(
+                            get("/api/v1/imports/" + batchId + "/errors?" + query).with(withXsrf(admin)))
+                    .andExpect(status().isBadRequest()).andReturn();
+            assertEquals("VALIDATION_FAILED", readJson(result).get("code").asText(),
+                    "越界参数必须返回契约参数错误：" + query);
+        }
+
+        // 合法边界正例：既有行为不变
+        JsonNode limitOne = readJson(mockMvc.perform(
+                        get("/api/v1/imports/" + batchId + "/errors?offset=0&limit=1").with(withXsrf(admin)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(0, limitOne.get("offset").asInt());
+        assertEquals(1, limitOne.get("limit").asInt());
+        assertEquals(1, limitOne.get("total").asInt(), "total 为错误行总数");
+        assertEquals(1, limitOne.get("items").size());
+        assertFalse(limitOne.get("items").get(0).get("code").asText().isBlank(), "错误行真实存在");
+
+        JsonNode upperBound = readJson(mockMvc.perform(
+                        get("/api/v1/imports/" + batchId + "/errors?offset=0&limit=100").with(withXsrf(admin)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(0, upperBound.get("offset").asInt());
+        assertEquals(100, upperBound.get("limit").asInt(), "limit=100 合法上界不误伤");
+        assertEquals(1, upperBound.get("total").asInt());
+        assertEquals(1, upperBound.get("items").size(), "上界请求返回全部错误行");
+
+        JsonNode defaults = readJson(mockMvc.perform(get("/api/v1/imports/" + batchId + "/errors")
+                        .with(withXsrf(admin)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(0, defaults.get("offset").asInt(), "默认 offset=0");
+        assertEquals(20, defaults.get("limit").asInt(), "默认 limit=20 语义不变");
+        assertEquals(1, defaults.get("total").asInt());
+        assertEquals(1, defaults.get("items").size());
+    }
+
+    // ---------- TEST-IMP-003：固定模板映射预检（10.c，FR-ADM-007/AC-046） ----------
+
+    private static final String[] V1_HEADERS = {
+            "楼栋名称*", "楼栋编码", "房屋编号*", "面积*", "备注", "联系人姓名*", "手机号*", "主要缴费责任人(Y/N)"
+    };
+
+    @Test
+    void previewMappingAcceptsExactV1Template() throws Exception {
+        long auditBefore = count("audit_event", "");
+
+        JsonNode preview = previewMappingOk(downloadTemplate(), "template.xlsx");
+
+        assertTrue(preview.get("supported").asBoolean(), "精确模板必须支持");
+        assertEquals("v1", preview.get("templateVersion").asText());
+        JsonNode columns = preview.get("columns");
+        assertEquals(8, columns.size(), "固定 8 列");
+        for (JsonNode col : columns) {
+            assertTrue(col.get("matched").asBoolean(), "列 " + col.get("index").asText() + " 应匹配");
+        }
+        assertEquals(1, columns.get(0).get("index").asInt());
+        assertEquals("楼栋名称*", columns.get(0).get("expectedHeader").asText());
+        assertEquals(8, columns.get(7).get("index").asInt());
+        assertEquals(0, preview.get("issues").size(), "精确模板无问题码");
+
+        assertNoPreviewSideEffects(auditBefore);
+    }
+
+    @Test
+    void previewMappingRejectsHeaderDeviationsWithoutEchoingUserHeaders() throws Exception {
+        // 改名：响应不得回显用户原始表头（含敏感字样）
+        JsonNode renamed = previewMappingOk(
+                buildHeaderRow(standardCells(0, "机密改名列")), "rename.xlsx");
+        assertUnsupportedHeaders(renamed, "改名");
+        assertFalse(renamed.toString().contains("机密改名列"), "响应不得回显用户原始表头");
+
+        // 缺列（房屋编号*）
+        Map<Integer, String> missing = standardCells();
+        missing.remove(2);
+        assertUnsupportedHeaders(previewMappingOk(buildHeaderRow(missing), "missing.xlsx"), "缺列");
+
+        // 重排前两列
+        Map<Integer, String> reordered = standardCells();
+        reordered.put(0, V1_HEADERS[1]);
+        reordered.put(1, V1_HEADERS[0]);
+        assertUnsupportedHeaders(previewMappingOk(buildHeaderRow(reordered), "reorder.xlsx"), "重排");
+
+        // 重复列
+        Map<Integer, String> duplicated = standardCells();
+        duplicated.put(1, V1_HEADERS[0]);
+        assertUnsupportedHeaders(previewMappingOk(buildHeaderRow(duplicated), "duplicate.xlsx"), "重复列");
+
+        // 额外列（I1 之后的 J 列）
+        Map<Integer, String> extra = standardCells();
+        extra.put(9, "额外列");
+        assertUnsupportedHeaders(previewMappingOk(buildHeaderRow(extra), "extra.xlsx"), "额外列");
+    }
+
+    @Test
+    void previewMappingRejectsUnsupportedTemplateVersion() throws Exception {
+        Map<Integer, String> cells = standardCells();
+        cells.put(8, "v2");
+
+        JsonNode preview = previewMappingOk(buildHeaderRow(cells), "v2.xlsx");
+
+        assertFalse(preview.get("supported").asBoolean(), "非 v1 版本不支持");
+        assertEquals("v2", preview.get("templateVersion").asText());
+        assertTrue(issueCodes(preview).contains("TEMPLATE_VERSION_UNSUPPORTED"));
+        for (JsonNode col : preview.get("columns")) {
+            assertTrue(col.get("matched").asBoolean(), "列头本身匹配，仅版本不支持");
+        }
+    }
+
+    @Test
+    void previewMappingRejectsInvalidFilesWith400() throws Exception {
+        long auditBefore = count("audit_event", "");
+
+        assertPreviewInvalid(new MockMultipartFile("file", "empty.xlsx", XLSX_MIME, new byte[0]));
+        assertPreviewInvalid(new MockMultipartFile("file", "template.csv", XLSX_MIME,
+                downloadTemplate()));
+        assertPreviewInvalid(new MockMultipartFile("file", "fake.xlsx", XLSX_MIME,
+                "not-an-xlsx".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        assertPreviewInvalid(new MockMultipartFile("file", "huge.xlsx", XLSX_MIME,
+                new byte[10 * 1024 * 1024 + 1]));
+        assertPreviewInvalid(new MockMultipartFile("file", "corrupt.xlsx", XLSX_MIME,
+                new byte[]{0x50, 0x4B, 0x03, 0x04, 0, 0, 0, 0}));
+
+        assertNoPreviewSideEffects(auditBefore);
+    }
+
+    @Test
+    void uploadRejectsUnsupportedTemplateBeforeAnyPersistentSideEffect() throws Exception {
+        // 绕过前端直接上传“改名”模板：400 UNSUPPORTED_TEMPLATE，对象存储/批次/任务零新增
+        MockMultipartFile bad = new MockMultipartFile("file", "bad.xlsx", XLSX_MIME,
+                buildHeaderRow(standardCells(0, "改名列")));
+        MvcResult rejected = mockMvc.perform(multipart("/api/v1/imports").file(bad).with(withXsrf(admin)))
+                .andExpect(status().isBadRequest()).andReturn();
+        assertEquals("UNSUPPORTED_TEMPLATE", readJson(rejected).get("code").asText());
+        assertEquals(0, count("import_batch", ""), "不支持模板不得创建批次");
+        assertEquals(0, count("workflow_task", ""), "不支持模板不得入队校验任务");
+        assertTrue(objectStore.isEmpty(), "不支持模板不得写对象存储");
+
+        // 对照：精确模板仍可正常上传（202 + 批次）
+        MockMultipartFile ok = new MockMultipartFile("file", "ok.xlsx", XLSX_MIME, downloadTemplate());
+        mockMvc.perform(multipart("/api/v1/imports").file(ok).with(withXsrf(admin)))
+                .andExpect(status().isAccepted());
+        assertEquals(1, count("import_batch", ""), "精确模板正常创建批次");
+    }
+
+    private JsonNode previewMappingOk(byte[] xlsx, String fileName) throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", fileName, XLSX_MIME, xlsx);
+        MvcResult result = mockMvc.perform(multipart("/api/v1/imports/mapping-preview").file(file)
+                        .with(withXsrf(admin)))
+                .andExpect(status().isOk()).andReturn();
+        return readJson(result);
+    }
+
+    private void assertPreviewInvalid(MockMultipartFile file) throws Exception {
+        MvcResult result = mockMvc.perform(multipart("/api/v1/imports/mapping-preview").file(file)
+                        .with(withXsrf(admin)))
+                .andExpect(status().isBadRequest()).andReturn();
+        assertEquals("INVALID_FILE", readJson(result).get("code").asText(),
+                "非法文件必须返回 INVALID_FILE：" + file.getOriginalFilename());
+    }
+
+    private void assertUnsupportedHeaders(JsonNode preview, String label) {
+        assertFalse(preview.get("supported").asBoolean(), label + " 必须 supported=false");
+        assertEquals(8, preview.get("columns").size(), label + " 仍返回固定 8 列");
+        assertTrue(issueCodes(preview).contains("HEADERS_MISMATCH"), label + " 必须含 HEADERS_MISMATCH");
+    }
+
+    private static List<String> issueCodes(JsonNode preview) {
+        List<String> codes = new ArrayList<>();
+        preview.get("issues").valueStream().forEach(n -> codes.add(n.asText()));
+        return codes;
+    }
+
+    /** 预检零副作用：不写批次/任务/错误/审计，不落对象存储，不改台账。 */
+    private void assertNoPreviewSideEffects(long auditBefore) {
+        assertEquals(0, count("import_batch", ""), "预检不得创建批次");
+        assertEquals(0, count("workflow_task", ""), "预检不得创建任务");
+        assertEquals(0, count("import_error", ""), "预检不得写错误");
+        assertTrue(objectStore.isEmpty(), "预检不得写对象存储");
+        assertEquals(auditBefore, count("audit_event", ""), "预检不得写 AuditEvent");
+        assertEquals(0, count("building", ""), "预检不得写台账");
+        assertEquals(0, count("property_unit", ""));
+        assertEquals(0, count("owner_contact", ""));
+    }
+
+    private Map<Integer, String> standardCells() {
+        return standardCells(null, null);
+    }
+
+    private Map<Integer, String> standardCells(Integer index, String value) {
+        Map<Integer, String> cells = new HashMap<>();
+        for (int i = 0; i < V1_HEADERS.length; i++) {
+            cells.put(i, V1_HEADERS[i]);
+        }
+        cells.put(8, "v1");
+        if (index != null) {
+            cells.put(index, value);
+        }
+        return cells;
+    }
+
+    /** 构造只含表头行的 xlsx（可注入改名/缺列/重排/重复/额外列/版本异常）。 */
+    private byte[] buildHeaderRow(Map<Integer, String> cells) throws Exception {
+        try (Workbook wb = new XSSFWorkbook();
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = wb.createSheet("台账导入");
+            Row row = sheet.createRow(0);
+            for (Map.Entry<Integer, String> entry : cells.entrySet()) {
+                if (entry.getValue() != null) {
+                    row.createCell(entry.getKey()).setCellValue(entry.getValue());
+                }
+            }
+            wb.write(out);
+            return out.toByteArray();
+        }
     }
 
     // ---------- 辅助 ----------

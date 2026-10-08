@@ -87,6 +87,8 @@ public class FailedTaskQueryService {
                 ft.getStatus(),
                 ft.getAttempts() != null ? ft.getAttempts() : 0,
                 ft.getMaxAttempts() != null ? ft.getMaxAttempts() : 10,
+                ft.getManualRetryCount() != null ? ft.getManualRetryCount() : 0,
+                ft.getManualRetryLimit() != null ? ft.getManualRetryLimit() : 0,
                 ft.getLastErrorCode(),
                 ft.getLastErrorMessage(),
                 ft.getRetryable() != null && ft.getRetryable(),

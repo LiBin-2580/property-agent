@@ -178,7 +178,12 @@ public class FailedTaskRetryService {
             throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST, "该失败任务不可重试");
         }
 
-        if (ft.getAttempts() != null && ft.getMaxAttempts() != null
+        boolean batchManualRetry = FailedTask.SOURCE_TYPE_WORKFLOW_TASK.equals(ft.getSourceType())
+                && "batch_work_order_assignment".equals(ft.getTaskType())
+                && ft.getManualRetryLimit() != null && ft.getManualRetryLimit() == 3
+                && ft.getManualRetryCount() != null
+                && ft.getManualRetryCount() < ft.getManualRetryLimit();
+        if (!batchManualRetry && ft.getAttempts() != null && ft.getMaxAttempts() != null
                 && ft.getAttempts() >= ft.getMaxAttempts()) {
             throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST, "已达到最大重试次数");
         }

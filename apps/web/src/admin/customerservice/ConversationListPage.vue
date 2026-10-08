@@ -2,9 +2,10 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { listConversations, type ConversationStatus, type ConversationControlState, type ConversationSummaryResponse } from '@property-agent/api-client'
+import { listConversations, getConversationStatistics, type ConversationStatus, type ConversationControlStateFilter, type ConversationSummaryResponse, type ConversationStatisticsResponse } from '@property-agent/api-client'
 import { errorMessage } from '@/shared/api/errors'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
+import { buildSummaryStats, buildSourceSlices, buildStatsMeta } from './conversationStats'
 
 const STATUS_TEXT: Record<string, string> = {
   OPEN: '待处理',
@@ -42,18 +43,51 @@ const page = ref(1)
 const pageSize = 20
 
 const filterStatus = ref<ConversationStatus | ''>('')
-const filterControl = ref<ConversationControlState | ''>('')
+const filterControl = ref<ConversationControlStateFilter | ''>('')
 const keyword = ref('')
-const summaryStats = computed(() => [
-  { label: '对话总数', value: statsLoaded.value ? total.value : '—', note: '当前筛选结果', tone: 'brand' as const, icon: 'people' as const },
-  { label: '待处理', value: statsLoaded.value ? items.value.filter((item) => item.status === 'OPEN').length : '—', note: '本页对话', tone: 'warning' as const, icon: 'clock' as const },
-  { label: '人工接管', value: statsLoaded.value ? items.value.filter((item) => item.controlState === 'HUMAN_TAKEOVER').length : '—', note: '本页对话', tone: 'ai' as const, icon: 'people' as const },
-  { label: '已解决', value: statsLoaded.value ? items.value.filter((item) => item.status === 'RESOLVED').length : '—', note: '本页对话', tone: 'success' as const, icon: 'chart' as const },
-])
+const stats = ref<ConversationStatisticsResponse | null>(null)
+const statsError = ref(false)
+const statsLoading = ref(false)
+const statDate = ref<string>('') // 上海日期（YYYY-MM-DD），空=当日（Product Design PAGE-CS-001 日期选择）
+let statsRequestSeq = 0 // 竞态保护：只接受最后一次请求的响应（M5 Review ⚠️-5）
+
+const summaryStats = computed(() => buildSummaryStats(stats.value, statsLoaded.value, statsError.value))
+const statsMeta = computed(() => buildStatsMeta(stats.value))
+const sourceSlices = computed(() => buildSourceSlices(stats.value))
+
+async function loadStats() {
+  const seq = ++statsRequestSeq
+  statsLoading.value = true
+  statsError.value = false
+  try {
+    const { data } = await getConversationStatistics({
+      query: {
+        statDate: statDate.value || undefined,
+        status: filterStatus.value || undefined,
+        controlState: filterControl.value || undefined,
+        keyword: keyword.value.trim() || undefined,
+      },
+    })
+    if (seq !== statsRequestSeq) return // 过期响应丢弃，不覆盖新筛选结果
+    if (data) {
+      stats.value = data
+      statsLoaded.value = true
+    }
+  } catch {
+    if (seq !== statsRequestSeq) return
+    // 统计失败显示不可用和重试，不以 0 伪装（FR-CS-011）
+    statsError.value = true
+    statsLoaded.value = false
+    stats.value = null
+  } finally {
+    if (seq === statsRequestSeq) statsLoading.value = false
+  }
+}
 
 async function load() {
   loading.value = true
   statsLoaded.value = false
+  void loadStats()
   try {
     const { data } = await listConversations({
       query: {
@@ -122,7 +156,27 @@ onMounted(load)
       </el-popover>
     </header>
 
-    <PrototypeStatGrid :items="summaryStats" />
+    <div class="stats-region" :aria-busy="statsLoading">
+      <div class="stats-toolbar">
+        <el-date-picker
+          v-model="statDate"
+          type="date"
+          value-format="YYYY-MM-DD"
+          placeholder="统计日期（默认当日）"
+          :clearable="true"
+          class="stat-date-picker"
+          @change="loadStats"
+        />
+        <span v-if="statsMeta" class="stats-meta">{{ statsMeta }}</span>
+        <el-button v-if="statsError" link type="primary" class="stats-retry" @click="loadStats">重试统计</el-button>
+      </div>
+      <PrototypeStatGrid :items="summaryStats" />
+      <div v-if="statsLoaded && sourceSlices.length" class="source-breakdown" aria-label="来源分布">
+        <span v-for="slice in sourceSlices" :key="slice.label" class="source-slice">
+          {{ slice.label }} {{ slice.count }}
+        </span>
+      </div>
+    </div>
 
     <div class="conversation-workspace">
       <section class="conversation-panel" aria-label="会话列表">
@@ -140,6 +194,7 @@ onMounted(load)
             <el-select v-model="filterControl" placeholder="全部" clearable class="filter-select">
               <el-option label="自动处理" value="AGENT_ACTIVE" />
               <el-option label="人工接管中" value="HUMAN_TAKEOVER" />
+              <el-option label="人工暂停" value="PAUSED" />
             </el-select>
           </el-form-item>
           <el-form-item label="关键词">
@@ -173,11 +228,12 @@ onMounted(load)
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="接管状态" width="120">
+          <el-table-column label="接管状态" width="150">
             <template #default="{ row }">
               <el-tag :type="CONTROL_TAG[row.controlState] ?? 'info'" size="small" effect="plain">
                 {{ CONTROL_TEXT[row.controlState] ?? row.controlState }}
               </el-tag>
+              <el-tag v-if="row.agentPaused" type="warning" size="small" class="paused-tag">已暂停</el-tag>
             </template>
           </el-table-column>
           <el-table-column label="最近消息" min-width="220">
@@ -234,6 +290,28 @@ onMounted(load)
 </template>
 
 <style scoped>
+.stats-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.stats-meta {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+.source-breakdown {
+  display: flex;
+  gap: 16px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.source-slice {
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+}
+
 .page-toolbar {
   display: flex;
   justify-content: space-between;

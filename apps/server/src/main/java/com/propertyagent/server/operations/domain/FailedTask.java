@@ -37,6 +37,8 @@ public class FailedTask {
     private String status;
     private Integer attempts;
     private Integer maxAttempts;
+    private Integer manualRetryCount;
+    private Integer manualRetryLimit;
     private String lastErrorCode;
     private String lastErrorMessage;
     private Boolean retryable;
@@ -69,6 +71,10 @@ public class FailedTask {
     public void setAttempts(Integer attempts) { this.attempts = attempts; }
     public Integer getMaxAttempts() { return maxAttempts; }
     public void setMaxAttempts(Integer maxAttempts) { this.maxAttempts = maxAttempts; }
+    public Integer getManualRetryCount() { return manualRetryCount; }
+    public void setManualRetryCount(Integer manualRetryCount) { this.manualRetryCount = manualRetryCount; }
+    public Integer getManualRetryLimit() { return manualRetryLimit; }
+    public void setManualRetryLimit(Integer manualRetryLimit) { this.manualRetryLimit = manualRetryLimit; }
     public String getLastErrorCode() { return lastErrorCode; }
     public void setLastErrorCode(String lastErrorCode) { this.lastErrorCode = lastErrorCode; }
     public String getLastErrorMessage() { return lastErrorMessage; }

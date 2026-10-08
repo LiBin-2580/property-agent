@@ -60,6 +60,12 @@ const routes: RouteRecordRaw[] = [
         meta: { roles: ['ROLE-001', 'ROLE-002'] },
       },
       {
+        path: 'owner-notifications',
+        name: 'admin-owner-notifications',
+        component: () => import('@/admin/owner/OwnerNotificationBatchesPage.vue'),
+        meta: { roles: ['ROLE-001'] },
+      },
+      {
         path: 'imports',
         name: 'admin-imports',
         component: () => import('@/admin/imports/ImportWizardPage.vue'),
@@ -94,6 +100,12 @@ const routes: RouteRecordRaw[] = [
         name: 'admin-audit-events',
         component: () => import('@/admin/audit/AuditEventPage.vue'),
         meta: { roles: ['ROLE-001', 'ROLE-002', 'ROLE-003', 'ROLE-004'] },
+      },
+      {
+        path: 'audit-exceptions',
+        name: 'admin-audit-exceptions',
+        component: () => import('@/admin/audit/AuditExceptionCasesPage.vue'),
+        meta: { roles: ['ROLE-001'] },
       },
       {
         path: 'approvals',

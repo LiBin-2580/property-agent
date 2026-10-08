@@ -1,7 +1,6 @@
 package com.propertyagent.server.config;
 
 import com.propertyagent.server.shared.HmacServiceAuthFilter;
-import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -11,7 +10,10 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.beans.factory.annotation.Qualifier;
+import jakarta.servlet.http.HttpServletResponse;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -45,9 +47,13 @@ public class SecurityConfig {
     };
 
     private final HmacServiceAuthFilter hmacServiceAuthFilter;
+    private final AccessDeniedHandler internalAccountAccessDeniedHandler;
 
-    public SecurityConfig(HmacServiceAuthFilter hmacServiceAuthFilter) {
+    public SecurityConfig(HmacServiceAuthFilter hmacServiceAuthFilter,
+                          @Qualifier("internalAccountAccessDeniedHandler")
+                          AccessDeniedHandler internalAccountAccessDeniedHandler) {
         this.hmacServiceAuthFilter = hmacServiceAuthFilter;
+        this.internalAccountAccessDeniedHandler = internalAccountAccessDeniedHandler;
     }
 
     @Bean
@@ -75,6 +81,9 @@ public class SecurityConfig {
                         .hasAuthority("ROLE-005")
                         // 台账角色门禁（契约 community tag x-roles，P003-M2-2 假设 5）：
                         // getCommunity 全员（ROLE-001~004），其余读写按契约，ROLE-004 一律 403
+                        // 台账最近编辑时间仅 ROLE-001/002（FR-ADM-013）；精确路径必须先于 getCommunity 规则
+                        .requestMatchers(HttpMethod.GET, "/api/v1/community/last-edit")
+                        .hasAnyAuthority("ROLE-001", "ROLE-002")
                         .requestMatchers(HttpMethod.GET, "/api/v1/community")
                         .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003", "ROLE-004")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/community").hasAuthority("ROLE-001")
@@ -94,6 +103,9 @@ public class SecurityConfig {
                         .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003")
                         .requestMatchers(HttpMethod.GET, "/api/v1/owner-accounts")
                         .hasAnyAuthority("ROLE-001", "ROLE-002")
+                        // C07 统计仅 ROLE-001/002 可读；必须先于包含 ROLE-003 的账号 GET 通配规则。
+                        .requestMatchers(HttpMethod.GET, "/api/v1/owner-accounts/statistics")
+                        .hasAnyAuthority("ROLE-001", "ROLE-002")
                         .requestMatchers(HttpMethod.GET, "/api/v1/owner-accounts/**")
                         .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003")
                         // 业主账号写端点门禁（BR-007 收口，假设 2，契约 x-roles）：
@@ -111,8 +123,11 @@ public class SecurityConfig {
                         .hasAnyAuthority("ROLE-001", "ROLE-002")
                         // 台账导入角色门禁（契约 imports tag x-roles，P003-M2-3 关键配置）：
                         // template/upload/errors/report/revalidate/confirm 仅 ROLE-001；
-                        // getImportBatch/listImportErrors 例外 ROLE-001/002/003
+                        // getImportBatch/listImportErrors 例外 ROLE-001/002/003；
+                        // 集合历史 GET（10.b，FR-ADM-012）仅 ROLE-001，精确 matcher
+                        // 必须先于批次详情通配规则（防 ROLE-002/003 意外获得列表权限）
                         .requestMatchers(HttpMethod.GET, "/api/v1/imports/template").hasAuthority("ROLE-001")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/imports").hasAuthority("ROLE-001")
                         .requestMatchers(HttpMethod.GET, "/api/v1/imports/*",
                                 "/api/v1/imports/*/errors")
                         .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003")
@@ -127,6 +142,14 @@ public class SecurityConfig {
                         // 业主对话门禁（契约 owner-conversations tag x-roles：ROLE-005，P004-M3-2）
                         .requestMatchers("/api/v1/owner/conversations",
                                 "/api/v1/owner/conversations/**")
+                        .hasAuthority("ROLE-005")
+                        // C09 公告管理只允许 ROLE-001，本人收件箱只允许 ROLE-005。
+                        .requestMatchers(HttpMethod.POST, "/api/v1/owner-notification-batches",
+                                "/api/v1/owner-notification-batches/preview")
+                        .hasAuthority("ROLE-001")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/owner-notification-batches/*")
+                        .hasAuthority("ROLE-001")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/owner/notices")
                         .hasAuthority("ROLE-005")
                         // 业主首页摘要门禁（ROLE-005）
                         .requestMatchers("/api/v1/owner/dashboard-summary")
@@ -175,7 +198,15 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/dashboard", "/api/v1/dashboard/**")
                         .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003", "ROLE-004")
                         // M8 审计查询（ROLE-001/002/003/004，只读）
+                        .requestMatchers(HttpMethod.POST, "/api/v1/audit-events/export")
+                        .hasAuthority("ROLE-001")
                         .requestMatchers(HttpMethod.GET, "/api/v1/audit-events", "/api/v1/audit-events/**")
+                        .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003", "ROLE-004")
+                        // P016-B02-C05 审计异常 Case：放行 ROLE-001～004 到应用层，由服务层限制 ROLE-001
+                        // 并记录已认证内部角色的写拒绝审计（BR-033）。SecurityFilterChain 不提前 403，
+                        // 否则拒绝审计丢失；ROLE-005/匿名仍被阻止。
+                        .requestMatchers("/api/v1/audit-exception-cases", "/api/v1/audit-exception-cases/**",
+                                "/api/v1/audit-events/*/exception-case")
                         .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003", "ROLE-004")
                         // M5 工单：管理端 ROLE-001/002，业主端 ROLE-005（契约 work-orders tag x-roles）
                         .requestMatchers("/api/v1/work-orders", "/api/v1/work-orders/**")
@@ -193,7 +224,7 @@ public class SecurityConfig {
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((req, res, e) -> writeProblem(res, 401, "UNAUTHENTICATED", "未登录或会话已过期"))
-                        .accessDeniedHandler((req, res, e) -> writeProblem(res, 403, "FORBIDDEN", "无权限执行该操作")))
+                        .accessDeniedHandler(internalAccountAccessDeniedHandler))
                 .formLogin(form -> form.disable())
                 .httpBasic(basic -> basic.disable());
         return http.build();
@@ -214,4 +245,5 @@ public class SecurityConfig {
                         + "\",\"status\":" + status + ",\"detail\":\"" + detail
                         + "\",\"code\":\"" + code + "\"}");
     }
+
 }

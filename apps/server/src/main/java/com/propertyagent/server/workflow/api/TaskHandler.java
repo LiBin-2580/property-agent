@@ -15,6 +15,15 @@ public interface TaskHandler {
     /** 返回本处理器负责的任务类型（与 {@code TaskEnqueueService#enqueue} 的 type 一致）。 */
     String type();
 
+    /** 允许超过该 WorkflowTask 自动上限后的人工 Retry 次数；默认不允许。 */
+    default int manualRetryLimit() { return 0; }
+
     /** 执行任务。payloadJson 为登记时的原始载荷 JSON。 */
     void handle(String payloadJson);
+
+    /** 尝试耗尽后判断业务批次是否已可靠完成；默认视为未完成。 */
+    default boolean completedAfterExhaustion(String payloadJson) { return false; }
+
+    /** 最终失败与 FailedTask 在同一事务里登记业务受阻状态；默认无额外动作。 */
+    default void onFinalFailure(String payloadJson) { }
 }

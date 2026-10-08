@@ -14,6 +14,7 @@ const showAccounts = auth.hasAnyRole(['ROLE-001'])
 const showCommunity = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
 const showOwnerContacts = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003'])
 const showOwnerAccounts = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
+const showOwnerNotifications = auth.hasAnyRole(['ROLE-001'])
 const showImports = auth.hasAnyRole(['ROLE-001'])
 const showKnowledge = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003'])
 const showConversations = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
@@ -23,6 +24,7 @@ const showBillGeneration = auth.hasAnyRole(['ROLE-003'])
 const showWorkOrders = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
 const showCollection = auth.hasAnyRole(['ROLE-001', 'ROLE-003'])
 const showAuditEvents = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003', 'ROLE-004'])
+const showAuditExceptions = auth.hasAnyRole(['ROLE-001'])
 
 function closeMobileMenu() {
   mobileMenuOpen.value = false
@@ -74,6 +76,7 @@ async function logout() {
         <el-menu-item v-if="showCommunity" index="/admin/community">小区台账</el-menu-item>
         <el-menu-item v-if="showOwnerContacts" index="/admin/owner-contacts">业主联系人</el-menu-item>
         <el-menu-item v-if="showOwnerAccounts" index="/admin/owner-accounts">业主账号</el-menu-item>
+        <el-menu-item v-if="showOwnerNotifications" index="/admin/owner-notifications">业主公告</el-menu-item>
         <el-menu-item v-if="showImports" index="/admin/imports">台账导入</el-menu-item>
         <el-menu-item v-if="showKnowledge" index="/admin/knowledge">知识库</el-menu-item>
         <el-menu-item v-if="showWorkOrders" index="/admin/work-orders">工单管理</el-menu-item>
@@ -94,6 +97,7 @@ async function logout() {
         </el-sub-menu>
         <el-menu-item v-if="showCollection" index="/admin/collection">催缴管理</el-menu-item>
         <el-menu-item v-if="showAuditEvents" index="/admin/audit-events">审计查询</el-menu-item>
+        <el-menu-item v-if="showAuditExceptions" index="/admin/audit-exceptions">异常处置</el-menu-item>
       </el-menu>
     </el-aside>
     <el-container class="admin-content">

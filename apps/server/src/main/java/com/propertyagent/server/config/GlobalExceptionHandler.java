@@ -1,6 +1,7 @@
 package com.propertyagent.server.config;
 
 import com.propertyagent.server.shared.BusinessException;
+import com.propertyagent.server.shared.InfrastructureFailureSupport;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -117,6 +118,10 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ProblemDetail handleGeneric(Exception ex) {
+        if (InfrastructureFailureSupport.isDatabaseUnavailable(ex)) {
+            log.warn("数据库连接不可用，MVC API 返回 503", ex);
+            return InfrastructureFailureSupport.serviceUnavailableProblem();
+        }
         log.error("未处理异常", ex);
         return ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, "服务内部错误");
     }

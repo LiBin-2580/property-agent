@@ -5,6 +5,7 @@ import com.propertyagent.server.importjob.domain.ImportError;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -23,6 +24,23 @@ public interface ImportJobRepository {
 
     /** 乐观锁更新（@Version，confirm 并发防御，P003-M2-3 假设 7）。 */
     int updateBatch(ImportBatch batch);
+
+    // ---- 批次历史（10.b，FR-ADM-012：只读白名单查询） ----
+
+    /** 当前 Tenant/Community 全部仍保留批次数（total，独立于分页）。 */
+    long countBatchesByCommunity(UUID tenantId, UUID communityId);
+
+    /** 按状态聚合批次数（返回 status → count；缺失状态由调用方补 0）。 */
+    Map<String, Long> countBatchesByStatus(UUID tenantId, UUID communityId);
+
+    /**
+     * 历史分页（固定 createdAt DESC, id DESC）。
+     *
+     * <p>投影仅取白名单列（id/template_version/status/total_rows/valid_rows/
+     * error_count/summary/created_at/confirmed_at），不查询 fileName/objectKey/createdBy，
+     * 返回的 {@link ImportBatch} 仅作行载体，禁止序列化输出。</p>
+     */
+    List<ImportBatch> listBatchesPage(UUID tenantId, UUID communityId, long offset, int limit);
 
     // ---- 错误 ----
     long countErrors(UUID tenantId, UUID batchId);

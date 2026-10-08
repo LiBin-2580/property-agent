@@ -6,6 +6,7 @@ import com.propertyagent.server.identity.api.OwnerAccountBrief;
 import com.propertyagent.server.identity.domain.OwnerAccount;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -59,6 +60,11 @@ public class OwnerAccountRepositoryImpl implements OwnerAccountRepository {
             wrapper.like(OwnerAccount::getPhone, keyword);
         }
         return accountMapper.selectCount(wrapper);
+    }
+
+    @Override
+    public long countCreated(UUID tenantId, UUID communityId, Instant fromInclusive, Instant toExclusive) {
+        return accountMapper.countCreated(tenantId, communityId, fromInclusive, toExclusive);
     }
 
     @Override

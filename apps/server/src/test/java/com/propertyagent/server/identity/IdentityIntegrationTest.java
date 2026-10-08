@@ -20,10 +20,13 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import com.propertyagent.server.operations.api.AuditEventService;
+import com.propertyagent.server.operations.api.OperationsEvent;
 
 import jakarta.servlet.http.Cookie;
 import io.minio.MinioClient;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
@@ -33,8 +36,11 @@ import java.util.concurrent.ConcurrentHashMap;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -91,6 +97,9 @@ class IdentityIntegrationTest {
     @MockitoBean
     private MinioClient minioClient;
 
+    @MockitoSpyBean
+    private AuditEventService auditEventService;
+
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
@@ -104,6 +113,7 @@ class IdentityIntegrationTest {
 
     @BeforeEach
     void seedAdminAccount() {
+        seedJdbc.execute("TRUNCATE TABLE audit_event CASCADE");
         seedJdbc.update("DELETE FROM role_assignment");
         seedJdbc.update("DELETE FROM internal_account");
         seedJdbc.update("DELETE FROM spring_session_attributes");
@@ -204,6 +214,55 @@ class IdentityIntegrationTest {
     }
 
     @Test
+    void internalAccountMutationForbiddenWritesSecurityAuditButReadForbiddenDoesNot() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        String targetId = createAccount(admin, "cs-audit-target", "CsTarget@2026", List.of("ROLE-004"));
+        createAccount(admin, "cs-audit-operator", "CsOperator@2026", List.of("ROLE-002"));
+        String operatorId = seedJdbc.queryForObject(
+                "SELECT id FROM internal_account WHERE username = ?", String.class, "cs-audit-operator");
+        Auth csOnly = authenticate("cs-audit-operator", "CsOperator@2026");
+
+        mockMvc.perform(post("/api/v1/admin/accounts/" + targetId + "/disable").with(withXsrf(csOnly)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/admin/accounts").with(withXsrf(csOnly)))
+                .andExpect(status().isForbidden());
+
+        Map<String, Object> audit = seedJdbc.queryForMap(
+                "SELECT business_domain, action, actor_id::text AS actor_id,"
+                        + " subject_actor_id::text AS subject_actor_id, object_type,"
+                        + " object_id::text AS object_id, result, context::text AS context"
+                        + " FROM audit_event WHERE action = 'INTERNAL_ACCOUNT_MUTATION_REJECTED'");
+        assertEquals("SECURITY", audit.get("business_domain"));
+        assertEquals(operatorId, audit.get("actor_id"));
+        assertEquals(operatorId, audit.get("subject_actor_id"));
+        assertEquals("internal_account_management", audit.get("object_type"));
+        assertEquals(SEED_COMMUNITY_ID, audit.get("object_id"));
+        assertEquals("REJECTED", audit.get("result"));
+        assertTrue(audit.get("context").toString().contains("disableInternalAccount"));
+        assertTrue(!audit.get("context").toString().contains(targetId), "拒绝审计不得泄露目标账号 ID");
+        assertEquals(1, seedJdbc.queryForObject(
+                "SELECT COUNT(*) FROM audit_event WHERE action = 'INTERNAL_ACCOUNT_MUTATION_REJECTED'",
+                Integer.class), "同账号读取拒绝不属于 C03 变更审计范围");
+    }
+
+    @Test
+    void hiddenMissingAccountMutationWritesRejectedEventWithoutTargetId() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        String missingId = UUID.randomUUID().toString();
+        mockMvc.perform(post("/api/v1/admin/accounts/" + missingId + "/disable").with(withXsrf(admin)))
+                .andExpect(status().isNotFound());
+        Map<String, Object> audit = seedJdbc.queryForMap(
+                "SELECT actor_id::text AS actor_id, subject_actor_id::text AS subject_actor_id,"
+                        + " object_type, object_id::text AS object_id, context::text AS context, result"
+                        + " FROM audit_event WHERE action = 'INTERNAL_ACCOUNT_MUTATION_REJECTED'");
+        assertEquals("internal_account_management", audit.get("object_type"));
+        assertEquals(audit.get("actor_id"), audit.get("subject_actor_id"));
+        assertEquals(SEED_COMMUNITY_ID, audit.get("object_id"));
+        assertEquals("REJECTED", audit.get("result"));
+        assertTrue(!audit.get("context").toString().contains(missingId));
+    }
+
+    @Test
     void role001CanManageAccounts() throws Exception {
         Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
         mockMvc.perform(get("/api/v1/admin/accounts").with(withXsrf(admin)))
@@ -292,6 +351,88 @@ class IdentityIntegrationTest {
         assertEquals(200, login("reset-victim", "Reset@2026").getResponse().getStatus());
     }
 
+    @Test
+    void internalAccountMutationsWriteRedactedAuditEventsAndSkipNoOpsAndConflicts() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        String accountId = createAccount(admin, "audit-target", "Start@2026", List.of("ROLE-002"));
+        assertEquals(1, auditCount(accountId, "INTERNAL_ACCOUNT_CREATED"));
+        String createdContext = auditContext(accountId, "INTERNAL_ACCOUNT_CREATED");
+        assertTrue(createdContext.contains("displayName") && createdContext.contains("rolesAdded"));
+        assertTrue(!createdContext.contains("audit-target") && !createdContext.contains("Start@2026"));
+
+        mockMvc.perform(put("/api/v1/admin/accounts/" + accountId).with(withXsrf(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"displayName\":\"New Private Name\",\"roles\":[\"ROLE-003\"],\"version\":\"0\"}"))
+                .andExpect(status().isOk());
+        assertEquals(1, auditCount(accountId, "INTERNAL_ACCOUNT_UPDATED"));
+        String updateContext = auditContext(accountId, "INTERNAL_ACCOUNT_UPDATED");
+        assertTrue(updateContext.contains("displayName") && updateContext.contains("rolesAdded")
+                && updateContext.contains("rolesRemoved") && updateContext.contains("ROLE-003"));
+        assertTrue(!updateContext.contains("New Private Name"));
+
+        mockMvc.perform(put("/api/v1/admin/accounts/" + accountId).with(withXsrf(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"displayName\":\"Another Name\",\"roles\":[\"ROLE-004\"],\"version\":\"0\"}"))
+                .andExpect(status().isConflict());
+        assertEquals(1, auditCount(accountId, "INTERNAL_ACCOUNT_UPDATED"), "版本冲突不能写失败审计");
+
+        disableAccount(admin, accountId);
+        disableAccount(admin, accountId);
+        assertEquals(1, auditCount(accountId, "INTERNAL_ACCOUNT_DISABLED"), "重复停用 no-op 不产生事件");
+        assertEquals("ACTIVE", auditState(accountId, "INTERNAL_ACCOUNT_DISABLED", "from_state"));
+        assertEquals("DISABLED", auditState(accountId, "INTERNAL_ACCOUNT_DISABLED", "to_state"));
+        mockMvc.perform(post("/api/v1/admin/accounts/" + accountId + "/enable").with(withXsrf(admin)))
+                .andExpect(status().isNoContent());
+        assertEquals(1, auditCount(accountId, "INTERNAL_ACCOUNT_ENABLED"));
+
+        mockMvc.perform(post("/api/v1/admin/accounts/" + accountId + "/reset-password").with(withXsrf(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"newPassword\":\"Reset@2026\"}"))
+                .andExpect(status().isNoContent());
+        assertEquals(1, auditCount(accountId, "INTERNAL_PASSWORD_RESET"));
+        Auth account = authenticate("audit-target", "Reset@2026");
+        mockMvc.perform(post("/api/v1/auth/internal/password").with(withXsrf(account))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"oldPassword\":\"Reset@2026\",\"newPassword\":\"Changed@2026\"}"))
+                .andExpect(status().isNoContent());
+        assertEquals(1, auditCount(accountId, "INTERNAL_PASSWORD_CHANGED"));
+        assertTrue(!auditContext(accountId, "INTERNAL_PASSWORD_RESET").contains("Reset@2026"));
+        assertTrue(!auditContext(accountId, "INTERNAL_PASSWORD_CHANGED").contains("Changed@2026"));
+    }
+
+    @Test
+    void auditPersistenceFailureRollsBackAccountMutation() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        String accountId = createAccount(admin, "rollback-target", "Rollback@2026", List.of("ROLE-004"));
+        Auth targetSession = authenticate("rollback-target", "Rollback@2026");
+        doThrow(new IllegalStateException("审计服务故障"))
+                .when(auditEventService).append(argThat((OperationsEvent event) ->
+                        "INTERNAL_ACCOUNT_DISABLED".equals(event.action())));
+
+        mockMvc.perform(post("/api/v1/admin/accounts/" + accountId + "/disable").with(withXsrf(admin)))
+                .andExpect(status().isInternalServerError());
+
+        assertEquals("ACTIVE", seedJdbc.queryForObject(
+                "SELECT status FROM internal_account WHERE id = ?::uuid", String.class, accountId));
+        assertEquals(0, auditCount(accountId, "INTERNAL_ACCOUNT_DISABLED"));
+        mockMvc.perform(get("/api/v1/auth/internal/me").with(withXsrf(targetSession)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void rejectedAuditPersistenceFailureReturnsServerError() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        createAccount(admin, "failure-operator", "Failure@2026", List.of("ROLE-002"));
+        Auth operator = authenticate("failure-operator", "Failure@2026");
+        doThrow(new IllegalStateException("审计服务故障"))
+                .when(auditEventService).appendIsolated(argThat((OperationsEvent event) ->
+                        "INTERNAL_ACCOUNT_MUTATION_REJECTED".equals(event.action())));
+
+        mockMvc.perform(post("/api/v1/admin/accounts/" + UUID.randomUUID() + "/disable")
+                        .with(withXsrf(operator)))
+                .andExpect(status().isInternalServerError());
+    }
+
     // ---------- 辅助 ----------
 
     /** 已认证上下文：SESSION cookie + CSRF token（请求用 with(withXsrf(auth)) 自动携带）。 */
@@ -340,6 +481,26 @@ class IdentityIntegrationTest {
         mockMvc.perform(post("/api/v1/admin/accounts/" + accountId + "/disable")
                         .with(withXsrf(admin)))
                 .andExpect(status().isNoContent());
+    }
+
+    private int auditCount(String objectId, String action) {
+        return seedJdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE object_id = ?::uuid AND action = ?",
+                Integer.class, objectId, action);
+    }
+
+    private String auditContext(String objectId, String action) {
+        return seedJdbc.queryForObject(
+                "SELECT context::text FROM audit_event WHERE object_id = ?::uuid AND action = ? LIMIT 1",
+                String.class, objectId, action);
+    }
+
+    private String auditState(String objectId, String action, String column) {
+        if (!"from_state".equals(column) && !"to_state".equals(column)) {
+            throw new IllegalArgumentException("不支持的审计状态列");
+        }
+        return seedJdbc.queryForObject("SELECT " + column + " FROM audit_event"
+                        + " WHERE object_id = ?::uuid AND action = ? LIMIT 1",
+                String.class, objectId, action);
     }
 
     private static String sessionIdFrom(MvcResult result) {

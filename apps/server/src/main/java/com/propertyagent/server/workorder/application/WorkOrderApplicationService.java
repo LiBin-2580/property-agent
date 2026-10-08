@@ -36,6 +36,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -43,7 +44,10 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.security.MessageDigest;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -63,6 +67,7 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
     private static final int MAX_FILES = 9;
     private static final DateTimeFormatter NO_DATE = DateTimeFormatter.ofPattern("yyyyMMdd").withZone(ZoneOffset.UTC);
     private final WorkOrderRepository repository;
+    private final Clock clock;
     private final UnitOwnerBindingQueryService bindings;
     private final CurrentActorService actors;
     private final ConversationUnitQueryService units;
@@ -77,13 +82,13 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
     private final ObjectMapper objectMapper;
     private final WorkOrderApprovalCoordinationPort approvalCoordination;
 
-    public WorkOrderApplicationService(WorkOrderRepository repository, UnitOwnerBindingQueryService bindings,
+    public WorkOrderApplicationService(WorkOrderRepository repository, Clock clock, UnitOwnerBindingQueryService bindings,
             CurrentActorService actors, ConversationUnitQueryService units, OwnerAccountQueryService owners,
             InternalAccountQueryService staff, MinioClient minio, ObjectStorageProperties storage, JdbcTemplate jdbc,
             org.springframework.context.ApplicationEventPublisher events, WorkItemService workItemService,
             RepairerQueryService repairers, ObjectMapper objectMapper,
             WorkOrderApprovalCoordinationPort approvalCoordination) {
-        this.repository = repository; this.bindings = bindings; this.actors = actors;
+        this.repository = repository; this.clock = clock; this.bindings = bindings; this.actors = actors;
         this.units = units; this.owners = owners; this.staff = staff;
         this.minio = minio; this.storage = storage; this.jdbc = jdbc; this.events = events;
         this.workItemService = workItemService;
@@ -130,6 +135,30 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         List<WorkOrder> items = repository.listWorkOrders(ctx.tenantId(), status, riskLevel, filters.filterUnitIds(), keyword, filters.keywordUnitIds(), offset, limit);
         long total = repository.countWorkOrders(ctx.tenantId(), status, riskLevel, filters.filterUnitIds(), keyword, filters.keywordUnitIds());
         return new WorkOrderDtos.WorkOrderPage(offset, limit, total, toStaffResponses(ctx, items));
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public WorkOrderDtos.WorkOrderStatistics getWorkOrderStatistics() {
+        TenantContext ctx = context();
+        repository.activateContext(ctx.tenantId(), ctx.communityId());
+        ZoneId timeZone = ZoneId.of("Asia/Shanghai");
+        Instant asOf = clock.instant();
+        LocalDate endDate = asOf.atZone(timeZone).toLocalDate();
+        LocalDate startDate = endDate.minusDays(6);
+        Instant startInclusive = startDate.atStartOfDay(timeZone).toInstant();
+        Instant endExclusive = endDate.plusDays(1).atStartOfDay(timeZone).toInstant();
+        Map<LocalDate, Long> dailyCounts = repository.countDailyCreated(
+                ctx.tenantId(), ctx.communityId(), startInclusive, endExclusive);
+        var slaCounts = repository.countCurrentSla(ctx.tenantId(), ctx.communityId(), asOf);
+        List<WorkOrderDtos.DailyCreatedCount> trend = new ArrayList<>(7);
+        for (int day = 0; day < 7; day++) {
+            LocalDate date = startDate.plusDays(day);
+            trend.add(new WorkOrderDtos.DailyCreatedCount(date, dailyCounts.getOrDefault(date, 0L)));
+        }
+        var snapshot = new WorkOrderDtos.WorkOrderSlaSnapshot(
+                asOf, slaCounts.overdueCount(), slaCounts.incompleteTimeFactCount());
+        return new WorkOrderDtos.WorkOrderStatistics(
+                timeZone.getId(), startDate, endDate, trend, snapshot);
     }
 
     /** Resolve cross-module filters before entering workorder persistence; repository only sees work_order IDs. */
@@ -476,6 +505,59 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         WorkOrderDtos.WorkOrderResponse payload = toStaffResponse(repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
         completeIdempotencySnapshot(ctx.tenantId(), idempotencyKey, payload);
         return new WorkOrderDtos.AssignmentCommandResult(payload, false);
+    }
+
+    /**
+     * 批量入口专用的普通风险派单路径。调用者须处于独立逐项事务，且已登记完整 item hash。
+     * 此路径明确拒绝 L2/L3，不能把竞态变化的高风险工单送入审批或 Agent 人工任务。
+     */
+    @Transactional
+    public WorkOrderDtos.WorkOrderResponse assignWorkOrderForBatch(UUID id, String version,
+            String idempotencyKey, String itemRequestHash, WorkOrderDtos.AssignmentRequest request) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx.tenantId(), ctx.communityId());
+        if (!hasAuthority("ROLE-001")) {
+            throw new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN, "仅经理可批量派单");
+        }
+        List<Map<String, Object>> idemRows = jdbc.queryForList(
+                "SELECT request_hash,status FROM idempotency_record WHERE tenant_id=? AND key=?",
+                ctx.tenantId(), idempotencyKey);
+        if (idemRows.size() != 1 || !itemRequestHash.equals(String.valueOf(idemRows.get(0).get("request_hash")))
+                || !"RUNNING".equals(String.valueOf(idemRows.get(0).get("status")))) {
+            throw new BusinessException("IDEMPOTENCY_CONFLICT", HttpStatus.CONFLICT, "逐项幂等记录与请求不匹配");
+        }
+
+        WorkOrder wo = loadForWrite(ctx, id, version);
+        if (!WorkOrder.STATUS_PENDING_ASSIGNMENT.equals(wo.getStatus())
+                || !WorkOrder.RISK_NORMAL.equals(wo.getRiskLevel())) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "工单状态或风险不符合批量派单条件");
+        }
+        UUID repairer = wo.getRecommendedRepairerId();
+        if (repairer == null || !isAvailableRepairer(ctx, repairer)) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "没有可用推荐维修人员");
+        }
+        if (repository.assignRepairer(ctx.tenantId(), id, repairer, versionNumber(wo), request.expectedCompletionAt()) == 0) {
+            throw versionConflict();
+        }
+        WorkOrderAssignment assignment = new WorkOrderAssignment();
+        assignment.setId(UUID.randomUUID());
+        assignment.setTenantId(ctx.tenantId());
+        assignment.setCommunityId(ctx.communityId());
+        assignment.setWorkOrderId(id);
+        assignment.setRepairerId(repairer);
+        assignment.setAssignedByType("STAFF");
+        assignment.setAssignedBy(ctx.operatorId());
+        assignment.setReason(request.reason());
+        assignment.setAssignedAt(clock.instant());
+        assignment.setStatus(WorkOrderAssignment.STATUS_ASSIGNED);
+        repository.insertAssignment(assignment);
+        recordEvent(ctx, id, "ASSIGNED", wo.getStatus(), WorkOrder.STATUS_PENDING_ACCEPTANCE,
+                "STAFF", ctx.operatorId(), staffName(), request.reason());
+        approvalCoordination.invalidatePending(ctx.tenantId(), ctx.communityId(), id, "工单已完成派单");
+        WorkOrderDtos.WorkOrderResponse response = toStaffResponse(
+                repository.findWorkOrder(ctx.tenantId(), id).orElseThrow(this::notFound));
+        completeIdempotencySnapshot(ctx.tenantId(), idempotencyKey, response);
+        return response;
     }
 
     @Override

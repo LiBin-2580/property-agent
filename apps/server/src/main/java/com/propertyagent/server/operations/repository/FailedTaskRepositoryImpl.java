@@ -58,6 +58,8 @@ public class FailedTaskRepositoryImpl implements FailedTaskRepository {
                 failedTask.getStatus(),
                 failedTask.getAttempts() != null ? failedTask.getAttempts() : 0,
                 failedTask.getMaxAttempts() != null ? failedTask.getMaxAttempts() : 10,
+                failedTask.getManualRetryCount() != null ? failedTask.getManualRetryCount() : 0,
+                failedTask.getManualRetryLimit() != null ? failedTask.getManualRetryLimit() : 0,
                 failedTask.getLastErrorCode(),
                 failedTask.getLastErrorMessage(),
                 failedTask.getRetryable() != null && failedTask.getRetryable(),
@@ -139,8 +141,10 @@ public class FailedTaskRepositoryImpl implements FailedTaskRepository {
                 .eq(FailedTask::getVersion, expectedVersion)
                 .in(FailedTask::getStatus, "FAILED", "TAKEN_OVER")
                 .eq(FailedTask::getRetryable, true)
+                .apply("(manual_retry_limit = 0 OR manual_retry_count < manual_retry_limit)")
                 .set(FailedTask::getStatus, "RETRY_SUBMITTED")
                 .set(FailedTask::getRetryTaskId, retryTaskId)
+                .setSql("manual_retry_count = CASE WHEN manual_retry_limit > 0 THEN manual_retry_count + 1 ELSE manual_retry_count END")
                 .set(FailedTask::getVersion, expectedVersion + 1)
                 .set(FailedTask::getUpdatedAt, java.time.Instant.now());
         return failedTaskMapper.update(null, wrapper);
@@ -172,11 +176,13 @@ public class FailedTaskRepositoryImpl implements FailedTaskRepository {
                 .set(FailedTask::getStatus, "FAILED")
                 .set(FailedTask::getLastErrorCode, errorCode)
                 .set(FailedTask::getLastErrorMessage, errorMessage)
-                .setSql("attempts = attempts + 1")
+                .setSql("attempts = CASE WHEN manual_retry_limit > 0 THEN attempts ELSE attempts + 1 END")
                 .setSql("version = version + 1")
                 .set(FailedTask::getUpdatedAt, java.time.Instant.now());
         if (retryableAfterFailure) {
-            wrapper.setSql("retryable = CASE WHEN attempts + 1 >= max_attempts THEN false ELSE retryable END");
+            wrapper.setSql("retryable = CASE WHEN manual_retry_limit > 0 "
+                    + "THEN manual_retry_count < manual_retry_limit "
+                    + "ELSE CASE WHEN attempts + 1 >= max_attempts THEN false ELSE retryable END END");
         } else {
             wrapper.set(FailedTask::getRetryable, false);
         }

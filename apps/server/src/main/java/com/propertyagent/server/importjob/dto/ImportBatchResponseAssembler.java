@@ -45,4 +45,9 @@ public final class ImportBatchResponseAssembler {
             return new ImportBatchResponse.ImportSummary(0, 0, 0);
         }
     }
+
+    /** 解析批次 summary JSONB 为既有汇总（历史列表白名单条目与单批响应共用同一解析）。 */
+    public static ImportBatchResponse.ImportSummary parseSummaryShared(String summaryJson) {
+        return parseSummary(summaryJson);
+    }
 }

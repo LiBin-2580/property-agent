@@ -16,10 +16,10 @@ public interface FailedTaskMapper extends BaseMapper<FailedTask> {
 
     @Insert("INSERT INTO failed_task"
             + "(id, tenant_id, community_id, source_id, source_type, task_type, business_domain,"
-            + " status, attempts, max_attempts, last_error_code, last_error_message,"
+            + " status, attempts, max_attempts, manual_retry_count, manual_retry_limit, last_error_code, last_error_message,"
             + " retryable, correlation_id, version, created_at, updated_at)"
             + " VALUES(#{id}, #{tenantId}, #{communityId}, #{sourceId}, #{sourceType}, #{taskType},"
-            + " #{businessDomain}, #{status}, #{attempts}, #{maxAttempts},"
+            + " #{businessDomain}, #{status}, #{attempts}, #{maxAttempts}, #{manualRetryCount}, #{manualRetryLimit},"
             + " #{lastErrorCode}, #{lastErrorMessage}, #{retryable}, #{correlationId},"
             + " #{version}, #{createdAt}, #{updatedAt})"
             + " ON CONFLICT (tenant_id, community_id, source_type, source_id) DO NOTHING")
@@ -33,6 +33,8 @@ public interface FailedTaskMapper extends BaseMapper<FailedTask> {
                      @Param("status") String status,
                      @Param("attempts") int attempts,
                      @Param("maxAttempts") int maxAttempts,
+                     @Param("manualRetryCount") int manualRetryCount,
+                     @Param("manualRetryLimit") int manualRetryLimit,
                      @Param("lastErrorCode") String lastErrorCode,
                      @Param("lastErrorMessage") String lastErrorMessage,
                      @Param("retryable") boolean retryable,

@@ -7,11 +7,14 @@ import com.propertyagent.server.customerservice.dto.ConversationControlStateResp
 import com.propertyagent.server.customerservice.dto.ConversationDetailResponse;
 import com.propertyagent.server.customerservice.dto.ConversationPage;
 import com.propertyagent.server.customerservice.dto.ConversationResponseAssembler;
+import com.propertyagent.server.customerservice.dto.ConversationStatsAggregate;
+import com.propertyagent.server.customerservice.dto.ConversationStatisticsResponse;
 import com.propertyagent.server.customerservice.dto.ConversationSummaryResponse;
 import com.propertyagent.server.customerservice.dto.StaffMessageCreateRequest;
 import com.propertyagent.server.customerservice.dto.TakeoverRequest;
 import com.propertyagent.server.customerservice.repository.ConversationControlEventRepository;
 import com.propertyagent.server.customerservice.repository.ConversationRepository;
+import com.propertyagent.server.customerservice.repository.ConversationStatsMapper;
 import com.propertyagent.server.customerservice.repository.MessageRepository;
 import com.propertyagent.server.identity.api.ConversationOwnerQueryService;
 import com.propertyagent.server.identity.api.CurrentActorService;
@@ -24,11 +27,17 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -45,6 +54,13 @@ public class ConversationApplicationService {
 
     private static final Logger log = LoggerFactory.getLogger(ConversationApplicationService.class);
 
+    /** 统计/暂停过滤时区（契约 const Asia/Shanghai）。 */
+    private static final ZoneId ZONE_SHANGHAI = ZoneId.of(ConversationStatisticsResponse.TIME_ZONE);
+
+    /** 客服 Agent 预置 scope_id（Domain Model ENTITY-AGT-002 约定；不跨模块引用 agentbridge 常量，ADR-021）。 */
+    private static final UUID CUSTOMER_SERVICE_AGENT_SCOPE_ID =
+            UUID.fromString("a0000000-0000-0000-0000-000000000001");
+
     private final ConversationRepository conversationRepository;
     private final MessageRepository messageRepository;
     private final ConversationControlEventRepository conversationControlEventRepository;
@@ -53,6 +69,7 @@ public class ConversationApplicationService {
     private final OwnerAccountQueryService ownerAccountQueryService;
     private final CurrentActorService currentActorService;
     private final MessageSendService messageSendService;
+    private final ConversationStatsMapper conversationStatsMapper;
 
     public ConversationApplicationService(ConversationRepository conversationRepository,
                                           MessageRepository messageRepository,
@@ -61,7 +78,8 @@ public class ConversationApplicationService {
                                           ConversationUnitQueryService conversationUnitQueryService,
                                           OwnerAccountQueryService ownerAccountQueryService,
                                           CurrentActorService currentActorService,
-                                          MessageSendService messageSendService) {
+                                          MessageSendService messageSendService,
+                                          ConversationStatsMapper conversationStatsMapper) {
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
         this.conversationControlEventRepository = conversationControlEventRepository;
@@ -70,25 +88,28 @@ public class ConversationApplicationService {
         this.ownerAccountQueryService = ownerAccountQueryService;
         this.currentActorService = currentActorService;
         this.messageSendService = messageSendService;
+        this.conversationStatsMapper = conversationStatsMapper;
     }
 
-    /** GET /conversations：客服视角列表（status/controlState 精确过滤 + keyword 三段并集）。 */
-    @Transactional(readOnly = true)
+    /**
+     * GET /conversations：客服视角列表（status/controlState 精确过滤 + keyword 三段并集）。
+     *
+     * <p>只读 REPEATABLE_READ：count 与 page 须在同一快照，避免并发写导致 total 与
+     * items 漂移（07.b M2 约束 2）；controlState=PAUSED 按 D26 任一适用 scope 过滤。</p>
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ConversationPage listConversations(String status, String controlState, String keyword,
                                               long offset, int limit) {
         TenantContext ctx = requireContext();
-        List<UUID> ownerAccountIds = List.of();
-        List<UUID> unitIds = List.of();
-        if (keyword != null && !keyword.isBlank()) {
-            ownerAccountIds = conversationOwnerQueryService
-                    .findOwnerAccountIdsByContactNameKeyword(ctx.tenantId(), keyword);
-            unitIds = conversationUnitQueryService.findUnitIdsByUnitNameKeyword(ctx.tenantId(), keyword);
-        }
+        validateFilters(status, controlState);
+        String effectiveStatus = status == null ? null : status.trim();
+        String effectiveControlState = controlState == null ? null : controlState.trim();
+        String effectiveKeyword = normalizeKeyword(keyword);
 
-        long total = conversationRepository.countForStaff(ctx.tenantId(), status, controlState,
-                ownerAccountIds, unitIds, keyword);
-        List<Conversation> conversations = conversationRepository.pageForStaff(ctx.tenantId(), status,
-                controlState, ownerAccountIds, unitIds, keyword, offset, limit);
+        long total = conversationRepository.countForStaff(ctx.tenantId(), ctx.communityId(), effectiveStatus,
+                effectiveControlState, effectiveKeyword);
+        List<Conversation> conversations = conversationRepository.pageForStaff(ctx.tenantId(), ctx.communityId(),
+                effectiveStatus, effectiveControlState, effectiveKeyword, offset, limit);
 
         List<UUID> conversationIds = conversations.stream().map(Conversation::getId).toList();
         Map<UUID, Message> lastMessages = messageRepository
@@ -98,18 +119,117 @@ public class ConversationApplicationService {
         Map<UUID, String> unitNames = conversationUnitQueryService.findUnitNames(ctx.tenantId(),
                 conversations.stream().map(Conversation::getUnitId)
                         .filter(u -> u != null).distinct().toList());
+        Map<UUID, Boolean> agentPaused = agentPausedByConversation(ctx, conversations);
 
         List<ConversationSummaryResponse> items = conversations.stream()
                 .map(c -> ConversationResponseAssembler.summary(c.getId(),
                         ownerNames.getOrDefault(c.getOwnerAccountId(), ""),
                         c.getUnitId() == null ? "" : unitNames.getOrDefault(c.getUnitId(), ""),
-                        c, lastMessages.get(c.getId())))
+                        c, lastMessages.get(c.getId()),
+                        agentPaused.getOrDefault(c.getId(), false)))
                 .toList();
         return new ConversationPage(offset, limit, total, items);
     }
 
+    /**
+     * GET /conversations/statistics：完整授权结果集的会话统计（FR-CS-011、AC-047）。
+     *
+     * <p>只读 REPEATABLE_READ 事务内以首个一致性数据库读取锚定唯一 asOf
+     * （statement_timestamp()，不用应用层时钟）；事件事实须同时满足快照可见与
+     * created_at &lt;= asOf。statDate 缺省从 asOf 按 Asia/Shanghai 推导当日；
+     * 历史 statDate 只选择 cohort，不回放历史状态。</p>
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public ConversationStatisticsResponse getConversationStatistics(LocalDate statDate, String status,
+                                                                    String controlState, String keyword) {
+        TenantContext ctx = requireContext();
+        validateFilters(status, controlState);
+        Instant asOf = conversationStatsMapper.selectStatementTimestamp();
+        LocalDate effectiveStatDate = statDate != null ? statDate
+                : LocalDate.ofInstant(asOf, ZONE_SHANGHAI);
+        Instant windowStart = effectiveStatDate.atStartOfDay(ZONE_SHANGHAI).toInstant();
+        Instant windowEnd = windowStart.plus(1, ChronoUnit.DAYS);
+        String keywordLike = (normalizeKeyword(keyword) == null)
+                ? null : "%" + escapeLike(normalizeKeyword(keyword)) + "%";
+
+        ConversationStatsAggregate agg = conversationStatsMapper.selectStatistics(
+                ctx.tenantId(), ctx.communityId(), CUSTOMER_SERVICE_AGENT_SCOPE_ID,
+                asOf, windowStart, windowEnd,
+                status == null ? null : status.trim(),
+                controlState == null ? null : controlState.trim(), keywordLike);
+
+        Map<String, Long> sourceCounts = new LinkedHashMap<>();
+        sourceCounts.put("OWNER_WEB", agg.getChOwnerWeb());
+        sourceCounts.put("WECHAT", agg.getChWechat());
+        sourceCounts.put("PHONE", agg.getChPhone());
+        sourceCounts.put("OFFLINE", agg.getChOffline());
+        sourceCounts.put("OTHER", agg.getChOther());
+        return new ConversationStatisticsResponse(effectiveStatDate,
+                ConversationStatisticsResponse.TIME_ZONE, asOf,
+                agg.getTotalCount(), agg.getOpenCount(), agg.getHumanTakeoverCount(),
+                agg.getResolvedCount(), agg.getUnansweredCount(),
+                agg.getFirstResponseMedianSeconds(), agg.getFirstResponseSampleCount(),
+                sourceCounts, ConversationStatisticsResponse.INTENT_UNAVAILABLE);
+    }
+
+    /** 当前页批量暂停标记（有界输入；AGENT scope 全局命中时全部为 true，D26）。 */
+    private Map<UUID, Boolean> agentPausedByConversation(TenantContext ctx, List<Conversation> conversations) {
+        if (conversations.isEmpty()) {
+            return Map.of();
+        }
+        List<UUID> conversationIds = conversations.stream().map(Conversation::getId).toList();
+        List<UUID> ownerIds = conversations.stream().map(Conversation::getOwnerAccountId)
+                .distinct().toList();
+        List<ConversationStatsMapper.PausedScopeRow> hits = conversationStatsMapper.selectPausedScopes(
+                ctx.tenantId(), ctx.communityId(), CUSTOMER_SERVICE_AGENT_SCOPE_ID,
+                conversationIds, ownerIds);
+        boolean agentGlobal = hits.stream()
+                .anyMatch(h -> "AGENT".equals(h.scopeType()));
+        Set<UUID> pausedConversationIds = hits.stream()
+                .filter(h -> "CONVERSATION".equals(h.scopeType()))
+                .map(ConversationStatsMapper.PausedScopeRow::scopeId)
+                .collect(Collectors.toSet());
+        Set<UUID> pausedOwnerIds = hits.stream()
+                .filter(h -> "OWNER".equals(h.scopeType()))
+                .map(ConversationStatsMapper.PausedScopeRow::scopeId)
+                .collect(Collectors.toSet());
+        Map<UUID, Boolean> result = new LinkedHashMap<>();
+        for (Conversation c : conversations) {
+            result.put(c.getId(), agentGlobal
+                    || pausedConversationIds.contains(c.getId())
+                    || pausedOwnerIds.contains(c.getOwnerAccountId()));
+        }
+        return result;
+    }
+
+    /** 词法校验（⚠️-3，M5 Review）：status/controlState 按契约枚举白名单，非法返回 400，不静默 0。 */
+    private static void validateFilters(String status, String controlState) {
+        if (status != null && !status.isBlank()
+                && !List.of("OPEN", "WAITING_OWNER", "WAITING_STAFF", "RESOLVED").contains(status.trim())) {
+            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST, "status 取值非法");
+        }
+        if (controlState != null && !controlState.isBlank()
+                && !List.of("AGENT_ACTIVE", "HUMAN_TAKEOVER", "PAUSED").contains(controlState.trim())) {
+            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST, "controlState 取值非法");
+        }
+    }
+
+    /** 空白 keyword 与列表同语义按无过滤处理（trim 后为空返回 null）。 */
+    private static String normalizeKeyword(String keyword) {
+        if (keyword == null || keyword.isBlank()) {
+            return null;
+        }
+        return keyword.trim();
+    }
+
+    private static String escapeLike(String keyword) {
+        return keyword.replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+    }
+
     /** GET /conversations/{id}：客服视角详情（relatedObjects M3 恒空）。 */
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ConversationDetailResponse getConversation(UUID conversationId) {
         TenantContext ctx = requireContext();
         Conversation conversation = conversationRepository.findById(ctx.tenantId(), conversationId)
@@ -123,8 +243,10 @@ public class ConversationApplicationService {
         String unitName = conversation.getUnitId() == null ? "" :
                 conversationUnitQueryService.findUnitNames(ctx.tenantId(), List.of(conversation.getUnitId()))
                         .getOrDefault(conversation.getUnitId(), "");
+        boolean agentPaused = agentPausedByConversation(ctx, List.of(conversation))
+                .getOrDefault(conversation.getId(), false);
         return ConversationResponseAssembler.detail(conversation, ownerName, unitName,
-                messageRepository.listByConversation(ctx.tenantId(), conversationId));
+                messageRepository.listByConversation(ctx.tenantId(), conversationId), agentPaused);
     }
 
     /** POST /conversations/{id}/messages：客服补录/发送（幂等，状态置 WAITING_OWNER）。 */

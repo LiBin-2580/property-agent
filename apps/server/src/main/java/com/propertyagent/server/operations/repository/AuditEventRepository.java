@@ -20,6 +20,17 @@ public interface AuditEventRepository {
 
     Optional<AuditEvent> findById(UUID tenantId, UUID id);
 
+    List<AuditEventMonthlyCountRow> countMonthlyEvents(UUID tenantId, UUID communityId,
+                                                       Instant from, Instant to);
+
+    long countSuspectedAnomalyAccounts(UUID tenantId, UUID communityId, Instant from, Instant to);
+
+    /** 单 SQL 稳定读取导出匹配集，最多返回 10,001 行作为超限哨兵。 */
+    List<AuditEvent> selectExportRows(UUID tenantId, UUID communityId, Instant from, Instant to,
+                                     String businessDomain, String objectType, UUID objectId,
+                                     String actorType, UUID actorId, String action, String riskLevel,
+                                     String result, String correlationId);
+
     List<AuditEvent> list(UUID tenantId, String businessDomain, String actorType,
                           String actorId, String action, String objectType, UUID objectId,
                           String result, String riskLevel, String correlationId,

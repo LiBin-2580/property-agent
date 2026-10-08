@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.1.0
+version: 1.1.24
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-09-20
-last_reviewed: 2026-09-20
+last_updated: 2026-10-08
+last_reviewed: 2026-10-04
 source_of_truth_for:
   - V1 系统架构、模块边界与依赖方向
   - 技术栈、数据隔离、持久化与工程约束
@@ -32,6 +32,10 @@ related_documents:
   - docs/decisions/ADR-010-outbox-internal-http.md
   - docs/decisions/ADR-011-mybatis-plus-data-access.md
   - docs/decisions/ADR-012-infrastructure-security-reliability.md
+  - docs/decisions/ADR-018-work-order-batch-reason-lifecycle.md
+  - docs/decisions/ADR-019-batch-assignment-manual-retry-limit.md
+  - docs/decisions/ADR-021-b04-conversation-statistics-readonly-query.md
+  - docs/decisions/ADR-022-api-infrastructure-failure-responses.md
 ---
 
 # 物业 Agent V1 系统设计
@@ -224,11 +228,14 @@ docs/
 
 1. 每个业务模块只暴露应用服务接口、命令/查询 DTO 和已发布领域事件；其他模块不得引用其 `internal` 实现或 Repository。
 2. `identity` 和 `property` 是基础模块；业务纵向模块只依赖它们公开的只读能力或标识类型。
+3. `operations` 模块拥有 C05 `AuditExceptionCase`、处置命令和查询；通过自身的审计事实与授权查询读取源 AuditEvent，不新增从 `identity`/`property` 返回 `operations` 的依赖。转派目标资格仅通过公开的内部账号资格端口验证 ACTIVE ROLE-001。
 3. `workflow` 负责需要单事务跨模块完成的动作，例如取消账单时同时终止催缴和失效审批。
 4. `agentbridge` 只负责 Runtime 连接、Tool API 和风险门禁；Python Agent Runtime 不拥有业务 Repository 或业务数据库权限。
 5. 业务模块不得依赖 Python Agent Runtime；需要触发 Agent 时在业务事务内写入 Outbox，投递失败不回滚已成立的业务事实。
 6. `operations` 通过已提交事件构建待办、看板和审计视图，不反向控制业务状态机。
 7. CI 使用 Spring Modulith 结构验证阻止模块环依赖和未声明依赖。
+
+**P016-B04 07.b 只读组合查询例外（ADR-021）：** 为客服会话列表的 PAUSED/keyword 过滤与全量统计，`customerservice` 可在专用参数化 Mapper 中以只读 SQL 组合读取 `conversation`、`message`、`agent_control`、Owner 联系人/账号及 Property Unit 的必要事实；事实表仍归原模块所有。查询只可用 `EXISTS` 等集合谓词完成过滤/聚合，不得跨模块引用内部 Repository、领域对象或 DTO，不得返回无界跨模块实体/ID 列表，不得跨模块写入。所有 SQL 显式绑定可信 Tenant/Community 并受现有 FORCE RLS 保护；相关列表与统计使用同一 DataSource、只读 `REPEATABLE_READ` 事务和数据库快照。该例外仅适用于 P016-B04 07.b，经 ADR-021 明确批准；不授权新增 Migration、索引、视图/函数、数据库权限或其他 Candidate 的类似查询。若 EXPLAIN/事务/RLS 证据需要改变这些边界，须先重新 Review 并取得负责人决策。
 
 ## 6. 请求、身份与授权
 
@@ -237,6 +244,7 @@ docs/
 - 内部账号与业主账号使用不同登录端点和 Principal 类型，业主身份不能进入管理端授权链。维修人员仍是拥有 `ROLE-004` 的内部账号，通过 `/repair/*` 独立访问分区进入，不新增第三套账号体系。
 - 采用服务端 Session；浏览器只持有 `Secure`、`HttpOnly`、`SameSite=Lax` Cookie。
 - Session 存入 PostgreSQL `property_app`，支持账号停用后撤销全部会话；Cookie 中不保存 Tenant、角色或业务权限。只有出现多实例高并发 Session 读写瓶颈时才评估 Redis。
+- 业主账号登录手机号变更时，旧手机号 principal 下的全部 Session 必须与账号更新及成功 AuditEvent 同事务撤销；实现应使用参与调用方事务的持久化删除，不能使用独立提交的 Session Repository 删除接口。任一写入失败均回滚整项变更。
 - 密码使用 Spring Security 支持的自适应哈希，推荐 Argon2id；禁止明文、可逆加密和日志记录密码。
 - 所有状态修改接口启用 CSRF 防护；登录端点同时采用反向代理限流、账号/IP 失败计数和安全审计。
 - API 与 Web 通过同一站点入口部署，减少跨域、Cookie 和 CSRF 配置复杂度。
@@ -278,6 +286,7 @@ actor_type + account_id + tenant_id + community_id + active_roles + data_scope
 
 - 所有适用的唯一约束包含 Tenant 或 Community 维度，例如房屋编号、手机号登录标识和有效账单业务键。
 - 外键优先携带租户维度，防止跨 Tenant 引用；Migration 必须为高风险表补充约束测试。
+- C05 `audit_exception_case` 对 `audit_event`、`community` 与内部账号使用 Tenant/Community 复合外键；源事件 ID 在 Tenant/Community 内唯一。表启用并强制 RLS，Policy 的 USING 和 WITH CHECK 均校验 tenant_id 与 community_id。
 - V1 单 Community 规则由数据库部分唯一索引或等价约束与应用校验共同保证。
 - 审计、任务、幂等和 Agent Run 同样携带 Tenant/Community，不设“系统任务默认全租户”后门。
 
@@ -298,7 +307,7 @@ actor_type + account_id + tenant_id + community_id + active_roles + data_scope
 ### 8.1 类型基线
 
 - 主键使用 UUID；外部 API 不暴露数据库自增序号。
-- 时间使用 UTC `timestamptz`，API 使用 ISO 8601；页面按配置时区显示。
+- 时间使用 UTC `timestamptz`，API 使用 ISO 8601；V1 页面和报表自然日按 `Asia/Shanghai` 显示/分桶。V1 不支持 Community 单独配置时区；如未来增加时区配置，必须保证页面日期显示和报表分桶共用同一有效时区。
 - 金额使用固定精度十进制，禁止 `float`/`double`；币种 V1 固定为 CNY，但字段和计算服务保留明确币种语义。
 - 所有可并发修改的聚合包含 `version`，通过乐观锁和 API 条件更新拒绝陈旧写入。
 - 模型输出、审批快照等可使用 JSONB 保存版本化结构；核心查询、金额、状态和权限字段必须是强类型列。
@@ -306,10 +315,29 @@ actor_type + account_id + tenant_id + community_id + active_roles + data_scope
 ### 8.2 事务边界
 
 - 一个命令对应一个应用事务；事务内重新读取并校验权限、状态、版本和不变量。
+- C05 Case 的每个有效变更与唯一成功 AuditEvent 在同一事务提交；审计失败回滚 Case。已认证越权和对象隐藏拒绝经安全拒绝路径 `appendIsolated` 独立提交，失败时返回服务端错误。普通字段校验和 VERSION/STATE 冲突不产生拒绝 AuditEvent。
 - Payment 与全部 PaymentAllocation 原子提交；失败不更新任何账单余额。
 - 账单取消、有效催缴终止和待审批失效由 `workflow` 在同一事务完成。
 - Excel 确认按 ImportBatch 整批事务写入；解析和校验不占用长事务。
 - 模型调用和对象存储网络请求不放在数据库事务中；先持久化意图，Worker 调用外部服务，再用新事务提交受门禁保护的结果。
+
+#### P016-B01-C03 批量工单分派事务
+
+- 批量分派使用 `work_order_assignment_batch`（Tenant/Community、batchId、批次幂等键、规范请求摘要、发起人、状态和创建/完成/过期时间）及 `work_order_assignment_batch_item`（批次/顺序、工单/版本、逐项键、状态、安全错误结果和时间）两张新表；两表均启用 `FORCE ROW LEVEL SECURITY` 并同时校验 Tenant、Community。批次头对 `(tenant_id, idempotency_key)` 唯一；逐项幂等键沿用既有 Tenant 范围幂等记录唯一性。批次头、项和结果不得保存 reason 正文，也不得重复保存完整 WorkOrder DTO。
+- 注册批次与项目采用短事务。协调器锁定批次头行并串行逐项处理；每项通过独立 Spring Proxy `REQUIRES_NEW` 事务提交工单派单、单项幂等结果、WorkOrderEvent、项目终态和 AuditEvent。失败项的安全错误、FAILED 终态与失败尝试 AuditEvent 在独立结果事务中原子提交；审计或终态写入失败时不得置终态，暂停协调并保留 RUNNING/PENDING 供原键恢复。
+- 批次处于 RUNNING 时，批次头及所有项均不得清理且 `expires_at` 为空；转为 COMPLETED 时，在同一事务将头记录和所有项的 `expires_at` 设为 `completed_at + 24 hours`。仅 COMPLETED 且到期的记录可清理。客户端在完成后的 24 小时内用相同批次键、相同载荷读取/恢复；终态失败项的显式新尝试使用新批次键和逐项键。负责人已于 2026-09-29 批准该起算语义。
+
+#### P016-B01-C03 异步 Worker 实施设计（Active；已实现并完成 Phase 5.5 验收）
+
+- 性能复测的 20 项同步请求 P95 为 3232ms，超出 §15.1 的 1 秒目标。负责人批准复用现有异步 Worker：在线 POST 只可靠登记并返回 202，实际批量执行由 WorkflowTask Handler 完成。
+- 复用现有 PostgreSQL `workflow_task`/`WorkerDispatcher`，不新增 Redis、消息代理或外部依赖。新请求在同一数据库事务内创建批次头、全部批次项与一条 WorkflowTask；事务提交后 Worker 才能领取，避免“批次已登记但任务未入队”或“任务可见但批次未提交”。payload 含 schema version、batchId、逐项命令（包括 `reason`）；Tenant/Community 仅从 WorkflowTask 可信列恢复，任务记录的可信域与批次表 FORCE RLS 上下文必须一致。`reason` 是受限的暂存数据：不得复制到 batch/item、管理端任务详情响应、FailedTask 摘要、lastError、AuditEvent context、应用日志或错误文本；批次进入 COMPLETED 的同一事务中清除同一 `correlationId=batchId` 下所有原始和 Retry WorkflowTask payload 的逐项 reason。完成批次重放依赖 request hash 与持久化结果，不依赖已清除的 payload。由于 RUNNING 批次没有过期清理或完成 SLA，最终 FAILED 后未人工 Retry 的 payload 可无固定期限保留；该隐私/存储后果已由负责人接受。成功派单仍由既有单笔规则将 reason 写入 WorkOrderAssignment 与 WorkOrderEvent。清理通过 `workorder.api.BatchAssignmentTaskPort`（workflow 实现）完成，workorder 既不直连 workflow Repository、也不引用 workflow.api：workorder 只声明入队与 payload 清理的业务端口，批量派单 TaskHandler 归 workflow 模块并通过 `workorder.api.BatchAssignmentExecutionPort` 回到 workorder 执行，模块依赖保持 workflow → workorder.api 单向（§5.2 无环）；每个关联 payload 替换为仅含 schemaVersion、batchId、`reasonScrubbed=true` 的 tombstone。Handler 先识别 tombstone 并读取批次状态；若已 COMPLETED 则幂等返回，避免完成事务已提交、Worker 状态更新尚未提交时重投造成重复派单。批次完成状态、统一 expires_at 和全部 payload 清理在同一事务提交，事务回滚时一并回滚。
+- **实现状态：** Active OpenAPI v1.1.17 与生成 Client 定义 202 原子受理、完成重放 200、处理中/异载荷 409、进度查询及 FailedTask 人工 Retry 计数字段。当前 Controller 只做结构校验和原子登记，不在 HTTP 请求内执行工单副作用。
+- TaskHandler（位于 workflow 模块）用 WorkflowTask 可信 Tenant/Community 建立 RLS 作用域；批次头行锁串行协调，逐项独立 `REQUIRES_NEW` 重验状态/风险/版本，WorkOrderEvent、AuditEvent 与逐项结果原子提交。已提交项通过持久状态跳过；`WorkOrderIntegrationTest` 全类 40/40 通过，覆盖跨 Tenant/Community RLS（数据库级读写与接口级 404）、租约过期重领、部分提交后中断恢复、24 小时清理边界、长期 FailedTask 保留与 L2/L3 风险竞态；真实进程登录态端到端已在一次性隔离库验证。
+- **恢复规则：** Worker 自动尝试失败后批次保持 RUNNING、未完成项保持 PENDING，FailedTask 按 `correlationId=batchId` 关联；复用既有 Retry 续跑并保留原 payload。负责人批准仅 `batch_work_order_assignment` 可以在自动 attempts 达到 maxAttempts 后继续人工 Retry，最多 3 次/同一 FailedTask 链；其他任务类型仍严格遵守原上限。
+- **租约与性能：** 保持现有 30 秒 Worker 租约，不改全局租约配置；批次头 `FOR UPDATE NOWAIT` 是同批并发屏障。租约过期重领、进程中断恢复与重复投递不产生重复副作用已由 Phase 5.5 集成用例验证。POST 受理 P95≤1 秒，GET 保持 §15.1 通用目标；端到端批次完成时限不设 SLA，不按时间自动失败。
+- **保留与清理：** RUNNING 批次和项不清理；COMPLETED 后保留 24 小时。V26 允许 RUNNING 时 `expires_at=NULL`，完成事务设置统一到期时间；空库升级与约束测试通过，物理清理边界（未到期保留、到期由下一次登记删除批次头与项、RUNNING 与长期 FailedTask 不清理）已由 Phase 5.5 集成用例验证。长期 FAILED/待恢复任务持续保留并观察，不得按年龄清理。
+- **人工 Retry 数据与事务边界（ADR-019）：** V27 为 `failed_task` 增加 `manual_retry_count` 与 `manual_retry_limit`，其他任务默认均为 0；批量派单最终失败登记 limit=3。既有 Retry 的任务创建、FailedTask `RETRY_SUBMITTED` 更新、manual count 原子递增和幂等完成同属当前事务；并发使用 If-Match/version 条件更新，最多一个请求获准。独立计数不突破 `attempts <= max_attempts` 数据库约束；失败回退时批量派单保持 attempts 不超 maxAttempts，并以 manualRetryCount/Limit 决定 retryable。成功仍写既有恢复状态和审计。第 3 次失败后 retryable=false，批次继续 RUNNING，未完成项继续 PENDING。
+- **来源策略隔离：** `TaskHandler` 默认为 0 次人工额外 Retry，仅批量派单 Handler 声明 3；Worker 最终失败登记时传递此可信策略值。`FailedTaskRetryService` 仅当 taskType=`batch_work_order_assignment`、sourceType=`WORKFLOW_TASK`、人工次数未耗尽时绕过 `attempts >= maxAttempts` 检查；AgentRun 和其他 WorkflowTask 不得绕过。UI 展示 `manualRetryCount/manualRetryLimit`，达到上限禁用按钮；服务端仍为授权、并发与状态的最终边界。
 
 ### 8.3 不可变记录
 
@@ -321,6 +349,14 @@ Message 原文、Payment、PaymentAdjustment、已确认 Bill 计算快照、Wor
 - 表、索引、约束、RLS Policy、数据库角色和必要参考数据均进入 Migration。
 - 生产变更先备份，在与生产同版本 PostgreSQL 上验证升级和回滚方案。
 - 破坏性 Schema 变更采用 expand/contract（先扩展兼容、迁移数据、再收缩）流程。
+- P016-B02-C05 保留 Migration V29，新增 `audit_exception_case` 当前态表、唯一源事件约束、复合 Tenant/Community 外键、状态/版本/原因检查、队列查询索引与 FORCE RLS Policy；不回填推断 Case、不改历史 Migration、不建 CaseHistory 表。为支持复合外键，V29 为既有 `audit_event` 与 `internal_account` 分别增加 `(tenant_id, community_id, id)` 唯一候选键；其 `id` 已全局唯一，实施前仍须校验现存数据并在同一 forward-only Migration（只前进迁移）落地。
+
+#### P016-B04 客服转工单事务边界
+
+- `customerservice` 调用 `workorder.api` 暴露的最小管理端建单应用端口；模块之间不得引用 WorkOrder Controller、内部 Repository 或 Agent 私有 DTO/API。该端口复用 B01 22.a 的授权、字段校验、幂等和工单创建规则。
+- 转单须在同一 `property_app` 数据库事务内提交 WorkOrder、ConversationWorkOrderSource 关系和成功 AuditEvent；任一写入失败整体回滚。外部服务调用不得放入该事务。若模块当前不能提供单事务实现，先完成端口/事务设计 Review，不编码绕过方案。
+- 新显式关系须包含可信 Tenant/Community 范围并能强制校验 Conversation、Message、OwnerAccount、PropertyUnit 和 WorkOrder 同域；具体表、约束和历史迁移策略留待 Data Model Review，不以 Message.related_object_ids JSONB 代替。
+- 为落实 B04-D18/D24，同来源 Message 的重试比较依据 B01 规范化后的 `unitId`、`category`、`description`、`contactPhone`。首次成功建立来源关系时须固定保存原始规范化请求指纹，后续比较不得依赖可变 WorkOrder 当前字段；具体物理载体和与关系/工单的事务绑定由 Data Model Review 决定。
 
 ## 9. 幂等、并发与一致性
 
@@ -331,11 +367,14 @@ Message 原文、Payment、PaymentAdjustment、已确认 Bill 计算快照、Wor
 - 同 Key、同请求返回首次结果；
 - 同 Key、不同请求返回冲突；
 - 处理中重试返回可查询的执行状态；
-- 幂等记录的保留期在 API Contract 和 Quality Spec 中确定。
+- 幂等记录的保留期统一为 24 小时（`idempotency_record.expires_at`，与审批过期对齐，B04-D20），并在 API Contract 与 Quality Spec 中固化；agentbridge/importjob/operations/customerservice 各接口引用同一策略，不各自定义。
+- 幂等语义域为可信 Tenant、可信账号/Agent、操作类型（`operationId`）和客户端 `Idempotency-Key` 的组合。现有 `idempotency_record` 主键为 `(tenant_id,key)`，新操作必须在实现设计中证明物理键映射不会让不同 actor/operation 的请求碰撞；建议以 `operationId` 和可信 actor 范围命名空间化存储键，并对客户端 Key 做安全摘要，`request_hash` 仅比较同一语义域内的规范化请求。物理映射或唯一约束不满足时须先完成存储设计 Review；本条不预先决定 Migration。
 
 ### 9.2 乐观并发
 
 修改业务对象必须携带版本，推荐通过请求字段或 `If-Match` 传输。版本不一致返回 `409 Conflict`，同时给出最新版本和安全错误码，不自动覆盖。
+
+C05 的 claim、reassign、close、reopen 命令全部要求 If-Match；所有命令先比较版本，陈旧版本始终返回 `409 VERSION_CONFLICT`，即使重试目标已达成；版本匹配后才校验状态和目标资格。唯一有效更新递增 Case version。`IN_PROGRESS` 当前处理人以匹配版本重复认领、可转派的未关闭 Case 在目标仍符合 ACTIVE ROLE-001 资格时指向当前处理人为明确 no-op，不递增 version、不写成功事件；重开后已分派 OPEN 不可认领，CLOSED 不可转派；其他非法状态边返回 `409 STATE_CONFLICT`。
 
 缴费承诺到期扫描与账单缴清事件按承诺行 `FOR UPDATE` 串行化。缴费事务沿用 `Bill → PaymentPromise` 锁序；daily scan 不反向锁 Bill，只锁定 PaymentPromise 后创建到期 WorkItem 并检查乐观更新结果。缴费赢得竞态时扫描不得创建 WorkItem；扫描先完成时，缴费在同一事务把承诺置为 `FULFILLED`、关联活跃 WorkItem 置为 `DONE` 并写审计。
 
@@ -347,6 +386,12 @@ Message 原文、Payment、PaymentAdjustment、已确认 Bill 计算快照、Wor
 - 工单指派：WorkOrder + 当前版本；历史指派只追加。
 
 数据库唯一约束是最后防线，应用层先返回可理解的业务错误。
+
+### 9.4 批量派单幂等与恢复
+
+- `POST /work-orders/batch-assignments` 的 `Idempotency-Key` 作为批次键；每项 `itemIdempotencyKey` 进入既有 Tenant 范围幂等记录。批次头 `SELECT ... FOR UPDATE NOWAIT` 排斥同键并行协调。相同规范化请求恢复或重放；请求摘要不同返回 409 `IDEMPOTENCY_CONFLICT`，正在协调返回 409 `TASK_IN_PROGRESS` 与 batchId。
+- 进程退出释放行锁；已经提交的终态项保留。客户端用原批次键和原请求体重发，取得锁后跳过 SUCCEEDED/FAILED 项并继续 PENDING 项。失败终态不会由同一请求重新执行业务副作用；显式再次尝试必须创建新批次和新项键。
+- RUNNING 批次/项持续保留；COMPLETED 后保留 24 小时再清理。客户端使用 `GET /work-order-assignment-batches/{batchId}` 查询，ROLE-001 在同一 Tenant/Community 内不限原发起者可读。不存在和跨 Tenant/Community 对象统一返回相同逐项 NOT_FOUND，不泄漏对象存在性。
 
 ## 10. 异步任务与领域事件
 
@@ -370,6 +415,7 @@ Message 原文、Payment、PaymentAdjustment、已确认 Bill 计算快照、Wor
   - `operations.api.FailedTaskSourceHandler`（由 `agentbridge` 和 `workflow` 分别实现）：`sourceType()` 返回来源类型；`findSource(...)` 返回统一脱敏摘要；`submitRetry(...)` 提交重试。
   - `operations.api.FailedTaskRetryResultService`（结果回写端口）：`recovered(failedTaskId, retryTaskId, ...)`；`failed(failedTaskId, retryTaskId, errorCode, errorMessage, ...)`。
   - 约束：operations 只依赖自己的 API/SPI，不引用 agentbridge/workflow 的 application/repository/domain/DTO；businessDomain 由来源实现计算；回写必须校验 failedTaskId + retryTaskId + 状态为 RETRY_SUBMITTED；重复或过期回调不得覆盖当前状态。
+  - P016-B01-C03 人工重试扩展：`TaskHandler.manualRetryLimit()` 默认 0，批量分派 Handler 返回 3；Worker 最终失败登记时传入此可信策略。operations 仅依据 FailedTask 持久字段计数，不查询 workflow 内部状态。Retry 条件更新须用 `manual_retry_count < manual_retry_limit` 防止并发超额，并与新任务创建、版本更新及幂等结果同事务；批量重试失败回写不递增超出 maxAttempts 的 FailedTask attempts。AgentRun 与其他 WorkflowTask 保持原策略。
 
 ### 10.3 事件一致性
 
@@ -398,6 +444,22 @@ Redis 能用于 Session、缓存、限流、分布式锁、任务队列和 Agent
 
 根据 `ADR-005`，Redis 不属于 V1 基础设施，也不预留“先装上以后再说”的空依赖。达到任一触发条件后必须用压测或故障证据创建新 ADR，再决定引入用途和数据一致性边界。
 
+### 10.6 P016-B02-C09 业主站内公告批次
+
+- 业务所有者为 `operations`。为兼容现存依赖图并防止 `identity → operations → identity` 模块环，受众读取端口由 `operations.api` 声明，分别由 `identity` 实现账号状态/姓名查询、由 `property` 实现楼栋/绑定资格查询；`operations` 仅依赖自身公开端口，不依赖 identity/property。identity 与 property 不新增反向依赖。WorkflowTask Handler 位于 `workflow`，经 `operations.api` 执行批次；`operations.api` 声明入队端口（由 workflow 实现）和执行端口（由 operations 实现），保持 workflow 对业务的单向调用。Python Agent Runtime 不参与。
+- 管理端预览按认证身份建立 Tenant/Community，查询 ACTIVE OwnerAccount 与 `effective_to IS NULL` 且已生效的房屋绑定，按账号去重并以稳定 ID 顺序给出完整名单、人数和受众指纹。提交对相同筛选重新求值，指纹不同 409；受理事务创建 `owner_notification_batch`、`owner_notification_batch_item` 全部快照、一条仅含 schemaVersion/batchId 的 WorkflowTask 和创建 AuditEvent。提交前以 Community 范围行锁/数据库唯一约束串行检查“同刻至多一批 RUNNING”和“距上次受理至少 10 分钟”，并用 Tenant/Community + Idempotency-Key 唯一键抵御并发重放。
+- 新表以 Migration 增量创建，均带 tenant_id/community_id、复合外键、索引及 FORCE RLS；batch 保存标题/正文一份，item 保存收件账号、状态与错误码，`UNIQUE(batch_id, owner_account_id)` 防重复。正文不进入 WorkflowTask payload、FailedTask 摘要、AuditEvent context、错误文本或日志。owner 公告列表按认证 ownerAccountId 与可信 Tenant/Community 只返回本人 SENT 项并关联 batch 取正文；其他账号猜 ID 不可读。
+- Worker 使用任务可信 Tenant/Community 建立 RLS 上下文，批次头锁协调同批执行。逐项新事务检查账号 ACTIVE 与有效绑定；失效写 SKIPPED，成功把 item 原子转 SENT，该行立即成为业主收件记录，可分类永久失败写 FAILED。已终态项在租约过期重领时直接跳过。暂时性数据库/审计故障使该项保持 PENDING，沿用 WorkflowTask 退避重试但此任务 maxAttempts=3；扩展 `TaskHandler` 的任务终失败钩子，在 `WorkerDispatcher.finalizeFailure` 的事务中与 FAILED/FailedTask 登记一起将批次及汇总审计原子转 INTERRUPTED。若终失败事务不可提交，租约到期重领时发现 attempts 已达上限，先查批次事实：已 COMPLETED 则仅补记 WorkflowTask 成功；否则只重试终失败登记，不再次执行逐项 handler。未完成项保留 PENDING，旧任务不会再次执行；同批无人工 Retry。所有项目终态时批次及汇总审计原子转 COMPLETED。终态审计不可写则保持原状态并在恢复路径重试，不以响应伪报完成。
+- V1 不新增外部发送服务、Redis 或消息队列；批次与收件项不自动清理。进入真实试点前遵循 PRD §14 补充隐私告知、保留、导出与删除设计。合同中的 SENT 是站内入箱，不存在设备送达或已读回执。
+
+### 10.7 P016-B02-C05 审计异常处置
+
+- Case 当前态归属 `operations` 模块，源 AuditEvent 保持只追加。仅 ROLE-001 可从其可见事件详情创建 Case，独立队列/详情只允许 ROLE-001；不改写审计查询角色域，不向 ROLE-002/003/004 返回 Case 处置字段。
+- Migration V29 新表 `audit_exception_case` 保存状态、唯一源事件、创建者、当前处理人、当前关闭结论/原因、关闭者、版本及时间元数据；唯一约束使每个可信事件最多一个 Case，源 AuditEvent、Community 和 InternalAccount 均以复合 Tenant/Community 外键约束。V29 为 `audit_event` 与 `internal_account` 增加复合候选键以支持这些引用。一个 Case 不额外建立历史表，所有处置历史来自同事务写入的 AuditEvent。
+- Case 的读写在每个事务设置可信 RLS 上下文；数据库 Policy 使用 FORCE RLS，application_role 无 DELETE 权限。Repository 和 Service 同时校验 Tenant/Community 与 ROLE-001；ACTIVE ROLE-001 目标验证通过 `operations.api` 发布、由 `identity` 实现的内部账号资格端口，不形成反向模块依赖。404 对象隐藏与数据库隔离互为防线。
+- 明确状态仅 OPEN、IN_PROGRESS、CLOSED；目标处理人限同 Community ACTIVE ROLE-001。重开后的 OPEN 可以保留处理人；已分派且未关闭的 Case 可以转派，未分派 OPEN 与 CLOSED 不可转派。原因 trim 后 1–500 Unicode code point，页面提示不得填写个人信息。版本更新、状态转换、无操作语义和成功/拒绝审计按 PRD BR-033 与 Domain Model STATE-EXC-001/INV-019。
+- 不引入 Agent Runtime、WorkflowTask、批量框架、告警或通知入口。源事件不自动判定为异常；Case 仅表示管理员决定跟进。
+
 ## 11. 文件与 Excel 导入
 
 ### 11.1 对象存储
@@ -410,19 +472,32 @@ Redis 能用于 Session、缓存、限流、分布式锁、任务队列和 Agent
 
 报修图片只允许 JPEG、PNG、WebP，单文件不超过 10 MiB、单次不超过 9 张；Excel 只允许 `.xlsx`，单文件不超过 10 MiB。前端、Nginx、API 与安全测试必须使用同一限制，服务端校验是最终边界。
 
+审计报告导出是受控的同步响应，不使用对象存储或临时服务器文件：服务端先在可信 Tenant/Community 与 ROLE-001 边界内物化最多 10,000 行，再构造 CSV 响应；超过上限整批返回 Problem Details，不发送部分内容。成功响应设置附件文件名及 `Cache-Control: no-store`，响应结束后不保留文件副本。CSV UTF-8 BOM、字段白名单和公式注入防护由 BR-032 定义。
+
 ### 11.2 Excel 导入
 
-1. API 接收文件并创建 ImportBatch，原文件进入私有对象存储。
-2. Worker 流式解析 `.xlsx`，对模板版本、字段、手机号、楼栋、房屋、重复项和现有冲突逐行校验。
-3. 错误结果写入结构化 ImportError，并生成可下载报告；校验阶段不修改业务台账。
-4. 全部通过后状态进入 `READY`，经理查看新增、更新和冲突摘要。
-5. 经理以 Idempotency-Key 和批次版本确认，单事务整批写入；失败进入 `FAILED` 且不留部分数据。
+1. ROLE-001 在正式上传前可调用映射预检：服务端按既有 `.xlsx` 扩展名、PK 文件头和 10 MiB 上限校验文件，从 multipart 请求读取首个工作表的固定表头及 I1 模板版本；只接受 `v1`、8 个预期列头完全匹配且顺序一致的模板。Servlet 容器可在受保护的非持久化临时目录暂存请求内容；该临时文件只服务当前请求，响应结束（成功或失败）后自动清理，不配置为持久卷，也不为预检提高全局 multipart 内存阈值。只返回模板版本、预期列/匹配状态和支持状态，不返回单元格/数据行、用户原始表头或文件名。
+2. 映射预检不写入数据库，不创建 ImportBatch、WorkflowTask 或 ImportError，不调用对象存储，不写业务数据或 AuditEvent；不得在请求结束后留存文件副本。列缺失、重排、改名、额外列或不支持的模板版本返回 `supported=false` 和稳定问题码，客户端不得继续正式上传；文件类型/大小/结构解析失败返回 `400 INVALID_FILE`。
+3. 正式上传路径再次执行同一固定模板结构校验，防止绕过预检后按列位置误读文件；通过后创建 ImportBatch，原文件进入私有对象存储。
+4. Worker 流式解析 `.xlsx`，对模板版本、字段、手机号、楼栋、房屋、重复项和现有冲突逐行校验。
+5. 错误结果写入结构化 ImportError，并生成可下载报告；校验阶段不修改业务台账。全部通过后状态进入 `READY`，ROLE-001 查看新增、更新和冲突摘要并二次确认。
+6. ROLE-001 导入历史查询只读 `ImportBatch` 元数据，使用可信 Tenant/Community 与 FORCE RLS；列表字段白名单不含原文件名、任务 ID、文件内容和逐行错误。全量状态计数与当前分页列表在同一响应快照内计算，offset/limit 使用通用默认 20、最大 100，按 `created_at DESC, id DESC` 稳定排序。此能力不增加 ImportBatch、原文件或错误报告的保留/删除策略；历史只展示仍存在的批次记录，不提供下载入口。
+7. 经理以 Idempotency-Key 和批次版本确认，单事务整批写入；失败进入 `FAILED` 且不留部分数据。
+
+### 11.3 知识文档导入
+
+- 只接受可提取文本的 PDF/DOCX，单文件不超过 10 MiB，不支持 OCR；解析前必须由实际部署可用的恶意内容扫描能力判定通过。扩展名、MIME 和文件签名检查不能替代恶意内容扫描；能力未核实或不可用时拒绝导入。不得未经 Review 增加生产依赖。
+- 对象存储使用既有私有 S3-compatible 边界；对象 Key 由服务端生成且包含可信 Tenant 分区与随机值，绝不公开读。上传标题由 ROLE-001 在请求中手工提供，category 可空或取现存值，不用原文件名作为 KnowledgeArticle 标题。
+- 扫描/解析和对象存储网络 I/O 不进入数据库事务；任何失败都不得创建部分 DRAFT。只有提取文本、文章来源元数据和成功 AuditEvent 可在业务数据库事务中提交；对象上传后提交失败需清理对象并支持清理失败的发现/重试。具体同步或异步处理方式和持久模型未决，不先增状态机。
+- 每份文件最多创建一条 DRAFT，仍由 ROLE-001 人工编辑并调用现有发布操作；自动导入不得发布或覆盖文章。来源元数据保存来源标识、格式、文件摘要哈希、导入人/时间、Article 关联和原件删除期限；AuditEvent/应用日志不写文件正文或原文件名。
+- 原件自关联 DRAFT 创建时间起保留 90 天，期满删除原件并保留非敏感来源元数据/审计。删除任务须能发现并重试失败；清理机制不得删除 Article 或发布历史。存储字段、清理执行机制、扫描能力和恢复路径通过独立数据模型/安全 Review 后才允许实施。
 
 ## 12. HTTP API 与前端通信
 
 - API 统一前缀 `/api/v1`，使用 JSON；文件上传和下载使用专用端点。
 - OpenAPI 3.1 是 HTTP 字段与协议唯一事实来源；Controller、前端 Client 和 Mock 不手写重复类型。
 - 错误采用 RFC 9457 Problem Details 风格，包含稳定业务错误码、相关 ID 和安全中文提示，不返回堆栈或 SQL。
+- 数据库连接/资源不可用统一返回 HTTP 503 `SERVICE_UNAVAILABLE` 与 `application/problem+json`；最外层 API Filter 覆盖进入 Spring Session/MVC 前的故障，MVC 全局异常处理覆盖已进入 DispatcherServlet 的故障。异常分类与响应提交边界见 ADR-022；普通 SQL/业务异常保持原映射。
 - 列表使用游标或稳定分页；审计和时间线按时间加唯一 ID 排序。
 - 长任务创建返回 `202 Accepted` 与任务资源 URL；前端每 2 秒轮询状态，确保 Agent 请求 10 秒内展示处理、审批、降级或失败状态。V1 不为此引入 WebSocket。
 - 所有写接口明确声明所需角色、数据范围、允许状态、幂等要求和并发版本。
@@ -501,7 +576,13 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN | SUCCEEDED | FAILED | C
 - AuditEvent 是不可变业务/安全事实，存于 PostgreSQL，面向有权限用户查询。
 - 技术日志用于排错和运行监控，不替代 AuditEvent；日志默认 JSON，包含 `trace_id`、`correlation_id`、Tenant、运行单元、错误码和耗时。
 - 日志不记录密码、Session、API Key、完整手机号、缴费凭据正文或未经脱敏的模型上下文。
+- **P016-B04-D15 查询隐私：** Nginx 必须显式设置脱敏 access log 格式，保留必要运维字段（方法、无 query 的规范化路径、状态、耗时、请求关联 ID），不得记录 `$request`、`$request_uri`、`$args`、`$query_string` 或 `$http_referer`。部署 Review 须检查实际生效配置及样例日志，确保 keyword 不进入访问日志；不要求关闭全部访问日志。
 - HTTP 请求、后台任务、Agent Run、工具调用、审批和领域事件沿用同一 `correlation_id`。
+- P016-B01-C03 的成功派单与已分类失败尝试均需 AuditEvent，并与对应项目终态处于同一项目级事务。审计失败时项目不进入终态，批次协调暂停供原键恢复；不能记录“失败”来掩盖审计写入失败。
+- **P016-B02-C03 内部账号操作：** `InternalAccountApplicationService` 在既有 `identity` 事务中直接追加成功 `IDENTITY` AuditEvent；账号/角色数据库变更、账号启停或密码操作的 Session 撤销与审计原子提交，审计写失败整体回滚。仅针对内部账号变更端点的已认证 ROLE 拒绝，以及应用层隐藏对象拒绝，通过适用的安全拒绝路径调用 `appendIsolated` 写 `SECURITY/REJECTED`，action 为 `INTERNAL_ACCOUNT_MUTATION_REJECTED`，objectType 为 `internal_account_management`、objectId 为可信 Community ID，subjectActorId 为被拒绝操作者，context 仅含契约 operationId；目标对象仍按既有 404 隐藏策略响应，拒绝审计持久化失败时返回服务端错误。拒绝事件不记录原始路径参数、请求体或密码。普通验证、旧密码错误、版本冲突不新增失败事件。
+- C03 成功事件的 context 白名单仅包括 `changedFields`、`rolesAdded`、`rolesRemoved` 等非值摘要；状态转换放在 `fromState/toState`。显示名/手机号的新旧值、密码/hash/session、Session ID、完整请求体不得进入 AuditEvent。
+- **P016-B02-C10 审计导出审计：** 每个已认证 ROLE-001 的导出请求追加 `OPERATIONS/AUDIT_EVENTS_EXPORTED` AuditEvent。context 只含 from/to、筛选字段名集合、结果和行数；不含 actorId/objectId 等筛选 UUID 值、审计行或文件内容。该事件记录写入成功后才提交 CSV 响应；记录失败时返回服务端错误且不发送文件。实现须保证响应体开始发送前审计已提交；不新增导出任务表、对象存储对象或 Migration。
+- **P016-B02-C05 Case 审计：** Case 创建/认领/转派/关闭/重开分别记 `OPERATIONS/SUCCESS` 的 `AUDIT_EXCEPTION_CASE_CREATED/CLAIMED/REASSIGNED/CLOSED/REOPENED`，对象类型 `exception_case`，objectId 与 correlationId 为 Case ID。context 只含源 AuditEvent 引用、状态、处理人标识与关闭结论等白名单，不复制源 context 或个人信息；reason 使用 AuditEvent 独立 reason 字段并限 500 code point。成功变更与成功事件同事务；ROLE 拒绝/对象隐藏拒绝以 `SECURITY/REJECTED/AUDIT_EXCEPTION_MUTATION_REJECTED` 通过 `appendIsolated` 写入；写入失败返回服务端错误，且拒绝上下文不含客户端猜测对象 ID。校验、版本与状态冲突不追加拒绝事件。
 
 ### 14.2 最小运行观测
 
@@ -692,3 +773,26 @@ Blocking：
 
 - 2026-09-12：P010 Runtime 边界修复（v1.0.5）——初始化进程与服务凭据分离，Runtime 配置白名单与专属环境文件，增加真实就绪检查及存储不可用 503。
 - 2026-09-14：P010-12 Review follow-up（v1.0.6）——冻结到期扫描/缴费的 `Bill → PaymentPromise` 单向锁序、乐观更新结果检查及关联 WorkItem 自动完成语义。
+- 2026-09-28：明确 V1 管理端和报表自然日统一使用 `Asia/Shanghai`，不引入 Community 时区配置（v1.1.1，P016-B01）。
+- 2026-09-28：负责人批准 P016-B01-C03 六项批量分派技术/体验决定；新增两张批次/项表、Tenant/Community FORCE RLS、24 小时保留、批次锁续跑、逐项事务/审计原子性和性能验证要求（v1.1.2）。
+- 2026-09-29：负责人批准 RUNNING 批次及项不清理、COMPLETED 后 24 小时清理；补入 `expires_at` 起算与长期 FailedTask 保留风险。其余异步失败映射/恢复、租约和完成 SLA 仍处 Review（v1.1.4，P016-B01-C03）。
+- 2026-09-29：负责人确认最终失败任务与批次关联、复用既有 Retry、批次不设完成 SLA；明确 30 秒租约及头行锁单飞为验证门禁，独立 Review 通过并转 Active（v1.1.5，P016-B01-C03）。
+- 2026-09-29：负责人接受批量 reason 生命周期规则：WorkflowTask payload 暂存逐项 reason 并于批次完成事务清除关联任务中的原文；未完成任务可无固定期限保留，管理端任务摘要、日志、错误和 AuditEvent context 不得暴露原文；更新 §8.2 批量事务/持久化边界（v1.1.6，P016-B01-C03）。
+- 2026-09-29：确认 C03 WorkflowTask payload 清理需写入最小 tombstone 并与批次 COMPLETED 原子提交；验收增加重投幂等与事务回滚断言。实现验证发现最大尝试后的 FailedTask 被通用重试上限拒绝，登记 C03-BLK-RETRY-001（v1.1.7）。负责人随后批准仅批量派单最多 3 次独立人工 Retry；增加 V27、TaskHandler 白名单策略、服务端次数门禁与失败任务页计数显示（v1.1.8，ADR-019）。
+- 2026-09-28：负责人选择转异步 Worker；记录复用 workflow_task 的原子入队、租户 RLS 与逐项事务提案，并登记通用 Worker 最终失败恢复未决；本文转 Review（v1.1.3，P016-B01-C03 性能复审）。
+- 2026-09-29：B01 Phase 5.5 验收完成；全量门禁发现 workorder↔workflow 模块环后按方案 Z 解环——批量派单的任务平台需求改由 `workorder.api.BatchAssignmentTaskPort`（workflow 实现）声明、TaskHandler 归 workflow 并经 `workorder.api.BatchAssignmentExecutionPort` 回到 workorder 执行，依赖保持 workflow → workorder.api 单向；§7.3 实施状态、租约与清理边界同步更新（v1.1.9，P016-B01-C03）。
+- 2026-10-02：负责人通过 P016-B02-C03 Child Spec Review；校准账号变更拒绝事件的 subjectActorId 为被拒绝操作者，与 SECURITY 本人可见裁剪一致（v1.1.11）。
+- 2026-10-02：按负责人批准的 C06 规则，要求手机号 principal 对应的全部持久化 Session 删除参与 OwnerAccount 更新与 AuditEvent 的同一事务，避免 Session Repository 独立提交破坏回滚语义（v1.1.12）。
+- 2026-10-02：C09 §10.6 确定 operations 公告事实源、workflow 异步处理与终失败原子回写、独立 batch/item FORCE RLS 存储、正文单份保存及无 Agent/Conversation/Collection 发送路径（v1.1.13）。
+- 2026-10-03：按负责人确认修订受众端口方向：窄端口声明于 operations.api、identity/property 分别实现，operations 不反向依赖这两个模块，避免现有依赖环（v1.1.14）。
+
+- 2026-10-03：新增 C10 同步审计 CSV 响应和审计先提交约束；导出不使用对象存储、临时文件或 Migration（v1.1.15）。
+- 2026-10-03：C05 设计传播：operations 负责 Case 当前态，预留 V29 复合外键/FORCE RLS；冻结显式状态操作、If-Match 版本优先、状态合法时的 no-op、成功审计原子提交及拒绝审计独立事务，不引入 Agent/批量路径（v1.1.16）。
+- 2026-10-03：B03 增加服务端固定模板映射预检和 ROLE-001 导入历史读取边界：预检内存处理、不建批次/任务/文件；上传前再次验证固定模板；历史只读白名单元数据与全量状态计数，不改现有导入留存（v1.1.17）。
+- 2026-10-04：按 ADR-020 将映射预检改为允许容器临时目录在请求期间缓冲；成功/失败响应结束后清理，不进入持久卷或对象存储，不调整全局 multipart 内存阈值（v1.1.18）。
+- 2026-10-04：补充 P016-B04 客服转工单公开模块应用端口/单数据库事务约束及知识文件导入私有存储、扫描前置、失败补偿、DRAFT 原件 90 天清理边界；未决定物理模型、扫描产品或 sync/async 实现（v1.1.19）。
+- 2026-10-04：B04-D20 将幂等记录保留期固化为统一 24 小时（与审批过期对齐），§9.1 由“待 API Contract 和 Quality Spec 确定”改为已定口径并引用统一策略；同步 OpenAPI 通用约定与 Quality Spec（v1.1.20）。
+- 2026-10-04：按负责人指示落实 B04 建议：§9.1 明确可信 Tenant/actor/operationId/客户端 Key 幂等语义域，要求适配现有 `(tenant_id,key)` 唯一键；§7.3 固定 D18/D24 原始请求指纹比较约束；§14.1 要求 D15 使用排除 query/Referer 的脱敏 Nginx access log；未预设 Migration（v1.1.21）。
+- 2026-10-07：按负责人批准的 ADR-021，为 P016-B04 07.b 增加 `customerservice` 专用只读组合查询例外；限定查询事实、集合谓词、可信 Tenant/Community、FORCE RLS 与同一只读 `REPEATABLE_READ` 快照，明确不授权 Migration、索引或其他 Candidate 扩展（v1.1.22）。
+- 2026-10-08：新增 ADR-022，冻结数据库连接不可用时 Filter/MVC 两层统一 503 Problem Details、异常分类和响应提交边界；验证要求纳入 Quality TEST-REL-005（v1.1.23）。
+- 2026-10-08：按完整套件故障注入结果，将事务回滚基础设施异常与 PostgreSQL `57P` 管理端终止纳入 503 分类，同时明确查询取消 `57014` 不升级；全量 Java 验证 923/923（v1.1.24）。

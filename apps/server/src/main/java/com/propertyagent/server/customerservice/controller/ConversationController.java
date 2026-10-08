@@ -5,6 +5,7 @@ import com.propertyagent.server.customerservice.application.MessageSendService;
 import com.propertyagent.server.customerservice.dto.ConversationControlStateResponse;
 import com.propertyagent.server.customerservice.dto.ConversationDetailResponse;
 import com.propertyagent.server.customerservice.dto.ConversationPage;
+import com.propertyagent.server.customerservice.dto.ConversationStatisticsResponse;
 import com.propertyagent.server.customerservice.dto.MessageResponse;
 import com.propertyagent.server.customerservice.dto.StaffMessageCreateRequest;
 import com.propertyagent.server.customerservice.dto.TakeoverRequest;
@@ -13,6 +14,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
@@ -25,6 +27,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDate;
 import java.util.UUID;
 
 /**
@@ -52,6 +55,20 @@ public class ConversationController {
             @RequestParam(defaultValue = "0") @Min(0) long offset,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int limit) {
         return applicationService.listConversations(status, controlState, keyword, offset, limit);
+    }
+
+    /**
+     * GET /conversations/statistics：全量授权结果集统计（FR-CS-011、AC-047）。
+     * 与列表共享 status/controlState/keyword 筛选语义，不接收分页参数。
+     */
+    @GetMapping("/statistics")
+    public ConversationStatisticsResponse getConversationStatistics(
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate statDate,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String controlState,
+            @RequestParam(required = false) String keyword) {
+        return applicationService.getConversationStatistics(statDate, status, controlState, keyword);
     }
 
     @GetMapping("/{conversationId}")

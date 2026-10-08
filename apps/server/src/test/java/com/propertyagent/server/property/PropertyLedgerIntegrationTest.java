@@ -22,9 +22,15 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import jakarta.servlet.http.Cookie;
+import com.propertyagent.server.property.api.PropertyLedgerImportService;
+import com.propertyagent.server.property.domain.PropertyUnit;
+import com.propertyagent.server.property.repository.PropertyLedgerRepository;
 import io.minio.MinioClient;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.support.TransactionTemplate;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Map;
 import java.util.UUID;
@@ -102,6 +108,22 @@ class PropertyLedgerIntegrationTest {
     /** MinIO mock：M2-3 importjob 引入的依赖 bean（本测试不涉及导入，仅需存在）。 */
     @MockitoBean
     private MinioClient minioClient;
+
+    /** 04.b：机制级验证 no-op UPDATE 的版本条件（FR-ADM-013/AC-052）。 */
+    @Autowired
+    private PropertyLedgerRepository ledgerRepository;
+
+    /** 04.b：导入 upsert 语义验证（MANDATORY 传播，需外层事务）。 */
+    @Autowired
+    private PropertyLedgerImportService ledgerImportService;
+
+    /** 04.b：为 MANDATORY 传播的导入 upsert 提供测试事务。 */
+    @Autowired
+    private TransactionTemplate transactionTemplate;
+
+    /** 04.b：事务内设置 RLS 可信上下文（application_role 数据源）。 */
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     private final JdbcTemplate seedJdbc = new JdbcTemplate(new DriverManagerDataSource(
             POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
@@ -402,5 +424,178 @@ class PropertyLedgerIntegrationTest {
     private JsonNode readJson(MvcResult result) throws Exception {
         return objectMapper.readTree(
                 result.getResponse().getContentAsString(StandardCharsets.UTF_8));
+    }
+
+    // ---------- 04.b：台账最近编辑时间（FR-ADM-013/AC-052，TEST-PROP-001） ----------
+
+    @Test
+    void getCommunityLastEditTracksLedgerChanges() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        Instant initial = lastEditAt(admin);
+        assertNotNull(initial, "种子台账必然存在 updatedAt 最大值");
+
+        // 手工新增楼栋计入编辑：时间前进到创建时刻
+        mockMvc.perform(post("/api/v1/buildings")
+                        .with(withXsrf(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"04B 楼\",\"code\":\"B04B\"}"))
+                .andExpect(status().isCreated());
+        Instant afterCreate = lastEditAt(admin);
+        assertTrue(afterCreate.isAfter(initial), "新增楼栋后最近编辑时间必须前进");
+
+        // 手工实际修改房屋面积计入编辑：时间前进到该次实际字段更新写入时刻
+        mockMvc.perform(put("/api/v1/units/" + UNIT_A_ID)
+                        .with(withXsrf(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"1-101\",\"area\":99.99}"))
+                .andExpect(status().isOk());
+        assertTrue(lastEditAt(admin).isAfter(afterCreate), "实际修改房屋后最近编辑时间必须前进");
+    }
+
+    @Test
+    void manualNoOpDoesNotRefreshLastEdit() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+
+        // 基准：一次实际修改锁定当前最近编辑时间
+        mockMvc.perform(put("/api/v1/units/" + UNIT_A_ID)
+                        .with(withXsrf(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"1-101\",\"area\":88.88}"))
+                .andExpect(status().isOk());
+        Instant baseline = lastEditAt(admin);
+
+        // 房屋同值提交：200 且时间不变
+        mockMvc.perform(put("/api/v1/units/" + UNIT_A_ID)
+                        .with(withXsrf(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"1-101\",\"area\":88.88}"))
+                .andExpect(status().isOk());
+        assertEquals(baseline, lastEditAt(admin), "房屋同值提交不得刷新最近编辑时间");
+
+        // 楼栋同值提交：时间不变
+        mockMvc.perform(put("/api/v1/buildings/" + BUILDING_ID)
+                        .with(withXsrf(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"1 号楼\",\"code\":\"B01\"}"))
+                .andExpect(status().isOk());
+        assertEquals(baseline, lastEditAt(admin), "楼栋同值提交不得刷新最近编辑时间");
+
+        // 小区同值提交（种子名“演示小区”、address NULL）：时间不变
+        mockMvc.perform(put("/api/v1/community")
+                        .with(withXsrf(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"演示小区\"}"))
+                .andExpect(status().isOk());
+        assertEquals(baseline, lastEditAt(admin), "小区同值提交不得刷新最近编辑时间");
+    }
+
+    @Test
+    void unitNoOpSuccessKeepsVersionAndTimeSemantics() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        UUID unitId = UUID.fromString(UNIT_A_ID);
+        Instant updatedAtBefore = seedJdbc.queryForObject(
+                "SELECT updated_at FROM property_unit WHERE id = ?", Instant.class, unitId);
+        long versionBefore = seedJdbc.queryForObject(
+                "SELECT version FROM property_unit WHERE id = ?", Long.class, unitId);
+
+        // no-op 成功：仍执行带读取版本条件的 UPDATE → version 递增、updated_at 不变
+        MvcResult result = mockMvc.perform(put("/api/v1/units/" + UNIT_A_ID)
+                        .with(withXsrf(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"1-101\",\"area\":89.50}"))
+                .andExpect(status().isOk()).andReturn();
+        long versionAfter = seedJdbc.queryForObject(
+                "SELECT version FROM property_unit WHERE id = ?", Long.class, unitId);
+        Instant updatedAtAfter = seedJdbc.queryForObject(
+                "SELECT updated_at FROM property_unit WHERE id = ?", Instant.class, unitId);
+        assertEquals(versionBefore + 1, versionAfter, "no-op 成功必须按现有机制递增版本");
+        assertEquals(updatedAtBefore, updatedAtAfter, "no-op 成功不得刷新房屋 updated_at");
+        // 响应必须携带库内新版本，不得回传滞后版本（04.b Review 修正项）
+        assertEquals(String.valueOf(versionAfter),
+                readJson(result).get("version").asText(), "no-op 响应 version 必须与数据库新版本一致");
+    }
+
+    @Test
+    void ledgerUnitUpdateKeepsVersionConditionForConcurrency() throws Exception {
+        // 并发确定性验证（READ COMMITTED，与应用事务一致）：事务内读取版本后，
+        // 另一连接先提交实际修改；事务内以过期版本条件 UPDATE 必须影响 0 行——
+        // 该 0 行来自版本条件不匹配而非 RLS 拒绝（GUC 已在本事务内设置，行可见）。
+        // 应用层把 updateUnit 返回 0 转为 409 VERSION_CONFLICT 的分支由服务层测试覆盖。
+        UUID unitId = UUID.fromString(UNIT_A_ID);
+        UUID tenantId = UUID.fromString(SEED_TENANT_ID);
+        UUID communityId = UUID.fromString(SEED_COMMUNITY_ID);
+        transactionTemplate.executeWithoutResult(tx -> {
+            jdbcTemplate.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, tenantId.toString());
+            jdbcTemplate.queryForObject("SELECT set_config('app.community_id', ?, true)", String.class, communityId.toString());
+            PropertyUnit current = ledgerRepository.findUnitById(tenantId, unitId).orElseThrow();
+            PropertyUnit stale = new PropertyUnit();
+            stale.setId(unitId);
+            stale.setVersion(current.getVersion());
+            // 并发连接（超级用户）在读取之后、提交之前实际修改并推进版本
+            seedJdbc.update("UPDATE property_unit SET version = version + 1 WHERE id = ?", unitId);
+            assertEquals(0, ledgerRepository.updateUnit(stale), "过期版本 UPDATE 必须影响 0 行（并发检测保留）");
+        });
+    }
+
+    @Test
+    void lastEditFallsBackToCommunityWhenNoBuildingsOrUnits() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        seedJdbc.update("DELETE FROM property_owner_binding");
+        seedJdbc.update("DELETE FROM owner_contact_unit");
+        seedJdbc.update("DELETE FROM property_unit");
+        seedJdbc.update("DELETE FROM building");
+        Instant communityUpdatedAt = seedJdbc.queryForObject(
+                "SELECT updated_at FROM community WHERE tenant_id = ?",
+                Instant.class, UUID.fromString(SEED_TENANT_ID));
+        assertEquals(communityUpdatedAt, lastEditAt(admin),
+                "仅社区记录存在时必须返回 community.updated_at");
+    }
+
+    @Test
+    void importUpsertRefreshesLastEditOnlyOnActualChange() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        UUID tenantId = UUID.fromString(SEED_TENANT_ID);
+        UUID communityId = UUID.fromString(SEED_COMMUNITY_ID);
+        UUID operatorId = UUID.randomUUID();
+
+        // 直接调用导入写入口需在事务内先设置 RLS 可信上下文（与 ToolPipeline/Billing 同机制）
+        Runnable activateRls = () -> {
+            jdbcTemplate.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, tenantId.toString());
+            jdbcTemplate.queryForObject("SELECT set_config('app.community_id', ?, true)", String.class, communityId.toString());
+        };
+
+        // 重复导入完全相同内容：不刷新时间（既有 upsert 语义，FR-ADM-013 口径）
+        Instant baseline = lastEditAt(admin);
+        transactionTemplate.executeWithoutResult(tx -> {
+            activateRls.run();
+            ledgerImportService.upsertUnit(
+                    tenantId, communityId, UUID.fromString(BUILDING_ID), "1-101",
+                    new BigDecimal("89.50"), null, operatorId);
+        });
+        assertEquals(baseline, lastEditAt(admin), "导入无实际变化不得刷新最近编辑时间");
+
+        // 导入实际更新面积：时间前进
+        transactionTemplate.executeWithoutResult(tx -> {
+            activateRls.run();
+            ledgerImportService.upsertUnit(
+                    tenantId, communityId, UUID.fromString(BUILDING_ID), "1-101",
+                    new BigDecimal("91.20"), null, operatorId);
+        });
+        assertTrue(lastEditAt(admin).isAfter(baseline), "导入实际更新必须刷新最近编辑时间");
+
+        // 导入新增楼栋：时间前进
+        Instant beforeImportCreate = lastEditAt(admin);
+        transactionTemplate.executeWithoutResult(tx -> {
+            activateRls.run();
+            ledgerImportService.upsertBuildingByName(
+                    tenantId, communityId, "导入楼栋", "IMP01", operatorId);
+        });
+        assertTrue(lastEditAt(admin).isAfter(beforeImportCreate), "导入新增必须刷新最近编辑时间");
+    }
+
+    private Instant lastEditAt(Auth admin) throws Exception {
+        MvcResult result = mockMvc.perform(get("/api/v1/community/last-edit").with(withXsrf(admin)))
+                .andExpect(status().isOk()).andReturn();
+        return Instant.parse(readJson(result).get("lastEditedAt").asText());
     }
 }

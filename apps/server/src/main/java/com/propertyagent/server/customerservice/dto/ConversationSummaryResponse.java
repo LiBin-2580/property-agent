@@ -13,5 +13,6 @@ public record ConversationSummaryResponse(
         String status,
         String controlState,
         Instant lastMessageAt,
-        String lastMessagePreview) {
+        String lastMessagePreview,
+        boolean agentPaused) {
 }

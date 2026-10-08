@@ -14,9 +14,12 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * workorder JdbcTemplate 仓库（M5-1 创建/列表/详情/附件/事件）。
@@ -146,6 +149,60 @@ public class WorkOrderRepository {
                 q.sql().toString().replaceFirst("SELECT \\*", "SELECT count(*)"));
         Long value = namedJdbc.queryForObject(q.sql().toString(), q.params(), Long.class);
         return value == null ? 0 : value;
+    }
+
+    public record DailyCreatedCount(LocalDate date, long count) { }
+    public record WorkOrderSlaCounts(long overdueCount, long incompleteTimeFactCount) { }
+
+    public Map<LocalDate, Long> countDailyCreated(UUID tenantId, UUID communityId,
+            Instant startInclusive, Instant endExclusive) {
+        return jdbc.query("""
+                SELECT (created_at AT TIME ZONE 'Asia/Shanghai')::date AS local_day, count(*) AS item_count
+                  FROM work_order
+                 WHERE tenant_id=? AND community_id=? AND created_at>=? AND created_at<?
+                 GROUP BY local_day
+                 ORDER BY local_day
+                """, (rs, rowNum) -> new DailyCreatedCount(
+                        rs.getDate("local_day").toLocalDate(), rs.getLong("item_count")),
+                tenantId, communityId, timestamp(startInclusive), timestamp(endExclusive))
+                .stream().collect(Collectors.toMap(DailyCreatedCount::date, DailyCreatedCount::count));
+    }
+
+    public WorkOrderSlaCounts countCurrentSla(UUID tenantId, UUID communityId, Instant asOf) {
+        return jdbc.queryForObject("""
+                SELECT count(*) FILTER (WHERE
+                         (w.status='PENDING_ACCEPTANCE' AND EXISTS (
+                           SELECT 1 FROM work_order_assignment a
+                            WHERE a.tenant_id=w.tenant_id AND a.community_id=w.community_id
+                              AND a.work_order_id=w.id AND a.status='ASSIGNED' AND a.assigned_at IS NOT NULL
+                              AND a.assigned_at + (COALESCE(s_override.acceptance_timeout_minutes,
+                                  s_default.acceptance_timeout_minutes, 30) * interval '1 minute') <= ?))
+                         OR (w.status='IN_PROGRESS' AND w.expected_completion_at IS NOT NULL
+                             AND w.expected_completion_at <= ?)
+                         OR (w.status='PENDING_INSPECTION' AND w.completed_at IS NOT NULL
+                             AND w.completed_at + (COALESCE(s_override.inspection_timeout_hours,
+                                 s_default.inspection_timeout_hours, 24) * interval '1 hour') <= ?)
+                       ) AS overdue_count,
+                       count(*) FILTER (WHERE
+                         (w.status='PENDING_ACCEPTANCE' AND NOT EXISTS (
+                           SELECT 1 FROM work_order_assignment a
+                            WHERE a.tenant_id=w.tenant_id AND a.community_id=w.community_id
+                              AND a.work_order_id=w.id AND a.status='ASSIGNED' AND a.assigned_at IS NOT NULL))
+                         OR (w.status='IN_PROGRESS' AND w.expected_completion_at IS NULL)
+                         OR (w.status='PENDING_INSPECTION' AND w.completed_at IS NULL)
+                       ) AS incomplete_count
+                  FROM work_order w
+                  LEFT JOIN work_order_timeout_settings s_default
+                    ON s_default.tenant_id=w.tenant_id AND s_default.community_id=w.community_id
+                   AND s_default.work_order_id IS NULL
+                  LEFT JOIN work_order_timeout_settings s_override
+                    ON s_override.tenant_id=w.tenant_id AND s_override.community_id=w.community_id
+                   AND s_override.work_order_id=w.id
+                 WHERE w.tenant_id=? AND w.community_id=?
+                   AND w.status IN ('PENDING_ACCEPTANCE','IN_PROGRESS','PENDING_INSPECTION')
+                """, (rs, rowNum) -> new WorkOrderSlaCounts(
+                        rs.getLong("overdue_count"), rs.getLong("incomplete_count")),
+                timestamp(asOf), timestamp(asOf), timestamp(asOf), tenantId, communityId);
     }
 
     public List<WorkOrder> listOwnerWorkOrders(UUID tenantId, List<UUID> unitIds, String status,

@@ -84,14 +84,15 @@ body {
   margin: 0;
 }
 
-/* 管理端原型蓝只影响管理端路由；弹窗传送到 body 时仍读取根节点 Token。 */
-html:root:has(.admin-layout) .admin-layout .el-button--primary:not(.is-link):not(.is-plain):not(.is-disabled) {
+/* 管理端原型蓝只影响管理端路由；弹窗传送到 body 时仍读取根节点 Token。
+   is-text（文字按钮）必须排除：其文字色即主题蓝，套用实心渐变会蓝底蓝字。 */
+html:root:has(.admin-layout) .admin-layout .el-button--primary:not(.is-link):not(.is-plain):not(.is-text):not(.is-disabled) {
   background: linear-gradient(135deg, var(--color-brand-600), var(--color-admin-button-end));
   border-color: var(--color-brand-600);
   box-shadow: var(--shadow-admin-button);
 }
 
-html:root:has(.admin-layout) .admin-layout .el-button--primary:not(.is-link):not(.is-plain):not(.is-disabled):hover {
+html:root:has(.admin-layout) .admin-layout .el-button--primary:not(.is-link):not(.is-plain):not(.is-text):not(.is-disabled):hover {
   filter: brightness(1.06);
 }
 

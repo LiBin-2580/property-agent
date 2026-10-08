@@ -17,6 +17,7 @@ import com.propertyagent.server.property.dto.BindingUpdateRequest;
 import com.propertyagent.server.property.dto.BuildingCreateRequest;
 import com.propertyagent.server.property.dto.BuildingResponse;
 import com.propertyagent.server.property.dto.BuildingUpdateRequest;
+import com.propertyagent.server.property.dto.CommunityLastEditResponse;
 import com.propertyagent.server.property.dto.CommunityResponse;
 import com.propertyagent.server.property.dto.CommunityUpdateRequest;
 import com.propertyagent.server.property.dto.OwnerContactCreateRequest;
@@ -85,12 +86,38 @@ public class PropertyLedgerApplicationService
                 .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "小区不存在"));
     }
 
-    /** 更新 Community 基础信息（契约 updateCommunity，ROLE-001）。 */
+    /**
+     * 台账最近编辑时间（契约 getCommunityLastEdit，ROLE-001/002，FR-ADM-013/AC-052）。
+     *
+     * <p>聚合可信范围内 Community/Building/PropertyUnit 的 `updatedAt` 最大值；
+     * 范围只取可信 TenantContext，不接受客户端参数。community 记录缺失属于
+     * 数据完整性事故（V3 种子保证存在，理论不可达），按契约以 500 服务失败返回，
+     * 不伪造时间值。</p>
+     */
+    @Transactional(readOnly = true)
+    public CommunityLastEditResponse getCommunityLastEdit() {
+        TenantContext ctx = requireContext();
+        Instant lastEditedAt = repository.findLastLedgerEdit(ctx.tenantId(), ctx.communityId());
+        if (lastEditedAt == null) {
+            throw new BusinessException("LEDGER_UNAVAILABLE", HttpStatus.INTERNAL_SERVER_ERROR,
+                    "台账最近编辑时间暂不可用");
+        }
+        return new CommunityLastEditResponse(lastEditedAt);
+    }
+
+    /** 更新 Community 基础信息（契约 updateCommunity，ROLE-001）；同值提交为 no-op，不刷新 updatedAt（FR-ADM-013）。 */
     @Transactional
     public CommunityResponse updateCommunity(CommunityUpdateRequest request) {
         TenantContext ctx = requireContext();
         Community community = repository.findCommunityById(ctx.tenantId(), ctx.communityId())
                 .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "小区不存在"));
+        boolean changed = !Objects.equals(community.getName(), request.name())
+                || !Objects.equals(community.getAddress(), request.address());
+        if (!changed) {
+            log.info("更新小区信息（无变化，跳过写入） operatorId={} communityId={}",
+                    ctx.operatorId(), community.getId());
+            return new CommunityResponse(community.getId(), community.getName(), community.getAddress());
+        }
         community.setName(request.name());
         community.setAddress(request.address());
         community.setUpdatedAt(Instant.now());
@@ -139,12 +166,19 @@ public class PropertyLedgerApplicationService
         return new BuildingResponse(building.getId(), building.getName(), building.getCode());
     }
 
-    /** 更新楼栋（契约 updateBuilding，ROLE-001；无乐观锁，假设 8）。 */
+    /** 更新楼栋（契约 updateBuilding，ROLE-001；无乐观锁，假设 8）；同值提交为 no-op，不刷新 updatedAt（FR-ADM-013）。 */
     @Transactional
     public BuildingResponse updateBuilding(UUID buildingId, BuildingUpdateRequest request) {
         TenantContext ctx = requireContext();
         Building building = repository.findBuildingById(ctx.tenantId(), buildingId)
                 .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "楼栋不存在"));
+        boolean changed = !Objects.equals(building.getName(), request.name())
+                || !Objects.equals(building.getCode(), request.code());
+        if (!changed) {
+            // 同值提交：名称/编码未变，唯一性预检必然通过（排除自身），跳过预检与写入
+            log.info("更新楼栋（无变化，跳过写入） operatorId={} buildingId={}", ctx.operatorId(), buildingId);
+            return new BuildingResponse(building.getId(), building.getName(), building.getCode());
+        }
         if (repository.findBuildingByName(ctx.tenantId(), request.name())
                 .filter(b -> !b.getId().equals(buildingId)).isPresent()) {
             throw new BusinessException("DUPLICATE_KEY", HttpStatus.CONFLICT, "楼栋名称已存在");
@@ -210,12 +244,39 @@ public class PropertyLedgerApplicationService
         return toUnitResponse(unit, building.getName());
     }
 
-    /** 更新房屋（契约 updateUnit，ROLE-001；乐观锁冲突 409 VERSION_CONFLICT）。 */
+    /**
+     * 更新房屋（契约 updateUnit，ROLE-001；乐观锁冲突 409 VERSION_CONFLICT）。
+     *
+     * <p>no-op 语义（FR-ADM-013，04.b Spec）：同值提交不刷新 `updatedAt`/`updatedBy`，
+     * 但仍执行携带读取版本条件的 UPDATE（实体仅携带 id 与 `@Version` 读取值，
+     * MyBatis-Plus 乐观锁拦截器生成 `SET version = 读取值+1 WHERE version = 读取值`），
+     * 保证并发检测与实际修改路径一致：读取后记录被并发修改时返回 409；
+     * 完全跳过 UPDATE 会失去版本检测点，故不采用。实际变化路径行为不变。</p>
+     */
     @Transactional
     public UnitResponse updateUnit(UUID unitId, UnitUpdateRequest request) {
         TenantContext ctx = requireContext();
         PropertyUnit unit = repository.findUnitById(ctx.tenantId(), unitId)
                 .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "房屋不存在"));
+        BigDecimal currentArea = unit.getArea();
+        BigDecimal requestArea = request.area();
+        boolean changed = !Objects.equals(unit.getName(), request.name())
+                || (currentArea == null) != (requestArea == null)
+                || (currentArea != null && currentArea.compareTo(requestArea) != 0)
+                || !Objects.equals(unit.getRemark(), request.remark());
+        if (!changed) {
+            PropertyUnit noOpUpdate = new PropertyUnit();
+            noOpUpdate.setId(unit.getId());
+            noOpUpdate.setVersion(unit.getVersion());
+            if (repository.updateUnit(noOpUpdate) == 0) {
+                throw new BusinessException("VERSION_CONFLICT", HttpStatus.CONFLICT, "版本冲突，请刷新后重试");
+            }
+            // no-op 成功后数据库版本已由乐观锁拦截器递增（SET version = 读取值+1），
+            // 响应必须携带库内新版本，避免客户端持有滞后版本
+            unit.setVersion(unit.getVersion() + 1);
+            log.info("更新房屋（无变化，仅推进版本） operatorId={} unitId={}", ctx.operatorId(), unitId);
+            return toUnitResponse(unit, null);
+        }
         if (repository.findUnitByName(ctx.tenantId(), request.name())
                 .filter(u -> !u.getId().equals(unitId)).isPresent()) {
             throw new BusinessException("DUPLICATE_KEY", HttpStatus.CONFLICT, "房屋编号已存在");

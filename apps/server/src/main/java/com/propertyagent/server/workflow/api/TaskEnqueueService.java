@@ -29,4 +29,5 @@ public interface TaskEnqueueService {
      */
     UUID enqueue(String type, String payloadJson, String businessKey);
     UUID enqueueAt(String type, String payloadJson, String businessKey, Instant availableAt);
+    UUID enqueueWithAttempts(String type, String payloadJson, String businessKey, int maxAttempts);
 }

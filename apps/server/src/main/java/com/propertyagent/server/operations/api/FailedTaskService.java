@@ -28,12 +28,23 @@ public interface FailedTaskService {
      * @param businessDomain   可信业务域（由调用方传入）
      * @return 失败任务记录 ID
      */
+    default UUID register(UUID tenantId, UUID communityId,
+                  String sourceType, UUID sourceId,
+                  String taskType,
+                  int attempts, int maxAttempts, boolean retryable,
+                  String lastErrorCode, String lastErrorMessage, String correlationId,
+                  String businessDomain) {
+        return register(tenantId, communityId, sourceType, sourceId, taskType,
+                attempts, maxAttempts, retryable, lastErrorCode, lastErrorMessage,
+                correlationId, businessDomain, 0);
+    }
+
     UUID register(UUID tenantId, UUID communityId,
                   String sourceType, UUID sourceId,
                   String taskType,
                   int attempts, int maxAttempts, boolean retryable,
                   String lastErrorCode, String lastErrorMessage, String correlationId,
-                  String businessDomain);
+                  String businessDomain, int manualRetryLimit);
 
     /**
      * 按 retryTaskId 查找 RETRY_SUBMITTED 状态的失败任务。

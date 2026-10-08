@@ -9,24 +9,38 @@
  * - 对象跳转
  */
 import { computed, ref, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   listAuditEvents,
+  exportAuditEvents,
+  createAuditExceptionCase,
   getAuditEvent,
+  getAuditEventStatistics,
   type AuditEventResponse,
+  type AuditEventStatistics,
   type BusinessDomain,
   type AuditActorType,
   type RiskLevel,
 } from '@property-agent/api-client'
 import { errorMessage } from '@/shared/api/errors'
+import { useAuthStore } from '@/stores/auth'
 import { buildObjectRoute } from '@/shared/routes/objectRoutes'
+import { buildAuditExportBody, isCsvBlob, triggerCsvDownload } from './auditExport'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 
 const router = useRouter()
+const route = useRoute()
+const auth = useAuthStore()
+const canExport = auth.hasAnyRole(['ROLE-001'])
 
 // ==================== Filters ====================
 const loading = ref(false)
+const exportLoading = ref(false)
+const caseSubmitting = ref(false)
+const statisticsLoading = ref(false)
+const statisticsUnavailable = ref(false)
+const statistics = ref<AuditEventStatistics | null>(null)
 const items = ref<AuditEventResponse[]>([])
 const total = ref(0)
 const page = ref(1)
@@ -42,6 +56,14 @@ const pageRiskCounts = computed(() => [
   { label: '中风险', count: items.value.filter((item) => item.riskLevel === 'L2').length, tone: 'warning' },
   { label: '低风险', count: items.value.filter((item) => item.riskLevel === 'L1').length, tone: 'brand' },
 ])
+const monthlyTrend = computed(() => {
+  const counts = statistics.value?.monthlyEventCounts ?? []
+  const maxCount = Math.max(1, ...counts.map((item) => item.eventCount))
+  return counts.map((item) => ({
+    ...item,
+    width: `${Math.max(item.eventCount > 0 ? 4 : 0, (item.eventCount / maxCount) * 100)}%`,
+  }))
+})
 
 const filters = ref({
   businessDomain: '' as BusinessDomain | '',
@@ -70,6 +92,12 @@ const DOMAIN_TEXT: Record<BusinessDomain, string> = {
 }
 const ACTOR_TYPE_TEXT: Record<AuditActorType, string> = { STAFF: '物业员工', OWNER: '业主', AGENT: 'Agent', SYSTEM: '系统', WORKER: '维修人员' }
 const RESULT_TEXT: Record<string, string> = { SUCCESS: '成功', FAILURE: '失败', REJECTED: '已拒绝' }
+const endOfSelectedDay = new Date(2000, 0, 1, 23, 59, 59, 999)
+
+function toApiTimestamp(value: string): string | undefined {
+  if (!value) return undefined
+  return new Date(value).toISOString()
+}
 
 // ==================== Detail Drawer ====================
 const drawerVisible = ref(false)
@@ -93,8 +121,8 @@ async function load() {
         riskLevel: (filters.value.riskLevel || undefined) as RiskLevel | undefined,
         result: (filters.value.result || undefined) as 'SUCCESS' | 'FAILURE' | 'REJECTED' | undefined,
         correlationId: filters.value.correlationId || undefined,
-        from: filters.value.from || undefined,
-        to: filters.value.to || undefined,
+        from: toApiTimestamp(filters.value.from),
+        to: toApiTimestamp(filters.value.to),
       },
     })
     if (data) {
@@ -105,6 +133,64 @@ async function load() {
     ElMessage.error(errorMessage(error, '加载审计事件失败'))
   } finally {
     loading.value = false
+  }
+}
+
+async function loadStatistics() {
+  statisticsLoading.value = true
+  statisticsUnavailable.value = false
+  statistics.value = null
+  try {
+    const { data } = await getAuditEventStatistics()
+    if (data) statistics.value = data
+    else statisticsUnavailable.value = true
+  } catch {
+    statisticsUnavailable.value = true
+  } finally {
+    statisticsLoading.value = false
+  }
+}
+
+async function exportCurrentFilter() {
+  const check = buildAuditExportBody(filters.value, filters.value.from, filters.value.to, Date.now())
+  if (!check.ok) {
+    if (check.reason === 'required') ElMessage.warning(check.message)
+    else ElMessage.error(check.message)
+    return
+  }
+
+  exportLoading.value = true
+  try {
+    const { data } = await exportAuditEvents({ parseAs: 'blob', body: check.body })
+    if (!isCsvBlob(data)) {
+      ElMessage.error('服务器未返回可下载的 CSV 文件')
+      return
+    }
+    triggerCsvDownload(data)
+    ElMessage.success('审计事件已导出')
+  } catch (error) {
+    ElMessage.error(errorMessage(error, '导出审计事件失败'))
+  } finally {
+    exportLoading.value = false
+  }
+}
+
+/** P016-B02-C05：从当前事件建案；重复/并发创建打开既有 Case，不重复写创建审计。 */
+async function createCaseFromEvent(event: AuditEventResponse) {
+  if (caseSubmitting.value) return
+  caseSubmitting.value = true
+  try {
+    const { data } = await createAuditExceptionCase({ path: { eventId: event.id } })
+    if (!data) {
+      ElMessage.error('创建处置 Case 未返回结果')
+      return
+    }
+    ElMessage.success('已打开处置 Case')
+    router.push({ name: 'admin-audit-exceptions', query: { caseId: data.id } })
+  } catch (error) {
+    ElMessage.error(errorMessage(error, '创建处置 Case 失败'))
+  } finally {
+    caseSubmitting.value = false
   }
 }
 
@@ -185,7 +271,14 @@ function formatTime(iso: string | undefined): string {
   return new Date(iso).toLocaleString()
 }
 
-onMounted(load)
+onMounted(() => {
+  void load()
+  void loadStatistics()
+  const eventId = route.query.eventId
+  if (typeof eventId === 'string' && eventId) {
+    void openDetail({ id: eventId } as AuditEventResponse)
+  }
+})
 </script>
 
 <template>
@@ -197,6 +290,32 @@ onMounted(load)
     </header>
 
     <PrototypeStatGrid :items="summaryStats" />
+
+    <section class="audit-statistics audit-panel" aria-label="审计统计">
+      <div class="panel-heading">
+        <div><h2>审计趋势与安全筛查</h2><p>统计范围不受当前列表筛选和分页影响</p></div>
+        <span v-if="statistics">统计截至 {{ formatTime(statistics.asOf) }}</span>
+      </div>
+      <div v-if="statisticsLoading" class="statistics-state" role="status">正在加载审计统计…</div>
+      <div v-else-if="statisticsUnavailable" class="statistics-state statistics-error" role="alert">
+        <span>统计暂不可用，请重试。</span>
+        <el-button size="small" @click="loadStatistics">重试</el-button>
+      </div>
+      <div v-else-if="statistics" class="audit-statistics-grid">
+        <article class="anomaly-summary">
+          <span class="statistics-label">疑似异常登录账号</span>
+          <strong>{{ statistics.suspectedAnomalyAccountCount }}</strong>
+          <small>最近 30 天的筛查提示，不代表账号已被入侵</small>
+        </article>
+        <div class="monthly-statistics" aria-label="最近六个月审计事件趋势">
+          <div v-for="month in monthlyTrend" :key="month.month" class="monthly-row">
+            <span class="monthly-label">{{ month.month }}<em v-if="month.currentMonth">进行中</em></span>
+            <div class="monthly-track"><span :style="{ width: month.width }" /></div>
+            <strong>{{ month.eventCount }}</strong>
+          </div>
+        </div>
+      </div>
+    </section>
 
     <section class="audit-panel" aria-label="审计日志查询">
       <div class="panel-heading"><h2>审计日志查询</h2><span>当前筛选共 {{ total }} 条</span></div>
@@ -241,14 +360,16 @@ onMounted(load)
           <el-date-picker v-model="filters.from" type="datetime" placeholder="开始时间" value-format="YYYY-MM-DDTHH:mm:ss" clearable />
         </el-form-item>
         <el-form-item label="至">
-          <el-date-picker v-model="filters.to" type="datetime" placeholder="结束时间" value-format="YYYY-MM-DDTHH:mm:ss" clearable />
+          <el-date-picker v-model="filters.to" type="datetime" placeholder="结束时间（含所选时刻）" format="YYYY-MM-DD HH:mm:ss" value-format="YYYY-MM-DDTHH:mm:ss.SSS" :default-time="endOfSelectedDay" clearable />
         </el-form-item>
         <el-form-item>
           <el-button @click="advancedFiltersVisible = !advancedFiltersVisible">{{ advancedFiltersVisible ? '收起筛选' : '更多筛选' }}</el-button>
           <el-button type="primary" @click="page = 1; load()">查询</el-button>
+          <el-button v-if="canExport" type="success" :loading="exportLoading" :disabled="exportLoading" @click="exportCurrentFilter">导出 CSV</el-button>
           <el-button @click="resetFilters">重置</el-button>
         </el-form-item>
       </el-form>
+      <el-alert v-if="canExport" title="导出使用当前筛选，不受列表分页影响；时间范围最多 31 天，匹配超过 10,000 条时不会生成部分文件。" type="info" :closable="false" show-icon class="export-hint" />
 
       <div class="audit-results-grid">
         <div class="audit-results-main">
@@ -335,6 +456,8 @@ onMounted(load)
               <el-tag size="small" :type="resultTagType(selectedEvent.result)">{{ resultText(selectedEvent.result) }}</el-tag>
               <el-tag v-if="selectedEvent.riskLevel" size="small" :type="riskTagType(selectedEvent.riskLevel)">{{ riskText(selectedEvent.riskLevel) }}</el-tag>
               <el-tag v-else size="small" type="info">未标记风险</el-tag>
+              <el-button v-if="canExport" type="primary" size="small" :loading="caseSubmitting" :disabled="caseSubmitting"
+                         @click="createCaseFromEvent(selectedEvent)">创建处置 Case</el-button>
             </div>
           </div>
           <div class="audit-detail-summary-grid">
@@ -415,6 +538,23 @@ onMounted(load)
   display: grid;
   gap: var(--spacing-5);
 }
+.audit-statistics { margin-top: var(--spacing-4); }
+.audit-statistics .panel-heading { align-items: flex-start; }
+.audit-statistics .panel-heading h2 { margin: 0; }
+.audit-statistics .panel-heading p { margin: var(--spacing-1) 0 0; color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.statistics-state { display: flex; align-items: center; justify-content: center; gap: var(--spacing-3); min-height: 112px; color: var(--color-text-secondary); }
+.statistics-error { color: var(--color-danger-text); }
+.audit-statistics-grid { display: grid; grid-template-columns: minmax(180px, 0.7fr) minmax(0, 2fr); gap: var(--spacing-5); align-items: stretch; }
+.anomaly-summary { display: grid; align-content: center; gap: var(--spacing-2); padding: var(--spacing-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface-soft); }
+.statistics-label, .anomaly-summary small { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.anomaly-summary strong { color: var(--color-text-primary); font-size: var(--font-size-h1); line-height: 1.15; }
+.monthly-statistics { display: grid; gap: var(--spacing-3); align-content: center; }
+.monthly-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) 56px; gap: var(--spacing-3); align-items: center; }
+.monthly-label { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.monthly-label em { display: inline-block; margin-left: var(--spacing-1); color: var(--color-brand-700); font-style: normal; }
+.monthly-track { height: 10px; overflow: hidden; border-radius: var(--radius-pill); background: var(--color-surface-soft); }
+.monthly-track span { display: block; height: 100%; min-width: 0; border-radius: inherit; background: var(--color-brand-600); transition: width 180ms ease; }
+.monthly-row strong { color: var(--color-text-primary); font-size: var(--font-size-secondary); text-align: right; }
 
 .page-header {
   margin-bottom: 0;
@@ -462,6 +602,10 @@ onMounted(load)
 
 .filter-form {
   margin: 0;
+}
+
+.export-hint {
+  margin-top: var(--spacing-3);
 }
 
 .filter-select {
@@ -530,6 +674,6 @@ onMounted(load)
 .drawer-alert {
   margin-bottom: var(--spacing-3);
 }
-@media (max-width: 1050px) { .audit-results-grid { grid-template-columns: 1fr; } }
-@media (max-width: 760px) { .audit-detail-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .audit-detail-two-column { grid-template-columns: 1fr; } .audit-detail-kv { grid-template-columns: 1fr; } .audit-detail-kv-full { grid-column: auto; } }
+@media (max-width: 1050px) { .audit-results-grid { grid-template-columns: 1fr; } .audit-statistics-grid { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .audit-detail-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .audit-detail-two-column { grid-template-columns: 1fr; } .audit-detail-kv { grid-template-columns: 1fr; } .audit-detail-kv-full { grid-column: auto; } .monthly-row { grid-template-columns: 82px minmax(0, 1fr) 42px; gap: var(--spacing-2); } }
 </style>

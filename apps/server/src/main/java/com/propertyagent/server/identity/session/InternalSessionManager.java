@@ -1,8 +1,11 @@
 package com.propertyagent.server.identity.session;
 
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.session.FindByIndexNameSessionRepository;
 import org.springframework.session.Session;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Map;
 
@@ -17,9 +20,29 @@ import java.util.Map;
 public class InternalSessionManager {
 
     private final FindByIndexNameSessionRepository<? extends Session> sessionRepository;
+    private final JdbcTemplate jdbcTemplate;
 
-    public InternalSessionManager(FindByIndexNameSessionRepository<? extends Session> sessionRepository) {
+    public InternalSessionManager(FindByIndexNameSessionRepository<? extends Session> sessionRepository,
+                                  JdbcTemplate jdbcTemplate) {
         this.sessionRepository = sessionRepository;
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    /** 在调用方事务内撤销会话，供需要与业务写入原子提交的内部账号变更使用。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int revokeAllAtomically(String username) {
+        return jdbcTemplate.update("DELETE FROM spring_session WHERE principal_name = ?", username);
+    }
+
+    /** 在调用方事务内撤销其他会话，保留当前请求的登录态。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int revokeOthersAtomically(String username, String currentSessionId) {
+        if (currentSessionId == null) {
+            return jdbcTemplate.update("DELETE FROM spring_session WHERE principal_name = ?", username);
+        }
+        return jdbcTemplate.update(
+                "DELETE FROM spring_session WHERE principal_name = ? AND session_id <> ?",
+                username, currentSessionId);
     }
 
     /** 撤销指定账号全部会话（停用、管理员重置密码）。 */

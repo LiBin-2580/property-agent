@@ -14,6 +14,7 @@ const router = useRouter()
       <span @click="router.push('/owner')">首页</span>
       <span @click="router.push('/owner/work-orders')">报修</span>
       <span @click="router.push('/owner/bills')">账单</span>
+      <span @click="router.push('/owner/conversations')">消息</span>
       <span>我的</span>
     </nav>
   </div>
