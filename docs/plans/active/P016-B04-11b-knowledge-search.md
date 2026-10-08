@@ -170,7 +170,7 @@ Nginx按实际运行server验证property_safe；访问日志不记录query或Ref
 - [x] 2026-10-08：负责人M0技术Review PASS、Coding Readiness READY、正式授权Java/Vue编码（范围限11.b搜索切片）；本计划转获准实施状态。
 - [x] M1契约/生成Client一致性验证（2026-10-08：check:openapi 0 errors/68 warnings；generate:client 两次 SHA-256 一致且与 HEAD 零差异；check:client EXIT=0；证据 evidence/P016-B04-11b-m1-client-evidence.md）。
 - [x] M2后端查询实施与针对性测试（2026-10-08：主代码7文件（Mapper参数化SQL/Repository转义/Service校验+REPEATABLE_READ/Controller String参数/GlobalExceptionHandler知识列表分支日志脱敏/Filter日志收敛）；六类针对性测试 **61/61 全绿**（单元8、错误日志7、Filter回归6、HTTP搜索13、Repository转义/快照/RLS 7、隔离矩阵20）；Agent检索零改动；证据 evidence/P016-B04-11b-m2-backend-evidence.md）。
-- [ ] M3前端实施与组件行为测试。
+- [x] M3前端实施与组件行为测试（2026-10-08：knowledgeSearch.ts 行为模块 + KnowledgeBasePage.vue 接线（keyword/category 输入、本页建议、三态+迟到保护、001 热门 unavailable、移除命中率面板）；knowledge-search.spec.ts 9/9 行为测试；Web 全量 275/275、typecheck/lint/build 通过；证据 evidence/P016-B04-11b-m3-frontend-evidence.md）。
 - [ ] M4全量回归（npm run verify及适用安全门禁）。
 - [ ] M5运行验收（冻结负载EXPLAIN/k6、真实HTTP与日志脱敏探针）。
 - [ ] 实现总结提交负责人独立代码Review与页面验收（M6收口/Push/PR/合并/Phase 4均不自动执行）。

@@ -4,7 +4,6 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   createKnowledgeArticle,
   disableKnowledgeArticle,
-  listKnowledgeArticles,
   publishKnowledgeArticle,
   updateKnowledgeArticle,
   type KnowledgeArticleResponse,
@@ -13,6 +12,7 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import { errorMessage } from '@/shared/api/errors'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
+import { showAnalysisRegion, useKnowledgeSearch } from './knowledgeSearch'
 
 const STATUS_TEXT: Record<string, string> = {
   DRAFT: '草稿',
@@ -28,17 +28,25 @@ const STATUS_TAG: Record<string, 'warning' | 'success' | 'info'> = {
 
 const auth = useAuthStore()
 const canManage = auth.hasAnyRole(['ROLE-001'])
+const analysisVisible = showAnalysisRegion(canManage)
 
-const loading = ref(false)
-const statsLoaded = ref(false)
-const items = ref<KnowledgeArticleResponse[]>([])
-const total = ref(0)
-const query = reactive({
-  status: '' as KnowledgeArticleStatus | '',
-  offset: 0,
-  limit: 20,
-})
-const page = ref(1)
+const {
+  loading,
+  statsLoaded,
+  error,
+  items,
+  total,
+  page,
+  query,
+  isEmptyResult,
+  pageCategories,
+  load,
+  search,
+  clearFilters,
+  retry,
+  goToPage,
+  applyCategorySuggestion,
+} = useKnowledgeSearch()
 
 const summaryStats = computed(() => [
   { label: '知识条目', value: statsLoaded.value ? total.value : '—', note: '当前筛选结果', tone: 'brand' as const, icon: 'document' as const },
@@ -46,14 +54,6 @@ const summaryStats = computed(() => [
   { label: '草稿', value: statsLoaded.value ? items.value.filter((item) => item.status === 'DRAFT').length : '—', note: '本页条目', tone: 'warning' as const, icon: 'clock' as const },
   { label: '分类数', value: statsLoaded.value ? new Set(items.value.map((item) => item.category).filter(Boolean)).size : '—', note: '本页覆盖分类', tone: 'ai' as const, icon: 'building' as const },
 ])
-const pageCategories = computed(() => {
-  const counts = new Map<string, number>()
-  for (const article of items.value) {
-    const category = article.category || '未分类'
-    counts.set(category, (counts.get(category) ?? 0) + 1)
-  }
-  return [...counts.entries()].map(([label, count]) => ({ label, count }))
-})
 
 const dialogVisible = ref(false)
 const editingId = ref('')
@@ -64,34 +64,6 @@ const form = reactive({
   category: '',
 })
 const submitting = ref(false)
-
-async function load() {
-  loading.value = true
-  statsLoaded.value = false
-  try {
-    const { data } = await listKnowledgeArticles({
-      query: {
-        status: query.status || undefined,
-        offset: (page.value - 1) * query.limit,
-        limit: query.limit,
-      },
-    })
-    if (data) {
-      items.value = data.items
-      total.value = data.total
-      statsLoaded.value = true
-    }
-  } catch (err) {
-    ElMessage.error(errorMessage(err, '加载知识库失败'))
-  } finally {
-    loading.value = false
-  }
-}
-
-function search() {
-  page.value = 1
-  load()
-}
 
 function resetForm() {
   editingId.value = ''
@@ -231,24 +203,43 @@ onMounted(load)
           <p v-else-if="!pageCategories.length" class="panel-empty">当前页没有知识条目。</p>
           <ul v-else class="category-list">
             <li v-for="category in pageCategories" :key="category.label">
-              <span>{{ category.label }}</span><strong>{{ category.count }}</strong>
+              <button type="button" class="category-suggestion" @click="applyCategorySuggestion(category.label)">
+                <span>{{ category.label }}</span><strong>{{ category.count }}</strong>
+              </button>
             </li>
           </ul>
-          <p class="panel-caption category-note">当前接口支持按状态筛选；关键词和分类筛选待接口补齐。</p>
+          <p class="panel-caption category-note">建议仅来自当前页结果，点击可按该分类精确筛选；完整分类需手动输入。</p>
         </section>
 
         <section class="knowledge-panel" aria-labelledby="knowledge-list-title">
           <div class="panel-heading">
-            <h2 id="knowledge-list-title">知识列表 <span class="panel-caption">共 {{ statsLoaded ? total : '—' }} 条</span></h2>
+            <h2 id="knowledge-list-title">知识列表 <span class="panel-caption">当前筛选结果共 {{ statsLoaded ? total : '—' }} 条</span></h2>
           </div>
           <div class="page-toolbar">
             <div class="filters">
+              <el-input
+                v-model="query.keyword"
+                placeholder="搜索标题或正文"
+                clearable
+                class="keyword-input"
+                @keyup.enter="search"
+                @clear="search"
+              />
+              <el-input
+                v-model="query.category"
+                placeholder="分类精确匹配"
+                clearable
+                class="category-input"
+                @keyup.enter="search"
+                @clear="search"
+              />
               <el-select v-model="query.status" placeholder="全部状态" clearable class="status-select" @change="search">
                 <el-option label="草稿" value="DRAFT" />
                 <el-option label="已发布" value="PUBLISHED" />
                 <el-option label="已停用" value="DISABLED" />
               </el-select>
-              <el-button @click="search">刷新</el-button>
+              <el-button type="primary" plain @click="search">搜索</el-button>
+              <el-button @click="clearFilters">清空</el-button>
             </div>
             <el-button v-if="canManage" type="primary" @click="openCreate">新建知识条目</el-button>
           </div>
@@ -294,31 +285,29 @@ onMounted(load)
             </el-table-column>
           </el-table>
 
+          <p v-if="error" class="panel-empty list-state">
+            加载失败，请重试。
+            <el-button size="small" @click="retry">重试</el-button>
+          </p>
+          <p v-else-if="isEmptyResult" class="panel-empty list-state">当前筛选条件没有匹配的知识条目。</p>
+
           <el-pagination
             v-model:current-page="page"
             :page-size="query.limit"
             :total="total"
             layout="total, prev, pager, next"
             class="pager"
-            @current-change="load"
+            @current-change="goToPage"
           />
         </section>
       </div>
-      <aside class="knowledge-aside">
-        <section class="knowledge-panel" aria-labelledby="knowledge-hit-title">
-          <div class="panel-heading"><h2 id="knowledge-hit-title">知识命中率</h2></div>
-          <div class="unavailable-state">
-            <span aria-hidden="true">◌</span>
-            <p>命中率暂不可用</p>
-            <small>当前接口没有咨询总量、命中次数和统计周期。</small>
-          </div>
-        </section>
-        <section class="knowledge-panel" aria-labelledby="popular-questions-title">
-          <div class="panel-heading"><h2 id="popular-questions-title">热门问答</h2></div>
+      <aside v-if="analysisVisible" class="knowledge-aside">
+        <section class="knowledge-panel" aria-labelledby="popular-analysis-title">
+          <div class="panel-heading"><h2 id="popular-analysis-title">热门分析</h2></div>
           <div class="unavailable-state">
             <span aria-hidden="true">≋</span>
-            <p>暂无问答排行</p>
-            <small>当前接口没有客服问答与知识引用统计。</small>
+            <p>热门分析暂不可用：来源引用完整性尚未核实</p>
+            <small>引用来源覆盖与发布时态核实完成后才会提供排行数据。</small>
           </div>
         </section>
       </aside>
@@ -364,7 +353,7 @@ onMounted(load)
 .knowledge-panel h2 { margin: 0; color: var(--color-text-primary); font-size: var(--font-size-h3); }
 .panel-caption, .panel-empty { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
 .category-list { display: flex; flex-wrap: wrap; gap: var(--spacing-2); margin: var(--spacing-3) 0 0; padding: 0; list-style: none; }
-.category-list li { display: flex; align-items: center; gap: var(--spacing-2); padding: var(--spacing-1) var(--spacing-3); border: 1px solid var(--color-border); border-radius: var(--radius-pill); color: var(--color-text-regular); font-size: var(--font-size-secondary); }
+.category-list li { display: flex; }
 .category-list strong { color: var(--color-brand-700); font-weight: 600; }
 .category-note { margin: var(--spacing-3) 0 0; }
 .unavailable-state { display: flex; min-height: 144px; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
@@ -415,6 +404,39 @@ onMounted(load)
 
 .status-select {
   width: 140px;
+}
+
+.keyword-input {
+  width: 220px;
+}
+
+.category-input {
+  width: 180px;
+}
+
+.category-suggestion {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  padding: var(--spacing-1) var(--spacing-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-text-regular);
+  font-size: var(--font-size-secondary);
+  cursor: pointer;
+}
+
+.category-suggestion:hover {
+  border-color: var(--color-brand-700);
+  color: var(--color-brand-700);
+}
+
+.list-state {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3);
+  margin: var(--spacing-3) 0 0;
 }
 
 .pager {
