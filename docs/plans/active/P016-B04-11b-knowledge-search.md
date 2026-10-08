@@ -171,8 +171,8 @@ Nginx按实际运行server验证property_safe；访问日志不记录query或Ref
 - [x] M1契约/生成Client一致性验证（2026-10-08：check:openapi 0 errors/68 warnings；generate:client 两次 SHA-256 一致且与 HEAD 零差异；check:client EXIT=0；证据 evidence/P016-B04-11b-m1-client-evidence.md）。
 - [x] M2后端查询实施与针对性测试（2026-10-08：主代码7文件（Mapper参数化SQL/Repository转义/Service校验+REPEATABLE_READ/Controller String参数/GlobalExceptionHandler知识列表分支日志脱敏/Filter日志收敛）；六类针对性测试 **61/61 全绿**（单元8、错误日志7、Filter回归6、HTTP搜索13、Repository转义/快照/RLS 7、隔离矩阵20）；Agent检索零改动；证据 evidence/P016-B04-11b-m2-backend-evidence.md）。
 - [x] M3前端实施与组件行为测试（2026-10-08：knowledgeSearch.ts 行为模块 + KnowledgeBasePage.vue 接线（keyword/category 输入、本页建议、三态+迟到保护、001 热门 unavailable、移除命中率面板）；knowledge-search.spec.ts 9/9 行为测试；Web 全量 275/275、typecheck/lint/build 通过；证据 evidence/P016-B04-11b-m3-frontend-evidence.md）。
-- [ ] M4全量回归（npm run verify及适用安全门禁）。
-- [ ] M5运行验收（冻结负载EXPLAIN/k6、真实HTTP与日志脱敏探针）。
+- [x] M4全量回归（2026-10-08：Java **948/948**（923基线+M2新增25）两次独立运行一致；Web 275/275+typecheck/lint/build；miniapp；OpenAPI 0 errors/68 warnings、check:client EXIT=0；Python ruff/mypy src/pytest 全绿；Agent检索回归含于Java全量。环境性阻碍如实记录：repackage 因用户本地8080服务持有target jar句柄未能完成（测试与编译完整）；verify:security 的osv-scanner/gitleaks工具不在环境（GitHub releases不可达），本轮无依赖变更（package-lock/pom/uv.lock零diff））。
+- [x] M5运行验收（2026-10-08：一次性隔离库+spring-boot:run真实应用；合成负载500/5,000档（60/30/10精确）；真实HTTP探针 **23/23**（转义/选择率/组合/分页/固定400×7/隐私/401/instance无query）；EXPLAIN 500档1.8-7.6ms、5,000档14.6-56.8ms（Seq Scan+top-N Sort预期形态，无需索引）；P95压测 **全部达标**（5,000档6场景×5/20并发最大P95 564.67ms<1s、零错误；500档抽测达标；k6缺位以等口径Node实现、5s+30s压缩时长如实记录）；日志脱敏探针 **零泄露**（原词/query串0次）；隔离环境已清理、常驻库与用户服务零接触。证据 evidence/P016-B04-11b-m5-runtime-acceptance.md）。
 - [ ] 实现总结提交负责人独立代码Review与页面验收（M6收口/Push/PR/合并/Phase 4均不自动执行）。
 
 ## 13. 发现与意外
