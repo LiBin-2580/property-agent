@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 产品设计
 status: Active
-version: 1.1.31
+version: 1.1.32
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-10-07
+last_updated: 2026-10-08
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 信息架构与导航
@@ -82,7 +82,7 @@ related_documents:
 | `PAGE-ADM-004` | Excel 导入向导 | ROLE-001 | FR-ADM-007～009、FR-ADM-012、AC-001、AC-045、AC-046 |
 | `PAGE-ADM-005` | 业主账号管理 | ROLE-001、ROLE-002 | FR-ADM-006、FR-ADM-011、AC-005、AC-039 |
 | `PAGE-ADM-006` | 业主站内公告 | ROLE-001 | FR-OPS-008、AC-042 |
-| `PAGE-KB-001` | 知识库管理 | ROLE-001 | FR-CS-001、FR-CS-012～013、AC-007、AC-048～049 |
+| `PAGE-KB-001` | 知识库管理 | ROLE-001 管理/分析不可用区；ROLE-001/002/003 读取筛选 | FR-CS-001、FR-CS-012～013、AC-007、AC-048～049 |
 | `PAGE-CS-001` | 对话列表 | ROLE-001、ROLE-002 | FR-CS-002～009、FR-CS-011、FR-CS-014、AC-047、AC-050 |
 | `PAGE-CS-002` | 对话详情与接管 | ROLE-001、ROLE-002 | FR-CS-003～010、FR-CS-015、AC-006～008、AC-051 |
 | `PAGE-WO-001` | 管理端工单列表 | ROLE-001、ROLE-002 | FR-WO-001～014 |
@@ -278,8 +278,10 @@ related_documents:
 
 #### PAGE-KB-001 B04 搜索、分析与文件导入
 
-- 文章筛选支持标题/正文关键词与现有 category；keyword 去首尾空白后按大小写不敏感的字面子串匹配，空白值等同未提供；查询词不持久化、不写应用或访问日志、不在响应中回显。category 精确匹配既有字符串，不出现创建分类字典入口。
-- 分析区仅在来源引用覆盖核实后，按共同 `asOf` 显示 30 日滚动窗口中的匿名文章/主题热门聚合；同一最终 Agent 回复中的同一 articleId 只计一次。B04 暂不提供检索命中率且不新增检索遥测；热门引用覆盖未证实时显示不可用，不显示 0 或推算值。
+- Phase 3 按 2026-10-08 B01～B03 批准范围交付搜索/分类/状态分页和查询状态；ROLE-001/002/003 保留读取筛选，写操作仍仅 ROLE-001。keyword 标题/正文、trim、大小写不敏感字面子串及空白无过滤按 BR-035，不套用 Agent 200 字符上限。
+- category 用可清空的精确输入框，保留大小写和首尾字符；本页已有非 null category 仅作便捷建议，并明确“建议仅来自当前页”。不建字典、不新增全库候选接口，也不下载全库正文拼候选。清空时省略参数；null 的“未分类”展示不成为查询值，空串语义按 OpenAPI。
+- 提交/清空/状态或分类变更回第一页，翻页保留过滤；请求期间显示加载，旧请求迟到不能覆盖新请求。无结果显示 empty，失败显示 error/retry 并保留内存输入，不以旧列表或0冒充新结果。筛选输入不写 URL、router query、浏览器持久化或埋点，响应不追加请求回显；分页单请求一致、不宣称跨请求冻结。
+- 仅 ROLE-001 热门分析区域显示“热门分析暂不可用：来源引用完整性尚未核实”；ROLE-002/003 不显示统计管理区域。热门文章/主题 analysis operation、命中率、遥测和历史回填 Deferred，不显示部分排行、伪造0或命中率百分比。未来恢复需另行引用事实设计 Review。当前页发布/草稿/分类数量保留明确本页文案，total 标“当前筛选结果”。
 - 上传表单由 ROLE-001 手工录入标题，category 可空或选现有值；接受可提取文本的 PDF/DOCX，最多 10 MiB，不支持 OCR。恶意内容扫描能力未验证时禁用提交；处理成功只创建 DRAFT，页面跳转至文章编辑，不自动发布。
 - 页面区分加载、空结果、统计不可用、上传处理中、成功草稿、文件/扫描/解析失败和重试；不得显示或记录原始检索词、业主身份、会话/消息 ID 或文件正文。原件保留期自 DRAFT 创建起算 90 天。
 
@@ -446,3 +448,4 @@ related_documents:
 - 2026-10-05：负责人确认 B04-D25/D26：PAGE-CS-001 明确 ROLE-002 查看客服域全量而非个人指派；列表按客服 Agent/Owner/Conversation 的有效 PAUSED 事实筛选，并将暂停标记与底层接管状态并列显示，统计沿用相同筛选语义（v1.1.29）。
 - 2026-10-05：按 04.b Spec Review 意见同步 PAGE-ADM-002 口径句：无实际字段变化的提交不计入（手工提交相同值与重复导入相同内容均不计入），对齐 PRD v1.1.29 的 FR-ADM-013/AC-052（v1.1.30）。
 - 2026-10-07：按现有 API 契约资源路径与 operationId 惯例，确定 04.b 读取操作为 `GET /api/v1/community/last-edit` / `getCommunityLastEdit`，响应仅含 `lastEditedAt`；页面行为与 PRD 口径不变（v1.1.31）。
+- 2026-10-08：传播11.b负责人B01～B03批准设计：Phase3搜索优先，category精确输入/本页建议，共谓词/稳定分页/只读REPEATABLE_READ/安全错误；热门operation等Deferred，搜索未实施、Coding Ready未批准（v1.1.32）。

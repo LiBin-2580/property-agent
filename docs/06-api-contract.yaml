@@ -1,13 +1,13 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.40
+  version: 1.1.41
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-10-07
+  last_updated: 2026-10-08
   last_reviewed: 2026-10-04
   source_of_truth_for:
     - HTTP API 字段与协议
@@ -22,7 +22,7 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.40
+  version: 1.1.41
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -1110,32 +1110,78 @@ paths:
       operationId: listKnowledgeArticles
       tags: [knowledge]
       summary: 知识库条目列表
-      description: 默认包含 DRAFT 与 PUBLISHED；已发布内容可被 ROLE-002、ROLE-003 查看（FR-CS-001）。
+      description: >-
+        ROLE-001/002/003 读取当前可信 Tenant/Community 内的知识条目，不扩大既有可见范围（FR-CS-001/012、BR-035、AC-048）。
+        省略 status 时包含 DRAFT/PUBLISHED；提供时只接受 DRAFT/PUBLISHED/DISABLED，显式空串或非法值为 400。
+        标题/正文 keyword 匹配在括号内 OR，其他条件与可信双域约束为 AND；count/page 共用同一过滤谓词，过滤先于分页。
+        单个列表请求为只读 REPEATABLE_READ，total/items 来自同一数据库快照；按 updated_at DESC、id ASC 稳定排序。
+        不新增 asOf；不同请求间的 offset 分页不承诺冻结数据。offset 超出 total 时返回 200 空 items，保留真实 total。
+        SQL 参数化并正确转义反斜杠、% 和 _，这些字符不改变 keyword 字面匹配语义；保留 FORCE RLS。
+        错误 detail 使用固定安全提示，instance 不带查询串；不记录或回显查询词、SQL、内部异常。
+        Phase 3 只交付搜索/分类/状态分页及明确热门 unavailable；热门分析 operation、命中率、遥测和历史回填 Deferred。
       x-roles: [ROLE-001, ROLE-002, ROLE-003]
       parameters:
-        - { $ref: '#/components/parameters/OffsetParam' }
-        - { $ref: '#/components/parameters/LimitParam' }
+        - name: offset
+          in: query
+          description: 非负int64，默认0；负值、非整数、类型溢出400；超total为空页并保留total。
+          schema: { type: integer, format: int64, minimum: 0, maximum: 9223372036854775807, default: 0 }
+        - name: limit
+          in: query
+          description: 每页数量，默认20，整数1～100；非法值为安全400。
+          schema: { type: integer, format: int32, minimum: 1, maximum: 100, default: 20 }
         - name: status
           in: query
+          description: 省略为 DRAFT/PUBLISHED；显式空字符串或枚举外值返回 400 VALIDATION_FAILED。
           schema:
             $ref: '#/components/schemas/KnowledgeArticleStatus'
         - name: keyword
           in: query
           description: >-
             搜索文章标题与正文；服务端去首尾空白后按大小写不敏感的字面子串匹配。
-            空白值等同未提供筛选；不得持久化、记录或在响应中回显查询词（FR-CS-012、BR-035）。
+            空白值等同未提供筛选；不新增 Agent 工具的 200 字符上限；不得持久化、记录或在响应中回显查询词（FR-CS-012、BR-035）。
+            已有文章标题/正文包含查询词是合法内容，不属于请求回显。
           schema: { type: string }
         - name: category
           in: query
-          description: 按现有 category 字符串精确匹配；不创建新分类字典（FR-CS-012、BR-035）。
+          description: >-
+            按现有 category 字符串精确匹配，保留大小写和首尾字符，不 trim。
+            省略则不按分类筛选；显式空字符串按空字符串精确匹配；未知值返回 200、total=0、items=[]。
+            超过 64 字符返回 400 VALIDATION_FAILED；null 分类不映射为可查询的“未分类”。不新增分类字典或完整候选 operation。
           schema: { type: string, maxLength: 64 }
       responses:
         '200':
-          description: 知识条目分页列表
+          description: 相同过滤谓词与同一快照的知识条目分页列表；无结果为 total=0、items=[]，超 total 空页保留真实 total。
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/KnowledgeArticlePage'
+        '400':
+          description: 非法或空 status、category 超长、offset/limit 负值、越界、非整数或类型错误；固定 detail“知识列表查询参数无效”，code=VALIDATION_FAILED；不包含 rejectedValue、查询词或 SQL。
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/ProblemDetails' }
+                  - type: object
+                    required: [code]
+                    properties:
+                      code: { type: string, enum: [VALIDATION_FAILED] }
+                      detail: { type: string, enum: [知识列表查询参数无效] }
+        '401':
+          description: 未认证；沿用全局 code=UNAUTHENTICATED 与 detail“未登录或会话已过期”。
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '403':
+          description: 无知识读取角色或访问被拒；沿用全局 code=FORBIDDEN 与 detail“无权限执行该操作”。
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '500':
+          description: 沿用全局内部错误 Problem Details，固定 detail“服务内部错误”；不强制新增 code，不返回内部异常、SQL 或查询词。
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     post:
       operationId: createKnowledgeArticle
@@ -7152,8 +7198,6 @@ x-assumptions:
 x-blocking:
   - 编号: P016-B04-07B-METRICS
     内容: 首响中位数/样本数与零样本语义已确认；统计 operation、响应字段及上海 statDate/跨日回填规则尚未冻结。Intent 主题按 B04-D22 暂缓并单项 unavailable，不要求本批新增 Intent 写入路径。
-  - 编号: P016-B04-11B-ANALYTICS
-    内容: GET /knowledge/articles 的 keyword 字段/匹配规则已冻结；命中率按 B04-D23 暂缓且不新增检索遥测；热门分析仅在最终回复文章引用覆盖得到证明后纳入契约，否则指标 unavailable。
   - 编号: P016-B04-21B-IMPORT
     内容: 实际部署可用恶意内容扫描能力及同步/异步处理设计待核实；未关闭前不定义上传 operation/处理状态资源。
   - 编号: P016-B04-23B-IDEMPOTENCY
@@ -7161,6 +7205,11 @@ x-blocking:
   - 编号: P016-B04-23C-DATA-TRANSACTION
     内容: sourceMessageId 已限定为会话内 OWNER/STAFF 人工消息；D18/D24 按 B01 规范化四字段和首次关联原始请求指纹比较。Coding Ready 前仍须完成 B01 字段/权限前置核实、WorkOrder 公开应用端口、显式来源/指纹载体及同事务约束 Review。
 x-resolved:
+  - 编号: P016-B04-11B-ANALYTICS
+    内容: 原热门分析来源事实不足，不能提供可靠排行。
+    解决: >-
+      2026-10-08负责人B01批准Phase 3搜索优先与仅ROLE-001热门unavailable；热门operation、命中率、遥测、历史回填Deferred。
+      此处关闭的是当前交付边界Blocking，原分析并未实现；最终回复关联、覆盖和文章时态缺口保留待未来单独Review。
   - 编号: BLK-API-001
     内容: 本契约 Draft 需要项目负责人 Review 确认后转为 Active。
     解决: opencode 受李彬委托代曾旭辉完成独立 Review（2026-08-07），逐项校准 PRD、Domain Model、
@@ -7458,3 +7507,8 @@ x-revisions:
     日期: 2026-10-07
     内容: >-
       负责人采纳契约/Spec Review 建议：firstResponseMedianSeconds 明确偶数样本取中间两个值的算术平均并保留小数。
+  - 版本: 1.1.41
+    日期: 2026-10-08
+    内容: >-
+      11.b B01～B03批准搜索优先，listKnowledgeArticles冻结category精确/空值、status非法400、稳定排序、共谓词与REPEATABLE_READ，
+      补齐400/401/403/500/503安全错误；不新增asOf/分析operation/分类候选或Agent200字符限制。热门operation等Deferred，业务接线未实施。
