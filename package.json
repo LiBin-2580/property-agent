@@ -44,7 +44,8 @@
     "jpeg-js": "0.4.4",
     "path-to-regexp": "0.1.13",
     "postcss": "8.5.28",
-    "postcss-selector-parser": "6.1.4",
+    "postcss-selector-parser": "7.1.6",
+    "source-map-js": "1.2.2",
     "ws": "8.21.3",
     "express": "4.22.3"
   }
