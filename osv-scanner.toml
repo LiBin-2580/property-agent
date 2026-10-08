@@ -13,11 +13,22 @@
 # 2026-10-03：GHSA-vfj7-8cjw-p6xm 新增披露 braces <=3.0.3 的栈耗尽
 # 风险，且尚无修复版本。braces 仅由 DCloud CLI 的 chokidar/fast-glob 构建链
 # 引入；按漏洞 ID 单独限时接受，不豁免该包未来出现的其他漏洞。
+# 2026-10-08：同批新披露三条 advisory 命中 DCloud 编译链既有传递依赖。其中
+# source-map-js（GHSA-68fv-2mgg-jv7q）与 postcss-selector-parser
+# （GHSA-rj75-hqrm-r3gf）经兼容性验证后已在根 package.json overrides 真修复
+# （1.2.2 / 7.1.6），不进入例外。仅 @vue/server-renderer 3.4.21
+# （GHSA-g2v6-rqmx-r4w6）无受支持的兼容升级路径（升级需强制覆盖 DCloud 锁定的
+# Vue 3.4.21 为 3.5.x），经负责人 2026-10-08 有条件批准，按精确漏洞 ID 限时接受。
 
 [[IgnoredVulns]]
 id = "GHSA-vfj7-8cjw-p6xm"
 ignoreUntil = 2026-10-31
 reason = "braces 3.0.3 has no patched release and is reachable only from the local/isolated DCloud build chain with repository-controlled glob patterns; no Node service is shipped."
+
+[[IgnoredVulns]]
+id = "GHSA-g2v6-rqmx-r4w6"
+ignoreUntil = 2026-10-31
+reason = "@vue/server-renderer 3.4.21 exists only inside the @dcloudio compile chain's nested vue 3.4.21 (the root vue 3.5.43 ships 3.5.43, unaffected). The sole in-repo reference to @vue/server-renderer is require.resolve() for build-time module aliasing in @dcloudio/uni-cli-shared/dist/hbx/alias.js — no HTML rendering is executed there. No business code executes renderToString or any server-side HTML rendering (renderToString/renderToNodeStream hits: 0; imports of @vue/server-renderer: 0). apps/miniapp/src/main.ts calls createSSRApp from 'vue' as the uni-app application factory; that call creates an app instance and does NOT itself perform server-side rendering. Web and miniapp build artifacts contain zero renderToString hits; both targets render client-side/native, no SSR entry point. Builds consume repository-controlled trusted source in isolated CI/local. IgnoredVulns applies to the ENTIRE scan tree, not only the DCloud directory; accepted for this exact vulnerability ID only, not for other findings on this package. Approved 2026-10-08; expires 2026-10-31; remove immediately when DCloud ships a Vue >=3.5.42 toolchain."
 
 [[PackageOverrides]]
 name = "esbuild"
