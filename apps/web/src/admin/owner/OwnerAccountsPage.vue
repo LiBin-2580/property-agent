@@ -522,7 +522,7 @@ onMounted(load)
   gap: var(--spacing-2);
 }
 
-.toolbar-actions { display: flex; flex-wrap: wrap; gap: var(--spacing-sm); }
+.toolbar-actions { display: flex; flex-wrap: wrap; gap: var(--spacing-2); }
 
 .search-input {
   width: 260px;
