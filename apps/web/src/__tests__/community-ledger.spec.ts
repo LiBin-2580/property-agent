@@ -4,9 +4,15 @@ import communityLedgerSource from '@/admin/community/CommunityLedgerPage.vue?raw
 describe('社区台账最近编辑时间（P016-B03-04.b）', () => {
   it('使用生成 Client getCommunityLastEdit，保持 ROLE-001/002 展示授权', () => {
     expect(communityLedgerSource).toContain('getCommunityLastEdit')
+    expect(communityLedgerSource).toContain('getCommunityLastEdit({ fetch: lastEditFetch })')
     expect(communityLedgerSource).toContain("auth.hasAnyRole(['ROLE-001', 'ROLE-002'])")
     expect(communityLedgerSource).toContain('canViewLastEdit')
     expect(communityLedgerSource).toContain('void loadLastEdit()')
+  })
+
+  it('只为最近编辑请求设置 15 秒超时，不改共享 API Client 配置', () => {
+    expect(communityLedgerSource).toContain('AbortSignal.timeout(15_000)')
+    expect(communityLedgerSource).toContain('const lastEditFetch: typeof globalThis.fetch')
   })
 
   it('查询失败独立显示不可用并可重试，不显示旧值、0 或客户端当前时间', () => {

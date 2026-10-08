@@ -25,6 +25,10 @@ const unitsLoadFailed = ref(false)
 const lastEditLoading = ref(false)
 const lastEditedAt = ref<string | null>(null)
 const lastEditUnavailable = ref(false)
+const lastEditFetch: typeof globalThis.fetch = (input, init) => globalThis.fetch(input, {
+  ...init,
+  signal: globalThis.AbortSignal.timeout(15_000),
+})
 
 function formatLastEditedAt(value: string): string {
   const date = new Date(value)
@@ -45,7 +49,7 @@ async function loadLastEdit() {
   lastEditLoading.value = true
   lastEditUnavailable.value = false
   try {
-    const { data } = await getCommunityLastEdit()
+    const { data } = await getCommunityLastEdit({ fetch: lastEditFetch })
     lastEditedAt.value = data?.lastEditedAt ?? null
     if (!lastEditedAt.value) lastEditUnavailable.value = true
   } catch {
