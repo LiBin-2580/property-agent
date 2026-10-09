@@ -33,7 +33,7 @@ related_documents:
 2. `AC` 列允许一个 `AC` 覆盖多个 `FR`；未找到直接对应 `AC` 的 `FR` 必须写明“人工验收覆盖”或引用最相关的 `AC` 并在备注说明。
 3. 行状态 `Ready` 表示：该 `FR` 的 `BR`、`PAGE/FLOW`、`ENTITY/STATE`、`API`、`AGENT`、`AC`、`TEST` 映射完整，且关联稳定文档均为 `Active`。本文档转为 `Active` 时（2026-08-07）逐行更新为 `Ready`；后续需求或文档变化时，受影响行状态由变更传播流程重新评估。
 4. `API` 列使用 `docs/06-api-contract.yaml` 的 operationId；`AGENT` 列使用 `docs/07-ai-agent-spec.md` 的 Subgraph 编号与工具名。
-5. FR-CS-012 按负责人2026-10-08批准范围分段交付：Ready仅描述当前搜索切片的设计映射，原热门operation/命中率/遥测/历史回填Deferred且未实现；不增加FR编号或计数，不把搜索设计Ready计作整个FR已交付。
+5. FR-CS-012 按负责人2026-10-08批准范围分段交付：搜索切片已于2026-10-09实施并经负责人验收计交付；原热门operation/命中率/遥测/历史回填Deferred且未实现，不计交付。不增加FR编号或计数。
 
 ## 2. 覆盖统计
 
@@ -83,7 +83,7 @@ related_documents:
 | FR-CS-009 | BR-001 | PAGE-CS-002、PAGE-OWN-003 | ENTITY-CS-002 | createOwnerMessage、createStaffMessage、getConversation | 不适用（消息为不可变事实） | AC-006（原消息保留） | TEST-CS-001 | Ready |
 | FR-CS-010 | BR-023、INV-004 | PAGE-CS-002 | ENTITY-BILL-002 | getCustomerServiceBillSummary | AGENT-001（摘要查询）；query-context | AC-031 | TEST-SEC-010 | Ready |
 | FR-CS-011 | BR-034 | PAGE-CS-001 | ENTITY-CS-001～003、STATE-CS-001、ENTITY-AGT-002 | listConversations/getConversationStatistics（OpenAPI v1.1.39；ROLE-001 当前可信 Tenant/Community 全域，ROLE-002 同范围客服域全量、不按个人指派；status/controlState/keyword 一致筛选；PAUSED 按适用客服 Agent/Owner/Conversation scope 的有效 AgentControl 事实筛选，Conversation 列表/详情项保留底层 controlState 并返回 agentPaused，统计响应只返回聚合值）；统计不分页；唯一 asOf 下状态取同一一致性快照可见当前事实，事件需快照可见且 createdAt <= asOf；历史 statDate 只选 cohort、不回放历史状态；Intent 按 D22 单独 unavailable | 不适用（只读聚合；无个人排名） | AC-047（cohort/跨日回填、asOf 边界与历史状态限制；授权与 PAUSED overlay，D25/D26；Intent 暂缓，D22） | TEST-CS-002 | Ready（2026-10-08 已实施收口：M5 全量 923/923、k6 P95 全过、M6 豁免视觉验收） |
-| FR-CS-012 | BR-035、INV-023 | PAGE-KB-001 | 当前ENTITY-KB-001/STATE-KB-001；未来分析ENTITY-CS-002关联/覆盖/时态仍缺 | listKnowledgeArticles（keyword/category/status、稳定分页/共快照、安全错误）；原热门operation/命中率/遥测/回填Deferred，无分析operation | AGENT-001仅作PUBLISHED回归，不改策略或读checkpoint补事实 | AC-048当前搜索/查询状态、仅001热门unavailable；原分析另审不计交付 | TEST-KB-002（未来统计用例另审） | Ready（仅搜索设计映射；搜索未实施、Coding Ready待负责人，原分析Deferred未实现） |
+| FR-CS-012 | BR-035、INV-023 | PAGE-KB-001 | 当前ENTITY-KB-001/STATE-KB-001；未来分析ENTITY-CS-002关联/覆盖/时态仍缺 | listKnowledgeArticles（keyword/category/status、稳定分页/共快照、安全错误）；原热门operation/命中率/遥测/回填Deferred，无分析operation | AGENT-001仅作PUBLISHED回归，不改策略或读checkpoint补事实 | AC-048当前搜索/查询状态、仅001热门unavailable；原分析另审不计交付 | TEST-KB-002（未来统计用例另审） | 搜索切片已交付（2026-10-09 实施+负责人验收通过）；原热门operation/命中率/遥测/历史回填Deferred未实现，另审不计交付 |
 | FR-CS-013 | BR-036 | PAGE-KB-001、FLOW-011 | ENTITY-KB-001/002、STATE-KB-001 | 待解阻（取证：全仓无恶意扫描实现/依赖；sync/async 上传契约待定） | AGENT-001（仅人工发布后可检索） | AC-049（导入幂等边界 B04-D19） | TEST-KB-003、TEST-SEC-013、TEST-REL-004 | Not Ready |
 | FR-CS-014 | BR-037、INV-020 | PAGE-CS-001、FLOW-012 | ENTITY-CS-001/002、ENTITY-IDN-002、ENTITY-PROP-004、STATE-CS-001 | createStaffConversation | 明确禁止初建触发 Agent Run | AC-050（幂等保留期统一 24 小时，B04-D20） | TEST-CS-003、TEST-SEC-013、TEST-REL-004 | Not Ready |
 | FR-CS-015 | BR-038、INV-021 | PAGE-CS-002、FLOW-013 | ENTITY-CS-001/002/004、ENTITY-WO-001、STATE-CS-001/WO-001 | createWorkOrderFromConversation | 人工专属，不调用 Agent 私有 API | AC-051（仅 OWNER/STAFF 人工消息；同 Key 异载荷 IDEMPOTENCY_CONFLICT，新 Key 下按 B01 规范化四字段及原始指纹比较 DUPLICATE_KEY，B04-D18/D24） | TEST-CS-004、TEST-SEC-013、TEST-REL-004 | Not Ready |
