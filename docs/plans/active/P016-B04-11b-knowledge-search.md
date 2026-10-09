@@ -174,6 +174,9 @@ Nginx按实际运行server验证property_safe；访问日志不记录query或Ref
 - [x] M4全量回归（2026-10-08：Java **948/948**（923基线+M2新增25）两次独立运行一致；Web 275/275+typecheck/lint/build；miniapp；OpenAPI 0 errors/68 warnings、check:client EXIT=0；Python ruff/mypy src/pytest 全绿；Agent检索回归含于Java全量。环境性阻碍如实记录：repackage 因用户本地8080服务持有target jar句柄未能完成（测试与编译完整）；verify:security 的osv-scanner/gitleaks工具不在环境（GitHub releases不可达），本轮无依赖变更（package-lock/pom/uv.lock零diff））。
 - [x] M5运行验收（2026-10-08：一次性隔离库+spring-boot:run真实应用；合成负载500/5,000档（60/30/10精确）；真实HTTP探针 **23/23**（转义/选择率/组合/分页/固定400×7/隐私/401/instance无query）；EXPLAIN 500档1.8-7.6ms、5,000档14.6-56.8ms（Seq Scan+top-N Sort预期形态，无需索引）；P95压测 **全部达标**（5,000档6场景×5/20并发最大P95 564.67ms<1s、零错误；500档抽测达标；k6缺位以等口径Node实现、5s+30s压缩时长如实记录）；日志脱敏探针 **零泄露**（原词/query串0次）；隔离环境已清理、常驻库与用户服务零接触。证据 evidence/P016-B04-11b-m5-runtime-acceptance.md）。
 - [ ] 实现总结提交负责人独立代码Review与页面验收（M6收口/Push/PR/合并/Phase 4均不自动执行）。
+- [x] 独立Review缺陷修复（2026-10-09）：DEFECT-01 失败后旧结果残留（load开始清空+listState四态互斥）、DEFECT-02 未分类占位误筛选（占位不可点/真实"未分类"独立计数）；行为测试15/15、Web全量281/281（Commit 1c6043f）。
+- [x] M4补齐（2026-10-09）：完整verify ALL CHECKS PASSED（Java 948/948 BUILD SUCCESS、Web 281/281、miniapp、OpenAPI/Client、Python）；verify:security本地工具缺失（osv-scanner/gitleaks不可安装）如实标记待GitHub CI验证，不伪称通过。
+- [ ] M5补齐（Nginx→Java→PG真实链路/500注入/503恢复/双日志脱敏/完整时长P95）与负责人手工视觉验收准备：链路探针23/23、角色6/6、500/503与日志脱敏已过；完整时长P95与视觉清单进行中（证据 docs/reviews/P016-B04-11b-review-fixes-evidence.md）。
 
 ## 13. 发现与意外
 
