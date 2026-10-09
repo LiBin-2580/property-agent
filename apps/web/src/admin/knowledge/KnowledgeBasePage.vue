@@ -33,12 +33,11 @@ const analysisVisible = showAnalysisRegion(canManage)
 const {
   loading,
   statsLoaded,
-  error,
   items,
   total,
   page,
   query,
-  isEmptyResult,
+  listState,
   pageCategories,
   load,
   search,
@@ -202,8 +201,14 @@ onMounted(load)
           <p v-if="loading" class="panel-empty">正在加载当前页分类…</p>
           <p v-else-if="!pageCategories.length" class="panel-empty">当前页没有知识条目。</p>
           <ul v-else class="category-list">
-            <li v-for="category in pageCategories" :key="category.label">
-              <button type="button" class="category-suggestion" @click="applyCategorySuggestion(category.label)">
+            <li v-for="category in pageCategories" :key="category.label + (category.selectable ? '' : '-placeholder')">
+              <button
+                type="button"
+                class="category-suggestion"
+                :disabled="!category.selectable"
+                :title="category.selectable ? '按该分类精确筛选' : '未分类占位不可筛选'"
+                @click="applyCategorySuggestion(category)"
+              >
                 <span>{{ category.label }}</span><strong>{{ category.count }}</strong>
               </button>
             </li>
@@ -244,7 +249,9 @@ onMounted(load)
             <el-button v-if="canManage" type="primary" @click="openCreate">新建知识条目</el-button>
           </div>
 
-          <el-table v-loading="loading" :data="items" border stripe>
+          <p v-if="listState === 'loading'" class="panel-empty list-state">正在加载知识列表…</p>
+
+          <el-table v-if="listState === 'ready'" v-loading="loading" :data="items" border stripe>
             <el-table-column prop="title" label="标题" min-width="220" show-overflow-tooltip />
             <el-table-column prop="content" label="内容" min-width="280" show-overflow-tooltip />
             <el-table-column prop="category" label="分类" min-width="100">
@@ -285,11 +292,11 @@ onMounted(load)
             </el-table-column>
           </el-table>
 
-          <p v-if="error" class="panel-empty list-state">
-            加载失败，请重试。
+          <p v-if="listState === 'error'" class="panel-empty list-state">
+            加载失败，已不显示过期结果，请重试。
             <el-button size="small" @click="retry">重试</el-button>
           </p>
-          <p v-else-if="isEmptyResult" class="panel-empty list-state">当前筛选条件没有匹配的知识条目。</p>
+          <p v-else-if="listState === 'empty'" class="panel-empty list-state">当前筛选条件没有匹配的知识条目。</p>
 
           <el-pagination
             v-model:current-page="page"
@@ -430,6 +437,16 @@ onMounted(load)
 .category-suggestion:hover {
   border-color: var(--color-brand-700);
   color: var(--color-brand-700);
+}
+
+.category-suggestion:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.category-suggestion:disabled:hover {
+  border-color: var(--color-border);
+  color: var(--color-text-regular);
 }
 
 .list-state {
