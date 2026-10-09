@@ -262,6 +262,184 @@ class KnowledgeArticleIntegrationTest {
                 .andExpect(status().isNotFound());
     }
 
+    // ---------- TEST-KB-002：管理搜索 keyword/category/组合/边界（P016-B04 11.b，FR-CS-012/BR-035） ----------
+
+    @Test
+    void adminKeywordSearchIsLiteralSubstringIncludingSpecialChars() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        String idPercent = createArticle(admin, "折扣 100% 说明", "普通正文", "财务");
+        String idUnderscore = createArticle(admin, "下划线 a_b 测试", "内容 a_b 字面", "测试");
+        String idNoise = createArticle(admin, "aXb 干扰行", "通用说明文字", "测试");
+        String idBackslash = createArticle(admin, "反斜杠 back\\slash", "内容 back\\slash 字面", "测试");
+        String idTail = createArticle(admin, "尾部反斜杠 tail\\", "内容尾部 tail\\", "测试");
+
+        // % 字面：只命中含 100% 的行（% 不是通配符）
+        JsonNode percent = listParams(admin, Map.of("keyword", "100%"));
+        assertEquals(1, percent.get("total").asLong());
+        assertEquals(idPercent, percent.get("items").get(0).get("id").asText());
+
+        // _ 字面：只命中 a_b（不命中 aXb）
+        JsonNode underscore = listParams(admin, Map.of("keyword", "a_b"));
+        assertEquals(1, underscore.get("total").asLong());
+        assertEquals(idUnderscore, underscore.get("items").get(0).get("id").asText());
+
+        // 反斜杠字面（现状 Agent 转义法在此漏报；管理列表必须命中）
+        JsonNode backslash = listParams(admin, Map.of("keyword", "back\\slash"));
+        assertEquals(1, backslash.get("total").asLong());
+        assertEquals(idBackslash, backslash.get("items").get(0).get("id").asText());
+
+        // 尾部反斜杠字面
+        JsonNode tail = listParams(admin, Map.of("keyword", "tail\\"));
+        assertEquals(1, tail.get("total").asLong());
+        assertEquals(idTail, tail.get("items").get(0).get("id").asText());
+
+        // 大小写不敏感字面子串（正文命中）
+        createArticle(admin, "大小写探针", "内容含 ABC 字样", "测试");
+        JsonNode cased = listParams(admin, Map.of("keyword", "abc"));
+        assertEquals(1, cased.get("total").asLong());
+        assertEquals("大小写探针", cased.get("items").get(0).get("title").asText());
+
+        // keyword trim 后纯空白等同未提供
+        JsonNode blank = listParams(admin, Map.of("keyword", "   "));
+        assertEquals(5 + 1, blank.get("total").asLong());
+    }
+
+    @Test
+    void adminCategoryFilterIsExactAndEdgeCases() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        String idFinance = createArticle(admin, "缴费说明", "内容", "财务");
+        // 创建路径 blankToNull：空串 category 归一为 NULL（现状语义，不可被 category 查询命中）
+        String idNullCategory = createArticle(admin, "空分类文章", "内容", "");
+        createArticle(admin, "大小写文章", "内容", "Finance");
+        // 直插空串 category 行（验证"空串精确匹配空串"谓词语义）
+        seedJdbc.update(
+                "INSERT INTO knowledge_article (id, tenant_id, community_id, title, content, category,"
+                        + " status, version, created_at, updated_at)"
+                        + " VALUES (?, ?, ?, '空串分类行', '内容', '', 'PUBLISHED', 0, NOW(), NOW())",
+                UUID.randomUUID(), UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID));
+
+        // 精确匹配
+        JsonNode finance = listParams(admin, Map.of("category", "财务"));
+        assertEquals(1, finance.get("total").asLong());
+        assertEquals(idFinance, finance.get("items").get(0).get("id").asText());
+
+        // 空串精确匹配空串存储值（不是"无过滤"，也不匹配 NULL）
+        JsonNode empty = listParams(admin, Map.of("category", ""));
+        assertEquals(1, empty.get("total").asLong());
+        assertEquals("空串分类行", empty.get("items").get(0).get("title").asText());
+
+        // NULL category（创建时 blankToNull 归一）不可被任何 category 值命中
+        JsonNode nullProbe = listParams(admin, Map.of("category", "财务", "keyword", "空分类文章"));
+        assertEquals(0, nullProbe.get("total").asLong());
+        assertTrue(idNullCategory != null && !idNullCategory.isEmpty());
+
+        // 未知分类：200、total=0、items=[]
+        JsonNode unknown = listParams(admin, Map.of("category", "不存在分类"));
+        assertEquals(0, unknown.get("total").asLong());
+        assertEquals(0, unknown.get("items").size());
+
+        // 大小写保留：Finance 不等于 财务，与 大小写文章 精确一致
+        JsonNode cased = listParams(admin, Map.of("category", "Finance"));
+        assertEquals(1, cased.get("total").asLong());
+        assertEquals("大小写文章", cased.get("items").get(0).get("title").asText());
+
+        // 64 字符合法 / 65 字符 400
+        String ok64 = "c".repeat(64);
+        createArticle(admin, "长度边界", "内容", ok64);
+        JsonNode at64 = listParams(admin, Map.of("category", ok64));
+        assertEquals(1, at64.get("total").asLong());
+        JsonNode over65 = listParamsExpect400(admin, Map.of("category", "c".repeat(65)));
+        assertValidationProblem(over65);
+    }
+
+    @Test
+    void adminSearchCombinedPredicateTitleOrContentAndStableOrder() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        // 标题/正文括号 OR 语义：keyword 命中标题或正文
+        String idTitle = createArticle(admin, "电梯困人处理", "无关正文", "应急");
+        String idContent = createArticle(admin, "无关标题", "正文讲电梯困人应对", "应急");
+        createArticle(admin, "不相关文章", "无关内容", "应急");
+
+        JsonNode either = listParams(admin, Map.of("keyword", "电梯困人", "category", "应急"));
+        assertEquals(2, either.get("total").asLong());
+
+        // keyword AND category AND status 组合：status 过滤后 total 一致
+        publish(admin, idTitle);
+        JsonNode combined = listParams(admin, Map.of("keyword", "电梯困人", "category", "应急", "status", "PUBLISHED"));
+        assertEquals(1, combined.get("total").asLong());
+        assertEquals(idTitle, combined.get("items").get(0).get("id").asText());
+
+        // 同 updated_at 时按 id ASC 稳定排序（超级用户改写相同 updated_at）
+        seedJdbc.update("UPDATE knowledge_article SET updated_at = '2026-01-01 00:00:00+00'");
+        JsonNode ordered = listParams(admin, Map.of());
+        long total = ordered.get("total").asLong();
+        assertEquals(3, total);
+        String prevId = null;
+        for (int i = 0; i < ordered.get("items").size(); i++) {
+            String id = ordered.get("items").get(i).get("id").asText();
+            if (prevId != null) {
+                assertTrue(prevId.compareTo(id) < 0, "同 updated_at 必须按 id ASC 稳定排序");
+            }
+            prevId = id;
+        }
+    }
+
+    @Test
+    void adminSearchPaginationEdgesAndValidationErrors() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        createArticle(admin, "文章一", "内容", "分类");
+        createArticle(admin, "文章二", "内容", "分类");
+
+        // 超 total 空页保留真实 total
+        JsonNode beyond = listParams(admin, Map.of("offset", "10", "limit", "20"));
+        assertEquals(2, beyond.get("total").asLong());
+        assertEquals(0, beyond.get("items").size());
+
+        // limit 边界 1/100 合法
+        assertEquals(1, listParams(admin, Map.of("limit", "1")).get("items").size());
+        assertEquals(2, listParams(admin, Map.of("limit", "100")).get("total").asLong());
+
+        // 非法参数：一律固定安全 400（code=VALIDATION_FAILED、固定 detail、无查询词/SQL）
+        for (Map<String, String> bad : List.of(
+                Map.of("offset", "-1"),
+                Map.of("offset", "abc"),
+                Map.of("offset", "99999999999999999999"),
+                Map.of("limit", "0"),
+                Map.of("limit", "101"),
+                Map.of("limit", "1.5"),
+                Map.of("status", ""),
+                Map.of("status", "NOT_A_STATUS"))) {
+            JsonNode problem = listParamsExpect400(admin, bad);
+            assertValidationProblem(problem);
+        }
+
+        // 400 响应不得回显查询词/rejectedValue
+        JsonNode echoProbe = listParamsExpect400(
+                admin, Map.of("keyword", "探针检索词XYZ", "status", "BAD_STATUS"));
+        String body = echoProbe.toString();
+        assertTrue(!body.contains("探针检索词XYZ"), "400 响应不得回显查询词");
+        assertTrue(!body.contains("BAD_STATUS"), "400 响应不得回显 rejectedValue");
+    }
+
+    private void assertValidationProblem(JsonNode problem) {
+        assertEquals("VALIDATION_FAILED", problem.get("code").asText());
+        assertEquals("知识列表查询参数无效", problem.get("detail").asText());
+    }
+
+    /** 按字面参数发起列表查询（MockMvc param 直接传解码后字面值，模拟容器语义）。 */
+    private JsonNode listParams(Auth admin, Map<String, String> params) throws Exception {
+        var request = get("/api/v1/knowledge/articles").with(withXsrf(admin));
+        params.forEach(request::param);
+        return readJson(mockMvc.perform(request).andExpect(status().isOk()).andReturn());
+    }
+
+    private JsonNode listParamsExpect400(Auth admin, Map<String, String> params) throws Exception {
+        var request = get("/api/v1/knowledge/articles").with(withXsrf(admin));
+        params.forEach(request::param);
+        MvcResult result = mockMvc.perform(request).andExpect(status().isBadRequest()).andReturn();
+        return readJson(result);
+    }
+
     // ---------- 假设 1：PUBLISHED 编辑回 DRAFT + BR-008 ----------
 
     @Test
@@ -467,11 +645,14 @@ class KnowledgeArticleIntegrationTest {
     }
 
     private String createArticle(Auth admin, String title, String content, String category) throws Exception {
+        java.util.Map<String, String> payload = new java.util.HashMap<>();
+        payload.put("title", title);
+        payload.put("content", content);
+        payload.put("category", category);
         MvcResult result = mockMvc.perform(post("/api/v1/knowledge/articles")
                         .with(withXsrf(admin))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"title\":\"" + title + "\",\"content\":\"" + content
-                                + "\",\"category\":\"" + category + "\"}"))
+                        .content(objectMapper.writeValueAsString(payload)))
                 .andExpect(status().isCreated()).andReturn();
         return readJson(result).get("id").asText();
     }

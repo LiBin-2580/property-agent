@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 领域模型
 status: Active
-version: 1.1.14
+version: 1.1.15
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-10-05
+last_updated: 2026-10-08
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 领域实体、关系与术语
@@ -266,7 +266,7 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 20. `INV-020`：员工新建 Conversation 仅限 ROLE-001/002 在各自当前客服数据域操作；目标 OwnerAccount 必须 ACTIVE 且位于可信 Tenant/Community。可选 PropertyUnit 必须有该账号当前有效绑定。Conversation 与首条 STAFF Message 及成功审计同事务提交，初态为 WAITING_STAFF/HUMAN_TAKEOVER，默认不触发 Agent；来源不得为 OWNER_WEB。Idempotency-Key 同键同载荷返回原资源，同键异载荷冲突。
 21. `INV-021`：客服转单只允许 OPEN/WAITING_STAFF Conversation；HUMAN_TAKEOVER/PAUSED 不阻止人工操作。sourceMessage 必须属于该会话且发送方为 OWNER 或 STAFF 人工消息，AGENT/系统消息不可作为工单来源。服务端校验会话、Message、OwnerAccount、PropertyUnit、WorkOrder 与可信 Tenant/Community 归属匹配。每个 WorkOrder 至多有一个来源关系，每个 source Message 至多创建一个 WorkOrder；WorkOrder、显式来源关系与成功 AuditEvent 原子提交，且不得复制完整 Conversation/Message 内容。新 Idempotency-Key 转同一 source Message 时，按 B01 规范化字段 `unitId`、`category`、`description`、`contactPhone` 比较首次关联时固定的原始请求指纹：字段一致返回既有 WorkOrder，任一字段不同返回 409 `DUPLICATE_KEY` 并指出既有 WorkOrder；同一幂等语义域内同 Key 异载荷优先返回 409 `IDEMPOTENCY_CONFLICT`。后续 WorkOrder 可变字段不得改变该比较结果，指纹物理存储形式待设计 Review。此操作经公开 WorkOrder 模块应用边界沿用 B01 建单规则，不走 Agent 私有入口。
 22. `INV-022`：单次知识文件导入至多创建一条 DRAFT KnowledgeArticle 和对应来源元数据；上传永不自动发布或覆盖已有条目，只有人工显式发布的内容可进入 Agent 检索。原件自 DRAFT 创建时间起保留 90 天后删除，非敏感来源元数据与审计保留；正文不得进入 AuditEvent 或应用日志。扫描能力未验证前不得受理解析。导入处理的 sync/async 状态与物理模型留待设计 Review，不从文件上传事实推导新状态机。
-23. `INV-023`：客服/知识分析只聚合有持久事实支撑的记录。客服首响样本按上海时区 Conversation 最早 OWNER 入站消息的日期归组；只计入 `asOf` 前已发生的首条人工 STAFF 回复，回复跨日时仍回填至来源消息日期，排除 AGENT。首响以中位数汇总并返回样本数；B04 的 Intent 主题指标单独显示 unavailable，不阻断其他统计。B04 不提供知识检索命中率，也不新增检索遥测；热门文章/主题统计仅在持久化引用覆盖已证明完整时可用，覆盖未证实时显示 unavailable。任何分析不得推断或补造缺失事实；聚合不暴露原始检索词、业主/会话/消息标识或正文，也不引入客服个人排名。
+23. `INV-023`：客服/知识分析只聚合有持久事实支撑的记录。客服首响样本按上海时区 Conversation 最早 OWNER 入站消息的日期归组；只计入 `asOf` 前已发生的首条人工 STAFF 回复，回复跨日时仍回填至来源消息日期，排除 AGENT。首响以中位数汇总并返回样本数；B04 的 Intent 主题指标单独显示 unavailable，不阻断其他统计。11.b Phase 3 于 2026-10-08 批准搜索优先：热门文章/主题分析 operation、命中率、检索遥测和历史引用回填 Deferred，热门区仅 ROLE-001 明确 unavailable。原热门需求并未实现；未来恢复须证明最终回复关联、完整持久引用、引用时 PUBLISHED 与分类时态，不得从当前文章状态或不完整发布事件反推。任何分析不得推断、补造或以部分排行/0冒充可靠事实；聚合不暴露原始检索词、业主/会话/消息标识或正文，也不引入客服个人排名。不新增实体/状态/写操作。
 
 ## 7. 幂等、并发与审计
 
@@ -353,3 +353,4 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 - 2026-09-28：负责人选择将 C03 协调工作转交现有异步 Worker；批次既有 RUNNING/COMPLETED 与项状态暂不变，任务最终失败建议复用现有 WORKFLOW_TASK FailedTask Retry，原批次/项状态不变，correlationId 关联批次；本文待 Spec Review，不授权编码（v1.1.0，P016-B01-C03 性能复审）。
 - 2026-10-04：负责人确认 B04-D21～D24，细化 INV-021 的原始请求指纹比较及幂等冲突优先级，并在 INV-023 冻结上海日期 cohort/跨日首响回填、Intent 主题暂缓、检索命中率不纳入 B04 与引用覆盖不足时热门指标不可用（v1.1.13）。
 - 2026-10-05：负责人确认 B04-D26：STATE-CS-001 明确 Conversation 底层接管状态与客服 Agent/Owner/Conversation scope 的 AgentControl PAUSED overlay 独立；有效暂停不覆盖底层状态（v1.1.14）。
+- 2026-10-08：传播11.b负责人B01～B03批准设计：Phase3搜索优先，category精确输入/本页建议，共谓词/稳定分页/只读REPEATABLE_READ/安全错误；热门operation等Deferred，搜索未实施、Coding Ready未批准（v1.1.15）。

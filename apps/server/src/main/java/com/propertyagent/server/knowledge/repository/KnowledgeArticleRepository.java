@@ -10,15 +10,27 @@ import java.util.UUID;
  * 知识库仓库接口（knowledge 模块内部使用）。
  *
  * <p>所有查询显式携带租户条件（编码约定 §2.6，RLS 之外的双保险）；
- * 查询一律 selectList（P003 §12 发现 1，spec Always do）。</p>
+ * 查询一律 selectList（P003 §12 发现 1，spec Always do）。管理列表查询
+ * （11.b）显式携带 Tenant/Community 双域条件，keyword 字面子串转义在
+ * Repository 实现内完成（M0 取证 evidence §2.2）。</p>
  */
 public interface KnowledgeArticleRepository {
 
     Optional<KnowledgeArticle> findArticleById(UUID tenantId, UUID articleId);
 
-    List<KnowledgeArticle> listArticles(UUID tenantId, String status, long offset, int limit);
+    /**
+     * 管理列表分页（契约 listKnowledgeArticles，ROLE-001/002/003）。
+     *
+     * @param status   显式状态值；null 表示默认 DRAFT/PUBLISHED
+     * @param keyword  原始 keyword（实现内做字面转义）；null/空白表示不按关键词过滤
+     * @param category 显式分类精确匹配（空串匹配空串）；null 表示不按分类过滤
+     */
+    List<KnowledgeArticle> listArticles(UUID tenantId, UUID communityId, String status,
+                                        String keyword, String category, long offset, int limit);
 
-    long countArticles(UUID tenantId, String status);
+    /** 与 {@link #listArticles} 共谓词的总数。 */
+    long countArticles(UUID tenantId, UUID communityId, String status,
+                       String keyword, String category);
 
     void insertArticle(KnowledgeArticle article);
 

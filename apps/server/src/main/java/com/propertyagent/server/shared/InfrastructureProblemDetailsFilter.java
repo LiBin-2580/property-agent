@@ -43,8 +43,11 @@ public class InfrastructureProblemDetailsFilter implements Filter {
                 return;
             }
 
-            log.warn("数据库连接不可用，API 返回 503：method={} uri={}",
-                    httpRequest.getMethod(), httpRequest.getRequestURI(), failure);
+            // 仅记录无 query 的 URI 与异常类别，不打印异常 message/堆栈
+            // （可能携带 SQL 与绑定参数值；P016-B04 11.b M0 取证 evidence §3.5）
+            log.warn("数据库连接不可用，API 返回 503：method={} uri={} cause={}",
+                    httpRequest.getMethod(), httpRequest.getRequestURI(),
+                    failure.getClass().getName());
             httpResponse.resetBuffer();
             httpResponse.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
             httpResponse.setCharacterEncoding(StandardCharsets.UTF_8.name());

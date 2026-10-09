@@ -3959,20 +3959,23 @@ export type ListKnowledgeArticlesData = {
     path?: never;
     query?: {
         /**
-         * 分页偏移（稳定分页）
+         * 非负int64，默认0；负值、非整数、类型溢出400；超total为空页并保留total。
          */
         offset?: number;
         /**
-         * 每页数量
+         * 每页数量，默认20，整数1～100；非法值为安全400。
          */
         limit?: number;
+        /**
+         * 省略为 DRAFT/PUBLISHED；显式空字符串或枚举外值返回 400 VALIDATION_FAILED。
+         */
         status?: KnowledgeArticleStatus;
         /**
-         * 搜索文章标题与正文；服务端去首尾空白后按大小写不敏感的字面子串匹配。 空白值等同未提供筛选；不得持久化、记录或在响应中回显查询词（FR-CS-012、BR-035）。
+         * 搜索文章标题与正文；服务端去首尾空白后按大小写不敏感的字面子串匹配。 空白值等同未提供筛选；不新增 Agent 工具的 200 字符上限；不得持久化、记录或在响应中回显查询词（FR-CS-012、BR-035）。 已有文章标题/正文包含查询词是合法内容，不属于请求回显。
          */
         keyword?: string;
         /**
-         * 按现有 category 字符串精确匹配；不创建新分类字典（FR-CS-012、BR-035）。
+         * 按现有 category 字符串精确匹配，保留大小写和首尾字符，不 trim。 省略则不按分类筛选；显式空字符串按空字符串精确匹配；未知值返回 200、total=0、items=[]。 超过 64 字符返回 400 VALIDATION_FAILED；null 分类不映射为可查询的“未分类”。不新增分类字典或完整候选 operation。
          */
         category?: string;
     };
@@ -3980,6 +3983,25 @@ export type ListKnowledgeArticlesData = {
 };
 
 export type ListKnowledgeArticlesErrors = {
+    /**
+     * 非法或空 status、category 超长、offset/limit 负值、越界、非整数或类型错误；固定 detail“知识列表查询参数无效”，code=VALIDATION_FAILED；不包含 rejectedValue、查询词或 SQL。
+     */
+    400: ProblemDetails & {
+        code: 'VALIDATION_FAILED';
+        detail?: '知识列表查询参数无效';
+    };
+    /**
+     * 未认证；沿用全局 code=UNAUTHENTICATED 与 detail“未登录或会话已过期”。
+     */
+    401: ProblemDetails;
+    /**
+     * 无知识读取角色或访问被拒；沿用全局 code=FORBIDDEN 与 detail“无权限执行该操作”。
+     */
+    403: ProblemDetails;
+    /**
+     * 沿用全局内部错误 Problem Details，固定 detail“服务内部错误”；不强制新增 code，不返回内部异常、SQL 或查询词。
+     */
+    500: ProblemDetails;
     /**
      * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
      */
@@ -3990,7 +4012,7 @@ export type ListKnowledgeArticlesError = ListKnowledgeArticlesErrors[keyof ListK
 
 export type ListKnowledgeArticlesResponses = {
     /**
-     * 知识条目分页列表
+     * 相同过滤谓词与同一快照的知识条目分页列表；无结果为 total=0、items=[]，超 total 空页保留真实 total。
      */
     200: KnowledgeArticlePage;
 };

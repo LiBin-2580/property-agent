@@ -782,7 +782,7 @@ export const confirmImport = <ThrowOnError extends boolean = false>(options: Opt
 /**
  * 知识库条目列表
  *
- * 默认包含 DRAFT 与 PUBLISHED；已发布内容可被 ROLE-002、ROLE-003 查看（FR-CS-001）。
+ * ROLE-001/002/003 读取当前可信 Tenant/Community 内的知识条目，不扩大既有可见范围（FR-CS-001/012、BR-035、AC-048）。 省略 status 时包含 DRAFT/PUBLISHED；提供时只接受 DRAFT/PUBLISHED/DISABLED，显式空串或非法值为 400。 标题/正文 keyword 匹配在括号内 OR，其他条件与可信双域约束为 AND；count/page 共用同一过滤谓词，过滤先于分页。 单个列表请求为只读 REPEATABLE_READ，total/items 来自同一数据库快照；按 updated_at DESC、id ASC 稳定排序。 不新增 asOf；不同请求间的 offset 分页不承诺冻结数据。offset 超出 total 时返回 200 空 items，保留真实 total。 SQL 参数化并正确转义反斜杠、% 和 _，这些字符不改变 keyword 字面匹配语义；保留 FORCE RLS。 错误 detail 使用固定安全提示，instance 不带查询串；不记录或回显查询词、SQL、内部异常。 Phase 3 只交付搜索/分类/状态分页及明确热门 unavailable；热门分析 operation、命中率、遥测和历史回填 Deferred。
  */
 export const listKnowledgeArticles = <ThrowOnError extends boolean = false>(options?: Options<ListKnowledgeArticlesData, ThrowOnError>): RequestResult<ListKnowledgeArticlesResponses, ListKnowledgeArticlesErrors, ThrowOnError> => (options?.client ?? client).get<ListKnowledgeArticlesResponses, ListKnowledgeArticlesErrors, ThrowOnError>({
     security: [{

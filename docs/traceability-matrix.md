@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.43
+version: 1.1.44
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-10-07
+last_updated: 2026-10-08
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
@@ -33,6 +33,7 @@ related_documents:
 2. `AC` 列允许一个 `AC` 覆盖多个 `FR`；未找到直接对应 `AC` 的 `FR` 必须写明“人工验收覆盖”或引用最相关的 `AC` 并在备注说明。
 3. 行状态 `Ready` 表示：该 `FR` 的 `BR`、`PAGE/FLOW`、`ENTITY/STATE`、`API`、`AGENT`、`AC`、`TEST` 映射完整，且关联稳定文档均为 `Active`。本文档转为 `Active` 时（2026-08-07）逐行更新为 `Ready`；后续需求或文档变化时，受影响行状态由变更传播流程重新评估。
 4. `API` 列使用 `docs/06-api-contract.yaml` 的 operationId；`AGENT` 列使用 `docs/07-ai-agent-spec.md` 的 Subgraph 编号与工具名。
+5. FR-CS-012 按负责人2026-10-08批准范围分段交付：搜索切片已于2026-10-09实施并经负责人验收计交付；原热门operation/命中率/遥测/历史回填Deferred且未实现，不计交付。不增加FR编号或计数。
 
 ## 2. 覆盖统计
 
@@ -82,7 +83,7 @@ related_documents:
 | FR-CS-009 | BR-001 | PAGE-CS-002、PAGE-OWN-003 | ENTITY-CS-002 | createOwnerMessage、createStaffMessage、getConversation | 不适用（消息为不可变事实） | AC-006（原消息保留） | TEST-CS-001 | Ready |
 | FR-CS-010 | BR-023、INV-004 | PAGE-CS-002 | ENTITY-BILL-002 | getCustomerServiceBillSummary | AGENT-001（摘要查询）；query-context | AC-031 | TEST-SEC-010 | Ready |
 | FR-CS-011 | BR-034 | PAGE-CS-001 | ENTITY-CS-001～003、STATE-CS-001、ENTITY-AGT-002 | listConversations/getConversationStatistics（OpenAPI v1.1.39；ROLE-001 当前可信 Tenant/Community 全域，ROLE-002 同范围客服域全量、不按个人指派；status/controlState/keyword 一致筛选；PAUSED 按适用客服 Agent/Owner/Conversation scope 的有效 AgentControl 事实筛选，Conversation 列表/详情项保留底层 controlState 并返回 agentPaused，统计响应只返回聚合值）；统计不分页；唯一 asOf 下状态取同一一致性快照可见当前事实，事件需快照可见且 createdAt <= asOf；历史 statDate 只选 cohort、不回放历史状态；Intent 按 D22 单独 unavailable | 不适用（只读聚合；无个人排名） | AC-047（cohort/跨日回填、asOf 边界与历史状态限制；授权与 PAUSED overlay，D25/D26；Intent 暂缓，D22） | TEST-CS-002 | Ready（2026-10-08 已实施收口：M5 全量 923/923、k6 P95 全过、M6 豁免视觉验收） |
-| FR-CS-012 | BR-035 | PAGE-KB-001 | ENTITY-KB-001、ENTITY-CS-002 | listKnowledgeArticles（category 精确筛选、keyword 标题/正文字面子串）；分析 operation 与来源覆盖待 Review；命中率在 B04-D23 暂缓，不新增遥测 | AGENT-001（只使用 PUBLISHED 引用） | AC-048（搜索规则已确认；命中率暂缓、热门依赖引用覆盖，D23） | TEST-KB-002 | Not Ready |
+| FR-CS-012 | BR-035、INV-023 | PAGE-KB-001 | 当前ENTITY-KB-001/STATE-KB-001；未来分析ENTITY-CS-002关联/覆盖/时态仍缺 | listKnowledgeArticles（keyword/category/status、稳定分页/共快照、安全错误）；原热门operation/命中率/遥测/回填Deferred，无分析operation | AGENT-001仅作PUBLISHED回归，不改策略或读checkpoint补事实 | AC-048当前搜索/查询状态、仅001热门unavailable；原分析另审不计交付 | TEST-KB-002（未来统计用例另审） | 搜索切片已交付（2026-10-09 实施+负责人验收通过）；原热门operation/命中率/遥测/历史回填Deferred未实现，另审不计交付 |
 | FR-CS-013 | BR-036 | PAGE-KB-001、FLOW-011 | ENTITY-KB-001/002、STATE-KB-001 | 待解阻（取证：全仓无恶意扫描实现/依赖；sync/async 上传契约待定） | AGENT-001（仅人工发布后可检索） | AC-049（导入幂等边界 B04-D19） | TEST-KB-003、TEST-SEC-013、TEST-REL-004 | Not Ready |
 | FR-CS-014 | BR-037、INV-020 | PAGE-CS-001、FLOW-012 | ENTITY-CS-001/002、ENTITY-IDN-002、ENTITY-PROP-004、STATE-CS-001 | createStaffConversation | 明确禁止初建触发 Agent Run | AC-050（幂等保留期统一 24 小时，B04-D20） | TEST-CS-003、TEST-SEC-013、TEST-REL-004 | Not Ready |
 | FR-CS-015 | BR-038、INV-021 | PAGE-CS-002、FLOW-013 | ENTITY-CS-001/002/004、ENTITY-WO-001、STATE-CS-001/WO-001 | createWorkOrderFromConversation | 人工专属，不调用 Agent 私有 API | AC-051（仅 OWNER/STAFF 人工消息；同 Key 异载荷 IDEMPOTENCY_CONFLICT，新 Key 下按 B01 规范化四字段及原始指纹比较 DUPLICATE_KEY，B04-D18/D24） | TEST-CS-004、TEST-SEC-013、TEST-REL-004 | Not Ready |
@@ -235,7 +236,7 @@ related_documents:
 | `BLK-TM-002`（Closed） | `FR-WO-010`、`FR-OPS-004`、`FR-OPS-006` 无独立 `AC` | 项目负责人已确认（2026-08-07）：采用人工验收与端到端抽查覆盖，不补充独立 `AC`，已更新第 6 节说明 |
 | `BLK-TM-003`（Closed） | 转 `Active` 时需逐行把状态从 `Not Ready` 更新为 `Ready`，并复核 `TEST` 编号与 Quality Spec 一致 | 已执行（2026-08-07）：87 行状态更新为 `Ready`；`TEST` 编号双向一致性由独立 Review 复核通过 |
 | `BLK-TM-B04-001`（Closed） | 07.b 全部编码前门槛已闭合：查询形状冻结与合成基准 EXPLAIN/事务/RLS/唯一 `asOf` 证据审查通过（evidence/P016-B04-07b-evidence.md）、B04 正式 Review、Phase 1 负责人验收与 Coding Readiness 经负责人拍板通过（2026-10-07）；Intent 按 D22 暂缓且不阻断；D15 已验证 | FR-CS-011 已转 Ready；实施待 Phase 2 单独编码授权；k6 P95≤1 秒属于实施后的 M5 |
-| `BLK-TM-B04-002`（Open） | 11.b 检索执行分母缺 Java 持久事实（取证：引用已在 `message.sources`，检索执行仅在 Runtime checkpoint/日志）；按 B04-D23 本批暂缓命中率且不新增遥测 | FR-CS-012 保持 Not Ready；若保留热门统计，先证明来源引用覆盖并冻结分析契约；覆盖未证实时该指标 unavailable；关键词/分类搜索可按现有契约继续 |
+| `BLK-TM-B04-002`（当前搜索切片Closed；分析Deferred，2026-10-08） | B01批准搜索优先，B02分类精确输入/本页建议，B03查询/错误/排序/快照冻结；保留message.sources最终回复关联、覆盖和文章时态缺口 | 搜索切片设计映射Ready≠已实施或Coding Ready；原分析需求Deferred，未来单独来源事实/契约Review，不发布部分排行 |
 | `BLK-TM-B04-003`（Open） | 21.b 恶意内容扫描能力缺失（取证：全仓无扫描实现/依赖）、导入处理模式和来源数据模型未评审 | FR-CS-013 保持 Not Ready；完成扫描技术选型与依赖审批、存储/清理/失败补偿 Review |
 | `BLK-TM-B04-004`（Open） | 23.b Owner/Unit 授权与幂等唯一约束待实现设计（取证：授权可组合证明；幂等复用 `idempotency_record`，D20 统一 24 小时） | FR-CS-014 保持 Not Ready；完成组合授权校验（补 community 显式条件）与幂等并发唯一约束 Review |
 | `BLK-TM-B04-005`（Open） | 23.c B01 前置、人工公开建单端口与工单来源载体缺失（取证：仅有 Agent 专用端口；`work_order` 无来源列/关联表）、同事务边界未证明 | FR-CS-015 保持 Not Ready；按已确认 D16/D18 完成公开端口、来源关系 Migration 与同事务 Review，并复核 B01 22.a/23.b |
@@ -321,3 +322,4 @@ related_documents:
 - 2026-10-05：负责人批准 D15 Nginx 脱敏配置实施；锁定镜像 `nginx -t`/`nginx -T` 通过，临时容器同时发送 query 与 Referer 探针，access log 样例不含二者。更新 `BLK-TM-B04-001`：移除已解除的 D15 验证条件，保留契约 Review、单快照/性能设计和 Phase 1 负责人验收；FR-CS-011 仍 Not Ready（v1.1.34）。
 - 2026-10-07：负责人拍板通过 07.b 三道门槛（B04 正式 Review、Phase 1 负责人验收、完整 Coding Readiness）；FR-CS-011 转 Ready、BLK-TM-B04-001 关闭；实施待 Phase 2 单独编码授权（v1.1.41）。
 - 2026-10-08：07.b 收口归档（M6 负责人豁免页面视觉验收、真实 HTTP 证据替代）；FR-CS-011 行补实施收口事实（v1.1.43）。
+- 2026-10-08：传播11.b负责人B01～B03批准设计：Phase3搜索优先，category精确输入/本页建议，共谓词/稳定分页/只读REPEATABLE_READ/安全错误；热门operation等Deferred，搜索未实施、Coding Ready未批准（v1.1.44）。

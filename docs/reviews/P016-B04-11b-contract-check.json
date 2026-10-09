@@ -1,0 +1,34 @@
+{
+  "date": "2026-10-08",
+  "scope": "设计契约静态校验，不是业务测试",
+  "checks": [
+    {
+      "name": "只有listKnowledgeArticles operation发生契约变化",
+      "result": "PASS"
+    },
+    {
+      "name": "共享components/安全机制及成功DTO未变",
+      "result": "PASS"
+    },
+    {
+      "name": "读取角色与operationId不变",
+      "result": "PASS"
+    },
+    {
+      "name": "参数名称不扩展且keyword无200字符限制",
+      "result": "PASS"
+    },
+    {
+      "name": "category上限与分页默认边界冻结",
+      "result": "PASS"
+    },
+    {
+      "name": "200/400/401/403/500/503错误集完整",
+      "result": "PASS"
+    },
+    {
+      "name": "契约版本与设计Deferred一致",
+      "result": "PASS"
+    }
+  ]
+}

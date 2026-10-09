@@ -6,8 +6,6 @@ import com.propertyagent.server.knowledge.dto.KnowledgeArticlePage;
 import com.propertyagent.server.knowledge.dto.KnowledgeArticleResponse;
 import com.propertyagent.server.knowledge.dto.KnowledgeArticleUpdateRequest;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.Max;
-import jakarta.validation.constraints.Min;
 import org.springframework.http.HttpStatus;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -40,12 +38,19 @@ public class KnowledgeArticleController {
         this.applicationService = applicationService;
     }
 
+    /**
+     * 知识条目列表（契约 listKnowledgeArticles）。全部参数以 String 接收、
+     * 由应用服务统一校验并输出固定安全 400，避免框架层类型绑定异常携带
+     * rejectedValue（M0 取证 evidence §3.1）。
+     */
     @GetMapping("/knowledge/articles")
     public KnowledgeArticlePage listKnowledgeArticles(
             @RequestParam(required = false) String status,
-            @RequestParam(defaultValue = "0") @Min(0) long offset,
-            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int limit) {
-        return applicationService.listKnowledgeArticles(status, offset, limit);
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String category,
+            @RequestParam(required = false) String offset,
+            @RequestParam(required = false) String limit) {
+        return applicationService.listKnowledgeArticles(status, keyword, category, offset, limit);
     }
 
     @PostMapping("/knowledge/articles")
