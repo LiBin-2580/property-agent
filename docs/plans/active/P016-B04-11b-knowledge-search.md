@@ -176,7 +176,8 @@ Nginx按实际运行server验证property_safe；访问日志不记录query或Ref
 - [ ] 实现总结提交负责人独立代码Review与页面验收（M6收口/Push/PR/合并/Phase 4均不自动执行）。
 - [x] 独立Review缺陷修复（2026-10-09）：DEFECT-01 失败后旧结果残留（load开始清空+listState四态互斥）、DEFECT-02 未分类占位误筛选（占位不可点/真实"未分类"独立计数）；行为测试15/15、Web全量281/281（Commit 1c6043f）。
 - [x] M4补齐（2026-10-09）：完整verify ALL CHECKS PASSED（Java 948/948 BUILD SUCCESS、Web 281/281、miniapp、OpenAPI/Client、Python）；verify:security本地工具缺失（osv-scanner/gitleaks不可安装）如实标记待GitHub CI验证，不伪称通过。
-- [ ] M5补齐（Nginx→Java→PG真实链路/500注入/503恢复/双日志脱敏/完整时长P95）与负责人手工视觉验收准备：链路探针23/23、角色6/6、500/503与日志脱敏已过；完整时长P95与视觉清单进行中（证据 docs/reviews/P016-B04-11b-review-fixes-evidence.md）。
+- [x] M5补齐（2026-10-09）：Nginx→Java→PG真实链路探针23/23、角色矩阵6/6、500注入/503恢复、Java+Nginx双日志零泄露；两档完整时长P95（30s+120s）24轮零错误、最大P95 569.84ms<1s全达标（证据 docs/reviews/P016-B04-11b-review-fixes-evidence.md）。
+- [x] 负责人手工页面视觉/功能验收（2026-10-09 通过）。
 
 ## 13. 发现与意外
 
