@@ -9,10 +9,10 @@ description: 管理端 API Candidate 从 P015 Gap Review、P016 Roadmap 进入 B
 
 ## 入口与协作
 
-1. 按 `AGENTS.md` 的顺序读取 `AGENTS.md`、`docs/CURRENT.md`，执行 `git status --short`，保护已有修改。再读 `docs/00-index.md`、`docs/plans/active/P015-admin-api-gap-review.md`、`docs/plans/active/P016-admin-api-implementation-roadmap.md` 中目标 Batch 的条目、§3、§5、§6 和相关 Candidate。
-2. 用 `product-doc-driven-design` 核对相关 Active PRD、Product Design、Domain Model、System Design、OpenAPI、Quality Spec、Traceability Matrix；涉及 Agent 再读 AI Agent Spec。按其 `references/document-map.md` 处理变更传播，执行前按 `references/coding-readiness.md` 核查。
+1. 按 AGENTS.md 完成启动与 Git 状态检查；复用本轮已读内容，不重复读取。再读 docs/plans/active/P015-admin-api-gap-review.md 与 docs/plans/active/P016-admin-api-implementation-roadmap.md 中目标 Batch、Candidate、Phase 和必要门槛章节；文档职责不清时读 docs/00-index.md。
+2. 用 product-doc-driven-design 核对本 Candidate 实际相关的 Active 文档；涉及 Agent 再读 AI Agent Spec。按 document-map.md 传播真实变化。仅在首次实现或范围/事实变化时执行 Coding Readiness；同一未变化范围复用有效结论。
 3. 读取目标前后端代码、生成 Client、测试和必要的 Migration，逐项核实服务端端点、权限、状态、字段、页面接线与运行验证证据。P015 是静态核查基线，不把旧结论或 operationId 存在当成现时可用证明。
-4. 写 `tasks/*.md` 时遵循 `tasks/README.md`：标题后第 2 行写状态；待负责人确认的 Spec 标为`待确认`。进入编码阶段还须使用 `coding-execution`；用户请求审批 Spec 时使用 `spec-review`。现有任务沿用原文件，不重复建档。
+4. 写 tasks/*.md 时沿用现有任务，不重复建档。若任务目录提供维护说明则遵循；否则遵循本 Skill 的任务模板和状态规则，不为满足被忽略路径而新建说明或改忽略规则。进入编码阶段使用 coding-execution；用户要求审批 Spec 或正式门禁要求时使用 spec-review。
 
 ## 三层就绪状态
 
@@ -39,6 +39,9 @@ description: 管理端 API Candidate 从 P015 Gap Review、P016 Roadmap 进入 B
 完成主 Spec 和本次可定义的 Child Spec 后，检查 Candidate 覆盖、Phase 顺序及文件链接，报告待负责人 Review 的范围，然后**停止**。只有负责人明确 Review 通过、状态与文档门禁满足后，才可把对应子项标成 Coding Ready。编写 Spec 的请求本身不授权修改业务代码。
 
 ## 二、负责人 Review
+
+同一 Spec、事实和授权范围未变化且有效时，引用已有 Review/Ready 结论，不重复请求同一审批。进入新的 Phase 时仍满足 P016 为该 Phase 明确规定的门槛；范围或高风险语义改变时只重审受影响部分。Coding Ready 与明确实施授权保持分开。
+
 
 以任务级 `spec-review` 审查主 Spec 和 Child Spec，并核对 P015/P016、Active 文档与实际实现。逐项给出 `Ready` 或 `Not Ready`、证据和解阻条件；结论落实到 Design Ready/Coding Ready 的具体层级。发现产品规则、API 契约、状态机、权限或代码与稳定文档冲突时，记录 Blocker，交负责人决定；不能由 Skill 宣告通过。
 
