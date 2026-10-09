@@ -1,103 +1,133 @@
 # AGENTS.md
 
-## 1. 项目目的
+## 1. 项目目标与技术边界
 
-本仓库开发“物业 Agent”：面向 200—500 户住宅小区，通过多个 Agent 自动处理低风险重复工作，并协助 3—8 人物业团队审批或接管高风险业务，完成业主沟通、报修信息收集、维修派单和物业费追缴的 Web 系统。
+本仓库开发面向 200—500 户住宅小区、支持 3—8 人物业团队的物业 Agent，覆盖业主沟通、报修收集、维修派单和物业费追缴，持续交付完整 V1 产品，不以一次性演示原型为目标。
 
-项目在 2026 年 9 月 5 日前用于比赛交付和演示，之后继续用于商务推广。项目采用完整 V1 文档驱动开发，不以一次性演示原型为目标。
+已确认的边界包括前后端分离、多租户逻辑底座、V1 单 Tenant 单小区，以及小米 mimo-v2.5。当前技术栈已由 Active docs/05-system-design.md 与 ADR 确认：Vue 3 + TypeScript + Vite、uni-app 小程序、Java 17 + Spring Boot、PostgreSQL + RLS、MyBatis-Plus、Python Agent Runtime、npm workspaces 与 OpenAPI 生成 Client；验证体系包括 JUnit/Testcontainers、Vitest/Playwright 和 pytest/ruff/mypy。具体版本以 System Design、ADR、锁文件和 CI 为准，本文件不重复维护 patch 版本。不得擅自更换技术栈、包管理器、数据库或部署平台；模型调用必须经过统一 Model Gateway 和 Agent Orchestrator。
 
-已确认的技术边界：前后端分离、多租户逻辑底座、V1 单 Tenant 单小区、小米 `mimo-v2.5`。具体前后端框架、数据库、ORM、包管理器、测试框架和部署平台必须在 `docs/05-system-design.md` 评审确认，确认前不得由 AI 自行选择并固化。
+## 2. 任务启动与上下文读取
 
-## 2. 每次任务的基础读取顺序
-
-开始任何任务前必须：
+每项任务开始时：
 
 1. 读取本文件。
-2. 读取 `docs/CURRENT.md`，确认当前里程碑、阻塞和活跃计划。
-3. 执行 `git status --short`，保护用户已有修改。
+2. 读取 docs/CURRENT.md 中当前任务、阻塞、下一步和相关活跃计划条目；历史验证记录按需查看，不默认加载全文。
+3. 执行 git status --short --branch，识别并保护用户已有修改。
+4. 按任务路由读取所需 Skill、ExecPlan、Spec、Active 文档和代码。
 
-随后按需读取：
+以下材料按需读取：
 
-- 涉及文档状态、权威范围或陌生任务时，读取 `docs/00-index.md`。
-- 继续复杂任务、修改活跃计划范围或 `docs/CURRENT.md` 明确要求时，读取对应 ExecPlan。
-- 根据任务类型读取相关 Active 文档；无关文档不做固定前置加载。
+- 任务路由、文档权威关系、状态或负责人不明确时，读 docs/00-index.md。
+- 继续复杂任务、CURRENT.md 明确要求或修改活跃计划范围时，读对应 ExecPlan。
+- 只读与当前任务有关的 Active 文档和精确章节；不得无故完整加载全部 PRD、设计、契约和质量文档。
 
-不得把其他聊天会话中的记忆当作项目事实。聊天中的新结论必须写回对应的权威文档并完成 Review，才能替代 Active 文档。
+同一轮已读取且未变化的文件直接复用，不重复读 Skill、CURRENT 或权威文档。优先按文件名、标题和章节搜索。不得把其他聊天会话或记忆摘要当作项目事实；稳定文档与实现冲突时，停止扩大修改范围，记录冲突并请负责人决策。
 
-## 3. 权威来源与任务路由
+## 3. 权威来源与 Skill 路由
 
-| 任务涉及的事实 | 必须读取的权威来源 |
+| 事实类型 | 权威来源 |
 |---|---|
-| 文档状态、职责和依赖 | `docs/00-index.md` |
-| 产品背景与长期边界 | `docs/01-project-context.md` |
-| 完整 V1 范围和产品验收目标 | `docs/02-v1-prd.md` |
-| 页面、用户流程和交互状态 | `docs/03-product-design.md` |
-| 实体、状态机、权限和业务规则 | `docs/04-domain-model.md` |
-| 架构、模块、依赖、存储和部署 | `docs/05-system-design.md` |
-| HTTP API 字段和协议 | `docs/06-api-contract.yaml` |
-| Agent 行为、模型、工具权限和降级 | `docs/07-ai-agent-spec.md` |
-| 测试、质量门禁和人工验收 | `docs/08-quality-spec.md` |
-| 编码细则（命名、分层、组件、状态） | `docs/coding-conventions.md` |
-| 视觉基线（色彩、字体、主题映射） | `docs/design-system.md` |
-| 里程碑、分工和交付顺序 | `docs/09-delivery-plan.md` |
-| 需求覆盖情况 | `docs/traceability-matrix.md` |
-| 当前进度 | `docs/CURRENT.md` |
-| 当前复杂任务实施状态 | `docs/CURRENT.md` 指向的活跃 ExecPlan |
-| 历史决策原因 | `docs/decisions/*.md` 中的相关 Decision |
-| 当前实际实现 | 代码、自动化测试和 Migration |
-| 已交付用户变化 | `CHANGELOG.md` |
+| 文档状态、职责和依赖 | docs/00-index.md |
+| 产品背景与长期边界 | docs/01-project-context.md |
+| V1 范围和产品验收目标 | docs/02-v1-prd.md |
+| 页面、用户流程和交互状态 | docs/03-product-design.md |
+| 实体、状态机、权限和业务规则 | docs/04-domain-model.md |
+| 架构、模块、依赖、存储和部署 | docs/05-system-design.md |
+| HTTP API 字段和协议 | docs/06-api-contract.yaml |
+| Agent 行为、模型、工具权限和降级 | docs/07-ai-agent-spec.md |
+| 测试、质量门禁和人工验收 | docs/08-quality-spec.md |
+| 编码约定与视觉基线 | docs/coding-conventions.md、docs/design-system.md |
+| 里程碑和交付顺序 | docs/09-delivery-plan.md |
+| 需求覆盖 | docs/traceability-matrix.md |
+| 当前进度 | docs/CURRENT.md |
+| 当前复杂任务状态 | CURRENT.md 指向的活跃 ExecPlan |
+| 历史决策原因 | docs/decisions/*.md |
+| 当前实现 | 代码、自动化测试和 Migration |
+| 已交付用户可见变化 | CHANGELOG.md |
 
-任务跨越多类事实时，读取全部相关权威来源；无法确定路由时，先读取 `docs/00-index.md`，不得猜测。涉及需求、流程、业务规则、状态机、API、Agent 边界、验收、追踪或交付文档的创建、评审和变更时，必须使用项目级 `product-doc-driven-design` Skill，并按其 `references/document-map.md` 补齐依赖文档。
+| 任务 | Skill |
+|---|---|
+| 需求、流程、业务规则、契约、验收、追踪或交付文档的变更 | product-doc-driven-design |
+| 用户要求审查 tasks/*.md，或正式流程要求 Spec Review | spec-review |
+| 已获授权的代码实施和 ExecPlan 执行 | coding-execution |
+| P015/P016 管理端 API Candidate、Batch、Child Spec、Phase 和收口 | admin-api-batch-workflow |
+| 用户要求跨会话交接 | handoff |
 
-缺失、未创建或非 Active 文档不得被假定为已经确认。
+只加载当前任务需要的 Skill，按依赖顺序使用并复用已读材料。多个 Skill 同时适用不代表重复读取同一文档。Skill 路由不得跳过 Coding Readiness、独立 Review、明确实施授权或更严格的专用门禁。
 
-稳定文档描述经过确认的期望行为；代码、测试和 Migration 描述当前实际实现。两者冲突时必须停止扩大修改范围、记录冲突并请求项目负责人决策，不得默认为任意一方正确。
+## 4. 文档状态与编码就绪
 
-## 4. 文档状态与编码门禁
+稳定文档状态只使用 Draft、Review、Active、Superseded、Archived。只有 Active 文档可以驱动核心业务编码。缺失、未创建或非 Active 的文档不得当作已确认事实。
 
-稳定文档状态只允许 `Draft`、`Review`、`Active`、`Superseded`、`Archived`，只有 Active 文档可以驱动核心业务编码。
+核心业务功能首次进入实现前，按 .agents/skills/product-doc-driven-design/references/coding-readiness.md 检查需求、流程、领域规则、权限、API、Agent、验收、测试、追踪矩阵、ExecPlan 和 Blocking。范围及相关文档未变化时复用有效结论；需求、权限、数据或验收发生变化时重查受影响项。纯文案、治理规则维护和低风险局部修复不机械套用完整 Coding Readiness。
 
-核心功能实现前，必须使用 `.agents/skills/product-doc-driven-design/references/coding-readiness.md` 检查需求、流程、领域规则、权限、API、Agent、验收、测试、追踪矩阵、ExecPlan 和 Blocking 问题。
+Coding Ready 代表设计和门禁就绪，不等于实施授权，也不授予 Commit、Push、建 PR 或 Merge 权限。授权必须来自用户明确请求或覆盖当前范围的记录。涉及数据库结构、权限、状态机、外部 API 或 Agent 写操作的关键事实不完整时，不得猜测开工；低风险实现细节可采用保守方案并记录，只有缺口会改变业务含义、授权范围或风险时才等待负责人决定。
 
-涉及数据库结构、权限、状态机、外部 API 或 Agent 写操作的信息不完整时，禁止自行猜测并开始核心实现。低风险展示细节可以提出明确假设，但必须记录并等待确认，不能改变业务含义。
+Agent 动作采用 L1 自动执行 / L2 人工审批 / L3 人工处理分级。具体动作归属必须在 PRD、Domain Model 和 AI Agent Spec 中共同确认；未完成分级的写操作不得进入 L1。
 
-Agent 动作采用 `L1 自动执行 / L2 人工审批 / L3 人工处理` 的风险分级。具体动作归属必须在 PRD、Domain Model 和 AI Agent Spec 中共同确认；未完成分级的写操作不得进入 L1 自动执行。
+## 5. 按风险选择执行流程
 
-## 5. ExecPlan 与变更传播
+风险分级只决定所需流程，不替代 Active 文档、docs/PLANS.md、Quality Spec、CONTRIBUTING.md 或专用 Skill 中更严格的要求。P015/P016 始终遵守 admin-api-batch-workflow 的 Candidate、Phase 和批次门禁。
 
-复杂任务是否需要 ExecPlan 以及如何维护，以 `docs/PLANS.md` 为准。预计超过半天、修改三个及以上模块，或涉及 Migration、状态机、权限、外部服务、Agent 工具调用、重大重构、并行协作或跨会话接手时，必须创建或维护 ExecPlan。
+### Level A：轻量修复
 
-变更传播按 `.agents/skills/product-doc-driven-design/references/document-map.md` 执行。只更新实际受影响的唯一事实来源：需求先改 PRD，API 先改 OpenAPI，数据结构通过 Migration 实施，重大选择创建 Decision；进度或计划发生变化时才更新 ExecPlan 和 `docs/CURRENT.md`，达到交付条件的用户可见变化才写入 `CHANGELOG.md`。
+适用于行为明确、范围局部，且不改变 API、数据库、权限/租户隔离、状态机、事务/并发/幂等、资金语义、外部副作用或 Agent 写权限的 Bug、文案和样式修正。
 
-## 6. 工作边界与技术约束
+- 复用现有 Active 依据和测试；除非 docs/PLANS.md 或用户要求，通常不新建 Child Spec 或 ExecPlan。
+- 用户明确要求修复且验收清楚时直接实施，不重复请求同一授权。遇到业务含义缺口时，只询问该项。
+- 运行改动相关的定向检查并如实记录；不为每个小改动重复跑全量套件或传播无关文档。
 
-- 不修改与当前任务无关的模块。
-- 不覆盖用户已有修改。
-- 不擅自更换技术栈、包管理器、数据库或部署平台。
-- 不添加未获批准的生产依赖。
-- 不删除 `.claude/`、`temp/` 或其他用途未确认的目录。
-- 不把密钥、Token、真实账号或生产数据写入仓库。
-- 不在 System Design 评审前擅自确定具体技术框架。
-- 不把“多租户底座”扩大为 V1 多小区管理功能。
+### Level B：常规功能
 
-当前仅确认前后端分离、Web 形态、小米 `mimo-v2.5` 和多租户逻辑底座。具体技术栈和统一验证命令延后到 System Design 阶段确认；确认前不得虚构安装、运行、测试或构建命令。模型调用必须经过统一 Model Gateway 和 Agent Orchestrator。
+适用于范围明确、没有新增高风险语义，且已有负责人批准的 Child Spec/ExecPlan 的实施。
 
-## 7. 外部方案检索与成熟实践复用
+- 复用获批 Spec、设计结论、Coding Readiness 和当前范围内有效的实施授权；不重复建 Spec 或请求已取得的同一审批。
+- 首次进入常规功能实施时，按 docs/PLANS.md 和专用流程建立并批准所需的最小 Spec/计划；后续沿用，不按文件数继续拆小 Spec。
+- Ready 或实施授权缺失时，先补齐缺失门槛；Coding Ready 本身不代替授权。
+- 按计划完成定向测试、模块验证和里程碑门禁；只在里程碑、阻塞或范围变化时同步计划和 CURRENT。
 
-遇到仓库内文档和现有实现无法直接解决的技术难题、架构问题或业务设计难题时，应主动检索 GitHub 上成熟的开源项目、官方仓库、Issue、Discussion 和设计文档，优先借鉴已经经过实际项目验证的方案，避免重复造轮子。
+### Level C：高风险变更
 
-1. 优先参考官方仓库、持续维护且有真实使用案例的项目；Star 数只能作为线索，不能代替技术判断。
-2. 借鉴思路和实践前评估其与 Active 文档、V1 范围、技术边界和交付周期的兼容性，不得未经评估直接复制代码或照搬设计。
-3. 外部业务逻辑不能替代本项目需求事实；涉及权限、状态机、计费、数据结构、外部 API 或 Agent 写操作时，必须由项目负责人确认并写入权威文档。
-4. 引入第三方代码或依赖前检查许可证、维护状态、安全风险、版本兼容性和替换成本；未经批准不得增加生产依赖。
-5. 关键方案应记录来源、版本或 Commit、适配改动和选择理由，并通过测试、集成验证或最小可行实验验证。与 Active 文档或已确认决策冲突时，停止修改并请求决策。
+包括认证/授权、Tenant/Community 隔离与 RLS、Migration/Schema、状态机、事务/并发/幂等、账单资金、外部 API/数据导出、敏感数据/密钥/安全机制、Agent 自动写操作和审批边界。
 
-## 8. 完成定义
+- 保留完整权威需求与契约、必要的 Child Spec/ExecPlan、Coding Readiness、负责人独立 Review 和明确实施授权。
+- 覆盖相关安全、隔离、失败、并发和回归测试；不得因风险分级或节省 Token 跳过 Active Quality Spec 要求。
+- 合并前执行适用的完整验证、安全扫描、必需 CI 和独立代码 Review；真实 HTTP、性能或人工验收按计划和质量规范执行。
 
-任务完成前必须：
+## 6. ExecPlan 与文档传播
 
-1. 按当前技术栈运行全部适用检查；
-2. 验证用户可观察行为；
-3. 更新受影响的唯一事实来源；
-4. 按影响范围更新追踪矩阵、ExecPlan、`docs/CURRENT.md` 和 `CHANGELOG.md`，不做无关同步；
-5. 说明已验证内容、未验证内容、遗留风险和人工验收步骤。
+ExecPlan 创建和维护遵循 docs/PLANS.md。一小时内、单模块、行为清楚且低风险的修复可以不建计划；达到 PLANS.md 的复杂度、风险或交接条件时必须创建或维护 ExecPlan。同一范围不重复新建 ExecPlan 或任务 Spec。
+
+唯一事实来源按 .agents/skills/product-doc-driven-design/references/document-map.md 维护：需求先改 PRD，API 先改 OpenAPI，数据结构通过 Migration 实施，重大选择创建 Decision。只同步实际受影响的文档。进度、范围、阻塞或下一步发生变化时更新 ExecPlan/CURRENT；达到交付条件的用户可见变化才更新 CHANGELOG。小步骤完成不触发机械式全套文档传播。
+
+## 7. 验证与人工验收
+
+docs/08-quality-spec.md、docs/design-system.md、docs/05-system-design.md 和 CI 是验收范围的权威来源。编码中按风险先跑最低充分的定向检查；模块、里程碑及合并前完成其规定的验证和门禁。System Design 已确认 npm run verify 和 npm run verify:security；按质量规范和 CI 在相应阶段执行，不因节省成本跳过强制检查。
+
+项目默认采用自动化功能验证加负责人手工视觉验收：
+
+- Coding Agent 不默认启动 Playwright、浏览器 Agent、自动截图或视觉识别来巡检页面布局。
+- Quality Spec 明确要求的功能 E2E（包括 Playwright）仍须执行；视觉 PR 仍须满足 Quality Spec 和 Design System 的截图、布局、状态语义、焦点及触控检查要求。
+- 需要负责人手工验收时，提供启动方式、访问地址、必要测试账号说明和简洁检查清单。自动化通过不能代替视觉验收；没有负责人确认就标为待验收。
+- 验证失败时先定位并做最小复现。可以记录阶段性失败和恢复状态，但不得写成 PASS 或完成；说明实际命令、退出码和未验证项。
+
+## 8. 环境与 Git 保护
+
+- 不修改与当前任务无关的模块，不覆盖用户已有修改，不擅自更换技术栈或添加未经批准的生产依赖。
+- 不删除 .claude/、temp/ 或用途未确认的目录；不把密钥、Token、真实账号或生产数据写入仓库。
+- 不擅自停止用户已有服务，也不在共享或生产数据库上做破坏性验证；优先使用一次性隔离环境。
+- 遵守 CONTRIBUTING.md 的分支、PR 和 Review 规则。除非用户明确授权，不 Commit、Push、创建 PR 或 Merge；不擅自 reset、clean、rebase 或强制推送。
+- tasks/ 与 evidence/ 是本地材料，不修改忽略规则或强制加入 PR。PR 审核以 diff、实际验证命令和结果、CI 状态及独立 Review 为依据；需要长期保留审查快照时，使用受跟踪的 docs/reviews/ 材料记录范围、diff/manifest 和必要摘要，不复制整段日志。
+
+## 9. 外部方案检索
+
+先查项目 Active 文档、代码、测试、Migration 和现有证据。仅当这些材料不足以解决真实技术/架构难题，或用户明确要求时，再检索 GitHub 和官方资料。复用前评估项目兼容性、许可证、维护状态、安全风险和版本兼容性；外部方案不能替代业务事实，未经批准不得增加生产依赖。
+
+## 10. 完成说明
+
+按任务类型完成适用检查；不适用的流程不机械执行：
+
+1. 运行 Quality Spec/计划要求的定向、模块、里程碑或合并门禁。
+2. 代码变更验证用户可观察行为；文档变更核对内容、路径和引用。
+3. 只更新实际受影响的唯一事实来源，以及需要变更的追踪、ExecPlan、CURRENT 或 CHANGELOG。
+4. 说明已验证、未验证、失败项、遗留风险和负责人手工验收步骤。
