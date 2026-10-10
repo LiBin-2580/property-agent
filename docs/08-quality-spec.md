@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.43
+version: 1.4.46
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-10-08
+last_updated: 2026-10-09
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - Definition of Done 与质量门禁
@@ -138,11 +138,13 @@ P016-B04 新增集成验证责任（尚未实现、未运行）：
 11. 客服统计（`TEST-CS-002`）验证唯一 `asOf`、上海 `statDate`（缺省从统计时间锚点推导）及完整 cohort 日期、同一显式筛选下全量聚合和分页不变性；偶数样本的首响中位数取中间两个值的算术平均并保留小数；以 Conversation 最早 OWNER 入站消息日期分组，验证首条人工 STAFF 回复跨日后仍回填原日期，且回复同时满足同一一致性快照可见和 `createdAt <= asOf`（等于边界计入、晚于边界排除）。通过并发屏障在快照建立后提交新消息/暂停事实，确认本次结果不混入快照外事实；历史 `statDate` 不要求回放历史状态。ROLE-001 只见当前可信 Tenant/Community 全域，ROLE-002 可见该范围客服域全量且不按个人指派过滤；跨 Tenant/Community 请求须隔离/拒绝。分别建立客服 Agent、Owner、Conversation 三种 AgentControl PAUSED 记录，验证列表/统计 `controlState=PAUSED` 均命中；会话列表/详情项保留底层 `AGENT_ACTIVE`/`HUMAN_TAKEOVER` 并返回 `agentPaused=true`，统计响应只返回聚合值；底层状态筛选与暂停过滤符合各自谓词，暂停本身不增加 `humanTakeoverCount`。零样本 `null`/0/“暂无样本”与故障 unavailable 区分（B04-D17/D21/D25/D26）。Intent 主题在 B04 单独 unavailable，且不影响其他可用统计（D22）。获授权实施后，使用 Coding Readiness 已确认的可复现负载数据运行受控 k6，统计 API P95≤1 秒作为 M5 验收；该结果不作为编码前置。
 12. 知识搜索（`TEST-KB-002` / AC-048，2026-10-08 B01～B03）：Phase 3 当前验收为 keyword/category/status/分页及 ROLE-001 热门 unavailable。keyword 标题命中/仅正文命中、trim/纯空白、中英文大小写、%/_/反斜杠字面及注入探针；category 省略/空串/未知值/大小写/首尾字符/null、64/65字符边界；默认 DRAFT/PUBLISHED、显式 DISABLED、空/非法status400。offset/limit 默认及0/负数/非整数/溢出/limit1/100/101，超total空页保留total；多个过滤 AND、标题正文括号 OR、同 updated_at 的 id ASC。用并发屏障让修改发生于count/page间，断言只读REPEATABLE_READ共快照，不声称跨请求冻结。角色001/002/003成功、004/005拒绝、匿名401；跨Tenant和同Tenant不同Community同词/分类的items与total不泄露，实际应用角色双域GUC与FORCE RLS。成功/400/401/403/500/503响应固定安全错误、无query实例回显；唯一合成keyword探针检查业务存储、应用日志、Nginx访问日志与Referer，不混淆原有文章内容。前端提交/清空回第一页、分类仅本页建议、加载/空/错误/重试/迟到响应；仅001显示热门unavailable，无排行/命中率/遥测/历史回填。热门operation正式Deferred，未来30日/asOf/最终回复去重与引用时态另行Review，不计当前已实现。真实HTTP与负责人页面验收独立留证；性能按§15通用门槛及11.b独立ExecPlan代表性知识负载方案，不套用07.b会话基准。本次只更新测试设计，未执行这些用例。
 13. 知识文档导入（`TEST-KB-003`）验证仅 ROLE-001、PDF/DOCX 与 10 MiB 边界、扫描先于解析、损坏/加密/恶意/超限/无文本整份拒绝、手工标题/现存分类、单文件单 DRAFT、无自动发布、原件从 DRAFT 创建起 90 天删除、元数据保留、审计/日志不含正文、Tenant 隔离及对象清理补偿；同一 `Idempotency-Key` 重试返回同一 DRAFT、新键允许新 DRAFT，内容哈希不构成“相同文件禁止重复导入”（B04-D19）。恶意内容扫描能力未核实前不得启动该 Candidate 的编码门禁。
-14. 员工新建对话（`TEST-CS-003`）验证认证角色、ACTIVE OwnerAccount、可选有效绑定 Unit、渠道白名单、Conversation/首条 STAFF Message/成功审计原子性、WAITING_STAFF/HUMAN_TAKEOVER 初态、无 Agent 触发、Idempotency-Key 并发重放/异载荷 409 与 UI 状态；幂等记录复用 `idempotency_record` 且保留期统一 24 小时（B04-D20）。
+**23.b 验收补项（B04-D32～D36 已批准，测试未执行）**：TEST-CS-003 显式断言四字段初态 WAITING_STAFF/HUMAN_TAKEOVER/WAITING_HUMAN/hasUnreadForOwner=false（B04-D32）、详情首次及 D30 快照重放一致、首页未读增量 0 且真实回复后增量 1、无 OWNER 入站统计 cohort 增量 0；Web 不 PROCESSING 轮询；小程序 `conversationDomain` 定向测试断言 WAITING_HUMAN 文案为“等待物业人员处理”、不虚构 Agent 转交（B04-D33）。TEST-REL-004 固定 Key 前缀 27+hex64=91（B04-D36）；核对 7 模块/11 组 Key 派生/12 写路径，包括 Agent 两层、FailedTask retry 与 billing 四种 operation 的实算向量。C9 必须使用同一 Key：t<expiresAt 重放/异载荷 409；t=expiresAt 及 t>expiresAt 重新创建资格校验（有效建立新资源，失效 404 零新增），过期变载荷也走首次路径；不得用新 Key 替代同 Key 边界。清理 R1～R6（B04-D33/D34）：customerservice 固定 60 秒/批 1000、FOR UPDATE SKIP LOCKED，严格命名空间+envelope+可信双域 RLS，配置缺失安全失败不绕 RLS；正常及 5000 条积压 expiresAt 后 5 分钟内物理删除（无后续请求亦删除）；不删其他 writer、RUNNING、未过期及 reclaim 新记录；故障恢复/告警与期限验证；**5 分钟为在线数据库记录清理目标，不承诺 WAL/备份彻底擦除**。记录数据库时间、计数、SQL 形状、运行周期、退出码，不复制原消息快照。**C8/C9/R1～R6 运行结果须实施阶段取得，不得标为已通过（B04-D36）**；相关新测试/清理未实现，不能记录 PASS。
+
+14. 员工新建对话（`TEST-CS-003`）验证认证角色、ACTIVE OwnerAccount、可选有效绑定 Unit、渠道白名单、Conversation/首条 STAFF Message/初始化控制事实（HUMAN_TAKEOVER→HUMAN_TAKEOVER、操作人=创建员工、原因=固定初始化标识）/成功审计原子性、四字段初态 WAITING_STAFF/HUMAN_TAKEOVER/WAITING_HUMAN/hasUnreadForOwner=false（B04-D32）、无 Agent 触发、Idempotency-Key 并发重放/异载荷 409 与 UI 状态；幂等记录复用 `idempotency_record` 且保留期统一 24 小时（B04-D20）。初始化控制事实回归（B04-D31）：创建者再次接管幂等成功（不报缺事件错误）、其他员工接管 STATE_CONFLICT、归还 Agent 后再接管恢复正常，`humanTakeoverCount` 按底层控制状态计算且不受控制事件行数影响，既有 OWNER_WEB 会话接管/归还行为不变。历史结果重放边界（B04-D30）：业主停用/绑定终止后同 Key 同载荷仍重放首次快照且不新增任何记录；重放前校验角色/双域/会话可见性，不可见返回 404 且响应不含历史敏感信息；同 Key 异载荷（含仅改 channel/content/unitId）仍 409；新 Key 或过期 Key 重新校验 ACTIVE/绑定，超期后可建新会话且旧会话保留。
 15. 会话转工单（`TEST-CS-004`）验证 B01 字段/权限、Conversation/Message/Owner/Unit 同域、仅 OWNER/STAFF 人工消息可作来源且 AGENT/系统消息拒绝、允许状态、关系基数/并发唯一、公开端口与事务。同一幂等语义域内同 Key 改载荷优先返回 409 `IDEMPOTENCY_CONFLICT`；使用新 Key 转同来源消息时，逐一改变 `unitId`、`category`、`description`、`contactPhone`，各自返回 409 `DUPLICATE_KEY` 并指出既有工单，完全相同的 B01 规范化字段返回既有工单。再修改已创建 WorkOrder 的可变字段，验证同一原始请求仍按首次关联指纹判定，不受当前行值影响（B04-D18/D24）。
-16. `TEST-SEC-013` 覆盖 B04 文件上传、员工新建会话和会话转工单的未认证/角色矩阵、Tenant/Community 隔离、ACTIVE OwnerAccount 与有效 Unit 绑定、目标隐藏和最小字段响应。
+16. `TEST-SEC-013` 覆盖 B04 文件上传、员工新建会话和会话转工单的未认证/角色矩阵、Tenant/Community 隔离、ACTIVE OwnerAccount 与有效 Unit 绑定、目标隐藏和最小字段响应；员工建会话的重放路径在当前员工失去角色或原会话不可见时不返回历史响应敏感信息（B04-D30），停用/失效目标统一 404 不泄露差异。
 17. `TEST-PROP-001` 覆盖台账最近编辑时间聚合、手工/导入实际变更与 no-op 语义、`updateUnit` 乐观锁；`TEST-SEC-014` 覆盖该读取接口的认证、角色和 Tenant/Community 隔离；`TEST-CON-006` 覆盖响应字段白名单及 Client 契约；`TEST-UAT-004` 覆盖隔离环境页面展示与失败重试。
-17. `TEST-REL-004` 覆盖 B04 新写接口的同一幂等语义域内同键同载荷重放、异载荷 409、并发唯一性；跨可信 actor 或 operationId 的相同客户端 Key 不冲突、不重放其他操作结果；同时验证失败回滚和后续安全重试。
+17. `TEST-REL-004` 覆盖 B04 新写接口的同一幂等语义域内同键同载荷重放、异载荷 409、并发唯一性；跨可信 actor 或 operationId 的相同客户端 Key 不冲突、不重放其他操作结果；同时验证失败回滚和后续安全重试。员工建会话须以真实 PostgreSQL 并发验收（非 BYPASSRLS 角色、独立事务连接与显式同步屏障，不得以 H2/串行 HTTP/仅异常类型代替）覆盖：创建与停用/解绑的两种先后竞争、同键同载荷/异载荷并发、赢家回滚后同 Key 可重试、同 actor 异操作/同操作异 actor/异 community 同客户端 Key 互不碰撞（含与共享 `idempotency_record` 全部既有 writer 的键形态交叉断言）、24 小时保留期前后与过期 reclaim/清理竞争、重放路径并发无副作用、锁超时/死锁整体回滚无部分记录（B04-D30）。
 
 ## 8. 契约测试
 
@@ -372,7 +374,7 @@ AgentControl 的客服 Agent PAUSED 覆盖全部目标 cohort 是 D26 的预期�
 | AC-047 | TEST-CS-002 | 会话统计 API/集成 + 页面：同一快照与唯一 `asOf`、事件 `createdAt <= asOf`（含等值/排除晚于边界）、历史 `statDate` 仅选 cohort、不回放历史状态、跨日首响回填、完整筛选集而非分页、ROLE-001/002 数据范围、AgentControl 有效 PAUSED 三 scope 筛选；会话列表/详情项并列返回底层状态和 `agentPaused`，统计结果只返回聚合值；零样本与 unavailable 区分；偶数样本中位数取中间两值算术平均（保留小数）；Intent 主题在 B04 单独不可用；获授权实施后 k6 P95≤1 秒（M5）（D21/D22/D25/D26） |
 | AC-048 | TEST-KB-002 | Phase 3：keyword/category/status组合、分页排序/共快照、安全错误、三角色双域隔离、日志隐私与页面请求竞态；仅001热门unavailable。热门operation/命中率/遥测/回填Deferred，未来来源完整性与时态另审，未计交付 |
 | AC-049 | TEST-KB-003、TEST-SEC-013、TEST-REL-004 | 知识文件角色/Tenant、扫描/解析拒绝、DRAFT、90 天原件生命周期、元数据留存、无正文日志、对象补偿和页面状态；导入幂等按 B04-D19（同键同 DRAFT、新键新 DRAFT、哈希不禁止重复） |
-| AC-050 | TEST-CS-003、TEST-SEC-013、TEST-REL-004 | 员工建会话角色/主体/房屋/渠道、首条 STAFF 消息、HUMAN_TAKEOVER 不触发 Agent、幂等并发（保留期统一 24 小时，B04-D20）、审计原子性及表单状态 |
+| AC-050 | TEST-CS-003、TEST-SEC-013、TEST-REL-004 | 员工建会话角色/主体/房屋/渠道、首条 STAFF 消息、HUMAN_TAKEOVER 不触发 Agent、初始化控制事实与接管/归还语义（B04-D31）、幂等并发与历史结果重放边界（保留期统一 24 小时，B04-D20/D30）、真实 PostgreSQL 并发矩阵、审计原子性及表单状态 |
 | AC-051 | TEST-CS-004、TEST-SEC-013、TEST-REL-004 | 来源对象授权/匹配、会话状态、关系唯一性；同 Key 异载荷 `IDEMPOTENCY_CONFLICT`，新 Key 下按 B01 规范化四字段判定同来源消息 `DUPLICATE_KEY`，使用首次关联时固定的原始请求指纹（B04-D18/D24）；公开 WorkOrder 端口、原子回滚、跨模块约束/RLS、页面跳转 |
 | AC-052 | TEST-PROP-001、TEST-SEC-014、TEST-CON-006、TEST-UAT-004 | 台账最近编辑时间的最大值及来源边界、手工/导入实际变化与 no-op、`updateUnit` 版本冲突、可信 Tenant/Community、ROLE-001/002 与 ROLE-003/004/未认证矩阵、仅返回 `lastEditedAt`、失败不可用与 Asia/Shanghai 页面显示/重试 |
 
@@ -513,3 +515,7 @@ AgentControl 的客服 Agent PAUSED 覆盖全部目标 cohort 是 D26 的预期�
 - 2026-10-08：按 ADR-022 新增 TEST-REL-005，覆盖 Filter/MVC 数据库连接故障统一 503 Problem Details、REQUEST/ERROR dispatch、普通 SQL 错误与已提交响应边界，以及隔离 PostgreSQL 连接不可用/恢复的真实 HTTP 流程（v1.4.40）；本次将验收机制写准为应用账号连接故障注入，版本升至 v1.4.41。
 - 2026-10-08：完整套件故障注入发现 JDBC 回滚异常会以 `TransactionSystemException` 覆盖连接终止原因；TEST-REL-005 增加事务系统异常/SQLState 57P 分类及 `57014` 排除断言。全量 Java verify 923/923（v1.4.42）。
 - 2026-10-08：传播11.b负责人B01～B03批准设计：Phase3搜索优先，category精确输入/本页建议，共谓词/稳定分页/只读REPEATABLE_READ/安全错误；热门operation等Deferred，搜索未实施、Coding Ready未批准（v1.4.43）。
+- 2026-10-09：传播 B04-D30/D31（23.b）：TEST-CS-003 补初始化控制事实回归（创建者再接管/他人冲突/归还/统计口径）与历史结果重放边界；TEST-SEC-013 补重放路径敏感信息防护与 404 隐藏；TEST-REL-004 补真实 PostgreSQL 并发矩阵（创建与停用/解绑竞争、幂等并发、赢家回滚、writer 键交叉、24h 边界、重放无副作用、死锁回滚）；AC-050 映射同步。未新增 TEST 编号、未运行测试（v1.4.44）。
+
+- 2026-10-09：23.b Changes Required补91字符与完整writer口径、I1～I5初始化消费、同Key C9、R1～R6物理清理/恢复/隔离/期限验收；不标记任何新增测试通过（v1.4.45）。
+- 2026-10-09：负责人二轮 Review 确认 B04-D32～D36：23.b 验收补项转已批准（四字段初态、miniapp"等待物业人员处理"定向测试、清理 R1～R6 含 5 分钟在线 DB 目标≠WAL/备份擦除、可信双域配置缺失安全失败）；C8/C9/R1～R6 运行结果须实施阶段取得不得预标通过。未新增 TEST 编号、未运行测试（v1.4.46）。

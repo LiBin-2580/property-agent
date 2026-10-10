@@ -15,6 +15,9 @@ public interface ConversationRepository {
 
     Optional<Conversation> findById(UUID tenantId, UUID conversationId);
 
+    /** 响应快照重放前的当前可见性复核，显式双域并由 RLS 再次限定。 */
+    Optional<Conversation> findByIdInCommunity(UUID tenantId, UUID communityId, UUID conversationId);
+
     /**
      * 按 conversationId 查询（selectList 纪律，P006-M4-2 ConversationContextQueryService 用）。
      *

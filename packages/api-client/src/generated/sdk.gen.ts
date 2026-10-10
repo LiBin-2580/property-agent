@@ -893,7 +893,7 @@ export const listConversations = <ThrowOnError extends boolean = false>(options?
 /**
  * 员工新建客服会话
  *
- * ROLE-001/002 为当前可信 Tenant/Community 下 ACTIVE OwnerAccount 建立 Conversation 和首条 STAFF Message；可选 unitId 必须为该账号当前有效绑定。 会话以 WAITING_STAFF/HUMAN_TAKEOVER 初始化，默认不触发 Agent；成功审计与两条业务记录同事务（FR-CS-014、BR-037）。 Idempotency-Key 同键同载荷返回首次结果，同键异载荷 409。
+ * ROLE-001/002 为当前可信 Tenant/Community 下 ACTIVE OwnerAccount 建立 Conversation 和首条 STAFF Message；可选 unitId 必须为该账号当前有效绑定。 会话以 WAITING_STAFF/HUMAN_TAKEOVER 初始化，并在同一事务写入初始化控制事实（HUMAN_TAKEOVER→HUMAN_TAKEOVER，操作人为创建员工、原因为固定初始化标识，非真实状态转换）；默认不触发 Agent；成功审计与业务记录同事务（FR-CS-014、BR-037）。 Idempotency-Key 同键同载荷返回首次结果（响应带 Idempotency-Replayed=true 头），同键异载荷 409 IDEMPOTENCY_CONFLICT（与业主当前状态无关）；处理中 409 TASK_IN_PROGRESS。 历史结果重放（B04-D30）：原请求已成功且原 Key 在 24 小时保留期内时，即使业主随后停用或绑定已终止，仍返回首次成功快照；重放前校验当前员工角色、可信 Tenant/Community 与本会话当前可见性，不可见时返回 404 且不泄露历史响应信息；重放不重新创建任何记录。新 Key 或过期 Key 走首次创建并重新校验 ACTIVE 业主及有效绑定。首次与重放均返回 201。 目标不存在、已停用、跨 Tenant/Community 或无有效绑定统一 404，不泄露差异。
  */
 export const createStaffConversation = <ThrowOnError extends boolean = false>(options: Options<CreateStaffConversationData, ThrowOnError>): RequestResult<CreateStaffConversationResponses, CreateStaffConversationErrors, ThrowOnError> => (options.client ?? client).post<CreateStaffConversationResponses, CreateStaffConversationErrors, ThrowOnError>({
     security: [{

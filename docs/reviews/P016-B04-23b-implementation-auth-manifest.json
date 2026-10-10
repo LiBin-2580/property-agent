@@ -1,0 +1,203 @@
+{
+  "date": "2026-10-09",
+  "branch": "codex/p016-b04-23b-staff-create-conversation",
+  "head": "7681b1e3855e36d87b68d9c0f406c792b890296a",
+  "authorization": "负责人正式批准 Phase 4，仅限 P016-B04 23.b；M1/M2 完成，M3 尚未开始",
+  "approvalBasis": [
+    "Child Spec v0.4.0",
+    "Design Review v0.4.0",
+    "ExecPlan v0.3.0",
+    "B04-D07/D08/D20/D30-D36"
+  ],
+  "independentReview": "PASS",
+  "designReady": "YES",
+  "codingReady": "YES",
+  "execPlan": "Active v0.4.2",
+  "childSpec": "Canonical v0.4.1; status updated to reflect M2 implementation, no semantic change from approved v0.4.0",
+  "decisionCorrection": {
+    "D33": "Miniapp WAITING_HUMAN copy",
+    "D34": "customerservice idempotency snapshot cleanup",
+    "D35": "online DB retention target boundary and trusted dual-domain cleanup context"
+  },
+  "scope": "23.b only; 21.b and 23.c excluded; no Migration, push, PR, merge, or archive authorization",
+  "ignoredTasks": true,
+  "ignoreRulesChanged": false,
+  "forceAdded": false,
+  "evidence": {
+    "docs/reviews/P016-B04-23b-child-spec-v0.4.1.snapshot.md": "1859bdd9c7349ac1d4836ea99253b1a52440d0db505662a795576001231b1ab2",
+    "docs/reviews/P016-B04-23b-design-review-v0.4.1.snapshot.md": "69d7229b877b263fb05ee5dce5d276d20773598b459792474824f9ab3e069a5f",
+    "docs/reviews/P016-B04-23b-design-review.md": "69d7229b877b263fb05ee5dce5d276d20773598b459792474824f9ab3e069a5f",
+    "docs/plans/active/P016-B04-23b-staff-create-conversation.md": "0194b7cf32aa14ad6a3d83a0f203c17f326130b762a3f4cb5dad7a23baebe329",
+    "docs/CURRENT.md": "b37614986b1931f162a15c7bc872f4809b0e63c6dce451a7ce38e239e67f2953",
+    "docs/plans/active/P016-admin-api-implementation-roadmap.md": "23091d7b004f867dc4fc969bd62054a7facbcc85b605a93cb6dacad072b32a6b",
+    "docs/reviews/P016-B04-23b-child-revision-v0.4.1.diff": "12ab33c9db508f4c01169fe29c2ad521ffabfa4e2e2e62b07be76732f32b00ba"
+  },
+  "checksAtAuthorization": {
+    "checkOpenApi": "PASS, exit 0, 0 errors/68 warnings",
+    "gitDiffCheck": "PASS, exit 0",
+    "clientGenerate": "PASS, deterministic SHA-256 verified",
+    "checkClient": "EXIT 1 because generated SDK diff is expected from pre-existing uncommitted approved OpenAPI changes; no unrelated generated files changed"
+  },
+  "notRunAtAuthorization": [
+    "Backend tests",
+    "PostgreSQL concurrency C1-C12",
+    "Retention R1-R6",
+    "Initialization I1-I5",
+    "real HTTP"
+  ],
+  "milestones": {
+    "M1": "COMPLETE",
+    "M2": "COMPLETE",
+    "M3": "NOT_STARTED",
+    "M4": "NOT_STARTED",
+    "M5": "NOT_STARTED"
+  },
+  "implementationEvidence": {
+    "state": "M2 complete; M3 not started",
+    "migrationCreated": false,
+    "clientGeneration": "npm run generate:client succeeded; repeated generation was deterministic. Hashes cover the approved OpenAPI source and changed generated SDK file.",
+    "codeFiles": [
+      {
+        "path": "apps/server/src/main/java/com/propertyagent/server/customerservice/controller/ConversationController.java",
+        "sha256": "e058aead81d0ce8dfe9616dccf16fa55942d91c132b429c0c959cc7efb0e2788"
+      },
+      {
+        "path": "apps/server/src/main/java/com/propertyagent/server/customerservice/repository/ConversationIdempotencyMapper.java",
+        "sha256": "6ddb3c408f81bf7bff8a4d46fc4c9e51292ff34c451edb42a428034b8d988fe9"
+      },
+      {
+        "path": "apps/server/src/main/java/com/propertyagent/server/customerservice/repository/ConversationRepository.java",
+        "sha256": "c57e2a7ffa733cbf623ed2435776cf682b6440d093a695c52dded0c55741185d"
+      },
+      {
+        "path": "apps/server/src/main/java/com/propertyagent/server/customerservice/repository/ConversationRepositoryImpl.java",
+        "sha256": "defcc14065f15acda3f4d8bde19358bd12578b7e248610f2b3bfc61e68bf7a47"
+      },
+      {
+        "path": "apps/server/src/main/java/com/propertyagent/server/identity/application/OwnerAccountApplicationService.java",
+        "sha256": "ed945e9e28783079e02427b1cd98d195e1d5882fa587958baaea73a0cfce6c99"
+      },
+      {
+        "path": "apps/server/src/main/java/com/propertyagent/server/identity/repository/OwnerAccountMapper.java",
+        "sha256": "b782bd6d9b58c6fcbc328d188bebc954bd3160bb3a916b22fa7dc1e0d6007519"
+      },
+      {
+        "path": "apps/server/src/main/java/com/propertyagent/server/identity/repository/OwnerAccountRepository.java",
+        "sha256": "a70e558cd4de0bc86d0dc5bcfebc98dcc8231d3678faba70cbfcbdff3ec8aff5"
+      },
+      {
+        "path": "apps/server/src/main/java/com/propertyagent/server/identity/repository/OwnerAccountRepositoryImpl.java",
+        "sha256": "9c6deffda5a89f62e43e1b4ad5ec6602906d1974ee9397d1721f9cd6f202bdf4"
+      },
+      {
+        "path": "apps/server/src/main/java/com/propertyagent/server/property/repository/PropertyBindingMapper.java",
+        "sha256": "2447b2b6031f225eab35a9896d35444a7ff6bf6af387ecb9aa68f2b1321f350b"
+      },
+      {
+        "path": "apps/server/src/main/java/com/propertyagent/server/property/repository/PropertyUnitMapper.java",
+        "sha256": "f2d1b876dd10a42edd79135ce430f56798a310d702a249082cf781c9525e4e43"
+      },
+      {
+        "path": "apps/server/src/main/java/com/propertyagent/server/customerservice/application/StaffConversationCreateApplicationService.java",
+        "sha256": "cf7a23bd24047d22c08d732a3d804a5a5382132c685142229fae194dfd116708"
+      },
+      {
+        "path": "apps/server/src/main/java/com/propertyagent/server/customerservice/application/StaffConversationIdempotencyCodec.java",
+        "sha256": "07d31bb32344d9bde8083e15feba699bca1ab43bc5b4b990006ca07be57f24d7"
+      },
+      {
+        "path": "apps/server/src/main/java/com/propertyagent/server/customerservice/application/StaffConversationIdempotencyRetentionScheduler.java",
+        "sha256": "126628a44712f06298d7e14ad22d7466c794dcbb56389913405176e032bf09db"
+      },
+      {
+        "path": "apps/server/src/main/java/com/propertyagent/server/customerservice/application/StaffConversationIdempotencyRetentionService.java",
+        "sha256": "3b4e9c96f47761c8bb1d275a422597540b110ae867f6cbc94c9753d6a7084bbf"
+      },
+      {
+        "path": "apps/server/src/main/java/com/propertyagent/server/customerservice/dto/StaffConversationCreateRequest.java",
+        "sha256": "3affe1642adef334e2e2287240cc968854a7641fc97726c9d72ffe1df5baf22b"
+      },
+      {
+        "path": "apps/server/src/main/java/com/propertyagent/server/identity/api/StaffConversationOwnerEligibilityPort.java",
+        "sha256": "0dce18f3439765dfaf3a11273c7cb85b6be74ad71c1266c4706ad446a8fdccdf"
+      },
+      {
+        "path": "apps/server/src/main/java/com/propertyagent/server/property/api/StaffConversationPropertyEligibilityPort.java",
+        "sha256": "2ad8593d7c07c1a6839f4c78ce4957f3dccaf1325a745953bdab89bd5c12c116"
+      },
+      {
+        "path": "apps/server/src/main/java/com/propertyagent/server/property/application/StaffConversationPropertyEligibilityService.java",
+        "sha256": "28dedd0621726072df00f658c0cfeafcd4057b1c530fb334dcc5e040d1ea6b35"
+      },
+      {
+        "path": "apps/server/src/test/java/com/propertyagent/server/customerservice/ConversationIntegrationTest.java",
+        "sha256": "087d5914d2ea8c8cf96d7dc69de27aa28be4af8e448dca62848e1ac1d7fa0123"
+      },
+      {
+        "path": "apps/server/src/test/java/com/propertyagent/server/customerservice/StaffConversationIdempotencyCodecTest.java",
+        "sha256": "da3ac722b5f9f5c35bfb3c938e56cce7b31914dbae2ad1dac3d5b4974522c9e0"
+      }
+    ],
+    "contractAndGeneratedFiles": [
+      {
+        "path": "docs/06-api-contract.yaml",
+        "sha256": "406f7aa916a4a5c68c49fe1afaed279ea5229c4770ed9193d97357c5712da204"
+      },
+      {
+        "path": "packages/api-client/src/generated/sdk.gen.ts",
+        "sha256": "2ce3080685fc9331edea5ecce8428120cb10396002756f50ddf058a74a4548fd"
+      }
+    ],
+    "checks": [
+      {
+        "command": "npm run check:openapi",
+        "exitCode": 0,
+        "result": "PASS; 0 errors, 68 warnings"
+      },
+      {
+        "command": "npm run generate:client",
+        "exitCode": 0,
+        "result": "PASS; repeat generation deterministic"
+      },
+      {
+        "command": "npm run check:client",
+        "exitCode": 1,
+        "result": "Worktree-vs-HEAD diff from approved uncommitted OpenAPI/generated SDK changes; not a PASS"
+      },
+      {
+        "command": ".\\mvnw.cmd -DskipTests compile",
+        "exitCode": 0,
+        "result": "PASS; 500 Java source files compiled"
+      },
+      {
+        "command": ".\\mvnw.cmd \"-Dtest=ConversationIntegrationTest,StaffConversationIdempotencyCodecTest\" test",
+        "exitCode": 0,
+        "result": "PASS; 15/15, Testcontainers PostgreSQL 18.4"
+      },
+      {
+        "command": ".\\mvnw.cmd \"-Dtest=ConversationIntegrationTest#staffCanCreateConversationAtomicallyAndReplaySnapshot,StaffConversationIdempotencyCodecTest\" test",
+        "exitCode": 0,
+        "result": "PASS; 3/3 after scheduler/mapper adjustment; PostgreSQL 18.4"
+      },
+      {
+        "command": "git diff --check",
+        "exitCode": 0,
+        "result": "PASS"
+      },
+      {
+        "command": ".\\mvnw.cmd spotless:check",
+        "exitCode": 1,
+        "result": "Not configured: Maven Spotless plugin unavailable"
+      }
+    ],
+    "notRun": [
+      "Vue and miniapp implementation/tests",
+      "PostgreSQL concurrency C1-C12",
+      "initialization I1-I5",
+      "retention R1-R6 under load/recovery",
+      "real HTTP",
+      "npm run verify",
+      "npm run verify:security"
+    ]
+  }
+}

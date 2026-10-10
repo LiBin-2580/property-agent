@@ -2,12 +2,14 @@ package com.propertyagent.server.customerservice.controller;
 
 import com.propertyagent.server.customerservice.application.ConversationApplicationService;
 import com.propertyagent.server.customerservice.application.MessageSendService;
+import com.propertyagent.server.customerservice.application.StaffConversationCreateApplicationService;
 import com.propertyagent.server.customerservice.dto.ConversationControlStateResponse;
 import com.propertyagent.server.customerservice.dto.ConversationDetailResponse;
 import com.propertyagent.server.customerservice.dto.ConversationPage;
 import com.propertyagent.server.customerservice.dto.ConversationStatisticsResponse;
 import com.propertyagent.server.customerservice.dto.MessageResponse;
 import com.propertyagent.server.customerservice.dto.StaffMessageCreateRequest;
+import com.propertyagent.server.customerservice.dto.StaffConversationCreateRequest;
 import com.propertyagent.server.customerservice.dto.TakeoverRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -26,6 +28,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.JsonNode;
 
 import java.time.LocalDate;
 import java.util.UUID;
@@ -42,9 +45,12 @@ import java.util.UUID;
 public class ConversationController {
 
     private final ConversationApplicationService applicationService;
+    private final StaffConversationCreateApplicationService staffConversationCreateApplicationService;
 
-    public ConversationController(ConversationApplicationService applicationService) {
+    public ConversationController(ConversationApplicationService applicationService,
+                                  StaffConversationCreateApplicationService staffConversationCreateApplicationService) {
         this.applicationService = applicationService;
+        this.staffConversationCreateApplicationService = staffConversationCreateApplicationService;
     }
 
     @GetMapping
@@ -69,6 +75,20 @@ public class ConversationController {
             @RequestParam(required = false) String controlState,
             @RequestParam(required = false) String keyword) {
         return applicationService.getConversationStatistics(statDate, status, controlState, keyword);
+    }
+
+    @PostMapping
+    public ResponseEntity<ConversationDetailResponse> createStaffConversation(
+            @RequestBody JsonNode body,
+            @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 64) String idempotencyKey) {
+        StaffConversationCreateApplicationService.CreateResult result =
+                staffConversationCreateApplicationService.create(
+                        StaffConversationCreateRequest.parse(body), idempotencyKey);
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(HttpStatus.CREATED);
+        if (result.replayed()) {
+            response.header("Idempotency-Replayed", "true");
+        }
+        return response.body(result.response());
     }
 
     @GetMapping("/{conversationId}")

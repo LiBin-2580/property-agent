@@ -20,6 +20,13 @@ import java.util.UUID;
 @Mapper
 public interface PropertyUnitMapper extends BaseMapper<PropertyUnit> {
 
+    /** 23.b 锁定指定双域房屋；调用方随后按固定顺序锁当前绑定。 */
+    @Select("SELECT id FROM property_unit WHERE tenant_id = #{tenantId} "
+            + "AND community_id = #{communityId} AND id = #{unitId} FOR SHARE")
+    UUID lockForStaffConversation(@Param("tenantId") UUID tenantId,
+                                 @Param("communityId") UUID communityId,
+                                 @Param("unitId") UUID unitId);
+
     /** 按房屋 ID 批量返回名称（tenant 内，供 OwnerContactResponse.units 组装与 unitIds 校验）。 */
     @Select("""
             <script>

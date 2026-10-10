@@ -22,6 +22,14 @@ import java.util.UUID;
 @Mapper
 public interface OwnerAccountMapper extends BaseMapper<OwnerAccount> {
 
+    /** 23.b 资格检查：显式双域 + ACTIVE，并持有 FOR SHARE 锁到外层事务结束。 */
+    @Select("SELECT id FROM owner_account WHERE tenant_id = #{tenantId} "
+            + "AND community_id = #{communityId} AND id = #{ownerAccountId} "
+            + "AND status = 'ACTIVE' FOR SHARE")
+    UUID lockActiveForStaffConversation(@Param("tenantId") UUID tenantId,
+                                        @Param("communityId") UUID communityId,
+                                        @Param("ownerAccountId") UUID ownerAccountId);
+
     /** 本周创建账号聚合；租户/社区条件与 RLS 双重限定。 */
     @Select("SELECT COUNT(*) FROM owner_account WHERE tenant_id = #{tenantId} "
             + "AND community_id = #{communityId} AND created_at >= #{fromInclusive} "

@@ -41,6 +41,11 @@ public class OwnerAccountRepositoryImpl implements OwnerAccountRepository {
     }
 
     @Override
+    public boolean lockActiveForStaffConversation(UUID tenantId, UUID communityId, UUID accountId) {
+        return accountMapper.lockActiveForStaffConversation(tenantId, communityId, accountId) != null;
+    }
+
+    @Override
     public List<OwnerAccount> list(UUID tenantId, String keyword, long offset, int limit) {
         QueryWrapper<OwnerAccount> wrapper = new QueryWrapper<OwnerAccount>()
                 .eq("tenant_id", tenantId);

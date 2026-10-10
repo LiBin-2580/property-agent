@@ -20,6 +20,9 @@ public interface OwnerAccountRepository {
 
     Optional<OwnerAccount> findById(UUID tenantId, UUID accountId);
 
+    /** 锁定指定双域内 ACTIVE 账号，跨模块资格端口的内部实现。 */
+    boolean lockActiveForStaffConversation(UUID tenantId, UUID communityId, UUID accountId);
+
     /** 分页查询，keyword 匹配手机号（契约 listOwnerAccounts）。 */
     List<OwnerAccount> list(UUID tenantId, String keyword, long offset, int limit);
 

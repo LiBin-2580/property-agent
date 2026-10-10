@@ -1,0 +1,114 @@
+{
+  "date": "2026-10-09",
+  "branch": "codex/p016-b04-23b-staff-create-conversation",
+  "head": "7681b1e3855e36d87b68d9c0f406c792b890296a",
+  "worktreeHasUncommittedChanges": true,
+  "scope": "P016-B04 Phase 4 Child 23.b M3 only",
+  "stageResult": "PASS; M3 implementation and stage tests complete; M4 and M5 remain pending",
+  "frontend": {
+    "web": [
+      {
+        "command": "npm run test -- src/__tests__/staff-conversation-create.spec.ts",
+        "workingDirectory": "apps/web",
+        "exitCode": 0,
+        "tests": 6,
+        "failures": 0
+      },
+      {
+        "command": "npm run typecheck",
+        "workingDirectory": "apps/web",
+        "exitCode": 0
+      },
+      {
+        "command": "npm run lint",
+        "workingDirectory": "apps/web",
+        "exitCode": 0,
+        "errors": 0,
+        "warnings": 16,
+        "warningNote": "既有 warning，位于 audit 页面"
+      }
+    ],
+    "miniapp": [
+      {
+        "command": "npm run test -- tests/conversation-domain.spec.ts",
+        "workingDirectory": "apps/miniapp",
+        "exitCode": 0,
+        "tests": 2,
+        "failures": 0
+      },
+      {
+        "command": "npm run typecheck",
+        "workingDirectory": "apps/miniapp",
+        "exitCode": 0
+      }
+    ]
+  },
+  "realPostgreSQL": {
+    "containerImage": "postgres:18.4",
+    "testcontainers": true,
+    "mockOrH2": false,
+    "javaRuntime": "JDK 17",
+    "command": ".\\mvnw.cmd -Dtest=ConversationIntegrationTest,ConversationControlIntegrationTest,ConversationStatisticsIntegrationTest,StaffConversationIdempotencyCodecTest,StaffConversationIdempotencyRetentionIntegrationTest test",
+    "exitCode": 0,
+    "tests": 65,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "suiteBreakdown": {
+      "ConversationIntegrationTest": 32,
+      "ConversationControlIntegrationTest": 11,
+      "ConversationStatisticsIntegrationTest": 13,
+      "StaffConversationIdempotencyCodecTest": 2,
+      "StaffConversationIdempotencyRetentionIntegrationTest": 7
+    },
+    "coverage": {
+      "C1-C12": "通过真实 PostgreSQL 事务/并发测试；C8 实际交叉调用 23.b 与客服消息 writer，并在共享表验证 12 条 writer 行、11 组派生路径的物理 Key 形态和唯一键共存；C9 覆盖 24 小时前/等于/之后及资格撤销后的零新增写入",
+      "I1-I5": "I1-I3/I5 通过 Java 真实 PostgreSQL；I3 断言无 AgentRun、workflow_task/Outbox 与自动跟进消息；I4 通过小程序 WAITING_HUMAN 文案和不轮询测试",
+      "R1-R6": "调度器实际执行、无后续请求物理删除、边界、隔离保留、SKIP LOCKED、reclaim 竞争、5001 行积压、失败告警与恢复均通过；R4 使用先持锁再到期的确定性同步屏障"
+    },
+    "retentionTimingLimit": "R5 在测试配置 fixed-rate=100ms 下对 5001 行进行批次排空、5 分钟等待上限及超期告警验证；默认 60 秒调度的实际墙钟 SLA 留 M4 验收"
+  },
+  "resolvedAttempts": [
+    {
+      "command": "64 项客服 PostgreSQL 回归（修正 R4 前）",
+      "exitCode": 1,
+      "tests": 64,
+      "failures": 1,
+      "failure": "R4 测试插入已过期行后才拿锁，调度器可能先删行",
+      "resolution": "测试先锁住尚未过期行，再等待过期并验证 SKIP LOCKED；随后完整回归通过"
+    },
+    {
+      "command": "C8 新增 Key 矩阵后的 Maven testCompile",
+      "exitCode": 1,
+      "testsRun": 0,
+      "failure": "新增 assertNotEquals 断言缺少静态导入",
+      "resolution": "补齐导入；最终 65 项真实 PostgreSQL 套件通过"
+    }
+  ],
+  "postponedToM4": [
+    "npm run verify",
+    "npm run verify:security",
+    "完整契约一致性门禁与独立代码 Review",
+    "一次性隔离库和真实服务进程 HTTP 验证",
+    "跨 Tenant/Community RLS 双域实测",
+    "默认 60 秒调度下的 5 分钟在线数据库墙钟目标测量、恢复和告警负载验证"
+  ],
+  "postponedToM5": [
+    "负责人管理端功能与视觉验收",
+    "负责人确认后才能标记最终交付完成"
+  ],
+  "postRunChecks": [
+    {
+      "command": "git diff --check",
+      "exitCode": 0,
+      "note": "仅显示已修改文档 CRLF/LF 归一化提示，无空白错误"
+    },
+    {
+      "command": "ConvertFrom-Json on this evidence manifest",
+      "exitCode": 0
+    }
+  ],
+  "migrationCreated": false,
+  "clientRegeneratedInM3": false,
+  "pushPullRequestMergeOrArchive": false
+}

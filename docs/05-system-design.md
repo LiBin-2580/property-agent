@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.1.25
+version: 1.1.28
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-10-08
+last_updated: 2026-10-09
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - V1 系统架构、模块边界与依赖方向
@@ -371,6 +371,10 @@ Message 原文、Payment、PaymentAdjustment、已确认 Bill 计算快照、Wor
 - 处理中重试返回可查询的执行状态；
 - 幂等记录的保留期统一为 24 小时（`idempotency_record.expires_at`，与审批过期对齐，B04-D20），并在 API Contract 与 Quality Spec 中固化；agentbridge/importjob/operations/customerservice 各接口引用同一策略，不各自定义。
 - 幂等语义域为可信 Tenant、可信账号/Agent、操作类型（`operationId`）和客户端 `Idempotency-Key` 的组合。现有 `idempotency_record` 主键为 `(tenant_id,key)`，新操作必须在实现设计中证明物理键映射不会让不同 actor/operation 的请求碰撞；建议以 `operationId` 和可信 actor 范围命名空间化存储键，并对客户端 Key 做安全摘要，`request_hash` 仅比较同一语义域内的规范化请求。物理映射或唯一约束不满足时须先完成存储设计 Review；本条不预先决定 Migration。
+- 23.b 物理键映射（B04-D36 已确认设计方向）：`createStaffConversation:v1:` 前缀实算 27 字符，加 SHA-256 hex64 后固定 **91 字符**。canonicalJson(["v1",tenantId,communityId,"STAFF",actorId,"createStaffConversation",rawKey]) 不变。完整 writer 核查为 7 模块/11 组 Key 派生/12 条写路径（含 completion-only）；旧原始 Key 直存 1～64 入口用长度隔离，其余按固定命名空间隔离。Agent 外层 agent-tool: 长度 12+t+k、回复内层 agent-reply: 长度 12+k 无统一 rawKey≤64 运行时校验，不能按原始头长度推断派生长度。pause=84、takeover=85、retry=82、billing 四 operation=78/80/78/75；完整清单与固定断言在 Child v0.4.0 及 docs/reviews 快照。不改旧 writer 或广域清理，91≤现有 VARCHAR(128)，不用 Migration。**C8 交叉测试运行结果须实施阶段取得（B04-D36），未运行不标通过。**
+- 23.b 快照清理方案（B04-D33 原则批准、B04-D35 边界澄清，尚未实施）：customerservice 维护内部 JSONB envelope（schemaVersion/operationId/可信 community 与 actor/conversationId/首次 response），同创建事务完成；启动立即扫、fixedRate 60 秒、每批 1000 行，以数据库时间和严格 91 字符 Key 形态及 envelope 限定当前受信 V1 app.seed Tenant/Community 的 COMPLETED 过期记录，FOR UPDATE SKIP LOCKED 后复核 created_at/request_hash/expires_at 并原子删除，不误删并发 reclaim 的新记录、不删其他 writer/RUNNING。由本模块 RetentionService/Scheduler 负责，事务经 TenantSqlInterceptor 注入 RLS；finally 恢复上下文，不用 BYPASSRLS；**配置缺失时安全失败（跳过并告警），不绕过 RLS**。不依赖后续请求或惰性清理。逻辑重放 [claim,expiresAt) 为 24h；正常运行及代表性积压≤5000 时物理目标 expiresAt 后 5 分钟内，故障恢复立即清理并在 5 分钟内消化该积压；**5 分钟为在线数据库记录清理目标，不代表 PostgreSQL WAL 或备份数据同步彻底擦除**；超期/失败记录无敏感信息的计数/最老年龄/最后成功时间并报警，不能声称已删除。R1～R6 的无请求清理、隔离、边界、并发、5000 积压及恢复证据是实施验收门禁（运行结果实施阶段取得，不得预标通过）。
+- 原子 claim 采用 `INSERT … ON CONFLICT (tenant_id,key) DO UPDATE … WHERE expires_at <= <数据库判定时间>`，claim 与业务写入、审计和 COMPLETED 响应快照同事务；claim 失败方在 `READ_COMMITTED` 下重读胜者提交记录：异载荷 409 `IDEMPOTENCY_CONFLICT`，同载荷 COMPLETED 重放原始快照，RUNNING 返回 409 `TASK_IN_PROGRESS` 不抢占。保留期从首次 claim 起 24 小时不因重放续期。
+- 历史结果重放的授权顺序（B04-D30）：先比对请求指纹（异载荷总是冲突），再校验当前操作人角色与可信 Tenant/Community，再校验原资源当前可见性，均通过后才返回首次响应快照；不可见时不得返回历史响应中的敏感信息。重放只返回快照，不重建任何业务记录、控制事件或审计；新 Key 或过期 Key 走首次创建路径并重新校验目标资格。
 
 ### 9.2 乐观并发
 
@@ -799,3 +803,6 @@ Blocking：
 - 2026-10-08：新增 ADR-022，冻结数据库连接不可用时 Filter/MVC 两层统一 503 Problem Details、异常分类和响应提交边界；验证要求纳入 Quality TEST-REL-005（v1.1.23）。
 - 2026-10-08：按完整套件故障注入结果，将事务回滚基础设施异常与 PostgreSQL `57P` 管理端终止纳入 503 分类，同时明确查询取消 `57014` 不升级；全量 Java 验证 923/923（v1.1.24）。
 - 2026-10-08：传播11.b负责人B01～B03批准设计：Phase3搜索优先，category精确输入/本页建议，共谓词/稳定分页/只读REPEATABLE_READ/安全错误；热门operation等Deferred，搜索未实施、Coding Ready未批准（v1.1.25）。
+
+- 2026-10-09：23.b Changes Required：86→91，全部writer长度重算及7模块口径；新增明确物理清理待复审设计、期限与责任，不改Schema/旧writer（v1.1.27）。
+- 2026-10-09：负责人二轮 Review 确认 B04-D33～D36：快照清理方案转原则批准（含配置缺失安全失败、5 分钟在线 DB 目标≠WAL/备份擦除边界）；91 字符/writer 隔离方向确认，C8/R1～R6 运行结果归实施期（v1.1.28）。
