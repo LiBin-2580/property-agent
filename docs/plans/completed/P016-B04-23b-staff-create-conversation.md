@@ -1,7 +1,7 @@
 ---
 title: P016-B04 Phase 4 23.b 员工新建客服会话实施准备
-status: Active
-version: 0.4.6
+status: Archived
+version: 1.0.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -19,7 +19,7 @@ related_documents:
 
 ## 1. 元数据
 
-本计划于 2026-10-09 创建并历经 Changes Required 定向修订与负责人二轮独立 Review。负责人正式确认 Child Spec v0.4.0、Design Review v0.4.0、ExecPlan v0.3.0、B04-D07/D08/D20/D30～D36 均获批准，Design Ready=Yes、Coding Ready=Yes、负责人独立 Review=Pass，并授权 Phase 4 **仅限 23.b** 进入编码。**本版 v0.4.6 为收口记录：M4 全部完成——完整质量门禁与真实环境验证通过，独立代码 Review 复核 V1 单社区清理边界与 Mapper 修复后结论 PASS（2026-10-10）；M5 负责人功能与视觉验收 PASS（2026-10-10）。23.b 实施与验收完成，进入最终 Git 交付（Commit/Push/PR 由负责人明确授权）。**
+本计划于 2026-10-09 创建并历经 Changes Required 定向修订与负责人二轮独立 Review。负责人正式确认 Child Spec v0.4.0、Design Review v0.4.0、ExecPlan v0.3.0、B04-D07/D08/D20/D30～D36 均获批准，Design Ready=Yes、Coding Ready=Yes、负责人独立 Review=Pass，并授权 Phase 4 **仅限 23.b** 进入编码。**Archived v1.0.0（2026-10-10 归档）：M1～M5 全部完成——M4 完整质量门禁与独立代码 Review PASS、M5 负责人功能与视觉验收 PASS（均记录于 2026-10-10）；PR #56 已合入 main（merge commit `3932957`，功能提交 `cdc0501`）。23.b 交付完成，本计划按 docs/PLANS.md §7 归档。**
 
 本版同步修正 D33/D34/D35 的少数交叉引用，不改变已批准语义：D33=小程序 WAITING_HUMAN 文案；D34=customerservice 快照清理；D35=在线数据库清理目标边界及可信双域上下文。不得提前实施 21.b 或 23.c；不自动 Commit、Push、建 Pull Request、Merge 或归档。
 
@@ -149,3 +149,8 @@ D30/D31 继续引用已批准记录。**v0.4.4（2026-10-10）：**记录 M4 自
 **v0.4.5（2026-10-10）：**处置独立代码 Review 清理范围发现。权威文档和运行配置确认 V1 单 Tenant/单 Community，沿用 D34/D35 已批 `app.seed` 可信双域单范围，不添加 Community 枚举或扩大清理权限；畸形计数排除社区标识为其他 Community 的行，新增真实 PostgreSQL 调度回归证明异社区合法快照保留且不误告警。完整 verify/security 结果与 Reviewer 复核待办记入统一 acceptance report；M4 仍待独立复核，不进入 M5。
 
 **v0.4.6（2026-10-10）：**M4 独立代码 Review 复核 PASS（单社区清理边界与 Mapper 修复确认），M5 负责人功能与视觉验收 PASS，23.b 实施与验收完成；负责人明确授权本次 Commit/Push/创建 PR（目标 main，不 Merge、不归档）。M4/M5 状态与最终 Git 交付登记入本计划、CURRENT 与 P016 Roadmap；不改已批准 Spec/PRD/System Design，无新增 Migration，21.b/23.c 状态不变。
+
+**v1.0.0（2026-10-10 归档）：**PR #56 已合入 main（merge `3932957` / 功能提交 `cdc0501`，59 files +7078/−63），按 docs/PLANS.md §7 归档至 `docs/plans/completed/`。
+
+- **结果复盘：**M1～M5 按批准范围串行完成，全程无新增 Migration、无 21.b/23.c 越界实施。M3 真实 PostgreSQL 专项 65/65 与前端定向 8/8；M4 首轮独立 Review 提出 C8 真实 writer 与静态矩阵未区分、C11 缺同 Key 并发重放、C12 缺真实死锁证据三项，经定向补证（C8 拆分+真实入口、C11 并发竞争、C12b 数据层死锁回滚）与第二轮 Review 的 V1 单社区清理边界/跨社区误告警修正后复核 PASS；M4 全量门禁 Java 981/981、Web 287/287、Python 130/130、小程序 38 通过、Playwright E2E 5/5、安全扫描 PASS、隔离真实 HTTP/RLS 与默认 60 秒调度 5,000 行清理 SLA（4 分 58 秒）通过；M5 负责人功能/视觉验收一次通过。
+- **剩余风险与遗留：**①快照清理依赖 `app.seed` 单一可信双域配置，多社区扩展须先变更 System Design/PRD 边界并重新 Review 清理器作用域（V1 单社区约束如实记录）；②5 分钟在线 DB 清理目标不代表 WAL/备份擦除；③21.b 恶意扫描选型/依赖审批与 23.c 幂等映射/建单端口/事务设计仍各自未就绪、未授权，门槛不因 23.b 完成而变化；④既有技术债（11.b Agent searchPublished 反斜杠、07.b escapeLike 重复）不在本计划。
