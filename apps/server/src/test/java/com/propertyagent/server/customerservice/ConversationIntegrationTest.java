@@ -1,6 +1,7 @@
 package com.propertyagent.server.customerservice;
 
 import com.propertyagent.server.customerservice.domain.Conversation;
+import com.propertyagent.server.customerservice.application.StaffConversationIdempotencyCodec;
 import com.propertyagent.server.customerservice.repository.ConversationRepository;
 import com.propertyagent.server.shared.TenantContext;
 import tools.jackson.databind.JsonNode;
@@ -30,15 +31,27 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -138,7 +151,7 @@ class ConversationIntegrationTest {
         seedJdbc.execute("TRUNCATE TABLE conversation_control_event, intent, message, conversation,"
                 + " idempotency_record, property_owner_binding, owner_contact_unit, property_unit,"
                 + " building, owner_account, owner_contact, role_assignment, internal_account,"
-                + " spring_session_attributes, spring_session CASCADE");
+                + " audit_event, spring_session_attributes, spring_session CASCADE");
 
         // 跨租户场景所需的 Tenant B（RLS 下超级用户写入不受限）。
         // tenant 表不在 TRUNCATE 列表（V3 基线种子需保留），故显式清理自建的 Tenant B。
@@ -387,6 +400,742 @@ class ConversationIntegrationTest {
         // 内部账号访问业主端对话 → 403
         mockMvc.perform(get("/api/v1/owner/conversations").with(withXsrf(cs)))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void staffCanCreateConversationAtomicallyAndReplaySnapshot() throws Exception {
+        Auth cs = authenticateInternal(CS_USERNAME);
+        String key = "staff-create-23b-atomic";
+        String body = "{\"ownerAccountId\":\"" + OWNER1 + "\",\"unitId\":\"" + UNIT1
+                + "\",\"channel\":\"PHONE\",\"content\":\"电话反映楼道照明故障\"}";
+
+        MvcResult first = mockMvc.perform(post("/api/v1/conversations")
+                        .with(withXsrf(cs))
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isCreated()).andReturn();
+        JsonNode response = readJson(first);
+        UUID conversationId = UUID.fromString(response.get("id").asText());
+        assertNull(first.getResponse().getHeader("Idempotency-Replayed"));
+        assertEquals("WAITING_STAFF", response.get("status").asText());
+        assertEquals("HUMAN_TAKEOVER", response.get("controlState").asText());
+        assertEquals("WAITING_HUMAN", response.get("processingState").asText());
+        assertEquals(1, response.get("messages").size());
+        assertEquals("STAFF", response.get("messages").get(0).get("senderType").asText());
+        assertEquals("种子客服", response.get("messages").get(0).get("senderName").asText());
+        assertEquals("PHONE", response.get("messages").get(0).get("channel").asText());
+
+        Map<String, Object> conversation = seedJdbc.queryForMap(
+                "SELECT status,control_state,processing_state,has_unread_for_owner,version "
+                        + "FROM conversation WHERE id = ?", conversationId);
+        assertEquals("WAITING_STAFF", conversation.get("status"));
+        assertEquals("HUMAN_TAKEOVER", conversation.get("control_state"));
+        assertEquals("WAITING_HUMAN", conversation.get("processing_state"));
+        assertEquals(false, conversation.get("has_unread_for_owner"));
+        assertEquals(0L, ((Number) conversation.get("version")).longValue());
+
+        Integer controlEvents = seedJdbc.queryForObject(
+                "SELECT count(*) FROM conversation_control_event WHERE conversation_id = ? "
+                        + "AND state_from='HUMAN_TAKEOVER' AND state_to='HUMAN_TAKEOVER' "
+                        + "AND operator_id=(SELECT id FROM internal_account WHERE username=?) "
+                        + "AND reason='STAFF_CONVERSATION_INIT'", Integer.class, conversationId, CS_USERNAME);
+        assertEquals(1, controlEvents);
+        Integer audits = seedJdbc.queryForObject(
+                "SELECT count(*) FROM audit_event WHERE object_type='conversation' AND object_id=? "
+                        + "AND action='STAFF_CONVERSATION_CREATED' AND result='SUCCESS'",
+                Integer.class, conversationId);
+        assertEquals(1, audits);
+        String auditContext = seedJdbc.queryForObject(
+                "SELECT context::text FROM audit_event WHERE object_type='conversation' AND object_id=? "
+                        + "AND action='STAFF_CONVERSATION_CREATED'", String.class, conversationId);
+        assertTrue(!auditContext.contains("电话反映楼道照明故障"));
+        assertTrue(!auditContext.contains(key));
+        Integer agentRuns = seedJdbc.queryForObject(
+                "SELECT count(*) FROM agent_run WHERE tenant_id=? AND payload->>'conversationId'=?",
+                Integer.class, UUID.fromString(TENANT_A), conversationId.toString());
+        assertEquals(0, agentRuns, "员工新建不得登记 Agent Run");
+
+        Map<String, Object> idempotency = seedJdbc.queryForMap(
+                "SELECT key,request_hash,status,response::text AS response FROM idempotency_record "
+                        + "WHERE tenant_id=? AND key LIKE 'createStaffConversation:v1:%'",
+                UUID.fromString(TENANT_A));
+        String physicalKey = (String) idempotency.get("key");
+        assertEquals(91, physicalKey.length());
+        assertTrue(!physicalKey.contains(key));
+        assertEquals(64, ((String) idempotency.get("request_hash")).length());
+        assertEquals("COMPLETED", idempotency.get("status"));
+        String storedOperation = seedJdbc.queryForObject(
+                "SELECT response->>'operationId' FROM idempotency_record WHERE tenant_id=? AND key=?",
+                String.class, UUID.fromString(TENANT_A), physicalKey);
+        assertEquals("createStaffConversation", storedOperation);
+
+        MvcResult replay = mockMvc.perform(post("/api/v1/conversations")
+                        .with(withXsrf(cs))
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isCreated()).andReturn();
+        assertEquals("true", replay.getResponse().getHeader("Idempotency-Replayed"));
+        assertEquals(conversationId.toString(), readJson(replay).get("id").asText());
+        Integer createdMessages = seedJdbc.queryForObject(
+                "SELECT count(*) FROM message WHERE conversation_id=? AND content='电话反映楼道照明故障'",
+                Integer.class, conversationId);
+        assertEquals(1, createdMessages, "重放不得新增首条消息");
+
+        mockMvc.perform(post("/api/v1/conversations")
+                        .with(withXsrf(cs))
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body.replace("PHONE", "WECHAT")))
+                .andExpect(status().isConflict())
+                .andExpect(result -> assertTrue(result.getResponse().getContentAsString()
+                        .contains("IDEMPOTENCY_CONFLICT")));
+
+        Integer beforeUnknown = seedJdbc.queryForObject(
+                "SELECT count(*) FROM conversation WHERE tenant_id=?", Integer.class, UUID.fromString(TENANT_A));
+        mockMvc.perform(post("/api/v1/conversations")
+                        .with(withXsrf(cs))
+                        .header("Idempotency-Key", "staff-create-23b-unknown")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body.substring(0, body.length() - 1) + ",\"senderId\":\"" + OWNER1 + "\"}"))
+                .andExpect(status().isBadRequest());
+        Integer afterUnknown = seedJdbc.queryForObject(
+                "SELECT count(*) FROM conversation WHERE tenant_id=?", Integer.class, UUID.fromString(TENANT_A));
+        assertEquals(beforeUnknown, afterUnknown, "未知字段必须在写入前拒绝");
+    }
+
+    @Test
+    void c1_ownerDisableWinsTheEligibilityLockRace() throws Exception {
+        Auth admin = authenticateInternal(ADMIN_USERNAME);
+        Auth cs = authenticateInternal(CS_USERNAME);
+        String body = staffCreateBody(OWNER1, UNIT1, "PHONE", "Owner disable wins");
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        Connection gate = openAdvisoryGate();
+        installOwnerUpdateAdvisoryGate();
+        try {
+            Future<MvcResult> disable = executor.submit(() -> disableOwner(admin, OWNER1));
+            awaitApplicationActivity("Lock", "advisory", "%UPDATE owner_account%", "停用请求应先持有业主行");
+            Future<MvcResult> create = executor.submit(() -> createStaffConversation(cs, "c1-owner-first", body));
+            awaitApplicationActivity("Lock", null, "%owner_account%FOR SHARE%", "新建请求应等待停用事务");
+
+            releaseAdvisoryGate(gate);
+            assertEquals(204, disable.get(15, TimeUnit.SECONDS).getResponse().getStatus());
+            assertEquals(404, create.get(15, TimeUnit.SECONDS).getResponse().getStatus());
+            assertNoStaffCreateWrites("c1-owner-first");
+        } finally {
+            releaseAdvisoryGateQuietly(gate);
+            dropTrigger("owner_account", "test_23b_owner_update_gate");
+            executor.shutdownNow();
+            gate.close();
+        }
+    }
+
+    @Test
+    void c2_staffCreateWinsTheOwnerDisableRace() throws Exception {
+        Auth admin = authenticateInternal(ADMIN_USERNAME);
+        Auth cs = authenticateInternal(CS_USERNAME);
+        String body = staffCreateBody(OWNER1, UNIT1, "PHONE", "Create wins owner race");
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        Connection gate = openAdvisoryGate();
+        installConversationInsertAdvisoryGate(false);
+        try {
+            Future<MvcResult> create = executor.submit(() -> createStaffConversation(cs, "c2-create-first", body));
+            awaitApplicationActivity("Lock", "advisory", "%INSERT INTO conversation%", "新建请求应已取得资格锁");
+            Future<MvcResult> disable = executor.submit(() -> disableOwner(admin, OWNER1));
+            awaitApplicationActivity("Lock", null, "%UPDATE owner_account%", "停用请求应等待新建事务");
+
+            releaseAdvisoryGate(gate);
+            assertEquals(201, create.get(15, TimeUnit.SECONDS).getResponse().getStatus());
+            assertEquals(204, disable.get(15, TimeUnit.SECONDS).getResponse().getStatus());
+            assertEquals(1, countStaffCreatedConversations());
+            assertEquals("DISABLED", seedJdbc.queryForObject(
+                    "SELECT status FROM owner_account WHERE id=?", String.class, OWNER1));
+        } finally {
+            releaseAdvisoryGateQuietly(gate);
+            dropTrigger("conversation", "test_23b_conversation_insert_gate");
+            executor.shutdownNow();
+            gate.close();
+        }
+    }
+
+    @Test
+    void c3_bindingTerminationWinsTheEligibilityLockRace() throws Exception {
+        Auth admin = authenticateInternal(ADMIN_USERNAME);
+        Auth cs = authenticateInternal(CS_USERNAME);
+        UUID bindingId = bindingId(OWNER1, UNIT1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        Connection gate = openAdvisoryGate();
+        installBindingUpdateAdvisoryGate();
+        try {
+            Future<MvcResult> terminate = executor.submit(() -> terminateBinding(admin, bindingId));
+            awaitApplicationActivity("Lock", "advisory", "%UPDATE property_owner_binding%", "解绑请求应先持有绑定行");
+            Future<MvcResult> create = executor.submit(() -> createStaffConversation(cs, "c3-binding-first",
+                    staffCreateBody(OWNER1, UNIT1, "PHONE", "Binding termination wins")));
+            awaitApplicationActivity("Lock", null, "%property_owner_binding%FOR SHARE%", "新建请求应等待解绑事务");
+
+            releaseAdvisoryGate(gate);
+            assertEquals(200, terminate.get(15, TimeUnit.SECONDS).getResponse().getStatus());
+            assertEquals(404, create.get(15, TimeUnit.SECONDS).getResponse().getStatus());
+            assertNoStaffCreateWrites("c3-binding-first");
+        } finally {
+            releaseAdvisoryGateQuietly(gate);
+            dropTrigger("property_owner_binding", "test_23b_binding_update_gate");
+            executor.shutdownNow();
+            gate.close();
+        }
+    }
+
+    @Test
+    void c4_staffCreateWinsTheBindingRebindRace() throws Exception {
+        Auth admin = authenticateInternal(ADMIN_USERNAME);
+        Auth cs = authenticateInternal(CS_USERNAME);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        Connection gate = openAdvisoryGate();
+        installConversationInsertAdvisoryGate(false);
+        try {
+            Future<MvcResult> create = executor.submit(() -> createStaffConversation(cs, "c4-create-first",
+                    staffCreateBody(OWNER1, UNIT1, "PHONE", "Create wins binding race")));
+            awaitApplicationActivity("Lock", "advisory", "%INSERT INTO conversation%", "新建请求应已取得房屋资格锁");
+            Future<MvcResult> rebind = executor.submit(() -> rebindUnitToOwner(admin, UNIT1, OWNER2));
+            awaitApplicationActivity("Lock", null, "%UPDATE property_owner_binding%", "重绑请求应等待新建事务");
+
+            releaseAdvisoryGate(gate);
+            assertEquals(201, create.get(15, TimeUnit.SECONDS).getResponse().getStatus());
+            assertEquals(201, rebind.get(15, TimeUnit.SECONDS).getResponse().getStatus());
+            assertEquals(1, countStaffCreatedConversations());
+            assertEquals(OWNER2, seedJdbc.queryForObject("SELECT owner_account_id FROM property_owner_binding "
+                    + "WHERE tenant_id=? AND unit_id=? AND effective_to IS NULL",
+                    UUID.class, UUID.fromString(TENANT_A), UNIT1));
+        } finally {
+            releaseAdvisoryGateQuietly(gate);
+            dropTrigger("conversation", "test_23b_conversation_insert_gate");
+            dropTrigger("property_owner_binding", "test_23b_binding_update_gate");
+            executor.shutdownNow();
+            gate.close();
+        }
+    }
+
+    @Test
+    void c13_reboundUnitRejectsFormerOwnerAndAcceptsCurrentOwner() throws Exception {
+        Auth admin = authenticateInternal(ADMIN_USERNAME);
+        Auth cs = authenticateInternal(CS_USERNAME);
+        UUID bindingId = bindingId(OWNER1, UNIT1);
+        assertEquals(200, terminateBinding(admin, bindingId).getResponse().getStatus());
+        assertEquals(201, rebindUnitToOwner(admin, UNIT1, OWNER2).getResponse().getStatus());
+
+        assertEquals(404, createStaffConversation(cs, "c13-former-owner",
+                staffCreateBody(OWNER1, UNIT1, "PHONE", "旧绑定业主")).getResponse().getStatus());
+        assertEquals(201, createStaffConversation(cs, "c13-current-owner",
+                staffCreateBody(OWNER2, UNIT1, "PHONE", "重绑后的当前业主")).getResponse().getStatus());
+        assertEquals(1, countStaffCreatedConversations());
+    }
+
+    @Test
+    void staffConversationCreateIsForbiddenForRolesOutsideAdminAndCustomerService() throws Exception {
+        Auth manager = authenticateInternal(MGR_USERNAME);
+        Auth repair = authenticateInternal(REPAIR_USERNAME);
+        String body = staffCreateBody(OWNER1, null, "PHONE", "无权角色拒绝");
+        assertEquals(403, createStaffConversation(manager, "role-manager-create", body).getResponse().getStatus());
+        assertEquals(403, createStaffConversation(repair, "role-repair-create", body).getResponse().getStatus());
+        assertNoStaffCreateWrites("role-matrix");
+    }
+
+    @Test
+    void c5_sameKeySameBodyConcurrentRequestsCreateOneSnapshot() throws Exception {
+        assertConcurrentSameKey(false);
+    }
+
+    @Test
+    void c6_sameKeyDifferentBodiesHaveOneWinnerAndOneConflict() throws Exception {
+        assertConcurrentSameKey(true);
+    }
+
+    @Test
+    void c7_winnerRollbackLeavesNoPartialRowsAndAllowsSameKeyRetry() throws Exception {
+        Auth cs = authenticateInternal(CS_USERNAME);
+        String key = "c7-rollback-retry";
+        String body = staffCreateBody(OWNER1, UNIT1, "OFFLINE", "rollback then retry");
+        seedJdbc.execute("CREATE OR REPLACE FUNCTION test_23b_fail_control_event() RETURNS trigger "
+                + "LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'forced 23.b rollback'; END $$");
+        seedJdbc.execute("CREATE TRIGGER test_23b_fail_control_event BEFORE INSERT ON conversation_control_event "
+                + "FOR EACH ROW EXECUTE FUNCTION test_23b_fail_control_event()");
+        try {
+            assertEquals(500, createStaffConversation(cs, key, body).getResponse().getStatus());
+            assertNoStaffCreateWrites(key);
+        } finally {
+            dropTrigger("conversation_control_event", "test_23b_fail_control_event");
+        }
+        MvcResult retry = createStaffConversation(cs, key, body);
+        assertEquals(201, retry.getResponse().getStatus());
+        assertEquals(1, countStaffCreatedConversations());
+    }
+
+    @Test
+    void c8_realWritersShareIdempotencyTableWithoutCollision() throws Exception {
+        Auth cs = authenticateInternal(CS_USERNAME);
+        Auth admin = authenticateInternal(ADMIN_USERNAME);
+        String rawKey = "c8-cross-writer-key";
+        String body = staffCreateBody(OWNER1, null, "WECHAT", "同一个原始键，不同员工");
+        // 真实入口 1/2：23.b 创建会话（ROLE-002 客服 / ROLE-001 管理员，同一客户端键）
+        assertEquals(201, createStaffConversation(cs, rawKey, body).getResponse().getStatus());
+        assertEquals(201, createStaffConversation(admin, rawKey, body).getResponse().getStatus());
+        // 真实入口 3：客服消息 writer 复用 MessageSendService，原始键直存（无命名空间）
+        assertEquals(201, mockMvc.perform(post("/api/v1/conversations/" + C1 + "/messages")
+                        .with(withXsrf(cs)).header("Idempotency-Key", rawKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"content\":\"与新建会话不同的 writer\",\"channel\":\"OFFLINE\"}"))
+                .andReturn().getResponse().getStatus());
+        // 真实入口 4：业主消息 writer 走同一 MessageSendService/共享键空间，原始键直存
+        assertEquals(201, mockMvc.perform(post("/api/v1/owner/conversations/" + C1 + "/messages")
+                        .with(withXsrf(authenticateOwner("13800000001")))
+                        .header("Idempotency-Key", "c8-owner-message-raw")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"content\":\"业主在既有消息链路的真实幂等写入\"}"))
+                .andReturn().getResponse().getStatus());
+
+        // 23.b 同一客户端键在不同 actor 下映射为两个互异物理键
+        assertEquals(2, seedJdbc.queryForObject("SELECT count(*) FROM idempotency_record "
+                        + "WHERE tenant_id=? AND key LIKE 'createStaffConversation:v1:%'", Integer.class,
+                UUID.fromString(TENANT_A)), "不同 actor 的同一客户端键必须映射到不同物理键");
+        List<String> staffKeys = seedJdbc.queryForList(
+                        "SELECT key FROM idempotency_record WHERE tenant_id=? AND key LIKE 'createStaffConversation:v1:%'",
+                        String.class, UUID.fromString(TENANT_A));
+        assertEquals(91, staffKeys.get(0).length());
+        assertTrue(!staffKeys.get(0).contains(rawKey), "23.b 物理键不得包含客户端原始键");
+        // 客服消息与业主消息 writer 的原始键直存，与 23.b 命名空间键在共享表共存且不重复
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM idempotency_record "
+                + "WHERE tenant_id=? AND key=?", Integer.class, UUID.fromString(TENANT_A), rawKey));
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM idempotency_record "
+                + "WHERE tenant_id=? AND key=?", Integer.class, UUID.fromString(TENANT_A),
+                "c8-owner-message-raw"));
+        StaffConversationIdempotencyCodec codec = new StaffConversationIdempotencyCodec(objectMapper);
+        UUID actor = UUID.fromString(seedJdbc.queryForObject(
+                "SELECT id FROM internal_account WHERE username=?", String.class, CS_USERNAME));
+        String staffKeyForRawClientKey = codec.physicalKey(UUID.fromString(TENANT_A),
+                UUID.fromString(COMMUNITY_A), actor, rawKey);
+        for (String key : List.of(rawKey, "c8-owner-message-raw")) {
+            assertNotEquals(staffKeyForRawClientKey, key, "23.b Key 不得与消息 writer 物理 Key 相同");
+        }
+    }
+
+    /**
+     * C8 静态隔离/形态矩阵：按 11 组 Key 派生路径/12 条写路径的源码清单构造代表性物理键，
+     * 置入同一真实 PostgreSQL 共享表，验证 23.b 91 字符命名空间与既有 writer 形态可共存、
+     * 不碰撞。本方法为静态隔离测试（未调用各 writer 的真实 HTTP 入口）；
+     * 真实入口交叉验证由 c8_realWritersShareIdempotencyTableWithoutCollision 覆盖
+     * （23.b ×2 + 客服消息 + 业主消息），其余域写入口不在本测试内真实调用，未夸大覆盖。
+     */
+    @Test
+    void c8_staticKeyShapeMatrixForRecordedWriters() throws Exception {
+        StaffConversationIdempotencyCodec codec = new StaffConversationIdempotencyCodec(objectMapper);
+        UUID actor = UUID.fromString(seedJdbc.queryForObject(
+                "SELECT id FROM internal_account WHERE username=?", String.class, CS_USERNAME));
+        String rawKey = "c8-static-matrix-key";
+        String staffKeyForRawClientKey = codec.physicalKey(UUID.fromString(TENANT_A),
+                UUID.fromString(COMMUNITY_A), actor, rawKey);
+
+        // 按共享幂等表的源码清单核对全部 12 条 writer 行（11 组派生路径；批量派单完成器复用既有 Key）。
+        String digest = "a".repeat(64);
+        List<List<String>> writerPaths = List.of(
+                List.of("agent-control:pause:" + digest),
+                List.of("agent-tool:reply-message:" + rawKey),
+                List.of("failed-task:takeover:" + digest),
+                List.of("failed-task:retry:" + digest),
+                List.of("generateBills:" + digest, "registerPayment:" + digest,
+                        "adjustPayment:" + digest, "cancelBill:" + digest),
+                List.of(rawKey), // approval
+                List.of(rawKey), // workorder create/assignment
+                List.of(rawKey), // batch assignment item
+                List.of(rawKey), // customer service message key space
+                List.of("agent-reply:" + rawKey),
+                List.of(rawKey), // import confirmation
+                List.of(rawKey)); // batch item completion updates the existing key
+        List<String> derivationGroups = List.of("agent-control-pause", "agent-tool", "failed-task-takeover",
+                "failed-task-retry", "billing-operation", "approval", "workorder", "batch-assignment-item",
+                "customer-service-message", "agent-reply-inner", "import-confirmation", "batch-assignment-item");
+        assertEquals(12, writerPaths.size(), "C8 必须覆盖共享幂等表 12 条 writer 行");
+        assertEquals(11, derivationGroups.stream().distinct().count(),
+                "C8 覆盖 11 组 Key 派生路径，completion-only writer 复用既有派生组");
+        assertEquals(84, writerPaths.get(0).get(0).length());
+        assertEquals(12 + "reply-message".length() + rawKey.length(), writerPaths.get(1).get(0).length());
+        assertEquals(85, writerPaths.get(2).get(0).length());
+        assertEquals(82, writerPaths.get(3).get(0).length());
+        assertEquals(List.of(78, 80, 78, 75), writerPaths.get(4).stream().map(String::length).toList());
+        assertTrue(writerPaths.get(5).get(0).length() >= 1 && writerPaths.get(5).get(0).length() <= 64);
+        assertTrue(writerPaths.get(6).get(0).length() >= 1 && writerPaths.get(6).get(0).length() <= 64);
+        assertTrue(writerPaths.get(7).get(0).length() >= 1 && writerPaths.get(7).get(0).length() <= 64);
+        assertTrue(writerPaths.get(8).get(0).length() >= 1 && writerPaths.get(8).get(0).length() <= 64);
+        assertEquals(12 + rawKey.length(), writerPaths.get(9).get(0).length());
+        assertTrue(writerPaths.get(10).get(0).length() >= 1 && writerPaths.get(10).get(0).length() <= 64);
+        assertEquals(writerPaths.get(7).get(0), writerPaths.get(11).get(0));
+
+        List<String> mappedLegacyKeys = writerPaths.stream().flatMap(List::stream).distinct().toList();
+        for (String legacyKey : mappedLegacyKeys) {
+            assertTrue(legacyKey.length() <= 128, "既有物理 Key 必须适配 VARCHAR(128)");
+            assertNotEquals(staffKeyForRawClientKey, legacyKey, "23.b Key 不得与既有 writer 物理 Key 相同");
+            // 静态矩阵独立于真实调用运行，全部代表性 Key（含消息 writer 的原始键空间）都直接置入共享表
+            insertRunningIdempotency(UUID.fromString(TENANT_A), legacyKey);
+            assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM idempotency_record "
+                    + "WHERE tenant_id=? AND key=?", Integer.class, UUID.fromString(TENANT_A), legacyKey),
+                    "共享表必须容纳各既有 writer 的代表性物理 Key");
+        }
+
+        String scopeCheckKey = rawKey + "-scope-check";
+        String tenantACommunityA = codec.physicalKey(UUID.fromString(TENANT_A), UUID.fromString(COMMUNITY_A),
+                actor, scopeCheckKey);
+        String tenantAOtherCommunity = codec.physicalKey(UUID.fromString(TENANT_A),
+                UUID.fromString("33333333-3333-3333-3333-333333333333"), actor, scopeCheckKey);
+        String tenantBOtherCommunity = codec.physicalKey(UUID.fromString(TENANT_B),
+                UUID.fromString("33333333-3333-3333-3333-333333333333"), actor, scopeCheckKey);
+        insertRunningIdempotency(UUID.fromString(TENANT_A), tenantACommunityA);
+        insertRunningIdempotency(UUID.fromString(TENANT_A), tenantAOtherCommunity);
+        insertRunningIdempotency(UUID.fromString(TENANT_B), tenantBOtherCommunity);
+        // 本方法置入 3 个 23.b scope 键（staff 自身键仅作形态对照，不插入；真实插入见真实 writer 方法）
+        assertEquals(3, seedJdbc.queryForObject("SELECT count(*) FROM idempotency_record "
+                + "WHERE key LIKE 'createStaffConversation:v1:%'", Integer.class));
+    }
+
+    @Test
+    void c9_sameKeyBeforeAtAndAfterExpiryUsesTheDatabaseBoundary() throws Exception {
+        Auth cs = authenticateInternal(CS_USERNAME);
+        String key = "c9-exact-24-hour-boundary";
+        String body = staffCreateBody(OWNER1, UNIT1, "PHONE", "24h boundary original");
+        MvcResult first = createStaffConversation(cs, key, body);
+        assertEquals(201, first.getResponse().getStatus());
+        String originalId = readJson(first).get("id").asText();
+        MvcResult beforeSame = createStaffConversation(cs, key, body);
+        assertEquals(201, beforeSame.getResponse().getStatus());
+        assertEquals("true", beforeSame.getResponse().getHeader("Idempotency-Replayed"));
+        assertEquals(originalId, readJson(beforeSame).get("id").asText());
+        assertEquals(409, createStaffConversation(cs, key,
+                staffCreateBody(OWNER1, UNIT1, "PHONE", "before expiry conflict"))
+                .getResponse().getStatus());
+
+        String prefix = StaffConversationIdempotencyCodec.KEY_PREFIX;
+        String physicalKey = seedJdbc.queryForObject("SELECT key FROM idempotency_record "
+                + "WHERE tenant_id=? AND key LIKE ?", String.class, UUID.fromString(TENANT_A), prefix + "%");
+        String requestHash = seedJdbc.queryForObject("SELECT request_hash FROM idempotency_record "
+                + "WHERE tenant_id=? AND key=?", String.class, UUID.fromString(TENANT_A), physicalKey);
+        String originalSnapshot = seedJdbc.queryForObject("SELECT response::text FROM idempotency_record "
+                + "WHERE tenant_id=? AND key=?", String.class, UUID.fromString(TENANT_A), physicalKey);
+        assertEquals(1, exerciseExactExpiryClaim(UUID.fromString(TENANT_A), physicalKey, requestHash,
+                        originalSnapshot),
+                "PostgreSQL 同一 statement_timestamp 下 expires_at 等值须按 <= 回收");
+        assertTrue(seedJdbc.queryForObject("SELECT expires_at<=statement_timestamp() FROM idempotency_record "
+                + "WHERE tenant_id=? AND key=?", Boolean.class, UUID.fromString(TENANT_A), physicalKey));
+        MvcResult atBoundary = createStaffConversation(cs, key, body);
+        assertEquals(201, atBoundary.getResponse().getStatus());
+        String boundaryId = readJson(atBoundary).get("id").asText();
+        assertTrue(!originalId.equals(boundaryId), "expiry 等值必须按 <= 边界回收并新建");
+
+        seedJdbc.update("UPDATE idempotency_record SET expires_at=statement_timestamp()-INTERVAL '1 second' "
+                + "WHERE tenant_id=? AND key=?", UUID.fromString(TENANT_A), physicalKey);
+        MvcResult afterBoundary = createStaffConversation(cs, key,
+                staffCreateBody(OWNER1, UNIT1, "WECHAT", "after expiry changed fingerprint"));
+        assertEquals(201, afterBoundary.getResponse().getStatus());
+        assertTrue(!boundaryId.equals(readJson(afterBoundary).get("id").asText()));
+        assertEquals(3, countStaffCreatedConversations());
+    }
+
+    @Test
+    void c9_expiredSameKeyRechecksOwnerAndBindingEligibilityBeforeAnyWrite() throws Exception {
+        Auth cs = authenticateInternal(CS_USERNAME);
+        Auth admin = authenticateInternal(ADMIN_USERNAME);
+        String key = "c9-expired-ineligible";
+        String body = staffCreateBody(OWNER1, UNIT1, "OFFLINE", "过期后资格复核");
+        MvcResult first = createStaffConversation(cs, key, body);
+        assertEquals(201, first.getResponse().getStatus());
+        UUID conversationId = UUID.fromString(readJson(first).get("id").asText());
+        int conversationsBefore = countStaffCreatedConversations();
+        int messagesBefore = countRows("message", conversationId);
+        int eventsBefore = countRows("conversation_control_event", conversationId);
+        int auditsBefore = seedJdbc.queryForObject("SELECT count(*) FROM audit_event "
+                + "WHERE object_type='conversation' AND object_id=?", Integer.class, conversationId);
+        String physicalKey = seedJdbc.queryForObject("SELECT key FROM idempotency_record "
+                + "WHERE tenant_id=? AND key LIKE ?", String.class, UUID.fromString(TENANT_A),
+                StaffConversationIdempotencyCodec.KEY_PREFIX + "%");
+
+        assertEquals(204, disableOwner(admin, OWNER1).getResponse().getStatus());
+        assertEquals(200, terminateBinding(admin, bindingId(OWNER1, UNIT1)).getResponse().getStatus());
+        seedJdbc.update("UPDATE idempotency_record SET expires_at=statement_timestamp()-INTERVAL '1 second' "
+                + "WHERE tenant_id=? AND key=?", UUID.fromString(TENANT_A), physicalKey);
+
+        assertEquals(404, createStaffConversation(cs, key, body).getResponse().getStatus());
+        assertEquals(conversationsBefore, countStaffCreatedConversations());
+        assertEquals(messagesBefore, countRows("message", conversationId));
+        assertEquals(eventsBefore, countRows("conversation_control_event", conversationId));
+        assertEquals(auditsBefore, seedJdbc.queryForObject("SELECT count(*) FROM audit_event "
+                + "WHERE object_type='conversation' AND object_id=?", Integer.class, conversationId));
+    }
+
+    @Test
+    void c10_creatorAndOtherStaffControlRulesHoldUnderConcurrentTakeover() throws Exception {
+        Auth cs = authenticateInternal(CS_USERNAME);
+        Auth admin = authenticateInternal(ADMIN_USERNAME);
+        MvcResult created = createStaffConversation(cs, "c10-control-race",
+                staffCreateBody(OWNER1, null, "OTHER", "人工接听"));
+        assertEquals(201, created.getResponse().getStatus());
+        String id = readJson(created).get("id").asText();
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<MvcResult> creatorTakeover = executor.submit(() -> mockMvc.perform(
+                    post("/api/v1/conversations/" + id + "/takeover").with(withXsrf(cs))
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"创建者再次接管\"}"))
+                    .andReturn());
+            Future<MvcResult> otherTakeover = executor.submit(() -> mockMvc.perform(
+                    post("/api/v1/conversations/" + id + "/takeover").with(withXsrf(admin))
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"其他员工接管\"}"))
+                    .andReturn());
+            assertEquals(200, creatorTakeover.get(15, TimeUnit.SECONDS).getResponse().getStatus());
+            assertEquals(409, otherTakeover.get(15, TimeUnit.SECONDS).getResponse().getStatus());
+        } finally {
+            executor.shutdownNow();
+        }
+        assertEquals(200, mockMvc.perform(post("/api/v1/conversations/" + id + "/release")
+                        .with(withXsrf(cs))).andReturn().getResponse().getStatus());
+        assertEquals("AGENT_ACTIVE", seedJdbc.queryForObject(
+                "SELECT control_state FROM conversation WHERE id=?", String.class, UUID.fromString(id)));
+    }
+
+    @Test
+    void c11_replayAfterOwnerAndBindingEligibilityChangesReturnsOriginalSnapshot() throws Exception {
+        Auth cs = authenticateInternal(CS_USERNAME);
+        Auth admin = authenticateInternal(ADMIN_USERNAME);
+        UUID bindingId = bindingId(OWNER1, UNIT1);
+        String key = "c11-replay-after-revoke";
+        String body = staffCreateBody(OWNER1, UNIT1, "OFFLINE", "原始快照内容");
+        MvcResult first = createStaffConversation(cs, key, body);
+        assertEquals(201, first.getResponse().getStatus());
+        JsonNode original = readJson(first);
+        UUID conversationId = UUID.fromString(original.get("id").asText());
+        int messagesBefore = countRows("message", conversationId);
+        int eventsBefore = countRows("conversation_control_event", conversationId);
+        int auditsBefore = seedJdbc.queryForObject("SELECT count(*) FROM audit_event "
+                + "WHERE object_type='conversation' AND object_id=?", Integer.class, conversationId);
+
+        assertEquals(204, disableOwner(admin, OWNER1).getResponse().getStatus());
+        assertEquals(200, terminateBinding(admin, bindingId).getResponse().getStatus());
+        MvcResult replay = createStaffConversation(cs, key, body);
+        assertEquals(201, replay.getResponse().getStatus());
+        assertEquals("true", replay.getResponse().getHeader("Idempotency-Replayed"));
+        assertEquals(original, readJson(replay));
+        assertEquals(messagesBefore, countRows("message", conversationId));
+        assertEquals(eventsBefore, countRows("conversation_control_event", conversationId));
+        assertEquals(auditsBefore, seedJdbc.queryForObject("SELECT count(*) FROM audit_event "
+                + "WHERE object_type='conversation' AND object_id=?", Integer.class, conversationId));
+    }
+
+    @Test
+    void c11_twoConcurrentSameKeyReplaysRaceAgainstEligibilityRevocation() throws Exception {
+        Auth cs = authenticateInternal(CS_USERNAME);
+        Auth admin = authenticateInternal(ADMIN_USERNAME);
+        UUID bindingId = bindingId(OWNER1, UNIT1);
+        String key = "c11-concurrent-replays";
+        String body = staffCreateBody(OWNER1, UNIT1, "OFFLINE", "并发重放原始快照");
+        MvcResult first = createStaffConversation(cs, key, body);
+        assertEquals(201, first.getResponse().getStatus());
+        JsonNode original = readJson(first);
+        UUID conversationId = UUID.fromString(original.get("id").asText());
+        int messagesBefore = countRows("message", conversationId);
+        int eventsBefore = countRows("conversation_control_event", conversationId);
+        int auditsBefore = seedJdbc.queryForObject("SELECT count(*) FROM audit_event "
+                + "WHERE object_type='conversation' AND object_id=?", Integer.class, conversationId);
+
+        // 停用、解绑与两个同 Key 重放在同一时刻启动：重放路径不读资格，全部应返回首次快照；
+        // 资格变更成功与否都不产生任何重复副作用。
+        ExecutorService executor = Executors.newFixedThreadPool(4);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            Future<MvcResult> disable = executor.submit(() -> {
+                start.await();
+                return disableOwner(admin, OWNER1);
+            });
+            Future<MvcResult> terminate = executor.submit(() -> {
+                start.await();
+                return terminateBinding(admin, bindingId);
+            });
+            Future<MvcResult> replay1 = executor.submit(() -> {
+                start.await();
+                return createStaffConversation(cs, key, body);
+            });
+            Future<MvcResult> replay2 = executor.submit(() -> {
+                start.await();
+                return createStaffConversation(cs, key, body);
+            });
+            start.countDown();
+            assertEquals(204, disable.get(15, TimeUnit.SECONDS).getResponse().getStatus());
+            assertEquals(200, terminate.get(15, TimeUnit.SECONDS).getResponse().getStatus());
+            MvcResult replayOne = replay1.get(15, TimeUnit.SECONDS);
+            MvcResult replayTwo = replay2.get(15, TimeUnit.SECONDS);
+            assertEquals(201, replayOne.getResponse().getStatus());
+            assertEquals(201, replayTwo.getResponse().getStatus());
+            assertEquals("true", replayOne.getResponse().getHeader("Idempotency-Replayed"));
+            assertEquals("true", replayTwo.getResponse().getHeader("Idempotency-Replayed"));
+            assertEquals(original, readJson(replayOne));
+            assertEquals(original, readJson(replayTwo));
+            assertEquals(messagesBefore, countRows("message", conversationId));
+            assertEquals(eventsBefore, countRows("conversation_control_event", conversationId));
+            assertEquals(auditsBefore, seedJdbc.queryForObject("SELECT count(*) FROM audit_event "
+                    + "WHERE object_type='conversation' AND object_id=?", Integer.class, conversationId));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void c12_databaseLockTimeoutRollsBackClaimAndSameKeyCanRetry() throws Exception {
+        // 应用级锁等待超时（锁超时子项）：会话插入点先 set_config('lock_timeout','200ms')
+        // 再等待 advisory 闸门，等价于真实行锁等待超过 lock_timeout；断言整体回滚、无部分记录、同 Key 可重试。
+        Auth cs = authenticateInternal(CS_USERNAME);
+        String key = "c12-lock-timeout-retry";
+        String body = staffCreateBody(OWNER1, UNIT1, "PHONE", "lock timeout retry");
+        Connection gate = openAdvisoryGate();
+        installConversationInsertAdvisoryGate(true);
+        try {
+            assertEquals(500, createStaffConversation(cs, key, body).getResponse().getStatus());
+            assertNoStaffCreateWrites(key);
+        } finally {
+            releaseAdvisoryGateQuietly(gate);
+            dropTrigger("conversation", "test_23b_conversation_insert_gate");
+            gate.close();
+        }
+        assertEquals(201, createStaffConversation(cs, key, body).getResponse().getStatus());
+        assertEquals(1, countStaffCreatedConversations());
+    }
+
+    @Test
+    void c12b_deadlockOnSharedSnapshotRowsRollsBackTheSacrificedTransaction() throws Exception {
+        // 死锁子项的数据层证据：23.b 应用锁序固定（幂等行 → 资格行 → 业务写入），本身不产生锁序交叉；
+        // 本用例在共享幂等行上构造两个写者的交叉行锁（PostgreSQL 默认 deadlock_timeout=1s），
+        // 验证死锁检测下牺牲事务整体回滚、无部分写入，且同一事务可安全重试。
+        String keyA = StaffConversationIdempotencyCodec.KEY_PREFIX + String.format("%064x", 990001);
+        String keyB = StaffConversationIdempotencyCodec.KEY_PREFIX + String.format("%064x", 990002);
+        insertRunningIdempotency(UUID.fromString(TENANT_A), keyA);
+        insertRunningIdempotency(UUID.fromString(TENANT_A), keyB);
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try (Connection tx1 = DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+             Connection tx2 = DriverManager.getConnection(
+                     POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())) {
+            tx1.setAutoCommit(false);
+            tx2.setAutoCommit(false);
+            lockSnapshotRow(tx1, keyA);
+            lockSnapshotRow(tx2, keyB);
+
+            CountDownLatch start = new CountDownLatch(1);
+            Future<Boolean> cross1 = executor.submit(() -> {
+                start.await();
+                return lockSnapshotRowOrRollback(tx1, keyB);
+            });
+            Future<Boolean> cross2 = executor.submit(() -> {
+                start.await();
+                return lockSnapshotRowOrRollback(tx2, keyA);
+            });
+            start.countDown();
+            boolean tx1Acquired = cross1.get(20, TimeUnit.SECONDS);
+            boolean tx2Acquired = cross2.get(20, TimeUnit.SECONDS);
+            assertTrue(tx1Acquired != tx2Acquired, "行级死锁必须恰好牺牲一个事务，另一个完成交叉锁获取");
+            // 两个快照行都没有部分写入：request_hash 保持插入原值，行数不变
+            for (String key : List.of(keyA, keyB)) {
+                assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM idempotency_record "
+                        + "WHERE tenant_id=? AND key=? AND request_hash=?", Integer.class,
+                        UUID.fromString(TENANT_A), key, "a".repeat(64)), "死锁牺牲事务必须整体回滚");
+            }
+            // 重试顺序约束：幸存事务必须先提交释放全部行锁，牺牲事务再重试获取交叉锁并提交；
+            // 否则主线程会同步阻塞在牺牲事务的重试锁上，而该锁仍被未提交的幸存事务持有，测试自身死等。
+            if (tx1Acquired) {
+                tx1.commit();
+                lockSnapshotRow(tx2, keyA);
+                tx2.commit();
+            } else {
+                tx2.commit();
+                lockSnapshotRow(tx1, keyB);
+                tx1.commit();
+            }
+            assertEquals(2, seedJdbc.queryForObject("SELECT count(*) FROM idempotency_record "
+                    + "WHERE tenant_id=? AND key IN (?, ?) AND request_hash=?", Integer.class,
+                    UUID.fromString(TENANT_A), keyA, keyB, "a".repeat(64)));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void i1_staffAndOwnerDetailsExposeAllFourApprovedInitialStates() throws Exception {
+        Auth cs = authenticateInternal(CS_USERNAME);
+        Auth owner = authenticateOwner("13800000001");
+        MvcResult created = createStaffConversation(cs, "i1-four-state-init",
+                staffCreateBody(OWNER1, UNIT1, "WECHAT", "咨询门禁卡补办"));
+        assertEquals(201, created.getResponse().getStatus());
+        String id = readJson(created).get("id").asText();
+        JsonNode staffDetail = readJson(mockMvc.perform(get("/api/v1/conversations/" + id).with(withXsrf(cs)))
+                .andExpect(status().isOk()).andReturn());
+        JsonNode ownerDetail = readJson(mockMvc.perform(get("/api/v1/owner/conversations/" + id)
+                        .with(withXsrf(owner)))
+                .andExpect(status().isOk()).andReturn());
+        Map<String, Object> row = seedJdbc.queryForMap("SELECT status,control_state,processing_state,"
+                + "has_unread_for_owner FROM conversation WHERE id=?", UUID.fromString(id));
+        assertEquals("WAITING_STAFF", row.get("status"));
+        assertEquals("HUMAN_TAKEOVER", row.get("control_state"));
+        assertEquals("WAITING_HUMAN", row.get("processing_state"));
+        assertEquals(false, row.get("has_unread_for_owner"));
+        assertEquals("WAITING_STAFF", staffDetail.get("status").asText());
+        assertEquals("HUMAN_TAKEOVER", staffDetail.get("controlState").asText());
+        assertEquals("WAITING_HUMAN", staffDetail.get("processingState").asText());
+        assertEquals("WAITING_HUMAN", ownerDetail.get("processingState").asText());
+    }
+
+    @Test
+    void i2_initialStaffMessageDoesNotCountAsUnreadForOwner() throws Exception {
+        Auth cs = authenticateInternal(CS_USERNAME);
+        Auth owner = authenticateOwner("13800000001");
+        MvcResult created = createStaffConversation(cs, "i2-no-unread-init",
+                staffCreateBody(OWNER1, null, "PHONE", "电话咨询"));
+        assertEquals(201, created.getResponse().getStatus());
+        mockMvc.perform(get("/api/v1/owner/dashboard-summary").with(withXsrf(owner)))
+                .andExpect(status().isOk()).andExpect(result -> assertEquals(0,
+                        readJson(result).get("unreadMessageCount").asInt()));
+        assertEquals(false, seedJdbc.queryForObject("SELECT has_unread_for_owner FROM conversation WHERE id=?",
+                Boolean.class, UUID.fromString(readJson(created).get("id").asText())));
+    }
+
+    @Test
+    void i3_staffCreateHasNoAgentRunOrAutomatedFollowupMessage() throws Exception {
+        Auth cs = authenticateInternal(CS_USERNAME);
+        MvcResult created = createStaffConversation(cs, "i3-no-agent-side-effect",
+                staffCreateBody(OWNER1, null, "OTHER", "人工代业主记录"));
+        assertEquals(201, created.getResponse().getStatus());
+        UUID id = UUID.fromString(readJson(created).get("id").asText());
+        assertEquals(1, countRows("message", id));
+        assertEquals("STAFF", seedJdbc.queryForObject("SELECT sender_type FROM message "
+                + "WHERE conversation_id=?", String.class, id));
+        assertEquals(0, seedJdbc.queryForObject("SELECT count(*) FROM agent_run WHERE tenant_id=? "
+                + "AND payload->>'conversationId'=?", Integer.class, UUID.fromString(TENANT_A), id.toString()));
+        String conversationNeedle = "%" + id + "%";
+        assertEquals(0, seedJdbc.queryForObject("SELECT count(*) FROM workflow_task "
+                        + "WHERE tenant_id=? AND community_id=? AND (payload::text LIKE ? "
+                        + "OR business_key LIKE ? OR correlation_id LIKE ?)", Integer.class,
+                UUID.fromString(TENANT_A), UUID.fromString(COMMUNITY_A), conversationNeedle,
+                conversationNeedle, conversationNeedle), "新建客服会话不得创建 Outbox/自动派发任务");
+    }
+
+    @Test
+    void i5_staffCreateDoesNotCreateFirstResponseStatisticsSample() throws Exception {
+        Auth cs = authenticateInternal(CS_USERNAME);
+        String statDate = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).toString();
+        JsonNode before = readJson(mockMvc.perform(get("/api/v1/conversations/statistics")
+                        .param("statDate", statDate).with(withXsrf(cs)))
+                .andExpect(status().isOk()).andReturn());
+        MvcResult created = createStaffConversation(cs, "i5-statistics-no-owner-message",
+                staffCreateBody(OWNER1, UNIT1, "WECHAT", "业主未主动发起"));
+        assertEquals(201, created.getResponse().getStatus());
+        JsonNode after = readJson(mockMvc.perform(get("/api/v1/conversations/statistics")
+                        .param("statDate", statDate).with(withXsrf(cs)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(before.get("firstResponseSampleCount").asLong(),
+                after.get("firstResponseSampleCount").asLong());
     }
 
     // ---------- 客服补录：channel 必填 + 状态置 WAITING_OWNER ----------
@@ -791,6 +1540,257 @@ class ConversationIntegrationTest {
     }
 
     // ---------- 辅助 ----------
+
+    private void assertConcurrentSameKey(boolean differentBody) throws Exception {
+        Auth cs = authenticateInternal(CS_USERNAME);
+        String key = differentBody ? "c6-one-conflict" : "c5-one-replay";
+        String body = staffCreateBody(OWNER1, UNIT1, "PHONE", "同一幂等请求");
+        String competingBody = staffCreateBody(OWNER1, UNIT1, "PHONE", "竞争请求的不同内容");
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        Connection gate = openAdvisoryGate();
+        installConversationInsertAdvisoryGate(false);
+        try {
+            Future<MvcResult> winner = executor.submit(() -> createStaffConversation(cs, key, body));
+            awaitApplicationActivity("Lock", "advisory", "%INSERT INTO conversation%", "首个请求应停在业务写入点");
+            Future<MvcResult> competitor = executor.submit(() -> createStaffConversation(
+                    cs, key, differentBody ? competingBody : body));
+            awaitApplicationActivity("Lock", "transactionid", "%INSERT INTO idempotency_record%",
+                    "竞争请求应等待唯一键事务结果");
+            releaseAdvisoryGate(gate);
+
+            MvcResult winnerResult = winner.get(15, TimeUnit.SECONDS);
+            MvcResult competitorResult = competitor.get(15, TimeUnit.SECONDS);
+            assertEquals(201, winnerResult.getResponse().getStatus());
+            if (differentBody) {
+                assertEquals(409, competitorResult.getResponse().getStatus());
+                assertTrue(competitorResult.getResponse().getContentAsString().contains("IDEMPOTENCY_CONFLICT"));
+            } else {
+                assertEquals(201, competitorResult.getResponse().getStatus());
+                assertEquals("true", competitorResult.getResponse().getHeader("Idempotency-Replayed"));
+                assertEquals(readJson(winnerResult).get("id").asText(),
+                        readJson(competitorResult).get("id").asText());
+            }
+            assertEquals(1, countStaffCreatedConversations());
+            assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM idempotency_record "
+                    + "WHERE key LIKE 'createStaffConversation:v1:%'", Integer.class));
+        } finally {
+            releaseAdvisoryGateQuietly(gate);
+            dropTrigger("conversation", "test_23b_conversation_insert_gate");
+            executor.shutdownNow();
+            gate.close();
+        }
+    }
+
+    private MvcResult createStaffConversation(Auth auth, String key, String body) throws Exception {
+        return mockMvc.perform(post("/api/v1/conversations").with(withXsrf(auth))
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andReturn();
+    }
+
+    private MvcResult disableOwner(Auth auth, UUID ownerAccountId) throws Exception {
+        return mockMvc.perform(post("/api/v1/owner-accounts/" + ownerAccountId + "/disable")
+                        .with(withXsrf(auth))).andReturn();
+    }
+
+    private MvcResult terminateBinding(Auth auth, UUID bindingId) throws Exception {
+        return mockMvc.perform(post("/api/v1/bindings/" + bindingId + "/terminate")
+                        .with(withXsrf(auth)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"effectiveTo\":\"" + java.time.LocalDate.now() + "\","
+                                + "\"reason\":\"23.b concurrency matrix\"}"))
+                .andReturn();
+    }
+
+    private MvcResult rebindUnitToOwner(Auth auth, UUID unitId, UUID ownerAccountId) throws Exception {
+        return mockMvc.perform(post("/api/v1/units/" + unitId + "/bindings").with(withXsrf(auth))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ownerAccountId\":\"" + ownerAccountId + "\",\"isPrimaryPayer\":true}"))
+                .andReturn();
+    }
+
+    private String staffCreateBody(UUID ownerAccountId, UUID unitId, String channel, String content)
+            throws Exception {
+        String unit = unitId == null ? "" : ",\"unitId\":\"" + unitId + "\"";
+        return "{\"ownerAccountId\":\"" + ownerAccountId + "\"" + unit
+                + ",\"channel\":\"" + channel + "\",\"content\":"
+                + objectMapper.writeValueAsString(content) + "}";
+    }
+
+    private UUID bindingId(UUID ownerAccountId, UUID unitId) {
+        return seedJdbc.queryForObject("SELECT id FROM property_owner_binding WHERE tenant_id=? "
+                        + "AND owner_account_id=? AND unit_id=? AND effective_to IS NULL",
+                UUID.class, UUID.fromString(TENANT_A), ownerAccountId, unitId);
+    }
+
+    private Connection openAdvisoryGate() throws SQLException {
+        Connection connection = DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        try (Statement statement = connection.createStatement()) {
+            statement.executeQuery("SELECT pg_advisory_lock(232023)").close();
+        }
+        return connection;
+    }
+
+    private void releaseAdvisoryGate(Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement()) {
+            statement.executeQuery("SELECT pg_advisory_unlock(232023)").close();
+        }
+    }
+
+    private void releaseAdvisoryGateQuietly(Connection connection) {
+        try {
+            releaseAdvisoryGate(connection);
+        } catch (SQLException ignored) {
+            // 连接关闭时 PostgreSQL 会一并释放 session advisory lock。
+        }
+    }
+
+    private void awaitApplicationActivity(String waitType, String waitEvent, String queryPattern,
+                                          String description) throws InterruptedException {
+        Instant deadline = Instant.now().plus(Duration.ofSeconds(12));
+        while (Instant.now().isBefore(deadline)) {
+            Boolean found = seedJdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM pg_stat_activity "
+                            + "WHERE datname=current_database() AND usename='application_role' "
+                            + "AND wait_event_type=? AND (CAST(? AS text) IS NULL OR wait_event=CAST(? AS text)) "
+                            + "AND query ILIKE ?)",
+                    Boolean.class, waitType, waitEvent, waitEvent, queryPattern);
+            if (Boolean.TRUE.equals(found)) {
+                return;
+            }
+            Thread.sleep(20);
+        }
+        throw new AssertionError("等待 PostgreSQL 活动超时：" + description + "，query=" + queryPattern);
+    }
+
+    private void installConversationInsertAdvisoryGate(boolean withLockTimeout) {
+        String timeout = withLockTimeout ? "PERFORM set_config('lock_timeout', '200ms', true); " : "";
+        seedJdbc.execute("CREATE OR REPLACE FUNCTION test_23b_conversation_insert_gate_fn() RETURNS trigger "
+                + "LANGUAGE plpgsql AS $$ BEGIN " + timeout
+                + "PERFORM pg_advisory_xact_lock(232023); RETURN NEW; END $$");
+        seedJdbc.execute("CREATE TRIGGER test_23b_conversation_insert_gate BEFORE INSERT ON conversation "
+                + "FOR EACH ROW EXECUTE FUNCTION test_23b_conversation_insert_gate_fn()");
+    }
+
+    private void installOwnerUpdateAdvisoryGate() {
+        installUpdateAdvisoryGate("owner_account", "status", "test_23b_owner_update_gate",
+                "test_23b_owner_update_gate_fn");
+    }
+
+    private void installBindingUpdateAdvisoryGate() {
+        installUpdateAdvisoryGate("property_owner_binding", "effective_to", "test_23b_binding_update_gate",
+                "test_23b_binding_update_gate_fn");
+    }
+
+    private void installUpdateAdvisoryGate(String table, String column, String trigger, String function) {
+        seedJdbc.execute("CREATE OR REPLACE FUNCTION " + function + "() RETURNS trigger LANGUAGE plpgsql "
+                + "AS $$ BEGIN PERFORM pg_advisory_xact_lock(232023); RETURN NEW; END $$");
+        seedJdbc.execute("CREATE TRIGGER " + trigger + " AFTER UPDATE OF " + column + " ON " + table
+                + " FOR EACH ROW EXECUTE FUNCTION " + function + "()");
+    }
+
+    private int exerciseExactExpiryClaim(UUID tenantId, String key, String requestHash, String snapshot)
+            throws SQLException {
+        seedJdbc.execute("CREATE OR REPLACE FUNCTION test_23b_claim_at_exact_boundary(p_tenant uuid, p_key text, "
+                + "p_hash text, p_snapshot jsonb) RETURNS integer LANGUAGE plpgsql AS $$ "
+                + "DECLARE affected integer; BEGIN "
+                + "UPDATE idempotency_record SET expires_at=statement_timestamp() "
+                + "WHERE tenant_id=p_tenant AND key=p_key; "
+                + "INSERT INTO idempotency_record AS existing_record (tenant_id,key,request_hash,response,status,"
+                + "created_at,expires_at) VALUES (p_tenant,p_key,p_hash,NULL,'RUNNING',statement_timestamp(),"
+                + "statement_timestamp()+INTERVAL '24 hours') ON CONFLICT (tenant_id,key) DO UPDATE SET "
+                + "request_hash=EXCLUDED.request_hash,response=NULL,status='RUNNING',"
+                + "created_at=statement_timestamp(),expires_at=statement_timestamp()+INTERVAL '24 hours' "
+                + "WHERE existing_record.expires_at<=statement_timestamp(); "
+                + "GET DIAGNOSTICS affected=ROW_COUNT; "
+                + "UPDATE idempotency_record SET request_hash=p_hash,response=p_snapshot,status='COMPLETED',"
+                + "expires_at=statement_timestamp() WHERE tenant_id=p_tenant AND key=p_key; "
+                + "RETURN affected; END $$");
+        try (Connection connection = DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())) {
+            connection.setAutoCommit(false);
+            try (var statement = connection.prepareStatement("SELECT test_23b_claim_at_exact_boundary(?,?,?,?::jsonb)")) {
+                statement.setObject(1, tenantId);
+                statement.setString(2, key);
+                statement.setString(3, requestHash);
+                statement.setString(4, snapshot);
+                try (var result = statement.executeQuery()) {
+                    result.next();
+                    int claimed = result.getInt(1);
+                    connection.commit();
+                    return claimed;
+                }
+            } finally {
+                if (!connection.getAutoCommit()) {
+                    connection.rollback();
+                }
+            }
+        } finally {
+            seedJdbc.execute("DROP FUNCTION IF EXISTS test_23b_claim_at_exact_boundary(uuid,text,text,jsonb)");
+        }
+    }
+
+    private void dropTrigger(String table, String trigger) {
+        seedJdbc.execute("DROP TRIGGER IF EXISTS " + trigger + " ON " + table);
+        String function = switch (trigger) {
+            case "test_23b_owner_update_gate" -> "test_23b_owner_update_gate_fn";
+            case "test_23b_binding_update_gate" -> "test_23b_binding_update_gate_fn";
+            case "test_23b_fail_control_event" -> "test_23b_fail_control_event";
+            default -> "test_23b_conversation_insert_gate_fn";
+        };
+        seedJdbc.execute("DROP FUNCTION IF EXISTS " + function + "()");
+    }
+
+    private void assertNoStaffCreateWrites(String rawKey) {
+        assertEquals(0, seedJdbc.queryForObject("SELECT count(*) FROM idempotency_record "
+                + "WHERE tenant_id=? AND key LIKE 'createStaffConversation:v1:%'", Integer.class,
+                UUID.fromString(TENANT_A)), rawKey + " 幂等 claim 必须回滚");
+        assertEquals(0, seedJdbc.queryForObject("SELECT count(*) FROM conversation_control_event "
+                + "WHERE reason='STAFF_CONVERSATION_INIT'", Integer.class), rawKey + " 初始化事件必须回滚");
+        assertEquals(0, seedJdbc.queryForObject("SELECT count(*) FROM audit_event "
+                + "WHERE action='STAFF_CONVERSATION_CREATED'", Integer.class), rawKey + " 审计必须回滚");
+        assertEquals(0, seedJdbc.queryForObject("SELECT count(*) FROM message WHERE sender_type='STAFF'",
+                Integer.class), rawKey + " 首条消息必须回滚");
+    }
+
+    private int countStaffCreatedConversations() {
+        return seedJdbc.queryForObject("SELECT count(*) FROM audit_event "
+                + "WHERE action='STAFF_CONVERSATION_CREATED'", Integer.class);
+    }
+
+    private int countRows(String tableName, UUID conversationId) {
+        return seedJdbc.queryForObject("SELECT count(*) FROM " + tableName + " WHERE conversation_id=?",
+                Integer.class, conversationId);
+    }
+
+    private void insertRunningIdempotency(UUID tenantId, String key) {
+        seedJdbc.update("INSERT INTO idempotency_record (tenant_id,key,request_hash,response,status,"
+                        + "created_at,expires_at) VALUES (?,?,?,NULL,'RUNNING',statement_timestamp(),"
+                        + "statement_timestamp()+INTERVAL '24 hours')",
+                tenantId, key, "a".repeat(64));
+    }
+
+    private void lockSnapshotRow(Connection connection, String key) throws SQLException {
+        try (var statement = connection.prepareStatement(
+                "SELECT key FROM idempotency_record WHERE tenant_id=? AND key=? FOR UPDATE")) {
+            statement.setObject(1, UUID.fromString(TENANT_A));
+            statement.setString(2, key);
+            statement.executeQuery().close();
+        }
+    }
+
+    /** 获取行锁；若为本事务被牺牲的 40P01 死锁则回滚并返回 false（整体回滚、无部分写入）。 */
+    private boolean lockSnapshotRowOrRollback(Connection connection, String key) throws Exception {
+        try {
+            lockSnapshotRow(connection, key);
+            return true;
+        } catch (SQLException exception) {
+            if ("40P01".equals(exception.getSQLState())) {
+                connection.rollback();
+                return false;
+            }
+            throw exception;
+        }
+    }
 
     private JsonNode list(Auth auth, String query) throws Exception {
         MvcResult result = mockMvc.perform(get("/api/v1/conversations?" + query).with(withXsrf(auth)))

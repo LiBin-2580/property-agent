@@ -14,7 +14,8 @@ import {
 describe('owner conversation presentation', () => {
   it('maps conversation and processing states', () => {
     expect(conversationStatusLabel('WAITING_STAFF')).toBe('客服处理中')
-    expect(processingStateMessage('WAITING_HUMAN')).toBe('Agent 已转人工，物业人员将继续处理')
+    // 23.b D33：WAITING_HUMAN 使用不暗示 Agent 已转交的中性文案（既有断言随实现同步）
+    expect(processingStateMessage('WAITING_HUMAN')).toBe('等待物业人员处理')
   })
 
   it('keeps the transfer-to-human explanation visible after processing reaches RESULT', () => {

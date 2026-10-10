@@ -3,6 +3,7 @@ package com.propertyagent.server.identity.application;
 import com.propertyagent.server.identity.api.OwnerAccountBrief;
 import com.propertyagent.server.identity.api.OwnerAccountQueryService;
 import com.propertyagent.server.identity.api.OwnerAccountWriteService;
+import com.propertyagent.server.identity.api.StaffConversationOwnerEligibilityPort;
 import com.propertyagent.server.identity.api.OwnerUnitQueryService;
 import com.propertyagent.server.identity.domain.OwnerAccount;
 import com.propertyagent.server.identity.dto.OwnerAccountCreateRequest;
@@ -37,6 +38,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.security.SecureRandom;
 import java.sql.PreparedStatement;
@@ -69,7 +72,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 @Service
 public class OwnerAccountApplicationService implements OwnerAccountQueryService, OwnerAccountWriteService,
-        OwnerNotificationAccountPort {
+        OwnerNotificationAccountPort, StaffConversationOwnerEligibilityPort {
 
     private static final ZoneId STATISTICS_ZONE = ZoneId.of("Asia/Shanghai");
 
@@ -338,6 +341,16 @@ public class OwnerAccountApplicationService implements OwnerAccountQueryService,
     }
 
     // ---------- 只读（M2-2 / M2-3 既有） ----------
+
+    /** 23.b 资格持锁：与新会话写入处于同一事务，阻止停用与资格检查之间的竞态。 */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean lockActiveOwner(UUID tenantId, UUID communityId, UUID ownerAccountId) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("客服会话业主资格检查必须加入调用方事务");
+        }
+        return accountRepository.lockActiveForStaffConversation(tenantId, communityId, ownerAccountId);
+    }
 
     /** 查询单个业主账号（契约 GET /owner-accounts/{ownerAccountId}）。 */
     @Transactional(readOnly = true)

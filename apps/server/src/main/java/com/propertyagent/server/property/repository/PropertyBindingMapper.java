@@ -18,6 +18,15 @@ import java.util.UUID;
 @Mapper
 public interface PropertyBindingMapper extends BaseMapper<PropertyOwnerBinding> {
 
+    /** 23.b 锁定该双域内尚未终止的业主-房屋绑定。 */
+    @Select("SELECT id FROM property_owner_binding WHERE tenant_id = #{tenantId} "
+            + "AND community_id = #{communityId} AND owner_account_id = #{ownerAccountId} "
+            + "AND unit_id = #{unitId} AND effective_to IS NULL FOR SHARE")
+    UUID lockCurrentOwnerBindingForStaffConversation(@Param("tenantId") UUID tenantId,
+                                                     @Param("communityId") UUID communityId,
+                                                     @Param("ownerAccountId") UUID ownerAccountId,
+                                                     @Param("unitId") UUID unitId);
+
     @Select("""
             <script>
             SELECT * FROM property_owner_binding

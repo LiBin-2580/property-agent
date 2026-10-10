@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 领域模型
 status: Active
-version: 1.1.15
+version: 1.1.18
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-10-08
+last_updated: 2026-10-09
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 领域实体、关系与术语
@@ -115,7 +115,9 @@ related_documents:
 
 业务处理状态：`OPEN → WAITING_OWNER | WAITING_STAFF | RESOLVED`，新消息可使 `WAITING_*` 或 `RESOLVED` 返回 `OPEN`。
 
-Conversation 底层控制状态独立记录：`AGENT_ACTIVE ↔ HUMAN_TAKEOVER`。`AgentControl` 的暂停状态是叠加事实，不覆盖底层状态；客服 Agent scope、Owner scope 或 Conversation scope 任一适用范围处于 `PAUSED`，该 Conversation 的有效 `agentPaused` 即为 true。客服管理列表/统计的 `controlState=PAUSED` 筛选按有效暂停判断，响应分别返回底层 `controlState` 与 `agentPaused`。人工接管或任一适用范围暂停时，Agent 不得执行该范围内写操作。
+Conversation 底层控制状态独立记录：`AGENT_ACTIVE ↔ HUMAN_TAKEOVER`。控制事件记录真实状态转换；**初始化例外（B04-D31）**：员工新建会话在同一事务内追加一条 `HUMAN_TAKEOVER → HUMAN_TAKEOVER` 初始化控制事实（操作人为创建员工，原因为固定初始化标识），该事实仅表示会话以人工接管态初始化，不是真实状态转换，不得伪造 `AGENT_ACTIVE` 前态；除该初始化场景外不允许 `state_from = state_to`。`AgentControl` 的暂停状态是叠加事实，不覆盖底层状态；客服 Agent scope、Owner scope 或 Conversation scope 任一适用范围处于 `PAUSED`，该 Conversation 的有效 `agentPaused` 即为 true。客服管理列表/统计的 `controlState=PAUSED` 筛选按有效暂停判断，响应分别返回底层 `controlState` 与 `agentPaused`。人工接管或任一适用范围暂停时，Agent 不得执行该范围内写操作。`humanTakeoverCount` 等统计按 Conversation 当前底层控制状态计算，不按控制事件行数计算。
+
+**23.b 四字段初态（B04-D32 已批准，2026-10-09）**：员工新建会话创建事务显式初始化 `processingState=WAITING_HUMAN`、`hasUnreadForOwner=false`，与 `WAITING_STAFF`/`HUMAN_TAKEOVER` 四字段一起提交（不沿数据库默认 RESULT 或员工发送路径置 true）；首条 STAFF 消息为线下诉求补录，不是发给业主的新答复，不产生未读或 AgentRun。processingState 表示等待人工，不证明 Agent 曾转交；后续真实 STAFF/AGENT 回复及业主已读沿现有规则，不追改历史会话。管理/业主详情返回实际 WAITING_HUMAN，默认 RESULT 不得代替显式赋值；新会话无 OWNER 入站时不进入 07.b 日期 cohort。小程序 WAITING_HUMAN 误导性文案"Agent 已转人工"按 **B04-D33** 改为中性"等待物业人员处理"，纳入 23.b 实施范围并补定向测试（本轮只改文档，不改小程序代码）。
 
 ### `STATE-NOT-001` 业主站内公告批次
 
@@ -263,7 +265,7 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 18. `INV-018`：C10 导出只允许 ROLE-001 访问当前可信 Tenant/Community 内的 AuditEvent；一次请求完整返回至多 10,000 行，不产生部分文件。字段严格受 BR-032 白名单约束并执行 CSV 公式防护。导出操作审计必须先提交成功才允许发送文件；审计失败不得向调用方返回 CSV。导出文件不在服务器持久化。
 19. `INV-019`：C05 Case 只允许 ROLE-001 读取处置字段并执行写操作；Tenant/Community 来自可信身份，Case 到 AuditEvent 和内部账号的引用由包含 Tenant/Community 的复合外键及 FORCE RLS 隔离。一个源 AuditEvent 最多一个 Case。创建、认领、转派、关闭和重开每个有效变更只写一条指定 `OPERATIONS/SUCCESS` AuditEvent，并与 Case 原子提交；写拒绝审计沿用独立事务（Case 读取被拒不写），普通校验/版本/状态冲突不新增拒绝事件。AuditEvent 不可变；V1 不自动创建、批量、Agent 写或物理删除/清理 Case。
 
-20. `INV-020`：员工新建 Conversation 仅限 ROLE-001/002 在各自当前客服数据域操作；目标 OwnerAccount 必须 ACTIVE 且位于可信 Tenant/Community。可选 PropertyUnit 必须有该账号当前有效绑定。Conversation 与首条 STAFF Message 及成功审计同事务提交，初态为 WAITING_STAFF/HUMAN_TAKEOVER，默认不触发 Agent；来源不得为 OWNER_WEB。Idempotency-Key 同键同载荷返回原资源，同键异载荷冲突。
+20. `INV-020`：员工新建 Conversation 仅限 ROLE-001/002 在各自当前客服数据域操作；目标 OwnerAccount 必须 ACTIVE 且位于可信 Tenant/Community。可选 PropertyUnit 必须有该账号当前有效绑定。Conversation、首条 STAFF Message、初始化控制事实（`HUMAN_TAKEOVER → HUMAN_TAKEOVER`，操作人=创建员工，原因=固定初始化标识，见 STATE-CS-001）及成功审计同事务提交，初态为 WAITING_STAFF/HUMAN_TAKEOVER，默认不触发 Agent；来源不得为 OWNER_WEB。Idempotency-Key 同键同载荷返回原资源，同键异载荷冲突。历史结果重放（B04-D30）：原请求已成功且原 Key 在保留期内时，即使业主随后停用或绑定终止仍可重放首次结果，但须先验证当前员工角色、可信 Tenant/Community 与原会话当前可见性，不可见不得返回历史响应敏感信息；重放仅返回原始快照，不重新创建 Conversation/Message/控制事件/审计；新 Key 或过期 Key 重新校验 ACTIVE 业主及有效绑定。
 21. `INV-021`：客服转单只允许 OPEN/WAITING_STAFF Conversation；HUMAN_TAKEOVER/PAUSED 不阻止人工操作。sourceMessage 必须属于该会话且发送方为 OWNER 或 STAFF 人工消息，AGENT/系统消息不可作为工单来源。服务端校验会话、Message、OwnerAccount、PropertyUnit、WorkOrder 与可信 Tenant/Community 归属匹配。每个 WorkOrder 至多有一个来源关系，每个 source Message 至多创建一个 WorkOrder；WorkOrder、显式来源关系与成功 AuditEvent 原子提交，且不得复制完整 Conversation/Message 内容。新 Idempotency-Key 转同一 source Message 时，按 B01 规范化字段 `unitId`、`category`、`description`、`contactPhone` 比较首次关联时固定的原始请求指纹：字段一致返回既有 WorkOrder，任一字段不同返回 409 `DUPLICATE_KEY` 并指出既有 WorkOrder；同一幂等语义域内同 Key 异载荷优先返回 409 `IDEMPOTENCY_CONFLICT`。后续 WorkOrder 可变字段不得改变该比较结果，指纹物理存储形式待设计 Review。此操作经公开 WorkOrder 模块应用边界沿用 B01 建单规则，不走 Agent 私有入口。
 22. `INV-022`：单次知识文件导入至多创建一条 DRAFT KnowledgeArticle 和对应来源元数据；上传永不自动发布或覆盖已有条目，只有人工显式发布的内容可进入 Agent 检索。原件自 DRAFT 创建时间起保留 90 天后删除，非敏感来源元数据与审计保留；正文不得进入 AuditEvent 或应用日志。扫描能力未验证前不得受理解析。导入处理的 sync/async 状态与物理模型留待设计 Review，不从文件上传事实推导新状态机。
 23. `INV-023`：客服/知识分析只聚合有持久事实支撑的记录。客服首响样本按上海时区 Conversation 最早 OWNER 入站消息的日期归组；只计入 `asOf` 前已发生的首条人工 STAFF 回复，回复跨日时仍回填至来源消息日期，排除 AGENT。首响以中位数汇总并返回样本数；B04 的 Intent 主题指标单独显示 unavailable，不阻断其他统计。11.b Phase 3 于 2026-10-08 批准搜索优先：热门文章/主题分析 operation、命中率、检索遥测和历史引用回填 Deferred，热门区仅 ROLE-001 明确 unavailable。原热门需求并未实现；未来恢复须证明最终回复关联、完整持久引用、引用时 PUBLISHED 与分类时态，不得从当前文章状态或不完整发布事件反推。任何分析不得推断、补造或以部分排行/0冒充可靠事实；聚合不暴露原始检索词、业主/会话/消息标识或正文，也不引入客服个人排名。不新增实体/状态/写操作。
@@ -354,3 +356,7 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 - 2026-10-04：负责人确认 B04-D21～D24，细化 INV-021 的原始请求指纹比较及幂等冲突优先级，并在 INV-023 冻结上海日期 cohort/跨日首响回填、Intent 主题暂缓、检索命中率不纳入 B04 与引用覆盖不足时热门指标不可用（v1.1.13）。
 - 2026-10-05：负责人确认 B04-D26：STATE-CS-001 明确 Conversation 底层接管状态与客服 Agent/Owner/Conversation scope 的 AgentControl PAUSED overlay 独立；有效暂停不覆盖底层状态（v1.1.14）。
 - 2026-10-08：传播11.b负责人B01～B03批准设计：Phase3搜索优先，category精确输入/本页建议，共谓词/稳定分页/只读REPEATABLE_READ/安全错误；热门operation等Deferred，搜索未实施、Coding Ready未批准（v1.1.15）。
+- 2026-10-09：负责人确认 B04-D30/D31（23.b）：STATE-CS-001 增加 HUMAN_TAKEOVER→HUMAN_TAKEOVER 初始化控制事实（操作人=创建员工、原因=固定标识，非真实转换、不伪造 AGENT_ACTIVE 前态，统计按底层状态不按事件行数）；INV-020 补初始化控制事实同事务提交与历史结果重放授权顺序（v1.1.16）。
+
+- 2026-10-09：23.b Changes Required定向修订：补processingState/hasUnreadForOwner待复审初始化方案及小程序消费冲突，D30/D31批准范围不变（v1.1.17）。
+- 2026-10-09：负责人二轮 Review 确认 B04-D32/D33：23.b 四字段初态（WAITING_STAFF/HUMAN_TAKEOVER/WAITING_HUMAN/hasUnreadForOwner=false）转已批准，小程序 WAITING_HUMAN 文案按 D33 改"等待物业人员处理"并纳入实施范围（v1.1.18）。

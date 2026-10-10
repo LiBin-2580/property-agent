@@ -1,0 +1,106 @@
+diff --git a/docs/reviews/P016-B04-23b-child-spec-v0.4.0.snapshot.md b/docs/reviews/P016-B04-23b-child-spec-v0.4.1.snapshot.md
+index 3f9701f..de1621f 100644
+--- a/docs/reviews/P016-B04-23b-child-spec-v0.4.0.snapshot.md
++++ b/docs/reviews/P016-B04-23b-child-spec-v0.4.1.snapshot.md
+@@ -1,5 +1,5 @@
+ # 任务级 Child Spec：P016-B04-23.b 员工新建客服会话
+-> 状态：二轮负责人 Review 通过（附文档同步条件，本轮已同步）；Design Ready=是、Coding Ready=是，实施未授权 | v0.4.0 | 2026-10-09
++> 状态：负责人基于 v0.4.0 独立 Review=Pass，Design Ready=是、Coding Ready=是；本轮校正 M2 实施事实与进度，不改变已批准业务语义。正式实施授权仅限 23.b，M1/M2 已完成，M3 未开始 | v0.4.1 | 2026-10-09
+ 
+ ## 目标、范围与关联
+ 
+@@ -7,8 +7,8 @@
+ - 目标：让有权客服从管理端为物业人员收到的线下或其他渠道诉求建立真实 Conversation 和首条 Message。
+ - 范围：发起角色、目标业主与房屋选择、来源渠道、首条消息、初始状态（含初始化控制事实）、Agent 触发、审计、幂等（含历史结果重放）和页面状态。
+ - Out of Scope：业主端代登录/冒充、绕过 OwnerAccount 直接创建未知客户实体、短信/微信外部发送、23.c 工单关联。
+-- 依赖证据：P015 v1.2.3 标记 23.b Not Ready；Active FR-CS-002/009/014、PAGE-CS-001/002、STATE-CS-001、INV-020；当前管理端有 list/get/message/takeover/release，OpenAPI 已有 `createStaffConversation` 草案但 Java 服务和页面尚未实现。现有 conversation.owner_account_id 为非空外键、unit_id 可空；OwnerConversationCreateRequest 的 OWNER_WEB 来源与业主登录上下文专用，不能拿来给员工冒用。
+-- 修订说明：v0.1.0 的两个待决问题已由负责人于 2026-10-09 批准（D30/D31），v0.2.0 送审结论 Changes Required；v0.3.0 定向修订长度/初始化字段/清理/C9/证据追溯后再次送审。**v0.4.0：负责人二轮独立 Review 结论为"设计方案附文档同步条件通过"，五项确认登记为 B04-D32～D36**（四字段初态、小程序文案、清理方案原则批准、5 分钟边界、91 字符/隔离/C9 方向确认），本版将全部"待复审"转为已批准并同步文档；C8/C9/R1～R6 运行结果仍须实施阶段取得。
++- 依赖证据：P015 v1.2.3 标记 23.b Not Ready；Active FR-CS-002/009/014、PAGE-CS-001/002、STATE-CS-001、INV-020；管理端已有 list/get/message/takeover/release，OpenAPI `createStaffConversation` 已进入 v1.1.42，M2 Java 创建事务链已完成，管理端页面仍待 M3。现有 conversation.owner_account_id 为非空外键、unit_id 可空；OwnerConversationCreateRequest 的 OWNER_WEB 来源与业主登录上下文专用，不能拿来给员工冒用。
++- 修订说明：v0.1.0 的两个待决问题已由负责人于 2026-10-09 批准（D30/D31），v0.2.0 送审结论 Changes Required；v0.3.0 定向修订长度/初始化字段/清理/C9/证据追溯后再次送审。**v0.4.0：负责人二轮独立 Review 结论为"设计方案附文档同步条件通过"，五项确认登记为 B04-D32～D36**（四字段初态、小程序文案、清理方案原则批准、5 分钟边界、91 字符/隔离/C9 方向确认），本版将全部"待复审"转为已批准并同步文档；C8/C9/R1～R6 运行结果仍须实施阶段取得。**v0.4.1 仅校正 D33/D34/D35 的交叉引用，不改变 v0.4.0 已批准规则。**
+ 
+ ## 业务与安全语义
+ 
+@@ -89,7 +89,7 @@ hex64 = SHA-256(UTF-8(canonicalJson(["v1", tenantId, communityId, "STAFF", actor
+ - 命名空间数组含可信双域、actor、operationId、原始 Key；SHA-256 不是绝对无碰撞证明。C8 必须覆盖12条写路径/11组Key派生、billing四operation、Agent外层/内层和原始Key边界；现有公共/内部调用链有变化时重审。**C8/C9/R1～R6 的运行结果须在实施阶段取得，不得标为已通过（B04-D36）。**
+ - 不改旧 writer、claim SQL、清理行为；23.b 不用 DuplicateKeyException 捕获冲突，也不用 deleteExpired 广域清理；不照搬缺 channel 的旧消息指纹。
+ 
+-### 响应快照物理清理方案（B04-D33 原则批准、B04-D35 边界澄清）
++### 响应快照物理清理方案（B04-D34 原则批准、B04-D35 边界澄清）
+ 
+ **责任模块 customerservice**；拟新增 `customerservice/application/StaffConversationIdempotencyRetentionService.java`（事务清理）、`StaffConversationIdempotencyRetentionScheduler.java`（调度），扩展本模块 ConversationIdempotencyMapper。不依赖后续用户请求、importjob 的惰性清理或新 Migration，不改其他模块 writer。
+ 
+@@ -133,7 +133,7 @@ claim 与建会话、消息、初始化控制事件、审计、COMPLETED 响应
+ 
+ 1. Controller 完成协议校验（未知字段拒绝、content/channel/Key 边界）；服务层通过 `CurrentActorService` 再校验内部身份/ROLE-001/002 与可信上下文一致性（actor ID 与 TenantContext.operatorId 一致，禁止请求体 senderId）。跨模块只用公开端口：customerservice 不引用 identity/property 的 Repository/domain。
+ 2. **identity.api 新增用途明确的资格持锁端口**（`StaffConversationOwnerEligibilityPort`），内部 Mapper 对 `owner_account` 使用 **FOR SHARE**（`FOR KEY SHARE` 不够：非键 `status` 更新可能不被挡住），按可信 tenant/community/id 找行并检查 ACTIVE；返回资格摘要，不返回跨模块实体。
+-3. `unitId` 不为空时，**property.api 新增 `StaffConversationUnitEligibilityPort`**，对房屋与绑定行 FOR SHARE，显式校验 tenant/community/unit/owner 与 `effective_to IS NULL`。`unitId` 为空时仍必须检查并锁定 ACTIVE 账号，不要求它一定拥有房屋。
++3. `unitId` 不为空时，**property.api 新增 `StaffConversationPropertyEligibilityPort`**，对房屋与绑定行 FOR SHARE，显式校验 tenant/community/unit/owner 与 `effective_to IS NULL`。`unitId` 为空时仍必须检查并锁定 ACTIVE 账号，不要求它一定拥有房屋。
+ 4. 查询与锁都加入创建事务（同一 DataSource、同一连接），**不用 REQUIRES_NEW**，不在端口返回时释放锁。资格端口必须走 `TenantSqlInterceptor` 注入的可信 Tenant/Community 事务局部 RLS 参数链路（不得假定裸 JdbcTemplate 自动注入）；RLS 验证用 `application_role`，不用 superuser（否则假阳性）。
+ 5. **竞态语义**（本轮源码核查结论，见 Review 报告证据）：
+    - 现有 `OwnerAccountApplicationService.disableOwnerAccount`（@Transactional，普通读 + update）、`PropertyLedgerApplicationService.terminateBinding`/`updateBinding`/`createBinding`+`endPrimaryPayer` 均为普通读 + 条件 update（版本控制），无显式资格锁。
+@@ -150,7 +150,7 @@ claim 与建会话、消息、初始化控制事件、审计、COMPLETED 响应
+ - 不修改 V10 Migration；`state_from/state_to VARCHAR(20) NOT NULL` 足够容纳。
+ 
+ 
+-### processingState / hasUnreadForOwner 初始化（B04-D32 已批准、B04-D33 文案变更已批准）
++### processingState / hasUnreadForOwner 初始化（B04-D32 已批准；B04-D33 仅批准小程序文案）
+ 
+ 23.b创建事务必须显式写 `processingState=WAITING_HUMAN`、`hasUnreadForOwner=false`，不沿数据库默认RESULT或员工发送路径置true。含义：线下诉求等待人工处理，初始STAFF消息是补录，不是给业主的新回复；不表示Agent已经运行或转交。该规则仅针对23.b初建，不修改后续正常STAFF/AGENT回复置未读、业主查看清未读的规则，也不追改历史会话。
+ 
+@@ -180,21 +180,21 @@ claim 与建会话、消息、初始化控制事件、审计、COMPLETED 响应
+ ## 契约与实现影响
+ 
+ - 产品文档传播：已写入 PRD FR-CS-014/BR-037/AC-050、PAGE-CS-001、Domain Model（INV-020/STATE-CS-001）和 Agent Spec；本轮按 D30/D31 更新 PRD 重放规则、Domain Model 初始化控制事实、System Design §9.1 物理键规则、OpenAPI 重放语义、Quality 测试口径与 Traceability 阻塞描述。
+-- OpenAPI、生成 Client 与错误模型：`POST /conversations` (`createStaffConversation`) 已存在；本轮补 description 的重放授权顺序（D30）、404 隐藏语义、`Idempotency-Replayed` 头说明；不改路径/方法/请求响应结构。生成 Client 仅在契约修订后按仓库生成命令更新（本轮未生成）。
++- OpenAPI、生成 Client 与错误模型：`POST /conversations` (`createStaffConversation`) 已存在；本轮补 description 的重放授权顺序（D30）、404 隐藏语义、`Idempotency-Replayed` 头说明；不改路径/方法/请求响应结构。M2 已按仓库命令生成 Client 并重复生成核验 SHA-256 稳定；`check:client` 与 HEAD 比较因批准中的 OpenAPI/生成代码工作区差异退出 1，详细状态见受跟踪实现 manifest。
+ - Backend / Frontend：见「文件清单与实施顺序」；表单不暴露可信 Tenant/Community/senderId。
+ - Database / Migration / 存量数据：复用既有 `idempotency_record` 与 `conversation_control_event`，**不新增 Migration**；不修改 V7/V10。
+ - 权限及审计实现：SecurityConfig 现有 conversations 路径 ROLE-001/002 matcher 已覆盖，原则上只补测试；审计 `CUSTOMER_SERVICE/STAFF/SUCCESS/STAFF_CONVERSATION_CREATED`、objectType=conversation、objectId/correlationId=conversationId、context 白名单（ownerAccountId、可选 unitId、channel、messageId），`AuditEventService.append` 同事务，不用 appendIsolated。
+ 
+-## 文件清单与实施顺序（全部待独立实施授权；文件名为建议名）
++## 文件清单与实施顺序（正式授权仅限 23.b；M2 路径按实际实现校准）
+ 
+ **顺序 M2（契约与后端，编码授权后）：**
+ 
+ 1. `docs/06-api-contract.yaml`（已在本轮文档阶段修订）→ 生成 Client `packages/api-client`。
+-2. `customerservice/dto/StaffConversationCreateRequest.java`、`customerservice/application/StaffConversationCreateService.java`（独立创建应用服务：insert Conversation + STAFF Message + 初始化控制事件 + 审计 + 幂等完成，同事务）。
+-3. 新增 `customerservice/application/StaffConversationIdempotencyRetentionService.java`、`StaffConversationIdempotencyRetentionScheduler.java`；`customerservice/repository/ConversationIdempotencyMapper.java`（扩展原子 claim/complete/deleteRunningIfMatch 语义）、`IdempotencyRepository.java`/`IdempotencyRepositoryImpl.java`（新增原子 claim 方法，不改旧 messages 语义）、`customerservice/application/StaffConversationIdempotencyCodec.java`（物理键/指纹规范化）。
+-4. `identity/api/StaffConversationOwnerEligibilityPort.java`、`identity/application/StaffConversationOwnerEligibilityService.java`、`identity/repository/OwnerAccountMapper.java`（FOR SHARE 资格查询；按需改 Repository 接口/实现）。
+-5. `property/api/StaffConversationUnitEligibilityPort.java`、`property/application/StaffConversationUnitEligibilityService.java`、`property/repository/PropertyBindingMapper.java`、`PropertyUnitMapper.java`（FOR SHARE + 显式双域 + effective_to IS NULL）。
+-6. `customerservice/controller/ConversationController.java`（根 POST 接线）。
++2. `customerservice/dto/StaffConversationCreateRequest.java`、`customerservice/application/StaffConversationCreateApplicationService.java`（JsonNode 精确字段校验；创建 Conversation + STAFF Message + 初始化控制事件 + 审计 + 幂等完成，同事务）。
++3. 新增 `customerservice/application/StaffConversationIdempotencyRetentionService.java`、`StaffConversationIdempotencyRetentionScheduler.java`；`customerservice/repository/ConversationIdempotencyMapper.java`（专属原子 claim/reclaim/complete/delete 语义）；`customerservice/application/StaffConversationIdempotencyCodec.java`（物理键/指纹规范化）。不修改通用 `IdempotencyRepository` 或其他 writer。
++4. `identity/api/StaffConversationOwnerEligibilityPort.java`、`identity/application/OwnerAccountApplicationService.java`、`identity/repository/OwnerAccountMapper.java`、`OwnerAccountRepository.java`/`OwnerAccountRepositoryImpl.java`（现有应用服务实现 MANDATORY 资格持锁端口，FOR SHARE + ACTIVE + 显式双域）。
++5. `property/api/StaffConversationPropertyEligibilityPort.java`、`property/application/StaffConversationPropertyEligibilityService.java`、`property/repository/PropertyBindingMapper.java`、`PropertyUnitMapper.java`（FOR SHARE + 显式双域 + effective_to IS NULL）。
++6. `customerservice/controller/ConversationController.java`（根 POST 接线、初次/重放均 201、Idempotency-Replayed 头）。
+ 7. Conversation/Message/ControlEvent 既有仓库复用；若新查询/行数断言需要，再明确列入并重新 Review。
+ 8. `config/SecurityConfig.java` 原则上不改（现有 matcher 覆盖），只补测试。
+ 
+@@ -270,20 +270,24 @@ claim 与建会话、消息、初始化控制事件、审计、COMPLETED 响应
+ 
+ - Gap Ready：是。
+ - **Design Ready：是（2026-10-09 负责人二轮独立 Review "设计方案附文档同步条件通过"，文档同步已完成）**——D07/D08/D20/D30～D36 全部批准并传播；业务规则、权限、状态、异常、幂等、清理与验收口径已确定。
+-- **Coding Ready：是（设计与门禁就绪）**——六维 Review 通过、Coding Readiness 全项满足、无未关闭的产品语义 Blocking。**实施授权：无**（负责人明确"当前尚不授权编码"，授权须单独取得，不与 Ready 混同）。
++- **Coding Ready：是（设计与门禁就绪）**——六维 Review 通过、Coding Readiness 全项满足、无未关闭的产品语义 Blocking。负责人已于 2026-10-09 对批准依据 Child v0.4.0、Design Review v0.4.0、ExecPlan v0.3.0 及 B04-D07/D08/D20/D30～D36 完成独立 Review=Pass，并正式授权 Phase 4 **仅 23.b** 实施；该授权不含 21.b、23.c、Migration、Commit、Push、PR、Merge 或归档。
+ - 已解除 Blocker：
+   - ~~初始化与已有控制操作衔接~~ → D31 批准初始化控制事件方案，消费者已全量核对。
+   - ~~完成后重放的授权顺序~~ → D30 批准：指纹→角色/双域→会话可见性→快照重放；新 Key/过期 Key 重新校验 ACTIVE。
+   - ~~processingState/hasUnreadForOwner 及小程序消费冲突~~ → D32 批准四字段初态；D33 批准小程序文案变更纳入实施范围。
+-  - ~~响应快照物理清理方案待审~~ → D33 原则批准（envelope/60 秒/1000 行/SKIP LOCKED/5 分钟目标）、D35 边界澄清（在线 DB 目标≠WAL/备份擦除；可信双域上下文、配置缺失安全失败）。
++  - ~~响应快照物理清理方案待审~~ → D34 原则批准（envelope/60 秒/1000 行/SKIP LOCKED/5 分钟目标）、D35 边界澄清（在线 DB 目标≠WAL/备份擦除；可信双域上下文、配置缺失安全失败）。
+   - ~~物理 Key 长度与 writer 隔离~~ → D36 确认 91 字符、隔离方案与 C9 设计方向。
+ - 实施期验收事项（非设计 Blocking，运行结果须实施阶段取得，不得预标通过，D36）：C1～C12（含 C8 writer 交叉、C9 同 Key 24h 边界）、R1～R6 清理验收、I1～I5 初始化验收、真实 PostgreSQL 并发实测与 5000 积压/恢复负载验证。
+-- 本计划不授权实现。Phase 3 前置已满足（11.b 于 2026-10-09 收口）；实施仍需单独授权。
++- Phase 3 前置已满足（11.b 于 2026-10-09 收口）。当前正式授权仅覆盖 23.b；M1/M2 已完成，M3 尚未开始。C8/C9/R1～R6/I1～I5 运行结果仍须后续实施阶段取得，不能因 Coding Ready 或授权提前标记通过。
+ 
+ ## v0.4.0 二轮 Review 同步记录
+ 
+ 2026-10-09：负责人二轮独立 Review"设计方案附文档同步条件通过，尚不授权编码"，五项确认登记 B04-D32～D36 并传播：四字段初态、小程序"等待物业人员处理"文案变更纳入范围（本轮只改 Spec）、清理方案原则批准、5 分钟边界澄清（在线 DB≠WAL/备份）、91 字符/writer 隔离/C9 方向确认且 C8/C9/R1～R6 运行结果须实施期取得。全部"待复审"转已批准；六维 Review 与 Coding Readiness 重跑，未运行新增测试。
+ 
++## v0.4.1 编号勘误与实施状态
++
++2026-10-09：仅校正决策引用：B04-D33=小程序 WAITING_HUMAN 中性文案；B04-D34=customerservice 响应快照清理方案；B04-D35=在线数据库清理目标边界及可信双域上下文。该勘误不改变负责人基于 v0.4.0 的独立 Review 结论或任何业务语义。负责人已正式授权 Phase 4 23.b 实施，范围限本 Child；M1/M2 完成、M3 未开始。21.b、23.c 不在授权范围。
++
+ ## v0.3.0 定向修订记录
+ 
+ 2026-10-09：负责人独立 Review=Changes Required；91字符及全部writer重算、7模块/11组Key路径/12条写路径、WAITING_HUMAN/false和小程序消费冲突、物理清理R1～R6、同Key24h矩阵C9及Review证据快照补齐。新增清理/初始化测试规划，不运行或声称其通过；编码未授权。

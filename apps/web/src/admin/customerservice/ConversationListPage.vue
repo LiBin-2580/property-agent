@@ -4,7 +4,9 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { listConversations, getConversationStatistics, type ConversationStatus, type ConversationControlStateFilter, type ConversationSummaryResponse, type ConversationStatisticsResponse } from '@property-agent/api-client'
 import { errorMessage } from '@/shared/api/errors'
+import { useAuthStore } from '@/stores/auth'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
+import StaffConversationCreateDialog from './StaffConversationCreateDialog.vue'
 import { buildSummaryStats, buildSourceSlices, buildStatsMeta } from './conversationStats'
 
 const STATUS_TEXT: Record<string, string> = {
@@ -34,6 +36,9 @@ const CONTROL_TAG: Record<string, 'info' | 'warning'> = {
 }
 
 const router = useRouter()
+const auth = useAuthStore()
+const createDialogVisible = ref(false)
+const canCreateStaffConversation = computed(() => auth.hasAnyRole(['ROLE-001', 'ROLE-002']))
 
 const loading = ref(false)
 const statsLoaded = ref(false)
@@ -144,17 +149,25 @@ onMounted(load)
         <h1 class="page-title">对话列表</h1>
         <p class="page-description">查看与管理业主会话，及时响应业主需求，提升服务质量。</p>
       </div>
-      <el-popover placement="bottom-end" :width="420" trigger="click">
-        <template #reference><el-button link type="primary">状态说明</el-button></template>
-        <div class="status-help">
-          <p><b>待处理：</b>新对话或等待态收到业主新消息，需要 Agent 或客服处理。</p>
-          <p><b>等待业主：</b>Agent 或客服已回答，等待业主继续反馈。</p>
-          <p><b>客服处理中：</b>Agent 已转人工或需要客服补充处理。</p>
-          <p><b>已解决：</b>当前问题已经结束；收到业主新消息后回到“待处理”。</p>
-          <p><b>接管状态：</b>人工接管或暂停时，Agent 不执行写操作。</p>
-        </div>
-      </el-popover>
+      <div class="page-actions">
+        <el-button v-if="canCreateStaffConversation" type="primary" @click="createDialogVisible = true">新建会话</el-button>
+        <el-popover placement="bottom-end" :width="420" trigger="click">
+          <template #reference><el-button link type="primary">状态说明</el-button></template>
+          <div class="status-help">
+            <p><b>待处理：</b>新对话或等待态收到业主新消息，需要 Agent 或客服处理。</p>
+            <p><b>等待业主：</b>Agent 或客服已回答，等待业主继续反馈。</p>
+            <p><b>客服处理中：</b>Agent 已转人工或需要客服补充处理。</p>
+            <p><b>已解决：</b>当前问题已经结束；收到业主新消息后回到“待处理”。</p>
+            <p><b>接管状态：</b>人工接管或暂停时，Agent 不执行写操作。</p>
+          </div>
+        </el-popover>
+      </div>
     </header>
+
+    <StaffConversationCreateDialog
+      v-model="createDialogVisible"
+      @created="openDetail"
+    />
 
     <div class="stats-region" :aria-busy="statsLoading">
       <div class="stats-toolbar">
@@ -318,6 +331,8 @@ onMounted(load)
   align-items: flex-end;
   gap: var(--spacing-4);
 }
+
+.page-actions { display: flex; align-items: center; gap: var(--spacing-2); }
 
 .page-title {
   margin: var(--spacing-1) 0;

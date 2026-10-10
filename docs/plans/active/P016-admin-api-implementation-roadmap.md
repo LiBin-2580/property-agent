@@ -2,12 +2,12 @@
 title: 管理端 API 实施分批路线图
 plan_id: P016
 status: Active
-version: 0.9.67
+version: 0.9.75
 owner: 李彬
 reviewers:
   - 曾旭辉
 created_at: 2026-09-28
-last_updated: 2026-10-08
+last_updated: 2026-10-10
 scope:
   - 基于已 Review 通过的 P015，将保留的 P014 API Candidate 按业务域和依赖关系规划实施批次与顺序
   - 标出分类、Ready 状态、跨批次依赖、影响范围与验证重点
@@ -172,15 +172,15 @@ source_of_truth_for:
   | 1 既有交互基线 | 回归 `07.a/11.a/21.a/23.a D` 的会话、文章创建/发布与客服消息；不重复已有 CRUD/接线 | W1 |
 | 2 会话查询扩展 | `07.b B` 首响中位数/样本数、上海 `statDate` cohort、跨日回复回填与零样本语义（D14/D17/D21）已确认；Intent 主题按 D22 暂缓并单项 unavailable。统计契约及 D25/D26 已传播至当前 OpenAPI v1.1.39：ROLE-002 覆盖当前可信范围客服域全量，PAUSED 按客服 Agent/Owner/Conversation 适用 AgentControl scope 的有效暂停筛选，会话行保留底层 `controlState` 并返回 `agentPaused`。M2 技术方向 Review 有条件通过；07.b 契约/Spec Review 于 2026-10-07 通过。负责人已确认 TEST-PERF-001 的 2,000 Conversation/20,000 Message、目标 cohort 500、比例分母与 AgentControl scope 重叠（测试基准，不代表产品容量），并批准 ADR-021 的 07.b 专用只读组合 Mapper 例外。编码前证据已取证审查通过（evidence/P016-B04-07b-evidence.md）；B04 正式 Review、Phase 1 验收、Coding Readiness 经负责人拍板通过后，同日授权 Phase 2 编码；**07.b 已收口归档（2026-10-08）**：M4/M5 完成（k6 P95 27.73～43.55ms、真实 HTTP 七场景、独立 Review 14/15 修复、全量 923/923），M6 负责人豁免页面视觉验收（HTTP 证据替代、豁免如实记录） | W2 |
 | 3 知识检索扩展 | `11.b B` **已收口归档（2026-10-09）**：搜索/分类/状态组合/稳定分页/安全错误/001热门unavailable 交付；M1～M5 实施、Review 两缺陷修复、Java 948/948、真实HTTP 23/23、P95≤570ms、负责人视觉/功能验收通过；热门operation/命中率/遥测/回填Deferred（原分析未实现） | W2 |
-| 4 普通写入口 | `23.b C` 规则与 `createStaffConversation` 已传播；幂等保留期统一 24 小时（D20）；授权可用 `findById`+status 与 `listBoundUnits` 组合证明；仍须显式 community 校验，并完成可信 Tenant/actor/operationId/Key 到唯一存储键的映射 Review | W3 |
+| 4 普通写入口 | `23.b C`：负责人基于 Child v0.4.0、Review v0.4.0、ExecPlan 与 D07/D08/D20/D30～D36 正式批准实施；Design Ready=Yes、Coding Ready=Yes、独立 Review=Pass。**23.b 实施与验收完成（M4 独立 Review/完整门禁 PASS、M5 负责人功能/视觉验收 PASS，2026-10-10），仅限 23.b；最终 Git 交付（Commit/Push/PR）执行中**。M4 实测：全量 verify Java 981/981、Web 287/287、Python 130/130、小程序 38 通过、Playwright 5/5、安全扫描 PASS、隔离真实 HTTP/RLS、默认 60 秒调度墙钟 SLA 通过；不得提前实施 21.b/23.c | W3 |
 | 5 文件导入 | `21.b C` 文件限制、标题/分类、DRAFT 与 90 天原件留存、幂等以 Idempotency-Key 为边界（D19）已传播；须先完成恶意扫描技术选型/依赖审批并完成安全、存储清理和 sync/async 设计 Review，之后冻结上传契约 | W5 |
 | 6 跨域关联 | `23.c C` 的 operation/来源边界已传播；sourceMessageId 限 OWNER/STAFF 人工消息；同来源请求按 B01 规范化四字段及首次关联固定指纹判定（D16/D18/D24）；须新增人工公开建单端口与工单来源关系载体（取证：当前均缺失），依赖 B01 `22.a` 字段/权限和 Phase 4 主体事实，完成幂等映射、关系模型及单事务 Review 后才能 Coding Ready | W7 |
 
   Phase 严格串行；`23.c` 不得先于 Phase 4 和 B01 `22.a` 前置核实。各项 Spec 可按顺序编写；未通过负责人 Spec Review、Active 文档传播及 Coding Readiness 的 Phase 不进入代码实施。
-- **Batch Spec / 当前状态（2026-10-07）：** 主 Spec 与 5 份复杂 Child Spec 已建立，负责人已确认 B04-D01～D26 并传播至对应 Active 文档；D21～D24 的跨日统计、暂缓指标与幂等规则，以及 D25/D26 的角色范围和暂停筛选均已落档。Intent 主题、检索命中率按本批范围暂缓。07.b 独立 Review 的两项语义冲突已由负责人决策关闭；07.b 契约/Spec Review 于 2026-10-07 通过。Phase 1 定向自动回归 Java 57/57、Web 12/12，负责人验收尚待完成；B04 负责人正式 Review 未完成，五个新增 Candidate 均未 Coding Ready。07.b 统计契约当前位于 OpenAPI v1.1.39；M2 技术方向 Review 有条件通过。负责人已确认 TEST-PERF-001 测试用合成基准：2,000 Conversation/20,000 Message、目标 cohort 500、各比例分母与 AgentControl 12 条 OWNER/CONVERSATION 重叠；只作为测试基准，不代表产品容量，并批准 ADR-021 的 07.b 专用只读组合 Mapper 例外。编码前仍须冻结 pause/keyword SQL 形状并审查 SQL/EXPLAIN、事务/RLS/唯一 `asOf` 证据。k6 P95≤1 秒归获授权实施后的 M5。另待 B04 正式 Review 与 Phase 1 负责人验收。本轮仅修订文档状态，未修改业务实现、Migration 或测试。
-- **当前 Blocking（2026-10-07 更新）：** 07.b 产品语义与当前 OpenAPI v1.1.39 已对齐；D15 Nginx 配置与 query 探针日志验证已完成。M2 技术方向 Review 有条件通过，07.b 契约/Spec Review 已通过；负责人已确认 TEST-PERF-001 合成负载（2,000/20,000、目标 cohort 500、各比例分母和 scope 重叠），并通过 ADR-021 决定专用只读组合查询边界。现有逐 scope/ID 列表 Service 端口无法提供全量过滤；ADR-021 已明确 `customerservice` 专用参数化只读 Mapper 例外及其 Tenant/Community、RLS、事务和无界物化限制。pause/keyword SQL 形状已冻结并取证（evidence/P016-B04-07b-evidence.md）：过滤先于 count/page、无 N+1/无界 ID 物化、同一只读 `REPEATABLE_READ` 快照/唯一 `asOf` 及 SQL/EXPLAIN、事务/RLS 证据均审查通过。k6 P95≤1 秒移至获授权实施后的 M5，不作为编码前置。B04 正式 Review 和 Phase 1 负责人验收已经负责人拍板通过（2026-10-07）；07.b Coding Ready=是，待 Phase 2 单独编码授权。Intent 写入缺口由 D22 暂缓，不阻断其他统计。11.b 已按B01～03批准搜索优先，热门operation/命中率/遥测/历史回填Deferred；来源缺口保留但不阻断搜索，2026-10-08负责人Coding Readiness READY并授权编码、Phase 3 实施中；21.b 全仓无恶意内容扫描实现（须技术选型与依赖审批）；23.b/23.c 幂等语义域需与 `(tenant_id,key)` 物理唯一键安全映射；23.c 人工公开建单端口与工单来源载体缺失（`workorder.api` 仅有 Agent 专用端口、`work_order` 无来源列/关联表，须 Migration 与端口设计）。授权查询事实可组合证明，D20 保留期为 24 小时。详见 PRD §16.1 与 B04 主 Spec Review。
+- **Batch Spec / 当前状态（2026-10-10）：** B04-D01～D36 已按对应 Phase 决策传播；07.b 与 11.b 均已收口归档，11.b 热门 operation/命中率/遥测/回填仍 Deferred。23.b **实施与验收完成**：M1～M5 全部通过，M4 独立 Review（含 V1 单社区清理边界与 Mapper 修复复核）与完整门禁 PASS、M5 负责人功能/视觉验收 PASS（2026-10-10）；仅限 23.b，最终 Git 交付（Commit/Push/PR，不 Merge/不归档）执行中。文档中 D33/D34/D35 的引用勘误不改变已批准业务语义。21.b 尚需恶意扫描选型/依赖审批；23.c 尚需幂等物理映射、公开建单端口、来源载体及事务设计，均未获授权实施。
+- **当前 Blocking（2026-10-10 更新）：** 07.b 与 11.b 已收口归档；11.b 的热门分析事项仍 Deferred。23.b 的 M4（真实 HTTP、跨 Tenant/Community RLS、默认调度墙钟 SLA、全量门禁、独立代码 Review）与 M5 负责人验收均已完成放行，无未关闭 Blocking。21.b 保持未就绪，须先完成恶意扫描技术选型/依赖审批；23.c 保持未就绪，须先确定 `(tenant_id,key)` 安全映射、人工公开建单端口、WorkOrder 来源载体及单事务设计。当前本计划不授权 21.b、23.c 或 Migration。
 - **风险：** 低：已接线的 `23.a` 与文章创建/发布 `21.a`。中：只读查询/检索扩展。高：消息隐私、文件投毒/误发布、员工代业主开会话、来源会话转工单时的跨实体信任与事务。
-- **尚待完成的契约/技术事实：** `07.b` D25/D26 已解决 ROLE-002 范围和 PAUSED 产品语义并传播至当前 OpenAPI v1.1.39，07.b 契约/Spec Review 已通过，D15 脱敏配置与样例验证已完成；M2 技术方向 Review 有条件通过。负责人已确认测试负载配置并批准 ADR-021 专用只读查询边界（见 Quality §15、ADR-021），精确 pause/keyword 查询形状、SQL/EXPLAIN 与事务/RLS/唯一 `asOf` 证据已于 2026-10-07 取证审查通过（evidence/P016-B04-07b-evidence.md）；k6 P95≤1 秒归授权实施后的 M5。07.b Coding Readiness 已达成，待 Phase 2 单独编码授权。D22 unavailable 已定，不要求补 Intent 写入。`11.b` 搜索契约与交付边界已按B01～03冻结，热门operation等Deferred，M0技术收口与Coding Readiness已完成并于2026-10-08获编码授权（Phase 3 实施中）；`21.b` 扫描产品能力、异步性与来源元数据物理模型；`23.b/23.c` 幂等作用域映射/唯一约束；`23.c` WorkOrder 应用端口、显式关系、D24 原始指纹物理载体和事务实现方案。未关项不代表需求撤销，也不允许以假设进入实现。
+- **尚待完成的契约/技术事实：** `07.b` D25/D26 已解决 ROLE-002 范围和 PAUSED 产品语义并传播至当前 OpenAPI v1.1.39，07.b 契约/Spec Review 已通过，D15 脱敏配置与样例验证已完成；M2 技术方向 Review 有条件通过。负责人已确认测试负载配置并批准 ADR-021 专用只读查询边界（见 Quality §15、ADR-021），精确 pause/keyword 查询形状、SQL/EXPLAIN 与事务/RLS/唯一 `asOf` 证据已于 2026-10-07 取证审查通过（evidence/P016-B04-07b-evidence.md）；k6 P95≤1 秒归授权实施后的 M5。07.b Coding Readiness 已达成，待 Phase 2 单独编码授权。D22 unavailable 已定，不要求补 Intent 写入。`11.b` 搜索契约与交付边界已按B01～03冻结，热门operation等Deferred，M0技术收口与Coding Readiness已完成并于2026-10-08获编码授权（Phase 3 实施中）；`21.b` 扫描产品能力、异步性与来源元数据物理模型；`23.b` 幂等作用域映射/唯一约束已冻结为 Child Spec v0.4.0 的物理键方案（D30～D36 已批准、二轮 Review 通过）；C8/C9/R1～R6 与 I1～I5 已取得真实 PostgreSQL 结果，M4 默认调度墙钟目标、跨域 RLS、真实 HTTP 与独立 Review 均已通过（2026-10-10）；`23.c` 幂等作用域映射/唯一约束、WorkOrder 应用端口、显式关系、D24 原始指纹物理载体和事务实现方案。未关项不代表需求撤销，也不允许以假设进入实现。
 - **涉及页面：** `ConversationListPage.vue`、客服详情页、`KnowledgeBasePage.vue`；交互规则见 Active PAGE-CS-001/002、PAGE-KB-001 与 FLOW-011～013。
 - **Java 模块：** `customerservice`、`knowledge`；07.b 仅按 ADR-021 使用 `customerservice` 专用只读组合 Mapper；转工单需经公开模块 API 依赖 `workorder`，不得跨模块引用内部 Repository/DTO 或将 07.b 例外扩用。
 - **Python 模块：** B04 不新增检索命中遥测或 Runtime 写入路径；员工会话创建和关联关系由 Java 作为可信业务边界。
@@ -523,3 +523,11 @@ flowchart TD
 - 2026-10-08：07.b 收口归档：M6 负责人豁免页面视觉验收（P013/P014 先例，真实 HTTP 七场景与全量自动化替代，豁免如实记录）；ExecPlan/Child Spec 移入 completed/；遗留 escapeLike 收敛技术债与新增 UI 渲染核验（可重开）。B04 其余 Candidate 门槛不变（v0.9.64）。
 - 2026-10-08：传播11.b负责人B01～B03批准设计：Phase3搜索优先，category精确输入/本页建议，共谓词/稳定分页/只读REPEATABLE_READ/安全错误；热门operation等Deferred，搜索未实施、Coding Ready未批准（v0.9.66）。
 - 2026-10-08：11.b 独立Review与M0技术收口完成（查询取证/错误日志方案/负载基准冻结，evidence/P016-B04-11b-m0-technical-evidence.md）；负责人M0技术Review PASS、Coding Readiness READY并正式授权Java/Vue编码（限搜索切片），Phase 3 按M1～M5串行实施中（v0.9.67）。
+- 2026-10-09：23.b D30/D31 经负责人批准并传播：幂等历史结果重放授权顺序与人工接管初始化控制事实；Child Spec 修订 v0.2.0（writer 9 项清单、物理键/指纹/claim/重放、FOR SHARE 锁序、消费者 8 项核对、并发矩阵 C1～C12），六维 Review 重跑通过，独立 Draft ExecPlan 建立；剩余独立 Review 与实施期并发实测（v0.9.68）。
+
+- 2026-10-09：23.b独立Review Changes Required后的定向修订，不推翻D30/D31，不改其他Phase；初始化消费与清理SLA方案仍待负责人再次审核，Coding Ready=Not Ready/未授权编码（v0.9.69）。
+- 2026-10-09：23.b 二轮独立 Review"设计方案附文档同步条件通过"：D32～D36 五项确认批准并传播（四字段初态、小程序文案、清理方案/5 分钟边界、91 字符/隔离/C9）；Child v0.4.0/Review v0.4.0/ExecPlan v0.3.0，FR-CS-014 转 Ready、BLK-TM-B04-004 关闭；Design Ready=是、Coding Ready=是、实施授权=无（v0.9.70）。
+- 2026-10-09：负责人正式授权 P016-B04 Phase 4 仅限 23.b 实施，依据 Child/Review v0.4.0、ExecPlan v0.3.0、B04-D07/D08/D20/D30～D36；M1、M2 均已完成。M2 完成 OpenAPI 检查与 Client 确定性生成，落地 identity/property 资格持锁端口、91 字符幂等与 24 小时重放、原子事务创建/审计/envelope 清理，定向 Testcontainers PostgreSQL 与 codec 测试通过；`check:client` 因预期的未提交契约生成差异退出 1，详见实现证据 manifest。M3 已完成：Web/小程序定向测试 8/8，真实 PostgreSQL 18.4 65/65，C1～C12/I1～I5/R1～R6 已验证；R5 使用加速测试调度，默认 60 秒调度墙钟 SLA、双域 RLS、真实 HTTP、全量门禁与独立 Review 留 M4。未新增 Migration，未实施 21.b/23.c（v0.9.74）。
+
+- 2026-10-09：23.b M3 完成并登记真实 PostgreSQL/前端定向证据：前端测试 8/8，PostgreSQL 18.4 五类客服套件 65/65，C1～C12/I1～I5/R1～R6 通过；M4 默认调度墙钟 SLA、双域 RLS、真实 HTTP、全量门禁与独立 Review 待执行；不提前实施 21.b/23.c（v0.9.74）。
+- 2026-10-10：23.b M4/M5 收口——M4 全量门禁（Java 981/981、Web 287/287、Python 130/130、小程序 38 通过、Playwright 5/5、verify:security PASS）、隔离真实 HTTP/RLS、默认 60 秒调度墙钟 SLA 通过；独立代码 Review 复核 V1 单社区清理边界与 Mapper 修复结论 PASS；M5 负责人功能/视觉验收 PASS；23.b 实施与验收完成，按负责人授权执行最终 Git 交付（Commit/Push/PR，不 Merge、不归档），21.b/23.c 门槛与状态不变（v0.9.75）。

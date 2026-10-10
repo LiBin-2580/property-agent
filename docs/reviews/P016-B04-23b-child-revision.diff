@@ -1,0 +1,195 @@
+diff --git a/tasks/P016-B04-23b-staff-create-conversation.md b/tasks/P016-B04-23b-staff-create-conversation.md
+index 28ff91d..c769fb5 100644
+--- a/tasks/P016-B04-23b-staff-create-conversation.md
++++ b/tasks/P016-B04-23b-staff-create-conversation.md
+@@ -1,5 +1,5 @@
+ # 任务级 Child Spec：P016-B04-23.b 员工新建客服会话
+-> 状态：修订版（D21/D22 已批准，待独立 Review） | v0.2.0 | 2026-10-09
++> 状态：Changes Required 定向修订（待负责人再次 Review，未授权编码） | v0.3.0 | 2026-10-09
+ 
+ ## 目标、范围与关联
+ 
+@@ -8,14 +8,14 @@
+ - 范围：发起角色、目标业主与房屋选择、来源渠道、首条消息、初始状态（含初始化控制事实）、Agent 触发、审计、幂等（含历史结果重放）和页面状态。
+ - Out of Scope：业主端代登录/冒充、绕过 OwnerAccount 直接创建未知客户实体、短信/微信外部发送、23.c 工单关联。
+ - 依赖证据：P015 v1.2.3 标记 23.b Not Ready；Active FR-CS-002/009/014、PAGE-CS-001/002、STATE-CS-001、INV-020；当前管理端有 list/get/message/takeover/release，OpenAPI 已有 `createStaffConversation` 草案但 Java 服务和页面尚未实现。现有 conversation.owner_account_id 为非空外键、unit_id 可空；OwnerConversationCreateRequest 的 OWNER_WEB 来源与业主登录上下文专用，不能拿来给员工冒用。
+-- 修订说明：v0.1.0 的两个待决问题已由负责人于 2026-10-09 批准（见下），本版补入锁序/物理键/指纹/claim/重放授权顺序/初始化事件衔接/文件清单/测试矩阵，供独立 Review。
++- 修订说明：v0.1.0 的两个待决问题已由负责人于 2026-10-09 批准（见下），v0.2.0 已送独立 Review，结论 Changes Required。本 v0.3.0 仅修订长度/初始化字段/清理/C9/证据追溯；不把上一轮自评当作批准。
+ 
+ ## 业务与安全语义
+ 
+ | 项目 | 已确认事实或不适用 | 本 Spec 已确认规则与剩余解阻条件 |
+ |---|---|---|
+ | Actor、角色、Tenant 与数据权限 | 会话管理现有 ROLE-001/002；目标对象必须处于服务端可信 Tenant/Community；Staff 身份来自认证上下文 | ROLE-001/002 按各自现有客服数据域操作；只允许当前 Tenant/Community 下 ACTIVE OwnerAccount；客户端不得指定 Tenant、Community 或 senderId |
+-| 前置状态、状态转换、终态 | STATE-CS-001 已有 OPEN/WAITING_OWNER/WAITING_STAFF/RESOLVED 与独立 Agent 控制状态 | 新会话初态为 WAITING_STAFF + HUMAN_TAKEOVER；同一事务追加初始化控制事实（见「初始化控制事实」）；等待客服显式处理，默认不触发 Agent |
++| 前置状态、状态转换、终态 | STATE-CS-001 已有 OPEN/WAITING_OWNER/WAITING_STAFF/RESOLVED 与独立 Agent 控制状态 | 新会话初态为 WAITING_STAFF + HUMAN_TAKEOVER；待复审字段为 processingState=WAITING_HUMAN / hasUnreadForOwner=false；同一事务追加初始化控制事实（见「初始化控制事实」）；等待客服显式处理，默认不触发 Agent |
+ | 单笔/批量语义与上限 | 单次建立一条 Conversation 和一条首 Message | 不支持批量导入联系人或会话；与 B03 10.b 无关 |
+ | 逐项结果、部分失败与补偿 | Conversation 与首 Message 应原子创建 | Conversation、首 Message、初始化控制事件和成功审计在同一事务内提交；失败不留下空对话、半成品消息、孤儿控制事件或完成态幂等记录 |
+ | 幂等键、重复请求与重试 | 现有 createStaffMessage 以 Idempotency-Key 处理重试；OwnerConversationCreate 当前无幂等键；`idempotency_record` 以 `(tenant_id,key)` 唯一、`expires_at` 24 小时 | 新写接口必需 Idempotency-Key；物理键/指纹/claim/重放见「幂等作用域与物理设计」；保留期 D20 统一 24 小时 |
+@@ -58,39 +58,47 @@
+ 
+ ### 共享 `idempotency_record` 全部 writer 清单与兼容性
+ 
+-2026-10-09 对 `apps/server` 全部写 `idempotency_record` 的路径逐项核查（9 个 writer，6 个模块）：
++2026-10-09 重新按物理 Key 派生路径计数：**11 组 Key 派生路径，7 个业务模块**（agentbridge、operations、billing、approval、workorder、customerservice、importjob）；另列 1 条仅完成既有 Key 的 BatchWorkOrderAssignmentItemExecutor，表共 12 行，不将其重复计为 claim 入口。Mapper/Repository 是下层存储适配，不重复计数；billing 四个 operation 分别核算。均为真实源码静态取证，不代表并发实测通过。
+ 
+-| # | writer（模块/类） | 物理 key 形态 | key 长度 | claim 方式 | 过期回收 | 响应快照 |
+-|---|---|---|---|---|---|---|
+-| 1 | agentbridge/AgentControlPauseIdempotencyService | `agent-control:pause:` + SHA-256(rawKey) hex | 82 | `AgentIdempotencyMapper.atomicClaim`：`ON CONFLICT (tenant_id,key) DO UPDATE … WHERE expires_at < NOW()` | 原子回收过期 | `complete`/`deleteRunningIfMatch` |
+-| 2 | agentbridge/ToolPipeline → IdempotentCommand | `agent-tool:<toolName>:<rawKey>` | 可变 | 同上 `atomicClaim` | 同上 | 同上 |
+-| 3 | operations/FailedTaskTakeoverService（及 Retry 同构） | `failed-task:takeover:` + SHA-256(rawKey) hex | 84 | `OperationsIdempotencyMapper.atomicClaim`（与 #1 同构 SQL） | 同上 | 同上 |
+-| 4 | billing/BillingApplicationService（generateBills/registerPayment/adjustPayment/cancelBill） | `<operation>:` + SHA-256(operatorId + ":" + rawKey) hex | 72～75 | `BillingRepository.tryClaimIdempotency`：`ON CONFLICT … DO UPDATE … WHERE expires_at <= EXCLUDED.created_at` | 原子回收过期 | `completeIdempotency` |
+-| 5 | approval/ApprovalRequestApplicationService | **原始客户端 Key 直存** | ≤64（validateKey） | `INSERT … ON CONFLICT DO NOTHING` + 递归重查 | 不回收（仅写入 24h） | `completeIdempotency` |
+-| 6 | workorder/WorkOrderApplicationService（createWorkOrder/createOwnerWorkOrder/repairer 三入口） | **原始客户端 Key 直存** | ≤64 | SELECT 后 `INSERT … ON CONFLICT DO NOTHING` + 递归 | 不回收 | `{"id":…}` / snapshot |
+-| 7 | workorder/BatchWorkOrderAssignmentService（逐项 item） | **item.itemIdempotencyKey 直存** | ≤64（DTO `@Size(max=64)`） | `ON CONFLICT … DO UPDATE … WHERE expires_at <= now()` | 原子回收过期 | response=NULL |
+-| 8 | customerservice/MessageSendService | **原始客户端 Key 直存** | 随请求头 | `tryInsertRunning`：INSERT 捕获 `DuplicateKeyException` | `deleteExpired` 每请求广域清理 | `complete` |
+-| 9 | importjob/ImportConfirmService | **原始客户端 Key 直存** | 随请求头 | 同 #8 | `deleteExpired` 每请求广域清理 | `complete` |
++| # | 模块/实际 writer 路径 | 物理 Key | 前缀长度 + 载荷长度 = 实际长度 | claim/回收 |
++|---|---|---|---|---|
++| 1 | agentbridge/AgentControlPauseIdempotencyService | agent-control:pause: + hex64 | 20 + 64 = **84** | AgentIdempotencyMapper，ON CONFLICT，expires_at < NOW() |
++| 2 | agentbridge/ToolPipeline → IdempotentCommand | agent-tool:<toolName>:<rawKey> | **12 + t + k**，t=工具名长度，k=原始 Key 长度；ToolPipeline 仅检查非空，无统一≤64校验；存储受 VARCHAR(128) 限制，超长报错，不能写成≤64 | 同 #1 |
++| 3 | operations/FailedTaskTakeoverService | failed-task:takeover: + hex64 | 21 + 64 = **85** | OperationsIdempotencyMapper，同 #1 |
++| 4 | operations/FailedTaskRetryService | failed-task:retry: + hex64 | 18 + 64 = **82** | 同 #3；独立命名空间，不能合并长度 |
++| 5 | billing/BillingApplicationService | operation: + SHA256(operatorId + ':' + rawKey) hex64 | generateBills: **14+64=78**；registerPayment: **16+64=80**；adjustPayment: **14+64=78**；cancelBill: **11+64=75** | BillingRepository，expires_at <= EXCLUDED.created_at |
++| 6 | approval/ApprovalRequestApplicationService | 原始 Key | **1～64**，validateKey 实际限制 | ON CONFLICT DO NOTHING，不主动过期 reclaim |
++| 7 | workorder/WorkOrderApplicationService（staff/owner/Agent 建单、单笔派单） | 原始 Key | **1～64**：建单服务校验；派单 Controller/批量项入口限制；共享 claimOrReplay 自身仅检查非空，须保留调用链长度断言 | SELECT/ON CONFLICT DO NOTHING，不主动过期 reclaim |
++| 8 | workorder/BatchWorkOrderAssignmentService | itemIdempotencyKey | **1～64**，DTO 校验 | expires_at <= now()，逐项 claim |
++| 9 | customerservice/MessageSendService（员工/业主消息） | 原始 Key | **1～64**，ConversationController/OwnerConversationController 的 @NotBlank/@Size(max=64) | INSERT 捕获 DuplicateKeyException；每请求 deleteExpired |
++| 10 | agentbridge/AgentToolController → customerservice/AgentMessageService → MessageSendService（Agent 回复内层） | agent-reply:<rawKey> | **12 + k**；原始头没有统一≤64校验；VARCHAR(128) 允许 k≤116，超出报错；与 #2 是两条不同的物理 Key | 同 #9，不得漏计内层 |
++| 11 | importjob/ImportConfirmService | 原始 Key | **1～64**，ImportController @NotBlank/@Size(max=64) | 同 #9 |
++| 12 | workorder/BatchWorkOrderAssignmentItemExecutor（完成/失败写） | 沿用 #8 itemIdempotencyKey | **1～64**，不产生新 key | 仅 UPDATE 既有记录，不额外计 claim 入口 |
+ 
+-**23.b 物理键（推荐，待实现 Review 确认）：**
++计数口径：#10 跨模块路径不增加模块数；#12 属于完整 writer 写路径核查。物理长度是 ASCII 前缀和 hex 字符数，数据库 VARCHAR 是字符宽度；不能把客户端≤64误写为所有派生物理 Key≤64。实际前缀常量与完整源码清单存入 docs/reviews 的 Review/manifest，不修改任何旧 writer。
++
++**23.b 物理键（待负责人复审）：**
+ 
+ ```
+ createStaffConversation:v1:<hex64>
+ hex64 = SHA-256(UTF-8(canonicalJson(["v1", tenantId, communityId, "STAFF", actorId, "createStaffConversation", rawClientKey])))
+ ```
+ 
+-- 总长固定 22 + 64 = **86 字符**，满足 `key VARCHAR(128)`；`request_hash` 为 SHA-256 hex 64 字符，满足 `VARCHAR(64)`。
+-- **与 #5/6/7/8/9（原始 Key 直存，≤64 字符）长度隔离**，物理上不可能同键。
+-- **与 #1（82 字符）、#3（84 字符）、#4（72～75 字符）前缀隔离**；与 #2 的 `agent-tool:<toolName>:` 前缀隔离，`toolName` 为 Agent 工具名受控集合，不含 `createStaffConversation`（交叉测试确认，见验证节）。
+-- 命名空间哈希数组含 tenantId、communityId、actorId、operationId 与原始客户端 Key 五个语义域要素，对应 System Design §9.1 的组合作用域；communityId 为防御性细分，不接受客户端提供。原始 Key 不落库、不进日志/审计。
+-- SHA-256 是安全摘要方案，不声称数学上绝对无碰撞；上述隔离由「长度 + 前缀 + 受控命名空间」三层保证，并以 writer 交叉测试断言。
++- 前缀长 **27**，完整 Key 固定 **27+64=91**，≤VARCHAR(128)；request_hash 固定 hex64。
++- 原始 Key 直存入口已确认1～64，通过长度隔离；agent-tool:、agent-reply:、agent-control:pause:、failed-task:takeover:/retry:、billing operation: 通过实际固定前缀隔离，不能依靠其错误旧长度或假定原始头≤64。
++- 命名空间数组含可信双域、actor、operationId、原始 Key；SHA-256 不是绝对无碰撞证明。C8 必须覆盖12条写路径/11组Key派生、billing四operation、Agent外层/内层和原始Key边界；现有公共/内部调用链有变化时重审。
++- 不改旧 writer、claim SQL、清理行为；23.b 不用 DuplicateKeyException 捕获冲突，也不用 deleteExpired 广域清理；不照搬缺 channel 的旧消息指纹。
+ 
+-**兼容性规则（对全部 9 个 writer 的约束，23.b 不改旧 writer）：**
++### 响应快照物理清理方案（具体设计，待负责人再次审核）
+ 
+-1. 不修改任何既有 writer 的 key 形态、claim SQL 或清理行为；23.b 使用本模块新 Mapper（`ConversationIdempotencyMapper` 扩展原子 claim 语义），不照搬 `MessageSendService` 的 `DuplicateKeyException` 捕获写法（该写法不能证明 PostgreSQL 同一事务内冲突后可继续查询），也不照搬其不含 channel 的指纹。
+-2. 不使用 `deleteExpired` 广域清理；过期回收仅限本 key（`ON CONFLICT … WHERE expires_at <= 判定时间` 原子 reclaim）。
+-3. response JSONB 只存契约最小响应（`ConversationDetailResponse` 序列化快照），含首消息原文副本：不写日志、不进 AuditEvent context、按现有受限访问处理。**物理清理责任**：24 小时逻辑过期不等于数据已删除；快照随过期 reclaim 被覆盖或由既有清理机制删除，实现须在 Review 中说明具体清理责任方与时限，不假设"过期即消失"。
++**责任模块 customerservice**；拟新增 `customerservice/application/StaffConversationIdempotencyRetentionService.java`（事务清理）、`StaffConversationIdempotencyRetentionScheduler.java`（调度），扩展本模块 ConversationIdempotencyMapper。不依赖后续用户请求、importjob 的惰性清理或新 Migration，不改其他模块 writer。
+ 
++1. 存储 JSONB 使用内部 envelope：schemaVersion=1、operationId=createStaffConversation、communityId、actorId、conversationId、response=首次最小 ConversationDetailResponse；不向 HTTP 暴露 envelope。重放只能取 response；清理同时验证 envelope 的版本/operation/community 和物理 Key 严格形态（固定91字符、27字符前缀、64个小写hex），避免误删其他 writer。无 envelope 的记录不冒充23.b快照，报受控数据异常供处理，不能直接重放。
++2. V1 仅单 Tenant/Community：启动加载受信 `app.seed.tenant-id/community-id`（同现有身份上下文来源），立即清理一次；之后 Spring 定时调度 **fixedRate=60秒**。调度器在 finally 恢复原 SecurityContext；事务服务经代理加入独立短事务并通过 TenantSqlInterceptor 注入双域上下文，不跨Tenant扫表、不用superuser/BYPASSRLS。未来多Tenant必须另审可信枚举，不能沿客户端Tenant参数遍历。
++3. 每轮使用数据库 statement_timestamp 作为 cutoff，以 expires_at/key 稳定排序，**批量1000行**，FOR UPDATE SKIP LOCKED 后同一SQL/事务 DELETE；限定可信 tenant、COMPLETED、expires_at<=cutoff、严格Key形态及envelope。DELETE再次限定选中记录的created_at/request_hash/expires_at，禁止删除并发reclaim生成的未过期新记录。不删除RUNNING、不改Conversation/Message/ControlEvent/AuditEvent。
++4. **可读/重放期限严格24小时**，区间为 [claimedAt, expiresAt)；物理目标为 **expiresAt后5分钟内删除**。正常数据库/调度可用、代表性积压≤5000时，启动及每60秒批次必须达到目标；M4测满5000和并发锁负载，未达到不通过，不以逻辑过期冒充物理删除。超负载必须报告超期并调整批次设计后Review，不隐藏失败。
++5. 调度/数据库不可用时不承诺假删除；下轮重试，恢复后立即执行清理并在5分钟内消化代表性积压。记录最后成功时间、删除行数、最老过期年龄；超过5分钟目标或执行失败产生不含Key/正文/快照的错误日志与运维告警；长期关闭后台调度不得验收通过。不写含正文的WorkflowTask/FailedTask/AuditEvent，不以新错误副本增加原文留存。
++6. 验收 **R1～R6**：①24h前不删且可重放；②等于expiresAt已不能重放，即使未物理删；③无任何新请求、无reclaim仍在期限内查不到记录/response；④双Tenant/其他writer/RUNNING/未过期记录均保留；⑤清理与reclaim并发不误删新结果；⑥故障恢复与5000条积压清理满足5分钟目标且失败告警可观测。证据保存SQL前后计数、数据库时间、运行周期、影响行数和退出码，全部合成消息，不复制快照正文；当前未实施/未验证。
+ ### request_hash 指纹
+ 
+ 固定版本、固定字段顺序的规范化 JSON：`["v1", ownerAccountId, unitId|null, channel, content]`。
+@@ -105,7 +113,7 @@ hex64 = SHA-256(UTF-8(canonicalJson(["v1", tenantId, communityId, "STAFF", actor
+ claim 与建会话、消息、初始化控制事件、审计、COMPLETED 响应快照**全部在同一事务**：
+ 
+ 1. `INSERT … ON CONFLICT (tenant_id,key) DO UPDATE … WHERE expires_at <= <数据库本次判定时间>` 抢占或回收过期记录；数据库时间统一使用（claim、expires_at 写入、过期判定三处同一时钟口径，不混用应用时钟与事务开始 `NOW()` 而不说明）。
+-2. claim 成功（影响 1 行）→ 执行资格校验（见「组合授权与锁序」）→ 写业务 → 审计 → `UPDATE … SET status='COMPLETED', response=<快照> WHERE tenant_id=? AND key=? AND request_hash=? AND status='RUNNING'`，断言影响 1 行；序列化或审计失败整体回滚（含 claim），旧过期结果随事务恢复。
++2. claim 成功（影响 1 行）→ 执行资格校验（见「组合授权与锁序」）→ 写业务 → 审计 → `UPDATE … SET status='COMPLETED', response=<快照> WHERE tenant_id=? AND key=? AND request_hash=? AND status='RUNNING'`，断言影响 1 行；序列化或审计失败整体回滚（含 claim），旧过期结果随事务恢复。claim/回读使用数据库statement_timestamp判定；唯一锁等待后回读若已到expiresAt须有限重新claim，不用事务开始NOW()返回已过期快照。
+ 3. claim 返回 0：`READ_COMMITTED` 下另起一条 SELECT 读取胜者已提交的记录（唯一键等待败者在胜者提交后可见）：
+    - `request_hash` 不同 → **409 IDEMPOTENCY_CONFLICT**（指纹不同仍按幂等冲突处理，与业主状态无关，D30-5）。
+    - 同指纹 + `status=COMPLETED` → **重放路径**（D30）：
+@@ -141,6 +149,18 @@ claim 与建会话、消息、初始化控制事件、审计、COMPLETED 响应
+ - 该事件**代表初始化事实，不是真实状态机转换**；`state_from` 允许等于 `state_to` 仅限此初始化场景，**不得伪造 AGENT_ACTIVE 前态**。既有真实转换事件语义不变（AGENT_ACTIVE↔HUMAN_TAKEOVER 成对出现）。
+ - 不修改 V10 Migration；`state_from/state_to VARCHAR(20) NOT NULL` 足够容纳。
+ 
++
++### processingState / hasUnreadForOwner 初始化（待负责人复审方案）
++
++23.b创建事务必须显式写 `processingState=WAITING_HUMAN`、`hasUnreadForOwner=false`，不沿数据库默认RESULT或员工发送路径置true。含义：线下诉求等待人工处理，初始STAFF消息是补录，不是给业主的新回复；不表示Agent已经运行或转交。该规则仅针对23.b初建，不修改后续正常STAFF/AGENT回复置未读、业主查看清未读的规则，也不追改历史会话。
++
++- Domain：STATE-CS-001/INV-020待审核段记录四字段初态；V12 default RESULT及V24_4 default false不需要Migration，新服务显式赋值。
++- 管理详情和业主详情：ConversationResponseAssembler.detail/owner读取实际processingState，null才回退RESULT；必须断言列表→详情及D30快照重放均是首次WAITING_HUMAN，不采用null/default。hasUnreadForOwner不出现在详情协议中，测试数据库及业主首页countUnreadByOwner不增加；业主查看后仍false。
++- Web业主和管理详情已有“等待人工”标签，仅PROCESSING持续轮询，WAITING_HUMAN不会误启动处理轮询。后续真回复后未读正常增加，须回归。
++- **小程序既有事实冲突**：`apps/miniapp/src/shared/conversationDomain.ts:26`把WAITING_HUMAN写成“Agent 已转人工”，员工直建会话实际未运行Agent。保持本轮不改前端；后续应单独获批将文案改为中性的“等待物业人员处理”，并在小程序详情回归。未处理前不能声称全体消费者无影响或Design Ready已通过。
++- ConversationStatsMapper统计先按最早OWNER入站消息归cohort；只有STAFF首消息的新会话不进入日期统计，不因WAITING_HUMAN/false产生首响样本或来源计数。humanTakeoverCount在合格cohort里仍按control_state计。列表/详情仍可见，不改07.b统计口径；后续首次OWNER入站后按既有规则进入cohort。
++
++验收补项I1～I5：四字段数据库/管理详情/业主详情一致；首页未读增量0且后续真实回复增量1；不产生AgentRun/派发；Web不PROCESSING轮询、小程序不虚构Agent转交（后续文案批准后）；无OWNER入站统计增量0，首条OWNER后按cohort规则计算。新增用例含`StaffConversationInitializationIntegrationTest.java`及未来获批的小程序`conversationDomain`定向测试，本轮不编写测试代码。
+ ### 消费者全面核对（2026-10-09 源码取证）
+ 
+ | 消费者 | 现状 | 初始化事件影响 | 处置 |
+@@ -154,7 +174,7 @@ claim 与建会话、消息、初始化控制事件、审计、COMPLETED 响应
+ | `AgentControlPage`（AgentControl scope，agent_control 表） | 与 conversation control_event 无关 | 无影响 | 不改 |
+ | 控制事件查询 API | **不存在**（OpenAPI 无 control-events 端点） | 不新增；未来若新增查询 API，须可识别初始化事件 | 记录边界 |
+ 
+-- 全部消费者核对结论：**不需要改任何既有消费者代码**，仅补回归断言；初始化事件让 takeover 缺事件 INTERNAL_ERROR 矛盾消解（D31 的目的）。
++- 全部消费者核对结论：控制事件本身无需改既有消费者；processingState的小程序既有文案存在上述冲突，不能宣称全体消费者无需改动；初始化事件让 takeover 缺事件 INTERNAL_ERROR 矛盾消解（D31 的目的）。
+ - 既有 OWNER_WEB 创建会话（无初始化事件）的 takeover/release 行为不变：老会话仍走 AGENT_ACTIVE 分支或既有事件判断。
+ 
+ ## 契约与实现影响
+@@ -171,7 +191,7 @@ claim 与建会话、消息、初始化控制事件、审计、COMPLETED 响应
+ 
+ 1. `docs/06-api-contract.yaml`（已在本轮文档阶段修订）→ 生成 Client `packages/api-client`。
+ 2. `customerservice/dto/StaffConversationCreateRequest.java`、`customerservice/application/StaffConversationCreateService.java`（独立创建应用服务：insert Conversation + STAFF Message + 初始化控制事件 + 审计 + 幂等完成，同事务）。
+-3. `customerservice/repository/ConversationIdempotencyMapper.java`（扩展原子 claim/complete/deleteRunningIfMatch 语义）、`IdempotencyRepository.java`/`IdempotencyRepositoryImpl.java`（新增原子 claim 方法，不改旧 messages 语义）、`customerservice/application/StaffConversationIdempotencyCodec.java`（物理键/指纹规范化）。
++3. 新增 `customerservice/application/StaffConversationIdempotencyRetentionService.java`、`StaffConversationIdempotencyRetentionScheduler.java`；`customerservice/repository/ConversationIdempotencyMapper.java`（扩展原子 claim/complete/deleteRunningIfMatch 语义）、`IdempotencyRepository.java`/`IdempotencyRepositoryImpl.java`（新增原子 claim 方法，不改旧 messages 语义）、`customerservice/application/StaffConversationIdempotencyCodec.java`（物理键/指纹规范化）。
+ 4. `identity/api/StaffConversationOwnerEligibilityPort.java`、`identity/application/StaffConversationOwnerEligibilityService.java`、`identity/repository/OwnerAccountMapper.java`（FOR SHARE 资格查询；按需改 Repository 接口/实现）。
+ 5. `property/api/StaffConversationUnitEligibilityPort.java`、`property/application/StaffConversationUnitEligibilityService.java`、`property/repository/PropertyBindingMapper.java`、`PropertyUnitMapper.java`（FOR SHARE + 显式双域 + effective_to IS NULL）。
+ 6. `customerservice/controller/ConversationController.java`（根 POST 接线）。
+@@ -183,7 +203,7 @@ claim 与建会话、消息、初始化控制事件、审计、COMPLETED 响应
+ 9. `apps/web/src/admin/customerservice/ConversationListPage.vue`、新增 `StaffConversationCreateDialog.vue`；复用已批准的账号列表/详情 API 的 bindings，不新建选择 API。
+ 10. 测试文件（见验证节）。
+ 
+-**不改**：V7/V10 等 Migration、Agent Spec（已明确禁止触发）、ADR-021 边界（不得扩大只读例外到本写入口）、既有 9 个幂等 writer、owner 端 OwnerConversationApplicationService。
++**不改**：V7/V10 等 Migration、Agent Spec（已明确禁止触发）、ADR-021 边界（不得扩大只读例外到本写入口）、既有 11 组 Key 派生路径（7模块）、owner 端 OwnerConversationApplicationService。
+ 
+ ## 验证与放行
+ 
+@@ -225,8 +245,8 @@ claim 与建会话、消息、初始化控制事件、审计、COMPLETED 响应
+ | C5 | 同键同载荷并发 ×2 | 恰好 1 条会话；败者重放同一快照 |
+ | C6 | 同键异载荷并发 | 一方 409 |
+ | C7 | 赢家回滚（审计/序列化失败注入） | claim 随事务回滚；同 Key 可重试成功 |
+-| C8 | 同 actor 异 operation / 同 operation 异 actor / 异 community 同客户端 Key | 互不碰撞、互不重放（writer 交叉测试，含与 9 个既有 writer 的 key 形态对照断言） |
+-| C9 | 24h 前/等于/后边界 + 过期 reclaim 与清理竞争 | 边界行为与保留期口径一致；过期后新 Key 创建新会话 |
++| C8 | 同 actor 异 operation / 同 operation 异 actor / 异 community 同客户端 Key | 互不碰撞、互不重放（writer 交叉测试，含与 11 组 Key 派生路径/12条写路径的 key 形态对照断言） |
++| C9 | **同一原始 Key、同 actor/operation/双域**在 t<expiresAt、t=expiresAt、t>expiresAt；资格有效/已失效；清理未执行/已删与reclaim并发 | 前：同载荷201重放（含停用/解绑后），异载荷409；等于及后：同Key走首次路径，资格有效创建新会话/消息/初始化事件/审计，资格失效404且零新增；过期后改变载荷也作为新请求，不冲突旧指纹；未续期，旧会话保留；清理不误删未过期新快照 |
+ | C10 | 并发 takeover（创建者 vs 他人） | 与 D31 语义一致 |
+ | C11 | 重放路径并发（停用竞态下同 Key 重放 ×2） | 均返回首次快照，无副作用写入 |
+ | C12 | 锁超时/死锁 | 整体回滚，无部分记录；可安全重试 |
+@@ -235,7 +255,8 @@ claim 与建会话、消息、初始化控制事件、审计、COMPLETED 响应
+ 
+ - 新增 `apps/server/src/test/java/com/propertyagent/server/customerservice/StaffConversationCreateIntegrationTest.java`：角色 401/403、成功两业务行+初始化事件+审计、双域隐藏、账号停用/绑定失效、unit 省略、空白/4000 边界/非法渠道/未知字段；对 AgentRun/WorkflowTask/事件发布做零增量断言。
+ - 新增 `StaffConversationCreatePostgreSQLConcurrencyTest.java`：上表 C1～C12。
+-- 新增 `StaffConversationIdempotencyCodecTest.java`：物理键长度 86、各命名空间不碰撞、Key 原始值、固定规范化向量、可选 null、content 原文、channel 改变必冲突。
++- 新增 `StaffConversationIdempotencyRetentionIntegrationTest.java`、`StaffConversationInitializationIntegrationTest.java`：R1～R6/I1～I5；无后续请求物理清理、截止等值、5000积压/恢复、隔离与reclaim并发、详情/未读/统计消费；后续小程序中性文案及对应定向测试的范围待负责人审核。
++- 新增 `StaffConversationIdempotencyCodecTest.java`：物理键长度 91（前缀 27 + hex64）、各命名空间不碰撞、Key 原始值、固定规范化向量、可选 null、content 原文、channel 改变必冲突。
+ - 扩展 `ConversationControlIntegrationTest.java`：D31 全部断言；初始化不改变既有 takeover/release。
+ - 新增 identity/property 资格端口定向 PostgreSQL 测试：显式 community、RLS（application_role）生效、锁持有至外事务结束。
+ - 失败注入：审计失败、消息插入失败、快照序列化失败 → 零部分记录/零完成幂等记录，同 Key 恢复后可成功。
+@@ -247,13 +268,17 @@ claim 与建会话、消息、初始化控制事件、审计、COMPLETED 响应
+ ## 状态与 Blocker
+ 
+ - Gap Ready：是。
+-- **Design Ready：是（建议，待独立 Review 与负责人确认）**——D30/D31 已批准并传播；业务规则、权限、状态、异常、幂等与验收口径已确定；剩余为技术实现 Review 事项。
+-- **Coding Ready：待定**——依赖：①本修订版独立六维 Review 通过；②共享 writer 交叉测试与锁序证据在实现 Review 复核；③Coding Readiness 全项通过；④负责人单独实施授权。
++- **Design Ready：待负责人再次审核（当前 Changes Required）**——D30/D31 已批准并传播；业务规则、权限、状态、异常、幂等与验收口径已确定；剩余为技术实现 Review 事项。
++- **Coding Ready：Not Ready（负责人独立 Review 为 Changes Required，未授权编码）**——依赖：①本修订版独立六维 Review 通过；②共享 writer 交叉测试与锁序证据在实现 Review 复核；③Coding Readiness全项通过；实施授权另行取得，不混作Ready条件。
+ - 已解除 Blocker：
+   - ~~初始化与已有控制操作衔接（需选定事实模型）~~ → D31 批准初始化控制事件方案，消费者已全量核对。
+   - ~~完成后重放的授权顺序~~ → D30 批准：指纹→角色/双域→会话可见性→快照重放；新 Key/过期 Key 重新校验 ACTIVE。
+ - 剩余 Blocker（技术 Review 事项，不需负责人临场决定）：
+   - 共享幂等表 writer 交叉测试（C8）与物理键映射最终确认。
+   - identity/property 资格端口锁序与竞态在真实 PostgreSQL 并发矩阵（C1～C4）的实测证据。
+-  - 响应快照物理清理责任方与时限的实现确认。
++  - 响应快照物理清理具体方案（customerservice、60秒调度、1000行批次、过期后5分钟目标、R1～R6）及运行恢复/负载边界待负责人复审；当前无实现证据。
+ - 本计划不授权实现。须等待 Phase 3 完成并验收（已满足：11.b 于 2026-10-09 收口）；实施仍需单独授权。
++
++## v0.3.0 定向修订记录
++
++2026-10-09：负责人独立 Review=Changes Required；91字符及全部writer重算、7模块/11组Key路径/12条写路径、WAITING_HUMAN/false和小程序消费冲突、物理清理R1～R6、同Key24h矩阵C9及Review证据快照补齐。新增清理/初始化测试规划，不运行或声称其通过；编码未授权。

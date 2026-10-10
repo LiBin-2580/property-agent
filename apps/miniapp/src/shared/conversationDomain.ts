@@ -23,7 +23,7 @@ export function conversationStatusLabel(status: ConversationStatus): string {
 export function processingStateMessage(state: ProcessingState): string {
   const messages: Partial<Record<NonNullable<ProcessingState>, string>> = {
     PROCESSING: 'Agent 正在处理，请稍候…',
-    WAITING_HUMAN: 'Agent 已转人工，物业人员将继续处理',
+    WAITING_HUMAN: '等待物业人员处理',
     DEGRADED: 'Agent 服务暂时降级，已保留消息等待处理',
     FAILED: 'Agent 处理失败，物业人员可继续处理',
   }
