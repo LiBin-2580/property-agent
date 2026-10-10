@@ -1,11 +1,11 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.88.95
+version: 1.88.96
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-10-08
+last_updated: 2026-10-10
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - 文档清单
@@ -88,9 +88,10 @@ related_documents:
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均完成，负责人接受验收豁免）
 - `docs/plans/completed/P014-admin-prototype-layout-refinement.md`（Archived v2.3.0；管理端 UI 升级视觉验收完成，功能复核缺口移交 P015/P016，2026-10-03 负责人确认归档）
 - `docs/plans/active/P015-admin-api-gap-review.md`（Active v1.2.3；P014-API-01～32 第二轮现状复核及负责人 Review 已通过；P016 API-32 隔离手验随后通过，不改变 Gap 分类快照）
-- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.9.66；B01 已关闭；B02 C05 隔离 HTTP 验收完成；B03 **已关闭（2026-10-07）**：10.b/10.c 实施、自动验证及负责人验收完成，04.b Spec Review、Design Ready、Coding Ready 均通过，`getCommunityLastEdit` 契约/Client/Quality/Traceability 已同步，负责人授权编码后实施、退回修正与隔离环境验收完整通过（Java 全量 902/902；HTTP 验证 + 负责人页面确认）并计交付，05.b/18/19.b Deferred（Spec 留根目录），批次已关闭归档；API 韧性父任务已完成并归档（Child 01 503 Problem Details/契约传播/真实 HTTP 故障恢复验证通过；Child 02 负责人页面/视觉验收通过）；B04-D01～D26 已传播，07.b 契约已同步至 OpenAPI v1.1.41；M2 技术方向 Review 有条件通过，负责人已确认 07.b 测试合成基准并批准 ADR-021 专用只读查询边界；仍待 pause/keyword 查询形状、SQL/EXPLAIN 与事务/RLS/唯一 `asOf` 证据，k6 P95≤1 秒归授权实施后的 M5；07.b 契约/Spec Review 已通过；另待 B04 正式 Review 和 Phase 1 验收。其余门槛见 Roadmap B04）
+- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.9.76；B01 已关闭；B02 状态见 Roadmap；B03 **已关闭（2026-10-07）**：10.b/10.c/04.b 已交付验收，05.b/18/19.b Deferred；API 韧性父任务已归档；B04-D01～D36 已传播，07.b（2026-10-08）、11.b（2026-10-09）、23.b（2026-10-10，PR #56）均已收口归档；21.b/23.c 仍按各自门槛未授权；Intent/命中率按批准范围暂缓；ADR-020/021 已登记。其余门槛与状态见 Roadmap B04）
 - `docs/plans/completed/P016-B03-04b-ledger-last-edit.md`（Archived v0.1.5；04.b 已交付并经隔离环境验收，随 B03 关闭归档）
 - `docs/plans/completed/P016-B04-11b-knowledge-search.md`（Archived v1.0.0；11.b 已于 2026-10-09 收口归档：搜索切片交付，M1～M5 实施、Review 两缺陷修复、负责人视觉/功能验收通过；热门operation等Deferred，未新增索引/扩展/Migration）
+- `docs/plans/completed/P016-B04-23b-staff-create-conversation.md`（Archived v1.0.0；23.b 已于 2026-10-10 收口归档：员工新建客服会话交付，M1～M5 全部通过（M4 完整门禁+独立 Review PASS、M5 负责人功能/视觉验收 PASS），PR #56 已合入 main（merge `3932957`）；无新增 Migration，21.b/23.c 门槛不变）
 - `docs/reviews/P016-B04-11b-design-review.md`（审批决策、传播矩阵、历史与正式Review、就绪自检及审核快照/diff/哈希；原Child位于ignored tasks，未Commit）
 - `docs/plans/completed/P016-B04-07b-conversation-statistics.md`（Archived v1.0.0；07.b 已于 2026-10-08 收口归档：契约冻结/ADR-021/M4 实施/M5 k6 P95 与真实 HTTP 验证/独立 Review 14/15 修复，M6 负责人豁免页面视觉验收（HTTP 证据替代、豁免如实记录）；证据 evidence/P016-B04-07b-evidence.md、evidence/P016-B04-07b-m5-evidence.md；遗留 escapeLike 收敛技术债）
 - `docs/plans/completed/P016-B03-10b-import-history.md`（Archived v0.5.0；B03 10.b 实施、自动验证及负责人隔离环境功能/视觉验收完成，2026-10-04 归档）
