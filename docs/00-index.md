@@ -88,7 +88,8 @@ related_documents:
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均完成，负责人接受验收豁免）
 - `docs/plans/completed/P014-admin-prototype-layout-refinement.md`（Archived v2.3.0；管理端 UI 升级视觉验收完成，功能复核缺口移交 P015/P016，2026-10-03 负责人确认归档）
 - `docs/plans/active/P015-admin-api-gap-review.md`（Active v1.2.3；P014-API-01～32 第二轮现状复核及负责人 Review 已通过；P016 API-32 隔离手验随后通过，不改变 Gap 分类快照）
-- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.9.76；B01 已关闭；B02 状态见 Roadmap；B03 **已关闭（2026-10-07）**：10.b/10.c/04.b 已交付验收，05.b/18/19.b Deferred；API 韧性父任务已归档；B04-D01～D36 已传播，07.b（2026-10-08）、11.b（2026-10-09）、23.b（2026-10-10，PR #56）均已收口归档；21.b/23.c 仍按各自门槛未授权；Intent/命中率按批准范围暂缓；ADR-020/021 已登记。其余门槛与状态见 Roadmap B04）
+- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.9.78；B01 已关闭；B02 状态见 Roadmap；B03 **已关闭（2026-10-07）**：10.b/10.c/04.b 已交付验收，05.b/18/19.b Deferred；API 韧性父任务已归档；B04-D01～D37 已传播，07.b（2026-10-08）、11.b（2026-10-09）、23.b（2026-10-10，PR #56）均已收口归档；21.b 设计已冻结（2026-10-11 PoC 验证）待负责人实施授权，23.c 未授权；Intent/命中率按批准范围暂缓；ADR-020/021 已登记。其余门槛与状态见 Roadmap B04）
+- `docs/plans/active/P016-B04-21b-knowledge-document-import.md`（Active v0.1.0；21.b 知识文档导入实施计划，2026-10-11 随实施前收口建立：M0 PoC/设计冻结/契约冻结完成，M1～M5 待负责人实施授权后执行）
 - `docs/plans/completed/P016-B03-04b-ledger-last-edit.md`（Archived v0.1.5；04.b 已交付并经隔离环境验收，随 B03 关闭归档）
 - `docs/plans/completed/P016-B04-11b-knowledge-search.md`（Archived v1.0.0；11.b 已于 2026-10-09 收口归档：搜索切片交付，M1～M5 实施、Review 两缺陷修复、负责人视觉/功能验收通过；热门operation等Deferred，未新增索引/扩展/Migration）
 - `docs/plans/completed/P016-B04-23b-staff-create-conversation.md`（Archived v1.0.0；23.b 已于 2026-10-10 收口归档：员工新建客服会话交付，M1～M5 全部通过（M4 完整门禁+独立 Review PASS、M5 负责人功能/视觉验收 PASS），PR #56 已合入 main（merge `3932957`）；无新增 Migration，21.b/23.c 门槛不变）

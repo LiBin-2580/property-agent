@@ -411,6 +411,33 @@ export type KnowledgeArticlePage = PageInfo & {
 };
 
 /**
+ * 知识文档导入结果；不含文件原文、原文件名或提取正文全文。
+ */
+export type KnowledgeDocumentImportResponse = {
+    /**
+     * 生成的知识草稿 ID
+     */
+    articleId: string;
+    /**
+     * 用户手工填写的知识标题
+     */
+    title: string;
+    /**
+     * 可空分类
+     */
+    category?: string | null;
+    status: KnowledgeArticleStatus;
+    /**
+     * 来源文件格式（非敏感元数据）
+     */
+    sourceFormat?: 'pdf' | 'docx';
+    /**
+     * DRAFT 创建时间，也是 90 天原件保留期起点
+     */
+    createdAt: string;
+};
+
+/**
  * COMMUNITY 不带 ID；BUILDINGS 带 1–100 个当前社区 buildingIds；ACCOUNTS 带 1–1000 个 ownerAccountIds；多余或重复 ID 返回 400。
  */
 export type OwnerNotificationAudience = {
@@ -3953,6 +3980,70 @@ export type ConfirmImportResponses = {
 };
 
 export type ConfirmImportResponse = ConfirmImportResponses[keyof ConfirmImportResponses];
+
+export type ImportKnowledgeDocumentData = {
+    body: {
+        /**
+         * PDF/DOCX 文件，不超过 10 MiB；不支持扫描件 OCR
+         */
+        file: Blob | File;
+        /**
+         * 知识标题，由用户手工填写，1～200 字符；不得取自原文件名
+         */
+        title: string;
+        /**
+         * 可选分类，留空或须为现有分类值，最长 64 字符
+         */
+        category?: string;
+    };
+    headers: {
+        /**
+         * 幂等键（≤64 字符）；同键同载荷返回首次结果，同键不同载荷 409
+         */
+        'Idempotency-Key': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/knowledge/documents/import';
+};
+
+export type ImportKnowledgeDocumentErrors = {
+    /**
+     * 文件为空/格式签名/结构/损坏/加密/无文本/解析超限或字段校验失败，code=INVALID_FILE、FILE_TOO_LARGE、UNSUPPORTED_FORMAT、ENCRYPTED_FILE、NO_TEXT_EXTRACTED、PARSE_RESOURCE_LIMIT、VALIDATION_FAILED；同键失败重放返回与首次相同的 400 问题码
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * 解析进程繁忙（IMPORT_BUSY）、解析超时（PARSE_TIMEOUT）、处理中（TASK_IN_PROGRESS）、幂等冲突（IDEMPOTENCY_CONFLICT）或存在待补偿对象（IMPORT_RECOVERING）；同键失败重放返回与首次相同的 409 问题码
+     */
+    409: ProblemDetails;
+    /**
+     * 解析或存储处理失败（IMPORT_STORAGE_FAILED）或导入处理中断（IMPORT_INTERRUPTED，对账转换的合成快照：明示未生成草稿、可安全重试，不虚构首次响应），不创建部分草稿；同键失败重放返回与首次相同的 500 问题码
+     */
+    500: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ImportKnowledgeDocumentError = ImportKnowledgeDocumentErrors[keyof ImportKnowledgeDocumentErrors];
+
+export type ImportKnowledgeDocumentResponses = {
+    /**
+     * 已生成待人工审核的知识草稿（仅首次成功与成功重放；失败重放不使用 201，返回与首次失败相同的错误状态码）
+     */
+    201: KnowledgeDocumentImportResponse;
+};
+
+export type ImportKnowledgeDocumentResponse = ImportKnowledgeDocumentResponses[keyof ImportKnowledgeDocumentResponses];
 
 export type ListKnowledgeArticlesData = {
     body?: never;
