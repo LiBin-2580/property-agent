@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.49
+version: 1.1.50
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -86,7 +86,7 @@ related_documents:
 | FR-CS-012 | BR-035、INV-023 | PAGE-KB-001 | 当前ENTITY-KB-001/STATE-KB-001；未来分析ENTITY-CS-002关联/覆盖/时态仍缺 | listKnowledgeArticles（keyword/category/status、稳定分页/共快照、安全错误）；原热门operation/命中率/遥测/回填Deferred，无分析operation | AGENT-001仅作PUBLISHED回归，不改策略或读checkpoint补事实 | AC-048当前搜索/查询状态、仅001热门unavailable；原分析另审不计交付 | TEST-KB-002（未来统计用例另审） | 搜索切片已交付（2026-10-09 实施+负责人验收通过）；原热门operation/命中率/遥测/历史回填Deferred未实现，另审不计交付 |
 | FR-CS-013 | BR-036 | PAGE-KB-001、FLOW-011 | ENTITY-KB-001/002/003、STATE-KB-001 | importKnowledgeDocument（OpenAPI v1.1.45：同步 multipart 导入、Idempotency-Key 重放/冲突/处理中/待补偿 409、稳定问题码、不回显原文与文件名；解析限制与两张表持久模型见 System Design §11.3 定稿） | AGENT-001（仅人工发布后可检索） | AC-049（导入幂等边界 B04-D19） | TEST-KB-003、TEST-SEC-013、TEST-REL-004 | 已交付并验收（M0～M5 PASS，含负责人功能/视觉验收；V30 仅用于隔离演示库；公开生产上传另行安全评审） |
 | FR-CS-014 | BR-037、INV-020 | PAGE-CS-001、FLOW-012 | ENTITY-CS-001/002、ENTITY-IDN-002、ENTITY-PROP-004、STATE-CS-001 | createStaffConversation | 明确禁止初建触发 Agent Run | AC-050（幂等保留期统一 24 小时，B04-D20；历史结果重放与初始化控制事实，B04-D30/D31；四字段初态、小程序文案与快照清理，B04-D32～D36） | TEST-CS-003、TEST-SEC-013、TEST-REL-004 | Ready |
-| FR-CS-015 | BR-038、INV-021 | PAGE-CS-002、FLOW-013 | ENTITY-CS-001/002/004、ENTITY-WO-001、STATE-CS-001/WO-001 | createWorkOrderFromConversation | 人工专属，不调用 Agent 私有 API | AC-051（仅 OWNER/STAFF 人工消息；同 Key 异载荷 IDEMPOTENCY_CONFLICT，新 Key 下按 B01 规范化四字段及原始指纹比较 DUPLICATE_KEY，B04-D18/D24） | TEST-CS-004、TEST-SEC-013、TEST-REL-004 | Not Ready |
+| FR-CS-015 | BR-038、INV-021 | PAGE-CS-002、FLOW-013 | ENTITY-CS-001/002/004、ENTITY-WO-001、STATE-CS-001/WO-001 | createWorkOrderFromConversation | 人工专属，不调用 Agent 私有 API | AC-051（仅 OWNER/STAFF 人工消息；同 Key 异载荷 IDEMPOTENCY_CONFLICT，新 Key 下按 B01 规范化四字段及原始指纹比较 DUPLICATE_KEY，B04-D18/D24） | TEST-CS-004、TEST-SEC-013、TEST-REL-004 | Ready |
 
 ### 3.3 报修工单（FR-WO-001~012）
 
@@ -96,7 +96,7 @@ related_documents:
 | FR-WO-002 | BR-001 | PAGE-OWN-004、PAGE-WO-002 | ENTITY-WO-001 | uploadOwnerWorkOrderAttachments、uploadWorkOrderAttachments、downloadFile | 不适用 | AC-009（材料完整前提） | TEST-WO-001 | Ready |
 | FR-WO-003 | BR-009、BR-010 | PAGE-WO-002、FLOW-004 | ENTITY-WO-003 | agentQueryContext | AGENT-002（分类与风险）；query-context | AC-009、AC-010 | TEST-AGENT-003 | Ready |
 | FR-WO-004 | BR-010、INV-012 | PAGE-WO-002、FLOW-004 | ENTITY-WO-001、STATE-WO-001 | getWorkOrder、listWorkOrders、cancelWorkOrder、rejectWorkOrder、submitOwnerFeedback | 不适用（状态机为系统行为） | AC-011、AC-012 | TEST-SM-004 | Ready |
-| FR-WO-005 | BR-010、INV-011 | PAGE-WO-002、FLOW-004 | ENTITY-WO-001、STATE-WO-001 | agentAutoAssign、assignWorkOrder | AGENT-002（L1 自动派单）；auto-assign-work-order | AC-009 | TEST-WO-001、TEST-WO-003、TEST-WO-008、TEST-AGENT-003 | Ready |
+| FR-WO-005 | BR-010、INV-011 | PAGE-WO-002、FLOW-004 | ENTITY-WO-001、STATE-WO-001 | agentAutoAssign、assignWorkOrder、listWorkOrderRepairerCandidates | AGENT-002（L1 自动派单）；auto-assign-work-order | AC-009 | TEST-WO-001、TEST-WO-003、TEST-WO-008、TEST-AGENT-003 | Ready |
 | FR-WO-006 | BR-010、BR-019 | PAGE-WO-002、FLOW-004 | ENTITY-WO-001、ENTITY-WO-003、STATE-WO-001 | agentCreateWorkItem、agentRequestApproval、createWorkOrder、assignWorkOrder | AGENT-002（L3 转人工 / L2 审批）；create-work-item、request-approval；L2 请求写入 APPROVAL_REQUESTED 时间线 | AC-010、AC-032 | TEST-WO-002、TEST-WO-005、TEST-WO-008、TEST-AGENT-003 | Ready |
 | FR-WO-007 | BR-003、BR-011 | PAGE-WO-003、FLOW-004 | ENTITY-WO-001、ENTITY-WO-002、STATE-WO-001 | acceptWorkOrder、rejectAssignment、addRepairProgress、completeWorkOrder、setExpectedCompletion | 不适用（维修人员人工操作） | AC-004、AC-011 | TEST-WO-003 | Ready |
 | FR-WO-008 | BR-011 | PAGE-WO-002、FLOW-004 | ENTITY-WO-001、STATE-WO-001 | inspectWorkOrder | 不适用（客服/经理人工验收） | AC-011 | TEST-WO-003、TEST-SM-004 | Ready |
@@ -239,7 +239,7 @@ related_documents:
 | `BLK-TM-B04-002`（当前搜索切片Closed；分析Deferred，2026-10-08） | B01批准搜索优先，B02分类精确输入/本页建议，B03查询/错误/排序/快照冻结；保留message.sources最终回复关联、覆盖和文章时态缺口 | 搜索切片设计映射Ready≠已实施或Coding Ready；原分析需求Deferred，未来单独来源事实/契约Review，不发布部分排行 |
 | `BLK-TM-B04-003`（Closed，2026-10-12） | 21.b 受限导入实现、M0～M5 验收及负责人功能/视觉确认完成；隔离演示验证草稿/来源/幂等/对象存储和发布后 Agent 检索 | FR-CS-013 已交付；可信演示版未集成恶意软件扫描，公开生产上传另行安全评审 |
 | `BLK-TM-B04-004`（Closed，2026-10-09） | 23.b 编码前设计门槛已闭合：D30～D36 全部经负责人批准（重放授权顺序、初始化控制事实、四字段初态、小程序文案、清理方案与 5 分钟边界、91 字符/隔离/C9 方向）；二轮独立 Review"设计方案附文档同步条件通过"且文档同步完成 | FR-CS-014 已转 Ready；实施待单独编码授权；C8/C9/R1～R6 运行结果属于实施阶段验收（B04-D36 不得预标通过），对应 M4/M5 证据 |
-| `BLK-TM-B04-005`（Open） | 23.c B01 前置、人工公开建单端口与工单来源载体缺失（取证：仅有 Agent 专用端口；`work_order` 无来源列/关联表）、同事务边界未证明 | FR-CS-015 保持 Not Ready；按已确认 D16/D18 完成公开端口、来源关系 Migration 与同事务 Review，并复核 B01 22.a/23.b |
+| `BLK-TM-B04-005`（Open，仅复审/Readiness） | D1～D4已批准并传播，B01/23.b前置已核实；23.c端口/来源/幂等/事务设计明确，Major 1/2定向修订完成待独立复审 | FR-CS-015设计映射Ready；负责人Spec Review与Coding Readiness完成前仍Not Ready，未授权编码；运行证据留实施门禁 |
 
 ### 7.2 假设
 
@@ -327,3 +327,5 @@ related_documents:
 
 - 2026-10-09：23.b负责人Changes Required定向修订，BLK-TM-B04-004持续Open，不自行转Ready；补初始化消费/具体快照清理/同Key边界及证据追溯（v1.1.46）。
 - 2026-10-09：负责人二轮 Review 确认 B04-D32～D36 并完成文档同步：FR-CS-014 转 Ready，BLK-TM-B04-004 关闭（设计门槛闭合；C8/C9/R1～R6 运行结果归实施期验收，不得预标通过）（v1.1.47）。
+
+- 2026-10-12：23.c负责人D1～D4规则/契约/质量映射已传播，FR-CS-015设计Ready；BLK-TM-B04-005缩为定向复审/Readiness门禁，不宣称实现或Coding Ready。

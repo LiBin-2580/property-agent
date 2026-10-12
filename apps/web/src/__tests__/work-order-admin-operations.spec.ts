@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import workOrderListSource from '@/admin/workorders/WorkOrderListPage.vue?raw'
 import workOrderDetailSource from '@/admin/workorders/WorkOrderDetailPage.vue?raw'
+import assignmentSource from '@/admin/workorders/useWorkOrderAssignment.ts?raw'
 import agentControlSource from '@/admin/agent/AgentControlPage.vue?raw'
 
 describe('管理端工单单笔操作契约', () => {
@@ -31,18 +32,18 @@ describe('管理端工单单笔操作契约', () => {
     expect(workOrderListSource).toContain('1[3-9]\\d{9}')
   })
 
-  it('派单沿用详情推荐人和服务端风险门禁，不发送维修人员选择值', () => {
-    expect(workOrderDetailSource).toContain('assignWorkOrder({')
-    expect(workOrderDetailSource).toContain("headers: { 'Idempotency-Key': attempt.key, 'If-Match': attempt.version }")
-    expect(workOrderDetailSource).toContain('body: { reason: attempt.reason }')
-    expect(workOrderDetailSource).not.toContain('repairerId:')
-    expect(workOrderDetailSource).toContain("response?.status === 202\n      ? '已进入审批或人工处理流程'")
-    expect(workOrderDetailSource).toContain("response?.status === 200\n        ? '工单已派单'")
+  it('人工派单使用候选接口、生成 Client 和完整冻结请求', () => {
+    expect(assignmentSource).toContain('listWorkOrderRepairerCandidates()')
+    expect(assignmentSource).toContain('assignWorkOrder({')
+    expect(assignmentSource).toContain("headers: { 'Idempotency-Key': proposed.key, 'If-Match': proposed.version }")
+    expect(assignmentSource).toContain('body: proposed.body')
+    expect(workOrderDetailSource).toContain('filterable')
+    expect(workOrderDetailSource).toContain('使用原请求安全重试')
   })
 
   it('遇到 409 刷新详情并要求重新确认，不自动再次派单', () => {
-    expect(workOrderDetailSource).toContain('if (isHttpConflict(error) || stateConflict(error))')
-    expect(workOrderDetailSource).toContain("await load()\n      ElMessage.error('工单状态、版本或维修人员已变化；已刷新详情，请重新确认后再操作')")
-    expect(workOrderDetailSource.match(/assignWorkOrder\(\{/g)).toHaveLength(1)
+    expect(assignmentSource).toContain('problem?.status === 409')
+    expect(assignmentSource).toContain('await options.reload()')
+    expect(assignmentSource.match(/assignWorkOrder\(\{/g)).toHaveLength(1)
   })
 })

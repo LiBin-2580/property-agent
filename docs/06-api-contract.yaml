@@ -1,13 +1,13 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.45
+  version: 1.1.49
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-10-09
+  last_updated: 2026-10-12
   last_reviewed: 2026-10-04
   source_of_truth_for:
     - HTTP API 字段与协议
@@ -22,7 +22,7 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.45
+  version: 1.1.49
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -245,6 +245,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/OwnerMeResponse'
         '401': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /work-orders/repairer-candidates:
+    get:
+      operationId: listWorkOrderRepairerCandidates
+      tags: [work-orders]
+      summary: 人工派单维修人员候选
+      description: 仅返回可信登录 Tenant/Community 下 ACTIVE 且具有有效 ROLE-004 的账号 ID 与显示名称；不接受客户端覆盖租户或小区。供 ROLE-001/002 人工派单选择，提交时服务端再次校验资格。当前物业团队规模下返回全部候选，界面按名称搜索。
+      x-roles: [ROLE-001, ROLE-002]
+      responses:
+        '200':
+          description: 符合资格的维修人员（无候选时为空数组）
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [id, name]
+                  properties:
+                    id: { type: string, format: uuid }
+                    name: { type: string }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /admin/accounts:
     get:
@@ -1479,12 +1503,22 @@ paths:
       operationId: createWorkOrderFromConversation
       tags: [conversations, work-orders]
       summary: 从客服会话人工创建工单
-      description: ROLE-001/002 对其有权读取的 OPEN/WAITING_STAFF 会话人工转单；HUMAN_TAKEOVER/PAUSED 不阻止人工操作。
-        服务端重新校验会话、sourceMessageId、业主、房屋及可信 Tenant/Community 的匹配；沿用 B01 22.a 建单字段和业务规则。
-        WorkOrder、显式来源关系和成功 AuditEvent 同事务；不得调用 Agent 私有 API 或复制完整会话（FR-CS-015、BR-038）。
-        同一幂等范围内，Idempotency-Key 同键同载荷返回首次结果、同键异载荷优先返回通用 409 code=IDEMPOTENCY_CONFLICT。同一来源消息以新 Key 再次转单时，按 B01 22.a 的规范化规则比较 `unitId`、`category`、`description`、`contactPhone`：四字段一致返回既有工单，任一字段不同返回 409 code=DUPLICATE_KEY 并在 detail 指出既有工单标识（B04-D18/D24）。比较基准为首次成功关联时固定的原始规范化请求指纹，不从后续可变 WorkOrder 字段重算。
+      description: >-
+        ROLE-001/002 人工转单，当前身份/角色/可信 Tenant/Community 与对象可见性始终先校验。
+        分支顺序以 tasks/P016-B04-23c-conversation-to-work-order.md §4.3 B0～B8 为唯一任务定义。
+        未过期同作用域同 Key 异载荷优先 409 IDEMPOTENCY_CONFLICT；同载荷返回首次成功快照，
+        即使会话状态、Owner ACTIVE 状态或房屋绑定已变化仍可重放，但不豁免当前对象可见性。
+        新 Key/过期 Key 先校验 OPEN/WAITING_STAFF，否则 409 STATE_CONFLICT；HUMAN_TAKEOVER/PAUSED 不阻止人工。
+        服务端必须执行该状态门禁，但仅适用于 B4 新 Key/过期 Key 分支；B2 已完成历史快照重放不受会话状态变化限制。
+        然后校验 sourceMessageId 属于本会话且为 OWNER/STAFF；已授权同源四字段不同先返回
+        409 DUPLICATE_KEY（detail 指出既有工单），同字段或无来源才检查当前 ACTIVE Owner、有效绑定和会话 Unit 匹配。
+        有会话 Unit 须相等，无会话 Unit 仅可选该 Owner 当前有效绑定 Unit；资格失败安全 404。
+        四字段为 unitId/category/description/contactPhone，按校验后的原始值（UUID 标准文本）组成固定 JSON 数组 SHA-256，
+        category 可省略并内部编码 null，显式 JSON null 返回 400，空串与省略不同；Backend 不新增 trim，UI 沿用 B01 trim。
+        来源比较使用首次不可变指纹，不从后续可变 WorkOrder 重算；同源同字段且当前资格通过返回当前授权工单并保存本 Key 首次快照。
+        工单、显式来源、时间线、成功 AuditEvent、幂等快照与同步副作用同事务，历史/同源返回不重复创建或审计。
+        禁止复用 Agent 私有 API 或复制完整会话；幂等保留 24 小时（FR-CS-015、BR-038，23.c D1～D4）。
       x-roles: [ROLE-001, ROLE-002]
-      x-allow-states: [OPEN, WAITING_STAFF]
       parameters:
         - { $ref: '#/components/parameters/ConversationIdParam' }
         - { $ref: '#/components/parameters/IdempotencyKeyParam' }
@@ -1496,7 +1530,11 @@ paths:
               $ref: '#/components/schemas/WorkOrderFromConversationCreateRequest'
       responses:
         '201':
-          description: 工单已创建并关联来源消息
+          description: 工单已创建并关联来源，或按已批准分支返回已有工单/首次成功快照
+          headers:
+            Idempotency-Replayed:
+              description: 仅未过期同Key同载荷的首次快照重放携带true；新Key同源返回不标为历史重放
+              schema: { type: boolean }
           content:
             application/json:
               schema:
@@ -1922,7 +1960,7 @@ paths:
       description: 统一派单入口：服务端按 FR-WO-005 与 FR-WO-006 风险门禁判定——满足 L1 条件的普通
         工单直接指派（STATE-WO-001 → PENDING_ACCEPTANCE）；紧急、冲突、无人可派、低置信度或 L3
         场景不自动执行：L3 创建人工任务（202 + workItem），其余创建 L2 审批（202 + approvalRequest）。
-        普通风险直接派单路径无可用维修人员时返回 409；L2/L3 仍按既有风险门禁进入 202 分支。管理端确认推荐维修人时可省略 repairerId，由服务端使用既有推荐及风险决策。
+        普通风险直接派单路径无可用维修人员时返回 409；L2/L3 仍按既有风险门禁进入 202 分支。管理端通过 listWorkOrderRepairerCandidates 选择并显式提交 repairerId；服务端在各风险分支前校验显式人员为当前 Tenant/Community 下 ACTIVE、有效 ROLE-004，失效返回 409。省略 repairerId 的既有调用仍使用推荐及风险决策。
         需要 Idempotency-Key。
       x-roles: [ROLE-001, ROLE-002]
       parameters:
@@ -5562,6 +5600,20 @@ components:
         disputeIds:
           type: array
           items: { type: string, format: uuid }
+    ConversationWorkOrderSourceSummary:
+      type: object
+      required: [workOrderId, no, sourceMessageId]
+      properties:
+        workOrderId: { type: string, format: uuid }
+        no: { type: string, description: 工单号 }
+        sourceMessageId: { type: string, format: uuid }
+    WorkOrderConversationSource:
+      type: [object, "null"]
+      required: [conversationId, sourceMessageId]
+      description: 管理端持久来源投影；旧工单无来源返回 null，不推断历史回填
+      properties:
+        conversationId: { type: string, format: uuid }
+        sourceMessageId: { type: string, format: uuid }
     ConversationDetailResponse:
       type: object
       required: [id, status, controlState, agentPaused, messages]
@@ -5577,6 +5629,11 @@ components:
         messages:
           type: array
           items: { $ref: '#/components/schemas/MessageResponse' }
+        workOrderSources:
+          type: array
+          description: 管理客服详情持久来源列表，升级服务端无关联返回空数组；字段可选兼容旧进程及23.b历史快照，按来源createdAt/workOrderId稳定排序。与relatedObjects.workOrderIds取同一当前授权来源事实，ID集合一致
+          items:
+            $ref: '#/components/schemas/ConversationWorkOrderSourceSummary'
         relatedObjects: { $ref: '#/components/schemas/RelatedObjects' }
         processingState:
           type: string
@@ -5665,7 +5722,7 @@ components:
       required: [unitId, description, contactPhone]
       properties:
         unitId: { type: string, format: uuid }
-        category: { type: string, maxLength: 64, description: 维修分类（Agent 判定或人工指定） }
+        category: { type: string, maxLength: 64, description: 维修分类（Agent 判定或人工指定）；可省略、非 nullable，显式 JSON null 不符合契约 }
         description: { type: string, minLength: 1, maxLength: 2000 }
         contactPhone: { type: string, pattern: '^1[3-9]\d{9}$' }
     WorkOrderFromConversationCreateRequest:
@@ -5760,6 +5817,9 @@ components:
       type: object
       required: [id, unitId, status, riskLevel, timeline, createdAt]
       properties:
+        source:
+          $ref: '#/components/schemas/WorkOrderConversationSource'
+          description: 仅管理端详情，升级服务端返回来源对象或null；字段可选兼容旧进程，读取保持原角色与双域隔离，不扩业主/维修响应
         id: { type: string, format: uuid }
         no: { type: string }
         unitId: { type: string, format: uuid }
@@ -7293,14 +7353,17 @@ x-blocking:
       实施期验收矩阵执行。演示版不集成恶意软件扫描的边界不变。
   - 编号: P016-B04-23B-IDEMPOTENCY
     内容: 员工新建会话 operation 已定义；Coding Ready 前须核实 Idempotency-Key 的可信 Tenant/actor/operationId 作用域到物理唯一键的映射、并发唯一约束及目标主体选择 API 的授权事实。
-  - 编号: P016-B04-23C-DATA-TRANSACTION
-    内容: sourceMessageId 已限定为会话内 OWNER/STAFF 人工消息；D18/D24 按 B01 规范化四字段和首次关联原始请求指纹比较。Coding Ready 前仍须完成 B01 字段/权限前置核实、WorkOrder 公开应用端口、显式来源/指纹载体及同事务约束 Review。
 x-resolved:
   - 编号: P016-B04-11B-ANALYTICS
     内容: 原热门分析来源事实不足，不能提供可靠排行。
     解决: >-
       2026-10-08负责人B01批准Phase 3搜索优先与仅ROLE-001热门unavailable；热门operation、命中率、遥测、历史回填Deferred。
       此处关闭的是当前交付边界Blocking，原分析并未实现；最终回复关联、覆盖和文章时态缺口保留待未来单独Review。
+  - 编号: P016-B04-23C-DATA-TRANSACTION
+    内容: 23.c来源、端口、幂等及单事务设计曾为Coding Readiness前置Blocking。
+    解决: >-
+      2026-10-12负责人确认D1～D5，Active契约传播与最后一项Major定向独立复审通过，Coding Readiness达成并获编码授权。
+      operation description明确B2已完成历史快照重放与B4新Key/过期Key状态门禁。真实Migration、事务、并发、清理和HTTP验证属于已授权实施的验收门禁。
   - 编号: BLK-API-001
     内容: 本契约 Draft 需要项目负责人 Review 确认后转为 Active。
     解决: opencode 受李彬委托代曾旭辉完成独立 Review（2026-08-07），逐项校准 PRD、Domain Model、
@@ -7632,3 +7695,20 @@ x-revisions:
       转为 FAILED 时写入的合成中断快照（明示"导入处理中断，未生成草稿"，不虚构首次响应），
       同键同载荷重试重放该 500 错误（+Idempotency-Replayed=true），不得返回空响应或 201。
       防误删修正（完成事务 0 行后先解析实际提交结果、删除入口唯一化到补偿任务）见 System Design §11.3 v1.1.32。
+
+  - 版本: 1.1.46
+    日期: 2026-10-12
+    内容: >-
+      23.c负责人D1～D4已批准并传播：规范化/显式null拒绝、唯一分支顺序及历史重放头、
+      管理端source与客服workOrderSources可选兼容模型；Major 1/2定向复审待完成，未授权编码。
+  - 版本: 1.1.47
+    日期: 2026-10-12
+    内容: >-
+      23.c定向复审修正：移除不能表达条件分支的x-allow-states；明确服务端状态门禁仅作用于B4新Key/过期Key，
+      B2已完成历史快照重放不受会话状态变化限制；不改变全局扩展定义或已批准业务规则。
+  - 版本: 1.1.48
+    日期: 2026-10-12
+    内容: 23.c独立定向复审通过，设计Blocking关闭；Migration/事务/并发/清理/HTTP运行验证保留为实施验收门禁。
+  - 版本: 1.1.49
+    日期: 2026-10-12
+    内容: 人工派单闭环修复，新增 ROLE-001/002 最小只读维修人员候选查询；显式维修人员在各风险分支前复核资格，既有 L2/L3 分流及完整账号列表权限不变。

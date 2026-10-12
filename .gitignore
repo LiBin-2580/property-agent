@@ -64,7 +64,8 @@ Desktop.ini
 /WEB\[Vue Web 静态资源\]
 
 # 任务级 spec（个人/agent 工作记录，不上交；含已完成归档）
-tasks/
+/tasks/*
+!/tasks/P016-B04-23c-conversation-to-work-order.md
 evidence/
 
 # Java 构建产物（apps/server）

@@ -8,6 +8,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /** 23.b 快照清理调度；只使用 app.seed 的可信双域配置，不枚举或绕过 RLS。 */
 @Component
@@ -51,23 +52,31 @@ public class StaffConversationIdempotencyRetentionScheduler {
         }
 
         try (TenantContext.Scope ignored = TenantContext.bind(new TenantContext(tenantId, communityId, null))) {
-            StaffConversationIdempotencyRetentionService.CleanupResult result =
-                    retentionService.cleanup(tenantId, communityId);
-            log.info("ops_event=staff_conversation_snapshot_cleanup lastSuccessAt={} deletedRows={} "
-                            + "oldestExpiredAgeSeconds={}", result.databaseNow(), result.deletedRows(),
-                    result.oldestExpiredAge().toSeconds());
+            cleanup("staff_conversation_snapshot_cleanup",
+                    () -> retentionService.cleanup(tenantId, communityId));
+            cleanup("conversation_work_order_snapshot_cleanup",
+                    () -> retentionService.cleanupConversationWorkOrder(tenantId, communityId));
+        }
+    }
+
+    private void cleanup(String eventName,
+                         Supplier<StaffConversationIdempotencyRetentionService.CleanupResult> action) {
+        try {
+            StaffConversationIdempotencyRetentionService.CleanupResult result = action.get();
+            log.info("ops_event={} lastSuccessAt={} deletedRows={} oldestExpiredAgeSeconds={}", eventName,
+                    result.databaseNow(), result.deletedRows(), result.oldestExpiredAge().toSeconds());
             if (result.malformedRows() > 0) {
-                log.error("ops_alert event=staff_conversation_snapshot_cleanup status=malformed_envelope "
-                        + "affectedRows={}", result.malformedRows());
+                log.error("ops_alert event={} status=malformed_envelope affectedRows={}",
+                        eventName, result.malformedRows());
             }
             if (result.targetExceeded()) {
-                log.error("ops_alert event=staff_conversation_snapshot_cleanup status=online_cleanup_target_exceeded "
-                                + "oldestExpiredAgeSeconds={}", result.oldestExpiredAge().toSeconds());
+                log.error("ops_alert event={} status=online_cleanup_target_exceeded "
+                        + "oldestExpiredAgeSeconds={}", eventName, result.oldestExpiredAge().toSeconds());
             }
         } catch (RuntimeException exception) {
             // 不输出异常对象，避免 SQL 参数、Key 或快照信息进入日志。
-            log.error("ops_alert event=staff_conversation_snapshot_cleanup status=failed failureType={}",
-                    exception.getClass().getSimpleName());
+            log.error("ops_alert event={} status=failed failureType={}",
+                    eventName, exception.getClass().getSimpleName());
         }
     }
 }

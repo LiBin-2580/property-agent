@@ -22,6 +22,92 @@ import java.util.UUID;
 @Mapper
 public interface ConversationIdempotencyMapper extends BaseMapper<IdempotencyRecord> {
 
+    /** 23.c 独立 namespace 的原子首次 claim/过期 reclaim。 */
+    @Insert("INSERT INTO idempotency_record AS existing_record "
+            + "(tenant_id, key, request_hash, response, status, created_at, expires_at) "
+            + "VALUES (#{tenantId}, #{key}, #{requestHash}, NULL, 'RUNNING', statement_timestamp(), "
+            + "statement_timestamp() + INTERVAL '24 hours') ON CONFLICT (tenant_id, key) DO UPDATE SET "
+            + "request_hash = EXCLUDED.request_hash, response = NULL, status = 'RUNNING', "
+            + "created_at = statement_timestamp(), expires_at = statement_timestamp() + INTERVAL '24 hours' "
+            + "WHERE existing_record.expires_at <= statement_timestamp()")
+    int claimOrReclaimConversationWorkOrder(@Param("tenantId") UUID tenantId,
+                                           @Param("key") String key,
+                                           @Param("requestHash") String requestHash);
+
+    /** 锁住 23.c 物理键对应记录，锁后使用数据库时钟复核到期边界。 */
+    @Select("SELECT tenant_id AS tenantId, key, request_hash AS requestHash, response::text AS response, "
+            + "status, created_at AS createdAt, expires_at AS expiresAt FROM idempotency_record "
+            + "WHERE tenant_id = #{tenantId} AND key = #{key} FOR UPDATE")
+    @Results({
+        @Result(property = "tenantId", column = "tenantId"), @Result(property = "key", column = "key"),
+        @Result(property = "requestHash", column = "requestHash"), @Result(property = "response", column = "response"),
+        @Result(property = "status", column = "status"), @Result(property = "createdAt", column = "createdAt"),
+        @Result(property = "expiresAt", column = "expiresAt")
+    })
+    IdempotencyRecord lockConversationWorkOrderClaim(@Param("tenantId") UUID tenantId,
+                                                     @Param("key") String key);
+
+    /** 仅在精确 23.c 物理键、未过期条件下完成成功快照。 */
+    @Update("UPDATE idempotency_record SET response = #{envelope, jdbcType=OTHER, "
+            + "typeHandler=com.propertyagent.server.shared.JsonbStringTypeHandler}, status = 'COMPLETED' "
+            + "WHERE tenant_id = #{tenantId} AND key = #{key} AND request_hash = #{requestHash} "
+            + "AND status = 'RUNNING' AND expires_at > statement_timestamp()")
+    int completeConversationWorkOrderClaim(@Param("tenantId") UUID tenantId,
+                                           @Param("key") String key,
+                                           @Param("requestHash") String requestHash,
+                                           @Param("envelope") String envelope);
+
+    @Select("SELECT statement_timestamp()")
+    Instant selectConversationWorkOrderDatabaseTime();
+
+    /** 23.c 独立清理：只识别 99 字符 Key 和本操作的合格成功 envelope。 */
+    @Select("SELECT MIN(expires_at) FROM idempotency_record WHERE tenant_id = #{tenantId} "
+            + "AND status='COMPLETED' AND expires_at<=statement_timestamp() "
+            + "AND char_length(key)=99 AND key ~ '^createWorkOrderFromConversation:v1:[0-9a-f]{64}$' "
+            + "AND jsonb_typeof(response)='object' AND response->>'schemaVersion'='1' "
+            + "AND response->>'operationId'='createWorkOrderFromConversation' "
+            + "AND response->>'tenantId'=#{tenantId}::text AND response->>'communityId'=#{communityId}::text")
+    Instant selectOldestExpiredConversationWorkOrderSnapshot(@Param("tenantId") UUID tenantId,
+                                                              @Param("communityId") UUID communityId);
+
+    @Select("SELECT COUNT(*) FROM idempotency_record WHERE tenant_id = #{tenantId} "
+            + "AND status='COMPLETED' AND expires_at<=statement_timestamp() "
+            + "AND char_length(key)=99 AND key ~ '^createWorkOrderFromConversation:v1:[0-9a-f]{64}$' "
+            + "AND (jsonb_typeof(response) IS DISTINCT FROM 'object' "
+            + "OR response->>'schemaVersion' IS DISTINCT FROM '1' "
+            + "OR response->>'operationId' IS DISTINCT FROM 'createWorkOrderFromConversation' "
+            + "OR response->>'tenantId' IS DISTINCT FROM #{tenantId}::text "
+            + "OR response->>'communityId' IS DISTINCT FROM #{communityId}::text "
+            + "OR response->>'actorId' IS NULL OR response->>'conversationId' IS NULL "
+            + "OR response->>'sourceMessageId' IS NULL OR response->>'workOrderId' IS NULL)")
+    long countMalformedExpiredConversationWorkOrderSnapshots(@Param("tenantId") UUID tenantId,
+                                                               @Param("communityId") UUID communityId);
+
+    /** 清除 23.c 合格过期快照，并用候选版本字段防止误删并发 reclaim 的新行。 */
+    @Select("WITH candidates AS (SELECT tenant_id,key,created_at,request_hash,expires_at "
+            + "FROM idempotency_record WHERE tenant_id=#{tenantId} AND status='COMPLETED' "
+            + "AND expires_at<=statement_timestamp() AND char_length(key)=99 "
+            + "AND key ~ '^createWorkOrderFromConversation:v1:[0-9a-f]{64}$' "
+            + "AND jsonb_typeof(response)='object' AND response->>'schemaVersion'='1' "
+            + "AND response->>'operationId'='createWorkOrderFromConversation' "
+            + "AND response->>'tenantId'=#{tenantId}::text AND response->>'communityId'=#{communityId}::text "
+            + "AND response->>'actorId' IS NOT NULL AND response->>'conversationId' IS NOT NULL "
+            + "AND response->>'sourceMessageId' IS NOT NULL AND response->>'workOrderId' IS NOT NULL "
+            + "ORDER BY expires_at,key LIMIT #{batchSize} FOR UPDATE SKIP LOCKED), "
+            + "deleted AS (DELETE FROM idempotency_record target USING candidates candidate "
+            + "WHERE target.tenant_id=candidate.tenant_id AND target.key=candidate.key "
+            + "AND target.created_at=candidate.created_at AND target.request_hash=candidate.request_hash "
+            + "AND target.expires_at=candidate.expires_at AND target.status='COMPLETED' "
+            + "AND target.expires_at<=statement_timestamp() AND char_length(target.key)=99 "
+            + "AND target.key ~ '^createWorkOrderFromConversation:v1:[0-9a-f]{64}$' "
+            + "AND target.response->>'operationId'='createWorkOrderFromConversation' "
+            + "AND target.response->>'tenantId'=#{tenantId}::text "
+            + "AND target.response->>'communityId'=#{communityId}::text RETURNING target.key) "
+            + "SELECT COUNT(*) FROM deleted")
+    int deleteExpiredConversationWorkOrderSnapshots(@Param("tenantId") UUID tenantId,
+                                                     @Param("communityId") UUID communityId,
+                                                     @Param("batchSize") int batchSize);
+
     /** 首次 claim 或原子回收已过期行；未过期冲突不修改，由调用方锁定并检查记录。 */
     @Insert("INSERT INTO idempotency_record AS existing_record "
             + "(tenant_id, key, request_hash, response, status, created_at, expires_at) "

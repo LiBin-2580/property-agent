@@ -1,6 +1,7 @@
 package com.propertyagent.server.customerservice.controller;
 
 import com.propertyagent.server.customerservice.application.ConversationApplicationService;
+import com.propertyagent.server.customerservice.application.ConversationWorkOrderApplicationService;
 import com.propertyagent.server.customerservice.application.MessageSendService;
 import com.propertyagent.server.customerservice.application.StaffConversationCreateApplicationService;
 import com.propertyagent.server.customerservice.dto.ConversationControlStateResponse;
@@ -11,6 +12,7 @@ import com.propertyagent.server.customerservice.dto.MessageResponse;
 import com.propertyagent.server.customerservice.dto.StaffMessageCreateRequest;
 import com.propertyagent.server.customerservice.dto.StaffConversationCreateRequest;
 import com.propertyagent.server.customerservice.dto.TakeoverRequest;
+import com.propertyagent.server.workorder.api.ManualWorkOrderCommands;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -46,11 +48,14 @@ public class ConversationController {
 
     private final ConversationApplicationService applicationService;
     private final StaffConversationCreateApplicationService staffConversationCreateApplicationService;
+    private final ConversationWorkOrderApplicationService conversationWorkOrderApplicationService;
 
     public ConversationController(ConversationApplicationService applicationService,
-                                  StaffConversationCreateApplicationService staffConversationCreateApplicationService) {
+                                  StaffConversationCreateApplicationService staffConversationCreateApplicationService,
+                                  ConversationWorkOrderApplicationService conversationWorkOrderApplicationService) {
         this.applicationService = applicationService;
         this.staffConversationCreateApplicationService = staffConversationCreateApplicationService;
+        this.conversationWorkOrderApplicationService = conversationWorkOrderApplicationService;
     }
 
     @GetMapping
@@ -88,6 +93,19 @@ public class ConversationController {
         if (result.replayed()) {
             response.header("Idempotency-Replayed", "true");
         }
+        return response.body(result.response());
+    }
+
+    /** POST /conversations/{id}/work-orders：按23.c来源/幂等规则人工转单。 */
+    @PostMapping("/{conversationId}/work-orders")
+    public ResponseEntity<ManualWorkOrderCommands.CreatedWorkOrder> createWorkOrderFromConversation(
+            @PathVariable UUID conversationId,
+            @RequestBody JsonNode body,
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        ConversationWorkOrderApplicationService.CreateResult result =
+                conversationWorkOrderApplicationService.create(conversationId, body, idempotencyKey);
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(HttpStatus.CREATED);
+        if (result.replayed()) response.header("Idempotency-Replayed", "true");
         return response.body(result.response());
     }
 

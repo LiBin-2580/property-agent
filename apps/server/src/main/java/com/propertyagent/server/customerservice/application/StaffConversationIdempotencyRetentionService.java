@@ -36,6 +36,21 @@ public class StaffConversationIdempotencyRetentionService {
                 oldestAge.compareTo(ONLINE_CLEANUP_TARGET) > 0);
     }
 
+    /** 23.c 独立前缀/Envelope 清理；不扩大23.b的91字符删除条件。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public CleanupResult cleanupConversationWorkOrder(UUID tenantId, UUID communityId) {
+        int deleted = idempotencyMapper.deleteExpiredConversationWorkOrderSnapshots(
+                tenantId, communityId, BATCH_SIZE);
+        long malformed = idempotencyMapper.countMalformedExpiredConversationWorkOrderSnapshots(
+                tenantId, communityId);
+        Instant databaseNow = idempotencyMapper.selectConversationWorkOrderDatabaseTime();
+        Instant oldestExpired = idempotencyMapper.selectOldestExpiredConversationWorkOrderSnapshot(
+                tenantId, communityId);
+        Duration oldestAge = oldestExpired == null ? Duration.ZERO : Duration.between(oldestExpired, databaseNow);
+        return new CleanupResult(databaseNow, deleted, malformed, oldestAge,
+                oldestAge.compareTo(ONLINE_CLEANUP_TARGET) > 0);
+    }
+
     public record CleanupResult(Instant databaseNow, int deletedRows, long malformedRows,
                                 Duration oldestExpiredAge, boolean targetExceeded) { }
 }

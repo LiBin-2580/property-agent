@@ -1,7 +1,7 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.88.97
+version: 1.88.99
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -50,12 +50,12 @@ related_documents:
 |---|---|---|---|
 | `docs/01-project-context.md` | 产品定位、用户、问题、长期边界和约束 | Active | 李彬 |
 | `docs/02-v1-prd.md` | 完整 V1 范围、需求和产品验收目标（Active v1.1.35；含 B04 D21～D26 的跨日首响、统计暂缓、角色数据域、PAUSED overlay 与 asOf 快照/事件边界，及 B03 04.b 台账最近编辑时间 FR-ADM-013/AC-052） | Active | 李彬 |
-| `docs/03-product-design.md` | 页面、流程和交互状态（Active v1.1.34；含 B04 日期选择、指标不可用状态、角色可见范围、暂停标记及搜索/导入/转单流程，及 B03 04.b 台账最近编辑时间卡片 PAGE-ADM-002 与读取契约命名） | Active | 李彬 |
+| `docs/03-product-design.md` | 页面、流程和交互状态（Active v1.1.36；含 B04 日期选择、指标不可用状态、角色可见范围、暂停标记及搜索/导入/转单流程，及 B03 04.b 台账最近编辑时间卡片 PAGE-ADM-002 与读取契约命名） | Active | 李彬 |
 | `docs/04-domain-model.md` | 实体、状态机和业务不变量（Active v1.1.20；含 B04 知识来源及 21.b 导入来源追溯、会话转工单关联及 AgentControl PAUSED overlay） | Active | 李彬 |
 | `docs/05-system-design.md` | 架构、模块、依赖和工程约束（Active v1.1.33；含 API 韧性 ADR-022 503 Filter 边界及 B04 跨模块事务、幂等作用域、知识文件安全/留存边界及 ADR-021 的 07.b 只读组合查询窄例外） | Active | 李彬 |
-| `docs/06-api-contract.yaml` | HTTP API 字段和协议（Active v1.1.45；含数据库连接故障 503 Problem Response、B03 `getCommunityLastEdit`、B04 category/keyword、幂等作用域、D18 四字段原始指纹、07.b 统计及 D25/D26 角色/PAUSED 过滤契约与 asOf 快照语义；21.b 文档导入契约已实施并完成 M0～M5 验收） | Active | 李彬 |
+| `docs/06-api-contract.yaml` | HTTP API 字段和协议（Active v1.1.49；含数据库连接故障 503 Problem Response、B03 `getCommunityLastEdit`、B04 category/keyword、幂等作用域、D18 四字段原始指纹、07.b 统计及 D25/D26 角色/PAUSED 过滤契约与 asOf 快照语义；21.b 文档导入契约已实施并完成 M0～M5 验收） | Active | 李彬 |
 | `docs/07-ai-agent-spec.md` | Agent 行为、工具权限、降级和评测（Active v1.3.8；含员工创建会话不触发 Agent） | Active | 李彬 |
-| `docs/08-quality-spec.md` | 测试、质量门禁和验收方法（Active v1.4.48；含 TEST-REL-005 API 韧性验收与 B03 TEST-PROP-001/AC-052 与 TEST-SEC-014/CON-006/UAT-004，及 B04 07.b 合成负载、同快照/asOf、M5 k6 门槛与 D25/D26 验收） | Active | 李彬 |
+| `docs/08-quality-spec.md` | 测试、质量门禁和验收方法（Active v1.4.50；含 TEST-REL-005 API 韧性验收与 B03 TEST-PROP-001/AC-052 与 TEST-SEC-014/CON-006/UAT-004，及 B04 07.b 合成负载、同快照/asOf、M5 k6 门槛与 D25/D26 验收） | Active | 李彬 |
 | `docs/09-delivery-plan.md` | 完整 V1 里程碑和交付顺序 | Active | 李彬 |
 | `docs/traceability-matrix.md` | 需求到设计、API、验收和测试的映射（Active v1.1.49；含 ADR-022/TEST-REL-005 与 B03 FR-ADM-013/AC-052 与 B04 FR-CS-011～015 映射、D21～D26、已确认的 07.b 测试负载与 ADR-021；FR-CS-011及FR-CS-012当前搜索设计Ready，原热门Deferred；其余Not Ready见各行） | Active | 李彬 |
 | `docs/design-system.md` | 三端“可信智能运营”视觉基线：Design Token、布局、Agent/Risk 语义与 Review 门禁（Active v2.1.1，含管理端原型局部规则及小程序基线） | Active | 李彬 |
@@ -73,6 +73,8 @@ related_documents:
 
 ## 当前活跃计划
 
+- 23.c负责人D1～D5已批准并传播：任务Spec已归档至 `tasks/completed/P016-B04-23c-conversation-to-work-order.md`；M1～M5和负责人功能/视觉验收通过，当前等待PR Review/CI及合并。执行计划复用P016 B04 Phase6附节；复审材料 `docs/reviews/P016-B04-23c-review-preparation.md`。
+
 - `docs/plans/completed/P001-full-project-documentation-system.md`（已完成，2026-08-12 归档）
 - `docs/plans/completed/P002-m1-engineering-foundation.md`（已完成，2026-08-13 归档）
 - `docs/plans/completed/P003-m2-identity-and-ledger.md`（已完成并归档，2026-08-19；M2 身份与基础台账交付，人工验收通过）
@@ -88,7 +90,7 @@ related_documents:
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均完成，负责人接受验收豁免）
 - `docs/plans/completed/P014-admin-prototype-layout-refinement.md`（Archived v2.3.0；管理端 UI 升级视觉验收完成，功能复核缺口移交 P015/P016，2026-10-03 负责人确认归档）
 - `docs/plans/active/P015-admin-api-gap-review.md`（Active v1.2.3；P014-API-01～32 第二轮现状复核及负责人 Review 已通过；P016 API-32 隔离手验随后通过，不改变 Gap 分类快照）
-- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.9.79；B01 已关闭；B02 状态见 Roadmap；B03 **已关闭（2026-10-07）**：10.b/10.c/04.b 已交付验收，05.b/18/19.b Deferred；API 韧性父任务已归档；B04-D01～D37 已传播，07.b（2026-10-08）、11.b（2026-10-09）、23.b（2026-10-10，PR #56）均已收口归档；21.b M0～M5 已完成并通过（2026-10-12 负责人验收）；23.c 未授权；Intent/命中率按批准范围暂缓；ADR-020/021 已登记。其余门槛与状态见 Roadmap B04）
+- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.9.85；B01 已关闭；B02 状态见 Roadmap；B03 **已关闭（2026-10-07）**：10.b/10.c/04.b 已交付验收，05.b/18/19.b Deferred；API 韧性父任务已归档；B04-D01～D37 已传播，07.b（2026-10-08）、11.b（2026-10-09）、23.b（2026-10-10，PR #56）均已收口归档；21.b M0～M5 已完成并通过（2026-10-12 负责人验收）；23.c已完成归档（2026-10-12），M1～M5及负责人验收通过；等待PR Review/CI；Intent/命中率按批准范围暂缓；ADR-020/021 已登记。其余门槛与状态见 Roadmap B04）
 - `docs/plans/active/P016-B04-21b-knowledge-document-import.md`（Active v0.9.0；21.b 知识文档导入 ExecPlan，M0～M5 全部通过并完成负责人功能/视觉验收；最终本地 Commit 已授权，Push/PR/Merge 未执行）
 - `docs/plans/completed/P016-B03-04b-ledger-last-edit.md`（Archived v0.1.5；04.b 已交付并经隔离环境验收，随 B03 关闭归档）
 - `docs/plans/completed/P016-B04-11b-knowledge-search.md`（Archived v1.0.0；11.b 已于 2026-10-09 收口归档：搜索切片交付，M1～M5 实施、Review 两缺陷修复、负责人视觉/功能验收通过；热门operation等Deferred，未新增索引/扩展/Migration）
@@ -97,7 +99,7 @@ related_documents:
 - `docs/plans/completed/P016-B04-07b-conversation-statistics.md`（Archived v1.0.0；07.b 已于 2026-10-08 收口归档：契约冻结/ADR-021/M4 实施/M5 k6 P95 与真实 HTTP 验证/独立 Review 14/15 修复，M6 负责人豁免页面视觉验收（HTTP 证据替代、豁免如实记录）；证据 evidence/P016-B04-07b-evidence.md、evidence/P016-B04-07b-m5-evidence.md；遗留 escapeLike 收敛技术债）
 - `docs/plans/completed/P016-B03-10b-import-history.md`（Archived v0.5.0；B03 10.b 实施、自动验证及负责人隔离环境功能/视觉验收完成，2026-10-04 归档）
 - `docs/plans/completed/P016-B03-10c-import-mapping-preview.md`（Archived v0.5.0；实施、自动验证及负责人隔离环境功能/视觉验收完成，2026-10-04 归档）
-- `tasks/P016-B04-customer-service-knowledge.md` 与五份 07.b/11.b/21.b/23.b/23.c Child Spec（D01～D26 已传播；Intent 主题/命中率在 B04 暂缓；07.b 角色范围和 PAUSED 语义已决并传播，D15 Nginx 脱敏配置/样例已验证；M2 技术方向 Review 有条件通过；负责人已确认 07.b 测试用合成负载并批准 ADR-021 专用只读查询边界；07.b 编码前证据已完成且三道门槛（B04 正式 Review、Phase 1 验收、Coding Readiness）已于 2026-10-07 经负责人拍板通过（Coding Ready=是）；11.b 已收口归档；21.b M0～M5 已通过并完成负责人验收；23.c 仍未授权实施）
+- `tasks/P016-B04-customer-service-knowledge.md` 与四份 07.b/11.b/21.b/23.b Child Spec及已归档23.c Child Spec（D01～D26 已传播；Intent 主题/命中率在 B04 暂缓；07.b 角色范围和 PAUSED 语义已决并传播，D15 Nginx 脱敏配置/样例已验证；M2 技术方向 Review 有条件通过；负责人已确认 07.b 测试用合成负载并批准 ADR-021 专用只读查询边界；07.b 编码前证据已完成且三道门槛（B04 正式 Review、Phase 1 验收、Coding Readiness）已于 2026-10-07 经负责人拍板通过（Coding Ready=是）；11.b 已收口归档；21.b M0～M5 已通过并完成负责人验收；23.c 仍未授权实施）
 - `docs/plans/completed/P016-B02-C05-audit-exception-lifecycle.md`（Archived v0.5.0；C05 实施完成、负责人视觉验收通过并指示归档；三条 Review 遗留已修复并重跑门禁；2026-10-04 隔离 HTTP 验证 38 项通过）
 - `docs/plans/completed/P016-B02-C10-audit-export-implementation.md`（Archived v0.5.0；C10 实施、TEST-OPS-005 自动化验证及负责人功能/视觉验收通过，2026-10-03 归档）
 - `docs/plans/completed/P016-B02-C09-owner-notification-implementation.md`（Archived v0.3.0；C09 编码、自动验证及负责人功能/视觉验收通过）
@@ -107,7 +109,7 @@ related_documents:
 - `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.11；PR #50 Review/合并与两个 CI 已收口，ADR-017 已激活；正式微信录屏继续延期）
 - `docs/features/F001-owner-repair-miniapp.md`（Active；业主/维修微信小程序渠道增量需求 FR-MP-001～006）
 
-Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~V17、P007→V18~V20、P008→V21~V22、P009→V23~V24（已确认占用）、P016-B01-C03→V25（批次表）、V26（异步保留期调整）及 V27（FailedTask 批量人工 Retry 计数）；P016-B02-C09→V28（业主站内公告批次/收件项）；P016-B02-C05→V29（审计异常 Case 与双域复合约束），见 `docs/PLANS.md` §2。
+Migration 编号占用（并行计划纪律）：P006→V12~V13、P005→V16~V17、P007→V18~V20、P008→V21~V22、P009→V23~V24、P016-B01-C03→V25～V27、P016-B02-C09→V28、P016-B02-C05→V29、P016-B04-21.b→V30（已在源码）；P016-B04-23.c→V31（2026-10-12基于本地最大V30/活跃计划无冲突核查的设计占用，实施前重查最新main与并行占用，不假定永远可用；本轮不写Migration）。见PLANS §2.1与P016 B04 Phase6最小执行计划。
 
 关键业务决策：`docs/decisions/ADR-018-work-order-batch-reason-lifecycle.md`（Active；批量派单 reason 在 WorkflowTask 暂存、批次完成后清除；未完成任务可能无固定期限保留）；`docs/decisions/ADR-019-batch-assignment-manual-retry-limit.md`（Active；批量派单最多 3 次独立人工 Retry，其他任务策略不变）；`docs/decisions/ADR-020-import-preview-request-temp-files.md`（Active；导入预检使用请求期容器临时缓冲、结束清理，不进入持久存储）；`docs/decisions/ADR-021-b04-conversation-statistics-readonly-query.md`（Active；仅 P016-B04 07.b 使用 `customerservice` 专用、受 Tenant/Community 与 FORCE RLS 保护的只读组合 Mapper，不授权其他 Candidate、Migration 或编码）。
 
@@ -138,3 +140,5 @@ Migration 编号占用（并行计划纪律）：P006→V12~13、P005→V16~V17�
 4. 涉及文档状态、权威范围或陌生任务时读取本文件
 5. 继续复杂任务、修改计划范围或 `docs/CURRENT.md` 明确要求时读取活跃 ExecPlan
 6. 按任务类型读取相关 Active 文档
+
+- 2026-10-12：登记23.c单文件Spec例外、复审材料与现有Phase6执行章节，补V30实际占用及核查后的V31设计占用（实施前重查）。

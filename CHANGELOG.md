@@ -1,7 +1,7 @@
 ---
 title: 变更日志
 status: Active
-version: 1.21.0
+version: 1.22.0
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -20,6 +20,9 @@ related_documents:
 格式遵循 Added、Changed、Fixed、Removed、Security 分类。
 
 ## Unreleased
+### Added
+- 管理端客服可将会话诉求转为带持久来源的工单，并在工单详情中搜索选择当前小区有效维修人员；没有 Agent 推荐时也可人工派单。派单保留现有角色、资格、乐观锁、幂等和 NORMAL/L2/L3 风险门禁，未知结果复用原请求安全重试。候选人员查询仅向 ROLE-001/002 返回当前 Tenant/Community 下的 ID 与名称。
+
 
 ### Added
 
@@ -178,7 +181,7 @@ related_documents:
   - 权限隔离：业主仅可见本人对话（非本人对话统一 404/403 不泄露存在性），管理端对话接口按角色门禁（经理/客服 ROLE-001/002）。
   - 业主消息页（`PAGE-OWN-003`）：业主首页"物业服务"卡片进入对话页——对话列表（状态标签、最后消息摘要）、会话详情气泡（本人/物业消息左右分列、时间戳）、发起诉求弹窗（主题 + 内容 + 可选关联房屋）、发送消息（发送中"处理中…"过渡、失败重试）。
 - M1 工程底座交付（P002，2026-08-12）：
-  - 本地一键启动三服务（PostgreSQL 18.4 双库 + MinIO + Nginx，Docker Compose）与健康检查（`infra/compose`、`start-dev.ps1`/`start-dev.sh`）。
+  - 本地一键启动三服务（PostgreSQL 18.4 双库 + MinIO + Nginx，Docker Compose）与健康检查（`infra/compose`、`start-dev.ps1`、`scripts/start-local.ps1`/`start-local.sh`）。
   - Java 后端骨架（`apps/server`：Spring Boot 4.1.0 + Java 17 + Maven Wrapper 3.9.9 + MyBatis-Plus 3.5.17 + Spring Modulith 13 模块）与 Flyway 基线（三角色、Session 表、Tenant/Community 种子 + `FORCE RLS`）。
   - Web 三端骨架（`apps/web`：Vue 3.5.41 + Vite 7.3.6 + Element Plus，/admin、/repair、/owner 懒加载分区与登录占位页）与 OpenAPI 生成 Client（`packages/api-client`）。
   - Agent Runtime 骨架（`agent-runtime`：Python 3.13.12 + FastAPI + LangGraph 1.2.10 + Model Gateway 最小客户端）与 `serviceAuth` 内部服务认证（HMAC 签名，ADR-013，两端契约测试 TEST-CON-004 通过）。

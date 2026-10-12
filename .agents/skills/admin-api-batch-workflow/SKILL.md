@@ -12,7 +12,16 @@ description: 管理端 API Candidate 从 P015 Gap Review、P016 Roadmap 进入 B
 1. 按 AGENTS.md 完成启动与 Git 状态检查；复用本轮已读内容，不重复读取。再读 docs/plans/active/P015-admin-api-gap-review.md 与 docs/plans/active/P016-admin-api-implementation-roadmap.md 中目标 Batch、Candidate、Phase 和必要门槛章节；文档职责不清时读 docs/00-index.md。
 2. 用 product-doc-driven-design 核对本 Candidate 实际相关的 Active 文档；涉及 Agent 再读 AI Agent Spec。按 document-map.md 传播真实变化。仅在首次实现或范围/事实变化时执行 Coding Readiness；同一未变化范围复用有效结论。
 3. 读取目标前后端代码、生成 Client、测试和必要的 Migration，逐项核实服务端端点、权限、状态、字段、页面接线与运行验证证据。P015 是静态核查基线，不把旧结论或 operationId 存在当成现时可用证明。
-4. 写 tasks/*.md 时沿用现有任务，不重复建档。若任务目录提供维护说明则遵循；否则遵循本 Skill 的任务模板和状态规则，不为满足被忽略路径而新建说明或改忽略规则。进入编码阶段使用 coding-execution；用户要求审批 Spec 或正式门禁要求时使用 spec-review。
+4. 写 tasks/*.md 时沿用现有任务，不重复建档。若任务目录提供维护说明则遵循；否则遵循本 Skill 的任务模板和状态规则，不为满足被忽略路径而新建说明或改忽略规则；负责人已明确批准的单个 tasks/ 文件跟踪例外（如为独立 Spec Review 保留受跟踪快照）按批准范围执行，只放行该文件、不扩大到其他文件。进入编码阶段使用 coding-execution；用户要求审批 Spec 或正式门禁要求时使用 spec-review。
+
+## 阶段连续性与默认路径
+
+用户明确授权开发本 Candidate 后，Spec、独立 Review、Coding Readiness 与编码属于同一次授权内可连续完成的阶段，不要求每完成一个阶段就停下来等待新的用户指令。默认路径是：复用已有有效设计与审批证据 → 检查现有门禁 → 满足即直接实施。
+
+- 已有且未变化的设计结论、负责人审批、独立 Review、Coding Readiness 和 Active 文档证据直接引用，不重复执行，也不重复请求同一范围的批准。
+- 高风险任务保留首次必要的独立 Spec Review；评审提出修改后的复核采用差量模式，只核对未关闭问题和受影响章节，不重跑完整审查（见 spec-review）。
+- 不存在真实 Blocking 时，不得因普通文档细节、非阻塞建议、措辞优化或属于实施期的测试尚未运行而反复阻断编码。
+- 仍然停止的唯一情形：出现真实 Blocking（业务含义、权限、安全、数据库约束或外部契约未定）、需要负责人决定，或请求超出已授权范围。P016 的 Phase 顺序和批次门禁不变。
 
 ## 三层就绪状态
 
@@ -54,18 +63,18 @@ P015 的 A/B/C/D 是缺口性质分类（D=已有能力回归、A=既有能力�
 
 复杂项使用 `references/child-spec-template.md` 建档。Child Spec 至少详细设计 Actor、权限、前后状态、批量与部分失败语义、幂等、事务、并发、错误码、审计、重试、Agent 边界、数据与契约影响、测试；不适用项说明原因。规则缺失时写待决问题、权威文档落点和解阻条件，不猜答案。
 
-完成主 Spec 和本次可定义的 Child Spec 后，检查 Candidate 覆盖、Phase 顺序及文件链接，报告待负责人 Review 的范围，然后**停止**。只有负责人明确 Review 通过、状态与文档门禁满足后，才可把对应子项标成 Coding Ready。编写 Spec 的请求本身不授权修改业务代码。
+完成主 Spec 和本次可定义的 Child Spec 后，检查 Candidate 覆盖、Phase 顺序及文件链接，报告待负责人 Review 的范围。若用户仅要求编写 Spec，到此为止；若用户已明确授权开发本 Candidate，则继续完成独立 Review 与 Coding Readiness，满足门槛后直接进入编码，不因阶段切换要求新指令。只有负责人 Review 通过、状态与文档门禁满足后，才可把对应子项标成 Coding Ready。编写 Spec 的请求本身不授权修改业务代码。
 
 ## 二、负责人 Review
 
-同一 Spec、事实和授权范围未变化且有效时，引用已有 Review/Ready 结论，不重复请求同一审批。进入新的 Phase 时仍满足 P016 为该 Phase 明确规定的门槛；范围或高风险语义改变时只重审受影响部分。Coding Ready 与明确实施授权保持分开。
+同一 Spec、事实和授权范围未变化且有效时，引用已有 Review/Ready 结论，不重复请求同一审批。进入新的 Phase 时仍满足 P016 为该 Phase 明确规定的门槛；范围或高风险语义改变时只重审受影响部分。评审提出修改后，复核采用差量模式（见 spec-review）：只核对上轮未关闭的问题（必须修改项与 Blocking）和受影响章节，不重跑完整六维审查。Coding Ready 与明确实施授权保持分开。
 
 
 以任务级 `spec-review` 审查主 Spec，并核对 P015/P016、Active 文档与实际实现。低风险与常规子项由主 Spec Review 统一覆盖，不重复独立 Spec Review；高风险 Child Spec 按档位单独审查。逐项给出 `Ready` 或 `Not Ready`、证据和解阻条件；结论按证据分别落实到 Design Ready/Coding Ready 的具体层级。Batch Review 本身只作为 Spec Review 证据，Coding Ready 仍须满足 Coding Readiness 和相关 Active 文档门槛；实施授权单独核对并记录。发现产品规则、API 契约、状态机、权限或代码与稳定文档冲突时，记录 Blocker，交负责人决定；不能由 Skill 宣告通过。
 
 ## 三、执行已批准的 Batch
 
-仅在用户要求执行、对应 Spec 经负责人 Review 且子项 Coding Ready 后启动。使用 `coding-execution`，一次处理当前 Phase；Phase 内按 P016 顺序连续实施互不冲突的 Ready 项。Not Ready 项及其真实依赖保持阻塞。遇到冲突只停对应子项，独立 Ready 项可继续，但不能越过 P016 的 Phase 门槛。
+用户明确授权开发或要求执行，且对应 Spec 经负责人 Review、子项 Coding Ready 后启动。使用 `coding-execution`，一次处理当前 Phase；Phase 内按 P016 顺序连续实施互不冲突的 Ready 项，不因单项完成而要求新的阶段指令。Not Ready 项及其真实依赖保持阻塞。遇到冲突只停对应子项，独立 Ready 项可继续，但不能越过 P016 的 Phase 门槛。
 
 契约变化按“产品事实 → OpenAPI → 生成 Client → Backend → Frontend → Test”执行；数据库结构先完成权威规则与 Migration 设计。前端不能手写请求绕过生成 Client，不能先改代码后补契约，也不能自行扩角色、字段或原型功能。
 

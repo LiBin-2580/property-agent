@@ -4,6 +4,7 @@ import com.propertyagent.server.customerservice.domain.Message;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -14,6 +15,10 @@ import java.util.UUID;
 public interface MessageRepository {
 
     void insert(Message message);
+
+    /** 转单请求的单条来源查验，不加载无界会话消息列表。 */
+    Optional<Message> findByIdInConversation(UUID tenantId, UUID communityId,
+                                             UUID conversationId, UUID messageId);
 
     /** 对话内消息按时间升序（假设 5）。 */
     List<Message> listByConversation(UUID tenantId, UUID conversationId);

@@ -81,11 +81,15 @@
 
 Coding Ready 代表设计和门禁就绪，不等于实施授权，也不授予 Commit、Push、建 PR 或 Merge 权限。授权必须来自用户明确请求或覆盖当前范围的记录。涉及数据库结构、权限、状态机、外部 API 或 Agent 写操作的关键事实不完整时，不得猜测开工；低风险实现细节可采用保守方案并记录，只有缺口会改变业务含义、授权范围或风险时才等待负责人决定。
 
+Coding Readiness 自查、负责人审批和独立 Review 是三份不同证据，分别记录、分别复用，不能互相替代：自查由执行者完成，不等于负责人审批，也不等于独立 Review。同一 Spec、事实和授权范围未变化时，已有且有效的审批、独立 Review 和就绪结论直接引用，不重复执行，也不重复请求同一范围的批准。评审提出修改后只复核未关闭问题和受影响章节（差量复审），不因普通文档细节、措辞建议或属于实施期的测试尚未运行而发起新一轮完整评审。
+
 Agent 动作采用 L1 自动执行 / L2 人工审批 / L3 人工处理分级。具体动作归属必须在 PRD、Domain Model 和 AI Agent Spec 中共同确认；未完成分级的写操作不得进入 L1。
 
 ## 5. 按风险选择执行流程
 
 风险分级只决定所需流程，不替代 Active 文档、docs/PLANS.md、Quality Spec、CONTRIBUTING.md 或专用 Skill 中更严格的要求。P015/P016 始终遵守 admin-api-batch-workflow 的 Candidate、Phase 和批次门禁；其中 A/B/C/D 是缺口性质分类，不等于本节风险等级，执行档位只按实际影响判断（见 admin-api-batch-workflow 流程档位）。
+
+用户明确授权开发某项任务后，默认路径是：检查现有门禁证据 → 满足即直接实施。设计、独立 Review、Coding Readiness 和编码是同一次授权内可连续完成的阶段，不要求每完成一个阶段就停下等待新的用户指令。已有且未变化的设计、审批和就绪证据直接复用。只有出现真实 Blocking（业务含义、权限、安全、数据库约束或外部契约未定）、需要负责人决定，或请求超出已授权范围时才停止；不得因非阻塞文档细节、措辞建议或属于实施期验证的测试尚未运行而反复阻断编码。P016 的 Phase 顺序和真正的高风险门禁仍然保留。
 
 ### Level A：轻量修复
 
@@ -135,7 +139,7 @@ docs/08-quality-spec.md、docs/design-system.md、docs/05-system-design.md 和 C
 - 不删除 .claude/、temp/ 或用途未确认的目录；不把密钥、Token、真实账号或生产数据写入仓库。
 - 不擅自停止用户已有服务，也不在共享或生产数据库上做破坏性验证；优先使用一次性隔离环境。
 - 遵守 CONTRIBUTING.md 的分支、PR 和 Review 规则。除非用户明确授权，不 Commit、Push、创建 PR 或 Merge；不擅自 reset、clean、rebase 或强制推送。
-- tasks/ 与 evidence/ 是本地材料，不修改忽略规则或强制加入 PR。PR 审核以 diff、实际验证命令和结果、CI 状态及独立 Review 为依据；需要长期保留审查快照时，使用受跟踪的 docs/reviews/ 材料记录范围、diff/manifest 和必要摘要，不复制整段日志。
+- tasks/ 与 evidence/ 默认是本地材料，不修改忽略规则或强制加入 PR。负责人已明确批准的单个 tasks/ 文件跟踪例外（例如为独立 Spec Review 保留受跟踪快照）按批准范围执行：只放行该文件、不扩大到其他文件、不改变既有忽略规则、不 force add。PR 审核以 diff、实际验证命令和结果、CI 状态及独立 Review 为依据；需要长期保留审查快照时，优先使用受跟踪的 docs/reviews/ 材料记录范围、diff/manifest 和必要摘要，不复制整段日志。
 
 ## 9. 外部方案检索
 

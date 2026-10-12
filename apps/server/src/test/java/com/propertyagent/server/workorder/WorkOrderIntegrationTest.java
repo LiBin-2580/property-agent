@@ -784,6 +784,85 @@ class WorkOrderIntegrationTest {
     }
 
     @Test
+    void manualAssignmentCandidatesExposeOnlyEligibleNamesAndIdsWithinTrustedScope() throws Exception {
+        UUID otherCommunity = UUID.randomUUID();
+        seed.update("INSERT INTO community(id,tenant_id,name,status) VALUES(?,?,?,'INACTIVE')", otherCommunity, TENANT, "其他小区");
+        UUID inactive = seedAssignmentCandidate(TENANT, COMMUNITY, "inactive-candidate", "DISABLED", "ROLE-004");
+        UUID foreign = seedAssignmentCandidate(TENANT_B, COMMUNITY_B, "foreign-candidate", "ACTIVE", "ROLE-004");
+        UUID other = seedAssignmentCandidate(TENANT, otherCommunity, "other-candidate", "ACTIVE", "ROLE-004");
+        UUID expired = seedAssignmentCandidate(TENANT, COMMUNITY, "expired-candidate", "ACTIVE", "ROLE-004");
+        seed.update("UPDATE role_assignment SET effective_to=CURRENT_DATE WHERE account_id=?", expired);
+        UUID repairer = seed.queryForObject("SELECT id FROM internal_account WHERE username='wo-repairer'", UUID.class);
+        for (Auth auth : new Auth[]{loginManager(), loginCustomerService()}) {
+            JsonNode candidates = json(mockMvc.perform(get("/api/v1/work-orders/repairer-candidates")
+                            .param("tenantId", TENANT_B.toString()).param("communityId", COMMUNITY_B.toString())
+                            .with(xsrf(auth))).andExpect(status().isOk()).andReturn());
+            assertEquals(1, candidates.size());
+            assertEquals(2, candidates.get(0).size());
+            assertEquals(repairer.toString(), candidates.get(0).get("id").asText());
+            assertEquals("维修师傅", candidates.get(0).get("name").asText());
+            assertFalse(candidates.toString().contains(inactive.toString()));
+            assertFalse(candidates.toString().contains(foreign.toString()));
+            assertFalse(candidates.toString().contains(other.toString()));
+        }
+        mockMvc.perform(get("/api/v1/admin/accounts").with(xsrf(loginCustomerService())))
+                .andExpect(status().isForbidden());
+        for (Auth auth : new Auth[]{loginFinance(), loginRepairer(), loginOwner()}) {
+            mockMvc.perform(get("/api/v1/work-orders/repairer-candidates").with(xsrf(auth)))
+                    .andExpect(status().isForbidden());
+        }
+        mockMvc.perform(get("/api/v1/work-orders/repairer-candidates")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void manualAssignmentWithoutRecommendationValidatesCandidateForEveryRiskBranch() throws Exception {
+        Auth owner = loginOwner(), staff = loginCustomerService();
+        UUID disabled = seedAssignmentCandidate(TENANT, COMMUNITY, "disabled-selected", "DISABLED", "ROLE-004");
+        UUID foreign = seedAssignmentCandidate(TENANT_B, COMMUNITY_B, "foreign-selected", "ACTIVE", "ROLE-004");
+        UUID otherCommunity = UUID.randomUUID();
+        seed.update("INSERT INTO community(id,tenant_id,name,status) VALUES(?,?,?,'INACTIVE')", otherCommunity, TENANT, "其他派单小区");
+        UUID other = seedAssignmentCandidate(TENANT, otherCommunity, "other-selected", "ACTIVE", "ROLE-004");
+        UUID finance = seed.queryForObject("SELECT id FROM internal_account WHERE username='wo-finance'", UUID.class);
+        UUID valid = seed.queryForObject("SELECT id FROM internal_account WHERE username='wo-repairer'", UUID.class);
+        for (String risk : new String[]{"NORMAL", "EMERGENCY", "L3_RISK"}) {
+            JsonNode order = createOwnerOrder(owner, "manual-select-" + risk, "人工选择人员");
+            UUID id = UUID.fromString(order.get("id").asText());
+            seed.update("UPDATE work_order SET risk_level=? WHERE id=?", risk, id);
+            for (UUID invalid : new UUID[]{disabled, foreign, other, finance}) {
+                mockMvc.perform(post("/api/v1/work-orders/" + id + "/assignments").with(xsrf(staff))
+                                .header("If-Match", "0").header("Idempotency-Key", "invalid-" + risk + invalid)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"repairerId\":\"" + invalid + "\",\"reason\":\"资格测试\"}"))
+                        .andExpect(status().isConflict());
+            }
+            mockMvc.perform(post("/api/v1/work-orders/" + id + "/assignments").with(xsrf(staff))
+                            .header("If-Match", "0").header("Idempotency-Key", "valid-" + risk)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"repairerId\":\"" + valid + "\",\"reason\":\"人工派单\"}"))
+                    .andExpect(risk.equals("NORMAL") ? status().isOk() : status().isAccepted());
+            assertEquals(risk.equals("NORMAL") ? "PENDING_ACCEPTANCE" : "PENDING_ASSIGNMENT",
+                    seed.queryForObject("SELECT status FROM work_order WHERE id=?", String.class, id));
+            assertEquals(risk.equals("NORMAL") ? 1 : 0,
+                    seed.queryForObject("SELECT count(*) FROM work_order_assignment WHERE work_order_id=?", Integer.class, id));
+            if (risk.equals("NORMAL")) {
+                mockMvc.perform(post("/api/v1/work-orders/" + id + "/assignments").with(xsrf(staff))
+                                .header("If-Match", "1").header("Idempotency-Key", "new-key-after-assignment")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"repairerId\":\"" + valid + "\",\"reason\":\"重复派单\"}"))
+                        .andExpect(status().isConflict());
+            }
+        }
+    }
+
+    private UUID seedAssignmentCandidate(UUID tenant, UUID community, String username, String status, String role) {
+        UUID id = UUID.randomUUID();
+        seed.update("INSERT INTO internal_account(id,tenant_id,community_id,username,display_name,password_hash,status,version) VALUES(?,?,?,?,?,?,?,0)",
+                id, tenant, community, username, "候选维修员", passwordEncoder.encode(MANAGER_PASSWORD), status);
+        seed.update("INSERT INTO role_assignment(id,account_id,tenant_id,role) VALUES(?,?,?,?)", UUID.randomUUID(), id, tenant, role);
+        return id;
+    }
+
+    @Test
     void assignmentL1IdempotencyReplaysTheOriginalSnapshot() throws Exception {
         Auth owner = loginOwner(); Auth manager = loginManager(); Auth repairer = loginRepairer();
         UUID repairerId = seed.queryForObject("SELECT id FROM internal_account WHERE username='wo-repairer'", UUID.class);

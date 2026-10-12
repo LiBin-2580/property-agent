@@ -10,6 +10,7 @@ import com.propertyagent.server.operations.api.WorkItemService;
 import com.propertyagent.server.workorder.api.WorkOrderApprovalCoordinationPort;
 import com.propertyagent.server.workorder.api.WorkOrderApprovalExecutionService;
 import com.propertyagent.server.workorder.api.AgentWorkOrderService;
+import com.propertyagent.server.workorder.api.ManualWorkOrderCommands;
 import com.propertyagent.server.workorder.api.ApprovedWorkOrderAssignment;
 import com.propertyagent.server.workorder.api.WorkOrderAssignmentPayload;
 import com.propertyagent.server.property.api.UnitOwnerBindingQueryService;
@@ -23,6 +24,7 @@ import com.propertyagent.server.workorder.domain.WorkOrderAttachment;
 import com.propertyagent.server.workorder.domain.WorkOrderEvent;
 import com.propertyagent.server.workorder.dto.WorkOrderDtos;
 import com.propertyagent.server.workorder.repository.WorkOrderRepository;
+import com.propertyagent.server.workorder.repository.ConversationWorkOrderSourceRepository;
 import io.minio.BucketExistsArgs;
 import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
@@ -81,13 +83,15 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
     private final RepairerQueryService repairers;
     private final ObjectMapper objectMapper;
     private final WorkOrderApprovalCoordinationPort approvalCoordination;
+    private final ConversationWorkOrderSourceRepository conversationSources;
 
     public WorkOrderApplicationService(WorkOrderRepository repository, Clock clock, UnitOwnerBindingQueryService bindings,
             CurrentActorService actors, ConversationUnitQueryService units, OwnerAccountQueryService owners,
             InternalAccountQueryService staff, MinioClient minio, ObjectStorageProperties storage, JdbcTemplate jdbc,
             org.springframework.context.ApplicationEventPublisher events, WorkItemService workItemService,
             RepairerQueryService repairers, ObjectMapper objectMapper,
-            WorkOrderApprovalCoordinationPort approvalCoordination) {
+            WorkOrderApprovalCoordinationPort approvalCoordination,
+            ConversationWorkOrderSourceRepository conversationSources) {
         this.repository = repository; this.clock = clock; this.bindings = bindings; this.actors = actors;
         this.units = units; this.owners = owners; this.staff = staff;
         this.minio = minio; this.storage = storage; this.jdbc = jdbc; this.events = events;
@@ -95,6 +99,7 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         this.repairers = repairers;
         this.objectMapper = objectMapper;
         this.approvalCoordination = approvalCoordination;
+        this.conversationSources = conversationSources;
     }
 
     @Transactional
@@ -105,11 +110,58 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         String hash = hash(request.unitId() + "|" + request.category() + "|" + request.description() + "|" + request.contactPhone());
         UUID existing = claimOrReplay(ctx.tenantId(), key, hash);
         if (existing != null) return new WorkOrderDtos.CreationResult(toStaffResponse(repository.findWorkOrder(ctx.tenantId(), existing).orElseThrow()), true);
-        WorkOrder wo = build(ctx, request); repository.insertWorkOrder(wo);
-        recordEvent(ctx, wo.getId(), "CREATED", null, wo.getStatus(), "STAFF", ctx.operatorId(), staffName());
-        events.publishEvent(new WorkOrderCreatedEvent(ctx.tenantId(), ctx.communityId(), wo.getId(), wo.getNo()));
+        WorkOrder wo = createStaffWorkOrderCore(ctx, request);
         completeIdempotency(ctx.tenantId(), key, wo.getId());
         return new WorkOrderDtos.CreationResult(toStaffResponse(wo), false);
+    }
+
+    /** 供同事务公开端口复用 B01 人工建单核心；幂等和来源由调用模块负责。 */
+    ManualWorkOrderCommands.CreatedWorkOrder createManualWorkOrderCore(
+            ManualWorkOrderCommands.Create command) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx.tenantId(), ctx.communityId());
+        if (!hasAuthority("ROLE-001") && !hasAuthority("ROLE-002")) {
+            throw new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN, "无权人工创建工单");
+        }
+        bindings.findUnitInTenant(ctx.tenantId(), command.unitId()).orElseThrow(this::notFound);
+        WorkOrderDtos.CreateWorkOrderRequest request = new WorkOrderDtos.CreateWorkOrderRequest(
+                command.unitId(), command.category(), command.description(), command.contactPhone());
+        WorkOrder wo = createStaffWorkOrderCore(ctx, request);
+        WorkOrderDtos.WorkOrderResponse response = toStaffResponse(wo);
+        return new ManualWorkOrderCommands.CreatedWorkOrder(response.id(), response.no(),
+                response.unitId(), response.unitName(), response.ownerName(), response.category(),
+                response.description(), response.status(), response.riskLevel(),
+                response.assignedRepairerId(), response.assignedRepairerName(),
+                response.expectedCompletionAt(), response.cancelRequested(), response.createdAt(),
+                response.updatedAt(), response.version());
+    }
+
+    ManualWorkOrderCommands.CreatedWorkOrder findManualStaffWorkOrder(
+            UUID tenantId, UUID communityId, UUID workOrderId) {
+        TenantContext ctx = context();
+        if (!ctx.tenantId().equals(tenantId) || !ctx.communityId().equals(communityId)) {
+            return null;
+        }
+        repository.activateContext(ctx.tenantId(), ctx.communityId());
+        return repository.findWorkOrder(tenantId, workOrderId)
+                .filter(order -> communityId.equals(order.getCommunityId()))
+                .map(this::toStaffResponse)
+                .map(response -> new ManualWorkOrderCommands.CreatedWorkOrder(response.id(), response.no(),
+                        response.unitId(), response.unitName(), response.ownerName(), response.category(),
+                        response.description(), response.status(), response.riskLevel(),
+                        response.assignedRepairerId(), response.assignedRepairerName(),
+                        response.expectedCompletionAt(), response.cancelRequested(), response.createdAt(),
+                        response.updatedAt(), response.version()))
+                .orElse(null);
+    }
+
+    private WorkOrder createStaffWorkOrderCore(TenantContext ctx,
+                                                WorkOrderDtos.CreateWorkOrderRequest request) {
+        WorkOrder wo = build(ctx, request);
+        repository.insertWorkOrder(wo);
+        recordEvent(ctx, wo.getId(), "CREATED", null, wo.getStatus(), "STAFF", ctx.operatorId(), staffName());
+        events.publishEvent(new WorkOrderCreatedEvent(ctx.tenantId(), ctx.communityId(), wo.getId(), wo.getNo()));
+        return wo;
     }
 
     @Transactional
@@ -480,6 +532,10 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
         }
         WorkOrder wo = loadForWrite(ctx, id, ifMatch);
         if (!WorkOrder.STATUS_PENDING_ASSIGNMENT.equals(wo.getStatus())) throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "当前状态不允许派单");
+        // 人工指定的候选在所有风险分支前校验；不改变 L2 审批和 L3 转人工门禁。
+        if (request.repairerId() != null && !isAvailableRepairer(ctx, request.repairerId())) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "所选维修人员已失效或不属于当前小区");
+        }
         if (WorkOrder.RISK_L3.equals(wo.getRiskLevel())) {
             UUID workItemId = workItemService.createWorkItemIfAbsent(ctx.tenantId(), ctx.communityId(), "L3_CASE", id, wo.getDescription(), null, "work-order:l3:" + id, "WORK_ORDER");
             completeIdempotencySnapshot(ctx.tenantId(), idempotencyKey, new WorkOrderDtos.AssignmentDeferredResponse("WORK_ITEM_CREATED", null, workItemId, "L3 高风险，已转人工"));
@@ -941,7 +997,24 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
     private WorkOrderDtos.WorkOrderResponse toStaffResponse(WorkOrder w) { return new WorkOrderDtos.WorkOrderResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), ownerName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), w.getRiskLevel(), w.getAssignedRepairerId(), repairerName(w.getAssignedRepairerId()), w.getExpectedCompletionAt(), w.isCancelRequested(), w.getCreatedAt(), w.getUpdatedAt(), version(w)); }
     private WorkOrderDtos.OwnerWorkOrderResponse toOwnerResponse(WorkOrder w) { return new WorkOrderDtos.OwnerWorkOrderResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), w.isCancelRequested(), canOwnerCancel(w), w.getCreatedAt(), w.getCompletedAt(), version(w)); }
     private boolean canOwnerCancel(WorkOrder w) { return !w.isCancelRequested() && Set.of(WorkOrder.STATUS_PENDING_INFO, WorkOrder.STATUS_PENDING_ASSIGNMENT, WorkOrder.STATUS_PENDING_ACCEPTANCE).contains(w.getStatus()); }
-    private WorkOrderDtos.WorkOrderDetailResponse toStaffDetail(WorkOrder w) { return new WorkOrderDtos.WorkOrderDetailResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), ownerName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), w.getRiskLevel(), w.getRecommendedRepairerId(), repairerName(w.getRecommendedRepairerId()), w.getRecommendationReason(), w.getClassificationConfidence(), w.getL3Reason(), w.getClassifiedAt(), w.getAssignedRepairerId(), repairerName(w.getAssignedRepairerId()), w.getExpectedCompletionAt(), w.isCancelRequested(), w.getCancelRequestReason(), w.getRejectReason(), w.getOwnerFeedback(), w.isReopenRequested(), w.isClosedWithoutOwnerConfirmation(), files(w.getId()), assignmentHistory(w.getId()), timeline(w.getId()), w.getCreatedAt(), version(w)); }
+    private WorkOrderDtos.WorkOrderDetailResponse toStaffDetail(WorkOrder w) {
+        TenantContext ctx = context();
+        WorkOrderDtos.WorkOrderConversationSource source = conversationSources
+                .findByWorkOrder(ctx.tenantId(), ctx.communityId(), w.getId())
+                .map(fact -> new WorkOrderDtos.WorkOrderConversationSource(
+                        fact.conversationId(), fact.sourceMessageId()))
+                .orElse(null);
+        return new WorkOrderDtos.WorkOrderDetailResponse(w.getId(), w.getNo(), w.getUnitId(),
+                unitName(w.getUnitId()), ownerName(w.getUnitId()), w.getCategory(), w.getDescription(),
+                w.getStatus(), w.getRiskLevel(), w.getRecommendedRepairerId(),
+                repairerName(w.getRecommendedRepairerId()), w.getRecommendationReason(),
+                w.getClassificationConfidence(), w.getL3Reason(), w.getClassifiedAt(),
+                w.getAssignedRepairerId(), repairerName(w.getAssignedRepairerId()),
+                w.getExpectedCompletionAt(), w.isCancelRequested(), w.getCancelRequestReason(),
+                w.getRejectReason(), w.getOwnerFeedback(), w.isReopenRequested(),
+                w.isClosedWithoutOwnerConfirmation(), files(w.getId()), assignmentHistory(w.getId()),
+                timeline(w.getId()), w.getCreatedAt(), version(w), source);
+    }
     private WorkOrderDtos.OwnerWorkOrderDetailResponse toOwnerDetail(WorkOrder w) { return new WorkOrderDtos.OwnerWorkOrderDetailResponse(w.getId(), w.getNo(), w.getUnitId(), unitName(w.getUnitId()), w.getCategory(), w.getDescription(), w.getStatus(), latestEventComment(w.getId(), "PROGRESS_RECORDED"), latestEventComment(w.getId(), "COMPLETED"), w.isCancelRequested(), w.isReopenRequested(), w.isClosedWithoutOwnerConfirmation(), files(w.getId()), ownerTimeline(w.getId()), w.getCreatedAt(), version(w)); }
     private String unitName(UUID id) { return units.findUnitNames(context().tenantId(), List.of(id)).get(id); }
     private String ownerName(UUID unitId) { UUID id = bindings.listPrimaryOwnerAccountIdsByUnitIds(context().tenantId(), List.of(unitId)).get(unitId); OwnerAccountBrief brief = id == null ? null : owners.findBriefs(context().tenantId(), List.of(id)).get(id); return brief == null ? null : brief.contactName(); }

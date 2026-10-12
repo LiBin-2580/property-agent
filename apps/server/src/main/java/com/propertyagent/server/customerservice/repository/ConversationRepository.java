@@ -18,6 +18,9 @@ public interface ConversationRepository {
     /** 响应快照重放前的当前可见性复核，显式双域并由 RLS 再次限定。 */
     Optional<Conversation> findByIdInCommunity(UUID tenantId, UUID communityId, UUID conversationId);
 
+    /** 转单新 Key/过期 Key 分支锁定当前会话直到外层事务结束。 */
+    Optional<Conversation> lockByIdInCommunity(UUID tenantId, UUID communityId, UUID conversationId);
+
     /**
      * 按 conversationId 查询（selectList 纪律，P006-M4-2 ConversationContextQueryService 用）。
      *
