@@ -301,7 +301,7 @@ onMounted(load)
       <el-form label-position="top">
         <el-form-item label="维修人员" required>
           <el-input v-if="assignmentAttempt" :model-value="selectedName" disabled />
-          <el-select v-else v-model="repairerId" filterable :loading="candidateLoading" :disabled="assignmentLocked || candidateLoading || !!candidateError" placeholder="搜索并选择维修人员" no-match-text="没有匹配的维修人员" no-data-text="当前小区没有符合资格的维修人员" style="width: 100%">
+          <el-select v-else v-model="repairerId" class="assignment-repairer-select" filterable :loading="candidateLoading" :disabled="assignmentLocked || candidateLoading || !!candidateError" placeholder="搜索并选择维修人员" no-match-text="没有匹配的维修人员" no-data-text="当前小区没有符合资格的维修人员">
             <el-option v-for="candidate in candidates" :key="candidate.id" :value="candidate.id" :label="candidate.name" />
           </el-select>
         </el-form-item>
@@ -352,6 +352,7 @@ onMounted(load)
 .detail-kv-grid dd { margin: var(--spacing-1) 0 0; overflow-wrap: anywhere; color: var(--color-text-primary); }
 .detail-kv-item-full { grid-column: 1 / -1; }
 .detail-note { margin-top: var(--spacing-3); }
+.assignment-repairer-select { width: 100%; }
 .source-reference { display: flex; align-items: center; flex-wrap: wrap; gap: var(--spacing-2); padding: var(--spacing-3); border-radius: var(--radius-sm); background: var(--color-surface-soft); }
 .source-reference span { color: var(--color-text-secondary); overflow-wrap: anywhere; }
 .detail-timeline { display: grid; gap: var(--spacing-4); margin: 0; padding: 0; list-style: none; }
