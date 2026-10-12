@@ -24,6 +24,7 @@ import java.util.concurrent.TimeUnit;
 public class DocumentImportTempRecoveryService {
 
     private static final Logger log = LoggerFactory.getLogger(DocumentImportTempRecoveryService.class);
+    private static final int MAX_LINUX_COMMAND_LINE_BYTES = 128 * 1024;
     private final DocumentImportTempFileService tempFiles;
 
     public DocumentImportTempRecoveryService(DocumentImportTempFileService tempFiles) {
@@ -117,16 +118,27 @@ public class DocumentImportTempRecoveryService {
         long parserStartedAt = Long.parseLong(values.get(2));
         ProcessHandle parser = ProcessHandle.of(parserPid).orElse(null);
         if (parser == null || !parser.isAlive()) return true;
-        if (parser.info().startInstant().isEmpty()) return false;
+        if (parser.info().startInstant().isEmpty()) {
+            log.error("ops_alert event=knowledge_document_import_temp_recovery status=identity_unconfirmed stage=parser_start_time");
+            return false;
+        }
         if (!sameStart(parser, parserStartedAt)) return true; // PID 已复用，旧解析进程已退出。
         // 私有文件中的 PID/时间戳可能在精度窗口内被复用；只有存活进程自身
         // 命令行完整匹配专用标记、nonce、父进程和全部临时路径时才允许终止。
-        if (identify(parser, directory, expectedNonce, ownerPid, ownerStartedAt) != ProcessIdentity.MATCH) {
+        ProcessIdentity identity = identify(parser, directory, expectedNonce, ownerPid, ownerStartedAt);
+        if (identity != ProcessIdentity.MATCH) {
+            log.error("ops_alert event=knowledge_document_import_temp_recovery status=identity_unconfirmed stage=parser_command identity={}",
+                    identity);
             return false;
         }
-        parser.destroyForcibly();
-        return !parser.onExit().get(Duration.ofSeconds(5).toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS)
-                .isAlive();
+        boolean terminationRequested = parser.destroyForcibly();
+        ProcessHandle exited = parser.onExit().get(Duration.ofSeconds(5).toMillis(), TimeUnit.MILLISECONDS);
+        boolean exitConfirmed = !exited.isAlive();
+        if (!exitConfirmed) {
+            log.error("ops_alert event=knowledge_document_import_temp_recovery status=child_exit_unconfirmed stage=parser_exit termination_requested={}",
+                    terminationRequested);
+        }
+        return exitConfirmed;
     }
 
     static boolean matches(ProcessHandle process, Path directory, String nonce,
@@ -141,10 +153,67 @@ public class DocumentImportTempRecoveryService {
         if (executable != null && !isJavaExecutable(executable)) return ProcessIdentity.NO_MATCH;
         String[] args = info.arguments().orElse(null);
         if (executable == null || args == null || args.length == 0) {
+            if (System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("linux")) {
+                return identifyFromLinuxProc(process, directory, nonce, ownerPid, ownerStartedAt);
+            }
             return identifyFromWindowsCommandLine(process, directory, nonce, ownerPid, ownerStartedAt, executable);
         }
         return matchesParserArguments(args, directory, nonce, ownerPid, ownerStartedAt)
                 ? ProcessIdentity.MATCH : ProcessIdentity.NO_MATCH;
+    }
+
+    /** Linux 容器可能不给 ProcessHandle.Info 暴露参数；从 /proc 读取完整 argv 并复核进程启动时间。 */
+    private static ProcessIdentity identifyFromLinuxProc(ProcessHandle process, Path directory, String nonce,
+                                                         long ownerPid, long ownerStartedAt) {
+        long processStartedAt = process.info().startInstant().map(Instant::toEpochMilli).orElse(Long.MIN_VALUE);
+        if (processStartedAt == Long.MIN_VALUE) return ProcessIdentity.UNKNOWN;
+        if (!process.isAlive()) return ProcessIdentity.NO_MATCH;
+        Path processDirectory = Path.of("/proc", Long.toString(process.pid()));
+        try {
+            Path executableLink = processDirectory.resolve("exe");
+            if (!Files.isSymbolicLink(executableLink)) return ProcessIdentity.UNKNOWN;
+            String executable = Files.readSymbolicLink(executableLink).toString();
+            if (!isJavaExecutable(executable)) return ProcessIdentity.NO_MATCH;
+
+            byte[] commandLine = Files.readAllBytes(processDirectory.resolve("cmdline"));
+            if (commandLine.length == 0 || commandLine.length > MAX_LINUX_COMMAND_LINE_BYTES) {
+                return ProcessIdentity.UNKNOWN;
+            }
+            String[] arguments = parseLinuxCommandLine(commandLine);
+            if (!process.isAlive() || !sameStart(process, processStartedAt)) {
+                return ProcessIdentity.NO_MATCH;
+            }
+            return matchesParserArguments(arguments, directory, nonce, ownerPid, ownerStartedAt)
+                    ? ProcessIdentity.MATCH : ProcessIdentity.NO_MATCH;
+        } catch (IOException | SecurityException | IllegalArgumentException failure) {
+            return ProcessIdentity.UNKNOWN;
+        }
+    }
+
+    private static String[] parseLinuxCommandLine(byte[] commandLine) throws IOException {
+        List<String> arguments = new ArrayList<>();
+        java.nio.charset.Charset encoding = java.nio.charset.Charset.forName(
+                System.getProperty("sun.jnu.encoding", StandardCharsets.UTF_8.name()));
+        int start = 0;
+        for (int index = 0; index < commandLine.length; index++) {
+            if (commandLine[index] != 0) continue;
+            if (index > start) {
+                arguments.add(decodeLinuxArgument(commandLine, start, index - start, encoding));
+            }
+            start = index + 1;
+        }
+        if (start < commandLine.length) {
+            arguments.add(decodeLinuxArgument(commandLine, start, commandLine.length - start, encoding));
+        }
+        return arguments.toArray(String[]::new);
+    }
+
+    private static String decodeLinuxArgument(byte[] commandLine, int start, int length,
+                                              java.nio.charset.Charset encoding) throws IOException {
+        return encoding.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                .decode(java.nio.ByteBuffer.wrap(commandLine, start, length)).toString();
     }
 
     private static boolean isJavaExecutable(String executable) {

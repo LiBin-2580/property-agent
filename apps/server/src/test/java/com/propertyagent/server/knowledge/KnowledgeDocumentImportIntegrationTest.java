@@ -82,11 +82,14 @@ class KnowledgeDocumentImportIntegrationTest {
             .withDatabaseName("property_app").withUsername("postgres").withPassword("test");
 
     @Container
+    // Bitnami/Broadcom 归档包固定到 manifest digest；其 MinIO 二进制报告与原测试版本相同的 release/commit。
     static final GenericContainer<?> MINIO = new GenericContainer<>(
-            DockerImageName.parse("minio/minio:RELEASE.2024-12-18T13-15-44Z"))
+            DockerImageName.parse("bitnamilegacy/minio:2024.12.18-debian-12-r0@sha256:cce234b4381a169d80836584d966bb5c82365e5f7f0becfcf2d1cf8c57be754b"))
             .withEnv("MINIO_ROOT_USER", MINIO_USER)
             .withEnv("MINIO_ROOT_PASSWORD", MINIO_PASSWORD)
-            .withCommand("server", "/data", "--console-address", ":9001")
+            .withEnv("MINIO_API_PORT_NUMBER", "9000")
+            .withEnv("MINIO_CONSOLE_PORT_NUMBER", "9001")
+            .withCommand("/opt/bitnami/scripts/minio/run.sh")
             .withExposedPorts(9000)
             .waitingFor(Wait.forHttp("/minio/health/ready").forPort(9000)
                     .withStartupTimeout(Duration.ofSeconds(90)));
