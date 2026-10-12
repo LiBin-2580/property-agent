@@ -3,17 +3,32 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
+  createWorkOrderFromConversation,
   createStaffMessage,
   getConversation,
+  listUnits,
   releaseConversation,
   takeoverConversation,
   type ConversationDetailResponse,
   type MessageChannel,
   type MessageResponse,
+  type UnitResponse,
 } from '@property-agent/api-client'
-import { errorMessage, isStateOrVersionConflict, isUserCancellation } from '@/shared/api/errors'
+import { errorMessage, hasProblemCode, isStateOrVersionConflict, isUserCancellation } from '@/shared/api/errors'
 import { useProcessingPolling } from '@/shared/composables/useProcessingPolling'
+import { useAuthStore } from '@/stores/auth'
 import BillSummaryCard from './components/BillSummaryCard.vue'
+import {
+  canAbandonBlockedConversationWorkOrderAttempt,
+  canCreateConversationWorkOrder,
+  canSubmitConversationWorkOrder,
+  conversationWorkOrderBody,
+  eligibleSourceMessages,
+  reuseOrCreateConversationWorkOrderAttempt,
+  type ConversationWorkOrderAttempt,
+  type ConversationWorkOrderForm,
+  type ConversationWorkOrderSubmitState,
+} from './conversationWorkOrder'
 
 const STATUS_TEXT: Record<string, string> = {
   OPEN: '待处理',
@@ -47,6 +62,7 @@ const CHANNEL_OPTIONS: { label: string; value: MessageChannel }[] = [
 
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
 
 const conversationId = computed(() => String(route.params.id))
 const loading = ref(false)
@@ -70,7 +86,45 @@ const takeoverVisible = ref(false)
 const takeoverReason = ref('')
 const controlPending = ref<'takeover' | 'release' | null>(null)
 
+// ---- 人工转工单 ----
+const workOrderDialogVisible = ref(false)
+const workOrderForm = ref<ConversationWorkOrderForm>(emptyConversationWorkOrderForm())
+const workOrderAttempt = ref<ConversationWorkOrderAttempt | null>(null)
+const workOrderSubmitState = ref<ConversationWorkOrderSubmitState>('idle')
+const workOrderSubmitError = ref('')
+const workOrderUnits = ref<UnitResponse[]>([])
+const workOrderUnitsLoading = ref(false)
+let workOrderUnitSearchSequence = 0
+
 const isTakeover = computed(() => detail.value?.controlState === 'HUMAN_TAKEOVER')
+const canStartWorkOrder = computed(() => canCreateConversationWorkOrder(
+  detail.value?.status,
+  auth.user?.roles ?? [],
+))
+const canAbandonBlockedWorkOrderAttempt = computed(() => canAbandonBlockedConversationWorkOrderAttempt(
+  workOrderSubmitState.value,
+  canStartWorkOrder.value,
+))
+const canResumeWorkOrderAttempt = computed(() => Boolean(workOrderAttempt.value)
+  && (auth.user?.roles ?? []).some((role) => role === 'ROLE-001' || role === 'ROLE-002'))
+const canOpenWorkOrderDialog = computed(() => canStartWorkOrder.value || canResumeWorkOrderAttempt.value)
+const linkedSourceMessageIds = computed(() => new Set(
+  (detail.value?.workOrderSources ?? []).map((source) => source.sourceMessageId),
+))
+const selectableSourceMessages = computed(() => eligibleSourceMessages(
+  detail.value?.messages ?? [],
+  linkedSourceMessageIds.value,
+))
+const selectedSourceMessage = computed(() => selectableSourceMessages.value
+  .find((message) => message.id === workOrderForm.value.sourceMessageId) ?? null)
+const workOrderRequestBody = computed(() => conversationWorkOrderBody(workOrderForm.value))
+const canSubmitWorkOrder = computed(() => canSubmitConversationWorkOrder(
+  workOrderSubmitState.value,
+  Boolean(workOrderRequestBody.value || workOrderAttempt.value?.body),
+  canStartWorkOrder.value,
+  workOrderAttempt.value !== null,
+))
+const workOrderFormLocked = computed(() => workOrderAttempt.value !== null)
 const showEscalationBanner = computed(
   () => detail.value?.status === 'WAITING_STAFF'
     && detail.value?.controlState === 'AGENT_ACTIVE',
@@ -104,7 +158,8 @@ async function load() {
   try {
     const { data } = await getConversation({ path: { conversationId: conversationId.value } })
     detail.value = data ?? null
-    if (shouldFollowLatest) await scrollMessagesToLatest()
+    if (route.hash) await focusMessageFromHash()
+    else if (shouldFollowLatest) await scrollMessagesToLatest()
     return true
   } catch (err) {
     error.value = errorMessage(err, '加载对话详情失败')
@@ -112,6 +167,119 @@ async function load() {
   } finally {
     loading.value = false
   }
+}
+
+function emptyConversationWorkOrderForm(): ConversationWorkOrderForm {
+  return { sourceMessageId: '', unitId: '', category: '', categorySpecified: false, description: '', contactPhone: '' }
+}
+
+function openConversationWorkOrderDialog() {
+  if (!canOpenWorkOrderDialog.value || workOrderSubmitState.value === 'loading') return
+  if (!workOrderAttempt.value) {
+    workOrderForm.value = emptyConversationWorkOrderForm()
+    workOrderSubmitState.value = 'idle'
+    workOrderSubmitError.value = ''
+  }
+  workOrderDialogVisible.value = true
+  if (!workOrderUnits.value.length) void searchWorkOrderUnits('')
+}
+
+async function searchWorkOrderUnits(keyword = '') {
+  const sequence = ++workOrderUnitSearchSequence
+  workOrderUnitsLoading.value = true
+  try {
+    const { data } = await listUnits({ query: { keyword: keyword.trim() || undefined, offset: 0, limit: 50 } })
+    if (sequence === workOrderUnitSearchSequence) workOrderUnits.value = data?.items ?? []
+  } catch (err) {
+    if (sequence === workOrderUnitSearchSequence) ElMessage.error(errorMessage(err, '房屋列表加载失败'))
+  } finally {
+    if (sequence === workOrderUnitSearchSequence) workOrderUnitsLoading.value = false
+  }
+}
+
+function unitLabel(unit: UnitResponse): string {
+  return `${unit.buildingName || '楼栋'} · ${unit.name}`
+}
+
+function sourceMessageLabel(message: MessageResponse): string {
+  const sender = message.senderType === 'STAFF' ? '客服人工消息' : '业主消息'
+  const excerpt = message.content.replace(/\s+/g, ' ').slice(0, 56)
+  return `${sender} · ${formatTime(message.createdAt)} · ${excerpt}`
+}
+
+function clearRejectedWorkOrderAttempt() {
+  if (workOrderSubmitState.value !== 'rejected') return
+  workOrderAttempt.value = null
+  workOrderSubmitState.value = 'idle'
+  workOrderSubmitError.value = ''
+}
+
+function abandonBlockedWorkOrderAttempt() {
+  if (!canAbandonBlockedWorkOrderAttempt.value) return
+  workOrderAttempt.value = null
+  workOrderSubmitState.value = 'idle'
+  workOrderSubmitError.value = ''
+  if (!selectableSourceMessages.value.some((message) => message.id === workOrderForm.value.sourceMessageId)) {
+    workOrderForm.value.sourceMessageId = ''
+  }
+}
+
+async function submitConversationWorkOrder() {
+  if (!canSubmitWorkOrder.value) return
+  const body = workOrderAttempt.value?.body ?? workOrderRequestBody.value
+  if (!body) {
+    workOrderSubmitError.value = '请选择来源消息和房屋，并填写问题描述及正确的 11 位手机号'
+    return
+  }
+  workOrderAttempt.value = reuseOrCreateConversationWorkOrderAttempt(
+    body,
+    workOrderAttempt.value,
+    () => globalThis.crypto.randomUUID(),
+  )
+  workOrderSubmitState.value = 'loading'
+  workOrderSubmitError.value = ''
+  try {
+    const { data } = await createWorkOrderFromConversation({
+      path: { conversationId: conversationId.value },
+      headers: { 'Idempotency-Key': workOrderAttempt.value.key },
+      body: workOrderAttempt.value.body,
+    })
+    if (!data?.id) throw new Error('转单响应缺少工单信息')
+    const created = data
+    workOrderAttempt.value = null
+    workOrderSubmitState.value = 'idle'
+    workOrderDialogVisible.value = false
+    workOrderForm.value = emptyConversationWorkOrderForm()
+    ElMessage.success(`工单 ${created.no || created.id} 已创建`)
+    await load()
+    await router.push({ name: 'admin-workorder-detail', params: { workOrderId: created.id } })
+  } catch (err) {
+    if (hasProblemCode(err, ['DUPLICATE_KEY', 'IDEMPOTENCY_CONFLICT', 'STATE_CONFLICT'])) {
+      workOrderSubmitState.value = 'blocked'
+      const problem = err as { code?: string; detail?: string }
+      workOrderSubmitError.value = problem.code === 'DUPLICATE_KEY' && problem.detail
+        ? problem.detail
+        : errorMessage(err, '请求冲突，请核对当前会话和已关联工单')
+      await load()
+    } else if (hasProblemCode(err, ['VALIDATION_FAILED', 'NOT_FOUND', 'FORBIDDEN'])) {
+      workOrderSubmitState.value = 'rejected'
+      workOrderSubmitError.value = errorMessage(err, '当前来源、房屋或操作者不符合转单条件')
+    } else {
+      workOrderSubmitState.value = 'uncertain'
+      workOrderSubmitError.value = errorMessage(err, '请求结果未确认；重试会复用原幂等键和请求内容')
+    }
+  }
+}
+
+async function focusMessageFromHash() {
+  const messageId = decodeURIComponent(route.hash.replace(/^#/, ''))
+  if (!messageId) return
+  await nextTick()
+  document.getElementById(messageId)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+}
+
+function openWorkOrderDetail(workOrderId: string) {
+  void router.push({ name: 'admin-workorder-detail', params: { workOrderId } })
 }
 
 function backToList() {
@@ -295,6 +463,14 @@ onMounted(async () => {
             </el-tag>
           </div>
           <div class="header-actions">
+            <el-button
+              v-if="canOpenWorkOrderDialog"
+              type="primary"
+              :disabled="selectableSourceMessages.length === 0 && !workOrderAttempt"
+              @click="openConversationWorkOrderDialog"
+            >
+              {{ workOrderAttempt ? '恢复转单请求' : '转为工单' }}
+            </el-button>
             <el-button v-if="!isTakeover" type="warning" :loading="controlPending === 'takeover'" :disabled="controlPending !== null" @click="openTakeover">接管</el-button>
             <el-button v-else type="info" :loading="controlPending === 'release'" :disabled="controlPending !== null" @click="submitRelease">归还</el-button>
           </div>
@@ -320,6 +496,20 @@ onMounted(async () => {
           description="接管期间 Agent 仅可提供只读建议，人工消息不受影响；归还后恢复自动处理。"
         />
 
+        <section v-if="detail.workOrderSources?.length" class="conversation-work-orders" aria-label="已关联工单">
+          <div class="conversation-work-orders-head">
+            <div><h2>已关联工单</h2><p>来源关系来自服务端持久记录</p></div>
+          </div>
+          <ul>
+            <li v-for="source in detail.workOrderSources" :key="source.workOrderId">
+              <span>来源消息 {{ source.sourceMessageId }}</span>
+              <el-button link type="primary" @click="openWorkOrderDetail(source.workOrderId)">
+                {{ source.no || source.workOrderId }} · 查看工单
+              </el-button>
+            </li>
+          </ul>
+        </section>
+
         <!-- 账单摘要卡片（relatedObjects.billIds 非空时展示，M3 恒空，M6/M7 数据接线后自然可见） -->
         <template v-if="detail.relatedObjects?.billIds?.length">
           <BillSummaryCard
@@ -332,6 +522,7 @@ onMounted(async () => {
         <div ref="messageListRef" class="message-list" aria-label="对话消息记录" aria-live="polite">
           <div
             v-for="message in detail.messages"
+            :id="`message-${message.id}`"
             :key="message.id"
             class="message-row"
             :class="[isStaff(message) ? 'staff' : 'owner', { agent: isAgent(message) }]"
@@ -409,6 +600,119 @@ onMounted(async () => {
     </div>
 
     <el-dialog
+      v-model="workOrderDialogVisible"
+      title="从会话人工创建工单"
+      width="620px"
+      :close-on-click-modal="workOrderSubmitState !== 'loading'"
+      :close-on-press-escape="workOrderSubmitState !== 'loading'"
+      :show-close="workOrderSubmitState !== 'loading'"
+    >
+      <el-alert
+        type="info"
+        :closable="false"
+        title="请人工核对报修信息后提交"
+        description="Agent 消息不能作为来源；服务端会再次核验当前会话、业主和房屋资格。"
+        class="work-order-dialog-alert"
+      />
+      <el-form label-position="top" class="work-order-form">
+        <el-form-item label="来源消息" required>
+          <el-select
+            v-model="workOrderForm.sourceMessageId"
+            filterable
+            class="work-order-full-width"
+            placeholder="选择一条业主或客服人工消息"
+            :disabled="workOrderFormLocked || workOrderSubmitState === 'loading'"
+          >
+            <el-option
+              v-for="message in selectableSourceMessages"
+              :key="message.id"
+              :label="sourceMessageLabel(message)"
+              :value="message.id"
+            />
+          </el-select>
+        </el-form-item>
+        <div v-if="selectedSourceMessage" class="selected-source-preview">
+          <strong>人工核对来源内容</strong>
+          <p>{{ messageDisplayContent(selectedSourceMessage.content) }}</p>
+        </div>
+        <el-form-item label="房屋" required>
+          <el-select
+            v-model="workOrderForm.unitId"
+            filterable
+            remote
+            reserve-keyword
+            class="work-order-full-width"
+            placeholder="搜索并选择房屋"
+            :remote-method="searchWorkOrderUnits"
+            :loading="workOrderUnitsLoading"
+            :disabled="workOrderFormLocked || workOrderSubmitState === 'loading'"
+          >
+            <el-option v-for="unit in workOrderUnits" :key="unit.id" :label="unitLabel(unit)" :value="unit.id" />
+          </el-select>
+          <small v-if="detail?.unitName" class="work-order-field-tip">当前会话房屋：{{ detail.unitName }}。所选房屋必须符合服务端的会话和有效绑定校验。</small>
+          <small v-else class="work-order-field-tip">当前会话未关联房屋；仅可选择该业主当前有效绑定的房屋。</small>
+        </el-form-item>
+        <el-form-item label="问题分类（可选）">
+          <el-input
+            v-model="workOrderForm.category"
+            maxlength="64"
+            placeholder="不指定分类时留空；如需显式空分类，请勾选下方选项"
+            :disabled="workOrderFormLocked || workOrderSubmitState === 'loading'"
+          />
+          <el-checkbox
+            v-model="workOrderForm.categorySpecified"
+            :disabled="workOrderFormLocked || workOrderSubmitState === 'loading'"
+          >
+            即使为空也提交分类字段
+          </el-checkbox>
+        </el-form-item>
+        <el-form-item label="问题描述" required>
+          <el-input
+            v-model="workOrderForm.description"
+            type="textarea"
+            :rows="4"
+            maxlength="2000"
+            show-word-limit
+            placeholder="根据人工核对结果填写，不会自动把消息或 Agent 建议写入工单"
+            :disabled="workOrderFormLocked || workOrderSubmitState === 'loading'"
+          />
+        </el-form-item>
+        <el-form-item label="联系电话" required>
+          <el-input
+            v-model="workOrderForm.contactPhone"
+            maxlength="11"
+            placeholder="请输入 11 位手机号"
+            :disabled="workOrderFormLocked || workOrderSubmitState === 'loading'"
+          />
+        </el-form-item>
+      </el-form>
+      <el-alert v-if="workOrderSubmitError" class="work-order-submit-error" type="error" :closable="false" :title="workOrderSubmitError" />
+      <template #footer>
+        <el-button :disabled="workOrderSubmitState === 'loading'" @click="workOrderDialogVisible = false">关闭</el-button>
+        <el-button
+          v-if="workOrderSubmitState === 'rejected'"
+          @click="clearRejectedWorkOrderAttempt"
+        >
+          修改表单并开始新请求
+        </el-button>
+        <el-button
+          v-if="canAbandonBlockedWorkOrderAttempt"
+          @click="abandonBlockedWorkOrderAttempt"
+        >
+          放弃原请求并重新核对
+        </el-button>
+        <el-button
+          type="primary"
+          :loading="workOrderSubmitState === 'loading'"
+          :disabled="!canSubmitWorkOrder"
+          @click="submitConversationWorkOrder"
+        >
+          {{ workOrderSubmitState === 'uncertain' ? '使用原请求安全重试' : '确认创建工单' }}
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog
       v-model="takeoverVisible"
       title="接管对话"
       width="480px"
@@ -477,6 +781,12 @@ onMounted(async () => {
   margin-bottom: var(--spacing-4);
 }
 
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+}
+
 .header-info {
   display: flex;
   align-items: center;
@@ -498,6 +808,29 @@ onMounted(async () => {
 .takeover-banner {
   margin-bottom: var(--spacing-4);
 }
+
+.conversation-work-orders {
+  margin-bottom: var(--spacing-4);
+  padding: var(--spacing-3) var(--spacing-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-soft);
+}
+
+.conversation-work-orders-head h2 { margin: 0; font-size: var(--font-size-body); }
+.conversation-work-orders-head p { margin: var(--spacing-1) 0 0; color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.conversation-work-orders ul { margin: var(--spacing-2) 0 0; padding: 0; list-style: none; }
+.conversation-work-orders li { display: flex; justify-content: space-between; align-items: center; gap: var(--spacing-2); padding: var(--spacing-1) 0; }
+.conversation-work-orders li + li { border-top: 1px solid var(--color-border); }
+.conversation-work-orders li span { overflow-wrap: anywhere; color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.work-order-dialog-alert,
+.work-order-submit-error { margin-bottom: var(--spacing-3); }
+.work-order-form { margin-top: var(--spacing-3); }
+.work-order-full-width { width: 100%; }
+.selected-source-preview { margin: 0 0 var(--spacing-3); padding: var(--spacing-3); border-radius: var(--radius-sm); background: var(--color-surface-soft); }
+.selected-source-preview p { margin: var(--spacing-1) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.work-order-field-tip { display: block; margin-top: var(--spacing-1); color: var(--color-text-secondary); line-height: 1.5; }
+.message-row:target .bubble { outline: 2px solid var(--color-brand-500); outline-offset: 2px; }
 
 .message-list {
   display: flex;
@@ -675,5 +1008,6 @@ onMounted(async () => {
   .bubble { max-width: 88%; }
   .composer-input-row { grid-template-columns: 1fr; }
   .send-button { justify-self: end; }
+  .conversation-work-orders li { align-items: flex-start; flex-direction: column; }
 }
 </style>

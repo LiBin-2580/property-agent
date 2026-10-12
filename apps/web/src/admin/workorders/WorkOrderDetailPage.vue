@@ -2,16 +2,20 @@
 import { onMounted, ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { assignWorkOrder, cancelWorkOrder, confirmWorkOrderReopen, downloadFile, getWorkOrder, getWorkOrderTimeoutSettings, inspectWorkOrder, updateWorkOrderTimeoutSettings, rejectWorkOrder, setExpectedCompletion, uploadWorkOrderAttachments, type WorkOrderDetailResponse, type TimeoutSettingsResponse } from '@property-agent/api-client'
+import { cancelWorkOrder, confirmWorkOrderReopen, downloadFile, getWorkOrder, getWorkOrderTimeoutSettings, inspectWorkOrder, updateWorkOrderTimeoutSettings, rejectWorkOrder, setExpectedCompletion, uploadWorkOrderAttachments, type WorkOrderDetailResponse, type TimeoutSettingsResponse } from '@property-agent/api-client'
 import { errorMessage } from '@/shared/api/errors'
 import { useAuthStore } from '@/stores/auth'
 import { canAssignWorkOrder, canCancelWorkOrder, canConfirmWorkOrderReopen, canInspectWorkOrder, canRejectWorkOrder, canSetExpectedCompletion, canManageTimeoutSettings } from './workOrderPermissions'
 import { agentDecisionPath, hasAgentDecision as containsAgentDecision } from './workOrderDecision'
+import { useWorkOrderAssignment } from './useWorkOrderAssignment'
 const route=useRoute(), router=useRouter(), detail=ref<WorkOrderDetailResponse|null>(null), loading=ref(false), fileInput=ref<{click:()=>void}|null>(null)
 const timeoutSettings = ref<TimeoutSettingsResponse|null>(null), timeoutLoading = ref(false)
 const reopenSubmitting = ref(false)
-const assignmentStatus = ref<'idle' | 'loading' | 'error'>('idle')
-const assignmentAttempt = ref<{ key: string; workOrderId: string; version: string; reason: string } | null>(null)
+const assignment = useWorkOrderAssignment({ detail: () => detail.value, roles: () => auth.user?.roles || [],
+  confirm: message => ElMessageBox.confirm(message, '确认人工派单', { type: 'warning', confirmButtonText: '提交派单请求' }),
+  reload: load, success: message => ElMessage.success(message), error: message => ElMessage.error(message),
+})
+const { visible: assignmentVisible, status: assignmentStatus, candidates, candidateLoading, candidateError, repairerId, reason: assignmentReason, attempt: assignmentAttempt, locked: assignmentLocked, canResume: canResumeAssignment, selectedName } = assignment
 const auth=useAuthStore()
 const hasAgentDecision = computed(() => containsAgentDecision(detail.value))
 const decisionPath = computed(() => agentDecisionPath(detail.value))
@@ -20,6 +24,15 @@ const confidenceText = computed(() => detail.value?.classificationConfidence == 
   : `${(Number(detail.value.classificationConfidence) * 100).toFixed(1)}%`)
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleString('zh-CN', { hour12: false })
+}
+function openSourceConversation() {
+  const source = detail.value?.source
+  if (!source) return
+  void router.push({
+    name: 'admin-conversation-detail',
+    params: { id: source.conversationId },
+    hash: `#message-${source.sourceMessageId}`,
+  })
 }
 const isOverdue = computed(() => {
   if (!detail.value) return false
@@ -45,65 +58,9 @@ const isOverdue = computed(() => {
   return false
 })
 function stateConflict(error: unknown): boolean { return typeof error === 'object' && error !== null && ['STATE_CONFLICT','VERSION_CONFLICT'].includes(String((error as {code?:unknown}).code)) }
-function isHttpConflict(error: unknown): boolean { return typeof error === 'object' && error !== null && (error as {status?:unknown}).status === 409 }
 async function load(){loading.value=true;try{const{data}=await getWorkOrder({path:{workOrderId:String(route.params.workOrderId)}});detail.value=data||null;if(detail.value&&canManageTimeoutSettings(auth.user?.roles||[])){await loadTimeoutSettings()}}catch(e){ElMessage.error(errorMessage(e,'加载工单详情失败'))}finally{loading.value=false}}
 async function loadTimeoutSettings(){if(!detail.value)return;timeoutLoading.value=true;try{const{data}=await getWorkOrderTimeoutSettings({path:{workOrderId:detail.value.id}});timeoutSettings.value=data||null}catch{timeoutSettings.value=null}finally{timeoutLoading.value=false}}
 async function confirmReopen(){if(!detail.value||reopenSubmitting.value||!canConfirmWorkOrderReopen(detail.value.status,detail.value.reopenRequested,auth.user?.roles||[]))return;reopenSubmitting.value=true;try{await confirmWorkOrderReopen({path:{workOrderId:detail.value.id},headers:{'If-Match':detail.value.version||'0'},body:{approved:true}});ElMessage.success('工单已重开');await load()}catch(e){if(stateConflict(e)){await load();ElMessage.error('工单状态已变化，请重试');return}ElMessage.error(errorMessage(e,'操作失败'))}finally{reopenSubmitting.value=false}}
-async function assign() {
-  const current = detail.value
-  if (!current || assignmentStatus.value === 'loading' || !canAssignWorkOrder(current.status, auth.user?.roles || [])) return
-  if (assignmentAttempt.value?.workOrderId === current.id && assignmentAttempt.value.version === (current.version || '0')) {
-    try {
-      await ElMessageBox.confirm('上次请求结果未确认。重试将复用相同原因、版本和幂等键。', '安全重试派单', { type: 'warning', confirmButtonText: '复用原请求重试' })
-    } catch { return }
-  } else {
-    const target = current.recommendedRepairerName
-      ? `当前推荐维修人：${current.recommendedRepairerName}。提交后仍由服务端按风险规则决定直接派单、审批或人工处理。`
-      : '当前没有可展示的推荐维修人。提交后由服务端按既有风险规则处理；普通风险直接派单若无可用维修人会返回冲突。'
-    try {
-      const { value } = await ElMessageBox.prompt(target, '确认单笔派单', {
-        inputPlaceholder: '请输入派单原因',
-        inputValidator: value => (value.trim().length > 0 && value.trim().length <= 500) || '请输入 1 至 500 个字符的派单原因',
-        confirmButtonText: '提交派单请求',
-      })
-      assignmentAttempt.value = {
-        key: globalThis.crypto.randomUUID(),
-        workOrderId: current.id,
-        version: current.version || '0',
-        reason: value.trim(),
-      }
-    } catch { return }
-  }
-  const attempt = assignmentAttempt.value
-  if (!attempt) return
-  assignmentStatus.value = 'loading'
-  try {
-    const { response } = await assignWorkOrder({
-      path: { workOrderId: attempt.workOrderId },
-      headers: { 'Idempotency-Key': attempt.key, 'If-Match': attempt.version },
-      body: { reason: attempt.reason },
-    })
-    assignmentAttempt.value = null
-    assignmentStatus.value = 'idle'
-    const successMessage = response?.status === 202
-      ? '已进入审批或人工处理流程'
-      : response?.status === 200
-        ? '工单已派单'
-        : '请求已响应，正在刷新工单状态'
-    ElMessage.success(successMessage)
-    await load()
-  } catch (error) {
-    if (isHttpConflict(error) || stateConflict(error)) {
-      assignmentAttempt.value = null
-      assignmentStatus.value = 'idle'
-      await load()
-      ElMessage.error('工单状态、版本或维修人员已变化；已刷新详情，请重新确认后再操作')
-      return
-    }
-    assignmentStatus.value = 'error'
-    ElMessage.error(errorMessage(error, '派单请求结果未确认；再次操作将复用相同请求'))
-  }
-}
 async function editTimeoutSettings(){if(!detail.value||!timeoutSettings.value)return;try{const{value}=await ElMessageBox.prompt('接单超时（分钟）','调整超时配置',{inputValue:String(timeoutSettings.value.effectiveAcceptanceTimeoutMinutes),inputValidator:v=>{const n=Number(v);return(n>0&&Number.isInteger(n))||'请输入正整数'}});const accMin=Number(value);const{value:insVal}=await ElMessageBox.prompt('验收超时（小时）','调整超时配置',{inputValue:String(timeoutSettings.value.effectiveInspectionTimeoutHours),inputValidator:v=>{const n=Number(v);return(n>0&&Number.isInteger(n))||'请输入正整数'}});const insHrs=Number(insVal);const{data}=await updateWorkOrderTimeoutSettings({path:{workOrderId:detail.value.id},headers:{'If-Match':timeoutSettings.value.version||'0'},body:{acceptanceTimeoutMinutes:accMin,inspectionTimeoutHours:insHrs}});timeoutSettings.value=data||null;ElMessage.success('超时配置已更新');await load()}catch(e){if(e instanceof Error&&e.name==='CanceledError')return;if(stateConflict(e)){await loadTimeoutSettings();ElMessage.error('配置已被其他人修改，请重试');return}ElMessage.error(errorMessage(e,'更新超时配置失败'))}}
 async function action(kind:'cancel'|'reject'){if(!detail.value)return;try{const{value}=await ElMessageBox.prompt(kind==='cancel'?'请输入取消原因':'请输入驳回依据',kind==='cancel'?'取消工单':'驳回工单',{inputValidator:v=>!!v.trim()||'请输入原因'});const options={path:{workOrderId:detail.value.id},headers:{'If-Match':detail.value.version||'0'},body:{reason:value}};if(kind==='cancel')await cancelWorkOrder(options);else await rejectWorkOrder(options);ElMessage.success(kind==='cancel'?'工单已取消':'工单已驳回');await load()}catch(e){if(e instanceof Error&&e.name==='CanceledError')return;if(stateConflict(e)){await load();ElMessage.error('工单状态已变化，请重试');return}ElMessage.error(errorMessage(e,'操作失败'))}}
 async function expected(){if(!detail.value)return;try{const{value}=await ElMessageBox.prompt('请输入 ISO 时间','调整预计完成时间',{inputValue:detail.value.expectedCompletionAt||''});await setExpectedCompletion({path:{workOrderId:detail.value.id},headers:{'If-Match':detail.value.version||'0'},body:{expectedCompletionAt:value}});ElMessage.success('预计完成时间已更新');await load()}catch(e){if(e instanceof Error&&e.name==='CanceledError')return;if(stateConflict(e)){await load();ElMessage.error('工单状态已变化，请重试');return}ElMessage.error(errorMessage(e,'更新失败'))}}
@@ -168,7 +125,7 @@ onMounted(load)
           </div>
 
           <div class="detail-actions" aria-label="工单操作">
-            <el-button v-if="canAssignWorkOrder(detail.status, auth.user?.roles || [])" type="primary" :loading="assignmentStatus === 'loading'" :disabled="assignmentStatus === 'loading'" @click="assign">{{ assignmentAttempt ? '安全重试派单' : '确认推荐人并派单' }}</el-button>
+            <el-button v-if="canAssignWorkOrder(detail.status, auth.user?.roles || []) || canResumeAssignment" type="primary" :loading="assignmentStatus === 'loading'" :disabled="assignmentStatus === 'loading'" @click="assignment.open">{{ assignmentAttempt ? '安全重试派单' : '人工派单' }}</el-button>
             <el-button v-if="canConfirmWorkOrderReopen(detail.status, detail.reopenRequested, auth.user?.roles || [])" type="primary" :loading="reopenSubmitting" :disabled="reopenSubmitting" @click="confirmReopen">确认重开</el-button>
             <el-button v-if="canSetExpectedCompletion(detail.status, auth.user?.roles || [])" @click="expected">调整预计完成</el-button>
             <el-button v-if="canRejectWorkOrder(detail.status, auth.user?.roles || [])" type="warning" plain @click="action('reject')">驳回工单</el-button>
@@ -223,6 +180,15 @@ onMounted(load)
               <el-alert v-if="detail.rejectReason" class="detail-note" type="info" :closable="false" title="驳回依据" :description="detail.rejectReason" />
               <el-alert v-if="detail.ownerFeedback" class="detail-note" type="info" :closable="false" title="业主反馈" :description="detail.ownerFeedback" />
               <el-alert v-if="detail.closedWithoutOwnerConfirmation" class="detail-note" type="info" :closable="false" title="关闭说明" description="工单已在未获得业主确认的情况下关闭。" />
+              <div class="detail-note source-reference" aria-label="工单来源">
+                <strong>来源会话</strong>
+                <template v-if="detail.source">
+                  <span>来源消息 {{ detail.source.sourceMessageId }}</span>
+                  <el-button link type="primary" @click="openSourceConversation">打开会话并定位来源消息</el-button>
+                </template>
+                <span v-else-if="detail.source === null">该工单没有会话来源记录</span>
+                <span v-else>当前服务版本未提供来源记录</span>
+              </div>
             </section>
 
             <section class="detail-section-card">
@@ -329,6 +295,30 @@ onMounted(load)
         </el-tab-pane>
       </el-tabs>
     </template>
+    <el-dialog v-model="assignmentVisible" title="人工派单" width="min(560px, 94vw)" :close-on-click-modal="false" :close-on-press-escape="assignmentStatus !== 'loading'" :show-close="assignmentStatus !== 'loading'">
+      <p>Agent 推荐：{{ detail?.recommendedRepairerName || '暂无推荐，可直接选择维修人员' }}</p>
+      <el-alert v-if="assignmentAttempt" type="warning" :closable="false" title="上次请求结果未确认，人员和原因已锁定；安全重试将复用完整原请求。" />
+      <el-form label-position="top">
+        <el-form-item label="维修人员" required>
+          <el-input v-if="assignmentAttempt" :model-value="selectedName" disabled />
+          <el-select v-else v-model="repairerId" filterable :loading="candidateLoading" :disabled="assignmentLocked || candidateLoading || !!candidateError" placeholder="搜索并选择维修人员" no-match-text="没有匹配的维修人员" no-data-text="当前小区没有符合资格的维修人员" style="width: 100%">
+            <el-option v-for="candidate in candidates" :key="candidate.id" :value="candidate.id" :label="candidate.name" />
+          </el-select>
+        </el-form-item>
+        <p v-if="candidateLoading && !assignmentAttempt" role="status">正在加载维修人员…</p>
+        <el-alert v-if="candidateError && !assignmentAttempt" type="error" :closable="false" :title="candidateError" />
+        <el-button v-if="candidateError && !assignmentAttempt" @click="assignment.loadCandidates">重新查询</el-button>
+        <el-empty v-if="!candidateLoading && !candidateError && !candidates.length && !assignmentAttempt" description="当前小区没有符合资格的维修人员" :image-size="58" />
+        <el-form-item label="派单原因" required>
+          <el-input v-model="assignmentReason" type="textarea" :rows="3" maxlength="500" show-word-limit :disabled="assignmentLocked" placeholder="请输入 1 至 500 个字符的派单原因" />
+        </el-form-item>
+      </el-form>
+      <p>本次选择：{{ selectedName || '尚未选择' }}。紧急工单仍需审批，高风险工单仍转人工处理。</p>
+      <template #footer>
+        <el-button :disabled="assignmentStatus === 'loading'" @click="assignmentVisible = false">取消</el-button>
+        <el-button type="primary" :loading="assignmentStatus === 'loading'" :disabled="assignmentStatus === 'loading' || (!assignmentAttempt && (candidateLoading || !!candidateError || !selectedName || !assignmentReason.trim()))" @click="assignment.submit">{{ assignmentAttempt ? '使用原请求安全重试' : '确认人员和原因' }}</el-button>
+      </template>
+    </el-dialog>
   </section>
 </template>
 
@@ -362,6 +352,8 @@ onMounted(load)
 .detail-kv-grid dd { margin: var(--spacing-1) 0 0; overflow-wrap: anywhere; color: var(--color-text-primary); }
 .detail-kv-item-full { grid-column: 1 / -1; }
 .detail-note { margin-top: var(--spacing-3); }
+.source-reference { display: flex; align-items: center; flex-wrap: wrap; gap: var(--spacing-2); padding: var(--spacing-3); border-radius: var(--radius-sm); background: var(--color-surface-soft); }
+.source-reference span { color: var(--color-text-secondary); overflow-wrap: anywhere; }
 .detail-timeline { display: grid; gap: var(--spacing-4); margin: 0; padding: 0; list-style: none; }
 .detail-timeline li { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: var(--spacing-3); }
 .timeline-dot { width: 9px; height: 9px; margin-top: 5px; border: 2px solid var(--color-brand-600); border-radius: 50%; background: var(--color-surface); }

@@ -42,6 +42,7 @@ class StaffConversationIdempotencyRetentionIntegrationTest {
     private static final UUID OTHER_COMMUNITY = UUID.fromString("33333333-3333-3333-3333-333333333333");
     private static final UUID ACTOR = UUID.fromString("44444444-4444-4444-4444-444444444444");
     private static final String PREFIX = "createStaffConversation:v1:";
+    private static final String WORK_ORDER_PREFIX = "createWorkOrderFromConversation:v1:";
 
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.4")
@@ -265,6 +266,38 @@ class StaffConversationIdempotencyRetentionIntegrationTest {
         } finally {
             capture.close();
         }
+    }
+
+    @Test
+    void r7_conversationWorkOrderCleanupDeletesOnlyItsOwnNamespace() throws Exception {
+        TestLogCapture capture = captureLogs();
+        String staffKey = physicalKey(31);
+        String workOrderKey = WORK_ORDER_PREFIX + String.format("%064x", 32);
+        insertRecord(staffKey, "COMPLETED", envelope(OTHER_COMMUNITY), "-1 minute");
+        insertConversationWorkOrderRecord(workOrderKey);
+        try {
+            awaitRowCount("key=?", 0, workOrderKey, Duration.ofSeconds(20));
+            assertEquals(1, countByKey(staffKey),
+                    "23.c 的 99 字符清理不得删除 23.b 的 91 字符幂等记录");
+            assertTrue(capture.messages().stream().anyMatch(message ->
+                            message.contains("conversation_work_order_snapshot_cleanup")
+                                    && message.contains("deletedRows=1")),
+                    "23.c 调度应报告只删除本命名空间记录");
+        } finally {
+            capture.close();
+        }
+    }
+
+    private void insertConversationWorkOrderRecord(String key) {
+        String response = "{\"schemaVersion\":1,\"operationId\":\"createWorkOrderFromConversation\","
+                + "\"tenantId\":\"" + TENANT + "\",\"communityId\":\"" + COMMUNITY + "\","
+                + "\"actorId\":\"" + ACTOR + "\",\"conversationId\":\"" + ACTOR + "\","
+                + "\"sourceMessageId\":\"" + ACTOR + "\",\"workOrderId\":\"" + ACTOR + "\","
+                + "\"response\":{\"id\":\"" + ACTOR + "\"}}";
+        seedJdbc.update("INSERT INTO idempotency_record (tenant_id,key,request_hash,response,status,created_at,expires_at) "
+                        + "VALUES (?,?,repeat('e',64),?::jsonb,'COMPLETED',"
+                        + "statement_timestamp()-INTERVAL '25 hours',statement_timestamp()-INTERVAL '1 minute')",
+                TENANT, key, response);
     }
 
     private void insertEligibleBatch(int count, String expiryAge) {

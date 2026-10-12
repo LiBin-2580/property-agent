@@ -85,7 +85,7 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(34, result.migrationsExecuted, "V1~V30 全部执行（含 V12_1、V13、V13_1、V16~V24_4、V25~V30）");
+        assertEquals(35, result.migrationsExecuted, "V1~V31 全部执行（含 V12_1、V13、V13_1、V16~V24_4、V25~V31）");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()
@@ -127,6 +127,8 @@ class MigrationTest {
             assertTableExists(st, "message");
             assertTableExists(st, "intent");
             assertTableExists(st, "conversation_control_event");
+            // V31：客服会话工单来源事实与首次请求指纹。
+            assertTableExists(st, "conversation_work_order_source");
             // V11：账单最小表（ENTITY-BILL-002，FR-CS-010、AC-031、TEST-SEC-010）
             assertTableExists(st, "bill");
             // V12：Agent Run 登记载体（P006-M4-1a，System Design §10.1）

@@ -54,6 +54,16 @@ public class ConversationRepositoryImpl implements ConversationRepository {
     }
 
     @Override
+    public Optional<Conversation> lockByIdInCommunity(UUID tenantId, UUID communityId, UUID conversationId) {
+        return conversationMapper.selectList(new LambdaQueryWrapper<Conversation>()
+                        .eq(Conversation::getTenantId, tenantId)
+                        .eq(Conversation::getCommunityId, communityId)
+                        .eq(Conversation::getId, conversationId)
+                        .last("FOR UPDATE"))
+                .stream().findFirst();
+    }
+
+    @Override
     public List<Conversation> findByConversationId(UUID tenantId, UUID conversationId) {
         return conversationMapper.selectList(new LambdaQueryWrapper<Conversation>()
                 .eq(Conversation::getTenantId, tenantId)

@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.1.33
+version: 1.1.34
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-10-11
+last_updated: 2026-10-12
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - V1 系统架构、模块边界与依赖方向
@@ -353,12 +353,18 @@ Message 原文、Payment、PaymentAdjustment、已确认 Bill 计算快照、Wor
 - 破坏性 Schema 变更采用 expand/contract（先扩展兼容、迁移数据、再收缩）流程。
 - P016-B02-C05 保留 Migration V29，新增 `audit_exception_case` 当前态表、唯一源事件约束、复合 Tenant/Community 外键、状态/版本/原因检查、队列查询索引与 FORCE RLS Policy；不回填推断 Case、不改历史 Migration、不建 CaseHistory 表。为支持复合外键，V29 为既有 `audit_event` 与 `internal_account` 分别增加 `(tenant_id, community_id, id)` 唯一候选键；其 `id` 已全局唯一，实施前仍须校验现存数据并在同一 forward-only Migration（只前进迁移）落地。
 
-#### P016-B04 客服转工单事务边界
+#### P016-B04 客服转工单事务边界（23.c D1～D4，设计已批准，未实施）
 
-- `customerservice` 调用 `workorder.api` 暴露的最小管理端建单应用端口；模块之间不得引用 WorkOrder Controller、内部 Repository 或 Agent 私有 DTO/API。该端口复用 B01 22.a 的授权、字段校验、幂等和工单创建规则。
-- 转单须在同一 `property_app` 数据库事务内提交 WorkOrder、ConversationWorkOrderSource 关系和成功 AuditEvent；任一写入失败整体回滚。外部服务调用不得放入该事务。若模块当前不能提供单事务实现，先完成端口/事务设计 Review，不编码绕过方案。
-- 新显式关系须包含可信 Tenant/Community 范围并能强制校验 Conversation、Message、OwnerAccount、PropertyUnit 和 WorkOrder 同域；具体表、约束和历史迁移策略留待 Data Model Review，不以 Message.related_object_ids JSONB 代替。
-- 为落实 B04-D18/D24，同来源 Message 的重试比较依据 B01 规范化后的 `unitId`、`category`、`description`、`contactPhone`。首次成功建立来源关系时须固定保存原始规范化请求指纹，后续比较不得依赖可变 WorkOrder 当前字段；具体物理载体和与关系/工单的事务绑定由 Data Model Review 决定。
+- customerservice编排经workorder.api.ManualWorkOrderCreationPort及同目录类型安全命令调用人工建单共同核心；不引用内部Repository/DTO/Controller，不调用Agent私有建单。workorder持有来源表与来源只读投影，无反向模块依赖；真实Modulith验证归实施门禁。
+- 分支/错误优先级唯一引用[23.c 唯一分支决策表](../tasks/P016-B04-23c-conversation-to-work-order.md#43-唯一分支决策表d2)，规范化按PRD BR-038；完整请求hash包含operation/conversation/source及四字段，来源hash仅固定四字段。category缺省内部null、显式null400，Backend不trim。人工初始工单及后续分类/风险沿B01，不改L1/L2/L3。
+- 外层READ_COMMITTED单property_app事务，人工端口Spring代理MANDATORY；锁序幂等行→Conversation FOR UPDATE→ACTIVE Owner FOR SHARE→Unit/有效Binding→工单/来源写入。B2重放不走新建资格；B4～B8按唯一表检查。会话锁在创建前串行同源，数据库唯一兜底，不能先建单再捕获唯一异常继续写。
+- 工单、STAFF CREATED时间线、来源、AuditEventService.append、成功幂等envelope及同步事件同事务；WorkOrderCreatedEvent只首次发布，同步TimeoutScan登记和BEFORE_COMMIT Agent Run登记均加入外层，任一失败全回滚。不采用REQUIRES_NEW/异步建单或事务内外部I/O；重放/同源返回不重复审计或Run/Task。独立清理短事务可REQUIRES_NEW，不属于业务成功原子链。
+- conversation_work_order_source字段：可信tenant_id/community_id、work_order_id/conversation_id/source_message_id、source_sender_type、fingerprint_version=1、initial_request_hash（64位小写hex）、created_by/created_at，均非空。PK(tenant,community,workOrder)，UNIQUE(tenant,community,sourceMessage)，索引(tenant,community,conversation,createdAt,workOrder)。永久首次指纹，不保存phone/正文/rawKey。
+- 复用V18 work_order/internal_account双域候选键，新增conversation(tenant,community,id)及message(tenant,community,conversation,id,sender_type)候选键；来源复合FK引用工单/会话/消息/创建员工，sender CHECK仅OWNER/STAFF，FK ON DELETE RESTRICT。独立不可变触发器拒绝普通UPDATE/DELETE；ENABLE/FORCE RLS且USING/WITH CHECK显式双域，缺上下文拒绝，无BYPASSRLS。可变Owner ACTIVE/当前绑定资格必须经现有公开持锁端口验证，FK不替代它。
+- forward-only新增Migration，不改V10/V18/V30，不推断回填历史工单/Agent来源。编号按00-index登记并在实施前重新核对，不直接沿用旧Spec暂定V31。旧工单source=null；管理详情与客服关联列表由同一持久关系投影，保持原权限/双域，不扩Owner/Repair字段。
+- 物理key='createWorkOrderFromConversation:v1:'+SHA256(固定JSON数组[v1,可信tenant,community,STAFF,actor,operation,rawKey])，35+64=99≤VARCHAR(128)；rawKey1～64且不trim，conversationId属于载荷而非scope。V7共享表仍仅Tenant RLS，可信映射/envelope校验承担community/actor隔离，不声称Schema已双域RLS。
+- 原子claim/reclaim ON CONFLICT，冲突行FOR UPDATE、锁后DB statement_timestamp重判过期、有限重查；complete按hash/RUNNING/未过期条件更新恰好1行，否则整体回滚。envelope校验schema/operation/可信双域actor及conversation/source/workOrder ID，不从任意JSON抓UUID。24小时从claim起、不因重放续期；永久来源指纹独立保留。
+- 23.c清理精确99字符namespace+合格envelope/可信双域，仅COMPLETED过期行；FOR UPDATE SKIP LOCKED/条件删除防重领误删，不删23.b91字符/其他writer/RUNNING或来源。复用现有调度入口但独立SQL和统计，启动立即运行、每60秒、每批1000；正常/故障恢复代表性积压≤5000目标到期后或恢复后5分钟内清理，失败/超期/损坏快照安全告警不泄漏。配置缺失安全失败；5分钟仅在线DB记录目标，不代表WAL/备份同步擦除。真实RLS/并发/原子回滚及清理SLA均未验证。
 
 ## 9. 幂等、并发与一致性
 
@@ -855,3 +861,5 @@ Blocking：
 - 2026-10-11：21.b 编码前定向修正（负责人原则认可后的独立检查三项）：① 孤儿对象防护——`object_pending` 重定义为保守语义并新增 `pending_since`，冻结"先标记后上传"不变量（PUT 前必须持久化 `object_pending=true`），PUT 后崩溃行永不满足重 claim 条件；补偿删除增加 120 秒时间门控关闭"补偿 DELETE 后晚到 PUT 重建对象"窗口；同键请求统一判定优先级链与完成状态未知判定顺序。② 来源表 `article_id` 改双域复合外键 `(tenant_id, community_id, article_id) → knowledge_article(tenant_id, community_id, id)`（Migration 纯新增候选键，forward-only），`UNIQUE(article_id)` 保证 1:1。③ 失败重放语义——成功重放 201，失败重放返回与首次相同的错误状态码 + `Idempotency-Replayed` 头，不返回 201；OpenAPI 同步 v1.1.44（v1.1.31）。
 - 2026-10-11：M1 授权前两项恢复设计修正：① 防误删已提交原件——完成事务 0 行后禁止无条件删除对象，先重读凭据行解析实际提交结果（COMPLETED 保留并重放 / FAILED 保留交补偿 / PROCESSING 交对账），删除入口唯一化为补偿任务且以"先删后解除"顺序 + 条件更新资格（`status='FAILED' AND object_pending=true AND 宽限期`）执行；② 中断快照——对账转换写入合成 `IMPORT_INTERRUPTED` 500 快照（明示未生成草稿、不虚构首次响应），同键重放该错误且不得空响应或 201；③ 120 秒宽限期改为诚实边界表述（依赖终止假设链：总预算强杀 + MinIO 客户端显式超时 + 启动恢复扫描；无法确认旧 PUT 已终止时不得解除 `object_pending`）。OpenAPI v1.1.45（v1.1.32）。
 - 2026-10-11：M1 Migration 来源追溯字段定为 `import_claim_token UUID NOT NULL`，保存成功处理代次的 `claim_token`；不依赖 24 小时清理的凭据行，保留长期追溯语义（v1.1.33）。
+
+- 2026-10-12：按负责人23.c D1～D4设计决策定向传播：规范化/历史重放唯一分支、持久回源及端口/来源/事务/清理；两项Major修订待独立复审，未授权业务编码或运行验证。

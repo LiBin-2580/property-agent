@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.propertyagent.server.customerservice.domain.Conversation;
 import com.propertyagent.server.customerservice.domain.Message;
+import com.propertyagent.server.workorder.api.ManualWorkOrderCommands;
 
 import java.util.List;
 import java.util.Map;
@@ -44,14 +45,27 @@ public final class ConversationResponseAssembler {
     public static ConversationDetailResponse detail(Conversation conversation, String ownerName,
                                                     String unitName, List<Message> messages,
                                                     boolean agentPaused) {
+        return detail(conversation, ownerName, unitName, messages, List.of(), agentPaused);
+    }
+
+    /** 客服详情：relatedObjects 与 workOrderSources 共用同一持久来源查询结果。 */
+    public static ConversationDetailResponse detail(Conversation conversation, String ownerName,
+                                                    String unitName, List<Message> messages,
+                                                    List<ManualWorkOrderCommands.SourceSummary> sources,
+                                                    boolean agentPaused) {
         String processingState = conversation.getProcessingState();
         if (processingState == null) {
             processingState = "RESULT";
         }
+        List<ConversationWorkOrderSourceSummary> workOrderSources = sources.stream()
+                .map(source -> new ConversationWorkOrderSourceSummary(source.workOrderId(),
+                        source.workOrderNo(), source.sourceMessageId()))
+                .toList();
         return new ConversationDetailResponse(conversation.getId(), conversation.getStatus(),
                 conversation.getControlState(), ownerName, unitName,
                 messages.stream().map(ConversationResponseAssembler::message).toList(),
-                new RelatedObjects(List.of(), List.of(), List.of(), List.of()),
+                new RelatedObjects(sources.stream().map(source -> source.workOrderId().toString()).toList(),
+                        List.of(), List.of(), List.of()), workOrderSources,
                 processingState, agentPaused);
     }
 

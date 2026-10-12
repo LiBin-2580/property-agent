@@ -40,6 +40,7 @@ public final class WorkOrderDtos {
             String fromState, String toState, String comment, UUID approvalRequestId) { }
     public record AssignmentHistory(UUID id, UUID repairerId, String repairerName, String status,
             Instant assignedAt, Instant acceptedAt, Instant rejectedAt, String rejectReason) { }
+    public record WorkOrderConversationSource(UUID conversationId, UUID sourceMessageId) { }
     public record WorkOrderDetailResponse(UUID id, String no, UUID unitId, String unitName, String ownerName,
             String category, String description, String status, String riskLevel,
             UUID recommendedRepairerId, String recommendedRepairerName, String recommendationReason,
@@ -49,7 +50,7 @@ public final class WorkOrderDtos {
             String cancelRequestReason, String rejectReason, String ownerFeedback, boolean reopenRequested,
             boolean closedWithoutOwnerConfirmation, List<FileReference> attachments,
             List<AssignmentHistory> assignmentHistory, List<TimelineEvent> timeline,
-            Instant createdAt, String version) { }
+            Instant createdAt, String version, WorkOrderConversationSource source) { }
     public record OwnerWorkOrderDetailResponse(UUID id, String no, UUID unitId, String unitName,
             String category, String description, String status, String repairerNote, String completionSummary,
             boolean cancelRequested, boolean reopenRequested, boolean closedWithoutOwnerConfirmation,

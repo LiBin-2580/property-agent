@@ -21,6 +21,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -50,11 +51,13 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -1588,6 +1591,671 @@ class ConversationIntegrationTest {
                 .andReturn();
     }
 
+    @Test
+    void conversationWorkOrderHonorsSourceUniquenessReplayAndDecisionOrder() throws Exception {
+        Auth cs = authenticateInternal(CS_USERNAME);
+        String originalBody = conversationWorkOrderBody(M1, UNIT1, null, "  管道漏水  ", "13800000001");
+
+        MvcResult first = createWorkOrderFromConversation(cs, C1, "23c-first", originalBody);
+        assertEquals(201, first.getResponse().getStatus());
+        assertNull(first.getResponse().getHeader("Idempotency-Replayed"));
+        JsonNode firstResponse = readJson(first);
+        UUID workOrderId = UUID.fromString(firstResponse.get("id").asText());
+        assertEquals("  管道漏水  ", firstResponse.get("description").asText(),
+                "后端保留 B01 校验后的原始文本，不额外 trim");
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM conversation_work_order_source "
+                + "WHERE source_message_id=? AND work_order_id=?", Integer.class, M1, workOrderId));
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM work_order_event "
+                + "WHERE work_order_id=? AND action='CREATED'", Integer.class, workOrderId));
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM audit_event "
+                + "WHERE object_type='work_order' AND object_id=? "
+                + "AND action='CONVERSATION_WORK_ORDER_CREATED' AND result='SUCCESS'",
+                Integer.class, workOrderId));
+
+        // 新 Key、同源、字段不同：即使绑定已失效，先按永久来源指纹返回 DUPLICATE_KEY。
+        seedJdbc.update("UPDATE property_owner_binding SET effective_to=CURRENT_DATE "
+                + "WHERE tenant_id=? AND owner_account_id=? AND unit_id=? AND effective_to IS NULL",
+                UUID.fromString(TENANT_A), OWNER1, UNIT1);
+        MvcResult changedSource = createWorkOrderFromConversation(cs, C1, "23c-different-fields",
+                conversationWorkOrderBody(M1, UNIT1, null, "换了报修内容", "13800000001"));
+        assertEquals(409, changedSource.getResponse().getStatus());
+        assertTrue(changedSource.getResponse().getContentAsString().contains("DUPLICATE_KEY"));
+        assertTrue(changedSource.getResponse().getContentAsString().contains(workOrderId.toString()));
+
+        // 新 Key、同源同字段：Owner 已停用时仍须执行当前资格检查并安全拒绝。
+        seedJdbc.update("UPDATE owner_account SET status='DISABLED' WHERE id=?", OWNER1);
+        MvcResult sameSourceIneligible = createWorkOrderFromConversation(cs, C1, "23c-same-fields-ineligible",
+                originalBody);
+        assertEquals(404, sameSourceIneligible.getResponse().getStatus());
+
+        // 同 Key 同载荷历史快照优先于状态/Owner/Binding 变化；异载荷则先幂等冲突。
+        seedJdbc.update("UPDATE conversation SET status='RESOLVED' WHERE id=?", C1);
+        MvcResult replay = createWorkOrderFromConversation(cs, C1, "23c-first", originalBody);
+        assertEquals(201, replay.getResponse().getStatus());
+        assertEquals("true", replay.getResponse().getHeader("Idempotency-Replayed"));
+        assertEquals(workOrderId.toString(), readJson(replay).get("id").asText());
+        MvcResult changedPayloadReplay = createWorkOrderFromConversation(cs, C1, "23c-first",
+                conversationWorkOrderBody(M1, UNIT1, null, "different payload", "13800000001"));
+        assertEquals(409, changedPayloadReplay.getResponse().getStatus());
+        assertTrue(changedPayloadReplay.getResponse().getContentAsString().contains("IDEMPOTENCY_CONFLICT"));
+
+        // 新 Key 必须先过会话状态门禁，不能因同源已有工单绕过 B4。
+        MvcResult newKeyClosedConversation = createWorkOrderFromConversation(cs, C1, "23c-new-key-after-close",
+                originalBody);
+        assertEquals(409, newKeyClosedConversation.getResponse().getStatus());
+        assertTrue(newKeyClosedConversation.getResponse().getContentAsString().contains("STATE_CONFLICT"));
+
+        MvcResult workOrderDetail = mockMvc.perform(get("/api/v1/work-orders/" + workOrderId)
+                        .with(withXsrf(cs))).andReturn();
+        assertEquals(M1.toString(), readJson(workOrderDetail).get("source").get("sourceMessageId").asText());
+        MvcResult conversationDetail = mockMvc.perform(get("/api/v1/conversations/" + C1)
+                        .with(withXsrf(cs))).andReturn();
+        JsonNode detail = readJson(conversationDetail);
+        assertEquals(1, detail.get("workOrderSources").size());
+        assertEquals(workOrderId.toString(), detail.get("relatedObjects").get("workOrderIds").get(0).asText());
+        assertEquals(workOrderId.toString(), detail.get("workOrderSources").get(0).get("workOrderId").asText());
+    }
+
+    @Test
+    void conversationWorkOrderRejectsExplicitCategoryNullAndNonManualSources() throws Exception {
+        Auth cs = authenticateInternal(CS_USERNAME);
+        MvcResult explicitNull = createWorkOrderFromConversation(cs, C1, "23c-category-null",
+                "{\"sourceMessageId\":\"" + M1 + "\",\"unitId\":\"" + UNIT1
+                        + "\",\"category\":null,\"description\":\"漏水\",\"contactPhone\":\"13800000001\"}");
+        assertEquals(400, explicitNull.getResponse().getStatus());
+        assertEquals(0, seedJdbc.queryForObject("SELECT count(*) FROM work_order", Integer.class));
+
+        UUID agentMessage = UUID.randomUUID();
+        insertMessage(agentMessage, C1, "AGENT", null, "客服 Agent 回复", "OWNER_WEB", "修复建议", Instant.now());
+        MvcResult agentSource = createWorkOrderFromConversation(cs, C1, "23c-agent-source",
+                conversationWorkOrderBody(agentMessage, UNIT1, null, "报修", "13800000001"));
+        assertEquals(400, agentSource.getResponse().getStatus());
+        assertTrue(agentSource.getResponse().getContentAsString().contains("VALIDATION_FAILED"));
+        assertEquals(0, seedJdbc.queryForObject("SELECT count(*) FROM work_order", Integer.class));
+    }
+
+    @Test
+    void conversationWorkOrderConcurrentSameKeyAndSameSourceUseSingleOrder() throws Exception {
+        Auth cs = authenticateInternal(CS_USERNAME);
+        String body = conversationWorkOrderBody(M1, UNIT1, null, "同一来源并发转单", "13800000001");
+        ConcurrentWorkOrderResult sameKey = runConcurrentWorkOrderRequests(cs, cs, C1,
+                "23c-concurrent-same", "23c-concurrent-same", body, body, true);
+        assertEquals(201, sameKey.first().getResponse().getStatus());
+        assertEquals(201, sameKey.second().getResponse().getStatus());
+        assertEquals("true", sameKey.second().getResponse().getHeader("Idempotency-Replayed"));
+        assertEquals(readJson(sameKey.first()).get("id").asText(), readJson(sameKey.second()).get("id").asText());
+
+        UUID secondSource = UUID.randomUUID();
+        insertMessage(secondSource, C1, "OWNER", OWNER1, "张三", "OWNER_WEB", "另一个报修诉求", Instant.now());
+        String secondBody = conversationWorkOrderBody(secondSource, UNIT1, null,
+                "另一条来源的并发转单", "13800000001");
+        ConcurrentWorkOrderResult differentKeys = runConcurrentWorkOrderRequests(cs, cs, C1,
+                "23c-source-key-a", "23c-source-key-b", secondBody, secondBody, false);
+        assertEquals(201, differentKeys.first().getResponse().getStatus());
+        assertEquals(201, differentKeys.second().getResponse().getStatus());
+        assertNull(differentKeys.second().getResponse().getHeader("Idempotency-Replayed"));
+        assertEquals(readJson(differentKeys.first()).get("id").asText(),
+                readJson(differentKeys.second()).get("id").asText());
+        assertEquals(2, seedJdbc.queryForObject("SELECT count(*) FROM work_order", Integer.class));
+        assertEquals(2, seedJdbc.queryForObject("SELECT count(*) FROM conversation_work_order_source", Integer.class));
+        assertEquals(2, seedJdbc.queryForObject("SELECT count(*) FROM audit_event "
+                + "WHERE action='CONVERSATION_WORK_ORDER_CREATED' AND result='SUCCESS'", Integer.class));
+    }
+
+    @Test
+    void conversationWorkOrderConcurrentSameKeyDifferentPayloadReturnsIdempotencyConflict() throws Exception {
+        Auth cs = authenticateInternal(CS_USERNAME);
+        String winnerBody = conversationWorkOrderBody(M1, UNIT1, null, "并发首载荷", "13800000001");
+        String competitorBody = conversationWorkOrderBody(M1, UNIT1, null, "并发异载荷", "13800000001");
+
+        ConcurrentWorkOrderResult concurrent = runConcurrentWorkOrderRequests(cs, cs, C1,
+                "23c-concurrent-payload", "23c-concurrent-payload", winnerBody, competitorBody, true);
+
+        assertEquals(201, concurrent.first().getResponse().getStatus());
+        assertEquals(409, concurrent.second().getResponse().getStatus());
+        assertTrue(concurrent.second().getResponse().getContentAsString().contains("IDEMPOTENCY_CONFLICT"));
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM work_order", Integer.class));
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM conversation_work_order_source", Integer.class));
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM work_order_event WHERE action='CREATED'",
+                Integer.class));
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM audit_event "
+                + "WHERE action='CONVERSATION_WORK_ORDER_CREATED' AND result='SUCCESS'", Integer.class));
+    }
+
+    @Test
+    void conversationWorkOrderConcurrentDifferentKeysSameSourceDifferentFingerprintReturnsDuplicateKey()
+            throws Exception {
+        Auth cs = authenticateInternal(CS_USERNAME);
+        String winnerBody = conversationWorkOrderBody(M1, UNIT1, null, "来源首次指纹", "13800000001");
+        String competitorBody = conversationWorkOrderBody(M1, UNIT1, null, "来源竞争指纹", "13800000001");
+
+        ConcurrentWorkOrderResult concurrent = runConcurrentWorkOrderRequests(cs, cs, C1,
+                "23c-source-different-a", "23c-source-different-b", winnerBody, competitorBody, false);
+
+        assertEquals(201, concurrent.first().getResponse().getStatus());
+        assertEquals(409, concurrent.second().getResponse().getStatus());
+        assertTrue(concurrent.second().getResponse().getContentAsString().contains("DUPLICATE_KEY"));
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM work_order", Integer.class));
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM conversation_work_order_source", Integer.class));
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM work_order_event WHERE action='CREATED'",
+                Integer.class));
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM audit_event "
+                + "WHERE action='CONVERSATION_WORK_ORDER_CREATED' AND result='SUCCESS'", Integer.class));
+        assertEquals(0, seedJdbc.queryForObject("SELECT count(*) FROM idempotency_record "
+                + "WHERE key LIKE 'createWorkOrderFromConversation:v1:%' AND status='RUNNING'", Integer.class));
+    }
+
+    @Test
+    void conversationWorkOrderSameRawKeyFromDifferentStaffScopesCreatesSeparateSources() throws Exception {
+        insertInternal("seed-cs-second", "第二客服", "ROLE-002");
+        Auth firstStaff = authenticateInternal(CS_USERNAME);
+        Auth secondStaff = authenticateInternal("seed-cs-second");
+        UUID secondSource = UUID.randomUUID();
+        insertMessage(secondSource, C1, "STAFF", UUID.fromString(seedJdbc.queryForObject(
+                "SELECT id FROM internal_account WHERE username=?", String.class, "seed-cs-second")),
+                "第二客服", "PHONE", "第二条人工客服消息", Instant.now());
+        String firstBody = conversationWorkOrderBody(M1, UNIT1, null, "第一条来源", "13800000001");
+        String secondBody = conversationWorkOrderBody(secondSource, UNIT1, null, "第二条来源", "13800000001");
+
+        ConcurrentWorkOrderResult concurrent = runConcurrentWorkOrderRequests(firstStaff, secondStaff, C1,
+                "23c-same-raw-key", "23c-same-raw-key", firstBody, secondBody, false);
+
+        assertEquals(201, concurrent.first().getResponse().getStatus());
+        assertEquals(201, concurrent.second().getResponse().getStatus());
+        assertNotEquals(readJson(concurrent.first()).get("id").asText(),
+                readJson(concurrent.second()).get("id").asText());
+        assertEquals(2, seedJdbc.queryForObject("SELECT count(*) FROM conversation_work_order_source "
+                + "WHERE conversation_id=?", Integer.class, C1));
+        assertEquals(2, seedJdbc.queryForObject("SELECT count(DISTINCT created_by) FROM conversation_work_order_source "
+                + "WHERE conversation_id=?", Integer.class, C1));
+        assertEquals(2, seedJdbc.queryForObject("SELECT count(*) FROM audit_event "
+                + "WHERE action='CONVERSATION_WORK_ORDER_CREATED' AND result='SUCCESS'", Integer.class));
+        assertEquals(2, seedJdbc.queryForObject("SELECT count(*) FROM idempotency_record "
+                + "WHERE key LIKE 'createWorkOrderFromConversation:v1:%' AND status='COMPLETED'", Integer.class));
+    }
+
+    @Test
+    @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD)
+    void conversationWorkOrderRejectsUnauthenticatedMissingCsrfForbiddenRolesAndInvisibleDomains() throws Exception {
+        Auth manager = authenticateInternal(MGR_USERNAME);
+        Auth repair = authenticateInternal(REPAIR_USERNAME);
+        Auth cs = authenticateInternal(CS_USERNAME);
+        String body = conversationWorkOrderBody(M1, UNIT1, null, "权限边界", "13800000001");
+
+        assertEquals(404, createWorkOrderFromConversation(cs, C1, "23c-cross-conversation-message",
+                conversationWorkOrderBody(M2, UNIT1, null, "跨会话消息", "13800000001"))
+                .getResponse().getStatus());
+        MvcResult crossTenant = createWorkOrderFromConversation(cs, C9, "23c-cross-tenant",
+                conversationWorkOrderBody(M9, UNIT1, null, "跨租户", "13800000001"));
+        assertEquals(404, crossTenant.getResponse().getStatus(), crossTenant.getResponse().getContentAsString());
+
+        UUID otherCommunity = UUID.randomUUID();
+        UUID otherConversation = UUID.randomUUID();
+        seedJdbc.update("INSERT INTO community (id,tenant_id,name,status) VALUES (?,?,?, 'INACTIVE')",
+                otherCommunity, UUID.fromString(TENANT_A), "隔离社区测试");
+        seedJdbc.update("INSERT INTO conversation (id,tenant_id,community_id,owner_account_id,status,"
+                        + "control_state,version,updated_at) VALUES (?,?,?,?, 'OPEN','AGENT_ACTIVE',0,?)",
+                otherConversation, UUID.fromString(TENANT_A), otherCommunity, OWNER1, Timestamp.from(Instant.now()));
+        assertEquals(404, createWorkOrderFromConversation(cs, otherConversation, "23c-cross-community", body)
+                .getResponse().getStatus());
+
+        assertEquals(403, createWorkOrderFromConversation(manager, C1, "23c-manager-role", body)
+                .getResponse().getStatus());
+        assertEquals(403, createWorkOrderFromConversation(repair, C1, "23c-repair-role", body)
+                .getResponse().getStatus());
+        assertEquals(401, mockMvc.perform(post("/api/v1/conversations/" + C1 + "/work-orders")
+                        .with(csrf()).header("Idempotency-Key", "23c-unauthenticated")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andReturn().getResponse().getStatus());
+
+        // CSRF 拒绝可能清除当前浏览器令牌，故将其放在全部有效身份请求之后。
+        assertEquals(403, mockMvc.perform(post("/api/v1/conversations/" + C1 + "/work-orders")
+                        .cookie(new Cookie("SESSION", cs.sessionId()),
+                                new Cookie("XSRF-TOKEN", cs.xsrfToken()))
+                        .header("Idempotency-Key", "23c-missing-csrf")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andReturn().getResponse().getStatus());
+
+        assertEquals(0, seedJdbc.queryForObject("SELECT count(*) FROM work_order", Integer.class));
+        assertEquals(0, seedJdbc.queryForObject("SELECT count(*) FROM conversation_work_order_source", Integer.class));
+        assertEquals(0, seedJdbc.queryForObject("SELECT count(*) FROM work_order_event", Integer.class));
+        assertEquals(0, seedJdbc.queryForObject("SELECT count(*) FROM audit_event "
+                + "WHERE action='CONVERSATION_WORK_ORDER_CREATED' AND result='SUCCESS'", Integer.class));
+        assertEquals(0, seedJdbc.queryForObject("SELECT count(*) FROM idempotency_record "
+                + "WHERE key LIKE 'createWorkOrderFromConversation:v1:%'", Integer.class));
+    }
+
+    @Test
+    void revokedStaffSessionCannotReplayHistoricalWorkOrderSnapshot() throws Exception {
+        insertInternal("seed-cs-revoked", "即将停用客服", "ROLE-002");
+        UUID staffId = UUID.fromString(seedJdbc.queryForObject(
+                "SELECT id FROM internal_account WHERE username=?", String.class, "seed-cs-revoked"));
+        Auth admin = authenticateInternal(ADMIN_USERNAME);
+        Auth revokedStaff = authenticateInternal("seed-cs-revoked");
+        String key = "23c-revoked-replay";
+        String body = conversationWorkOrderBody(M1, UNIT1, null, "撤权后重放", "13800000001");
+
+        MvcResult created = createWorkOrderFromConversation(revokedStaff, C1, key, body);
+        assertEquals(201, created.getResponse().getStatus());
+        UUID workOrderId = UUID.fromString(readJson(created).get("id").asText());
+        assertEquals(204, mockMvc.perform(post("/api/v1/admin/accounts/" + staffId + "/disable")
+                        .with(withXsrf(admin))).andReturn().getResponse().getStatus());
+
+        MvcResult replay = createWorkOrderFromConversation(revokedStaff, C1, key, body);
+        assertEquals(401, replay.getResponse().getStatus());
+        assertFalse(replay.getResponse().getContentAsString().contains(workOrderId.toString()));
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM work_order WHERE id=?", Integer.class,
+                workOrderId));
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM conversation_work_order_source "
+                + "WHERE source_message_id=?", Integer.class, M1));
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM audit_event "
+                + "WHERE action='CONVERSATION_WORK_ORDER_CREATED' AND result='SUCCESS'", Integer.class));
+    }
+
+    @Test
+    void conversationStateUpdateWinsTransferRaceAndTransferWinsConcurrentStateUpdate() throws Exception {
+        Auth cs = authenticateInternal(CS_USERNAME);
+        String body = conversationWorkOrderBody(M1, UNIT1, null, "状态竞争", "13800000001");
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        Connection gate = openAdvisoryGate();
+        installUpdateAdvisoryGate("conversation", "status", "test_23c_conversation_status_gate",
+                "test_23c_conversation_status_gate_fn");
+        try {
+            Future<MvcResult> message = executor.submit(() -> createStaffMessage(cs, C1,
+                    "23c-state-first-message", "状态先变更"));
+            awaitApplicationActivity("Lock", "advisory", "%UPDATE conversation%", "客服状态更新应先锁住会话");
+            Future<MvcResult> transfer = executor.submit(() -> createWorkOrderFromConversation(cs, C1,
+                    "23c-state-first-transfer", body));
+            awaitApplicationActivity("Lock", "transactionid", "%FROM conversation%FOR UPDATE%",
+                    "转单必须等待会话状态事务提交");
+
+            releaseAdvisoryGate(gate);
+            assertEquals(201, message.get(15, TimeUnit.SECONDS).getResponse().getStatus());
+            MvcResult rejected = transfer.get(15, TimeUnit.SECONDS);
+            assertEquals(409, rejected.getResponse().getStatus());
+            assertTrue(rejected.getResponse().getContentAsString().contains("STATE_CONFLICT"));
+            assertEquals("WAITING_OWNER", seedJdbc.queryForObject(
+                    "SELECT status FROM conversation WHERE id=?", String.class, C1));
+            assertEquals(0, seedJdbc.queryForObject("SELECT count(*) FROM work_order", Integer.class));
+            assertEquals(0, seedJdbc.queryForObject("SELECT count(*) FROM conversation_work_order_source", Integer.class));
+        } finally {
+            releaseAdvisoryGateQuietly(gate);
+            dropTrigger("conversation", "test_23c_conversation_status_gate");
+            executor.shutdownNow();
+            gate.close();
+        }
+
+        seedJdbc.update("UPDATE conversation SET status='OPEN', control_state='HUMAN_TAKEOVER' WHERE id=?", C1);
+        executor = Executors.newFixedThreadPool(2);
+        installWorkOrderInsertAdvisoryGate();
+        gate = openAdvisoryGate();
+        try {
+            Future<MvcResult> transfer = executor.submit(() -> createWorkOrderFromConversation(cs, C1,
+                    "23c-transfer-state-first", body));
+            awaitApplicationActivity("Lock", "advisory", "%INSERT INTO work_order%",
+                    "转单先完成资格检查并持有会话锁");
+            Future<MvcResult> message = executor.submit(() -> createStaffMessage(cs, C1,
+                    "23c-transfer-state-first-message", "转单后客服继续发送消息"));
+            awaitApplicationActivity("Lock", "transactionid", "%INSERT INTO message%",
+                    "会话行被转单锁定时，消息插入必须等待外键关联目标提交");
+
+            releaseAdvisoryGate(gate);
+            assertEquals(201, transfer.get(15, TimeUnit.SECONDS).getResponse().getStatus());
+            assertEquals(201, message.get(15, TimeUnit.SECONDS).getResponse().getStatus());
+            assertEquals("WAITING_OWNER", seedJdbc.queryForObject(
+                    "SELECT status FROM conversation WHERE id=?", String.class, C1));
+            assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM work_order", Integer.class));
+            assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM conversation_work_order_source",
+                    Integer.class));
+        } finally {
+            releaseAdvisoryGateQuietly(gate);
+            dropTrigger("work_order", "test_23c_work_order_insert_gate");
+            executor.shutdownNow();
+            gate.close();
+        }
+    }
+
+    @Test
+    void ownerDeactivationWinsTransferRaceAndTransferWinsOwnerDeactivationRace() throws Exception {
+        Auth admin = authenticateInternal(ADMIN_USERNAME);
+        Auth cs = authenticateInternal(CS_USERNAME);
+        String body = conversationWorkOrderBody(M1, UNIT1, null, "Owner资格竞争", "13800000001");
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        Connection gate = openAdvisoryGate();
+        installOwnerUpdateAdvisoryGate();
+        try {
+            Future<MvcResult> disable = executor.submit(() -> disableOwner(admin, OWNER1));
+            awaitApplicationActivity("Lock", "advisory", "%UPDATE owner_account%", "停用请求应先持有业主行");
+            Future<MvcResult> transfer = executor.submit(() -> createWorkOrderFromConversation(cs, C1,
+                    "23c-owner-first", body));
+            awaitApplicationActivity("Lock", null, "%owner_account%FOR SHARE%", "转单资格检查等待业主停用");
+            releaseAdvisoryGate(gate);
+
+            assertEquals(204, disable.get(15, TimeUnit.SECONDS).getResponse().getStatus());
+            assertEquals(404, transfer.get(15, TimeUnit.SECONDS).getResponse().getStatus());
+            assertEquals(0, seedJdbc.queryForObject("SELECT count(*) FROM work_order", Integer.class));
+            assertEquals(0, seedJdbc.queryForObject("SELECT count(*) FROM conversation_work_order_source",
+                    Integer.class));
+        } finally {
+            releaseAdvisoryGateQuietly(gate);
+            dropTrigger("owner_account", "test_23b_owner_update_gate");
+            executor.shutdownNow();
+            gate.close();
+        }
+
+        seedJdbc.update("UPDATE owner_account SET status='ACTIVE' WHERE id=?", OWNER1);
+        executor = Executors.newFixedThreadPool(2);
+        installWorkOrderInsertAdvisoryGate();
+        gate = openAdvisoryGate();
+        try {
+            Future<MvcResult> transfer = executor.submit(() -> createWorkOrderFromConversation(cs, C1,
+                    "23c-transfer-owner-first", body));
+            awaitApplicationActivity("Lock", "advisory", "%INSERT INTO work_order%",
+                    "转单已锁住ACTIVE业主资格");
+            Future<MvcResult> disable = executor.submit(() -> disableOwner(admin, OWNER1));
+            awaitApplicationActivity("Lock", null, "%UPDATE owner_account%", "停用必须等待转单事务");
+            releaseAdvisoryGate(gate);
+
+            assertEquals(201, transfer.get(15, TimeUnit.SECONDS).getResponse().getStatus());
+            assertEquals(204, disable.get(15, TimeUnit.SECONDS).getResponse().getStatus());
+            assertEquals("DISABLED", seedJdbc.queryForObject(
+                    "SELECT status FROM owner_account WHERE id=?", String.class, OWNER1));
+            assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM conversation_work_order_source",
+                    Integer.class));
+        } finally {
+            releaseAdvisoryGateQuietly(gate);
+            dropTrigger("work_order", "test_23c_work_order_insert_gate");
+            executor.shutdownNow();
+            gate.close();
+        }
+    }
+
+    @Test
+    void bindingTerminationWinsTransferRaceAndTransferWinsRebindRace() throws Exception {
+        Auth admin = authenticateInternal(ADMIN_USERNAME);
+        Auth cs = authenticateInternal(CS_USERNAME);
+        String body = conversationWorkOrderBody(M1, UNIT1, null, "Binding资格竞争", "13800000001");
+        UUID bindingId = bindingId(OWNER1, UNIT1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        Connection gate = openAdvisoryGate();
+        installBindingUpdateAdvisoryGate();
+        try {
+            Future<MvcResult> terminate = executor.submit(() -> terminateBinding(admin, bindingId));
+            awaitApplicationActivity("Lock", "advisory", "%UPDATE property_owner_binding%",
+                    "解绑请求应先持有有效绑定行");
+            Future<MvcResult> transfer = executor.submit(() -> createWorkOrderFromConversation(cs, C1,
+                    "23c-binding-first", body));
+            awaitApplicationActivity("Lock", null, "%property_owner_binding%FOR SHARE%",
+                    "转单必须等待绑定终止事务");
+            releaseAdvisoryGate(gate);
+
+            assertEquals(200, terminate.get(15, TimeUnit.SECONDS).getResponse().getStatus());
+            assertEquals(404, transfer.get(15, TimeUnit.SECONDS).getResponse().getStatus());
+            assertEquals(0, seedJdbc.queryForObject("SELECT count(*) FROM work_order", Integer.class));
+            assertEquals(0, seedJdbc.queryForObject("SELECT count(*) FROM conversation_work_order_source",
+                    Integer.class));
+        } finally {
+            releaseAdvisoryGateQuietly(gate);
+            dropTrigger("property_owner_binding", "test_23b_binding_update_gate");
+            executor.shutdownNow();
+            gate.close();
+        }
+
+        seedJdbc.update("UPDATE property_owner_binding SET effective_to=NULL WHERE id=?", bindingId);
+        executor = Executors.newFixedThreadPool(2);
+        installWorkOrderInsertAdvisoryGate();
+        gate = openAdvisoryGate();
+        try {
+            Future<MvcResult> transfer = executor.submit(() -> createWorkOrderFromConversation(cs, C1,
+                    "23c-transfer-binding-first", body));
+            awaitApplicationActivity("Lock", "advisory", "%INSERT INTO work_order%",
+                    "转单已锁住当前有效绑定");
+            Future<MvcResult> rebind = executor.submit(() -> rebindUnitToOwner(admin, UNIT1, OWNER2));
+            awaitApplicationActivity("Lock", null, "%UPDATE property_owner_binding%",
+                    "重绑必须等待转单事务");
+            releaseAdvisoryGate(gate);
+
+            assertEquals(201, transfer.get(15, TimeUnit.SECONDS).getResponse().getStatus());
+            assertEquals(201, rebind.get(15, TimeUnit.SECONDS).getResponse().getStatus());
+            assertEquals(OWNER2, seedJdbc.queryForObject("SELECT owner_account_id FROM property_owner_binding "
+                    + "WHERE tenant_id=? AND unit_id=? AND effective_to IS NULL", UUID.class,
+                    UUID.fromString(TENANT_A), UNIT1));
+            assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM conversation_work_order_source",
+                    Integer.class));
+        } finally {
+            releaseAdvisoryGateQuietly(gate);
+            dropTrigger("work_order", "test_23c_work_order_insert_gate");
+            executor.shutdownNow();
+            gate.close();
+        }
+    }
+
+    @Test
+    void conversationWorkOrderAuditFailureRollsBackOrderSourceAndClaim() throws Exception {
+        Auth cs = authenticateInternal(CS_USERNAME);
+        String key = "23c-audit-rollback";
+        String body = conversationWorkOrderBody(M1, UNIT1, null, "审计失败回滚", "13800000001");
+        WorkOrderSideEffectCounts sideEffectsBefore = workOrderSideEffectCounts();
+        seedJdbc.execute("CREATE OR REPLACE FUNCTION test_23c_fail_audit() RETURNS trigger "
+                + "LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'forced 23.c audit rollback'; END $$");
+        seedJdbc.execute("CREATE TRIGGER test_23c_fail_audit BEFORE INSERT ON audit_event "
+                + "FOR EACH ROW EXECUTE FUNCTION test_23c_fail_audit()");
+        try {
+            assertEquals(500, createWorkOrderFromConversation(cs, C1, key, body).getResponse().getStatus());
+            assertWorkOrderCreationRolledBack(sideEffectsBefore, "审计 BEFORE_COMMIT 失败");
+        } finally {
+            dropTrigger("audit_event", "test_23c_fail_audit");
+        }
+        MvcResult retry = createWorkOrderFromConversation(cs, C1, key, body);
+        assertEquals(201, retry.getResponse().getStatus());
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM work_order", Integer.class));
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM conversation_work_order_source", Integer.class));
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM audit_event "
+                + "WHERE action='CONVERSATION_WORK_ORDER_CREATED' AND result='SUCCESS'", Integer.class));
+    }
+
+    @Test
+    void conversationWorkOrderSourceInsertFailureRollsBackTaskAndAllBusinessRowsThenAllowsRetry() throws Exception {
+        Auth cs = authenticateInternal(CS_USERNAME);
+        String key = "23c-source-insert-rollback";
+        String body = conversationWorkOrderBody(M1, UNIT1, null, "来源插入故障", "13800000001");
+        WorkOrderSideEffectCounts sideEffectsBefore = workOrderSideEffectCounts();
+        seedJdbc.execute("CREATE OR REPLACE FUNCTION test_23c_fail_source_insert() RETURNS trigger "
+                + "LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'forced 23.c source insert failure'; END $$");
+        seedJdbc.execute("CREATE TRIGGER test_23c_fail_source_insert BEFORE INSERT "
+                + "ON conversation_work_order_source FOR EACH ROW EXECUTE FUNCTION test_23c_fail_source_insert()");
+        try {
+            assertEquals(500, createWorkOrderFromConversation(cs, C1, key, body).getResponse().getStatus());
+            assertWorkOrderCreationRolledBack(sideEffectsBefore, "来源关联插入失败");
+        } finally {
+            dropTrigger("conversation_work_order_source", "test_23c_fail_source_insert");
+        }
+
+        MvcResult retry = createWorkOrderFromConversation(cs, C1, key, body);
+        assertEquals(201, retry.getResponse().getStatus());
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM work_order", Integer.class));
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM conversation_work_order_source", Integer.class));
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM work_order_event WHERE action='CREATED'",
+                Integer.class));
+        assertEquals(sideEffectsBefore.tasks() + 1, workOrderSideEffectCounts().tasks());
+        assertEquals(sideEffectsBefore.runs() + 1, workOrderSideEffectCounts().runs(),
+                "成功创建工单应由既有 BEFORE_COMMIT 监听登记一个 WORK_ORDER Agent Run");
+    }
+
+    @Test
+    void conversationWorkOrderInsertFailureRollsBackClaimAndCanRetry() throws Exception {
+        Auth cs = authenticateInternal(CS_USERNAME);
+        String key = "23c-work-order-insert-rollback";
+        String body = conversationWorkOrderBody(M1, UNIT1, null, "工单插入故障", "13800000001");
+        WorkOrderSideEffectCounts sideEffectsBefore = workOrderSideEffectCounts();
+        seedJdbc.execute("CREATE OR REPLACE FUNCTION test_23c_fail_work_order_insert() RETURNS trigger "
+                + "LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'forced 23.c work order insert failure'; END $$");
+        seedJdbc.execute("CREATE TRIGGER test_23c_fail_work_order_insert BEFORE INSERT ON work_order "
+                + "FOR EACH ROW EXECUTE FUNCTION test_23c_fail_work_order_insert()");
+        try {
+            assertEquals(500, createWorkOrderFromConversation(cs, C1, key, body).getResponse().getStatus());
+            assertWorkOrderCreationRolledBack(sideEffectsBefore, "工单插入失败");
+        } finally {
+            dropTrigger("work_order", "test_23c_fail_work_order_insert");
+        }
+
+        assertEquals(201, createWorkOrderFromConversation(cs, C1, key, body).getResponse().getStatus());
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM work_order", Integer.class));
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM conversation_work_order_source", Integer.class));
+    }
+
+    @Test
+    void conversationWorkOrderTaskRegistrationFailureRollsBackTaskAndAllBusinessRowsThenAllowsRetry() throws Exception {
+        Auth cs = authenticateInternal(CS_USERNAME);
+        String key = "23c-task-register-rollback";
+        String body = conversationWorkOrderBody(M1, UNIT1, null, "任务登记故障", "13800000001");
+        WorkOrderSideEffectCounts sideEffectsBefore = workOrderSideEffectCounts();
+        seedJdbc.execute("CREATE OR REPLACE FUNCTION test_23c_fail_workorder_task() RETURNS trigger "
+                + "LANGUAGE plpgsql AS $$ BEGIN "
+                + "IF NEW.type='workorder_timeout_scan' THEN "
+                + "RAISE EXCEPTION 'forced 23.c work-order task registration failure'; END IF; "
+                + "RETURN NEW; END $$");
+        seedJdbc.execute("CREATE TRIGGER test_23c_fail_workorder_task BEFORE INSERT ON workflow_task "
+                + "FOR EACH ROW EXECUTE FUNCTION test_23c_fail_workorder_task()");
+        try {
+            assertEquals(500, createWorkOrderFromConversation(cs, C1, key, body).getResponse().getStatus());
+            assertWorkOrderCreationRolledBack(sideEffectsBefore, "工作流 Task 登记失败");
+        } finally {
+            dropTrigger("workflow_task", "test_23c_fail_workorder_task");
+        }
+
+        assertEquals(201, createWorkOrderFromConversation(cs, C1, key, body).getResponse().getStatus());
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM work_order", Integer.class));
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM conversation_work_order_source", Integer.class));
+        assertEquals(sideEffectsBefore.tasks() + 1, workOrderSideEffectCounts().tasks());
+        assertEquals(sideEffectsBefore.runs() + 1, workOrderSideEffectCounts().runs());
+    }
+
+    @Test
+    void conversationWorkOrderCompleteZeroRowsRollsBackAllEarlierWrites() throws Exception {
+        Auth cs = authenticateInternal(CS_USERNAME);
+        String key = "23c-complete-zero-rows";
+        String body = conversationWorkOrderBody(M1, UNIT1, null, "幂等完成更新零行", "13800000001");
+        WorkOrderSideEffectCounts sideEffectsBefore = workOrderSideEffectCounts();
+        seedJdbc.execute("CREATE OR REPLACE FUNCTION test_23c_expire_claim_on_source() RETURNS trigger "
+                + "LANGUAGE plpgsql AS $$ BEGIN UPDATE idempotency_record SET expires_at="
+                + "statement_timestamp()-INTERVAL '1 second' WHERE tenant_id=NEW.tenant_id "
+                + "AND key ~ '^createWorkOrderFromConversation:v1:[0-9a-f]{64}$' AND status='RUNNING'; "
+                + "RETURN NEW; END $$");
+        seedJdbc.execute("CREATE TRIGGER test_23c_expire_claim_on_source BEFORE INSERT "
+                + "ON conversation_work_order_source FOR EACH ROW EXECUTE FUNCTION test_23c_expire_claim_on_source()");
+        try {
+            MvcResult result = createWorkOrderFromConversation(cs, C1, key, body);
+            assertEquals(409, result.getResponse().getStatus());
+            assertTrue(result.getResponse().getContentAsString().contains("TASK_IN_PROGRESS"));
+            assertWorkOrderCreationRolledBack(sideEffectsBefore, "幂等完成条件更新零行");
+        } finally {
+            dropTrigger("conversation_work_order_source", "test_23c_expire_claim_on_source");
+        }
+
+        assertEquals(201, createWorkOrderFromConversation(cs, C1, key, body).getResponse().getStatus());
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM work_order", Integer.class));
+        assertEquals(1, seedJdbc.queryForObject("SELECT count(*) FROM conversation_work_order_source", Integer.class));
+    }
+
+    private ConcurrentWorkOrderResult runConcurrentWorkOrderRequests(Auth firstAuth, Auth secondAuth,
+                                                                      UUID conversationId,
+                                                                      String firstKey, String secondKey,
+                                                                      String firstBody, String secondBody,
+                                                                      boolean sameKey) throws Exception {
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        Connection gate = openAdvisoryGate();
+        installWorkOrderInsertAdvisoryGate();
+        try {
+            Future<MvcResult> first = executor.submit(() -> createWorkOrderFromConversation(
+                    firstAuth, conversationId, firstKey, firstBody));
+            awaitApplicationActivity("Lock", "advisory", "%INSERT INTO work_order%",
+                    "首个客服转单应停在工单插入点");
+            Future<MvcResult> second = executor.submit(() -> createWorkOrderFromConversation(
+                    secondAuth, conversationId, secondKey, secondBody));
+            if (sameKey) {
+                awaitApplicationActivity("Lock", "transactionid", "%INSERT INTO idempotency_record%",
+                        "相同Key请求应等待唯一键事务结果");
+            } else {
+                awaitApplicationActivity("Lock", "transactionid", "%FROM conversation%FOR UPDATE%",
+                        "不同Key同源请求应等待会话行锁");
+            }
+            releaseAdvisoryGate(gate);
+            return new ConcurrentWorkOrderResult(first.get(15, TimeUnit.SECONDS),
+                    second.get(15, TimeUnit.SECONDS));
+        } finally {
+            releaseAdvisoryGateQuietly(gate);
+            dropTrigger("work_order", "test_23c_work_order_insert_gate");
+            executor.shutdownNow();
+            gate.close();
+        }
+    }
+
+    private void installWorkOrderInsertAdvisoryGate() {
+        seedJdbc.execute("CREATE OR REPLACE FUNCTION test_23c_work_order_insert_gate_fn() RETURNS trigger "
+                + "LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(232023); RETURN NEW; END $$");
+        seedJdbc.execute("CREATE TRIGGER test_23c_work_order_insert_gate BEFORE INSERT ON work_order "
+                + "FOR EACH ROW EXECUTE FUNCTION test_23c_work_order_insert_gate_fn()");
+    }
+
+    private record ConcurrentWorkOrderResult(MvcResult first, MvcResult second) { }
+
+    private record WorkOrderSideEffectCounts(int tasks, int runs) { }
+
+    private WorkOrderSideEffectCounts workOrderSideEffectCounts() {
+        int tasks = seedJdbc.queryForObject("SELECT count(*) FROM workflow_task "
+                + "WHERE type='workorder_timeout_scan' AND tenant_id=? AND community_id=?", Integer.class,
+                UUID.fromString(TENANT_A), UUID.fromString(COMMUNITY_A));
+        int runs = seedJdbc.queryForObject("SELECT count(*) FROM agent_run "
+                        + "WHERE agent_type='WORK_ORDER' AND tenant_id=? AND community_id=?", Integer.class,
+                UUID.fromString(TENANT_A), UUID.fromString(COMMUNITY_A));
+        return new WorkOrderSideEffectCounts(tasks, runs);
+    }
+
+    private void assertWorkOrderCreationRolledBack(WorkOrderSideEffectCounts sideEffectsBefore,
+                                                    String failurePoint) {
+        assertEquals(0, seedJdbc.queryForObject("SELECT count(*) FROM work_order", Integer.class),
+                failurePoint + "：工单必须回滚");
+        assertEquals(0, seedJdbc.queryForObject("SELECT count(*) FROM work_order_event", Integer.class),
+                failurePoint + "：时间线必须回滚");
+        assertEquals(0, seedJdbc.queryForObject("SELECT count(*) FROM conversation_work_order_source",
+                Integer.class), failurePoint + "：来源必须回滚");
+        assertEquals(0, seedJdbc.queryForObject("SELECT count(*) FROM audit_event "
+                + "WHERE action='CONVERSATION_WORK_ORDER_CREATED' AND result='SUCCESS'", Integer.class),
+                failurePoint + "：成功审计必须回滚");
+        assertEquals(0, seedJdbc.queryForObject("SELECT count(*) FROM idempotency_record "
+                + "WHERE key LIKE 'createWorkOrderFromConversation:v1:%'", Integer.class),
+                failurePoint + "：幂等claim和快照必须回滚");
+        WorkOrderSideEffectCounts after = workOrderSideEffectCounts();
+        assertEquals(sideEffectsBefore.tasks(), after.tasks(), failurePoint + "：同步Task副作用必须回滚");
+        assertEquals(sideEffectsBefore.runs(), after.runs(), failurePoint + "：Agent Run必须随事务回滚");
+    }
+
+    private MvcResult createWorkOrderFromConversation(Auth auth, UUID conversationId,
+                                                       String key, String body) throws Exception {
+        return mockMvc.perform(post("/api/v1/conversations/" + conversationId + "/work-orders")
+                        .with(withXsrf(auth)).header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andReturn();
+    }
+
+    private MvcResult createStaffMessage(Auth auth, UUID conversationId, String key, String content)
+            throws Exception {
+        return mockMvc.perform(post("/api/v1/conversations/" + conversationId + "/messages")
+                        .with(withXsrf(auth)).header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"content\":\"" + content + "\",\"channel\":\"PHONE\"}"))
+                .andReturn();
+    }
+
+    private String conversationWorkOrderBody(UUID messageId, UUID unitId, String category,
+                                              String description, String contactPhone) throws Exception {
+        String optionalCategory = category == null ? "" : ",\"category\":" + objectMapper.writeValueAsString(category);
+        return "{\"sourceMessageId\":\"" + messageId + "\",\"unitId\":\"" + unitId + "\""
+                + optionalCategory + ",\"description\":" + objectMapper.writeValueAsString(description)
+                + ",\"contactPhone\":" + objectMapper.writeValueAsString(contactPhone) + "}";
+    }
+
     private MvcResult disableOwner(Auth auth, UUID ownerAccountId) throws Exception {
         return mockMvc.perform(post("/api/v1/owner-accounts/" + ownerAccountId + "/disable")
                         .with(withXsrf(auth))).andReturn();
@@ -1659,7 +2327,11 @@ class ConversationIntegrationTest {
             }
             Thread.sleep(20);
         }
-        throw new AssertionError("等待 PostgreSQL 活动超时：" + description + "，query=" + queryPattern);
+        List<String> active = seedJdbc.queryForList("SELECT concat(wait_event_type, '/', wait_event, ': ', query) "
+                        + "FROM pg_stat_activity WHERE datname=current_database() AND usename='application_role' "
+                        + "AND state='active'", String.class);
+        throw new AssertionError("等待 PostgreSQL 活动超时：" + description + "，query=" + queryPattern
+                + "，当前活动=" + active);
     }
 
     private void installConversationInsertAdvisoryGate(boolean withLockTimeout) {
@@ -1735,6 +2407,13 @@ class ConversationIntegrationTest {
             case "test_23b_owner_update_gate" -> "test_23b_owner_update_gate_fn";
             case "test_23b_binding_update_gate" -> "test_23b_binding_update_gate_fn";
             case "test_23b_fail_control_event" -> "test_23b_fail_control_event";
+            case "test_23c_work_order_insert_gate" -> "test_23c_work_order_insert_gate_fn";
+            case "test_23c_conversation_status_gate" -> "test_23c_conversation_status_gate_fn";
+            case "test_23c_fail_audit" -> "test_23c_fail_audit";
+            case "test_23c_fail_source_insert" -> "test_23c_fail_source_insert";
+            case "test_23c_fail_work_order_insert" -> "test_23c_fail_work_order_insert";
+            case "test_23c_fail_workorder_task" -> "test_23c_fail_workorder_task";
+            case "test_23c_expire_claim_on_source" -> "test_23c_expire_claim_on_source";
             default -> "test_23b_conversation_insert_gate_fn";
         };
         seedJdbc.execute("DROP FUNCTION IF EXISTS " + function + "()");

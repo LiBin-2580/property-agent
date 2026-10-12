@@ -671,6 +671,23 @@ export type RelatedObjects = {
     disputeIds?: Array<string>;
 };
 
+export type ConversationWorkOrderSourceSummary = {
+    workOrderId: string;
+    /**
+     * 工单号
+     */
+    no: string;
+    sourceMessageId: string;
+};
+
+/**
+ * 管理端持久来源投影；旧工单无来源返回 null，不推断历史回填
+ */
+export type WorkOrderConversationSource = {
+    conversationId: string;
+    sourceMessageId: string;
+} | null;
+
 export type ConversationDetailResponse = {
     id: string;
     status: ConversationStatus;
@@ -682,6 +699,10 @@ export type ConversationDetailResponse = {
     ownerName?: string;
     unitName?: string;
     messages: Array<MessageResponse>;
+    /**
+     * 管理客服详情持久来源列表，升级服务端无关联返回空数组；字段可选兼容旧进程及23.b历史快照，按来源createdAt/workOrderId稳定排序。与relatedObjects.workOrderIds取同一当前授权来源事实，ID集合一致
+     */
+    workOrderSources?: Array<ConversationWorkOrderSourceSummary>;
     relatedObjects?: RelatedObjects;
     /**
      * 页面 10 秒内展示的 Agent 处理状态（NFR-PERF-003）；管理端对话详情可见
@@ -755,7 +776,7 @@ export type WorkOrderRisk = 'NORMAL' | 'EMERGENCY' | 'L3_RISK';
 export type WorkOrderCreateRequest = {
     unitId: string;
     /**
-     * 维修分类（Agent 判定或人工指定）
+     * 维修分类（Agent 判定或人工指定）；可省略、非 nullable，显式 JSON null 不符合契约
      */
     category?: string;
     description: string;
@@ -869,6 +890,10 @@ export type TimelineEvent = {
 };
 
 export type WorkOrderDetailResponse = {
+    /**
+     * 仅管理端详情，升级服务端返回来源对象或null；字段可选兼容旧进程，读取保持原角色与双域隔离，不扩业主/维修响应
+     */
+    source?: WorkOrderConversationSource;
     id: string;
     no?: string;
     unitId: string;
@@ -2681,6 +2706,42 @@ export type OwnerMeResponses = {
 
 export type OwnerMeResponse2 = OwnerMeResponses[keyof OwnerMeResponses];
 
+export type ListWorkOrderRepairerCandidatesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/work-orders/repairer-candidates';
+};
+
+export type ListWorkOrderRepairerCandidatesErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListWorkOrderRepairerCandidatesError = ListWorkOrderRepairerCandidatesErrors[keyof ListWorkOrderRepairerCandidatesErrors];
+
+export type ListWorkOrderRepairerCandidatesResponses = {
+    /**
+     * 符合资格的维修人员（无候选时为空数组）
+     */
+    200: Array<{
+        id: string;
+        name: string;
+    }>;
+};
+
+export type ListWorkOrderRepairerCandidatesResponse = ListWorkOrderRepairerCandidatesResponses[keyof ListWorkOrderRepairerCandidatesResponses];
+
 export type ListInternalAccountsData = {
     body?: never;
     path?: never;
@@ -4467,7 +4528,7 @@ export type CreateWorkOrderFromConversationError = CreateWorkOrderFromConversati
 
 export type CreateWorkOrderFromConversationResponses = {
     /**
-     * 工单已创建并关联来源消息
+     * 工单已创建并关联来源，或按已批准分支返回已有工单/首次成功快照
      */
     201: WorkOrderResponse;
 };

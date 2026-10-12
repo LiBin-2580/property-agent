@@ -21,6 +21,7 @@ import com.propertyagent.server.identity.api.CurrentActorService;
 import com.propertyagent.server.identity.api.OwnerAccountBrief;
 import com.propertyagent.server.identity.api.OwnerAccountQueryService;
 import com.propertyagent.server.property.api.ConversationUnitQueryService;
+import com.propertyagent.server.workorder.api.ManualWorkOrderCreationPort;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
 import org.slf4j.Logger;
@@ -70,6 +71,7 @@ public class ConversationApplicationService {
     private final CurrentActorService currentActorService;
     private final MessageSendService messageSendService;
     private final ConversationStatsMapper conversationStatsMapper;
+    private final ManualWorkOrderCreationPort workOrders;
 
     public ConversationApplicationService(ConversationRepository conversationRepository,
                                           MessageRepository messageRepository,
@@ -79,7 +81,8 @@ public class ConversationApplicationService {
                                           OwnerAccountQueryService ownerAccountQueryService,
                                           CurrentActorService currentActorService,
                                           MessageSendService messageSendService,
-                                          ConversationStatsMapper conversationStatsMapper) {
+                                          ConversationStatsMapper conversationStatsMapper,
+                                          ManualWorkOrderCreationPort workOrders) {
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
         this.conversationControlEventRepository = conversationControlEventRepository;
@@ -89,6 +92,7 @@ public class ConversationApplicationService {
         this.currentActorService = currentActorService;
         this.messageSendService = messageSendService;
         this.conversationStatsMapper = conversationStatsMapper;
+        this.workOrders = workOrders;
     }
 
     /**
@@ -245,8 +249,11 @@ public class ConversationApplicationService {
                         .getOrDefault(conversation.getUnitId(), "");
         boolean agentPaused = agentPausedByConversation(ctx, List.of(conversation))
                 .getOrDefault(conversation.getId(), false);
+        var workOrderSources = workOrders.listConversationSources(
+                ctx.tenantId(), ctx.communityId(), conversationId);
         return ConversationResponseAssembler.detail(conversation, ownerName, unitName,
-                messageRepository.listByConversation(ctx.tenantId(), conversationId), agentPaused);
+                messageRepository.listByConversation(ctx.tenantId(), conversationId),
+                workOrderSources, agentPaused);
     }
 
     /** POST /conversations/{id}/messages：客服补录/发送（幂等，状态置 WAITING_OWNER）。 */

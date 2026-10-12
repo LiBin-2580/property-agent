@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -29,6 +30,18 @@ public class MessageRepositoryImpl implements MessageRepository {
     @Override
     public void insert(Message message) {
         messageMapper.insert(message);
+    }
+
+    @Override
+    public Optional<Message> findByIdInConversation(UUID tenantId, UUID communityId,
+                                                    UUID conversationId, UUID messageId) {
+        return messageMapper.selectList(new LambdaQueryWrapper<Message>()
+                        .eq(Message::getTenantId, tenantId)
+                        .eq(Message::getCommunityId, communityId)
+                        .eq(Message::getConversationId, conversationId)
+                        .eq(Message::getId, messageId)
+                        .last("LIMIT 1"))
+                .stream().findFirst();
     }
 
     @Override

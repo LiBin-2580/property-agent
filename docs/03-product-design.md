@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 产品设计
 status: Active
-version: 1.1.34
+version: 1.1.36
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-10-11
+last_updated: 2026-10-12
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 信息架构与导航
@@ -185,7 +185,7 @@ related_documents:
 
 `PAGE-WO-001` 的批量分派入口仅 ROLE-001 可见。无符合条件的工单时显示空态；用户只能选择当前列表中 `PENDING_ASSIGNMENT` 且风险为 `NORMAL` 的工单，每批最多 20 项，未选择或提交中禁用提交按钮。每项沿用其详情中已有的推荐维修人，不提供其他维修人选择器；提交自身版本、唯一逐项幂等键、必填 `reason` 和可选 `expectedCompletionAt`。结构错误整批拒绝；状态、风险、推荐人或版本等业务错误逐项显示且继续处理。请求可靠入队后返回 HTTP 202 与 batchId，页面显示“已受理/处理中”并通过进度查询读取逐项状态；查询到完成后按提交顺序显示结果及全成功、部分成功或全失败汇总。相同键仍处理中按既定契约返回 409 和 batchId；已完成重放为 HTTP 200。查询和提交期间显示 loading；网络错误显示可恢复状态，安全传输重试使用原批次键和原请求体。ROLE-001 同 Tenant/Community 操作者可查询他人发起的批次。批次进度和响应不持久化或回显 reason 正文；服务端为后台执行及既有 FailedTask Retry 在 WorkflowTask payload 中暂存原文，并在批次完成事务中清除关联任务 payload 中的原文。未完成批次不按年龄清理，因此 payload 中 reason 可能无固定期限保留；这是已批准的数据保留行为。成功派单仍按现有单笔行为保存 WorkOrderAssignment 与 WorkOrderEvent。终态业务失败如需再次尝试，操作者需重新确认并使用新批次键和逐项键；Worker 自动执行失败达到当前自动上限后，失败任务页仅对 `batch_work_order_assignment` 显示既有 Retry，最多可人工提交 3 次/批次，且清晰显示人工重试 `已用次数/3`。每次人工 Retry 创建同 correlationId 的 WorkflowTask 并继续 PENDING 项；达到 3 次后禁用 Retry 并提示“人工重试次数已用尽”，批次仍为 RUNNING、未完成项仍为 PENDING，不自动转终态。其他任务类型仍遵循原自动重试上限。RUNNING 批次和逐项记录不清理；批次进入 COMPLETED 后，其结果再保留 24 小时。成功及已分类失败均写审计；审计不可用时该项保持未完成，页面呈现批次可恢复的处理中状态，不宣称该项已失败或成功。不设置批次完成 SLA，不因耗时自动失败；POST 受理 P95≤1 秒，GET 遵循 System Design §15.1 通用查询目标。
 
-`PAGE-WO-002` 的客服/经理单笔派单操作只使用工单详情已有的推荐维修人作为目标，不提供任意维修人员选择器，也不调用仅 ROLE-001 可读的内部账号列表。提交时省略可选 `repairerId`，由派单 API 按既有风险门禁处理：普通风险 L1 路径存在可用推荐维修人时返回 200 并显示已派单；普通风险直接派单路径无可用维修人员时返回 409，页面显示冲突并刷新详情、不自动重试；需要 L2 审批或 L3 人工处理时服务端优先执行既有风险门禁并返回 202，页面显示已进入对应流程、不宣称已派出。该交互不改变服务端权限、状态机或风险分流。
+`PAGE-WO-002` 的客服/经理单笔派单操作显示 Agent 推荐，并允许从 `listWorkOrderRepairerCandidates` 返回的可信 Tenant/Community 下 ACTIVE、有效 ROLE-004 人员中按名称搜索选择。有推荐时默认选中仍具资格的推荐人；无推荐时也可手选。候选查询显示加载、空结果、失败及重试状态；不调用仅 ROLE-001 可读的完整内部账号列表。填写必填派单原因后，确认弹窗明确展示人员、原因及已有预计完成时间；取消不产生派单请求。提交显式 `repairerId`，服务端独立校验资格，并继续沿用 NORMAL 直接派单、L2 审批、L3 转人工的既有风险分流。首次提交冻结人员、原因、预计完成时间、版本和幂等键；网络结果未知时锁定字段，安全重试始终复用完整原请求，即使详情版本已变化也不自动换 Key。明确 409 冲突清除请求并刷新详情，重新确认后才可创建新请求。HTTP 200 显示已派单，202 显示进入审批或人工处理。
 
 管理工作台待审批指标标注为“当前账号待审批”，其数量必须等于同一账号调用 `GET /api/v1/approval-requests?scope=pending` 返回的 `total`。该列表已有的角色可见范围与多角色并集规则保持不变；没有待审批队列读取范围时计为 0，指标查询失败时显示不可用，不得伪造为 0。
 
@@ -273,8 +273,10 @@ related_documents:
 
 #### PAGE-CS-002 B04 转工单入口
 
-- 仅 OPEN/WAITING_STAFF 对话显示人工转工单入口；HUMAN_TAKEOVER/PAUSED 状态仍允许人工转单。来源 Message 选择器只列本会话中 OWNER/STAFF 人工消息，排除 AGENT/系统消息；员工必须选来源并核对 B01 22.a 单笔建单字段。
-- 不从整段对话或 Agent 建议自动填充/提交工单；不复制完整会话到工单或审计。成功页显示工单号、来源会话/消息链接；相同来源消息和相同 B01 规范化建单字段重试返回原工单；内容字段不同返回 409 并指出既有工单，保留员工输入供核对。
+- 仅OPEN/WAITING_STAFF显示新的人工转单入口；HUMAN_TAKEOVER/PAUSED不阻止。源选择器仅本会话OWNER/STAFF消息，员工核对B01字段，表单沿B01 trim；category省略与空串独立，禁止发送显式null。不从自然语言/Agent建议自动填全或提交。
+- 请求与冲突遵守[23.c 唯一分支决策表](../tasks/P016-B04-23c-conversation-to-work-order.md#43-唯一分支决策表d2)。提交中禁重复；结果不明时保持原Key/载荷安全重试，不自动换Key；未过期历史成功允许状态/绑定变化但仍检查当前权限。409 IDEMPOTENCY_CONFLICT或DUPLICATE_KEY保留输入供核对，STATE_CONFLICT刷新状态后停止提交；无权对象不显示历史快照/工单ID。
+- 成功显示工单号与来源会话/消息入口；刷新后从workOrderSources持久列表回源，relatedObjects.workOrderIds取同一来源事实。管理工单详情显示可空source；旧工单无来源显示无来源，不回填。不扩业主/维修端响应。
+- OpenAPI增量字段可选以兼容旧进程与23.b历史快照；当前升级详情返回source对象或null、workOrderSources数组（无关联为空）。客户端对缺字段安全兼容，不能把缺字段/失败伪装成已验证持久来源；必要时重新GET详情。
 
 #### PAGE-KB-001 B04 搜索、分析与文件导入
 
@@ -451,3 +453,5 @@ related_documents:
 - 2026-10-07：按现有 API 契约资源路径与 operationId 惯例，确定 04.b 读取操作为 `GET /api/v1/community/last-edit` / `getCommunityLastEdit`，响应仅含 `lastEditedAt`；页面行为与 PRD 口径不变（v1.1.31）。
 - 2026-10-08：传播11.b负责人B01～B03批准设计：Phase3搜索优先，category精确输入/本页建议，共谓词/稳定分页/只读REPEATABLE_READ/安全错误；热门operation等Deferred，搜索未实施、Coding Ready未批准（v1.1.32）。
 - 2026-10-09：传播 B04-D32/D33（23.b 二轮）：PAGE-CS-001 新建会话成功按四字段初态展示（等待人工、不轮询、无业主未读）；FLOW-MP-001 明确小程序 WAITING_HUMAN 文案为"等待物业人员处理"，禁止虚构 Agent 转交（v1.1.33）。
+
+- 2026-10-12：按负责人23.c D1～D4设计决策定向传播：规范化/历史重放唯一分支、持久回源及端口/来源/事务/清理；两项Major修订待独立复审，未授权业务编码或运行验证。
