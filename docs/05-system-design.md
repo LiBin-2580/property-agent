@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.1.28
+version: 1.1.33
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-10-09
+last_updated: 2026-10-11
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - V1 系统架构、模块边界与依赖方向
@@ -492,11 +492,55 @@ Redis 能用于 Session、缓存、限流、分布式锁、任务队列和 Agent
 
 ### 11.3 知识文档导入
 
-- 只接受可提取文本的 PDF/DOCX，单文件不超过 10 MiB，不支持 OCR；解析前必须由实际部署可用的恶意内容扫描能力判定通过。扩展名、MIME 和文件签名检查不能替代恶意内容扫描；能力未核实或不可用时拒绝导入。不得未经 Review 增加生产依赖。
-- 对象存储使用既有私有 S3-compatible 边界；对象 Key 由服务端生成且包含可信 Tenant 分区与随机值，绝不公开读。上传标题由 ROLE-001 在请求中手工提供，category 可空或取现存值，不用原文件名作为 KnowledgeArticle 标题。
-- 扫描/解析和对象存储网络 I/O 不进入数据库事务；任何失败都不得创建部分 DRAFT。只有提取文本、文章来源元数据和成功 AuditEvent 可在业务数据库事务中提交；对象上传后提交失败需清理对象并支持清理失败的发现/重试。具体同步或异步处理方式和持久模型未决，不先增状态机。
+- 只接受可提取文本的 PDF/DOCX，单文件不超过 10 MiB，不支持 OCR；当前毕业设计、比赛和内部演示版仅允许 ROLE-001 上传受信任演示文件，不面向不受信任公众开放；不集成 ClamAV 或其他独立杀毒服务。格式校验与解析限制不能替代恶意软件扫描，不得直接作为公开生产上传服务交付。扩展名、真实类型、结构、大小均须校验，拒绝损坏、加密、不支持及无文本文件。解析依赖选定 PDFBox 3.0.8（pdfbox/fontbox/pdfbox-io）与传递依赖 commons-logging 1.3.5，复用现有 POI 5.4.0；均为 Apache-2.0、兼容 Java 17。已核查公开安全公告：PDFBox 3.0.x 核心文本提取无未修复已知 CVE（CVE-2026-33929 仅影响 ExtractEmbeddedFiles 示例工具，本设计不使用该示例）；POI 5.4.0 为既有依赖。依赖的实际引入随实施授权按仓库流程添加到生产清单。
+- 对象存储使用既有私有 S3-compatible 边界；对象 Key 由服务端生成且包含可信 Tenant 分区与随机值（`knowledge-import/{tenantId}/{communityId}/{randomUUID}`，无扩展名），绝不公开读。上传标题由 ROLE-001 在请求中手工提供，category 可空或取现存值，不用原文件名作为 KnowledgeArticle 标题；原文件名不持久化、不回显、不写日志。
+- 解析和对象存储网络 I/O 不进入数据库事务；任何失败都不得创建部分 DRAFT。只有 DRAFT 文章、来源元数据、成功 AuditEvent 和凭据完成状态可在业务数据库事务中提交；对象上传后提交失败需清理对象并支持清理失败的发现/重试。首期同步导入，不引入消息队列或完整异步系统；同步处理总预算 15 秒（解析子预算 8 秒），持久模型与恢复设计见下节 21.b 实施设计。
 - 每份文件最多创建一条 DRAFT，仍由 ROLE-001 人工编辑并调用现有发布操作；自动导入不得发布或覆盖文章。来源元数据保存来源标识、格式、文件摘要哈希、导入人/时间、Article 关联和原件删除期限；AuditEvent/应用日志不写文件正文或原文件名。
-- 原件自关联 DRAFT 创建时间起保留 90 天，期满删除原件并保留非敏感来源元数据/审计。删除任务须能发现并重试失败；清理机制不得删除 Article 或发布历史。存储字段、清理执行机制、扫描能力和恢复路径通过独立数据模型/安全 Review 后才允许实施。
+- 原件自关联 DRAFT 创建时间起保留 90 天，期满删除原件并保留非敏感来源元数据/审计。删除任务须能发现并重试失败；清理机制不得删除 Article 或发布历史。
+
+#### 21.b 演示版实施设计（2026-10-11 定稿，含 PoC 验证）
+
+以下设计由 2026-10-11 最小 PoC 验证（隔离目录 `temp/poc-21b/`，17 项用例两轮结果一致；PoC 程序不进入业务代码）。数值为冻结的初始实现参数，实施阶段 M4 按验收矩阵回归。
+
+**解析栈与进程隔离（PoC 已验证）**
+
+- 子进程解析：Java 父进程接收 multipart 后在事务外落专用临时目录并流式计算 SHA-256；以 `ProcessBuilder` 启动独立 Java 子进程执行 PDFBox/POI 解析。子进程参数 `-Xmx192m -XX:MaxMetaspaceSize=96m`；启动前清空继承环境变量（PoC 验证清空后正常工作），因此不携带数据库/MinIO 凭据；classpath 限定解析库与解析器类，不进入数据库、MinIO 与模型网关的任何客户端路径。
+- 强制终止：解析墙钟 8 秒超时后父进程调用 `destroyForcibly()` 并以 `waitFor(5s)` 确认死亡后才清理临时目录（PoC 验证 8 秒超时→5 秒内确认死亡）。同步处理总预算 15 秒（不含客户端传输）；超预算终止后续步骤。PoC 亦证实：父进程异常退出时 Windows 子进程不会级联终止——正式实现必须在启动恢复时扫描专用临时目录的进程标记、终止脱管解析进程并清理目录。
+- 内存与隔离的诚实边界（PoC 验证）：`-Xmx192m` 堆上限硬生效（专用用例 OOM 被捕获且干净退出）；JVM 堆限制不是 OS 总内存隔离，同 OS 账号子进程不是安全沙箱，该剩余风险仅在可信演示范围内接受。子进程不主动访问外部网络、不执行嵌入内容、不抓取外链，为 PDFBox/POI 文本提取 API 的库行为声明，未做沙箱级网络隔离。
+- PDF 限制：最多 200 页；提取结果增量限制 100,000 Unicode code point 且 UTF-8 输出不超过 1 MiB（PoC 以包装 Writer 在输出回调中逐段计数，超限即整份拒绝，实测超限样本在 1 秒内拒绝且堆峰值 92 MiB 未 OOM）。拒绝含 owner 密码加密的 PDF（包括可用空用户口令打开的加密文档，`isEncrypted` 判定）。
+- DOCX 限制（POI ZipSecureFile，按实际读取量生效，PoC 已验证触发）：最低膨胀比 0.01（实测 280:1 炸弹触发 "Zip bomb detected: max. ratio"）、单条目解压上限 8 MiB（实测 9 MiB 条目触发 "max size of the expanded data"）、提取文本上限 8 MiB。解析前用 `java.util.zip.ZipFile` 仅读 central directory 预扫描：条目数超过 1,000 或发现 `vbaProject` 条目即拒绝（精确宏错误码），不展开条目数据。
+- 格式签名预检：PDF 以 `%PDF` 头、DOCX 以 `PK` 头 + OPC 结构判定，非法签名（如 exe 伪装 .docx）2 毫秒内拒绝。损坏 PDF/DOCX、无文本 PDF（PoC 确认空页提取为空）、加密 PDF 分别返回稳定问题码。
+- 性能（PoC 实测，Windows/JDK 17.0.16）：子进程 JVM 启动约 160–200 毫秒；3 页文本 PDF 提取 0.9–1.0 秒（首轮含类加载约 1 秒、次轮约 0.4 秒）；30 段中文 DOCX 约 0.5 秒；200 页/10 万字符合规样本约 0.75 秒；解压后 7 MiB DOM 的极端 DOCX 约 1.7 秒、堆峰值 156 MiB。合规文件端到端解析显著低于 8 秒预算；首用例曾出现一次未复现的冷启动慢（约 8 秒，疑与 Defender 扫描/字体缓存有关），实施时预留预算余量并在隔离环境验收复测。
+
+**持久模型（方案对比后定稿：两张新表）**
+
+- 对比结论：复用通用 `idempotency_record`（V7，主键 `(tenant_id,key)`、无 `community_id` 列）无法满足双域 FORCE RLS 与"未补偿对象不得随 24 小时到期删除"的豁免要求，否决；单表"attempt 兼任幂等/处理状态/来源元数据"会偏离已批准的 D20 幂等记录 24 小时物理清理语义，否决。定稿为"处理凭据表 + 成功来源表"两张表，均启用双域 FORCE RLS。
+- `knowledge_import_credential`（处理凭据，本入口专用幂等与失败补偿）：复合主键 `(tenant_id, idem_key)`；`idem_key VARCHAR(128)` 按 23.b 命名空间化模式派生（`importKnowledgeDocument:v1:` 前缀 27 字符 + SHA-256 hex64 = 91 字符，含可信双域/actor/operationId/rawKey 语义，实施时以固定断言校验长度）；`community_id`、`actor_id`；`request_hash`（规范化载荷指纹 = 文件 SHA-256 + 格式 + 字节大小 + 规范化标题/分类）；`status` CHECK 限定 `PROCESSING/COMPLETED/FAILED`；`object_key`（claim 短事务预分配随机键）；`object_pending`（**保守语义**：`true` 表示本行当前 `object_key` 或其历史 `object_key` 可能已存在 MinIO 对象，需要补偿核实/清理；为 `true` 期间本行不可被重 claim、不可物理清理、不随 `expires_at` 到期删除）；`claim_token UUID`（完成/对账/补偿条件更新凭证）；`claim_expires_at`（claim 后 60 秒，大于 15 秒总预算）；`pending_since TIMESTAMPTZ`（首次置 `object_pending=true` 的时间，补偿时间门控依据）；`response JSONB`（首次响应快照，成功与失败均保存安全字段白名单——问题码/HTTP 状态/安全文案，不含文件名/正文）；`expires_at`（创建/重 claim 时重置 24 小时）；`created_at/updated_at`。
+- `knowledge_article_source`（成功来源，永久保留）：`id UUID` 主键；双域列；`article_id UUID NOT NULL`，**双域复合外键** `FOREIGN KEY (tenant_id, community_id, article_id) REFERENCES knowledge_article (tenant_id, community_id, id)` 强制 Article 与 Source 同 Tenant/Community（V9 无此候选键，Migration 按纯新增 `ALTER TABLE knowledge_article ADD CONSTRAINT uq_kb_article_tenant_community_id UNIQUE (tenant_id, community_id, id)` 补充候选键——`id` 为全局唯一主键，该候选键对存量数据天然成立，forward-only 不改 V9）；`UNIQUE (article_id)` 保证一篇 Article 至多一个导入来源（1:1）；`import_claim_token UUID NOT NULL` 保存成功处理代次的凭据 `claim_token`，作为长期追溯标识且不设外键（凭据行可在 24 小时后清理，来源仍可追溯到原代次）；`source_format`（pdf/docx）；`file_sha256`；`file_size_bytes`；`object_key`（原件键，原件删除后保留作元数据）；`imported_by/imported_at`（= DRAFT 创建时间）；`original_expires_at`（`imported_at + 90 天`）；`cleanup_status`（`PENDING/DELETED`）；`cleanup_attempts`、`cleanup_next_attempt_at`；`created_at/updated_at`。两表均 FORCE RLS 双域 Policy；来源表无 `ON DELETE` 级联，90 天清理只删 MinIO 原件与置 `cleanup_status`，不删 Article。
+- 状态机：凭据 `PROCESSING → COMPLETED`（完成事务）；`PROCESSING → FAILED`（PUT 前失败短事务，写入真实失败快照；或对账任务对 `claim_expires_at` 过期行的转换，写入合成 `IMPORT_INTERRUPTED` 快照）。`FAILED` 为终态，同键 24 小时内重放持久化失败快照（业务失败重放首次真实结果、中断行重放合成快照，均非 201），显式重试一律用新 `Idempotency-Key`（与 B01/23.b 失败终态语义一致）。
+- **核心不变量（防孤儿对象）**：`object_pending=true` 必须在发起 MinIO PUT **之前**持久化（"先标记后上传"）。因此「PUT 已发出或已成功后进程崩溃」的行必然处于 `PROCESSING + object_pending=true`，不满足重 claim 的 `object_pending=false` 条件，旧 `object_key` 始终保有行内持久清理依据；`object_pending=false` 的 PROCESSING 行在物理上不可能存在已发出且未完成的 PUT（PUT 只能在标记事务提交后发生）。重 claim 覆盖 `object_key` 仅发生在 `object_pending=false` 的行上，此时旧键对象要么从未上传、要么已被补偿确认删除。
+
+**事务边界与失败恢复次序（PoC 与既有模式对齐后冻结）**
+
+1. 请求校验（事务外）：认证/ROLE-001/可信双域 → 大小（≤10 MiB）、扩展名与签名预检 → multipart 流式落专用临时目录并计算文件 SHA-256。
+2. Claim 短事务：`INSERT INTO knowledge_import_credential (...) VALUES (...) ON CONFLICT (tenant_id, idem_key) DO UPDATE SET claim_token = excluded.claim_token, object_key = excluded.object_key, status = 'PROCESSING', object_pending = false, pending_since = NULL, request_hash = excluded.request_hash, response = NULL, expires_at = <now + 24h>, claim_expires_at = <now + 60s>, updated_at = now() WHERE (status = 'PROCESSING' AND claim_expires_at <= <数据库判定时间> AND object_pending = false) OR (status IN ('COMPLETED','FAILED') AND expires_at <= <数据库判定时间> AND object_pending = false)`。因 `object_pending` 在 PUT 前置 true（不变量），PUT 后崩溃的行永不满足复用条件，其 `object_key` 不会丢失清理依据。冲突且 WHERE 不满足时在同一事务重读胜者行，按下方判定顺序返回。新键/条件满足即插入或复位（生成新 `claim_token`、新随机 `object_key`）。
+3. 解析与标记：事务外子进程解析（8 秒墙钟）。解析成功后、发起 MinIO PUT **之前**执行标记短事务：`UPDATE knowledge_import_credential SET object_pending = true, pending_since = now(), updated_at = now() WHERE tenant_id = ? AND idem_key = ? AND claim_token = ? AND status = 'PROCESSING'`；0 行更新（已被对账/重 claim 动过）则放弃导入并清理临时文件。该标记是"先标记后上传"不变量的落点。
+4. 事务外执行：MinIO 单 PUT 上传（10 MiB 上限内不分片，规避碎片清理）。
+5. 完成短事务（条件更新 `UPDATE ... SET status='COMPLETED', object_pending=false, pending_since=NULL, response=<成功快照> WHERE tenant_id = ? AND idem_key = ? AND claim_token = ? AND status = 'PROCESSING'`）：UPDATE 凭据 → INSERT `knowledge_article`(DRAFT) → INSERT `knowledge_article_source` → INSERT 成功 AuditEvent，同一事务原子提交（不变量 `COMPLETED ⇒ object_pending=false` 由此保证）。**0 行更新时禁止无条件删除对象**：先在同一可信双域内重读凭据行与来源引用，解析实际提交结果——`status='COMPLETED'`（提交已成功但响应确认丢失，可能为本次提交后连接中断或重试触发）→ **必须保留对象**（来源表正引用该 `object_key`），按成功快照安全重放；`status='FAILED'` → 保留对象并交由补偿任务按清理资格删除（处理者自身不删，删除入口唯一化）；`status='PROCESSING'`（异常状态）→ 保留对象交对账接管。该设计消除"完成事务已提交、处理者误判 0 行而删除已引用原件"的窗口。
+6. 失败路径（PUT 前失败）：解析失败/超时/限制拒绝/解析进程异常 → 失败短事务 `UPDATE ... SET status='FAILED', response=<失败快照（问题码/HTTP 状态/安全文案）> WHERE ... AND claim_token = ? AND status = 'PROCESSING'`；此路径未发生 PUT 且 `object_pending` 尚为 false，保持 false。PUT 中/PUT 后失败或崩溃：标记事务已提交（`object_pending=true`），行由对账任务接管。
+7. 模块私有定时维护（复用 23.b RetentionService 调度/RLS/分批模式，仅限受信 V1 单 Tenant/Community，配置缺失安全失败），对账优先级如下：
+   a. **对账转换**：`UPDATE ... SET status='FAILED', response=<中断快照>, updated_at=now() WHERE status='PROCESSING' AND claim_expires_at <= <数据库判定时间>`（不改 `object_pending`——true 保持待补偿，false 保持无对象）。**中断快照（修正 B）**：崩溃/中断行从未返回过 HTTP 结果，对账写入的是**新的合成稳定错误响应**，不虚构"首次原始响应"——`HTTP 500`、问题码 `IMPORT_INTERRUPTED`、固定安全中文文案"导入处理中断，未生成草稿；请稍后使用新的 Idempotency-Key 重试"。同键同载荷重试命中该行时重放此 500 错误（+`Idempotency-Replayed: true`），**不得因缺少失败快照返回空响应或 201**；重放实现须防御 `response IS NULL` 的 FAILED 行（理论不可能，防御性返回同款 `IMPORT_INTERRUPTED`）。中断失败与业务失败（失败短事务写入的真实问题码）按快照内问题码自然区分；
+   b. **对象补偿**：仅对 `status='FAILED' AND object_pending=true` 行执行，**顺序固定为"先删后解除"**：第一步按 `object_key` 删 MinIO 对象（404 忽略，删除幂等、宽限期内可重复执行——晚到 PUT 重建的对象由下一轮再次 DELETE 收敛）；第二步在删除调用成功返回后，以条件更新获得清理资格并解除标记——`UPDATE ... SET object_pending=false, pending_since=NULL, updated_at=now() WHERE tenant_id=? AND idem_key=? AND status='FAILED' AND object_pending=true AND pending_since <= <数据库判定时间> - interval '120 seconds'`，**1 行更新才生效**；0 行（状态已被改变或宽限期未满）则停止，`object_pending` 保持 true 留待后续对账。该顺序保证任何时刻崩溃都不会产生"对象存在但标记已解除"的无人认领状态：删除成功、解除前崩溃 → 标记仍 true → 下轮重复 DELETE（幂等）后再次尝试解除。**时间门控语义（诚实边界）**：120 秒**不构成"任意迟到 PUT 都不发生"的证明**——它依赖以下终止假设链：处理者受 15 秒总预算约束并由父进程 `destroyForcibly()` 确认退出；MinIO 客户端调用必须配置不超过剩余预算的显式连接/写/响应超时（挂起的 PUT 由超时取消，进程终止即断开 socket 使 MinIO 侧未完成请求失效）；父进程崩溃后启动恢复扫描终止脱管解析进程。**任一环节无法确认旧 PUT 已终止（如客户端超时配置缺失、启动恢复不可用）时，不得解除 `object_pending`**——保持 true，对象清理留待人工核实；该条件并入启动自检。
+   c. **凭据清理**：`expires_at` 已过期且 `status IN ('COMPLETED','FAILED')` 且 `object_pending=false` 的行物理清理；
+   d. **90 天原件清理**：对来源表 `original_expires_at` 到期且 `cleanup_status='PENDING'` 行删原件并置 `DELETED`，失败计数退避重试并告警。维护只清理/补偿/对账，不自动重新执行导入；清除原件不动 Article、来源行与发布历史。
+- 晚到 PUT 与补偿 DELETE 的竞态收敛：旧处理者（租约过期后仍在运行）完成事务因 `claim_token`/`status` 条件 0 行更新后**不删除对象**（见步骤 5——先重读凭据行解析实际提交结果，COMPLETED 则保留并重放）；补偿 DELETE 与其 PUT 的任意交错下，只要 `object_pending` 仍为 true，补偿任务会按 `object_key` 再次 DELETE（幂等），直至宽限期过后标记才解除。**"提交成功但确认丢失"判定**：完成事务已提交（COMPLETED + 来源引用对象）后响应丢失，同键重试按判定顺序①重放成功快照，处理者 T2 重入 0 行后重读为 COMPLETED → 保留对象——不会出现"已提交 DRAFT 的原件被删除"。**"补偿与完成并发"**：完成事务仅从 `PROCESSING` 出发、补偿仅作用于 `FAILED` 行，两者状态互斥不可能同时获准；对账把行转 FAILED 后到达的完成事务必然 0 行 → 保留对象 → 由补偿按资格删除，无重复 DRAFT。清理任务不删除被成功来源引用的 `object_key`（COMPLETED 行 `object_pending=false` 恒成立且不在补偿扫描集）；同一对象键只关联一个凭据行。解析、网络调用期间不持有数据库事务或行锁。
+- **数据库完成状态未知的判定顺序**（T2 提交后连接断开、客户端重试同键时按序判定）：① 读凭据行 `status='COMPLETED'` → 按 B04-D30 顺序（request_hash 已同载荷 → 角色/可信双域 → 原 Article 当前可见性）校验后返回首次成功快照（201 + `Idempotency-Replayed: true`），不重建任何记录；② `status='PROCESSING'` 且 claim 未过期 → 409 `TASK_IN_PROGRESS`；③ `status='PROCESSING'` 且 claim 已过期 → 409 `IMPORT_RECOVERING`（对账任务即将转换，稍后同键重查或新键重试）；④ `status='FAILED'` 且 `object_pending=true` → 409 `IMPORT_RECOVERING`；⑤ `status='FAILED'` 且 `object_pending=false` → 重放持久化失败快照（与快照内相同的 HTTP 状态与问题码 + `Idempotency-Replayed: true`；业务失败为首次真实结果，对账中断行为合成 `IMPORT_INTERRUPTED` 500 快照——非虚构原始响应，不返回 201，快照缺失时防御性返回同款 `IMPORT_INTERRUPTED`）；⑥ 行不存在或键未被占用 → 首次导入路径。提交结果未知时不断言"草稿未创建"，一律以持久凭据为准。
+- 幂等与保留的独立性：重放窗口 24 小时（D20，从 claim 起算不因重放续期）由凭据 `expires_at` 承担；90 天原件保留由来源表承担；两者表、字段、清理任务互不依赖，未完成补偿的凭据行不随 24 小时到期删除。
+- **同键请求判定优先级**（在线请求统一按此顺序，任何分支命中即返回）：① 键无行 → 首次导入；② 行存在先比 `request_hash`，异载荷一律 409 `IDEMPOTENCY_CONFLICT`（B04-D30：指纹比较先于一切授权与状态判断，但重放授权仍须后续校验角色/双域/可见性）；③ 同载荷按状态：`PROCESSING`+claim 未过期 → 409 `TASK_IN_PROGRESS`；`PROCESSING`+claim 过期 → 409 `IMPORT_RECOVERING`；`FAILED`+`object_pending=true`（含已过期）→ 409 `IMPORT_RECOVERING`（补偿优先于复用，与 claim WHERE 条件一致）；`COMPLETED` 未过期 → 成功重放 201 + `Idempotency-Replayed: true`；`FAILED` 未过期且无待补偿 → 失败重放（与首次相同的 HTTP 状态码与问题码 + `Idempotency-Replayed: true` 头）；`COMPLETED/FAILED` 已过期且 `object_pending=false` → 不会进入本判定（claim WHERE 条件已捕获并重 claim 走首次路径，与 23.b"过期走首次路径"口径一致）。**失败重放不返回 201**——仅当资源真实创建时才使用 201；失败快照只含稳定问题码与安全中文文案，重放无新增敏感信息，仍校验当前操作人角色与可信双域。24 小时保留期从首次 claim 起算、不因重放续期；重 claim 时重置；显式重试一律新 Key（新 Key 重新走完整首次路径与资格校验）。
+- OpenAPI 契约（v1.1.45 冻结）：`POST /api/v1/knowledge/documents/import`（multipart/form-data：`file` 必填、`title` 必填、`category` 可选；`Idempotency-Key` 头），首次成功与成功重放均 201 + `Idempotency-Replayed` 头，失败重放返回与首次相同的错误状态码；错误为稳定问题码 `INVALID_FILE`、`FILE_TOO_LARGE`、`UNSUPPORTED_FORMAT`、`ENCRYPTED_FILE`、`NO_TEXT_EXTRACTED`、`PARSE_TIMEOUT`、`PARSE_RESOURCE_LIMIT`、`IMPORT_BUSY`（唯一解析进程繁忙，直接拒绝不排队）、`IMPORT_RECOVERING`、`TASK_IN_PROGRESS`、`IDEMPOTENCY_CONFLICT`、`IMPORT_STORAGE_FAILED`、`IMPORT_INTERRUPTED`（对账转换的中断快照，500，明示未生成草稿且不虚构首次响应）；响应不回显文件原文或原文件名；不提供异步任务查询 API。
+- 公开生产上传的前置条件不变：重新批准上传威胁模型、实际恶意软件扫描能力与故障策略、OS 级硬资源/文件系统/网络隔离、目标部署容量和同步预算、依赖及独立安全 Review。演示版受限解析措施不能代替这些条件。本轮不设计扫描服务。
+- 能力依据：[POI ZIP 限制](https://poi.apache.org/components/configuration.html)、[PDFBox 3.0 文本提取](https://pdfbox.apache.org/)；PoC 结论基于本地实测，不代表目标部署容量与生产性能验收。
+
 
 ## 12. HTTP API 与前端通信
 
@@ -806,3 +850,8 @@ Blocking：
 
 - 2026-10-09：23.b Changes Required：86→91，全部writer长度重算及7模块口径；新增明确物理清理待复审设计、期限与责任，不改Schema/旧writer（v1.1.27）。
 - 2026-10-09：负责人二轮 Review 确认 B04-D33～D36：快照清理方案转原则批准（含配置缺失安全失败、5 分钟在线 DB 目标≠WAL/备份擦除边界）；91 字符/writer 隔离方向确认，C8/R1～R6 运行结果归实施期（v1.1.28）。
+- 2026-10-11：传播 B04-D37 演示范围决定（21.b 不集成恶意软件扫描，仅 ROLE-001 可信文件，公开生产另行安全评审），§11.3 同步演示边界（v1.1.29，补记）。
+- 2026-10-11：21.b 实施设计定稿——§11.3 冻结 PDFBox 3.0.8 + commons-logging 1.3.5 依赖、子进程隔离参数（-Xmx192m/96m Metaspace、8 秒解析墙钟、15 秒总预算、200 页/10 万字符/1 MiB 输出、DOCX 膨胀比 0.01/条目 8 MiB/文本 8 MiB/1,000 条目预扫描）、`knowledge_import_credential` + `knowledge_article_source` 两张新表、claim/完成/失败/补偿事务边界与晚到 PUT/崩溃对账恢复次序、同步导入性能 PoC 结论；替代此前"待负责人确认"的建议数值。正式 Migration、依赖引入与业务编码仍待实施授权（v1.1.30）。
+- 2026-10-11：21.b 编码前定向修正（负责人原则认可后的独立检查三项）：① 孤儿对象防护——`object_pending` 重定义为保守语义并新增 `pending_since`，冻结"先标记后上传"不变量（PUT 前必须持久化 `object_pending=true`），PUT 后崩溃行永不满足重 claim 条件；补偿删除增加 120 秒时间门控关闭"补偿 DELETE 后晚到 PUT 重建对象"窗口；同键请求统一判定优先级链与完成状态未知判定顺序。② 来源表 `article_id` 改双域复合外键 `(tenant_id, community_id, article_id) → knowledge_article(tenant_id, community_id, id)`（Migration 纯新增候选键，forward-only），`UNIQUE(article_id)` 保证 1:1。③ 失败重放语义——成功重放 201，失败重放返回与首次相同的错误状态码 + `Idempotency-Replayed` 头，不返回 201；OpenAPI 同步 v1.1.44（v1.1.31）。
+- 2026-10-11：M1 授权前两项恢复设计修正：① 防误删已提交原件——完成事务 0 行后禁止无条件删除对象，先重读凭据行解析实际提交结果（COMPLETED 保留并重放 / FAILED 保留交补偿 / PROCESSING 交对账），删除入口唯一化为补偿任务且以"先删后解除"顺序 + 条件更新资格（`status='FAILED' AND object_pending=true AND 宽限期`）执行；② 中断快照——对账转换写入合成 `IMPORT_INTERRUPTED` 500 快照（明示未生成草稿、不虚构首次响应），同键重放该错误且不得空响应或 201；③ 120 秒宽限期改为诚实边界表述（依赖终止假设链：总预算强杀 + MinIO 客户端显式超时 + 启动恢复扫描；无法确认旧 PUT 已终止时不得解除 `object_pending`）。OpenAPI v1.1.45（v1.1.32）。
+- 2026-10-11：M1 Migration 来源追溯字段定为 `import_claim_token UUID NOT NULL`，保存成功处理代次的 `claim_token`；不依赖 24 小时清理的凭据行，保留长期追溯语义（v1.1.33）。

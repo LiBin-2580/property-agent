@@ -85,7 +85,7 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(33, result.migrationsExecuted, "V1~V29 全部执行（含 V12_1、V13、V13_1、V16~V24_4、V25~V29）");
+        assertEquals(34, result.migrationsExecuted, "V1~V30 全部执行（含 V12_1、V13、V13_1、V16~V24_4、V25~V30）");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()
@@ -119,6 +119,9 @@ class MigrationTest {
             // V9：知识库条目与发布/停用事件表（ENTITY-KB-001，STATE-KB-001 审计）
             assertTableExists(st, "knowledge_article");
             assertTableExists(st, "knowledge_article_event");
+            // V30：知识文档导入两张表（ENTITY-KB-002/003，System Design §11.3）
+            assertTableExists(st, "knowledge_import_credential");
+            assertTableExists(st, "knowledge_article_source");
             // V10：对话/消息/意图/控制事件四表（ENTITY-CS-001/002/003，STATE-CS-001）
             assertTableExists(st, "conversation");
             assertTableExists(st, "message");
@@ -163,6 +166,8 @@ class MigrationTest {
             assertRlsForced(st, "idempotency_record");
             assertRlsForced(st, "knowledge_article");
             assertRlsForced(st, "knowledge_article_event");
+            assertRlsForced(st, "knowledge_import_credential");
+            assertRlsForced(st, "knowledge_article_source");
             // V10：对话四表强制 RLS（System Design §7.1/§7.2，TEST-MIG-004 扩展）
             assertRlsForced(st, "conversation");
             assertRlsForced(st, "message");

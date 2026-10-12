@@ -1,3 +1,7 @@
 app:
   background-dispatchers:
     scheduling-enabled: false
+  # 测试配置会覆盖主 application.yml；文档导入适配器仍需可构造 MinIO Client。
+  object-storage:
+    access-key: test-only-access-key
+    secret-key: test-only-secret-key

@@ -2,12 +2,12 @@
 title: 管理端 API 实施分批路线图
 plan_id: P016
 status: Active
-version: 0.9.76
+version: 0.9.79
 owner: 李彬
 reviewers:
   - 曾旭辉
 created_at: 2026-09-28
-last_updated: 2026-10-10
+last_updated: 2026-10-12
 scope:
   - 基于已 Review 通过的 P015，将保留的 P014 API Candidate 按业务域和依赖关系规划实施批次与顺序
   - 标出分类、Ready 状态、跨批次依赖、影响范围与验证重点
@@ -173,14 +173,14 @@ source_of_truth_for:
 | 2 会话查询扩展 | `07.b B` 首响中位数/样本数、上海 `statDate` cohort、跨日回复回填与零样本语义（D14/D17/D21）已确认；Intent 主题按 D22 暂缓并单项 unavailable。统计契约及 D25/D26 已传播至当前 OpenAPI v1.1.39：ROLE-002 覆盖当前可信范围客服域全量，PAUSED 按客服 Agent/Owner/Conversation 适用 AgentControl scope 的有效暂停筛选，会话行保留底层 `controlState` 并返回 `agentPaused`。M2 技术方向 Review 有条件通过；07.b 契约/Spec Review 于 2026-10-07 通过。负责人已确认 TEST-PERF-001 的 2,000 Conversation/20,000 Message、目标 cohort 500、比例分母与 AgentControl scope 重叠（测试基准，不代表产品容量），并批准 ADR-021 的 07.b 专用只读组合 Mapper 例外。编码前证据已取证审查通过（evidence/P016-B04-07b-evidence.md）；B04 正式 Review、Phase 1 验收、Coding Readiness 经负责人拍板通过后，同日授权 Phase 2 编码；**07.b 已收口归档（2026-10-08）**：M4/M5 完成（k6 P95 27.73～43.55ms、真实 HTTP 七场景、独立 Review 14/15 修复、全量 923/923），M6 负责人豁免页面视觉验收（HTTP 证据替代、豁免如实记录） | W2 |
 | 3 知识检索扩展 | `11.b B` **已收口归档（2026-10-09）**：搜索/分类/状态组合/稳定分页/安全错误/001热门unavailable 交付；M1～M5 实施、Review 两缺陷修复、Java 948/948、真实HTTP 23/23、P95≤570ms、负责人视觉/功能验收通过；热门operation/命中率/遥测/回填Deferred（原分析未实现） | W2 |
 | 4 普通写入口 | `23.b C` **已收口归档（2026-10-10）**：M1～M5 全部通过，M4 独立 Review（V1 单社区清理边界与 Mapper 修复复核）/完整门禁 PASS、M5 负责人功能/视觉验收 PASS；M4 实测全量 verify Java 981/981、Web 287/287、Python 130/130、小程序 38 通过、Playwright 5/5、安全扫描 PASS、隔离真实 HTTP/RLS、默认 60 秒调度墙钟 SLA 通过；PR #56 已合入 main（merge `3932957`），ExecPlan 归档至 completed/；不得提前实施 21.b/23.c | W3 |
-| 5 文件导入 | `21.b C` 文件限制、标题/分类、DRAFT 与 90 天原件留存、幂等以 Idempotency-Key 为边界（D19）已传播；须先完成恶意扫描技术选型/依赖审批并完成安全、存储清理和 sync/async 设计 Review，之后冻结上传契约 | W5 |
+| 5 文件导入 | `21.b C` **M0～M5 已完成并通过（2026-10-12 负责人功能/视觉验收 PASS）**：最小 PoC（17 用例）实测解析限制/强杀/堆上限/ZIP 双限/崩溃残留并证实同步可行（合规样本 0.5～1.7 秒）；PDFBox 3.0.8 + POI 5.4.0、子进程参数、`knowledge_import_credential`+`knowledge_article_source` 两张表、claim/完成/补偿事务边界定稿于 System Design §11.3；OpenAPI v1.1.45 上传契约；Child Spec/Quality/Traceability/Domain Model 已同步，ExecPlan 已建。M4 独立 Review 与安全门禁 PASS；M5 负责人功能/视觉验收 PASS。V30 仅用于隔离环境，公开生产上传另行安全评审；本地 Commit 按授权收口，Push/PR/Merge 未执行 | W5 |
 | 6 跨域关联 | `23.c C` 的 operation/来源边界已传播；sourceMessageId 限 OWNER/STAFF 人工消息；同来源请求按 B01 规范化四字段及首次关联固定指纹判定（D16/D18/D24）；须新增人工公开建单端口与工单来源关系载体（取证：当前均缺失），依赖 B01 `22.a` 字段/权限和 Phase 4 主体事实，完成幂等映射、关系模型及单事务 Review 后才能 Coding Ready | W7 |
 
   Phase 严格串行；`23.c` 不得先于 Phase 4 和 B01 `22.a` 前置核实。各项 Spec 可按顺序编写；未通过负责人 Spec Review、Active 文档传播及 Coding Readiness 的 Phase 不进入代码实施。
-- **Batch Spec / 当前状态（2026-10-10）：** B04-D01～D36 已按对应 Phase 决策传播；07.b、11.b 与 23.b 均已收口归档，11.b 热门 operation/命中率/遥测/回填仍 Deferred。23.b **已归档（2026-10-10）**：M1～M5 全部通过，M4 独立 Review 与完整门禁 PASS、M5 负责人功能/视觉验收 PASS，PR #56 已合入 main（merge `3932957`，功能提交 `cdc0501`），ExecPlan 移至 `docs/plans/completed/`。文档中 D33/D34/D35 的引用勘误不改变已批准业务语义。21.b 尚需恶意扫描选型/依赖审批；23.c 尚需幂等物理映射、公开建单端口、来源载体及事务设计，均未获授权实施。
-- **当前 Blocking（2026-10-10 更新）：** 07.b、11.b、23.b 均已收口归档；11.b 的热门分析事项仍 Deferred。23.b 无未关闭 Blocking。21.b 保持未就绪，须先完成恶意扫描技术选型/依赖审批；23.c 保持未就绪，须先确定 `(tenant_id,key)` 安全映射、人工公开建单端口、WorkOrder 来源载体及单事务设计。当前本计划不授权 21.b、23.c 或 Migration。
+- **Batch Spec / 当前状态（2026-10-12）：** B04-D01～D37 已按对应 Phase 决策传播；07.b、11.b 与 23.b 均已收口归档，11.b 热门 operation/命中率/遥测/回填仍 Deferred。23.b **已归档（2026-10-10）**：M1～M5 全部通过，M4 独立 Review 与完整门禁 PASS、M5 负责人功能/视觉验收 PASS，PR #56 已合入 main（merge `3932957`，功能提交 `cdc0501`），ExecPlan 移至 `docs/plans/completed/`。文档中 D33/D34/D35 的引用勘误不改变已批准业务语义。21.b M0～M5 已全部通过并完成负责人验收；本地 Commit 按授权收口，Push/PR/Merge 未执行。23.c 尚需幂等物理映射、公开建单端口、来源载体及事务设计，仍未获授权实施。
+- **当前 Blocking（2026-10-12 更新）：** 07.b、11.b、23.b 均已收口归档；11.b 的热门分析事项仍 Deferred。23.b 无未关闭 Blocking。21.b M0～M5 均已通过，负责人功能/视觉验收完成；可信演示版不集成恶意软件扫描，公开生产上传另行安全评审。23.c 保持未就绪，须先确定 `(tenant_id,key)` 安全映射、人工公开建单端口、WorkOrder 来源载体及单事务设计。21.b 无未关闭实施阻塞；23.c 仍未就绪，未授权实施。
 - **风险：** 低：已接线的 `23.a` 与文章创建/发布 `21.a`。中：只读查询/检索扩展。高：消息隐私、文件投毒/误发布、员工代业主开会话、来源会话转工单时的跨实体信任与事务。
-- **尚待完成的契约/技术事实：** `07.b` D25/D26 已解决 ROLE-002 范围和 PAUSED 产品语义并传播至当前 OpenAPI v1.1.39，07.b 契约/Spec Review 已通过，D15 脱敏配置与样例验证已完成；M2 技术方向 Review 有条件通过。负责人已确认测试负载配置并批准 ADR-021 专用只读查询边界（见 Quality §15、ADR-021），精确 pause/keyword 查询形状、SQL/EXPLAIN 与事务/RLS/唯一 `asOf` 证据已于 2026-10-07 取证审查通过（evidence/P016-B04-07b-evidence.md）；k6 P95≤1 秒归授权实施后的 M5。07.b Coding Readiness 已达成，待 Phase 2 单独编码授权。D22 unavailable 已定，不要求补 Intent 写入。`11.b` 搜索契约与交付边界已按B01～03冻结，热门operation等Deferred，M0技术收口与Coding Readiness已完成并于2026-10-08获编码授权（Phase 3 实施中）；`21.b` 扫描产品能力、异步性与来源元数据物理模型；`23.b` 幂等作用域映射/唯一约束已冻结为 Child Spec v0.4.0 的物理键方案（D30～D36 已批准、二轮 Review 通过）；C8/C9/R1～R6 与 I1～I5 已取得真实 PostgreSQL 结果，M4 默认调度墙钟目标、跨域 RLS、真实 HTTP 与独立 Review 均已通过（2026-10-10）；`23.c` 幂等作用域映射/唯一约束、WorkOrder 应用端口、显式关系、D24 原始指纹物理载体和事务实现方案。未关项不代表需求撤销，也不允许以假设进入实现。
+- **尚待完成的契约/技术事实：** `07.b` D25/D26 已解决 ROLE-002 范围和 PAUSED 产品语义并传播至当前 OpenAPI v1.1.39，07.b 契约/Spec Review 已通过，D15 脱敏配置与样例验证已完成；M2 技术方向 Review 有条件通过。负责人已确认测试负载配置并批准 ADR-021 专用只读查询边界（见 Quality §15、ADR-021），精确 pause/keyword 查询形状、SQL/EXPLAIN 与事务/RLS/唯一 `asOf` 证据已于 2026-10-07 取证审查通过（evidence/P016-B04-07b-evidence.md）；k6 P95≤1 秒归授权实施后的 M5。07.b Coding Readiness 已达成，待 Phase 2 单独编码授权。D22 unavailable 已定，不要求补 Intent 写入。`11.b` 搜索契约与交付边界已按B01～03冻结，热门operation等Deferred，M0技术收口与Coding Readiness已完成并于2026-10-08获编码授权（Phase 3 实施中）；`21.b` D37 可信演示版不集成扫描；2026-10-12 M0～M5 已完成并通过（System Design §11.3、OpenAPI v1.1.45、V30、M4 安全门禁和 M5 负责人验收）；公开生产上传另行安全评审；`23.b` 幂等作用域映射/唯一约束已冻结为 Child Spec v0.4.0 的物理键方案（D30～D36 已批准、二轮 Review 通过）；C8/C9/R1～R6 与 I1～I5 已取得真实 PostgreSQL 结果，M4 默认调度墙钟目标、跨域 RLS、真实 HTTP 与独立 Review 均已通过（2026-10-10）；`23.c` 幂等作用域映射/唯一约束、WorkOrder 应用端口、显式关系、D24 原始指纹物理载体和事务实现方案。未关项不代表需求撤销，也不允许以假设进入实现。
 - **涉及页面：** `ConversationListPage.vue`、客服详情页、`KnowledgeBasePage.vue`；交互规则见 Active PAGE-CS-001/002、PAGE-KB-001 与 FLOW-011～013。
 - **Java 模块：** `customerservice`、`knowledge`；07.b 仅按 ADR-021 使用 `customerservice` 专用只读组合 Mapper；转工单需经公开模块 API 依赖 `workorder`，不得跨模块引用内部 Repository/DTO 或将 07.b 例外扩用。
 - **Python 模块：** B04 不新增检索命中遥测或 Runtime 写入路径；员工会话创建和关联关系由 Java 作为可信业务边界。
@@ -188,7 +188,7 @@ source_of_truth_for:
 - **数据库：** 既有 conversation/message/intent/knowledge_article。B04 暂不增加 Intent 写入和检索遥测；知识来源/导入批次、conversation-workorder link 与 D24 原始请求指纹载体当前不能假定已有，确认需要后再决定是否 Migration。
 - **权限：** ROLE-001/002 客服数据范围；文章管理 ROLE-001；消息内容和 Agent 上下文仅按最小必要字段返回。
 - **状态机：** `STATE-CS-001`、`STATE-KB-001`；消息只追加；知识内容只有 PUBLISHED 可供 Agent 自动回答；转工单不得绕过 WorkOrder 状态机。
-- **测试范围：** Quality 已分配 TEST-CS-002～004、TEST-KB-002～003、TEST-SEC-013、TEST-REL-004；跨日回填、Intent unavailable、引用覆盖门槛、D18 指纹、幂等作用域及扫描/事务模型均已补入精确断言。07.b 相关 Phase 1 定向 Java 57/57、Web 12/12 已通过；新能力尚未实施，Phase 1 负责人验收仍待完成。
+- **测试范围：** Quality 已分配 TEST-CS-002～004、TEST-KB-002～003、TEST-SEC-013、TEST-REL-004；跨日回填、Intent unavailable、引用覆盖门槛、D18 指纹、幂等作用域及文件解析限制/事务模型列入验收范围（21.b 解析与同步预算已按 System Design §11.3 冻结）。07.b 相关 Phase 1 定向 Java 57/57、Web 12/12 已通过；新能力尚未实施，Phase 1 负责人验收仍待完成。
 
 ### Batch B05 — 账单、收费标准与催缴
 
@@ -287,7 +287,7 @@ source_of_truth_for:
 | B01 工单 | `12.a/13.a D` 仅作回归基线；普通列表字段可纳入主 Spec。`22.a` 复用现有请求、权限及 If-Match 语义时可纳入；若改变并发/状态处理则拆分 | `12.b` 复杂 SLA/超时统计口径；`13.b` 人员绩效/决策证据统计或 Runtime 子范围；`22.b` 批量分派（部分成功、逐项审计、重试） | `32` 已有 `tasks/completed/P016-API-01-work-order-reopen-confirmation.md`，Phase 1 隔离手验已完成并归档；不重建 Spec。`12.a/13.a` 为 D，不单独建 Spec |
 | B02 身份/审计 | `01.b`、`02.c.1` 两个既有只读能力接线，可依 Phase 顺序纳入一份主 Spec | `03.b` 异常统计；`02.c.2` 复杂审计写入/脱敏；`03.c` 新异常状态闭环；`06.b` 业主账号编辑及绑定不变量；`06.d/06.e` 注册/微信身份统计；`20` 批量通知；`30` 审计导出 | `02.a/02.b/03.a/06.a/06.c` 为 D，仅回归，不单独建 Spec |
 | B03 台账/联系人/导入 | D 项只回归；普通展示/查询按 Phase 纳入主 Spec | `04.b/05.b` 新字段、DB 或复杂完整率统计；`10.b` 历史批次分页/累计统计；`10.c` 文件读取/解析或上传；`18/19.b` 台账及联系人复杂导出（个人数据/跨页/审计） | `04.a/05.a/10.a/19.a` 为 D，复用现有台账和通用 Import Wizard，不另建导入 Spec |
-| B04 客服/知识库 | `07.a/11.a/21.a/23.a D` 仅回归；普通列表字段/筛选可纳入主 Spec | `07.b/11.b` 复杂客服或知识命中统计/隐私字段；`23.b` 新员工会话流程及主体/房屋校验；`21.b` 文件导入/扫描/草稿审核；`23.c` 跨 Conversation/WorkOrder 事务、幂等和审计 | D 项仅回归，不另建 Spec |
+| B04 客服/知识库 | `07.a/11.a/21.a/23.a D` 仅回归；普通列表字段/筛选可纳入主 Spec | `07.b/11.b` 复杂客服或知识命中统计/隐私字段；`23.b` 新员工会话流程及主体/房屋校验；`21.b` 文件导入/受限解析/草稿审核；`23.c` 跨 Conversation/WorkOrder 事务、幂等和审计 | D 项仅回归，不另建 Spec |
 | B05 财务/催缴 | 普通列表筛选可按 Phase 纳入主 Spec；其他 D 仅回归 | `14.b/14.d/15.b` 复杂财务、风险、送达统计口径；`27.b` 催缴状态写入、并发/幂等和审计；`27.c` 新建催缴任务；`27.d` 批量提醒；`28` 催缴复杂导出；`31` 费率批量导入/导出；`15.c/16.d/29` 策略、版本/审批及金额影响；`14.f` 客服/催缴跨域沟通关联 | `14.a/c/e/15.a/16.a/b/27.a` 为 D，仅回归，不另建 Spec |
 | B06 Agent/审批 | `08.a/09.a/24.a/25.a D` 仅回归；不涉及敏感上下文的普通只读字段扩展可纳入主 Spec | `08.b/09.b` 复杂统计/风险裁剪；`08.c` Runtime Run 恢复；`08.d/25.b` 策略及审批模型；`24.b` Runtime 日志/快照代理；`26` 动态审批规则读取或静态规则来源确认 | `26` 若确认 Active 文档静态展示即可满足需求，可复用文档、不新建 API；其他 D 项仅回归 |
 | B07 Dashboard | `01.a D` 仅作现状回归；若是已存在 DTO 的普通展示调整，可纳入主 Spec | `01.c` 跨域聚合/复杂统计/AI 摘要；`17` 跨域简报复杂导出、权限裁剪和审计 | `01.a` 不单独建 Spec；`01.b` 属 B02 主 Spec，不在此重复 |
@@ -357,7 +357,7 @@ flowchart TD
 | `14.f` 对话与催缴沟通关联 | Conversation—CollectionTask 关系、可见角色、引用消息、脱敏/保留及跨模块一致性 | 按独立 Spec；不得默认复制完整对话内容到财务域 |
 | `17`、`18`、`19.b`、`28` 报告/台账/联系人/催缴导出 | 用途、字段、筛选一致性、全量分页、角色范围、脱敏、留存和导出审计 | 逐 Candidate 定义；读取权限不自动映射成文件导出字段范围。`30` 已由 C10 BR-032 单独定义 |
 | `20` 业主账号批量通知 | 渠道、模板、受众筛选、同意/退订、频控、发送状态、失败重试和审计 | 批量写操作独立 Spec，明确重复发送和部分失败处理 |
-| `21.b` 知识文档文件导入 | 文件类型/限制、扫描解析、来源追踪、草稿审核、去重和失败恢复 | 与台账 Excel 导入区分；按独立文件导入 Spec |
+| `21.b` 知识文档文件导入 | 文件类型/限制、受限解析、来源追踪、草稿审核、去重和失败恢复 | 与台账 Excel 导入区分；按独立文件导入 Spec |
 | `22.b` 工单批量分派 | 批量权限、逐单状态/版本校验、全成/部分成功、幂等、重试、补偿和审计 | 单工单分派稳定后按独立批量写 Spec 实施 |
 | `23.b` 员工新建客服会话 | 发起主体、业主/房屋绑定、起始消息、来源、可见范围和审计 | 定义员工入口，不能冒用业主端创建能力 |
 | `23.c` 会话转工单并关联来源 | 来源关联、主体授权、跨 Conversation/WorkOrder 事务、幂等和失败恢复 | 前置客服/工单入口完成后实施；不得直接借用 Agent 内部可信字段 |
@@ -532,3 +532,7 @@ flowchart TD
 - 2026-10-09：23.b M3 完成并登记真实 PostgreSQL/前端定向证据：前端测试 8/8，PostgreSQL 18.4 五类客服套件 65/65，C1～C12/I1～I5/R1～R6 通过；M4 默认调度墙钟 SLA、双域 RLS、真实 HTTP、全量门禁与独立 Review 待执行；不提前实施 21.b/23.c（v0.9.74）。
 - 2026-10-10：23.b M4/M5 收口——M4 全量门禁（Java 981/981、Web 287/287、Python 130/130、小程序 38 通过、Playwright 5/5、verify:security PASS）、隔离真实 HTTP/RLS、默认 60 秒调度墙钟 SLA 通过；独立代码 Review 复核 V1 单社区清理边界与 Mapper 修复结论 PASS；M5 负责人功能/视觉验收 PASS；23.b 实施与验收完成，按负责人授权执行最终 Git 交付（Commit/Push/PR，不 Merge、不归档），21.b/23.c 门槛与状态不变（v0.9.75）。
 - 2026-10-10：23.b 归档——PR #56 合入 main（merge `3932957`、功能提交 `cdc0501`），ExecPlan 移至 docs/plans/completed/（Archived v1.0.0）并登记 M4/M5 PASS、复盘与剩余风险；CURRENT/00-index/CHANGELOG 同步；21.b/23.c 授权状态不变（v0.9.76）。
+
+- 2026-10-11：新增 B04-D37 演示范围决定，21.b 不集成恶意软件扫描，仅 ROLE-001 可信文件，公开生产上传另行安全评审；同步子进程解析、持久凭据及清理模型为建议，待参数/契约/依赖/数据模型 Review 与 Coding Readiness。未授权业务实施或 23.c。（v0.9.77，补记）
+- 2026-10-11：21.b 实施前收口——最小 PoC（隔离 `temp/poc-21b/`，17 用例两轮一致）验证解析限制/强杀/堆上限/ZIP 双限/崩溃残留并实测同步性能；冻结解析栈（PDFBox 3.0.8 + commons-logging 1.3.5 + POI 5.4.0）、子进程参数、两张表持久模型与事务边界（System Design §11.3 v1.1.30）、OpenAPI v1.1.43 上传契约；Domain Model v1.1.20 新增 ENTITY-KB-003、Quality v1.4.47 与 Traceability 同步、Child Spec 更新、ExecPlan 建立（docs/plans/active/P016-B04-21b-knowledge-document-import.md）。Design Ready=是（待负责人确认）、Coding Ready=否（待实施授权，独立实现 Review 归 M4）；未实施编码/Migration/依赖（v0.9.78）。
+- 2026-10-12：21.b M0～M5 PASS，负责人完成隔离环境功能/视觉验收；公开生产上传仍需单独安全评审；本地 Commit 获授权执行，Push/PR/Merge 未执行。（v0.9.79）

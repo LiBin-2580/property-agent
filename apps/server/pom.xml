@@ -132,6 +132,14 @@
             <version>5.4.0</version>
         </dependency>
 
+        <!-- 知识文档 PDF 受限解析（P016-B04-21.b，System Design §11.3 定稿：PDFBox 3.0.8，
+             传递引入 fontbox/pdfbox-io/commons-logging 1.3.5；Apache-2.0，Java 17 兼容） -->
+        <dependency>
+            <groupId>org.apache.pdfbox</groupId>
+            <artifactId>pdfbox</artifactId>
+            <version>3.0.8</version>
+        </dependency>
+
         <!-- 对象存储原文件（P003 决策 1，私有 bucket，服务端 Key） -->
         <dependency>
             <groupId>io.minio</groupId>
@@ -184,6 +192,9 @@
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <layout>ZIP</layout>
+                </configuration>
             </plugin>
         </plugins>
     </build>

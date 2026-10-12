@@ -1,7 +1,7 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.42
+  version: 1.1.45
   owner: 李彬
   reviewers:
     - 曾旭辉
@@ -22,7 +22,7 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.42
+  version: 1.1.45
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -1104,6 +1104,80 @@ paths:
               schema:
                 $ref: '#/components/schemas/ImportBatchResponse'
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /knowledge/documents/import:
+    post:
+      operationId: importKnowledgeDocument
+      tags: [knowledge]
+      summary: 知识文档文件导入（同步）
+      description: >-
+        仅 ROLE-001 在当前可信 Tenant/Community 内将单个可提取文本的 PDF/DOCX（不超过 10 MiB）同步导入为一条知识草稿（FR-CS-013、BR-036、AC-049）。
+        当前为毕业设计、比赛和内部演示版：仅允许受信任演示文件，不面向不受信任公众开放；不集成恶意软件扫描，
+        格式校验与受限解析不能替代恶意软件扫描，不得直接作为公开生产上传服务交付。
+        服务端校验扩展名、真实类型签名、结构与大小，限制解析内存/耗时/解压与输出量；损坏、加密、不支持结构、
+        解析资源超限、解析超时或未提取到文本整份拒绝并返回稳定问题码，不留部分草稿。
+        标题由 ROLE-001 手工填写、不得取自原文件名；category 可空或须为现有值。每份文件最多创建一条 DRAFT，
+        不自动发布、不覆盖文章；原文件名与文件正文不持久化到业务表、不回显、不写入审计或应用日志。
+        原件自 DRAFT 创建起保留 90 天，期满删除原件并保留非敏感来源元数据与脱敏审计。
+        解析与对象存储网络 I/O 不进入数据库事务；唯一解析进程繁忙时返回 409 IMPORT_BUSY，不排队。
+        同步处理总预算 15 秒（解析子预算 8 秒）；超时须真实终止解析子进程并清理临时文件。
+        Idempotency-Key 为重试去重边界（B04-D19/D20），同键请求按固定优先级判定：键无行 → 首次导入；行存在先比请求指纹，
+        异载荷一律 409 IDEMPOTENCY_CONFLICT；同载荷按凭据状态——处理中（claim 未过期）409 TASK_IN_PROGRESS、
+        claim 已过期或存在待补偿对象 409 IMPORT_RECOVERING、成功且在 24 小时保留期内重放首次结果
+        （201 + Idempotency-Replayed=true 头，重放前按 B04-D30 顺序校验角色、可信双域与目标文章可见性）、
+        失败且在保留期内且无待补偿对象重放首次失败结果（与首次相同的 HTTP 状态码与稳定问题码 + Idempotency-Replayed=true 头，不返回 201）；
+        成功/失败记录已过保留期且无待补偿对象时同键请求重新进入首次导入路径（服务端原子重 claim，过期不返回重放结果）。
+        失败后的显式重试一律使用新 Idempotency-Key。新键允许再次导入同一文件，文件摘要哈希仅用于来源记录与脱敏审计，
+        不构成相同文件禁止重复导入规则。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, title]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: PDF/DOCX 文件，不超过 10 MiB；不支持扫描件 OCR
+                title:
+                  type: string
+                  description: 知识标题，由用户手工填写，1～200 字符；不得取自原文件名
+                category:
+                  type: string
+                  description: 可选分类，留空或须为现有分类值，最长 64 字符
+      responses:
+        '201':
+          description: 已生成待人工审核的知识草稿（仅首次成功与成功重放；失败重放不使用 201，返回与首次失败相同的错误状态码）
+          headers:
+            Idempotency-Replayed:
+              description: 重放请求为 true，首次创建为 false；失败重放的错误响应也携带本头
+              schema: { type: boolean }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeDocumentImportResponse'
+        '400':
+          description: 文件为空/格式签名/结构/损坏/加密/无文本/解析超限或字段校验失败，code=INVALID_FILE、FILE_TOO_LARGE、UNSUPPORTED_FORMAT、ENCRYPTED_FILE、NO_TEXT_EXTRACTED、PARSE_RESOURCE_LIMIT、VALIDATION_FAILED；同键失败重放返回与首次相同的 400 问题码
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '409':
+          description: 解析进程繁忙（IMPORT_BUSY）、解析超时（PARSE_TIMEOUT）、处理中（TASK_IN_PROGRESS）、幂等冲突（IDEMPOTENCY_CONFLICT）或存在待补偿对象（IMPORT_RECOVERING）；同键失败重放返回与首次相同的 409 问题码
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '500':
+          description: 解析或存储处理失败（IMPORT_STORAGE_FAILED）或导入处理中断（IMPORT_INTERRUPTED，对账转换的合成快照：明示未生成草稿、可安全重试，不虚构首次响应），不创建部分草稿；同键失败重放返回与首次相同的 500 问题码
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /knowledge/articles:
     get:
@@ -5224,6 +5298,17 @@ components:
             items:
               type: array
               items: { $ref: '#/components/schemas/KnowledgeArticleResponse' }
+    KnowledgeDocumentImportResponse:
+      type: object
+      description: 知识文档导入结果；不含文件原文、原文件名或提取正文全文。
+      required: [articleId, title, status, createdAt]
+      properties:
+        articleId: { type: string, format: uuid, description: 生成的知识草稿 ID }
+        title: { type: string, description: 用户手工填写的知识标题 }
+        category: { type: [string, "null"], description: 可空分类 }
+        status: { $ref: '#/components/schemas/KnowledgeArticleStatus' }
+        sourceFormat: { type: string, enum: [pdf, docx], description: 来源文件格式（非敏感元数据） }
+        createdAt: { type: string, format: date-time, description: DRAFT 创建时间，也是 90 天原件保留期起点 }
     OwnerNotificationAudience:
       type: object
       additionalProperties: false
@@ -7201,7 +7286,11 @@ x-blocking:
   - 编号: P016-B04-07B-METRICS
     内容: 首响中位数/样本数与零样本语义已确认；统计 operation、响应字段及上海 statDate/跨日回填规则尚未冻结。Intent 主题按 B04-D22 暂缓并单项 unavailable，不要求本批新增 Intent 写入路径。
   - 编号: P016-B04-21B-IMPORT
-    内容: 实际部署可用恶意内容扫描能力及同步/异步处理设计待核实；未关闭前不定义上传 operation/处理状态资源。
+    内容: >-
+      2026-10-11 契约与设计冻结：multipart 上传 operation、重放/冲突/错误协议、两张新持久表
+      （knowledge_import_credential/knowledge_article_source）、解析栈 PDFBox 3.0.8 + POI 5.4.0 及
+      进程/资源限制已定稿（System Design §11.3）。剩余门槛：负责人实施授权（含生产依赖引入与 Migration 编写）、
+      实施期验收矩阵执行。演示版不集成恶意软件扫描的边界不变。
   - 编号: P016-B04-23B-IDEMPOTENCY
     内容: 员工新建会话 operation 已定义；Coding Ready 前须核实 Idempotency-Key 的可信 Tenant/actor/operationId 作用域到物理唯一键的映射、并发唯一约束及目标主体选择 API 的授权事实。
   - 编号: P016-B04-23C-DATA-TRANSACTION
@@ -7514,3 +7603,32 @@ x-revisions:
     内容: >-
       11.b B01～B03批准搜索优先，listKnowledgeArticles冻结category精确/空值、status非法400、稳定排序、共谓词与REPEATABLE_READ，
       补齐400/401/403/500/503安全错误；不新增asOf/分析operation/分类候选或Agent200字符限制。热门operation等Deferred，业务接线未实施。
+  - 版本: 1.1.42
+    日期: 2026-10-11
+    内容: >-
+      B04-D37 演示范围传播：21.b 知识文档导入确认不集成恶意软件扫描、仅 ROLE-001 可信演示文件、
+      公开生产上传另行安全评审；multipart 上传 operation 因持久模型/依赖/预算仍待冻结而暂缓（补记）。
+  - 版本: 1.1.43
+    日期: 2026-10-11
+    内容: >-
+      21.b 契约冻结：新增 POST /knowledge/documents/import（importKnowledgeDocument）同步 multipart 导入，
+      冻结 file/title/category 字段、Idempotency-Key 重放（首次与重放均 201 + Idempotency-Replayed）、
+      同键异载荷 409/处理中 409/待补偿 409 IMPORT_RECOVERING、IMPORT_BUSY 不排队、
+      INVALID_FILE/FILE_TOO_LARGE/UNSUPPORTED_FORMAT/ENCRYPTED_FILE/NO_TEXT_EXTRACTED/PARSE_TIMEOUT/
+      PARSE_RESOURCE_LIMIT/IMPORT_STORAGE_FAILED 稳定问题码；响应不回显文件原文与原文件名，不提供异步任务查询 API。
+      持久模型与解析限制以 System Design §11.3 为准；业务编码仍待实施授权。
+  - 版本: 1.1.44
+    日期: 2026-10-11
+    内容: >-
+      21.b 编码前定向修正：消除"首次与重放均 201"歧义——仅首次成功与成功重放返回 201（+Idempotency-Replayed），
+      失败重放返回与首次相同的 HTTP 状态码与稳定问题码（响应同样携带 Idempotency-Replayed=true）且不返回 201；
+      description 冻结同键请求固定优先级判定链（键无行→指纹→状态），明确过期且无待补偿的记录同键重新进入
+      首次导入路径（服务端原子重 claim）、失败显式重试一律新 Key。持久模型修正（object_pending 保守语义/
+      先标记后上传不变量/来源表双域复合外键）见 System Design §11.3 v1.1.31。
+  - 版本: 1.1.45
+    日期: 2026-10-11
+    内容: >-
+      21.b M1 授权前恢复设计修正：500 响应新增 IMPORT_INTERRUPTED 问题码——对账任务将过期 PROCESSING
+      转为 FAILED 时写入的合成中断快照（明示"导入处理中断，未生成草稿"，不虚构首次响应），
+      同键同载荷重试重放该 500 错误（+Idempotency-Replayed=true），不得返回空响应或 201。
+      防误删修正（完成事务 0 行后先解析实际提交结果、删除入口唯一化到补偿任务）见 System Design §11.3 v1.1.32。
