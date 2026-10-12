@@ -55,6 +55,24 @@
 
 只加载当前任务需要的 Skill，按依赖顺序使用并复用已读材料。多个 Skill 同时适用不代表重复读取同一文档。Skill 路由不得跳过 Coding Readiness、独立 Review、明确实施授权或更严格的专用门禁。
 
+### 常用指令路由
+
+涉及日常开发指令时按第 5 节风险分级路由，不为指令本身新增审批流程：
+
+- **简单修改（按钮、样式、明确小 Bug、字段展示）：** 按 Level A 直接定位代码、读局部上下文、修改、定向验证；默认不新建 Spec、ExecPlan 或 ADR。发现权限、状态机、契约等高风险影响时升级 Level C。
+- **普通功能开发：** 按 Level B。只读真正涉及的规范章节与既有 Spec，不无条件全量加载 PRD、Domain Model、System Design、API Contract 与 Quality Spec；完成后更新受影响文档。
+- **复杂或高风险任务：** 按 Level C，严格遵守 docs/PLANS.md、Quality Spec 与既有门禁。
+- **问题排查：** 先分析报错与复现条件、当前代码、相关测试、Git 历史和已有相似问题；普通问题在原任务记录结果，有长期复用价值才进 `docs/improvements.md`，重大架构或长期规则变化才建 ADR。禁止为每个小 Bug 写知识文档。
+
+| 用户指令 | 行为 |
+|---|---|
+| 查看项目进度 | 读 CURRENT「状态速览」「当前阻塞」「下一步」与活跃计划并汇报 |
+| 安排今天的开发任务 | 基于未完成事项、依赖和阻塞提出建议并关联文件；不擅自改变优先级和负责人 |
+| 开始任务 Pxxx | 先 `git status --short --branch` 保护现场，再按风险分级读最小上下文 |
+| 继续当前任务 | 从 CURRENT「状态速览」或「接手提示」定位任务 ID 与权威文件，重查 Git 状态与授权后续做，不依赖聊天记忆 |
+| 收尾当前任务 | 按验证证据判断完成标准，更新权威任务记录与必要的 CURRENT 下一步；未经验证不得标完成 |
+| 记录技术经验 | 先确认无同类记录；有复用价值才进 `docs/improvements.md` 并关联代码、测试与 ADR |
+
 ## 4. 文档状态与编码就绪
 
 稳定文档状态只使用 Draft、Review、Active、Superseded、Archived。只有 Active 文档可以驱动核心业务编码。缺失、未创建或非 Active 的文档不得当作已确认事实。
@@ -67,7 +85,7 @@ Agent 动作采用 L1 自动执行 / L2 人工审批 / L3 人工处理分级。�
 
 ## 5. 按风险选择执行流程
 
-风险分级只决定所需流程，不替代 Active 文档、docs/PLANS.md、Quality Spec、CONTRIBUTING.md 或专用 Skill 中更严格的要求。P015/P016 始终遵守 admin-api-batch-workflow 的 Candidate、Phase 和批次门禁。
+风险分级只决定所需流程，不替代 Active 文档、docs/PLANS.md、Quality Spec、CONTRIBUTING.md 或专用 Skill 中更严格的要求。P015/P016 始终遵守 admin-api-batch-workflow 的 Candidate、Phase 和批次门禁；其中 A/B/C/D 是缺口性质分类，不等于本节风险等级，执行档位只按实际影响判断（见 admin-api-batch-workflow 流程档位）。
 
 ### Level A：轻量修复
 
@@ -79,10 +97,10 @@ Agent 动作采用 L1 自动执行 / L2 人工审批 / L3 人工处理分级。�
 
 ### Level B：常规功能
 
-适用于范围明确、没有新增高风险语义，且已有负责人批准的 Child Spec/ExecPlan 的实施。
+适用于范围明确、没有新增高风险语义，且已有负责人批准的 Batch 主 Spec、Child Spec 或 ExecPlan 的实施。P015/P016 中由主 Spec 明确覆盖的低风险接线和常规扩展，不强制拆成 Child Spec。
 
-- 复用获批 Spec、设计结论、Coding Readiness 和当前范围内有效的实施授权；不重复建 Spec 或请求已取得的同一审批。
-- 首次进入常规功能实施时，按 docs/PLANS.md 和专用流程建立并批准所需的最小 Spec/计划；后续沿用，不按文件数继续拆小 Spec。
+- 复用获批 Spec、设计结论、Coding Readiness 和当前范围内有效的实施授权；不重复建 Spec 或请求已取得的同一审批。P015/P016 的低风险接线与常规扩展可由已批准的 Batch 主 Spec 覆盖，不强制另建 Child Spec 或重复 Spec Review。
+- 首次进入常规功能实施时，按 docs/PLANS.md 和专用流程建立并批准所需的最小 Spec/计划；P015/P016 低风险接线与常规扩展可沿用已批准的 Batch 主 Spec，只有计划或专用流程要求时才拆 Child Spec。后续沿用，不按文件数继续拆小 Spec。
 - Ready 或实施授权缺失时，先补齐缺失门槛；Coding Ready 本身不代替授权。
 - 按计划完成定向测试、模块验证和里程碑门禁；只在里程碑、阻塞或范围变化时同步计划和 CURRENT。
 
