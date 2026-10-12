@@ -2,7 +2,7 @@
 title: 管理端 API 实施分批路线图
 plan_id: P016
 status: Active
-version: 0.9.79
+version: 0.9.80
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -294,6 +294,8 @@ source_of_truth_for:
 
 **顺序与边界：** Batch 主 Spec 和独立 Spec 按路线图顺序编写；独立 Spec 完成 Review、编码就绪检查通过后，才可作为对应 Phase 的可执行子项。P015 Ready 状态描述 Gap Review 时的现有能力，不替代当前 Spec Review。API-32 的原任务包含 If-Match/409 并发处理，继续在原任务跟踪手工验收，不并入新 Batch Spec 重做。
 
+**风险分档执行（2026-10-11 修订，2026-10-12 澄清）：** A/B/C/D 是缺口性质分类，不是执行风险等级。上表「必须独立 Spec 的能力」按缺口深度判定，执行时配合 `admin-api-batch-workflow` 的流程档位使用：未列入该表且触碰不到权限/租户隔离、Migration、状态机、资金、幂等/并发、导入导出、Agent 写操作等高风险语义的子能力，按低风险接线或常规扩展档纳入主 Spec，其 Spec Review 由 Batch 主 Spec Review 统一覆盖，不再逐项独立 Spec Review；仍须核实适用的 Active 文档并满足 Coding Readiness，Batch Review 本身不自动产生 Coding Ready 或实施授权。列入表内的能力维持独立 Child Spec 与完整门禁。D 类能力只做受影响范围回归，不为回归机械生成新开发任务。本修订不改变 Candidate 顺序、W0～W8 波次和既有授权边界。
+
 ## 6. 依赖总览与可并行范围
 
 ```mermaid
@@ -412,6 +414,8 @@ flowchart TD
 - [x] 2026-09-28：逐项处置 Not Ready 子 Candidate 并保留 P015 原分类和 Ready 状态（v0.4.0；该版本的“冻结候选”处置已由 v0.5.0 修订）。
 - [x] 2026-09-28 负责人 Review：李彬确认 Batch 边界、全局波次与跨批次依赖；后续 v0.5.0 确认全部 Candidate 纳入产品升级路线，按既定顺序进入 Batch Spec 阶段；代码仍须独立 Spec Review 和编码就绪门禁。
 - [ ] 后续实施：按既定顺序为各 Batch 建立主 Spec，并为复杂子能力建立独立 Spec；Spec Review 及编码就绪检查通过前不修改代码/API/DB。
+- [x] 2026-10-11：按负责人流程减负要求修订 §5——新增风险分档执行规则：低风险接线/常规扩展由 Batch 主 Spec Review 统一覆盖，不逐项独立 Spec Review；A/B/C/D 缺口类别明确不等于执行风险等级。Candidate 顺序、波次与既有授权边界不变。
+- [x] 2026-10-12：澄清低风险/常规子项可合并记录就绪证据，但 Active 文档、Coding Readiness 与实施授权仍分别满足，Batch Review 不自动替代（v0.9.80）。
 
 ### 决策日志
 
@@ -536,3 +540,4 @@ flowchart TD
 - 2026-10-11：新增 B04-D37 演示范围决定，21.b 不集成恶意软件扫描，仅 ROLE-001 可信文件，公开生产上传另行安全评审；同步子进程解析、持久凭据及清理模型为建议，待参数/契约/依赖/数据模型 Review 与 Coding Readiness。未授权业务实施或 23.c。（v0.9.77，补记）
 - 2026-10-11：21.b 实施前收口——最小 PoC（隔离 `temp/poc-21b/`，17 用例两轮一致）验证解析限制/强杀/堆上限/ZIP 双限/崩溃残留并实测同步性能；冻结解析栈（PDFBox 3.0.8 + commons-logging 1.3.5 + POI 5.4.0）、子进程参数、两张表持久模型与事务边界（System Design §11.3 v1.1.30）、OpenAPI v1.1.43 上传契约；Domain Model v1.1.20 新增 ENTITY-KB-003、Quality v1.4.47 与 Traceability 同步、Child Spec 更新、ExecPlan 建立（docs/plans/active/P016-B04-21b-knowledge-document-import.md）。Design Ready=是（待负责人确认）、Coding Ready=否（待实施授权，独立实现 Review 归 M4）；未实施编码/Migration/依赖（v0.9.78）。
 - 2026-10-12：21.b M0～M5 PASS，负责人完成隔离环境功能/视觉验收；公开生产上传仍需单独安全评审；本地 Commit 获授权执行，Push/PR/Merge 未执行。（v0.9.79）
+- 2026-10-12：澄清低风险/常规子项的 Batch Review、Active 文档、Coding Readiness 与实施授权边界，保持既有 Candidate 顺序、波次和高风险门禁（v0.9.80）。

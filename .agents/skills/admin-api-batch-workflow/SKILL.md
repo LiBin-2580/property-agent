@@ -24,6 +24,18 @@ description: 管理端 API Candidate 从 P015 Gap Review、P016 Roadmap 进入 B
 
 在 Spec 中逐个子 Candidate 记录三层状态、证据、未满足条件和真实依赖。P015 `Not Ready` 可以留在 Batch 中并继续设计，不能进入代码实施 Phase。不得以整批“Ready”掩盖子项 Not Ready，也不得自行补定业务规则来凑 Ready。
 
+## 流程档位（按实际风险判断，缺口类别不等于风险等级）
+
+P015 的 A/B/C/D 是缺口性质分类（D=已有能力回归、A=既有能力接线、B/C=缺口深度），不是执行风险等级。每个子 Candidate 进入 Spec 阶段时按实际影响确定执行档位并在主 Spec 记录一次；触碰权限/租户隔离、Migration、状态机、资金语义、并发/幂等/补偿、文件导入与敏感数据、Agent 写操作、审批边界或关键外部副作用任一项即高档，存疑从高，档位争议由负责人在 Batch Review 时确认。
+
+| 档位 | 典型能力 | Spec 要求 | Review | 验证 |
+|---|---|---|---|---|
+| 低风险接线 | 复用既有契约、权限与状态语义的只读查询、DTO 字段展示、列表筛选、页面接线 | 主 Spec 内回答四问：修改什么、为什么需要、依赖什么已有能力、怎样确认完成；标注契约与权限影响面 | 随 Batch 主 Spec 一次 Review 覆盖，不单独 Spec Review | 开发中定向验证；Phase 收口跑受影响模块测试 |
+| 常规扩展 | 业务口径已确认的普通查询扩展、既有状态机内的普通字段写入、简单聚合统计 | 主 Spec 内展开实际涉及的影响面（权限、错误状态、测试、验收），不涉及的高风险维度标注「不适用」即可 | 随 Batch 主 Spec 一次 Review 覆盖 | 同上，加相关回归 |
+| 高风险 | Roadmap §5 独立 Spec 触发条件所列能力 | 独立 Child Spec 完整设计：Actor/权限、前后状态、幂等、事务、并发、错误码、审计、重试、Agent 边界与测试 | 独立 Spec Review + 负责人确认 + Coding Readiness | 完整安全/异常/并发/集成测试 + 独立代码 Review + 合并门禁 |
+
+三层就绪状态按档位记录：低风险与常规项可在主 Spec 中合并记录 Gap Review 证据、Batch 设计、负责人 Review、Active 文档核对、Coding Readiness 检查和实施授权范围，不为每个接线项重复三层表格或审批。Batch 主 Spec Review 只覆盖其 Spec Review，不自动代表 Coding Readiness、Active 文档门槛或实施授权已满足；已有且未变化的 Review、就绪检查和授权证据直接引用，不重复执行。高风险项逐项三层记录不变。
+
 ## 一、编写 Batch 主 Spec
 
 目标 Batch 进入 Spec 阶段时，以 `references/batch-spec-template.md` 创建一份主 Spec。先重新核对每个子 Candidate 的分类、当前实现、既有任务、跨批依赖和 P016 波次；D 项只写回归基线，已有任务仅写链接及剩余验收。
@@ -32,7 +44,13 @@ description: 管理端 API Candidate 从 P015 Gap Review、P016 Roadmap 进入 B
 
 简单接线、简单查询条件、DTO 字段、详情增强、简单聚合统计和已有组件复用，在业务口径已确认且不改变高风险语义时纳入主 Spec。出现新状态机或业务写操作、批量、幂等、并发、部分成功、跨服务、Schema 变化、导入、复杂导出、Agent、策略、审批、权限模型变化、复杂金额或统计口径、复杂事务/审计时，主 Spec 仅登记范围、依赖、阻塞和 Child Spec 链接；按 P016 §5 的逐项粒度拆出 Child Spec。调用已有 API 也要检查实际副作用，不能凭“已有端点”判简单。
 
-主 Spec 至少覆盖：目标、范围、Out of Scope、Candidate 对应关系、当前实现状态与证据、修改模块/文件、Phase 顺序及门槛、OpenAPI/Backend/Frontend/Database 影响、权限、状态机、错误状态、并发、审计、测试、验收标准、回归范围、Child Spec 列表和 Blocker。每项写“既有/计划变化/待确认/不适用”，不能留空，也不能把待确认写成已批准设计。验收采用输入、操作、可观察结果。
+主 Spec 公共部分至少覆盖：目标、范围、Out of Scope、Candidate 对应关系、Phase 顺序及门槛、各子项档位、Child Spec 链接和 Blocker。子 Candidate 内容按流程档位分层，不要求每个子项复制同一套完整设计表格：
+
+- 低风险接线项：四问（修改什么/为什么/依赖什么已有能力/怎样确认完成）+ 契约与权限影响面；整组低风险项可共用一段说明，声明复用的既有契约、权限与状态语义，无需逐项填写「状态机/并发/幂等：不适用」式表格。
+- 常规扩展项：展开实际涉及的影响面（OpenAPI/Backend/Frontend/Database、权限、错误状态、测试、验收标准），不涉及的高风险维度标注「不适用」，不虚构设计。
+- 高风险项：主 Spec 只登记范围、依赖、阻塞和 Child Spec 链接，详细设计按 §一 末段在独立 Child Spec 完成。
+
+每项写“既有/计划变化/待确认/不适用”，不能留空，也不能把待确认写成已批准设计。验收采用输入、操作、可观察结果。
 
 复杂项使用 `references/child-spec-template.md` 建档。Child Spec 至少详细设计 Actor、权限、前后状态、批量与部分失败语义、幂等、事务、并发、错误码、审计、重试、Agent 边界、数据与契约影响、测试；不适用项说明原因。规则缺失时写待决问题、权威文档落点和解阻条件，不猜答案。
 
@@ -43,7 +61,7 @@ description: 管理端 API Candidate 从 P015 Gap Review、P016 Roadmap 进入 B
 同一 Spec、事实和授权范围未变化且有效时，引用已有 Review/Ready 结论，不重复请求同一审批。进入新的 Phase 时仍满足 P016 为该 Phase 明确规定的门槛；范围或高风险语义改变时只重审受影响部分。Coding Ready 与明确实施授权保持分开。
 
 
-以任务级 `spec-review` 审查主 Spec 和 Child Spec，并核对 P015/P016、Active 文档与实际实现。逐项给出 `Ready` 或 `Not Ready`、证据和解阻条件；结论落实到 Design Ready/Coding Ready 的具体层级。发现产品规则、API 契约、状态机、权限或代码与稳定文档冲突时，记录 Blocker，交负责人决定；不能由 Skill 宣告通过。
+以任务级 `spec-review` 审查主 Spec，并核对 P015/P016、Active 文档与实际实现。低风险与常规子项由主 Spec Review 统一覆盖，不重复独立 Spec Review；高风险 Child Spec 按档位单独审查。逐项给出 `Ready` 或 `Not Ready`、证据和解阻条件；结论按证据分别落实到 Design Ready/Coding Ready 的具体层级。Batch Review 本身只作为 Spec Review 证据，Coding Ready 仍须满足 Coding Readiness 和相关 Active 文档门槛；实施授权单独核对并记录。发现产品规则、API 契约、状态机、权限或代码与稳定文档冲突时，记录 Blocker，交负责人决定；不能由 Skill 宣告通过。
 
 ## 三、执行已批准的 Batch
 
@@ -51,9 +69,11 @@ description: 管理端 API Candidate 从 P015 Gap Review、P016 Roadmap 进入 B
 
 契约变化按“产品事实 → OpenAPI → 生成 Client → Backend → Frontend → Test”执行；数据库结构先完成权威规则与 Migration 设计。前端不能手写请求绕过生成 Client，不能先改代码后补契约，也不能自行扩角色、字段或原型功能。
 
-每完成一个子项，检查 Git diff、相关单元/集成测试、前端 typecheck/lint/必要 build、角色与 Tenant 范围、loading/empty/error/disabled、成功反馈、冲突处理，并更新任务 Spec 进度。按影响同步权威文档与测试/追踪，不把未跑的验证写成通过。
+每完成一个子项，按档位执行检查：高风险项检查 Git diff、相关单元/集成测试、前端 typecheck/lint/必要 build、角色与 Tenant 范围、loading/empty/error/disabled、成功反馈、冲突处理；低风险与常规项执行改动相关的定向验证与既有回归，不为单项重复全量检查。更新任务 Spec 进度，按影响同步权威文档与测试/追踪，不把未跑的验证写成通过。
 
-当前 Batch 验证后，列出已完成/未完成 Candidate、Blocker、修改文件、OpenAPI/数据库变化、测试和回归结果、剩余风险及人工验收步骤；同步 Batch Spec、P016、CURRENT 和必要的 Traceability / Quality Spec。达到交付条件才更新 CHANGELOG。完成当前 Batch 后停止，不自动进入下一批。
+文档传播只跟随真实语义变化：业务规则变化才动 PRD/Domain Model；契约变化才动 OpenAPI、生成 Client、Quality 与 Traceability；批次状态变化才动 P016 与 CURRENT。仅完成编码步骤而事实未变化时，只更新 Batch Spec 内的进度标记，不机械刷新全套文件。
+
+当前 Batch 验证后，列出已完成/未完成 Candidate、Blocker、修改文件、OpenAPI/数据库变化、测试和回归结果、剩余风险及人工验收步骤；批次状态、阻塞或下一步变化时同步 Batch Spec、P016 与 CURRENT。达到交付条件才更新 CHANGELOG。完成当前 Batch 后停止，不自动进入下一批。
 
 ## B01 边界示例
 
