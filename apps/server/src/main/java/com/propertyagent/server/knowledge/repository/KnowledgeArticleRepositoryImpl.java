@@ -49,6 +49,11 @@ public class KnowledgeArticleRepositoryImpl implements KnowledgeArticleRepositor
                 toLikePattern(keyword), category);
     }
 
+    @Override
+    public boolean categoryExists(UUID tenantId, UUID communityId, String category) {
+        return articleMapper.categoryExists(tenantId, communityId, category);
+    }
+
     /**
      * keyword → 字面子串 LIKE pattern（M0 取证 evidence §2.2 冻结算法）。
      *

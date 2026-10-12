@@ -4,6 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   createKnowledgeArticle,
   disableKnowledgeArticle,
+  getKnowledgeArticle,
   publishKnowledgeArticle,
   updateKnowledgeArticle,
   type KnowledgeArticleResponse,
@@ -12,7 +13,9 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import { errorMessage } from '@/shared/api/errors'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
+import KnowledgeDocumentImportDialog from './KnowledgeDocumentImportDialog.vue'
 import { showAnalysisRegion, useKnowledgeSearch } from './knowledgeSearch'
+import { canImportKnowledgeDocuments } from './knowledgeDocumentImport'
 
 const STATUS_TEXT: Record<string, string> = {
   DRAFT: '草稿',
@@ -27,7 +30,7 @@ const STATUS_TAG: Record<string, 'warning' | 'success' | 'info'> = {
 }
 
 const auth = useAuthStore()
-const canManage = auth.hasAnyRole(['ROLE-001'])
+const canManage = canImportKnowledgeDocuments(auth.user?.roles ?? [])
 const analysisVisible = showAnalysisRegion(canManage)
 
 const {
@@ -63,6 +66,8 @@ const form = reactive({
   category: '',
 })
 const submitting = ref(false)
+const importDialogVisible = ref(false)
+const openingImportedDraft = ref(false)
 
 function resetForm() {
   editingId.value = ''
@@ -174,6 +179,24 @@ async function confirmDisable(row: KnowledgeArticleResponse) {
   }
 }
 
+async function openImportedDraft(articleId: string) {
+  if (!canManage || openingImportedDraft.value) return
+  openingImportedDraft.value = true
+  try {
+    const { data } = await getKnowledgeArticle({ path: { articleId } })
+    if (!data) {
+      ElMessage.error('草稿详情暂不可用，请稍后重试')
+      return
+    }
+    importDialogVisible.value = false
+    openEdit(data)
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '加载草稿详情失败，请稍后重试'))
+  } finally {
+    openingImportedDraft.value = false
+  }
+}
+
 const asArticle = (row: unknown) => row as KnowledgeArticleResponse
 
 onMounted(load)
@@ -246,7 +269,10 @@ onMounted(load)
               <el-button type="primary" plain @click="search">搜索</el-button>
               <el-button @click="clearFilters">清空</el-button>
             </div>
-            <el-button v-if="canManage" type="primary" @click="openCreate">新建知识条目</el-button>
+            <div v-if="canManage" class="knowledge-actions">
+              <el-button type="primary" plain @click="importDialogVisible = true">导入文档</el-button>
+              <el-button type="primary" @click="openCreate">新建知识条目</el-button>
+            </div>
           </div>
 
           <p v-if="listState === 'loading'" class="panel-empty list-state">正在加载知识列表…</p>
@@ -342,6 +368,13 @@ onMounted(load)
         <el-button type="primary" :loading="submitting" @click="submitForm">保存</el-button>
       </template>
     </el-dialog>
+
+    <KnowledgeDocumentImportDialog
+      v-if="canManage"
+      v-model="importDialogVisible"
+      @imported="() => load()"
+      @edit-draft="openImportedDraft"
+    />
   </div>
 </template>
 
@@ -399,13 +432,17 @@ onMounted(load)
 
 .page-toolbar {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   margin-bottom: var(--spacing-4);
 }
 
+.knowledge-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--spacing-2); }
+
 .filters {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--spacing-2);
 }
 
@@ -419,6 +456,17 @@ onMounted(load)
 
 .category-input {
   width: 180px;
+}
+
+@media (max-width: 900px) {
+  .page-toolbar { align-items: stretch; flex-direction: column; gap: var(--spacing-3); }
+  .filters { flex-wrap: wrap; }
+  .knowledge-actions { justify-content: flex-start; }
+}
+
+@media (max-width: 520px) {
+  .filters > * { flex: 1 1 140px; }
+  .keyword-input, .category-input, .status-select { width: auto; }
 }
 
 .category-suggestion {

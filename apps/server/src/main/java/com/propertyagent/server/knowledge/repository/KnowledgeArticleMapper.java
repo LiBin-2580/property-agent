@@ -20,6 +20,12 @@ import java.util.UUID;
 @Mapper
 public interface KnowledgeArticleMapper extends BaseMapper<KnowledgeArticle> {
 
+    @Select("SELECT EXISTS (SELECT 1 FROM knowledge_article WHERE tenant_id = #{tenantId} "
+            + "AND community_id = #{communityId} AND category = #{category})")
+    boolean categoryExists(@Param("tenantId") UUID tenantId,
+                           @Param("communityId") UUID communityId,
+                           @Param("category") String category);
+
     /**
      * 管理列表 count（共谓词；status 缺省为 DRAFT/PUBLISHED，category 缺省不过滤，
      * keywordPattern 缺省不做子串过滤；显式双域条件与 FORCE RLS 双重防护）。

@@ -125,7 +125,11 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
-    public ProblemDetail handleMaxUploadSize(MaxUploadSizeExceededException ex) {
+    public ProblemDetail handleMaxUploadSize(MaxUploadSizeExceededException ex,
+                                              HttpServletRequest request) {
+        if (isKnowledgeDocumentImport(request)) {
+            return problem(HttpStatus.BAD_REQUEST, "FILE_TOO_LARGE", "文件大小超过 10 MiB 限制");
+        }
         ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
                 "附件大小超过限制");
         pd.setType(URI.create("urn:problem:invalid_file"));
@@ -145,9 +149,9 @@ public class GlobalExceptionHandler {
             }
             return InfrastructureFailureSupport.serviceUnavailableProblem();
         }
-        if (isKnowledgeListQuery(request)) {
+        if (isKnowledgeListQuery(request) || isKnowledgeDocumentImport(request)) {
             // 知识列表敏感参数保护：不打印异常 message/堆栈（MyBatis 异常含 SQL 与绑定参数值）
-            log.error("未处理异常（知识列表，已脱敏）：uri={} cause={}",
+            log.error("未处理异常（知识 API，已脱敏）：uri={} cause={}",
                     request.getRequestURI(), ex.getClass().getName());
         } else {
             log.error("未处理异常", ex);
@@ -160,6 +164,20 @@ public class GlobalExceptionHandler {
         return request != null
                 && "GET".equals(request.getMethod())
                 && "/api/v1/knowledge/articles".equals(request.getRequestURI());
+    }
+
+    private static boolean isKnowledgeDocumentImport(HttpServletRequest request) {
+        return request != null
+                && "POST".equals(request.getMethod())
+                && "/api/v1/knowledge/documents/import".equals(request.getRequestURI());
+    }
+
+    private static ProblemDetail problem(HttpStatus status, String code, String detail) {
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(status, detail);
+        pd.setType(URI.create("urn:problem:" + code.toLowerCase(Locale.ROOT)));
+        pd.setTitle(code);
+        pd.setProperty("code", code);
+        return pd;
     }
 
     /** 知识列表固定安全 400（code=VALIDATION_FAILED；无 rejectedValue/查询词/SQL）。 */

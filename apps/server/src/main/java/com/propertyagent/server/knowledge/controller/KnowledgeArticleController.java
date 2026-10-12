@@ -1,12 +1,16 @@
 package com.propertyagent.server.knowledge.controller;
 
 import com.propertyagent.server.knowledge.application.KnowledgeArticleApplicationService;
+import com.propertyagent.server.knowledge.application.DocumentImportOutcome;
+import com.propertyagent.server.knowledge.application.KnowledgeDocumentImportApplicationService;
 import com.propertyagent.server.knowledge.dto.KnowledgeArticleCreateRequest;
 import com.propertyagent.server.knowledge.dto.KnowledgeArticlePage;
 import com.propertyagent.server.knowledge.dto.KnowledgeArticleResponse;
 import com.propertyagent.server.knowledge.dto.KnowledgeArticleUpdateRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -14,8 +18,10 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
@@ -33,9 +39,35 @@ import java.util.UUID;
 public class KnowledgeArticleController {
 
     private final KnowledgeArticleApplicationService applicationService;
+    private final KnowledgeDocumentImportApplicationService documentImportService;
 
-    public KnowledgeArticleController(KnowledgeArticleApplicationService applicationService) {
+    public KnowledgeArticleController(KnowledgeArticleApplicationService applicationService,
+                                      KnowledgeDocumentImportApplicationService documentImportService) {
         this.applicationService = applicationService;
+        this.documentImportService = documentImportService;
+    }
+
+    @PostMapping("/knowledge/documents/import")
+    public ResponseEntity<?> importKnowledgeDocument(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam("title") String title,
+            @RequestParam(value = "category", required = false) String category,
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        DocumentImportOutcome outcome = documentImportService.importDocument(file, title, category, idempotencyKey);
+        boolean replayed = outcome.replayed();
+        if (outcome.success() != null) {
+            return ResponseEntity.status(HttpStatus.CREATED)
+                    .header("Idempotency-Replayed", Boolean.toString(replayed))
+                    .body(outcome.success());
+        }
+        var failure = outcome.failure();
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(failure.status(), failure.detail());
+        problem.setType(java.net.URI.create("urn:problem:" + failure.code().toLowerCase(java.util.Locale.ROOT)));
+        problem.setTitle(failure.code());
+        problem.setProperty("code", failure.code());
+        return ResponseEntity.status(failure.status())
+                .header("Idempotency-Replayed", Boolean.toString(replayed))
+                .body(problem);
     }
 
     /**

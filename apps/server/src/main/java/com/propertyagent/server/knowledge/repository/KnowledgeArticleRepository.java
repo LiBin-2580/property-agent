@@ -32,6 +32,9 @@ public interface KnowledgeArticleRepository {
     long countArticles(UUID tenantId, UUID communityId, String status,
                        String keyword, String category);
 
+    /** 当前可信 Tenant/Community 中是否已有该分类值。 */
+    boolean categoryExists(UUID tenantId, UUID communityId, String category);
+
     void insertArticle(KnowledgeArticle article);
 
     /** 乐观锁更新（@Version，返回受影响行数，0 表示版本冲突）。 */

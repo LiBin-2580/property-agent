@@ -28,11 +28,22 @@ class GlobalExceptionHandlerTest {
         GlobalExceptionHandler handler = new GlobalExceptionHandler();
 
         ProblemDetail result = handler.handleMaxUploadSize(
-                new MaxUploadSizeExceededException(10L * 1024 * 1024));
+                new MaxUploadSizeExceededException(10L * 1024 * 1024),
+                new MockHttpServletRequest("POST", "/api/v1/other/import"));
 
         assertEquals(HttpStatus.BAD_REQUEST.value(), result.getStatus());
         assertEquals("INVALID_FILE", result.getTitle());
         assertEquals("INVALID_FILE", result.getProperties().get("code"));
+    }
+
+    @Test
+    void knowledgeImportMultipartLimitUsesSpecificSafeProblem() {
+        GlobalExceptionHandler handler = new GlobalExceptionHandler();
+        ProblemDetail result = handler.handleMaxUploadSize(new MaxUploadSizeExceededException(10L * 1024 * 1024),
+                new MockHttpServletRequest("POST", "/api/v1/knowledge/documents/import"));
+        assertEquals(HttpStatus.BAD_REQUEST.value(), result.getStatus());
+        assertEquals("FILE_TOO_LARGE", result.getTitle());
+        assertEquals("FILE_TOO_LARGE", result.getProperties().get("code"));
     }
 
     @Test
