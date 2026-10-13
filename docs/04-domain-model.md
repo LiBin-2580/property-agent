@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 领域模型
 status: Active
-version: 1.1.21
+version: 1.1.22
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-10-12
+last_updated: 2026-10-13
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 领域实体、关系与术语
@@ -364,3 +364,7 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 - 2026-10-11：传播 B04-D37 演示范围（21.b 不集成恶意软件扫描）并冻结 21.b 物理模型：新增 ENTITY-KB-003 KnowledgeImportCredential（入口专用幂等/处理状态/失败补偿，未补偿不随 24h 到期删除），KnowledgeDocumentSource 与凭据表的存储字段/外键定稿引用 System Design §11.3；补偿与 90 天保留相互独立；正式 Migration 待实施授权（v1.1.19 补记、v1.1.20）。
 
 - 2026-10-12：按负责人23.c D1～D4设计决策定向传播：规范化/历史重放唯一分支、持久回源及端口/来源/事务/清理；两项Major修订待独立复审，未授权业务编码或运行验证。
+
+## 14.b 收款趋势读取口径（2026-10-13）
+
+按 Payment.paid_at 的 Asia/Shanghai 自然月统计原始 Payment.amount，一笔多账单分配只计一次。先按 payment_id 合计同 Tenant/Community 的 PaymentAdjustment.amount，再计算当前净额（原始金额减全部 REVERSAL/CORRECTION）；调整归原 Payment 的月份/method，不表示调整月份现金流或历史月末值。时间范围为首月月初（含）至末月下一月月初（不含），最多十二个月；金额使用十进制定点计算。使用服务端可信角色/双域与 FORCE RLS，不接受客户端 Tenant/Community。账期应缴/实缴/取消/未到期沿用 FR-BILL-014，单次只读事务使用同一 PostgreSQL REPEATABLE READ 快照。无 Schema/状态机/写权限变更。

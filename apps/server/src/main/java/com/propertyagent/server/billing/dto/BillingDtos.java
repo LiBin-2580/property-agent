@@ -149,6 +149,20 @@ public final class BillingDtos {
             String cancelledAmount, String notDueAmount) {
     }
 
+    public record ReceiptAmounts(String registeredAmount, String adjustedAmount, String netAmount) {
+    }
+
+    public record ReceiptMonth(String month, ReceiptAmounts amounts) {
+    }
+
+    public record ReceiptChannel(String method, ReceiptAmounts amounts) {
+    }
+
+    public record BillTrendResponse(String timeZone, String startMonth, String endMonth,
+            java.time.Instant asOf, List<ReceiptMonth> monthlyReceipts,
+            List<ReceiptChannel> channels, ReceiptAmounts totals, CollectionRateStats collectionRate) {
+    }
+
     public record OwnerBillResponse(
             UUID id, String feeType, LocalDate periodStart, LocalDate periodEnd,
             String amount, String paidAmount, String unpaidAmount,

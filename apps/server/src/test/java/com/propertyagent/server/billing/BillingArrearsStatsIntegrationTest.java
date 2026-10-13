@@ -354,6 +354,117 @@ class BillingArrearsStatsIntegrationTest {
                 UUID.randomUUID(), id, TENANT, role);
     }
 
+    @Test
+    void trendGroupsShanghaiMonthsWithoutDuplicatingAllocationsOrAdjustments() throws Exception {
+        UUID firstBill = insertConfirmedBill("TREND-1", 1000, "2026-01-01", "2026-01-31", "PROPERTY_FEE", "2026-01-31");
+        UUID secondBill = insertConfirmedBill("TREND-2", 1000, "2026-01-01", "2026-01-31", "PARKING_FEE", "2026-01-31");
+        UUID payment = trendPayment("100.03", "2026-01-31T16:00:00Z", "CASH");
+        // 同笔多分配、多调整；聚合金额不能乘上联表行数。
+        for (UUID bill : java.util.List.of(firstBill, secondBill)) {
+            seed.update("INSERT INTO payment_allocation(id,tenant_id,community_id,payment_id,bill_id,amount) VALUES(?,?,?,?,?,?)",
+                    UUID.randomUUID(), TENANT, COMMUNITY, payment, bill, new java.math.BigDecimal("50"));
+        }
+        seed.update("INSERT INTO payment_adjustment(id,tenant_id,community_id,payment_id,bill_id,type,amount,reason,created_at) VALUES(?,?,?,?,?,'REVERSAL',?,'测试',?)",
+                UUID.randomUUID(), TENANT, COMMUNITY, payment, firstBill, new java.math.BigDecimal("10.01"),
+                java.sql.Timestamp.from(java.time.Instant.parse("2026-03-01T00:00:00Z")));
+        seed.update("INSERT INTO payment_adjustment(id,tenant_id,community_id,payment_id,bill_id,type,amount,reason) VALUES(?,?,?,?,?,'CORRECTION',?,'测试')",
+                UUID.randomUUID(), TENANT, COMMUNITY, payment, secondBill, new java.math.BigDecimal("20.02"));
+        trendPayment("5.01", "2026-01-31T15:59:59Z", "BANK_TRANSFER");
+        trendPayment("999", "2026-02-28T16:00:00Z", "OTHER");
+        JsonNode result = trend("2026-01", "2026-02", loginInternal("finance"));
+        assertEquals("5.01", result.get("monthlyReceipts").get(0).get("amounts").get("registeredAmount").asText());
+        JsonNode february = result.get("monthlyReceipts").get(1);
+        assertEquals("2026-02", february.get("month").asText());
+        assertEquals("100.03", february.get("amounts").get("registeredAmount").asText());
+        assertEquals("30.03", february.get("amounts").get("adjustedAmount").asText());
+        assertEquals("70", february.get("amounts").get("netAmount").asText());
+        assertEquals("105.04", result.get("totals").get("registeredAmount").asText());
+        assertEquals("75.01", result.get("totals").get("netAmount").asText());
+        assertEquals("105.04", result.get("collectionRate").get("cashReceivedAmount").asText());
+        assertEquals(5, result.get("channels").size());
+        assertEquals("CASH", result.get("channels").get(0).get("method").asText());
+        assertEquals("0", result.get("channels").get(4).get("amounts").get("registeredAmount").asText());
+        assertEquals("2000", result.get("collectionRate").get("confirmedAmount").asText());
+        assertEquals("0", result.get("collectionRate").get("collectedAmount").asText());
+    }
+
+    @Test
+    void trendDefaultsToSixShanghaiMonthsAndPadsZeros() throws Exception {
+        JsonNode result = json(mockMvc.perform(get("/api/v1/billing/stats/trend").with(auth(loginInternal("manager"))))
+                .andExpect(status().isOk()).andReturn());
+        java.time.YearMonth end = java.time.YearMonth.from(java.time.Instant.parse(result.get("asOf").asText())
+                .atZone(java.time.ZoneId.of("Asia/Shanghai")));
+        assertEquals(end.toString(), result.get("endMonth").asText());
+        assertEquals(end.minusMonths(5).toString(), result.get("startMonth").asText());
+        assertEquals(6, result.get("monthlyReceipts").size());
+        assertEquals("Asia/Shanghai", result.get("timeZone").asText());
+        assertEquals("0", result.get("totals").get("registeredAmount").asText());
+        assertEquals("0", result.get("collectionRate").get("rate").asText());
+        for (JsonNode month : result.get("monthlyReceipts")) {
+            assertEquals("0", month.get("amounts").get("netAmount").asText());
+        }
+        assertEquals(12, trend("2026-01", "2026-12", loginInternal("finance")).get("monthlyReceipts").size());
+        assertEquals(1, trend("2026-01", "2026-01", loginInternal("finance")).get("monthlyReceipts").size());
+    }
+
+    @Test
+    void trendRejectsInvalidUnboundedOrIncompleteRanges() throws Exception {
+        Auth manager = loginInternal("manager");
+        for (String[] range : new String[][]{{"2026-01","2027-01"},{"2026-02","2026-01"},{"2026-13","2026-13"},
+                {"2026-1","2026-02"},{"0000-01","0000-01"},{"2026-01",""}}) {
+            var request = get("/api/v1/billing/stats/trend").param("startMonth", range[0]).with(auth(manager));
+            if (!range[1].isEmpty()) request.param("endMonth", range[1]);
+            mockMvc.perform(request).andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(get("/api/v1/billing/stats/trend").param("endMonth","2026-01").with(auth(manager)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void trendUsesInclusiveShanghaiStartAndExcludesRecordsAfterAsOf() throws Exception {
+        UUID original = trendPayment("0.01", "2025-12-31T16:00:00Z", "WECHAT");
+        UUID bill = insertConfirmedBill("TREND-ASOF", 1, "2026-01-01", "2026-01-31", "PROPERTY_FEE", "2026-01-31");
+        // 未来调整不能提前扣减原收款，即使付款月份落在查询范围内。
+        seed.update("INSERT INTO payment_adjustment(id,tenant_id,community_id,payment_id,bill_id,type,amount,reason,created_at) VALUES(?,?,?,?,?,'REVERSAL',?,'未来调整测试',?)",
+                UUID.randomUUID(), TENANT, COMMUNITY, original, bill, new java.math.BigDecimal("0.01"),
+                java.sql.Timestamp.from(java.time.Instant.now().plusSeconds(86400)));
+        trendPayment("999", "2025-12-31T15:59:59Z", "ALIPAY");
+        UUID future = trendPayment("999", "2026-01-15T00:00:00Z", "OTHER");
+        seed.update("UPDATE payment SET created_at=? WHERE id=?",
+                java.sql.Timestamp.from(java.time.Instant.now().plusSeconds(86400)), future);
+        JsonNode result = trend("2026-01", "2026-01", loginInternal("manager"));
+        assertEquals("0.01", result.get("totals").get("registeredAmount").asText());
+        assertEquals("0", result.get("totals").get("adjustedAmount").asText());
+        assertEquals("0.01", result.get("totals").get("netAmount").asText());
+        assertEquals("0.01", result.get("channels").get(2).get("amounts").get("registeredAmount").asText());
+        assertEquals("0", result.get("channels").get(3).get("amounts").get("registeredAmount").asText());
+    }
+
+    @Test
+    void trendRejectsAnonymousAndCustomerService() throws Exception {
+        mockMvc.perform(get("/api/v1/billing/stats/trend")).andExpect(status().isUnauthorized());
+        insertInternal("service", "ROLE-002");
+        mockMvc.perform(get("/api/v1/billing/stats/trend").with(auth(loginInternal("service"))))
+                .andExpect(status().isForbidden());
+        insertInternal("repair", "ROLE-004");
+        mockMvc.perform(get("/api/v1/billing/stats/trend").with(auth(loginInternal("repair"))))
+                .andExpect(status().isForbidden());
+    }
+
+    private UUID trendPayment(String amount, String paidAt, String method) {
+        UUID id = UUID.randomUUID();
+        seed.update("INSERT INTO payment(id,tenant_id,community_id,amount,paid_at,method) VALUES(?,?,?,?,?,?)",
+                id, TENANT, COMMUNITY, new java.math.BigDecimal(amount),
+                java.sql.Timestamp.from(java.time.Instant.parse(paidAt)), method);
+        return id;
+    }
+
+    private JsonNode trend(String start, String end, Auth account) throws Exception {
+        return json(mockMvc.perform(get("/api/v1/billing/stats/trend").param("startMonth", start)
+                        .param("endMonth", end).with(auth(account)))
+                .andExpect(status().isOk()).andReturn());
+    }
+
     private void insertOwner(UUID ownerId, UUID contactId, String phone, String name) {
         seed.update("INSERT INTO owner_contact(id,tenant_id,community_id,name,phone,version) VALUES(?,?,?,?,?,0)",
                 contactId, TENANT, COMMUNITY, name, phone);

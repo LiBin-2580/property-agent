@@ -149,6 +149,13 @@ public class BillingController {
         return service.collectionRate(periodStart, periodEnd);
     }
 
+    @GetMapping("/billing/stats/trend")
+    public BillingDtos.BillTrendResponse getBillTrend(
+            @RequestParam(required = false) String startMonth,
+            @RequestParam(required = false) String endMonth) {
+        return service.billTrend(startMonth, endMonth);
+    }
+
     @GetMapping("/owner/bills")
     public BillingDtos.OwnerBillPage listOwnerBills(
             @RequestParam(required = false) String status,

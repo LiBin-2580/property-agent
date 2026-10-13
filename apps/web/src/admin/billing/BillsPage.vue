@@ -10,6 +10,7 @@ import { useAuthStore } from '@/stores/auth'
 import { errorMessage, isStateOrVersionConflict, isUserCancellation } from '@/shared/api/errors'
 import { centsToMoney, moneyToCents } from '@/shared/money'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
+import BillTrendPanel from './BillTrendPanel.vue'
 import {
   allocationError as calcAllocationError,
   allocationTotalCents as calcAllocationTotalCents,
@@ -245,16 +246,7 @@ onMounted(()=>{load();loadUnits().catch(err=>ElMessage.error(errorMessage(err,'�
   <section class="bills-page">
     <header><p class="page-path">收费管理 / 账单与缴费</p><h1>账单与缴费</h1><p>管理账单、缴费记录和支付状态；线下收款与更正轨迹在此留痕。</p></header>
     <PrototypeStatGrid :items="summaryStats" />
-    <div class="bill-overview-grid" aria-label="账单统计">
-      <section class="bill-side-panel bill-trend-panel">
-        <div class="panel-heading"><h2>账单趋势</h2><span>趋势 API 待接入</span></div>
-        <div class="unavailable-chart"><el-empty description="接入趋势统计接口后显示" :image-size="58" /></div>
-      </section>
-      <section class="bill-side-panel bill-channel-panel">
-        <div class="panel-heading"><h2>支付渠道占比</h2></div>
-        <div class="unavailable-chart"><el-empty description="账单列表不含渠道汇总数据" :image-size="58" /></div>
-      </section>
-    </div>
+    <BillTrendPanel />
     <div class="bills-workspace">
       <section class="bills-panel" aria-label="账单与缴费记录">
         <div class="panel-heading"><h2>账单列表</h2><span>当前筛选共 {{ total }} 条</span></div>

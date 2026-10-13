@@ -176,7 +176,8 @@ public class SecurityConfig {
                                 "/api/v1/bills/*/cancel")
                         .hasAuthority("ROLE-003")
                         .requestMatchers(HttpMethod.GET, "/api/v1/bills", "/api/v1/bills/**",
-                                "/api/v1/billing/arrears", "/api/v1/billing/stats/collection-rate")
+                                "/api/v1/billing/arrears", "/api/v1/billing/stats/collection-rate",
+                                "/api/v1/billing/stats/trend")
                         .hasAnyAuthority("ROLE-001", "ROLE-003")
                         .requestMatchers(HttpMethod.POST, "/api/v1/payments", "/api/v1/payments/*/adjustments")
                         .hasAuthority("ROLE-003")

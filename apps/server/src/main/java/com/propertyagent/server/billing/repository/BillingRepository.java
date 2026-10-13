@@ -547,6 +547,29 @@ public class BillingRepository {
         return value == null ? BigDecimal.ZERO : value;
     }
 
+    /** 按收款月份、方式聚合；先合计每笔调整，避免多账单分配放大原始收款。 */
+    public List<ReceiptTrendRow> receiptTrend(TenantContext ctx, Instant start, Instant end, Instant asOf) {
+        return jdbc.query("""
+                SELECT to_char(p.paid_at AT TIME ZONE 'Asia/Shanghai','YYYY-MM') AS month_key,
+                       p.method, sum(p.amount) registered, sum(COALESCE(a.amount,0)) adjusted
+                  FROM payment p
+                  LEFT JOIN (
+                    SELECT payment_id, sum(amount) amount FROM payment_adjustment
+                     WHERE tenant_id=? AND community_id=? AND created_at<=?
+                     GROUP BY payment_id
+                  ) a ON a.payment_id=p.id
+                 WHERE p.tenant_id=? AND p.community_id=? AND p.created_at<=?
+                   AND p.paid_at>=? AND p.paid_at<?
+                 GROUP BY 1, p.method ORDER BY 1, p.method
+                """, (rs, n) -> new ReceiptTrendRow(rs.getString("month_key"), rs.getString("method"),
+                        rs.getBigDecimal("registered"), rs.getBigDecimal("adjusted")),
+                ctx.tenantId(), ctx.communityId(), timestamp(asOf),
+                ctx.tenantId(), ctx.communityId(), timestamp(asOf), timestamp(start), timestamp(end));
+    }
+
+    public record ReceiptTrendRow(String month, String method, BigDecimal registered, BigDecimal adjusted) {
+    }
+
     public boolean tryClaimIdempotency(UUID tenantId, String key, String requestHash, Instant now) {
         return jdbc.update("""
                 INSERT INTO idempotency_record(tenant_id,key,request_hash,status,created_at,expires_at)
