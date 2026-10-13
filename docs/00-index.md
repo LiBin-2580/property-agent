@@ -1,7 +1,7 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.88.100
+version: 1.88.101
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -49,17 +49,17 @@ related_documents:
 | 文档 | 权威范围 | 状态 | 负责人 |
 |---|---|---|---|
 | `docs/01-project-context.md` | 产品定位、用户、问题、长期边界和约束 | Active | 李彬 |
-| `docs/02-v1-prd.md` | 完整 V1 范围、需求和产品验收目标（Active v1.1.35；含 B04 D21～D26 的跨日首响、统计暂缓、角色数据域、PAUSED overlay 与 asOf 快照/事件边界，及 B03 04.b 台账最近编辑时间 FR-ADM-013/AC-052） | Active | 李彬 |
-| `docs/03-product-design.md` | 页面、流程和交互状态（Active v1.1.36；含 B04 日期选择、指标不可用状态、角色可见范围、暂停标记及搜索/导入/转单流程，及 B03 04.b 台账最近编辑时间卡片 PAGE-ADM-002 与读取契约命名） | Active | 李彬 |
-| `docs/04-domain-model.md` | 实体、状态机和业务不变量（Active v1.1.20；含 B04 知识来源及 21.b 导入来源追溯、会话转工单关联及 AgentControl PAUSED overlay） | Active | 李彬 |
-| `docs/05-system-design.md` | 架构、模块、依赖和工程约束（Active v1.1.33；含 API 韧性 ADR-022 503 Filter 边界及 B04 跨模块事务、幂等作用域、知识文件安全/留存边界及 ADR-021 的 07.b 只读组合查询窄例外） | Active | 李彬 |
-| `docs/06-api-contract.yaml` | HTTP API 字段和协议（Active v1.1.49；含数据库连接故障 503 Problem Response、B03 `getCommunityLastEdit`、B04 category/keyword、幂等作用域、D18 四字段原始指纹、07.b 统计及 D25/D26 角色/PAUSED 过滤契约与 asOf 快照语义；21.b 文档导入契约已实施并完成 M0～M5 验收） | Active | 李彬 |
+| `docs/02-v1-prd.md` | 完整 V1 范围、需求和产品验收目标（Active v1.1.38；含 B05 14.d 的 FR-BILL-015/AC-053 逾期阶段、日期与关键词口径） | Active | 李彬 |
+| `docs/03-product-design.md` | 页面、流程和交互状态（Active v1.1.38；含 B05 PAGE-COL-001 14.d 欠费运营筛选） | Active | 李彬 |
+| `docs/04-domain-model.md` | 实体、状态机和业务不变量（Active v1.1.23；含 14.d 逾期阶段与 CollectionTask 日期口径） | Active | 李彬 |
+| `docs/05-system-design.md` | 架构、模块、依赖和工程约束（Active v1.1.35；含 ADR-021 的 07.b 与 ADR-023 的 14.d 各自限定的只读组合查询例外） | Active | 李彬 |
+| `docs/06-api-contract.yaml` | HTTP API 字段和协议（Active x-doc v1.1.51；含 14.d 欠费阶段统计与任务日期/关键词筛选） | Active | 李彬 |
 | `docs/07-ai-agent-spec.md` | Agent 行为、工具权限、降级和评测（Active v1.3.8；含员工创建会话不触发 Agent） | Active | 李彬 |
-| `docs/08-quality-spec.md` | 测试、质量门禁和验收方法（Active v1.4.50；含 TEST-REL-005 API 韧性验收与 B03 TEST-PROP-001/AC-052 与 TEST-SEC-014/CON-006/UAT-004，及 B04 07.b 合成负载、同快照/asOf、M5 k6 门槛与 D25/D26 验收） | Active | 李彬 |
+| `docs/08-quality-spec.md` | 测试、质量门禁和验收方法（Active v1.4.53；含 14.d TEST-COL-14D/TEST-SEC-14D） | Active | 李彬 |
 | `docs/09-delivery-plan.md` | 完整 V1 里程碑和交付顺序 | Active | 李彬 |
-| `docs/traceability-matrix.md` | 需求到设计、API、验收和测试的映射（Active v1.1.49；含 ADR-022/TEST-REL-005 与 B03 FR-ADM-013/AC-052 与 B04 FR-CS-011～015 映射、D21～D26、已确认的 07.b 测试负载与 ADR-021；FR-CS-011及FR-CS-012当前搜索设计Ready，原热门Deferred；其余Not Ready见各行） | Active | 李彬 |
+| `docs/traceability-matrix.md` | 需求到设计、API、验收和测试的映射（Active v1.1.52；含 B05 14.d 与 ADR-023 增量追踪） | Active | 李彬 |
 | `docs/design-system.md` | 三端“可信智能运营”视觉基线：Design Token、布局、Agent/Risk 语义与 Review 门禁（Active v2.1.1，含管理端原型局部规则及小程序基线） | Active | 李彬 |
-| `docs/coding-conventions.md` | Java、Python 与三端前端编码约定（含管理端局部 Token、小程序工程约定及截图 Review 纪律，Active v1.4.2；引用 ADR-021 的 07.b 专用只读 Mapper 限定例外） | Active | 李彬 |
+| `docs/coding-conventions.md` | Java、Python 与三端前端编码约定（含管理端局部 Token、小程序工程约定及截图 Review 纪律，Active v1.4.3；引用 ADR-021/023 的独立限定只读查询例外） | Active | 李彬 |
 
 ## 过程文档
 
@@ -90,7 +90,7 @@ related_documents:
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均完成，负责人接受验收豁免）
 - `docs/plans/completed/P014-admin-prototype-layout-refinement.md`（Archived v2.3.0；管理端 UI 升级视觉验收完成，功能复核缺口移交 P015/P016，2026-10-03 负责人确认归档）
 - `docs/plans/active/P015-admin-api-gap-review.md`（Active v1.2.3；P014-API-01～32 第二轮现状复核及负责人 Review 已通过；P016 API-32 隔离手验随后通过，不改变 Gap 分类快照）
-- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.9.87；B01～B04 已关闭，B02/B04 于 2026-10-13 经核验并按负责人指令收口；C08、Intent/热门分析/命中率等 Deferred 不计交付，C05 页面功能验收未单独记录、07.b 视觉豁免和公开生产上传前提保留。B05 Phase 1 已完成（隔离 PostgreSQL 99/99、Web 53/53），Phase 2 未授权，实际定向回归结果与下一步见该计划）
+- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.9.89；B01～B04 已关闭；B05 Phase 1/2 已完成，Phase 3 的 14.d 按负责人确认口径及 ADR-023 实施验证中，15.b 未授权；实际门禁与下一步见该计划）
 - `docs/plans/completed/P016-B04-21b-knowledge-document-import.md`（Archived v1.0.0；可信演示导入 M0～M5、独立 Review、安全扫描及负责人功能/视觉验收通过，PR #58 已合并 main（`f63c260`）；公开生产上传安全/容量前提另行评审）
 - `docs/plans/completed/P016-B03-04b-ledger-last-edit.md`（Archived v0.1.5；04.b 已交付并经隔离环境验收，随 B03 关闭归档）
 - `docs/plans/completed/P016-B04-11b-knowledge-search.md`（Archived v1.0.0；11.b 已于 2026-10-09 收口归档：搜索切片交付，M1～M5 实施、Review 两缺陷修复、负责人视觉/功能验收通过；热门operation等Deferred，未新增索引/扩展/Migration）
@@ -112,6 +112,8 @@ related_documents:
 Migration 编号占用（并行计划纪律）：P006→V12~V13、P005→V16~V17、P007→V18~V20、P008→V21~V22、P009→V23~V24、P016-B01-C03→V25～V27、P016-B02-C09→V28、P016-B02-C05→V29、P016-B04-21.b→V30（已在源码）；P016-B04-23.c→V31（2026-10-12基于本地最大V30/活跃计划无冲突核查的设计占用，实施前重查最新main与并行占用，不假定永远可用；本轮不写Migration）。见PLANS §2.1与P016 B04 Phase6最小执行计划。
 
 关键业务决策：`docs/decisions/ADR-018-work-order-batch-reason-lifecycle.md`（Active；批量派单 reason 在 WorkflowTask 暂存、批次完成后清除；未完成任务可能无固定期限保留）；`docs/decisions/ADR-019-batch-assignment-manual-retry-limit.md`（Active；批量派单最多 3 次独立人工 Retry，其他任务策略不变）；`docs/decisions/ADR-020-import-preview-request-temp-files.md`（Active；导入预检使用请求期容器临时缓冲、结束清理，不进入持久存储）；`docs/decisions/ADR-021-b04-conversation-statistics-readonly-query.md`（Active；仅 P016-B04 07.b 使用 `customerservice` 专用、受 Tenant/Community 与 FORCE RLS 保护的只读组合 Mapper，不授权其他 Candidate、Migration 或编码）。
+
+`docs/decisions/ADR-023-b05-arrears-task-readonly-query.md`（Active；仅 P016-B05 14.d 的 `collection` 任务列表允许只读组合 `bill.no` 与 `property_unit.name`，不得推广到 15.b 或其他 Candidate）。
 
 ## 当前关键决策
 

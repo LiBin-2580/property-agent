@@ -25,6 +25,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
@@ -481,20 +482,25 @@ public class BillingApplicationService {
         return response;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public BillingDtos.ArrearsPage listArrears(String feeType, UUID unitId, UUID ownerAccountId,
                                                 LocalDate periodStart, LocalDate periodEnd,
-                                                int minDays, long offset, int limit) {
+                                                int minDays, Integer maxDays, long offset, int limit) {
         TenantContext ctx = context();
         repository.activateContext(ctx);
         if (feeType != null) validateFeeType(feeType);
         if (periodStart != null && periodEnd != null && periodEnd.isBefore(periodStart)) {
             throw bad("INVALID_PERIOD", "账期结束日期不得早于开始日期");
         }
+        if (maxDays != null && maxDays < minDays) {
+            throw bad("INVALID_ARREARS_RANGE", "最多逾期天数不得小于最少逾期天数");
+        }
         Collection<UUID> unitIds = arrearsUnitIds(ctx, unitId, ownerAccountId);
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"));
         List<Bill> bills = repository.listArrears(ctx.tenantId(), feeType, unitIds,
-                periodStart, periodEnd, minDays, today, offset, limit);
+                periodStart, periodEnd, minDays, maxDays, today, offset, limit);
+        BillingRepository.ArrearsStageCountsRow counts = repository.arrearsStageCounts(
+                ctx.tenantId(), feeType, unitIds, periodStart, periodEnd, minDays, maxDays, today);
         Map<UUID, UnitBillingBrief> units = unitMap(ctx, bills.stream().map(Bill::getUnitId).toList());
         List<BillingDtos.ArrearsItemResponse> items = bills.stream().map(bill -> {
             UnitBillingBrief unit = units.get(bill.getUnitId());
@@ -504,9 +510,9 @@ public class BillingApplicationService {
                     Math.max(0, (int) java.time.temporal.ChronoUnit.DAYS.between(bill.getDueDate(), today)),
                     null, null);
         }).toList();
-        return new BillingDtos.ArrearsPage(offset, limit,
-                repository.countArrears(ctx.tenantId(), feeType, unitIds,
-                        periodStart, periodEnd, minDays, today), items);
+        return new BillingDtos.ArrearsPage(offset, limit, counts.total(), today,
+                new BillingDtos.ArrearsStageCounts(counts.days1To6(), counts.days7To14(),
+                        counts.days15To29(), counts.days30Plus()), items);
     }
 
     private Collection<UUID> arrearsUnitIds(TenantContext ctx, UUID unitId, UUID ownerAccountId) {

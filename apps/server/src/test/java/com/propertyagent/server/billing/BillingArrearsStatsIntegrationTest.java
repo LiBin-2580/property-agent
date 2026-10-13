@@ -26,6 +26,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.sql.Date;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -152,6 +153,43 @@ class BillingArrearsStatsIntegrationTest {
                 .andExpect(status().isOk()).andReturn());
         assertEquals(1, combined.get("total").asLong());
         assertEquals(billProp.toString(), combined.get("items").get(0).get("billId").asText());
+    }
+
+    @Test
+    void arrearsStageCountsUseFullFilteredSetAndShanghaiToday() throws Exception {
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Shanghai"));
+        int[] days = {1, 6, 7, 14, 15, 29, 30};
+        for (int day : days) {
+            String date = today.minusDays(day).toString();
+            insertConfirmedBill("STAGE-" + day, 100, date, date, "PROPERTY_FEE", date);
+        }
+        String todayText = today.toString();
+        insertConfirmedBill("NOT-DUE", 100, todayText, todayText, "PROPERTY_FEE", todayText);
+        Auth manager = loginInternal("manager");
+
+        JsonNode page = json(mockMvc.perform(get("/api/v1/billing/arrears")
+                        .param("limit", "2").with(auth(manager)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(todayText, page.get("asOfDate").asText());
+        assertEquals(7, page.get("total").asLong());
+        assertEquals(2, page.get("items").size());
+        assertEquals(2, page.get("stageCounts").get("days1To6").asLong());
+        assertEquals(2, page.get("stageCounts").get("days7To14").asLong());
+        assertEquals(2, page.get("stageCounts").get("days15To29").asLong());
+        assertEquals(1, page.get("stageCounts").get("days30Plus").asLong());
+
+        JsonNode filtered = json(mockMvc.perform(get("/api/v1/billing/arrears")
+                        .param("minArrearsDays", "7").param("maxArrearsDays", "14")
+                        .with(auth(manager)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(2, filtered.get("total").asLong());
+        assertEquals(0, filtered.get("stageCounts").get("days1To6").asLong());
+        assertEquals(2, filtered.get("stageCounts").get("days7To14").asLong());
+        assertEquals(0, filtered.get("stageCounts").get("days15To29").asLong());
+        mockMvc.perform(get("/api/v1/billing/arrears")
+                        .param("minArrearsDays", "15").param("maxArrearsDays", "14")
+                        .with(auth(manager)))
+                .andExpect(status().isBadRequest());
     }
 
     // ── 2. ownerAccountId filters by current primary payer ────────────────────

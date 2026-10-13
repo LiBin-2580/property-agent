@@ -52,6 +52,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.sql.DriverManager;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -337,6 +338,124 @@ class CollectionIntegrationTest {
 
         assertTrue(page.get("total").asInt() >= 3, "总任务数 >= 3");
         assertEquals(1, page.get("items").size(), "limit=1 应返回 1 条");
+    }
+
+    @Test
+    void listCollectionTasks_combinesShanghaiDateKeywordAndStablePagination() throws Exception {
+        seed.update("UPDATE collection_task SET created_at=? WHERE id=?",
+                java.sql.Timestamp.from(java.time.Instant.parse("2026-10-13T15:59:59Z")), TASK_1);
+        seed.update("UPDATE collection_task SET created_at=? WHERE id=?",
+                java.sql.Timestamp.from(java.time.Instant.parse("2026-10-13T16:00:00Z")), TASK_2);
+        seed.update("UPDATE collection_task SET created_at=? WHERE id=?",
+                java.sql.Timestamp.from(java.time.Instant.parse("2026-10-13T08:00:00Z")), TASK_UNIT2);
+        Auth finance = loginInternal("a-finance");
+
+        JsonNode onDay = json(mockMvc.perform(get("/api/v1/collection-tasks")
+                        .param("createdFrom", "2026-10-13").param("createdTo", "2026-10-13")
+                        .param("keyword", "  bill-a-001  ").with(auth(finance)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(1, onDay.get("total").asLong());
+        assertEquals(TASK_1.toString(), onDay.get("items").get(0).get("id").asText());
+        assertEquals("BILL-A-001", onDay.get("items").get(0).get("billNo").asText());
+        assertEquals("A-101", onDay.get("items").get(0).get("unitName").asText());
+
+        JsonNode housePage = json(mockMvc.perform(get("/api/v1/collection-tasks")
+                        .param("createdTo", "2026-10-13").param("keyword", "a-10")
+                        .param("limit", "1").param("offset", "1").with(auth(finance)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(2, housePage.get("total").asLong());
+        assertEquals(1, housePage.get("items").size());
+
+        JsonNode nextDay = json(mockMvc.perform(get("/api/v1/collection-tasks")
+                        .param("createdFrom", "2026-10-14").param("createdTo", "2026-10-14")
+                        .with(auth(finance)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(1, nextDay.get("total").asLong());
+        assertEquals(TASK_2.toString(), nextDay.get("items").get(0).get("id").asText());
+    }
+
+    @Test
+    void listCollectionTasks_rejectsInvalidRangeAndKeepsKeywordLiteral() throws Exception {
+        Auth finance = loginInternal("a-finance");
+        mockMvc.perform(get("/api/v1/collection-tasks")
+                        .param("createdFrom", "2026-10-14").param("createdTo", "2026-10-13")
+                        .with(auth(finance)))
+                .andExpect(status().isBadRequest());
+        for (String keyword : List.of("张三", "%", "_", "!")) {
+            JsonNode page = json(mockMvc.perform(get("/api/v1/collection-tasks")
+                            .param("keyword", keyword).with(auth(finance)))
+                    .andExpect(status().isOk()).andReturn());
+            assertEquals(0, page.get("total").asLong());
+        }
+        JsonNode blank = json(mockMvc.perform(get("/api/v1/collection-tasks")
+                        .param("keyword", "   ").with(auth(finance)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(3, blank.get("total").asLong());
+        JsonNode unicodeSpace = json(mockMvc.perform(get("/api/v1/collection-tasks")
+                        .param("keyword", "　BILL-A-001　").with(auth(finance)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(1, unicodeSpace.get("total").asLong());
+    }
+
+    @Test
+    void listCollectionTasks_explainOnFiveHundredSyntheticTasks() throws Exception {
+        seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version)"
+                        + " SELECT gen_random_uuid(),?,?,?,'PLAN-U-'||g,100,0"
+                        + " FROM generate_series(1,500) g", TENANT, COMMUNITY, BUILDING);
+        seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,"
+                        + "period_start,period_end,due_date,status,confirmed_at,version)"
+                        + " SELECT gen_random_uuid(),?,?,u.id,'PLAN-'||u.name,'PROPERTY_FEE',100,0,100,"
+                        + "'2026-01-01'::date,'2026-01-31'::date,'2026-02-15'::date,'CONFIRMED_UNPAID',NOW(),0"
+                        + " FROM property_unit u WHERE u.tenant_id=? AND u.community_id=? AND u.name LIKE 'PLAN-U-%'",
+                TENANT, COMMUNITY, TENANT, COMMUNITY);
+        seed.update("INSERT INTO collection_task(id,tenant_id,community_id,bill_id,unit_id,owner_account_id,"
+                        + "status,current_stage,version,created_at,updated_at)"
+                        + " SELECT gen_random_uuid(),?,?,b.id,b.unit_id,?,'ACTIVE',1,0,NOW(),NOW()"
+                        + " FROM bill b WHERE b.tenant_id=? AND b.community_id=? AND b.no LIKE 'PLAN-%'",
+                TENANT, COMMUNITY, OWNER_ID, TENANT, COMMUNITY);
+        // 采样统计后再取计划，避免 stale 统计把行数估算压成 1 而误导计划形状。
+        seed.execute("ANALYZE collection_task");
+        seed.execute("ANALYZE bill");
+        seed.execute("ANALYZE property_unit");
+        Auth finance = loginInternal("a-finance");
+        JsonNode page = json(mockMvc.perform(get("/api/v1/collection-tasks")
+                        .param("keyword", "PLAN-").param("limit", "20").with(auth(finance)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(500, page.get("total").asLong());
+        assertEquals(20, page.get("items").size());
+
+        try (var connection = DriverManager.getConnection(POSTGRES.getJdbcUrl(),
+                "application_role", "app_placeholder_2026")) {
+            connection.setAutoCommit(false);
+            try (var contextStatement = connection.createStatement()) {
+                contextStatement.execute("SELECT set_config('app.tenant_id', '" + TENANT + "', true)");
+                contextStatement.execute("SELECT set_config('app.community_id', '" + COMMUNITY + "', true)");
+            }
+            String fromWhere = " FROM collection_task t JOIN bill b ON b.id=t.bill_id"
+                    + " AND b.tenant_id=t.tenant_id AND b.community_id=t.community_id"
+                    + " JOIN property_unit u ON u.id=t.unit_id"
+                    + " AND u.tenant_id=t.tenant_id AND u.community_id=t.community_id"
+                    + " WHERE t.tenant_id=? AND t.community_id=? AND t.status='ACTIVE'"
+                    + " AND (b.no ILIKE ? ESCAPE '!' OR u.name ILIKE ? ESCAPE '!')";
+            for (String select : List.of("SELECT count(*)", "SELECT t.id, b.no, u.name")) {
+                String suffix = select.contains("count") ? "" : " ORDER BY t.created_at DESC, t.id DESC LIMIT 20 OFFSET 0";
+                try (var statement = connection.prepareStatement("EXPLAIN (ANALYZE, BUFFERS) "
+                        + select + fromWhere + suffix)) {
+                    statement.setObject(1, TENANT);
+                    statement.setObject(2, COMMUNITY);
+                    statement.setString(3, "%PLAN-%");
+                    statement.setString(4, "%PLAN-%");
+                    StringBuilder plan = new StringBuilder();
+                    try (var result = statement.executeQuery()) {
+                        while (result.next()) plan.append(result.getString(1)).append('\n');
+                    }
+                    assertTrue(plan.toString().contains("Execution Time:"));
+                    System.out.println("TEST-COL-14D " + (suffix.isEmpty() ? "count" : "page")
+                            + " 500-task EXPLAIN\n" + plan);
+                }
+            }
+            connection.rollback();
+        }
     }
 
     // =====================================================================

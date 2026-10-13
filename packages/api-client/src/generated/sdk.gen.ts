@@ -1915,7 +1915,7 @@ export const createPaymentAdjustment = <ThrowOnError extends boolean = false>(op
 /**
  * 欠费清单
  *
- * 按房屋、当前主要缴费责任人、费用类型、账期与欠费时长筛选（FR-BILL-011）。
+ * 按房屋、当前主要缴费责任人、费用类型、账期与欠费时长筛选（FR-BILL-011/015）。逾期天数以同一查询时的上海自然日减 dueDate；阶段计数来自完整匹配集，不受分页影响。
  */
 export const listArrears = <ThrowOnError extends boolean = false>(options?: Options<ListArrearsData, ThrowOnError>): RequestResult<ListArrearsResponses, ListArrearsErrors, ThrowOnError> => (options?.client ?? client).get<ListArrearsResponses, ListArrearsErrors, ThrowOnError>({
     security: [{
@@ -1996,7 +1996,7 @@ export const getOwnerBill = <ThrowOnError extends boolean = false>(options: Opti
 /**
  * 催缴任务列表
  *
- * 欠费催缴任务（PAGE-COL-001、FR-COL-001 每日扫描产物）；支持状态与房屋筛选。
+ * 欠费催缴任务（PAGE-COL-001、FR-COL-001/FR-BILL-015）；支持状态、房屋、任务创建日期与账单号/房屋编号关键词筛选。默认仅 ACTIVE；日期按上海自然日含两端，关键词去首尾空白后按大小写不敏感字面包含匹配，空白词不筛选。
  */
 export const listCollectionTasks = <ThrowOnError extends boolean = false>(options?: Options<ListCollectionTasksData, ThrowOnError>): RequestResult<ListCollectionTasksResponses, ListCollectionTasksErrors, ThrowOnError> => (options?.client ?? client).get<ListCollectionTasksResponses, ListCollectionTasksErrors, ThrowOnError>({
     security: [{

@@ -28,7 +28,8 @@ public interface CollectionTaskService {
     record CollectionTaskPage(long offset, long limit, long total, List<CollectionTaskBrief> items) {
     }
 
-    CollectionTaskPage list(String status, UUID unitId, long offset, int limit);
+    CollectionTaskPage list(String status, UUID unitId, LocalDate createdFrom,
+                            LocalDate createdTo, String keyword, long offset, int limit);
 
     record CollectionTaskDetail(
             UUID id,

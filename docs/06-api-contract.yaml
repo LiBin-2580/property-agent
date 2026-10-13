@@ -1,7 +1,7 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.50
+  version: 1.1.51
   owner: 李彬
   reviewers:
     - 曾旭辉
@@ -22,7 +22,7 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.49
+  version: 1.1.50
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -2946,7 +2946,7 @@ paths:
       operationId: listArrears
       tags: [billing]
       summary: 欠费清单
-      description: 按房屋、当前主要缴费责任人、费用类型、账期与欠费时长筛选（FR-BILL-011）。
+      description: 按房屋、当前主要缴费责任人、费用类型、账期与欠费时长筛选（FR-BILL-011/015）。逾期天数以同一查询时的上海自然日减 dueDate；阶段计数来自完整匹配集，不受分页影响。
       x-roles: [ROLE-001, ROLE-003]
       parameters:
         - { $ref: '#/components/parameters/OffsetParam' }
@@ -2973,6 +2973,9 @@ paths:
         - name: minArrearsDays
           in: query
           schema: { type: integer, minimum: 0 }
+        - name: maxArrearsDays
+          in: query
+          schema: { type: integer, minimum: 0 }
       responses:
         '200':
           description: 欠费分页列表
@@ -2980,6 +2983,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ArrearsPage'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /billing/stats/collection-rate:
     get:
@@ -3099,7 +3105,7 @@ paths:
       operationId: listCollectionTasks
       tags: [collection]
       summary: 催缴任务列表
-      description: 欠费催缴任务（PAGE-COL-001、FR-COL-001 每日扫描产物）；支持状态与房屋筛选。
+      description: 欠费催缴任务（PAGE-COL-001、FR-COL-001/FR-BILL-015）；支持状态、房屋、任务创建日期与账单号/房屋编号关键词筛选。默认仅 ACTIVE；日期按上海自然日含两端，关键词去首尾空白后按大小写不敏感字面包含匹配，空白词不筛选。
       x-roles: [ROLE-001, ROLE-003]
       parameters:
         - { $ref: '#/components/parameters/OffsetParam' }
@@ -3111,6 +3117,18 @@ paths:
         - name: unitId
           in: query
           schema: { type: string, format: uuid }
+        - name: createdFrom
+          in: query
+          description: 任务创建日期下界，Asia/Shanghai 自然日，包含当日
+          schema: { type: string, format: date }
+        - name: createdTo
+          in: query
+          description: 任务创建日期上界，Asia/Shanghai 自然日，包含当日；早于 createdFrom 返回 400
+          schema: { type: string, format: date }
+        - name: keyword
+          in: query
+          description: 仅匹配账单号与房屋编号；去首尾空白后字面包含，不匹配业主姓名
+          schema: { type: string, maxLength: 100 }
       responses:
         '200':
           description: 催缴任务分页列表
@@ -3118,6 +3136,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CollectionTaskPage'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /collection-tasks/{taskId}:
     get:
@@ -6443,11 +6464,22 @@ components:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
         - type: object
-          required: [items]
+          required: [items, asOfDate, stageCounts]
           properties:
+            asOfDate: { type: string, format: date, description: 本次查询的 Asia/Shanghai 自然日 }
+            stageCounts: { $ref: '#/components/schemas/ArrearsStageCounts' }
             items:
               type: array
               items: { $ref: '#/components/schemas/ArrearsItemResponse' }
+    ArrearsStageCounts:
+      type: object
+      description: 当前筛选完整匹配集的逾期阶段计数；仅是运营时间段，不是风险等级
+      required: [days1To6, days7To14, days15To29, days30Plus]
+      properties:
+        days1To6: { type: integer, minimum: 0 }
+        days7To14: { type: integer, minimum: 0 }
+        days15To29: { type: integer, minimum: 0 }
+        days30Plus: { type: integer, minimum: 0 }
     ReceiptAmounts:
       type: object
       required: [registeredAmount, adjustedAmount, netAmount]

@@ -136,10 +136,11 @@ public class BillingController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate periodStart,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate periodEnd,
             @RequestParam(defaultValue = "0") @Min(0) int minArrearsDays,
+            @RequestParam(required = false) @Min(0) Integer maxArrearsDays,
             @RequestParam(defaultValue = "0") @Min(0) long offset,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int limit) {
         return service.listArrears(feeType, unitId, ownerAccountId,
-                periodStart, periodEnd, minArrearsDays, offset, limit);
+                periodStart, periodEnd, minArrearsDays, maxArrearsDays, offset, limit);
     }
 
     @GetMapping("/billing/stats/collection-rate")

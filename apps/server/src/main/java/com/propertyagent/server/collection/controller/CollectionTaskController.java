@@ -6,7 +6,9 @@ import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.format.annotation.DateTimeFormat;
 
+import java.time.LocalDate;
 import java.util.UUID;
 
 /**
@@ -26,9 +28,12 @@ public class CollectionTaskController {
     public CollectionTaskService.CollectionTaskPage list(
             @RequestParam(required = false) String status,
             @RequestParam(required = false) UUID unitId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate createdFrom,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate createdTo,
+            @RequestParam(required = false) String keyword,
             @RequestParam(defaultValue = "0") long offset,
             @RequestParam(defaultValue = "20") int limit) {
-        return service.list(status, unitId, offset, Math.min(limit, 100));
+        return service.list(status, unitId, createdFrom, createdTo, keyword, offset, limit);
     }
 
     @GetMapping("/{taskId}")

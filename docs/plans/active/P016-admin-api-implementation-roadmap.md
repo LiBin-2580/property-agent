@@ -2,7 +2,7 @@
 title: 管理端 API 实施分批路线图
 plan_id: P016
 status: Active
-version: 0.9.88
+version: 0.9.90
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -213,8 +213,15 @@ source_of_truth_for:
 
 ### Batch B05 — 账单、收费标准与催缴
 
-- **当前授权与状态（2026-10-13）：** B02/B04 已按批准范围关闭。B05 Phase 1 七项 D 既有能力回归已完成：Java 99/99、Web 53/53，失败/错误/跳过均为 0。Phase 2 的 14.b 已实施、验证并由负责人验收，通过 PR #61 合并至 main；Phase 2 完成。14.d/15.b 等后续 Candidate 尚未授权。
+- **当前授权与状态（2026-10-13）：** B02/B04 已按批准范围关闭。B05 Phase 1 七项 D 既有能力回归已完成：Java 99/99、Web 53/53，失败/错误/跳过均为 0。Phase 2 的 14.b 已实施、验证并由负责人验收，通过 PR #61 合并至 main；Phase 2 完成。负责人已授权本轮 Phase 3 的 14.d 开发并确认具体口径；14.d 的定向验证、ADR-023 查询计划证据、`verify:security` 与负责人页面功能/视觉验收均已完成（2026-10-13），15.b 及后续 Candidate 未授权。
 - **B02/B04 交付复核：** 已刷新 origin/main，业务源码与 main 一致；PR #60（merge `c44994f`）为 MERGED，统一验证与安全扫描 SUCCESS。复用 Child/ExecPlan、独立 Review 与负责人验收；B02 C05 功能页面验收未单独记录、B04 07.b 视觉豁免、全部 Deferred 和公开生产上传前提如实保留。此次收口不替代其他批次或 M9 门禁，不重新运行 B02/B04 全量业务测试。
+
+#### Phase 3 14.d 实施记录（2026-10-13）
+
+负责人确认：不用新风险等级；按既有第 1/7/15/30 天节点展示四个逾期阶段，`dueDate` 对查询时上海自然日计天数；任务日期按 `createdAt` 上海自然日含两端；关键词去首尾空白后仅对账单号与房屋编号做大小写不敏感字面包含。Active FR-BILL-015、PAGE-COL-001、AC-053、OpenAPI、生成 Client、Java 与 Vue 已按此同步。经独立 Review 指出的页面旧请求回填、缺失筛选控件、Unicode 空白和任务列表角色门禁已修复；跨模块只读查询经负责人另行批准 ADR-023，例外仅限 14.d。
+
+- 定向验证：真实 PostgreSQL 18.4 Testcontainers，`BillingArrearsStatsIntegrationTest`、`BillingSecurityIntegrationTest`、`CollectionIntegrationTest`、`CollectionSecurityIntegrationTest` 共 96/96（本次复跑，含 `ANALYZE` 后的 EXPLAIN 用例）；Web 筛选、页面筛选状态与既有写保护 10/10；OpenAPI、Client 再生成确定性、Web typecheck/build、`git diff --check` 通过。
+- 本地完整 `npm.cmd run verify`（20:12:22，退出码 0）：Web 47 文件 338/338，小程序 38 通过/4 项既有跳过，OpenAPI 与生成 Client 一致性通过，Java `mvnw verify` 82 类 1039/1039（失败/错误/跳过均 0），Python 130/130，typecheck/lint/build/ruff/mypy 全通过。Client 一致性检查仅暂存确认过的三份生成文件，检查后已取消暂存；首次因工作树未提交差异触发 `check:client`、第二次 Vite 写 `components.d.ts` 遇一次 Windows `UNKNOWN`，单独构建及最终统一门禁均通过。`verify:security` 已用本地临时安装的锁定版 `osv-scanner` v2.5.0 与 `gitleaks` v8.30.1 执行通过（osv-scanner 790 包无新增漏洞、仅保留 ADR-017 限时例外；gitleaks 483 commits 无泄漏；退出码 0）；工具只放在 `temp/`，未新增生产依赖、未放宽规则。ADR-023 查询计划/耗时证据见 `docs/reviews/P016-B05-14d/query-plan-evidence.md`：500 条模拟任务筛选 total=500、第一页 20 条，三表 `ANALYZE` 后 `EXPLAIN (ANALYZE, BUFFERS)` 的 count 0.637ms / page 0.628ms（Hash Join + Seq Scan，RLS 以 One-Time Filter 生效）；未 ANALYZE 的 stale 统计下退化为嵌套循环约 28～30ms，如实记为计划形状观察而非功能缺陷。单次合成数据不能等同生产性能基准。负责人已于 2026-10-13 完成页面功能/视觉验收（清单见 `docs/reviews/P016-B05-14d/page-acceptance-checklist.md`）；远端 CI、PR/合并未执行（需单独授权）。不得据此关闭整个 Phase 3 或启动 15.b。独立 Review 摘要见 `docs/reviews/P016-B05-14d/implementation-review.md`。
 
 #### Phase 1 定向回归记录（2026-10-13）
 
@@ -243,7 +250,7 @@ source_of_truth_for:
   |---|---|---|---|
   | 1 既有账务与催缴基线 | 依次回归 `14.a`、`14.c`、`14.e`、`15.a`、`16.a`、`16.b`、`27.a D` 的 DTO、金额/状态、角色域和现有提醒关系；**已完成（2026-10-13）**：隔离 PostgreSQL 99/99、Web 53/53，无新增 API | W1 |
   | 2 账单趋势查询 | `14.b B` 已按负责人确认的月度窗口、收款金额及渠道口径实施；自动验证、独立 Review 与负责人功能/视觉验收通过；PR #61 已合并，Phase 2 完成 | W2 |
-  | 3 风险与送达查询 | 随后处理 `14.d B` 风险筛选，再处理 `15.b B` 送达/逾期事实；分别确认数据源和脱敏 | W2 |
+  | 3 风险与送达查询 | `14.d B` 已按本轮确认的逾期阶段/日期/关键词口径实施、验证并经负责人页面验收（2026-10-13）；`15.b B` 尚未启动，送达事实另行确认 | W2 |
   | 4 普通列表筛选 | 再处理 `16.c B` 收费标准关键词搜索；先确认服务端搜索必要性与分页一致性 | W2 |
   | 5 单笔普通写 | `27.b B` 先校准已有契约与 Java 实现并验证状态/审计；之后由 Spec 定义 `27.c C` 人工建任务规则并传播至 Active 文档，再单独实施 | W3 |
   | 6 批量触达 | `27.d C` 先批准受众、渠道、频控/争议暂停、审批、幂等、部分失败和重试 | W4 |
@@ -253,7 +260,7 @@ source_of_truth_for:
 
   不因同属财务而合并单笔提醒、批量触达、费率文件和策略权限。Phase 严格串行；Batch Spec 按顺序编写，未通过 Spec Review 的能力及其真实依赖不得进入代码实施。
 - **风险：** 低：复用现有 Bill/Collection 查询与详情。中：趋势/筛选/收费标准名称搜索。高：金额/支付渠道口径、催缴状态写入、提醒重复触达、争议中暂停、策略修改、收费费率批量导入导致账单错误、敏感财务数据导出。
-- **Spec 待定义：** `14.d` 风险等级、逾期基准日及筛选来源；`14.f/15.b` 人工沟通关联、送达数据源与脱敏；`15.c/29` 策略实体及审批/版本；`16.c` 搜索范围和匹配规则；`16.d` 调价申请和生效历史；`27.b` 按既有契约补齐 Java 实现并验证状态/审计；`27.c/d` 人工建任务/批量提醒流程；`28/31` 导出或费率批处理安全边界。`15.b` 中的送达/逾期查询可先按 W2 细化；涉及客服对话的人工沟通部分依赖 W7 的 `14.f` 关系评审。
+- **Spec 待定义：** `14.d` 已确认不建立新风险等级，采用既有第 1/7/15/30 天催缴节点划分逾期阶段；上海自然日按账单 dueDate 计算，任务日期按 createdAt 含起止日，关键词仅匹配账单号与房屋编号。业务事实见 FR-BILL-015、PAGE-COL-001、AC-053；`14.f/15.b` 人工沟通关联、送达数据源与脱敏；`15.c/29` 策略实体及审批/版本；`16.c` 搜索范围和匹配规则；`16.d` 调价申请和生效历史；`27.b` 按既有契约补齐 Java 实现并验证状态/审计；`27.c/d` 人工建任务/批量提醒流程；`28/31` 导出或费率批处理安全边界。`15.b` 中的送达/逾期查询可先按 W2 细化；涉及客服对话的人工沟通部分依赖 W7 的 `14.f` 关系评审。
 - **涉及页面：** `BillsPage.vue`、`CollectionTasksPage.vue`、催缴详情页、`ChargeStandardPage.vue`。
 - **Java 模块：** `billing`、`collection`、`approval`；与对话消息归集时通过受控模块 API 依赖 `customerservice`；既有业务审计走 `operations`。
 - **Python 模块：** `agent-runtime/src/agents/collection/` 仅限已批准的 Agent 规则/发送流程核查；管理端不得直调 Agent Tool 或复用 Agent 发送权限。

@@ -140,7 +140,11 @@ public final class BillingDtos {
             String collectionStatus, String disputeStatus) {
     }
 
-    public record ArrearsPage(long offset, long limit, long total, List<ArrearsItemResponse> items) {
+    public record ArrearsStageCounts(long days1To6, long days7To14, long days15To29, long days30Plus) {
+    }
+
+    public record ArrearsPage(long offset, long limit, long total, LocalDate asOfDate,
+                              ArrearsStageCounts stageCounts, List<ArrearsItemResponse> items) {
     }
 
     public record CollectionRateStats(

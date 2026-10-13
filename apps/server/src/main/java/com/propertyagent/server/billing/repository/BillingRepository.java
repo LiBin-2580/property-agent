@@ -425,37 +425,52 @@ public class BillingRepository {
     }
 
     public List<Bill> listArrears(UUID tenantId, String feeType, Collection<UUID> unitIds,
-                                  LocalDate periodStart, LocalDate periodEnd, int minDays,
+                                  LocalDate periodStart, LocalDate periodEnd, int minDays, Integer maxDays,
                                   LocalDate today, long offset, int limit) {
-        StringBuilder sql = new StringBuilder("""
-                SELECT b.* FROM bill b WHERE b.tenant_id=:tenantId
-                  AND b.status IN ('CONFIRMED_UNPAID','PARTIALLY_PAID')
-                  AND b.unpaid_amount>0 AND b.due_date<:today
-                  AND (:today-b.due_date)>=:minDays
-                """);
-        MapSqlParameterSource params = new MapSqlParameterSource("tenantId", tenantId)
-                .addValue("today", today).addValue("minDays", minDays)
-                .addValue("offset", offset).addValue("limit", limit);
-        if (feeType != null) { sql.append(" AND b.fee_type=:feeType"); params.addValue("feeType", feeType); }
-        appendArrearsFilters(sql, params, unitIds, periodStart, periodEnd);
-        sql.append(" ORDER BY b.due_date LIMIT :limit OFFSET :offset");
-        return namedJdbc.query(sql.toString(), params, BillingRepository::mapBill);
+        Query query = arrearsQuery("SELECT b.*", tenantId, feeType, unitIds,
+                periodStart, periodEnd, minDays, maxDays, today);
+        query.sql().append(" ORDER BY b.due_date, b.id LIMIT :limit OFFSET :offset");
+        query.params().addValue("limit", limit).addValue("offset", offset);
+        return namedJdbc.query(query.sql().toString(), query.params(), BillingRepository::mapBill);
     }
 
-    public long countArrears(UUID tenantId, String feeType, Collection<UUID> unitIds,
-                             LocalDate periodStart, LocalDate periodEnd, int minDays, LocalDate today) {
-        StringBuilder sql = new StringBuilder("""
-                SELECT count(*) FROM bill b WHERE b.tenant_id=:tenantId
+    public ArrearsStageCountsRow arrearsStageCounts(UUID tenantId, String feeType, Collection<UUID> unitIds,
+                                                    LocalDate periodStart, LocalDate periodEnd,
+                                                    int minDays, Integer maxDays, LocalDate today) {
+        Query query = arrearsQuery("""
+                SELECT count(*) AS total,
+                       count(*) FILTER (WHERE (:today-b.due_date) BETWEEN 1 AND 6) AS days1to6,
+                       count(*) FILTER (WHERE (:today-b.due_date) BETWEEN 7 AND 14) AS days7to14,
+                       count(*) FILTER (WHERE (:today-b.due_date) BETWEEN 15 AND 29) AS days15to29,
+                       count(*) FILTER (WHERE (:today-b.due_date)>=30) AS days30plus
+                """, tenantId, feeType, unitIds, periodStart, periodEnd, minDays, maxDays, today);
+        return namedJdbc.queryForObject(query.sql().toString(), query.params(),
+                (rs, n) -> new ArrearsStageCountsRow(rs.getLong("total"), rs.getLong("days1to6"),
+                        rs.getLong("days7to14"), rs.getLong("days15to29"), rs.getLong("days30plus")));
+    }
+
+    public record ArrearsStageCountsRow(long total, long days1To6, long days7To14,
+                                         long days15To29, long days30Plus) {
+    }
+
+    private Query arrearsQuery(String select, UUID tenantId, String feeType, Collection<UUID> unitIds,
+                               LocalDate periodStart, LocalDate periodEnd, int minDays, Integer maxDays,
+                               LocalDate today) {
+        StringBuilder sql = new StringBuilder(select).append("""
+                 FROM bill b WHERE b.tenant_id=:tenantId
                   AND b.status IN ('CONFIRMED_UNPAID','PARTIALLY_PAID')
                   AND b.unpaid_amount>0 AND b.due_date<:today
                   AND (:today-b.due_date)>=:minDays
                 """);
         MapSqlParameterSource params = new MapSqlParameterSource("tenantId", tenantId)
                 .addValue("today", today).addValue("minDays", minDays);
+        if (maxDays != null) {
+            sql.append(" AND (:today-b.due_date)<=:maxDays");
+            params.addValue("maxDays", maxDays);
+        }
         if (feeType != null) { sql.append(" AND b.fee_type=:feeType"); params.addValue("feeType", feeType); }
         appendArrearsFilters(sql, params, unitIds, periodStart, periodEnd);
-        Long value = namedJdbc.queryForObject(sql.toString(), params, Long.class);
-        return value == null ? 0 : value;
+        return new Query(sql, params);
     }
 
     private void appendArrearsFilters(StringBuilder sql, MapSqlParameterSource params,
