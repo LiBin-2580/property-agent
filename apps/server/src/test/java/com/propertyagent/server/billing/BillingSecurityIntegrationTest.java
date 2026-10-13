@@ -440,6 +440,62 @@ class BillingSecurityIntegrationTest {
                 "confirmedAmount 只计入 Tenant A 账单");
     }
 
+    @Test
+    void arrearsStageCountsAndNewFiltersKeepTenantScopeAndRoles() throws Exception {
+        UUID otherCommunity = UUID.randomUUID();
+        UUID otherBuilding = UUID.randomUUID();
+        UUID otherUnit = UUID.randomUUID();
+        UUID otherBill = UUID.randomUUID();
+        seed.update("INSERT INTO community(id,tenant_id,name,status) VALUES(?,?,?,?)",
+                otherCommunity, uuid(TENANT_A), "同租户其他小区", "INACTIVE");
+        seed.update("INSERT INTO building(id,tenant_id,community_id,name,code) VALUES(?,?,?,?,?)",
+                otherBuilding, uuid(TENANT_A), otherCommunity, "隔离楼", "ISO");
+        seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version) VALUES(?,?,?,?,?,?,0)",
+                otherUnit, uuid(TENANT_A), otherCommunity, otherBuilding, "ISO-101", 60.00);
+        seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,"
+                        + "period_start,period_end,due_date,status,confirmed_at,version)"
+                        + " VALUES(?,?,?,?,?,'PROPERTY_FEE',100,0,100,'2026-01-01'::date,'2026-01-31'::date,"
+                        + "'2026-02-15'::date,'CONFIRMED_UNPAID',NOW(),0)",
+                otherBill, uuid(TENANT_A), otherCommunity, otherUnit, "BILL-OTHER-COMMUNITY");
+        for (String role : List.of("a-manager", "a-finance")) {
+            Auth actor = loginInternal(role);
+            JsonNode own = json(mockMvc.perform(get("/api/v1/billing/arrears")
+                            .param("unitId", UNIT_A).param("feeType", "PROPERTY_FEE")
+                            .param("minArrearsDays", "1").param("limit", "1")
+                            .with(auth(actor)))
+                    .andExpect(status().isOk()).andReturn());
+            assertEquals(1, own.get("total").asLong());
+            assertEquals(BILL_A, own.get("items").get(0).get("billId").asText());
+            long stages = own.get("stageCounts").get("days1To6").asLong()
+                    + own.get("stageCounts").get("days7To14").asLong()
+                    + own.get("stageCounts").get("days15To29").asLong()
+                    + own.get("stageCounts").get("days30Plus").asLong();
+            assertEquals(1, stages);
+            JsonNode foreign = json(mockMvc.perform(get("/api/v1/billing/arrears")
+                            .param("unitId", UNIT_B).param("minArrearsDays", "1")
+                            .with(auth(actor)))
+                    .andExpect(status().isOk()).andReturn());
+            assertEquals(0, foreign.get("total").asLong());
+            assertEquals(0, foreign.get("items").size());
+            for (String stage : List.of("days1To6", "days7To14", "days15To29", "days30Plus")) {
+                assertEquals(0, foreign.get("stageCounts").get(stage).asLong());
+            }
+            JsonNode other = json(mockMvc.perform(get("/api/v1/billing/arrears")
+                            .param("unitId", otherUnit.toString()).param("minArrearsDays", "1")
+                            .with(auth(actor)))
+                    .andExpect(status().isOk()).andReturn());
+            assertEquals(0, other.get("total").asLong());
+            for (String stage : List.of("days1To6", "days7To14", "days15To29", "days30Plus")) {
+                assertEquals(0, other.get("stageCounts").get(stage).asLong());
+            }
+        }
+        mockMvc.perform(get("/api/v1/billing/arrears").param("minArrearsDays", "1"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/billing/arrears").param("minArrearsDays", "1")
+                        .with(auth(loginInternal("a-cs"))))
+                .andExpect(status().isForbidden());
+    }
+
     // ---------- 8. 业主账单（跨 Tenant） ----------
 
     @Test

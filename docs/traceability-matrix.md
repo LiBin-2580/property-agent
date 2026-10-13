@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.51
+version: 1.1.52
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -332,4 +332,8 @@ related_documents:
 
 ## P016 B05 14.b 增量追踪（2026-10-13）
 
-FR-BILL-011/014、BR-026、AC-034 → PAGE-BILL 14.b → Billing 的 Payment/PaymentAdjustment 聚合与同快照账期汇总 → getBillTrend / BillTrendResponse → TEST-BILL-14B。负责人已确认上海月度窗口、当前净额与独立收缴率口径；实现/测试/独立 Review 状态以 P016 Roadmap B05 Phase 2 为准。退款/押金不在 V1，14.d/15.b 未启动。
+FR-BILL-011/014、BR-026、AC-034 → PAGE-BILL 14.b → Billing 的 Payment/PaymentAdjustment 聚合与同快照账期汇总 → getBillTrend / BillTrendResponse → TEST-BILL-14B。负责人已确认上海月度窗口、当前净额与独立收缴率口径；实现/测试/独立 Review 状态以 P016 Roadmap B05 Phase 2 为准。退款/押金不在 V1，14.d 另见下节，15.b 未启动。
+
+## P016 B05 14.d 增量追踪（2026-10-13）
+
+FR-BILL-011/015、AC-053 → PAGE-COL-001 → Bill.dueDate/未缴余额与 CollectionTask.createdAt 的可信双域只读查询（任务关键词跨模块只读边界见 ADR-023）→ listArrears（asOfDate/stageCounts）及 listCollectionTasks（createdFrom/createdTo/keyword）→ TEST-COL-14D、TEST-SEC-14D。负责人已确认用既有催缴节点展示逾期阶段，不新增风险等级；逾期按上海自然日，任务日期取 createdAt，关键词仅账单号/房屋编号。实施、验证与独立 Review 状态以 P016 Roadmap B05 Phase 3 为准；15.b 不在本次范围。

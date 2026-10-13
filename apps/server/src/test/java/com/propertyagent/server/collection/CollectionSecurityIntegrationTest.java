@@ -281,6 +281,63 @@ class CollectionSecurityIntegrationTest {
         }
     }
 
+    @Test
+    void collectionTask_newFiltersKeepTenantScopeAndRoles() throws Exception {
+        UUID otherCommunity = UUID.randomUUID();
+        UUID otherBuilding = UUID.randomUUID();
+        UUID otherUnit = UUID.randomUUID();
+        UUID otherContact = UUID.randomUUID();
+        UUID otherOwner = UUID.randomUUID();
+        UUID otherBill = UUID.randomUUID();
+        UUID otherTask = UUID.randomUUID();
+        seed.update("INSERT INTO community(id,tenant_id,name,status) VALUES(?,?,?,?)",
+                otherCommunity, uuid(TENANT_A), "同租户其他小区", "INACTIVE");
+        seed.update("INSERT INTO building(id,tenant_id,community_id,name,code) VALUES(?,?,?,?,?)",
+                otherBuilding, uuid(TENANT_A), otherCommunity, "隔离楼", "ISO");
+        seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version) VALUES(?,?,?,?,?,?,0)",
+                otherUnit, uuid(TENANT_A), otherCommunity, otherBuilding, "ISO-101", 60.00);
+        seed.update("INSERT INTO owner_contact(id,tenant_id,community_id,name,phone,version) VALUES(?,?,?,?,?,0)",
+                otherContact, uuid(TENANT_A), otherCommunity, "隔离业主", "13800009998");
+        seed.update("INSERT INTO owner_account(id,tenant_id,community_id,contact_id,phone,password_hash,status,version)"
+                        + " SELECT ?,?,?,?,'13800009998',password_hash,'ACTIVE',0 FROM owner_account WHERE id=?",
+                otherOwner, uuid(TENANT_A), otherCommunity, otherContact, uuid(OWNER_A));
+        seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,"
+                        + "period_start,period_end,due_date,status,confirmed_at,version)"
+                        + " VALUES(?,?,?,?,?,'PROPERTY_FEE',100,0,100,'2026-01-01'::date,'2026-01-31'::date,"
+                        + "'2026-02-15'::date,'CONFIRMED_UNPAID',NOW(),0)",
+                otherBill, uuid(TENANT_A), otherCommunity, otherUnit, "BILL-OTHER-COMMUNITY");
+        seed.update("INSERT INTO collection_task(id,tenant_id,community_id,bill_id,unit_id,owner_account_id,"
+                        + "status,current_stage,version,created_at,updated_at)"
+                        + " VALUES(?,?,?,?,?,?,'ACTIVE',1,0,NOW(),NOW())",
+                otherTask, uuid(TENANT_A), otherCommunity, otherBill, otherUnit, otherOwner);
+        for (String role : List.of("a-manager", "a-finance")) {
+            Auth actor = loginInternal(role);
+            JsonNode own = json(mockMvc.perform(get("/api/v1/collection-tasks")
+                            .param("unitId", UNIT_A).param("keyword", "BILL-A")
+                            .with(auth(actor)))
+                    .andExpect(status().isOk()).andReturn());
+            assertEquals(1, own.get("total").asLong());
+            assertEquals(TASK_A, own.get("items").get(0).get("id").asText());
+            JsonNode foreign = json(mockMvc.perform(get("/api/v1/collection-tasks")
+                            .param("unitId", UNIT_B).param("keyword", "BILL-B")
+                            .with(auth(actor)))
+                    .andExpect(status().isOk()).andReturn());
+            assertEquals(0, foreign.get("total").asLong());
+            assertEquals(0, foreign.get("items").size());
+            JsonNode other = json(mockMvc.perform(get("/api/v1/collection-tasks")
+                            .param("unitId", otherUnit.toString()).param("keyword", "BILL-OTHER-COMMUNITY")
+                            .with(auth(actor)))
+                    .andExpect(status().isOk()).andReturn());
+            assertEquals(0, other.get("total").asLong());
+            assertEquals(0, other.get("items").size());
+        }
+        mockMvc.perform(get("/api/v1/collection-tasks").param("keyword", "BILL-A"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/collection-tasks").param("keyword", "BILL-A")
+                        .with(auth(loginOwner("13800000001"))))
+                .andExpect(status().isForbidden());
+    }
+
     // =====================================================================
     //  2. 提醒记录跨 Tenant
     // =====================================================================

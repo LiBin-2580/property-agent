@@ -1454,7 +1454,22 @@ export type ArrearsItemResponse = {
 };
 
 export type ArrearsPage = PageInfo & {
+    /**
+     * 本次查询的 Asia/Shanghai 自然日
+     */
+    asOfDate: string;
+    stageCounts: ArrearsStageCounts;
     items: Array<ArrearsItemResponse>;
+};
+
+/**
+ * 当前筛选完整匹配集的逾期阶段计数；仅是运营时间段，不是风险等级
+ */
+export type ArrearsStageCounts = {
+    days1To6: number;
+    days7To14: number;
+    days15To29: number;
+    days30Plus: number;
 };
 
 export type ReceiptAmounts = {
@@ -6485,11 +6500,24 @@ export type ListArrearsData = {
          */
         periodEnd?: string;
         minArrearsDays?: number;
+        maxArrearsDays?: number;
     };
     url: '/billing/arrears';
 };
 
 export type ListArrearsErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
     /**
      * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
      */
@@ -6655,11 +6683,35 @@ export type ListCollectionTasksData = {
         limit?: number;
         status?: CollectionTaskStatus;
         unitId?: string;
+        /**
+         * 任务创建日期下界，Asia/Shanghai 自然日，包含当日
+         */
+        createdFrom?: string;
+        /**
+         * 任务创建日期上界，Asia/Shanghai 自然日，包含当日；早于 createdFrom 返回 400
+         */
+        createdTo?: string;
+        /**
+         * 仅匹配账单号与房屋编号；去首尾空白后字面包含，不匹配业主姓名
+         */
+        keyword?: string;
     };
     url: '/collection-tasks';
 };
 
 export type ListCollectionTasksErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
     /**
      * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
      */

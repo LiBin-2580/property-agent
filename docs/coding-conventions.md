@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 编码约定
 status: Active
-version: 1.4.2
+version: 1.4.3
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-10-07
+last_updated: 2026-10-13
 last_reviewed: 2026-08-14
 source_of_truth_for:
   - Java、Python 与前端代码的命名、分层、组织与实现约定
@@ -14,6 +14,7 @@ related_documents:
   - docs/00-index.md
   - docs/05-system-design.md
   - docs/decisions/ADR-021-b04-conversation-statistics-readonly-query.md
+  - docs/decisions/ADR-023-b05-arrears-task-readonly-query.md
   - docs/07-ai-agent-spec.md
   - docs/08-quality-spec.md
   - docs/09-delivery-plan.md
@@ -43,7 +44,7 @@ related_documents:
 ### 2.2 分层与依赖
 
 - Controller 只做协议适配（参数校验、状态码映射），不含业务逻辑；事务与领域规则一律在 Application Service（命令 = 事务边界，事务内重读校验）。
-- 模块间（Modulith）只经 Application Service 互调，禁止跨模块访问 Repository 或领域对象；同模块内 Repository 仅供本模块 Application Service 使用。唯一例外为 ADR-021 明确批准的 P016-B04 07.b `customerservice` 专用只读组合 Mapper，必须满足 System Design §5.2 的对象、SQL、Tenant/Community、RLS 与事务限制，不得推广到其他 Candidate。
+- 模块间（Modulith）只经 Application Service 互调，禁止跨模块访问 Repository 或领域对象；同模块内 Repository 仅供本模块 Application Service 使用。受限只读组合查询例外分别由 ADR-021 批准 P016-B04 07.b、ADR-023 批准 P016-B05 14.d；各自必须满足 System Design §5.2 的对象、SQL、Tenant/Community、RLS 与事务限制，不得推广到其他 Candidate。
 - 公共工具与基础类型放 `shared` 模块，禁止在业务模块内复制公共代码。
 
 ### 2.3 DTO 与字段级授权
@@ -604,3 +605,4 @@ async def test_create_bill_validates_amount():
 | 1.4.0 | 2026-09-25 | 增加管理端原型蓝局部 Token 与同屏截图对照规则，移动端共享品牌基线保持不变 | Active |
 | 1.4.1 | 2026-09-27 | 补齐已落地小程序的页面隔离、请求适配、安全存储、轮询和样式约定 | Active |
 | 1.4.2 | 2026-10-07 | 引用 ADR-021 与 System Design §5.2，记录 P016-B04 07.b 专用只读组合 Mapper 的窄范围例外及禁止扩用边界 | Active |
+| 1.4.3 | 2026-10-13 | 引用 ADR-023，新增仅 P016-B05 14.d 催缴任务筛选的窄范围只读组合查询例外 | Active |

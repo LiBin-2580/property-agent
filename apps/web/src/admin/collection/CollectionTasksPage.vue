@@ -6,28 +6,55 @@ import {
   getCollectionTask,
   listArrears,
   listCollectionTasks,
+  listUnits,
   requestCollectionRecovery,
   skipReminder,
   type ArrearsItemResponse,
+  type ArrearsStageCounts,
   type ReminderRecord,
   type CollectionTaskResponse,
   type CollectionTaskStatus,
   type BillDetailResponse,
   type ServiceDisputeResponse,
+  type UnitResponse,
 } from '@property-agent/api-client'
 import { errorMessage, isStateOrVersionConflict, isUserCancellation } from '@/shared/api/errors'
 import { useAuthStore } from '@/stores/auth'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 import { canRequestCollectionRecovery, canSkipCollectionReminder } from './collectionPermissions'
+import { buildArrearsQuery, buildTaskQuery, validArrearsRange, validTaskDateRange } from './collectionFilters'
 
 const auth = useAuthStore()
 const loading = ref(false)
 const arrearsLoading = ref(false)
 const tasks = ref<CollectionTaskResponse[]>([])
+const units = ref<UnitResponse[]>([])
 const arrears = ref<ArrearsItemResponse[]>([])
+const arrearsTotal = ref(0)
+const arrearsPage = ref(1)
+const arrearsStages = ref<ArrearsStageCounts | null>(null)
+const arrearsAsOf = ref('')
+const taskError = ref(false)
+const arrearsError = ref(false)
+let taskRequestId = 0
+let arrearsRequestId = 0
 const total = ref(0)
 const page = ref(1)
-const query = reactive({ status: '' as CollectionTaskStatus | '', arrearsDaysMin: undefined as number | undefined, arrearsDaysMax: undefined as number | undefined, limit: 20 })
+const query = reactive({
+  status: '' as CollectionTaskStatus | '',
+  unitId: '',
+  createdFrom: '',
+  createdTo: '',
+  keyword: '',
+  feeType: '' as '' | 'PROPERTY_FEE' | 'PARKING_FEE',
+  arrearsUnitId: '',
+  ownerAccountId: '',
+  periodStart: '',
+  periodEnd: '',
+  arrearsDaysMin: undefined as number | undefined,
+  arrearsDaysMax: undefined as number | undefined,
+  limit: 20,
+})
 const detailVisible = ref(false)
 const detail = ref<CollectionTaskResponse | null>(null)
 const detailBill = ref<BillDetailResponse | null>(null)
@@ -43,10 +70,10 @@ const REMINDER_STATUS_TEXT: Record<string, string> = { PENDING: '待发送', SEN
 const FEE_TYPE_LABEL: Record<string, string> = { PROPERTY_FEE: '物业费', PARKING_FEE: '停车费' }
 const latestPromise = computed(() => [...(detail.value?.promises || [])].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0] || null)
 const summaryStats = computed(() => [
-  { label: '催缴任务', value: loading.value ? '—' : total.value, note: '当前筛选结果', tone: 'brand' as const, icon: 'document' as const },
-  { label: '进行中', value: loading.value ? '—' : tasks.value.filter((item) => item.status === 'ACTIVE').length, note: '当前页任务', tone: 'warning' as const, icon: 'clock' as const },
-  { label: '已完成', value: loading.value ? '—' : tasks.value.filter((item) => item.status === 'COMPLETED').length, note: '当前页任务', tone: 'success' as const, icon: 'chart' as const },
-  { label: '欠费记录', value: arrearsLoading.value ? '—' : arrears.value.length, note: '当前已加载记录', tone: 'danger' as const, icon: 'alert' as const },
+  { label: '催缴任务', value: loading.value || taskError.value ? '—' : total.value, note: '当前筛选结果', tone: 'brand' as const, icon: 'document' as const },
+  { label: '进行中', value: loading.value || taskError.value ? '—' : tasks.value.filter((item) => item.status === 'ACTIVE').length, note: '当前页任务', tone: 'warning' as const, icon: 'clock' as const },
+  { label: '已完成', value: loading.value || taskError.value ? '—' : tasks.value.filter((item) => item.status === 'COMPLETED').length, note: '当前页任务', tone: 'success' as const, icon: 'chart' as const },
+  { label: '欠费记录', value: arrearsLoading.value || arrearsError.value ? '—' : arrearsTotal.value, note: '当前筛选结果', tone: 'danger' as const, icon: 'alert' as const },
 ])
 
 const STATUS_TEXT: Record<string, string> = { ACTIVE: '活跃', PAUSED: '已暂停', COMPLETED: '已完成', CANCELLED: '已取消' }
@@ -54,30 +81,87 @@ const STATUS_TAG: Record<string, 'warning' | 'primary' | 'success' | 'info'> = {
 const STAGE_TEXT: Record<number, string> = { 0: '未开始', 1: 'DAY_1（第 1 天）', 7: 'DAY_7（第 7 天）', 15: 'DAY_15（第 15 天）', 30: 'DAY_30（第 30 天）' }
 
 async function loadTasks() {
+  const requestId = ++taskRequestId
+  if (!validTaskDateRange(query)) {
+    loading.value = false; tasks.value = []; total.value = 0; taskError.value = true
+    ElMessage.warning('结束日期不得早于开始日期')
+    return
+  }
   loading.value = true
+  taskError.value = false
+  tasks.value = []; total.value = 0
   try {
-    const q: Record<string, unknown> = { offset: (page.value - 1) * query.limit, limit: query.limit }
-    if (query.status) q.status = query.status
-    const { data } = await listCollectionTasks({ query: q as { status?: CollectionTaskStatus; offset: number; limit: number } })
-    if (data) { tasks.value = data.items; total.value = data.total }
-  } catch (err) { ElMessage.error(errorMessage(err, '加载催缴任务失败')) } finally { loading.value = false }
+    const { data } = await listCollectionTasks({ query: buildTaskQuery(query, page.value) })
+    if (requestId === taskRequestId) {
+      if (!data) throw new Error('催缴任务响应为空')
+      tasks.value = data.items; total.value = data.total
+    }
+  } catch (err) {
+    if (requestId === taskRequestId) {
+      tasks.value = []; total.value = 0; taskError.value = true
+      ElMessage.error(errorMessage(err, '加载催缴任务失败'))
+    }
+  } finally { if (requestId === taskRequestId) loading.value = false }
 }
 
 async function loadArrears() {
+  const requestId = ++arrearsRequestId
+  if (!validArrearsRange(query)) {
+    arrearsLoading.value = false; arrears.value = []; arrearsTotal.value = 0
+    arrearsStages.value = null; arrearsAsOf.value = ''; arrearsError.value = true
+    ElMessage.warning('账期或逾期天数的结束值不得早于开始值')
+    return
+  }
   arrearsLoading.value = true
+  arrearsError.value = false
+  arrears.value = []; arrearsTotal.value = 0; arrearsStages.value = null; arrearsAsOf.value = ''
   try {
-    const q: Record<string, unknown> = { offset: 0, limit: 100 }
-    if (query.arrearsDaysMin !== undefined) q.arrearsDaysMin = query.arrearsDaysMin
-    if (query.arrearsDaysMax !== undefined) q.arrearsDaysMax = query.arrearsDaysMax
-    const { data } = await listArrears({ query: q as { offset: number; limit: number; arrearsDaysMin?: number; arrearsDaysMax?: number } })
-    if (data) { arrears.value = data.items }
-  } catch (err) { ElMessage.error(errorMessage(err, '加载欠费清单失败')) } finally { arrearsLoading.value = false }
+    const { data } = await listArrears({ query: buildArrearsQuery(query, arrearsPage.value) })
+    if (requestId === arrearsRequestId) {
+      if (!data) throw new Error('欠费清单响应为空')
+      arrears.value = data.items
+      arrearsTotal.value = data.total
+      arrearsStages.value = data.stageCounts
+      arrearsAsOf.value = data.asOfDate
+    }
+  } catch (err) {
+    if (requestId === arrearsRequestId) {
+      arrears.value = []; arrearsTotal.value = 0; arrearsStages.value = null; arrearsAsOf.value = ''
+      arrearsError.value = true
+      ElMessage.error(errorMessage(err, '加载欠费清单失败'))
+    }
+  } finally { if (requestId === arrearsRequestId) arrearsLoading.value = false }
 }
 
 function resetTaskFilters() {
   query.status = ''
+  query.unitId = ''
+  query.createdFrom = ''
+  query.createdTo = ''
+  query.keyword = ''
   page.value = 1
   loadTasks()
+}
+
+function resetArrearsFilters() {
+  query.feeType = ''; query.arrearsUnitId = ''; query.ownerAccountId = ''
+  query.periodStart = ''; query.periodEnd = ''
+  query.arrearsDaysMin = undefined; query.arrearsDaysMax = undefined
+  arrearsPage.value = 1
+  loadArrears()
+}
+
+async function loadUnits() {
+  try {
+    const loaded: UnitResponse[] = []
+    for (let offset = 0; ; offset += 100) {
+      const { data } = await listUnits({ query: { offset, limit: 100 } })
+      if (!data) throw new Error('房屋列表响应为空')
+      loaded.push(...data.items)
+      if (loaded.length >= data.total || data.items.length === 0) break
+    }
+    units.value = loaded
+  } catch (err) { ElMessage.error(errorMessage(err, '加载房屋筛选选项失败')) }
 }
 
 async function openDetail(row: Pick<CollectionTaskResponse, 'id'>, resetTab = true) {
@@ -163,7 +247,7 @@ async function requestRecovery(row: ServiceDisputeResponse) {
   }
 }
 
-onMounted(() => { loadTasks(); loadArrears() })
+onMounted(() => { loadUnits(); loadTasks(); loadArrears() })
 </script>
 
 <template>
@@ -177,17 +261,23 @@ onMounted(() => { loadTasks(); loadArrears() })
     <PrototypeStatGrid :items="summaryStats" />
 
     <section class="collection-panel" aria-label="催缴任务与欠费清单">
-      <div class="panel-heading"><h2>催缴任务列表</h2><span>当前筛选共 {{ total }} 条任务</span></div>
+      <div class="panel-heading"><h2>催缴任务列表</h2><span>{{ taskError ? '当前筛选不可用' : `当前筛选共 ${total} 条任务` }}</span></div>
       <el-tabs v-model="activeTab">
         <el-tab-pane label="催缴任务" name="tasks">
           <div class="toolbar">
             <el-select v-model="query.status" clearable placeholder="全部状态">
               <el-option v-for="(label, key) in STATUS_TEXT" :key="key" :label="label" :value="key" />
             </el-select>
+            <el-select v-model="query.unitId" clearable filterable placeholder="全部房屋">
+              <el-option v-for="unit in units" :key="unit.id" :label="`${unit.buildingName || ''} ${unit.name}`" :value="unit.id" />
+            </el-select>
+            <el-date-picker v-model="query.createdFrom" value-format="YYYY-MM-DD" clearable placeholder="创建起始日" />
+            <el-date-picker v-model="query.createdTo" value-format="YYYY-MM-DD" clearable placeholder="创建结束日" />
+            <el-input v-model="query.keyword" clearable maxlength="100" placeholder="账单号或房屋编号" />
             <el-button type="primary" @click="page = 1; loadTasks()">查询</el-button>
             <el-button @click="resetTaskFilters">重置</el-button>
           </div>
-
+          <el-alert v-if="taskError" type="error" :closable="false" title="催缴任务暂不可用"><el-button link @click="loadTasks">重试</el-button></el-alert>
           <el-table v-loading="loading" :data="tasks" border>
             <el-table-column prop="id" label="任务编号" min-width="150" show-overflow-tooltip>
               <template #default="{ row }">
@@ -206,18 +296,35 @@ onMounted(() => { loadTasks(); loadArrears() })
             <el-table-column prop="createdAt" label="创建时间" min-width="155" />
           </el-table>
 
-          <el-pagination v-model:current-page="page" :page-size="query.limit" :total="total" layout="total,prev,pager,next" @current-change="loadTasks" />
+          <el-empty v-if="!loading && !taskError && total === 0" description="当前筛选没有催缴任务" />
+          <el-pagination v-if="!taskError" v-model:current-page="page" :page-size="query.limit" :total="total" layout="total,prev,pager,next" @current-change="loadTasks" />
         </el-tab-pane>
 
         <el-tab-pane label="欠费清单" name="arrears">
           <div class="toolbar">
+            <el-select v-model="query.feeType" clearable placeholder="全部费用类型">
+              <el-option label="物业费" value="PROPERTY_FEE" /><el-option label="停车费" value="PARKING_FEE" />
+            </el-select>
+            <el-select v-model="query.arrearsUnitId" clearable filterable placeholder="全部房屋">
+              <el-option v-for="unit in units" :key="unit.id" :label="`${unit.buildingName || ''} ${unit.name}`" :value="unit.id" />
+            </el-select>
+            <el-input v-model="query.ownerAccountId" clearable placeholder="主要缴费责任人账号 ID" />
+            <el-date-picker v-model="query.periodStart" value-format="YYYY-MM-DD" clearable placeholder="账期开始" />
+            <el-date-picker v-model="query.periodEnd" value-format="YYYY-MM-DD" clearable placeholder="账期结束" />
             <el-input-number v-model="query.arrearsDaysMin" :min="0" placeholder="最少逾期天数" clearable />
             <el-input-number v-model="query.arrearsDaysMax" :min="0" placeholder="最多逾期天数" clearable />
-            <el-button type="primary" @click="loadArrears">查询</el-button>
-            <el-button @click="query.arrearsDaysMin = undefined; query.arrearsDaysMax = undefined; loadArrears()">重置</el-button>
+            <el-button type="primary" @click="arrearsPage = 1; loadArrears()">查询</el-button>
+            <el-button @click="resetArrearsFilters">重置</el-button>
           </div>
-
-          <el-table :data="arrears" border>
+          <el-alert v-if="arrearsError" type="error" :closable="false" title="欠费清单与阶段统计暂不可用"><el-button link @click="loadArrears">重试</el-button></el-alert>
+          <div v-if="arrearsStages && !arrearsError" class="arrears-stage-grid" aria-label="完整筛选结果的逾期阶段统计">
+            <span>统计日期 {{ arrearsAsOf }}（上海）</span>
+            <span>1～6 天 <strong>{{ arrearsStages.days1To6 }}</strong></span>
+            <span>7～14 天 <strong>{{ arrearsStages.days7To14 }}</strong></span>
+            <span>15～29 天 <strong>{{ arrearsStages.days15To29 }}</strong></span>
+            <span>30 天及以上 <strong>{{ arrearsStages.days30Plus }}</strong></span>
+          </div>
+          <el-table v-loading="arrearsLoading" :data="arrears" border>
             <el-table-column prop="ownerName" label="业主姓名" />
             <el-table-column prop="unitName" label="房屋编号" />
             <el-table-column prop="feeType" label="费用类型" width="100">
@@ -229,6 +336,8 @@ onMounted(() => { loadTasks(); loadArrears() })
             <el-table-column prop="dueDate" label="到期日" width="120" />
             <el-table-column prop="arrearsDays" label="逾期天数" width="100" />
           </el-table>
+          <el-empty v-if="!arrearsLoading && !arrearsError && arrearsTotal === 0" description="当前筛选没有欠费记录" />
+          <el-pagination v-if="!arrearsError" v-model:current-page="arrearsPage" :page-size="query.limit" :total="arrearsTotal" layout="total,prev,pager,next" @current-change="loadArrears" />
         </el-tab-pane>
       </el-tabs>
     </section>
@@ -245,8 +354,9 @@ onMounted(() => { loadTasks(); loadArrears() })
         </div>
       </article>
       <article class="collection-support-panel">
-        <div class="support-heading"><h2>逾期情况</h2><span>当前已加载欠费记录</span></div>
+        <div class="support-heading"><h2>逾期情况</h2><span>{{ arrearsError ? '当前查询不可用' : '当前已加载欠费记录' }}</span></div>
         <el-empty v-if="arrearsLoading" description="正在加载欠费记录" :image-size="54" />
+        <el-empty v-else-if="arrearsError" description="欠费情况暂不可用" :image-size="54" />
         <el-empty v-else-if="!arrears.length" description="当前没有欠费记录" :image-size="54" />
         <div v-for="row in [...arrears].sort((a, b) => b.arrearsDays - a.arrearsDays).slice(0, 4)" :key="row.billId" class="arrears-preview-row">
           <span><strong>{{ row.ownerName || '业主' }}</strong><small>{{ row.unitName }}</small></span>
@@ -459,6 +569,19 @@ header p:last-child {
   margin-bottom: var(--spacing-4);
 }
 .toolbar :deep(.el-select) { width: calc(var(--spacing-12) * 4); flex: 0 0 auto; }
+.arrears-stage-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+  margin-bottom: var(--spacing-4);
+}
+.arrears-stage-grid span {
+  padding: var(--spacing-2) var(--spacing-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-soft);
+}
+.arrears-stage-grid strong { color: var(--color-text-primary); }
 h3 {
   margin-top: var(--spacing-6);
   margin-bottom: var(--spacing-2);

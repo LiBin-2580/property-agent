@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.1.34
+version: 1.1.35
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-10-12
+last_updated: 2026-10-13
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - V1 系统架构、模块边界与依赖方向
@@ -36,6 +36,7 @@ related_documents:
   - docs/decisions/ADR-019-batch-assignment-manual-retry-limit.md
   - docs/decisions/ADR-021-b04-conversation-statistics-readonly-query.md
   - docs/decisions/ADR-022-api-infrastructure-failure-responses.md
+  - docs/decisions/ADR-023-b05-arrears-task-readonly-query.md
 ---
 
 # 物业 Agent V1 系统设计
@@ -236,6 +237,8 @@ docs/
 7. CI 使用 Spring Modulith 结构验证阻止模块环依赖和未声明依赖。
 
 **P016-B04 07.b 只读组合查询例外（ADR-021）：** 为客服会话列表的 PAUSED/keyword 过滤与全量统计，`customerservice` 可在专用参数化 Mapper 中以只读 SQL 组合读取 `conversation`、`message`、`agent_control`、Owner 联系人/账号及 Property Unit 的必要事实；事实表仍归原模块所有。查询只可用 `EXISTS` 等集合谓词完成过滤/聚合，不得跨模块引用内部 Repository、领域对象或 DTO，不得返回无界跨模块实体/ID 列表，不得跨模块写入。所有 SQL 显式绑定可信 Tenant/Community 并受现有 FORCE RLS 保护；相关列表与统计使用同一 DataSource、只读 `REPEATABLE_READ` 事务和数据库快照。该例外仅适用于 P016-B04 07.b，经 ADR-021 明确批准；不授权新增 Migration、索引、视图/函数、数据库权限或其他 Candidate 的类似查询。若 EXPLAIN/事务/RLS 证据需要改变这些边界，须先重新 Review 并取得负责人决策。
+
+**P016-B05 14.d 任务筛选只读组合查询例外（ADR-023）：** 负责人于 2026-10-13 独立批准 `collection` 专用 Repository 只读组合 `collection_task`、`bill.no`、`property_unit.name`，用于任务状态/房屋/创建日期及账单号或房屋编号关键词的完整匹配集 count/page。SQL 参数化，共用谓词并稳定排序；显式绑定可信 Tenant/Community，保留 FORCE RLS，使用同一 DataSource 的只读 `REPEATABLE_READ` 快照。不得读取其他跨模块字段、引用内部 Java Repository/领域类型、跨模块写入或无界搬运 ID；不授权 15.b 等其他 Candidate、Migration、索引、视图/函数、数据库权限或生产依赖。详见 ADR-023。
 
 **P016-B04 11.b 单模块列表查询（2026-10-08 B03）：** `knowledge` 内完成 keyword/category/status 过滤和分页，不读取 Message 或 AgentControl，不沿用 ADR-021 跨模块例外。Repository 的 count/page 共用参数化谓词，显式绑定可信 Tenant/Community 并保留 FORCE RLS；单请求在同一 DataSource 的只读 REPEATABLE_READ 事务中取 count/items，updated_at DESC/id ASC 排序，无列表 asOf，不承诺跨请求冻结。管理搜索不调用带自然语言回退的 Agent 检索。搜索词仅请求/组件内存使用；成功、参数绑定/校验失败、数据库与其他错误均不回显或记录参数。实施时知识列表错误分支需固定安全 detail，错误日志只含无 query 路径、状态、异常类别及关联 ID，不打印异常 message/堆栈/SQL 绑定值；仅限定该 operation，不扩大其他接口错误语义。Nginx 沿用 D15 property_safe 并以正常/错误路径合成探针验证访问日志及 Referer。搜索优先范围不新增索引、扩展、Migration、实体或依赖；性能不足另行方案 Review。
 

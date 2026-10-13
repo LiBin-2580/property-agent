@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 领域模型
 status: Active
-version: 1.1.22
+version: 1.1.23
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
@@ -184,6 +184,7 @@ assigned OPEN / IN_PROGRESS --reassign to eligible ROLE-001--> same status, new 
 - ServiceDispute 生效后争议房屋范围内所有自动催缴必须进入或保持 `PAUSED`。
 - 服务问题验收不会自动恢复；只有 `ROLE-003` 批准恢复后才回到 `ACTIVE`。
 - 缴清后进入 `COMPLETED`；同账单同阶段不得重复存在有效任务。
+- 14.d 的逾期阶段是查询展示分类，按上海自然日与 Bill.dueDate 的天数差划为 1～6、7～14、15～29、30 天及以上；仅纳入已逾期、未缴余额大于零的未缴或部分缴费账单。它不写入 CollectionTask，不改变催缴状态机、提醒节点或 Agent L1/L2/L3 风险分级。任务日期筛选取 CollectionTask.createdAt，不以 nextActionAt 或 Bill.dueDate 代替。
 
 ### `STATE-PROM-001` 缴费承诺
 
