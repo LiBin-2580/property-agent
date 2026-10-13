@@ -1,10 +1,10 @@
 ---
 title: P016-B04 Phase 5 21.b 知识文档文件导入 ExecPlan
-status: Active
-version: 0.9.0
+status: Archived
+version: 1.0.0
 owner: 李彬
 created: 2026-10-11
-last_updated: 2026-10-12
+last_updated: 2026-10-13
 related_documents:
   - docs/02-v1-prd.md
   - docs/03-product-design.md
@@ -19,6 +19,8 @@ related_documents:
 ---
 
 # P016-B04 Phase 5 21.b 知识文档文件导入 ExecPlan
+
+> 归档结论（2026-10-13）：M0～M5、独立 Review、安全扫描及 2026-10-12 负责人功能/视觉验收通过；PR #58 已合入 main（`f63c260`），并已包含在 PR #60 全门禁成功的 main 基线。按负责人本轮收口指令归档；下文阶段授权/Git 候选记录为历史。公开生产上传的扫描、安全隔离与容量门槛仍未完成。
 
 ## 1. 元数据
 

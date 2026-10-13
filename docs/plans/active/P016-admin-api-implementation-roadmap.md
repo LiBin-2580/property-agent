@@ -2,7 +2,7 @@
 title: 管理端 API 实施分批路线图
 plan_id: P016
 status: Active
-version: 0.9.87
+version: 0.9.88
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -213,7 +213,7 @@ source_of_truth_for:
 
 ### Batch B05 — 账单、收费标准与催缴
 
-- **当前授权与状态（2026-10-13）：** B02/B04 已按批准范围关闭。B05 Phase 1 七项 D 既有能力回归已完成：Java 99/99、Web 53/53，失败/错误/跳过均为 0。负责人随后单独授权 Phase 2 的 14.b；实现、定向验证、独立代码 Review 与负责人隔离环境功能/视觉验收均已完成。当前执行完整验证、安全扫描与 PR 门禁；Phase 2 当前只包含 14.b。
+- **当前授权与状态（2026-10-13）：** B02/B04 已按批准范围关闭。B05 Phase 1 七项 D 既有能力回归已完成：Java 99/99、Web 53/53，失败/错误/跳过均为 0。Phase 2 的 14.b 已实施、验证并由负责人验收，通过 PR #61 合并至 main；Phase 2 完成。14.d/15.b 等后续 Candidate 尚未授权。
 - **B02/B04 交付复核：** 已刷新 origin/main，业务源码与 main 一致；PR #60（merge `c44994f`）为 MERGED，统一验证与安全扫描 SUCCESS。复用 Child/ExecPlan、独立 Review 与负责人验收；B02 C05 功能页面验收未单独记录、B04 07.b 视觉豁免、全部 Deferred 和公开生产上传前提如实保留。此次收口不替代其他批次或 M9 门禁，不重新运行 B02/B04 全量业务测试。
 
 #### Phase 1 定向回归记录（2026-10-13）
@@ -242,7 +242,7 @@ source_of_truth_for:
   | Phase | 子项 / 类别 | 工作与进入下一 Phase 的条件 | 全局波次 |
   |---|---|---|---|
   | 1 既有账务与催缴基线 | 依次回归 `14.a`、`14.c`、`14.e`、`15.a`、`16.a`、`16.b`、`27.a D` 的 DTO、金额/状态、角色域和现有提醒关系；**已完成（2026-10-13）**：隔离 PostgreSQL 99/99、Web 53/53，无新增 API | W1 |
-  | 2 账单趋势查询 | `14.b B` 已按负责人确认的月度窗口、收款金额及渠道口径实施；自动验证、独立 Review 与负责人功能/视觉验收通过，完整验证、安全扫描、PR 成员 Review 与 CI 为剩余门禁 | W2 |
+  | 2 账单趋势查询 | `14.b B` 已按负责人确认的月度窗口、收款金额及渠道口径实施；自动验证、独立 Review 与负责人功能/视觉验收通过；PR #61 已合并，Phase 2 完成 | W2 |
   | 3 风险与送达查询 | 随后处理 `14.d B` 风险筛选，再处理 `15.b B` 送达/逾期事实；分别确认数据源和脱敏 | W2 |
   | 4 普通列表筛选 | 再处理 `16.c B` 收费标准关键词搜索；先确认服务端搜索必要性与分页一致性 | W2 |
   | 5 单笔普通写 | `27.b B` 先校准已有契约与 Java 实现并验证状态/审计；之后由 Spec 定义 `27.c C` 人工建任务规则并传播至 Active 文档，再单独实施 | W3 |
@@ -583,7 +583,7 @@ flowchart TD
 - 2026-10-10：23.b 归档——PR #56 合入 main（merge `3932957`、功能提交 `cdc0501`），ExecPlan 移至 docs/plans/completed/（Archived v1.0.0）并登记 M4/M5 PASS、复盘与剩余风险；CURRENT/00-index/CHANGELOG 同步；21.b/23.c 授权状态不变（v0.9.76）。
 
 - 2026-10-11：新增 B04-D37 演示范围决定，21.b 不集成恶意软件扫描，仅 ROLE-001 可信文件，公开生产上传另行安全评审；同步子进程解析、持久凭据及清理模型为建议，待参数/契约/依赖/数据模型 Review 与 Coding Readiness。未授权业务实施或 23.c。（v0.9.77，补记）
-- 2026-10-11：21.b 实施前收口——最小 PoC（隔离 `temp/poc-21b/`，17 用例两轮一致）验证解析限制/强杀/堆上限/ZIP 双限/崩溃残留并实测同步性能；冻结解析栈（PDFBox 3.0.8 + commons-logging 1.3.5 + POI 5.4.0）、子进程参数、两张表持久模型与事务边界（System Design §11.3 v1.1.30）、OpenAPI v1.1.43 上传契约；Domain Model v1.1.20 新增 ENTITY-KB-003、Quality v1.4.47 与 Traceability 同步、Child Spec 更新、ExecPlan 建立（docs/plans/active/P016-B04-21b-knowledge-document-import.md）。Design Ready=是（待负责人确认）、Coding Ready=否（待实施授权，独立实现 Review 归 M4）；未实施编码/Migration/依赖（v0.9.78）。
+- 2026-10-11：21.b 实施前收口——最小 PoC（隔离 `temp/poc-21b/`，17 用例两轮一致）验证解析限制/强杀/堆上限/ZIP 双限/崩溃残留并实测同步性能；冻结解析栈（PDFBox 3.0.8 + commons-logging 1.3.5 + POI 5.4.0）、子进程参数、两张表持久模型与事务边界（System Design §11.3 v1.1.30）、OpenAPI v1.1.43 上传契约；Domain Model v1.1.20 新增 ENTITY-KB-003、Quality v1.4.47 与 Traceability 同步、Child Spec 更新、ExecPlan 建立（docs/plans/completed/P016-B04-21b-knowledge-document-import.md）。Design Ready=是（待负责人确认）、Coding Ready=否（待实施授权，独立实现 Review 归 M4）；未实施编码/Migration/依赖（v0.9.78）。
 - 2026-10-12：21.b M0～M5 PASS，负责人完成隔离环境功能/视觉验收；公开生产上传仍需单独安全评审；本地 Commit 获授权执行，Push/PR/Merge 未执行。（v0.9.79）
 - 2026-10-12：澄清低风险/常规子项的 Batch Review、Active 文档、Coding Readiness 与实施授权边界，保持既有 Candidate 顺序、波次和高风险门禁（v0.9.80）。
 
@@ -601,4 +601,5 @@ flowchart TD
 - Phase 1：2026-10-13 15:17:55 的真实 PostgreSQL Java 99/99、此前 Web 53/53。执行工作区 HEAD 27e51cf 与 main c44994f 的业务源码/Client 完全一致，原工作区这些路径无未提交差异；日志未附独立源码哈希，版本适用性通过当前 Git 差异核实，复用基线，不重复 Phase 1。
 - 负责人本轮确认：上海自然月、默认最近六个月、可选范围最多十二个月，空月补零；按 paidAt/method 分组，原始登记金额及扣除冲销/更正的当前净额并列；收缴率独立汇总，退款/押金不进 V1。
 - 实施：复用 Billing DTO/Service/Repository，新增有界 getBillTrend 聚合，无 Migration、新依赖或写权限变更；单只读 REPEATABLE READ、可信双域/RLS、先合计调整再聚合 Payment，避免多分配倍增。页面独立月份过滤，不随账单列表过滤。
-- 实施与自动验证已完成：JDK 17/真实 PostgreSQL 18.4 的账务模块 73/73（0 failure/error/skip）、Web 全量 336/336、定向 55/55、typecheck/lint/build、OpenAPI 与 Client 两次生成一致、diff check 均通过。负责人明确授权独立子 Agent `/root/review_14b` 只读代码审查，结论 PASS，无实现阻断项；非阻断的 asOf 后调整覆盖建议已补强，差量复核 PASS、受影响 PostgreSQL 测试类 11/11 通过（不与原 73 项重复相加）。负责人于 2026-10-13 确认隔离环境功能/视觉验收通过，无待修复项。历史失败与恢复、实际命令及审查限制详见 docs/reviews/P016-B05-14b/implementation-review.md。当前运行全量 verify/security；另一名成员 PR Review 与远端 CI 仍为合并门禁。14.d/15.b 未授权、未实施。
+- 实施与自动验证已完成：JDK 17/真实 PostgreSQL 18.4 的账务模块 73/73（0 failure/error/skip）、Web 全量 336/336、定向 55/55、typecheck/lint/build、OpenAPI 与 Client 两次生成一致、diff check 均通过。负责人明确授权独立子 Agent `/root/review_14b` 只读代码审查，结论 PASS，无实现阻断项；非阻断的 asOf 后调整覆盖建议已补强，差量复核 PASS、受影响 PostgreSQL 测试类 11/11 通过（不与原 73 项重复相加）。负责人于 2026-10-13 确认隔离环境功能/视觉验收通过，无待修复项。历史失败与恢复、实际命令及审查限制详见 docs/reviews/P016-B05-14b/implementation-review.md。14.d/15.b 未授权、未实施。
+- 2026-10-13：PR #61 合并至 main（merge `7bcc36a`）；GitHub CI 的 `npm run verify` 与 `verify:security` 均 SUCCESS，B05 Phase 2 的 14.b 完成。14.d/15.b 未授权、未实施。

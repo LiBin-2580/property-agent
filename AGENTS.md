@@ -40,7 +40,7 @@
 | 里程碑和交付顺序 | docs/09-delivery-plan.md |
 | 需求覆盖 | docs/traceability-matrix.md |
 | 当前进度 | docs/CURRENT.md |
-| 当前复杂任务状态 | CURRENT.md 指向的活跃 ExecPlan |
+| 当前复杂任务状态 | CURRENT.md 指向的活跃 ExecPlan（存在时）|
 | 历史决策原因 | docs/decisions/*.md |
 | 当前实现 | 代码、自动化测试和 Migration |
 | 已交付用户可见变化 | CHANGELOG.md |
@@ -77,7 +77,7 @@
 
 稳定文档状态只使用 Draft、Review、Active、Superseded、Archived。只有 Active 文档可以驱动核心业务编码。缺失、未创建或非 Active 的文档不得当作已确认事实。
 
-核心业务功能首次进入实现前，按 .agents/skills/product-doc-driven-design/references/coding-readiness.md 检查需求、流程、领域规则、权限、API、Agent、验收、测试、追踪矩阵、ExecPlan 和 Blocking。范围及相关文档未变化时复用有效结论；需求、权限、数据或验收发生变化时重查受影响项。纯文案、治理规则维护和低风险局部修复不机械套用完整 Coding Readiness。
+核心业务功能首次进入实现前，按 .agents/skills/product-doc-driven-design/references/coding-readiness.md 对本次实际涉及的需求、流程、领域规则、权限、API、Agent、验收、测试、追踪和计划事实做最小核查；不要求无关维度填表或全量加载。高风险新语义须完成对应 Coding Readiness；范围与事实未变化时复用有效结论。纯文案、治理规则、Level A 和规则已明确的 Level B 增量不机械重走完整检查。
 
 Coding Ready 代表设计和门禁就绪，不等于实施授权，也不授予 Commit、Push、建 PR 或 Merge 权限。授权必须来自用户明确请求或覆盖当前范围的记录。涉及数据库结构、权限、状态机、外部 API 或 Agent 写操作的关键事实不完整时，不得猜测开工；低风险实现细节可采用保守方案并记录，只有缺口会改变业务含义、授权范围或风险时才等待负责人决定。
 
@@ -101,18 +101,18 @@ Agent 动作采用 L1 自动执行 / L2 人工审批 / L3 人工处理分级。�
 
 ### Level B：常规功能
 
-适用于范围明确、没有新增高风险语义，且已有负责人批准的 Batch 主 Spec、Child Spec 或 ExecPlan 的实施。P015/P016 中由主 Spec 明确覆盖的低风险接线和常规扩展，不强制拆成 Child Spec。
+适用于已有业务规则下的普通 API、查询、筛选、字段扩展和常规功能。先核对现有契约、权限、实现和可复用任务记录；在用户请求、Issue、PR 描述、既有 Batch Spec 或 ExecPlan 中留下足以说明目标、影响和验收的记录即可。仅在公开 API 契约变化时更新 OpenAPI 并生成 Client。
 
 - 复用获批 Spec、设计结论、Coding Readiness 和当前范围内有效的实施授权；不重复建 Spec 或请求已取得的同一审批。P015/P016 的低风险接线与常规扩展可由已批准的 Batch 主 Spec 覆盖，不强制另建 Child Spec 或重复 Spec Review。
-- 首次进入常规功能实施时，按 docs/PLANS.md 和专用流程建立并批准所需的最小 Spec/计划；P015/P016 低风险接线与常规扩展可沿用已批准的 Batch 主 Spec，只有计划或专用流程要求时才拆 Child Spec。后续沿用，不按文件数继续拆小 Spec。
-- Ready 或实施授权缺失时，先补齐缺失门槛；Coding Ready 本身不代替授权。
-- 按计划完成定向测试、模块验证和里程碑门禁；只在里程碑、阻塞或范围变化时同步计划和 CURRENT。
+- 复用未变化且仍有效的设计、Spec、Review、Coding Readiness、授权和验证证据；一个明确任务的用户授权允许在范围内连续设计、实施、验证和修复，不按阶段重复索取确认。
+- 不因接口/文件/代码行数、耗时或某类 Candidate 自动新建 Child Spec/ExecPlan 或完整六维 Spec Review。只有权威事实缺失会改变业务含义/安全边界，或需要独立复杂设计、长周期协作/跨会话交接时，才创建最小必要的文档。
+- 按受影响模块做定向验证；只在风险、里程碑、阻塞、范围或下一步变化时更新既有计划与 CURRENT。
 
 ### Level C：高风险变更
 
 包括认证/授权、Tenant/Community 隔离与 RLS、Migration/Schema、状态机、事务/并发/幂等、账单资金、外部 API/数据导出、敏感数据/密钥/安全机制、Agent 自动写操作和审批边界。
 
-- 保留完整权威需求与契约、必要的 Child Spec/ExecPlan、Coding Readiness、负责人独立 Review 和明确实施授权。
+- 保留完整权威需求与契约、首次且确有需要的精简设计记录、Coding Readiness、负责人独立 Review 和明确实施授权。已有且未变化的证据直接复用；同一任务授权范围内连续完成必要阶段。
 - 覆盖相关安全、隔离、失败、并发和回归测试；不得因风险分级或节省 Token 跳过 Active Quality Spec 要求。
 - 合并前执行适用的完整验证、安全扫描、必需 CI 和独立代码 Review；真实 HTTP、性能或人工验收按计划和质量规范执行。
 
@@ -124,17 +124,18 @@ ExecPlan 创建和维护遵循 docs/PLANS.md。一小时内、单模块、行为
 
 ## 7. 验证与人工验收
 
-docs/08-quality-spec.md、docs/design-system.md、docs/05-system-design.md 和 CI 是验收范围的权威来源。编码中按风险先跑最低充分的定向检查；模块、里程碑及合并前完成其规定的验证和门禁。System Design 已确认 npm run verify 和 npm run verify:security；按质量规范和 CI 在相应阶段执行，不因节省成本跳过强制检查。
+docs/08-quality-spec.md、docs/design-system.md、docs/05-system-design.md 和 CI 是验收范围的权威来源。开发中先跑最低充分的定向检查；不默认跑全项目矩阵或为普通页面修改启动 Docker。测试确需数据库/外部依赖时才使用隔离 PostgreSQL/Testcontainers 或对应服务，不复用会污染其他任务的共享测试环境。功能完成、里程碑和合并阶段按质量规范执行适用门禁；现有 CI 的完整 verify 与 verify:security 仍是合并门禁。修复 CI 失败时先定向定位，不因每次小修复机械重跑整套本地门禁。
 
 项目默认采用自动化功能验证加负责人手工视觉验收：
 
 - Coding Agent 不默认启动 Playwright、浏览器 Agent、自动截图或视觉识别来巡检页面布局。
 - Quality Spec 明确要求的功能 E2E（包括 Playwright）仍须执行；视觉 PR 仍须满足 Quality Spec 和 Design System 的截图、布局、状态语义、焦点及触控检查要求。
-- 需要负责人手工验收时，提供启动方式、访问地址、必要测试账号说明和简洁检查清单。自动化通过不能代替视觉验收；没有负责人确认就标为待验收。
+- 仅当验收映射或关键用户交互/业务风险要求负责人确认时安排人工验收；普通后端 API 不安排视觉验收。需要负责人手工验收时，提供启动方式、访问地址、必要测试账号说明和简洁检查清单。自动化通过不能代替已要求的人工验收；没有负责人确认就标为待验收。
 - 验证失败时先定位并做最小复现。可以记录阶段性失败和恢复状态，但不得写成 PASS 或完成；说明实际命令、退出码和未验证项。
 
 ## 8. 环境与 Git 保护
 
+- 新增一次性日志、截图、报告和临时脚本统一保存在 `temp/<任务 ID>/`；工具编译产物沿用既有默认目录。独立保存的 Review 按 `docs/reviews/README.md` 归组；既有历史路径不批量迁移，目录整理不取消已有文件的 Git 跟踪。
 - 不修改与当前任务无关的模块，不覆盖用户已有修改，不擅自更换技术栈或添加未经批准的生产依赖。
 - 不删除 .claude/、temp/ 或用途未确认的目录；不把密钥、Token、真实账号或生产数据写入仓库。
 - 不擅自停止用户已有服务，也不在共享或生产数据库上做破坏性验证；优先使用一次性隔离环境。

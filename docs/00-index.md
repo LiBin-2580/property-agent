@@ -1,11 +1,11 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.88.99
+version: 1.88.100
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-10-12
+last_updated: 2026-10-13
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - 文档清单
@@ -65,7 +65,7 @@ related_documents:
 
 | 路径 | 作用 | 使用规则 |
 |---|---|---|
-| `docs/features/` | 新增或调整功能的 Feature Spec | 排期后、实现前创建 |
+| `docs/features/` | 有独立设计价值的 Feature Spec | 按 Level A/B/C 与 PLANS 判断必要性；普通功能复用用户请求或已有记录，不自动创建 |
 | `docs/plans/active/` | 当前复杂任务 ExecPlan | 按 `docs/PLANS.md` 维护 |
 | `docs/plans/completed/` | 已完成 ExecPlan | 完成验收后归档 |
 | `docs/decisions/` | 重大产品和技术决策 | 决策确定时立即创建 |
@@ -73,7 +73,7 @@ related_documents:
 
 ## 当前活跃计划
 
-- 23.c负责人D1～D5已批准并传播：任务Spec已归档至 `tasks/completed/P016-B04-23c-conversation-to-work-order.md`；M1～M5和负责人功能/视觉验收通过，当前等待PR Review/CI及合并。执行计划复用P016 B04 Phase6附节；复审材料 `docs/reviews/P016-B04-23c-review-preparation.md`。
+- 23.c D1～D5、M1～M5、独立代码 Review 和负责人功能/视觉验收已完成；PR #60 已合并 main（`c44994f`），统一验证与安全扫描 SUCCESS。Spec：`tasks/completed/P016-B04-23c-conversation-to-work-order.md`；复审材料：`docs/reviews/P016-B04-23c-review-preparation.md`。
 
 - `docs/plans/completed/P001-full-project-documentation-system.md`（已完成，2026-08-12 归档）
 - `docs/plans/completed/P002-m1-engineering-foundation.md`（已完成，2026-08-13 归档）
@@ -90,8 +90,8 @@ related_documents:
 - `docs/plans/completed/P013-admin-trusted-ai-frontend-migration.md`（2026-09-25 归档；P013-UI-1～UI-7、P013-8a/b 与 P013-7 均完成，负责人接受验收豁免）
 - `docs/plans/completed/P014-admin-prototype-layout-refinement.md`（Archived v2.3.0；管理端 UI 升级视觉验收完成，功能复核缺口移交 P015/P016，2026-10-03 负责人确认归档）
 - `docs/plans/active/P015-admin-api-gap-review.md`（Active v1.2.3；P014-API-01～32 第二轮现状复核及负责人 Review 已通过；P016 API-32 隔离手验随后通过，不改变 Gap 分类快照）
-- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.9.85；B01 已关闭；B02 状态见 Roadmap；B03 **已关闭（2026-10-07）**：10.b/10.c/04.b 已交付验收，05.b/18/19.b Deferred；API 韧性父任务已归档；B04-D01～D37 已传播，07.b（2026-10-08）、11.b（2026-10-09）、23.b（2026-10-10，PR #56）均已收口归档；21.b M0～M5 已完成并通过（2026-10-12 负责人验收）；23.c已完成归档（2026-10-12），M1～M5及负责人验收通过；等待PR Review/CI；Intent/命中率按批准范围暂缓；ADR-020/021 已登记。其余门槛与状态见 Roadmap B04）
-- `docs/plans/active/P016-B04-21b-knowledge-document-import.md`（Active v0.9.0；21.b 知识文档导入 ExecPlan，M0～M5 全部通过并完成负责人功能/视觉验收；最终本地 Commit 已授权，Push/PR/Merge 未执行）
+- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active v0.9.87；B01～B04 已关闭，B02/B04 于 2026-10-13 经核验并按负责人指令收口；C08、Intent/热门分析/命中率等 Deferred 不计交付，C05 页面功能验收未单独记录、07.b 视觉豁免和公开生产上传前提保留。B05 Phase 1 已完成（隔离 PostgreSQL 99/99、Web 53/53），Phase 2 未授权，实际定向回归结果与下一步见该计划）
+- `docs/plans/completed/P016-B04-21b-knowledge-document-import.md`（Archived v1.0.0；可信演示导入 M0～M5、独立 Review、安全扫描及负责人功能/视觉验收通过，PR #58 已合并 main（`f63c260`）；公开生产上传安全/容量前提另行评审）
 - `docs/plans/completed/P016-B03-04b-ledger-last-edit.md`（Archived v0.1.5；04.b 已交付并经隔离环境验收，随 B03 关闭归档）
 - `docs/plans/completed/P016-B04-11b-knowledge-search.md`（Archived v1.0.0；11.b 已于 2026-10-09 收口归档：搜索切片交付，M1～M5 实施、Review 两缺陷修复、负责人视觉/功能验收通过；热门operation等Deferred，未新增索引/扩展/Migration）
 - `docs/plans/completed/P016-B04-23b-staff-create-conversation.md`（Archived v1.0.0；23.b 已于 2026-10-10 收口归档：员工新建客服会话交付，M1～M5 全部通过（M4 完整门禁+独立 Review PASS、M5 负责人功能/视觉验收 PASS），PR #56 已合入 main（merge `3932957`）；无新增 Migration，21.b/23.c 门槛不变）
@@ -99,7 +99,7 @@ related_documents:
 - `docs/plans/completed/P016-B04-07b-conversation-statistics.md`（Archived v1.0.0；07.b 已于 2026-10-08 收口归档：契约冻结/ADR-021/M4 实施/M5 k6 P95 与真实 HTTP 验证/独立 Review 14/15 修复，M6 负责人豁免页面视觉验收（HTTP 证据替代、豁免如实记录）；证据 evidence/P016-B04-07b-evidence.md、evidence/P016-B04-07b-m5-evidence.md；遗留 escapeLike 收敛技术债）
 - `docs/plans/completed/P016-B03-10b-import-history.md`（Archived v0.5.0；B03 10.b 实施、自动验证及负责人隔离环境功能/视觉验收完成，2026-10-04 归档）
 - `docs/plans/completed/P016-B03-10c-import-mapping-preview.md`（Archived v0.5.0；实施、自动验证及负责人隔离环境功能/视觉验收完成，2026-10-04 归档）
-- `tasks/P016-B04-customer-service-knowledge.md` 与四份 07.b/11.b/21.b/23.b Child Spec及已归档23.c Child Spec（D01～D26 已传播；Intent 主题/命中率在 B04 暂缓；07.b 角色范围和 PAUSED 语义已决并传播，D15 Nginx 脱敏配置/样例已验证；M2 技术方向 Review 有条件通过；负责人已确认 07.b 测试用合成负载并批准 ADR-021 专用只读查询边界；07.b 编码前证据已完成且三道门槛（B04 正式 Review、Phase 1 验收、Coding Readiness）已于 2026-10-07 经负责人拍板通过（Coding Ready=是）；11.b 已收口归档；21.b M0～M5 已通过并完成负责人验收；23.c 仍未授权实施）
+- `tasks/P016-B04-customer-service-knowledge.md` 与各 Child Spec：B04 已关闭（2026-10-13），当前收口结论在主 Spec 首节；原设计/日期化记录为历史快照。07.b/11.b/21.b/23.b/23.c 均按批准范围交付，Deferred 与公开生产前提保留；tasks 忽略规则与既有跟踪例外不变。
 - `docs/plans/completed/P016-B02-C05-audit-exception-lifecycle.md`（Archived v0.5.0；C05 实施完成、负责人视觉验收通过并指示归档；三条 Review 遗留已修复并重跑门禁；2026-10-04 隔离 HTTP 验证 38 项通过）
 - `docs/plans/completed/P016-B02-C10-audit-export-implementation.md`（Archived v0.5.0；C10 实施、TEST-OPS-005 自动化验证及负责人功能/视觉验收通过，2026-10-03 归档）
 - `docs/plans/completed/P016-B02-C09-owner-notification-implementation.md`（Archived v0.3.0；C09 编码、自动验证及负责人功能/视觉验收通过）

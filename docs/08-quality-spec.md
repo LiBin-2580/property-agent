@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.51
+version: 1.4.52
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -534,3 +534,6 @@ AgentControl 的客服 Agent PAUSED 覆盖全部目标 cohort 是 D26 的预期�
 - ROLE-001/003 成功，未登录 401、ROLE-002/004/005 拒绝；跨 Tenant/Community 及连续请求不泄露。复用隔离 Testcontainers，不访问演示/共享业务库。
 - 前端验证默认月份、范围校验、金额精度、渠道零分母、loading/empty/error/retry 和旧请求结果抑制；执行 typecheck/lint/build 与受影响回归。负责人手工视觉验收单独记录，不由自动化代替。
 - 合并前仍需适用的完整 verify、verify:security、CI 和独立代码 Review；定向检查不替代合并门禁。
+
+- 2026-10-12：开发治理效率修订（v1.4.51）：明确开发/功能/PR 三阶段验证，追踪与人工验收按实际影响触发；关闭23.c质量阻塞并同步已完成验收；保留 CI 全量门禁及高风险隔离、并发、安全验证。
+- 2026-10-13：收口旧规则（v1.4.52）：E2E 按关键流程/专项/里程碑触发，普通增量只验证受影响范围；保留 Agent 专项、真实数据库安全验证与 CI 完整门禁。

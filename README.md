@@ -100,6 +100,21 @@ Checkpoint 初始化细节、IDE 配置和健康检查地址见 [架构文档](d
 
 小程序使用微信开发者工具本地运行。依赖、构建命令、导入目录、认证调试和代理演示步骤见 [小程序 README](apps/miniapp/README.md) 与[本地演示手册](docs/runbooks/P012-miniapp-local-demo.md)。
 
+## 目录与产物
+
+业务代码继续按 `apps/web`、`apps/miniapp`、`apps/server`、`agent-runtime` 和 `packages/api-client` 的既有职责组织。
+
+| 内容 | 目录或入口 |
+|---|---|
+| 当前焦点、阻塞与下一步 | [docs/CURRENT.md](docs/CURRENT.md) |
+| 历史状态快照 | `docs/history/`；固定归档，不继续同步当前状态 |
+| 有独立保存价值的 Review | [docs/reviews/README.md](docs/reviews/README.md)；新材料按任务归组，旧材料保持原路径 |
+| 一次性日志、截图、验证报告和临时脚本 | `temp/<任务 ID>/`，按需使用 `logs/`、`screenshots/`、`reports/` 子目录 |
+| 默认 Playwright 结果与 HTML 报告 | `temp/e2e/results/`、`temp/e2e/report/` |
+| P012 移动端功能 E2E 结果 | `temp/P012/results/` |
+
+后续本地临时产物统一放入 `temp/`。编译工具生成的 `dist/`、`target/` 等沿用工具默认位置。原有 `output/`、截图、日志和测试产物保留，必要时按具体任务确认后清理，不自动搬迁或删除。`temp/` 已被忽略；忽略规则不等于取消已有文件的 Git 跟踪，不批量取消跟踪。
+
 ## 验证
 
 ```powershell
