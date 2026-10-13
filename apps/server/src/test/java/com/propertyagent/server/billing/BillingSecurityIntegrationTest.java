@@ -844,5 +844,28 @@ class BillingSecurityIntegrationTest {
         return UUID.fromString(s);
     }
 
+    @Test
+    void billTrendIsolatesTenantsAndCommunitiesAcrossConsecutiveRequests() throws Exception {
+        // 注入同 Tenant 的异 Community 行，独立于跨 Tenant 样本验证双域裁剪。
+        seed.update("INSERT INTO payment(id,tenant_id,community_id,amount,paid_at,method) VALUES(?,?,?,?,?,?)",
+                UUID.randomUUID(), uuid(TENANT_A), uuid(COMMUNITY_B), new java.math.BigDecimal("777"),
+                java.sql.Timestamp.from(java.time.Instant.parse("2026-02-10T00:00:00Z")), "OTHER");
+        seed.update("INSERT INTO payment_adjustment(id,tenant_id,community_id,payment_id,bill_id,type,amount,reason) VALUES(?,?,?,?,?,'REVERSAL',?,'异社区测试行')",
+                UUID.randomUUID(), uuid(TENANT_A), uuid(COMMUNITY_B), uuid(PAYMENT_A), uuid(BILL_A),
+                new java.math.BigDecimal("333"));
+        Auth financeA = loginInternal("a-finance");
+        Auth managerA = loginInternal("a-manager");
+        for (Auth account : java.util.List.of(financeA, managerA, financeA)) {
+            JsonNode result = json(mockMvc.perform(get("/api/v1/billing/stats/trend")
+                            .param("startMonth","2026-02").param("endMonth","2026-02").with(auth(account)))
+                    .andExpect(status().isOk()).andReturn());
+            assertEquals("500", result.get("totals").get("registeredAmount").asText());
+            assertEquals("400", result.get("totals").get("netAmount").asText());
+            assertEquals("0", result.get("channels").get(4).get("amounts").get("registeredAmount").asText());
+        }
+        mockMvc.perform(get("/api/v1/billing/stats/trend").with(auth(loginOwner("13800000001"))))
+                .andExpect(status().isForbidden());
+    }
+
     private record Auth(String session, String xsrf) {}
 }

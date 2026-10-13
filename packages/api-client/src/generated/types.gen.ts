@@ -1457,6 +1457,39 @@ export type ArrearsPage = PageInfo & {
     items: Array<ArrearsItemResponse>;
 };
 
+export type ReceiptAmounts = {
+    registeredAmount: Money;
+    adjustedAmount: Money;
+    netAmount: Money;
+};
+
+export type ReceiptMonth = {
+    month: string;
+    amounts: ReceiptAmounts;
+};
+
+export type ReceiptChannel = {
+    method: PaymentMethod;
+    amounts: ReceiptAmounts;
+};
+
+export type BillTrendResponse = {
+    timeZone: 'Asia/Shanghai';
+    startMonth: string;
+    endMonth: string;
+    asOf: string;
+    monthlyReceipts: Array<ReceiptMonth>;
+    channels: [
+        ReceiptChannel,
+        ReceiptChannel,
+        ReceiptChannel,
+        ReceiptChannel,
+        ReceiptChannel
+    ];
+    totals: ReceiptAmounts;
+    collectionRate: CollectionRateStats;
+};
+
 export type CollectionRateStats = {
     periodStart: string;
     periodEnd: string;
@@ -6501,6 +6534,46 @@ export type GetCollectionRateStatsResponses = {
 };
 
 export type GetCollectionRateStatsResponse = GetCollectionRateStatsResponses[keyof GetCollectionRateStatsResponses];
+
+export type GetBillTrendData = {
+    body?: never;
+    path?: never;
+    query?: {
+        startMonth?: string;
+        endMonth?: string;
+    };
+    url: '/billing/stats/trend';
+};
+
+export type GetBillTrendErrors = {
+    /**
+     * INVALID_PERIOD，起止月份格式错误或超出连续 1～12 个月
+     */
+    400: ProblemDetails;
+    /**
+     * 未登录
+     */
+    401: ProblemDetails;
+    /**
+     * 无财务读取权限
+     */
+    403: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetBillTrendError = GetBillTrendErrors[keyof GetBillTrendErrors];
+
+export type GetBillTrendResponses = {
+    /**
+     * 有界月度聚合，无分页；渠道固定 CASH/BANK_TRANSFER/WECHAT/ALIPAY/OTHER
+     */
+    200: BillTrendResponse;
+};
+
+export type GetBillTrendResponse = GetBillTrendResponses[keyof GetBillTrendResponses];
 
 export type ListOwnerBillsData = {
     body?: never;

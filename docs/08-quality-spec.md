@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.50
+version: 1.4.51
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-10-12
+last_updated: 2026-10-13
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - Definition of Done 与质量门禁
@@ -526,3 +526,11 @@ AgentControl 的客服 Agent PAUSED 覆盖全部目标 cohort 是 D26 的预期�
 - 2026-10-11：TEST-KB-003 补编码前定向修正三项验收断言（孤儿对象防护：标记后崩溃不重 claim/补偿 120 秒宽限期收敛；双域复合外键：跨域 SQL 拒绝与 1:1 唯一；失败重放：返回首次错误状态码非 201、过期重 claim、异载荷 409 优先），契约引用更新 OpenAPI v1.1.44。未新增 TEST 编号（v1.4.48）。
 
 - 2026-10-12：按负责人23.c D1～D4设计决策定向传播：规范化/历史重放唯一分支、持久回源及端口/来源/事务/清理；两项Major修订待独立复审，未授权业务编码或运行验证。
+
+## TEST-BILL-14B：账单趋势定向验收
+
+- 覆盖默认六个月、自选 1/12 个月、缺少一端/非法月份/逆序/13 个月拒绝，按上海月份跨 UTC 边界归桶，右边界排除，空月及五渠道补零。
+- 用真实 PostgreSQL 18.4 验证小数精度、一笔多分配/多调整不放大、跨期调整归原收款、原始/调整/净额对账及既有收缴率不同口径。
+- ROLE-001/003 成功，未登录 401、ROLE-002/004/005 拒绝；跨 Tenant/Community 及连续请求不泄露。复用隔离 Testcontainers，不访问演示/共享业务库。
+- 前端验证默认月份、范围校验、金额精度、渠道零分母、loading/empty/error/retry 和旧请求结果抑制；执行 typecheck/lint/build 与受影响回归。负责人手工视觉验收单独记录，不由自动化代替。
+- 合并前仍需适用的完整 verify、verify:security、CI 和独立代码 Review；定向检查不替代合并门禁。

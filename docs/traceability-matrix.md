@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.50
+version: 1.1.51
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-10-12
+last_updated: 2026-10-13
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
@@ -329,3 +329,7 @@ related_documents:
 - 2026-10-09：负责人二轮 Review 确认 B04-D32～D36 并完成文档同步：FR-CS-014 转 Ready，BLK-TM-B04-004 关闭（设计门槛闭合；C8/C9/R1～R6 运行结果归实施期验收，不得预标通过）（v1.1.47）。
 
 - 2026-10-12：23.c负责人D1～D4规则/契约/质量映射已传播，FR-CS-015设计Ready；BLK-TM-B04-005缩为定向复审/Readiness门禁，不宣称实现或Coding Ready。
+
+## P016 B05 14.b 增量追踪（2026-10-13）
+
+FR-BILL-011/014、BR-026、AC-034 → PAGE-BILL 14.b → Billing 的 Payment/PaymentAdjustment 聚合与同快照账期汇总 → getBillTrend / BillTrendResponse → TEST-BILL-14B。负责人已确认上海月度窗口、当前净额与独立收缴率口径；实现/测试/独立 Review 状态以 P016 Roadmap B05 Phase 2 为准。退款/押金不在 V1，14.d/15.b 未启动。

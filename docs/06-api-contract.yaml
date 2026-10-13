@@ -1,13 +1,13 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.49
+  version: 1.1.50
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-10-12
+  last_updated: 2026-10-13
   last_reviewed: 2026-10-04
   source_of_truth_for:
     - HTTP API 字段与协议
@@ -3005,6 +3005,48 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CollectionRateStats'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /billing/stats/trend:
+    get:
+      operationId: getBillTrend
+      tags: [billing]
+      summary: 月度收款趋势、登记渠道与独立账期汇总
+      description: |
+        ROLE-001/003 当前可信 Tenant/Community 的只读同快照统计。
+        起止月份同时省略则取 Asia/Shanghai 最近六个自然月含本月，否则两端均必填且连续 1～12 个月。
+        收款按 Payment.paidAt 归月，区间为首月月初含至末月下一月月初不含；空月及五渠道补零。
+        原始金额为 Payment.amount，一笔多账单分配只计一次；当前净额扣除截至 asOf 的全部冲销/更正。
+        调整归原收款月份/渠道，历史月净额会随后续调整改变，不代表月末余额。
+        collectionRate 独立沿用 FR-BILL-014/BR-026，不与收款时间序列混算；不新增退款/押金。
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+        - name: startMonth
+          in: query
+          schema: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$', example: '2026-05' }
+        - name: endMonth
+          in: query
+          schema: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$', example: '2026-10' }
+      responses:
+        '200':
+          description: 有界月度聚合，无分页；渠道固定 CASH/BANK_TRANSFER/WECHAT/ALIPAY/OTHER
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BillTrendResponse' }
+        '400':
+          description: INVALID_PERIOD，起止月份格式错误或超出连续 1～12 个月
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '401':
+          description: 未登录
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '403':
+          description: 无财务读取权限
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /owner/bills:
     get:
@@ -6406,6 +6448,45 @@ components:
             items:
               type: array
               items: { $ref: '#/components/schemas/ArrearsItemResponse' }
+    ReceiptAmounts:
+      type: object
+      required: [registeredAmount, adjustedAmount, netAmount]
+      properties:
+        registeredAmount: { $ref: '#/components/schemas/Money' }
+        adjustedAmount: { $ref: '#/components/schemas/Money' }
+        netAmount: { $ref: '#/components/schemas/Money' }
+    ReceiptMonth:
+      type: object
+      required: [month, amounts]
+      properties:
+        month: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' }
+        amounts: { $ref: '#/components/schemas/ReceiptAmounts' }
+    ReceiptChannel:
+      type: object
+      required: [method, amounts]
+      properties:
+        method: { $ref: '#/components/schemas/PaymentMethod' }
+        amounts: { $ref: '#/components/schemas/ReceiptAmounts' }
+    BillTrendResponse:
+      type: object
+      required: [timeZone, startMonth, endMonth, asOf, monthlyReceipts, channels, totals, collectionRate]
+      properties:
+        timeZone: { type: string, enum: [Asia/Shanghai] }
+        startMonth: { type: string }
+        endMonth: { type: string }
+        asOf: { type: string, format: date-time }
+        monthlyReceipts:
+          type: array
+          minItems: 1
+          maxItems: 12
+          items: { $ref: '#/components/schemas/ReceiptMonth' }
+        channels:
+          type: array
+          minItems: 5
+          maxItems: 5
+          items: { $ref: '#/components/schemas/ReceiptChannel' }
+        totals: { $ref: '#/components/schemas/ReceiptAmounts' }
+        collectionRate: { $ref: '#/components/schemas/CollectionRateStats' }
     CollectionRateStats:
       type: object
       required: [periodStart, periodEnd, confirmedAmount, collectedAmount, rate, cashReceivedAmount]

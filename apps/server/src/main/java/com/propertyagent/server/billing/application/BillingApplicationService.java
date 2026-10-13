@@ -522,6 +522,69 @@ public class BillingApplicationService {
         return ownerUnitIds.contains(unitId) ? List.of(unitId) : List.of();
     }
 
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public BillingDtos.BillTrendResponse billTrend(String startMonth, String endMonth) {
+        Instant asOf = Instant.now();
+        java.time.ZoneId zone = java.time.ZoneId.of("Asia/Shanghai");
+        java.time.YearMonth end;
+        java.time.YearMonth start;
+        try {
+            if (startMonth == null && endMonth == null) {
+                end = java.time.YearMonth.from(asOf.atZone(zone));
+                start = end.minusMonths(5);
+            } else {
+                if (startMonth == null || endMonth == null
+                        || !startMonth.matches("[0-9]{4}-(0[1-9]|1[0-2])")
+                        || !endMonth.matches("[0-9]{4}-(0[1-9]|1[0-2])")) {
+                    throw bad("INVALID_PERIOD", "起止月份必须同时提供，格式为 YYYY-MM");
+                }
+                start = java.time.YearMonth.parse(startMonth);
+                end = java.time.YearMonth.parse(endMonth);
+            }
+        } catch (java.time.format.DateTimeParseException ex) {
+            throw bad("INVALID_PERIOD", "月份格式必须为 YYYY-MM");
+        }
+        long count = java.time.temporal.ChronoUnit.MONTHS.between(start, end) + 1;
+        if (count < 1 || count > 12 || start.getYear() < 1) {
+            throw bad("INVALID_PERIOD", "统计范围必须为连续 1～12 个月");
+        }
+        TenantContext ctx = context();
+        repository.activateContext(ctx);
+        var rows = repository.receiptTrend(ctx, start.atDay(1).atStartOfDay(zone).toInstant(),
+                end.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant(), asOf);
+        List<BillingDtos.ReceiptMonth> months = new ArrayList<>();
+        for (java.time.YearMonth month = start; !month.isAfter(end); month = month.plusMonths(1)) {
+            String key = month.toString();
+            months.add(new BillingDtos.ReceiptMonth(key,
+                    receiptAmounts(rows.stream().filter(row -> key.equals(row.month())).toList())));
+        }
+        var channels = List.of("CASH", "BANK_TRANSFER", "WECHAT", "ALIPAY", "OTHER").stream()
+                .map(method -> new BillingDtos.ReceiptChannel(method,
+                        receiptAmounts(rows.stream().filter(row -> method.equals(row.method())).toList())))
+                .toList();
+        var stats = repository.stats(ctx.tenantId(), start.atDay(1), end.atEndOfMonth(),
+                asOf.atZone(zone).toLocalDate());
+        BigDecimal rate = stats.confirmed().signum() == 0 ? BigDecimal.ZERO
+                : stats.collected().multiply(new BigDecimal("100"))
+                .divide(stats.confirmed(), 2, RoundingMode.HALF_UP).stripTrailingZeros();
+        var collection = new BillingDtos.CollectionRateStats(start.atDay(1), end.atEndOfMonth(),
+                formatMoney(stats.confirmed()), formatMoney(stats.collected()), rate,
+                formatMoney(rows.stream().map(BillingRepository.ReceiptTrendRow::registered)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add)),
+                formatMoney(stats.cancelled()), formatMoney(stats.notDue()));
+        return new BillingDtos.BillTrendResponse("Asia/Shanghai", start.toString(), end.toString(),
+                asOf, months, channels, receiptAmounts(rows), collection);
+    }
+
+    private BillingDtos.ReceiptAmounts receiptAmounts(List<BillingRepository.ReceiptTrendRow> rows) {
+        BigDecimal registered = rows.stream().map(BillingRepository.ReceiptTrendRow::registered)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal adjusted = rows.stream().map(BillingRepository.ReceiptTrendRow::adjusted)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return new BillingDtos.ReceiptAmounts(formatMoney(registered), formatMoney(adjusted),
+                formatMoney(registered.subtract(adjusted)));
+    }
+
     @Transactional(readOnly = true)
     public BillingDtos.CollectionRateStats collectionRate(LocalDate start, LocalDate end) {
         TenantContext ctx = context();
