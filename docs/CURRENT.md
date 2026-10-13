@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.175
+version: 1.131.176
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -24,7 +24,7 @@ related_documents:
 
 ## 状态速览
 
-- **当前焦点**：P016 B05 Phase 3 的 14.d 已按负责人确认口径实施，独立 Review 和本地完整 `verify` 通过；ADR-023 查询计划证据（`docs/reviews/P016-B05-14d/query-plan-evidence.md`）与 `verify:security`（本地临时安装锁定版 `osv-scanner`/`gitleaks`）已补齐，负责人页面功能/视觉验收已完成（清单见 `docs/reviews/P016-B05-14d/page-acceptance-checklist.md`）；仅剩远端 CI/PR 待闭环（需单独授权）。14.b 已于 2026-10-13 通过 PR #61 合并至 main。
+- **当前焦点**：P016 B05 Phase 3 的 14.d 已按负责人确认口径实施，独立 Review 和本地完整 `verify` 通过；ADR-023 查询计划证据（`docs/reviews/P016-B05-14d/query-plan-evidence.md`）与 `verify:security`（本地临时安装锁定版 `osv-scanner`/`gitleaks`）已补齐，负责人页面功能/视觉验收已完成（清单见 `docs/reviews/P016-B05-14d/page-acceptance-checklist.md`）；已通过 PR #63 合并至 main（merge `7bafabe`，远端 CI 双绿）。14.b 已于 2026-10-13 通过 PR #61 合并至 main。
 - **业务进度**：M1～M7 及 P009/P010/P011、P014 已归档；P016 B01～B04 已关闭。B02/B04 于 2026-10-13 经核验并按负责人本轮指令收口；Deferred 不计交付，C05 页面功能验收未单独记录的限制保留。
 - **当前阻塞与下一步**：见下两节；P012 范围、P013 正式证据和人工复验仍待处理。
 - **负责人**：李彬负责产品/架构/最终验收；曾旭辉负责纵向功能及独立 Review。具体任务归属见现有计划。
@@ -42,7 +42,7 @@ related_documents:
 
 ## 下一步
 
-1. B05 Phase 3 的 14.d 已通过本地完整 `verify` 与独立差量 Review；跨模块只读查询窄例外由负责人按 ADR-023 确认。ADR-023 查询计划证据（隔离 PostgreSQL 500 条模拟任务 `EXPLAIN (ANALYZE, BUFFERS)`：count 0.637ms / page 0.628ms，单次合成数据仅作基线）与 `verify:security`（osv-scanner v2.5.0 / gitleaks v8.30.1，本地临时安装于 `temp/`，退出码 0）均已补齐；负责人页面验收已于 2026-10-13 完成；下一步仅剩远端 CI/PR 及合并（需单独授权）。15.b 及后续能力未授权，不提前实施。B02 C08、B03 05.b/18/19.b、B04 Intent/热门分析等继续 Deferred，不计交付。
+1. B05 Phase 3 的 14.d 已通过本地完整 `verify` 与独立差量 Review；跨模块只读查询窄例外由负责人按 ADR-023 确认。ADR-023 查询计划证据（隔离 PostgreSQL 500 条模拟任务 `EXPLAIN (ANALYZE, BUFFERS)`：count 0.637ms / page 0.628ms，单次合成数据仅作基线）与 `verify:security`（osv-scanner v2.5.0 / gitleaks v8.30.1，本地临时安装于 `temp/`，退出码 0）均已补齐；负责人页面验收已于 2026-10-13 完成；已通过 PR #63 合并至 main（远端 CI 双绿）。15.b 及后续能力未授权，不提前实施。B02 C08、B03 05.b/18/19.b、B04 Intent/热门分析等继续 Deferred，不计交付。
 2. 确认 P012 移动端/三端最终范围，再安排相关实现；不恢复未获批准的 UI-8/9。
 3. 按负责人安排恢复 P013 七段正式录屏及元数据，处理 2026-10-31 到期与正式发布前的安全例外。
 4. 自然到期样本具备后补人工复验、录屏索引和签字；人工证据完成后安排 M9 容量、性能、eval、恢复演练与交付包。
