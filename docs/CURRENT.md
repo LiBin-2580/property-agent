@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.171
+version: 1.131.172
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -24,7 +24,7 @@ related_documents:
 
 ## 状态速览
 
-- **当前焦点**：P016 B05 Phase 2 的 14.b 账单趋势查询；负责人功能/视觉验收已通过，实现、定向验证与独立 Review 已完成。当前执行完整验证、安全扫描及 PR 交付门禁，详见 P016 Roadmap。
+- **当前焦点**：P016 B05 Phase 2 的 14.b 账单趋势查询已于 2026-10-13 通过 PR #61 合并至 main；后续 Candidate 按 P016 Roadmap 和单独授权推进。
 - **业务进度**：M1～M7 及 P009/P010/P011、P014 已归档；P016 B01～B04 已关闭。B02/B04 于 2026-10-13 经核验并按负责人本轮指令收口；Deferred 不计交付，C05 页面功能验收未单独记录的限制保留。
 - **当前阻塞与下一步**：见下两节；P012 范围、P013 正式证据和人工复验仍待处理。
 - **负责人**：李彬负责产品/架构/最终验收；曾旭辉负责纵向功能及独立 Review。具体任务归属见现有计划。
@@ -33,7 +33,6 @@ related_documents:
 
 | 未关闭事项 | 影响与入口 |
 |---|---|
-| P016 B05 Phase 2 14.b 合并门禁 | 负责人验收已通过；完整验证、安全扫描、另一名成员 PR Review 与 CI 尚待完成；见 [P016 Roadmap](plans/active/P016-admin-api-implementation-roadmap.md#b05-phase-2--14b-执行记录2026-10-13) |
 | P012 移动端与三端收口范围 | 未确认的 UI-8/9 已归档，相关登录及业主/维修 H5 未实施/验收；见 [P012](plans/active/P012-trusted-ai-visual-system-migration.md) |
 | P013 正式微信录屏与元数据 | 正式录屏按负责人决定延期，未补齐前不归档；PR #50 与 ADR-017 已完成既有 Review/合并；见 [P013](plans/active/P013-owner-repair-miniapp.md) |
 | P013 安全例外清零 | 既有包级/漏洞例外到期日为 2026-10-31，且正式发布前须清零；见 [ADR-017](decisions/ADR-017-dcloud-build-security-exceptions.md) |
@@ -43,7 +42,7 @@ related_documents:
 
 ## 下一步
 
-1. 完成 14.b 全量验证与安全扫描，创建 PR 并等待另一名成员 Review 和 CI；门禁通过后合并。14.d/15.b 需另行授权。B02 C08、B03 05.b/18/19.b、B04 Intent/热门分析等继续 Deferred，不计交付。
+1. B05 Phase 2 的 14.b 已通过 PR #61 合并；14.d/15.b 及后续能力需按路线图另行授权。B02 C08、B03 05.b/18/19.b、B04 Intent/热门分析等继续 Deferred，不计交付。
 2. 确认 P012 移动端/三端最终范围，再安排相关实现；不恢复未获批准的 UI-8/9。
 3. 按负责人安排恢复 P013 七段正式录屏及元数据，处理 2026-10-31 到期与正式发布前的安全例外。
 4. 自然到期样本具备后补人工复验、录屏索引和签字；人工证据完成后安排 M9 容量、性能、eval、恢复演练与交付包。
@@ -55,7 +54,7 @@ related_documents:
 | P012 三端视觉范围与收口 | [P012 ExecPlan](plans/active/P012-trusted-ai-visual-system-migration.md) |
 | P013 小程序正式证据与发布前门禁 | [P013 ExecPlan](plans/active/P013-owner-repair-miniapp.md) |
 | P015 已确认的 Gap Review 基线 | [P015 基线](plans/active/P015-admin-api-gap-review.md)；Candidate 的现时实施状态查 P016 |
-| P016 Candidate/Batch/Phase、B02/B04 已收口与 B05 Phase 2 14.b | [P016 Roadmap](plans/active/P016-admin-api-implementation-roadmap.md) |
+| P016 Candidate/Batch/Phase、B02/B04 收口与 B05 Phase 2 14.b 完成状态 | [P016 Roadmap](plans/active/P016-admin-api-implementation-roadmap.md) |
 
 ## 接手提示
 
@@ -63,8 +62,3 @@ related_documents:
 2. 根据用户目标读取上表对应计划、代码/测试/契约与必要权威章节，复用未变化的 Review、Readiness 和授权；不从历史快照恢复当前任务状态。
 3. 要查历史验证、阶段授权或已关闭阻塞时，再看[2026-10-12 快照](history/2026-10-12-current.md)、相关计划与 PR/CI；Git 状态以实时查询为准。
 4. 本地日志、截图和一次性测试产物按 [README 目录约定](../README.md#目录与产物)保存；有长期审查价值的材料按 [Review 目录约定](reviews/README.md)留存。
-
-
-## P016 B05 14.b 当前入口（2026-10-13）
-
-负责人隔离环境功能/视觉验收已通过；实现、自动验证及独立代码 Review 已完成。当前正执行合并前全量/安全门禁；尚未 Commit/Push/创建 PR/Merge。测试入口见 [P016 Roadmap](plans/active/P016-admin-api-implementation-roadmap.md#b05-phase-2--14b-执行记录2026-10-13)。14.d/15.b 未授权。

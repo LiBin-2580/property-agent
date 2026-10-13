@@ -356,7 +356,7 @@ Message 原文、Payment、PaymentAdjustment、已确认 Bill 计算快照、Wor
 #### P016-B04 客服转工单事务边界（23.c D1～D4，设计已批准，未实施）
 
 - customerservice编排经workorder.api.ManualWorkOrderCreationPort及同目录类型安全命令调用人工建单共同核心；不引用内部Repository/DTO/Controller，不调用Agent私有建单。workorder持有来源表与来源只读投影，无反向模块依赖；真实Modulith验证归实施门禁。
-- 分支/错误优先级唯一引用[23.c 唯一分支决策表](../tasks/P016-B04-23c-conversation-to-work-order.md#43-唯一分支决策表d2)，规范化按PRD BR-038；完整请求hash包含operation/conversation/source及四字段，来源hash仅固定四字段。category缺省内部null、显式null400，Backend不trim。人工初始工单及后续分类/风险沿B01，不改L1/L2/L3。
+- 分支/错误优先级唯一引用[23.c 唯一分支决策表](../tasks/completed/P016-B04-23c-conversation-to-work-order.md#43-唯一分支决策表d2)，规范化按PRD BR-038；完整请求hash包含operation/conversation/source及四字段，来源hash仅固定四字段。category缺省内部null、显式null400，Backend不trim。人工初始工单及后续分类/风险沿B01，不改L1/L2/L3。
 - 外层READ_COMMITTED单property_app事务，人工端口Spring代理MANDATORY；锁序幂等行→Conversation FOR UPDATE→ACTIVE Owner FOR SHARE→Unit/有效Binding→工单/来源写入。B2重放不走新建资格；B4～B8按唯一表检查。会话锁在创建前串行同源，数据库唯一兜底，不能先建单再捕获唯一异常继续写。
 - 工单、STAFF CREATED时间线、来源、AuditEventService.append、成功幂等envelope及同步事件同事务；WorkOrderCreatedEvent只首次发布，同步TimeoutScan登记和BEFORE_COMMIT Agent Run登记均加入外层，任一失败全回滚。不采用REQUIRES_NEW/异步建单或事务内外部I/O；重放/同源返回不重复审计或Run/Task。独立清理短事务可REQUIRES_NEW，不属于业务成功原子链。
 - conversation_work_order_source字段：可信tenant_id/community_id、work_order_id/conversation_id/source_message_id、source_sender_type、fingerprint_version=1、initial_request_hash（64位小写hex）、created_by/created_at，均非空。PK(tenant,community,workOrder)，UNIQUE(tenant,community,sourceMessage)，索引(tenant,community,conversation,createdAt,workOrder)。永久首次指纹，不保存phone/正文/rawKey。

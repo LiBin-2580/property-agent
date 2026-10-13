@@ -274,7 +274,7 @@ related_documents:
 #### PAGE-CS-002 B04 转工单入口
 
 - 仅OPEN/WAITING_STAFF显示新的人工转单入口；HUMAN_TAKEOVER/PAUSED不阻止。源选择器仅本会话OWNER/STAFF消息，员工核对B01字段，表单沿B01 trim；category省略与空串独立，禁止发送显式null。不从自然语言/Agent建议自动填全或提交。
-- 请求与冲突遵守[23.c 唯一分支决策表](../tasks/P016-B04-23c-conversation-to-work-order.md#43-唯一分支决策表d2)。提交中禁重复；结果不明时保持原Key/载荷安全重试，不自动换Key；未过期历史成功允许状态/绑定变化但仍检查当前权限。409 IDEMPOTENCY_CONFLICT或DUPLICATE_KEY保留输入供核对，STATE_CONFLICT刷新状态后停止提交；无权对象不显示历史快照/工单ID。
+- 请求与冲突遵守[23.c 唯一分支决策表](../tasks/completed/P016-B04-23c-conversation-to-work-order.md#43-唯一分支决策表d2)。提交中禁重复；结果不明时保持原Key/载荷安全重试，不自动换Key；未过期历史成功允许状态/绑定变化但仍检查当前权限。409 IDEMPOTENCY_CONFLICT或DUPLICATE_KEY保留输入供核对，STATE_CONFLICT刷新状态后停止提交；无权对象不显示历史快照/工单ID。
 - 成功显示工单号与来源会话/消息入口；刷新后从workOrderSources持久列表回源，relatedObjects.workOrderIds取同一来源事实。管理工单详情显示可空source；旧工单无来源显示无来源，不回填。不扩业主/维修端响应。
 - OpenAPI增量字段可选以兼容旧进程与23.b历史快照；当前升级详情返回source对象或null、workOrderSources数组（无关联为空）。客户端对缺字段安全兼容，不能把缺字段/失败伪装成已验证持久来源；必要时重新GET详情。
 

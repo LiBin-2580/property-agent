@@ -15,9 +15,10 @@ description: 需求、流程、业务规则、API、Agent 边界、验收或追�
 4. 把未解决问题分为：
    - Blocking：会改变权限、数据库/隔离、状态机、外部接口、Agent 写操作、资金语义或核心验收，必须先取得负责人决定。
    - 低风险实现假设：不改变产品含义、权限和范围；可给出保守做法并记录，不为此重复请求确认。
-5. 需求变化先更新 PRD，再按实际影响传播到页面、Domain Model、System Design、API、Agent、Quality、Traceability 和计划。其他事实类型按 document-map.md 的权威顺序传播。无实际影响的文档不改。
-6. Coding Readiness 只用于核心业务实现前的就绪检查，不用于纯文案、治理规则维护或 Spec/文档评审本身。对范围未变化且结论有效的既有功能，引用并复用原结论；只有新范围或相关事实变化时才重查受影响项。
+5. 仅传播实际受影响的唯一事实来源：需求变化更新 PRD，并按实际影响同步页面、Domain Model、System Design、API、Agent 或 Quality；只有需求、验收或测试覆盖关系改变才更新 Traceability；仅在焦点、阻塞、范围或下一步变化时更新 CURRENT。Bug 修复符合原有契约时只改代码和测试；公开 API 变化同步 OpenAPI、生成 Client、实现和相关测试；其他规则按 document-map.md 落点维护。无语义影响的文档不改。
+6. 就绪核查按 references/coding-readiness.md 分级：Level A 不走完整检查，Level B 只确认目标、既有规则/权限/契约、实际范围和验证，Level C 核查适用的高风险事实与门禁。范围未变且结论有效时复用原证据；纯文案/治理规则或 Spec 评审不机械重走功能级检查。
 7. Coding Ready 只说明设计与门禁满足，不等同于用户授权实施、Commit、Push、建 PR 或 Merge。用户只要求分析、设计或 Spec Review 时，停在该阶段。
+8. 不因文件数、接口数、耗时或普通文案/字段变化自动新建 Spec、ExecPlan、Review、evidence 或启动完整 Coding Readiness。复用用户请求、既有 Batch/ExecPlan 和未变化的有效证据；按 docs/PLANS.md 与风险只补足确有独立设计、交接或审计价值的记录。
 
 ## 输出
 

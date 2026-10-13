@@ -19,26 +19,17 @@
 | 重大决策原因 | `docs/decisions/*.md` |
 | 已交付用户变化 | `CHANGELOG.md` |
 
-## 完成依赖
+## 按需依赖
 
-    Project Context
-    → V1 PRD
-    → Product Design + Domain Model
-    → System Design
-    → API Contract
-    → AI Agent Spec
-    → Quality Spec
-    → Traceability Matrix
-    → Delivery Plan
-    → Feature Spec / ExecPlan
-    → 代码、测试和 Migration
-    → CURRENT / CHANGELOG
-
-Product Design 和 Domain Model 可以并行，但必须互相校准。页面操作必须符合状态机，状态转换必须存在页面、API、后台任务或 Agent 入口。
+这张表不是每次变更必须逐份经过的流水线。先定位用户目标和唯一事实来源，再按真实语义依赖读取或修改下游文档；复用未变化的事实。Product Design 与 Domain Model 在行为/状态同时变化时互相校准。只有实际新增或改变的页面操作、状态转换、API、数据结构或 Agent 行为才需要对应传播。
 
 ## 变更传播
 
-- 需求变化：PRD → Product Design / Domain Model → System Design / API / Agent → Quality → Traceability → Plan → Code。
-- 状态机变化：Domain Model → Product Design → API → Agent → Tests。
-- API 变化：PRD 或 Feature Spec → Domain Model → OpenAPI → 生成类型或 Mock → 实现 → 契约测试。
-- 重大技术选择：Decision → System Design → ExecPlan → Code。
+- Bug 修复且符合原契约：实现与相关测试；无需改产品文档。
+- 需求/业务规则变化：更新对应 PRD 或 Domain 唯一来源，并只同步实际改变的页面、接口、存储、Agent、质量验收与测试。
+- 状态机变化：更新 Domain Model，并同步受影响的页面入口、API/Agent 操作和状态测试。
+- 公开 API 变化：OpenAPI → 生成 Client → 实现 → 相关契约/行为测试；PRD、Domain、Quality、Traceability 仅在各自事实确实改变时更新。
+- Migration 变化：新增 Migration 与必要的不变量/存量兼容说明、数据库验证；不重写不相关契约。
+- Agent 边界变化：更新受影响的 Agent Spec 与工具/API 权限测试。
+- Traceability 仅在需求、验收或测试覆盖映射改变时更新；CURRENT 仅在焦点、阻塞或下一步改变时更新；CHANGELOG 仅记已交付的用户可见变化。
+- 重大技术选择按 ADR 维护；只有复杂实施或交接确有需要时再由 ExecPlan 承载。
