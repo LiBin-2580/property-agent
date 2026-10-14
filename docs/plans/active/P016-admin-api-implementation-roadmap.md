@@ -2,12 +2,12 @@
 title: 管理端 API 实施分批路线图
 plan_id: P016
 status: Active
-version: 0.9.91
+version: 0.9.92
 owner: 李彬
 reviewers:
   - 曾旭辉
 created_at: 2026-09-28
-last_updated: 2026-10-13
+last_updated: 2026-10-14
 scope:
   - 基于已 Review 通过的 P015，将保留的 P014 API Candidate 按业务域和依赖关系规划实施批次与顺序
   - 标出分类、Ready 状态、跨批次依赖、影响范围与验证重点
@@ -238,7 +238,7 @@ source_of_truth_for:
 | 27.a | 催缴任务/提醒读取与数据域裁剪、争议暂停；不补单笔发送或批量发送能力 | CollectionIntegrationTest、CollectionSecurityIntegrationTest |
 
 - Web：`npm.cmd run test --workspace @property-agent/web --registry=https://registry.npmmirror.com -- src/__tests__/billing-logic.spec.ts src/__tests__/billing-page-safety.spec.ts src/__tests__/billing-standard-generation-safety.spec.ts src/__tests__/bill-summary.spec.ts src/__tests__/collection-write-safety.spec.ts`，退出码 0，5 文件 53/53 通过。
-- Java：JDK 17，隔离 PostgreSQL 18.4/Testcontainers，执行 `./mvnw.cmd -o -Dtest=BillingIntegrationTest,BillingSecurityIntegrationTest,BillingChargeStandardIntegrationTest,BillingArrearsStatsIntegrationTest,CollectionIntegrationTest,CollectionSecurityIntegrationTest test`；退出码 0，六个测试类 99/99，Failures=0、Errors=0、Skipped=0，BUILD SUCCESS（15:17:55，耗时 1 分 47 秒）；已逐类核对本轮 Surefire XML。日志 `temp/P016-B05/phase1/java-regression.log`。Docker 不可用时不得把跳过写作通过；本轮已启动 Docker Desktop，未停止既有服务或操作演示库。
+- Java：JDK 17，隔离 PostgreSQL 18.4/Testcontainers，执行 `./mvnw.cmd -o -Dtest=BillingIntegrationTest,BillingSecurityIntegrationTest,BillingChargeStandardIntegrationTest,BillingArrearsStatsIntegrationTest,CollectionIntegrationTest,CollectionSecurityIntegrationTest test`；退出码 0，六个测试类 99/99，Failures=0、Errors=0、Skipped=0，BUILD SUCCESS（15:17:55，耗时 1 分 47 秒）；已逐类核对本轮 Surefire XML。日志 `temp/P016-B05/phase1/java-regression.log`（本地临时产物，已清理）。Docker 不可用时不得把跳过写作通过；本轮已启动 Docker Desktop，未停止既有服务或操作演示库。
 - 范围限制：上述为现有自动化集成测试（真实 PostgreSQL、MockMvc 请求）与 Web 定向测试，不是部署 JAR 的真实 HTTP/性能测试，也不代表负责人页面视觉验收、B05 全批关闭或 Phase 2 放行。
 
 
