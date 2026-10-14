@@ -66,6 +66,8 @@ class CollectionSecurityIntegrationTest {
     private static final String CONTACT_A = "77777777-7777-7777-7777-777777777777";
     private static final String FINANCE_A = "aaaaaaaa-0000-0000-0000-000000000001";
     private static final String MANAGER_A = "aaaaaaaa-0000-0000-0000-000000000002";
+    private static final String STAFF_A = "aaaaaaaa-0000-0000-0000-000000000003";
+    private static final String REPAIRER_A = "aaaaaaaa-0000-0000-0000-000000000004";
 
     private static final String BILL_A = "99999999-9999-9999-9999-999999999999";
     private static final String TASK_A = "cccccccc-0001-0000-0000-000000000001";
@@ -201,6 +203,8 @@ class CollectionSecurityIntegrationTest {
                 uuid(COMMUNITY_A), uuid(TENANT_A), "A小区", "ACTIVE", "A小区", "ACTIVE");
         insertInternal(FINANCE_A, uuid(TENANT_A), uuid(COMMUNITY_A), "a-finance", "ROLE-003");
         insertInternal(MANAGER_A, uuid(TENANT_A), uuid(COMMUNITY_A), "a-manager", "ROLE-001");
+        insertInternal(STAFF_A, uuid(TENANT_A), uuid(COMMUNITY_A), "a-staff", "ROLE-002");
+        insertInternal(REPAIRER_A, uuid(TENANT_A), uuid(COMMUNITY_A), "a-repairer", "ROLE-004");
         seed.update("INSERT INTO building(id,tenant_id,community_id,name,code) VALUES(?,?,?,?,?)",
                 uuid(BUILDING_A), uuid(TENANT_A), uuid(COMMUNITY_A), "A栋", "A01");
         seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version) VALUES(?,?,?,?,?,?,0)",
@@ -348,6 +352,56 @@ class CollectionSecurityIntegrationTest {
 
         // GET Tenant B task reminders → 404（task 不存在 → 404）
         assertNotFound(authGet(finance, "/api/v1/collection-tasks/" + TASK_B + "/reminders"), "getReminders(B)");
+    }
+
+    @Test
+    void collectionReminderRecords_enforceDualDomainAndRoleGate() throws Exception {
+        Auth finance = loginInternal("a-finance");
+        String path = "/api/v1/collection-tasks/" + TASK_B + "/reminder-records";
+        MockHttpServletResponse foreign = authGet(finance, path);
+        MockHttpServletResponse random = authGet(finance,
+                "/api/v1/collection-tasks/" + UUID.randomUUID() + "/reminder-records");
+        assertEquals(404, foreign.getStatus());
+        assertEquals(404, random.getStatus());
+        JsonNode foreignBody = readJson(foreign);
+        JsonNode randomBody = readJson(random);
+        for (String field : List.of("status", "code", "type", "detail")) {
+            assertEquals(foreignBody.get(field).asText(), randomBody.get(field).asText(),
+                    "跨 Tenant 任务与随机不存在任务应返回一致 404");
+        }
+
+        Auth manager = loginInternal("a-manager");
+        assertEquals(200, authGet(manager, "/api/v1/collection-tasks/" + TASK_A + "/reminder-records").getStatus());
+        UUID otherCommunity = UUID.randomUUID();
+        UUID otherBuilding = UUID.randomUUID();
+        UUID otherUnit = UUID.randomUUID();
+        UUID otherContact = UUID.randomUUID();
+        UUID otherOwner = UUID.randomUUID();
+        UUID otherBill = UUID.randomUUID();
+        UUID otherTask = UUID.randomUUID();
+        seed.update("INSERT INTO community(id,tenant_id,name,status) VALUES(?,?,?,?)", otherCommunity,
+                uuid(TENANT_A), "同租户隔离社区", "INACTIVE");
+        seed.update("INSERT INTO building(id,tenant_id,community_id,name,code) VALUES(?,?,?,?,?)",
+                otherBuilding, uuid(TENANT_A), otherCommunity, "隔离楼", "ISO-R");
+        seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version) VALUES(?,?,?,?,?,?,0)",
+                otherUnit, uuid(TENANT_A), otherCommunity, otherBuilding, "ISO-R-101", 60.00);
+        seed.update("INSERT INTO owner_contact(id,tenant_id,community_id,name,phone,version) VALUES(?,?,?,?,?,0)",
+                otherContact, uuid(TENANT_A), otherCommunity, "隔离业主", "13800009998");
+        seed.update("INSERT INTO owner_account(id,tenant_id,community_id,contact_id,phone,password_hash,status,version)"
+                        + " SELECT ?,?,?,?,'13800009998',password_hash,'ACTIVE',0 FROM owner_account WHERE id=?",
+                otherOwner, uuid(TENANT_A), otherCommunity, otherContact, uuid(OWNER_A));
+        seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,period_start,period_end,due_date,status,confirmed_at,version)"
+                        + " VALUES(?,?,?,?,?,'PROPERTY_FEE',100,0,100,'2026-01-01','2026-01-31','2026-02-15','CONFIRMED_UNPAID',NOW(),0)",
+                otherBill, uuid(TENANT_A), otherCommunity, otherUnit, "BILL-OTHER-REMINDER");
+        seed.update("INSERT INTO collection_task(id,tenant_id,community_id,bill_id,unit_id,owner_account_id,status,current_stage,version,created_at,updated_at)"
+                        + " VALUES(?,?,?,?,?,?,'ACTIVE',1,0,NOW(),NOW())",
+                otherTask, uuid(TENANT_A), otherCommunity, otherBill, otherUnit, otherOwner);
+        assertEquals(404, authGet(manager, "/api/v1/collection-tasks/" + otherTask + "/reminder-records").getStatus());
+
+        for (String username : List.of("a-staff", "a-repairer")) {
+            assertEquals(403, authGet(loginInternal(username), "/api/v1/collection-tasks/" + TASK_A + "/reminder-records").getStatus());
+        }
+        assertEquals(403, authGet(loginOwner("13800000001"), "/api/v1/collection-tasks/" + TASK_A + "/reminder-records").getStatus());
     }
 
     // =====================================================================

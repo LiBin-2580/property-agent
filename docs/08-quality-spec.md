@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.53
+version: 1.4.54
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-10-13
+last_updated: 2026-10-14
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - Definition of Done 与质量门禁
@@ -541,6 +541,13 @@ AgentControl 的客服 Agent PAUSED 覆盖全部目标 cohort 是 D26 的预期�
 - 真实 PostgreSQL 校验 dueDate 到查询时上海自然日的逾期天数，以及第 1/6/7/14/15/29/30 天阶段边界；已缴、取消、未到期和零余额不计入。列表、total、四阶段计数使用同一完整筛选集与一致性快照，分页不改变计数；最少/最多天数非法组合返回 400。
 - 催缴任务按 createdAt 上海自然日含两端过滤，账单号/房屋编号关键词 trim、大小写不敏感、%/_/转义符按字面匹配，空白等于不筛选；total 与 items 同谓词、createdAt/id 稳定分页、状态与房屋可组合。不得按业主姓名搜索或把逾期阶段称作 Agent 风险等级。
 - TEST-SEC-14D 覆盖 ROLE-001/003、未认证及无权角色、跨 Tenant/Community 的列表和聚合隔离。前端验证筛选参数、重置、分页、加载/空/失败/重试和旧请求抑制。负责人页面视觉验收单独记录；合并前仍需完整质量门禁、CI 和独立代码 Review。
+
+## TEST-COL-15B：任务提醒记录查询与事实语义
+
+- 真实 PostgreSQL 验证七种既有状态、全部/单状态过滤、上海创建日起止日含两端及右边界排除、空记录、分页、稳定排序和完整匹配集 SENT/FAILED/RETRY 计数；状态、倒置日期、非法分页拒绝。节点失败后重试成功覆盖原记录，不计历史尝试次数。
+- SENT/FAILED/RETRY 均不得被解释成已送达；历史 SENT 没有消息关联，不保证实际消息创建，界面明确它是系统记录状态。真实存储没有可靠回执时返回 UNAVAILABLE。Mock 通知成功不作为外部送达证据。催缴函发送返回空消息 ID 时须用真实 PostgreSQL 验证发送失败、草稿不变及 sentAt 为空，既有非空消息 ID 成功路径保留。兼容旧提醒数组接口，详情及查询的阶段字段与生成 Client 一致。
+- ROLE-001/003 允许，未认证及 ROLE-002/004/005 拒绝；跨 Tenant、同 Tenant 不同 Community 的任务与随机不存在任务均不得泄露记录或计数，使用 application_role 与 FORCE RLS 的隔离测试。
+- 前端行为测试覆盖参数、筛选、重置、分页、加载/空/错误/重试、真实状态标签、详情切换与关闭后的旧响应抑制；执行受影响模块回归、typecheck/lint/build、OpenAPI 与生成 Client 一致性。负责人页面功能/视觉验收与独立代码 Review 分别记录，合并前仍须完整 verify、verify:security 及 CI。人工沟通关联依赖 14.f，不以虚构数据补验收。
 
 - 2026-10-12：开发治理效率修订（v1.4.51）：明确开发/功能/PR 三阶段验证，追踪与人工验收按实际影响触发；关闭23.c质量阻塞并同步已完成验收；保留 CI 全量门禁及高风险隔离、并发、安全验证。
 - 2026-10-13：收口旧规则（v1.4.52）：E2E 按关键流程/专项/里程碑触发，普通增量只验证受影响范围；保留 Agent 专项、真实数据库安全验证与 CI 完整门禁。

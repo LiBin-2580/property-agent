@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.176
+version: 1.131.178
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-10-13
+last_updated: 2026-10-14
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - 当前焦点、阻塞和下一步
@@ -24,7 +24,7 @@ related_documents:
 
 ## 状态速览
 
-- **当前焦点**：P016 B05 Phase 3 的 14.d 已按负责人确认口径实施，独立 Review 和本地完整 `verify` 通过；ADR-023 查询计划证据（`docs/reviews/P016-B05-14d/query-plan-evidence.md`）与 `verify:security`（本地临时安装锁定版 `osv-scanner`/`gitleaks`）已补齐，负责人页面功能/视觉验收已完成（清单见 `docs/reviews/P016-B05-14d/page-acceptance-checklist.md`）；已通过 PR #63 合并至 main（merge `7bafabe`，远端 CI 双绿）。14.b 已于 2026-10-13 通过 PR #61 合并至 main。
+- **当前焦点**：P016 B05 Phase 3 的 15.b 当前可实现切片已完成编码、自动化和独立 Review（2026-10-14）；提醒发送状态筛选/分页/计数与前后端已接通，无可靠回执时送达不可获取，历史 SENT 只表示系统记录状态；催缴函空消息误标保护已修复。**负责人页面功能/视觉验收 PASS（2026-10-14），当前实施范围交付就绪**，交付收尾与 PR/CI 进行中；人工沟通摘要留待 14.f 可信关联。14.b/14.d 已合并并复用。当前证据与剩余验收见 P016 的 15.b 实施记录及 [Review](reviews/P016-B05-15b/implementation-review.md)。
 - **业务进度**：M1～M7 及 P009/P010/P011、P014 已归档；P016 B01～B04 已关闭。B02/B04 于 2026-10-13 经核验并按负责人本轮指令收口；Deferred 不计交付，C05 页面功能验收未单独记录的限制保留。
 - **当前阻塞与下一步**：见下两节；P012 范围、P013 正式证据和人工复验仍待处理。
 - **负责人**：李彬负责产品/架构/最终验收；曾旭辉负责纵向功能及独立 Review。具体任务归属见现有计划。
@@ -42,7 +42,7 @@ related_documents:
 
 ## 下一步
 
-1. B05 Phase 3 的 14.d 已通过本地完整 `verify` 与独立差量 Review；跨模块只读查询窄例外由负责人按 ADR-023 确认。ADR-023 查询计划证据（隔离 PostgreSQL 500 条模拟任务 `EXPLAIN (ANALYZE, BUFFERS)`：count 0.637ms / page 0.628ms，单次合成数据仅作基线）与 `verify:security`（osv-scanner v2.5.0 / gitleaks v8.30.1，本地临时安装于 `temp/`，退出码 0）均已补齐；负责人页面验收已于 2026-10-13 完成；已通过 PR #63 合并至 main（远端 CI 双绿）。15.b 及后续能力未授权，不提前实施。B02 C08、B03 05.b/18/19.b、B04 Intent/热门分析等继续 Deferred，不计交付。
+1. B05 Phase 3 的 15.b 负责人页面功能/视觉验收已于 2026-10-14 PASS，当前查询切片交付就绪；完整 `verify`（Java 1043/1043、Web 346/346、小程序 38/4 跳过、Python 130/130）与 `verify:security` 均退出码 0；交付收尾正在执行 Commit/Push/PR 与远端 CI，**Merge 待负责人进一步确认**。人工沟通留待 14.f；下一候选为 Phase 4 的 16.c，不自动实施。B02 C08、B03 05.b/18/19.b、B04 Intent/热门分析等继续 Deferred，不计交付。
 2. 确认 P012 移动端/三端最终范围，再安排相关实现；不恢复未获批准的 UI-8/9。
 3. 按负责人安排恢复 P013 七段正式录屏及元数据，处理 2026-10-31 到期与正式发布前的安全例外。
 4. 自然到期样本具备后补人工复验、录屏索引和签字；人工证据完成后安排 M9 容量、性能、eval、恢复演练与交付包。
@@ -54,7 +54,7 @@ related_documents:
 | P012 三端视觉范围与收口 | [P012 ExecPlan](plans/active/P012-trusted-ai-visual-system-migration.md) |
 | P013 小程序正式证据与发布前门禁 | [P013 ExecPlan](plans/active/P013-owner-repair-miniapp.md) |
 | P015 已确认的 Gap Review 基线 | [P015 基线](plans/active/P015-admin-api-gap-review.md)；Candidate 的现时实施状态查 P016 |
-| P016 Candidate/Batch/Phase、B02/B04 收口与 B05 Phase 3 14.d 进行状态 | [P016 Roadmap](plans/active/P016-admin-api-implementation-roadmap.md) |
+| P016 Candidate/Batch/Phase、B02/B04 收口与 B05 Phase 3 15.b 验收状态 | [P016 Roadmap](plans/active/P016-admin-api-implementation-roadmap.md) |
 
 ## 接手提示
 

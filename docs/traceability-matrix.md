@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.52
+version: 1.1.53
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-10-13
+last_updated: 2026-10-14
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
@@ -133,7 +133,7 @@ related_documents:
 | FR-COL-001 | BR-001、INV-011 | PAGE-COL-001、FLOW-006 | ENTITY-COL-001、STATE-COL-001 | listCollectionTasks、getCollectionTask | AGENT-003（扫描为 Java Worker；任务维护为系统行为） | AC-017 | TEST-COL-001 | Ready |
 | FR-COL-002 | BR-001、INV-008 | PAGE-COL-001 | ENTITY-COL-001、STATE-COL-001 | listCollectionTasks、listReminders | 不适用（确定性防重） | AC-017、AC-030 | TEST-COL-001、TEST-COL-007 | Ready |
 | FR-COL-003 | BR-016、INV-010 | PAGE-COL-001、PAGE-OWN-003、FLOW-006 | ENTITY-COL-001、STATE-COL-001 | agentSendReminder、skipReminder、listReminders | AGENT-003（L1 兜底发送）；send-reminder（默认 Worker 执行，双入口） | AC-017、AC-030 | TEST-COL-007 | Ready |
-| FR-COL-004 | BR-001 | PAGE-COL-001 | ENTITY-COL-001 | listReminders、getCollectionTask | 不适用 | AC-017、AC-030 | TEST-COL-007 | Ready |
+| FR-COL-004 | BR-001 | PAGE-COL-001 | ENTITY-COL-001 | listReminders、getCollectionTask、queryCollectionReminderRecords | 不适用 | AC-017、AC-030 | TEST-COL-007、TEST-COL-15B | Ready |
 | FR-COL-005 | BR-015 | PAGE-COL-001、PAGE-OWN-003、FLOW-006 | ENTITY-COL-002、STATE-PROM-001 | agentRecordPromise、listPaymentPromises、listOwnerPaymentPromises | AGENT-003（L1 承诺记录 + 原对话确定性确认）；record-payment-promise | AC-018 | TEST-COL-002、TEST-COL-008、TEST-SM-007 | Ready（P010-15 公开 Payment 原子成功/回滚回归通过；自然样本人工复验 Pending） |
 | FR-COL-006 | BR-025、INV-010 | PAGE-COL-001、FLOW-006 | ENTITY-COL-003、STATE-DSP-001 | agentPauseDispute、listServiceDisputes、getServiceDispute | AGENT-003（L1 争议暂停）；pause-collection-dispute | AC-019、AC-035 | TEST-COL-003、TEST-COL-008、TEST-SM-008 | Ready |
 | FR-COL-007 | BR-016、INV-010 | PAGE-COL-001 | ENTITY-COL-003、STATE-DSP-001 | getServiceDispute、listReminders | AGENT-003（暂停期间写工具拒绝） | AC-019 | TEST-COL-003 | Ready |

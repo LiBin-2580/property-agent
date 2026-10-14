@@ -56,14 +56,22 @@ public interface CollectionTaskService {
 
     record ReminderBrief(
             UUID id,
+            Integer sequence,
+            Integer scheduledDay,
             Integer stage,
             String templateId,
             String content,
             String status,
             Instant sentAt,
-            String skipReason
+            String skipReason,
+            String channel,
+            Instant createdAt,
+            String deliveryStatus
     ) {
     }
+
+    record ReminderPage(long offset, long limit, long total,
+                        List<ReminderBrief> items, long sentCount, long failedCount, long retryCount) { }
 
     record PromiseBrief(
             UUID id,
@@ -83,4 +91,7 @@ public interface CollectionTaskService {
     }
 
     CollectionTaskDetail getDetail(UUID taskId);
+
+    ReminderPage queryReminders(UUID taskId, String status, LocalDate createdFrom,
+                                LocalDate createdTo, long offset, int limit);
 }

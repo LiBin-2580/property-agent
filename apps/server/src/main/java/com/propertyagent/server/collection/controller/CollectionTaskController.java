@@ -45,4 +45,15 @@ public class CollectionTaskController {
     public java.util.List<CollectionTaskService.ReminderBrief> listReminders(@PathVariable UUID taskId) {
         return service.getDetail(taskId).reminders();
     }
+
+    @GetMapping("/{taskId}/reminder-records")
+    public CollectionTaskService.ReminderPage queryReminderRecords(
+            @PathVariable UUID taskId,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate createdFrom,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate createdTo,
+            @RequestParam(defaultValue = "0") long offset,
+            @RequestParam(defaultValue = "20") int limit) {
+        return service.queryReminders(taskId, status, createdFrom, createdTo, offset, limit);
+    }
 }
