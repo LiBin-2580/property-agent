@@ -21,7 +21,7 @@ related_documents:
 - 计划采集：先对该 Community 的三张表执行 `ANALYZE` 刷新统计（避免 stale 统计把行数估算压成 1 而得出误导性计划形状），再用 `application_role`（非 superuser，避免 RLS 假阳性）在同一事务内 `set_config` 设置可信 `app.tenant_id`/`app.community_id`，对 count 与 page 两条 SQL 执行 `EXPLAIN (ANALYZE, BUFFERS)`。
 - SQL 与 `CollectionTaskSearchRepository.search` 的谓词一致：`collection_task t JOIN bill b ON b.id=t.bill_id JOIN property_unit u ON u.id=t.unit_id`，`t.tenant_id/community_id` + `t.status` + `(b.no ILIKE :kw ESCAPE '!' OR u.name ILIKE :kw ESCAPE '!')`，page 追加 `ORDER BY t.created_at DESC, t.id DESC LIMIT/OFFSET`。
 
-原始日志：`temp/P016-B05/phase3/explain-test-analyzed.log`（本次，含 ANALYZE）与 `explain-test.log`（首次，未 ANALYZE）。
+原始日志为本地临时产物 `temp/P016-B05/phase3/explain-test-analyzed.log`（本次，含 ANALYZE）与 `explain-test.log`（首次，未 ANALYZE）；二者默认不跟踪、已随任务清理。下方已完整摘录计划与耗时，复现命令见文末。
 
 ## 采集结果（ANALYZE 后）
 

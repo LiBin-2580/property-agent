@@ -29,7 +29,7 @@ scope: 14.d 契约、生成 Client、Java 查询与权限、Vue 交互、自动�
 ## 后续独立补证（2026-10-13 20:37）
 
 - 该记录由接手续办者补充，**不是上述独立 Reviewer 新一轮签字或负责人页面验收**。修正 500 条模拟数据的唯一账期冲突后，使用本机 `D:/JAVA/JDK_17`、隔离 PostgreSQL 18.4 Testcontainers 执行 `CollectionIntegrationTest#listCollectionTasks_explainOnFiveHundredSyntheticTasks`，退出码 `0`，1/1 PASS；API 筛选结果 `total=500`、第一页 `items=20`。
-- 使用测试 `application_role` 和 Tenant/Community 会话域执行 `EXPLAIN (ANALYZE, BUFFERS)`：500 条任务场景的 `count` 执行 `28.712 ms`，分页 `28.838 ms`，记录了 Nested Loop/Index Scan、buffers 与 RLS 条件。完整原始记录：`temp/P016-B05/phase3-explain-jdk17.log`（本地临时证据，默认不跟踪）。这是一次隔离合成数据测量，不等于生产 SLO、并发负载或更大规模保证；若后续实测数据量或延迟不达标，应单独做执行计划优化评估。
+- 使用测试 `application_role` 和 Tenant/Community 会话域执行 `EXPLAIN (ANALYZE, BUFFERS)`：500 条任务场景的 `count` 执行 `28.712 ms`，分页 `28.838 ms`，记录了 Nested Loop/Index Scan、buffers 与 RLS 条件。完整原始记录为本地临时日志 `temp/P016-B05/phase3-explain-jdk17.log`（默认不跟踪，已随任务清理）。这是一次隔离合成数据测量，不等于生产 SLO、并发负载或更大规模保证；若后续实测数据量或延迟不达标，应单独做执行计划优化评估。
 - 一次中间重试因终端默认 JDK 8 而编译失败，改用 JDK 17 后通过；首次 SQL 样本失败为同一房屋重复账期触发 `uk_bill_active_period`，已通过给每张账单使用不同模拟房屋避免。此项属于测试数据/执行环境问题，不作为产品回归缺陷。
 
 ### 20:50 追加（实施方，同一 14.d 范围，非 Reviewer 结论）
