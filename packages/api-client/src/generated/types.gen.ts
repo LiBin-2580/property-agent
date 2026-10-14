@@ -1583,7 +1583,7 @@ export type CollectionTaskStatus = 'ACTIVE' | 'PAUSED' | 'COMPLETED' | 'CANCELLE
 /**
  * DRAFT_LETTER 为 DAY_30 催缴函草稿已生成待审批状态（FR-COL-009、AI Agent Spec §8.4）；审批通过发送后进入 SENT，人工跳过进入 SKIPPED。
  */
-export type ReminderStatus = 'PENDING' | 'SENT' | 'SKIPPED' | 'FAILED' | 'DRAFT_LETTER';
+export type ReminderStatus = 'PENDING' | 'SENDING' | 'SENT' | 'SKIPPED' | 'FAILED' | 'RETRY' | 'DRAFT_LETTER';
 
 export type ReminderRecord = {
     id: string;
@@ -1600,6 +1600,38 @@ export type ReminderRecord = {
     sentAt?: string | null;
     status: ReminderStatus;
     skipReason?: string | null;
+    /**
+     * 兼容既有 Java 提醒阶段字段，与 scheduledDay 相同
+     */
+    stage?: number;
+    /**
+     * 持久化的发送渠道，不据此推断送达
+     */
+    channel?: string;
+    /**
+     * 提醒记录创建时间
+     */
+    createdAt?: string;
+    /**
+     * 无可靠送达回执，送达状态不可获取；SENT 不等于送达成功
+     */
+    deliveryStatus?: 'UNAVAILABLE';
+};
+
+export type CollectionReminderQueryPage = PageInfo & {
+    items: Array<ReminderRecord>;
+    /**
+     * 完整匹配集中当前 SENT 的记录数
+     */
+    sentCount: number;
+    /**
+     * 完整匹配集中当前 FAILED 的记录数，非历史失败次数
+     */
+    failedCount: number;
+    /**
+     * 完整匹配集中当前 RETRY 的记录数
+     */
+    retryCount: number;
 };
 
 export type CollectionTaskResponse = {
@@ -6782,6 +6814,63 @@ export type ListRemindersResponses = {
 };
 
 export type ListRemindersResponse = ListRemindersResponses[keyof ListRemindersResponses];
+
+export type QueryCollectionReminderRecordsData = {
+    body?: never;
+    path: {
+        taskId: string;
+    };
+    query?: {
+        /**
+         * 分页偏移（稳定分页）
+         */
+        offset?: number;
+        /**
+         * 每页数量
+         */
+        limit?: number;
+        status?: ReminderStatus;
+        /**
+         * 提醒记录创建起始日（上海自然日，含当天）
+         */
+        createdFrom?: string;
+        /**
+         * 提醒记录创建结束日（上海自然日，含当天）
+         */
+        createdTo?: string;
+    };
+    url: '/collection-tasks/{taskId}/reminder-records';
+};
+
+export type QueryCollectionReminderRecordsErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type QueryCollectionReminderRecordsError = QueryCollectionReminderRecordsErrors[keyof QueryCollectionReminderRecordsErrors];
+
+export type QueryCollectionReminderRecordsResponses = {
+    /**
+     * 提醒记录分页及匹配集状态计数
+     */
+    200: CollectionReminderQueryPage;
+};
+
+export type QueryCollectionReminderRecordsResponse = QueryCollectionReminderRecordsResponses[keyof QueryCollectionReminderRecordsResponses];
 
 export type SkipReminderData = {
     body: ReminderSkipRequest;

@@ -1,13 +1,13 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.51
+  version: 1.1.52
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-10-13
+  last_updated: 2026-10-14
   last_reviewed: 2026-10-04
   source_of_truth_for:
     - HTTP API 字段与协议
@@ -22,7 +22,7 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.50
+  version: 1.1.52
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -3176,6 +3176,45 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/ReminderRecord'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /collection-tasks/{taskId}/reminder-records:
+    get:
+      operationId: queryCollectionReminderRecords
+      tags: [collection]
+      summary: 查询任务提醒记录及发送状态计数
+      description: >-
+        仅查询可信 Tenant/Community 内指定任务。日期按提醒 createdAt 的上海自然日，含起止日；
+        状态筛选、分页总数及计数使用同一完整匹配集，按 createdAt、id 倒序。
+        sentCount/failedCount 为当前 SENT/FAILED 记录数量，不是发送尝试次数或历史失败数，
+        RETRY 单独计数；一次节点失败后成功会更新原记录。SENT 表示系统记录为已发送，
+        历史记录没有可靠消息关联，无法独立核实实际消息是否创建，更不证明已读或外部送达。
+        当前无可靠送达回执，deliveryStatus 固定 UNAVAILABLE；不提供送达率。
+        人工沟通关联依赖后续 14.f，本接口不推断对话关联，也不新增发送或重试操作。
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/CollectionTaskIdParam' }
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/ReminderStatus' }
+        - name: createdFrom
+          in: query
+          description: 提醒记录创建起始日（上海自然日，含当天）
+          schema: { type: string, format: date }
+        - name: createdTo
+          in: query
+          description: 提醒记录创建结束日（上海自然日，含当天）
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: 提醒记录分页及匹配集状态计数
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CollectionReminderQueryPage' }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /collection-tasks/{taskId}/reminders/{reminderId}/skip:
     post:
@@ -6594,7 +6633,7 @@ components:
       enum: [ACTIVE, PAUSED, COMPLETED, CANCELLED]
     ReminderStatus:
       type: string
-      enum: [PENDING, SENT, SKIPPED, FAILED, DRAFT_LETTER]
+      enum: [PENDING, SENDING, SENT, SKIPPED, FAILED, RETRY, DRAFT_LETTER]
       description: DRAFT_LETTER 为 DAY_30 催缴函草稿已生成待审批状态（FR-COL-009、AI Agent Spec §8.4）；审批通过发送后进入 SENT，人工跳过进入 SKIPPED。
     ReminderRecord:
       type: object
@@ -6614,6 +6653,25 @@ components:
         sentAt: { type: [string, "null"], format: date-time }
         status: { $ref: '#/components/schemas/ReminderStatus' }
         skipReason: { type: [string, "null"] }
+        stage: { type: integer, description: 兼容既有 Java 提醒阶段字段，与 scheduledDay 相同 }
+        channel: { type: string, description: 持久化的发送渠道，不据此推断送达 }
+        createdAt: { type: string, format: date-time, description: 提醒记录创建时间 }
+        deliveryStatus:
+          type: string
+          enum: [UNAVAILABLE]
+          description: 无可靠送达回执，送达状态不可获取；SENT 不等于送达成功
+    CollectionReminderQueryPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items, sentCount, failedCount, retryCount]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/ReminderRecord' }
+            sentCount: { type: integer, minimum: 0, description: 完整匹配集中当前 SENT 的记录数 }
+            failedCount: { type: integer, minimum: 0, description: 完整匹配集中当前 FAILED 的记录数，非历史失败次数 }
+            retryCount: { type: integer, minimum: 0, description: 完整匹配集中当前 RETRY 的记录数 }
     CollectionTaskResponse:
       type: object
       required: [id, billId, status, createdAt]

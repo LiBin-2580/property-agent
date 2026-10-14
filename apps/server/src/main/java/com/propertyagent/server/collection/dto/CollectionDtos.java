@@ -43,15 +43,21 @@ public final class CollectionDtos {
 
     public record ReminderRecord(
             UUID id,
+            Integer sequence,
+            Integer scheduledDay,
             Integer stage,
             String templateId,
             String content,
             Instant sentAt,
             String status,
-            String skipReason
+            String skipReason,
+            String channel,
+            Instant createdAt,
+            String deliveryStatus
     ) { }
 
-    public record ReminderPage(long offset, long limit, long total, List<ReminderRecord> items) { }
+    public record ReminderPage(long offset, long limit, long total, List<ReminderRecord> items,
+                               long sentCount, long failedCount, long retryCount) { }
 
     public record ReminderSkipRequest(
             @NotBlank @Size(max = 500) String reason

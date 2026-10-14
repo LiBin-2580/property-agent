@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Isolation;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -79,17 +80,20 @@ public class CollectionTaskApplicationService implements CollectionTaskService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CollectionTaskDetail getDetail(UUID taskId) {
         TenantContext ctx = context();
+        searchRepository.configureScope(ctx);
         CollectionTask task = taskRepository.findById(ctx.tenantId(), taskId)
                 .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND,
                         "催缴任务不存在"));
+        if (!ctx.communityId().equals(task.getCommunityId())) {
+            throw new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "催缴任务不存在");
+        }
 
         List<ReminderBrief> reminders = reminderRepository
                 .findByTaskId(ctx.tenantId(), taskId).stream()
-                .map(r -> new ReminderBrief(r.getId(), r.getStage(), r.getTemplateId(),
-                        r.getContent(), r.getStatus(), r.getSentAt(), r.getSkipReason()))
+                .map(CollectionTaskApplicationService::reminderBrief)
                 .toList();
 
         List<PromiseBrief> promises = promiseRepository
@@ -110,6 +114,48 @@ public class CollectionTaskApplicationService implements CollectionTaskService {
                 task.getNextActionAt(), task.getCreatedAt(), task.getVersion(),
                 reminders, promises, disputes,
                 null, null, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public ReminderPage queryReminders(UUID taskId, String status, LocalDate createdFrom,
+                                       LocalDate createdTo, long offset, int limit) {
+        TenantContext ctx = context();
+        if (offset < 0 || limit < 1 || limit > 100) {
+            throw new BusinessException("INVALID_PAGINATION", HttpStatus.BAD_REQUEST, "分页参数无效");
+        }
+        Set<String> statuses = Set.of("PENDING", "SENDING", "SENT", "SKIPPED", "FAILED", "RETRY", "DRAFT_LETTER");
+        if (status != null && !statuses.contains(status)) {
+            throw new BusinessException("INVALID_STATUS", HttpStatus.BAD_REQUEST, "提醒状态无效");
+        }
+        if (createdFrom != null && createdTo != null && createdTo.isBefore(createdFrom)) {
+            throw new BusinessException("INVALID_DATE_RANGE", HttpStatus.BAD_REQUEST, "结束日期不得早于开始日期");
+        }
+        if ((createdFrom != null && (createdFrom.getYear() < 1 || createdFrom.getYear() > 9999))
+                || (createdTo != null && (createdTo.getYear() < 1 || createdTo.getYear() > 9999))) {
+            throw new BusinessException("INVALID_DATE_RANGE", HttpStatus.BAD_REQUEST, "日期超出可查询范围");
+        }
+
+        searchRepository.configureScope(ctx);
+        CollectionTask task = taskRepository.findById(ctx.tenantId(), taskId)
+                .filter(value -> ctx.communityId().equals(value.getCommunityId()))
+                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND,
+                        "催缴任务不存在"));
+        ZoneId shanghai = ZoneId.of("Asia/Shanghai");
+        Instant from = createdFrom == null ? null : createdFrom.atStartOfDay(shanghai).toInstant();
+        Instant until = createdTo == null ? null : createdTo.plusDays(1).atStartOfDay(shanghai).toInstant();
+        var result = reminderRepository.queryByTask(ctx.tenantId(), ctx.communityId(), task.getId(), status,
+                from, until, offset, limit);
+        return new ReminderPage(offset, limit, result.total(),
+                result.items().stream().map(CollectionTaskApplicationService::reminderBrief).toList(),
+                result.sentCount(), result.failedCount(), result.retryCount());
+    }
+
+    private static ReminderBrief reminderBrief(CollectionReminder reminder) {
+        Integer stage = reminder.getStage();
+        return new ReminderBrief(reminder.getId(), stage, stage, stage, reminder.getTemplateId(),
+                reminder.getContent(), reminder.getStatus(), reminder.getSentAt(), reminder.getSkipReason(),
+                reminder.getChannel(), reminder.getCreatedAt(), "UNAVAILABLE");
     }
 
     private TenantContext context() {

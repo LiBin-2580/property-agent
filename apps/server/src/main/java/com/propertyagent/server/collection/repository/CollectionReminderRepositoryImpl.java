@@ -9,16 +9,20 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 
 @Repository
 public class CollectionReminderRepositoryImpl implements CollectionReminderRepository {
 
     private final CollectionReminderMapper mapper;
     private final JdbcTemplate jdbc;
+    private final NamedParameterJdbcTemplate namedJdbc;
 
     public CollectionReminderRepositoryImpl(CollectionReminderMapper mapper, JdbcTemplate jdbc) {
         this.mapper = mapper;
         this.jdbc = jdbc;
+        this.namedJdbc = new NamedParameterJdbcTemplate(jdbc);
     }
 
     @Override
@@ -36,6 +40,57 @@ public class CollectionReminderRepositoryImpl implements CollectionReminderRepos
                 .eq(CollectionReminder::getTenantId, tenantId)
                 .eq(CollectionReminder::getTaskId, taskId)
                 .orderByAsc(CollectionReminder::getStage));
+    }
+
+    @Override
+    public ReminderQueryResult queryByTask(UUID tenantId, UUID communityId, UUID taskId, String status,
+                                           Instant createdFrom, Instant createdUntil, long offset, int limit) {
+        StringBuilder where = new StringBuilder(" FROM collection_reminder WHERE tenant_id=:tenantId"
+                + " AND community_id=:communityId AND collection_task_id=:taskId");
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("tenantId", tenantId).addValue("communityId", communityId)
+                .addValue("taskId", taskId);
+        if (status != null) {
+            where.append(" AND status=:status");
+            params.addValue("status", status);
+        }
+        if (createdFrom != null) {
+            where.append(" AND created_at>=:createdFrom");
+            params.addValue("createdFrom", java.sql.Timestamp.from(createdFrom));
+        }
+        if (createdUntil != null) {
+            where.append(" AND created_at<:createdUntil");
+            params.addValue("createdUntil", java.sql.Timestamp.from(createdUntil));
+        }
+
+        var counts = namedJdbc.queryForMap("SELECT count(*) AS total"
+                + ", count(*) FILTER (WHERE status='SENT') AS sent_count"
+                + ", count(*) FILTER (WHERE status='FAILED') AS failed_count"
+                + ", count(*) FILTER (WHERE status='RETRY') AS retry_count" + where, params);
+        params.addValue("limit", limit).addValue("offset", offset);
+        List<CollectionReminder> items = namedJdbc.query("SELECT *" + where
+                        + " ORDER BY created_at DESC, id DESC LIMIT :limit OFFSET :offset", params,
+                (rs, row) -> {
+                    CollectionReminder reminder = new CollectionReminder();
+                    reminder.setId(rs.getObject("id", UUID.class));
+                    reminder.setTenantId(rs.getObject("tenant_id", UUID.class));
+                    reminder.setCommunityId(rs.getObject("community_id", UUID.class));
+                    reminder.setTaskId(rs.getObject("collection_task_id", UUID.class));
+                    reminder.setStage(rs.getInt("stage"));
+                    reminder.setTemplateId(rs.getString("template_id"));
+                    reminder.setContent(rs.getString("content"));
+                    reminder.setStatus(rs.getString("status"));
+                    reminder.setChannel(rs.getString("channel"));
+                    reminder.setSentAt(rs.getTimestamp("sent_at") == null ? null : rs.getTimestamp("sent_at").toInstant());
+                    reminder.setSkipReason(rs.getString("skip_reason"));
+                    reminder.setCreatedAt(rs.getTimestamp("created_at").toInstant());
+                    reminder.setUpdatedAt(rs.getTimestamp("updated_at").toInstant());
+                    return reminder;
+                });
+        return new ReminderQueryResult(((Number) counts.get("total")).longValue(),
+                ((Number) counts.get("sent_count")).longValue(),
+                ((Number) counts.get("failed_count")).longValue(),
+                ((Number) counts.get("retry_count")).longValue(), items);
     }
 
     @Override

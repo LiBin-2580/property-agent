@@ -5,15 +5,22 @@ import com.propertyagent.server.collection.domain.CollectionReminder;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.time.Instant;
 
 /**
  * 催缴提醒仓库（collection 模块内部数据访问契约）。
  */
 public interface CollectionReminderRepository {
 
+    record ReminderQueryResult(long total, long sentCount, long failedCount, long retryCount,
+                               List<CollectionReminder> items) { }
+
     Optional<CollectionReminder> findById(UUID tenantId, UUID id);
 
     List<CollectionReminder> findByTaskId(UUID tenantId, UUID taskId);
+
+    ReminderQueryResult queryByTask(UUID tenantId, UUID communityId, UUID taskId, String status,
+                                    Instant createdFrom, Instant createdUntil, long offset, int limit);
 
     Optional<CollectionReminder> findByTaskIdAndStage(UUID tenantId, UUID taskId, int stage);
 

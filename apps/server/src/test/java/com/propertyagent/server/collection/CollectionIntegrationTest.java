@@ -507,6 +507,83 @@ class CollectionIntegrationTest {
         assertTrue(reminders.isArray(), "返回应为数组");
         assertTrue(reminders.size() >= 1, "TASK_1 应有 >= 1 条提醒");
         assertEquals("SENT", reminders.get(0).get("status").asText());
+        assertEquals(1, reminders.get(0).get("sequence").asInt());
+        assertEquals(1, reminders.get(0).get("scheduledDay").asInt());
+        assertEquals("OWNER_WEB", reminders.get(0).get("channel").asText());
+        assertEquals("UNAVAILABLE", reminders.get(0).get("deliveryStatus").asText());
+        assertTrue(reminders.get(0).hasNonNull("createdAt"));
+    }
+
+    @Test
+    void queryReminderRecords_filtersDatesCountsFullMatchAndValidatesInput() throws Exception {
+        Auth finance = loginInternal("a-finance");
+        UUID skipped = UUID.randomUUID();
+        UUID failed = UUID.randomUUID();
+        UUID retry = UUID.randomUUID();
+        seed.update("INSERT INTO collection_reminder(id,tenant_id,community_id,collection_task_id,stage,template_id,content,status,channel,business_key,created_at,updated_at)"
+                        + " VALUES(?,?,?,?,?,?,?,?,?,?,?::timestamptz,NOW()),(?,?,?,?,?,?,?,?,?,?,?::timestamptz,NOW()),(?,?,?,?,?,?,?,?,?,?,?::timestamptz,NOW())",
+                skipped, TENANT, COMMUNITY, TASK_1, 7, "COL-DAY7-V1", "跳过", "SKIPPED", "OWNER_WEB", "query-" + skipped, "2026-05-02T15:59:59Z",
+                failed, TENANT, COMMUNITY, TASK_1, 15, "COL-DAY15-V1", "失败", "FAILED", "OWNER_WEB", "query-" + failed, "2026-05-02T16:00:00Z",
+                retry, TENANT, COMMUNITY, TASK_1, 30, "COL-DAY30-V1", "重试", "RETRY", "OWNER_WEB", "query-" + retry, "2026-04-30T15:59:59Z");
+        seed.update("UPDATE collection_reminder SET created_at='2026-04-30T16:00:00Z'::timestamptz WHERE id=?", REMINDER_1);
+
+        JsonNode firstPage = json(mockMvc.perform(get("/api/v1/collection-tasks/" + TASK_1 + "/reminder-records")
+                        .param("offset", "0").param("limit", "2").with(auth(finance)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(4, firstPage.get("total").asInt());
+        assertEquals(1, firstPage.get("sentCount").asInt());
+        assertEquals(1, firstPage.get("failedCount").asInt());
+        assertEquals(1, firstPage.get("retryCount").asInt());
+        assertEquals(2, firstPage.get("items").size());
+        assertEquals("UNAVAILABLE", firstPage.get("items").get(1).get("deliveryStatus").asText());
+        assertEquals("SKIPPED", firstPage.get("items").get(1).get("status").asText());
+        JsonNode sentOnly = json(mockMvc.perform(get("/api/v1/collection-tasks/" + TASK_1 + "/reminder-records")
+                        .param("status", "SENT").with(auth(finance)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(1, sentOnly.get("total").asInt());
+        assertEquals("SENT", sentOnly.get("items").get(0).get("status").asText());
+        assertEquals("UNAVAILABLE", sentOnly.get("items").get(0).get("deliveryStatus").asText(),
+                "只报告送达不可获取，不推断消息送达");
+
+        JsonNode secondPage = json(mockMvc.perform(get("/api/v1/collection-tasks/" + TASK_1 + "/reminder-records")
+                        .param("offset", "2").param("limit", "2").with(auth(finance)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(4, secondPage.get("total").asInt());
+        assertEquals(1, secondPage.get("sentCount").asInt(), "计数覆盖完整匹配集，不只当前页");
+        assertEquals(2, secondPage.get("items").size());
+
+        JsonNode shanghaiDays = json(mockMvc.perform(get("/api/v1/collection-tasks/" + TASK_1 + "/reminder-records")
+                        .param("createdFrom", "2026-05-01").param("createdTo", "2026-05-02").with(auth(finance)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(2, shanghaiDays.get("total").asInt(), "上海起始日零点纳入，结束日内纳入，结束次日零点排除");
+
+        for (String status : List.of("PENDING", "SENDING", "SENT", "SKIPPED", "FAILED", "RETRY", "DRAFT_LETTER")) {
+            UUID selected = status.equals("SKIPPED") ? skipped : status.equals("FAILED") ? failed :
+                    status.equals("RETRY") || status.equals("DRAFT_LETTER") ? retry : REMINDER_1;
+            seed.update("UPDATE collection_reminder SET status=? WHERE id=?", status, selected);
+            JsonNode filtered = json(mockMvc.perform(get("/api/v1/collection-tasks/" + TASK_1 + "/reminder-records")
+                            .param("status", status).with(auth(finance)))
+                    .andExpect(status().isOk()).andReturn());
+            assertEquals(1, filtered.get("total").asInt(), "状态筛选只返回一条 " + status);
+            assertEquals(status, filtered.get("items").get(0).get("status").asText());
+        }
+        for (String[] invalid : List.of(new String[]{"status", "UNKNOWN"}, new String[]{"offset", "-1"},
+                new String[]{"limit", "101"}, new String[]{"createdFrom", "2026-05-03"},
+                new String[]{"createdTo", "2026-05-02"})) {
+            var request = get("/api/v1/collection-tasks/" + TASK_1 + "/reminder-records").with(auth(finance));
+            if (invalid[0].equals("createdFrom")) request.param("createdFrom", invalid[1]).param("createdTo", "2026-05-02");
+            else if (invalid[0].equals("createdTo")) request.param("createdFrom", "2026-05-03").param("createdTo", invalid[1]);
+            else request.param(invalid[0], invalid[1]);
+            mockMvc.perform(request).andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(get("/api/v1/collection-tasks/" + TASK_1 + "/reminder-records")
+                        .param("createdFrom", "+999999999-12-31").with(auth(finance)))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/v1/collection-tasks/" + TASK_1 + "/reminder-records")
+                        .param("createdTo", "+999999999-12-31").with(auth(finance)))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/v1/collection-tasks/" + UUID.randomUUID() + "/reminder-records")
+                        .with(auth(finance))).andExpect(status().isNotFound());
     }
 
     // =====================================================================
@@ -1418,6 +1495,32 @@ class CollectionIntegrationTest {
         Object sentAt = seed.queryForObject(
                 "SELECT sent_at FROM collection_reminder WHERE id=?", Object.class, letterReminder);
         assertNotNull(sentAt, "sentAt 应非空");
+    }
+
+    @Test
+    void letterSendExecutor_withoutOwnerConversationKeepsDraftUnsent() {
+        UUID letterReminder = UUID.randomUUID();
+        seed.update("INSERT INTO collection_reminder(id,tenant_id,community_id,collection_task_id,stage,template_id,content,status,channel,business_key,created_at,updated_at)"
+                        + " VALUES(?,?,?,?,30,'COLLECTION_LETTER_V1','正式催缴通知','DRAFT_LETTER','OWNER_WEB',?,NOW(),NOW())",
+                letterReminder, TENANT, COMMUNITY, TASK_UNIT2, "col-reminder-no-conversation-" + letterReminder);
+        Long taskVersion = seed.queryForObject("SELECT version FROM collection_task WHERE id=?", Long.class, TASK_UNIT2);
+        var context = new ApprovalActionContext(
+                null, TENANT, COMMUNITY, TASK_UNIT2, taskVersion, MANAGER_ID, null, null);
+
+        com.propertyagent.server.shared.TenantContext.set(
+                new com.propertyagent.server.shared.TenantContext(TENANT, COMMUNITY, MANAGER_ID));
+        BusinessException failure;
+        try {
+            failure = assertThrows(BusinessException.class, () -> letterSendExecutor.execute(context));
+        } finally {
+            com.propertyagent.server.shared.TenantContext.clear();
+        }
+
+        assertEquals("SEND_FAILED", failure.getCode());
+        assertEquals("DRAFT_LETTER", seed.queryForObject(
+                "SELECT status FROM collection_reminder WHERE id=?", String.class, letterReminder));
+        assertNull(seed.queryForObject(
+                "SELECT sent_at FROM collection_reminder WHERE id=?", Object.class, letterReminder));
     }
 
     // =====================================================================

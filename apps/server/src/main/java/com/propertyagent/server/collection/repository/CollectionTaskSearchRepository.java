@@ -29,10 +29,7 @@ public class CollectionTaskSearchRepository {
     public CollectionTaskPage search(TenantContext ctx, String status, UUID unitId,
                                      Instant createdFrom, Instant createdUntil, String keyword,
                                      long offset, int limit) {
-        jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class,
-                ctx.tenantId().toString());
-        jdbc.queryForObject("SELECT set_config('app.community_id', ?, true)", String.class,
-                ctx.communityId().toString());
+        configureScope(ctx);
 
         StringBuilder fromWhere = new StringBuilder("""
                  FROM collection_task t
@@ -84,5 +81,12 @@ public class CollectionTaskSearchRepository {
                         rs.getTimestamp("created_at").toInstant(),
                         rs.getLong("version")));
         return new CollectionTaskPage(offset, limit, total == null ? 0 : total, items);
+    }
+
+    public void configureScope(TenantContext ctx) {
+        jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class,
+                ctx.tenantId().toString());
+        jdbc.queryForObject("SELECT set_config('app.community_id', ?, true)", String.class,
+                ctx.communityId().toString());
     }
 }

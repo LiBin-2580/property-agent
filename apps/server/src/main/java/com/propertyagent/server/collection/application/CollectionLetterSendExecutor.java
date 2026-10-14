@@ -21,7 +21,7 @@ import java.util.UUID;
 /**
  * COLLECTION_LETTER_SEND 审批执行器（M7-5）。
  *
- * <p>校验 DRAFT_LETTER 存在 + 未暂停 + 仍欠费 → 更新为 SENT → 发送通知。</p>
+ * <p>校验 DRAFT_LETTER 存在 + 未暂停 + 仍欠费 → 写入业主消息成功后更新为 SENT。</p>
  */
 @Component
 public class CollectionLetterSendExecutor implements ApprovalActionExecutor {
@@ -115,15 +115,20 @@ public class CollectionLetterSendExecutor implements ApprovalActionExecutor {
                 .filter(r -> CollectionReminder.STATUS_DRAFT_LETTER.equals(r.getStatus()))
                 .orElseThrow(() -> new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "催缴函草稿不存在"));
 
-        // 发送通知
+        // 发送通知；只有拿到已写入的站内消息 ID 才能标记 SENT。
+        UUID messageId;
         try {
-            notificationPort.sendOwnerReminder(
+            messageId = notificationPort.sendOwnerReminder(
                     context.tenantId(), context.communityId(),
                     task.getOwnerAccountId(), task.getUnitId(),
                     draftReminder.getContent(), draftReminder.getBusinessKey());
         } catch (Exception ex) {
             log.warn("催缴函发送失败 taskId={}: {}", context.targetId(), ex.getMessage());
             throw new BusinessException("SEND_FAILED", HttpStatus.INTERNAL_SERVER_ERROR, "催缴函发送失败: " + ex.getMessage());
+        }
+        if (messageId == null) {
+            throw new BusinessException("SEND_FAILED", HttpStatus.INTERNAL_SERVER_ERROR,
+                    "催缴函发送失败: 未创建业主消息");
         }
 
         // 更新 DRAFT_LETTER 为 SENT

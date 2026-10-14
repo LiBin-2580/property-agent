@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   getBill,
@@ -8,6 +8,7 @@ import {
   listCollectionTasks,
   listUnits,
   requestCollectionRecovery,
+  queryCollectionReminderRecords,
   skipReminder,
   type ArrearsItemResponse,
   type ArrearsStageCounts,
@@ -23,6 +24,7 @@ import { useAuthStore } from '@/stores/auth'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 import { canRequestCollectionRecovery, canSkipCollectionReminder } from './collectionPermissions'
 import { buildArrearsQuery, buildTaskQuery, validArrearsRange, validTaskDateRange } from './collectionFilters'
+import { REMINDER_STATUS_TEXT, reminderStatusText, useCollectionReminders } from './collectionReminders'
 
 const auth = useAuthStore()
 const loading = ref(false)
@@ -66,7 +68,6 @@ const pendingAction = ref<string | null>(null)
 const recoveryAttempt = ref<{ fingerprint: string; key: string } | null>(null)
 const PROMISE_STATUS_TEXT: Record<string, string> = { RECORDED: '已登记', DUE: '待跟进', FULFILLED: '已履约', BROKEN: '未履约', CANCELLED: '已取消' }
 const DISPUTE_STATUS_TEXT: Record<string, string> = { OPEN: '处理中', SERVICE_RESOLVED: '服务问题已解决', RECOVERY_PENDING: '待恢复催缴', CLOSED: '已关闭' }
-const REMINDER_STATUS_TEXT: Record<string, string> = { PENDING: '待发送', SENT: '已发送', SKIPPED: '已跳过', FAILED: '发送失败', DRAFT_LETTER: '催缴函待审批' }
 const FEE_TYPE_LABEL: Record<string, string> = { PROPERTY_FEE: '物业费', PARKING_FEE: '停车费' }
 const latestPromise = computed(() => [...(detail.value?.promises || [])].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0] || null)
 const summaryStats = computed(() => [
@@ -79,6 +80,21 @@ const summaryStats = computed(() => [
 const STATUS_TEXT: Record<string, string> = { ACTIVE: '活跃', PAUSED: '已暂停', COMPLETED: '已完成', CANCELLED: '已取消' }
 const STATUS_TAG: Record<string, 'warning' | 'primary' | 'success' | 'info'> = { ACTIVE: 'warning', PAUSED: 'primary', COMPLETED: 'success', CANCELLED: 'info' }
 const STAGE_TEXT: Record<number, string> = { 0: '未开始', 1: 'DAY_1（第 1 天）', 7: 'DAY_7（第 7 天）', 15: 'DAY_15（第 15 天）', 30: 'DAY_30（第 30 天）' }
+const reminderQuery = useCollectionReminders(async (taskId, query) => {
+  const { data } = await queryCollectionReminderRecords({ path: { taskId }, query })
+  if (!data) throw new Error('提醒记录响应为空')
+  return data
+})
+let detailRequestId = 0
+
+watch([detailVisible, activeDetailTab, () => detail.value?.id], ([visible, tab, taskId]) => {
+  if (visible && tab === 'reminders' && taskId) void reminderQuery.load(taskId)
+  if (!visible) {
+    ++detailRequestId
+    detail.value = null
+    reminderQuery.invalidate()
+  }
+})
 
 async function loadTasks() {
   const requestId = ++taskRequestId
@@ -165,26 +181,37 @@ async function loadUnits() {
 }
 
 async function openDetail(row: Pick<CollectionTaskResponse, 'id'>, resetTab = true) {
+  const requestId = ++detailRequestId
+  detail.value = null
+  detailBill.value = null
+  detailBillLoading.value = false
+  detailBillError.value = false
+  reminderQuery.invalidate()
+  detailVisible.value = true
+  if (resetTab) activeDetailTab.value = 'overview'
   try {
     const { data } = await getCollectionTask({ path: { taskId: row.id } })
+    if (requestId !== detailRequestId) return
+    if (!data) throw new Error('催缴任务详情响应为空')
     detail.value = data || null
-    detailBill.value = null
-    detailBillLoading.value = false
-    detailBillError.value = false
-    if (resetTab) activeDetailTab.value = 'overview'
-    detailVisible.value = true
     if (data?.billId) {
       detailBillLoading.value = true
       try {
         const { data: bill } = await getBill({ path: { billId: data.billId } })
-        if (detail.value?.id === data.id) detailBill.value = bill || null
+        if (requestId === detailRequestId && detail.value?.id === data.id) detailBill.value = bill || null
       } catch {
-        if (detail.value?.id === data.id) detailBillError.value = true
+        if (requestId === detailRequestId && detail.value?.id === data.id) detailBillError.value = true
       } finally {
-        if (detail.value?.id === data.id) detailBillLoading.value = false
+        if (requestId === detailRequestId && detail.value?.id === data.id) detailBillLoading.value = false
       }
     }
-  } catch (err) { ElMessage.error(errorMessage(err, '加载催缴任务详情失败')) }
+  } catch (err) {
+    if (requestId === detailRequestId) {
+      detail.value = null
+      detailVisible.value = false
+      ElMessage.error(errorMessage(err, '加载催缴任务详情失败'))
+    }
+  }
 }
 
 async function refreshCollectionTask(taskId: string) {
@@ -364,8 +391,8 @@ onMounted(() => { loadUnits(); loadTasks(); loadArrears() })
         </div>
       </article>
       <article class="collection-support-panel">
-        <div class="support-heading"><h2>最近沟通记录</h2><span>记录列表 API 待接入</span></div>
-        <el-empty description="暂未提供催缴沟通记录列表，请在任务详情查看提醒记录" :image-size="54" />
+        <div class="support-heading"><h2>最近沟通记录</h2><span>人工沟通关联待 14.f 确认</span></div>
+        <el-empty description="当前没有可可靠归属到催缴任务的人工沟通记录" :image-size="54" />
       </article>
     </section>
 
@@ -447,17 +474,39 @@ onMounted(() => { loadUnits(); loadTasks(); loadArrears() })
 
           <el-tab-pane label="提醒记录" name="reminders">
             <section class="collection-detail-section">
-              <div class="support-heading"><div><h3>提醒发送记录</h3><p>展示服务端记录的触达阶段和结果</p></div><span>{{ detail.reminders?.length || 0 }} 条</span></div>
-              <el-empty v-if="!detail.reminders?.length" description="暂无提醒记录" :image-size="64" />
-              <el-table v-else :data="[...detail.reminders].sort((a, b) => a.scheduledDay - b.scheduledDay)" border>
+              <div class="support-heading"><div><h3>提醒发送记录</h3><p>展示服务端记录的发送状态；送达不可获取，无可靠回执</p></div><span v-if="reminderQuery.data.value">{{ reminderQuery.data.value.total }} 条</span></div>
+              <div class="toolbar">
+                <el-select v-model="reminderQuery.filters.value.status" clearable placeholder="全部提醒状态">
+                  <el-option v-for="(label, key) in REMINDER_STATUS_TEXT" :key="key" :label="label" :value="key" />
+                </el-select>
+                <el-date-picker v-model="reminderQuery.filters.value.createdFrom" value-format="YYYY-MM-DD" clearable placeholder="创建起始日" />
+                <el-date-picker v-model="reminderQuery.filters.value.createdTo" value-format="YYYY-MM-DD" clearable placeholder="创建结束日" />
+                <el-button type="primary" @click="reminderQuery.query">查询</el-button>
+                <el-button @click="reminderQuery.reset">重置</el-button>
+              </div>
+              <div v-if="reminderQuery.data.value && reminderQuery.state.value !== 'error'" class="arrears-stage-grid">
+                <span>记录为已发送 <strong>{{ reminderQuery.data.value.sentCount }}</strong></span>
+                <span>发送失败 <strong>{{ reminderQuery.data.value.failedCount }}</strong></span>
+                <span>待重试 <strong>{{ reminderQuery.data.value.retryCount }}</strong></span>
+                <span>按当前匹配集统计</span>
+              </div>
+              <el-alert v-if="reminderQuery.state.value === 'error'" class="collection-detail-note" type="error" :closable="false" :title="reminderQuery.error.value">
+                <el-button link @click="reminderQuery.load(detail.id)">重试</el-button>
+              </el-alert>
+              <el-table v-if="reminderQuery.state.value === 'loading' || reminderQuery.state.value === 'success'" v-loading="reminderQuery.state.value === 'loading'" :data="reminderQuery.data.value?.items || []" border>
                 <el-table-column label="催缴阶段" width="145"><template #default="{ row }">DAY_{{ row.scheduledDay }}<small class="table-secondary">逾期第 {{ row.scheduledDay }} 天</small></template></el-table-column>
-                <el-table-column label="状态" width="140"><template #default="{ row }"><el-tag size="small" :type="row.status === 'SENT' ? 'success' : row.status === 'FAILED' ? 'danger' : row.status === 'DRAFT_LETTER' ? 'warning' : 'info'">{{ REMINDER_STATUS_TEXT[row.status] || row.status }}</el-tag></template></el-table-column>
+                <el-table-column label="状态" width="140"><template #default="{ row }"><el-tag size="small" :type="row.status === 'SENT' ? 'success' : row.status === 'FAILED' ? 'danger' : row.status === 'DRAFT_LETTER' ? 'warning' : 'info'">{{ reminderStatusText(row.status) }}</el-tag></template></el-table-column>
+                <el-table-column label="送达状态" width="120"><template #default="{ row }">{{ row.deliveryStatus === 'UNAVAILABLE' ? '不可获取' : '未知' }}</template></el-table-column>
+                <el-table-column prop="channel" label="渠道" width="130"><template #default="{ row }">{{ row.channel || '—' }}</template></el-table-column>
+                <el-table-column prop="createdAt" label="创建时间" min-width="180"><template #default="{ row }">{{ row.createdAt || '—' }}</template></el-table-column>
                 <el-table-column label="发送时间" min-width="180"><template #default="{ row }">{{ row.sentAt || '—' }}</template></el-table-column>
                 <el-table-column label="模板" min-width="180"><template #default="{ row }">{{ row.templateId || '—' }}</template></el-table-column>
                 <el-table-column label="记录说明" min-width="220"><template #default="{ row }">{{ row.skipReason || row.content || '—' }}</template></el-table-column>
                 <el-table-column label="操作" width="100"><template #default="{ row }"><el-button v-if="canSkipCollectionReminder(auth.user?.roles || [], detail.status, row.status)" link type="danger" :loading="pendingAction === `skip:${row.id}`" :disabled="pendingAction !== null" @click="skipCollectionReminder(row as ReminderRecord)">跳过</el-button><span v-else>—</span></template></el-table-column>
               </el-table>
-              <el-alert class="collection-detail-note" type="info" :closable="false" title="提醒渠道未包含在当前详情字段中" description="V2 原型里的渠道名称和发送内容样例不属于当前任务详情接口返回值。" />
+              <el-empty v-if="reminderQuery.state.value === 'empty'" description="当前筛选没有提醒记录" :image-size="64" />
+              <el-pagination v-if="reminderQuery.data.value && reminderQuery.data.value.total > 0" :current-page="reminderQuery.page.value" :page-size="reminderQuery.filters.value.limit" :total="reminderQuery.data.value.total" layout="total,prev,pager,next" @current-change="reminderQuery.changePage" />
+              <el-alert class="collection-detail-note" type="info" :closable="false" title="计数来自当前系统状态" description="历史提醒没有关联消息记录，无法独立核实消息是否创建；送达/已读状态不可获取，无可靠回执。" />
             </section>
           </el-tab-pane>
 
