@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.180
+version: 1.131.181
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -24,7 +24,7 @@ related_documents:
 
 ## 状态速览
 
-- **当前焦点**：P016 B05 Phase 4 的 16.c 收费标准名称关键词搜索已完成并合并（[PR #67](https://github.com/LiBin-2580/property-agent/pull/67)，merge `dda1948`，2026-10-16）；负责人页面功能/视觉验收 PASS，本地 `verify`、`verify:security` 与远端 CI 均通过，**Phase 4 正式关闭**。证据见 [P016 Roadmap](plans/active/P016-admin-api-implementation-roadmap.md) 与 [实施 Review](reviews/P016-B05-16c/implementation-review.md)。B05 Batch 尚未整体完成，下一阶段为 Phase 5，先处理 27.b。15.b 当前查询切片已合并，人工沟通摘要仍留待 14.f，不计交付。
+- **当前焦点**：P016 B05 Phase 5 的 `27.b` 跳过单次计划提醒已完成 Coding Readiness、必要设计/Spec Review、前后端编码、自动化、独立实现 Review（最终 PASS，Blocking/Major/Minor=0）及负责人 2026-10-16 人工功能/视觉验收（PASS）；完整 `npm run verify`、`npm run verify:security` 与 PR #69 首轮远端 CI 均通过。PR #69 当前等待代码 Review 与负责人合并决策，尚未合并。完整 verify：Java 1058/1058、Web351/351、小程序38项、Python130项；安全扫描无新依赖漏洞与密钥命中。证据见 [P016 Roadmap](plans/active/P016-admin-api-implementation-roadmap.md)、[27.b 实施 Review](reviews/P016-B05-27b/implementation-review.md) 与 [验收记录](reviews/P016-B05-27b/page-acceptance-checklist.md)。Phase 5 保持打开，不启动 27.c/27.d。16.c 已合并且 Phase 4 已关闭；15.b 人工沟通摘要仍留待 14.f。
 - **业务进度**：M1～M7 及 P009/P010/P011、P014 已归档；P016 B01～B04 已关闭。B02/B04 于 2026-10-13 经核验并按负责人本轮指令收口；Deferred 不计交付，C05 页面功能验收未单独记录的限制保留。
 - **当前阻塞与下一步**：见下两节；P012 范围、P013 正式证据和人工复验仍待处理。
 - **负责人**：李彬负责产品/架构/最终验收；曾旭辉负责纵向功能及独立 Review。具体任务归属见现有计划。
@@ -42,7 +42,7 @@ related_documents:
 
 ## 下一步
 
-1. B05 Phase 4 的 16.c 已合并，Phase 4 关闭；下一阶段为 B05 Phase 5，先按既有契约校准 `27.b` 并确认其进入条件（未获授权前不实施），`27.c` 仍需先定人工建任务规则。15.b 已通过 PR #66 合并；人工沟通留待 14.f。16.d 本轮未实施。B02 C08、B03 05.b/18/19.b、B04 Intent/热门分析等继续 Deferred，不计交付。
+1. 跟进 PR #69 的 Review 与负责人合并决策；本地及远端完整 verify、verify:security 均已通过，人工功能/视觉验收已于 2026-10-16 由负责人确认通过。Phase 5 保持打开，27.c/27.d 未启动；其他 Candidate 及既有 Deferred 沿用 Roadmap 的范围。
 2. 确认 P012 移动端/三端最终范围，再安排相关实现；不恢复未获批准的 UI-8/9。
 3. 按负责人安排恢复 P013 七段正式录屏及元数据，处理 2026-10-31 到期与正式发布前的安全例外。
 4. 自然到期样本具备后补人工复验、录屏索引和签字；人工证据完成后安排 M9 容量、性能、eval、恢复演练与交付包。

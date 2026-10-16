@@ -206,6 +206,13 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
                     taskRepository.update(task);
                     return;
                 }
+                if (CollectionReminder.STATUS_SKIPPED.equals(prev.getStatus())) {
+                    task.setCurrentStage(stage);
+                    task.setUpdatedAt(Instant.now());
+                    taskRepository.update(task);
+                    log.info("提醒已人工跳过，推进催缴阶段 taskId={} stage=D{}", task.getId(), stage);
+                    return;
+                }
                 // SENDING/DRAFT_LETTER：进行中，跳过
                 if (CollectionReminder.STATUS_SENDING.equals(prev.getStatus())
                         || CollectionReminder.STATUS_DRAFT_LETTER.equals(prev.getStatus())) {

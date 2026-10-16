@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.55
+version: 1.4.56
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-10-14
+last_updated: 2026-10-16
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - Definition of Done 与质量门禁
@@ -173,7 +173,7 @@ P016-B04 新增集成验证责任（尚未实现、未运行）：
 | `STATE-CS-001` 对话控制 | WAITING_*/RESOLVED 新消息回 OPEN；HUMAN_TAKEOVER 与 PAUSED 下 Agent 写操作被拒（AC-008）；PAUSED 三范围检查：CONVERSATION/OWNER/AGENT（AgentControlIntegrationTest） |
 | `STATE-WO-001` 工单 | 全部主状态转换；拒单回 PENDING_ASSIGNMENT；验收不通过回 IN_PROGRESS；CLOSED 反馈未解决重开；业主取消申请不直接改状态；CANCELLED/REJECTED 不可重开（INV-012）；L3 不进入自动派单 |
 | `STATE-BILL-001` 账单 | 预览不参与应缴；部分缴/缴清按余额原子转换；有缴费记录不可取消（INV-013）；取消同步终止催缴并失效审批；CANCELLED 不进收缴率分母 |
-| `STATE-COL-001` 催缴任务 | 争议暂停；恢复必须 ROLE-003 批准（BR-017）；缴清 COMPLETED；同阶段无重复有效任务（FR-COL-002） |
+| `STATE-COL-001` 催缴任务 | 争议暂停；恢复必须 ROLE-003 批准（BR-017）；缴清 COMPLETED；同阶段无重复有效任务（FR-COL-002）；27.b 仅 ROLE-003 在 ACTIVE/PAUSED 任务跳过 PENDING/DRAFT_LETTER，其他状态/重复请求409，跨任务/双域404；真实 PostgreSQL 验证发送领取/草稿审批竞争、SKIPPED 不复活、精确审批失效、成功审计同事务及失败回滚；前端重复点击、原因、提示/刷新与迟到响应防护 |
 | `STATE-PROM-001` 缴费承诺 | RECORDED→DUE→FULFILLED|BROKEN|CANCELLED；承诺不改变账单余额（BR-015） |
 | `STATE-DSP-001` 服务争议 | OPEN 暂停争议房屋；SERVICE_RESOLVED 仍暂停；RECOVERY_PENDING；ROLE-003 批准后 CLOSED 并解除暂停；拒绝回 SERVICE_RESOLVED；按房屋隔离（BR-025） |
 | `STATE-APR-001` L2 审批 | 24 小时过期；对象变化立即 INVALIDATED；撤回、拒绝、退回；退回后必须创建关联新请求（INV-014）；财务领域仅 ROLE-003 可 APPROVED（INV-004） |

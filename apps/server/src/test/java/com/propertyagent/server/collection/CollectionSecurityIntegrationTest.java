@@ -404,6 +404,128 @@ class CollectionSecurityIntegrationTest {
         assertEquals(403, authGet(loginOwner("13800000001"), "/api/v1/collection-tasks/" + TASK_A + "/reminder-records").getStatus());
     }
 
+    @Test
+    void skipReminder_requiresFinanceRoleAndAuthenticatedCsrfSession() throws Exception {
+        seed.update("UPDATE collection_reminder SET status='PENDING', sent_at=NULL WHERE id=?", uuid(REMINDER_A));
+        String path = skipPath(TASK_A, REMINDER_A);
+        MockHttpServletResponse success = skipPost(loginInternal("a-finance"), path, "安全测试");
+        assertEquals(200, success.getStatus(), success.getContentAsString());
+        assertEquals("SKIPPED", readJson(success).get("status").asText());
+
+        for (String username : List.of("a-manager", "a-staff", "a-repairer")) {
+            seed.update("UPDATE collection_reminder SET status='PENDING', skip_reason=NULL WHERE id=?", uuid(REMINDER_A));
+            assertEquals(403, skipPost(loginInternal(username), path, "安全测试").getStatus(), username);
+            assertEquals("PENDING", seed.queryForObject("SELECT status FROM collection_reminder WHERE id=?",
+                    String.class, uuid(REMINDER_A)));
+        }
+        seed.update("UPDATE collection_reminder SET status='PENDING', skip_reason=NULL WHERE id=?", uuid(REMINDER_A));
+        assertEquals(403, skipPost(loginOwner("13800000001"), path, "安全测试").getStatus());
+
+        assertEquals(401, mockMvc.perform(post(path).cookie(new Cookie("XSRF-TOKEN", "anonymous-xsrf"))
+                        .header("X-XSRF-TOKEN", "anonymous-xsrf").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"安全测试\"}"))
+                .andReturn().getResponse().getStatus(), "匿名但带合法 CSRF 的请求必须 401");
+        assertEquals(403, mockMvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"安全测试\"}"))
+                .andReturn().getResponse().getStatus(), "缺少 CSRF token 的 POST 必须 403");
+        assertEquals("PENDING", seed.queryForObject("SELECT status FROM collection_reminder WHERE id=?",
+                String.class, uuid(REMINDER_A)));
+    }
+
+    @Test
+    void skipReminder_rejectsForeignTenantCommunityAndTaskWithoutMutation() throws Exception {
+        Auth finance = loginInternal("a-finance");
+        String ownPath = skipPath(TASK_A, REMINDER_A);
+        UUID otherCommunity = UUID.randomUUID();
+        UUID otherBuilding = UUID.randomUUID();
+        UUID otherUnit = UUID.randomUUID();
+        UUID otherContact = UUID.randomUUID();
+        UUID otherOwner = UUID.randomUUID();
+        UUID otherBill = UUID.randomUUID();
+        UUID otherTask = UUID.randomUUID();
+        UUID otherReminder = UUID.randomUUID();
+        seed.update("INSERT INTO community(id,tenant_id,name,status) VALUES(?,?,?,?)",
+                otherCommunity, uuid(TENANT_A), "跳过隔离社区", "INACTIVE");
+        seed.update("INSERT INTO building(id,tenant_id,community_id,name,code) VALUES(?,?,?,?,?)",
+                otherBuilding, uuid(TENANT_A), otherCommunity, "隔离楼", "SKIP-ISO");
+        seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version) VALUES(?,?,?,?,?,?,0)",
+                otherUnit, uuid(TENANT_A), otherCommunity, otherBuilding, "SKIP-ISO-101", 60.00);
+        seed.update("INSERT INTO owner_contact(id,tenant_id,community_id,name,phone,version) VALUES(?,?,?,?,?,0)",
+                otherContact, uuid(TENANT_A), otherCommunity, "隔离业主", "13800009997");
+        seed.update("INSERT INTO owner_account(id,tenant_id,community_id,contact_id,phone,password_hash,status,version)"
+                        + " SELECT ?,?,?,?,'13800009997',password_hash,'ACTIVE',0 FROM owner_account WHERE id=?",
+                otherOwner, uuid(TENANT_A), otherCommunity, otherContact, uuid(OWNER_A));
+        seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,period_start,period_end,due_date,status,confirmed_at,version)"
+                        + " VALUES(?,?,?,?,?,'PROPERTY_FEE',100,0,100,'2026-01-01','2026-01-31','2026-02-15','CONFIRMED_UNPAID',NOW(),0)",
+                otherBill, uuid(TENANT_A), otherCommunity, otherUnit, "BILL-SKIP-ISO");
+        seed.update("INSERT INTO collection_task(id,tenant_id,community_id,bill_id,unit_id,owner_account_id,status,current_stage,version,created_at,updated_at)"
+                        + " VALUES(?,?,?,?,?,?,'ACTIVE',1,0,NOW(),NOW())",
+                otherTask, uuid(TENANT_A), otherCommunity, otherBill, otherUnit, otherOwner);
+        seed.update("INSERT INTO collection_reminder(id,tenant_id,community_id,collection_task_id,stage,template_id,content,status,channel,business_key,created_at,updated_at)"
+                        + " VALUES(?,?,?,?,1,'COL-DAY1-V1','隔离提醒','PENDING','OWNER_WEB',?,NOW(),NOW())",
+                otherReminder, uuid(TENANT_A), otherCommunity, otherTask, "skip-isolated-" + otherReminder);
+
+        seed.update("UPDATE collection_reminder SET status='PENDING', sent_at=NULL WHERE id=?", uuid(REMINDER_A));
+        long auditBefore = skippedAuditCount();
+        MockHttpServletResponse tenantB = skipPost(finance, skipPath(TASK_B, REMINDER_B), "越租户");
+        MockHttpServletResponse otherCommunityResponse = skipPost(finance,
+                skipPath(otherTask.toString(), otherReminder.toString()), "跨社区");
+        MockHttpServletResponse crossTask = skipPost(finance, skipPath(TASK_A, otherReminder.toString()), "跨任务");
+        MockHttpServletResponse missing = skipPost(finance,
+                skipPath(TASK_A, UUID.randomUUID().toString()), "不存在");
+        for (MockHttpServletResponse response : List.of(tenantB, otherCommunityResponse, crossTask, missing)) {
+            assertEquals(404, response.getStatus(), response.getContentAsString());
+            JsonNode body = readJson(response);
+            assertEquals("NOT_FOUND", body.get("code").asText());
+            assertEquals("催缴提醒不存在", body.get("detail").asText());
+        }
+        assertEquals("SENT", seed.queryForObject("SELECT status FROM collection_reminder WHERE id=?",
+                String.class, uuid(REMINDER_B)));
+        assertEquals("PENDING", seed.queryForObject("SELECT status FROM collection_reminder WHERE id=?",
+                String.class, otherReminder));
+        assertEquals("PENDING", seed.queryForObject("SELECT status FROM collection_reminder WHERE id=?",
+                String.class, uuid(REMINDER_A)));
+        assertEquals(auditBefore, skippedAuditCount(), "拒绝的越权请求不得产生成功跳过审计");
+    }
+
+    @Test
+    void skipReminder_applicationRoleRlsBlocksForeignReminderReadAndWrite() throws Exception {
+        try (var connection = java.sql.DriverManager.getConnection(POSTGRES.getJdbcUrl(),
+                "application_role", "app_placeholder_2026")) {
+            connection.setAutoCommit(false);
+            try (var context = connection.createStatement()) {
+                context.execute("SELECT set_config('app.tenant_id', '" + TENANT_A + "', true)");
+                context.execute("SELECT set_config('app.community_id', '" + COMMUNITY_A + "', true)");
+            }
+            try (var query = connection.prepareStatement("SELECT count(*) FROM collection_reminder WHERE id=?")) {
+                query.setObject(1, uuid(REMINDER_B));
+                try (var rs = query.executeQuery()) { assertTrue(rs.next()); assertEquals(0, rs.getInt(1)); }
+            }
+            try (var update = connection.prepareStatement("UPDATE collection_reminder SET status='SKIPPED', skip_reason='RLS test' WHERE id=?")) {
+                update.setObject(1, uuid(REMINDER_B));
+                assertEquals(0, update.executeUpdate());
+            }
+            connection.rollback();
+        }
+        assertEquals("SENT", seed.queryForObject("SELECT status FROM collection_reminder WHERE id=?",
+                String.class, uuid(REMINDER_B)));
+    }
+
+    private String skipPath(String taskId, String reminderId) {
+        return "/api/v1/collection-tasks/" + taskId + "/reminders/" + reminderId + "/skip";
+    }
+
+    private MockHttpServletResponse skipPost(Auth auth, String path, String reason) throws Exception {
+        return mockMvc.perform(post(path).with(auth(auth)).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("reason", reason))))
+                .andReturn().getResponse();
+    }
+
+    private long skippedAuditCount() {
+        return seed.queryForObject("SELECT count(*) FROM audit_event WHERE action='COLLECTION_REMINDER_SKIPPED'",
+                Long.class);
+    }
+
     // =====================================================================
     //  3. 缴费承诺跨 Tenant
     // =====================================================================

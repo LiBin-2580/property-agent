@@ -21,6 +21,24 @@ export function reminderStatusText(status: string): string {
   return REMINDER_STATUS_TEXT[status as ReminderStatus] || status
 }
 
+export function validateReminderSkipReason(value: string): true | string {
+  if ([...value].length > 500) return '原因不能超过 500 个字符'
+  if (!value.trim()) return '请输入原因'
+  return true
+}
+
+export function isSkippedReminderResponse(data: { id?: string; status?: string } | null | undefined, reminderId: string): boolean {
+  return data?.id === reminderId && data.status === 'SKIPPED'
+}
+
+export async function refreshDetailIfCurrent(taskId: string, requestId: number,
+  current: () => { visible: boolean; taskId: string | undefined; requestId: number },
+  refreshList: () => Promise<void>, reopen: () => Promise<void>): Promise<void> {
+  await refreshList()
+  const state = current()
+  if (state.visible && state.taskId === taskId && state.requestId === requestId) await reopen()
+}
+
 type Query = NonNullable<QueryCollectionReminderRecordsData['query']>
 type Fetcher = (taskId: string, query: Query) => Promise<CollectionReminderQueryPage>
 

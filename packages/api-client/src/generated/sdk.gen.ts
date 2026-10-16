@@ -2054,9 +2054,9 @@ export const queryCollectionReminderRecords = <ThrowOnError extends boolean = fa
 });
 
 /**
- * 暂停/跳过单次提醒
+ * 跳过单次计划提醒
  *
- * 财务可暂停或跳过单次提醒（FR-COL-003）；跳过后该节点不再自动发送。
+ * 仅 ROLE-003 可跳过当前可信 Tenant/Community 内 ACTIVE 或 PAUSED 任务的 PENDING 或 DRAFT_LETTER 提醒（FR-COL-003、AI Agent Spec §8.4）。 跳过后该节点保持 SKIPPED，不再自动生成或发送；不解除争议暂停，不改变账单。 草稿跳过与对应待审批 COLLECTION_LETTER_SEND 请求失效为 INVALIDATED、成功审计同事务提交。 与后台发送领取和审批执行串行裁决，已领取/已发送及其他不允许状态返回 409 STATE_CONFLICT； 重复跳过同样返回 409，不覆盖首次原因、不新增成功审计。未知、跨任务或跨双域对象统一 404 NOT_FOUND。
  */
 export const skipReminder = <ThrowOnError extends boolean = false>(options: Options<SkipReminderData, ThrowOnError>): RequestResult<SkipReminderResponses, SkipReminderErrors, ThrowOnError> => (options.client ?? client).post<SkipReminderResponses, SkipReminderErrors, ThrowOnError>({
     security: [{

@@ -5,6 +5,8 @@ import com.propertyagent.server.collection.application.CollectionLetterSendExecu
 import com.propertyagent.server.collection.application.PaymentPromiseApplicationService;
 import com.propertyagent.server.collection.application.ServiceDisputeApplicationService;
 import com.propertyagent.server.collection.api.CollectionReminderCommandService;
+import com.propertyagent.server.collection.application.CollectionNotificationAdapter;
+import com.propertyagent.server.collection.application.CollectionUnitLockService;
 import com.propertyagent.server.approval.api.ApprovalActionContext;
 import com.propertyagent.server.approval.api.ApprovalRequestService;
 import com.propertyagent.server.approval.application.ApprovalRequestApplicationService;
@@ -13,6 +15,7 @@ import com.propertyagent.server.approval.repository.ApprovalRequestRepository;
 import com.propertyagent.server.collection.dto.CollectionDtos;
 import com.propertyagent.server.customerservice.api.AgentMessageService;
 import com.propertyagent.server.operations.api.WorkItemService;
+import com.propertyagent.server.operations.api.AuditEventService;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.ServiceAuthSigner;
 import com.propertyagent.server.shared.TenantContext;
@@ -73,9 +76,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -159,6 +164,9 @@ class CollectionIntegrationTest {
     @MockitoSpyBean ApprovalRequestRepository approvalRepositorySpy;
     @MockitoSpyBean AgentMessageService agentMessageServiceSpy;
     @MockitoSpyBean WorkItemService workItemServiceSpy;
+    @MockitoSpyBean CollectionNotificationAdapter collectionNotificationAdapterSpy;
+    @MockitoSpyBean AuditEventService auditEventServiceSpy;
+    @MockitoSpyBean CollectionUnitLockService unitLockServiceSpy;
 
     // ── 应用服务（直接注入，测试状态机转换） ──
     @Autowired PaymentPromiseApplicationService promiseService;
@@ -1917,6 +1925,470 @@ class CollectionIntegrationTest {
                 "SELECT count(*) FROM message WHERE conversation_id=?", Integer.class, CONV_ID);
         assertEquals(msgCountBefore, msgCountAfter,
                 "collection 查询不应向 message 表写入数据");
+    }
+
+    @Test
+    void skipReminder_requiresRole003AndAtomicallyRecordsSkippedState() throws Exception {
+        seed.update("UPDATE collection_reminder SET status='PENDING', sent_at=NULL WHERE id=?", REMINDER_1);
+        Auth finance = loginInternal("a-finance");
+        int initialSkipAuditCount = seed.queryForObject("SELECT count(*) FROM audit_event WHERE object_id=? AND action='COLLECTION_REMINDER_SKIPPED'",
+                Integer.class, REMINDER_1);
+        String reason = "😀".repeat(500);
+        JsonNode response = json(mockMvc.perform(post("/api/v1/collection-tasks/" + TASK_1
+                        + "/reminders/" + REMINDER_1 + "/skip")
+                        .with(auth(finance)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"" + reason + "\"}"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("SKIPPED", response.get("status").asText());
+        assertEquals(reason, response.get("skipReason").asText());
+        assertEquals("SKIPPED", seed.queryForObject("SELECT status FROM collection_reminder WHERE id=?", String.class, REMINDER_1));
+        var auditRow = seed.queryForMap("SELECT actor_id,object_id,from_state,to_state,result,reason,context::text AS context "
+                + "FROM audit_event WHERE object_id=? AND action='COLLECTION_REMINDER_SKIPPED' ORDER BY occurred_at DESC LIMIT 1", REMINDER_1);
+        assertEquals(FINANCE_ID, auditRow.get("actor_id"));
+        assertEquals(REMINDER_1, auditRow.get("object_id"));
+        assertEquals("PENDING", auditRow.get("from_state"));
+        assertEquals("SKIPPED", auditRow.get("to_state"));
+        assertEquals("SUCCESS", auditRow.get("result"));
+        assertEquals("人工跳过单次计划提醒", auditRow.get("reason"));
+        assertTrue(auditRow.get("context").toString().contains(TASK_1.toString()));
+        assertFalse(auditRow.get("reason").toString().contains(reason));
+        mockMvc.perform(post("/api/v1/collection-tasks/" + TASK_1 + "/reminders/" + REMINDER_1 + "/skip")
+                        .with(auth(finance)).contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"again\"}"))
+                .andExpect(status().isConflict());
+
+        assertEquals(initialSkipAuditCount + 1, seed.queryForObject(
+                "SELECT count(*) FROM audit_event WHERE object_id=? AND action='COLLECTION_REMINDER_SKIPPED'", Integer.class, REMINDER_1));
+
+        seed.update("UPDATE collection_reminder SET stage=30,status='DRAFT_LETTER' WHERE id=?", REMINDER_1);
+        var approval = approvalRequestService.createCollectionLetterSend(TENANT, COMMUNITY, TASK_1, 0,
+                "催缴函测试", null, null, ApprovalRequestService.RequesterType.SYSTEM,
+                UUID.randomUUID(), "测试任务");
+        var otherTaskLetter = approvalRequestService.createCollectionLetterSend(TENANT, COMMUNITY, TASK_2, 0,
+                "另一任务催缴函", null, null, ApprovalRequestService.RequesterType.SYSTEM,
+                UUID.randomUUID(), "测试任务");
+        var otherAction = approvalRequestService.createCollectionResume(TENANT, COMMUNITY, DISPUTE_2, 0,
+                "争议恢复审批", null, null, ApprovalRequestService.RequesterType.SYSTEM,
+                UUID.randomUUID(), "测试任务");
+        mockMvc.perform(post("/api/v1/collection-tasks/" + TASK_1 + "/reminders/" + REMINDER_1 + "/skip")
+                        .with(auth(finance)).contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"manual draft skip\"}"))
+                .andExpect(status().isOk());
+        assertEquals("INVALIDATED", seed.queryForObject("SELECT status FROM approval_request WHERE id=?", String.class, approval.id()));
+        assertEquals("PENDING", seed.queryForObject("SELECT status FROM approval_request WHERE id=?", String.class, otherTaskLetter.id()));
+        assertEquals("PENDING", seed.queryForObject("SELECT status FROM approval_request WHERE id=?", String.class, otherAction.id()));
+        String approvalVersion = seed.queryForObject("SELECT version FROM approval_request WHERE id=?", String.class, approval.id());
+        mockMvc.perform(post("/api/v1/approval-requests/" + approval.id() + "/approve")
+                        .with(auth(finance)).header("If-Match", approvalVersion)
+                        .header("Idempotency-Key", "skip-letter-approve-race")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"comment\":\"批准发送\"}"))
+                .andExpect(status().isConflict());
+        assertEquals(initialSkipAuditCount + 2, seed.queryForObject(
+                "SELECT count(*) FROM audit_event WHERE object_id=? AND action='COLLECTION_REMINDER_SKIPPED'", Integer.class, REMINDER_1));
+
+        seed.update("UPDATE collection_task SET status='PAUSED' WHERE id=?", TASK_1);
+        seed.update("UPDATE collection_reminder SET status='PENDING' WHERE id=?", REMINDER_1);
+        mockMvc.perform(post("/api/v1/collection-tasks/" + TASK_1 + "/reminders/" + REMINDER_1 + "/skip")
+                        .with(auth(finance)).contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"paused task reminder\"}"))
+                .andExpect(status().isOk());
+        assertEquals("PAUSED", seed.queryForObject("SELECT status FROM collection_task WHERE id=?", String.class, TASK_1));
+        seed.update("UPDATE collection_task SET status='ACTIVE' WHERE id=?", TASK_1);
+
+        for (String terminal : List.of("SENDING", "SENT", "SKIPPED", "FAILED", "RETRY")) {
+            seed.update("UPDATE collection_reminder SET status=? WHERE id=?", terminal, REMINDER_1);
+            mockMvc.perform(post("/api/v1/collection-tasks/" + TASK_1 + "/reminders/" + REMINDER_1 + "/skip")
+                            .with(auth(finance)).contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"manual\"}"))
+                    .andExpect(status().isConflict());
+        }
+        mockMvc.perform(post("/api/v1/collection-tasks/" + TASK_1 + "/reminders/" + REMINDER_2 + "/skip")
+                        .with(auth(finance)).contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"manual\"}"))
+                .andExpect(status().isNotFound());
+
+        String tooLong = "😀".repeat(501);
+        mockMvc.perform(post("/api/v1/collection-tasks/" + TASK_1 + "/reminders/" + REMINDER_2 + "/skip")
+                        .with(auth(finance)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"" + tooLong + "\"}"))
+                .andExpect(status().isBadRequest());
+        seed.update("UPDATE collection_reminder SET status='PENDING' WHERE id=?", REMINDER_2);
+        for (String invalidBody : List.of("{}", "{\"reason\":null}", "{\"reason\":\"\"}",
+                "{\"reason\":\"　\"}", "{\"reason\":\" \"}", "{\"reason\":\"\uFEFF\"}")) {
+            mockMvc.perform(post("/api/v1/collection-tasks/" + TASK_1 + "/reminders/" + REMINDER_2 + "/skip")
+                            .with(auth(finance)).contentType(MediaType.APPLICATION_JSON).content(invalidBody))
+                    .andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(post("/api/v1/collection-tasks/" + TASK_1 + "/reminders/" + REMINDER_2 + "/skip")
+                        .with(auth(finance)).contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/v1/collection-tasks/not-a-uuid/reminders/" + REMINDER_2 + "/skip")
+                        .with(auth(finance)).contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"x\"}"))
+                .andExpect(status().isBadRequest());
+        seed.update("UPDATE collection_reminder SET status='PENDING' WHERE id=?", REMINDER_1);
+        mockMvc.perform(post("/api/v1/collection-tasks/" + TASK_1 + "/reminders/" + REMINDER_1 + "/skip")
+                        .with(auth(finance)).contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"x\"}"))
+                .andExpect(status().isOk()); // 1 个码点合法
+        seed.update("UPDATE collection_reminder SET status='PENDING' WHERE id=?", REMINDER_1);
+        for (String taskStatus : List.of("COMPLETED", "CANCELLED")) {
+            seed.update("UPDATE collection_task SET status=? WHERE id=?", taskStatus, TASK_1);
+            mockMvc.perform(post("/api/v1/collection-tasks/" + TASK_1 + "/reminders/" + REMINDER_1 + "/skip")
+                            .with(auth(finance)).contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"x\"}"))
+                    .andExpect(status().isConflict());
+        }
+        seed.update("UPDATE collection_task SET status='COMPLETED' WHERE id=?", TASK_1);
+        mockMvc.perform(post("/api/v1/collection-tasks/" + TASK_1 + "/reminders/" + REMINDER_2 + "/skip")
+                        .with(auth(finance)).contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"x\"}"))
+                .andExpect(status().isNotFound()); // inactive task 下归属不匹配/未知提醒仍按对象缺失返回
+        seed.update("UPDATE collection_task SET status='ACTIVE' WHERE id=?", TASK_1);
+        mockMvc.perform(post("/api/v1/collection-tasks/" + TASK_1 + "/reminders/" + REMINDER_2 + "/skip")
+                        .cookie(new Cookie("XSRF-TOKEN", "anonymous-xsrf"))
+                        .header("X-XSRF-TOKEN", "anonymous-xsrf")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"manual\"}"))
+                .andExpect(status().isUnauthorized());
+        Auth manager = loginInternal("a-manager");
+        mockMvc.perform(post("/api/v1/collection-tasks/" + TASK_1 + "/reminders/" + REMINDER_2 + "/skip")
+                        .with(auth(manager)).contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"manual\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void concurrentSkipReminder_onlyOneRequestCommits() throws Exception {
+        seed.update("UPDATE collection_reminder SET status='PENDING' WHERE id=?", REMINDER_1);
+        seed.update("UPDATE collection_reminder SET status='PENDING' WHERE id=?", REMINDER_2);
+        Auth finance = loginInternal("a-finance");
+        int priorSkipAuditCount = seed.queryForObject("SELECT count(*) FROM audit_event WHERE object_id=? AND action='COLLECTION_REMINDER_SKIPPED'",
+                Integer.class, REMINDER_1);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            List<Future<Integer>> results = java.util.stream.IntStream.range(0, 2).mapToObj(index -> executor.submit(() -> {
+                ready.countDown();
+                if (!start.await(5, TimeUnit.SECONDS)) throw new TimeoutException("并发起跑屏障超时");
+                return mockMvc.perform(post("/api/v1/collection-tasks/" + TASK_1 + "/reminders/" + REMINDER_1 + "/skip")
+                                .with(auth(finance)).contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"reason\":\"race-" + index + "\"}"))
+                        .andReturn().getResponse().getStatus();
+            })).toList();
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            List<Integer> statuses = List.of(results.get(0).get(10, TimeUnit.SECONDS), results.get(1).get(10, TimeUnit.SECONDS));
+            assertEquals(1, statuses.stream().filter(code -> code == 200).count());
+            assertEquals(1, statuses.stream().filter(code -> code == 409).count());
+        } finally {
+            executor.shutdownNow();
+        }
+        assertEquals(priorSkipAuditCount + 1, seed.queryForObject("SELECT count(*) FROM audit_event WHERE object_id=? AND action='COLLECTION_REMINDER_SKIPPED'",
+                Integer.class, REMINDER_1));
+        assertEquals("SKIPPED", seed.queryForObject("SELECT status FROM collection_reminder WHERE id=?", String.class, REMINDER_1));
+    }
+
+    @Test
+    void skipReminder_auditFailureRollsBackStateChange() throws Exception {
+        seed.update("UPDATE collection_reminder SET status='PENDING' WHERE id=?", REMINDER_1);
+        Auth finance = loginInternal("a-finance");
+        int auditCount = seed.queryForObject("SELECT count(*) FROM audit_event WHERE object_id=? AND action='COLLECTION_REMINDER_SKIPPED'",
+                Integer.class, REMINDER_1);
+        doThrow(new IllegalStateException("test audit failure")).when(auditEventServiceSpy)
+                .append(argThat(event -> "COLLECTION_REMINDER_SKIPPED".equals(event.action())));
+        mockMvc.perform(post("/api/v1/collection-tasks/" + TASK_1 + "/reminders/" + REMINDER_1 + "/skip")
+                        .with(auth(finance)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"audit must commit\"}"))
+                .andExpect(status().isInternalServerError());
+        assertEquals("PENDING", seed.queryForObject("SELECT status FROM collection_reminder WHERE id=?", String.class, REMINDER_1));
+        assertEquals(auditCount, seed.queryForObject("SELECT count(*) FROM audit_event WHERE object_id=? AND action='COLLECTION_REMINDER_SKIPPED'",
+                Integer.class, REMINDER_1));
+
+        seed.update("UPDATE collection_reminder SET stage=30,status='DRAFT_LETTER' WHERE id=?", REMINDER_1);
+        var approval = approvalRequestService.createCollectionLetterSend(TENANT, COMMUNITY, TASK_1, 0,
+                "审计回滚测试", null, null, ApprovalRequestService.RequesterType.SYSTEM,
+                UUID.randomUUID(), "系统定时任务");
+        String pendingVersion = seed.queryForObject("SELECT version FROM approval_request WHERE id=?", String.class, approval.id());
+        mockMvc.perform(post("/api/v1/collection-tasks/" + TASK_1 + "/reminders/" + REMINDER_1 + "/skip")
+                        .with(auth(finance)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"draft audit must commit\"}"))
+                .andExpect(status().isInternalServerError());
+        assertEquals("DRAFT_LETTER", seed.queryForObject("SELECT status FROM collection_reminder WHERE id=?", String.class, REMINDER_1));
+        assertEquals("PENDING", seed.queryForObject("SELECT status FROM approval_request WHERE id=?", String.class, approval.id()));
+        assertEquals(pendingVersion, seed.queryForObject("SELECT version FROM approval_request WHERE id=?", String.class, approval.id()));
+    }
+
+    @Test
+    void skipAndLetterApprovalRace_skipWinningUnitLockInvalidatesApproval() throws Exception {
+        seed.update("UPDATE service_dispute SET status='CLOSED' WHERE id=?", DISPUTE_1);
+        seed.update("UPDATE collection_reminder SET stage=30,status='DRAFT_LETTER' WHERE id=?", REMINDER_1);
+        var approval = approvalRequestService.createCollectionLetterSend(TENANT, COMMUNITY, TASK_1, 0,
+                "并发跳过审批测试", null, null, ApprovalRequestService.RequesterType.SYSTEM,
+                UUID.randomUUID(), "系统定时任务");
+        Auth finance = loginInternal("a-finance");
+        CountDownLatch skipHasUnitLock = new CountDownLatch(1);
+        CountDownLatch releaseSkip = new CountDownLatch(1);
+        var firstLock = new java.util.concurrent.atomic.AtomicBoolean(true);
+        doAnswer(invocation -> {
+            invocation.callRealMethod();
+            if (firstLock.getAndSet(false)) {
+                skipHasUnitLock.countDown();
+                if (!releaseSkip.await(10, TimeUnit.SECONDS)) throw new TimeoutException("skip lock barrier timeout");
+            }
+            return null;
+        }).when(unitLockServiceSpy).lock(any(UUID.class), any(UUID.class));
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Integer> skip = executor.submit(() -> mockMvc.perform(post("/api/v1/collection-tasks/" + TASK_1
+                            + "/reminders/" + REMINDER_1 + "/skip").with(auth(finance))
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"skip wins\"}"))
+                    .andReturn().getResponse().getStatus());
+            assertTrue(skipHasUnitLock.await(5, TimeUnit.SECONDS));
+            CountDownLatch approveStarted = new CountDownLatch(1);
+            Future<Integer> approve = executor.submit(() -> {
+                approveStarted.countDown();
+                return mockMvc.perform(post("/api/v1/approval-requests/" + approval.id() + "/approve")
+                                .with(auth(finance)).header("If-Match", "0")
+                                .header("Idempotency-Key", "skip-wins-approval-race")
+                                .contentType(MediaType.APPLICATION_JSON).content("{\"comment\":\"批准发送\"}"))
+                        .andReturn().getResponse().getStatus();
+            });
+            assertTrue(approveStarted.await(2, TimeUnit.SECONDS));
+            org.junit.jupiter.api.Assertions.assertThrows(TimeoutException.class, () -> approve.get(150, TimeUnit.MILLISECONDS));
+            releaseSkip.countDown();
+            assertEquals(200, skip.get(10, TimeUnit.SECONDS));
+            assertEquals(409, approve.get(10, TimeUnit.SECONDS));
+        } finally {
+            releaseSkip.countDown();
+            executor.shutdownNow();
+        }
+        assertEquals("SKIPPED", seed.queryForObject("SELECT status FROM collection_reminder WHERE id=?", String.class, REMINDER_1));
+        assertEquals("INVALIDATED", seed.queryForObject("SELECT status FROM approval_request WHERE id=?", String.class, approval.id()));
+        org.mockito.Mockito.verify(collectionNotificationAdapterSpy, org.mockito.Mockito.never())
+                .sendOwnerReminder(any(UUID.class), any(UUID.class), any(UUID.class), any(UUID.class), anyString(), anyString());
+    }
+
+    @Test
+    void dailyScanAdvancesSkippedNodeWithoutResending() {
+        seed.update("UPDATE service_dispute SET status='CLOSED' WHERE id=?", DISPUTE_1);
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"));
+        LocalDate dueDate = today.minusDays(1);
+        String businessKey = "collection_reminder:" + TENANT + ":" + BILL_A + ":D1:" + today;
+        seed.update("UPDATE collection_task SET current_stage=0 WHERE id=?", TASK_1);
+        seed.update("UPDATE collection_reminder SET status='SKIPPED',business_key=? WHERE id=?", businessKey, REMINDER_1);
+        int messagesBefore = seed.queryForObject("SELECT count(*) FROM message WHERE conversation_id=?", Integer.class, CONV_ID);
+        var bill = new com.propertyagent.server.billing.api.CollectionBillingQueryService.UnpaidBillInfo(
+                BILL_A, UNIT, OWNER_ID, "PROPERTY_FEE", BigDecimal.valueOf(1000), dueDate,
+                "CONFIRMED_UNPAID", "BILL-A-001");
+        try (var scope = TenantContext.bind(new TenantContext(TENANT, COMMUNITY, FINANCE_ID))) {
+            dailyScanService.processBillReminderInNewTransaction(TENANT, COMMUNITY, bill, today);
+        }
+        assertEquals("SKIPPED", seed.queryForObject("SELECT status FROM collection_reminder WHERE id=?", String.class, REMINDER_1));
+        assertEquals(1, seed.queryForObject("SELECT current_stage FROM collection_task WHERE id=?", Integer.class, TASK_1));
+        assertEquals(messagesBefore, seed.queryForObject("SELECT count(*) FROM message WHERE conversation_id=?", Integer.class, CONV_ID));
+    }
+
+    @Test
+    void skipWinsClaimAndSendRaceWithoutCallingNotificationPort() throws Exception {
+        seed.update("UPDATE service_dispute SET status='CLOSED' WHERE id=?", DISPUTE_1);
+        seed.update("UPDATE collection_reminder SET status='PENDING' WHERE id=?", REMINDER_1);
+        Auth finance = loginInternal("a-finance");
+        CountDownLatch skipHasUnitLock = new CountDownLatch(1);
+        CountDownLatch releaseSkip = new CountDownLatch(1);
+        var firstLock = new java.util.concurrent.atomic.AtomicBoolean(true);
+        doAnswer(invocation -> {
+            invocation.callRealMethod();
+            if (firstLock.getAndSet(false)) {
+                skipHasUnitLock.countDown();
+                if (!releaseSkip.await(10, TimeUnit.SECONDS)) throw new TimeoutException("skip lock barrier timeout");
+            }
+            return null;
+        }).when(unitLockServiceSpy).lock(any(UUID.class), any(UUID.class));
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Integer> skip = executor.submit(() -> mockMvc.perform(post("/api/v1/collection-tasks/" + TASK_1
+                            + "/reminders/" + REMINDER_1 + "/skip").with(auth(finance))
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"skip holds lock\"}"))
+                    .andReturn().getResponse().getStatus());
+            assertTrue(skipHasUnitLock.await(5, TimeUnit.SECONDS));
+            CountDownLatch claimStarted = new CountDownLatch(1);
+            Future<UUID> claim = executor.submit(() -> {
+                claimStarted.countDown();
+                try (var scope = TenantContext.bind(new TenantContext(TENANT, COMMUNITY, FINANCE_ID))) {
+                    return reminderCommandService.claimAndSend(TENANT, COMMUNITY, REMINDER_1, OWNER_ID, UNIT);
+                }
+            });
+            assertTrue(claimStarted.await(2, TimeUnit.SECONDS));
+            org.junit.jupiter.api.Assertions.assertThrows(TimeoutException.class, () -> claim.get(150, TimeUnit.MILLISECONDS));
+            releaseSkip.countDown();
+            assertEquals(200, skip.get(10, TimeUnit.SECONDS));
+            assertNull(claim.get(10, TimeUnit.SECONDS));
+        } finally {
+            releaseSkip.countDown();
+            executor.shutdownNow();
+        }
+        org.mockito.Mockito.verify(collectionNotificationAdapterSpy, org.mockito.Mockito.never())
+                .sendOwnerReminder(any(UUID.class), any(UUID.class), any(UUID.class), any(UUID.class), anyString(), anyString());
+        assertEquals("SKIPPED", seed.queryForObject("SELECT status FROM collection_reminder WHERE id=?", String.class, REMINDER_1));
+    }
+
+    @Test
+    void approveLetterSendHoldsUnitLockAndConcurrentSkipConflictsAfterSingleSend() throws Exception {
+        seed.update("UPDATE service_dispute SET status='CLOSED' WHERE id=?", DISPUTE_1);
+        seed.update("UPDATE collection_reminder SET stage=30,status='DRAFT_LETTER' WHERE id=?", REMINDER_1);
+        var approval = approvalRequestService.createCollectionLetterSend(TENANT, COMMUNITY, TASK_1, 0,
+                "并发审批发送测试", null, null, ApprovalRequestService.RequesterType.SYSTEM,
+                UUID.randomUUID(), "系统定时任务");
+        Auth finance = loginInternal("a-finance");
+        CountDownLatch portEntered = new CountDownLatch(1);
+        CountDownLatch releasePort = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            portEntered.countDown();
+            if (!releasePort.await(10, TimeUnit.SECONDS)) throw new TimeoutException("approval send port timeout");
+            return UUID.randomUUID();
+        }).when(collectionNotificationAdapterSpy).sendOwnerReminder(any(UUID.class), any(UUID.class), any(UUID.class),
+                any(UUID.class), anyString(), anyString());
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Integer> approve = executor.submit(() -> mockMvc.perform(post("/api/v1/approval-requests/" + approval.id() + "/approve")
+                            .with(auth(finance)).header("If-Match", "0").header("Idempotency-Key", "approve-send-skip-race")
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"comment\":\"批准发送\"}"))
+                    .andReturn().getResponse().getStatus());
+            assertTrue(portEntered.await(5, TimeUnit.SECONDS), "真实 approve 路由应进入通知发送端口");
+            Future<Integer> skip = executor.submit(() -> mockMvc.perform(post("/api/v1/collection-tasks/" + TASK_1
+                            + "/reminders/" + REMINDER_1 + "/skip").with(auth(finance))
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"skip races approval\"}"))
+                    .andReturn().getResponse().getStatus());
+            org.junit.jupiter.api.Assertions.assertThrows(TimeoutException.class, () -> skip.get(150, TimeUnit.MILLISECONDS));
+            releasePort.countDown();
+            assertEquals(200, approve.get(10, TimeUnit.SECONDS));
+            assertEquals(409, skip.get(10, TimeUnit.SECONDS));
+        } finally {
+            releasePort.countDown();
+            executor.shutdownNow();
+        }
+        org.mockito.Mockito.verify(collectionNotificationAdapterSpy, org.mockito.Mockito.times(1))
+                .sendOwnerReminder(any(UUID.class), any(UUID.class), any(UUID.class), any(UUID.class), anyString(), anyString());
+        assertEquals("APPROVED", seed.queryForObject("SELECT status FROM approval_request WHERE id=?", String.class, approval.id()));
+        assertEquals("SENT", seed.queryForObject("SELECT status FROM collection_reminder WHERE id=?", String.class, REMINDER_1));
+    }
+
+    @Test
+    void skippedLetterDraftCannotBeRevivedAndSerializesAgainstDraftGeneration() throws Exception {
+        seed.update("UPDATE collection_reminder SET stage=30,status='PENDING',skip_reason=NULL WHERE id=?", REMINDER_1);
+        Auth finance = loginInternal("a-finance");
+        CountDownLatch skipHasUnitLock = new CountDownLatch(1);
+        CountDownLatch releaseSkip = new CountDownLatch(1);
+        var firstLock = new java.util.concurrent.atomic.AtomicBoolean(true);
+        doAnswer(invocation -> {
+            invocation.callRealMethod();
+            if (firstLock.getAndSet(false)) {
+                skipHasUnitLock.countDown();
+                if (!releaseSkip.await(10, TimeUnit.SECONDS)) throw new TimeoutException("skip lock barrier timeout");
+            }
+            return null;
+        }).when(unitLockServiceSpy).lock(any(UUID.class), any(UUID.class));
+        int approvalsBefore = seed.queryForObject("SELECT count(*) FROM approval_request WHERE action_type='COLLECTION_LETTER_SEND' AND target_id=?",
+                Integer.class, TASK_1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Integer> skip = executor.submit(() -> mockMvc.perform(post("/api/v1/collection-tasks/" + TASK_1
+                            + "/reminders/" + REMINDER_1 + "/skip").with(auth(finance))
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"retain this reason\"}"))
+                    .andReturn().getResponse().getStatus());
+            assertTrue(skipHasUnitLock.await(5, TimeUnit.SECONDS));
+            CountDownLatch draftStarted = new CountDownLatch(1);
+            Future<UUID> draft = executor.submit(() -> {
+                draftStarted.countDown();
+                try (var scope = TenantContext.bind(new TenantContext(TENANT, COMMUNITY, FINANCE_ID))) {
+                    return reminderCommandService.createLetterDraftAndApprove(TENANT, COMMUNITY, TASK_1, 0,
+                            30, "COLLECTION_LETTER_V1", "不应覆盖跳过", "concurrent-skip-draft-" + UUID.randomUUID(), "测试账单");
+                }
+            });
+            assertTrue(draftStarted.await(2, TimeUnit.SECONDS));
+            org.junit.jupiter.api.Assertions.assertThrows(TimeoutException.class, () -> draft.get(150, TimeUnit.MILLISECONDS));
+            releaseSkip.countDown();
+            assertEquals(200, skip.get(10, TimeUnit.SECONDS));
+            assertEquals(REMINDER_1, draft.get(10, TimeUnit.SECONDS));
+        } finally {
+            releaseSkip.countDown();
+            executor.shutdownNow();
+        }
+        assertEquals("SKIPPED", seed.queryForObject("SELECT status FROM collection_reminder WHERE id=?", String.class, REMINDER_1));
+        assertEquals("retain this reason", seed.queryForObject("SELECT skip_reason FROM collection_reminder WHERE id=?", String.class, REMINDER_1));
+        assertEquals(approvalsBefore, seed.queryForObject("SELECT count(*) FROM approval_request WHERE action_type='COLLECTION_LETTER_SEND' AND target_id=?",
+                Integer.class, TASK_1));
+        try (var scope = TenantContext.bind(new TenantContext(TENANT, COMMUNITY, FINANCE_ID))) {
+            assertEquals(REMINDER_1, reminderCommandService.createLetterDraftAndApprove(TENANT, COMMUNITY, TASK_1, 0,
+                    30, "COLLECTION_LETTER_V1", "不应复活", "reentry-skip-draft-" + UUID.randomUUID(), "测试账单"));
+        }
+        assertEquals("SKIPPED", seed.queryForObject("SELECT status FROM collection_reminder WHERE id=?", String.class, REMINDER_1));
+        assertEquals("retain this reason", seed.queryForObject("SELECT skip_reason FROM collection_reminder WHERE id=?", String.class, REMINDER_1));
+        assertEquals(approvalsBefore, seed.queryForObject("SELECT count(*) FROM approval_request WHERE action_type='COLLECTION_LETTER_SEND' AND target_id=?",
+                Integer.class, TASK_1));
+    }
+
+    @Test
+    void skipAndSendSerializeInBothOrders() throws Exception {
+        seed.update("UPDATE service_dispute SET status='CLOSED' WHERE id=?", DISPUTE_1);
+        seed.update("UPDATE collection_reminder SET status='PENDING' WHERE id=?", REMINDER_1);
+        seed.update("UPDATE collection_reminder SET status='PENDING' WHERE id=?", REMINDER_2);
+        Auth finance = loginInternal("a-finance");
+        int messagesBefore = seed.queryForObject("SELECT count(*) FROM message WHERE conversation_id=?", Integer.class, CONV_ID);
+        org.mockito.Mockito.clearInvocations(collectionNotificationAdapterSpy);
+        mockMvc.perform(post("/api/v1/collection-tasks/" + TASK_2 + "/reminders/" + REMINDER_2 + "/skip")
+                        .with(auth(finance)).contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"skip first\"}"))
+                .andExpect(status().isOk());
+        try (var scope = TenantContext.bind(new TenantContext(TENANT, COMMUNITY, FINANCE_ID))) {
+            assertNull(reminderCommandService.claimAndSend(TENANT, COMMUNITY, REMINDER_2, OWNER2_ID, UNIT2));
+        }
+
+        CountDownLatch sending = new CountDownLatch(1);
+        CountDownLatch releaseSend = new CountDownLatch(1);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            sending.countDown();
+            if (!releaseSend.await(10, TimeUnit.SECONDS)) throw new TimeoutException("发送测试屏障超时");
+            return UUID.randomUUID();
+        }).when(collectionNotificationAdapterSpy).sendOwnerReminder(any(UUID.class), any(UUID.class), any(UUID.class),
+                any(UUID.class), anyString(), anyString());
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<UUID> send = executor.submit(() -> {
+                try (var scope = TenantContext.bind(new TenantContext(TENANT, COMMUNITY, FINANCE_ID))) {
+                    return reminderCommandService.claimAndSend(TENANT, COMMUNITY, REMINDER_1, OWNER_ID, UNIT);
+                }
+            });
+            assertTrue(sending.await(5, TimeUnit.SECONDS), "发送端口应在持有 unit 锁时阻塞");
+            CountDownLatch skipStarted = new CountDownLatch(1);
+            Future<Integer> skip = executor.submit(() -> {
+                skipStarted.countDown();
+                return mockMvc.perform(post("/api/v1/collection-tasks/" + TASK_1 + "/reminders/" + REMINDER_1 + "/skip")
+                                .with(auth(finance)).contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"reason\":\"skip while sending\"}"))
+                        .andReturn().getResponse().getStatus();
+            });
+            assertTrue(skipStarted.await(2, TimeUnit.SECONDS));
+            org.junit.jupiter.api.Assertions.assertThrows(TimeoutException.class, () -> skip.get(100, TimeUnit.MILLISECONDS));
+            releaseSend.countDown();
+            assertNotNull(send.get(10, TimeUnit.SECONDS));
+            assertEquals(409, skip.get(10, TimeUnit.SECONDS));
+        } finally {
+            releaseSend.countDown();
+            executor.shutdownNow();
+        }
+        assertEquals("SENT", seed.queryForObject("SELECT status FROM collection_reminder WHERE id=?", String.class, REMINDER_1));
+        assertEquals(messagesBefore, seed.queryForObject("SELECT count(*) FROM message WHERE conversation_id=?", Integer.class, CONV_ID));
+        org.mockito.Mockito.verify(collectionNotificationAdapterSpy, org.mockito.Mockito.times(1))
+                .sendOwnerReminder(any(UUID.class), any(UUID.class), any(UUID.class), any(UUID.class), anyString(), anyString());
+
+        seed.update("UPDATE collection_reminder SET stage=30,status='DRAFT_LETTER' WHERE id=?", REMINDER_1);
+        var letterApproval = approvalRequestService.createCollectionLetterSend(TENANT, COMMUNITY, TASK_1, 0,
+                "催缴函发送顺序测试", null, null, ApprovalRequestService.RequesterType.SYSTEM,
+                UUID.randomUUID(), "系统定时任务");
+        org.mockito.Mockito.clearInvocations(collectionNotificationAdapterSpy);
+        mockMvc.perform(post("/api/v1/approval-requests/" + letterApproval.id() + "/approve")
+                        .with(auth(finance)).header("If-Match", "0").header("Idempotency-Key", "approve-before-skip")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"comment\":\"批准发送\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/collection-tasks/" + TASK_1 + "/reminders/" + REMINDER_1 + "/skip")
+                        .with(auth(finance)).contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"too late\"}"))
+                .andExpect(status().isConflict());
+        assertEquals("SENT", seed.queryForObject("SELECT status FROM collection_reminder WHERE id=?", String.class, REMINDER_1));
+        assertEquals("APPROVED", seed.queryForObject("SELECT status FROM approval_request WHERE id=?", String.class, letterApproval.id()));
+        org.mockito.Mockito.verify(collectionNotificationAdapterSpy, org.mockito.Mockito.times(1))
+                .sendOwnerReminder(any(UUID.class), any(UUID.class), any(UUID.class), any(UUID.class), anyString(), anyString());
     }
 
     // =====================================================================

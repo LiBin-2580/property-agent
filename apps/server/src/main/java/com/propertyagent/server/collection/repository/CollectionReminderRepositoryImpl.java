@@ -140,4 +140,38 @@ public class CollectionReminderRepositoryImpl implements CollectionReminderRepos
                 sentAt != null ? java.sql.Timestamp.from(sentAt) : null,
                 skipReason, reminderId, tenantId);
     }
+
+    @Override
+    public Optional<CollectionReminder> findByIdForUpdate(UUID tenantId, UUID communityId, UUID taskId, UUID id) {
+        return jdbc.query("SELECT * FROM collection_reminder WHERE tenant_id=? AND community_id=? "
+                        + "AND collection_task_id=? AND id=? FOR UPDATE",
+                (rs, row) -> {
+                    CollectionReminder value = new CollectionReminder();
+                    value.setId(rs.getObject("id", UUID.class));
+                    value.setTenantId(rs.getObject("tenant_id", UUID.class));
+                    value.setCommunityId(rs.getObject("community_id", UUID.class));
+                    value.setTaskId(rs.getObject("collection_task_id", UUID.class));
+                    value.setStage(rs.getInt("stage")); value.setStatus(rs.getString("status"));
+                    value.setSkipReason(rs.getString("skip_reason")); value.setContent(rs.getString("content"));
+                    value.setTemplateId(rs.getString("template_id")); value.setChannel(rs.getString("channel"));
+                    value.setCreatedAt(rs.getTimestamp("created_at").toInstant());
+                    value.setUpdatedAt(rs.getTimestamp("updated_at").toInstant());
+                    return value;
+                }, tenantId, communityId, taskId, id).stream().findFirst();
+    }
+
+    @Override
+    public int skipPendingOrDraft(UUID tenantId, UUID communityId, UUID taskId, UUID id, String reason) {
+        return jdbc.update("UPDATE collection_reminder SET status='SKIPPED', skip_reason=?, updated_at=NOW() "
+                        + "WHERE tenant_id=? AND community_id=? AND collection_task_id=? AND id=? "
+                        + "AND status IN ('PENDING','DRAFT_LETTER')",
+                reason, tenantId, communityId, taskId, id);
+    }
+
+    @Override
+    public int transitionStatus(UUID tenantId, UUID id, String fromStatus, String toStatus, String content) {
+        return jdbc.update("UPDATE collection_reminder SET status=?, content=COALESCE(?, content), updated_at=NOW() "
+                        + "WHERE tenant_id=? AND id=? AND status=?",
+                toStatus, content, tenantId, id, fromStatus);
+    }
 }

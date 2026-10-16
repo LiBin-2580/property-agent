@@ -43,4 +43,10 @@ public interface CollectionReminderRepository {
      */
     int completeSending(UUID tenantId, UUID reminderId, String targetStatus,
                         java.time.Instant sentAt, String skipReason);
+
+    Optional<CollectionReminder> findByIdForUpdate(UUID tenantId, UUID communityId, UUID taskId, UUID id);
+
+    int skipPendingOrDraft(UUID tenantId, UUID communityId, UUID taskId, UUID id, String reason);
+
+    int transitionStatus(UUID tenantId, UUID id, String fromStatus, String toStatus, String content);
 }

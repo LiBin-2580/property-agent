@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 领域模型
 status: Active
-version: 1.1.24
+version: 1.1.25
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-10-14
+last_updated: 2026-10-16
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 领域实体、关系与术语
@@ -184,6 +184,7 @@ assigned OPEN / IN_PROGRESS --reassign to eligible ROLE-001--> same status, new 
 - ServiceDispute 生效后争议房屋范围内所有自动催缴必须进入或保持 `PAUSED`。
 - 服务问题验收不会自动恢复；只有 `ROLE-003` 批准恢复后才回到 `ACTIVE`。
 - 缴清后进入 `COMPLETED`；同账单同阶段不得重复存在有效任务。
+- 单次提醒跳过（27.b）复用 FR-COL-003 与 AI Agent Spec §8.4：仅 ROLE-003 可将同任务、同 Tenant/Community 的 PENDING 或 DRAFT_LETTER 置 SKIPPED，任务须为 ACTIVE/PAUSED；跳过不解除争议暂停，不修改账单。SENDING/SENT/FAILED/RETRY、已 SKIPPED 或终态任务返回 409 STATE_CONFLICT；重复请求不得覆盖首次原因。跳过与发送/草稿生成/审批执行按房屋事务锁串行，并用原状态条件更新；SKIPPED 节点不得被扫描或草稿生成恢复。草稿跳过按 STATE-APR-001 同事务失效该任务对应的 PENDING COLLECTION_LETTER_SEND 审批，不影响其他动作或历史审批；提醒、审批与成功审计原子提交。
 - 14.d 的逾期阶段是查询展示分类，按上海自然日与 Bill.dueDate 的天数差划为 1～6、7～14、15～29、30 天及以上；仅纳入已逾期、未缴余额大于零的未缴或部分缴费账单。它不写入 CollectionTask，不改变催缴状态机、提醒节点或 Agent L1/L2/L3 风险分级。任务日期筛选取 CollectionTask.createdAt，不以 nextActionAt 或 Bill.dueDate 代替。
 - 15.b 的提醒查询复用持久化 PENDING/SENDING/SENT/SKIPPED/FAILED/RETRY/DRAFT_LETTER 状态，不新增状态转换。SENT 表示系统记录为已发送，历史记录没有可靠消息关联，无法独立核实实际消息创建；送达展示 UNAVAILABLE 是无可靠回执的只读语义，不是新的业务终态。SENT/FAILED/RETRY 计数取筛选后的当前记录，不代表历史尝试或失败次数。人工沟通不根据业主最近对话推断任务关联；可靠跨域关联留待 14.f。
 
