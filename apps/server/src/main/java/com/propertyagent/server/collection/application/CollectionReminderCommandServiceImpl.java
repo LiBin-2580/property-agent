@@ -5,6 +5,7 @@ import com.propertyagent.server.collection.api.CollectionNotificationPort;
 import com.propertyagent.server.collection.api.CollectionReminderCommandService;
 import com.propertyagent.server.collection.domain.CollectionReminder;
 import com.propertyagent.server.collection.repository.CollectionReminderRepository;
+import com.propertyagent.server.collection.repository.CollectionTaskRepository;
 import com.propertyagent.server.collection.repository.ServiceDisputeRepository;
 import com.propertyagent.server.shared.BusinessException;
 import org.slf4j.Logger;
@@ -34,18 +35,21 @@ public class CollectionReminderCommandServiceImpl implements CollectionReminderC
     private final ApprovalRequestService approvalRequestService;
     private final ServiceDisputeRepository disputeRepository;
     private final CollectionUnitLockService unitLockService;
+    private final CollectionTaskRepository taskRepository;
 
     public CollectionReminderCommandServiceImpl(
             CollectionReminderRepository reminderRepository,
             CollectionNotificationPort notificationPort,
             ApprovalRequestService approvalRequestService,
             ServiceDisputeRepository disputeRepository,
-            CollectionUnitLockService unitLockService) {
+            CollectionUnitLockService unitLockService,
+            CollectionTaskRepository taskRepository) {
         this.reminderRepository = reminderRepository;
         this.notificationPort = notificationPort;
         this.approvalRequestService = approvalRequestService;
         this.disputeRepository = disputeRepository;
         this.unitLockService = unitLockService;
+        this.taskRepository = taskRepository;
     }
 
     @Override
@@ -76,9 +80,10 @@ public class CollectionReminderCommandServiceImpl implements CollectionReminderC
             }
             // FAILED → RETRY：标记为可重试，返回已有 ID
             if (CollectionReminder.STATUS_FAILED.equals(prev.getStatus())) {
-                prev.setStatus(CollectionReminder.STATUS_RETRY);
-                prev.setUpdatedAt(Instant.now());
-                reminderRepository.update(prev);
+                if (reminderRepository.transitionStatus(tenantId, prev.getId(), CollectionReminder.STATUS_FAILED,
+                        CollectionReminder.STATUS_RETRY, null) != 1) {
+                    return reminderRepository.findById(tenantId, prev.getId()).map(CollectionReminder::getId).orElse(prev.getId());
+                }
                 log.info("FAILED 提醒标记为 RETRY id={}", prev.getId());
                 return prev.getId();
             }
@@ -166,6 +171,19 @@ public class CollectionReminderCommandServiceImpl implements CollectionReminderC
                                              int stage, String templateId,
                                              String content, String businessKey,
                                              String billDescription) {
+        var task = taskRepository.findById(tenantId, taskId)
+                .filter(value -> communityId.equals(value.getCommunityId()))
+                .orElseThrow(() -> new com.propertyagent.server.shared.BusinessException("NOT_FOUND",
+                        org.springframework.http.HttpStatus.NOT_FOUND, "催缴任务不存在"));
+        unitLockService.lock(tenantId, task.getUnitId());
+        task = taskRepository.findById(tenantId, taskId)
+                .filter(value -> communityId.equals(value.getCommunityId()))
+                .orElseThrow(() -> new com.propertyagent.server.shared.BusinessException("NOT_FOUND",
+                        org.springframework.http.HttpStatus.NOT_FOUND, "催缴任务不存在"));
+        if (!com.propertyagent.server.collection.domain.CollectionTask.STATUS_ACTIVE.equals(task.getStatus())) {
+            throw new com.propertyagent.server.shared.BusinessException("STATE_CONFLICT",
+                    org.springframework.http.HttpStatus.CONFLICT, "催缴任务已暂停或结束，不能创建催缴函");
+        }
         // 幂等：先按 businessKey 查找，再按 taskId+stage 查找
         var existing = reminderRepository.findByBusinessKey(tenantId, businessKey);
         if (existing.isEmpty()) {
@@ -180,16 +198,27 @@ public class CollectionReminderCommandServiceImpl implements CollectionReminderC
                 log.debug("催缴函已发送 businessKey={}", businessKey);
                 return prev.getId();
             }
+            if (CollectionReminder.STATUS_SKIPPED.equals(prev.getStatus())) {
+                log.debug("催缴函提醒已跳过 businessKey={}", businessKey);
+                return prev.getId();
+            }
             // DRAFT_LETTER：已有草稿，跳过
             if (CollectionReminder.STATUS_DRAFT_LETTER.equals(prev.getStatus())) {
                 log.debug("催缴函草稿已存在 businessKey={}", businessKey);
                 return prev.getId();
             }
             // FAILED/RETRY/PENDING：复用原记录，更新为 DRAFT_LETTER
-            prev.setStatus(CollectionReminder.STATUS_DRAFT_LETTER);
-            prev.setContent(content);
-            prev.setUpdatedAt(Instant.now());
-            reminderRepository.update(prev);
+            if (!CollectionReminder.STATUS_FAILED.equals(prev.getStatus())
+                    && !CollectionReminder.STATUS_RETRY.equals(prev.getStatus())
+                    && !CollectionReminder.STATUS_PENDING.equals(prev.getStatus())) {
+                throw new com.propertyagent.server.shared.BusinessException("STATE_CONFLICT",
+                        org.springframework.http.HttpStatus.CONFLICT, "当前提醒状态不能创建催缴函草稿");
+            }
+            if (reminderRepository.transitionStatus(tenantId, prev.getId(), prev.getStatus(),
+                    CollectionReminder.STATUS_DRAFT_LETTER, content) != 1) {
+                throw new com.propertyagent.server.shared.BusinessException("STATE_CONFLICT",
+                        org.springframework.http.HttpStatus.CONFLICT, "提醒状态已变化，不能创建催缴函草稿");
+            }
             reminderId = prev.getId();
             log.info("复用已有 reminder 更新为 DRAFT_LETTER reminderId={}", reminderId);
         } else {

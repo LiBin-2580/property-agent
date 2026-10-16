@@ -59,9 +59,7 @@ public final class CollectionDtos {
     public record ReminderPage(long offset, long limit, long total, List<ReminderRecord> items,
                                long sentCount, long failedCount, long retryCount) { }
 
-    public record ReminderSkipRequest(
-            @NotBlank @Size(max = 500) String reason
-    ) { }
+    public record ReminderSkipRequest(String reason) { }
 
     public record CollectionTaskDetail(
             UUID id,

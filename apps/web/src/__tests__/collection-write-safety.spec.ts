@@ -15,7 +15,9 @@ describe('collection write safety', () => {
 
   it('refreshes task list and detail after writes or state conflicts', () => {
     expect(collectionPageSource).toMatch(/openDetail[\s\S]*getCollectionTask/)
-    expect(collectionPageSource).toMatch(/refreshCollectionTask[\s\S]*await loadTasks\(\)[\s\S]*await openDetail/)
+    expect(collectionPageSource).toContain('await refreshDetailIfCurrent(taskId, expectedDetailRequestId')
+    expect(collectionPageSource).toContain('requestId: detailRequestId')
+    expect(collectionPageSource).toContain('visible: detailVisible.value && !detailClosing.value')
     expect(collectionPageSource).toContain('isStateOrVersionConflict(err)')
   })
 

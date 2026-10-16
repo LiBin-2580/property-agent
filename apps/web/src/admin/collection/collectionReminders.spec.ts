@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CollectionReminderQueryPage } from '@property-agent/api-client'
-import { reminderStatusText, useCollectionReminders } from './collectionReminders'
+import { isSkippedReminderResponse, refreshDetailIfCurrent, reminderStatusText, useCollectionReminders, validateReminderSkipReason } from './collectionReminders'
 
 const page = (items: CollectionReminderQueryPage['items'] = []): CollectionReminderQueryPage => ({
   offset: 0, limit: 20, total: items.length, items,
@@ -8,6 +8,27 @@ const page = (items: CollectionReminderQueryPage['items'] = []): CollectionRemin
 })
 
 describe('催缴提醒查询模型', () => {
+  it('校验跳过原因按 Unicode 码点计数并核实成功响应状态', () => {
+    expect(validateReminderSkipReason('😀'.repeat(500))).toBe(true)
+    expect(validateReminderSkipReason('😀'.repeat(501))).toBe('原因不能超过 500 个字符')
+    expect(validateReminderSkipReason('\uFEFF\u00A0')).toBe('请输入原因')
+    expect(validateReminderSkipReason('\u001C')).toBe(true)
+    expect(isSkippedReminderResponse({ id: 'r1', status: 'SKIPPED' }, 'r1')).toBe(true)
+    expect(isSkippedReminderResponse({ id: 'r1', status: 'PENDING' }, 'r1')).toBe(false)
+    expect(isSkippedReminderResponse(null, 'r1')).toBe(false)
+  })
+
+  it('列表刷新期间关闭或切换详情时不重开旧任务（含相同 ID 的新请求）', async () => {
+    let finishRefresh: () => void = () => { throw new Error('未初始化') }
+    let state = { visible: true, taskId: 'task-a', requestId: 7 }
+    let reopened = 0
+    const refresh = refreshDetailIfCurrent('task-a', 7, () => state,
+      () => new Promise<void>(resolve => { finishRefresh = resolve }), async () => { reopened++ })
+    state = { visible: true, taskId: 'task-a', requestId: 9 }
+    finishRefresh()
+    await refresh
+    expect(reopened).toBe(0)
+  })
   it('页面使用的查询模型发送筛选参数并执行查询、重置和分页', async () => {
     const calls: Array<{ taskId: string; query: object }> = []
     const model = useCollectionReminders(async (taskId, query) => {

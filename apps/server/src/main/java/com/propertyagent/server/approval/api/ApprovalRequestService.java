@@ -45,4 +45,6 @@ public interface ApprovalRequestService {
 
     /** 失效指定目标 ID 的所有待审批催缴函请求。 */
     int invalidatePendingByTargetIds(UUID tenantId, java.util.List<UUID> targetIds, String reason);
+
+    int invalidatePendingCollectionLetterSend(UUID tenantId, UUID communityId, UUID taskId, String reason);
 }

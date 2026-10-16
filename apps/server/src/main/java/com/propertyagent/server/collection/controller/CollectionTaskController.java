@@ -1,11 +1,13 @@
 package com.propertyagent.server.collection.controller;
 
 import com.propertyagent.server.collection.api.CollectionTaskService;
+import com.propertyagent.server.collection.application.CollectionReminderSkipService;
 import com.propertyagent.server.collection.dto.CollectionDtos;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
+import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
 
 import java.time.LocalDate;
@@ -19,9 +21,11 @@ import java.util.UUID;
 public class CollectionTaskController {
 
     private final CollectionTaskService service;
+    private final CollectionReminderSkipService skipService;
 
-    public CollectionTaskController(CollectionTaskService service) {
+    public CollectionTaskController(CollectionTaskService service, CollectionReminderSkipService skipService) {
         this.service = service;
+        this.skipService = skipService;
     }
 
     @GetMapping
@@ -44,6 +48,12 @@ public class CollectionTaskController {
     @GetMapping("/{taskId}/reminders")
     public java.util.List<CollectionTaskService.ReminderBrief> listReminders(@PathVariable UUID taskId) {
         return service.getDetail(taskId).reminders();
+    }
+
+    @PostMapping("/{taskId}/reminders/{reminderId}/skip")
+    public CollectionDtos.ReminderRecord skipReminder(@PathVariable UUID taskId, @PathVariable UUID reminderId,
+            @Valid @RequestBody CollectionDtos.ReminderSkipRequest request) {
+        return skipService.skip(taskId, reminderId, request.reason());
     }
 
     @GetMapping("/{taskId}/reminder-records")

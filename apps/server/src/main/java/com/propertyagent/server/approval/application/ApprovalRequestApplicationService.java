@@ -113,6 +113,22 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
     }
 
     @Override @Transactional
+    public int invalidatePendingCollectionLetterSend(UUID tenantId, UUID communityId, UUID taskId, String reason) {
+        activate(tenantId, communityId);
+        List<UUID> pending = jdbc.query("SELECT target_id FROM approval_request WHERE tenant_id=? AND community_id=? "
+                        + "AND action_type='COLLECTION_LETTER_SEND' AND target_type='collectionTask' "
+                        + "AND target_id=? AND status='PENDING'",
+                (rs, row) -> rs.getObject(1, UUID.class), tenantId, communityId, taskId);
+        int count = jdbc.update("UPDATE approval_request SET status='INVALIDATED', comment=?, updated_at=NOW(), "
+                        + "version=version+1 WHERE tenant_id=? AND community_id=? AND action_type='COLLECTION_LETTER_SEND' "
+                        + "AND target_type='collectionTask' AND target_id=? AND status='PENDING'",
+                reason, tenantId, communityId, taskId);
+        if (count > 0) pending.forEach(target -> eventPublisher.publishEvent(new ApprovalTerminalEvent(
+                tenantId, communityId, "COLLECTION_LETTER_SEND", target, "INVALIDATED")));
+        return count;
+    }
+
+    @Override @Transactional
     public Created createCollectionResume(UUID tenantId, UUID communityId, UUID targetId,
             long targetVersion, String targetSummary, String payloadJson, UUID previousRequestId,
             RequesterType requesterType, UUID requesterId, String requesterName) {

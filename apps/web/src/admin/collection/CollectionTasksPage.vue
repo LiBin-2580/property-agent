@@ -24,7 +24,7 @@ import { useAuthStore } from '@/stores/auth'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 import { canRequestCollectionRecovery, canSkipCollectionReminder } from './collectionPermissions'
 import { buildArrearsQuery, buildTaskQuery, validArrearsRange, validTaskDateRange } from './collectionFilters'
-import { REMINDER_STATUS_TEXT, reminderStatusText, useCollectionReminders } from './collectionReminders'
+import { isSkippedReminderResponse, refreshDetailIfCurrent, REMINDER_STATUS_TEXT, reminderStatusText, useCollectionReminders, validateReminderSkipReason } from './collectionReminders'
 
 const auth = useAuthStore()
 const loading = ref(false)
@@ -58,6 +58,7 @@ const query = reactive({
   limit: 20,
 })
 const detailVisible = ref(false)
+const detailClosing = ref(false)
 const detail = ref<CollectionTaskResponse | null>(null)
 const detailBill = ref<BillDetailResponse | null>(null)
 const detailBillLoading = ref(false)
@@ -182,6 +183,7 @@ async function loadUnits() {
 
 async function openDetail(row: Pick<CollectionTaskResponse, 'id'>, resetTab = true) {
   const requestId = ++detailRequestId
+  detailClosing.value = false
   detail.value = null
   detailBill.value = null
   detailBillLoading.value = false
@@ -214,9 +216,16 @@ async function openDetail(row: Pick<CollectionTaskResponse, 'id'>, resetTab = tr
   }
 }
 
-async function refreshCollectionTask(taskId: string) {
-  await loadTasks()
-  await openDetail({ id: taskId }, false)
+async function refreshCollectionTask(taskId: string, expectedDetailRequestId: number) {
+  await refreshDetailIfCurrent(taskId, expectedDetailRequestId, () => ({
+    visible: detailVisible.value && !detailClosing.value, taskId: detail.value?.id, requestId: detailRequestId,
+  }), loadTasks, () => openDetail({ id: taskId }, false))
+}
+
+function onDetailClosing() {
+  detailClosing.value = true
+  ++detailRequestId
+  reminderQuery.invalidate()
 }
 
 function validateActionReason(value: string): true | string {
@@ -229,17 +238,24 @@ function validateActionReason(value: string): true | string {
 async function skipCollectionReminder(row: ReminderRecord) {
   if (!detail.value || pendingAction.value) return
   const taskId = detail.value.id
+  const expectedDetailRequestId = detailRequestId
   const action = `skip:${row.id}`
   pendingAction.value = action
   try {
-    const { value } = await ElMessageBox.prompt('请输入跳过原因', '跳过提醒', { inputValidator: validateActionReason })
-    await skipReminder({ path: { taskId, reminderId: row.id }, body: { reason: value.trim() } })
+    const { value } = await ElMessageBox.prompt('请输入跳过原因', '跳过提醒', { inputValidator: validateReminderSkipReason })
+    if (detailRequestId !== expectedDetailRequestId || !detailVisible.value || detail.value?.id !== taskId
+      || !canSkipCollectionReminder(auth.user?.roles || [], detail.value.status, row.status)) return
+    const { data } = await skipReminder({ path: { taskId, reminderId: row.id }, body: { reason: value.trim() } })
+    if (!isSkippedReminderResponse(data, row.id)) throw new Error('跳过提醒响应状态无效，请刷新后核对')
     ElMessage.success('提醒已跳过')
-    await refreshCollectionTask(taskId)
+    if (detailRequestId === expectedDetailRequestId && detailVisible.value && detail.value?.id === taskId) {
+      await refreshCollectionTask(taskId, expectedDetailRequestId)
+    }
   } catch (err) {
     if (isUserCancellation(err)) return
     ElMessage.error(errorMessage(err, '跳过提醒失败'))
-    if (isStateOrVersionConflict(err)) await refreshCollectionTask(taskId)
+    if (isStateOrVersionConflict(err) && detailRequestId === expectedDetailRequestId
+      && detailVisible.value && detail.value?.id === taskId) await refreshCollectionTask(taskId, expectedDetailRequestId)
   } finally {
     pendingAction.value = null
   }
@@ -248,6 +264,7 @@ async function skipCollectionReminder(row: ReminderRecord) {
 async function requestRecovery(row: ServiceDisputeResponse) {
   if (!detail.value || pendingAction.value) return
   const taskId = detail.value.id
+  const expectedDetailRequestId = detailRequestId
   const action = `recover:${row.id}`
   pendingAction.value = action
   try {
@@ -264,11 +281,12 @@ async function requestRecovery(row: ServiceDisputeResponse) {
     })
     recoveryAttempt.value = null
     ElMessage.success('恢复催缴申请已提交审批')
-    await refreshCollectionTask(taskId)
+    await refreshCollectionTask(taskId, expectedDetailRequestId)
   } catch (err) {
     if (isUserCancellation(err)) return
     ElMessage.error(errorMessage(err, '提交恢复审批失败'))
-    if (isStateOrVersionConflict(err)) await refreshCollectionTask(taskId)
+    if (isStateOrVersionConflict(err) && detailRequestId === expectedDetailRequestId
+      && detailVisible.value && detail.value?.id === taskId) await refreshCollectionTask(taskId, expectedDetailRequestId)
   } finally {
     pendingAction.value = null
   }
@@ -396,7 +414,7 @@ onMounted(() => { loadUnits(); loadTasks(); loadArrears() })
       </article>
     </section>
 
-    <el-drawer v-model="detailVisible" title="催缴任务详情" size="min(920px, 96vw)" class="collection-detail-drawer">
+    <el-drawer v-model="detailVisible" title="催缴任务详情" size="min(920px, 96vw)" class="collection-detail-drawer" @close="onDetailClosing">
       <template v-if="detail">
         <section class="collection-detail-hero">
           <div class="collection-detail-hero-head">
