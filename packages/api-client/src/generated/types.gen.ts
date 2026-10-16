@@ -6065,6 +6065,10 @@ export type ListChargeStandardsData = {
          * 每页数量
          */
         limit?: number;
+        /**
+         * 收费标准名称关键词（原始输入最多 64 字符）；省略、空串及去首尾空格后纯空白均不按名称过滤。
+         */
+        keyword?: string;
         feeType?: FeeType;
         status?: ChargeStandardStatus;
     };
@@ -6072,6 +6076,18 @@ export type ListChargeStandardsData = {
 };
 
 export type ListChargeStandardsErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
     /**
      * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
      */

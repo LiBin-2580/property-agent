@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.54
+version: 1.4.55
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -127,6 +127,8 @@ related_documents:
 3. RLS：`application_role` 下跨 Tenant 读写被数据库拒绝；连接归还后局部设置失效（System Design §7.2）。
 4. Outbox 与任务租约：`FOR UPDATE SKIP LOCKED` 竞争领取、租约过期重领、at-least-once 投递（System Design §10.1、§10.2）。
 5. 会话与账号停用：Session 存 PostgreSQL，停用后会话撤销（System Design §6.1）。
+
+收费标准名称搜索（P016-B05 16.c，FR-BILL-001 / PAGE-BILL-001，复用 TEST-BILL-001）：真实 PostgreSQL 验证名称子串、trim/纯空白/省略、英文大小写、`%`/`_`/反斜杠字面及注入探针、64/65 字符边界；关键词与费用类型/状态 AND，稳定排序、分页/超总数空页及 count/page 共快照。ROLE-001/003 可读，匿名 401、其他角色 403，跨 Tenant 与同 Tenant 异 Community 的 items/total 不泄露，保留 application_role 下 FORCE RLS。前端验证提交/清空/重置回第一页、翻页沿用已提交条件、加载/空/错误与同条件重试、旧请求成功/失败不得回填；OpenAPI、生成 Client、TypeScript 及既有收费标准维护回归必须通过。负责人页面功能/视觉验收另行确认。
 6. Excel 导入：整批事务写入、阻塞错误不写部分数据、错误报告生成（System Design §11.2）。
 7. 内部服务认证：serviceAuth 签名校验、时间窗口、Nonce 去重（ADR-013、Agent Spec §16.1）。
 8. 管理端工单聚合（`TEST-WO-007`）：使用固定时钟验证 Asia/Shanghai 最近 7 个自然日含今天、跨 UTC 日期边界时的 `createdAt` 分桶、升序日期及空日补 0；验证列表筛选不影响趋势。SLA 快照覆盖待接单/处理中/待验收阈值前后、终态排除、缺少相应 `assignedAt`/`expectedCompletionAt`/`completedAt` 时只增加不完整计数、Agent 暂停不暂停计时；覆盖 ROLE-001/002 允许、ROLE-004/其他角色拒绝及跨 Tenant 隔离。注入聚合读取失败时确认 API 不返回伪造的零值、页面显示不可用；响应不得包含“即将超时”字段。

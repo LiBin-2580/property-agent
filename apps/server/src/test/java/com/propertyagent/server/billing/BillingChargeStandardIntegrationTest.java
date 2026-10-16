@@ -14,6 +14,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -24,14 +25,19 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.doAnswer;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import com.propertyagent.server.billing.repository.BillingRepository;
 
 /**
  * 收费标准 CRUD 边界场景集成测试。
@@ -71,6 +77,7 @@ class BillingChargeStandardIntegrationTest {
     @Autowired ObjectMapper objectMapper;
     @Autowired PasswordEncoder passwordEncoder;
     @MockitoBean MinioClient minioClient;
+    @MockitoSpyBean BillingRepository billingRepositorySpy;
 
     private final JdbcTemplate seed = new JdbcTemplate(new DriverManagerDataSource(
             POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
@@ -246,6 +253,103 @@ class BillingChargeStandardIntegrationTest {
         assertEquals(2, allPage.get("total").asInt());
     }
 
+    @Test
+    void listChargeStandards_searchesNameLiterallyAndKeepsCountAndPageConsistent() throws Exception {
+        Auth finance = loginInternal("finance");
+        Auth manager = loginInternal("manager");
+        createStandard(finance, "水费标准", "PROPERTY_FEE", "1.5");
+        createStandard(finance, "Water Fee", "PROPERTY_FEE", "2.0");
+        createStandard(finance, "Rate 100%_\\Test", "PARKING_FEE", "200");
+        createStandard(finance, "Rate 2", "PARKING_FEE", "250");
+        String sixtyFourCharacters = "长".repeat(64);
+        createStandard(finance, sixtyFourCharacters, "PROPERTY_FEE", "3.0");
+
+        assertSearchMatches(manager, "  水费  ", 1, "水费标准");
+        assertSearchMatches(manager, "wAtEr", 1, "Water Fee");
+        assertSearchMatches(manager, "%", 1, "Rate 100%_\\Test");
+        assertSearchMatches(manager, "_", 1, "Rate 100%_\\Test");
+        assertSearchMatches(manager, "\\", 1, "Rate 100%_\\Test");
+        assertSearchMatches(manager, sixtyFourCharacters, 1, sixtyFourCharacters);
+        assertSearchMatches(manager, "\u3000\u00A0水费\uFEFF", 1, "水费标准");
+
+        JsonNode combined = json(mockMvc.perform(get("/api/v1/charge-standards")
+                        .with(auth(manager)).param("keyword", " rate ").param("feeType", "PARKING_FEE")
+                        .param("status", "ACTIVE").param("offset", "0").param("limit", "1"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(2, combined.get("total").asInt());
+        assertEquals(1, combined.get("items").size());
+        assertEquals("Rate 2", combined.get("items").get(0).get("name").asText());
+        JsonNode secondPage = json(mockMvc.perform(get("/api/v1/charge-standards")
+                        .with(auth(manager)).param("keyword", "rate").param("feeType", "PARKING_FEE")
+                        .param("status", "ACTIVE").param("offset", "1").param("limit", "1"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(2, secondPage.get("total").asInt());
+        assertEquals("Rate 100%_\\Test", secondPage.get("items").get(0).get("name").asText());
+        JsonNode beyond = json(mockMvc.perform(get("/api/v1/charge-standards")
+                        .with(auth(manager)).param("keyword", "rate").param("offset", "20").param("limit", "1"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(2, beyond.get("total").asInt());
+        assertEquals(0, beyond.get("items").size());
+
+        JsonNode whitespace = json(mockMvc.perform(get("/api/v1/charge-standards")
+                        .with(auth(manager)).param("keyword", "   ").param("offset", "0").param("limit", "20"))
+                .andExpect(status().isOk()).andReturn());
+        JsonNode omitted = json(mockMvc.perform(get("/api/v1/charge-standards")
+                        .with(auth(manager)).param("offset", "0").param("limit", "20"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(omitted.get("total").asInt(), whitespace.get("total").asInt());
+        JsonNode empty = json(mockMvc.perform(get("/api/v1/charge-standards")
+                        .with(auth(manager)).param("keyword", "").param("offset", "0").param("limit", "20"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(omitted.get("total").asInt(), empty.get("total").asInt());
+        for (String unicodeWhitespace : new String[] {"\u3000", "\u00A0"}) {
+            JsonNode unicodeBlank = json(mockMvc.perform(get("/api/v1/charge-standards")
+                            .with(auth(manager)).param("keyword", unicodeWhitespace)
+                            .param("offset", "0").param("limit", "20"))
+                    .andExpect(status().isOk()).andReturn());
+            assertEquals(omitted.get("total").asInt(), unicodeBlank.get("total").asInt());
+        }
+        mockMvc.perform(get("/api/v1/charge-standards").with(auth(manager))
+                        .param("keyword", "x".repeat(65)))
+                .andExpect(status().isBadRequest());
+        JsonNode injection = json(mockMvc.perform(get("/api/v1/charge-standards")
+                        .with(auth(manager)).param("keyword", "' OR 1=1 --"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(0, injection.get("total").asInt());
+    }
+
+    @Test
+    void listChargeStandards_countAndPageUseOneRepeatableReadSnapshot() throws Exception {
+        Auth finance = loginInternal("finance");
+        Auth manager = loginInternal("manager");
+        createStandard(finance, "快照标准", "PROPERTY_FEE", "1.5");
+        doAnswer(invocation -> {
+            long count = (long) invocation.callRealMethod();
+            seed.update("INSERT INTO charge_standard(id,tenant_id,community_id,name,fee_type,unit_price,billing_period,"
+                            + "effective_from,status,version,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,NOW())",
+                    UUID.randomUUID(), TENANT, COMMUNITY, "并发新增", "PROPERTY_FEE", 1.0, "MONTH",
+                    LocalDate.of(2026, 1, 1), "ACTIVE", 0);
+            return count;
+        }).when(billingRepositorySpy).countChargeStandards(any(UUID.class), any(UUID.class),
+                nullable(String.class), nullable(String.class), nullable(String.class));
+
+        JsonNode page = json(mockMvc.perform(get("/api/v1/charge-standards")
+                        .with(auth(manager)).param("offset", "0").param("limit", "20"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(1, page.get("total").asInt());
+        assertEquals(1, page.get("items").size());
+        assertEquals(2, seed.queryForObject("SELECT count(*) FROM charge_standard WHERE tenant_id=? AND community_id=?",
+                Integer.class, TENANT, COMMUNITY));
+    }
+
+    private void assertSearchMatches(Auth manager, String keyword, int total, String expectedName) throws Exception {
+        JsonNode page = json(mockMvc.perform(get("/api/v1/charge-standards")
+                        .with(auth(manager)).param("keyword", keyword).param("offset", "0").param("limit", "20"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(total, page.get("total").asInt());
+        assertEquals(expectedName, page.get("items").get(0).get("name").asText());
+    }
+
     // ── 8. POST createChargeStandard role check: ROLE-002 → 403 ────────────
 
     @Test
@@ -282,7 +386,7 @@ class BillingChargeStandardIntegrationTest {
     private JsonNode createStandard(Auth auth, String name, String feeType, String unitPrice) throws Exception {
         return json(mockMvc.perform(post("/api/v1/charge-standards")
                         .with(auth(auth)).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\"" + name + "\",\"feeType\":\"" + feeType
+                        .content("{\"name\":\"" + name.replace("\\", "\\\\") + "\",\"feeType\":\"" + feeType
                                 + "\",\"unitPrice\":" + unitPrice
                                 + ",\"billingPeriod\":\"MONTH\",\"effectiveFrom\":\"2026-01-01\"}"))
                 .andExpect(status().isCreated()).andReturn());

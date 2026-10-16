@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, toRefs } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   createChargeStandard,
@@ -13,19 +13,28 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import { errorMessage, isStateOrVersionConflict, isUserCancellation } from '@/shared/api/errors'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
+import { createChargeStandardSearch, createChargeStandardSearchState } from './chargeStandardSearch'
 
 const auth = useAuthStore()
 const canEdit = auth.hasAnyRole(['ROLE-003'])
 const canDisable = auth.hasAnyRole(['ROLE-001'])
 const FEE_TYPE_TEXT: Record<string, string> = { PROPERTY_FEE: '物业费', PARKING_FEE: '停车费' }
 const BILLING_PERIOD_TEXT: Record<string, string> = { MONTH: '月', QUARTER: '季', YEAR: '年' }
-const loading = ref(false)
-const items = ref<ChargeStandardResponse[]>([])
-const total = ref(0)
-const page = ref(1)
-const query = reactive({ feeType: '', status: '', limit: 20 })
+const search = reactive(createChargeStandardSearchState<ChargeStandardResponse>())
+const searchController = createChargeStandardSearch<ChargeStandardResponse>(async (filters, offset, limit) => {
+  const { data } = await listChargeStandards({ query: {
+    keyword: filters.keyword || undefined,
+    feeType: (filters.feeType || undefined) as FeeType | undefined,
+    status: (filters.status || undefined) as ChargeStandardStatus | undefined,
+    offset,
+    limit,
+  } })
+  if (!data) throw new Error('收费标准查询没有返回数据')
+  return { items: data.items, total: data.total }
+}, search)
+const { items, total, page, loading, draft } = toRefs(search)
 const summaryStats = computed(() => [
-  { label: '收费标准', value: loading.value ? '—' : total.value, note: '当前筛选结果', tone: 'brand' as const, icon: 'document' as const },
+  { label: '收费标准', value: loading.value ? '—' : search.error ? '不可用' : total.value, note: '当前筛选结果', tone: 'brand' as const, icon: 'document' as const },
   { label: '启用中', value: loading.value ? '—' : items.value.filter((item) => item.status === 'ACTIVE').length, note: '当前页标准', tone: 'success' as const, icon: 'chart' as const },
   { label: '已停用', value: loading.value ? '—' : items.value.filter((item) => item.status !== 'ACTIVE').length, note: '当前页标准', tone: 'warning' as const, icon: 'clock' as const },
   { label: '费用类型', value: loading.value ? '—' : new Set(items.value.map((item) => item.feeType)).size, note: '当前页覆盖类型', tone: 'ai' as const, icon: 'building' as const },
@@ -53,19 +62,7 @@ const overlapWarning = computed(() => {
   return hit ? `与「${hit.name}」的生效期间重叠；系统允许保存，生成时优先采用最新生效标准。` : ''
 })
 
-async function load() {
-  loading.value = true
-  try {
-    const { data } = await listChargeStandards({ query: {
-      feeType: (query.feeType || undefined) as FeeType | undefined,
-      status: (query.status || undefined) as ChargeStandardStatus | undefined,
-      offset: (page.value - 1) * query.limit,
-      limit: query.limit,
-    } })
-    if (data) { items.value = data.items; total.value = data.total }
-  } catch (err) { ElMessage.error(errorMessage(err, '加载收费标准失败')) }
-  finally { loading.value = false }
-}
+async function load() { await searchController.changePage(page.value) }
 
 function openCreate() {
   editing.value = null
@@ -73,12 +70,9 @@ function openCreate() {
   dialog.value = true
 }
 
-function resetFilters() {
-  query.feeType = ''
-  query.status = ''
-  page.value = 1
-  load()
-}
+function searchFilters() { return searchController.submit() }
+
+function resetFilters() { return searchController.reset() }
 
 function openEdit(row: ChargeStandardResponse) {
   editing.value = row
@@ -144,7 +138,8 @@ async function disable(row: ChargeStandardResponse) {
 
 const asStandard = (row: unknown) => row as ChargeStandardResponse
 
-onMounted(load)
+onMounted(() => { void load() })
+onUnmounted(() => searchController.dispose())
 </script>
 
 <template>
@@ -176,21 +171,26 @@ onMounted(load)
     </header>
     <PrototypeStatGrid :items="summaryStats" />
     <section class="standard-panel" aria-label="收费标准列表">
-      <div class="panel-heading"><h2>收费标准列表</h2><span>当前筛选共 {{ total }} 项</span></div>
+      <div class="panel-heading"><h2>收费标准列表</h2><span>当前筛选共 {{ loading ? '加载中' : search.error ? '不可用' : `${total} 项` }}</span></div>
       <div class="toolbar">
-        <el-select v-model="query.feeType" clearable placeholder="全部费用类型"><el-option label="物业费" value="PROPERTY_FEE" /><el-option label="停车费" value="PARKING_FEE" /></el-select>
-        <el-select v-model="query.status" clearable placeholder="全部状态"><el-option label="启用" value="ACTIVE" /><el-option label="停用" value="DISABLED" /></el-select>
-        <el-button type="primary" @click="page = 1; load()">查询</el-button>
+        <el-input v-model="draft.keyword" maxlength="64" show-word-limit clearable placeholder="按收费标准名称搜索" @clear="searchController.clearKeyword" @keyup.enter="searchFilters" />
+        <el-select v-model="draft.feeType" clearable placeholder="全部费用类型"><el-option label="物业费" value="PROPERTY_FEE" /><el-option label="停车费" value="PARKING_FEE" /></el-select>
+        <el-select v-model="draft.status" clearable placeholder="全部状态"><el-option label="启用" value="ACTIVE" /><el-option label="停用" value="DISABLED" /></el-select>
+        <el-button type="primary" @click="searchFilters">查询</el-button>
         <el-button @click="resetFilters">重置</el-button>
       </div>
-      <el-table v-loading="loading" :data="items" border>
+      <el-alert v-if="search.error" title="收费标准暂不可用，请重试。" type="error" :closable="false" show-icon>
+        <template #default><el-button link type="primary" @click="searchController.retry">重试</el-button></template>
+      </el-alert>
+      <el-table v-if="!search.error" v-loading="loading" :data="items" border>
         <el-table-column prop="name" label="名称" min-width="140" /><el-table-column label="费用类型" width="110"><template #default="{ row }">{{ FEE_TYPE_TEXT[row.feeType] ?? row.feeType }}</template></el-table-column>
         <el-table-column prop="unitPrice" label="金额" width="110" /><el-table-column label="周期" width="90"><template #default="{ row }">{{ BILLING_PERIOD_TEXT[row.billingPeriod] ?? row.billingPeriod }}</template></el-table-column>
         <el-table-column label="生效期间" min-width="200"><template #default="{row}">{{ row.effectiveFrom }} 至 {{ row.effectiveTo || '长期' }}</template></el-table-column>
         <el-table-column label="状态" width="90"><template #default="{row}"><el-tag :type="row.status==='ACTIVE'?'success':'info'">{{ row.status==='ACTIVE'?'启用':'停用' }}</el-tag></template></el-table-column>
         <el-table-column label="操作" width="170"><template #default="{row}"><el-button v-if="canEdit" link type="primary" @click="openEdit(asStandard(row))">编辑</el-button><el-button v-if="canDisable&&row.status==='ACTIVE'" link type="danger" :loading="disablePendingId === row.id" :disabled="disablePendingId !== null" @click="disable(asStandard(row))">停用</el-button></template></el-table-column>
       </el-table>
-      <el-pagination v-model:current-page="page" :page-size="query.limit" :total="total" layout="total,prev,pager,next" @current-change="load" />
+      <el-empty v-if="!loading && !search.error && items.length === 0" description="没有符合条件的收费标准" />
+      <el-pagination v-if="!search.error && !loading" v-model:current-page="page" :page-size="search.limit" :total="total" layout="total,prev,pager,next" @current-change="searchController.changePage" />
     </section>
     <section class="standard-support-grid" aria-label="收费标准辅助信息">
       <article class="standard-support-panel">

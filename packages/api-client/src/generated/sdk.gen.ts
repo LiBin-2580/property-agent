@@ -1694,7 +1694,7 @@ export const uploadOwnerWorkOrderAttachments = <ThrowOnError extends boolean = f
 /**
  * 收费标准列表
  *
- * 财务维护、经理查看与停用（FR-BILL-001）；收费周期支持月、季和年（FR-BILL-003）。
+ * 财务维护、经理查看与停用（FR-BILL-001）；收费周期支持月、季和年（FR-BILL-003）。 keyword 仅匹配收费标准名称，去首尾空格后空串/纯空白等同未提供； 忽略英文大小写的字面子串匹配，百分号、下划线和反斜杠不作为通配符。 keyword、feeType、status 与可信 Tenant/Community 范围取 AND；过滤先于分页， items 与 total 使用同一过滤条件及同一请求内的只读数据库快照。
  */
 export const listChargeStandards = <ThrowOnError extends boolean = false>(options?: Options<ListChargeStandardsData, ThrowOnError>): RequestResult<ListChargeStandardsResponses, ListChargeStandardsErrors, ThrowOnError> => (options?.client ?? client).get<ListChargeStandardsResponses, ListChargeStandardsErrors, ThrowOnError>({
     security: [{

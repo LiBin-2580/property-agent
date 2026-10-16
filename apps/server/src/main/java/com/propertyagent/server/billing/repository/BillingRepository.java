@@ -68,26 +68,38 @@ public class BillingRepository {
                 row.updatedBy(), timestamp(row.updatedAt()), row.tenantId(), row.id(), row.version());
     }
 
-    public List<ChargeStandardRow> listChargeStandards(UUID tenantId, String feeType, String status,
-                                                        long offset, int limit) {
-        StringBuilder sql = new StringBuilder("SELECT * FROM charge_standard WHERE tenant_id=:tenantId");
-        MapSqlParameterSource params = new MapSqlParameterSource("tenantId", tenantId)
+    public List<ChargeStandardRow> listChargeStandards(UUID tenantId, UUID communityId, String keyword,
+                                                        String feeType, String status, long offset, int limit) {
+        MapSqlParameterSource params = chargeStandardFilterParams(tenantId, communityId, keyword, feeType, status)
                 .addValue("offset", offset).addValue("limit", limit);
-        if (feeType != null) {
-            sql.append(" AND fee_type=:feeType");
-            params.addValue("feeType", feeType);
-        }
-        if (status != null) {
-            sql.append(" AND status=:status");
-            params.addValue("status", status);
-        }
-        sql.append(" ORDER BY effective_from DESC, created_at DESC LIMIT :limit OFFSET :offset");
+        StringBuilder sql = new StringBuilder("SELECT * FROM charge_standard WHERE tenant_id=:tenantId"
+                + " AND community_id=:communityId");
+        appendChargeStandardFilters(sql, params, keyword, feeType, status);
+        sql.append(" ORDER BY effective_from DESC, created_at DESC, id DESC LIMIT :limit OFFSET :offset");
         return namedJdbc.query(sql.toString(), params, BillingRepository::mapChargeStandard);
     }
 
-    public long countChargeStandards(UUID tenantId, String feeType, String status) {
-        StringBuilder sql = new StringBuilder("SELECT count(*) FROM charge_standard WHERE tenant_id=:tenantId");
-        MapSqlParameterSource params = new MapSqlParameterSource("tenantId", tenantId);
+    public long countChargeStandards(UUID tenantId, UUID communityId, String keyword,
+                                    String feeType, String status) {
+        MapSqlParameterSource params = chargeStandardFilterParams(tenantId, communityId, keyword, feeType, status);
+        StringBuilder sql = new StringBuilder("SELECT count(*) FROM charge_standard WHERE tenant_id=:tenantId"
+                + " AND community_id=:communityId");
+        appendChargeStandardFilters(sql, params, keyword, feeType, status);
+        Long count = namedJdbc.queryForObject(sql.toString(), params, Long.class);
+        return count == null ? 0 : count;
+    }
+
+    private static MapSqlParameterSource chargeStandardFilterParams(UUID tenantId, UUID communityId,
+                                                                     String keyword, String feeType, String status) {
+        return new MapSqlParameterSource("tenantId", tenantId).addValue("communityId", communityId);
+    }
+
+    private static void appendChargeStandardFilters(StringBuilder sql, MapSqlParameterSource params,
+                                                     String keyword, String feeType, String status) {
+        if (keyword != null) {
+            sql.append(" AND name ILIKE :namePattern ESCAPE E'\\\\'");
+            params.addValue("namePattern", "%" + escapeLike(keyword) + "%");
+        }
         if (feeType != null) {
             sql.append(" AND fee_type=:feeType");
             params.addValue("feeType", feeType);
@@ -96,8 +108,10 @@ public class BillingRepository {
             sql.append(" AND status=:status");
             params.addValue("status", status);
         }
-        Long count = namedJdbc.queryForObject(sql.toString(), params, Long.class);
-        return count == null ? 0 : count;
+    }
+
+    private static String escapeLike(String keyword) {
+        return keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
     public Optional<ChargeStandardRow> findApplicableStandard(UUID tenantId, String feeType,
