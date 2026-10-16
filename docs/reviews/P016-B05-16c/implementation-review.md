@@ -49,4 +49,6 @@ PostgreSQL 用例覆盖中文/英文名称、大小写、空串/纯空白/省略
 
 ## 交付状态
 
-编码、局部验证、独立实现 Review：**已完成**。负责人页面功能/视觉验收：**PASS（2026-10-16 负责人确认，无新增待修复项）**，登记见 [页面清单](page-acceptance-checklist.md)。验收通过后按负责人授权执行完整合并前门禁（`verify`、`verify:security`、`git diff --check`）与 Git 交付（Commit/Push/PR/CI/Merge）。本轮未修改已通过验证的业务代码、断言或依赖；Testcontainers 测试实例与浏览器测试前端已退出，既有开发容器及服务未停止，不使用共享业务库做测试写入。
+编码、局部验证、独立实现 Review：**已完成**。负责人页面功能/视觉验收：**PASS（2026-10-16 负责人确认，无新增待修复项）**，登记见 [页面清单](page-acceptance-checklist.md)。交付收尾已完成：提交 `7f63957`，[PR #67](https://github.com/LiBin-2580/property-agent/pull/67) 于 2026-10-16 合并至 main，merge `dda1948392f665f5202b0b11b441f57229b54941`，Phase 4 关闭。
+
+合并前门禁实测：`npm run verify` 退出码 0（Web 49 文件 349/349、小程序 38 通过/4 项既有跳过、Java `mvnw verify` 1046/1046 失败/错误/跳过均 0、Python 130/130、OpenAPI 校验与生成 Client 一致性通过），`verify:security` 退出码 0（osv-scanner v2.5.0 无新增漏洞、仅 ADR-017 限时例外；gitleaks v8.30.1 489 commits 无泄漏），`git diff --check` 无空白错误；远端 CI 的 `统一验证`（12m19s）与 `安全扫描`（30s）均 SUCCESS。首轮全量 verify 中 knowledge 模块 `DocumentImportParserProcessTest`（fork JVM 清理，与本次改动无关）出现 1 次既有 flaky，单独复跑 4/4 通过后 Java 全量重跑全绿，未修改该测试。`check:client` 在干净工作区通过；生成目录重生成后 16 个文件 SHA256 完全一致。扫描工具为 `temp/` 本地临时安装的锁定版本，未新增生产依赖或放宽规则。本轮未修改已通过验证的业务代码、断言或依赖；Testcontainers 测试实例与浏览器测试前端已退出，既有开发容器及服务未停止，不使用共享业务库做测试写入。

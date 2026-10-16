@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.179
+version: 1.131.180
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-10-14
+last_updated: 2026-10-16
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - 当前焦点、阻塞和下一步
@@ -24,7 +24,7 @@ related_documents:
 
 ## 状态速览
 
-- **当前焦点**：P016 B05 Phase 4 的 16.c 收费标准名称关键词搜索已完成编码、局部验证与独立 Review（PASS），基于已合并 PR #66 的 main（`97a686f`）独立实施；证据见 [P016 Roadmap](plans/active/P016-admin-api-implementation-roadmap.md) 与 [实施 Review](reviews/P016-B05-16c/implementation-review.md)。负责人页面功能/视觉**待验收**；本轮不 Commit/Push/PR/Merge。15.b 当前查询切片已合并，人工沟通摘要仍留待 14.f，不计交付。
+- **当前焦点**：P016 B05 Phase 4 的 16.c 收费标准名称关键词搜索已完成并合并（[PR #67](https://github.com/LiBin-2580/property-agent/pull/67)，merge `dda1948`，2026-10-16）；负责人页面功能/视觉验收 PASS，本地 `verify`、`verify:security` 与远端 CI 均通过，**Phase 4 正式关闭**。证据见 [P016 Roadmap](plans/active/P016-admin-api-implementation-roadmap.md) 与 [实施 Review](reviews/P016-B05-16c/implementation-review.md)。B05 Batch 尚未整体完成，下一阶段为 Phase 5，先处理 27.b。15.b 当前查询切片已合并，人工沟通摘要仍留待 14.f，不计交付。
 - **业务进度**：M1～M7 及 P009/P010/P011、P014 已归档；P016 B01～B04 已关闭。B02/B04 于 2026-10-13 经核验并按负责人本轮指令收口；Deferred 不计交付，C05 页面功能验收未单独记录的限制保留。
 - **当前阻塞与下一步**：见下两节；P012 范围、P013 正式证据和人工复验仍待处理。
 - **负责人**：李彬负责产品/架构/最终验收；曾旭辉负责纵向功能及独立 Review。具体任务归属见现有计划。
@@ -42,7 +42,7 @@ related_documents:
 
 ## 下一步
 
-1. 负责人按 [页面清单](reviews/P016-B05-16c/page-acceptance-checklist.md) 验收 B05 Phase 4 的 16.c；编码、局部验证和独立 Review 已完成，页面验收通过后再统一执行完整合并前门禁。15.b 已通过 PR #66 合并；人工沟通留待 14.f。16.d、27.b/27.c 等后续任务本轮不实施。B02 C08、B03 05.b/18/19.b、B04 Intent/热门分析等继续 Deferred，不计交付。
+1. B05 Phase 4 的 16.c 已合并，Phase 4 关闭；下一阶段为 B05 Phase 5，先按既有契约校准 `27.b` 并确认其进入条件（未获授权前不实施），`27.c` 仍需先定人工建任务规则。15.b 已通过 PR #66 合并；人工沟通留待 14.f。16.d 本轮未实施。B02 C08、B03 05.b/18/19.b、B04 Intent/热门分析等继续 Deferred，不计交付。
 2. 确认 P012 移动端/三端最终范围，再安排相关实现；不恢复未获批准的 UI-8/9。
 3. 按负责人安排恢复 P013 七段正式录屏及元数据，处理 2026-10-31 到期与正式发布前的安全例外。
 4. 自然到期样本具备后补人工复验、录屏索引和签字；人工证据完成后安排 M9 容量、性能、eval、恢复演练与交付包。
@@ -54,7 +54,7 @@ related_documents:
 | P012 三端视觉范围与收口 | [P012 ExecPlan](plans/active/P012-trusted-ai-visual-system-migration.md) |
 | P013 小程序正式证据与发布前门禁 | [P013 ExecPlan](plans/active/P013-owner-repair-miniapp.md) |
 | P015 已确认的 Gap Review 基线 | [P015 基线](plans/active/P015-admin-api-gap-review.md)；Candidate 的现时实施状态查 P016 |
-| P016 Candidate/Batch/Phase、B02/B04 收口与 B05 Phase 4 16.c 实施状态 | [P016 Roadmap](plans/active/P016-admin-api-implementation-roadmap.md) |
+| P016 Candidate/Batch/Phase、B02/B04 收口与 B05 Phase 4 关闭状态 | [P016 Roadmap](plans/active/P016-admin-api-implementation-roadmap.md) |
 
 ## 接手提示
 
