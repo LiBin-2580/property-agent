@@ -2,12 +2,12 @@
 title: 管理端 API 实施分批路线图
 plan_id: P016
 status: Active
-version: 0.9.94
+version: 0.9.95
 owner: 李彬
 reviewers:
   - 曾旭辉
 created_at: 2026-09-28
-last_updated: 2026-10-14
+last_updated: 2026-10-16
 scope:
   - 基于已 Review 通过的 P015，将保留的 P014 API Candidate 按业务域和依赖关系规划实施批次与顺序
   - 标出分类、Ready 状态、跨批次依赖、影响范围与验证重点
@@ -213,17 +213,19 @@ source_of_truth_for:
 
 ### Batch B05 — 账单、收费标准与催缴
 
-- **当前授权与状态（2026-10-14）：** B02/B04 已按批准范围关闭。B05 Phase 1 七项 D 既有能力回归已完成：Java 99/99、Web 53/53，失败/错误/跳过均为 0。Phase 2 的 14.b 已实施、验证并由负责人验收，通过 PR #61 合并至 main；Phase 2 完成。14.d 已通过 PR #63 合并。15.b 当前切片编码、自动化、独立 Review 与负责人页面功能/视觉验收（PASS）均已完成，并通过 PR #66 合并至 main（`97a686f`）。负责人正式授权本轮仅实施 Phase 4 的 16.c：编码、局部验证、独立 Review 后交页面验收；不含 Commit/Push/PR/Merge。后续 Candidate 未授权。
+- **当前授权与状态（2026-10-16）：** B02/B04 已按批准范围关闭。B05 Phase 1 七项 D 既有能力回归已完成：Java 99/99、Web 53/53，失败/错误/跳过均为 0。Phase 2 的 14.b 已实施、验证并由负责人验收，通过 PR #61 合并至 main；Phase 2 完成。14.d 已通过 PR #63 合并。15.b 当前切片编码、自动化、独立 Review 与负责人页面功能/视觉验收（PASS）均已完成，并通过 PR #66 合并至 main（`97a686f`）。Phase 4 的 16.c 已完成编码、局部验证、独立 Review、负责人页面功能/视觉验收（PASS）与交付收尾，通过 PR #67 合并至 main（merge `dda1948`，2026-10-16），**Phase 4 正式关闭**；B05 Batch 尚未整体完成。下一阶段为 Phase 5，先处理 `27.b`（未获授权前不实施）。
 - **B02/B04 交付复核：** 已刷新 origin/main，业务源码与 main 一致；PR #60（merge `c44994f`）为 MERGED，统一验证与安全扫描 SUCCESS。复用 Child/ExecPlan、独立 Review 与负责人验收；B02 C05 功能页面验收未单独记录、B04 07.b 视觉豁免、全部 Deferred 和公开生产上传前提如实保留。此次收口不替代其他批次或 M9 门禁，不重新运行 B02/B04 全量业务测试。
 
-#### Phase 4 16.c 实施记录（2026-10-14）
+#### Phase 4 16.c 实施记录（2026-10-14 实施，2026-10-16 合并关闭）
 
-负责人明确授权仅 16.c 的编码、局部验证、独立 Review 与交页面验收。已核实 15.b PR #66 为 MERGED（merge `97a686f`），独立分支 `codex/p016-b05-16c-charge-standard-search` 从更新后的 main 创建；本轮不 Commit/Push/PR/Merge，不实施 16.d 或 27.b/27.c。
+合并补记：负责人 2026-10-16 确认页面功能/视觉验收 PASS 并授权交付收尾；交付分支 `codex/p016-b05-16c-charge-standard-search`（基线 `97a686f`）经完整合并前门禁与远端 CI 后，通过 PR #67 合并至 main（merge `dda1948`），Phase 4 关闭。下文为实施阶段证据。
+
+负责人明确授权仅 16.c 的编码、局部验证、独立 Review 与交页面验收。已核实 15.b PR #66 为 MERGED（merge `97a686f`），独立分支 `codex/p016-b05-16c-charge-standard-search` 从更新后的 main 创建；实施阶段不 Commit/Push/PR/Merge，不实施 16.d 或 27.b/27.c。
 
 - **范围与就绪**：Level B 只读查询扩展，复用本计划和既有收费标准业务/角色/Schema，不新建重复 Child Spec。P015 的名称搜索目标与本轮完整数据集授权明确；分页列表不能用前端当前页过滤代替服务端搜索。FR-BILL-001、PAGE-BILL-001、OpenAPI、Quality 与追踪已做必要传播，无未决业务/安全范围。
 - **实现**：既有 listChargeStandards 增加 keyword，仅名称字面子串、忽略英文大小写、去首尾空白/空白不筛选；64 字符原始限制，反斜杠/%/_ 参数化转义；feeType/status AND，可信双域及 FORCE RLS，count/page 共过滤与只读 REPEATABLE_READ 快照，稳定排序。Vue 经生成 Client 提交、清空/重置、分页、错误重试与空态；草稿不影响已提交分页/失败重试，迟到响应和卸载防回填。
 - **验证/Review**：真实 PostgreSQL 18.4 的收费标准、安全和账单回归 37/37，失败/错误/跳过均 0；Web 349/349、真实 Vue 组件合成 API 浏览器 5/5、typecheck/lint/build、OpenAPI 与重生成 SHA256 一致性、diff check 均通过。独立 Review 唯一 P2 的 Unicode 空白差异已修复，受影响 PostgreSQL 11/11 回归，差量复审关闭 P2、最终 PASS；不重复累加测试数。失败恢复与实际命令见 [实施 Review](../../reviews/P016-B05-16c/implementation-review.md)。
-- **交付边界**：代码、局部验证与独立 Review 已完成，负责人页面功能/视觉**待验收**；入口与清单见 [页面验收](../../reviews/P016-B05-16c/page-acceptance-checklist.md)。页面通过后再执行完整合并前门禁。本轮无 Migration/费率生效/审批/金额/历史账单变化，后续任务未实施。
+- **交付结果**：负责人页面功能/视觉验收 PASS（2026-10-16），无新增待修复项；完整合并前门禁通过——`npm run verify` 退出码 0（Web 49 文件 349/349、小程序 38 通过/4 项既有跳过、Java `mvnw verify` 1046/1046、Python 130/130、OpenAPI 与生成 Client 一致性通过），`verify:security` 退出码 0（osv-scanner v2.5.0 无新增漏洞、仅 ADR-017 限时例外；gitleaks v8.30.1 489 commits 无泄漏），`git diff --check` 无空白错误。首轮全量 verify 中 knowledge 模块 `DocumentImportParserProcessTest` 出现 1 次既有 flaky（fork JVM 清理，与本次改动无关），单独复跑 4/4 通过后 Java 全量重跑全绿；工具为 `temp/` 本地临时安装，未新增生产依赖或放宽规则。远端 CI `统一验证`（12m19s）与 `安全扫描`（30s）均 SUCCESS。本轮无 Migration/费率生效/审批/金额/历史账单变化，16.d、27.b/27.c 未实施。
 
 #### Phase 3 15.b 实施记录（2026-10-14）
 
@@ -271,7 +273,7 @@ source_of_truth_for:
   | 1 既有账务与催缴基线 | 依次回归 `14.a`、`14.c`、`14.e`、`15.a`、`16.a`、`16.b`、`27.a D` 的 DTO、金额/状态、角色域和现有提醒关系；**已完成（2026-10-13）**：隔离 PostgreSQL 99/99、Web 53/53，无新增 API | W1 |
   | 2 账单趋势查询 | `14.b B` 已按负责人确认的月度窗口、收款金额及渠道口径实施；自动验证、独立 Review 与负责人功能/视觉验收通过；PR #61 已合并，Phase 2 完成 | W2 |
   | 3 风险与送达查询 | `14.d B` 已通过 PR #63 合并；`15.b B` 当前提醒查询切片的编码、自动化、独立 Review 与负责人页面验收均完成，通过 PR #66 合并；送达不可获取，人工沟通摘要缺少可信关联，留待 14.f，不提前实施 | W2 |
-  | 4 普通列表筛选 | `16.c B` 已获本轮授权，采用服务端名称搜索与分页一致性，实施与验收状态见下方记录 | W2 |
+  | 4 普通列表筛选 | `16.c B` 采用服务端名称搜索与分页一致性，已完成编码、局部验证、独立 Review、负责人页面功能/视觉验收（PASS）与合并前门禁，通过 PR #67 合并至 main（merge `dda1948`），**Phase 4 关闭** | W2 |
   | 5 单笔普通写 | `27.b B` 先校准已有契约与 Java 实现并验证状态/审计；之后由 Spec 定义 `27.c C` 人工建任务规则并传播至 Active 文档，再单独实施 | W3 |
   | 6 批量触达 | `27.d C` 先批准受众、渠道、频控/争议暂停、审批、幂等、部分失败和重试 | W4 |
   | 7 文件导入/导出 | `28 C` 催缴数据导出先定敏感字段/筛选；再处理 `31 C` 费率模板、验证/回滚和审计决策 | W5 |
