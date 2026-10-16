@@ -1,7 +1,7 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.52
+  version: 1.1.53
   owner: 李彬
   reviewers:
     - 曾旭辉
@@ -2615,11 +2615,20 @@ paths:
       operationId: listChargeStandards
       tags: [billing]
       summary: 收费标准列表
-      description: 财务维护、经理查看与停用（FR-BILL-001）；收费周期支持月、季和年（FR-BILL-003）。
+      description: >-
+        财务维护、经理查看与停用（FR-BILL-001）；收费周期支持月、季和年（FR-BILL-003）。
+        keyword 仅匹配收费标准名称，去首尾空格后空串/纯空白等同未提供；
+        忽略英文大小写的字面子串匹配，百分号、下划线和反斜杠不作为通配符。
+        keyword、feeType、status 与可信 Tenant/Community 范围取 AND；过滤先于分页，
+        items 与 total 使用同一过滤条件及同一请求内的只读数据库快照。
       x-roles: [ROLE-001, ROLE-003]
       parameters:
         - { $ref: '#/components/parameters/OffsetParam' }
         - { $ref: '#/components/parameters/LimitParam' }
+        - name: keyword
+          in: query
+          description: 收费标准名称关键词（原始输入最多 64 字符）；省略、空串及去首尾空格后纯空白均不按名称过滤。
+          schema: { type: string, maxLength: 64 }
         - name: feeType
           in: query
           schema:
@@ -2635,6 +2644,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ChargeStandardPage'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     post:
       operationId: createChargeStandard

@@ -143,18 +143,25 @@ public class BillingApplicationService {
         return standardResponse(repository.findChargeStandard(ctx.tenantId(), standardId).orElseThrow());
     }
 
-    @Transactional(readOnly = true)
-    public BillingDtos.ChargeStandardPage listChargeStandards(String feeType, String status,
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public BillingDtos.ChargeStandardPage listChargeStandards(String keyword, String feeType, String status,
                                                                long offset, int limit) {
         TenantContext ctx = context();
         repository.activateContext(ctx);
+        if (keyword != null && keyword.length() > 64) {
+            throw bad("INVALID_KEYWORD", "收费标准名称关键词最多 64 个字符");
+        }
+        String normalizedKeyword = keyword == null ? null
+                : keyword.replaceAll("^[\\s\\p{Z}\\uFEFF]+|[\\s\\p{Z}\\uFEFF]+$", "");
+        if (normalizedKeyword != null && normalizedKeyword.isEmpty()) normalizedKeyword = null;
         if (feeType != null) validateFeeType(feeType);
         if (status != null && !STANDARD_STATUSES.contains(status)) {
             throw bad("INVALID_STATUS", "收费标准状态无效");
         }
         return new BillingDtos.ChargeStandardPage(offset, limit,
-                repository.countChargeStandards(ctx.tenantId(), feeType, status),
-                repository.listChargeStandards(ctx.tenantId(), feeType, status, offset, limit)
+                repository.countChargeStandards(ctx.tenantId(), ctx.communityId(), normalizedKeyword, feeType, status),
+                repository.listChargeStandards(ctx.tenantId(), ctx.communityId(), normalizedKeyword,
+                        feeType, status, offset, limit)
                         .stream().map(this::standardResponse).toList());
     }
 

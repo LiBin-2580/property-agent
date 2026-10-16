@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.53
+version: 1.1.54
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -111,7 +111,7 @@ related_documents:
 
 | FR | BR | PAGE/FLOW | ENTITY/STATE | API | AGENT | AC | TEST | 状态 |
 |---|---|---|---|---|---|---|---|---|
-| FR-BILL-001 | BR-022 | PAGE-BILL-001 | ENTITY-BILL-001 | createChargeStandard、updateChargeStandard、disableChargeStandard、listChargeStandards | 不适用（人工专属维护；Agent 只读校验建议） | AC-013 | TEST-BILL-001 | Ready |
+| FR-BILL-001 | BR-022 | PAGE-BILL-001（含 16.c 名称搜索） | ENTITY-BILL-001 | createChargeStandard、updateChargeStandard、disableChargeStandard、listChargeStandards | 不适用（人工专属维护；Agent 只读校验建议） | AC-013 | TEST-BILL-001（含名称字面搜索、组合分页与隔离；页面人工验收另计） | Ready |
 | FR-BILL-002 | BR-022 | PAGE-BILL-001、PAGE-BILL-002 | ENTITY-BILL-001、ENTITY-BILL-002 | previewBills | 不适用 | AC-013 | TEST-BILL-001 | Ready |
 | FR-BILL-003 | BR-022 | PAGE-BILL-001 | ENTITY-BILL-001 | previewBills | 不适用 | AC-013 | TEST-BILL-001 | Ready |
 | FR-BILL-004 | BR-001 | PAGE-BILL-002、FLOW-005 | ENTITY-BILL-002、STATE-BILL-001 | previewBills | 不适用（人工预览；Agent 无确认工具） | AC-013 | TEST-BILL-001 | Ready |

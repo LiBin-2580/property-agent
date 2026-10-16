@@ -37,11 +37,12 @@ public class BillingController {
 
     @GetMapping("/charge-standards")
     public BillingDtos.ChargeStandardPage listChargeStandards(
+            @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String feeType,
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") @Min(0) long offset,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int limit) {
-        return service.listChargeStandards(feeType, status, offset, limit);
+        return service.listChargeStandards(keyword, feeType, status, offset, limit);
     }
 
     @PostMapping("/charge-standards")

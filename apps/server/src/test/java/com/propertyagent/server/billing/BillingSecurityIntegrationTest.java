@@ -71,6 +71,7 @@ class BillingSecurityIntegrationTest {
     private static final String FINANCE_A_ID = "aaaaaaaa-0000-0000-0000-000000000001";
     private static final String MANAGER_A_ID = "aaaaaaaa-0000-0000-0000-000000000002";
     private static final String CS_A_ID = "aaaaaaaa-0000-0000-0000-000000000003";
+    private static final String AUDITOR_A_ID = "aaaaaaaa-0000-0000-0000-000000000004";
     private static final String STANDARD_A = "aaaaaaaa-1000-0000-0000-000000000001";
     private static final String PREVIEW_A = "aaaaaaaa-2000-0000-0000-000000000001";
     private static final String BILL_A = "99999999-9999-9999-9999-999999999999";
@@ -191,6 +192,7 @@ class BillingSecurityIntegrationTest {
         insertInternalAccount(FINANCE_A_ID, uuid(TENANT_A), uuid(COMMUNITY_A), "a-finance", "ROLE-003");
         insertInternalAccount(MANAGER_A_ID, uuid(TENANT_A), uuid(COMMUNITY_A), "a-manager", "ROLE-001");
         insertInternalAccount(CS_A_ID, uuid(TENANT_A), uuid(COMMUNITY_A), "a-cs", "ROLE-002");
+        insertInternalAccount(AUDITOR_A_ID, uuid(TENANT_A), uuid(COMMUNITY_A), "a-auditor", "ROLE-005");
         seed.update("INSERT INTO building(id,tenant_id,community_id,name,code) VALUES(?,?,?,?,?)",
                 uuid(BUILDING_A), uuid(TENANT_A), uuid(COMMUNITY_A), "A栋", "A01");
         seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version) VALUES(?,?,?,?,?,?,0)",
@@ -297,6 +299,39 @@ class BillingSecurityIntegrationTest {
 
         // 跨 Tenant 拒绝路径输出结构化安全日志（P005 line 179 / System Design §6.3）
         assertSecurityEventLog(output, FINANCE_A_ID, "charge_standard", STANDARD_B, "update");
+    }
+
+    @Test
+    void chargeStandard_keywordSearch_enforcesRoleTenantAndCommunityScope() throws Exception {
+        Auth finance = loginInternal("a-finance");
+        Auth manager = loginInternal("a-manager");
+        Auth service = loginInternal("a-cs");
+        Auth auditor = loginInternal("a-auditor");
+        Auth owner = loginOwner("13800000001");
+        UUID otherCommunityId = UUID.randomUUID();
+        seed.update("INSERT INTO community(id,tenant_id,name,status) VALUES(?,?,?,?)",
+                otherCommunityId, uuid(TENANT_A), "A其他小区", "INACTIVE");
+        seed.update("INSERT INTO charge_standard(id,tenant_id,community_id,name,fee_type,unit_price,billing_period,"
+                        + "effective_from,status,version) VALUES(?,?,?,?,?,?,?,?,?,0)",
+                UUID.randomUUID(), uuid(TENANT_A), otherCommunityId, "其他小区私密费", "PROPERTY_FEE",
+                9.00, "MONTH", LocalDate.of(2026, 1, 1), "ACTIVE");
+
+        for (Auth allowed : List.of(finance, manager)) {
+            JsonNode page = json(mockMvc.perform(get("/api/v1/charge-standards").with(auth(allowed))
+                            .param("keyword", "物业费").param("offset", "0").param("limit", "20"))
+                    .andExpect(status().isOk()).andReturn());
+            assertEquals(1, page.get("total").asInt());
+            assertEquals(STANDARD_A, page.get("items").get(0).get("id").asText());
+            JsonNode communityLeak = json(mockMvc.perform(get("/api/v1/charge-standards").with(auth(allowed))
+                            .param("keyword", "其他小区私密费"))
+                    .andExpect(status().isOk()).andReturn());
+            assertEquals(0, communityLeak.get("total").asInt());
+            assertEquals(0, communityLeak.get("items").size());
+        }
+        mockMvc.perform(get("/api/v1/charge-standards")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/charge-standards").with(auth(service))).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/charge-standards").with(auth(owner))).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/charge-standards").with(auth(auditor))).andExpect(status().isForbidden());
     }
 
     // ---------- 2. 预览/生成 ----------
