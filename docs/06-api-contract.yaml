@@ -1,7 +1,7 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.54
+  version: 1.1.55
   owner: 李彬
   reviewers:
     - 曾旭辉
@@ -22,7 +22,7 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.54
+  version: 1.1.55
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -3151,6 +3151,41 @@ paths:
         '400': { $ref: '#/components/responses/ProblemResponse' }
         '401': { $ref: '#/components/responses/ProblemResponse' }
         '403': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+    post:
+      operationId: createCollectionTask
+      tags: [collection]
+      summary: 人工新建催缴任务
+      description: >-
+        仅 ROLE-003 可对一张已逾期且仍有未缴余额的账单人工创建催缴任务（27.c、FR-COL-001、STATE-COL-001）。
+        任务来源标记 MANUAL，与每日扫描生成的 SCAN 任务区分，共用同一状态机与同账单唯一有效任务约束。
+        账单须属于可信 Tenant/Community、状态为未缴或部分缴费、未缴余额大于零、到期日早于上海当日且有主要缴费责任人；
+        不符合返回 409 BILL_NOT_COLLECTIBLE，账单不存在或跨域返回 404 NOT_FOUND。
+        该账单已存在 ACTIVE/PAUSED 任务时返回 409 STATE_CONFLICT；房屋存在未关闭服务争议时任务初始为
+        PAUSED(DISPUTE)，否则 ACTIVE。本端点只建任务留档，不发送提醒、不生成草稿、不触发审批，
+        后续节点由每日扫描复用既有流程处理。需要 Idempotency-Key：同键同载荷重放原结果，
+        同键异载荷 409 IDEMPOTENCY_CONFLICT，处理中 409 TASK_IN_PROGRESS。
+      x-roles: [ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CollectionTaskCreateRequest'
+      responses:
+        '201':
+          description: 催缴任务已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectionTaskResponse'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /collection-tasks/{taskId}:
     get:
@@ -6654,6 +6689,10 @@ components:
     CollectionTaskStatus:
       type: string
       enum: [ACTIVE, PAUSED, COMPLETED, CANCELLED]
+    CollectionTaskSource:
+      type: string
+      enum: [SCAN, MANUAL]
+      description: 催缴任务来源；SCAN 为每日扫描生成，MANUAL 为财务人工创建（27.c）。
     ReminderStatus:
       type: string
       enum: [PENDING, SENDING, SENT, SKIPPED, FAILED, RETRY, DRAFT_LETTER]
@@ -6705,6 +6744,7 @@ components:
         unitName: { type: string }
         ownerName: { type: string }
         status: { $ref: '#/components/schemas/CollectionTaskStatus' }
+        source: { $ref: '#/components/schemas/CollectionTaskSource' }
         pausedReason: { type: [string, "null"] }
         reminders:
           type: array
@@ -6732,6 +6772,14 @@ components:
             items:
               type: array
               items: { $ref: '#/components/schemas/CollectionTaskResponse' }
+    CollectionTaskCreateRequest:
+      type: object
+      required: [billId]
+      properties:
+        billId:
+          type: string
+          format: uuid
+          description: 已逾期且仍有未缴余额的账单 ID；须属于可信 Tenant/Community 且有主要缴费责任人
     ReminderSkipRequest:
       type: object
       required: [reason]

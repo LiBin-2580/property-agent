@@ -20,3 +20,13 @@ export function canRequestCollectionRecovery(roles: string[], taskStatus: string
     && taskStatus === 'PAUSED'
     && disputeStatus === 'SERVICE_RESOLVED'
 }
+
+/**
+ * 人工新建催缴任务入口（27.c）：仅财务可见。
+ *
+ * 欠费清单的 collectionStatus/disputeStatus 目前恒为 null（M6 遗留未接线），
+ * 因此入口不据此隐藏；重复任务由后端 409 STATE_CONFLICT 判定并提示。
+ */
+export function canCreateCollectionTask(roles: string[]): boolean {
+  return roles.includes('ROLE-003')
+}

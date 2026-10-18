@@ -1581,6 +1581,11 @@ export type OwnerBillPage = PageInfo & {
 export type CollectionTaskStatus = 'ACTIVE' | 'PAUSED' | 'COMPLETED' | 'CANCELLED';
 
 /**
+ * 催缴任务来源；SCAN 为每日扫描生成，MANUAL 为财务人工创建（27.c）。
+ */
+export type CollectionTaskSource = 'SCAN' | 'MANUAL';
+
+/**
  * DRAFT_LETTER 为 DAY_30 催缴函草稿已生成待审批状态（FR-COL-009、AI Agent Spec §8.4）；审批通过发送后进入 SENT，人工跳过进入 SKIPPED。
  */
 export type ReminderStatus = 'PENDING' | 'SENDING' | 'SENT' | 'SKIPPED' | 'FAILED' | 'RETRY' | 'DRAFT_LETTER';
@@ -1641,6 +1646,7 @@ export type CollectionTaskResponse = {
     unitName?: string;
     ownerName?: string;
     status: CollectionTaskStatus;
+    source?: CollectionTaskSource;
     pausedReason?: string | null;
     reminders?: Array<ReminderRecord>;
     nextActionAt?: string | null;
@@ -1670,6 +1676,13 @@ export type CollectionTaskResponse = {
 
 export type CollectionTaskPage = PageInfo & {
     items: Array<CollectionTaskResponse>;
+};
+
+export type CollectionTaskCreateRequest = {
+    /**
+     * 已逾期且仍有未缴余额的账单 ID；须属于可信 Tenant/Community 且有主要缴费责任人
+     */
+    billId: string;
 };
 
 export type ReminderSkipRequest = {
@@ -6779,6 +6792,57 @@ export type ListCollectionTasksResponses = {
 };
 
 export type ListCollectionTasksResponse = ListCollectionTasksResponses[keyof ListCollectionTasksResponses];
+
+export type CreateCollectionTaskData = {
+    body: CollectionTaskCreateRequest;
+    headers: {
+        /**
+         * 幂等键（≤64 字符）；同键同载荷返回首次结果，同键不同载荷 409
+         */
+        'Idempotency-Key': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/collection-tasks';
+};
+
+export type CreateCollectionTaskErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type CreateCollectionTaskError = CreateCollectionTaskErrors[keyof CreateCollectionTaskErrors];
+
+export type CreateCollectionTaskResponses = {
+    /**
+     * 催缴任务已创建
+     */
+    201: CollectionTaskResponse;
+};
+
+export type CreateCollectionTaskResponse = CreateCollectionTaskResponses[keyof CreateCollectionTaskResponses];
 
 export type GetCollectionTaskData = {
     body?: never;

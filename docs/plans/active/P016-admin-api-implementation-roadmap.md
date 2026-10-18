@@ -2,12 +2,12 @@
 title: 管理端 API 实施分批路线图
 plan_id: P016
 status: Active
-version: 0.9.96
+version: 0.9.99
 owner: 李彬
 reviewers:
   - 曾旭辉
 created_at: 2026-09-28
-last_updated: 2026-10-16
+last_updated: 2026-10-18
 scope:
   - 基于已 Review 通过的 P015，将保留的 P014 API Candidate 按业务域和依赖关系规划实施批次与顺序
   - 标出分类、Ready 状态、跨批次依赖、影响范围与验证重点
@@ -213,15 +213,28 @@ source_of_truth_for:
 
 ### Batch B05 — 账单、收费标准与催缴
 
-#### Phase 5 27.b 实施与验收记录（2026-10-16）
+#### Phase 5 27.c 实施记录（2026-10-16）
+
+负责人本轮明确授权 27.c 从 Readiness、必要业务设计/Spec Review 连续执行至前后端编码、自动化验证与独立 Review；终点为编码完成、自动化通过、独立 Review PASS，待负责人最终验收，不 Commit/Push/PR/Merge，不关闭 Phase 5，不启动 27.d。工作区启动干净，刷新 origin/main 后从 `87d4a33`（PR #69 已合并）创建独立分支 `codex/p016-b05-27c-manual-collection-task`。
+
+- **业务决策（前置缺口）**：核对确认 Active 文档此前只规定 Agent 每日扫描创建（FR-COL-001），未授权人工创建，P015 记为 Not Ready。负责人 2026-10-16 确认：仅 ROLE-003；以已逾期欠费账单为对象、来源 MANUAL；已有 ACTIVE/PAUSED 任务返回 409；房屋存在未关闭争议则初始 PAUSED(DISPUTE)。未答项按与 Active 文档一致的保守方案执行。
+- **就绪与设计**：Level C；复用 FR-COL-001/002/006、STATE-COL-001、ROLE-003 资金写权限、V21 与 `uq_collection_task_active`、既有扫描/房屋锁/幂等表。独立设计与 Spec Review 六维 PASS，Blocking/Major=0，Coding Ready。证据见 [设计 Review](../../reviews/P016-B05-27c/design-review.md)；本地实施清单位于 tasks/P016-B05-27c-manual-collection-task.md。
+- **传播**：PRD FR-COL-001 增补与 AC-054、Domain STATE-COL-001 与权限矩阵、Product Design PAGE-COL-001 27.c、OpenAPI（`createCollectionTask`/`CollectionTaskCreateRequest`/`CollectionTaskSource`、`CollectionTaskResponse.source`）、Quality（TEST-COL-27C/TEST-SEC-27C）、Traceability；登记 IMP-008 记录两处既有契约/序列化不一致。
+- **实现**：Migration V32 增加 `collection_task.source`（默认 SCAN、CHECK、既有行回填）；Java 新增 `CollectionTaskCreationService` 与 `CollectionIdempotencyRepository`，Controller POST + SecurityConfig 精确 ROLE-003，billing 读端口记录改名 `BillInfo` 并补不限状态 `findBill` 以区分 404/409；Vue 提供面板标题处“新建催缴任务”页面级入口（弹窗内按房屋筛选/分页选择可催缴账单、支持重新选择）与欠费清单行内快捷入口，并展示任务来源、处理幂等与冲突。人工创建只建任务留档，不发送提醒、不生成草稿、不触发审批。
+- **验证与 Review**：Java 全量 `mvnw verify` 1066/1066（BUILD SUCCESS）、催缴定向 88/88、迁移 36 个全通过；Web 51 文件 357/357、小程序 38 通过/4 项既有跳过、真实 Vue 功能 7/7、typecheck/lint/build、OpenAPI 与 Client 一致性通过；`npm run verify` 输出 `ALL CHECKS PASSED`、`verify:security` 通过（osv-scanner 790 包无新增漏洞、仅 ADR-017 限时例外；gitleaks 492 commits 无泄漏）。独立实现 Review 报 Blocking 0 / Major 1 / Minor 7，Major（欠费清单 `collectionStatus/disputeStatus` 恒 null 致设计承诺不可达）与全部 Minor 已处置，差量复审 PASS。首轮 verify 的 Python ruff 步骤曾以 Windows `0xC0000142` 瞬时失败、补齐页面级入口后 `vite build` 曾遇既有 `components.d.ts` Windows `UNKNOWN`，单独复跑与后续完整 verify 均通过。实际文件、命令、失败恢复与限制见 [实施 Review](../../reviews/P016-B05-27c/implementation-review.md)，验收步骤见 [验收清单](../../reviews/P016-B05-27c/page-acceptance-checklist.md)。
+- **状态**：编码、自动化与独立 Review 完成；负责人于 2026-10-18 确认功能/视觉验收 PASS，随后执行合并前门禁与 Git 交付。Phase 5 在 27.c 合并成功前保持打开，不启动 27.d。
+
+#### Phase 5 27.b 实施与验收记录（2026-10-16 实施，2026-10-16 合并）
+
+合并补记：交付分支 `codex/p016-b05-27b-skip-reminder` 经本地完整合并门禁与远端 CI 后，通过 PR #69 合并至 main（merge `87d4a33`，2026-10-16）。27.b 子项关闭；**Phase 5 仍保持打开**，因为 27.c 尚未完成。下文为实施阶段证据。
 
 负责人明确授权 27.b 从 Readiness、必要设计/Spec Review 连续执行至编码、自动化与独立实现 Review；负责人于 2026-10-16 确认人工功能/视觉验收通过，随后授权继续下一步合并前门禁及 Git 交付。不实施 27.c/27.d，不提前关闭 Phase 5。工作区启动干净，刷新 origin/main 后从 `7996cbe` 创建独立分支 `codex/p016-b05-27b-skip-reminder`。
 
 - **就绪与设计**：Level C；复用 FR-COL-003/007/009、STATE-COL-001/STATE-APR-001、INV-014、AI Agent Spec §8.4、V21 约束和既有前端入口。仅补必要并发/事务设计，独立 Spec Review 六维 PASS，Blocking/Major=0，Coding Ready。证据见 [设计 Review](../../reviews/P016-B05-27b/design-review.md)；本地实施清单位于 tasks/P016-B05-27b-skip-reminder.md。
 - **边界**：ROLE-003 对同任务、同双域 ACTIVE/PAUSED 任务的 PENDING/DRAFT_LETTER 提醒跳过；其他状态及重复请求409，不覆盖首次原因。房屋事务锁与完整条件 UPDATE 保护发送/审批竞争；草稿对应待发送审批精确失效，状态与成功审计原子提交；扫描/草稿不得恢复 SKIPPED。无 Migration、金额、恢复暂停或新发送能力。
-- **交付状态**：负责人已确认 27.b 人工功能/视觉验收通过；完整 `npm run verify`（Java 1058/1058、Web351/351、小程序38项、Python130项）、`npm run verify:security`（OSV 无新发现、Gitleaks 490 个提交无命中）及 PR #69 首轮远端 CI 均通过。功能提交为 `4e977f1`，PR #69 等待代码 Review 与负责人合并决策，尚未合并。完整 verify 首轮有一个无关的文档导入子进程清理用例偶发失败，单测重跑通过，第二轮全量 verify 通过。编码阶段真实 PostgreSQL 四类回归94/94（催缴65、安全15、审批13、模块结构1）、真实Vue合成API功能7/7及生成Client一致性均通过。独立实现Review差量复审PASS（Blocking/Major/Minor=0）。实际文件、命令、失败恢复与限制见 [实施Review](../../reviews/P016-B05-27b/implementation-review.md)，验收结论见 [验收清单](../../reviews/P016-B05-27b/page-acceptance-checklist.md)。Phase 5 保持打开，不启动27.c/27.d。
+- **交付状态**：负责人已确认 27.b 人工功能/视觉验收通过；完整 `npm run verify`（Java 1058/1058、Web351/351、小程序38项、Python130项）、`npm run verify:security`（OSV 无新发现、Gitleaks 490 个提交无命中）及 PR #69 首轮远端 CI 均通过。功能提交为 `4e977f1`，PR #69 已合并至 main（merge `87d4a33`，2026-10-16）。完整 verify 首轮有一个无关的文档导入子进程清理用例偶发失败，单测重跑通过，第二轮全量 verify 通过。编码阶段真实 PostgreSQL 四类回归94/94（催缴65、安全15、审批13、模块结构1）、真实Vue合成API功能7/7及生成Client一致性均通过。独立实现Review差量复审PASS（Blocking/Major/Minor=0）。实际文件、命令、失败恢复与限制见 [实施Review](../../reviews/P016-B05-27b/implementation-review.md)，验收结论见 [验收清单](../../reviews/P016-B05-27b/page-acceptance-checklist.md)。Phase 5 保持打开，下一步为 27.c；不启动 27.d。
 
-- **当前授权与状态（2026-10-16）：** B02/B04 已按批准范围关闭。B05 Phase 1 七项 D 既有能力回归已完成：Java 99/99、Web 53/53，失败/错误/跳过均为 0。Phase 2 的 14.b 已实施、验证并由负责人验收，通过 PR #61 合并至 main；Phase 2 完成。14.d 已通过 PR #63 合并。15.b 当前切片编码、自动化、独立 Review 与负责人页面功能/视觉验收（PASS）均已完成，并通过 PR #66 合并至 main（`97a686f`）。Phase 4 的 16.c 已完成编码、局部验证、独立 Review、负责人页面功能/视觉验收（PASS）与交付收尾，通过 PR #67 合并至 main（merge `dda1948`，2026-10-16），**Phase 4 正式关闭**；B05 Batch 尚未整体完成。Phase 5 的 `27.b` 已完成编码、自动化、独立 Review、负责人功能/视觉验收及本地完整合并门禁，PR #69 首轮远端 verify/security 均通过，等待 Review 与负责人合并决策；Phase 5 保持打开。
+- **当前授权与状态（2026-10-16）：** B02/B04 已按批准范围关闭。B05 Phase 1 七项 D 既有能力回归已完成：Java 99/99、Web 53/53，失败/错误/跳过均为 0。Phase 2 的 14.b 已实施、验证并由负责人验收，通过 PR #61 合并至 main；Phase 2 完成。14.d 已通过 PR #63 合并。15.b 当前切片编码、自动化、独立 Review 与负责人页面功能/视觉验收（PASS）均已完成，并通过 PR #66 合并至 main（`97a686f`）。Phase 4 的 16.c 已完成编码、局部验证、独立 Review、负责人页面功能/视觉验收（PASS）与交付收尾，通过 PR #67 合并至 main（merge `dda1948`，2026-10-16），**Phase 4 正式关闭**；B05 Batch 尚未整体完成。Phase 5 的 `27.b` 已完成编码、自动化、独立 Review、负责人功能/视觉验收及本地完整合并门禁，并通过 PR #69 合并至 main（merge `87d4a33`，2026-10-16），子项关闭；`27.c` 已完成规则确认、Active 传播、V32、Java/Vue 实现、自动化（`npm run verify` ALL CHECKS PASSED、`verify:security` 通过）与独立 Review（差量复审 PASS，Blocking/Major=0），负责人于 2026-10-18 确认功能/视觉验收 PASS，正在执行合并前门禁与 Git 交付；**Phase 5 在合并成功前保持打开**，不启动 27.d。
 - **B02/B04 交付复核：** 已刷新 origin/main，业务源码与 main 一致；PR #60（merge `c44994f`）为 MERGED，统一验证与安全扫描 SUCCESS。复用 Child/ExecPlan、独立 Review 与负责人验收；B02 C05 功能页面验收未单独记录、B04 07.b 视觉豁免、全部 Deferred 和公开生产上传前提如实保留。此次收口不替代其他批次或 M9 门禁，不重新运行 B02/B04 全量业务测试。
 
 #### Phase 4 16.c 实施记录（2026-10-14 实施，2026-10-16 合并关闭）
@@ -282,7 +295,7 @@ source_of_truth_for:
   | 2 账单趋势查询 | `14.b B` 已按负责人确认的月度窗口、收款金额及渠道口径实施；自动验证、独立 Review 与负责人功能/视觉验收通过；PR #61 已合并，Phase 2 完成 | W2 |
   | 3 风险与送达查询 | `14.d B` 已通过 PR #63 合并；`15.b B` 当前提醒查询切片的编码、自动化、独立 Review 与负责人页面验收均完成，通过 PR #66 合并；送达不可获取，人工沟通摘要缺少可信关联，留待 14.f，不提前实施 | W2 |
   | 4 普通列表筛选 | `16.c B` 采用服务端名称搜索与分页一致性，已完成编码、局部验证、独立 Review、负责人页面功能/视觉验收（PASS）与合并前门禁，通过 PR #67 合并至 main（merge `dda1948`），**Phase 4 关闭** | W2 |
-  | 5 单笔普通写 | `27.b B` 编码、自动化与独立Review PASS，待负责人功能/视觉验收及Git交付；本轮不关闭Phase5。`27.c C` 尚需定义人工建任务规则并传播至Active文档，再单独授权实施 | W3 |
+  | 5 单笔普通写 | `27.b B` 已完成编码、自动化、独立 Review、负责人功能/视觉验收（PASS）与合并前门禁，通过 PR #69 合并至 main（merge `87d4a33`，2026-10-16），子项关闭。`27.c C` 已完成负责人规则确认、Active 文档传播、Migration V32、Java/Vue 实现、自动化验证与独立 Review（差量复审 PASS，Blocking/Major=0），负责人于 2026-10-18 确认功能/视觉验收 PASS，正在 Git 交付；Phase 5 在合并成功前保持打开 | W3 |
   | 6 批量触达 | `27.d C` 先批准受众、渠道、频控/争议暂停、审批、幂等、部分失败和重试 | W4 |
   | 7 文件导入/导出 | `28 C` 催缴数据导出先定敏感字段/筛选；再处理 `31 C` 费率模板、验证/回滚和审计决策 | W5 |
   | 8 策略/状态变化 | `15.c C` 催缴策略、`16.d C` 费率调整申请和 `29 C` 策略管理依次处理；先定版本、审批、生效/回滚及历史账单不回算约束 | W6 |
@@ -290,7 +303,7 @@ source_of_truth_for:
 
   不因同属财务而合并单笔提醒、批量触达、费率文件和策略权限。Phase 严格串行；Batch Spec 按顺序编写，未通过 Spec Review 的能力及其真实依赖不得进入代码实施。
 - **风险：** 低：复用现有 Bill/Collection 查询与详情。中：趋势/筛选/收费标准名称搜索。高：金额/支付渠道口径、催缴状态写入、提醒重复触达、争议中暂停、策略修改、收费费率批量导入导致账单错误、敏感财务数据导出。
-- **Spec 待定义：** `14.d` 已确认不建立新风险等级，采用既有第 1/7/15/30 天催缴节点划分逾期阶段；上海自然日按账单 dueDate 计算，任务日期按 createdAt 含起止日，关键词仅匹配账单号与房屋编号。业务事实见 FR-BILL-015、PAGE-COL-001、AC-053；`15.b` 发送状态事实与送达不可获取语义已确认；`14.f` 人工沟通关联与脱敏仍待评审；`15.c/29` 策略实体及审批/版本；`16.c` 名称字面搜索规则已按本轮授权传播，实施证据见 Phase 4；`16.d` 调价申请和生效历史；`27.b` 已按既有契约完成 Java/前端实现、状态/并发/审计验证及独立 Review，待负责人验收；`27.c/d` 人工建任务/批量提醒流程；`28/31` 导出或费率批处理安全边界。`15.b` 中的送达/逾期查询可先按 W2 细化；涉及客服对话的人工沟通部分依赖 W7 的 `14.f` 关系评审。
+- **Spec 待定义：** `14.d` 已确认不建立新风险等级，采用既有第 1/7/15/30 天催缴节点划分逾期阶段；上海自然日按账单 dueDate 计算，任务日期按 createdAt 含起止日，关键词仅匹配账单号与房屋编号。业务事实见 FR-BILL-015、PAGE-COL-001、AC-053；`15.b` 发送状态事实与送达不可获取语义已确认；`14.f` 人工沟通关联与脱敏仍待评审；`15.c/29` 策略实体及审批/版本；`16.c` 名称字面搜索规则已按本轮授权传播，实施证据见 Phase 4；`16.d` 调价申请和生效历史；`27.b` 已按既有契约完成 Java/前端实现、状态/并发/审计验证及独立 Review，已合并；`27.c` 人工建任务规则已由负责人确认并传播（FR-COL-001 增补、AC-054、STATE-COL-001、PAGE-COL-001、OpenAPI、Quality、Traceability），实现与独立 Review 完成待验收；`27.d` 批量提醒流程仍待定义；`28/31` 导出或费率批处理安全边界。`15.b` 中的送达/逾期查询可先按 W2 细化；涉及客服对话的人工沟通部分依赖 W7 的 `14.f` 关系评审。
 - **涉及页面：** `BillsPage.vue`、`CollectionTasksPage.vue`、催缴详情页、`ChargeStandardPage.vue`。
 - **Java 模块：** `billing`、`collection`、`approval`；与对话消息归集时通过受控模块 API 依赖 `customerservice`；既有业务审计走 `operations`。
 - **Python 模块：** `agent-runtime/src/agents/collection/` 仅限已批准的 Agent 规则/发送流程核查；管理端不得直调 Agent Tool 或复用 Agent 发送权限。

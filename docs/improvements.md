@@ -1,9 +1,9 @@
 ---
 title: 产品改进记录
 status: Active
-version: 1.2.0
+version: 1.2.1
 owner: 李彬
-last_updated: 2026-09-19
+last_updated: 2026-10-16
 source_of_truth_for:
   - 已发现的产品体验问题
   - 改进方案与实施状态
@@ -374,3 +374,25 @@ status = (reply_kind == ANSWER) ? WAITING_OWNER : WAITING_STAFF
 - [x] 管理端加载函数区分成功与失败
 - [x] 业主端与管理端继续共用同一修复
 - [x] 回归覆盖：tick 间终态、加载后终态、返回失败重试、抛异常重试
+
+---
+
+## IMP-008：催缴相关契约与后端序列化的两处既有不一致
+
+**发现日期**: 2026-10-16
+**发现场景**: P016-B05-27.c 人工新建催缴任务的独立 Review（只读审查发现，非本任务引入）
+**严重程度**: 低（不影响当前功能；消费方若按契约类型使用会出错）
+
+### 问题描述
+
+1. `docs/06-api-contract.yaml` 的 `ArrearsItemResponse.collectionStatus`/`disputeStatus` 声明为不可空的 enum 引用，但 `BillingApplicationService.listArrears` 恒返回 `null`（M6 遗留，M7 未接线）。27.c 因此不依赖该字段，重复任务判定改由后端 409 承担；契约与实现的不一致仍在。
+2. `CollectionTaskResponse.version` 在契约中为 `type: string`，而 Java 为 `long`（序列化为 number），生成 Client 类型随之标为 string。属既有偏差，27.c 的 POST 复用同一 schema 后被一并继承。
+
+### 修复方案（未实施）
+
+- 将 `ArrearsItemResponse.collectionStatus`/`disputeStatus` 标为可空（`[<ref>, "null"]`）或按实际能力移除；若要恢复欠费清单的行内任务状态提示，需先在 billing 侧通过受控端口接线（不得形成 billing → collection 的反向依赖）。
+- 将 `CollectionTaskResponse.version` 改为 `integer`，并核查生成 Client 类型变更对其他页面的影响后再改。
+
+### 实施状态
+
+- [ ] 待排期；本轮仅登记，不扩大 27.c 范围

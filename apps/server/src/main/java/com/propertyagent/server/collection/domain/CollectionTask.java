@@ -14,6 +14,9 @@ import java.util.UUID;
  * <p>状态机：ACTIVE → PAUSED | COMPLETED | CANCELLED。
  * current_stage 记录已执行的最大有效节点（1/7/15/30）；
  * 每日扫描按逾期天数驱动节点推进，每节点最多一次有效提醒。</p>
+ *
+ * <p>source 区分任务来源：SCAN 为每日扫描生成，MANUAL 为财务人工创建；
+ * 两者共用同一状态机与同账单唯一有效任务约束。</p>
  */
 @TableName("collection_task")
 public class CollectionTask {
@@ -23,6 +26,9 @@ public class CollectionTask {
     public static final String STATUS_COMPLETED = "COMPLETED";
     public static final String STATUS_CANCELLED = "CANCELLED";
 
+    public static final String SOURCE_SCAN = "SCAN";
+    public static final String SOURCE_MANUAL = "MANUAL";
+
     @TableId(type = IdType.INPUT)
     private UUID id;
     private UUID tenantId;
@@ -31,6 +37,7 @@ public class CollectionTask {
     private UUID unitId;
     private UUID ownerAccountId;
     private String status;
+    private String source;
     private Integer currentStage;
     private String pausedReason;
     private Instant pausedAt;
@@ -54,6 +61,8 @@ public class CollectionTask {
     public void setOwnerAccountId(UUID ownerAccountId) { this.ownerAccountId = ownerAccountId; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+    public String getSource() { return source; }
+    public void setSource(String source) { this.source = source; }
     public Integer getCurrentStage() { return currentStage; }
     public void setCurrentStage(Integer currentStage) { this.currentStage = currentStage; }
     public String getPausedReason() { return pausedReason; }

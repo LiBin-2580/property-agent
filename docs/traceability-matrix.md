@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.54
+version: 1.1.55
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-10-14
+last_updated: 2026-10-16
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
@@ -130,7 +130,7 @@ related_documents:
 
 | FR | BR | PAGE/FLOW | ENTITY/STATE | API | AGENT | AC | TEST | 状态 |
 |---|---|---|---|---|---|---|---|---|
-| FR-COL-001 | BR-001、INV-011 | PAGE-COL-001、FLOW-006 | ENTITY-COL-001、STATE-COL-001 | listCollectionTasks、getCollectionTask | AGENT-003（扫描为 Java Worker；任务维护为系统行为） | AC-017 | TEST-COL-001 | Ready |
+| FR-COL-001 | BR-001、INV-011 | PAGE-COL-001、FLOW-006 | ENTITY-COL-001、STATE-COL-001 | listCollectionTasks、getCollectionTask、createCollectionTask | AGENT-003（扫描为 Java Worker；任务维护为系统行为；27.c 人工创建为 ROLE-003） | AC-017、AC-054 | TEST-COL-001、TEST-COL-27C | Ready |
 | FR-COL-002 | BR-001、INV-008 | PAGE-COL-001 | ENTITY-COL-001、STATE-COL-001 | listCollectionTasks、listReminders | 不适用（确定性防重） | AC-017、AC-030 | TEST-COL-001、TEST-COL-007 | Ready |
 | FR-COL-003 | BR-016、INV-010 | PAGE-COL-001、PAGE-OWN-003、FLOW-006 | ENTITY-COL-001、STATE-COL-001 | agentSendReminder、skipReminder、listReminders | AGENT-003（L1 兜底发送）；send-reminder（默认 Worker 执行，双入口） | AC-017、AC-030 | TEST-COL-007 | Ready |
 | FR-COL-004 | BR-001 | PAGE-COL-001 | ENTITY-COL-001 | listReminders、getCollectionTask、queryCollectionReminderRecords | 不适用 | AC-017、AC-030 | TEST-COL-007、TEST-COL-15B | Ready |
@@ -337,3 +337,8 @@ FR-BILL-011/014、BR-026、AC-034 → PAGE-BILL 14.b → Billing 的 Payment/Pay
 ## P016 B05 14.d 增量追踪（2026-10-13）
 
 FR-BILL-011/015、AC-053 → PAGE-COL-001 → Bill.dueDate/未缴余额与 CollectionTask.createdAt 的可信双域只读查询（任务关键词跨模块只读边界见 ADR-023）→ listArrears（asOfDate/stageCounts）及 listCollectionTasks（createdFrom/createdTo/keyword）→ TEST-COL-14D、TEST-SEC-14D。负责人已确认用既有催缴节点展示逾期阶段，不新增风险等级；逾期按上海自然日，任务日期取 createdAt，关键词仅账单号/房屋编号。实施、验证与独立 Review 状态以 P016 Roadmap B05 Phase 3 为准；15.b 不在本次范围。
+
+
+## P016 B05 27.c 增量追踪（2026-10-16）
+
+FR-COL-001 增补、FR-COL-002、AC-054 → PAGE-COL-001 27.c → CollectionTask（新增 source=SCAN/MANUAL、既有状态机 STATE-COL-001 与 uq_collection_task_active 去重约束）→ createCollectionTask（仅 ROLE-003，Idempotency-Key）→ TEST-COL-27C、TEST-SEC-27C。负责人已确认仅 ROLE-003、以已逾期欠费账单为对象、来源 MANUAL、已有有效任务 409、有未关闭争议则初始 PAUSED(DISPUTE)。实现/测试/独立 Review 状态以 P016 Roadmap B05 Phase 5 为准；不扩展 27.d 批量提醒、催缴策略或 Agent 写操作。

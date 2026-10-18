@@ -110,7 +110,7 @@ public class CollectionTaskApplicationService implements CollectionTaskService {
                 task.getId(), task.getBillId(), null,
                 task.getUnitId(), null,
                 task.getOwnerAccountId(), null,
-                task.getStatus(), task.getPausedReason(), task.getCurrentStage(),
+                task.getStatus(), task.getSource(), task.getPausedReason(), task.getCurrentStage(),
                 task.getNextActionAt(), task.getCreatedAt(), task.getVersion(),
                 reminders, promises, disputes,
                 null, null, null);

@@ -37,6 +37,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -509,6 +510,122 @@ class CollectionSecurityIntegrationTest {
         }
         assertEquals("SENT", seed.queryForObject("SELECT status FROM collection_reminder WHERE id=?",
                 String.class, uuid(REMINDER_B)));
+    }
+
+    // =====================================================================
+    //  27.c 人工新建催缴任务：角色与双域安全
+    // =====================================================================
+
+    @Test
+    void createCollectionTask_requiresFinanceRoleAndCsrf() throws Exception {
+        UUID bill = UUID.randomUUID();
+        insertTenantABill(bill, "BILL-CREATE-A", "2026-04-01", "2026-04-30");
+        String path = "/api/v1/collection-tasks";
+
+        MockHttpServletResponse success = createPost(loginInternal("a-finance"), path,
+                "{\"billId\":\"" + bill + "\"}", "sec-create-1");
+        assertEquals(201, success.getStatus(), success.getContentAsString());
+        JsonNode created = readJson(success);
+        assertEquals("MANUAL", created.get("source").asText());
+        // UNIT_A 种子存在未关闭争议 → 初始 PAUSED(DISPUTE)
+        assertEquals("PAUSED", created.get("status").asText());
+        assertEquals("DISPUTE", created.get("pausedReason").asText());
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM collection_task WHERE bill_id=?",
+                Integer.class, bill));
+
+        UUID rejectedBill = UUID.randomUUID();
+        insertTenantABill(rejectedBill, "BILL-CREATE-REJ", "2026-05-01", "2026-05-31");
+        String rejectedBody = "{\"billId\":\"" + rejectedBill + "\"}";
+        for (String username : List.of("a-manager", "a-staff", "a-repairer")) {
+            assertEquals(403, createPost(loginInternal(username), path, rejectedBody, "sec-reject-" + username).getStatus(), username);
+        }
+        assertEquals(403, createPost(loginOwner("13800000001"), path, rejectedBody, "sec-reject-owner").getStatus());
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM collection_task WHERE bill_id=?",
+                Integer.class, rejectedBill));
+
+        assertEquals(401, mockMvc.perform(post(path).cookie(new Cookie("XSRF-TOKEN", "anonymous-xsrf"))
+                        .header("X-XSRF-TOKEN", "anonymous-xsrf").header("Idempotency-Key", "sec-anon")
+                        .contentType(MediaType.APPLICATION_JSON).content(rejectedBody))
+                .andReturn().getResponse().getStatus(), "匿名但带合法 CSRF 的请求必须 401");
+        assertEquals(403, mockMvc.perform(post(path).header("Idempotency-Key", "sec-no-csrf")
+                        .contentType(MediaType.APPLICATION_JSON).content(rejectedBody))
+                .andReturn().getResponse().getStatus(), "缺少 CSRF token 的 POST 必须 403");
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM collection_task WHERE bill_id=?",
+                Integer.class, rejectedBill));
+    }
+
+    @Test
+    void createCollectionTask_rejectsForeignTenantAndCommunityBill() throws Exception {
+        Auth finance = loginInternal("a-finance");
+        String path = "/api/v1/collection-tasks";
+        long tasksBefore = seed.queryForObject("SELECT count(*) FROM collection_task", Long.class);
+
+        MockHttpServletResponse foreignTenant = createPost(finance, path,
+                "{\"billId\":\"" + BILL_B + "\"}", "sec-foreign-tenant");
+        assertEquals(404, foreignTenant.getStatus(), foreignTenant.getContentAsString());
+        assertEquals("NOT_FOUND", readJson(foreignTenant).get("code").asText());
+
+        UUID otherCommunity = UUID.randomUUID();
+        UUID otherBuilding = UUID.randomUUID();
+        UUID otherUnit = UUID.randomUUID();
+        UUID otherBill = UUID.randomUUID();
+        seed.update("INSERT INTO community(id,tenant_id,name,status) VALUES(?,?,?,?)",
+                otherCommunity, uuid(TENANT_A), "创建隔离社区", "INACTIVE");
+        seed.update("INSERT INTO building(id,tenant_id,community_id,name,code) VALUES(?,?,?,?,?)",
+                otherBuilding, uuid(TENANT_A), otherCommunity, "创建隔离楼", "CREATE-ISO");
+        seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version) VALUES(?,?,?,?,?,?,0)",
+                otherUnit, uuid(TENANT_A), otherCommunity, otherBuilding, "CREATE-ISO-101", 55.00);
+        seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,period_start,period_end,due_date,status,confirmed_at,version)"
+                        + " VALUES(?,?,?,?,?,'PROPERTY_FEE',100,0,100,'2026-01-01','2026-01-31','2026-02-15','CONFIRMED_UNPAID',NOW(),0)",
+                otherBill, uuid(TENANT_A), otherCommunity, otherUnit, "BILL-CREATE-ISO");
+        MockHttpServletResponse otherCommunityResponse = createPost(finance, path,
+                "{\"billId\":\"" + otherBill + "\"}", "sec-other-community");
+        assertEquals(404, otherCommunityResponse.getStatus(), otherCommunityResponse.getContentAsString());
+        assertEquals("NOT_FOUND", readJson(otherCommunityResponse).get("code").asText());
+
+        assertEquals(tasksBefore, seed.queryForObject("SELECT count(*) FROM collection_task", Long.class),
+                "越域创建不得产生催缴任务");
+    }
+
+    @Test
+    void createCollectionTask_applicationRoleRlsBlocksForeignTaskReadAndInsert() throws Exception {
+        try (var connection = java.sql.DriverManager.getConnection(POSTGRES.getJdbcUrl(),
+                "application_role", "app_placeholder_2026")) {
+            connection.setAutoCommit(false);
+            try (var context = connection.createStatement()) {
+                context.execute("SELECT set_config('app.tenant_id', '" + TENANT_A + "', true)");
+                context.execute("SELECT set_config('app.community_id', '" + COMMUNITY_A + "', true)");
+            }
+            try (var query = connection.prepareStatement("SELECT count(*) FROM collection_task WHERE id=?")) {
+                query.setObject(1, uuid(TASK_B));
+                try (var rs = query.executeQuery()) { assertTrue(rs.next()); assertEquals(0, rs.getInt(1)); }
+            }
+            try (var insert = connection.prepareStatement("INSERT INTO collection_task(id,tenant_id,community_id,"
+                    + "bill_id,unit_id,owner_account_id,status,current_stage,source,version,created_at,updated_at)"
+                    + " VALUES(?,?,?,?,?,?,'ACTIVE',0,'MANUAL',0,NOW(),NOW())")) {
+                insert.setObject(1, UUID.randomUUID());
+                insert.setObject(2, uuid(TENANT_B));
+                insert.setObject(3, uuid(COMMUNITY_B));
+                insert.setObject(4, uuid(BILL_B));
+                insert.setObject(5, uuid(UNIT_B));
+                insert.setObject(6, uuid(OWNER_B));
+                assertThrows(java.sql.SQLException.class, insert::executeUpdate,
+                        "RLS 必须阻止为他域写入催缴任务");
+            }
+            connection.rollback();
+        }
+    }
+
+    private MockHttpServletResponse createPost(Auth auth, String path, String body, String idempotencyKey) throws Exception {
+        return mockMvc.perform(post(path).with(auth(auth)).header("Idempotency-Key", idempotencyKey)
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andReturn().getResponse();
+    }
+
+    private void insertTenantABill(UUID billId, String no, String periodStart, String periodEnd) {
+        seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,"
+                        + "period_start,period_end,due_date,status,confirmed_at,version)"
+                        + " VALUES(?,?,?,?,?,'PROPERTY_FEE',600.00,0.00,600.00,?::date,?::date,'2026-02-15'::date,'CONFIRMED_UNPAID',NOW(),0)",
+                billId, uuid(TENANT_A), uuid(COMMUNITY_A), uuid(UNIT_A), no, periodStart, periodEnd);
     }
 
     private String skipPath(String taskId, String reminderId) {

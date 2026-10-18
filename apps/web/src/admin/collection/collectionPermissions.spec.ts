@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   canAccessCollection,
+  canCreateCollectionTask,
   canRequestCollectionRecovery,
   canSkipCollectionReminder,
 } from './collectionPermissions'
@@ -53,5 +54,13 @@ describe('collectionPermissions', () => {
     expect(canRequestCollectionRecovery(['ROLE-003'], 'ACTIVE', 'SERVICE_RESOLVED')).toBe(false)
     expect(canRequestCollectionRecovery(['ROLE-003'], 'PAUSED', 'RECOVERY_PENDING')).toBe(false)
     expect(canRequestCollectionRecovery(['ROLE-003'], 'COMPLETED', 'SERVICE_RESOLVED')).toBe(false)
+  })
+
+  it('仅财务可见人工新建催缴任务入口', () => {
+    expect(canCreateCollectionTask(['ROLE-003'])).toBe(true)
+    expect(canCreateCollectionTask(['ROLE-001', 'ROLE-003'])).toBe(true)
+    expect(canCreateCollectionTask(['ROLE-001'])).toBe(false)
+    expect(canCreateCollectionTask(['ROLE-002'])).toBe(false)
+    expect(canCreateCollectionTask([])).toBe(false)
   })
 })
