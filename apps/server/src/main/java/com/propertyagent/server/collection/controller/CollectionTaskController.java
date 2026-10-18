@@ -2,6 +2,7 @@ package com.propertyagent.server.collection.controller;
 
 import com.propertyagent.server.collection.api.CollectionTaskService;
 import com.propertyagent.server.collection.application.CollectionReminderSkipService;
+import com.propertyagent.server.collection.application.CollectionTaskCreationService;
 import com.propertyagent.server.collection.dto.CollectionDtos;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
@@ -22,10 +23,21 @@ public class CollectionTaskController {
 
     private final CollectionTaskService service;
     private final CollectionReminderSkipService skipService;
+    private final CollectionTaskCreationService creationService;
 
-    public CollectionTaskController(CollectionTaskService service, CollectionReminderSkipService skipService) {
+    public CollectionTaskController(CollectionTaskService service, CollectionReminderSkipService skipService,
+            CollectionTaskCreationService creationService) {
         this.service = service;
         this.skipService = skipService;
+        this.creationService = creationService;
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public CollectionTaskService.CollectionTaskDetail create(
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody CollectionDtos.CollectionTaskCreateRequest request) {
+        return creationService.create(request.billId(), idempotencyKey);
     }
 
     @GetMapping

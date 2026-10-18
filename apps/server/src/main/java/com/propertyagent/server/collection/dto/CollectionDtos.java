@@ -1,6 +1,7 @@
 package com.propertyagent.server.collection.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
@@ -38,6 +39,11 @@ public final class CollectionDtos {
     ) { }
 
     public record CollectionTaskPage(long offset, long limit, long total, List<CollectionTaskResponse> items) { }
+
+    /** 人工新建催缴任务请求（27.c）：以单张已逾期欠费账单为对象。 */
+    public record CollectionTaskCreateRequest(
+            @NotNull UUID billId
+    ) { }
 
     // ── 提醒记录 ──
 

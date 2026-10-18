@@ -66,7 +66,7 @@ public class CollectionTaskSearchRepository {
         params.addValue("limit", limit).addValue("offset", offset);
         List<CollectionTaskBrief> items = namedJdbc.query("""
                 SELECT t.id, t.bill_id, b.no AS bill_no, u.name AS unit_name,
-                       t.status, t.paused_reason, t.next_action_at, t.created_at, t.version
+                       t.status, t.source, t.paused_reason, t.next_action_at, t.created_at, t.version
                 """ + fromWhere + " ORDER BY t.created_at DESC, t.id DESC LIMIT :limit OFFSET :offset",
                 params, (rs, n) -> new CollectionTaskBrief(
                         rs.getObject("id", UUID.class),
@@ -75,6 +75,7 @@ public class CollectionTaskSearchRepository {
                         rs.getString("unit_name"),
                         null,
                         rs.getString("status"),
+                        rs.getString("source"),
                         rs.getString("paused_reason"),
                         rs.getTimestamp("next_action_at") == null
                                 ? null : rs.getTimestamp("next_action_at").toInstant(),

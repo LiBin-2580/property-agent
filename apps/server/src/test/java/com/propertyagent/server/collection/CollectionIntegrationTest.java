@@ -79,8 +79,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -1189,7 +1192,7 @@ class CollectionIntegrationTest {
                         + " VALUES(?,?,?,?,?,'PROPERTY_FEE',320.00,0.00,320.00,?::date,?::date,?::date,'CONFIRMED_UNPAID',NOW(),0)",
                 concurrentBill, TENANT, COMMUNITY, UNIT2, "BILL-DISPUTE-RACE",
                 "2025-10-01", "2025-10-31", "2025-11-15");
-        var bill = new com.propertyagent.server.billing.api.CollectionBillingQueryService.UnpaidBillInfo(
+        var bill = new com.propertyagent.server.billing.api.CollectionBillingQueryService.BillInfo(
                 concurrentBill, UNIT2, OWNER2_ID, "PROPERTY_FEE", new BigDecimal("320.00"),
                 LocalDate.of(2025, 11, 15), "CONFIRMED_UNPAID", "BILL-DISPUTE-RACE");
 
@@ -2168,7 +2171,7 @@ class CollectionIntegrationTest {
         seed.update("UPDATE collection_task SET current_stage=0 WHERE id=?", TASK_1);
         seed.update("UPDATE collection_reminder SET status='SKIPPED',business_key=? WHERE id=?", businessKey, REMINDER_1);
         int messagesBefore = seed.queryForObject("SELECT count(*) FROM message WHERE conversation_id=?", Integer.class, CONV_ID);
-        var bill = new com.propertyagent.server.billing.api.CollectionBillingQueryService.UnpaidBillInfo(
+        var bill = new com.propertyagent.server.billing.api.CollectionBillingQueryService.BillInfo(
                 BILL_A, UNIT, OWNER_ID, "PROPERTY_FEE", BigDecimal.valueOf(1000), dueDate,
                 "CONFIRMED_UNPAID", "BILL-A-001");
         try (var scope = TenantContext.bind(new TenantContext(TENANT, COMMUNITY, FINANCE_ID))) {
@@ -2448,6 +2451,242 @@ class CollectionIntegrationTest {
     // =====================================================================
     //  辅助方法
     // =====================================================================
+    //  TEST-COL-27C: 人工新建催缴任务（P016-B05-27.c）
+    // =====================================================================
+
+    @Test
+    void createCollectionTask_createsManualActiveTaskWithAuditAndIdempotency() throws Exception {
+        UUID billD = UUID.randomUUID();
+        insertBillWithPeriod(billD, UNIT2, "BILL-D-001", 800.00, 0.00, "2026-01-15", "2026-04-01", "2026-04-30");
+        Auth finance = loginInternal("a-finance");
+        int auditBefore = seed.queryForObject(
+                "SELECT count(*) FROM audit_event WHERE action='COLLECTION_TASK_CREATED'", Integer.class);
+
+        JsonNode created = json(mockMvc.perform(post("/api/v1/collection-tasks")
+                        .with(auth(finance)).header("Idempotency-Key", "manual-create-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"billId\":\"" + billD + "\"}"))
+                .andExpect(status().isCreated()).andReturn());
+        assertEquals("MANUAL", created.get("source").asText());
+        assertEquals("ACTIVE", created.get("status").asText());
+        assertEquals(billD.toString(), created.get("billId").asText());
+        UUID taskId = UUID.fromString(created.get("id").asText());
+
+        var row = seed.queryForMap("SELECT source,status,current_stage,paused_reason,unit_id,owner_account_id,version"
+                + " FROM collection_task WHERE id=?", taskId);
+        assertEquals("MANUAL", row.get("source"));
+        assertEquals("ACTIVE", row.get("status"));
+        assertEquals(0, row.get("current_stage"));
+        assertNull(row.get("paused_reason"));
+        assertEquals(UNIT2, row.get("unit_id"));
+        assertEquals(OWNER2_ID, row.get("owner_account_id"));
+
+        var auditRow = seed.queryForMap("SELECT actor_id,actor_type,to_state,result,risk_level,context::text AS context"
+                + " FROM audit_event WHERE object_id=? AND action='COLLECTION_TASK_CREATED'"
+                + " ORDER BY occurred_at DESC LIMIT 1", taskId);
+        assertEquals(FINANCE_ID, auditRow.get("actor_id"));
+        assertEquals("STAFF", auditRow.get("actor_type"));
+        assertEquals("ACTIVE", auditRow.get("to_state"));
+        assertEquals("SUCCESS", auditRow.get("result"));
+        assertTrue(auditRow.get("context").toString().contains(billD.toString()));
+        assertTrue(auditRow.get("context").toString().contains("MANUAL"));
+
+        // 同键同载荷重放：返回原任务，不重复创建、不新增审计
+        JsonNode replay = json(mockMvc.perform(post("/api/v1/collection-tasks")
+                        .with(auth(finance)).header("Idempotency-Key", "manual-create-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"billId\":\"" + billD + "\"}"))
+                .andExpect(status().isCreated()).andReturn());
+        assertEquals(taskId.toString(), replay.get("id").asText());
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM collection_task WHERE bill_id=?",
+                Integer.class, billD));
+        assertEquals(auditBefore + 1, seed.queryForObject(
+                "SELECT count(*) FROM audit_event WHERE action='COLLECTION_TASK_CREATED'", Integer.class));
+
+        // 同键异载荷 → 409 IDEMPOTENCY_CONFLICT
+        UUID otherBill = UUID.randomUUID();
+        insertBillWithPeriod(otherBill, UNIT2, "BILL-D-002", 300.00, 0.00, "2026-01-10", "2026-05-01", "2026-05-31");
+        mockMvc.perform(post("/api/v1/collection-tasks")
+                        .with(auth(finance)).header("Idempotency-Key", "manual-create-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"billId\":\"" + otherBill + "\"}"))
+                .andExpect(status().isConflict());
+
+        // 缺失幂等键 / 缺失 billId / 非法 UUID → 400
+        mockMvc.perform(post("/api/v1/collection-tasks").with(auth(finance))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"billId\":\"" + otherBill + "\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/v1/collection-tasks").with(auth(finance))
+                        .header("Idempotency-Key", "manual-create-2")
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/v1/collection-tasks").with(auth(finance))
+                        .header("Idempotency-Key", "manual-create-3")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"billId\":\"not-a-uuid\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/v1/collection-tasks").with(auth(finance))
+                        .header("Idempotency-Key", "x".repeat(65))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"billId\":\"" + otherBill + "\"}"))
+                .andExpect(status().isBadRequest());
+
+        // 非 ROLE-003 拒绝
+        Auth manager = loginInternal("a-manager");
+        mockMvc.perform(post("/api/v1/collection-tasks").with(auth(manager))
+                        .header("Idempotency-Key", "manual-create-manager")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"billId\":\"" + otherBill + "\"}"))
+                .andExpect(status().isForbidden());
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM collection_task WHERE bill_id=?",
+                Integer.class, otherBill));
+    }
+
+    @Test
+    void createCollectionTask_rejectsEffectiveDuplicateAndRespectsDisputePause() throws Exception {
+        Auth finance = loginInternal("a-finance");
+        // BILL_A 已有 ACTIVE 任务
+        mockMvc.perform(post("/api/v1/collection-tasks").with(auth(finance))
+                        .header("Idempotency-Key", "dup-active")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"billId\":\"" + BILL_A + "\"}"))
+                .andExpect(status().isConflict());
+        // 既有 PAUSED 任务同样拒绝
+        seed.update("UPDATE collection_task SET status='PAUSED',paused_reason='DISPUTE' WHERE id=?", TASK_1);
+        mockMvc.perform(post("/api/v1/collection-tasks").with(auth(finance))
+                        .header("Idempotency-Key", "dup-paused")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"billId\":\"" + BILL_A + "\"}"))
+                .andExpect(status().isConflict());
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM collection_task WHERE bill_id=?",
+                Integer.class, BILL_A));
+
+        // 既有任务进入终态后允许新建；UNIT 存在 OPEN 争议 → 初始 PAUSED(DISPUTE)
+        seed.update("UPDATE collection_task SET status='COMPLETED',paused_reason=NULL WHERE id=?", TASK_1);
+        JsonNode created = json(mockMvc.perform(post("/api/v1/collection-tasks").with(auth(finance))
+                        .header("Idempotency-Key", "after-completed")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"billId\":\"" + BILL_A + "\"}"))
+                .andExpect(status().isCreated()).andReturn());
+        assertEquals("MANUAL", created.get("source").asText());
+        assertEquals("PAUSED", created.get("status").asText());
+        assertEquals("DISPUTE", created.get("pausedReason").asText());
+        var pausedRow = seed.queryForMap("SELECT status,paused_reason,paused_at FROM collection_task WHERE id=?",
+                UUID.fromString(created.get("id").asText()));
+        assertEquals("PAUSED", pausedRow.get("status"));
+        assertEquals("DISPUTE", pausedRow.get("paused_reason"));
+        assertNotNull(pausedRow.get("paused_at"));
+        assertEquals(2, seed.queryForObject("SELECT count(*) FROM collection_task WHERE bill_id=?",
+                Integer.class, BILL_A));
+    }
+
+    @Test
+    void createCollectionTask_validatesBillEligibility() throws Exception {
+        Auth finance = loginInternal("a-finance");
+
+        // 未逾期
+        UUID futureBill = UUID.randomUUID();
+        insertBillWithPeriod(futureBill, UNIT2, "BILL-F-001", 200.00, 0.00, LocalDate.now().plusDays(5).toString(), "2026-07-01", "2026-07-31");
+        mockMvc.perform(post("/api/v1/collection-tasks").with(auth(finance))
+                        .header("Idempotency-Key", "future-bill")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"billId\":\"" + futureBill + "\"}"))
+                .andExpect(status().isConflict());
+
+        // 已缴清（PAID）→ 状态不可催缴
+        UUID paidBill = UUID.randomUUID();
+        seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,"
+                        + "period_start,period_end,due_date,status,confirmed_at,version)"
+                        + " VALUES(?,?,?,?,?,'PROPERTY_FEE',400.00,400.00,0.00,?::date,?::date,?::date,'PAID',NOW(),0)",
+                paidBill, TENANT, COMMUNITY, UNIT2, "BILL-H-001", "2026-06-01", "2026-06-30", "2026-01-15");
+        mockMvc.perform(post("/api/v1/collection-tasks").with(auth(finance))
+                        .header("Idempotency-Key", "paid-bill")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"billId\":\"" + paidBill + "\"}"))
+                .andExpect(status().isConflict());
+
+        // 无主要缴费责任人的房屋
+        UUID orphanUnit = UUID.randomUUID();
+        seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version)"
+                        + " VALUES(?,?,?,?,?,?,0)",
+                orphanUnit, TENANT, COMMUNITY, BUILDING, "A-103", 70.00);
+        UUID orphanBill = UUID.randomUUID();
+        insertBill(orphanBill, orphanUnit, "BILL-G-001", 100.00, 0.00, "2026-01-05");
+        mockMvc.perform(post("/api/v1/collection-tasks").with(auth(finance))
+                        .header("Idempotency-Key", "orphan-bill")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"billId\":\"" + orphanBill + "\"}"))
+                .andExpect(status().isConflict());
+
+        // 不存在 / 跨域账单 → 404
+        mockMvc.perform(post("/api/v1/collection-tasks").with(auth(finance))
+                        .header("Idempotency-Key", "unknown-bill")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"billId\":\"" + UUID.randomUUID() + "\"}"))
+                .andExpect(status().isNotFound());
+
+        for (UUID rejected : List.of(futureBill, paidBill, orphanBill)) {
+            assertEquals(0, seed.queryForObject("SELECT count(*) FROM collection_task WHERE bill_id=?",
+                    Integer.class, rejected));
+        }
+    }
+
+    @Test
+    void concurrentCreateCollectionTask_onlyOneRequestCommits() throws Exception {
+        UUID billD = UUID.randomUUID();
+        insertBillWithPeriod(billD, UNIT2, "BILL-D-003", 650.00, 0.00, "2026-01-12", "2026-08-01", "2026-08-31");
+        Auth finance = loginInternal("a-finance");
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            List<Future<Integer>> results = java.util.stream.IntStream.range(0, 2).mapToObj(index -> executor.submit(() -> {
+                ready.countDown();
+                if (!start.await(5, TimeUnit.SECONDS)) throw new TimeoutException("并发起跑屏障超时");
+                return mockMvc.perform(post("/api/v1/collection-tasks")
+                                .with(auth(finance)).header("Idempotency-Key", "manual-race-" + index)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"billId\":\"" + billD + "\"}"))
+                        .andReturn().getResponse().getStatus();
+            })).toList();
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            List<Integer> statuses = List.of(results.get(0).get(10, TimeUnit.SECONDS),
+                    results.get(1).get(10, TimeUnit.SECONDS));
+            assertEquals(1, statuses.stream().filter(code -> code == 201).count());
+            assertEquals(1, statuses.stream().filter(code -> code == 409).count());
+        } finally {
+            executor.shutdownNow();
+        }
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM collection_task WHERE bill_id=?",
+                Integer.class, billD));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM audit_event WHERE action='COLLECTION_TASK_CREATED'"
+                + " AND context::text LIKE ?", Integer.class, "%" + billD + "%"));
+        // 与扫描/争议/跳过共用房屋事务锁，锁内复查既有任务后由唯一索引兜底
+        verify(unitLockServiceSpy, atLeastOnce()).lock(any(UUID.class), any(UUID.class));
+    }
+
+    @Test
+    void createCollectionTask_auditFailureRollsBackTaskAndIdempotency() throws Exception {
+        UUID billD = UUID.randomUUID();
+        insertBillWithPeriod(billD, UNIT2, "BILL-D-004", 720.00, 0.00, "2026-01-19", "2026-09-01", "2026-09-30");
+        Auth finance = loginInternal("a-finance");
+        doThrow(new IllegalStateException("test audit failure")).when(auditEventServiceSpy)
+                .append(argThat(event -> "COLLECTION_TASK_CREATED".equals(event.action())));
+        mockMvc.perform(post("/api/v1/collection-tasks").with(auth(finance))
+                        .header("Idempotency-Key", "manual-audit-fail")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"billId\":\"" + billD + "\"}"))
+                .andExpect(status().isInternalServerError());
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM collection_task WHERE bill_id=?",
+                Integer.class, billD));
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM audit_event WHERE action='COLLECTION_TASK_CREATED'"
+                + " AND context::text LIKE ?", Integer.class, "%" + billD + "%"));
+
+        // 幂等记录随事务回滚，同键重试可成功（先解除审计故障存根）
+        reset(auditEventServiceSpy);
+        mockMvc.perform(post("/api/v1/collection-tasks").with(auth(finance))
+                        .header("Idempotency-Key", "manual-audit-fail")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"billId\":\"" + billD + "\"}"))
+                .andExpect(status().isCreated());
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM collection_task WHERE bill_id=?",
+                Integer.class, billD));
+    }
+
+    // =====================================================================
 
     private void insertInternal(UUID id, String username, String role) {
         seed.update("INSERT INTO internal_account(id,tenant_id,community_id,username,display_name,password_hash,status,version)"
@@ -2471,6 +2710,16 @@ class CollectionIntegrationTest {
                         + " VALUES(?,?,?,?,?,'PROPERTY_FEE',?,?,?,?::date,?::date,?::date,'CONFIRMED_UNPAID',NOW(),0)",
                 id, TENANT, COMMUNITY, unitId, no, amount, paidAmount, amount - paidAmount,
                 "2026-01-01", "2026-01-31", dueDate);
+    }
+
+    /** 指定账期的账单插入；uk_bill_active_period 要求同房屋同费用类型账期唯一。 */
+    private void insertBillWithPeriod(UUID id, UUID unitId, String no, double amount, double paidAmount,
+                                      String dueDate, String periodStart, String periodEnd) {
+        seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,"
+                        + "period_start,period_end,due_date,status,confirmed_at,version)"
+                        + " VALUES(?,?,?,?,?,'PROPERTY_FEE',?,?,?,?::date,?::date,?::date,'CONFIRMED_UNPAID',NOW(),0)",
+                id, TENANT, COMMUNITY, unitId, no, amount, paidAmount, amount - paidAmount,
+                periodStart, periodEnd, dueDate);
     }
 
     private void insertTask(UUID id, UUID billId, UUID unitId, UUID ownerId,

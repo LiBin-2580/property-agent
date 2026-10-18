@@ -22,7 +22,8 @@ import {
 import { errorMessage, isStateOrVersionConflict, isUserCancellation } from '@/shared/api/errors'
 import { useAuthStore } from '@/stores/auth'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
-import { canRequestCollectionRecovery, canSkipCollectionReminder } from './collectionPermissions'
+import CollectionTaskCreateDialog from './CollectionTaskCreateDialog.vue'
+import { canCreateCollectionTask, canRequestCollectionRecovery, canSkipCollectionReminder } from './collectionPermissions'
 import { buildArrearsQuery, buildTaskQuery, validArrearsRange, validTaskDateRange } from './collectionFilters'
 import { isSkippedReminderResponse, refreshDetailIfCurrent, REMINDER_STATUS_TEXT, reminderStatusText, useCollectionReminders, validateReminderSkipReason } from './collectionReminders'
 
@@ -67,6 +68,8 @@ const activeTab = ref('tasks')
 const activeDetailTab = ref('overview')
 const pendingAction = ref<string | null>(null)
 const recoveryAttempt = ref<{ fingerprint: string; key: string } | null>(null)
+const createVisible = ref(false)
+const createBill = ref<ArrearsItemResponse | null>(null)
 const PROMISE_STATUS_TEXT: Record<string, string> = { RECORDED: '已登记', DUE: '待跟进', FULFILLED: '已履约', BROKEN: '未履约', CANCELLED: '已取消' }
 const DISPUTE_STATUS_TEXT: Record<string, string> = { OPEN: '处理中', SERVICE_RESOLVED: '服务问题已解决', RECOVERY_PENDING: '待恢复催缴', CLOSED: '已关闭' }
 const FEE_TYPE_LABEL: Record<string, string> = { PROPERTY_FEE: '物业费', PARKING_FEE: '停车费' }
@@ -79,6 +82,7 @@ const summaryStats = computed(() => [
 ])
 
 const STATUS_TEXT: Record<string, string> = { ACTIVE: '活跃', PAUSED: '已暂停', COMPLETED: '已完成', CANCELLED: '已取消' }
+const SOURCE_TEXT: Record<string, string> = { SCAN: '系统扫描', MANUAL: '人工创建' }
 const STATUS_TAG: Record<string, 'warning' | 'primary' | 'success' | 'info'> = { ACTIVE: 'warning', PAUSED: 'primary', COMPLETED: 'success', CANCELLED: 'info' }
 const STAGE_TEXT: Record<number, string> = { 0: '未开始', 1: 'DAY_1（第 1 天）', 7: 'DAY_7（第 7 天）', 15: 'DAY_15（第 15 天）', 30: 'DAY_30（第 30 天）' }
 const reminderQuery = useCollectionReminders(async (taskId, query) => {
@@ -292,6 +296,27 @@ async function requestRecovery(row: ServiceDisputeResponse) {
   }
 }
 
+function openCreateTask(row?: ArrearsItemResponse) {
+  if (pendingAction.value) return
+  createBill.value = row ?? null
+  createVisible.value = true
+}
+
+async function onTaskCreated(taskId: string) {
+  createVisible.value = false
+  createBill.value = null
+  ElMessage.success('催缴任务已创建')
+  await Promise.all([loadTasks(), loadArrears()])
+  await openDetail({ id: taskId })
+}
+
+async function onCreateConflict() {
+  createVisible.value = false
+  createBill.value = null
+  ElMessage.warning('该账单已存在有效催缴任务')
+  await Promise.all([loadTasks(), loadArrears()])
+}
+
 onMounted(() => { loadUnits(); loadTasks(); loadArrears() })
 </script>
 
@@ -306,7 +331,13 @@ onMounted(() => { loadUnits(); loadTasks(); loadArrears() })
     <PrototypeStatGrid :items="summaryStats" />
 
     <section class="collection-panel" aria-label="催缴任务与欠费清单">
-      <div class="panel-heading"><h2>催缴任务列表</h2><span>{{ taskError ? '当前筛选不可用' : `当前筛选共 ${total} 条任务` }}</span></div>
+      <div class="panel-heading">
+        <h2>催缴任务列表</h2>
+        <div class="panel-heading-actions">
+          <span>{{ taskError ? '当前筛选不可用' : `当前筛选共 ${total} 条任务` }}</span>
+          <el-button v-if="canCreateCollectionTask(auth.user?.roles || [])" type="primary" @click="openCreateTask()">新建催缴任务</el-button>
+        </div>
+      </div>
       <el-tabs v-model="activeTab">
         <el-tab-pane label="催缴任务" name="tasks">
           <div class="toolbar">
@@ -335,6 +366,11 @@ onMounted(() => { loadUnits(); loadTasks(); loadArrears() })
             <el-table-column label="状态" width="100">
               <template #default="{ row }">
                 <el-tag :type="STATUS_TAG[row.status]">{{ STATUS_TEXT[row.status] || row.status }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="来源" width="105">
+              <template #default="{ row }">
+                <el-tag size="small" effect="plain" :type="row.source === 'MANUAL' ? 'primary' : 'info'">{{ SOURCE_TEXT[row.source] || '—' }}</el-tag>
               </template>
             </el-table-column>
             <el-table-column prop="nextActionAt" label="下次处理时间" min-width="155"><template #default="{ row }">{{ row.nextActionAt || '—' }}</template></el-table-column>
@@ -380,6 +416,19 @@ onMounted(() => { loadUnits(); loadTasks(); loadArrears() })
             <el-table-column prop="unpaidAmount" label="欠费金额" width="120" />
             <el-table-column prop="dueDate" label="到期日" width="120" />
             <el-table-column prop="arrearsDays" label="逾期天数" width="100" />
+            <el-table-column label="操作" width="130">
+              <template #default="{ row }">
+                <el-button
+                  v-if="canCreateCollectionTask(auth.user?.roles || [])"
+                  link type="primary"
+                  :disabled="pendingAction !== null"
+                  @click="openCreateTask(row as ArrearsItemResponse)"
+                >
+                  建催缴任务
+                </el-button>
+                <span v-else>—</span>
+              </template>
+            </el-table-column>
           </el-table>
           <el-empty v-if="!arrearsLoading && !arrearsError && arrearsTotal === 0" description="当前筛选没有欠费记录" />
           <el-pagination v-if="!arrearsError" v-model:current-page="arrearsPage" :page-size="query.limit" :total="arrearsTotal" layout="total,prev,pager,next" @current-change="loadArrears" />
@@ -465,6 +514,7 @@ onMounted(() => { loadUnits(); loadTasks(); loadArrears() })
               <dl class="collection-detail-kv">
                 <div><dt>任务编号</dt><dd>{{ detail.id }}</dd></div>
                 <div><dt>任务状态</dt><dd><el-tag size="small" :type="STATUS_TAG[detail.status]">{{ STATUS_TEXT[detail.status] || detail.status }}</el-tag></dd></div>
+                <div><dt>任务来源</dt><dd>{{ SOURCE_TEXT[detail.source || ''] || '未提供' }}</dd></div>
                 <div><dt>业主</dt><dd>{{ detail.ownerName || '未提供' }}</dd></div>
                 <div><dt>房屋</dt><dd>{{ detail.unitName || '未提供' }}</dd></div>
                 <div><dt>关联账单</dt><dd>{{ detail.billNo || detail.billId }}</dd></div>
@@ -566,6 +616,14 @@ onMounted(() => { loadUnits(); loadTasks(); loadArrears() })
         </el-tabs>
       </template>
     </el-drawer>
+
+    <CollectionTaskCreateDialog
+      v-model="createVisible"
+      :bill="createBill"
+      :units="units"
+      @created="onTaskCreated"
+      @conflict="onCreateConflict"
+    />
   </section>
 </template>
 
@@ -600,6 +658,7 @@ header p:last-child {
 .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-3); margin-bottom: var(--spacing-4); }
 .panel-heading h2 { margin: 0; font-size: var(--font-size-h3); }
 .panel-heading span { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.panel-heading-actions { display: flex; align-items: center; gap: var(--spacing-3); }
 .collection-panel :deep(.el-table th.el-table__cell) { background: var(--color-surface-soft); }
 .collection-panel :deep(.el-pagination) { justify-content: flex-end; margin-top: var(--spacing-4); }
 .collection-detail-hero { padding: var(--spacing-5); margin: calc(-1 * var(--spacing-4)) calc(-1 * var(--spacing-4)) var(--spacing-4); border-bottom: 1px solid var(--color-border); background: linear-gradient(135deg, var(--color-surface) 0%, var(--color-surface-soft) 100%); }

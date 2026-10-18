@@ -90,14 +90,14 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
         // 到期承诺转换失败时让当前 WorkflowTask 失败并重试，避免静默漏跟进。
         paymentPromiseService.transitionDuePromises();
 
-        List<CollectionBillingQueryService.UnpaidBillInfo> unpaidBills =
+        List<CollectionBillingQueryService.BillInfo> unpaidBills =
                 billingQuery.findUnpaidBills(tenantId, communityId);
         log.info("扫描到 {} 笔未缴账单 tenantId={}", unpaidBills.size(), tenantId);
 
         int successCount = 0;
         int failCount = 0;
 
-        for (CollectionBillingQueryService.UnpaidBillInfo bill : unpaidBills) {
+        for (CollectionBillingQueryService.BillInfo bill : unpaidBills) {
             if (bill.dueDate() == null || !bill.dueDate().isBefore(today)) {
                 continue;
             }
@@ -123,7 +123,7 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
 
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public void processBillReminderInNewTransaction(UUID tenantId, UUID communityId,
-            CollectionBillingQueryService.UnpaidBillInfo bill, LocalDate today) {
+            CollectionBillingQueryService.BillInfo bill, LocalDate today) {
         unitLockService.lock(tenantId, bill.unitId());
         int arrearsDays = (int) java.time.temporal.ChronoUnit.DAYS.between(bill.dueDate(), today);
         if (disputeRepository.findOpenByUnitId(tenantId, bill.unitId()).isPresent()) {
@@ -154,7 +154,7 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
     }
 
     private CollectionTask findOrCreateTask(UUID tenantId, UUID communityId,
-            CollectionBillingQueryService.UnpaidBillInfo bill) {
+            CollectionBillingQueryService.BillInfo bill) {
         var existing = taskRepository.findActiveByBillId(tenantId, bill.billId());
         if (existing.isPresent()) {
             return existing.get();
@@ -174,6 +174,7 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
         task.setUnitId(bill.unitId());
         task.setOwnerAccountId(bill.ownerAccountId());
         task.setStatus(CollectionTask.STATUS_ACTIVE);
+        task.setSource(CollectionTask.SOURCE_SCAN);
         task.setCurrentStage(0);
         task.setVersion(1L);
         task.setCreatedAt(Instant.now());
@@ -185,7 +186,7 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
 
     private void processReminderNodes(UUID tenantId, UUID communityId,
             CollectionTask task, int arrearsDays,
-            CollectionBillingQueryService.UnpaidBillInfo bill) {
+            CollectionBillingQueryService.BillInfo bill) {
         // 仅处理最高适用节点（降序），每天最多推进一个阶段
         int[] stages = {LETTER_STAGE, 15, 7, 1};
         for (int stage : stages) {
@@ -267,7 +268,7 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
         }
     }
 
-    private String buildReminderContent(int stage, CollectionBillingQueryService.UnpaidBillInfo bill) {
+    private String buildReminderContent(int stage, CollectionBillingQueryService.BillInfo bill) {
         String feeName = "PROPERTY_FEE".equals(bill.feeType()) ? "物业费" : "停车费";
         return switch (stage) {
             case 1 -> String.format("尊敬的业主，您有一笔%s已逾期1天，金额%s元，请及时缴纳。",
@@ -280,7 +281,7 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
         };
     }
 
-    private String buildLetterContent(CollectionBillingQueryService.UnpaidBillInfo bill) {
+    private String buildLetterContent(CollectionBillingQueryService.BillInfo bill) {
         String feeName = "PROPERTY_FEE".equals(bill.feeType()) ? "物业费" : "停车费";
         return String.format("正式催缴通知：您有一笔%s已逾期超过30天，金额%s元，请尽快与物业服务中心联系处理。",
                 feeName, bill.unpaidAmount());

@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 领域模型
 status: Active
-version: 1.1.25
+version: 1.1.26
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
@@ -187,6 +187,7 @@ assigned OPEN / IN_PROGRESS --reassign to eligible ROLE-001--> same status, new 
 - 单次提醒跳过（27.b）复用 FR-COL-003 与 AI Agent Spec §8.4：仅 ROLE-003 可将同任务、同 Tenant/Community 的 PENDING 或 DRAFT_LETTER 置 SKIPPED，任务须为 ACTIVE/PAUSED；跳过不解除争议暂停，不修改账单。SENDING/SENT/FAILED/RETRY、已 SKIPPED 或终态任务返回 409 STATE_CONFLICT；重复请求不得覆盖首次原因。跳过与发送/草稿生成/审批执行按房屋事务锁串行，并用原状态条件更新；SKIPPED 节点不得被扫描或草稿生成恢复。草稿跳过按 STATE-APR-001 同事务失效该任务对应的 PENDING COLLECTION_LETTER_SEND 审批，不影响其他动作或历史审批；提醒、审批与成功审计原子提交。
 - 14.d 的逾期阶段是查询展示分类，按上海自然日与 Bill.dueDate 的天数差划为 1～6、7～14、15～29、30 天及以上；仅纳入已逾期、未缴余额大于零的未缴或部分缴费账单。它不写入 CollectionTask，不改变催缴状态机、提醒节点或 Agent L1/L2/L3 风险分级。任务日期筛选取 CollectionTask.createdAt，不以 nextActionAt 或 Bill.dueDate 代替。
 - 15.b 的提醒查询复用持久化 PENDING/SENDING/SENT/SKIPPED/FAILED/RETRY/DRAFT_LETTER 状态，不新增状态转换。SENT 表示系统记录为已发送，历史记录没有可靠消息关联，无法独立核实实际消息创建；送达展示 UNAVAILABLE 是无可靠回执的只读语义，不是新的业务终态。SENT/FAILED/RETRY 计数取筛选后的当前记录，不代表历史尝试或失败次数。人工沟通不根据业主最近对话推断任务关联；可靠跨域关联留待 14.f。
+- 人工新建催缴任务（27.c）：仅 ROLE-003 可对单张已逾期且仍有未缴余额的账单补建任务，来源标记 `MANUAL`（扫描生成为 `SCAN`），初始 `currentStage=0`；房屋存在未关闭服务争议时初始为 `PAUSED`（`pausedReason=DISPUTE`、`pausedAt` 记录创建时刻），否则 `ACTIVE`，人工创建不得绕过争议暂停。创建不新增状态、不发送提醒、不生成草稿、不触发审批。同一账单已存在 ACTIVE/PAUSED 任务时拒绝（409 STATE_CONFLICT），受 `uq_collection_task_active` 部分唯一索引约束；创建与成功审计原子提交，来源仅用于区分扫描与人工，不改变既有转换规则。
 
 ### `STATE-PROM-001` 缴费承诺
 
@@ -311,6 +312,7 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 | 账单确认、缴费、更正 | PAGE-BILL-002、PAGE-BILL-003 / ROLE-003 人工 |
 | 争议暂停 | Agent 工具 / L1，或 PAGE-COL-001 / ROLE-003 人工 |
 | 恢复催缴、发送催缴函 | PAGE-AGT-001 / ROLE-003 L2 |
+| 人工新建催缴任务（27.c） | PAGE-COL-001 / ROLE-003 人工；仅对已逾期欠费账单，来源 MANUAL |
 | Agent 暂停与恢复 | PAGE-AGT-002 / 对应有权限人工 |
 | 审计异常 Case 创建与处置 | PAGE-AUDIT-001 / PAGE-AUDIT-002，ROLE-001 人工 |
 
@@ -367,6 +369,7 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 - 2026-10-11：传播 B04-D37 演示范围（21.b 不集成恶意软件扫描）并冻结 21.b 物理模型：新增 ENTITY-KB-003 KnowledgeImportCredential（入口专用幂等/处理状态/失败补偿，未补偿不随 24h 到期删除），KnowledgeDocumentSource 与凭据表的存储字段/外键定稿引用 System Design §11.3；补偿与 90 天保留相互独立；正式 Migration 待实施授权（v1.1.19 补记、v1.1.20）。
 
 - 2026-10-12：按负责人23.c D1～D4设计决策定向传播：规范化/历史重放唯一分支、持久回源及端口/来源/事务/清理；两项Major修订待独立复审，未授权业务编码或运行验证。
+- 2026-10-16：负责人确认 27.c 人工新建催缴任务规则：仅 ROLE-003、以已逾期欠费账单为对象、来源 MANUAL、已有 ACTIVE/PAUSED 任务返回 409、有未关闭争议则初始 PAUSED(DISPUTE)。STATE-COL-001 增补人工创建来源/初态/去重规则，权限矩阵增加人工新建催缴任务行；不新增状态转换或发送能力（v1.1.26）。
 
 ## 14.b 收款趋势读取口径（2026-10-13）
 

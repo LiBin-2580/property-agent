@@ -11,10 +11,16 @@ import java.util.UUID;
  */
 public interface CollectionBillingQueryService {
 
-    List<UnpaidBillInfo> findUnpaidBills(UUID tenantId, UUID communityId);
-    Optional<UnpaidBillInfo> findBillForCollection(UUID tenantId, UUID billId);
+    List<BillInfo> findUnpaidBills(UUID tenantId, UUID communityId);
+    Optional<BillInfo> findBillForCollection(UUID tenantId, UUID billId);
 
-    record UnpaidBillInfo(
+    /**
+     * 读取账单基础事实（不限状态），供人工建任务区分「不存在/跨域」与「存在但当前不可催缴」。
+     */
+    Optional<BillInfo> findBill(UUID tenantId, UUID billId);
+
+    /** 账单事实；status 为当前账单状态，可催缴性由调用方按状态与未缴余额判定。 */
+    record BillInfo(
             UUID billId,
             UUID unitId,
             UUID ownerAccountId,

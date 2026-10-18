@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.56
+version: 1.4.57
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -383,6 +383,7 @@ AgentControl 的客服 Agent PAUSED 覆盖全部目标 cohort 是 D26 的预期�
 | AC-051 | TEST-CS-004、TEST-SEC-013、TEST-REL-004 | D1输入规范化/显式null拒绝；D2唯一分支表及六组合；D3持久回源/兼容；D4公开端口、来源约束/RLS、同事务副作用回滚/真实并发及23.c独立清理；实施和人工验收未执行 |
 | AC-052 | TEST-PROP-001、TEST-SEC-014、TEST-CON-006、TEST-UAT-004 | 台账最近编辑时间的最大值及来源边界、手工/导入实际变化与 no-op、`updateUnit` 版本冲突、可信 Tenant/Community、ROLE-001/002 与 ROLE-003/004/未认证矩阵、仅返回 `lastEditedAt`、失败不可用与 Asia/Shanghai 页面显示/重试 |
 | AC-053 | TEST-COL-14D、TEST-SEC-14D | 上海自然日的 1/6/7/14/15/29/30 天阶段边界、完整匹配集和分页、费用/房屋/业主/账期/时长组合、任务 createdAt 起止日与账单号/房屋编号字面关键词、默认状态、非法范围、角色与双域隔离、前端空态/失败/重试 |
+| AC-054 | TEST-COL-27C、TEST-SEC-27C | 人工新建催缴任务：仅 ROLE-003、已逾期欠费账单对象、来源 MANUAL、初始状态与争议暂停、已有有效任务 409、幂等重放与并发唯一、审计原子、跨域与角色隔离、前端入口与冲突刷新 |
 
 ## 20. NFR 到测试映射
 
@@ -554,3 +555,13 @@ AgentControl 的客服 Agent PAUSED 覆盖全部目标 cohort 是 D26 的预期�
 - 2026-10-12：开发治理效率修订（v1.4.51）：明确开发/功能/PR 三阶段验证，追踪与人工验收按实际影响触发；关闭23.c质量阻塞并同步已完成验收；保留 CI 全量门禁及高风险隔离、并发、安全验证。
 - 2026-10-13：收口旧规则（v1.4.52）：E2E 按关键流程/专项/里程碑触发，普通增量只验证受影响范围；保留 Agent 专项、真实数据库安全验证与 CI 完整门禁。
 - 2026-10-13：增加 14.d 的 TEST-COL-14D/TEST-SEC-14D（v1.4.53）：逾期阶段边界、完整匹配集、双域隔离与页面筛选状态。
+
+## TEST-COL-27C：人工新建催缴任务定向验收
+
+- 真实 PostgreSQL 验证仅 ROLE-003 可对当前可信 Tenant/Community 内、状态未缴或部分缴费、未缴余额大于零、到期日早于上海当日且有主要缴费责任人的账单创建任务；成功返回 201 且 `source=MANUAL`，扫描生成任务 `source=SCAN`。账单不存在或跨域返回 404；未逾期、零余额、状态不可催缴或无主要缴费责任人返回 409 BILL_NOT_COLLECTIBLE 且不新增任务。
+- 同一账单已存在 ACTIVE 或 PAUSED 任务时返回 409 STATE_CONFLICT 且任务数不变；`uq_collection_task_active` 部分唯一索引作为并发兜底。房屋存在未关闭服务争议时新任务初始 PAUSED（`pausedReason=DISPUTE`），争议关闭后仍需 ROLE-003 批准恢复；人工创建不得绕过争议暂停。
+- 幂等：同 Idempotency-Key 同载荷重放首次结果且不重复创建，同键异载荷 409 IDEMPOTENCY_CONFLICT，缺失/超长键 400；同键并发由主键冲突阻塞后走重放，TASK_IN_PROGRESS 分支在同步事务下不可达，仅作防御保留。成功创建与 `COLLECTION_TASK_CREATED` 审计同事务原子提交，审计 `context` 含 billId 与 source 且不含业主个人信息；审计写入失败须整体回滚（无任务、无审计、无幂等残留），同键重试可成功。
+- 并发：两个不同键请求同一账单最多一个成功、另一个 409，任务数与成功审计各 1；创建复用 `CollectionUnitLockService` 房屋事务锁（测试断言实际调用）并以 `uq_collection_task_active` 部分唯一索引兜底，与每日扫描、争议暂停、提醒跳过按同一锁串行。
+- TEST-SEC-27C 覆盖 ROLE-001/002/004/005 与未认证拒绝、跨 Tenant/Community 404、application_role + FORCE RLS 下不可读写他域行。前端验证入口仅 ROLE-003 可见、欠费清单行内入口、重复提交禁用与稳定幂等键、409 提示并刷新、成功刷新列表。负责人页面功能/视觉验收与独立代码 Review 分别记录；合并前仍须完整 verify、verify:security 及 CI。
+
+- 2026-10-16：增加 27.c 的 TEST-COL-27C/TEST-SEC-27C（v1.4.57）：人工建任务对象/来源/初态、去重与幂等、并发唯一、审计原子、角色与双域隔离、前端入口与冲突刷新。

@@ -33,25 +33,31 @@ public class CollectionBillingQueryServiceImpl implements CollectionBillingQuery
 
     @Override
     @Transactional(readOnly = true)
-    public List<UnpaidBillInfo> findUnpaidBills(UUID tenantId, UUID communityId) {
+    public List<BillInfo> findUnpaidBills(UUID tenantId, UUID communityId) {
         return billMapper.selectList(new LambdaQueryWrapper<Bill>()
                 .eq(Bill::getTenantId, tenantId)
                 .in(Bill::getStatus, UNPAID_STATUSES)
                 .gt(Bill::getUnpaidAmount, 0)
-        ).stream().map(this::toUnpaidBillInfo).toList();
+        ).stream().map(this::toBillInfo).toList();
     }
 
     @Override
     @Transactional(readOnly = true)
-    public Optional<UnpaidBillInfo> findBillForCollection(UUID tenantId, UUID billId) {
+    public Optional<BillInfo> findBillForCollection(UUID tenantId, UUID billId) {
         return billRepository.findBill(tenantId, billId)
                 .filter(b -> UNPAID_STATUSES.contains(b.getStatus()))
-                .map(this::toUnpaidBillInfo);
+                .map(this::toBillInfo);
     }
 
-    private UnpaidBillInfo toUnpaidBillInfo(Bill bill) {
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<BillInfo> findBill(UUID tenantId, UUID billId) {
+        return billRepository.findBill(tenantId, billId).map(this::toBillInfo);
+    }
+
+    private BillInfo toBillInfo(Bill bill) {
         UUID ownerId = resolveOwner(bill.getTenantId(), bill.getUnitId());
-        return new UnpaidBillInfo(bill.getId(), bill.getUnitId(), ownerId,
+        return new BillInfo(bill.getId(), bill.getUnitId(), ownerId,
                 bill.getFeeType(), bill.getUnpaidAmount(), bill.getDueDate(),
                 bill.getStatus(), bill.getNo());
     }
