@@ -1,8 +1,8 @@
 # 27.c 实施、自动化与独立 Review
 
-日期：2026-10-16。基线 `origin/main 87d4a33`（PR #69 已合并），独立分支 `codex/p016-b05-27c-manual-collection-task`，启动工作区干净。用户授权终点为编码完成、自动化通过、独立 Review PASS，待负责人最终验收；不 Commit、Push、PR、Merge，不关闭 Phase 5，不启动 27.d。
+日期：2026-10-16（实施阶段）；2026-10-18 完成负责人验收与 Git 交付。基线 `origin/main 87d4a33`（PR #69 已合并），独立分支 `codex/p016-b05-27c-manual-collection-task`，启动工作区干净。实施阶段授权终点为编码完成、自动化通过、独立 Review PASS，待负责人最终验收；当时不 Commit、Push、PR、Merge，不关闭 Phase 5，不启动 27.d。
 
-**最终结论：编码完成，待负责人验收。独立设计/规格 Review 与独立实现 Review 均 PASS，Blocking/Major=0。**
+**最终结论：编码、自动化与独立 Review 完成；负责人 2026-10-18 功能/视觉验收 PASS；PR #70 已合并至 main（merge `29f1955`）。独立设计/规格 Review 与独立实现 Review 均 PASS，Blocking/Major=0。**
 
 ## Readiness 与实现
 
@@ -70,7 +70,7 @@
 
 **完整门禁结果**：第二轮 `npm run verify` 退出 0，输出 `ALL CHECKS PASSED（全部检查通过）`。
 
-**失败与恢复（如实记录）**：首轮完整 verify 在 Java 全量通过后，Python ruff 步骤以 Windows 退出码 `3221225794`（0xC0000142，DLL 初始化失败）中断，属瞬时环境故障；单独复跑 ruff/mypy/pytest 全部通过，随后重跑完整 verify 取得干净结果。另首轮定向测试曾出现 1 次测试自身缺陷（`@MockitoSpyBean` 存根未重置导致重试断言失败）与 1 次断言错误（Tenant A 种子房屋存在 OPEN 争议，初态应为 PAUSED），均已修正后通过。补齐页面级入口后重跑完整 verify 时，前端 `vite build` 曾以 `Error: UNKNOWN: unknown error, open 'apps/web/src/components.d.ts'` 失败（Windows 上 unplugin 写 `components.d.ts` 的既有偶发问题，14.d 有同类记录），单独复跑 `build:web` 退出 0，再次完整 verify 通过。验收反馈修复后的一轮完整 verify 中，knowledge 模块既有 flaky `DocumentImportParserProcessTest.timeoutForceTerminatesChildAndCleansPrivateFiles`（子进程退出后专用临时目录清理，与本改动无关）失败 1 例，单独复跑该类 4/4 通过，随后重跑完整 verify 取得干净结果。
+**失败与恢复（如实记录）**：首轮完整 verify 在 Java 全量通过后，Python ruff 步骤以 Windows 退出码 `3221225794`（0xC0000142，DLL 初始化失败）中断，属瞬时环境故障；单独复跑 ruff/mypy/pytest 全部通过，随后重跑完整 verify 取得干净结果。另首轮定向测试曾出现 1 次测试自身缺陷（`@MockitoSpyBean` 存根未重置导致重试断言失败）与 1 次断言错误（Tenant A 种子房屋存在 OPEN 争议，初态应为 PAUSED），均已修正后通过。补齐页面级入口后重跑完整 verify 时，前端 `vite build` 曾以 `Error: UNKNOWN: unknown error, open 'apps/web/src/components.d.ts'` 失败（Windows 上 unplugin 写 `components.d.ts` 的既有偶发问题，14.d 有同类记录），单独复跑 `build:web` 退出 0，再次完整 verify 通过。验收反馈修复后的一轮完整 verify 中，knowledge 模块既有 flaky `DocumentImportParserProcessTest.timeoutForceTerminatesChildAndCleansPrivateFiles`（子进程退出后专用临时目录清理，与本改动无关）失败 1 例，单独复跑该类 4/4 通过，随后重跑完整 verify 取得干净结果。交付阶段首轮完整 verify 因 Docker 引擎未启动导致 Testcontainers 全部跳过并报错，启动 Docker Desktop 后重跑通过；首轮远端 CI 的 knowledge 导入用例因 MinIO 对象 PUT `IOException` 失败 1 例，本地复跑该类 11/11 通过、CI 重跑全绿。
 
 日志保存在 `temp/P016-B05-27c/`，Java 原始 XML 为 `apps/server/target/surefire-reports/`。
 
@@ -78,9 +78,15 @@
 
 项目负责人确认 27.c 功能验收 PASS、视觉验收 PASS，最终结论为通过并允许进入 Git 交付阶段；记录见 [验收清单](page-acceptance-checklist.md)。该结论是独立于自动化测试与独立 Review 的人工证据；负责人未提供逐项观察明细，未虚构逐项结果。
 
+## Git 交付与远端 CI（2026-10-18）
+
+- 合并前重新执行完整门禁：`npm run verify` 退出 0（Java 1066/1066、Web 51 文件 357/357、小程序 38 通过/4 项既有跳过、Python 130/130、36 个迁移应用至 V32、OpenAPI 与 Client 一致性通过）；`npm run verify:security` 退出 0（osv-scanner 790 包无新增漏洞、仅 ADR-017 限时例外；gitleaks 492 commits 无泄漏）；27.c Playwright E2E 7/7；`git diff --check` 无空白错误。
+- 功能提交 `23f20df`，PR [#70](https://github.com/LiBin-2580/property-agent/pull/70) 已合并至 main（merge `29f1955`，2026-10-18）。远端 CI 首轮统一验证失败 1 例（`KnowledgeDocumentImportIntegrationTest.expiredCredentialReclaimUsesANewObjectKey`，MinIO 对象 PUT `IOException` 后 `UncategorizedSQLException`，与 27.c 无关）；本地复跑该类 11/11 通过，重跑 CI 后统一验证 12m38s SUCCESS、安全扫描 23s SUCCESS。
+- 27.c 子项关闭，B05 Phase 5 正式关闭；B05 Batch 未整体完成，Phase 6 的 27.d 未启动。
+
 ## 限制与未验证项
 
-- 实施阶段未执行 Commit/Push/PR/Merge，未运行远端 CI，未关闭 Phase 5；Git 交付与合并结果在验收后另行执行并记录于 Roadmap/CURRENT。
+- Git 交付已完成：功能提交 `23f20df`、PR #70、merge `29f1955`，远端 CI 双绿。
 - 负责人页面功能/视觉验收已完成（2026-10-18 PASS，见 [验收清单](page-acceptance-checklist.md)）。
 - V32 为增量 Migration，首次启动由 Flyway 自动应用并把既有任务回填 `SCAN`；验收前须确认目标库可接受该迁移。
 - 欠费清单 `collectionStatus/disputeStatus` 未接线，页面不据此隐藏入口；接线属独立任务（IMP-008）。
