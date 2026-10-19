@@ -23,6 +23,7 @@ import { errorMessage, isStateOrVersionConflict, isUserCancellation } from '@/sh
 import { useAuthStore } from '@/stores/auth'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 import CollectionTaskCreateDialog from './CollectionTaskCreateDialog.vue'
+import CollectionReminderBatchPanel from './CollectionReminderBatchPanel.vue'
 import { canCreateCollectionTask, canRequestCollectionRecovery, canSkipCollectionReminder } from './collectionPermissions'
 import { buildArrearsQuery, buildTaskQuery, validArrearsRange, validTaskDateRange } from './collectionFilters'
 import { isSkippedReminderResponse, refreshDetailIfCurrent, REMINDER_STATUS_TEXT, reminderStatusText, useCollectionReminders, validateReminderSkipReason } from './collectionReminders'
@@ -31,6 +32,8 @@ const auth = useAuthStore()
 const loading = ref(false)
 const arrearsLoading = ref(false)
 const tasks = ref<CollectionTaskResponse[]>([])
+const selectedBatchTasks = ref(new Map<string, CollectionTaskResponse>())
+const taskSelectionTableKey = ref(0)
 const units = ref<UnitResponse[]>([])
 const arrears = ref<ArrearsItemResponse[]>([])
 const arrearsTotal = ref(0)
@@ -80,6 +83,34 @@ const summaryStats = computed(() => [
   { label: '已完成', value: loading.value || taskError.value ? '—' : tasks.value.filter((item) => item.status === 'COMPLETED').length, note: '当前页任务', tone: 'success' as const, icon: 'chart' as const },
   { label: '欠费记录', value: arrearsLoading.value || arrearsError.value ? '—' : arrearsTotal.value, note: '当前筛选结果', tone: 'danger' as const, icon: 'alert' as const },
 ])
+const collectionScopeKey = computed(() => `${auth.user?.tenantId || ''}:${auth.user?.communityId || ''}:${auth.user?.accountId || ''}:${[...(auth.user?.roles || [])].sort().join(',')}`)
+
+function canSelectBatchTask(task: CollectionTaskResponse) {
+  return auth.user?.roles.includes('ROLE-003') === true
+    && task.status === 'ACTIVE'
+    && (selectedBatchTasks.value.has(task.id) || selectedBatchTasks.value.size < 100)
+}
+
+function updateBatchSelection(rows: CollectionTaskResponse[]) {
+  const currentIds = new Set(tasks.value.map((task) => task.id))
+  const next = new Map([...selectedBatchTasks.value].filter(([id]) => !currentIds.has(id)))
+  for (const task of rows) {
+    if (currentIds.has(task.id) && canSelectBatchTask(task)) next.set(task.id, task)
+  }
+  if (next.size > 100) {
+    ElMessage.warning('每批最多选择 100 个任务')
+    for (const id of [...next.keys()].slice(100)) next.delete(id)
+  }
+  selectedBatchTasks.value = next
+}
+
+function clearBatchSelection() {
+  selectedBatchTasks.value.clear()
+  selectedBatchTasks.value = new Map()
+  taskSelectionTableKey.value++
+}
+
+watch(collectionScopeKey, clearBatchSelection)
 
 const STATUS_TEXT: Record<string, string> = { ACTIVE: '活跃', PAUSED: '已暂停', COMPLETED: '已完成', CANCELLED: '已取消' }
 const SOURCE_TEXT: Record<string, string> = { SCAN: '系统扫描', MANUAL: '人工创建' }
@@ -103,6 +134,7 @@ watch([detailVisible, activeDetailTab, () => detail.value?.id], ([visible, tab, 
 
 async function loadTasks() {
   const requestId = ++taskRequestId
+  const requestPage = page.value
   if (!validTaskDateRange(query)) {
     loading.value = false; tasks.value = []; total.value = 0; taskError.value = true
     ElMessage.warning('结束日期不得早于开始日期')
@@ -110,9 +142,9 @@ async function loadTasks() {
   }
   loading.value = true
   taskError.value = false
-  tasks.value = []; total.value = 0
+  tasks.value = []
   try {
-    const { data } = await listCollectionTasks({ query: buildTaskQuery(query, page.value) })
+    const { data } = await listCollectionTasks({ query: buildTaskQuery(query, requestPage) })
     if (requestId === taskRequestId) {
       if (!data) throw new Error('催缴任务响应为空')
       tasks.value = data.items; total.value = data.total
@@ -123,6 +155,11 @@ async function loadTasks() {
       ElMessage.error(errorMessage(err, '加载催缴任务失败'))
     }
   } finally { if (requestId === taskRequestId) loading.value = false }
+}
+
+function changeTaskPage(nextPage: number) {
+  page.value = nextPage
+  void loadTasks()
 }
 
 async function loadArrears() {
@@ -354,7 +391,8 @@ onMounted(() => { loadUnits(); loadTasks(); loadArrears() })
             <el-button @click="resetTaskFilters">重置</el-button>
           </div>
           <el-alert v-if="taskError" type="error" :closable="false" title="催缴任务暂不可用"><el-button link @click="loadTasks">重试</el-button></el-alert>
-          <el-table v-loading="loading" :data="tasks" border>
+          <el-table :key="taskSelectionTableKey" v-loading="loading" :data="tasks" row-key="id" border @selection-change="updateBatchSelection">
+            <el-table-column v-if="auth.user?.roles.includes('ROLE-003')" type="selection" width="48" reserve-selection :selectable="canSelectBatchTask" />
             <el-table-column prop="id" label="任务编号" min-width="150" show-overflow-tooltip>
               <template #default="{ row }">
                 <el-button link type="primary" @click="openDetail(row as CollectionTaskResponse)">{{ row.id }}</el-button>
@@ -377,8 +415,16 @@ onMounted(() => { loadUnits(); loadTasks(); loadArrears() })
             <el-table-column prop="createdAt" label="创建时间" min-width="155" />
           </el-table>
 
+          <CollectionReminderBatchPanel
+            :selected-task-ids="[...selectedBatchTasks.keys()]"
+            :roles="auth.user?.roles || []"
+            :scope-key="collectionScopeKey"
+            @clear-selection="clearBatchSelection"
+            @accepted="loadTasks"
+          />
+
           <el-empty v-if="!loading && !taskError && total === 0" description="当前筛选没有催缴任务" />
-          <el-pagination v-if="!taskError" v-model:current-page="page" :page-size="query.limit" :total="total" layout="total,prev,pager,next" @current-change="loadTasks" />
+          <el-pagination v-if="!taskError" :current-page="page" :page-size="query.limit" :total="total" layout="total,prev,pager,next" @current-change="changeTaskPage" />
         </el-tab-pane>
 
         <el-tab-pane label="欠费清单" name="arrears">

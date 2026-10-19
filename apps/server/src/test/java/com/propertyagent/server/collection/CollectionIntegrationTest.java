@@ -228,9 +228,9 @@ class CollectionIntegrationTest {
                 BILL_C, TENANT, COMMUNITY, UNIT, "BILL-A-003", "2026-02-01", "2026-02-28", "2026-03-15");
 
         // ── 对话 / 消息 ──
-        seed.update("INSERT INTO conversation(id,tenant_id,community_id,owner_account_id,status,control_state,version,created_at,updated_at)"
-                + " VALUES(?,?,?,?,?,?,0,NOW(),NOW())",
-                CONV_ID, TENANT, COMMUNITY, OWNER_ID, "OPEN", "AGENT_ACTIVE");
+        seed.update("INSERT INTO conversation(id,tenant_id,community_id,owner_account_id,unit_id,status,control_state,version,created_at,updated_at)"
+                + " VALUES(?,?,?,?,?,?,?,0,NOW(),NOW())",
+                CONV_ID, TENANT, COMMUNITY, OWNER_ID, UNIT, "OPEN", "AGENT_ACTIVE");
         seed.update("INSERT INTO message(id,tenant_id,community_id,conversation_id,sender_type,sender_id,sender_name,channel,content,created_at)"
                 + " VALUES(?,?,?,?,?,?,?,?,?,NOW())",
                 MSG_ID, TENANT, COMMUNITY, CONV_ID, "OWNER", OWNER_ID, "张三", "OWNER_WEB", "测试消息");

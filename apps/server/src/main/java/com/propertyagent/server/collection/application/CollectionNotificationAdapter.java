@@ -35,7 +35,7 @@ public class CollectionNotificationAdapter implements CollectionNotificationPort
                                    UUID unitId, String content, String businessKey) {
         // 通过公开 API 查找业主最近的对话 ID（不再直查 conversation 表）
         UUID conversationId = conversationQueryService
-                .findLatestConversationIdByOwner(tenantId, ownerAccountId)
+                .findLatestConversationId(tenantId, communityId, ownerAccountId, unitId)
                 .orElse(null);
 
         if (conversationId == null) {

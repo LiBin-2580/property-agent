@@ -137,6 +137,21 @@ public class ConversationRepositoryImpl implements ConversationRepository {
     }
 
     @Override
+    public Optional<UUID> findLatestIdByCommunityOwnerAndUnit(UUID tenantId, UUID communityId,
+            UUID ownerAccountId, UUID unitId) {
+        return conversationMapper.selectList(new LambdaQueryWrapper<Conversation>()
+                        .select(Conversation::getId)
+                        .eq(Conversation::getTenantId, tenantId)
+                        .eq(Conversation::getCommunityId, communityId)
+                        .eq(Conversation::getOwnerAccountId, ownerAccountId)
+                        .eq(Conversation::getUnitId, unitId)
+                        .orderByDesc(Conversation::getUpdatedAt)
+                        .orderByDesc(Conversation::getId)
+                        .last("LIMIT 1"))
+                .stream().map(Conversation::getId).findFirst();
+    }
+
+    @Override
     public long countForStaff(UUID tenantId, UUID communityId, String status, String controlState, String keyword) {
         return conversationMapper.selectCount(buildStaffWrapper(tenantId, communityId, status, controlState, keyword));
     }

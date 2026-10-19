@@ -60,6 +60,9 @@ public interface ConversationRepository {
     /** 业主视角对话分页（最近消息时间倒序 = updated_at 倒序，假设 5）。 */
     List<Conversation> pageByOwner(UUID tenantId, UUID ownerAccountId, long offset, int limit);
 
+    Optional<UUID> findLatestIdByCommunityOwnerAndUnit(UUID tenantId, UUID communityId,
+            UUID ownerAccountId, UUID unitId);
+
     /**
      * 客服视角对话计数（status/controlState 精确过滤 + keyword 三段并集
      * ——姓名段/房屋段/消息内容段，假设 1）。controlState=PAUSED 按 AgentControl

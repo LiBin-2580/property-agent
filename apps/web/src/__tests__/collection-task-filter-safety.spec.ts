@@ -27,8 +27,9 @@ describe('collection task filter safety', () => {
   })
 
   it('wires pagination and the empty/error/retry states', () => {
-    expect(collectionPageSource).toContain('v-model:current-page="page"')
-    expect(collectionPageSource).toContain('@current-change="loadTasks"')
+    expect(collectionPageSource).toContain(':current-page="page"')
+    expect(collectionPageSource).toContain('@current-change="changeTaskPage"')
+    expect(collectionPageSource).toMatch(/function changeTaskPage\(nextPage: number\) \{\s*page\.value = nextPage\s*void loadTasks\(\)\s*\}/)
     expect(collectionPageSource).toContain('description="当前筛选没有催缴任务"')
     expect(collectionPageSource).toMatch(/el-alert v-if="taskError"[\s\S]*@click="loadTasks">重试/)
   })

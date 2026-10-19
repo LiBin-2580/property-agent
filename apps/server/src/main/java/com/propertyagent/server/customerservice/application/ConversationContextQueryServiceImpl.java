@@ -73,6 +73,13 @@ public class ConversationContextQueryServiceImpl implements ConversationContextQ
     }
 
     @Override
+    public Optional<UUID> findLatestConversationId(UUID tenantId, UUID communityId,
+            UUID ownerAccountId, UUID unitId) {
+        return conversationRepository.findLatestIdByCommunityOwnerAndUnit(
+                tenantId, communityId, ownerAccountId, unitId);
+    }
+
+    @Override
     public Map<UUID, String> findControlTargetNames(UUID tenantId, Collection<UUID> conversationIds) {
         if (conversationIds == null || conversationIds.isEmpty()) {
             return Collections.emptyMap();

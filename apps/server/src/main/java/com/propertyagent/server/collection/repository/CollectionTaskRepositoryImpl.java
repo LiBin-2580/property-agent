@@ -34,6 +34,16 @@ public class CollectionTaskRepositoryImpl implements CollectionTaskRepository {
     }
 
     @Override
+    public Optional<CollectionTask> lockByIdInCommunity(UUID tenantId, UUID communityId, UUID taskId) {
+        return mapper.selectList(new LambdaQueryWrapper<CollectionTask>()
+                        .eq(CollectionTask::getTenantId, tenantId)
+                        .eq(CollectionTask::getCommunityId, communityId)
+                        .eq(CollectionTask::getId, taskId)
+                        .last("FOR UPDATE"))
+                .stream().findFirst();
+    }
+
+    @Override
     public List<CollectionTask> findByStatus(UUID tenantId, String status, long offset, int limit) {
         return mapper.selectList(new LambdaQueryWrapper<CollectionTask>()
                 .eq(CollectionTask::getTenantId, tenantId)

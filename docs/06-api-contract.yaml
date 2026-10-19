@@ -1,7 +1,7 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.55
+  version: 1.1.56
   owner: 李彬
   reviewers:
     - 曾旭辉
@@ -22,7 +22,7 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.55
+  version: 1.1.56
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -3181,6 +3181,108 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CollectionTaskResponse'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /collection-reminder-batches:
+    post:
+      operationId: submitCollectionReminderBatch
+      tags: [collection]
+      summary: 提交批量催缴触达
+      description: >-
+        仅 ROLE-003。显式提交 1–100 个催缴任务 ID；服务端按可信 Tenant/Community 校验，
+        未知或跨域 ID 整批 404，合法但当前不可操作的任务由批次逐项记录为 SKIPPED。
+        每项仅处理当前最高已到期的 1/7/15/30 天节点，每批每任务最多一个节点；争议暂停、未关闭争议、
+        已结清及终态任务不得触达。1/7/15 天仅使用 OWNER_WEB 既有确定性模板；30 天仅创建或复用催缴函草稿
+        并进入逐任务 L2 审批，绝不由批量操作直接发送催缴函。需要 Idempotency-Key（1–64 字符）；
+        相同键同载荷返回同一批次当前快照并带 Idempotency-Replayed=true，同键异载荷返回 409。
+        幂等键随批次长期保留，不适用通用 24 小时清理策略。202 表示可靠受理，不代表消息送达。
+      x-roles: [ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/BatchIdempotencyKeyParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CollectionReminderBatchRequest' }
+      responses:
+        '202':
+          description: 已可靠受理或同键同载荷重放
+          headers:
+            Idempotency-Replayed:
+              schema: { type: string, enum: ['true'] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CollectionReminderBatchResponse' }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+    get:
+      operationId: listCollectionReminderBatches
+      tags: [collection]
+      summary: 查询最近批量催缴触达
+      description: 仅 ROLE-003；仅返回当前可信 Tenant/Community 最近 20 个批次摘要，按 createdAt、id 倒序。
+      x-roles: [ROLE-003]
+      responses:
+        '200':
+          description: 最近 20 个批次摘要
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 20
+                items: { $ref: '#/components/schemas/CollectionReminderBatchSummary' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /collection-reminder-batches/{batchId}:
+    get:
+      operationId: getCollectionReminderBatch
+      tags: [collection]
+      summary: 查询批量催缴触达详情
+      description: 仅 ROLE-003；查询当前可信 Tenant/Community 的批次及全部逐项结果，不存在或跨域统一返回 404。
+      x-roles: [ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/BatchIdParam' }
+      responses:
+        '200':
+          description: 批次详情及全部逐项结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CollectionReminderBatchResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /collection-reminder-batches/{batchId}/retry:
+    post:
+      operationId: retryCollectionReminderBatch
+      tags: [collection]
+      summary: 安全重试批量催缴触达失败项
+      description: >-
+        仅 ROLE-003；不接收请求体，使用新的 Idempotency-Key 创建关联父批次的新批次。
+        父批次必须为 COMPLETED 或 INTERRUPTED；仅复制 FAILED，以及 INTERRUPTED 批次中的 PENDING 项，
+        固定沿用原 stage。已发送、待审批、跳过项不重试；没有可重试项返回 409。
+        同键同载荷返回同一子批次当前快照并带 Idempotency-Replayed=true，同键异载荷返回 409。
+      x-roles: [ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/BatchIdParam' }
+        - { $ref: '#/components/parameters/BatchIdempotencyKeyParam' }
+      responses:
+        '202':
+          description: 重试批次已可靠受理或同键同载荷重放
+          headers:
+            Idempotency-Replayed:
+              schema: { type: string, enum: ['true'] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CollectionReminderBatchResponse' }
         '400': { $ref: '#/components/responses/ProblemResponse' }
         '401': { $ref: '#/components/responses/ProblemResponse' }
         '403': { $ref: '#/components/responses/ProblemResponse' }
@@ -6734,6 +6836,68 @@ components:
             sentCount: { type: integer, minimum: 0, description: 完整匹配集中当前 SENT 的记录数 }
             failedCount: { type: integer, minimum: 0, description: 完整匹配集中当前 FAILED 的记录数，非历史失败次数 }
             retryCount: { type: integer, minimum: 0, description: 完整匹配集中当前 RETRY 的记录数 }
+    CollectionReminderBatchRequest:
+      type: object
+      additionalProperties: false
+      required: [taskIds]
+      properties:
+        taskIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { type: string, format: uuid }
+          description: 显式选择的催缴任务 ID；服务端去重并按 ID 排序规范化，重复项不重复处理
+    CollectionReminderBatchStatus:
+      type: string
+      enum: [RUNNING, COMPLETED, INTERRUPTED]
+    CollectionReminderBatchItemStatus:
+      type: string
+      enum: [PENDING, SENT, AWAITING_APPROVAL, SKIPPED, FAILED]
+    CollectionReminderBatchCounts:
+      type: object
+      required: [total, sent, awaitingApproval, skipped, failed, pending]
+      properties:
+        total: { type: integer, minimum: 0 }
+        sent: { type: integer, minimum: 0, description: 已创建 OWNER_WEB 消息且事务提交，不表示已送达 }
+        awaitingApproval: { type: integer, minimum: 0 }
+        skipped: { type: integer, minimum: 0 }
+        failed: { type: integer, minimum: 0 }
+        pending: { type: integer, minimum: 0 }
+    CollectionReminderBatchSummary:
+      type: object
+      required: [id, status, counts, createdAt, createdBy, parentBatchId, completedAt]
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/CollectionReminderBatchStatus' }
+        counts: { $ref: '#/components/schemas/CollectionReminderBatchCounts' }
+        createdAt: { type: string, format: date-time }
+        createdBy: { type: string, format: uuid }
+        parentBatchId: { type: [string, "null"], format: uuid }
+        completedAt: { type: [string, "null"], format: date-time }
+    CollectionReminderBatchItem:
+      type: object
+      required: [taskId, stage, status, reasonCode, reminderId, approvalId, messageId, processedAt]
+      properties:
+        taskId: { type: string, format: uuid }
+        stage: { type: [integer, "null"], enum: [1, 7, 15, 30, null] }
+        status: { $ref: '#/components/schemas/CollectionReminderBatchItemStatus' }
+        reasonCode:
+          type: [string, "null"]
+          description: 稳定英文原因码；成功或待处理时可为空，不包含原始异常内容
+        reminderId: { type: [string, "null"], format: uuid }
+        approvalId: { type: [string, "null"], format: uuid }
+        messageId: { type: [string, "null"], format: uuid }
+        processedAt: { type: [string, "null"], format: date-time }
+    CollectionReminderBatchResponse:
+      allOf:
+        - $ref: '#/components/schemas/CollectionReminderBatchSummary'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              maxItems: 100
+              items: { $ref: '#/components/schemas/CollectionReminderBatchItem' }
     CollectionTaskResponse:
       type: object
       required: [id, billId, status, createdAt]

@@ -111,6 +111,19 @@ public class CollectionReminderCommandServiceImpl implements CollectionReminderC
 
     @Override
     @Transactional
+    public int refreshRetryableReminder(UUID tenantId, UUID communityId, UUID taskId, UUID reminderId,
+            String expectedStatus, String templateId, String content, String channel) {
+        if (!CollectionReminder.STATUS_PENDING.equals(expectedStatus)
+                && !CollectionReminder.STATUS_FAILED.equals(expectedStatus)
+                && !CollectionReminder.STATUS_RETRY.equals(expectedStatus)) {
+            return 0;
+        }
+        return reminderRepository.refreshRetryableContent(tenantId, communityId, taskId, reminderId,
+                expectedStatus, templateId, content, channel);
+    }
+
+    @Override
+    @Transactional
     public UUID claimAndSend(UUID tenantId, UUID communityId,
                               UUID reminderId,
                               UUID ownerAccountId, UUID unitId) {
@@ -146,8 +159,8 @@ public class CollectionReminderCommandServiceImpl implements CollectionReminderC
                 skipReason = "无对话上下文";
             }
         } catch (Exception ex) {
-            skipReason = "发送失败: " + ex.getMessage();
-            log.warn("催缴通知发送失败 reminderId={}: {}", reminderId, ex.getMessage());
+            skipReason = "站内消息发送失败";
+            log.warn("催缴通知发送失败 reminderId={} errorType={}", reminderId, ex.getClass().getSimpleName());
         }
 
         // 4. SENDING → SENT/FAILED
@@ -171,6 +184,20 @@ public class CollectionReminderCommandServiceImpl implements CollectionReminderC
                                              int stage, String templateId,
                                              String content, String businessKey,
                                              String billDescription) {
+        return createLetterDraftAndApprove(tenantId, communityId, taskId, taskVersion, stage,
+                templateId, content, businessKey, billDescription,
+                ApprovalRequestService.RequesterType.SYSTEM, SYSTEM_REQUESTER_ID, "系统定时任务");
+    }
+
+    @Override
+    @Transactional
+    public UUID createLetterDraftAndApprove(UUID tenantId, UUID communityId,
+                                             UUID taskId, long taskVersion,
+                                             int stage, String templateId,
+                                             String content, String businessKey,
+                                             String billDescription,
+                                             ApprovalRequestService.RequesterType requesterType,
+                                             UUID requesterId, String requesterName) {
         var task = taskRepository.findById(tenantId, taskId)
                 .filter(value -> communityId.equals(value.getCommunityId()))
                 .orElseThrow(() -> new com.propertyagent.server.shared.BusinessException("NOT_FOUND",
@@ -205,7 +232,11 @@ public class CollectionReminderCommandServiceImpl implements CollectionReminderC
             // DRAFT_LETTER：已有草稿，跳过
             if (CollectionReminder.STATUS_DRAFT_LETTER.equals(prev.getStatus())) {
                 log.debug("催缴函草稿已存在 businessKey={}", businessKey);
-                return prev.getId();
+                return approvalRequestService.findPendingCollectionLetterSend(
+                                tenantId, communityId, taskId, task.getVersion())
+                        .orElseThrow(() -> new com.propertyagent.server.shared.BusinessException(
+                                "APPROVAL_NOT_PENDING", org.springframework.http.HttpStatus.CONFLICT,
+                                "催缴函草稿没有有效的待审批请求"));
             }
             // FAILED/RETRY/PENDING：复用原记录，更新为 DRAFT_LETTER
             if (!CollectionReminder.STATUS_FAILED.equals(prev.getStatus())
@@ -240,14 +271,13 @@ public class CollectionReminderCommandServiceImpl implements CollectionReminderC
             log.info("新建 DRAFT_LETTER reminder reminderId={}", reminderId);
         }
 
-        // 触发审批（Worker 使用 SYSTEM 发起人）
+        // 触发审批，调用方显式传入 STAFF 或 SYSTEM 来源。
         ApprovalRequestService.Created created = approvalRequestService.createCollectionLetterSend(
                 tenantId, communityId,
                 taskId, taskVersion,
                 billDescription,
                 null, null,
-                ApprovalRequestService.RequesterType.SYSTEM,
-                SYSTEM_REQUESTER_ID, "系统定时任务");
+                requesterType, requesterId, requesterName);
 
         log.info("DAY_30 审批已创建 reminderId={} approvalId={}", reminderId, created.id());
         return created.id();

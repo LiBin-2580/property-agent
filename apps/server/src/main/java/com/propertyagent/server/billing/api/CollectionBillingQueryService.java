@@ -19,6 +19,9 @@ public interface CollectionBillingQueryService {
      */
     Optional<BillInfo> findBill(UUID tenantId, UUID billId);
 
+    /** 在当前事务中按可信双域锁定账单，批量催缴必须先于房屋锁调用。 */
+    Optional<BillInfo> findBillForCollectionForUpdate(UUID tenantId, UUID communityId, UUID billId);
+
     /** 账单事实；status 为当前账单状态，可催缴性由调用方按状态与未缴余额判定。 */
     record BillInfo(
             UUID billId,

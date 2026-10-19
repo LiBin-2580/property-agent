@@ -1639,6 +1639,57 @@ export type CollectionReminderQueryPage = PageInfo & {
     retryCount: number;
 };
 
+export type CollectionReminderBatchRequest = {
+    /**
+     * 显式选择的催缴任务 ID；服务端去重并按 ID 排序规范化，重复项不重复处理
+     */
+    taskIds: Array<string>;
+};
+
+export type CollectionReminderBatchStatus = 'RUNNING' | 'COMPLETED' | 'INTERRUPTED';
+
+export type CollectionReminderBatchItemStatus = 'PENDING' | 'SENT' | 'AWAITING_APPROVAL' | 'SKIPPED' | 'FAILED';
+
+export type CollectionReminderBatchCounts = {
+    total: number;
+    /**
+     * 已创建 OWNER_WEB 消息且事务提交，不表示已送达
+     */
+    sent: number;
+    awaitingApproval: number;
+    skipped: number;
+    failed: number;
+    pending: number;
+};
+
+export type CollectionReminderBatchSummary = {
+    id: string;
+    status: CollectionReminderBatchStatus;
+    counts: CollectionReminderBatchCounts;
+    createdAt: string;
+    createdBy: string;
+    parentBatchId: string | null;
+    completedAt: string | null;
+};
+
+export type CollectionReminderBatchItem = {
+    taskId: string;
+    stage: 1 | 7 | 15 | 30 | null;
+    status: CollectionReminderBatchItemStatus;
+    /**
+     * 稳定英文原因码；成功或待处理时可为空，不包含原始异常内容
+     */
+    reasonCode: string | null;
+    reminderId: string | null;
+    approvalId: string | null;
+    messageId: string | null;
+    processedAt: string | null;
+};
+
+export type CollectionReminderBatchResponse = CollectionReminderBatchSummary & {
+    items: Array<CollectionReminderBatchItem>;
+};
+
 export type CollectionTaskResponse = {
     id: string;
     billId: string;
@@ -6843,6 +6894,182 @@ export type CreateCollectionTaskResponses = {
 };
 
 export type CreateCollectionTaskResponse = CreateCollectionTaskResponses[keyof CreateCollectionTaskResponses];
+
+export type ListCollectionReminderBatchesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/collection-reminder-batches';
+};
+
+export type ListCollectionReminderBatchesErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListCollectionReminderBatchesError = ListCollectionReminderBatchesErrors[keyof ListCollectionReminderBatchesErrors];
+
+export type ListCollectionReminderBatchesResponses = {
+    /**
+     * 最近 20 个批次摘要
+     */
+    200: Array<CollectionReminderBatchSummary>;
+};
+
+export type ListCollectionReminderBatchesResponse = ListCollectionReminderBatchesResponses[keyof ListCollectionReminderBatchesResponses];
+
+export type SubmitCollectionReminderBatchData = {
+    body: CollectionReminderBatchRequest;
+    headers: {
+        /**
+         * 批次幂等键（1–64 字符）；同键同载荷恢复/重放，同键异载荷返回 409 IDEMPOTENCY_CONFLICT
+         */
+        'Idempotency-Key': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/collection-reminder-batches';
+};
+
+export type SubmitCollectionReminderBatchErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type SubmitCollectionReminderBatchError = SubmitCollectionReminderBatchErrors[keyof SubmitCollectionReminderBatchErrors];
+
+export type SubmitCollectionReminderBatchResponses = {
+    /**
+     * 已可靠受理或同键同载荷重放
+     */
+    202: CollectionReminderBatchResponse;
+};
+
+export type SubmitCollectionReminderBatchResponse = SubmitCollectionReminderBatchResponses[keyof SubmitCollectionReminderBatchResponses];
+
+export type GetCollectionReminderBatchData = {
+    body?: never;
+    path: {
+        batchId: string;
+    };
+    query?: never;
+    url: '/collection-reminder-batches/{batchId}';
+};
+
+export type GetCollectionReminderBatchErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetCollectionReminderBatchError = GetCollectionReminderBatchErrors[keyof GetCollectionReminderBatchErrors];
+
+export type GetCollectionReminderBatchResponses = {
+    /**
+     * 批次详情及全部逐项结果
+     */
+    200: CollectionReminderBatchResponse;
+};
+
+export type GetCollectionReminderBatchResponse = GetCollectionReminderBatchResponses[keyof GetCollectionReminderBatchResponses];
+
+export type RetryCollectionReminderBatchData = {
+    body?: never;
+    headers: {
+        /**
+         * 批次幂等键（1–64 字符）；同键同载荷恢复/重放，同键异载荷返回 409 IDEMPOTENCY_CONFLICT
+         */
+        'Idempotency-Key': string;
+    };
+    path: {
+        batchId: string;
+    };
+    query?: never;
+    url: '/collection-reminder-batches/{batchId}/retry';
+};
+
+export type RetryCollectionReminderBatchErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type RetryCollectionReminderBatchError = RetryCollectionReminderBatchErrors[keyof RetryCollectionReminderBatchErrors];
+
+export type RetryCollectionReminderBatchResponses = {
+    /**
+     * 重试批次已可靠受理或同键同载荷重放
+     */
+    202: CollectionReminderBatchResponse;
+};
+
+export type RetryCollectionReminderBatchResponse = RetryCollectionReminderBatchResponses[keyof RetryCollectionReminderBatchResponses];
 
 export type GetCollectionTaskData = {
     body?: never;

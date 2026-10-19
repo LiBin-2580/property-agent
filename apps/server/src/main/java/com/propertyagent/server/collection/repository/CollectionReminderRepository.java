@@ -49,4 +49,7 @@ public interface CollectionReminderRepository {
     int skipPendingOrDraft(UUID tenantId, UUID communityId, UUID taskId, UUID id, String reason);
 
     int transitionStatus(UUID tenantId, UUID id, String fromStatus, String toStatus, String content);
+
+    int refreshRetryableContent(UUID tenantId, UUID communityId, UUID taskId, UUID reminderId,
+                                String expectedStatus, String templateId, String content, String channel);
 }

@@ -35,6 +35,9 @@ public interface ConversationContextQueryService {
      */
     Optional<UUID> findLatestConversationIdByOwner(UUID tenantId, UUID ownerAccountId);
 
+    /** 催缴路由必须精确匹配租户、社区、业主与房屋。 */
+    Optional<UUID> findLatestConversationId(UUID tenantId, UUID communityId, UUID ownerAccountId, UUID unitId);
+
     /**
      * 批量查询对话摘要（供 AgentControl 列表组装 scopeName），返回 key=conversationId 的映射。
      * 摘要只包含 displayName（如 ownerName + "的对话"）。

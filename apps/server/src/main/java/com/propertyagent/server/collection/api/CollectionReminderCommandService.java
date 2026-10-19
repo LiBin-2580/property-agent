@@ -25,6 +25,10 @@ public interface CollectionReminderCommandService {
                          String templateId, String content,
                          String channel, String businessKey);
 
+    /** 在账单与房屋业务锁内刷新仍可发送节点的确定性内容；终态和发送中节点拒绝修改。 */
+    int refreshRetryableReminder(UUID tenantId, UUID communityId, UUID taskId, UUID reminderId,
+                                 String expectedStatus, String templateId, String content, String channel);
+
     /**
      * 原子 claim 并发送提醒。
      *
@@ -49,4 +53,12 @@ public interface CollectionReminderCommandService {
                                      int stage, String templateId,
                                      String content, String businessKey,
                                      String billDescription);
+
+    UUID createLetterDraftAndApprove(UUID tenantId, UUID communityId,
+                                     UUID taskId, long taskVersion,
+                                     int stage, String templateId,
+                                     String content, String businessKey,
+                                     String billDescription,
+                                     com.propertyagent.server.approval.api.ApprovalRequestService.RequesterType requesterType,
+                                     UUID requesterId, String requesterName);
 }

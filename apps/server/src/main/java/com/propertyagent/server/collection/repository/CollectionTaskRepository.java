@@ -13,6 +13,8 @@ public interface CollectionTaskRepository {
 
     Optional<CollectionTask> findById(UUID tenantId, UUID taskId);
 
+    Optional<CollectionTask> lockByIdInCommunity(UUID tenantId, UUID communityId, UUID taskId);
+
     List<CollectionTask> findByStatus(UUID tenantId, String status, long offset, int limit);
 
     long countByStatus(UUID tenantId, String status);

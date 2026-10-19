@@ -184,6 +184,9 @@ public class SecurityConfig {
                         .hasAnyAuthority("ROLE-001", "ROLE-003")
                         .requestMatchers(HttpMethod.POST, "/api/v1/collection-tasks")
                         .hasAuthority("ROLE-003")
+                        .requestMatchers("/api/v1/collection-reminder-batches",
+                                "/api/v1/collection-reminder-batches/**")
+                        .hasAuthority("ROLE-003")
                         .requestMatchers(HttpMethod.POST, "/api/v1/collection-tasks/*/reminders/*/skip")
                         .hasAuthority("ROLE-003")
                         .requestMatchers(HttpMethod.POST, "/api/v1/payments", "/api/v1/payments/*/adjustments")

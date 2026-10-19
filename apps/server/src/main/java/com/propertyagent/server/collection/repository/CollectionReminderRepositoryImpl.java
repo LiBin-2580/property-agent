@@ -174,4 +174,14 @@ public class CollectionReminderRepositoryImpl implements CollectionReminderRepos
                         + "WHERE tenant_id=? AND id=? AND status=?",
                 toStatus, content, tenantId, id, fromStatus);
     }
+
+    @Override
+    public int refreshRetryableContent(UUID tenantId, UUID communityId, UUID taskId, UUID reminderId,
+            String expectedStatus, String templateId, String content, String channel) {
+        return jdbc.update("UPDATE collection_reminder SET template_id=COALESCE(?,template_id), "
+                        + "content=COALESCE(?,content), channel=COALESCE(?,channel), updated_at=NOW() "
+                        + "WHERE tenant_id=? AND community_id=? AND collection_task_id=? AND id=? "
+                        + "AND status=? AND status IN ('PENDING','FAILED','RETRY')",
+                templateId, content, channel, tenantId, communityId, taskId, reminderId, expectedStatus);
+    }
 }

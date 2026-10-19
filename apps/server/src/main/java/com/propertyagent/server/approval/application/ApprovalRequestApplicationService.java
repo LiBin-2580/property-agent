@@ -164,6 +164,20 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
         } catch (Exception ex) { throw new IllegalStateException("无法保存审批载荷", ex); }
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<UUID> findPendingCollectionLetterSend(UUID tenantId, UUID communityId,
+            UUID taskId, long targetVersion) {
+        activate(tenantId, communityId);
+        List<UUID> rows = jdbc.query("SELECT id FROM approval_request WHERE tenant_id=? AND community_id=? "
+                        + "AND action_type='COLLECTION_LETTER_SEND' AND target_type='collectionTask' "
+                        + "AND target_id=? AND target_version=? AND status='PENDING' AND expires_at>? "
+                        + "ORDER BY created_at DESC,id DESC LIMIT 1",
+                (rs, row) -> rs.getObject(1, UUID.class), tenantId, communityId, taskId,
+                targetVersion, java.sql.Timestamp.from(Instant.now()));
+        return rows.stream().findFirst();
+    }
+
     @Transactional(readOnly = true)
     public ApprovalDtos.ApprovalRequestPage list(String status, String scope, long offset, int limit) {
         TenantContext c = context(); activate(c.tenantId(), c.communityId());

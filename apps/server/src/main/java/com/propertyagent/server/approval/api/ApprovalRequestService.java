@@ -43,6 +43,10 @@ public interface ApprovalRequestService {
             long targetVersion, String targetSummary, String payloadJson, UUID previousRequestId,
             RequesterType requesterType, UUID requesterId, String requesterName);
 
+    /** 查找同一催缴任务版本仍有效的待审批催缴函，不跨模块暴露审批仓库。 */
+    java.util.Optional<UUID> findPendingCollectionLetterSend(UUID tenantId, UUID communityId,
+            UUID taskId, long targetVersion);
+
     /** 失效指定目标 ID 的所有待审批催缴函请求。 */
     int invalidatePendingByTargetIds(UUID tenantId, java.util.List<UUID> targetIds, String reason);
 
