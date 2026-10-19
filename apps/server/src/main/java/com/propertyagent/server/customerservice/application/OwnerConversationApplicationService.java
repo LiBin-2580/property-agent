@@ -80,6 +80,7 @@ public class OwnerConversationApplicationService {
         conversation.setUnitId(request.unitId());
         conversation.setStatus(Conversation.STATUS_OPEN);
         conversation.setControlState(Conversation.CONTROL_AGENT_ACTIVE);
+        conversation.setSource(Conversation.SOURCE_OWNER);
         conversation.setVersion(0L);
         conversation.setCreatedAt(now);
         conversation.setUpdatedAt(now);

@@ -541,6 +541,11 @@ export type OwnerNoticePage = PageInfo & {
 export type ConversationStatus = 'OPEN' | 'WAITING_OWNER' | 'WAITING_STAFF' | 'RESOLVED';
 
 /**
+ * 会话来源（27.d-S1）。LEGACY 为 V34 前历史会话；OWNER/STAFF 为普通客服会话； COLLECTION_REMINDER 为系统催缴通知专用会话，不参与 Agent 自动化。
+ */
+export type ConversationSource = 'LEGACY' | 'OWNER' | 'STAFF' | 'COLLECTION_REMINDER';
+
+/**
  * Conversation 持久化的底层控制状态；PAUSED 是独立叠加事实，通过 agentPaused 返回
  */
 export type ConversationControlState = 'AGENT_ACTIVE' | 'HUMAN_TAKEOVER';
@@ -631,6 +636,7 @@ export type ConversationSummaryResponse = {
     agentPaused: boolean;
     lastMessageAt: string;
     lastMessagePreview?: string;
+    source?: ConversationSource;
 };
 
 export type ConversationPage = PageInfo & {
@@ -708,6 +714,7 @@ export type ConversationDetailResponse = {
      * 页面 10 秒内展示的 Agent 处理状态（NFR-PERF-003）；管理端对话详情可见
      */
     processingState?: 'PROCESSING' | 'RESULT' | 'WAITING_HUMAN' | 'DEGRADED' | 'FAILED';
+    source?: ConversationSource;
 };
 
 export type StaffMessageCreateRequest = {
@@ -760,6 +767,7 @@ export type OwnerConversationResponse = {
      */
     processingState?: 'PROCESSING' | 'RESULT' | 'WAITING_HUMAN' | 'DEGRADED' | 'FAILED';
     messages: Array<MessageResponse>;
+    source?: ConversationSource;
 };
 
 export type OwnerConversationPage = PageInfo & {

@@ -5,10 +5,12 @@ import com.propertyagent.server.collection.application.CollectionNotificationAda
 import com.propertyagent.server.collection.application.CollectionDailyScanServiceImpl;
 import com.propertyagent.server.collection.application.CollectionUnitLockService;
 import com.propertyagent.server.collection.application.CollectionReminderBatchTaskHandler;
+import com.propertyagent.server.collection.api.CollectionReminderCommandService;
 import com.propertyagent.server.billing.api.CollectionBillingQueryService;
 import com.propertyagent.server.collection.dto.CollectionReminderBatchDtos;
 import com.propertyagent.server.approval.application.ApprovalRequestApplicationService;
 import com.propertyagent.server.approval.dto.ApprovalDtos;
+import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
 import io.minio.MinioClient;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,6 +41,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.sql.DriverManager;
@@ -46,6 +49,7 @@ import java.sql.DriverManager;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
@@ -71,6 +75,7 @@ class CollectionReminderBatchIntegrationTest {
     private static final UUID TASK_3 = UUID.fromString("cccccccc-0003-0000-0000-000000000003");
     private static final UUID BILL_4 = UUID.fromString("99999999-9999-9999-9999-999999999996");
     private static final UUID TASK_4 = UUID.fromString("cccccccc-0004-0000-0000-000000000004");
+    private static final UUID TASK_REBUILT = UUID.fromString("cccccccc-0005-0000-0000-000000000005");
     private static final UUID CONVERSATION = UUID.fromString("11111111-0001-0000-0000-000000000001");
 
     @Container
@@ -96,6 +101,10 @@ class CollectionReminderBatchIntegrationTest {
     @Autowired CollectionDailyScanServiceImpl dailyScan;
     @Autowired CollectionBillingQueryService billing;
     @Autowired CollectionReminderBatchTaskHandler handler;
+    @Autowired CollectionReminderCommandService reminderCommands;
+    @Autowired com.propertyagent.server.collection.application.CollectionReminderTemplates templates;
+    @MockitoSpyBean com.propertyagent.server.customerservice.application.MessageSendService messageSendService;
+    @Autowired com.propertyagent.server.customerservice.api.CollectionNotificationConversationService notificationConversations;
     @MockitoBean MinioClient minioClient;
     @MockitoSpyBean AuditEventService audits;
     @MockitoSpyBean CollectionUnitLockService unitLocks;
@@ -169,10 +178,19 @@ class CollectionReminderBatchIntegrationTest {
         assertEquals("SENT", item.status());
         assertNotNull(item.reminderId());
         assertNotNull(item.messageId());
-        assertEquals(1, seed.queryForObject("SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='AGENT'",
-                Integer.class, CONVERSATION));
-        assertEquals(item.messageId(), seed.queryForObject("SELECT id FROM message WHERE conversation_id=? AND sender_type='AGENT'",
-                UUID.class, CONVERSATION));
+        // 27.d-S1：批量创建系统催缴专用会话并写 SYSTEM 消息，不复用普通客服会话。
+        UUID noticeConversation = seed.queryForObject(
+                "SELECT id FROM conversation WHERE source='COLLECTION_REMINDER' AND owner_account_id=? AND unit_id=?",
+                UUID.class, OWNER, UNIT);
+        assertEquals("WAITING_OWNER", seed.queryForObject("SELECT status FROM conversation WHERE id=?",
+                String.class, noticeConversation));
+        assertEquals("RESULT", seed.queryForObject("SELECT processing_state FROM conversation WHERE id=?",
+                String.class, noticeConversation));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='SYSTEM'",
+                Integer.class, noticeConversation));
+        assertEquals(item.messageId(), seed.queryForObject("SELECT id FROM message WHERE conversation_id=? AND sender_type='SYSTEM'",
+                UUID.class, noticeConversation));
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM message WHERE conversation_id=?", Integer.class, CONVERSATION));
         assertEquals(3, seed.queryForObject("SELECT count(*) FROM audit_event WHERE correlation_id=?",
                 Integer.class, batchId.toString()));
         assertTrue(seed.queryForObject("SELECT current_stage FROM collection_task WHERE id=?", Integer.class, TASK) >= 1);
@@ -200,8 +218,10 @@ class CollectionReminderBatchIntegrationTest {
         CompletableFuture<Void> a = CompletableFuture.runAsync(() -> batches.process(TENANT, COMMUNITY, first.batch().id()));
         CompletableFuture<Void> b = CompletableFuture.runAsync(() -> batches.process(TENANT, COMMUNITY, second.batch().id()));
         CompletableFuture.allOf(a, b).join();
-        assertEquals(1, seed.queryForObject("SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='AGENT'",
-                Integer.class, CONVERSATION));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM message WHERE sender_type='SYSTEM'",
+                Integer.class));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM conversation WHERE source='COLLECTION_REMINDER'",
+                Integer.class));
         assertEquals(1, seed.queryForObject("SELECT count(*) FROM collection_reminder WHERE collection_task_id=? AND status='SENT'",
                 Integer.class, TASK));
         assertEquals(1, batches.get(first.batch().id()).counts().sent() + batches.get(second.batch().id()).counts().sent());
@@ -306,7 +326,7 @@ class CollectionReminderBatchIntegrationTest {
             assertEquals(expected == 30 ? "AWAITING_APPROVAL" : "SENT", item.status());
             assertEquals(1, seed.queryForObject("SELECT count(*) FROM collection_reminder WHERE collection_task_id=?", Integer.class, TASK));
             assertEquals(expected == 30 ? 0 : 1,
-                    seed.queryForObject("SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='AGENT'", Integer.class, CONVERSATION));
+                    seed.queryForObject("SELECT count(*) FROM message WHERE sender_type='SYSTEM'", Integer.class));
         }
     }
 
@@ -391,8 +411,10 @@ class CollectionReminderBatchIntegrationTest {
                 new ApprovalDtos.ApprovalDecisionRequest("确认发送催缴函", null));
         assertEquals("APPROVED", approved.payload().status());
         assertEquals("SENT", seed.queryForObject("SELECT status FROM collection_reminder WHERE id=?", String.class, waiting.reminderId()));
-        assertEquals(1, seed.queryForObject("SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='AGENT'",
-                Integer.class, CONVERSATION));
+        // 批量来源 D30 审批后创建专用会话并写 SYSTEM 消息。
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM message WHERE sender_type='SYSTEM'", Integer.class));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM conversation WHERE source='COLLECTION_REMINDER'",
+                Integer.class));
     }
 
     @Test
@@ -418,10 +440,48 @@ class CollectionReminderBatchIntegrationTest {
         assertEquals("SKIPPED", batches.get(rejectedAgain.batch().id()).items().get(0).status());
         assertEquals("APPROVAL_NOT_PENDING", batches.get(rejectedAgain.batch().id()).items().get(0).reasonCode());
         assertEquals("APPROVAL_NOT_PENDING", batches.get(expiredAgain.batch().id()).items().get(0).reasonCode());
-        assertEquals(0, seed.queryForObject("SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='AGENT'",
-                Integer.class, CONVERSATION));
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM message", Integer.class));
         assertEquals(2, seed.queryForObject("SELECT count(*) FROM approval_request WHERE action_type='COLLECTION_LETTER_SEND' AND target_id IN (?,?)",
                 Integer.class, TASK, TASK_2));
+    }
+
+    @Test
+    void failedD30DraftFromCompletedTaskRemainsApprovableByNewTask() {
+        seed.update("UPDATE bill SET due_date=? WHERE id=?", LocalDate.now().minusDays(31), BILL);
+        var first = batches.submit(new CollectionReminderBatchDtos.SubmitRequest(List.of(TASK)), "batch-cross-task-letter-1");
+        batches.process(TENANT, COMMUNITY, first.batch().id());
+        var waiting = batches.get(first.batch().id()).items().get(0);
+        assertEquals("AWAITING_APPROVAL", waiting.status());
+        UUID reminderId = waiting.reminderId();
+
+        // 模拟旧草稿节点失败、旧任务终态；账单仍欠费，随后重建任务。
+        seed.update("UPDATE collection_reminder SET status='FAILED',skip_reason='simulated' WHERE id=?", reminderId);
+        seed.update("UPDATE approval_request SET status='REJECTED' WHERE id=?", waiting.approvalId());
+        seed.update("UPDATE bill SET status='PARTIALLY_PAID',paid_amount=500,unpaid_amount=500 WHERE id=?", BILL);
+        seed.update("UPDATE collection_task SET status='COMPLETED' WHERE id=?", TASK);
+        seed.update("INSERT INTO collection_task(id,tenant_id,community_id,bill_id,unit_id,owner_account_id,status,current_stage,version) "
+                + "VALUES(?,?,?,?,?,?,'ACTIVE',0,0)", TASK_REBUILT, TENANT, COMMUNITY, BILL, UNIT, OWNER);
+
+        var second = batches.submit(new CollectionReminderBatchDtos.SubmitRequest(List.of(TASK_REBUILT)), "batch-cross-task-letter-2");
+        batches.process(TENANT, COMMUNITY, second.batch().id());
+        var waitingAgain = batches.get(second.batch().id()).items().get(0);
+        assertEquals("AWAITING_APPROVAL", waitingAgain.status());
+        assertEquals(reminderId, waitingAgain.reminderId());
+
+        MapApproval approval = seed.query("SELECT id,version FROM approval_request WHERE id=?",
+                rs -> rs.next() ? new MapApproval(rs.getObject(1, UUID.class), rs.getString(2)) : null,
+                waitingAgain.approvalId());
+        assertNotNull(approval);
+        var approved = approvals.approve(approval.id(), approval.version(), "batch-cross-task-letter-approve",
+                new ApprovalDtos.ApprovalDecisionRequest("确认发送催缴函", null));
+        assertEquals("APPROVED", approved.payload().status());
+        assertEquals("SENT", seed.queryForObject("SELECT status FROM collection_reminder WHERE id=?", String.class, reminderId));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM message WHERE sender_type='SYSTEM'",
+                Integer.class));
+        String letter = seed.queryForObject("SELECT content FROM message WHERE sender_type='SYSTEM' "
+                + "ORDER BY created_at DESC LIMIT 1", String.class);
+        assertTrue(letter.contains("500.00"));
+        assertTrue(!letter.contains("1000.00"));
     }
 
     @Test
@@ -441,8 +501,9 @@ class CollectionReminderBatchIntegrationTest {
                 + "AND object_id=? ORDER BY occurred_at DESC LIMIT 1", String.class, TASK));
         assertEquals(0, seed.queryForObject("SELECT count(*) FROM collection_reminder WHERE collection_task_id=?",
                 Integer.class, TASK));
-        assertEquals(0, seed.queryForObject("SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='AGENT'",
-                Integer.class, CONVERSATION));
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM message", Integer.class));
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM conversation WHERE source='COLLECTION_REMINDER'",
+                Integer.class));
 
         org.mockito.Mockito.reset(audits);
         var retry = batches.retry(submitted.batch().id(), "batch-audit-retry-1");
@@ -539,42 +600,43 @@ class CollectionReminderBatchIntegrationTest {
     }
 
     @Test
-    void notificationFailureDoesNotPersistSensitiveExceptionText() {
+    void notificationFailureRollsBackAndDoesNotPersistSensitiveExceptionText() {
         doThrow(new IllegalStateException("SENSITIVE-SENTINEL credential=private"))
-                .when(notificationAdapter).sendOwnerReminder(any(UUID.class), any(UUID.class), any(UUID.class),
-                        any(UUID.class), anyString(), anyString());
+                .when(notificationAdapter).sendCollectionNotification(any(UUID.class), any(UUID.class),
+                        any(UUID.class), any(UUID.class), anyString(), anyString(), any());
         var submitted = batches.submit(new CollectionReminderBatchDtos.SubmitRequest(List.of(TASK)), "batch-safe-error-1");
         batches.process(TENANT, COMMUNITY, submitted.batch().id());
         var result = batches.get(submitted.batch().id());
         assertEquals("FAILED", result.items().get(0).status());
-        assertEquals("MESSAGE_NOT_CREATED", result.items().get(0).reasonCode());
-        String skipReason = seed.queryForObject("SELECT skip_reason FROM collection_reminder WHERE collection_task_id=?",
-                String.class, TASK);
-        assertEquals("站内消息发送失败", skipReason);
-        assertTrue(!skipReason.contains("SENSITIVE-SENTINEL"));
+        assertEquals("PROCESSING_FAILED", result.items().get(0).reasonCode());
+        // 严格路径异常向上抛出：提醒、消息、会话、审计同事务回滚，不留下孤立记录。
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM collection_reminder WHERE collection_task_id=?",
+                Integer.class, TASK));
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM message", Integer.class));
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM conversation WHERE source='COLLECTION_REMINDER'",
+                Integer.class));
         assertEquals(0, seed.queryForObject("SELECT count(*) FROM audit_event WHERE correlation_id=? AND reason LIKE '%SENSITIVE-SENTINEL%'",
                 Integer.class, submitted.batch().id().toString()));
         org.mockito.Mockito.reset(notificationAdapter);
     }
 
     @Test
-    void retryRefreshesFailedReminderWithCurrentPartialBalanceAndReusesItsId() {
+    void batchRefreshesFailedReminderWithCurrentPartialBalanceAndReusesItsId() {
+        // 扫描在无对话时留下 FAILED 节点（EXISTING_ONLY 旧语义）；批量随后复用该节点并刷新正文。
         seed.update("DELETE FROM conversation WHERE id=?", CONVERSATION);
-        var firstBatch = batches.submit(new CollectionReminderBatchDtos.SubmitRequest(List.of(TASK)), "batch-balance-retry-1");
-        batches.process(TENANT, COMMUNITY, firstBatch.batch().id());
-        var failed = batches.get(firstBatch.batch().id()).items().get(0);
-        assertEquals("FAILED", failed.status());
-        UUID reminderId = failed.reminderId();
+        var bill = billing.findBill(TENANT, BILL).orElseThrow();
+        try (var scope = TenantContext.bind(new TenantContext(TENANT, COMMUNITY, FINANCE))) {
+            dailyScan.processBillReminderInNewTransaction(TENANT, COMMUNITY, bill, LocalDate.now());
+        }
+        UUID reminderId = seed.queryForObject("SELECT id FROM collection_reminder WHERE collection_task_id=? "
+                + "AND stage=1 AND status='FAILED'", UUID.class, TASK);
         assertTrue(seed.queryForObject("SELECT content FROM collection_reminder WHERE id=?", String.class, reminderId)
                 .contains("1000.00"));
 
         seed.update("UPDATE bill SET status='PARTIALLY_PAID',paid_amount=500,unpaid_amount=500 WHERE id=?", BILL);
-        seed.update("INSERT INTO conversation(id,tenant_id,community_id,owner_account_id,unit_id,status,control_state,version,created_at,updated_at)"
-                        + " VALUES(?,?,?,?,?,'OPEN','AGENT_ACTIVE',0,now(),now())",
-                CONVERSATION, TENANT, COMMUNITY, OWNER, UNIT);
-        var retry = batches.retry(firstBatch.batch().id(), "batch-balance-retry-2");
-        batches.process(TENANT, COMMUNITY, retry.batch().id());
-        var sent = batches.get(retry.batch().id()).items().get(0);
+        var submitted = batches.submit(new CollectionReminderBatchDtos.SubmitRequest(List.of(TASK)), "batch-balance-retry-1");
+        batches.process(TENANT, COMMUNITY, submitted.batch().id());
+        var sent = batches.get(submitted.batch().id()).items().get(0);
         assertEquals("SENT", sent.status());
         assertEquals(reminderId, sent.reminderId());
         String updatedContent = seed.queryForObject("SELECT content FROM collection_reminder WHERE id=?", String.class, reminderId);
@@ -583,8 +645,747 @@ class CollectionReminderBatchIntegrationTest {
         String message = seed.queryForObject("SELECT content FROM message WHERE id=?", String.class, sent.messageId());
         assertTrue(message.contains("500.00"));
         assertTrue(!message.contains("1000.00"));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM message WHERE sender_type='SYSTEM'",
+                Integer.class));
+    }
+
+    @Test
+    void completedTaskNodeIsNotResentWhenSameBillGetsANewTask() {
+        var first = batches.submit(new CollectionReminderBatchDtos.SubmitRequest(List.of(TASK)), "batch-cross-task-sent-1");
+        batches.process(TENANT, COMMUNITY, first.batch().id());
+        var sent = batches.get(first.batch().id()).items().get(0);
+        assertEquals("SENT", sent.status());
+        UUID reminderId = sent.reminderId();
+
+        // 账单冲销后可重建任务；旧任务的节点提醒仍按 bill+stage businessKey 保留。
+        seed.update("UPDATE collection_task SET status='COMPLETED' WHERE id=?", TASK);
+        seed.update("INSERT INTO collection_task(id,tenant_id,community_id,bill_id,unit_id,owner_account_id,status,current_stage,version) "
+                + "VALUES(?,?,?,?,?,?,'ACTIVE',0,0)", TASK_REBUILT, TENANT, COMMUNITY, BILL, UNIT, OWNER);
+
+        var second = batches.submit(new CollectionReminderBatchDtos.SubmitRequest(List.of(TASK_REBUILT)), "batch-cross-task-sent-2");
+        batches.process(TENANT, COMMUNITY, second.batch().id());
+        var item = batches.get(second.batch().id()).items().get(0);
+        assertEquals("SKIPPED", item.status());
+        assertEquals("NODE_ALREADY_PROCESSED", item.reasonCode());
+        assertEquals(reminderId, item.reminderId());
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM collection_reminder WHERE collection_task_id=? AND stage=1",
+                Integer.class, TASK));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM message WHERE sender_type='SYSTEM'",
+                Integer.class));
+    }
+
+    @Test
+    void failedReminderFromCompletedTaskIsRefreshedForNewTaskBeforeSending() {
+        seed.update("DELETE FROM conversation WHERE id=?", CONVERSATION);
+        var bill = billing.findBill(TENANT, BILL).orElseThrow();
+        try (var scope = TenantContext.bind(new TenantContext(TENANT, COMMUNITY, FINANCE))) {
+            dailyScan.processBillReminderInNewTransaction(TENANT, COMMUNITY, bill, LocalDate.now());
+        }
+        UUID reminderId = seed.queryForObject("SELECT id FROM collection_reminder WHERE collection_task_id=? "
+                + "AND stage=1 AND status='FAILED'", UUID.class, TASK);
+        assertTrue(seed.queryForObject("SELECT content FROM collection_reminder WHERE id=?", String.class, reminderId)
+                .contains("1000.00"));
+
+        seed.update("UPDATE collection_task SET status='COMPLETED' WHERE id=?", TASK);
+        seed.update("UPDATE bill SET status='PARTIALLY_PAID',paid_amount=500,unpaid_amount=500 WHERE id=?", BILL);
+        seed.update("INSERT INTO collection_task(id,tenant_id,community_id,bill_id,unit_id,owner_account_id,status,current_stage,version) "
+                + "VALUES(?,?,?,?,?,?,'ACTIVE',0,0)", TASK_REBUILT, TENANT, COMMUNITY, BILL, UNIT, OWNER);
+
+        var second = batches.submit(new CollectionReminderBatchDtos.SubmitRequest(List.of(TASK_REBUILT)), "batch-cross-task-failed-2");
+        batches.process(TENANT, COMMUNITY, second.batch().id());
+        var sent = batches.get(second.batch().id()).items().get(0);
+        assertEquals("SENT", sent.status());
+        assertEquals(reminderId, sent.reminderId());
+        String updated = seed.queryForObject("SELECT content FROM collection_reminder WHERE id=?", String.class, reminderId);
+        assertTrue(updated.contains("500.00"));
+        assertTrue(!updated.contains("1000.00"));
+        String message = seed.queryForObject("SELECT content FROM message WHERE id=?", String.class, sent.messageId());
+        assertTrue(message.contains("500.00"));
+        assertTrue(!message.contains("1000.00"));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM message WHERE sender_type='SYSTEM'",
+                Integer.class));
+    }
+
+    @Test
+    void conversationForAnotherUnitOfSameOwnerIsNotUsed() {
+        UUID otherUnit = UUID.fromString("44444444-4444-4444-4444-444444444445");
+        seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area,version) "
+                + "VALUES(?,?,?,?,?,?,0)", otherUnit, TENANT, COMMUNITY, BUILDING, "A-102", 80.0);
+        seed.update("DELETE FROM conversation WHERE id=?", CONVERSATION);
+        seed.update("INSERT INTO conversation(id,tenant_id,community_id,owner_account_id,unit_id,status,control_state,version,created_at,updated_at)"
+                        + " VALUES(?,?,?,?,?,'OPEN','AGENT_ACTIVE',0,now(),now())",
+                CONVERSATION, TENANT, COMMUNITY, OWNER, otherUnit);
+
+        var submitted = batches.submit(new CollectionReminderBatchDtos.SubmitRequest(List.of(TASK)), "batch-other-unit-1");
+        batches.process(TENANT, COMMUNITY, submitted.batch().id());
+        var item = batches.get(submitted.batch().id()).items().get(0);
+        // 不为同业主其他房屋的普通会话发消息；为本房屋创建专用会话。
+        assertEquals("SENT", item.status());
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM message WHERE conversation_id=?",
+                Integer.class, CONVERSATION));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM conversation WHERE source='COLLECTION_REMINDER' "
+                + "AND owner_account_id=? AND unit_id=?", Integer.class, OWNER, UNIT));
+    }
+
+    @Test
+    void humanFollowUpPendingSkipsWithoutOverwritingConversation() {
+        UUID conversationId = UUID.randomUUID();
+        seed.update("INSERT INTO conversation(id,tenant_id,community_id,owner_account_id,unit_id,status,"
+                        + "control_state,processing_state,version,source,source_batch_id,source_item_id,"
+                        + "created_at,updated_at) VALUES(?,?,?,?,?,'OPEN','AGENT_ACTIVE','WAITING_HUMAN',0,"
+                        + "'COLLECTION_REMINDER',?,?,now(),now())",
+                conversationId, TENANT, COMMUNITY, OWNER, UNIT, UUID.randomUUID(), UUID.randomUUID());
+
+        var submitted = batches.submit(new CollectionReminderBatchDtos.SubmitRequest(List.of(TASK)), "batch-human-pending-1");
+        batches.process(TENANT, COMMUNITY, submitted.batch().id());
+        var item = batches.get(submitted.batch().id()).items().get(0);
+        assertEquals("SKIPPED", item.status());
+        assertEquals("HUMAN_FOLLOWUP_PENDING", item.reasonCode());
+        assertNotNull(item.reminderId());
+        assertEquals("FAILED", seed.queryForObject("SELECT status FROM collection_reminder WHERE id=?",
+                String.class, item.reminderId()), "保守跳过的节点保留可重试失败状态");
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM message WHERE conversation_id=?",
+                Integer.class, conversationId));
+        assertEquals("OPEN", seed.queryForObject("SELECT status FROM conversation WHERE id=?",
+                String.class, conversationId));
+        assertEquals("WAITING_HUMAN", seed.queryForObject("SELECT processing_state FROM conversation WHERE id=?",
+                String.class, conversationId));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM conversation WHERE source='COLLECTION_REMINDER'",
+                Integer.class));
+    }
+
+    @Test
+    void resolvedDedicatedConversationIsReactivatedWithAudit() {
+        UUID conversationId = UUID.randomUUID();
+        seed.update("INSERT INTO conversation(id,tenant_id,community_id,owner_account_id,unit_id,status,"
+                        + "control_state,processing_state,version,source,source_batch_id,source_item_id,"
+                        + "created_at,updated_at) VALUES(?,?,?,?,?,'RESOLVED','AGENT_ACTIVE','RESULT',0,"
+                        + "'COLLECTION_REMINDER',?,?,now(),now())",
+                conversationId, TENANT, COMMUNITY, OWNER, UNIT, UUID.randomUUID(), UUID.randomUUID());
+
+        var submitted = batches.submit(new CollectionReminderBatchDtos.SubmitRequest(List.of(TASK)), "batch-reopen-1");
+        batches.process(TENANT, COMMUNITY, submitted.batch().id());
+        assertEquals("SENT", batches.get(submitted.batch().id()).items().get(0).status());
+        assertEquals("WAITING_OWNER", seed.queryForObject("SELECT status FROM conversation WHERE id=?",
+                String.class, conversationId));
+        assertEquals("RESULT", seed.queryForObject("SELECT processing_state FROM conversation WHERE id=?",
+                String.class, conversationId));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='SYSTEM'",
+                Integer.class, conversationId));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM audit_event WHERE action="
+                        + "'COLLECTION_NOTIFICATION_CONVERSATION_REOPENED' AND object_id=?",
+                Integer.class, conversationId));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM conversation WHERE source='COLLECTION_REMINDER'",
+                Integer.class), "重激活不得新建第二个专用会话");
+    }
+
+    @Test
+    void ownerReplyInSystemNoticeConversationWaitsForHumanWithoutAgentRun() {
+        var submitted = batches.submit(new CollectionReminderBatchDtos.SubmitRequest(List.of(TASK)), "batch-owner-reply-1");
+        batches.process(TENANT, COMMUNITY, submitted.batch().id());
+        UUID conversationId = seed.queryForObject("SELECT id FROM conversation WHERE source='COLLECTION_REMINDER'",
+                UUID.class);
+
+        com.propertyagent.server.customerservice.domain.Conversation conversation =
+                new com.propertyagent.server.customerservice.domain.Conversation();
+        conversation.setId(conversationId);
+        conversation.setTenantId(TENANT);
+        conversation.setCommunityId(COMMUNITY);
+        conversation.setOwnerAccountId(OWNER);
+        conversation.setUnitId(UNIT);
+        conversation.setStatus("WAITING_OWNER");
+        conversation.setControlState("AGENT_ACTIVE");
+        conversation.setProcessingState("RESULT");
+        conversation.setSource("COLLECTION_REMINDER");
+        conversation.setVersion(seed.queryForObject("SELECT version FROM conversation WHERE id=?",
+                Long.class, conversationId));
+        conversation.setCreatedAt(java.time.Instant.now());
+        conversation.setUpdatedAt(java.time.Instant.now());
+
+        try (var scope = TenantContext.bind(new TenantContext(TENANT, COMMUNITY, OWNER))) {
+            messageSendService.send(new TenantContext(TENANT, COMMUNITY, OWNER), conversation,
+                    "OWNER", OWNER, "张三", "OWNER_WEB", "我马上缴纳", "OPEN", "owner-reply-collection-1");
+        }
+
+        assertEquals("OPEN", seed.queryForObject("SELECT status FROM conversation WHERE id=?",
+                String.class, conversationId));
+        assertEquals("WAITING_HUMAN", seed.queryForObject("SELECT processing_state FROM conversation WHERE id=?",
+                String.class, conversationId));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='OWNER'",
+                Integer.class, conversationId));
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM agent_run WHERE registration_key LIKE ?",
+                Integer.class, "conversation:" + conversationId + ":%"),
+                "系统催缴会话中的业主回复不得登记 Agent Run");
+    }
+
+    @Test
+    void waitingStaffConversationIsAlsoConservativelySkipped() {
+        UUID conversationId = UUID.randomUUID();
+        seed.update("INSERT INTO conversation(id,tenant_id,community_id,owner_account_id,unit_id,status,"
+                        + "control_state,processing_state,version,source,source_batch_id,source_item_id,"
+                        + "created_at,updated_at) VALUES(?,?,?,?,?,'WAITING_STAFF','AGENT_ACTIVE','WAITING_HUMAN',0,"
+                        + "'COLLECTION_REMINDER',?,?,now(),now())",
+                conversationId, TENANT, COMMUNITY, OWNER, UNIT, UUID.randomUUID(), UUID.randomUUID());
+
+        var submitted = batches.submit(new CollectionReminderBatchDtos.SubmitRequest(List.of(TASK)), "batch-waiting-staff-1");
+        batches.process(TENANT, COMMUNITY, submitted.batch().id());
+        var item = batches.get(submitted.batch().id()).items().get(0);
+        assertEquals("SKIPPED", item.status());
+        assertEquals("HUMAN_FOLLOWUP_PENDING", item.reasonCode());
+        assertEquals("WAITING_STAFF", seed.queryForObject("SELECT status FROM conversation WHERE id=?",
+                String.class, conversationId));
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM message WHERE conversation_id=?",
+                Integer.class, conversationId));
+    }
+
+    @Test
+    void scanDoesNotRouteIntoSystemNoticeConversationOrFlipItsHumanState() {
+        var submitted = batches.submit(new CollectionReminderBatchDtos.SubmitRequest(List.of(TASK)), "batch-scan-routing-1");
+        batches.process(TENANT, COMMUNITY, submitted.batch().id());
+        UUID noticeConversation = seed.queryForObject("SELECT id FROM conversation WHERE source='COLLECTION_REMINDER'",
+                UUID.class);
+        // 业主已回复：OPEN + WAITING_HUMAN；随后扫描不应把 AGENT 消息写进该会话或翻转状态。
+        seed.update("UPDATE conversation SET status='OPEN',processing_state='WAITING_HUMAN' WHERE id=?", noticeConversation);
+        seed.update("DELETE FROM conversation WHERE id=?", CONVERSATION);
+
+        var bill2 = billing.findBill(TENANT, BILL_2).orElseThrow();
+        try (var scope = TenantContext.bind(new TenantContext(TENANT, COMMUNITY, FINANCE))) {
+            dailyScan.processBillReminderInNewTransaction(TENANT, COMMUNITY, bill2, LocalDate.now());
+        }
+
+        assertEquals("OPEN", seed.queryForObject("SELECT status FROM conversation WHERE id=?",
+                String.class, noticeConversation));
+        assertEquals("WAITING_HUMAN", seed.queryForObject("SELECT processing_state FROM conversation WHERE id=?",
+                String.class, noticeConversation));
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='AGENT'",
+                Integer.class, noticeConversation));
+        assertEquals("FAILED", seed.queryForObject("SELECT status FROM collection_reminder WHERE collection_task_id=? AND stage=1",
+                String.class, TASK_2), "无普通客服会话时扫描按旧语义失败，不写入专用通知会话");
+    }
+
+    @Test
+    void systemNotificationDoesNotRegisterAgentRun() {
+        var submitted = batches.submit(new CollectionReminderBatchDtos.SubmitRequest(List.of(TASK)), "batch-agent-gate-1");
+        batches.process(TENANT, COMMUNITY, submitted.batch().id());
+        assertEquals("SENT", batches.get(submitted.batch().id()).items().get(0).status());
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM agent_run", Integer.class));
+    }
+
+    @Test
+    void concurrentBatchesForDifferentTasksCreateSingleConversationWithTwoMessages() {
+        var first = batches.submit(new CollectionReminderBatchDtos.SubmitRequest(List.of(TASK)), "batch-notice-concurrent-a");
+        var second = batches.submit(new CollectionReminderBatchDtos.SubmitRequest(List.of(TASK_2)), "batch-notice-concurrent-b");
+        CompletableFuture<Void> a = CompletableFuture.runAsync(() -> batches.process(TENANT, COMMUNITY, first.batch().id()));
+        CompletableFuture<Void> b = CompletableFuture.runAsync(() -> batches.process(TENANT, COMMUNITY, second.batch().id()));
+        CompletableFuture.allOf(a, b).join();
+
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM conversation WHERE source='COLLECTION_REMINDER'",
+                Integer.class));
+        assertEquals(2, seed.queryForObject("SELECT count(*) FROM message WHERE sender_type='SYSTEM'",
+                Integer.class));
+        assertEquals(2, batches.get(first.batch().id()).counts().sent()
+                + batches.get(second.batch().id()).counts().sent());
+    }
+
+    @Test
+    void sameBusinessKeyReplayReturnsFirstSystemMessage() {
+        var command = new com.propertyagent.server.customerservice.api.CollectionNotificationConversationService
+                .NotificationCommand(TENANT, COMMUNITY, OWNER, UNIT, "重复系统通知", "manual-notice-key-1",
+                com.propertyagent.server.customerservice.api.SystemNotificationOrigin
+                        .batchReminder(UUID.randomUUID(), UUID.randomUUID()));
+        var first = notificationConversations.sendSystemNotification(command);
+        var replay = notificationConversations.sendSystemNotification(command);
+        assertEquals(first.conversationId(), replay.conversationId());
+        assertEquals(first.messageId(), replay.messageId());
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM message WHERE content='重复系统通知'",
+                Integer.class));
+    }
+
+    @Test
+    void staffReplyInSystemNoticeConversationWaitsForOwner() {
+        var submitted = batches.submit(new CollectionReminderBatchDtos.SubmitRequest(List.of(TASK)), "batch-staff-reply-1");
+        batches.process(TENANT, COMMUNITY, submitted.batch().id());
+        UUID conversationId = seed.queryForObject("SELECT id FROM conversation WHERE source='COLLECTION_REMINDER'",
+                UUID.class);
+
+        com.propertyagent.server.customerservice.domain.Conversation conversation =
+                new com.propertyagent.server.customerservice.domain.Conversation();
+        conversation.setId(conversationId);
+        conversation.setTenantId(TENANT);
+        conversation.setCommunityId(COMMUNITY);
+        conversation.setOwnerAccountId(OWNER);
+        conversation.setUnitId(UNIT);
+        conversation.setStatus("WAITING_OWNER");
+        conversation.setControlState("AGENT_ACTIVE");
+        conversation.setProcessingState("RESULT");
+        conversation.setSource("COLLECTION_REMINDER");
+        conversation.setVersion(seed.queryForObject("SELECT version FROM conversation WHERE id=?",
+                Long.class, conversationId));
+        conversation.setCreatedAt(java.time.Instant.now());
+        conversation.setUpdatedAt(java.time.Instant.now());
+
+        try (var scope = TenantContext.bind(new TenantContext(TENANT, COMMUNITY, FINANCE))) {
+            messageSendService.send(new TenantContext(TENANT, COMMUNITY, FINANCE), conversation,
+                    "STAFF", FINANCE, "财务", "OWNER_WEB", "已收到，请尽快缴纳", "WAITING_OWNER",
+                    "staff-reply-collection-1");
+        }
+
+        assertEquals("WAITING_OWNER", seed.queryForObject("SELECT status FROM conversation WHERE id=?",
+                String.class, conversationId));
+        assertEquals("RESULT", seed.queryForObject("SELECT processing_state FROM conversation WHERE id=?",
+                String.class, conversationId), "客服回复后应等待业主，不再显示等待人工");
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM agent_run", Integer.class));
+    }
+
+    // =====================================================================
+    // Major-02：业主/房屋绑定资格与解绑并发
+    // =====================================================================
+
+    @Test
+    void systemNotificationRequiresActiveOwnerAndCurrentBinding() {
+        var sent = notificationConversations.sendSystemNotification(noticeCommand(
+                "binding-valid", "合法绑定通知"));
+        assertEquals(com.propertyagent.server.customerservice.api.CollectionNotificationConversationService
+                .Outcome.SENT, sent.outcome());
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='SYSTEM'",
+                Integer.class, sent.conversationId()));
+
+        seed.update("UPDATE property_owner_binding SET effective_to=CURRENT_DATE-1,version=version+1 "
+                        + "WHERE tenant_id=? AND community_id=? AND unit_id=? AND owner_account_id=? AND effective_to IS NULL",
+                TENANT, COMMUNITY, UNIT, OWNER);
+        var ended = assertThrows(BusinessException.class, () -> notificationConversations
+                .sendSystemNotification(noticeCommand("binding-ended", "失效绑定通知")));
+        assertEquals("NOT_FOUND", ended.getCode());
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM message WHERE sender_type='SYSTEM'",
+                Integer.class), "失效绑定不得新增消息");
+
+        seed.update("UPDATE property_owner_binding SET effective_to=NULL,version=version+1 "
+                        + "WHERE tenant_id=? AND community_id=? AND unit_id=? AND owner_account_id=?",
+                TENANT, COMMUNITY, UNIT, OWNER);
+        seed.update("UPDATE owner_account SET status='DISABLED' WHERE id=?", OWNER);
+        var disabled = assertThrows(BusinessException.class, () -> notificationConversations
+                .sendSystemNotification(noticeCommand("owner-disabled", "停用业主通知")));
+        assertEquals("NOT_FOUND", disabled.getCode());
+        seed.update("UPDATE owner_account SET status='ACTIVE' WHERE id=?", OWNER);
+
+        var crossCommunity = assertThrows(BusinessException.class, () -> notificationConversations
+                .sendSystemNotification(new com.propertyagent.server.customerservice.api
+                        .CollectionNotificationConversationService.NotificationCommand(
+                        TENANT, UUID.randomUUID(), OWNER, UNIT, "跨社区通知", "cross-community",
+                        com.propertyagent.server.customerservice.api.SystemNotificationOrigin
+                                .batchReminder(UUID.randomUUID(), UUID.randomUUID()))));
+        assertEquals("NOT_FOUND", crossCommunity.getCode());
+
+        var crossTenant = assertThrows(BusinessException.class, () -> notificationConversations
+                .sendSystemNotification(new com.propertyagent.server.customerservice.api
+                        .CollectionNotificationConversationService.NotificationCommand(
+                        UUID.randomUUID(), COMMUNITY, OWNER, UNIT, "跨租户通知", "cross-tenant",
+                        com.propertyagent.server.customerservice.api.SystemNotificationOrigin
+                                .batchReminder(UUID.randomUUID(), UUID.randomUUID()))));
+        assertEquals("NOT_FOUND", crossTenant.getCode());
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM message WHERE sender_type='SYSTEM'",
+                Integer.class));
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM agent_run", Integer.class));
+    }
+
+    @Test
+    void unbindWaitsWhileNotificationHoldsBindingLock() throws Exception {
+        CountDownLatch bindingLocked = new CountDownLatch(1);
+        CountDownLatch releaseNotification = new CountDownLatch(1);
+        // 通知在写入消息前已依次持有 owner/unit/binding 锁；在此处暂停即可证明
+        // 解绑 UPDATE 必须等待通知事务结束。
+        doAnswer(invocation -> {
+            bindingLocked.countDown();
+            if (!releaseNotification.await(10, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("notification binding lock barrier timeout");
+            }
+            return invocation.callRealMethod();
+        }).when(messageSendService).sendSystemNotification(any(UUID.class), any(UUID.class),
+                any(com.propertyagent.server.customerservice.domain.Conversation.class),
+                anyString(), anyString());
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> notification = executor.submit(() -> {
+                try (var scope = TenantContext.bind(new TenantContext(TENANT, COMMUNITY, OWNER))) {
+                    return notificationConversations.sendSystemNotification(noticeCommand(
+                            "unbind-wait-notice", "持锁通知"));
+                }
+            });
+            assertTrue(bindingLocked.await(5, TimeUnit.SECONDS), "通知应已取得绑定锁");
+
+            CountDownLatch unbindStarted = new CountDownLatch(1);
+            Future<Integer> unbind = executor.submit(() -> {
+                unbindStarted.countDown();
+                try (var connection = DriverManager.getConnection(POSTGRES.getJdbcUrl(),
+                        POSTGRES.getUsername(), POSTGRES.getPassword())) {
+                    connection.setAutoCommit(false);
+                    try (var statement = connection.prepareStatement(
+                            "UPDATE property_owner_binding SET effective_to=CURRENT_DATE,version=version+1 "
+                                    + "WHERE tenant_id=? AND community_id=? AND unit_id=? AND owner_account_id=? "
+                                    + "AND effective_to IS NULL")) {
+                        statement.setObject(1, TENANT);
+                        statement.setObject(2, COMMUNITY);
+                        statement.setObject(3, UNIT);
+                        statement.setObject(4, OWNER);
+                        int updated = statement.executeUpdate();
+                        connection.commit();
+                        return updated;
+                    }
+                }
+            });
+            assertTrue(unbindStarted.await(2, TimeUnit.SECONDS));
+            assertThrows(TimeoutException.class, () -> unbind.get(300, TimeUnit.MILLISECONDS),
+                    "通知持锁期间解绑必须等待");
+
+            releaseNotification.countDown();
+            assertNotNull(notification.get(10, TimeUnit.SECONDS));
+            assertEquals(1, unbind.get(10, TimeUnit.SECONDS));
+        } finally {
+            releaseNotification.countDown();
+            executor.shutdownNow();
+        }
+
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM message WHERE sender_type='SYSTEM'",
+                Integer.class));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM conversation WHERE source='COLLECTION_REMINDER'",
+                Integer.class));
+    }
+
+    @Test
+    void batchFailsWithoutMessageWhenBindingEndedBeforeSend() {
+        seed.update("UPDATE property_owner_binding SET effective_to=CURRENT_DATE-1,version=version+1 "
+                        + "WHERE tenant_id=? AND community_id=? AND unit_id=? AND owner_account_id=? AND effective_to IS NULL",
+                TENANT, COMMUNITY, UNIT, OWNER);
+        var submitted = batches.submit(new CollectionReminderBatchDtos.SubmitRequest(List.of(TASK)),
+                "batch-binding-ended-1");
+        batches.process(TENANT, COMMUNITY, submitted.batch().id());
+        var item = batches.get(submitted.batch().id()).items().get(0);
+        assertEquals("SKIPPED", item.status());
+        assertEquals("BILL_TASK_MISMATCH", item.reasonCode(),
+                "解绑后账单当前缴费责任人与任务业主不一致，必须在发送前保守跳过");
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM message", Integer.class));
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM conversation WHERE source='COLLECTION_REMINDER'",
+                Integer.class));
+    }
+
+    // =====================================================================
+    // 业主回复与系统通知并发
+    // =====================================================================
+
+    @Test
+    void ownerReplyWaitsForConcurrentSystemNotificationWithoutLosingMessages() throws Exception {
+        var initial = notificationConversations.sendSystemNotification(noticeCommand(
+                "concurrent-init", "初始系统通知"));
+        UUID conversationId = initial.conversationId();
+
+        CountDownLatch conversationLocked = new CountDownLatch(1);
+        CountDownLatch releaseNotification = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            conversationLocked.countDown();
+            if (!releaseNotification.await(10, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("notification conversation lock barrier timeout");
+            }
+            return invocation.callRealMethod();
+        }).when(messageSendService).sendSystemNotification(any(UUID.class), any(UUID.class),
+                any(com.propertyagent.server.customerservice.domain.Conversation.class),
+                anyString(), anyString());
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> notification = executor.submit(() -> {
+                try (var scope = TenantContext.bind(new TenantContext(TENANT, COMMUNITY, OWNER))) {
+                    return notificationConversations.sendSystemNotification(noticeCommand(
+                            "concurrent-notice", "并发系统通知"));
+                }
+            });
+            assertTrue(conversationLocked.await(5, TimeUnit.SECONDS), "通知应已锁定会话");
+
+            var conversation = new com.propertyagent.server.customerservice.domain.Conversation();
+            conversation.setId(conversationId);
+            conversation.setTenantId(TENANT);
+            conversation.setCommunityId(COMMUNITY);
+            conversation.setOwnerAccountId(OWNER);
+            conversation.setUnitId(UNIT);
+            conversation.setStatus("WAITING_OWNER");
+            conversation.setControlState("AGENT_ACTIVE");
+            conversation.setProcessingState("RESULT");
+            conversation.setSource("COLLECTION_REMINDER");
+            conversation.setVersion(seed.queryForObject("SELECT version FROM conversation WHERE id=?",
+                    Long.class, conversationId));
+            conversation.setCreatedAt(java.time.Instant.now());
+            conversation.setUpdatedAt(java.time.Instant.now());
+
+            Future<?> reply = executor.submit(() -> {
+                try (var scope = TenantContext.bind(new TenantContext(TENANT, COMMUNITY, OWNER))) {
+                    return messageSendService.send(new TenantContext(TENANT, COMMUNITY, OWNER),
+                            conversation, "OWNER", OWNER, "张三", "OWNER_WEB", "并发业主回复",
+                            "OPEN", "concurrent-owner-reply-1");
+                }
+            });
+            assertThrows(TimeoutException.class, () -> reply.get(300, TimeUnit.MILLISECONDS),
+                    "通知持锁期间业主回复必须等待");
+
+            releaseNotification.countDown();
+            notification.get(10, TimeUnit.SECONDS);
+            reply.get(10, TimeUnit.SECONDS);
+        } finally {
+            releaseNotification.countDown();
+            executor.shutdownNow();
+        }
+
+        assertEquals("OPEN", seed.queryForObject("SELECT status FROM conversation WHERE id=?",
+                String.class, conversationId));
+        assertEquals("WAITING_HUMAN", seed.queryForObject("SELECT processing_state FROM conversation WHERE id=?",
+                String.class, conversationId));
+        assertEquals(2, seed.queryForObject("SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='SYSTEM'",
+                Integer.class, conversationId), "不得产生重复系统通知");
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='OWNER'",
+                Integer.class, conversationId), "业主消息不得丢失");
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM agent_run WHERE registration_key LIKE ?",
+                Integer.class, "conversation:" + conversationId + ":%"));
+    }
+
+    @Test
+    void systemNotificationSkipsWhenOwnerReplyCommittedFirst() {
+        var initial = notificationConversations.sendSystemNotification(noticeCommand(
+                "order-init", "初始系统通知"));
+        UUID conversationId = initial.conversationId();
+
+        var conversation = new com.propertyagent.server.customerservice.domain.Conversation();
+        conversation.setId(conversationId);
+        conversation.setTenantId(TENANT);
+        conversation.setCommunityId(COMMUNITY);
+        conversation.setOwnerAccountId(OWNER);
+        conversation.setUnitId(UNIT);
+        conversation.setStatus("WAITING_OWNER");
+        conversation.setControlState("AGENT_ACTIVE");
+        conversation.setProcessingState("RESULT");
+        conversation.setSource("COLLECTION_REMINDER");
+        conversation.setVersion(seed.queryForObject("SELECT version FROM conversation WHERE id=?",
+                Long.class, conversationId));
+        conversation.setCreatedAt(java.time.Instant.now());
+        conversation.setUpdatedAt(java.time.Instant.now());
+        try (var scope = TenantContext.bind(new TenantContext(TENANT, COMMUNITY, OWNER))) {
+            messageSendService.send(new TenantContext(TENANT, COMMUNITY, OWNER), conversation,
+                    "OWNER", OWNER, "张三", "OWNER_WEB", "先提交的业主回复", "OPEN",
+                    "order-owner-reply-1");
+        }
+
+        var result = notificationConversations.sendSystemNotification(noticeCommand(
+                "order-late-notice", "后到的系统通知"));
+        assertEquals(com.propertyagent.server.customerservice.api.CollectionNotificationConversationService
+                .Outcome.HUMAN_FOLLOWUP_PENDING, result.outcome());
+        assertEquals("OPEN", seed.queryForObject("SELECT status FROM conversation WHERE id=?",
+                String.class, conversationId));
+        assertEquals("WAITING_HUMAN", seed.queryForObject("SELECT processing_state FROM conversation WHERE id=?",
+                String.class, conversationId));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='SYSTEM'",
+                Integer.class, conversationId));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='OWNER'",
+                Integer.class, conversationId));
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM agent_run", Integer.class));
+    }
+
+    // =====================================================================
+    // Major-03：D30 审批发送与缴费/冲销/争议并发
+    // =====================================================================
+
+    @Test
+    void d30ApprovalRejectsWhenBillPaidBeforeExecute() {
+        MapApproval approval = createBatchD30Approval("d30-paid-approval-1");
+        seed.update("UPDATE bill SET status='PAID',paid_amount=1000,unpaid_amount=0 WHERE id=?", BILL);
+
+        var failure = assertThrows(BusinessException.class, () -> approvals.approve(approval.id(),
+                approval.version(), "d30-paid-approve-1",
+                new ApprovalDtos.ApprovalDecisionRequest("确认发送", null)));
+        assertEquals("STATE_CONFLICT", failure.getCode());
+        assertNoD30Send();
+        assertEquals("INVALIDATED", seed.queryForObject("SELECT status FROM approval_request WHERE id=?",
+                String.class, approval.id()));
+    }
+
+    @Test
+    void d30ApprovalRejectsWhenBillCancelledBeforeExecute() {
+        MapApproval approval = createBatchD30Approval("d30-cancel-approval-1");
+        seed.update("UPDATE bill SET status='CANCELLED',cancelled_at=now() WHERE id=?", BILL);
+
+        var failure = assertThrows(BusinessException.class, () -> approvals.approve(approval.id(),
+                approval.version(), "d30-cancel-approve-1",
+                new ApprovalDtos.ApprovalDecisionRequest("确认发送", null)));
+        assertEquals("STATE_CONFLICT", failure.getCode());
+        assertNoD30Send();
+    }
+
+    @Test
+    void d30ApprovalRejectsWhenBillAmountChangedBeforeExecute() {
+        MapApproval approval = createBatchD30Approval("d30-partial-approval-1");
+        seed.update("UPDATE bill SET status='PARTIALLY_PAID',paid_amount=500,unpaid_amount=500 WHERE id=?", BILL);
+
+        var failure = assertThrows(BusinessException.class, () -> approvals.approve(approval.id(),
+                approval.version(), "d30-partial-approve-1",
+                new ApprovalDtos.ApprovalDecisionRequest("确认发送", null)));
+        assertEquals("STATE_CONFLICT", failure.getCode());
+        assertNoD30Send();
+        assertEquals("INVALIDATED", seed.queryForObject("SELECT status FROM approval_request WHERE id=?",
+                String.class, approval.id()));
+    }
+
+    @Test
+    void d30ApprovalRejectsWhenOpenDisputeAppearsBeforeExecute() {
+        MapApproval approval = createBatchD30Approval("d30-dispute-approval-1");
+        seed.update("INSERT INTO service_dispute(id,tenant_id,community_id,unit_id,owner_account_id,reason,status,version) "
+                        + "VALUES(?,?,?,?,?,'审批期间争议','OPEN',0)",
+                UUID.randomUUID(), TENANT, COMMUNITY, UNIT, OWNER);
+
+        var failure = assertThrows(BusinessException.class, () -> approvals.approve(approval.id(),
+                approval.version(), "d30-dispute-approve-1",
+                new ApprovalDtos.ApprovalDecisionRequest("确认发送", null)));
+        assertEquals("STATE_CONFLICT", failure.getCode());
+        assertNoD30Send();
+    }
+
+    @Test
+    void d30ApprovalHoldsBillLockSoPaymentUpdateWaits() throws Exception {
+        MapApproval approval = createBatchD30Approval("d30-lock-approval-1");
+        CountDownLatch billLocked = new CountDownLatch(1);
+        CountDownLatch releaseApproval = new CountDownLatch(1);
+        AtomicBoolean firstLock = new AtomicBoolean(true);
+        doAnswer(invocation -> {
+            invocation.callRealMethod();
+            if (firstLock.getAndSet(false)) {
+                billLocked.countDown();
+                if (!releaseApproval.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("approval lock barrier timeout");
+                }
+            }
+            return null;
+        }).when(unitLocks).lock(TENANT, UNIT);
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<ApprovalDtos.ApprovalCommandResult> approve = executor.submit(() -> {
+                try (var scope = TenantContext.bind(new TenantContext(TENANT, COMMUNITY, FINANCE))) {
+                    // TenantContext.bind 会用空权限的 agent-tool 认证覆盖 SecurityContext，
+                    // 因此必须在 bind 之后恢复 ROLE-003 审批身份。
+                    var auth = new UsernamePasswordAuthenticationToken("batch-finance", null,
+                            List.of(() -> "ROLE-003"));
+                    auth.setDetails(new TenantContext(TENANT, COMMUNITY, FINANCE));
+                    SecurityContextHolder.getContext().setAuthentication(auth);
+                    try {
+                        return approvals.approve(approval.id(), approval.version(), "d30-lock-approve-1",
+                                new ApprovalDtos.ApprovalDecisionRequest("确认发送", null));
+                    } finally {
+                        SecurityContextHolder.clearContext();
+                    }
+                }
+            });
+            if (!billLocked.await(5, TimeUnit.SECONDS)) {
+                // 若审批线程已失败，优先抛出真实原因而不是仅报屏障超时。
+                approve.get(1, TimeUnit.SECONDS);
+                throw new AssertionError("审批应已持有账单行锁");
+            }
+
+            CountDownLatch paymentStarted = new CountDownLatch(1);
+            Future<Integer> payment = executor.submit(() -> {
+                paymentStarted.countDown();
+                try (var connection = DriverManager.getConnection(POSTGRES.getJdbcUrl(),
+                        POSTGRES.getUsername(), POSTGRES.getPassword())) {
+                    connection.setAutoCommit(false);
+                    try (var statement = connection.prepareStatement(
+                            "UPDATE bill SET status='PAID',paid_amount=1000,unpaid_amount=0,version=version+1 "
+                                    + "WHERE id=?")) {
+                        statement.setObject(1, BILL);
+                        int updated = statement.executeUpdate();
+                        connection.commit();
+                        return updated;
+                    }
+                }
+            });
+            assertTrue(paymentStarted.await(2, TimeUnit.SECONDS));
+            assertThrows(TimeoutException.class, () -> payment.get(300, TimeUnit.MILLISECONDS),
+                    "审批持账单锁期间缴费更新必须等待");
+
+            releaseApproval.countDown();
+            assertEquals("APPROVED", approve.get(10, TimeUnit.SECONDS).payload().status());
+            assertEquals(1, payment.get(10, TimeUnit.SECONDS));
+        } finally {
+            releaseApproval.countDown();
+            executor.shutdownNow();
+        }
+
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM message WHERE sender_type='SYSTEM'",
+                Integer.class));
+        assertEquals("SENT", seed.queryForObject("SELECT status FROM collection_reminder WHERE collection_task_id=? AND stage=30",
+                String.class, TASK));
+    }
+
+    @Test
+    void d30NotificationFailureRollsBackWithoutOrphanState() {
+        MapApproval approval = createBatchD30Approval("d30-failure-approval-1");
+        doThrow(new IllegalStateException("notification unavailable")).when(notificationAdapter)
+                .sendCollectionNotification(any(UUID.class), any(UUID.class), any(UUID.class),
+                        any(UUID.class), anyString(), anyString(), any());
+
+        var failure = assertThrows(BusinessException.class, () -> approvals.approve(approval.id(),
+                approval.version(), "d30-failure-approve-1",
+                new ApprovalDtos.ApprovalDecisionRequest("确认发送", null)));
+        assertEquals("SEND_FAILED", failure.getCode());
+        assertNoD30Send();
+        assertEquals("PENDING", seed.queryForObject("SELECT status FROM approval_request WHERE id=?",
+                String.class, approval.id()), "发送失败回滚后审批仍可重试");
+    }
+
+    @Test
+    void scanSourcedD30ApprovalKeepsExistingOnly() {
+        seed.update("UPDATE bill SET due_date=? WHERE id=?", LocalDate.now().minusDays(31), BILL);
+        long taskVersion = seed.queryForObject("SELECT version FROM collection_task WHERE id=?",
+                Long.class, TASK);
+        var bill = billing.findBill(TENANT, BILL).orElseThrow();
+        UUID approvalId = reminderCommands.createLetterDraftAndApprove(TENANT, COMMUNITY, TASK,
+                taskVersion, 30, templates.templateId(30), templates.content(30, bill),
+                templates.businessKey(TENANT, bill, 30), "扫描来源 D30 测试");
+        String approvalVersion = seed.queryForObject("SELECT version::text FROM approval_request WHERE id=?",
+                String.class, approvalId);
+
+        var approved = approvals.approve(approvalId, approvalVersion, "scan-letter-approve-1",
+                new ApprovalDtos.ApprovalDecisionRequest("确认发送", null));
+        assertEquals("APPROVED", approved.payload().status());
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM conversation WHERE source='COLLECTION_REMINDER'",
+                Integer.class), "扫描来源审批不得创建系统通知专用会话");
         assertEquals(1, seed.queryForObject("SELECT count(*) FROM message WHERE conversation_id=? AND sender_type='AGENT'",
                 Integer.class, CONVERSATION));
+        assertEquals("SENT", seed.queryForObject("SELECT status FROM collection_reminder WHERE collection_task_id=? AND stage=30",
+                String.class, TASK));
+    }
+
+    private MapApproval createBatchD30Approval(String key) {
+        seed.update("UPDATE bill SET due_date=? WHERE id=?", LocalDate.now().minusDays(31), BILL);
+        var submitted = batches.submit(new CollectionReminderBatchDtos.SubmitRequest(List.of(TASK)), key);
+        batches.process(TENANT, COMMUNITY, submitted.batch().id());
+        var item = batches.get(submitted.batch().id()).items().get(0);
+        assertEquals("AWAITING_APPROVAL", item.status());
+        assertNotNull(item.approvalId());
+        String version = seed.queryForObject("SELECT version::text FROM approval_request WHERE id=?",
+                String.class, item.approvalId());
+        return new MapApproval(item.approvalId(), version);
+    }
+
+    private void assertNoD30Send() {
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM message", Integer.class));
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM conversation WHERE source='COLLECTION_REMINDER'",
+                Integer.class));
+        assertEquals("DRAFT_LETTER", seed.queryForObject(
+                "SELECT status FROM collection_reminder WHERE collection_task_id=? AND stage=30",
+                String.class, TASK));
+    }
+
+    private com.propertyagent.server.customerservice.api.CollectionNotificationConversationService.NotificationCommand
+            noticeCommand(String businessKey, String content) {
+        return new com.propertyagent.server.customerservice.api.CollectionNotificationConversationService
+                .NotificationCommand(TENANT, COMMUNITY, OWNER, UNIT, content, businessKey,
+                com.propertyagent.server.customerservice.api.SystemNotificationOrigin
+                        .batchReminder(UUID.randomUUID(), UUID.randomUUID()));
     }
 
     private record MapApproval(UUID id, String version) { }

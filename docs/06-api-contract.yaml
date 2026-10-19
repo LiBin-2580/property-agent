@@ -5711,6 +5711,12 @@ components:
     ConversationStatus:
       type: string
       enum: [OPEN, WAITING_OWNER, WAITING_STAFF, RESOLVED]
+    ConversationSource:
+      type: string
+      enum: [LEGACY, OWNER, STAFF, COLLECTION_REMINDER]
+      description: >-
+        会话来源（27.d-S1）。LEGACY 为 V34 前历史会话；OWNER/STAFF 为普通客服会话；
+        COLLECTION_REMINDER 为系统催缴通知专用会话，不参与 Agent 自动化。
     ConversationControlState:
       type: string
       enum: [AGENT_ACTIVE, HUMAN_TAKEOVER]
@@ -5808,6 +5814,7 @@ components:
           description: 适用的客服 Agent、Owner 或 Conversation scope 中至少存在一条 PAUSED AgentControl 记录
         lastMessageAt: { type: string, format: date-time }
         lastMessagePreview: { type: string, maxLength: 100 }
+        source: { $ref: '#/components/schemas/ConversationSource' }
     ConversationPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
@@ -5901,6 +5908,7 @@ components:
           type: string
           enum: [PROCESSING, RESULT, WAITING_HUMAN, DEGRADED, FAILED]
           description: 页面 10 秒内展示的 Agent 处理状态（NFR-PERF-003）；管理端对话详情可见
+        source: { $ref: '#/components/schemas/ConversationSource' }
     StaffMessageCreateRequest:
       type: object
       required: [content, channel]
@@ -5963,6 +5971,7 @@ components:
         messages:
           type: array
           items: { $ref: '#/components/schemas/MessageResponse' }
+        source: { $ref: '#/components/schemas/ConversationSource' }
     OwnerConversationPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'

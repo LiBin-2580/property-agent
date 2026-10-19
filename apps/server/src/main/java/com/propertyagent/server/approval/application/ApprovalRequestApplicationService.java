@@ -136,7 +136,7 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
         try {
             Instant expiresAt = Instant.now().plus(java.time.Duration.ofHours(24));
             UUID id = repository.insertWithActionType(tenantId, communityId,
-                    requesterId, requesterName,
+                    requesterId, requesterName, requesterType.name(),
                     "COLLECTION_RESUME", "serviceDispute", targetId, targetVersion, targetSummary,
                     "恢复催缴审批", "关闭争议并恢复暂停任务", payloadJson, previousRequestId,
                     expiresAt, true);
@@ -154,7 +154,7 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
         try {
             Instant expiresAt = Instant.now().plus(java.time.Duration.ofHours(24));
             UUID id = repository.insertWithActionType(tenantId, communityId,
-                    requesterId, requesterName,
+                    requesterId, requesterName, requesterType.name(),
                     "COLLECTION_LETTER_SEND", "collectionTask", targetId, targetVersion, targetSummary,
                     "催缴函发送审批", "发送正式催缴函", payloadJson, previousRequestId,
                     expiresAt, true);
@@ -176,6 +176,17 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
                 (rs, row) -> rs.getObject(1, UUID.class), tenantId, communityId, taskId,
                 targetVersion, java.sql.Timestamp.from(Instant.now()));
         return rows.stream().findFirst();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<RequesterType> findCollectionLetterRequester(UUID tenantId, UUID communityId,
+            UUID approvalRequestId) {
+        activate(tenantId, communityId);
+        return jdbc.query("SELECT requester_type FROM approval_request WHERE tenant_id=? AND community_id=? "
+                        + "AND id=? AND action_type='COLLECTION_LETTER_SEND'",
+                (rs, row) -> rs.getString(1), tenantId, communityId, approvalRequestId)
+                .stream().findFirst().map(RequesterType::valueOf);
     }
 
     @Transactional(readOnly = true)

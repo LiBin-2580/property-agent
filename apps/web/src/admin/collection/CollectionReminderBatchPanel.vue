@@ -56,6 +56,7 @@ const REASON_TEXT: Record<string, string> = {
   MESSAGE_NOT_CREATED: '未创建站内消息，请核对对应房屋对话后重试',
   PROCESSING_FAILED: '本项处理失败，可在确认当前状态后安全重试',
   ITEM_CONSTRAINT_FAILED: '数据约束冲突，请刷新核对后重试',
+  HUMAN_FOLLOWUP_PENDING: '业主会话待人工处理，本轮未发送；处理后可安全重试',
 }
 
 function reasonText(code: string | null) {

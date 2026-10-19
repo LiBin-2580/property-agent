@@ -121,6 +121,7 @@ public class StaffConversationCreateApplicationService {
         conversation.setControlState(Conversation.CONTROL_HUMAN_TAKEOVER);
         conversation.setProcessingState(Conversation.PROCESSING_STATE_WAITING_HUMAN);
         conversation.setHasUnreadForOwner(false);
+        conversation.setSource(Conversation.SOURCE_STAFF);
         conversation.setVersion(0L);
         conversation.setCreatedAt(now);
         conversation.setUpdatedAt(now);

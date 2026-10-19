@@ -35,6 +35,13 @@ const CONTROL_TAG: Record<string, 'info' | 'warning'> = {
   PAUSED: 'warning',
 }
 
+const SOURCE_TEXT: Record<string, string> = {
+  LEGACY: '历史会话',
+  OWNER: '业主发起',
+  STAFF: '客服发起',
+  COLLECTION_REMINDER: '系统催缴',
+}
+
 const router = useRouter()
 const auth = useAuthStore()
 const createDialogVisible = ref(false)
@@ -234,6 +241,14 @@ onMounted(load)
           <el-table-column label="房屋" prop="unitName" min-width="120">
             <template #default="{ row }">{{ row.unitName || '—' }}</template>
           </el-table-column>
+          <el-table-column label="来源" width="110">
+            <template #default="{ row }">
+              <el-tag v-if="row.source === 'COLLECTION_REMINDER'" type="warning" size="small" effect="plain">
+                系统催缴
+              </el-tag>
+              <span v-else class="source-text">{{ SOURCE_TEXT[row.source] ?? '—' }}</span>
+            </template>
+          </el-table-column>
           <el-table-column label="业务状态" width="110">
             <template #default="{ row }">
               <el-tag :type="STATUS_TAG[row.status] ?? 'info'" size="small">
@@ -243,10 +258,15 @@ onMounted(load)
           </el-table-column>
           <el-table-column label="接管状态" width="150">
             <template #default="{ row }">
-              <el-tag :type="CONTROL_TAG[row.controlState] ?? 'info'" size="small" effect="plain">
-                {{ CONTROL_TEXT[row.controlState] ?? row.controlState }}
+              <el-tag v-if="row.source === 'COLLECTION_REMINDER'" type="info" size="small" effect="plain">
+                系统通知
               </el-tag>
-              <el-tag v-if="row.agentPaused" type="warning" size="small" class="paused-tag">已暂停</el-tag>
+              <template v-else>
+                <el-tag :type="CONTROL_TAG[row.controlState] ?? 'info'" size="small" effect="plain">
+                  {{ CONTROL_TEXT[row.controlState] ?? row.controlState }}
+                </el-tag>
+                <el-tag v-if="row.agentPaused" type="warning" size="small" class="paused-tag">已暂停</el-tag>
+              </template>
             </template>
           </el-table-column>
           <el-table-column label="最近消息" min-width="220">
@@ -283,7 +303,7 @@ onMounted(load)
           <dl class="conversation-facts">
             <div><dt>会话编号</dt><dd>{{ items[0].id }}</dd></div>
             <div><dt>业务状态</dt><dd><el-tag size="small" :type="STATUS_TAG[items[0].status] ?? 'info'">{{ STATUS_TEXT[items[0].status] ?? items[0].status }}</el-tag></dd></div>
-            <div><dt>接管状态</dt><dd>{{ CONTROL_TEXT[items[0].controlState] ?? items[0].controlState }}</dd></div>
+            <div><dt>接管状态</dt><dd>{{ items[0].source === 'COLLECTION_REMINDER' ? '系统通知' : (CONTROL_TEXT[items[0].controlState] ?? items[0].controlState) }}</dd></div>
             <div><dt>最近消息</dt><dd class="conversation-message">{{ items[0].lastMessagePreview || '暂无消息内容' }}</dd></div>
             <div><dt>消息时间</dt><dd>{{ formatTime(items[0].lastMessageAt) || '—' }}</dd></div>
           </dl>

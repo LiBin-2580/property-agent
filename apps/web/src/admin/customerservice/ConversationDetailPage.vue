@@ -130,6 +130,7 @@ const showEscalationBanner = computed(
     && detail.value?.controlState === 'AGENT_ACTIVE',
 )
 const isAgent = (m: MessageResponse) => m.senderType === 'AGENT'
+const isSystem = (m: MessageResponse) => m.senderType === 'SYSTEM'
 
 const PROCESSING_STATE_TEXT: Record<string, string> = {
   PROCESSING: '处理中',
@@ -446,11 +447,14 @@ onMounted(async () => {
               {{ STATUS_TEXT[detail.status] ?? detail.status }}
             </el-tag>
             <el-tag
-              :type="isTakeover ? 'warning' : 'info'"
+              :type="detail.source === 'COLLECTION_REMINDER' ? 'info' : (isTakeover ? 'warning' : 'info')"
               size="small"
               effect="plain"
             >
-              {{ isTakeover ? '人工接管中' : '自动处理' }}
+              {{ detail.source === 'COLLECTION_REMINDER' ? '系统通知' : (isTakeover ? '人工接管中' : '自动处理') }}
+            </el-tag>
+            <el-tag v-if="detail.source === 'COLLECTION_REMINDER'" type="warning" size="small" effect="plain">
+              系统催缴
             </el-tag>
             <!-- M4-5：processingState 标签（非 RESULT 时显示） -->
             <el-tag
@@ -471,13 +475,13 @@ onMounted(async () => {
             >
               {{ workOrderAttempt ? '恢复转单请求' : '转为工单' }}
             </el-button>
-            <el-button v-if="!isTakeover" type="warning" :loading="controlPending === 'takeover'" :disabled="controlPending !== null" @click="openTakeover">接管</el-button>
-            <el-button v-else type="info" :loading="controlPending === 'release'" :disabled="controlPending !== null" @click="submitRelease">归还</el-button>
+            <el-button v-if="detail.source !== 'COLLECTION_REMINDER' && !isTakeover" type="warning" :loading="controlPending === 'takeover'" :disabled="controlPending !== null" @click="openTakeover">接管</el-button>
+            <el-button v-else-if="detail.source !== 'COLLECTION_REMINDER'" type="info" :loading="controlPending === 'release'" :disabled="controlPending !== null" @click="submitRelease">归还</el-button>
           </div>
         </div>
 
         <el-alert
-          v-if="showEscalationBanner"
+          v-if="showEscalationBanner && detail.source !== 'COLLECTION_REMINDER'"
           class="escalation-banner"
           type="info"
           :closable="false"
@@ -487,7 +491,7 @@ onMounted(async () => {
         />
 
         <el-alert
-          v-if="isTakeover"
+          v-if="isTakeover && detail.source !== 'COLLECTION_REMINDER'"
           class="takeover-banner"
           type="warning"
           :closable="false"
@@ -531,6 +535,7 @@ onMounted(async () => {
               <div class="bubble-meta">
                 <!-- M4-5：Agent 消息标识 -->
                 <span v-if="isAgent(message)" class="sender-name">客服 Agent</span>
+                <span v-else-if="isSystem(message)" class="sender-name">系统通知</span>
                 <span v-else class="sender-name">{{ message.senderName }}</span>
                 <el-tag v-if="isAgent(message) && message.kind" size="small" effect="plain" type="info">
                   {{ message.kind === 'ANSWER' ? '回答' : '追问' }}

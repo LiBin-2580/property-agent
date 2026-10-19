@@ -51,4 +51,12 @@ public interface ApprovalRequestService {
     int invalidatePendingByTargetIds(UUID tenantId, java.util.List<UUID> targetIds, String reason);
 
     int invalidatePendingCollectionLetterSend(UUID tenantId, UUID communityId, UUID taskId, String reason);
+
+    /**
+     * 读取催缴函审批的可信发起人类型（27.d-S1 D30 来源判定）。
+     *
+     * <p>仅返回 COLLECTION_LETTER_SEND 审批；不存在或非该动作时返回空。</p>
+     */
+    java.util.Optional<RequesterType> findCollectionLetterRequester(UUID tenantId, UUID communityId,
+            UUID approvalRequestId);
 }

@@ -96,6 +96,16 @@ public class MessageSendService implements AgentMessageService {
             return handleExisting(ctx.tenantId(), record, requestHash);
         }
 
+        // 27.d-S1：系统通知会话的回复与 Worker 追加 SYSTEM 消息可能并发。回复方先以
+        // FOR NO KEY UPDATE 锁定会话并读取最新版本；通知方持锁期间回复等待，提交后
+        // 基于新 version 写入，避免消息插入后因版本冲突整体回滚而丢失业主消息。
+        // 该锁与消息外键的 KEY SHARE 兼容，不会形成 M-01 的锁顺序反转。
+        if (Conversation.SOURCE_COLLECTION_REMINDER.equals(conversation.getSource())) {
+            conversation = conversationRepository.lockByIdForNoKeyUpdate(ctx.tenantId(),
+                            conversation.getCommunityId(), conversation.getId())
+                    .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "对话不存在"));
+        }
+
         Message message = new Message();
         message.setId(UUID.randomUUID());
         message.setTenantId(ctx.tenantId());
@@ -115,6 +125,13 @@ public class MessageSendService implements AgentMessageService {
         conversation.setUpdatedAt(now);
         if (!"OWNER".equals(senderType)) {
             conversation.setHasUnreadForOwner(true);
+        }
+        // 系统催缴通知会话由人工承接：业主消息进入待人工处理；客服回复后等待业主，
+        // 不参与 Agent 自动化。
+        if (Conversation.SOURCE_COLLECTION_REMINDER.equals(conversation.getSource())) {
+            conversation.setProcessingState(Message.SENDER_OWNER.equals(senderType)
+                    ? Conversation.PROCESSING_STATE_WAITING_HUMAN
+                    : Conversation.PROCESSING_STATE_RESULT);
         }
         int rows = conversationRepository.update(conversation);
         if (rows == 0) {
@@ -206,6 +223,14 @@ public class MessageSendService implements AgentMessageService {
             return handleExisting(ctx.tenantId(), record, requestHash);
         }
 
+        // 与 send() 相同的系统通知会话串行化；Agent 回复本不应进入该来源，
+        // 这里作为二级防御避免并发版本冲突导致消息回滚。
+        if (Conversation.SOURCE_COLLECTION_REMINDER.equals(conversation.getSource())) {
+            conversation = conversationRepository.lockByIdForNoKeyUpdate(ctx.tenantId(),
+                            conversation.getCommunityId(), conversation.getId())
+                    .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND, "对话不存在"));
+        }
+
         // 按 kind 决定目标状态
         String targetStatus = "ANSWER".equals(kind)
                 ? Conversation.STATUS_WAITING_OWNER
@@ -248,6 +273,64 @@ public class MessageSendService implements AgentMessageService {
     }
 
     /**
+     * 系统催缴通知消息写入（27.d-S1）。
+     *
+     * <p>senderType 固定 SYSTEM、channel 固定 OWNER_WEB，不冒充 AGENT；消息写入后
+     * 会话置 WAITING_OWNER + RESULT 并标记业主未读。系统通知不发布
+     * MessageSentEvent，不触发客服 Agent 自动化。幂等与消息写入同事务。</p>
+     */
+    @Transactional
+    public UUID sendSystemNotification(UUID tenantId, UUID communityId, Conversation conversation,
+                                       String content, String idempotencyKey) {
+        Instant now = Instant.now();
+        idempotencyRepository.deleteExpired(now);
+
+        String requestHash = hash(conversation.getId(), Message.SENDER_SYSTEM, content);
+        IdempotencyRecord existing = idempotencyRepository.findByKey(tenantId, idempotencyKey)
+                .orElse(null);
+        if (existing != null) {
+            return handleExisting(tenantId, existing, requestHash).response().id();
+        }
+        boolean acquired = idempotencyRepository.tryInsertRunning(tenantId, idempotencyKey,
+                requestHash, now, now.plus(IDEMPOTENCY_TTL));
+        if (!acquired) {
+            IdempotencyRecord record = idempotencyRepository.findByKey(tenantId, idempotencyKey)
+                    .orElseThrow(() -> new BusinessException("TASK_IN_PROGRESS", HttpStatus.CONFLICT,
+                            "该请求正在处理中，请稍后重试"));
+            return handleExisting(tenantId, record, requestHash).response().id();
+        }
+
+        Message message = new Message();
+        message.setId(UUID.randomUUID());
+        message.setTenantId(tenantId);
+        message.setCommunityId(communityId);
+        message.setConversationId(conversation.getId());
+        message.setSenderType(Message.SENDER_SYSTEM);
+        message.setSenderId(null);
+        message.setSenderName("系统通知");
+        message.setChannel(Message.CHANNEL_OWNER_WEB);
+        message.setContent(content);
+        message.setAttachmentIds(null);
+        message.setRelatedObjectIds(null);
+        message.setCreatedAt(now);
+        messageRepository.insert(message);
+
+        conversation.setStatus(Conversation.STATUS_WAITING_OWNER);
+        conversation.setProcessingState(Conversation.PROCESSING_STATE_RESULT);
+        conversation.setHasUnreadForOwner(true);
+        conversation.setUpdatedAt(now);
+        int rows = conversationRepository.update(conversation);
+        if (rows == 0) {
+            throw new BusinessException("VERSION_CONFLICT", HttpStatus.CONFLICT,
+                    "对话已被并发修改，请刷新后重试");
+        }
+
+        idempotencyRepository.complete(tenantId, idempotencyKey,
+                toJson(toResponse(message)), now);
+        return message.getId();
+    }
+
+    /**
      * 统一方法：登记条件满足时发布 MessageSentEvent（事件发布点唯一化）。
      *
      * <p>登记条件（M8 链路修复，方案 A 已确认 2026-09-03，对齐 Agent Spec §6.3）：
@@ -266,8 +349,10 @@ public class MessageSendService implements AgentMessageService {
         boolean ownerReached = Message.SENDER_OWNER.equals(message.getSenderType());
         boolean staffBackfill = Message.SENDER_STAFF.equals(message.getSenderType())
                 && !Message.CHANNEL_OWNER_WEB.equals(channel);
+        boolean collectionNotice = Conversation.SOURCE_COLLECTION_REMINDER.equals(conversation.getSource());
         boolean shouldRegister = (ownerReached || staffBackfill)
                 && !Message.SENDER_AGENT.equals(message.getSenderType())
+                && !collectionNotice
                 && !Conversation.CONTROL_HUMAN_TAKEOVER.equals(conversation.getControlState())
                 && !automationGate.isConversationPaused(ctx.tenantId(), ctx.communityId(),
                         conversation.getId());

@@ -52,4 +52,48 @@ CR-02 前端差量与本轮完整验证仍待单独确认；当前未关闭 Bloc
 
 本 Reviewer 未重跑 Web/E2E 命令，执行结果由主任务验证记录独立归档。上述差量检查没有发现新增明确缺陷；`git diff --check` 本轮执行通过。
 
-**最终独立 Code Review：PASS；CR-01、CR-02 均已关闭，Blocking 0、Major 0、Minor 0。** 此结论只覆盖实际已审代码与修复，不代替完整 verify/security 门禁、真实外部渠道验证、负责人功能/视觉验收或 Phase 6 关闭。本轮终点仍为待负责人验收，不授予 Commit/Push/PR/Merge 权限。
+**最终独立 Code Review：PASS；CR-01、CR-02 均已关闭，Blocking 0、Major 0、Minor 0。** 此结论只覆盖实际已审代码与修复，不代替完整 verify/security 门禁、真实外部渠道验证、负责人功能/视觉验收或 Phase 6 关闭。该次审查完成时仍待负责人验收，且当时未获 Commit/Push/PR/Merge 授权；负责人后于 2026-10-19 确认验收通过，Git 交付记录见当前 Roadmap。
+
+## 接手修复轮差量 Review（2026-10-18）
+
+原开发会话额度耗尽后，接手者在同一工作区继续完成失败测试修复、完整门禁和交付记录。交付前对当前真实 diff 重新做了一次独立差量审查，重点覆盖 V33/回滚、收件房屋、消息 ID、重试防重、审计/RLS/事务和既有催缴回归。
+
+### 新发现 M-01 Major：跨任务 businessKey 节点复用不一致
+
+**位置**：`CollectionReminderBatchService.processOne` 原按 `taskId+stage` 查旧提醒，而公共 `prepareReminder` 先按 `businessKey`（bill+stage）查找。
+
+**可达场景**：缴费冲销/更正可把账单从 `PAID` 退回 `CONFIRMED_UNPAID`（`BillingApplicationService` 调整路径）；`BillingEventListener` 只把旧任务置 `COMPLETED/CANCELLED`，保留提醒。每日扫描随后可为同一账单重建任务，节点 businessKey 不变。此时批次会把已 `SENT/SKIPPED` 的旧节点误记为 `FAILED/MESSAGE_NOT_CREATED`；若旧节点为 `FAILED/PENDING`，还可能发送旧欠费金额正文。
+
+**修复**：`processOne` 改为与每日扫描一致，先按可信 `tenant + businessKey` 查节点提醒（找不到再回落 `taskId+stage`）；刷新正文时使用提醒自身所属 task 作为条件；D30 成功后也按 businessKey 回查 reminderId。新增真实 PostgreSQL 回归：
+
+- `completedTaskNodeIsNotResentWhenSameBillGetsANewTask`：旧任务 `SENT`、同账单新任务再批量 → `SKIPPED/NODE_ALREADY_PROCESSED`，消息仍 1 条。
+- `failedReminderFromCompletedTaskIsRefreshedForNewTaskBeforeSending`：旧任务 `FAILED`、部分缴费至 500、同账单新任务再批量 → 复用原 reminderId，提醒与消息正文为 500.00，不出现 1000.00。
+- `conversationForAnotherUnitOfSameOwnerIsNotUsed`：同业主另一房屋有对话、本房屋无对话 → `FAILED/MESSAGE_NOT_CREATED`，不误用其他房屋对话。
+
+### M-01 延伸：D30 跨任务草稿审批不可执行（同轮关闭）
+
+复核 M-01 时发现同一根因的 D30 分支：旧任务 stage=30 的提醒为 `FAILED/RETRY/PENDING` 时，新批次会复用该节点并为其创建新审批，但 `CollectionLetterSendExecutor` 只按当前任务 `taskId+stage` 找草稿，导致审批永远无法执行。修复：执行器在 `taskId+stage` 未命中时按同一 `bill+stage` businessKey 回落查找 `DRAFT_LETTER`；正常单任务路径仍走原精确查询。新增 `failedD30DraftFromCompletedTaskRemainsApprovableByNewTask`：旧任务草稿节点失败并终态、同账单新任务再批量 → 新审批可批准并实际发送，提醒保持唯一。批量集成 28/28、CollectionIntegrationTest 70/70 通过。
+
+### 其他 Minor 处置
+
+- 主 `MigrationTest` 补 V33 两表存在、FORCE RLS、批项唯一索引与任务复合 FK 断言。
+- V33 结果 CHECK 收紧：`SENT` 必须有 stage/提醒/消息且无审批；`AWAITING_APPROVAL` 仅 stage=30 且无消息；`PENDING` 不得提前写入结果。
+- 前端补 `ITEM_CONSTRAINT_FAILED` 原因码文案。
+- 删除 E2E 中引用未声明变量的重复 `holdBatchDetail` 死代码。
+- 未处置但记录：`CollectionLetterSendExecutor` 既有异常文本拼接（不在本轮 diff）；通用 FailedTask 重试对 `INTERRUPTED` 批次为空操作，正确入口是批次页“安全重试”。
+
+**差量结论：M-01 已关闭；Blocking 0、Major 0；Minor 已处置或记录。** 完整 verify/security 与负责人人工验收结论单独记录，不因本 PASS 自动关闭 Phase 6。
+
+## M-01 修复后的独立差量复审（2026-10-18）
+
+独立 Reviewer 对 M-01/D30 修复及新增回归做只读复审，结论 **Blocking 0、Major 0，可进入负责人功能/视觉人工验收**。复审提出的 7 个 Minor 处置如下：
+
+- m-01（businessKey 优先可能忽略当前任务自己的非模板键终态提醒）：已改为同时读取当前任务 `taskId+stage` 与 businessKey 提醒；当前任务为 `SENT/SKIPPED/SENDING/DRAFT_LETTER` 时优先按终态/进行中处理。
+- m-02（跨任务 `DRAFT_LETTER` + 旧审批 PENDING 时新任务保守跳过）：符合“不自动复活已拒绝/过期审批”的既有产品规则，保留并记录，不改变语义。
+- m-03（V33 新 CHECK 缺少直接迁移断言）：`CollectionReminderBatchMigrationTest` 补 SENT+approval、SENT 缺 stage、AWAITING+message、PENDING+reminder 四个定向 `23514` 断言。
+- m-04（执行器 `execute` 未复查账单）：已改为 `billInfo` 为空直接 `STATE_CONFLICT`，再查草稿。
+- m-05（测试强度）：跨任务 1/7/15 与 D30 用例补“消息不含旧金额”断言；D30 用例改为旧草稿 1000、部分缴费 500 后批准，断言消息为 500 且不含 1000。
+- m-06（每日扫描 1/7/15 失败提醒不刷新正文）：既有问题，非本差量引入；记录为后续独立修复，不阻塞 27.d 人工验收。
+- m-07（执行器异常文本拼接）：既有问题，记录为后续独立修复。
+
+**复审结论：Blocking 0、Major 0；可进入负责人功能/视觉人工验收。** 最终完整 verify/security 结果见 [verification.md](verification.md)。

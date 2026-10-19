@@ -23,4 +23,18 @@ public interface CollectionNotificationPort {
      */
     UUID sendOwnerReminder(UUID tenantId, UUID communityId, UUID ownerAccountId,
                            UUID unitId, String content, String businessKey);
+
+    /**
+     * 写入系统催缴通知（27.d-S1）：只复用或创建 source=COLLECTION_REMINDER 的专用会话。
+     *
+     * <p>异常向上抛出，由调用方事务整体回滚；人工待处理时返回
+     * {@link Delivery.Outcome#HUMAN_FOLLOWUP_PENDING} 且不写消息。</p>
+     */
+    Delivery sendCollectionNotification(UUID tenantId, UUID communityId, UUID ownerAccountId,
+                                        UUID unitId, String content, String businessKey,
+                                        com.propertyagent.server.customerservice.api.SystemNotificationOrigin origin);
+
+    record Delivery(UUID conversationId, UUID messageId, Outcome outcome) {
+        public enum Outcome { SENT, HUMAN_FOLLOWUP_PENDING }
+    }
 }

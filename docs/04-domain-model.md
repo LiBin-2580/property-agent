@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 领域模型
 status: Active
-version: 1.1.26
+version: 1.1.27
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-10-16
+last_updated: 2026-10-18
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 领域实体、关系与术语
@@ -119,6 +119,8 @@ related_documents:
 Conversation 底层控制状态独立记录：`AGENT_ACTIVE ↔ HUMAN_TAKEOVER`。控制事件记录真实状态转换；**初始化例外（B04-D31）**：员工新建会话在同一事务内追加一条 `HUMAN_TAKEOVER → HUMAN_TAKEOVER` 初始化控制事实（操作人为创建员工，原因为固定初始化标识），该事实仅表示会话以人工接管态初始化，不是真实状态转换，不得伪造 `AGENT_ACTIVE` 前态；除该初始化场景外不允许 `state_from = state_to`。`AgentControl` 的暂停状态是叠加事实，不覆盖底层状态；客服 Agent scope、Owner scope 或 Conversation scope 任一适用范围处于 `PAUSED`，该 Conversation 的有效 `agentPaused` 即为 true。客服管理列表/统计的 `controlState=PAUSED` 筛选按有效暂停判断，响应分别返回底层 `controlState` 与 `agentPaused`。人工接管或任一适用范围暂停时，Agent 不得执行该范围内写操作。`humanTakeoverCount` 等统计按 Conversation 当前底层控制状态计算，不按控制事件行数计算。
 
 **23.b 四字段初态（B04-D32 已批准，2026-10-09）**：员工新建会话创建事务显式初始化 `processingState=WAITING_HUMAN`、`hasUnreadForOwner=false`，与 `WAITING_STAFF`/`HUMAN_TAKEOVER` 四字段一起提交（不沿数据库默认 RESULT 或员工发送路径置 true）；首条 STAFF 消息为线下诉求补录，不是发给业主的新答复，不产生未读或 AgentRun。processingState 表示等待人工，不证明 Agent 曾转交；后续真实 STAFF/AGENT 回复及业主已读沿现有规则，不追改历史会话。管理/业主详情返回实际 WAITING_HUMAN，默认 RESULT 不得代替显式赋值；新会话无 OWNER 入站时不进入 07.b 日期 cohort。小程序 WAITING_HUMAN 误导性文案"Agent 已转人工"按 **B04-D33** 改为中性"等待物业人员处理"，纳入 23.b 实施范围并补定向测试（本轮只改文档，不改小程序代码）。
+
+**27.d-S1 系统催缴通知会话（B05 Phase 6）**：Conversation 增加持久来源 `source`（`LEGACY/OWNER/STAFF/COLLECTION_REMINDER`）。批量催缴与批量来源的 D30 催缴函审批使用 `COLLECTION_REMINDER` 专用会话：按 `tenant/community/owner/unit` 唯一，不得复用普通客服会话或 `unit_id IS NULL` 的通用会话。新建通知会话为 `WAITING_OWNER + RESULT`，系统通知以 `SYSTEM + OWNER_WEB` 写入；业主回复后转 `OPEN + WAITING_HUMAN`，进入人工处理且不登记 AgentRun。既有 `OPEN/WAITING_STAFF` 视为人工待处理，本轮自动通知保守跳过（节点保持可重试失败）。`RESOLVED` 专用会话可在合法催缴时重激活为 `WAITING_OWNER + RESULT` 并记录 `COLLECTION_NOTIFICATION_CONVERSATION_REOPENED` 审计；首次创建来源（批次项或审批）不因重激活被覆盖。每日扫描、Agent Tool 与扫描来源 D30 仍只复用既有会话，不创建通知会话。
 
 ### `STATE-NOT-001` 业主站内公告批次
 
@@ -274,6 +276,7 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 21. `INV-021`：客服转单经人工公开workorder.api.ManualWorkOrderCreationPort，不复用Agent入口。Conversation 1:N 来源关系，每工单至多一来源、每Message至多一工单；Source Message仅本会话OWNER/STAFF。四字段保持B01后端入参语义：unitId为UUID标准文本，category可省略（内部null）、显式JSON null拒绝400、空串与省略不同；description/contactPhone按校验后的原始入参保存并参与固定JSON数组SHA-256，Backend不新增trim，UI沿用B01 trim。 按[23.c 唯一分支决策表](../tasks/completed/P016-B04-23c-conversation-to-work-order.md#43-唯一分支决策表d2)依序执行：所有请求先校验当前身份/角色/可信双域及对象可见性；未过期同作用域同Key异载荷优先409 IDEMPOTENCY_CONFLICT，同载荷重放首次成功快照（会话状态、Owner停用或绑定变化不阻断，但不可豁免当前访问门禁）。新Key/过期Key先检查OPEN/WAITING_STAFF，否则409 STATE_CONFLICT；再检查本会话OWNER/STAFF源及既有工单可见性；同源四字段不同409 DUPLICATE_KEY先于当前资格检查，同字段或无来源再校验ACTIVE Owner、当前有效绑定及会话Unit匹配，有会话Unit须相等、无Unit仅允许该Owner有效绑定房屋。资格失败统一安全404 NOT_FOUND；同字段资格通过返回已有工单，无来源资格通过才创建。 来源实体物理载体为workorder持有的conversation_work_order_source，保存版本1首次四字段hash且禁止普通UPDATE/DELETE；24h幂等清理不删来源。复合FK/CHECK/唯一/FORCE RLS约束双域、消息归属/发送方及关系基数，可变Owner/绑定/状态资格由服务端持锁证明。工单/来源/成功Audit及同步副作用统一事务；完整模型见System Design §8.4。
 22. `INV-022`：单次知识文件导入至多创建一条 DRAFT KnowledgeArticle 和对应来源元数据；上传永不自动发布或覆盖已有条目，只有人工显式发布的内容可进入 Agent 检索。原件自 DRAFT 创建时间起保留 90 天后删除，非敏感来源元数据与审计保留；正文不得进入 AuditEvent 或应用日志。当前仅 ROLE-001 可信演示文件入口，不集成恶意软件扫描；格式校验与资源限制不能替代扫描，也不允许公开生产上传。首期优先同步；来源/处理凭据、进程限制和清理恢复物理模型待冻结与 Review，不引入完整异步任务状态机。
 23. `INV-023`：客服/知识分析只聚合有持久事实支撑的记录。客服首响样本按上海时区 Conversation 最早 OWNER 入站消息的日期归组；只计入 `asOf` 前已发生的首条人工 STAFF 回复，回复跨日时仍回填至来源消息日期，排除 AGENT。首响以中位数汇总并返回样本数；B04 的 Intent 主题指标单独显示 unavailable，不阻断其他统计。11.b Phase 3 于 2026-10-08 批准搜索优先：热门文章/主题分析 operation、命中率、检索遥测和历史引用回填 Deferred，热门区仅 ROLE-001 明确 unavailable。原热门需求并未实现；未来恢复须证明最终回复关联、完整持久引用、引用时 PUBLISHED 与分类时态，不得从当前文章状态或不完整发布事件反推。任何分析不得推断、补造或以部分排行/0冒充可靠事实；聚合不暴露原始检索词、业主/会话/消息标识或正文，也不引入客服个人排名。不新增实体/状态/写操作。
+24. `INV-024`：系统催缴通知会话只允许由可信批量来源创建：批量项（batchId+itemId）或 STAFF 发起且批次项 `approval_id` 匹配的 D30 审批（approvalId）。每日扫描、Agent Tool 与扫描来源审批不得创建专用会话。每个 Tenant/Community/Owner/Unit 最多一个 `COLLECTION_REMINDER` 会话；系统通知消息必须 `SYSTEM + OWNER_WEB`，不得冒充 AGENT；系统通知与专用会话中的业主回复均不得登记客服 AgentRun。会话、SYSTEM 消息、提醒状态、批次项与审计同事务提交；严格批量路径的消息/审计异常整体回滚后由外层独立记录失败，不得留下孤立会话或虚假 SENT。
 
 ## 7. 幂等、并发与审计
 
@@ -374,3 +377,11 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 ## 14.b 收款趋势读取口径（2026-10-13）
 
 按 Payment.paid_at 的 Asia/Shanghai 自然月统计原始 Payment.amount，一笔多账单分配只计一次。先按 payment_id 合计同 Tenant/Community 的 PaymentAdjustment.amount，再计算当前净额（原始金额减全部 REVERSAL/CORRECTION）；调整归原 Payment 的月份/method，不表示调整月份现金流或历史月末值。时间范围为首月月初（含）至末月下一月月初（不含），最多十二个月；金额使用十进制定点计算。使用服务端可信角色/双域与 FORCE RLS，不接受客户端 Tenant/Community。账期应缴/实缴/取消/未到期沿用 FR-BILL-014，单次只读事务使用同一 PostgreSQL REPEATABLE READ 快照。无 Schema/状态机/写权限变更。
+
+## 27.d 批次与提醒不变量（2026-10-18）
+
+- 批次是既有提醒/审批的编排记录，不新增催缴任务状态或第二套发送链。仅 ROLE-003 发起、读取和重试；双域与FORCE RLS保护批次及项，复合外键保证批次/任务同域。
+- 批次 RUNNING → COMPLETED | INTERRUPTED；COMPLETED仅表示无PENDING，不表示全部发送。逐项 PENDING → SENT | AWAITING_APPROVAL | SKIPPED | FAILED，SENT必须取得现有站内消息ID；AWAITING_APPROVAL不是发送成功。批次终态与逐项审计准确归属原发起人。
+- 每项登记时固定账单上海自然日最高到期节点1/7/15/30，锁内执行时重新校验；节点已变化则跳过，不改成另一个节点。PAUSED/未关闭争议/结清/终态不得发送。已SENT/SKIPPED不补发，D30只建或复用草稿及PENDING L2审批，不复活拒绝/过期审批。
+- 幂等空间包含双域/发起人/操作版本，规范化去重排序taskIds。同键异请求409，同键重放返回原批次。逐项独立事务，经billing公开端口先锁账单行再取房屋锁并重读任务/争议，防止并发缴清/取消后发送或覆盖任务终态；房屋锁与扫描/Agent/跳过/审批共用。精确匹配同双域、同业主及同房屋的现有对话，无匹配则失败。消息、提醒、项结果及审计原子提交；人工批次审批来源为STAFF及真实发起人。
+- retry建立关联父批的新批，仅复制FAILED及INTERRUPTED的PENDING，保留原节点，旧批结果不改。并发retry仍受节点防重保护。记录只含ID/节点/安全原因码，不复制消息正文或原始异常。

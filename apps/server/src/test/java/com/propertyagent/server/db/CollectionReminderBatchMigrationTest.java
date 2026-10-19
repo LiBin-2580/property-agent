@@ -72,7 +72,7 @@ class CollectionReminderBatchMigrationTest {
 
     @Test
     void incrementalUpgradePreservesExistingTaskAndEnablesForceRls() throws SQLException {
-        assertEquals(1, incrementalCount, "V32之后仅执行本轮V33");
+        assertEquals(2, incrementalCount, "V32之后执行本轮V33与V34");
         try (Connection connection = admin()) {
             assertEquals(1, scalar(connection, "SELECT count(*) FROM collection_task WHERE id=? "
                     + "AND current_stage=7 AND source='MANUAL' AND status='ACTIVE'", TASK));
@@ -149,6 +149,27 @@ class CollectionReminderBatchMigrationTest {
             }
             assertEquals(1, execute(connection, "UPDATE collection_reminder_batch_item SET status='SKIPPED',"
                     + "reason_code='TASK_PAUSED',processed_at=now() WHERE batch_id=?", batch));
+            UUID reminder = UUID.randomUUID();
+            UUID message = UUID.randomUUID();
+            UUID approval = UUID.randomUUID();
+            assertEquals("23514", assertThrows(SQLException.class, () -> execute(connection,
+                    "UPDATE collection_reminder_batch_item SET status='SENT',stage=7,reminder_id=?,message_id=?,"
+                            + "approval_id=?,processed_at=now() WHERE batch_id=?",
+                    reminder, message, approval, batch)).getSQLState(), "SENT不得携带审批ID");
+            assertEquals("23514", assertThrows(SQLException.class, () -> execute(connection,
+                    "UPDATE collection_reminder_batch_item SET status='SENT',stage=NULL,reminder_id=?,message_id=?,"
+                            + "processed_at=now() WHERE batch_id=?",
+                    reminder, message, batch)).getSQLState(), "SENT必须带stage");
+            assertEquals("23514", assertThrows(SQLException.class, () -> execute(connection,
+                    "UPDATE collection_reminder_batch_item SET status='AWAITING_APPROVAL',stage=30,reminder_id=?,"
+                            + "approval_id=?,message_id=?,processed_at=now() WHERE batch_id=?",
+                    reminder, approval, message, batch)).getSQLState(), "AWAITING_APPROVAL不得携带消息ID");
+            assertEquals(1, execute(connection, "UPDATE collection_reminder_batch_item SET status='PENDING',stage=7,"
+                    + "reason_code=NULL,processed_at=NULL,reminder_id=NULL,approval_id=NULL,message_id=NULL WHERE batch_id=?",
+                    batch));
+            assertEquals("23514", assertThrows(SQLException.class, () -> execute(connection,
+                    "UPDATE collection_reminder_batch_item SET reminder_id=? WHERE batch_id=?",
+                    reminder, batch)).getSQLState(), "PENDING不得提前写结果ID");
             assertEquals("23514", assertThrows(SQLException.class, () -> execute(connection,
                     "UPDATE collection_reminder_batch SET status='COMPLETED' WHERE id=?", batch)).getSQLState());
         }

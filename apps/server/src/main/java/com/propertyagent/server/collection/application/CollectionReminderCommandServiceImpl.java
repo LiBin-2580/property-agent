@@ -7,6 +7,7 @@ import com.propertyagent.server.collection.domain.CollectionReminder;
 import com.propertyagent.server.collection.repository.CollectionReminderRepository;
 import com.propertyagent.server.collection.repository.CollectionTaskRepository;
 import com.propertyagent.server.collection.repository.ServiceDisputeRepository;
+import com.propertyagent.server.customerservice.api.SystemNotificationOrigin;
 import com.propertyagent.server.shared.BusinessException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -127,6 +128,23 @@ public class CollectionReminderCommandServiceImpl implements CollectionReminderC
     public UUID claimAndSend(UUID tenantId, UUID communityId,
                               UUID reminderId,
                               UUID ownerAccountId, UUID unitId) {
+        return claimAndSend(tenantId, communityId, reminderId, ownerAccountId, unitId,
+                SendPolicy.EXISTING_ONLY, null).messageId();
+    }
+
+    @Override
+    @Transactional
+    public ReminderSendResult claimAndSend(UUID tenantId, UUID communityId,
+                              UUID reminderId,
+                              UUID ownerAccountId, UUID unitId,
+                              SendPolicy policy,
+                              SystemNotificationOrigin origin) {
+        if (policy == null) {
+            policy = SendPolicy.EXISTING_ONLY;
+        }
+        if (policy == SendPolicy.AUTO_CREATE && origin == null) {
+            throw new IllegalArgumentException("AUTO_CREATE 必须提供可信系统通知来源");
+        }
         unitLockService.lock(tenantId, unitId);
         if (disputeRepository.findOpenByUnitId(tenantId, unitId).isPresent()) {
             throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
@@ -136,7 +154,7 @@ public class CollectionReminderCommandServiceImpl implements CollectionReminderC
         int claimed = reminderRepository.claimForSending(tenantId, reminderId);
         if (claimed == 0) {
             log.debug("提醒已被其他进程 claim 或不在可发送状态 reminderId={}", reminderId);
-            return null;
+            return ReminderSendResult.failed("NOT_CLAIMED");
         }
 
         // 2. 读取 reminder 内容
@@ -144,10 +162,26 @@ public class CollectionReminderCommandServiceImpl implements CollectionReminderC
                 .orElse(null);
         if (reminder == null) {
             log.error("claim 成功但找不到 reminder reminderId={}", reminderId);
-            return null;
+            return ReminderSendResult.failed("REMINDER_MISSING");
         }
 
-        // 3. 发送通知
+        if (policy == SendPolicy.AUTO_CREATE) {
+            // 严格路径：异常向上抛出，由调用方整体回滚；人工待处理时保守跳过。
+            CollectionNotificationPort.Delivery delivery = notificationPort.sendCollectionNotification(
+                    tenantId, communityId, ownerAccountId, unitId,
+                    reminder.getContent(), reminder.getBusinessKey(), origin);
+            if (delivery.messageId() == null) {
+                completeOrFail(tenantId, reminderId, CollectionReminder.STATUS_FAILED, null,
+                        "HUMAN_FOLLOWUP_PENDING");
+                log.info("系统通知保守跳过 reminderId={} reason=HUMAN_FOLLOWUP_PENDING", reminderId);
+                return ReminderSendResult.failed("HUMAN_FOLLOWUP_PENDING");
+            }
+            completeOrFail(tenantId, reminderId, CollectionReminder.STATUS_SENT, Instant.now(), null);
+            log.info("系统通知发送成功 reminderId={} messageId={}", reminderId, delivery.messageId());
+            return ReminderSendResult.sent(delivery.messageId());
+        }
+
+        // 3. 既有路径：无对话/发送异常落 FAILED，保持扫描与 Agent 的旧语义。
         UUID messageId = null;
         String skipReason = null;
         try {
@@ -165,16 +199,21 @@ public class CollectionReminderCommandServiceImpl implements CollectionReminderC
 
         // 4. SENDING → SENT/FAILED
         if (messageId != null) {
-            reminderRepository.completeSending(tenantId, reminderId,
-                    CollectionReminder.STATUS_SENT, Instant.now(), null);
+            completeOrFail(tenantId, reminderId, CollectionReminder.STATUS_SENT, Instant.now(), null);
             log.info("提醒发送成功 reminderId={} messageId={}", reminderId, messageId);
-        } else {
-            reminderRepository.completeSending(tenantId, reminderId,
-                    CollectionReminder.STATUS_FAILED, null, skipReason);
-            log.info("提醒发送失败 reminderId={} reason={}", reminderId, skipReason);
+            return ReminderSendResult.sent(messageId);
         }
+        completeOrFail(tenantId, reminderId, CollectionReminder.STATUS_FAILED, null, skipReason);
+        log.info("提醒发送失败 reminderId={} reason={}", reminderId, skipReason);
+        return ReminderSendResult.failed("MESSAGE_NOT_CREATED");
+    }
 
-        return messageId;
+    /** 消息与提醒状态必须同生共死：状态未按预期更新时回滚整个事务。 */
+    private void completeOrFail(UUID tenantId, UUID reminderId, String targetStatus,
+            Instant sentAt, String skipReason) {
+        if (reminderRepository.completeSending(tenantId, reminderId, targetStatus, sentAt, skipReason) != 1) {
+            throw new IllegalStateException("COLLECTION_REMINDER_STATUS_CHANGED");
+        }
     }
 
     @Override

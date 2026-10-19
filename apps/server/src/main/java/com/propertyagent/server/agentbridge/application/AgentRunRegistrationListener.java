@@ -4,6 +4,7 @@ import com.propertyagent.server.agentbridge.api.AgentControlQueryService;
 import com.propertyagent.server.agentbridge.api.AgentRunRegistrationService;
 import com.propertyagent.server.agentbridge.api.ScopeType;
 import com.propertyagent.server.agentbridge.domain.AgentRun;
+import com.propertyagent.server.customerservice.api.ConversationAutomationEligibility;
 import com.propertyagent.server.customerservice.api.ConversationProcessingStateUpdater;
 import com.propertyagent.server.customerservice.api.MessageSentEvent;
 import org.slf4j.Logger;
@@ -36,17 +37,27 @@ public class AgentRunRegistrationListener {
     private final AgentRunRegistrationService registrationService;
     private final AgentControlQueryService agentControlQueryService;
     private final ConversationProcessingStateUpdater processingStateUpdater;
+    private final ConversationAutomationEligibility automationEligibility;
 
     public AgentRunRegistrationListener(AgentRunRegistrationService registrationService,
                                         AgentControlQueryService agentControlQueryService,
-                                        ConversationProcessingStateUpdater processingStateUpdater) {
+                                        ConversationProcessingStateUpdater processingStateUpdater,
+                                        ConversationAutomationEligibility automationEligibility) {
         this.registrationService = registrationService;
         this.agentControlQueryService = agentControlQueryService;
         this.processingStateUpdater = processingStateUpdater;
+        this.automationEligibility = automationEligibility;
     }
 
     @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
     public void onMessageSent(MessageSentEvent event) {
+        // 系统催缴通知会话：不允许 Agent 自动化（27.d-S1 二级门禁）
+        if (!automationEligibility.isAgentAutomationAllowed(event.tenantId(), event.conversationId())) {
+            log.info("agent_run_register_skipped_source tenantId={} conversationId={} messageId={}",
+                    event.tenantId(), event.conversationId(), event.messageId());
+            return;
+        }
+
         // 对话级暂停：不登记、不置 PROCESSING（P006 假设 4、AC-008）
         if (agentControlQueryService.isPaused(ScopeType.CONVERSATION, event.conversationId())) {
             log.info("agent_run_register_skipped_paused tenantId={} conversationId={} messageId={}",

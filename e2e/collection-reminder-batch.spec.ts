@@ -108,7 +108,6 @@ async function setup(page: Page, role = 'ROLE-003') {
     submissions, retries,
     abortNextSubmit: () => { abortFirstSubmit = true },
     abortNextRetry: () => { failNextRetry = true },
-    holdBatchDetail: () => { holdDetail = true },
     runBatchThenComplete: () => { completeAfterPoll = true },
     includeApprovalDetail: () => { includeApproval = true },
     holdBatchDetail: () => { holdNextDetail = true },

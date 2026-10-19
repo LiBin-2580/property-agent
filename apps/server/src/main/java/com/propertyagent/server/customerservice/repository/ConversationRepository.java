@@ -22,6 +22,15 @@ public interface ConversationRepository {
     Optional<Conversation> lockByIdInCommunity(UUID tenantId, UUID communityId, UUID conversationId);
 
     /**
+     * 27.d-S1 回复串行化：以 FOR NO KEY UPDATE 锁定会话并读取最新版本。
+     *
+     * <p>系统通知路径同样使用 FOR NO KEY UPDATE，二者互斥但都与消息外键的
+     * KEY SHARE 兼容；回复方先等通知事务提交，再基于最新 version 写入，
+     * 避免“消息已插入但版本冲突回滚”导致业主消息丢失。</p>
+     */
+    Optional<Conversation> lockByIdForNoKeyUpdate(UUID tenantId, UUID communityId, UUID conversationId);
+
+    /**
      * 按 conversationId 查询（selectList 纪律，P006-M4-2 ConversationContextQueryService 用）。
      *
      * @param tenantId       租户 ID

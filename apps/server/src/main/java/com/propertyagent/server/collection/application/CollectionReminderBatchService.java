@@ -15,7 +15,8 @@ import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
 import com.propertyagent.server.workflow.api.TaskEnqueueService;
 import org.springframework.dao.DataAccessException;
-import org.springframework.http.HttpStatus;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -40,6 +41,7 @@ import java.util.UUID;
 /** 批量催缴的持久化受理与逐项执行；发送仍通过公共催缴命令服务。 */
 @Service
 public class CollectionReminderBatchService {
+    private static final Logger log = LoggerFactory.getLogger(CollectionReminderBatchService.class);
     public static final String TASK_TYPE = "collection_reminder_batch";
     private static final int MAX_ITEMS = 100;
     private static final ZoneId SHANGHAI = ZoneId.of("Asia/Shanghai");
@@ -173,6 +175,8 @@ public class CollectionReminderBatchService {
             } catch (DataAccessException infrastructureFailure) {
                 throw infrastructureFailure;
             } catch (RuntimeException itemFailure) {
+                log.warn("批量催缴项处理失败 batchId={} taskId={} errorType={}", batchId, taskId,
+                        itemFailure.getClass().getSimpleName());
                 itemTransactions.executeWithoutResult(status -> failItemSafely(
                         tenantId, communityId, batchId, taskId, "PROCESSING_FAILED"));
             }
@@ -205,12 +209,13 @@ public class CollectionReminderBatchService {
 
     private void processOne(UUID tenantId, UUID communityId, UUID batchId, UUID taskId) {
         scope(tenantId, communityId);
-        List<ItemLock> rows = jdbc.query("SELECT i.stage,i.status,b.created_by FROM collection_reminder_batch_item i "
+        List<ItemLock> rows = jdbc.query("SELECT i.id,i.stage,i.status,b.created_by FROM collection_reminder_batch_item i "
                         + "JOIN collection_reminder_batch b ON b.tenant_id=i.tenant_id AND b.community_id=i.community_id "
                         + "AND b.id=i.batch_id WHERE i.tenant_id=? AND i.community_id=? AND i.batch_id=? "
                         + "AND i.task_id=? AND b.status='RUNNING' AND i.status='PENDING' FOR UPDATE OF i",
-                (rs, row) -> new ItemLock((Integer) rs.getObject("stage"), rs.getString("status"),
-                        rs.getObject("created_by", UUID.class)), tenantId, communityId, batchId, taskId);
+                (rs, row) -> new ItemLock(rs.getObject("id", UUID.class), (Integer) rs.getObject("stage"),
+                        rs.getString("status"), rs.getObject("created_by", UUID.class)),
+                tenantId, communityId, batchId, taskId);
         if (rows.isEmpty()) return;
         ItemLock item = rows.get(0);
         CollectionTask initial = taskRepository.findById(tenantId, taskId).orElseThrow(CollectionReminderBatchService::notFound);
@@ -246,7 +251,15 @@ public class CollectionReminderBatchService {
             return;
         }
         int stage = item.stage();
-        Optional<CollectionReminder> oldReminder = reminderRepository.findByTaskIdAndStage(tenantId, taskId, stage);
+        // 节点以 bill+stage 的 businessKey 防重：账单冲销后重建任务时仍复用同一节点，不重复发送。
+        // 当前任务自己的终态/进行中提醒优先，避免被旧任务的可重试节点覆盖。
+        String businessKey = templates.businessKey(tenantId, bill, stage);
+        Optional<CollectionReminder> byTask = reminderRepository.findByTaskIdAndStage(tenantId, taskId, stage);
+        Optional<CollectionReminder> byKey = reminderRepository.findByBusinessKey(tenantId, businessKey);
+        Optional<CollectionReminder> oldReminder = byKey;
+        if (byTask.isPresent() && (isTerminalOrInProgress(byTask.get()) || byKey.isEmpty())) {
+            oldReminder = byTask;
+        }
         if (oldReminder.isPresent()) {
             CollectionReminder reminder = oldReminder.get();
             switch (reminder.getStatus()) {
@@ -284,7 +297,6 @@ public class CollectionReminderBatchService {
                     oldReminder.map(CollectionReminder::getId).orElse(null), null, null, item.createdBy());
             return;
         }
-        String businessKey = templates.businessKey(tenantId, bill, stage);
         if (stage == 30) {
             task.setCurrentStage(stage);
             task.setUpdatedAt(Instant.now());
@@ -295,7 +307,8 @@ public class CollectionReminderBatchService {
                     advanced.getVersion(), stage, templates.templateId(stage), templates.content(stage, bill),
                     businessKey, "催缴函草稿 billId=" + bill.billId(), ApprovalRequestService.RequesterType.STAFF,
                     item.createdBy(), "财务人员");
-            UUID reminderId = reminderRepository.findByTaskIdAndStage(tenantId, taskId, stage)
+            UUID reminderId = reminderRepository.findByBusinessKey(tenantId, businessKey)
+                    .or(() -> reminderRepository.findByTaskIdAndStage(tenantId, taskId, stage))
                     .map(CollectionReminder::getId).orElseThrow(() -> new IllegalStateException("COLLECTION_REMINDER_MISSING"));
             finishItem(tenantId, communityId, batchId, taskId, stage, "AWAITING_APPROVAL", null,
                     reminderId, approvalId, null, item.createdBy());
@@ -305,17 +318,25 @@ public class CollectionReminderBatchService {
         if (oldReminder.isPresent() && (CollectionReminder.STATUS_PENDING.equals(oldReminder.get().getStatus())
                 || CollectionReminder.STATUS_FAILED.equals(oldReminder.get().getStatus())
                 || CollectionReminder.STATUS_RETRY.equals(oldReminder.get().getStatus()))) {
-            int refreshed = reminderCommands.refreshRetryableReminder(tenantId, communityId, taskId,
+            int refreshed = reminderCommands.refreshRetryableReminder(tenantId, communityId,
+                    oldReminder.get().getTaskId(),
                     oldReminder.get().getId(), oldReminder.get().getStatus(),
                     templates.templateId(stage), content, "OWNER_WEB");
             if (refreshed != 1) throw new IllegalStateException("COLLECTION_REMINDER_REFRESH_CONFLICT");
         }
         UUID reminderId = reminderCommands.prepareReminder(tenantId, communityId, taskId, stage,
                 templates.templateId(stage), content, "OWNER_WEB", businessKey);
-        UUID messageId = reminderCommands.claimAndSend(tenantId, communityId, reminderId,
-                task.getOwnerAccountId(), task.getUnitId());
+        CollectionReminderCommandService.ReminderSendResult sendResult = reminderCommands.claimAndSend(
+                tenantId, communityId, reminderId, task.getOwnerAccountId(), task.getUnitId(),
+                CollectionReminderCommandService.SendPolicy.AUTO_CREATE,
+                com.propertyagent.server.customerservice.api.SystemNotificationOrigin.batchReminder(
+                        batchId, item.id()));
+        UUID messageId = sendResult.messageId();
         if (messageId == null) {
-            finishItem(tenantId, communityId, batchId, taskId, stage, "FAILED", "MESSAGE_NOT_CREATED",
+            boolean humanFollowup = "HUMAN_FOLLOWUP_PENDING".equals(sendResult.reasonCode());
+            finishItem(tenantId, communityId, batchId, taskId, stage,
+                    humanFollowup ? "SKIPPED" : "FAILED",
+                    humanFollowup ? "HUMAN_FOLLOWUP_PENDING" : "MESSAGE_NOT_CREATED",
                     reminderId, null, null, item.createdBy());
             return;
         }
@@ -324,6 +345,13 @@ public class CollectionReminderBatchService {
         if (taskRepository.update(task) != 1) throw new IllegalStateException("COLLECTION_TASK_VERSION_CONFLICT");
         finishItem(tenantId, communityId, batchId, taskId, stage, "SENT", null,
                 reminderId, null, messageId, item.createdBy());
+    }
+
+    private static boolean isTerminalOrInProgress(CollectionReminder reminder) {
+        return CollectionReminder.STATUS_SENT.equals(reminder.getStatus())
+                || CollectionReminder.STATUS_SKIPPED.equals(reminder.getStatus())
+                || CollectionReminder.STATUS_SENDING.equals(reminder.getStatus())
+                || CollectionReminder.STATUS_DRAFT_LETTER.equals(reminder.getStatus());
     }
 
     private void finishItem(UUID tenantId, UUID communityId, UUID batchId, UUID taskId, Integer stage,
@@ -567,7 +595,7 @@ public class CollectionReminderBatchService {
     private record BatchTask(UUID taskId, Integer stage) { }
     private record BatchKey(UUID id, String requestHash) { }
     private record BatchActor(UUID createdBy, String status) { }
-    private record ItemLock(Integer stage, String status, UUID createdBy) { }
+    private record ItemLock(UUID id, Integer stage, String status, UUID createdBy) { }
     private static final class ExistingBatchException extends RuntimeException {
         private ExistingBatchException(UUID id) { super(id.toString()); }
     }

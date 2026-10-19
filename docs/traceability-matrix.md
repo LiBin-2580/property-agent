@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.55
+version: 1.1.56
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-10-16
+last_updated: 2026-10-18
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
@@ -342,3 +342,7 @@ FR-BILL-011/015、AC-053 → PAGE-COL-001 → Bill.dueDate/未缴余额与 Colle
 ## P016 B05 27.c 增量追踪（2026-10-16）
 
 FR-COL-001 增补、FR-COL-002、AC-054 → PAGE-COL-001 27.c → CollectionTask（新增 source=SCAN/MANUAL、既有状态机 STATE-COL-001 与 uq_collection_task_active 去重约束）→ createCollectionTask（仅 ROLE-003，Idempotency-Key）→ TEST-COL-27C、TEST-SEC-27C。负责人已确认仅 ROLE-003、以已逾期欠费账单为对象、来源 MANUAL、已有有效任务 409、有未关闭争议则初始 PAUSED(DISPUTE)。实现/测试/独立 Review 状态以 P016 Roadmap B05 Phase 5 为准；不扩展 27.d 批量提醒、催缴策略或 Agent 写操作。
+
+## P016 B05 27.d 增量追踪（2026-10-18）
+
+FR-COL-012/013/014、FR-COL-002/006/007/009、AC-055 → PAGE-COL-001 27.d → 既有STATE-COL-001/STATE-APR-001与V33批次/项 → submitCollectionReminderBatch/listCollectionReminderBatches/getCollectionReminderBatch/retryCollectionReminderBatch → TEST-COL-27D、TEST-SEC-27D、TEST-WEB-27D。仅ROLE-003，OWNER_WEB既有模板，最高到期节点、跨入口防重、争议暂停、D30只建草稿与逐任务L2审批、部分失败安全重试。状态以P016 Roadmap Phase 6为准；未获负责人验收前不标正式完成。

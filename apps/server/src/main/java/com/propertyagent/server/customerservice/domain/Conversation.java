@@ -28,6 +28,16 @@ public class Conversation {
     public static final String CONTROL_AGENT_ACTIVE = "AGENT_ACTIVE";
     public static final String CONTROL_HUMAN_TAKEOVER = "HUMAN_TAKEOVER";
 
+    // ==================== 会话来源（V34，27.d-S1） ====================
+    /** 迁移前的历史会话。 */
+    public static final String SOURCE_LEGACY = "LEGACY";
+    /** 业主端新建的普通会话。 */
+    public static final String SOURCE_OWNER = "OWNER";
+    /** 客服新建的普通会话。 */
+    public static final String SOURCE_STAFF = "STAFF";
+    /** 系统催缴通知专用会话；不参与 Agent 自动化。 */
+    public static final String SOURCE_COLLECTION_REMINDER = "COLLECTION_REMINDER";
+
     // ==================== Agent 处理状态常量（M4 processing_state） ====================
     public static final String PROCESSING_STATE_PROCESSING = "PROCESSING";
     public static final String PROCESSING_STATE_RESULT = "RESULT";
@@ -58,6 +68,15 @@ public class Conversation {
 
     /** 客服/Agent 消息到达时置 true，业主查看时置 false（V25）。 */
     private boolean hasUnreadForOwner;
+
+    /** 会话来源（V34）：LEGACY/OWNER/STAFF/COLLECTION_REMINDER。 */
+    private String source;
+
+    /** 系统通知首次创建来源：批量批次与项（V34，仅 COLLECTION_REMINDER）。 */
+    private UUID sourceBatchId;
+    private UUID sourceItemId;
+    /** 系统通知首次创建来源：催缴函审批（V34，仅 COLLECTION_REMINDER）。 */
+    private UUID sourceApprovalId;
 
     @Version
     private Long version;
@@ -136,6 +155,38 @@ public class Conversation {
 
     public void setHasUnreadForOwner(boolean hasUnreadForOwner) {
         this.hasUnreadForOwner = hasUnreadForOwner;
+    }
+
+    public String getSource() {
+        return source;
+    }
+
+    public void setSource(String source) {
+        this.source = source;
+    }
+
+    public UUID getSourceBatchId() {
+        return sourceBatchId;
+    }
+
+    public void setSourceBatchId(UUID sourceBatchId) {
+        this.sourceBatchId = sourceBatchId;
+    }
+
+    public UUID getSourceItemId() {
+        return sourceItemId;
+    }
+
+    public void setSourceItemId(UUID sourceItemId) {
+        this.sourceItemId = sourceItemId;
+    }
+
+    public UUID getSourceApprovalId() {
+        return sourceApprovalId;
+    }
+
+    public void setSourceApprovalId(UUID sourceApprovalId) {
+        this.sourceApprovalId = sourceApprovalId;
     }
 
     public Long getVersion() {

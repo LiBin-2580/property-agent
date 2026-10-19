@@ -123,6 +123,16 @@ public class CollectionReminderRepositoryImpl implements CollectionReminderRepos
     }
 
     @Override
+    public Optional<BatchApprovalOrigin> findBatchItemByApprovalId(UUID tenantId, UUID communityId,
+            UUID approvalId) {
+        return jdbc.query("SELECT batch_id,id FROM collection_reminder_batch_item "
+                        + "WHERE tenant_id=? AND community_id=? AND approval_id=?",
+                (rs, row) -> new BatchApprovalOrigin(rs.getObject(1, UUID.class),
+                        rs.getObject(2, UUID.class)), tenantId, communityId, approvalId)
+                .stream().findFirst();
+    }
+
+    @Override
     public int claimForSending(UUID tenantId, UUID reminderId) {
         return jdbc.update(
                 "UPDATE collection_reminder SET status='SENDING', updated_at=NOW() "

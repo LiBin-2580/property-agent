@@ -102,6 +102,7 @@ public class WorkflowTaskSourceHandler implements FailedTaskSourceHandler {
         return switch (taskType) {
             case "import_validate" -> AuditEventService.DOMAIN_PROPERTY;
             case "collection_daily_scan" -> AuditEventService.DOMAIN_COLLECTION;
+            case "collection_reminder_batch" -> AuditEventService.DOMAIN_COLLECTION;
             default -> AuditEventService.DOMAIN_OPERATIONS;
         };
     }

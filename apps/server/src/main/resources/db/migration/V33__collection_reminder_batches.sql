@@ -50,9 +50,14 @@ CREATE TABLE collection_reminder_batch_item (
             OR (status <> 'PENDING' AND processed_at IS NOT NULL)),
     CONSTRAINT ck_collection_reminder_batch_item_failure
         CHECK (status <> 'FAILED' OR reason_code IS NOT NULL),
+    -- 结果组合：SENT 必须有 stage/提醒/消息且无审批；AWAITING_APPROVAL 仅 D30 草稿审批；
+    -- PENDING 不得提前写入任何结果；SKIPPED/FAILED 必须给出稳定原因码。
     CONSTRAINT ck_collection_reminder_batch_item_result
-        CHECK ((status <> 'SENT' OR (message_id IS NOT NULL AND reminder_id IS NOT NULL))
-            AND (status <> 'AWAITING_APPROVAL' OR (approval_id IS NOT NULL AND reminder_id IS NOT NULL))
+        CHECK ((status <> 'SENT' OR (stage IS NOT NULL AND message_id IS NOT NULL AND reminder_id IS NOT NULL
+                AND approval_id IS NULL))
+            AND (status <> 'AWAITING_APPROVAL' OR (stage = 30 AND approval_id IS NOT NULL AND reminder_id IS NOT NULL
+                AND message_id IS NULL))
+            AND (status <> 'PENDING' OR (reminder_id IS NULL AND approval_id IS NULL AND message_id IS NULL))
             AND (status NOT IN ('SKIPPED', 'FAILED') OR reason_code IS NOT NULL))
 );
 

@@ -38,7 +38,7 @@ public final class ConversationResponseAssembler {
         return new ConversationSummaryResponse(conversationId, ownerName, unitName,
                 conversation.getStatus(), conversation.getControlState(),
                 lastMessage == null ? conversation.getUpdatedAt() : lastMessage.getCreatedAt(),
-                preview, agentPaused);
+                preview, agentPaused, conversation.getSource());
     }
 
     /** 客服视角详情（relatedObjects M3 恒空，契约字段保留；processingState M4-5 默认 RESULT）。 */
@@ -66,7 +66,7 @@ public final class ConversationResponseAssembler {
                 messages.stream().map(ConversationResponseAssembler::message).toList(),
                 new RelatedObjects(sources.stream().map(source -> source.workOrderId().toString()).toList(),
                         List.of(), List.of(), List.of()), workOrderSources,
-                processingState, agentPaused);
+                processingState, agentPaused, conversation.getSource());
     }
 
     /** 业主视角详情（processingState 读取列值，默认 RESULT，M3 行为不变）。 */
@@ -77,7 +77,8 @@ public final class ConversationResponseAssembler {
         }
         return new OwnerConversationResponse(conversation.getId(), conversation.getStatus(),
                 conversation.getControlState(), processingState,
-                messages.stream().map(ConversationResponseAssembler::message).toList());
+                messages.stream().map(ConversationResponseAssembler::message).toList(),
+                conversation.getSource());
     }
 
     @SuppressWarnings("unchecked")
