@@ -43,8 +43,20 @@ public interface ApprovalRequestService {
             long targetVersion, String targetSummary, String payloadJson, UUID previousRequestId,
             RequesterType requesterType, UUID requesterId, String requesterName);
 
+    /** 查找同一催缴任务版本仍有效的待审批催缴函，不跨模块暴露审批仓库。 */
+    java.util.Optional<UUID> findPendingCollectionLetterSend(UUID tenantId, UUID communityId,
+            UUID taskId, long targetVersion);
+
     /** 失效指定目标 ID 的所有待审批催缴函请求。 */
     int invalidatePendingByTargetIds(UUID tenantId, java.util.List<UUID> targetIds, String reason);
 
     int invalidatePendingCollectionLetterSend(UUID tenantId, UUID communityId, UUID taskId, String reason);
+
+    /**
+     * 读取催缴函审批的可信发起人类型（27.d-S1 D30 来源判定）。
+     *
+     * <p>仅返回 COLLECTION_LETTER_SEND 审批；不存在或非该动作时返回空。</p>
+     */
+    java.util.Optional<RequesterType> findCollectionLetterRequester(UUID tenantId, UUID communityId,
+            UUID approvalRequestId);
 }

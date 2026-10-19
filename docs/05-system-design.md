@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.1.35
+version: 1.1.36
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-10-13
+last_updated: 2026-10-18
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - V1 系统架构、模块边界与依赖方向
@@ -866,3 +866,19 @@ Blocking：
 - 2026-10-11：M1 Migration 来源追溯字段定为 `import_claim_token UUID NOT NULL`，保存成功处理代次的 `claim_token`；不依赖 24 小时清理的凭据行，保留长期追溯语义（v1.1.33）。
 
 - 2026-10-12：按负责人23.c D1～D4设计决策定向传播：规范化/历史重放唯一分支、持久回源及端口/来源/事务/清理；两项Major修订待独立复审，未授权业务编码或运行验证。
+
+## 27.d 催缴批量编排（2026-10-18）
+
+V33新增collection_reminder_batch/item保存双域批次、原发起人、规范请求哈希、父批、固定节点、逐项安全结果和消息/审批ID；两表FORCE RLS及双域复合约束，不保存消息正文，不引入额外生产依赖。资源保护每批最多100个明确任务，查询最近20批及单批全部项。批次元数据随审计保留，无新增清理周期。
+
+collection内部TaskHandler复用既有workflow.api（与daily_scan相同依赖方向），payload仅batchId/schemaVersion。登记批次/项/审计/任务同事务，逐项处理独立事务、项锁→billing公开端口账单行锁→既有房屋事务锁→任务重读，租约重领仅续PENDING。OWNER_WEB通过customerservice公开端口在同一数据库事务创建消息，禁止新增网络发送系统；发送前按锁内当前账单事实刷新尚未发送节点的确定性正文，避免部分缴费后重试沿用旧欠费金额；条件更新不得改写已发送/跳过/草稿或进行中节点。成功消息、提醒、逐项结果与审计原子提交。异常回滚后单独记录安全FAILED，基础设施错误可由既有任务恢复，耗尽后INTERRUPTED。D30复用原审批命令，不直接发送。
+
+POST受理/重试以actor+双域+操作版本命名空间及规范hash去重，ON CONFLICT/FOR UPDATE串行化；批次幂等随元数据保留。retry新建关联批次且固定原节点，只处理失败/中断未处理项。每次执行重查欠费/暂停/争议/节点资格，不跨模块直查或直写billing/customerservice内部表。
+
+## 27.d-S1 系统催缴通知会话（2026-10-18）
+
+V34为conversation增加source（LEGACY/OWNER/STAFF/COLLECTION_REMINDER）及首次创建来源列，部分唯一索引保证同Tenant/Community/Owner/Unit至多一个COLLECTION_REMINDER会话；CHECK约束拒绝未知来源、无房屋的系统通知会话及不完整来源组合。approval_request增加requester_type（历史默认SYSTEM），供D30审批执行器判断可信发起来源。
+
+customerservice新增CollectionNotificationConversationService公开端口：校验业主-房屋有效绑定→advisory xact lock（tenant/community/owner/unit）→JDBC行锁→复用/重激活/创建→SYSTEM+OWNER_WEB消息。行锁与唯一索引探测统一走JdbcTemplate（同事务刚插入的行在MyBatis selectList(... FOR UPDATE)下不可见），读取实体仍走仓储。WAITING_OWNER复用；RESOLVED重激活并审计；OPEN/WAITING_STAFF保守跳过且不写消息。消息幂等键为独立命名空间+业务键SHA-256，长度不超过idempotency_record.key(128)。
+
+collection新增SendPolicy：既有claimAndSend保持EXISTING_ONLY；批量1/7/15与批量来源D30使用AUTO_CREATE并要求SystemNotificationOrigin（batchId+itemId或approvalId）。严格路径异常向上抛出，当前项事务整体回滚后由process外层独立记录FAILED；HUMAN_FOLLOWUP_PENDING记SKIPPED并保留可重试失败节点。D30仅STAFF且批次项approval_id匹配时自动建会话；扫描来源保持只读既有会话。Agent双层门禁：MessageSendService不发布系统通知会话事件，AgentRunRegistrationListener经ConversationAutomationEligibility二次拒绝登记。

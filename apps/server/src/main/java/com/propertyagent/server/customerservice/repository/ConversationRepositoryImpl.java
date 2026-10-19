@@ -64,6 +64,16 @@ public class ConversationRepositoryImpl implements ConversationRepository {
     }
 
     @Override
+    public Optional<Conversation> lockByIdForNoKeyUpdate(UUID tenantId, UUID communityId, UUID conversationId) {
+        return conversationMapper.selectList(new LambdaQueryWrapper<Conversation>()
+                        .eq(Conversation::getTenantId, tenantId)
+                        .eq(Conversation::getCommunityId, communityId)
+                        .eq(Conversation::getId, conversationId)
+                        .last("FOR NO KEY UPDATE"))
+                .stream().findFirst();
+    }
+
+    @Override
     public List<Conversation> findByConversationId(UUID tenantId, UUID conversationId) {
         return conversationMapper.selectList(new LambdaQueryWrapper<Conversation>()
                 .eq(Conversation::getTenantId, tenantId)
@@ -134,6 +144,24 @@ public class ConversationRepositoryImpl implements ConversationRepository {
                 .eq(Conversation::getOwnerAccountId, ownerAccountId)
                 .orderByDesc(Conversation::getUpdatedAt)
                 .last("LIMIT " + limit + " OFFSET " + offset));
+    }
+
+    @Override
+    public Optional<UUID> findLatestIdByCommunityOwnerAndUnit(UUID tenantId, UUID communityId,
+            UUID ownerAccountId, UUID unitId) {
+        return conversationMapper.selectList(new LambdaQueryWrapper<Conversation>()
+                        .select(Conversation::getId)
+                        .eq(Conversation::getTenantId, tenantId)
+                        .eq(Conversation::getCommunityId, communityId)
+                        .eq(Conversation::getOwnerAccountId, ownerAccountId)
+                        .eq(Conversation::getUnitId, unitId)
+                        // 27.d-S1：扫描/Agent 等 EXISTING_ONLY 路径只复用普通客服会话，
+                        // 不得把 AGENT 消息写入系统催缴专用会话或翻转其人工待处理状态。
+                        .ne(Conversation::getSource, Conversation.SOURCE_COLLECTION_REMINDER)
+                        .orderByDesc(Conversation::getUpdatedAt)
+                        .orderByDesc(Conversation::getId)
+                        .last("LIMIT 1"))
+                .stream().map(Conversation::getId).findFirst();
     }
 
     @Override

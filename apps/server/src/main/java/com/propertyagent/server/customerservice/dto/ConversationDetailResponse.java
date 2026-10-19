@@ -16,5 +16,6 @@ public record ConversationDetailResponse(
         RelatedObjects relatedObjects,
         List<ConversationWorkOrderSourceSummary> workOrderSources,
         String processingState,
-        boolean agentPaused) {
+        boolean agentPaused,
+        String source) {
 }

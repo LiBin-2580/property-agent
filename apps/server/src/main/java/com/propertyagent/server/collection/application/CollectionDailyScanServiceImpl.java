@@ -48,6 +48,7 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
     private final TaskEnqueueService taskEnqueue;
     private final CollectionDailyScanServiceImpl self;
     private final CollectionUnitLockService unitLockService;
+    private final CollectionReminderTemplates templates;
 
     public CollectionDailyScanServiceImpl(
             CollectionBillingQueryService billingQuery,
@@ -58,7 +59,8 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
             PaymentPromiseApplicationService paymentPromiseService,
             TaskEnqueueService taskEnqueue,
             @Lazy CollectionDailyScanServiceImpl self,
-            CollectionUnitLockService unitLockService) {
+            CollectionUnitLockService unitLockService,
+            CollectionReminderTemplates templates) {
         this.billingQuery = billingQuery;
         this.taskRepository = taskRepository;
         this.reminderRepository = reminderRepository;
@@ -68,6 +70,7 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
         this.taskEnqueue = taskEnqueue;
         this.self = self;
         this.unitLockService = unitLockService;
+        this.templates = templates;
     }
 
     @Override
@@ -194,8 +197,7 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
                 continue;
             }
 
-            String businessKey = "collection_reminder:" + tenantId + ":" + bill.billId()
-                    + ":D" + stage + ":" + bill.dueDate().plusDays(stage);
+            String businessKey = templates.businessKey(tenantId, bill, stage);
 
             // 检查已有 reminder 状态（SENT → 推进阶段，其他 → 继续处理）
             var existing = reminderRepository.findByBusinessKey(tenantId, businessKey);
@@ -223,27 +225,27 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
             }
 
             if (stage == LETTER_STAGE) {
-                // DAY_30：通过公共服务创建草稿并触发审批
-                try {
-                    reminderCommandService.createLetterDraftAndApprove(
-                            tenantId, communityId,
-                            task.getId(), task.getVersion(),
-                            stage, "COLLECTION_LETTER_V1",
-                            buildLetterContent(bill), businessKey,
-                            "催缴函草稿 billId=" + bill.billId());
-                    task.setCurrentStage(stage);
-                    task.setUpdatedAt(Instant.now());
-                    taskRepository.update(task);
-                    log.info("DAY_30 催缴函草稿已创建 taskId={}", task.getId());
-                } catch (Exception ex) {
-                    log.error("DAY_30 催缴函审批创建失败，不推进阶段 taskId={}: {}", task.getId(), ex.getMessage());
+                // 先推进版本再创建审批；两者同事务，任一失败均回滚，避免审批 targetVersion 立即过期。
+                task.setCurrentStage(stage);
+                task.setUpdatedAt(Instant.now());
+                if (taskRepository.update(task) != 1) {
+                    throw new IllegalStateException("COLLECTION_TASK_VERSION_CONFLICT");
                 }
+                CollectionTask advanced = taskRepository.findById(tenantId, task.getId())
+                        .orElseThrow(() -> new IllegalStateException("COLLECTION_TASK_MISSING"));
+                reminderCommandService.createLetterDraftAndApprove(
+                        tenantId, communityId,
+                        advanced.getId(), advanced.getVersion(),
+                        stage, templates.templateId(stage),
+                        templates.content(stage, bill), businessKey,
+                        "催缴函草稿 billId=" + bill.billId());
+                log.info("DAY_30 催缴函草稿已创建 taskId={}", task.getId());
                 return;
             }
 
             // DAY_1/7/15：通过公共服务 prepare + claimAndSend
-            String templateId = "COL_REMIND_V1_D" + stage;
-            String content = buildReminderContent(stage, bill);
+            String templateId = templates.templateId(stage);
+            String content = templates.content(stage, bill);
 
             UUID reminderId = reminderCommandService.prepareReminder(
                     tenantId, communityId,
@@ -266,25 +268,6 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
             }
             return;
         }
-    }
-
-    private String buildReminderContent(int stage, CollectionBillingQueryService.BillInfo bill) {
-        String feeName = "PROPERTY_FEE".equals(bill.feeType()) ? "物业费" : "停车费";
-        return switch (stage) {
-            case 1 -> String.format("尊敬的业主，您有一笔%s已逾期1天，金额%s元，请及时缴纳。",
-                    feeName, bill.unpaidAmount());
-            case 7 -> String.format("尊敬的业主，您有一笔%s已逾期7天，金额%s元。请尽快缴纳。",
-                    feeName, bill.unpaidAmount());
-            case 15 -> String.format("尊敬的业主，您有一笔%s已逾期15天，金额%s元。欢迎与物业服务中心沟通协商。",
-                    feeName, bill.unpaidAmount());
-            default -> "";
-        };
-    }
-
-    private String buildLetterContent(CollectionBillingQueryService.BillInfo bill) {
-        String feeName = "PROPERTY_FEE".equals(bill.feeType()) ? "物业费" : "停车费";
-        return String.format("正式催缴通知：您有一笔%s已逾期超过30天，金额%s元，请尽快与物业服务中心联系处理。",
-                feeName, bill.unpaidAmount());
     }
 
     private void scheduleNextScan(UUID tenantId, UUID communityId, LocalDate today) {

@@ -85,7 +85,7 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(36, result.migrationsExecuted, "V1~V32 全部执行（含 V12_1、V13、V13_1、V16~V24_4、V25~V32）");
+        assertEquals(38, result.migrationsExecuted, "V1~V34 全部执行（含 V12_1、V13、V13_1、V16~V24_4、V25~V34）");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()
@@ -209,6 +209,13 @@ class MigrationTest {
             // V21：stage CHECK 约束
             assertConstraintExists(st, "ck_collection_task_stage");
             assertConstraintExists(st, "ck_collection_reminder_stage");
+            // V33：批量催缴批次/项强制 RLS 与复合约束
+            assertTableExists(st, "collection_reminder_batch");
+            assertTableExists(st, "collection_reminder_batch_item");
+            assertRlsForced(st, "collection_reminder_batch");
+            assertRlsForced(st, "collection_reminder_batch_item");
+            assertUniqueIndex(st, "uk_collection_reminder_batch_item");
+            assertConstraintExists(st, "fk_collection_reminder_batch_item_task");
             // V22：种子 workflow_task 存在（为每个 tenant/community 插入一条）
             try (ResultSet rs = st.executeQuery(
                     "SELECT count(*) FROM workflow_task WHERE type = 'collection_daily_scan'")) {
@@ -780,7 +787,10 @@ class MigrationTest {
         // 3. contract 回滚演练：先移除 V17 对 bill 的依赖，再 DROP bill（模拟回滚 V11）。
         try (Connection conn = DriverManager.getConnection(url, user, pass);
              Statement st = conn.createStatement()) {
-            // 显式按 FK 依赖顺序删除：payment_promise/service_dispute → collection_reminder → collection_task → payment → bill
+            // 显式按 FK 依赖顺序删除：V33 批项/批次 → payment_promise/service_dispute
+            // → collection_reminder → collection_task → payment → bill
+            st.execute("DROP TABLE IF EXISTS collection_reminder_batch_item");
+            st.execute("DROP TABLE IF EXISTS collection_reminder_batch");
             st.execute("DROP TABLE IF EXISTS payment_promise");
             st.execute("DROP TABLE IF EXISTS service_dispute");
             st.execute("DROP TABLE IF EXISTS collection_reminder");

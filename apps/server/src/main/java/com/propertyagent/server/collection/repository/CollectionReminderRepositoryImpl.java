@@ -123,6 +123,16 @@ public class CollectionReminderRepositoryImpl implements CollectionReminderRepos
     }
 
     @Override
+    public Optional<BatchApprovalOrigin> findBatchItemByApprovalId(UUID tenantId, UUID communityId,
+            UUID approvalId) {
+        return jdbc.query("SELECT batch_id,id FROM collection_reminder_batch_item "
+                        + "WHERE tenant_id=? AND community_id=? AND approval_id=?",
+                (rs, row) -> new BatchApprovalOrigin(rs.getObject(1, UUID.class),
+                        rs.getObject(2, UUID.class)), tenantId, communityId, approvalId)
+                .stream().findFirst();
+    }
+
+    @Override
     public int claimForSending(UUID tenantId, UUID reminderId) {
         return jdbc.update(
                 "UPDATE collection_reminder SET status='SENDING', updated_at=NOW() "
@@ -173,5 +183,15 @@ public class CollectionReminderRepositoryImpl implements CollectionReminderRepos
         return jdbc.update("UPDATE collection_reminder SET status=?, content=COALESCE(?, content), updated_at=NOW() "
                         + "WHERE tenant_id=? AND id=? AND status=?",
                 toStatus, content, tenantId, id, fromStatus);
+    }
+
+    @Override
+    public int refreshRetryableContent(UUID tenantId, UUID communityId, UUID taskId, UUID reminderId,
+            String expectedStatus, String templateId, String content, String channel) {
+        return jdbc.update("UPDATE collection_reminder SET template_id=COALESCE(?,template_id), "
+                        + "content=COALESCE(?,content), channel=COALESCE(?,channel), updated_at=NOW() "
+                        + "WHERE tenant_id=? AND community_id=? AND collection_task_id=? AND id=? "
+                        + "AND status=? AND status IN ('PENDING','FAILED','RETRY')",
+                templateId, content, channel, tenantId, communityId, taskId, reminderId, expectedStatus);
     }
 }

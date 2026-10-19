@@ -11,6 +11,7 @@ public interface ApprovalRequestRepository {
             UUID targetId, long targetVersion, String targetSummary, String reason,
             String expectedSideEffects, String payloadJson, UUID previousId, Instant expiresAt);
     UUID insertWithActionType(UUID tenantId, UUID communityId, UUID requesterId, String requesterName,
+            String requesterType,
             String actionType, String targetType, UUID targetId, long targetVersion,
             String targetSummary, String reason,
             String expectedSideEffects, String payloadJson, UUID previousId, Instant expiresAt,

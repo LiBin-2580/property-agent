@@ -11,6 +11,23 @@ import java.util.UUID;
  */
 public interface CollectionReminderCommandService {
 
+    /** 发送策略（27.d-S1）：每日扫描/Agent 只复用已有会话，批量与批量来源 D30 可建专用会话。 */
+    enum SendPolicy {
+        EXISTING_ONLY,
+        AUTO_CREATE
+    }
+
+    /** 发送结果；messageId 为空时 reasonCode 说明保守跳过或失败原因。 */
+    record ReminderSendResult(UUID messageId, String reasonCode) {
+        public static ReminderSendResult sent(UUID messageId) {
+            return new ReminderSendResult(messageId, null);
+        }
+
+        public static ReminderSendResult failed(String reasonCode) {
+            return new ReminderSendResult(null, reasonCode);
+        }
+    }
+
     /**
      * 准备提醒（幂等）。
      *
@@ -25,6 +42,10 @@ public interface CollectionReminderCommandService {
                          String templateId, String content,
                          String channel, String businessKey);
 
+    /** 在账单与房屋业务锁内刷新仍可发送节点的确定性内容；终态和发送中节点拒绝修改。 */
+    int refreshRetryableReminder(UUID tenantId, UUID communityId, UUID taskId, UUID reminderId,
+                                 String expectedStatus, String templateId, String content, String channel);
+
     /**
      * 原子 claim 并发送提醒。
      *
@@ -38,6 +59,21 @@ public interface CollectionReminderCommandService {
                       UUID ownerAccountId, UUID unitId);
 
     /**
+     * 原子 claim 并发送提醒（显式发送策略，27.d-S1）。
+     *
+     * <p>{@link SendPolicy#EXISTING_ONLY} 保持既有语义：无对话或发送异常时落 FAILED。
+     * {@link SendPolicy#AUTO_CREATE} 由批量催缴使用：无专用会话时创建，异常向上抛出由
+     * 调用方整体回滚；人工待处理时返回 {@code HUMAN_FOLLOWUP_PENDING}。</p>
+     *
+     * @param origin AUTO_CREATE 时必须提供可信来源
+     */
+    ReminderSendResult claimAndSend(UUID tenantId, UUID communityId,
+                                    UUID reminderId,
+                                    UUID ownerAccountId, UUID unitId,
+                                    SendPolicy policy,
+                                    com.propertyagent.server.customerservice.api.SystemNotificationOrigin origin);
+
+    /**
      * DAY_30 创建催缴函草稿并触发审批。
      *
      * <p>创建 DRAFT_LETTER reminder，然后调用 ApprovalRequestService。</p>
@@ -49,4 +85,12 @@ public interface CollectionReminderCommandService {
                                      int stage, String templateId,
                                      String content, String businessKey,
                                      String billDescription);
+
+    UUID createLetterDraftAndApprove(UUID tenantId, UUID communityId,
+                                     UUID taskId, long taskVersion,
+                                     int stage, String templateId,
+                                     String content, String businessKey,
+                                     String billDescription,
+                                     com.propertyagent.server.approval.api.ApprovalRequestService.RequesterType requesterType,
+                                     UUID requesterId, String requesterName);
 }

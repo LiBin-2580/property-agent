@@ -288,6 +288,9 @@ onMounted(load)
             <el-tag v-if="detail" :type="STATUS_TAG[detail.status]" size="small">
               {{ STATUS_TEXT[detail.status] ?? detail.status }}
             </el-tag>
+            <el-tag v-if="detail?.source === 'COLLECTION_REMINDER'" type="warning" size="small" effect="plain">
+              系统催缴
+            </el-tag>
             <!-- M4-5：processingState 标签（非 RESULT 时显示） -->
             <el-tag
               v-if="detail?.processingState && detail.processingState !== 'RESULT'"

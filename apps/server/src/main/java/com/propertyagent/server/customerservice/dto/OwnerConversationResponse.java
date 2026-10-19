@@ -14,5 +14,6 @@ public record OwnerConversationResponse(
         String status,
         String controlState,
         String processingState,
-        List<MessageResponse> messages) {
+        List<MessageResponse> messages,
+        String source) {
 }

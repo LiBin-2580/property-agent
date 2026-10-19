@@ -7,6 +7,7 @@ import com.propertyagent.server.collection.domain.CollectionReminder;
 import com.propertyagent.server.collection.repository.CollectionReminderRepository;
 import com.propertyagent.server.collection.repository.CollectionTaskRepository;
 import com.propertyagent.server.collection.repository.ServiceDisputeRepository;
+import com.propertyagent.server.customerservice.api.SystemNotificationOrigin;
 import com.propertyagent.server.shared.BusinessException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -111,9 +112,39 @@ public class CollectionReminderCommandServiceImpl implements CollectionReminderC
 
     @Override
     @Transactional
+    public int refreshRetryableReminder(UUID tenantId, UUID communityId, UUID taskId, UUID reminderId,
+            String expectedStatus, String templateId, String content, String channel) {
+        if (!CollectionReminder.STATUS_PENDING.equals(expectedStatus)
+                && !CollectionReminder.STATUS_FAILED.equals(expectedStatus)
+                && !CollectionReminder.STATUS_RETRY.equals(expectedStatus)) {
+            return 0;
+        }
+        return reminderRepository.refreshRetryableContent(tenantId, communityId, taskId, reminderId,
+                expectedStatus, templateId, content, channel);
+    }
+
+    @Override
+    @Transactional
     public UUID claimAndSend(UUID tenantId, UUID communityId,
                               UUID reminderId,
                               UUID ownerAccountId, UUID unitId) {
+        return claimAndSend(tenantId, communityId, reminderId, ownerAccountId, unitId,
+                SendPolicy.EXISTING_ONLY, null).messageId();
+    }
+
+    @Override
+    @Transactional
+    public ReminderSendResult claimAndSend(UUID tenantId, UUID communityId,
+                              UUID reminderId,
+                              UUID ownerAccountId, UUID unitId,
+                              SendPolicy policy,
+                              SystemNotificationOrigin origin) {
+        if (policy == null) {
+            policy = SendPolicy.EXISTING_ONLY;
+        }
+        if (policy == SendPolicy.AUTO_CREATE && origin == null) {
+            throw new IllegalArgumentException("AUTO_CREATE 必须提供可信系统通知来源");
+        }
         unitLockService.lock(tenantId, unitId);
         if (disputeRepository.findOpenByUnitId(tenantId, unitId).isPresent()) {
             throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
@@ -123,7 +154,7 @@ public class CollectionReminderCommandServiceImpl implements CollectionReminderC
         int claimed = reminderRepository.claimForSending(tenantId, reminderId);
         if (claimed == 0) {
             log.debug("提醒已被其他进程 claim 或不在可发送状态 reminderId={}", reminderId);
-            return null;
+            return ReminderSendResult.failed("NOT_CLAIMED");
         }
 
         // 2. 读取 reminder 内容
@@ -131,10 +162,26 @@ public class CollectionReminderCommandServiceImpl implements CollectionReminderC
                 .orElse(null);
         if (reminder == null) {
             log.error("claim 成功但找不到 reminder reminderId={}", reminderId);
-            return null;
+            return ReminderSendResult.failed("REMINDER_MISSING");
         }
 
-        // 3. 发送通知
+        if (policy == SendPolicy.AUTO_CREATE) {
+            // 严格路径：异常向上抛出，由调用方整体回滚；人工待处理时保守跳过。
+            CollectionNotificationPort.Delivery delivery = notificationPort.sendCollectionNotification(
+                    tenantId, communityId, ownerAccountId, unitId,
+                    reminder.getContent(), reminder.getBusinessKey(), origin);
+            if (delivery.messageId() == null) {
+                completeOrFail(tenantId, reminderId, CollectionReminder.STATUS_FAILED, null,
+                        "HUMAN_FOLLOWUP_PENDING");
+                log.info("系统通知保守跳过 reminderId={} reason=HUMAN_FOLLOWUP_PENDING", reminderId);
+                return ReminderSendResult.failed("HUMAN_FOLLOWUP_PENDING");
+            }
+            completeOrFail(tenantId, reminderId, CollectionReminder.STATUS_SENT, Instant.now(), null);
+            log.info("系统通知发送成功 reminderId={} messageId={}", reminderId, delivery.messageId());
+            return ReminderSendResult.sent(delivery.messageId());
+        }
+
+        // 3. 既有路径：无对话/发送异常落 FAILED，保持扫描与 Agent 的旧语义。
         UUID messageId = null;
         String skipReason = null;
         try {
@@ -146,22 +193,27 @@ public class CollectionReminderCommandServiceImpl implements CollectionReminderC
                 skipReason = "无对话上下文";
             }
         } catch (Exception ex) {
-            skipReason = "发送失败: " + ex.getMessage();
-            log.warn("催缴通知发送失败 reminderId={}: {}", reminderId, ex.getMessage());
+            skipReason = "站内消息发送失败";
+            log.warn("催缴通知发送失败 reminderId={} errorType={}", reminderId, ex.getClass().getSimpleName());
         }
 
         // 4. SENDING → SENT/FAILED
         if (messageId != null) {
-            reminderRepository.completeSending(tenantId, reminderId,
-                    CollectionReminder.STATUS_SENT, Instant.now(), null);
+            completeOrFail(tenantId, reminderId, CollectionReminder.STATUS_SENT, Instant.now(), null);
             log.info("提醒发送成功 reminderId={} messageId={}", reminderId, messageId);
-        } else {
-            reminderRepository.completeSending(tenantId, reminderId,
-                    CollectionReminder.STATUS_FAILED, null, skipReason);
-            log.info("提醒发送失败 reminderId={} reason={}", reminderId, skipReason);
+            return ReminderSendResult.sent(messageId);
         }
+        completeOrFail(tenantId, reminderId, CollectionReminder.STATUS_FAILED, null, skipReason);
+        log.info("提醒发送失败 reminderId={} reason={}", reminderId, skipReason);
+        return ReminderSendResult.failed("MESSAGE_NOT_CREATED");
+    }
 
-        return messageId;
+    /** 消息与提醒状态必须同生共死：状态未按预期更新时回滚整个事务。 */
+    private void completeOrFail(UUID tenantId, UUID reminderId, String targetStatus,
+            Instant sentAt, String skipReason) {
+        if (reminderRepository.completeSending(tenantId, reminderId, targetStatus, sentAt, skipReason) != 1) {
+            throw new IllegalStateException("COLLECTION_REMINDER_STATUS_CHANGED");
+        }
     }
 
     @Override
@@ -171,6 +223,20 @@ public class CollectionReminderCommandServiceImpl implements CollectionReminderC
                                              int stage, String templateId,
                                              String content, String businessKey,
                                              String billDescription) {
+        return createLetterDraftAndApprove(tenantId, communityId, taskId, taskVersion, stage,
+                templateId, content, businessKey, billDescription,
+                ApprovalRequestService.RequesterType.SYSTEM, SYSTEM_REQUESTER_ID, "系统定时任务");
+    }
+
+    @Override
+    @Transactional
+    public UUID createLetterDraftAndApprove(UUID tenantId, UUID communityId,
+                                             UUID taskId, long taskVersion,
+                                             int stage, String templateId,
+                                             String content, String businessKey,
+                                             String billDescription,
+                                             ApprovalRequestService.RequesterType requesterType,
+                                             UUID requesterId, String requesterName) {
         var task = taskRepository.findById(tenantId, taskId)
                 .filter(value -> communityId.equals(value.getCommunityId()))
                 .orElseThrow(() -> new com.propertyagent.server.shared.BusinessException("NOT_FOUND",
@@ -205,7 +271,11 @@ public class CollectionReminderCommandServiceImpl implements CollectionReminderC
             // DRAFT_LETTER：已有草稿，跳过
             if (CollectionReminder.STATUS_DRAFT_LETTER.equals(prev.getStatus())) {
                 log.debug("催缴函草稿已存在 businessKey={}", businessKey);
-                return prev.getId();
+                return approvalRequestService.findPendingCollectionLetterSend(
+                                tenantId, communityId, taskId, task.getVersion())
+                        .orElseThrow(() -> new com.propertyagent.server.shared.BusinessException(
+                                "APPROVAL_NOT_PENDING", org.springframework.http.HttpStatus.CONFLICT,
+                                "催缴函草稿没有有效的待审批请求"));
             }
             // FAILED/RETRY/PENDING：复用原记录，更新为 DRAFT_LETTER
             if (!CollectionReminder.STATUS_FAILED.equals(prev.getStatus())
@@ -240,14 +310,13 @@ public class CollectionReminderCommandServiceImpl implements CollectionReminderC
             log.info("新建 DRAFT_LETTER reminder reminderId={}", reminderId);
         }
 
-        // 触发审批（Worker 使用 SYSTEM 发起人）
+        // 触发审批，调用方显式传入 STAFF 或 SYSTEM 来源。
         ApprovalRequestService.Created created = approvalRequestService.createCollectionLetterSend(
                 tenantId, communityId,
                 taskId, taskVersion,
                 billDescription,
                 null, null,
-                ApprovalRequestService.RequesterType.SYSTEM,
-                SYSTEM_REQUESTER_ID, "系统定时任务");
+                requesterType, requesterId, requesterName);
 
         log.info("DAY_30 审批已创建 reminderId={} approvalId={}", reminderId, created.id());
         return created.id();

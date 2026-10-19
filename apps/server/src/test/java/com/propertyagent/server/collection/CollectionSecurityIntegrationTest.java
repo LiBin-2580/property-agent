@@ -125,6 +125,7 @@ class CollectionSecurityIntegrationTest {
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired ServiceAuthSigner serviceAuthSigner;
     @Autowired AgentRunRegistrationService agentRunRegistrationService;
+    @Autowired com.propertyagent.server.collection.application.CollectionReminderBatchService reminderBatches;
     @MockitoBean MinioClient minioClient;
 
     private final JdbcTemplate seed = new JdbcTemplate(new DriverManagerDataSource(
@@ -132,7 +133,8 @@ class CollectionSecurityIntegrationTest {
 
     @BeforeEach
     void seedFixture() {
-        seed.execute("TRUNCATE TABLE service_dispute, payment_promise, collection_reminder, collection_task,"
+        seed.execute("TRUNCATE TABLE collection_reminder_batch_item, collection_reminder_batch,"
+                + " service_dispute, payment_promise, collection_reminder, collection_task,"
                 + " payment_adjustment, payment_allocation, payment, bill_preview, bill, charge_standard,"
                 + " approval_request,"
                 + " agent_run, conversation_control_event, intent, message, conversation, idempotency_record,"
@@ -815,9 +817,151 @@ class CollectionSecurityIntegrationTest {
                 "跨 Tenant suggest-collection-recovery 应返回 404: " + result.getResponse().getContentAsString());
     }
 
+    @Test
+    void batchReminderRequiresFinanceForAllHttpEntrypoints() throws Exception {
+        String path = "/api/v1/collection-reminder-batches";
+        assertEquals(401, mockMvc.perform(get(path)).andReturn().getResponse().getStatus());
+        for (String username : List.of("a-manager", "a-staff", "a-repairer")) {
+            Auth account = loginInternal(username);
+            assertEquals(403, authGet(account, path).getStatus(), username);
+            assertEquals(403, authGet(account, path + "/" + UUID.randomUUID()).getStatus(), username);
+            assertEquals(403, mockMvc.perform(post(path).with(auth(account))
+                    .header("Idempotency-Key", "role-" + UUID.randomUUID())
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"taskIds\":[\"" + TASK_A + "\"]}"))
+                    .andReturn().getResponse().getStatus(), username);
+            assertEquals(403, mockMvc.perform(post(path + "/" + UUID.randomUUID() + "/retry")
+                    .with(auth(account)).header("Idempotency-Key", "retry-role-" + UUID.randomUUID()))
+                    .andReturn().getResponse().getStatus(), username);
+        }
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM collection_reminder_batch", Integer.class));
+    }
+
+    @Test
+    void batchReminderUnknownOrCrossDomainSelectionIsAtomicAndReplayIsCanonical() throws Exception {
+        Auth finance = loginInternal("a-finance");
+        String path = "/api/v1/collection-reminder-batches";
+        for (String invalid : List.of(TASK_B, UUID.randomUUID().toString())) {
+            assertEquals(404, mockMvc.perform(post(path).with(auth(finance))
+                    .header("Idempotency-Key", "missing-" + UUID.randomUUID())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"taskIds\":[\"" + TASK_A + "\",\"" + invalid + "\"]}"))
+                    .andReturn().getResponse().getStatus());
+        }
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM collection_reminder_batch", Integer.class));
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM collection_reminder_batch_item", Integer.class));
+        String key = "canonical-" + UUID.randomUUID();
+        MvcResult first = mockMvc.perform(post(path).with(auth(finance)).header("Idempotency-Key", key)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"taskIds\":[\"" + TASK_A + "\",\"" + TASK_A + "\"]}"))
+                .andReturn();
+        assertEquals(202, first.getResponse().getStatus(), first.getResponse().getContentAsString());
+        assertEquals(1, json(first).path("counts").path("total").asInt());
+        MvcResult replay = mockMvc.perform(post(path).with(auth(finance)).header("Idempotency-Key", key)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"taskIds\":[\"" + TASK_A + "\"]}"))
+                .andReturn();
+        assertEquals(202, replay.getResponse().getStatus());
+        assertEquals(json(first).path("id").asText(), json(replay).path("id").asText());
+        assertEquals("true", replay.getResponse().getHeader("Idempotency-Replayed"));
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM collection_reminder_batch", Integer.class));
+        assertEquals(409, mockMvc.perform(post(path).with(auth(finance)).header("Idempotency-Key", key)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"taskIds\":[\"" + TASK_B + "\"]}"))
+                .andReturn().getResponse().getStatus());
+    }
+
+    @Test
+    void batchReminderBatchReadAndRetryHideOtherTenantAndCommunity() throws Exception {
+        Auth financeA = loginInternal("a-finance");
+        String path = "/api/v1/collection-reminder-batches";
+        MvcResult created = mockMvc.perform(post(path).with(auth(financeA))
+                .header("Idempotency-Key", "scope-" + UUID.randomUUID())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"taskIds\":[\"" + TASK_A + "\"]}"))
+                .andReturn();
+        assertEquals(202, created.getResponse().getStatus());
+        String batchId = json(created).path("id").asText();
+        UUID communityC = UUID.randomUUID();
+        seed.update("INSERT INTO community(id,tenant_id,name,status) VALUES(?,?,?,'DISABLED')",
+                communityC, uuid(TENANT_A), "27d同租户隔离社区");
+        UUID actorC = UUID.randomUUID();
+        insertInternal(actorC.toString(), uuid(TENANT_A), communityC, "c-finance", "ROLE-003");
+        // V1登录固定种子双域；用测试认证注入其他可信上下文，验证HTTP后的真实RLS与业务隔离。
+        for (var context : List.of(new com.propertyagent.server.shared.TenantContext(
+                uuid(TENANT_B), uuid(COMMUNITY_B), uuid(FINANCE_B)),
+                new com.propertyagent.server.shared.TenantContext(uuid(TENANT_A), communityC, actorC))) {
+            RequestPostProcessor other = scopedFinance(context);
+            assertNotFound(mockMvc.perform(get(path + "/" + batchId).with(other)).andReturn().getResponse(), "跨域批次");
+            assertEquals(0, readJson(mockMvc.perform(get(path).with(other)).andReturn().getResponse()).size(),
+                    "跨域最近列表不暴露批次");
+            assertEquals(404, mockMvc.perform(post(path + "/" + batchId + "/retry").with(other)
+                    .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                    .header("Idempotency-Key", "scope-retry-" + UUID.randomUUID()))
+                    .andReturn().getResponse().getStatus());
+            assertEquals(404, mockMvc.perform(post(path).with(other)
+                    .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                    .header("Idempotency-Key", "scope-submit-" + UUID.randomUUID())
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"taskIds\":[\"" + TASK_A + "\"]}"))
+                    .andReturn().getResponse().getStatus());
+        }
+        assertEquals(1, seed.queryForObject("SELECT count(*) FROM collection_reminder_batch", Integer.class));
+    }
+
+    @Test
+    void batchReminderServiceRejectsManagerEvenWithoutHttpSecurity() {
+        var authentication = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                "manager", null, List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE-001")));
+        authentication.setDetails(new com.propertyagent.server.shared.TenantContext(
+                uuid(TENANT_A), uuid(COMMUNITY_A), uuid(MANAGER_A)));
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(authentication);
+        try {
+            var request = new com.propertyagent.server.collection.dto.CollectionReminderBatchDtos.SubmitRequest(List.of(uuid(TASK_A)));
+            var failure = org.junit.jupiter.api.Assertions.assertThrows(com.propertyagent.server.shared.BusinessException.class,
+                    () -> reminderBatches.submit(request, "service-role-" + UUID.randomUUID()));
+            assertEquals("FORBIDDEN", failure.getCode());
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
+    void batchReminderValidatesInputBoundsAndKeysBeforeAnyAcceptance() throws Exception {
+        Auth finance = loginInternal("a-finance");
+        String path = "/api/v1/collection-reminder-batches";
+        String hundredOne = java.util.Collections.nCopies(101, "\"" + TASK_A + "\"").stream()
+                .collect(java.util.stream.Collectors.joining(","));
+        for (String body : List.of("{\"taskIds\":[]}", "{\"taskIds\":[null]}",
+                "{\"taskIds\":[\"invalid-uuid\"]}", "{\"taskIds\":[" + hundredOne + "]}")) {
+            assertEquals(400, mockMvc.perform(post(path).with(auth(finance))
+                    .header("Idempotency-Key", "input-" + UUID.randomUUID())
+                    .contentType(MediaType.APPLICATION_JSON).content(body)).andReturn().getResponse().getStatus());
+        }
+        String valid = "{\"taskIds\":[\"" + TASK_A + "\"]}";
+        for (String key : List.of(" ", "x".repeat(65))) {
+            assertEquals(400, mockMvc.perform(post(path).with(auth(finance)).header("Idempotency-Key", key)
+                    .contentType(MediaType.APPLICATION_JSON).content(valid)).andReturn().getResponse().getStatus());
+        }
+        assertEquals(400, mockMvc.perform(post(path).with(auth(finance))
+                .contentType(MediaType.APPLICATION_JSON).content(valid)).andReturn().getResponse().getStatus());
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM collection_reminder_batch", Integer.class));
+        String hundred = java.util.Collections.nCopies(100, "\"" + TASK_A + "\"").stream()
+                .collect(java.util.stream.Collectors.joining(","));
+        MvcResult accepted = mockMvc.perform(post(path).with(auth(finance))
+                .header("Idempotency-Key", "boundary-" + UUID.randomUUID())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"taskIds\":[" + hundred + "]}"))
+                .andReturn();
+        assertEquals(202, accepted.getResponse().getStatus());
+        assertEquals(1, json(accepted).path("counts").path("total").asInt(), "100个重复ID仍只登记一个对象");
+    }
+
     // =====================================================================
     //  辅助方法
     // =====================================================================
+
+    private RequestPostProcessor scopedFinance(com.propertyagent.server.shared.TenantContext context) {
+        var authentication = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                "scoped-test-finance", null,
+                List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE-003")));
+        authentication.setDetails(context);
+        return org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication(authentication);
+    }
 
     private void assertNotFound(MockHttpServletResponse response, String label) throws Exception {
         assertEquals(404, response.getStatus(), label + " 必须 404 NOT_FOUND");

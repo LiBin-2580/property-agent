@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.57
+version: 1.4.58
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-10-16
+last_updated: 2026-10-18
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - Definition of Done 与质量门禁
@@ -565,3 +565,18 @@ AgentControl 的客服 Agent PAUSED 覆盖全部目标 cohort 是 D26 的预期�
 - TEST-SEC-27C 覆盖 ROLE-001/002/004/005 与未认证拒绝、跨 Tenant/Community 404、application_role + FORCE RLS 下不可读写他域行。前端验证入口仅 ROLE-003 可见、欠费清单行内入口、重复提交禁用与稳定幂等键、409 提示并刷新、成功刷新列表。负责人页面功能/视觉验收与独立代码 Review 分别记录；合并前仍须完整 verify、verify:security 及 CI。
 
 - 2026-10-16：增加 27.c 的 TEST-COL-27C/TEST-SEC-27C（v1.4.57）：人工建任务对象/来源/初态、去重与幂等、并发唯一、审计原子、角色与双域隔离、前端入口与冲突刷新。
+
+## P016 B05 27.d 验证增量（2026-10-18）
+
+- TEST-COL-27D：真实PostgreSQL验证受理/规范幂等/重复ID/空及100/101边界、未知对象整批无副作用、最高到期节点与日期变化、逐项部分失败/无对话、暂停/争议/结清、D30审批不发送且不复活拒绝/过期审批、并发批次及扫描防重、中断重领、retry只处理失败/中断未处理且固定原节点、成功与审计原子回滚。
+- TEST-SEC-27D：401/403、ROLE-003服务层独立鉴权、跨Tenant/Community对象与批次404、V33复合外键及CHECK、应用角色FORCE RLS读写隔离、日志/审计/响应无正文及原始异常。空库及从V32增量升级验证。
+- TEST-WEB-27D：真实Vue功能（可模拟API，必须明确）覆盖角色、跨页选择/清空/确认、重复提交防护、网络不明同key、部分结果/失败安全重试、刷新和卸载迟到响应、窄屏与键盘交互；负责人另做功能/视觉验收。
+- 完整npm run verify、npm run verify:security、git diff --check及独立Code Review无Blocking/Major后才交付人工验收。以上不是外部渠道送达验证；不以Mock声称真实消息已送达，不提前关闭Phase 6。
+
+## P016 B05 27.d-S1 验证增量（2026-10-18）
+
+- TEST-COL-27DS1：真实PostgreSQL验证无会话时创建COLLECTION_REMINDER专用会话、WAITING_OWNER复用、RESOLVED重激活与审计、OPEN/WAITING_STAFF返回HUMAN_FOLLOWUP_PENDING且不写消息、同业主不同房屋不误用会话、并发批次只建一个专用会话、批量来源D30审批后建会话而扫描来源不建、严格路径异常整体回滚且无孤立会话/虚假SENT。
+- TEST-AGENT-27DS1：SYSTEM消息与系统通知会话中的OWNER回复均不产生AgentRun；普通客服/业主消息登记行为不变。
+- TEST-SEC-27DS1：V34来源CHECK与专用唯一索引、approval_request.requester_type默认值与CHECK、应用角色FORCE RLS跨社区不可读写、空库及V33增量升级。
+- TEST-WEB-27DS1：客服列表/详情与业主对话展示COLLECTION_REMINDER来源及SYSTEM消息标识；负责人另做功能/视觉验收。
+- 完整npm run verify、npm run verify:security、git diff --check及独立Code Review无Blocking/Major后才交付人工验收；不提前关闭Phase 6。

@@ -55,6 +55,27 @@ public class CollectionBillingQueryServiceImpl implements CollectionBillingQuery
         return billRepository.findBill(tenantId, billId).map(this::toBillInfo);
     }
 
+    @Override
+    @Transactional
+    public Optional<BillInfo> findBillForCollectionForUpdate(UUID tenantId, UUID communityId, UUID billId) {
+        List<Bill> bills = jdbc.query("SELECT id,tenant_id,community_id,unit_id,no,fee_type,unpaid_amount,due_date,status "
+                        + "FROM bill WHERE tenant_id=? AND community_id=? AND id=? FOR UPDATE",
+                (rs, row) -> {
+                    Bill bill = new Bill();
+                    bill.setId(rs.getObject("id", UUID.class));
+                    bill.setTenantId(rs.getObject("tenant_id", UUID.class));
+                    bill.setCommunityId(rs.getObject("community_id", UUID.class));
+                    bill.setUnitId(rs.getObject("unit_id", UUID.class));
+                    bill.setNo(rs.getString("no"));
+                    bill.setFeeType(rs.getString("fee_type"));
+                    bill.setUnpaidAmount(rs.getBigDecimal("unpaid_amount"));
+                    bill.setDueDate(rs.getObject("due_date", java.time.LocalDate.class));
+                    bill.setStatus(rs.getString("status"));
+                    return bill;
+                }, tenantId, communityId, billId);
+        return bills.stream().findFirst().map(this::toBillInfo);
+    }
+
     private BillInfo toBillInfo(Bill bill) {
         UUID ownerId = resolveOwner(bill.getTenantId(), bill.getUnitId());
         return new BillInfo(bill.getId(), bill.getUnitId(), ownerId,

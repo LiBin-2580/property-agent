@@ -31,6 +31,11 @@ public interface CollectionReminderRepository {
     /** 按 businessKey 查找（防重复发送）。 */
     Optional<CollectionReminder> findByBusinessKey(UUID tenantId, String businessKey);
 
+    /** 按催缴函审批 ID 查批量项来源（27.d-S1 D30 可信来源判定）。 */
+    Optional<BatchApprovalOrigin> findBatchItemByApprovalId(UUID tenantId, UUID communityId, UUID approvalId);
+
+    record BatchApprovalOrigin(UUID batchId, UUID itemId) { }
+
     /**
      * 原子 claim：PENDING/RETRY → SENDING。
      * 返回 1 表示 claim 成功，0 表示已被其他进程 claim。
@@ -49,4 +54,7 @@ public interface CollectionReminderRepository {
     int skipPendingOrDraft(UUID tenantId, UUID communityId, UUID taskId, UUID id, String reason);
 
     int transitionStatus(UUID tenantId, UUID id, String fromStatus, String toStatus, String content);
+
+    int refreshRetryableContent(UUID tenantId, UUID communityId, UUID taskId, UUID reminderId,
+                                String expectedStatus, String templateId, String content, String channel);
 }
