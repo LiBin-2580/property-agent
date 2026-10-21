@@ -124,6 +124,10 @@ npm run verify:security # 依赖漏洞与密钥扫描；需要 osv-scanner 和 g
 
 统一验证入口由 `scripts/verify.mjs` 编排，包含 Web、小程序、OpenAPI/Client、Java 和 Agent Runtime 检查。扫描器版本和质量门禁以 [Quality Spec](docs/08-quality-spec.md) 与锁定配置为准。
 
+Windows JVM 与 Docker Desktop 中的 PostgreSQL 可能存在时钟偏差。若集成测试出现新收款未进入 `asOf` 快照、台账最近编辑时间未前进或到期任务仍未领取，先比较 JVM 的 `Instant.now()` 与对应测试容器的 `SELECT clock_timestamp()`，按 epoch 比较并计入查询往返耗时；不要只比较时区显示或据此修改业务断言。
+
+排除跨时钟域影响时，让 JDK 17 与隔离 Testcontainers 数据库运行在同一个 Linux 时钟域，再于 `apps/server` 执行 `./mvnw verify`（Wrapper 锁定 Maven 版本）。保留原失败日志和全部测试断言；Java 单独通过不代表统一验证或安全扫描已通过。
+
 ## 本地排障
 
 PostgreSQL 容器承载两个隔离的逻辑数据库：`property_app` 保存 Java 业务事实，`agent_runtime` 保存 Agent Checkpoint。普通重启不会重建数据库；不要通过删除 volume 排查常规连接问题。
