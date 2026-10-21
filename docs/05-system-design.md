@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.1.36
+version: 1.1.37
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-10-18
+last_updated: 2026-10-22
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - V1 系统架构、模块边界与依赖方向
@@ -515,6 +515,7 @@ Redis 能用于 Session、缓存、限流、分布式锁、任务队列和 Agent
 
 - 子进程解析：Java 父进程接收 multipart 后在事务外落专用临时目录并流式计算 SHA-256；以 `ProcessBuilder` 启动独立 Java 子进程执行 PDFBox/POI 解析。子进程参数 `-Xmx192m -XX:MaxMetaspaceSize=96m`；启动前清空继承环境变量（PoC 验证清空后正常工作），因此不携带数据库/MinIO 凭据；classpath 限定解析库与解析器类，不进入数据库、MinIO 与模型网关的任何客户端路径。
 - 强制终止：解析墙钟 8 秒超时后父进程调用 `destroyForcibly()` 并以 `waitFor(5s)` 确认死亡后才清理临时目录（PoC 验证 8 秒超时→5 秒内确认死亡）。同步处理总预算 15 秒（不含客户端传输）；超预算终止后续步骤。PoC 亦证实：父进程异常退出时 Windows 子进程不会级联终止——正式实现必须在启动恢复时扫描专用临时目录的进程标记、终止脱管解析进程并清理目录。
+- 启动恢复的进程身份：owner PID 仍存活时保留材料，不以跨 JVM 启动时刻不等推定旧 owner 已退出。Linux 解析器的私有 `parser.identity` v2 在原 PID、epoch 启动时刻、nonce 后增加 `boot_id + /proc/<pid>/stat` 启动 tick；只在原生身份、完整解析标记/nonce/父进程参数/临时路径均匹配，且终止前复核身份和终止后确认退出时清理。原有 v1 四行格式继续读取；v1 活 PID 的时间不匹配、v2 原生身份错误或不可读取、命令身份不明一律保留并告警，不降级放行。无身份文件的进程枚举中，活进程的时间变化属于 UNKNOWN。此保守规则可能延迟 owner PID 被复用后的清理，直至该 PID 退出或人工核实；回滚至旧读取器遇 v2 会保留目录。`owner.marker` 与子进程 CLI 参数保持原格式，不新增公开协议或依赖。
 - 内存与隔离的诚实边界（PoC 验证）：`-Xmx192m` 堆上限硬生效（专用用例 OOM 被捕获且干净退出）；JVM 堆限制不是 OS 总内存隔离，同 OS 账号子进程不是安全沙箱，该剩余风险仅在可信演示范围内接受。子进程不主动访问外部网络、不执行嵌入内容、不抓取外链，为 PDFBox/POI 文本提取 API 的库行为声明，未做沙箱级网络隔离。
 - PDF 限制：最多 200 页；提取结果增量限制 100,000 Unicode code point 且 UTF-8 输出不超过 1 MiB（PoC 以包装 Writer 在输出回调中逐段计数，超限即整份拒绝，实测超限样本在 1 秒内拒绝且堆峰值 92 MiB 未 OOM）。拒绝含 owner 密码加密的 PDF（包括可用空用户口令打开的加密文档，`isEncrypted` 判定）。
 - DOCX 限制（POI ZipSecureFile，按实际读取量生效，PoC 已验证触发）：最低膨胀比 0.01（实测 280:1 炸弹触发 "Zip bomb detected: max. ratio"）、单条目解压上限 8 MiB（实测 9 MiB 条目触发 "max size of the expanded data"）、提取文本上限 8 MiB。解析前用 `java.util.zip.ZipFile` 仅读 central directory 预扫描：条目数超过 1,000 或发现 `vbaProject` 条目即拒绝（精确宏错误码），不展开条目数据。
