@@ -78,5 +78,8 @@ jobs:
       - name: 安装 npm 依赖
         run: npm ci
 
+      - name: 安全门禁回归
+        run: node --test scripts/verify.security.test.mjs
+
       - name: 依赖漏洞扫描 + 密钥扫描
         run: npm run verify:security
