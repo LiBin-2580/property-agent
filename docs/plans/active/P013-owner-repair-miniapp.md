@@ -1,11 +1,11 @@
 ---
 title: 业主端与维修端微信小程序实施计划（P013）
 status: Active
-version: 1.10.11
+version: 1.10.16
 owner: 曾旭辉
 reviewers:
   - 李彬
-last_updated: 2026-10-03
+last_updated: 2026-10-22
 source_of_truth_for:
   - 业主端与维修端小程序实施顺序
   - 小程序首期范围、门禁与验收
@@ -36,7 +36,9 @@ related_documents:
 
 ## 2 当前工作区状态
 
-截至 2026-09-27，小程序已合入 `origin/main` `ae4b357`；原 `feat/owner-repair-miniapp` 分支已删除，原 `.worktrees/miniapp` 不再登记。本轮文档收口位于独立 worktree `D:/Workspace/projects/property-agent-p012-6b-closeout`，分支 `codex/p012-6b-status-20260927`。只更新交付文档与证据索引；验证采用 diff、相对链接和状态一致性检查，不重复未变化代码的已通过测试。
+2026-10-21 接手时，独立 worktree `D:/Workspace/projects/property-agent-p012-6b-closeout` 位于 `codex/p012-6b-status-20260927` / `751b65b`，无未提交改动；fetch 后确认其落后 `origin/main` 107 个提交、无独有提交。已从最新 main `e5006cd` 建立 `codex/p013-security-recheck-20261021`，只推进本计划的交付状态与安全升级路径复核。主仓库 M5 的 cherry-pick 冲突保持原状，不推进 P012 视觉迁移或 P014。
+
+PR #51 已合并；ADR-017 当前批准范围、升级路径和例外期限以该 ADR 为唯一事实来源。正式录屏继续按用户决定延期，P012-6b 未完成，P013 保持 Active。10 月 21 日最初的 follow-redirects 与共享 Vite 补丁只改三个锁条目；随后已按用户授权实施递归门禁、Java/Python 依赖升级及 MinIO 回归。10 月 22 日本轮已迁入解析恢复生产修复和两处日期夹具修正，本工作区完整 Java、递归扫描、未提交差异密钥扫描及独立技术 Review 均已通过。当前范围见 §12；最新授权允许按既定五笔创建本地提交，不推送或创建 PR，扫描例外始终未扩大或续期。
 
 以下为 2026-09-20 建立计划时的历史环境，不能作为当前导入路径或分支指引：
 
@@ -244,10 +246,54 @@ apps/miniapp/
 
 ## 12 进度
 
+### 2026-10-21 全库递归门禁与 Java/Python 安全修复（本地验证完成）
+
+用户明确授权按顺序完成递归漏扫修复、Java/Python 漏洞核实与分批升级、对应回归和完整递归复扫。复用本计划及既有安全要求，不新增业务功能、接口、状态机或权限规则；Spring Boot 保持 4.1.x / Java 17，Python 保持 3.13，优先兼容补丁及原有父依赖范围。七份已有文件修改全部保留；不扩展或续期 ADR-017，不提交/推送，录屏继续延期。
+
+- [x] 阶段 S1：递归/native 参数、OSV 明确提取错误的失败阻断、无未接受问题文案及 CI 回归接线完成；6 项 Node 行为回归通过，包含真实子进程零退出的提取错误阻断，红绿证据已保存。真实递归门禁已对未修复漏洞返回 1；一次 deps.dev RPC EOF 造成 Maven 回退直依赖的现象已记录，后续采用 native 并对提取错误失败阻断，不能把该次缩水到 6 项的输出当作漏洞减少。
+- [x] 阶段 S2：结合有效依赖树、官方公告与父约束核实 6 条 Critical，已完成 Python 信任库/传递依赖与 Java BOM/必要组件升级；MinIO 8.6.0 补齐同版 OkHttp JVM 5.1.0 实现，SDK/XML 回归及 Python 130 项通过。未新增接受项；有效版本与具体证据沿用本节方案及 `temp/P013-recursive-security-20261021/`。
+- [x] 阶段 S3：受影响回归、本工作区完整 Java 1142/1142、生产 JAR 真实 PDF 解析、递归/native OSV + Gitleaks、含五个未跟踪文件的差量密钥扫描均通过；独立技术 Review Blocking/Major/Minor=0。失败历史与验证限制保留，五项例外未清零，不能据此正式发布或归档 P013。
+
+验证与恢复：沿用现有业务测试，不削弱断言；锁文件/依赖声明逐批保留前后快照，异常时只恢复本批改动。Java 广泛依赖变更须运行 `mvnw verify`（含既有隔离 Testcontainers）；Python 运行锁一致性、ruff/mypy/pytest。只有测试实际需要时使用缓存的 PostgreSQL/MinIO 镜像建立隔离容器，不操作已有业务服务/数据。新日志与验证摘要统一放 `temp/P013-recursive-security-20261021/`。
+
+本轮方案与就绪核对：Maven 有效运行树已确认原 Tomcat 11.0.22、Spring MVC 7.0.8、Jackson 2.21.4/3.1.4、MinIO 8.5.17、Log4j 2.25.4、PostgreSQL 42.7.11。官方最新同线 Boot 4.1.1 管理 Spring 7.0.9、Log4j 2.25.5、PostgreSQL 42.7.13，但 Tomcat 11.0.24、Jackson 2.21.5/3.1.5 仍未覆盖全部修复；采用 Boot 4.1.1，并仅补 Tomcat 11.0.25、Jackson 两套 BOM 2.21.7/3.1.7，以及 MinIO 8.6.0。Python 在既有父依赖范围内精确更新 certifi 2026.10.19、langgraph-sdk 0.4.4、urllib3 2.8.0，保持 Python 3.13 和 LangGraph 主包不变。版本元数据与公告在 `upstream/`；无新的业务/安全接受决定。已核对当前未启用容器 DIGEST、FORM 或 Spring SSE/XSLT 视图，但仍按 SCA 修复，不豁免；certifi 确实用于出站 HTTPS，旧 CA 信任断言已复现失败。实施授权来自本轮用户请求，最终需独立技术 Review 与完整递归复扫。
+
+#### 2026-10-22 验证补丁迁入与完整门禁（本地验证完成，按授权本地提交）
+
+用户已明确授权在本第三工作区保留既有安全升级，迁入独立验证副本中已完成红绿回归、完整 Java 回归及独立技术 Review 的解析恢复修复和两处日期夹具修正。复用 System Design §11.3 的保守恢复要求及上海自然日规则，不增加业务权限、公开 API、Migration 或依赖：活 owner 保留；Linux parser 用严格原生 v2 身份和完整命令校验后才终止；旧格式或身份不确定时保留材料。日期夹具仅两行改用上海自然日，原断言保留。范围与就绪事实沿用已有核查和本轮授权，无新增待决业务语义。
+
+迁入前保存现有差异/索引/哈希；迁入的七个 Java 文件须与已验证来源逐字节一致，索引文档在既有安全记录上精确合并。原 ParserProcessTest、POM/锁、MinIO 回归和 ADR-017 例外不因迁入而改动。目标验证使用本工作区 Boot 4.1.1 等升级后依赖，在固定 JDK 17.0.18+8 / Maven 3.9.9 的 Linux 原生目录中先跑解析恢复/知识导入/MinIO 定向，再完整 `mvn verify`；随后运行现有递归/native 安全门禁及含未跟踪文件的差量密钥扫描。不得移用独立副本的 1140 项通过作为本工作区结果，也不为时钟偏差调整生产语义、系统时钟或测试容差。
+
+唯一执行记录沿用 `temp/P013-recursive-security-20261021/java/report.md`，迁入清单和新日志同目录保留，原失败记录不覆盖。本工作区最终完整 `mvn -o -B -ntp verify` 已 exit 0、1142 tests / 0 failures / 0 errors / 0 skipped（90 suites，25:03），包含 JAR 3.5.1 与 Boot 4.1.1 打包；定向 34/34、失败类隔离复跑 68/68、门禁回归 6/6 及实际递归/native OSV + Gitleaks 均通过。639 个 Java 文件及 POM/锁/扫描输入与容器消费快照匹配，原有依赖/门禁/MinIO/ADR 修改未被覆盖。生产 JAR 真实 PDF 解析入口已 exit 0，文本和 v2 五行身份均验证；未提交差异密钥扫描无泄漏，独立技术与证据 Review Blocking/Major/Minor=0（含文档 Minor 已关闭）。仅回收本轮精确标记的容器，236 个测试容器无残留；主仓库冲突/索引/原改动与保护清单相同，Vite 15174 直连 HTTP 200，未占回 15173。
+
+首轮完整 1142 项曾有 62 个 JDBC 连接错误；未改代码/环境的隔离复跑及下一轮完整测试均通过，不据此声称已证明唯一基础设施根因。下一轮测试虽 1142/1142，但离线打包缓存缺失导致 Maven exit 1；已按实际 JAR 3.5.1 目标补齐缓存并完成打包，再取得上述最终不筛选测试的完整 verify exit 0。各轮 XML、退出码和收尾 Surefire/连接池 ERROR 日志均保留，不用测试绿灯覆盖生命周期失败。第三工作区外的 M5 冲突不处理，录屏继续延期，五项例外及 2026-10-31 到期日不变；未运行新的远端 CI，不提交/推送，不归档 P013 或正式发布。
+
+**2026-10-22 最新本地提交授权**：用户已确认按五笔建议提交递归门禁、依赖升级、解析恢复、日期夹具和最终文档。该授权替代此前本任务的“不提交”约束，仅允许本地 Commit；每笔须先核对显式文件范围、暂存差异及文件字节，不纳入 `temp/` 等临时材料。三份共享进度文档在第五笔同步此授权；源码及依赖不变，复用组合末态的有效验证，不声称每个中间提交均独立通过完整门禁。实际 SHA 与逐笔暂存审计保存在原任务本地报告；不 Push、PR、Merge，不处理 M5 冲突，不扩大或续期 ADR-017，录屏继续延期，P013 不归档。
+
+### 2026-10-21 授权安全补丁
+
+- 用户授权在本 worktree 连续完成最小补丁、锁定工具安装、受影响回归和安全扫描；不提交/推送，不扩大或续期 ADR-017 例外，正式录屏继续延期。复用 ADR 当前依赖范围与补丁方案，适用就绪事实明确，无新增业务、权限、API 或状态机语义。
+- 锁文件仅三条 entry 的 version/resolved/integrity 发生变化：follow-redirects 1.16.0 → 1.16.1、根 Vite 7.3.6 → 7.3.7、h5 嵌套 Vite 6.4.3 → 6.4.4；官方 registry 元数据、父范围与前后结构比较通过。小程序 Vite 5.2.8、DCloud cohort 和其他条目不变；全新 `npm ci` exit 0。
+- 小程序 typecheck/test/build 均 exit 0（38 passed / 4 项既有真实凭据集成 skipped）；Web typecheck/lint/test/build 均 exit 0（360/360、Lint 0 error / 16 warnings）。真实双 loopback HTTP 对照确认 follow-redirects 旧版两种敏感头跨源泄露可复现、新版不泄露，6 项断言通过；只用合成数据，临时服务器已关闭。
+- OSV-Scanner 2.5.0 与 gitleaks 8.30.1 已从官方 Release 安装至本机独立版本目录，SHA-256 与发布摘要一致。`npm run verify:security` exit 0：根 JS 锁文件提取 790 个包，在五项既有例外下无未接受问题；gitleaks 扫描 500 个提交无泄漏。该脚本本次默认未递归扫描其他目录，不把根锁文件结果称作所有生态全量扫描。
+- 补丁后原始 npm audit 仍 exit 1（22 high / 5 moderate，含传递依赖聚合）；follow-redirects 已无命中，Vite 命中只剩小程序 5.2.8，对应既有精确包例外。不能把配置接受后的 OSV 成功解释为依赖无漏洞。例外文件内容与补丁前、HEAD 完全一致，到期仍为 2026-10-31。
+- 补充 `osv-scanner scan --recursive --config osv-scanner.toml .` 已完成并 exit 1：递归提取 root lock 790 包、uv.lock 57 包及 pom.xml 22 包，Maven/PyPI 共 12 个包报告 33 条漏洞（6 Critical / 15 High / 12 Medium）。Java/Python 依赖文件与 HEAD 无 diff；本轮不扩大修复范围或加例外，需另行核对实际依赖、可达性与兼容修复，再递归复扫。不能因现有根目录脚本通过而宣称全库安全通过。
+- 独立 Agent 技术 Review 已完成：三个锁条目补丁 Blocking/Major/Minor 均为 0，并单独确认上述递归失败与作用范围；首个审查通道因配额中断未计为完成。审查报告为 `temp/P013-security-patch-20261021/independent-review.txt`，不替代另一名项目成员批准。Gitleaks 对当前未提交差异另扫通过。
+- 锁前快照、registry/工具校验信息、回归、HTTP 对照及扫描日志位于 `temp/P013-security-patch-20261021/`。本轮不关闭计划或准备合并；Java/Python 业务代码未变，未重跑其全量测试，正式录屏和真实凭据集成不以本次自动化代替。
+
+### 2026-10-21 接手与安全复核（补丁前基线）
+
+- GitHub REST 与本地提交祖先检查确认 [PR #51](https://github.com/LiBin-2580/property-agent/pull/51) 已于 2026-10-04 11:28:21（Asia/Shanghai）合入 main，merge `1c94432a7b6aca8466a8dc1e6b39f5ee83f97edc`；其 head `b860c3d` 的[统一验证与安全扫描](https://github.com/LiBin-2580/property-agent/actions/runs/37129450196) 均为 `completed/success`。原 Review 补证与 ADR 激活已完成，无需重新等待。
+- 最新 main 已包含 PR #53 的安全修复和 ADR-017 Active v1.1.2；本轮仅补复核事实，不改变既有批准范围。五项例外的实时升级约束与新增未接受问题见 [ADR-017 升级复核](../../decisions/ADR-017-dcloud-build-security-exceptions.md#2026-10-21-升级复核)。到期日仍为 2026-10-31，不自动续期。
+- 当前锁文件全新安装首次因 registry `ECONNRESET` 失败；用 `npm ci --no-audit --no-fund --prefer-offline --fetch-retries=2 --fetch-timeout=30000` 重试成功（807 个包）。`test:miniapp` 为 38 passed / 4 skipped（真实凭据集成），`typecheck:miniapp` 与 `build:miniapp` 均 exit 0；未执行微信人工录屏，也未提供真实凭据运行被跳过的集成用例。
+- `npm audit --json --package-lock-only` exit 1（23 high、5 moderate，含传递依赖聚合，不能解读为 28 个独立漏洞），发现既有例外以外的补丁候选；`npm run verify:security` 因本机缺少锁定版 OSV-Scanner/gitleaks 而 exit 1，尚未进入扫描。没有新增漏洞接受或安全门禁通过结论。
+- 本地命令输出、PR 元数据、上游 registry 摘要与 audit JSON 保存在 `temp/P013-security-20261021/`。本次只核对升级路径；补丁候选未安装或完成兼容性验证。后续实施补丁时按 ADR 所列验证顺序推进。
+- 正式录屏继续延期，七段 MP4 与元数据仍 Pending；P012-6b 和 P013 归档均不勾选。不重复实施已完成的 Review 补证，不恢复其他活动计划。
+
 ### 2026-10-03 最终审批登记
 
 2026-10-03 20:39 CST，李彬在 [PR #50 评论](https://github.com/LiBin-2580/property-agent/pull/50#issuecomment-5969251546) 明确确认“review通过，同意合并”；覆盖 head `cebbedf`（含 ADR-017 v1.1.0），PR 已由李彬合入 main（`1d85043`）。两个 CI check 均成功，见 [CI run 37107176423](https://github.com/LiBin-2580/property-agent/actions/runs/37107176423)。
-ADR-017 已登记为 Active v1.1.1；正式微信录屏继续延期，P012-6b/P013 未关闭。
+当时 ADR-017 登记为 Active v1.1.1；后续安全修订见 ADR 当前版本。正式微信录屏继续延期，P012-6b/P013 未关闭。
 
 ### 2026-10-03 braces 新安全公告
 
@@ -334,7 +380,7 @@ ADR-017 已登记为 Active v1.1.1；正式微信录屏继续延期，P012-6b/P0
 - 现有浏览器 HTTP 层直接读取 `document.cookie`；小程序必须提供 transport/Cookie/CSRF 适配，不能直接复制页面请求代码。
 - 视频后半段主要是管理后台，与李彬“管理端后续再加”的分工一致，不能纳入曾旭辉的小程序首期。
 - 参考视频的若干功能在当前项目没有服务端事实；首期只迁移已有能力。
-- DCloud 5.26 Vue 3 正式版及 2026-09-30 发布的 5.03.1 alpha 仍精确锁定 Vite 5.2.8、esbuild 0.20.2、Jimp 0.10.3 → phin 2.x；升级 alpha 没有安全收益。2026-09-22 根 overrides 已修复 10 组可兼容提升的传递依赖。2026-10-01 重新验证 Vitest 4.1.11 的全新安装成功并移除其两条例外，ADR-017 当前只剩 Vite、esbuild、phin 三项，2026-10-31 到期且正式发布前必须清零或由新的 Active 决策接续。
+- 2026-10-01 的历史复核确认 DCloud 当时仍锁定旧 Vite/esbuild/Jimp，Vitest 4.1.11 全新安装成功并退出两条例外；当时剩余三项包级例外。随后新增的精确 GHSA 例外及 2026-10-21 升级复核统一维护在 ADR-017，不能把“三项”历史快照当作当前清单。
 - 微信开发者工具 Stable v2.01.2510280 能导入构建产物，但当前机器 CLI automation/service port 启动超时；真实 Java API 同语义 transport 集成测试 2/2 已通过，平台 UI 仍需人工点击完成最终认证证据。
 - CLI automation/service port 失败不影响手工平台 UAT；人工在同一 DevTools 版本验证两种 Principal 的登录、Session 和 CSRF 退出全部成功。
 - uni-app 原生 tabBar 不能按 Principal 动态切换两套菜单；P012-2 使用受身份约束的自定义底部导航，业主 4 项、维修 3 项，导航模型通过纯函数测试隔离。
@@ -415,3 +461,5 @@ P012-5 人工 UAT 已通过并收口：维修首页最近任务直达详情，�
 - 2026-10-03：v1.10.8 新公告处置——PR #50 的统一验证成功，安全扫描因无修复版本的 `braces` 高危公告正确阻塞；新增确切 GHSA ID、限时至 2026-10-31 的提议例外，ADR-017 v1.1.0 重新进入 Review，等待 CI 和李彬确认。
 - 2026-10-03：v1.10.9 密钥扫描定位——远端确认 braces 确切例外生效且 OSV 无未接受问题；gitleaks 报告 1 条命中但默认日志未定位，安全命令保留 100% 脱敏并启用 verbose，等待下一轮 CI 给出规则、文件和提交后再处置。
 - 2026-10-03：v1.10.10 gitleaks 精确处置——命中确认为 P016 集成测试固定幂等键误报；新增单一 fingerprint，不忽略文件/规则/字符串模式，等待远端安全门禁复核。
+- 2026-10-21：v1.10.12 基于最新 main 复核 PR #51 已合并及双 CI 成功、ADR-017 当前批准状态和五项例外升级路径；记录小程序 38 passed / 4 skipped、类型与构建通过，以及 audit 新发现和本机安全工具缺失。正式录屏仍延期，不关闭 P012-6b 或归档 P013；未修改依赖或接受新风险。
+- 2026-10-21：v1.10.13 按用户明确授权实施三个最小安全补丁，验证全新安装、Web/小程序回归、真实 HTTP 漏洞前后对照和锁定版安全扫描；例外文件与全部期限不变。保留补丁前复核作为历史基线，正式录屏仍延期，不提交或推送。

@@ -1,11 +1,11 @@
 ---
 title: DCloud 本地构建链限时安全例外
 status: Active
-version: 1.1.2
+version: 1.1.4
 owner: 曾旭辉
 reviewers:
   - 李彬
-last_updated: 2026-10-08
+last_updated: 2026-10-21
 source_of_truth_for:
   - P013 小程序 DCloud 构建依赖的限时漏洞例外
   - OSV 例外范围、缓解措施、到期与退出条件
@@ -69,6 +69,53 @@ PR #43 的统一验证通过，但 OSV-Scanner 2.5.0 在 DCloud 5.26 Vue 3 构�
 - 本修订添加确切 GHSA ID 和 2026-10-31 到期日后，必须由 PR #50 的远端 `verify:security` 重新验证；本机当前缺少锁定版 OSV-Scanner 2.5.0，不伪称本地扫描通过。
 - 2026-10-08 兼容性实验（隔离 worktree `fix/security-osv-20261008`，基于 main `1c94432`）：`source-map-js` 升 1.2.2、`postcss-selector-parser` 升 7.1.6 后，`npm update` 精准刷新 lockfile（未删除 lock、未执行 `audit fix --force`，lock 改动 3 行）；小程序 `build`/`typecheck`/`test`（36 passed）全过，Web `lint`/`typecheck`/`build`/`test`（166 passed）全过，`npm run verify` 全量 ALL CHECKS PASSED（Java BUILD SUCCESS、Python 130/130）；`npm audit` 复验两条已修复漏洞从报告消失。`@vue/server-renderer` 3.4.21 保持不变，不做强制覆盖。
 - 本次例外同样须由远端 `verify:security` 真实验证；本机缺少锁定版 OSV-Scanner 2.5.0 与 gitleaks 8.30.1，不伪称本地扫描通过。
+
+## 2026-10-21 升级复核
+
+本节为事实复核，不新增、延长或扩大风险接受。现行 `osv-scanner.toml` 仍为三项精确包版本例外及两项精确 GHSA 例外，统一于 **2026-10-31** 到期，正式发布前必须清零。此前“仅剩三项”的验证数字是 2026-10-01 的历史快照。
+
+实时 npm Registry 查询确认：Vue 3 非 alpha 最新仍为当前 `3.0.0-5020620260917001`；`vue3` dist-tag 已更新至 `3.0.0-alpha-5030320261021002`。不能使用插件的 `latest` 标签代替 Vue 3 通道判断；该标签仍指向早期 Vite 2 工具链。发布版本与候选约束来自 [uni-app registry](https://registry.npmjs.org/%40dcloudio%2Funi-app)、[vite-plugin-uni 候选](https://registry.npmjs.org/%40dcloudio%2Fvite-plugin-uni/3.0.0-alpha-5030320261021002)、[uni-cli-shared 候选](https://registry.npmjs.org/%40dcloudio%2Funi-cli-shared/3.0.0-alpha-5030320261021002)和 [uni-mp-weixin 候选](https://registry.npmjs.org/%40dcloudio%2Funi-mp-weixin/3.0.0-alpha-5030320261021002)。
+
+| 既有例外 | 2026-10-21 候选与约束 | 退出判断 |
+|---|---|---|
+| Vite 5.2.8 | 最新 Vue 3 alpha 的 vite-plugin-uni peer 仍精确为 5.2.8 | 升级 alpha 不能退出；强制 Vite 6/7/8 不满足该已发布 peer |
+| esbuild 0.20.2 | 最新 alpha 的 uni-cli-shared 仍精确依赖 0.20.2 | 没有官方兼容升级证据；跨 0.x minor override 需要另行实验及负责人确认 |
+| phin 2.9.3 | 最新 alpha 仍用 Jimp 0.10.3；@jimp/core 要求 phin `^2.9.1` | [修复版 3.7.1](https://github.com/advisories/GHSA-x565-32qp-m3vf) 已发布，但超出父依赖范围；不是直接兼容替换 |
+| GHSA-vfj7-8cjw-p6xm（braces） | [registry](https://registry.npmjs.org/braces) 最新仍为 3.0.3，[公告](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm)无修复版；候选仍含 chokidar/fast-glob 旧链 | 目前没有已发布补丁可采用 |
+| GHSA-g2v6-rqmx-r4w6（@vue/server-renderer） | 最新 alpha 仍用 Vue/compiler/server-renderer 3.4.21；[公告](https://github.com/advisories/GHSA-g2v6-rqmx-r4w6)修复线为 3.5.42 | 不能把 renderer 单独升到 3.5.x 就宣称整组 DCloud 兼容；仍需上游支持或另行批准的兼容方案 |
+
+结论仅限截至实查日期：尚无已发布、满足现有官方依赖约束的五项清零方案，不预测后续发布结果。到期前复查新正式版并执行安装、构建、类型、测试和安全扫描；若仍无方案，遵循既有退出条款请负责人决定接续处置，配置不得静默续期，正式发布保持阻塞。
+
+### 补丁前发现的未接受问题
+
+最新 main `e5006cd` 的锁文件执行 `npm audit --json --package-lock-only` 返回 exit 1：23 high、5 moderate（包括传递依赖聚合，非独立漏洞数量）。本轮没有安装候选版本、修改锁文件或新增例外：
+
+- `follow-redirects@1.16.0` 经 `Jimp → load-bmfont → phin@3.7.1 → centra@2.7.0` 引入；`centra` 要求 `^1.15.6`，可容纳已发布的 1.16.1。两条公告 [GHSA-q3jh-wrc6-jgq8](https://github.com/advisories/GHSA-q3jh-wrc6-jgq8)、[GHSA-8r9p-f939-6h3c](https://github.com/advisories/GHSA-8r9p-f939-6h3c)均指定修复 1.16.1。这是可进行定向锁文件升级验证的路径，不属于旧 `phin@2.9.3` 包级接受。
+- 根 `Vite@7.3.6` 与 `uni-h5-vite` 嵌套 `Vite@6.4.3` 命中新公告，均不受 `vite@5.2.8` 的精确包例外覆盖。[launch-editor 公告](https://github.com/advisories/GHSA-698v-4r3x-3vcv)列出修复线 7.3.7 / 6.4.4；registry 已发布这两个版本。补丁仍需核对各层依赖范围及其他公告，不能把替换版本号当作已完成安全修复。
+
+后续修复先按实际父依赖范围做最小锁文件变更，运行 miniapp 三项门禁；共享 Vite 变更补 Web 类型/Lint/测试/构建，核对 peer 树、audit 差量，再运行完整必需门禁与锁定版 `verify:security`，通过 Review 后按授权交付。不得执行 `audit fix --force`、降回旧 DCloud 通道或为这些新问题扩大现有例外。
+
+本轮 `npm run verify:security` exit 1，原因是本机缺 OSV-Scanner 2.5.0 和 gitleaks 8.30.1，扫描尚未开始；npm audit 不能替代该门禁。PR #51 的历史双 CI 成功已核实，但不证明 10 月 21 日的依赖安全状态。原始 audit、registry 摘要及本地回归输出位于 `temp/P013-security-20261021/`。
+
+### 2026-10-21 授权补丁结果
+
+用户明确授权后，仅在锁文件实施以下修复；不新增生产依赖、override 或风险接受。三个目标的 registry 元数据中 dependencies/engines/peer/optional 约束均与原版一致，现有父依赖范围可容纳补丁，全新 `npm ci` 成功：
+
+| 锁文件路径 | 原版 → 当前版 | 兼容依据 |
+|---|---|---|
+| `node_modules/follow-redirects` | 1.16.0 → 1.16.1 | centra 2.7.0 要求 `^1.15.6` |
+| `node_modules/vite` | 7.3.6 → 7.3.7 | Web 要求 `^7.3.6`；Vitest 和根 Vue 插件的 peer 均允许 Vite 7 |
+| `node_modules/@dcloudio/uni-h5-vite/node_modules/vite` | 6.4.3 → 6.4.4 | 嵌套 @vitejs/plugin-basic-ssl 的普通 peer 为 `^3 || ^4 || ^5 || ^6`，并非强制替换小程序的 Vite 5 |
+
+锁文件结构比较确认仅上述三个条目的 version/resolved/integrity 共九个字段变化，其余包条目与依赖声明不变。Web 四项、小程序三项回归均 exit 0；Web 360/360，小程序 38 passed / 4 skipped，Lint 0 error / 16 warnings。额外真实 loopback HTTP 对照使用官方原版 1.16.0 与安装后的 1.16.1：数组格式 Authorization/Cookie 和含正则字符的自定义敏感头，在旧版跨源重定向时泄露、在补丁版不泄露，6 项断言通过；没有真实凭据或外部请求。
+
+OSV-Scanner 2.5.0 和 gitleaks 8.30.1 从官方 Release 下载，执行前验证官方 SHA-256；只在验证进程 PATH 中加入独立版本目录。`npm run verify:security` exit 0，实际覆盖根 JS 锁文件（提取 790 个包）与 Git 历史密钥扫描（500 个提交、无泄漏）。既有脚本未带 recursive，本次成功不能外推为 Java/Python 依赖递归扫描已通过。
+
+补丁后原始 npm audit 仍为 exit 1、22 high / 5 moderate（含聚合项）：follow-redirects 命中消失，Vite 的受影响节点只剩 `apps/miniapp/node_modules/vite@5.2.8`。OSV 在既有三项包级例外及两项 GHSA 接受下无未接受问题，不等于无已知漏洞；本次未扩大任何接受。`osv-scanner.toml` 的 SHA-256 在 HEAD、补丁前和补丁后均为 `cc52b960528daaa3a98995b673bb1ad5f161a2aab28e5bb20fa5e4099b074f3e`，全部期限仍为 2026-10-31。
+
+原始证据在 `temp/P013-security-patch-20261021/`，包含锁前快照、registry 元数据、工具版本/哈希、回归、audit 和漏洞 HTTP 对照。本节登记已授权补丁与验证事实，不构成另一成员正式 Review、合并或发布批准；本轮不提交/推送，正式录屏仍延期。
+
+额外的递归扫描 `osv-scanner scan --recursive --config osv-scanner.toml .` 已完成并 exit 1，实际加入 uv.lock 和 pom.xml 后，Maven/PyPI 共 12 包报告 33 条已知漏洞（6 Critical / 15 High / 12 Medium），详见 `osv-recursive.log`。这些发现不在本 ADR 接受范围内；两个后端依赖文件本轮未改，不扩大本轮 JS 补丁范围、不新增接受，不以根锁扫描成功宣称全库通过。后续需核对有效依赖与可达性，选择兼容补丁并完成后端回归及递归复扫。独立技术 Review 对三个 JS 锁条目结论为 Blocking/Major/Minor 均 0，同时保留该全库安全失败事实；当前未提交差异的 gitleaks 扫描也通过。
 
 ## 状态
 
