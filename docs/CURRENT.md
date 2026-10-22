@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.193
+version: 1.131.194
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -37,6 +37,7 @@ related_documents:
 | P012 移动端与三端收口范围 | 未确认的 UI-8/9 已归档，相关登录及业主/维修 H5 未实施/验收；见 [P012](plans/active/P012-trusted-ai-visual-system-migration.md) |
 | P013 正式微信录屏与元数据 | 2026-10-21 确认继续延期，未补齐前不归档；PR #51 已合并、历史双 CI 成功，Review 补证已完成；本轮最新 main 接手和回归见 [P013](plans/active/P013-owner-repair-miniapp.md) |
 | P013 安全例外清零 | 10 月 21 日已按授权完成 follow-redirects/共享 Vite 三项最小补丁、受影响回归和锁定版安全扫描；原始 audit 仍命中既有接受项。五项例外未扩大/续期，仍于 2026-10-31 到期，暂无官方兼容清零路径；证据与退出条件见 [ADR-017](decisions/ADR-017-dcloud-build-security-exceptions.md#2026-10-21-授权补丁结果) |
+| PR #73 最新 head 的 CI / 成员 Review | Vitest 4.1.12 最小补丁、Web/小程序回归和递归扫描已本地通过；另修复原 CI 的 MinIO 镜像 404，固定官方源码构建测试镜像并通过 Linux SDK 2/2。已授权提交推送并跟进 CI；最新状态以 PR 检查为准，不新增例外、不代替成员审批。见 [P013 CI 随访](plans/active/P013-owner-repair-miniapp.md#2026-10-22-pr-73-远端-ci-随访最小补丁与验证) |
 | 自然到期样本与人工签字 | 下一次真实到期样本缴清后复验唯一 WORK_ITEM_COMPLETED、PENDING → DONE，补录屏索引与负责人签字；见 [P010 结果](plans/completed/P010-m10-uat-issue-fixes.md) |
 | 真实 MiMo 评测与 M9 交付 | 既有 BLK-SYS-007 记录 P/R=0.692/0.667，未达 0.90；图片多模态、容量/性能/eval/恢复演练等按后续 M9 门禁，不以历史连通结果代替通过 |
 | 知识上传公开生产前提 | 21.b 已完成可信演示验收；公开生产上传仍需扫描、安全隔离与目标容量评审，仅约束公开生产范围；见 [21.b](plans/completed/P016-B04-21b-knowledge-document-import.md) |
@@ -45,7 +46,7 @@ related_documents:
 
 1. B05 Phase 6 的 `27.d` 与 `27.d-S1` 已于 2026-10-19 通过负责人功能/视觉验收，并按负责人选择重建基线后分两笔本地提交：27.d 基线 `eef2fb2`，27.d-S1 独立作为第二笔。不 Push/PR/Merge、不关闭 Phase 6、不进入 Phase 7。验收记录见 [27.d 清单](reviews/P016-B05-27d/page-acceptance-checklist.md) 与 [S1 清单](reviews/P016-B05-27d-S1/page-acceptance-checklist.md)。`27.c` 已通过 PR #70 合并（merge `29f1955`，2026-10-18）并关闭，**Phase 5 正式关闭**；B05 Batch 未整体完成，其他 Candidate 及既有 Deferred 沿用 Roadmap 的范围。
 2. 确认 P012 移动端/三端最终范围，再安排相关实现；不恢复未获批准的 UI-8/9。
-3. P013 本地安全补丁及解析恢复/日期夹具修正已通过本工作区完整 Java、生产 JAR 入口、递归安全门禁、差量密钥扫描及独立技术 Review，详见 [P013 本地验证](plans/active/P013-owner-repair-miniapp.md#2026-10-21-全库递归门禁与-javapython-安全修复本地验证完成)。按 2026-10-22 最新授权将既定范围分五笔本地提交，不推送、不创建 PR，不处理 M5 冲突；七段正式录屏继续延期。于 2026-10-31 前依 ADR-017 复核五项例外的退出方案，未清零前不正式发布，不自动续期或归档。
+3. 草稿 PR #73 的 Vitest 最小补丁和 MinIO 测试镜像环境修复已通过本地受影响回归、递归扫描与独立技术 Review；按授权提交推送，跟进 PR 最新 head 的完整 CI/Review 并完成本轮自检（最新远端结果以 PR 检查为准）。仍不合并、不处理 M5 冲突，七段正式录屏继续延期；2026-10-31 前复核 ADR-017 五项例外退出方案，未清零前不正式发布，不自动续期或归档。
 4. 自然到期样本具备后补人工复验、录屏索引和签字；人工证据完成后安排 M9 容量、性能、eval、恢复演练与交付包。
 
 ## 活跃计划

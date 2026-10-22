@@ -34,7 +34,7 @@ class MinioSdkIntegrationTest {
 
     @Container
     static final GenericContainer<?> MINIO = new GenericContainer<>(
-            DockerImageName.parse("minio/minio:RELEASE.2025-09-07T16-13-09Z"))
+            DockerImageName.parse("property-agent-minio-test:07c3a429bfed"))
             .withEnv("MINIO_ROOT_USER", ACCESS_KEY)
             .withEnv("MINIO_ROOT_PASSWORD", SECRET_KEY)
             .withCommand("server", "/data")

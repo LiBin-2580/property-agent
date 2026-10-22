@@ -34,6 +34,13 @@ jobs:
           java-version: 17
           cache: maven
 
+      - name: 安装 Go 1.24.2（MinIO 测试镜像构建）
+        uses: actions/setup-go@v5
+        with:
+          go-version: 1.24.2
+          check-latest: false
+          cache: false
+
       - name: 安装 uv 与 Python 3.13
         uses: astral-sh/setup-uv@v6
         with:
@@ -42,6 +49,9 @@ jobs:
 
       - name: 安装 npm 依赖
         run: npm ci
+
+      - name: 构建 MinIO SDK 测试专用镜像
+        run: bash scripts/build-minio-test-image.sh
 
       - name: 统一验证（前端静态检查/构建/测试 -> 契约 -> Java 构建测试含 Testcontainers -> Python）
         run: npm run verify

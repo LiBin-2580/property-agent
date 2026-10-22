@@ -1,7 +1,7 @@
 ---
 title: 业主端与维修端微信小程序实施计划（P013）
 status: Active
-version: 1.10.16
+version: 1.10.17
 owner: 曾旭辉
 reviewers:
   - 李彬
@@ -269,6 +269,18 @@ apps/miniapp/
 首轮完整 1142 项曾有 62 个 JDBC 连接错误；未改代码/环境的隔离复跑及下一轮完整测试均通过，不据此声称已证明唯一基础设施根因。下一轮测试虽 1142/1142，但离线打包缓存缺失导致 Maven exit 1；已按实际 JAR 3.5.1 目标补齐缓存并完成打包，再取得上述最终不筛选测试的完整 verify exit 0。各轮 XML、退出码和收尾 Surefire/连接池 ERROR 日志均保留，不用测试绿灯覆盖生命周期失败。第三工作区外的 M5 冲突不处理，录屏继续延期，五项例外及 2026-10-31 到期日不变；未运行新的远端 CI，不提交/推送，不归档 P013 或正式发布。
 
 **2026-10-22 最新本地提交授权**：用户已确认按五笔建议提交递归门禁、依赖升级、解析恢复、日期夹具和最终文档。该授权替代此前本任务的“不提交”约束，仅允许本地 Commit；每笔须先核对显式文件范围、暂存差异及文件字节，不纳入 `temp/` 等临时材料。三份共享进度文档在第五笔同步此授权；源码及依赖不变，复用组合末态的有效验证，不声称每个中间提交均独立通过完整门禁。实际 SHA 与逐笔暂存审计保存在原任务本地报告；不 Push、PR、Merge，不处理 M5 冲突，不扩大或续期 ADR-017，录屏继续延期，P013 不归档。
+
+#### 2026-10-22 PR #73 远端 CI 随访（最小补丁与验证）
+
+用户随后授权推送五笔提交并创建草稿 [PR #73](https://github.com/LiBin-2580/property-agent/pull/73)，再自主处理 CI/Review、必要修复与本轮自检，允许提交推送更新 PR，无需重复确认。该新授权替代此前本任务仅本地提交的限制；仍不合并、不处理 M5 冲突、不扩大或续期 ADR-017，正式录屏继续延期。
+
+原远端 head `b872c085` 的安全 Job `119460775888` 中门禁 6/6、三清单递归提取均成功，但新增命中 `@vitest/mocker 4.1.11` 的 [GHSA-qxg6-89mg-rqv8](https://github.com/vitest-dev/vitest/security/advisories/GHSA-qxg6-89mg-rqv8) 与 [GHSA-xp26-3454-mjgp](https://github.com/vitest-dev/vitest/security/advisories/GHSA-xp26-3454-mjgp)，均为 Medium；官方 4.x 修复版为 4.1.12。此轮为真实依赖漏洞，不是提取失败或仅测试负向输出。原统一验证 Job `119460776423` 随后失败：Java 1142 项 / 0 failures / 1 error，唯一错误为 MinIO 官方镜像拉取 404；并非 SDK 断言失败，Python 阶段尚未执行。原失败记录保留，不能写成原 CI 已通过。
+
+Vitest 补丁仅改 Web/小程序两个 pin 和根锁中 Vitest 与七个精确耦合 `@vitest/*` 项；官方精确 npm 元数据、完整 `npm ci`、`npm ls` 与前后结构比较通过，其他条目（含 chai 6.2.2、tinyrainbow 3.1.1）不漂移。Web 类型/Lint/构建及 52 文件 / 360 项测试通过（16 项既有 Lint warnings）；小程序类型/构建通过，38 passed / 4 项既有凭据集成 skipped；六项门禁回归通过。递归/native OSV 2.5.0 实际提取 JS 790 / Java 23 / Python 57 个包，既有例外过滤后无未接受问题，Gitleaks 8.30.1 扫描 505 个历史提交通过；根 manifest、DCloud/Vite、生产源码、Java/Python 依赖和例外配置不变。
+
+MinIO 镜像问题归类为外部测试基础设施失效：官方 Quay 同版本无 manifest、历史官方二进制入口 410，第三方镜像身份未获证实，均不据此改用未知镜像或跳过测试。CI 和 [本地共享脚本](../../../scripts/build-minio-test-image.sh) 改从已验证签名 tag 对应的官方源码 commit `07c3a429bfed433e49018cb0f78a52145d4bedeb` 构建测试专用镜像。源码归档 SHA-256 固定 `8819e3e7817e46b7b3798f8f200ead208562e571563c2e040352378031abe9f2`，Go 固定 1.24.2，沿用模块校验并禁止自动改 toolchain/module；不覆盖原官方缓存镜像、不替换生产部署。真实脚本已构建 linux/amd64 scratch 镜像；Linux JDK 17.0.18 / Maven 3.9.9 的 `mvn -o -B -ntp -Dtest=MinioSdkIntegrationTest,MinioXmlSecurityTest test` exit 0，2/2、0 failures/errors/skipped（26.107s），覆盖真实对象创建/上传/读取/元数据/列表/删除及 XML 安全回归。SDK 测试仅换镜像引用，原断言不变；本地准备操作见 README。
+
+合成安全回归限定临时文件与 loopback 随机端口，不占用 15173/15174、不读取真实秘密。旧版 mock URL 执行 canary 的断言 exit 1，新版同一用例 exit 0，URL 保持为数据、canary 未执行；反斜杠泄露在本项目 Windows + Vite 7.3.7 组合下未复现，不伪写双漏洞行为均有红灯。独立差量技术 Review Blocking/Major/Minor=0，不能替代项目成员审批；Jev 未配置，未称其批准。新日志、XML、归档哈希和 Review 沿用 `temp/P013-recursive-security-20261021/pr73-vitest-followup-20261022/`，不加入提交。此前 1142 项本地完整回归是原镜像/输入基线；当前镜像定向已通过，最新 head 的完整统一 CI、递归复扫和成员 Review 以 [PR #73](https://github.com/LiBin-2580/property-agent/pull/73) 最新检查为准，跟进结果及自检写入原本地报告和 PR，不将旧 head 的结果套用到新 head。
 
 ### 2026-10-21 授权安全补丁
 

@@ -1,7 +1,7 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.88.105
+version: 1.88.106
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -106,7 +106,7 @@ related_documents:
 - `docs/plans/completed/P016-B02-C07-owner-registration-statistics-implementation.md`（Archived v0.4.0；C07 实施、自动门禁、最终 Review 和负责人验收完成）
 - `docs/plans/completed/P016-B02-C04-audit-statistics-implementation.md`（Archived v0.4.0；C04 实施、自动化验证和负责人验收完成，2026-10-02 归档）
 - `docs/plans/completed/P016-B02-C03-internal-account-audit.md`（Archived v1.0.0；C03 实施、自动门禁及负责人验收完成，2026-10-02 归档）
-- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.16；本工作区安全补丁、解析恢复及日期夹具的完整 Java/递归门禁、差量密钥扫描与独立技术 Review 已通过；按新授权分五笔本地提交，不推送/PR，不扩例外，录屏继续延期，不归档）
+- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.17；草稿 PR #73 的 Vitest 4.1.12 最小补丁、MinIO 镜像环境修复及本地受影响验证完成，最新 head 的 CI/成员 Review 以 PR 为准；不合并、不扩例外，录屏继续延期，不归档）
 - `docs/features/F001-owner-repair-miniapp.md`（Active；业主/维修微信小程序渠道增量需求 FR-MP-001～006）
 
 Migration 编号占用（并行计划纪律）：P016-B05-27.c→V32（已在main）；P016-B05-27.d→V33（2026-10-18核查main源码最大V32，登记本轮批次/项表）；P006→V12~V13、P005→V16~V17、P007→V18~V20、P008→V21~V22、P009→V23~V24、P016-B01-C03→V25～V27、P016-B02-C09→V28、P016-B02-C05→V29、P016-B04-21.b→V30（已在源码）；P016-B04-23.c→V31（2026-10-12基于本地最大V30/活跃计划无冲突核查的设计占用，实施前重查最新main与并行占用，不假定永远可用；本轮不写Migration）。见PLANS §2.1与P016 B04 Phase6最小执行计划。

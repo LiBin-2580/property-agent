@@ -124,6 +124,8 @@ npm run verify:security # 依赖漏洞与密钥扫描；需要 osv-scanner 和 g
 
 统一验证入口由 `scripts/verify.mjs` 编排，包含 Web、小程序、OpenAPI/Client、Java 和 Agent Runtime 检查。扫描器版本和质量门禁以 [Quality Spec](docs/08-quality-spec.md) 与锁定配置为准。
 
+首次运行 Java 的 `MinioSdkIntegrationTest` 前，用 Go 1.24.2、Bash 和 Docker 执行 `bash scripts/build-minio-test-image.sh`（还需 curl、tar 和 sha256sum）。脚本校验固定官方 release commit 的源码归档 SHA-256，构建独立的 `property-agent-minio-test:07c3a429bfed` 镜像；CI 会自动执行。原 MinIO 官方镜像入口已不可用，本镜像仅供真实 SDK 集成测试，不替换生产部署镜像，也不宣称与原发布镜像字节相同。构建需要联网获取源码和 Go 模块，模块校验沿用源码的 `go.sum`；临时构建目录会清理，本地测试镜像保留以便复跑。
+
 Windows JVM 与 Docker Desktop 中的 PostgreSQL 可能存在时钟偏差。若集成测试出现新收款未进入 `asOf` 快照、台账最近编辑时间未前进或到期任务仍未领取，先比较 JVM 的 `Instant.now()` 与对应测试容器的 `SELECT clock_timestamp()`，按 epoch 比较并计入查询往返耗时；不要只比较时区显示或据此修改业务断言。
 
 排除跨时钟域影响时，让 JDK 17 与隔离 Testcontainers 数据库运行在同一个 Linux 时钟域，再于 `apps/server` 执行 `./mvnw verify`（Wrapper 锁定 Maven 版本）。保留原失败日志和全部测试断言；Java 单独通过不代表统一验证或安全扫描已通过。
