@@ -1,11 +1,11 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.88.106
+version: 1.88.107
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-10-22
+last_updated: 2026-11-05
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - 文档清单
@@ -106,7 +106,7 @@ related_documents:
 - `docs/plans/completed/P016-B02-C07-owner-registration-statistics-implementation.md`（Archived v0.4.0；C07 实施、自动门禁、最终 Review 和负责人验收完成）
 - `docs/plans/completed/P016-B02-C04-audit-statistics-implementation.md`（Archived v0.4.0；C04 实施、自动化验证和负责人验收完成，2026-10-02 归档）
 - `docs/plans/completed/P016-B02-C03-internal-account-audit.md`（Archived v1.0.0；C03 实施、自动门禁及负责人验收完成，2026-10-02 归档）
-- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.17；草稿 PR #73 的 Vitest 4.1.12 最小补丁、MinIO 镜像环境修复及本地受影响验证完成，最新 head 的 CI/成员 Review 以 PR 为准；不合并、不扩例外，录屏继续延期，不归档）
+- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.18；11月5日安全/Agent修复候选已整合并通过递归扫描，最终集成与维护方案采用待确认，录屏继续延期）
 - `docs/features/F001-owner-repair-miniapp.md`（Active；业主/维修微信小程序渠道增量需求 FR-MP-001～006）
 
 Migration 编号占用（并行计划纪律）：P016-B05-27.c→V32（已在main）；P016-B05-27.d→V33（2026-10-18核查main源码最大V32，登记本轮批次/项表）；P006→V12~V13、P005→V16~V17、P007→V18~V20、P008→V21~V22、P009→V23~V24、P016-B01-C03→V25～V27、P016-B02-C09→V28、P016-B02-C05→V29、P016-B04-21.b→V30（已在源码）；P016-B04-23.c→V31（2026-10-12基于本地最大V30/活跃计划无冲突核查的设计占用，实施前重查最新main与并行占用，不假定永远可用；本轮不写Migration）。见PLANS §2.1与P016 B04 Phase6最小执行计划。
@@ -132,7 +132,7 @@ Migration 编号占用（并行计划纪律）：P016-B05-27.c→V32（已在mai
 - `docs/decisions/ADR-013-internal-service-auth.md`：确认内部服务间认证采用 `X-Service-Id + X-Timestamp + X-Nonce + X-Body-Hash + HMAC-SHA256` 签名，±5 分钟时间窗口、Nonce 去重、双密钥轮换（宽限期 24 小时），失败统一 401。
 - `docs/decisions/ADR-014-m4-customer-service-runtime-boundaries.md`：冻结 M4 客服 Tool 安全语义、M4 报修/缴费转人工、Java `reply-message` 前置任务和 Checkpoint metadata 重启恢复边界。
 - `docs/decisions/ADR-016-owner-repair-miniapp.md`：确认业主端与维修端微信小程序复用现有认证/API，原移动 Web 继续作为回退入口。
-- `docs/decisions/ADR-017-dcloud-build-security-exceptions.md`（Active v1.1.4）：10 月 21 日登记三个最小安全补丁及受影响验证；既有批准范围不变，三项包级例外和两项精确 GHSA 例外仍于 2026-10-31 到期，未扩大或续期。
+- `docs/decisions/ADR-017-dcloud-build-security-exceptions.md`（Review v2.0.0）：五项旧接受均已从候选配置删除，受控DCloud/Jimp维护包及升级经兼容性/递归扫描验证，采用确认待完成；未续期旧例外。
 
 ## 基础阅读顺序
 
