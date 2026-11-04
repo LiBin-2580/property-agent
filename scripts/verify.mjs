@@ -66,6 +66,7 @@ function hasTool(tool) {
 }
 
 function verifyDaily() {
+  run({ name: '构建兼容回归（本地图片/HTTP）' }, npmCmd, ['run', 'test:build-compat'])
   // 前端：静态检查与构建 -> 单元测试（Quality Spec §5.1、§18）
   run({ name: '前端类型检查（vue-tsc）' }, npmCmd, ['run', 'typecheck:web'])
   run({ name: '前端 Lint（ESLint）' }, npmCmd, ['run', 'lint:web'])
