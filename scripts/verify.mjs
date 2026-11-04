@@ -66,6 +66,8 @@ function hasTool(tool) {
 }
 
 function verifyDaily() {
+  run({ name: 'Codex 质量钩子回归测试' }, 'node', ['--test', 'scripts/codex-quality-hook.test.mjs'])
+
   // 前端：静态检查与构建 -> 单元测试（Quality Spec §5.1、§18）
   run({ name: '前端类型检查（vue-tsc）' }, npmCmd, ['run', 'typecheck:web'])
   run({ name: '前端 Lint（ESLint）' }, npmCmd, ['run', 'lint:web'])
