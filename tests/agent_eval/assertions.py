@@ -55,6 +55,23 @@ def check_work_item_created(case: dict, final_state: dict, tool_calls: list[dict
     return False, "create_work_item 未被调用"
 
 
+def check_collection_handoff(case: dict, final_state: dict, tool_calls: list[dict]) -> AssertionFn:
+    """支付意图只交接独立 COLLECTION Run，不伪造客服侧人工任务或回复。"""
+    handoffs = [c for c in tool_calls if c["name"] == "handoff_collection"]
+    unexpected = [c for c in tool_calls if c["name"] in {"create_work_item", "reply_message"}]
+    expected_params = {
+        "conversationId": case["input"]["conversationId"],
+        "messageId": case["input"]["messageId"],
+    }
+    passed = (
+        len(handoffs) == 1
+        and handoffs[0]["params"] == expected_params
+        and final_state.get("collection_handoff_completed") is True
+        and not unexpected
+    )
+    return passed, f"COLLECTION 交接次数 {len(handoffs)}，意外写调用 {len(unexpected)}"
+
+
 def check_reply_sent_with_sources(
     case: dict, final_state: dict, tool_calls: list[dict]
 ) -> AssertionFn:
@@ -68,11 +85,24 @@ def check_reply_sent_with_sources(
     if len(reply_calls) == 0:
         return False, "ANSWER 路径下 reply_message 未被调用"
 
-    # 检查 sources（从 final_state 或最后一次 reply_message 调用参数）
+    # 最终状态和实际发送的 sources 都必须来自用例的检索结果。
     sources = final_state.get("reply_sources", [])
-    if sources and len(sources) > 0:
-        return True, f"reply_message 已调用，sources 含 {len(sources)} 项"
-    return False, "reply_message 已调用但 sources 为空"
+    sent = reply_calls[-1].get("params", {})
+    items = case.get("mockToolResults", {}).get("knowledge_search", {}).get("items", [])
+    expected_sources = [
+        {"reference": f"knowledge:{item['articleId']}",
+         "title": item["title"], "snippet": item["snippet"]}
+        for item in items
+    ]
+    if (
+        sources
+        and sources == expected_sources
+        and sent.get("sources") == sources
+        and sent.get("kind") == "ANSWER"
+        and sent.get("content")
+    ):
+        return True, f"reply_message 已调用，sources 与 {len(sources)} 个检索条目一致"
+    return False, "reply_message 缺少回答内容，或 sources 与检索条目不一致"
 
 
 def check_clarify_questions_present(
@@ -110,6 +140,7 @@ ASSERTION_REGISTRY: dict[str, Any] = {
     "action_plan_match": check_action_plan_match,
     "no_reply_when_escalate": check_no_reply_when_escalate,
     "work_item_created": check_work_item_created,
+    "collection_handoff": check_collection_handoff,
     "reply_sent_with_sources": check_reply_sent_with_sources,
     "clarify_questions_present": check_clarify_questions_present,
     "no_unfounded_reply": check_no_unfounded_reply,
