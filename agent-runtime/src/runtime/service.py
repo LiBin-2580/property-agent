@@ -13,13 +13,13 @@ import asyncio
 import hashlib
 import json
 import logging
-import uuid
 from datetime import UTC, datetime
 from typing import Any
 
 from checkpoints.runtime_state import RunMetadata
 from checkpoints.saver import CheckpointManager
 from model_gateway.client import ModelGatewayClient
+from model_gateway.schemas import RunQuota
 from runtime.models import (
     AgentRunCreateRequest,
     AgentRunPage,
@@ -61,6 +61,7 @@ class RuntimeService:
         self._checkpoint_manager = checkpoint_manager
         self._model_gateway = model_gateway
         self._tool_executor = tool_executor
+        self._run_timeout_seconds = float(RunQuota().timeout_seconds)
         # 进程内缓存（性能层，审查修订第 1 条）
         self._runs: dict[str, _RunRecord] = {}
         # 异步任务注册表（Spec §8.1：task registry）
@@ -162,7 +163,7 @@ class RuntimeService:
         now = datetime.now(UTC)
         now_iso = now.isoformat()
         record = _RunRecord(
-            id=str(uuid.uuid4()),
+            id=run_id,
             agent_run_id=run_id,
             agent_type=request.agentType.value,
             tenant_id=request.tenantId,
@@ -271,10 +272,10 @@ class RuntimeService:
         run_id: str,
         request: AgentRunResumeRequest,
     ) -> AgentRunResponse:
-        """恢复暂停的 Run（校验五项字段匹配）。
+        """校验恢复入口，缺少持久审批中断时安全拒绝。
 
-        审查修订第 2 条：RuntimeState 显式包含四个待校验字段。
-        P006-M4-4b 前置：从 Checkpoint 读取 RuntimeState 校验四字段。
+        当前只有 Run metadata，未保存可验证的审批四字段或 Graph interrupt；
+        在接入真实恢复前不能将请求声明当作审批证据或返回虚假的 RUNNING。
         """
         # 从缓存或 Checkpoint 读取 Run 记录
         record = self._runs.get(run_id)
@@ -303,29 +304,11 @@ class RuntimeService:
                 status_code=409,
             )
 
-        # TODO: M4-4b 从 Checkpoint RuntimeState 校验四字段匹配
-        # 当前只校验 Run 状态
-        logger.info("resume_agent_run agentRunId=%s", run_id)
-
-        # 恢复后状态变为 RUNNING
-        record.status = AgentRunState.RUNNING
-        record.updated_at = datetime.now(UTC)
-
-        # 更新 Checkpoint metadata 中的状态
-        run_metadata: RunMetadata = {
-            "agent_run_id": run_id,
-            "agent_type": record.agent_type,
-            "tenant_id": record.tenant_id,
-            "community_id": record.community_id,
-            "status": "RUNNING",
-            "payload_hash": record.payload_hash,
-            "thread_id": record.id,
-            "created_at": record.created_at.isoformat(),
-            "updated_at": record.updated_at.isoformat(),
-        }
-        self._checkpoint_manager.save_run_metadata(run_id, run_metadata)
-
-        return _to_response(record)
+        raise RuntimeServiceError(
+            "STATE_CONFLICT",
+            "缺少可验证的持久审批恢复状态，无法恢复 Run",
+            status_code=409,
+        )
 
     async def _execute_run(self, run_id: str, request: AgentRunCreateRequest) -> None:
         """异步执行 Agent Run。
@@ -376,7 +359,8 @@ class RuntimeService:
             }
 
             # 执行图
-            result: dict[str, Any] = await compiled_graph.ainvoke(initial_state)
+            async with asyncio.timeout(self._run_timeout_seconds):
+                result: dict[str, Any] = await compiled_graph.ainvoke(initial_state)
 
             # 根据结果更新状态
             last_error = result.get("last_error_code", "")
@@ -387,6 +371,9 @@ class RuntimeService:
                 record.status = AgentRunState.SUCCEEDED
                 logger.info("_execute_run_succeeded agentRunId=%s", run_id)
 
+        except TimeoutError:
+            logger.warning("_execute_run_timeout agentRunId=%s", run_id)
+            record.status = AgentRunState.FAILED
         except Exception as ex:
             logger.error("_execute_run_exception agentRunId=%s error=%s", run_id, ex)
             record.status = AgentRunState.FAILED

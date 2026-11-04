@@ -69,7 +69,7 @@ async def query_work_order_context(
             "context_status": "FAILED",
             "last_tool_name": "query-work-order-context",
             "last_tool_outcome": result.outcome.value,
-            "last_error_code": result.error.get("code", "") if result.error else "",
+            "last_error_code": (result.error or {}).get("code") or "CONTEXT_QUERY_FAILED",
             "current_node": "query_work_order_context",
         }
 
