@@ -113,11 +113,13 @@ onMounted(loadSummary)
         <div class="status-title">报修服务</div>
         <div class="status-desc">提交报修并查看处理进度</div>
       </el-card>
-      <el-card class="status-card" shadow="hover" @click="router.push('/owner/conversations')">
-        <div class="status-icon">💬</div>
-        <div class="status-title">物业服务</div>
-        <div class="status-desc">物业咨询与诉求消息，点击进入</div>
-      </el-card>
+      <RouterLink class="status-link" :to="{ name: 'owner-conversations' }">
+        <el-card class="status-card" shadow="hover">
+          <div class="status-icon" aria-hidden="true">💬</div>
+          <div class="status-title">物业 AI 助手</div>
+          <div class="status-desc">咨询物业事项，获取报修指引</div>
+        </el-card>
+      </RouterLink>
     </div>
   </div>
 </template>
@@ -193,6 +195,18 @@ onMounted(loadSummary)
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: var(--spacing-md);
+}
+
+.status-link {
+  display: grid;
+  border-radius: var(--radius-md);
+  color: inherit;
+  text-decoration: none;
+}
+
+.status-link:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 .status-card {

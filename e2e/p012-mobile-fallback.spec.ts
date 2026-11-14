@@ -55,7 +55,7 @@ test('owner Web fallback: real login, bills, repair details, conversation, logou
   await snapshot(page, info, 'owner-work-order-detail')
   await page.getByRole('dialog').locator('.el-drawer__close-btn').click()
   await page.locator('.owner-tabbar').getByText('首页', { exact: true }).click()
-  await page.locator('.status-card').filter({ hasText: '物业服务' }).click()
+  await page.getByRole('link', { name: /物业 AI 助手/ }).click()
   await expect(page.locator('.conversation-card').first()).toBeVisible()
   await page.locator('.conversation-card').first().click()
   await expect(page.locator('.bubble').first()).toBeVisible()

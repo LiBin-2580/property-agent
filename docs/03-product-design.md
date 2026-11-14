@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 产品设计
 status: Active
-version: 1.1.43
+version: 1.1.44
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-10-18
+last_updated: 2026-11-11
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 信息架构与导航
@@ -108,6 +108,12 @@ related_documents:
 | `PAGE-MP-REP-001` | 小程序维修工作台 | ROLE-004 | FR-MP-001、FR-MP-005 |
 | `PAGE-MP-REP-002` | 小程序维修工单列表 | ROLE-004 | FR-MP-005 |
 | `PAGE-MP-REP-003` | 小程序维修工单详情与处理 | ROLE-004 | FR-MP-005 |
+
+### `PAGE-OWN-003` 业主 Web 对话与报修入口
+
+业主首页（`PAGE-OWN-001`）以「物业 AI 助手」作为咨询入口。对话列表和详情均提供「我要报修」，进入现有 `PAGE-OWN-004`；点击入口只导航，仍由业主填写并提交报修。物业公告保持独立分区。
+
+对话空态提供常见报修问法，点击后将问题填入诉求表单，由业主确认提交。助手回复有来源时直接显示标题与原文片段。处理状态为 `WAITING_HUMAN`，或业务状态为 `WAITING_STAFF` 且助手已结束处理时，提示等待物业人员处理。
 
 ### `PAGE-ADM-001` 内部账号最近登录记录（P016-B02-C02）
 

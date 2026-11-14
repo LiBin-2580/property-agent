@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   createOwnerConversation,
@@ -12,6 +13,7 @@ import {
   type OwnerConversationResponse,
 } from '@property-agent/api-client'
 import { useOwnerAuthStore } from '@/stores/ownerAuth'
+import { createOwnerActionKey } from '@/owner/ownerActionKey'
 import { errorMessage } from '@/shared/api/errors'
 import { useProcessingPolling } from '@/shared/composables/useProcessingPolling'
 
@@ -82,6 +84,11 @@ async function load() {
 const currentId = ref('')
 const detail = ref<OwnerConversationResponse | null>(null)
 const detailLoading = ref(false)
+const waitingForStaff = computed(() => {
+  const conversation = detail.value
+  return conversation?.processingState === 'WAITING_HUMAN'
+    || (conversation?.status === 'WAITING_STAFF' && conversation.processingState !== 'PROCESSING')
+})
 
 async function openDetail(id: string) {
   currentId.value = id
@@ -114,9 +121,9 @@ const extractCollectionStage = (m: MessageResponse) => {
 }
 
 const PROCESSING_STATE_TEXT: Record<string, string> = {
-  PROCESSING: '处理中',
-  WAITING_HUMAN: '等待人工',
-  DEGRADED: '已降级',
+  PROCESSING: '助手正在处理',
+  WAITING_HUMAN: '等待物业人员处理',
+  DEGRADED: '暂时无法自动处理',
   FAILED: '处理失败',
 }
 
@@ -156,7 +163,7 @@ async function sendMessage() {
     const { data } = await createOwnerMessage({
       path: { conversationId: currentId.value },
       body: { content },
-      headers: { 'Idempotency-Key': globalThis.crypto.randomUUID() },
+      headers: { 'Idempotency-Key': createOwnerActionKey() },
     })
     newMessage.value = ''
     if (data && detail.value) {
@@ -176,9 +183,10 @@ const createVisible = ref(false)
 const creating = ref(false)
 const newContent = ref('')
 const newUnitId = ref('')
+const commonQuestions = ['水管漏了怎么报修？', '报修要准备什么信息？', '报修提交后谁联系我？']
 
-function openCreate() {
-  newContent.value = ''
+function openCreate(initialContent = '') {
+  newContent.value = initialContent
   newUnitId.value = ''
   createVisible.value = true
 }
@@ -227,6 +235,16 @@ onMounted(load)
       <el-tab-pane label="物业公告" name="notices" />
     </el-tabs>
 
+    <header v-if="currentId || activeSection === 'conversations'" class="page-toolbar assistant-toolbar">
+      <h2 class="page-title">物业 AI 助手</h2>
+      <div class="assistant-actions">
+        <RouterLink :to="{ name: 'owner-work-orders' }" class="el-button assistant-repair-link">
+          我要报修
+        </RouterLink>
+        <el-button v-if="!currentId" type="primary" @click="openCreate()">发起诉求</el-button>
+      </div>
+    </header>
+
     <section v-if="!currentId && activeSection === 'notices'" class="notices-section">
       <div class="page-toolbar"><h3 class="page-title">物业公告</h3><el-button v-if="noticesError" link @click="loadNotices">重试</el-button></div>
       <el-alert v-if="noticesError" :title="noticesError" type="error" show-icon :closable="false" />
@@ -241,14 +259,16 @@ onMounted(load)
     </section>
 
     <template v-if="!currentId && activeSection === 'conversations'">
-      <div class="page-toolbar">
-        <h3 class="page-title">物业服务</h3>
-        <el-button type="primary" size="small" @click="openCreate">发起诉求</el-button>
-      </div>
+      <section v-if="!loading && total === 0" class="assistant-empty" aria-labelledby="common-questions-heading">
+        <h3 id="common-questions-heading">可以先问这些问题</h3>
+        <div class="common-questions">
+          <el-button v-for="question in commonQuestions" :key="question" @click="openCreate(question)">
+            {{ question }}
+          </el-button>
+        </div>
+      </section>
 
-      <el-empty v-if="!loading && total === 0" description="暂无对话，点击右上角发起诉求" />
-
-      <div v-loading="loading" class="conversation-list">
+      <div v-if="loading || items.length" v-loading="loading" class="conversation-list">
         <el-card
           v-for="item in items"
           :key="item.id"
@@ -285,7 +305,11 @@ onMounted(load)
         <div class="detail-header">
           <el-button link @click="backToList">&lt; 返回列表</el-button>
           <div class="header-tags">
-            <el-tag v-if="detail" :type="STATUS_TAG[detail.status]" size="small">
+            <el-tag
+              v-if="detail && (detail.status !== 'WAITING_STAFF' || detail.processingState !== 'PROCESSING')"
+              :type="STATUS_TAG[detail.status]"
+              size="small"
+            >
               {{ STATUS_TEXT[detail.status] ?? detail.status }}
             </el-tag>
             <el-tag v-if="detail?.source === 'COLLECTION_REMINDER'" type="warning" size="small" effect="plain">
@@ -302,6 +326,14 @@ onMounted(load)
             </el-tag>
           </div>
         </div>
+
+        <p
+          v-if="waitingForStaff"
+          class="handoff-note"
+          role="status"
+        >
+          诉求已记录，等待物业人员处理。回复会显示在这段对话中。
+        </p>
 
         <div v-if="detail" class="message-list">
           <div
@@ -332,14 +364,13 @@ onMounted(load)
               </ul>
               <!-- M4-5：引用依据 -->
               <div v-if="isAgent(message) && message.sources?.length" class="sources-block">
-                <el-collapse>
-                  <el-collapse-item title="引用依据">
-                    <div v-for="(s, i) in message.sources" :key="i" class="source-item">
-                      <strong>{{ s.title ?? s.reference }}</strong>
-                      <p v-if="s.snippet" class="source-snippet">{{ s.snippet }}</p>
-                    </div>
-                  </el-collapse-item>
-                </el-collapse>
+                <span class="sources-label">引用依据</span>
+                <ul class="source-list">
+                  <li v-for="(source, index) in message.sources" :key="index">
+                    <strong>{{ source.title ?? source.reference }}</strong>
+                    <p v-if="source.snippet" class="source-snippet">{{ source.snippet }}</p>
+                  </li>
+                </ul>
               </div>
               <span class="bubble-time">{{ formatTime(message.createdAt) }}</span>
             </div>
@@ -413,6 +444,51 @@ onMounted(load)
   font-size: var(--font-size-lg);
 }
 
+.assistant-toolbar,
+.assistant-actions {
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+}
+
+.assistant-actions {
+  display: flex;
+}
+
+.assistant-actions .el-button {
+  min-height: 44px;
+  margin: 0;
+}
+
+.assistant-repair-link {
+  text-decoration: none;
+}
+
+.assistant-repair-link:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.assistant-empty {
+  padding: var(--spacing-lg) 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.assistant-empty h3 {
+  margin: 0 0 var(--spacing-sm);
+  font-size: var(--font-size-base);
+}
+
+.common-questions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+}
+
+.common-questions .el-button {
+  min-height: 44px;
+  margin: 0;
+}
+
 .message-tabs { margin-bottom: var(--spacing-md); }
 .notices-section { display: grid; gap: var(--spacing-md); }
 .notice-list { display: grid; gap: var(--spacing-sm); }
@@ -471,7 +547,18 @@ onMounted(load)
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs);
   margin-bottom: var(--spacing-sm);
+}
+
+.handoff-note {
+  margin: 0 0 var(--spacing-sm);
+  padding: var(--spacing-sm) var(--spacing-md);
+  background: var(--color-surface-alt);
+  border-radius: var(--radius-lg);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
 }
 
 .message-list {
@@ -496,6 +583,7 @@ onMounted(load)
 
 .bubble {
   max-width: 78%;
+  min-width: 0;
   padding: var(--spacing-sm) var(--spacing-md);
   background: var(--color-surface-alt);
   border-radius: var(--radius-lg);
@@ -552,6 +640,7 @@ onMounted(load)
 .header-tags {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--spacing-xs);
 }
 
@@ -579,16 +668,30 @@ onMounted(load)
 }
 
 .sources-block {
-  margin-top: var(--spacing-xs);
+  margin-top: var(--spacing-sm);
+  padding-top: var(--spacing-sm);
+  border-top: 1px solid var(--color-border);
+  font-size: var(--font-size-sm);
 }
 
-.source-item {
-  margin-bottom: var(--spacing-xs);
+.sources-label {
+  color: var(--color-text-secondary);
+  font-weight: 600;
+}
+
+.source-list {
+  display: grid;
+  gap: var(--spacing-xs);
+  margin: var(--spacing-xs) 0 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
 }
 
 .source-snippet {
   margin: 2px 0 0;
   font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
+  color: var(--color-text-secondary);
+  white-space: pre-wrap;
 }
 </style>

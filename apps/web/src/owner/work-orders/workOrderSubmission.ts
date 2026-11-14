@@ -1,8 +1,9 @@
 import { createOwnerWorkOrder, uploadOwnerWorkOrderAttachments } from '@property-agent/api-client'
 import type { OwnerWorkOrderCreateRequest } from '@property-agent/api-client'
+import { createOwnerActionKey } from '@/owner/ownerActionKey'
 
 export function createSubmissionKey(): string {
-  return globalThis.crypto.randomUUID()
+  return createOwnerActionKey()
 }
 
 export async function submitOwnerWorkOrderWithAttachments(

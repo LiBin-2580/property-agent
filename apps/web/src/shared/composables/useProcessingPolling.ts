@@ -27,9 +27,10 @@ export function useProcessingPolling(
   const polling = ref(false)
   let timer: ReturnType<typeof setInterval> | null = null
   let fetching = false
+  let disposed = false
 
   async function doLoad(): Promise<boolean> {
-    if (fetching) return false
+    if (disposed || fetching) return false
     fetching = true
     try {
       return (await loadFn()) !== false
@@ -71,7 +72,8 @@ export function useProcessingPolling(
 
   async function refreshAndEvaluate() {
     const loaded = await doLoad()
-    if (loaded) evaluateAndPoll()
+    // 请求可能在离开页面后才完成，不能重新启动轮询。
+    if (loaded && !disposed) evaluateAndPoll()
   }
 
   // visibilitychange：页面重新可见时重新查询
@@ -86,6 +88,7 @@ export function useProcessingPolling(
   })
 
   onBeforeUnmount(() => {
+    disposed = true
     stopPolling()
     document.removeEventListener('visibilitychange', onVisibilityChange)
   })

@@ -11,6 +11,16 @@ import { createSubmissionKey, submitOwnerWorkOrderWithAttachments } from '@/owne
 describe('work-order submission reliability', () => {
   beforeEach(() => { createOwnerWorkOrder.mockReset(); uploadOwnerWorkOrderAttachments.mockReset() })
 
+  it('can start a repair on a browser origin that exposes random bytes but not randomUUID', () => {
+    const getRandomValues = globalThis.crypto.getRandomValues.bind(globalThis.crypto)
+    vi.stubGlobal('crypto', { getRandomValues })
+    try {
+      expect(createSubmissionKey()).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('reuses the same key when the same form is retried', async () => {
     createOwnerWorkOrder.mockResolvedValue({ data: { id: 'wo-1' } })
     const key = createSubmissionKey()

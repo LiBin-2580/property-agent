@@ -80,7 +80,7 @@ test.describe('M3-2 业主消息页测试', () => {
     });
     
     // 3. 点击消息卡片进入对话页
-    await page.click('text=物业服务');
+    await page.getByRole('link', { name: /物业 AI 助手/ }).click();
     
     // 4. 等待对话页加载
     await page.waitForLoadState('networkidle');
@@ -92,10 +92,13 @@ test.describe('M3-2 业主消息页测试', () => {
     });
     
     // 6. 验证页面标题
-    await expect(page.locator('.page-title')).toHaveText('物业服务');
+    await expect(page.getByRole('heading', { name: '物业 AI 助手' })).toBeVisible();
     
     // 7. 验证"发起诉求"按钮存在
     await expect(page.locator('button:has-text("发起诉求")')).toBeVisible();
+    await page.getByRole('link', { name: '我要报修' }).click();
+    await expect(page).toHaveURL('/owner/work-orders');
+    await expect(page.getByRole('heading', { name: '我的报修' })).toBeVisible();
   });
 
   test('P0-2: 新建对话', async ({ page }) => {
@@ -104,7 +107,7 @@ test.describe('M3-2 业主消息页测试', () => {
     await page.waitForURL('/owner', { timeout: 10000 });
     
     // 进入对话页
-    await page.click('text=物业服务');
+    await page.getByRole('link', { name: /物业 AI 助手/ }).click();
     await page.waitForURL('/owner/conversations');
     await page.waitForLoadState('networkidle');
     
@@ -150,7 +153,7 @@ test.describe('M3-2 业主消息页测试', () => {
     await loginOwner(page, TEST_OWNER.phone, TEST_OWNER.password);
     
     // 进入对话页
-    await page.click('text=物业服务');
+    await page.getByRole('link', { name: /物业 AI 助手/ }).click();
     await page.waitForLoadState('networkidle');
     
     // 先创建一个对话
@@ -205,7 +208,7 @@ test.describe('M3-2 业主消息页测试', () => {
     await loginOwner(page, TEST_OWNER.phone, TEST_OWNER.password);
     
     // 进入对话页
-    await page.click('text=物业服务');
+    await page.getByRole('link', { name: /物业 AI 助手/ }).click();
     await page.waitForLoadState('networkidle');
     
     // 先创建一个对话
@@ -238,7 +241,7 @@ test.describe('M3-2 业主消息页测试', () => {
     await loginOwner(page, TEST_OWNER.phone, TEST_OWNER.password);
     
     // 进入对话页
-    await page.click('text=物业服务');
+    await page.getByRole('link', { name: /物业 AI 助手/ }).click();
     await page.waitForLoadState('networkidle');
     
     // 先创建一个对话
@@ -275,7 +278,8 @@ test.describe('M3-2 业主消息页测试', () => {
     });
     
     // 5. 验证返回成功
-    await expect(page.locator('.page-title')).toHaveText('物业服务');
+    await expect(page.getByRole('button', { name: '发起诉求', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /返回列表/ })).toBeHidden();
   });
 
   test('P2-1: 超长消息输入验证', async ({ page }) => {
@@ -283,7 +287,7 @@ test.describe('M3-2 业主消息页测试', () => {
     await loginOwner(page, TEST_OWNER.phone, TEST_OWNER.password);
     
     // 进入对话页
-    await page.click('text=物业服务');
+    await page.getByRole('link', { name: /物业 AI 助手/ }).click();
     await page.waitForLoadState('networkidle');
     
     // 先创建一个对话
@@ -321,7 +325,7 @@ test.describe('M3-2 业主消息页测试', () => {
     await loginOwner(page, TEST_OWNER.phone, TEST_OWNER.password);
     
     // 进入对话页
-    await page.click('text=物业服务');
+    await page.getByRole('link', { name: /物业 AI 助手/ }).click();
     await page.waitForLoadState('networkidle');
     
     // 先创建一个对话

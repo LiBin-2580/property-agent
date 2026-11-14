@@ -1,11 +1,11 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.88.101
+version: 1.88.102
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-10-13
+last_updated: 2026-11-11
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - 文档清单
@@ -50,7 +50,7 @@ related_documents:
 |---|---|---|---|
 | `docs/01-project-context.md` | 产品定位、用户、问题、长期边界和约束 | Active | 李彬 |
 | `docs/02-v1-prd.md` | 完整 V1 范围、需求和产品验收目标（Active v1.1.42；含27.d批量催缴FR-COL-012～014与AC-055） | Active | 李彬 |
-| `docs/03-product-design.md` | 页面、流程和交互状态（Active v1.1.43；含PAGE-COL-001 27.d跨页选择与批量结果） | Active | 李彬 |
+| `docs/03-product-design.md` | 页面、流程和交互状态（Active v1.1.44；含业主 Web AI 助手与报修入口） | Active | 李彬 |
 | `docs/04-domain-model.md` | 实体、状态机和业务不变量（Active v1.1.27；含27.d节点防重、批次/逐项状态和安全重试） | Active | 李彬 |
 | `docs/05-system-design.md` | 架构、模块、依赖和工程约束（Active v1.1.36；含27.d异步编排、V33与同事务站内消息） | Active | 李彬 |
 | `docs/06-api-contract.yaml` | HTTP API 字段和协议（Active x-doc v1.1.56；含27.d批量受理、查询和重试） | Active | 李彬 |
