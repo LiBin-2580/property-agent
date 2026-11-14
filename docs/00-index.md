@@ -1,7 +1,7 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.88.102
+version: 1.88.103
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -66,6 +66,8 @@ related_documents:
 | 路径 | 作用 | 使用规则 |
 |---|---|---|
 | `docs/features/` | 有独立设计价值的 Feature Spec | 按 Level A/B/C 与 PLANS 判断必要性；普通功能复用用户请求或已有记录，不自动创建 |
+| `docs/demo-accounts.md` | 演示环境账号清单（仅演示用途，含账号密码，禁止用于生产） | 演示账号变化时维护；比赛演示/答辩使用 |
+| `docs/demo-script.md` | 比赛演示录屏脚本（10 分钟核心功能精选） | 演示流程变化时维护；M9 交付与答辩使用 |
 | `docs/plans/active/` | 当前复杂任务 ExecPlan | 按 `docs/PLANS.md` 维护 |
 | `docs/plans/completed/` | 已完成 ExecPlan | 完成验收后归档 |
 | `docs/decisions/` | 重大产品和技术决策 | 决策确定时立即创建 |
