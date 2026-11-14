@@ -229,6 +229,10 @@ source_of_truth_for:
 - 验证：真实 PostgreSQL 批量集成 49/49（含首次建会话、解绑/停用资格、业主回复双向并发、D30 缴清/冲销/部分缴清/争议/锁等待/回滚）、真实 HTTP 首次建会话 1/1、样本 SQL 安全与重复执行 1/1、催缴回归 70/70、客服回归 51/51、安全 23/23、V33→V34 增量迁移 4/4、V34 专项 5/5、全量 MigrationTest 12/12；完整 `mvnw verify` 1131/1131、Web 52 文件 360/360、小程序 38 通过/4 项既有跳过、Python 130/130、OpenAPI 校验通过、Client 临时索引一致性检查通过；`npm run verify:security` PASS（OSV 无新发现、Gitleaks 494 commits 无泄漏）；`git diff --check` 通过。独立 Review 首轮 Blocking 0/Major 2/Minor 8，修复锁顺序与 EXISTING_ONLY 穿透后差量复审 PASS；第二轮独立审查 Blocking 1/Major 3，修复验收 SQL 越界删除、首次建会话 HTTP 证据、绑定并发与 D30 账单并发后，差量复审 PASS（Blocking 0/Major 0）。证据见 [实施与验证记录](../../reviews/P016-B05-27d-S1/verification.md) 与 [实施Review](../../reviews/P016-B05-27d-S1/implementation-review.md)。
 - 状态：编码、完整门禁与独立 Review 完成；负责人于2026-10-19确认功能/视觉验收通过（[验收清单](../../reviews/P016-B05-27d-S1/page-acceptance-checklist.md)）。权威样本脚本位于受跟踪的 `scripts/s1-manual-test-setup.sql`，`temp/P016-B05-27d-S1/manual-test-setup.sql` 仅为 `\ir` 入口。按负责人选择，S1作为独立第二笔本地提交；不Push/PR/Merge、不关闭Phase 6、不进入Phase 7。
 
+#### Phase 6 关闭记录（2026-11-14）
+
+27.d 与 27.d-S1 的实施、完整自动化门禁、独立差量 Review（第二轮 Blocking/Major=0）与负责人功能/视觉验收（2026-10-19 PASS）均已完成；交付按负责人选择分两笔本地提交（27.d 基线 `eef2fb2`、27.d-S1 `7d44ec2`），经 PR #72 合并 main（merge `e5006cd`）。原「不关闭 Phase 6、不进入 Phase 7」约束随合并解除，**B05 Phase 6 正式关闭**。B05 Batch 尚未整体完成：Phase 7 的 `28`（催缴数据导出）与 `31`（费率模板导入）、Phase 8 的 `15.c/16.d/29`（策略与费率调整）、Phase 9 的 `14.f`（人工沟通关联）未启动，各子项业务规则待负责人确认后按序实施。CHANGELOG 已补记 27.d 与 27.d-S1 的交付变化。
+
 #### Phase 5 27.c 实施与验收记录（2026-10-16 实施，2026-10-18 合并关闭）
 
 合并补记：交付分支 `codex/p016-b05-27c-manual-collection-task` 经本地完整门禁（`npm run verify` ALL CHECKS PASSED、`verify:security` 通过、27.c E2E 7/7）与远端 CI 后，通过 PR #70 合并至 main（merge `29f1955`，2026-10-18）。远端 CI：统一验证 12m38s SUCCESS、安全扫描 23s SUCCESS。27.c 子项关闭，**B05 Phase 5 正式关闭**（27.b 与 27.c 均已完成）；B05 Batch 尚未整体完成，Phase 6 的 `27.d` 未启动。下文为实施阶段证据。
@@ -314,7 +318,7 @@ source_of_truth_for:
   | 3 风险与送达查询 | `14.d B` 已通过 PR #63 合并；`15.b B` 当前提醒查询切片的编码、自动化、独立 Review 与负责人页面验收均完成，通过 PR #66 合并；送达不可获取，人工沟通摘要缺少可信关联，留待 14.f，不提前实施 | W2 |
   | 4 普通列表筛选 | `16.c B` 采用服务端名称搜索与分页一致性，已完成编码、局部验证、独立 Review、负责人页面功能/视觉验收（PASS）与合并前门禁，通过 PR #67 合并至 main（merge `dda1948`），**Phase 4 关闭** | W2 |
   | 5 单笔普通写 | `27.b B` 已完成编码、自动化、独立 Review、负责人功能/视觉验收（PASS）与合并前门禁，通过 PR #69 合并至 main（merge `87d4a33`，2026-10-16），子项关闭。`27.c C` 已完成负责人规则确认、Active 文档传播、Migration V32、Java/Vue 实现、自动化验证、独立 Review（差量复审 PASS，Blocking/Major=0）与负责人 2026-10-18 功能/视觉验收（PASS），通过 PR #70 合并至 main（merge `29f1955`，2026-10-18），子项关闭，**Phase 5 关闭**；B05 Batch 未整体完成 | W3 |
-  | 6 批量触达 | `27.d C` 已完成编码、完整自动化门禁、独立差量 Review（M-01 已关闭，Blocking/Major=0）与交付记录，等待负责人功能/视觉验收；见 Phase 6 记录，Phase 6 保持打开 | W4 |
+  | 6 批量触达 | `27.d C` 与追加项 `27.d-S1` 已完成实施、完整门禁、独立差量 Review（Blocking/Major=0）与负责人 2026-10-19 功能/视觉验收，经 PR #72 合并 main（merge `e5006cd`），**Phase 6 关闭** | W4 |
   | 7 文件导入/导出 | `28 C` 催缴数据导出先定敏感字段/筛选；再处理 `31 C` 费率模板、验证/回滚和审计决策 | W5 |
   | 8 策略/状态变化 | `15.c C` 催缴策略、`16.d C` 费率调整申请和 `29 C` 策略管理依次处理；先定版本、审批、生效/回滚及历史账单不回算约束 | W6 |
   | 9 跨域沟通 | `14.f C` 依赖客服域会话主体和催缴域收件/关联事实稳定，并经过脱敏、事务和数据域评审 | W7 |
