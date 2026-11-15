@@ -1,7 +1,7 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.88.102
+version: 1.88.104
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -66,6 +66,8 @@ related_documents:
 | 路径 | 作用 | 使用规则 |
 |---|---|---|
 | `docs/features/` | 有独立设计价值的 Feature Spec | 按 Level A/B/C 与 PLANS 判断必要性；普通功能复用用户请求或已有记录，不自动创建 |
+| `docs/demo-accounts.md` | 演示环境账号清单（仅演示用途，含账号密码，禁止用于生产） | 演示账号变化时维护；比赛演示/答辩使用 |
+| `docs/demo-script.md` | 比赛演示录屏脚本（10 分钟核心功能精选） | 演示流程变化时维护；M9 交付与答辩使用 |
 | `docs/plans/active/` | 当前复杂任务 ExecPlan | 按 `docs/PLANS.md` 维护 |
 | `docs/plans/completed/` | 已完成 ExecPlan | 完成验收后归档 |
 | `docs/decisions/` | 重大产品和技术决策 | 决策确定时立即创建 |
@@ -76,7 +78,7 @@ related_documents:
 - `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.2.1；三端视觉迁移总控；UI-8/9 未确认 Spec 已归档，相关页面未实施/验收）
 - `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.11；PR #50 与 ADR-017 已收口；正式微信录屏延期，2026-10-31 安全例外到期）
 - `docs/plans/active/P015-admin-api-gap-review.md`（Active v1.2.3；Gap Review 基线；Candidate 现状实施状态查 P016）
-- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active；B01～B04 与 B05 Phase 1～5 已关闭；Phase 6 的 27.d 与 27.d-S1 已通过负责人验收并经 PR #72 合并 main，B05 Batch 未整体完成）
+- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active；B01～B04 与 B05 Phase 1～6 已关闭；Phase 7～9 的 28/31、15.c/16.d/29、14.f 未启动，待负责人业务规则确认）
 - `docs/features/F001-owner-repair-miniapp.md`（Active；业主/维修微信小程序渠道增量需求 FR-MP-001～006）
 
 已归档 ExecPlan：P001～P014 与 P016 B01～B04 各 Candidate 全部位于 `docs/plans/completed/`（22 份），收口结论以各计划首节为准；`docs/reviews/`、`tasks/`、`evidence/` 中的对应材料只作追溯，不并行维护状态副本。

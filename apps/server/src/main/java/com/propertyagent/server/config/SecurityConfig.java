@@ -179,6 +179,9 @@ public class SecurityConfig {
                                 "/api/v1/billing/arrears", "/api/v1/billing/stats/collection-rate",
                                 "/api/v1/billing/stats/trend")
                         .hasAnyAuthority("ROLE-001", "ROLE-003")
+                        // 28 催缴数据导出（FR-COL-015）：仅 ROLE-003，精确路径必须先于 collection-tasks 通配规则
+                        .requestMatchers(HttpMethod.POST, "/api/v1/collection-tasks/export")
+                        .hasAuthority("ROLE-003")
                         .requestMatchers(HttpMethod.GET, "/api/v1/collection-tasks",
                                 "/api/v1/collection-tasks/**")
                         .hasAnyAuthority("ROLE-001", "ROLE-003")
