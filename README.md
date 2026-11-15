@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent 项目说明与运行入口
 status: Active
-version: 1.8.3
+version: 1.8.5
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-27
+last_updated: 2026-11-05
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 项目安装与运行入口
@@ -166,6 +166,38 @@ $env:MODEL_GATEWAY_API_KEY = $env:DEEPSEEK_API_KEY
 Windows JVM 与 Docker Desktop 中的 PostgreSQL 可能存在时钟偏差。若集成测试出现新收款未进入 `asOf` 快照、台账最近编辑时间未前进或到期任务仍未领取，先比较 JVM 的 `Instant.now()` 与对应测试容器的 `SELECT clock_timestamp()`，按 epoch 比较并计入查询往返耗时；不要只比较时区显示或据此修改业务断言。
 
 排除跨时钟域影响时，让 JDK 17 与隔离 Testcontainers 数据库运行在同一个 Linux 时钟域，再于 `apps/server` 执行 `./mvnw verify`（Wrapper 锁定 Maven 版本）。保留原失败日志和全部测试断言；Java 单独通过不代表统一验证或安全扫描已通过。
+
+### Codex 自动检查（本地可选）
+
+在需要启用的工作树根目录执行：
+
+```powershell
+node scripts/install-codex-hooks.mjs --install
+node --test scripts/codex-quality-hook.test.mjs
+```
+
+独立检出会使用当前仓库的 `.codex/hooks.json`。已验证的 Codex 0.160.0 在 Git worktree 中从**主工作区**读取 Hook 文件，因此安装器在关联工作树默认拒绝写入；确认安装器提示的共享配置位置后，显式执行：
+
+```powershell
+node scripts/install-codex-hooks.mjs --install --shared-config
+```
+
+共享模式只在主工作区的 `.codex/hooks.json` 注册当前工作树的定义；每条命令携带目标路径，脚本先校验会话所属工作树，其他工作树立即跳过，不执行检查或创建缓存。安装器保留其他 Hook 和其他目标的定义；重复安装不会重复添加。`.codex/` 继续保持本地忽略，脚本随仓库版本管理，其他工作树需要分别安装。
+
+Windows 安装器会生成兼容 PowerShell 的启动命令，支持带空格的 Node 与工作树路径。安装或升级后，在 Codex 的 **Settings > Hooks**（CLI 使用 `/hooks`）审核并信任新增或变更的定义；项目的 `.codex/` 配置层也需要被信任。未经信任的 Hook 会被跳过。事件、信任和执行语义见 [Codex 官方 Hook 文档](https://learn.chatgpt.com/docs/hooks)。
+
+- `PostToolUse` 在编辑及命令结束后执行轻量检查：改动的 Node 脚本语法、Web 文件 ESLint、Python 文件 Ruff。检查只读，不自动格式化或修复。
+- `Stop` 在准备结束时按改动范围执行工程脚本回归、Web/小程序类型与测试、Python Ruff/mypy/pytest、OpenAPI 校验。Java 仅自动编译主代码和测试，行为回归仍需按项目要求执行；Client 一致性检查会重新生成文件，因此留给代理显式运行。
+- 检查范围是当前工作树相对 `HEAD` 的全部改动，包含已暂存、未暂存及未跟踪文件，也包含安装前已存在的改动。仅文档变化无需运行业务测试；未解决的 Git 冲突会明确反馈，Hook 不处理冲突。
+- 通过结果只用于当前会话去重；代码、依赖声明、锁文件或 `HEAD` 变化后重新检查。失败结果不缓存。缓存位于忽略目录 `temp/codex-quality-hooks/`。
+- 检查失败、工具缺失或超时会反馈具体原因。`Stop` 最多请求一次自动续跑；续跑后仍失败会显示 `FAILED/UNVERIFIED`，需继续处理，不能据此报告交付通过。
+
+Hook 不替代 `npm run verify`、`npm run verify:security`、独立 Review 或人工验收，也不自动启动业务服务、Docker 或执行安全扫描。Node 工具回归已接入统一验证入口。删除本工具拥有的 Hook 定义可执行：
+
+```powershell
+node scripts/install-codex-hooks.mjs --uninstall
+# 关联工作树使用：node scripts/install-codex-hooks.mjs --uninstall --shared-config
+```
 
 ## 本地排障
 
