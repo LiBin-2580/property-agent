@@ -4,6 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   exportCollectionTasks,
   getBill,
+  getCollectionStrategy,
   getCollectionTask,
   listArrears,
   listCollectionTasks,
@@ -11,9 +12,11 @@ import {
   requestCollectionRecovery,
   queryCollectionReminderRecords,
   skipReminder,
+  updateCollectionStrategy,
   type ArrearsItemResponse,
   type ArrearsStageCounts,
   type ReminderRecord,
+  type CollectionStrategyResponse,
   type CollectionTaskResponse,
   type CollectionTaskStatus,
   type BillDetailResponse,
@@ -25,7 +28,7 @@ import { useAuthStore } from '@/stores/auth'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 import CollectionTaskCreateDialog from './CollectionTaskCreateDialog.vue'
 import CollectionReminderBatchPanel from './CollectionReminderBatchPanel.vue'
-import { canCreateCollectionTask, canExportCollectionTask, canRequestCollectionRecovery, canSkipCollectionReminder } from './collectionPermissions'
+import { canCreateCollectionTask, canEditCollectionStrategy, canExportCollectionTask, canRequestCollectionRecovery, canSkipCollectionReminder } from './collectionPermissions'
 import { buildArrearsQuery, buildTaskQuery, validArrearsRange, validTaskDateRange } from './collectionFilters'
 import { buildCollectionExportBody, isCsvBlob, triggerCsvDownload } from './collectionExport'
 import { isSkippedReminderResponse, refreshDetailIfCurrent, REMINDER_STATUS_TEXT, reminderStatusText, useCollectionReminders, validateReminderSkipReason } from './collectionReminders'
@@ -118,6 +121,7 @@ watch(collectionScopeKey, clearBatchSelection)
 
 const STATUS_TEXT: Record<string, string> = { ACTIVE: '活跃', PAUSED: '已暂停', COMPLETED: '已完成', CANCELLED: '已取消' }
 const SOURCE_TEXT: Record<string, string> = { SCAN: '系统扫描', MANUAL: '人工创建' }
+const DIRECTION_TEXT: Record<string, string> = { OWNER: '业主', STAFF: '物业', AGENT: 'Agent', SYSTEM: '系统' }
 const STATUS_TAG: Record<string, 'warning' | 'primary' | 'success' | 'info'> = { ACTIVE: 'warning', PAUSED: 'primary', COMPLETED: 'success', CANCELLED: 'info' }
 const STAGE_TEXT: Record<number, string> = { 0: '未开始', 1: 'DAY_1（第 1 天）', 7: 'DAY_7（第 7 天）', 15: 'DAY_15（第 15 天）', 30: 'DAY_30（第 30 天）' }
 const reminderQuery = useCollectionReminders(async (taskId, query) => {
@@ -387,6 +391,63 @@ async function onCreateConflict() {
   await Promise.all([loadTasks(), loadArrears()])
 }
 
+// ===== 15.c/29 催缴策略（FR-COL-016）：查看 ROLE-001/003，编辑仅 ROLE-003 =====
+
+const canEditStrategy = canEditCollectionStrategy(auth.user?.roles || [])
+const strategyDialog = ref(false)
+const strategyLoading = ref(false)
+const strategySaving = ref(false)
+const strategy = ref<CollectionStrategyResponse | null>(null)
+const strategyForm = reactive({
+  '1': true, '7': true, '15': true, '30': true,
+})
+const STRATEGY_STAGE_TEXT: Record<string, string> = {
+  '1': '第 1 天 · 温和提醒',
+  '7': '第 7 天 · 温和提醒',
+  '15': '第 15 天 · 温和提醒',
+  '30': '第 30 天 · 催缴函草稿与 L2 审批',
+}
+
+async function openStrategyDialog() {
+  strategyDialog.value = true
+  strategyLoading.value = true
+  try {
+    const { data } = await getCollectionStrategy()
+    if (!data) throw new Error('催缴策略查询没有返回数据')
+    strategy.value = data
+    for (const stage of ['1', '7', '15', '30'] as const) {
+      strategyForm[stage] = data.nodes[stage]?.enabled ?? true
+    }
+  } catch (err) {
+    strategyDialog.value = false
+    ElMessage.error(errorMessage(err, '催缴策略查询失败'))
+  }
+  finally { strategyLoading.value = false }
+}
+
+async function saveStrategy() {
+  if (strategySaving.value || !strategy.value) return
+  strategySaving.value = true
+  try {
+    const { data } = await updateCollectionStrategy({
+      body: { nodes: {
+        '1': { enabled: strategyForm['1'], channel: 'OWNER_WEB' },
+        '7': { enabled: strategyForm['7'], channel: 'OWNER_WEB' },
+        '15': { enabled: strategyForm['15'], channel: 'OWNER_WEB' },
+        '30': { enabled: strategyForm['30'], channel: 'OWNER_WEB' },
+      } },
+      headers: { 'If-Match': strategy.value.version || '0' },
+    })
+    if (!data) throw new Error('催缴策略保存没有返回数据')
+    strategy.value = data
+    ElMessage.success('催缴策略已保存，停用节点即刻不再触达')
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '催缴策略保存失败'))
+    if (isStateOrVersionConflict(err)) await openStrategyDialog()
+  }
+  finally { strategySaving.value = false }
+}
+
 onMounted(() => { loadUnits(); loadTasks(); loadArrears() })
 </script>
 
@@ -421,6 +482,7 @@ onMounted(() => { loadUnits(); loadTasks(); loadArrears() })
             </el-select>
             <el-button :loading="exportLoading" @click="exportTasks()">导出 CSV</el-button>
           </template>
+          <el-button @click="openStrategyDialog()">催缴策略</el-button>
           <el-button v-if="canCreateCollectionTask(auth.user?.roles || [])" type="primary" @click="openCreateTask()">新建催缴任务</el-button>
         </div>
       </div>
@@ -625,6 +687,16 @@ onMounted(() => { loadUnits(); loadTasks(); loadArrears() })
               </dl>
               <el-alert v-if="detailBillError" class="collection-detail-note" type="warning" :closable="false" title="关联账单详情暂不可用" description="催缴任务信息仍可查看；请稍后重试或从账单列表核对金额与到期日。" />
             </section>
+            <section v-if="detail.communicationSummary" class="collection-detail-section collection-detail-secondary" aria-label="人工沟通概要">
+              <div class="support-heading"><div><h3>沟通概要</h3><p>摘要级：只含计数/时间/方向，不含消息正文</p></div></div>
+              <dl class="collection-detail-kv">
+                <div><dt>催缴通知会话消息</dt><dd>{{ detail.communicationSummary.notificationMessageCount }} 条</dd></div>
+                <div><dt>通知会话最近沟通</dt><dd>{{ detail.communicationSummary.notificationLastMessageAt ? `${detail.communicationSummary.notificationLastMessageAt.replace('T', ' ').slice(0, 19)}（${DIRECTION_TEXT[detail.communicationSummary.notificationLastDirection || ''] || detail.communicationSummary.notificationLastDirection || '未知'}）` : '暂无沟通记录' }}</dd></div>
+                <div><dt>近期同期沟通（窗口内）</dt><dd>{{ detail.communicationSummary.recentMessageCount }} 条</dd></div>
+                <div><dt>同期最近沟通</dt><dd>{{ detail.communicationSummary.recentLastMessageAt ? detail.communicationSummary.recentLastMessageAt.replace('T', ' ').slice(0, 19) : '暂无' }}</dd></div>
+                <div class="collection-detail-kv-full"><dt>同期口径</dt><dd>按业主/房屋聚合的普通会话消息，非任务专属，不与欠费任务绑定</dd></div>
+              </dl>
+            </section>
             <section class="collection-detail-section collection-detail-secondary">
               <div class="support-heading"><div><h3>服务争议摘要</h3><p>只展示关联任务中已记录的争议</p></div><span>{{ detail.disputes?.length || 0 }} 条</span></div>
               <el-empty v-if="!detail.disputes?.length" description="当前任务没有关联服务争议" :image-size="52" />
@@ -719,6 +791,37 @@ onMounted(() => { loadUnits(); loadTasks(); loadArrears() })
       @created="onTaskCreated"
       @conflict="onCreateConflict"
     />
+
+    <el-dialog v-model="strategyDialog" title="催缴策略" width="640px" aria-label="催缴策略配置">
+      <div v-loading="strategyLoading" class="strategy-body">
+        <p class="strategy-source">
+          来源：{{ strategy?.source === 'CUSTOM' ? '自定义' : '系统默认' }}
+          <span v-if="strategy">（版本 {{ strategy.version }}）</span>
+        </p>
+        <p class="strategy-note">停用节点即刻不再自动触达，也不出现在人工批量中；已发送提醒与任务历史不受影响。</p>
+        <div v-for="(label, stage) in STRATEGY_STAGE_TEXT" :key="stage" class="strategy-row">
+          <div>
+            <strong>{{ label }}</strong>
+            <small>渠道：OWNER_WEB 站内消息</small>
+          </div>
+          <el-switch
+            v-model="strategyForm[stage as '1' | '7' | '15' | '30']"
+            :disabled="!canEditStrategy || strategySaving || strategyLoading"
+            :aria-label="`节点 ${stage} 启用开关`"
+          />
+        </div>
+      </div>
+      <template #footer>
+        <el-button :disabled="strategySaving" @click="strategyDialog=false">关闭</el-button>
+        <el-button
+          v-if="canEditStrategy"
+          type="primary"
+          :loading="strategySaving"
+          :disabled="strategySaving || strategyLoading || !strategy"
+          @click="saveStrategy"
+        >保存</el-button>
+      </template>
+    </el-dialog>
   </section>
 </template>
 
@@ -739,6 +842,12 @@ header p:last-child {
   font-size: var(--font-size-body);
 }
 .page-path { margin: 0; color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.strategy-body { display: grid; gap: var(--spacing-3); }
+.strategy-source { margin: 0; color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.strategy-note { margin: 0; padding: var(--spacing-2) var(--spacing-3); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.strategy-row { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-3); padding: var(--spacing-2) 0; border-bottom: 1px solid var(--color-border); }
+.strategy-row strong { display: block; }
+.strategy-row small { color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
 .collection-panel { min-width: 0; padding: var(--spacing-5); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
 .collection-support-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-4); }
 .collection-support-panel { min-width: 0; padding: var(--spacing-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }

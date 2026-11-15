@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.56
+version: 1.1.57
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-10-18
+last_updated: 2026-11-15
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
@@ -350,3 +350,19 @@ FR-COL-012/013/014、FR-COL-002/006/007/009、AC-055 → PAGE-COL-001 27.d → �
 ## P016 B05 28 增量追踪（2026-11-14）
 
 FR-COL-015、AC-056 → PAGE-COL-001 28 → 既有collection_task/bill/property_unit/owner_account/owner_contact与collection_reminder只读组合（无新表/Migration） → exportCollectionTasks → TEST-COL-28、TEST-WEB-28。仅ROLE-003，CSV列白名单与手机号脱敏，10000行上限与31上海自然日窗口，审计先行无部分文件，服务端不留存。状态以P016 Roadmap Phase 7为准。
+
+## P016 B05 31 增量追踪（2026-11-15）
+
+FR-BILL-016、AC-057 → PAGE-BILL-001 31 → ENTITY-BILL-001 与新增 STATE-BILL-IMP-001（V35 charge_standard_import_batch） → importChargeStandards/getChargeStandardImportBatch/confirmChargeStandardImport → TEST-BILL-31、TEST-WEB-31。仅ROLE-003上传/确认（ROLE-001可读报告），CSV两段式导入（上传同步校验、确认整批原子），500行/2MiB上限，重复与既有ACTIVE冲突拒绝不静默改价，effectiveFrom≥当日不回算历史，确认同事务CHARGE_STANDARDS_IMPORTED审计，幂等重放与If-Match。状态以P016 Roadmap Phase 7为准。
+
+## P016 B05 15.c/29 增量追踪（2026-11-15）
+
+FR-COL-016、AC-058 → PAGE-COL-001 15.c/29 → 新增 ENTITY-COL-004 CollectionStrategy（V36，community 级单行配置，无状态机） → getCollectionStrategy/updateCollectionStrategy → TEST-COL-29、TEST-WEB-29。查看ROLE-001/003、修改仅ROLE-003；节点参数只覆盖既有1/7/15/30天节点（enabled+channel=OWNER_WEB），无配置行按SYSTEM_DEFAULT全启用运行；停用节点扫描不触达不推进、批量逐项SKIPPED(NODE_DISABLED)；修改即时生效并同事务COLLECTION_STRATEGY_UPDATED审计；不做版本历史不走审批，If-Match乐观锁（首行version=1）。模板选择未纳入：模板内容由代码内置生成，无可选模板注册表（规则包偏差，待负责人验收确认）。状态以P016 Roadmap Phase 8为准。
+
+## P016 B05 14.f 增量追踪（2026-11-15）
+
+FR-COL-004（14.f）、AC-060 → PAGE-COL-001 14.f → customerservice 新增 CommunicationSummaryQueryService 受控只读端口（无新表/Migration，conversation/message 既有事实聚合）与 CollectionTaskResponse.communicationSummary → getCollectionTask → TEST-COL-14F、TEST-WEB-14F。摘要级（计数/最近时间/方向，无正文）；通知专用会话全量、普通会话按 owner+unit 任务窗口内计数（近30天约束）且明确非任务专属、不建绑定表；无绑定业主 null。状态以P016 Roadmap Phase 9为准。
+
+## P016 B05 16.d 增量追踪（2026-11-15）
+
+FR-BILL-017、AC-059 → PAGE-BILL-001 16.d → 新增 ENTITY-BILL-006/007（V37 charge_standard_adjustment + charge_standard_history）与 STATE-BILL-ADJ-001 → createChargeStandardAdjustment/listChargeStandardAdjustments/getChargeStandardAdjustment/getChargeStandardHistory + 复用 STATE-APR-001（CHARGE_STANDARD_ADJUSTMENT 审批，requires_role003） → TEST-BILL-16D、TEST-WEB-16D。发起仅ROLE-003、审批仅ROLE-003（24h过期）；同价/过期日期/停用标准/重复PENDING拒绝；批准原子生效（旧行收口、新行继承、history追加、CHARGE_STANDARD_ADJUSTED审计）；拒绝/过期零变化；不做回滚（反向=再申请）；历史账单不回算（账单生成按生效区间匹配既有语义）。状态以P016 Roadmap Phase 8为准。

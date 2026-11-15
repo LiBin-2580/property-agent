@@ -37,3 +37,10 @@ export function canCreateCollectionTask(roles: string[]): boolean {
 export function canExportCollectionTask(roles: string[]): boolean {
   return roles.includes('ROLE-003')
 }
+
+/**
+ * 催缴策略编辑入口（15.c/29，FR-COL-016）：仅财务可见；查看 ROLE-001/003 均可。
+ */
+export function canEditCollectionStrategy(roles: string[]): boolean {
+  return roles.includes('ROLE-003')
+}

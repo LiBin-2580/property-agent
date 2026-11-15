@@ -16,9 +16,11 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -66,6 +68,161 @@ public class BillingRepository {
                  WHERE tenant_id=? AND id=? AND version=?
                 """, row.name(), row.unitPrice(), row.billingPeriod(), row.effectiveTo(), row.status(),
                 row.updatedBy(), timestamp(row.updatedAt()), row.tenantId(), row.id(), row.version());
+    }
+
+    // ===== 31 收费标准批量导入批次（charge_standard_import_batch，V35）=====
+
+    public void insertImportBatch(ImportBatchRow row) {
+        jdbc.update("""
+                INSERT INTO charge_standard_import_batch
+                  (id, tenant_id, community_id, file_name, status, total_rows, valid_rows,
+                   error_count, rows, errors, summary, created_by, created_at, version)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?::jsonb, ?, ?, ?)
+                """, row.id(), row.tenantId(), row.communityId(), row.fileName(), row.status(),
+                row.totalRows(), row.validRows(), row.errorCount(), row.rowsJson(), row.errorsJson(),
+                row.summaryJson(), row.createdBy(), timestamp(row.createdAt()), row.version());
+    }
+
+    public Optional<ImportBatchRow> findImportBatch(UUID tenantId, UUID id) {
+        return jdbc.query("SELECT * FROM charge_standard_import_batch WHERE tenant_id=? AND id=? LIMIT 1",
+                BillingRepository::mapImportBatch, tenantId, id).stream().findFirst();
+    }
+
+    public int confirmImportBatch(UUID tenantId, UUID id, long expectedVersion,
+                                  String summaryJson, Instant confirmedAt) {
+        return jdbc.update("""
+                UPDATE charge_standard_import_batch
+                   SET status='CONFIRMED', summary=?::jsonb, confirmed_at=?, version=version+1
+                 WHERE tenant_id=? AND id=? AND version=? AND status='READY'
+                """, summaryJson, timestamp(confirmedAt), tenantId, id, expectedVersion);
+    }
+
+    public void markImportBatchFailed(UUID tenantId, UUID id) {
+        jdbc.update("""
+                UPDATE charge_standard_import_batch
+                   SET status='FAILED', version=version+1
+                 WHERE tenant_id=? AND id=? AND status='READY'
+                """, tenantId, id);
+    }
+
+    /** 既有 ACTIVE 收费标准的 name+fee_type 键集合（导入冲突复核用）。 */
+    public Set<String> listActiveStandardKeys(UUID tenantId, UUID communityId) {
+        return new HashSet<>(jdbc.query("""
+                SELECT name, fee_type FROM charge_standard
+                 WHERE tenant_id=? AND community_id=? AND status='ACTIVE'
+                """, (rs, n) -> rs.getString("name").toLowerCase(java.util.Locale.ROOT) + "\u0001"
+                        + rs.getString("fee_type").trim(),
+                tenantId, communityId));
+    }
+
+    // ===== 16.d 收费标准调整申请与生效历史（charge_standard_adjustment / charge_standard_history，V37）=====
+
+    public void insertAdjustment(StandardAdjustmentRow row) {
+        jdbc.update("""
+                INSERT INTO charge_standard_adjustment
+                  (id, tenant_id, community_id, standard_id, standard_name, fee_type, billing_period,
+                   old_unit_price, new_unit_price, effective_from, old_version, status, requested_by,
+                   approval_id, created_at, version)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, row.id(), row.tenantId(), row.communityId(), row.standardId(), row.standardName(),
+                row.feeType(), row.billingPeriod(), row.oldUnitPrice(), row.newUnitPrice(),
+                row.effectiveFrom(), row.oldVersion(), row.status(), row.requestedBy(),
+                row.approvalId(), timestamp(row.createdAt()), row.version());
+    }
+
+    public Optional<StandardAdjustmentRow> findAdjustment(UUID tenantId, UUID id) {
+        return jdbc.query("SELECT * FROM charge_standard_adjustment WHERE tenant_id=? AND id=? LIMIT 1",
+                BillingRepository::mapStandardAdjustment, tenantId, id).stream().findFirst();
+    }
+
+    public Optional<StandardAdjustmentRow> findPendingAdjustmentByStandard(UUID tenantId, UUID standardId) {
+        return jdbc.query("""
+                SELECT * FROM charge_standard_adjustment
+                 WHERE tenant_id=? AND standard_id=? AND status='PENDING' LIMIT 1
+                """, BillingRepository::mapStandardAdjustment, tenantId, standardId).stream().findFirst();
+    }
+
+    public List<StandardAdjustmentRow> listAdjustments(UUID tenantId, UUID communityId, String status,
+                                               long offset, int limit) {
+        StringBuilder sql = new StringBuilder("SELECT * FROM charge_standard_adjustment"
+                + " WHERE tenant_id=? AND community_id=?");
+        List<Object> params = new java.util.ArrayList<>(List.of(tenantId, communityId));
+        if (status != null) {
+            sql.append(" AND status=?");
+            params.add(status);
+        }
+        sql.append(" ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?");
+        params.add(limit);
+        params.add(offset);
+        return jdbc.query(sql.toString(), BillingRepository::mapStandardAdjustment, params.toArray());
+    }
+
+    public long countAdjustments(UUID tenantId, UUID communityId, String status) {
+        StringBuilder sql = new StringBuilder("SELECT count(*) FROM charge_standard_adjustment"
+                + " WHERE tenant_id=? AND community_id=?");
+        List<Object> params = new java.util.ArrayList<>(List.of(tenantId, communityId));
+        if (status != null) {
+            sql.append(" AND status=?");
+            params.add(status);
+        }
+        Long count = jdbc.queryForObject(sql.toString(), Long.class, params.toArray());
+        return count == null ? 0 : count;
+    }
+
+    public int markAdjustmentDecided(UUID tenantId, UUID id, String status, UUID approvalId,
+                                     UUID decidedBy, Instant decidedAt) {
+        return jdbc.update("""
+                UPDATE charge_standard_adjustment
+                   SET status=?, approval_id=?, decided_by=?, decided_at=?, version=version+1
+                 WHERE tenant_id=? AND id=? AND status='PENDING'
+                """, status, approvalId, decidedBy, timestamp(decidedAt), tenantId, id);
+    }
+
+    public int markAdjustmentRejected(UUID tenantId, UUID id, String status, Instant decidedAt) {
+        return jdbc.update("""
+                UPDATE charge_standard_adjustment
+                   SET status=?, decided_at=?, version=version+1
+                 WHERE tenant_id=? AND id=? AND status='PENDING'
+                """, status, Timestamp.from(decidedAt), tenantId, id);
+    }
+
+    public void setAdjustmentApproval(UUID tenantId, UUID id, UUID approvalId) {
+        jdbc.update("""
+                UPDATE charge_standard_adjustment
+                   SET approval_id=?, version=version+1
+                 WHERE tenant_id=? AND id=? AND status='PENDING'
+                """, approvalId, tenantId, id);
+    }
+
+    public void insertHistory(HistoryRow row) {
+        jdbc.update("""
+                INSERT INTO charge_standard_history
+                  (id, tenant_id, community_id, adjustment_id, standard_name, fee_type, billing_period,
+                   old_standard_id, old_unit_price, new_standard_id, new_unit_price, effective_from,
+                   decided_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, row.id(), row.tenantId(), row.communityId(), row.adjustmentId(), row.standardName(),
+                row.feeType(), row.billingPeriod(), row.oldStandardId(), row.oldUnitPrice(),
+                row.newStandardId(), row.newUnitPrice(), row.effectiveFrom(), row.decidedBy(),
+                timestamp(row.createdAt()));
+    }
+
+    public List<HistoryRow> listHistoryByStandard(UUID tenantId, UUID communityId, UUID standardId,
+                                                  long offset, int limit) {
+        return jdbc.query("""
+                SELECT * FROM charge_standard_history
+                 WHERE tenant_id=? AND community_id=?
+                   AND (old_standard_id=? OR new_standard_id=?)
+                 ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?
+                """, BillingRepository::mapHistory, tenantId, communityId, standardId, standardId, limit, offset);
+    }
+
+    public long countHistoryByStandard(UUID tenantId, UUID communityId, UUID standardId) {
+        Long count = jdbc.queryForObject("""
+                SELECT count(*) FROM charge_standard_history
+                 WHERE tenant_id=? AND community_id=? AND (old_standard_id=? OR new_standard_id=?)
+                """, Long.class, tenantId, communityId, standardId, standardId);
+        return count == null ? 0 : count;
     }
 
     public List<ChargeStandardRow> listChargeStandards(UUID tenantId, UUID communityId, String keyword,
@@ -647,6 +804,36 @@ public class BillingRepository {
                 rs.getObject("created_by", UUID.class), instant(rs, "created_at"));
     }
 
+    private static ImportBatchRow mapImportBatch(ResultSet rs, int row) throws SQLException {
+        return new ImportBatchRow(rs.getObject("id", UUID.class), rs.getObject("tenant_id", UUID.class),
+                rs.getObject("community_id", UUID.class), rs.getString("file_name"), rs.getString("status"),
+                rs.getInt("total_rows"), rs.getInt("valid_rows"), rs.getInt("error_count"),
+                rs.getString("rows"), rs.getString("errors"), rs.getString("summary"),
+                rs.getObject("created_by", UUID.class), instant(rs, "created_at"),
+                instant(rs, "confirmed_at"), rs.getLong("version"));
+    }
+
+    private static StandardAdjustmentRow mapStandardAdjustment(ResultSet rs, int row) throws SQLException {
+        return new StandardAdjustmentRow(rs.getObject("id", UUID.class), rs.getObject("tenant_id", UUID.class),
+                rs.getObject("community_id", UUID.class), rs.getObject("standard_id", UUID.class),
+                rs.getString("standard_name"), rs.getString("fee_type"), rs.getString("billing_period"),
+                rs.getBigDecimal("old_unit_price"), rs.getBigDecimal("new_unit_price"),
+                rs.getObject("effective_from", LocalDate.class), rs.getLong("old_version"),
+                rs.getString("status"), rs.getObject("requested_by", UUID.class),
+                rs.getObject("approval_id", UUID.class), rs.getObject("decided_by", UUID.class),
+                instant(rs, "decided_at"), rs.getLong("version"), instant(rs, "created_at"));
+    }
+
+    private static HistoryRow mapHistory(ResultSet rs, int row) throws SQLException {
+        return new HistoryRow(rs.getObject("id", UUID.class), rs.getObject("tenant_id", UUID.class),
+                rs.getObject("community_id", UUID.class), rs.getObject("adjustment_id", UUID.class),
+                rs.getString("standard_name"), rs.getString("fee_type"), rs.getString("billing_period"),
+                rs.getObject("old_standard_id", UUID.class), rs.getBigDecimal("old_unit_price"),
+                rs.getObject("new_standard_id", UUID.class), rs.getBigDecimal("new_unit_price"),
+                rs.getObject("effective_from", LocalDate.class), rs.getObject("decided_by", UUID.class),
+                instant(rs, "created_at"));
+    }
+
     private static Bill mapBill(ResultSet rs, int row) throws SQLException {
         Bill bill = new Bill();
         bill.setId(rs.getObject("id", UUID.class)); bill.setTenantId(rs.getObject("tenant_id", UUID.class));
@@ -699,6 +886,20 @@ public class BillingRepository {
                                     LocalDate effectiveFrom, LocalDate effectiveTo, String status,
                                     long version, UUID createdBy, Instant createdAt,
                                     UUID updatedBy, Instant updatedAt) { }
+    public record ImportBatchRow(UUID id, UUID tenantId, UUID communityId, String fileName, String status,
+                                 int totalRows, int validRows, int errorCount, String rowsJson,
+                                 String errorsJson, String summaryJson, UUID createdBy, Instant createdAt,
+                                 Instant confirmedAt, long version) { }
+    public record StandardAdjustmentRow(UUID id, UUID tenantId, UUID communityId, UUID standardId,
+                                String standardName, String feeType, String billingPeriod,
+                                BigDecimal oldUnitPrice, BigDecimal newUnitPrice, LocalDate effectiveFrom,
+                                long oldVersion, String status, UUID requestedBy, UUID approvalId,
+                                UUID decidedBy, Instant decidedAt, long version, Instant createdAt) { }
+    public record HistoryRow(UUID id, UUID tenantId, UUID communityId, UUID adjustmentId,
+                             String standardName, String feeType, String billingPeriod,
+                             UUID oldStandardId, BigDecimal oldUnitPrice, UUID newStandardId,
+                             BigDecimal newUnitPrice, LocalDate effectiveFrom, UUID decidedBy,
+                             Instant createdAt) { }
     public record PreviewRow(UUID id, UUID tenantId, UUID communityId, String feeType,
                              LocalDate periodStart, LocalDate periodEnd, String unitIdsJson,
                              String itemsJson, int errorCount, String summaryJson, Instant expiresAt,

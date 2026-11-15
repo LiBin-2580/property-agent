@@ -241,6 +241,16 @@ source_of_truth_for:
 
 27.d 与 27.d-S1 的实施、完整自动化门禁、独立差量 Review（第二轮 Blocking/Major=0）与负责人功能/视觉验收（2026-10-19 PASS）均已完成；交付按负责人选择分两笔本地提交（27.d 基线 `eef2fb2`、27.d-S1 `7d44ec2`），经 PR #72 合并 main（merge `e5006cd`）。原「不关闭 Phase 6、不进入 Phase 7」约束随合并解除，**B05 Phase 6 正式关闭**。B05 Batch 尚未整体完成：Phase 7 的 `28`（催缴数据导出）与 `31`（费率模板导入）、Phase 8 的 `15.c/16.d/29`（策略与费率调整）、Phase 9 的 `14.f`（人工沟通关联）未启动，各子项业务规则待负责人确认后按序实施。CHANGELOG 已补记 27.d 与 27.d-S1 的交付变化。
 
+#### Phase 7～9 连续实施记录（2026-11-15，负责人授权「一次做完再验收」）
+
+负责人 2026-11-15 确认 `31`/`15.c+29`/`16.d`/`14.f` 四项统一规则包（推荐方案全选）并授权连续实施、最后统一验收。四项按 Phase 顺序在同一授权内完成；规则确认后无需逐项再授权。
+
+- **`31` 收费标准批量导入（FR-BILL-016/AC-057）**：V35 `charge_standard_import_batch`（JSONB 内联行/错误）；两段式（上传同步校验 READY/INVALID → 确认整批原子写入 charge_standard），审计 `CHARGE_STANDARDS_IMPORTED` 与确认同事务，幂等（Idempotency-Key）+ If-Match；拒绝批内重复与既有 ACTIVE 同 `name+feeType` 冲突（不静默改价）；`effectiveFrom ≥ 当日` 不回算历史；500 行/2 MiB 上限；ROLE-003 上传/确认、ROLE-001 只读报告。前端收费标准页导入弹窗（报告/错误明细/确认门禁）。TEST-BILL-31 集成 11/11 + 解析器单元 10/10、TEST-WEB-31 7/7。
+- **`15.c/29` 催缴策略（FR-COL-016/AC-058）**：V36 `collection_strategy`（community 级单行配置，`uq_collection_strategy_community`）；仅既有 1/7/15/30 节点 enabled+channel（OWNER_WEB），无配置行按 SYSTEM_DEFAULT 全启用；修改即时生效 + `COLLECTION_STRATEGY_UPDATED` 审计 + If-Match 乐观锁（首行 version=1）；不建版本历史、不走审批。每日扫描与人工批量在节点触达前检查策略：停用节点不触达、不推进 `currentStage`，批量逐项 `SKIPPED(NODE_DISABLED)`。前端催缴管理策略面板（ROLE-001/003 查看、ROLE-003 编辑）。**规则包偏差（待负责人验收确认）**：模板选择未纳入——模板内容由代码内置生成（CollectionReminderTemplates），无可选模板注册表，实现仅含启用/停用与渠道。TEST-COL-29 集成 5/5、TEST-WEB-29 5/5。
+- **`16.d` 费率调整申请（FR-BILL-017/AC-059）**：V37 `charge_standard_adjustment` + `charge_standard_history` + V19 两约束扩展（`ck_approval_action`/`ck_approval_role003` 增加 `CHARGE_STANDARD_ADJUSTMENT`）。完整小工作流：ROLE-003 发起（新价≠当前、`effectiveFrom ≥ 当日`、同标准单 PENDING）→ STATE-APR-001 审批（requires_role003，24h 过期）→ `ChargeStandardAdjustmentExecutor` 原子生效（旧行 `effective_to` 收口、新行继承名称/费类型/周期与原结束日期、history 追加、`CHARGE_STANDARD_ADJUSTED` 审计）；拒绝/退回/撤回/过期/失效由 `ChargeStandardAdjustmentTerminalListener` 同步 REJECTED/EXPIRED，零标准变化；不做回滚。历史账单不回算（`findApplicableStandard` 按生效区间匹配既有语义）。前端调价弹窗 + 申请记录 + 生效历史。TEST-BILL-16D 集成 6/6、TEST-WEB-16D 4/4。
+- **`14.f` 人工沟通摘要（FR-COL-004/AC-060）**：customerservice 新增 `CommunicationSummaryQueryService` 受控只读端口（无新表/Migration）；催缴详情 `CollectionTaskResponse.communicationSummary`：通知专用会话全量计数/最近方向 + 同 owner+unit 普通会话任务窗口内（近 30 天约束）计数/最近时间；摘要级（计数/时间/方向），不含正文；普通会话明确非任务专属、不建绑定表；无绑定业主摘要 null（防御语义，collection_task.owner_account_id NOT NULL，实际恒有业主）。前端详情沟通概要卡。TEST-COL-14F 集成 2/2、TEST-WEB-14F 4/4。
+- **统一门禁与收口**：全量 `npm run verify` 与 `verify:security` 结果见本节末尾补记；独立差量 Review 与负责人统一验收记录见 [验收清单](../../reviews/P016-B05-31-29-16d-14f/page-acceptance-checklist.md)。PR 合并后本段补记 merge 编号。
+
 #### Phase 5 27.c 实施与验收记录（2026-10-16 实施，2026-10-18 合并关闭）
 
 合并补记：交付分支 `codex/p016-b05-27c-manual-collection-task` 经本地完整门禁（`npm run verify` ALL CHECKS PASSED、`verify:security` 通过、27.c E2E 7/7）与远端 CI 后，通过 PR #70 合并至 main（merge `29f1955`，2026-10-18）。远端 CI：统一验证 12m38s SUCCESS、安全扫描 23s SUCCESS。27.c 子项关闭，**B05 Phase 5 正式关闭**（27.b 与 27.c 均已完成）；B05 Batch 尚未整体完成，Phase 6 的 `27.d` 未启动。下文为实施阶段证据。
@@ -327,9 +337,9 @@ source_of_truth_for:
   | 4 普通列表筛选 | `16.c B` 采用服务端名称搜索与分页一致性，已完成编码、局部验证、独立 Review、负责人页面功能/视觉验收（PASS）与合并前门禁，通过 PR #67 合并至 main（merge `dda1948`），**Phase 4 关闭** | W2 |
   | 5 单笔普通写 | `27.b B` 已完成编码、自动化、独立 Review、负责人功能/视觉验收（PASS）与合并前门禁，通过 PR #69 合并至 main（merge `87d4a33`，2026-10-16），子项关闭。`27.c C` 已完成负责人规则确认、Active 文档传播、Migration V32、Java/Vue 实现、自动化验证、独立 Review（差量复审 PASS，Blocking/Major=0）与负责人 2026-10-18 功能/视觉验收（PASS），通过 PR #70 合并至 main（merge `29f1955`，2026-10-18），子项关闭，**Phase 5 关闭**；B05 Batch 未整体完成 | W3 |
   | 6 批量触达 | `27.d C` 与追加项 `27.d-S1` 已完成实施、完整门禁、独立差量 Review（Blocking/Major=0）与负责人 2026-10-19 功能/视觉验收，经 PR #72 合并 main（merge `e5006cd`），**Phase 6 关闭** | W4 |
-  | 7 文件导入/导出 | `28 C` 催缴数据导出已关闭：按负责人 2026-11-14 规则包完成实施、TEST-COL-28/TEST-WEB-28、独立差量 Review（0B/3M/3m 全部修复）与全量门禁，负责人 2026-11-15 验收 PASS（含 ADR-023 扩展与安全例外确认），经 PR #76 合并 main；见 Phase 7 记录。`31 C` 未启动，规则待负责人确认 | W5 |
-  | 8 策略/状态变化 | `15.c C` 催缴策略、`16.d C` 费率调整申请和 `29 C` 策略管理依次处理；先定版本、审批、生效/回滚及历史账单不回算约束 | W6 |
-  | 9 跨域沟通 | `14.f C` 依赖客服域会话主体和催缴域收件/关联事实稳定，并经过脱敏、事务和数据域评审 | W7 |
+  | 7 文件导入/导出 | `28 C` 催缴数据导出已关闭（PR #76，负责人 2026-11-15 验收 PASS）。`31 C` 收费标准批量导入已按负责人 2026-11-15 确认规则包完成实施、V35、TEST-BILL-31/TEST-WEB-31 与全量门禁；见「Phase 7～9 连续实施记录」 | W5 |
+  | 8 策略/状态变化 | `15.c/29 C` 催缴策略节点参数配置与 `16.d C` 费率调整申请已按负责人 2026-11-15 确认规则包完成实施（V36/V37、STATE-APR-001 复用、history 追加、不做回滚）、TEST-COL-29/TEST-BILL-16D/TEST-WEB-29/TEST-WEB-16D 与全量门禁；见「Phase 7～9 连续实施记录」 | W6 |
+  | 9 跨域沟通 | `14.f C` 已按负责人确认的摘要级规则实施：customerservice 受控只读端口 + CollectionTaskResponse.communicationSummary，不建绑定表、不含正文；TEST-COL-14F/TEST-WEB-14F；见「Phase 7～9 连续实施记录」 | W7 |
 
   不因同属财务而合并单笔提醒、批量触达、费率文件和策略权限。Phase 严格串行；Batch Spec 按顺序编写，未通过 Spec Review 的能力及其真实依赖不得进入代码实施。
 - **风险：** 低：复用现有 Bill/Collection 查询与详情。中：趋势/筛选/收费标准名称搜索。高：金额/支付渠道口径、催缴状态写入、提醒重复触达、争议中暂停、策略修改、收费费率批量导入导致账单错误、敏感财务数据导出。

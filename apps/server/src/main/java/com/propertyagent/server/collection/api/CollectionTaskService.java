@@ -52,7 +52,22 @@ public interface CollectionTaskService {
             List<DisputeBrief> disputes,
             UUID workOrderId,
             String workOrderNo,
-            String workOrderStatus
+            String workOrderStatus,
+            CommunicationSummaryBrief communicationSummary
+    ) {
+    }
+
+    /**
+     * 14.f 人工沟通摘要（摘要级）：催缴通知专用会话全量计数与最近方向，
+     * 以及任务窗口内（含近 30 天约束）同业主/房屋普通会话消息计数。
+     * 不含任何消息正文；普通会话按业主/房屋维度聚合，明确不是任务专属。
+     */
+    record CommunicationSummaryBrief(
+            long notificationMessageCount,
+            Instant notificationLastMessageAt,
+            String notificationLastDirection,
+            long recentMessageCount,
+            Instant recentLastMessageAt
     ) {
     }
 

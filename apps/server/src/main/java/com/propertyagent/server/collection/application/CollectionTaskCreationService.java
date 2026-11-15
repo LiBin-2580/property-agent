@@ -161,7 +161,7 @@ public class CollectionTaskCreationService {
                 task.getOwnerAccountId(), null,
                 task.getStatus(), task.getSource(), task.getPausedReason(), task.getCurrentStage(),
                 task.getNextActionAt(), task.getCreatedAt(), task.getVersion(),
-                List.of(), List.of(), List.of(), null, null, null);
+                List.of(), List.of(), List.of(), null, null, null, null);
         idempotency.complete(ctx.tenantId(), key, writeDetail(detail));
         return detail;
     }

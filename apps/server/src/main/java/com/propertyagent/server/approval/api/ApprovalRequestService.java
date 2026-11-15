@@ -59,4 +59,14 @@ public interface ApprovalRequestService {
      */
     java.util.Optional<RequesterType> findCollectionLetterRequester(UUID tenantId, UUID communityId,
             UUID approvalRequestId);
+
+    /**
+     * 创建 CHARGE_STANDARD_ADJUSTMENT 审批请求（16.d，requires_role003=true）。
+     *
+     * <p>targetId 为调整申请 ID，targetVersion 为申请时收费标准乐观锁版本；
+     * payloadJson 携带 adjustmentId 与申请快照，由 billing 执行器消费。</p>
+     */
+    Created createChargeStandardAdjustment(UUID tenantId, UUID communityId, UUID targetId,
+            long targetVersion, String targetSummary, String payloadJson, UUID requesterId,
+            String requesterName);
 }

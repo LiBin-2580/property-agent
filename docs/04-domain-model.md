@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 领域模型
 status: Active
-version: 1.1.27
+version: 1.1.28
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-10-18
+last_updated: 2026-11-15
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 领域实体、关系与术语
@@ -69,9 +69,12 @@ related_documents:
 | `ENTITY-BILL-003` | Payment | 一次人工登记的线下收款事实，不可直接删除。 |
 | `ENTITY-BILL-004` | PaymentAllocation | Payment 到一张 Bill 的明确分配。 |
 | `ENTITY-BILL-005` | PaymentAdjustment | 关联原记录的冲销或更正事实。 |
+| `ENTITY-BILL-006` | ChargeStandardAdjustment | 收费标准调价申请（16.d），经 STATE-APR-001 审批后原子生效。 |
+| `ENTITY-BILL-007` | ChargeStandardHistory | 收费标准调价生效历史，追加式记录新旧两代标准。 |
 | `ENTITY-COL-001` | CollectionTask | 一张欠费账单当前催缴阶段的唯一有效任务。 |
 | `ENTITY-COL-002` | PaymentPromise | 缴费承诺及到期跟进，不改变账单余额。 |
 | `ENTITY-COL-003` | ServiceDispute | 房屋范围内的服务争议与催缴暂停。 |
+| `ENTITY-COL-004` | CollectionStrategy | 小区级催缴策略节点参数配置（15.c/29），无配置行时按代码内置默认运行。 |
 | `ENTITY-AGT-001` | ApprovalRequest | L2 待执行动作及审批快照。 |
 | `ENTITY-AGT-002` | AgentControl | Agent、业主自动动作、对话或催缴的暂停/接管控制。**单 scope 单当前行**：`UNIQUE(tenant_id, community_id, scope_type, scope_id)` 全量唯一约束（非部分索引），每 scope 同时只有一行，状态 ACTIVE↔PAUSED。scope_id 取值约定：AGENT 级使用预置 UUID 常量（AgentScopeConstants 映射 CUSTOMER_SERVICE/WORK_ORDER/COLLECTION），OWNER=owner_account_id、CONVERSATION=conversation_id、COLLECTION=collection_task_id。pause 为幂等 upsert（Idempotency-Key），resume 使用 If-Match 版本头。历史操作由 AuditEvent 保存，AgentControl 表不保留历史行。 |
 | `ENTITY-OPS-001` | WorkItem | 分配给人工的对话、工单、验收、催缴、审批或失败待办。M8 新增 FAILED_TASK 类型，关联 FailedTask 接管记录。 |
@@ -179,6 +182,26 @@ assigned OPEN / IN_PROGRESS --reassign to eligible ROLE-001--> same status, new 
 - 存在任何缴费相关记录时禁止取消，只能通过关联更正轨迹修正。
 - `CANCELLED` 不进入收缴率分母。
 
+### `STATE-BILL-IMP-001` 收费标准导入批次（31，B05 Phase 7）
+
+`READY | INVALID`（上传即同步校验完成，二者皆为批次可用终态）→ `CONFIRMED | FAILED`
+
+- `ChargeStandardImportBatch` 按 `tenant/community` 隔离，记录 `fileName、totalRows、validRows、errorCount、rows(JSONB)、errors(JSONB)、createdBy、version(乐观锁)`；批次不是 `ChargeStandard`，确认前不代表任何收费标准事实。
+- `INVALID` 为终态：修正后必须重新上传生成新批次，不支持批次内重验。
+- `READY → CONFIRMED`：仅 ROLE-003 确认；确认事务以 REPEATABLE_READ 快照复核既有 ACTIVE 收费标准冲突后整批写入，charge_standard 写入、批次状态更新与 `CHARGE_STANDARDS_IMPORTED` 审计事件同事务提交；任一行失败全批回滚进入 `FAILED`，不得留下部分收费标准。
+- `READY → FAILED` 的批次不可重试，必须重新上传；`CONFIRMED` 的批次不可再次确认（幂等重放返回原结果）。
+- 导入行通过校验的语义：字段完整、枚举合法、`effectiveFrom ≥ 当日（Asia/Shanghai）`、批内与既有 ACTIVE 标准均无 `name+feeType` 重复；导入不修改既有标准，不回算历史账单。
+
+### `STATE-BILL-ADJ-001` 收费标准调整申请（16.d，B05 Phase 8）
+
+`PENDING → APPROVED | REJECTED | EXPIRED`
+
+- 仅 ROLE-003 可发起；申请对象为既有 ACTIVE 收费标准，新单价不得与当前相同，`effectiveFrom ≥ 当日`；同一标准同时最多一个 `PENDING` 申请。
+- 发起同事务创建 `CHARGE_STANDARD_ADJUSTMENT` 审批请求（STATE-APR-001，requires_role003，24 小时过期）；申请与审批通过同一乐观锁目标版本（收费标准 version）绑定。
+- `PENDING → APPROVED`：仅审批批准触发；执行器在审批事务内以申请时版本复核收费标准后原子生效——旧行 `effective_to` 收口为新生效日前一天、新行插入（继承名称/费类型/周期与原结束日期，version 从 0 计）、`ChargeStandardHistory` 追加、`CHARGE_STANDARD_ADJUSTED` 审计同事务提交。历史账单不回算（账单生成按生效区间匹配既有语义）。
+- `PENDING → REJECTED/EXPIRED`：审批拒绝/退回/撤回/过期/失效（含执行器版本冲突使审批失效）时由终态事件监听同步，不产生任何 `charge_standard` 或 history 变化；不做回滚，回滚 = 再发一次反向调整申请。
+- 版本冲突、标准停用或生效日期已过的申请在审批执行时失效，不产生部分生效数据。
+
 ### `STATE-COL-001` 催缴任务
 
 `ACTIVE ↔ PAUSED → COMPLETED | CANCELLED`。
@@ -188,8 +211,9 @@ assigned OPEN / IN_PROGRESS --reassign to eligible ROLE-001--> same status, new 
 - 缴清后进入 `COMPLETED`；同账单同阶段不得重复存在有效任务。
 - 单次提醒跳过（27.b）复用 FR-COL-003 与 AI Agent Spec §8.4：仅 ROLE-003 可将同任务、同 Tenant/Community 的 PENDING 或 DRAFT_LETTER 置 SKIPPED，任务须为 ACTIVE/PAUSED；跳过不解除争议暂停，不修改账单。SENDING/SENT/FAILED/RETRY、已 SKIPPED 或终态任务返回 409 STATE_CONFLICT；重复请求不得覆盖首次原因。跳过与发送/草稿生成/审批执行按房屋事务锁串行，并用原状态条件更新；SKIPPED 节点不得被扫描或草稿生成恢复。草稿跳过按 STATE-APR-001 同事务失效该任务对应的 PENDING COLLECTION_LETTER_SEND 审批，不影响其他动作或历史审批；提醒、审批与成功审计原子提交。
 - 14.d 的逾期阶段是查询展示分类，按上海自然日与 Bill.dueDate 的天数差划为 1～6、7～14、15～29、30 天及以上；仅纳入已逾期、未缴余额大于零的未缴或部分缴费账单。它不写入 CollectionTask，不改变催缴状态机、提醒节点或 Agent L1/L2/L3 风险分级。任务日期筛选取 CollectionTask.createdAt，不以 nextActionAt 或 Bill.dueDate 代替。
-- 15.b 的提醒查询复用持久化 PENDING/SENDING/SENT/SKIPPED/FAILED/RETRY/DRAFT_LETTER 状态，不新增状态转换。SENT 表示系统记录为已发送，历史记录没有可靠消息关联，无法独立核实实际消息创建；送达展示 UNAVAILABLE 是无可靠回执的只读语义，不是新的业务终态。SENT/FAILED/RETRY 计数取筛选后的当前记录，不代表历史尝试或失败次数。人工沟通不根据业主最近对话推断任务关联；可靠跨域关联留待 14.f。
+- 15.b 的提醒查询复用持久化 PENDING/SENDING/SENT/SKIPPED/FAILED/RETRY/DRAFT_LETTER 状态，不新增状态转换。SENT 表示系统记录为已发送，历史记录没有可靠消息关联，无法独立核实实际消息创建；送达展示 UNAVAILABLE 是无可靠回执的只读语义，不是新的业务终态。SENT/FAILED/RETRY 计数取筛选后的当前记录，不代表历史尝试或失败次数。人工沟通摘要（14.f）由 customerservice 受控只读端口提供：催缴通知专用会话（source=COLLECTION_REMINDER，owner+unit 唯一）全量统计；普通会话按 owner+unit 维度统计任务窗口内（含近 30 天约束）消息，明确不是任务专属、不写入 CollectionTask 或任何关联表；摘要只含计数/最近时间/最近方向，不含消息正文，无绑定业主时摘要不可获取（null）。
 - 人工新建催缴任务（27.c）：仅 ROLE-003 可对单张已逾期且仍有未缴余额的账单补建任务，来源标记 `MANUAL`（扫描生成为 `SCAN`），初始 `currentStage=0`；房屋存在未关闭服务争议时初始为 `PAUSED`（`pausedReason=DISPUTE`、`pausedAt` 记录创建时刻），否则 `ACTIVE`，人工创建不得绕过争议暂停。创建不新增状态、不发送提醒、不生成草稿、不触发审批。同一账单已存在 ACTIVE/PAUSED 任务时拒绝（409 STATE_CONFLICT），受 `uq_collection_task_active` 部分唯一索引约束；创建与成功审计原子提交，来源仅用于区分扫描与人工，不改变既有转换规则。
+- 催缴策略节点参数（15.c/29）：`CollectionStrategy` 为 community 级单行配置（`uq_collection_strategy_community`），`nodes` 仅允许 1/7/15/30 四个既有节点键，每节点含 `enabled` 与 `channel`（V1 仅 `OWNER_WEB`）；不是状态机、不参与审批、不建版本历史，只有配置行乐观锁 `version`。无配置行为代码内置默认（全节点启用，来源 `SYSTEM_DEFAULT`）；存在配置行来源 `CUSTOM`，修改即时生效并同事务记 `COLLECTION_STRATEGY_UPDATED` 审计。停用节点在每日扫描中不触达、不推进 `currentStage`（恢复启用后下一扫描按既有节点防重规则处理）；人工批量命中停用节点逐项 `SKIPPED(NODE_DISABLED)`。策略只做节点开关，不改变 14.d 节点划分、模板内容生成、争议暂停（FR-COL-006）与人工单次跳过（FR-COL-003）语义。
 
 ### `STATE-PROM-001` 缴费承诺
 

@@ -10,6 +10,7 @@ import com.propertyagent.server.collection.repository.CollectionTaskRepository;
 import com.propertyagent.server.collection.repository.CollectionTaskSearchRepository;
 import com.propertyagent.server.collection.repository.PaymentPromiseRepository;
 import com.propertyagent.server.collection.repository.ServiceDisputeRepository;
+import com.propertyagent.server.customerservice.api.CommunicationSummaryQueryService;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
 import org.slf4j.Logger;
@@ -20,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Isolation;
 
 import java.time.LocalDate;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.time.Instant;
 import java.util.List;
@@ -39,18 +41,21 @@ public class CollectionTaskApplicationService implements CollectionTaskService {
     private final CollectionReminderRepository reminderRepository;
     private final PaymentPromiseRepository promiseRepository;
     private final ServiceDisputeRepository disputeRepository;
+    private final CommunicationSummaryQueryService communicationSummaryQuery;
 
     public CollectionTaskApplicationService(
             CollectionTaskRepository taskRepository,
             CollectionTaskSearchRepository searchRepository,
             CollectionReminderRepository reminderRepository,
             PaymentPromiseRepository promiseRepository,
-            ServiceDisputeRepository disputeRepository) {
+            ServiceDisputeRepository disputeRepository,
+            CommunicationSummaryQueryService communicationSummaryQuery) {
         this.taskRepository = taskRepository;
         this.searchRepository = searchRepository;
         this.reminderRepository = reminderRepository;
         this.promiseRepository = promiseRepository;
         this.disputeRepository = disputeRepository;
+        this.communicationSummaryQuery = communicationSummaryQuery;
     }
 
     @Override
@@ -106,6 +111,19 @@ public class CollectionTaskApplicationService implements CollectionTaskService {
                 .map(d -> new DisputeBrief(d.getId(), d.getUnitId(), d.getReason(), d.getStatus(), d.getCreatedAt()))
                 .toList();
 
+        // 14.f 沟通摘要：窗口起点 = max(任务创建时间, 近30天)；无绑定业主时摘要不可用（null）
+        CommunicationSummaryBrief summary = null;
+        if (task.getOwnerAccountId() != null) {
+            Instant thirtyDaysAgo = Instant.now().minus(java.time.Duration.ofDays(30));
+            Instant since = task.getCreatedAt() != null && task.getCreatedAt().isAfter(thirtyDaysAgo)
+                    ? task.getCreatedAt() : thirtyDaysAgo;
+            var raw = communicationSummaryQuery.summary(ctx.tenantId(), ctx.communityId(),
+                    task.getOwnerAccountId(), task.getUnitId(), since);
+            summary = new CommunicationSummaryBrief(raw.notificationMessageCount(),
+                    raw.notificationLastMessageAt(), raw.notificationLastDirection(),
+                    raw.recentMessageCount(), raw.recentLastMessageAt());
+        }
+
         return new CollectionTaskDetail(
                 task.getId(), task.getBillId(), null,
                 task.getUnitId(), null,
@@ -113,7 +131,7 @@ public class CollectionTaskApplicationService implements CollectionTaskService {
                 task.getStatus(), task.getSource(), task.getPausedReason(), task.getCurrentStage(),
                 task.getNextActionAt(), task.getCreatedAt(), task.getVersion(),
                 reminders, promises, disputes,
-                null, null, null);
+                null, null, null, summary);
     }
 
     @Override

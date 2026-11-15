@@ -58,6 +58,7 @@ public class CollectionReminderBatchService {
     private final AuditEventService audits;
     private final TaskEnqueueService tasks;
     private final ObjectMapper mapper;
+    private final CollectionStrategyService strategyService;
     private final TransactionTemplate itemTransactions;
 
     public CollectionReminderBatchService(JdbcTemplate jdbc, CollectionBillingQueryService billing,
@@ -65,7 +66,8 @@ public class CollectionReminderBatchService {
             ServiceDisputeRepository disputeRepository, CollectionReminderCommandService reminderCommands,
             CollectionUnitLockService unitLocks, CollectionReminderTemplates templates,
             ApprovalRequestService approvals, AuditEventService audits, TaskEnqueueService tasks,
-            ObjectMapper mapper, PlatformTransactionManager transactionManager) {
+            ObjectMapper mapper, CollectionStrategyService strategyService,
+            PlatformTransactionManager transactionManager) {
         this.jdbc = jdbc;
         this.billing = billing;
         this.taskRepository = taskRepository;
@@ -78,6 +80,7 @@ public class CollectionReminderBatchService {
         this.audits = audits;
         this.tasks = tasks;
         this.mapper = mapper;
+        this.strategyService = strategyService;
         this.itemTransactions = new TransactionTemplate(transactionManager);
         this.itemTransactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -251,6 +254,12 @@ public class CollectionReminderBatchService {
             return;
         }
         int stage = item.stage();
+        // 15.c/29 催缴策略：停用节点不触达，逐项以 NODE_DISABLED 跳过，不重发不推进
+        if (!strategyService.isEnabled(tenantId, communityId, stage)) {
+            finishItem(tenantId, communityId, batchId, taskId, stage, "SKIPPED", "NODE_DISABLED",
+                    null, null, null, item.createdBy());
+            return;
+        }
         // 节点以 bill+stage 的 businessKey 防重：账单冲销后重建任务时仍复用同一节点，不重复发送。
         // 当前任务自己的终态/进行中提醒优先，避免被旧任务的可重试节点覆盖。
         String businessKey = templates.businessKey(tenantId, bill, stage);

@@ -312,6 +312,9 @@ export type ImportBatchHistoryItem = {
     status: ImportBatchStatus;
     totalRows: number;
     validRows: number;
+    /**
+     * 错误行数（同一行多个错误计为一行）
+     */
     errorCount: number;
     summary?: ImportBatchSummary | null;
     createdAt: string;
@@ -352,6 +355,9 @@ export type ImportBatchResponse = {
     status: ImportBatchStatus;
     totalRows: number;
     validRows?: number;
+    /**
+     * 错误行数（同一行多个错误计为一行）
+     */
     errorCount?: number;
     summary?: ImportBatchSummary;
     /**
@@ -1277,6 +1283,117 @@ export type ChargeStandardPage = PageInfo & {
     items: Array<ChargeStandardResponse>;
 };
 
+/**
+ * 校验通过的导入行（值均为规范化后的字面量）
+ */
+export type ChargeStandardImportRow = {
+    /**
+     * 数据行号（首行数据为 1）
+     */
+    rowNo: number;
+    name: string;
+    feeType: FeeType;
+    billingPeriod: BillingPeriod;
+    /**
+     * 单价（元，两位小数字面量）
+     */
+    unitPrice: string;
+    effectiveFrom: string;
+    effectiveTo?: string | null;
+};
+
+export type ChargeStandardImportErrorItem = {
+    /**
+     * 数据行号（首行数据为 1）
+     */
+    rowNo: number;
+    field: string;
+    errorCode: 'MISSING_FIELD' | 'INVALID_ENUM' | 'INVALID_NUMBER' | 'INVALID_DATE' | 'INVALID_COLUMN_COUNT' | 'NAME_TOO_LONG' | 'DUPLICATE_IN_FILE' | 'CHARGE_STANDARD_CONFLICT';
+    message: string;
+    suggestion?: string | null;
+};
+
+export type ChargeStandardImportBatchStatus = 'READY' | 'INVALID' | 'CONFIRMED' | 'FAILED';
+
+export type ChargeStandardAdjustmentStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'EXPIRED';
+
+export type ChargeStandardAdjustmentCreateRequest = {
+    standardId: string;
+    /**
+     * 新单价（元，两位小数），不得与当前单价相同
+     */
+    newUnitPrice: Money;
+    /**
+     * 生效日期（不得早于当日，Asia/Shanghai）
+     */
+    effectiveFrom: string;
+};
+
+export type ChargeStandardAdjustmentResponse = {
+    id: string;
+    standardId: string;
+    standardName: string;
+    feeType: FeeType;
+    billingPeriod: BillingPeriod;
+    oldUnitPrice: Money;
+    newUnitPrice: Money;
+    effectiveFrom: string;
+    status: ChargeStandardAdjustmentStatus;
+    approvalId?: string | null;
+    decidedBy?: string | null;
+    decidedAt?: string | null;
+    version: string;
+    createdAt: string;
+};
+
+export type ChargeStandardAdjustmentPage = PageInfo & {
+    items: Array<ChargeStandardAdjustmentResponse>;
+};
+
+export type ChargeStandardHistoryResponse = {
+    id: string;
+    adjustmentId: string;
+    standardName: string;
+    feeType: FeeType;
+    billingPeriod: BillingPeriod;
+    oldStandardId?: string | null;
+    /**
+     * 旧单价（元）
+     */
+    oldUnitPrice?: string | null;
+    newStandardId: string;
+    /**
+     * 新单价（元）
+     */
+    newUnitPrice: string;
+    effectiveFrom: string;
+    createdAt: string;
+};
+
+export type ChargeStandardHistoryPage = PageInfo & {
+    items: Array<ChargeStandardHistoryResponse>;
+};
+
+export type ChargeStandardImportBatchResponse = {
+    id: string;
+    fileName: string;
+    status: ChargeStandardImportBatchStatus;
+    totalRows: number;
+    validRows: number;
+    /**
+     * 错误行数（同一行多个错误计为一行）
+     */
+    errorCount: number;
+    rows: Array<ChargeStandardImportRow>;
+    errors: Array<ChargeStandardImportErrorItem>;
+    /**
+     * 批次并发版本（可用于 If-Match）
+     */
+    version: string;
+    createdAt: string;
+    confirmedAt?: string | null;
+};
+
 export type BillPreviewRequest = {
     feeType: FeeType;
     periodStart: string;
@@ -1303,6 +1420,9 @@ export type BillPreviewItem = {
 export type BillPreviewResponse = {
     previewId: string;
     items: Array<BillPreviewItem>;
+    /**
+     * 错误行数（同一行多个错误计为一行）
+     */
     errorCount: number;
     summary?: {
         unitCount?: number;
@@ -1588,10 +1708,53 @@ export type OwnerBillPage = PageInfo & {
 
 export type CollectionTaskStatus = 'ACTIVE' | 'PAUSED' | 'COMPLETED' | 'CANCELLED';
 
+export type CollectionTaskSource = 'SCAN' | 'MANUAL';
+
+/**
+ * 催缴节点键（逾期天数，14.d 固定节点）
+ */
+export type CollectionStrategyStage = '1' | '7' | '15' | '30';
+
+export type CollectionStrategyNode = {
+    /**
+     * 停用节点不触达、不推进任务阶段
+     */
+    enabled: boolean;
+    /**
+     * 触达渠道（V1 仅 OWNER_WEB 站内消息与既有模板流程）
+     */
+    channel: 'OWNER_WEB';
+};
+
+export type CollectionStrategyResponse = {
+    /**
+     * 四节点有效参数；键为节点天数
+     */
+    nodes: {
+        1: CollectionStrategyNode;
+        7: CollectionStrategyNode;
+        15: CollectionStrategyNode;
+        30: CollectionStrategyNode;
+    };
+    source: 'SYSTEM_DEFAULT' | 'CUSTOM';
+    /**
+     * 配置行乐观锁版本；SYSTEM_DEFAULT 固定 0
+     */
+    version: string;
+    updatedAt?: string | null;
+};
+
 /**
  * 催缴任务来源；SCAN 为每日扫描生成，MANUAL 为财务人工创建（27.c）。
  */
-export type CollectionTaskSource = 'SCAN' | 'MANUAL';
+export type CollectionStrategyUpdateRequest = {
+    nodes: {
+        1: CollectionStrategyNode;
+        7: CollectionStrategyNode;
+        15: CollectionStrategyNode;
+        30: CollectionStrategyNode;
+    };
+};
 
 /**
  * DRAFT_LETTER 为 DAY_30 催缴函草稿已生成待审批状态（FR-COL-009、AI Agent Spec §8.4）；审批通过发送后进入 SENT，人工跳过进入 SKIPPED。
@@ -1729,8 +1892,26 @@ export type CollectionTaskResponse = {
      * 关联工单状态
      */
     workOrderStatus?: string | null;
+    /**
+     * 14.f 人工沟通摘要（摘要级）；无绑定业主时为 null
+     */
+    communicationSummary?: CollectionCommunicationSummary;
     createdAt: string;
     version?: string;
+};
+
+/**
+ * 人工沟通摘要（FR-COL-004 14.f，摘要级）：只含计数、最近时间与最近方向 （OWNER/STAFF/AGENT/SYSTEM），不含任何消息正文。催缴通知专用会话 （source=COLLECTION_REMINDER）按 owner+unit 全量统计；普通会话按同一 owner+unit 维度统计任务窗口内（含近 30 天约束）消息——按业主/房屋聚合， 明确不是任务专属，不与欠费任务建立绑定关系。
+ */
+export type CollectionCommunicationSummary = {
+    notificationMessageCount: number;
+    notificationLastMessageAt?: string | null;
+    /**
+     * 最近一条消息方向（sender_type：OWNER/STAFF/AGENT/SYSTEM）
+     */
+    notificationLastDirection?: string | null;
+    recentMessageCount: number;
+    recentLastMessageAt?: string | null;
 };
 
 export type CollectionTaskPage = PageInfo & {
@@ -2607,6 +2788,11 @@ export type ContactIdParam = string;
 export type BindingIdParam = string;
 
 export type ImportBatchIdParam = string;
+
+/**
+ * 收费标准导入批次 ID
+ */
+export type ChargeStandardImportBatchIdParam = string;
 
 export type ArticleIdParam = string;
 
@@ -6193,6 +6379,10 @@ export type CreateChargeStandardErrors = {
      */
     400: ProblemDetails;
     /**
+     * 已存在同名称同费用类型的现行标准 code=STATE_CONFLICT
+     */
+    409: ProblemDetails;
+    /**
      * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
      */
     503: ProblemDetails;
@@ -6282,6 +6472,336 @@ export type DisableChargeStandardResponses = {
 };
 
 export type DisableChargeStandardResponse = DisableChargeStandardResponses[keyof DisableChargeStandardResponses];
+
+export type ImportChargeStandardsData = {
+    body: {
+        /**
+         * 收费标准导入 CSV 文件（UTF-8，可含 BOM，≤2 MiB，≤500 行数据）
+         */
+        file: Blob | File;
+    };
+    path?: never;
+    query?: never;
+    url: '/charge-standards/import';
+};
+
+export type ImportChargeStandardsErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    413: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ImportChargeStandardsError = ImportChargeStandardsErrors[keyof ImportChargeStandardsErrors];
+
+export type ImportChargeStandardsResponses = {
+    /**
+     * 批次创建并完成校验（status 为 READY 或 INVALID）
+     */
+    201: ChargeStandardImportBatchResponse;
+};
+
+export type ImportChargeStandardsResponse = ImportChargeStandardsResponses[keyof ImportChargeStandardsResponses];
+
+export type GetChargeStandardImportBatchData = {
+    body?: never;
+    path: {
+        /**
+         * 收费标准导入批次 ID
+         */
+        batchId: string;
+    };
+    query?: never;
+    url: '/charge-standards/import/{batchId}';
+};
+
+export type GetChargeStandardImportBatchErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetChargeStandardImportBatchError = GetChargeStandardImportBatchErrors[keyof GetChargeStandardImportBatchErrors];
+
+export type GetChargeStandardImportBatchResponses = {
+    /**
+     * 导入批次报告
+     */
+    200: ChargeStandardImportBatchResponse;
+};
+
+export type GetChargeStandardImportBatchResponse = GetChargeStandardImportBatchResponses[keyof GetChargeStandardImportBatchResponses];
+
+export type ConfirmChargeStandardImportData = {
+    body?: never;
+    headers: {
+        /**
+         * 幂等键（≤64 字符）；同键同载荷返回首次结果，同键不同载荷 409
+         */
+        'Idempotency-Key': string;
+        /**
+         * 批次并发版本（可选项；提供时做乐观锁校验）
+         */
+        'If-Match'?: string;
+    };
+    path: {
+        /**
+         * 收费标准导入批次 ID
+         */
+        batchId: string;
+    };
+    query?: never;
+    url: '/charge-standards/import/{batchId}/confirm';
+};
+
+export type ConfirmChargeStandardImportErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * 版本冲突 code=VERSION_CONFLICT、幂等冲突 code=IDEMPOTENCY_CONFLICT、复核冲突 code=CHARGE_STANDARD_CONFLICT
+     */
+    409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ConfirmChargeStandardImportError = ConfirmChargeStandardImportErrors[keyof ConfirmChargeStandardImportErrors];
+
+export type ConfirmChargeStandardImportResponses = {
+    /**
+     * 确认成功，批次已落库
+     */
+    200: ChargeStandardImportBatchResponse;
+};
+
+export type ConfirmChargeStandardImportResponse = ConfirmChargeStandardImportResponses[keyof ConfirmChargeStandardImportResponses];
+
+export type ListChargeStandardAdjustmentsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * 分页偏移（稳定分页）
+         */
+        offset?: number;
+        /**
+         * 每页数量
+         */
+        limit?: number;
+        status?: ChargeStandardAdjustmentStatus;
+    };
+    url: '/charge-standard-adjustments';
+};
+
+export type ListChargeStandardAdjustmentsErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListChargeStandardAdjustmentsError = ListChargeStandardAdjustmentsErrors[keyof ListChargeStandardAdjustmentsErrors];
+
+export type ListChargeStandardAdjustmentsResponses = {
+    /**
+     * 调整申请分页
+     */
+    200: ChargeStandardAdjustmentPage;
+};
+
+export type ListChargeStandardAdjustmentsResponse = ListChargeStandardAdjustmentsResponses[keyof ListChargeStandardAdjustmentsResponses];
+
+export type CreateChargeStandardAdjustmentData = {
+    body: ChargeStandardAdjustmentCreateRequest;
+    path?: never;
+    query?: never;
+    url: '/charge-standard-adjustments';
+};
+
+export type CreateChargeStandardAdjustmentErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * 已有待审批申请 code=STATE_CONFLICT
+     */
+    409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type CreateChargeStandardAdjustmentError = CreateChargeStandardAdjustmentErrors[keyof CreateChargeStandardAdjustmentErrors];
+
+export type CreateChargeStandardAdjustmentResponses = {
+    /**
+     * 申请已创建并进入待审批
+     */
+    201: ChargeStandardAdjustmentResponse;
+};
+
+export type CreateChargeStandardAdjustmentResponse = CreateChargeStandardAdjustmentResponses[keyof CreateChargeStandardAdjustmentResponses];
+
+export type GetChargeStandardAdjustmentData = {
+    body?: never;
+    path: {
+        /**
+         * 调整申请 ID
+         */
+        adjustmentId: string;
+    };
+    query?: never;
+    url: '/charge-standard-adjustments/{adjustmentId}';
+};
+
+export type GetChargeStandardAdjustmentErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetChargeStandardAdjustmentError = GetChargeStandardAdjustmentErrors[keyof GetChargeStandardAdjustmentErrors];
+
+export type GetChargeStandardAdjustmentResponses = {
+    /**
+     * 调整申请详情
+     */
+    200: ChargeStandardAdjustmentResponse;
+};
+
+export type GetChargeStandardAdjustmentResponse = GetChargeStandardAdjustmentResponses[keyof GetChargeStandardAdjustmentResponses];
+
+export type GetChargeStandardHistoryData = {
+    body?: never;
+    path: {
+        standardId: string;
+    };
+    query?: {
+        /**
+         * 分页偏移（稳定分页）
+         */
+        offset?: number;
+        /**
+         * 每页数量
+         */
+        limit?: number;
+    };
+    url: '/charge-standards/{standardId}/history';
+};
+
+export type GetChargeStandardHistoryErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetChargeStandardHistoryError = GetChargeStandardHistoryErrors[keyof GetChargeStandardHistoryErrors];
+
+export type GetChargeStandardHistoryResponses = {
+    /**
+     * 调价生效历史分页
+     */
+    200: ChargeStandardHistoryPage;
+};
+
+export type GetChargeStandardHistoryResponse = GetChargeStandardHistoryResponses[keyof GetChargeStandardHistoryResponses];
 
 export type PreviewBillsData = {
     body: BillPreviewRequest;
@@ -6791,6 +7311,86 @@ export type GetOwnerBillResponses = {
 };
 
 export type GetOwnerBillResponse = GetOwnerBillResponses[keyof GetOwnerBillResponses];
+
+export type GetCollectionStrategyData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/collection-strategy';
+};
+
+export type GetCollectionStrategyErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetCollectionStrategyError = GetCollectionStrategyErrors[keyof GetCollectionStrategyErrors];
+
+export type GetCollectionStrategyResponses = {
+    /**
+     * 催缴策略有效配置
+     */
+    200: CollectionStrategyResponse;
+};
+
+export type GetCollectionStrategyResponse = GetCollectionStrategyResponses[keyof GetCollectionStrategyResponses];
+
+export type UpdateCollectionStrategyData = {
+    body: CollectionStrategyUpdateRequest;
+    headers: {
+        /**
+         * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
+         */
+        'If-Match': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/collection-strategy';
+};
+
+export type UpdateCollectionStrategyErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * 版本冲突 code=VERSION_CONFLICT
+     */
+    409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type UpdateCollectionStrategyError = UpdateCollectionStrategyErrors[keyof UpdateCollectionStrategyErrors];
+
+export type UpdateCollectionStrategyResponses = {
+    /**
+     * 更新后的策略配置
+     */
+    200: CollectionStrategyResponse;
+};
+
+export type UpdateCollectionStrategyResponse = UpdateCollectionStrategyResponses[keyof UpdateCollectionStrategyResponses];
 
 export type ListCollectionTasksData = {
     body?: never;
