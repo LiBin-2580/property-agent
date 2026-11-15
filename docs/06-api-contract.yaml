@@ -1,13 +1,13 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.56
+  version: 1.1.57
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-10-16
+  last_updated: 2026-11-14
   last_reviewed: 2026-10-04
   source_of_truth_for:
     - HTTP API 字段与协议
@@ -22,7 +22,7 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.56
+  version: 1.1.57
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -3186,6 +3186,55 @@ paths:
         '403': { $ref: '#/components/responses/ProblemResponse' }
         '404': { $ref: '#/components/responses/ProblemResponse' }
         '409': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /collection-tasks/export:
+    post:
+      operationId: exportCollectionTasks
+      tags: [collection]
+      summary: 导出催缴任务 CSV
+      description: >-
+        仅 ROLE-003 可调用（FR-COL-015）。Tenant/Community 从当前可信身份取得。按任务状态（默认 ACTIVE）、
+        催缴阶段（current_stage 0/1/7/15/30）与创建日期范围（上海自然日，含两端，跨度不超过 31 天）筛选；
+        完整匹配结果最多 10,000 行，超过时整批返回 422，不返回部分文件。只导出 FR-COL-015 白名单字段，
+        业主手机号脱敏，不含催缴函正文；CSV 使用 UTF-8 BOM 并防护公式注入。每个已认证 ROLE-003 请求记
+        COLLECTION/COLLECTION_TASKS_EXPORTED（businessDomain=COLLECTION，与催缴域既有审计一致）；
+        审计写入失败不返回文件。文件只在本次响应中返回，
+        不在服务端留存。再次导出必须重新授权、查询和审计。
+      x-roles: [ROLE-003]
+      security: [{ sessionAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [createdFrom, createdTo]
+              properties:
+                createdFrom: { type: string, format: date, description: 创建日期起点（含，上海自然日） }
+                createdTo: { type: string, format: date, description: 创建日期终点（含，上海自然日） }
+                status:
+                  type: string
+                  enum: [ACTIVE, PAUSED, COMPLETED, CANCELLED]
+                  description: 任务状态筛选，缺省 ACTIVE
+                stage:
+                  type: integer
+                  enum: [0, 1, 7, 15, 30]
+                  description: 催缴阶段精确筛选
+      responses:
+        '200':
+          description: 完整 CSV 文件；成功响应不缓存且不在服务端保留副本
+          headers:
+            Content-Disposition: { schema: { type: string }, description: attachment 下载文件名 }
+            Cache-Control: { schema: { type: string, const: no-store } }
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '422': { $ref: '#/components/responses/ProblemResponse' }
+        '500': { $ref: '#/components/responses/ProblemResponse' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /collection-reminder-batches:
     post:

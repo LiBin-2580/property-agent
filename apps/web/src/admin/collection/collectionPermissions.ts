@@ -30,3 +30,10 @@ export function canRequestCollectionRecovery(roles: string[], taskStatus: string
 export function canCreateCollectionTask(roles: string[]): boolean {
   return roles.includes('ROLE-003')
 }
+
+/**
+ * 催缴数据导出入口（28，FR-COL-015）：仅财务可见，后端二次鉴权。
+ */
+export function canExportCollectionTask(roles: string[]): boolean {
+  return roles.includes('ROLE-003')
+}

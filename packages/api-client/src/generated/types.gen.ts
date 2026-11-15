@@ -6903,6 +6903,68 @@ export type CreateCollectionTaskResponses = {
 
 export type CreateCollectionTaskResponse = CreateCollectionTaskResponses[keyof CreateCollectionTaskResponses];
 
+export type ExportCollectionTasksData = {
+    body: {
+        /**
+         * 创建日期起点（含，上海自然日）
+         */
+        createdFrom: string;
+        /**
+         * 创建日期终点（含，上海自然日）
+         */
+        createdTo: string;
+        /**
+         * 任务状态筛选，缺省 ACTIVE
+         */
+        status?: 'ACTIVE' | 'PAUSED' | 'COMPLETED' | 'CANCELLED';
+        /**
+         * 催缴阶段精确筛选
+         */
+        stage?: 0 | 1 | 7 | 15 | 30;
+    };
+    path?: never;
+    query?: never;
+    url: '/collection-tasks/export';
+};
+
+export type ExportCollectionTasksErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    500: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ExportCollectionTasksError = ExportCollectionTasksErrors[keyof ExportCollectionTasksErrors];
+
+export type ExportCollectionTasksResponses = {
+    /**
+     * 完整 CSV 文件；成功响应不缓存且不在服务端保留副本
+     */
+    200: Blob | File;
+};
+
+export type ExportCollectionTasksResponse = ExportCollectionTasksResponses[keyof ExportCollectionTasksResponses];
+
 export type ListCollectionReminderBatchesData = {
     body?: never;
     path?: never;

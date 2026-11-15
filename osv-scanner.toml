@@ -2,3 +2,9 @@
 # 2026-11-05: DCloud compatibility variants and dependency upgrades remove
 # the formerly accepted vulnerable versions. GHSA-vfj7-8cjw-p6xm was withdrawn
 # on 2026-10-23. History and maintenance responsibility: ADR-017.
+# 2026-11-15: Re-confirmed against the P016 B05-28 merge state — the merged
+# dependency set (vite 7.3.7 across workspaces, vue 3.5.44, esbuild/phin/minimatch
+# overrides, vendored DCloud compat packages) keeps every formerly accepted
+# version out of the tree; the B05-28 vite 6.4.3 time-limited exceptions are
+# obsolete in this state. Local verify:security re-scan required alongside the
+# merge that produced this state.
