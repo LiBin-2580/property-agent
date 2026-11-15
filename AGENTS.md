@@ -48,10 +48,7 @@
 | 任务 | Skill |
 |---|---|
 | 需求、流程、业务规则、契约、验收、追踪或交付文档的变更 | product-doc-driven-design |
-| 用户要求审查 tasks/*.md，或正式流程要求 Spec Review | spec-review |
-| 已获授权的代码实施和 ExecPlan 执行 | coding-execution |
 | P015/P016 管理端 API Candidate、Batch、Child Spec、Phase 和收口 | admin-api-batch-workflow |
-| 用户要求跨会话交接 | handoff |
 
 只加载当前任务需要的 Skill，按依赖顺序使用并复用已读材料。多个 Skill 同时适用不代表重复读取同一文档。Skill 路由不得跳过 Coding Readiness、独立 Review、明确实施授权或更严格的专用门禁。
 

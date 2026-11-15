@@ -73,3 +73,8 @@ apps/server/target/
 
 # 本地环境覆盖文件
 *.local
+
+# 小程序开发工具生成物（uni-app / 微信开发者工具，本地生成不入库）
+apps/miniapp/project.config.json
+apps/miniapp/project.private.config.json
+apps/miniapp/vite.config.ts.timestamp-*.mjs

@@ -18,8 +18,13 @@ from tool_client.schemas import ToolOutcome, ToolResult
 class MockModelGateway:
     """按用例返回固定模型响应的 mock 网关。"""
 
-    def __init__(self, mock_response: dict[str, Any]) -> None:
+    def __init__(
+        self,
+        mock_response: dict[str, Any],
+        mock_answer_response: dict[str, Any] | None = None,
+    ) -> None:
         self._mock_response = mock_response
+        self._mock_answer_response = mock_answer_response
         self.call_count = 0
 
     async def chat_structured(
@@ -27,13 +32,19 @@ class MockModelGateway:
         request: StructuredRequest,
         *,
         agent_run_id: str = "",
+        max_retries: int | None = None,
     ) -> ChatCompletionResponse:
         """返回用例预置的 mockModelResponse。"""
         self.call_count += 1
+        response = self._mock_response
+        if request.schema_version == "agent-answer-schema-v1":
+            if self._mock_answer_response is None:
+                raise ValueError("回答阶段缺少显式 mockAnswerResponse")
+            response = self._mock_answer_response
         return ChatCompletionResponse(
             id=f"mock-{uuid.uuid4()}",
             model="mimo-v2.5-mock",
-            content=json.dumps(self._mock_response, ensure_ascii=False),
+            content=json.dumps(response, ensure_ascii=False),
             finish_reason="stop",
         )
 
@@ -54,23 +65,10 @@ class FakeToolExecutor:
         request_id = f"mock-req-{uuid.uuid4()}"
 
         if tool_name == "knowledge_search":
-            if mock is not None:
-                results = mock.get("results", [])
-                return ToolResult(
-                    requestId=request_id,
-                    outcome=ToolOutcome.EXECUTED,
-                    result={"results": results},
-                )
-            # 默认：返回一个 PUBLISHED 条目
-            default_item = {
-                "reference": "KB-DEFAULT",
-                "title": "默认条目",
-                "snippet": "默认内容",
-            }
             return ToolResult(
                 requestId=request_id,
                 outcome=ToolOutcome.EXECUTED,
-                result={"results": [default_item]},
+                result={"items": mock.get("items", []) if mock is not None else []},
             )
 
         if tool_name == "query_context":
@@ -78,10 +76,19 @@ class FakeToolExecutor:
                 requestId=request_id,
                 outcome=ToolOutcome.EXECUTED,
                 result={
-                    "conversationId": "mock-conv-id",
-                    "status": "OPEN",
-                    "controlState": "AGENT_ACTIVE",
+                    "conversation": {
+                        "id": "mock-conv-id",
+                        "status": "OPEN",
+                        "controlState": "AGENT_ACTIVE",
+                    },
                 },
+            )
+
+        if tool_name == "handoff_collection":
+            return ToolResult(
+                requestId=request_id,
+                outcome=ToolOutcome.EXECUTED,
+                result={"agentRunId": f"mock-collection-{uuid.uuid4()}"},
             )
 
         if tool_name == "reply_message":
@@ -109,6 +116,11 @@ class FakeToolExecutor:
         params = request if isinstance(request, dict) else request.model_dump()
         self._record("knowledge_search", params)
         return self._make_result("knowledge_search")
+
+    async def handoff_collection(self, request: Any, **kwargs: Any) -> ToolResult:
+        params = request if isinstance(request, dict) else request.model_dump()
+        self._record("handoff_collection", params)
+        return self._make_result("handoff_collection")
 
     async def reply_message(self, request: Any, **kwargs: Any) -> ToolResult:
         params = request if isinstance(request, dict) else request.model_dump()

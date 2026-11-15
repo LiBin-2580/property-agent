@@ -3,6 +3,15 @@ from unittest.mock import Mock
 from fastapi.testclient import TestClient
 
 from main import create_app
+from service_auth.signing import sign_headers
+from service_auth.verifier import ServiceAuthVerifier
+
+AUTH_SECRET = "readiness-test-secret"
+RUNS_PATH = "/internal/runtime/runs"
+
+
+def _runtime_headers() -> dict[str, str]:
+    return sign_headers("GET", RUNS_PATH, b"", "java-api", AUTH_SECRET)
 
 
 def test_dead_saver_connection_is_not_hidden_by_successful_storage_probe(monkeypatch):
@@ -32,19 +41,22 @@ def test_setup_failure_keeps_readiness_unavailable(monkeypatch):
     def fail_setup(self):
         raise PermissionError("private-database-details")
     monkeypatch.setattr(CheckpointManager, "setup", fail_setup)
-    with TestClient(create_app(), raise_server_exceptions=False) as client:
+    with TestClient(
+        create_app(auth_verifier=ServiceAuthVerifier(active_secret=AUTH_SECRET)),
+        raise_server_exceptions=False,
+    ) as client:
         response = client.get("/healthz")
         assert response.status_code == 503
         assert "private-database-details" not in response.text
-        assert client.get("/internal/runtime/runs").status_code == 503
+        assert client.get(RUNS_PATH, headers=_runtime_headers()).status_code == 503
         assert client.get("/livez").status_code == 200
 
 
 def test_uninitialized_runtime_is_not_ready_and_rejects_runs():
-    app = create_app()
+    app = create_app(auth_verifier=ServiceAuthVerifier(active_secret=AUTH_SECRET))
     client = TestClient(app, raise_server_exceptions=False)
     assert client.get('/healthz').status_code == 503
-    assert client.get('/internal/runtime/runs').status_code == 503
+    assert client.get(RUNS_PATH, headers=_runtime_headers()).status_code == 503
 
 
 def test_readiness_tracks_dependency_failure_without_disclosing_details():

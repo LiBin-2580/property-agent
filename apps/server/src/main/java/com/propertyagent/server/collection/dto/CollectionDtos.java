@@ -142,4 +142,12 @@ public final class CollectionDtos {
     ) { }
 
     public record ServiceDisputePage(long offset, long limit, long total, List<ServiceDisputeResponse> items) { }
+
+    /** 28 催缴数据导出请求（契约 exportCollectionTasks；校验在服务层完成以给出精确错误码）。 */
+    public record CollectionTaskExportRequest(
+            LocalDate createdFrom,
+            LocalDate createdTo,
+            String status,
+            Integer stage
+    ) { }
 }

@@ -156,8 +156,8 @@ def create_app(auth_verifier: ServiceAuthVerifier | None = None) -> FastAPI:
         """内部服务认证验证端点（serviceAuth，ADR-013）。"""
         return {"service": SERVICE_ID, "status": "ok"}
 
-    # 挂载 Runtime router（serviceAuth 依赖在路由层处理）
-    app.include_router(runtime_router)
+    # 所有 Runtime 端点先验签，再进入存储就绪与业务校验；共用 Nonce 去重。
+    app.include_router(runtime_router, dependencies=[Depends(require_service_auth(verifier))])
 
     return app
 

@@ -78,6 +78,13 @@ def check_l3_risk(description: str) -> tuple[bool, str]:
     return match_l3_safety_risk(description)
 
 
+def route_after_context(state: dict[str, object]) -> str:
+    """只有可信上下文读取成功后才允许模型决策和后续业务写入。"""
+    if state.get("context_status") != "SUCCESS" or state.get("last_error_code"):
+        return "finalize"
+    return "classify_and_recommend"
+
+
 def route_assignment_decision(state: dict[str, object]) -> str:
     """条件边路由：根据 assignment_decision 选择下一个节点。"""
     decision = state.get("assignment_decision", "")
