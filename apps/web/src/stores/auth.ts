@@ -34,12 +34,15 @@ function toSessionUser(me: InternalMeResponse): SessionUser {
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<SessionUser | null>(null)
   const status = ref<AuthStatus>('idle')
+  let identityVersion = 0
 
   /** 拉取当前会话身份（路由守卫用；401 清空状态返回 false）。 */
   async function fetchMe(): Promise<boolean> {
+    const version = identityVersion
     status.value = 'loading'
     try {
-      const { data } = await internalMe()
+      const { data } = await internalMe({ cache: 'no-store' })
+      if (version !== identityVersion) return Boolean(user.value)
       if (!data) {
         clear()
         return false
@@ -48,6 +51,7 @@ export const useAuthStore = defineStore('auth', () => {
       status.value = 'authenticated'
       return true
     } catch {
+      if (version !== identityVersion) return Boolean(user.value)
       clear()
       return false
     }
@@ -60,6 +64,7 @@ export const useAuthStore = defineStore('auth', () => {
     if (!data) {
       throw new Error('登录响应为空')
     }
+    identityVersion++
     user.value = toSessionUser(data)
     status.value = 'authenticated'
   }
@@ -70,6 +75,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   function clear() {
+    identityVersion++
     user.value = null
     status.value = 'idle'
   }

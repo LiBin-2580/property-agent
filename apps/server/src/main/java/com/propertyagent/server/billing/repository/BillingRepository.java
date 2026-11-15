@@ -404,6 +404,46 @@ public class BillingRepository {
                 BillingRepository::mapBill, tenantId, billId).stream().findFirst();
     }
 
+    public Optional<UUID> findBillIdByNumber(TenantContext ctx, String number) {
+        return jdbc.query("""
+                SELECT id FROM bill WHERE tenant_id=? AND community_id=? AND no=? AND status<>'DRAFT_PREVIEW'
+                """, (rs, n) -> rs.getObject("id", UUID.class), ctx.tenantId(), ctx.communityId(), number)
+                .stream().findFirst();
+    }
+
+    /** 聚合到账单所属房屋，缴费责任人在业务层依据当前有效绑定去重。 */
+    public List<UnpaidUnitCount> unpaidByUnit(TenantContext ctx, String feeType, UUID unitId,
+                                             LocalDate periodStart, LocalDate periodEnd,
+                                             LocalDate today, boolean overdueOnly, Integer minDays) {
+        StringBuilder sql = new StringBuilder("""
+                SELECT b.unit_id, count(*) AS bill_count, sum(b.unpaid_amount) AS unpaid
+                FROM bill b
+                WHERE b.tenant_id=:tenantId AND b.community_id=:communityId
+                  AND b.status IN ('CONFIRMED_UNPAID','PARTIALLY_PAID') AND b.unpaid_amount>0
+                """);
+        MapSqlParameterSource params = new MapSqlParameterSource("tenantId", ctx.tenantId())
+                .addValue("communityId", ctx.communityId());
+        if (feeType != null) {
+            sql.append(" AND b.fee_type=:feeType");
+            params.addValue("feeType", feeType);
+        }
+        if (overdueOnly || minDays != null) {
+            sql.append(" AND b.due_date<:today");
+            params.addValue("today", today);
+        }
+        if (minDays != null) {
+            sql.append(" AND (:today-b.due_date)>=:minDays");
+            params.addValue("minDays", minDays);
+        }
+        appendArrearsFilters(sql, params, unitId == null ? null : List.of(unitId), periodStart, periodEnd);
+        sql.append(" GROUP BY b.unit_id ORDER BY b.unit_id");
+        return namedJdbc.query(sql.toString(), params,
+                (rs, n) -> new UnpaidUnitCount(rs.getObject("unit_id", UUID.class),
+                        rs.getLong("bill_count"), rs.getBigDecimal("unpaid")));
+    }
+
+    public record UnpaidUnitCount(UUID unitId, long billCount, BigDecimal unpaid) {}
+
     public List<Bill> findBills(UUID tenantId, Collection<UUID> billIds) {
         if (billIds.isEmpty()) {
             return List.of();
@@ -731,6 +771,12 @@ public class BillingRepository {
                  WHERE tenant_id=? AND paid_at>=? AND paid_at<?
                 """, BigDecimal.class, tenantId, start.atStartOfDay(), end.plusDays(1).atStartOfDay());
         return value == null ? BigDecimal.ZERO : value;
+    }
+
+    /** 收款趋势的截止时间与账款记录的数据库时间一致。 */
+    public Instant receiptSnapshotTime() {
+        return jdbc.queryForObject("SELECT transaction_timestamp()",
+                (rs, row) -> rs.getTimestamp(1).toInstant());
     }
 
     /** 按收款月份、方式聚合；先合计每笔调整，避免多账单分配放大原始收款。 */

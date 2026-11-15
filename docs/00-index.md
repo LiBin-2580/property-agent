@@ -75,6 +75,8 @@ related_documents:
 
 ## 当前活跃计划
 
+- `docs/plans/active/P017-staff-ai-assistant.md`（管理端独立 AI 助手，基于员工身份调用授权业务查询）
+
 - `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.2.1；三端视觉迁移总控；UI-8/9 未确认 Spec 已归档，相关页面未实施/验收）
 - `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.18；11月5日安全/Agent修复候选已整合并通过递归扫描，最终集成与维护方案采用待确认，录屏继续延期）
 - `docs/plans/active/P015-admin-api-gap-review.md`（Active v1.2.3；Gap Review 基线；Candidate 现状实施状态查 P016）

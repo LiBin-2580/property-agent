@@ -78,6 +78,12 @@ const routes: RouteRecordRaw[] = [
         meta: { roles: ['ROLE-001', 'ROLE-002', 'ROLE-003'] },
       },
       {
+        path: 'staff-assistant',
+        name: 'admin-staff-assistant',
+        component: () => import('@/admin/staffAssistant/StaffAssistantPage.vue'),
+        meta: { roles: ['ROLE-001', 'ROLE-002', 'ROLE-003'] },
+      },
+      {
         path: 'conversations',
         name: 'admin-conversations',
         component: () => import('@/admin/customerservice/ConversationListPage.vue'),

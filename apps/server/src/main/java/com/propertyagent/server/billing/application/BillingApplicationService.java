@@ -765,7 +765,7 @@ public class BillingApplicationService {
 
     @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public BillingDtos.BillTrendResponse billTrend(String startMonth, String endMonth) {
-        Instant asOf = Instant.now();
+        Instant asOf = repository.receiptSnapshotTime();
         java.time.ZoneId zone = java.time.ZoneId.of("Asia/Shanghai");
         java.time.YearMonth end;
         java.time.YearMonth start;

@@ -69,6 +69,8 @@ public class SecurityConfig {
                         // /internal/healthz 的 permitAll 仅是授权层放行：
                         // 真正的认证门禁由 HmacServiceAuthFilter 在授权前强制执行。
                         .requestMatchers(ANONYMOUS_WHITELIST).permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/staff-assistant/query")
+                        .hasAnyAuthority("ROLE-001", "ROLE-002", "ROLE-003")
                         // 内部账号管理仅限 ROLE-001（契约 admin-accounts 全部端点 x-roles）
                         .requestMatchers("/api/v1/admin/accounts/**").hasAuthority("ROLE-001")
                         // 内部账号会话端点角色门禁（BR-007 收口，假设 2：M2-1 遗留

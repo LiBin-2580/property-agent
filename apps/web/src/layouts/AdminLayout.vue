@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { RouterView } from 'vue-router'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
@@ -10,21 +10,29 @@ const router = useRouter()
 const route = useRoute()
 const loggingOut = ref(false)
 const mobileMenuOpen = ref(false)
-const showAccounts = auth.hasAnyRole(['ROLE-001'])
-const showCommunity = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
-const showOwnerContacts = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003'])
-const showOwnerAccounts = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
-const showOwnerNotifications = auth.hasAnyRole(['ROLE-001'])
-const showImports = auth.hasAnyRole(['ROLE-001'])
-const showKnowledge = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003'])
-const showConversations = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
-const showAgentControls = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003'])
-const showBilling = auth.hasAnyRole(['ROLE-001', 'ROLE-003'])
-const showBillGeneration = auth.hasAnyRole(['ROLE-003'])
-const showWorkOrders = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
-const showCollection = auth.hasAnyRole(['ROLE-001', 'ROLE-003'])
-const showAuditEvents = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003', 'ROLE-004'])
-const showAuditExceptions = auth.hasAnyRole(['ROLE-001'])
+const navigation = computed(() => {
+  const showAccounts = auth.hasAnyRole(['ROLE-001'])
+  const showCommunity = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
+  const showOwnerContacts = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003'])
+  const showOwnerAccounts = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
+  const showOwnerNotifications = auth.hasAnyRole(['ROLE-001'])
+  const showImports = auth.hasAnyRole(['ROLE-001'])
+  const showKnowledge = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003'])
+  const showStaffAssistant = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003'])
+  const showConversations = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
+  const showAgentControls = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003'])
+  const showBilling = auth.hasAnyRole(['ROLE-001', 'ROLE-003'])
+  const showBillGeneration = auth.hasAnyRole(['ROLE-003'])
+  const showWorkOrders = auth.hasAnyRole(['ROLE-001', 'ROLE-002'])
+  const showCollection = auth.hasAnyRole(['ROLE-001', 'ROLE-003'])
+  const showAuditEvents = auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003', 'ROLE-004'])
+  const showAuditExceptions = auth.hasAnyRole(['ROLE-001'])
+  return {
+    showAccounts, showCommunity, showOwnerContacts, showOwnerAccounts, showOwnerNotifications, showImports,
+    showKnowledge, showStaffAssistant, showConversations, showAgentControls, showBilling, showBillGeneration,
+    showWorkOrders, showCollection, showAuditEvents, showAuditExceptions,
+  }
+})
 
 function closeMobileMenu() {
   mobileMenuOpen.value = false
@@ -72,32 +80,33 @@ async function logout() {
       </div>
       <el-menu router :default-active="route.path" class="admin-menu" @select="closeMobileMenu">
         <el-menu-item index="/admin">工作台</el-menu-item>
-        <el-menu-item v-if="showAccounts" index="/admin/accounts">账号管理</el-menu-item>
-        <el-menu-item v-if="showCommunity" index="/admin/community">小区台账</el-menu-item>
-        <el-menu-item v-if="showOwnerContacts" index="/admin/owner-contacts">业主联系人</el-menu-item>
-        <el-menu-item v-if="showOwnerAccounts" index="/admin/owner-accounts">业主账号</el-menu-item>
-        <el-menu-item v-if="showOwnerNotifications" index="/admin/owner-notifications">业主公告</el-menu-item>
-        <el-menu-item v-if="showImports" index="/admin/imports">台账导入</el-menu-item>
-        <el-menu-item v-if="showKnowledge" index="/admin/knowledge">知识库</el-menu-item>
-        <el-menu-item v-if="showWorkOrders" index="/admin/work-orders">工单管理</el-menu-item>
-        <el-sub-menu v-if="showConversations" index="customerservice">
+        <el-menu-item v-if="navigation.showAccounts" index="/admin/accounts">账号管理</el-menu-item>
+        <el-menu-item v-if="navigation.showCommunity" index="/admin/community">小区台账</el-menu-item>
+        <el-menu-item v-if="navigation.showOwnerContacts" index="/admin/owner-contacts">业主联系人</el-menu-item>
+        <el-menu-item v-if="navigation.showOwnerAccounts" index="/admin/owner-accounts">业主账号</el-menu-item>
+        <el-menu-item v-if="navigation.showOwnerNotifications" index="/admin/owner-notifications">业主公告</el-menu-item>
+        <el-menu-item v-if="navigation.showImports" index="/admin/imports">台账导入</el-menu-item>
+        <el-menu-item v-if="navigation.showKnowledge" index="/admin/knowledge">知识库</el-menu-item>
+        <el-menu-item v-if="navigation.showStaffAssistant" index="/admin/staff-assistant">AI 助手</el-menu-item>
+        <el-menu-item v-if="navigation.showWorkOrders" index="/admin/work-orders">工单管理</el-menu-item>
+        <el-sub-menu v-if="navigation.showConversations" index="customerservice">
           <template #title>客服中心</template>
           <el-menu-item index="/admin/conversations">对话列表</el-menu-item>
         </el-sub-menu>
-        <el-sub-menu v-if="showAgentControls" index="agent">
+        <el-sub-menu v-if="navigation.showAgentControls" index="agent">
           <template #title>Agent 中心</template>
           <el-menu-item index="/admin/agent-controls">控制与失败任务</el-menu-item>
           <el-menu-item index="/admin/approvals">审批队列</el-menu-item>
         </el-sub-menu>
-        <el-sub-menu v-if="showBilling" index="billing">
+        <el-sub-menu v-if="navigation.showBilling" index="billing">
           <template #title>收费管理</template>
           <el-menu-item index="/admin/billing/standards">收费标准</el-menu-item>
-          <el-menu-item v-if="showBillGeneration" index="/admin/billing/generate">账单生成</el-menu-item>
+          <el-menu-item v-if="navigation.showBillGeneration" index="/admin/billing/generate">账单生成</el-menu-item>
           <el-menu-item index="/admin/billing/bills">账单与缴费</el-menu-item>
         </el-sub-menu>
-        <el-menu-item v-if="showCollection" index="/admin/collection">催缴管理</el-menu-item>
-        <el-menu-item v-if="showAuditEvents" index="/admin/audit-events">审计查询</el-menu-item>
-        <el-menu-item v-if="showAuditExceptions" index="/admin/audit-exceptions">异常处置</el-menu-item>
+        <el-menu-item v-if="navigation.showCollection" index="/admin/collection">催缴管理</el-menu-item>
+        <el-menu-item v-if="navigation.showAuditEvents" index="/admin/audit-events">审计查询</el-menu-item>
+        <el-menu-item v-if="navigation.showAuditExceptions" index="/admin/audit-exceptions">异常处置</el-menu-item>
       </el-menu>
     </el-aside>
     <el-container class="admin-content">

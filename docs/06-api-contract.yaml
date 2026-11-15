@@ -1,13 +1,13 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.62
+  version: 1.1.63
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-11-14
+  last_updated: 2026-11-16
   last_reviewed: 2026-10-04
   source_of_truth_for:
     - HTTP API 字段与协议
@@ -22,7 +22,7 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.62
+  version: 1.1.63
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -110,9 +110,47 @@ tags:
     description: 内部 Agent 工具契约（x-internal，仅服务身份）
   - name: agent-runtime
     description: Java 与 LangGraph Runtime 的内部契约（x-internal，仅服务身份）
+  - name: staff-assistant
+    description: 管理端 AI 助手的授权只读查询
 security:
   - sessionAuth: []
 paths:
+  /staff-assistant/query:
+    post:
+      operationId: queryStaffAssistant
+      tags: [staff-assistant]
+      summary: 询问管理端 AI 助手或重新查询历史结果
+      description: 依据当前会话权限执行已登记的业务查询。模型只负责选择工具与解释筛选条件；自然语言处理失败不会生成业务结果。翻页和重查均重新授权。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StaffAssistantQuery' }
+      responses:
+        '200':
+          description: 查询状态、结构化结果及工具调用记录
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StaffAssistantResult' }
+        '400':
+          description: 请求格式不正确
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '401':
+          description: 未登录
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '403':
+          description: 当前账号不属于助手使用范围
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
   /auth/internal/login:
     post:
       operationId: internalLogin
@@ -5425,6 +5463,86 @@ components:
           schema:
             $ref: '#/components/schemas/ProblemDetails'
   schemas:
+    StaffAssistantFilters:
+      type: object
+      maxProperties: 16
+      additionalProperties:
+        oneOf:
+          - { type: string, maxLength: 250 }
+          - { type: integer }
+          - { type: boolean }
+    StaffAssistantAnchor:
+      type: object
+      required: [tool, filters]
+      properties:
+        tool: { type: string, maxLength: 80 }
+        filters: { $ref: '#/components/schemas/StaffAssistantFilters' }
+    StaffAssistantQuery:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string, minLength: 1, maxLength: 800 }
+        previous: { $ref: '#/components/schemas/StaffAssistantAnchor' }
+        page: { type: integer, minimum: 1, maximum: 10000 }
+        replay: { type: boolean, default: false }
+        expectedActorId:
+          type: string
+          format: uuid
+          description: 管理端当前显示的员工 ID。若会话已切换，返回 FORBIDDEN。授权始终以会话为准。
+    StaffAssistantStatus:
+      type: string
+      enum: [RESULT, CLARIFY, EMPTY, UNSUPPORTED, FORBIDDEN, UNAVAILABLE]
+    StaffAssistantResult:
+      type: object
+      required: [status, message, calledAt, traceId, sections, calls]
+      properties:
+        status: { $ref: '#/components/schemas/StaffAssistantStatus' }
+        message: { type: string }
+        tool: { type: string }
+        filters: { $ref: '#/components/schemas/StaffAssistantFilters' }
+        conditions: { $ref: '#/components/schemas/StaffAssistantFilters' }
+        calledAt: { type: string, format: date-time }
+        traceId: { type: string, format: uuid }
+        calls:
+          type: array
+          items:
+            type: object
+            required: [tool, status, calledAt]
+            properties:
+              tool: { type: string }
+              status: { $ref: '#/components/schemas/StaffAssistantStatus' }
+              calledAt: { type: string, format: date-time }
+        sections:
+          type: array
+          items: { $ref: '#/components/schemas/StaffAssistantSection' }
+    StaffAssistantSection:
+      type: object
+      required: [title, columns, rows]
+      properties:
+        title: { type: string }
+        summary: { type: string }
+        total: { type: integer, minimum: 0 }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1 }
+        destination: { type: string, description: 现有管理端路由的名称 }
+        tool: { type: string }
+        filters: { $ref: '#/components/schemas/StaffAssistantFilters' }
+        columns:
+          type: array
+          items:
+            type: object
+            required: [key, label]
+            properties:
+              key: { type: string }
+              label: { type: string }
+        rows:
+          type: array
+          items:
+            type: object
+            required: [values]
+            properties:
+              recordId: { type: string }
+              values: { type: object, additionalProperties: true }
     Role:
       type: string
       enum: [ROLE-001, ROLE-002, ROLE-003, ROLE-004, ROLE-005]

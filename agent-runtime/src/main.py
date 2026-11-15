@@ -24,6 +24,7 @@ from env_loader import load_project_env
 from model_gateway.client import ModelGatewayClient
 from runtime.routes import router as runtime_router
 from runtime.service import RuntimeService
+from runtime.staff_assistant import router as staff_assistant_router
 from service_auth.dependencies import require_service_auth
 from service_auth.verifier import ServiceAuthVerifier
 from tool_client.client import ToolClient
@@ -158,6 +159,9 @@ def create_app(auth_verifier: ServiceAuthVerifier | None = None) -> FastAPI:
 
     # 所有 Runtime 端点先验签，再进入存储就绪与业务校验；共用 Nonce 去重。
     app.include_router(runtime_router, dependencies=[Depends(require_service_auth(verifier))])
+    app.include_router(
+        staff_assistant_router, dependencies=[Depends(require_service_auth(verifier))],
+    )
 
     return app
 

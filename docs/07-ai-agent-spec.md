@@ -517,6 +517,8 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 
 ## 19. 修订记录
 
+- 2026-11-16：新增管理端 AI 助手的只读查询链路，见 [P017](plans/active/P017-staff-ai-assistant.md)。Java 按员工会话构建工具白名单，使用 serviceAuth 调用 Runtime 的 `POST /internal/runtime/staff-assistant/plan`。模型只接收问题、筛选条件和可用工具定义。Java 验证结构化计划后使用当前员工身份调用业务查询，展示结果和来源，原始查询结果留在 Java。工具调用审计记录关联 ID、工具名与结果类别。
+
 - 2026-08-07：依据 Active PRD、Product Design、Domain Model、System Design、ADR-002、ADR-003 与 API Contract Draft 创建本文档 v0.1.0；建立统一运行时策略、三个 Subgraph 规格、工具权限总表、固定 eval 与版本管理；提出内部服务认证方案与催缴函草稿承载方案以解决 `BLK-API-002/003`，登记 `BLK-AGT-001` 至 `BLK-AGT-005` 等待项目负责人确认。
 - 2026-08-07：项目负责人确认 `BLK-AGT-002`（服务间认证 HMAC 方案，形成 ADR-013）、`BLK-AGT-003`（催缴函草稿承载方案）、`BLK-AGT-004`（效果指标与成本时延基线）、`BLK-AGT-005`（send-reminder 双入口语义）；同步冻结到 API Contract v0.2.0；本文档升级为 Review v0.2.0，等待独立 Review 后转 Active。
 - 2026-08-07：opencode 受李彬委托代曾旭辉完成独立 Review，逐项校准 PRD、Domain Model、System Design、ADR-002/003/013 及 API Contract，未发现新增 Blocking；关闭 `BLK-AGT-001`，本文档转为 Active v1.0.0。

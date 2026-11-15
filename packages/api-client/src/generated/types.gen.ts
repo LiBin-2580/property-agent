@@ -4,6 +4,68 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}/api/v1` | (string & {});
 };
 
+export type StaffAssistantFilters = {
+    [key: string]: string | number | boolean;
+};
+
+export type StaffAssistantAnchor = {
+    tool: string;
+    filters: StaffAssistantFilters;
+};
+
+export type StaffAssistantQuery = {
+    message: string;
+    previous?: StaffAssistantAnchor;
+    page?: number;
+    replay?: boolean;
+    /**
+     * 管理端当前显示的员工 ID。若会话已切换，返回 FORBIDDEN。授权始终以会话为准。
+     */
+    expectedActorId?: string;
+};
+
+export type StaffAssistantStatus = 'RESULT' | 'CLARIFY' | 'EMPTY' | 'UNSUPPORTED' | 'FORBIDDEN' | 'UNAVAILABLE';
+
+export type StaffAssistantResult = {
+    status: StaffAssistantStatus;
+    message: string;
+    tool?: string;
+    filters?: StaffAssistantFilters;
+    conditions?: StaffAssistantFilters;
+    calledAt: string;
+    traceId: string;
+    calls: Array<{
+        tool: string;
+        status: StaffAssistantStatus;
+        calledAt: string;
+    }>;
+    sections: Array<StaffAssistantSection>;
+};
+
+export type StaffAssistantSection = {
+    title: string;
+    summary?: string;
+    total?: number;
+    page?: number;
+    pageSize?: number;
+    /**
+     * 现有管理端路由的名称
+     */
+    destination?: string;
+    tool?: string;
+    filters?: StaffAssistantFilters;
+    columns: Array<{
+        key: string;
+        label: string;
+    }>;
+    rows: Array<{
+        recordId?: string;
+        values: {
+            [key: string]: unknown;
+        };
+    }>;
+};
+
 export type Role = 'ROLE-001' | 'ROLE-002' | 'ROLE-003' | 'ROLE-004' | 'ROLE-005';
 
 export type AccountStatus = 'ACTIVE' | 'DISABLED';
@@ -2827,6 +2889,39 @@ export type AuditEventIdParam = string;
 export type AuditExceptionCaseIdParam = string;
 
 export type AgentRunIdParam = string;
+
+export type QueryStaffAssistantData = {
+    body: StaffAssistantQuery;
+    path?: never;
+    query?: never;
+    url: '/staff-assistant/query';
+};
+
+export type QueryStaffAssistantErrors = {
+    /**
+     * 请求格式不正确
+     */
+    400: ProblemDetails;
+    /**
+     * 未登录
+     */
+    401: ProblemDetails;
+    /**
+     * 当前账号不属于助手使用范围
+     */
+    403: ProblemDetails;
+};
+
+export type QueryStaffAssistantError = QueryStaffAssistantErrors[keyof QueryStaffAssistantErrors];
+
+export type QueryStaffAssistantResponses = {
+    /**
+     * 查询状态、结构化结果及工具调用记录
+     */
+    200: StaffAssistantResult;
+};
+
+export type QueryStaffAssistantResponse = QueryStaffAssistantResponses[keyof QueryStaffAssistantResponses];
 
 export type InternalLoginData = {
     body: InternalLoginRequest;
