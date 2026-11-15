@@ -148,7 +148,7 @@ class CollectionReminderBatchIntegrationTest {
         seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,"
                         + "period_start,period_end,due_date,status,confirmed_at,version)"
                         + " VALUES(?,?,?,?,?,'PROPERTY_FEE',1000,0,1000,?::date,?::date,?::date,'CONFIRMED_UNPAID',now(),0)",
-                BILL_3, TENANT, COMMUNITY, UNIT, "BATCH-BILL-3", "2026-03-01", "2026-03-31", LocalDate.now());
+                BILL_3, TENANT, COMMUNITY, UNIT, "BATCH-BILL-3", "2026-03-01", "2026-03-31", LocalDate.now(ZoneId.of("Asia/Shanghai")));
         seed.update("INSERT INTO collection_task(id,tenant_id,community_id,bill_id,unit_id,owner_account_id,status,current_stage,version)"
                         + " VALUES(?,?,?,?,?,?,'ACTIVE',0,0)", TASK_3, TENANT, COMMUNITY, BILL_3, UNIT, OWNER);
         seed.update("INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,"

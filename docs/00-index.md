@@ -1,11 +1,11 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.88.104
+version: 1.88.108
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-11-14
+last_updated: 2026-11-15
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - 文档清单
@@ -52,7 +52,7 @@ related_documents:
 | `docs/02-v1-prd.md` | 完整 V1 范围、需求和产品验收目标（Active v1.1.42；含27.d批量催缴FR-COL-012～014与AC-055） | Active | 李彬 |
 | `docs/03-product-design.md` | 页面、流程和交互状态（Active v1.1.43；含PAGE-COL-001 27.d跨页选择与批量结果） | Active | 李彬 |
 | `docs/04-domain-model.md` | 实体、状态机和业务不变量（Active v1.1.27；含27.d节点防重、批次/逐项状态和安全重试） | Active | 李彬 |
-| `docs/05-system-design.md` | 架构、模块、依赖和工程约束（Active v1.1.36；含27.d异步编排、V33与同事务站内消息） | Active | 李彬 |
+| `docs/05-system-design.md` | 架构、模块、依赖和工程约束（Active v1.1.37；含27.d异步编排、V33与同事务站内消息及解析进程保守恢复） | Active | 李彬 |
 | `docs/06-api-contract.yaml` | HTTP API 字段和协议（Active x-doc v1.1.56；含27.d批量受理、查询和重试） | Active | 李彬 |
 | `docs/07-ai-agent-spec.md` | Agent 行为、工具权限、降级和评测（Active v1.3.8；含员工创建会话不触发 Agent） | Active | 李彬 |
 | `docs/08-quality-spec.md` | 测试、质量门禁和验收方法（Active v1.4.58；含TEST-COL-27D/TEST-SEC-27D/TEST-WEB-27D） | Active | 李彬 |
@@ -76,9 +76,9 @@ related_documents:
 ## 当前活跃计划
 
 - `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.2.1；三端视觉迁移总控；UI-8/9 未确认 Spec 已归档，相关页面未实施/验收）
-- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.11；PR #50 与 ADR-017 已收口；正式微信录屏延期，2026-10-31 安全例外到期）
+- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.18；11月5日安全/Agent修复候选已整合并通过递归扫描，最终集成与维护方案采用待确认，录屏继续延期）
 - `docs/plans/active/P015-admin-api-gap-review.md`（Active v1.2.3；Gap Review 基线；Candidate 现状实施状态查 P016）
-- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active；B01～B04 与 B05 Phase 1～6 已关闭；Phase 7～9 的 28/31、15.c/16.d/29、14.f 未启动，待负责人业务规则确认）
+- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active；B01～B04 与 B05 Phase 1～6 及 Phase 7 的 28 已关闭；31、15.c/16.d/29、14.f 未启动，待负责人业务规则确认）
 - `docs/features/F001-owner-repair-miniapp.md`（Active；业主/维修微信小程序渠道增量需求 FR-MP-001～006）
 
 已归档 ExecPlan：P001～P014 与 P016 B01～B04 各 Candidate 全部位于 `docs/plans/completed/`（22 份），收口结论以各计划首节为准；`docs/reviews/`、`tasks/`、`evidence/` 中的对应材料只作追溯，不并行维护状态副本。
@@ -106,7 +106,7 @@ Migration 编号占用（并行计划纪律）：P016-B05-27.c→V32、P016-B05-
 - `docs/decisions/ADR-013-internal-service-auth.md`：确认内部服务间认证采用 `X-Service-Id + X-Timestamp + X-Nonce + X-Body-Hash + HMAC-SHA256` 签名，±5 分钟时间窗口、Nonce 去重、双密钥轮换（宽限期 24 小时），失败统一 401。
 - `docs/decisions/ADR-014-m4-customer-service-runtime-boundaries.md`：冻结 M4 客服 Tool 安全语义、M4 报修/缴费转人工、Java `reply-message` 前置任务和 Checkpoint metadata 重启恢复边界。
 - `docs/decisions/ADR-016-owner-repair-miniapp.md`：确认业主端与维修端微信小程序复用现有认证/API，原移动 Web 继续作为回退入口。
-- `docs/decisions/ADR-017-dcloud-build-security-exceptions.md`（Active v1.1.1）：李彬已确认并合入 PR #50，两个 CI 成功；三项包级例外和一项确切 GHSA 例外于 2026-10-31 到期，正式发布前必须清零。
+- `docs/decisions/ADR-017-dcloud-build-security-exceptions.md`（Review v2.0.0）：五项旧接受均已从候选配置删除，受控DCloud/Jimp维护包及升级经兼容性/递归扫描验证，采用确认待完成；未续期旧例外。
 
 ## 基础阅读顺序
 

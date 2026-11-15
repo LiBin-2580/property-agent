@@ -54,13 +54,11 @@ public class DocumentImportTempRecoveryService {
             long ownerPid = Long.parseLong(values.get(1));
             long ownerStartedAt = Long.parseLong(values.get(2));
             String nonce = values.get(3);
-            if (!nonce.matches("[0-9a-fA-F-]{36}")) return;
+            if (!DocumentImportProcessIdentity.isCanonicalUuid(nonce)) return;
 
             ProcessHandle owner = ProcessHandle.of(ownerPid).orElse(null);
-            if (owner != null && owner.isAlive()) {
-                // 无法读取启动时间时保守保留，不能把 PID 复用或进程信息受限当成脱管。
-                if (owner.info().startInstant().isEmpty() || sameStart(owner, ownerStartedAt)) return;
-            }
+            // 启动时刻跨 JVM 来源存在精度差异；存活 PID 一律视为 owner 仍有效。
+            if (owner != null && owner.isAlive()) return;
 
             boolean confirmed = terminateMatchingParser(directory, nonce, ownerPid, ownerStartedAt);
             if (!confirmed) {
@@ -108,21 +106,34 @@ public class DocumentImportTempRecoveryService {
             throws IOException, InterruptedException, java.util.concurrent.ExecutionException,
             java.util.concurrent.TimeoutException {
         Path identityFile = directory.resolve("parser.identity");
-        if (!Files.isRegularFile(identityFile, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(identityFile)) {
-            return null;
-        }
+        if (!Files.exists(identityFile, LinkOption.NOFOLLOW_LINKS)) return null;
+        if (!Files.isRegularFile(identityFile, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(identityFile)) return false;
         List<String> values = Files.readAllLines(identityFile, java.nio.charset.StandardCharsets.US_ASCII);
-        if (values.size() != 4 || !"property-agent-document-import-parser-v1".equals(values.get(0))
-                || !expectedNonce.equals(values.get(3))) return false;
-        long parserPid = Long.parseLong(values.get(1));
-        long parserStartedAt = Long.parseLong(values.get(2));
+        if (values.isEmpty()) return false;
+        if (DocumentImportProcessIdentity.V1_HEADER.equals(values.get(0))) {
+            return terminateV1Identity(values, directory, expectedNonce, ownerPid, ownerStartedAt);
+        }
+        if (DocumentImportProcessIdentity.V2_HEADER.equals(values.get(0))) {
+            return terminateV2Identity(values, directory, expectedNonce, ownerPid, ownerStartedAt);
+        }
+        return false;
+    }
+
+    private boolean terminateV1Identity(List<String> values, Path directory, String expectedNonce,
+                                        long ownerPid, long ownerStartedAt)
+            throws InterruptedException, java.util.concurrent.ExecutionException,
+            java.util.concurrent.TimeoutException {
+        if (values.size() != 4 || !expectedNonce.equals(values.get(3))) return false;
+        long parserPid = parseIdentityLong(values.get(1), true);
+        long parserStartedAt = parseIdentityLong(values.get(2), false);
         ProcessHandle parser = ProcessHandle.of(parserPid).orElse(null);
         if (parser == null || !parser.isAlive()) return true;
         if (parser.info().startInstant().isEmpty()) {
             log.error("ops_alert event=knowledge_document_import_temp_recovery status=identity_unconfirmed stage=parser_start_time");
             return false;
         }
-        if (!sameStart(parser, parserStartedAt)) return true; // PID 已复用，旧解析进程已退出。
+        // V1 has no native token to distinguish PID reuse from epoch rounding; mismatch is ambiguous.
+        if (!sameStart(parser, parserStartedAt)) return false;
         // 私有文件中的 PID/时间戳可能在精度窗口内被复用；只有存活进程自身
         // 命令行完整匹配专用标记、nonce、父进程和全部临时路径时才允许终止。
         ProcessIdentity identity = identify(parser, directory, expectedNonce, ownerPid, ownerStartedAt);
@@ -131,6 +142,40 @@ public class DocumentImportTempRecoveryService {
                     identity);
             return false;
         }
+        return terminateAndConfirm(parser);
+    }
+
+    private boolean terminateV2Identity(List<String> values, Path directory, String expectedNonce,
+                                        long ownerPid, long ownerStartedAt)
+            throws InterruptedException, java.util.concurrent.ExecutionException,
+            java.util.concurrent.TimeoutException {
+        if (values.size() != 5 || !expectedNonce.equals(values.get(3))
+                || !DocumentImportProcessIdentity.isLinux()) return false;
+        long parserPid = parseIdentityLong(values.get(1), true);
+        parseIdentityLong(values.get(2), false); // Epoch milliseconds remain diagnostic metadata in V2.
+        var expectedToken = DocumentImportProcessIdentity.parseToken(values.get(4));
+        if (expectedToken.isEmpty()) return false;
+        ProcessHandle parser = ProcessHandle.of(parserPid).orElse(null);
+        if (parser == null || !parser.isAlive()) return true;
+        if (!expectedToken.equals(DocumentImportProcessIdentity.read(parserPid))) return false;
+
+        // The native token is the stable PID-reuse check; still require the complete parser argv.
+        ProcessIdentity identity = identifyFromLinuxProc(parser, directory, expectedNonce,
+                ownerPid, ownerStartedAt, false);
+        if (identity != ProcessIdentity.MATCH) {
+            log.error("ops_alert event=knowledge_document_import_temp_recovery status=identity_unconfirmed stage=parser_command identity={}",
+                    identity);
+            return false;
+        }
+        if (!parser.isAlive()) return true;
+        // Re-read immediately before termination so a PID reused during argv validation is preserved.
+        if (!expectedToken.equals(DocumentImportProcessIdentity.read(parserPid))) return false;
+        if (!parser.isAlive()) return true;
+        return terminateAndConfirm(parser);
+    }
+
+    private boolean terminateAndConfirm(ProcessHandle parser)
+            throws InterruptedException, java.util.concurrent.ExecutionException, java.util.concurrent.TimeoutException {
         boolean terminationRequested = parser.destroyForcibly();
         ProcessHandle exited = parser.onExit().get(Duration.ofSeconds(5).toMillis(), TimeUnit.MILLISECONDS);
         boolean exitConfirmed = !exited.isAlive();
@@ -139,6 +184,14 @@ public class DocumentImportTempRecoveryService {
                     terminationRequested);
         }
         return exitConfirmed;
+    }
+
+    private static long parseIdentityLong(String value, boolean positive) {
+        var parsed = DocumentImportProcessIdentity.parseNonNegativeDecimal(value);
+        if (parsed.isEmpty() || (positive && parsed.getAsLong() == 0)) {
+            throw new IllegalArgumentException("Malformed process identity number");
+        }
+        return parsed.getAsLong();
     }
 
     static boolean matches(ProcessHandle process, Path directory, String nonce,
@@ -165,8 +218,14 @@ public class DocumentImportTempRecoveryService {
     /** Linux 容器可能不给 ProcessHandle.Info 暴露参数；从 /proc 读取完整 argv 并复核进程启动时间。 */
     private static ProcessIdentity identifyFromLinuxProc(ProcessHandle process, Path directory, String nonce,
                                                          long ownerPid, long ownerStartedAt) {
+        return identifyFromLinuxProc(process, directory, nonce, ownerPid, ownerStartedAt, true);
+    }
+
+    private static ProcessIdentity identifyFromLinuxProc(ProcessHandle process, Path directory, String nonce,
+                                                         long ownerPid, long ownerStartedAt,
+                                                         boolean requireStableProcessHandleStart) {
         long processStartedAt = process.info().startInstant().map(Instant::toEpochMilli).orElse(Long.MIN_VALUE);
-        if (processStartedAt == Long.MIN_VALUE) return ProcessIdentity.UNKNOWN;
+        if (requireStableProcessHandleStart && processStartedAt == Long.MIN_VALUE) return ProcessIdentity.UNKNOWN;
         if (!process.isAlive()) return ProcessIdentity.NO_MATCH;
         Path processDirectory = Path.of("/proc", Long.toString(process.pid()));
         try {
@@ -180,8 +239,9 @@ public class DocumentImportTempRecoveryService {
                 return ProcessIdentity.UNKNOWN;
             }
             String[] arguments = parseLinuxCommandLine(commandLine);
-            if (!process.isAlive() || !sameStart(process, processStartedAt)) {
-                return ProcessIdentity.NO_MATCH;
+            if (!process.isAlive()) return ProcessIdentity.NO_MATCH;
+            if (requireStableProcessHandleStart && !sameStart(process, processStartedAt)) {
+                return ProcessIdentity.UNKNOWN;
             }
             return matchesParserArguments(arguments, directory, nonce, ownerPid, ownerStartedAt)
                     ? ProcessIdentity.MATCH : ProcessIdentity.NO_MATCH;

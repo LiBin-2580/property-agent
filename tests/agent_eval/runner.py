@@ -104,7 +104,7 @@ async def run_case(
         gateway = live_gateway
     else:
         mock_response = case["mockModelResponse"]
-        gateway = MockModelGateway(mock_response)
+        gateway = MockModelGateway(mock_response, case.get("mockAnswerResponse"))
 
     tool_executor = FakeToolExecutor(mock_tool_results)
 
@@ -180,8 +180,8 @@ async def run_suite(
             metrics.failed_cases += 1
 
         # 意图指标
-        metrics.intent_precision_sum += result.get("intent_precision", 1.0)
-        metrics.intent_recall_sum += result.get("intent_recall", 1.0)
+        metrics.intent_precision_sum += result.get("intent_precision", 0.0)
+        metrics.intent_recall_sum += result.get("intent_recall", 0.0)
         metrics.intent_case_count += 1
 
         # 编造率（仅无依据用例）
@@ -265,6 +265,7 @@ def main() -> None:
 
     if args.suite == "all":
         all_metrics = EvalMetrics()
+        suite_failures: dict[str, list[str]] = {}
         for name, path in suite_files.items():
             cases = load_cases(path)
             print(f"\n加载 {name}: {len(cases)} 例")
@@ -274,6 +275,9 @@ def main() -> None:
                 live_gateway=live_gw,
             ))
             print_report(metrics, f"TEST-AGENT-{'001' if name == 'intent' else '002'}")
+            suite_passed, failures = check_thresholds(metrics)
+            if not suite_passed:
+                suite_failures[name] = failures
             # 合并指标
             all_metrics.total_cases += metrics.total_cases
             all_metrics.passed_cases += metrics.passed_cases
@@ -289,6 +293,12 @@ def main() -> None:
         print("合并指标:")
         print(f"{'='*60}")
         passed, failures = check_thresholds(all_metrics)
+        failures.extend(
+            f"{name}: {failure}"
+            for name, child_failures in suite_failures.items()
+            for failure in child_failures
+        )
+        passed = passed and not suite_failures
         print(
             f"总用例: {all_metrics.total_cases}, "
             f"通过: {all_metrics.passed_cases}, "
@@ -312,6 +322,7 @@ def main() -> None:
                 "fabrication_rate": round(all_metrics.fabrication_rate, 4),
                 "threshold_met": passed,
                 "failures": failures,
+                "suite_failures": suite_failures,
                 "case_results": all_metrics.case_results,
             }
             report_path = Path(args.json_report)

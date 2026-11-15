@@ -18,24 +18,46 @@ const npmCmd = isWindows ? 'npm.cmd' : 'npm'
 const osvScanner = isWindows ? 'osv-scanner.exe' : 'osv-scanner'
 const gitleaks = isWindows ? 'gitleaks.exe' : 'gitleaks'
 
-function run(step, cmd, args, cwd = ROOT, extraEnv = {}) {
+export function execute(step, cmd, args, cwd = ROOT, extraEnv = {}, captureOutput = false) {
   const label = `[${step.name}] ${cmd} ${args.join(' ')}`
   console.log(`\n>>> ${label}`)
   // Windows 上 .cmd/.bat 包装器（npm.cmd/mvnw.cmd）必须经 shell 执行；参数均为简单 token，无引号风险
   const res = spawnSync(cmd, args, {
     cwd,
-    stdio: 'inherit',
+    stdio: captureOutput ? ['inherit', 'pipe', 'pipe'] : 'inherit',
     shell: isWindows,
+    encoding: captureOutput ? 'utf8' : undefined,
+    maxBuffer: captureOutput ? 16 * 1024 * 1024 : undefined,
     env: { ...process.env, ...extraEnv },
   })
+  if (captureOutput) {
+    if (res.stdout) process.stdout.write(res.stdout)
+    if (res.stderr) process.stderr.write(res.stderr)
+  }
   if (res.error) {
     console.error(`\n[FAILED] ${label}（${res.error.message}）`)
-    process.exit(1)
+    return 1
   }
-  if (res.status !== 0) {
-    console.error(`\n[FAILED] ${label}（退出码 ${res.status}）`)
-    process.exit(res.status ?? 1)
+  const status = captureOutput ? normalizeOsvStatus(res.status, `${res.stdout ?? ''}\n${res.stderr ?? ''}`) : res.status
+  if (status !== 0) {
+    console.error(`\n[FAILED] ${label}（退出码 ${status}）`)
+    return status ?? 1
   }
+  return 0
+}
+
+export function normalizeOsvStatus(exitStatus, output = '') {
+  if (exitStatus !== 0) return exitStatus ?? 1
+
+  // osv-scanner 2.5.0 may emit an extraction/resolution error but still exit zero
+  // after falling back to direct Maven dependencies. Keep ordinary warnings non-fatal.
+  const extractionFailed = /(?:error during extraction:|failed resolution for\b|failed resolving\b)/i.test(output)
+  return extractionFailed ? 1 : 0
+}
+
+function run(step, cmd, args, cwd = ROOT, extraEnv = {}) {
+  const status = execute(step, cmd, args, cwd, extraEnv)
+  if (status !== 0) process.exit(status)
 }
 
 function hasTool(tool) {
@@ -44,6 +66,7 @@ function hasTool(tool) {
 }
 
 function verifyDaily() {
+  run({ name: '构建兼容回归（本地图片/HTTP）' }, npmCmd, ['run', 'test:build-compat'])
   // 前端：静态检查与构建 -> 单元测试（Quality Spec §5.1、§18）
   run({ name: '前端类型检查（vue-tsc）' }, npmCmd, ['run', 'typecheck:web'])
   run({ name: '前端 Lint（ESLint）' }, npmCmd, ['run', 'lint:web'])
@@ -76,37 +99,60 @@ function verifyDaily() {
   console.log('========================================')
 }
 
-function verifySecurity() {
+export function verifySecurity({
+  runCommand = execute,
+  toolAvailable = hasTool,
+  root = ROOT,
+  log = console.log,
+  error = console.error,
+} = {}) {
   const missing = []
-  if (!hasTool(osvScanner)) missing.push(`osv-scanner（https://github.com/google/osv-scanner/releases，锁定 v2.5.0）`)
-  if (!hasTool(gitleaks)) missing.push(`gitleaks（https://github.com/gitleaks/gitleaks/releases，锁定 v8.30.1）`)
+  if (!toolAvailable(osvScanner)) missing.push(`osv-scanner（https://github.com/google/osv-scanner/releases，锁定 v2.5.0）`)
+  if (!toolAvailable(gitleaks)) missing.push(`gitleaks（https://github.com/gitleaks/gitleaks/releases，锁定 v8.30.1）`)
   if (missing.length > 0) {
-    console.error(`[FAILED] 缺少扫描工具：\n  - ${missing.join('\n  - ')}\n请按锁定版本安装后重试。`)
-    process.exit(1)
+    error(`[FAILED] 缺少扫描工具：\n  - ${missing.join('\n  - ')}\n请按锁定版本安装后重试。`)
+    return 1
   }
 
   // 依赖漏洞扫描：根 package-lock.json、apps/server/pom.xml、agent-runtime/uv.lock（v2.4+ 发现漏洞默认退出码 1）
   // Exact, expiring DCloud build-tool exceptions are reviewed in osv-scanner.toml.
   // The scan remains blocking for every new package/version/advisory.
-  run({ name: '依赖漏洞扫描（osv-scanner）' }, osvScanner, ['scan', '--config', 'osv-scanner.toml', '.'], ROOT)
+  const osvStatus = runCommand(
+    { name: '依赖漏洞扫描（osv-scanner）' },
+    osvScanner,
+    ['scan', '--recursive', '--data-source', 'native', '--config', 'osv-scanner.toml', '.'],
+    root,
+    {},
+    true,
+  )
+  if (osvStatus !== 0) return osvStatus
 
   // 密钥扫描：当前 Git 仓库全部提交与工作区（占位值/测试假密钥白名单见 .gitleaks.toml）
   // verbose 输出规则、文件和提交定位；redact 仍对命中内容执行 100% 脱敏，便于 CI 失败后安全修复。
-  run({ name: '密钥扫描（gitleaks）' }, gitleaks, ['detect', '--source', '.', '--config', '.gitleaks.toml', '--redact', '--no-banner', '--verbose'], ROOT)
+  const gitleaksStatus = runCommand(
+    { name: '密钥扫描（gitleaks）' },
+    gitleaks,
+    ['detect', '--source', '.', '--config', '.gitleaks.toml', '--redact', '--no-banner', '--verbose'],
+    root,
+  )
+  if (gitleaksStatus !== 0) return gitleaksStatus
 
-  console.log('\n========================================')
-  console.log('SECURITY CHECKS PASSED（扫描未发现高危漏洞与密钥）')
-  console.log('========================================')
+  log('\n========================================')
+  log('SECURITY CHECKS PASSED（无未接受依赖漏洞，密钥扫描通过）')
+  log('========================================')
+  return 0
 }
 
 const args = process.argv.slice(2)
-if (args.includes('--security')) {
-  verifySecurity()
-} else if (args.includes('--help') || args.includes('-h')) {
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+if (isMain && args.includes('--security')) {
+  const status = verifySecurity()
+  if (status !== 0) process.exit(status)
+} else if (isMain && (args.includes('--help') || args.includes('-h'))) {
   console.log(`统一验证命令（跨平台单一入口，System Design §17）
   用法：npm run verify [--security]
   默认：静态检查与构建 + 单元测试 + 契约（vue-tsc / ESLint / vite / vitest / redocly / openapi-ts / mvnw verify / ruff / mypy / pytest）
   --security：依赖漏洞扫描（osv-scanner）+ 密钥扫描（gitleaks）`)
-} else {
+} else if (isMain) {
   verifyDaily()
 }
