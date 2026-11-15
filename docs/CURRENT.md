@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.190
+version: 1.131.191
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-11-14
+last_updated: 2026-11-15
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - 当前焦点、阻塞和下一步
@@ -24,9 +24,9 @@ related_documents:
 
 ## 状态速览
 
-- **当前焦点：B05 收尾（2026-11-14）**：Phase 6 的 `27.d` 与 `27.d-S1` 已完成实施、完整门禁、独立差量 Review（Blocking/Major=0）与负责人功能/视觉验收（2026-10-19 PASS），经 PR #72 合并 main（merge `e5006cd`），**B05 Phase 6 正式关闭**，CHANGELOG 已补记两项交付变化。剩余 Phase 7（`28` 催缴数据导出、`31` 费率模板导入）、Phase 8（`15.c` 催缴策略、`16.d` 费率调整申请、`29` 策略管理）与 Phase 9（`14.f` 人工沟通关联）未启动，各子项业务规则（导出敏感字段/筛选、策略版本与审批边界等）待负责人确认后按序实施。
+- **当前焦点：B05 收尾（2026-11-15）**：Phase 6 的 `27.d` 与 `27.d-S1` 已完成实施、完整门禁、独立差量 Review（Blocking/Major=0）与负责人功能/视觉验收（2026-10-19 PASS），经 PR #72 合并 main（merge `e5006cd`），**B05 Phase 6 正式关闭**，CHANGELOG 已补记两项交付变化。Phase 7 的 `28` 催缴数据导出已完成实施、全量门禁、独立差量 Review（Blocking/Major=0）与负责人验收（2026-11-15 直接确认 PASS，含 ADR-023 扩展与 vite 限时例外确认），经 PR #76 合并 main，**`28` 关闭**。剩余 Phase 7 的 `31` 费率模板导入（业务规则待负责人确认）、Phase 8（`15.c` 催缴策略、`16.d` 费率调整申请、`29` 策略管理）与 Phase 9（`14.f` 人工沟通关联）未启动，按序实施。
 - **前置交付**：P016 B05 Phase 5 的 `27.c` 人工新建催缴任务已完成 Coding Readiness、Active 文档传播（PRD FR-COL-001 增补与 AC-054、Domain STATE-COL-001、Product Design PAGE-COL-001、OpenAPI、Quality、Traceability）、Migration V32、Java API、Vue 页面、自动化验证、独立 Review（1 Major + 7 Minor 全部处置，差量复审 PASS，Blocking/Major=0）与负责人 2026-10-18 功能/视觉验收（PASS）。合并前 `npm run verify`（Java 1066/1066、Web 51 文件 357/357、小程序 38 通过/4 项既有跳过、Python 130/130、迁移至 V32）、`verify:security` 与 27.c E2E 7/7 通过；PR #70 经远端 CI（统一验证 12m38s、安全扫描 23s）后已合并至 main（merge `29f1955`）。**27.c 已关闭，B05 Phase 5 正式关闭**；Phase 6 已于 2026-11-14 正式关闭（27.d/27.d-S1 经 PR #72 合并），详见上项。证据见 [P016 Roadmap](plans/active/P016-admin-api-implementation-roadmap.md)、[27.c 实施 Review](reviews/P016-B05-27c/implementation-review.md) 与 [验收清单](reviews/P016-B05-27c/page-acceptance-checklist.md)。上一子项 `27.b` 已通过 PR #69 合并（merge `87d4a33`）；16.c 已合并且 Phase 4 已关闭；15.b 人工沟通摘要仍留待 14.f。
-- **业务进度**：M1～M7 及 P009/P010/P011、P014 已归档；P016 B01～B04 已关闭。B05 Phase 1～6 已关闭，Phase 7～9 未启动，Batch 尚未整体完成。B02/B04 于 2026-10-13 经核验并按负责人本轮指令收口；Deferred 不计交付，C05 页面功能验收未单独记录的限制保留。
+- **业务进度**：M1～M7 及 P009/P010/P011、P014 已归档；P016 B01～B04 已关闭。B05 Phase 1～6 已关闭，Phase 7 的 `28` 已关闭、`31` 未启动，Phase 8～9 未启动，Batch 尚未整体完成。B02/B04 于 2026-10-13 经核验并按负责人本轮指令收口；Deferred 不计交付，C05 页面功能验收未单独记录的限制保留。
 - **当前阻塞与下一步**：见下两节；P012 范围、P013 正式证据和人工复验仍待处理。
 - **负责人**：李彬负责产品/架构/最终验收；曾旭辉负责纵向功能及独立 Review。具体任务归属见现有计划。
 
@@ -43,7 +43,7 @@ related_documents:
 
 ## 下一步
 
-1. B05 Phase 6 已关闭：`27.d` 与 `27.d-S1` 验收 PASS（2026-10-19）并经 PR #72 合并 main（merge `e5006cd`）；验收记录见 [27.d 清单](reviews/P016-B05-27d/page-acceptance-checklist.md) 与 [S1 清单](reviews/P016-B05-27d-S1/page-acceptance-checklist.md)。下一任务为 **Phase 7 的 `28` 催缴数据导出**：待负责人确认敏感字段、筛选维度与导出形态后进入设计实施；`31` 费率模板随后。其他 Candidate 及既有 Deferred 沿用 Roadmap 的范围。
+1. B05 Phase 7 的 `28` 催缴数据导出已关闭：实施与全量自动化门禁（TEST-COL-28 29/29、回归 143/143、verify ALL CHECKS PASSED、verify:security PASSED）、独立差量 Review 0B/3M/3m 全部修复（见 [实施Review](reviews/P016-B05-28/implementation-review.md)），负责人 2026-11-15 直接确认验收通过并确认 ADR-023 扩展与 vite 限时例外（[验收清单](reviews/P016-B05-28/page-acceptance-checklist.md)），经 PR #76 合并 main。**下一步启动 `31` 费率模板导入**：费率批量导入安全边界等业务规则待负责人确认后按 Batch Spec 顺序实施。
 2. 确认 P012 移动端/三端最终范围，再安排相关实现；不恢复未获批准的 UI-8/9。
 3. 按负责人安排恢复 P013 七段正式录屏及元数据，处理 2026-10-31 到期与正式发布前的安全例外。
 4. 自然到期样本具备后补人工复验、录屏索引和签字；人工证据完成后安排 M9 容量、性能、eval、恢复演练与交付包。
@@ -55,7 +55,7 @@ related_documents:
 | P012 三端视觉范围与收口 | [P012 ExecPlan](plans/active/P012-trusted-ai-visual-system-migration.md) |
 | P013 小程序正式证据与发布前门禁 | [P013 ExecPlan](plans/active/P013-owner-repair-miniapp.md) |
 | P015 已确认的 Gap Review 基线 | [P015 基线](plans/active/P015-admin-api-gap-review.md)；Candidate 的现时实施状态查 P016 |
-| P016 Candidate/Batch/Phase、B02/B04 收口与 B05 Phase 1～5 关闭、Phase 6 实施中 | [P016 Roadmap](plans/active/P016-admin-api-implementation-roadmap.md) |
+| P016 Candidate/Batch/Phase、B02/B04 收口与 B05 Phase 1～6 及 Phase 7 `28` 关闭、`31` 待规则确认 | [P016 Roadmap](plans/active/P016-admin-api-implementation-roadmap.md) |
 
 ## 接手提示
 

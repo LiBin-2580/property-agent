@@ -96,4 +96,30 @@ public interface CollectionTaskService {
 
     ReminderPage queryReminders(UUID taskId, String status, LocalDate createdFrom,
                                 LocalDate createdTo, long offset, int limit);
+
+    /**
+     * 28 催缴数据导出行（FR-COL-015 白名单列）。ownerPhone 由仓储层脱敏后填充，
+     * 未脱敏手机号不进入应用层。
+     */
+    record CollectionTaskExportRow(
+            UUID id,
+            String billNo,
+            String feeType,
+            String unitName,
+            String ownerName,
+            String ownerPhone,
+            String status,
+            String source,
+            String pausedReason,
+            Integer currentStage,
+            String unpaidAmount,
+            LocalDate billDueDate,
+            long reminderSentCount,
+            long reminderFailedCount,
+            long reminderRetryCount,
+            long reminderSkippedCount,
+            long reminderPendingCount,
+            Instant createdAt
+    ) {
+    }
 }

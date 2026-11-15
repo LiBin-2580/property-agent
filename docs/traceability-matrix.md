@@ -346,3 +346,7 @@ FR-COL-001 增补、FR-COL-002、AC-054 → PAGE-COL-001 27.c → CollectionTask
 ## P016 B05 27.d 增量追踪（2026-10-18）
 
 FR-COL-012/013/014、FR-COL-002/006/007/009、AC-055 → PAGE-COL-001 27.d → 既有STATE-COL-001/STATE-APR-001与V33批次/项 → submitCollectionReminderBatch/listCollectionReminderBatches/getCollectionReminderBatch/retryCollectionReminderBatch → TEST-COL-27D、TEST-SEC-27D、TEST-WEB-27D。仅ROLE-003，OWNER_WEB既有模板，最高到期节点、跨入口防重、争议暂停、D30只建草稿与逐任务L2审批、部分失败安全重试。状态以P016 Roadmap Phase 6为准；未获负责人验收前不标正式完成。
+
+## P016 B05 28 增量追踪（2026-11-14）
+
+FR-COL-015、AC-056 → PAGE-COL-001 28 → 既有collection_task/bill/property_unit/owner_account/owner_contact与collection_reminder只读组合（无新表/Migration） → exportCollectionTasks → TEST-COL-28、TEST-WEB-28。仅ROLE-003，CSV列白名单与手机号脱敏，10000行上限与31上海自然日窗口，审计先行无部分文件，服务端不留存。状态以P016 Roadmap Phase 7为准。

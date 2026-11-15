@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
+  exportCollectionTasks,
   getBill,
   getCollectionTask,
   listArrears,
@@ -24,8 +25,9 @@ import { useAuthStore } from '@/stores/auth'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 import CollectionTaskCreateDialog from './CollectionTaskCreateDialog.vue'
 import CollectionReminderBatchPanel from './CollectionReminderBatchPanel.vue'
-import { canCreateCollectionTask, canRequestCollectionRecovery, canSkipCollectionReminder } from './collectionPermissions'
+import { canCreateCollectionTask, canExportCollectionTask, canRequestCollectionRecovery, canSkipCollectionReminder } from './collectionPermissions'
 import { buildArrearsQuery, buildTaskQuery, validArrearsRange, validTaskDateRange } from './collectionFilters'
+import { buildCollectionExportBody, isCsvBlob, triggerCsvDownload } from './collectionExport'
 import { isSkippedReminderResponse, refreshDetailIfCurrent, REMINDER_STATUS_TEXT, reminderStatusText, useCollectionReminders, validateReminderSkipReason } from './collectionReminders'
 
 const auth = useAuthStore()
@@ -73,6 +75,8 @@ const pendingAction = ref<string | null>(null)
 const recoveryAttempt = ref<{ fingerprint: string; key: string } | null>(null)
 const createVisible = ref(false)
 const createBill = ref<ArrearsItemResponse | null>(null)
+const exportLoading = ref(false)
+const exportStage = ref<0 | 1 | 7 | 15 | 30 | ''>('')
 const PROMISE_STATUS_TEXT: Record<string, string> = { RECORDED: '已登记', DUE: '待跟进', FULFILLED: '已履约', BROKEN: '未履约', CANCELLED: '已取消' }
 const DISPUTE_STATUS_TEXT: Record<string, string> = { OPEN: '处理中', SERVICE_RESOLVED: '服务问题已解决', RECOVERY_PENDING: '待恢复催缴', CLOSED: '已关闭' }
 const FEE_TYPE_LABEL: Record<string, string> = { PROPERTY_FEE: '物业费', PARKING_FEE: '停车费' }
@@ -155,6 +159,35 @@ async function loadTasks() {
       ElMessage.error(errorMessage(err, '加载催缴任务失败'))
     }
   } finally { if (requestId === taskRequestId) loading.value = false }
+}
+
+/** 28 催缴数据导出（FR-COL-015）：复用当前状态/日期筛选，日期必填，错误不触发下载。 */
+async function exportTasks() {
+  const check = buildCollectionExportBody(
+    { status: query.status, stage: exportStage.value },
+    query.createdFrom,
+    query.createdTo,
+  )
+  if (!check.ok) {
+    if (check.reason === 'required') ElMessage.warning(check.message)
+    else ElMessage.error(check.message)
+    return
+  }
+  exportLoading.value = true
+  try {
+    const { data } = await exportCollectionTasks({ parseAs: 'blob', body: check.body })
+    if (!isCsvBlob(data)) {
+      ElMessage.error('服务器未返回可下载的 CSV 文件')
+      return
+    }
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')
+    triggerCsvDownload(data, `collection-tasks-${stamp}.csv`)
+    ElMessage.success('催缴任务已导出')
+  } catch (error) {
+    ElMessage.error(errorMessage(error, '导出催缴任务失败'))
+  } finally {
+    exportLoading.value = false
+  }
 }
 
 function changeTaskPage(nextPage: number) {
@@ -372,6 +405,22 @@ onMounted(() => { loadUnits(); loadTasks(); loadArrears() })
         <h2>催缴任务列表</h2>
         <div class="panel-heading-actions">
           <span>{{ taskError ? '当前筛选不可用' : `当前筛选共 ${total} 条任务` }}</span>
+          <template v-if="canExportCollectionTask(auth.user?.roles || [])">
+            <el-select
+              v-model="exportStage"
+              clearable
+              class="export-stage-select"
+              placeholder="全部阶段"
+              aria-label="导出催缴阶段筛选"
+            >
+              <el-option label="阶段 0" :value="0" />
+              <el-option label="阶段 1" :value="1" />
+              <el-option label="阶段 7" :value="7" />
+              <el-option label="阶段 15" :value="15" />
+              <el-option label="阶段 30" :value="30" />
+            </el-select>
+            <el-button :loading="exportLoading" @click="exportTasks()">导出 CSV</el-button>
+          </template>
           <el-button v-if="canCreateCollectionTask(auth.user?.roles || [])" type="primary" @click="openCreateTask()">新建催缴任务</el-button>
         </div>
       </div>
@@ -764,4 +813,5 @@ h3 {
 @media (max-width: 1050px) { .collection-support-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .collection-support-grid { grid-template-columns: 1fr; } }
 @media (max-width: 720px) { .collection-detail-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .collection-detail-kv { grid-template-columns: 1fr; } .collection-detail-kv-full { grid-column: auto; } }
+.export-stage-select { width: 130px; }
 </style>
