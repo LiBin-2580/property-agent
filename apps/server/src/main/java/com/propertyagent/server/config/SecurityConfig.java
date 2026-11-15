@@ -163,15 +163,30 @@ public class SecurityConfig {
                         // 客服账单摘要门禁（契约 billing tag x-roles：ROLE-001/002，P004-M3-4）
                         .requestMatchers(HttpMethod.GET, "/api/v1/customer-service/bills/**")
                         .hasAnyAuthority("ROLE-001", "ROLE-002")
+                        // 15.c/29 催缴策略（FR-COL-016）：查看 ROLE-001/003，修改仅 ROLE-003
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/collection-strategy")
+                        .hasAuthority("ROLE-003")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/collection-strategy")
+                        .hasAnyAuthority("ROLE-001", "ROLE-003")
                         // M6 收费与账单：人工财务写，经理/财务只读（BR-004、INV-004）
                         .requestMatchers(HttpMethod.POST, "/api/v1/charge-standards/*/disable")
                         .hasAuthority("ROLE-001")
+                        // 31 收费标准批量导入（FR-BILL-016）：仅 ROLE-003，精确路径先于通用规则
+                        .requestMatchers(HttpMethod.POST, "/api/v1/charge-standards/import",
+                                "/api/v1/charge-standards/import/*/confirm")
+                        .hasAuthority("ROLE-003")
                         .requestMatchers(HttpMethod.GET, "/api/v1/charge-standards", "/api/v1/charge-standards/**")
                         .hasAnyAuthority("ROLE-001", "ROLE-003")
                         .requestMatchers(HttpMethod.POST, "/api/v1/charge-standards")
                         .hasAuthority("ROLE-003")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/charge-standards/**")
                         .hasAuthority("ROLE-003")
+                        // 16.d 收费标准调整申请（FR-BILL-017）：发起仅 ROLE-003，查看 ROLE-001/003
+                        .requestMatchers(HttpMethod.POST, "/api/v1/charge-standard-adjustments")
+                        .hasAuthority("ROLE-003")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/charge-standard-adjustments",
+                                "/api/v1/charge-standard-adjustments/**")
+                        .hasAnyAuthority("ROLE-001", "ROLE-003")
                         .requestMatchers(HttpMethod.POST, "/api/v1/bills/preview", "/api/v1/bills/generate",
                                 "/api/v1/bills/*/cancel")
                         .hasAuthority("ROLE-003")

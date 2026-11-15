@@ -47,6 +47,55 @@ public final class BillingDtos {
                                      List<ChargeStandardResponse> items) {
     }
 
+    /** 31 收费标准批量导入：校验通过的规范化行。 */
+    public record ChargeStandardImportRow(
+            int rowNo, String name, String feeType, String billingPeriod,
+            String unitPrice, LocalDate effectiveFrom, LocalDate effectiveTo) {
+    }
+
+    /** 31 收费标准批量导入：行级校验错误。 */
+    public record ChargeStandardImportErrorItem(
+            int rowNo, String field, String errorCode, String message, String suggestion) {
+    }
+
+    /** 31 收费标准批量导入：批次报告（上传与确认共用）。 */
+    public record ChargeStandardImportBatchResponse(
+            UUID id, String fileName, String status, int totalRows, int validRows, int errorCount,
+            List<ChargeStandardImportRow> rows, List<ChargeStandardImportErrorItem> errors,
+            String version, Instant createdAt, Instant confirmedAt) {
+    }
+
+    // ── 16.d 收费标准调整申请（FR-BILL-017）──
+
+    /** 调价申请请求：针对既有 ACTIVE 收费标准，新价 + 生效日期（≥当日）。 */
+    public record ChargeStandardAdjustmentCreateRequest(
+            @NotNull UUID standardId,
+            @NotNull @DecimalMin(value = "0.00") BigDecimal newUnitPrice,
+            @NotNull LocalDate effectiveFrom) {
+    }
+
+    /** 调价申请响应（PENDING/APPROVED/REJECTED/EXPIRED）。 */
+    public record ChargeStandardAdjustmentResponse(
+            UUID id, UUID standardId, String standardName, String feeType, String billingPeriod,
+            String oldUnitPrice, String newUnitPrice, LocalDate effectiveFrom, String status,
+            UUID approvalId, UUID decidedBy, Instant decidedAt, String version, Instant createdAt) {
+    }
+
+    public record ChargeStandardAdjustmentPage(long offset, long limit, long total,
+                                               List<ChargeStandardAdjustmentResponse> items) {
+    }
+
+    /** 调价生效历史（追加式，按标准关联新旧两代标准）。 */
+    public record ChargeStandardHistoryResponse(
+            UUID id, UUID adjustmentId, String standardName, String feeType, String billingPeriod,
+            UUID oldStandardId, String oldUnitPrice, UUID newStandardId, String newUnitPrice,
+            LocalDate effectiveFrom, Instant createdAt) {
+    }
+
+    public record ChargeStandardHistoryPage(long offset, long limit, long total,
+                                            List<ChargeStandardHistoryResponse> items) {
+    }
+
     public record BillPreviewRequest(
             @NotBlank String feeType,
             @NotNull LocalDate periodStart,

@@ -49,6 +49,7 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
     private final CollectionDailyScanServiceImpl self;
     private final CollectionUnitLockService unitLockService;
     private final CollectionReminderTemplates templates;
+    private final CollectionStrategyService strategyService;
 
     public CollectionDailyScanServiceImpl(
             CollectionBillingQueryService billingQuery,
@@ -60,7 +61,8 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
             TaskEnqueueService taskEnqueue,
             @Lazy CollectionDailyScanServiceImpl self,
             CollectionUnitLockService unitLockService,
-            CollectionReminderTemplates templates) {
+            CollectionReminderTemplates templates,
+            CollectionStrategyService strategyService) {
         this.billingQuery = billingQuery;
         this.taskRepository = taskRepository;
         this.reminderRepository = reminderRepository;
@@ -71,6 +73,7 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
         this.self = self;
         this.unitLockService = unitLockService;
         this.templates = templates;
+        this.strategyService = strategyService;
     }
 
     @Override
@@ -194,6 +197,12 @@ public class CollectionDailyScanServiceImpl implements TaskHandler {
         int[] stages = {LETTER_STAGE, 15, 7, 1};
         for (int stage : stages) {
             if (arrearsDays < stage || task.getCurrentStage() >= stage) {
+                continue;
+            }
+
+            // 15.c/29 催缴策略：停用节点不触达、不推进阶段；更高节点停用时继续检查较低节点
+            if (!strategyService.isEnabled(tenantId, communityId, stage)) {
+                log.info("催缴节点已按策略停用，跳过 taskId={} stage=D{}", task.getId(), stage);
                 continue;
             }
 

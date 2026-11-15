@@ -150,4 +150,20 @@ public final class CollectionDtos {
             String status,
             Integer stage
     ) { }
+
+    // ── 15.c/29 催缴策略（FR-COL-016）──
+
+    /** 单个催缴节点的策略参数（V1 渠道仅 OWNER_WEB；enabled 必填，缺省视为 400 校验失败）。 */
+    public record CollectionStrategyNode(@jakarta.validation.constraints.NotNull Boolean enabled, String channel) { }
+
+    /** 催缴策略有效配置（SYSTEM_DEFAULT 或 CUSTOM）。 */
+    public record CollectionStrategyResponse(
+            java.util.Map<String, CollectionStrategyNode> nodes,
+            String source,
+            String version,
+            Instant updatedAt
+    ) { }
+
+    /** 催缴策略全量更新请求（必须包含全部四个节点键）。 */
+    public record CollectionStrategyUpdateRequest(java.util.Map<String, CollectionStrategyNode> nodes) { }
 }

@@ -16,6 +16,9 @@ import com.propertyagent.server.property.api.BillingPropertyQueryService.OwnerUn
 import com.propertyagent.server.property.api.BillingPropertyQueryService.UnitBillingBrief;
 import com.propertyagent.server.billing.api.BillCancelledEvent;
 import com.propertyagent.server.billing.api.BillPaidEvent;
+import com.propertyagent.server.operations.api.AuditEventService;
+import com.propertyagent.server.operations.api.OperationsEvent;
+import com.propertyagent.server.operations.domain.AuditEvent;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
 import org.slf4j.Logger;
@@ -23,9 +26,13 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Isolation;
+import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
@@ -42,6 +49,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -69,17 +77,23 @@ public class BillingApplicationService {
     private final InternalAccountQueryService internalAccountQueryService;
     private final ObjectMapper objectMapper;
     private final ApplicationEventPublisher eventPublisher;
+    private final AuditEventService auditEventService;
+    private final BillingImportBatchStateService importBatchStateService;
 
     public BillingApplicationService(BillingRepository repository,
                                      BillingPropertyQueryService propertyQueryService,
                                      InternalAccountQueryService internalAccountQueryService,
                                      ObjectMapper objectMapper,
-                                     ApplicationEventPublisher eventPublisher) {
+                                     ApplicationEventPublisher eventPublisher,
+                                     AuditEventService auditEventService,
+                                     BillingImportBatchStateService importBatchStateService) {
         this.repository = repository;
         this.propertyQueryService = propertyQueryService;
         this.internalAccountQueryService = internalAccountQueryService;
         this.objectMapper = objectMapper;
         this.eventPublisher = eventPublisher;
+        this.auditEventService = auditEventService;
+        this.importBatchStateService = importBatchStateService;
     }
 
     @Transactional
@@ -95,7 +109,12 @@ public class BillingApplicationService {
                 request.name().trim(), request.feeType(), money(request.unitPrice()), request.billingPeriod(),
                 request.effectiveFrom(), request.effectiveTo(), "ACTIVE", 0L,
                 ctx.operatorId(), now, ctx.operatorId(), now);
-        repository.insertChargeStandard(row);
+        try {
+            repository.insertChargeStandard(row);
+        } catch (org.springframework.dao.DuplicateKeyException ex) {
+            // uq_charge_standard_current_name_fee：同名同费型仅一行现行标准
+            throw conflict("STATE_CONFLICT", "已存在同名称同费用类型的现行收费标准");
+        }
         return standardResponse(row);
     }
 
@@ -163,6 +182,215 @@ public class BillingApplicationService {
                 repository.listChargeStandards(ctx.tenantId(), ctx.communityId(), normalizedKeyword,
                         feeType, status, offset, limit)
                         .stream().map(this::standardResponse).toList());
+    }
+
+    // ===== 31 收费标准批量导入（FR-BILL-016，STATE-BILL-IMP-001）=====
+
+    /**
+     * 上传 CSV 并同步完成全量校验，创建导入批次（READY/INVALID）。上传不写入 charge_standard。
+     */
+    @Transactional
+    public BillingDtos.ChargeStandardImportBatchResponse importChargeStandards(MultipartFile file) {
+        TenantContext ctx = context();
+        requireFinancialRole();
+        repository.activateContext(ctx);
+        if (file == null || file.isEmpty()) {
+            throw bad("INVALID_FILE", "上传文件为空");
+        }
+        if (file.getSize() > ChargeStandardImportParser.MAX_FILE_BYTES) {
+            throw new BusinessException("FILE_TOO_LARGE", HttpStatus.PAYLOAD_TOO_LARGE,
+                    "文件超过 2 MiB 上限");
+        }
+        byte[] bytes;
+        try {
+            bytes = file.getBytes();
+        } catch (java.io.IOException ex) {
+            log.warn("charge standard import file read failed operatorId={}", ctx.operatorId(), ex);
+            throw bad("INVALID_FILE", "文件读取失败");
+        }
+        Set<String> existingKeys = repository.listActiveStandardKeys(ctx.tenantId(), ctx.communityId());
+        ChargeStandardImportParser.ParseResult parsed;
+        try {
+            parsed = ChargeStandardImportParser.parse(bytes, existingKeys);
+        } catch (ChargeStandardImportParser.InvalidHeaderException ex) {
+            throw bad("INVALID_TEMPLATE", ex.getMessage());
+        } catch (ChargeStandardImportParser.RowLimitExceededException ex) {
+            throw bad("INVALID_ROW_LIMIT", ex.getMessage());
+        } catch (IllegalArgumentException ex) {
+            throw bad("INVALID_FILE", "文件内容无法解析为有效 CSV（需 UTF-8 且含表头）");
+        }
+        if (parsed.totalRows() == 0) {
+            throw bad("INVALID_TEMPLATE", "文件未包含任何数据行");
+        }
+        String status = parsed.errors().isEmpty() ? "READY" : "INVALID";
+        long invalidRowCount = parsed.errors().stream().map(
+                ChargeStandardImportParser.RowError::rowNo).distinct().count();
+        Instant now = Instant.now();
+        BillingRepository.ImportBatchRow batch = new BillingRepository.ImportBatchRow(
+                UUID.randomUUID(), ctx.tenantId(), ctx.communityId(), sanitizeFileName(file.getOriginalFilename()),
+                status, parsed.totalRows(), parsed.rows().size(), (int) invalidRowCount,
+                json(importRowDtos(parsed.rows())), json(importErrorDtos(parsed.errors())),
+                null, ctx.operatorId(), now, null, 0L);
+        repository.insertImportBatch(batch);
+        return importBatchResponse(batch);
+    }
+
+    /** 查询导入批次报告（含校验通过行与错误明细）。 */
+    @Transactional(readOnly = true)
+    public BillingDtos.ChargeStandardImportBatchResponse getChargeStandardImportBatch(UUID batchId) {
+        TenantContext ctx = context();
+        repository.activateContext(ctx);
+        BillingRepository.ImportBatchRow batch = repository.findImportBatch(ctx.tenantId(), batchId)
+                .orElseThrow(() -> notFound(ctx, "charge_standard_import_batch", batchId, "get", "导入批次不存在"));
+        return importBatchResponse(batch);
+    }
+
+    /**
+     * 确认导入批次：REPEATABLE_READ 快照内复核冲突后整批原子写入 charge_standard，
+     * 批次状态更新与审计同事务提交；任一行失败全批回滚并置 FAILED。
+     */
+    @Transactional(isolation = Isolation.REPEATABLE_READ)
+    public BillingDtos.ChargeStandardImportBatchResponse confirmChargeStandardImport(
+            UUID batchId, String idempotencyKey, String ifMatch) {
+        TenantContext ctx = context();
+        requireFinancialRole();
+        repository.activateContext(ctx);
+        String scopedIdempotencyKey = scopedKey(ctx, "charge-standard-import", idempotencyKey);
+        String normalizedIfMatch = ifMatch == null || ifMatch.isBlank()
+                ? "" : String.valueOf(parseVersion(ifMatch));
+        String requestHash = hash(batchId + ":" + normalizedIfMatch);
+        String replay = claimOrReplay(ctx, scopedIdempotencyKey, requestHash);
+        if (replay != null) {
+            return read(replay, BillingDtos.ChargeStandardImportBatchResponse.class);
+        }
+        BillingRepository.ImportBatchRow batch = repository.findImportBatch(ctx.tenantId(), batchId)
+                .orElseThrow(() -> notFound(ctx, "charge_standard_import_batch", batchId, "confirm", "导入批次不存在"));
+        if (ifMatch != null && !ifMatch.isBlank()) {
+            long version = parseVersion(ifMatch);
+            if (batch.version() != version) {
+                throw conflict("VERSION_CONFLICT", "导入批次已被其他操作更新");
+            }
+        }
+        if (!"READY".equals(batch.status())) {
+            throw bad("BATCH_NOT_READY", switch (batch.status()) {
+                case "INVALID" -> "批次校验未通过，不能确认";
+                case "CONFIRMED" -> "批次已确认，无需重复确认";
+                default -> "批次写入失败，不可重试，请重新上传";
+            });
+        }
+        List<ChargeStandardImportParser.ParsedRow> rows = readImportRows(batch.rowsJson());
+        Set<String> existingKeys = repository.listActiveStandardKeys(ctx.tenantId(), ctx.communityId());
+        for (ChargeStandardImportParser.ParsedRow row : rows) {
+            if (existingKeys.contains(row.conflictKey())) {
+                throw conflict("CHARGE_STANDARD_CONFLICT",
+                        "存在同名称同费用类型的 ACTIVE 收费标准，导入被拒绝；请重新上传或走调整申请流程");
+            }
+        }
+        Instant now = Instant.now();
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("fileName", batch.fileName());
+        summary.put("createdRows", rows.size());
+        String summaryJson = json(summary);
+        // 审计先行提交于同一事务：审计失败时批次行锁尚未持有，markFailed(REQUIRES_NEW) 不会自死锁
+        try {
+            auditEventService.append(importAuditEvent(ctx, batch, rows.size()));
+            for (ChargeStandardImportParser.ParsedRow row : rows) {
+                repository.insertChargeStandard(new ChargeStandardRow(UUID.randomUUID(), ctx.tenantId(),
+                        ctx.communityId(), row.name(), row.feeType(), row.unitPrice(), row.billingPeriod(),
+                        row.effectiveFrom(), row.effectiveTo(), "ACTIVE", 0L,
+                        ctx.operatorId(), now, ctx.operatorId(), now));
+            }
+            if (repository.confirmImportBatch(ctx.tenantId(), batchId, batch.version(), summaryJson, now) != 1) {
+                throw conflict("VERSION_CONFLICT", "导入批次已被其他操作更新");
+            }
+        } catch (BusinessException ex) {
+            // 业务冲突（如并发版本）：事务回滚，批次保持 READY 供重新确认
+            throw ex;
+        } catch (RuntimeException ex) {
+            // 写入失败：整批回滚，独立事务落 FAILED，不留部分数据
+            importBatchStateService.markFailed(ctx, batchId);
+            throw ex;
+        }
+        BillingRepository.ImportBatchRow confirmed = new BillingRepository.ImportBatchRow(
+                batch.id(), batch.tenantId(), batch.communityId(), batch.fileName(), "CONFIRMED",
+                batch.totalRows(), batch.validRows(), batch.errorCount(), batch.rowsJson(),
+                batch.errorsJson(), summaryJson, batch.createdBy(), batch.createdAt(), now,
+                batch.version() + 1);
+        BillingDtos.ChargeStandardImportBatchResponse response = importBatchResponse(confirmed);
+        repository.completeIdempotency(ctx.tenantId(), scopedIdempotencyKey, json(response));
+        return response;
+    }
+
+    private OperationsEvent importAuditEvent(TenantContext ctx, BillingRepository.ImportBatchRow batch,
+                                             int createdRows) {
+        Map<String, Object> auditContext = new LinkedHashMap<>();
+        auditContext.put("fileName", batch.fileName());
+        auditContext.put("createdRows", createdRows);
+        auditContext.put("batchStatus", "CONFIRMED");
+        return new OperationsEvent(UUID.randomUUID(), ctx.tenantId(), ctx.communityId(), Instant.now(),
+                AuditEvent.DOMAIN_BILLING, AuditEventService.ACTOR_STAFF, ctx.operatorId(), null, null,
+                "CHARGE_STANDARDS_IMPORTED", null, "charge_standard_import_batch", batch.id(),
+                "READY", "CONFIRMED", AuditEvent.RESULT_SUCCESS, null, null, auditContext);
+    }
+
+    private static void requireFinancialRole() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        Set<String> roles = authentication == null ? Set.of() : authentication.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .collect(Collectors.toSet());
+        if (!roles.contains("ROLE-003")) {
+            throw new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN,
+                    "仅 ROLE-003 可执行收费标准导入操作");
+        }
+    }
+
+    private static String sanitizeFileName(String original) {
+        String value = original == null || original.isBlank() ? "charge-standards.csv" : original.trim();
+        int slash = Math.max(value.lastIndexOf('/'), value.lastIndexOf('\\'));
+        if (slash >= 0) {
+            value = value.substring(slash + 1);
+        }
+        return value.length() > 255 ? value.substring(value.length() - 255) : value;
+    }
+
+    private List<BillingDtos.ChargeStandardImportRow> importRowDtos(
+            List<ChargeStandardImportParser.ParsedRow> rows) {
+        return rows.stream().map(row -> new BillingDtos.ChargeStandardImportRow(row.rowNo(), row.name(),
+                row.feeType(), row.billingPeriod(), row.unitPrice().toPlainString(),
+                row.effectiveFrom(), row.effectiveTo())).toList();
+    }
+
+    private List<BillingDtos.ChargeStandardImportErrorItem> importErrorDtos(
+            List<ChargeStandardImportParser.RowError> errors) {
+        return errors.stream().map(error -> new BillingDtos.ChargeStandardImportErrorItem(error.rowNo(),
+                error.field(), error.errorCode(), error.message(), error.suggestion())).toList();
+    }
+
+    private List<ChargeStandardImportParser.ParsedRow> readImportRows(String rowsJson) {
+        try {
+            BillingDtos.ChargeStandardImportRow[] items = objectMapper.readValue(rowsJson,
+                    BillingDtos.ChargeStandardImportRow[].class);
+            return List.of(items).stream().map(row -> new ChargeStandardImportParser.ParsedRow(row.rowNo(),
+                    row.name(), row.feeType(), row.billingPeriod(), new BigDecimal(row.unitPrice()),
+                    row.effectiveFrom(), row.effectiveTo())).toList();
+        } catch (Exception ex) {
+            throw new IllegalStateException("导入批次行数据反序列化失败", ex);
+        }
+    }
+
+    private BillingDtos.ChargeStandardImportBatchResponse importBatchResponse(BillingRepository.ImportBatchRow batch) {
+        List<BillingDtos.ChargeStandardImportRow> rows;
+        List<BillingDtos.ChargeStandardImportErrorItem> errors;
+        try {
+            rows = List.of(objectMapper.readValue(batch.rowsJson(), BillingDtos.ChargeStandardImportRow[].class));
+            errors = List.of(objectMapper.readValue(batch.errorsJson(),
+                    BillingDtos.ChargeStandardImportErrorItem[].class));
+        } catch (Exception ex) {
+            throw new IllegalStateException("导入批次报告反序列化失败", ex);
+        }
+        return new BillingDtos.ChargeStandardImportBatchResponse(batch.id(), batch.fileName(), batch.status(),
+                batch.totalRows(), batch.validRows(), batch.errorCount(), rows, errors,
+                String.valueOf(batch.version()), batch.createdAt(), batch.confirmedAt());
     }
 
     @Transactional

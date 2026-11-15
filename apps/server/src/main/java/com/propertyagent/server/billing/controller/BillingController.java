@@ -30,9 +30,12 @@ import java.util.UUID;
 public class BillingController {
 
     private final BillingApplicationService service;
+    private final com.propertyagent.server.billing.application.ChargeStandardAdjustmentService adjustmentService;
 
-    public BillingController(BillingApplicationService service) {
+    public BillingController(BillingApplicationService service,
+                             com.propertyagent.server.billing.application.ChargeStandardAdjustmentService adjustmentService) {
         this.service = service;
+        this.adjustmentService = adjustmentService;
     }
 
     @GetMapping("/charge-standards")
@@ -65,6 +68,58 @@ public class BillingController {
             @PathVariable UUID standardId,
             @RequestHeader("If-Match") String ifMatch) {
         return service.disableChargeStandard(standardId, ifMatch);
+    }
+
+    // ===== 31 收费标准批量导入（FR-BILL-016）=====
+
+    @PostMapping(value = "/charge-standards/import", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    public BillingDtos.ChargeStandardImportBatchResponse importChargeStandards(
+            @RequestParam("file") org.springframework.web.multipart.MultipartFile file) {
+        return service.importChargeStandards(file);
+    }
+
+    @GetMapping("/charge-standards/import/{batchId}")
+    public BillingDtos.ChargeStandardImportBatchResponse getChargeStandardImportBatch(
+            @PathVariable UUID batchId) {
+        return service.getChargeStandardImportBatch(batchId);
+    }
+
+    @PostMapping("/charge-standards/import/{batchId}/confirm")
+    public BillingDtos.ChargeStandardImportBatchResponse confirmChargeStandardImport(
+            @PathVariable UUID batchId,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch) {
+        return service.confirmChargeStandardImport(batchId, idempotencyKey, ifMatch);
+    }
+
+    @PostMapping("/charge-standard-adjustments")
+    @ResponseStatus(HttpStatus.CREATED)
+    public BillingDtos.ChargeStandardAdjustmentResponse createChargeStandardAdjustment(
+            @Valid @RequestBody BillingDtos.ChargeStandardAdjustmentCreateRequest request) {
+        return adjustmentService.createAdjustment(request);
+    }
+
+    @GetMapping("/charge-standard-adjustments")
+    public BillingDtos.ChargeStandardAdjustmentPage listChargeStandardAdjustments(
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "0") @Min(0) long offset,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int limit) {
+        return adjustmentService.listAdjustments(status, offset, limit);
+    }
+
+    @GetMapping("/charge-standard-adjustments/{adjustmentId}")
+    public BillingDtos.ChargeStandardAdjustmentResponse getChargeStandardAdjustment(
+            @PathVariable UUID adjustmentId) {
+        return adjustmentService.getAdjustment(adjustmentId);
+    }
+
+    @GetMapping("/charge-standards/{standardId}/history")
+    public BillingDtos.ChargeStandardHistoryPage getChargeStandardHistory(
+            @PathVariable UUID standardId,
+            @RequestParam(defaultValue = "0") @Min(0) long offset,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int limit) {
+        return adjustmentService.listHistory(standardId, offset, limit);
     }
 
     @PostMapping("/bills/preview")

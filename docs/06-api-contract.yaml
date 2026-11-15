@@ -1,7 +1,7 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.57
+  version: 1.1.62
   owner: 李彬
   reviewers:
     - 曾旭辉
@@ -22,7 +22,7 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.57
+  version: 1.1.62
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -2668,6 +2668,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/ChargeStandardResponse'
         '400': { $ref: '#/components/responses/ProblemResponse' }
+        '409':
+          description: 已存在同名称同费用类型的现行标准 code=STATE_CONFLICT
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /charge-standards/{standardId}:
     put:
@@ -2720,6 +2725,214 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /charge-standards/import:
+    post:
+      operationId: importChargeStandards
+      tags: [billing]
+      summary: 批量导入收费标准（上传并校验）
+      description: >-
+        财务上传 CSV 模板创建导入批次并同步完成全量校验（FR-BILL-016）。
+        上传不写入 charge_standard；全部行校验通过为 READY，任一行失败为 INVALID，
+        均返回完整批次报告。确认才整批原子落库（confirmChargeStandardImport）。
+        模板列：name、feeType、billingPeriod、unitPrice、effectiveFrom、effectiveTo(可选)，
+        首行为表头，UTF-8（兼容 BOM），支持引号字段；单批最多 500 行，文件不超过 2 MiB。
+        校验规则：名称必填且 ≤64 字符；feeType/billingPeriod 必须为既有枚举字面量；
+        单价 ≥0（元，两位小数）；effectiveFrom 不得早于当日（Asia/Shanghai）；
+        effectiveTo 不得早于 effectiveFrom；批内重复（name+feeType）与既有 ACTIVE
+        收费标准同名同费型冲突均为校验错误——不通过导入静默改价或覆盖既有标准，
+        价格调整走调整申请流程。历史账单不因导入回算。
+      x-roles: [ROLE-003]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: 收费标准导入 CSV 文件（UTF-8，可含 BOM，≤2 MiB，≤500 行数据）
+      responses:
+        '201':
+          description: 批次创建并完成校验（status 为 READY 或 INVALID）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChargeStandardImportBatchResponse'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '413': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /charge-standards/import/{batchId}:
+    get:
+      operationId: getChargeStandardImportBatch
+      tags: [billing]
+      summary: 查询收费标准导入批次报告
+      description: 返回批次状态、校验报告（rows/errors）与确认摘要；仅当前 Tenant/Community 可见。
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/ChargeStandardImportBatchIdParam' }
+      responses:
+        '200':
+          description: 导入批次报告
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChargeStandardImportBatchResponse'
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /charge-standards/import/{batchId}/confirm:
+    post:
+      operationId: confirmChargeStandardImport
+      tags: [billing]
+      summary: 确认导入批次（整批原子落库）
+      description: >-
+        仅 READY 批次可确认；整批写入 charge_standard 与批次状态更新在同一事务完成，
+        任一行失败全批不落库（批次置 FAILED，无部分数据）。Idempotency-Key 幂等：
+        同键同载荷重放返回已确认结果，同键异载荷 409 IDEMPOTENCY_CONFLICT。
+        If-Match 可选；提供时与批次 version 不符返回 409 VERSION_CONFLICT。
+        确认时在当前快照内复核既有 ACTIVE 收费标准冲突，出现新冲突返回
+        409 CHARGE_STANDARD_CONFLICT 且批次保持 READY。确认成功同事务记录
+        CHARGE_STANDARDS_IMPORTED 审计事件（摘要不含行明细）。
+      x-roles: [ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/ChargeStandardImportBatchIdParam' }
+        - { $ref: '#/components/parameters/IdempotencyKeyParam' }
+        - name: If-Match
+          in: header
+          required: false
+          description: 批次并发版本（可选项；提供时做乐观锁校验）
+          schema: { type: string }
+      responses:
+        '200':
+          description: 确认成功，批次已落库
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChargeStandardImportBatchResponse'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409':
+          description: 版本冲突 code=VERSION_CONFLICT、幂等冲突 code=IDEMPOTENCY_CONFLICT、复核冲突 code=CHARGE_STANDARD_CONFLICT
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /charge-standard-adjustments:
+    post:
+      operationId: createChargeStandardAdjustment
+      tags: [billing]
+      summary: 发起收费标准调价申请
+      description: >-
+        仅 ROLE-003；针对既有 ACTIVE 收费标准发起调价（FR-BILL-017）。
+        newUnitPrice ≥ 0 且不得与当前单价相同；effectiveFrom 不得早于当日
+        （Asia/Shanghai，历史价格不支持调整）；同一标准同时只允许一个 PENDING 申请
+        （409 STATE_CONFLICT）。创建同事务生成 CHARGE_STANDARD_ADJUSTMENT 审批请求
+        （requires_role003=true，24 小时过期）；批准后由执行器原子生效——旧行
+        effective_to 收口、新行插入（继承名称/费类型/周期与原结束日期）、
+        charge_standard_history 追加、CHARGE_STANDARD_ADJUSTED 审计；历史账单不回算。
+        拒绝/退回/撤回/过期/失效仅把申请置为 REJECTED/EXPIRED，不产生任何
+        charge_standard 变化；回滚 = 再发一次反向调整申请。
+      x-roles: [ROLE-003]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChargeStandardAdjustmentCreateRequest'
+      responses:
+        '201':
+          description: 申请已创建并进入待审批
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChargeStandardAdjustmentResponse'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409':
+          description: 已有待审批申请 code=STATE_CONFLICT
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+    get:
+      operationId: listChargeStandardAdjustments
+      tags: [billing]
+      summary: 调整申请分页列表
+      description: ROLE-001/003 只读；status 可选过滤，按创建时间及 ID 倒序。
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/ChargeStandardAdjustmentStatus'
+      responses:
+        '200':
+          description: 调整申请分页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChargeStandardAdjustmentPage'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /charge-standard-adjustments/{adjustmentId}:
+    get:
+      operationId: getChargeStandardAdjustment
+      tags: [billing]
+      summary: 调整申请详情
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+        - name: adjustmentId
+          in: path
+          required: true
+          description: 调整申请 ID
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 调整申请详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChargeStandardAdjustmentResponse'
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /charge-standards/{standardId}/history:
+    get:
+      operationId: getChargeStandardHistory
+      tags: [billing]
+      summary: 收费标准调价生效历史
+      description: ROLE-001/003 只读；返回与该标准关联（新旧两代）的追加式生效历史，按生效时间倒序；不含未生效的 PENDING 申请。
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/StandardIdParam' }
+        - { $ref: '#/components/parameters/OffsetParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+      responses:
+        '200':
+          description: 调价生效历史分页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChargeStandardHistoryPage'
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /bills/preview:
     post:
@@ -3108,6 +3321,63 @@ paths:
                 $ref: '#/components/schemas/OwnerBillDetailResponse'
         '403':
           description: 非本人房屋账单 code=FORBIDDEN
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /collection-strategy:
+    get:
+      operationId: getCollectionStrategy
+      tags: [collection]
+      summary: 查询催缴策略节点配置
+      description: >-
+        返回当前小区催缴策略的有效节点参数（FR-COL-016）。无配置行时返回来源
+        SYSTEM_DEFAULT（四节点全部启用、渠道 OWNER_WEB，version 固定 0）；存在配置行时
+        返回 CUSTOM 与其乐观锁版本。策略仅覆盖既有 1/7/15/30 天节点，不改变节点划分、
+        模板内容生成、争议暂停与人工单次跳过语义。
+      x-roles: [ROLE-001, ROLE-003]
+      responses:
+        '200':
+          description: 催缴策略有效配置
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectionStrategyResponse'
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+    put:
+      operationId: updateCollectionStrategy
+      tags: [collection]
+      summary: 更新催缴策略节点配置
+      description: >-
+        仅 ROLE-003；以全量四节点配置替换当前小区策略（body 必须包含全部节点键）。
+        If-Match 必填：无配置行时传 0（首次创建），存在配置行时传其 version；
+        版本不符返回 409 VERSION_CONFLICT。节点键必须为 1/7/15/30，channel 必须为
+        OWNER_WEB；修改即时生效并同事务记录 COLLECTION_STRATEGY_UPDATED 审计
+        （含变更节点摘要）。停用节点在每日扫描中不触达、不推进任务阶段，
+        在人工批量中逐项 SKIPPED(NODE_DISABLED)。
+      x-roles: [ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/IfMatchParam' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CollectionStrategyUpdateRequest'
+      responses:
+        '200':
+          description: 更新后的策略配置
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectionStrategyResponse'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '409':
+          description: 版本冲突 code=VERSION_CONFLICT
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -5050,6 +5320,12 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    ChargeStandardImportBatchIdParam:
+      name: batchId
+      in: path
+      required: true
+      description: 收费标准导入批次 ID
+      schema: { type: string, format: uuid }
     ArticleIdParam:
       name: articleId
       in: path
@@ -5534,7 +5810,7 @@ components:
         status: { $ref: '#/components/schemas/ImportBatchStatus' }
         totalRows: { type: integer, minimum: 0 }
         validRows: { type: integer, minimum: 0 }
-        errorCount: { type: integer, minimum: 0 }
+        errorCount: { type: integer, minimum: 0, description: 错误行数（同一行多个错误计为一行） }
         summary:
           oneOf:
             - $ref: '#/components/schemas/ImportBatchSummary'
@@ -5585,7 +5861,7 @@ components:
         status: { $ref: '#/components/schemas/ImportBatchStatus' }
         totalRows: { type: integer, minimum: 0 }
         validRows: { type: integer, minimum: 0 }
-        errorCount: { type: integer, minimum: 0 }
+        errorCount: { type: integer, minimum: 0, description: 错误行数（同一行多个错误计为一行） }
         summary: { $ref: '#/components/schemas/ImportBatchSummary' }
         taskId: { type: string, format: uuid, description: 长任务资源（202 轮询） }
         createdAt: { type: string, format: date-time }
@@ -6500,6 +6776,112 @@ components:
             items:
               type: array
               items: { $ref: '#/components/schemas/ChargeStandardResponse' }
+    ChargeStandardImportRow:
+      type: object
+      required: [rowNo, name, feeType, billingPeriod, unitPrice, effectiveFrom]
+      description: 校验通过的导入行（值均为规范化后的字面量）
+      properties:
+        rowNo: { type: integer, description: 数据行号（首行数据为 1） }
+        name: { type: string, maxLength: 64 }
+        feeType: { $ref: '#/components/schemas/FeeType' }
+        billingPeriod: { $ref: '#/components/schemas/BillingPeriod' }
+        unitPrice: { type: string, description: 单价（元，两位小数字面量） }
+        effectiveFrom: { type: string, format: date }
+        effectiveTo: { type: [string, "null"], format: date }
+    ChargeStandardImportErrorItem:
+      type: object
+      required: [rowNo, field, errorCode, message]
+      properties:
+        rowNo: { type: integer, description: 数据行号（首行数据为 1） }
+        field: { type: string }
+        errorCode: { type: string, enum: [MISSING_FIELD, INVALID_ENUM, INVALID_NUMBER, INVALID_DATE, INVALID_COLUMN_COUNT, NAME_TOO_LONG, DUPLICATE_IN_FILE, CHARGE_STANDARD_CONFLICT] }
+        message: { type: string }
+        suggestion: { type: [string, "null"] }
+    ChargeStandardImportBatchStatus:
+      type: string
+      enum: [READY, INVALID, CONFIRMED, FAILED]
+    ChargeStandardAdjustmentStatus:
+      type: string
+      enum: [PENDING, APPROVED, REJECTED, EXPIRED]
+    ChargeStandardAdjustmentCreateRequest:
+      type: object
+      required: [standardId, newUnitPrice, effectiveFrom]
+      properties:
+        standardId: { type: string, format: uuid }
+        newUnitPrice:
+          $ref: '#/components/schemas/Money'
+          description: 新单价（元，两位小数），不得与当前单价相同
+        effectiveFrom: { type: string, format: date, description: 生效日期（不得早于当日，Asia/Shanghai） }
+    ChargeStandardAdjustmentResponse:
+      type: object
+      required: [id, standardId, standardName, feeType, billingPeriod, oldUnitPrice, newUnitPrice, effectiveFrom, status, version, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        standardId: { type: string, format: uuid }
+        standardName: { type: string }
+        feeType: { $ref: '#/components/schemas/FeeType' }
+        billingPeriod: { $ref: '#/components/schemas/BillingPeriod' }
+        oldUnitPrice: { $ref: '#/components/schemas/Money' }
+        newUnitPrice: { $ref: '#/components/schemas/Money' }
+        effectiveFrom: { type: string, format: date }
+        status: { $ref: '#/components/schemas/ChargeStandardAdjustmentStatus' }
+        approvalId: { type: [string, "null"], format: uuid }
+        decidedBy: { type: [string, "null"], format: uuid }
+        decidedAt: { type: [string, "null"], format: date-time }
+        version: { type: string }
+        createdAt: { type: string, format: date-time }
+    ChargeStandardAdjustmentPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/ChargeStandardAdjustmentResponse' }
+    ChargeStandardHistoryResponse:
+      type: object
+      required: [id, adjustmentId, standardName, feeType, billingPeriod, newStandardId, newUnitPrice, effectiveFrom, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        adjustmentId: { type: string, format: uuid }
+        standardName: { type: string }
+        feeType: { $ref: '#/components/schemas/FeeType' }
+        billingPeriod: { $ref: '#/components/schemas/BillingPeriod' }
+        oldStandardId: { type: [string, "null"], format: uuid }
+        oldUnitPrice: { type: [string, "null"], description: 旧单价（元） }
+        newStandardId: { type: string, format: uuid }
+        newUnitPrice: { type: string, description: 新单价（元） }
+        effectiveFrom: { type: string, format: date }
+        createdAt: { type: string, format: date-time }
+    ChargeStandardHistoryPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/ChargeStandardHistoryResponse' }
+    ChargeStandardImportBatchResponse:
+      type: object
+      required: [id, fileName, status, totalRows, validRows, errorCount, rows, errors, version, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        fileName: { type: string, maxLength: 255 }
+        status: { $ref: '#/components/schemas/ChargeStandardImportBatchStatus' }
+        totalRows: { type: integer, minimum: 0 }
+        validRows: { type: integer, minimum: 0 }
+        errorCount: { type: integer, minimum: 0, description: 错误行数（同一行多个错误计为一行） }
+        rows:
+          type: array
+          items: { $ref: '#/components/schemas/ChargeStandardImportRow' }
+        errors:
+          type: array
+          items: { $ref: '#/components/schemas/ChargeStandardImportErrorItem' }
+        version: { type: string, description: 批次并发版本（可用于 If-Match） }
+        createdAt: { type: string, format: date-time }
+        confirmedAt: { type: [string, "null"], format: date-time }
     BillPreviewRequest:
       type: object
       required: [feeType, periodStart, periodEnd]
@@ -6532,7 +6914,7 @@ components:
         items:
           type: array
           items: { $ref: '#/components/schemas/BillPreviewItem' }
-        errorCount: { type: integer, minimum: 0 }
+        errorCount: { type: integer, minimum: 0, description: 错误行数（同一行多个错误计为一行） }
         summary:
           type: object
           properties:
@@ -6852,6 +7234,51 @@ components:
     CollectionTaskSource:
       type: string
       enum: [SCAN, MANUAL]
+    CollectionStrategyStage:
+      type: string
+      enum: ["1", "7", "15", "30"]
+      description: 催缴节点键（逾期天数，14.d 固定节点）
+    CollectionStrategyNode:
+      type: object
+      required: [enabled, channel]
+      properties:
+        enabled: { type: boolean, description: 停用节点不触达、不推进任务阶段 }
+        channel:
+          type: string
+          enum: [OWNER_WEB]
+          description: 触达渠道（V1 仅 OWNER_WEB 站内消息与既有模板流程）
+    CollectionStrategyResponse:
+      type: object
+      required: [nodes, source, version]
+      properties:
+        nodes:
+          type: object
+          description: 四节点有效参数；键为节点天数
+          required: ["1", "7", "15", "30"]
+          properties:
+            "1": { $ref: '#/components/schemas/CollectionStrategyNode' }
+            "7": { $ref: '#/components/schemas/CollectionStrategyNode' }
+            "15": { $ref: '#/components/schemas/CollectionStrategyNode' }
+            "30": { $ref: '#/components/schemas/CollectionStrategyNode' }
+          additionalProperties: false
+        source:
+          type: string
+          enum: [SYSTEM_DEFAULT, CUSTOM]
+        version: { type: string, description: 配置行乐观锁版本；SYSTEM_DEFAULT 固定 0 }
+        updatedAt: { type: [string, "null"], format: date-time }
+    CollectionStrategyUpdateRequest:
+      type: object
+      required: [nodes]
+      properties:
+        nodes:
+          type: object
+          required: ["1", "7", "15", "30"]
+          properties:
+            "1": { $ref: '#/components/schemas/CollectionStrategyNode' }
+            "7": { $ref: '#/components/schemas/CollectionStrategyNode' }
+            "15": { $ref: '#/components/schemas/CollectionStrategyNode' }
+            "30": { $ref: '#/components/schemas/CollectionStrategyNode' }
+          additionalProperties: false
       description: 催缴任务来源；SCAN 为每日扫描生成，MANUAL 为财务人工创建（27.c）。
     ReminderStatus:
       type: string
@@ -6983,8 +7410,28 @@ components:
         workOrderId: { type: [string, "null"], format: uuid, description: 关联工单 ID }
         workOrderNo: { type: [string, "null"], description: 关联工单编号 }
         workOrderStatus: { type: [string, "null"], description: 关联工单状态 }
+        communicationSummary:
+          $ref: '#/components/schemas/CollectionCommunicationSummary'
+          description: 14.f 人工沟通摘要（摘要级）；无绑定业主时为 null
         createdAt: { type: string, format: date-time }
         version: { type: string }
+    CollectionCommunicationSummary:
+      type: object
+      description: >-
+        人工沟通摘要（FR-COL-004 14.f，摘要级）：只含计数、最近时间与最近方向
+        （OWNER/STAFF/AGENT/SYSTEM），不含任何消息正文。催缴通知专用会话
+        （source=COLLECTION_REMINDER）按 owner+unit 全量统计；普通会话按同一
+        owner+unit 维度统计任务窗口内（含近 30 天约束）消息——按业主/房屋聚合，
+        明确不是任务专属，不与欠费任务建立绑定关系。
+      required: [notificationMessageCount, recentMessageCount]
+      properties:
+        notificationMessageCount: { type: integer, minimum: 0 }
+        notificationLastMessageAt: { type: [string, "null"], format: date-time }
+        notificationLastDirection:
+          type: [string, "null"]
+          description: 最近一条消息方向（sender_type：OWNER/STAFF/AGENT/SYSTEM）
+        recentMessageCount: { type: integer, minimum: 0 }
+        recentLastMessageAt: { type: [string, "null"], format: date-time }
     CollectionTaskPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'

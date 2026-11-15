@@ -164,6 +164,24 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
         } catch (Exception ex) { throw new IllegalStateException("无法保存审批载荷", ex); }
     }
 
+    @Override @Transactional
+    public Created createChargeStandardAdjustment(UUID tenantId, UUID communityId, UUID targetId,
+            long targetVersion, String targetSummary, String payloadJson, UUID requesterId,
+            String requesterName) {
+        activate(tenantId, communityId);
+        try {
+            Instant expiresAt = Instant.now().plus(java.time.Duration.ofHours(24));
+            UUID id = repository.insertWithActionType(tenantId, communityId,
+                    requesterId, requesterName, RequesterType.STAFF.name(),
+                    "CHARGE_STANDARD_ADJUSTMENT", "chargeStandardAdjustment", targetId, targetVersion,
+                    targetSummary, "收费标准调价审批", "批准后按生效日期调整收费标准", payloadJson,
+                    null, expiresAt, true);
+            return new Created(id, expiresAt);
+        } catch (org.springframework.dao.DuplicateKeyException ex) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT, "该调整申请已有待审批请求");
+        } catch (Exception ex) { throw new IllegalStateException("无法保存审批载荷", ex); }
+    }
+
     @Override
     @Transactional(readOnly = true)
     public Optional<UUID> findPendingCollectionLetterSend(UUID tenantId, UUID communityId,
