@@ -61,12 +61,14 @@ class LiveModelGateway:
         request: StructuredRequest,
         *,
         agent_run_id: str = "",
+        max_retries: int | None = None,
     ) -> ChatCompletionResponse:
         """调用真实 MiMo 模型。"""
         self.call_count += 1
         response = await self._client.chat_structured(
             request,
             agent_run_id=agent_run_id,
+            max_retries=max_retries,
         )
         self.last_response = response
         return response

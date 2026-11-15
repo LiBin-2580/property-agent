@@ -1,0 +1,152 @@
+"""Offline eval failures must fail the command and preserve production tool contracts."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
+
+from agent_eval import runner  # noqa: E402
+from agent_eval.live_gateway import LiveModelGateway  # noqa: E402
+from agent_eval.metrics import EvalMetrics, check_thresholds  # noqa: E402
+from agent_eval.mock_gateway import FakeToolExecutor, MockModelGateway  # noqa: E402
+
+from model_gateway.client import ModelGatewayClient  # noqa: E402
+from model_gateway.schemas import ChatCompletionResponse, StructuredRequest  # noqa: E402
+
+
+@pytest.mark.parametrize("suite", ["intent", "all"])
+def test_cli_fails_when_assertions_fail_despite_perfect_intent_metrics(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, suite: str,
+) -> None:
+    case = runner.load_cases(
+        Path(__file__).resolve().parents[2]
+        / "tests/agent_eval/cases/test-agent-002-knowledge.jsonl"
+    )[0]
+    # Keep the model's intent correct while requiring the wrong final action.
+    case["expected"]["actionPlan"] = "CLARIFY"
+    monkeypatch.setattr(runner, "load_cases", lambda _: [case])
+    report_path = tmp_path / "report.json"
+    monkeypatch.setattr(sys, "argv", [
+        "agent_eval", "--suite", suite, "--gateway", "mock",
+        "--json-report", str(report_path),
+    ])
+
+    with pytest.raises(SystemExit) as exc:
+        runner.main()
+
+    assert exc.value.code == 1
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["precision"] == 1.0
+    assert report["recall"] == 1.0
+    assert report["failed_cases"] > 0
+    assert report["threshold_met"] is False
+    assert report["failures"]
+
+
+def test_empty_eval_cannot_pass() -> None:
+    passed, failures = check_thresholds(EvalMetrics())
+    assert passed is False
+    assert failures
+
+
+@pytest.mark.parametrize("empty_suite", ["intent", "knowledge"])
+def test_all_suites_cannot_hide_an_empty_child_suite(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, empty_suite: str,
+) -> None:
+    load_cases = runner.load_cases
+
+    def load_with_empty_suite(path: Path) -> list[dict]:
+        return [] if empty_suite in path.name else load_cases(path)
+
+    monkeypatch.setattr(runner, "load_cases", load_with_empty_suite)
+    report_path = tmp_path / "report.json"
+    monkeypatch.setattr(sys, "argv", [
+        "agent_eval", "--suite", "all", "--gateway", "mock",
+        "--json-report", str(report_path),
+    ])
+
+    with pytest.raises(SystemExit) as exc:
+        runner.main()
+
+    assert exc.value.code == 1
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["failed_cases"] == 0
+    assert report["threshold_met"] is False
+    assert any(empty_suite in failure for failure in report["failures"])
+
+
+def test_graph_exception_is_not_counted_as_perfect_intent_score(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fail_case(*args: object, **kwargs: object) -> dict[str, object]:
+        return {"id": "broken", "passed": False, "error": "graph failed"}
+
+    monkeypatch.setattr(runner, "run_case", fail_case)
+    metrics = asyncio.run(runner.run_suite([{"id": "broken"}]))
+    assert metrics.failed_cases == 1
+    assert metrics.avg_precision == 0.0
+    assert metrics.avg_recall == 0.0
+
+
+def test_existing_mock_cases_all_pass_current_graph() -> None:
+    cases_dir = Path(__file__).resolve().parents[2] / "tests/agent_eval/cases"
+    cases = [
+        case
+        for filename in ["test-agent-001-intent.jsonl", "test-agent-002-knowledge.jsonl"]
+        for case in runner.load_cases(cases_dir / filename)
+    ]
+    assert len(cases) == 39
+    metrics = asyncio.run(runner.run_suite(cases))
+    assert metrics.failed_cases == 0, [
+        result for result in metrics.case_results if not result["passed"]
+    ]
+    assert check_thresholds(metrics) == (True, [])
+
+
+def test_frozen_holdout_fixtures_follow_the_production_graph_contract() -> None:
+    cases = runner.load_cases(
+        Path(__file__).parent / "agent-eval/customer_service_holdout.jsonl"
+    )
+    assert len(cases) == 12
+    metrics = asyncio.run(runner.run_suite(cases))
+    assert metrics.failed_cases == 0, [
+        result for result in metrics.case_results if not result["passed"]
+    ]
+    assert check_thresholds(metrics) == (True, [])
+
+
+def test_fake_knowledge_tool_does_not_invent_default_evidence() -> None:
+    result = asyncio.run(FakeToolExecutor().knowledge_search({"query": "missing"}))
+    assert result.result == {"items": []}
+
+
+def test_mock_gateway_requires_explicit_second_stage_answer() -> None:
+    gateway = MockModelGateway({"intents": []})
+    request = StructuredRequest(
+        messages=[], prompt_version="cs-answer-v1", schema_version="agent-answer-schema-v1",
+    )
+    with pytest.raises(ValueError, match="mockAnswerResponse"):
+        asyncio.run(gateway.chat_structured(request, max_retries=0))
+
+
+def test_live_adapter_forwards_no_retry_policy_without_network() -> None:
+    client = MagicMock(spec=ModelGatewayClient)
+    client.chat_structured = AsyncMock(return_value=ChatCompletionResponse(
+        id="answer", model="mock-model", content='{"content":"依据"}',
+    ))
+    request = StructuredRequest(
+        messages=[], prompt_version="cs-answer-v1", schema_version="agent-answer-schema-v1",
+    )
+    asyncio.run(LiveModelGateway(client).chat_structured(
+        request, agent_run_id="run-test", max_retries=0,
+    ))
+    client.chat_structured.assert_awaited_once_with(
+        request, agent_run_id="run-test", max_retries=0,
+    )

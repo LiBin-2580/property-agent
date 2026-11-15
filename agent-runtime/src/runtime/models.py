@@ -37,9 +37,10 @@ class AgentType(StrEnum):
 class ApprovalActionType(StrEnum):
     """审批动作类型（契约 ApprovalActionType）。"""
 
-    APPROVE = "APPROVE"
-    REJECT = "REJECT"
-    RETURN = "RETURN"
+    WORK_ORDER_ASSIGNMENT = "WORK_ORDER_ASSIGNMENT"
+    WORK_ORDER_PRIORITY_CHANGE = "WORK_ORDER_PRIORITY_CHANGE"
+    COLLECTION_RESUME = "COLLECTION_RESUME"
+    COLLECTION_LETTER_SEND = "COLLECTION_LETTER_SEND"
 
 
 # ==================== 请求模型 ====================

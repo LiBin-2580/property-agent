@@ -319,7 +319,7 @@ class BillingArrearsStatsIntegrationTest {
 
     @Test
     void arrearsDaysCalculatedFromDueDate() throws Exception {
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Shanghai"));
         LocalDate due10 = today.minusDays(10);
         UUID billId = insertConfirmedBillToUnit("BILL-DAYS-0001", UNIT, 300,
                 "2026-07-01", "2026-07-31", "PROPERTY_FEE", due10.toString());

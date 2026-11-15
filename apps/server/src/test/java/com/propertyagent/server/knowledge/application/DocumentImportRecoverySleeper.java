@@ -13,18 +13,8 @@ public final class DocumentImportRecoverySleeper {
             }
             long startedAt = ProcessHandle.current().info().startInstant().orElseThrow().toEpochMilli();
             java.nio.file.Path directory = java.nio.file.Path.of(args[markerIndex + 4]);
-            java.nio.file.Path temporaryIdentity = directory.resolve("parser.identity.tmp");
-            java.nio.file.Files.writeString(temporaryIdentity,
-                    "property-agent-document-import-parser-v1\n" + ProcessHandle.current().pid() + "\n"
-                            + startedAt + "\n" + args[markerIndex + 1] + "\n");
-            try {
-                java.nio.file.Files.move(temporaryIdentity, directory.resolve("parser.identity"),
-                        java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            } catch (java.nio.file.AtomicMoveNotSupportedException ignored) {
-                java.nio.file.Files.move(temporaryIdentity, directory.resolve("parser.identity"),
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            }
+            DocumentImportProcessIdentity.writeParserIdentity(directory, ProcessHandle.current().pid(),
+                    startedAt, args[markerIndex + 1]);
         } catch (Exception failure) {
             System.exit(2);
         }

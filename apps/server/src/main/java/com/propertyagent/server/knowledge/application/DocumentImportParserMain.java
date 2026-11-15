@@ -19,8 +19,6 @@ import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.Set;
@@ -65,17 +63,7 @@ public final class DocumentImportParserMain {
             long parserPid = ProcessHandle.current().pid();
             long parserStartedAt = ProcessHandle.current().info().startInstant()
                     .orElseThrow(() -> new IOException("解析进程启动时间不可用")).toEpochMilli();
-            Path identity = workDirectory.resolve("parser.identity");
-            Path temporaryIdentity = workDirectory.resolve("parser.identity.tmp");
-            Files.writeString(temporaryIdentity,
-                    "property-agent-document-import-parser-v1\n" + parserPid + "\n" + parserStartedAt + "\n"
-                            + args[1] + "\n", StandardCharsets.US_ASCII);
-            try {
-                Files.move(temporaryIdentity, identity, StandardCopyOption.ATOMIC_MOVE,
-                        StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException ignored) {
-                Files.move(temporaryIdentity, identity, StandardCopyOption.REPLACE_EXISTING);
-            }
+            DocumentImportProcessIdentity.writeParserIdentity(workDirectory, parserPid, parserStartedAt, args[1]);
         } catch (IOException failure) {
             return 1;
         }

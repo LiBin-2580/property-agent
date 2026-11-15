@@ -7,7 +7,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.1.0</version>
+        <version>4.1.1</version>
         <relativePath/>
     </parent>
 
@@ -27,10 +27,26 @@
         <mybatis-plus.version>3.5.17</mybatis-plus.version>
         <bcprov.version>1.85.2</bcprov.version>
         <testcontainers.version>2.0.5</testcontainers.version>
+        <!-- Boot 4.1.1 does not yet manage the advisory-patched Tomcat/Jackson lines. -->
+        <tomcat.version>11.0.25</tomcat.version>
+        <!-- Keep the Jackson 2 and 3 BOMs aligned to their respective patched releases. -->
+        <jackson-2-bom.version>2.21.7</jackson-2-bom.version>
+        <jackson-bom.version>3.1.7</jackson-bom.version>
     </properties>
 
     <dependencyManagement>
         <dependencies>
+            <!-- MinIO 8.6.0 still requests vulnerable Guava/Snappy releases. -->
+            <dependency>
+                <groupId>com.google.guava</groupId>
+                <artifactId>guava</artifactId>
+                <version>33.7.2-jre</version>
+            </dependency>
+            <dependency>
+                <groupId>org.xerial.snappy</groupId>
+                <artifactId>snappy-java</artifactId>
+                <version>1.1.10.9</version>
+            </dependency>
             <dependency>
                 <groupId>org.springframework.modulith</groupId>
                 <artifactId>spring-modulith-bom</artifactId>
@@ -144,7 +160,13 @@
         <dependency>
             <groupId>io.minio</groupId>
             <artifactId>minio</artifactId>
-            <version>8.5.17</version>
+            <version>8.6.0</version>
+        </dependency>
+        <!-- OkHttp 5 publishes an empty multiplatform Maven artifact; MinIO's client needs its JVM implementation. -->
+        <dependency>
+            <groupId>com.squareup.okhttp3</groupId>
+            <artifactId>okhttp-jvm</artifactId>
+            <version>5.1.0</version>
         </dependency>
 
         <!-- 测试 -->

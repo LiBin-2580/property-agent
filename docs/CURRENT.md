@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.191
+version: 1.131.196
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -35,17 +35,18 @@ related_documents:
 | 未关闭事项 | 影响与入口 |
 |---|---|
 | P012 移动端与三端收口范围 | 未确认的 UI-8/9 已归档，相关登录及业主/维修 H5 未实施/验收；见 [P012](plans/active/P012-trusted-ai-visual-system-migration.md) |
-| P013 正式微信录屏与元数据 | 正式录屏按负责人决定延期，未补齐前不归档；PR #50 与 ADR-017 已完成既有 Review/合并；见 [P013](plans/active/P013-owner-repair-miniapp.md) |
-| P013 安全例外清零 | 既有包级/漏洞例外到期日为 2026-10-31，且正式发布前须清零；见 [ADR-017](decisions/ADR-017-dcloud-build-security-exceptions.md) |
+| P013 正式微信录屏与元数据 | 2026-10-21 确认继续延期，未补齐前不归档；PR #51 已合并、历史双 CI 成功，Review 补证已完成；本轮最新 main 接手和回归见 [P013](plans/active/P013-owner-repair-miniapp.md) |
+| P013 安全维护方案采用 | 本轮候选已清空接受条目，整合递归扫描与历史密钥扫描通过；DCloud/Jimp 使用项目维护包，仍需最终集成与采用确认。见 [ADR-017](decisions/ADR-017-dcloud-build-security-exceptions.md)与[本轮验证](reviews/P013-upgrade-20261105/verification.md) |
+| PR #73 与本地升级候选 | 旧head e7458a0两项CI成功且PR仍Draft/Open；11月5日候选未提交/推送，完整集成验收由另一对话承接，使用短JDK Unix socket临时目录。见[本轮验证](reviews/P013-upgrade-20261105/verification.md) |
 | 自然到期样本与人工签字 | 下一次真实到期样本缴清后复验唯一 WORK_ITEM_COMPLETED、PENDING → DONE，补录屏索引与负责人签字；见 [P010 结果](plans/completed/P010-m10-uat-issue-fixes.md) |
-| 真实 MiMo 评测与 M9 交付 | 既有 BLK-SYS-007 记录 P/R=0.692/0.667，未达 0.90；图片多模态、容量/性能/eval/恢复演练等按后续 M9 门禁，不以历史连通结果代替通过 |
+| 真实模型质量与M9 | 用户已授权改用DeepSeek并完成Flash/Pro真实模型对照，但固定eval仍有失败；保留cs-v1，cs-v2候选因意图退化未采用。真实检索、完整持久恢复及图片/容量/恢复演练仍未完成，见[本轮验证](reviews/P013-upgrade-20261105/verification.md) |
 | 知识上传公开生产前提 | 21.b 已完成可信演示验收；公开生产上传仍需扫描、安全隔离与目标容量评审，仅约束公开生产范围；见 [21.b](plans/completed/P016-B04-21b-knowledge-document-import.md) |
 
 ## 下一步
 
 1. **负责人对 B05 四项连续交付（31/15.c+29/16.d/14.f）做统一验收**（[验收清单](reviews/P016-B05-31-29-16d-14f/page-acceptance-checklist.md)）；验收通过并合并 PR 后 B05 Batch 整体关闭，`15.b` 中的人工沟通摘要由 14.f 摘要级承接。
 2. 确认 P012 移动端/三端最终范围，再安排相关实现；不恢复未获批准的 UI-8/9。
-3. 按负责人安排恢复 P013 七段正式录屏及元数据，处理 2026-10-31 到期与正式发布前的安全例外。
+3. 冻结11月5日安全/Agent修复候选，交集成验收对话运行最终完整门禁并核对manifest；通过后按授权决定提交/推送及维护方案采用。当前空接受递归扫描已通过，原五项例外未续期；七段正式微信录屏继续延期，不归档P013。
 4. 自然到期样本具备后补人工复验、录屏索引和签字；人工证据完成后安排 M9 容量、性能、eval、恢复演练与交付包。
 
 ## 活跃计划
