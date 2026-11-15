@@ -33,3 +33,12 @@ Active。负责人于 2026-10-13 确认方案 1 的 14.d 窄范围只读 SQL 例
 ## 决定与验证
 
 批准方案 1，并在 System Design §5.2 登记只适用于 14.d 的例外。独立 Review 已检查当前 SQL 的共谓词、只读事务、参数化和双域 RLS。实施验证须证明角色、跨 Tenant/Community 隔离、完整分页与适用的查询计划；负责人页面验收、完整门禁和合并授权仍独立保留。若后续需扩展来源表、候选项、写操作或 Schema，须重新决策。
+
+## 2026-11-14 扩展：28 催缴数据导出（按本 ADR「须重新决策」条款重新登记）
+
+负责人于 2026-11-14 确认 28 规则包（催缴数据导出 CSV：任务 + 关联账单/房屋/业主 + 提醒状态汇总，手机号脱敏），`exportRows` 按同一例外形态扩展只读组合查询面：
+
+- **来源表扩展**：在 `collection_task`、`bill.no` 基础上新增只读 `bill.fee_type/unpaid_amount/due_date`（同一 billing 表内的导出白名单列）与 `owner_account.phone`、`owner_contact.name`（identity/property 表，LEFT JOIN，经任务的 `owner_account_id` 外键可达）。
+- **不变的边界**：仅 SELECT；显式绑定可信 Tenant/Community 与既有 FORCE RLS；`REPEATABLE_READ` 只读快照且 `set_config` 与查询同事务；参数化、无新增 Migration/索引/View/数据库角色/生产依赖；不引用其他模块内部 Java 类型。
+- **脱敏边界**：`owner_phone` 在行映射内即脱敏（`maskPhone`），未脱敏手机号不进入应用层与审计摘要。
+- **决策记录**：技术方案经独立差量 Code Review（2026-11-14，docs/reviews/P016-B05-28/）检查与 C10 导出先例同强度；业务内容由负责人 2026-11-14 规则包批准（FR-COL-015/AC-056）。**本扩展与最终合并以负责人在 [28 验收清单](../reviews/P016-B05-28/page-acceptance-checklist.md) 中对 ADR 扩展的确认收口。**

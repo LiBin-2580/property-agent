@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.58
+version: 1.4.59
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -384,6 +384,8 @@ AgentControl 的客服 Agent PAUSED 覆盖全部目标 cohort 是 D26 的预期�
 | AC-052 | TEST-PROP-001、TEST-SEC-014、TEST-CON-006、TEST-UAT-004 | 台账最近编辑时间的最大值及来源边界、手工/导入实际变化与 no-op、`updateUnit` 版本冲突、可信 Tenant/Community、ROLE-001/002 与 ROLE-003/004/未认证矩阵、仅返回 `lastEditedAt`、失败不可用与 Asia/Shanghai 页面显示/重试 |
 | AC-053 | TEST-COL-14D、TEST-SEC-14D | 上海自然日的 1/6/7/14/15/29/30 天阶段边界、完整匹配集和分页、费用/房屋/业主/账期/时长组合、任务 createdAt 起止日与账单号/房屋编号字面关键词、默认状态、非法范围、角色与双域隔离、前端空态/失败/重试 |
 | AC-054 | TEST-COL-27C、TEST-SEC-27C | 人工新建催缴任务：仅 ROLE-003、已逾期欠费账单对象、来源 MANUAL、初始状态与争议暂停、已有有效任务 409、幂等重放与并发唯一、审计原子、跨域与角色隔离、前端入口与冲突刷新 |
+| AC-055 | TEST-COL-27D、TEST-SEC-27D、TEST-WEB-27D | 批量催缴触达：受理/幂等/部分失败与逐项跳过、最高到期节点、D30 草稿与 L2 审批、通知专用会话、跨域隔离与前端交互 |
+| AC-056 | TEST-COL-28、TEST-WEB-28 | 催缴数据导出：仅 ROLE-003、日期与枚举校验、31 自然日边界、10000 行上限与无部分文件、列白名单/脱敏/提醒计数、审计恰好一条且失败零文件、跨域隔离、前端入口与下载门禁 |
 
 ## 20. NFR 到测试映射
 
@@ -580,3 +582,9 @@ AgentControl 的客服 Agent PAUSED 覆盖全部目标 cohort 是 D26 的预期�
 - TEST-SEC-27DS1：V34来源CHECK与专用唯一索引、approval_request.requester_type默认值与CHECK、应用角色FORCE RLS跨社区不可读写、空库及V33增量升级。
 - TEST-WEB-27DS1：客服列表/详情与业主对话展示COLLECTION_REMINDER来源及SYSTEM消息标识；负责人另做功能/视觉验收。
 - 完整npm run verify、npm run verify:security、git diff --check及独立Code Review无Blocking/Major后才交付人工验收；不提前关闭Phase 6。
+
+## P016 B05 28 验证增量（2026-11-14）
+
+- TEST-COL-28：真实PostgreSQL验证角色矩阵（仅ROLE-003导出，ROLE-001/002 403、未认证401）、可信双域隔离、日期与status/stage枚举校验400、31自然日边界（31日成功/32日400）、10000行成功与10001行422无部分CSV、列白名单/手机号脱敏/提醒计数正确/稳定排序、每次请求恰好一条审计且摘要不含筛选UUID与行内容、审计写失败500零文件字节、响应头（attachment/no-store）与无留存、空结果仅表头。
+- TEST-WEB-28：催缴任务面板导出入口仅ROLE-003可见、复用当前筛选、日期必填与31天范围校验、加载防重、非Blob错误响应不触发下载、成功Blob下载。
+- 完整npm run verify、npm run verify:security、git diff --check及独立Code Review无Blocking/Major后才交负责人人工验收。

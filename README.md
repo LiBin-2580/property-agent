@@ -89,6 +89,8 @@ mvnw.cmd spring-boot:run
 
 Checkpoint 初始化细节、IDE 配置和健康检查地址见 [架构文档](docs/05-system-design.md) 及 `start-dev.ps1`。不要把迁移密码配置到 Agent Runtime 常驻服务。
 
+当前 Runtime 重启后只重建 Run 查询与幂等记录，Graph 断点续跑和持久审批恢复尚未接入。缺少可验证的审批中断时，`POST /internal/runtime/runs/{runId}/resume` 返回 `409 STATE_CONFLICT` 并保留原状态；业务审批继续通过现有 Java 审批入口执行。
+
 ### IDE 启动
 
 - **Java（IntelliJ IDEA / VS Code）**：IDE 不会自动读取根 `.env`。先启动 PostgreSQL，再为 Run Configuration 激活 `local` profile；命令行等价写法为 `mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=local`。也可以手动配置 `POSTGRES_APP_PASSWORD` 和 `POSTGRES_MIGRATION_PASSWORD`。
@@ -97,6 +99,15 @@ Checkpoint 初始化细节、IDE 配置和健康检查地址见 [架构文档](d
 健康检查地址：Java `http://127.0.0.1:8080/actuator/health`、Agent Runtime `http://127.0.0.1:8081/healthz`、Nginx `http://127.0.0.1/healthz`。
 
 ### 小程序
+
+本地安全升级候选使用项目维护的 DCloud 插件/Jimp 兼容包，已随仓库保存，`npm ci` 直接安装；来源、SHA校验、重建方式和维护边界见 [构建链维护说明](vendor/dcloud-compat/README.md)。`npm run test:build-compat` 覆盖图片本地及HTTP读写兼容，已纳入 `npm run verify`。采用决策以 ADR-017 为准。
+
+Windows/JDK 17 如在 Tomcat 启动时出现 `PipeImpl` / `UnixDomainSockets.connect0: Invalid argument: connect`，本机最小探针验证以下进程级设置可恢复；仅在该环境故障出现时使用，不改变全局配置：
+
+```powershell
+New-Item -ItemType Directory -Force 'C:/codex/tmp/property-agent-verify' | Out-Null
+$env:JAVA_TOOL_OPTIONS = ($env:JAVA_TOOL_OPTIONS + ' -Djdk.net.unixdomain.tmpdir=C:/codex/tmp/property-agent-verify').Trim()
+```
 
 小程序使用微信开发者工具本地运行。依赖、构建命令、导入目录、认证调试和代理演示步骤见 [小程序 README](apps/miniapp/README.md) 与[本地演示手册](docs/runbooks/P012-miniapp-local-demo.md)。
 
@@ -123,6 +134,32 @@ npm run verify:security # 依赖漏洞与密钥扫描；需要 osv-scanner 和 g
 ```
 
 统一验证入口由 `scripts/verify.mjs` 编排，包含 Web、小程序、OpenAPI/Client、Java 和 Agent Runtime 检查。扫描器版本和质量门禁以 [Quality Spec](docs/08-quality-spec.md) 与锁定配置为准。
+
+客服 Agent 固定评测可从仓库根目录独立运行（先完成 `agent-runtime` 的 `uv sync --locked`）：
+
+```powershell
+$env:PYTHONPATH = (Join-Path $PWD 'tests') + ';' + (Join-Path $PWD 'agent-runtime/src')
+$env:PYTHONUTF8 = '1'
+uv run --project agent-runtime --locked python -m agent_eval --suite all --gateway mock --json-report temp/agent-eval/mock.json
+```
+
+39 条用例覆盖生产客服图的意图、回答引用、无依据转人工与 COLLECTION 交接。任何断言失败、图执行异常、空评测集或指标未达标均返回非零退出码；不能只看精确率/召回率判断通过。Mock 模式不调用外部模型或业务服务，分类与二阶段回答分别由 `mockModelResponse`、`mockAnswerResponse` 提供，检索夹具遵循 `items/articleId/title/snippet` 工具契约。报告中的 P/R 是意图识别指标；即使使用 `--gateway live`，工具仍为 fake，不能据此宣称真实检索效果、真实回复质量或端到端业务验收通过。Live 模式需受控凭据并产生真实模型调用，不属于上述离线检查。
+
+DeepSeek 使用相同 Model Gateway。现有 `DEEPSEEK_API_KEY` 可仅在当前进程映射到统一凭据变量，不需要把密钥写入项目文件：
+
+```powershell
+if (-not $env:DEEPSEEK_API_KEY) {
+    $env:DEEPSEEK_API_KEY = [Environment]::GetEnvironmentVariable('DEEPSEEK_API_KEY', 'User')
+}
+if (-not $env:DEEPSEEK_API_KEY) { throw '缺少受控的 DEEPSEEK_API_KEY' }
+$env:MODEL_GATEWAY_BASE_URL = 'https://api.deepseek.com'
+$env:MODEL_GATEWAY_MODEL = 'deepseek-flash'
+$env:MODEL_GATEWAY_API_KEY = $env:DEEPSEEK_API_KEY
+```
+
+上述变量同时适用于 Runtime 和固定评测；在已配置 `PYTHONPATH` 后，将评测命令的 `--gateway mock` 改为 `--gateway live` 即可调用真实模型。真实调用会产生用量；运行前确认官方 `/models` 仍提供目标模型，并先用单例确认鉴权。遇 401/403/429 时停止排查，不连续重跑评测。官方 [Chat API](https://api-docs.deepseek.com/api/create-chat-completion/) 支持当前请求使用的 `thinking: {"type":"disabled"}`；无需绕过统一网关。模型可调用与效果达标分别验证，历史未达标记录不因更换供应商自动关闭。
+
+生产分类 Prompt 保持 `cs-v1`，回答仍为 `cs-answer-v1`；`cs-v2.txt` 作为独立实验候选保留，因固定评测的 intent 子组出现退化，尚未采纳为生产默认。生产路由、Schema 和工具权限不变。独立合成评测集 `agent-runtime/tests/agent-eval/customer_service_holdout.jsonl` 覆盖同义问法、混合诉求、提示注入和不明确输入，用于检查泛化与退化；不得根据它的真实模型输出反复调参，也不混入原有 39 条基准计算提升。
 
 首次运行 Java 的 `MinioSdkIntegrationTest` 前，用 Go 1.24.2、Bash 和 Docker 执行 `bash scripts/build-minio-test-image.sh`（还需 curl、tar 和 sha256sum）。脚本校验固定官方 release commit 的源码归档 SHA-256，构建独立的 `property-agent-minio-test:07c3a429bfed` 镜像；CI 会自动执行。原 MinIO 官方镜像入口已不可用，本镜像仅供真实 SDK 集成测试，不替换生产部署镜像，也不宣称与原发布镜像字节相同。构建需要联网获取源码和 Go 模块，模块校验沿用源码的 `go.sum`；临时构建目录会清理，本地测试镜像保留以便复跑。
 

@@ -110,8 +110,13 @@ FABRICATION_THRESHOLD = 0.0  # 硬性
 
 
 def check_thresholds(metrics: EvalMetrics) -> tuple[bool, list[str]]:
-    """校验阈值，返回 (达标, 失败原因列表)。"""
+    """校验用例完整通过与指标阈值，返回 (达标, 失败原因列表)。"""
     failures = []
+
+    if metrics.total_cases == 0:
+        failures.append("未执行任何评测用例")
+    if metrics.failed_cases > 0:
+        failures.append(f"评测用例失败 {metrics.failed_cases}/{metrics.total_cases}")
 
     if metrics.avg_precision < PRECISION_THRESHOLD:
         failures.append(

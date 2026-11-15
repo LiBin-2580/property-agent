@@ -1,5 +1,7 @@
 # P016-B04 Phase 3（11.b）现状核查与设计 Review
 
+> 2026-11-14 文档治理清理说明：本文引用的机械性附件（diff、Spec/M0 快照、contract-check/evidence-manifest JSON）已按治理决定从工作区移除，仅存于 Git 历史（删除提交见 docs/doc-governance 分支）；本文的审查结论与审批决策保持有效。
+
 > 当前：负责人B01～B03设计已批准；传播后Spec Review PASS、Design Ready YES（仅搜索切片）；Coding Ready未批准，不授权编码。2026-10-08。当前结论见§9～§13；§1～§8保留首轮历史CONDITIONAL/NO证据，不作为当前状态。
 
 ## 1. 检查基线与证据边界

@@ -1,11 +1,11 @@
 ---
 title: DCloud 本地构建链限时安全例外
-status: Active
-version: 1.1.4
+status: Review
+version: 2.0.0
 owner: 曾旭辉
 reviewers:
   - 李彬
-last_updated: 2026-10-21
+last_updated: 2026-11-05
 source_of_truth_for:
   - P013 小程序 DCloud 构建依赖的限时漏洞例外
   - OSV 例外范围、缓解措施、到期与退出条件
@@ -17,6 +17,20 @@ related_documents:
 ---
 
 # DCloud 本地构建链限时安全例外
+
+## 2026-11-05 零例外维护候选（待采用确认）
+
+用户已批准受控兼容改造和独立验证，并要求验证后再决定合入。原五项例外均于 2026-10-31 到期；本轮没有续期，当前 `osv-scanner.toml` 不再包含任何接受条目。以下是本轮候选的新决策范围，下文旧固定版本/例外条款仅保留历史依据。
+
+- Vue/compiler/renderer 统一 3.5.44，Vite 7.3.7、配套官方 Vite 插件、esbuild、Intlify、PostCSS 与其他修复版本由根 overrides 和锁文件明确维护。不声称 DCloud 官方支持这些组合；`npm ls --all` 对上游原精确声明的差异不能当作官方兼容证明。
+- `vendor/dcloud-compat/` 保存两个项目维护包。DCloud 插件仅修改 manifest（版本、peer、配套插件依赖）；Jimp core 使用 phin 3 官方 `unpromisified` 入口，dist/es 各一行并同步 source map。其余上游文件保持原字节和完整成员清单。
+- `scripts/prepare-dcloud-compat.mjs` 从官方 npm archive 重建，执行前核对固定 SHA-512，在独立临时目录变换，打包前后检查所有成员和哈希白名单；现有归档可重复重建。来源、版本和维护范围见 [维护说明](../../vendor/dcloud-compat/README.md)。
+- 每次相关升级必须通过全新 `npm ci`、小程序类型/测试/微信构建、Web 四项及 `test:build-compat`；后者覆盖本地 PNG、真实 loopback HTTP、404 和断连。本回归已进入统一 verify。
+- 原 braces 公告 [GHSA-vfj7-8cjw-p6xm](https://api.osv.dev/v1/vulns/GHSA-vfj7-8cjw-p6xm) 于 2026-10-23 撤回，删除接受条目不表述为升级修复。
+
+基线递归扫描：17 包/40 条漏洞记录，exit 1。整合候选 `npm run verify:security` 已通过：原生递归扫描 JS、Maven、PyPI 无发现，Git 历史 508 commits 密钥扫描无命中；原始 npm audit 为 0。独立 Review 已关闭 Jimp 回调挂起与归档临时目录污染问题。完整业务门禁、采用审批和正式微信人工验收仍分别核对，不以该扫描替代；证据见 [本轮验证](../reviews/P013-upgrade-20261105/verification.md)。
+
+当前为 Review：负责人确认采用此项目维护方案后再激活；新漏洞继续阻塞，不能恢复过期白名单。正式录屏继续延期，P013 未归档。
 
 ## 背景
 

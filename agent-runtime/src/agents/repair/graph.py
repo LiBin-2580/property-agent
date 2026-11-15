@@ -20,7 +20,7 @@ from agents.repair.nodes import (
     request_approval,
     validate_decision_node,
 )
-from agents.repair.routing import route_assignment_decision
+from agents.repair.routing import route_after_context, route_assignment_decision
 from agents.repair.state import RepairState
 from model_gateway.client import ModelGatewayClient
 from tool_client.tools import ToolExecutor
@@ -74,8 +74,15 @@ def build_repair_graph(
     # 固定边：normalize_input → query_work_order_context
     graph.add_edge("normalize_input", "query_work_order_context")
 
-    # 固定边：query_work_order_context → classify_and_recommend
-    graph.add_edge("query_work_order_context", "classify_and_recommend")
+    # 上下文失败直接结束，禁止模型猜测后继续执行分类或审批写工具。
+    graph.add_conditional_edges(
+        "query_work_order_context",
+        route_after_context,
+        {
+            "classify_and_recommend": "classify_and_recommend",
+            "finalize": "finalize",
+        },
+    )
 
     # 固定边：classify_and_recommend → validate_decision
     graph.add_edge("classify_and_recommend", "validate_decision")
