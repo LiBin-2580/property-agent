@@ -18,13 +18,19 @@ public interface ApprovalRequestRepository {
             boolean requiresRole003);
     Optional<ApprovalDtos.ApprovalRequestResponse> find(UUID tenantId, UUID id);
     Optional<ApprovalDtos.ApprovalRequestResponse> findForUpdate(UUID tenantId, UUID id);
-    List<ApprovalDtos.ApprovalRequestResponse> list(UUID tenantId, String status, UUID requesterId, List<Boolean> requiresRole003, boolean mine, long offset, int limit);
-    List<ApprovalDtos.ApprovalRequestResponse> list(UUID tenantId, String status, List<String> orConditions, List<Object> orParams, long offset, int limit);
-    long count(UUID tenantId, String status, UUID requesterId, List<Boolean> requiresRole003, boolean mine);
-    long count(UUID tenantId, String status, List<String> orConditions, List<Object> orParams);
+    List<ApprovalDtos.ApprovalRequestResponse> list(ReadFilter filter, long offset, int limit);
+    ApprovalDtos.ApprovalRiskCounts countByRisk(ReadFilter filter);
+    long count(ReadFilter filter);
+    Optional<ActivitySnapshot> findActivity(UUID tenantId, UUID communityId, UUID id);
     int decide(UUID tenantId, UUID id, long version, String from, String to, UUID actorId, String actorName, String comment);
     int expireOne(UUID tenantId, UUID communityId, UUID id, Instant now);
     int invalidatePending(UUID tenantId, UUID communityId, UUID targetId, String reason);
     int invalidateOne(UUID tenantId, UUID id, long version, String reason);
     String payloadJson(UUID tenantId, UUID id);
+
+    record ReadFilter(UUID tenantId, UUID communityId, String status, Instant createdFrom, Instant createdBefore,
+            String riskLevel, List<String> visibilityConditions, List<Object> visibilityParameters) { }
+
+    record ActivitySnapshot(boolean requiresRole003, UUID requesterId, String requesterName, Instant createdAt,
+            String status, String decidedByName, Instant decidedAt, Instant updatedAt) { }
 }

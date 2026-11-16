@@ -14,6 +14,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -22,12 +24,17 @@ import tools.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
 public class ApprovalRequestApplicationService implements ApprovalRequestService {
+    private static final ZoneId SHANGHAI = ZoneId.of("Asia/Shanghai");
+    private static final Set<String> RISK_LEVELS = Set.of("L1", "L2", "L3");
+
     private final ApprovalRequestRepository repository;
     private final CurrentActorService actors;
     private final JdbcTemplate jdbc;
@@ -207,44 +214,59 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
                 .stream().findFirst().map(RequesterType::valueOf);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ApprovalDtos.ApprovalRequestPage list(String status, String scope, long offset, int limit) {
-        TenantContext c = context(); activate(c.tenantId(), c.communityId());
-        boolean mine = "mine".equals(scope);
-        boolean has001 = has("ROLE-001");
-        boolean has002 = has("ROLE-002");
-        boolean has003 = has("ROLE-003");
-        if ("pending".equals(scope)) status = "PENDING";
-        if (mine) {
-            // mine 路径：保留原有逻辑（仓库内 OR）
-            UUID requester = has002 ? c.operatorId() : null;
-            java.util.List<Boolean> financeList = new java.util.ArrayList<>();
-            if (has001) financeList.add(Boolean.FALSE);
-            if (has003) financeList.add(Boolean.TRUE);
-            java.util.List<ApprovalDtos.ApprovalRequestResponse> items =
-                    repository.list(c.tenantId(), status, requester, financeList, true, offset, limit);
-            return new ApprovalDtos.ApprovalRequestPage(offset, limit,
-                    repository.count(c.tenantId(), status, requester, financeList, true), items);
-        }
+        return list(status, scope, null, null, null, offset, limit);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public ApprovalDtos.ApprovalRequestPage list(String status, String scope, LocalDate createdFrom,
+            LocalDate createdTo, String riskLevel, long offset, int limit) {
+        TenantContext c = context();
+        activate(c.tenantId(), c.communityId());
+        validateListFilters(createdFrom, createdTo, riskLevel);
+        String effectiveStatus = "pending".equals(scope) ? "PENDING" : status;
+        // 三种 scope 沿用相同的角色可见并集，pending 额外限定状态。
         ApprovalVisibilityScope visibleScope = visibleScope(c);
-        // 防止无审批读取角色传入空 OR 条件后退化成无范围查询。
         if (visibleScope.conditions().isEmpty()) {
-            return new ApprovalDtos.ApprovalRequestPage(offset, limit, 0, java.util.List.of());
+            return new ApprovalDtos.ApprovalRequestPage(offset, limit, 0, List.of(),
+                    new ApprovalDtos.ApprovalRiskCounts(0, 0, 0));
         }
-        java.util.List<ApprovalDtos.ApprovalRequestResponse> items =
-                repository.list(c.tenantId(), status, visibleScope.conditions(), visibleScope.parameters(), offset, limit);
-        return new ApprovalDtos.ApprovalRequestPage(offset, limit,
-                repository.count(c.tenantId(), status, visibleScope.conditions(), visibleScope.parameters()), items);
+        Instant from = createdFrom == null ? null : createdFrom.atStartOfDay(SHANGHAI).toInstant();
+        Instant before = createdTo == null ? null : createdTo.plusDays(1).atStartOfDay(SHANGHAI).toInstant();
+        var filter = new ApprovalRequestRepository.ReadFilter(c.tenantId(), c.communityId(), effectiveStatus,
+                from, before, riskLevel, visibleScope.conditions(), visibleScope.parameters());
+        var items = repository.list(filter, offset, limit);
+        var riskCounts = repository.countByRisk(filter);
+        return new ApprovalDtos.ApprovalRequestPage(offset, limit, riskCounts.total(), items, riskCounts);
+    }
+
+    private void validateListFilters(LocalDate createdFrom, LocalDate createdTo, String riskLevel) {
+        if ((createdFrom != null && (createdFrom.getYear() < 1 || createdFrom.getYear() > 9999))
+                || (createdTo != null && (createdTo.getYear() < 1 || createdTo.getYear() > 9999))) {
+            throw validation("提交日期年份必须在 0001 至 9999 之间");
+        }
+        if (createdFrom != null && createdTo != null && createdFrom.isAfter(createdTo)) {
+            throw validation("提交日期起点不得晚于终点");
+        }
+        if (riskLevel != null && !RISK_LEVELS.contains(riskLevel)) {
+            throw validation("风险等级必须为 L1、L2 或 L3");
+        }
     }
 
     /** 与审批待办列表共用可见范围，仅返回当前账号可读的 PENDING 项目数。 */
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, propagation = Propagation.NESTED)
     public long countVisiblePending() {
         TenantContext c = context();
         activate(c.tenantId(), c.communityId());
         ApprovalVisibilityScope visibleScope = visibleScope(c);
         if (visibleScope.conditions().isEmpty()) return 0;
-        return repository.count(c.tenantId(), "PENDING", visibleScope.conditions(), visibleScope.parameters());
+        return repository.count(new ApprovalRequestRepository.ReadFilter(c.tenantId(), c.communityId(), "PENDING",
+                null, null, null, visibleScope.conditions(), visibleScope.parameters()));
+    }
+
+    boolean hasVisiblePendingScope() {
+        return !visibleScope(context()).conditions().isEmpty();
     }
 
     private ApprovalVisibilityScope visibleScope(TenantContext context) {
@@ -265,6 +287,27 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
     public ApprovalDtos.ApprovalRequestResponse get(UUID id) {
         TenantContext c = context(); activate(c.tenantId(), c.communityId());
         return repository.find(c.tenantId(), id).filter(this::canRead).orElseThrow(this::notFound);
+    }
+
+    @Transactional(readOnly = true)
+    public ApprovalDtos.ApprovalActivityResponse activity(UUID id) {
+        TenantContext c = context();
+        activate(c.tenantId(), c.communityId());
+        var row = repository.findActivity(c.tenantId(), c.communityId(), id)
+                .filter(snapshot -> canRead(snapshot.requesterId(), snapshot.requiresRole003()))
+                .orElseThrow(this::notFound);
+        var created = new ApprovalDtos.ApprovalActivityEvent("CREATED", row.createdAt(), row.requesterName());
+        if ("PENDING".equals(row.status())) {
+            return new ApprovalDtos.ApprovalActivityResponse(List.of(created));
+        }
+        boolean system = "EXPIRED".equals(row.status()) || "INVALIDATED".equals(row.status());
+        Instant occurredAt = system ? row.updatedAt() : row.decidedAt();
+        if (occurredAt == null) {
+            return new ApprovalDtos.ApprovalActivityResponse(List.of(created));
+        }
+        var terminal = new ApprovalDtos.ApprovalActivityEvent(row.status(), occurredAt,
+                system ? null : row.decidedByName());
+        return new ApprovalDtos.ApprovalActivityResponse(List.of(created, terminal));
     }
 
     @Transactional(noRollbackFor = ApprovalExpiredException.class)
@@ -370,10 +413,13 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
         if (a.requiresRole003() ? !has("ROLE-003") : !has("ROLE-001")) throw forbidden();
     }
     private boolean canRead(ApprovalDtos.ApprovalRequestResponse a) {
+        return canRead(a.requesterId(), a.requiresRole003());
+    }
+    private boolean canRead(UUID requesterId, boolean requiresRole003) {
         TenantContext c = context();
-        if (has("ROLE-002") && c.operatorId().equals(a.requesterId())) return true;
-        if (has("ROLE-003") && a.requiresRole003()) return true;
-        if (has("ROLE-001") && !a.requiresRole003()) return true;
+        if (has("ROLE-002") && Objects.equals(c.operatorId(), requesterId)) return true;
+        if (has("ROLE-003") && requiresRole003) return true;
+        if (has("ROLE-001") && !requiresRole003) return true;
         return false;
     }
     private ApprovalActionContext actionContext(TenantContext c,

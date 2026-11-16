@@ -1,4 +1,4 @@
-"""Runtime 四个内部端点（步骤 5）。
+"""Runtime 内部端点（步骤 5）。
 
 审查修订第 7 条：Pydantic 入参/出参，serviceAuth 依赖，
 路由层不创建客户端/数据库连接，全部通过 Depends/lifespan 注入。
@@ -16,6 +16,10 @@ from runtime.models import (
     AgentRunResumeRequest,
     AgentRunState,
     ProblemDetails,
+    RuntimeOperationsSnapshot,
+    RuntimeOperationsSnapshotRequest,
+    RuntimeRunStatusRequest,
+    RuntimeRunStatusSnapshot,
 )
 from runtime.service import RuntimeService, RuntimeServiceError
 
@@ -43,6 +47,44 @@ def _problem_response(exc: RuntimeServiceError) -> JSONResponse:
         status_code=exc.status_code,
         content=problem.model_dump(exclude_none=True),
     )
+
+
+@router.post(
+    "/ops/snapshot",
+    operation_id="readRuntimeOperationsSnapshot",
+    response_model=RuntimeOperationsSnapshot,
+    summary="读取带签名作用域的 Runtime 运维快照",
+)
+def read_runtime_operations_snapshot(
+    request: Request, body: RuntimeOperationsSnapshotRequest
+) -> RuntimeOperationsSnapshot | JSONResponse:
+    """The shared router authenticates the signed body before this storage read."""
+    if request.headers.get("X-Service-Id") != "java-api":
+        return _problem_response(RuntimeServiceError("FORBIDDEN", "Java caller required", 403))
+    service = _get_runtime_service(request)
+    try:
+        return service.read_operations_snapshot(body)
+    except RuntimeServiceError as exc:
+        return _problem_response(exc)
+
+
+@router.post(
+    "/ops/run-status",
+    operation_id="readRuntimeRunStatus",
+    response_model=RuntimeRunStatusSnapshot,
+    summary="读取指定作用域的 Runtime Run 状态",
+)
+def read_runtime_run_status(
+    request: Request, body: RuntimeRunStatusRequest
+) -> RuntimeRunStatusSnapshot | JSONResponse:
+    """Check caller identity before reading the scoped Run metadata."""
+    if request.headers.get("X-Service-Id") != "java-api":
+        return _problem_response(RuntimeServiceError("FORBIDDEN", "Java caller required", 403))
+    service = _get_runtime_service(request)
+    try:
+        return service.read_run_status(body)
+    except RuntimeServiceError as exc:
+        return _problem_response(exc)
 
 
 @router.post(

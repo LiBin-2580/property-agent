@@ -9,18 +9,24 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { getDashboardSummary, listMyWorkItems, type DashboardSummary, type WorkItemResponse, type WorkItemStatus } from '@property-agent/api-client'
+import { exportDashboardBriefing, getDashboardSummary, listMyWorkItems, type DashboardSummary, type WorkItemResponse, type WorkItemStatus } from '@property-agent/api-client'
 import { useAuthStore } from '@/stores/auth'
 import { errorMessage } from '@/shared/api/errors'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
+import DashboardOperationsPanel from './DashboardOperationsPanel.vue'
+import { triggerCsvDownload } from './collection/collectionExport'
 
 const auth = useAuthStore()
 const router = useRouter()
 const loading = ref(false)
+const exportingBriefing = ref(false)
+const dashboardError = ref('')
 const dashboard = ref<DashboardSummary | null>(null)
 
 const displayName = computed(() => auth.user?.displayName || auth.user?.username || '物业人员')
 const roles = computed(() => (auth.user?.roles ?? []).join(' / '))
+const canReadApprovals = computed(() => auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003']))
+const canExportBriefing = computed(() => auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003', 'ROLE-004']))
 
 const summaryStats = computed(() => [
   { label: '我的待办', value: dashboard.value?.pendingWorkItems ?? '-', note: '需要跟进的工作项', tone: 'brand' as const, icon: 'document' as const },
@@ -29,7 +35,7 @@ const summaryStats = computed(() => [
   { label: '服务争议', value: dashboard.value?.activeDisputes ?? '-', note: '需要协调的事项', tone: 'success' as const, icon: 'chart' as const },
 ])
 
-const pausedAgents = computed(() => dashboard.value?.pausedAgents ?? [])
+const pausedAgents = computed(() => dashboard.value?.pausedAgents ?? null)
 
 const unavailableCount = computed(() => {
   // Count null metrics as unavailable
@@ -45,12 +51,17 @@ const unavailableCount = computed(() => {
 })
 
 async function loadDashboard() {
+  if (loading.value) return
   loading.value = true
+  dashboardError.value = ''
   try {
-    const { data } = await getDashboardSummary()
-    dashboard.value = data ?? null
+    const { data, error } = await getDashboardSummary()
+    if (error) throw error
+    if (!data) throw new Error('看板响应为空')
+    dashboard.value = data
   } catch (error) {
-    ElMessage.warning(errorMessage(error, '看板数据加载失败'))
+    dashboard.value = null
+    dashboardError.value = errorMessage(error, '看板数据加载失败')
   } finally {
     loading.value = false
   }
@@ -58,6 +69,29 @@ async function loadDashboard() {
 
 function goApprovals() {
   void router.push('/admin/approvals')
+}
+
+async function downloadBriefing() {
+  const actor = auth.user
+  if (!actor || !canExportBriefing.value || exportingBriefing.value) return
+  exportingBriefing.value = true
+  try {
+    const { data, response } = await exportDashboardBriefing({ parseAs: 'blob', throwOnError: true })
+    if (auth.user !== actor) return
+    if (!response.ok || !(data instanceof window.Blob) || data.size === 0
+      || !/^text\/csv(?:\s*;|$)/i.test(data.type)) {
+      ElMessage.error('服务器未返回可下载的 CSV 文件')
+      return
+    }
+    const disposition = response.headers.get('Content-Disposition')
+    const filename = disposition?.match(/filename="?(dashboard-briefing-\d{14}\.csv)"?(?:;|$)/i)?.[1]
+      ?? 'dashboard-briefing.csv'
+    triggerCsvDownload(data, filename)
+  } catch (error) {
+    if (auth.user === actor) ElMessage.error(errorMessage(error, '导出简报失败'))
+  } finally {
+    exportingBriefing.value = false
+  }
 }
 
 // 我的待办：按当前账号角色可见范围只读查询（P016-B02-C01，FR-OPS-004）。
@@ -144,16 +178,37 @@ onMounted(() => {
         <h1>工作台</h1>
         <p>欢迎回来，{{ displayName }}<span v-if="roles">（{{ roles }}）</span>。以下为核心运营指标与需要您处理的事项。</p>
       </div>
-      <span class="ai-status" aria-label="AI 服务状态正常">
-        <span class="ai-orb" aria-hidden="true" />
-        AI 服务已接入
-      </span>
+      <div class="dashboard-actions">
+        <span class="ai-status">
+          <span class="ai-orb" aria-hidden="true" />
+          AI 服务已接入
+        </span>
+        <el-button
+          v-if="canExportBriefing"
+          type="primary"
+          :loading="exportingBriefing"
+          @click="downloadBriefing"
+        >
+          导出简报
+        </el-button>
+      </div>
     </header>
 
     <PrototypeStatGrid :items="summaryStats" />
 
     <el-alert
-      v-if="unavailableCount > 0"
+      v-if="dashboardError"
+      title="看板摘要暂不可用"
+      type="warning"
+      show-icon
+      :closable="false"
+      class="unavailable-alert"
+    >
+      {{ dashboardError }}
+      <el-button link type="primary" @click="loadDashboard">重试看板</el-button>
+    </el-alert>
+    <el-alert
+      v-else-if="unavailableCount > 0"
       :title="`${unavailableCount} 项指标暂不可用`"
       description="部分看板数据查询失败，显示为 '-' 的指标暂不可用，不影响其他功能。"
       type="warning"
@@ -162,18 +217,22 @@ onMounted(() => {
       class="unavailable-alert"
     />
 
+    <DashboardOperationsPanel />
+
     <section class="dashboard-grid">
       <article class="dashboard-panel">
         <div class="panel-heading">
-          <h2>业务动态</h2>
-          <span class="panel-caption">Agent 运行与欠费情况</span>
+          <h2>Agent 暂停与欠费</h2>
         </div>
         <div class="dynamic-row">
           <div class="dynamic-block">
             <h3>暂停 Agent</h3>
-            <div v-if="!pausedAgents.length" class="compact-empty">
+            <div v-if="pausedAgents === null" class="compact-empty">
+              <span>{{ loading ? '正在加载暂停信息…' : '暂停信息暂不可用' }}</span>
+            </div>
+            <div v-else-if="!pausedAgents.length" class="compact-empty">
               <span class="empty-mark" aria-hidden="true">✓</span>
-              <span>当前没有暂停的 Agent 范围</span>
+              <span>当前可见范围暂无暂停记录</span>
             </div>
             <ul v-else class="pause-list">
               <li v-for="(item, index) in pausedAgents" :key="index">
@@ -199,7 +258,7 @@ onMounted(() => {
         </div>
       </article>
 
-      <article class="dashboard-panel">
+      <article v-if="canReadApprovals" class="dashboard-panel">
         <div class="panel-heading">
           <h2>待我审批</h2>
           <span class="panel-caption">L2 人工审批队列</span>
@@ -279,6 +338,14 @@ onMounted(() => {
 
 .page-path {
   font-size: var(--font-size-secondary);
+}
+
+.dashboard-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--spacing-2);
 }
 
 .ai-status {

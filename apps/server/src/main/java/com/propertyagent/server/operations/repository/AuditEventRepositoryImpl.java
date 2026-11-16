@@ -65,6 +65,14 @@ public class AuditEventRepositoryImpl implements AuditEventRepository {
 
     @Override
     @Transactional(readOnly = true)
+    public List<DashboardActivityRow> selectDashboardActivity(UUID tenantId, UUID communityId,
+                                                             List<DomainPredicate> domainPredicates,
+                                                             Instant from, Instant asOf) {
+        return mapper.selectDashboardActivity(tenantId, communityId, domainPredicates, from, asOf);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<AuditEvent> selectExportRows(UUID tenantId, UUID communityId, Instant from, Instant to,
                                              String businessDomain, String objectType, UUID objectId,
                                              String actorType, UUID actorId, String action, String riskLevel,

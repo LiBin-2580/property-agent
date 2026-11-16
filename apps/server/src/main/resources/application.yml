@@ -54,6 +54,11 @@ app:
   # Java → Agent Runtime 投递地址（M8 链路修复：与 AGENT_RUNTIME_PORT=8081 对齐）
   agent-runtime:
     url: ${AGENT_RUNTIME_URL:http://localhost:8081}
+  # 运维页面只读阈值，不触发通知或业务操作。
+  agent-ops:
+    failure-window-minutes: ${AGENT_OPS_FAILURE_WINDOW_MINUTES:15}
+    failure-count-threshold: ${AGENT_OPS_FAILURE_COUNT_THRESHOLD:3}
+    running-age-seconds: ${AGENT_OPS_RUNNING_AGE_SECONDS:60}
   # 对象存储（P003 决策 1，System Design §11.1）：私有 bucket，凭据走环境变量；
   # 默认 minioadmin/minioadmin 仅限本地/演示占位（与 compose root 凭证一致，
   # 同 seed-admin 先例），部署环境必须经环境变量覆盖

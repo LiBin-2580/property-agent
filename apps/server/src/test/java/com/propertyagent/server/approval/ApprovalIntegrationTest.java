@@ -10,17 +10,20 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
@@ -30,9 +33,14 @@ import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import com.propertyagent.server.shared.BusinessException;
 
 @SpringBootTest
+@AutoConfigureMockMvc
 @Testcontainers(disabledWithoutDocker = true)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class ApprovalIntegrationTest {
@@ -64,6 +72,7 @@ class ApprovalIntegrationTest {
     @Autowired WorkOrderApprovalCoordinationPort coordinator;
     @Autowired ApprovalExpireTaskHandler expireHandler;
     @Autowired JdbcTemplate jdbc;
+    @Autowired MockMvc mockMvc;
     private JdbcTemplate fixtureJdbc;
 
     @org.junit.jupiter.api.BeforeAll
@@ -231,7 +240,162 @@ class ApprovalIntegrationTest {
         auth.setDetails(new TenantContext(TENANT, COMMUNITY, UUID.randomUUID()));
         org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(auth);
         assertEquals(0, approvals.list(null, "pending", 0, 50).total());
+        assertEquals(0, approvals.list(null, "mine", 0, 50).total());
         assertEquals(0, approvals.countVisiblePending());
+    }
+
+    @Test
+    void dateAndRiskFiltersCountOnlyTheFullVisibleMatchBeforePaging() throws Exception {
+        UUID me = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        Instant start = Instant.parse("2026-09-14T16:00:00Z");
+        Instant end = Instant.parse("2026-09-15T16:00:00Z");
+        UUID foreignCommunity = UUID.randomUUID();
+        UUID foreignTenant = UUID.randomUUID();
+        UUID foreignTenantCommunity = UUID.randomUUID();
+        fixtureJdbc.update("INSERT INTO tenant (id, name) VALUES (?, '另一个租户')", foreignTenant);
+        fixtureJdbc.update("INSERT INTO community (id, tenant_id, name, status) VALUES (?, ?, '另一个小区', 'INACTIVE')",
+                foreignCommunity, TENANT);
+        fixtureJdbc.update("INSERT INTO community (id, tenant_id, name) VALUES (?, ?, '外部租户小区')",
+                foreignTenantCommunity, foreignTenant);
+        seedQueryApproval(TENANT, COMMUNITY, other, false, "L1", start);
+        UUID last = seedQueryApproval(TENANT, COMMUNITY, other, false, "L2", end.minusMillis(1));
+        UUID ownFinance = seedQueryApproval(TENANT, COMMUNITY, me, true, "L3", start.plusSeconds(5));
+        seedQueryApproval(TENANT, COMMUNITY, other, true, "L3", start.plusSeconds(6));
+        seedQueryApproval(TENANT, COMMUNITY, other, false, "L1", start.minusMillis(1));
+        seedQueryApproval(TENANT, COMMUNITY, other, false, "L2", end);
+        seedQueryApproval(TENANT, foreignCommunity, other, false, "L1", start.plusSeconds(5));
+        seedQueryApproval(foreignTenant, foreignTenantCommunity, other, false, "L1", start.plusSeconds(5));
+        var auth = queryActor(me, "ROLE-001", "ROLE-002");
+
+        mockMvc.perform(get("/api/v1/approval-requests").with(authentication(auth))
+                        .param("scope", "pending").param("status", "REJECTED")
+                        .param("createdFrom", "2026-09-15").param("createdTo", "2026-09-15").param("limit", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(last.toString()))
+                .andExpect(jsonPath("$.total").value(3))
+                .andExpect(jsonPath("$.riskCounts.L1").value(1))
+                .andExpect(jsonPath("$.riskCounts.L2").value(1))
+                .andExpect(jsonPath("$.riskCounts.L3").value(1));
+        mockMvc.perform(get("/api/v1/approval-requests").with(authentication(auth))
+                        .param("scope", "mine").param("createdFrom", "2026-09-15")
+                        .param("createdTo", "2026-09-15").param("riskLevel", "L3"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(ownFinance.toString()))
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.riskCounts.L1").value(0))
+                .andExpect(jsonPath("$.riskCounts.L2").value(0))
+                .andExpect(jsonPath("$.riskCounts.L3").value(1));
+        mockMvc.perform(get("/api/v1/approval-requests").with(authentication(auth))
+                        .param("createdFrom", "2026-09-15").param("createdTo", "2026-09-15").param("offset", "100"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(0))
+                .andExpect(jsonPath("$.total").value(3))
+                .andExpect(jsonPath("$.riskCounts.L3").value(1));
+    }
+
+    @Test
+    void invalidApprovalListFiltersReturnBadRequest() throws Exception {
+        var auth = queryActor(UUID.randomUUID(), "ROLE-001");
+        mockMvc.perform(get("/api/v1/approval-requests").with(authentication(auth))
+                        .param("createdFrom", "2026-09-16").param("createdTo", "2026-09-15"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        mockMvc.perform(get("/api/v1/approval-requests").with(authentication(auth)).param("riskLevel", "L4"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        mockMvc.perform(get("/api/v1/approval-requests").with(authentication(auth)).param("createdTo", "not-a-date"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void activityProjectsCreationAndPersistedTerminalFactsWithoutContextText() throws Exception {
+        UUID requester = UUID.randomUUID();
+        UUID human = coordinator.createAssignmentApproval(TENANT, COMMUNITY, UUID.randomUUID(), 1,
+                "snapshot", requester, "发起人", "内部原因", new WorkOrderAssignmentPayload(null, null, "payload"), null);
+        UUID system = coordinator.createAssignmentApproval(TENANT, COMMUNITY, UUID.randomUUID(), 1,
+                "snapshot", requester, "发起人", "内部原因", new WorkOrderAssignmentPayload(null, null, "payload"), null);
+        var auth = queryActor(requester, "ROLE-001");
+        mockMvc.perform(get("/api/v1/approval-requests/{id}/activity", human).with(authentication(auth)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].type").value("CREATED"))
+                .andExpect(jsonPath("$.items[0].actorName").value("发起人"));
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(auth);
+        var rejected = approvals.reject(human, "0", new ApprovalDtos.ApprovalDecisionRequest("保密批注", null));
+        mockMvc.perform(get("/api/v1/approval-requests/{id}/activity", human).with(authentication(auth)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].occurredAt").value(rejected.createdAt().toString()))
+                .andExpect(jsonPath("$.items[1].type").value("REJECTED"))
+                .andExpect(jsonPath("$.items[1].occurredAt").value(rejected.decidedAt().toString()))
+                .andExpect(jsonPath("$.items[1].actorName").value(rejected.decidedByName()))
+                .andExpect(jsonPath("$.items[1].comment").doesNotExist())
+                .andExpect(jsonPath("$.items[0].reason").doesNotExist());
+
+        fixtureJdbc.update("UPDATE approval_request SET created_at=now()-interval '2 minutes', "
+                + "expires_at=now()-interval '1 minute' WHERE id=?", system);
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(auth);
+        expireHandler.handle("{\"approvalRequestId\":\"" + system + "\"}");
+        Instant updatedAt = fixtureJdbc.queryForObject("SELECT updated_at FROM approval_request WHERE id=?",
+                Timestamp.class, system).toInstant();
+        mockMvc.perform(get("/api/v1/approval-requests/{id}/activity", system).with(authentication(auth)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[1].type").value("EXPIRED"))
+                .andExpect(jsonPath("$.items[1].occurredAt").value(updatedAt.toString()))
+                .andExpect(jsonPath("$.items[1].actorName").hasJsonPath())
+                .andExpect(jsonPath("$.items[1].actorName").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Test
+    void activityUsesDetailVisibilityForFinancialAndCrossCommunityRequests() throws Exception {
+        UUID me = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        UUID foreignCommunity = UUID.randomUUID();
+        fixtureJdbc.update("INSERT INTO community (id, tenant_id, name, status) VALUES (?, ?, '隔离小区', 'INACTIVE')",
+                foreignCommunity, TENANT);
+        Instant createdAt = Instant.parse("2026-09-15T03:00:00Z");
+        UUID otherFinance = seedQueryApproval(TENANT, COMMUNITY, other, true, "L2", createdAt);
+        UUID ownFinance = seedQueryApproval(TENANT, COMMUNITY, me, true, "L2", createdAt);
+        UUID foreignOwn = seedQueryApproval(TENANT, foreignCommunity, me, false, "L2", createdAt);
+
+        mockMvc.perform(get("/api/v1/approval-requests/{id}/activity", otherFinance)
+                        .with(authentication(queryActor(me, "ROLE-001", "ROLE-002"))))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/approval-requests/{id}/activity", foreignOwn)
+                        .with(authentication(queryActor(me, "ROLE-001", "ROLE-002", "ROLE-003"))))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/approval-requests/{id}/activity", ownFinance)
+                        .with(authentication(queryActor(me, "ROLE-002"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].type").value("CREATED"));
+        mockMvc.perform(get("/api/v1/approval-requests/{id}/activity", otherFinance)
+                        .with(authentication(queryActor(me, "ROLE-003"))))
+                .andExpect(status().isOk());
+    }
+
+    private UsernamePasswordAuthenticationToken queryActor(UUID operatorId, String... roles) {
+        var auth = new UsernamePasswordAuthenticationToken("approval-query-test", null,
+                java.util.Arrays.stream(roles).map(SimpleGrantedAuthority::new).toList());
+        auth.setDetails(new TenantContext(TENANT, COMMUNITY, operatorId));
+        return auth;
+    }
+
+    private UUID seedQueryApproval(UUID tenantId, UUID communityId, UUID requesterId, boolean finance,
+            String riskLevel, Instant createdAt) {
+        UUID id = UUID.randomUUID();
+        fixtureJdbc.update("""
+                INSERT INTO approval_request (
+                    id, tenant_id, community_id, action_type, target_type, target_id, target_summary,
+                    target_version, risk_level, requires_role003, requester_id, requester_name,
+                    reason, created_at, updated_at, expires_at
+                ) VALUES (?, ?, ?, ?, ?, ?, 'snapshot', 0, ?, ?, ?, '发起人', '测试审批', ?, ?, ?)
+                """, id, tenantId, communityId, finance ? "COLLECTION_RESUME" : "WORK_ORDER_ASSIGNMENT",
+                finance ? "collectionTask" : "workOrder", UUID.randomUUID(), riskLevel, finance, requesterId,
+                Timestamp.from(createdAt), Timestamp.from(createdAt), Timestamp.from(Instant.now().plusSeconds(86400)));
+        return id;
     }
 
     @org.junit.jupiter.api.AfterEach

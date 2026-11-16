@@ -7,6 +7,7 @@ import com.propertyagent.server.operations.dto.AuditEventStatisticsResponse;
 import com.propertyagent.server.operations.domain.AuditEvent;
 import com.propertyagent.server.operations.repository.AuditEventRepository;
 import com.propertyagent.server.operations.repository.AuditEventMonthlyCountRow;
+import com.propertyagent.server.operations.repository.AuditEventRepository.DashboardActivityRow;
 import com.propertyagent.server.operations.repository.AuditEventRepository.DomainPredicate;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
@@ -155,6 +156,13 @@ public class AuditEventQueryService {
                 .map(AuditEventResponse::fromEntity)
                 .toList();
         return new AuditEventPage(offset, limit, total, responses);
+    }
+
+    List<DashboardActivityRow> listDashboardActivity(TenantContext context, Instant from, Instant asOf) {
+        Set<String> roles = getRoles();
+        var predicates = buildDomainPredicates(roles.contains("ROLE-001"), roles, null, context.operatorId());
+        return auditEventRepository.selectDashboardActivity(
+                context.tenantId(), context.communityId(), predicates, from, asOf);
     }
 
     @Transactional(readOnly = true)

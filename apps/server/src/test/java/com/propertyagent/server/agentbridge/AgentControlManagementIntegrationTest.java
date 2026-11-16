@@ -3,6 +3,8 @@ package com.propertyagent.server.agentbridge;
 import com.propertyagent.server.agentbridge.api.AgentControlQueryService;
 import com.propertyagent.server.agentbridge.api.ScopeType;
 import com.propertyagent.server.agentbridge.application.ControlGate;
+import com.propertyagent.server.agentbridge.application.RuntimeClient;
+import com.propertyagent.server.agentbridge.application.RuntimeOperationsSnapshot;
 import com.propertyagent.server.agentbridge.application.ToolContext;
 import com.propertyagent.server.agentbridge.domain.AgentRun;
 import com.propertyagent.server.identity.api.CurrentActorService;
@@ -28,6 +30,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -36,9 +39,12 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -80,6 +86,9 @@ class AgentControlManagementIntegrationTest {
 
     @MockitoBean
     private CurrentActorService currentActorService;
+
+    @MockitoBean
+    private RuntimeClient runtimeClient;
 
     @Autowired
     private MockMvc mockMvc;
@@ -134,6 +143,55 @@ class AgentControlManagementIntegrationTest {
                         .header("X-Tenant-Id", "99999999-9999-9999-9999-999999999999"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.total").value(1)); // 仍然看到 Tenant A 的数据
+    }
+
+    @Test
+    void runtimeOverviewBindsSignedScopeToAuthenticationAndReturnsAlerts() throws Exception {
+        setContextAndMock("ROLE-002");
+        var types = List.of(RuntimeOperationsSnapshot.AgentType.CUSTOMER_SERVICE);
+        var days = IntStream.rangeClosed(10, 16)
+                .mapToObj(day -> new RuntimeOperationsSnapshot.DailyRun(LocalDate.of(2026, 11, day), 0L))
+                .toList();
+        when(runtimeClient.readRuntimeOperationsSnapshot(any())).thenReturn(new RuntimeOperationsSnapshot(
+                Instant.parse("2026-11-15T16:02:00Z"), types,
+                new RuntimeOperationsSnapshot.ActiveRuns(0L, 1L, 0L, 0L), days, 3L, 1L));
+
+        mockMvc.perform(get("/api/v1/agent-controls/runtime-overview")
+                        .with(authenticatedUser("ROLE-002"))
+                        .header("X-Tenant-Id", UUID.randomUUID().toString())
+                        .header("X-Community-Id", UUID.randomUUID().toString())
+                        .param("agentTypes", "WORK_ORDER"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.availability").value("AVAILABLE"))
+                .andExpect(jsonPath("$.snapshot.agentTypes[0]").value("CUSTOMER_SERVICE"))
+                .andExpect(jsonPath("$.snapshot.observedAt").value("2026-11-15T16:02:00Z"))
+                .andExpect(jsonPath("$.snapshot.dailyRuns[6].date").value("2026-11-16"))
+                .andExpect(jsonPath("$.alerts[0]").value("RECENT_FAILURE_LIMIT"))
+                .andExpect(jsonPath("$.alerts[1]").value("RUNNING_AGE_LIMIT"));
+        verify(runtimeClient).readRuntimeOperationsSnapshot(
+                new RuntimeOperationsSnapshot.Request(TENANT_A, COMMUNITY_A, types, 15, 60));
+    }
+
+    @Test
+    void runtimeOverviewReturnsExplicitNullSnapshotAndThresholdsOnUnavailableRuntime() throws Exception {
+        setContextAndMock("ROLE-003");
+
+        mockMvc.perform(get("/api/v1/agent-controls/runtime-overview").with(authenticatedUser("ROLE-003")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.availability").value("UNAVAILABLE"))
+                .andExpect(jsonPath("$.snapshot").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.thresholds.failureWindowMinutes").value(15))
+                .andExpect(jsonPath("$.thresholds.failureCountThreshold").value(3))
+                .andExpect(jsonPath("$.thresholds.runningAgeSeconds").value(60))
+                .andExpect(jsonPath("$.alerts[0]").value("RUNTIME_UNAVAILABLE"));
+    }
+
+    @Test
+    void runtimeOverviewRejectsRolesWithoutAgentControlAccess() throws Exception {
+        mockMvc.perform(get("/api/v1/agent-controls/runtime-overview").with(authenticatedUser("ROLE-004")))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(runtimeClient);
     }
 
     // ==================== 3-6. 角色权限矩阵 ====================

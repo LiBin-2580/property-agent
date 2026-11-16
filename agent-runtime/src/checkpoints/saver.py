@@ -16,6 +16,12 @@ from langgraph.checkpoint.postgres import PostgresSaver
 from psycopg import sql
 
 from checkpoints.config import CheckpointConfig
+from checkpoints.operations import (
+    RuntimeOperationsCounts,
+    RuntimeRunStatusRow,
+    read_operations_counts,
+    read_run_status,
+)
 from checkpoints.runtime_state import RUN_METADATA_KEY, RunMetadata
 
 logger = logging.getLogger("checkpoints.saver")
@@ -140,6 +146,27 @@ class CheckpointManager:
         self._saver = None
         logger.info("checkpoint_closed")
 
+    def read_operations_counts(
+        self,
+        *,
+        tenant_id: str,
+        community_id: str,
+        agent_types: list[str],
+        known_states: list[str],
+        failure_window_minutes: int,
+        running_age_seconds: int,
+    ) -> RuntimeOperationsCounts:
+        """Read only aggregate fields, independently of the graph writer connection."""
+        return read_operations_counts(
+            self._config.connection_string(),
+            tenant_id=tenant_id,
+            community_id=community_id,
+            agent_types=agent_types,
+            known_states=known_states,
+            failure_window_minutes=failure_window_minutes,
+            running_age_seconds=running_age_seconds,
+        )
+
     def save_run_metadata(
         self,
         agent_run_id: str,
@@ -171,6 +198,23 @@ class CheckpointManager:
 
         saver.put(config, checkpoint, checkpoint_metadata, {})  # type: ignore[arg-type]
         logger.info("save_run_metadata agent_run_id=%s", agent_run_id)
+
+    def read_run_status(
+        self,
+        *,
+        run_id: str,
+        tenant_id: str,
+        community_id: str,
+        agent_type: str,
+    ) -> RuntimeRunStatusRow | None:
+        """Read a Run status with one bounded, scoped metadata query."""
+        return read_run_status(
+            self._config.connection_string(),
+            run_id=run_id,
+            tenant_id=tenant_id,
+            community_id=community_id,
+            agent_type=agent_type,
+        )
 
     def load_run_metadata(self, agent_run_id: str) -> RunMetadata | None:
         """从 Checkpoint metadata dict 加载 Run metadata。"""

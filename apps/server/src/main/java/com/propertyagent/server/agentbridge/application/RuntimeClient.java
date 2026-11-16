@@ -1,25 +1,30 @@
 package com.propertyagent.server.agentbridge.application;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.propertyagent.server.agentbridge.domain.AgentRun;
+import com.propertyagent.server.operations.api.TaskRuntimeStatusPort;
 import com.propertyagent.server.shared.ServiceAuthSigner;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
+import java.time.DateTimeException;
+import java.time.Instant;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
  * Java → Runtime 的 HTTP 客户端（签名 + 超时 + 错误分类）。
  *
- * <p>submitAgentRun/getAgentRun/resumeAgentRun 三方法；
- * 连接+响应总时限 5 秒（ExecPlan §6 P006-M4-1b 步骤 1）；
+ * <p>连接+响应总时限 5 秒（ExecPlan §6 P006-M4-1b 步骤 1）；
  * 错误分类：{@link RuntimeUnavailableException}（瞬时，Dispatcher 退避）、
  * {@link RuntimeBusinessException}（业务，Dispatcher 置 FAILED）。</p>
  */
@@ -29,6 +34,11 @@ public class RuntimeClient {
     private static final Logger log = LoggerFactory.getLogger(RuntimeClient.class);
 
     private static final String SUBMIT_PATH = "/internal/runtime/runs";
+    private static final String OPERATIONS_SNAPSHOT_PATH = "/internal/runtime/ops/snapshot";
+    private static final String RUN_STATUS_PATH = "/internal/runtime/ops/run-status";
+    private static final int MAX_RUN_STATUS_BYTES = 4096;
+    private static final ObjectMapper RUN_STATUS_JSON = new ObjectMapper()
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     private static final int CONNECT_TIMEOUT_MS = 2000;
     private static final int READ_TIMEOUT_MS = 3000;
 
@@ -127,6 +137,70 @@ public class RuntimeClient {
             log.warn("runtime_unavailable operation=getAgentRun agentRunId={} error={}",
                     agentRunId, ex.getMessage());
             throw new RuntimeUnavailableException("getAgentRun failed: " + ex.getMessage(), ex);
+        }
+    }
+
+    /** 读取 Runtime 运维快照。双域与 Agent 类型包含在同一份签名正文中。 */
+    public RuntimeOperationsSnapshot readRuntimeOperationsSnapshot(RuntimeOperationsSnapshot.Request request) {
+        byte[] body = toJsonBytes(request);
+        Map<String, String> headers = signer.sign("POST", OPERATIONS_SNAPSHOT_PATH, body);
+        try {
+            return restClient.post()
+                    .uri(OPERATIONS_SNAPSHOT_PATH)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .headers(h -> h.setAll(headers))
+                    .body(body)
+                    .retrieve()
+                    .body(RuntimeOperationsSnapshot.class);
+        } catch (RestClientResponseException ex) {
+            log.warn("runtime_operations_snapshot_unavailable status={}", ex.getStatusCode().value());
+            throw new RuntimeUnavailableException("Runtime 运维快照暂不可用");
+        } catch (RestClientException ex) {
+            log.warn("runtime_operations_snapshot_unavailable errorType={}", ex.getClass().getSimpleName());
+            throw new RuntimeUnavailableException("Runtime 运维快照暂不可用");
+        }
+    }
+
+    /** 读取单个已授权 Run 的脱敏状态和时间。请求作用域由 Java 业务权限确定。 */
+    public Optional<TaskRuntimeStatusPort.Snapshot> readRuntimeRunStatus(TaskRuntimeStatusPort.ReadRequest request) {
+        byte[] body = toJsonBytes(request);
+        Map<String, String> headers = signer.sign("POST", RUN_STATUS_PATH, body);
+        try {
+            return restClient.post()
+                    .uri(RUN_STATUS_PATH)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .headers(h -> h.setAll(headers))
+                    .body(body)
+                    .exchange((outbound, inbound) -> {
+                        int status = inbound.getStatusCode().value();
+                        if (status != 200 && status != 404) {
+                            log.warn("runtime_run_status_unavailable status={}", status);
+                            throw new RuntimeUnavailableException("Runtime 运行状态暂不可用");
+                        }
+
+                        byte[] response = inbound.getBody().readNBytes(MAX_RUN_STATUS_BYTES + 1);
+                        if (response.length == 0 || response.length > MAX_RUN_STATUS_BYTES) {
+                            throw new RuntimeUnavailableException("Runtime 运行状态暂不可用");
+                        }
+                        var json = RUN_STATUS_JSON.readTree(response);
+                        if (json == null || !json.isObject()) {
+                            throw new RuntimeUnavailableException("Runtime 运行状态暂不可用");
+                        }
+                        if (status == 404 && "RUNTIME_RUN_NOT_FOUND".equals(json.path("code").asText())) {
+                            return Optional.empty();
+                        }
+                        if (status != 200 || json.size() != 4) {
+                            throw new RuntimeUnavailableException("Runtime 运行状态暂不可用");
+                        }
+                        return Optional.of(new TaskRuntimeStatusPort.Snapshot(
+                                TaskRuntimeStatusPort.RunStatus.valueOf(json.path("status").asText()),
+                                Instant.parse(json.path("createdAt").asText()),
+                                Instant.parse(json.path("updatedAt").asText()),
+                                Instant.parse(json.path("observedAt").asText())));
+                    });
+        } catch (RestClientException | IllegalArgumentException | DateTimeException ex) {
+            log.warn("runtime_run_status_unavailable errorType={}", ex.getClass().getSimpleName());
+            throw new RuntimeUnavailableException("Runtime 运行状态暂不可用");
         }
     }
 

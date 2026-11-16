@@ -33,11 +33,15 @@ public class OverdueWorkOrdersContributor implements DashboardMetricContributor 
     }
 
     @Override
+    public boolean isApplicable(DashboardContext context) {
+        return context.allowedDomains() == null
+                || context.allowedDomains().contains(AuditEventService.DOMAIN_WORK_ORDER);
+    }
+
+    @Override
     public DashboardMetricResult contribute(DashboardContext context) {
         try {
-            boolean canSee = context.allowedDomains() == null
-                    || context.allowedDomains().contains(AuditEventService.DOMAIN_WORK_ORDER);
-            if (!canSee) {
+            if (!isApplicable(context)) {
                 return DashboardMetricResult.success(0);
             }
 

@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.196
+version: 1.131.206
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-11-15
+last_updated: 2026-11-16
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - 当前焦点、阻塞和下一步
@@ -24,9 +24,9 @@ related_documents:
 
 ## 状态速览
 
-- **当前焦点：B05 统一验收（2026-11-15）**：Phase 6 关闭（PR #72）、`28` 关闭（PR #76）后，负责人当日确认 `31`/`15.c+29`/`16.d`/`14.f` 四项统一规则包并授权连续实施；四项已完成实施（V35～V37、TEST-BILL-31 11/11、解析器 10/10、TEST-COL-29 5/5、TEST-BILL-16D 9/9、TEST-COL-14F 2/2、TEST-WEB 增量 20/20）、全量 verify/verify:security 与独立差量 Review（首轮 1B/4M/12m 全部修复，复审 Blocking/Major=0，见 [实施Review](reviews/P016-B05-31-29-16d-14f/implementation-review.md)），**待负责人按 [验收清单](reviews/P016-B05-31-29-16d-14f/page-acceptance-checklist.md) 统一验收**（含两项治理确认：15.c/29 模板选择偏差、16.d 审批边界）。
-- **前置交付**：P016 B05 Phase 5 的 `27.c` 人工新建催缴任务已完成 Coding Readiness、Active 文档传播（PRD FR-COL-001 增补与 AC-054、Domain STATE-COL-001、Product Design PAGE-COL-001、OpenAPI、Quality、Traceability）、Migration V32、Java API、Vue 页面、自动化验证、独立 Review（1 Major + 7 Minor 全部处置，差量复审 PASS，Blocking/Major=0）与负责人 2026-10-18 功能/视觉验收（PASS）。合并前 `npm run verify`（Java 1066/1066、Web 51 文件 357/357、小程序 38 通过/4 项既有跳过、Python 130/130、迁移至 V32）、`verify:security` 与 27.c E2E 7/7 通过；PR #70 经远端 CI（统一验证 12m38s、安全扫描 23s）后已合并至 main（merge `29f1955`）。**27.c 已关闭，B05 Phase 5 正式关闭**；Phase 6 已于 2026-11-14 正式关闭（27.d/27.d-S1 经 PR #72 合并），详见上项。证据见 [P016 Roadmap](plans/active/P016-admin-api-implementation-roadmap.md)、[27.c 实施 Review](reviews/P016-B05-27c/implementation-review.md) 与 [验收清单](reviews/P016-B05-27c/page-acceptance-checklist.md)。上一子项 `27.b` 已通过 PR #69 合并（merge `87d4a33`）；16.c 已合并且 Phase 4 已关闭；15.b 人工沟通摘要仍留待 14.f。
-- **业务进度**：M1～M7 及 P009/P010/P011、P014 已归档；P016 B01～B04 已关闭。B05 Phase 1～6 已关闭，Phase 7 的 `28` 已关闭、`31` 未启动，Phase 8～9 未启动，Batch 尚未整体完成。B02/B04 于 2026-10-13 经核验并按负责人本轮指令收口；Deferred 不计交付，C05 页面功能验收未单独记录的限制保留。
+- **当前焦点：P016 B07 已正式关闭**。`01.a` 看板基线、`17` 简报导出、`01.c` 运营概览按序完成。2026-11-16 恢复 Docker Linux 引擎后，同一工作树快照的完整 `npm run verify` 在 WSL Linux 通过，`verify:security` 已通过。见 [P016 Roadmap](plans/active/P016-admin-api-implementation-roadmap.md#batch-b07--dashboard-与跨业务运营聚合)。
+- **前置交付**：P016 B05 Phase 5 的 `27.c` 人工新建催缴任务已完成 Coding Readiness、Active 文档传播（PRD FR-COL-001 增补与 AC-054、Domain STATE-COL-001、Product Design PAGE-COL-001、OpenAPI、Quality、Traceability）、Migration V32、Java API、Vue 页面、自动化验证、独立 Review（1 Major + 7 Minor 全部处置，差量复审 PASS，Blocking/Major=0）与负责人 2026-10-18 功能/视觉验收（PASS）。合并前 `npm run verify`（Java 1066/1066、Web 51 文件 357/357、小程序 38 通过/4 项既有跳过、Python 130/130、迁移至 V32）、`verify:security` 与 27.c E2E 7/7 通过；PR #70 经远端 CI（统一验证 12m38s、安全扫描 23s）后已合并至 main（merge `29f1955`）。**27.c 已关闭，B05 Phase 5 正式关闭**；Phase 6 已于 2026-11-14 正式关闭（27.d/27.d-S1 经 PR #72 合并），详见上项。证据见 [P016 Roadmap](plans/active/P016-admin-api-implementation-roadmap.md)、[27.c 实施 Review](reviews/P016-B05-27c/implementation-review.md) 与 [验收清单](reviews/P016-B05-27c/page-acceptance-checklist.md)。上一子项 `27.b` 已通过 PR #69 合并（merge `87d4a33`）；16.c 已合并且 Phase 4 已关闭；15.b 人工沟通摘要由 14.f 的摘要级方案承接。
+- **业务进度**：M1～M7 及 P009/P010/P011、P014 已归档；P016 B01～B05 已关闭。B05 Phase 7～9 四项经 PR #78 合入 `main`（`0d333a5`），2026-11-16 依据工程验收证据及用户确认按现有模板与调价审批口径收口，见 [统一验收清单](reviews/P016-B05-31-29-16d-14f/page-acceptance-checklist.md)。B02/B04 于 2026-10-13 经核验并按负责人本轮指令收口；Deferred 不计交付，C05 页面功能验收未单独记录的限制保留。
 - **当前阻塞与下一步**：见下两节；P012 范围、P013 正式证据和人工复验仍待处理。
 - **负责人**：李彬负责产品/架构/最终验收；曾旭辉负责纵向功能及独立 Review。具体任务归属见现有计划。
 
@@ -44,10 +44,9 @@ related_documents:
 
 ## 下一步
 
-1. **负责人对 B05 四项连续交付（31/15.c+29/16.d/14.f）做统一验收**（[验收清单](reviews/P016-B05-31-29-16d-14f/page-acceptance-checklist.md)）；验收通过并合并 PR 后 B05 Batch 整体关闭，`15.b` 中的人工沟通摘要由 14.f 摘要级承接。
-2. 确认 P012 移动端/三端最终范围，再安排相关实现；不恢复未获批准的 UI-8/9。
-3. 冻结11月5日安全/Agent修复候选，交集成验收对话运行最终完整门禁并核对manifest；通过后按授权决定提交/推送及维护方案采用。当前空接受递归扫描已通过，原五项例外未续期；七段正式微信录屏继续延期，不归档P013。
-4. 自然到期样本具备后补人工复验、录屏索引和签字；人工证据完成后安排 M9 容量、性能、eval、恢复演练与交付包。
+1. 确认 P012 移动端/三端最终范围，再安排相关实现；不恢复未获批准的 UI-8/9。
+2. 冻结11月5日安全/Agent修复候选，交集成验收对话运行最终完整门禁并核对manifest；通过后按授权决定提交/推送及维护方案采用。当前空接受递归扫描已通过，原五项例外未续期；七段正式微信录屏继续延期，不归档P013。
+3. 自然到期样本具备后补人工复验、录屏索引和签字；人工证据完成后安排 M9 容量、性能、eval、恢复演练与交付包。
 
 ## 活跃计划
 
@@ -56,7 +55,7 @@ related_documents:
 | P012 三端视觉范围与收口 | [P012 ExecPlan](plans/active/P012-trusted-ai-visual-system-migration.md) |
 | P013 小程序正式证据与发布前门禁 | [P013 ExecPlan](plans/active/P013-owner-repair-miniapp.md) |
 | P015 已确认的 Gap Review 基线 | [P015 基线](plans/active/P015-admin-api-gap-review.md)；Candidate 的现时实施状态查 P016 |
-| P016 Candidate/Batch/Phase、B02/B04 收口与 B05 Phase 1～7 及 Phase 8/9 四项实施完成、统一验收待负责人 | [P016 Roadmap](plans/active/P016-admin-api-implementation-roadmap.md) |
+| P016 批次进度与 B05～B07 收口记录 | [P016 Roadmap](plans/active/P016-admin-api-implementation-roadmap.md) |
 
 ## 接手提示
 

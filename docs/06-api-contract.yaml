@@ -1,13 +1,13 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.62
+  version: 1.1.67
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-11-14
+  last_updated: 2026-11-16
   last_reviewed: 2026-10-04
   source_of_truth_for:
     - HTTP API 字段与协议
@@ -22,7 +22,7 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.62
+  version: 1.1.67
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -3834,7 +3834,7 @@ paths:
       tags: [approvals]
       summary: L2 审批列表
       description: 待审批与历史（PAGE-AGT-001）；scope=pending 仅返回 PENDING 且当前账号可见的项目，按现有角色范围并集过滤；ROLE-002 可读取本人发起的审批（scope=mine）；财务领域
-        动作仅 ROLE-003 可审批，WORK_ORDER_ASSIGNMENT 仅 ROLE-001 可审批（FR-AGT-005）。
+        动作仅 ROLE-003 可审批，WORK_ORDER_ASSIGNMENT 仅 ROLE-001 可审批（FR-AGT-005）。日期基于提交时间的上海自然日，包含起止日。风险汇总采用与列表一致的权限和筛选，覆盖分页前的匹配集。
       x-roles: [ROLE-001, ROLE-002, ROLE-003]
       parameters:
         - { $ref: '#/components/parameters/OffsetParam' }
@@ -3849,6 +3849,18 @@ paths:
           schema:
             type: string
             enum: [pending, all, mine]
+        - name: createdFrom
+          in: query
+          description: 提交起始日期（上海时间，包含当日）
+          schema: { type: string, format: date }
+        - name: createdTo
+          in: query
+          description: 提交结束日期（上海时间，包含当日）
+          schema: { type: string, format: date }
+        - name: riskLevel
+          in: query
+          description: 按已记录的风险等级筛选
+          schema: { $ref: '#/components/schemas/RiskLevel' }
       responses:
         '200':
           description: 审批分页列表
@@ -3856,6 +3868,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApprovalRequestPage'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /approval-requests/{requestId}:
     get:
@@ -3873,6 +3886,25 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApprovalRequestResponse'
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /approval-requests/{requestId}/activity:
+    get:
+      operationId: getApprovalActivity
+      tags: [approvals]
+      summary: 审批事项动态
+      description: 按与详情相同的可见规则，返回该申请的创建与当前终态事实。按时间正序排列。系统过期或失效不归因于人工操作。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/ApprovalRequestIdParam' }
+      responses:
+        '200':
+          description: 可见审批的动态
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApprovalActivityResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
         '404': { $ref: '#/components/responses/ProblemResponse' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /approval-requests/{requestId}/approve:
@@ -4006,6 +4038,26 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AgentControlPage'
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /agent-controls/runtime-overview:
+    get:
+      operationId: getAgentRuntimeOverview
+      tags: [agent-controls]
+      summary: 查询 Agent Runtime 运维概览
+      description: >-
+        读取 Runtime 当前记录的状态及近七个上海自然日的运行趋势，返回服务端阈值告警。
+        可信会话确定租户、小区和 Agent 类型。经理可见客服、工单、催缴 Agent；
+        客服仅见客服 Agent，财务仅见催缴 Agent，多角色取并集。
+        Runtime 不可用时返回 UNAVAILABLE 和空快照，告警仅在运维页显示。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      responses:
+        '200':
+          description: 运维概览或 Runtime 暂不可用
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentRuntimeOverview' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /agent-controls/pause:
     post:
@@ -4266,6 +4318,50 @@ paths:
               schema:
                 $ref: '#/components/schemas/DashboardSummary'
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /dashboard/summary/export:
+    post:
+      operationId: exportDashboardBriefing
+      tags: [dashboard]
+      summary: 导出当前账号的看板简报
+      description: >-
+        按看板摘要的现有角色和可信作用域生成 CSV 时点快照，不接受自定义范围。
+        列为生成时间（上海时间）、指标、数值、状态。仅导出当前待办、超时工单、当前账号待审批、
+        服务争议、暂停范围数量、欠费账单笔数和欠费金额中当前账号适用的指标。
+        无权查询的指标省略，有权但不可用的指标数值留空，状态标为不可用。
+        审计成功后返回附件。附件不含对象 ID、暂停原因、错误详情或记录明细。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003, ROLE-004]
+      responses:
+        '200':
+          description: 已审计的 UTF-8 CSV 简报
+          headers:
+            Content-Disposition: { schema: { type: string }, description: attachment 下载文件名 }
+            Cache-Control: { schema: { type: string }, description: 不缓存个人作用域简报 }
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '500': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /dashboard/operations:
+    get:
+      operationId: getDashboardOperations
+      tags: [dashboard]
+      summary: 当前账号的运营状态、事实摘要与近期动态
+      description: >-
+        使用可信账号和当前小区。事实摘要沿用看板指标的既有角色范围，省略不适用项，查询失败项的 count 为 null。
+        运营状态基于可见的超时工单、服务争议与暂停范围数量。动态按现有审计权限裁剪，取上海当天截至 asOf 的最近
+        12 条白名单成功动作，按事件时间和事件 ID 倒序。仅包含动作类型和时间，查询失败时标为不可用。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003, ROLE-004]
+      responses:
+        '200':
+          description: 当前账号的只读运营聚合
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardOperations'
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
   /audit-events:
     get:
       operationId: listAuditEvents
@@ -4686,6 +4782,27 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TaskResponse'
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /tasks/{taskId}/runtime-status:
+    get:
+      operationId: getTaskRuntimeStatus
+      tags: [tasks]
+      summary: 查看可见 Agent Run 的 Runtime 状态
+      description: >-
+        管理端角色门禁和既有 AGENT_RUN 任务详情的对象级可见性均须通过。
+        仅返回 Runtime 状态及时间戳，Runtime 尚未登记时返回 NOT_RECORDED，读取失败时返回 UNAVAILABLE。
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      parameters:
+        - { $ref: '#/components/parameters/TaskIdParam' }
+      responses:
+        '200':
+          description: 已授权运行的状态读取结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TaskRuntimeStatusResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
         '404': { $ref: '#/components/responses/ProblemResponse' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /files/{fileId}:
@@ -5121,6 +5238,125 @@ paths:
               schema:
                 $ref: '#/components/schemas/ToolResult'
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /internal/runtime/ops/snapshot:
+    post:
+      operationId: readRuntimeOperationsSnapshot
+      tags: [agent-runtime]
+      x-internal: true
+      summary: 读取带签名作用域的 Runtime 运维快照
+      description: Java 在 HMAC 签名请求体中提供可信租户、小区、可见类型与阈值时间参数。读取 Checkpoint 中的 Runtime 最新运行元数据，仅返回聚合值。
+      security:
+        - serviceAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RuntimeOperationsSnapshotRequest' }
+      responses:
+        '200':
+          description: Runtime 运维聚合
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RuntimeOperationsSnapshot' }
+        '401':
+          description: 服务签名校验失败
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [detail]
+                properties:
+                  detail:
+                    type: object
+                    required: [code]
+                    properties:
+                      code: { type: string, const: UNAUTHENTICATED }
+        '403':
+          description: 调用方不是 Java API
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '422': { description: 快照请求体或作用域范围无效 }
+        '503':
+          description: Checkpoint 尚未就绪或运行元数据不可读取
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ProblemDetails'
+                  - type: object
+                    required: [detail]
+                    properties:
+                      detail:
+                        type: object
+                        required: [code]
+                        properties:
+                          code: { type: string, const: CHECKPOINT_UNAVAILABLE }
+  /internal/runtime/ops/run-status:
+    post:
+      operationId: readRuntimeRunStatus
+      tags: [agent-runtime]
+      x-internal: true
+      summary: 读取指定作用域的单个 Runtime Run 状态
+      description: Java 用签名请求体提供已授权的 Run ID、租户、小区和 Agent 类型。Runtime 仅从匹配的最新 Run 元数据读取状态和时间戳。
+      security:
+        - serviceAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RuntimeRunStatusRequest' }
+      responses:
+        '200':
+          description: 运行状态及时间戳
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RuntimeRunStatusSnapshot' }
+        '401':
+          description: 服务签名无效
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [detail]
+                properties:
+                  detail:
+                    type: object
+                    required: [code]
+                    properties:
+                      code: { type: string, const: UNAUTHENTICATED }
+        '403':
+          description: 调用方不是 Java API
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '404':
+          description: Runtime 中不存在该作用域内的运行
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ProblemDetails'
+                  - type: object
+                    required: [code]
+                    properties:
+                      code: { type: string, const: RUNTIME_RUN_NOT_FOUND }
+        '422': { description: 请求体不符合契约 }
+        '503':
+          description: Checkpoint 未就绪或读取失败
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ProblemDetails'
+                  - type: object
+                    required: [detail]
+                    properties:
+                      detail:
+                        type: object
+                        required: [code]
+                        properties:
+                          code: { type: string, const: CHECKPOINT_UNAVAILABLE }
   /internal/runtime/runs:
     post:
       operationId: submitAgentRun
@@ -5425,6 +5661,103 @@ components:
           schema:
             $ref: '#/components/schemas/ProblemDetails'
   schemas:
+    RuntimeRunStatusRequest:
+      type: object
+      additionalProperties: false
+      required: [runId, tenantId, communityId, agentType]
+      properties:
+        runId: { type: string, format: uuid }
+        tenantId: { type: string, format: uuid }
+        communityId: { type: string, format: uuid }
+        agentType: { type: string, enum: [CUSTOMER_SERVICE, WORK_ORDER, COLLECTION, ORCHESTRATOR] }
+    RuntimeRunStatusSnapshot:
+      type: object
+      additionalProperties: false
+      required: [status, createdAt, updatedAt, observedAt]
+      properties:
+        status: { $ref: '#/components/schemas/AgentRunState' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        observedAt: { type: string, format: date-time }
+    TaskRuntimeStatusResponse:
+      type: object
+      required: [availability, snapshot]
+      properties:
+        availability: { type: string, enum: [AVAILABLE, NOT_RECORDED, UNAVAILABLE] }
+        snapshot:
+          oneOf:
+            - $ref: '#/components/schemas/RuntimeRunStatusSnapshot'
+            - type: 'null'
+    RuntimeOperationsAgentType:
+      type: string
+      enum: [CUSTOMER_SERVICE, WORK_ORDER, COLLECTION]
+    RuntimeOperationsSnapshotRequest:
+      type: object
+      additionalProperties: false
+      required: [tenantId, communityId, agentTypes, failureWindowMinutes, runningAgeSeconds]
+      properties:
+        tenantId: { type: string, format: uuid }
+        communityId: { type: string, format: uuid }
+        agentTypes:
+          type: array
+          minItems: 1
+          maxItems: 3
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/RuntimeOperationsAgentType' }
+        failureWindowMinutes: { type: integer, minimum: 1, maximum: 1440 }
+        runningAgeSeconds: { type: integer, minimum: 1, maximum: 86400 }
+    RuntimeOperationsSnapshot:
+      type: object
+      required: [observedAt, agentTypes, activeRuns, dailyRuns, recentFailures, longRunning]
+      properties:
+        observedAt: { type: string, format: date-time }
+        agentTypes:
+          type: array
+          minItems: 1
+          maxItems: 3
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/RuntimeOperationsAgentType' }
+        activeRuns:
+          type: object
+          required: [queued, running, waitingApproval, waitingHuman]
+          properties:
+            queued: { type: integer, format: int64, minimum: 0 }
+            running: { type: integer, format: int64, minimum: 0 }
+            waitingApproval: { type: integer, format: int64, minimum: 0 }
+            waitingHuman: { type: integer, format: int64, minimum: 0 }
+        dailyRuns:
+          type: array
+          minItems: 7
+          maxItems: 7
+          description: 最近七个上海自然日（含当天），按创建时间计数，日期正序，空日补零。
+          items:
+            type: object
+            required: [date, count]
+            properties:
+              date: { type: string, format: date }
+              count: { type: integer, format: int64, minimum: 0 }
+        recentFailures: { type: integer, format: int64, minimum: 0, description: 窗口内进入 FAILED 的运行数量 }
+        longRunning: { type: integer, format: int64, minimum: 0, description: 最近一次进入 RUNNING 已达到时长阈值的当前 RUNNING 数量 }
+    AgentRuntimeOverview:
+      type: object
+      required: [availability, thresholds, snapshot, alerts]
+      properties:
+        availability: { type: string, enum: [AVAILABLE, UNAVAILABLE] }
+        thresholds:
+          type: object
+          required: [failureWindowMinutes, failureCountThreshold, runningAgeSeconds]
+          properties:
+            failureWindowMinutes: { type: integer, minimum: 1, maximum: 1440, default: 15 }
+            failureCountThreshold: { type: integer, minimum: 1, default: 3 }
+            runningAgeSeconds: { type: integer, minimum: 1, maximum: 86400, default: 60 }
+        snapshot:
+          oneOf:
+            - $ref: '#/components/schemas/RuntimeOperationsSnapshot'
+            - type: 'null'
+        alerts:
+          type: array
+          uniqueItems: true
+          items: { type: string, enum: [RUNTIME_UNAVAILABLE, RECENT_FAILURE_LIMIT, RUNNING_AGE_LIMIT] }
     Role:
       type: string
       enum: [ROLE-001, ROLE-002, ROLE-003, ROLE-004, ROLE-005]
@@ -7587,11 +7920,33 @@ components:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
         - type: object
-          required: [items]
+          required: [items, riskCounts]
           properties:
             items:
               type: array
               items: { $ref: '#/components/schemas/ApprovalRequestResponse' }
+            riskCounts:
+              type: object
+              required: [L1, L2, L3]
+              properties:
+                L1: { type: integer, format: int64, minimum: 0 }
+                L2: { type: integer, format: int64, minimum: 0 }
+                L3: { type: integer, format: int64, minimum: 0 }
+    ApprovalActivityResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 2
+          items: { $ref: '#/components/schemas/ApprovalActivityEvent' }
+    ApprovalActivityEvent:
+      type: object
+      required: [type, occurredAt, actorName]
+      properties:
+        type: { type: string, enum: [CREATED, APPROVED, REJECTED, RETURNED, WITHDRAWN, EXPIRED, INVALIDATED] }
+        occurredAt: { type: string, format: date-time }
+        actorName: { type: [string, 'null'], description: 已记录的操作者显示名，系统终态为空 }
     ApprovalDecisionRequest:
       type: object
       required: [comment]
@@ -7740,6 +8095,49 @@ components:
             items:
               type: array
               items: { $ref: '#/components/schemas/WorkItemResponse' }
+    DashboardOperations:
+      type: object
+      required: [asOf, health, facts, activity]
+      properties:
+        asOf: { type: string, format: date-time }
+        health:
+          type: string
+          enum: [ATTENTION, NO_ALERT, UNAVAILABLE]
+        facts:
+          type: array
+          items:
+            type: object
+            required: [metric, count]
+            properties:
+              metric:
+                type: string
+                enum: [PENDING_WORK_ITEMS, OVERDUE_WORK_ORDERS, PENDING_APPROVALS, ACTIVE_DISPUTES, PAUSED_AGENTS, ARREARS_BILLS]
+              count: { type: [integer, 'null'], minimum: 0 }
+        activity:
+          type: object
+          required: [status, items]
+          properties:
+            status: { type: string, enum: [AVAILABLE, UNAVAILABLE] }
+            items:
+              type: array
+              maxItems: 12
+              items:
+                type: object
+                required: [type, occurredAt]
+                properties:
+                  type:
+                    type: string
+                    enum:
+                      - STAFF_CONVERSATION_CREATED
+                      - CONVERSATION_WORK_ORDER_CREATED
+                      - BATCH_WORK_ORDER_ASSIGNED
+                      - CHARGE_STANDARDS_IMPORTED
+                      - CHARGE_STANDARD_ADJUSTED
+                      - COLLECTION_TASK_CREATED
+                      - COLLECTION_REMINDER_BATCH_COMPLETED
+                      - AGENT_CONTROL_PAUSED
+                      - AGENT_CONTROL_RESUMED
+                  occurredAt: { type: string, format: date-time }
     DashboardSummary:
       type: object
       required: [pendingWorkItems, pendingApprovals, arrearsSummary, unavailableMetrics]

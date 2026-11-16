@@ -4,6 +4,98 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}/api/v1` | (string & {});
 };
 
+export type RuntimeRunStatusRequest = {
+    runId: string;
+    tenantId: string;
+    communityId: string;
+    agentType: 'CUSTOMER_SERVICE' | 'WORK_ORDER' | 'COLLECTION' | 'ORCHESTRATOR';
+};
+
+export type RuntimeRunStatusSnapshot = {
+    status: AgentRunState;
+    createdAt: string;
+    updatedAt: string;
+    observedAt: string;
+};
+
+export type TaskRuntimeStatusResponse = {
+    availability: 'AVAILABLE' | 'NOT_RECORDED' | 'UNAVAILABLE';
+    snapshot: RuntimeRunStatusSnapshot | null;
+};
+
+export type RuntimeOperationsAgentType = 'CUSTOMER_SERVICE' | 'WORK_ORDER' | 'COLLECTION';
+
+export type RuntimeOperationsSnapshotRequest = {
+    tenantId: string;
+    communityId: string;
+    agentTypes: Array<RuntimeOperationsAgentType>;
+    failureWindowMinutes: number;
+    runningAgeSeconds: number;
+};
+
+export type RuntimeOperationsSnapshot = {
+    observedAt: string;
+    agentTypes: Array<RuntimeOperationsAgentType>;
+    activeRuns: {
+        queued: number;
+        running: number;
+        waitingApproval: number;
+        waitingHuman: number;
+    };
+    /**
+     * 最近七个上海自然日（含当天），按创建时间计数，日期正序，空日补零。
+     */
+    dailyRuns: [
+        {
+            date: string;
+            count: number;
+        },
+        {
+            date: string;
+            count: number;
+        },
+        {
+            date: string;
+            count: number;
+        },
+        {
+            date: string;
+            count: number;
+        },
+        {
+            date: string;
+            count: number;
+        },
+        {
+            date: string;
+            count: number;
+        },
+        {
+            date: string;
+            count: number;
+        }
+    ];
+    /**
+     * 窗口内进入 FAILED 的运行数量
+     */
+    recentFailures: number;
+    /**
+     * 最近一次进入 RUNNING 已达到时长阈值的当前 RUNNING 数量
+     */
+    longRunning: number;
+};
+
+export type AgentRuntimeOverview = {
+    availability: 'AVAILABLE' | 'UNAVAILABLE';
+    thresholds: {
+        failureWindowMinutes: number;
+        failureCountThreshold: number;
+        runningAgeSeconds: number;
+    };
+    snapshot: RuntimeOperationsSnapshot | null;
+    alerts: Array<'RUNTIME_UNAVAILABLE' | 'RECENT_FAILURE_LIMIT' | 'RUNNING_AGE_LIMIT'>;
+};
+
 export type Role = 'ROLE-001' | 'ROLE-002' | 'ROLE-003' | 'ROLE-004' | 'ROLE-005';
 
 export type AccountStatus = 'ACTIVE' | 'DISABLED';
@@ -2059,6 +2151,24 @@ export type ApprovalRequestResponse = {
 
 export type ApprovalRequestPage = PageInfo & {
     items: Array<ApprovalRequestResponse>;
+    riskCounts: {
+        L1: number;
+        L2: number;
+        L3: number;
+    };
+};
+
+export type ApprovalActivityResponse = {
+    items: Array<ApprovalActivityEvent>;
+};
+
+export type ApprovalActivityEvent = {
+    type: 'CREATED' | 'APPROVED' | 'REJECTED' | 'RETURNED' | 'WITHDRAWN' | 'EXPIRED' | 'INVALIDATED';
+    occurredAt: string;
+    /**
+     * 已记录的操作者显示名，系统终态为空
+     */
+    actorName: string | null;
 };
 
 export type ApprovalDecisionRequest = {
@@ -2219,6 +2329,22 @@ export type WorkItemResponse = {
 
 export type WorkItemPage = PageInfo & {
     items: Array<WorkItemResponse>;
+};
+
+export type DashboardOperations = {
+    asOf: string;
+    health: 'ATTENTION' | 'NO_ALERT' | 'UNAVAILABLE';
+    facts: Array<{
+        metric: 'PENDING_WORK_ITEMS' | 'OVERDUE_WORK_ORDERS' | 'PENDING_APPROVALS' | 'ACTIVE_DISPUTES' | 'PAUSED_AGENTS' | 'ARREARS_BILLS';
+        count: number | null;
+    }>;
+    activity: {
+        status: 'AVAILABLE' | 'UNAVAILABLE';
+        items: Array<{
+            type: 'STAFF_CONVERSATION_CREATED' | 'CONVERSATION_WORK_ORDER_CREATED' | 'BATCH_WORK_ORDER_ASSIGNED' | 'CHARGE_STANDARDS_IMPORTED' | 'CHARGE_STANDARD_ADJUSTED' | 'COLLECTION_TASK_CREATED' | 'COLLECTION_REMINDER_BATCH_COMPLETED' | 'AGENT_CONTROL_PAUSED' | 'AGENT_CONTROL_RESUMED';
+            occurredAt: string;
+        }>;
+    };
 };
 
 export type DashboardSummary = {
@@ -8085,11 +8211,27 @@ export type ListApprovalRequestsData = {
          * pending=只看当前账号可见的 PENDING 项目；mine=只看可审批或本人发起
          */
         scope?: 'pending' | 'all' | 'mine';
+        /**
+         * 提交起始日期（上海时间，包含当日）
+         */
+        createdFrom?: string;
+        /**
+         * 提交结束日期（上海时间，包含当日）
+         */
+        createdTo?: string;
+        /**
+         * 按已记录的风险等级筛选
+         */
+        riskLevel?: RiskLevel;
     };
     url: '/approval-requests';
 };
 
 export type ListApprovalRequestsErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
     /**
      * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
      */
@@ -8137,6 +8279,45 @@ export type GetApprovalRequestResponses = {
 };
 
 export type GetApprovalRequestResponse = GetApprovalRequestResponses[keyof GetApprovalRequestResponses];
+
+export type GetApprovalActivityData = {
+    body?: never;
+    path: {
+        requestId: string;
+    };
+    query?: never;
+    url: '/approval-requests/{requestId}/activity';
+};
+
+export type GetApprovalActivityErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetApprovalActivityError = GetApprovalActivityErrors[keyof GetApprovalActivityErrors];
+
+export type GetApprovalActivityResponses = {
+    /**
+     * 可见审批的动态
+     */
+    200: ApprovalActivityResponse;
+};
+
+export type GetApprovalActivityResponse = GetApprovalActivityResponses[keyof GetApprovalActivityResponses];
 
 export type ApproveApprovalRequestData = {
     body: ApprovalDecisionRequest;
@@ -8320,6 +8501,39 @@ export type ListAgentControlsResponses = {
 };
 
 export type ListAgentControlsResponse = ListAgentControlsResponses[keyof ListAgentControlsResponses];
+
+export type GetAgentRuntimeOverviewData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/agent-controls/runtime-overview';
+};
+
+export type GetAgentRuntimeOverviewErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetAgentRuntimeOverviewError = GetAgentRuntimeOverviewErrors[keyof GetAgentRuntimeOverviewErrors];
+
+export type GetAgentRuntimeOverviewResponses = {
+    /**
+     * 运维概览或 Runtime 暂不可用
+     */
+    200: AgentRuntimeOverview;
+};
+
+export type GetAgentRuntimeOverviewResponse = GetAgentRuntimeOverviewResponses[keyof GetAgentRuntimeOverviewResponses];
 
 export type PauseAgentControlData = {
     body: AgentControlPauseRequest;
@@ -8601,6 +8815,72 @@ export type GetDashboardSummaryResponses = {
 };
 
 export type GetDashboardSummaryResponse = GetDashboardSummaryResponses[keyof GetDashboardSummaryResponses];
+
+export type ExportDashboardBriefingData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/dashboard/summary/export';
+};
+
+export type ExportDashboardBriefingErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    500: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ExportDashboardBriefingError = ExportDashboardBriefingErrors[keyof ExportDashboardBriefingErrors];
+
+export type ExportDashboardBriefingResponses = {
+    /**
+     * 已审计的 UTF-8 CSV 简报
+     */
+    200: Blob | File;
+};
+
+export type ExportDashboardBriefingResponse = ExportDashboardBriefingResponses[keyof ExportDashboardBriefingResponses];
+
+export type GetDashboardOperationsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/dashboard/operations';
+};
+
+export type GetDashboardOperationsErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+};
+
+export type GetDashboardOperationsError = GetDashboardOperationsErrors[keyof GetDashboardOperationsErrors];
+
+export type GetDashboardOperationsResponses = {
+    /**
+     * 当前账号的只读运营聚合
+     */
+    200: DashboardOperations;
+};
+
+export type GetDashboardOperationsResponse = GetDashboardOperationsResponses[keyof GetDashboardOperationsResponses];
 
 export type ListAuditEventsData = {
     body?: never;
@@ -9195,6 +9475,45 @@ export type GetTaskResponses = {
 
 export type GetTaskResponse = GetTaskResponses[keyof GetTaskResponses];
 
+export type GetTaskRuntimeStatusData = {
+    body?: never;
+    path: {
+        taskId: string;
+    };
+    query?: never;
+    url: '/tasks/{taskId}/runtime-status';
+};
+
+export type GetTaskRuntimeStatusErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetTaskRuntimeStatusError = GetTaskRuntimeStatusErrors[keyof GetTaskRuntimeStatusErrors];
+
+export type GetTaskRuntimeStatusResponses = {
+    /**
+     * 已授权运行的状态读取结果
+     */
+    200: TaskRuntimeStatusResponse;
+};
+
+export type GetTaskRuntimeStatusResponse = GetTaskRuntimeStatusResponses[keyof GetTaskRuntimeStatusResponses];
+
 export type DownloadFileData = {
     body?: never;
     path: {
@@ -9745,6 +10064,102 @@ export type AgentCreateWorkItemResponses = {
 };
 
 export type AgentCreateWorkItemResponse = AgentCreateWorkItemResponses[keyof AgentCreateWorkItemResponses];
+
+export type ReadRuntimeOperationsSnapshotData = {
+    body: RuntimeOperationsSnapshotRequest;
+    path?: never;
+    query?: never;
+    url: '/internal/runtime/ops/snapshot';
+};
+
+export type ReadRuntimeOperationsSnapshotErrors = {
+    /**
+     * 服务签名校验失败
+     */
+    401: {
+        detail: {
+            code: 'UNAUTHENTICATED';
+        };
+    };
+    /**
+     * 调用方不是 Java API
+     */
+    403: ProblemDetails;
+    /**
+     * 快照请求体或作用域范围无效
+     */
+    422: unknown;
+    /**
+     * Checkpoint 尚未就绪或运行元数据不可读取
+     */
+    503: ProblemDetails | {
+        detail: {
+            code: 'CHECKPOINT_UNAVAILABLE';
+        };
+    };
+};
+
+export type ReadRuntimeOperationsSnapshotError = ReadRuntimeOperationsSnapshotErrors[keyof ReadRuntimeOperationsSnapshotErrors];
+
+export type ReadRuntimeOperationsSnapshotResponses = {
+    /**
+     * Runtime 运维聚合
+     */
+    200: RuntimeOperationsSnapshot;
+};
+
+export type ReadRuntimeOperationsSnapshotResponse = ReadRuntimeOperationsSnapshotResponses[keyof ReadRuntimeOperationsSnapshotResponses];
+
+export type ReadRuntimeRunStatusData = {
+    body: RuntimeRunStatusRequest;
+    path?: never;
+    query?: never;
+    url: '/internal/runtime/ops/run-status';
+};
+
+export type ReadRuntimeRunStatusErrors = {
+    /**
+     * 服务签名无效
+     */
+    401: {
+        detail: {
+            code: 'UNAUTHENTICATED';
+        };
+    };
+    /**
+     * 调用方不是 Java API
+     */
+    403: ProblemDetails;
+    /**
+     * Runtime 中不存在该作用域内的运行
+     */
+    404: ProblemDetails & {
+        code: 'RUNTIME_RUN_NOT_FOUND';
+    };
+    /**
+     * 请求体不符合契约
+     */
+    422: unknown;
+    /**
+     * Checkpoint 未就绪或读取失败
+     */
+    503: ProblemDetails | {
+        detail: {
+            code: 'CHECKPOINT_UNAVAILABLE';
+        };
+    };
+};
+
+export type ReadRuntimeRunStatusError = ReadRuntimeRunStatusErrors[keyof ReadRuntimeRunStatusErrors];
+
+export type ReadRuntimeRunStatusResponses = {
+    /**
+     * 运行状态及时间戳
+     */
+    200: RuntimeRunStatusSnapshot;
+};
+
+export type ReadRuntimeRunStatusResponse = ReadRuntimeRunStatusResponses[keyof ReadRuntimeRunStatusResponses];
 
 export type ListAgentRunsData = {
     body?: never;

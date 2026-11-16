@@ -2,6 +2,9 @@ package com.propertyagent.server.operations.repository;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.propertyagent.server.operations.domain.AuditEvent;
+import com.propertyagent.server.operations.repository.AuditEventRepository.DashboardActivityRow;
+import org.apache.ibatis.annotations.Arg;
+import org.apache.ibatis.annotations.ConstructorArgs;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -15,6 +18,42 @@ import java.util.UUID;
 
 @Mapper
 public interface AuditEventMapper extends BaseMapper<AuditEvent> {
+
+    String DOMAIN_PREDICATES = "<if test='domainPredicates != null and domainPredicates.size > 0'> AND ("
+            + "<foreach item='dp' collection='domainPredicates' separator=' OR '>"
+            + "(business_domain = #{dp.businessDomain}"
+            + "<if test='dp.actorId != null'> AND actor_id = #{dp.actorId}</if>"
+            + "<if test='dp.actorIdOrSubjectActorId'> AND (actor_id = #{dp.subjectActorId} OR subject_actor_id = #{dp.subjectActorId})</if>"
+            + ")"
+            + "</foreach>)</if>";
+
+    @Select("""
+            <script>
+            SELECT action, occurred_at FROM audit_event
+            WHERE tenant_id = #{tenantId} AND community_id = #{communityId}
+              AND occurred_at &gt;= #{from} AND occurred_at &lt;= #{asOf}
+              AND result = 'SUCCESS'
+              AND action IN (
+                'STAFF_CONVERSATION_CREATED', 'CONVERSATION_WORK_ORDER_CREATED',
+                'BATCH_WORK_ORDER_ASSIGNED', 'CHARGE_STANDARDS_IMPORTED', 'CHARGE_STANDARD_ADJUSTED',
+                'COLLECTION_TASK_CREATED', 'COLLECTION_REMINDER_BATCH_COMPLETED',
+                'AGENT_CONTROL_PAUSED', 'AGENT_CONTROL_RESUMED'
+              )
+            """ + DOMAIN_PREDICATES + """
+            ORDER BY occurred_at DESC, id DESC
+            LIMIT 12
+            </script>
+            """)
+    @ConstructorArgs({
+            @Arg(column = "action", javaType = String.class),
+            @Arg(column = "occurred_at", javaType = Instant.class)
+    })
+    List<DashboardActivityRow> selectDashboardActivity(
+            @Param("tenantId") UUID tenantId,
+            @Param("communityId") UUID communityId,
+            @Param("domainPredicates") List<AuditEventRepository.DomainPredicate> domainPredicates,
+            @Param("from") Instant from,
+            @Param("asOf") Instant asOf);
 
     @Select("<script>"
             + "SELECT id, occurred_at, business_domain, actor_type, action, risk_level, "
@@ -123,13 +162,7 @@ public interface AuditEventMapper extends BaseMapper<AuditEvent> {
 
     @Select("<script>"
             + "SELECT * FROM audit_event WHERE tenant_id = #{tenantId}"
-            + "<if test='domainPredicates != null and domainPredicates.size > 0'> AND ("
-            + "<foreach item='dp' index='i' collection='domainPredicates' separator=' OR '>"
-            + "(business_domain = #{dp.businessDomain}"
-            + "<if test='dp.actorId != null'> AND actor_id = #{dp.actorId}</if>"
-            + "<if test='dp.actorIdOrSubjectActorId'> AND (actor_id = #{dp.subjectActorId} OR subject_actor_id = #{dp.subjectActorId})</if>"
-            + ")"
-            + "</foreach>)</if>"
+            + DOMAIN_PREDICATES
             + "<if test='globalActorId != null'> AND actor_id = #{globalActorId}</if>"
             + "<if test='actorType != null'> AND actor_type = #{actorType}</if>"
             + "<if test='action != null'> AND action = #{action}</if>"
@@ -161,13 +194,7 @@ public interface AuditEventMapper extends BaseMapper<AuditEvent> {
 
     @Select("<script>"
             + "SELECT COUNT(*) FROM audit_event WHERE tenant_id = #{tenantId}"
-            + "<if test='domainPredicates != null and domainPredicates.size > 0'> AND ("
-            + "<foreach item='dp' index='i' collection='domainPredicates' separator=' OR '>"
-            + "(business_domain = #{dp.businessDomain}"
-            + "<if test='dp.actorId != null'> AND actor_id = #{dp.actorId}</if>"
-            + "<if test='dp.actorIdOrSubjectActorId'> AND (actor_id = #{dp.subjectActorId} OR subject_actor_id = #{dp.subjectActorId})</if>"
-            + ")"
-            + "</foreach>)</if>"
+            + DOMAIN_PREDICATES
             + "<if test='globalActorId != null'> AND actor_id = #{globalActorId}</if>"
             + "<if test='actorType != null'> AND actor_type = #{actorType}</if>"
             + "<if test='action != null'> AND action = #{action}</if>"

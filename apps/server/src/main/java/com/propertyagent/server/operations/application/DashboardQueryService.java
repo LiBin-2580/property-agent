@@ -60,7 +60,30 @@ public class DashboardQueryService {
         if (ctx == null) {
             return emptySummary();
         }
+        return readSummary(ctx, dashboardContext(ctx));
+    }
 
+    @Transactional(readOnly = true)
+    public BriefingSummary getBriefingSummary() {
+        TenantContext ctx = TenantContext.current();
+        if (ctx == null) {
+            return new BriefingSummary(emptySummary(), Set.of());
+        }
+        DashboardContext dashCtx = dashboardContext(ctx);
+        Set<String> applicableMetrics = contributors.entrySet().stream()
+                .filter(entry -> entry.getValue().isApplicable(dashCtx))
+                .map(Map.Entry::getKey)
+                .collect(Collectors.toUnmodifiableSet());
+        return new BriefingSummary(readSummary(ctx, dashCtx), applicableMetrics);
+    }
+
+    private static DashboardContext dashboardContext(TenantContext ctx) {
+        Set<String> roles = getRoles();
+        return new DashboardContext(ctx.tenantId(), ctx.communityId(), ctx.operatorId(),
+                roles, resolveAllowedDomains(roles));
+    }
+
+    private DashboardSummaryResponse readSummary(TenantContext ctx, DashboardContext dashCtx) {
         // 显式注入 RLS GUC — JdbcTemplate 贡献者不经过 MyBatis TenantSqlInterceptor
         // 失败时全部指标标记 unavailable，不伪造 0
         try {
@@ -69,11 +92,6 @@ public class DashboardQueryService {
             log.error("ensureRlsContext_failed — all dashboard metrics unavailable error={}", ex.getMessage());
             return rlsFailureSummary();
         }
-
-        Set<String> roles = getRoles();
-        Set<String> allowedDomains = resolveAllowedDomains(roles);
-        DashboardContext dashCtx = new DashboardContext(
-                ctx.tenantId(), ctx.communityId(), ctx.operatorId(), roles, allowedDomains);
 
         // 收集所有指标
         Map<String, DashboardMetricResult> results = new HashMap<>();
@@ -196,4 +214,6 @@ public class DashboardQueryService {
                 .toList();
         return new DashboardSummaryResponse(null, null, null, null, null, null, unavailable);
     }
+
+    public record BriefingSummary(DashboardSummaryResponse summary, Set<String> applicableMetrics) {}
 }

@@ -5,10 +5,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
+from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
 # ==================== 状态枚举 ====================
 
@@ -107,6 +108,70 @@ class AgentRunPage(BaseModel):
     offset: int = Field(ge=0)
     limit: int = Field(ge=1)
     items: list[AgentRunResponse] = Field(default_factory=list)
+
+
+class RuntimeOperationsAgentType(StrEnum):
+    CUSTOMER_SERVICE = "CUSTOMER_SERVICE"
+    WORK_ORDER = "WORK_ORDER"
+    COLLECTION = "COLLECTION"
+
+
+class RuntimeOperationsSnapshotRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tenantId: UUID
+    communityId: UUID
+    agentTypes: list[RuntimeOperationsAgentType] = Field(min_length=1, max_length=3)
+    failureWindowMinutes: int = Field(strict=True, ge=1, le=1440)
+    runningAgeSeconds: int = Field(strict=True, ge=1, le=86400)
+
+    @field_validator("agentTypes")
+    @classmethod
+    def unique_agent_types(
+        cls, agent_types: list[RuntimeOperationsAgentType]
+    ) -> list[RuntimeOperationsAgentType]:
+        if len(set(agent_types)) != len(agent_types):
+            raise ValueError("Agent types must be unique")
+        return agent_types
+
+
+class RuntimeOperationsActiveRuns(BaseModel):
+    queued: int = Field(ge=0)
+    running: int = Field(ge=0)
+    waitingApproval: int = Field(ge=0)
+    waitingHuman: int = Field(ge=0)
+
+
+class RuntimeOperationsDailyRuns(BaseModel):
+    date: date
+    count: int = Field(ge=0)
+
+
+class RuntimeOperationsSnapshot(BaseModel):
+    observedAt: datetime
+    agentTypes: list[RuntimeOperationsAgentType] = Field(min_length=1, max_length=3)
+    activeRuns: RuntimeOperationsActiveRuns
+    dailyRuns: list[RuntimeOperationsDailyRuns] = Field(min_length=7, max_length=7)
+    recentFailures: int = Field(ge=0)
+    longRunning: int = Field(ge=0)
+
+
+class RuntimeRunStatusRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    runId: UUID
+    tenantId: UUID
+    communityId: UUID
+    agentType: AgentType
+
+
+class RuntimeRunStatusSnapshot(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: AgentRunState
+    createdAt: AwareDatetime
+    updatedAt: AwareDatetime
+    observedAt: AwareDatetime
 
 
 # ==================== Problem Details ====================

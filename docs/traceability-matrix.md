@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.57
+version: 1.1.58
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-11-15
+last_updated: 2026-11-16
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
@@ -166,7 +166,7 @@ related_documents:
 | FR-OPS-003 | BR-001 | PAGE-AUDIT-001 | ENTITY-OPS-002 | listAuditEvents（角色域裁剪：ROLE-001 全域、ROLE-002 客服域、ROLE-003 财务域、ROLE-004 维修域、多角色并集；SECURITY 域 ROLE-001 全量/其他仅本人） | 不适用 | AC-024 | TEST-SEC-006~008（角色域）、TEST-E2E-001 | Ready |
 | FR-OPS-004 | BR-001 | PAGE-HOME-001 | ENTITY-OPS-001 | listMyWorkItems、getTask | 不适用 | 人工验收覆盖（无独立 AC） | TEST-OPS-002、TEST-UAT-001 | Ready |
 | FR-OPS-005 | BR-001、BR-002、BR-030 | PAGE-OWN-003、PAGE-OWN-001、FLOW-009 | ENTITY-CS-002、ENTITY-COL-001、ENTITY-OPS-005 | listOwnerConversations、listReminders、listOwnerWorkOrders、listOwnerNotices、ownerMe | AGENT-001（回答）；reply-message（站内公告不调用 Agent） | AC-005、AC-030、AC-042 | TEST-SEC-005、TEST-COL-007、TEST-OPS-004 | Ready |
-| FR-OPS-006 | BR-001 | PAGE-HOME-001 | ENTITY-OPS-001、ENTITY-AGT-002 | getDashboardSummary（pendingApprovals 与同账号 listApprovalRequests(scope=pending) total 一致；pendingWorkItems 按本人/其他按角色域汇总；Decimal 字符串；查询失败不伪造 0） | 不适用 | 人工验收覆盖（无独立 AC） | TEST-UAT-001、TEST-OPS-001、Dashboard 失败降级测试 | Ready |
+| FR-OPS-006 | BR-001 | PAGE-HOME-001 | ENTITY-OPS-001、ENTITY-OPS-002、ENTITY-AGT-002 | `getDashboardSummary`（同账号待审批队列、既有角色范围、Decimal 字符串和查询失败降级）；`exportDashboardBriefing`（授权指标、上海时间、不可用，审计 `DASHBOARD_BRIEFING_EXPORTED`）；`getDashboardOperations`（健康状态、事实摘要、上海当日授权动态） | 不适用 | 人工验收覆盖（无独立 AC） | TEST-UAT-001、TEST-OPS-001、`DashboardRlsFailureTest`、`DashboardBriefingExportTest`、`DashboardOperationsTest`、B07 真实 HTTP 与浏览器验证 | Ready |
 | FR-OPS-007 | BR-001、INV-009 | PAGE-AUDIT-001 | ENTITY-OPS-002（只读聚合，不新增实体/状态） | getAuditEventStatistics（ROLE-001；按 `[asOf 所在上海自然月及前五个月中最早月份的首日 00:00, asOf)` 统计六个月趋势；30×24 小时疑似异常登录账号去重数；可信 Tenant/Community；共同 asOf） | 不适用 | AC-038 | TEST-OPS-003（覆盖窗口起点、asOf 等值排除与自然月归属） | Ready |
 | FR-OPS-008 | BR-030、BR-031、INV-017 | PAGE-ADM-006、PAGE-OWN-003、FLOW-009 | ENTITY-OPS-002/004/005、STATE-NOT-001 | previewOwnerNotificationBatch、createOwnerNotificationBatch、getOwnerNotificationBatch、listOwnerNotices | 不适用（人工 ROLE-001 发起，Java Worker 执行，不调用 Agent） | AC-042 | TEST-OPS-004 | Ready（实现、定向自动验证及负责人功能/视觉验收通过；全量 Web 另有既有无关断言失败） |
 | FR-OPS-009 | BR-032、INV-018 | PAGE-AUDIT-001 | ENTITY-OPS-002（只读导出，不新增实体/状态） | exportAuditEvents（POST；ROLE-001；可信 Tenant/Community；完整匹配集最多 10,000 行；CSV 白名单） | 不适用 | AC-043 | TEST-OPS-005 | Ready（规则和设计闭环；负责人完整 Child Spec Review 与 Coding Readiness 放行前不编码） |
