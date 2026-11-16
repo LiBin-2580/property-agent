@@ -12,7 +12,7 @@ from typing import Any
 
 from agents.repair.schemas import AssignmentDecision, WorkOrderDecisionSchemaV1
 from agents.repair.state import RepairState
-from model_gateway.client import ModelGatewayClient
+from model_gateway.client import ModelGatewayClient, ModelGatewayError
 from tool_client.schemas import (
     AgentAutoAssignRequest,
     AgentClassifyWorkOrderRequest,
@@ -153,7 +153,13 @@ async def classify_and_recommend(
         }
 
     except Exception as ex:
-        logger.warning("classify_and_recommend_failed error=%s", ex)
+        gateway_error = ex if isinstance(ex, ModelGatewayError) else None
+        logger.warning(
+            "classify_and_recommend_failed error_type=%s category=%s status_code=%s",
+            type(ex).__name__,
+            gateway_error.category.value if gateway_error else None,
+            gateway_error.status_code if gateway_error else None,
+        )
         return {
             "last_error_code": "MODEL_CALL_FAILED",
             "current_node": "classify_and_recommend",

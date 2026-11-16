@@ -8,10 +8,12 @@ import sys
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
 
+from agent_eval import live_gateway as live_gateway_module  # noqa: E402
 from agent_eval import runner  # noqa: E402
 from agent_eval.live_gateway import LiveModelGateway  # noqa: E402
 from agent_eval.metrics import EvalMetrics, check_thresholds  # noqa: E402
@@ -150,3 +152,70 @@ def test_live_adapter_forwards_no_retry_policy_without_network() -> None:
     client.chat_structured.assert_awaited_once_with(
         request, agent_run_id="run-test", max_retries=0,
     )
+
+
+@pytest.mark.parametrize("knowledge_succeeds", [True, False])
+def test_live_all_uses_one_http_event_loop_and_closes_client(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, knowledge_succeeds: bool,
+) -> None:
+    request_loops: list[asyncio.AbstractEventLoop] = []
+
+    class EvalTransport(httpx.AsyncBaseTransport):
+        close_loop: asyncio.AbstractEventLoop | None = None
+
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            request_loops.append(asyncio.get_running_loop())
+            return httpx.Response(200, json={
+                "id": "fixture",
+                "model": "deepseek-flash",
+                "choices": [{"message": {"content": '{"checked":true}'}, "finish_reason": "stop"}],
+            })
+
+        async def aclose(self) -> None:
+            self.close_loop = asyncio.get_running_loop()
+
+    transport = EvalTransport()
+    client = httpx.AsyncClient(transport=transport)
+    monkeypatch.setattr(live_gateway_module.httpx, "AsyncClient", lambda **_: client)
+    monkeypatch.setenv("MODEL_GATEWAY_BASE_URL", "https://api.deepseek.com")
+    monkeypatch.setenv("MODEL_GATEWAY_MODEL", "deepseek-flash")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "offline-fixture")
+
+    def load_cases(path: Path) -> list[dict]:
+        return [{"id": "intent" if "intent" in path.name else "knowledge"}]
+
+    async def evaluate_suite(
+        cases: list[dict], *, gateway_mode: str, live_gateway: LiveModelGateway,
+    ) -> EvalMetrics:
+        assert gateway_mode == "live"
+        request = StructuredRequest(messages=[], prompt_version="fixture", schema_version="fixture")
+        result = await live_gateway.chat_structured(request, max_retries=0)
+        assert result.content == '{"checked":true}'
+        name = cases[0]["id"]
+        passed = name == "intent" or knowledge_succeeds
+        return EvalMetrics(
+            total_cases=1, passed_cases=int(passed), failed_cases=int(not passed),
+            intent_precision_sum=1.0, intent_recall_sum=1.0, intent_case_count=1,
+            case_results=[{"id": name, "passed": passed}],
+        )
+
+    report_path = tmp_path / "live-report.json"
+    monkeypatch.setattr(runner, "load_cases", load_cases)
+    monkeypatch.setattr(runner, "run_suite", evaluate_suite)
+    monkeypatch.setattr(sys, "argv", [
+        "agent_eval", "--suite", "all", "--gateway", "live", "--json-report", str(report_path),
+    ])
+
+    with pytest.raises(SystemExit) as exit_info:
+        runner.main()
+
+    assert exit_info.value.code == (0 if knowledge_succeeds else 1)
+    assert len(request_loops) == 2
+    assert request_loops[0] is request_loops[1]
+    assert transport.close_loop is request_loops[0]
+    assert client.is_closed
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["gateway"] == "live"
+    assert report["total_cases"] == 2
+    assert report["threshold_met"] is knowledge_succeeds
+    assert [case["id"] for case in report["case_results"]] == ["intent", "knowledge"]

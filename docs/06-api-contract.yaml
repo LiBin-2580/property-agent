@@ -1,7 +1,7 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.63
+  version: 1.1.64
   owner: 李彬
   reviewers:
     - 曾旭辉
@@ -22,7 +22,7 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.63
+  version: 1.1.64
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -5159,6 +5159,55 @@ paths:
               schema:
                 $ref: '#/components/schemas/ToolResult'
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+  /internal/runtime/staff-assistant/plan:
+    post:
+      operationId: planStaffAssistantQuery
+      tags: [agent-runtime]
+      x-internal: true
+      summary: 管理端助手的同步查询规划（Java → Runtime）
+      description: >-
+        Runtime 先校验 serviceAuth 和 java-api 调用身份，再解析 JSON。Python 通过 Model Gateway 选择白名单中的只读工具和筛选条件，
+        返回查询计划、澄清或不支持。traceId 用于链路关联。这条请求不创建 Agent Run 或 Checkpoint。
+        Java 复核员工当前权限和工具条件后执行查询并记审计。业务查询结果留在 Java。
+      security:
+        - serviceAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffAssistantPlanRequest'
+      responses:
+        '200':
+          description: 结构化查询计划或固定提示
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffAssistantPlanResponse'
+        '400':
+          description: 已验签的请求体无法解码，返回通用解析提示
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [detail]
+                properties:
+                  detail: { type: string }
+        '401':
+          description: HMAC 校验或调用方校验失败，code=UNAUTHENTICATED
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StaffAssistantPlanError' }
+        '422':
+          description: 请求字段无效或模型输入超限，code=INVALID_PLANNER_INPUT
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StaffAssistantPlanError' }
+        '503':
+          description: 模型不可用、超时或返回无效计划，code=STAFF_ASSISTANT_PLANNER_UNAVAILABLE
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StaffAssistantPlanError' }
   /internal/runtime/runs:
     post:
       operationId: submitAgentRun
@@ -5463,6 +5512,90 @@ components:
           schema:
             $ref: '#/components/schemas/ProblemDetails'
   schemas:
+    StaffAssistantPlanIdentifier:
+      type: string
+      maxLength: 64
+      pattern: '^[A-Za-z][A-Za-z0-9_.-]*$'
+    StaffAssistantPlanCall:
+      type: object
+      additionalProperties: false
+      required: [tool, filters]
+      properties:
+        tool: { $ref: '#/components/schemas/StaffAssistantPlanIdentifier' }
+        filters:
+          type: object
+          maxProperties: 24
+          propertyNames: { $ref: '#/components/schemas/StaffAssistantPlanIdentifier' }
+          additionalProperties:
+            oneOf:
+              - { type: string, maxLength: 250 }
+              - { type: integer, format: int64, minimum: -9223372036854775808, maximum: 9223372036854775807 }
+              - { type: boolean }
+    StaffAssistantPlanRequest:
+      type: object
+      additionalProperties: false
+      required: [traceId, message, today, tools]
+      properties:
+        traceId:
+          type: string
+          pattern: '^[A-Za-z0-9-]+$'
+          maxLength: 64
+          description: 请求关联 ID
+        message: { type: string, minLength: 1, maxLength: 1000, description: 员工问题，须含非空白字符 }
+        today: { type: string, format: date, description: 上海当地日期 }
+        tools:
+          type: array
+          maxItems: 55
+          description: Java 按当前员工权限提供的工具定义，工具名称唯一。
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, description, filters]
+            properties:
+              name: { $ref: '#/components/schemas/StaffAssistantPlanIdentifier' }
+              description: { type: string, minLength: 1, maxLength: 500 }
+              filters:
+                type: object
+                maxProperties: 24
+                propertyNames: { $ref: '#/components/schemas/StaffAssistantPlanIdentifier' }
+                additionalProperties: { type: string, minLength: 1, maxLength: 500 }
+        previous:
+          description: 经 Java 复核的上一次查询锚点。Runtime 仅在该工具和筛选键仍处于白名单时使用。
+          oneOf:
+            - $ref: '#/components/schemas/StaffAssistantPlanCall'
+            - type: 'null'
+    StaffAssistantPlanResponse:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [status, calls]
+          properties:
+            status: { type: string, const: QUERY }
+            calls:
+              type: array
+              items: { $ref: '#/components/schemas/StaffAssistantPlanCall' }
+              minItems: 1
+              maxItems: 2
+              uniqueItems: true
+        - type: object
+          additionalProperties: false
+          required: [status, message]
+          properties:
+            status: { type: string, enum: [CLARIFY, UNSUPPORTED] }
+            message: { type: string, minLength: 1, description: Runtime 固定的提示文案 }
+    StaffAssistantPlanError:
+      type: object
+      additionalProperties: false
+      required: [detail]
+      properties:
+        detail:
+          type: object
+          additionalProperties: false
+          required: [code]
+          properties:
+            code:
+              type: string
+              enum: [UNAUTHENTICATED, INVALID_PLANNER_INPUT, STAFF_ASSISTANT_PLANNER_UNAVAILABLE]
     StaffAssistantFilters:
       type: object
       maxProperties: 16

@@ -8,6 +8,7 @@ start-dev.ps1 - 物业 Agent 本地开发环境一键脚本（开发用，非生
 
 说明:
   - 环境变量默认值取自 .env.example；若根目录存在 .env，则以其覆盖（.env 不入库）。
+  - Model Gateway 默认使用 DeepSeek，已注入的模型配置优先于 .env。
   - Java 使用 $env:JAVA_HOME（不存在时探测常见安装路径），Agent Runtime 使用 uv。
   - 启动日志写入 %TEMP%\property-agent-dev\。
 #>
@@ -47,19 +48,22 @@ $env:SERVER_PORT = "8080"
 $env:AGENT_RUNTIME_PORT = "8081"
 $env:AGENT_RUNTIME_DATABASE_URL = "postgresql://agent_role:agent_placeholder_2026@127.0.0.1:5432/agent_runtime"
 $env:AGENT_RUNTIME_MIGRATION_DATABASE_URL = "postgresql://migration_role:mig_placeholder_2026@127.0.0.1:5432/agent_runtime"
-if (-not $env:MODEL_GATEWAY_BASE_URL) { $env:MODEL_GATEWAY_BASE_URL = "https://token-plan-cn.xiaomimimo.com/v1" }
-if (-not $env:MODEL_GATEWAY_MODEL) { $env:MODEL_GATEWAY_MODEL = "mimo-v2.5" }
 if (-not $env:JAVA_TOOL_API_BASE_URL) { $env:JAVA_TOOL_API_BASE_URL = "http://127.0.0.1:8080" }
 # MinIO 默认凭证与 infra/compose 的 MINIO_ROOT_USER/PASSWORD 一致（本地占位）
 $env:MINIO_ACCESS_KEY = "minioadmin"
 $env:MINIO_SECRET_KEY = "minioadmin"
 
-# 加载 .env（若存在）覆盖默认值
+# 让 Runtime 解析 DeepSeek 默认值，并保留进程中已注入的网关配置。
+$modelGatewayKeys = @("DEEPSEEK_API_KEY", "MODEL_GATEWAY_API_KEY", "MODEL_GATEWAY_BASE_URL", "MODEL_GATEWAY_MODEL")
 $envFile = Join-Path $Root ".env"
 if (Test-Path $envFile) {
     Get-Content $envFile | ForEach-Object {
         if ($_ -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$' -and $_ -notmatch '^\s*#') {
-            Set-Item -Path ("Env:" + $matches[1]) -Value ($matches[2].Trim().Trim('"'))
+            $name = $matches[1]
+            $envPath = "Env:$name"
+            if (($modelGatewayKeys -notcontains $name) -or (-not (Test-Path -LiteralPath $envPath))) {
+                Set-Item -LiteralPath $envPath -Value ($matches[2].Trim().Trim('"'))
+            }
         }
     }
 }
@@ -134,6 +138,24 @@ function Assert-ServicesReady([bool]$RuntimeReady, [bool]$JavaReady) {
     }
 }
 
+function Invoke-WithoutModelCredentials([scriptblock]$Action) {
+    $removedModelCredentials = @{}
+    try {
+        foreach ($name in @("DEEPSEEK_API_KEY", "MODEL_GATEWAY_API_KEY")) {
+            $envPath = "Env:$name"
+            if (Test-Path -LiteralPath $envPath) {
+                $removedModelCredentials[$name] = (Get-Item -LiteralPath $envPath).Value
+                Remove-Item -LiteralPath $envPath
+            }
+        }
+        & $Action
+    } finally {
+        foreach ($name in $removedModelCredentials.Keys) {
+            Set-Item -LiteralPath "Env:$name" -Value $removedModelCredentials[$name]
+        }
+    }
+}
+
 function Show-Status {
     $pg    = Test-PortOpen $env:POSTGRES_PORT
     $java  = Test-ServiceHealth "http://127.0.0.1:$env:SERVER_PORT/actuator/health" "UP"
@@ -177,15 +199,16 @@ $pyLog = Join-Path $LogDir "agent-runtime.log"
 if (-not (Test-Path $RuntimePython)) { throw "Agent Runtime 虚拟环境不存在：$RuntimePython" }
 Push-Location (Join-Path $RuntimeDir "src")
 try {
-    & $RuntimePython -m checkpoints.bootstrap
-    if ($LASTEXITCODE -ne 0) { throw "Checkpoint 初始化失败，后端未启动。" }
+    Invoke-WithoutModelCredentials {
+        & $RuntimePython -m checkpoints.bootstrap
+        if ($LASTEXITCODE -ne 0) { throw "Checkpoint 初始化失败，后端未启动。" }
+    }
 } finally { Pop-Location }
 # 运行子进程继承环境前剥离业务库和迁移凭据；父进程恢复供 Java 使用。
 $runtimeKeys = @(
     "AGENT_RUNTIME_DATABASE_URL", "AGENT_RUNTIME_PORT",
-    "MODEL_GATEWAY_API_KEY", "MODEL_GATEWAY_BASE_URL", "MODEL_GATEWAY_MODEL",
     "SERVICE_AUTH_KEY_ACTIVE", "SERVICE_AUTH_KEY_PREVIOUS", "JAVA_TOOL_API_BASE_URL"
-)
+) + $modelGatewayKeys
 $projectKeys = @()
 if (Test-Path $envFile) {
     $projectKeys = Get-Content $envFile | ForEach-Object {
@@ -216,8 +239,10 @@ Resolve-JavaHome
 Write-Host "  JAVA_HOME=$env:JAVA_HOME"
 Stop-PortProcess ($env:SERVER_PORT) "Java API"
 $javaLog = Join-Path $LogDir "server.log"
-Start-Process -FilePath "cmd.exe" -ArgumentList "/c","mvnw.cmd spring-boot:run" `
-    -WorkingDirectory $ServerDir -RedirectStandardOutput $javaLog -RedirectStandardError "$javaLog.err" -WindowStyle Hidden | Out-Null
+Invoke-WithoutModelCredentials {
+    Start-Process -FilePath "cmd.exe" -ArgumentList "/c","mvnw.cmd spring-boot:run" `
+        -WorkingDirectory $ServerDir -RedirectStandardOutput $javaLog -RedirectStandardError "$javaLog.err" -WindowStyle Hidden | Out-Null
+}
 Write-Host "  日志: $javaLog"
 
 # 5. 健康检查轮询

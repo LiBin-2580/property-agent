@@ -68,7 +68,7 @@ npm ci --registry=https://registry.npmmirror.com
 
 启动脚本使用本机缓存镜像，不执行镜像拉取或删除容器、镜像、数据库 volume。它会查找 JDK 17，先独立初始化 Agent Checkpoint，再启动 Runtime，并从 Runtime 服务进程环境中移除迁移/业务库凭据。健康检查失败会返回非零退出码。
 
-没有配置真实 `MODEL_GATEWAY_API_KEY` 时，Agent Runtime 使用开发占位值 `dev-placeholder`；真实 MiMo 联调需通过 `.env` 或受控环境变量提供凭据。
+Agent Runtime 默认使用 DeepSeek 的 `deepseek-flash`，地址为 `https://api.deepseek.com`。在本地 `.env` 或受控环境中提供 `DEEPSEEK_API_KEY`。已有本地配置时，将 `MODEL_GATEWAY_BASE_URL` 和 `MODEL_GATEWAY_MODEL` 更新为上述 DeepSeek 值。自定义网关使用显式 `MODEL_GATEWAY_API_KEY`，网关 URL 使用无用户名和密码的地址。Windows 启动脚本在启动 Checkpoint 初始化和 Java 时剥离这两种模型密钥。Checkpoint 初始化仍使用独立迁移 DSN，后续 Runtime 读取模型密钥。模型密钥缺失或地址含内嵌凭据时，人工业务可继续使用，模型调用按不可用处理。
 
 ### 手动启动
 
@@ -145,7 +145,7 @@ uv run --project agent-runtime --locked python -m agent_eval --suite all --gatew
 
 39 条用例覆盖生产客服图的意图、回答引用、无依据转人工与 COLLECTION 交接。任何断言失败、图执行异常、空评测集或指标未达标均返回非零退出码；不能只看精确率/召回率判断通过。Mock 模式不调用外部模型或业务服务，分类与二阶段回答分别由 `mockModelResponse`、`mockAnswerResponse` 提供，检索夹具遵循 `items/articleId/title/snippet` 工具契约。报告中的 P/R 是意图识别指标；即使使用 `--gateway live`，工具仍为 fake，不能据此宣称真实检索效果、真实回复质量或端到端业务验收通过。Live 模式需受控凭据并产生真实模型调用，不属于上述离线检查。
 
-DeepSeek 使用相同 Model Gateway。现有 `DEEPSEEK_API_KEY` 可仅在当前进程映射到统一凭据变量，不需要把密钥写入项目文件：
+官方 DeepSeek HTTPS 地址由 Model Gateway 从当前进程读取 `DEEPSEEK_API_KEY`。以下示例从本机受控环境加载凭据。
 
 ```powershell
 if (-not $env:DEEPSEEK_API_KEY) {
@@ -154,7 +154,6 @@ if (-not $env:DEEPSEEK_API_KEY) {
 if (-not $env:DEEPSEEK_API_KEY) { throw '缺少受控的 DEEPSEEK_API_KEY' }
 $env:MODEL_GATEWAY_BASE_URL = 'https://api.deepseek.com'
 $env:MODEL_GATEWAY_MODEL = 'deepseek-flash'
-$env:MODEL_GATEWAY_API_KEY = $env:DEEPSEEK_API_KEY
 ```
 
 上述变量同时适用于 Runtime 和固定评测；在已配置 `PYTHONPATH` 后，将评测命令的 `--gateway mock` 改为 `--gateway live` 即可调用真实模型。真实调用会产生用量；运行前确认官方 `/models` 仍提供目标模型，并先用单例确认鉴权。遇 401/403/429 时停止排查，不连续重跑评测。官方 [Chat API](https://api-docs.deepseek.com/api/create-chat-completion/) 支持当前请求使用的 `thinking: {"type":"disabled"}`；无需绕过统一网关。模型可调用与效果达标分别验证，历史未达标记录不因更换供应商自动关闭。

@@ -44,7 +44,7 @@ Java 业务系统和 Python Agent Runtime 需要确定可复现的运行时版�
 ## 验证条件
 
 1. Spring Boot 4.1.x 在 JDK 17 完成编译、测试和容器启动。
-2. Python 3.13.12 可以安装锁定的 Agent 依赖并运行最小 LangGraph Checkpoint、interrupt、Tool Calling 和 MiMo 调用。
+2. Python 3.13.12 可以安装锁定的 Agent 依赖并运行最小 LangGraph Checkpoint、interrupt、Tool Calling 和模型网关调用。
 3. CI 输出 Java 与 Python 版本，版本不匹配时立即失败。
 
 ## 修订记录

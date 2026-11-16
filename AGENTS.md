@@ -4,7 +4,7 @@
 
 本仓库开发面向 200—500 户住宅小区、支持 3—8 人物业团队的物业 Agent，覆盖业主沟通、报修收集、维修派单和物业费追缴，持续交付完整 V1 产品，不以一次性演示原型为目标。
 
-已确认的边界包括前后端分离、多租户逻辑底座、V1 单 Tenant 单小区，以及小米 mimo-v2.5。当前技术栈已由 Active docs/05-system-design.md 与 ADR 确认：Vue 3 + TypeScript + Vite、uni-app 小程序、Java 17 + Spring Boot、PostgreSQL + RLS、MyBatis-Plus、Python Agent Runtime、npm workspaces 与 OpenAPI 生成 Client；验证体系包括 JUnit/Testcontainers、Vitest/Playwright 和 pytest/ruff/mypy。具体版本以 System Design、ADR、锁文件和 CI 为准，本文件不重复维护 patch 版本。不得擅自更换技术栈、包管理器、数据库或部署平台；模型调用必须经过统一 Model Gateway 和 Agent Orchestrator。
+已确认的边界包括前后端分离、多租户逻辑底座、V1 单 Tenant 单小区，以及 DeepSeek `deepseek-flash`。当前技术栈已由 Active docs/05-system-design.md 与 ADR 确认：Vue 3 + TypeScript + Vite、uni-app 小程序、Java 17 + Spring Boot、PostgreSQL + RLS、MyBatis-Plus、Python Agent Runtime、npm workspaces 与 OpenAPI 生成 Client；验证体系包括 JUnit/Testcontainers、Vitest/Playwright 和 pytest/ruff/mypy。具体版本以 System Design、ADR、锁文件和 CI 为准，本文件不重复维护 patch 版本。不得擅自更换技术栈、包管理器、数据库或部署平台；模型调用统一经过 Model Gateway。有状态业务 Run 由 Agent Orchestrator 编排。
 
 ## 2. 任务启动与上下文读取
 

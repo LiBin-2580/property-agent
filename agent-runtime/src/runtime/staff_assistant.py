@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable, Coroutine
 from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -16,12 +19,12 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from starlette.responses import Response
 
 from model_gateway.client import ModelGatewayClient, ModelGatewayError
-from model_gateway.schemas import ModelMessage, StructuredRequest
+from model_gateway.schemas import ErrorCategory, ModelMessage, StructuredRequest
 from service_auth.dependencies import UNAUTHENTICATED_BODY
 
-router = APIRouter(prefix="/internal/runtime/staff-assistant", tags=["runtime"])
 logger = logging.getLogger(__name__)
 
 _MAX_TOOLS = 55
@@ -31,6 +34,7 @@ _MAX_MODEL_INPUT_BYTES = 48_000
 _MAX_MODEL_OUTPUT_BYTES = 8_000
 _MODEL_TIMEOUT_SECONDS = 18.0
 _UNAVAILABLE = {"code": "STAFF_ASSISTANT_PLANNER_UNAVAILABLE"}
+_INVALID_INPUT = {"code": "INVALID_PLANNER_INPUT"}
 _UNSUPPORTED_MESSAGE = "暂时无法用当前可用的查询回答，请换一种问法或前往对应业务页面。"
 _CLARIFICATIONS = {
     "RECORD": "请提供要查询的记录编号或其他能唯一识别它的条件。",
@@ -58,6 +62,36 @@ _PROMPT = """你是物业管理端助手的查询规划器。只输出一个 JSO
 - 若缺少必要条件，返回 {"status":"CLARIFY","clarification":"RECORD|TIME|ROOM|CONDITION"}，
   选最具体且合法的一种。若当前工具无法支持请求，返回 {"status":"UNSUPPORTED"}。
   两种情况都不要附上 calls 或其他字段。"""
+
+
+def create_staff_assistant_router(
+    authenticate: Callable[[Request], Awaitable[None]],
+) -> APIRouter:
+    class _PlannerRoute(APIRoute):
+        def get_route_handler(self) -> Callable[[Request], Coroutine[None, None, Response]]:
+            handler = super().get_route_handler()
+
+            async def handle_request(request: Request) -> Response:
+                # FastAPI parses JSON before resolving route dependencies.
+                await authenticate(request)
+                if request.headers.getlist("X-Service-Id") != ["java-api"]:
+                    raise HTTPException(status_code=401, detail=UNAUTHENTICATED_BODY)
+                try:
+                    return await handler(request)
+                except RequestValidationError:
+                    # The default validation response echoes rejected input.
+                    raise HTTPException(status_code=422, detail=_INVALID_INPUT) from None
+
+            return handle_request
+
+    router = APIRouter(
+        prefix="/internal/runtime/staff-assistant", tags=["runtime"], route_class=_PlannerRoute,
+    )
+    router.add_api_route(
+        "/plan", plan_staff_query, methods=["POST"], response_model_exclude_none=True,
+    )
+    return router
+
 
 type _Identifier = Annotated[
     str, StringConstraints(min_length=1, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9_.-]*$"),
@@ -144,10 +178,7 @@ class StaffAssistantPlanResponse(BaseModel):
     calls: list[_Query] | None = None
 
 
-def _java_api_gateway(request: Request) -> ModelGatewayClient:
-    # Only the Java API may submit planner requests after the shared HMAC dependency.
-    if request.headers.getlist("X-Service-Id") != ["java-api"]:
-        raise HTTPException(status_code=401, detail=UNAUTHENTICATED_BODY)
+def _model_gateway(request: Request) -> ModelGatewayClient:
     gateway: ModelGatewayClient | None = getattr(request.app.state, "model_gateway", None)
     if gateway is None:
         raise HTTPException(status_code=503, detail=_UNAVAILABLE)
@@ -159,10 +190,9 @@ def _is_declared(query: _Query, tools: dict[str, _Tool]) -> bool:
     return tool is not None and query.filters.keys() <= tool.filters.keys()
 
 
-@router.post("/plan", response_model_exclude_none=True)
 async def plan_staff_query(
     body: StaffAssistantPlanRequest,
-    gateway: ModelGatewayClient = Depends(_java_api_gateway),
+    gateway: ModelGatewayClient = Depends(_model_gateway),
 ) -> StaffAssistantPlanResponse:
     if not body.tools:
         return StaffAssistantPlanResponse(status="UNSUPPORTED", message=_UNSUPPORTED_MESSAGE)
@@ -176,7 +206,7 @@ async def plan_staff_query(
         if len(payload.encode("utf-8")) > _MAX_MODEL_INPUT_BYTES:
             raise ValueError("planner input is over byte limit")
     except ValueError:
-        raise HTTPException(status_code=422, detail={"code": "INVALID_PLANNER_INPUT"}) from None
+        raise HTTPException(status_code=422, detail=_INVALID_INPUT) from None
 
     try:
         async with asyncio.timeout(_MODEL_TIMEOUT_SECONDS):
@@ -193,14 +223,24 @@ async def plan_staff_query(
                 agent_run_id=body.traceId,
                 max_retries=0,
             )
-        if len(output.content.encode("utf-8")) > _MAX_MODEL_OUTPUT_BYTES:
-            raise ValueError("planner output is over byte limit")
-        plan = _ModelPlan.model_validate_json(output.content)
-        if any(not _is_declared(call, tools) for call in plan.calls or []):
-            raise ValueError("planner output contains an undeclared tool or filter")
+        try:
+            if len(output.content.encode("utf-8")) > _MAX_MODEL_OUTPUT_BYTES:
+                raise ValueError("planner output is over byte limit")
+            plan = _ModelPlan.model_validate_json(output.content)
+            if any(not _is_declared(call, tools) for call in plan.calls or []):
+                raise ValueError("planner output contains an undeclared tool or filter")
+        except (ValueError, RecursionError):
+            raise ModelGatewayError(
+                ErrorCategory.INVALID_MODEL_OUTPUT, "助手规划输出格式非法",
+            ) from None
     except (TimeoutError, ModelGatewayError, ValueError) as exc:
-        reason = exc.category.value if isinstance(exc, ModelGatewayError) else type(exc).__name__
-        logger.warning("staff_assistant_planner_failed traceId=%s reason=%s", body.traceId, reason)
+        gateway_error = exc if isinstance(exc, ModelGatewayError) else None
+        logger.warning(
+            "staff_assistant_planner_failed traceId=%s reason=%s status_code=%s",
+            body.traceId,
+            gateway_error.category.value if gateway_error else type(exc).__name__,
+            gateway_error.status_code if gateway_error else None,
+        )
         raise HTTPException(status_code=503, detail=_UNAVAILABLE) from None
 
     if plan.status == "QUERY":

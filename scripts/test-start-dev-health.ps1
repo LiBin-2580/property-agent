@@ -1,5 +1,5 @@
-# Load only the actual health functions, never start or stop project services.
-param([switch]$FailureChild, [switch]$NoopGuard)
+# Extract the actual startup code and use mocks instead of project services.
+param([switch]$FailureChild, [switch]$NoopGuard, [switch]$CredentialIsolationChild)
 $ErrorActionPreference = "Stop"
 $scriptPath = Join-Path $PSScriptRoot "..\start-dev.ps1"
 $tokens = $null
@@ -7,6 +7,117 @@ $parseErrors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile(
     $scriptPath, [ref]$tokens, [ref]$parseErrors)
 if ($parseErrors.Count) { throw "start-dev syntax error" }
+if ($CredentialIsolationChild) {
+    $javaBlock = [regex]::Match($ast.Extent.Text,
+        '(?m)^# 4\.[^\r\n]*\r?\n(?<code>[\s\S]+?)^# 5\.')
+    if (-not $javaBlock.Success) { throw 'Java launch block not found' }
+    $launchJava = [scriptblock]::Create($javaBlock.Groups['code'].Value)
+    $bootstrapBlock = $ast.Find({param($node)
+        $node -is [System.Management.Automation.Language.TryStatementAst] -and
+        $node.Body.Extent.Text.Contains('-m checkpoints.bootstrap')
+    }, $true)
+    if ($null -eq $bootstrapBlock) { throw 'bootstrap launch block not found' }
+    $runBootstrap = [scriptblock]::Create($bootstrapBlock.Extent.Text)
+    $isolationFunction = $ast.Find({param($node)
+        $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+        $node.Name -eq 'Invoke-WithoutModelCredentials'
+    }, $true)
+    if ($null -ne $isolationFunction) { . ([scriptblock]::Create($isolationFunction.Extent.Text)) }
+
+    $env:DEEPSEEK_API_KEY = 'fixture-official-model-key'
+    $env:MODEL_GATEWAY_API_KEY = 'fixture-custom-gateway-key'
+    $env:AGENT_RUNTIME_MIGRATION_DATABASE_URL = 'fixture-migration-dsn'
+    $env:SERVICE_AUTH_KEY_ACTIVE = 'fixture-service-auth-key'
+    $env:AGENT_RUNTIME_URL = 'http://127.0.0.1:38081'
+    $env:SERVER_PORT = '38080'
+    $RuntimePython = 'Invoke-BootstrapFixture'
+    $LogDir = $PSScriptRoot
+    $ServerDir = $PSScriptRoot
+    $script:bootstrapExit = 0
+    $script:bootstrapLaunches = 0
+    $script:failJavaLaunch = $false
+    $script:javaLaunches = 0
+
+    function Resolve-JavaHome {}
+    function Stop-PortProcess {}
+    function Write-Host {}
+    function Pop-Location {}
+
+    function Assert-NoModelCredentials([string]$ProcessLabel) {
+        if ((Test-Path -LiteralPath Env:DEEPSEEK_API_KEY) -or (Test-Path -LiteralPath Env:MODEL_GATEWAY_API_KEY)) {
+            throw "$ProcessLabel inherited model credentials"
+        }
+    }
+
+    function Invoke-BootstrapFixture {
+        if (($args -join ' ') -cne '-m checkpoints.bootstrap') { throw 'unexpected bootstrap process' }
+        $script:bootstrapLaunches++
+        Assert-NoModelCredentials 'bootstrap'
+        if ($env:AGENT_RUNTIME_MIGRATION_DATABASE_URL -cne 'fixture-migration-dsn') {
+            throw 'bootstrap lost its migration DSN'
+        }
+        $global:LASTEXITCODE = $script:bootstrapExit
+    }
+
+    function Start-Process {
+        param($FilePath,$ArgumentList,$WorkingDirectory,$RedirectStandardOutput,$RedirectStandardError,$WindowStyle)
+        if ($FilePath -ne 'cmd.exe' -or $ArgumentList -notcontains 'mvnw.cmd spring-boot:run') {
+            throw 'unexpected process in Java launch'
+        }
+        $script:javaLaunches++
+        Assert-NoModelCredentials 'Java launch'
+        if ($env:SERVICE_AUTH_KEY_ACTIVE -cne 'fixture-service-auth-key' -or
+            $env:AGENT_RUNTIME_URL -cne 'http://127.0.0.1:38081') {
+            throw 'Java launch lost Runtime service configuration'
+        }
+        if ($script:failJavaLaunch) { throw 'fixture Java launch error' }
+    }
+
+    function Assert-ModelCredentialsRestored {
+        if ($env:DEEPSEEK_API_KEY -cne 'fixture-official-model-key' -or
+            $env:MODEL_GATEWAY_API_KEY -cne 'fixture-custom-gateway-key') {
+            throw 'launcher did not restore model credentials in the parent environment'
+        }
+    }
+
+    . $runBootstrap
+    Assert-ModelCredentialsRestored
+    $script:bootstrapExit = 18
+    try {
+        . $runBootstrap
+        throw 'nonzero bootstrap exit did not abort startup'
+    } catch {
+        if (-not $_.Exception.Message.StartsWith('Checkpoint ')) { throw }
+    }
+    Assert-ModelCredentialsRestored
+    if ($script:bootstrapLaunches -ne 2) { throw 'expected two simulated bootstrap launches' }
+
+    foreach ($variable in @('$modelGatewayKeys', '$runtimeKeys')) {
+        $assignment = $ast.Find({param($node)
+            $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+            $node.Left.Extent.Text -eq $variable
+        }, $true)
+        . ([scriptblock]::Create($assignment.Extent.Text))
+    }
+    if ($runtimeKeys -notcontains 'DEEPSEEK_API_KEY' -or $runtimeKeys -notcontains 'MODEL_GATEWAY_API_KEY') {
+        throw 'Runtime allowlist lost model credentials'
+    }
+    Write-Output 'PASS: bootstrap keeps the migration DSN, excludes model keys, and restores them for Runtime'
+
+    . $launchJava
+    Assert-ModelCredentialsRestored
+    $script:failJavaLaunch = $true
+    try {
+        . $launchJava
+        throw 'Java launch failure did not propagate'
+    } catch {
+        if ($_.Exception.Message -cne 'fixture Java launch error') { throw }
+    }
+    Assert-ModelCredentialsRestored
+    if ($script:javaLaunches -ne 2) { throw 'expected two simulated Java launches' }
+    Write-Output 'PASS: Java excludes both model keys, retains service configuration, and restores parent credentials'
+    exit 0
+}
 foreach ($name in @("Test-ServiceHealth", "Assert-ServicesReady")) {
     $node = $ast.Find({param($n)
         $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name
@@ -41,4 +152,6 @@ if ($NoopGuard) { $childArguments += '-NoopGuard' }
 & $pwsh @childArguments *> $null
 if ($LASTEXITCODE -eq 0) { throw 'failure must exit nonzero' }
 Write-Output 'PASS: healthy, unavailable, 503, malformed JSON, timeout, nonzero exit'
+& $pwsh -NoProfile -File $PSCommandPath -CredentialIsolationChild
+if ($LASTEXITCODE -ne 0) { throw 'Launch environment isolation failed' }
 exit 0

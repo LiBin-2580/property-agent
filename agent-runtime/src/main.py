@@ -22,9 +22,10 @@ from checkpoints.config import CheckpointConfig
 from checkpoints.saver import CheckpointManager
 from env_loader import load_project_env
 from model_gateway.client import ModelGatewayClient
+from model_gateway.settings import ModelGatewaySettings
 from runtime.routes import router as runtime_router
 from runtime.service import RuntimeService
-from runtime.staff_assistant import router as staff_assistant_router
+from runtime.staff_assistant import create_staff_assistant_router
 from service_auth.dependencies import require_service_auth
 from service_auth.verifier import ServiceAuthVerifier
 from tool_client.client import ToolClient
@@ -63,11 +64,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
 
     # Model Gateway
+    model_settings = ModelGatewaySettings.from_env()
     model_gateway = ModelGatewayClient(
         client=http_client,
-        base_url=os.environ.get("MODEL_GATEWAY_BASE_URL", "http://localhost:8000"),
-        api_key=os.environ.get("MODEL_GATEWAY_API_KEY", "dev-placeholder"),
-        model=os.environ.get("MODEL_GATEWAY_MODEL", "mimo-v2.5"),
+        base_url=model_settings.base_url,
+        api_key=model_settings.api_key,
+        model=model_settings.model,
     )
 
     # Tool Client
@@ -157,11 +159,10 @@ def create_app(auth_verifier: ServiceAuthVerifier | None = None) -> FastAPI:
         """内部服务认证验证端点（serviceAuth，ADR-013）。"""
         return {"service": SERVICE_ID, "status": "ok"}
 
-    # 所有 Runtime 端点先验签，再进入存储就绪与业务校验；共用 Nonce 去重。
-    app.include_router(runtime_router, dependencies=[Depends(require_service_auth(verifier))])
-    app.include_router(
-        staff_assistant_router, dependencies=[Depends(require_service_auth(verifier))],
-    )
+    # Runtime routes share the service verifier and nonce store.
+    authenticate = require_service_auth(verifier)
+    app.include_router(runtime_router, dependencies=[Depends(authenticate)])
+    app.include_router(create_staff_assistant_router(authenticate))
 
     return app
 

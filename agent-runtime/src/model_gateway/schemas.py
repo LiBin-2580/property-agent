@@ -10,7 +10,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
-DEFAULT_MODEL = "mimo-v2.5"
+DEFAULT_MODEL = "deepseek-flash"
 
 
 # ==================== 请求/响应基础模型 ====================

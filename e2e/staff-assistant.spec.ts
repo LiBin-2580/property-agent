@@ -132,6 +132,120 @@ test('组合查询翻页只显示刚核验的分区，恢复全部结果时重�
   expect(queries.at(-1)).toEqual({ message: combinedQuestion, expectedActorId: accountId })
 })
 
+test('回看账单组合查询时恢复额外查的欠费清单，单独查询账单关联时沿用原条件', async ({ page }) => {
+  const billQuestion = '查账单 B001 和关联催缴任务'
+  const combinedQuestion = `${billQuestion}，再查未缴物业费人数`
+  const bill = { tool: 'bill_with_collection', filters: { billNo: 'B001' } }
+  const linked = { tool: 'collection_tasks_for_bill', filters: { billId: '11111111-bbbb-0000-0000-000000000001' } }
+  const queries = await setup(page, 'ROLE-003', query => {
+    const base = arrearsResult(1)
+    const calls = [bill, linked].map(({ tool }) => ({ tool, status: 'RESULT', calledAt }))
+    const sections = [bill, linked].map((invocation, index) => ({
+      ...invocation,
+      title: index === 0 ? '账单详情' : '关联催缴任务',
+      columns: [{ key: 'number', label: '编号' }],
+      rows: [{ values: { number: index === 0 ? 'B001' : '合成催缴任务一' } }],
+    }))
+    const includeArrears = !query.replay && query.message === combinedQuestion
+    return {
+      ...base, ...bill,
+      calls: includeArrears ? [...calls, ...base.calls] : calls,
+      sections: includeArrears ? [...sections, ...base.sections] : sections,
+    }
+  })
+  const input = page.getByRole('textbox', { name: '输入查询问题' })
+  const history = page.getByRole('navigation', { name: '本次对话问题' })
+  await input.fill(billQuestion)
+  await input.press('Enter')
+  await expect(page.getByText('合成催缴任务一')).toBeVisible()
+  await history.getByRole('button', { name: billQuestion, exact: true }).click()
+  await expect(page.getByText('合成催缴任务一')).toBeVisible()
+  expect(queries.at(-1)).toEqual({ message: billQuestion, previous: bill, replay: true, expectedActorId: accountId })
+
+  await input.fill(combinedQuestion)
+  await input.press('Enter')
+  await expect(page.getByText('合成业主甲')).toBeVisible()
+  const originalQuery = queries.at(-1)
+  await history.getByRole('button', { name: combinedQuestion, exact: true }).click()
+  await expect(page.getByText('合成业主甲')).toBeVisible()
+  expect(queries.at(-1)).toEqual(originalQuery)
+  await expect(page.getByText('合成催缴任务一')).toBeVisible()
+})
+
+test('重试未完成的财务追问时保留原账期、费用类型和问题', async ({ page }) => {
+  const firstQuestion = '2026 年 3 月还有多少人没交物业费？'
+  const followUp = '只看逾期 15 天以上'
+  const march = { ...anchor, filters: { ...filters, periodStart: '2026-03-01', periodEnd: '2026-03-31' } }
+  const overdue = { ...march, filters: { ...march.filters, minArrearsDays: 15 } }
+  let attempts = 0
+  const queries = await setup(page, 'ROLE-003', query => {
+    if (query.message === followUp && ++attempts === 1) {
+      return { ...march, status: 'UNAVAILABLE', message: '查询暂不可用，请稍后重试。', sections: [] }
+    }
+    return { ...arrearsResult(1), ...(query.message === followUp ? overdue : march) }
+  })
+  const input = page.getByRole('textbox', { name: '输入查询问题' })
+  await input.fill(firstQuestion)
+  await input.press('Enter')
+  await expect(page.getByText('2026-03-01', { exact: true })).toBeVisible()
+  await input.fill(followUp)
+  await input.press('Enter')
+  await expect(page.getByRole('heading', { name: '查询未完成' })).toBeVisible()
+  const originalQuery = { message: followUp, previous: march, expectedActorId: accountId }
+  expect(queries.at(-1)).toEqual(originalQuery)
+  await page.getByRole('button', { name: '重试本次查询' }).click()
+  await expect(page.getByText('2026-03-01', { exact: true })).toBeVisible()
+  await expect(page.getByText('最低逾期天数', { exact: true })).toBeVisible()
+  expect(queries.slice(1)).toEqual([originalQuery, originalQuery])
+  await expect(page.getByRole('navigation', { name: '本次对话问题' }).getByRole('button')).toHaveCount(2)
+})
+
+test('翻页断线后重试原页，手机尺寸仍能操作', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const queries = await setup(page, 'ROLE-003', query => arrearsResult(query.page ?? 1))
+  const input = page.getByRole('textbox', { name: '输入查询问题' })
+  await input.fill(question)
+  await input.press('Enter')
+  await expect(page.getByText('合成业主甲')).toBeVisible()
+  let failedQuery: Query | undefined
+  await page.route('**/api/v1/staff-assistant/query', async route => {
+    failedQuery = route.request().postDataJSON() as Query
+    await route.abort('failed')
+  }, { times: 1 })
+  await page.getByRole('button', { name: '下一页' }).click()
+  const retry = page.getByRole('button', { name: '重试本次查询' })
+  await expect(page.getByText('查询失败，请稍后重试。')).toBeVisible()
+  await expect(page.getByText('合成业主甲')).toHaveCount(0)
+  await expect(retry).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  await retry.click()
+  await expect(page.getByText('合成业主乙')).toBeVisible()
+  expect(failedQuery).toEqual({ message: question, previous: anchor, page: 2, replay: true, expectedActorId: accountId })
+  expect(queries.at(-1)).toEqual(failedQuery)
+})
+
+test('核验同一会话期间切换标签页时提示查询未发出并可重试', async ({ page }) => {
+  const queries = await setup(page, 'ROLE-003', () => arrearsResult(1))
+  const input = page.getByRole('textbox', { name: '输入查询问题' })
+  await input.fill(question)
+  let release = () => {}
+  const holdIdentity = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/v1/auth/internal/me', async route => {
+    await holdIdentity
+    await route.fallback()
+  }, { times: 1 })
+  const identityRequested = page.waitForRequest('**/api/v1/auth/internal/me')
+  await input.press('Enter')
+  await identityRequested
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  release()
+  await expect(page.getByText('会话核验中断，查询未发出。')).toBeVisible()
+  expect(queries).toHaveLength(0)
+  await page.getByRole('button', { name: '重试本次查询' }).click()
+  await expect(page.getByText('合成业主甲')).toBeVisible()
+  expect(queries).toEqual([{ message: question, expectedActorId: accountId }])
+})
+
 test('进入下一页后总数缩减，自动回查最后有效页', async ({ page }) => {
   const queries = await setup(page, 'ROLE-003', query => {
     const base = arrearsResult(query.page ?? 1)

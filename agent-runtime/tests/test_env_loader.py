@@ -31,19 +31,22 @@ def test_load_project_env_injects_missing_keys(tmp_path: Path, monkeypatch) -> N
     env_file = tmp_path / ".env"
     env_file.write_text(
         "AGENT_RUNTIME_DATABASE_URL=postgresql://agent_role:pw@127.0.0.1:5432/agent_runtime\n"
-        "MODEL_GATEWAY_BASE_URL=https://token-plan-cn.xiaomimimo.com/v1\n"
+        "MODEL_GATEWAY_BASE_URL=https://api.deepseek.com/v1\n"
+        "DEEPSEEK_API_KEY=test-deepseek-env-file\n"
         "# 注释行应被忽略\n",
         encoding="utf-8",
     )
     monkeypatch.delenv("AGENT_RUNTIME_DATABASE_URL", raising=False)
     monkeypatch.delenv("MODEL_GATEWAY_BASE_URL", raising=False)
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
 
     load_project_env(env_file)
 
     assert os.environ["AGENT_RUNTIME_DATABASE_URL"] == (
         "postgresql://agent_role:pw@127.0.0.1:5432/agent_runtime"
     )
-    assert os.environ["MODEL_GATEWAY_BASE_URL"] == "https://token-plan-cn.xiaomimimo.com/v1"
+    assert os.environ["MODEL_GATEWAY_BASE_URL"] == "https://api.deepseek.com/v1"
+    assert os.environ["DEEPSEEK_API_KEY"] == "test-deepseek-env-file"
 
 
 def test_load_project_env_does_not_override_existing(tmp_path: Path, monkeypatch) -> None:

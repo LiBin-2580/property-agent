@@ -23,7 +23,7 @@ from agents.collection.routing import (
 )
 from agents.collection.schemas import CollectionOutputSchemaV1, DecisionType
 from agents.collection.state import CollectionState
-from model_gateway.client import ModelGatewayClient
+from model_gateway.client import ModelGatewayClient, ModelGatewayError
 from model_gateway.schemas import ModelMessage, StructuredRequest
 from tool_client.schemas import (
     AgentContextQueryRequest,
@@ -280,11 +280,17 @@ async def model_identify(
             "model_call_count": state.get("model_call_count", 0) + 1,
         }
     except Exception as ex:
-        logger.error("模型识别失败: %s", ex)
+        gateway_error = ex if isinstance(ex, ModelGatewayError) else None
+        logger.error(
+            "model_identify_failed error_type=%s category=%s status_code=%s",
+            type(ex).__name__,
+            gateway_error.category.value if gateway_error else None,
+            gateway_error.status_code if gateway_error else None,
+        )
         return {
             "decision_type": DecisionType.HUMAN_TASK.value,
             "confidence": 0.0,
-            "reasoning": f"模型调用失败: {ex}",
+            "reasoning": "模型调用失败，转人工处理",
             "current_node": "model_identify",
             "last_error_code": "MODEL_CALL_FAILED",
             "model_call_count": state.get("model_call_count", 0) + 1,

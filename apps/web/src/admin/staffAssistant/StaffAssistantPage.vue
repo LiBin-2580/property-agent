@@ -42,6 +42,7 @@ const pendingQuestion = ref('')
 const loading = ref(false)
 const sessionVerified = ref(false)
 const requestError = ref('')
+const retryQuery = ref<() => void>()
 let nextEntryId = 1
 let activeRequest: AbortController | undefined
 let sessionCheck: Promise<boolean> | undefined
@@ -144,6 +145,7 @@ function clearConversation() {
   previous.value = undefined
   focusedSection.value = false
   requestError.value = ''
+  retryQuery.value = undefined
 }
 
 async function fillSuggestion(question: string) {
@@ -159,13 +161,20 @@ async function execute(request: StaffAssistantQuery, entry: QueryHistoryEntry, p
   loading.value = true
   pendingQuestion.value = entry.question
   requestError.value = ''
+  retryQuery.value = undefined
   activeId.value = entry.id
   focusedSection.value = pagedSection
   // A new request or a history selection must never display the old result while it is checked.
   result.value = undefined
+  const retry = () => void execute(request, entry, pagedSection)
   try {
     const expectedActorId = await verifySession()
-    if (!expectedActorId || controller.signal.aborted) return
+    if (controller.signal.aborted) return
+    if (!expectedActorId) {
+      requestError.value = '会话核验中断，查询未发出。'
+      retryQuery.value = retry
+      return
+    }
     const body = { ...request, expectedActorId }
     let response = await runStaffAssistantQuery(body, controller.signal)
     const recoveredPage = lastPageFor(response, body)
@@ -178,14 +187,19 @@ async function execute(request: StaffAssistantQuery, entry: QueryHistoryEntry, p
 
     if (response.status === 'RESULT' || response.status === 'EMPTY') {
       if (!pagedSection) {
-        const firstTool = response.calls?.[0]?.tool
-        entry.multiTool = (response.calls?.length ?? 0) > 1
-        // Replan the original question when a single replay anchor cannot recover all tool calls.
-        entry.anchor = entry.multiTool && firstTool !== 'bill_with_collection' ? undefined : anchor
+        const responseCalls = response.calls ?? []
+        const [first, second] = responseCalls
+        const isLinkedBillPair = responseCalls.length === 2 && anchor?.tool === 'bill_with_collection'
+          && first?.tool === anchor.tool && first.status === 'RESULT' && second?.tool === 'collection_tasks_for_bill'
+        entry.multiTool = responseCalls.length > 1
+        entry.anchor = !entry.multiTool || isLinkedBillPair ? anchor : undefined
       }
       previous.value = anchor
     } else if (response.status === 'CLARIFY') {
       previous.value = anchor ?? request.previous
+    } else if (response.status === 'UNAVAILABLE') {
+      previous.value = request.previous
+      retryQuery.value = retry
     } else {
       entry.anchor = undefined
       previous.value = undefined
@@ -193,11 +207,16 @@ async function execute(request: StaffAssistantQuery, entry: QueryHistoryEntry, p
     result.value = response
   } catch (error) {
     if (controller.signal.aborted) return
-    if (hasProblemCode(error, ['UNAUTHENTICATED', 'FORBIDDEN'])) await verifySession()
-    if (controller.signal.aborted) return
-    entry.anchor = undefined
-    previous.value = undefined
-    requestError.value = errorMessage(error, '查询失败，请重新提问。')
+    if (hasProblemCode(error, ['UNAUTHENTICATED', 'FORBIDDEN'])) {
+      await verifySession()
+      if (controller.signal.aborted) return
+      entry.anchor = undefined
+      previous.value = undefined
+    } else {
+      previous.value = request.previous
+      retryQuery.value = retry
+    }
+    requestError.value = errorMessage(error, '查询失败，请稍后重试。')
   } finally {
     if (activeRequest === controller) {
       activeRequest = undefined
@@ -481,6 +500,9 @@ function displayTime(value: string) {
               <p v-if="result.traceId">追踪编号 {{ result.traceId }}</p>
             </details>
           </template>
+          <el-button v-if="retryQuery" class="assistant-retry" @click="retryQuery">
+            重试本次查询
+          </el-button>
         </section>
       </section>
     </div>
@@ -632,6 +654,7 @@ function displayTime(value: string) {
 .response-heading h2 { margin: 0; font-size: var(--font-size-h2); }
 .response-heading p { margin: 0; }
 .response-message { margin: var(--spacing-2) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.assistant-retry { margin-top: var(--spacing-3); min-height: 44px; }
 .assistant-conditions {
   display: flex;
   flex-wrap: wrap;

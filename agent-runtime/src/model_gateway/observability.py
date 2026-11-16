@@ -11,6 +11,9 @@ from typing import Any
 from model_gateway.schemas import ModelCallObservation
 
 logger = logging.getLogger("model_gateway.observability")
+_LOGGABLE_FINISH_REASONS = frozenset({
+    "stop", "length", "content_filter", "tool_calls", "insufficient_system_resource", "aborted",
+})
 
 
 def emit_call_observation(obs: ModelCallObservation) -> None:
@@ -27,7 +30,9 @@ def emit_call_observation(obs: ModelCallObservation) -> None:
         "prompt_tokens": obs.prompt_tokens,
         "completion_tokens": obs.completion_tokens,
         "latency_ms": obs.latency_ms,
-        "finish_reason": obs.finish_reason,
+        "finish_reason": (
+            obs.finish_reason if obs.finish_reason in _LOGGABLE_FINISH_REASONS else None
+        ),
         "attempt": obs.attempt,
     }
     if obs.error_category:

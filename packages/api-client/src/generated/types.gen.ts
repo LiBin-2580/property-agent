@@ -4,6 +4,61 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}/api/v1` | (string & {});
 };
 
+export type StaffAssistantPlanIdentifier = string;
+
+export type StaffAssistantPlanCall = {
+    tool: StaffAssistantPlanIdentifier;
+    filters: {
+        [key in StaffAssistantPlanIdentifier]?: string | number | boolean;
+    };
+};
+
+export type StaffAssistantPlanRequest = {
+    /**
+     * 请求关联 ID
+     */
+    traceId: string;
+    /**
+     * 员工问题，须含非空白字符
+     */
+    message: string;
+    /**
+     * 上海当地日期
+     */
+    today: string;
+    /**
+     * Java 按当前员工权限提供的工具定义，工具名称唯一。
+     */
+    tools: Array<{
+        name: StaffAssistantPlanIdentifier;
+        description: string;
+        filters: {
+            [key in StaffAssistantPlanIdentifier]?: string;
+        };
+    }>;
+    /**
+     * 经 Java 复核的上一次查询锚点。Runtime 仅在该工具和筛选键仍处于白名单时使用。
+     */
+    previous?: StaffAssistantPlanCall | null;
+};
+
+export type StaffAssistantPlanResponse = {
+    status: 'QUERY';
+    calls: Array<StaffAssistantPlanCall>;
+} | {
+    status: 'CLARIFY' | 'UNSUPPORTED';
+    /**
+     * Runtime 固定的提示文案
+     */
+    message: string;
+};
+
+export type StaffAssistantPlanError = {
+    detail: {
+        code: 'UNAUTHENTICATED' | 'INVALID_PLANNER_INPUT' | 'STAFF_ASSISTANT_PLANNER_UNAVAILABLE';
+    };
+};
+
 export type StaffAssistantFilters = {
     [key: string]: string | number | boolean;
 };
@@ -9840,6 +9895,45 @@ export type AgentCreateWorkItemResponses = {
 };
 
 export type AgentCreateWorkItemResponse = AgentCreateWorkItemResponses[keyof AgentCreateWorkItemResponses];
+
+export type PlanStaffAssistantQueryData = {
+    body: StaffAssistantPlanRequest;
+    path?: never;
+    query?: never;
+    url: '/internal/runtime/staff-assistant/plan';
+};
+
+export type PlanStaffAssistantQueryErrors = {
+    /**
+     * 已验签的请求体无法解码，返回通用解析提示
+     */
+    400: {
+        detail: string;
+    };
+    /**
+     * HMAC 校验或调用方校验失败，code=UNAUTHENTICATED
+     */
+    401: StaffAssistantPlanError;
+    /**
+     * 请求字段无效或模型输入超限，code=INVALID_PLANNER_INPUT
+     */
+    422: StaffAssistantPlanError;
+    /**
+     * 模型不可用、超时或返回无效计划，code=STAFF_ASSISTANT_PLANNER_UNAVAILABLE
+     */
+    503: StaffAssistantPlanError;
+};
+
+export type PlanStaffAssistantQueryError = PlanStaffAssistantQueryErrors[keyof PlanStaffAssistantQueryErrors];
+
+export type PlanStaffAssistantQueryResponses = {
+    /**
+     * 结构化查询计划或固定提示
+     */
+    200: StaffAssistantPlanResponse;
+};
+
+export type PlanStaffAssistantQueryResponse = PlanStaffAssistantQueryResponses[keyof PlanStaffAssistantQueryResponses];
 
 export type ListAgentRunsData = {
     body?: never;

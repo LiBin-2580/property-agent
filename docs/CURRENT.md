@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.196
+version: 1.131.197
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-11-15
+last_updated: 2026-11-17
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - 当前焦点、阻塞和下一步
@@ -53,7 +53,7 @@ related_documents:
 
 | 任务 | 唯一入口 |
 |---|---|
-| P017 管理端 AI 助手 | [P017 ExecPlan](plans/active/P017-staff-ai-assistant.md) |
+| P017 管理端 AI 助手，本地开发与自检完成，待负责人实机验收 | [P017 ExecPlan](plans/active/P017-staff-ai-assistant.md) |
 | P012 三端视觉范围与收口 | [P012 ExecPlan](plans/active/P012-trusted-ai-visual-system-migration.md) |
 | P013 小程序正式证据与发布前门禁 | [P013 ExecPlan](plans/active/P013-owner-repair-miniapp.md) |
 | P015 已确认的 Gap Review 基线 | [P015 基线](plans/active/P015-admin-api-gap-review.md)；Candidate 的现时实施状态查 P016 |

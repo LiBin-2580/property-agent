@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 交付计划
 status: Active
-version: 1.1.1
+version: 1.1.2
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-28
+last_updated: 2026-11-17
 last_reviewed: 2026-09-20
 source_of_truth_for:
   - 完整 V1 的交付里程碑与总体顺序
@@ -99,7 +99,7 @@ related_documents:
 
 #### 业务目标
 
-建立可启动、可验证的 monorepo 工程骨架，关闭代码初始化门禁：精确依赖与锁文件、统一验证命令、浏览器兼容性冻结版本（`BLK-QS-002`）、性能测试基准与工具（`BLK-QS-003`）、真实 PostgreSQL 集成与 MiMo 联调前提。本里程碑不交付业务功能，不改变业务含义。
+建立可启动、可验证的 monorepo 工程骨架，关闭代码初始化门禁：精确依赖与锁文件、统一验证命令、浏览器兼容性冻结版本（`BLK-QS-002`）、性能测试基准与工具（`BLK-QS-003`）、真实 PostgreSQL 集成与模型网关联调前提。本里程碑不交付业务功能，不改变业务含义。
 
 #### 前置依赖
 
@@ -115,7 +115,7 @@ related_documents:
 - 统一验证命令落地为单一入口，README、CI、System Design 与本文件共同引用（System Design §17）。
 - CI 骨架：静态检查与构建、Spring Modulith 结构验证、OpenAPI 3.1 规范校验、依赖漏洞与密钥扫描。
 - 冻结并记录：浏览器兼容性版本（`NFR-UX-003`）、性能测试工具与数据集基准（`TEST-PERF-001/002`）。
-- MiMo 联调：Model Gateway 最小连接验证（可先用 mock 网关占位，真实密钥联调按实现门禁推进）。
+- Model Gateway 最小连接验证可使用 mock 网关，真实 DeepSeek 联调按实现门禁推进。
 
 #### 负责人
 
@@ -305,7 +305,7 @@ M3（对话与知识库事实）与 M1（Runtime/数据库/认证骨架）。
 
 #### 范围
 
-- `agent-runtime`：Orchestrator 顶层图、Model Gateway（mimo-v2.5、超时/重试/限流/结构化输出）、tool_client、Checkpoint（agent_runtime 库）；
+- `agent-runtime`：Orchestrator 顶层图、Model Gateway（DeepSeek、超时/重试/限流/结构化输出）、tool_client、Checkpoint（agent_runtime 库）；
 - `apps/server`：`agentbridge` 模块（Outbox 登记、Agent Run 投递、Tool API、恢复回调、工具门禁）、`workflow` 模块（Run 生命周期动作）；
 - L1/L2/L3 门禁管线：JSON Schema 校验、白名单、Tenant/角色/数据范围、状态与版本、AgentControl 暂停/接管检查、幂等业务命令、审计（Agent Spec §4.1）；
 - `serviceAuth` 内部服务认证完整落地（`ADR-013`）；
@@ -347,7 +347,7 @@ API Contract tag：`agent-tools`、`agent-runtime`、`tasks`（部分）。典�
 #### 人工验收
 
 - 按 PRD §13 黄金脚本前 3 步（业主发消息→意图识别→转人工/追问）人工走查；
-- MiMo 真实网关联调一次（mock 网关先行，Quality Spec 假设 1）。
+- 使用 mock 网关跑通后进行一次真实 DeepSeek 联调（Quality Spec 假设 1）。
 
 #### 回归范围
 
@@ -746,7 +746,7 @@ M6 与 M3/M4/M5 无依赖关系，是主要并行窗口；M8 的 operations 部�
 | 风险 | 影响 | 应对 |
 |---|---|---|
 | 4 周周期内完成 9 个里程碑压力大 | 交付延迟 | 优先并行窗口（M6∥M3—M5、M8 提前启动）；里程碑完成定义不做降级，但可调整里程碑内验收顺序 |
-| MiMo 真实网关联调受阻 | Agent 链路阻塞 | mock 网关先行跑通全链路（Quality Spec 假设 1），真实网关在 M4/M9 各验证一次 |
+| DeepSeek 真实网关联调受阻 | Agent 链路阻塞 | mock 网关先行跑通全链路（Quality Spec 假设 1），真实网关在 M4/M9 各验证一次 |
 | 双人并行触碰同一模块 | 冲突与返工 | Spring Modulith 模块边界 + 按 ExecPlan 划分代码目录；API Contract 为接口契约；冲突按 CONTRIBUTING §10 处理 |
 | Agent eval 阈值不达标 | 门禁阻塞 | eval 用例集与阈值已冻结（Agent Spec §12.2）；指标问题走降级与人工兜底，不降低阈值 |
 | 真实 PostgreSQL 集成问题（RLS/事务） | 关键路径延误 | M1 就建立 Testcontainers 基线；RLS 与跨 Tenant 负向测试随 M2 一并落地 |

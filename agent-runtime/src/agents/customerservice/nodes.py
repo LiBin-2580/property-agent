@@ -20,7 +20,7 @@ from agents.customerservice.routing import (
 )
 from agents.customerservice.schemas import AgentOutputSchemaV1
 from agents.customerservice.state import CustomerServiceState
-from model_gateway.client import ModelGatewayClient
+from model_gateway.client import ModelGatewayClient, ModelGatewayError
 from tool_client.schemas import (
     AgentCollectionHandoffRequest,
     AgentContextQueryRequest,
@@ -240,12 +240,12 @@ async def classify_intent(
         }
 
     except Exception as ex:
-        category = getattr(ex, "category", None)
+        gateway_error = ex if isinstance(ex, ModelGatewayError) else None
         logger.warning(
-            "classify_intent_failed error_type=%s category=%s error=%s",
+            "classify_intent_failed error_type=%s category=%s status_code=%s",
             type(ex).__name__,
-            getattr(category, "value", category),
-            ex,
+            gateway_error.category.value if gateway_error else None,
+            gateway_error.status_code if gateway_error else None,
         )
         return {
             "last_error_code": "MODEL_CALL_FAILED",
@@ -295,7 +295,7 @@ async def validate_decision_node(state: CustomerServiceState) -> dict[str, Any]:
             output, str(state.get("raw_message", "") or "")
         )
     except Exception as ex:
-        logger.warning("validate_decision_parse_failed error=%s", ex)
+        logger.warning("validate_decision_parse_failed error_type=%s", type(ex).__name__)
         return {
             "last_error_code": "MODEL_OUTPUT_INVALID",
             "writes_allowed": False,
@@ -475,7 +475,13 @@ async def compose_answer(
             raise ValueError("回答 content 为空")
         reply_content = reply_content.strip()[:4000]
     except Exception as ex:
-        logger.warning("compose_answer_failed error_type=%s error=%s", type(ex).__name__, ex)
+        gateway_error = ex if isinstance(ex, ModelGatewayError) else None
+        logger.warning(
+            "compose_answer_failed error_type=%s category=%s status_code=%s",
+            type(ex).__name__,
+            gateway_error.category.value if gateway_error else None,
+            gateway_error.status_code if gateway_error else None,
+        )
         return {
             "action_plan": "ESCALATE",
             "escalation_reason": "知识回答生成失败，转人工处理",

@@ -1,11 +1,11 @@
 ---
 title: 变更日志
 status: Active
-version: 1.22.4
+version: 1.22.5
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-11-15
+last_updated: 2026-11-17
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 已交付用户可见变化
@@ -20,7 +20,11 @@ related_documents:
 格式遵循 Added、Changed、Fixed、Removed、Security 分类。
 
 ## Unreleased
+### Changed
+- Agent Runtime 和实时评测默认使用 DeepSeek `deepseek-flash`。本地启动支持从受控环境传入 `DEEPSEEK_API_KEY`。
+
 ### Added
+- 管理端新增独立 AI 助手入口，经理、客服和财务按角色查询物业业务数据并查看来源。支持追加筛选、分页和回看时重新校验权限。工具调用记录审计，业务办理沿用原业务页面。（P017）
 - 管理端收费标准支持 ROLE-003 通过 CSV 模板批量导入：上传即同步完成全量校验并返回批次报告（校验通过行与逐行错误），确认后整批原子写入，任一行失败全批不落库；单批 ≤500 行、≤2 MiB，批内重复与既有 ACTIVE 同名同费型冲突被拒（不静默改价），生效日期不早于当日且不回算历史账单；确认同事务记录 CHARGE_STANDARDS_IMPORTED 审计并支持幂等重放与 If-Match。（FR-BILL-016，PR 待合并）
 - 管理端催缴新增策略配置（15.c/29）：ROLE-003 可配置四个既有催缴节点（1/7/15/30 天）的启用/停用（渠道固定 OWNER_WEB），无配置行按系统默认全节点启用；停用节点在每日扫描中不触达、不推进阶段，人工批量中逐项以"节点停用"跳过；修改即时生效并记 COLLECTION_STRATEGY_UPDATED 审计；ROLE-001 可查看。（FR-COL-016，PR 待合并）
 - 管理端收费标准新增调价申请与生效历史（16.d）：ROLE-003 对启用中标准发起调价（新价+生效日期 ≥当日），经既有 L2 审批（仅 ROLE-003，24h 过期）批准后按生效日期原子生效——原标准收口、新标准行继承名称/费类型/周期，追加式历史可查；拒绝/过期零变化，不回滚（反向调整=再申请），历史账单不回算。（FR-BILL-017，PR 待合并）

@@ -19,7 +19,7 @@ from model_gateway.schemas import (
 
 _MOCK_RESPONSE = {
     "id": "chatcmpl-http-mock-1",
-    "model": "mimo-v2.5",
+    "model": "deepseek-flash",
     "choices": [
         {
             "message": {
@@ -69,7 +69,7 @@ async def test_http_connectivity_success() -> None:
         resp = await gw.chat_structured(_request(), agent_run_id="test-run")
 
     assert resp.id == "chatcmpl-http-mock-1"
-    assert resp.model == "mimo-v2.5"
+    assert resp.model == "deepseek-flash"
     assert "物业费" in resp.content
     assert resp.finish_reason == "stop"
     assert resp.usage.prompt_tokens == 10
@@ -85,7 +85,7 @@ async def test_http_connectivity_rejects_bad_key() -> None:
             client=client,
             base_url="http://mock.local/v1",
             api_key="wrong-key",
-            model="mimo-v2.5",
+            model="deepseek-flash",
         )
         with pytest.raises(ModelGatewayError) as exc_info:
             await gw.chat_structured(_request(), agent_run_id="test-run")

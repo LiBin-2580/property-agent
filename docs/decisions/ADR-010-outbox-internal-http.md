@@ -26,7 +26,7 @@ Java 可信业务系统与 Python Agent Runtime 需要可靠通信。方案必�
 ## 最终决定
 
 1. V1 使用 PostgreSQL Outbox、数据库租约和 `FOR UPDATE SKIP LOCKED` 承载 Java 后台任务与发往 Agent Runtime 的可靠投递。
-2. 业务命令在同一 PostgreSQL 事务内提交业务事实和 Outbox 任务意图；事务内禁止调用 Agent Runtime、MiMo 或其他网络服务。
+2. 业务命令在同一 PostgreSQL 事务内提交业务事实和 Outbox 任务意图；事务内禁止调用 Agent Runtime、模型服务或其他网络服务。
 3. Java Outbox Dispatcher 通过版本化内部 HTTPS/REST/JSON 向 Agent Runtime 提交 Agent Run；Agent Runtime 通过版本化内部 Tool API 调用 Java 的白名单查询与命令。
 4. 投递语义明确为 at-least-once（至少一次）。每条消息携带稳定 `event_id`、`agent_run_id`、载荷版本、Tenant/Community、业务唯一键、`correlation_id` 和幂等键；不宣称网络和数据库之间存在 Exactly-once（恰好一次）。
 5. Agent Runtime 对重复 `agent_run_id` 返回同一 Run，不创建重复 Graph；Java Tool API 对重复幂等键和相同请求返回首次结果，对同键不同请求返回冲突。

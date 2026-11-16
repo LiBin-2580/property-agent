@@ -1,13 +1,13 @@
 ---
 title: 物业 Agent V1 AI Agent 规格
 status: Active
-version: 1.3.8
+version: 1.3.10
 owner: 李彬
 reviewers:
   - 曾旭辉
   - opencode（受李彬委托代曾旭辉执行独立 Review）
   - ZCode（受李彬委托执行 v1.1.0 Review）
-last_updated: 2026-10-04
+last_updated: 2026-11-17
 last_reviewed: 2026-09-09
 source_of_truth_for:
   - Agent 目标、业务职责与禁止事项
@@ -50,7 +50,7 @@ Agent Runtime（Python 3.13.12 + LangGraph）
 │   ├── 客服 Agent Subgraph（AGENT-001）
 │   ├── 维修 Agent Subgraph（AGENT-002）
 │   └── 财务追缴 Agent Subgraph（AGENT-003）
-├── Model Gateway（mimo-v2.5，唯一模型出口）
+├── Model Gateway（DeepSeek，默认 deepseek-flash）
 └── Tool Client（Java Agent Tool API，白名单工具）
 ```
 
@@ -78,15 +78,21 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN → SUCCEEDED | FAILED |
 
 确定性规则不引入模型调用；模型只负责规则之外需要理解、归纳或生成的部分。
 
+### 2.4 管理端助手的同步查询规划
+
+P017 的规划请求由 Java API 以 `java-api` 身份签名发送到 Python Runtime 的 `POST /internal/runtime/staff-assistant/plan`。Runtime 通过 Model Gateway 选择员工白名单中的查询工具和筛选，返回结构化计划或固定澄清文案。`traceId` 用于链路关联，Run 与 Checkpoint 用于有状态业务流程。
+
+Java 按当前员工会话再次校验工具、参数和对象范围，执行已有业务查询并记审计。业务结果只交给管理端展示。规划失败返回固定状态，由 Java 统一降级。
+
 ## 3. 统一模型与调用约束
 
-1. 模型固定为小米 `mimo-v2.5`，通过 OpenAI-compatible 协议经 Model Gateway 调用；业务模块与 Agent 不得直接调用 MiMo API。
+1. 默认模型为 DeepSeek `deepseek-flash`，通过 Model Gateway 的 OpenAI-compatible 接口调用。运行时在环境中配置模型、地址和凭据。
 2. V1 使用非流式结构化输出（JSON mode）；面向业主的普通回答可在后续版本评估流式，不改变本规格其余约束。
 3. 所有模型输出必须通过本地 JSON Schema、枚举、长度与权限校验后才允许进入工具执行管线；校验失败视为模型输出无效，按第 5.4 节降级处理。
 4. Model Gateway 负责：密钥管理、超时、重试、限流、熔断、Prompt 版本、结构化输出拼接与 Schema 校验、Token/时延/结束原因/错误分类观测、供应商响应到内部稳定 DTO 的转换。
 5. 只对未产生业务副作用的模型请求重试：首轮意图/分类请求可按 Model Gateway 默认策略重试；`knowledge-search` 后的回答模型调用必须显式 `max_retries=0`，失败立即转人工。
 6. 模型上下文只包含完成任务所需的最小必要、已脱敏信息；密钥、密码、跨 Tenant 数据与无权财务字段永不进入 Prompt（System Design §13.3、NFR-SEC-002）。
-7. V1 结构化业务调用通过 Model Gateway 显式关闭 MiMo deep thinking（`thinking.type=disabled`），以满足 15 秒单次请求门禁；当前客服分类和知识回答不依赖额外推理 Token。
+7. V1 结构化业务调用通过 Model Gateway 显式关闭 DeepSeek 的思考模式（`thinking.type=disabled`），以适配 15 秒单次请求门禁。
 
 ## 4. 统一工具执行与风险门禁
 
@@ -449,7 +455,7 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 
 ## 14. 模型、Prompt 与 Schema 版本管理
 
-- 模型版本：`mimo-v2.5` 固定；升级必须执行第 12 节全量 eval + 黄金场景回归，并更新本文档模型版本记录。
+- 当前默认模型为 `deepseek-flash`。升级须执行第 12 节全量 eval 和黄金场景回归，并更新本文档模型版本记录。
 - Prompt 版本：每个 Subgraph 与顶层 Orchestrator 各一个模板版本（如 `cs-v1`、`wo-v1`、`col-v1`、`orch-v1`）；每次 Run 审计记录实际使用的 Prompt 版本。
 - 工具 Schema 版本：以 API Contract 版本为准（当前 `06-api-contract.yaml` v1.0.5 语义版本）；工具参数变更必须先改契约。
 - 升级回归要求：模型升级、Prompt 修改、工具 Schema 修改三者任一发生时，执行（a）全量固定 eval；（b）黄金场景端到端；（c）跨 Tenant 越权负向用例。

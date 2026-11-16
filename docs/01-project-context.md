@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent 项目背景与产品上下文
 status: Active
-version: 1.1.0
+version: 1.1.1
 owner: 李彬
 reviewers:
   - Codex（受李彬委托代曾旭辉评审）
-last_updated: 2026-09-20
+last_updated: 2026-11-17
 last_reviewed: 2026-09-20
 source_of_truth_for:
   - 产品定位与长期边界
@@ -89,8 +89,8 @@ Idea 还提出小型物业团队普遍依赖微信和 Excel、人员兼岗且难
 
 - 采用前后端分离。
 - 采用多租户逻辑底座，领域模型保留 Tenant 和 Community 两个层级。
-- 大模型使用小米 `mimo-v2.5`，采用 OpenAI-compatible 接入方式。
-- 模型调用必须经过统一 Model Gateway 和 Agent Orchestrator，业务模块不得分散直接调用 MiMo API。
+- 大模型默认使用 DeepSeek `deepseek-flash`，通过 OpenAI-compatible 接口接入。
+- 模型调用统一经过 Model Gateway。有状态业务 Run 由 Agent Orchestrator 编排。
 
 ### 6.3 延后决策
 
