@@ -2,7 +2,7 @@
 title: 管理端 AI 助手
 plan_id: P017
 status: Active
-version: 0.1.9
+version: 0.1.10
 owner: 曾旭辉
 reviewers:
   - 李彬
@@ -111,3 +111,10 @@ governing_document: docs/PLANS.md
 - 组合查询首次执行和点击历史重查均返回 `BILL-202603-001` 的账单详情、1 条关联催缴任务和 3 月未缴 10 人。账单金额、到期日、状态和关联任务的主键及状态与 SQL 一致。
 - 在同一浏览器标签页切换到客服账号后，原页面核验登录身份并清除财务历史和结果。携带旧财务账号标识回看，以及使用当前客服身份回看财务完整账单，均返回 `FORBIDDEN`。客服查询得到 1 张待派单工单，与数据库一致。
 - 逐个追踪编号核对 5 次真实规划和 9 条工具审计。账号、租户、小区、工具、状态和时间匹配，审计上下文仅有 `tool`、`status`。一次受控 503 和两次权限拒绝均未调用工具，无对应工具审计。本地证据保存在 `temp/P017/live-20261118/`。
+
+## 分支推送后验证（2026-11-18）
+
+- 远端 `codex/staff-ai-assistant` 指向 `f999582`。仓库 CI 由 `main` 推送或 PR 触发，本次在 Ubuntu WSL 用独立快照验证。`f999582` 的 `npm run verify:security` 命中 `GHSA-fc5q-39xc-vjpf`，受影响的是锁文件中的 picomatch 2.3.2 和 4.0.7。
+- 同一已推送快照的完整 `npm run verify` 退出 0，Java 1226 项和 Python 262 项通过，并通过 Web、小程序和契约检查。Java 使用独立测试 JVM 复验，Maven 汇总 0 失败、错误和跳过。完整输出在 `temp/P017/f999582-verify.log`。
+- P017 本地复用 `1ae5f5e` 的两条依赖回补、锁文件、归档构建脚本和回归测试。依赖补丁候选树 `e9781bc2305ef279121d81498825644e3ebceaa3` 的 `npm run verify:security` 和差异密钥扫描通过。未调整扫描配置。回补来源和重建方法见 [Picomatch 安全回补](../../../vendor/picomatch-compat/README.md)。
+- 回补后，Linux 构建兼容 10/10、Web 单测 391/391、小程序 38 项通过并保留 4 项既有跳过。质量钩子、Web 与小程序类型检查和构建、Web Lint、OpenAPI 和生成 Client 一致性通过。Windows 重新安装依赖后，助手浏览器回归 13/13。两次 `npm ci` 均报告 0 漏洞。提交前核对回补文件与上述候选树一致，并在 Windows 复跑 `npm run test:build-compat`，10/10 通过。本地日志位于 `temp/P017/`。
