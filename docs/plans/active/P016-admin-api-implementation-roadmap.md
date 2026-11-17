@@ -2,12 +2,12 @@
 title: 管理端 API 实施分批路线图
 plan_id: P016
 status: Active
-version: 0.9.113
+version: 0.9.114
 owner: 李彬
 reviewers:
   - 曾旭辉
 created_at: 2026-09-28
-last_updated: 2026-11-16
+last_updated: 2026-11-17
 scope:
   - 基于已 Review 通过的 P015，将保留的 P014 API Candidate 按业务域和依赖关系规划实施批次与顺序
   - 标出分类、Ready 状态、跨批次依赖、影响范围与验证重点
@@ -355,7 +355,7 @@ source_of_truth_for:
 
 ### Batch B06 — Agent 运维与 L2 审批
 
-**执行状态（2026-11-16）：** B06 按用户确认范围本地收口。Phase 1～3 已通过本地验证，Phase 4 的 `24.b` 完成已授权 Runtime 状态与时间戳读取；`08.c` 同 Run 恢复、原始日志与完整快照作为后续事项。已开始 B07。任务设计与验证记录在本地 `tasks/P016-B06-agent-operations-and-approval.md`。
+**执行状态（2026-11-16）：** B06 已按确认范围本地收口。Phase 1～3 完成既有入口基线、运维概览、审批筛选与动态、只读策略及审批规则。Phase 4 的 `24.b` 完成授权 Runtime 状态与时间戳读取。`08.c` 原 Run 续跑、Runtime 原始日志和完整快照延期，失败任务继续使用现有重试。见 [B06 工程验证](../../reviews/P016-B06-B07/verification.md#b06)。
 
 - **业务目标：** 保持现有 Agent 控制、失败任务和审批闭环；先评估安全可见的只读指标，再考虑需额外授权的 Runtime 操作与策略能力。
 - **包含 Candidate / 分类：** `08.a D`、`08.b B`、`08.c C`、`08.d C`、`09.a D`、`09.b B`、`24.a D`、`24.b C`、`25.a D`、`25.b C`、`26 C`。
@@ -363,17 +363,17 @@ source_of_truth_for:
 
   | Phase | 子项 / 类别 | 工作与进入下一 Phase 的条件 | 全局波次 |
   |---|---|---|---|
-  | 1 既有运维与审批基线 | **已完成（2026-11-16）**。`08.a/09.a/24.a/25.a D` 的控制、失败任务、审批、角色域及 409 冲突语义通过真实 PostgreSQL Java 149/149、Web 31/31、隔离环境 HTTP 角色矩阵 15/15。日志位于 `temp/P016-B06/` | W1 |
+  | 1 既有运维与审批基线 | **已完成（2026-11-16）**。`08.a/09.a/24.a/25.a D` 的控制、失败任务、审批、角色域及 409 冲突语义通过真实 PostgreSQL Java 149/149、Web 31/31、隔离环境 HTTP 角色矩阵 15/15 | W1 |
   | 2 Agent 运维查询扩展 | `08.b B` 已实现 Runtime 当前记录状态、七个上海自然日趋势和可配置页面阈值告警。Java 85/85、Python 210/210、Web 31/31，隔离环境浏览器 4/4。`09.b B` 已按既有可见范围实现上海提交日期筛选、全匹配集风险汇总及审批详情动态。真实 PostgreSQL Java 48/48、Web 390/390、浏览器模拟响应 5/5 | W2 |
   | 3 策略和审批状态模型 | **已通过本地验证**。`08.d/25.b` 按确认范围提供只读规则视图，沿用既有 AgentControl 暂停/恢复授权和控制入口；`26` 展示 FR-AGT-003～005 和 STATE-APR-001 的审批规则。Web 390/390，浏览器模拟响应 4/4 | W6 |
   | 4 Runtime 代理能力 | **按确认范围通过本地自检**。`08.c` 同 Run 恢复延期，保留现有失败任务重试。`24.b` 仅有权读取状态和时间戳。Runtime 225/225（含真实 PostgreSQL 16.15），Java 定向 14/14，真实 HTTP 4/4、Web 390/390、浏览器模拟 4/4。Docker 恢复后完整门禁通过，`DashboardAndTaskIntegrationTest` 33/33 | W7 |
 
   Phase 严格串行；前一 Phase 的统计或页面回归不构成策略/Runtime 写操作授权。所有 Runtime 相关子项是最后的隔离实施阶段。
 - **风险：** 低：现有控制和失败任务列表/重试/审批列表。中：角色裁剪后的运行/审批统计。高：Run 恢复、prompt/context/快照暴露、策略变更及规则权威源、L2 审批状态和 Agent 自动化行为。
-- **Batch Spec 待定义：** `08.b/09.b` 时间窗、阈值、风险枚举和域裁剪；`08.c` 操作对象、触发条件和审批/审计；`08.d/25.b` 策略定义、版本、生效/回滚；`24.b` 日志字段/脱敏/Java 代理；`26` 规则唯一权威源和静态展示边界。
+- **本轮口径：** `08.b/09.b` 按既有域权限实现只读观测和筛选；`08.d/25.b/26` 展示现行策略及规则，暂停、恢复和审批操作沿用既有入口；`24.b` 仅提供授权运行状态和时间戳。`08.c` 原 Run 续跑及完整 Runtime 材料等待后续授权与规则确认。
 - **涉及页面：** `AgentControlPage.vue`、`ApprovalQueuePage.vue` / 审批详情。
 - **Java 模块：** `agentbridge`、`operations`（FailedTask/WorkItem/AuditEvent）、`approval`；运行读取 API 必须由 Java 管理权限层中介。
-- **Python 模块：** 根目录 `agent-runtime/src/orchestrator/`、`agents/`、`checkpoints/`；仅在 W7 对应 Spec Review 和编码就绪检查通过后触及；不直暴露 Checkpoint 存储或 Tool API。
+- **Python 模块：** `agent-runtime/src/runtime/` 和 `checkpoints/` 提供经 Java 鉴权转发的内部只读查询，Checkpoint 存储不对管理端直接开放。
 - **领域实体：** AgentControl、AgentRun、FailedTask、ApprovalRequest、WorkItem、AuditEvent。
 - **数据库：** Java property_app 的 agent_run/control、failed_task、approval_request、audit_event；Python `agent_runtime` Checkpoint。Runtime 原始上下文和审计当前不可假设能安全导出到 Web。
 - **权限：** ROLE-001/002/003 按业务域裁剪；ROLE-004 无管理端 Agent 操作；审批财务域遵守 ROLE-003，不从经理身份自动扩权。
@@ -382,7 +382,7 @@ source_of_truth_for:
 
 ### Batch B07 — Dashboard 与跨业务运营聚合
 
-**执行状态（2026-11-16）：B07 已正式关闭。** `01.a`、`17`、`01.c` 按序完成，已通过真实 Java/PostgreSQL、浏览器验证和独立复核。Docker Desktop 恢复后，在 WSL Linux 对同一工作树快照执行完整 `npm run verify`，退出码 0。Java/Testcontainers 1261/1261、Web 392/392、小程序 38 通过（4 项既有跳过）、Python 225/225，OpenAPI、生成 Client 一致性、静态检查和构建均通过。`verify:security` 已通过。任务与复验记录见本地 `tasks/P016-B07-dashboard-and-briefing.md`。
+**执行状态（2026-11-16）：B07 已按确认范围本地收口。** `01.a`、`17`、`01.c` 按序完成。原提交通过实际 Java/PostgreSQL、浏览器验证、独立复核与 WSL Linux 完整门禁。验证明细见 [B07 工程验证](../../reviews/P016-B06-B07/verification.md#b07)。PR #79 审查修订及复验单独记录。
 
 - **业务目标：** 在工单、账号/审计、客服、财务、催缴、Agent 等相关领域数据和查询边界稳定后，才补统一 Dashboard 指标/动态；保留现有摘要 DTO，避免在 Dashboard 重复造事实。
 - **包含 Candidate / 分类：** `01.a D`、`01.c B`、`17 C`。
@@ -397,7 +397,7 @@ source_of_truth_for:
 
   `17` 不依赖 `01.c` 的 Dashboard 聚合接口；Phase 严格串行，Phase 3 必须等待 Phase 2 完成以及所有被聚合的相关业务域稳定，不能仅因单个 Batch 完成就启动。
 - **风险：** 低：现有 `01.a` 摘要保持不变。高：跨域角色数据泄漏、指标重复/口径漂移、AI 摘要把推断展示成事实、导出越权。
-- **Batch Spec：** `17` 导出和 `01.c` 聚合定义、角色范围、刷新、失败与验收见本地 Batch Spec。
+- **本轮口径：** `17` 导出与 `01.c` 聚合的角色范围、时间窗口和降级以 [OpenAPI](../../06-api-contract.yaml) 与 [产品设计](../../03-product-design.md) 为准。实际工程验证见 [B07 工程验证](../../reviews/P016-B06-B07/verification.md#b07)。
 - **涉及页面：** `AdminHome.vue`。
 - **Java 模块：** `operations` 的 Dashboard 查询及各业务模块的只读公共 Query Port；不得直接依赖其他模块内部 Repository。
 - **摘要依据：** 健康状态按有权查询的超时工单、服务争议和暂停范围计数推导；事实摘要直接使用看板查询的可见计数。

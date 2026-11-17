@@ -2870,6 +2870,16 @@ export type ToolResult = {
 };
 
 /**
+ * 管理端发送的会话前置条件。将账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色用斜杠连接， 角色之间用逗号连接。与服务端已认证的会话范围不匹配时，在审批相关读取、执行或幂等重放之前返回 403。
+ */
+export type ExpectedApprovalScope = string;
+
+/**
+ * 可选的客户端会话前置条件。值由账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色组成， 四段用斜杠分隔，角色之间用逗号分隔。与当前请求的可信身份不一致时，在查询前返回 403。 查询范围始终由服务端认证和授权决定。
+ */
+export type ExpectedOverviewScope = string;
+
+/**
  * 分页偏移（稳定分页）
  */
 export type OffsetParam = number;
@@ -3211,6 +3221,12 @@ export type ListWorkOrderRepairerCandidatesResponse = ListWorkOrderRepairerCandi
 
 export type ListInternalAccountsData = {
     body?: never;
+    headers?: {
+        /**
+         * 管理端发送的会话前置条件。将账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色用斜杠连接， 角色之间用逗号连接。与服务端已认证的会话范围不匹配时，在审批相关读取、执行或幂等重放之前返回 403。
+         */
+        'X-Expected-Approval-Scope'?: string;
+    };
     path?: never;
     query?: {
         /**
@@ -3236,7 +3252,7 @@ export type ListInternalAccountsErrors = {
      */
     401: ProblemDetails;
     /**
-     * RFC 9457 错误响应
+     * 当前账号无权限（FORBIDDEN）或实际会话与审批页面的预期范围不匹配（APPROVAL_SESSION_CHANGED）
      */
     403: ProblemDetails;
     /**
@@ -8196,6 +8212,12 @@ export type RequestCollectionRecoveryResponse = RequestCollectionRecoveryRespons
 
 export type ListApprovalRequestsData = {
     body?: never;
+    headers?: {
+        /**
+         * 管理端发送的会话前置条件。将账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色用斜杠连接， 角色之间用逗号连接。与服务端已认证的会话范围不匹配时，在审批相关读取、执行或幂等重放之前返回 403。
+         */
+        'X-Expected-Approval-Scope'?: string;
+    };
     path?: never;
     query?: {
         /**
@@ -8233,6 +8255,14 @@ export type ListApprovalRequestsErrors = {
      */
     400: ProblemDetails;
     /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * 当前账号无权限（FORBIDDEN）或实际会话与审批页面的预期范围不匹配（APPROVAL_SESSION_CHANGED）
+     */
+    403: ProblemDetails;
+    /**
      * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
      */
     503: ProblemDetails;
@@ -8251,6 +8281,12 @@ export type ListApprovalRequestsResponse = ListApprovalRequestsResponses[keyof L
 
 export type GetApprovalRequestData = {
     body?: never;
+    headers?: {
+        /**
+         * 管理端发送的会话前置条件。将账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色用斜杠连接， 角色之间用逗号连接。与服务端已认证的会话范围不匹配时，在审批相关读取、执行或幂等重放之前返回 403。
+         */
+        'X-Expected-Approval-Scope'?: string;
+    };
     path: {
         requestId: string;
     };
@@ -8259,6 +8295,18 @@ export type GetApprovalRequestData = {
 };
 
 export type GetApprovalRequestErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * 当前账号无权限（FORBIDDEN）或实际会话与审批页面的预期范围不匹配（APPROVAL_SESSION_CHANGED）
+     */
+    403: ProblemDetails;
     /**
      * RFC 9457 错误响应
      */
@@ -8282,6 +8330,12 @@ export type GetApprovalRequestResponse = GetApprovalRequestResponses[keyof GetAp
 
 export type GetApprovalActivityData = {
     body?: never;
+    headers?: {
+        /**
+         * 管理端发送的会话前置条件。将账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色用斜杠连接， 角色之间用逗号连接。与服务端已认证的会话范围不匹配时，在审批相关读取、执行或幂等重放之前返回 403。
+         */
+        'X-Expected-Approval-Scope'?: string;
+    };
     path: {
         requestId: string;
     };
@@ -8293,9 +8347,13 @@ export type GetApprovalActivityErrors = {
     /**
      * RFC 9457 错误响应
      */
-    401: ProblemDetails;
+    400: ProblemDetails;
     /**
      * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * 当前账号无权限（FORBIDDEN）或实际会话与审批页面的预期范围不匹配（APPROVAL_SESSION_CHANGED）
      */
     403: ProblemDetails;
     /**
@@ -8330,6 +8388,10 @@ export type ApproveApprovalRequestData = {
          * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
          */
         'If-Match': string;
+        /**
+         * 管理端发送的会话前置条件。将账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色用斜杠连接， 角色之间用逗号连接。与服务端已认证的会话范围不匹配时，在审批相关读取、执行或幂等重放之前返回 403。
+         */
+        'X-Expected-Approval-Scope'?: string;
     };
     path: {
         requestId: string;
@@ -8340,9 +8402,17 @@ export type ApproveApprovalRequestData = {
 
 export type ApproveApprovalRequestErrors = {
     /**
-     * 财务领域无 ROLE-003 code=FORBIDDEN
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * 当前账号无权限（FORBIDDEN）或实际会话与审批页面的预期范围不匹配（APPROVAL_SESSION_CHANGED）
      */
     403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
     /**
      * 已过期/已失效/对象状态变化 code=STATE_CONFLICT
      */
@@ -8371,6 +8441,10 @@ export type RejectApprovalRequestData = {
          * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
          */
         'If-Match': string;
+        /**
+         * 管理端发送的会话前置条件。将账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色用斜杠连接， 角色之间用逗号连接。与服务端已认证的会话范围不匹配时，在审批相关读取、执行或幂等重放之前返回 403。
+         */
+        'X-Expected-Approval-Scope'?: string;
     };
     path: {
         requestId: string;
@@ -8380,6 +8454,18 @@ export type RejectApprovalRequestData = {
 };
 
 export type RejectApprovalRequestErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * 当前账号无权限（FORBIDDEN）或实际会话与审批页面的预期范围不匹配（APPROVAL_SESSION_CHANGED）
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
     /**
      * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
      */
@@ -8404,6 +8490,10 @@ export type ReturnApprovalRequestData = {
          * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
          */
         'If-Match': string;
+        /**
+         * 管理端发送的会话前置条件。将账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色用斜杠连接， 角色之间用逗号连接。与服务端已认证的会话范围不匹配时，在审批相关读取、执行或幂等重放之前返回 403。
+         */
+        'X-Expected-Approval-Scope'?: string;
     };
     path: {
         requestId: string;
@@ -8413,6 +8503,18 @@ export type ReturnApprovalRequestData = {
 };
 
 export type ReturnApprovalRequestErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * 当前账号无权限（FORBIDDEN）或实际会话与审批页面的预期范围不匹配（APPROVAL_SESSION_CHANGED）
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
     /**
      * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
      */
@@ -8437,6 +8539,10 @@ export type WithdrawApprovalRequestData = {
          * 对象版本号（乐观锁）；不一致返回 409 code=VERSION_CONFLICT 且 detail 含最新版本
          */
         'If-Match': string;
+        /**
+         * 管理端发送的会话前置条件。将账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色用斜杠连接， 角色之间用逗号连接。与服务端已认证的会话范围不匹配时，在审批相关读取、执行或幂等重放之前返回 403。
+         */
+        'X-Expected-Approval-Scope'?: string;
     };
     path: {
         requestId: string;
@@ -8447,9 +8553,17 @@ export type WithdrawApprovalRequestData = {
 
 export type WithdrawApprovalRequestErrors = {
     /**
-     * 非发起人 code=FORBIDDEN
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * 当前账号无权限（FORBIDDEN）或实际会话与审批页面的预期范围不匹配（APPROVAL_SESSION_CHANGED）
      */
     403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
     /**
      * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
      */
@@ -8504,6 +8618,12 @@ export type ListAgentControlsResponse = ListAgentControlsResponses[keyof ListAge
 
 export type GetAgentRuntimeOverviewData = {
     body?: never;
+    headers?: {
+        /**
+         * 可选的客户端会话前置条件。值由账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色组成， 四段用斜杠分隔，角色之间用逗号分隔。与当前请求的可信身份不一致时，在查询前返回 403。 查询范围始终由服务端认证和授权决定。
+         */
+        'X-Expected-Overview-Scope'?: string;
+    };
     path?: never;
     query?: never;
     url: '/agent-controls/runtime-overview';
@@ -8818,6 +8938,12 @@ export type GetDashboardSummaryResponse = GetDashboardSummaryResponses[keyof Get
 
 export type ExportDashboardBriefingData = {
     body?: never;
+    headers?: {
+        /**
+         * 可选的客户端会话前置条件。值由账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色组成， 四段用斜杠分隔，角色之间用逗号分隔。与当前请求的可信身份不一致时，在查询前返回 403。 查询范围始终由服务端认证和授权决定。
+         */
+        'X-Expected-Overview-Scope'?: string;
+    };
     path?: never;
     query?: never;
     url: '/dashboard/summary/export';
@@ -8855,6 +8981,12 @@ export type ExportDashboardBriefingResponse = ExportDashboardBriefingResponses[k
 
 export type GetDashboardOperationsData = {
     body?: never;
+    headers?: {
+        /**
+         * 可选的客户端会话前置条件。值由账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色组成， 四段用斜杠分隔，角色之间用逗号分隔。与当前请求的可信身份不一致时，在查询前返回 403。 查询范围始终由服务端认证和授权决定。
+         */
+        'X-Expected-Overview-Scope'?: string;
+    };
     path?: never;
     query?: never;
     url: '/dashboard/operations';

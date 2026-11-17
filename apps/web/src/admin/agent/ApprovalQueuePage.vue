@@ -1,39 +1,54 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch, type VNode } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
-  approveApprovalRequest, getApprovalActivity, getApprovalRequest, listApprovalRequests,
+  approveApprovalRequest, getApprovalActivity, getApprovalRequest, internalMe, listApprovalRequests,
   listInternalAccounts, rejectApprovalRequest, returnApprovalRequest, withdrawApprovalRequest,
   type ApprovalActivityEvent, type ApprovalRequestPage, type ApprovalRequestResponse,
   type InternalAccountResponse, type RiskLevel,
 } from '@property-agent/api-client'
 import { useAuthStore } from '@/stores/auth'
-import { errorMessage, isStateOrVersionConflict } from '@/shared/api/errors'
+import { errorMessage, hasProblemCode, isStateOrVersionConflict, isUserCancellation, problemStatus, requireApiData, type ApiDataResult } from '@/shared/api/errors'
+import { staffSessionScope } from '@/shared/api/sessionScope'
 import { canApproveApproval, canWithdrawApproval } from './approvalPermissions'
 import AgentRuleReference from './AgentRuleReference.vue'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 
 const auth = useAuthStore()
+const pageScope = auth.user ? staffSessionScope(auth.user) : null
 const items = ref<ApprovalRequestResponse[]>([])
 const selected = ref<ApprovalRequestResponse | null>(null)
 const repairers = ref<InternalAccountResponse[]>([])
 const repairerId = ref<string | null>(null)
 const tab = ref<'pending' | 'all' | 'mine'>('pending')
 const page = ref(1), total = ref(0), loading = ref(false), dialog = ref(false)
-const pendingAction = ref<'approve' | 'reject' | 'return' | 'withdraw' | null>(null)
+type ApprovalAction = 'approve' | 'reject' | 'return' | 'withdraw'
+const pendingAction = ref<ApprovalAction | null>(null)
 const statsLoaded = ref(false)
 const riskCounts = ref<ApprovalRequestPage['riskCounts'] | null>(null)
 const draft = ref({ createdFrom: '', createdTo: '', riskLevel: '' as RiskLevel | '' | null })
 const filters = ref<typeof draft.value>({ ...draft.value })
 const filterError = ref('')
-const listError = ref(false)
+const listError = ref('')
+const listRetryable = ref(false)
+const sessionError = ref('')
+const checkingSession = ref(true)
+const approvalPromptHost = ref<InstanceType<typeof window.HTMLElement> | null>(null)
+const approvalPromptVisible = computed(() => !checkingSession.value && !sessionError.value)
 const detailLoading = ref(false)
 const detailOutdated = ref(false)
+const detailAccessError = ref('')
 const activityLoading = ref(false)
 const activityError = ref(false)
 const activity = ref<ApprovalActivityEvent[]>([])
 let listRequest = 0
 let detailRequest = 0
+let windowFocused = false
+let foreground = false
+let foregroundCheck: InstanceType<typeof window.AbortController> | undefined
+let initialReadStarted = false
+let approvalPromptOpen = false
+let cancelApprovalPrompt: (() => void) | undefined
 let active = true
 
 const limit = 10
@@ -46,9 +61,7 @@ const approvalRules = [
 ]
 const summaryStats = computed(() => [
   { label: '审批事项', value: statsLoaded.value ? total.value : '—', note: '当前筛选结果', tone: 'brand' as const, icon: 'document' as const },
-  { label: 'L1 自动执行', value: riskCounts.value?.L1 ?? '—', note: '当前筛选结果', tone: 'success' as const, icon: 'chart' as const },
-  { label: 'L2 人工审批', value: riskCounts.value?.L2 ?? '—', note: '当前筛选结果', tone: 'warning' as const, icon: 'clock' as const },
-  { label: 'L3 人工处理', value: riskCounts.value?.L3 ?? '—', note: '当前筛选结果', tone: 'danger' as const, icon: 'alert' as const },
+  { label: 'L2 人工审批', value: riskCounts.value?.L2 ?? '—', note: '审批队列仅含 L2', tone: 'warning' as const, icon: 'clock' as const },
 ])
 const terminal = (status?: string) => ['APPROVED', 'REJECTED', 'RETURNED', 'WITHDRAWN', 'EXPIRED', 'INVALIDATED'].includes(status || '')
 const statusText = (status?: string) => ({ PENDING: '待审批', APPROVED: '已批准', REJECTED: '已拒绝', RETURNED: '已退回', WITHDRAWN: '已撤回', EXPIRED: '已过期', INVALIDATED: '已失效' })[status || ''] || status || '-'
@@ -64,8 +77,75 @@ function closeDetail() {
   detailRequest++
   dialog.value = false
   detailLoading.value = false
+  detailOutdated.value = false
+  detailAccessError.value = ''
   activityLoading.value = false
+  activityError.value = false
   activity.value = []
+}
+
+function dismissApprovalPrompt() {
+  if (!approvalPromptOpen) return
+  if (cancelApprovalPrompt) cancelApprovalPrompt()
+  else void nextTick(() => cancelApprovalPrompt?.())
+}
+
+function cancelForegroundCheck() {
+  foregroundCheck?.abort()
+  foregroundCheck = undefined
+}
+
+function invalidateApprovalSession(message: string) {
+  sessionError.value = message
+  cancelForegroundCheck()
+  checkingSession.value = false
+  dismissApprovalPrompt()
+  closeDetail()
+  selected.value = null
+  repairerId.value = null
+  repairers.value = []
+  listRequest++
+  loading.value = false
+  items.value = []
+  total.value = 0
+  statsLoaded.value = false
+  riskCounts.value = null
+}
+
+function canReadPage() {
+  return active && !sessionError.value && pageScope !== null
+}
+
+function handleSessionError(error: unknown): boolean {
+  const status = problemStatus(error)
+  if (status === 401) {
+    invalidateApprovalSession('登录已过期，请重新登录')
+    return true
+  }
+  if (status === 403 && hasProblemCode(error, ['APPROVAL_SESSION_CHANGED'])) {
+    invalidateApprovalSession('会话已变更，请重新加载页面')
+    return true
+  }
+  return false
+}
+
+function handleDetailAccessError(error: unknown, requestId: string): boolean {
+  const status = problemStatus(error)
+  if (status !== 403 && status !== 404) return false
+
+  closeDetail()
+  selected.value = null
+  repairerId.value = null
+  if (items.value.some((item) => item.id === requestId)) {
+    listRequest++
+    loading.value = false
+    items.value = items.value.filter((item) => item.id !== requestId)
+    total.value = Math.max(0, total.value - 1)
+  }
+  statsLoaded.value = false
+  riskCounts.value = null
+  detailAccessError.value = status === 403 ? '当前账号无权查看此审批事项' : '审批事项不存在或已不可查看'
+  return true
 }
 
 function changeScope() {
@@ -100,14 +180,17 @@ function resetFilters() {
   applyFilters()
 }
 
-async function load() {
+async function load(): Promise<boolean> {
+  if (!canReadPage()) return false
   const request = ++listRequest
   loading.value = true
   statsLoaded.value = false
   riskCounts.value = null
-  listError.value = false
+  listError.value = ''
+  listRetryable.value = false
   try {
-    const { data } = await listApprovalRequests({
+    const data = await readForPage((options) => listApprovalRequests({
+      ...options,
       query: {
         scope: tab.value,
         offset: (page.value - 1) * limit,
@@ -116,9 +199,8 @@ async function load() {
         createdTo: filters.value.createdTo || undefined,
         riskLevel: filters.value.riskLevel || undefined,
       },
-    })
-    if (request !== listRequest) return
-    if (!data) throw new Error('审批列表响应缺失')
+    }), '审批列表响应缺失', () => request === listRequest)
+    if (request !== listRequest || !data) return false
     items.value = data.items
     total.value = data.total
     riskCounts.value = data.riskCounts ?? null
@@ -127,16 +209,23 @@ async function load() {
       selected.value = null
       closeDetail()
     }
-    if (!pendingAction.value && !selected.value && !detailLoading.value && items.value[0]) {
+    if (!pendingAction.value && !selected.value && !detailLoading.value && !detailAccessError.value && items.value[0]) {
       void open(items.value[0].id)
     }
-  } catch {
-    if (request !== listRequest) return
+    return true
+  } catch (error) {
+    if (request !== listRequest) return false
+    const status = problemStatus(error)
     items.value = []
     total.value = 0
     selected.value = null
     closeDetail()
-    listError.value = true
+    let fallback = '审批列表暂不可用'
+    if (status === 400 || status === 422) fallback = '审批筛选条件无效，请检查日期和风险等级'
+    if (status === 403) fallback = '当前账号无权查看审批列表'
+    listError.value = errorMessage(error, fallback)
+    listRetryable.value = status === undefined || status === 408 || status === 429 || status >= 500
+    return status !== 403 && status !== 404
   } finally {
     if (request === listRequest) loading.value = false
   }
@@ -144,89 +233,216 @@ async function load() {
 
 async function refreshApproval(requestId: string) {
   if (!active) return
-  await load()
-  if (active) await open(requestId)
+  const canRefreshDetail = await load()
+  if (active && canRefreshDetail && !detailAccessError.value) await open(requestId)
 }
 
 async function loadActivity(requestId: string, request: number) {
   activityLoading.value = true
   activityError.value = false
   try {
-    const { data } = await getApprovalActivity({ path: { requestId } })
-    if (request !== detailRequest) return
-    if (!data) throw new Error('审批动态响应缺失')
-    const decision = data.items.find((event) => event.type !== 'CREATED')
-    if (decision && selected.value?.status !== decision.type) {
-      detailOutdated.value = true
-      const { data: freshDetail } = await getApprovalRequest({ path: { requestId } })
-      if (request !== detailRequest) return
-      if (!freshDetail || freshDetail.status !== decision.type) throw new Error('审批详情与动态状态不一致')
-      selected.value = freshDetail
+    const isCurrent = () => request === detailRequest && selected.value?.id === requestId
+    if (!detailOutdated.value) {
+      const data = await readForPage(
+        (options) => getApprovalActivity({ ...options, path: { requestId } }), '审批动态响应缺失', isCurrent,
+      )
+      if (!isCurrent() || !data) return
+      activity.value = data.items
     }
-    detailOutdated.value = false
-    activity.value = data.items
-  } catch {
-    if (request === detailRequest) activityError.value = true
+    const decision = activity.value.find((event) => event.type !== 'CREATED')
+    detailOutdated.value = !!decision && selected.value?.status !== decision.type
+    if (detailOutdated.value) {
+      const freshDetail = await readForPage(
+        (options) => getApprovalRequest({ ...options, path: { requestId } }), '审批详情响应缺失', isCurrent,
+      )
+      if (!isCurrent() || !freshDetail) return
+      if (freshDetail.status !== decision?.type) {
+        throw new Error('审批详情与动态状态不一致')
+      }
+      selected.value = freshDetail
+      detailOutdated.value = false
+    }
+  } catch (error) {
+    if (request !== detailRequest || handleDetailAccessError(error, requestId)) return
+    activityError.value = true
   } finally {
     if (request === detailRequest) activityLoading.value = false
   }
 }
 
 async function open(requestId: string) {
+  if (!canReadPage()) return
   const request = ++detailRequest
   repairerId.value = null
   selected.value = null
   dialog.value = true
   detailLoading.value = true
   detailOutdated.value = false
+  detailAccessError.value = ''
   activity.value = []
   activityError.value = false
   activityLoading.value = false
   try {
-    const { data } = await getApprovalRequest({ path: { requestId } })
-    if (request !== detailRequest) return
-    if (!data) throw new Error('审批详情响应缺失')
+    const data = await readForPage(
+      (options) => getApprovalRequest({ ...options, path: { requestId } }), '审批详情响应缺失', () => request === detailRequest,
+    )
+    if (request !== detailRequest || !data) return
     selected.value = data
     void loadActivity(requestId, request)
-  } catch (e) {
-    if (request !== detailRequest) return
+  } catch (error) {
+    if (request !== detailRequest || handleDetailAccessError(error, requestId)) return
     closeDetail()
-    ElMessage.error(errorMessage(e, '加载审批详情失败'))
+    ElMessage.error(errorMessage(error, '加载审批详情失败'))
   } finally {
     if (request === detailRequest) detailLoading.value = false
   }
 }
 
-async function decide(kind: 'approve' | 'reject' | 'return' | 'withdraw') {
+async function confirmApprovalSession(
+  expectedScope: string,
+  isCurrent: () => boolean,
+  validation = new window.AbortController(),
+) {
+  if (!isCurrent()) return false
+  const timeout = window.setTimeout(() => validation.abort(), 15_000)
+  try {
+    const result = await internalMe({ cache: 'no-store', signal: validation.signal, throwOnError: false })
+    if (!isCurrent()) return false
+    if (result.response?.status !== 403
+      && staffSessionScope(requireApiData(result, '当前会话响应为空')) === expectedScope) return true
+
+    invalidateApprovalSession('会话已变更，请重新加载页面')
+    return false
+  } catch (error) {
+    if (isCurrent() && !handleSessionError(error)) {
+      invalidateApprovalSession('无法确认当前会话，请重新加载页面')
+    }
+    return false
+  } finally {
+    window.clearTimeout(timeout)
+  }
+}
+
+interface ApprovalReadOptions {
+  headers: { 'X-Expected-Approval-Scope': string }
+  cache: 'no-store'
+  throwOnError: false
+}
+
+async function readForPage<T>(
+  read: (options: ApprovalReadOptions) => Promise<ApiDataResult<T>>,
+  missing: string,
+  requestIsCurrent = () => true,
+): Promise<T | undefined> {
+  const isCurrent = () => canReadPage() && requestIsCurrent()
+  if (!pageScope || !isCurrent()) return
+
+  let data: T
+  try {
+    const result = await read({ headers: { 'X-Expected-Approval-Scope': pageScope }, cache: 'no-store', throwOnError: false })
+    if (!isCurrent()) return
+    data = requireApiData(result, missing)
+  } catch (error) {
+    if (!isCurrent() || handleSessionError(error)) return
+    if (!await confirmApprovalSession(pageScope, isCurrent) || !isCurrent()) return
+    throw error
+  }
+
+  if (await confirmApprovalSession(pageScope, isCurrent) && isCurrent()) return data
+}
+
+async function decide(kind: ApprovalAction) {
   const item = selected.value
-  if (!item || detailOutdated.value || pendingAction.value) return
+  const actor = auth.user
+  if (!pageScope || !item || !actor || pendingAction.value || !canReadPage()) return
+
+  const request = detailRequest
   const requestId = item.id
   const version = item.version || '0'
   const override = repairerId.value
+  const expectedScope = pageScope
+  const canSubmit = () => {
+    const current = selected.value
+    const currentActor = auth.user
+    return canReadPage() && foreground && approvalPromptVisible.value && document.visibilityState === 'visible'
+      && request === detailRequest && !detailOutdated.value
+      && current?.id === requestId && (current.version || '0') === version
+      && !!currentActor && staffSessionScope(currentActor) === expectedScope
+      && (kind === 'withdraw'
+        ? canWithdrawApproval(currentActor.roles, current, currentActor.accountId)
+        : canApproveApproval(currentActor.roles, current))
+  }
+  if (!canSubmit()) return
+
   pendingAction.value = kind
   try {
-    if (kind === 'withdraw') {
-      await withdrawApprovalRequest({ path: { requestId }, headers: { 'If-Match': version } })
-    } else {
-      const comment = (await ElMessageBox.prompt('请输入审批意见', '审批操作', {
-        inputValidator: (value) => !!value?.trim() || '意见不能为空',
-      })).value
-      const base = {
-        path: { requestId },
-        headers: { 'If-Match': version },
-        body: { comment, repairerId: override },
+    let comment = ''
+    if (kind !== 'withdraw') {
+      const host = approvalPromptHost.value
+      if (!host) return
+      approvalPromptOpen = true
+      try {
+        comment = (await ElMessageBox.prompt(({ cancel }) => {
+          cancelApprovalPrompt = cancel
+          return h('label', {
+            onVnodeMounted: ({ el }: VNode) => {
+              const input = host.querySelector('input')
+              if (el instanceof window.HTMLLabelElement && input) el.htmlFor = input.id
+            },
+          }, '请输入审批意见')
+        }, '审批操作', {
+          appendTo: host,
+          inputValidator: (value) => !!value?.trim() || '意见不能为空',
+          beforeClose(action, _instance, done) {
+            const canInteract = active && foreground && approvalPromptVisible.value && document.visibilityState === 'visible'
+            const cancelOnExit = action !== 'confirm' && (!active || !!sessionError.value)
+            if (canInteract || cancelOnExit) done()
+          },
+        })).value
+      } finally {
+        approvalPromptOpen = false
+        cancelApprovalPrompt = undefined
       }
+    }
+    if (!active) return
+    if (!canSubmit()) {
+      ElMessage.warning('审批状态或权限已变化，本次操作未提交')
+      return
+    }
+    if (!await confirmApprovalSession(expectedScope, canReadPage)) return
+    if (!canSubmit()) {
+      ElMessage.warning('审批状态或权限已变化，本次操作未提交')
+      return
+    }
+
+    const options = {
+      path: { requestId },
+      headers: { 'If-Match': version, 'X-Expected-Approval-Scope': expectedScope },
+      throwOnError: false as const,
+    }
+    if (kind === 'withdraw') {
+      requireApiData(await withdrawApprovalRequest(options), '撤回操作响应为空')
+    } else {
+      const base = { ...options, body: { comment, repairerId: override } }
       if (kind === 'approve') {
-        await approveApprovalRequest({ ...base, headers: { ...base.headers, 'Idempotency-Key': `approval-${requestId}` } })
+        requireApiData(await approveApprovalRequest({ ...base, headers: { ...base.headers, 'Idempotency-Key': `approval-${requestId}` } }), '批准操作响应为空')
       } else if (kind === 'reject') {
-        await rejectApprovalRequest(base)
+        requireApiData(await rejectApprovalRequest(base), '拒绝操作响应为空')
       } else {
-        await returnApprovalRequest(base)
+        requireApiData(await returnApprovalRequest(base), '退回操作响应为空')
       }
     }
     await refreshApproval(requestId)
   } catch (e) {
-    if (e instanceof Error && e.name === 'CanceledError') return
+    if (!canReadPage() || isUserCancellation(e) || handleSessionError(e)) return
+    const status = problemStatus(e)
+    if (status === 404 && request === detailRequest) {
+      handleDetailAccessError(e, requestId)
+      await confirmApprovalSession(expectedScope, canReadPage)
+      return
+    }
+    // 普通失败可能发生在范围校验前。确认仍是同一会话后才保留旧详情。
+    if (!await confirmApprovalSession(expectedScope, canReadPage)) return
     ElMessage.error(errorMessage(e, '审批操作失败'))
     if (isStateOrVersionConflict(e)) {
       await refreshApproval(requestId)
@@ -240,16 +456,86 @@ async function loadRepairers() {
     repairers.value = []
     return
   }
-  try { const { data } = await listInternalAccounts({ query: { role: 'ROLE-004', status: 'ACTIVE', offset: 0, limit: 100 } }); repairers.value = data?.items || [] } catch (e) { ElMessage.error(errorMessage(e, '加载维修人员失败')) }
+  try {
+    const data = await readForPage((options) => listInternalAccounts({
+      ...options, query: { role: 'ROLE-004', status: 'ACTIVE', offset: 0, limit: 100 },
+    }), '维修人员响应为空')
+    if (canReadPage() && data) repairers.value = data.items
+  } catch (e) {
+    if (active && !sessionError.value) ElMessage.error(errorMessage(e, '加载维修人员失败'))
+  }
 }
-onMounted(async () => {
-  await auth.fetchMe()
-  if (active) await Promise.all([load(), loadRepairers()])
+async function verifyForegroundSession() {
+  if (!pageScope || !canReadPage()) return
+  const validation = new window.AbortController()
+  foregroundCheck = validation
+  const isCurrent = () => foregroundCheck === validation && foreground && canReadPage()
+  try {
+    if (!await confirmApprovalSession(pageScope, isCurrent, validation) || !isCurrent()) return
+    checkingSession.value = false
+  } finally {
+    if (foregroundCheck === validation) foregroundCheck = undefined
+  }
+
+  if (!initialReadStarted) {
+    initialReadStarted = true
+    await Promise.all([load(), loadRepairers()])
+  }
+}
+
+function syncForeground() {
+  const nextForeground = windowFocused && document.visibilityState === 'visible'
+  if (foreground === nextForeground) return
+  foreground = nextForeground
+  if (!canReadPage()) return
+  checkingSession.value = true
+  if (foreground) void verifyForegroundSession()
+  else cancelForegroundCheck()
+}
+
+function handleWindowFocus() {
+  windowFocused = true
+  syncForeground()
+}
+
+function handleWindowBlur() {
+  windowFocused = false
+  syncForeground()
+}
+
+watch(() => auth.user ? staffSessionScope(auth.user) : null, (scope) => {
+  if (pageScope && scope !== pageScope && canReadPage()) {
+    invalidateApprovalSession(scope ? '会话已变更，请重新加载页面' : '登录已过期，请重新登录')
+  }
+}, { flush: 'sync' })
+
+watch(approvalPromptVisible, (visible) => {
+  if (visible && approvalPromptOpen) {
+    window.requestAnimationFrame(() => {
+      if (active && foreground && approvalPromptVisible.value && approvalPromptOpen && document.visibilityState === 'visible') {
+        approvalPromptHost.value?.querySelector('input')?.focus({ preventScroll: true })
+      }
+    })
+  }
+}, { flush: 'post' })
+
+onMounted(() => {
+  if (!pageScope) invalidateApprovalSession('登录已过期，请重新登录')
+  windowFocused = document.hasFocus()
+  window.addEventListener('focus', handleWindowFocus)
+  window.addEventListener('blur', handleWindowBlur)
+  document.addEventListener('visibilitychange', syncForeground)
+  syncForeground()
 })
-onUnmounted(() => {
+onBeforeUnmount(() => {
   active = false
+  dismissApprovalPrompt()
   listRequest++
   detailRequest++
+  cancelForegroundCheck()
+  window.removeEventListener('focus', handleWindowFocus)
+  window.removeEventListener('blur', handleWindowBlur)
+  document.removeEventListener('visibilitychange', syncForeground)
 })
 </script>
 <template>
@@ -262,14 +548,15 @@ onUnmounted(() => {
       </div>
     </header>
 
-    <PrototypeStatGrid :items="summaryStats" />
+    <PrototypeStatGrid v-if="!checkingSession" class="approval-summary" :items="summaryStats" />
     <AgentRuleReference
       title="L2 审批规则"
       :rules="approvalRules"
       source="规则依据：《产品需求文档》FR-AGT-003 至 FR-AGT-005，《领域模型》STATE-APR-001。"
     />
 
-    <div class="approval-workspace">
+    <p v-if="checkingSession" role="status">正在核对当前会话…</p>
+    <div v-else class="approval-workspace">
       <div class="approval-main">
         <section v-loading="loading" class="approval-list-panel" aria-label="审批列表">
           <div class="panel-heading">
@@ -277,9 +564,9 @@ onUnmounted(() => {
             <span>当前范围 {{ statsLoaded ? total : '—' }} 项</span>
           </div>
           <el-tabs v-model="tab" @tab-change="changeScope">
-            <el-tab-pane label="待审批" name="pending" :disabled="pendingAction !== null" />
-            <el-tab-pane label="全部" name="all" :disabled="pendingAction !== null" />
-            <el-tab-pane label="我的" name="mine" :disabled="pendingAction !== null" />
+            <el-tab-pane label="待审批" name="pending" :disabled="pendingAction !== null || !!sessionError" />
+            <el-tab-pane label="全部" name="all" :disabled="pendingAction !== null || !!sessionError" />
+            <el-tab-pane label="我的" name="mine" :disabled="pendingAction !== null || !!sessionError" />
           </el-tabs>
           <form class="approval-filters" aria-label="审批筛选" @submit.prevent="applyFilters">
             <label>
@@ -297,13 +584,14 @@ onUnmounted(() => {
               </el-select>
             </label>
             <div class="filter-actions">
-              <el-button type="primary" native-type="submit" :disabled="pendingAction !== null">筛选</el-button>
-              <el-button :disabled="pendingAction !== null" @click="resetFilters">清空</el-button>
+              <el-button type="primary" native-type="submit" :disabled="pendingAction !== null || !!sessionError">筛选</el-button>
+              <el-button :disabled="pendingAction !== null || !!sessionError" @click="resetFilters">清空</el-button>
             </div>
           </form>
           <p v-if="filterError" class="filter-error" role="alert">{{ filterError }}</p>
-          <div v-if="listError" class="approval-query-error" role="alert">
-            审批列表暂不可用 <el-button link type="primary" @click="load">重试</el-button>
+          <div v-if="sessionError || listError" class="approval-query-error" role="alert">
+            {{ sessionError || listError }}
+            <el-button v-if="listRetryable && !sessionError" link type="primary" @click="load">重试</el-button>
           </div>
           <el-table v-else v-loading="loading" :data="items" border class="approval-table" empty-text="当前范围暂无审批事项" @row-click="handleRowClick">
             <el-table-column type="index" label="#" width="48" />
@@ -351,24 +639,35 @@ onUnmounted(() => {
             </ol>
             <p v-else>暂无动态记录</p>
           </section>
-          <div v-if="!terminal(selected.status) && !detailOutdated" class="detail-actions">
-            <el-button v-if="canApproveApproval(auth.user?.roles || [], selected)" type="primary" :loading="pendingAction === 'approve'" :disabled="pendingAction !== null" @click="decide('approve')">批准</el-button>
-            <el-button v-if="canApproveApproval(auth.user?.roles || [], selected)" type="warning" plain :loading="pendingAction === 'return'" :disabled="pendingAction !== null" @click="decide('return')">退回</el-button>
-            <el-button v-if="canApproveApproval(auth.user?.roles || [], selected)" type="danger" plain :loading="pendingAction === 'reject'" :disabled="pendingAction !== null" @click="decide('reject')">拒绝</el-button>
-            <el-button v-if="canWithdrawApproval(auth.user?.roles || [], selected, auth.user?.accountId || '')" :loading="pendingAction === 'withdraw'" :disabled="pendingAction !== null" @click="decide('withdraw')">撤回</el-button>
+          <div v-if="!terminal(selected.status)" class="detail-actions">
+            <el-button v-if="canApproveApproval(auth.user?.roles || [], selected)" type="primary" :loading="pendingAction === 'approve'" :disabled="pendingAction !== null || detailOutdated" @click="decide('approve')">批准</el-button>
+            <el-button v-if="canApproveApproval(auth.user?.roles || [], selected)" type="warning" plain :loading="pendingAction === 'return'" :disabled="pendingAction !== null || detailOutdated" @click="decide('return')">退回</el-button>
+            <el-button v-if="canApproveApproval(auth.user?.roles || [], selected)" type="danger" plain :loading="pendingAction === 'reject'" :disabled="pendingAction !== null || detailOutdated" @click="decide('reject')">拒绝</el-button>
+            <el-button v-if="canWithdrawApproval(auth.user?.roles || [], selected, auth.user?.accountId || '')" :loading="pendingAction === 'withdraw'" :disabled="pendingAction !== null || detailOutdated" @click="decide('withdraw')">撤回</el-button>
           </div>
         </template>
-        <div v-else class="detail-empty" role="status">
+        <div v-else-if="detailAccessError" class="detail-empty" role="alert">
+          <p>{{ detailAccessError }}</p>
+        </div>
+        <div v-else-if="!sessionError" class="detail-empty" role="status">
           <p>{{ detailLoading ? '正在读取审批详情…' : '选择审批项查看详情和动态' }}</p>
         </div>
       </aside>
     </div>
+    <Teleport to="body">
+      <div v-show="approvalPromptVisible" ref="approvalPromptHost" class="approval-prompt-host" />
+    </Teleport>
   </section>
 </template>
 <style scoped>
+.approval-prompt-host { display: contents; }
 .approval-page {
   display: grid;
   gap: var(--spacing-4);
+}
+.approval-page > .approval-summary {
+  max-width: 720px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .page-heading,
 .panel-heading,

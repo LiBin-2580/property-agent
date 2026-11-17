@@ -67,7 +67,7 @@ const operationRules = computed(() => [
   },
   { label: '暂停与恢复', description: '在控制项中对有权限的对象执行暂停或恢复。操作须填写原因，由服务端校验权限并记录。' },
   { label: '执行等级', description: 'L1 写操作须满足权限、状态和控制条件。L2 须先经人工审批。L3 由人工处理，未分级写操作默认不得自动执行。' },
-  { label: '运行时限', description: '单次 Agent Run 执行时限为 60 秒。模型请求默认超时为 15 秒，无副作用的请求最多重试一次。' },
+  { label: '运行时限', description: '单次 Agent Run 默认执行时限为 60 秒（不含待审批时间）。模型请求默认超时为 15 秒，无副作用的请求最多重试一次。' },
 ])
 
 // Pause form

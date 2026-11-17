@@ -93,6 +93,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringJUnitWebConfig(DashboardBriefingExportTest.Config.class)
 class DashboardBriefingExportTest {
     private static final String PATH = "/api/v1/dashboard/summary/export";
+    private static final String EXPECTED_SCOPE = "X-Expected-Overview-Scope";
     private static final UUID TENANT = UUID.fromString("11111111-1111-1111-1111-111111111111");
     private static final UUID COMMUNITY = UUID.fromString("22222222-2222-2222-2222-222222222222");
     private static final UUID OPERATOR = UUID.fromString("55555555-5555-5555-5555-555555555555");
@@ -129,6 +130,7 @@ class DashboardBriefingExportTest {
         });
 
         var response = mvc.perform(post(PATH).with(actor("ROLE-003")).with(xsrf())
+                        .header(EXPECTED_SCOPE, OPERATOR + "/" + TENANT + "/" + COMMUNITY + "/ROLE-003")
                         .header("X-Tenant-Id", UUID.randomUUID())
                         .header("X-Community-Id", UUID.randomUUID()))
                 .andExpect(status().isOk())
@@ -214,13 +216,14 @@ class DashboardBriefingExportTest {
     }
 
     @Test
-    void keepsTheReportAvailableWhenApprovalCountRollsBack() throws Exception {
+    void commitsTheRepeatableReadSnapshotBeforeAuditingWhenApprovalCountRollsBack() throws Exception {
         var dataSource = mock(DataSource.class);
         var connection = mock(Connection.class);
         var metadata = mock(DatabaseMetaData.class);
         var savepoint = mock(Savepoint.class);
         when(dataSource.getConnection()).thenReturn(connection);
         when(connection.getAutoCommit()).thenReturn(true);
+        when(connection.getTransactionIsolation()).thenReturn(Connection.TRANSACTION_READ_COMMITTED);
         when(connection.getMetaData()).thenReturn(metadata);
         when(metadata.supportsSavepoints()).thenReturn(true);
         when(connection.setSavepoint(anyString())).thenReturn(savepoint);
@@ -240,9 +243,12 @@ class DashboardBriefingExportTest {
                 .andExpect(status().isOk())
                 .andExpect(content().bytes((CSV_HEADER + row("我的待办", "0", "可用")
                         + row("当前账号待审批", "", "不可用")).getBytes(StandardCharsets.UTF_8)));
-        var transaction = inOrder(connection);
+        var transaction = inOrder(connection, audit);
+        transaction.verify(connection).setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
         transaction.verify(connection).rollback(savepoint);
         transaction.verify(connection).commit();
+        transaction.verify(connection).setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
+        transaction.verify(audit).appendIsolated(any());
     }
 
     @Test
@@ -250,6 +256,23 @@ class DashboardBriefingExportTest {
         mvc.perform(post(PATH).with(xsrf())).andExpect(status().isUnauthorized());
         mvc.perform(post(PATH).with(actor("ROLE-005")).with(xsrf())).andExpect(status().isForbidden());
         mvc.perform(post(PATH).with(actor("ROLE-001"))).andExpect(status().isForbidden());
+        verifyNoInteractions(dashboard, audit);
+    }
+
+    @Test
+    void deniesMismatchedOverviewScopeBeforeReadingMetricsOrCreatingAnExport() throws Exception {
+        var summary = new DashboardSummaryResponse(0, 0, 0, 0, List.of(), null, List.of());
+        when(dashboard.getBriefingSummary()).thenReturn(new DashboardQueryService.BriefingSummary(summary, ALL_METRICS));
+        for (String expected : List.of(
+                UUID.randomUUID() + "/" + TENANT + "/" + COMMUNITY + "/ROLE-001",
+                OPERATOR + "/" + TENANT + "/" + UUID.randomUUID() + "/ROLE-001",
+                OPERATOR + "/" + TENANT + "/" + COMMUNITY + "/ROLE-003")) {
+            mvc.perform(post(PATH).with(actor("ROLE-001")).with(xsrf()).header(EXPECTED_SCOPE, expected))
+                    .andExpect(status().isForbidden())
+                    .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+                    .andExpect(header().doesNotExist(HttpHeaders.CONTENT_DISPOSITION))
+                    .andExpect(jsonPath("$.code").value("DASHBOARD_SESSION_CHANGED"));
+        }
         verifyNoInteractions(dashboard, audit);
     }
 

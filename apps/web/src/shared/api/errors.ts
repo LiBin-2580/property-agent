@@ -46,10 +46,35 @@ const CODE_MESSAGES: Record<string, string> = {
   INTERNAL_ERROR: '系统繁忙，请稍后重试',
 }
 
-/** 从抛出的错误中提取 ProblemDetails（非 2xx 时 api-client 直接抛出该对象）。 */
+class ApiResponseError extends Error {
+  constructor(readonly status: number, readonly body: unknown, message: string) {
+    super(message)
+  }
+}
+
+export interface ApiDataResult<T> {
+  data?: T
+  error?: unknown
+  response?: Pick<Response, 'ok' | 'status'>
+}
+
+/** 用生成 Client 的完整响应读取数据，保留 HTTP 状态和结构化错误正文。 */
+export function requireApiData<T>(
+  result: ApiDataResult<T>,
+  fallback: string,
+): T {
+  if (result.response && !result.response.ok) {
+    throw new ApiResponseError(result.response.status, result.error, fallback)
+  }
+  if (result.data == null) throw result.error ?? new Error(fallback)
+  return result.data
+}
+
+/** 从抛出的错误或生成 Client 的失败响应中提取 ProblemDetails。 */
 function toProblemDetails(err: unknown): ProblemDetails | null {
-  if (err && typeof err === 'object') {
-    const candidate = err as Partial<ProblemDetails>
+  const body = err instanceof ApiResponseError ? err.body : err
+  if (body && typeof body === 'object') {
+    const candidate = body as Partial<ProblemDetails>
     if (typeof candidate.type === 'string' && typeof candidate.status === 'number') {
       return candidate as ProblemDetails
     }
@@ -69,9 +94,13 @@ export function errorMessage(err: unknown, fallback: string): string {
   const problem = toProblemDetails(err)
   if (!problem) return fallback
   if (problem.code) {
-    return CODE_MESSAGES[problem.code] ?? problem.detail ?? fallback
+    return CODE_MESSAGES[problem.code] ?? (problem.detail || fallback)
   }
   return problem.detail || fallback
+}
+
+export function problemStatus(err: unknown): number | undefined {
+  return err instanceof ApiResponseError ? err.status : toProblemDetails(err)?.status
 }
 
 export function isStateOrVersionConflict(err: unknown): boolean {

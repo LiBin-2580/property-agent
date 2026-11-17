@@ -6,20 +6,26 @@
  * 不再使用入口宫格（Design System §6.1）。全部数字来自
  * getDashboardSummary 真实字段，缺失显式用 '-' 或空态。
  */
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { exportDashboardBriefing, getDashboardSummary, listMyWorkItems, type DashboardSummary, type WorkItemResponse, type WorkItemStatus } from '@property-agent/api-client'
+import { exportDashboardBriefing, getDashboardSummary, internalMe, listMyWorkItems, type DashboardSummary, type WorkItemResponse, type WorkItemStatus } from '@property-agent/api-client'
 import { useAuthStore } from '@/stores/auth'
-import { errorMessage } from '@/shared/api/errors'
+import { errorMessage, hasProblemCode, problemStatus, requireApiData } from '@/shared/api/errors'
+import { staffSessionScope } from '@/shared/api/sessionScope'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 import DashboardOperationsPanel from './DashboardOperationsPanel.vue'
 import { triggerCsvDownload } from './collection/collectionExport'
 
 const auth = useAuthStore()
 const router = useRouter()
+const pageScope = auth.user ? staffSessionScope(auth.user) : null
+const briefingSessionChanged = '会话已变更，请重新加载页面'
+let briefingRequest: InstanceType<typeof window.AbortController> | undefined
+let briefingNeedsRecheck = false
 const loading = ref(false)
 const exportingBriefing = ref(false)
+const checkingBriefingSession = ref(false)
 const dashboardError = ref('')
 const dashboard = ref<DashboardSummary | null>(null)
 
@@ -71,26 +77,113 @@ function goApprovals() {
   void router.push('/admin/approvals')
 }
 
+function matchesBriefingScope(expectedScope: string) {
+  return !!auth.user && staffSessionScope(auth.user) === expectedScope
+}
+
+function clearBriefingRequest() {
+  briefingRequest = undefined
+  exportingBriefing.value = false
+  checkingBriefingSession.value = false
+}
+
+function cancelBriefingDownload() {
+  const pending = briefingRequest
+  clearBriefingRequest()
+  pending?.abort()
+}
+
+function briefingWindowActive() {
+  return document.visibilityState === 'visible' && document.hasFocus()
+}
+
+function onWindowBlur() {
+  briefingNeedsRecheck = !!pageScope && canExportBriefing.value
+  if (briefingRequest) cancelBriefingDownload()
+}
+
+function onWindowFocus() {
+  if (!briefingNeedsRecheck || !briefingWindowActive()) return
+  briefingNeedsRecheck = false
+  if (pageScope && canExportBriefing.value) void recheckBriefingSession(pageScope)
+}
+
+function onVisibilityChange() {
+  if (document.visibilityState === 'visible') onWindowFocus()
+  else onWindowBlur()
+}
+
+async function confirmBriefingSession(expectedScope: string, request: InstanceType<typeof window.AbortController>) {
+  if (!matchesBriefingScope(expectedScope)) {
+    ElMessage.warning(briefingSessionChanged)
+    return false
+  }
+
+  const timeout = window.setTimeout(() => request.abort(), 15_000)
+  try {
+    const result = await internalMe({ signal: request.signal, cache: 'no-store', throwOnError: false })
+    if (briefingRequest !== request) return false
+    request.signal.throwIfAborted()
+    if (result.response?.status !== 403
+      && staffSessionScope(requireApiData(result, '当前会话响应为空')) === expectedScope
+      && matchesBriefingScope(expectedScope)) return true
+    ElMessage.warning(briefingSessionChanged)
+    return false
+  } finally {
+    window.clearTimeout(timeout)
+  }
+}
+
+function reportBriefingError(error: unknown, expectedScope: string, fallback: string) {
+  if (!matchesBriefingScope(expectedScope) || hasProblemCode(error, ['DASHBOARD_SESSION_CHANGED'])) {
+    ElMessage.warning(briefingSessionChanged)
+    return
+  }
+  const message = problemStatus(error) === 401 ? '登录已过期，请重新登录' : fallback
+  ElMessage.error(errorMessage(error, message))
+}
+
+async function recheckBriefingSession(expectedScope: string) {
+  const request = new window.AbortController()
+  briefingRequest = request
+  checkingBriefingSession.value = true
+  try {
+    await confirmBriefingSession(expectedScope, request)
+  } catch (error) {
+    if (briefingRequest === request) reportBriefingError(error, expectedScope, '暂时无法核验简报导出的会话')
+  } finally {
+    if (briefingRequest === request) clearBriefingRequest()
+  }
+}
+
 async function downloadBriefing() {
-  const actor = auth.user
-  if (!actor || !canExportBriefing.value || exportingBriefing.value) return
+  if (!pageScope || !canExportBriefing.value || briefingRequest || briefingNeedsRecheck || !briefingWindowActive()) return
+  const request = new window.AbortController()
+  briefingRequest = request
   exportingBriefing.value = true
   try {
-    const { data, response } = await exportDashboardBriefing({ parseAs: 'blob', throwOnError: true })
-    if (auth.user !== actor) return
-    if (!response.ok || !(data instanceof window.Blob) || data.size === 0
+    if (!await confirmBriefingSession(pageScope, request) || briefingRequest !== request) return
+    const result = await exportDashboardBriefing({
+      headers: { 'X-Expected-Overview-Scope': pageScope }, parseAs: 'blob', throwOnError: false,
+      signal: request.signal,
+    })
+    if (briefingRequest !== request) return
+    const data = requireApiData(result, '导出简报响应为空')
+    const { response } = result
+    if (!response?.ok || !(data instanceof window.Blob) || data.size === 0
       || !/^text\/csv(?:\s*;|$)/i.test(data.type)) {
       ElMessage.error('服务器未返回可下载的 CSV 文件')
       return
     }
+    if (!await confirmBriefingSession(pageScope, request) || briefingRequest !== request) return
     const disposition = response.headers.get('Content-Disposition')
     const filename = disposition?.match(/filename="?(dashboard-briefing-\d{14}\.csv)"?(?:;|$)/i)?.[1]
       ?? 'dashboard-briefing.csv'
     triggerCsvDownload(data, filename)
   } catch (error) {
-    if (auth.user === actor) ElMessage.error(errorMessage(error, '导出简报失败'))
+    if (briefingRequest === request) reportBriefingError(error, pageScope, '导出简报失败')
   } finally {
-    exportingBriefing.value = false
+    if (briefingRequest === request) clearBriefingRequest()
   }
 }
 
@@ -165,8 +258,18 @@ function formatWorkItemTime(value?: string | null): string {
 }
 
 onMounted(() => {
+  document.addEventListener('visibilitychange', onVisibilityChange)
+  window.addEventListener('blur', onWindowBlur)
+  window.addEventListener('focus', onWindowFocus)
   void loadDashboard()
   void loadWorkItems(true)
+})
+
+onUnmounted(() => {
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+  window.removeEventListener('blur', onWindowBlur)
+  window.removeEventListener('focus', onWindowFocus)
+  cancelBriefingDownload()
 })
 </script>
 
@@ -186,7 +289,9 @@ onMounted(() => {
         <el-button
           v-if="canExportBriefing"
           type="primary"
+          plain
           :loading="exportingBriefing"
+          :disabled="checkingBriefingSession"
           @click="downloadBriefing"
         >
           导出简报

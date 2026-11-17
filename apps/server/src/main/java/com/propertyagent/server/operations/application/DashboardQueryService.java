@@ -14,6 +14,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
@@ -63,7 +64,8 @@ public class DashboardQueryService {
         return readSummary(ctx, dashboardContext(ctx));
     }
 
-    @Transactional(readOnly = true)
+    /** 简报和运营事实的各项指标共用同一数据库快照。 */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public BriefingSummary getBriefingSummary() {
         TenantContext ctx = TenantContext.current();
         if (ctx == null) {

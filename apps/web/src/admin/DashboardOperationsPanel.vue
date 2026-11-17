@@ -1,14 +1,7 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { getDashboardOperations, type DashboardOperations } from '@property-agent/api-client'
-import { useAuthStore } from '@/stores/auth'
-
-const auth = useAuthStore()
-const snapshot = shallowRef<DashboardOperations | null>(null)
-const loading = ref(false)
-const failed = ref(false)
-let request: InstanceType<typeof window.AbortController> | undefined
-let refreshTimer: number | undefined
+import { requireApiData } from '@/shared/api/errors'
+import { useScopedOverview } from './useScopedOverview'
 
 const facts: Record<DashboardOperations['facts'][number]['metric'], string> = {
   PENDING_WORK_ITEMS: '我的待办',
@@ -37,6 +30,38 @@ const healthLabels: Record<DashboardOperations['health'], string> = {
   UNAVAILABLE: '状态不可用',
 }
 
+const timestampPattern = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i
+
+function isTimestamp(value: unknown): boolean {
+  if (typeof value !== 'string' || !timestampPattern.test(value) || !Number.isFinite(Date.parse(value))) {
+    return false
+  }
+  const calendarDate = value.slice(0, 10)
+  const date = new Date(calendarDate + 'T00:00:00Z')
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === calendarDate
+}
+
+function isValidOverview(data: DashboardOperations): boolean {
+  const { asOf, health, facts: metrics, activity } = data
+  if (!isTimestamp(asOf) || typeof health !== 'string' || !Object.hasOwn(healthLabels, health)) return false
+  if (!Array.isArray(metrics) || !metrics.every((fact) => fact
+    && typeof fact.metric === 'string' && Object.hasOwn(facts, fact.metric)
+    && (fact.count === null || (Number.isInteger(fact.count) && fact.count >= 0)))
+    || new Set(metrics.map((fact) => fact.metric)).size !== metrics.length) return false
+
+  return (activity?.status === 'AVAILABLE' || activity?.status === 'UNAVAILABLE')
+    && Array.isArray(activity.items) && activity.items.length <= 12
+    && activity.items.every((item) => item && typeof item.type === 'string'
+      && Object.hasOwn(activityLabels, item.type) && isTimestamp(item.occurredAt))
+}
+
+const { overview: snapshot, loading, failed, sessionChanged, refresh } = useScopedOverview<DashboardOperations>(async (signal, expectedScope) => {
+  const data = requireApiData(await getDashboardOperations({
+    signal, headers: { 'X-Expected-Overview-Scope': expectedScope }, throwOnError: false,
+  }), '运营概览响应为空')
+  return isValidOverview(data) ? data : null
+})
+
 const shanghaiTime = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai',
   hour: '2-digit',
@@ -49,59 +74,6 @@ function timeLabel(value: string) {
   return shanghaiTime.format(new Date(value))
 }
 
-async function refresh() {
-  if (!auth.user || request) return
-  const current = new window.AbortController()
-  request = current
-  loading.value = true
-  const timeout = window.setTimeout(() => current.abort(), 15_000)
-  try {
-    const { data } = await getDashboardOperations({ signal: current.signal, throwOnError: true })
-    if (request !== current) return
-    if (!data) throw new Error('运营概览响应为空')
-    snapshot.value = data
-    failed.value = false
-  } catch {
-    if (request !== current) return
-    snapshot.value = null
-    failed.value = true
-  } finally {
-    window.clearTimeout(timeout)
-    if (request === current) {
-      request = undefined
-      loading.value = false
-    }
-  }
-}
-
-function clearSnapshot() {
-  request?.abort()
-  request = undefined
-  snapshot.value = null
-  loading.value = false
-  failed.value = false
-}
-
-function refreshIfVisible() {
-  if (document.visibilityState === 'visible') void refresh()
-}
-
-watch(() => auth.user, () => {
-  clearSnapshot()
-  refreshIfVisible()
-}, { flush: 'sync' })
-
-onMounted(() => {
-  refreshIfVisible()
-  refreshTimer = window.setInterval(refreshIfVisible, 30_000)
-  document.addEventListener('visibilitychange', refreshIfVisible)
-})
-
-onUnmounted(() => {
-  window.clearInterval(refreshTimer)
-  document.removeEventListener('visibilitychange', refreshIfVisible)
-  clearSnapshot()
-})
 </script>
 
 <template>
@@ -116,9 +88,12 @@ onUnmounted(() => {
       </div>
     </header>
 
-    <p v-if="failed" class="overview-message" role="status">运营概览暂不可用，可以刷新重试。</p>
+    <p v-if="sessionChanged" class="overview-message" role="alert">会话已变更，请重新加载页面。</p>
+    <p v-else-if="failed" class="overview-message" role="alert">
+      {{ snapshot ? '运营概览刷新失败，以下为上次更新的数据。' : '运营概览暂不可用，可以刷新重试。' }}
+    </p>
     <p v-else-if="!snapshot" class="overview-message" role="status">正在加载运营概览…</p>
-    <div v-else class="overview-body">
+    <div v-if="snapshot" class="overview-body">
       <section class="facts-pane" aria-labelledby="dashboard-operations-facts">
         <div class="pane-heading">
           <h3 id="dashboard-operations-facts">事实摘要</h3>

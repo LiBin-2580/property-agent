@@ -47,6 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringJUnitWebConfig(DashboardBriefingExportTest.Config.class)
 class DashboardOperationsTest {
     private static final String PATH = "/api/v1/dashboard/operations";
+    private static final String EXPECTED_SCOPE = "X-Expected-Overview-Scope";
     private static final UUID TENANT = UUID.fromString("11111111-1111-1111-1111-111111111111");
     private static final UUID COMMUNITY = UUID.fromString("22222222-2222-2222-2222-222222222222");
     private static final UUID OPERATOR = UUID.fromString("55555555-5555-5555-5555-555555555555");
@@ -111,7 +112,8 @@ class DashboardOperationsTest {
         var second = new DashboardActivityRow("STAFF_CONVERSATION_CREATED", SHANGHAI_DAY_START);
         when(audits.selectDashboardActivity(eq(TENANT), eq(COMMUNITY), anyList(), eq(SHANGHAI_DAY_START), eq(AS_OF)))
                 .thenReturn(List.of(first, second, second));
-        mvc.perform(get(PATH).with(actor("ROLE-002", "ROLE-004"))
+        mvc.perform(get(PATH).with(actor("ROLE-004", "ROLE-002", "ROLE-004"))
+                        .header(EXPECTED_SCOPE, OPERATOR + "/" + TENANT + "/" + COMMUNITY + "/ROLE-002,ROLE-004")
                         .header("X-Tenant-Id", UUID.randomUUID()).header("X-Community-Id", UUID.randomUUID()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.activity.status").value("AVAILABLE"))
@@ -158,6 +160,21 @@ class DashboardOperationsTest {
     void deniesVisitorsAndOwnersBeforeQuerying() throws Exception {
         mvc.perform(get(PATH)).andExpect(status().isUnauthorized());
         mvc.perform(get(PATH).with(actor("ROLE-005"))).andExpect(status().isForbidden());
+        verifyNoInteractions(dashboard, audits);
+    }
+
+    @Test
+    void deniesMismatchedOverviewScopeBeforeQuerying() throws Exception {
+        for (String expected : List.of(
+                UUID.randomUUID() + "/" + TENANT + "/" + COMMUNITY + "/ROLE-001",
+                OPERATOR + "/" + TENANT + "/" + UUID.randomUUID() + "/ROLE-001",
+                OPERATOR + "/" + TENANT + "/" + COMMUNITY + "/ROLE-002",
+                "")) {
+            mvc.perform(get(PATH).with(actor("ROLE-001")).header(EXPECTED_SCOPE, expected))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("FORBIDDEN"))
+                    .andExpect(jsonPath("$.facts").doesNotExist());
+        }
         verifyNoInteractions(dashboard, audits);
     }
 

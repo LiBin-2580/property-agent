@@ -1,13 +1,13 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.67
+  version: 1.1.71
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-11-16
+  last_updated: 2026-11-17
   last_reviewed: 2026-10-04
   source_of_truth_for:
     - HTTP API 字段与协议
@@ -22,7 +22,7 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.67
+  version: 1.1.71
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -278,6 +278,7 @@ paths:
       description: 支持按角色与状态筛选；默认不返回密码类字段。
       x-roles: [ROLE-001]
       parameters:
+        - { $ref: '#/components/parameters/ExpectedApprovalScope' }
         - { $ref: '#/components/parameters/OffsetParam' }
         - { $ref: '#/components/parameters/LimitParam' }
         - name: role
@@ -297,7 +298,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/InternalAccountPage'
         '401': { $ref: '#/components/responses/ProblemResponse' }
-        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ApprovalScopeForbidden' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     post:
       operationId: createInternalAccount
@@ -3837,6 +3838,7 @@ paths:
         动作仅 ROLE-003 可审批，WORK_ORDER_ASSIGNMENT 仅 ROLE-001 可审批（FR-AGT-005）。日期基于提交时间的上海自然日，包含起止日。风险汇总采用与列表一致的权限和筛选，覆盖分页前的匹配集。
       x-roles: [ROLE-001, ROLE-002, ROLE-003]
       parameters:
+        - { $ref: '#/components/parameters/ExpectedApprovalScope' }
         - { $ref: '#/components/parameters/OffsetParam' }
         - { $ref: '#/components/parameters/LimitParam' }
         - name: status
@@ -3869,15 +3871,21 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApprovalRequestPage'
         '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ApprovalScopeForbidden' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /approval-requests/{requestId}:
     get:
       operationId: getApprovalRequest
       tags: [approvals]
       summary: 审批详情
-      description: 对象快照、建议动作、风险等级、预计副作用与有效状态（FLOW-007）。
+      description: >-
+        返回对象快照、建议动作、风险等级、预计副作用与有效状态（FLOW-007）。查询按可信 Tenant 和申请 ID 查找，
+        由同一事务的 Tenant/Community 上下文及 FORCE RLS 限定在当前小区。客服可查看本人发起的审批，经理可查看
+        非财务审批，财务可查看财务审批，多角色取并集。申请不存在、超出当前范围或对账号不可见时返回 404。
       x-roles: [ROLE-001, ROLE-002, ROLE-003]
       parameters:
+        - { $ref: '#/components/parameters/ExpectedApprovalScope' }
         - { $ref: '#/components/parameters/ApprovalRequestIdParam' }
       responses:
         '200':
@@ -3886,6 +3894,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApprovalRequestResponse'
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ApprovalScopeForbidden' }
         '404': { $ref: '#/components/responses/ProblemResponse' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /approval-requests/{requestId}/activity:
@@ -3893,9 +3904,13 @@ paths:
       operationId: getApprovalActivity
       tags: [approvals]
       summary: 审批事项动态
-      description: 按与详情相同的可见规则，返回该申请的创建与当前终态事实。按时间正序排列。系统过期或失效不归因于人工操作。
+      description: >-
+        查询显式限定当前可信 Tenant/Community，且受 FORCE RLS 约束。沿用详情的申请人及审批域可见规则，
+        申请不存在、超出当前范围或对账号不可见时返回 404。先返回创建事件，存在已记录终态时间时追加当前终态事件。
+        人工终态使用决定时间及决定人，系统过期或失效使用更新时间且操作者为空。
       x-roles: [ROLE-001, ROLE-002, ROLE-003]
       parameters:
+        - { $ref: '#/components/parameters/ExpectedApprovalScope' }
         - { $ref: '#/components/parameters/ApprovalRequestIdParam' }
       responses:
         '200':
@@ -3903,8 +3918,9 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ApprovalActivityResponse' }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
         '401': { $ref: '#/components/responses/ProblemResponse' }
-        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ApprovalScopeForbidden' }
         '404': { $ref: '#/components/responses/ProblemResponse' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /approval-requests/{requestId}/approve:
@@ -3921,6 +3937,7 @@ paths:
         - { $ref: '#/components/parameters/ApprovalRequestIdParam' }
         - { $ref: '#/components/parameters/IdempotencyKeyParam' }
         - { $ref: '#/components/parameters/IfMatchParam' }
+        - { $ref: '#/components/parameters/ExpectedApprovalScope' }
       requestBody:
         required: true
         content:
@@ -3934,11 +3951,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApprovalRequestResponse'
-        '403':
-          description: 财务领域无 ROLE-003 code=FORBIDDEN
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ApprovalScopeForbidden' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
         '409':
           description: 已过期/已失效/对象状态变化 code=STATE_CONFLICT
           content:
@@ -3955,6 +3970,7 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/ApprovalRequestIdParam' }
         - { $ref: '#/components/parameters/IfMatchParam' }
+        - { $ref: '#/components/parameters/ExpectedApprovalScope' }
       requestBody:
         required: true
         content:
@@ -3968,6 +3984,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApprovalRequestResponse'
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ApprovalScopeForbidden' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /approval-requests/{requestId}/return:
     post:
@@ -3980,6 +3999,7 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/ApprovalRequestIdParam' }
         - { $ref: '#/components/parameters/IfMatchParam' }
+        - { $ref: '#/components/parameters/ExpectedApprovalScope' }
       requestBody:
         required: true
         content:
@@ -3993,6 +4013,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApprovalRequestResponse'
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ApprovalScopeForbidden' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /approval-requests/{requestId}/withdraw:
     post:
@@ -4004,6 +4027,7 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/ApprovalRequestIdParam' }
         - { $ref: '#/components/parameters/IfMatchParam' }
+        - { $ref: '#/components/parameters/ExpectedApprovalScope' }
       responses:
         '200':
           description: 已撤回（WITHDRAWN）
@@ -4011,11 +4035,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApprovalRequestResponse'
-        '403':
-          description: 非发起人 code=FORBIDDEN
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ApprovalScopeForbidden' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /agent-controls:
     get:
@@ -4050,6 +4072,8 @@ paths:
         客服仅见客服 Agent，财务仅见催缴 Agent，多角色取并集。
         Runtime 不可用时返回 UNAVAILABLE 和空快照，告警仅在运维页显示。
       x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      parameters:
+        - $ref: '#/components/parameters/ExpectedOverviewScope'
       responses:
         '200':
           description: 运维概览或 Runtime 暂不可用
@@ -4329,7 +4353,10 @@ paths:
         服务争议、暂停范围数量、欠费账单笔数和欠费金额中当前账号适用的指标。
         无权查询的指标省略，有权但不可用的指标数值留空，状态标为不可用。
         审计成功后返回附件。附件不含对象 ID、暂停原因、错误详情或记录明细。
+        提供会话范围请求头且实际会话不符时，在查询或写审计前返回 403（DASHBOARD_SESSION_CHANGED）。
       x-roles: [ROLE-001, ROLE-002, ROLE-003, ROLE-004]
+      parameters:
+        - $ref: '#/components/parameters/ExpectedOverviewScope'
       responses:
         '200':
           description: 已审计的 UTF-8 CSV 简报
@@ -4353,6 +4380,8 @@ paths:
         运营状态基于可见的超时工单、服务争议与暂停范围数量。动态按现有审计权限裁剪，取上海当天截至 asOf 的最近
         12 条白名单成功动作，按事件时间和事件 ID 倒序。仅包含动作类型和时间，查询失败时标为不可用。
       x-roles: [ROLE-001, ROLE-002, ROLE-003, ROLE-004]
+      parameters:
+        - $ref: '#/components/parameters/ExpectedOverviewScope'
       responses:
         '200':
           description: 当前账号的只读运营聚合
@@ -5482,6 +5511,23 @@ components:
         由环境变量注入，支持双密钥轮换（宽限期 24 小时）；认证失败统一 401 code=UNAUTHENTICATED
         并写安全审计（NFR-SEC-002、AI Agent Spec §16.1）。仅用于 x-internal 端点。
   parameters:
+    ExpectedApprovalScope:
+      name: X-Expected-Approval-Scope
+      in: header
+      required: false
+      description: >-
+        管理端发送的会话前置条件。将账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色用斜杠连接，
+        角色之间用逗号连接。与服务端已认证的会话范围不匹配时，在审批相关读取、执行或幂等重放之前返回 403。
+      schema: { type: string, minLength: 1 }
+    ExpectedOverviewScope:
+      name: X-Expected-Overview-Scope
+      in: header
+      required: false
+      description: >-
+        可选的客户端会话前置条件。值由账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色组成，
+        四段用斜杠分隔，角色之间用逗号分隔。与当前请求的可信身份不一致时，在查询前返回 403。
+        查询范围始终由服务端认证和授权决定。
+      schema: { type: string, minLength: 1 }
     OffsetParam:
       name: offset
       in: query
@@ -5648,6 +5694,11 @@ components:
       required: true
       schema: { type: string, format: uuid }
   responses:
+    ApprovalScopeForbidden:
+      description: 当前账号无权限（FORBIDDEN）或实际会话与审批页面的预期范围不匹配（APPROVAL_SESSION_CHANGED）
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
     ProblemResponse:
       description: RFC 9457 错误响应
       content:
@@ -9025,3 +9076,20 @@ x-revisions:
   - 版本: 1.1.49
     日期: 2026-10-12
     内容: 人工派单闭环修复，新增 ROLE-001/002 最小只读维修人员候选查询；显式维修人员在各风险分支前复核资格，既有 L2/L3 分流及完整账号列表权限不变。
+  - 版本: 1.1.67
+    日期: 2026-11-16
+    内容: >-
+      P016 B06/B07 承接 v1.1.62，登记上海提交日期及风险筛选、审批动态、Agent Runtime 运维概览与授权运行状态，
+      以及工作台简报导出和运营概览。内部 Runtime 只读接口使用签名作用域。补明审批详情及动态的双域授权与既有错误状态。
+  - 版本: 1.1.68
+    日期: 2026-11-17
+    内容: Runtime 与工作台运营概览支持可选的会话范围前置条件。不匹配时在取样前返回 403。
+  - 版本: 1.1.69
+    日期: 2026-11-17
+    内容: 批准、拒绝、退回和撤回支持审批会话前置条件。范围不匹配时在执行或重放审批前返回 403。
+  - 版本: 1.1.70
+    日期: 2026-11-17
+    内容: 审批列表、详情、动态及审批页的维修人员候选查询复用可选会话前置条件，补明审批操作的 404 响应。
+  - 版本: 1.1.71
+    日期: 2026-11-17
+    内容: 工作台简报导出支持可选会话前置条件，范围不符时在采样和写审计前拒绝。

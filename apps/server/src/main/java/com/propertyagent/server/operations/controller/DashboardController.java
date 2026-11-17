@@ -5,6 +5,7 @@ import com.propertyagent.server.operations.application.DashboardOperationsServic
 import com.propertyagent.server.operations.application.DashboardQueryService;
 import com.propertyagent.server.operations.dto.DashboardOperationsResponse;
 import com.propertyagent.server.operations.dto.DashboardSummaryResponse;
+import com.propertyagent.server.shared.RequestScopeGuard;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -12,6 +13,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -43,12 +45,16 @@ public class DashboardController {
     }
 
     @GetMapping("/operations")
-    public ResponseEntity<DashboardOperationsResponse> getOperations() {
+    public ResponseEntity<DashboardOperationsResponse> getOperations(
+            @RequestHeader(name = RequestScopeGuard.OVERVIEW_HEADER, required = false) String expectedScope) {
+        RequestScopeGuard.requireMatch(expectedScope, "FORBIDDEN", "当前会话与总览请求的范围不一致");
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(operationsService.getOperations());
     }
 
     @PostMapping("/summary/export")
-    public ResponseEntity<byte[]> exportBriefing() {
+    public ResponseEntity<byte[]> exportBriefing(
+            @RequestHeader(name = RequestScopeGuard.OVERVIEW_HEADER, required = false) String expectedScope) {
+        RequestScopeGuard.requireMatch(expectedScope, "DASHBOARD_SESSION_CHANGED", "当前会话与简报导出请求的范围不一致");
         var file = briefingExportService.export();
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType("text/csv; charset=utf-8"))

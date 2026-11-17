@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -18,6 +19,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -26,15 +28,20 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import com.propertyagent.server.shared.BusinessException;
@@ -46,6 +53,7 @@ import com.propertyagent.server.shared.BusinessException;
 class ApprovalIntegrationTest {
     private static final UUID TENANT = UUID.fromString("11111111-1111-1111-1111-111111111111");
     private static final UUID COMMUNITY = UUID.fromString("22222222-2222-2222-2222-222222222222");
+    private static final String EXPECTED_SCOPE = "X-Expected-Approval-Scope";
 
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:18.4")
@@ -137,6 +145,111 @@ class ApprovalIntegrationTest {
         UUID requester = ((TenantContext) org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication().getDetails()).operatorId();
         UUID id = coordinator.createAssignmentApproval(TENANT, COMMUNITY, UUID.randomUUID(), 1, "withdraw", requester, "经理", "withdraw", new WorkOrderAssignmentPayload(null, null, "withdraw"), null);
         assertEquals("WITHDRAWN", approvals.withdraw(id, "0").status());
+    }
+
+    @Test
+    void approvalCommandsRejectMismatchedSessionBeforeUpdatingStateOrRecordingIdempotency() throws Exception {
+        UUID operator = UUID.randomUUID();
+        String key = UUID.randomUUID().toString();
+        var actor = queryActor(operator, "ROLE-001");
+        var mismatchedScopes = List.of(
+                UUID.randomUUID() + "/" + TENANT + "/" + COMMUNITY + "/ROLE-001",
+                operator + "/" + TENANT + "/" + UUID.randomUUID() + "/ROLE-001",
+                operator + "/" + TENANT + "/" + COMMUNITY + "/ROLE-001,ROLE-003");
+
+        for (String action : List.of("approve", "reject", "return", "withdraw")) {
+            UUID requester = "withdraw".equals(action) ? operator : UUID.randomUUID();
+            UUID id = seedQueryApproval(TENANT, COMMUNITY, requester, false, "L2", Instant.now());
+            for (String scope : mismatchedScopes) {
+                mockMvc.perform(approvalCommand(action, id).with(authentication(actor))
+                                .header(EXPECTED_SCOPE, scope).header("Idempotency-Key", key))
+                        .andExpect(status().isForbidden())
+                        .andExpect(jsonPath("$.code").value("APPROVAL_SESSION_CHANGED"))
+                        .andExpect(jsonPath("$.id").doesNotExist());
+            }
+            assertEquals("PENDING", fixtureJdbc.queryForObject(
+                    "SELECT status FROM approval_request WHERE id=?", String.class, id));
+            assertEquals(0L, fixtureJdbc.queryForObject(
+                    "SELECT version FROM approval_request WHERE id=?", Long.class, id));
+        }
+        assertEquals(0, fixtureJdbc.queryForObject(
+                "SELECT count(*) FROM idempotency_record WHERE tenant_id=? AND key=?", Integer.class, TENANT, key));
+    }
+
+    @Test
+    void approvalReadsRequireMatchingSessionWhenSuppliedAndKeepDomainIsolation() throws Exception {
+        UUID operator = UUID.randomUUID();
+        var actor = queryActor(operator, "ROLE-001");
+        UUID visible = seedQueryApproval(TENANT, COMMUNITY, operator, false, "L2", Instant.now());
+        UUID finance = seedQueryApproval(TENANT, COMMUNITY, UUID.randomUUID(), true, "L2", Instant.now());
+        String listPath = "/api/v1/approval-requests";
+        String detailPath = listPath + "/" + visible;
+        String activityPath = detailPath + "/activity";
+        String matching = operator + "/" + TENANT + "/" + COMMUNITY + "/ROLE-001";
+        var mismatchedScopes = List.of(
+                UUID.randomUUID() + "/" + TENANT + "/" + COMMUNITY + "/ROLE-001",
+                operator + "/" + TENANT + "/" + UUID.randomUUID() + "/ROLE-001",
+                operator + "/" + TENANT + "/" + COMMUNITY + "/ROLE-001,ROLE-003");
+
+        for (String path : List.of(listPath, detailPath, activityPath)) {
+            for (String scope : mismatchedScopes) {
+                mockMvc.perform(get(path).with(authentication(actor)).header(EXPECTED_SCOPE, scope))
+                        .andExpect(status().isForbidden())
+                        .andExpect(jsonPath("$.code").value("APPROVAL_SESSION_CHANGED"))
+                        .andExpect(jsonPath("$.id").doesNotExist())
+                        .andExpect(jsonPath("$.items").doesNotExist());
+            }
+        }
+
+        for (boolean supplyScope : List.of(true, false)) {
+            var list = get(listPath).with(authentication(actor)).param("limit", "100");
+            var detail = get(detailPath).with(authentication(actor));
+            var activity = get(activityPath).with(authentication(actor));
+            if (supplyScope) {
+                list.header(EXPECTED_SCOPE, matching);
+                detail.header(EXPECTED_SCOPE, matching);
+                activity.header(EXPECTED_SCOPE, matching);
+            }
+            mockMvc.perform(list).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.items[*].id", hasItem(visible.toString())))
+                    .andExpect(jsonPath("$.items[*].id", not(hasItem(finance.toString()))));
+            mockMvc.perform(detail).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(visible.toString()));
+            mockMvc.perform(activity).andExpect(status().isOk()).andExpect(jsonPath("$.items[0].type").value("CREATED"));
+        }
+
+        String financePath = listPath + "/" + finance;
+        for (String path : List.of(financePath, financePath + "/activity")) {
+            mockMvc.perform(get(path).with(authentication(actor)).header(EXPECTED_SCOPE, matching))
+                    .andExpect(status().isNotFound());
+        }
+    }
+
+    @Test
+    void rejectReturnAndWithdrawKeepAcceptingMatchingAndHeaderlessRequests() throws Exception {
+        UUID operator = UUID.randomUUID();
+        var actor = queryActor(operator, "ROLE-001");
+        var terminalStates = Map.of("reject", "REJECTED", "return", "RETURNED", "withdraw", "WITHDRAWN");
+        for (var command : terminalStates.entrySet()) {
+            UUID requester = "withdraw".equals(command.getKey()) ? operator : UUID.randomUUID();
+            for (boolean supplyScope : List.of(true, false)) {
+                UUID id = seedQueryApproval(TENANT, COMMUNITY, requester, false, "L2", Instant.now());
+                var request = approvalCommand(command.getKey(), id).with(authentication(actor));
+                if (supplyScope) request.header(EXPECTED_SCOPE, operator + "/" + TENANT + "/" + COMMUNITY + "/ROLE-001");
+                mockMvc.perform(request)
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.status").value(command.getValue()))
+                        .andExpect(jsonPath("$.version").value("1"));
+            }
+        }
+    }
+
+    private static MockHttpServletRequestBuilder approvalCommand(String action, UUID id) {
+        var request = post("/api/v1/approval-requests/{id}/{action}", id, action)
+                .with(csrf()).header("If-Match", "0");
+        if (!"withdraw".equals(action)) {
+            request.contentType(MediaType.APPLICATION_JSON).content("{\"comment\":\"测试审批意见\"}");
+        }
+        return request;
     }
 
     @Test void returnedApprovalCanCreateLinkedRequest() {

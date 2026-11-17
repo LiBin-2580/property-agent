@@ -2417,7 +2417,7 @@ export const listApprovalRequests = <ThrowOnError extends boolean = false>(optio
 /**
  * 审批详情
  *
- * 对象快照、建议动作、风险等级、预计副作用与有效状态（FLOW-007）。
+ * 返回对象快照、建议动作、风险等级、预计副作用与有效状态（FLOW-007）。查询按可信 Tenant 和申请 ID 查找， 由同一事务的 Tenant/Community 上下文及 FORCE RLS 限定在当前小区。客服可查看本人发起的审批，经理可查看 非财务审批，财务可查看财务审批，多角色取并集。申请不存在、超出当前范围或对账号不可见时返回 404。
  */
 export const getApprovalRequest = <ThrowOnError extends boolean = false>(options: Options<GetApprovalRequestData, ThrowOnError>): RequestResult<GetApprovalRequestResponses, GetApprovalRequestErrors, ThrowOnError> => (options.client ?? client).get<GetApprovalRequestResponses, GetApprovalRequestErrors, ThrowOnError>({
     security: [{
@@ -2432,7 +2432,7 @@ export const getApprovalRequest = <ThrowOnError extends boolean = false>(options
 /**
  * 审批事项动态
  *
- * 按与详情相同的可见规则，返回该申请的创建与当前终态事实。按时间正序排列。系统过期或失效不归因于人工操作。
+ * 查询显式限定当前可信 Tenant/Community，且受 FORCE RLS 约束。沿用详情的申请人及审批域可见规则， 申请不存在、超出当前范围或对账号不可见时返回 404。先返回创建事件，存在已记录终态时间时追加当前终态事件。 人工终态使用决定时间及决定人，系统过期或失效使用更新时间且操作者为空。
  */
 export const getApprovalActivity = <ThrowOnError extends boolean = false>(options: Options<GetApprovalActivityData, ThrowOnError>): RequestResult<GetApprovalActivityResponses, GetApprovalActivityErrors, ThrowOnError> => (options.client ?? client).get<GetApprovalActivityResponses, GetApprovalActivityErrors, ThrowOnError>({
     security: [{
@@ -2668,7 +2668,7 @@ export const getDashboardSummary = <ThrowOnError extends boolean = false>(option
 /**
  * 导出当前账号的看板简报
  *
- * 按看板摘要的现有角色和可信作用域生成 CSV 时点快照，不接受自定义范围。 列为生成时间（上海时间）、指标、数值、状态。仅导出当前待办、超时工单、当前账号待审批、 服务争议、暂停范围数量、欠费账单笔数和欠费金额中当前账号适用的指标。 无权查询的指标省略，有权但不可用的指标数值留空，状态标为不可用。 审计成功后返回附件。附件不含对象 ID、暂停原因、错误详情或记录明细。
+ * 按看板摘要的现有角色和可信作用域生成 CSV 时点快照，不接受自定义范围。 列为生成时间（上海时间）、指标、数值、状态。仅导出当前待办、超时工单、当前账号待审批、 服务争议、暂停范围数量、欠费账单笔数和欠费金额中当前账号适用的指标。 无权查询的指标省略，有权但不可用的指标数值留空，状态标为不可用。 审计成功后返回附件。附件不含对象 ID、暂停原因、错误详情或记录明细。 提供会话范围请求头且实际会话不符时，在查询或写审计前返回 403（DASHBOARD_SESSION_CHANGED）。
  */
 export const exportDashboardBriefing = <ThrowOnError extends boolean = false>(options?: Options<ExportDashboardBriefingData, ThrowOnError>): RequestResult<ExportDashboardBriefingResponses, ExportDashboardBriefingErrors, ThrowOnError> => (options?.client ?? client).post<ExportDashboardBriefingResponses, ExportDashboardBriefingErrors, ThrowOnError>({
     security: [{

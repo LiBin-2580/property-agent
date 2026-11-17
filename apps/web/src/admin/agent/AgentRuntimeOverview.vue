@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed } from 'vue'
 import {
   getAgentRuntimeOverview,
   type AgentRuntimeOverview as Overview,
   type RuntimeOperationsAgentType,
 } from '@property-agent/api-client'
-import { useAuthStore } from '@/stores/auth'
+import { requireApiData } from '@/shared/api/errors'
+import { useScopedOverview } from '../useScopedOverview'
 
-const REFRESH_INTERVAL_MS = 30_000
 const timeFormatter = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai',
   month: '2-digit',
@@ -23,72 +23,52 @@ const agentName: Record<RuntimeOperationsAgentType, string> = {
   COLLECTION: '催缴',
 }
 
-const auth = useAuthStore()
-const sessionScope = computed(() => {
-  const user = auth.user
-  if (!user) return null
-  return JSON.stringify([user.accountId, user.tenantId, user.communityId, ...[...user.roles].sort()])
+const availableAlerts = new Set<string>(['RECENT_FAILURE_LIMIT', 'RUNNING_AGE_LIMIT'])
+const timestampPattern = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i
+
+function isIntegerInRange(value: unknown, minimum = 0, maximum = Infinity): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= minimum && value <= maximum
+}
+
+function isCalendarDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const date = new Date(value + 'T00:00:00Z')
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
+}
+
+function isAvailableOverview(data: Overview): boolean {
+  const { snapshot, thresholds, alerts } = data
+  if (data.availability !== 'AVAILABLE' || !snapshot || !thresholds) return false
+
+  const { observedAt, agentTypes, activeRuns, dailyRuns, recentFailures, longRunning } = snapshot
+  if (typeof observedAt !== 'string' || !timestampPattern.test(observedAt)
+    || !isCalendarDate(observedAt.slice(0, 10)) || !Number.isFinite(Date.parse(observedAt))) return false
+  if (!Array.isArray(agentTypes) || agentTypes.length < 1 || agentTypes.length > 3
+    || new Set(agentTypes).size !== agentTypes.length
+    || !agentTypes.every((agent) => typeof agent === 'string' && Object.hasOwn(agentName, agent))) return false
+  if (!activeRuns || ![activeRuns.queued, activeRuns.running, activeRuns.waitingApproval, activeRuns.waitingHuman]
+    .every((count) => isIntegerInRange(count))) return false
+  if (!Array.isArray(dailyRuns) || dailyRuns.length !== 7
+    || !dailyRuns.every((day) => day && isCalendarDate(day.date) && isIntegerInRange(day.count))
+    || new Set(dailyRuns.map((day) => day.date)).size !== dailyRuns.length) return false
+
+  return isIntegerInRange(recentFailures) && isIntegerInRange(longRunning)
+    && isIntegerInRange(thresholds.failureWindowMinutes, 1, 1440)
+    && isIntegerInRange(thresholds.failureCountThreshold, 1)
+    && isIntegerInRange(thresholds.runningAgeSeconds, 1, 86400)
+    && Array.isArray(alerts) && new Set(alerts).size === alerts.length
+    && alerts.every((alert) => availableAlerts.has(alert))
+}
+
+const { overview, loading, failed: requestFailed, sessionChanged, refresh } = useScopedOverview<Overview>(async (signal, expectedScope) => {
+  const data = requireApiData(await getAgentRuntimeOverview({
+    signal, headers: { 'X-Expected-Overview-Scope': expectedScope }, throwOnError: false,
+  }), 'Runtime 概览响应为空')
+  return isAvailableOverview(data) ? data : null
 })
-const overview = ref<Overview | null>(null)
-const loading = ref(false)
-const requestFailed = ref(false)
-const snapshot = computed(() => overview.value?.availability === 'AVAILABLE' ? overview.value.snapshot : null)
+const snapshot = computed(() => overview.value?.snapshot ?? null)
 const alerts = computed(() => overview.value?.alerts ?? [])
 const maxDailyRuns = computed(() => Math.max(1, ...(snapshot.value?.dailyRuns ?? []).map((day) => day.count)))
-
-let request: InstanceType<typeof window.AbortController> | undefined
-let pollTimer: number | undefined
-
-async function refresh() {
-  if (request || !sessionScope.value) return
-  const refreshRequest = new window.AbortController()
-  request = refreshRequest
-  loading.value = true
-  try {
-    const { data } = await getAgentRuntimeOverview({ signal: refreshRequest.signal, throwOnError: true })
-    if (request !== refreshRequest) return
-    overview.value = data ?? null
-    requestFailed.value = !data
-  } catch {
-    if (request !== refreshRequest) return
-    overview.value = null
-    requestFailed.value = true
-  } finally {
-    if (request === refreshRequest) {
-      request = undefined
-      loading.value = false
-    }
-  }
-}
-
-function refreshWhenVisible() {
-  if (document.visibilityState === 'visible') void refresh()
-}
-
-function cancelRequest() {
-  request?.abort()
-  request = undefined
-  loading.value = false
-}
-
-watch(sessionScope, () => {
-  cancelRequest()
-  overview.value = null
-  requestFailed.value = false
-  refreshWhenVisible()
-})
-
-onMounted(() => {
-  refreshWhenVisible()
-  pollTimer = window.setInterval(refreshWhenVisible, REFRESH_INTERVAL_MS)
-  document.addEventListener('visibilitychange', refreshWhenVisible)
-})
-
-onUnmounted(() => {
-  window.clearInterval(pollTimer)
-  document.removeEventListener('visibilitychange', refreshWhenVisible)
-  cancelRequest()
-})
 </script>
 
 <template>
@@ -105,15 +85,15 @@ onUnmounted(() => {
     </div>
 
     <el-alert
-      v-if="requestFailed || overview?.availability === 'UNAVAILABLE'"
+      v-if="requestFailed"
       type="warning"
-      title="Runtime 数据暂不可用"
-      description="可以刷新重试，控制项与失败任务仍可单独查询。"
+      :title="snapshot ? 'Runtime 刷新失败' : 'Runtime 数据暂不可用'"
+      :description="sessionChanged ? '会话已变更，请重新加载页面。' : snapshot ? '以下为上次采样的数据，可以刷新重试。' : '可以刷新重试，控制项与失败任务仍可单独查询。'"
       :closable="false"
       show-icon
     />
     <p v-else-if="!snapshot" class="overview-meta" role="status">正在读取 Runtime 状态…</p>
-    <template v-else-if="overview">
+    <template v-if="snapshot && overview">
       <dl class="active-runs" aria-label="当前运行记录">
         <div><dt>排队中</dt><dd>{{ snapshot.activeRuns.queued }}</dd></div>
         <div><dt>运行中</dt><dd>{{ snapshot.activeRuns.running }}</dd></div>
@@ -197,6 +177,11 @@ onUnmounted(() => {
 }
 
 .snapshot-meta span { white-space: nowrap; }
+
+.runtime-overview > :deep(.el-alert) {
+  --el-color-warning: var(--color-warning-text);
+  margin-bottom: var(--spacing-3);
+}
 
 .active-runs {
   display: grid;

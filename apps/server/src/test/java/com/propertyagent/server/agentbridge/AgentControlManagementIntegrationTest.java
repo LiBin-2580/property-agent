@@ -102,6 +102,7 @@ class AgentControlManagementIntegrationTest {
     private static final UUID TENANT_A = UUID.fromString("11111111-1111-1111-1111-111111111111");
     private static final UUID COMMUNITY_A = UUID.fromString("22222222-2222-2222-2222-222222222222");
     private static final UUID OPERATOR_ID = UUID.fromString("55555555-5555-5555-5555-555555555555");
+    private static final String EXPECTED_SCOPE = "X-Expected-Overview-Scope";
 
     private JdbcTemplate seed;
 
@@ -157,7 +158,8 @@ class AgentControlManagementIntegrationTest {
                 new RuntimeOperationsSnapshot.ActiveRuns(0L, 1L, 0L, 0L), days, 3L, 1L));
 
         mockMvc.perform(get("/api/v1/agent-controls/runtime-overview")
-                        .with(authenticatedUser("ROLE-002"))
+                        .with(authenticatedUser(OPERATOR_ID, "ROLE-002"))
+                        .header(EXPECTED_SCOPE, OPERATOR_ID + "/" + TENANT_A + "/" + COMMUNITY_A + "/ROLE-002")
                         .header("X-Tenant-Id", UUID.randomUUID().toString())
                         .header("X-Community-Id", UUID.randomUUID().toString())
                         .param("agentTypes", "WORK_ORDER"))
@@ -191,6 +193,21 @@ class AgentControlManagementIntegrationTest {
     void runtimeOverviewRejectsRolesWithoutAgentControlAccess() throws Exception {
         mockMvc.perform(get("/api/v1/agent-controls/runtime-overview").with(authenticatedUser("ROLE-004")))
                 .andExpect(status().isForbidden());
+        verifyNoInteractions(runtimeClient);
+    }
+
+    @Test
+    void runtimeOverviewRejectsMismatchedScopeBeforeCallingRuntime() throws Exception {
+        for (String expected : List.of(
+                OPERATOR_ID + "/" + UUID.randomUUID() + "/" + COMMUNITY_A + "/ROLE-001",
+                OPERATOR_ID + "/" + TENANT_A + "/" + UUID.randomUUID() + "/ROLE-001",
+                OPERATOR_ID + "/" + TENANT_A + "/" + COMMUNITY_A + "/ROLE-002")) {
+            mockMvc.perform(get("/api/v1/agent-controls/runtime-overview")
+                            .with(authenticatedUser(OPERATOR_ID, "ROLE-001")).header(EXPECTED_SCOPE, expected))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("FORBIDDEN"))
+                    .andExpect(jsonPath("$.snapshot").doesNotExist());
+        }
         verifyNoInteractions(runtimeClient);
     }
 
@@ -1513,9 +1530,13 @@ class AgentControlManagementIntegrationTest {
      * 确保 TenantSqlInterceptor 能读到 TenantContext 并设置 RLS GUCs。
      */
     private org.springframework.test.web.servlet.request.RequestPostProcessor authenticatedUser(String... roles) {
+        return authenticatedUser(UUID.randomUUID(), roles);
+    }
+
+    private org.springframework.test.web.servlet.request.RequestPostProcessor authenticatedUser(UUID operatorId, String... roles) {
         var auth = new UsernamePasswordAuthenticationToken("test-admin", null,
                 java.util.Arrays.stream(roles).map(r -> (org.springframework.security.core.GrantedAuthority) () -> r).toList());
-        auth.setDetails(new TenantContext(TENANT_A, COMMUNITY_A, UUID.randomUUID()));
+        auth.setDetails(new TenantContext(TENANT_A, COMMUNITY_A, operatorId));
         var securityContext = org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();
         securityContext.setAuthentication(auth);
         return org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
