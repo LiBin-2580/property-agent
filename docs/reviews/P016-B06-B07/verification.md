@@ -74,3 +74,12 @@
 - 在 P016 工作树运行 `npm run verify:security`，退出码 0。OSV 未发现问题，Gitleaks 扫描 525 个提交无命中。未提交差异和 5 个新增文件分别经脱敏密钥扫描，均无命中。安全门禁日志位于本地 `temp/P016/review-current-verify-security.log`。
 - 提交前用临时 Git 索引核对候选与已验证快照一致，范围为 27 个修改文件与 5 个新增文件。确认新增文件和复验记录的相对链接均有效。浏览器回归复跑 33/33，另有 2/2 时序用例通过，覆盖连续失焦后重新导出，以及审批草稿恢复后的 Esc 行为。日志位于本地 `temp/P016/pr79-precommit-e2e.log` 与 `temp/P016/pr79-precommit-probes.log`。
 - 提交前补写本节证据，业务源码和回归测试与已验证快照一致。
+
+## Picomatch 安全回补复验（2026-11-18）
+
+- PR #79 的 `11ba66d` 远端统一验证通过，安全扫描在 npm 锁文件中的 picomatch 2.3.2 和 4.0.7 命中 `GHSA-fc5q-39xc-vjpf`。在隔离 WSL 用 CI 同版本的 OSV-Scanner 2.5.0 扫描原锁文件，复现两个版本的报告。证据见本地 `temp/P016/picomatch-baseline-native-osv.log`。
+- npm 两条版本线尚无已发布修复版。采用有原始 SHA-512 来源的 [本地回补归档](../../../vendor/picomatch-compat/README.md)，在两份解析器中识别实际星号通配符并防止单分支重复组生成嵌套无界重复。安装仍使用 `picomatch` 模块路径。锁文件只更新对应的 12 条归档记录，归档和锁文件可逐字节重建。
+- 原生 Node 22 下干净 `npm ci` 和构建兼容回归 10/10 通过。该回归覆盖 2.x、4.x、关闭普通递归限制、普通 glob 和字面星号，以及已安装归档来源。
+- 在隔离 WSL 快照 `1f3e08626383780b692303f602415527834482f9` 执行 `npm run verify` 与 `npm run verify:security`，均退出 0。Java 1268/1268，Python 225/225，Web 392/392，小程序 38 项通过和 4 项既有跳过。类型检查、构建和契约检查通过。原配置下 OSV 扫描范围内无告警，Gitleaks 及本轮未提交差异的补充脱敏扫描无命中。
+- 全量日志位于本地 `temp/P016/picomatch-fork-verify-linux.log` 和 `temp/P016/picomatch-fork-verify-security-linux.log`。本节证据在门禁完成后补写。
+- 提交前自检确认范围为 8 个文件，锁文件只更新 12 条 picomatch 记录，两份回补归档的 SHA-512 与锁文件一致。源码、回归和归档内容与两项完整门禁通过时的快照逐项一致。WSL 快照把 5 个新增文件标为可执行，待提交树 `b96c890f166371007c0c920c555b98b3dde14f45` 使用普通文件模式。按该模式干净安装后，构建兼容复验 10/10 通过，见本地 `temp/P016/picomatch-precommit-compat.log`。
