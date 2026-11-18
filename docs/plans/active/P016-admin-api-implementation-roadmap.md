@@ -355,7 +355,7 @@ source_of_truth_for:
 
 ### Batch B06 — Agent 运维与 L2 审批
 
-**执行状态（2026-11-16）：** B06 已按确认范围本地收口。Phase 1～3 完成既有入口基线、运维概览、审批筛选与动态、只读策略及审批规则。Phase 4 的 `24.b` 完成授权 Runtime 状态与时间戳读取。`08.c` 原 Run 续跑、Runtime 原始日志和完整快照延期，失败任务继续使用现有重试。见 [B06 工程验证](../../reviews/P016-B06-B07/verification.md#b06)。
+**执行状态（2026-11-16）：** B06 已按确认范围本地收口。Phase 1～3 完成既有入口基线、运维概览、审批筛选与动态、只读策略及审批规则。Phase 4 的 `24.b` 完成授权 Runtime 状态与时间戳读取。`08.c` 原 Run 续跑、Runtime 原始日志和完整快照延期，失败任务继续使用现有重试。见 [B06 工程验证](../../reviews/P016-B06-B07/verification.md#b06)、[独立实现审查](../../reviews/P016-B06-B07/implementation-review.md) 与 [负责人验收清单](../../reviews/P016-B06-B07/page-acceptance-checklist.md)。
 
 - **业务目标：** 保持现有 Agent 控制、失败任务和审批闭环；先评估安全可见的只读指标，再考虑需额外授权的 Runtime 操作与策略能力。
 - **包含 Candidate / 分类：** `08.a D`、`08.b B`、`08.c C`、`08.d C`、`09.a D`、`09.b B`、`24.a D`、`24.b C`、`25.a D`、`25.b C`、`26 C`。
@@ -382,7 +382,7 @@ source_of_truth_for:
 
 ### Batch B07 — Dashboard 与跨业务运营聚合
 
-**执行状态（2026-11-16）：B07 已按确认范围本地收口。** `01.a`、`17`、`01.c` 按序完成。原提交通过实际 Java/PostgreSQL、浏览器验证、独立复核与 WSL Linux 完整门禁。验证明细见 [B07 工程验证](../../reviews/P016-B06-B07/verification.md#b07)。PR #79 审查修订及复验单独记录。
+**执行状态（2026-11-16）：B07 已按确认范围本地收口。** `01.a`、`17`、`01.c` 按序完成。原提交通过实际 Java/PostgreSQL、浏览器验证、独立复核与 WSL Linux 完整门禁。验证明细见 [B07 工程验证](../../reviews/P016-B06-B07/verification.md#b07)。PR #79 审查修订、独立实现审查与负责人视觉验收分别见 [implementation-review.md](../../reviews/P016-B06-B07/implementation-review.md) 与 [page-acceptance-checklist.md](../../reviews/P016-B06-B07/page-acceptance-checklist.md)；合并待负责人授权。
 
 - **业务目标：** 在工单、账号/审计、客服、财务、催缴、Agent 等相关领域数据和查询边界稳定后，才补统一 Dashboard 指标/动态；保留现有摘要 DTO，避免在 Dashboard 重复造事实。
 - **包含 Candidate / 分类：** `01.a D`、`01.c B`、`17 C`。

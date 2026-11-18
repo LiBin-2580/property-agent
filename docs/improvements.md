@@ -396,3 +396,27 @@ status = (reply_kind == ANSWER) ? WAITING_OWNER : WAITING_STAFF
 ### 实施状态
 
 - [ ] 待排期；本轮仅登记，不扩大 27.c 范围
+
+---
+
+## IMP-009：picomatch 本地回补的上游公告可见性与语义收窄
+
+**发现日期**: 2026-11-18
+**发现场景**: P016 PR #79 独立实现审查（只读审查发现，非本任务引入）
+**严重程度**: 中（不阻塞合并；影响长期安全维护与极端 glob 语义）
+
+### 问题描述
+
+1. `GHSA-fc5q-39xc-vjpf` 尚无上游修复版，仓库把 picomatch 2.3.2 与 4.0.7 回补为 `@property-agent/picomatch-compat` 并以 `file:` 安装。OSV 按包名与版本匹配公告，`verify:security` 从此看不到上游 picomatch 的新公告。
+2. 回补把含星号通配符的单分支重复 extglob 改为字面量回退或安全改写；`+(draft*)` 一类合法模式的匹配语义被收窄。当前行为回归只覆盖两条版本线、普通 glob、字面星号与关闭递归限制。
+
+### 修复方案
+
+- 跟踪上游 [PR #237](https://github.com/micromatch/picomatch/pull/237) 与 [PR #246](https://github.com/micromatch/picomatch/pull/246)；发布修复版后分别迁回 2.x/4.x 依赖线，删除 vendor 回补，复跑 `npm run test:build-compat` 与完整门禁。
+- 迁回前把上游公告纳入定期人工复核，或在安全脚本中按 `upstreamName`/`upstreamVersion` 额外查询 OSV。
+- 若实际依赖树出现单分支含星号的重复 extglob 合法模式，评估改为限定递归深度而非字面量回退。
+
+### 实施状态
+
+- [ ] 待上游发布修复版后迁回并复跑门禁
+- [ ] 补充上游公告的定期复核机制

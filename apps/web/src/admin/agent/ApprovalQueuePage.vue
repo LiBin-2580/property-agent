@@ -578,7 +578,7 @@ onBeforeUnmount(() => {
               <input v-model="draft.createdTo" class="approval-date-input" type="date" />
             </label>
             <label>
-              <span>风险等级</span>
+              <span>风险等级（审批队列仅含 L2）</span>
               <el-select v-model="draft.riskLevel" clearable placeholder="全部风险" aria-label="风险等级">
                 <el-option v-for="risk in (['L1', 'L2', 'L3'] as const)" :key="risk" :label="riskText(risk)" :value="risk" />
               </el-select>

@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.207
+version: 1.131.208
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-11-17
+last_updated: 2026-11-18
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - 当前焦点、阻塞和下一步
@@ -24,7 +24,7 @@ related_documents:
 
 ## 状态速览
 
-- **当前焦点：P016 PR #79 本地自检修订已通过定向复验**。B07 `01.a` 看板基线、`17` 简报导出、`01.c` 运营概览已按 2026-11-16 确认范围完成本地收口。原提交完整门禁和最新结果见 [B06/B07 工程验证](reviews/P016-B06-B07/verification.md)。PR 审核与完整 CI 待确认。
+- **当前焦点：P016 PR #79 已完成独立实现审查与负责人视觉验收，待合并**。B07 `01.a` 看板基线、`17` 简报导出、`01.c` 运营概览已按 2026-11-16 确认范围完成本地收口。工程门禁与远端 CI（run 44139707957）通过，见 [B06/B07 工程验证](reviews/P016-B06-B07/verification.md)；独立实现审查见 [implementation-review.md](reviews/P016-B06-B07/implementation-review.md)，负责人 2026-11-18 视觉验收通过见 [验收清单](reviews/P016-B06-B07/page-acceptance-checklist.md)。合并、提交与 PR 描述更新待负责人明确授权。
 - **前置交付**：P016 B05 Phase 5 的 `27.c` 人工新建催缴任务已完成 Coding Readiness、Active 文档传播（PRD FR-COL-001 增补与 AC-054、Domain STATE-COL-001、Product Design PAGE-COL-001、OpenAPI、Quality、Traceability）、Migration V32、Java API、Vue 页面、自动化验证、独立 Review（1 Major + 7 Minor 全部处置，差量复审 PASS，Blocking/Major=0）与负责人 2026-10-18 功能/视觉验收（PASS）。合并前 `npm run verify`（Java 1066/1066、Web 51 文件 357/357、小程序 38 通过/4 项既有跳过、Python 130/130、迁移至 V32）、`verify:security` 与 27.c E2E 7/7 通过；PR #70 经远端 CI（统一验证 12m38s、安全扫描 23s）后已合并至 main（merge `29f1955`）。**27.c 已关闭，B05 Phase 5 正式关闭**；Phase 6 已于 2026-11-14 正式关闭（27.d/27.d-S1 经 PR #72 合并），详见上项。证据见 [P016 Roadmap](plans/active/P016-admin-api-implementation-roadmap.md)、[27.c 实施 Review](reviews/P016-B05-27c/implementation-review.md) 与 [验收清单](reviews/P016-B05-27c/page-acceptance-checklist.md)。上一子项 `27.b` 已通过 PR #69 合并（merge `87d4a33`）；16.c 已合并且 Phase 4 已关闭；15.b 人工沟通摘要由 14.f 的摘要级方案承接。
 - **业务进度**：M1～M7 及 P009/P010/P011、P014 已归档；P016 B01～B05 已关闭。B05 Phase 7～9 四项经 PR #78 合入 `main`（`0d333a5`），2026-11-16 依据工程验收证据及用户确认按现有模板与调价审批口径收口，见 [统一验收清单](reviews/P016-B05-31-29-16d-14f/page-acceptance-checklist.md)。B02/B04 于 2026-10-13 经核验并按负责人本轮指令收口；Deferred 不计交付，C05 页面功能验收未单独记录的限制保留。
 - **B06 已按确认范围本地收口**。已完成 Runtime 运维概览及阈值告警（`08.b`）、审批筛选与动态（`09.b`）、只读策略及审批规则（`08.d/25.b/26`）、按任务权限查看 Runtime 状态及时间戳（`24.b`）。`08.c` 原 Run 续跑延期，保留既有失败任务重试。Runtime 原始日志及完整快照留至后续范围。见 [P016 Roadmap](plans/active/P016-admin-api-implementation-roadmap.md#batch-b06--agent-运维与-l2-审批)。
@@ -45,7 +45,7 @@ related_documents:
 
 ## 下一步
 
-1. 按现有规则核对 P016 PR #79 的审核和完整 CI 状态。
+1. P016 PR #79 已完成独立实现审查与负责人视觉验收，CI 双绿；按负责人授权决定合并与 PR 描述更新。
 2. 确认 P012 移动端/三端最终范围，再安排相关实现；不恢复未获批准的 UI-8/9。
 3. 冻结11月5日安全/Agent修复候选，交集成验收对话运行最终完整门禁并核对manifest；通过后按授权决定提交/推送及维护方案采用。当前空接受递归扫描已通过，原五项例外未续期；七段正式微信录屏继续延期，不归档P013。
 4. 自然到期样本具备后补人工复验、录屏索引和签字；人工证据完成后安排 M9 容量、性能、eval、恢复演练与交付包。

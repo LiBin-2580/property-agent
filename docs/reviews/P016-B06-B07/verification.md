@@ -1,6 +1,6 @@
 # P016 B06/B07 工程验证记录
 
-记录 PR #79 原提交 `63f8d44` 的工程验证及审查修订后的定向复验。原提交于 2026-11-16 在基线 `0d333a5` 上验证，用于追溯原批次本地收口。负责人人工验收与合并状态另行记录。
+记录 PR #79 原提交 `63f8d44` 的工程验证及审查修订后的定向复验。原提交于 2026-11-16 在基线 `0d333a5` 上验证，用于追溯原批次本地收口。独立实现审查见 [implementation-review.md](implementation-review.md)，负责人人工验收见 [page-acceptance-checklist.md](page-acceptance-checklist.md)；合并状态另行记录。
 
 ## B06
 
