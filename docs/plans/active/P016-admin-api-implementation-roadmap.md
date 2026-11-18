@@ -2,12 +2,12 @@
 title: 管理端 API 实施分批路线图
 plan_id: P016
 status: Active
-version: 0.9.103
+version: 0.9.114
 owner: 李彬
 reviewers:
   - 曾旭辉
 created_at: 2026-09-28
-last_updated: 2026-10-19
+last_updated: 2026-11-17
 scope:
   - 基于已 Review 通过的 P015，将保留的 P014 API Candidate 按业务域和依赖关系规划实施批次与顺序
   - 标出分类、Ready 状态、跨批次依赖、影响范围与验证重点
@@ -219,7 +219,7 @@ source_of_truth_for:
 - 实施：OpenAPI v1.1.57 新增 `exportCollectionTasks`（POST /api/v1/collection-tasks/export，x-roles ROLE-003）并再生成 Client；后端 `CollectionTaskExportService`/`CollectionTaskCsvEncoder`/`exportRows`（有界查询 10001、可信双域、FORCE RLS、`maskPhone` 行内脱敏、审计先行零字节、`@Transactional(readOnly, REPEATABLE_READ)`）；前端催缴面板导出入口（仅 ROLE-003、非 Blob 不下载）。无新 Migration；ADR-023 扩展节与 System Design §5.2 已登记（负责人验收确认后生效）。
 - 验证：TEST-COL-28 单元 8/8 + 集成 21/21（真实 PostgreSQL + 真实审计）、TEST-WEB-28 10/10、催缴模块回归 143/143、全量 `npm run verify`（Java 1160/1160、Web 370/370）ALL CHECKS PASSED、`verify:security` PASSED（web vite→7.3.7、移除 miniapp 未使用 vue-i18n 真修复；DCloud 工具链限时例外续签 2026-12-31，负责人已在验收清单确认「忽略」）。
 - 独立差量 Review：首轮 0B/3M/3m（M-1 排序断言缺失、M-2 审计域文本不一致、M-3 ADR-023 扩展登记缺失；m-1/m-2/m-3 测试补强）全部修复，复跑通过。
-- 状态：**已关闭**。负责人 2026-11-15 直接确认功能/视觉验收通过，并一并确认两项治理项（ADR-023 2026-11-14 扩展节生效、vite 6.4.3 两条限时例外接受至 2026-12-31），记录见 [验收清单](../../reviews/P016-B05-28/page-acceptance-checklist.md)；经 PR #76 合并 main。`31 C` 未启动，业务规则待负责人确认后按序实施。
+- 状态：**已关闭**。负责人 2026-11-15 直接确认功能/视觉验收通过，并一并确认两项治理项（ADR-023 2026-11-14 扩展节生效、vite 6.4.3 两条限时例外接受至 2026-12-31），记录见 [验收清单](../../reviews/P016-B05-28/page-acceptance-checklist.md)；经 PR #76 合并 main。`31 C` 的后续状态见下方 Phase 7～9 连续实施记录。
 
 #### Phase 6 27.d 启动与实施边界（2026-10-18）
 
@@ -246,10 +246,10 @@ source_of_truth_for:
 负责人 2026-11-15 确认 `31`/`15.c+29`/`16.d`/`14.f` 四项统一规则包（推荐方案全选）并授权连续实施、最后统一验收。四项按 Phase 顺序在同一授权内完成；规则确认后无需逐项再授权。
 
 - **`31` 收费标准批量导入（FR-BILL-016/AC-057）**：V35 `charge_standard_import_batch`（JSONB 内联行/错误）；两段式（上传同步校验 READY/INVALID → 确认整批原子写入 charge_standard），审计 `CHARGE_STANDARDS_IMPORTED` 与确认同事务，幂等（Idempotency-Key）+ If-Match；拒绝批内重复与既有 ACTIVE 同 `name+feeType` 冲突（不静默改价）；`effectiveFrom ≥ 当日` 不回算历史；500 行/2 MiB 上限；ROLE-003 上传/确认、ROLE-001 只读报告。前端收费标准页导入弹窗（报告/错误明细/确认门禁）。TEST-BILL-31 集成 11/11 + 解析器单元 10/10、TEST-WEB-31 7/7。
-- **`15.c/29` 催缴策略（FR-COL-016/AC-058）**：V36 `collection_strategy`（community 级单行配置，`uq_collection_strategy_community`）；仅既有 1/7/15/30 节点 enabled+channel（OWNER_WEB），无配置行按 SYSTEM_DEFAULT 全启用；修改即时生效 + `COLLECTION_STRATEGY_UPDATED` 审计 + If-Match 乐观锁（首行 version=1）；不建版本历史、不走审批。每日扫描与人工批量在节点触达前检查策略：停用节点不触达、不推进 `currentStage`，批量逐项 `SKIPPED(NODE_DISABLED)`。前端催缴管理策略面板（ROLE-001/003 查看、ROLE-003 编辑）。**规则包偏差（待负责人验收确认）**：模板选择未纳入——模板内容由代码内置生成（CollectionReminderTemplates），无可选模板注册表，实现仅含启用/停用与渠道。TEST-COL-29 集成 5/5、TEST-WEB-29 5/5。
-- **`16.d` 费率调整申请（FR-BILL-017/AC-059）**：V37 `charge_standard_adjustment` + `charge_standard_history` + V19 两约束扩展（`ck_approval_action`/`ck_approval_role003` 增加 `CHARGE_STANDARD_ADJUSTMENT`）。完整小工作流：ROLE-003 发起（新价≠当前、`effectiveFrom ≥ 当日`、同标准单 PENDING）→ STATE-APR-001 审批（requires_role003，24h 过期）→ `ChargeStandardAdjustmentExecutor` 原子生效（旧行 `effective_to` 收口、新行继承名称/费类型/周期与原结束日期、history 追加、`CHARGE_STANDARD_ADJUSTED` 审计）；拒绝/退回/撤回/过期/失效由 `ChargeStandardAdjustmentTerminalListener` 同步 REJECTED/EXPIRED，零标准变化；不做回滚。历史账单不回算（`findApplicableStandard` 按生效区间匹配既有语义）。前端调价弹窗 + 申请记录 + 生效历史。TEST-BILL-16D 集成 6/6、TEST-WEB-16D 4/4。
+- **`15.c/29` 催缴策略（FR-COL-016/AC-058）**：V36 `collection_strategy`（community 级单行配置，`uq_collection_strategy_community`）；仅既有 1/7/15/30 节点 enabled+channel（OWNER_WEB），无配置行按 SYSTEM_DEFAULT 全启用；修改即时生效 + `COLLECTION_STRATEGY_UPDATED` 审计 + If-Match 乐观锁（首行 version=1）；不建版本历史、不走审批。每日扫描与人工批量在节点触达前检查策略：停用节点不触达、不推进 `currentStage`，批量逐项 `SKIPPED(NODE_DISABLED)`。前端催缴管理策略面板（ROLE-001/003 查看、ROLE-003 编辑）。**固定模板（2026-11-16 已确认收口）**：原规则包提及模板选择，当前 Active FR-COL-016 和实现均规定模板由 CollectionReminderTemplates 内置生成，财务配置节点启停和触达渠道。TEST-COL-29 集成 5/5、TEST-WEB-29 5/5。
+- **`16.d` 费率调整申请（FR-BILL-017/AC-059）**：V37 `charge_standard_adjustment` + `charge_standard_history` + V19 两约束扩展（`ck_approval_action`/`ck_approval_role003` 增加 `CHARGE_STANDARD_ADJUSTMENT`）。完整小工作流：ROLE-003 发起（新价≠当前、`effectiveFrom ≥ 当日`、同标准单 PENDING）→ STATE-APR-001 审批（requires_role003，24h 过期）→ `ChargeStandardAdjustmentExecutor` 原子生效（旧行 `effective_to` 收口、新行继承名称/费类型/周期与原结束日期、history 追加、`CHARGE_STANDARD_ADJUSTED` 审计）；拒绝/退回/撤回/过期/失效由 `ChargeStandardAdjustmentTerminalListener` 同步 REJECTED/EXPIRED，零标准变化；不做回滚。历史账单不回算（`findApplicableStandard` 按生效区间匹配既有语义）。前端调价弹窗 + 申请记录 + 生效历史。修订后 TEST-BILL-16D 集成 9/9、TEST-WEB-16D 4/4。
 - **`14.f` 人工沟通摘要（FR-COL-004/AC-060）**：customerservice 新增 `CommunicationSummaryQueryService` 受控只读端口（无新表/Migration）；催缴详情 `CollectionTaskResponse.communicationSummary`：通知专用会话全量计数/最近方向 + 同 owner+unit 普通会话任务窗口内（近 30 天约束）计数/最近时间；摘要级（计数/时间/方向），不含正文；普通会话明确非任务专属、不建绑定表；无绑定业主摘要 null（防御语义，collection_task.owner_account_id NOT NULL，实际恒有业主）。前端详情沟通概要卡。TEST-COL-14F 集成 2/2、TEST-WEB-14F 4/4。
-- **统一门禁与收口**：全量 `npm run verify` 与 `verify:security` 结果见本节末尾补记；独立差量 Review 与负责人统一验收记录见 [验收清单](../../reviews/P016-B05-31-29-16d-14f/page-acceptance-checklist.md)。PR 合并后本段补记 merge 编号。
+- **合并与收口**：全量 `npm run verify`、`verify:security` 和独立差量 Review 已通过。PR #78 于 2026-11-15 合入 `main`（merge `0d333a5`）。2026-11-16 用户明确确认按现有催缴模板和调价审批口径收口，采纳隔离环境工程验收证据，无需等待额外审核。Phase 7～9 四项与 B05 整体关闭。验收证据、治理口径和确认来源见 [统一验收清单](../../reviews/P016-B05-31-29-16d-14f/page-acceptance-checklist.md)。
 
 #### Phase 5 27.c 实施与验收记录（2026-10-16 实施，2026-10-18 合并关闭）
 
@@ -343,7 +343,7 @@ source_of_truth_for:
 
   不因同属财务而合并单笔提醒、批量触达、费率文件和策略权限。Phase 严格串行；Batch Spec 按顺序编写，未通过 Spec Review 的能力及其真实依赖不得进入代码实施。
 - **风险：** 低：复用现有 Bill/Collection 查询与详情。中：趋势/筛选/收费标准名称搜索。高：金额/支付渠道口径、催缴状态写入、提醒重复触达、争议中暂停、策略修改、收费费率批量导入导致账单错误、敏感财务数据导出。
-- **Spec 待定义：** `14.d` 已确认不建立新风险等级，采用既有第 1/7/15/30 天催缴节点划分逾期阶段；上海自然日按账单 dueDate 计算，任务日期按 createdAt 含起止日，关键词仅匹配账单号与房屋编号。业务事实见 FR-BILL-015、PAGE-COL-001、AC-053；`15.b` 发送状态事实与送达不可获取语义已确认；`14.f` 人工沟通关联与脱敏仍待评审；`15.c/29` 策略实体及审批/版本；`16.c` 名称字面搜索规则已按本轮授权传播，实施证据见 Phase 4；`16.d` 调价申请和生效历史；`27.b` 已按既有契约完成 Java/前端实现、状态/并发/审计验证及独立 Review，已合并；`27.c` 人工建任务规则已由负责人确认并传播（FR-COL-001 增补、AC-054、STATE-COL-001、PAGE-COL-001、OpenAPI、Quality、Traceability），实现、独立 Review、负责人验收与合并均已完成；`27.d` 批量提醒已获本轮连续实施授权，两组产品规则已确认，按Phase 6启动记录推进；`28` 导出安全边界已由负责人 2026-11-14 规则包确认并实施关闭；`31` 费率批量导入安全边界待负责人确认。`15.b` 中的送达/逾期查询可先按 W2 细化；涉及客服对话的人工沟通部分依赖 W7 的 `14.f` 关系评审。
+- **业务口径与收口：** `14.d` 沿用第 1/7/15/30 天催缴节点、上海自然日账期及既有筛选口径（FR-BILL-015、PAGE-COL-001、AC-053）。`15.b` 的通知送达仍为不可获取，人工沟通部分已由 `14.f` 以计数、时间和方向的摘要级方案承接。Phase 7～9 四项按该节收口记录关闭，催缴固定模板与调价审批边界沿用 Active PRD。
 - **涉及页面：** `BillsPage.vue`、`CollectionTasksPage.vue`、催缴详情页、`ChargeStandardPage.vue`。
 - **Java 模块：** `billing`、`collection`、`approval`；与对话消息归集时通过受控模块 API 依赖 `customerservice`；既有业务审计走 `operations`。
 - **Python 模块：** `agent-runtime/src/agents/collection/` 仅限已批准的 Agent 规则/发送流程核查；管理端不得直调 Agent Tool 或复用 Agent 发送权限。
@@ -355,23 +355,25 @@ source_of_truth_for:
 
 ### Batch B06 — Agent 运维与 L2 审批
 
+**执行状态（2026-11-16）：** B06 已按确认范围本地收口。Phase 1～3 完成既有入口基线、运维概览、审批筛选与动态、只读策略及审批规则。Phase 4 的 `24.b` 完成授权 Runtime 状态与时间戳读取。`08.c` 原 Run 续跑、Runtime 原始日志和完整快照延期，失败任务继续使用现有重试。见 [B06 工程验证](../../reviews/P016-B06-B07/verification.md#b06)、[独立实现审查](../../reviews/P016-B06-B07/implementation-review.md) 与 [负责人验收清单](../../reviews/P016-B06-B07/page-acceptance-checklist.md)。
+
 - **业务目标：** 保持现有 Agent 控制、失败任务和审批闭环；先评估安全可见的只读指标，再考虑需额外授权的 Runtime 操作与策略能力。
 - **包含 Candidate / 分类：** `08.a D`、`08.b B`、`08.c C`、`08.d C`、`09.a D`、`09.b B`、`24.a D`、`24.b C`、`25.a D`、`25.b C`、`26 C`。
 - **Batch 内部 Phase（按序放行）：**
 
   | Phase | 子项 / 类别 | 工作与进入下一 Phase 的条件 | 全局波次 |
   |---|---|---|---|
-  | 1 既有运维与审批基线 | 回归 `08.a/09.a/24.a/25.a D` 的控制、失败任务、审批和角色域/409 语义 | W1 |
-  | 2 Agent 运维查询扩展 | `08.b B` 先确认运行/告警统计来源和阈值，再处理 `09.b B` 审批日期/风险维度；均需明确角色域裁剪 | W2 |
-  | 3 策略和审批状态模型 | 依次在 Spec 中定义 `08.d C` 规则视图来源、`25.b C` Agent 策略实体/版本、`26 C` 审批规则唯一权威源，并按序完成 Review | W6 |
-  | 4 Runtime 代理能力 | 先评审 `08.c C` Run 恢复的操作对象和审批/审计，再处理 `24.b C` 日志/快照代理；两项均需日志脱敏、管理员授权、Java 中介、内部认证、幂等和降级边界，禁止浏览器直连 Runtime | W7 |
+  | 1 既有运维与审批基线 | **已完成（2026-11-16）**。`08.a/09.a/24.a/25.a D` 的控制、失败任务、审批、角色域及 409 冲突语义通过真实 PostgreSQL Java 149/149、Web 31/31、隔离环境 HTTP 角色矩阵 15/15 | W1 |
+  | 2 Agent 运维查询扩展 | `08.b B` 已实现 Runtime 当前记录状态、七个上海自然日趋势和可配置页面阈值告警。Java 85/85、Python 210/210、Web 31/31，隔离环境浏览器 4/4。`09.b B` 已按既有可见范围实现上海提交日期筛选、全匹配集风险汇总及审批详情动态。真实 PostgreSQL Java 48/48、Web 390/390、浏览器模拟响应 5/5 | W2 |
+  | 3 策略和审批状态模型 | **已通过本地验证**。`08.d/25.b` 按确认范围提供只读规则视图，沿用既有 AgentControl 暂停/恢复授权和控制入口；`26` 展示 FR-AGT-003～005 和 STATE-APR-001 的审批规则。Web 390/390，浏览器模拟响应 4/4 | W6 |
+  | 4 Runtime 代理能力 | **按确认范围通过本地自检**。`08.c` 同 Run 恢复延期，保留现有失败任务重试。`24.b` 仅有权读取状态和时间戳。Runtime 225/225（含真实 PostgreSQL 16.15），Java 定向 14/14，真实 HTTP 4/4、Web 390/390、浏览器模拟 4/4。Docker 恢复后完整门禁通过，`DashboardAndTaskIntegrationTest` 33/33 | W7 |
 
   Phase 严格串行；前一 Phase 的统计或页面回归不构成策略/Runtime 写操作授权。所有 Runtime 相关子项是最后的隔离实施阶段。
 - **风险：** 低：现有控制和失败任务列表/重试/审批列表。中：角色裁剪后的运行/审批统计。高：Run 恢复、prompt/context/快照暴露、策略变更及规则权威源、L2 审批状态和 Agent 自动化行为。
-- **Batch Spec 待定义：** `08.b/09.b` 时间窗、阈值、风险枚举和域裁剪；`08.c` 操作对象、触发条件和审批/审计；`08.d/25.b` 策略定义、版本、生效/回滚；`24.b` 日志字段/脱敏/Java 代理；`26` 规则唯一权威源和静态展示边界。
+- **本轮口径：** `08.b/09.b` 按既有域权限实现只读观测和筛选；`08.d/25.b/26` 展示现行策略及规则，暂停、恢复和审批操作沿用既有入口；`24.b` 仅提供授权运行状态和时间戳。`08.c` 原 Run 续跑及完整 Runtime 材料等待后续授权与规则确认。
 - **涉及页面：** `AgentControlPage.vue`、`ApprovalQueuePage.vue` / 审批详情。
 - **Java 模块：** `agentbridge`、`operations`（FailedTask/WorkItem/AuditEvent）、`approval`；运行读取 API 必须由 Java 管理权限层中介。
-- **Python 模块：** 根目录 `agent-runtime/src/orchestrator/`、`agents/`、`checkpoints/`；仅在 W7 对应 Spec Review 和编码就绪检查通过后触及；不直暴露 Checkpoint 存储或 Tool API。
+- **Python 模块：** `agent-runtime/src/runtime/` 和 `checkpoints/` 提供经 Java 鉴权转发的内部只读查询，Checkpoint 存储不对管理端直接开放。
 - **领域实体：** AgentControl、AgentRun、FailedTask、ApprovalRequest、WorkItem、AuditEvent。
 - **数据库：** Java property_app 的 agent_run/control、failed_task、approval_request、audit_event；Python `agent_runtime` Checkpoint。Runtime 原始上下文和审计当前不可假设能安全导出到 Web。
 - **权限：** ROLE-001/002/003 按业务域裁剪；ROLE-004 无管理端 Agent 操作；审批财务域遵守 ROLE-003，不从经理身份自动扩权。
@@ -380,6 +382,8 @@ source_of_truth_for:
 
 ### Batch B07 — Dashboard 与跨业务运营聚合
 
+**执行状态（2026-11-16）：B07 已按确认范围本地收口。** `01.a`、`17`、`01.c` 按序完成。原提交通过实际 Java/PostgreSQL、浏览器验证、独立复核与 WSL Linux 完整门禁。验证明细见 [B07 工程验证](../../reviews/P016-B06-B07/verification.md#b07)。PR #79 审查修订、独立实现审查与负责人视觉验收分别见 [implementation-review.md](../../reviews/P016-B06-B07/implementation-review.md) 与 [page-acceptance-checklist.md](../../reviews/P016-B06-B07/page-acceptance-checklist.md)；合并待负责人授权。
+
 - **业务目标：** 在工单、账号/审计、客服、财务、催缴、Agent 等相关领域数据和查询边界稳定后，才补统一 Dashboard 指标/动态；保留现有摘要 DTO，避免在 Dashboard 重复造事实。
 - **包含 Candidate / 分类：** `01.a D`、`01.c B`、`17 C`。
 - **拆分归属说明：** `01.b A` 已归入 B02 的运营待办接线；`30 C` 审计导出归 B02 审计域，按 W5 导出波次执行。
@@ -387,16 +391,16 @@ source_of_truth_for:
 
   | Phase | 子项 / 类别 | 工作与进入下一 Phase 的条件 | 全局波次 |
   |---|---|---|---|
-  | 1 现有摘要基线 | 回归 `01.a D` 的现有 DashboardSummary 和角色过滤，不重复建摘要 API | W1 |
-  | 2 简报导出 | `17 C` 与 Dashboard 聚合分离；待各底层数据稳定后，单独确认格式、字段、权限、全量分页/筛选一致性、脱敏和审计 | W5 |
-  | 3 跨域聚合 | `01.c B` 最后实施；所有底层域指标均须有稳定事实源和验收证据，再确认时间窗、去重、角色裁剪、失败语义及质量指标 | W8 |
+  | 1 现有摘要基线 | **已关闭**。`01.a D` 沿用既有 DashboardSummary 及角色裁剪。修正工作台不可用状态和审批入口。复用 09.b 已通过的相关 PostgreSQL 验证 30 项，Web 定向 15/15、浏览器模拟 2/2、生产构建通过 | W1 |
+  | 2 简报导出 | **已关闭**。`17 C` CSV 按当前账号权限汇总，上海生成时间，先审计后返回。Java 9 项、Web 392 项、浏览器模拟 3 项通过。隔离 PostgreSQL 上四类账号与看板对照通过，注入审批查询失败后仅审批项标记不可用，5 条导出审计已入库 | W5 |
+  | 3 跨域聚合 | **已关闭**。`01.c B` 依据现有可见指标提供健康状态及事实摘要，并展示上海当日最近 12 条授权业务审计事件。Java 定向 13 项、Web 392 项、浏览器模拟 6 项、隔离 PostgreSQL 真实 HTTP 6 组通过，覆盖角色/RLS、日界、稳定排序、超时和独立降级。真实浏览器验证了经理登录、工作台动态和 CSV 下载 | W8 |
 
   `17` 不依赖 `01.c` 的 Dashboard 聚合接口；Phase 严格串行，Phase 3 必须等待 Phase 2 完成以及所有被聚合的相关业务域稳定，不能仅因单个 Batch 完成就启动。
 - **风险：** 低：现有 `01.a` 摘要保持不变。高：跨域角色数据泄漏、指标重复/口径漂移、AI 摘要把推断展示成事实、导出越权。
-- **Batch Spec 待定义：** `01.c` 全部聚合定义/引用/降级/分页/角色范围；`17` 简报字段、格式、筛选一致性、脱敏和导出审计。
+- **本轮口径：** `17` 导出与 `01.c` 聚合的角色范围、时间窗口和降级以 [OpenAPI](../../06-api-contract.yaml) 与 [产品设计](../../03-product-design.md) 为准。实际工程验证见 [B07 工程验证](../../reviews/P016-B06-B07/verification.md#b07)。
 - **涉及页面：** `AdminHome.vue`。
 - **Java 模块：** `operations` 的 Dashboard 查询及各业务模块的只读公共 Query Port；不得直接依赖其他模块内部 Repository。
-- **Python 模块：** 默认无；若 `01.c` Spec 确定 AI 摘要需调用模型，必须经 `agent-runtime` Orchestrator/Model Gateway，并写明引用证据和失败降级。
+- **摘要依据：** 健康状态按有权查询的超时工单、服务争议和暂停范围计数推导；事实摘要直接使用看板查询的可见计数。
 - **领域实体：** WorkItem、AuditEvent，以及经底层业务批次确认的只读投影；不新增“健康度”业务实体假定。
 - **数据库：** 仅评估已有业务表/事件的只读聚合；若需要物化快照/新动态事实，另行评审 schema、留存和一致性，当前没有 Migration 授权。
 - **权限：** ROLE-001～004 各自只能看到授权业务域；前端合并不能替代服务端逐域过滤，AI 摘要不得绕过相同过滤。

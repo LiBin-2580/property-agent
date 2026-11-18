@@ -32,11 +32,15 @@ public class ArrearsSummaryContributor implements DashboardMetricContributor {
     }
 
     @Override
+    public boolean isApplicable(DashboardContext context) {
+        return context.allowedDomains() == null
+                || context.allowedDomains().contains(AuditEventService.DOMAIN_BILLING);
+    }
+
+    @Override
     public DashboardMetricResult contribute(DashboardContext context) {
         try {
-            boolean canSee = context.allowedDomains() == null
-                    || context.allowedDomains().contains(AuditEventService.DOMAIN_BILLING);
-            if (!canSee) {
+            if (!isApplicable(context)) {
                 return DashboardMetricResult.success(new DashboardArrearsSummary(0, "0"));
             }
             var row = jdbc.queryForMap(

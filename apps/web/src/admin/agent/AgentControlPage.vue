@@ -30,6 +30,9 @@ import { errorMessage, isStateOrVersionConflict } from '@/shared/api/errors'
 import { useAuthStore } from '@/stores/auth'
 import { getAllowedScopes, canOperateFailedTaskDomain, canPauseScope } from './agentControlPermissions'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
+import AgentRuleReference from './AgentRuleReference.vue'
+import AgentRuntimeOverview from './AgentRuntimeOverview.vue'
+import AgentRuntimeRunStatusDialog from './AgentRuntimeRunStatusDialog.vue'
 import {
   loadScopeOptionPage,
   SCOPE_OPTION_PAGE_SIZE,
@@ -38,6 +41,7 @@ import {
 
 const auth = useAuthStore()
 const activeTab = ref('controls')
+const runtimeRunId = ref<string | null>(null)
 
 const allowedScopes = computed(() => getAllowedScopes(auth.user?.roles ?? []))
 
@@ -56,6 +60,15 @@ const scopeTypes: AgentControlScope[] = ['AGENT', 'OWNER', 'CONVERSATION', 'COLL
 const SCOPE_TEXT: Record<AgentControlScope, string> = {
   AGENT: 'Agent', OWNER: '业主', CONVERSATION: '会话', COLLECTION: '催缴',
 }
+const operationRules = computed(() => [
+  {
+    label: '当前账号控制范围',
+    description: allowedScopes.value.map((scope) => SCOPE_TEXT[scope]).join('、') || '无可操作范围',
+  },
+  { label: '暂停与恢复', description: '在控制项中对有权限的对象执行暂停或恢复。操作须填写原因，由服务端校验权限并记录。' },
+  { label: '执行等级', description: 'L1 写操作须满足权限、状态和控制条件。L2 须先经人工审批。L3 由人工处理，未分级写操作默认不得自动执行。' },
+  { label: '运行时限', description: '单次 Agent Run 默认执行时限为 60 秒（不含待审批时间）。模型请求默认超时为 15 秒，无副作用的请求最多重试一次。' },
+])
 
 // Pause form
 const pauseDialogVisible = ref(false)
@@ -439,7 +452,13 @@ onMounted(() => {
       </div>
     </header>
 
+    <AgentRuntimeOverview />
     <PrototypeStatGrid :items="summaryStats" />
+    <AgentRuleReference
+      title="Agent 运行规则"
+      :rules="operationRules"
+      source="规则依据：《AI Agent 规范》5.1、5.3 和 11 节，《产品需求文档》FR-AGT-001 至 FR-AGT-006。"
+    />
 
     <section class="agent-panel" aria-label="Agent 控制台">
       <el-tabs v-model="activeTab">
@@ -508,7 +527,14 @@ onMounted(() => {
             <el-table-column prop="sourceType" label="来源" width="120" />
             <el-table-column label="来源 ID" width="120">
               <template #default="{ row }">
-                <span class="id-link">{{ truncatedId(row.sourceId) }}</span>
+                <div class="id-link">{{ truncatedId(row.sourceId) }}</div>
+                <el-button
+                  v-if="row.sourceType === 'AGENT_RUN'"
+                  link type="primary" size="small"
+                  @click="runtimeRunId = row.sourceId"
+                >
+                  运行详情
+                </el-button>
               </template>
             </el-table-column>
             <el-table-column label="状态" width="140">
@@ -558,7 +584,14 @@ onMounted(() => {
             </el-table-column>
             <el-table-column label="重试任务" width="140">
               <template #default="{ row }">
-                <span v-if="row.retryTaskId" class="id-link">{{ truncatedId(row.retryTaskId) }}</span>
+                <div v-if="row.retryTaskId" class="id-link">
+                  {{ truncatedId(row.retryTaskId) }}
+                  <div v-if="row.sourceType === 'AGENT_RUN'">
+                    <el-button link type="primary" size="small" @click="runtimeRunId = row.retryTaskId">
+                      重试运行详情
+                    </el-button>
+                  </div>
+                </div>
                 <span v-else>-</span>
               </template>
             </el-table-column>
@@ -697,6 +730,7 @@ onMounted(() => {
         <el-button type="primary" :loading="resumeLoading" :disabled="resumeLoading" @click="doResume">确认恢复</el-button>
       </template>
     </el-dialog>
+    <AgentRuntimeRunStatusDialog v-model="runtimeRunId" />
   </div>
 </template>
 

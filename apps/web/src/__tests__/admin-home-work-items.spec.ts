@@ -25,3 +25,16 @@ describe('P016-B02-C01 管理端“我的待办”接线', () => {
     expect(adminHomeSource).not.toContain("method: 'DELETE'")
   })
 })
+
+describe('P016-B07 看板摘要基线', () => {
+  it('区分暂停查询失败与可见范围内的空结果', () => {
+    expect(adminHomeSource).toContain('pausedAgents ?? null')
+    expect(adminHomeSource).toMatch(/v-if="pausedAgents === null"[\s\S]*暂停信息暂不可用[\s\S]*v-else-if="!pausedAgents\.length"[\s\S]*当前可见范围暂无暂停记录/)
+    expect(adminHomeSource).not.toContain('AI 服务状态正常')
+  })
+
+  it('按审批队列原有读取角色显示入口', () => {
+    expect(adminHomeSource).toContain("auth.hasAnyRole(['ROLE-001', 'ROLE-002', 'ROLE-003'])")
+    expect(adminHomeSource).toMatch(/<article v-if="canReadApprovals"[\s\S]*前往审批队列/)
+  })
+})

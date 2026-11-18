@@ -1,6 +1,7 @@
 package com.propertyagent.server.operations;
 
 import com.propertyagent.server.identity.api.CurrentActorService;
+import com.propertyagent.server.operations.api.TaskRuntimeStatusPort;
 import com.propertyagent.server.shared.TenantContext;
 import io.minio.MinioClient;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,12 +21,15 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.securityContext;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -61,6 +65,8 @@ class DashboardAndTaskIntegrationTest {
     private MinioClient minioClient;
     @MockitoBean
     private CurrentActorService currentActorService;
+    @MockitoBean
+    private TaskRuntimeStatusPort runtimeStatusPort;
     @Autowired
     private MockMvc mockMvc;
 
@@ -356,6 +362,94 @@ class DashboardAndTaskIntegrationTest {
                 .andExpect(jsonPath("$.sourceType").value("AGENT_RUN"))
                 .andExpect(jsonPath("$.status").value("PENDING")) // QUEUED → PENDING
                 .andExpect(jsonPath("$.businessDomain").doesNotExist()); // businessDomain 不在响应中
+    }
+
+    @Test
+    void taskRuntimeStatusUsesTrustedAuthorizedScopeAndReturnsOnlyRuntimeMetadata() throws Exception {
+        UUID runId = UUID.randomUUID();
+        insertAgentRun(runId, "CUSTOMER_SERVICE", "SUCCEEDED");
+        var query = new TaskRuntimeStatusPort.ReadRequest(runId, TENANT_A, COMMUNITY_A, "CUSTOMER_SERVICE");
+        var snapshot = new TaskRuntimeStatusPort.Snapshot(
+                TaskRuntimeStatusPort.RunStatus.WAITING_HUMAN,
+                Instant.parse("2026-11-15T16:00:00Z"),
+                Instant.parse("2026-11-15T16:01:00Z"),
+                Instant.parse("2026-11-15T16:02:00Z"));
+        when(runtimeStatusPort.read(query)).thenReturn(
+                new TaskRuntimeStatusPort.RuntimeStatus(TaskRuntimeStatusPort.Availability.AVAILABLE, snapshot));
+
+        mockMvc.perform(get("/api/v1/tasks/" + runId + "/runtime-status")
+                        .header("X-Tenant-Id", TENANT_B.toString())
+                        .header("X-Community-Id", COMMUNITY_B.toString())
+                        .with(authenticatedUser("ROLE-002")))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.availability").value("AVAILABLE"))
+                .andExpect(jsonPath("$.snapshot.status").value("WAITING_HUMAN"))
+                .andExpect(jsonPath("$.snapshot.createdAt").value("2026-11-15T16:00:00Z"))
+                .andExpect(jsonPath("$.snapshot.updatedAt").value("2026-11-15T16:01:00Z"))
+                .andExpect(jsonPath("$.snapshot.observedAt").value("2026-11-15T16:02:00Z"))
+                .andExpect(jsonPath("$.snapshot.agentType").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.snapshot.lastError").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.runId").doesNotHaveJsonPath());
+    }
+
+    @Test
+    void taskRuntimeStatusBlocksCrossDomainAndRoleWithoutReadingRuntime() throws Exception {
+        UUID workOrderId = insertWorkOrder(OPERATOR_ID);
+        UUID runId = UUID.randomUUID();
+        insertAgentRunWithWorkOrder(runId, "WORK_ORDER", "SUCCEEDED", workOrderId);
+
+        // 维修人员满足旧任务详情的对象权限，Runtime 路由仍须先通过管理端角色门禁。
+        mockMvc.perform(get("/api/v1/tasks/" + runId).with(authenticatedUser("ROLE-004")))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/tasks/" + runId + "/runtime-status").with(authenticatedUser("ROLE-004")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/tasks/" + runId + "/runtime-status").with(authenticatedUser("ROLE-005")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/tasks/" + runId + "/runtime-status").with(authenticatedUser("ROLE-002")))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/tasks/" + runId + "/runtime-status").with(authenticatedUser("ROLE-003")))
+                .andExpect(status().isNotFound());
+        verifyNoInteractions(runtimeStatusPort);
+    }
+
+    @Test
+    void taskRuntimeStatusDoesNotRevealCrossScopeOrNonAgentTasks() throws Exception {
+        UUID runId = UUID.randomUUID();
+        insertAgentRun(runId, "COLLECTION", "SUCCEEDED");
+        UUID workflowId = UUID.randomUUID();
+        insertWorkflowTask(workflowId, "import_validate", "SUCCEEDED");
+
+        mockMvc.perform(get("/api/v1/tasks/" + runId + "/runtime-status")
+                        .with(authenticatedUserInTenant(TENANT_B, COMMUNITY_A, "ROLE-001")))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/tasks/" + runId + "/runtime-status")
+                        .with(authenticatedUserInTenant(TENANT_A, COMMUNITY_B, "ROLE-001")))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/tasks/" + workflowId + "/runtime-status").with(authenticatedUser("ROLE-001")))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/tasks/" + UUID.randomUUID() + "/runtime-status").with(authenticatedUser("ROLE-001")))
+                .andExpect(status().isNotFound());
+        verifyNoInteractions(runtimeStatusPort);
+    }
+
+    @Test
+    void taskRuntimeStatusDistinguishesMissingAndUnavailableWithoutJavaState() throws Exception {
+        UUID runId = UUID.randomUUID();
+        insertAgentRun(runId, "COLLECTION", "SUCCEEDED");
+        var query = new TaskRuntimeStatusPort.ReadRequest(runId, TENANT_A, COMMUNITY_A, "COLLECTION");
+        when(runtimeStatusPort.read(query)).thenReturn(
+                new TaskRuntimeStatusPort.RuntimeStatus(TaskRuntimeStatusPort.Availability.NOT_RECORDED, null),
+                new TaskRuntimeStatusPort.RuntimeStatus(TaskRuntimeStatusPort.Availability.UNAVAILABLE, null));
+
+        mockMvc.perform(get("/api/v1/tasks/" + runId + "/runtime-status").with(authenticatedUser("ROLE-003")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.availability").value("NOT_RECORDED"))
+                .andExpect(jsonPath("$.snapshot").value(org.hamcrest.Matchers.nullValue()));
+        mockMvc.perform(get("/api/v1/tasks/" + runId + "/runtime-status").with(authenticatedUser("ROLE-003")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.availability").value("UNAVAILABLE"))
+                .andExpect(jsonPath("$.snapshot").value(org.hamcrest.Matchers.nullValue()));
     }
 
     @Test

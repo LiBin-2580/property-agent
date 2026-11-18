@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.1.37
+version: 1.1.39
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-10-22
+last_updated: 2026-11-16
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - V1 系统架构、模块边界与依赖方向
@@ -575,6 +575,8 @@ Redis 能用于 Session、缓存、限流、分布式锁、任务队列和 Agent
 | Java → Agent Runtime | Outbox Dispatcher 调用内部 HTTPS/REST，提交幂等 Agent Run | 服务身份、时间戳、相关 ID、超时、重试；重复提交返回同一 Run |
 | Agent Runtime → Java Tool API | 内部 HTTPS/REST/JSON | 只暴露白名单 Tool；Java 重新校验 Tenant、权限、状态、版本和风险等级 |
 | Java → Agent Runtime 恢复 | 审批完成后调用 Run Resume，或由 Runtime 查询已授权恢复结果 | ApprovalRequest ID、Run ID 和对象版本必须匹配 |
+| Java → Agent Runtime 运维快照 | 从管理端只读入口查询 Runtime 聚合 | Java 用 HMAC 签名的 POST 请求体携带服务端推导的租户、小区及 Agent 类型。Runtime 从自身数据库读取最新运行元数据聚合，不返回 Run 标识、模型上下文或运行日志 |
+| Java → Agent Runtime 单 Run 状态 | 复用管理端角色门禁及 AGENT_RUN 任务详情授权。授权后用签名 POST 请求读取指定 Runtime Run | Runtime 校验 Run ID、可信双域和 Agent 类型完全匹配，仅返回状态和时间戳。作用域内无记录、Runtime 不可用、Java 任务无权查询分别处理 |
 | Agent Runtime → MiMo | 官方 HTTPS OpenAI-compatible API | Model Gateway 管理密钥、超时、限流、结构化输出和脱敏日志 |
 
 服务间认证使用独立服务身份、私有网络、内部 HTTPS 和可轮换签名凭证；仍不得仅凭“端口没暴露”视为可信。精确 Header、签名格式、时间窗口、重放防护和错误 Schema 进入 API Contract。

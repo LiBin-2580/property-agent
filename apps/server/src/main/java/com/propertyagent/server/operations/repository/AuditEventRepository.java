@@ -25,6 +25,12 @@ public interface AuditEventRepository {
 
     long countSuspectedAnomalyAccounts(UUID tenantId, UUID communityId, Instant from, Instant to);
 
+    /** 单页工作台动态，只读取成功业务动作和发生时间。 */
+    List<DashboardActivityRow> selectDashboardActivity(UUID tenantId, UUID communityId,
+                                                       List<DomainPredicate> domainPredicates, Instant from, Instant asOf);
+
+    record DashboardActivityRow(String type, Instant occurredAt) {}
+
     /** 单 SQL 稳定读取导出匹配集，最多返回 10,001 行作为超限哨兵。 */
     List<AuditEvent> selectExportRows(UUID tenantId, UUID communityId, Instant from, Instant to,
                                      String businessDomain, String objectType, UUID objectId,

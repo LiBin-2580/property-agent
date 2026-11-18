@@ -67,6 +67,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.clearInvocations;
@@ -930,11 +932,34 @@ class WorkOrderIntegrationTest {
         UUID approvalId = UUID.fromString(deferred.get("approvalRequestId").asText());
         assertEquals("PENDING_APPROVAL", deferred.get("outcome").asText());
         assertEquals("PENDING", json(mockMvc.perform(get("/api/v1/approval-requests/" + approvalId).with(xsrf(manager))).andExpect(status().isOk()).andReturn()).get("status").asText());
-        JsonNode approved = json(mockMvc.perform(post("/api/v1/approval-requests/" + approvalId + "/approve").with(xsrf(manager))
-                        .header("If-Match", "0").header("Idempotency-Key", "approve-l2")
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"comment\":\"经理批准\"}"))
+        UUID managerId = seed.queryForObject("SELECT id FROM internal_account WHERE username='wo-manager'", UUID.class);
+        String scopeHeader = "X-Expected-Approval-Scope";
+        String expectedScope = managerId + "/" + TENANT + "/" + COMMUNITY + "/ROLE-001";
+        String approvalPath = "/api/v1/approval-requests/" + approvalId + "/approve";
+        String comment = "{\"comment\":\"经理批准\"}";
+        mockMvc.perform(post(approvalPath).with(xsrf(manager))
+                        .header("If-Match", "9").header("Idempotency-Key", "approve-l2").header(scopeHeader, expectedScope)
+                        .contentType(MediaType.APPLICATION_JSON).content(comment))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
+        JsonNode approved = json(mockMvc.perform(post(approvalPath).with(xsrf(manager))
+                        .header("If-Match", "0").header("Idempotency-Key", "approve-l2").header(scopeHeader, expectedScope)
+                        .contentType(MediaType.APPLICATION_JSON).content(comment))
                 .andExpect(status().isOk()).andReturn());
         assertEquals("APPROVED", approved.get("status").asText());
+        mockMvc.perform(post(approvalPath).with(xsrf(manager))
+                        .header("If-Match", "0").header("Idempotency-Key", "approve-l2")
+                        .header(scopeHeader, UUID.randomUUID() + "/" + TENANT + "/" + COMMUNITY + "/ROLE-001")
+                        .contentType(MediaType.APPLICATION_JSON).content(comment))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("APPROVAL_SESSION_CHANGED"))
+                .andExpect(header().doesNotExist("Idempotency-Replayed"));
+        mockMvc.perform(post(approvalPath).with(xsrf(manager))
+                        .header("If-Match", "0").header("Idempotency-Key", "approve-l2")
+                        .contentType(MediaType.APPLICATION_JSON).content(comment))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Idempotency-Replayed", "true"))
+                .andExpect(jsonPath("$.status").value("APPROVED"));
         assertEquals("PENDING_ACCEPTANCE", seed.queryForObject("SELECT status FROM work_order WHERE id=?", String.class, id));
         assertEquals(1, seed.queryForObject("SELECT count(*) FROM work_order_assignment WHERE work_order_id=?", Integer.class, id));
     }

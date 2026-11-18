@@ -34,9 +34,17 @@ public class PausedAgentsContributor implements DashboardMetricContributor {
     }
 
     @Override
+    public boolean isApplicable(DashboardContext context) {
+        return hasVisibleScopeTypes(resolveAllowedScopeTypes(context.roles()));
+    }
+
+    @Override
     public DashboardMetricResult contribute(DashboardContext context) {
         try {
             Set<String> allowedScopeTypes = resolveAllowedScopeTypes(context.roles());
+            if (!hasVisibleScopeTypes(allowedScopeTypes)) {
+                return DashboardMetricResult.success(List.of());
+            }
 
             LambdaQueryWrapper<AgentControl> wrapper = new LambdaQueryWrapper<AgentControl>()
                     .eq(AgentControl::getTenantId, context.tenantId())
@@ -44,10 +52,6 @@ public class PausedAgentsContributor implements DashboardMetricContributor {
                     .eq(AgentControl::getState, AgentControl.STATE_PAUSED);
 
             if (allowedScopeTypes != null) {
-                if (allowedScopeTypes.isEmpty()) {
-                    // 用户没有任何 Agent 控制项可见性
-                    return DashboardMetricResult.success(List.of());
-                }
                 wrapper.in(AgentControl::getScopeType, allowedScopeTypes);
             }
 
@@ -62,6 +66,10 @@ public class PausedAgentsContributor implements DashboardMetricContributor {
         } catch (Exception ex) {
             return DashboardMetricResult.failure("QUERY_ERROR", ex.getMessage());
         }
+    }
+
+    private static boolean hasVisibleScopeTypes(Set<String> allowedScopeTypes) {
+        return allowedScopeTypes == null || !allowedScopeTypes.isEmpty();
     }
 
     /**

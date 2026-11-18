@@ -28,11 +28,15 @@ public class ActiveDisputesContributor implements DashboardMetricContributor {
     }
 
     @Override
+    public boolean isApplicable(DashboardContext context) {
+        return context.allowedDomains() == null
+                || context.allowedDomains().contains(AuditEventService.DOMAIN_COLLECTION);
+    }
+
+    @Override
     public DashboardMetricResult contribute(DashboardContext context) {
         try {
-            boolean canSee = context.allowedDomains() == null // ROLE-001 全域
-                    || context.allowedDomains().contains(AuditEventService.DOMAIN_COLLECTION);
-            if (!canSee) {
+            if (!isApplicable(context)) {
                 return DashboardMetricResult.success(0);
             }
             Integer count = jdbc.queryForObject(

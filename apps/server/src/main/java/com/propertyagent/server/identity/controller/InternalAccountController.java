@@ -9,6 +9,7 @@ import com.propertyagent.server.identity.dto.InternalLoginRequest;
 import com.propertyagent.server.identity.dto.InternalMeResponse;
 import com.propertyagent.server.identity.dto.PasswordChangeRequest;
 import com.propertyagent.server.identity.dto.ResetPasswordRequest;
+import com.propertyagent.server.shared.RequestScopeGuard;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -66,11 +68,13 @@ public class InternalAccountController {
 
     @GetMapping("/admin/accounts")
     public InternalAccountPage listInternalAccounts(
+            @RequestHeader(name = RequestScopeGuard.APPROVAL_HEADER, required = false) String expectedScope,
             @RequestParam(required = false) String role,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String sort,
             @RequestParam(defaultValue = "0") long offset,
             @RequestParam(defaultValue = "20") int limit) {
+        RequestScopeGuard.requireApprovalMatch(expectedScope);
         return applicationService.listInternalAccounts(role, status, sort, offset, limit);
     }
 

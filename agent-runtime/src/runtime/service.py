@@ -13,8 +13,10 @@ import asyncio
 import hashlib
 import json
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
+
+import psycopg
 
 from checkpoints.runtime_state import RunMetadata
 from checkpoints.saver import CheckpointManager
@@ -27,6 +29,12 @@ from runtime.models import (
     AgentRunResumeRequest,
     AgentRunState,
     AgentType,
+    RuntimeOperationsActiveRuns,
+    RuntimeOperationsDailyRuns,
+    RuntimeOperationsSnapshot,
+    RuntimeOperationsSnapshotRequest,
+    RuntimeRunStatusRequest,
+    RuntimeRunStatusSnapshot,
 )
 from tool_client.tools import ToolExecutor
 
@@ -214,6 +222,71 @@ class RuntimeService:
             logger.warning("submit_skip_async: model_gateway or tool_executor not set")
 
         return _to_response(record)
+
+    def read_operations_snapshot(
+        self, request: RuntimeOperationsSnapshotRequest
+    ) -> RuntimeOperationsSnapshot:
+        """Report durable, scoped Runtime Run counts without inspecting graph payloads."""
+        try:
+            counts = self._checkpoint_manager.read_operations_counts(
+                tenant_id=str(request.tenantId),
+                community_id=str(request.communityId),
+                agent_types=[agent_type.value for agent_type in request.agentTypes],
+                known_states=[state.value for state in AgentRunState],
+                failure_window_minutes=request.failureWindowMinutes,
+                running_age_seconds=request.runningAgeSeconds,
+            )
+        except (psycopg.Error, ValueError) as exc:
+            logger.warning(
+                "runtime_operations_snapshot_unavailable error_type=%s", type(exc).__name__
+            )
+            raise RuntimeServiceError(
+                "CHECKPOINT_UNAVAILABLE", "Runtime operations snapshot unavailable", status_code=503
+            ) from None
+
+        return RuntimeOperationsSnapshot(
+            observedAt=counts.observed_at,
+            agentTypes=request.agentTypes,
+            activeRuns=RuntimeOperationsActiveRuns(
+                queued=counts.queued,
+                running=counts.running,
+                waitingApproval=counts.waiting_approval,
+                waitingHuman=counts.waiting_human,
+            ),
+            dailyRuns=[
+                RuntimeOperationsDailyRuns(
+                    date=counts.today - timedelta(days=6 - index), count=count
+                )
+                for index, count in enumerate(counts.daily_counts)
+            ],
+            recentFailures=counts.recent_failures,
+            longRunning=counts.long_running,
+        )
+
+    def read_run_status(self, request: RuntimeRunStatusRequest) -> RuntimeRunStatusSnapshot:
+        """Read only the four public fields of the scoped Run checkpoint."""
+        try:
+            record = self._checkpoint_manager.read_run_status(
+                run_id=str(request.runId),
+                tenant_id=str(request.tenantId),
+                community_id=str(request.communityId),
+                agent_type=request.agentType.value,
+            )
+            if record is None:
+                raise RuntimeServiceError("RUNTIME_RUN_NOT_FOUND", "Runtime Run not found", 404)
+            if record.status is None or record.created_at is None or record.updated_at is None:
+                raise ValueError("Incomplete Runtime Run metadata")
+            return RuntimeRunStatusSnapshot(
+                status=AgentRunState(record.status),
+                createdAt=record.created_at,
+                updatedAt=record.updated_at,
+                observedAt=record.observed_at,
+            )
+        except (psycopg.Error, ValueError) as exc:
+            logger.warning("runtime_run_status_unavailable error_type=%s", type(exc).__name__)
+            raise RuntimeServiceError(
+                "CHECKPOINT_UNAVAILABLE", "Runtime Run status unavailable", status_code=503
+            ) from None
 
     async def list_runs(
         self,

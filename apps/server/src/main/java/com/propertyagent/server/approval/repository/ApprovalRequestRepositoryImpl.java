@@ -5,6 +5,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -33,87 +34,83 @@ public class ApprovalRequestRepositoryImpl implements ApprovalRequestRepository 
     }
     public Optional<ApprovalDtos.ApprovalRequestResponse> find(UUID tenant, UUID id) { return jdbc.query("SELECT * FROM approval_request WHERE tenant_id=? AND id=?", (rs,n) -> map(rs), tenant,id).stream().findFirst(); }
     public Optional<ApprovalDtos.ApprovalRequestResponse> findForUpdate(UUID tenant, UUID id) { return jdbc.query("SELECT * FROM approval_request WHERE tenant_id=? AND id=? FOR UPDATE", (rs,n) -> map(rs), tenant,id).stream().findFirst(); }
-    public List<ApprovalDtos.ApprovalRequestResponse> list(UUID tenant, String status, UUID requester, List<Boolean> financeList, boolean mine, long offset, int limit) {
-        String sql = "SELECT * FROM approval_request WHERE tenant_id=?";
-        var p = new java.util.ArrayList<Object>();
-        p.add(tenant);
-        if (status != null) { sql += " AND status=?"; p.add(status); }
-        if (mine && requester != null && !financeList.isEmpty()) {
-            // OR: 我发起的 + 角色对应的审批
-            String placeholders = String.join(",", financeList.stream().map(f -> "?").toList());
-            sql += " AND (requester_id=? OR requires_role003 IN (" + placeholders + "))";
-            p.add(requester);
-            p.addAll(financeList);
-        } else if (requester != null) {
-            sql += " AND requester_id=?";
-            p.add(requester);
-        }
-        if (!financeList.isEmpty() && !(mine && requester != null)) {
-            if (financeList.size() == 1) {
-                sql += " AND requires_role003=?";
-                p.add(financeList.get(0));
-            } else {
-                sql += " AND requires_role003 IN (?,?)";
-                p.add(financeList.get(0));
-                p.add(financeList.get(1));
-            }
-        }
-        sql += " ORDER BY created_at DESC LIMIT ? OFFSET ?";
-        p.add(limit); p.add(offset);
-        return jdbc.query(sql, (rs, n) -> map(rs), p.toArray());
+    @Override
+    public List<ApprovalDtos.ApprovalRequestResponse> list(ReadFilter filter, long offset, int limit) {
+        var query = filteredRead(filter);
+        var args = new ArrayList<>(query.parameters());
+        args.add(limit);
+        args.add(offset);
+        return jdbc.query("SELECT *" + query.from() + " ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+                (rs, n) -> map(rs), args.toArray());
     }
-    public List<ApprovalDtos.ApprovalRequestResponse> list(UUID tenant, String status, List<String> orConditions, List<Object> orParams, long offset, int limit) {
-        String sql = "SELECT * FROM approval_request WHERE tenant_id=?";
-        var p = new java.util.ArrayList<Object>();
-        p.add(tenant);
-        if (status != null) { sql += " AND status=?"; p.add(status); }
-        if (!orConditions.isEmpty()) {
-            sql += " AND (" + String.join(" OR ", orConditions) + ")";
-            p.addAll(orParams);
-        }
-        sql += " ORDER BY created_at DESC LIMIT ? OFFSET ?";
-        p.add(limit); p.add(offset);
-        return jdbc.query(sql, (rs, n) -> map(rs), p.toArray());
+
+    @Override
+    public ApprovalDtos.ApprovalRiskCounts countByRisk(ReadFilter filter) {
+        var query = filteredRead(filter);
+        String select = """
+                SELECT count(*) FILTER (WHERE risk_level = 'L1') AS l1,
+                       count(*) FILTER (WHERE risk_level = 'L2') AS l2,
+                       count(*) FILTER (WHERE risk_level = 'L3') AS l3
+                """;
+        return jdbc.queryForObject(select + query.from(),
+                (rs, n) -> new ApprovalDtos.ApprovalRiskCounts(rs.getLong("l1"), rs.getLong("l2"), rs.getLong("l3")),
+                query.parameters().toArray());
     }
-    public long count(UUID tenant, String status, UUID requester, List<Boolean> financeList, boolean mine) {
-        String sql = "SELECT count(*) FROM approval_request WHERE tenant_id=?";
-        var p = new java.util.ArrayList<Object>();
-        p.add(tenant);
-        if (status != null) { sql += " AND status=?"; p.add(status); }
-        if (mine && requester != null && !financeList.isEmpty()) {
-            String placeholders = String.join(",", financeList.stream().map(f -> "?").toList());
-            sql += " AND (requester_id=? OR requires_role003 IN (" + placeholders + "))";
-            p.add(requester);
-            p.addAll(financeList);
-        } else if (requester != null) {
-            sql += " AND requester_id=?";
-            p.add(requester);
-        }
-        if (!financeList.isEmpty() && !(mine && requester != null)) {
-            if (financeList.size() == 1) {
-                sql += " AND requires_role003=?";
-                p.add(financeList.get(0));
-            } else {
-                sql += " AND requires_role003 IN (?,?)";
-                p.add(financeList.get(0));
-                p.add(financeList.get(1));
-            }
-        }
-        Long n = jdbc.queryForObject(sql, Long.class, p.toArray());
-        return n == null ? 0 : n;
+
+    @Override
+    public long count(ReadFilter filter) {
+        var query = filteredRead(filter);
+        Long count = jdbc.queryForObject("SELECT count(*)" + query.from(), Long.class, query.parameters().toArray());
+        return count == null ? 0 : count;
     }
-    public long count(UUID tenant, String status, List<String> orConditions, List<Object> orParams) {
-        String sql = "SELECT count(*) FROM approval_request WHERE tenant_id=?";
-        var p = new java.util.ArrayList<Object>();
-        p.add(tenant);
-        if (status != null) { sql += " AND status=?"; p.add(status); }
-        if (!orConditions.isEmpty()) {
-            sql += " AND (" + String.join(" OR ", orConditions) + ")";
-            p.addAll(orParams);
-        }
-        Long n = jdbc.queryForObject(sql, Long.class, p.toArray());
-        return n == null ? 0 : n;
+
+    @Override
+    public Optional<ActivitySnapshot> findActivity(UUID tenantId, UUID communityId, UUID id) {
+        return jdbc.query("""
+                SELECT requires_role003, requester_id, requester_name, created_at,
+                       status, decided_by_name, decided_at, updated_at
+                  FROM approval_request
+                 WHERE tenant_id = ? AND community_id = ? AND id = ?
+                """, (rs, n) -> {
+            Timestamp decidedAt = rs.getTimestamp("decided_at");
+            return new ActivitySnapshot(rs.getBoolean("requires_role003"), rs.getObject("requester_id", UUID.class),
+                    rs.getString("requester_name"), rs.getTimestamp("created_at").toInstant(),
+                    rs.getString("status"), rs.getString("decided_by_name"),
+                    decidedAt == null ? null : decidedAt.toInstant(), rs.getTimestamp("updated_at").toInstant());
+        }, tenantId, communityId, id).stream().findFirst();
     }
+
+    private FilteredRead filteredRead(ReadFilter filter) {
+        var from = new StringBuilder(" FROM approval_request WHERE tenant_id = ? AND community_id = ?");
+        var args = new ArrayList<Object>();
+        args.add(filter.tenantId());
+        args.add(filter.communityId());
+        if (filter.visibilityConditions().isEmpty()) {
+            from.append(" AND FALSE");
+        } else {
+            from.append(" AND (").append(String.join(" OR ", filter.visibilityConditions())).append(")");
+            args.addAll(filter.visibilityParameters());
+        }
+        if (filter.status() != null) {
+            from.append(" AND status = ?");
+            args.add(filter.status());
+        }
+        if (filter.createdFrom() != null) {
+            from.append(" AND created_at >= ?");
+            args.add(Timestamp.from(filter.createdFrom()));
+        }
+        if (filter.createdBefore() != null) {
+            from.append(" AND created_at < ?");
+            args.add(Timestamp.from(filter.createdBefore()));
+        }
+        if (filter.riskLevel() != null) {
+            from.append(" AND risk_level = ?");
+            args.add(filter.riskLevel());
+        }
+        return new FilteredRead(from.toString(), args);
+    }
+
+    private record FilteredRead(String from, List<Object> parameters) { }
     public int decide(UUID tenant, UUID id, long version, String from, String to, UUID actorId, String actorName, String comment) { return jdbc.update("UPDATE approval_request SET status=?,comment=?,decided_by_id=?,decided_by_name=?,decided_at=NOW(),updated_at=NOW(),version=version+1 WHERE tenant_id=? AND id=? AND status=? AND version=?",to,comment,actorId,actorName,tenant,id,from,version); }
     public int expireOne(UUID tenant, UUID community, UUID id, Instant now) { return jdbc.update("UPDATE approval_request SET status='EXPIRED',updated_at=NOW(),version=version+1 WHERE tenant_id=? AND community_id=? AND id=? AND status='PENDING' AND expires_at<=?",tenant,community,id,Timestamp.from(now)); }
     public int invalidatePending(UUID tenant, UUID community, UUID target, String reason) { return jdbc.update("UPDATE approval_request SET status='INVALIDATED',comment=?,updated_at=NOW(),version=version+1 WHERE tenant_id=? AND community_id=? AND target_type='workOrder' AND target_id=? AND status='PENDING'",reason,tenant,community,target); }

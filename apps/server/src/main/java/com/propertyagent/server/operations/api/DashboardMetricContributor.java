@@ -14,6 +14,13 @@ public interface DashboardMetricContributor {
     String metricKey();
 
     /**
+     * 当前账号是否可读取该指标。用于区分权限占位值和实际查询结果。
+     */
+    default boolean isApplicable(DashboardContext context) {
+        return true;
+    }
+
+    /**
      * 贡献指标值。
      *
      * @param context 查询上下文（Tenant/Community/Operator/Roles）

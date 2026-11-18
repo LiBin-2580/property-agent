@@ -41,6 +41,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -267,6 +268,34 @@ class IdentityIntegrationTest {
         Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
         mockMvc.perform(get("/api/v1/admin/accounts").with(withXsrf(admin)))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void accountListForRepairerCandidatesBindsExpectedApprovalSessionWhenSupplied() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        String adminId = seedJdbc.queryForObject("SELECT id::text FROM internal_account WHERE username=?",
+                String.class, ADMIN_USERNAME);
+        String candidate = createAccount(admin, "scope-repairer", "ScopeRepairer@2026", List.of("ROLE-004"));
+        createAccount(admin, "scope-manager", "ScopeManager@2026", List.of("ROLE-001"));
+        Auth otherAdmin = authenticate("scope-manager", "ScopeManager@2026");
+        String expected = adminId + "/" + SEED_TENANT_ID + "/" + SEED_COMMUNITY_ID + "/ROLE-001";
+        String scopeHeader = "X-Expected-Approval-Scope";
+        String path = "/api/v1/admin/accounts";
+
+        mockMvc.perform(get(path).with(withXsrf(otherAdmin)).header(scopeHeader, expected)
+                        .param("role", "ROLE-004").param("status", "ACTIVE"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("APPROVAL_SESSION_CHANGED"))
+                .andExpect(jsonPath("$.items").doesNotExist());
+
+        mockMvc.perform(get(path).with(withXsrf(admin)).header(scopeHeader, expected)
+                        .param("role", "ROLE-004").param("status", "ACTIVE"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(candidate));
+        mockMvc.perform(get(path).with(withXsrf(otherAdmin)).param("role", "ROLE-004").param("status", "ACTIVE"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(candidate));
     }
 
     // ---------- 停用撤销会话（BR-005） ----------
