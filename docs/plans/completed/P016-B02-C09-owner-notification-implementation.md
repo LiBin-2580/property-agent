@@ -7,7 +7,7 @@ last_updated: 2026-10-03
 source_of_truth_for:
   - C09 实施顺序与验证状态
 related_documents:
-  - docs/plans/active/P016-admin-api-implementation-roadmap.md
+  - docs/plans/completed/P016-admin-api-implementation-roadmap.md
   - tasks/completed/P016-B02-C09-batch-owner-notification.md
   - docs/CURRENT.md
 ---

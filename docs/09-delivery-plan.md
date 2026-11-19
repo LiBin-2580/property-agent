@@ -850,7 +850,7 @@ M8（人工 UAT 发现的问题）。
 - 原 Web、OpenAPI 与受影响 Java 权限回归通过。
 - 独立 Review 无 Blocking/P1，P012 进度、CURRENT、Traceability 和 CHANGELOG 与实际一致。
 
-详细步骤、风险与恢复方式以 `docs/plans/active/P013-owner-repair-miniapp.md` 为准（原 P012 小程序计划于 2026-09-22 因并行计划重号顺延，历史实施标签保留）。
+详细步骤、风险与恢复方式以 `docs/plans/completed/P013-owner-repair-miniapp.md` 为准（原 P012 小程序计划于 2026-09-22 因并行计划重号顺延，历史实施标签保留）。
 
 ### 10.1 Blocking
 

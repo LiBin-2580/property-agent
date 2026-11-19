@@ -60,7 +60,7 @@ ROLE-001 选中 Excel 文件后，管理端先调用 Java 服务端预检 V1 固
 - `docs/06-api-contract.yaml`：`previewImportMapping`、`ImportMappingPreviewResponse`、`uploadImport`。
 - `docs/08-quality-spec.md`：TEST-IMP-003。
 - `docs/traceability-matrix.md`：FR-ADM-007 / AC-046 追踪行。
-- `docs/plans/active/P016-admin-api-implementation-roadmap.md`：B03 串行 Phase 顺序。
+- `docs/plans/completed/P016-admin-api-implementation-roadmap.md`：B03 串行 Phase 顺序。
 - 当前实现核对：`ImportController.java`、`ImportApplicationService.java`、`ImportFileService.java`、`ImportValidationService.java`、`ImportBatch.java`、`SecurityConfig.java`、`application.yml`、`ImportWizardPage.vue`、`UploadStep.vue`、`ImportIntegrationTest.java`、`GlobalExceptionHandler.java`。
 
 ## 5. 目标文件与模块

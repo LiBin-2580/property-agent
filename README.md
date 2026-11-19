@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent 项目说明与运行入口
 status: Active
-version: 1.8.5
+version: 1.8.7
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-11-05
+last_updated: 2026-11-19
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 项目安装与运行入口
@@ -35,7 +35,6 @@ GitHub 私有仓库：`git@github.com:LiBin-2580/property-agent.git`。
 | 分支、Pull Request 和 Review 约定 | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | 本地演示用业主/维修微信小程序的决定 | [ADR-016](docs/decisions/ADR-016-owner-repair-miniapp.md) |
 | 小程序开发和本地运行 | [apps/miniapp/README.md](apps/miniapp/README.md) |
-| 小程序演示、录屏和验收对象保护 | [本地演示与录屏手册](docs/runbooks/P012-miniapp-local-demo.md) |
 | 环境变量示例 | [.env.example](.env.example) |
 
 管理端和原业主/维修移动 Web 位于 `apps/web`；业主/维修微信小程序是增量本地演示渠道，不替代原移动 Web。更完整的产品范围、权限和架构事实以文档地图列出的 Active 文档为准。
@@ -109,7 +108,7 @@ New-Item -ItemType Directory -Force 'C:/codex/tmp/property-agent-verify' | Out-N
 $env:JAVA_TOOL_OPTIONS = ($env:JAVA_TOOL_OPTIONS + ' -Djdk.net.unixdomain.tmpdir=C:/codex/tmp/property-agent-verify').Trim()
 ```
 
-小程序使用微信开发者工具本地运行。依赖、构建命令、导入目录、认证调试和代理演示步骤见 [小程序 README](apps/miniapp/README.md) 与[本地演示手册](docs/runbooks/P012-miniapp-local-demo.md)。
+小程序使用微信开发者工具本地运行。依赖、构建命令、导入目录、认证调试和代理演示步骤见 [小程序 README](apps/miniapp/README.md)。
 
 ## 目录与产物
 
@@ -118,7 +117,6 @@ $env:JAVA_TOOL_OPTIONS = ($env:JAVA_TOOL_OPTIONS + ' -Djdk.net.unixdomain.tmpdir
 | 内容 | 目录或入口 |
 |---|---|
 | 当前焦点、阻塞与下一步 | [docs/CURRENT.md](docs/CURRENT.md) |
-| 历史状态快照 | `docs/history/`；固定归档，不继续同步当前状态 |
 | 有独立保存价值的 Review | [docs/reviews/README.md](docs/reviews/README.md)；新材料按任务归组，旧材料保持原路径 |
 | 一次性日志、截图、验证报告和临时脚本 | `temp/<任务 ID>/`，按需使用 `logs/`、`screenshots/`、`reports/` 子目录 |
 | 默认 Playwright 结果与 HTML 报告 | `temp/e2e/results/`、`temp/e2e/report/` |
@@ -144,6 +142,8 @@ uv run --project agent-runtime --locked python -m agent_eval --suite all --gatew
 ```
 
 39 条用例覆盖生产客服图的意图、回答引用、无依据转人工与 COLLECTION 交接。任何断言失败、图执行异常、空评测集或指标未达标均返回非零退出码；不能只看精确率/召回率判断通过。Mock 模式不调用外部模型或业务服务，分类与二阶段回答分别由 `mockModelResponse`、`mockAnswerResponse` 提供，检索夹具遵循 `items/articleId/title/snippet` 工具契约。报告中的 P/R 是意图识别指标；即使使用 `--gateway live`，工具仍为 fake，不能据此宣称真实检索效果、真实回复质量或端到端业务验收通过。Live 模式需受控凭据并产生真实模型调用，不属于上述离线检查。
+
+V1 确认的生产模型仍是小米 `mimo-v2.5`（见 [AI Agent Spec §3](docs/07-ai-agent-spec.md) 与 `.env.example`），运行时默认值亦为该模型。DeepSeek 是负责人已授权对照的评测候选，固定 eval 尚未全部通过、未采纳为生产默认（见 [docs/CURRENT.md](docs/CURRENT.md) 「真实模型质量与M9」阻塞）；切换生产模型必须先通过 AI Agent Spec §12 的全量 eval 与黄金场景回归并更新模型版本记录。以下仅说明如何在受控进程内用 DeepSeek 跑真实模型评测，不改变生产默认。
 
 DeepSeek 使用相同 Model Gateway。现有 `DEEPSEEK_API_KEY` 可仅在当前进程映射到统一凭据变量，不需要把密钥写入项目文件：
 
@@ -176,7 +176,7 @@ node scripts/install-codex-hooks.mjs --install
 node --test scripts/codex-quality-hook.test.mjs
 ```
 
-独立检出会使用当前仓库的 `.codex/hooks.json`。已验证的 Codex 0.160.0 在 Git worktree 中从**主工作区**读取 Hook 文件，因此安装器在关联工作树默认拒绝写入；确认安装器提示的共享配置位置后，显式执行：
+`.codex/hooks.json` 是本地配置（`.codex/` 被 Git 忽略、不随仓库分发），由安装器生成或更新。已验证的 Codex 0.160.0 在 Git worktree 中从**主工作区**读取 Hook 文件，因此安装器在关联工作树默认拒绝写入；确认安装器提示的共享配置位置后，显式执行：
 
 ```powershell
 node scripts/install-codex-hooks.mjs --install --shared-config
@@ -211,7 +211,7 @@ PostgreSQL 容器承载两个隔离的逻辑数据库：`property_app` 保存 Ja
 6. Runtime `/healthz` 返回 503 时检查 Checkpoint 初始化、数据库连接和权限；`/livez` 只表示进程存活。
 7. Java 到 Agent 工具调用返回 502 时，确认 Runtime 正常且 `JAVA_TOOL_API_BASE_URL` 指向可访问地址；Java 本机调用保持直连。
 
-完整数据库职责、安全边界和恢复说明以 [System Design](docs/05-system-design.md) 与 [本地演示手册](docs/runbooks/P012-miniapp-local-demo.md) 为准。
+完整数据库职责、安全边界和恢复说明以 [System Design](docs/05-system-design.md) 为准。
 
 ## 环境变量与安全
 

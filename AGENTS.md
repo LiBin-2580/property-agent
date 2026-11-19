@@ -48,7 +48,7 @@
 | 任务 | Skill |
 |---|---|
 | 需求、流程、业务规则、契约、验收、追踪或交付文档的变更 | product-doc-driven-design |
-| P015/P016 管理端 API Candidate、Batch、Child Spec、Phase 和收口 | admin-api-batch-workflow |
+| 管理端 API Candidate、Batch、Child Spec、Phase 和收口（P015/P016 已归档，规则供后续批次复用） | admin-api-batch-workflow |
 
 只加载当前任务需要的 Skill，按依赖顺序使用并复用已读材料。多个 Skill 同时适用不代表重复读取同一文档。Skill 路由不得跳过 Coding Readiness、独立 Review、明确实施授权或更严格的专用门禁。
 
@@ -84,9 +84,9 @@ Agent 动作采用 L1 自动执行 / L2 人工审批 / L3 人工处理分级。�
 
 ## 5. 按风险选择执行流程
 
-风险分级只决定所需流程，不替代 Active 文档、docs/PLANS.md、Quality Spec、CONTRIBUTING.md 或专用 Skill 中更严格的要求。P015/P016 始终遵守 admin-api-batch-workflow 的 Candidate、Phase 和批次门禁；其中 A/B/C/D 是缺口性质分类，不等于本节风险等级，执行档位只按实际影响判断（见 admin-api-batch-workflow 流程档位）。
+风险分级只决定所需流程，不替代 Active 文档、docs/PLANS.md、Quality Spec、CONTRIBUTING.md 或专用 Skill 中更严格的要求。管理端 API 批次（P015/P016 已归档，后续批次同理）始终遵守 admin-api-batch-workflow 的 Candidate、Phase 和批次门禁；其中 A/B/C/D 是缺口性质分类，不等于本节风险等级，执行档位只按实际影响判断（见 admin-api-batch-workflow 流程档位）。
 
-用户明确授权开发某项任务后，默认路径是：检查现有门禁证据 → 满足即直接实施。设计、独立 Review、Coding Readiness 和编码是同一次授权内可连续完成的阶段，不要求每完成一个阶段就停下等待新的用户指令。已有且未变化的设计、审批和就绪证据直接复用。只有出现真实 Blocking（业务含义、权限、安全、数据库约束或外部契约未定）、需要负责人决定，或请求超出已授权范围时才停止；不得因非阻塞文档细节、措辞建议或属于实施期验证的测试尚未运行而反复阻断编码。P016 的 Phase 顺序和真正的高风险门禁仍然保留。
+用户明确授权开发某项任务后，默认路径是：检查现有门禁证据 → 满足即直接实施。设计、独立 Review、Coding Readiness 和编码是同一次授权内可连续完成的阶段，不要求每完成一个阶段就停下等待新的用户指令。已有且未变化的设计、审批和就绪证据直接复用。只有出现真实 Blocking（业务含义、权限、安全、数据库约束或外部契约未定）、需要负责人决定，或请求超出已授权范围时才停止；不得因非阻塞文档细节、措辞建议或属于实施期验证的测试尚未运行而反复阻断编码。已归档批次（P016）的 Phase 顺序与高风险门禁结论保留可追溯，后续批次沿用同等门禁。
 
 ### Level A：轻量修复
 
@@ -100,7 +100,7 @@ Agent 动作采用 L1 自动执行 / L2 人工审批 / L3 人工处理分级。�
 
 适用于已有业务规则下的普通 API、查询、筛选、字段扩展和常规功能。先核对现有契约、权限、实现和可复用任务记录；在用户请求、Issue、PR 描述、既有 Batch Spec 或 ExecPlan 中留下足以说明目标、影响和验收的记录即可。仅在公开 API 契约变化时更新 OpenAPI 并生成 Client。
 
-- 复用获批 Spec、设计结论、Coding Readiness 和当前范围内有效的实施授权；不重复建 Spec 或请求已取得的同一审批。P015/P016 的低风险接线与常规扩展可由已批准的 Batch 主 Spec 覆盖，不强制另建 Child Spec 或重复 Spec Review。
+- 复用获批 Spec、设计结论、Coding Readiness 和当前范围内有效的实施授权；不重复建 Spec 或请求已取得的同一审批。管理端批次（如已归档的 P015/P016）的低风险接线与常规扩展可由已批准的 Batch 主 Spec 覆盖，不强制另建 Child Spec 或重复 Spec Review。
 - 复用未变化且仍有效的设计、Spec、Review、Coding Readiness、授权和验证证据；一个明确任务的用户授权允许在范围内连续设计、实施、验证和修复，不按阶段重复索取确认。
 - 不因接口/文件/代码行数、耗时或某类 Candidate 自动新建 Child Spec/ExecPlan 或完整六维 Spec Review。只有权威事实缺失会改变业务含义/安全边界，或需要独立复杂设计、长周期协作/跨会话交接时，才创建最小必要的文档。
 - 按受影响模块做定向验证；只在风险、里程碑、阻塞、范围或下一步变化时更新既有计划与 CURRENT。
@@ -115,7 +115,7 @@ Agent 动作采用 L1 自动执行 / L2 人工审批 / L3 人工处理分级。�
 
 ### 多智能体协作与调度（Planner / Explorer / Worker / Reviewer）
 
-本项目默认采用「Sol 主智能体（Planner）分析设计 → Luna 子智能体（Explorer/Worker）探索与编码 → 自动化测试 → Sol 按风险审查 → Sol 最终验收」的分工。角色定义在 `.codex/agents/`，模型与推理强度以 agent 文件为准；子智能体默认走全局 `[agents]` 的 `gpt-6-luna` / medium。
+本项目默认采用「Sol 主智能体（Planner）分析设计 → Luna 子智能体（Explorer/Worker）探索与编码 → 自动化测试 → Sol 按风险审查 → Sol 最终验收」的分工。角色定义在 `.codex/agents/`（本地配置：`.codex/` 被 Git 忽略、不随仓库分发，目录缺失时回退 Codex 内置角色），模型与推理强度以 agent 文件为准；子智能体默认走全局 `[agents]` 的 `gpt-6-luna` / medium。
 
 | 角色 | 模型 | 推理强度 | 职责 | 硬约束 |
 |---|---|---|---|---|

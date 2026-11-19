@@ -12,7 +12,7 @@ related_documents:
   - AGENTS.md
   - docs/PLANS.md
   - docs/CURRENT.md
-  - docs/plans/active/P016-admin-api-implementation-roadmap.md
+  - docs/plans/completed/P016-admin-api-implementation-roadmap.md
   - tasks/P016-B04-customer-service-knowledge.md
   - tasks/P016-B04-07b-conversation-statistics.md
   - docs/02-v1-prd.md
@@ -83,7 +83,7 @@ related_documents:
 - `tasks/P016-B04-customer-service-knowledge.md`
 - `docs/06-api-contract.yaml`
 - 必要时更新 `docs/02-v1-prd.md`、`docs/03-product-design.md`、`docs/08-quality-spec.md`、`docs/traceability-matrix.md` 的唯一事实来源（仅当 Review 发现实际不一致时）
-- `docs/plans/active/P016-admin-api-implementation-roadmap.md`、`docs/00-index.md`、`docs/CURRENT.md`
+- `docs/plans/completed/P016-admin-api-implementation-roadmap.md`、`docs/00-index.md`、`docs/CURRENT.md`
 - D15 范围内的 `infra/nginx/nginx.conf`：已按负责人明确授权完成脱敏配置，并以锁定镜像有效配置和带 query 探针的样例日志验证；除发现回归或配置差异外，本计划不再扩大 Nginx 改动范围。
 
 **获得实现授权后：**

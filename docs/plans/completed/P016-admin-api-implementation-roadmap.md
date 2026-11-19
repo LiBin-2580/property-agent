@@ -1,13 +1,13 @@
 ---
 title: 管理端 API 实施分批路线图
 plan_id: P016
-status: Active
-version: 0.9.115
+status: Archived
+version: 0.9.116
 owner: 李彬
 reviewers:
   - 曾旭辉
 created_at: 2026-09-28
-last_updated: 2026-11-18
+last_updated: 2026-11-19
 scope:
   - 基于已 Review 通过的 P015，将保留的 P014 API Candidate 按业务域和依赖关系规划实施批次与顺序
   - 标出分类、Ready 状态、跨批次依赖、影响范围与验证重点
@@ -17,7 +17,7 @@ out_of_scope:
   - 将 Candidate 纳入升级路线等同于业务细则已经确认或授权直接编码
 governing_document: docs/PLANS.md
 related_documents:
-  - docs/plans/active/P015-admin-api-gap-review.md
+  - docs/plans/completed/P015-admin-api-gap-review.md
   - docs/plans/completed/P014-admin-prototype-layout-refinement.md
   - tasks/completed/P014-UI-12-admin-prototype-fidelity.md
   - docs/02-v1-prd.md
@@ -35,6 +35,8 @@ source_of_truth_for:
 
 # 管理端 API 实施分批路线图
 
+> **归档记录（2026-11-19）**：负责人确认本路线图收口并批准归档。B01～B05 已关闭，B06/B07 已随 PR #79 合入 main（merge `a311a98`），工程验证、独立审查与负责人验收见 `docs/reviews/P016-B06-B07/`。延期项不计交付：`08.c` 原 Run 续跑、Runtime 原始日志与完整快照、`13.b` 决策证据扩展等，以各 Batch 章节延期记录为准。未来重启延期范围须重新确认业务必要性与授权。
+
 ## 1. 目标与使用边界
 
 将 P015 已完成并经负责人 Review 通过的 API Gap Review，转成按业务聚合度和依赖排序的实施路线图。负责人已确认全部 Candidate 均纳入产品升级路线并沿用本文件顺序。P015 是当前实现现状、分类和 Ready 判断的核查基线；本文件安排候选顺序和 Spec 粒度，不替代逐项业务规则、API 契约和编码就绪 Review。
@@ -43,7 +45,7 @@ source_of_truth_for:
 
 ## 2. 规划依据和约束
 
-- 输入基线：`docs/plans/active/P015-admin-api-gap-review.md` v1.2.1，负责人已确认本轮 Review 通过；32 个父 Candidate 拆为 75 个子能力：A=3、B=20、C=24、D=28。
+- 输入基线：`docs/plans/completed/P015-admin-api-gap-review.md` v1.2.1，负责人已确认本轮 Review 通过；32 个父 Candidate 拆为 75 个子能力：A=3、B=20、C=24、D=28。
 - 当前 API Candidate 及编号来自 `tasks/completed/P014-UI-12-admin-prototype-fidelity.md`（P014 已于 2026-10-03 归档，候选清单随其归档）；不因出现在原型或本路线图中而获得产品授权。
 - 页面和流程以 Active PRD / Product Design / Domain Model / AI Agent Spec / Quality Spec 为准；Java 为 `apps/server/src/main/java/com/propertyagent/server/` 下的模块化单体，前端位于 `apps/web/src/admin/`，Python Agent Runtime 的实际仓库路径是根目录 `agent-runtime/`。
 - PostgreSQL 是现有业务事实源；`agent-runtime` Checkpoint 使用独立逻辑库。每一批所列“数据库”表示可能触及的既有实体或需要评估的结构影响，不预先承诺新增 Migration。

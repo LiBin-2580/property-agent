@@ -44,4 +44,4 @@
 - **最终结论：** 通过，允许进入 Git 交付阶段（合并前门禁、Commit/Push/PR、CI 与合并）。
 - **逐项记录：** 负责人未提供逐项观察明细，本记录只记载整体验收结论，不虚构逐项结果或截图证据。自动化测试、独立 Review 与人工验收是相互独立的证据，分别记录于 [实施 Review](implementation-review.md) 与本清单，不互相替代。
 
-本轮验收之后的状态：编码、自动化、独立 Review 与负责人人工功能/视觉验收均完成；已通过 PR #70 合并至 main（merge `29f1955`，2026-10-18），远端 CI 统一验证与安全扫描均 SUCCESS，27.c 关闭、B05 Phase 5 关闭。交付细节记录于 [实施 Review](implementation-review.md)、[P016 Roadmap](../../plans/active/P016-admin-api-implementation-roadmap.md) 与 `docs/CURRENT.md`。
+本轮验收之后的状态：编码、自动化、独立 Review 与负责人人工功能/视觉验收均完成；已通过 PR #70 合并至 main（merge `29f1955`，2026-10-18），远端 CI 统一验证与安全扫描均 SUCCESS，27.c 关闭、B05 Phase 5 关闭。交付细节记录于 [实施 Review](implementation-review.md)、[P016 Roadmap](../../plans/completed/P016-admin-api-implementation-roadmap.md) 与 `docs/CURRENT.md`。

@@ -1,11 +1,11 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.88.108
+version: 1.88.110
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-11-15
+last_updated: 2026-11-19
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - 文档清单
@@ -40,7 +40,7 @@ related_documents:
 | `CONTRIBUTING.md` | 双人协作、分支、PR 和 Review 规则 | Active | 李彬 |
 | `.env.example` | 环境变量契约 | Active | 李彬 |
 | `CHANGELOG.md` | 已交付用户可见变化 | Active | 李彬 |
-| `docs/improvements.md` | 产品改进记录：体验问题、根因分析、改进方案与实施状态（IMP 编号体系，Active v1.0.0） | Active | 李彬 |
+| `docs/improvements.md` | 产品改进记录：体验问题、根因分析、改进方案与实施状态（IMP 编号体系，Active v1.2.1） | Active | 李彬 |
 | `docs/PLANS.md` | ExecPlan 创建和维护规范 | Active | 李彬 |
 | `docs/CURRENT.md` | 当前里程碑、任务、阻塞和下一步 | Active | 当前任务负责人 |
 
@@ -49,15 +49,15 @@ related_documents:
 | 文档 | 权威范围 | 状态 | 负责人 |
 |---|---|---|---|
 | `docs/01-project-context.md` | 产品定位、用户、问题、长期边界和约束 | Active | 李彬 |
-| `docs/02-v1-prd.md` | 完整 V1 范围、需求和产品验收目标（Active v1.1.42；含27.d批量催缴FR-COL-012～014与AC-055） | Active | 李彬 |
-| `docs/03-product-design.md` | 页面、流程和交互状态（Active v1.1.43；含PAGE-COL-001 27.d跨页选择与批量结果） | Active | 李彬 |
-| `docs/04-domain-model.md` | 实体、状态机和业务不变量（Active v1.1.27；含27.d节点防重、批次/逐项状态和安全重试） | Active | 李彬 |
-| `docs/05-system-design.md` | 架构、模块、依赖和工程约束（Active v1.1.37；含27.d异步编排、V33与同事务站内消息及解析进程保守恢复） | Active | 李彬 |
-| `docs/06-api-contract.yaml` | HTTP API 字段和协议（Active x-doc v1.1.56；含27.d批量受理、查询和重试） | Active | 李彬 |
+| `docs/02-v1-prd.md` | 完整 V1 范围、需求和产品验收目标（Active v1.1.48；含27.d批量催缴FR-COL-012～014、Phase 7～9 FR-BILL-016/017与FR-COL-016、B06/B07 FR-AGT-003/006与FR-OPS-006） | Active | 李彬 |
+| `docs/03-product-design.md` | 页面、流程和交互状态（Active v1.1.55；含PAGE-COL-001 27.d跨页选择与批量结果、B06/B07页面及PR #79错误反馈、操作保护、超时与旧快照规则） | Active | 李彬 |
+| `docs/04-domain-model.md` | 实体、状态机和业务不变量（Active v1.1.28；含27.d节点防重、批次/逐项状态和安全重试、15.c/29 CollectionStrategy与16.d调价状态） | Active | 李彬 |
+| `docs/05-system-design.md` | 架构、模块、依赖和工程约束（Active v1.1.39；含27.d异步编排、V33与同事务站内消息、解析进程保守恢复、B06 Runtime运维快照与单Run状态只读契约） | Active | 李彬 |
+| `docs/06-api-contract.yaml` | HTTP API 字段和协议（Active x-doc v1.1.71；含27.d批量受理/查询/重试、Phase 7～9收费标准导入/调价与催缴策略、B06/B07运维概览与工作台契约） | Active | 李彬 |
 | `docs/07-ai-agent-spec.md` | Agent 行为、工具权限、降级和评测（Active v1.3.8；含员工创建会话不触发 Agent） | Active | 李彬 |
-| `docs/08-quality-spec.md` | 测试、质量门禁和验收方法（Active v1.4.58；含TEST-COL-27D/TEST-SEC-27D/TEST-WEB-27D） | Active | 李彬 |
+| `docs/08-quality-spec.md` | 测试、质量门禁和验收方法（Active v1.4.59；含TEST-COL-27D/TEST-SEC-27D/TEST-WEB-27D及TEST-BILL-31/TEST-COL-29/TEST-BILL-16D/TEST-COL-14F） | Active | 李彬 |
 | `docs/09-delivery-plan.md` | 完整 V1 里程碑和交付顺序 | Active | 李彬 |
-| `docs/traceability-matrix.md` | 需求到设计、API、验收和测试的映射（Active v1.1.56；含27.d增量追踪） | Active | 李彬 |
+| `docs/traceability-matrix.md` | 需求到设计、API、验收和测试的映射（Active v1.1.58；含27.d、B05 Phase 7～9与B06/B07增量追踪） | Active | 李彬 |
 | `docs/design-system.md` | 三端“可信智能运营”视觉基线：Design Token、布局、Agent/Risk 语义与 Review 门禁（Active v2.1.1，含管理端原型局部规则及小程序基线） | Active | 李彬 |
 | `docs/coding-conventions.md` | Java、Python 与三端前端编码约定（含管理端局部 Token、小程序工程约定及截图 Review 纪律，Active v1.4.3；引用 ADR-021/023 的独立限定只读查询例外） | Active | 李彬 |
 
@@ -73,17 +73,15 @@ related_documents:
 | `docs/decisions/` | 重大产品和技术决策 | 决策确定时立即创建 |
 | `tasks/` | 任务级 spec，从 ExecPlan 步骤拆出的执行计划（如 P010 问题追踪表） | 按 `tasks/README.md` 维护 |
 
-## 当前活跃计划
+## 活跃计划与归档状态
 
-- `docs/plans/active/P012-trusted-ai-visual-system-migration.md`（Active v1.2.1；三端视觉迁移总控；UI-8/9 未确认 Spec 已归档，相关页面未实施/验收）
-- `docs/plans/active/P013-owner-repair-miniapp.md`（Active v1.10.18；11月5日安全/Agent修复候选已整合并通过递归扫描，最终集成与维护方案采用待确认，录屏继续延期）
-- `docs/plans/active/P015-admin-api-gap-review.md`（Active v1.2.3；Gap Review 基线；Candidate 现状实施状态查 P016）
-- `docs/plans/active/P016-admin-api-implementation-roadmap.md`（Active；B01～B04 与 B05 Phase 1～6 及 Phase 7 的 28 已关闭；31、15.c/16.d/29、14.f 未启动，待负责人业务规则确认）
+无活跃 ExecPlan。P012、P013（小程序）、P015、P016 已于 2026-11-19 经负责人确认收口并归档；P012/P013 遗留项（三端范围、正式录屏、ADR-017 采用、PR #73 候选）延期、不计交付，详见各计划头部归档记录。
+
 - `docs/features/F001-owner-repair-miniapp.md`（Active；业主/维修微信小程序渠道增量需求 FR-MP-001～006）
 
-已归档 ExecPlan：P001～P014 与 P016 B01～B04 各 Candidate 全部位于 `docs/plans/completed/`（22 份），收口结论以各计划首节为准；`docs/reviews/`、`tasks/`、`evidence/` 中的对应材料只作追溯，不并行维护状态副本。
+已归档 ExecPlan：P001～P016（含 P013 编号复用的两份计划）与 P016 B02～B04 的 13 份 Candidate 计划共 30 份位于 `docs/plans/completed/`；P016 B01 主 Spec 与 C01～C03、B02/B03 主 Spec 及部分 Candidate 执行计划归档于 `tasks/completed/`（本地材料）。收口结论以各计划头部归档记录与首节为准；`docs/reviews/`、`tasks/`、`evidence/` 中的对应材料只作追溯，不并行维护状态副本。编号说明：P013 存在编号复用——管理端前端迁移计划与小程序计划（`plans/completed/P013-owner-repair-miniapp.md`）共用同一编号；历史文档中"P013"按上下文区分，两份计划以完整文件名标识，双方 plan_id 保持不变以保留历史引用。
 
-Migration 编号占用（并行计划纪律）：P016-B05-27.c→V32、P016-B05-27.d→V33、27.d-S1→V34（均已在main）；P006→V12~V13、P005→V16~V17、P007→V18~V20、P008→V21~V22、P009→V23~V24、P016-B01-C03→V25～V27、P016-B02-C09→V28、P016-B02-C05→V29、P016-B04-21.b→V30（已在源码）；P016-B04-23.c→V31（2026-10-12基于本地最大V30/活跃计划无冲突核查的设计占用，实施前重查最新main与并行占用，不假定永远可用；本轮不写Migration）。见PLANS §2.1与P016 B04 Phase6最小执行计划。
+Migration 编号占用（并行计划纪律）：P006→V12~V13、P005→V16~V17、P007→V18~V20、P008→V21~V22、P009→V23~V24、P016-B01-C03→V25～V27、P016-B02-C09→V28、P016-B02-C05→V29、P016-B04-21.b→V30、P016-B04-23.c→V31、P016-B05-27.c→V32、27.d→V33、27.d-S1→V34、B05 Phase 7～9：31→V35（charge_standard_import_batch）、15.c/29→V36（collection_strategy）、16.d→V37（charge_standard_adjustment，含 V19 两约束扩展）。V12～V37 均已在 main 源码（`apps/server/src/main/resources/db/migration`）；新 Migration 实施前重查最新 main 与并行占用，不假定编号永远可用。见PLANS §2.1。
 
 关键业务决策：`docs/decisions/ADR-018-work-order-batch-reason-lifecycle.md`（Active；批量派单 reason 在 WorkflowTask 暂存、批次完成后清除；未完成任务可能无固定期限保留）；`docs/decisions/ADR-019-batch-assignment-manual-retry-limit.md`（Active；批量派单最多 3 次独立人工 Retry，其他任务策略不变）；`docs/decisions/ADR-020-import-preview-request-temp-files.md`（Active；导入预检使用请求期容器临时缓冲、结束清理，不进入持久存储）；`docs/decisions/ADR-021-b04-conversation-statistics-readonly-query.md`（Active；仅 P016-B04 07.b 使用 `customerservice` 专用、受 Tenant/Community 与 FORCE RLS 保护的只读组合 Mapper，不授权其他 Candidate、Migration 或编码）。
 
@@ -105,8 +103,10 @@ Migration 编号占用（并行计划纪律）：P016-B05-27.c→V32、P016-B05-
 - `docs/decisions/ADR-012-infrastructure-security-reliability.md`：确认单机 Docker Compose 比赛拓扑、私有对象存储与文件上限、服务端 Session + CSRF，以及 RPO/RTO 和恢复演练基线。
 - `docs/decisions/ADR-013-internal-service-auth.md`：确认内部服务间认证采用 `X-Service-Id + X-Timestamp + X-Nonce + X-Body-Hash + HMAC-SHA256` 签名，±5 分钟时间窗口、Nonce 去重、双密钥轮换（宽限期 24 小时），失败统一 401。
 - `docs/decisions/ADR-014-m4-customer-service-runtime-boundaries.md`：冻结 M4 客服 Tool 安全语义、M4 报修/缴费转人工、Java `reply-message` 前置任务和 Checkpoint metadata 重启恢复边界。
+- `docs/decisions/ADR-015-m7-collection-and-dispute-boundaries.md`：确认 M7 催缴与争议模块边界、每日定时扫描与逾期口径、提醒模板版本化、DAY_30 催缴函审批边界、通知写入与跨模块数据访问方式。
 - `docs/decisions/ADR-016-owner-repair-miniapp.md`：确认业主端与维修端微信小程序复用现有认证/API，原移动 Web 继续作为回退入口。
 - `docs/decisions/ADR-017-dcloud-build-security-exceptions.md`（Review v2.0.0）：五项旧接受均已从候选配置删除，受控DCloud/Jimp维护包及升级经兼容性/递归扫描验证，采用确认待完成；未续期旧例外。
+- `docs/decisions/ADR-022-api-infrastructure-failure-responses.md`：数据库连接故障由最外层 Filter（覆盖 REQUEST/ERROR dispatch）与 MVC Advice 统一返回 503 `application/problem+json`，稳定问题码 `SERVICE_UNAVAILABLE`，不泄露异常原文与连接细节；每个 `/api/v1` operation 显式声明 503 响应，不新增自动重试或熔断。
 
 ## 基础阅读顺序
 
@@ -118,3 +118,5 @@ Migration 编号占用（并行计划纪律）：P016-B05-27.c→V32、P016-B05-
 6. 按任务类型读取相关 Active 文档
 
 - 2026-10-12：登记23.c单文件Spec例外、复审材料与现有Phase6执行章节，补V30实际占用及核查后的V31设计占用（实施前重查）。
+- 2026-11-19：文档清洗——同步 8 份核心文档版本声明与内容概述、P016 B05～B07 收口状态、Migration 占用补至 V37（V31 已实施）、归档计划数量与位置如实改为 26 份并注明 tasks/completed 归档、补 ADR-015/022 条目、登记 P013 编号复用说明。
+- 2026-11-19：负责人确认 P012/P013/P015/P016 收口，四份计划加归档记录后移入 completed/（归档总数 30）；P012/P013 遗留项延期不计交付；全仓库计划路径引用、CURRENT 阻塞/下一步/活跃计划表同步更新；docs/history/ 快照与 docs/runbooks/ 两份手册删除并清理引用。

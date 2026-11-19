@@ -9,7 +9,7 @@ description: 管理端 API Candidate、P015/P016 Batch/Phase、必要设计与�
 
 ## 入口与协作
 
-1. 按 AGENTS.md 完成启动与 Git 状态检查；复用本轮已读内容，不重复读取。再读 docs/plans/active/P015-admin-api-gap-review.md 与 docs/plans/active/P016-admin-api-implementation-roadmap.md 中目标 Batch、Candidate、Phase 和必要门槛章节；文档职责不清时读 docs/00-index.md。
+1. 按 AGENTS.md 完成启动与 Git 状态检查；复用本轮已读内容，不重复读取。再读 docs/plans/completed/P015-admin-api-gap-review.md 与 docs/plans/completed/P016-admin-api-implementation-roadmap.md 中目标 Batch、Candidate、Phase 和必要门槛章节；文档职责不清时读 docs/00-index.md。
 2. 用 product-doc-driven-design 核对本 Candidate 实际相关的 Active 文档；涉及 Agent 再读 AI Agent Spec。按 document-map.md 传播真实变化。仅在首次实现或范围/事实变化时执行 Coding Readiness；同一未变化范围复用有效结论。
 3. 读取目标前后端代码、生成 Client、测试和必要的 Migration，逐项核实服务端端点、权限、状态、字段、页面接线与运行验证证据。P015 是静态核查基线，不把旧结论或 operationId 存在当成现时可用证明。
 4. 写 tasks/*.md 时沿用现有任务，不重复建档。若任务目录提供维护说明则遵循；否则遵循本 Skill 的任务模板和状态规则，不为满足被忽略路径而新建说明或改忽略规则；负责人已明确批准的单个 tasks/ 文件跟踪例外（如为独立 Spec Review 保留受跟踪快照）按批准范围执行，只放行该文件、不扩大到其他文件。进入编码阶段使用 coding-execution；用户要求审批 Spec 或正式门禁要求时使用 spec-review。

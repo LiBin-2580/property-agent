@@ -10,7 +10,7 @@ last_updated: 2026-10-02
 source_of_truth_for:
   - C03 编码获批后的执行顺序、文件范围和验证记录
 related_documents:
-  - docs/plans/active/P016-admin-api-implementation-roadmap.md
+  - docs/plans/completed/P016-admin-api-implementation-roadmap.md
   - docs/02-v1-prd.md
   - docs/03-product-design.md
   - docs/04-domain-model.md

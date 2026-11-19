@@ -59,7 +59,7 @@ ROLE-001 在现有 Import Wizard 中查看当前可信 Tenant/Community 下仍�
 - `docs/06-api-contract.yaml`：`listImportBatches`、`ImportBatchHistoryPage`、白名单 DTO。
 - `docs/08-quality-spec.md`：TEST-IMP-003。
 - `docs/traceability-matrix.md`：FR-ADM-012 / AC-045 追踪行。
-- `docs/plans/active/P016-admin-api-implementation-roadmap.md`：B03 Phase 1→2→3→4 顺序。
+- `docs/plans/completed/P016-admin-api-implementation-roadmap.md`：B03 Phase 1→2→3→4 顺序。
 - 当前实现核对：`ImportController.java`、`ImportApplicationService.java`、`ImportJobRepository.java`、`ImportJobRepositoryImpl.java`、`ImportBatchMapper.java`、`ImportBatch.java`、`SecurityConfig.java`、`ImportWizardPage.vue`、`ImportIntegrationTest.java`、`SecurityIsolationIntegrationTest.java`。
 
 ## 5. 目标文件与模块

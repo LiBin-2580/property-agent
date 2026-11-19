@@ -14,7 +14,7 @@ related_documents:
   - docs/08-quality-spec.md
   - docs/traceability-matrix.md
   - docs/CURRENT.md
-  - docs/plans/active/P016-admin-api-implementation-roadmap.md
+  - docs/plans/completed/P016-admin-api-implementation-roadmap.md
   - tasks/P016-B04-21b-knowledge-document-import.md
 ---
 

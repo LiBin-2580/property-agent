@@ -25,7 +25,7 @@
 | Java 测试 | `apps/server/src/test/java/com/propertyagent/server/collection/CollectionIntegrationTest.java`、`CollectionSecurityIntegrationTest.java` |
 | Vue/行为测试 | `apps/web/src/admin/collection/CollectionTasksPage.vue`、`collectionReminders.ts`、`collectionReminders.spec.ts`；`apps/web/src/__tests__/collection-write-safety.spec.ts`；`e2e/collection-reminder-skip.spec.ts`（新增） |
 | 契约/生成 | `docs/06-api-contract.yaml`；`packages/api-client/src/generated/sdk.gen.ts`、`types.gen.ts` |
-| 依据/进度/验收 | `docs/03-product-design.md`、`04-domain-model.md`、`08-quality-spec.md`、`CURRENT.md`；`docs/plans/active/P016-admin-api-implementation-roadmap.md`；本目录设计/实施 Review 与验收清单 |
+| 依据/进度/验收 | `docs/03-product-design.md`、`04-domain-model.md`、`08-quality-spec.md`、`CURRENT.md`；`docs/plans/completed/P016-admin-api-implementation-roadmap.md`；本目录设计/实施 Review 与验收清单 |
 
 ## 自动化证据
 

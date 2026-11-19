@@ -15,7 +15,7 @@
 - Java 测试：`apps/server/src/test/java/com/propertyagent/server/billing/BillingArrearsStatsIntegrationTest.java`、`BillingSecurityIntegrationTest.java`。
 - Web：`apps/web/src/admin/billing/BillsPage.vue`、`BillTrendPanel.vue`、`billTrend.ts`；`apps/web/src/__tests__/bill-trend.spec.ts`。
 - 生成 Client：`packages/api-client/src/generated/index.ts`、`sdk.gen.ts`、`types.gen.ts`。
-- 直接相关文档：`docs/02-v1-prd.md`、`03-product-design.md`、`04-domain-model.md`、`06-api-contract.yaml`、`08-quality-spec.md`、`traceability-matrix.md`、`CURRENT.md`、`docs/plans/active/P016-admin-api-implementation-roadmap.md`；为保留主工作区最新 CURRENT 结构及引用，另纳入 `docs/history/2026-10-12-current.md` 与 `docs/reviews/README.md` 原样副本（SHA-256 与主工作区一致）。B02/B04 Roadmap 段落与主工作区逐节一致，Phase 1 记录保留。
+- 直接相关文档：`docs/02-v1-prd.md`、`03-product-design.md`、`04-domain-model.md`、`06-api-contract.yaml`、`08-quality-spec.md`、`traceability-matrix.md`、`CURRENT.md`、`docs/plans/completed/P016-admin-api-implementation-roadmap.md`；为保留主工作区最新 CURRENT 结构及引用，另纳入 `docs/history/2026-10-12-current.md` 与 `docs/reviews/README.md` 原样副本（SHA-256 与主工作区一致）。B02/B04 Roadmap 段落与主工作区逐节一致，Phase 1 记录保留。
 - Review 入口：本文件。
 
 - 新增 `GET /api/v1/billing/stats/trend`，有界月度数组及五渠道汇总，无分页。

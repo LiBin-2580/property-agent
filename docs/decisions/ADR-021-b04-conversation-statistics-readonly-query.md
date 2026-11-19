@@ -13,7 +13,7 @@ related_documents:
   - docs/05-system-design.md
   - docs/coding-conventions.md
   - docs/traceability-matrix.md
-  - docs/plans/active/P016-B04-07b-conversation-statistics.md
+  - docs/plans/completed/P016-B04-07b-conversation-statistics.md
   - tasks/P016-B04-07b-conversation-statistics.md
 ---
 
