@@ -12,19 +12,20 @@ from __future__ import annotations
 import json
 import random
 import time
-from typing import Any
 
 import httpx
 
 from model_gateway.observability import emit_call_observation
 from model_gateway.policy import CircuitBreaker, TokenBucket
 from model_gateway.schemas import (
+    DEFAULT_MODEL,
     ChatCompletionResponse,
     ErrorCategory,
     ModelCallObservation,
     StructuredRequest,
     UsageInfo,
 )
+from model_gateway.settings import DEFAULT_BASE_URL, validated_endpoint
 
 _DEFAULT_TIMEOUT_SECONDS = 15.0  # Agent Spec §5.1：单次请求超时 15 秒
 _MAX_RETRIES = 1  # Agent Spec §5.1：仅无副作用请求重试 1 次
@@ -35,10 +36,18 @@ _CHAT_COMPLETIONS_PATH = "/chat/completions"
 class ModelGatewayError(RuntimeError):
     """模型调用失败（超时、网络或供应商错误）。"""
 
-    def __init__(self, category: ErrorCategory, message: str, *, retryable: bool = False) -> None:
+    def __init__(
+        self,
+        category: ErrorCategory,
+        message: str,
+        *,
+        retryable: bool = False,
+        status_code: int | None = None,
+    ) -> None:
         super().__init__(message)
         self.category = category
         self.retryable = retryable
+        self.status_code = status_code
 
 
 class ModelGatewayClient:
@@ -51,9 +60,9 @@ class ModelGatewayClient:
         self,
         client: httpx.AsyncClient,
         *,
-        base_url: str,
-        api_key: str,
-        model: str = "mimo-v2.5",
+        base_url: str = DEFAULT_BASE_URL,
+        api_key: str | None = None,
+        model: str = DEFAULT_MODEL,
         timeout: float = _DEFAULT_TIMEOUT_SECONDS,
         max_retries: int = _MAX_RETRIES,
         rate_limit_capacity: int = 10,
@@ -61,9 +70,10 @@ class ModelGatewayClient:
         circuit_failure_threshold: int = 5,
         circuit_recovery_timeout: float = 30.0,
     ) -> None:
+        validated_endpoint(base_url, model)
         self._client = client
         self._base_url = base_url.rstrip("/")
-        self._api_key = api_key
+        self._api_key = api_key.strip() if api_key else None
         self._model = model
         self._timeout = timeout
         self._max_retries = max_retries
@@ -90,6 +100,8 @@ class ModelGatewayClient:
         """
         if max_retries is not None and max_retries < 0:
             raise ValueError("max_retries 不能小于 0")
+        if not self._api_key:
+            raise ModelGatewayError(ErrorCategory.AUTHENTICATION, "未配置模型网关 API 密钥")
         retry_limit = self._max_retries if max_retries is None else min(
             self._max_retries, max_retries
         )
@@ -167,8 +179,8 @@ class ModelGatewayClient:
         # provider-neutral StructuredRequest whose schema default must not
         # override the configured gateway model.
         payload["model"] = self._model
-        # MiMo-V2.5/Pro 默认开启深度思考；本项目的业务调用是受 Schema 约束的
-        # 分类与短回答，必须在 15 秒门禁内完成，不需要消耗推理 Token。
+        # Structured classifications and short replies use the non-thinking mode
+        # to stay within the existing 15-second request budget.
         payload["thinking"] = {"type": "disabled"}
         # 确保 response_format 存在
         if "response_format" not in payload:
@@ -180,49 +192,60 @@ class ModelGatewayClient:
                 json=payload,
                 headers={"Authorization": f"Bearer {self._api_key}"},
                 timeout=self._timeout,
+                follow_redirects=False,
             )
-        except httpx.TimeoutException as exc:
+        except httpx.TimeoutException:
             raise ModelGatewayError(
                 ErrorCategory.TIMEOUT,
                 f"模型请求超时（{self._timeout}s）",
                 retryable=True,
-            ) from exc
+            ) from None
         except httpx.TransportError as exc:
             raise ModelGatewayError(
                 ErrorCategory.PROVIDER_ERROR,
-                f"model_transport_error:{type(exc).__name__}:{exc}",
+                f"model_transport_error:{type(exc).__name__}",
                 retryable=True,
-            ) from exc
+            ) from None
 
         if response.status_code == 429:
             raise ModelGatewayError(
                 ErrorCategory.RATE_LIMITED,
                 "模型返回 429 限流",
                 retryable=True,
+                status_code=response.status_code,
             )
         if response.status_code in {500, 502, 503, 504}:
             raise ModelGatewayError(
                 ErrorCategory.PROVIDER_ERROR,
                 f"模型返回 {response.status_code}",
                 retryable=True,
+                status_code=response.status_code,
             )
         if response.status_code != 200:
-            error_body = response.text.replace("\n", " ")[:500]
             raise ModelGatewayError(
                 ErrorCategory.PROVIDER_ERROR,
-                f"model_http_status_{response.status_code}:{error_body}",
+                f"model_http_status_{response.status_code}",
                 retryable=False,
+                status_code=response.status_code,
             )
 
-        return _parse_and_validate(response.json(), request)
+        try:
+            raw = response.json()
+        except (ValueError, RecursionError):
+            raise ModelGatewayError(
+                ErrorCategory.INVALID_MODEL_OUTPUT, "供应商响应不是有效 JSON",
+            ) from None
+        return _parse_and_validate(raw, request)
 
 
 def _parse_and_validate(
-    raw: dict[str, Any],
+    raw: object,
     request: StructuredRequest,
 ) -> ChatCompletionResponse:
     """解析供应商响应 + JSON Schema 校验（Agent Spec §3.3）。"""
     try:
+        if not isinstance(raw, dict):
+            raise ValueError("响应必须是 JSON 对象")
         choices = raw.get("choices")
         if not isinstance(choices, list) or not choices:
             raise ValueError("choices 缺失或为空")
@@ -240,12 +263,10 @@ def _parse_and_validate(
         if request.response_format.type == "json_object":
             try:
                 json.loads(content)
-            except json.JSONDecodeError as exc:
+            except (json.JSONDecodeError, RecursionError):
                 raise ModelGatewayError(
-                    ErrorCategory.INVALID_MODEL_OUTPUT,
-                    f"模型输出非法 JSON：{exc}",
-                    retryable=False,
-                ) from exc
+                    ErrorCategory.INVALID_MODEL_OUTPUT, "模型输出非法 JSON",
+                ) from None
             # TODO: M4-4b 用具体 Schema 校验 parsed；M4-4a 只验证 JSON 可解析
 
         finish_reason_raw = first.get("finish_reason")
@@ -270,12 +291,8 @@ def _parse_and_validate(
                 completion_tokens=completion_tokens,
             ),
         )
-    except (KeyError, TypeError, ValueError) as exc:
-        raise ModelGatewayError(
-            ErrorCategory.INVALID_MODEL_OUTPUT,
-            f"供应商响应格式非法：{exc}",
-            retryable=False,
-        ) from exc
+    except (KeyError, TypeError, ValueError, RecursionError):
+        raise ModelGatewayError(ErrorCategory.INVALID_MODEL_OUTPUT, "供应商响应格式非法") from None
 
 
 async def _async_jitter() -> None:

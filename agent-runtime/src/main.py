@@ -22,6 +22,7 @@ from checkpoints.config import CheckpointConfig
 from checkpoints.saver import CheckpointManager
 from env_loader import load_project_env
 from model_gateway.client import ModelGatewayClient
+from model_gateway.settings import ModelGatewaySettings
 from runtime.routes import router as runtime_router
 from runtime.service import RuntimeService
 from service_auth.dependencies import require_service_auth
@@ -46,6 +47,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     审查修订第 8 条：不在路由内手动 new 客户端。
     """
+    model_settings = ModelGatewaySettings.from_env()
+
     # HTTP 客户端（复用连接池）
     proxy_url = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
     mounts = {"https://": httpx.AsyncHTTPTransport(proxy=proxy_url)} if proxy_url else None
@@ -64,9 +67,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Model Gateway
     model_gateway = ModelGatewayClient(
         client=http_client,
-        base_url=os.environ.get("MODEL_GATEWAY_BASE_URL", "http://localhost:8000"),
-        api_key=os.environ.get("MODEL_GATEWAY_API_KEY", "dev-placeholder"),
-        model=os.environ.get("MODEL_GATEWAY_MODEL", "mimo-v2.5"),
+        base_url=model_settings.base_url,
+        api_key=model_settings.api_key,
+        model=model_settings.model,
     )
 
     # Tool Client

@@ -6,7 +6,8 @@
 
 from __future__ import annotations
 
-import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 import httpx
 
@@ -16,6 +17,7 @@ from model_gateway.schemas import (
     ModelMessage,
     StructuredRequest,
 )
+from model_gateway.settings import ModelGatewaySettings
 
 # 复用客服 Subgraph 的 Prompt 版本和 Schema 版本
 PROMPT_VERSION = "cs-v1"
@@ -45,7 +47,7 @@ _INTENT_PROMPT_TEMPLATE = """你是物业客服 Agent，负责处理业主与物
 
 
 class LiveModelGateway:
-    """真实 MiMo 模型网关（live 模式）。
+    """真实模型网关（live 模式，默认 DeepSeek）。
 
     复用 ModelGatewayClient 的 HTTP 能力，按用例构建 prompt 并返回响应。
     接口与 MockModelGateway 一致（chat_structured 方法）。
@@ -63,7 +65,7 @@ class LiveModelGateway:
         agent_run_id: str = "",
         max_retries: int | None = None,
     ) -> ChatCompletionResponse:
-        """调用真实 MiMo 模型。"""
+        """调用配置的真实模型。"""
         self.call_count += 1
         response = await self._client.chat_structured(
             request,
@@ -74,24 +76,28 @@ class LiveModelGateway:
         return response
 
     @classmethod
-    def from_env(cls) -> LiveModelGateway:
-        """从环境变量构造 LiveModelGateway。"""
-        base_url = os.environ.get("MODEL_GATEWAY_BASE_URL", "")
-        api_key = os.environ.get("MODEL_GATEWAY_API_KEY", "")
-        model = os.environ.get("MODEL_GATEWAY_MODEL", "mimo-v2.5")
-
-        if not base_url or not api_key:
+    @asynccontextmanager
+    async def from_env(cls) -> AsyncIterator[LiveModelGateway]:
+        """沿用 Runtime 的模型配置，在本次评测的事件循环中管理 HTTP 客户端。"""
+        try:
+            settings = ModelGatewaySettings.from_env()
+        except (RuntimeError, ValueError):
             raise RuntimeError(
-                "live 模式需要 MODEL_GATEWAY_BASE_URL 和 MODEL_GATEWAY_API_KEY 环境变量"
+                "live 模式的模型网关配置无效，请检查 MODEL_GATEWAY_BASE_URL 和 MODEL_GATEWAY_MODEL"
+            ) from None
+        if not settings.api_key:
+            raise RuntimeError(
+                "live 模式需要模型网关密钥：官方 DeepSeek 使用 DEEPSEEK_API_KEY，"
+                "自定义网关使用 MODEL_GATEWAY_API_KEY"
             )
 
-        client = ModelGatewayClient(
-            client=httpx.AsyncClient(timeout=30.0),
-            base_url=base_url,
-            api_key=api_key,
-            model=model,
-        )
-        return cls(client)
+        async with httpx.AsyncClient(timeout=30.0) as http_client:
+            yield cls(ModelGatewayClient(
+                client=http_client,
+                base_url=settings.base_url,
+                api_key=settings.api_key,
+                model=settings.model,
+            ))
 
 
 def build_prompt_from_case(case: dict) -> str:

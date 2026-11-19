@@ -1,13 +1,13 @@
 ---
 title: 物业 Agent V1 AI Agent 规格
 status: Active
-version: 1.3.8
+version: 1.3.9
 owner: 李彬
 reviewers:
   - 曾旭辉
   - opencode（受李彬委托代曾旭辉执行独立 Review）
   - ZCode（受李彬委托执行 v1.1.0 Review）
-last_updated: 2026-10-04
+last_updated: 2026-11-19
 last_reviewed: 2026-09-09
 source_of_truth_for:
   - Agent 目标、业务职责与禁止事项
@@ -50,7 +50,7 @@ Agent Runtime（Python 3.13.12 + LangGraph）
 │   ├── 客服 Agent Subgraph（AGENT-001）
 │   ├── 维修 Agent Subgraph（AGENT-002）
 │   └── 财务追缴 Agent Subgraph（AGENT-003）
-├── Model Gateway（mimo-v2.5，唯一模型出口）
+├── Model Gateway（deepseek-flash，唯一模型出口）
 └── Tool Client（Java Agent Tool API，白名单工具）
 ```
 
@@ -80,13 +80,13 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN → SUCCEEDED | FAILED |
 
 ## 3. 统一模型与调用约束
 
-1. 模型固定为小米 `mimo-v2.5`，通过 OpenAI-compatible 协议经 Model Gateway 调用；业务模块与 Agent 不得直接调用 MiMo API。
+1. 项目统一使用 DeepSeek，默认模型 ID 为 `deepseek-flash`，通过 OpenAI-compatible Model Gateway 访问。业务模块与 Agent 不直接调用供应商 API；缺少凭据或供应商未就绪时按既有失败规则降级，不改投其他模型服务。
 2. V1 使用非流式结构化输出（JSON mode）；面向业主的普通回答可在后续版本评估流式，不改变本规格其余约束。
 3. 所有模型输出必须通过本地 JSON Schema、枚举、长度与权限校验后才允许进入工具执行管线；校验失败视为模型输出无效，按第 5.4 节降级处理。
 4. Model Gateway 负责：密钥管理、超时、重试、限流、熔断、Prompt 版本、结构化输出拼接与 Schema 校验、Token/时延/结束原因/错误分类观测、供应商响应到内部稳定 DTO 的转换。
 5. 只对未产生业务副作用的模型请求重试：首轮意图/分类请求可按 Model Gateway 默认策略重试；`knowledge-search` 后的回答模型调用必须显式 `max_retries=0`，失败立即转人工。
 6. 模型上下文只包含完成任务所需的最小必要、已脱敏信息；密钥、密码、跨 Tenant 数据与无权财务字段永不进入 Prompt（System Design §13.3、NFR-SEC-002）。
-7. V1 结构化业务调用通过 Model Gateway 显式关闭 MiMo deep thinking（`thinking.type=disabled`），以满足 15 秒单次请求门禁；当前客服分类和知识回答不依赖额外推理 Token。
+7. V1 结构化业务调用通过 Model Gateway 显式关闭 DeepSeek deep thinking（`thinking.type=disabled`），以满足 15 秒单次请求门禁；当前客服分类和知识回答不依赖额外推理 Token。
 
 ## 4. 统一工具执行与风险门禁
 
@@ -449,7 +449,7 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 
 ## 14. 模型、Prompt 与 Schema 版本管理
 
-- 模型版本：`mimo-v2.5` 固定；升级必须执行第 12 节全量 eval + 黄金场景回归，并更新本文档模型版本记录。
+- 模型版本：DeepSeek，默认 `deepseek-flash`；升级必须执行第 12 节全量 eval + 黄金场景回归，并更新本文档模型版本记录。
 - Prompt 版本：每个 Subgraph 与顶层 Orchestrator 各一个模板版本（如 `cs-v1`、`wo-v1`、`col-v1`、`orch-v1`）；每次 Run 审计记录实际使用的 Prompt 版本。
 - 工具 Schema 版本：以 API Contract 版本为准（当前 `06-api-contract.yaml` v1.0.5 语义版本）；工具参数变更必须先改契约。
 - 升级回归要求：模型升级、Prompt 修改、工具 Schema 修改三者任一发生时，执行（a）全量固定 eval；（b）黄金场景端到端；（c）跨 Tenant 越权负向用例。
@@ -516,6 +516,8 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 - [x] 独立 Review 完成，Blocking 为零。
 
 ## 19. 修订记录
+
+- 2026-11-19：默认供应商统一为 DeepSeek（`deepseek-flash`），通过统一网关访问。固定评测、权限隔离与真实黄金链路的放行标准不变；历史结果不作为本次真实模型验收。
 
 - 2026-08-07：依据 Active PRD、Product Design、Domain Model、System Design、ADR-002、ADR-003 与 API Contract Draft 创建本文档 v0.1.0；建立统一运行时策略、三个 Subgraph 规格、工具权限总表、固定 eval 与版本管理；提出内部服务认证方案与催缴函草稿承载方案以解决 `BLK-API-002/003`，登记 `BLK-AGT-001` 至 `BLK-AGT-005` 等待项目负责人确认。
 - 2026-08-07：项目负责人确认 `BLK-AGT-002`（服务间认证 HMAC 方案，形成 ADR-013）、`BLK-AGT-003`（催缴函草稿承载方案）、`BLK-AGT-004`（效果指标与成本时延基线）、`BLK-AGT-005`（send-reminder 双入口语义）；同步冻结到 API Contract v0.2.0；本文档升级为 Review v0.2.0，等待独立 Review 后转 Active。

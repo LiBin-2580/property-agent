@@ -67,7 +67,7 @@ npm ci --registry=https://registry.npmmirror.com
 
 启动脚本使用本机缓存镜像，不执行镜像拉取或删除容器、镜像、数据库 volume。它会查找 JDK 17，先独立初始化 Agent Checkpoint，再启动 Runtime，并从 Runtime 服务进程环境中移除迁移/业务库凭据。健康检查失败会返回非零退出码。
 
-没有配置真实 `MODEL_GATEWAY_API_KEY` 时，Agent Runtime 使用开发占位值 `dev-placeholder`；真实 MiMo 联调需通过 `.env` 或受控环境变量提供凭据。
+本项目当前及后续统一使用 DeepSeek。Agent Runtime 和 live 评测默认连接 `https://api.deepseek.com`，模型为 `deepseek-flash`；本地离线测试使用 mock。不提供官方密钥时不能执行真实官方模型调用，不回退到其他供应商。已有部署请删除旧供应商的地址、模型和密钥覆盖；不要把官方密钥写入 `MODEL_GATEWAY_API_KEY`。
 
 ### 手动启动
 
@@ -93,7 +93,7 @@ Checkpoint 初始化细节、IDE 配置和健康检查地址见 [架构文档](d
 ### IDE 启动
 
 - **Java（IntelliJ IDEA / VS Code）**：IDE 不会自动读取根 `.env`。先启动 PostgreSQL，再为 Run Configuration 激活 `local` profile；命令行等价写法为 `mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=local`。也可以手动配置 `POSTGRES_APP_PASSWORD` 和 `POSTGRES_MIGRATION_PASSWORD`。
-- **Agent Runtime（PyCharm / VS Code）**：运行配置从 `agent-runtime/.env` 或 IDE 环境变量读取 `AGENT_RUNTIME_DATABASE_URL`（`agent_role`）、`MODEL_GATEWAY_*`、`SERVICE_AUTH_KEY_*` 和 `JAVA_TOOL_API_BASE_URL`。不要提供迁移或业务库凭据。推荐运行 `agent-runtime/src/main.py`；使用 Uvicorn 时端口必须与 `AGENT_RUNTIME_PORT` 一致（默认 8081）。
+- **Agent Runtime（PyCharm / VS Code）**：运行配置从 `agent-runtime/.env` 或 IDE 环境变量读取 `AGENT_RUNTIME_DATABASE_URL`（`agent_role`）、`DEEPSEEK_API_KEY`、`MODEL_GATEWAY_*`、`SERVICE_AUTH_KEY_*` 和 `JAVA_TOOL_API_BASE_URL`。不要提供迁移或业务库凭据。推荐运行 `agent-runtime/src/main.py`；使用 Uvicorn 时端口必须与 `AGENT_RUNTIME_PORT` 一致（默认 8081）。
 
 健康检查地址：Java `http://127.0.0.1:8080/actuator/health`、Agent Runtime `http://127.0.0.1:8081/healthz`、Nginx `http://127.0.0.1/healthz`。
 
@@ -143,9 +143,7 @@ uv run --project agent-runtime --locked python -m agent_eval --suite all --gatew
 
 39 条用例覆盖生产客服图的意图、回答引用、无依据转人工与 COLLECTION 交接。任何断言失败、图执行异常、空评测集或指标未达标均返回非零退出码；不能只看精确率/召回率判断通过。Mock 模式不调用外部模型或业务服务，分类与二阶段回答分别由 `mockModelResponse`、`mockAnswerResponse` 提供，检索夹具遵循 `items/articleId/title/snippet` 工具契约。报告中的 P/R 是意图识别指标；即使使用 `--gateway live`，工具仍为 fake，不能据此宣称真实检索效果、真实回复质量或端到端业务验收通过。Live 模式需受控凭据并产生真实模型调用，不属于上述离线检查。
 
-V1 确认的生产模型仍是小米 `mimo-v2.5`（见 [AI Agent Spec §3](docs/07-ai-agent-spec.md) 与 `.env.example`），运行时默认值亦为该模型。DeepSeek 是负责人已授权对照的评测候选，固定 eval 尚未全部通过、未采纳为生产默认（见 [docs/CURRENT.md](docs/CURRENT.md) 「真实模型质量与M9」阻塞）；切换生产模型必须先通过 AI Agent Spec §12 的全量 eval 与黄金场景回归并更新模型版本记录。以下仅说明如何在受控进程内用 DeepSeek 跑真实模型评测，不改变生产默认。
-
-DeepSeek 使用相同 Model Gateway。现有 `DEEPSEEK_API_KEY` 可仅在当前进程映射到统一凭据变量，不需要把密钥写入项目文件：
+正式默认配置见 [AI Agent Spec §3](docs/07-ai-agent-spec.md) 和 [.env.example](.env.example)。运行时与 live 评测使用同一 Model Gateway：官方 HTTPS 端点只读取 `DEEPSEEK_API_KEY`；如使用受控的 DeepSeek 代理，仅为代理设置它自己的 `MODEL_GATEWAY_API_KEY`。以下示例从受控环境取得官方凭据，不复制到通用变量：
 
 ```powershell
 if (-not $env:DEEPSEEK_API_KEY) {
@@ -154,7 +152,6 @@ if (-not $env:DEEPSEEK_API_KEY) {
 if (-not $env:DEEPSEEK_API_KEY) { throw '缺少受控的 DEEPSEEK_API_KEY' }
 $env:MODEL_GATEWAY_BASE_URL = 'https://api.deepseek.com'
 $env:MODEL_GATEWAY_MODEL = 'deepseek-flash'
-$env:MODEL_GATEWAY_API_KEY = $env:DEEPSEEK_API_KEY
 ```
 
 上述变量同时适用于 Runtime 和固定评测；在已配置 `PYTHONPATH` 后，将评测命令的 `--gateway mock` 改为 `--gateway live` 即可调用真实模型。真实调用会产生用量；运行前确认官方 `/models` 仍提供目标模型，并先用单例确认鉴权。遇 401/403/429 时停止排查，不连续重跑评测。官方 [Chat API](https://api-docs.deepseek.com/api/create-chat-completion/) 支持当前请求使用的 `thinking: {"type":"disabled"}`；无需绕过统一网关。模型可调用与效果达标分别验证，历史未达标记录不因更换供应商自动关闭。

@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.59
+version: 1.4.60
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-10-18
+last_updated: 2026-11-19
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - Definition of Done 与质量门禁
@@ -247,7 +247,7 @@ P016-B04 新增集成验证责任（尚未实现、未运行）：
 1. 幂等重放：同幂等键重复提交返回首次结果；Worker 重试不产生重复账单、缴费、派单或提醒（NFR-REL-001、FR-AGT-010）。
 2. 并发冲突：陈旧版本写入返回 409，不自动覆盖（System Design §9.2）。
 3. Worker 崩溃重领：租约过期任务可重新领取，副作用由幂等键与业务约束保护（System Design §10.2）。
-4. 外部依赖超时：MiMo、对象存储失败时保留原业务状态，创建可见失败任务或人工待办（NFR-REL-002、System Design §15.2）。
+4. 外部依赖超时：DeepSeek、对象存储失败时保留原业务状态，创建可见失败任务或人工待办（NFR-REL-002、System Design §15.2）。
 5. 模型输出无效/低置信度：安全停止 Run，创建 WorkItem，不执行 L1 写动作（Agent Spec §5.2、§5.4）。
 6. L2 审批过期/失效/拒绝：原待执行动作不执行，Run 不恢复或转人工（STATE-APR-001、AC-023）。
 7. 暂停/接管拒绝：暂停或接管范围内写工具一律拒绝，不产生副作用（AC-008、FR-AGT-007）。
@@ -450,7 +450,7 @@ AgentControl 的客服 Agent PAUSED 覆盖全部目标 cohort 是 D26 的预期�
 
 ### 22.2 假设（不改变业务含义）
 
-1. `TEST-E2E-001` 黄金场景端到端依赖 Agent Runtime 与 MiMo 联调，比赛前至少以 mock 网关跑通一次、以真实网关完成一次。
+1. `TEST-E2E-001` 黄金场景端到端依赖 Agent Runtime 与 DeepSeek 联调，比赛前至少以 mock 网关跑通一次、以真实网关完成一次。
 2. 状态机测试按 Domain Model §5 状态机一对一建立 `TEST-SM-001~011`（含 `TEST-SM-010` FailedTask 状态机，M8；`TEST-SM-011` 审计异常 Case，C05），实现时按模块拆分测试类，编号不变。
 3. Agent eval 用例组 `TEST-AGENT-001~005` 与 Agent Spec §12.1 表内六类业务用例及工具选择用例对应，实现时可按 Subgraph 拆分 JSONL 文件，编号前缀不变。
 

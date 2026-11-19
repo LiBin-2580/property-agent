@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.212
+version: 1.131.213
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -35,7 +35,7 @@ related_documents:
 | 未关闭事项 | 影响与入口 |
 |---|---|
 | 自然到期样本与人工签字 | 下一次真实到期样本缴清后复验唯一 WORK_ITEM_COMPLETED、PENDING → DONE，补录屏索引与负责人签字；见 [P010 结果](plans/completed/P010-m10-uat-issue-fixes.md) |
-| 真实模型质量与M9 | 用户已授权改用DeepSeek并完成Flash/Pro真实模型对照，但固定eval仍有失败；保留cs-v1，cs-v2候选因意图退化未采用。真实检索、完整持久恢复及图片/容量/恢复演练仍未完成，见[本轮验证](reviews/P013-upgrade-20261105/verification.md) |
+| 真实模型质量与M9 | 当前及后续统一使用 DeepSeek，默认 `deepseek-flash`。已有 Flash/Pro 对照记录，历史固定 eval 仍有失败；保留cs-v1，cs-v2候选因意图退化未采用。真实检索、完整持久恢复及图片/容量/恢复演练仍未完成，见[本轮验证](reviews/P013-upgrade-20261105/verification.md) |
 | 知识上传公开生产前提 | 21.b 已完成可信演示验收；公开生产上传仍需扫描、安全隔离与目标容量评审，仅约束公开生产范围；见 [21.b](plans/completed/P016-B04-21b-knowledge-document-import.md) |
 
 P012/P013 相关未关闭事项（三端收口范围、正式微信录屏、ADR-017 维护方案采用、PR #73 升级候选）已于 2026-11-19 经负责人确认按延期收口，不计交付，详见各计划头部归档记录；ADR-017 保持 Review。重启须新建任务并重新确认授权。

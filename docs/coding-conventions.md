@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 编码约定
 status: Active
-version: 1.4.3
+version: 1.4.4
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-10-13
+last_updated: 2026-11-19
 last_reviewed: 2026-08-14
 source_of_truth_for:
   - Java、Python 与前端代码的命名、分层、组织与实现约定
@@ -126,14 +126,14 @@ Agent Runtime 内部分层：
 |---|---|---|
 | `orchestrator/` | 顶层 Graph 定义与路由 | `graph.py` — 主图、条件边 |
 | `agents/` | 各业务 Agent Subgraph | `customer_service/`, `workorder/`, `billing/` |
-| `model_gateway/` | MiMo 统一适配（超时、重试、结构化输出） | `gateway.py` |
+| `model_gateway/` | DeepSeek 统一适配（超时、重试、结构化输出） | `gateway.py` |
 | `tool_client/` | Java Agent Tool API Client（白名单工具） | `client.py`, `tools/` |
 | `checkpoints/` | Checkpoint 配置与持久化适配 | `postgres.py` |
 
 依赖规则：
 - 模块间单向依赖：`orchestrator` → `agents` → `tool_client` / `model_gateway`，禁止反向依赖。
 - `tool_client` 只调用 Java Agent Tool API（白名单端点），禁止直接访问业务数据库。
-- `model_gateway` 是唯一模型出口，业务模块不得直接调用 MiMo API。
+- `model_gateway` 是唯一模型出口，业务模块不得直接调用 DeepSeek API。
 - 公共类型（State Schema、DTO、工具基类）放 `shared/` 或模块级 `__init__.py`。
 
 ### 3.5 Agent 开发规范（LangGraph）
@@ -454,7 +454,7 @@ agent-runtime/               # Python LangGraph Agent Runtime
 │   │   ├── customer_service/
 │   │   ├── workorder/
 │   │   └── billing/
-│   ├── model_gateway/       # MiMo 统一适配
+│   ├── model_gateway/       # DeepSeek 统一适配
 │   │   └── gateway.py       # 超时、重试、结构化输出
 │   ├── tool_client/         # Java Agent Tool API Client
 │   │   ├── client.py        # HTTP 客户端封装

@@ -87,7 +87,7 @@ def _build_model_response(output: dict[str, Any]) -> ChatCompletionResponse:
     """构造 Mock 模型响应。"""
     return ChatCompletionResponse(
         id="test-completion-001",
-        model="mimo-v2.5",
+        model="deepseek-flash",
         content=json.dumps(output, ensure_ascii=False),
         finish_reason="stop",
         usage=UsageInfo(prompt_tokens=100, completion_tokens=50),
