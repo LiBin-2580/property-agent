@@ -32,7 +32,7 @@
 | Java 测试 | `apps/server/src/test/java/com/propertyagent/server/collection/CollectionIntegrationTest.java`、`CollectionSecurityIntegrationTest.java`；`db/MigrationTest.java` |
 | Vue/行为测试 | `apps/web/src/admin/collection/CollectionTasksPage.vue`、`collectionPermissions.ts`、`CollectionTaskCreateDialog.vue`（新增）、`collectionPermissions.spec.ts`；`apps/web/src/__tests__/collection-task-create-safety.spec.ts`（新增）；`e2e/collection-task-create.spec.ts`（新增） |
 | 契约/生成 | `docs/06-api-contract.yaml`；`packages/api-client/src/generated/sdk.gen.ts`、`types.gen.ts`、`index.ts` |
-| 依据/进度/验收 | `docs/02-v1-prd.md`、`03-product-design.md`、`04-domain-model.md`、`08-quality-spec.md`、`traceability-matrix.md`、`improvements.md`（IMP-008）、`CURRENT.md`、`plans/active/P016-admin-api-implementation-roadmap.md`；本目录设计/实施 Review 与验收清单 |
+| 依据/进度/验收 | `docs/02-v1-prd.md`、`03-product-design.md`、`04-domain-model.md`、`08-quality-spec.md`、`traceability-matrix.md`、`improvements.md`（IMP-008）、`CURRENT.md`、`plans/completed/P016-admin-api-implementation-roadmap.md`；本目录设计/实施 Review 与验收清单 |
 
 ## 独立实现 Review 与修复
 

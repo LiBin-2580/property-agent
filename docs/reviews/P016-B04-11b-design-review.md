@@ -95,7 +95,7 @@ Warning：旧父文档状态残留；检索候选引用与实际采用不能等�
 
 ## 7. ExecPlan 与 Coding Readiness 准备
 
-未创建Active实施ExecPlan：当前设计尚未完整，提供结构可供决策后展开；建议路径 `docs/plans/active/P016-B04-11b-knowledge-search.md`，初始status Draft。
+未创建Active实施ExecPlan：当前设计尚未完整，提供结构可供决策后展开；建议路径 `docs/plans/completed/P016-B04-11b-knowledge-search.md`，初始status Draft。
 
 PLANS要求的16节：元数据；目标与最终结果；当前工作区；范围/排除；权威事实/约束；目录/文件；里程碑；Coding Readiness门禁；传播；自动/HTTP/负责人验收；风险/恢复；进度；发现；决策日志；结果复盘；修订记录。
 

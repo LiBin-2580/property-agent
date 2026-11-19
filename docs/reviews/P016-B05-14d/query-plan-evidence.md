@@ -6,7 +6,7 @@ scope: 14.d 催缴任务列表关键词/日期组合筛选 count/page 查询计�
 related_documents:
   - docs/decisions/ADR-023-b05-arrears-task-readonly-query.md
   - docs/05-system-design.md
-  - docs/plans/active/P016-admin-api-implementation-roadmap.md
+  - docs/plans/completed/P016-admin-api-implementation-roadmap.md
   - apps/server/src/main/java/com/propertyagent/server/collection/repository/CollectionTaskSearchRepository.java
 ---
 

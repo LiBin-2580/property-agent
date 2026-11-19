@@ -11,7 +11,7 @@ source_of_truth_for:
 related_documents:
   - tasks/P016-B04-11b-knowledge-search-analytics.md
   - docs/reviews/P016-B04-11b-design-review.md
-  - docs/plans/active/P016-admin-api-implementation-roadmap.md
+  - docs/plans/completed/P016-admin-api-implementation-roadmap.md
   - docs/PLANS.md
 ---
 

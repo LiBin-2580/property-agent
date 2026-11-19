@@ -18,7 +18,7 @@
 - PostgreSQL 回归：`apps/server/src/test/java/com/propertyagent/server/billing/BillingChargeStandardIntegrationTest.java`、`BillingSecurityIntegrationTest.java`。
 - Web：`apps/web/src/admin/billing/ChargeStandardPage.vue`、`chargeStandardSearch.ts`；`apps/web/src/__tests__/charge-standard-search.spec.ts`；`e2e/charge-standard-search.spec.ts`。
 - 契约生成：`docs/06-api-contract.yaml`、`packages/api-client/src/generated/sdk.gen.ts`、`types.gen.ts`。
-- 必要事实与进度：`docs/02-v1-prd.md`、`03-product-design.md`、`08-quality-spec.md`、`traceability-matrix.md`、`CURRENT.md`、`plans/active/P016-admin-api-implementation-roadmap.md`；本 Review 与 [页面验收清单](page-acceptance-checklist.md)。
+- 必要事实与进度：`docs/02-v1-prd.md`、`03-product-design.md`、`08-quality-spec.md`、`traceability-matrix.md`、`CURRENT.md`、`plans/completed/P016-admin-api-implementation-roadmap.md`；本 Review 与 [页面验收清单](page-acceptance-checklist.md)。
 
 ## 验证证据
 

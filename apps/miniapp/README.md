@@ -2,7 +2,7 @@
 
 本应用使用 uni-app + Vue 3 + TypeScript，面向微信开发者工具本地演示。管理端和原业主/维修 Web 继续保留；小程序是业主与维修端的增量渠道，不替代原移动 Web。
 
-实施计划的 canonical 编号为 P013。编号调整前创建的认证 PoC、步骤和证据沿用历史标签 `P012-*`；编号映射与完整实施边界见 [P013 实施计划](../../docs/plans/active/P013-owner-repair-miniapp.md)。项目当前进度统一查看 [docs/CURRENT.md](../../docs/CURRENT.md)。
+实施计划的 canonical 编号为 P013。编号调整前创建的认证 PoC、步骤和证据沿用历史标签 `P012-*`；编号映射与完整实施边界见 [P013 实施计划](../../docs/plans/completed/P013-owner-repair-miniapp.md)。项目当前进度统一查看 [docs/CURRENT.md](../../docs/CURRENT.md)。
 
 ## 环境要求
 
@@ -61,8 +61,8 @@ npm run test:miniapp -- --run tests/authIntegration.spec.ts
 
 ## 演示与发布边界
 
-- 当前交付状态、待办和验收证据以 [docs/CURRENT.md](../../docs/CURRENT.md) 和 [P013 实施计划](../../docs/plans/active/P013-owner-repair-miniapp.md) 为准；历史步骤标签及证据文件保留 `P012-*` 名称。
-- 首期双身份登录、业主账单/报修/物业对话和维修工单闭环已由 PR #43 合入 main；Review 补证及 ADR-017 既有审批状态已由 PR #51 合并登记。P012-6b 正式录屏继续延期，P013 保持 Active；延期不阻塞代码合入，但不能据代码合入或自动检查宣称整体交付完成。
+- 当前交付状态、待办和验收证据以 [docs/CURRENT.md](../../docs/CURRENT.md) 和 [P013 实施计划](../../docs/plans/completed/P013-owner-repair-miniapp.md) 为准；历史步骤标签及证据文件保留 `P012-*` 名称。
+- 首期双身份登录、业主账单/报修/物业对话和维修工单闭环已由 PR #43 合入 main；Review 补证及 ADR-017 既有审批状态已由 PR #51 合并登记。P013 已于 2026-11-19 经负责人确认收口并归档；P012-6b 正式录屏等遗留项延期、不计交付。延期不阻塞代码合入，但不能据代码合入或自动检查宣称整体交付完成。
 - 本应用当前用于本地开发与演示，不代表已具备微信正式发布条件。AppID、合法域名、TLS、隐私配置和审核发布需另行评审；构建依赖安全例外见 [ADR-017](../../docs/decisions/ADR-017-dcloud-build-security-exceptions.md)。
 - 不要为绕过本地工具限制而开启登录票据权限、关闭服务端安全校验或填写虚构正式 AppID。
 
@@ -72,7 +72,7 @@ npm run test:miniapp -- --run tests/authIntegration.spec.ts
 - 默认 API 地址是 `http://127.0.0.1:8080/api/v1`。需要代理演示时，在构建前设置 `$env:VITE_API_BASE_URL='http://127.0.0.1/api/v1'`，然后重新构建和导入；只影响本次构建，改回默认时移除该环境变量再构建。
 - Nginx `/api/` 请求体上限为 91 MiB（9 × 10 MiB 加 multipart 开销）；Java 仍强制逐文件 10 MiB、最多 9 张、MIME/文件头、Session/CSRF 和对象权限。不存在放开单图大小或越权上传。
 - 原移动 Web 回退：`http://localhost/owner/login`（业主）、`http://localhost/login`（维修）；使用演示账号，凭据从本地安全渠道获取，不写进录屏或提交内容。
-- 录屏步骤、验收对象保护和提交清单见 [本地演示与录屏手册](../../docs/runbooks/P012-miniapp-local-demo.md)。
+- 原录屏手册（docs/runbooks/P012-miniapp-local-demo.md）已于 2026-11-19 删除；恢复正式录屏时从 Git 历史找回录屏步骤、验收对象保护和提交清单。
 
 可选代理边界验证（会创建或复用专属测试工单并上传图片，不要在生产运行）：配置 `P012_PROXY_ACTIONS=1` 及 `MINIAPP_MANAGER_*`、`MINIAPP_OWNER_*`、`MINIAPP_REPAIR_*` 演示环境变量后运行 `node scripts/p012-proxy-upload-smoke.mjs`。
 

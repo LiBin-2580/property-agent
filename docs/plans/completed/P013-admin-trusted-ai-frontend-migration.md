@@ -16,7 +16,7 @@ out_of_scope:
   - API、权限、状态机、数据库与 Agent 行为变更
 governing_document: docs/PLANS.md
 related_documents:
-  - docs/plans/active/P012-trusted-ai-visual-system-migration.md
+  - docs/plans/completed/P012-trusted-ai-visual-system-migration.md
   - docs/design-system.md
   - docs/coding-conventions.md
   - docs/03-product-design.md
@@ -25,6 +25,8 @@ related_documents:
 ---
 
 # 完成管理端可信智能运营前端迁移
+
+> 编号说明（2026-11-19 文档清洗补记）：本计划的 P013 编号后被 `docs/plans/completed/P013-owner-repair-miniapp.md`（业主端与维修端微信小程序）复用。`docs/00-index.md` 与 `docs/CURRENT.md` 中的"P013"均指小程序计划；本归档计划以完整文件名区分，`plan_id` 与正文历史内容保持不变。
 
 本 ExecPlan 从 P012 中拆出李彬负责的管理端前端工作。P012 继续作为三端视觉迁移总控，P013 只负责管理端实现和验收；业主端、维修端 H5 清理以及三端最终 Legacy 清零仍由 P012 收口。
 
@@ -94,7 +96,7 @@ related_documents:
 - `docs/03-product-design.md`：管理端导航、页面职责、角色可见性、通用页面状态和 Agent 页面展示边界；视觉迁移不得改变这些事实。
 - `docs/coding-conventions.md` §4：全局样式只进入 `shared/styles`；业务页面不得硬编码颜色、阴影、间距、字号、圆角和动效。
 - `docs/08-quality-spec.md` §3、§14、§16、§18：现有行为回归、管理端 `1440 × 900` 截图、页面状态和人工验收要求。
-- `docs/plans/active/P012-trusted-ai-visual-system-migration.md`：三端总体顺序、移动端后续工作和最终 Legacy 清零责任。
+- `docs/plans/completed/P012-trusted-ai-visual-system-migration.md`：三端总体顺序、移动端后续工作和最终 Legacy 清零责任。
 - 现有源码与测试：当前实现事实；模板脚本、API 调用、权限判断和状态处理默认不改。
 
 本任务是纯视觉和布局迁移，不新增业务需求编号；`docs/traceability-matrix.md` 无需修改。若实施中需要改变页面动作、信息可见范围或状态入口，立即停止 P013，先按产品文档链评审。

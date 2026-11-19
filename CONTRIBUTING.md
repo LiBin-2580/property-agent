@@ -1,11 +1,11 @@
 ---
 title: 双人协作规范
 status: Active
-version: 1.1.2
+version: 1.1.3
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-10-13
+last_updated: 2026-11-19
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 双人职责和协作方式
@@ -128,7 +128,7 @@ related_documents:
 - Migration 必须说明前向执行、回滚或恢复方案、数据兼容性和部署顺序。
 - 禁止修改已经在共享环境执行过的历史 Migration；需要纠正时创建新 Migration。
 
-Migration 的命名和编号规则待数据库技术栈确认后补充。
+Migration 使用 Flyway `V<编号>__<描述>.sql` 命名，编号全局唯一且单调递增；并行占用登记与乱序合入纪律见 `docs/PLANS.md` §2.1，实施前重查最新 main 与并行占用。
 
 ## 9. 文档责任
 

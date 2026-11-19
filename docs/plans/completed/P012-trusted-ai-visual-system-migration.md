@@ -1,11 +1,11 @@
 ---
 title: 三端可信智能运营视觉系统迁移计划
-status: Active
-version: 1.2.1
+status: Archived
+version: 1.2.2
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-09-28
+last_updated: 2026-11-19
 source_of_truth_for:
   - 现有 Vue 前端从 Legacy Zapier 主题迁移到可信智能运营设计系统的实施范围
   - 管理端视觉重构与现有业主端、维修端 H5 的 Legacy 清理边界
@@ -22,6 +22,8 @@ related_documents:
 ---
 
 # 三端可信智能运营视觉系统迁移计划
+
+> **归档记录（2026-11-19）**：负责人确认本计划收口并批准归档。以下遗留项按负责人决定记为延期、不计交付，未实施/未验收状态如实保留：移动端与三端最终收口范围未单独确认；UI-8/9 相关登录及业主/维修 H5 页面未实施/验收（未确认 Spec 已归档）。管理端迁移已由 P013（管理端前端迁移，见 `P013-admin-trusted-ai-frontend-migration.md`）完成并归档。未来重启上述范围须新建计划并重新确认授权。
 
 ## 1. 目标与最终结果
 

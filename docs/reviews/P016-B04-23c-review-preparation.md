@@ -3,7 +3,7 @@
 
 - 基线：branch codex/p016-b04-23c-conversation-to-work-order，HEAD b755509。负责人本轮仅授权D1～D5设计/契约传播及单文件Git例外，不授权业务编码、Migration执行或提交/推送/合并。
 - 上轮独立Review：Changes Required；端口/关系/99字符/单事务方向成立。此文件是定向复审入口和范围记录，不是独立Reviewer通过报告，也不复制Child全文。
-- 入口：[Child Spec](../../tasks/completed/P016-B04-23c-conversation-to-work-order.md)、[父ExecPlan Phase6](../plans/active/P016-admin-api-implementation-roadmap.md)、[OpenAPI](../06-api-contract.yaml)。
+- 入口：[Child Spec](../../tasks/completed/P016-B04-23c-conversation-to-work-order.md)、[父ExecPlan Phase6](../plans/completed/P016-admin-api-implementation-roadmap.md)、[OpenAPI](../06-api-contract.yaml)。
 
 ## 定向问题与修复证据
 
@@ -33,7 +33,7 @@ D1～D5业务决定已确认并传播，Design Ready=是；负责人已批准Cod
 - docs/06-api-contract.yaml
 - docs/08-quality-spec.md
 - docs/traceability-matrix.md
-- docs/plans/active/P016-admin-api-implementation-roadmap.md
+- docs/plans/completed/P016-admin-api-implementation-roadmap.md
 - docs/CURRENT.md
 - docs/00-index.md
 

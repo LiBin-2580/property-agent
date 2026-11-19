@@ -115,7 +115,7 @@ Agent 动作采用 L1 自动执行 / L2 人工审批 / L3 人工处理分级。�
 
 ### 多智能体协作与调度（Planner / Explorer / Worker / Reviewer）
 
-本项目默认采用「Sol 主智能体（Planner）分析设计 → Luna 子智能体（Explorer/Worker）探索与编码 → 自动化测试 → Sol 按风险审查 → Sol 最终验收」的分工。角色定义在 `.codex/agents/`，模型与推理强度以 agent 文件为准；子智能体默认走全局 `[agents]` 的 `gpt-6-luna` / medium。
+本项目默认采用「Sol 主智能体（Planner）分析设计 → Luna 子智能体（Explorer/Worker）探索与编码 → 自动化测试 → Sol 按风险审查 → Sol 最终验收」的分工。角色定义在 `.codex/agents/`（本地配置：`.codex/` 被 Git 忽略、不随仓库分发，目录缺失时回退 Codex 内置角色），模型与推理强度以 agent 文件为准；子智能体默认走全局 `[agents]` 的 `gpt-6-luna` / medium。
 
 | 角色 | 模型 | 推理强度 | 职责 | 硬约束 |
 |---|---|---|---|---|

@@ -130,6 +130,6 @@
 - `docs/06-api-contract.yaml`：`exportAuditEvents`
 - `docs/08-quality-spec.md`：TEST-OPS-005
 - `docs/traceability-matrix.md`：FR-OPS-009
-- `docs/plans/active/P016-admin-api-implementation-roadmap.md`：B02 Phase 6
-- `docs/plans/active/P016-B02-C10-audit-export-implementation.md`
+- `docs/plans/completed/P016-admin-api-implementation-roadmap.md`：B02 Phase 6
+- `docs/plans/completed/P016-B02-C10-audit-export-implementation.md`
 - `tasks/P016-B02-identity-and-operations-audit.md`

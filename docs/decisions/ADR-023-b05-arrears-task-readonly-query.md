@@ -12,7 +12,7 @@ related_documents:
   - docs/05-system-design.md
   - docs/02-v1-prd.md
   - docs/06-api-contract.yaml
-  - docs/plans/active/P016-admin-api-implementation-roadmap.md
+  - docs/plans/completed/P016-admin-api-implementation-roadmap.md
 ---
 
 # ADR-023 B05 14.d 催缴任务筛选专用只读组合查询边界

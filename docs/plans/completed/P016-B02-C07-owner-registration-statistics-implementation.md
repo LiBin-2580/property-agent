@@ -10,7 +10,7 @@ last_reviewed: 2026-10-02
 source_of_truth_for:
   - C07 业主账号本周新增统计的实施范围、顺序与验证计划
 related_documents:
-  - docs/plans/active/P016-admin-api-implementation-roadmap.md
+  - docs/plans/completed/P016-admin-api-implementation-roadmap.md
   - tasks/P016-B02-C07-owner-registration-statistics.md
   - tasks/P016-B02-identity-and-operations-audit.md
   - docs/02-v1-prd.md

@@ -20,7 +20,7 @@ governing_document: docs/PLANS.md
 related_documents:
   - docs/CURRENT.md
   - docs/00-index.md
-  - docs/plans/active/P016-admin-api-implementation-roadmap.md
+  - docs/plans/completed/P016-admin-api-implementation-roadmap.md
   - tasks/P016-B02-identity-and-operations-audit.md
   - tasks/completed/P016-B02-C05-audit-exception-lifecycle.md
   - docs/02-v1-prd.md

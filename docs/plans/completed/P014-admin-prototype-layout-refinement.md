@@ -31,7 +31,7 @@ related_documents:
   - tasks/completed/P014-UI-11-approval-bills-layout-correction.md
   - tasks/completed/P014-UI-7-admin-15-menu-prototype.md
   - tasks/completed/P014-UI-12-admin-prototype-fidelity.md
-  - docs/plans/active/P015-admin-api-gap-review.md
+  - docs/plans/completed/P015-admin-api-gap-review.md
   - tasks/completed/P016-API-01-work-order-reopen-confirmation.md
 ---
 

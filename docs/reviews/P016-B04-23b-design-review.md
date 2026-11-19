@@ -210,9 +210,9 @@ request_hash仍固定 [v1,ownerAccountId,unitId|null,channel,content]，hex64；
 | `docs/traceability-matrix.md` | v1.1.47：FR-CS-014 转 Ready；BLK-TM-B04-004 关闭（设计门槛闭合） |
 | `docs/05-system-design.md` | v1.1.28：清理方案转原则批准 + 5 分钟边界 + 配置缺失安全失败（D34～D36） |
 | `docs/02-v1-prd.md` | v1.1.34：AC-050 四字段初态细化（D32）——清单外一致性同步 |
-| `docs/plans/active/P016-B04-23b-staff-create-conversation.md` | v0.3.0：状态、范围、清理设计、进度与决策记录更新 |
+| `docs/plans/completed/P016-B04-23b-staff-create-conversation.md` | v0.3.0：状态、范围、清理设计、进度与决策记录更新 |
 | 本报告 | v0.4.0：二轮 Review 决策记录 D32～D36、六维重跑全 ✅、Coding Readiness、证据快照与 manifest |
-| `docs/plans/active/P016-admin-api-implementation-roadmap.md`、`docs/CURRENT.md` | 23.b 门槛/状态更新（随本轮收尾同步） |
+| `docs/plans/completed/P016-admin-api-implementation-roadmap.md`、`docs/CURRENT.md` | 23.b 门槛/状态更新（随本轮收尾同步） |
 
 AI Agent Spec 无变化（初建禁止触发已明确）；OpenAPI 本轮不改（enum 已含 WAITING_HUMAN、无事实错误）；生成 Client 本轮不生成，维持既有禁止边界。
 

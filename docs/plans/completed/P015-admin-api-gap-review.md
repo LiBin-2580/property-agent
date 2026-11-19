@@ -1,13 +1,13 @@
 ---
 title: 管理端 API 缺口评审计划
 plan_id: P015
-status: Active
-version: 1.2.3
+status: Archived
+version: 1.2.4
 owner: 李彬
 reviewers:
   - 曾旭辉
 created_at: 2026-09-28
-last_updated: 2026-09-28
+last_updated: 2026-11-19
 scope:
   - 对 P014-API-01～32 重新核查 OpenAPI、Java/Python 源码、生成 Client、管理端前端和 Active 产品文档
   - 按 A/B/C/D/Mixed 分类，并记录证据边界、缺口、影响、Ready 状态和下游建议
@@ -31,6 +31,8 @@ source_of_truth_for:
 ---
 
 # 管理端 API 缺口评审计划
+
+> **归档记录（2026-11-19）**：负责人确认归档。Gap Review 基线已由 P016 路线图实施与收口（B01～B07）完整消费；Candidate 收口状态以 P016 归档记录为准，本计划不再维护现时状态。
 
 ## 1. 目标与结论口径
 
@@ -181,7 +183,7 @@ source_of_truth_for:
 
 | 文件 | 本次作用 |
 |---|---|
-| `docs/plans/active/P015-admin-api-gap-review.md` | 重新打开 P015 并记录 32 项完整复核 |
+| `docs/plans/completed/P015-admin-api-gap-review.md` | 重新打开 P015 并记录 32 项完整复核 |
 | `docs/plans/completed/P014-admin-prototype-layout-refinement.md` | 更新候选评审入口和 API-32/P015 状态链接 |
 | `docs/CURRENT.md`、`docs/00-index.md` | 登记 P015 当前 Active 状态与文档入口 |
 

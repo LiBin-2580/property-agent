@@ -10,7 +10,7 @@ last_reviewed: 2026-09-30
 source_of_truth_for:
   - C04 审计趋势与疑似异常登录账号统计的实施顺序、验证和进度
 related_documents:
-  - docs/plans/active/P016-admin-api-implementation-roadmap.md
+  - docs/plans/completed/P016-admin-api-implementation-roadmap.md
   - tasks/completed/P016-B02-C04-audit-anomaly-statistics.md
   - docs/02-v1-prd.md
   - docs/03-product-design.md

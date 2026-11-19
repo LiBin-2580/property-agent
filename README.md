@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent 项目说明与运行入口
 status: Active
-version: 1.8.5
+version: 1.8.6
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-11-05
+last_updated: 2026-11-19
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 项目安装与运行入口
@@ -35,7 +35,6 @@ GitHub 私有仓库：`git@github.com:LiBin-2580/property-agent.git`。
 | 分支、Pull Request 和 Review 约定 | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | 本地演示用业主/维修微信小程序的决定 | [ADR-016](docs/decisions/ADR-016-owner-repair-miniapp.md) |
 | 小程序开发和本地运行 | [apps/miniapp/README.md](apps/miniapp/README.md) |
-| 小程序演示、录屏和验收对象保护 | [本地演示与录屏手册](docs/runbooks/P012-miniapp-local-demo.md) |
 | 环境变量示例 | [.env.example](.env.example) |
 
 管理端和原业主/维修移动 Web 位于 `apps/web`；业主/维修微信小程序是增量本地演示渠道，不替代原移动 Web。更完整的产品范围、权限和架构事实以文档地图列出的 Active 文档为准。
@@ -109,7 +108,7 @@ New-Item -ItemType Directory -Force 'C:/codex/tmp/property-agent-verify' | Out-N
 $env:JAVA_TOOL_OPTIONS = ($env:JAVA_TOOL_OPTIONS + ' -Djdk.net.unixdomain.tmpdir=C:/codex/tmp/property-agent-verify').Trim()
 ```
 
-小程序使用微信开发者工具本地运行。依赖、构建命令、导入目录、认证调试和代理演示步骤见 [小程序 README](apps/miniapp/README.md) 与[本地演示手册](docs/runbooks/P012-miniapp-local-demo.md)。
+小程序使用微信开发者工具本地运行。依赖、构建命令、导入目录、认证调试和代理演示步骤见 [小程序 README](apps/miniapp/README.md)。
 
 ## 目录与产物
 
@@ -118,7 +117,6 @@ $env:JAVA_TOOL_OPTIONS = ($env:JAVA_TOOL_OPTIONS + ' -Djdk.net.unixdomain.tmpdir
 | 内容 | 目录或入口 |
 |---|---|
 | 当前焦点、阻塞与下一步 | [docs/CURRENT.md](docs/CURRENT.md) |
-| 历史状态快照 | `docs/history/`；固定归档，不继续同步当前状态 |
 | 有独立保存价值的 Review | [docs/reviews/README.md](docs/reviews/README.md)；新材料按任务归组，旧材料保持原路径 |
 | 一次性日志、截图、验证报告和临时脚本 | `temp/<任务 ID>/`，按需使用 `logs/`、`screenshots/`、`reports/` 子目录 |
 | 默认 Playwright 结果与 HTML 报告 | `temp/e2e/results/`、`temp/e2e/report/` |
@@ -176,7 +174,7 @@ node scripts/install-codex-hooks.mjs --install
 node --test scripts/codex-quality-hook.test.mjs
 ```
 
-独立检出会使用当前仓库的 `.codex/hooks.json`。已验证的 Codex 0.160.0 在 Git worktree 中从**主工作区**读取 Hook 文件，因此安装器在关联工作树默认拒绝写入；确认安装器提示的共享配置位置后，显式执行：
+`.codex/hooks.json` 是本地配置（`.codex/` 被 Git 忽略、不随仓库分发），由安装器生成或更新。已验证的 Codex 0.160.0 在 Git worktree 中从**主工作区**读取 Hook 文件，因此安装器在关联工作树默认拒绝写入；确认安装器提示的共享配置位置后，显式执行：
 
 ```powershell
 node scripts/install-codex-hooks.mjs --install --shared-config
@@ -211,7 +209,7 @@ PostgreSQL 容器承载两个隔离的逻辑数据库：`property_app` 保存 Ja
 6. Runtime `/healthz` 返回 503 时检查 Checkpoint 初始化、数据库连接和权限；`/livez` 只表示进程存活。
 7. Java 到 Agent 工具调用返回 502 时，确认 Runtime 正常且 `JAVA_TOOL_API_BASE_URL` 指向可访问地址；Java 本机调用保持直连。
 
-完整数据库职责、安全边界和恢复说明以 [System Design](docs/05-system-design.md) 与 [本地演示手册](docs/runbooks/P012-miniapp-local-demo.md) 为准。
+完整数据库职责、安全边界和恢复说明以 [System Design](docs/05-system-design.md) 为准。
 
 ## 环境变量与安全
 

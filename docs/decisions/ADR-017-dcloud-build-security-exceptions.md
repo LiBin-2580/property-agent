@@ -11,7 +11,7 @@ source_of_truth_for:
   - OSV 例外范围、缓解措施、到期与退出条件
 related_documents:
   - docs/decisions/ADR-016-owner-repair-miniapp.md
-  - docs/plans/active/P013-owner-repair-miniapp.md
+  - docs/plans/completed/P013-owner-repair-miniapp.md
   - docs/08-quality-spec.md
   - osv-scanner.toml
 ---
