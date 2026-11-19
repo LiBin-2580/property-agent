@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.211
+version: 1.131.212
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -23,7 +23,7 @@ related_documents:
 
 ## 状态速览
 
-- **当前焦点：P016 PR #79 已合并至 main（merge `a311a98`，2026-11-18）**。B07 `01.a` 看板基线、`17` 简报导出、`01.c` 运营概览已按 2026-11-16 确认范围完成交付。工程门禁见 [B06/B07 工程验证](reviews/P016-B06-B07/verification.md)，远端 CI（run 44262936288）双绿；独立实现审查见 [implementation-review.md](reviews/P016-B06-B07/implementation-review.md)，负责人 2026-11-18 视觉验收通过见 [验收清单](reviews/P016-B06-B07/page-acceptance-checklist.md)。提交、PR 描述更新与合并均已完成。
+- **当前焦点：无活跃 ExecPlan**。P012/P013/P015/P016 已于 2026-11-19 经负责人确认收口归档，项目文档清洗（索引同步、引用更新、废弃文档与脚本清理、入口文档一致性修正）已完成。最近一次交付为 P016 PR #79 合并至 main（merge `a311a98`，2026-11-18）：B07 `01.a` 看板基线、`17` 简报导出、`01.c` 运营概览按 2026-11-16 确认范围交付。工程门禁见 [B06/B07 工程验证](reviews/P016-B06-B07/verification.md)，远端 CI（run 44262936288）双绿；独立实现审查见 [implementation-review.md](reviews/P016-B06-B07/implementation-review.md)，负责人 2026-11-18 视觉验收通过见 [验收清单](reviews/P016-B06-B07/page-acceptance-checklist.md)。
 - **前置交付**：P016 B05 Phase 5 的 `27.c` 人工新建催缴任务已完成 Coding Readiness、Active 文档传播（PRD FR-COL-001 增补与 AC-054、Domain STATE-COL-001、Product Design PAGE-COL-001、OpenAPI、Quality、Traceability）、Migration V32、Java API、Vue 页面、自动化验证、独立 Review（1 Major + 7 Minor 全部处置，差量复审 PASS，Blocking/Major=0）与负责人 2026-10-18 功能/视觉验收（PASS）。合并前 `npm run verify`（Java 1066/1066、Web 51 文件 357/357、小程序 38 通过/4 项既有跳过、Python 130/130、迁移至 V32）、`verify:security` 与 27.c E2E 7/7 通过；PR #70 经远端 CI（统一验证 12m38s、安全扫描 23s）后已合并至 main（merge `29f1955`）。**27.c 已关闭，B05 Phase 5 正式关闭**；Phase 6 已于 2026-11-14 正式关闭（27.d/27.d-S1 经 PR #72 合并），详见上项。证据见 [P016 Roadmap](plans/completed/P016-admin-api-implementation-roadmap.md)、[27.c 实施 Review](reviews/P016-B05-27c/implementation-review.md) 与 [验收清单](reviews/P016-B05-27c/page-acceptance-checklist.md)。上一子项 `27.b` 已通过 PR #69 合并（merge `87d4a33`）；16.c 已合并且 Phase 4 已关闭；15.b 人工沟通摘要由 14.f 的摘要级方案承接。
 - **业务进度**：M1～M7 及 P009/P010/P011、P014 已归档；P016 B01～B05 已关闭，B06/B07 已随 PR #79 合入 `main`（`a311a98`）。B05 Phase 7～9 四项经 PR #78 合入 `main`（`0d333a5`），2026-11-16 依据工程验收证据及用户确认按现有模板与调价审批口径收口，见 [统一验收清单](reviews/P016-B05-31-29-16d-14f/page-acceptance-checklist.md)。B02/B04 于 2026-10-13 经核验并按负责人本轮指令收口；Deferred 不计交付，C05 页面功能验收未单独记录的限制保留。
 - **B06 已按确认范围随 PR #79 合入 main**。已完成 Runtime 运维概览及阈值告警（`08.b`）、审批筛选与动态（`09.b`）、只读策略及审批规则（`08.d/25.b/26`）、按任务权限查看 Runtime 状态及时间戳（`24.b`）。`08.c` 原 Run 续跑延期，保留既有失败任务重试。Runtime 原始日志及完整快照留至后续范围。见 [P016 Roadmap](plans/completed/P016-admin-api-implementation-roadmap.md#batch-b06--agent-运维与-l2-审批)。

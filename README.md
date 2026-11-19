@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent 项目说明与运行入口
 status: Active
-version: 1.8.6
+version: 1.8.7
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -142,6 +142,8 @@ uv run --project agent-runtime --locked python -m agent_eval --suite all --gatew
 ```
 
 39 条用例覆盖生产客服图的意图、回答引用、无依据转人工与 COLLECTION 交接。任何断言失败、图执行异常、空评测集或指标未达标均返回非零退出码；不能只看精确率/召回率判断通过。Mock 模式不调用外部模型或业务服务，分类与二阶段回答分别由 `mockModelResponse`、`mockAnswerResponse` 提供，检索夹具遵循 `items/articleId/title/snippet` 工具契约。报告中的 P/R 是意图识别指标；即使使用 `--gateway live`，工具仍为 fake，不能据此宣称真实检索效果、真实回复质量或端到端业务验收通过。Live 模式需受控凭据并产生真实模型调用，不属于上述离线检查。
+
+V1 确认的生产模型仍是小米 `mimo-v2.5`（见 [AI Agent Spec §3](docs/07-ai-agent-spec.md) 与 `.env.example`），运行时默认值亦为该模型。DeepSeek 是负责人已授权对照的评测候选，固定 eval 尚未全部通过、未采纳为生产默认（见 [docs/CURRENT.md](docs/CURRENT.md) 「真实模型质量与M9」阻塞）；切换生产模型必须先通过 AI Agent Spec §12 的全量 eval 与黄金场景回归并更新模型版本记录。以下仅说明如何在受控进程内用 DeepSeek 跑真实模型评测，不改变生产默认。
 
 DeepSeek 使用相同 Model Gateway。现有 `DEEPSEEK_API_KEY` 可仅在当前进程映射到统一凭据变量，不需要把密钥写入项目文件：
 
