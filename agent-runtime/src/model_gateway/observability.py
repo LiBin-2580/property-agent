@@ -37,4 +37,6 @@ def emit_call_observation(obs: ModelCallObservation) -> None:
     }
     if obs.error_category:
         fields["error_category"] = obs.error_category.value
+    if obs.model_config_revision is not None:
+        fields["model_config_revision"] = obs.model_config_revision
     logger.info("model_call_observation", extra=fields)

@@ -20,7 +20,7 @@ import psycopg
 
 from checkpoints.runtime_state import RunMetadata
 from checkpoints.saver import CheckpointManager
-from model_gateway.client import ModelGatewayClient
+from model_gateway.client import StructuredGateway
 from model_gateway.schemas import RunQuota
 from runtime.models import (
     AgentRunCreateRequest,
@@ -63,7 +63,7 @@ class RuntimeService:
     def __init__(
         self,
         checkpoint_manager: CheckpointManager,
-        model_gateway: ModelGatewayClient | None = None,
+        model_gateway: StructuredGateway | None = None,
         tool_executor: ToolExecutor | None = None,
     ) -> None:
         self._checkpoint_manager = checkpoint_manager

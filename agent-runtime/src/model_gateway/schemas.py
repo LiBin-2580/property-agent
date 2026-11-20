@@ -83,6 +83,9 @@ class ErrorCategory(StrEnum):
     INVALID_MODEL_OUTPUT = "INVALID_MODEL_OUTPUT"
     PROVIDER_ERROR = "PROVIDER_ERROR"
     AUTHENTICATION = "AUTHENTICATION"
+    MODEL_NOT_FOUND = "MODEL_NOT_FOUND"
+    MODEL_DISABLED = "MODEL_DISABLED"
+    INVALID_REQUEST = "INVALID_REQUEST"
 
 
 class ModelGatewayErrorResponse(BaseModel):
@@ -114,10 +117,11 @@ class ModelCallObservation(BaseModel):
 
     agent_run_id: str
     model: str
+    model_config_revision: int | None = None
     prompt_version: str = ""
     schema_version: str = ""
-    prompt_tokens: int = 0
-    completion_tokens: int = 0
+    prompt_tokens: int | None = 0
+    completion_tokens: int | None = 0
     latency_ms: int = 0
     finish_reason: str | None = None
     error_category: ErrorCategory | None = None

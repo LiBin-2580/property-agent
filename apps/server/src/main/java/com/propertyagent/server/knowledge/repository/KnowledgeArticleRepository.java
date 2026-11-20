@@ -18,6 +18,12 @@ public interface KnowledgeArticleRepository {
 
     Optional<KnowledgeArticle> findArticleById(UUID tenantId, UUID articleId);
 
+    List<KnowledgeArticle> findPublishedPair(UUID tenantId, UUID communityId, UUID leftId, UUID rightId);
+
+    List<KnowledgeArticle> listComparisonOptions(UUID tenantId, UUID communityId, String keyword, long offset, int limit);
+
+    long countComparisonOptions(UUID tenantId, UUID communityId, String keyword);
+
     /**
      * 管理列表分页（契约 listKnowledgeArticles，ROLE-001/002/003）。
      *

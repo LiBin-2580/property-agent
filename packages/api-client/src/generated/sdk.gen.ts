@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { AcceptWorkOrderData, AcceptWorkOrderErrors, AcceptWorkOrderResponses, AddRepairProgressData, AddRepairProgressErrors, AddRepairProgressResponses, AgentAutoAssignData, AgentAutoAssignErrors, AgentAutoAssignResponses, AgentClassifyWorkOrderData, AgentClassifyWorkOrderErrors, AgentClassifyWorkOrderResponses, AgentCreateWorkItemData, AgentCreateWorkItemErrors, AgentCreateWorkItemResponses, AgentCreateWorkOrderData, AgentCreateWorkOrderErrors, AgentCreateWorkOrderResponses, AgentHandoffCollectionData, AgentHandoffCollectionErrors, AgentHandoffCollectionResponses, AgentKnowledgeSearchData, AgentKnowledgeSearchErrors, AgentKnowledgeSearchResponses, AgentPauseDisputeData, AgentPauseDisputeErrors, AgentPauseDisputeResponses, AgentQueryContextData, AgentQueryContextErrors, AgentQueryContextResponses, AgentQueryWorkOrderContextData, AgentQueryWorkOrderContextErrors, AgentQueryWorkOrderContextResponses, AgentRecordPromiseData, AgentRecordPromiseErrors, AgentRecordPromiseResponses, AgentReplyMessageData, AgentReplyMessageErrors, AgentReplyMessageResponses, AgentRequestApprovalData, AgentRequestApprovalErrors, AgentRequestApprovalResponses, AgentSendReminderData, AgentSendReminderErrors, AgentSendReminderResponses, AgentSuggestRecoveryData, AgentSuggestRecoveryErrors, AgentSuggestRecoveryResponses, ApproveApprovalRequestData, ApproveApprovalRequestErrors, ApproveApprovalRequestResponses, AssignWorkOrderData, AssignWorkOrderErrors, AssignWorkOrderResponses, BatchAssignWorkOrdersData, BatchAssignWorkOrdersErrors, BatchAssignWorkOrdersResponses, CancelBillData, CancelBillErrors, CancelBillResponses, CancelWorkOrderData, CancelWorkOrderErrors, CancelWorkOrderResponses, ChangeOwnPasswordData, ChangeOwnPasswordErrors, ChangeOwnPasswordResponses, ClaimAuditExceptionCaseData, ClaimAuditExceptionCaseErrors, ClaimAuditExceptionCaseResponses, CloseAuditExceptionCaseData, CloseAuditExceptionCaseErrors, CloseAuditExceptionCaseResponses, CompleteWorkOrderData, CompleteWorkOrderErrors, CompleteWorkOrderResponses, ConfirmChargeStandardImportData, ConfirmChargeStandardImportErrors, ConfirmChargeStandardImportResponses, ConfirmImportData, ConfirmImportErrors, ConfirmImportResponses, ConfirmWorkOrderReopenData, ConfirmWorkOrderReopenErrors, ConfirmWorkOrderReopenResponses, CreateAuditExceptionCaseData, CreateAuditExceptionCaseErrors, CreateAuditExceptionCaseResponses, CreateBindingData, CreateBindingErrors, CreateBindingResponses, CreateBuildingData, CreateBuildingErrors, CreateBuildingResponses, CreateChargeStandardAdjustmentData, CreateChargeStandardAdjustmentErrors, CreateChargeStandardAdjustmentResponses, CreateChargeStandardData, CreateChargeStandardErrors, CreateChargeStandardResponses, CreateCollectionTaskData, CreateCollectionTaskErrors, CreateCollectionTaskResponses, CreateInternalAccountData, CreateInternalAccountErrors, CreateInternalAccountResponses, CreateKnowledgeArticleData, CreateKnowledgeArticleErrors, CreateKnowledgeArticleResponses, CreateOwnerAccountData, CreateOwnerAccountErrors, CreateOwnerAccountResponses, CreateOwnerContactData, CreateOwnerContactErrors, CreateOwnerContactResponses, CreateOwnerConversationData, CreateOwnerConversationErrors, CreateOwnerConversationResponses, CreateOwnerMessageData, CreateOwnerMessageErrors, CreateOwnerMessageResponses, CreateOwnerNotificationBatchData, CreateOwnerNotificationBatchErrors, CreateOwnerNotificationBatchResponses, CreateOwnerWorkOrderData, CreateOwnerWorkOrderErrors, CreateOwnerWorkOrderResponses, CreatePaymentAdjustmentData, CreatePaymentAdjustmentErrors, CreatePaymentAdjustmentResponses, CreateStaffConversationData, CreateStaffConversationErrors, CreateStaffConversationResponses, CreateStaffMessageData, CreateStaffMessageErrors, CreateStaffMessageResponses, CreateUnitData, CreateUnitErrors, CreateUnitResponses, CreateWorkOrderData, CreateWorkOrderErrors, CreateWorkOrderFromConversationData, CreateWorkOrderFromConversationErrors, CreateWorkOrderFromConversationResponses, CreateWorkOrderResponses, DisableChargeStandardData, DisableChargeStandardErrors, DisableChargeStandardResponses, DisableInternalAccountData, DisableInternalAccountErrors, DisableInternalAccountResponses, DisableKnowledgeArticleData, DisableKnowledgeArticleErrors, DisableKnowledgeArticleResponses, DisableOwnerAccountData, DisableOwnerAccountErrors, DisableOwnerAccountResponses, DownloadFileData, DownloadFileErrors, DownloadFileResponses, DownloadImportErrorReportData, DownloadImportErrorReportErrors, DownloadImportErrorReportResponses, DownloadImportTemplateData, DownloadImportTemplateErrors, DownloadImportTemplateResponses, EnableInternalAccountData, EnableInternalAccountErrors, EnableInternalAccountResponses, EnableOwnerAccountData, EnableOwnerAccountErrors, EnableOwnerAccountResponses, ExportAuditEventsData, ExportAuditEventsErrors, ExportAuditEventsResponses, ExportCollectionTasksData, ExportCollectionTasksErrors, ExportCollectionTasksResponses, ExportDashboardBriefingData, ExportDashboardBriefingErrors, ExportDashboardBriefingResponses, GenerateBillsData, GenerateBillsErrors, GenerateBillsResponses, GetAgentRunData, GetAgentRunErrors, GetAgentRunResponses, GetAgentRuntimeOverviewData, GetAgentRuntimeOverviewErrors, GetAgentRuntimeOverviewResponses, GetApprovalActivityData, GetApprovalActivityErrors, GetApprovalActivityResponses, GetApprovalRequestData, GetApprovalRequestErrors, GetApprovalRequestResponses, GetAuditEventData, GetAuditEventErrors, GetAuditEventResponses, GetAuditEventStatisticsData, GetAuditEventStatisticsErrors, GetAuditEventStatisticsResponses, GetAuditExceptionCaseData, GetAuditExceptionCaseErrors, GetAuditExceptionCaseResponses, GetBillData, GetBillErrors, GetBillResponses, GetBillTrendData, GetBillTrendErrors, GetBillTrendResponses, GetChargeStandardAdjustmentData, GetChargeStandardAdjustmentErrors, GetChargeStandardAdjustmentResponses, GetChargeStandardHistoryData, GetChargeStandardHistoryErrors, GetChargeStandardHistoryResponses, GetChargeStandardImportBatchData, GetChargeStandardImportBatchErrors, GetChargeStandardImportBatchResponses, GetCollectionRateStatsData, GetCollectionRateStatsErrors, GetCollectionRateStatsResponses, GetCollectionReminderBatchData, GetCollectionReminderBatchErrors, GetCollectionReminderBatchResponses, GetCollectionStrategyData, GetCollectionStrategyErrors, GetCollectionStrategyResponses, GetCollectionTaskData, GetCollectionTaskErrors, GetCollectionTaskResponses, GetCommunityData, GetCommunityErrors, GetCommunityLastEditData, GetCommunityLastEditErrors, GetCommunityLastEditResponses, GetCommunityResponses, GetConversationData, GetConversationErrors, GetConversationResponses, GetConversationStatisticsData, GetConversationStatisticsErrors, GetConversationStatisticsResponses, GetCustomerServiceBillSummaryData, GetCustomerServiceBillSummaryErrors, GetCustomerServiceBillSummaryResponses, GetDashboardOperationsData, GetDashboardOperationsErrors, GetDashboardOperationsResponses, GetDashboardSummaryData, GetDashboardSummaryErrors, GetDashboardSummaryResponses, GetImportBatchData, GetImportBatchErrors, GetImportBatchResponses, GetInternalAccountData, GetInternalAccountErrors, GetInternalAccountResponses, GetKnowledgeArticleData, GetKnowledgeArticleErrors, GetKnowledgeArticleResponses, GetOwnerAccountData, GetOwnerAccountErrors, GetOwnerAccountResponses, GetOwnerAccountStatisticsData, GetOwnerAccountStatisticsErrors, GetOwnerAccountStatisticsResponses, GetOwnerBillData, GetOwnerBillErrors, GetOwnerBillResponses, GetOwnerConversationData, GetOwnerConversationErrors, GetOwnerConversationResponses, GetOwnerDashboardSummaryData, GetOwnerDashboardSummaryErrors, GetOwnerDashboardSummaryResponses, GetOwnerNotificationBatchData, GetOwnerNotificationBatchErrors, GetOwnerNotificationBatchResponses, GetOwnerWorkOrderData, GetOwnerWorkOrderErrors, GetOwnerWorkOrderResponses, GetPaymentData, GetPaymentErrors, GetPaymentResponses, GetRepairWorkOrderData, GetRepairWorkOrderErrors, GetRepairWorkOrderResponses, GetServiceDisputeData, GetServiceDisputeErrors, GetServiceDisputeResponses, GetTaskData, GetTaskErrors, GetTaskResponses, GetTaskRuntimeStatusData, GetTaskRuntimeStatusErrors, GetTaskRuntimeStatusResponses, GetWorkOrderAssignmentBatchData, GetWorkOrderAssignmentBatchErrors, GetWorkOrderAssignmentBatchResponses, GetWorkOrderData, GetWorkOrderErrors, GetWorkOrderResponses, GetWorkOrderStatisticsData, GetWorkOrderStatisticsErrors, GetWorkOrderStatisticsResponses, GetWorkOrderTimeoutSettingsData, GetWorkOrderTimeoutSettingsErrors, GetWorkOrderTimeoutSettingsResponses, ImportChargeStandardsData, ImportChargeStandardsErrors, ImportChargeStandardsResponses, ImportKnowledgeDocumentData, ImportKnowledgeDocumentErrors, ImportKnowledgeDocumentResponses, InspectWorkOrderData, InspectWorkOrderErrors, InspectWorkOrderResponses, InternalLoginData, InternalLoginErrors, InternalLoginResponses, InternalLogoutData, InternalLogoutErrors, InternalLogoutResponses, InternalMeData, InternalMeErrors, InternalMeResponses, ListAgentControlsData, ListAgentControlsErrors, ListAgentControlsResponses, ListAgentRunsData, ListAgentRunsErrors, ListAgentRunsResponses, ListApprovalRequestsData, ListApprovalRequestsErrors, ListApprovalRequestsResponses, ListArrearsData, ListArrearsErrors, ListArrearsResponses, ListAuditEventsData, ListAuditEventsErrors, ListAuditEventsResponses, ListAuditExceptionCasesData, ListAuditExceptionCasesErrors, ListAuditExceptionCasesResponses, ListBillsData, ListBillsErrors, ListBillsResponses, ListBuildingsData, ListBuildingsErrors, ListBuildingsResponses, ListChargeStandardAdjustmentsData, ListChargeStandardAdjustmentsErrors, ListChargeStandardAdjustmentsResponses, ListChargeStandardsData, ListChargeStandardsErrors, ListChargeStandardsResponses, ListCollectionReminderBatchesData, ListCollectionReminderBatchesErrors, ListCollectionReminderBatchesResponses, ListCollectionTasksData, ListCollectionTasksErrors, ListCollectionTasksResponses, ListConversationsData, ListConversationsErrors, ListConversationsResponses, ListFailedTasksData, ListFailedTasksErrors, ListFailedTasksResponses, ListImportBatchesData, ListImportBatchesErrors, ListImportBatchesResponses, ListImportErrorsData, ListImportErrorsErrors, ListImportErrorsResponses, ListInternalAccountsData, ListInternalAccountsErrors, ListInternalAccountsResponses, ListKnowledgeArticlesData, ListKnowledgeArticlesErrors, ListKnowledgeArticlesResponses, ListMyRepairWorkOrdersData, ListMyRepairWorkOrdersErrors, ListMyRepairWorkOrdersResponses, ListMyWorkItemsData, ListMyWorkItemsErrors, ListMyWorkItemsResponses, ListOwnerAccountsData, ListOwnerAccountsErrors, ListOwnerAccountsResponses, ListOwnerBillsData, ListOwnerBillsErrors, ListOwnerBillsResponses, ListOwnerContactsData, ListOwnerContactsErrors, ListOwnerContactsResponses, ListOwnerConversationsData, ListOwnerConversationsErrors, ListOwnerConversationsResponses, ListOwnerNoticesData, ListOwnerNoticesErrors, ListOwnerNoticesResponses, ListOwnerPaymentPromisesData, ListOwnerPaymentPromisesErrors, ListOwnerPaymentPromisesResponses, ListOwnerWorkOrdersData, ListOwnerWorkOrdersErrors, ListOwnerWorkOrdersResponses, ListPaymentPromisesData, ListPaymentPromisesErrors, ListPaymentPromisesResponses, ListRemindersData, ListRemindersErrors, ListRemindersResponses, ListServiceDisputesData, ListServiceDisputesErrors, ListServiceDisputesResponses, ListUnitBindingsData, ListUnitBindingsErrors, ListUnitBindingsResponses, ListUnitsData, ListUnitsErrors, ListUnitsResponses, ListWorkOrderRepairerCandidatesData, ListWorkOrderRepairerCandidatesErrors, ListWorkOrderRepairerCandidatesResponses, ListWorkOrdersData, ListWorkOrdersErrors, ListWorkOrdersResponses, OwnerLoginData, OwnerLoginErrors, OwnerLoginResponses, OwnerLogoutData, OwnerLogoutErrors, OwnerLogoutResponses, OwnerMeData, OwnerMeErrors, OwnerMeResponses, PauseAgentControlData, PauseAgentControlErrors, PauseAgentControlResponses, PreviewBillsData, PreviewBillsErrors, PreviewBillsResponses, PreviewImportMappingData, PreviewImportMappingErrors, PreviewImportMappingResponses, PreviewOwnerNotificationBatchData, PreviewOwnerNotificationBatchErrors, PreviewOwnerNotificationBatchResponses, PublishKnowledgeArticleData, PublishKnowledgeArticleErrors, PublishKnowledgeArticleResponses, QueryCollectionReminderRecordsData, QueryCollectionReminderRecordsErrors, QueryCollectionReminderRecordsResponses, ReadRuntimeOperationsSnapshotData, ReadRuntimeOperationsSnapshotErrors, ReadRuntimeOperationsSnapshotResponses, ReadRuntimeRunStatusData, ReadRuntimeRunStatusErrors, ReadRuntimeRunStatusResponses, ReassignAuditExceptionCaseData, ReassignAuditExceptionCaseErrors, ReassignAuditExceptionCaseResponses, RegisterPaymentData, RegisterPaymentErrors, RegisterPaymentResponses, RejectApprovalRequestData, RejectApprovalRequestErrors, RejectApprovalRequestResponses, RejectAssignmentData, RejectAssignmentErrors, RejectAssignmentResponses, RejectWorkOrderData, RejectWorkOrderErrors, RejectWorkOrderResponses, ReleaseConversationData, ReleaseConversationErrors, ReleaseConversationResponses, ReopenAuditExceptionCaseData, ReopenAuditExceptionCaseErrors, ReopenAuditExceptionCaseResponses, RequestCancelWorkOrderData, RequestCancelWorkOrderErrors, RequestCancelWorkOrderResponses, RequestCollectionRecoveryData, RequestCollectionRecoveryErrors, RequestCollectionRecoveryResponses, ResetInternalPasswordData, ResetInternalPasswordErrors, ResetInternalPasswordResponses, ResetOwnerPasswordData, ResetOwnerPasswordErrors, ResetOwnerPasswordResponses, ResumeAgentControlData, ResumeAgentControlErrors, ResumeAgentControlResponses, ResumeAgentRunData, ResumeAgentRunErrors, ResumeAgentRunResponses, RetryCollectionReminderBatchData, RetryCollectionReminderBatchErrors, RetryCollectionReminderBatchResponses, RetryFailedTaskData, RetryFailedTaskErrors, RetryFailedTaskResponses, ReturnApprovalRequestData, ReturnApprovalRequestErrors, ReturnApprovalRequestResponses, RevalidateImportData, RevalidateImportErrors, RevalidateImportResponses, SetExpectedCompletionData, SetExpectedCompletionErrors, SetExpectedCompletionResponses, SkipReminderData, SkipReminderErrors, SkipReminderResponses, SubmitAgentRunData, SubmitAgentRunErrors, SubmitAgentRunResponses, SubmitCollectionReminderBatchData, SubmitCollectionReminderBatchErrors, SubmitCollectionReminderBatchResponses, SubmitOwnerFeedbackData, SubmitOwnerFeedbackErrors, SubmitOwnerFeedbackResponses, TakeoverConversationData, TakeoverConversationErrors, TakeoverConversationResponses, TakeoverFailedTaskData, TakeoverFailedTaskErrors, TakeoverFailedTaskResponses, TerminateBindingData, TerminateBindingErrors, TerminateBindingResponses, UpdateBindingData, UpdateBindingErrors, UpdateBindingResponses, UpdateBuildingData, UpdateBuildingErrors, UpdateBuildingResponses, UpdateChargeStandardData, UpdateChargeStandardErrors, UpdateChargeStandardResponses, UpdateCollectionStrategyData, UpdateCollectionStrategyErrors, UpdateCollectionStrategyResponses, UpdateCommunityData, UpdateCommunityErrors, UpdateCommunityResponses, UpdateInternalAccountData, UpdateInternalAccountErrors, UpdateInternalAccountResponses, UpdateKnowledgeArticleData, UpdateKnowledgeArticleErrors, UpdateKnowledgeArticleResponses, UpdateOwnerAccountData, UpdateOwnerAccountErrors, UpdateOwnerAccountResponses, UpdateOwnerContactData, UpdateOwnerContactErrors, UpdateOwnerContactResponses, UpdateUnitData, UpdateUnitErrors, UpdateUnitResponses, UpdateWorkOrderTimeoutSettingsData, UpdateWorkOrderTimeoutSettingsErrors, UpdateWorkOrderTimeoutSettingsResponses, UploadImportData, UploadImportErrors, UploadImportResponses, UploadOwnerWorkOrderAttachmentsData, UploadOwnerWorkOrderAttachmentsErrors, UploadOwnerWorkOrderAttachmentsResponses, UploadRepairWorkOrderAttachmentsData, UploadRepairWorkOrderAttachmentsErrors, UploadRepairWorkOrderAttachmentsResponses, UploadWorkOrderAttachmentsData, UploadWorkOrderAttachmentsErrors, UploadWorkOrderAttachmentsResponses, WithdrawApprovalRequestData, WithdrawApprovalRequestErrors, WithdrawApprovalRequestResponses } from './types.gen';
+import type { AcceptWorkOrderData, AcceptWorkOrderErrors, AcceptWorkOrderResponses, AddRepairProgressData, AddRepairProgressErrors, AddRepairProgressResponses, AgentAutoAssignData, AgentAutoAssignErrors, AgentAutoAssignResponses, AgentClassifyWorkOrderData, AgentClassifyWorkOrderErrors, AgentClassifyWorkOrderResponses, AgentCreateWorkItemData, AgentCreateWorkItemErrors, AgentCreateWorkItemResponses, AgentCreateWorkOrderData, AgentCreateWorkOrderErrors, AgentCreateWorkOrderResponses, AgentHandoffCollectionData, AgentHandoffCollectionErrors, AgentHandoffCollectionResponses, AgentKnowledgeSearchData, AgentKnowledgeSearchErrors, AgentKnowledgeSearchResponses, AgentPauseDisputeData, AgentPauseDisputeErrors, AgentPauseDisputeResponses, AgentQueryContextData, AgentQueryContextErrors, AgentQueryContextResponses, AgentQueryWorkOrderContextData, AgentQueryWorkOrderContextErrors, AgentQueryWorkOrderContextResponses, AgentRecordPromiseData, AgentRecordPromiseErrors, AgentRecordPromiseResponses, AgentReplyMessageData, AgentReplyMessageErrors, AgentReplyMessageResponses, AgentRequestApprovalData, AgentRequestApprovalErrors, AgentRequestApprovalResponses, AgentSendReminderData, AgentSendReminderErrors, AgentSendReminderResponses, AgentSuggestRecoveryData, AgentSuggestRecoveryErrors, AgentSuggestRecoveryResponses, ApproveApprovalRequestData, ApproveApprovalRequestErrors, ApproveApprovalRequestResponses, AssignWorkOrderData, AssignWorkOrderErrors, AssignWorkOrderResponses, BatchAssignWorkOrdersData, BatchAssignWorkOrdersErrors, BatchAssignWorkOrdersResponses, CancelBillData, CancelBillErrors, CancelBillResponses, CancelWorkOrderData, CancelWorkOrderErrors, CancelWorkOrderResponses, ChangeOwnPasswordData, ChangeOwnPasswordErrors, ChangeOwnPasswordResponses, ClaimAuditExceptionCaseData, ClaimAuditExceptionCaseErrors, ClaimAuditExceptionCaseResponses, CloseAuditExceptionCaseData, CloseAuditExceptionCaseErrors, CloseAuditExceptionCaseResponses, ComparePublishedKnowledgeArticlesData, ComparePublishedKnowledgeArticlesErrors, ComparePublishedKnowledgeArticlesResponses, CompleteWorkOrderData, CompleteWorkOrderErrors, CompleteWorkOrderResponses, ConfirmChargeStandardImportData, ConfirmChargeStandardImportErrors, ConfirmChargeStandardImportResponses, ConfirmImportData, ConfirmImportErrors, ConfirmImportResponses, ConfirmWorkOrderReopenData, ConfirmWorkOrderReopenErrors, ConfirmWorkOrderReopenResponses, CreateAssistantModelTurnData, CreateAssistantModelTurnErrors, CreateAssistantModelTurnResponses, CreateAuditExceptionCaseData, CreateAuditExceptionCaseErrors, CreateAuditExceptionCaseResponses, CreateBindingData, CreateBindingErrors, CreateBindingResponses, CreateBuildingData, CreateBuildingErrors, CreateBuildingResponses, CreateChargeStandardAdjustmentData, CreateChargeStandardAdjustmentErrors, CreateChargeStandardAdjustmentResponses, CreateChargeStandardData, CreateChargeStandardErrors, CreateChargeStandardResponses, CreateCollectionTaskData, CreateCollectionTaskErrors, CreateCollectionTaskResponses, CreateDispatchAdviceTurnData, CreateDispatchAdviceTurnErrors, CreateDispatchAdviceTurnResponses, CreateInternalAccountData, CreateInternalAccountErrors, CreateInternalAccountResponses, CreateKnowledgeArticleData, CreateKnowledgeArticleErrors, CreateKnowledgeArticleResponses, CreateOwnerAccountData, CreateOwnerAccountErrors, CreateOwnerAccountResponses, CreateOwnerContactData, CreateOwnerContactErrors, CreateOwnerContactResponses, CreateOwnerConversationData, CreateOwnerConversationErrors, CreateOwnerConversationResponses, CreateOwnerMessageData, CreateOwnerMessageErrors, CreateOwnerMessageResponses, CreateOwnerNotificationBatchData, CreateOwnerNotificationBatchErrors, CreateOwnerNotificationBatchResponses, CreateOwnerWorkOrderData, CreateOwnerWorkOrderErrors, CreateOwnerWorkOrderResponses, CreatePaymentAdjustmentData, CreatePaymentAdjustmentErrors, CreatePaymentAdjustmentResponses, CreateStaffConversationData, CreateStaffConversationErrors, CreateStaffConversationResponses, CreateStaffMessageData, CreateStaffMessageErrors, CreateStaffMessageResponses, CreateUnitData, CreateUnitErrors, CreateUnitResponses, CreateWorkOrderData, CreateWorkOrderErrors, CreateWorkOrderFromConversationData, CreateWorkOrderFromConversationErrors, CreateWorkOrderFromConversationResponses, CreateWorkOrderResponses, DecideDispatchAdviceStepData, DecideDispatchAdviceStepErrors, DecideDispatchAdviceStepResponses, DisableChargeStandardData, DisableChargeStandardErrors, DisableChargeStandardResponses, DisableInternalAccountData, DisableInternalAccountErrors, DisableInternalAccountResponses, DisableKnowledgeArticleData, DisableKnowledgeArticleErrors, DisableKnowledgeArticleResponses, DisableOwnerAccountData, DisableOwnerAccountErrors, DisableOwnerAccountResponses, DownloadFileData, DownloadFileErrors, DownloadFileResponses, DownloadImportErrorReportData, DownloadImportErrorReportErrors, DownloadImportErrorReportResponses, DownloadImportTemplateData, DownloadImportTemplateErrors, DownloadImportTemplateResponses, EnableInternalAccountData, EnableInternalAccountErrors, EnableInternalAccountResponses, EnableOwnerAccountData, EnableOwnerAccountErrors, EnableOwnerAccountResponses, ExecuteAssistantModelCheckData, ExecuteAssistantModelCheckErrors, ExecuteAssistantModelCheckResponses, ExportAuditEventsData, ExportAuditEventsErrors, ExportAuditEventsResponses, ExportCollectionTasksData, ExportCollectionTasksErrors, ExportCollectionTasksResponses, ExportDashboardBriefingData, ExportDashboardBriefingErrors, ExportDashboardBriefingResponses, FindAssistantModelTurnReceiptData, FindAssistantModelTurnReceiptErrors, FindAssistantModelTurnReceiptResponses, FindDispatchAdviceReceiptData, FindDispatchAdviceReceiptErrors, FindDispatchAdviceReceiptResponses, GenerateBillsData, GenerateBillsErrors, GenerateBillsResponses, GetAgentRunData, GetAgentRunErrors, GetAgentRunResponses, GetAgentRuntimeOverviewData, GetAgentRuntimeOverviewErrors, GetAgentRuntimeOverviewResponses, GetApprovalActivityData, GetApprovalActivityErrors, GetApprovalActivityResponses, GetApprovalRequestData, GetApprovalRequestErrors, GetApprovalRequestResponses, GetAssistantDeploymentProfileData, GetAssistantDeploymentProfileErrors, GetAssistantDeploymentProfileResponses, GetAssistantModelSettingData, GetAssistantModelSettingErrors, GetAssistantModelSettingResponses, GetAssistantModelTurnData, GetAssistantModelTurnErrors, GetAssistantModelTurnResponses, GetAuditEventData, GetAuditEventErrors, GetAuditEventResponses, GetAuditEventStatisticsData, GetAuditEventStatisticsErrors, GetAuditEventStatisticsResponses, GetAuditExceptionCaseData, GetAuditExceptionCaseErrors, GetAuditExceptionCaseResponses, GetBillData, GetBillErrors, GetBillResponses, GetBillTrendData, GetBillTrendErrors, GetBillTrendResponses, GetChargeStandardAdjustmentData, GetChargeStandardAdjustmentErrors, GetChargeStandardAdjustmentResponses, GetChargeStandardHistoryData, GetChargeStandardHistoryErrors, GetChargeStandardHistoryResponses, GetChargeStandardImportBatchData, GetChargeStandardImportBatchErrors, GetChargeStandardImportBatchResponses, GetCollectionRateStatsData, GetCollectionRateStatsErrors, GetCollectionRateStatsResponses, GetCollectionReminderBatchData, GetCollectionReminderBatchErrors, GetCollectionReminderBatchResponses, GetCollectionStrategyData, GetCollectionStrategyErrors, GetCollectionStrategyResponses, GetCollectionTaskData, GetCollectionTaskErrors, GetCollectionTaskResponses, GetCommunityData, GetCommunityErrors, GetCommunityLastEditData, GetCommunityLastEditErrors, GetCommunityLastEditResponses, GetCommunityResponses, GetConversationData, GetConversationErrors, GetConversationResponses, GetConversationStatisticsData, GetConversationStatisticsErrors, GetConversationStatisticsResponses, GetCurrentDispatchQueueData, GetCurrentDispatchQueueErrors, GetCurrentDispatchQueueResponses, GetCustomerServiceBillSummaryData, GetCustomerServiceBillSummaryErrors, GetCustomerServiceBillSummaryResponses, GetDashboardOperationsData, GetDashboardOperationsErrors, GetDashboardOperationsResponses, GetDashboardSummaryData, GetDashboardSummaryErrors, GetDashboardSummaryResponses, GetDispatchAdviceContextData, GetDispatchAdviceContextErrors, GetDispatchAdviceContextResponses, GetDispatchAdviceTurnData, GetDispatchAdviceTurnErrors, GetDispatchAdviceTurnResponses, GetImportBatchData, GetImportBatchErrors, GetImportBatchResponses, GetInternalAccountData, GetInternalAccountErrors, GetInternalAccountResponses, GetKnowledgeArticleData, GetKnowledgeArticleErrors, GetKnowledgeArticleResponses, GetOwnerAccountData, GetOwnerAccountErrors, GetOwnerAccountResponses, GetOwnerAccountStatisticsData, GetOwnerAccountStatisticsErrors, GetOwnerAccountStatisticsResponses, GetOwnerBillData, GetOwnerBillErrors, GetOwnerBillResponses, GetOwnerConversationData, GetOwnerConversationErrors, GetOwnerConversationResponses, GetOwnerDashboardSummaryData, GetOwnerDashboardSummaryErrors, GetOwnerDashboardSummaryResponses, GetOwnerNotificationBatchData, GetOwnerNotificationBatchErrors, GetOwnerNotificationBatchResponses, GetOwnerWorkOrderData, GetOwnerWorkOrderErrors, GetOwnerWorkOrderResponses, GetPaymentData, GetPaymentErrors, GetPaymentResponses, GetRepairWorkOrderData, GetRepairWorkOrderErrors, GetRepairWorkOrderResponses, GetServiceDisputeData, GetServiceDisputeErrors, GetServiceDisputeResponses, GetTaskData, GetTaskErrors, GetTaskResponses, GetTaskRuntimeStatusData, GetTaskRuntimeStatusErrors, GetTaskRuntimeStatusResponses, GetWorkOrderAssignmentBatchData, GetWorkOrderAssignmentBatchErrors, GetWorkOrderAssignmentBatchResponses, GetWorkOrderData, GetWorkOrderErrors, GetWorkOrderResponses, GetWorkOrderStatisticsData, GetWorkOrderStatisticsErrors, GetWorkOrderStatisticsResponses, GetWorkOrderTimeoutSettingsData, GetWorkOrderTimeoutSettingsErrors, GetWorkOrderTimeoutSettingsResponses, ImportChargeStandardsData, ImportChargeStandardsErrors, ImportChargeStandardsResponses, ImportKnowledgeDocumentData, ImportKnowledgeDocumentErrors, ImportKnowledgeDocumentResponses, InspectWorkOrderData, InspectWorkOrderErrors, InspectWorkOrderResponses, InternalLoginData, InternalLoginErrors, InternalLoginResponses, InternalLogoutData, InternalLogoutErrors, InternalLogoutResponses, InternalMeData, InternalMeErrors, InternalMeResponses, ListAgentControlsData, ListAgentControlsErrors, ListAgentControlsResponses, ListAgentRunsData, ListAgentRunsErrors, ListAgentRunsResponses, ListApprovalRequestsData, ListApprovalRequestsErrors, ListApprovalRequestsResponses, ListArrearsData, ListArrearsErrors, ListArrearsResponses, ListAuditEventsData, ListAuditEventsErrors, ListAuditEventsResponses, ListAuditExceptionCasesData, ListAuditExceptionCasesErrors, ListAuditExceptionCasesResponses, ListBillsData, ListBillsErrors, ListBillsResponses, ListBuildingsData, ListBuildingsErrors, ListBuildingsResponses, ListChargeStandardAdjustmentsData, ListChargeStandardAdjustmentsErrors, ListChargeStandardAdjustmentsResponses, ListChargeStandardsData, ListChargeStandardsErrors, ListChargeStandardsResponses, ListCollectionReminderBatchesData, ListCollectionReminderBatchesErrors, ListCollectionReminderBatchesResponses, ListCollectionTasksData, ListCollectionTasksErrors, ListCollectionTasksResponses, ListConversationsData, ListConversationsErrors, ListConversationsResponses, ListFailedTasksData, ListFailedTasksErrors, ListFailedTasksResponses, ListImportBatchesData, ListImportBatchesErrors, ListImportBatchesResponses, ListImportErrorsData, ListImportErrorsErrors, ListImportErrorsResponses, ListInternalAccountsData, ListInternalAccountsErrors, ListInternalAccountsResponses, ListKnowledgeArticlesData, ListKnowledgeArticlesErrors, ListKnowledgeArticlesResponses, ListKnowledgeComparisonOptionsData, ListKnowledgeComparisonOptionsErrors, ListKnowledgeComparisonOptionsResponses, ListMyRepairWorkOrdersData, ListMyRepairWorkOrdersErrors, ListMyRepairWorkOrdersResponses, ListMyWorkItemsData, ListMyWorkItemsErrors, ListMyWorkItemsResponses, ListOwnerAccountsData, ListOwnerAccountsErrors, ListOwnerAccountsResponses, ListOwnerBillsData, ListOwnerBillsErrors, ListOwnerBillsResponses, ListOwnerContactsData, ListOwnerContactsErrors, ListOwnerContactsResponses, ListOwnerConversationsData, ListOwnerConversationsErrors, ListOwnerConversationsResponses, ListOwnerNoticesData, ListOwnerNoticesErrors, ListOwnerNoticesResponses, ListOwnerPaymentPromisesData, ListOwnerPaymentPromisesErrors, ListOwnerPaymentPromisesResponses, ListOwnerWorkOrdersData, ListOwnerWorkOrdersErrors, ListOwnerWorkOrdersResponses, ListPaymentPromisesData, ListPaymentPromisesErrors, ListPaymentPromisesResponses, ListRemindersData, ListRemindersErrors, ListRemindersResponses, ListServiceDisputesData, ListServiceDisputesErrors, ListServiceDisputesResponses, ListUnitBindingsData, ListUnitBindingsErrors, ListUnitBindingsResponses, ListUnitsData, ListUnitsErrors, ListUnitsResponses, ListWorkOrderRepairerCandidatesData, ListWorkOrderRepairerCandidatesErrors, ListWorkOrderRepairerCandidatesResponses, ListWorkOrdersData, ListWorkOrdersErrors, ListWorkOrdersResponses, OwnerLoginData, OwnerLoginErrors, OwnerLoginResponses, OwnerLogoutData, OwnerLogoutErrors, OwnerLogoutResponses, OwnerMeData, OwnerMeErrors, OwnerMeResponses, PauseAgentControlData, PauseAgentControlErrors, PauseAgentControlResponses, PreviewBillsData, PreviewBillsErrors, PreviewBillsResponses, PreviewImportMappingData, PreviewImportMappingErrors, PreviewImportMappingResponses, PreviewOwnerNotificationBatchData, PreviewOwnerNotificationBatchErrors, PreviewOwnerNotificationBatchResponses, PublishKnowledgeArticleData, PublishKnowledgeArticleErrors, PublishKnowledgeArticleResponses, QueryCollectionReminderRecordsData, QueryCollectionReminderRecordsErrors, QueryCollectionReminderRecordsResponses, ReadRuntimeOperationsSnapshotData, ReadRuntimeOperationsSnapshotErrors, ReadRuntimeOperationsSnapshotResponses, ReadRuntimeRunStatusData, ReadRuntimeRunStatusErrors, ReadRuntimeRunStatusResponses, ReassignAuditExceptionCaseData, ReassignAuditExceptionCaseErrors, ReassignAuditExceptionCaseResponses, RegisterPaymentData, RegisterPaymentErrors, RegisterPaymentResponses, RejectApprovalRequestData, RejectApprovalRequestErrors, RejectApprovalRequestResponses, RejectAssignmentData, RejectAssignmentErrors, RejectAssignmentResponses, RejectWorkOrderData, RejectWorkOrderErrors, RejectWorkOrderResponses, ReleaseConversationData, ReleaseConversationErrors, ReleaseConversationResponses, ReopenAuditExceptionCaseData, ReopenAuditExceptionCaseErrors, ReopenAuditExceptionCaseResponses, RequestCancelWorkOrderData, RequestCancelWorkOrderErrors, RequestCancelWorkOrderResponses, RequestCollectionRecoveryData, RequestCollectionRecoveryErrors, RequestCollectionRecoveryResponses, ResetInternalPasswordData, ResetInternalPasswordErrors, ResetInternalPasswordResponses, ResetOwnerPasswordData, ResetOwnerPasswordErrors, ResetOwnerPasswordResponses, ResumeAgentControlData, ResumeAgentControlErrors, ResumeAgentControlResponses, ResumeAgentRunData, ResumeAgentRunErrors, ResumeAgentRunResponses, RetryCollectionReminderBatchData, RetryCollectionReminderBatchErrors, RetryCollectionReminderBatchResponses, RetryFailedTaskData, RetryFailedTaskErrors, RetryFailedTaskResponses, ReturnApprovalRequestData, ReturnApprovalRequestErrors, ReturnApprovalRequestResponses, RevalidateImportData, RevalidateImportErrors, RevalidateImportResponses, SetExpectedCompletionData, SetExpectedCompletionErrors, SetExpectedCompletionResponses, SkipReminderData, SkipReminderErrors, SkipReminderResponses, SubmitAgentRunData, SubmitAgentRunErrors, SubmitAgentRunResponses, SubmitCollectionReminderBatchData, SubmitCollectionReminderBatchErrors, SubmitCollectionReminderBatchResponses, SubmitOwnerFeedbackData, SubmitOwnerFeedbackErrors, SubmitOwnerFeedbackResponses, TakeoverConversationData, TakeoverConversationErrors, TakeoverConversationResponses, TakeoverFailedTaskData, TakeoverFailedTaskErrors, TakeoverFailedTaskResponses, TerminateBindingData, TerminateBindingErrors, TerminateBindingResponses, UpdateAssistantModelSettingData, UpdateAssistantModelSettingErrors, UpdateAssistantModelSettingResponses, UpdateBindingData, UpdateBindingErrors, UpdateBindingResponses, UpdateBuildingData, UpdateBuildingErrors, UpdateBuildingResponses, UpdateChargeStandardData, UpdateChargeStandardErrors, UpdateChargeStandardResponses, UpdateCollectionStrategyData, UpdateCollectionStrategyErrors, UpdateCollectionStrategyResponses, UpdateCommunityData, UpdateCommunityErrors, UpdateCommunityResponses, UpdateInternalAccountData, UpdateInternalAccountErrors, UpdateInternalAccountResponses, UpdateKnowledgeArticleData, UpdateKnowledgeArticleErrors, UpdateKnowledgeArticleResponses, UpdateOwnerAccountData, UpdateOwnerAccountErrors, UpdateOwnerAccountResponses, UpdateOwnerContactData, UpdateOwnerContactErrors, UpdateOwnerContactResponses, UpdateUnitData, UpdateUnitErrors, UpdateUnitResponses, UpdateWorkOrderTimeoutSettingsData, UpdateWorkOrderTimeoutSettingsErrors, UpdateWorkOrderTimeoutSettingsResponses, UploadImportData, UploadImportErrors, UploadImportResponses, UploadOwnerWorkOrderAttachmentsData, UploadOwnerWorkOrderAttachmentsErrors, UploadOwnerWorkOrderAttachmentsResponses, UploadRepairWorkOrderAttachmentsData, UploadRepairWorkOrderAttachmentsErrors, UploadRepairWorkOrderAttachmentsResponses, UploadWorkOrderAttachmentsData, UploadWorkOrderAttachmentsErrors, UploadWorkOrderAttachmentsResponses, WithdrawApprovalRequestData, WithdrawApprovalRequestErrors, WithdrawApprovalRequestResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -17,6 +17,219 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
      */
     meta?: keyof ClientMeta extends never ? Record<string, unknown> : ClientMeta;
 };
+
+/**
+ * 找回本人已受理的型号验证
+ *
+ * 只读取原受理轮次，不发起模型请求。
+ */
+export const findAssistantModelTurnReceipt = <ThrowOnError extends boolean = false>(options: Options<FindAssistantModelTurnReceiptData, ThrowOnError>): RequestResult<FindAssistantModelTurnReceiptResponses, FindAssistantModelTurnReceiptErrors, ThrowOnError> => (options.client ?? client).get<FindAssistantModelTurnReceiptResponses, FindAssistantModelTurnReceiptErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'SESSION',
+            type: 'apiKey'
+        }],
+    url: '/staff-assistant/turn-receipts/{requestKey}',
+    ...options
+});
+
+/**
+ * 找回本人已受理的派单验证
+ *
+ * 按当前身份、范围、用途和原请求号只读定位；404 不能用于证明原请求未到达。
+ */
+export const findDispatchAdviceReceipt = <ThrowOnError extends boolean = false>(options: Options<FindDispatchAdviceReceiptData, ThrowOnError>): RequestResult<FindDispatchAdviceReceiptResponses, FindDispatchAdviceReceiptErrors, ThrowOnError> => (options.client ?? client).get<FindDispatchAdviceReceiptResponses, FindDispatchAdviceReceiptErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'SESSION',
+            type: 'apiKey'
+        }],
+    url: '/staff-assistant/dispatch-advice/turn-receipts/{requestKey}',
+    ...options
+});
+
+/**
+ * 选择本小区已发布制度
+ *
+ * 标题字面匹配，分页只返回已发布条目的轻量字段；正文在比较时重新鉴权。
+ */
+export const listKnowledgeComparisonOptions = <ThrowOnError extends boolean = false>(options?: Options<ListKnowledgeComparisonOptionsData, ThrowOnError>): RequestResult<ListKnowledgeComparisonOptionsResponses, ListKnowledgeComparisonOptionsErrors, ThrowOnError> => (options?.client ?? client).get<ListKnowledgeComparisonOptionsResponses, ListKnowledgeComparisonOptionsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'SESSION',
+            type: 'apiKey'
+        }],
+    url: '/knowledge/articles/compare-options',
+    ...options
+});
+
+/**
+ * 核对两个已发布版本
+ *
+ * 不同条目，双域与发布可见性先于版本检查；任一不可见即整份404，已变更版本409 KNOWLEDGE_SOURCE_CHANGED。没有替代关系和适用范围依据时由知识负责人确认。
+ */
+export const comparePublishedKnowledgeArticles = <ThrowOnError extends boolean = false>(options: Options<ComparePublishedKnowledgeArticlesData, ThrowOnError>): RequestResult<ComparePublishedKnowledgeArticlesResponses, ComparePublishedKnowledgeArticlesErrors, ThrowOnError> => (options.client ?? client).get<ComparePublishedKnowledgeArticlesResponses, ComparePublishedKnowledgeArticlesErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'SESSION',
+            type: 'apiKey'
+        }],
+    url: '/knowledge/articles/compare',
+    ...options
+});
+
+/**
+ * 同一快照读取待派工单和当前维修候选
+ *
+ * 仅限当前小区经理／客服。一次只读事务，无需模型或外发授权。无待派工单时返回空名单。
+ */
+export const getCurrentDispatchQueue = <ThrowOnError extends boolean = false>(options?: Options<GetCurrentDispatchQueueData, ThrowOnError>): RequestResult<GetCurrentDispatchQueueResponses, GetCurrentDispatchQueueErrors, ThrowOnError> => (options?.client ?? client).get<GetCurrentDispatchQueueResponses, GetCurrentDispatchQueueErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'SESSION',
+            type: 'apiKey'
+        }],
+    url: '/staff-assistant/dispatch-advice/current',
+    ...options
+});
+
+/**
+ * 核对当前 Runtime 的候选部署，不调用供应商
+ */
+export const getAssistantDeploymentProfile = <ThrowOnError extends boolean = false>(options: Options<GetAssistantDeploymentProfileData, ThrowOnError>): RequestResult<GetAssistantDeploymentProfileResponses, GetAssistantDeploymentProfileErrors, ThrowOnError> => (options.client ?? client).post<GetAssistantDeploymentProfileResponses, GetAssistantDeploymentProfileErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/internal/runtime/staff-assistant/deployment-profile',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * 查询本次登录的派单建议权限与可用性
+ */
+export const getDispatchAdviceContext = <ThrowOnError extends boolean = false>(options?: Options<GetDispatchAdviceContextData, ThrowOnError>): RequestResult<GetDispatchAdviceContextResponses, GetDispatchAdviceContextErrors, ThrowOnError> => (options?.client ?? client).get<GetDispatchAdviceContextResponses, GetDispatchAdviceContextErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'SESSION',
+            type: 'apiKey'
+        }],
+    url: '/staff-assistant/dispatch-advice/context',
+    ...options
+});
+
+/**
+ * 受理有待派工单才查询维修候选的只读任务
+ */
+export const createDispatchAdviceTurn = <ThrowOnError extends boolean = false>(options: Options<CreateDispatchAdviceTurnData, ThrowOnError>): RequestResult<CreateDispatchAdviceTurnResponses, CreateDispatchAdviceTurnErrors, ThrowOnError> => (options.client ?? client).post<CreateDispatchAdviceTurnResponses, CreateDispatchAdviceTurnErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'SESSION',
+            type: 'apiKey'
+        }],
+    url: '/staff-assistant/dispatch-advice/turns',
+    ...options
+});
+
+/**
+ * 读取本人派单建议及当前有权查看的候选
+ */
+export const getDispatchAdviceTurn = <ThrowOnError extends boolean = false>(options: Options<GetDispatchAdviceTurnData, ThrowOnError>): RequestResult<GetDispatchAdviceTurnResponses, GetDispatchAdviceTurnErrors, ThrowOnError> => (options.client ?? client).get<GetDispatchAdviceTurnResponses, GetDispatchAdviceTurnErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'SESSION',
+            type: 'apiKey'
+        }],
+    url: '/staff-assistant/dispatch-advice/turns/{turnId}',
+    ...options
+});
+
+/**
+ * 为受理时绑定的派单建议执行一次受约束决策
+ */
+export const decideDispatchAdviceStep = <ThrowOnError extends boolean = false>(options: Options<DecideDispatchAdviceStepData, ThrowOnError>): RequestResult<DecideDispatchAdviceStepResponses, DecideDispatchAdviceStepErrors, ThrowOnError> => (options.client ?? client).post<DecideDispatchAdviceStepResponses, DecideDispatchAdviceStepErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/internal/runtime/staff-assistant/dispatch-advice/decision',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * 读取本小区助手型号设置
+ */
+export const getAssistantModelSetting = <ThrowOnError extends boolean = false>(options?: Options<GetAssistantModelSettingData, ThrowOnError>): RequestResult<GetAssistantModelSettingResponses, GetAssistantModelSettingErrors, ThrowOnError> => (options?.client ?? client).get<GetAssistantModelSettingResponses, GetAssistantModelSettingErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'SESSION',
+            type: 'apiKey'
+        }],
+    url: '/staff-assistant/admin/model-setting',
+    ...options
+});
+
+/**
+ * 更新新受理任务使用的型号
+ */
+export const updateAssistantModelSetting = <ThrowOnError extends boolean = false>(options: Options<UpdateAssistantModelSettingData, ThrowOnError>): RequestResult<UpdateAssistantModelSettingResponses, UpdateAssistantModelSettingErrors, ThrowOnError> => (options.client ?? client).put<UpdateAssistantModelSettingResponses, UpdateAssistantModelSettingErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'SESSION',
+            type: 'apiKey'
+        }],
+    url: '/staff-assistant/admin/model-setting',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * 受理一次固定内容的型号验证
+ */
+export const createAssistantModelTurn = <ThrowOnError extends boolean = false>(options: Options<CreateAssistantModelTurnData, ThrowOnError>): RequestResult<CreateAssistantModelTurnResponses, CreateAssistantModelTurnErrors, ThrowOnError> => (options.client ?? client).post<CreateAssistantModelTurnResponses, CreateAssistantModelTurnErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'SESSION',
+            type: 'apiKey'
+        }],
+    url: '/staff-assistant/turns',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * 读取当前账号的型号验证任务
+ */
+export const getAssistantModelTurn = <ThrowOnError extends boolean = false>(options: Options<GetAssistantModelTurnData, ThrowOnError>): RequestResult<GetAssistantModelTurnResponses, GetAssistantModelTurnErrors, ThrowOnError> => (options.client ?? client).get<GetAssistantModelTurnResponses, GetAssistantModelTurnErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'SESSION',
+            type: 'apiKey'
+        }],
+    url: '/staff-assistant/turns/{turnId}',
+    ...options
+});
+
+/**
+ * 按已受理的绑定执行固定内容的型号验证
+ */
+export const executeAssistantModelCheck = <ThrowOnError extends boolean = false>(options: Options<ExecuteAssistantModelCheckData, ThrowOnError>): RequestResult<ExecuteAssistantModelCheckResponses, ExecuteAssistantModelCheckErrors, ThrowOnError> => (options.client ?? client).post<ExecuteAssistantModelCheckResponses, ExecuteAssistantModelCheckErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/internal/runtime/staff-assistant/model-check',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
 
 /**
  * 内部账号登录

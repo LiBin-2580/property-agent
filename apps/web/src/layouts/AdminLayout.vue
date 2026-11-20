@@ -72,6 +72,11 @@ async function logout() {
       </div>
       <el-menu router :default-active="route.path" class="admin-menu" @select="closeMobileMenu">
         <el-menu-item index="/admin">工作台</el-menu-item>
+        <el-sub-menu v-if="auth.hasAnyRole(['ROLE-001','ROLE-002'])" index="staff-assistant">
+          <template #title>AI 助手</template>
+          <el-menu-item index="/admin/staff-assistant/dispatch-advice">待派工单与候选查询</el-menu-item>
+          <el-menu-item v-if="auth.hasAnyRole(['ROLE-001'])" index="/admin/staff-assistant/model-settings">模型设置</el-menu-item>
+        </el-sub-menu>
         <el-menu-item v-if="showAccounts" index="/admin/accounts">账号管理</el-menu-item>
         <el-menu-item v-if="showCommunity" index="/admin/community">小区台账</el-menu-item>
         <el-menu-item v-if="showOwnerContacts" index="/admin/owner-contacts">业主联系人</el-menu-item>

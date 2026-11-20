@@ -1,14 +1,18 @@
 package com.propertyagent.server.knowledge.controller;
 
 import com.propertyagent.server.knowledge.application.KnowledgeArticleApplicationService;
+import com.propertyagent.server.knowledge.application.KnowledgeComparisonService;
 import com.propertyagent.server.knowledge.application.DocumentImportOutcome;
 import com.propertyagent.server.knowledge.application.KnowledgeDocumentImportApplicationService;
 import com.propertyagent.server.knowledge.dto.KnowledgeArticleCreateRequest;
 import com.propertyagent.server.knowledge.dto.KnowledgeArticlePage;
 import com.propertyagent.server.knowledge.dto.KnowledgeArticleResponse;
 import com.propertyagent.server.knowledge.dto.KnowledgeArticleUpdateRequest;
+import com.propertyagent.server.knowledge.dto.KnowledgeComparison;
+import com.propertyagent.server.shared.RequestScopeGuard;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
@@ -40,11 +44,33 @@ public class KnowledgeArticleController {
 
     private final KnowledgeArticleApplicationService applicationService;
     private final KnowledgeDocumentImportApplicationService documentImportService;
+    private final KnowledgeComparisonService comparisons;
 
     public KnowledgeArticleController(KnowledgeArticleApplicationService applicationService,
-                                      KnowledgeDocumentImportApplicationService documentImportService) {
+                                      KnowledgeDocumentImportApplicationService documentImportService,
+                                      KnowledgeComparisonService comparisons) {
         this.applicationService = applicationService;
         this.documentImportService = documentImportService;
+        this.comparisons = comparisons;
+    }
+
+    @GetMapping("/knowledge/articles/compare-options")
+    public ResponseEntity<KnowledgeComparison.Options> listKnowledgeComparisonOptions(
+            @RequestParam(required = false) String keyword, @RequestParam(defaultValue = "0") long offset,
+            @RequestParam(defaultValue = "20") int limit,
+            @RequestHeader(name = RequestScopeGuard.OVERVIEW_HEADER, required = false) String expectedScope) {
+        RequestScopeGuard.requireMatch(expectedScope, "KNOWLEDGE_SCOPE_CHANGED", "当前账号或小区已变化");
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(comparisons.options(keyword, offset, limit));
+    }
+
+    @GetMapping("/knowledge/articles/compare")
+    public ResponseEntity<KnowledgeComparison> comparePublishedKnowledgeArticles(
+            @RequestParam UUID leftId, @RequestParam long leftVersion,
+            @RequestParam UUID rightId, @RequestParam long rightVersion,
+            @RequestHeader(name = RequestScopeGuard.OVERVIEW_HEADER, required = false) String expectedScope) {
+        RequestScopeGuard.requireMatch(expectedScope, "KNOWLEDGE_SCOPE_CHANGED", "当前账号或小区已变化");
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(comparisons.compare(leftId, leftVersion, rightId, rightVersion));
     }
 
     @PostMapping("/knowledge/documents/import")

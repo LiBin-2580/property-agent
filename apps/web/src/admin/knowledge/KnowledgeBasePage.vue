@@ -210,6 +210,7 @@ onMounted(load)
         <h1>知识库</h1>
         <p>整理物业服务 SOP、常见问题及应答素材，提升客服效率与服务质量。</p>
       </div>
+      <RouterLink to="/admin/knowledge/compare">对照已发布制度</RouterLink>
     </header>
 
     <PrototypeStatGrid :items="summaryStats" />

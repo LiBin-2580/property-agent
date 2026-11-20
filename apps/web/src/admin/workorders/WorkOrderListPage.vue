@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { batchAssignWorkOrders, createWorkOrder, getWorkOrderAssignmentBatch, getWorkOrderStatistics, listUnits, listWorkOrders, type BatchWorkOrderAssignmentItemRequest, type BatchWorkOrderAssignmentResponse, type UnitResponse, type WorkOrderResponse, type WorkOrderRisk, type WorkOrderStatistics, type WorkOrderStatus } from '@property-agent/api-client'
 import { errorMessage } from '@/shared/api/errors'
@@ -8,6 +8,7 @@ import { useAuthStore } from '@/stores/auth'
 import { canBatchAssignWorkOrders } from './workOrderPermissions'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 const router = useRouter()
+const route = useRoute()
 const auth = useAuthStore()
 const loading = ref(false), statsLoaded = ref(false), items = ref<WorkOrderResponse[]>([]), total = ref(0), page = ref(1)
 const statisticsLoading = ref(false), statisticsError = ref(false), statistics = ref<WorkOrderStatistics | null>(null)
@@ -44,7 +45,31 @@ function statusText(status: string): string {
 function riskText(risk: string): string {
   return ({ NORMAL: '普通', EMERGENCY: '紧急', L3_RISK: 'L3 高风险' } as Record<string, string>)[risk] || risk
 }
-async function load() { selectedOrders.value = []; loading.value = true; statsLoaded.value = false; try { const { data } = await listWorkOrders({ query: { ...filters.value, status: (filters.value.status || undefined) as WorkOrderStatus | undefined, riskLevel: (filters.value.riskLevel || undefined) as WorkOrderRisk | undefined, buildingId: filters.value.buildingId || undefined, keyword: filters.value.keyword || undefined, offset: (page.value - 1) * 20, limit: 20 } }); if (data) { items.value = data.items; total.value = data.total; statsLoaded.value = true } } catch (error) { ElMessage.error(errorMessage(error, '加载工单失败')) } finally { loading.value = false } }
+let listGeneration = 0
+async function load() {
+  const generation = ++listGeneration
+  selectedOrders.value = []
+  loading.value = true
+  statsLoaded.value = false
+  try {
+    const { data } = await listWorkOrders({ query: {
+      ...filters.value,
+      status: (filters.value.status || undefined) as WorkOrderStatus | undefined,
+      riskLevel: (filters.value.riskLevel || undefined) as WorkOrderRisk | undefined,
+      buildingId: filters.value.buildingId || undefined,
+      keyword: filters.value.keyword || undefined,
+      offset: (page.value - 1) * 20, limit: 20,
+    } })
+    if (generation !== listGeneration || !data) return
+    items.value = data.items
+    total.value = data.total
+    statsLoaded.value = true
+  } catch (error) {
+    if (generation === listGeneration) ElMessage.error(errorMessage(error, '加载工单失败'))
+  } finally {
+    if (generation === listGeneration) loading.value = false
+  }
+}
 async function loadStatistics() { statisticsLoading.value = true; statisticsError.value = false; try { const { data } = await getWorkOrderStatistics(); if (!data) throw new Error('工单统计接口未返回数据'); statistics.value = data } catch { statistics.value = null; statisticsError.value = true } finally { statisticsLoading.value = false } }
 const trendMax = computed(() => Math.max(1, ...(statistics.value?.dailyCreatedTrend.map((item) => item.count) ?? [])))
 const createFormValid = computed(() => Boolean(createForm.value.unitId)
@@ -231,8 +256,13 @@ function resumeBatch() {
   if (batchAttempt.value?.batchId) void pollBatchProgress()
   else void submitBatch()
 }
-onMounted(() => { void load(); void loadStatistics() })
-onUnmounted(stopBatchPolling)
+function applyLinkedStatus(value: unknown) {
+  filters.value.status = typeof value === 'string' && statuses.includes(value) ? value : ''
+  page.value = 1
+}
+watch(() => route.query.status, value => { applyLinkedStatus(value); void load(); void loadStatistics() })
+onMounted(() => { applyLinkedStatus(route.query.status); void load(); void loadStatistics() })
+onUnmounted(() => { ++listGeneration; stopBatchPolling() })
 </script>
 <template>
   <section class="work-orders">

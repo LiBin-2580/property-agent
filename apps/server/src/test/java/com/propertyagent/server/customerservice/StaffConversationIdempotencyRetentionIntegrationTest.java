@@ -26,6 +26,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -371,6 +372,8 @@ class StaffConversationIdempotencyRetentionIntegrationTest {
         Logger logger = (Logger) LoggerFactory.getLogger(
                 "com.propertyagent.server.customerservice.application.StaffConversationIdempotencyRetentionScheduler");
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        // The scheduler can append while the test is inspecting a snapshot.
+        appender.list = new CopyOnWriteArrayList<>();
         appender.start();
         logger.addAppender(appender);
         return new TestLogCapture(logger, appender);

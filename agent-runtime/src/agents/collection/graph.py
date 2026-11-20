@@ -23,14 +23,14 @@ from agents.collection.nodes import (
 )
 from agents.collection.routing import route_decision
 from agents.collection.state import CollectionState
-from model_gateway.client import ModelGatewayClient
+from model_gateway.client import StructuredGateway
 from tool_client.tools import ToolExecutor
 
 logger = logging.getLogger("collection.graph")
 
 
 def build_collection_graph(
-    model_gateway: ModelGatewayClient,
+    model_gateway: StructuredGateway,
     tool_executor: ToolExecutor,
 ) -> StateGraph[CollectionState]:
     """构建财务追缴 Subgraph。"""

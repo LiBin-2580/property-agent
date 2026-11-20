@@ -15,16 +15,27 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import httpx
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from agents.staffassistant.dispatch_advice import build_dispatch_advice
 from checkpoints.config import CheckpointConfig
 from checkpoints.saver import CheckpointManager
 from env_loader import load_project_env
-from model_gateway.client import ModelGatewayClient
+from model_gateway.catalog import ModelCatalog
+from model_gateway.client import ModelGatewayClient, StructuredGateway
+from model_gateway.deployment import (
+    DeploymentChanged,
+    DeploymentUnavailable,
+    build_profiles,
+    deployment_key,
+)
+from model_gateway.gateway import ModelGateway
 from model_gateway.settings import ModelGatewaySettings
 from runtime.routes import router as runtime_router
 from runtime.service import RuntimeService
+from runtime.staff_dispatch_advice import router as staff_advice_router
+from runtime.staff_model_check import router as staff_check_router
 from service_auth.dependencies import require_service_auth
 from service_auth.verifier import ServiceAuthVerifier
 from tool_client.client import ToolClient
@@ -51,7 +62,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     # HTTP 客户端（复用连接池）
     proxy_url = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
-    mounts = {"https://": httpx.AsyncHTTPTransport(proxy=proxy_url)} if proxy_url else None
+    https_proxy = httpx.Proxy(proxy_url) if proxy_url else None
+    mounts = {"https://": httpx.AsyncHTTPTransport(proxy=https_proxy)} if https_proxy else None
     # Local Java Tool API calls must not inherit a machine-wide proxy (for
     # example Clash on 127.0.0.1:7890).  HTTPX reads Windows proxy settings
     # when trust_env=True even if HTTPS_PROXY is unset, which turns the local
@@ -65,11 +77,36 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
 
     # Model Gateway
-    model_gateway = ModelGatewayClient(
+    legacy_gateway = ModelGatewayClient(
         client=http_client,
         base_url=model_settings.base_url,
         api_key=model_settings.api_key,
         model=model_settings.model,
+    )
+    model_gateway: StructuredGateway = legacy_gateway
+    staff_gateway: ModelGateway | None = None
+    app.state.staff_deployments = {}
+    if os.environ.get("P017_UNIFIED_GATEWAY_ENABLED", "true").strip().lower() == "true":
+        try:
+            catalog = ModelCatalog.load()
+            staff_gateway = ModelGateway(legacy_gateway, catalog)
+            model_gateway = staff_gateway
+        except (OSError, ValueError):
+            logger.error("staff_assistant_model_catalog_unavailable")
+        else:
+            try:
+                app.state.staff_deployments = build_profiles(
+                    model_settings, catalog, app.state.staff_deployment_key, https_proxy
+                )
+            except (OSError, ValueError):
+                logger.error("staff_assistant_deployment_identity_unavailable")
+    app.state.staff_gateway = staff_gateway
+    advice_enabled = (
+        os.environ.get("P017_DISPATCH_ADVICE_ENABLED", "false").strip().lower() == "true"
+    )
+    app.state.staff_dispatch_advice_enabled = advice_enabled
+    app.state.staff_dispatch_advice = (
+        build_dispatch_advice(staff_gateway) if staff_gateway and advice_enabled else None
     )
 
     # Tool Client
@@ -133,6 +170,22 @@ def create_app(auth_verifier: ServiceAuthVerifier | None = None) -> FastAPI:
         redoc_url=None,
         lifespan=lifespan,
     )
+    service_secret = os.environ.get("SERVICE_AUTH_KEY_ACTIVE", "").strip()
+    previous_secret = os.environ.get("SERVICE_AUTH_KEY_PREVIOUS", "").strip()
+    app.state.staff_deployment_key = deployment_key(
+        os.environ.get("SERVICE_AUTH_KEY_ACTIVE", ""), previous_secret
+    )
+    app.state.staff_service_auth_configured = auth_verifier is not None or bool(
+        service_secret and "dev-placeholder-key" not in (service_secret, previous_secret)
+    )
+
+    @app.exception_handler(DeploymentUnavailable)
+    async def missing_deployment(_request: Request, _exc: DeploymentUnavailable) -> JSONResponse:
+        return JSONResponse({"code": "MODEL_UNAVAILABLE"}, status_code=503)
+
+    @app.exception_handler(DeploymentChanged)
+    async def changed_deployment(_request: Request, _exc: DeploymentChanged) -> JSONResponse:
+        return JSONResponse({"code": "DEPLOYMENT_CHANGED"}, status_code=409)
 
     @app.get("/livez", tags=["ops"])
     def livez() -> dict[str, str]:
@@ -161,6 +214,8 @@ def create_app(auth_verifier: ServiceAuthVerifier | None = None) -> FastAPI:
 
     # 所有 Runtime 端点先验签，再进入存储就绪与业务校验；共用 Nonce 去重。
     app.include_router(runtime_router, dependencies=[Depends(require_service_auth(verifier))])
+    app.include_router(staff_check_router, dependencies=[Depends(require_service_auth(verifier))])
+    app.include_router(staff_advice_router, dependencies=[Depends(require_service_auth(verifier))])
 
     return app
 

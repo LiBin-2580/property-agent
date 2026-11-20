@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.58
+version: 1.1.61
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-11-16
+last_updated: 2026-11-20
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
@@ -258,6 +258,14 @@ related_documents:
 
 2026 年 8 月 7 日，Claude Code 受李彬委托代曾旭辉执行独立 Review，检查范围包括：73 个 `FR` 全覆盖且编号一致、35 个 `AC` 与 14 个 `NFR` 三处一致、矩阵引用的 51 个 `TEST` 编号全部在 Quality Spec 定义、API operationId 与 `ENTITY/STATE`/`AGENT`/工具名引用有效、全部"不适用"均为显式声明、Blocking 状态合理、元数据合规。未发现新增 Blocking 或非争议一致性问题，本文档满足转为 `Active` 的条件。
 
+## P017 员工助手网关
+
+型号候选验证与显式启用 → getAssistantModelSetting / createAssistantModelTurn / getAssistantModelTurn / updateAssistantModelSetting → executeAssistantModelCheck。只读派单建议 → getDispatchAdviceContext / createDispatchAdviceTurn / getDispatchAdviceTurn → decideDispatchAdviceStep。验收覆盖两步工具决策、绑定、恢复、读写权限、前端结果与安全失败提示；定向与全量证据记录在 P017 活跃计划。
+
+直接查询由 getCurrentDispatchQueue 提供。候选提升关联 getAssistantDeploymentProfile 与发送端绑定。规则/AI/原页面重放见 tests/dispatch_benchmark，第二个语义消费者与型号评测见 tests/agent_eval/README-staff.md。
+
+制度对照 → listKnowledgeComparisonOptions / comparePublishedKnowledgeArticles。受理响应丢失 → findAssistantModelTurnReceipt / findDispatchAdviceReceipt，仅本人读原回执。错误代价与工具选择按 tests/agent_eval 中两项任务分别验证。
+
 ## 9. 修订记录
 
 - 2026-08-07：依据 Active PRD、Product Design、Domain Model、System Design、API Contract、AI Agent Spec 与 Quality Spec Draft 创建 Draft v0.1.0，建立 73 个 `FR`、10 个 `US`、14 个 `NFR` 的完整追踪，登记 `BLK-TM-001` 至 `BLK-TM-003`。
@@ -329,6 +337,9 @@ related_documents:
 - 2026-10-09：负责人二轮 Review 确认 B04-D32～D36 并完成文档同步：FR-CS-014 转 Ready，BLK-TM-B04-004 关闭（设计门槛闭合；C8/C9/R1～R6 运行结果归实施期验收，不得预标通过）（v1.1.47）。
 
 - 2026-10-12：23.c负责人D1～D4规则/契约/质量映射已传播，FR-CS-015设计Ready；BLK-TM-B04-005缩为定向复审/Readiness门禁，不宣称实现或Coding Ready。
+- 2026-11-20：v1.1.59，建立 P017 设置、预验证、员工任务与内部决策的验收对应关系。
+- 2026-11-20：v1.1.60，登记员工规则查询、语义许可及部署绑定的本轮变更。
+- 2026-11-20：v1.1.61，补齐 P017 同终点验收、制度对照、回执恢复与滚动发布的本轮口径。
 
 ## P016 B05 14.b 增量追踪（2026-10-13）
 

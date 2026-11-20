@@ -1,13 +1,13 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.71
+  version: 1.1.75
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-11-17
+  last_updated: 2026-11-20
   last_reviewed: 2026-10-04
   source_of_truth_for:
     - HTTP API 字段与协议
@@ -22,7 +22,7 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.71
+  version: 1.1.75
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -43,7 +43,7 @@ info:
        阶段均使用 `application/problem+json`，详见 `InfrastructureUnavailableResponse`。
     3. 列表使用 offset/limit 稳定分页（limit 默认 20，最大 100），排序字段由服务端白名单
        控制，sort 取值如 createdAt、-createdAt（- 表示倒序），非法值返回 400。
-    4. 写命令使用 Idempotency-Key 请求头（见通用参数）。幂等范围由可信 Tenant、可信账号/Agent、操作类型（operationId）
+    4. 员工助手型号设置 PUT 使用强制业务版本 CAS，连接中断后重新 GET；其余写命令使用 Idempotency-Key 请求头（见通用参数）。幂等范围由可信 Tenant、可信账号/Agent、操作类型（operationId）
        和客户端 Key 共同确定；客户端不得指定可信范围。各操作必须保证物理存储键保留该范围且不同范围不会冲突。相同范围内
        同 Key 同载荷返回首次结果并在
        Idempotency-Replayed 响应头标记 true；同 Key 不同载荷返回 409 code=IDEMPOTENCY_CONFLICT；
@@ -94,6 +94,8 @@ tags:
     description: 催缴任务、缴费承诺与服务争议
   - name: approvals
     description: L2 审批队列与决策
+  - name: staff-assistant
+    description: 当前小区管理员的员工助手型号设置及固定内容验证
   - name: agent-controls
     description: Agent 暂停/接管控制与失败任务
   - name: work-items
@@ -113,6 +115,666 @@ tags:
 security:
   - sessionAuth: []
 paths:
+  /staff-assistant/turn-receipts/{requestKey}:
+    get:
+      operationId: findAssistantModelTurnReceipt
+      summary: 找回本人已受理的型号验证
+      tags:
+      - staff-assistant
+      description: 只读取原受理轮次，不发起模型请求。
+      security:
+      - sessionAuth: []
+      x-roles:
+      - ROLE-001
+      parameters:
+      - in: path
+        name: requestKey
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/ExpectedOverviewScope'
+      responses:
+        '200':
+          description: 找回本人已受理的型号验证
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffAcceptedTurnLocator'
+        '400':
+          $ref: '#/components/responses/ProblemResponse'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        '404':
+          $ref: '#/components/responses/ProblemResponse'
+        '409':
+          $ref: '#/components/responses/ProblemResponse'
+        '503':
+          $ref: '#/components/responses/InfrastructureUnavailableResponse'
+  /staff-assistant/dispatch-advice/turn-receipts/{requestKey}:
+    get:
+      operationId: findDispatchAdviceReceipt
+      summary: 找回本人已受理的派单验证
+      tags:
+      - staff-assistant
+      description: 按当前身份、范围、用途和原请求号只读定位；404 不能用于证明原请求未到达。
+      security:
+      - sessionAuth: []
+      x-roles:
+      - ROLE-001
+      - ROLE-002
+      parameters:
+      - in: path
+        name: requestKey
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/ExpectedOverviewScope'
+      responses:
+        '200':
+          description: 找回本人已受理的派单验证
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffAcceptedTurnLocator'
+        '400':
+          $ref: '#/components/responses/ProblemResponse'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        '404':
+          $ref: '#/components/responses/ProblemResponse'
+        '409':
+          $ref: '#/components/responses/ProblemResponse'
+        '503':
+          $ref: '#/components/responses/InfrastructureUnavailableResponse'
+  /knowledge/articles/compare-options:
+    get:
+      operationId: listKnowledgeComparisonOptions
+      summary: 选择本小区已发布制度
+      tags:
+      - knowledge
+      description: 标题字面匹配，分页只返回已发布条目的轻量字段；正文在比较时重新鉴权。
+      security:
+      - sessionAuth: []
+      x-roles:
+      - ROLE-001
+      - ROLE-002
+      - ROLE-003
+      parameters:
+      - in: query
+        name: keyword
+        required: false
+        schema:
+          type: string
+          maxLength: 200
+      - in: query
+        name: offset
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+      - in: query
+        name: limit
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+      - $ref: '#/components/parameters/ExpectedOverviewScope'
+      responses:
+        '200':
+          description: 选择本小区已发布制度
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeComparisonOptions'
+        '400':
+          $ref: '#/components/responses/ProblemResponse'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        '404':
+          $ref: '#/components/responses/ProblemResponse'
+        '409':
+          $ref: '#/components/responses/ProblemResponse'
+        '503':
+          $ref: '#/components/responses/InfrastructureUnavailableResponse'
+  /knowledge/articles/compare:
+    get:
+      operationId: comparePublishedKnowledgeArticles
+      summary: 核对两个已发布版本
+      tags:
+      - knowledge
+      description: 不同条目，双域与发布可见性先于版本检查；任一不可见即整份404，已变更版本409 KNOWLEDGE_SOURCE_CHANGED。没有替代关系和适用范围依据时由知识负责人确认。
+      security:
+      - sessionAuth: []
+      x-roles:
+      - ROLE-001
+      - ROLE-002
+      - ROLE-003
+      parameters:
+      - in: query
+        name: leftId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: leftVersion
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 0
+      - in: query
+        name: rightId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: rightVersion
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 0
+      - $ref: '#/components/parameters/ExpectedOverviewScope'
+      responses:
+        '200':
+          description: 核对两个已发布版本
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeComparison'
+        '400':
+          $ref: '#/components/responses/ProblemResponse'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        '404':
+          $ref: '#/components/responses/ProblemResponse'
+        '409':
+          $ref: '#/components/responses/ProblemResponse'
+        '503':
+          $ref: '#/components/responses/InfrastructureUnavailableResponse'
+  /staff-assistant/dispatch-advice/current:
+    get:
+      operationId: getCurrentDispatchQueue
+      tags:
+      - staff-assistant
+      summary: 同一快照读取待派工单和当前维修候选
+      x-roles:
+      - ROLE-001
+      - ROLE-002
+      security:
+      - sessionAuth: []
+      parameters:
+      - $ref: '#/components/parameters/ExpectedOverviewScope'
+      responses:
+        '200':
+          description: 查询结果与读取时间
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DispatchQueueSnapshot'
+        '400':
+          $ref: '#/components/responses/ProblemResponse'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        '404':
+          $ref: '#/components/responses/ProblemResponse'
+        '409':
+          $ref: '#/components/responses/ProblemResponse'
+        '422':
+          $ref: '#/components/responses/ProblemResponse'
+        '503':
+          $ref: '#/components/responses/InfrastructureUnavailableResponse'
+      description: 仅限当前小区经理／客服。一次只读事务，无需模型或外发授权。无待派工单时返回空名单。
+  /internal/runtime/staff-assistant/deployment-profile:
+    post:
+      operationId: getAssistantDeploymentProfile
+      summary: 核对当前 Runtime 的候选部署，不调用供应商
+      tags:
+      - agent-runtime
+      x-internal: true
+      security:
+      - serviceAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssistantProfileRequest'
+      responses:
+        '200':
+          description: 当前部署的型号指纹
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantProfileReceipt'
+        '401':
+          description: 服务签名无效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRuntimeAuthError'
+        '403':
+          description: 调用方或外发用途未获许可
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRuntimeError'
+        '422':
+          description: 请求字段未通过校验
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRuntimeValidationError'
+        '502':
+          description: 模型输出不合规
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRuntimeError'
+        '503':
+          description: 模型、依赖或出站许可不可用，详见安全错误码
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRuntimeError'
+  /staff-assistant/dispatch-advice/context:
+    get:
+      operationId: getDispatchAdviceContext
+      tags:
+      - staff-assistant
+      summary: 查询本次登录的派单建议权限与可用性
+      x-roles:
+      - ROLE-001
+      - ROLE-002
+      security:
+      - sessionAuth: []
+      parameters:
+      - $ref: '#/components/parameters/ExpectedOverviewScope'
+      responses:
+        '200':
+          description: 查询本次登录的派单建议权限与可用性
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DispatchAdviceContext'
+        '400':
+          $ref: '#/components/responses/ProblemResponse'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        '404':
+          $ref: '#/components/responses/ProblemResponse'
+        '409':
+          $ref: '#/components/responses/ProblemResponse'
+        '422':
+          $ref: '#/components/responses/ProblemResponse'
+        '503':
+          $ref: '#/components/responses/InfrastructureUnavailableResponse'
+  /staff-assistant/dispatch-advice/turns:
+    post:
+      operationId: createDispatchAdviceTurn
+      tags:
+      - staff-assistant
+      summary: 受理有待派工单才查询维修候选的只读任务
+      x-roles:
+      - ROLE-001
+      - ROLE-002
+      security:
+      - sessionAuth: []
+      parameters:
+      - $ref: '#/components/parameters/ExpectedStaffSession'
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '202':
+          description: 受理有待派工单才查询维修候选的只读任务
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DispatchAdviceTurn'
+        '400':
+          $ref: '#/components/responses/ProblemResponse'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        '404':
+          $ref: '#/components/responses/ProblemResponse'
+        '409':
+          $ref: '#/components/responses/ProblemResponse'
+        '422':
+          $ref: '#/components/responses/ProblemResponse'
+        '503':
+          $ref: '#/components/responses/InfrastructureUnavailableResponse'
+  /staff-assistant/dispatch-advice/turns/{turnId}:
+    get:
+      operationId: getDispatchAdviceTurn
+      tags:
+      - staff-assistant
+      summary: 读取本人派单建议及当前有权查看的候选
+      x-roles:
+      - ROLE-001
+      - ROLE-002
+      security:
+      - sessionAuth: []
+      parameters:
+      - $ref: '#/components/parameters/ExpectedOverviewScope'
+      - name: turnId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: 读取本人派单建议及当前有权查看的候选
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DispatchAdviceTurn'
+        '400':
+          $ref: '#/components/responses/ProblemResponse'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        '404':
+          $ref: '#/components/responses/ProblemResponse'
+        '409':
+          $ref: '#/components/responses/ProblemResponse'
+        '422':
+          $ref: '#/components/responses/ProblemResponse'
+        '503':
+          $ref: '#/components/responses/InfrastructureUnavailableResponse'
+  /internal/runtime/staff-assistant/dispatch-advice/decision:
+    post:
+      operationId: decideDispatchAdviceStep
+      tags:
+      - agent-runtime
+      summary: 为受理时绑定的派单建议执行一次受约束决策
+      x-internal: true
+      security:
+      - serviceAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DispatchDecisionInput'
+      responses:
+        '200':
+          description: 为受理时绑定的派单建议执行一次受约束决策
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DispatchDecisionReceipt'
+        '401':
+          description: 服务签名无效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRuntimeAuthError'
+        '403':
+          description: 调用方或外发用途未获许可
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRuntimeError'
+        '409':
+          description: 部署与受理时的凭据不一致，本次不外发
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StaffRuntimeError' }
+        '422':
+          description: 请求字段未通过校验
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRuntimeValidationError'
+        '502':
+          description: 模型输出不合规
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRuntimeError'
+        '503':
+          description: 模型、依赖或出站许可不可用，详见安全错误码
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRuntimeError'
+  /staff-assistant/admin/model-setting:
+    get:
+      operationId: getAssistantModelSetting
+      summary: 读取本小区助手型号设置
+      tags:
+      - staff-assistant
+      x-roles:
+      - ROLE-001
+      security:
+      - sessionAuth: []
+      parameters:
+      - $ref: '#/components/parameters/ExpectedOverviewScope'
+      responses:
+        '200':
+          description: 读取本小区助手型号设置成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelSetting'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        '503':
+          $ref: '#/components/responses/InfrastructureUnavailableResponse'
+    put:
+      operationId: updateAssistantModelSetting
+      summary: 更新新受理任务使用的型号
+      tags:
+      - staff-assistant
+      x-roles:
+      - ROLE-001
+      security:
+      - sessionAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssistantModelChange'
+      parameters:
+      - $ref: '#/components/parameters/ExpectedStaffSession'
+      - $ref: '#/components/parameters/ExpectedModelRevision'
+      responses:
+        '200':
+          description: 更新新受理任务使用的型号成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelChangeResult'
+        '400':
+          $ref: '#/components/responses/ProblemResponse'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        '409':
+          $ref: '#/components/responses/ProblemResponse'
+        '422':
+          $ref: '#/components/responses/ProblemResponse'
+        '503':
+          $ref: '#/components/responses/InfrastructureUnavailableResponse'
+  /staff-assistant/turns:
+    post:
+      operationId: createAssistantModelTurn
+      summary: 受理一次固定内容的型号验证
+      tags:
+      - staff-assistant
+      x-roles:
+      - ROLE-001
+      security:
+      - sessionAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssistantTurnRequest'
+      parameters:
+      - $ref: '#/components/parameters/ExpectedStaffSession'
+      - $ref: '#/components/parameters/IdempotencyKeyParam'
+      responses:
+        '202':
+          description: 受理一次固定内容的型号验证成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelTurn'
+        '400':
+          $ref: '#/components/responses/ProblemResponse'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        '409':
+          $ref: '#/components/responses/ProblemResponse'
+        '422':
+          $ref: '#/components/responses/ProblemResponse'
+        '503':
+          $ref: '#/components/responses/InfrastructureUnavailableResponse'
+  /staff-assistant/turns/{turnId}:
+    get:
+      operationId: getAssistantModelTurn
+      summary: 读取当前账号的型号验证任务
+      tags:
+      - staff-assistant
+      x-roles:
+      - ROLE-001
+      security:
+      - sessionAuth: []
+      parameters:
+      - $ref: '#/components/parameters/ExpectedOverviewScope'
+      - name: turnId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: 读取当前账号的型号验证任务成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelTurn'
+        '400':
+          $ref: '#/components/responses/ProblemResponse'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
+        '404':
+          $ref: '#/components/responses/ProblemResponse'
+        '503':
+          $ref: '#/components/responses/InfrastructureUnavailableResponse'
+  /internal/runtime/staff-assistant/model-check:
+    post:
+      operationId: executeAssistantModelCheck
+      summary: 按已受理的绑定执行固定内容的型号验证
+      tags:
+      - agent-runtime
+      x-internal: true
+      security:
+      - serviceAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssistantGatewayCheck'
+      responses:
+        '200':
+          description: 按已受理的绑定执行固定内容的型号验证成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantGatewayCheckResult'
+        '401':
+          description: 服务签名无效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRuntimeAuthError'
+        '403':
+          description: 调用方或外发用途未获许可
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRuntimeError'
+        '409':
+          description: 部署与受理时的凭据不一致，本次不外发
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StaffRuntimeError' }
+        '422':
+          description: 请求字段未通过校验
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRuntimeValidationError'
+        '502':
+          description: 模型输出不合规
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRuntimeError'
+        '503':
+          description: 模型、依赖或出站许可不可用，详见安全错误码
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRuntimeError'
   /auth/internal/login:
     post:
       operationId: internalLogin
@@ -5511,6 +6173,21 @@ components:
         由环境变量注入，支持双密钥轮换（宽限期 24 小时）；认证失败统一 401 code=UNAUTHENTICATED
         并写安全审计（NFR-SEC-002、AI Agent Spec §16.1）。仅用于 x-internal 端点。
   parameters:
+    ExpectedStaffSession:
+      name: X-Expected-Staff-Session
+      in: header
+      required: true
+      description: 设置 GET 返回的当前登录实例凭证。仅用于绑定页面操作，不能代替 Session 或 CSRF。
+      schema:
+        type: string
+        minLength: 1
+    ExpectedModelRevision:
+      name: X-Expected-Model-Revision
+      in: header
+      required: true
+      description: 页面打开时读取的设置版本。
+      schema:
+        $ref: '#/components/schemas/AssistantModelRevision'
     ExpectedApprovalScope:
       name: X-Expected-Approval-Scope
       in: header
@@ -5712,6 +6389,526 @@ components:
           schema:
             $ref: '#/components/schemas/ProblemDetails'
   schemas:
+    StaffAcceptedTurnLocator:
+      type: object
+      additionalProperties: false
+      required:
+      - turnId
+      properties:
+        turnId:
+          type: string
+          format: uuid
+    KnowledgeComparisonOption:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - title
+      - category
+      - version
+      - publishedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        category:
+          type:
+          - string
+          - 'null'
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+        publishedAt:
+          type: [string, "null"]
+          format: date-time
+    KnowledgeComparisonOptions:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - offset
+      - limit
+      - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/KnowledgeComparisonOption'
+        offset:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+          format: int64
+    KnowledgeComparisonSource:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - title
+      - category
+      - version
+      - publishedAt
+      - content
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        category:
+          type:
+          - string
+          - 'null'
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+        publishedAt:
+          type: [string, "null"]
+          format: date-time
+        content:
+          type: string
+    KnowledgeComparison:
+      type: object
+      additionalProperties: false
+      required:
+      - left
+      - right
+      - readAt
+      - determination
+      properties:
+        left:
+          $ref: '#/components/schemas/KnowledgeComparisonSource'
+        right:
+          $ref: '#/components/schemas/KnowledgeComparisonSource'
+        readAt:
+          type: string
+          format: date-time
+        determination:
+          type: string
+          enum:
+          - MANUAL_CONFIRMATION_REQUIRED
+    DispatchQueueSnapshot:
+      type: object
+      additionalProperties: false
+      required:
+      - hasPendingAssignment
+      - candidateNames
+      - readAt
+      properties:
+        hasPendingAssignment:
+          type: boolean
+        candidateNames:
+          type: array
+          items:
+            type: string
+        readAt:
+          type: string
+          format: date-time
+    AssistantDeploymentFingerprint:
+      type: string
+      pattern: ^[0-9a-f]{64}$
+      description: 携带服务端部署配置和型号能力的不可逆绑定，只在签名内网传输。
+    AssistantProfileRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - modelId
+      properties:
+        modelId:
+          $ref: '#/components/schemas/AssistantModelId'
+        purpose:
+          type: string
+          enum: [DISPATCH_ADVICE]
+          description: 排空员工任务时必须同时核对该用途的外发许可。
+    AssistantProfileReceipt:
+      type: object
+      additionalProperties: false
+      required:
+      - modelId
+      - deploymentFingerprint
+      properties:
+        modelId:
+          $ref: '#/components/schemas/AssistantModelId'
+        deploymentFingerprint:
+          $ref: '#/components/schemas/AssistantDeploymentFingerprint'
+    StaffRuntimeError:
+      type: object
+      required:
+      - code
+      properties:
+        code:
+          type: string
+          minLength: 1
+      additionalProperties: false
+    StaffRuntimeAuthError:
+      type: object
+      required:
+      - detail
+      properties:
+        detail:
+          type: object
+          required:
+          - code
+          properties:
+            code:
+              type: string
+              enum:
+              - UNAUTHENTICATED
+    StaffRuntimeValidationError:
+      type: object
+      required:
+      - detail
+      properties:
+        detail:
+          type: array
+          items:
+            type: object
+            required:
+            - type
+            - loc
+            - msg
+            properties:
+              type:
+                type: string
+              loc:
+                type: array
+                items:
+                  oneOf:
+                  - type: integer
+                  - type: string
+              msg:
+                type: string
+    AssistantFailureReason:
+      type: string
+      enum:
+      - MODEL_UNAVAILABLE
+      - ACCESS_CHANGED
+      - PROVIDER_AUTH
+      - RATE_LIMITED
+      - INVALID_MODEL_OUTPUT
+      - RESULT_UNKNOWN
+      - EXPIRED
+      - SERVICE_UNAVAILABLE
+      - POLICY_DENIED
+      - DEPLOYMENT_CHANGED
+    DispatchAdviceContext:
+      type: object
+      additionalProperties: false
+      required:
+      - sessionContext
+      - enabled
+      properties:
+        sessionContext:
+          type: string
+          minLength: 1
+        enabled:
+          type: boolean
+    DispatchAdviceTurn:
+      type: object
+      additionalProperties: false
+      required:
+      - turnId
+      - modelId
+      - modelConfigRevision
+      - status
+      - phase
+      properties:
+        turnId:
+          type: string
+          format: uuid
+        modelId:
+          $ref: '#/components/schemas/AssistantModelId'
+        modelConfigRevision:
+          $ref: '#/components/schemas/AssistantModelRevision'
+        status:
+          type: string
+          enum:
+          - QUEUED
+          - RUNNING
+          - SUCCEEDED
+          - FAILED
+        phase:
+          type: string
+          enum:
+          - CHECK_PENDING
+          - SELECT_NEXT
+          - DONE
+        hasPendingAssignment:
+          type: boolean
+        currentHasPendingAssignment:
+          type: boolean
+        candidateNames:
+          type: array
+          items:
+            type: string
+        candidateLookupStatus:
+          type: string
+          enum: [READ, SKIPPED_QUEUE_CLEARED]
+          description: 员工轮次实际执行了候选读取，或执行前因待派队列已清空而跳过。
+        failureReason:
+          $ref: '#/components/schemas/AssistantFailureReason'
+    DispatchDecisionInput:
+      oneOf:
+      - type: object
+        additionalProperties: false
+        required:
+        - runId
+        - modelId
+        - modelConfigRevision
+        - phase
+        properties:
+          runId:
+            type: string
+            format: uuid
+          modelId:
+            $ref: '#/components/schemas/AssistantModelId'
+          modelConfigRevision:
+            $ref: '#/components/schemas/AssistantModelRevision'
+          phase:
+            type: string
+            enum:
+            - CHECK_PENDING
+          expectedDeploymentFingerprint:
+            $ref: '#/components/schemas/AssistantDeploymentFingerprint'
+          permittedAction:
+            type: string
+            enum:
+            - CHECK_PENDING
+            description: Java 为该次物理尝试签发的动作边界；不进入供应商消息。
+      - type: object
+        additionalProperties: false
+        required:
+        - runId
+        - modelId
+        - modelConfigRevision
+        - phase
+        - hasPendingAssignment
+        properties:
+          runId:
+            type: string
+            format: uuid
+          modelId:
+            $ref: '#/components/schemas/AssistantModelId'
+          modelConfigRevision:
+            $ref: '#/components/schemas/AssistantModelRevision'
+          phase:
+            type: string
+            enum:
+            - SELECT_NEXT
+          hasPendingAssignment:
+            type: boolean
+          expectedDeploymentFingerprint:
+            $ref: '#/components/schemas/AssistantDeploymentFingerprint'
+          permittedAction:
+            type: string
+            enum:
+            - FINISH
+            - LIST_CANDIDATES
+            description: Java 为该次物理尝试签发的动作边界；不进入供应商消息。
+    DispatchDecisionReceipt:
+      type: object
+      additionalProperties: false
+      required:
+      - runId
+      - modelId
+      - modelConfigRevision
+      - action
+      properties:
+        runId:
+          type: string
+          format: uuid
+        modelId:
+          $ref: '#/components/schemas/AssistantModelId'
+        modelConfigRevision:
+          $ref: '#/components/schemas/AssistantModelRevision'
+        action:
+          type: string
+          enum:
+          - CHECK_PENDING
+          - LIST_CANDIDATES
+          - FINISH
+    AssistantModelId:
+      type: string
+      minLength: 10
+      maxLength: 80
+      pattern: ^deepseek-[a-z0-9][a-z0-9._-]{0,70}$
+    AssistantModelRevision:
+      type: integer
+      format: int64
+      minimum: 1
+      maximum: 9007199254740991
+    AssistantModelOption:
+      type: object
+      additionalProperties: false
+      required:
+      - modelId
+      - displayName
+      properties:
+        modelId:
+          $ref: '#/components/schemas/AssistantModelId'
+        displayName:
+          type: string
+    AssistantModelSetting:
+      type: object
+      additionalProperties: false
+      required:
+      - modelId
+      - modelConfigRevision
+      - allowedModels
+      - sessionContext
+      - currentDiagnosticAvailable
+      - deploymentBound
+      properties:
+        deploymentBound:
+          type: boolean
+          description: 当前设置已绑定经验证的 Runtime 部署；不返回内部指纹。
+        currentDiagnosticAvailable:
+          type: boolean
+          description: 当前型号允许进行文本诊断，和受理新工具任务的能力分开判断。
+        modelId:
+          $ref: '#/components/schemas/AssistantModelId'
+        modelConfigRevision:
+          $ref: '#/components/schemas/AssistantModelRevision'
+        allowedModels:
+          type: array
+          items:
+            $ref: '#/components/schemas/AssistantModelOption'
+        sessionContext:
+          type: string
+          minLength: 1
+    AssistantModelChange:
+      type: object
+      additionalProperties: false
+      required:
+      - modelId
+      properties:
+        modelId:
+          $ref: '#/components/schemas/AssistantModelId'
+        verifiedTurnId:
+          type: string
+          format: uuid
+          description: 实际改变型号时必填，须为本人当前版本且十分钟内完成的成功候选验证。
+    AssistantModelChangeResult:
+      type: object
+      additionalProperties: false
+      required:
+      - modelId
+      - modelConfigRevision
+      - changed
+      properties:
+        modelId:
+          $ref: '#/components/schemas/AssistantModelId'
+        modelConfigRevision:
+          $ref: '#/components/schemas/AssistantModelRevision'
+        changed:
+          type: boolean
+    AssistantTurnRequest:
+      oneOf:
+      - type: object
+        additionalProperties: false
+        required:
+        - purpose
+        properties:
+          purpose:
+            type: string
+            enum:
+            - MODEL_CHECK
+      - type: object
+        additionalProperties: false
+        required:
+        - purpose
+        - modelId
+        properties:
+          purpose:
+            type: string
+            enum:
+            - CANDIDATE_CHECK
+          modelId:
+            $ref: '#/components/schemas/AssistantModelId'
+    AssistantModelTurn:
+      type: object
+      additionalProperties: false
+      required:
+      - turnId
+      - modelId
+      - modelConfigRevision
+      - status
+      properties:
+        turnId:
+          type: string
+          format: uuid
+        modelId:
+          $ref: '#/components/schemas/AssistantModelId'
+        modelConfigRevision:
+          $ref: '#/components/schemas/AssistantModelRevision'
+        status:
+          type: string
+          enum:
+          - QUEUED
+          - RUNNING
+          - SUCCEEDED
+          - FAILED
+        failureReason:
+          $ref: '#/components/schemas/AssistantFailureReason'
+        verificationExpiresAt:
+          type: string
+          format: date-time
+          description: 本人候选验证成功后可用于启用该型号的最迟时刻（服务端时间）。
+    AssistantGatewayCheck:
+      type: object
+      additionalProperties: false
+      required:
+      - runId
+      - modelId
+      - modelConfigRevision
+      properties:
+        runId:
+          type: string
+          format: uuid
+        modelId:
+          $ref: '#/components/schemas/AssistantModelId'
+        modelConfigRevision:
+          $ref: '#/components/schemas/AssistantModelRevision'
+        purpose:
+          type: string
+          enum:
+          - MODEL_CHECK
+          - CANDIDATE_CHECK
+          description: 缺省为验证当前型号的固定文本。候选验证要求返回指定的原生工具及合法空参数。
+        expectedDeploymentFingerprint:
+          $ref: '#/components/schemas/AssistantDeploymentFingerprint'
+        captureDeployment:
+          type: boolean
+          const: true
+          description: 仅候选验证可以请求实际执行部署的凭据。
+    AssistantGatewayCheckResult:
+      type: object
+      additionalProperties: false
+      required:
+      - runId
+      - modelId
+      - modelConfigRevision
+      - status
+      properties:
+        runId:
+          type: string
+          format: uuid
+        modelId:
+          $ref: '#/components/schemas/AssistantModelId'
+        modelConfigRevision:
+          $ref: '#/components/schemas/AssistantModelRevision'
+        status:
+          type: string
+          enum:
+          - SUCCEEDED
+        deploymentFingerprint:
+          $ref: '#/components/schemas/AssistantDeploymentFingerprint'
     RuntimeRunStatusRequest:
       type: object
       additionalProperties: false
@@ -9093,3 +10290,15 @@ x-revisions:
   - 版本: 1.1.71
     日期: 2026-11-17
     内容: 工作台简报导出支持可选会话前置条件，范围不符时在采样和写审计前拒绝。
+  - 版本: 1.1.72
+    日期: 2026-11-20
+    内容: P017 统一网关增加管理员设置、型号验证受理与查询以及签名执行接口。
+  - 版本: 1.1.73
+    日期: 2026-11-20
+    内容: 增加先验证后启用的型号设置、失败分类与只读派单建议的分步决策。
+  - 版本: 1.1.74
+    日期: 2026-11-20
+    内容: 增加同权限规则查询，为候选验证及消费绑定实际部署，并明确决策许可。
+  - 版本: 1.1.75
+    日期: 2026-11-20
+    内容: 增加已发布知识版本对照、只读受理回执找回与本小区设置的部署绑定状态。

@@ -22,14 +22,14 @@ from agents.repair.nodes import (
 )
 from agents.repair.routing import route_after_context, route_assignment_decision
 from agents.repair.state import RepairState
-from model_gateway.client import ModelGatewayClient
+from model_gateway.client import StructuredGateway
 from tool_client.tools import ToolExecutor
 
 logger = logging.getLogger("repair.graph")
 
 
 def build_repair_graph(
-    model_gateway: ModelGatewayClient,
+    model_gateway: StructuredGateway,
     tool_executor: ToolExecutor,
 ) -> StateGraph[RepairState]:
     """构建维修 Subgraph。

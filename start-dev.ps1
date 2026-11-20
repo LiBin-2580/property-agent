@@ -141,7 +141,7 @@ function Assert-ServicesReady([bool]$RuntimeReady, [bool]$JavaReady) {
 function Invoke-WithoutModelCredentials([scriptblock]$Action) {
     $removedModelCredentials = @{}
     try {
-        foreach ($name in @("DEEPSEEK_API_KEY", "MODEL_GATEWAY_API_KEY")) {
+        foreach ($name in @("DEEPSEEK_API_KEY", "MODEL_GATEWAY_API_KEY", "P017_DEPLOYMENT_PROOF_KEY")) {
             $envPath = "Env:$name"
             if (Test-Path -LiteralPath $envPath) {
                 $removedModelCredentials[$name] = (Get-Item -LiteralPath $envPath).Value
@@ -209,6 +209,7 @@ try {
 # 运行子进程继承环境前剥离业务库和迁移凭据；父进程恢复供 Java 使用。
 $runtimeKeys = @(
     "AGENT_RUNTIME_DATABASE_URL", "AGENT_RUNTIME_PORT",
+    "P017_MODEL_CATALOG_PATH", "P017_UNIFIED_GATEWAY_ENABLED", "P017_DISPATCH_ADVICE_ENABLED", "P017_GATEWAY_RELEASE", "P017_DEPLOYMENT_PROOF_KEY",
     "SERVICE_AUTH_KEY_ACTIVE", "SERVICE_AUTH_KEY_PREVIOUS", "JAVA_TOOL_API_BASE_URL"
 ) + $modelGatewayKeys
 $projectKeys = @()

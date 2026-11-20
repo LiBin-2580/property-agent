@@ -4,6 +4,216 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}/api/v1` | (string & {});
 };
 
+export type StaffAcceptedTurnLocator = {
+    turnId: string;
+};
+
+export type KnowledgeComparisonOption = {
+    id: string;
+    title: string;
+    category: string | null;
+    version: number;
+    publishedAt: string | null;
+};
+
+export type KnowledgeComparisonOptions = {
+    items: Array<KnowledgeComparisonOption>;
+    offset: number;
+    limit: number;
+    total: number;
+};
+
+export type KnowledgeComparisonSource = {
+    id: string;
+    title: string;
+    category: string | null;
+    version: number;
+    publishedAt: string | null;
+    content: string;
+};
+
+export type KnowledgeComparison = {
+    left: KnowledgeComparisonSource;
+    right: KnowledgeComparisonSource;
+    readAt: string;
+    determination: 'MANUAL_CONFIRMATION_REQUIRED';
+};
+
+export type DispatchQueueSnapshot = {
+    hasPendingAssignment: boolean;
+    candidateNames: Array<string>;
+    readAt: string;
+};
+
+/**
+ * 携带服务端部署配置和型号能力的不可逆绑定，只在签名内网传输。
+ */
+export type AssistantDeploymentFingerprint = string;
+
+export type AssistantProfileRequest = {
+    modelId: AssistantModelId;
+    /**
+     * 排空员工任务时必须同时核对该用途的外发许可。
+     */
+    purpose?: 'DISPATCH_ADVICE';
+};
+
+export type AssistantProfileReceipt = {
+    modelId: AssistantModelId;
+    deploymentFingerprint: AssistantDeploymentFingerprint;
+};
+
+export type StaffRuntimeError = {
+    code: string;
+};
+
+export type StaffRuntimeAuthError = {
+    detail: {
+        code: 'UNAUTHENTICATED';
+    };
+};
+
+export type StaffRuntimeValidationError = {
+    detail: Array<{
+        type: string;
+        loc: Array<number | string>;
+        msg: string;
+    }>;
+};
+
+export type AssistantFailureReason = 'MODEL_UNAVAILABLE' | 'ACCESS_CHANGED' | 'PROVIDER_AUTH' | 'RATE_LIMITED' | 'INVALID_MODEL_OUTPUT' | 'RESULT_UNKNOWN' | 'EXPIRED' | 'SERVICE_UNAVAILABLE' | 'POLICY_DENIED' | 'DEPLOYMENT_CHANGED';
+
+export type DispatchAdviceContext = {
+    sessionContext: string;
+    enabled: boolean;
+};
+
+export type DispatchAdviceTurn = {
+    turnId: string;
+    modelId: AssistantModelId;
+    modelConfigRevision: AssistantModelRevision;
+    status: 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED';
+    phase: 'CHECK_PENDING' | 'SELECT_NEXT' | 'DONE';
+    hasPendingAssignment?: boolean;
+    currentHasPendingAssignment?: boolean;
+    candidateNames?: Array<string>;
+    /**
+     * 员工轮次实际执行了候选读取，或执行前因待派队列已清空而跳过。
+     */
+    candidateLookupStatus?: 'READ' | 'SKIPPED_QUEUE_CLEARED';
+    failureReason?: AssistantFailureReason;
+};
+
+export type DispatchDecisionInput = {
+    runId: string;
+    modelId: AssistantModelId;
+    modelConfigRevision: AssistantModelRevision;
+    phase: 'CHECK_PENDING';
+    expectedDeploymentFingerprint?: AssistantDeploymentFingerprint;
+    /**
+     * Java 为该次物理尝试签发的动作边界；不进入供应商消息。
+     */
+    permittedAction?: 'CHECK_PENDING';
+} | {
+    runId: string;
+    modelId: AssistantModelId;
+    modelConfigRevision: AssistantModelRevision;
+    phase: 'SELECT_NEXT';
+    hasPendingAssignment: boolean;
+    expectedDeploymentFingerprint?: AssistantDeploymentFingerprint;
+    /**
+     * Java 为该次物理尝试签发的动作边界；不进入供应商消息。
+     */
+    permittedAction?: 'FINISH' | 'LIST_CANDIDATES';
+};
+
+export type DispatchDecisionReceipt = {
+    runId: string;
+    modelId: AssistantModelId;
+    modelConfigRevision: AssistantModelRevision;
+    action: 'CHECK_PENDING' | 'LIST_CANDIDATES' | 'FINISH';
+};
+
+export type AssistantModelId = string;
+
+export type AssistantModelRevision = number;
+
+export type AssistantModelOption = {
+    modelId: AssistantModelId;
+    displayName: string;
+};
+
+export type AssistantModelSetting = {
+    /**
+     * 当前设置已绑定经验证的 Runtime 部署；不返回内部指纹。
+     */
+    deploymentBound: boolean;
+    /**
+     * 当前型号允许进行文本诊断，和受理新工具任务的能力分开判断。
+     */
+    currentDiagnosticAvailable: boolean;
+    modelId: AssistantModelId;
+    modelConfigRevision: AssistantModelRevision;
+    allowedModels: Array<AssistantModelOption>;
+    sessionContext: string;
+};
+
+export type AssistantModelChange = {
+    modelId: AssistantModelId;
+    /**
+     * 实际改变型号时必填，须为本人当前版本且十分钟内完成的成功候选验证。
+     */
+    verifiedTurnId?: string;
+};
+
+export type AssistantModelChangeResult = {
+    modelId: AssistantModelId;
+    modelConfigRevision: AssistantModelRevision;
+    changed: boolean;
+};
+
+export type AssistantTurnRequest = {
+    purpose: 'MODEL_CHECK';
+} | {
+    purpose: 'CANDIDATE_CHECK';
+    modelId: AssistantModelId;
+};
+
+export type AssistantModelTurn = {
+    turnId: string;
+    modelId: AssistantModelId;
+    modelConfigRevision: AssistantModelRevision;
+    status: 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED';
+    failureReason?: AssistantFailureReason;
+    /**
+     * 本人候选验证成功后可用于启用该型号的最迟时刻（服务端时间）。
+     */
+    verificationExpiresAt?: string;
+};
+
+export type AssistantGatewayCheck = {
+    runId: string;
+    modelId: AssistantModelId;
+    modelConfigRevision: AssistantModelRevision;
+    /**
+     * 缺省为验证当前型号的固定文本。候选验证要求返回指定的原生工具及合法空参数。
+     */
+    purpose?: 'MODEL_CHECK' | 'CANDIDATE_CHECK';
+    expectedDeploymentFingerprint?: AssistantDeploymentFingerprint;
+    /**
+     * 仅候选验证可以请求实际执行部署的凭据。
+     */
+    captureDeployment?: true;
+};
+
+export type AssistantGatewayCheckResult = {
+    runId: string;
+    modelId: AssistantModelId;
+    modelConfigRevision: AssistantModelRevision;
+    status: 'SUCCEEDED';
+    deploymentFingerprint?: AssistantDeploymentFingerprint;
+};
+
 export type RuntimeRunStatusRequest = {
     runId: string;
     tenantId: string;
@@ -2870,6 +3080,16 @@ export type ToolResult = {
 };
 
 /**
+ * 设置 GET 返回的当前登录实例凭证。仅用于绑定页面操作，不能代替 Session 或 CSRF。
+ */
+export type ExpectedStaffSession = string;
+
+/**
+ * 页面打开时读取的设置版本。
+ */
+export type ExpectedModelRevision = AssistantModelRevision;
+
+/**
  * 管理端发送的会话前置条件。将账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色用斜杠连接， 角色之间用逗号连接。与服务端已认证的会话范围不匹配时，在审批相关读取、执行或幂等重放之前返回 403。
  */
 export type ExpectedApprovalScope = string;
@@ -2963,6 +3183,775 @@ export type AuditEventIdParam = string;
 export type AuditExceptionCaseIdParam = string;
 
 export type AgentRunIdParam = string;
+
+export type FindAssistantModelTurnReceiptData = {
+    body?: never;
+    headers?: {
+        /**
+         * 可选的客户端会话前置条件。值由账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色组成， 四段用斜杠分隔，角色之间用逗号分隔。与当前请求的可信身份不一致时，在查询前返回 403。 查询范围始终由服务端认证和授权决定。
+         */
+        'X-Expected-Overview-Scope'?: string;
+    };
+    path: {
+        requestKey: string;
+    };
+    query?: never;
+    url: '/staff-assistant/turn-receipts/{requestKey}';
+};
+
+export type FindAssistantModelTurnReceiptErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type FindAssistantModelTurnReceiptError = FindAssistantModelTurnReceiptErrors[keyof FindAssistantModelTurnReceiptErrors];
+
+export type FindAssistantModelTurnReceiptResponses = {
+    /**
+     * 找回本人已受理的型号验证
+     */
+    200: StaffAcceptedTurnLocator;
+};
+
+export type FindAssistantModelTurnReceiptResponse = FindAssistantModelTurnReceiptResponses[keyof FindAssistantModelTurnReceiptResponses];
+
+export type FindDispatchAdviceReceiptData = {
+    body?: never;
+    headers?: {
+        /**
+         * 可选的客户端会话前置条件。值由账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色组成， 四段用斜杠分隔，角色之间用逗号分隔。与当前请求的可信身份不一致时，在查询前返回 403。 查询范围始终由服务端认证和授权决定。
+         */
+        'X-Expected-Overview-Scope'?: string;
+    };
+    path: {
+        requestKey: string;
+    };
+    query?: never;
+    url: '/staff-assistant/dispatch-advice/turn-receipts/{requestKey}';
+};
+
+export type FindDispatchAdviceReceiptErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type FindDispatchAdviceReceiptError = FindDispatchAdviceReceiptErrors[keyof FindDispatchAdviceReceiptErrors];
+
+export type FindDispatchAdviceReceiptResponses = {
+    /**
+     * 找回本人已受理的派单验证
+     */
+    200: StaffAcceptedTurnLocator;
+};
+
+export type FindDispatchAdviceReceiptResponse = FindDispatchAdviceReceiptResponses[keyof FindDispatchAdviceReceiptResponses];
+
+export type ListKnowledgeComparisonOptionsData = {
+    body?: never;
+    headers?: {
+        /**
+         * 可选的客户端会话前置条件。值由账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色组成， 四段用斜杠分隔，角色之间用逗号分隔。与当前请求的可信身份不一致时，在查询前返回 403。 查询范围始终由服务端认证和授权决定。
+         */
+        'X-Expected-Overview-Scope'?: string;
+    };
+    path?: never;
+    query?: {
+        keyword?: string;
+        offset?: number;
+        limit?: number;
+    };
+    url: '/knowledge/articles/compare-options';
+};
+
+export type ListKnowledgeComparisonOptionsErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListKnowledgeComparisonOptionsError = ListKnowledgeComparisonOptionsErrors[keyof ListKnowledgeComparisonOptionsErrors];
+
+export type ListKnowledgeComparisonOptionsResponses = {
+    /**
+     * 选择本小区已发布制度
+     */
+    200: KnowledgeComparisonOptions;
+};
+
+export type ListKnowledgeComparisonOptionsResponse = ListKnowledgeComparisonOptionsResponses[keyof ListKnowledgeComparisonOptionsResponses];
+
+export type ComparePublishedKnowledgeArticlesData = {
+    body?: never;
+    headers?: {
+        /**
+         * 可选的客户端会话前置条件。值由账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色组成， 四段用斜杠分隔，角色之间用逗号分隔。与当前请求的可信身份不一致时，在查询前返回 403。 查询范围始终由服务端认证和授权决定。
+         */
+        'X-Expected-Overview-Scope'?: string;
+    };
+    path?: never;
+    query: {
+        leftId: string;
+        leftVersion: number;
+        rightId: string;
+        rightVersion: number;
+    };
+    url: '/knowledge/articles/compare';
+};
+
+export type ComparePublishedKnowledgeArticlesErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ComparePublishedKnowledgeArticlesError = ComparePublishedKnowledgeArticlesErrors[keyof ComparePublishedKnowledgeArticlesErrors];
+
+export type ComparePublishedKnowledgeArticlesResponses = {
+    /**
+     * 核对两个已发布版本
+     */
+    200: KnowledgeComparison;
+};
+
+export type ComparePublishedKnowledgeArticlesResponse = ComparePublishedKnowledgeArticlesResponses[keyof ComparePublishedKnowledgeArticlesResponses];
+
+export type GetCurrentDispatchQueueData = {
+    body?: never;
+    headers?: {
+        /**
+         * 可选的客户端会话前置条件。值由账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色组成， 四段用斜杠分隔，角色之间用逗号分隔。与当前请求的可信身份不一致时，在查询前返回 403。 查询范围始终由服务端认证和授权决定。
+         */
+        'X-Expected-Overview-Scope'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/staff-assistant/dispatch-advice/current';
+};
+
+export type GetCurrentDispatchQueueErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    422: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetCurrentDispatchQueueError = GetCurrentDispatchQueueErrors[keyof GetCurrentDispatchQueueErrors];
+
+export type GetCurrentDispatchQueueResponses = {
+    /**
+     * 查询结果与读取时间
+     */
+    200: DispatchQueueSnapshot;
+};
+
+export type GetCurrentDispatchQueueResponse = GetCurrentDispatchQueueResponses[keyof GetCurrentDispatchQueueResponses];
+
+export type GetAssistantDeploymentProfileData = {
+    body: AssistantProfileRequest;
+    path?: never;
+    query?: never;
+    url: '/internal/runtime/staff-assistant/deployment-profile';
+};
+
+export type GetAssistantDeploymentProfileErrors = {
+    /**
+     * 服务签名无效
+     */
+    401: StaffRuntimeAuthError;
+    /**
+     * 调用方或外发用途未获许可
+     */
+    403: StaffRuntimeError;
+    /**
+     * 请求字段未通过校验
+     */
+    422: StaffRuntimeValidationError;
+    /**
+     * 模型输出不合规
+     */
+    502: StaffRuntimeError;
+    /**
+     * 模型、依赖或出站许可不可用，详见安全错误码
+     */
+    503: StaffRuntimeError;
+};
+
+export type GetAssistantDeploymentProfileError = GetAssistantDeploymentProfileErrors[keyof GetAssistantDeploymentProfileErrors];
+
+export type GetAssistantDeploymentProfileResponses = {
+    /**
+     * 当前部署的型号指纹
+     */
+    200: AssistantProfileReceipt;
+};
+
+export type GetAssistantDeploymentProfileResponse = GetAssistantDeploymentProfileResponses[keyof GetAssistantDeploymentProfileResponses];
+
+export type GetDispatchAdviceContextData = {
+    body?: never;
+    headers?: {
+        /**
+         * 可选的客户端会话前置条件。值由账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色组成， 四段用斜杠分隔，角色之间用逗号分隔。与当前请求的可信身份不一致时，在查询前返回 403。 查询范围始终由服务端认证和授权决定。
+         */
+        'X-Expected-Overview-Scope'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/staff-assistant/dispatch-advice/context';
+};
+
+export type GetDispatchAdviceContextErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    422: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetDispatchAdviceContextError = GetDispatchAdviceContextErrors[keyof GetDispatchAdviceContextErrors];
+
+export type GetDispatchAdviceContextResponses = {
+    /**
+     * 查询本次登录的派单建议权限与可用性
+     */
+    200: DispatchAdviceContext;
+};
+
+export type GetDispatchAdviceContextResponse = GetDispatchAdviceContextResponses[keyof GetDispatchAdviceContextResponses];
+
+export type CreateDispatchAdviceTurnData = {
+    body?: never;
+    headers: {
+        /**
+         * 设置 GET 返回的当前登录实例凭证。仅用于绑定页面操作，不能代替 Session 或 CSRF。
+         */
+        'X-Expected-Staff-Session': string;
+        'Idempotency-Key': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/staff-assistant/dispatch-advice/turns';
+};
+
+export type CreateDispatchAdviceTurnErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    422: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type CreateDispatchAdviceTurnError = CreateDispatchAdviceTurnErrors[keyof CreateDispatchAdviceTurnErrors];
+
+export type CreateDispatchAdviceTurnResponses = {
+    /**
+     * 受理有待派工单才查询维修候选的只读任务
+     */
+    202: DispatchAdviceTurn;
+};
+
+export type CreateDispatchAdviceTurnResponse = CreateDispatchAdviceTurnResponses[keyof CreateDispatchAdviceTurnResponses];
+
+export type GetDispatchAdviceTurnData = {
+    body?: never;
+    headers?: {
+        /**
+         * 可选的客户端会话前置条件。值由账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色组成， 四段用斜杠分隔，角色之间用逗号分隔。与当前请求的可信身份不一致时，在查询前返回 403。 查询范围始终由服务端认证和授权决定。
+         */
+        'X-Expected-Overview-Scope'?: string;
+    };
+    path: {
+        turnId: string;
+    };
+    query?: never;
+    url: '/staff-assistant/dispatch-advice/turns/{turnId}';
+};
+
+export type GetDispatchAdviceTurnErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    422: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetDispatchAdviceTurnError = GetDispatchAdviceTurnErrors[keyof GetDispatchAdviceTurnErrors];
+
+export type GetDispatchAdviceTurnResponses = {
+    /**
+     * 读取本人派单建议及当前有权查看的候选
+     */
+    200: DispatchAdviceTurn;
+};
+
+export type GetDispatchAdviceTurnResponse = GetDispatchAdviceTurnResponses[keyof GetDispatchAdviceTurnResponses];
+
+export type DecideDispatchAdviceStepData = {
+    body: DispatchDecisionInput;
+    path?: never;
+    query?: never;
+    url: '/internal/runtime/staff-assistant/dispatch-advice/decision';
+};
+
+export type DecideDispatchAdviceStepErrors = {
+    /**
+     * 服务签名无效
+     */
+    401: StaffRuntimeAuthError;
+    /**
+     * 调用方或外发用途未获许可
+     */
+    403: StaffRuntimeError;
+    /**
+     * 部署与受理时的凭据不一致，本次不外发
+     */
+    409: StaffRuntimeError;
+    /**
+     * 请求字段未通过校验
+     */
+    422: StaffRuntimeValidationError;
+    /**
+     * 模型输出不合规
+     */
+    502: StaffRuntimeError;
+    /**
+     * 模型、依赖或出站许可不可用，详见安全错误码
+     */
+    503: StaffRuntimeError;
+};
+
+export type DecideDispatchAdviceStepError = DecideDispatchAdviceStepErrors[keyof DecideDispatchAdviceStepErrors];
+
+export type DecideDispatchAdviceStepResponses = {
+    /**
+     * 为受理时绑定的派单建议执行一次受约束决策
+     */
+    200: DispatchDecisionReceipt;
+};
+
+export type DecideDispatchAdviceStepResponse = DecideDispatchAdviceStepResponses[keyof DecideDispatchAdviceStepResponses];
+
+export type GetAssistantModelSettingData = {
+    body?: never;
+    headers?: {
+        /**
+         * 可选的客户端会话前置条件。值由账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色组成， 四段用斜杠分隔，角色之间用逗号分隔。与当前请求的可信身份不一致时，在查询前返回 403。 查询范围始终由服务端认证和授权决定。
+         */
+        'X-Expected-Overview-Scope'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/staff-assistant/admin/model-setting';
+};
+
+export type GetAssistantModelSettingErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetAssistantModelSettingError = GetAssistantModelSettingErrors[keyof GetAssistantModelSettingErrors];
+
+export type GetAssistantModelSettingResponses = {
+    /**
+     * 读取本小区助手型号设置成功
+     */
+    200: AssistantModelSetting;
+};
+
+export type GetAssistantModelSettingResponse = GetAssistantModelSettingResponses[keyof GetAssistantModelSettingResponses];
+
+export type UpdateAssistantModelSettingData = {
+    body: AssistantModelChange;
+    headers: {
+        /**
+         * 设置 GET 返回的当前登录实例凭证。仅用于绑定页面操作，不能代替 Session 或 CSRF。
+         */
+        'X-Expected-Staff-Session': string;
+        /**
+         * 页面打开时读取的设置版本。
+         */
+        'X-Expected-Model-Revision': AssistantModelRevision;
+    };
+    path?: never;
+    query?: never;
+    url: '/staff-assistant/admin/model-setting';
+};
+
+export type UpdateAssistantModelSettingErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    422: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type UpdateAssistantModelSettingError = UpdateAssistantModelSettingErrors[keyof UpdateAssistantModelSettingErrors];
+
+export type UpdateAssistantModelSettingResponses = {
+    /**
+     * 更新新受理任务使用的型号成功
+     */
+    200: AssistantModelChangeResult;
+};
+
+export type UpdateAssistantModelSettingResponse = UpdateAssistantModelSettingResponses[keyof UpdateAssistantModelSettingResponses];
+
+export type CreateAssistantModelTurnData = {
+    body: AssistantTurnRequest;
+    headers: {
+        /**
+         * 设置 GET 返回的当前登录实例凭证。仅用于绑定页面操作，不能代替 Session 或 CSRF。
+         */
+        'X-Expected-Staff-Session': string;
+        /**
+         * 幂等键（≤64 字符）；同键同载荷返回首次结果，同键不同载荷 409
+         */
+        'Idempotency-Key': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/staff-assistant/turns';
+};
+
+export type CreateAssistantModelTurnErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    422: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type CreateAssistantModelTurnError = CreateAssistantModelTurnErrors[keyof CreateAssistantModelTurnErrors];
+
+export type CreateAssistantModelTurnResponses = {
+    /**
+     * 受理一次固定内容的型号验证成功
+     */
+    202: AssistantModelTurn;
+};
+
+export type CreateAssistantModelTurnResponse = CreateAssistantModelTurnResponses[keyof CreateAssistantModelTurnResponses];
+
+export type GetAssistantModelTurnData = {
+    body?: never;
+    headers?: {
+        /**
+         * 可选的客户端会话前置条件。值由账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色组成， 四段用斜杠分隔，角色之间用逗号分隔。与当前请求的可信身份不一致时，在查询前返回 403。 查询范围始终由服务端认证和授权决定。
+         */
+        'X-Expected-Overview-Scope'?: string;
+    };
+    path: {
+        turnId: string;
+    };
+    query?: never;
+    url: '/staff-assistant/turns/{turnId}';
+};
+
+export type GetAssistantModelTurnErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetAssistantModelTurnError = GetAssistantModelTurnErrors[keyof GetAssistantModelTurnErrors];
+
+export type GetAssistantModelTurnResponses = {
+    /**
+     * 读取当前账号的型号验证任务成功
+     */
+    200: AssistantModelTurn;
+};
+
+export type GetAssistantModelTurnResponse = GetAssistantModelTurnResponses[keyof GetAssistantModelTurnResponses];
+
+export type ExecuteAssistantModelCheckData = {
+    body: AssistantGatewayCheck;
+    path?: never;
+    query?: never;
+    url: '/internal/runtime/staff-assistant/model-check';
+};
+
+export type ExecuteAssistantModelCheckErrors = {
+    /**
+     * 服务签名无效
+     */
+    401: StaffRuntimeAuthError;
+    /**
+     * 调用方或外发用途未获许可
+     */
+    403: StaffRuntimeError;
+    /**
+     * 部署与受理时的凭据不一致，本次不外发
+     */
+    409: StaffRuntimeError;
+    /**
+     * 请求字段未通过校验
+     */
+    422: StaffRuntimeValidationError;
+    /**
+     * 模型输出不合规
+     */
+    502: StaffRuntimeError;
+    /**
+     * 模型、依赖或出站许可不可用，详见安全错误码
+     */
+    503: StaffRuntimeError;
+};
+
+export type ExecuteAssistantModelCheckError = ExecuteAssistantModelCheckErrors[keyof ExecuteAssistantModelCheckErrors];
+
+export type ExecuteAssistantModelCheckResponses = {
+    /**
+     * 按已受理的绑定执行固定内容的型号验证成功
+     */
+    200: AssistantGatewayCheckResult;
+};
+
+export type ExecuteAssistantModelCheckResponse = ExecuteAssistantModelCheckResponses[keyof ExecuteAssistantModelCheckResponses];
 
 export type InternalLoginData = {
     body: InternalLoginRequest;

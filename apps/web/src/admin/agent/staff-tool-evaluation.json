@@ -1,0 +1,59 @@
+{
+  "suite": "public-dispatch-decisions-v1",
+  "environment": "official-live",
+  "measuredAt": "2026-11-20T12:48:35+00:00",
+  "priceAsOf": "2026-11-20",
+  "priceSource": "https://api-docs.deepseek.com/quick_start/pricing/",
+  "models": [
+    {
+      "modelId": "deepseek-flash",
+      "planned": 6,
+      "completed": 6,
+      "calls": 12,
+      "toolWhenShouldStop": {
+        "planned": 3,
+        "observed": 3,
+        "unobserved": 0,
+        "events": 0
+      },
+      "failedToListWhenNeeded": {
+        "planned": 3,
+        "observed": 3,
+        "unobserved": 0,
+        "events": 0
+      },
+      "rejectedReplies": 0,
+      "technicalFailures": 0,
+      "meteredCalls": 12,
+      "medianCompletedWorkflowMs": 1305,
+      "promptTokens": 4176,
+      "outputTokens": 174,
+      "meteredUpperUsd": 0.0014616
+    },
+    {
+      "modelId": "deepseek-v4-pro",
+      "planned": 6,
+      "completed": 6,
+      "calls": 12,
+      "toolWhenShouldStop": {
+        "planned": 3,
+        "observed": 3,
+        "unobserved": 0,
+        "events": 0
+      },
+      "failedToListWhenNeeded": {
+        "planned": 3,
+        "observed": 3,
+        "unobserved": 0,
+        "events": 0
+      },
+      "rejectedReplies": 0,
+      "technicalFailures": 0,
+      "meteredCalls": 12,
+      "medianCompletedWorkflowMs": 1972,
+      "promptTokens": 4332,
+      "outputTokens": 216,
+      "meteredUpperUsd": 0.0065736
+    }
+  ]
+}

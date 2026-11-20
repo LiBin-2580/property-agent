@@ -12,7 +12,7 @@ from typing import Any
 
 from agents.repair.schemas import AssignmentDecision, WorkOrderDecisionSchemaV1
 from agents.repair.state import RepairState
-from model_gateway.client import ModelGatewayClient
+from model_gateway.client import StructuredGateway
 from tool_client.schemas import (
     AgentAutoAssignRequest,
     AgentClassifyWorkOrderRequest,
@@ -94,7 +94,7 @@ async def query_work_order_context(
 
 async def classify_and_recommend(
     state: RepairState,
-    model_gateway: ModelGatewayClient,
+    model_gateway: StructuredGateway,
 ) -> dict[str, Any]:
     """调用模型进行分类和推荐（wo-v1 Prompt）。
 

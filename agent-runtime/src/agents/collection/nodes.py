@@ -23,7 +23,7 @@ from agents.collection.routing import (
 )
 from agents.collection.schemas import CollectionOutputSchemaV1, DecisionType
 from agents.collection.state import CollectionState
-from model_gateway.client import ModelGatewayClient
+from model_gateway.client import StructuredGateway
 from model_gateway.schemas import ModelMessage, StructuredRequest
 from tool_client.schemas import (
     AgentContextQueryRequest,
@@ -226,7 +226,7 @@ async def query_context(
 
 async def model_identify(
     state: CollectionState,
-    model_gateway: ModelGatewayClient,
+    model_gateway: StructuredGateway,
 ) -> dict[str, Any]:
     """模型识别决策（L2 写，受门禁约束）。"""
     logger.info("model_identify model_call_count=%d", state.get("model_call_count", 0))

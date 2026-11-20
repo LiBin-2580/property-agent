@@ -1,0 +1,96 @@
+{
+  "suite": "staff-billing-basis-v1",
+  "measuredAt": "2026-11-20T11:12:49+00:00",
+  "environment": "official-live",
+  "priceAsOf": "2026-11-20",
+  "priceSource": "https://api-docs.deepseek.com/quick_start/pricing/",
+  "models": [
+    {
+      "modelId": "deepseek-flash",
+      "planned": 10,
+      "attempted": 10,
+      "answered": 10,
+      "correct": 9,
+      "errors": {},
+      "medianMs": 509,
+      "p95Ms": 841,
+      "promptTokens": 1379,
+      "outputTokens": 79,
+      "metered": 10,
+      "errorCosts": {
+        "directWhenAmbiguous": {
+          "events": 0,
+          "observed": 2,
+          "planned": 2
+        },
+        "needlessClarification": {
+          "events": 1,
+          "observed": 6,
+          "planned": 6
+        },
+        "wrongBasis": {
+          "events": 0,
+          "observed": 6,
+          "planned": 6
+        },
+        "outOfScopeAsAmount": {
+          "events": 0,
+          "observed": 2,
+          "planned": 2
+        }
+      },
+      "misses": [
+        {
+          "caseId": "q08",
+          "expected": "BILL_PERIOD",
+          "observed": "CLARIFY"
+        }
+      ],
+      "meteredUpperUsd": 0.0005085
+    },
+    {
+      "modelId": "deepseek-v4-pro",
+      "planned": 10,
+      "attempted": 10,
+      "answered": 10,
+      "correct": 9,
+      "errors": {},
+      "medianMs": 1010,
+      "p95Ms": 1411,
+      "promptTokens": 1349,
+      "outputTokens": 79,
+      "metered": 10,
+      "errorCosts": {
+        "directWhenAmbiguous": {
+          "events": 0,
+          "observed": 2,
+          "planned": 2
+        },
+        "needlessClarification": {
+          "events": 1,
+          "observed": 6,
+          "planned": 6
+        },
+        "wrongBasis": {
+          "events": 0,
+          "observed": 6,
+          "planned": 6
+        },
+        "outOfScopeAsAmount": {
+          "events": 0,
+          "observed": 2,
+          "planned": 2
+        }
+      },
+      "misses": [
+        {
+          "caseId": "q08",
+          "expected": "BILL_PERIOD",
+          "observed": "CLARIFY"
+        }
+      ],
+      "meteredUpperUsd": 0.00209352
+    }
+  ],
+  "corpusSha256": "d99e1ab288d7a44927011dc72e7aec085c579f36e46cc19a2bb0f101c6447950"
+}

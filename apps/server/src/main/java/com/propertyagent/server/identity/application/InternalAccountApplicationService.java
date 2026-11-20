@@ -109,6 +109,16 @@ public class InternalAccountApplicationService
         return accountRepository.findDisplayNames(tenantId, accountIds.stream().distinct().toList());
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> findActiveRolesInScope(UUID tenantId, UUID communityId, UUID accountId) {
+        return accountRepository.findById(tenantId, accountId)
+                .filter(account -> communityId.equals(account.getCommunityId())
+                        && InternalAccount.STATUS_ACTIVE.equals(account.getStatus()))
+                .map(account -> accountRepository.findEffectiveRoles(tenantId, account.getId()))
+                .orElseGet(List::of);
+    }
+
     /**
      * P016-B02-C05 转派资格：同 Tenant/Community 下 ACTIVE 且具有 ROLE-001 的内部账号。
      *

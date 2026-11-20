@@ -72,6 +72,12 @@ const routes: RouteRecordRaw[] = [
         meta: { roles: ['ROLE-001'] },
       },
       {
+        path: 'knowledge/compare',
+        name: 'admin-knowledge-compare',
+        component: () => import('@/admin/knowledge/KnowledgeComparePage.vue'),
+        meta: { roles: ['ROLE-001', 'ROLE-002', 'ROLE-003'] },
+      },
+      {
         path: 'knowledge',
         name: 'admin-knowledge',
         component: () => import('@/admin/knowledge/KnowledgeBasePage.vue'),
@@ -88,6 +94,24 @@ const routes: RouteRecordRaw[] = [
         name: 'admin-conversation-detail',
         component: () => import('@/admin/customerservice/ConversationDetailPage.vue'),
         meta: { roles: ['ROLE-001', 'ROLE-002'] },
+      },
+      {
+        path: 'staff-assistant/dispatch-advice',
+        name: 'admin-dispatch-advice',
+        component: () => import('@/admin/agent/CurrentDispatchQueuePage.vue'),
+        meta: { roles: ['ROLE-001', 'ROLE-002'] },
+      },
+      {
+        path: 'staff-assistant/dispatch-advice/verification',
+        name: 'admin-dispatch-advice-verification',
+        component: () => import('@/admin/agent/DispatchAdvicePage.vue'),
+        meta: { roles: ['ROLE-001', 'ROLE-002'] },
+      },
+      {
+        path: 'staff-assistant/model-settings',
+        name: 'admin-assistant-model-settings',
+        component: () => import('@/admin/agent/AssistantModelSettingsPage.vue'),
+        meta: { roles: ['ROLE-001'] },
       },
       {
         path: 'agent-controls',
