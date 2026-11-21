@@ -2,6 +2,7 @@ package com.propertyagent.server.billing;
 
 import io.minio.MinioClient;
 import com.propertyagent.server.billing.api.StaffUnpaidQuery;
+import com.propertyagent.server.billing.api.StaffBillDrilldownQuery;
 import com.propertyagent.server.shared.TenantContext;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -85,6 +86,7 @@ class BillingArrearsStatsIntegrationTest {
     @Autowired ObjectMapper objectMapper;
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired StaffUnpaidQuery staffUnpaid;
+    @Autowired StaffBillDrilldownQuery drill;
     @Autowired PlatformTransactionManager transactions;
     @MockitoBean MinioClient minioClient;
 
@@ -115,6 +117,76 @@ class BillingArrearsStatsIntegrationTest {
     // ── 1. listArrears with all filters ──────────────────────────────────────
 
     @Test
+    void drilldownKeepsTheSourceFilterAndVerifiesTheSelectedBindingAndBillVersion() {
+        UUID secondUnit = addPrimaryUnit("2-202", PRIMARY_OWNER);
+        UUID otherUnit = addPrimaryUnit("3-303", SECONDARY_OWNER);
+        seed.update("UPDATE owner_contact SET name='同名' WHERE tenant_id=?", TENANT);
+        insertConfirmedBill("M01", 120, "2026-03-01", "2026-03-31", "PROPERTY_FEE", "2026-03-31");
+        seed.update("UPDATE bill SET paid_amount=20, unpaid_amount=100, status='PARTIALLY_PAID' WHERE no='M01'");
+        UUID target = insertConfirmedBillToUnit("M02",secondUnit,60,"2026-03-01","2026-03-31","PROPERTY_FEE","2026-04-15");
+        insertConfirmedBillToUnit("M03",otherUnit,80,"2026-03-01","2026-03-31","PROPERTY_FEE","2026-04-05");
+        insertConfirmedBillToUnit("A01",secondUnit,46,"2026-04-01","2026-04-30","PROPERTY_FEE","2026-04-03");
+        insertConfirmedBillToUnit("K01",secondUnit,37,"2026-03-01","2026-03-31","PARKING_FEE","2026-04-01");
+        var month = java.time.YearMonth.of(2026,3);
+        var date = LocalDate.of(2026,4,20);
+        var tx = new TransactionTemplate(transactions);
+        tx.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        tx.setReadOnly(true);
+        TenantContext.set(new TenantContext(TENANT, COMMUNITY, UUID.randomUUID()));
+        try {
+            var selected = tx.execute(s -> {
+                var first = drill.payers(month,date,null,0,1);
+                var second = drill.payers(month,date,null,1,1);
+                assertEquals(2, first.total());
+                assertEquals("同名", first.items().get(0).name());
+                assertEquals("同名", second.items().get(0).name());
+                assertEquals(PRIMARY_OWNER, first.items().get(0).id());
+                assertEquals(SECONDARY_OWNER, second.items().get(0).id());
+                assertEquals("1-101", first.items().get(0).unitHint());
+                assertEquals("160.00", first.items().get(0).amount());
+                var page = drill.choices(month,date,null,PRIMARY_OWNER,1,1);
+                assertEquals(2, page.total());
+                var chosen = page.items().get(0);
+                assertEquals(target, chosen.id());
+                assertEquals("M02", chosen.no());
+                assertEquals("60.00", chosen.amount());
+                assertEquals("0.00", chosen.paidAmount());
+                assertEquals("60.00", chosen.unpaidAmount());
+                var overdue = drill.choices(month,date,15,PRIMARY_OWNER,0,10);
+                assertEquals(1, overdue.total());
+                assertEquals("M01", overdue.items().get(0).no());
+                assertEquals("100.00", overdue.items().get(0).unpaidAmount());
+                assertEquals(0, drill.choices(month,date,null,PRIMARY_OWNER,20,1).items().size());
+                org.junit.jupiter.api.Assertions.assertTrue(drill.matches(month,date,null,PRIMARY_OWNER,target,0,chosen.bindingId()));
+                org.junit.jupiter.api.Assertions.assertFalse(drill.matches(month,date,15,PRIMARY_OWNER,target,0,chosen.bindingId()));
+                org.junit.jupiter.api.Assertions.assertFalse(drill.matches(month,date,null,SECONDARY_OWNER,target,0,chosen.bindingId()));
+                return chosen;
+            });
+            assertNotNull(selected);
+            seed.update("UPDATE property_owner_binding SET effective_to=CURRENT_DATE WHERE id=?", selected.bindingId());
+            seed.update("INSERT INTO property_owner_binding(id,tenant_id,community_id,unit_id,owner_account_id,is_primary_payer,effective_from) VALUES(?,?,?,?,?,true,CURRENT_DATE)",
+                    UUID.randomUUID(), TENANT, COMMUNITY, secondUnit, PRIMARY_OWNER);
+            org.junit.jupiter.api.Assertions.assertEquals(Boolean.FALSE, tx.execute(s ->
+                    drill.matches(month,date,null,PRIMARY_OWNER,target,0,selected.bindingId())));
+            var fresh = tx.execute(s -> drill.choices(month,date,null,PRIMARY_OWNER,1,1).items().get(0));
+            seed.update("UPDATE bill SET version=version+1 WHERE id=?", target);
+            org.junit.jupiter.api.Assertions.assertEquals(Boolean.FALSE, tx.execute(s ->
+                    drill.matches(month,date,null,PRIMARY_OWNER,target,fresh.version(),fresh.bindingId())));
+        } finally {
+            TenantContext.clear();
+        }
+    }
+
+    private UUID addPrimaryUnit(String name, UUID owner) {
+        UUID id = UUID.randomUUID();
+        seed.update("INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area) SELECT ?, tenant_id,community_id,building_id,?,80 FROM property_unit WHERE id=?",
+                id, name, UNIT);
+        seed.update("INSERT INTO property_owner_binding(id,tenant_id,community_id,unit_id,owner_account_id,is_primary_payer,effective_from) VALUES(?,?,?,?,?,true,CURRENT_DATE)",
+                UUID.randomUUID(), TENANT, COMMUNITY, id, owner);
+        return id;
+    }
+
+    @Test
     void staffChatTotalsIncludeFutureDueAndAllBillsBeyondTheDisplayedNumbers() {
         // Overlapping periods on the same unit exercise both complete totals and cross-bill deduplication.
         seed.update("""
@@ -138,6 +210,14 @@ class BillingArrearsStatsIntegrationTest {
             assertEquals(1, all.people());
             assertEquals("202.00", all.amount());
             assertEquals(100, all.billNos().size());
+            var lastPage = transaction.execute(tx -> drill.choices(month, date, null, PRIMARY_OWNER, 100, 10));
+            assertNotNull(lastPage);
+            assertEquals(101, lastPage.total());
+            assertEquals(1, lastPage.items().size());
+            var groups = transaction.execute(tx -> drill.payers(month, date, null, 0, 10));
+            assertNotNull(groups);
+            assertEquals(101, groups.items().get(0).bills());
+            assertEquals("202.00", groups.items().get(0).amount());
             var late = transaction.execute(tx -> staffUnpaid.read(month, date, 15));
             assertNotNull(late);
             assertEquals(100, late.bills());

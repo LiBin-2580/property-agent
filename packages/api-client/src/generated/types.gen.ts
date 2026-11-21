@@ -179,6 +179,61 @@ export type AssistantTurnRequest = {
     modelId: AssistantModelId;
 };
 
+export type StaffPayerPageRequest = {
+    offset: number;
+    limit: number;
+};
+
+export type StaffPayerBillsRequest = {
+    payerGroupRef: string;
+    offset: number;
+    limit: number;
+};
+
+export type StaffBillSelectionRequest = {
+    billChoiceRef: string;
+};
+
+export type StaffPayerItem = {
+    payerGroupRef: string;
+    payerName: string;
+    unitHint: string;
+    bills: number;
+    amount: string;
+};
+
+export type StaffPayerBillItem = {
+    billChoiceRef: string;
+    no: string | null;
+    unitName: string;
+    periodStart: string;
+    periodEnd: string;
+    dueDate: string;
+    status: string;
+    amount: string;
+    paidAmount: string;
+    unpaidAmount: string;
+};
+
+export type StaffPayerPage = {
+    items: Array<StaffPayerItem>;
+    total: number;
+    offset: number;
+    limit: number;
+};
+
+export type StaffPayerBillPage = {
+    items: Array<StaffPayerBillItem>;
+    total: number;
+    offset: number;
+    limit: number;
+};
+
+export type StaffBillSelection = {
+    billId: string;
+    version: string;
+};
+
 export type StaffFinanceChatContext = {
     sessionContext: string;
     canQuery: boolean;
@@ -3157,6 +3212,11 @@ export type ExpectedModelRevision = AssistantModelRevision;
 export type ExpectedApprovalScope = string;
 
 /**
+ * 对账单选择请求必须同时绑定页面身份范围和具体登录实例。
+ */
+export type RequiredFinanceDrilldownScope = string;
+
+/**
  * 可选的客户端会话前置条件。值由账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色组成， 四段用斜杠分隔，角色之间用逗号分隔。与当前请求的可信身份不一致时，在查询前返回 403。 查询范围始终由服务端认证和授权决定。
  */
 export type ExpectedOverviewScope = string;
@@ -3462,6 +3522,189 @@ export type ComparePublishedKnowledgeArticlesResponses = {
 };
 
 export type ComparePublishedKnowledgeArticlesResponse = ComparePublishedKnowledgeArticlesResponses[keyof ComparePublishedKnowledgeArticlesResponses];
+
+export type ListStaffFinancePayersData = {
+    body: StaffPayerPageRequest;
+    headers: {
+        /**
+         * 设置 GET 返回的当前登录实例凭证。仅用于绑定页面操作，不能代替 Session 或 CSRF。
+         */
+        'X-Expected-Staff-Session': string;
+        /**
+         * 对账单选择请求必须同时绑定页面身份范围和具体登录实例。
+         */
+        'X-Expected-Overview-Scope': string;
+    };
+    path: {
+        turnId: string;
+    };
+    query?: never;
+    url: '/staff-assistant/finance-chat/turns/{turnId}/payers';
+};
+
+export type ListStaffFinancePayersErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    422: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListStaffFinancePayersError = ListStaffFinancePayersErrors[keyof ListStaffFinancePayersErrors];
+
+export type ListStaffFinancePayersResponses = {
+    /**
+     * 按原账期和门槛列出已识别责任人
+     */
+    200: StaffPayerPage;
+};
+
+export type ListStaffFinancePayersResponse = ListStaffFinancePayersResponses[keyof ListStaffFinancePayersResponses];
+
+export type ListStaffFinancePayerBillsData = {
+    body: StaffPayerBillsRequest;
+    headers: {
+        /**
+         * 设置 GET 返回的当前登录实例凭证。仅用于绑定页面操作，不能代替 Session 或 CSRF。
+         */
+        'X-Expected-Staff-Session': string;
+        /**
+         * 对账单选择请求必须同时绑定页面身份范围和具体登录实例。
+         */
+        'X-Expected-Overview-Scope': string;
+    };
+    path: {
+        turnId: string;
+    };
+    query?: never;
+    url: '/staff-assistant/finance-chat/turns/{turnId}/payer-bills';
+};
+
+export type ListStaffFinancePayerBillsErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    422: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListStaffFinancePayerBillsError = ListStaffFinancePayerBillsErrors[keyof ListStaffFinancePayerBillsErrors];
+
+export type ListStaffFinancePayerBillsResponses = {
+    /**
+     * 列出当前责任人符合原轮筛选的账单
+     */
+    200: StaffPayerBillPage;
+};
+
+export type ListStaffFinancePayerBillsResponse = ListStaffFinancePayerBillsResponses[keyof ListStaffFinancePayerBillsResponses];
+
+export type ResolveStaffFinanceBillData = {
+    body: StaffBillSelectionRequest;
+    headers: {
+        /**
+         * 设置 GET 返回的当前登录实例凭证。仅用于绑定页面操作，不能代替 Session 或 CSRF。
+         */
+        'X-Expected-Staff-Session': string;
+        /**
+         * 对账单选择请求必须同时绑定页面身份范围和具体登录实例。
+         */
+        'X-Expected-Overview-Scope': string;
+    };
+    path: {
+        turnId: string;
+    };
+    query?: never;
+    url: '/staff-assistant/finance-chat/turns/{turnId}/bill-selection';
+};
+
+export type ResolveStaffFinanceBillErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    422: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ResolveStaffFinanceBillError = ResolveStaffFinanceBillErrors[keyof ResolveStaffFinanceBillErrors];
+
+export type ResolveStaffFinanceBillResponses = {
+    /**
+     * 核对选中账单的权限、绑定和版本以打开业务详情
+     */
+    200: StaffBillSelection;
+};
+
+export type ResolveStaffFinanceBillResponse = ResolveStaffFinanceBillResponses[keyof ResolveStaffFinanceBillResponses];
 
 export type GetStaffFinanceChatContextData = {
     body?: never;

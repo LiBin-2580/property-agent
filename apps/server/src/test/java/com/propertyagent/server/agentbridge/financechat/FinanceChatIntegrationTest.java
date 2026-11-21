@@ -6,6 +6,7 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.propertyagent.server.billing.api.StaffBillDrilldownQuery;
 import com.propertyagent.server.billing.api.StaffUnpaidQuery;
 
 import jakarta.servlet.http.Cookie;
@@ -80,6 +81,7 @@ class FinanceChatIntegrationTest {
     @Autowired FinanceChatService chat;
     @MockitoBean FinanceChatInterpreter interpreter;
     @MockitoBean StaffUnpaidQuery billing;
+    @MockitoBean StaffBillDrilldownQuery drill;
     @Autowired ObjectMapper json;
     @Autowired PasswordEncoder encoder;
     JdbcTemplate root;
@@ -198,6 +200,187 @@ class FinanceChatIntegrationTest {
                 "0.00",
                 bills == 2 ? List.of("M01", "M03") : List.of("M01", "M02", "M03"),
                 Instant.now());
+    }
+
+    private JsonNode drill(
+            Actor actor, String role, String turn, String action, String payload, int http)
+            throws Exception {
+        var response =
+                web.perform(
+                                post(BASE + "/turns/" + turn + "/" + action)
+                                        .with(actor.auth())
+                                        .header("X-Expected-Staff-Session", actor.token())
+                                        .header(
+                                                "X-Expected-Overview-Scope",
+                                                actor.id()
+                                                        + "/"
+                                                        + TENANT
+                                                        + "/"
+                                                        + COMMUNITY
+                                                        + "/"
+                                                        + role)
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(payload))
+                        .andExpect(status().is(http))
+                        .andReturn()
+                        .getResponse();
+        if (http == 200) assertTrue(response.getHeader("Cache-Control").contains("no-store"));
+        return json.readTree(response.getContentAsByteArray());
+    }
+
+    @Test
+    void drilldownUsesTheChosenTurnAndRechecksTheExactBillAndPrimaryBinding() throws Exception {
+        var finance = login("ROLE-003");
+        interpretMarch();
+        when(billing.read(any(), any(), isNull())).thenReturn(sample(3));
+        when(billing.read(any(), any(), eq(15))).thenReturn(sample(2));
+        UUID payer = UUID.randomUUID(), bill = UUID.randomUUID(), binding = UUID.randomUUID();
+        String initial = postTurn(finance, UUID.randomUUID(), MARCH, 200).get("turnId").asString();
+        String follow =
+                postTurn(
+                                finance,
+                                UUID.randomUUID(),
+                                json.writeValueAsString(
+                                        Map.of(
+                                                "mode",
+                                                "ASK",
+                                                "sourceTurnId",
+                                                initial,
+                                                "question",
+                                                "逾期满15天")),
+                                200)
+                        .get("turnId")
+                        .asString();
+        var month = java.time.YearMonth.of(2026, 3);
+        when(drill.payers(eq(month), any(), isNull(), eq(0), eq(20)))
+                .thenReturn(
+                        new StaffBillDrilldownQuery.Page<>(
+                                List.of(
+                                        new StaffBillDrilldownQuery.Payer(
+                                                payer, "张三", "U01", 2, "160.00")),
+                                1));
+        when(drill.payers(eq(month), any(), eq(15), eq(0), eq(20)))
+                .thenReturn(
+                        new StaffBillDrilldownQuery.Page<>(
+                                List.of(
+                                        new StaffBillDrilldownQuery.Payer(
+                                                payer, "张三", "U01", 1, "100.00")),
+                                1));
+        String page = "{\"offset\":0,\"limit\":20}";
+        var first = drill(finance, "ROLE-003", initial, "payers", page, 200).get("items").get(0);
+        var second = drill(finance, "ROLE-003", follow, "payers", page, 200).get("items").get(0);
+        assertEquals("160.00", first.get("amount").asString());
+        assertEquals("100.00", second.get("amount").asString());
+        assertEquals("U01", first.get("unitHint").asString());
+        assertFalse(first.toString().contains(payer.toString()));
+        String group =
+                json.writeValueAsString(
+                        Map.of(
+                                "offset",
+                                0,
+                                "limit",
+                                20,
+                                "payerGroupRef",
+                                first.get("payerGroupRef").asString()));
+        drill(finance, "ROLE-003", follow, "payer-bills", group, 409);
+        var csr = login("ROLE-002");
+        var other = login("ROLE-003");
+        drill(csr, "ROLE-002", initial, "payers", page, 404);
+        drill(other, "ROLE-003", initial, "payer-bills", group, 404);
+
+        when(drill.choices(eq(month), any(), isNull(), eq(payer), eq(0), eq(20)))
+                .thenReturn(
+                        new StaffBillDrilldownQuery.Page<>(
+                                List.of(
+                                        new StaffBillDrilldownQuery.Choice(
+                                                bill,
+                                                7,
+                                                binding,
+                                                "M02",
+                                                "U02",
+                                                month.atDay(1),
+                                                month.atEndOfMonth(),
+                                                month.plusMonths(1).atDay(15),
+                                                "CONFIRMED_UNPAID",
+                                                "60.00",
+                                                "0.00",
+                                                "60.00")),
+                                1));
+        var chosen =
+                drill(finance, "ROLE-003", initial, "payer-bills", group, 200).get("items").get(0);
+        assertEquals("M02", chosen.get("no").asString());
+        assertEquals("60.00", chosen.get("unpaidAmount").asString());
+        assertFalse(chosen.toString().contains(bill.toString()));
+        String selection =
+                json.writeValueAsString(
+                        Map.of("billChoiceRef", chosen.get("billChoiceRef").asString()));
+        when(drill.matches(eq(month), any(), isNull(), eq(payer), eq(bill), eq(7L), eq(binding)))
+                .thenReturn(true, false);
+        var resolved = drill(finance, "ROLE-003", initial, "bill-selection", selection, 200);
+        assertEquals(bill.toString(), resolved.get("billId").asString());
+        assertEquals("7", resolved.get("version").asString());
+        assertFalse(
+                drill(finance, "ROLE-003", initial, "bill-selection", selection, 409)
+                        .has("billId"));
+        drill(finance, "ROLE-003", follow, "bill-selection", selection, 409);
+        drill(csr, "ROLE-002", initial, "bill-selection", selection, 404);
+        verify(drill, times(2))
+                .matches(eq(month), any(), isNull(), eq(payer), eq(bill), eq(7L), eq(binding));
+    }
+
+    @Test
+    void hiddenOrInvalidDrilldownNeverReadsOrReleasesMoney() throws Exception {
+        var finance = login("ROLE-003");
+        when(interpreter.interpret(anyString()))
+                .thenReturn(new FinanceChatInterpreter.Intent("CLARIFY", null, null, null));
+        var clarification =
+                postTurn(finance, UUID.randomUUID(), MARCH, 200).get("turnId").asString();
+        String page = "{\"offset\":0,\"limit\":20}";
+        drill(finance, "ROLE-003", clarification, "payers", page, 409);
+        for (String invalid :
+                List.of(
+                        "{\"offset\":0,\"limit\":101}",
+                        "{\"limit\":1}",
+                        "{\"offset\":-1,\"limit\":1}",
+                        "{\"offset\":0,\"limit\":1,\"asOfDate\":\"2026-01-01\"}",
+                        "{\"offset\":0,\"offset\":1,\"limit\":1}"))
+            drill(finance, "ROLE-003", clarification, "payers", invalid, 422);
+        web.perform(
+                        post(BASE + "/turns/" + clarification + "/payers")
+                                .with(finance.auth())
+                                .header("X-Expected-Staff-Session", "old-session")
+                                .header(
+                                        "X-Expected-Overview-Scope",
+                                        finance.id() + "/" + TENANT + "/" + COMMUNITY + "/ROLE-003")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(page))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(drill);
+        interpretMarch();
+        when(billing.read(any(), any(), isNull())).thenReturn(sample(3));
+        var turn = postTurn(finance, UUID.randomUUID(), MARCH, 200).get("turnId").asString();
+        doThrow(new org.springframework.dao.QueryTimeoutException("private synthetic detail"))
+                .when(drill)
+                .payers(any(), any(), isNull(), eq(0), eq(20));
+        var outage = drill(finance, "ROLE-003", turn, "payers", page, 503);
+        assertFalse(outage.has("items"));
+        assertFalse(outage.toString().contains("private synthetic detail"));
+        doAnswer(
+                        call -> {
+                            root.update(
+                                    "UPDATE role_assignment SET effective_to=now() WHERE"
+                                            + " account_id=?",
+                                    finance.id());
+                            return new StaffBillDrilldownQuery.Page<>(
+                                    List.of(
+                                            new StaffBillDrilldownQuery.Payer(
+                                                    UUID.randomUUID(), "张三", "U01", 1, "100.00")),
+                                    1);
+                        })
+                .when(drill)
+                .payers(any(), any(), isNull(), eq(0), eq(20));
+        var denied = drill(finance, "ROLE-003", turn, "payers", page, 403);
+        assertFalse(denied.has("items"));
     }
 
     @Test
@@ -459,7 +642,7 @@ EXECUTE FUNCTION test_fail_finance_chat_audit()
                 community);
         root.update(
                 "INSERT INTO role_assignment(id,account_id,tenant_id,role)"
-                    + " VALUES(?,?,?,'ROLE-003')",
+                        + " VALUES(?,?,?,'ROLE-003')",
                 UUID.randomUUID(),
                 actor,
                 tenant);
@@ -510,7 +693,7 @@ EXECUTE FUNCTION test_fail_finance_chat_audit()
                 0,
                 root.queryForObject(
                         "SELECT count(*) FROM audit_event WHERE actor_id=? AND action LIKE"
-                            + " 'FINANCE_CHAT_%'",
+                                + " 'FINANCE_CHAT_%'",
                         Integer.class, actor));
         verifyNoInteractions(interpreter, billing);
     }

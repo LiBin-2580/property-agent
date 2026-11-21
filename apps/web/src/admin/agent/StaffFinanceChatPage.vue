@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
 import { useStaffFinanceChat } from './useStaffFinanceChat'
+import FinancePayerBills from './FinancePayerBills.vue'
 
 const {
   entries, draft, verified, enabled, canQuery, busy, alert, receiptState, pendingKey, canAsk,
-  ask, retry, recover, abandon, refresh, startNew,
+  ask, retry, recover, abandon, refresh, startNew, drillAccess,
 } = useStaffFinanceChat()
 const timeline = ref<InstanceType<typeof window.HTMLElement>>()
 const input = ref<InstanceType<typeof window.HTMLTextAreaElement>>()
@@ -77,6 +78,10 @@ watch(() => [entries.value.length, entries.value[entries.value.length - 1]?.turn
                     汇总包含全部 {{ entry.turn.result.bills }} 张账单，编号仅展示本次返回的 {{ entry.turn.result.billNos.length }} 个。
                   </p>
                   <p class="meta">读取时间 {{ formatter.format(new Date(entry.turn.result.readAt)) }}（上海）</p>
+                  <FinancePayerBills
+                    v-if="entry.turn.result.people && drillAccess" :turn-id="entry.turn.turnId"
+                    :access="drillAccess" @revalidate="refresh"
+                  />
                 </template>
                 <template v-else-if="entry.turn.status === 'FAILED'">
                   <p class="failed">{{ entry.turn.message || '本次读取失败，尚未取得结果。' }}</p>

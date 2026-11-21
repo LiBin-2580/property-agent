@@ -17,6 +17,9 @@ public interface BillingPropertyQueryService {
     /** Current primary owner account per requested unit, within the caller's scoped transaction. */
     Map<UUID, UUID> primaryPayers(UUID tenantId, Collection<UUID> unitIds);
 
+    /** Unit to current primary binding row, restricted to the specified payer. */
+    Map<UUID, UUID> primaryBindingIds(UUID tenantId, Collection<UUID> unitIds, UUID payerId);
+
     /** 返回指定业主账号当前有效绑定的房屋。 */
     List<OwnerUnitAccess> listOwnerUnits(UUID tenantId, UUID ownerAccountId);
 

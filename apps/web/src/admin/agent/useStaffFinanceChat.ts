@@ -32,6 +32,8 @@ export function useStaffFinanceChat() {
   let lifecycle = new window.AbortController()
   let focused = true
   let timer: number | undefined
+  const drillAccess = computed(() => verified.value && canQuery.value
+    ? { scope: scope.value, session } : undefined)
 
   function storageKey() { return 'finance-chat:pending:' + scope.value }
   function savePending(key: string) {
@@ -241,6 +243,6 @@ export function useStaffFinanceChat() {
     suspend()
     clearConversation()
   })
-  return { entries, draft, verified, enabled, canQuery, busy, alert, receiptState, pendingKey, canAsk,
+  return { entries, draft, verified, enabled, canQuery, busy, alert, receiptState, pendingKey, canAsk, drillAccess,
     ask, retry, recover, abandon, refresh, startNew }
 }

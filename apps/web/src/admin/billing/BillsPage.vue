@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   cancelBill, createPaymentAdjustment, getBill, listBills, listUnits, registerPayment,
@@ -7,6 +7,8 @@ import {
   type BillStatus, type FeeType, type PaymentSummary, type UnitResponse,
 } from '@property-agent/api-client'
 import { useAuthStore } from '@/stores/auth'
+import { staffSessionScope } from '@/shared/api/sessionScope'
+import { readSelectedBill, resolveBill, takeBillSelection, type FinanceBillSelection } from '@/admin/agent/financeBillNavigation'
 import { errorMessage, isStateOrVersionConflict, isUserCancellation } from '@/shared/api/errors'
 import { centsToMoney, moneyToCents } from '@/shared/money'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
@@ -21,7 +23,8 @@ import {
 } from './billingLogic'
 
 const auth = useAuthStore()
-const canFinance = auth.hasAnyRole(['ROLE-003'])
+const canFinance = computed(() => auth.hasAnyRole(['ROLE-003']))
+const staffScope = computed(() => auth.user ? staffSessionScope(auth.user) : '')
 const loading = ref(false)
 const items = ref<BillResponse[]>([])
 const payableBills = ref<BillResponse[]>([])
@@ -31,6 +34,14 @@ const page = ref(1)
 const query = reactive({ feeType: '', status: '', unitId: '', periodStart: '', periodEnd: '', limit: 20 })
 const detailVisible = ref(false)
 const detail = ref<BillDetailResponse | null>(null)
+let handoff = takeBillSelection()
+const chatOrigin = Boolean(handoff)
+const fromChat = ref(false)
+const selectionError = ref('')
+let chatSelection: FinanceBillSelection | undefined
+let chatRequest: InstanceType<typeof window.AbortController> | undefined
+let selectionTimer: number | undefined
+let detailRead = 0
 const billDetailTab = ref('overview')
 const paymentVisible = ref(false)
 const payment = reactive({ amount: 0, paidAt: '', method: 'BANK_TRANSFER', reference: '', note: '', allocations: [] as Array<{billId:string;amount:number}> })
@@ -118,8 +129,12 @@ function resetFilters() {
   load()
 }
 async function openDetail(row: BillResponse) {
+  clearChatSelection()
+  selectionError.value = ''
+  const generation = ++detailRead
   try {
     const { data } = await getBill({ path: { billId: row.id } })
+    if (generation !== detailRead) return
     detail.value = data || null
     billDetailTab.value = 'overview'
     detailVisible.value = true
@@ -128,18 +143,24 @@ async function openDetail(row: BillResponse) {
   }
 }
 async function refreshBill(billId?: string) {
+  if (fromChat.value) return
+  const generation = ++detailRead
   await load()
-  if (!billId) return
+  if (!billId || generation !== detailRead) return
   try {
     const { data } = await getBill({ path: { billId } })
+    if (generation !== detailRead) return
     detail.value = data || null
     detailVisible.value = Boolean(data)
   } catch {
+    if (generation !== detailRead) return
     detail.value = null
     detailVisible.value = false
   }
 }
 async function openPayment(row?: BillResponse) {
+  if (fromChat.value && (!row || row === detail.value)) return
+  clearChatSelection()
   const target = row || detail.value
   if (!target) return
   try {
@@ -188,6 +209,7 @@ async function submitPayment() {
   }
 }
 function openAdjustment(paymentId:string) {
+  if (fromChat.value) return
   Object.assign(adjustment, { paymentId, type: 'REVERSAL', amount: 0, reason: '' })
   adjustmentSubmissionKey.value = ''
   adjustmentSubmissionFingerprint.value = ''
@@ -220,9 +242,9 @@ async function submitAdjustment() {
     adjustmentSubmitting.value = false
   }
 }
-const canCancelDetail=computed(()=>calcCanCancelDetail(detail.value, canFinance))
+const canCancelDetail=computed(()=>!fromChat.value && calcCanCancelDetail(detail.value, canFinance.value))
 async function doCancel(row:BillResponse) {
-  if (cancelSubmitting.value) return
+  if (fromChat.value || cancelSubmitting.value) return
   cancelSubmitting.value = true
   try {
     const { value } = await ElMessageBox.prompt('请输入取消原因', '取消账单', { inputValidator: (input) => !!input.trim() || '请输入原因' })
@@ -239,15 +261,90 @@ async function doCancel(row:BillResponse) {
   }
 }
 const asBill=(row:unknown)=>row as BillResponse
-onMounted(()=>{load();loadUnits().catch(err=>ElMessage.error(errorMessage(err,'加载房屋列表失败')))})
+function clearChatSelection(message = '') {
+  if (!chatSelection) return
+  chatSelection = undefined
+  chatRequest?.abort()
+  chatRequest = undefined
+  window.clearInterval(selectionTimer)
+  fromChat.value = false
+  detail.value = null
+  detailVisible.value = false
+  selectionError.value = message
+}
+
+async function openChatSelection(target: FinanceBillSelection) {
+  detailRead++
+  chatSelection = target
+  fromChat.value = true
+  if (target.scope !== staffScope.value || document.visibilityState === 'hidden' || !document.hasFocus()) {
+    clearChatSelection('当前会话已变更，请返回工作对话重新选择账单。')
+    return
+  }
+  const request = chatRequest = new window.AbortController()
+  try {
+    const selected = await readSelectedBill(target, request.signal)
+    if (request.signal.aborted || target.scope !== staffScope.value) return
+    detail.value = selected
+    billDetailTab.value = 'overview'
+    detailVisible.value = true
+    let checking = false
+    selectionTimer = window.setInterval(async () => {
+      if (checking || request.signal.aborted) return
+      checking = true
+      try {
+        const fresh = await resolveBill(target, request.signal)
+        if (!request.signal.aborted && (fresh.billId !== selected.id || fresh.version !== selected.version)) {
+          clearChatSelection('账单已变更，请返回工作对话重新选择。')
+        }
+      } catch {
+        if (!request.signal.aborted) clearChatSelection('暂时无法核对这张账单，请返回工作对话重新选择。')
+      } finally { checking = false }
+    }, 20000)
+  } catch {
+    if (!request.signal.aborted) clearChatSelection('暂时无法打开这张账单，请返回工作对话重新选择。')
+  }
+}
+function suspendChat() { clearChatSelection('请返回工作对话重新选择账单。') }
+function chatVisibility() { if (document.visibilityState === 'hidden') suspendChat() }
+watch(staffScope, () => { detailRead++; suspendChat() }, {flush:'sync'})
+watch(detailVisible, visible => { if (!visible) clearChatSelection() }, {flush:'sync'})
+onMounted(() => {
+  window.addEventListener('blur', suspendChat)
+  window.addEventListener('pagehide', suspendChat)
+  document.addEventListener('visibilitychange', chatVisibility)
+  if (handoff?.selection) {
+    const selected = handoff.selection
+    handoff = undefined
+    void openChatSelection(selected)
+  } else if (chatOrigin) {
+    selectionError.value = '本次账单查看已取消，请返回工作对话重新选择。'
+  } else {
+    void load()
+    void loadUnits().catch(err=>ElMessage.error(errorMessage(err,'加载房屋列表失败')))
+  }
+})
+onUnmounted(() => {
+  detailRead++
+  clearChatSelection()
+  window.removeEventListener('blur', suspendChat)
+  window.removeEventListener('pagehide', suspendChat)
+  document.removeEventListener('visibilitychange', chatVisibility)
+})
 </script>
 
 <template>
   <section class="bills-page">
-    <header><p class="page-path">收费管理 / 账单与缴费</p><h1>账单与缴费</h1><p>管理账单、缴费记录和支付状态；线下收款与更正轨迹在此留痕。</p></header>
-    <PrototypeStatGrid :items="summaryStats" />
-    <BillTrendPanel />
-    <div class="bills-workspace">
+    <header><p class="page-path">收费管理 / 账单与缴费</p><h1>账单与缴费</h1><p v-if="!chatOrigin">管理账单、缴费记录和支付状态；线下收款与更正轨迹在此留痕。</p></header>
+    <section v-if="chatOrigin" aria-label="工作对话账单">
+      <p v-if="fromChat && !detailVisible" role="status">正在核对选中的账单…</p>
+      <p v-else-if="selectionError" role="alert">{{ selectionError }}</p>
+      <p v-else-if="!detailVisible">本次账单查看已关闭。</p>
+      <RouterLink to="/admin/assistant/chat">返回工作对话</RouterLink>
+    </section>
+    <PrototypeStatGrid v-if="!chatOrigin" :items="summaryStats" />
+    <BillTrendPanel v-if="!chatOrigin" />
+    <div v-if="!chatOrigin" class="bills-workspace">
       <section class="bills-panel" aria-label="账单与缴费记录">
         <div class="panel-heading"><h2>账单列表</h2><span>当前筛选共 {{ total }} 条</span></div>
         <div class="bill-status-summary" aria-label="本页缴费状态">
@@ -283,7 +380,7 @@ onMounted(()=>{load();loadUnits().catch(err=>ElMessage.error(errorMessage(err,'�
               <el-tag v-if="detail.disputeId" type="danger">关联服务争议</el-tag>
             </div>
           </div>
-          <div class="bill-detail-actions">
+          <div v-if="!fromChat" class="bill-detail-actions">
             <el-button v-if="canFinance && ['CONFIRMED_UNPAID', 'PARTIALLY_PAID'].includes(detail.status)" type="primary" @click="openPayment(detail)">登记缴费</el-button>
             <el-button v-if="canCancelDetail" type="danger" plain :loading="cancelSubmitting" :disabled="cancelSubmitting" @click="doCancel(detail)">取消账单</el-button>
           </div>
@@ -329,7 +426,7 @@ onMounted(()=>{load();loadUnits().catch(err=>ElMessage.error(errorMessage(err,'�
                 <el-table-column label="收款总额" width="140"><template #default="{ row }">¥ {{ row.amount }}</template></el-table-column>
                 <el-table-column label="凭据" min-width="160"><template #default="{ row }">{{ row.reference || '—' }}</template></el-table-column>
                 <el-table-column label="本账单入账" min-width="160"><template #default="{ row }">{{ paymentAllocationForBill(row as PaymentSummary) }}</template></el-table-column>
-                <el-table-column label="操作" width="130"><template #default="{ row }"><el-button v-if="canFinance" link type="primary" @click="openAdjustment(row.id)">冲销/更正</el-button><span v-else>—</span></template></el-table-column>
+                <el-table-column label="操作" width="130"><template #default="{ row }"><el-button v-if="canFinance && !fromChat" link type="primary" @click="openAdjustment(row.id)">冲销/更正</el-button><span v-else>—</span></template></el-table-column>
               </el-table>
             </section>
           </el-tab-pane>

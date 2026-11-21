@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.62
+version: 1.1.63
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -263,6 +263,8 @@ related_documents:
 型号候选验证与显式启用 → getAssistantModelSetting / createAssistantModelTurn / getAssistantModelTurn / updateAssistantModelSetting → executeAssistantModelCheck。只读派单建议 → getDispatchAdviceContext / createDispatchAdviceTurn / getDispatchAdviceTurn → decideDispatchAdviceStep。验收覆盖两步工具决策、绑定、恢复、读写权限、前端结果与安全失败提示；定向与全量证据记录在 P017 活跃计划。
 
 直接查询由 getCurrentDispatchQueue 提供。候选提升关联 getAssistantDeploymentProfile 与发送端绑定。规则/AI/原页面重放见 tests/dispatch_benchmark，第二个语义消费者与型号评测见 tests/agent_eval/README-staff.md。
+
+T02 从聊天选择账单 → listStaffFinancePayers / listStaffFinancePayerBills / resolveStaffFinanceBill / getBill；数据库筛选见 BillingArrearsStatsIntegrationTest，身份与引用见 FinanceChatIntegrationTest、FinanceDrilldownRefsTest，页面见 p017-finance-drilldown.spec.ts。
 
 T03 工作对话 → submitStaffFinanceChatTurn、getStaffFinanceChatContext、getStaffFinanceChatTurn、findStaffFinanceChatReceipt、interpretStaffFinanceChat；验收由 FinanceChat HTTP 测试、BillingArrearsStatsIntegrationTest、test_staff_finance_intent.py 及 p017-finance-chat.spec.ts 覆盖。
 

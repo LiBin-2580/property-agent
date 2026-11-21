@@ -20,7 +20,7 @@ record FinanceChatCommand(String mode, String question, UUID source) {
                     .build()
                     .reader();
 
-    static FinanceChatCommand parse(String raw) {
+    static JsonNode object(String raw) {
         if (raw == null || raw.length() > 4096) throw invalid();
         JsonNode body;
         try {
@@ -29,6 +29,11 @@ record FinanceChatCommand(String mode, String question, UUID source) {
             throw invalid();
         }
         if (body == null || !body.isObject()) throw invalid();
+        return body;
+    }
+
+    static FinanceChatCommand parse(String raw) {
+        var body = object(raw);
         String mode = text(body, "mode");
         if ("RETRY".equals(mode) && body.size() == 2) {
             return new FinanceChatCommand(mode, null, uuid(text(body, "retryOfTurnId")));
@@ -42,7 +47,7 @@ record FinanceChatCommand(String mode, String question, UUID source) {
         return new FinanceChatCommand(mode, question, source);
     }
 
-    private static String text(JsonNode body, String key) {
+    static String text(JsonNode body, String key) {
         if (!body.path(key).isTextual()) throw invalid();
         return body.path(key).asString();
     }
