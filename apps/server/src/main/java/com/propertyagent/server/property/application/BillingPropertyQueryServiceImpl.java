@@ -21,6 +21,13 @@ import java.util.stream.Collectors;
 @Service
 public class BillingPropertyQueryServiceImpl implements BillingPropertyQueryService {
 
+    @Override
+    public Map<UUID, UUID> primaryPayers(UUID tenantId, Collection<UUID> unitIds) {
+        if (unitIds.isEmpty()) return Map.of();
+        return bindingMapper.selectPrimaryPayers(tenantId, unitIds).stream().collect(
+                Collectors.toMap(PropertyOwnerBinding::getUnitId, PropertyOwnerBinding::getOwnerAccountId));
+    }
+
     private final PropertyUnitMapper unitMapper;
     private final PropertyBindingMapper bindingMapper;
     private final OwnerAccountQueryService ownerAccountQueryService;

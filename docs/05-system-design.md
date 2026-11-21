@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.1.43
+version: 1.1.44
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-11-20
+last_updated: 2026-11-21
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - V1 系统架构、模块边界与依赖方向
@@ -814,6 +814,8 @@ Blocking：
 已顺手修正不改变既有架构决策的表述问题：技术栈表补齐 Agent Runtime 与 Agent HTTP 行的"（已确认）"标注；架构图中明确任务、事件与 Outbox 表位于 `property_app` 内。独立 Review 未发现新增 Blocking，本文档满足转为 `Active` 的条件。
 
 ## P017 模型网关与受理
+
+工作对话的 T03 路径通过受签名的内部调用在 Python Runtime 本地识别已登记问法；没有外部模型发包。Java 从登录态查当前有效能力，在同一可重复读事务内按真实账单和物业绑定标识计算人数与未收。提交前受理键防重；成功提交后重新鉴权再返回财务数。原有逾期清单继续按既有业务定义筛选。
 
 Java 与 Python 读取同一份型号能力目录。受理用共享锁固定型号，管理员启用通过检查的候选时用排他锁。统一网关开启时，三条既有业务图及助手通过共同的协议适配器和 HTTP 传输；旧 DTO 在入口转换，原重试预算、默认型号及输出校验继续适用。探针和业务工具各自验证本用途所需的能力。
 

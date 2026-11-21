@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.61
+version: 1.1.62
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-11-20
+last_updated: 2026-11-21
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
@@ -263,6 +263,8 @@ related_documents:
 型号候选验证与显式启用 → getAssistantModelSetting / createAssistantModelTurn / getAssistantModelTurn / updateAssistantModelSetting → executeAssistantModelCheck。只读派单建议 → getDispatchAdviceContext / createDispatchAdviceTurn / getDispatchAdviceTurn → decideDispatchAdviceStep。验收覆盖两步工具决策、绑定、恢复、读写权限、前端结果与安全失败提示；定向与全量证据记录在 P017 活跃计划。
 
 直接查询由 getCurrentDispatchQueue 提供。候选提升关联 getAssistantDeploymentProfile 与发送端绑定。规则/AI/原页面重放见 tests/dispatch_benchmark，第二个语义消费者与型号评测见 tests/agent_eval/README-staff.md。
+
+T03 工作对话 → submitStaffFinanceChatTurn、getStaffFinanceChatContext、getStaffFinanceChatTurn、findStaffFinanceChatReceipt、interpretStaffFinanceChat；验收由 FinanceChat HTTP 测试、BillingArrearsStatsIntegrationTest、test_staff_finance_intent.py 及 p017-finance-chat.spec.ts 覆盖。
 
 制度对照 → listKnowledgeComparisonOptions / comparePublishedKnowledgeArticles。受理响应丢失 → findAssistantModelTurnReceipt / findDispatchAdviceReceipt，仅本人读原回执。错误代价与工具选择按 tests/agent_eval 中两项任务分别验证。
 

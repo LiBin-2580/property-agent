@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.63
+version: 1.4.64
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-11-20
+last_updated: 2026-11-21
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - Definition of Done 与质量门禁
@@ -467,6 +467,8 @@ AgentControl 的客服 Agent PAUSED 覆盖全部目标 cohort 是 D26 的预期�
 2026 年 8 月 7 日，Claude Code 受李彬委托代曾旭辉执行独立 Review，检查范围包括：73 个 `FR` 与 35 个 `AC` 全覆盖、14 个 `NFR` 三处一致、矩阵引用的 51 个 `TEST` 编号与 §21 索引双向一致、API operationId 与 `ENTITY/STATE`/`AGENT`/工具引用有效、无留空、测试层级与 System Design/Domain Model/Agent Spec 无冲突、未发现虚构验证命令、Blocking 状态合理、元数据合规。未发现新增 Blocking 或非争议一致性问题，本文档满足转为 `Active` 的条件。
 
 ## P017 型号切换与两步员工任务验收
+
+T03 用财务和客服实际登录：检查同一责任人多套房、未来到期的未缴、恰好满 15 天、跨日重试保留原口径但重读余额、客服无法取得原轮及拒绝响应无数据。幂等重放只给回执，并核对审计随事务成功或回滚。
 
 使用同一任务和有／无待派两组合成数据，核对真实受控 HTTP 发出的两次决定、模型及观察。第一步后切换设置，旧轮第二步仍用原型号，新轮按新设置。验证已确认决定的恢复、未知发送不重发、工具参数拒绝、双域 RLS、撤权、候选凭据过期／跨人／旧版拒绝及审计。隔离环境完成浏览器到供应商替身的走查，真实供应商能力按部署记录。
 

@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 领域模型
 status: Active
-version: 1.1.31
+version: 1.1.32
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-11-20
+last_updated: 2026-11-21
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 领域实体、关系与术语
@@ -362,6 +362,8 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 - [x] 独立 Review 完成，Blocking 为零。
 
 ## 员工助手型号、受理与决策
+
+V42 保存员工财务对话的原轮引用、幂等键、规范化条件和完成状态。轮次归属包含租户、小区及具体员工。数据库读取故障可形成可重试的失败轮；重试沿用原轮统计日和筛选，读取最新余额与绑定。轮次元数据保留 30 天，原话、人员名单、账单号与金额不进入该表。
 
 `assistant_model_setting` 按双域持有当前型号。诊断、候选预验证和员工任务均将用途、型号及设置版本固定在本人 `assistant_turn`；候选验证记录携带拟验证型号及当前版本，不写设置。切换需要本人同域的有效成功验证回执；同值保存不递增版本。
 

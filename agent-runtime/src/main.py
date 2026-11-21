@@ -35,6 +35,7 @@ from model_gateway.settings import ModelGatewaySettings
 from runtime.routes import router as runtime_router
 from runtime.service import RuntimeService
 from runtime.staff_dispatch_advice import router as staff_advice_router
+from runtime.staff_finance_chat import router as staff_finance_chat_router
 from runtime.staff_model_check import router as staff_check_router
 from service_auth.dependencies import require_service_auth
 from service_auth.verifier import ServiceAuthVerifier
@@ -216,6 +217,9 @@ def create_app(auth_verifier: ServiceAuthVerifier | None = None) -> FastAPI:
     app.include_router(runtime_router, dependencies=[Depends(require_service_auth(verifier))])
     app.include_router(staff_check_router, dependencies=[Depends(require_service_auth(verifier))])
     app.include_router(staff_advice_router, dependencies=[Depends(require_service_auth(verifier))])
+    app.include_router(
+        staff_finance_chat_router, dependencies=[Depends(require_service_auth(verifier))]
+    )
 
     return app
 

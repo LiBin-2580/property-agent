@@ -96,6 +96,12 @@ const routes: RouteRecordRaw[] = [
         meta: { roles: ['ROLE-001', 'ROLE-002'] },
       },
       {
+          path: 'assistant/chat',
+          name: 'admin-assistant-chat',
+          component: () => import('@/admin/agent/StaffFinanceChatPage.vue'),
+          meta: { roles: ['ROLE-001', 'ROLE-002', 'ROLE-003'] },
+        },
+        {
         path: 'staff-assistant/dispatch-advice',
         name: 'admin-dispatch-advice',
         component: () => import('@/admin/agent/CurrentDispatchQueuePage.vue'),

@@ -1,13 +1,13 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.75
+  version: 1.1.76
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-11-20
+  last_updated: 2026-11-21
   last_reviewed: 2026-10-04
   source_of_truth_for:
     - HTTP API 字段与协议
@@ -22,7 +22,7 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.75
+  version: 1.1.76
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -325,6 +325,107 @@ paths:
           $ref: '#/components/responses/ProblemResponse'
         '503':
           $ref: '#/components/responses/InfrastructureUnavailableResponse'
+  /staff-assistant/finance-chat/context:
+    get:
+      operationId: getStaffFinanceChatContext
+      summary: 核对当前工作对话会话与财务读取权限
+      tags: [staff-assistant]
+      security:
+      - sessionAuth: []
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      parameters:
+      - {$ref: '#/components/parameters/ExpectedOverviewScope'}
+      responses:
+        '200':
+          description: 核对当前工作对话会话与财务读取权限
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffFinanceChatContext'}
+        '400': {$ref: '#/components/responses/ProblemResponse'}
+        '401': {$ref: '#/components/responses/ProblemResponse'}
+        '403': {$ref: '#/components/responses/ProblemResponse'}
+        '404': {$ref: '#/components/responses/ProblemResponse'}
+        '409': {$ref: '#/components/responses/ProblemResponse'}
+        '503': {$ref: '#/components/responses/InfrastructureUnavailableResponse'}
+  /staff-assistant/finance-chat/turns:
+    post:
+      operationId: submitStaffFinanceChatTurn
+      summary: 受理财务提问、续问或基于原条件显式重试
+      description: 仅经理及财务可执行。客服可进入对话，原会话归属不可见返回 404，本人受限财务操作返回 403。相同幂等键重放只返回状态；原次财务明细不持久保存。
+      tags: [staff-assistant]
+      security:
+      - sessionAuth: []
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      parameters:
+      - {$ref: '#/components/parameters/ExpectedStaffSession'}
+      - {$ref: '#/components/parameters/ExpectedOverviewScope'}
+      - {$ref: '#/components/parameters/IdempotencyKeyParam'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StaffFinanceChatCommand'}
+      responses:
+        '200':
+          description: 受理财务提问、续问或基于原条件显式重试
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffFinanceChatTurn'}
+        '400': {$ref: '#/components/responses/ProblemResponse'}
+        '401': {$ref: '#/components/responses/ProblemResponse'}
+        '403': {$ref: '#/components/responses/ProblemResponse'}
+        '404': {$ref: '#/components/responses/ProblemResponse'}
+        '409': {$ref: '#/components/responses/ProblemResponse'}
+        '422': {$ref: '#/components/responses/ProblemResponse'}
+        '503': {$ref: '#/components/responses/InfrastructureUnavailableResponse'}
+  /staff-assistant/finance-chat/turns/{turnId}:
+    get:
+      operationId: getStaffFinanceChatTurn
+      summary: 查看本人轮次状态（不重放财务数据）
+      tags: [staff-assistant]
+      security:
+      - sessionAuth: []
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      parameters:
+      - {name: turnId, in: path, required: true, schema: {type: string, format: uuid}}
+      - {$ref: '#/components/parameters/ExpectedOverviewScope'}
+      responses:
+        '200':
+          description: 查看本人轮次状态（不重放财务数据）
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffFinanceChatTurn'}
+        '400': {$ref: '#/components/responses/ProblemResponse'}
+        '401': {$ref: '#/components/responses/ProblemResponse'}
+        '403': {$ref: '#/components/responses/ProblemResponse'}
+        '404': {$ref: '#/components/responses/ProblemResponse'}
+        '409': {$ref: '#/components/responses/ProblemResponse'}
+        '422': {$ref: '#/components/responses/ProblemResponse'}
+        '503': {$ref: '#/components/responses/InfrastructureUnavailableResponse'}
+  /staff-assistant/finance-chat/turn-receipts/{requestKey}:
+    get:
+      operationId: findStaffFinanceChatReceipt
+      summary: 按本人原受理键找回轮次
+      tags: [staff-assistant]
+      security:
+      - sessionAuth: []
+      x-roles: [ROLE-001, ROLE-002, ROLE-003]
+      parameters:
+      - {name: requestKey, in: path, required: true, schema: {type: string, format: uuid}}
+      - {$ref: '#/components/parameters/ExpectedOverviewScope'}
+      responses:
+        '200':
+          description: 按本人原受理键找回轮次
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffFinanceChatReceipt'}
+        '400': {$ref: '#/components/responses/ProblemResponse'}
+        '401': {$ref: '#/components/responses/ProblemResponse'}
+        '403': {$ref: '#/components/responses/ProblemResponse'}
+        '404': {$ref: '#/components/responses/ProblemResponse'}
+        '409': {$ref: '#/components/responses/ProblemResponse'}
+        '422': {$ref: '#/components/responses/ProblemResponse'}
+        '503': {$ref: '#/components/responses/InfrastructureUnavailableResponse'}
   /staff-assistant/dispatch-advice/current:
     get:
       operationId: getCurrentDispatchQueue
@@ -360,6 +461,40 @@ paths:
         '503':
           $ref: '#/components/responses/InfrastructureUnavailableResponse'
       description: 仅限当前小区经理／客服。一次只读事务，无需模型或外发授权。无待派工单时返回空名单。
+  /internal/runtime/staff-assistant/finance-intent:
+    post:
+      operationId: interpretStaffFinanceChat
+      summary: 本地解析财务问题并选择已登记的只读动作
+      tags: [agent-runtime]
+      security:
+      - serviceAuth: []
+      x-internal: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StaffFinanceQuestion'}
+      responses:
+        '200':
+          description: 本地解析财务问题并选择已登记的只读动作
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffFinanceIntent'}
+        '401':
+          description: 服务签名无效
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffRuntimeAuthError'}
+        '403':
+          description: 调用服务未获得授权
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffRuntimeError'}
+        '422':
+          description: 输入字段不符合要求
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffRuntimeValidationError'}
   /internal/runtime/staff-assistant/deployment-profile:
     post:
       operationId: getAssistantDeploymentProfile
@@ -6831,6 +6966,76 @@ components:
             - CANDIDATE_CHECK
           modelId:
             $ref: '#/components/schemas/AssistantModelId'
+    StaffFinanceChatContext:
+      type: object
+      required: [sessionContext, canQuery, enabled]
+      properties:
+        sessionContext: {type: string}
+        canQuery: {type: boolean}
+        enabled: {type: boolean, description: 当前小区是否显式开启了财务工作对话。}
+    StaffFinanceQuestion:
+      type: object
+      additionalProperties: false
+      required: [question]
+      properties:
+        question: {type: string, minLength: 1, maxLength: 300}
+    StaffFinanceIntent:
+      type: object
+      required: [kind]
+      properties:
+        kind: {type: string, enum: [UNPAID, OVERDUE, CLARIFY]}
+        year: {type: [integer, 'null']}
+        month: {type: [integer, 'null']}
+        days: {type: [integer, 'null']}
+    StaffFinanceChatCommand:
+      oneOf:
+      - type: object
+        additionalProperties: false
+        required: [mode, question]
+        properties:
+          mode: {type: string, const: ASK}
+          question: {type: string, minLength: 1, maxLength: 300}
+          sourceTurnId: {type: string, format: uuid}
+      - type: object
+        additionalProperties: false
+        required: [mode, retryOfTurnId]
+        properties:
+          mode: {type: string, const: RETRY}
+          retryOfTurnId: {type: string, format: uuid}
+    StaffFinanceChatReceipt:
+      type: object
+      required: [turnId]
+      properties:
+        turnId: {type: string, format: uuid}
+    StaffFinanceChatFilters:
+      type: object
+      required: [period, feeType, asOfDate]
+      properties:
+        period: {type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'}
+        feeType: {type: string, enum: [PROPERTY_FEE]}
+        asOfDate: {type: string, format: date}
+        minArrearsDays: {type: [integer, 'null'], minimum: 1, maximum: 3650}
+    StaffFinanceChatResult:
+      type: object
+      required: [people, bills, amount, unassignedBills, unassignedAmount, billNos, readAt]
+      properties:
+        people: {type: integer, minimum: 0}
+        bills: {type: integer, minimum: 0}
+        amount: {type: string}
+        unassignedBills: {type: integer, minimum: 0}
+        unassignedAmount: {type: string}
+        billNos: {type: array, maxItems: 100, items: {type: string}, description: 抽取前一百个已记录的账单编号；汇总按完整匹配集合统计。}
+        readAt: {type: string, format: date-time}
+    StaffFinanceChatTurn:
+      type: object
+      required: [turnId, status, canRetry]
+      properties:
+        turnId: {type: string, format: uuid}
+        status: {type: string, enum: [SUCCEEDED, FAILED, CLARIFY]}
+        canRetry: {type: boolean}
+        filters: {$ref: '#/components/schemas/StaffFinanceChatFilters'}
+        result: {$ref: '#/components/schemas/StaffFinanceChatResult'}
+        message: {type: string}
     AssistantModelTurn:
       type: object
       additionalProperties: false
@@ -10302,3 +10507,6 @@ x-revisions:
   - 版本: 1.1.75
     日期: 2026-11-20
     内容: 增加已发布知识版本对照、只读受理回执找回与本小区设置的部署绑定状态。
+  - 版本: 1.1.76
+    日期: 2026-11-21
+    内容: 工作对话支持未缴人数、原口径追问和显式重试，定义仅本人可查的回执及本地意图接口。

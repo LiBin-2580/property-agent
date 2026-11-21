@@ -71,6 +71,7 @@ public class SecurityConfig {
                         .requestMatchers(ANONYMOUS_WHITELIST).permitAll()
                         // 内部账号管理仅限 ROLE-001（契约 admin-accounts 全部端点 x-roles）
                         .requestMatchers("/api/v1/admin/accounts/**").hasAuthority("ROLE-001")
+                        .requestMatchers("/api/v1/staff-assistant/finance-chat/**").hasAnyAuthority("ROLE-001","ROLE-002","ROLE-003")
                         .requestMatchers("/api/v1/staff-assistant/dispatch-advice/**").hasAnyAuthority("ROLE-001","ROLE-002")
                         .requestMatchers("/api/v1/staff-assistant/**").hasAuthority("ROLE-001")
                         // 内部账号会话端点角色门禁（BR-007 收口，假设 2：M2-1 遗留

@@ -1,6 +1,11 @@
 package com.propertyagent.server.billing;
 
 import io.minio.MinioClient;
+import com.propertyagent.server.billing.api.StaffUnpaidQuery;
+import com.propertyagent.server.shared.TenantContext;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -79,6 +84,8 @@ class BillingArrearsStatsIntegrationTest {
     @Autowired MockMvc mockMvc;
     @Autowired ObjectMapper objectMapper;
     @Autowired PasswordEncoder passwordEncoder;
+    @Autowired StaffUnpaidQuery staffUnpaid;
+    @Autowired PlatformTransactionManager transactions;
     @MockitoBean MinioClient minioClient;
 
     private final JdbcTemplate seed = new JdbcTemplate(new DriverManagerDataSource(
@@ -106,6 +113,45 @@ class BillingArrearsStatsIntegrationTest {
     }
 
     // ── 1. listArrears with all filters ──────────────────────────────────────
+
+    @Test
+    void staffChatTotalsIncludeFutureDueAndAllBillsBeyondTheDisplayedNumbers() {
+        // Overlapping periods on the same unit exercise both complete totals and cross-bill deduplication.
+        seed.update("""
+                INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,
+                    unpaid_amount,period_start,period_end,due_date,status)
+                SELECT gen_random_uuid(),?,?,?,'T03-'||i,'PROPERTY_FEE',3.00,1.00,2.00,
+                    DATE '2026-03-01'-i,DATE '2026-03-31',
+                    CASE WHEN i=0 THEN DATE '2026-04-21' ELSE DATE '2026-04-05' END,'PARTIALLY_PAID'
+                FROM generate_series(0,100) i
+                """, TENANT, COMMUNITY, UNIT);
+        var transaction = new TransactionTemplate(transactions);
+        transaction.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        transaction.setReadOnly(true);
+        var month = java.time.YearMonth.of(2026, 3);
+        var date = LocalDate.of(2026, 4, 20);
+        TenantContext.set(new TenantContext(TENANT, COMMUNITY, UUID.randomUUID()));
+        try {
+            var all = transaction.execute(tx -> staffUnpaid.read(month, date, null));
+            assertNotNull(all);
+            assertEquals(101, all.bills());
+            assertEquals(1, all.people());
+            assertEquals("202.00", all.amount());
+            assertEquals(100, all.billNos().size());
+            var late = transaction.execute(tx -> staffUnpaid.read(month, date, 15));
+            assertNotNull(late);
+            assertEquals(100, late.bills());
+            assertEquals("200.00", late.amount());
+            seed.update("UPDATE property_owner_binding SET effective_to=CURRENT_DATE WHERE unit_id=? AND is_primary_payer", UNIT);
+            var unassigned = transaction.execute(tx -> staffUnpaid.read(month, date, 15));
+            assertNotNull(unassigned);
+            assertEquals(0, unassigned.people());
+            assertEquals(100, unassigned.unassignedBills());
+            assertEquals("200.00", unassigned.unassignedAmount());
+        } finally {
+            TenantContext.clear();
+        }
+    }
 
     @Test
     void listArrearsFiltersByFeeTypeUnitIdPeriodAndMinArrearsDays() throws Exception {
