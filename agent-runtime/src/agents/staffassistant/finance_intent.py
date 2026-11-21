@@ -1,4 +1,4 @@
-"""Identify registered staff finance reads without contacting a provider."""
+"""Retired T03 rule baseline. Its historical tests remain; T04 work chat uses the query loop."""
 
 import re
 import unicodedata

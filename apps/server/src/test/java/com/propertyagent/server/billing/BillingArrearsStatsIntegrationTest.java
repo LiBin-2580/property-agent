@@ -87,6 +87,8 @@ class BillingArrearsStatsIntegrationTest {
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired StaffUnpaidQuery staffUnpaid;
     @Autowired StaffBillDrilldownQuery drill;
+    @Autowired com.propertyagent.server.billing.api.StaffLoopBillingQuery loopBilling;
+    @Autowired com.propertyagent.server.collection.api.StaffCollectionTaskQuery loopTasks;
     @Autowired PlatformTransactionManager transactions;
     @MockitoBean MinioClient minioClient;
 
@@ -115,6 +117,35 @@ class BillingArrearsStatsIntegrationTest {
     }
 
     // ── 1. listArrears with all filters ──────────────────────────────────────
+
+    @Test
+    void staffLoopResolvesBusinessNumbersAndReadsOnlyMatchingTasksAndRegisteredReceipts() {
+        var first = insertConfirmedBill("LOOP-1", 70, "2026-03-01", "2026-03-31", "PROPERTY_FEE", "2026-04-05");
+        var other = insertConfirmedBill("LOOP-2", 30, "2026-04-01", "2026-04-30", "PROPERTY_FEE", "2026-04-15");
+        seed.update("INSERT INTO collection_task(tenant_id,community_id,bill_id,unit_id,owner_account_id,status) VALUES(?,?,?,?,?,'ACTIVE')",
+                TENANT, COMMUNITY, first, UNIT, PRIMARY_OWNER);
+        trendPayment("20.00","2026-03-31T15:59:59Z","CASH");
+        trendPayment("39.00","2026-03-31T16:00:00Z","CASH");
+        var tx=new TransactionTemplate(transactions);
+        tx.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        tx.setReadOnly(true);
+        TenantContext.set(new TenantContext(TENANT, COMMUNITY, UUID.randomUUID()));
+        try {
+            tx.executeWithoutResult(s -> {
+                var march=java.time.YearMonth.of(2026,3);
+                var unpaid=loopBilling.unpaid(march, LocalDate.of(2026,4,20),15);
+                assertEquals(1,unpaid.totals().bills());
+                assertEquals("LOOP-1",unpaid.items().get(0).billNo());
+                assertEquals("70.00",unpaid.items().get(0).unpaidAmount());
+                assertEquals(java.util.List.of(first),loopBilling.idsForNumbers(java.util.List.of("LOOP-1")));
+                assertEquals("LOOP-2",loopBilling.numbers(java.util.List.of(other)).get(other));
+                assertEquals("20.00",loopBilling.receipts(march).netAmount());
+                assertEquals(1,loopTasks.list(java.util.List.of(first),"ACTIVE").total());
+                assertEquals(0,loopTasks.list(java.util.List.of(other),null).total());
+                assertEquals(0,loopTasks.list(java.util.List.of(),null).total());
+            });
+        } finally {TenantContext.clear();}
+    }
 
     @Test
     void drilldownKeepsTheSourceFilterAndVerifiesTheSelectedBindingAndBillVersion() {

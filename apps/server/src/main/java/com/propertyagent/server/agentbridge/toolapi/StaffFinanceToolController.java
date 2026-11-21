@@ -1,0 +1,331 @@
+package com.propertyagent.server.agentbridge.toolapi;
+
+import com.fasterxml.jackson.core.StreamReadFeature;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.propertyagent.server.agentbridge.financechat.FinanceChatService;
+import com.propertyagent.server.agentbridge.queryloop.LoopToolAuthority;
+import com.propertyagent.server.agentbridge.queryloop.StaffToolCatalog;
+import com.propertyagent.server.billing.api.StaffLoopBillingQuery;
+import com.propertyagent.server.collection.api.StaffCollectionTaskQuery;
+import com.propertyagent.server.shared.BusinessException;
+import com.propertyagent.server.shared.TenantContext;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
+import org.springframework.http.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.bind.annotation.*;
+
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.*;
+
+@RestController
+@RequestMapping("/internal/agent-tools")
+public class StaffFinanceToolController {
+    private static final org.slf4j.Logger LOG =
+            org.slf4j.LoggerFactory.getLogger(StaffFinanceToolController.class);
+    private static final JsonMapper JSON =
+            JsonMapper.builder()
+                    .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+                    .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .build();
+    private static final Set<String> FIELDS =
+            Set.of("turnId", "tenantId", "communityId", "actorId", "stepNo", "arguments");
+    private final LoopToolAuthority authority;
+    private final StaffToolCatalog catalog;
+    private final StaffLoopBillingQuery bills;
+    private final StaffCollectionTaskQuery collections;
+    private final boolean configured;
+    private final TransactionTemplate readTool;
+    private final TransactionTemplate recheck;
+    private final JdbcTemplate db;
+
+    public StaffFinanceToolController(
+            LoopToolAuthority authority,
+            StaffToolCatalog catalog,
+            StaffLoopBillingQuery bills,
+            StaffCollectionTaskQuery collections,
+            PlatformTransactionManager transactions,
+            JdbcTemplate db,
+            @Value("${service-auth.active-secret:}") String active,
+            @Value("${service-auth.previous-secret:}") String previous) {
+        this.authority = authority;
+        this.catalog = catalog;
+        this.bills = bills;
+        this.collections = collections;
+        this.readTool = new TransactionTemplate(transactions);
+        this.db = db;
+        this.readTool.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        this.readTool.setTimeout(8);
+        this.recheck = new TransactionTemplate(transactions);
+        this.recheck.setReadOnly(true);
+        this.recheck.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        this.recheck.setTimeout(4);
+        this.configured =
+                !active.isBlank()
+                        && !"dev-placeholder-key".equals(active.strip())
+                        && !"dev-placeholder-key".equals(previous.strip());
+    }
+
+    public record Reply(long rows, Object data) {}
+
+    private record Input(
+            UUID turnId,
+            UUID tenantId,
+            UUID communityId,
+            UUID actorId,
+            int stepNo,
+            JsonNode arguments) {}
+
+    private record Task(String billNo, String status, int stage, java.time.Instant nextActionAt) {}
+
+    private static UUID id(JsonNode obj, String field) {
+        var v = obj.path(field);
+        if (!v.isTextual()) throw StaffToolCatalog.invalid();
+        UUID id = UUID.fromString(v.textValue());
+        if (!id.toString().equalsIgnoreCase(v.textValue())) throw StaffToolCatalog.invalid();
+        return id;
+    }
+
+    private Input input(String raw) {
+        try {
+            if (raw.length() > 8192) throw StaffToolCatalog.invalid();
+            var doc = JSON.readTree(raw);
+            Set<String> keys = new HashSet<>();
+            doc.fieldNames().forEachRemaining(keys::add);
+            var n = doc.path("stepNo");
+            if (!keys.equals(FIELDS)
+                    || !n.isIntegralNumber()
+                    || !n.canConvertToInt()
+                    || n.intValue() < 1
+                    || n.intValue() > catalog.maxToolSteps()
+                    || !doc.path("arguments").isObject()) throw StaffToolCatalog.invalid();
+            return new Input(
+                    id(doc, "turnId"),
+                    id(doc, "tenantId"),
+                    id(doc, "communityId"),
+                    id(doc, "actorId"),
+                    n.intValue(),
+                    doc.get("arguments"));
+        } catch (java.io.IOException | IllegalArgumentException | NullPointerException invalid) {
+            throw StaffToolCatalog.invalid();
+        }
+    }
+
+    private void requireRuntime(String sender) {
+        if (!configured || !"agent-runtime".equals(sender))
+            throw new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN, "调用服务无权读取");
+        if (!catalog.available())
+            throw new BusinessException(
+                    "TOOL_CATALOG_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "查询工具目录不可用");
+    }
+
+    @PostMapping(path = "/staff-query-permission", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Map<String, Boolean>> maySend(
+            @RequestHeader("X-Service-Id") String sender, @RequestBody String raw) {
+        requireRuntime(sender);
+        UUID turn;
+        TenantContext ctx;
+        try {
+            if (raw.length() > 1024) throw StaffToolCatalog.invalid();
+            var doc = JSON.readTree(raw);
+            if (doc == null || !doc.isObject() || doc.size() != 4) throw StaffToolCatalog.invalid();
+            turn = id(doc, "turnId");
+            ctx =
+                    new TenantContext(
+                            id(doc, "tenantId"), id(doc, "communityId"), id(doc, "actorId"));
+        } catch (java.io.IOException | IllegalArgumentException malformed) {
+            throw StaffToolCatalog.invalid();
+        }
+        try (var ignored = TenantContext.bind(ctx)) {
+            recheck.executeWithoutResult(
+                    tx ->
+                            authority.recheck(
+                                    turn, ctx.tenantId(), ctx.communityId(), ctx.operatorId()));
+        }
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(Map.of("allowed", true));
+    }
+
+    @PostMapping(path = "/staff-query/{toolId}", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Reply> read(
+            @PathVariable String toolId,
+            @RequestHeader("X-Service-Id") String sender,
+            @RequestBody String raw) {
+        requireRuntime(sender);
+        Input call = input(raw);
+        try (var ignored =
+                TenantContext.bind(
+                        new TenantContext(call.tenantId(), call.communityId(), call.actorId()))) {
+            // Store only the approved filters if a real database read rolls its transaction back.
+            var attemptedUnpaid =
+                    new java.util.concurrent.atomic.AtomicReference<FinanceChatService.Filters>();
+            Reply result;
+            try {
+                result =
+                        LoopToolAuthority.readWithSerializationRetry(
+                                readTool,
+                                () -> {
+                                    attemptedUnpaid.set(null);
+                                    db.execute("SET LOCAL lock_timeout='1200ms'");
+                                    db.execute("SET LOCAL statement_timeout='6s'");
+                                    var grant =
+                                            authority.authorize(
+                                                    call.turnId(),
+                                                    call.tenantId(),
+                                                    call.communityId(),
+                                                    call.actorId());
+                                    catalog.validate(grant.role(), toolId, call.arguments());
+                                    return switch (toolId) {
+                                        case StaffToolCatalog.UNPAID -> {
+                                            var effective = unpaidFilters(call, grant);
+                                            attemptedUnpaid.set(effective);
+                                            yield unpaid(call, effective);
+                                        }
+                                        case StaffToolCatalog.RECEIPTS ->
+                                                new Reply(
+                                                        1,
+                                                        bills.receipts(
+                                                                YearMonth.parse(
+                                                                        call.arguments()
+                                                                                .get("period")
+                                                                                .textValue())));
+                                        case StaffToolCatalog.TASKS -> tasks(call.arguments());
+                                        default -> throw StaffToolCatalog.invalid();
+                                    };
+                                });
+            } catch (DataAccessException failure) {
+                var cause = failure.getMostSpecificCause();
+                LOG.warn(
+                        "staff_query_tool_read_failed tool={} state={}",
+                        toolId,
+                        cause instanceof java.sql.SQLException sql
+                                ? sql.getSQLState()
+                                : "unavailable");
+                if (attemptedUnpaid.get() != null)
+                    LoopToolAuthority.readWithSerializationRetry(
+                            readTool,
+                            () -> {
+                                authority.authorize(
+                                        call.turnId(),
+                                        call.tenantId(),
+                                        call.communityId(),
+                                        call.actorId());
+                                authority.rememberFailedUnpaid(
+                                        call.turnId(), call.stepNo(), attemptedUnpaid.get());
+                                return null;
+                            });
+                throw new BusinessException(
+                        "SERVICE_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "暂时无法读取业务数据");
+            }
+            recheck.executeWithoutResult(
+                    tx -> {
+                        var current =
+                                authority.recheck(
+                                        call.turnId(),
+                                        call.tenantId(),
+                                        call.communityId(),
+                                        call.actorId());
+                        catalog.validate(current.role(), toolId, call.arguments());
+                    });
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
+        }
+    }
+
+    private FinanceChatService.Filters unpaidFilters(Input call, LoopToolAuthority.Grant grant) {
+        if (grant.retryUnpaidFilters() != null) return grant.retryUnpaidFilters();
+        var a = call.arguments();
+        var prior = grant.sourceFilters();
+        boolean explicit = a.has("period");
+        if (!explicit && prior == null)
+            throw new BusinessException(
+                    "PERIOD_REQUIRED", HttpStatus.UNPROCESSABLE_ENTITY, "请说明物业费所属的账期");
+        var month = YearMonth.parse(explicit ? a.get("period").textValue() : prior.period());
+        LocalDate day = explicit ? grant.asOfDate() : prior.asOfDate();
+        Integer days = explicit ? null : prior.minArrearsDays();
+        if (a.has("minArrearsDays"))
+            days =
+                    a.get("minArrearsDays").intValue() == 0
+                            ? null
+                            : a.get("minArrearsDays").intValue();
+        return new FinanceChatService.Filters(month.toString(), "PROPERTY_FEE", day, days);
+    }
+
+    private Reply unpaid(Input call, FinanceChatService.Filters effective) {
+        var data =
+                bills.unpaid(
+                        YearMonth.parse(effective.period()),
+                        effective.asOfDate(),
+                        effective.minArrearsDays());
+        var total = data.totals();
+        authority.rememberUnpaid(call.turnId(), call.stepNo(), effective);
+        return new Reply(
+                total.bills(),
+                Map.of(
+                        "filters",
+                        effective,
+                        "people",
+                        total.people(),
+                        "bills",
+                        total.bills(),
+                        "amount",
+                        total.amount(),
+                        "unassignedBills",
+                        total.unassignedBills(),
+                        "unassignedAmount",
+                        total.unassignedAmount(),
+                        "items",
+                        data.items(),
+                        "billNos",
+                        data.items().stream()
+                                .map(StaffLoopBillingQuery.BillLine::billNo)
+                                .filter(Objects::nonNull)
+                                .toList(),
+                        "truncated",
+                        total.bills() > data.items().size(),
+                        "unpaidResult",
+                        total));
+    }
+
+    private Reply tasks(JsonNode a) {
+        List<UUID> ids = null;
+        if (a.has("billNos")) {
+            List<String> nos = new ArrayList<>();
+            a.get("billNos").forEach(n -> nos.add(n.textValue()));
+            ids = bills.idsForNumbers(nos);
+        }
+        var result = collections.list(ids, a.has("status") ? a.get("status").textValue() : null);
+        var numbers =
+                bills.numbers(
+                        result.items().stream()
+                                .map(StaffCollectionTaskQuery.Task::billId)
+                                .distinct()
+                                .toList());
+        var lines =
+                result.items().stream()
+                        .map(
+                                t ->
+                                        new Task(
+                                                numbers.get(t.billId()),
+                                                t.status(),
+                                                t.stage(),
+                                                t.nextActionAt()))
+                        .toList();
+        return new Reply(
+                result.total(),
+                Map.of(
+                        "items",
+                        lines,
+                        "total",
+                        result.total(),
+                        "truncated",
+                        result.total() > lines.size()));
+    }
+}

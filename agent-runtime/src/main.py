@@ -19,6 +19,9 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from agents.staffassistant.dispatch_advice import build_dispatch_advice
+from agents.staffassistant.queryloop.catalog import ToolCatalog
+from agents.staffassistant.queryloop.graph import build_query_loop_graph
+from agents.staffassistant.queryloop.state import Run as QueryRun
 from checkpoints.config import CheckpointConfig
 from checkpoints.saver import CheckpointManager
 from env_loader import load_project_env
@@ -35,8 +38,9 @@ from model_gateway.settings import ModelGatewaySettings
 from runtime.routes import router as runtime_router
 from runtime.service import RuntimeService
 from runtime.staff_dispatch_advice import router as staff_advice_router
-from runtime.staff_finance_chat import router as staff_finance_chat_router
 from runtime.staff_model_check import router as staff_check_router
+from runtime.staff_query_loop import LoopRegistry, LoopUnavailable, checked_profile
+from runtime.staff_query_loop import router as staff_query_loop_router
 from service_auth.dependencies import require_service_auth
 from service_auth.verifier import ServiceAuthVerifier
 from tool_client.client import ToolClient
@@ -120,6 +124,28 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     tool_registry = ToolRegistry()
     tool_executor = ToolExecutor(tool_client, tool_registry)
 
+    app.state.staff_query_loop = None
+    if staff_gateway is not None:
+        try:
+            tool_catalog = ToolCatalog.load()
+        except (OSError, ValueError):
+            logger.error("staff_query_tool_catalog_unavailable")
+        else:
+            query_tools = ToolClient(http_client,
+                base_url=os.environ.get("JAVA_TOOL_API_BASE_URL", "http://localhost:8080"),
+                service_id=SERVICE_ID, secret=os.environ.get("SERVICE_AUTH_KEY_ACTIVE", ""),
+                timeout=8.0)
+
+            def check_run(run: QueryRun) -> None:
+                try:
+                    checked_profile(app,run.request.modelId,run.profile)
+                except LoopUnavailable as exc:
+                    raise DeploymentUnavailable from exc
+
+            app.state.staff_query_loop = LoopRegistry(
+                tool_catalog,build_query_loop_graph(staff_gateway,query_tools,check_run),
+                lambda body: checked_profile(app,body.modelId,body.deploymentFingerprint))
+
     # Checkpoint Manager
     checkpoint_config = CheckpointConfig(
         dsn=os.environ.get("AGENT_RUNTIME_DATABASE_URL", ""),
@@ -152,6 +178,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        if app.state.staff_query_loop is not None:
+            await app.state.staff_query_loop.close()
         await http_client.aclose()
         checkpoint_manager.close()
         logger.info("lifespan_stopped")
@@ -218,7 +246,7 @@ def create_app(auth_verifier: ServiceAuthVerifier | None = None) -> FastAPI:
     app.include_router(staff_check_router, dependencies=[Depends(require_service_auth(verifier))])
     app.include_router(staff_advice_router, dependencies=[Depends(require_service_auth(verifier))])
     app.include_router(
-        staff_finance_chat_router, dependencies=[Depends(require_service_auth(verifier))]
+        staff_query_loop_router, dependencies=[Depends(require_service_auth(verifier))]
     )
 
     return app

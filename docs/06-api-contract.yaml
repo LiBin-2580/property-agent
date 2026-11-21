@@ -1,7 +1,7 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.77
+  version: 1.1.78
   owner: 李彬
   reviewers:
     - 曾旭辉
@@ -22,7 +22,7 @@ x-doc:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.77
+  version: 1.1.78
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -450,7 +450,7 @@ paths:
     post:
       operationId: submitStaffFinanceChatTurn
       summary: 受理财务提问、续问或基于原条件显式重试
-      description: 仅经理及财务可执行。客服可进入对话，原会话归属不可见返回 404，本人受限财务操作返回 403。相同幂等键重放只返回状态；原次财务明细不持久保存。
+      description: 只读员工查询。新轮在受理后异步调用 DeepSeek，按角色选择工具。新受理与在途重放返回 202，终态幂等重放返回 200。问题及授权摘取的查询结果将发送至 DeepSeek；旧轮兼容读取。
       tags: [staff-assistant]
       security:
       - sessionAuth: []
@@ -470,6 +470,11 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/StaffFinanceChatTurn'}
+        '202':
+          description: 已受理，随后轮询该轮读取执行轨迹与答案
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffFinanceChatTurn'}
         '400': {$ref: '#/components/responses/ProblemResponse'}
         '401': {$ref: '#/components/responses/ProblemResponse'}
         '403': {$ref: '#/components/responses/ProblemResponse'}
@@ -480,7 +485,7 @@ paths:
   /staff-assistant/finance-chat/turns/{turnId}:
     get:
       operationId: getStaffFinanceChatTurn
-      summary: 查看本人轮次状态（不重放财务数据）
+      summary: 查看本人轮次状态、已完成步骤与可用的受限结果
       tags: [staff-assistant]
       security:
       - sessionAuth: []
@@ -490,7 +495,7 @@ paths:
       - {$ref: '#/components/parameters/ExpectedOverviewScope'}
       responses:
         '200':
-          description: 查看本人轮次状态（不重放财务数据）
+          description: 查看本人轮次状态、已完成步骤与可用的受限结果
           content:
             application/json:
               schema: {$ref: '#/components/schemas/StaffFinanceChatTurn'}
@@ -560,40 +565,220 @@ paths:
         '503':
           $ref: '#/components/responses/InfrastructureUnavailableResponse'
       description: 仅限当前小区经理／客服。一次只读事务，无需模型或外发授权。无待派工单时返回空名单。
-  /internal/runtime/staff-assistant/finance-intent:
+  /internal/runtime/staff-assistant/query-loop/turns:
     post:
-      operationId: interpretStaffFinanceChat
-      summary: 本地解析财务问题并选择已登记的只读动作
+      operationId: submitStaffQueryLoop
       tags: [agent-runtime]
+      x-internal: true
+      summary: 提交签名员工查询轮次
       security:
       - serviceAuth: []
-      x-internal: true
       requestBody:
         required: true
         content:
           application/json:
-            schema: {$ref: '#/components/schemas/StaffFinanceQuestion'}
+            schema: {$ref: '#/components/schemas/StaffLoopRuntimeSubmission'}
       responses:
-        '200':
-          description: 本地解析财务问题并选择已登记的只读动作
+        '202':
+          description: 提交签名员工查询轮次
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/StaffFinanceIntent'}
+              schema: {$ref: '#/components/schemas/StaffFinanceChatReceipt'}
+        '400':
+          description: 状态、授权或运行条件不满足
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffRuntimeError'}
         '401':
-          description: 服务签名无效
+          description: 状态、授权或运行条件不满足
           content:
             application/json:
               schema: {$ref: '#/components/schemas/StaffRuntimeAuthError'}
         '403':
-          description: 调用服务未获得授权
+          description: 状态、授权或运行条件不满足
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffRuntimeError'}
+        '404':
+          description: 状态、授权或运行条件不满足
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffRuntimeError'}
+        '409':
+          description: 状态、授权或运行条件不满足
           content:
             application/json:
               schema: {$ref: '#/components/schemas/StaffRuntimeError'}
         '422':
-          description: 输入字段不符合要求
+          description: 状态、授权或运行条件不满足
           content:
             application/json:
               schema: {$ref: '#/components/schemas/StaffRuntimeValidationError'}
+        '503':
+          description: 状态、授权或运行条件不满足
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffRuntimeError'}
+  /internal/runtime/staff-assistant/query-loop/turns/{turnId}:
+    get:
+      operationId: getStaffQueryLoopProgress
+      tags: [agent-runtime]
+      x-internal: true
+      summary: 读取有界的完整步骤前缀
+      security:
+      - serviceAuth: []
+      parameters:
+      - {name: turnId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: 读取有界的完整步骤前缀
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffLoopProgress'}
+        '400':
+          description: 状态、授权或运行条件不满足
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffRuntimeError'}
+        '401':
+          description: 状态、授权或运行条件不满足
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffRuntimeAuthError'}
+        '403':
+          description: 状态、授权或运行条件不满足
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffRuntimeError'}
+        '404':
+          description: 状态、授权或运行条件不满足
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffRuntimeError'}
+        '409':
+          description: 状态、授权或运行条件不满足
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffRuntimeError'}
+        '422':
+          description: 状态、授权或运行条件不满足
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffRuntimeValidationError'}
+        '503':
+          description: 状态、授权或运行条件不满足
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffRuntimeError'}
+  /internal/agent-tools/staff-query-permission:
+    post:
+      operationId: authorizeStaffQueryLoopSend
+      summary: 实际模型发送前复核本轮有效性、员工权限和小区外发范围
+      tags: [agent-runtime]
+      x-internal: true
+      security:
+      - serviceAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [turnId, tenantId, communityId, actorId]
+              properties:
+                turnId: {type: string, format: uuid}
+                tenantId: {type: string, format: uuid}
+                communityId: {type: string, format: uuid}
+                actorId: {type: string, format: uuid}
+      responses:
+        '200':
+          description: 本次发送获准
+          content:
+            application/json:
+              schema: {type: object, required: [allowed], properties: {allowed: {type: boolean, const: true}}}
+        '401': {$ref: '#/components/responses/ProblemResponse'}
+        '403': {$ref: '#/components/responses/ProblemResponse'}
+        '422': {$ref: '#/components/responses/ProblemResponse'}
+        '503': {$ref: '#/components/responses/InfrastructureUnavailableResponse'}
+  /internal/agent-tools/staff-query/fin.bills.unpaid_query:
+    post:
+      operationId: readStaffLoopUnpaid
+      tags: [agent-runtime]
+      x-internal: true
+      summary: 读取未缴账单
+      security:
+      - serviceAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StaffLoopToolRequest'}
+      responses:
+        '200':
+          description: 读取未缴账单
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffLoopToolReply'}
+        '400': {$ref: '#/components/responses/ProblemResponse'}
+        '401': {$ref: '#/components/responses/ProblemResponse'}
+        '403': {$ref: '#/components/responses/ProblemResponse'}
+        '404': {$ref: '#/components/responses/ProblemResponse'}
+        '409': {$ref: '#/components/responses/ProblemResponse'}
+        '422': {$ref: '#/components/responses/ProblemResponse'}
+        '503': {$ref: '#/components/responses/ProblemResponse'}
+  /internal/agent-tools/staff-query/fin.bills.collection_summary:
+    post:
+      operationId: readStaffLoopReceipts
+      tags: [agent-runtime]
+      x-internal: true
+      summary: 按收款登记日期读取汇总
+      security:
+      - serviceAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StaffLoopToolRequest'}
+      responses:
+        '200':
+          description: 按收款登记日期读取汇总
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffLoopToolReply'}
+        '400': {$ref: '#/components/responses/ProblemResponse'}
+        '401': {$ref: '#/components/responses/ProblemResponse'}
+        '403': {$ref: '#/components/responses/ProblemResponse'}
+        '404': {$ref: '#/components/responses/ProblemResponse'}
+        '409': {$ref: '#/components/responses/ProblemResponse'}
+        '422': {$ref: '#/components/responses/ProblemResponse'}
+        '503': {$ref: '#/components/responses/ProblemResponse'}
+  /internal/agent-tools/staff-query/fin.collection.tasks:
+    post:
+      operationId: readStaffLoopCollectionTasks
+      tags: [agent-runtime]
+      x-internal: true
+      summary: 读取催缴任务
+      security:
+      - serviceAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StaffLoopToolRequest'}
+      responses:
+        '200':
+          description: 读取催缴任务
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffLoopToolReply'}
+        '400': {$ref: '#/components/responses/ProblemResponse'}
+        '401': {$ref: '#/components/responses/ProblemResponse'}
+        '403': {$ref: '#/components/responses/ProblemResponse'}
+        '404': {$ref: '#/components/responses/ProblemResponse'}
+        '409': {$ref: '#/components/responses/ProblemResponse'}
+        '422': {$ref: '#/components/responses/ProblemResponse'}
+        '503': {$ref: '#/components/responses/ProblemResponse'}
   /internal/runtime/staff-assistant/deployment-profile:
     post:
       operationId: getAssistantDeploymentProfile
@@ -6764,7 +6949,7 @@ components:
           $ref: '#/components/schemas/AssistantModelId'
         purpose:
           type: string
-          enum: [DISPATCH_ADVICE]
+          enum: [DISPATCH_ADVICE, QUERY_LOOP]
           description: 排空员工任务时必须同时核对该用途的外发许可。
     AssistantProfileReceipt:
       type: object
@@ -7144,25 +7329,73 @@ components:
         version: {type: string}
     StaffFinanceChatContext:
       type: object
-      required: [sessionContext, canQuery, enabled]
+      required: [sessionContext, canQuery, enabled, loopEnabled, canStartLoop, catalogAvailable]
       properties:
         sessionContext: {type: string}
         canQuery: {type: boolean}
         enabled: {type: boolean, description: 当前小区是否显式开启了财务工作对话。}
-    StaffFinanceQuestion:
+        loopEnabled: {type: boolean, description: 当前小区已允许向模型提交查询。}
+        canStartLoop: {type: boolean, description: 当前身份在首批目录有可用工具并允许新受理。}
+        catalogAvailable: {type: boolean, description: Java 目录已成功载入并通过校验。}
+    StaffLoopStep:
       type: object
       additionalProperties: false
-      required: [question]
+      required: [stepNo, toolId, argsDigest, status, durationMs, promptVersion]
       properties:
-        question: {type: string, minLength: 1, maxLength: 300}
-    StaffFinanceIntent:
+        stepNo: {type: integer, minimum: 1, maximum: 6}
+        toolId: {type: string}
+        argsDigest: {type: string, pattern: '^[a-f0-9]{64}$'}
+        status: {type: string, enum: [OK, TOOL_ERROR, REJECTED]}
+        durationMs: {type: integer, minimum: 0}
+        promptVersion: {type: string}
+    StaffLoopRuntimeSubmission:
       type: object
-      required: [kind]
+      additionalProperties: false
+      required: [turnId, tenantId, communityId, actorId, role, question, modelId, modelConfigRevision, deploymentFingerprint, catalogVersion, catalogDigest, asOfDate]
       properties:
-        kind: {type: string, enum: [UNPAID, OVERDUE, CLARIFY]}
-        year: {type: [integer, 'null']}
-        month: {type: [integer, 'null']}
-        days: {type: [integer, 'null']}
+        turnId: {type: string, format: uuid}
+        tenantId: {type: string, format: uuid}
+        communityId: {type: string, format: uuid}
+        actorId: {type: string, format: uuid}
+        role: {type: string, enum: [ROLE-001, ROLE-002, ROLE-003]}
+        question: {type: string, maxLength: 300, minLength: 1}
+        modelId: {type: string}
+        modelConfigRevision: {type: integer, minimum: 1}
+        deploymentFingerprint: {type: [string, 'null']}
+        catalogVersion: {type: string}
+        catalogDigest: {type: string, pattern: '^[a-f0-9]{64}$'}
+        asOfDate: {type: string, format: date}
+        sourceFilters: {$ref: '#/components/schemas/StaffFinanceChatFilters'}
+    StaffLoopProgress:
+      type: object
+      additionalProperties: false
+      required: [turnId, status, steps, modelCalls]
+      properties:
+        turnId: {type: string, format: uuid}
+        status: {type: string, enum: [RUNNING, SUCCEEDED, FAILED]}
+        steps: {type: array, maxItems: 6, items: {$ref: '#/components/schemas/StaffLoopStep'}}
+        modelCalls: {type: integer, minimum: 0, maximum: 14}
+        answer: {type: string}
+        failureCode: {type: string}
+        unpaidResult: {$ref: '#/components/schemas/StaffFinanceChatResult'}
+    StaffLoopToolRequest:
+      type: object
+      additionalProperties: false
+      required: [turnId, tenantId, communityId, actorId, stepNo, arguments]
+      properties:
+        turnId: {type: string, format: uuid}
+        tenantId: {type: string, format: uuid}
+        communityId: {type: string, format: uuid}
+        actorId: {type: string, format: uuid}
+        stepNo: {type: integer, minimum: 1, maximum: 6}
+        arguments: {type: object, additionalProperties: true, description: 按已登记工具对应的 JSON Schema 再校验。}
+    StaffLoopToolReply:
+      type: object
+      additionalProperties: false
+      required: [rows, data]
+      properties:
+        rows: {type: integer, minimum: 0}
+        data: {type: object, additionalProperties: true}
     StaffFinanceChatCommand:
       oneOf:
       - type: object
@@ -7207,11 +7440,16 @@ components:
       required: [turnId, status, canRetry]
       properties:
         turnId: {type: string, format: uuid}
-        status: {type: string, enum: [SUCCEEDED, FAILED, CLARIFY]}
+        status: {type: string, enum: [SUBMITTED, RUNNING, SUCCEEDED, FAILED, CLARIFY]}
         canRetry: {type: boolean}
         filters: {$ref: '#/components/schemas/StaffFinanceChatFilters'}
         result: {$ref: '#/components/schemas/StaffFinanceChatResult'}
         message: {type: string}
+        engine: {type: string, enum: [REGEX, LOOP]}
+        steps: {type: array, maxItems: 6, items: {$ref: '#/components/schemas/StaffLoopStep'}}
+        modelCalls: {type: integer, minimum: 0, maximum: 14}
+        answer: {type: string}
+        failureCode: {type: string}
     AssistantModelTurn:
       type: object
       additionalProperties: false
@@ -10689,3 +10927,6 @@ x-revisions:
   - 版本: 1.1.77
     日期: 2026-11-21
     内容: 新增本人财务聊天结果的责任人分页、按原口径选单和打开详情前的复核。
+  - 版本: 1.1.78
+    日期: 2026-11-21
+    内容: 工作对话异步循环、模型外发披露、按角色的只读工具、步骤轮询与旧轮兼容。

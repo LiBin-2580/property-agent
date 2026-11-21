@@ -85,8 +85,8 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(46, result.migrationsExecuted, "全部迁移均执行，含子版本迁移及 V42 财务对话轮次");
-        assertEquals("42", result.targetSchemaVersion, "包含员工助手模型配置和独立投递队列");
+        assertEquals(47, result.migrationsExecuted, "全部迁移均执行，含子版本及 V43 工作对话循环");
+        assertEquals("43", result.targetSchemaVersion, "包含员工查询循环与逐步审计");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()

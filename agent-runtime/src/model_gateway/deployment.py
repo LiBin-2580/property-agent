@@ -68,6 +68,27 @@ def _runtime_versions() -> list[str]:
         raise ValueError("Cannot identify gateway runtime dependencies") from exc
 
 
+_PROFILE_SOURCES = (
+    "model_gateway/adapter.py",
+    "model_gateway/catalog.py",
+    "model_gateway/client.py",
+    "model_gateway/contracts.py",
+    "model_gateway/staff_templates.py",
+    "model_gateway/gateway.py",
+    "runtime/staff_model_check.py",
+    "runtime/staff_dispatch_advice.py",
+    "agents/staffassistant/dispatch_advice.py",
+    "runtime/staff_query_loop.py",
+    "agents/staffassistant/queryloop/contracts.py",
+    "agents/staffassistant/queryloop/catalog.py",
+    "agents/staffassistant/queryloop/prompt.py",
+    "agents/staffassistant/queryloop/nodes.py",
+    "agents/staffassistant/queryloop/facts.py",
+    "agents/staffassistant/queryloop/graph.py",
+    "agents/staffassistant/queryloop/state.py",
+)
+
+
 def _release() -> tuple[str, str]:
     # An operator-supplied release is an additional identity, not a replacement for the
     # actual wire protocol and the templates installed on this instance.
@@ -75,17 +96,7 @@ def _release() -> tuple[str, str]:
     src = Path(__file__).resolve().parents[1]
     digest = hashlib.sha256()
     digest.update(json.dumps(_runtime_versions(), separators=(",", ":")).encode())
-    for name in (
-        "model_gateway/adapter.py",
-        "model_gateway/catalog.py",
-        "model_gateway/client.py",
-        "model_gateway/contracts.py",
-        "model_gateway/staff_templates.py",
-        "model_gateway/gateway.py",
-        "runtime/staff_model_check.py",
-        "runtime/staff_dispatch_advice.py",
-        "agents/staffassistant/dispatch_advice.py",
-    ):
+    for name in _PROFILE_SOURCES:
         # Ignore whitespace and comments while preserving executable statements and literals.
         try:
             syntax = ast.parse((src / name).read_text(encoding="utf8"), filename=name)

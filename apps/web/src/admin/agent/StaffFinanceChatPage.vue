@@ -4,7 +4,7 @@ import { useStaffFinanceChat } from './useStaffFinanceChat'
 import FinancePayerBills from './FinancePayerBills.vue'
 
 const {
-  entries, draft, verified, enabled, canQuery, busy, alert, receiptState, pendingKey, canAsk,
+  entries, draft, verified, enabled, loopEnabled, canStartLoop, catalogAvailable, busy, alert, receiptState, pendingKey, canAsk,
   ask, retry, recover, abandon, refresh, startNew, drillAccess,
 } = useStaffFinanceChat()
 const timeline = ref<InstanceType<typeof window.HTMLElement>>()
@@ -12,6 +12,10 @@ const input = ref<InstanceType<typeof window.HTMLTextAreaElement>>()
 const formatter = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'medium',
 })
+function toolLabel(id: string) {
+  const names: Record<string, string> = {'fin.bills.unpaid_query':'查询未缴账单','fin.bills.collection_summary':'查询收款汇总','fin.collection.tasks':'查询催缴任务'}
+  return names[id] || '查询工具'
+}
 function fillExample() {
   draft.value = '3 月还有几个人没交物业费？'
   input.value?.focus()
@@ -21,7 +25,12 @@ function shortcut(event: InstanceType<typeof window.KeyboardEvent>) {
   event.preventDefault()
   ask()
 }
-watch(() => [entries.value.length, entries.value[entries.value.length - 1]?.turn], async () => {
+watch([
+  () => entries.value.length,
+  () => entries.value.at(-1)?.turn?.status,
+  () => entries.value.at(-1)?.turn?.steps?.length,
+  () => entries.value.at(-1)?.turn?.answer,
+], async () => {
   await nextTick()
   const list = timeline.value
   if (list) list.scrollTop = list.scrollHeight
@@ -32,7 +41,7 @@ watch(() => [entries.value.length, entries.value[entries.value.length - 1]?.turn
   <main class="finance-chat" aria-labelledby="chat-title">
     <header class="page-heading">
       <div><p>AI 助手</p><h1 id="chat-title">工作对话</h1></div>
-      <button v-if="verified && canQuery && entries.length" class="text-button" type="button" :disabled="!canAsk" @click="startNew">新对话</button>
+      <button v-if="verified && canStartLoop && entries.length" class="text-button" type="button" :disabled="!canAsk" @click="startNew">新对话</button>
     </header>
     <section class="conversation" aria-label="财务工作对话">
       <template v-if="!verified">
@@ -40,12 +49,14 @@ watch(() => [entries.value.length, entries.value[entries.value.length - 1]?.turn
         <button v-if="alert" class="text-button" type="button" @click="refresh">重新核验</button>
       </template>
       <p v-else-if="!enabled" class="notice" role="status">当前小区尚未开通财务工作对话。</p>
-      <p v-else-if="!canQuery" class="notice" role="status">当前账号没有财务查询权限。</p>
+      <p v-else-if="!loopEnabled" class="notice" role="status">当前小区尚未开通 DeepSeek 查询。</p>
+      <p v-else-if="!catalogAvailable" class="notice" role="alert">查询服务不可用，请联系管理员核对工具目录。</p>
+      <p v-else-if="!canStartLoop" class="notice" role="status">当前角色暂无可用查询工具。</p>
       <template v-else>
         <div ref="timeline" class="timeline" role="log" aria-label="本次对话">
           <div v-if="!entries.length" class="starting">
-            <h2>查询物业费未缴情况</h2>
-            <p>输入要查的账期，也可以在得到结果后追问逾期天数。</p>
+            <h2>查询物业业务</h2>
+            <p>可查询未缴物业费、按收款日期统计的实收金额，以及催缴任务。</p>
             <button type="button" class="example" :disabled="!canAsk" @click="fillExample">3 月还有几个人没交物业费？</button>
           </div>
           <article v-for="entry in entries" :key="entry.key" class="exchange">
@@ -53,6 +64,13 @@ watch(() => [entries.value.length, entries.value[entries.value.length - 1]?.turn
             <div class="answer">
               <p class="speaker">物业助手</p>
               <template v-if="entry.turn">
+                <ol v-if="entry.turn.steps?.length" class="trace" aria-label="查询步骤">
+                  <li v-for="step in entry.turn.steps" :key="step.stepNo">
+                    <span>{{ toolLabel(step.toolId) }}</span>
+                    <small>{{ step.status === 'OK' ? '已查' : step.status === 'REJECTED' ? '已拒绝' : '读取失败' }} · {{ step.durationMs }} ms</small>
+                  </li>
+                </ol>
+                <p v-if="entry.turn.engine === 'LOOP' && entry.turn.answer" class="loop-answer">{{ entry.turn.answer }}</p>
                 <p v-if="entry.turn.filters" class="query-scope">
                   <span>{{ entry.turn.filters.period }} 物业费</span>
                   <span>{{ entry.turn.filters.minArrearsDays == null ? '全部未缴' : '逾期满 ' + entry.turn.filters.minArrearsDays + ' 天' }}</span>
@@ -83,12 +101,13 @@ watch(() => [entries.value.length, entries.value[entries.value.length - 1]?.turn
                     :access="drillAccess" @revalidate="refresh"
                   />
                 </template>
+                <p v-else-if="entry.turn.status === 'SUBMITTED' || entry.turn.status === 'RUNNING'" class="meta" role="status">正在查询…</p>
                 <template v-else-if="entry.turn.status === 'FAILED'">
                   <p class="failed">{{ entry.turn.message || '本次读取失败，尚未取得结果。' }}</p>
                   <button v-if="entry.turn.canRetry" type="button" class="text-button" :disabled="!canAsk" @click="retry(entry)">重试这次查询</button>
                 </template>
                 <p v-else-if="entry.turn.status === 'CLARIFY'">{{ entry.turn.message || '请说明要查哪个月的物业费。' }}</p>
-                <p v-else>上次查询已完成。如需查看当前明细，请重新提问。</p>
+                <p v-else-if="!entry.turn.answer">上次查询已完成。如需查看当前明细，请重新提问。</p>
               </template>
               <p v-else class="meta">{{ busy ? '正在查询…' : '等待确认原请求状态。' }}</p>
             </div>
@@ -101,10 +120,11 @@ watch(() => [entries.value.length, entries.value[entries.value.length - 1]?.turn
         </div>
         <p v-if="alert" class="feedback failed" role="alert">{{ alert }}</p>
         <form class="composer" @submit.prevent="ask">
+          <p class="disclosure">问题与查询结果将发送至 DeepSeek 处理。</p>
           <label for="finance-question">问题</label>
           <textarea
             id="finance-question" ref="input" v-model="draft" rows="2" maxlength="300"
-            placeholder="输入账期，或继续上一次查询…" @keydown="shortcut"
+            placeholder="输入业务问题，或继续上一次查询…" @keydown="shortcut"
           />
           <div class="actions">
             <span class="shortcut">Ctrl / ⌘ + Enter 发送</span>
@@ -117,6 +137,11 @@ watch(() => [entries.value.length, entries.value[entries.value.length - 1]?.turn
 </template>
 
 <style scoped>
+.disclosure { font-size:.85rem; color:var(--color-text-secondary); margin:0 0 .55rem; }
+.trace { padding-inline-start:1.55rem; margin:.55rem 0; }
+.trace li { padding:.16rem 0; }
+.trace small { margin-inline-start:.65rem; color:var(--color-text-secondary); }
+.loop-answer { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.65; }
 .finance-chat { max-width: 56rem; }
 .page-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
 .page-heading p { margin: 0 0 6px; font-size: .85rem; color: var(--color-text-secondary); }

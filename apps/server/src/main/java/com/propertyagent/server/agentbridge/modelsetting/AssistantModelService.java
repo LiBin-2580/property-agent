@@ -74,6 +74,20 @@ public class AssistantModelService {
 
     private record Binding(String modelId, long revision, String deployment, String capabilities) {}
 
+    public record QueryLoopBinding(String modelId, long revision, String deployment) {}
+
+    /** Bind against the same row/lock as model settings; caller already checked the staff-tool role. */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public QueryLoopBinding bindQueryLoop(TenantContext scope) {
+        setScope(scope);
+        var current = binding(scope, " FOR SHARE");
+        if (!catalog.permitsQueryLoop(current.modelId(), true)) throw unavailable();
+        if (current.capabilities() != null
+                && !current.capabilities().equals(catalog.capabilityFingerprint(current.modelId())))
+            throw deploymentChanged();
+        return new QueryLoopBinding(current.modelId(), current.revision(), current.deployment());
+    }
+
     private record Proof(String deployment, String capabilities) {}
 
     @Transactional

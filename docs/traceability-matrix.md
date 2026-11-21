@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.63
+version: 1.1.64
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -266,7 +266,9 @@ related_documents:
 
 T02 从聊天选择账单 → listStaffFinancePayers / listStaffFinancePayerBills / resolveStaffFinanceBill / getBill；数据库筛选见 BillingArrearsStatsIntegrationTest，身份与引用见 FinanceChatIntegrationTest、FinanceDrilldownRefsTest，页面见 p017-finance-drilldown.spec.ts。
 
-T03 工作对话 → submitStaffFinanceChatTurn、getStaffFinanceChatContext、getStaffFinanceChatTurn、findStaffFinanceChatReceipt、interpretStaffFinanceChat；验收由 FinanceChat HTTP 测试、BillingArrearsStatsIntegrationTest、test_staff_finance_intent.py 及 p017-finance-chat.spec.ts 覆盖。
+T04 FR-AGT-011 / AGENT-005 / AC-056～060 → submitStaffFinanceChatTurn、getStaffFinanceChatTurn、submitStaffQueryLoop、getStaffQueryLoopProgress、每次发送前再授权以及三种签名只读工具。Python queryloop 测试、Java 轮次/目录/业务服务测试及 p017-query-loop.spec.ts 覆盖。
+
+历史 T03 工作对话 → submitStaffFinanceChatTurn、getStaffFinanceChatContext、getStaffFinanceChatTurn、findStaffFinanceChatReceipt、interpretStaffFinanceChat；验收由 FinanceChat HTTP 测试、BillingArrearsStatsIntegrationTest、test_staff_finance_intent.py 及 p017-finance-chat.spec.ts 覆盖。
 
 制度对照 → listKnowledgeComparisonOptions / comparePublishedKnowledgeArticles。受理响应丢失 → findAssistantModelTurnReceipt / findDispatchAdviceReceipt，仅本人读原回执。错误代价与工具选择按 tests/agent_eval 中两项任务分别验证。
 

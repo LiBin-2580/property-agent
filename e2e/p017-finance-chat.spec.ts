@@ -28,7 +28,7 @@ async function mockChat(page: Page) {
     if (path.endsWith(api + '/context')) {
       expect(request.headers()['x-expected-overview-scope']).toBe(
         [state.account.accountId, 't', 'c', state.account.roles[0]].join('/'))
-      return route.fulfill({json: {sessionContext: state.login, enabled: state.enabled, canQuery: state.canQuery}})
+      return route.fulfill({json: {sessionContext: state.login, enabled: state.enabled, canQuery: state.canQuery, catalogAvailable:true,loopEnabled:state.enabled, canStartLoop:state.enabled && state.canQuery}})
     }
     if (path.includes(api + '/turn-receipts/')) {
       state.lookups++
@@ -121,10 +121,10 @@ test('换到客服后清除已见金额、输入草稿以及财务的迟到回�
   state.canQuery = false
   state.login = 'session-B'
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-  await expect(page.getByText('当前账号没有财务查询权限。')).toBeVisible()
+  await expect(page.getByText('当前角色暂无可用查询工具。')).toBeVisible()
   release()
   await page.reload()
-  await expect(page.getByText('当前账号没有财务查询权限。')).toBeVisible()
+  await expect(page.getByText('当前角色暂无可用查询工具。')).toBeVisible()
   await expect(page.getByText('180.00', {exact: true})).toHaveCount(0)
   await expect(page.getByText('M01', {exact: true})).toHaveCount(0)
   state.account = finance
@@ -186,7 +186,7 @@ test('同一账号收回财务权限后，不渲染已在途查询的成功答�
   await expect.poll(() => state.posts.length).toBe(1)
   state.canQuery = false
   release()
-  await expect(page.getByText('当前账号没有财务查询权限。')).toBeVisible()
+  await expect(page.getByText('当前角色暂无可用查询工具。')).toBeVisible()
   await expect(page.getByText('240.00', {exact: true})).toHaveCount(0)
   await expect(page.getByText('M02', {exact: true})).toHaveCount(0)
 })

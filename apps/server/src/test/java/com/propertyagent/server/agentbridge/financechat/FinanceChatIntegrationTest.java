@@ -6,8 +6,13 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.propertyagent.server.agentbridge.queryloop.LoopToolAuthority;
+import com.propertyagent.server.agentbridge.queryloop.StaffQueryLoopClient;
+import com.propertyagent.server.agentbridge.queryloop.StaffQueryLoopClient.*;
+import com.propertyagent.server.agentbridge.queryloop.StaffToolCatalog;
 import com.propertyagent.server.billing.api.StaffBillDrilldownQuery;
 import com.propertyagent.server.billing.api.StaffUnpaidQuery;
+import com.propertyagent.server.shared.TenantContext;
 
 import jakarta.servlet.http.Cookie;
 
@@ -25,6 +30,8 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -35,10 +42,12 @@ import tools.jackson.databind.ObjectMapper;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
 
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = "app.background-dispatchers.scheduling-enabled=false")
@@ -46,6 +55,7 @@ import java.util.concurrent.*;
 class FinanceChatIntegrationTest {
     static final UUID TENANT = UUID.fromString("11111111-1111-1111-1111-111111111111");
     static final UUID COMMUNITY = UUID.fromString("22222222-2222-2222-2222-222222222222");
+    static final UUID ORIGINAL_TENANT = UUID.randomUUID(), ORIGINAL_COMMUNITY = UUID.randomUUID();
     static final String BASE = "/api/v1/staff-assistant/finance-chat";
     static final String PASSWORD = UUID.randomUUID().toString();
 
@@ -58,7 +68,10 @@ class FinanceChatIntegrationTest {
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry p) {
-        p.add("P017_FINANCE_CHAT_SCOPES", () -> TENANT + "/" + COMMUNITY);
+        p.add("P017_QUERY_LOOP_SCOPES", () -> TENANT + "/" + COMMUNITY);
+        p.add(
+                "P017_FINANCE_CHAT_SCOPES",
+                () -> TENANT + "/" + COMMUNITY + "," + ORIGINAL_TENANT + "/" + ORIGINAL_COMMUNITY);
         p.add("spring.datasource.url", PG::getJdbcUrl);
         p.add("spring.datasource.username", () -> "application_role");
         p.add("spring.datasource.password", () -> "app_placeholder_2026");
@@ -79,7 +92,10 @@ class FinanceChatIntegrationTest {
     @Autowired MockMvc web;
     @Autowired JdbcTemplate app;
     @Autowired FinanceChatService chat;
-    @MockitoBean FinanceChatInterpreter interpreter;
+    @MockitoBean StaffQueryLoopClient runtime;
+    @Autowired LoopToolAuthority authority;
+    @Autowired PlatformTransactionManager transactions;
+    static final String FP = "a".repeat(64);
     @MockitoBean StaffUnpaidQuery billing;
     @MockitoBean StaffBillDrilldownQuery drill;
     @Autowired ObjectMapper json;
@@ -88,6 +104,7 @@ class FinanceChatIntegrationTest {
 
     @BeforeEach
     void rootConnection() {
+        when(runtime.profile(anyString())).thenReturn(FP);
         root =
                 new JdbcTemplate(
                         new DriverManagerDataSource(
@@ -184,11 +201,70 @@ class FinanceChatIntegrationTest {
 
     static final String MARCH = "{\"mode\":\"ASK\",\"question\":\"3月还有几个人没交？\"}";
 
-    void interpretMarch() {
-        when(interpreter.interpret("3月还有几个人没交？"))
-                .thenReturn(new FinanceChatInterpreter.Intent("UNPAID", 2026, 3, null));
-        when(interpreter.interpret("逾期满15天"))
-                .thenReturn(new FinanceChatInterpreter.Intent("OVERDUE", null, null, 15));
+    String legacy(Actor owner, boolean success, Integer days) {
+        var id = UUID.randomUUID();
+        root.update(
+                "INSERT INTO"
+                    + " assistant_finance_chat_turn(turn_id,tenant_id,community_id,actor_id,request_key,request_digest,mode,status,bill_month,as_of_date,min_arrears_days)"
+                    + " VALUES(?,?,?,?,?,?,'ASK',?,?,?,?)",
+                id,
+                TENANT,
+                COMMUNITY,
+                owner.id(),
+                UUID.randomUUID(),
+                "0".repeat(64),
+                success ? "SUCCEEDED" : "CLARIFY",
+                success ? LocalDate.of(2026, 3, 1) : null,
+                success ? LocalDate.of(2026, 4, 20) : null,
+                days);
+        return id.toString();
+    }
+
+    JsonNode read(Actor a, UUID id, int status) throws Exception {
+        return json.readTree(
+                web.perform(get(BASE + "/turns/" + id).with(a.auth()))
+                        .andExpect(status().is(status))
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsByteArray());
+    }
+
+    static Step step(int num, String tool, String status) {
+        return new Step(num, tool, "c".repeat(64), status, 7, "staff-query-loop-reason-v1");
+    }
+
+    static Progress progress(
+            UUID id, String status, List<Step> steps, int calls, StaffUnpaidQuery.Result unpaid) {
+        return new Progress(
+                id,
+                status,
+                steps,
+                calls,
+                status.equals("RUNNING") ? null : "受控工具结果",
+                status.equals("FAILED") ? "TOOL_FAILURE" : null,
+                unpaid);
+    }
+
+    private LoopToolAuthority.Grant tool(
+            Actor a, UUID id, int step, FinanceChatService.Filters filters, boolean failure) {
+        var ctx = new TenantContext(TENANT, COMMUNITY, a.id());
+        try (var ignored = TenantContext.bind(ctx)) {
+            return new TransactionTemplate(transactions)
+                    .execute(
+                            tx -> {
+                                var grant = authority.authorize(id, TENANT, COMMUNITY, a.id());
+                                if (failure) authority.rememberFailedUnpaid(id, step, filters);
+                                else authority.rememberUnpaid(id, step, filters);
+                                return grant;
+                            });
+        }
+    }
+
+    private int auditCount(UUID actor) {
+        return root.queryForObject(
+                "SELECT count(*) FROM audit_event WHERE actor_id=? AND action LIKE"
+                        + " 'FINANCE_CHAT_%'",
+                Integer.class, actor);
     }
 
     private static StaffUnpaidQuery.Result sample(int bills) {
@@ -231,26 +307,8 @@ class FinanceChatIntegrationTest {
     @Test
     void drilldownUsesTheChosenTurnAndRechecksTheExactBillAndPrimaryBinding() throws Exception {
         var finance = login("ROLE-003");
-        interpretMarch();
-        when(billing.read(any(), any(), isNull())).thenReturn(sample(3));
-        when(billing.read(any(), any(), eq(15))).thenReturn(sample(2));
         UUID payer = UUID.randomUUID(), bill = UUID.randomUUID(), binding = UUID.randomUUID();
-        String initial = postTurn(finance, UUID.randomUUID(), MARCH, 200).get("turnId").asString();
-        String follow =
-                postTurn(
-                                finance,
-                                UUID.randomUUID(),
-                                json.writeValueAsString(
-                                        Map.of(
-                                                "mode",
-                                                "ASK",
-                                                "sourceTurnId",
-                                                initial,
-                                                "question",
-                                                "逾期满15天")),
-                                200)
-                        .get("turnId")
-                        .asString();
+        String initial = legacy(finance, true, null), follow = legacy(finance, true, 15);
         var month = java.time.YearMonth.of(2026, 3);
         when(drill.payers(eq(month), any(), isNull(), eq(0), eq(20)))
                 .thenReturn(
@@ -331,10 +389,7 @@ class FinanceChatIntegrationTest {
     @Test
     void hiddenOrInvalidDrilldownNeverReadsOrReleasesMoney() throws Exception {
         var finance = login("ROLE-003");
-        when(interpreter.interpret(anyString()))
-                .thenReturn(new FinanceChatInterpreter.Intent("CLARIFY", null, null, null));
-        var clarification =
-                postTurn(finance, UUID.randomUUID(), MARCH, 200).get("turnId").asString();
+        String clarification = legacy(finance, false, null);
         String page = "{\"offset\":0,\"limit\":20}";
         drill(finance, "ROLE-003", clarification, "payers", page, 409);
         for (String invalid :
@@ -356,9 +411,7 @@ class FinanceChatIntegrationTest {
                                 .content(page))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(drill);
-        interpretMarch();
-        when(billing.read(any(), any(), isNull())).thenReturn(sample(3));
-        var turn = postTurn(finance, UUID.randomUUID(), MARCH, 200).get("turnId").asString();
+        var turn = legacy(finance, true, null);
         doThrow(new org.springframework.dao.QueryTimeoutException("private synthetic detail"))
                 .when(drill)
                 .payers(any(), any(), isNull(), eq(0), eq(20));
@@ -384,126 +437,428 @@ class FinanceChatIntegrationTest {
     }
 
     @Test
-    void retryAfterActualPostgresTimeoutKeepsFiltersAndHidesAnotherEmployeesTurn()
+    void retryAfterActualPostgresTimeoutKeepsOriginalFiltersAndHidesAnotherEmployeesTurn()
             throws Exception {
         var finance = login("ROLE-003");
         var csr = login("ROLE-002");
-        interpretMarch();
-        when(billing.read(any(), any(), isNull())).thenReturn(sample(3));
-        when(billing.read(any(), any(), eq(15)))
-                .thenAnswer(
-                        invocation -> {
-                            app.queryForObject("SELECT count(*) FROM bill", Long.class);
-                            return sample(2);
-                        });
-        UUID key = UUID.randomUUID();
-        var first = postTurn(finance, key, MARCH, 200);
-        assertEquals(3, first.path("result").path("bills").asInt());
-        assertEquals("2026-03", first.path("filters").path("period").asString());
+        var launches = new java.util.concurrent.ConcurrentHashMap<UUID, Launch>();
+        doAnswer(
+                        call -> {
+                            Launch launch = call.getArgument(0);
+                            // The worker callback uses another connection; admission must already
+                            // have committed.
+                            assertEquals(
+                                    1,
+                                    root.queryForObject(
+                                            "SELECT count(*) FROM assistant_finance_chat_turn WHERE"
+                                                    + " turn_id=?",
+                                            Integer.class,
+                                            launch.turnId()));
+                            launches.put(launch.turnId(), launch);
+                            return null;
+                        })
+                .when(runtime)
+                .start(any());
+        var first =
+                UUID.fromString(
+                        postTurn(finance, UUID.randomUUID(), MARCH, 202).get("turnId").asString());
+        var initial =
+                new FinanceChatService.Filters(
+                        "2026-03", "PROPERTY_FEE", LocalDate.of(2026, 4, 20), null);
+        tool(finance, first, 1, initial, false);
+        when(runtime.poll(first))
+                .thenReturn(
+                        progress(
+                                first,
+                                "SUCCEEDED",
+                                List.of(step(1, StaffToolCatalog.UNPAID, "OK")),
+                                2,
+                                sample(3)));
+        var firstResult = read(finance, first, 200);
+        assertEquals(3, firstResult.path("result").path("bills").asInt());
+        assertEquals("2026-03", firstResult.path("filters").path("period").asString());
         String ask =
                 json.writeValueAsString(
-                        Map.of(
-                                "mode",
-                                "ASK",
-                                "sourceTurnId",
-                                first.get("turnId").asString(),
-                                "question",
-                                "逾期满15天"));
-        JsonNode failed;
-        try (Connection blocked = root.getDataSource().getConnection()) {
-            blocked.setAutoCommit(false);
-            try (var statement = blocked.createStatement()) {
-                statement.execute("LOCK TABLE bill IN ACCESS EXCLUSIVE MODE");
+                        Map.of("mode", "ASK", "sourceTurnId", first, "question", "只看逾期满十五天"));
+        var failed =
+                UUID.fromString(
+                        postTurn(finance, UUID.randomUUID(), ask, 202).get("turnId").asString());
+        var selected =
+                new FinanceChatService.Filters(
+                        initial.period(), initial.feeType(), initial.asOfDate(), 15);
+        try (Connection lock = root.getDataSource().getConnection()) {
+            lock.setAutoCommit(false);
+            try (var st = lock.createStatement()) {
+                st.execute("LOCK TABLE bill IN ACCESS EXCLUSIVE MODE");
             }
-            failed = postTurn(finance, UUID.randomUUID(), ask, 200);
-            assertEquals("FAILED", failed.path("status").asString());
-            assertTrue(failed.path("canRetry").asBoolean());
-            assertFalse(failed.hasNonNull("result"));
-            blocked.rollback();
+            assertThrows(
+                    org.springframework.dao.DataAccessException.class,
+                    () ->
+                            new TransactionTemplate(transactions)
+                                    .executeWithoutResult(
+                                            tx -> {
+                                                authority.authorize(
+                                                        failed, TENANT, COMMUNITY, finance.id());
+                                                app.execute("SET LOCAL lock_timeout='100ms'");
+                                                app.queryForObject(
+                                                        "SELECT count(*) FROM bill", Long.class);
+                                            }));
+            tool(finance, failed, 1, selected, true);
+            lock.rollback();
         }
-        var retry =
-                json.writeValueAsString(
-                        Map.of("mode", "RETRY", "retryOfTurnId", failed.path("turnId").asString()));
-        postTurn(csr, UUID.randomUUID(), retry, 404);
-        web.perform(get(BASE + "/turns/" + first.path("turnId").asString()).with(csr.auth()))
-                .andExpect(status().isNotFound());
-        web.perform(get(BASE + "/turn-receipts/" + key).with(csr.auth()))
-                .andExpect(status().isNotFound());
-        var eligible = postTurn(finance, UUID.randomUUID(), retry, 200);
-        assertEquals("SUCCEEDED", eligible.path("status").asString());
-        assertEquals(failed.get("filters"), eligible.get("filters"));
-        assertEquals(2, eligible.path("result").path("bills").asInt());
-        assertNotEquals(failed.get("turnId"), eligible.get("turnId"));
-        var read =
-                json.readTree(
-                        web.perform(
-                                        get(BASE + "/turns/" + first.path("turnId").asString())
-                                                .with(finance.auth()))
-                                .andExpect(status().isOk())
-                                .andReturn()
-                                .getResponse()
-                                .getContentAsByteArray());
-        assertFalse(read.hasNonNull("result"));
+        when(runtime.poll(failed))
+                .thenReturn(
+                        progress(
+                                failed,
+                                "FAILED",
+                                List.of(step(1, StaffToolCatalog.UNPAID, "TOOL_ERROR")),
+                                2,
+                                null));
+        var failure = read(finance, failed, 200);
+        assertTrue(failure.path("canRetry").asBoolean());
+        assertFalse(failure.hasNonNull("result"));
+        String retryBody =
+                json.writeValueAsString(Map.of("mode", "RETRY", "retryOfTurnId", failed));
+        postTurn(csr, UUID.randomUUID(), retryBody, 404);
+        read(csr, first, 404);
+        // Another same-user question cannot replace the failed turn's input.
+        postTurn(finance, UUID.randomUUID(), MARCH.replace("3月", "4月"), 202);
+        var retryId =
+                UUID.fromString(
+                        postTurn(finance, UUID.randomUUID(), retryBody, 202)
+                                .path("turnId")
+                                .asString());
+        assertNotEquals(failed, retryId);
+        var redelivery = launches.get(retryId);
+        assertEquals("只看逾期满十五天", redelivery.question());
+        assertEquals(selected, redelivery.sourceFilters());
+        assertEquals(launches.get(failed).asOfDate(), redelivery.asOfDate());
+        var pinned = tool(finance, retryId, 1, selected, false);
+        assertEquals(selected, pinned.retryUnpaidFilters());
+        when(runtime.poll(retryId))
+                .thenReturn(
+                        progress(
+                                retryId,
+                                "SUCCEEDED",
+                                List.of(step(1, StaffToolCatalog.UNPAID, "OK")),
+                                2,
+                                sample(2)));
+        var refreshed = read(finance, retryId, 200);
+        assertEquals(2, refreshed.path("result").path("bills").asInt());
+        assertEquals(15, refreshed.path("filters").get("minArrearsDays").asInt());
         postTurn(
                 finance,
                 UUID.randomUUID(),
-                json.writeValueAsString(
-                        Map.of(
-                                "mode",
-                                "RETRY",
-                                "retryOfTurnId",
-                                eligible.path("turnId").asString())),
+                json.writeValueAsString(Map.of("mode", "RETRY", "retryOfTurnId", retryId)),
                 409);
-        verify(interpreter, times(2)).interpret(anyString());
-        verify(billing, times(3)).read(any(), any(), org.mockito.ArgumentMatchers.<Integer>any());
-        assertEquals(
-                3,
-                root.queryForObject(
-                        "SELECT count(*) FROM audit_event WHERE actor_id=? AND action LIKE"
-                                + " 'FINANCE_CHAT_%'",
-                        Integer.class, finance.id()));
+        verify(runtime, times(4)).start(any());
+        assertEquals(3, auditCount(finance.id()));
+        assertEquals(0, auditCount(csr.id()));
     }
 
     @Test
-    void oneKeySkipsDuplicateParserQueryAndAuditAndRejectsChangedInput() throws Exception {
+    void concurrentAdmissionAndRepeatedPollAreIdempotentAndStepsAreIncremental() throws Exception {
         var finance = login("ROLE-003");
-        interpretMarch();
-        when(billing.read(any(), any(), isNull())).thenReturn(sample(3));
-        UUID key = UUID.randomUUID();
+        var key = UUID.randomUUID();
         var start = new CountDownLatch(1);
         var threads = Executors.newFixedThreadPool(2);
+        UUID id;
         try {
-            Callable<JsonNode> task =
+            Callable<JsonNode> request =
                     () -> {
                         start.await(3, TimeUnit.SECONDS);
-                        return postTurn(finance, key, MARCH, 200);
+                        return postTurn(finance, key, MARCH, 202);
                     };
-            var one = threads.submit(task);
-            var two = threads.submit(task);
+            var left = threads.submit(request);
+            var right = threads.submit(request);
             start.countDown();
-            var a = one.get(12, TimeUnit.SECONDS);
-            var b = two.get(12, TimeUnit.SECONDS);
-            assertEquals(a.get("turnId"), b.get("turnId"));
-            assertNotEquals(a.hasNonNull("result"), b.hasNonNull("result"));
+            var one = left.get(12, TimeUnit.SECONDS);
+            var two = right.get(12, TimeUnit.SECONDS);
+            assertEquals(one.get("turnId"), two.get("turnId"));
+            id = UUID.fromString(one.get("turnId").asString());
         } finally {
             threads.shutdownNow();
         }
         postTurn(finance, key, MARCH.replace("3月", "4月"), 409);
-        verify(interpreter).interpret(anyString());
-        verify(billing).read(any(), any(), isNull());
+        verify(runtime, times(1)).start(any());
+        verify(runtime, times(1)).profile(anyString());
+        var s1 = step(1, StaffToolCatalog.RECEIPTS, "OK");
+        var s2 = step(2, StaffToolCatalog.TASKS, "OK");
+        var partial = progress(id, "RUNNING", List.of(s1), 1, null);
+        when(runtime.poll(id))
+                .thenReturn(partial, partial, progress(id, "SUCCEEDED", List.of(s1, s2), 3, null));
+        assertEquals(1, read(finance, id, 200).path("steps").size());
+        assertEquals(1, read(finance, id, 200).path("steps").size());
+        assertEquals(2, read(finance, id, 200).path("steps").size());
+        assertEquals(2, read(finance, id, 200).path("steps").size());
+        assertEquals(1, auditCount(finance.id()));
         assertEquals(
-                1,
+                2,
                 root.queryForObject(
-                        "SELECT count(*) FROM audit_event WHERE actor_id=? AND"
-                                + " action='FINANCE_CHAT_SUCCEEDED'",
+                        "SELECT count(*) FROM assistant_chat_step WHERE turn_id=?",
                         Integer.class,
-                        finance.id()));
+                        id));
         assertEquals(
                 1,
                 root.queryForObject(
                         "SELECT count(*) FROM assistant_finance_chat_turn WHERE actor_id=?",
                         Integer.class,
                         finance.id()));
+        assertFalse(
+                postTurn(finance, key, MARCH, 200)
+                        .hasNonNull("answer")); // only the same turn's receipt
+    }
+
+    @Test
+    void pollWithoutNewProgressDoesNotInvalidateAnInFlightToolSnapshot() throws Exception {
+        var finance = login("ROLE-003");
+        var id =
+                UUID.fromString(
+                        postTurn(finance, UUID.randomUUID(), MARCH, 202).get("turnId").asString());
+        when(runtime.poll(id)).thenReturn(progress(id, "RUNNING", List.of(), 0, null));
+        var scoped = new TenantContext(TENANT, COMMUNITY, finance.id());
+        var tx = new TransactionTemplate(transactions);
+        tx.setIsolationLevel(
+                org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        var poller = Executors.newSingleThreadExecutor();
+        try (var ignored = TenantContext.bind(scoped)) {
+            tx.executeWithoutResult(
+                    transaction -> {
+                        // Acquire the tool's RR snapshot before an independent, real HTTP poll
+                        // commits.
+                        authority.roles(scoped);
+                        String before = rowVersion(id);
+                        try {
+                            assertEquals(
+                                    "RUNNING",
+                                    poller.submit(() -> read(finance, id, 200))
+                                            .get(10, TimeUnit.SECONDS)
+                                            .path("status")
+                                            .asString());
+                        } catch (Exception failure) {
+                            throw new AssertionError(failure);
+                        }
+                        var grant = authority.authorize(id, TENANT, COMMUNITY, finance.id());
+                        assertEquals("ROLE-003", grant.role());
+                        assertEquals(
+                                before,
+                                rowVersion(id),
+                                "unchanged progress must not make a new tuple version");
+                    });
+        } finally {
+            poller.shutdownNow();
+        }
+    }
+
+    private String rowVersion(UUID id) {
+        return root.queryForObject(
+                "SELECT xmin::text FROM assistant_finance_chat_turn WHERE turn_id=?",
+                String.class,
+                id);
+    }
+
+    @Test
+    void realProgressMayInvalidateToolSnapshotButAConfirmedSerializationRollbackRetriesOnce()
+            throws Exception {
+        var finance = login("ROLE-003");
+        var id =
+                UUID.fromString(
+                        postTurn(finance, UUID.randomUUID(), MARCH, 202).get("turnId").asString());
+        when(runtime.poll(id)).thenReturn(progress(id, "RUNNING", List.of(), 1, null));
+        var scope = new TenantContext(TENANT, COMMUNITY, finance.id());
+        var tx = new TransactionTemplate(transactions);
+        tx.setIsolationLevel(
+                org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        var attempts = new java.util.concurrent.atomic.AtomicInteger();
+        var firstState = new AtomicReference<String>();
+        var poller = Executors.newSingleThreadExecutor();
+        try (var ignored = TenantContext.bind(scope)) {
+            var count =
+                    LoopToolAuthority.readWithSerializationRetry(
+                            tx,
+                            () -> {
+                                int attempt = attempts.incrementAndGet();
+                                authority.roles(scope);
+                                if (attempt == 1) {
+                                    try {
+                                        assertEquals(
+                                                1,
+                                                poller.submit(() -> read(finance, id, 200))
+                                                        .get(10, TimeUnit.SECONDS)
+                                                        .get("modelCalls")
+                                                        .asInt());
+                                    } catch (Exception failure) {
+                                        throw new AssertionError(failure);
+                                    }
+                                }
+                                try {
+                                    authority.authorize(id, TENANT, COMMUNITY, finance.id());
+                                } catch (org.springframework.dao.DataAccessException failure) {
+                                    if (failure.getMostSpecificCause()
+                                            instanceof java.sql.SQLException sql)
+                                        firstState.set(sql.getSQLState());
+                                    throw failure;
+                                }
+                                return app.queryForObject(
+                                        "SELECT count(*) FROM assistant_chat_step WHERE turn_id=?",
+                                        Integer.class,
+                                        id);
+                            });
+            assertEquals("40001", firstState.get());
+            assertEquals(2, attempts.get());
+            assertEquals(0, count);
+            var fresh = new TransactionTemplate(transactions);
+            fresh.setReadOnly(true);
+            fresh.setIsolationLevel(
+                    org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+            assertEquals(
+                    "ROLE-003",
+                    LoopToolAuthority.readWithSerializationRetry(
+                                    fresh,
+                                    () -> authority.recheck(id, TENANT, COMMUNITY, finance.id()))
+                            .role());
+            root.update(
+                    "UPDATE role_assignment SET effective_to=now() WHERE account_id=?",
+                    finance.id());
+            assertThrows(
+                    com.propertyagent.server.shared.BusinessException.class,
+                    () ->
+                            LoopToolAuthority.readWithSerializationRetry(
+                                    fresh,
+                                    () -> authority.recheck(id, TENANT, COMMUNITY, finance.id())));
+        } finally {
+            poller.shutdownNow();
+        }
+        verify(runtime).start(any());
+        verify(runtime).poll(id);
+    }
+
+    @Test
+    void databaseRetryIsBoundedAndNeverRepeatsLockTimeoutOrAnUnknownConnectionOutcome() {
+        var tx = new TransactionTemplate(transactions);
+        for (String state : List.of("40001", "55P03", "57014", "08006")) {
+            var attempts = new java.util.concurrent.atomic.AtomicInteger();
+            var failure =
+                    assertThrows(
+                            RuntimeException.class,
+                            () ->
+                                    LoopToolAuthority.readWithSerializationRetry(
+                                            tx,
+                                            () -> {
+                                                attempts.incrementAndGet();
+                                                app.execute(
+                                                        "DO $$ BEGIN RAISE EXCEPTION 'controlled"
+                                                            + " database error' USING ERRCODE='"
+                                                                + state
+                                                                + "'; END $$");
+                                                return 0;
+                                            }));
+            // Hikari can already have invalidated the 08xxx connection when Spring rolls it back.
+            assertTrue(
+                    failure instanceof org.springframework.dao.DataAccessException
+                            || ("08006".equals(state)
+                                    && failure
+                                            instanceof
+                                            org.springframework.transaction
+                                                    .TransactionSystemException));
+            assertEquals(state.equals("40001") ? 2 : 1, attempts.get(), state);
+        }
+    }
+
+    @Test
+    void retryOfAHistoricalRegexFailureKeepsTheCanonicalSelectionInANewLoop() throws Exception {
+        var finance = login("ROLE-003");
+        var old = UUID.fromString(legacy(finance, true, 15));
+        root.update("UPDATE assistant_finance_chat_turn SET status='FAILED' WHERE turn_id=?", old);
+        var launch = new AtomicReference<Launch>();
+        doAnswer(
+                        i -> {
+                            launch.set(i.getArgument(0));
+                            return null;
+                        })
+                .when(runtime)
+                .start(any());
+        var retry =
+                postTurn(
+                        finance,
+                        UUID.randomUUID(),
+                        json.writeValueAsString(Map.of("mode", "RETRY", "retryOfTurnId", old)),
+                        202);
+        assertEquals("LOOP", retry.path("engine").asString());
+        assertNotEquals(old.toString(), retry.path("turnId").asString());
+        var expected =
+                new FinanceChatService.Filters(
+                        "2026-03", "PROPERTY_FEE", LocalDate.of(2026, 4, 20), 15);
+        assertEquals(expected, launch.get().sourceFilters());
+        assertEquals(expected.asOfDate(), launch.get().asOfDate());
+        var grant =
+                new TransactionTemplate(transactions)
+                        .execute(
+                                st ->
+                                        authority.authorize(
+                                                launch.get().turnId(),
+                                                TENANT,
+                                                COMMUNITY,
+                                                finance.id()));
+        assertNotNull(grant);
+        assertEquals(expected, grant.retryUnpaidFilters());
+        assertEquals(
+                "FAILED",
+                root.queryForObject(
+                        "SELECT status FROM assistant_finance_chat_turn WHERE turn_id=?",
+                        String.class,
+                        old));
+    }
+
+    @Test
+    void aSuccessPollAlreadyInFlightCannotOverturnTheSweepersCommittedTimeout() throws Exception {
+        var finance = login("ROLE-003");
+        var id =
+                UUID.fromString(
+                        postTurn(finance, UUID.randomUUID(), MARCH, 202).get("turnId").asString());
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var slow = Executors.newSingleThreadExecutor(r -> new Thread(r, "delayed-success-poll"));
+        when(runtime.poll(id))
+                .thenAnswer(
+                        call -> {
+                            if ("delayed-success-poll".equals(Thread.currentThread().getName())) {
+                                started.countDown();
+                                assertTrue(release.await(10, TimeUnit.SECONDS));
+                                return progress(
+                                        id,
+                                        "SUCCEEDED",
+                                        List.of(step(1, StaffToolCatalog.RECEIPTS, "OK")),
+                                        2,
+                                        null);
+                            }
+                            return progress(id, "RUNNING", List.of(), 0, null);
+                        });
+        try {
+            var oldPoll = slow.submit(() -> read(finance, id, 200));
+            assertTrue(started.await(10, TimeUnit.SECONDS));
+            root.update(
+                    "UPDATE assistant_finance_chat_turn SET created_at=now()-interval '121 seconds'"
+                        + " WHERE turn_id=?",
+                    id);
+            chat.sweep();
+            release.countDown();
+            var view = oldPoll.get(10, TimeUnit.SECONDS);
+            assertEquals("FAILED", view.get("status").asString());
+            assertEquals("RUNTIME_TIMEOUT", view.get("failureCode").asString());
+            assertFalse(view.hasNonNull("answer"));
+            assertFalse(view.hasNonNull("result"));
+            assertEquals(
+                    0,
+                    root.queryForObject(
+                            "SELECT count(*) FROM assistant_chat_step WHERE turn_id=?",
+                            Integer.class,
+                            id));
+            assertEquals(1, auditCount(finance.id()));
+        } finally {
+            release.countDown();
+            slow.shutdownNow();
+        }
     }
 
     @Test
@@ -532,7 +887,7 @@ class FinanceChatIntegrationTest {
                 422);
         root.update("UPDATE role_assignment SET effective_to=now() WHERE account_id=?", a.id());
         postTurn(a, UUID.randomUUID(), MARCH, 403);
-        verifyNoInteractions(interpreter, billing);
+        verifyNoInteractions(runtime, billing);
     }
 
     @Test
@@ -541,8 +896,15 @@ class FinanceChatIntegrationTest {
         var scope =
                 new com.propertyagent.server.shared.TenantContext(TENANT, COMMUNITY, finance.id());
         UUID key = UUID.randomUUID();
-        interpretMarch();
-        when(billing.read(any(), any(), isNull())).thenReturn(sample(3));
+        UUID id = UUID.fromString(postTurn(finance, key, MARCH, 202).path("turnId").asString());
+        when(runtime.poll(id))
+                .thenReturn(
+                        progress(
+                                id,
+                                "SUCCEEDED",
+                                List.of(step(1, StaffToolCatalog.RECEIPTS, "OK")),
+                                2,
+                                null));
         root.execute(
                 """
 CREATE FUNCTION test_fail_finance_chat_audit() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -556,14 +918,20 @@ EXECUTE FUNCTION test_fail_finance_chat_audit()
             try (var ignored = com.propertyagent.server.shared.TenantContext.bind(scope)) {
                 assertThrows(
                         org.springframework.transaction.TransactionException.class,
-                        () -> chat.submit(scope, key, FinanceChatCommand.parse(MARCH)));
+                        () -> chat.read(scope, id));
             }
+            assertEquals(
+                    "RUNNING",
+                    root.queryForObject(
+                            "SELECT status FROM assistant_finance_chat_turn WHERE turn_id=?",
+                            String.class,
+                            id));
             assertEquals(
                     0,
                     root.queryForObject(
-                            "SELECT count(*) FROM assistant_finance_chat_turn WHERE actor_id=?",
+                            "SELECT count(*) FROM assistant_chat_step WHERE turn_id=?",
                             Integer.class,
-                            finance.id()));
+                            id));
             assertEquals(
                     0,
                     root.queryForObject(
@@ -581,27 +949,156 @@ EXECUTE FUNCTION test_fail_finance_chat_audit()
     void roleRevocationDuringReadSuppressesItsResultInFreshAuthorizationSnapshot()
             throws Exception {
         var finance = login("ROLE-003");
-        interpretMarch();
-        when(billing.read(any(), any(), isNull()))
+        var id =
+                UUID.fromString(
+                        postTurn(finance, UUID.randomUUID(), MARCH, 202).path("turnId").asString());
+        when(runtime.poll(id))
                 .thenAnswer(
                         call -> {
                             root.update(
                                     "UPDATE role_assignment SET effective_to=now() WHERE"
                                             + " account_id=?",
                                     finance.id());
-                            return sample(3);
+                            return progress(
+                                    id,
+                                    "SUCCEEDED",
+                                    List.of(step(1, StaffToolCatalog.RECEIPTS, "OK")),
+                                    2,
+                                    null);
                         });
-        var denied = postTurn(finance, UUID.randomUUID(), MARCH, 403);
+        var denied = read(finance, id, 403);
         assertFalse(denied.hasNonNull("result"));
+        assertFalse(denied.hasNonNull("answer"));
+    }
+
+    @Test
+    void unknownDispatchNeverResendsAndTimeoutRejectsLateSuccess() throws Exception {
+        var finance = login("ROLE-003");
+        var key = UUID.randomUUID();
+        doThrow(new RemoteFailure("RUNTIME_UNAVAILABLE", false)).when(runtime).start(any());
+        var id = UUID.fromString(postTurn(finance, key, MARCH, 202).path("turnId").asString());
+        assertEquals("SUBMITTED", read(finance, id, 200).path("status").asString());
+        postTurn(finance, key, MARCH, 202);
+        verify(runtime).start(any());
+        root.update(
+                "UPDATE assistant_finance_chat_turn SET created_at=now()-interval '121 seconds'"
+                        + " WHERE turn_id=?",
+                id);
+        chat.sweep();
+        chat.sweep();
+        when(runtime.poll(id)).thenReturn(progress(id, "SUCCEEDED", List.of(), 1, null));
+        var failed = read(finance, id, 200);
+        assertEquals("FAILED", failed.path("status").asString());
+        assertTrue(failed.path("canRetry").asBoolean());
+        assertEquals("RUNTIME_TIMEOUT", failed.path("failureCode").asString());
+        assertFalse(failed.has("answer"));
+        assertEquals(1, auditCount(finance.id()));
+        root.update(
+                "UPDATE assistant_finance_chat_turn SET created_at=now()-interval '25 hours' WHERE"
+                        + " turn_id=?",
+                id);
+        chat.removeExpiredReceipts();
+        assertFalse(read(finance, id, 200).path("canRetry").asBoolean());
+        postTurn(
+                finance,
+                UUID.randomUUID(),
+                json.writeValueAsString(Map.of("mode", "RETRY", "retryOfTurnId", id)),
+                409);
+    }
+
+    @Test
+    void disconnectedBrowserStillGetsAnAlreadyCompletedRunAndRecordedSteps() throws Exception {
+        var finance = login("ROLE-003");
+        var id =
+                UUID.fromString(
+                        postTurn(finance, UUID.randomUUID(), MARCH, 202).path("turnId").asString());
+        when(runtime.poll(id))
+                .thenReturn(
+                        progress(
+                                id,
+                                "SUCCEEDED",
+                                List.of(step(1, StaffToolCatalog.RECEIPTS, "OK")),
+                                2,
+                                null));
+        root.update(
+                "UPDATE assistant_finance_chat_turn SET created_at=now()-interval '121 seconds'"
+                        + " WHERE turn_id=?",
+                id);
+        chat.sweep();
+        chat.sweep();
+        assertEquals(
+                "SUCCEEDED",
+                root.queryForObject(
+                        "SELECT status FROM assistant_finance_chat_turn WHERE turn_id=?",
+                        String.class,
+                        id));
+        assertEquals(
+                1,
+                root.queryForObject(
+                        "SELECT count(*) FROM assistant_chat_step WHERE turn_id=?",
+                        Integer.class,
+                        id));
+        assertEquals(1, auditCount(finance.id()));
+        assertNull(
+                root.queryForObject(
+                        "SELECT loop_retry_cipher FROM assistant_finance_chat_turn WHERE turn_id=?",
+                        byte[].class,
+                        id));
+    }
+
+    @Test
+    void admissionPinsAnUnboundDeploymentAndCannotSendWhenAProvedDeploymentDiffers()
+            throws Exception {
+        var finance = login("ROLE-003");
+        var launch = new AtomicReference<Launch>();
+        doAnswer(
+                        i -> {
+                            launch.set(i.getArgument(0));
+                            return null;
+                        })
+                .when(runtime)
+                .start(any());
+        var lookup = postTurn(finance, UUID.randomUUID(), MARCH, 202);
+        assertEquals(FP, launch.get().deploymentFingerprint());
+        assertEquals("deepseek-flash", launch.get().modelId());
+        assertEquals("LOOP", lookup.path("engine").asString());
+        assertFalse(lookup.toString().contains(FP));
+        assertEquals(
+                FP,
+                root.queryForObject(
+                        "SELECT loop_deployment FROM assistant_finance_chat_turn WHERE turn_id=?",
+                        String.class,
+                        launch.get().turnId()));
+        root.update(
+                "UPDATE assistant_model_setting SET"
+                        + " verified_turn_id=gen_random_uuid(),deployment_fingerprint=?,"
+                        + " capability_fingerprint=? WHERE tenant_id=? AND community_id=?",
+                "b".repeat(64),
+                root.queryForObject(
+                        "SELECT"
+                            + " encode(sha256(convert_to('p017-capabilities-v1'||chr(10)||'deepseek-flash'||chr(10)||'true'||chr(10)||'1024','UTF8')),'hex')",
+                        String.class),
+                TENANT,
+                COMMUNITY);
+        try {
+            var denied = postTurn(finance, UUID.randomUUID(), MARCH, 409);
+            assertEquals("DEPLOYMENT_CHANGED", denied.path("code").asString());
+            verify(runtime, times(1)).start(any());
+        } finally {
+            root.update(
+                    "UPDATE assistant_model_setting SET"
+                        + " verified_turn_id=NULL,deployment_fingerprint=NULL,capability_fingerprint=NULL"
+                        + " WHERE tenant_id=? AND community_id=?",
+                    TENANT,
+                    COMMUNITY);
+        }
     }
 
     @Test
     void expiredMetadataCannotBeFollowedAndIsEventuallyPruned() throws Exception {
         var finance = login("ROLE-003");
-        interpretMarch();
-        when(billing.read(any(), any(), isNull())).thenReturn(sample(3));
-        var expired = postTurn(finance, UUID.randomUUID(), MARCH, 200).get("turnId").asString();
-        var live = postTurn(finance, UUID.randomUUID(), MARCH, 200).get("turnId").asString();
+        var expired = legacy(finance, true, null);
+        var live = legacy(finance, true, null);
         root.update(
                 "UPDATE assistant_finance_chat_turn SET created_at=now()-interval '31 days' WHERE"
                         + " turn_id=?",
@@ -695,6 +1192,59 @@ EXECUTE FUNCTION test_fail_finance_chat_audit()
                         "SELECT count(*) FROM audit_event WHERE actor_id=? AND action LIKE"
                                 + " 'FINANCE_CHAT_%'",
                         Integer.class, actor));
-        verifyNoInteractions(interpreter, billing);
+        verifyNoInteractions(runtime, billing);
+    }
+
+    @Test
+    void originalFinanceOptInKeepsOldHistoryButDoesNotAuthorizeModelEgress() {
+        UUID actor = UUID.randomUUID(), turn = UUID.randomUUID();
+        root.update("INSERT INTO tenant(id,name) VALUES(?,?)", ORIGINAL_TENANT, "原财务范围");
+        root.update(
+                "INSERT INTO community(id,tenant_id,name) VALUES(?,?,?)",
+                ORIGINAL_COMMUNITY,
+                ORIGINAL_TENANT,
+                "未开新环");
+        root.update(
+                "INSERT INTO"
+                    + " internal_account(id,tenant_id,community_id,username,display_name,password_hash)"
+                    + " VALUES(?,?,?,'staff','staff','x')",
+                actor,
+                ORIGINAL_TENANT,
+                ORIGINAL_COMMUNITY);
+        root.update(
+                "INSERT INTO role_assignment(id,tenant_id,account_id,role)"
+                        + " VALUES(?,?,?,'ROLE-003')",
+                UUID.randomUUID(),
+                ORIGINAL_TENANT,
+                actor);
+        root.update(
+                "INSERT INTO"
+                    + " assistant_finance_chat_turn(turn_id,tenant_id,community_id,actor_id,request_key,request_digest,mode,status)"
+                    + " VALUES(?,?,?,?,?,?,'ASK','CLARIFY')",
+                turn,
+                ORIGINAL_TENANT,
+                ORIGINAL_COMMUNITY,
+                actor,
+                UUID.randomUUID(),
+                "0".repeat(64));
+        var scope = new TenantContext(ORIGINAL_TENANT, ORIGINAL_COMMUNITY, actor);
+        try (var ignored = TenantContext.bind(scope)) {
+            var ctx = chat.context(scope, "fixture");
+            assertTrue(ctx.enabled());
+            assertTrue(ctx.canQuery());
+            assertFalse(ctx.loopEnabled());
+            assertFalse(ctx.canStartLoop());
+            assertEquals("REGEX", chat.readSource(scope, turn).engine());
+            var rejected =
+                    assertThrows(
+                            com.propertyagent.server.shared.BusinessException.class,
+                            () ->
+                                    chat.submit(
+                                            scope,
+                                            UUID.randomUUID(),
+                                            FinanceChatCommand.parse(MARCH)));
+            assertEquals("QUERY_LOOP_DISABLED", rejected.getCode());
+            verifyNoInteractions(runtime);
+        }
     }
 }

@@ -1,4 +1,4 @@
-"""Signed internal input normalization for the staff finance chat."""
+"""Retired T03 normalization endpoint, retained for reference and not mounted in T04."""
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse

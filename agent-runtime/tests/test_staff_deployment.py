@@ -187,17 +187,7 @@ def test_drain_ui_name_and_other_models_keep_the_admitted_model_compatible(monke
 
 def test_release_tag_does_not_hide_a_changed_candidate_or_business_template(monkeypatch, tmp_path):
     src = Path(deployment.__file__).resolve().parents[1]
-    for rel in [
-        "model_gateway/adapter.py",
-        "model_gateway/catalog.py",
-        "model_gateway/client.py",
-        "model_gateway/contracts.py",
-        "model_gateway/staff_templates.py",
-        "model_gateway/gateway.py",
-        "runtime/staff_model_check.py",
-        "runtime/staff_dispatch_advice.py",
-        "agents/staffassistant/dispatch_advice.py",
-    ]:
+    for rel in deployment._PROFILE_SOURCES:
         target = tmp_path / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes((src / rel).read_bytes().replace(b"\r\n", b"\n"))
@@ -217,6 +207,7 @@ def test_release_tag_does_not_hide_a_changed_candidate_or_business_template(monk
     assert deployed() == original
     adapter.write_bytes(original_source)
     for rel, old, new in [
+        ("agents/staffassistant/queryloop/prompt.py", b"question", b"changed_question"),
         (
             "model_gateway/staff_templates.py",
             b"Call verify_candidate",

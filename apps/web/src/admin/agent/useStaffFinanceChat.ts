@@ -22,16 +22,20 @@ export function useStaffFinanceChat() {
   const verified = ref(false)
   const enabled = ref(false)
   const canQuery = ref(false)
+  const loopEnabled = ref(false)
+  const canStartLoop = ref(false)
+  const catalogAvailable = ref(false)
   const busy = ref(false)
   const alert = ref('')
   const receiptState = ref<ReceiptState>('idle')
   const pendingKey = ref('')
   const lastSuccess = computed(() => [...entries.value].reverse().find(entry => entry.turn?.status === 'SUCCEEDED')?.turn)
-  const canAsk = computed(() => verified.value && canQuery.value && !busy.value && !pendingKey.value)
+  const canAsk = computed(() => verified.value && canStartLoop.value && !busy.value && !pendingKey.value)
   let session = ''
   let lifecycle = new window.AbortController()
   let focused = true
   let timer: number | undefined
+  let pollTimer: number | undefined
   const drillAccess = computed(() => verified.value && canQuery.value
     ? { scope: scope.value, session } : undefined)
 
@@ -58,11 +62,15 @@ export function useStaffFinanceChat() {
     alert.value = ''
   }
   function suspend() {
+    window.clearTimeout(pollTimer)
     lifecycle.abort()
     lifecycle = new window.AbortController()
     verified.value = false
     enabled.value = false
     canQuery.value = false
+    canStartLoop.value = false
+    catalogAvailable.value = false
+    loopEnabled.value = false
     busy.value = false
     if (pendingKey.value) receiptState.value = 'unknown'
   }
@@ -85,13 +93,16 @@ export function useStaffFinanceChat() {
       }
       const current = await readContext(signal)
       if (signal.aborted) return
-      if ((session && current.sessionContext !== session) || !current.enabled || !current.canQuery) clearConversation()
+      if ((session && current.sessionContext !== session) || !current.loopEnabled || !current.canStartLoop) clearConversation()
       session = current.sessionContext
       enabled.value = current.enabled
       canQuery.value = current.enabled && current.canQuery
+      loopEnabled.value = current.loopEnabled
+      catalogAvailable.value = current.catalogAvailable
+      canStartLoop.value = current.loopEnabled && current.canStartLoop
       verified.value = true
       alert.value = ''
-      if (canQuery.value) {
+      if (canStartLoop.value) {
         restorePending()
         if (pendingKey.value) await recover()
       }
@@ -108,19 +119,44 @@ export function useStaffFinanceChat() {
     const entry = entries.value.find(row => row.key === key)
     if (entry) entry.turn = turn
     else entries.value.push({ key, question: '上次提交的查询', turn })
-    savePending('')
     receiptState.value = 'idle'
+    if (turn.status === 'SUBMITTED' || turn.status === 'RUNNING') {
+      window.clearTimeout(pollTimer)
+      pollTimer = window.setTimeout(() => { void poll(key, turn.turnId) }, 750)
+    } else {
+      savePending('')
+    }
+  }
+  async function poll(key: string, id: string) {
+    if (key !== pendingKey.value || !verified.value || !canStartLoop.value || !focused) return
+    const signal = lifecycle.signal
+    busy.value = true
+    try {
+      const turn = requireApiData(await getStaffFinanceChatTurn({
+        ...assistantRequest(signal), headers: { 'X-Expected-Overview-Scope': scope.value }, path: {turnId:id},
+      }), '读取查询进度失败。')
+      if (!signal.aborted && await confirmIdentity(signal)) setTurn(key, turn)
+    } catch (err) {
+      if (signal.aborted) return
+      if ([401,403].includes(problemStatus(err) ?? 0)) {
+        clearConversation()
+        void refresh()
+      } else {
+        receiptState.value = 'unknown'
+        alert.value = errorMessage(err, '暂时无法读取进度，可以查找原请求。')
+      }
+    } finally { if (!signal.aborted) busy.value = false }
   }
   async function confirmIdentity(signal: AbortSignal) {
     const current = await readContext(signal)
     if (signal.aborted) return false
-    if (current.enabled && current.canQuery && current.sessionContext === session) return true
+    if (current.loopEnabled && current.canStartLoop && current.sessionContext === session) return true
     clearConversation()
     void refresh()
     return false
   }
   async function renew() {
-    if (!verified.value || !canQuery.value || !focused || busy.value || !entries.value.length) return
+    if (!verified.value || !canStartLoop.value || !focused || busy.value || !entries.value.length) return
     const signal = lifecycle.signal
     try {
       await confirmIdentity(signal)
@@ -133,7 +169,7 @@ export function useStaffFinanceChat() {
   }
   async function recover() {
     const key = pendingKey.value
-    if (!key || busy.value || !verified.value || !canQuery.value) return
+    if (!key || busy.value || !verified.value || !canStartLoop.value) return
     const signal = lifecycle.signal
     const headers = { 'X-Expected-Overview-Scope': scope.value }
     busy.value = true
@@ -196,6 +232,7 @@ export function useStaffFinanceChat() {
         alert.value = errorMessage(err, '无法使用这个问题或来源，请重新提问。')
       } else {
         receiptState.value = 'unknown'
+        alert.value = errorMessage(err, '暂时无法确认请求状态，请查找原请求。')
       }
     } finally {
       if (!signal.aborted) busy.value = false
@@ -243,6 +280,6 @@ export function useStaffFinanceChat() {
     suspend()
     clearConversation()
   })
-  return { entries, draft, verified, enabled, canQuery, busy, alert, receiptState, pendingKey, canAsk, drillAccess,
+  return { entries, draft, verified, enabled, canQuery, loopEnabled, canStartLoop, catalogAvailable, busy, alert, receiptState, pendingKey, canAsk, drillAccess,
     ask, retry, recover, abandon, refresh, startNew }
 }

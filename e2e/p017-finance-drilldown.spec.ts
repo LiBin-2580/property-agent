@@ -16,7 +16,7 @@ async function fixture(page: Page) {
     const path = new URL(req.url()).pathname
     if (path.endsWith('/auth/internal/me')) return route.fulfill({json:staff})
     if (path.endsWith('/auth/owner/me')) return route.fulfill({status:401,json:{}})
-    if (path === api+'/context') return route.fulfill({json:{sessionContext:state.session,enabled:true,canQuery:true}})
+    if (path === api+'/context') return route.fulfill({json:{sessionContext:state.session,enabled:true,canQuery:true,catalogAvailable:true,loopEnabled:true,canStartLoop:true}})
     if (path === api+'/turns') {
       const late = Boolean(turn++)
       return route.fulfill({json:{ turnId:uuid(turn),status:'SUCCEEDED',canRetry:false,

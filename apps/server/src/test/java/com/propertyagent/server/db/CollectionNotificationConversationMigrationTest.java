@@ -67,7 +67,7 @@ class CollectionNotificationConversationMigrationTest {
 
     @Test
     void incrementalUpgradePreservesLegacyConversationAsLegacySource() throws SQLException {
-        assertEquals(9, incrementalCount, "从 V33 升级时完整执行 V34 至 V42");
+        assertEquals(10, incrementalCount, "从 V33 升级时完整执行 V34 至 V43");
         try (Connection connection = admin()) {
             assertEquals(1, scalar(connection, "SELECT count(*) FROM conversation WHERE id=? "
                     + "AND source='LEGACY' AND source_batch_id IS NULL AND source_item_id IS NULL "

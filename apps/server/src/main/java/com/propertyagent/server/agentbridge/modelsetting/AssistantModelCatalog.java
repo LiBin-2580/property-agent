@@ -151,6 +151,13 @@ public class AssistantModelCatalog {
         return permitsDiagnostic(id) && "ACTIVE".equals(entries.get(id).state());
     }
 
+    /** The query loop requests structured text decisions, with a 1024-token output budget. */
+    public boolean permitsQueryLoop(String id, boolean admission) {
+        var entry = entries.get(id);
+        return entry != null && entry.maxOutputTokens() >= 1024
+                && (admission ? "ACTIVE".equals(entry.state()) : !"REVOKED".equals(entry.state()));
+    }
+
     record Catalog(String defaultModel, List<Entry> models) {}
 
     record Entry(

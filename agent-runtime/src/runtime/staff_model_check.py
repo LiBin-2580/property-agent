@@ -18,6 +18,7 @@ from model_gateway.deployment import DeploymentFingerprint, require_profile
 from model_gateway.gateway import ModelGateway
 from model_gateway.staff_templates import ApprovedCompletion
 from runtime.staff_model_error import model_failure_response
+from runtime.staff_query_loop import LoopUnavailable, checked_profile, unavailable
 
 router = APIRouter(prefix="/internal/runtime/staff-assistant", tags=["runtime"])
 
@@ -56,7 +57,7 @@ class ModelCheckReceipt(_RunBinding):
 class ProfileRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     modelId: ModelId
-    purpose: Literal["DISPATCH_ADVICE"] | None = None
+    purpose: Literal["DISPATCH_ADVICE", "QUERY_LOOP"] | None = None
 
     @model_validator(mode="after")
     def explicit_purpose(self) -> "ProfileRequest":
@@ -80,6 +81,12 @@ async def deployment_profile(
 ) -> ProfileReceipt | JSONResponse:
     if request.headers.get("X-Service-Id") != "java-api":
         return JSONResponse({"code": "FORBIDDEN"}, status_code=403)
+    if body.purpose == "QUERY_LOOP":
+        try:
+            fingerprint = checked_profile(request.app, body.modelId)
+        except LoopUnavailable as exc:
+            return unavailable(exc)
+        return ProfileReceipt(modelId=body.modelId, deploymentFingerprint=fingerprint)
     if body.purpose == "DISPATCH_ADVICE" and (
         not request.app.state.staff_dispatch_advice_enabled
         or request.app.state.staff_dispatch_advice is None

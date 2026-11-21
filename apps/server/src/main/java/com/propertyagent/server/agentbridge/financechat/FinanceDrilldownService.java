@@ -86,7 +86,7 @@ public class FinanceDrilldownService {
     }
 
     private FinanceChatService.Filters authorized(FinanceDrilldownRefs.Scope scope) {
-        var view = chat.read(scope.staff(), scope.turnId());
+        var view = chat.readSource(scope.staff(), scope.turnId());
         if (!"SUCCEEDED".equals(view.status())
                 || view.filters() == null
                 || !"PROPERTY_FEE".equals(view.filters().feeType()))

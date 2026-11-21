@@ -42,8 +42,9 @@ public class FinanceChatController {
         check(expected);
         var scope = StaffAssistantSession.scope();
         StaffAssistantSession.matchSession(request, scope, session);
-        return view(
-                chat.submit(scope, FinanceChatCommand.uuid(key), FinanceChatCommand.parse(json)));
+        var turn = chat.submit(scope, FinanceChatCommand.uuid(key), FinanceChatCommand.parse(json));
+        int http = "SUBMITTED".equals(turn.status()) || "RUNNING".equals(turn.status()) ? 202 : 200;
+        return ResponseEntity.status(http).cacheControl(CacheControl.noStore()).body(turn);
     }
 
     @GetMapping("/turns/{turnId}")

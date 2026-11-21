@@ -1,7 +1,7 @@
 ---
 title: 变更日志
 status: Active
-version: 1.22.10
+version: 1.22.11
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -21,6 +21,8 @@ related_documents:
 
 ## Unreleased
 ### Added
+
+- 获准小区的员工工作对话使用 DeepSeek 多步选择只读工具，可按未缴账单进一步查询催缴，也支持按收款登记月汇总。页面展示外发说明、工具执行轨迹与结果。
 
 - 财务工作对话中可从每条查询结果点责任人、按原条件选账单，并在既有详情抽屉核对该单金额。
 

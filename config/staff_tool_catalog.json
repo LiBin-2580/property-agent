@@ -1,0 +1,86 @@
+{
+  "version": "staff-query-tools-v1",
+  "maxToolSteps": 6,
+  "tools": [
+    {
+      "toolId": "fin.bills.unpaid_query",
+      "description": "查指定账期当前未缴物业费明细及汇总，含尚未到期的正余额，按当前主要缴费责任人去重。period 是 YYYY-MM，省略年份按受理时上海业务年；无来源时需提供账期。单独追问沿用原账期/统计日。minArrearsDays 是包含当天的下限，至少15天填15，超过15天填16，0代表全部。显式指定月份且不设门槛时查全部。",
+      "roles": [
+        "ROLE-001",
+        "ROLE-003"
+      ],
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "period": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{3}-(0[1-9]|1[0-2])$"
+          },
+          "minArrearsDays": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3650
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "toolId": "fin.bills.collection_summary",
+      "description": "按实际收款登记日期汇总指定自然月（上海）的全部费种，给出登记金额、已更正金额和净收金额。只有在问题指向收款登记时间时使用；按账期实收与应收不是此口径。",
+      "roles": [
+        "ROLE-001",
+        "ROLE-003"
+      ],
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "period": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{3}-(0[1-9]|1[0-2])$"
+          }
+        },
+        "required": [
+          "period"
+        ]
+      }
+    },
+    {
+      "toolId": "fin.collection.tasks",
+      "description": "查关联催缴任务及其状态，不发送催缴。问「这些账单」时用未缴结果中真实的 billNos；无账单时直接如实收口。只有明确查整个小区才可省略 billNos，不把部分样本的结果说成全部。",
+      "roles": [
+        "ROLE-001",
+        "ROLE-003"
+      ],
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "billNos": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "PAUSED",
+              "COMPLETED",
+              "CANCELLED"
+            ]
+          }
+        },
+        "required": []
+      }
+    }
+  ]
+}

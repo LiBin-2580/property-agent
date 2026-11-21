@@ -55,7 +55,7 @@ export type AssistantProfileRequest = {
     /**
      * 排空员工任务时必须同时核对该用途的外发许可。
      */
-    purpose?: 'DISPATCH_ADVICE';
+    purpose?: 'DISPATCH_ADVICE' | 'QUERY_LOOP';
 };
 
 export type AssistantProfileReceipt = {
@@ -241,17 +241,74 @@ export type StaffFinanceChatContext = {
      * 当前小区是否显式开启了财务工作对话。
      */
     enabled: boolean;
+    /**
+     * 当前小区已允许向模型提交查询。
+     */
+    loopEnabled: boolean;
+    /**
+     * 当前身份在首批目录有可用工具并允许新受理。
+     */
+    canStartLoop: boolean;
+    /**
+     * Java 目录已成功载入并通过校验。
+     */
+    catalogAvailable: boolean;
 };
 
-export type StaffFinanceQuestion = {
+export type StaffLoopStep = {
+    stepNo: number;
+    toolId: string;
+    argsDigest: string;
+    status: 'OK' | 'TOOL_ERROR' | 'REJECTED';
+    durationMs: number;
+    promptVersion: string;
+};
+
+export type StaffLoopRuntimeSubmission = {
+    turnId: string;
+    tenantId: string;
+    communityId: string;
+    actorId: string;
+    role: 'ROLE-001' | 'ROLE-002' | 'ROLE-003';
     question: string;
+    modelId: string;
+    modelConfigRevision: number;
+    deploymentFingerprint: string | null;
+    catalogVersion: string;
+    catalogDigest: string;
+    asOfDate: string;
+    sourceFilters?: StaffFinanceChatFilters;
 };
 
-export type StaffFinanceIntent = {
-    kind: 'UNPAID' | 'OVERDUE' | 'CLARIFY';
-    year?: number | null;
-    month?: number | null;
-    days?: number | null;
+export type StaffLoopProgress = {
+    turnId: string;
+    status: 'RUNNING' | 'SUCCEEDED' | 'FAILED';
+    steps: Array<StaffLoopStep>;
+    modelCalls: number;
+    answer?: string;
+    failureCode?: string;
+    unpaidResult?: StaffFinanceChatResult;
+};
+
+export type StaffLoopToolRequest = {
+    turnId: string;
+    tenantId: string;
+    communityId: string;
+    actorId: string;
+    stepNo: number;
+    /**
+     * 按已登记工具对应的 JSON Schema 再校验。
+     */
+    arguments: {
+        [key: string]: unknown;
+    };
+};
+
+export type StaffLoopToolReply = {
+    rows: number;
+    data: {
+        [key: string]: unknown;
+    };
 };
 
 export type StaffFinanceChatCommand = {
@@ -289,11 +346,16 @@ export type StaffFinanceChatResult = {
 
 export type StaffFinanceChatTurn = {
     turnId: string;
-    status: 'SUCCEEDED' | 'FAILED' | 'CLARIFY';
+    status: 'SUBMITTED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'CLARIFY';
     canRetry: boolean;
     filters?: StaffFinanceChatFilters;
     result?: StaffFinanceChatResult;
     message?: string;
+    engine?: 'REGEX' | 'LOOP';
+    steps?: Array<StaffLoopStep>;
+    modelCalls?: number;
+    answer?: string;
+    failureCode?: string;
 };
 
 export type AssistantModelTurn = {
@@ -3816,6 +3878,10 @@ export type SubmitStaffFinanceChatTurnResponses = {
      * 受理财务提问、续问或基于原条件显式重试
      */
     200: StaffFinanceChatTurn;
+    /**
+     * 已受理，随后轮询该轮读取执行轨迹与答案
+     */
+    202: StaffFinanceChatTurn;
 };
 
 export type SubmitStaffFinanceChatTurnResponse = SubmitStaffFinanceChatTurnResponses[keyof SubmitStaffFinanceChatTurnResponses];
@@ -3870,7 +3936,7 @@ export type GetStaffFinanceChatTurnError = GetStaffFinanceChatTurnErrors[keyof G
 
 export type GetStaffFinanceChatTurnResponses = {
     /**
-     * 查看本人轮次状态（不重放财务数据）
+     * 查看本人轮次状态、已完成步骤与可用的受限结果
      */
     200: StaffFinanceChatTurn;
 };
@@ -3989,38 +4055,296 @@ export type GetCurrentDispatchQueueResponses = {
 
 export type GetCurrentDispatchQueueResponse = GetCurrentDispatchQueueResponses[keyof GetCurrentDispatchQueueResponses];
 
-export type InterpretStaffFinanceChatData = {
-    body: StaffFinanceQuestion;
+export type SubmitStaffQueryLoopData = {
+    body: StaffLoopRuntimeSubmission;
     path?: never;
     query?: never;
-    url: '/internal/runtime/staff-assistant/finance-intent';
+    url: '/internal/runtime/staff-assistant/query-loop/turns';
 };
 
-export type InterpretStaffFinanceChatErrors = {
+export type SubmitStaffQueryLoopErrors = {
     /**
-     * 服务签名无效
+     * 状态、授权或运行条件不满足
+     */
+    400: StaffRuntimeError;
+    /**
+     * 状态、授权或运行条件不满足
      */
     401: StaffRuntimeAuthError;
     /**
-     * 调用服务未获得授权
+     * 状态、授权或运行条件不满足
      */
     403: StaffRuntimeError;
     /**
-     * 输入字段不符合要求
+     * 状态、授权或运行条件不满足
+     */
+    404: StaffRuntimeError;
+    /**
+     * 状态、授权或运行条件不满足
+     */
+    409: StaffRuntimeError;
+    /**
+     * 状态、授权或运行条件不满足
      */
     422: StaffRuntimeValidationError;
-};
-
-export type InterpretStaffFinanceChatError = InterpretStaffFinanceChatErrors[keyof InterpretStaffFinanceChatErrors];
-
-export type InterpretStaffFinanceChatResponses = {
     /**
-     * 本地解析财务问题并选择已登记的只读动作
+     * 状态、授权或运行条件不满足
      */
-    200: StaffFinanceIntent;
+    503: StaffRuntimeError;
 };
 
-export type InterpretStaffFinanceChatResponse = InterpretStaffFinanceChatResponses[keyof InterpretStaffFinanceChatResponses];
+export type SubmitStaffQueryLoopError = SubmitStaffQueryLoopErrors[keyof SubmitStaffQueryLoopErrors];
+
+export type SubmitStaffQueryLoopResponses = {
+    /**
+     * 提交签名员工查询轮次
+     */
+    202: StaffFinanceChatReceipt;
+};
+
+export type SubmitStaffQueryLoopResponse = SubmitStaffQueryLoopResponses[keyof SubmitStaffQueryLoopResponses];
+
+export type GetStaffQueryLoopProgressData = {
+    body?: never;
+    path: {
+        turnId: string;
+    };
+    query?: never;
+    url: '/internal/runtime/staff-assistant/query-loop/turns/{turnId}';
+};
+
+export type GetStaffQueryLoopProgressErrors = {
+    /**
+     * 状态、授权或运行条件不满足
+     */
+    400: StaffRuntimeError;
+    /**
+     * 状态、授权或运行条件不满足
+     */
+    401: StaffRuntimeAuthError;
+    /**
+     * 状态、授权或运行条件不满足
+     */
+    403: StaffRuntimeError;
+    /**
+     * 状态、授权或运行条件不满足
+     */
+    404: StaffRuntimeError;
+    /**
+     * 状态、授权或运行条件不满足
+     */
+    409: StaffRuntimeError;
+    /**
+     * 状态、授权或运行条件不满足
+     */
+    422: StaffRuntimeValidationError;
+    /**
+     * 状态、授权或运行条件不满足
+     */
+    503: StaffRuntimeError;
+};
+
+export type GetStaffQueryLoopProgressError = GetStaffQueryLoopProgressErrors[keyof GetStaffQueryLoopProgressErrors];
+
+export type GetStaffQueryLoopProgressResponses = {
+    /**
+     * 读取有界的完整步骤前缀
+     */
+    200: StaffLoopProgress;
+};
+
+export type GetStaffQueryLoopProgressResponse = GetStaffQueryLoopProgressResponses[keyof GetStaffQueryLoopProgressResponses];
+
+export type AuthorizeStaffQueryLoopSendData = {
+    body: {
+        turnId: string;
+        tenantId: string;
+        communityId: string;
+        actorId: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/internal/agent-tools/staff-query-permission';
+};
+
+export type AuthorizeStaffQueryLoopSendErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    422: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type AuthorizeStaffQueryLoopSendError = AuthorizeStaffQueryLoopSendErrors[keyof AuthorizeStaffQueryLoopSendErrors];
+
+export type AuthorizeStaffQueryLoopSendResponses = {
+    /**
+     * 本次发送获准
+     */
+    200: {
+        allowed: true;
+    };
+};
+
+export type AuthorizeStaffQueryLoopSendResponse = AuthorizeStaffQueryLoopSendResponses[keyof AuthorizeStaffQueryLoopSendResponses];
+
+export type ReadStaffLoopUnpaidData = {
+    body: StaffLoopToolRequest;
+    path?: never;
+    query?: never;
+    url: '/internal/agent-tools/staff-query/fin.bills.unpaid_query';
+};
+
+export type ReadStaffLoopUnpaidErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    503: ProblemDetails;
+};
+
+export type ReadStaffLoopUnpaidError = ReadStaffLoopUnpaidErrors[keyof ReadStaffLoopUnpaidErrors];
+
+export type ReadStaffLoopUnpaidResponses = {
+    /**
+     * 读取未缴账单
+     */
+    200: StaffLoopToolReply;
+};
+
+export type ReadStaffLoopUnpaidResponse = ReadStaffLoopUnpaidResponses[keyof ReadStaffLoopUnpaidResponses];
+
+export type ReadStaffLoopReceiptsData = {
+    body: StaffLoopToolRequest;
+    path?: never;
+    query?: never;
+    url: '/internal/agent-tools/staff-query/fin.bills.collection_summary';
+};
+
+export type ReadStaffLoopReceiptsErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    503: ProblemDetails;
+};
+
+export type ReadStaffLoopReceiptsError = ReadStaffLoopReceiptsErrors[keyof ReadStaffLoopReceiptsErrors];
+
+export type ReadStaffLoopReceiptsResponses = {
+    /**
+     * 按收款登记日期读取汇总
+     */
+    200: StaffLoopToolReply;
+};
+
+export type ReadStaffLoopReceiptsResponse = ReadStaffLoopReceiptsResponses[keyof ReadStaffLoopReceiptsResponses];
+
+export type ReadStaffLoopCollectionTasksData = {
+    body: StaffLoopToolRequest;
+    path?: never;
+    query?: never;
+    url: '/internal/agent-tools/staff-query/fin.collection.tasks';
+};
+
+export type ReadStaffLoopCollectionTasksErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    503: ProblemDetails;
+};
+
+export type ReadStaffLoopCollectionTasksError = ReadStaffLoopCollectionTasksErrors[keyof ReadStaffLoopCollectionTasksErrors];
+
+export type ReadStaffLoopCollectionTasksResponses = {
+    /**
+     * 读取催缴任务
+     */
+    200: StaffLoopToolReply;
+};
+
+export type ReadStaffLoopCollectionTasksResponse = ReadStaffLoopCollectionTasksResponses[keyof ReadStaffLoopCollectionTasksResponses];
 
 export type GetAssistantDeploymentProfileData = {
     body: AssistantProfileRequest;
