@@ -6,6 +6,9 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 from model_gateway.schemas import ModelCallObservation
@@ -14,6 +17,19 @@ logger = logging.getLogger("model_gateway.observability")
 _LOGGABLE_FINISH_REASONS = frozenset({
     "stop", "length", "content_filter", "tool_calls", "insufficient_system_resource", "aborted",
 })
+_call_observer: ContextVar[Callable[[ModelCallObservation], None] | None] = ContextVar(
+    "model_call_observer", default=None
+)
+
+
+@contextmanager
+def capture_model_calls(observer: Callable[[ModelCallObservation], None]) -> Iterator[None]:
+    """Observe only the physical attempts made by the current task."""
+    token = _call_observer.set(observer)
+    try:
+        yield
+    finally:
+        _call_observer.reset(token)
 
 
 def emit_call_observation(obs: ModelCallObservation) -> None:
@@ -21,6 +37,8 @@ def emit_call_observation(obs: ModelCallObservation) -> None:
 
     审查修订第 7 条：观测事件必须脱敏，不记录 Prompt 正文或密钥。
     """
+    if (observer := _call_observer.get()) is not None:
+        observer(obs)
     fields: dict[str, Any] = {
         "event": "model_call",
         "agent_run_id": obs.agent_run_id,

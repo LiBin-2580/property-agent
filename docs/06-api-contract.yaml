@@ -1,13 +1,13 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.78
+  version: 1.1.85
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-11-21
+  last_updated: 2026-11-22
   last_reviewed: 2026-10-04
   source_of_truth_for:
     - HTTP API 字段与协议
@@ -19,10 +19,49 @@ x-doc:
     - docs/04-domain-model.md
     - docs/05-system-design.md
     - docs/07-ai-agent-spec.md
+x-p017-t041-phase1-design:
+  spec: docs/plans/active/P017-T04.1-chat-optimization-spec.md
+  status: isolated-demo
+  confirmedDecisions: ["1a", "1b", "3", "7"]
+  scope: 隔离测试库、演示小区的合成账单
+  relatedOperations:
+    - getStaffFinanceChatContext
+    - submitStaffFinanceChatTurn
+    - getStaffFinanceChatTurn
+    - findStaffFinanceChatReceipt
+  history:
+    storageScope: P017_CHAT_HISTORY_SCOPES
+    egressScope: P017_CHAT_CONTEXT_SCOPES
+    scopeDefaults: empty
+    readScope: [tenant, community, actor]
+    managerCrossActorAccess: false
+    retentionMaxDays: 30
+    displayField: display_content
+    egressField: model_projection
+    provider: DeepSeek
+    serverHistoryRequiresBothScopes: true
+    maxTurns: 3
+    maxTotalCharacters: 2000
+    maxSyntheticBillNos: 20
+    allowedProjectionFields: [period, feeType, asOfDate, minArrearsDays, billNos, clarificationAnswer]
+  interaction:
+    phase1: [submit, receipt, poll, JSON_CLARIFY]
+    clarifyReplyMode: ASK
+    clarifyReplyFields: [sourceTurnId, clarificationAnswer]
+    phase2: [SSE, stop, nativeToolCallingPilot]
+  conversationAdmission:
+    openPageCreatesRecord: false
+    createOn: firstAcceptedAsk
+    acceptedViewIds: [turnId, conversationId]
+    recoveryOperations: [findStaffFinanceChatReceipt, getStaffFinanceChatTurn]
+    legacyCommand: StaffFinanceChatLegacyCommand
+    note: 同键同载荷恢复同一会话和轮次。首问受理前拒绝或回滚时不留下空会话。两项会话字段都省略的旧请求沿用现行命令。
+    sessionAskSchema: {$ref: '#/components/schemas/StaffConversationAsk'}
+  contractReadiness: 隔离演示按实际能力使用会话命令。旧客户端继续使用原有 ASK 和 RETRY。
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.78
+  version: 1.1.85
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -424,6 +463,199 @@ paths:
         '409': {$ref: '#/components/responses/ProblemResponse'}
         '422': {$ref: '#/components/responses/ProblemResponse'}
         '503': {$ref: '#/components/responses/InfrastructureUnavailableResponse'}
+  /staff-assistant/finance-chat/conversations:
+    get:
+      operationId: listStaffFinanceChatConversations
+      summary: 列出员工本人最近的已保存工作对话
+      description: 仅演示小区历史保存范围。按可见终态轮次的最近时间倒序，每页默认返回 10 个会话，保留期为 30 天。
+      tags: [staff-assistant]
+      security:
+      - sessionAuth: []
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+      - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 50, default: 10}}
+      - {name: cursor, in: query, schema: {type: string, maxLength: 256}}
+      - {$ref: '#/components/parameters/ExpectedStaffSession'}
+      - {$ref: '#/components/parameters/ExpectedOverviewScope'}
+      responses:
+        '200':
+          description: 当前账号获准回看的会话
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffFinanceConversationList'}
+        '400': {$ref: '#/components/responses/ProblemResponse'}
+        '401': {$ref: '#/components/responses/ProblemResponse'}
+        '403': {$ref: '#/components/responses/ProblemResponse'}
+        '503': {$ref: '#/components/responses/InfrastructureUnavailableResponse'}
+  /staff-assistant/finance-chat/conversations/{conversationId}/turns:
+    get:
+      operationId: getStaffFinanceChatConversationTurns
+      summary: 回看员工本人会话的已保存问答
+      description: 按对话顺序分页返回获准且未过期的终态轮次，读取只访问已保存的展示内容。
+      tags: [staff-assistant]
+      security:
+      - sessionAuth: []
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+      - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 50, default: 10}}
+      - {name: cursor, in: query, schema: {type: string, maxLength: 256}}
+      - {name: conversationId, in: path, required: true, schema: {type: string, format: uuid}}
+      - {$ref: '#/components/parameters/ExpectedStaffSession'}
+      - {$ref: '#/components/parameters/ExpectedOverviewScope'}
+      responses:
+        '200':
+          description: 当前账号获准回看的问答
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffFinanceConversationHistory'}
+        '400': {$ref: '#/components/responses/ProblemResponse'}
+        '401': {$ref: '#/components/responses/ProblemResponse'}
+        '403': {$ref: '#/components/responses/ProblemResponse'}
+        '404': {$ref: '#/components/responses/ProblemResponse'}
+        '503': {$ref: '#/components/responses/InfrastructureUnavailableResponse'}
+  /staff-assistant/finance-chat/conversations/{conversationId}:
+    patch:
+      operationId: renameStaffFinanceChatConversation
+      summary: 更改本人对话标题
+      tags: [staff-assistant]
+      security: [{sessionAuth: []}]
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+      - {name: conversationId, in: path, required: true, schema: {type: string, format: uuid}}
+      - {$ref: '#/components/parameters/ExpectedStaffSession'}
+      - {$ref: '#/components/parameters/ExpectedOverviewScope'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [title]
+              properties:
+                title: {type: string, minLength: 1, maxLength: 80}
+      responses:
+        '204': {description: 已更新标题}
+        '400': {$ref: '#/components/responses/ProblemResponse'}
+        '401': {$ref: '#/components/responses/ProblemResponse'}
+        '403': {$ref: '#/components/responses/ProblemResponse'}
+        '404': {$ref: '#/components/responses/ProblemResponse'}
+        '409': {$ref: '#/components/responses/ProblemResponse'}
+        '422': {$ref: '#/components/responses/ProblemResponse'}
+        '503': {$ref: '#/components/responses/InfrastructureUnavailableResponse'}
+    delete:
+      operationId: deleteStaffFinanceChatConversation
+      summary: 删除本人保存的会话
+      tags: [staff-assistant]
+      security: [{sessionAuth: []}]
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+      - {name: conversationId, in: path, required: true, schema: {type: string, format: uuid}}
+      - {$ref: '#/components/parameters/ExpectedStaffSession'}
+      - {$ref: '#/components/parameters/ExpectedOverviewScope'}
+      responses:
+        '204': {description: 已移除本人会话展示与派生内容}
+        '400': {$ref: '#/components/responses/ProblemResponse'}
+        '401': {$ref: '#/components/responses/ProblemResponse'}
+        '403': {$ref: '#/components/responses/ProblemResponse'}
+        '404': {$ref: '#/components/responses/ProblemResponse'}
+        '409': {$ref: '#/components/responses/ProblemResponse'}
+        '422': {$ref: '#/components/responses/ProblemResponse'}
+        '503': {$ref: '#/components/responses/InfrastructureUnavailableResponse'}
+  /staff-assistant/finance-chat/turns/{turnId}/stream:
+    get:
+      operationId: streamStaffFinanceChatTurn
+      summary: 订阅当前已受理的本人查询轮
+      tags: [staff-assistant]
+      security: [{sessionAuth: []}]
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+      - {name: turnId, in: path, required: true, schema: {type: string, format: uuid}}
+      - {$ref: '#/components/parameters/ExpectedStaffSession'}
+      - {$ref: '#/components/parameters/ExpectedOverviewScope'}
+      - {name: Last-Event-ID, in: header, schema: {type: string, maxLength: 32}}
+      responses:
+        '200':
+          description: 已受理轮次的状态
+          content:
+            text/event-stream:
+              schema: {$ref: '#/components/schemas/StaffFinanceChatTurn'}
+        '400': {$ref: '#/components/responses/ProblemResponse'}
+        '401': {$ref: '#/components/responses/ProblemResponse'}
+        '403': {$ref: '#/components/responses/ProblemResponse'}
+        '404': {$ref: '#/components/responses/ProblemResponse'}
+        '503': {$ref: '#/components/responses/InfrastructureUnavailableResponse'}
+  /staff-assistant/finance-chat/turns/{turnId}/stop:
+    post:
+      operationId: stopStaffFinanceChatTurn
+      summary: 停止当前已受理的本人查询轮
+      tags: [staff-assistant]
+      security: [{sessionAuth: []}]
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+      - {name: turnId, in: path, required: true, schema: {type: string, format: uuid}}
+      - {$ref: '#/components/parameters/ExpectedStaffSession'}
+      - {$ref: '#/components/parameters/ExpectedOverviewScope'}
+      responses:
+        '200':
+          description: 已受理轮次的状态
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffFinanceChatTurn'}
+        '400': {$ref: '#/components/responses/ProblemResponse'}
+        '401': {$ref: '#/components/responses/ProblemResponse'}
+        '403': {$ref: '#/components/responses/ProblemResponse'}
+        '404': {$ref: '#/components/responses/ProblemResponse'}
+        '409': {$ref: '#/components/responses/ProblemResponse'}
+        '422': {$ref: '#/components/responses/ProblemResponse'}
+        '503': {$ref: '#/components/responses/InfrastructureUnavailableResponse'}
+  /staff-assistant/finance-chat/turns/{turnId}/trace:
+    get:
+      operationId: getStaffFinanceChatTrace
+      summary: 查看本人保存的终态轮次执行时间线
+      tags: [staff-assistant]
+      security: [{sessionAuth: []}]
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+      - {name: turnId, in: path, required: true, schema: {type: string, format: uuid}}
+      - {$ref: '#/components/parameters/ExpectedStaffSession'}
+      - {$ref: '#/components/parameters/ExpectedOverviewScope'}
+      responses:
+        '200':
+          description: 当前授权范围内的模型和工具耗时及本人反馈
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffFinanceChatTrace'}
+        '400': {$ref: '#/components/responses/ProblemResponse'}
+        '401': {$ref: '#/components/responses/ProblemResponse'}
+        '403': {$ref: '#/components/responses/ProblemResponse'}
+        '404': {$ref: '#/components/responses/ProblemResponse'}
+        '503': {$ref: '#/components/responses/InfrastructureUnavailableResponse'}
+  /staff-assistant/finance-chat/turns/{turnId}/feedback:
+    post:
+      operationId: submitStaffFinanceChatFeedback
+      summary: 保存或更新本人终态轮的反馈
+      description: 反馈仅在本系统留存至该轮过期，可用于内部评测。
+      tags: [staff-assistant]
+      security: [{sessionAuth: []}]
+      x-roles: [ROLE-001, ROLE-003]
+      parameters:
+      - {name: turnId, in: path, required: true, schema: {type: string, format: uuid}}
+      - {$ref: '#/components/parameters/ExpectedStaffSession'}
+      - {$ref: '#/components/parameters/ExpectedOverviewScope'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StaffFinanceChatFeedback'}
+      responses:
+        '204': {description: 已保存}
+        '400': {$ref: '#/components/responses/ProblemResponse'}
+        '401': {$ref: '#/components/responses/ProblemResponse'}
+        '403': {$ref: '#/components/responses/ProblemResponse'}
+        '404': {$ref: '#/components/responses/ProblemResponse'}
+        '409': {$ref: '#/components/responses/ProblemResponse'}
+        '503': {$ref: '#/components/responses/InfrastructureUnavailableResponse'}
   /staff-assistant/finance-chat/context:
     get:
       operationId: getStaffFinanceChatContext
@@ -482,6 +714,14 @@ paths:
         '409': {$ref: '#/components/responses/ProblemResponse'}
         '422': {$ref: '#/components/responses/ProblemResponse'}
         '503': {$ref: '#/components/responses/InfrastructureUnavailableResponse'}
+        '429':
+          description: RATE_LIMITED，新的会话查询尚未受理，按 Retry-After 指定秒数再试。
+          headers:
+            Retry-After:
+              schema: {type: integer, minimum: 1}
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/ProblemDetails'}
   /staff-assistant/finance-chat/turns/{turnId}:
     get:
       operationId: getStaffFinanceChatTurn
@@ -619,6 +859,21 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/StaffRuntimeError'}
+  /internal/runtime/staff-assistant/query-loop/turns/{turnId}/stop:
+    post:
+      operationId: stopStaffQueryLoop
+      summary: 停止已受理的 Runtime 轮次
+      tags: [agent-runtime]
+      security: [{serviceAuth: []}]
+      x-internal: true
+      parameters:
+      - {name: turnId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '204': {description: 原终态已保留或收到停止请求}
+        '401': {description: 当前服务无法完成该请求}
+        '403': {description: 当前服务无法完成该请求}
+        '404': {description: 当前服务无法完成该请求}
+        '503': {description: 当前服务无法完成该请求}
   /internal/runtime/staff-assistant/query-loop/turns/{turnId}:
     get:
       operationId: getStaffQueryLoopProgress
@@ -632,6 +887,10 @@ paths:
       responses:
         '200':
           description: 读取有界的完整步骤前缀
+          headers:
+            X-P017-Progress-Signature:
+              description: 使用请求时间戳、nonce、路径及实际响应字节按 RESPONSE 域签名。
+              schema: {type: string, pattern: '^[a-f0-9]{64}$'}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/StaffLoopProgress'}
@@ -7327,6 +7586,38 @@ components:
       properties:
         billId: {type: string, format: uuid}
         version: {type: string}
+    StaffFinanceConversationList:
+      type: object
+      required: [items]
+      properties:
+        nextCursor: {type: string, maxLength: 256}
+        items:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            required: [conversationId, lastAt]
+            properties:
+              conversationId: {type: string, format: uuid}
+              lastAt: {type: string, format: date-time}
+              title: {type: string, maxLength: 80}
+    StaffFinanceConversationHistory:
+      type: object
+      required: [items]
+      properties:
+        nextCursor: {type: string, maxLength: 256}
+        items:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            required: [turnId, createdAt, status]
+            properties:
+              turnId: {type: string, format: uuid}
+              createdAt: {type: string, format: date-time}
+              status: {type: string, enum: [SUCCEEDED, FAILED, CLARIFY, CANCELLED]}
+              question: {type: string, maxLength: 300}
+              answer: {type: string, maxLength: 2000}
     StaffFinanceChatContext:
       type: object
       required: [sessionContext, canQuery, enabled, loopEnabled, canStartLoop, catalogAvailable]
@@ -7337,6 +7628,21 @@ components:
         loopEnabled: {type: boolean, description: 当前小区已允许向模型提交查询。}
         canStartLoop: {type: boolean, description: 当前身份在首批目录有可用工具并允许新受理。}
         catalogAvailable: {type: boolean, description: Java 目录已成功载入并通过校验。}
+        conversationEnabled: {type: boolean, description: 当前员工可在演示范围创建与继续会话。}
+        historyEnabled: {type: boolean, description: 允许保存和回读本人展示内容。}
+        historyEgressEnabled: {type: boolean, description: 当前可将受限历史投影发给 DeepSeek。}
+        streamEnabled: {type: boolean, description: 当前身份可订阅流并停止自己的运行。}
+        summaryEnabled: {type: boolean, description: 当前范围可压缩已经获准外发的结构化历史。}
+        toolTracePromptEnabled: {type: boolean, description: 当前范围允许外发已授权的工具类别和状态。}
+        turnInsightsEnabled: {type: boolean, description: 当前范围允许查看本人轮次的执行记录和保存反馈。}
+        roleScopeRevision: {type: string, pattern: '^[a-f0-9]{64}$', description: 当前有效角色范围的摘要，用于清除已经失权的页面内容。}
+    StaffActiveQueryTool:
+      type: object
+      additionalProperties: false
+      required: [stepNo, toolId]
+      properties:
+        stepNo: {type: integer, minimum: 1, maximum: 6}
+        toolId: {type: string, maxLength: 64}
     StaffLoopStep:
       type: object
       additionalProperties: false
@@ -7348,6 +7654,7 @@ components:
         status: {type: string, enum: [OK, TOOL_ERROR, REJECTED]}
         durationMs: {type: integer, minimum: 0}
         promptVersion: {type: string}
+        startedOffsetMs: {type: integer, minimum: 0, maximum: 120000, description: 本次 Runtime 执行开始后的相对时间。}
     StaffLoopRuntimeSubmission:
       type: object
       additionalProperties: false
@@ -7366,15 +7673,89 @@ components:
         catalogDigest: {type: string, pattern: '^[a-f0-9]{64}$'}
         asOfDate: {type: string, format: date}
         sourceFilters: {$ref: '#/components/schemas/StaffFinanceChatFilters'}
+        clarifyEnabled: {type: boolean}
+        nativeTools: {type: boolean, description: 受理时绑定的原生工具协议。}
+        conversationMode: {type: boolean, description: 支持会话上下文的运行模式，与是否允许澄清独立。}
+        modelCallAuditEnabled: {type: boolean, description: 新消费者请求结构化模型审计；缺省不返回审计列表。}
+        conversationContext: {$ref: '#/components/schemas/StaffConversationProjection'}
+        summaryEnabled: {type: boolean}
+        summaryModelConfigRevision: {type: integer, minimum: 1}
+        summaryDeploymentFingerprint: {type: string}
+        summarySourceIndexes: {$ref: '#/components/schemas/StaffSummarySourceIndexes'}
+        toolTraceHints:
+          type: array
+          minItems: 1
+          maxItems: 6
+          items:
+            type: object
+            additionalProperties: false
+            required: [toolId, status]
+            properties:
+              toolId: {type: string, maxLength: 64}
+              status: {type: string, enum: [OK, TOOL_ERROR, REJECTED]}
+    StaffFinanceModelCall:
+      type: object
+      additionalProperties: false
+      required: [callNo, modelId, promptVersion, latencyMs, invalidOutput]
+      properties:
+        callNo: {type: integer, minimum: 1, maximum: 14}
+        stepNo: {type: integer, minimum: 1, maximum: 6}
+        modelId: {type: string, minLength: 1, maxLength: 64}
+        promptVersion: {type: string, minLength: 1, maxLength: 64}
+        inputTokens: {type: integer, minimum: 0}
+        outputTokens: {type: integer, minimum: 0}
+        latencyMs: {type: integer, minimum: 0}
+        finishReason: {type: string, enum: [stop, tool_calls, length, content_filter, error]}
+        decisionKind: {type: string, enum: [TOOL, FINAL, CLARIFY]}
+        invalidOutput: {type: boolean}
+        purpose: {type: string, enum: [SUMMARY]}
+        startedOffsetMs: {type: integer, minimum: 0, maximum: 120000}
+        estimatedCostMicrosCny:
+          type: integer
+          minimum: 0
+          maximum: 10000000000
+          description: 以未命中缓存费率和已知 token 粗估的费用，单位为百万分之一元，未配置或无用量时省略。
+    StaffFinanceChatFeedback:
+      type: object
+      additionalProperties: false
+      required: [helpful]
+      properties:
+        helpful: {type: boolean}
+        reason: {type: string, maxLength: 300}
+    StaffFinanceChatTrace:
+      type: object
+      required: [turnId, modelId, modelCalls, calls, steps]
+      properties:
+        turnId: {type: string, format: uuid}
+        modelId: {type: string}
+        modelCalls: {type: integer, minimum: 0, maximum: 14, description: Runtime 报告的尝试次数，含本地拒绝。实际供应商调用明细异步写入。}
+        calls: {type: array, maxItems: 14, items: {$ref: '#/components/schemas/StaffFinanceModelCall'}}
+        steps: {type: array, maxItems: 6, items: {$ref: '#/components/schemas/StaffLoopStep'}}
+        feedback: {$ref: '#/components/schemas/StaffFinanceChatFeedback'}
+    StaffSummarySourceIndexes:
+      type: array
+      description: 对当前签名投影行按时间排序后的索引，从 0 开始。
+      uniqueItems: true
+      minItems: 1
+      maxItems: 3
+      items: {type: integer, minimum: 0, maximum: 2}
     StaffLoopProgress:
       type: object
       additionalProperties: false
       required: [turnId, status, steps, modelCalls]
       properties:
         turnId: {type: string, format: uuid}
-        status: {type: string, enum: [RUNNING, SUCCEEDED, FAILED]}
+        status: {type: string, enum: [RUNNING, SUCCEEDED, FAILED, CLARIFY, CANCELLED]}
+        activeTool: {$ref: '#/components/schemas/StaffActiveQueryTool'}
+        clarification: {$ref: '#/components/schemas/StaffPeriodClarification'}
         steps: {type: array, maxItems: 6, items: {$ref: '#/components/schemas/StaffLoopStep'}}
         modelCalls: {type: integer, minimum: 0, maximum: 14}
+        summarySourceIndexes: {$ref: '#/components/schemas/StaffSummarySourceIndexes'}
+        modelCallRecords:
+          type: array
+          maxItems: 14
+          description: 内部遥测，仅在进度响应绑定本次请求并通过签名校验后保存。
+          items: {$ref: '#/components/schemas/StaffFinanceModelCall'}
         answer: {type: string}
         failureCode: {type: string}
         unpaidResult: {$ref: '#/components/schemas/StaffFinanceChatResult'}
@@ -7396,7 +7777,66 @@ components:
       properties:
         rows: {type: integer, minimum: 0}
         data: {type: object, additionalProperties: true}
+    StaffConversationProjection:
+      type: object
+      additionalProperties: false
+      required: [recentTurns]
+      description: 仅演示小区的合成数据。历史合计最多 2000 字符、20 个已授权的测试账单号。
+      properties:
+        sourceIndex: {type: integer, minimum: 0, maximum: 2, description: 签名请求内的来源位置，从 0 开始。仅用于运行时核对，不进入 DeepSeek 历史。}
+        recentTurns:
+          type: array
+          maxItems: 3
+          items:
+            type: object
+            additionalProperties: false
+            minProperties: 1
+            properties:
+              period: {type: string, pattern: '^[1-9][0-9]{3}-(0[1-9]|1[0-2])$'}
+              feeType: {type: string, const: PROPERTY_FEE}
+              asOfDate: {type: string, format: date}
+              minArrearsDays: {type: integer, minimum: 0, maximum: 3650}
+              billNos: {type: array, maxItems: 20, uniqueItems: true, items: {type: string, pattern: '^[A-Z][0-9]{2}$'}}
+              clarificationAnswer: {type: string, pattern: '^[1-9][0-9]{3}-(0[1-9]|1[0-2])$'}
+    StaffPeriodClarification:
+      type: object
+      additionalProperties: false
+      required: [field, question, options, allowFreeText]
+      properties:
+        field: {type: string, enum: [period, minArrearsDays]}
+        question: {type: string, minLength: 1, maxLength: 200}
+        options: {type: array, maxItems: 10, uniqueItems: true, items: {type: string, maxLength: 7}, description: period 为 YYYY-MM，minArrearsDays 为 1 至 3650 的纯十进制整数文本。}
+        allowFreeText: {type: boolean, const: true}
     StaffFinanceChatCommand:
+      oneOf:
+      - {$ref: '#/components/schemas/StaffFinanceChatLegacyCommand'}
+      - {$ref: '#/components/schemas/StaffConversationAsk'}
+    StaffConversationAsk:
+      oneOf:
+      - type: object
+        additionalProperties: false
+        required: [mode, question, startConversation]
+        properties:
+          mode: {type: string, const: ASK}
+          question: {type: string, minLength: 1, maxLength: 300, pattern: '\S'}
+          startConversation: {type: boolean, const: true}
+      - type: object
+        additionalProperties: false
+        required: [mode, question, conversationId]
+        properties:
+          mode: {type: string, const: ASK}
+          question: {type: string, minLength: 1, maxLength: 300, pattern: '\S'}
+          conversationId: {type: string, format: uuid}
+          sourceTurnId: {type: string, format: uuid}
+      - type: object
+        additionalProperties: false
+        required: [mode, sourceTurnId, conversationId, clarificationAnswer]
+        properties:
+          mode: {type: string, const: ASK}
+          sourceTurnId: {type: string, format: uuid}
+          conversationId: {type: string, format: uuid}
+          clarificationAnswer: {type: string, minLength: 1, maxLength: 300, pattern: '\S'}
+    StaffFinanceChatLegacyCommand:
       oneOf:
       - type: object
         additionalProperties: false
@@ -7440,7 +7880,13 @@ components:
       required: [turnId, status, canRetry]
       properties:
         turnId: {type: string, format: uuid}
-        status: {type: string, enum: [SUBMITTED, RUNNING, SUCCEEDED, FAILED, CLARIFY]}
+        conversationId: {type: string, format: uuid}
+        displayAvailable: {type: boolean}
+        displayQuestion: {type: string, maxLength: 300}
+        displayContent: {type: string, maxLength: 2000}
+        clarification: {$ref: '#/components/schemas/StaffPeriodClarification'}
+        status: {type: string, enum: [SUBMITTED, RUNNING, SUCCEEDED, FAILED, CLARIFY, CANCELLED]}
+        activeTool: {$ref: '#/components/schemas/StaffActiveQueryTool'}
         canRetry: {type: boolean}
         filters: {$ref: '#/components/schemas/StaffFinanceChatFilters'}
         result: {$ref: '#/components/schemas/StaffFinanceChatResult'}
@@ -10930,3 +11376,24 @@ x-revisions:
   - 版本: 1.1.78
     日期: 2026-11-21
     内容: 工作对话异步循环、模型外发披露、按角色的只读工具、步骤轮询与旧轮兼容。
+  - 版本: 1.1.79
+    日期: 2026-11-22
+    内容: 以设计扩展登记 T04.1 一期隔离演示的保存、历史外发及轮询澄清边界，公开调用协议继续沿用 T04。
+  - 版本: 1.1.80
+    日期: 2026-11-22
+    内容: 在设计扩展中定稿新会话首问、既有会话追问与澄清补答的请求形态、返回标识和原键回执恢复。
+  - 版本: 1.1.81
+    日期: 2026-11-22
+    内容: 接入隔离财务演示的会话受理、历史投影、月份澄清与本人展示字段。
+  - 版本: 1.1.82
+    日期: 2026-11-22
+    内容: 增加本人近期会话及展示问答的只读接口，沿用历史保存范围和当前登录核验。
+  - 版本: 1.1.83
+    日期: 2026-11-23
+    内容: 增加受理限额、逾期门槛澄清及内部模型调用审计。
+  - 版本: 1.1.84
+    日期: 2026-11-23
+    内容: 增加本人会话分页、改名删除、实时订阅和停止，以及原生工具协议。
+  - 版本: 1.1.85
+    日期: 2026-11-23
+    内容: 增加本人轮次反馈与时间线、受控摘要与工具提示、签名模型与工具起始跨度。

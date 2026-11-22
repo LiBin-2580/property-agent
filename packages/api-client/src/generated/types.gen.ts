@@ -234,6 +234,26 @@ export type StaffBillSelection = {
     version: string;
 };
 
+export type StaffFinanceConversationList = {
+    nextCursor?: string;
+    items: Array<{
+        conversationId: string;
+        lastAt: string;
+        title?: string;
+    }>;
+};
+
+export type StaffFinanceConversationHistory = {
+    nextCursor?: string;
+    items: Array<{
+        turnId: string;
+        createdAt: string;
+        status: 'SUCCEEDED' | 'FAILED' | 'CLARIFY' | 'CANCELLED';
+        question?: string;
+        answer?: string;
+    }>;
+};
+
 export type StaffFinanceChatContext = {
     sessionContext: string;
     canQuery: boolean;
@@ -253,6 +273,43 @@ export type StaffFinanceChatContext = {
      * Java 目录已成功载入并通过校验。
      */
     catalogAvailable: boolean;
+    /**
+     * 当前员工可在演示范围创建与继续会话。
+     */
+    conversationEnabled?: boolean;
+    /**
+     * 允许保存和回读本人展示内容。
+     */
+    historyEnabled?: boolean;
+    /**
+     * 当前可将受限历史投影发给 DeepSeek。
+     */
+    historyEgressEnabled?: boolean;
+    /**
+     * 当前身份可订阅流并停止自己的运行。
+     */
+    streamEnabled?: boolean;
+    /**
+     * 当前范围可压缩已经获准外发的结构化历史。
+     */
+    summaryEnabled?: boolean;
+    /**
+     * 当前范围允许外发已授权的工具类别和状态。
+     */
+    toolTracePromptEnabled?: boolean;
+    /**
+     * 当前范围允许查看本人轮次的执行记录和保存反馈。
+     */
+    turnInsightsEnabled?: boolean;
+    /**
+     * 当前有效角色范围的摘要，用于清除已经失权的页面内容。
+     */
+    roleScopeRevision?: string;
+};
+
+export type StaffActiveQueryTool = {
+    stepNo: number;
+    toolId: string;
 };
 
 export type StaffLoopStep = {
@@ -262,6 +319,10 @@ export type StaffLoopStep = {
     status: 'OK' | 'TOOL_ERROR' | 'REJECTED';
     durationMs: number;
     promptVersion: string;
+    /**
+     * 本次 Runtime 执行开始后的相对时间。
+     */
+    startedOffsetMs?: number;
 };
 
 export type StaffLoopRuntimeSubmission = {
@@ -278,13 +339,83 @@ export type StaffLoopRuntimeSubmission = {
     catalogDigest: string;
     asOfDate: string;
     sourceFilters?: StaffFinanceChatFilters;
+    clarifyEnabled?: boolean;
+    /**
+     * 受理时绑定的原生工具协议。
+     */
+    nativeTools?: boolean;
+    /**
+     * 支持会话上下文的运行模式，与是否允许澄清独立。
+     */
+    conversationMode?: boolean;
+    /**
+     * 新消费者请求结构化模型审计；缺省不返回审计列表。
+     */
+    modelCallAuditEnabled?: boolean;
+    conversationContext?: StaffConversationProjection;
+    summaryEnabled?: boolean;
+    summaryModelConfigRevision?: number;
+    summaryDeploymentFingerprint?: string;
+    summarySourceIndexes?: StaffSummarySourceIndexes;
+    toolTraceHints?: Array<{
+        toolId: string;
+        status: 'OK' | 'TOOL_ERROR' | 'REJECTED';
+    }>;
 };
+
+export type StaffFinanceModelCall = {
+    callNo: number;
+    stepNo?: number;
+    modelId: string;
+    promptVersion: string;
+    inputTokens?: number;
+    outputTokens?: number;
+    latencyMs: number;
+    finishReason?: 'stop' | 'tool_calls' | 'length' | 'content_filter' | 'error';
+    decisionKind?: 'TOOL' | 'FINAL' | 'CLARIFY';
+    invalidOutput: boolean;
+    purpose?: 'SUMMARY';
+    startedOffsetMs?: number;
+    /**
+     * 以未命中缓存费率和已知 token 粗估的费用，单位为百万分之一元，未配置或无用量时省略。
+     */
+    estimatedCostMicrosCny?: number;
+};
+
+export type StaffFinanceChatFeedback = {
+    helpful: boolean;
+    reason?: string;
+};
+
+export type StaffFinanceChatTrace = {
+    turnId: string;
+    modelId: string;
+    /**
+     * Runtime 报告的尝试次数，含本地拒绝。实际供应商调用明细异步写入。
+     */
+    modelCalls: number;
+    calls: Array<StaffFinanceModelCall>;
+    steps: Array<StaffLoopStep>;
+    feedback?: StaffFinanceChatFeedback;
+};
+
+/**
+ * 对当前签名投影行按时间排序后的索引，从 0 开始。
+ */
+export type StaffSummarySourceIndexes = Array<number>;
 
 export type StaffLoopProgress = {
     turnId: string;
-    status: 'RUNNING' | 'SUCCEEDED' | 'FAILED';
+    status: 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'CLARIFY' | 'CANCELLED';
+    activeTool?: StaffActiveQueryTool;
+    clarification?: StaffPeriodClarification;
     steps: Array<StaffLoopStep>;
     modelCalls: number;
+    summarySourceIndexes?: StaffSummarySourceIndexes;
+    /**
+     * 内部遥测，仅在进度响应绑定本次请求并通过签名校验后保存。
+     */
+    modelCallRecords?: Array<StaffFinanceModelCall>;
     answer?: string;
     failureCode?: string;
     unpaidResult?: StaffFinanceChatResult;
@@ -311,7 +442,53 @@ export type StaffLoopToolReply = {
     };
 };
 
-export type StaffFinanceChatCommand = {
+/**
+ * 仅演示小区的合成数据。历史合计最多 2000 字符、20 个已授权的测试账单号。
+ */
+export type StaffConversationProjection = {
+    /**
+     * 签名请求内的来源位置，从 0 开始。仅用于运行时核对，不进入 DeepSeek 历史。
+     */
+    sourceIndex?: number;
+    recentTurns: Array<{
+        period?: string;
+        feeType?: 'PROPERTY_FEE';
+        asOfDate?: string;
+        minArrearsDays?: number;
+        billNos?: Array<string>;
+        clarificationAnswer?: string;
+    }>;
+};
+
+export type StaffPeriodClarification = {
+    field: 'period' | 'minArrearsDays';
+    question: string;
+    /**
+     * period 为 YYYY-MM，minArrearsDays 为 1 至 3650 的纯十进制整数文本。
+     */
+    options: Array<string>;
+    allowFreeText: true;
+};
+
+export type StaffFinanceChatCommand = StaffFinanceChatLegacyCommand | StaffConversationAsk;
+
+export type StaffConversationAsk = {
+    mode: 'ASK';
+    question: string;
+    startConversation: true;
+} | {
+    mode: 'ASK';
+    question: string;
+    conversationId: string;
+    sourceTurnId?: string;
+} | {
+    mode: 'ASK';
+    sourceTurnId: string;
+    conversationId: string;
+    clarificationAnswer: string;
+};
+
+export type StaffFinanceChatLegacyCommand = {
     mode: 'ASK';
     question: string;
     sourceTurnId?: string;
@@ -346,7 +523,13 @@ export type StaffFinanceChatResult = {
 
 export type StaffFinanceChatTurn = {
     turnId: string;
-    status: 'SUBMITTED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'CLARIFY';
+    conversationId?: string;
+    displayAvailable?: boolean;
+    displayQuestion?: string;
+    displayContent?: string;
+    clarification?: StaffPeriodClarification;
+    status: 'SUBMITTED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'CLARIFY' | 'CANCELLED';
+    activeTool?: StaffActiveQueryTool;
     canRetry: boolean;
     filters?: StaffFinanceChatFilters;
     result?: StaffFinanceChatResult;
@@ -3768,6 +3951,461 @@ export type ResolveStaffFinanceBillResponses = {
 
 export type ResolveStaffFinanceBillResponse = ResolveStaffFinanceBillResponses[keyof ResolveStaffFinanceBillResponses];
 
+export type ListStaffFinanceChatConversationsData = {
+    body?: never;
+    headers: {
+        /**
+         * 设置 GET 返回的当前登录实例凭证。仅用于绑定页面操作，不能代替 Session 或 CSRF。
+         */
+        'X-Expected-Staff-Session': string;
+        /**
+         * 可选的客户端会话前置条件。值由账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色组成， 四段用斜杠分隔，角色之间用逗号分隔。与当前请求的可信身份不一致时，在查询前返回 403。 查询范围始终由服务端认证和授权决定。
+         */
+        'X-Expected-Overview-Scope'?: string;
+    };
+    path?: never;
+    query?: {
+        limit?: number;
+        cursor?: string;
+    };
+    url: '/staff-assistant/finance-chat/conversations';
+};
+
+export type ListStaffFinanceChatConversationsErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type ListStaffFinanceChatConversationsError = ListStaffFinanceChatConversationsErrors[keyof ListStaffFinanceChatConversationsErrors];
+
+export type ListStaffFinanceChatConversationsResponses = {
+    /**
+     * 当前账号获准回看的会话
+     */
+    200: StaffFinanceConversationList;
+};
+
+export type ListStaffFinanceChatConversationsResponse = ListStaffFinanceChatConversationsResponses[keyof ListStaffFinanceChatConversationsResponses];
+
+export type GetStaffFinanceChatConversationTurnsData = {
+    body?: never;
+    headers: {
+        /**
+         * 设置 GET 返回的当前登录实例凭证。仅用于绑定页面操作，不能代替 Session 或 CSRF。
+         */
+        'X-Expected-Staff-Session': string;
+        /**
+         * 可选的客户端会话前置条件。值由账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色组成， 四段用斜杠分隔，角色之间用逗号分隔。与当前请求的可信身份不一致时，在查询前返回 403。 查询范围始终由服务端认证和授权决定。
+         */
+        'X-Expected-Overview-Scope'?: string;
+    };
+    path: {
+        conversationId: string;
+    };
+    query?: {
+        limit?: number;
+        cursor?: string;
+    };
+    url: '/staff-assistant/finance-chat/conversations/{conversationId}/turns';
+};
+
+export type GetStaffFinanceChatConversationTurnsErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetStaffFinanceChatConversationTurnsError = GetStaffFinanceChatConversationTurnsErrors[keyof GetStaffFinanceChatConversationTurnsErrors];
+
+export type GetStaffFinanceChatConversationTurnsResponses = {
+    /**
+     * 当前账号获准回看的问答
+     */
+    200: StaffFinanceConversationHistory;
+};
+
+export type GetStaffFinanceChatConversationTurnsResponse = GetStaffFinanceChatConversationTurnsResponses[keyof GetStaffFinanceChatConversationTurnsResponses];
+
+export type DeleteStaffFinanceChatConversationData = {
+    body?: never;
+    headers: {
+        /**
+         * 设置 GET 返回的当前登录实例凭证。仅用于绑定页面操作，不能代替 Session 或 CSRF。
+         */
+        'X-Expected-Staff-Session': string;
+        /**
+         * 可选的客户端会话前置条件。值由账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色组成， 四段用斜杠分隔，角色之间用逗号分隔。与当前请求的可信身份不一致时，在查询前返回 403。 查询范围始终由服务端认证和授权决定。
+         */
+        'X-Expected-Overview-Scope'?: string;
+    };
+    path: {
+        conversationId: string;
+    };
+    query?: never;
+    url: '/staff-assistant/finance-chat/conversations/{conversationId}';
+};
+
+export type DeleteStaffFinanceChatConversationErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    422: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type DeleteStaffFinanceChatConversationError = DeleteStaffFinanceChatConversationErrors[keyof DeleteStaffFinanceChatConversationErrors];
+
+export type DeleteStaffFinanceChatConversationResponses = {
+    /**
+     * 已移除本人会话展示与派生内容
+     */
+    204: void;
+};
+
+export type DeleteStaffFinanceChatConversationResponse = DeleteStaffFinanceChatConversationResponses[keyof DeleteStaffFinanceChatConversationResponses];
+
+export type RenameStaffFinanceChatConversationData = {
+    body: {
+        title: string;
+    };
+    headers: {
+        /**
+         * 设置 GET 返回的当前登录实例凭证。仅用于绑定页面操作，不能代替 Session 或 CSRF。
+         */
+        'X-Expected-Staff-Session': string;
+        /**
+         * 可选的客户端会话前置条件。值由账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色组成， 四段用斜杠分隔，角色之间用逗号分隔。与当前请求的可信身份不一致时，在查询前返回 403。 查询范围始终由服务端认证和授权决定。
+         */
+        'X-Expected-Overview-Scope'?: string;
+    };
+    path: {
+        conversationId: string;
+    };
+    query?: never;
+    url: '/staff-assistant/finance-chat/conversations/{conversationId}';
+};
+
+export type RenameStaffFinanceChatConversationErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    422: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type RenameStaffFinanceChatConversationError = RenameStaffFinanceChatConversationErrors[keyof RenameStaffFinanceChatConversationErrors];
+
+export type RenameStaffFinanceChatConversationResponses = {
+    /**
+     * 已更新标题
+     */
+    204: void;
+};
+
+export type RenameStaffFinanceChatConversationResponse = RenameStaffFinanceChatConversationResponses[keyof RenameStaffFinanceChatConversationResponses];
+
+export type StreamStaffFinanceChatTurnData = {
+    body?: never;
+    headers: {
+        /**
+         * 设置 GET 返回的当前登录实例凭证。仅用于绑定页面操作，不能代替 Session 或 CSRF。
+         */
+        'X-Expected-Staff-Session': string;
+        /**
+         * 可选的客户端会话前置条件。值由账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色组成， 四段用斜杠分隔，角色之间用逗号分隔。与当前请求的可信身份不一致时，在查询前返回 403。 查询范围始终由服务端认证和授权决定。
+         */
+        'X-Expected-Overview-Scope'?: string;
+        'Last-Event-ID'?: string;
+    };
+    path: {
+        turnId: string;
+    };
+    query?: never;
+    url: '/staff-assistant/finance-chat/turns/{turnId}/stream';
+};
+
+export type StreamStaffFinanceChatTurnErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type StreamStaffFinanceChatTurnError = StreamStaffFinanceChatTurnErrors[keyof StreamStaffFinanceChatTurnErrors];
+
+export type StreamStaffFinanceChatTurnResponses = {
+    /**
+     * 已受理轮次的状态
+     */
+    200: StaffFinanceChatTurn;
+};
+
+export type StreamStaffFinanceChatTurnResponse = StreamStaffFinanceChatTurnResponses[keyof StreamStaffFinanceChatTurnResponses];
+
+export type StopStaffFinanceChatTurnData = {
+    body?: never;
+    headers: {
+        /**
+         * 设置 GET 返回的当前登录实例凭证。仅用于绑定页面操作，不能代替 Session 或 CSRF。
+         */
+        'X-Expected-Staff-Session': string;
+        /**
+         * 可选的客户端会话前置条件。值由账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色组成， 四段用斜杠分隔，角色之间用逗号分隔。与当前请求的可信身份不一致时，在查询前返回 403。 查询范围始终由服务端认证和授权决定。
+         */
+        'X-Expected-Overview-Scope'?: string;
+    };
+    path: {
+        turnId: string;
+    };
+    query?: never;
+    url: '/staff-assistant/finance-chat/turns/{turnId}/stop';
+};
+
+export type StopStaffFinanceChatTurnErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    422: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type StopStaffFinanceChatTurnError = StopStaffFinanceChatTurnErrors[keyof StopStaffFinanceChatTurnErrors];
+
+export type StopStaffFinanceChatTurnResponses = {
+    /**
+     * 已受理轮次的状态
+     */
+    200: StaffFinanceChatTurn;
+};
+
+export type StopStaffFinanceChatTurnResponse = StopStaffFinanceChatTurnResponses[keyof StopStaffFinanceChatTurnResponses];
+
+export type GetStaffFinanceChatTraceData = {
+    body?: never;
+    headers: {
+        /**
+         * 设置 GET 返回的当前登录实例凭证。仅用于绑定页面操作，不能代替 Session 或 CSRF。
+         */
+        'X-Expected-Staff-Session': string;
+        /**
+         * 可选的客户端会话前置条件。值由账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色组成， 四段用斜杠分隔，角色之间用逗号分隔。与当前请求的可信身份不一致时，在查询前返回 403。 查询范围始终由服务端认证和授权决定。
+         */
+        'X-Expected-Overview-Scope'?: string;
+    };
+    path: {
+        turnId: string;
+    };
+    query?: never;
+    url: '/staff-assistant/finance-chat/turns/{turnId}/trace';
+};
+
+export type GetStaffFinanceChatTraceErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetStaffFinanceChatTraceError = GetStaffFinanceChatTraceErrors[keyof GetStaffFinanceChatTraceErrors];
+
+export type GetStaffFinanceChatTraceResponses = {
+    /**
+     * 当前授权范围内的模型和工具耗时及本人反馈
+     */
+    200: StaffFinanceChatTrace;
+};
+
+export type GetStaffFinanceChatTraceResponse = GetStaffFinanceChatTraceResponses[keyof GetStaffFinanceChatTraceResponses];
+
+export type SubmitStaffFinanceChatFeedbackData = {
+    body: StaffFinanceChatFeedback;
+    headers: {
+        /**
+         * 设置 GET 返回的当前登录实例凭证。仅用于绑定页面操作，不能代替 Session 或 CSRF。
+         */
+        'X-Expected-Staff-Session': string;
+        /**
+         * 可选的客户端会话前置条件。值由账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色组成， 四段用斜杠分隔，角色之间用逗号分隔。与当前请求的可信身份不一致时，在查询前返回 403。 查询范围始终由服务端认证和授权决定。
+         */
+        'X-Expected-Overview-Scope'?: string;
+    };
+    path: {
+        turnId: string;
+    };
+    query?: never;
+    url: '/staff-assistant/finance-chat/turns/{turnId}/feedback';
+};
+
+export type SubmitStaffFinanceChatFeedbackErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type SubmitStaffFinanceChatFeedbackError = SubmitStaffFinanceChatFeedbackErrors[keyof SubmitStaffFinanceChatFeedbackErrors];
+
+export type SubmitStaffFinanceChatFeedbackResponses = {
+    /**
+     * 已保存
+     */
+    204: void;
+};
+
+export type SubmitStaffFinanceChatFeedbackResponse = SubmitStaffFinanceChatFeedbackResponses[keyof SubmitStaffFinanceChatFeedbackResponses];
+
 export type GetStaffFinanceChatContextData = {
     body?: never;
     headers?: {
@@ -3865,6 +4503,10 @@ export type SubmitStaffFinanceChatTurnErrors = {
      * RFC 9457 错误响应
      */
     422: ProblemDetails;
+    /**
+     * RATE_LIMITED，新的会话查询尚未受理，按 Retry-After 指定秒数再试。
+     */
+    429: ProblemDetails;
     /**
      * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
      */
@@ -4103,6 +4745,43 @@ export type SubmitStaffQueryLoopResponses = {
 };
 
 export type SubmitStaffQueryLoopResponse = SubmitStaffQueryLoopResponses[keyof SubmitStaffQueryLoopResponses];
+
+export type StopStaffQueryLoopData = {
+    body?: never;
+    path: {
+        turnId: string;
+    };
+    query?: never;
+    url: '/internal/runtime/staff-assistant/query-loop/turns/{turnId}/stop';
+};
+
+export type StopStaffQueryLoopErrors = {
+    /**
+     * 当前服务无法完成该请求
+     */
+    401: unknown;
+    /**
+     * 当前服务无法完成该请求
+     */
+    403: unknown;
+    /**
+     * 当前服务无法完成该请求
+     */
+    404: unknown;
+    /**
+     * 当前服务无法完成该请求
+     */
+    503: unknown;
+};
+
+export type StopStaffQueryLoopResponses = {
+    /**
+     * 原终态已保留或收到停止请求
+     */
+    204: void;
+};
+
+export type StopStaffQueryLoopResponse = StopStaffQueryLoopResponses[keyof StopStaffQueryLoopResponses];
 
 export type GetStaffQueryLoopProgressData = {
     body?: never;

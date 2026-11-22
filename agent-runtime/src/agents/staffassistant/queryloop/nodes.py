@@ -2,13 +2,20 @@
 
 import re
 import time
-from collections.abc import Callable
-from typing import Any, Protocol, TypedDict
+from collections.abc import Callable, Mapping
+from contextlib import nullcontext
+from typing import Any, Protocol, TypedDict, cast
 
 from pydantic import ValidationError
 
 from agents.staffassistant.queryloop.contracts import (
+    MAX_MODEL_CALLS,
+    SUMMARY_PROMPT_VERSION,
+    ActiveTool,
+    ClarifyDecision,
+    DecisionKind,
     FinalDecision,
+    ModelCallRecord,
     Observation,
     StepStatus,
     ToolDecision,
@@ -17,13 +24,28 @@ from agents.staffassistant.queryloop.contracts import (
     digest,
     parse_decision,
 )
+from agents.staffassistant.queryloop.demo import (
+    ambiguous_billing_reference,
+    capability_answer,
+    fixed_collection_question,
+    incomplete_collection_query,
+    is_month_request,
+    needs_narrower_bill_set,
+    recent_months,
+    required_clarification,
+    scoped_decision,
+)
 from agents.staffassistant.queryloop.facts import verified_answer
+from agents.staffassistant.queryloop.native import parse_native_decision
+from agents.staffassistant.queryloop.pricing import TokenPrice
 from agents.staffassistant.queryloop.prompt import _grant, project_result
 from agents.staffassistant.queryloop.state import Run
+from agents.staffassistant.queryloop.summary import summary_grant, summary_selection
 from model_gateway.client import ModelGatewayError
-from model_gateway.contracts import Completion
+from model_gateway.contracts import Completion, FinishReason, ModelBinding
 from model_gateway.deployment import DeploymentChanged, DeploymentUnavailable
-from model_gateway.schemas import ErrorCategory
+from model_gateway.observability import capture_model_calls
+from model_gateway.schemas import ErrorCategory, ModelCallObservation
 from model_gateway.staff_templates import ApprovedCompletion
 from tool_client.errors import ToolClientError, ToolErrorCode
 
@@ -79,10 +101,16 @@ def grounded_answer(run: Run, answer: str) -> str | None:
 
 
 class Nodes:
-    def __init__(self, gateway: Gateway, executor: Executor, verify: Callable[[Run], None]):
+    def __init__(
+        self, gateway: Gateway, executor: Executor, verify: Callable[[Run], None],
+        verify_summary: Callable[[Run, ModelBinding], None] | None = None,
+        *, prices: Mapping[str, TokenPrice] | None = None,
+    ):
         self.gateway = gateway
         self.executor = executor
         self.verify = verify
+        self.verify_summary = verify_summary
+        self.prices = prices if prices is not None else {}
 
     async def _may_send(self, run: Run) -> bool:
         req = run.request
@@ -100,6 +128,9 @@ class Nodes:
             )
         except ToolClientError as exc:
             denied = exc.status_code in (401, 403)
+            if exc.status_code == 429:
+                run.fail("RATE_LIMITED", "查询额度暂时用完，请稍后重试。")
+                return False
             run.fail(
                 "ACCESS_CHANGED" if denied else "PERMISSION_UNAVAILABLE",
                 "当前任务已失去执行许可。" if denied else "暂时无法重新确认权限，本轮已停止。",
@@ -115,18 +146,62 @@ class Nodes:
             return False
         return True
 
+    async def summarize(self, run: Run) -> None:
+        request = run.request
+        binding = request.summary_binding
+        context = request.conversationContext
+        if (
+            not run.running
+            or binding is None
+            or context is None
+            or run.summary_indexes is not None
+            or run.model_calls >= run.model_call_limit - 2
+        ):
+            return
+        if not request.clarifyEnabled and self._guide_without_card(run):
+            return
+        if self.verify_summary is not None:
+            try:
+                self.verify_summary(run, binding)
+            except (DeploymentChanged, DeploymentUnavailable):
+                return
+        if not await self._may_send(run) or not run.running:
+            return
+        permission = ApprovedCompletion(binding, "QUERY_LOOP_SUMMARY", summary_grant(request))
+        prior_records = len(run.model_call_records)
+        try:
+            result = await self._complete(run, permission)
+        except ModelGatewayError:
+            return
+        if not run.running:
+            return
+        selection = (
+            summary_selection(result, len(context.recentTurns))
+            if result.model_id == binding.model_id else None
+        )
+        if selection is not None:
+            run.summary_source_indexes = selection
+        elif len(run.model_call_records) > prior_records:
+            record = run.model_call_records[-1]
+            run.model_call_records[-1] = record.model_copy(update={"invalidOutput": True})
+
     async def reason(self, state: State) -> dict[str, object]:
         run = state["run"]
-        if run.status != "RUNNING":
+        if not run.running:
             return {"decision": None}
         if len(run.observations) >= run.catalog.max_steps:
             run.finish(run.limited("已达到本轮查询步数上限"))
             return {"decision": None}
+        if run.request.demo_mode and not run.request.clarifyEnabled:
+            if self._guide_without_card(run):
+                return {"decision": None}
         for attempt in range(2):
-            if run.model_calls >= 2 * run.catalog.max_steps + 2:
+            if not run.running:
+                return {"decision": None}
+            if run.model_calls >= run.model_call_limit:
                 run.fail("MODEL_BUDGET", "已达到本轮模型调用上限，请重新提问。")
                 return {"decision": None}
-            if not await self._may_send(run):
+            if not await self._may_send(run) or not run.running:
                 return {"decision": None}
             try:
                 self.verify(run)
@@ -134,14 +209,13 @@ class Nodes:
                 run.fail("DEPLOYMENT_CHANGED", "当前模型部署已变更，请重新验证型号后重试。")
                 return {"decision": None}
             grant = _grant(
-                run.request, run.catalog, tuple(run.observations), correcting=attempt > 0
+                run.request, run.catalog, tuple(run.observations), correcting=attempt > 0,
+                summary_indexes=run.summary_indexes,
             )
             permission = ApprovedCompletion(run.request.binding, "QUERY_LOOP", grant)
-            run.model_calls += 1
+            prior_records = len(run.model_call_records)
             try:
-                result = await self.gateway.complete(
-                    permission, agent_run_id=str(run.request.turnId)
-                )
+                result = await self._complete(run, permission)
             except ModelGatewayError as exc:
                 if exc.category == ErrorCategory.INVALID_MODEL_OUTPUT:
                     continue
@@ -152,25 +226,173 @@ class Nodes:
                     code = "RESULT_UNKNOWN"
                 if exc.status_code in (401, 403):
                     code = "PROVIDER_AUTH"
-                run.fail(code, "模型服务未能完成本次查询，可查看已完成的步骤。")
+                if exc.category == ErrorCategory.RATE_LIMITED:
+                    run.fail("RATE_LIMITED", run.limited("模型请求暂时达到限额"))
+                else:
+                    run.fail(code, "模型服务未能完成本次查询，可查看已完成的步骤。")
                 return {"decision": None}
-            decision = parse_decision(result.text if result.finish_reason == "stop" else None)
-            if isinstance(decision, FinalDecision):
-                answer = grounded_answer(run, decision.answer)
-                if run.status != "RUNNING":
-                    return {"decision": None}
-                if answer is None:
-                    continue
-                run.finish(answer)
+            if not run.running:
                 return {"decision": None}
-            if isinstance(decision, ToolDecision):
-                return {"decision": decision}
+            if run.request.nativeTools:
+                decision = parse_native_decision(
+                    result,
+                    run.catalog.for_role(run.request.role),
+                    clarify_enabled=run.request.clarifyEnabled,
+                )
+            else:
+                decision = parse_decision(
+                    result.text if result.finish_reason == "stop" else None,
+                    clarify_enabled=run.request.clarifyEnabled,
+                )
+            accepted, tool = self._apply_decision(run, decision)
+            if len(run.model_call_records) > prior_records:
+                record = run.model_call_records[-1]
+                kind: DecisionKind | None = decision.action if decision else None
+                if run.clarification is not None:
+                    kind = "CLARIFY"
+                fields = record.model_dump() | {
+                    "stepNo": len(run.observations) + 1 if tool is not None else None,
+                    "decisionKind": kind,
+                    "invalidOutput": not accepted,
+                }
+                run.model_call_records[-1] = ModelCallRecord.model_validate(fields)
+            if accepted:
+                return {"decision": tool}
         run.fail("INVALID_MODEL_OUTPUT", "本轮未能确认模型输出，请重试。")
         return {"decision": None}
 
+    async def _complete(self, run: Run, permission: ApprovedCompletion) -> Completion:
+        run.model_calls += 1
+        capture = (
+            capture_model_calls(
+                lambda observation: self._record_attempt(run, permission, observation)
+            )
+            if run.request.audit_model_calls else nullcontext()
+        )
+        with capture:
+            return await self.gateway.complete(permission, agent_run_id=str(run.request.turnId))
+
+    def _record_attempt(
+        self, run: Run, permission: ApprovedCompletion, observation: ModelCallObservation,
+    ) -> None:
+        if (
+            observation.agent_run_id != str(run.request.turnId)
+            or observation.model != permission.binding.model_id
+            or observation.model_config_revision != permission.binding.config_revision
+            or len(run.model_call_records) >= MAX_MODEL_CALLS
+        ):
+            return
+        reason = observation.finish_reason
+        summary = permission.template == "QUERY_LOOP_SUMMARY"
+        price = self.prices.get(observation.model)
+        estimate = price.estimate_micros(
+            observation.prompt_tokens, observation.completion_tokens
+        ) if price is not None else None
+        run.model_call_records.append(
+            ModelCallRecord(
+                callNo=len(run.model_call_records) + 1,
+                modelId=observation.model,
+                promptVersion=SUMMARY_PROMPT_VERSION if summary else run.request.prompt_version,
+                inputTokens=observation.prompt_tokens,
+                outputTokens=observation.completion_tokens,
+                latencyMs=observation.latency_ms,
+                finishReason=cast(FinishReason, reason)
+                if reason in ("stop", "tool_calls", "length", "content_filter", "error")
+                else None,
+                invalidOutput=observation.error_category == ErrorCategory.INVALID_MODEL_OUTPUT,
+                startedOffsetMs=run.started_offset(observation.started_monotonic),
+                purpose="SUMMARY" if summary else None,
+                estimatedCostMicrosCny=estimate,
+            )
+        )
+
+    @staticmethod
+    def _guide_without_card(run: Run) -> bool:
+        if run.observations:
+            if not needs_narrower_bill_set(run):
+                return False
+            run.fail("SOURCE_UNAVAILABLE", "请在新问题中补充逾期天数下限，以缩小查询范围。")
+            return True
+        field = required_clarification(run.request)
+        if field == "period" or ambiguous_billing_reference(run.request):
+            run.finish("请在新问题中说明要查询的账期，或选择可核对的账单查询结果。")
+            return True
+        if field == "minArrearsDays":
+            run.finish("请在新问题中说明逾期天数下限。")
+            return True
+        return False
+
+    @staticmethod
+    def _apply_decision(
+        run: Run, decision: ToolDecision | FinalDecision | ClarifyDecision | None
+    ) -> tuple[bool, ToolDecision | None]:
+        if run.request.demo_mode and not run.observations:
+            if isinstance(decision, FinalDecision) and (capabilities := capability_answer(run)):
+                run.finish(capabilities)
+                return True, None
+            field = required_clarification(run.request)
+            if (
+                field is None
+                and isinstance(decision, ClarifyDecision)
+                and ambiguous_billing_reference(run.request)
+            ):
+                field = "period"
+            if field is not None:
+                if isinstance(decision, ClarifyDecision) and decision.field == field:
+                    options = ["15", "30"]
+                    if field == "period":
+                        options = list(dict.fromkeys(decision.options)) or recent_months(
+                            run.request.asOfDate
+                        )
+                    run.clarify(field, options)
+                    return True, None
+                if (
+                    field == "period"
+                    and isinstance(decision, FinalDecision)
+                    and is_month_request(decision.answer)
+                ):
+                    run.clarify(field, recent_months(run.request.asOfDate))
+                    return True, None
+                return False, None
+            if isinstance(decision, FinalDecision):
+                # Admitted history can resolve a reference but cannot supply current facts.
+                return False, None
+        if isinstance(decision, ClarifyDecision) and run.observations:
+            if decision.field != "minArrearsDays" or not needs_narrower_bill_set(run):
+                return False, None
+            run.clarify(decision.field, ["15", "30"])
+            return True, None
+        if isinstance(decision, FinalDecision):
+            if run.request.demo_mode and incomplete_collection_query(run):
+                return False, None
+            answer = grounded_answer(run, decision.answer)
+            if run.status != "RUNNING":
+                return True, None
+            if answer is None:
+                return False, None
+            run.finish(answer)
+            return True, None
+        if isinstance(decision, ToolDecision):
+            if run.request.demo_mode:
+                if (
+                    fixed_collection_question(run.request)
+                    and decision.tool_id != "fin.collection.tasks"
+                ):
+                    return False, None
+                decision = scoped_decision(run, decision)
+                if decision is None:
+                    run.fail(
+                        "SOURCE_UNAVAILABLE", "请重新选择可查看且单号完整的未缴账单查询结果。"
+                    )
+                    return True, None
+            return True, decision
+        return False, None
+
     async def execute(self, state: State) -> dict[str, object]:
         run, decision = state["run"], state["decision"]
-        assert decision is not None and run.status == "RUNNING"
+        if not run.running:
+            return {"decision": None}
+        assert decision is not None
         start = time.monotonic()
         number = len(run.observations) + 1
         arguments = decision.arguments
@@ -194,19 +416,25 @@ class Nodes:
                     # Java binds the most recently attempted filters. Never pair an older financial
                     # snapshot with a later unavailable or invalid tool reply.
                     run.unpaid = None
-                raw = await self.executor.call(
-                    "POST",
-                    "/internal/agent-tools/staff-query/" + tool_id,
-                    {
-                        "turnId": str(run.request.turnId),
-                        "tenantId": str(run.request.tenantId),
-                        "communityId": str(run.request.communityId),
-                        "actorId": str(run.request.actorId),
-                        "stepNo": number,
-                        "arguments": arguments,
-                    },
-                    agent_run_id=str(run.request.turnId),
-                )
+                run.active_tool = ActiveTool(stepNo=number, toolId=tool_id)
+                try:
+                    raw = await self.executor.call(
+                        "POST",
+                        "/internal/agent-tools/staff-query/" + tool_id,
+                        {
+                            "turnId": str(run.request.turnId),
+                            "tenantId": str(run.request.tenantId),
+                            "communityId": str(run.request.communityId),
+                            "actorId": str(run.request.actorId),
+                            "stepNo": number,
+                            "arguments": arguments,
+                        },
+                        agent_run_id=str(run.request.turnId),
+                    )
+                finally:
+                    run.active_tool = None
+                if not run.running:
+                    return {"decision": None}
                 count = raw.get("rows")
                 data = raw.get("data")
                 if type(count) is not int or count < 0 or not isinstance(data, dict):
@@ -225,6 +453,17 @@ class Nodes:
                     )
                 if "items" in data and not isinstance(data["items"], list):
                     raise ValueError("Invalid item collection")
+                requested_ids = arguments.get("billNos")
+                if (
+                    run.request.demo_mode
+                    and tool_id == "fin.collection.tasks"
+                    and isinstance(requested_ids, list)
+                ):
+                    if any(
+                        not isinstance(row, dict) or row.get("billNo") not in requested_ids
+                        for row in data.get("items", [])
+                    ):
+                        raise ValueError("Collection response outside requested bill set")
                 payload = project_result(data, count)
                 if tool_id == "fin.bills.unpaid_query":
                     run.unpaid = unpaid
@@ -247,14 +486,20 @@ class Nodes:
                 payload = exc.code.value
                 if exc.status_code in (401, 403):
                     fatal = "ACCESS_CHANGED"
+                elif exc.status_code == 429:
+                    fatal = "RATE_LIMITED"
             except (KeyError, ValueError, TypeError, RecursionError, ValidationError):
                 status, payload = "TOOL_ERROR", "工具返回格式无效"
+        if not run.running:
+            return {"decision": None}
         step = TraceStep(
             stepNo=number,
             toolId=tool_id,
             argsDigest=args_digest,
             status=status,
             durationMs=max(0, round((time.monotonic() - start) * 1000)),
+            promptVersion=run.request.prompt_version,
+            startedOffsetMs=run.started_offset(start),
         )
         run.observations.append(Observation(step=step, rows=rows, payload=payload))
         if status == "OK":
@@ -262,7 +507,9 @@ class Nodes:
         else:
             run.failed_actions.add(key)
             run.consecutive_failures += 1
-        if fatal:
+        if fatal == "RATE_LIMITED":
+            run.fail(fatal, run.limited("当前会话暂时达到工具查询限额"))
+        elif fatal:
             run.fail(fatal, "当前任务已失去执行许可，请重新核验。")
         elif run.consecutive_failures >= 2:
             run.fail("TOOL_FAILURES", run.limited("工具连续两次未能完成读取"))

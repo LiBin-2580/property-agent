@@ -1,0 +1,203 @@
+"""Scope model decisions to the current conversation question and admitted source."""
+
+import re
+from datetime import date
+
+from agents.staffassistant.queryloop.contracts import (
+    ClarificationField,
+    HistoricalTurn,
+    ToolDecision,
+    TurnInput,
+    valid_clarification_value,
+)
+from agents.staffassistant.queryloop.state import Run
+
+_UNPAID = "fin.bills.unpaid_query"
+_TASKS = "fin.collection.tasks"
+_PERIOD = re.compile(
+    r"[1-9][0-9]{3}-(?:0[1-9]|1[0-2])(?![0-9])|"
+    r"(?:[0-9一二三四五六七八九十]+|上个?|这个?|本|当|下个?)月"
+)
+_UNPAID_QUERY = re.compile(r"未[缴交付]|欠[费缴]|拖欠|没[有交缴]*[交缴]|还欠")
+_OTHER_FEE = re.compile(r"(?:水|电|燃气|停车|车位|维修)费")
+_ARREARS = re.compile(r"逾期|拖欠")
+_DAY_COUNT = re.compile(r"([0-9]+|[零〇一二两三四五六七八九十百千万]+)\s*(?:天|日)")
+_OVER_DAY_CAP = re.compile(r"(?:超过|大于|多于)\s*3650\s*(?:天|日)")
+_CONFLICT = re.compile(r"还是|(?:或者|或是)|或(?!者)|二选一")
+_DATED_PERIOD_CONFLICT = re.compile(
+    rf"(?:{_PERIOD.pattern})\s*(?:{_CONFLICT.pattern})\s*(?:{_PERIOD.pattern})"
+)
+_SOURCE = re.compile(
+    r"(?:这|那)(?:些|批|几|[一二两三四五六七八九十0-9]+)[张笔份个]?|刚才|上(?:次|轮)|上述"
+)
+_COMBINATION = re.compile(r"(?:再|然后|顺便|并|同时|以及|有的话|如有).{0,18}催缴")
+_ALL_BILLS = re.compile(r"全部|所有|也包含未到期")
+_MONTH_REQUEST = re.compile(
+    r"(?:请问|请|麻烦|您|你|能否|是否可以|要|需要|希望|想|查询|查|提供|指定|"
+    r"告诉我|选择|具体|一下|的|是|未缴物业费)*"
+    r"(?:哪个月(?:份)?|哪一?个?月份?|具体月份|具体账期|哪个账期|所查月份)"
+    r"(?:份|或账期|的|未缴物业费|物业费|账单|呢|吗|是多少)*[？?。]?"
+)
+
+
+def latest_source(request: TurnInput) -> HistoricalTurn | None:
+    context = request.conversationContext
+    if context is None or not context.recentTurns:
+        return None
+    return context.recentTurns[context.sourceIndex if context.sourceIndex is not None else -1]
+
+
+def missing_unpaid_period(request: TurnInput) -> bool:
+    question = request.question
+    if not (_UNPAID_QUERY.search(question) or _ARREARS.search(question)):
+        return False
+    if "物业费" not in question and _OTHER_FEE.search(question):
+        return False
+    if _DATED_PERIOD_CONFLICT.search(question):
+        return True
+    if _PERIOD.search(question) or request.sourceFilters is not None:
+        return False
+    source = latest_source(request)
+    return not (
+        source
+        and (source.period or (
+            source.clarificationAnswer
+            and valid_clarification_value("period", source.clarificationAnswer)
+        ))
+        and (_SOURCE.search(question) or "现在还欠" in question)
+    )
+
+
+def required_clarification(request: TurnInput) -> ClarificationField | None:
+    if missing_unpaid_period(request):
+        return "period"
+    question = request.question
+    if not _ARREARS.search(question) or ("物业费" not in question and _OTHER_FEE.search(question)):
+        return None
+    source = request.sourceFilters or latest_source(request)
+    thresholds = _DAY_COUNT.findall(question)
+    if _CONFLICT.search(question) and (
+        len(thresholds) > 1 or re.search(r"未到期|未逾期|全部", question)
+    ):
+        return "minArrearsDays"
+    if _OVER_DAY_CAP.search(question) or any(
+        t.isascii() and (len(t) > 4 or not 1 <= int(t) <= 3650) for t in thresholds
+    ):
+        return "minArrearsDays"
+    if (
+        not thresholds
+        and (source is None or source.minArrearsDays is None)
+        and re.search(r"较久|比较久|很久|一段时间|超过多少|至少多少|多少天以上", question)
+    ):
+        return "minArrearsDays"
+    return None
+
+
+def ambiguous_billing_reference(request: TurnInput) -> bool:
+    source = latest_source(request)
+    return fixed_collection_question(request) and not (source and source.billNos)
+
+
+def is_month_request(answer: str) -> bool:
+    return _MONTH_REQUEST.fullmatch("".join(answer.split())) is not None
+
+
+def capability_answer(run: Run) -> str | None:
+    text = "".join(run.request.question.split()).strip("？?。！!")
+    if text.removeprefix("请问") not in {"你能查什么", "能查什么", "你能做什么", "可以查哪些业务"}:
+        return None
+    labels = {
+        _UNPAID: "未缴物业费",
+        "fin.bills.collection_summary": "收款汇总",
+        _TASKS: "催缴任务",
+    }
+    available = [labels[t.id] for t in run.catalog.for_role(run.request.role) if t.id in labels]
+    return (
+        "当前账号可查询" + "、".join(available) + "。"
+        if available
+        else "当前账号暂无可用查询工具。"
+    )
+
+
+def recent_months(today: date) -> list[str]:
+    index = today.year * 12 + today.month - 1
+    options = []
+    for offset in (1, 2, 3):
+        year, month = divmod(index - offset, 12)
+        if year >= 1000:
+            options.append(f"{year:04}-{month + 1:02}")
+    return options
+
+
+def fixed_collection_question(request: TurnInput) -> bool:
+    text = request.question
+    return bool(
+        "催缴" in text
+        and _SOURCE.search(text)
+        and not (_UNPAID_QUERY.search(text) and _COMBINATION.search(text))
+        and "现在还欠" not in text
+    )
+
+
+def incomplete_collection_query(run: Run) -> bool:
+    if "催缴" not in run.request.question or not run.unpaid or not run.unpaid.bills:
+        return False
+    # A refreshed unpaid query produces a new bill set; any collection check must follow it.
+    for observation in reversed(run.observations):
+        if observation.step.toolId == _TASKS:
+            return False  # grounded_answer separately handles failed reads.
+        if observation.step.toolId == _UNPAID:
+            return True
+    return False
+
+
+def needs_narrower_bill_set(run: Run) -> bool:
+    """A combined lookup can continue only with the full, bounded membership."""
+    request = run.request
+    result = run.unpaid
+    return (
+        result is not None
+        and (result.bills > 20 or result.bills != len(result.billNos))
+        and incomplete_collection_query(run)
+        and all(o.step.status == "OK" for o in run.observations)
+        and _DAY_COUNT.search(request.question) is None
+        and _ALL_BILLS.search(request.question) is None
+        and (request.sourceFilters is None or request.sourceFilters.minArrearsDays is None)
+    )
+
+
+def scoped_decision(run: Run, decision: ToolDecision) -> ToolDecision | None:
+    """Return the actual read to execute, or stop when its source cannot be established."""
+    request = run.request
+    fixed = fixed_collection_question(request)
+    if decision.tool_id == _UNPAID and "现在还欠" in request.question:
+        if _PERIOD.search(request.question):
+            return decision
+        source = latest_source(request) or request.sourceFilters
+        if not source or not source.period:
+            return None
+        args = decision.arguments.copy()
+        # The selected turn fixes the original billing month. Java binds its as-of date.
+        args["period"] = source.period
+        if source.minArrearsDays is not None and "天" not in request.question:
+            args["minArrearsDays"] = source.minArrearsDays
+        return decision.model_copy(update={"arguments": args})
+    if decision.tool_id != _TASKS:
+        return decision
+
+    # A fixed-source follow-up must not refresh its membership from today's unpaid ledger.
+    # In a combined fresh query the successful unpaid result owns the selector instead.
+    if fixed:
+        source = latest_source(request)
+        ids = source.billNos if source else None
+    elif run.unpaid is not None:
+        ids = run.unpaid.billNos if run.unpaid.bills == len(run.unpaid.billNos) else None
+    else:
+        if re.search(r"(?:整个|全|本)小区", request.question):
+            return decision
+        ids = tuple(
+            dict.fromkeys(re.findall(r"(?<![A-Z0-9])[A-Z][0-9]{2}(?![A-Z0-9])", request.question))
+        )
+    if not ids or len(ids) > 20 or len(set(ids)) != len(ids):
+        return None
+    return decision.model_copy(update={"arguments": decision.arguments | {"billNos": list(ids)}})

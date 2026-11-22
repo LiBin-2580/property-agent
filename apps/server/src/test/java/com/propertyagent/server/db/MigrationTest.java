@@ -85,8 +85,8 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(47, result.migrationsExecuted, "全部迁移均执行，含子版本及 V43 工作对话循环");
-        assertEquals("43", result.targetSchemaVersion, "包含员工查询循环与逐步审计");
+        assertEquals(51, result.migrationsExecuted, "全部迁移均执行，含工作对话反馈和模型调用时间线");
+        assertEquals("47", result.targetSchemaVersion, "包含反馈、摘要来源和调用时间线");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()
@@ -574,6 +574,114 @@ class MigrationTest {
         }, "agent_role 必须无法连接 property_app（ADR-009 §6）");
     }
 
+    private static void upgradePopulatedFinanceTurnsFromV43(String url, String user, String pass) throws SQLException {
+        try (Connection conn = DriverManager.getConnection(url, user, pass);
+             Statement st = conn.createStatement()) {
+            st.executeUpdate("""
+                    INSERT INTO assistant_finance_chat_turn
+                        (turn_id,tenant_id,community_id,actor_id,request_key,request_digest,mode,status,bill_month,as_of_date)
+                    SELECT gen_random_uuid(),tenant_id,community_id,id,gen_random_uuid(),repeat('a',64),
+                           'ASK','SUCCEEDED',DATE '2026-03-01',DATE '2026-04-20'
+                    FROM internal_account WHERE username='test-user'
+                    """);
+            st.executeUpdate("""
+                    INSERT INTO assistant_finance_chat_turn
+                        (turn_id,tenant_id,community_id,actor_id,request_key,request_digest,mode,engine,status,loop_role,
+                         loop_model_id,loop_model_revision,loop_catalog_digest,loop_as_of_date,loop_retry_cipher)
+                    SELECT gen_random_uuid(),tenant_id,community_id,id,gen_random_uuid(),repeat('b',64),
+                           'ASK','LOOP','RUNNING','ROLE-003','deepseek-flash',2,repeat('c',64),DATE '2026-04-20',
+                           decode('0123','hex') FROM internal_account WHERE username='test-user'
+                    """);
+            st.execute("CREATE TEMP TABLE v43_turn_snapshot AS "
+                    + "SELECT turn_id,to_jsonb(t) AS original FROM assistant_finance_chat_turn t");
+            Flyway flyway = Flyway.configure().dataSource(url, user, pass).target("44").load();
+            assertEquals("43", flyway.info().current().getVersion().toString());
+            assertEquals(1, flyway.migrate().migrationsExecuted);
+            assertEquals("V44__staff_finance_demo_conversation.sql", flyway.info().current().getScript());
+            try (ResultSet rows = st.executeQuery("""
+                    SELECT count(*) FROM assistant_finance_chat_turn t JOIN v43_turn_snapshot s USING (turn_id)
+                    WHERE to_jsonb(t) - ARRAY['conversation_id','display_question','display_content','clarify_options',
+                            'model_projection','history_source_id','fixed_selection','is_clarification_reply'] = s.original
+                      AND conversation_id IS NULL AND display_question IS NULL AND display_content IS NULL
+                      AND clarify_options IS NULL AND model_projection IS NULL AND history_source_id IS NULL
+                      AND NOT fixed_selection AND NOT is_clarification_reply
+                    """)) {
+                assertTrue(rows.next());
+                assertEquals(2, rows.getInt(1), "REGEX 与 LOOP 的全部旧字段保留，演示会话字段仅使用迁移默认值");
+            }
+            assertRlsForced(st, "assistant_finance_chat_turn");
+            assertRlsForced(st, "assistant_chat_step");
+
+            st.executeUpdate("""
+                    INSERT INTO assistant_finance_chat_turn
+                        (turn_id,conversation_id,tenant_id,community_id,actor_id,request_key,
+                         request_digest,mode,engine,status,loop_role,loop_model_id,loop_model_revision,
+                         loop_catalog_digest,loop_as_of_date,display_question,display_content,clarify_options)
+                    SELECT ids.id,ids.id,a.tenant_id,a.community_id,a.id,gen_random_uuid(),
+                           repeat('d',64),'ASK','LOOP','CLARIFY','ROLE-003','deepseek-flash',2,
+                           repeat('c',64),DATE '2026-04-20','测试问题','要查哪个月的未缴物业费？',ARRAY['2026-03']
+                      FROM internal_account a CROSS JOIN (SELECT gen_random_uuid() AS id) ids
+                     WHERE a.username='test-user'
+                    """);
+            st.execute("CREATE TEMP TABLE v44_turn_snapshot AS "
+                    + "SELECT turn_id,to_jsonb(t) AS original FROM assistant_finance_chat_turn t");
+            Flyway latest = Flyway.configure().dataSource(url, user, pass).target("45").load();
+            assertEquals(1, latest.migrate().migrationsExecuted);
+            assertEquals("V45__assistant_chat_history_quota_and_model_calls.sql", latest.info().current().getScript());
+            try (ResultSet rows = st.executeQuery("""
+                    SELECT count(*) FROM assistant_finance_chat_turn t JOIN v44_turn_snapshot s USING (turn_id)
+                    WHERE to_jsonb(t) @> s.original
+                    """)) {
+                assertTrue(rows.next());
+                assertEquals(3, rows.getInt(1), "V45 保留既有轮次原始字段");
+            }
+            for (String table : new String[] {"assistant_chat_conversation", "assistant_chat_message",
+                    "assistant_chat_quota_lock", "assistant_chat_quota_event", "assistant_chat_model_call"})
+                assertRlsForced(st, table);
+            try (ResultSet rows = st.executeQuery("""
+                    SELECT (SELECT count(*) FROM assistant_chat_conversation),
+                           (SELECT count(*) FROM assistant_chat_message)
+                    """)) {
+                assertTrue(rows.next());
+                assertEquals(1, rows.getInt(1), "仅为已有获准记录建立查询锚点");
+                assertEquals(0, rows.getInt(2), "历史正文仍有唯一存储位置");
+            }
+            st.execute("CREATE TEMP TABLE v45_turn_snapshot AS "
+                    + "SELECT turn_id,to_jsonb(t) AS original FROM assistant_finance_chat_turn t");
+            var v46 = Flyway.configure().dataSource(url, user, pass).target("46").load();
+            assertEquals(1, v46.migrate().migrationsExecuted);
+            assertEquals("V46__assistant_chat_conversation_management_and_stream.sql",
+                    v46.info().current().getScript());
+            try (ResultSet rows = st.executeQuery("""
+                    SELECT count(*) FROM assistant_finance_chat_turn t JOIN v45_turn_snapshot s USING(turn_id)
+                    WHERE to_jsonb(t) @> s.original AND NOT loop_native_tools AND stream_revision=1
+                    """)) {
+                assertTrue(rows.next());
+                assertEquals(3, rows.getInt(1), "旧会话保持 JSON 协议和原始数据");
+            }
+            assertRlsForced(st, "assistant_chat_conversation");
+            assertRlsForced(st, "assistant_chat_message");
+            st.execute("""
+                    INSERT INTO assistant_chat_model_call(tenant_id,community_id,actor_id,turn_id,call_no,
+                        model_id,prompt_version,latency_ms,invalid_output)
+                    SELECT tenant_id,community_id,actor_id,turn_id,1,'deepseek-flash','staff-query-loop-reason-v2',12,false
+                    FROM assistant_finance_chat_turn WHERE conversation_id IS NOT NULL
+                    """);
+            var v47 = Flyway.configure().dataSource(url, user, pass).load();
+            assertEquals(1, v47.migrate().migrationsExecuted);
+            assertEquals("V47__assistant_chat_feedback_trace_and_summary.sql", v47.info().current().getScript());
+            try (ResultSet rows = st.executeQuery("""
+                    SELECT count(*) FROM assistant_chat_model_call WHERE purpose='QUERY'
+                      AND started_offset_ms IS NULL AND estimated_cost_micros_cny IS NULL AND latency_ms=12
+                    """)) {
+                assertTrue(rows.next());
+                assertEquals(1, rows.getInt(1), "旧调用保留耗时，未知用量和时差仍为空");
+            }
+            assertRlsForced(st, "assistant_chat_feedback");
+            assertRlsForced(st, "assistant_chat_summary");
+        }
+    }
+
     @Test
     void incrementalUpgradeFromV8PreservesSeedAndReachesLatest() throws SQLException {
         // TEST-MIG-002（Quality Spec §11.2）：从 M2 发布基线 V8 增量升级到最新，
@@ -618,8 +726,9 @@ class MigrationTest {
                     + " 'tenant/a/imports/test.xlsx', 1, 0)");
         }
 
-        // 3. 继续升级到最新：种子保留、V8 时代业务数据保留、V9~V11 表与索引存在
-        Flyway.configure().dataSource(url, user, pass).load().migrate();
+        // 3. 在同一增量库补入 V43 收据后升级至最新，再检查 V8 业务数据。
+        Flyway.configure().dataSource(url, user, pass).target("43").load().migrate();
+        upgradePopulatedFinanceTurnsFromV43(url, user, pass);
         try (Connection conn = DriverManager.getConnection(url, user, pass);
              Statement st = conn.createStatement()) {
             assertSeedPresent(st);

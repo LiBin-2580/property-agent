@@ -12,7 +12,21 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.util.UUID;
 
-record FinanceChatCommand(String mode, String question, UUID source) {
+record FinanceChatCommand(
+        String mode,
+        String question,
+        UUID source,
+        boolean start,
+        UUID conversation,
+        String clarificationAnswer) {
+    FinanceChatCommand(String mode, String question, UUID source) {
+        this(mode, question, source, false, null, null);
+    }
+
+    boolean sessionful() {
+        return start || conversation != null;
+    }
+
     private static final ObjectReader JSON =
             JsonMapper.builder()
                     .enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
@@ -38,13 +52,24 @@ record FinanceChatCommand(String mode, String question, UUID source) {
         if ("RETRY".equals(mode) && body.size() == 2) {
             return new FinanceChatCommand(mode, null, uuid(text(body, "retryOfTurnId")));
         }
-        if (!"ASK".equals(mode) || body.size() != (body.has("sourceTurnId") ? 3 : 2))
-            throw invalid();
-        String question = text(body, "question");
-        if (question.isBlank() || question.codePointCount(0, question.length()) > 300)
-            throw invalid();
+        if (!"ASK".equals(mode)) throw invalid();
+        boolean start = body.has("startConversation");
+        UUID conversation = body.has("conversationId") ? uuid(text(body, "conversationId")) : null;
         UUID source = body.has("sourceTurnId") ? uuid(text(body, "sourceTurnId")) : null;
-        return new FinanceChatCommand(mode, question, source);
+        boolean clarify = body.has("clarificationAnswer");
+        if (start
+                && (!body.get("startConversation").isBoolean()
+                        || !body.get("startConversation").asBoolean()
+                        || conversation != null
+                        || source != null)) throw invalid();
+        if (clarify && (conversation == null || source == null)) throw invalid();
+        if (body.size()
+                != 2 + (start ? 1 : 0) + (conversation == null ? 0 : 1) + (source == null ? 0 : 1))
+            throw invalid();
+        String input = text(body, clarify ? "clarificationAnswer" : "question");
+        if (input.isBlank() || input.codePointCount(0, input.length()) > 300) throw invalid();
+        return new FinanceChatCommand(
+                mode, clarify ? null : input, source, start, conversation, clarify ? input : null);
     }
 
     static String text(JsonNode body, String key) {

@@ -4,14 +4,19 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.propertyagent.server.agentbridge.queryloop.LoopToolAuthority;
+import com.propertyagent.server.agentbridge.queryloop.AssistantChatQuota;
 import com.propertyagent.server.agentbridge.queryloop.StaffQueryLoopClient;
 import com.propertyagent.server.agentbridge.queryloop.StaffQueryLoopClient.*;
 import com.propertyagent.server.agentbridge.queryloop.StaffToolCatalog;
+import com.propertyagent.server.agentbridge.toolapi.StaffFinanceToolController;
 import com.propertyagent.server.billing.api.StaffBillDrilldownQuery;
 import com.propertyagent.server.billing.api.StaffUnpaidQuery;
+import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
 
 import jakarta.servlet.http.Cookie;
@@ -28,7 +33,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -43,6 +50,9 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -56,6 +66,8 @@ class FinanceChatIntegrationTest {
     static final UUID TENANT = UUID.fromString("11111111-1111-1111-1111-111111111111");
     static final UUID COMMUNITY = UUID.fromString("22222222-2222-2222-2222-222222222222");
     static final UUID ORIGINAL_TENANT = UUID.randomUUID(), ORIGINAL_COMMUNITY = UUID.randomUUID();
+    static final UUID OTHER_COMMUNITY = UUID.randomUUID(), OTHER_TENANT = UUID.randomUUID();
+    static final UUID OTHER_TENANT_COMMUNITY = UUID.randomUUID();
     static final String BASE = "/api/v1/staff-assistant/finance-chat";
     static final String PASSWORD = UUID.randomUUID().toString();
 
@@ -68,10 +80,16 @@ class FinanceChatIntegrationTest {
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry p) {
-        p.add("P017_QUERY_LOOP_SCOPES", () -> TENANT + "/" + COMMUNITY);
+        String historyScopes = TENANT + "/" + COMMUNITY + "," + TENANT + "/" + OTHER_COMMUNITY
+                + "," + OTHER_TENANT + "/" + OTHER_TENANT_COMMUNITY;
+        p.add("P017_CHAT_HISTORY_SCOPES", () -> historyScopes);
+        p.add("P017_CHAT_CONTEXT_SCOPES", () -> TENANT + "/" + COMMUNITY);
+        p.add("P017_CHAT_CLARIFY_ENABLED", () -> true);
+        p.add("P017_CHAT_STREAM_ENABLED", () -> true);
+        p.add("P017_QUERY_LOOP_SCOPES", () -> historyScopes);
         p.add(
                 "P017_FINANCE_CHAT_SCOPES",
-                () -> TENANT + "/" + COMMUNITY + "," + ORIGINAL_TENANT + "/" + ORIGINAL_COMMUNITY);
+                () -> historyScopes + "," + ORIGINAL_TENANT + "/" + ORIGINAL_COMMUNITY);
         p.add("spring.datasource.url", PG::getJdbcUrl);
         p.add("spring.datasource.username", () -> "application_role");
         p.add("spring.datasource.password", () -> "app_placeholder_2026");
@@ -84,7 +102,7 @@ class FinanceChatIntegrationTest {
         p.add(
                 "P017_MODEL_CATALOG_PATH",
                 () ->
-                        Path.of("src/test/resources/model-catalog-p017-test.json")
+                        Path.of("src/test/resources/model-catalog-p017-chat-test.json")
                                 .toAbsolutePath()
                                 .toString());
     }
@@ -93,10 +111,12 @@ class FinanceChatIntegrationTest {
     @Autowired JdbcTemplate app;
     @Autowired FinanceChatService chat;
     @MockitoBean StaffQueryLoopClient runtime;
-    @Autowired LoopToolAuthority authority;
+    @MockitoSpyBean LoopToolAuthority authority;
+    @Autowired StaffToolCatalog catalog;
+    @Autowired StaffFinanceToolController tools;
     @Autowired PlatformTransactionManager transactions;
     static final String FP = "a".repeat(64);
-    @MockitoBean StaffUnpaidQuery billing;
+    @MockitoSpyBean StaffUnpaidQuery billing;
     @MockitoBean StaffBillDrilldownQuery drill;
     @Autowired ObjectMapper json;
     @Autowired PasswordEncoder encoder;
@@ -123,23 +143,31 @@ class FinanceChatIntegrationTest {
 
     Actor login(String role) throws Exception {
         UUID id = UUID.randomUUID();
-        String name = "t03-" + id.toString().substring(0, 8);
+        return authenticate(id, seedAccount(new TenantContext(TENANT, COMMUNITY, id), role), role);
+    }
+
+    private String seedAccount(TenantContext scope, String role) {
+        String name = "t03-" + scope.operatorId().toString().substring(0, 8);
         root.update(
                 "INSERT INTO"
                     + " internal_account(id,tenant_id,community_id,username,display_name,password_hash,status)"
                     + " VALUES(?,?,?,?,?,?,'ACTIVE')",
-                id,
-                TENANT,
-                COMMUNITY,
+                scope.operatorId(),
+                scope.tenantId(),
+                scope.communityId(),
                 name,
                 name,
                 encoder.encode(PASSWORD));
         root.update(
                 "INSERT INTO role_assignment(id,account_id,tenant_id,role) VALUES(?,?,?,?)",
                 UUID.randomUUID(),
-                id,
-                TENANT,
+                scope.operatorId(),
+                scope.tenantId(),
                 role);
+        return name;
+    }
+
+    private Actor authenticate(UUID id, String name, String role) throws Exception {
         var response =
                 web.perform(
                                 post("/api/v1/auth/internal/login")
@@ -197,6 +225,1523 @@ class FinanceChatIntegrationTest {
                         .andReturn()
                         .getResponse();
         return json.readTree(response.getContentAsByteArray());
+    }
+
+    @Test
+    void limitedAdmissionIsConcurrentAndCountsDownstreamFailureWithoutChargingReplays() throws Exception {
+        var actor = login("ROLE-003");
+        var first = UUID.randomUUID();
+        String question = ask(Map.of("question", "查2026-03未缴物业费"));
+        when(runtime.profile(anyString())).thenThrow(new RemoteFailure("SERVICE_UNAVAILABLE", true));
+        var one = postTurn(actor, first, question, 200);
+        assertEquals("FAILED", one.path("status").asString());
+
+        var executor = Executors.newFixedThreadPool(11);
+        var ready = new CountDownLatch(1);
+        int accepted = 0;
+        try {
+            var futures = new ArrayList<Future<org.springframework.mock.web.MockHttpServletResponse>>();
+            for (int i = 0; i < 11; i++) {
+                futures.add(executor.submit(() -> {
+                    ready.await();
+                    return web.perform(post(BASE + "/turns").with(actor.auth())
+                                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                                    .header("X-Expected-Staff-Session", actor.token())
+                                    .contentType(MediaType.APPLICATION_JSON).content(question))
+                            .andReturn().getResponse();
+                }));
+            }
+            ready.countDown();
+            for (var future : futures) {
+                var result = future.get(30, TimeUnit.SECONDS);
+                if (result.getStatus() == 200) {
+                    assertEquals("FAILED", json.readTree(result.getContentAsByteArray()).path("status").asString());
+                    accepted++;
+                } else {
+                    assertEquals(429, result.getStatus());
+                    assertEquals("RATE_LIMITED", json.readTree(result.getContentAsByteArray()).path("code").asString());
+                    assertTrue(Integer.parseInt(result.getHeader("Retry-After")) > 0);
+                }
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+        assertEquals(9, accepted);
+        assertEquals(one.path("turnId"), postTurn(actor, first, question, 200).path("turnId"));
+        assertEquals(10L, root.queryForObject(
+                "SELECT count(*) FROM assistant_chat_quota_event WHERE actor_id=? AND step_no=0",
+                Long.class, actor.id()));
+        verify(runtime, times(10)).profile("deepseek-flash");
+        verify(runtime, never()).start(any());
+    }
+
+    @Test
+    void actorHourlyAndDailyWindowsBlockAfterTheShorterWindowsClear() throws Exception {
+        var hourly = login("ROLE-003");
+        var daily = login("ROLE-003");
+        String seed = """
+                INSERT INTO assistant_chat_quota_event(tenant_id,community_id,actor_id,bucket_id,turn_id,step_no,occurred_at)
+                SELECT ?,?,?,'00000000-0000-0000-0000-000000000000',gen_random_uuid(),0,
+                       statement_timestamp()-make_interval(mins=>?)
+                FROM generate_series(1,?)
+                """;
+        root.update(seed, TENANT, COMMUNITY, hourly.id(), 5, 120);
+        root.update(seed, TENANT, COMMUNITY, daily.id(), 120, 600);
+        for (var actor : List.of(hourly, daily)) {
+            var response = web.perform(post(BASE + "/turns").with(actor.auth())
+                            .header("Idempotency-Key", UUID.randomUUID().toString())
+                            .header("X-Expected-Staff-Session", actor.token())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(ask(Map.of("question", "查2026-03未缴"))))
+                    .andExpect(status().isTooManyRequests()).andReturn().getResponse();
+            var retry = Long.parseLong(response.getHeader("Retry-After"));
+            assertTrue(actor == hourly ? retry > 3200 && retry <= 3300
+                    : retry > 79000 && retry <= 79200);
+        }
+        verify(runtime, never()).profile(anyString());
+    }
+
+    @Test
+    void terminalModelAuditAndHistoryAreStoredOnceAndCascadeWithTheTurn() throws Exception {
+        var actor = login("ROLE-003");
+        UUID turn = UUID.fromString(postTurn(actor, UUID.randomUUID(),
+                ask(Map.of("startConversation", true, "question", "三月未缴")),
+                202).path("turnId").asString());
+        var call = new ModelCall(1, null, "deepseek-flash", "staff-query-loop-reason-v2",
+                null, 7, 120, "stop", "FINAL", false);
+        when(runtime.poll(turn)).thenReturn(new Progress(turn, "SUCCEEDED", List.of(), 1,
+                "合成答复", null, null, null, List.of(call)));
+        assertEquals("合成答复", read(actor, turn, 200).path("displayContent").asString());
+        assertEquals("合成答复", read(actor, turn, 200).path("displayContent").asString());
+        assertEquals(List.of("合成答复", "三月未缴"), root.queryForList(
+                "SELECT content FROM assistant_chat_message WHERE turn_id=? ORDER BY role", String.class, turn));
+        assertNull(root.queryForObject(
+                "SELECT display_question FROM assistant_finance_chat_turn WHERE turn_id=?", String.class, turn));
+        awaitModelCalls(turn, 1);
+        assertNull(root.queryForObject(
+                "SELECT input_tokens FROM assistant_chat_model_call WHERE turn_id=?", Integer.class, turn));
+        assertEquals(7, root.queryForObject(
+                "SELECT output_tokens FROM assistant_chat_model_call WHERE turn_id=?", Integer.class, turn));
+        assertEquals(0L, app.queryForObject(
+                "SELECT count(*) FROM assistant_chat_model_call WHERE turn_id=?", Long.class, turn));
+        root.update("DELETE FROM assistant_finance_chat_turn WHERE turn_id=?", turn);
+        assertEquals(0L, root.queryForObject(
+                "SELECT count(*) FROM assistant_chat_conversation WHERE conversation_id=?", Long.class, turn));
+        assertEquals(0L, root.queryForObject(
+                "SELECT count(*) FROM assistant_chat_message WHERE turn_id=?", Long.class, turn));
+        assertEquals(0L, root.queryForObject(
+                "SELECT count(*) FROM assistant_chat_model_call WHERE turn_id=?", Long.class, turn));
+    }
+
+    @Test
+    void typedOverdueAnswerRestoresCardAndRetainsOriginalPeriod() throws Exception {
+        var actor = login("ROLE-003");
+        UUID first = UUID.fromString(postTurn(actor, UUID.randomUUID(),
+                ask(Map.of("startConversation", true, "question", "查2026年三月逾期未缴人数")),
+                202).path("turnId").asString());
+        var card = Clarification.overdue(List.of("15", "30"));
+        when(runtime.poll(first)).thenReturn(
+                new Progress(first, "CLARIFY", List.of(), 1, null, null, null, card));
+        assertEquals("minArrearsDays", read(actor, first, 200).path("clarification").path("field").asString());
+        assertEquals("15", read(actor, first, 200).path("clarification").path("options").get(0).asString());
+        postTurn(actor, UUID.randomUUID(), ask(Map.of(
+                "conversationId", first, "sourceTurnId", first, "clarificationAnswer", "3651")), 422);
+        postTurn(actor, UUID.randomUUID(), ask(Map.of(
+                "conversationId", first, "sourceTurnId", first, "clarificationAnswer", "30天")), 202);
+        verify(runtime).start(argThat(launch -> "查2026-03的至少逾期30天的未缴物业费".equals(launch.question())));
+    }
+
+    @Test
+    void periodAnswerPreservesStrictOverdueThreshold() throws Exception {
+        var actor = login("ROLE-003");
+        UUID first = UUID.fromString(postTurn(actor, UUID.randomUUID(),
+                ask(Map.of("startConversation", true, "question", "查逾期超过30天的未缴人数")),
+                202).path("turnId").asString());
+        when(runtime.poll(first)).thenReturn(new Progress(first, "CLARIFY", List.of(), 1,
+                null, null, null, Clarification.period(List.of("2026-03"))));
+        assertEquals("period", read(actor, first, 200).path("clarification").path("field").asString());
+        postTurn(actor, UUID.randomUUID(), ask(Map.of(
+                "conversationId", first, "sourceTurnId", first, "clarificationAnswer", "2026年三月")), 202);
+        verify(runtime).start(argThat(launch -> "查2026-03的至少逾期31天的未缴物业费".equals(launch.question())));
+    }
+
+    @Test
+    void overdueAnswerAfterUnpaidStepKeepsTheCollectionLookupIntent() throws Exception {
+        var actor = login("ROLE-003");
+        var first = start(actor, "查2026-03未缴物业费，然后看超期账单的催缴任务");
+        tools.read(StaffToolCatalog.UNPAID, "agent-runtime",
+                envelope(actor, first, Map.of("period", "2026-03")));
+        var verified = new Step(1, StaffToolCatalog.UNPAID, FP, "OK", 1, "staff-query-loop-reason-v2");
+        when(runtime.poll(first)).thenReturn(new Progress(first, "CLARIFY", List.of(verified), 2,
+                null, null, null, Clarification.overdue(List.of("15", "30"))));
+        var view = read(actor, first, 200);
+        assertEquals("CLARIFY", view.path("status").asString());
+        assertEquals("2026-03", view.path("filters").path("period").asString());
+        assertEquals(StaffToolCatalog.UNPAID, view.path("steps").get(0).path("toolId").asString());
+        assertFalse(view.hasNonNull("result"));
+
+        postTurn(actor, UUID.randomUUID(), ask(Map.of(
+                "conversationId", first, "sourceTurnId", first, "clarificationAnswer", "30")), 202);
+        verify(runtime).start(argThat(launch ->
+                "查2026-03的至少逾期30天的未缴物业费，如果有未缴，再查这些账单的催缴任务".equals(launch.question())
+                        && launch.conversationContext() == null));
+    }
+
+    @Test
+    void conversationToolCapDoesNotChargeSameTurnStepTwice() throws Exception {
+        var actor = login("ROLE-003");
+        UUID turn = UUID.fromString(postTurn(actor, UUID.randomUUID(),
+                ask(Map.of("startConversation", true, "question", "查三月收款")), 202)
+                .path("turnId").asString());
+        root.update("""
+                INSERT INTO assistant_chat_quota_event(tenant_id,community_id,actor_id,bucket_id,turn_id,step_no,
+                    intent_digest,occurred_at)
+                SELECT ?,?,?,?,gen_random_uuid(),1,repeat('a',64),statement_timestamp() FROM generate_series(1,29)
+                """, TENANT, COMMUNITY, actor.id(), turn);
+        var args = Map.of("period", "2026-03");
+        var request = Map.of("turnId", turn, "tenantId", TENANT, "communityId", COMMUNITY,
+                "actorId", actor.id(), "stepNo", 1, "arguments", args);
+        String raw = json.writeValueAsString(request);
+        try (Connection connection = root.getDataSource().getConnection()) {
+            connection.setAutoCommit(false);
+            try (var statement = connection.createStatement()) {
+                statement.execute("LOCK TABLE bill IN ACCESS EXCLUSIVE MODE");
+            }
+            var businessFailure = assertThrows(BusinessException.class,
+                    () -> tools.read(StaffToolCatalog.UNPAID, "agent-runtime", raw));
+            assertEquals("SERVICE_UNAVAILABLE", businessFailure.getCode());
+            connection.rollback();
+        }
+        tools.read(StaffToolCatalog.UNPAID, "agent-runtime", raw);
+        var changed = assertThrows(BusinessException.class,
+                () -> tools.read(StaffToolCatalog.RECEIPTS, "agent-runtime", raw));
+        assertEquals("TOOL_STEP_CONFLICT", changed.getCode());
+        var denied = assertThrows(AssistantChatQuota.LimitExceeded.class, () ->
+                tools.read(StaffToolCatalog.RECEIPTS, "agent-runtime", json.writeValueAsString(Map.of(
+                        "turnId", turn, "tenantId", TENANT, "communityId", COMMUNITY,
+                        "actorId", actor.id(), "stepNo", 2, "arguments", args))));
+        assertEquals(429, tools.limited(denied).getStatusCode().value());
+        assertTrue(denied.retryAfter() > 0);
+        assertEquals(30L, root.queryForObject(
+                "SELECT count(*) FROM assistant_chat_quota_event WHERE actor_id=? AND bucket_id=?",
+                Long.class, actor.id(), turn));
+        finish(actor, turn, StaffToolCatalog.UNPAID);
+        var preflight = postTurn(actor, UUID.randomUUID(),
+                ask(Map.of("conversationId", turn, "question", "查2026-03未缴")), 429);
+        assertEquals("RATE_LIMITED", preflight.path("code").asString());
+        verify(runtime).start(any());
+    }
+
+    @Test
+    void latestThreeAuthorizedProjectionsAreBoundAndEverySourceIsRechecked() throws Exception {
+        var actor = login("ROLE-003");
+        var turns = new ArrayList<UUID>();
+        UUID conversation = null;
+        for (String period : List.of("2026-01", "2026-02", "2026-03", "2026-04")) {
+            Map<String, Object> command = conversation == null
+                    ? Map.of("startConversation", true, "question", "查" + period + "未缴")
+                    : Map.of("conversationId", conversation, "question", "查" + period + "未缴");
+            UUID turn = UUID.fromString(postTurn(actor, UUID.randomUUID(), ask(command), 202)
+                    .path("turnId").asString());
+            if (conversation == null) conversation = turn;
+            turns.add(turn);
+            tools.read(StaffToolCatalog.UNPAID, "agent-runtime", json.writeValueAsString(Map.of(
+                    "turnId", turn, "tenantId", TENANT, "communityId", COMMUNITY,
+                    "actorId", actor.id(), "stepNo", 1, "arguments", Map.of("period", period))));
+            finish(actor, turn, StaffToolCatalog.UNPAID);
+        }
+        UUID followup = follow(actor, conversation, turns.get(3), "刚才还欠多少");
+        verify(runtime).start(argThat(launch -> followup.equals(launch.turnId())
+                && launch.conversationContext() != null
+                && Integer.valueOf(2).equals(launch.conversationContext().sourceIndex())
+                && List.of("2026-02", "2026-03", "2026-04").equals(launch.conversationContext().recentTurns()
+                    .stream().map(Projection::period).toList())));
+        var bound = root.queryForObject(
+                "SELECT array_to_string(context_source_ids, ',') FROM assistant_finance_chat_turn WHERE turn_id=?",
+                String.class, followup);
+        assertEquals(String.join(",", turns.subList(1, 4).stream().map(UUID::toString).toList()), bound);
+        String check = json.writeValueAsString(Map.of(
+                "turnId", followup, "tenantId", TENANT, "communityId", COMMUNITY, "actorId", actor.id()));
+        assertEquals(200, tools.maySend("agent-runtime", check).getStatusCode().value());
+        root.update("UPDATE assistant_finance_chat_turn SET loop_role='ROLE-001' WHERE turn_id=?", turns.get(1));
+        var rejected = assertThrows(BusinessException.class, () -> tools.maySend("agent-runtime", check));
+        assertEquals(403, rejected.getStatus().value());
+    }
+
+    @Test
+    void conversationPagesAndOwnerEditsKeepReceiptsAndEraseDeletedHistory() throws Exception {
+        var actor = login("ROLE-003");
+        var other = login("ROLE-003");
+        var key = UUID.randomUUID();
+        String question = ask(Map.of("startConversation", true, "question", "查2026-03的未缴物业费"));
+        UUID older = UUID.fromString(postTurn(actor, key, question, 202).path("turnId").asString());
+        tools.read(StaffToolCatalog.UNPAID, "agent-runtime",
+                envelope(actor, older, Map.of("period", "2026-03")));
+        finish(actor, older, StaffToolCatalog.UNPAID);
+        assertEquals("2026-03 未缴物业费",
+                history(actor, "/conversations").path("items").get(0).path("title").asString());
+
+        var recent = start(actor, "另一轮独立对话");
+        finish(actor, recent, null);
+        assertTrue(history(actor, "/conversations").path("items").get(0).path("title").asString()
+                .startsWith("工作对话"));
+        var eligibleTitle = follow(actor, recent, recent, "查2026-04未缴");
+        tools.read(StaffToolCatalog.UNPAID, "agent-runtime",
+                envelope(actor, eligibleTitle, Map.of("period", "2026-04")));
+        finish(actor, eligibleTitle, StaffToolCatalog.UNPAID);
+        assertEquals("2026-04 未缴物业费",
+                history(actor, "/conversations").path("items").get(0).path("title").asString());
+        var firstPage = history(actor, "/conversations?limit=1");
+        assertEquals(recent.toString(), firstPage.path("items").get(0).path("conversationId").asString());
+        var secondPage = history(actor, "/conversations?limit=1&cursor=" + firstPage.path("nextCursor").asString());
+        assertEquals(older.toString(), secondPage.path("items").get(0).path("conversationId").asString());
+        assertFalse(secondPage.has("nextCursor"));
+
+        var next = follow(actor, older, older, "刚才还欠多少");
+        String conversation = BASE + "/conversations/" + older;
+        web.perform(delete(conversation).with(other.auth())
+                        .header("X-Expected-Staff-Session", other.token()))
+                .andExpect(status().isNotFound());
+        web.perform(delete(conversation).with(actor.auth())
+                        .header("X-Expected-Staff-Session", actor.token()))
+                .andExpect(status().isConflict());
+        finish(actor, next, null);
+        var turnFirst = history(actor, "/conversations/" + older + "/turns?limit=1");
+        assertEquals(next.toString(), turnFirst.path("items").get(0).path("turnId").asString());
+        var turnSecond = history(actor,
+                "/conversations/" + older + "/turns?limit=1&cursor=" + turnFirst.path("nextCursor").asString());
+        assertEquals(older.toString(), turnSecond.path("items").get(0).path("turnId").asString());
+        assertFalse(turnSecond.has("nextCursor"));
+
+        web.perform(patch(conversation).with(other.auth())
+                        .header("X-Expected-Staff-Session", other.token())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"其他员工\"}"))
+                .andExpect(status().isNotFound());
+        web.perform(patch(conversation).with(actor.auth())
+                        .header("X-Expected-Staff-Session", actor.token())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"  \"}"))
+                .andExpect(status().isUnprocessableEntity());
+        web.perform(patch(conversation).with(actor.auth())
+                        .header("X-Expected-Staff-Session", actor.token())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"三月物业费核对\"}"))
+                .andExpect(status().isNoContent());
+        assertEquals("三月物业费核对", history(actor, "/conversations").path("items").get(0).path("title").asString());
+        assertNotNull(root.queryForObject(
+                "SELECT context_digest FROM assistant_finance_chat_turn WHERE turn_id=?", String.class, next));
+        root.update("UPDATE assistant_finance_chat_turn SET display_question='旧版展示正文' WHERE turn_id=?", older);
+        int audited = auditCount(actor.id());
+
+        web.perform(delete(conversation).with(actor.auth())
+                        .header("X-Expected-Staff-Session", actor.token()))
+                .andExpect(status().isNoContent());
+        read(actor, older, 404);
+        read(actor, next, 404);
+        postTurn(actor, key, question, 404);
+        assertEquals(audited, auditCount(actor.id()));
+        assertEquals(0L, root.queryForObject(
+                "SELECT count(*) FROM assistant_chat_message WHERE conversation_id=?", Long.class, older));
+        assertEquals(2L, root.queryForObject("""
+                SELECT count(*) FROM assistant_finance_chat_turn
+                WHERE conversation_id=? AND display_question IS NULL AND display_content IS NULL
+                  AND model_projection IS NULL AND context_digest IS NULL AND cardinality(context_source_ids)=0
+                  AND loop_retry_cipher IS NULL AND bill_month IS NULL
+                """, Long.class, older));
+        assertTrue(root.queryForObject("""
+                SELECT deleted_at IS NOT NULL AND title IS NULL
+                FROM assistant_chat_conversation WHERE conversation_id=?
+                """, Boolean.class, older));
+        assertEquals(recent.toString(),
+                history(actor, "/conversations").path("items").get(0).path("conversationId").asString());
+    }
+
+    @Test
+    void automaticTitlesCannotExposeATurnWithADifferentAdmittedRole() throws Exception {
+        var actor = login("ROLE-003");
+        var scope = new TenantContext(TENANT, COMMUNITY, actor.id());
+        var baseRoles = chat.context(scope, actor.token()).roleScopeRevision();
+        UUID anchor = start(actor, "工作问题");
+        finish(actor, anchor, null);
+        var elevation = UUID.randomUUID();
+        root.update("INSERT INTO role_assignment(id,account_id,tenant_id,role) VALUES(?,?,?,'ROLE-001')",
+                elevation, actor.id(), TENANT);
+        assertNotEquals(baseRoles, chat.context(scope, actor.token()).roleScopeRevision());
+        UUID child = follow(actor, anchor, anchor, "查2026-04的未缴物业费");
+        assertEquals("ROLE-001", root.queryForObject(
+                "SELECT loop_role FROM assistant_finance_chat_turn WHERE turn_id=?", String.class, child));
+        tools.read(StaffToolCatalog.UNPAID, "agent-runtime",
+                envelope(actor, child, Map.of("period", "2026-04")));
+        finish(actor, child, StaffToolCatalog.UNPAID);
+        root.update("UPDATE role_assignment SET effective_to=now() WHERE id=?", elevation);
+        assertEquals(baseRoles, chat.context(scope, actor.token()).roleScopeRevision());
+        assertTrue(history(actor, "/conversations").path("items").get(0).path("title").asString()
+                .startsWith("工作对话"));
+        assertEquals(1, history(actor, "/conversations/" + anchor + "/turns").path("items").size());
+    }
+
+    @Test
+    void stopCommitsBeforeNotificationAndResumableStreamsSeeOneTerminalState() throws Exception {
+        var actor = login("ROLE-003");
+        var other = login("ROLE-003");
+        var turn = start(actor, "查2026-03收款");
+        var progress = new AtomicReference<>(new Progress(turn, "RUNNING", List.of(), 0, null, null, null));
+        var pollArrived = new CountDownLatch(1);
+        var releasePoll = new CountDownLatch(1);
+        when(runtime.poll(turn)).thenAnswer(call -> {
+            if (!"phase2-late-terminal".equals(Thread.currentThread().getName())) return progress.get();
+            pollArrived.countDown();
+            assertTrue(releasePoll.await(8, TimeUnit.SECONDS));
+            return new Progress(turn, "SUCCEEDED", List.of(), 2, "迟到的答复", null, null);
+        });
+        String streamPath = BASE + "/turns/" + turn + "/stream";
+        web.perform(get(streamPath)).andExpect(status().isUnauthorized());
+        web.perform(get(streamPath).with(actor.auth()).header("X-Expected-Staff-Session", other.token()))
+                .andExpect(status().isForbidden());
+        web.perform(get(streamPath).with(other.auth()).header("X-Expected-Staff-Session", other.token()))
+                .andExpect(status().isNotFound());
+        var first = openStream(actor, turn, null);
+        String snapshot = awaitEvent(first, "event:snapshot");
+        String snapshotId = eventId(snapshot);
+        var second = openStream(actor, turn, snapshotId);
+        awaitEvent(second, "event:snapshot");
+
+        progress.set(new Progress(turn, "RUNNING", List.of(), 1, null, null, null, null,
+                List.of(), new ActiveTool(1, StaffToolCatalog.RECEIPTS)));
+        String active = awaitEvent(first, "event:step");
+        assertTrue(active.contains("\"activeTool\""));
+        assertTrue(Long.parseLong(eventId(active)) > Long.parseLong(snapshotId));
+
+        doAnswer(call -> {
+            assertEquals("CANCELLED", root.queryForObject(
+                    "SELECT status FROM assistant_finance_chat_turn WHERE turn_id=?", String.class, turn));
+            return null;
+        }).when(runtime).stop(turn);
+        var late = Executors.newSingleThreadExecutor(r -> new Thread(r, "phase2-late-terminal"));
+        try {
+            Future<JsonNode> responseInFlight = late.submit(() -> read(actor, turn, 200));
+            assertTrue(pollArrived.await(5, TimeUnit.SECONDS));
+            for (int i = 0; i < 2; i++) {
+                var response = web.perform(post(BASE + "/turns/" + turn + "/stop").with(actor.auth())
+                                .header("X-Expected-Staff-Session", actor.token()))
+                        .andExpect(status().isOk()).andReturn().getResponse();
+                assertEquals("CANCELLED", json.readTree(response.getContentAsByteArray()).path("status").asString());
+            }
+            releasePoll.countDown();
+            assertEquals("CANCELLED", responseInFlight.get(5, TimeUnit.SECONDS).path("status").asString());
+        } finally {
+            releasePoll.countDown();
+            late.shutdownNow();
+        }
+        progress.set(new Progress(turn, "SUCCEEDED", List.of(), 2, "迟到的答复", null, null));
+        assertTrue(awaitEvent(first, "event:done").contains("CANCELLED"));
+        assertTrue(awaitEvent(second, "event:done").contains("CANCELLED"));
+        var resumed = openStream(actor, turn, snapshotId);
+        String done = awaitEvent(resumed, "event:done");
+        assertTrue(done.contains("CANCELLED"));
+        assertFalse(done.contains("迟到的答复"));
+        assertTrue(Long.parseLong(eventId(done)) > Long.parseLong(snapshotId));
+        assertEquals(1, auditCount(actor.id()));
+        verify(runtime).stop(turn);
+        verify(runtime).start(any());
+    }
+
+    @Test
+    void nativeOptInIsBoundForTheAdmittedTurnAndReplayCannotSelectAgain() throws Exception {
+        var actor = login("ROLE-003");
+        var key = UUID.randomUUID();
+        String ask = ask(Map.of("question", "查2026-03未缴"));
+        UUID nativeTurn;
+        try {
+            org.springframework.test.util.ReflectionTestUtils.setField(chat, "nativeTools", true);
+            when(runtime.profile("deepseek-flash", true)).thenReturn(FP);
+            nativeTurn = UUID.fromString(postTurn(actor, key, ask, 202).path("turnId").asString());
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(chat, "nativeTools", false);
+        }
+        assertEquals(nativeTurn.toString(), postTurn(actor, key, ask, 202).path("turnId").asString());
+        UUID jsonTurn = UUID.fromString(postTurn(actor, UUID.randomUUID(), ask, 202).path("turnId").asString());
+        assertTrue(root.queryForObject(
+                "SELECT loop_native_tools FROM assistant_finance_chat_turn WHERE turn_id=?", Boolean.class, nativeTurn));
+        assertFalse(root.queryForObject(
+                "SELECT loop_native_tools FROM assistant_finance_chat_turn WHERE turn_id=?", Boolean.class, jsonTurn));
+        verify(runtime).profile("deepseek-flash", true);
+        verify(runtime).profile("deepseek-flash");
+        verify(runtime).start(argThat(launch -> nativeTurn.equals(launch.turnId()) && launch.nativeTools()));
+        verify(runtime).start(argThat(launch -> jsonTurn.equals(launch.turnId()) && !launch.nativeTools()));
+    }
+
+    @Test
+    void stoppingKeepsSignedCompletedStepsAndModelCallsButDropsTheActivePreview() throws Exception {
+        var actor = login("ROLE-003");
+        var turn = start(actor, "查2026-03收款");
+        var complete = new Step(1, StaffToolCatalog.RECEIPTS, FP, "OK", 15, "staff-query-loop-reason-v2");
+        var modelCall = new ModelCall(1, 1, "deepseek-flash", "staff-query-loop-reason-v2",
+                6, 7, 120, "stop", "TOOL", false);
+        when(runtime.poll(turn)).thenReturn(new Progress(turn, "RUNNING", List.of(complete),
+                1, null, null, null, null, List.of(modelCall),
+                new ActiveTool(2, StaffToolCatalog.RECEIPTS), true));
+        String endpoint = BASE + "/turns/" + turn + "/stop";
+        for (int i = 0; i < 2; i++) {
+            var response = web.perform(post(endpoint).with(actor.auth())
+                            .header("X-Expected-Staff-Session", actor.token()))
+                    .andExpect(status().isOk()).andReturn().getResponse();
+            var view = json.readTree(response.getContentAsByteArray());
+            assertEquals("CANCELLED", view.path("status").asString());
+            assertEquals(1, view.path("steps").size());
+            assertEquals(1, view.path("steps").get(0).path("stepNo").asInt());
+            assertEquals(1, view.path("modelCalls").asInt());
+            assertFalse(view.hasNonNull("activeTool"));
+            assertFalse(view.hasNonNull("answer"));
+        }
+        verify(runtime).poll(turn);
+        verify(runtime).stop(turn);
+        assertEquals(1, auditCount(actor.id()));
+        awaitModelCalls(turn, 1);
+    }
+
+    @Test
+    void feedbackUpsertsOneVerdictAndScopedTraceShowsOnlyBoundedTelemetry() throws Exception {
+        var actor = login("ROLE-003");
+        var other = login("ROLE-003");
+        var turn = start(actor, "查2026-03收款");
+        String feedback = BASE + "/turns/" + turn + "/feedback";
+        String trace = BASE + "/turns/" + turn + "/trace";
+        web.perform(get(trace).with(actor.auth()).header("X-Expected-Staff-Session", actor.token()))
+                .andExpect(status().isNotFound());
+        web.perform(post(feedback).with(actor.auth()).header("X-Expected-Staff-Session", actor.token())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"helpful\":true}"))
+                .andExpect(status().isConflict());
+        var step = new Step(1, StaffToolCatalog.RECEIPTS, FP, "OK", 15, "staff-query-loop-reason-v2", 150);
+        var model = new ModelCall(1, 1, "deepseek-flash", "staff-query-loop-reason-v2", 9, 5,
+                120, "stop", "TOOL", false, 20, null, 42L);
+        when(runtime.poll(turn)).thenReturn(new Progress(turn, "SUCCEEDED", List.of(step), 1,
+                "展示回答", null, null, null, List.of(model)));
+        read(actor, turn, 200);
+        awaitModelCalls(turn, 1);
+        web.perform(post(feedback).with(other.auth()).header("X-Expected-Staff-Session", other.token())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"helpful\":true}"))
+                .andExpect(status().isNotFound());
+        web.perform(get(trace).with(other.auth()).header("X-Expected-Staff-Session", other.token()))
+                .andExpect(status().isNotFound());
+        web.perform(get(trace).with(actor.auth()).header("X-Expected-Staff-Session", other.token()))
+                .andExpect(status().isForbidden());
+        web.perform(post(feedback).with(actor.auth()).header("X-Expected-Staff-Session", actor.token())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"helpful\":\"true\"}"))
+                .andExpect(status().isUnprocessableEntity());
+        web.perform(post(feedback).with(actor.auth()).header("X-Expected-Staff-Session", actor.token())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"helpful\":true,\"reason\":\"覆盖条件\"}"))
+                .andExpect(status().isNoContent());
+        var created = root.queryForObject("SELECT created_at FROM assistant_chat_feedback WHERE turn_id=?",
+                java.time.OffsetDateTime.class, turn);
+        web.perform(post(feedback).with(actor.auth()).header("X-Expected-Staff-Session", actor.token())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"helpful\":false,\"reason\":\"少了查询条件\"}"))
+                .andExpect(status().isNoContent());
+        assertEquals(created, root.queryForObject("SELECT created_at FROM assistant_chat_feedback WHERE turn_id=?",
+                java.time.OffsetDateTime.class, turn));
+        var output = json.readTree(web.perform(get(trace).with(actor.auth())
+                        .header("X-Expected-Staff-Session", actor.token()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
+        assertEquals("deepseek-flash", output.path("modelId").asString());
+        assertEquals(1, output.path("modelCalls").asInt());
+        assertEquals(20, output.path("calls").get(0).path("startedOffsetMs").asInt());
+        assertEquals(42, output.path("calls").get(0).path("estimatedCostMicrosCny").asLong());
+        assertEquals(150, output.path("steps").get(0).path("startedOffsetMs").asInt());
+        assertFalse(output.path("feedback").path("helpful").asBoolean());
+        assertEquals("少了查询条件", output.path("feedback").path("reason").asString());
+        assertFalse(output.toString().contains("展示回答"));
+        assertFalse(output.toString().contains("查2026-03收款"));
+        assertEquals(0L, app.queryForObject("SELECT count(*) FROM assistant_chat_feedback WHERE turn_id=?",
+                Long.class, turn));
+        var scope = new TenantContext(TENANT, COMMUNITY, actor.id());
+        doReturn(false).when(authority).historyEnabled(scope);
+        web.perform(post(feedback).with(actor.auth()).header("X-Expected-Staff-Session", actor.token())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"helpful\":true}"))
+                .andExpect(status().isForbidden());
+        web.perform(get(trace).with(actor.auth()).header("X-Expected-Staff-Session", actor.token()))
+                .andExpect(status().isForbidden());
+        doReturn(true).when(authority).historyEnabled(scope);
+        web.perform(delete(BASE + "/conversations/" + turn).with(actor.auth())
+                        .header("X-Expected-Staff-Session", actor.token()))
+                .andExpect(status().isNoContent());
+        assertEquals(0L, root.queryForObject("SELECT count(*) FROM assistant_chat_feedback WHERE turn_id=?",
+                Long.class, turn));
+        awaitModelCalls(turn, 1);
+        verify(runtime).start(any());
+    }
+
+    @Test
+    void ambiguityOnlyBindsAnActiveProForAnOptedInNewTurn() throws Exception {
+        var actor = login("ROLE-003");
+        var scope = new TenantContext(TENANT, COMMUNITY, actor.id());
+        var key = UUID.randomUUID();
+        String difficult = ask(Map.of("startConversation", true,
+                "question", "查2026-03的未缴还是2026-04的未缴物业费"));
+        String routine = ask(Map.of("startConversation", true, "question", "查未缴物业费"));
+        try {
+            org.springframework.test.util.ReflectionTestUtils.setField(chat, "ambiguityProEnabled", true);
+            UUID simple = UUID.fromString(postTurn(actor, UUID.randomUUID(), routine, 202).path("turnId").asString());
+            UUID pro = UUID.fromString(postTurn(actor, key, difficult, 202).path("turnId").asString());
+            assertEquals("deepseek-v4-pro", root.queryForObject(
+                    "SELECT loop_model_id FROM assistant_finance_chat_turn WHERE turn_id=?", String.class, pro));
+            assertEquals("deepseek-flash", root.queryForObject(
+                    "SELECT loop_model_id FROM assistant_finance_chat_turn WHERE turn_id=?", String.class, simple));
+            doReturn(false).when(authority).historyEgressEnabled(scope);
+            UUID reverted = UUID.fromString(
+                    postTurn(actor, UUID.randomUUID(), difficult, 202).path("turnId").asString());
+            assertEquals("deepseek-flash", root.queryForObject(
+                    "SELECT loop_model_id FROM assistant_finance_chat_turn WHERE turn_id=?", String.class, reverted));
+            assertEquals(pro.toString(), postTurn(actor, key, difficult, 202).path("turnId").asString());
+            verify(runtime).profile("deepseek-v4-pro");
+            verify(runtime, times(2)).profile("deepseek-flash");
+            verify(runtime).start(argThat(launch -> pro.equals(launch.turnId())
+                    && "deepseek-v4-pro".equals(launch.modelId()) && FP.equals(launch.deploymentFingerprint())));
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(chat, "ambiguityProEnabled", false);
+        }
+    }
+
+    @Test
+    void longSummaryUsesExactTrustedSourcesAndTraceHintChangesCloseEgress() throws Exception {
+        var actor = login("ROLE-003");
+        var scope = new TenantContext(TENANT, COMMUNITY, actor.id());
+        try {
+            org.springframework.test.util.ReflectionTestUtils.setField(chat, "summaryEnabled", true);
+            org.springframework.test.util.ReflectionTestUtils.setField(chat, "toolTracePromptEnabled", true);
+            var anchor = start(actor, "准备查物业费");
+            finish(actor, anchor, null);
+            var earlier = follow(actor, anchor, anchor, "查2026-03未缴");
+            tools.read(StaffToolCatalog.UNPAID, "agent-runtime",
+                    envelope(actor, earlier, Map.of("period", "2026-03")));
+            var steps = List.of(new Step(1, StaffToolCatalog.UNPAID, FP, "OK", 1, "staff-query-loop-reason-v2"),
+                    new Step(2, StaffToolCatalog.RECEIPTS, FP, "OK", 2, "staff-query-loop-reason-v2"));
+            when(runtime.poll(earlier)).thenReturn(new Progress(earlier, "SUCCEEDED", steps, 2,
+                    "仅供展示的历史文字", null, null));
+            read(actor, earlier, 200);
+            for (String period : List.of("2026-04", "2026-05")) {
+                var recent = follow(actor, anchor, anchor, "查" + period + "未缴");
+                tools.read(StaffToolCatalog.UNPAID, "agent-runtime",
+                        envelope(actor, recent, Map.of("period", period)));
+                finish(actor, recent, StaffToolCatalog.UNPAID);
+            }
+            Instant time = Instant.now().minusSeconds(3).truncatedTo(ChronoUnit.MICROS);
+            for (int i = 0; i < 3; i++) {
+                seedHistory(actor, UUID.randomUUID(), anchor, time.plusMillis(i), "SUCCEEDED",
+                        "合成历史问题", "合成历史回答", "ROLE-003", catalog.digest());
+            }
+            UUID generated = follow(actor, anchor, anchor, "查2026-06未缴");
+            verify(runtime).start(argThat(launch -> generated.equals(launch.turnId())
+                    && launch.historyOptions().generatesSummary()
+                    && launch.historyOptions().toolTraceHints().equals(List.of(
+                            new TraceHint(StaffToolCatalog.UNPAID, "OK"),
+                            new TraceHint(StaffToolCatalog.RECEIPTS, "OK"),
+                            new TraceHint(StaffToolCatalog.UNPAID, "OK"),
+                            new TraceHint(StaffToolCatalog.UNPAID, "OK")))));
+            String request = json.writeValueAsString(Map.of("turnId", generated, "tenantId", TENANT,
+                    "communityId", COMMUNITY, "actorId", actor.id()));
+            assertEquals(200, tools.maySend("agent-runtime", request).getStatusCode().value());
+            root.update("UPDATE assistant_chat_step SET status='TOOL_ERROR' WHERE turn_id=? AND step_no=2", earlier);
+            assertEquals(403, assertThrows(BusinessException.class,
+                    () -> tools.maySend("agent-runtime", request)).getStatus().value());
+            root.update("UPDATE assistant_chat_step SET status='OK' WHERE turn_id=? AND step_no=2", earlier);
+
+            var summaryCall = new ModelCall(1, null, "deepseek-flash", "staff-query-loop-summary-v1",
+                    9, 2, 10, "stop", null, false, 0, "SUMMARY");
+            tools.read(StaffToolCatalog.UNPAID, "agent-runtime",
+                    envelope(actor, generated, Map.of("period", "2026-06")));
+            when(runtime.poll(generated)).thenReturn(new Progress(generated, "SUCCEEDED",
+                    List.of(new Step(1, StaffToolCatalog.UNPAID, FP, "OK", 2, "staff-query-loop-reason-v2")),
+                    2, "正常答复", null, null, null, List.of(summaryCall), null, true, List.of(0, 2)));
+            assertEquals("SUCCEEDED", read(actor, generated, 200).path("status").asString());
+            awaitModelCalls(generated, 1);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            String projection;
+            do {
+                projection = root.query("SELECT projection::text FROM assistant_chat_summary WHERE conversation_id=?",
+                        (rs, n) -> rs.getString(1), anchor).stream().findFirst().orElse(null);
+                if (projection == null) Thread.sleep(20);
+            } while (projection == null && System.nanoTime() < deadline);
+            assertNotNull(projection);
+            assertTrue(projection.contains("2026-03"));
+            assertEquals(1, json.readTree(projection).size());
+            assertFalse(projection.contains("billNos"));
+            assertFalse(projection.contains("仅供展示"));
+            assertTrue(root.queryForObject("""
+                    SELECT s.expires_at=c.created_at+interval '30 days'
+                     FROM assistant_chat_summary s JOIN assistant_chat_conversation c
+                       USING (tenant_id,community_id,actor_id,conversation_id)
+                    WHERE s.conversation_id=?
+                    """, Boolean.class, anchor));
+            UUID reused = follow(actor, anchor, anchor, "查2026-07未缴");
+            verify(runtime).start(argThat(launch -> reused.equals(launch.turnId())
+                    && launch.historyOptions().summarySourceIndexes().equals(List.of(0))
+                    && List.of("2026-03", "2026-05", "2026-06").equals(launch.conversationContext().recentTurns()
+                        .stream().map(Projection::period).toList())));
+            assertNull(root.queryForObject("SELECT loop_summary_deployment FROM assistant_finance_chat_turn WHERE turn_id=?",
+                    String.class, reused));
+            finish(actor, reused, null);
+
+            root.update("UPDATE assistant_finance_chat_turn SET created_at=now()-interval '31 days' WHERE turn_id=?",
+                    earlier);
+            org.springframework.test.util.ReflectionTestUtils.setField(chat, "ambiguityProEnabled", true);
+            when(runtime.profile("deepseek-v4-pro")).thenReturn("b".repeat(64));
+            UUID renewed = follow(actor, anchor, anchor, "查2026-05未缴还是2026-06未缴");
+            verify(runtime).start(argThat(launch -> renewed.equals(launch.turnId())
+                    && "deepseek-v4-pro".equals(launch.modelId()) && launch.historyOptions().generatesSummary()
+                    && FP.equals(launch.historyOptions().summaryDeploymentFingerprint())
+                    && launch.historyOptions().summaryModelConfigRevision().equals(launch.modelConfigRevision())
+                    && List.of("2026-04", "2026-05", "2026-06").equals(launch.conversationContext().recentTurns()
+                        .stream().map(Projection::period).toList())));
+            doReturn(false).when(authority).historyEgressEnabled(scope);
+            String revoked = json.writeValueAsString(Map.of("turnId", renewed, "tenantId", TENANT,
+                    "communityId", COMMUNITY, "actorId", actor.id()));
+            assertEquals(403, assertThrows(BusinessException.class,
+                    () -> tools.maySend("agent-runtime", revoked)).getStatus().value());
+            doReturn(true).when(authority).historyEgressEnabled(scope);
+            finish(actor, renewed, null);
+            when(runtime.profile("deepseek-flash")).thenThrow(new RemoteFailure("MODEL_UNAVAILABLE", true));
+            UUID fallback = follow(actor, anchor, anchor, "查2026-07未缴还是2026-08未缴");
+            verify(runtime).start(argThat(launch -> fallback.equals(launch.turnId())
+                    && "deepseek-v4-pro".equals(launch.modelId())
+                    && launch.historyOptions().summaryEnabled()
+                    && launch.historyOptions().summarySourceIndexes().isEmpty()
+                    && launch.historyOptions().summaryModelConfigRevision() == null
+                    && launch.historyOptions().summaryDeploymentFingerprint() == null
+                    && launch.conversationContext().recentTurns().size() == 3
+                    && !launch.historyOptions().toolTraceHints().isEmpty()));
+            assertNull(root.queryForObject("SELECT loop_summary_deployment FROM assistant_finance_chat_turn WHERE turn_id=?",
+                    String.class, fallback));
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(chat, "summaryEnabled", false);
+            org.springframework.test.util.ReflectionTestUtils.setField(chat, "toolTracePromptEnabled", false);
+            org.springframework.test.util.ReflectionTestUtils.setField(chat, "ambiguityProEnabled", false);
+        }
+    }
+
+    @Test
+    void attachedStreamStopsPublishingWhenItsLoginIsRevoked() throws Exception {
+        var actor = login("ROLE-003");
+        var turn = start(actor, "查2026-03收款");
+        var result = openStream(actor, turn, null);
+        awaitEvent(result, "event:snapshot");
+        web.perform(post("/api/v1/auth/internal/logout").with(actor.auth()))
+                .andExpect(status().isNoContent());
+        when(runtime.poll(turn)).thenReturn(new Progress(turn, "SUCCEEDED", List.of(), 2,
+                "退出后不可见的答复", null, null));
+        result.getAsyncResult(5_000);
+        assertFalse(result.getResponse().getContentAsString().contains("退出后不可见的答复"));
+        assertFalse(result.getResponse().getContentAsString().contains("event:done"));
+    }
+
+    private MvcResult openStream(Actor actor, UUID turn, String last) throws Exception {
+        var req = get(BASE + "/turns/" + turn + "/stream").with(actor.auth())
+                .accept(MediaType.TEXT_EVENT_STREAM)
+                .header("X-Expected-Staff-Session", actor.token());
+        if (last != null) req.header("Last-Event-ID", last);
+        return web.perform(req).andExpect(status().isOk()).andExpect(request().asyncStarted())
+                .andExpect(header().string("X-Accel-Buffering", "no"))
+                .andExpect(header().string("Cache-Control", "no-store")).andReturn();
+    }
+
+    private static String awaitEvent(MvcResult stream, String event) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(6);
+        while (System.nanoTime() < deadline) {
+            var body = stream.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+            if (body.contains(event) && body.endsWith("\n\n")) return body;
+            Thread.sleep(20);
+        }
+        throw new AssertionError("Missing SSE event " + event);
+    }
+
+    private static String eventId(String event) {
+        return java.util.regex.Pattern.compile("(?m)^id:([0-9]+)$").matcher(event)
+                .results().map(match -> match.group(1)).reduce((first, last) -> last).orElseThrow();
+    }
+
+    private void awaitModelCalls(UUID turn, long expected) throws InterruptedException {
+        var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        long count;
+        do {
+            count = root.queryForObject(
+                    "SELECT count(*) FROM assistant_chat_model_call WHERE turn_id=?", Long.class, turn);
+            if (count != expected) Thread.sleep(20);
+        } while (count != expected && System.nanoTime() < deadline);
+        assertEquals(expected, count);
+    }
+
+    @Test
+    void demoScopesAndStrictOptInAreIndependent() {
+        var s = new TenantContext(TENANT, COMMUNITY, UUID.randomUUID());
+        String scope = TENANT + "/" + COMMUNITY;
+        for (boolean h : List.of(false, true))
+            for (boolean c : List.of(false, true)) {
+                var auth =
+                        new LoopToolAuthority(
+                                null, null, null, scope, scope, h ? scope : "", c ? scope : "");
+                assertEquals(h || c, auth.conversationEnabled(s));
+                assertEquals(h, auth.historyEnabled(s));
+                assertEquals(h && c, auth.historyEgressEnabled(s));
+            }
+        for (Object start : List.of(false, "true", 1, Map.of())) {
+            assertThrows(
+                    BusinessException.class,
+                    () ->
+                            FinanceChatCommand.parse(
+                                    ask(Map.of("question", "查3月未缴", "startConversation", start))));
+        }
+        assertThrows(
+                BusinessException.class,
+                () ->
+                        FinanceChatCommand.parse(
+                                ask(
+                                        Map.of(
+                                                "question",
+                                                "查3月未缴",
+                                                "startConversation",
+                                                true,
+                                                "sourceTurnId",
+                                                UUID.randomUUID()))));
+    }
+
+    @Test
+    void conversationFirstQuestionIsIdempotentAndOwned() throws Exception {
+        var actor = login("ROLE-003");
+        var other = login("ROLE-003");
+        var key = UUID.randomUUID();
+        String body =
+                json.writeValueAsString(
+                        Map.of("mode", "ASK", "question", "查3月未缴", "startConversation", true));
+        var first = postTurn(actor, key, body, 202);
+        var conversation = first.get("conversationId").asString();
+        assertEquals(first.get("turnId").asString(), conversation);
+        assertEquals(
+                conversation, postTurn(actor, key, body, 202).get("conversationId").asString());
+        String next =
+                json.writeValueAsString(
+                        Map.of("mode", "ASK", "question", "查3月未缴", "conversationId", conversation));
+        postTurn(actor, key, next, 409);
+        var busy = postTurn(actor, UUID.randomUUID(), next, 409);
+        assertEquals("CONVERSATION_BUSY", busy.get("code").asString());
+        assertEquals(conversation, busy.get("turnId").asString());
+        postTurn(other, UUID.randomUUID(), next, 404);
+        assertEquals("查3月未缴", first.get("displayQuestion").asString());
+        verify(runtime, times(1)).start(any());
+    }
+
+    private String ask(Map<String, Object> fields) {
+        var body = new java.util.HashMap<String, Object>(fields);
+        body.put("mode", "ASK");
+        return json.writeValueAsString(body);
+    }
+
+    private UUID start(Actor actor, String question) throws Exception {
+        return UUID.fromString(
+                postTurn(
+                                actor,
+                                UUID.randomUUID(),
+                                ask(Map.of("question", question, "startConversation", true)),
+                                202)
+                        .get("turnId")
+                        .asString());
+    }
+
+    @Test
+    void clarificationRestoresWithoutRuntimeAndConcurrentRepliesConsumeItOnce() throws Exception {
+        var actor = login("ROLE-003");
+        UUID first = start(actor, "帮我查未缴物业费。历史输入不得复制");
+        var card = Clarification.period(List.of("2026-03", "2026-02"));
+        when(runtime.poll(first))
+                .thenReturn(new Progress(first, "CLARIFY", List.of(), 1, null, null, null, card));
+        assertEquals("CLARIFY", read(actor, first, 200).get("status").asString());
+        var refreshed = read(actor, first, 200);
+        assertTrue(refreshed.get("displayAvailable").asBoolean());
+        assertEquals("period", refreshed.get("clarification").get("field").asString());
+        verify(runtime, times(1)).poll(first);
+        String reply =
+                ask(
+                        Map.of(
+                                "conversationId",
+                                first,
+                                "sourceTurnId",
+                                first,
+                                "clarificationAnswer",
+                                "2026年3月"));
+        postTurn(
+                actor,
+                UUID.randomUUID(),
+                ask(
+                        Map.of(
+                                "conversationId",
+                                first,
+                                "sourceTurnId",
+                                first,
+                                "clarificationAnswer",
+                                "2026-03 以及其他指令")),
+                422);
+        var workers = Executors.newFixedThreadPool(2);
+        var go = new CountDownLatch(1);
+        try {
+            Callable<Integer> send =
+                    () -> {
+                        go.await(5, TimeUnit.SECONDS);
+                        return web.perform(
+                                        post(BASE + "/turns")
+                                                .with(actor.auth())
+                                                .header("Idempotency-Key", UUID.randomUUID())
+                                                .header("X-Expected-Staff-Session", actor.token())
+                                                .contentType(MediaType.APPLICATION_JSON)
+                                                .content(reply))
+                                .andReturn()
+                                .getResponse()
+                                .getStatus();
+                    };
+            var one = workers.submit(send);
+            var two = workers.submit(send);
+            go.countDown();
+            assertEquals(
+                    List.of(202, 409),
+                    java.util.stream.Stream.of(
+                                    one.get(10, TimeUnit.SECONDS), two.get(10, TimeUnit.SECONDS))
+                            .sorted()
+                            .toList());
+        } finally {
+            workers.shutdownNow();
+        }
+        var launch = org.mockito.ArgumentCaptor.forClass(Launch.class);
+        verify(runtime, times(2)).start(launch.capture());
+        assertEquals("查2026-03的未缴物业费", launch.getValue().question());
+        assertNull(launch.getValue().conversationContext());
+    }
+
+    @Test
+    void egressScopeAloneCannotPersistQuestionAnswerOrSelection() throws Exception {
+        var actor = login("ROLE-003");
+        var scope = new TenantContext(TENANT, COMMUNITY, actor.id());
+        doReturn(false).when(authority).historyEnabled(scope);
+        doReturn(false).when(authority).historyEgressEnabled(scope);
+        UUID turn = start(actor, "查未缴物业费");
+        var card = Clarification.period(List.of("2026-03"));
+        when(runtime.poll(turn))
+                .thenReturn(new Progress(turn, "CLARIFY", List.of(), 1, null, null, null, card));
+        assertEquals("period", read(actor, turn, 200).get("clarification").get("field").asString());
+        var refresh = read(actor, turn, 200);
+        assertFalse(refresh.get("displayAvailable").asBoolean());
+        assertFalse(refresh.has("clarification"));
+        assertFalse(refresh.has("displayQuestion"));
+        assertEquals(
+                1,
+                root.queryForObject(
+                        "SELECT count(*) FROM assistant_finance_chat_turn WHERE turn_id=? "
+                                + "AND display_question IS NULL AND display_content IS NULL AND clarify_options IS NULL "
+                                + "AND model_projection IS NULL AND history_source_id IS NULL AND loop_retry_cipher IS NULL",
+                        Integer.class,
+                        turn));
+        UUID independent = start(actor, "查2026-03的未缴物业费");
+        tools.read(
+                StaffToolCatalog.UNPAID,
+                "agent-runtime",
+                envelope(actor, independent, Map.of("period", "2026-03")));
+        finish(actor, independent, StaffToolCatalog.UNPAID);
+        assertEquals(
+                1,
+                root.queryForObject(
+                        "SELECT count(*) FROM assistant_finance_chat_turn WHERE turn_id=? "
+                                + "AND model_projection IS NULL AND bill_month=DATE '2026-03-01'",
+                        Integer.class,
+                        independent));
+        doReturn(true).when(authority).historyEnabled(scope);
+        doReturn(true).when(authority).historyEgressEnabled(scope);
+        postTurn(
+                actor,
+                UUID.randomUUID(),
+                ask(
+                        Map.of(
+                                "conversationId",
+                                independent,
+                                "sourceTurnId",
+                                independent,
+                                "question",
+                                "现在还欠的有哪些")),
+                422);
+    }
+
+    @Test
+    void recentHistoryIsReadOnlyAndRequiresOwnCurrentLoginAndHistoryPermission() throws Exception {
+        var owner = login("ROLE-003");
+        var other = login("ROLE-003");
+        var manager = login("ROLE-001");
+        var support = login("ROLE-002");
+        var renewed = authenticate(owner.id(), "t03-" + owner.id().toString().substring(0, 8), "ROLE-003");
+        assertNotEquals(owner.token(), renewed.token());
+        var scope = new TenantContext(TENANT, COMMUNITY, owner.id());
+        UUID first = start(owner, "你能查什么");
+        finish(owner, first, null);
+        clearInvocations(runtime, billing, drill);
+
+        String detail = "/conversations/" + first + "/turns";
+        var items = history(owner, "/conversations").get("items");
+        assertEquals(1, items.size());
+        assertEquals(first.toString(), items.get(0).get("conversationId").asString());
+        var turn = history(owner, detail).get("items").get(0);
+        assertEquals(first.toString(), turn.get("turnId").asString());
+        assertEquals(items.get(0).get("lastAt"), turn.get("createdAt"));
+        assertEquals("SUCCEEDED", turn.get("status").asString());
+        assertEquals("你能查什么", turn.get("question").asString());
+        assertEquals("本次查询已完成", turn.get("answer").asString());
+        assertEquals(5, turn.size());
+
+        for (var actor : List.of(other, manager)) {
+            assertTrue(history(actor, "/conversations").get("items").isEmpty());
+            web.perform(get(BASE + detail).with(actor.auth())
+                            .header("X-Expected-Staff-Session", actor.token()))
+                    .andExpect(status().isNotFound());
+        }
+        assertHistoryHiddenAcrossDomains(first);
+        for (String path : List.of("/conversations", detail)) {
+            web.perform(get(BASE + path).with(owner.auth())).andExpect(status().isBadRequest());
+            web.perform(get(BASE + path).with(renewed.auth())
+                            .header("X-Expected-Staff-Session", owner.token()))
+                    .andExpect(status().isForbidden());
+            web.perform(get(BASE + path).with(support.auth())
+                            .header("X-Expected-Staff-Session", support.token()))
+                    .andExpect(status().isForbidden());
+            web.perform(get(BASE + path).with(owner.auth())
+                            .header("X-Expected-Staff-Session", owner.token())
+                            .header("X-Expected-Overview-Scope", "stale-scope"))
+                    .andExpect(status().isForbidden());
+        }
+
+        doReturn(false).when(authority).historyEgressEnabled(scope);
+        assertEquals(items, history(owner, "/conversations").get("items"));
+        assertEquals(turn, history(owner, detail).get("items").get(0));
+        doReturn(false).when(authority).historyEnabled(scope);
+        for (String path : List.of("/conversations", detail, "/conversations/" + UUID.randomUUID() + "/turns")) {
+            web.perform(get(BASE + path).with(owner.auth())
+                            .header("X-Expected-Staff-Session", owner.token()))
+                    .andExpect(status().isForbidden());
+        }
+        doReturn(true).when(authority).historyEnabled(scope);
+        root.update("UPDATE role_assignment SET effective_to=now() WHERE account_id=?", owner.id());
+        for (String path : List.of("/conversations", detail)) {
+            web.perform(get(BASE + path).with(owner.auth())
+                            .header("X-Expected-Staff-Session", owner.token()))
+                    .andExpect(status().isForbidden());
+        }
+        verifyNoInteractions(runtime, billing, drill);
+    }
+
+    private void assertHistoryHiddenAcrossDomains(UUID conversationId) {
+        root.update("INSERT INTO tenant(id,name) VALUES (?,?)", OTHER_TENANT, "历史隔离测试租户");
+        // V1 permits one active community per tenant, even in a multi-scope fixture.
+        root.update("INSERT INTO community(id,tenant_id,name,status) VALUES (?,?,?,'DISABLED')",
+                OTHER_COMMUNITY, TENANT, "同租户其他小区");
+        root.update("INSERT INTO community(id,tenant_id,name) VALUES (?,?,?)",
+                OTHER_TENANT_COMMUNITY, OTHER_TENANT, "其他租户小区");
+        for (var other : List.of(
+                new TenantContext(TENANT, OTHER_COMMUNITY, UUID.randomUUID()),
+                new TenantContext(OTHER_TENANT, OTHER_TENANT_COMMUNITY, UUID.randomUUID()))) {
+            seedAccount(other, "ROLE-003");
+            // The web login issues sessions only for the single configured V1 community.
+            try (var ignored = TenantContext.bind(other)) {
+                assertTrue(chat.context(other, "fixture").historyEnabled());
+                assertTrue(chat.recentConversations(other).items().isEmpty());
+                var hidden = assertThrows(BusinessException.class,
+                        () -> chat.recentTurns(other, conversationId));
+                assertEquals(404, hidden.getStatus().value());
+                assertEquals("NOT_FOUND", hidden.getCode());
+            }
+        }
+    }
+
+    @Test
+    void recentHistoryCapsAndOrdersOnlyVisibleSavedTurnsAndOwnedLiveAnchors() throws Exception {
+        var owner = login("ROLE-003");
+        var other = login("ROLE-003");
+        var base = Instant.now().truncatedTo(ChronoUnit.SECONDS).minusSeconds(600);
+        String digest = catalog.digest();
+        List<UUID> older = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            var conversation = new UUID(1, i);
+            older.add(conversation);
+            // The last two have the same timestamp, so the larger conversation ID sorts first.
+            seedHistory(owner, conversation, conversation, base.plusSeconds(Math.min(i, 8)),
+                    "SUCCEEDED", i == 9 ? null : "问".repeat(300), "答".repeat(2000), "ROLE-003", digest);
+        }
+        var live = UUID.randomUUID();
+        seedHistory(owner, live, live, base, "SUCCEEDED", "首问", "首答", "ROLE-003", digest);
+        List<String> expectedTurns = new ArrayList<>();
+        for (int i = 1; i <= 11; i++) {
+            var turn = new UUID(2, i);
+            var at = base.plusSeconds(20 + Math.min(i, 10));
+            var state = i == 10 ? "CLARIFY" : i == 11 ? "FAILED" : "SUCCEEDED";
+            seedHistory(owner, turn, live, at, state,
+                    i == 1 ? "第一个后续问题" : "追问" + i,
+                    i >= 10 ? null : "回答" + i, "ROLE-003", digest);
+            if (i > 1) expectedTurns.add(turn.toString());
+        }
+        seedHistory(owner, UUID.randomUUID(), live, base.plusSeconds(40), "RUNNING", "进行中", null,
+                "ROLE-003", digest);
+        seedHistory(owner, UUID.randomUUID(), live, base.plusSeconds(41), "SUCCEEDED", null,
+                null, "ROLE-003", digest);
+        seedHistory(owner, UUID.randomUUID(), live, base.plusSeconds(42), "SUCCEEDED", "旧权限", null,
+                "ROLE-001", digest);
+        seedHistory(owner, UUID.randomUUID(), live, base.plusSeconds(43), "SUCCEEDED", "旧目录", null,
+                "ROLE-003", "0".repeat(64));
+
+        var expired = UUID.randomUUID();
+        seedHistory(owner, expired, expired, base.minus(31, ChronoUnit.DAYS), "SUCCEEDED", "过期", null,
+                "ROLE-003", digest);
+        seedHistory(owner, UUID.randomUUID(), expired, base.plusSeconds(100), "SUCCEEDED", "近期", null,
+                "ROLE-003", digest);
+        var missingAnchor = UUID.randomUUID();
+        seedHistory(owner, UUID.randomUUID(), missingAnchor, base.plusSeconds(100), "SUCCEEDED", "缺首轮", null,
+                "ROLE-003", digest);
+        var foreignAnchor = UUID.randomUUID();
+        seedHistory(other, foreignAnchor, foreignAnchor, base, "SUCCEEDED", "他人首轮", null,
+                "ROLE-003", digest);
+        seedHistory(owner, UUID.randomUUID(), foreignAnchor, base.plusSeconds(100), "SUCCEEDED", "员工追问", null,
+                "ROLE-003", digest);
+        var unsaved = UUID.randomUUID();
+        seedHistory(owner, unsaved, unsaved, base.plusSeconds(100), "SUCCEEDED", null, null,
+                "ROLE-003", digest);
+        var wrongRole = UUID.randomUUID();
+        seedHistory(owner, wrongRole, wrongRole, base.plusSeconds(100), "SUCCEEDED", "旧权限", null,
+                "ROLE-001", digest);
+        seedHistory(owner, UUID.randomUUID(), wrongRole, base.plusSeconds(101), "SUCCEEDED", "当前角色", null,
+                "ROLE-003", digest);
+        var wrongCatalog = UUID.randomUUID();
+        seedHistory(owner, wrongCatalog, wrongCatalog, base.plusSeconds(100), "SUCCEEDED", "旧目录", null,
+                "ROLE-003", "0".repeat(64));
+        seedHistory(owner, UUID.randomUUID(), wrongCatalog, base.plusSeconds(101), "SUCCEEDED", "当前目录", null,
+                "ROLE-003", digest);
+        UUID legacy = UUID.fromString(legacy(owner, true, null));
+
+        var summaries = history(owner, "/conversations").get("items");
+        assertEquals(10, summaries.size());
+        assertEquals(live.toString(), summaries.get(0).get("conversationId").asString());
+        assertEquals(base.plusSeconds(30), Instant.parse(summaries.get(0).get("lastAt").asString()));
+        for (int i = 1; i < summaries.size(); i++) {
+            assertEquals(older.get(10 - i).toString(), summaries.get(i).get("conversationId").asString());
+            assertEquals(3, summaries.get(i).size());
+            assertTrue(summaries.get(i).path("title").asString().startsWith("工作对话"));
+        }
+        var answerOnly = history(owner, "/conversations/" + older.get(9) + "/turns").get("items").get(0);
+        assertFalse(answerOnly.has("question"));
+        assertEquals("答".repeat(2000), answerOnly.get("answer").asString());
+        var fullQuestion = history(owner, "/conversations/" + older.get(8) + "/turns").get("items").get(0);
+        assertEquals("问".repeat(300), fullQuestion.get("question").asString());
+        var turns = history(owner, "/conversations/" + live + "/turns").get("items");
+        List<String> observed = new ArrayList<>();
+        turns.forEach(turn -> observed.add(turn.get("turnId").asString()));
+        assertEquals(expectedTurns, observed);
+        assertEquals("SUCCEEDED", turns.get(0).get("status").asString());
+        assertEquals("回答2", turns.get(0).get("answer").asString());
+        assertEquals("CLARIFY", turns.get(8).get("status").asString());
+        assertEquals("FAILED", turns.get(9).get("status").asString());
+        assertEquals("追问11", turns.get(9).get("question").asString());
+        assertFalse(turns.get(9).has("answer"));
+        for (UUID hidden : List.of(expired, missingAnchor, foreignAnchor, unsaved, wrongRole, wrongCatalog, legacy)) {
+            web.perform(get(BASE + "/conversations/" + hidden + "/turns").with(owner.auth())
+                            .header("X-Expected-Staff-Session", owner.token()))
+                    .andExpect(status().isNotFound());
+        }
+    }
+
+    private JsonNode history(Actor actor, String path) throws Exception {
+        return json.readTree(web.perform(get(BASE + path).with(actor.auth())
+                        .header("X-Expected-Staff-Session", actor.token()))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andReturn().getResponse().getContentAsByteArray());
+    }
+
+    private void seedHistory(Actor actor, UUID turn, UUID conversation, Instant at, String status,
+            String question, String answer, String role, String digest) {
+        root.update("""
+                INSERT INTO assistant_finance_chat_turn
+                    (turn_id,tenant_id,community_id,actor_id,request_key,request_digest,mode,status,created_at,
+                     engine,loop_role,loop_model_id,loop_model_revision,loop_catalog_digest,loop_as_of_date,
+                     conversation_id,display_question,display_content)
+                VALUES (?,?,?,?,?,?,'ASK',?,?,'LOOP',?,'deepseek-flash',1,?,current_date,?,?,?)
+                """, turn, TENANT, COMMUNITY, actor.id(), UUID.randomUUID(), digest,
+                status, at.atOffset(ZoneOffset.UTC), role, digest, conversation, question, answer);
+        if (turn.equals(conversation))
+            root.update("""
+                    INSERT INTO assistant_chat_conversation(tenant_id,community_id,actor_id,conversation_id,created_at)
+                    VALUES (?,?,?,?,?)
+                    """, TENANT, COMMUNITY, actor.id(), turn, at.atOffset(ZoneOffset.UTC));
+    }
+
+    private UUID follow(Actor actor, UUID conversation, UUID source, String question)
+            throws Exception {
+        return UUID.fromString(
+                postTurn(
+                                actor,
+                                UUID.randomUUID(),
+                                ask(
+                                        Map.of(
+                                                "conversationId",
+                                                conversation,
+                                                "sourceTurnId",
+                                                source,
+                                                "question",
+                                                question)),
+                                202)
+                        .get("turnId")
+                        .asString());
+    }
+
+    private void finish(Actor actor, UUID id, String tool) throws Exception {
+        var steps =
+                tool == null
+                        ? List.<Step>of()
+                        : List.of(
+                                new Step(
+                                        1,
+                                        tool,
+                                        "a".repeat(64),
+                                        "OK",
+                                        1,
+                                        "staff-query-loop-reason-v2"));
+        when(runtime.poll(id))
+                .thenReturn(new Progress(id, "SUCCEEDED", steps, 2, "本次查询已完成", null, null));
+        assertEquals("SUCCEEDED", read(actor, id, 200).get("status").asString());
+    }
+
+    @Test
+    void newQuestionIgnoresAutomaticSourceWithoutHistoryEgressOrSourceFilters() throws Exception {
+        var actor = login("ROLE-003");
+        var first = start(actor, "你能查什么");
+        finish(actor, first, null);
+        var ctx = new TenantContext(TENANT, COMMUNITY, actor.id());
+        doReturn(false).when(authority).historyEgressEnabled(ctx);
+        var receipts = follow(actor, first, first, "查2026-03收款");
+        tools.read(
+                StaffToolCatalog.RECEIPTS,
+                "agent-runtime",
+                envelope(actor, receipts, Map.of("period", "2026-03")));
+        finish(actor, receipts, StaffToolCatalog.RECEIPTS);
+        doReturn(true).when(authority).historyEgressEnabled(ctx);
+        var april = follow(actor, first, receipts, "查2026-04的未缴物业费");
+        tools.read(
+                StaffToolCatalog.UNPAID,
+                "agent-runtime",
+                envelope(actor, april, Map.of("period", "2026-04")));
+        var starts = org.mockito.ArgumentCaptor.forClass(Launch.class);
+        verify(runtime, times(3)).start(starts.capture());
+        assertTrue(
+                starts.getAllValues().stream()
+                        .allMatch(
+                                l -> l.conversationContext() == null && l.sourceFilters() == null));
+    }
+
+    @Test
+    void freshUnpaidAfterFixedCollectionUsesAuthorizedOriginalUnpaidFilters() throws Exception {
+        var actor = login("ROLE-003");
+        var ctx = new TenantContext(TENANT, COMMUNITY, actor.id());
+        var source = start(actor, "查2026-03未缴");
+        try (var ignored = TenantContext.bind(ctx)) {
+            new TransactionTemplate(transactions)
+                    .executeWithoutResult(
+                            tx -> {
+                                authority.authorize(source, TENANT, COMMUNITY, actor.id());
+                                authority.rememberUnpaid(
+                                        source,
+                                        1,
+                                        new FinanceChatService.Filters(
+                                                "2026-03",
+                                                "PROPERTY_FEE",
+                                                LocalDate.of(2026, 4, 20),
+                                                null),
+                                        List.of("M01", "M02"));
+                            });
+        }
+        finish(actor, source, StaffToolCatalog.UNPAID);
+        var tasks = follow(actor, source, source, "这些账单的催缴任务呢");
+        finish(actor, tasks, StaffToolCatalog.TASKS);
+        var fresh = follow(actor, source, tasks, "现在还欠的有哪些");
+        var grant =
+                new TransactionTemplate(transactions)
+                        .execute(tx -> authority.recheck(fresh, TENANT, COMMUNITY, actor.id()));
+        assertEquals("2026-03", grant.sourceFilters().period());
+        assertNull(grant.fixedBillNos());
+        var capture = org.mockito.ArgumentCaptor.forClass(Launch.class);
+        verify(runtime, times(3)).start(capture.capture());
+        var projection = capture.getValue().conversationContext().recentTurns().get(0);
+        assertEquals("2026-03", projection.period());
+        assertNull(projection.billNos());
+    }
+
+    private UUID demoBill(String no, UUID building, UUID owner) {
+        UUID unit = UUID.randomUUID(), bill = UUID.randomUUID();
+        root.update(
+                "INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area) VALUES(?,?,?,?,?,80)",
+                unit,
+                TENANT,
+                COMMUNITY,
+                building,
+                "演示房屋" + no);
+        root.update(
+                """
+                INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,paid_amount,unpaid_amount,
+                    period_start,period_end,due_date,status,confirmed_at,version)
+                VALUES(?,?,?,?,?,'PROPERTY_FEE',30,0,30,'2026-03-01','2026-03-31','2026-04-05','CONFIRMED_UNPAID',NOW(),0)
+                """,
+                bill,
+                TENANT,
+                COMMUNITY,
+                unit,
+                no);
+        root.update(
+                "INSERT INTO collection_task(tenant_id,community_id,bill_id,unit_id,owner_account_id,status)"
+                        + " VALUES(?,?,?,?,?,'ACTIVE')",
+                TENANT,
+                COMMUNITY,
+                bill,
+                unit,
+                owner);
+        return bill;
+    }
+
+    private String envelope(Actor actor, UUID turn, Map<String, Object> arguments) {
+        return json.writeValueAsString(
+                Map.of(
+                        "tenantId",
+                        TENANT,
+                        "communityId",
+                        COMMUNITY,
+                        "actorId",
+                        actor.id(),
+                        "turnId",
+                        turn,
+                        "stepNo",
+                        1,
+                        "arguments",
+                        arguments));
+    }
+
+    @Test
+    void selectedBillsKeepOriginalMembershipAndEverySendRechecksHistoryPermissionAndLifetime()
+            throws Exception {
+        var actor = login("ROLE-003");
+        var ctx = new TenantContext(TENANT, COMMUNITY, actor.id());
+        UUID building = UUID.randomUUID(), contact = UUID.randomUUID(), owner = UUID.randomUUID();
+        root.update(
+                "INSERT INTO building(id,tenant_id,community_id,name,code) VALUES(?,?,?,?,?)",
+                building,
+                TENANT,
+                COMMUNITY,
+                "演示楼",
+                "T041");
+        root.update(
+                "INSERT INTO owner_contact(id,tenant_id,community_id,name,phone) VALUES(?,?,?,?,?)",
+                contact,
+                TENANT,
+                COMMUNITY,
+                "演示业主",
+                "13800004101");
+        root.update(
+                "INSERT INTO owner_account(id,tenant_id,community_id,contact_id,phone,password_hash,status)"
+                        + " VALUES(?,?,?,?,?,?,'ACTIVE')",
+                owner,
+                TENANT,
+                COMMUNITY,
+                contact,
+                "13800004101",
+                encoder.encode(PASSWORD));
+        demoBill("M01", building, owner);
+        UUID paid = demoBill("M02", building, owner);
+        demoBill("M03", building, owner);
+        // Storage and display are already allowed while historical model egress is still disabled.
+        doReturn(false).when(authority).historyEgressEnabled(ctx);
+        var first = start(actor, "查3月未缴。历史输入不得复制");
+        var result =
+                tools.read(
+                        StaffToolCatalog.UNPAID,
+                        "agent-runtime",
+                        envelope(actor, first, Map.of("period", "2026-03")));
+        assertEquals(3, result.getBody().rows());
+        var step =
+                new Step(
+                        1,
+                        StaffToolCatalog.UNPAID,
+                        "a".repeat(64),
+                        "OK",
+                        2,
+                        "staff-query-loop-reason-v2");
+        when(runtime.poll(first))
+                .thenReturn(
+                        new Progress(
+                                first, "SUCCEEDED", List.of(step), 2, "演示业主欠费90元", null, null));
+        assertEquals("演示业主欠费90元", read(actor, first, 200).get("displayContent").asString());
+        assertEquals("演示业主欠费90元", read(actor, first, 200).get("displayContent").asString());
+        var storedHistory =
+                root.queryForMap(
+                        """
+                        SELECT t.display_content AS legacy_content,m.content AS display_content,
+                               t.model_projection::text AS projection,t.as_of_date
+                        FROM assistant_finance_chat_turn t
+                        JOIN assistant_chat_message m USING (tenant_id,community_id,actor_id,conversation_id,turn_id)
+                        WHERE t.turn_id=? AND m.role='ASSISTANT'
+                        """,
+                        first);
+        assertEquals("演示业主欠费90元", storedHistory.get("display_content"));
+        assertNull(storedHistory.get("legacy_content"));
+        var expectedProjection =
+                Map.of(
+                        "period",
+                        "2026-03",
+                        "feeType",
+                        "PROPERTY_FEE",
+                        "asOfDate",
+                        storedHistory.get("as_of_date").toString(),
+                        "billNos",
+                        List.of("M01", "M02", "M03"));
+        assertEquals(
+                json.valueToTree(expectedProjection),
+                json.readTree((String) storedHistory.get("projection")));
+        for (var invalid :
+                List.of(
+                        Map.of("displayContent", "演示业主欠费90元"),
+                        Map.of("period", "2026-04"),
+                        Map.of("billNos", List.of("M01", "M01")),
+                        Map.of("billNos", List.of("M01", "非演示单号")))) {
+            String patch = json.writeValueAsString(invalid);
+            assertThrows(
+                    org.springframework.dao.DataIntegrityViolationException.class,
+                    () ->
+                            root.update(
+                                    "UPDATE assistant_finance_chat_turn SET model_projection=model_projection || ?::jsonb"
+                                            + " WHERE turn_id=?",
+                                    patch,
+                                    first));
+        }
+        root.update(
+                "UPDATE bill SET status='PAID',paid_amount=amount,unpaid_amount=0 WHERE id=?",
+                paid);
+        demoBill("M04", building, owner);
+        root.update(
+                "INSERT INTO role_assignment(id,account_id,tenant_id,role) VALUES(?,?,?,'ROLE-001')",
+                UUID.randomUUID(),
+                actor.id(),
+                TENANT);
+        String follow =
+                ask(Map.of("conversationId", first, "sourceTurnId", first, "question", "这些账单的催缴呢"));
+        doReturn(false).when(authority).historyEgressEnabled(ctx);
+        postTurn(actor, UUID.randomUUID(), follow, 403);
+        assertTrue(read(actor, first, 200).get("displayAvailable").asBoolean());
+        doReturn(true).when(authority).historyEgressEnabled(ctx);
+        var fresh =
+                UUID.fromString(
+                        postTurn(
+                                        actor,
+                                        UUID.randomUUID(),
+                                        ask(
+                                                Map.of(
+                                                        "conversationId",
+                                                        first,
+                                                        "sourceTurnId",
+                                                        first,
+                                                        "question",
+                                                        "现在还欠的有哪些")),
+                                        202)
+                                .get("turnId")
+                                .asString());
+        var latest =
+                tools.read(
+                        StaffToolCatalog.UNPAID, "agent-runtime", envelope(actor, fresh, Map.of()));
+        var latestBillNos =
+                json.readTree(json.writeValueAsString(latest.getBody().data())).get("billNos");
+        assertEquals(json.readTree("[\"M01\",\"M03\",\"M04\"]"), latestBillNos);
+        when(runtime.poll(fresh))
+                .thenReturn(
+                        new Progress(fresh, "SUCCEEDED", List.of(step), 2, "按本次查询显示", null, null));
+        read(actor, fresh, 200);
+        var next =
+                UUID.fromString(
+                        postTurn(actor, UUID.randomUUID(), follow, 202).get("turnId").asString());
+        var capture = org.mockito.ArgumentCaptor.forClass(Launch.class);
+        verify(runtime, times(3)).start(capture.capture());
+        assertNull(
+                capture.getAllValues().get(1).conversationContext().recentTurns().get(0).billNos());
+        var launch = capture.getValue();
+        assertNull(launch.sourceFilters());
+        var projected = launch.conversationContext().recentTurns();
+        int selectedIndex = launch.conversationContext().sourceIndex();
+        for (int index = 0; index < projected.size(); index++) {
+            if (index != selectedIndex) assertNull(projected.get(index).billNos());
+        }
+        assertEquals(
+                List.of("M01", "M02", "M03"),
+                projected.get(selectedIndex).billNos());
+        var tasks =
+                tools.read(
+                        StaffToolCatalog.TASKS, "agent-runtime", envelope(actor, next, Map.of()));
+        assertEquals(3, tasks.getBody().rows());
+        var data = json.writeValueAsString(tasks.getBody().data());
+        assertTrue(data.contains("M02"));
+        assertFalse(data.contains("M04"));
+        assertThrows(
+                BusinessException.class,
+                () ->
+                        tools.read(
+                                StaffToolCatalog.TASKS,
+                                "agent-runtime",
+                                envelope(
+                                        actor,
+                                        next,
+                                        Map.of("billNos", List.of("M01", "M02", "M04")))));
+        assertThrows(
+                BusinessException.class,
+                () ->
+                        tools.read(
+                                StaffToolCatalog.UNPAID,
+                                "agent-runtime",
+                                envelope(actor, next, Map.of("period", "2026-03"))));
+        var permission =
+                json.writeValueAsString(
+                        Map.of(
+                                "tenantId",
+                                TENANT,
+                                "communityId",
+                                COMMUNITY,
+                                "actorId",
+                                actor.id(),
+                                "turnId",
+                                next));
+        assertTrue(tools.maySend("agent-runtime", permission).getBody().get("allowed"));
+        assertEquals("ROLE-001", launch.role());
+        root.update(
+                "DELETE FROM role_assignment WHERE account_id=? AND role='ROLE-003'", actor.id());
+        assertThrows(BusinessException.class, () -> tools.maySend("agent-runtime", permission));
+        root.update(
+                "INSERT INTO role_assignment(id,account_id,tenant_id,role) VALUES(?,?,?,'ROLE-003')",
+                UUID.randomUUID(),
+                actor.id(),
+                TENANT);
+        doReturn(false).when(authority).historyEgressEnabled(ctx);
+        assertThrows(BusinessException.class, () -> tools.maySend("agent-runtime", permission));
+        doReturn(false).when(authority).historyEnabled(ctx);
+        var hidden = read(actor, first, 200);
+        assertFalse(hidden.get("displayAvailable").asBoolean());
+        assertFalse(hidden.has("displayContent"));
+        assertFalse(hidden.has("displayQuestion"));
+        assertFalse(hidden.has("answer"));
+        assertFalse(hidden.has("result"));
+        assertFalse(hidden.has("clarification"));
+        verify(runtime, times(1)).poll(first);
+        doReturn(true).when(authority).historyEnabled(ctx);
+        doReturn(true).when(authority).historyEgressEnabled(ctx);
+        root.update(
+                "UPDATE assistant_finance_chat_turn SET created_at=now()-interval '31 days' WHERE turn_id=?",
+                first);
+        assertThrows(BusinessException.class, () -> tools.maySend("agent-runtime", permission));
+        read(actor, first, 404);
+        chat.removeExpiredReceipts();
+        assertEquals(
+                0,
+                root.queryForObject(
+                        "SELECT count(*) FROM assistant_finance_chat_turn WHERE turn_id=?",
+                        Integer.class,
+                        first));
     }
 
     static final String MARCH = "{\"mode\":\"ASK\",\"question\":\"3月还有几个人没交？\"}";
@@ -859,6 +2404,31 @@ class FinanceChatIntegrationTest {
             release.countDown();
             slow.shutdownNow();
         }
+    }
+
+    @Test
+    void sweepTerminatesAnOverdueFollowupAfterItsConversationAnchorExpires() throws Exception {
+        var actor = login("ROLE-003");
+        var anchor = start(actor, "查2026-03收款");
+        finish(actor, anchor, null);
+        var followup = follow(actor, anchor, anchor, "查2026-04收款");
+        root.update(
+                "UPDATE assistant_finance_chat_turn SET created_at=now()-interval '31 days' WHERE turn_id=?",
+                anchor);
+        read(actor, followup, 404);
+        root.update(
+                "UPDATE assistant_finance_chat_turn SET created_at=now()-interval '121 seconds' WHERE turn_id=?",
+                followup);
+
+        chat.sweep();
+        chat.sweep();
+
+        var closed = root.queryForMap(
+                "SELECT status,loop_failure FROM assistant_finance_chat_turn WHERE turn_id=?", followup);
+        assertEquals("FAILED", closed.get("status"));
+        assertEquals("ACCESS_CHANGED", closed.get("loop_failure"));
+        assertEquals(2, auditCount(actor.id()));
+        verify(runtime, never()).poll(followup);
     }
 
     @Test

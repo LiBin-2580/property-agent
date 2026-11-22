@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.propertyagent.server.agentbridge.financechat.FinanceChatService;
+import com.propertyagent.server.agentbridge.queryloop.AssistantChatQuota;
 import com.propertyagent.server.agentbridge.queryloop.LoopToolAuthority;
 import com.propertyagent.server.agentbridge.queryloop.StaffToolCatalog;
 import com.propertyagent.server.billing.api.StaffLoopBillingQuery;
@@ -12,6 +13,7 @@ import com.propertyagent.server.collection.api.StaffCollectionTaskQuery;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.*;
@@ -44,7 +46,9 @@ public class StaffFinanceToolController {
     private final boolean configured;
     private final TransactionTemplate readTool;
     private final TransactionTemplate recheck;
+    private final TransactionTemplate charge;
     private final JdbcTemplate db;
+    private final AssistantChatQuota quota;
 
     public StaffFinanceToolController(
             LoopToolAuthority authority,
@@ -53,6 +57,21 @@ public class StaffFinanceToolController {
             StaffCollectionTaskQuery collections,
             PlatformTransactionManager transactions,
             JdbcTemplate db,
+            String active,
+            String previous) {
+        this(authority, catalog, bills, collections, transactions, db,
+                new AssistantChatQuota(db, 10, 120, 600, 30, 10), active, previous);
+    }
+
+    @Autowired
+    public StaffFinanceToolController(
+            LoopToolAuthority authority,
+            StaffToolCatalog catalog,
+            StaffLoopBillingQuery bills,
+            StaffCollectionTaskQuery collections,
+            PlatformTransactionManager transactions,
+            JdbcTemplate db,
+            AssistantChatQuota quota,
             @Value("${service-auth.active-secret:}") String active,
             @Value("${service-auth.previous-secret:}") String previous) {
         this.authority = authority;
@@ -61,12 +80,17 @@ public class StaffFinanceToolController {
         this.collections = collections;
         this.readTool = new TransactionTemplate(transactions);
         this.db = db;
+        this.quota = quota;
         this.readTool.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
         this.readTool.setTimeout(8);
         this.recheck = new TransactionTemplate(transactions);
         this.recheck.setReadOnly(true);
         this.recheck.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         this.recheck.setTimeout(4);
+        this.charge = new TransactionTemplate(transactions);
+        this.charge.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        this.charge.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.charge.setTimeout(4);
         this.configured =
                 !active.isBlank()
                         && !"dev-placeholder-key".equals(active.strip())
@@ -161,9 +185,17 @@ public class StaffFinanceToolController {
             @RequestBody String raw) {
         requireRuntime(sender);
         Input call = input(raw);
-        try (var ignored =
-                TenantContext.bind(
-                        new TenantContext(call.tenantId(), call.communityId(), call.actorId()))) {
+        var scope = new TenantContext(call.tenantId(), call.communityId(), call.actorId());
+        try (var ignored = TenantContext.bind(scope)) {
+            charge.executeWithoutResult(
+                    tx -> {
+                        var grant =
+                                authority.authorize(
+                                        call.turnId(), call.tenantId(), call.communityId(), call.actorId());
+                        validateTool(toolId, call, grant);
+                        if (StaffToolCatalog.UNPAID.equals(toolId)) unpaidFilters(call, grant);
+                        quota.admitTool(scope, call.turnId(), call.stepNo(), toolId + "\n" + call.arguments());
+                    });
             // Store only the approved filters if a real database read rolls its transaction back.
             var attemptedUnpaid =
                     new java.util.concurrent.atomic.AtomicReference<FinanceChatService.Filters>();
@@ -182,12 +214,12 @@ public class StaffFinanceToolController {
                                                     call.tenantId(),
                                                     call.communityId(),
                                                     call.actorId());
-                                    catalog.validate(grant.role(), toolId, call.arguments());
+                                    validateTool(toolId, call, grant);
                                     return switch (toolId) {
                                         case StaffToolCatalog.UNPAID -> {
                                             var effective = unpaidFilters(call, grant);
                                             attemptedUnpaid.set(effective);
-                                            yield unpaid(call, effective);
+                                            yield unpaid(call, effective, grant.saveSelection());
                                         }
                                         case StaffToolCatalog.RECEIPTS ->
                                                 new Reply(
@@ -197,7 +229,8 @@ public class StaffFinanceToolController {
                                                                         call.arguments()
                                                                                 .get("period")
                                                                                 .textValue())));
-                                        case StaffToolCatalog.TASKS -> tasks(call.arguments());
+                                        case StaffToolCatalog.TASKS ->
+                                                tasks(call.arguments(), grant.fixedBillNos());
                                         default -> throw StaffToolCatalog.invalid();
                                     };
                                 });
@@ -239,11 +272,34 @@ public class StaffFinanceToolController {
         }
     }
 
+    @ExceptionHandler(AssistantChatQuota.LimitExceeded.class)
+    public ResponseEntity<ProblemDetail> limited(AssistantChatQuota.LimitExceeded error) {
+        var detail = ProblemDetail.forStatusAndDetail(error.getStatus(), error.getMessage());
+        detail.setTitle(error.getCode());
+        detail.setType(java.net.URI.create("urn:problem:rate_limited"));
+        detail.setProperty("code", error.getCode());
+        return ResponseEntity.status(error.getStatus())
+                .header("Retry-After", Long.toString(error.retryAfter()))
+                .cacheControl(CacheControl.noStore())
+                .body(detail);
+    }
+
+    private void validateTool(String toolId, Input call, LoopToolAuthority.Grant grant) {
+        catalog.validate(grant.role(), toolId, call.arguments());
+        if (grant.fixedBillNos() != null && !StaffToolCatalog.TASKS.equals(toolId))
+            throw StaffToolCatalog.invalid();
+    }
+
     private FinanceChatService.Filters unpaidFilters(Input call, LoopToolAuthority.Grant grant) {
         if (grant.retryUnpaidFilters() != null) return grant.retryUnpaidFilters();
         var a = call.arguments();
         var prior = grant.sourceFilters();
         boolean explicit = a.has("period");
+        if (grant.saveSelection() && prior != null) {
+            if (explicit && !prior.period().equals(a.get("period").textValue()))
+                throw StaffToolCatalog.invalid();
+            explicit = false;
+        }
         if (!explicit && prior == null)
             throw new BusinessException(
                     "PERIOD_REQUIRED", HttpStatus.UNPROCESSABLE_ENTITY, "请说明物业费所属的账期");
@@ -258,14 +314,26 @@ public class StaffFinanceToolController {
         return new FinanceChatService.Filters(month.toString(), "PROPERTY_FEE", day, days);
     }
 
-    private Reply unpaid(Input call, FinanceChatService.Filters effective) {
+    private Reply unpaid(Input call, FinanceChatService.Filters effective, boolean saveSelection) {
         var data =
                 bills.unpaid(
                         YearMonth.parse(effective.period()),
                         effective.asOfDate(),
                         effective.minArrearsDays());
         var total = data.totals();
-        authority.rememberUnpaid(call.turnId(), call.stepNo(), effective);
+        var numbers = data.items().stream().map(StaffLoopBillingQuery.BillLine::billNo).toList();
+        if (saveSelection) {
+            boolean complete =
+                    !numbers.isEmpty()
+                            && numbers.size() <= 20
+                            && numbers.size() == total.bills()
+                            && numbers.stream()
+                                    .allMatch(n -> n != null && n.matches("[A-Z][0-9]{2}"))
+                            && new HashSet<>(numbers).size() == numbers.size();
+            authority.rememberUnpaid(
+                    call.turnId(), call.stepNo(), effective, complete ? numbers : null);
+            authority.rememberSelectionSize(call.turnId(), call.stepNo(), total.bills(), total.bills() > 0 && !complete);
+        } else authority.rememberUnpaid(call.turnId(), call.stepNo(), effective);
         return new Reply(
                 total.bills(),
                 Map.of(
@@ -294,12 +362,18 @@ public class StaffFinanceToolController {
                         total));
     }
 
-    private Reply tasks(JsonNode a) {
+    private Reply tasks(JsonNode a, List<String> fixed) {
         List<UUID> ids = null;
         if (a.has("billNos")) {
             List<String> nos = new ArrayList<>();
             a.get("billNos").forEach(n -> nos.add(n.textValue()));
+            if (fixed != null
+                    && (nos.size() != fixed.size()
+                            || !new HashSet<>(nos).equals(new HashSet<>(fixed))))
+                throw StaffToolCatalog.invalid();
             ids = bills.idsForNumbers(nos);
+        } else if (fixed != null) {
+            ids = bills.idsForNumbers(fixed);
         }
         var result = collections.list(ids, a.has("status") ? a.get("status").textValue() : null);
         var numbers =

@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.64
+version: 1.1.67
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-11-21
+last_updated: 2026-11-22
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
@@ -272,6 +272,14 @@ T04 FR-AGT-011 / AGENT-005 / AC-056～060 → submitStaffFinanceChatTurn、getSt
 
 制度对照 → listKnowledgeComparisonOptions / comparePublishedKnowledgeArticles。受理响应丢失 → findAssistantModelTurnReceipt / findDispatchAdviceReceipt，仅本人读原回执。错误代价与工具选择按 tests/agent_eval 中两项任务分别验证。
 
+**T04.1 分期映射。** 缩小演示的执行证据见[本地验收记录](reviews/P017-T04.1/reduced-demo-acceptance.md)。 沿用 FR-AGT-011 / AGENT-005。1a 本人保存对应领域模型三域 RLS 和来源 TTL，用跨人/跨租户、经理及到期用例验收。1b 历史外发对应系统双许可与 Agent 白名单，用四种范围组合、3 轮/2000 字符、敏感标记的模型出站捕获验收。3 轮询及补答关联 `getStaffFinanceChatContext`、`submitStaffFinanceChatTurn`、`findStaffFinanceChatReceipt`、`getStaffFinanceChatTurn`，验缺账期及指代不明、补答新轮与同键回执。7 关联同一提交、回执和轮次读取操作，用空白页退出、原子受理、并发/丢包与旧客户端对照验收。[决策来源](plans/active/P017-T04.1-chat-optimization-spec.md#19-决策记录) · [验收要求](08-quality-spec.md#p017-型号切换与两步员工任务验收)
+
+T04.1 本人近期回看沿用 FR-AGT-011。通过 `listStaffFinanceChatConversations` 和 `getStaffFinanceChatConversationTurns` 验证已授权员工的历史展示、跨人 404、保存开关、旧登录和过期限制。
+
+T04.1 三期沿用 FR-AGT-011 和 AGENT-005。`renameStaffFinanceChatConversation`、`deleteStaffFinanceChatConversation` 验证本人管理和来源清理。`streamStaffFinanceChatTurn`、`stopStaffFinanceChatTurn` 验证同轮重连、取消终态和原授权。`getStaffFinanceChatTrace`、`submitStaffFinanceChatFeedback` 验证当前登录、本人终态、留存期限和反馈隔离。摘要、轨迹提示、路由和用量以 Java/PostgreSQL、签名 Runtime 和真实浏览器用例交叉验证，逐期证据见[三期实施计划](plans/active/p017-t041-full-delivery.md)。
+
+一期完整扩展沿用 FR-AGT-011 / AGENT-005，受理 429 关联 `submitStaffFinanceChatTurn`，模型调用审计关联 `getStaffQueryLoopProgress`，期限、授权和并发边界在隔离 PostgreSQL 联调及浏览器回归中验证。
+
 ## 9. 修订记录
 
 - 2026-08-07：依据 Active PRD、Product Design、Domain Model、System Design、API Contract、AI Agent Spec 与 Quality Spec Draft 创建 Draft v0.1.0，建立 73 个 `FR`、10 个 `US`、14 个 `NFR` 的完整追踪，登记 `BLK-TM-001` 至 `BLK-TM-003`。
@@ -346,6 +354,9 @@ T04 FR-AGT-011 / AGENT-005 / AC-056～060 → submitStaffFinanceChatTurn、getSt
 - 2026-11-20：v1.1.59，建立 P017 设置、预验证、员工任务与内部决策的验收对应关系。
 - 2026-11-20：v1.1.60，登记员工规则查询、语义许可及部署绑定的本轮变更。
 - 2026-11-20：v1.1.61，补齐 P017 同终点验收、制度对照、回执恢复与滚动发布的本轮口径。
+- 2026-11-22：v1.1.65，关联一期三项决定、现有操作与待执行的验收场景。
+- 2026-11-22：v1.1.66，关联第 7 项首问协议与既有操作及恢复验收。
+- 2026-11-22：v1.1.67，关联本人近期回看的列表和问答接口及权限回归。
 
 ## P016 B05 14.b 增量追踪（2026-10-13）
 

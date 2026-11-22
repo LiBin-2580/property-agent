@@ -19,6 +19,7 @@ from model_gateway.gateway import ModelGateway
 from model_gateway.staff_templates import ApprovedCompletion
 from runtime.staff_model_error import model_failure_response
 from runtime.staff_query_loop import LoopUnavailable, checked_profile, unavailable
+from service_auth.verifier import VerifiedServiceRequest
 
 router = APIRouter(prefix="/internal/runtime/staff-assistant", tags=["runtime"])
 
@@ -58,11 +59,14 @@ class ProfileRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     modelId: ModelId
     purpose: Literal["DISPATCH_ADVICE", "QUERY_LOOP"] | None = None
+    nativeTools: StrictBool = False
 
     @model_validator(mode="after")
     def explicit_purpose(self) -> "ProfileRequest":
         if "purpose" in self.model_fields_set and self.purpose is None:
             raise ValueError("a supplied profile purpose must be valid")
+        if self.nativeTools and self.purpose != "QUERY_LOOP":
+            raise ValueError("native tools require a query-loop profile")
         return self
 
 
@@ -79,11 +83,14 @@ class ProfileReceipt(BaseModel):
 async def deployment_profile(
     request: Request, body: ProfileRequest
 ) -> ProfileReceipt | JSONResponse:
-    if request.headers.get("X-Service-Id") != "java-api":
+    verified: VerifiedServiceRequest | None = getattr(
+        request.state, "verified_service_request", None
+    )
+    if verified is None or verified.service_id != "java-api":
         return JSONResponse({"code": "FORBIDDEN"}, status_code=403)
     if body.purpose == "QUERY_LOOP":
         try:
-            fingerprint = checked_profile(request.app, body.modelId)
+            fingerprint = checked_profile(request.app, body.modelId, native_tools=body.nativeTools)
         except LoopUnavailable as exc:
             return unavailable(exc)
         return ProfileReceipt(modelId=body.modelId, deploymentFingerprint=fingerprint)

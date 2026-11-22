@@ -1,17 +1,21 @@
 """One role-independent reason / execute-tool loop for the staff chat."""
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 
 from langgraph.graph import END, START, StateGraph
 
 from agents.staffassistant.queryloop.nodes import Executor, Gateway, Nodes, State
+from agents.staffassistant.queryloop.pricing import TokenPrice
 from agents.staffassistant.queryloop.state import Run
+from model_gateway.contracts import ModelBinding
 
 
 def build_query_loop_graph(
-    gateway: Gateway, executor: Executor, verify: Callable[[Run], None]
+    gateway: Gateway, executor: Executor, verify: Callable[[Run], None],
+    verify_summary: Callable[[Run, ModelBinding], None] | None = None,
+    *, prices: Mapping[str, TokenPrice] | None = None,
 ) -> Callable[[Run], Awaitable[None]]:
-    nodes = Nodes(gateway, executor, verify)
+    nodes = Nodes(gateway, executor, verify, verify_summary, prices=prices)
     graph = StateGraph(State)
     graph.add_node("reason", nodes.reason)
     graph.add_node("execute_tool", nodes.execute)
@@ -25,6 +29,9 @@ def build_query_loop_graph(
     compiled = graph.compile()
 
     async def execute(run: Run) -> None:
+        await nodes.summarize(run)
+        if not run.running:
+            return
         state: State = {"run": run, "decision": None}
         await compiled.ainvoke(state, config={"recursion_limit": 2 * run.catalog.max_steps + 4})
 

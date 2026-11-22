@@ -38,16 +38,19 @@ class ModelGateway:
             request.binding.model_id,
             tools=bool(request.tools),
             output_tokens=request.max_output_tokens,
+            require_active=permission.template == "QUERY_LOOP_SUMMARY",
         )
         return await self._adapter.complete(
             request, agent_run_id=agent_run_id, permission=permission
         )
 
-    def check_capabilities(self, model_id: str, *, tools: bool, output_tokens: int) -> None:
+    def check_capabilities(
+        self, model_id: str, *, tools: bool, output_tokens: int, require_active: bool = False,
+    ) -> None:
         entry = self._catalog.find(model_id)
         if entry is None:
             raise ModelGatewayError(ErrorCategory.MODEL_NOT_FOUND, "Unknown model")
-        if entry.state == "REVOKED":
+        if entry.state == "REVOKED" or (require_active and entry.state != "ACTIVE"):
             raise ModelGatewayError(ErrorCategory.MODEL_DISABLED, "Model use revoked")
         if (tools and not entry.supportsTools) or output_tokens > entry.maxOutputTokens:
             raise ModelGatewayError(ErrorCategory.INVALID_REQUEST, "Unsupported model capability")

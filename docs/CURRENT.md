@@ -1,11 +1,11 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.217
+version: 1.131.221
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-11-22
+last_updated: 2026-11-23
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - 当前焦点、阻塞和下一步
@@ -44,11 +44,11 @@ P012/P013 相关未关闭事项（三端收口范围、正式微信录屏、ADR-
 
 1. P012/P013/P015/P016 已归档；延期项（三端范围、正式录屏、ADR-017 采用、PR #73 候选、`08.c` 原 Run 续跑、Runtime 原始日志与完整快照等）不计交付，重启须新建任务并重新确认授权。
 2. 自然到期样本具备后补人工复验、录屏索引和签字；人工证据完成后安排 M9 容量、性能、eval、恢复演练与交付包。
-3. 评审 [P017-T04.1 工作对话优化设计](plans/active/P017-T04.1-chat-optimization-spec.md)：有界多轮上下文、CLARIFY 澄清、原生工具与 Phase 2 流式；确认存储/外发拆分、状态机、SSE 与灰度决策后再安排实施。
+3. [T04.1 三期实施](plans/active/p017-t041-full-delivery.md)在独立本地工作树交付。合成数据授权与原设计见 [T04.1 Spec](plans/active/P017-T04.1-chat-optimization-spec.md)。逐期验证、独立复核和最终门禁按实施计划记录。
 
 ## 活跃计划
 
-[P017 统一模型网关](plans/active/P017-unified-model-gateway.md) · 当前独立工作区从 3c410b4 开发 [T04 员工查询循环](plans/active/P017-T04-staff-query-loop.md) · [P017-T04.1 工作对话优化设计](plans/active/P017-T04.1-chat-optimization-spec.md)（Review，待负责人确认第 19 节决策，含存储/外发拆分；未授权实施）。T03 财务聊天和 T02 选单为继承基线，验证记录见网关计划。基线的同终点派单、制度对照、任务回执、风险评测与三小区滚动已通过本地完整门禁。计划末尾列有结果和限制；真人试用与目标部署验收单列。P012、P013（小程序）、P015、P016 已于 2026-11-19 经负责人确认收口，归档于 `docs/plans/completed/`；收口结论与延期项以各计划头部归档记录为准。
+[P017 统一模型网关](plans/active/P017-unified-model-gateway.md) · [T04 员工查询循环](plans/active/P017-T04-staff-query-loop.md) · [T04.1 三期实施](plans/active/p017-t041-full-delivery.md)。T03 财务聊天和 T02 选单为继承基线，验证记录见网关计划。基线的同终点派单、制度对照、任务回执、风险评测与三小区滚动已通过本地完整门禁。真人试用与目标环境验收以实际证据为准。
 
 ## 接手提示
 

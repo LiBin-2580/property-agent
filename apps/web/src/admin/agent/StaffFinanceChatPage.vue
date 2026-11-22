@@ -2,10 +2,17 @@
 import { nextTick, ref, watch } from 'vue'
 import { useStaffFinanceChat } from './useStaffFinanceChat'
 import FinancePayerBills from './FinancePayerBills.vue'
+import StaffFinanceChatHistory from './StaffFinanceChatHistory.vue'
+import StaffPeriodClarification from './StaffPeriodClarification.vue'
+import StaffFinanceTurnInsights from './StaffFinanceTurnInsights.vue'
 
 const {
   entries, draft, verified, enabled, loopEnabled, canStartLoop, catalogAvailable, busy, alert, receiptState, pendingKey, canAsk,
-  ask, retry, recover, abandon, refresh, startNew, drillAccess,
+  ask, retry, clarify, recover, abandon, refresh, startNew, drillAccess, historyEgressEnabled,
+  canReadHistory, historyOpen, historyList, historyTurns, historySelection, historyLoading, historyError, toggleHistory, readHistory,
+  historyListCursor, historyTurnsCursor, updateSavedConversation, streamEnabled, stopping, stopQuery,
+  canReadInsights, insightsTurnId, insightsOrigin, turnTrace, insightsLoading, insightsError, feedbackSaved, toggleTurnInsights, requestTurnInsights,
+  toolTracePromptEnabled,
 } = useStaffFinanceChat()
 const timeline = ref<InstanceType<typeof window.HTMLElement>>()
 const input = ref<InstanceType<typeof window.HTMLTextAreaElement>>()
@@ -18,6 +25,11 @@ function toolLabel(id: string) {
 }
 function fillExample() {
   draft.value = '3 月还有几个人没交物业费？'
+  input.value?.focus()
+}
+async function beginConversation() {
+  startNew()
+  await nextTick()
   input.value?.focus()
 }
 function shortcut(event: InstanceType<typeof window.KeyboardEvent>) {
@@ -41,8 +53,34 @@ watch([
   <main class="finance-chat" aria-labelledby="chat-title">
     <header class="page-heading">
       <div><p>AI 助手</p><h1 id="chat-title">工作对话</h1></div>
-      <button v-if="verified && canStartLoop && entries.length" class="text-button" type="button" :disabled="!canAsk" @click="startNew">新对话</button>
+      <div class="heading-actions">
+        <button
+          v-if="canReadHistory" class="text-button history-toggle" type="button"
+          :aria-expanded="historyOpen" :aria-controls="historyOpen ? 'finance-chat-history' : undefined" @click="toggleHistory"
+        >
+          历史对话
+        </button>
+        <button v-if="verified && canStartLoop && entries.length" class="text-button" type="button" :disabled="!canAsk" @click="beginConversation">新对话</button>
+      </div>
     </header>
+    <StaffFinanceChatHistory
+      v-if="canReadHistory && historyOpen" :conversations="historyList" :turns="historyTurns"
+      :selection="historySelection" :loading="historyLoading" :error="historyError"
+      :more-sessions="!!historyListCursor" :more-turns="!!historyTurnsCursor" @select="readHistory"
+      @more-sessions="readHistory('', true)" @more-turns="readHistory(historySelection, true)"
+      @rename="updateSavedConversation" @remove="updateSavedConversation()"
+    >
+      <template #insights="{ turnId }">
+        <button v-if="canReadInsights" type="button" class="text-button"
+          :aria-expanded="insightsOrigin === 'history' && insightsTurnId === turnId"
+          @click="toggleTurnInsights(turnId, 'history')">执行时间线与反馈</button>
+        <StaffFinanceTurnInsights
+          v-if="insightsOrigin === 'history' && insightsTurnId === turnId" :key="turnId"
+          :trace="turnTrace" :loading="insightsLoading" :error="insightsError" :saved="feedbackSaved" :tool-label="toolLabel"
+          @read="requestTurnInsights(turnId)" @save="requestTurnInsights(turnId, $event)"
+        />
+      </template>
+    </StaffFinanceChatHistory>
     <section class="conversation" aria-label="财务工作对话">
       <template v-if="!verified">
         <p class="notice" role="status">{{ alert || '正在核对当前账号…' }}</p>
@@ -64,13 +102,14 @@ watch([
             <div class="answer">
               <p class="speaker">物业助手</p>
               <template v-if="entry.turn">
+                <p v-if="entry.turn.activeTool" class="meta" role="status">正在执行：{{ toolLabel(entry.turn.activeTool.toolId) }}</p>
                 <ol v-if="entry.turn.steps?.length" class="trace" aria-label="查询步骤">
                   <li v-for="step in entry.turn.steps" :key="step.stepNo">
                     <span>{{ toolLabel(step.toolId) }}</span>
                     <small>{{ step.status === 'OK' ? '已查' : step.status === 'REJECTED' ? '已拒绝' : '读取失败' }} · {{ step.durationMs }} ms</small>
                   </li>
                 </ol>
-                <p v-if="entry.turn.engine === 'LOOP' && entry.turn.answer" class="loop-answer">{{ entry.turn.answer }}</p>
+                <p v-if="entry.turn.status === 'SUCCEEDED' && (entry.turn.answer || entry.turn.displayContent)" class="loop-answer">{{ entry.turn.answer || entry.turn.displayContent }}</p>
                 <p v-if="entry.turn.filters" class="query-scope">
                   <span>{{ entry.turn.filters.period }} 物业费</span>
                   <span>{{ entry.turn.filters.minArrearsDays == null ? '全部未缴' : '逾期满 ' + entry.turn.filters.minArrearsDays + ' 天' }}</span>
@@ -101,13 +140,35 @@ watch([
                     :access="drillAccess" @revalidate="refresh"
                   />
                 </template>
-                <p v-else-if="entry.turn.status === 'SUBMITTED' || entry.turn.status === 'RUNNING'" class="meta" role="status">正在查询…</p>
+                <div v-else-if="entry.turn.status === 'SUBMITTED' || entry.turn.status === 'RUNNING'">
+                  <p class="meta" role="status">正在查询…</p>
+                  <el-button v-if="streamEnabled" link type="primary" :disabled="stopping" @click="stopQuery">停止查询</el-button>
+                </div>
+                <p v-else-if="entry.turn.status === 'CANCELLED'" role="status">本轮已停止。</p>
                 <template v-else-if="entry.turn.status === 'FAILED'">
                   <p class="failed">{{ entry.turn.message || '本次读取失败，尚未取得结果。' }}</p>
                   <button v-if="entry.turn.canRetry" type="button" class="text-button" :disabled="!canAsk" @click="retry(entry)">重试这次查询</button>
                 </template>
+                <StaffPeriodClarification
+                  v-else-if="entry.turn.status === 'CLARIFY' && entry.turn.clarification"
+                  :turn-id="entry.turn.turnId" :card="entry.turn.clarification"
+                  :active="entry.turn.turnId === entries.at(-1)?.turn?.turnId" :disabled="!canAsk"
+                  @choose="clarify(entry, $event)"
+                />
+                <p v-else-if="entry.turn.displayAvailable === false && !entry.turn.answer">本轮只保留查询状态。</p>
                 <p v-else-if="entry.turn.status === 'CLARIFY'">{{ entry.turn.message || '请说明要查哪个月的物业费。' }}</p>
-                <p v-else-if="!entry.turn.answer">上次查询已完成。如需查看当前明细，请重新提问。</p>
+                <p v-else-if="!entry.turn.answer && !entry.turn.displayContent">上次查询已完成。如需查看当前明细，请重新提问。</p>
+                <template v-if="canReadInsights && entry.turn.conversationId && entry.turn.displayAvailable !== false
+                  && entry.turn.status !== 'SUBMITTED' && entry.turn.status !== 'RUNNING'">
+                  <button type="button" class="text-button"
+                    :aria-expanded="insightsOrigin === 'current' && insightsTurnId === entry.turn.turnId"
+                    @click="toggleTurnInsights(entry.turn.turnId, 'current')">执行时间线与反馈</button>
+                  <StaffFinanceTurnInsights
+                    v-if="insightsOrigin === 'current' && insightsTurnId === entry.turn.turnId" :key="entry.turn.turnId"
+                    :trace="turnTrace" :loading="insightsLoading" :error="insightsError" :saved="feedbackSaved" :tool-label="toolLabel"
+                    @read="requestTurnInsights(entry.turn.turnId)" @save="requestTurnInsights(entry.turn.turnId, $event)"
+                  />
+                </template>
               </template>
               <p v-else class="meta">{{ busy ? '正在查询…' : '等待确认原请求状态。' }}</p>
             </div>
@@ -120,7 +181,10 @@ watch([
         </div>
         <p v-if="alert" class="feedback failed" role="alert">{{ alert }}</p>
         <form class="composer" @submit.prevent="ask">
-          <p class="disclosure">问题与查询结果将发送至 DeepSeek 处理。</p>
+          <p class="disclosure">
+            {{ historyEgressEnabled ? '问题、获准的近期查询条件和本次查询结果将发送至 DeepSeek 处理。' : '问题与查询结果将发送至 DeepSeek 处理。' }}
+            <span v-if="toolTracePromptEnabled">近期工具的类别和状态也可能被使用。</span>
+          </p>
           <label for="finance-question">问题</label>
           <textarea
             id="finance-question" ref="input" v-model="draft" rows="2" maxlength="300"
@@ -144,6 +208,9 @@ watch([
 .loop-answer { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.65; }
 .finance-chat { max-width: 56rem; }
 .page-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.heading-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; }
+.history-toggle { min-height: 36px; }
+.history-toggle:hover, .history-toggle[aria-expanded=true] { text-decoration: underline; text-underline-offset: .18em; }
 .page-heading p { margin: 0 0 6px; font-size: .85rem; color: var(--color-text-secondary); }
 .page-heading h1 { margin: 0; font-size: clamp(1.5rem, 3vw, 1.875rem); }
 .conversation { background: white; border: 1px solid var(--color-border); border-radius: 10px; overflow: hidden; }

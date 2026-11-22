@@ -3,6 +3,7 @@
 import asyncio
 import json
 import time
+from pathlib import Path
 from uuid import uuid4
 
 import httpx
@@ -18,6 +19,7 @@ from service_auth.verifier import ServiceAuthVerifier
 
 PATH = "/internal/runtime/staff-assistant/query-loop/turns"
 SECRET = "signed-fixture-loop-channel"
+PREVIOUS_SECRET = "previous-fixture-loop-channel"
 PROFILE = "/internal/runtime/staff-assistant/deployment-profile"
 
 
@@ -39,24 +41,26 @@ def body(**extra):
     } | extra
 
 
-def send(client, method, path, body=None, caller="java-api"):
+def send(client, method, path, body=None, caller="java-api", secret=SECRET):
     raw = b"" if body is None else json.dumps(body, ensure_ascii=False).encode()
-    headers = sign_headers(method, path, raw, caller, SECRET)
+    headers = sign_headers(method, path, raw, caller, secret)
     return client.request(
         method, path, content=raw, headers={**headers, "Content-Type": "application/json"}
     )
 
 
 @pytest.fixture()
-def real_wire(monkeypatch):
+def real_wire(monkeypatch, request, tmp_path):
     for key in (
         "HTTPS_PROXY",
         "https_proxy",
         "P017_MODEL_CATALOG_PATH",
         "P017_STAFF_TOOL_CATALOG_PATH",
+        "P017_CHAT_ESTIMATE_CNY_PER_MTOKENS",
     ):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("SERVICE_AUTH_KEY_ACTIVE", SECRET)
+    monkeypatch.setenv("SERVICE_AUTH_KEY_PREVIOUS", PREVIOUS_SECRET)
     monkeypatch.setenv("P017_UNIFIED_GATEWAY_ENABLED", "true")
     monkeypatch.setenv("DEEPSEEK_API_KEY", "fixture-only")
     monkeypatch.setenv("MODEL_GATEWAY_BASE_URL", "https://api.deepseek.com")
@@ -66,18 +70,100 @@ def real_wire(monkeypatch):
     tool_requests = []
     permission_requests = []
     java_verifier = ServiceAuthVerifier(active_secret=SECRET)
+    scenario = getattr(request, "param", "")
+    if scenario == "local_rate_limit":
+        from model_gateway.policy import TokenBucket
+
+        monkeypatch.setattr(TokenBucket, "acquire", lambda self: False)
+    if scenario == "native_unsupported":
+        source = Path(__file__).resolve().parents[2] / "config/model_catalog.json"
+        catalog = json.loads(source.read_text(encoding="utf-8"))
+        for model in catalog["models"]:
+            model["supportsTools"] = False
+        path = tmp_path / "json-only-models.json"
+        path.write_text(json.dumps(catalog), encoding="utf-8")
+        monkeypatch.setenv("P017_MODEL_CATALOG_PATH", str(path))
+    if scenario == "summary_cost":
+        monkeypatch.setenv(
+            "P017_CHAT_ESTIMATE_CNY_PER_MTOKENS",
+            '{"deepseek-flash":{"input":1.25,"output":3.5}}',
+        )
+    if scenario == "summary_bad_price":
+        monkeypatch.setenv(
+            "P017_CHAT_ESTIMATE_CNY_PER_MTOKENS",
+            '{"deepseek-flash":{"input":1,"input":2,"output":3.5}}',
+        )
+
+    async def reply_after_cancellation():
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            return
 
     async def provider(self, url, **kwargs):
         raw = kwargs["content"]
         payload = json.loads(raw)
         if url == "https://api.deepseek.com/chat/completions":
-            assert payload["model"] == "deepseek-flash" and payload["response_format"] == {
-                "type": "json_object"
-            }
+            native = scenario.startswith("native_")
+            summary = payload["max_tokens"] == 800
+            expected = (
+                "deepseek-v4-pro"
+                if scenario == "summary_cost" and not summary else "deepseek-flash"
+            )
+            assert payload["model"] == expected
+            assert payload["response_format"] == {"type": "text" if native else "json_object"}
+            if native:
+                assert payload["tool_choice"] == "auto"
+                assert all(t["type"] == "function" for t in payload["tools"])
+                assert all(
+                    t["function"]["parameters"]["additionalProperties"] is False
+                    for t in payload["tools"]
+                )
+                assert [m["role"] for m in payload["messages"]] == ["system", "user"]
+            else:
+                assert "tools" not in payload and "tool_choice" not in payload
             assert len(permission_requests) == len(model_requests) + 1
             model_requests.append(payload)
+            if summary:
+                assert scenario.startswith("summary_") and payload["temperature"] == 0.1
+                summary_reply = {"sourceIndexes": [0]}
+                if scenario == "summary_invalid_output":
+                    summary_reply["note"] = "private-provider-marker"
+                return httpx.Response(200, json={
+                    "choices": [{
+                        "message": {"content": json.dumps(summary_reply)},
+                        "finish_reason": "stop",
+                    }],
+                    "usage": {"prompt_tokens": 2, "completion_tokens": 2},
+                })
+            if scenario == "blocked_model":
+                await reply_after_cancellation()
+            if scenario == "blocked_next_model" and len(model_requests) == 2:
+                await reply_after_cancellation()
+            if scenario == "provider_limit":
+                return httpx.Response(429, json={"error": "private-provider-marker"})
+            if scenario == "malformed_first" and len(model_requests) == 1:
+                return httpx.Response(
+                    200,
+                    json={
+                        "choices": [
+                            {
+                                "message": {"content": "private-model-marker"},
+                                "finish_reason": "stop",
+                            }
+                        ],
+                        "usage": {"prompt_tokens": 27, "completion_tokens": 9},
+                    },
+                )
             details = json.loads(payload["messages"][1]["content"])
-            if details["completedSteps"] == 0:
+            if details.get("clarifyEnabled") and details["question"] == "帮我查未缴物业费":
+                decision = {
+                    "action": "CLARIFY",
+                    "field": "period",
+                    "question": "哪个月？",
+                    "options": ["2026-03"],
+                }
+            elif details["completedSteps"] == 0:
                 decision = {
                     "action": "TOOL",
                     "tool_id": "fin.bills.unpaid_query",
@@ -85,20 +171,44 @@ def real_wire(monkeypatch):
                 }
             else:
                 decision = {"action": "FINAL", "answer": "M01 未收 100 元。"}
-            return httpx.Response(
-                200,
-                json={
-                    "choices": [
+            message = {"role": "assistant", "content": json.dumps(decision, ensure_ascii=False)}
+            finish_reason = "stop"
+            if native and decision["action"] == "FINAL":
+                message["content"] = decision["answer"]
+            elif native:
+                if decision["action"] == "CLARIFY":
+                    name = "clarify"
+                    arguments = json.dumps({k: v for k, v in decision.items() if k != "action"})
+                else:
+                    name = decision["tool_id"].replace(".", "_")
+                    arguments = json.dumps(decision["arguments"])
+                if scenario == "native_duplicate_args" and len(model_requests) == 1:
+                    arguments = '{"period":"2026-03","period":"2026-04"}'
+                message = {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
                         {
-                            "message": {
-                                "role": "assistant",
-                                "content": json.dumps(decision, ensure_ascii=False),
-                            },
-                            "finish_reason": "stop",
+                            "id": "discarded-provider-call-id",
+                            "type": "function",
+                            "function": {"name": name, "arguments": arguments},
                         }
-                    ]
-                },
-            )
+                    ],
+                }
+                finish_reason = "tool_calls"
+            output = {
+                "choices": [
+                    {
+                        "message": message,
+                        "finish_reason": finish_reason,
+                    }
+                ]
+            }
+            if scenario == "malformed_first" and details["completedSteps"] == 0:
+                output["usage"] = {"prompt_tokens": 31, "completion_tokens": 11}
+            if scenario.startswith("summary_") and details["completedSteps"] == 0:
+                output["usage"] = {"prompt_tokens": 11, "completion_tokens": 9}
+            return httpx.Response(200, json=output)
         path = url.split(".invalid", 1)[1]
         java_verifier.verify(
             method="POST",
@@ -113,6 +223,10 @@ def real_wire(monkeypatch):
             return httpx.Response(200, json={"allowed": True})
         assert path == "/internal/agent-tools/staff-query/fin.bills.unpaid_query"
         tool_requests.append(payload)
+        if scenario == "tool_limit":
+            return httpx.Response(429, json={"code": "RATE_LIMITED"})
+        if scenario == "blocked_tool":
+            await reply_after_cancellation()
         return httpx.Response(
             200,
             json={
@@ -137,14 +251,18 @@ def real_wire(monkeypatch):
         yield client, model_requests, tool_requests
 
 
-def terminal(client, key):
+def poll_until(client, key, condition):
     for _ in range(100):
         reply = send(client, "GET", f"{PATH}/{key}")
         assert reply.status_code == 200, reply.text
-        if reply.json()["status"] != "RUNNING":
+        if condition(reply.json()):
             return reply
         time.sleep(0.01)
-    pytest.fail("Query loop did not reach its terminal state")
+    pytest.fail("Query loop did not reach the expected progress")
+
+
+def terminal(client, key):
+    return poll_until(client, key, lambda p: p["status"] != "RUNNING")
 
 
 def test_signed_turn_real_model_and_tool_wire_deduplicate_and_release_only_the_financial_view(
@@ -161,6 +279,7 @@ def test_signed_turn_real_model_and_tool_wire_deduplicate_and_release_only_the_f
     finished = terminal(client, request["turnId"])
     assert finished.headers["cache-control"] == "no-store"
     progress = finished.json()
+    assert "modelCallRecords" not in progress
     assert (
         progress["status"] == "SUCCEEDED"
         and progress["modelCalls"] == 2
@@ -169,6 +288,8 @@ def test_signed_turn_real_model_and_tool_wire_deduplicate_and_release_only_the_f
     step = progress["steps"][0]
     assert set(step) == {"stepNo", "toolId", "argsDigest", "status", "durationMs", "promptVersion"}
     assert step["stepNo"] == 1 and step["promptVersion"] == "staff-query-loop-reason-v1"
+    assert send(client, "POST", f"{PATH}/{request['turnId']}/stop").status_code == 204
+    assert terminal(client, request["turnId"]).json() == progress
     assert send(client, "POST", PATH, request).status_code == 202
     assert send(client, "POST", PATH, {**request, "question": "替换输入"}).status_code == 409
     assert len(wire) == 2 and len(tools) == 1
@@ -178,6 +299,335 @@ def test_signed_turn_real_model_and_tool_wire_deduplicate_and_release_only_the_f
     assert request["question"] in wire[0]["messages"][1]["content"]
     assert "unpaidResult" not in wire[1]["messages"][1]["content"]
     assert "100.00" in wire[1]["messages"][1]["content"]
+
+
+@pytest.mark.parametrize(
+    ("real_wire", "expected_attempts"),
+    [("native_ok", 2), ("native_duplicate_args", 3)],
+    indirect=["real_wire"],
+)
+def test_native_signed_profile_and_provider_wire(real_wire, expected_attempts):
+    client, wire, tools = real_wire
+    base = {"modelId": "deepseek-flash", "purpose": "QUERY_LOOP"}
+    json_profile = send(client, "POST", PROFILE, base)
+    native_profile = send(client, "POST", PROFILE, base | {"nativeTools": True})
+    assert json_profile.status_code == native_profile.status_code == 200
+    assert native_profile.json() == json_profile.json()
+    turn = body(
+        nativeTools=True,
+        modelCallAuditEnabled=True,
+        deploymentFingerprint=native_profile.json()["deploymentFingerprint"],
+    )
+    assert send(client, "POST", PATH, turn).status_code == 202
+    switched = send(client, "POST", PATH, turn | {"nativeTools": False})
+    assert switched.status_code == 409 and switched.json()["code"] == "TURN_CONFLICT"
+    result = terminal(client, turn["turnId"]).json()
+    assert result["status"] == "SUCCEEDED" and result["modelCalls"] == expected_attempts
+    assert len(wire) == expected_attempts and len(tools) == 1
+    assert tools[0]["arguments"] == {"period": "2026-03"}
+    assert set(wire[0]) == {
+        "model", "max_tokens", "messages", "response_format", "temperature", "thinking",
+        "tool_choice", "tools",
+    }
+    assert {t["function"]["name"] for t in wire[0]["tools"]} == {
+        "fin_bills_unpaid_query", "fin_bills_collection_summary", "fin_collection_tasks",
+    }
+    assert "100.00" in wire[-1]["messages"][1]["content"]
+    assert "discarded-provider-call-id" not in json.dumps(wire)
+    records = result["modelCallRecords"]
+    assert records[-2]["finishReason"] == "tool_calls" and records[-2]["decisionKind"] == "TOOL"
+    assert records[-1]["finishReason"] == "stop" and records[-1]["decisionKind"] == "FINAL"
+    if expected_attempts == 3:
+        assert records[0]["invalidOutput"] is True
+        assert json.loads(wire[1]["messages"][1]["content"])["correctPreviousDecision"] is True
+
+
+@pytest.mark.parametrize("real_wire", ["native_clarify"], indirect=True)
+def test_native_structured_card_is_an_enabled_tool_and_never_calls_java_business_api(real_wire):
+    client, wire, tools = real_wire
+    profile = send(
+        client, "POST", PROFILE,
+        {"modelId": "deepseek-flash", "purpose": "QUERY_LOOP", "nativeTools": True},
+    )
+    turn = body(
+        nativeTools=True,
+        clarifyEnabled=True,
+        question="帮我查未缴物业费",
+        deploymentFingerprint=profile.json()["deploymentFingerprint"],
+    )
+    assert send(client, "POST", PATH, turn).status_code == 202
+    result = terminal(client, turn["turnId"]).json()
+    assert result["status"] == "CLARIFY" and result["clarification"]["field"] == "period"
+    assert len(wire) == 1 and not tools and not result["steps"]
+    assert any(t["function"]["name"] == "clarify" for t in wire[0]["tools"])
+
+
+@pytest.mark.parametrize("real_wire", ["native_unsupported"], indirect=True)
+def test_native_capability_is_checked_before_provisioning_while_json_stays_available(real_wire):
+    client, wire, tools = real_wire
+    base = {"modelId": "deepseek-flash", "purpose": "QUERY_LOOP"}
+    json_profile = send(client, "POST", PROFILE, base)
+    assert json_profile.status_code == 200
+    denied = send(client, "POST", PROFILE, base | {"nativeTools": True})
+    assert denied.status_code == 403 and denied.json() == {"code": "POLICY_DENIED"}
+    turn = body(
+        nativeTools=True,
+        deploymentFingerprint=json_profile.json()["deploymentFingerprint"],
+    )
+    assert send(client, "POST", PATH, turn).status_code == 403
+    assert not wire and not tools
+
+
+@pytest.mark.parametrize(
+    ("real_wire", "blocked_business_read"), [("blocked_model", False), ("blocked_tool", True)],
+    indirect=["real_wire"],
+)
+def test_signed_stop_is_idempotent_and_discards_late_external_completion(
+    real_wire, blocked_business_read
+):
+    client, wire, tools = real_wire
+    profile = send(client, "POST", PROFILE, {"modelId": "deepseek-flash", "purpose": "QUERY_LOOP"})
+    turn = body(
+        modelCallAuditEnabled=True, deploymentFingerprint=profile.json()["deploymentFingerprint"],
+    )
+    assert send(client, "POST", PATH, turn).status_code == 202
+    key = turn["turnId"]
+    provider = poll_until(
+        client, key, lambda p: bool(p.get("activeTool")) if blocked_business_read else bool(wire)
+    ).json()
+    assert provider["status"] == "RUNNING"
+    if blocked_business_read:
+        assert provider["activeTool"] == {"stepNo": 1, "toolId": "fin.bills.unpaid_query"}
+    else:
+        assert "activeTool" not in provider
+    stop_path = f"{PATH}/{key}/stop"
+    assert client.post(stop_path).status_code == 401
+    assert send(client, "POST", stop_path, caller="agent-runtime").status_code == 403
+    assert send(client, "POST", stop_path, {}).status_code == 422
+    for _ in range(2):
+        receipt = send(client, "POST", stop_path)
+        assert receipt.status_code == 204 and receipt.content == b""
+    assert send(client, "POST", PATH, turn).status_code == 202
+    response = terminal(client, key)
+    stopped = response.json()
+    assert stopped["status"] == "CANCELLED" and stopped["steps"] == []
+    assert not ({"activeTool", "unpaidResult", "answer", "failureCode"} & stopped.keys())
+    assert len(wire) == 1 and len(tools) == int(blocked_business_read)
+    assert "x-p017-progress-signature" in response.headers
+    unknown = send(client, "POST", f"{PATH}/{uuid4()}/stop")
+    assert unknown.status_code == 404 and unknown.json() == {"code": "TURN_NOT_FOUND"}
+
+
+@pytest.mark.parametrize("real_wire", ["blocked_next_model"], indirect=True)
+def test_stop_keeps_already_completed_steps_without_publishing_late_answer(real_wire):
+    client, wire, tools = real_wire
+    profile = send(client, "POST", PROFILE, {"modelId": "deepseek-flash", "purpose": "QUERY_LOOP"})
+    turn = body(
+        modelCallAuditEnabled=True, deploymentFingerprint=profile.json()["deploymentFingerprint"],
+    )
+    assert send(client, "POST", PATH, turn).status_code == 202
+    key = turn["turnId"]
+    before = poll_until(client, key, lambda p: len(wire) == 2).json()
+    assert len(before["steps"]) == len(before["modelCallRecords"]) == 1
+    assert send(client, "POST", f"{PATH}/{key}/stop").status_code == 204
+    result = terminal(client, key).json()
+    assert result["status"] == "CANCELLED" and result["steps"] == before["steps"]
+    assert len(wire) == 2 and len(tools) == 1
+    assert "answer" not in result and "unpaidResult" not in result
+
+
+@pytest.mark.parametrize(
+    ("real_wire", "separate", "valid_summary"),
+    [
+        ("summary_cost", True, True),
+        ("summary_bad_price", False, True),
+        ("summary_invalid_output", False, False),
+    ],
+    indirect=["real_wire"],
+)
+def test_summary_provider_wire_signed_offsets_and_estimates(real_wire, separate, valid_summary):
+    client, wire, tools = real_wire
+    flash = send(client, "POST", PROFILE, {"modelId": "deepseek-flash", "purpose": "QUERY_LOOP"})
+    assert flash.status_code == 200
+    flash_fingerprint = flash.json()["deploymentFingerprint"]
+    main_id = "deepseek-v4-pro" if separate else "deepseek-flash"
+    main = send(client, "POST", PROFILE, {"modelId": main_id, "purpose": "QUERY_LOOP"})
+    assert main.status_code == 200
+    recent = [{"period": "2026-01"}, {"period": "2026-02"}, {"period": "2026-03"}]
+    turn = body(
+        modelId=main_id,
+        question="查三月未缴物业费",
+        deploymentFingerprint=main.json()["deploymentFingerprint"],
+        conversationMode=True,
+        summaryEnabled=True,
+        conversationContext={"recentTurns": recent},
+        toolTraceHints=[{"toolId": "fin.collection.tasks", "status": "OK"}],
+    )
+    if separate:
+        turn |= {
+            "summaryModelConfigRevision": 9,
+            "summaryDeploymentFingerprint": flash_fingerprint,
+        }
+    assert send(client, "POST", PATH, turn).status_code == 202
+    response = terminal(client, turn["turnId"])
+    progress = response.json()
+    assert "X-P017-Progress-Signature" in response.headers
+    assert progress["status"] == "SUCCEEDED" and len(wire) == progress["modelCalls"] == 3
+    assert len(tools) == 1 and "private-provider-marker" not in response.text
+    assert [req["model"] for req in wire] == ["deepseek-flash", main_id, main_id]
+    assert json.loads(wire[0]["messages"][1]["content"]) == {"recentTurns": recent}
+    main_projection = json.loads(wire[1]["messages"][1]["content"])
+    assert main_projection["toolTraceHints"] == [{"toolId": "fin.collection.tasks", "status": "OK"}]
+    if valid_summary:
+        assert progress["summarySourceIndexes"] == [0]
+        assert main_projection["conversationContext"] == {
+            "recentTurns": recent[1:], "summary": recent[:1]
+        }
+    else:
+        assert "summarySourceIndexes" not in progress
+        assert main_projection["conversationContext"] == {"recentTurns": recent[1:]}
+    summary, query, final = progress["modelCallRecords"]
+    assert [summary["callNo"], query["callNo"], final["callNo"]] == [1, 2, 3]
+    assert summary["purpose"] == "SUMMARY"
+    assert summary["promptVersion"] == "staff-query-loop-summary-v1"
+    assert summary["modelId"] == "deepseek-flash" and summary["invalidOutput"] is not valid_summary
+    assert not ({"stepNo", "decisionKind"} & summary.keys())
+    assert "purpose" not in query and query["decisionKind"] == "TOOL" and query["stepNo"] == 1
+    assert final["decisionKind"] == "FINAL" and "estimatedCostMicrosCny" not in final
+    assert 0 <= summary["startedOffsetMs"] <= query["startedOffsetMs"]
+    assert query["startedOffsetMs"] <= progress["steps"][0]["startedOffsetMs"]
+    assert progress["steps"][0]["startedOffsetMs"] <= final["startedOffsetMs"] <= 120_000
+    assert summary["inputTokens"] == summary["outputTokens"] == 2
+    if separate:
+        assert summary["estimatedCostMicrosCny"] == 10
+    else:
+        assert "estimatedCostMicrosCny" not in summary
+    assert "estimatedCostMicrosCny" not in query
+
+
+@pytest.mark.parametrize("real_wire", ["summary_cost"], indirect=True)
+def test_background_flash_mismatch_cannot_send_or_switch_main_pro(real_wire):
+    client, wire, tools = real_wire
+    main = send(client, "POST", PROFILE, {"modelId": "deepseek-v4-pro", "purpose": "QUERY_LOOP"})
+    assert main.status_code == 200
+    recent = [{"period": "2026-01"}, {"period": "2026-02"}, {"period": "2026-03"}]
+    turn = body(
+        modelId="deepseek-v4-pro",
+        question="查三月未缴物业费",
+        deploymentFingerprint=main.json()["deploymentFingerprint"],
+        conversationMode=True,
+        summaryEnabled=True,
+        conversationContext={"recentTurns": recent},
+        summaryModelConfigRevision=9,
+        summaryDeploymentFingerprint="0" * 64,
+    )
+    assert send(client, "POST", PATH, turn).status_code == 202
+    result = terminal(client, turn["turnId"]).json()
+    assert result["status"] == "SUCCEEDED" and len(wire) == result["modelCalls"] == 2
+    assert len(tools) == 1 and {req["model"] for req in wire} == {"deepseek-v4-pro"}
+    assert json.loads(wire[0]["messages"][1]["content"])["conversationContext"] == {
+        "recentTurns": recent[1:]
+    }
+    assert "summarySourceIndexes" not in result
+
+
+def test_progress_signature_uses_exact_body_verified_nonce_and_current_rotation_key(real_wire):
+    client, _, _ = real_wire
+    profile = send(client, "POST", PROFILE, {"modelId": "deepseek-flash", "purpose": "QUERY_LOOP"})
+    request = body(deploymentFingerprint=profile.json()["deploymentFingerprint"])
+    assert send(client, "POST", PATH, request).status_code == 202
+    terminal(client, request["turnId"])
+    path = f"{PATH}/{request['turnId']}"
+    response = send(client, "GET", path, secret=PREVIOUS_SECRET)
+    assert response.status_code == 200 and "M01" in response.text
+    poll = response.request.headers
+
+    def signature(raw, secret=SECRET, nonce=poll["X-Nonce"]):
+        return sign_headers(
+            "RESPONSE", path, raw, "agent-runtime", secret,
+            timestamp=int(poll["X-Timestamp"]), nonce=nonce,
+        )["Authorization"]
+
+    actual = response.headers["X-P017-Progress-Signature"]
+    assert actual == signature(response.content)
+    assert actual != signature(response.content, PREVIOUS_SECRET)
+    assert actual != signature(response.content + b" ")
+    assert actual != signature(response.content, nonce=str(uuid4()))
+    missing = send(client, "GET", f"{PATH}/{uuid4()}")
+    assert missing.status_code == 404 and "X-P017-Progress-Signature" not in missing.headers
+
+
+@pytest.mark.parametrize("real_wire", ["malformed_first"], indirect=True)
+def test_audit_records_actual_reported_usage_and_only_safe_decision_metadata(real_wire):
+    client, wire, tools = real_wire
+    profile = send(client, "POST", PROFILE, {"modelId": "deepseek-flash", "purpose": "QUERY_LOOP"})
+    request = body(
+        modelCallAuditEnabled=True,
+        deploymentFingerprint=profile.json()["deploymentFingerprint"],
+    )
+    assert send(client, "POST", PATH, request).status_code == 202
+    response = terminal(client, request["turnId"])
+    result = response.json()
+    records = result["modelCallRecords"]
+    assert result["status"] == "SUCCEEDED" and len(records) == len(wire) == 3
+    assert len(tools) == 1 and "private-model-marker" not in response.text
+    for n, record in enumerate(records, start=1):
+        assert record.pop("callNo") == n and record.pop("latencyMs") >= 0
+        assert 0 <= record.pop("startedOffsetMs") <= 120_000
+        assert record.pop("modelId") == request["modelId"]
+        assert record.pop("promptVersion") == result["steps"][0]["promptVersion"]
+        assert record.pop("finishReason") == "stop"
+    assert records == [
+        {"invalidOutput": True, "inputTokens": 27, "outputTokens": 9},
+        {
+            "invalidOutput": False, "inputTokens": 31, "outputTokens": 11,
+            "decisionKind": "TOOL", "stepNo": 1,
+        },
+        {"invalidOutput": False, "decisionKind": "FINAL"},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("real_wire", "expected_tool_calls"),
+    [("provider_limit", 0), ("tool_limit", 1)],
+    indirect=["real_wire"],
+)
+def test_rate_limit_stops_next_model_and_tool_attempt(real_wire, expected_tool_calls):
+    client, wire, tools = real_wire
+    profile = send(client, "POST", PROFILE, {"modelId": "deepseek-flash", "purpose": "QUERY_LOOP"})
+    turn = body(
+        modelCallAuditEnabled=True,
+        deploymentFingerprint=profile.json()["deploymentFingerprint"],
+    )
+    assert send(client, "POST", PATH, turn).status_code == 202
+    response = terminal(client, turn["turnId"])
+    result = response.json()
+    assert result["status"] == "FAILED" and result["failureCode"] == "RATE_LIMITED"
+    assert result["modelCalls"] == len(wire) == len(result["modelCallRecords"]) == 1
+    assert len(tools) == len(result["steps"]) == expected_tool_calls
+    record = result["modelCallRecords"][0]
+    assert record["invalidOutput"] is False
+    if expected_tool_calls:
+        assert record["stepNo"] == 1
+        assert result["steps"][0]["status"] == "TOOL_ERROR"
+    else:
+        assert "decisionKind" not in record
+        assert "inputTokens" not in record and "finishReason" not in record
+        assert "private-provider-marker" not in response.text
+
+
+@pytest.mark.parametrize("real_wire", ["local_rate_limit"], indirect=True)
+def test_local_gateway_limit_does_not_create_a_physical_attempt_record(real_wire):
+    client, wire, tools = real_wire
+    profile = send(client, "POST", PROFILE, {"modelId": "deepseek-flash", "purpose": "QUERY_LOOP"})
+    turn = body(
+        modelCallAuditEnabled=True,
+        deploymentFingerprint=profile.json()["deploymentFingerprint"],
+    )
+    assert send(client, "POST", PATH, turn).status_code == 202
+    result = terminal(client, turn["turnId"]).json()
+    assert result["failureCode"] == "RATE_LIMITED" and "modelCallRecords" not in result
+    assert not wire and not tools
 
 
 def test_role_catalog_deployment_and_signature_fail_before_egress(real_wire):
@@ -205,6 +655,55 @@ def test_role_catalog_deployment_and_signature_fail_before_egress(real_wire):
         == 404
     )
     assert wire == [] and tools == []
+
+
+@pytest.mark.parametrize("audit_enabled", [False, True])
+def test_signed_demo_projects_only_admitted_history_and_returns_typed_progress(
+    real_wire, audit_enabled
+):
+    client, wire, tools = real_wire
+    profile = send(client, "POST", PROFILE, {"modelId": "deepseek-flash", "purpose": "QUERY_LOOP"})
+    source = {"period": "2026-03", "feeType": "PROPERTY_FEE", "billNos": ["M01"]}
+    request = body(
+        clarifyEnabled=True,
+        **({"modelCallAuditEnabled": True} if audit_enabled else {}),
+        question="帮我查未缴物业费",
+        deploymentFingerprint=profile.json()["deploymentFingerprint"],
+        conversationContext={"recentTurns": [source]},
+    )
+    for invalid in (
+        source | {"rawQuestion": "synthetic-private-marker"},
+        source | {"billNos": ["private-unit-marker"]},
+    ):
+        bad = request | {"conversationContext": {"recentTurns": [invalid]}}
+        assert send(client, "POST", PATH, bad).status_code == 422
+    assert not wire and not tools
+    assert send(client, "POST", PATH, request).status_code == 202
+    progress = terminal(client, request["turnId"]).json()
+    fields = {"turnId", "status", "steps", "modelCalls", "clarification"}
+    if audit_enabled:
+        fields.add("modelCallRecords")
+        [record] = progress["modelCallRecords"]
+        assert record["decisionKind"] == "CLARIFY"
+        assert record["promptVersion"] == "staff-query-loop-reason-v2"
+        assert "stepNo" not in record and not record["invalidOutput"]
+    assert set(progress) == fields
+    assert progress["status"] == "CLARIFY" and progress["steps"] == []
+    assert progress["clarification"] == {
+        "field": "period",
+        "question": "要查哪个月的未缴物业费？",
+        "options": ["2026-03"],
+        "allowFreeText": True,
+    }
+    assert len(wire) == 1 and not tools
+    user = json.loads(wire[0]["messages"][1]["content"])
+    assert user["conversationContext"] == {"recentTurns": [source]}
+    assert user["clarifyEnabled"] and "M01" not in wire[0]["messages"][0]["content"]
+    for private in [
+        "marker",
+        *(request[key] for key in ("tenantId", "communityId", "actorId", "turnId")),
+    ]:
+        assert private not in json.dumps(wire)
 
 
 @pytest.mark.asyncio
@@ -272,8 +771,6 @@ async def test_concurrent_progress_isolated_duplicate_busy_registry_and_shutdown
 
 
 def test_catalog_rejects_schema_drift_or_unsupported_constraints():
-    from pathlib import Path
-
     path = Path(__file__).resolve().parents[2] / "config" / "staff_tool_catalog.json"
     raw = path.read_bytes()
     catalog = ToolCatalog.from_json(raw)

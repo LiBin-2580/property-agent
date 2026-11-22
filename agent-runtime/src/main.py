@@ -20,13 +20,16 @@ from fastapi.responses import JSONResponse
 
 from agents.staffassistant.dispatch_advice import build_dispatch_advice
 from agents.staffassistant.queryloop.catalog import ToolCatalog
+from agents.staffassistant.queryloop.contracts import SUMMARY_OUTPUT_TOKENS
 from agents.staffassistant.queryloop.graph import build_query_loop_graph
+from agents.staffassistant.queryloop.pricing import PRICE_ENV, TokenPrice, token_prices
 from agents.staffassistant.queryloop.state import Run as QueryRun
 from checkpoints.config import CheckpointConfig
 from checkpoints.saver import CheckpointManager
 from env_loader import load_project_env
 from model_gateway.catalog import ModelCatalog
 from model_gateway.client import ModelGatewayClient, StructuredGateway
+from model_gateway.contracts import ModelBinding
 from model_gateway.deployment import (
     DeploymentChanged,
     DeploymentUnavailable,
@@ -90,6 +93,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
     model_gateway: StructuredGateway = legacy_gateway
     staff_gateway: ModelGateway | None = None
+    usage_prices: dict[str, TokenPrice] = {}
     app.state.staff_deployments = {}
     if os.environ.get("P017_UNIFIED_GATEWAY_ENABLED", "true").strip().lower() == "true":
         try:
@@ -99,6 +103,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         except (OSError, ValueError):
             logger.error("staff_assistant_model_catalog_unavailable")
         else:
+            try:
+                usage_prices = token_prices(
+                    os.environ.get(PRICE_ENV, ""), {entry.modelId for entry in catalog.models}
+                )
+            except (ValueError, ArithmeticError, RecursionError):
+                logger.warning("staff_chat_token_estimate_configuration_unavailable")
             try:
                 app.state.staff_deployments = build_profiles(
                     model_settings, catalog, app.state.staff_deployment_key, https_proxy
@@ -138,13 +148,36 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
             def check_run(run: QueryRun) -> None:
                 try:
-                    checked_profile(app,run.request.modelId,run.profile)
+                    checked_profile(
+                        app, run.request.modelId, run.profile, native_tools=run.request.nativeTools
+                    )
+                except LoopUnavailable as exc:
+                    raise DeploymentUnavailable from exc
+
+            def check_summary(run: QueryRun, binding: ModelBinding) -> None:
+                fingerprint = (
+                    run.profile if binding == run.request.binding
+                    else run.request.summaryDeploymentFingerprint
+                )
+                if fingerprint is None:
+                    raise DeploymentUnavailable
+                try:
+                    checked_profile(
+                        app, binding.model_id, fingerprint, output_tokens=SUMMARY_OUTPUT_TOKENS,
+                        require_active=True,
+                    )
                 except LoopUnavailable as exc:
                     raise DeploymentUnavailable from exc
 
             app.state.staff_query_loop = LoopRegistry(
-                tool_catalog,build_query_loop_graph(staff_gateway,query_tools,check_run),
-                lambda body: checked_profile(app,body.modelId,body.deploymentFingerprint))
+                tool_catalog,
+                build_query_loop_graph(
+                    staff_gateway, query_tools, check_run, check_summary, prices=usage_prices
+                ),
+                lambda body: checked_profile(
+                    app, body.modelId, body.deploymentFingerprint, native_tools=body.nativeTools
+                ),
+            )
 
     # Checkpoint Manager
     checkpoint_config = CheckpointConfig(
@@ -199,6 +232,7 @@ def create_app(auth_verifier: ServiceAuthVerifier | None = None) -> FastAPI:
         redoc_url=None,
         lifespan=lifespan,
     )
+    app.state.service_auth_verifier = verifier
     service_secret = os.environ.get("SERVICE_AUTH_KEY_ACTIVE", "").strip()
     previous_secret = os.environ.get("SERVICE_AUTH_KEY_PREVIOUS", "").strip()
     app.state.staff_deployment_key = deployment_key(

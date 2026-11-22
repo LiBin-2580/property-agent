@@ -17,6 +17,7 @@ from agents.staffassistant.queryloop.contracts import (
     canonical,
     strict_load,
 )
+from model_gateway.contracts import ToolSpec
 
 _TOOL_PATHS = frozenset(
     {"fin.bills.unpaid_query", "fin.bills.collection_summary", "fin.collection.tasks"}
@@ -143,6 +144,16 @@ class Tool:
     roles: tuple[Role, ...]
     specification: str  # Deeply immutable, canonical catalog projection.
 
+    @property
+    def native_name(self) -> str:
+        return self.id.replace(".", "_")
+
+    def native_spec(self) -> ToolSpec:
+        spec = strict_load(self.specification)
+        return ToolSpec(
+            name=self.native_name, description=spec["description"], parameters=spec["parameters"]
+        )
+
     def accepts(self, arguments: dict[str, JsonValue]) -> bool:
         return Parameters.model_validate(strict_load(self.specification)["parameters"]).accepts(
             arguments
@@ -174,6 +185,9 @@ class ToolCatalog:
                 raise ValueError("Duplicate tool roles")
             spec = t.model_dump(mode="json", exclude_none=True, exclude={"roles"})
             entries.append(Tool(t.toolId, t.roles, canonical(spec)))
+        aliases = {entry.native_name for entry in entries}
+        if len(aliases) != len(entries) or "clarify" in aliases:
+            raise ValueError("Colliding native tool aliases")
         return cls(VERSION, fingerprint, value.maxToolSteps, tuple(entries))
 
     @classmethod

@@ -1,5 +1,6 @@
 package com.propertyagent.server.shared;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -31,9 +32,35 @@ public class ServiceAuthSigner {
     private static final String SIGNATURE_TEMPLATE = "%s\n%s\n%d\n%s\n%s";
 
     private final String activeSecret;
+    private final String previousSecret;
 
-    public ServiceAuthSigner(@Value("${service-auth.active-secret:dev-placeholder-key}") String activeSecret) {
+    public ServiceAuthSigner(String activeSecret) {
+        this(activeSecret, "");
+    }
+
+    @Autowired
+    public ServiceAuthSigner(
+            @Value("${service-auth.active-secret:dev-placeholder-key}") String activeSecret,
+            @Value("${service-auth.previous-secret:}") String previousSecret) {
         this.activeSecret = activeSecret;
+        this.previousSecret = previousSecret;
+    }
+
+    /** Verifies a Runtime response bound to the exact bytes and originating signed request. */
+    public boolean verifyResponse(
+            String path, byte[] bytes, Map<String, String> request, String signature) {
+        if (signature == null || !signature.matches("[0-9a-f]{64}")) return false;
+        String message =
+                "RESPONSE\n" + path + "\n" + request.get("X-Timestamp") + "\n"
+                        + request.get("X-Nonce") + "\n" + sha256Hex(bytes);
+        byte[] candidate = HexFormat.of().parseHex(signature);
+        return matchesResponse(activeSecret, message, candidate)
+                | matchesResponse(previousSecret, message, candidate);
+    }
+
+    private static boolean matchesResponse(String secret, String message, byte[] candidate) {
+        return !secret.isBlank() && !"dev-placeholder-key".equals(secret.strip())
+                && MessageDigest.isEqual(HexFormat.of().parseHex(hmacHex(secret, message)), candidate);
     }
 
     /**

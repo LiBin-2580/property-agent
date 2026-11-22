@@ -75,6 +75,8 @@ related_documents:
 
 ## 活跃计划与归档状态
 
+[P017 T04.1 三期实施计划](plans/active/p017-t041-full-delivery.md)登记 V42～V44 已有基线及 V45～V47 的本地后续迁移区间。合入前复核目标主线对同一版本号的占用。
+
 [P017 统一模型网关](plans/active/P017-unified-model-gateway.md) 负责员工助手型号设置、逐轮绑定及两步派单建议，登记 Migration V38～V41。P012、P013（小程序）、P015、P016 已于 2026-11-19 经负责人确认收口并归档；P012/P013 遗留项（三端范围、正式录屏、ADR-017 采用、PR #73 候选）延期、不计交付，详见各计划头部归档记录。
 
 - `docs/features/F001-owner-repair-miniapp.md`（Active；业主/维修微信小程序渠道增量需求 FR-MP-001～006）

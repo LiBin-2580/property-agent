@@ -96,6 +96,37 @@ class StaffFinanceToolControllerTest {
     }
 
     @Test
+    void incompleteOrNonSyntheticSelectionsAreNeverRememberedAsAHistorySet() {
+        var grant = new LoopToolAuthority.Grant("ROLE-003", fixed, null, null, true, null);
+        when(authority.authorize(turn, tenant, community, actor)).thenReturn(grant);
+        var filters = new FinanceChatService.Filters("2026-03", "PROPERTY_FEE", fixed, null);
+        for (var fixture :
+                List.of(
+                        List.<String>of(),
+                        List.of("M01"),
+                        List.of("M01", "M01"),
+                        List.of("M01", "PRODUCTION-REFERENCE"),
+                        List.of("M01", "M02"))) {
+            long count = fixture.isEmpty() ? 0 : 2;
+            var total =
+                    new StaffUnpaidQuery.Result(
+                            count, count, "0.00", 0, "0.00", fixture, Instant.now());
+            var lines =
+                    fixture.stream()
+                            .map(
+                                    n ->
+                                            new StaffLoopBillingQuery.BillLine(
+                                                    n, null, null, fixed, "0.00"))
+                            .toList();
+            when(billing.unpaid(YearMonth.of(2026, 3), fixed, null))
+                    .thenReturn(new StaffLoopBillingQuery.Unpaid(total, lines));
+            api.read(StaffToolCatalog.UNPAID, "agent-runtime", body("{\"period\":\"2026-03\"}"));
+        }
+        verify(authority, times(4)).rememberUnpaid(turn, 1, filters, null);
+        verify(authority).rememberUnpaid(turn, 1, filters, List.of("M01", "M02"));
+    }
+
+    @Test
     void noReceiptDataReleasedOnMidReadRoleLoss() {
         when(billing.receipts(YearMonth.of(2026, 3)))
                 .thenReturn(

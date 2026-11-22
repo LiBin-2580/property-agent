@@ -8,6 +8,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 from enum import StrEnum
+from threading import Lock
 
 from model_gateway.schemas import ErrorCategory, ModelGatewayErrorResponse, RunQuota
 
@@ -42,21 +43,23 @@ class TokenBucket:
     refill_rate: float = 10.0  # tokens per second
     _tokens: float = field(default=0.0, init=False)
     _last_refill: float = field(default=0.0, init=False)
+    _lock: Lock = field(default_factory=Lock, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         self._tokens = float(self.capacity)
         self._last_refill = time.monotonic()
 
-    def acquire(self) -> bool:
-        """尝试获取一个令牌，成功返回 True。"""
-        now = time.monotonic()
-        elapsed = now - self._last_refill
-        self._tokens = min(self.capacity, self._tokens + elapsed * self.refill_rate)
-        self._last_refill = now
-        if self._tokens >= 1.0:
+    def acquire(self, *, reserve: int = 0) -> bool:
+        """Acquire one token while preserving the requested shared capacity."""
+        with self._lock:
+            now = time.monotonic()
+            elapsed = now - self._last_refill
+            self._tokens = min(self.capacity, self._tokens + elapsed * self.refill_rate)
+            self._last_refill = now
+            if self._tokens < 1.0 + reserve:
+                return False
             self._tokens -= 1.0
             return True
-        return False
 
 
 # ==================== 熔断状态机 ====================
@@ -82,6 +85,11 @@ class CircuitBreaker:
     _failure_count: int = field(default=0, init=False)
     _last_failure_time: float = field(default=0.0, init=False)
     _half_open_calls: int = field(default=0, init=False)
+
+    @property
+    def closed(self) -> bool:
+        """Observe circuit health without promoting it to a recovery probe."""
+        return self._state == CircuitState.CLOSED
 
     @property
     def state(self) -> CircuitState:

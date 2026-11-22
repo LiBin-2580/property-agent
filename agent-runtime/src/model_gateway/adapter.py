@@ -5,6 +5,8 @@ from collections.abc import Callable
 from functools import partial
 from typing import Any, Literal, cast
 
+from agents.staffassistant.queryloop.contracts import strict_load
+from agents.staffassistant.queryloop.summary import SummaryGrant
 from model_gateway.catalog import ModelCatalog
 from model_gateway.client import ModelGatewayClient, ModelGatewayError, parse_structured_response
 from model_gateway.contracts import (
@@ -25,6 +27,8 @@ from model_gateway.schemas import (
 from model_gateway.staff_templates import ApprovedCompletion
 
 _FINISH = Literal["stop", "length", "content_filter", "tool_calls", "error"]
+_SUMMARY_RESERVED_TOKENS = 2
+_SUMMARY_ATTEMPT_TIMEOUT_SECONDS = 4.0
 
 
 def _encode(value: object) -> bytes:
@@ -119,6 +123,7 @@ class OpenAICompatibleAdapter:
         self._policies = {
             entry.modelId: client.new_assistant_model_policy() for entry in catalog.models
         }
+        self._summary_policy = client.new_assistant_model_policy()
 
     @staticmethod
     def _payload(req: CompletionPrompt, model_id: str) -> dict[str, object]:
@@ -145,13 +150,24 @@ class OpenAICompatibleAdapter:
         agent_run_id: str,
         permission: ApprovedCompletion,
     ) -> Completion:
+        model_id = req.binding.model_id
+        policy = self._policies[model_id]
+        auxiliary = False
+        grant = permission.argument
+        if permission.template == "QUERY_LOOP_SUMMARY" and type(grant) is SummaryGrant:
+            foreground = self._policies.get(grant.foreground_model_id)
+            if foreground is None or not foreground[1].closed or not policy[1].closed:
+                raise ModelGatewayError(ErrorCategory.CIRCUIT_OPEN, "Foreground model unavailable")
+            policy = self._summary_policy
+            auxiliary = True
         return await self._send(
             req, lambda raw: _parse(raw, req),
-            model_id=req.binding.model_id,
-            policy=self._policies[req.binding.model_id],
+            model_id=model_id,
+            policy=policy,
             model_config_revision=req.binding.config_revision,
             agent_run_id=agent_run_id,
             authorize=partial(verify_approved_wire, permission=permission),
+            auxiliary=auxiliary,
         )
 
     async def complete_structured(
@@ -178,6 +194,7 @@ class OpenAICompatibleAdapter:
         policy: tuple[TokenBucket, CircuitBreaker],
         authorize: Callable[[bytes], None] | None = None,
         business_versions: tuple[str, str] | None = None, max_retries: int | None = 0,
+        auxiliary: bool = False,
     ) -> T:
         payload = self._payload(prompt, model_id)
         if business_versions is not None:
@@ -191,6 +208,8 @@ class OpenAICompatibleAdapter:
             prompt_version=business_versions[0] if business_versions else "",
             schema_version=business_versions[1] if business_versions else "",
             max_retries=max_retries,
+            reserved_capacity=_SUMMARY_RESERVED_TOKENS if auxiliary else 0,
+            attempt_timeout=_SUMMARY_ATTEMPT_TIMEOUT_SECONDS if auxiliary else None,
         )
 
 
@@ -206,9 +225,11 @@ def _tool_calls(raw: Any, req: CompletionRequest) -> tuple[ToolCall, ...]:
         function = item["function"]
         if not isinstance(function, dict) or not isinstance(function.get("arguments"), str):
             raise ValueError("invalid tool arguments")
-        call = ToolCall(
-            id=item["id"], name=function["name"], arguments=json.loads(function["arguments"])
-        )
+        if len(function["arguments"]) > 12000:
+            raise ValueError("oversized tool arguments")
+        arguments = strict_load(function["arguments"])
+        _encode(arguments)
+        call = ToolCall(id=item["id"], name=function["name"], arguments=arguments)
         if call.id in seen or call.name not in allowed or req.tool_choice == "none":
             raise ValueError("unexpected tool call")
         seen.add(call.id)

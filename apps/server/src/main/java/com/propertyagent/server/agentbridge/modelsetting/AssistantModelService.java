@@ -21,6 +21,7 @@ import java.util.UUID;
 
 @Service
 public class AssistantModelService {
+    private static final String AMBIGUITY_MODEL = "deepseek-v4-pro";
     private final JdbcTemplate db;
     private final AssistantModelCatalog catalog;
     private final AuditEventService audit;
@@ -79,12 +80,21 @@ public class AssistantModelService {
     /** Bind against the same row/lock as model settings; caller already checked the staff-tool role. */
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
     public QueryLoopBinding bindQueryLoop(TenantContext scope) {
+        return bindQueryLoop(scope, false, false);
+    }
+
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public QueryLoopBinding bindQueryLoop(TenantContext scope, boolean preferPro, boolean nativeTools) {
         setScope(scope);
         var current = binding(scope, " FOR SHARE");
         if (!catalog.permitsQueryLoop(current.modelId(), true)) throw unavailable();
         if (current.capabilities() != null
                 && !current.capabilities().equals(catalog.capabilityFingerprint(current.modelId())))
             throw deploymentChanged();
+        if (preferPro && !AMBIGUITY_MODEL.equals(current.modelId())
+                && catalog.permitsQueryLoop(AMBIGUITY_MODEL, true)
+                && (!nativeTools || catalog.admissible(AMBIGUITY_MODEL)))
+            return new QueryLoopBinding(AMBIGUITY_MODEL, current.revision(), null);
         return new QueryLoopBinding(current.modelId(), current.revision(), current.deployment());
     }
 

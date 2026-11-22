@@ -5,6 +5,7 @@ from types import MappingProxyType
 from typing import Literal
 
 from agents.staffassistant.queryloop.prompt import QueryLoopGrant
+from agents.staffassistant.queryloop.summary import SummaryGrant
 from model_gateway.catalog import STAFF_MODEL_CHECK_TOKENS, STAFF_TOOL_OUTPUT_TOKENS
 from model_gateway.client import ModelGatewayError
 from model_gateway.contracts import CompletionRequest, Message, ModelBinding, ToolCall, ToolSpec
@@ -56,6 +57,7 @@ Template = Literal[
     "DISPATCH_NEXT",
     "BILLING_EXAMPLE",
     "QUERY_LOOP",
+    "QUERY_LOOP_SUMMARY",
 ]
 
 
@@ -71,7 +73,7 @@ def _read_tool(name: str, description: str) -> ToolSpec:
 class ApprovedCompletion:
     binding: ModelBinding
     template: Template
-    argument: bool | str | QueryLoopGrant | None = None
+    argument: bool | str | QueryLoopGrant | SummaryGrant | None = None
 
     def request(self) -> CompletionRequest:
         """Rebuild a registered projection; callers cannot supply a preformatted request."""
@@ -80,6 +82,10 @@ class ApprovedCompletion:
         if self.template == "QUERY_LOOP" and type(self.argument) is QueryLoopGrant:
             if self.argument.binding != self.binding:
                 raise ModelGatewayError(ErrorCategory.INVALID_REQUEST, "Mismatched loop binding")
+            return self.argument.request(self.binding)
+        if self.template == "QUERY_LOOP_SUMMARY" and type(self.argument) is SummaryGrant:
+            if self.argument.binding != self.binding:
+                raise ModelGatewayError(ErrorCategory.INVALID_REQUEST, "Mismatched summary binding")
             return self.argument.request(self.binding)
         if self.template == "MODEL_CHECK" and self.argument is None:
             return CompletionRequest(

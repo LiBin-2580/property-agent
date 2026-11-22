@@ -33,19 +33,23 @@ public class LoopToolAuthority {
     private final JdbcTemplate db;
     private final InternalAccountQueryService accounts;
     private final StaffToolCatalog catalog;
-    private final Set<String> legacyScopes, loopScopes;
+    private final Set<String> legacyScopes, loopScopes, historyScopes, contextScopes;
 
     public LoopToolAuthority(
             JdbcTemplate db,
             InternalAccountQueryService accounts,
             StaffToolCatalog catalog,
             @Value("${P017_FINANCE_CHAT_SCOPES:}") String legacyScopes,
-            @Value("${P017_QUERY_LOOP_SCOPES:}") String loopScopes) {
+            @Value("${P017_QUERY_LOOP_SCOPES:}") String loopScopes,
+            @Value("${P017_CHAT_HISTORY_SCOPES:}") String historyScopes,
+            @Value("${P017_CHAT_CONTEXT_SCOPES:}") String contextScopes) {
         this.db = db;
         this.accounts = accounts;
         this.catalog = catalog;
         this.legacyScopes = parse(legacyScopes);
         this.loopScopes = parse(loopScopes);
+        this.historyScopes = parse(historyScopes);
+        this.contextScopes = parse(contextScopes);
     }
 
     private static Set<String> parse(String raw) {
@@ -75,6 +79,18 @@ public class LoopToolAuthority {
 
     public boolean loopEnabled(TenantContext c) {
         return legacyEnabled(c) && loopScopes.contains(key(c));
+    }
+
+    public boolean conversationEnabled(TenantContext c) {
+        return loopEnabled(c) && (historyScopes.contains(key(c)) || contextScopes.contains(key(c)));
+    }
+
+    public boolean historyEnabled(TenantContext c) {
+        return loopEnabled(c) && historyScopes.contains(key(c));
+    }
+
+    public boolean historyEgressEnabled(TenantContext c) {
+        return historyEnabled(c) && contextScopes.contains(key(c));
     }
 
     public void requireLegacy(TenantContext c) {
@@ -128,7 +144,21 @@ public class LoopToolAuthority {
             String role,
             LocalDate asOfDate,
             FinanceChatService.Filters sourceFilters,
-            FinanceChatService.Filters retryUnpaidFilters) {}
+            FinanceChatService.Filters retryUnpaidFilters,
+            boolean saveSelection,
+            List<String> fixedBillNos) {
+        public Grant(
+                String role,
+                LocalDate day,
+                FinanceChatService.Filters source,
+                FinanceChatService.Filters pinned) {
+            this(role, day, source, pinned, false, null);
+        }
+    }
+
+    private record Binding(
+            Grant grant, UUID conversation, UUID historySource, boolean fixed, UUID sourceTurn,
+            List<UUID> contextSources, String contextDigest, String traceDigest) {}
 
     @Transactional(propagation = Propagation.MANDATORY)
     public Grant authorize(UUID turnId, UUID tenantId, UUID communityId, UUID actorId) {
@@ -147,18 +177,25 @@ public class LoopToolAuthority {
      * must stay outside.
      */
     public static <T> T readWithSerializationRetry(TransactionTemplate tx, Supplier<T> localRead) {
+        return readWithSerializationRetry(tx, localRead, 2);
+    }
+
+    public static <T> T readWithSerializationRetry(
+            TransactionTemplate tx, Supplier<T> localRead, int attempts) {
         boolean ownsTransaction =
                 !TransactionSynchronizationManager.isActualTransactionActive()
                         && (tx.getPropagationBehavior()
                                         == TransactionDefinition.PROPAGATION_REQUIRED
                                 || tx.getPropagationBehavior()
                                         == TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        try {
-            return tx.execute(status -> localRead.get());
-        } catch (DataAccessException | TransactionException failure) {
-            if (!ownsTransaction || !serializationRollback(failure)) throw failure;
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return tx.execute(status -> localRead.get());
+            } catch (DataAccessException | TransactionException failure) {
+                if (!ownsTransaction || attempt >= attempts || !serializationRollback(failure))
+                    throw failure;
+            }
         }
-        return tx.execute(status -> localRead.get());
     }
 
     private static boolean serializationRollback(Throwable failure) {
@@ -179,7 +216,8 @@ public class LoopToolAuthority {
                 db.query(
                         """
 SELECT loop_role,loop_as_of_date,loop_source_month,loop_source_as_of,loop_source_days,
-       loop_retry_pinned AND loop_last_unpaid_step IS NULL
+       loop_retry_pinned AND loop_last_unpaid_step IS NULL,conversation_id,history_source_id,fixed_selection,source_turn_id,
+       array_to_string(context_source_ids,','),context_digest,context_trace_digest
   FROM assistant_finance_chat_turn WHERE turn_id=? AND tenant_id=? AND community_id=? AND actor_id=?
    AND engine='LOOP' AND status IN ('SUBMITTED','RUNNING') AND loop_deployment IS NOT NULL AND loop_catalog_digest=?
    AND created_at>statement_timestamp()-interval '120 seconds'
@@ -195,11 +233,22 @@ SELECT loop_role,loop_as_of_date,loop_source_month,loop_source_as_of,loop_source
                                                     "PROPERTY_FEE",
                                                     rs.getObject(4, LocalDate.class),
                                                     rs.getObject(5, Integer.class));
-                            return new Grant(
-                                    rs.getString(1),
-                                    rs.getObject(2, LocalDate.class),
-                                    filters,
-                                    rs.getBoolean(6) ? filters : null);
+                            String contextIds = rs.getString(11);
+                            return new Binding(
+                                    new Grant(
+                                            rs.getString(1),
+                                            rs.getObject(2, LocalDate.class),
+                                            filters,
+                                            rs.getBoolean(6) ? filters : null),
+                                    rs.getObject(7, UUID.class),
+                                    rs.getObject(8, UUID.class),
+                                    rs.getBoolean(9),
+                                    rs.getObject(10, UUID.class),
+                                    contextIds == null || contextIds.isEmpty()
+                                            ? List.of()
+                                            : java.util.Arrays.stream(contextIds.split(",")).map(UUID::fromString).toList(),
+                                    rs.getString(12),
+                                    rs.getString(13));
                         },
                         turnId,
                         tenantId,
@@ -207,37 +256,142 @@ SELECT loop_role,loop_as_of_date,loop_source_month,loop_source_as_of,loop_source
                         actorId,
                         catalog.digest());
         if (grants.isEmpty()) throw denied();
-        Grant grant = grants.get(0);
+        Binding binding = grants.get(0);
+        Grant grant = binding.grant();
         requireRole(roles, grant.role());
-        return grant;
+        if (binding.conversation() == null) return grant;
+        if (!conversationEnabled(scope)
+                || !StaffQueryHistory.anchorVisible(db, scope, binding.conversation(), roles, catalog.digest()))
+            throw denied();
+        if (!binding.contextSources().isEmpty()
+                && (!historyEgressEnabled(scope)
+                    || !StaffQueryHistory.stillMatches(db, scope, binding.conversation(), roles, catalog.digest(),
+                            binding.historySource(), binding.fixed(), binding.contextSources(), binding.contextDigest())))
+            throw denied();
+        if (binding.traceDigest() != null
+                && !binding.traceDigest().equals(StaffQueryHistory.traceDigest(
+                        StaffQueryHistory.traceHints(db, scope, binding.conversation(), roles,
+                                catalog, grant.role(), binding.contextSources()))))
+            throw denied();
+        List<String> fixed = null;
+        var filters = grant.sourceFilters();
+        if (binding.historySource() != null) {
+            if (!historyEgressEnabled(scope)) throw denied();
+            var sources =
+                    db.query(
+                            """
+                    SELECT s.loop_role,s.model_projection::text,s.bill_month,s.as_of_date,s.min_arrears_days,via.loop_role
+                    FROM assistant_finance_chat_turn s JOIN assistant_finance_chat_turn via
+                      USING (tenant_id,community_id,actor_id,conversation_id)
+                    WHERE s.tenant_id=? AND s.community_id=? AND s.actor_id=? AND s.conversation_id=?
+                      AND s.turn_id=? AND s.engine='LOOP' AND s.status='SUCCEEDED' AND s.loop_catalog_digest=?
+                      AND via.turn_id=? AND via.engine='LOOP' AND via.loop_catalog_digest=s.loop_catalog_digest
+                      AND via.status IN ('SUCCEEDED','FAILED') AND (via.turn_id=s.turn_id OR via.history_source_id=s.turn_id)
+                      AND least(s.created_at,via.created_at)>statement_timestamp()-interval '30 days'
+                    """,
+                            (rs, n) -> {
+                                requireRole(roles, rs.getString(1));
+                                requireRole(roles, rs.getString(6));
+                                var month = rs.getObject(3, LocalDate.class);
+                                if (month == null) throw denied();
+                                var original =
+                                        new FinanceChatService.Filters(
+                                                YearMonth.from(month).toString(),
+                                                "PROPERTY_FEE",
+                                                rs.getObject(4, LocalDate.class),
+                                                rs.getObject(5, Integer.class));
+                                var projected =
+                                        StaffQueryLoopClient.Projection.stored(
+                                                rs.getString(2), original);
+                                if (projected == null) throw denied();
+                                return projected;
+                            },
+                            tenantId,
+                            communityId,
+                            actorId,
+                            binding.conversation(),
+                            binding.historySource(),
+                            catalog.digest(),
+                            binding.sourceTurn());
+            if (sources.size() != 1) throw denied();
+            filters = sources.get(0).filters();
+            if (binding.fixed()) {
+                fixed = sources.get(0).billNos();
+                if (fixed == null) throw denied();
+            }
+        }
+        return new Grant(
+                grant.role(),
+                grant.asOfDate(),
+                filters,
+                grant.retryUnpaidFilters(),
+                historyEnabled(scope),
+                fixed);
     }
 
     /** Called by the unpaid tool only after a successful read in its authorized transaction. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void rememberUnpaid(UUID turnId, int stepNo, FinanceChatService.Filters effective) {
+        recordUnpaid(turnId, stepNo, effective, null);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void rememberUnpaid(
+            UUID turnId, int stepNo, FinanceChatService.Filters effective, List<String> selection) {
+        var scope = TenantContext.current();
+        String projection = null;
+        if (scope != null && historyEnabled(scope)) {
+            projection =
+                    new StaffQueryLoopClient.Projection(
+                                    effective.period(),
+                                    effective.feeType(),
+                                    effective.asOfDate(),
+                                    effective.minArrearsDays(),
+                                    selection)
+                            .json()
+                            .toString();
+        }
+        recordUnpaid(turnId, stepNo, effective, projection);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void rememberSelectionSize(UUID turnId, int stepNo, long total, boolean truncated) {
+        db.update("""
+                UPDATE assistant_finance_chat_turn SET source_total=?,source_truncated=?
+                 WHERE turn_id=? AND loop_last_unpaid_step=? AND model_projection IS NOT NULL
+                   AND status IN ('SUBMITTED','RUNNING')
+                """, total, truncated, turnId, stepNo);
+    }
+
+    private void recordUnpaid(
+            UUID turnId, int stepNo, FinanceChatService.Filters effective, String projection) {
         LocalDate month = YearMonth.parse(effective.period()).atDay(1);
         int count =
                 db.update(
                         """
 UPDATE assistant_finance_chat_turn SET bill_month=?,as_of_date=?,min_arrears_days=?,loop_last_unpaid_step=?,
+       model_projection=?::jsonb,source_total=NULL,source_truncated=false,
        loop_failed_unpaid_step=NULL,loop_failed_month=NULL,loop_failed_as_of=NULL,loop_failed_days=NULL
  WHERE turn_id=? AND engine='LOOP' AND status IN ('SUBMITTED','RUNNING')
    AND created_at>statement_timestamp()-interval '120 seconds'
    AND coalesce(loop_failed_unpaid_step,0)<=?
    AND (loop_last_unpaid_step IS NULL OR loop_last_unpaid_step<?
-        OR (loop_last_unpaid_step=? AND bill_month=? AND as_of_date=? AND min_arrears_days IS NOT DISTINCT FROM ?))
+        OR (loop_last_unpaid_step=? AND bill_month=? AND as_of_date=? AND min_arrears_days IS NOT DISTINCT FROM ?
+         AND model_projection IS NOT DISTINCT FROM ?::jsonb))
 """,
                         month,
                         effective.asOfDate(),
                         effective.minArrearsDays(),
                         stepNo,
+                        projection,
                         turnId,
                         stepNo,
                         stepNo,
                         stepNo,
                         month,
                         effective.asOfDate(),
-                        effective.minArrearsDays());
+                        effective.minArrearsDays(),
+                        projection);
         if (count != 1) throw denied();
     }
 

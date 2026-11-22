@@ -126,3 +126,4 @@ class ModelCallObservation(BaseModel):
     finish_reason: str | None = None
     error_category: ErrorCategory | None = None
     attempt: int = 1
+    started_monotonic: float | None = None

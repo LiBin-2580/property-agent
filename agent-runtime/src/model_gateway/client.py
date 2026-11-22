@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import random
 import time
@@ -20,7 +21,7 @@ import httpx
 
 from model_gateway.contracts import Completion
 from model_gateway.observability import emit_call_observation
-from model_gateway.policy import CircuitBreaker, TokenBucket
+from model_gateway.policy import CircuitBreaker, CircuitState, TokenBucket
 from model_gateway.schemas import (
     DEFAULT_MODEL,
     ChatCompletionResponse,
@@ -35,6 +36,32 @@ _DEFAULT_TIMEOUT_SECONDS = 15.0  # Agent Spec §5.1：单次请求超时 15 秒
 _MAX_RETRIES = 1  # Agent Spec §5.1：仅无副作用请求重试 1 次
 _JITTER_RANGE = (0.1, 0.3)
 _CHAT_COMPLETIONS_PATH = "/chat/completions"
+
+
+def _reported_usage(value: object) -> int | None:
+    return value if type(value) is int and 0 <= value <= 2147483647 else None
+
+
+def _completion_metrics(raw: object) -> tuple[int | None, int | None, str | None]:
+    """Extract provider-reported metrics even if its answer failed domain decoding."""
+    if not isinstance(raw, dict):
+        return None, None, None
+    usage = raw.get("usage")
+    choices = raw.get("choices")
+    reason = None
+    if isinstance(choices, list) and len(choices) == 1 and isinstance(choices[0], dict):
+        candidate = choices[0].get("finish_reason")
+        if type(candidate) is str and candidate in (
+            "stop", "length", "content_filter", "tool_calls",
+        ):
+            reason = candidate
+    if not isinstance(usage, dict):
+        return None, None, reason
+    return (
+        _reported_usage(usage.get("prompt_tokens")),
+        _reported_usage(usage.get("completion_tokens")),
+        reason,
+    )
 
 
 class ModelGatewayError(RuntimeError):
@@ -145,6 +172,7 @@ class ModelGatewayClient:
         model_id: str, model_config_revision: int | None, agent_run_id: str,
         policy: tuple[TokenBucket, CircuitBreaker],
         prompt_version: str = "", schema_version: str = "", max_retries: int | None = 0,
+        reserved_capacity: int = 0, attempt_timeout: float | None = None,
     ) -> T:
         """Send already serialized bytes. The transport never substitutes a model."""
         if max_retries is not None and max_retries < 0:
@@ -155,8 +183,15 @@ class ModelGatewayClient:
             self._max_retries, max_retries
         )
         bucket, circuit = policy
+        if reserved_capacity and circuit.state == CircuitState.OPEN:
+            raise ModelGatewayError(
+                ErrorCategory.CIRCUIT_OPEN, "模型熔断器打开", retryable=True,
+            )
         # 限流检查
-        if not bucket.acquire():
+        admitted = (
+            bucket.acquire(reserve=reserved_capacity) if reserved_capacity else bucket.acquire()
+        )
+        if not admitted:
             raise ModelGatewayError(
                 ErrorCategory.RATE_LIMITED,
                 "模型请求限流",
@@ -173,33 +208,44 @@ class ModelGatewayClient:
 
         attempt = 0
         last_error: ModelGatewayError | None = None
-        start_time = time.monotonic()
-
         while attempt <= retry_limit:
             attempt += 1
+            start_time = time.monotonic()
+            result: T | None = None
+            raw: object = None
+            error_category = None
             try:
-                result = parse(await self._post(content))
+                async with asyncio.timeout(attempt_timeout):
+                    raw = await self._post(content)
+                result = parse(raw)
                 circuit.record_success()
-                latency_ms = int((time.monotonic() - start_time) * 1000)
-                emit_call_observation(
-                    ModelCallObservation(
-                        agent_run_id=agent_run_id,
-                        model=model_id,
-                        model_config_revision=model_config_revision,
-                        prompt_version=prompt_version,
-                        schema_version=schema_version,
-                        prompt_tokens=result.usage.prompt_tokens,
-                        completion_tokens=result.usage.completion_tokens,
-                        latency_ms=latency_ms,
-                        finish_reason=result.finish_reason,
-                        attempt=attempt,
-                    )
-                )
                 return result
-            except ModelGatewayError as exc:
-                last_error = exc
+            except (ModelGatewayError, TimeoutError) as exc:
+                last_error = (
+                    exc if isinstance(exc, ModelGatewayError)
+                    else ModelGatewayError(ErrorCategory.TIMEOUT, "辅助模型请求超时")
+                )
+                error_category = last_error.category
                 circuit.record_failure()
-                latency_ms = int((time.monotonic() - start_time) * 1000)
+                if not last_error.retryable or attempt > retry_limit:
+                    break
+            finally:
+                input_tokens: int | None
+                output_tokens: int | None
+                finish_reason: str | None
+                if isinstance(result, ChatCompletionResponse):
+                    input_tokens = result.usage.prompt_tokens
+                    output_tokens = result.usage.completion_tokens
+                    finish_reason = result.finish_reason
+                elif isinstance(result, Completion):
+                    input_tokens = _reported_usage(result.usage.prompt_tokens)
+                    output_tokens = _reported_usage(result.usage.completion_tokens)
+                    finish_reason = result.finish_reason
+                elif result is None and model_config_revision is None:
+                    input_tokens = output_tokens = 0
+                    finish_reason = None
+                else:
+                    input_tokens, output_tokens, finish_reason = _completion_metrics(raw)
                 emit_call_observation(
                     ModelCallObservation(
                         agent_run_id=agent_run_id,
@@ -207,16 +253,16 @@ class ModelGatewayClient:
                         model_config_revision=model_config_revision,
                         prompt_version=prompt_version,
                         schema_version=schema_version,
-                        latency_ms=latency_ms,
-                        error_category=exc.category,
-                        prompt_tokens=None if model_config_revision is not None else 0,
-                        completion_tokens=None if model_config_revision is not None else 0,
+                        latency_ms=int((time.monotonic() - start_time) * 1000),
+                        error_category=error_category,
+                        prompt_tokens=input_tokens,
+                        completion_tokens=output_tokens,
+                        finish_reason=finish_reason,
                         attempt=attempt,
+                        started_monotonic=start_time,
                     )
                 )
-                if not exc.retryable or attempt > retry_limit:
-                    break
-                await _async_jitter()
+            await _async_jitter()
 
         assert last_error is not None
         raise last_error

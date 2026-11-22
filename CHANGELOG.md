@@ -1,11 +1,11 @@
 ---
 title: 变更日志
 status: Active
-version: 1.22.11
+version: 1.22.12
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-11-21
+last_updated: 2026-11-22
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 已交付用户可见变化
@@ -21,6 +21,8 @@ related_documents:
 
 ## Unreleased
 ### Added
+
+- 隔离演示小区的财务工作对话可以接着查刚才那批账单的催缴，缺账期时可在聊天里选月份或直接答月份。刷新后按本人登录重新取回原对话。
 
 - 获准小区的员工工作对话使用 DeepSeek 多步选择只读工具，可按未缴账单进一步查询催缴，也支持按收款登记月汇总。页面展示外发说明、工具执行轨迹与结果。
 
