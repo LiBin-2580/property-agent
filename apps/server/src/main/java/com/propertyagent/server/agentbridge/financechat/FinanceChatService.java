@@ -720,7 +720,7 @@ public class FinanceChatService {
                     "(?:这|那)(?:些|批|几|[一二两三四五六七八九十0-9]+)[张笔份个]?|刚才|上(?:次|轮)|上述|上面");
     private static final java.util.regex.Pattern PERIOD =
             java.util.regex.Pattern.compile(
-                    "[1-9][0-9]{3}-(0[1-9]|1[0-2])(?![0-9])|(?:[0-9一二三四五六七八九十]+|上个?|这个?|本|当|下个?)月");
+                    "[1-9][0-9]{3}-(0[1-9]|1[0-2])(?![0-9])|(?:[0-9一二三四五六七八九十]+|上个?|这个?|本|当|下个?)\\h*月");
     private static final java.util.regex.Pattern UNPAID =
             java.util.regex.Pattern.compile("未[缴交付]|欠[费缴]|拖欠|没[有交缴]*[交缴]|还欠");
 
@@ -741,7 +741,8 @@ public class FinanceChatService {
     private static String canonicalMonth(String raw, int year) {
         String value = raw.strip();
         var matcher =
-                java.util.regex.Pattern.compile("(?:([1-9][0-9]{3})[-年])?(" + MONTH_NUMBER + ")月?")
+                java.util.regex.Pattern.compile(
+                                "(?:([1-9][0-9]{3})(?:-|\\h*年\\h*))?(" + MONTH_NUMBER + ")(?:\\h*月)?")
                         .matcher(value);
         if (!matcher.matches()) throw FinanceChatCommand.invalid();
         String token = matcher.group(2);
@@ -760,8 +761,8 @@ public class FinanceChatService {
 
     private static final java.util.regex.Pattern CLARIFY_MONTH = java.util.regex.Pattern.compile(
             "(?<![0-9])(?:[1-9][0-9]{3}-(?:0[1-9]|1[0-2])(?![0-9-])"
-                    + "|(?:[1-9][0-9]{3}年)?" + MONTH_NUMBER + "月)"
-                    + "|(?:上个?|下个?|这个?|本|当)月");
+                    + "|(?:[1-9][0-9]{3}\\h*年\\h*)?" + MONTH_NUMBER + "\\h*月)"
+                    + "|(?:上个?|下个?|这个?|本|当)\\h*月");
     private static final java.util.regex.Pattern CLARIFY_DAYS = java.util.regex.Pattern.compile(
             "逾期\\s*(至少|满|超过|大于|不低于|不少于)?\\s*([0-9]{1,4})\\s*天(?!内|以内|以下)");
     private static final java.util.regex.Pattern THRESHOLD_CHOICE =
@@ -792,7 +793,7 @@ public class FinanceChatService {
             var value = java.time.YearMonth.from(asOf);
             if (token.startsWith("上")) value = value.minusMonths(1);
             else if (token.startsWith("下")) value = value.plusMonths(1);
-            else if (!token.matches("(?:这个?|本|当)月"))
+            else if (!token.matches("(?:这个?|本|当)\\h*月"))
                 value = java.time.YearMonth.parse(canonicalMonth(token, asOf.getYear()));
             if (resolved != null && !resolved.equals(value.atDay(1))) return null;
             resolved = value.atDay(1);

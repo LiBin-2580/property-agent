@@ -302,6 +302,56 @@ async def test_explicit_current_month_needs_no_historical_turn():
     assert tools.calls[0][1]["arguments"] == {"period": "2026-03"}
 
 
+@pytest.mark.parametrize("clarify_enabled", [False, True])
+@pytest.mark.parametrize(
+    "question,arguments",
+    [
+        ("3 月还有几个人没交物业费？", {"period": "2026-03"}),
+        ("2026 年 3 月逾期满 15 天的未缴账单有哪些？", {
+            "period": "2026-03", "minArrearsDays": 15,
+        }),
+    ],
+)
+@pytest.mark.asyncio
+async def test_spaced_month_is_accepted_without_rewriting_question(
+    clarify_enabled, question, arguments
+):
+    req = submission(
+        role="ROLE-001", question=question, conversationMode=True, clarifyEnabled=clarify_enabled,
+    )
+    run, model, tools = await exercise(
+        [tool("fin.bills.unpaid_query", arguments), {"action": "FINAL", "answer": "已查"}],
+        request=req,
+    )
+    assert run.status == "SUCCEEDED" and len(tools.calls) == 1
+    assert tools.calls[0][1]["arguments"] == arguments
+    assert json.loads(model.prompts[0].messages[-1].content)["question"] == question
+
+
+@pytest.mark.asyncio
+async def test_spaced_month_overrides_a_previous_period_for_a_fresh_unpaid_read():
+    req = demo("2026 年 4 月现在还欠多少物业费？", HISTORY)
+    run, _, tools = await exercise(
+        [
+            tool("fin.bills.unpaid_query", {"period": "2026-04"}),
+            {"action": "FINAL", "answer": "已查"},
+        ],
+        request=req,
+    )
+    assert run.status == "SUCCEEDED" and len(tools.calls) == 1
+    assert tools.calls[0][1]["arguments"] == {"period": "2026-04"}
+
+
+@pytest.mark.asyncio
+async def test_spaced_month_conflict_still_requires_a_period_card():
+    chosen = tool("fin.bills.unpaid_query", {"period": "2026-03"})
+    run, _, tools = await exercise(
+        [chosen, CARD], request=demo("2026 年 3 月还是 2026 年 4 月未缴的应该查哪个？")
+    )
+    assert run.status == "CLARIFY" and run.progress().clarification.field == "period"
+    assert not tools.calls
+
+
 @pytest.mark.asyncio
 async def test_capability_question_can_finish_without_claiming_a_live_financial_fact():
     run, _, tools = await exercise(

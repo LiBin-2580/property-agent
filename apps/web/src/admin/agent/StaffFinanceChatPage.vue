@@ -23,7 +23,7 @@ const formatter = new Intl.DateTimeFormat('zh-CN', {
 
 const examples = [
   { tag: '未缴查询', icon: 'bill', prompt: '3 月还有几个人没交物业费？' },
-  { tag: '实收统计', icon: 'chart', prompt: '3 月一共实收了多少物业费？' },
+  { tag: '实收统计', icon: 'chart', prompt: '按收款登记日期，3 月全部费种实收多少？' },
   { tag: '逾期筛查', icon: 'clock', prompt: '3 月逾期满 15 天的未缴账单有哪些？' },
   { tag: '催缴进度', icon: 'bell', prompt: '查一下 3 月未缴账单对应的催缴任务进度' },
 ]
@@ -203,7 +203,7 @@ watch([
               <div class="starting-inner">
                 <div class="starting-head">
                   <h2>查询物业业务</h2>
-                  <p>可查询未缴物业费、按收款日期统计的实收金额，以及催缴任务。所有查询均实时读取当前权限内的业务数据。</p>
+                  <p>可查询未缴物业费、按收款登记日期汇总的全费种实收金额，以及催缴任务。所有查询均实时读取当前权限内的业务数据。</p>
                 </div>
                 <div class="example-grid">
                   <button

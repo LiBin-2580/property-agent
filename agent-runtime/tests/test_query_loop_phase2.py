@@ -164,6 +164,40 @@ class EvaluationTools(Tools):
         return result
 
 
+@pytest.mark.parametrize("native", [False, True], ids=["json", "native"])
+@pytest.mark.parametrize(
+    "question",
+    [
+        "3月一共实收了多少物业费？",
+        "3月物业费实收多少？",
+        "3月按费种统计实收多少？",
+        "3月物业费和停车费同时实收多少？",
+        "查3月物业费实收（不是全部费种）",
+        "3月物业费，实收了多少？",
+        "3月实收多少？只统计物业费。",
+        "查3月实收，只看物业费",
+        "3月只查物业费实收（不需要全部费种）",
+        "3月物业费实收（排除全部费种口径）",
+        "3月物业费实收（不按全部费种）",
+        "3月物业费实收（别算全部费种）",
+        "3月物业费净收金额是多少？",
+        "3月全部费种实收多少，不包含停车费？",
+    ],
+)
+@pytest.mark.asyncio
+async def test_fee_specific_receipts_get_scope_guidance_without_an_all_fee_read(native, question):
+    request = submission(nativeTools=native, conversationMode=True, question=question)
+    frames = [tool(SUMMARY, {"period": "2026-03"}), FINAL]
+    model = NativeModel(map(_native_frame, frames)) if native else Model(frames)
+    tools = EvaluationTools()
+    run = Run(request, ToolCatalog.load(), "a" * 64)
+    await build_query_loop_graph(model, tools, lambda _: None)(run)
+
+    assert run.status == "SUCCEEDED" and run.model_calls == 0
+    assert not tools.calls and not run.observations
+    assert "全部费种" in run.answer and "暂不支持按费种" in run.answer
+
+
 @pytest.mark.parametrize(
     "question,options,frames,expected_reads,expected_status",
     [
@@ -207,6 +241,68 @@ class EvaluationTools(Tools):
         pytest.param(
             "查本月净登记收款", {}, [tool(SUMMARY, {"period": "2026-04"}), FINAL],
             [(SUMMARY, {"period": "2026-04"})], "SUCCEEDED", id="collection-net",
+        ),
+        pytest.param(
+            "3 月全部费种（含物业费）实收多少？", {},
+            [tool(SUMMARY, {"period": "2026-03"}), FINAL],
+            [(SUMMARY, {"period": "2026-03"})], "SUCCEEDED", id="explicit-all-fee-receipts",
+        ),
+        pytest.param(
+            "3月全部费种，含物业费的汇总实收是多少？", {},
+            [tool(SUMMARY, {"period": "2026-03"}), FINAL],
+            [(SUMMARY, {"period": "2026-03"})], "SUCCEEDED", id="cross-clause-all-fee-receipts",
+        ),
+        pytest.param(
+            "3月全部费种净收金额是多少？", {},
+            [tool(SUMMARY, {"period": "2026-03"}), FINAL],
+            [(SUMMARY, {"period": "2026-03"})], "SUCCEEDED", id="all-fee-receipts-net",
+        ),
+        pytest.param(
+            "3月实收多少，不按费种区分，包含物业费", {},
+            [tool(SUMMARY, {"period": "2026-03"}), FINAL],
+            [(SUMMARY, {"period": "2026-03"})], "SUCCEEDED",
+            id="unrestricted-receipts-no-breakdown",
+        ),
+        pytest.param(
+            "3月实收多少，不分费种，包含物业费", {},
+            [tool(SUMMARY, {"period": "2026-03"}), FINAL],
+            [(SUMMARY, {"period": "2026-03"})], "SUCCEEDED", id="unrestricted-receipts-no-split",
+        ),
+        pytest.param(
+            "3月全部费种实收多少，另外查未缴物业费", {},
+            [tool(SUMMARY, {"period": "2026-03"}), tool(UNPAID, {"period": "2026-03"}), FINAL],
+            [(SUMMARY, {"period": "2026-03"}), (UNPAID, {"period": "2026-03"})],
+            "SUCCEEDED", id="all-fee-receipts-and-property-unpaid",
+        ),
+        pytest.param(
+            "3月登记实收多少，查一下3月未缴物业费", {},
+            [tool(SUMMARY, {"period": "2026-03"}), tool(UNPAID, {"period": "2026-03"}), FINAL],
+            [(SUMMARY, {"period": "2026-03"}), (UNPAID, {"period": "2026-03"})],
+            "SUCCEEDED", id="receipts-and-separate-property-unpaid",
+        ),
+        *[
+            pytest.param(
+                f"3月实收汇总{connector}物业费未缴人数", {},
+                [tool(SUMMARY, {"period": "2026-03"}), tool(UNPAID, {"period": "2026-03"}), FINAL],
+                [(SUMMARY, {"period": "2026-03"}), (UNPAID, {"period": "2026-03"})],
+                "SUCCEEDED", id=f"receipts-and-fee-first-unpaid-{connector}",
+            )
+            for connector in ("和", "与", "及", "以及")
+        ],
+        pytest.param(
+            "不要查3月物业费实收，只查3月未缴物业费人数", {},
+            [tool(UNPAID, {"period": "2026-03"}), FINAL],
+            [(UNPAID, {"period": "2026-03"})], "SUCCEEDED", id="cancel-receipt-before-unpaid",
+        ),
+        pytest.param(
+            "不查3月物业费实收，只查3月未缴物业费人数", {},
+            [tool(UNPAID, {"period": "2026-03"}), FINAL],
+            [(UNPAID, {"period": "2026-03"})], "SUCCEEDED", id="cancel-receipt-short-before-unpaid",
+        ),
+        pytest.param(
+            "3月未缴物业费人数就行，物业费实收不用查", {},
+            [tool(UNPAID, {"period": "2026-03"}), FINAL],
+            [(UNPAID, {"period": "2026-03"})], "SUCCEEDED", id="cancel-receipt-after-unpaid",
         ),
         pytest.param(
             "本小区有哪些催缴任务", {}, [tool(TASKS), FINAL],

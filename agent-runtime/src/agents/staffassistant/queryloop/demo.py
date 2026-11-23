@@ -14,13 +14,37 @@ from agents.staffassistant.queryloop.state import Run
 
 _UNPAID = "fin.bills.unpaid_query"
 _TASKS = "fin.collection.tasks"
+_SPACE = r"[^\S\r\n]*"
 _PERIOD = re.compile(
     r"[1-9][0-9]{3}-(?:0[1-9]|1[0-2])(?![0-9])|"
-    r"(?:[0-9一二三四五六七八九十]+|上个?|这个?|本|当|下个?)月"
+    rf"(?:[1-9][0-9]{{3}}{_SPACE}年{_SPACE})?[0-9一二三四五六七八九十]+{_SPACE}月份?|"
+    rf"(?:上个?|这个?|本|当|下个?){_SPACE}月份?"
 )
 _UNPAID_QUERY = re.compile(r"未[缴交付]|欠[费缴]|拖欠|没[有交缴]*[交缴]|还欠")
 _OTHER_FEE = re.compile(r"(?:水|电|燃气|停车|车位|维修)费")
+_RECEIPT = re.compile(r"实收|净收|收款|到账|已收|收了")
+_RECEIPT_FEE = re.compile(rf"物业(?:管理|服务)?费|{_OTHER_FEE.pattern}")
+_FEE_CATEGORY = r"(?:费种|费用类型|收费类型)"
+_ALL_FEE_TYPES = rf"(?:全部|所有|全){_FEE_CATEGORY}"
+_RECEIPT_BY_FEE = re.compile(rf"(?<!不)(?:按|分){_FEE_CATEGORY}|(?:各|每)(?:种|个)?费种")
+_RECEIPT_ALL_FEES = re.compile(rf"{_ALL_FEE_TYPES}|(?:不分|不限|不按){_FEE_CATEGORY}")
+_RECEIPT_NOT_ALL_FEES = re.compile(
+    rf"(?:排除|不是|(?:不|别)(?:要|需要|按|算|查|统计)){_ALL_FEE_TYPES}"
+)
+_RECEIPT_SUBSET = re.compile(
+    r"(?:(?:只|仅限?)(?:查|看|统计|计算|汇总|要)?|排除|不(?:含|包含|包括|计算|计入))"
+    rf"(?:{_RECEIPT_FEE.pattern})"
+)
+_CANCEL_QUERY = r"(?:不(?:要|用|必)?|无需|别)(?:查|看|统计|计算|汇总)"
+_RECEIPT_CANCELLED = re.compile(rf"^{_CANCEL_QUERY}(?!{_ALL_FEE_TYPES})|{_CANCEL_QUERY}$")
+_QUERY_TOPIC = re.compile(
+    r"(?:同时|另外|以及|然后|再)(?=(?:查|看|问|统计))|"
+    r"(?:同时|另外|以及|然后|再|和|与|及)"
+    rf"(?=(?:(?:{_RECEIPT_FEE.pattern})的?)?(?:未缴|欠费))"
+)
+_QUERY_FRAGMENT = re.compile(r"[，,。；;！？?!\r\n]")
 _ARREARS = re.compile(r"逾期|拖欠")
+_OTHER_READ = re.compile(rf"{_UNPAID_QUERY.pattern}|{_ARREARS.pattern}|催缴")
 _DAY_COUNT = re.compile(r"([0-9]+|[零〇一二两三四五六七八九十百千万]+)\s*(?:天|日)")
 _OVER_DAY_CAP = re.compile(r"(?:超过|大于|多于)\s*3650\s*(?:天|日)")
 _CONFLICT = re.compile(r"还是|(?:或者|或是)|或(?!者)|二选一")
@@ -45,6 +69,29 @@ def latest_source(request: TurnInput) -> HistoricalTurn | None:
     if context is None or not context.recentTurns:
         return None
     return context.recentTurns[context.sourceIndex if context.sourceIndex is not None else -1]
+
+
+def unsupported_receipt_scope(question: str) -> str | None:
+    for topic in _QUERY_TOPIC.split(re.sub(r"[^\S\r\n]+", "", question)):
+        # Keep adjacent qualifiers with a receipt query, without importing the fee scope
+        # from a cancelled receipt or a separate unpaid or collection-task fragment.
+        fragments = []
+        for fragment in _QUERY_FRAGMENT.split(topic):
+            if _RECEIPT.search(fragment):
+                if _RECEIPT_CANCELLED.search(fragment):
+                    continue
+            elif _OTHER_READ.search(fragment):
+                continue
+            fragments.append(fragment)
+        receipt = "，".join(fragments)
+        if _RECEIPT.search(receipt) and (
+            _RECEIPT_NOT_ALL_FEES.search(receipt)
+            or _RECEIPT_BY_FEE.search(receipt)
+            or _RECEIPT_SUBSET.search(receipt)
+            or (_RECEIPT_FEE.search(receipt) and not _RECEIPT_ALL_FEES.search(receipt))
+        ):
+            return "收款汇总按实际收款登记日期统计自然月的全部费种，暂不支持按费种统计实收。"
+    return None
 
 
 def missing_unpaid_period(request: TurnInput) -> bool:

@@ -366,6 +366,48 @@ class FinanceChatIntegrationTest {
     }
 
     @Test
+    void spacedYearAndMonthSurviveOverdueClarification() throws Exception {
+        var actor = login("ROLE-001");
+        String question = "查2025 年 3\u3000月逾期未缴人数";
+        var first = start(actor, question);
+        verify(runtime).start(argThat(launch -> first.equals(launch.turnId()) && question.equals(launch.question())));
+        when(runtime.poll(first)).thenReturn(new Progress(first, "CLARIFY", List.of(), 1,
+                null, null, null, Clarification.overdue(List.of("15", "30"))));
+        assertEquals("minArrearsDays", read(actor, first, 200).path("clarification").path("field").asString());
+        postTurn(actor, UUID.randomUUID(), ask(Map.of(
+                "conversationId", first, "sourceTurnId", first, "clarificationAnswer", "30天")), 202);
+        verify(runtime).start(argThat(launch -> "查2025-03的至少逾期30天的未缴物业费".equals(launch.question())));
+    }
+
+    @Test
+    void typedSpacedMonthAnswerPreservesStrictOverdueThreshold() throws Exception {
+        var actor = login("ROLE-003");
+        var first = start(actor, "查逾期超过30天的未缴人数");
+        when(runtime.poll(first)).thenReturn(new Progress(first, "CLARIFY", List.of(), 1,
+                null, null, null, Clarification.period(List.of("2026-03"))));
+        assertEquals("period", read(actor, first, 200).path("clarification").path("field").asString());
+        postTurn(actor, UUID.randomUUID(), ask(Map.of(
+                "conversationId", first, "sourceTurnId", first, "clarificationAnswer", "2026 年 3 月")), 202);
+        verify(runtime).start(argThat(launch -> "查2026-03的至少逾期31天的未缴物业费".equals(launch.question())));
+    }
+
+    @Test
+    void spacedExplicitMonthDoesNotSelectPriorMonthFilters() throws Exception {
+        var actor = login("ROLE-001");
+        var april = start(actor, "查2026-04未缴物业费");
+        tools.read(StaffToolCatalog.UNPAID, "agent-runtime",
+                envelope(actor, april, Map.of("period", "2026-04")));
+        finish(actor, april, StaffToolCatalog.UNPAID);
+
+        String question = "现在 3 月还欠多少物业费";
+        var march = follow(actor, april, april, question);
+        verify(runtime).start(argThat(launch -> march.equals(launch.turnId())
+                && question.equals(launch.question())
+                && launch.conversationContext() != null
+                && launch.conversationContext().sourceIndex() == null));
+    }
+
+    @Test
     void overdueAnswerAfterUnpaidStepKeepsTheCollectionLookupIntent() throws Exception {
         var actor = login("ROLE-003");
         var first = start(actor, "查2026-03未缴物业费，然后看超期账单的催缴任务");

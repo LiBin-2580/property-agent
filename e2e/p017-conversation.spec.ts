@@ -54,6 +54,14 @@ async function ask(page: Page, question: string) {
   await page.getByRole('button',{name:'发送',exact:true}).click()
 }
 
+test('实收示例填入按收款登记日期汇总全部费种的问题', async ({ page }) => {
+  const app = await simulatedChat(page)
+  await page.getByRole('button', { name: /实收统计/ }).click()
+  await expect(page.getByRole('textbox', { name: '问题', exact: true }))
+    .toHaveValue('按收款登记日期，3 月全部费种实收多少？')
+  expect(app.posts).toHaveLength(0)
+})
+
 test('首问受理才建会话，续问携带原轮，刷新回读且浏览器只保存定位', async ({page})=>{
   const app=await simulatedChat(page)
   expect(app.posts).toHaveLength(0)
