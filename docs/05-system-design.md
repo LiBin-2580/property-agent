@@ -55,7 +55,7 @@ related_documents:
 2. V1 面向一个 200—500 户小区、1000 名业主联系人和 20 个内部账号；比赛后继续产品化。
 3. 系统采用多租户逻辑底座，V1 每个 Tenant 最多一个有效 Community，不提供多小区产品入口。
 4. 所有人工、后台任务和 Agent 工具必须遵守相同的权限、状态机、不变量、幂等和审计规则。
-5. Agent 使用DeepSeek（默认 `deepseek-flash`），业务模块只能通过统一 Model Gateway 和 Agent Orchestrator 调用模型。
+5. Agent 使用DeepSeek（当前部署 `deepseek-flash`，网关地址与模型名称由本地环境配置提供），业务模块只能通过统一 Model Gateway 和 Agent Orchestrator 调用模型。
 6. Agent 写操作执行 `L1 自动执行 / L2 人工审批 / L3 人工处理` 风险门禁。
 7. 模型或 Agent 不可用时，核心人工业务必须继续可用。
 8. 2026 年 9 月 5 日前完成比赛交付，开发团队为两人，不允许用不必要的分布式复杂度换“架构看起来高级”。
@@ -597,6 +597,8 @@ Model Gateway 位于 Python Agent Runtime，是唯一模型出口，封装DeepSe
 - 只对未产生业务副作用的模型请求重试。
 
 V1 经 DeepSeek 的 OpenAI-compatible Chat Completions 获取非流式结构化响应，完成分类与计划。所有 JSON 输出仍须本地 Schema、枚举、长度和权限校验；普通回答是否启用流式输出另行评估。
+
+模型配置分层与就绪检查：进程环境只负责网关地址、密钥和默认模型；`config/model_catalog.json` 负责型号能力；小区设置负责各小区主模型。Runtime 启动时生成本地只读就绪快照，覆盖 Checkpoint 存储、目录匹配、型号状态、密钥是否存在和部署指纹，不调用供应商、不消耗 token。`GET /livez` 仅报告进程存活；`GET /healthz` 保持 Checkpoint 存储语义；`GET /readyz` 聚合两者，任一不可用返回 503，并以稳定失败码区分缺失地址、缺失模型、密钥缺失、目录不可用、型号撤销/非 ACTIVE 和部署身份未配置。管理端只经 Java 聚合并读取该快照，只显示网关主机名和密钥是否存在，不返回密钥或完整网关地址。配置不可用时新模型轮次继续返回 `MODEL_UNAVAILABLE`，不自动切换供应商或型号。`P017_UNIFIED_GATEWAY_ENABLED=false` 属紧急回退：`/readyz` 不因此阻断，管理端卡片显示“统一网关已关闭”。
 
 ### 13.2 Agent Orchestrator
 

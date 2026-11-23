@@ -1,7 +1,7 @@
 ---
 title: 当前项目状态
 status: Active
-version: 1.131.221
+version: 1.131.222
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -27,6 +27,7 @@ related_documents:
 - **前置交付**：P016 B05 Phase 5 的 `27.c` 人工新建催缴任务已完成 Coding Readiness、Active 文档传播（PRD FR-COL-001 增补与 AC-054、Domain STATE-COL-001、Product Design PAGE-COL-001、OpenAPI、Quality、Traceability）、Migration V32、Java API、Vue 页面、自动化验证、独立 Review（1 Major + 7 Minor 全部处置，差量复审 PASS，Blocking/Major=0）与负责人 2026-10-18 功能/视觉验收（PASS）。合并前 `npm run verify`（Java 1066/1066、Web 51 文件 357/357、小程序 38 通过/4 项既有跳过、Python 130/130、迁移至 V32）、`verify:security` 与 27.c E2E 7/7 通过；PR #70 经远端 CI（统一验证 12m38s、安全扫描 23s）后已合并至 main（merge `29f1955`）。**27.c 已关闭，B05 Phase 5 正式关闭**；Phase 6 已于 2026-11-14 正式关闭（27.d/27.d-S1 经 PR #72 合并），详见上项。证据见 [P016 Roadmap](plans/completed/P016-admin-api-implementation-roadmap.md)、[27.c 实施 Review](reviews/P016-B05-27c/implementation-review.md) 与 [验收清单](reviews/P016-B05-27c/page-acceptance-checklist.md)。上一子项 `27.b` 已通过 PR #69 合并（merge `87d4a33`）；16.c 已合并且 Phase 4 已关闭；15.b 人工沟通摘要由 14.f 的摘要级方案承接。
 - **业务进度**：M1～M7 及 P009/P010/P011、P014 已归档；P016 B01～B05 已关闭，B06/B07 已随 PR #79 合入 `main`（`a311a98`）。B05 Phase 7～9 四项经 PR #78 合入 `main`（`0d333a5`），2026-11-16 依据工程验收证据及用户确认按现有模板与调价审批口径收口，见 [统一验收清单](reviews/P016-B05-31-29-16d-14f/page-acceptance-checklist.md)。B02/B04 于 2026-10-13 经核验并按负责人本轮指令收口；Deferred 不计交付，C05 页面功能验收未单独记录的限制保留。
 - **B06 已按确认范围随 PR #79 合入 main**。已完成 Runtime 运维概览及阈值告警（`08.b`）、审批筛选与动态（`09.b`）、只读策略及审批规则（`08.d/25.b/26`）、按任务权限查看 Runtime 状态及时间戳（`24.b`）。`08.c` 原 Run 续跑延期，保留既有失败任务重试。Runtime 原始日志及完整快照留至后续范围。见 [P016 Roadmap](plans/completed/P016-admin-api-implementation-roadmap.md#batch-b06--agent-运维与-l2-审批)。
+- **P017 模型配置就绪 Phase 1（2026-11-23）**：按 Spec A 仅实施 P0，新增 Runtime `/readyz`（本地预检、零供应商调用）、Java 只读聚合端点和模型设置页只读卡片；Phase 2（catalog purposes/pricing/digest）与 Phase 3 未实施。自动化与未执行项见 [P017 计划](plans/active/P017-unified-model-gateway.md)。负责人手工验收、真实 DeepSeek 调用和完整 `npm run verify` 尚未执行。
 - **当前阻塞与下一步**：见下两节；P012/P013/P015/P016 已于 2026-11-19 经负责人确认收口归档，遗留项延期、不计交付。
 - **负责人**：李彬负责产品/架构/最终验收；曾旭辉负责纵向功能及独立 Review。具体任务归属见现有计划。
 
@@ -45,6 +46,7 @@ P012/P013 相关未关闭事项（三端收口范围、正式微信录屏、ADR-
 1. P012/P013/P015/P016 已归档；延期项（三端范围、正式录屏、ADR-017 采用、PR #73 候选、`08.c` 原 Run 续跑、Runtime 原始日志与完整快照等）不计交付，重启须新建任务并重新确认授权。
 2. 自然到期样本具备后补人工复验、录屏索引和签字；人工证据完成后安排 M9 容量、性能、eval、恢复演练与交付包。
 3. [T04.1 三期实施](plans/active/p017-t041-full-delivery.md)在独立本地工作树交付。合成数据授权与原设计见 [T04.1 Spec](plans/active/P017-T04.1-chat-optimization-spec.md)。逐期验证、独立复核和最终门禁按实施计划记录。
+4. 模型配置就绪 Phase 1 待负责人手工验收（模型设置页只读卡片与启动脚本降级提示）；确认后再评估 Phase 2（catalog purposes/pricing/digest）。
 
 ## 活跃计划
 

@@ -33,6 +33,7 @@ from agents.staffassistant.queryloop.demo import (
     incomplete_collection_query,
     is_month_request,
     needs_narrower_bill_set,
+    non_query_guidance,
     recent_months,
     required_clarification,
     scoped_decision,
@@ -197,6 +198,7 @@ class Nodes:
         if run.request.demo_mode and not run.request.clarifyEnabled:
             if self._guide_without_card(run):
                 return {"decision": None}
+        tool_rejected = False
         for attempt in range(2):
             if not run.running:
                 return {"decision": None}
@@ -247,6 +249,12 @@ class Nodes:
                     clarify_enabled=run.request.clarifyEnabled,
                 )
             accepted, tool = self._apply_decision(run, decision)
+            if (
+                not accepted
+                and isinstance(decision, ToolDecision)
+                and required_clarification(run.request) is not None
+            ):
+                tool_rejected = True
             if len(run.model_call_records) > prior_records:
                 record = run.model_call_records[-1]
                 kind: DecisionKind | None = decision.action if decision else None
@@ -260,6 +268,17 @@ class Nodes:
                 run.model_call_records[-1] = ModelCallRecord.model_validate(fields)
             if accepted:
                 return {"decision": tool}
+        if run.request.demo_mode and not run.observations:
+            field = required_clarification(run.request)
+            if tool_rejected and field is not None and run.request.clarifyEnabled:
+                options = ["15", "30"] if field == "minArrearsDays" else recent_months(
+                    run.request.asOfDate
+                )
+                run.clarify(field, options)
+                return {"decision": None}
+            if (guidance := non_query_guidance(run)) is not None:
+                run.finish(guidance)
+                return {"decision": None}
         run.fail("INVALID_MODEL_OUTPUT", "本轮未能确认模型输出，请重试。")
         return {"decision": None}
 

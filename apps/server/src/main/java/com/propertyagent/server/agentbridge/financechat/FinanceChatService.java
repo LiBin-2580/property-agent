@@ -1314,20 +1314,33 @@ public class FinanceChatService {
             case "CLARIFY" -> "请明确原查询的条件。";
             case "CANCELLED" -> "本轮查询已停止。";
             case "SUCCEEDED" -> "该轮已完成。可重新提问以获取最新明细。";
-            default -> {
-                String reason =
-                        switch (Objects.toString(row.failure(), "")) {
-                            case "RUNTIME_TIMEOUT", "TURN_TIMEOUT" -> "查询运行超时。";
-                            case "MODEL_BUDGET", "INVALID_DECISION" -> "本轮未能完成模型解析。";
-                            case "DEPLOYMENT_CHANGED" -> "当前部署已变更，请管理员重新验证所选型号。";
-                            case "TOOL_FAILURES", "INCOMPLETE_QUERY", "NO_QUERY_RESULT" ->
-                                    "部分业务信息未能查实，请核对查询步骤。";
-                            case "SOURCE_UNAVAILABLE" -> "请选择一次账单编号完整的未缴查询，再查看这些账单的催缴。";
-                            case "ACCESS_CHANGED" -> "查询权限已变更。";
-                            default -> "查询未完成，请核对已完成步骤。";
-                        };
-                yield reason + (row.canRetry() ? "可按原问题重试。" : "如仍需查询，请重新提问。");
-            }
+            default -> failureReason(row.failure())
+                    + (row.canRetry() ? "可按原问题重试。" : "如仍需查询，请重新提问。");
+        };
+    }
+
+    static String failureReason(String failure) {
+        return switch (Objects.toString(failure, "")) {
+            case "RUNTIME_TIMEOUT", "TURN_TIMEOUT", "TIMEOUT" -> "查询运行超时。";
+            case "MODEL_BUDGET" -> "已达到本轮模型调用上限，请重新提问。";
+            case "INVALID_MODEL_OUTPUT", "INVALID_DECISION" ->
+                    "本轮未能确认模型输出，请重试。";
+            case "DEPLOYMENT_CHANGED" -> "当前部署已变更，请管理员重新验证所选型号。";
+            case "MODEL_UNAVAILABLE", "MODEL_NOT_FOUND", "MODEL_DISABLED" ->
+                    "当前模型服务不可用，请检查模型设置后重试。";
+            case "POLICY_DENIED", "PROVIDER_AUTH", "AUTHENTICATION" ->
+                    "模型服务未授权，请管理员检查密钥或型号权限。";
+            case "INVALID_REQUEST" -> "当前模型不支持所需的查询能力，请检查型号设置。";
+            case "RATE_LIMITED", "QUOTA_EXCEEDED" -> "查询额度暂时用完，请稍后再试。";
+            case "TOOL_FAILURES", "INCOMPLETE_QUERY", "NO_QUERY_RESULT" ->
+                    "部分业务信息未能查实，请核对查询步骤。";
+            case "SOURCE_UNAVAILABLE" -> "请选择一次账单编号完整的未缴查询，再查看这些账单的催缴。";
+            case "ACCESS_CHANGED" -> "查询权限已变更。";
+            case "RESULT_UNKNOWN" -> "本轮结果尚未确认，请重新查询。";
+            case "PERMISSION_UNAVAILABLE", "QUERY_LOOP_FAILED", "INVALID_PROGRESS",
+                    "RUNTIME_UNAVAILABLE", "PROVIDER_ERROR", "CIRCUIT_OPEN" ->
+                    "查询服务暂时不可用，请稍后重试。";
+            default -> "查询未完成，请核对已完成步骤。";
         };
     }
 

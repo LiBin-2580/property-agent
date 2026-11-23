@@ -53,7 +53,7 @@ if (-not $env:JAVA_TOOL_API_BASE_URL) { $env:JAVA_TOOL_API_BASE_URL = "http://12
 $env:MINIO_ACCESS_KEY = "minioadmin"
 $env:MINIO_SECRET_KEY = "minioadmin"
 
-# 让 Runtime 解析 DeepSeek 默认值，并保留进程中已注入的网关配置。
+# 模型网关地址、模型名称和密钥只从本地 .env / 进程环境读取，不在脚本里写默认值。
 $modelGatewayKeys = @("DEEPSEEK_API_KEY", "MODEL_GATEWAY_API_KEY", "MODEL_GATEWAY_BASE_URL", "MODEL_GATEWAY_MODEL")
 $envFile = Join-Path $Root ".env"
 if (Test-Path $envFile) {
@@ -66,6 +66,14 @@ if (Test-Path $envFile) {
             }
         }
     }
+}
+foreach ($name in @("MODEL_GATEWAY_BASE_URL", "MODEL_GATEWAY_MODEL")) {
+    if (-not [Environment]::GetEnvironmentVariable($name)) {
+        throw "缺少 $name：请在本地 .env 中配置（不要提交）。"
+    }
+}
+if (-not $env:DEEPSEEK_API_KEY -and -not $env:MODEL_GATEWAY_API_KEY) {
+    throw "缺少模型密钥：请在本地 .env 中配置 DEEPSEEK_API_KEY 或 MODEL_GATEWAY_API_KEY（不要提交）。"
 }
 
 # ---- 探测 JDK 17（JAVA_HOME 无效或不是 17 时）----
@@ -132,6 +140,37 @@ function Test-ServiceHealth([string]$Uri, [string]$ExpectedStatus) {
     } catch { return $false }
 }
 
+# 读取 /readyz，无论 200 还是 503 都返回状态码和 JSON，便于报告模型失败码。
+function Get-RuntimeReadiness {
+    try {
+        if (-not $script:ReadyClient) {
+            Add-Type -AssemblyName System.Net.Http -ErrorAction SilentlyContinue | Out-Null
+            $script:ReadyClient = New-Object System.Net.Http.HttpClient
+            $script:ReadyClient.Timeout = [TimeSpan]::FromSeconds(2)
+        }
+        $uri = "http://127.0.0.1:$env:AGENT_RUNTIME_PORT/readyz"
+        $response = $script:ReadyClient.GetAsync($uri).GetAwaiter().GetResult()
+        try {
+            $content = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+            $payload = $null
+            try { $payload = $content | ConvertFrom-Json } catch { }
+            return [pscustomobject]@{ StatusCode = [int]$response.StatusCode; Body = $payload }
+        } finally {
+            $response.Dispose()
+        }
+    } catch {
+        return [pscustomobject]@{ StatusCode = 0; Body = $null }
+    }
+}
+
+function Get-RuntimeFailureCode($Readiness) {
+    if ($Readiness.Body -and $Readiness.Body.model -and $Readiness.Body.model.failureCode) {
+        return $Readiness.Body.model.failureCode
+    }
+    if ($Readiness.StatusCode -eq 0) { return "RUNTIME_UNREACHABLE" }
+    return "RUNTIME_NOT_READY"
+}
+
 function Assert-ServicesReady([bool]$RuntimeReady, [bool]$JavaReady) {
     if (-not ($RuntimeReady -and $JavaReady)) {
         throw "后端未就绪，请检查服务错误日志。"
@@ -160,10 +199,13 @@ function Show-Status {
     $pg    = Test-PortOpen $env:POSTGRES_PORT
     $java  = Test-ServiceHealth "http://127.0.0.1:$env:SERVER_PORT/actuator/health" "UP"
     $py    = Test-ServiceHealth "http://127.0.0.1:$env:AGENT_RUNTIME_PORT/healthz" "ok"
+    $ready = Get-RuntimeReadiness
+    $model = if ($ready.StatusCode -eq 200) { "OK" } elseif ($ready.StatusCode -eq 0) { "DOWN" } else { "DEGRADED ($(Get-RuntimeFailureCode $ready))" }
     Write-Host "=== 服务状态 ==="
     Write-Host ("PostgreSQL  {0}:5432   {1}" -f $env:POSTGRES_HOST, $(if ($pg) { "UP" } else { "DOWN" }))
     Write-Host ("Java API    :{0}        {1}" -f $env:SERVER_PORT, $(if ($java) { "UP" } else { "DOWN" }))
     Write-Host ("AgentRuntime:{0}        {1}" -f $env:AGENT_RUNTIME_PORT, $(if ($py) { "UP" } else { "DOWN" }))
+    Write-Host ("Model config:{0}        {1}" -f $env:AGENT_RUNTIME_PORT, $model)
 }
 
 # ---- 主流程 ----
@@ -252,15 +294,21 @@ Write-Host "  日志: $javaLog"
 Write-Host "==> 等待服务健康检查" -ForegroundColor Cyan
 $deadline = (Get-Date).AddSeconds(150)
 $pyOk = $javaOk = $false
+$ready = $null
 while ((Get-Date) -lt $deadline) {
     $pyOk = Test-ServiceHealth "http://127.0.0.1:$env:AGENT_RUNTIME_PORT/healthz" "ok"
     $javaOk = Test-ServiceHealth "http://127.0.0.1:$env:SERVER_PORT/actuator/health" "UP"
-    if ($pyOk -and $javaOk) { break }
+    $ready = Get-RuntimeReadiness
+    if ($pyOk -and $javaOk -and $ready.StatusCode -eq 200) { break }
     Start-Sleep -Seconds 5
 }
 
 Show-Status
 $pyOk = Test-ServiceHealth "http://127.0.0.1:$env:AGENT_RUNTIME_PORT/healthz" "ok"
 $javaOk = Test-ServiceHealth "http://127.0.0.1:$env:SERVER_PORT/actuator/health" "UP"
+$ready = Get-RuntimeReadiness
 Assert-ServicesReady $pyOk $javaOk
+if ($ready.StatusCode -ne 200) {
+    throw "模型配置不可用（$(Get-RuntimeFailureCode $ready)）。请检查本地 .env 与 Runtime 日志 $LogDir\agent-runtime.log(.err)。"
+}
 Write-Host "全部就绪。停止: .\start-dev.ps1 -Stop | 状态: .\start-dev.ps1 -Status" -ForegroundColor Cyan

@@ -1,13 +1,13 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.85
+  version: 1.1.86
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-11-22
+  last_updated: 2026-11-23
   last_reviewed: 2026-10-04
   source_of_truth_for:
     - HTTP API 字段与协议
@@ -1323,6 +1323,30 @@ paths:
           $ref: '#/components/responses/ProblemResponse'
         '503':
           $ref: '#/components/responses/InfrastructureUnavailableResponse'
+  /staff-assistant/admin/model-runtime:
+    get:
+      operationId: getAssistantModelRuntimeStatus
+      summary: 读取 Runtime 本地模型配置就绪状态
+      description: 只读聚合，不发起供应商调用；不返回密钥、完整网关地址或请求正文。
+      tags:
+      - staff-assistant
+      x-roles:
+      - ROLE-001
+      security:
+      - sessionAuth: []
+      parameters:
+      - $ref: '#/components/parameters/ExpectedOverviewScope'
+      responses:
+        '200':
+          description: 读取完成；Runtime 不可达时 availability 为 UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelRuntimeStatus'
+        '401':
+          $ref: '#/components/responses/ProblemResponse'
+        '403':
+          $ref: '#/components/responses/ProblemResponse'
   /staff-assistant/turns:
     post:
       operationId: createAssistantModelTurn
@@ -7466,6 +7490,98 @@ components:
         sessionContext:
           type: string
           minLength: 1
+    AssistantModelRuntimeStatus:
+      type: object
+      additionalProperties: false
+      required:
+      - availability
+      - status
+      - checkpoint
+      - checkedAt
+      - model
+      properties:
+        availability:
+          type: string
+          enum:
+          - AVAILABLE
+          - UNAVAILABLE
+          description: Java 是否成功读取 Runtime 的本地就绪快照。
+        status:
+          type: string
+          enum:
+          - ok
+          - degraded
+        checkpoint:
+          type: string
+          enum:
+          - ok
+          - unavailable
+        checkedAt:
+          type: string
+          format: date-time
+        model:
+          $ref: '#/components/schemas/AssistantModelRuntimeModel'
+    AssistantModelRuntimeModel:
+      type: object
+      additionalProperties: false
+      required:
+      - configuredModel
+      - catalogMatch
+      - state
+      - supportsTools
+      - maxOutputTokens
+      - deploymentFingerprint
+      - keyConfigured
+      - gatewayHost
+      - gatewayEnabled
+      - failureCode
+      properties:
+        configuredModel:
+          type:
+          - string
+          - 'null'
+          maxLength: 80
+          description: Runtime 进程配置的模型名称；不包含密钥。
+        catalogMatch:
+          type: boolean
+        state:
+          type:
+          - string
+          - 'null'
+          description: ACTIVE、DRAINING、REVOKED 或未匹配目录时的 null。
+        supportsTools:
+          type: boolean
+        maxOutputTokens:
+          type:
+          - integer
+          - 'null'
+          format: int32
+          minimum: 1
+        deploymentFingerprint:
+          type:
+          - string
+          - 'null'
+          minLength: 64
+          maxLength: 64
+          pattern: ^[a-f0-9]{64}$
+        keyConfigured:
+          type: boolean
+          description: 仅表示密钥是否存在，永远不返回值。
+        gatewayHost:
+          type:
+          - string
+          - 'null'
+          maxLength: 253
+          description: 仅主机名，不含协议、路径、查询或 userinfo。
+        gatewayEnabled:
+          type: boolean
+          description: 统一模型网关是否启用；紧急回退关闭时不阻断 /readyz。
+        failureCode:
+          type:
+          - string
+          - 'null'
+          maxLength: 64
+          pattern: ^[A-Z][A-Z0-9_]{0,63}$
     AssistantModelChange:
       type: object
       additionalProperties: false

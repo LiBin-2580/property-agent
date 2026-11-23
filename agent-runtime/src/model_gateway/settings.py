@@ -8,9 +8,6 @@ from dataclasses import dataclass, field
 
 import httpx
 
-from model_gateway.schemas import DEFAULT_MODEL
-
-DEFAULT_BASE_URL = "https://api.deepseek.com"
 _DEEPSEEK_MODEL = re.compile(r"(?:deepseek(?:-ai)?/)?deepseek-[a-z0-9][a-z0-9._-]*", re.I)
 _RETIRED_DOMAINS = ("xiaomimimo.com", "mimo.xiaomi.com", "mimo.mi.com")
 
@@ -44,9 +41,13 @@ class ModelGatewaySettings:
 
     @classmethod
     def from_env(cls) -> ModelGatewaySettings:
-        base_url = (os.environ.get("MODEL_GATEWAY_BASE_URL", "").strip() or DEFAULT_BASE_URL)
+        base_url = os.environ.get("MODEL_GATEWAY_BASE_URL", "").strip()
+        if not base_url:
+            raise ValueError("MODEL_GATEWAY_BASE_URL must be configured")
         base_url = base_url.rstrip("/")
-        model = os.environ.get("MODEL_GATEWAY_MODEL", "").strip() or DEFAULT_MODEL
+        model = os.environ.get("MODEL_GATEWAY_MODEL", "").strip()
+        if not model:
+            raise ValueError("MODEL_GATEWAY_MODEL must be configured")
         endpoint = validated_endpoint(base_url, model)
         official_key = os.environ.get("DEEPSEEK_API_KEY", "").strip() or None
         if endpoint.host.rstrip(".").lower() == "api.deepseek.com":

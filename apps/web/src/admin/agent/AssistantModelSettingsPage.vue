@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
-  createAssistantModelTurn, findAssistantModelTurnReceipt, getAssistantModelSetting, getAssistantModelTurn,
-  updateAssistantModelSetting, type AssistantModelSetting, type AssistantModelTurn,
+  createAssistantModelTurn, findAssistantModelTurnReceipt, getAssistantModelRuntimeStatus,
+  getAssistantModelSetting, getAssistantModelTurn, updateAssistantModelSetting,
+  type AssistantModelRuntimeStatus, type AssistantModelSetting, type AssistantModelTurn,
 } from '@property-agent/api-client'
 import { useAuthStore } from '@/stores/auth'
 import { errorMessage, hasProblemCode, problemStatus, requireApiData } from '@/shared/api/errors'
@@ -58,6 +59,57 @@ const proofExpiresText = computed(() => {
 const selectedDisplayName = computed(() =>
   setting.value?.allowedModels.find(m => m.modelId === selected.value)?.displayName || selected.value,
 )
+
+const runtimeStatus = ref<AssistantModelRuntimeStatus>()
+const runtimeFailure = ref('')
+const runtimeLoading = ref(false)
+const checkedAtFormatter = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+})
+const runtimeCheckedAt = computed(() => {
+  const raw = runtimeStatus.value?.checkedAt
+  if (!raw) return '尚未预检'
+  const parsed = new Date(raw)
+  return Number.isNaN(parsed.getTime()) ? '尚未预检' : checkedAtFormatter.format(parsed)
+})
+const runtimeGatewayEnabled = computed(() => runtimeStatus.value?.model.gatewayEnabled !== false)
+const runtimeStateText = computed(() => {
+  if (!runtimeStatus.value) return '未知'
+  if (runtimeStatus.value.availability === 'UNAVAILABLE') return '读取失败'
+  if (!runtimeGatewayEnabled.value) return '统一网关已关闭'
+  return runtimeStatus.value.status === 'ok' ? '模型配置正常' : '模型配置降级'
+})
+const runtimeTone = computed(() => {
+  if (!runtimeStatus.value || runtimeStatus.value.availability === 'UNAVAILABLE') return 'is-danger'
+  if (!runtimeGatewayEnabled.value) return 'is-warning'
+  return runtimeStatus.value.status === 'ok' ? 'is-success' : 'is-warning'
+})
+const runtimeFailureHints: Record<string, string> = {
+  MISSING_BASE_URL: '在 Runtime 运行环境配置 MODEL_GATEWAY_BASE_URL。',
+  MISSING_MODEL: '在 Runtime 运行环境配置 MODEL_GATEWAY_MODEL。',
+  INVALID_MODEL_CONFIGURATION: '检查网关地址、模型名称和密钥是否匹配。',
+  GATEWAY_DISABLED: '统一模型网关已关闭；确认 P017_UNIFIED_GATEWAY_ENABLED。',
+  CATALOG_UNAVAILABLE: '检查 config/model_catalog.json 是否可读且格式正确。',
+  MODEL_NOT_IN_CATALOG: '将当前模型加入模型目录，或切换为目录中的 ACTIVE 型号。',
+  MODEL_REVOKED: '当前型号已撤销；切换到目录中的 ACTIVE 型号。',
+  MODEL_NOT_ACTIVE: '当前型号不在 ACTIVE 状态；切换到可用型号。',
+  MISSING_API_KEY: '在运行环境配置模型密钥（不要提交到仓库）。',
+  MISSING_DEPLOYMENT_KEY: '配置正式服务认证密钥；开发占位密钥不生成部署指纹。',
+  PROFILE_UNAVAILABLE: '检查模型目录、网关地址和部署指纹配置。',
+  RUNTIME_UNAVAILABLE: '检查 Agent Runtime 是否运行，以及 agent-runtime.url 是否正确。',
+  RUNTIME_STATUS_INVALID: 'Runtime 返回的状态格式不合法，请检查版本是否一致。',
+  RUNTIME_ENDPOINT_INVALID: '检查 agent-runtime.url 是否为合法的 http(s) 地址。',
+  READINESS_UNAVAILABLE: 'Runtime 尚未完成启动预检，请稍后刷新。',
+}
+const runtimeFailureHint = computed(() => {
+  const code = runtimeStatus.value?.model.failureCode
+  return code ? runtimeFailureHints[code] ?? '请检查 Runtime 模型配置和日志。' : ''
+})
 
 const billingBenchmarkMap = new Map(billingEvidence.models.map(item => [item.modelId, item]))
 const selectionLocked = computed(() => busy.value || hasActiveTask.value || !!pending.value || !(setting.value?.allowedModels.length))
@@ -161,6 +213,25 @@ function invalidate() {
   selected.value = ''
   failure.value = ''
   notice.value = ''
+  runtimeStatus.value = undefined
+  runtimeFailure.value = ''
+  runtimeLoading.value = false
+}
+
+async function loadRuntime(current: number) {
+  runtimeLoading.value = true
+  runtimeFailure.value = ''
+  try {
+    const data = requireApiData(await getAssistantModelRuntimeStatus({
+      ...options(),
+      headers: { 'X-Expected-Overview-Scope': scope.value },
+    }), '读取运行时模型状态失败')
+    if (current === generation) runtimeStatus.value = data
+  } catch (err) {
+    if (current === generation) runtimeFailure.value = errorMessage(err, '暂时无法读取运行时模型状态')
+  } finally {
+    if (current === generation) runtimeLoading.value = false
+  }
 }
 
 function options() {
@@ -182,6 +253,7 @@ async function load(message = '') {
     }
     identity = data.sessionContext
     setting.value = data
+    void loadRuntime(current)
     receiptLookup.value = 'idle'
     const saved = savedReceipt(scope.value, false)
     if (saved && !pending.value && !task.value) {
@@ -594,6 +666,43 @@ onUnmounted(() => {
             <span v-if="task.status === 'QUEUED' || task.status === 'RUNNING'" class="pulse-dot" aria-hidden="true" />
             <span>{{ statusText[task.status] }} · {{ task.modelId }} · 版本 {{ task.modelConfigRevision }}<span v-if="task.status === 'FAILED'"> · {{ assistantFailure(task.failureReason) }}</span></span>
           </p>
+        </section>
+
+        <!-- Card 3b: Runtime model readiness (read-only) -->
+        <section class="settings-card" aria-labelledby="runtime-readiness-heading">
+          <div class="card-header">
+            <h2 id="runtime-readiness-heading">运行时模型配置</h2>
+            <p class="version-meta">只读 · 不发包、不消耗 token</p>
+          </div>
+
+          <div v-if="runtimeLoading && !runtimeStatus" class="runtime-placeholder" role="status">
+            <span class="pulse-dot" aria-hidden="true" />
+            <span>正在读取 Runtime 状态…</span>
+          </div>
+          <p v-else-if="runtimeFailure" class="inline-callout is-warning" role="status">
+            <span>{{ runtimeFailure }}</span>
+          </p>
+          <template v-else-if="runtimeStatus">
+            <div class="runtime-status-line">
+              <span class="choice-pill" :class="runtimeTone">{{ runtimeStateText }}</span>
+              <span class="version-meta">预检 {{ runtimeCheckedAt }}</span>
+            </div>
+            <dl class="runtime-grid">
+              <div><dt>统一网关</dt><dd>{{ runtimeStatus.model.gatewayEnabled === false ? '已关闭' : '已开启' }}</dd></div>
+              <div><dt>网关主机</dt><dd>{{ runtimeStatus.model.gatewayHost || '未配置' }}</dd></div>
+              <div><dt>当前模型</dt><dd>{{ runtimeStatus.model.configuredModel || '未配置' }}</dd></div>
+              <div><dt>目录匹配</dt><dd>{{ runtimeStatus.model.catalogMatch ? '已匹配' : '未匹配' }}</dd></div>
+              <div><dt>型号状态</dt><dd>{{ runtimeStatus.model.state || '不可用' }}</dd></div>
+              <div><dt>工具能力</dt><dd>{{ runtimeStatus.model.supportsTools ? '支持' : '不支持' }}</dd></div>
+              <div><dt>最大输出</dt><dd>{{ runtimeStatus.model.maxOutputTokens ?? '未知' }}</dd></div>
+              <div><dt>模型密钥</dt><dd>{{ runtimeStatus.model.keyConfigured ? '已配置' : '未配置' }}</dd></div>
+              <div><dt>部署指纹</dt><dd class="fingerprint">{{ runtimeStatus.model.deploymentFingerprint || '未生成' }}</dd></div>
+            </dl>
+            <p v-if="runtimeStatus.model.failureCode" class="inline-callout is-warning" role="status">
+              <span><strong>{{ runtimeStatus.model.failureCode }}</strong> · {{ runtimeFailureHint }}</span>
+            </p>
+          </template>
+          <p v-else class="muted">运行时状态尚未就绪，请刷新。</p>
         </section>
 
         <!-- Card 4: Evaluation Comparison -->
@@ -1173,6 +1282,71 @@ h2::before {
   border-color: transparent;
   background: var(--color-ai-50);
   color: var(--color-ai-600);
+}
+
+.choice-pill.is-success {
+  border-color: transparent;
+  background: var(--color-success-soft);
+  color: var(--color-success-text);
+}
+
+.choice-pill.is-warning {
+  border-color: transparent;
+  background: var(--color-warning-soft);
+  color: var(--color-warning-text);
+}
+
+.choice-pill.is-danger {
+  border-color: transparent;
+  background: var(--color-danger-soft);
+  color: var(--color-danger-text);
+}
+
+.runtime-status-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-2);
+  margin-bottom: var(--spacing-3);
+  flex-wrap: wrap;
+}
+
+.runtime-status-line .version-meta {
+  margin: 0;
+}
+
+.runtime-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--spacing-2) var(--spacing-3);
+  margin: 0;
+}
+
+.runtime-grid dt {
+  margin: 0 0 2px;
+  font-size: 0.74rem;
+  color: var(--color-text-secondary);
+}
+
+.runtime-grid dd {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.runtime-grid .fingerprint {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.7rem;
+  line-height: 1.45;
+}
+
+.runtime-placeholder {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  color: var(--color-text-secondary);
+  font-size: 0.84rem;
 }
 
 .guardrail-list {

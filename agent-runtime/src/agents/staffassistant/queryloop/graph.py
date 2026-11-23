@@ -4,7 +4,7 @@ from collections.abc import Awaitable, Callable, Mapping
 
 from langgraph.graph import END, START, StateGraph
 
-from agents.staffassistant.queryloop.demo import unsupported_receipt_scope
+from agents.staffassistant.queryloop.demo import non_query_guidance, unsupported_receipt_scope
 from agents.staffassistant.queryloop.nodes import Executor, Gateway, Nodes, State
 from agents.staffassistant.queryloop.pricing import TokenPrice
 from agents.staffassistant.queryloop.state import Run
@@ -31,6 +31,11 @@ def build_query_loop_graph(
 
     async def execute(run: Run) -> None:
         if run.running and (guidance := unsupported_receipt_scope(run.request.question)):
+            run.finish(guidance)
+            return
+        if run.request.demo_mode and run.running and (
+            guidance := non_query_guidance(run, include_capability=False)
+        ):
             run.finish(guidance)
             return
         await nodes.summarize(run)

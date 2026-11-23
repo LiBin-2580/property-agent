@@ -62,6 +62,29 @@ _MONTH_REQUEST = re.compile(
     r"(?:哪个月(?:份)?|哪一?个?月份?|具体月份|具体账期|哪个账期|所查月份)"
     r"(?:份|或账期|的|未缴物业费|物业费|账单|呢|吗|是多少)*[？?。]?"
 )
+_QUERY_TOKEN = re.compile(
+    rf"{_PERIOD.pattern}|{_UNPAID_QUERY.pattern}|{_ARREARS.pattern}|{_RECEIPT.pattern}|"
+    r"催缴|物业费|账单|单据|单号|费种|费用|金额|多少钱|人数|多少人|户数|几户|几个|"
+    rf"欠|到期|{_OTHER_FEE.pattern}|{_DAY_COUNT.pattern}"
+)
+# A short reference to an already admitted turn may resolve a follow-up; never treat it as chatter.
+_FOLLOW_UP = re.compile(
+    r"还有|再(?:查|看|说|来|算)|继续|接着|然后|刚才|上次|上面|这些|那些|他们|她们|它|呢|那"
+)
+_SOCIAL_GREETING = re.compile(
+    r"(?:你好|您好|hi|hello|嗨|哈喽|在吗|在么|在嘛|早安|早上好|上午好|中午好|下午好|晚上好|晚安|早)"
+    r"(?:呀|啊|哦|哈|呢|啦)?",
+    re.IGNORECASE,
+)
+_SOCIAL_THANKS = re.compile(
+    r"(?:谢谢|多谢|感谢|辛苦了)(?:你|您)?(?:啦|了|哈|呀)?"
+)
+_SOCIAL_IDENTITY = re.compile(
+    r"(?:你是谁|你叫什么|你叫啥|你是什么|你是哪位|介绍一下你|你是干什么的)"
+)
+_SOCIAL_FAREWELL = re.compile(r"(?:再见|拜拜|bye|回头见|下次见)", re.IGNORECASE)
+_SOCIAL_ACK = re.compile(r"(?:好的|好|嗯|哦|ok|收到)", re.IGNORECASE)
+_CAPABILITY = re.compile(r"(?:请问)?(?:你能查什么|能查什么|你能做什么|可以查哪些业务)")
 
 
 def latest_source(request: TurnInput) -> HistoricalTurn | None:
@@ -149,10 +172,15 @@ def is_month_request(answer: str) -> bool:
     return _MONTH_REQUEST.fullmatch("".join(answer.split())) is not None
 
 
-def capability_answer(run: Run) -> str | None:
-    text = "".join(run.request.question.split()).strip("？?。！!")
-    if text.removeprefix("请问") not in {"你能查什么", "能查什么", "你能做什么", "可以查哪些业务"}:
-        return None
+def _normalized(question: str) -> str:
+    return "".join(question.split()).strip("。.!！?？~～,，;；:：")
+
+
+def _is_capability_question(question: str) -> bool:
+    return _CAPABILITY.fullmatch(_normalized(question).removeprefix("请问")) is not None
+
+
+def _capability_text(run: Run) -> str:
     labels = {
         _UNPAID: "未缴物业费",
         "fin.bills.collection_summary": "收款汇总",
@@ -164,6 +192,49 @@ def capability_answer(run: Run) -> str | None:
         if available
         else "当前账号暂无可用查询工具。"
     )
+
+
+def _guidance_text(run: Run) -> str:
+    capability = _capability_text(run)
+    return (
+        capability
+        if capability.endswith("查询工具。")
+        else capability + "请告诉我月份和查询条件。"
+    )
+
+
+def is_non_query_question(question: str) -> bool:
+    """True only when the text carries no query or admitted follow-up signal."""
+    text = _normalized(question)
+    return _QUERY_TOKEN.search(text) is None and _FOLLOW_UP.search(text) is None
+
+
+def non_query_guidance(run: Run, *, include_capability: bool = True) -> str | None:
+    """A deterministic, fact-free reply for chatter and unsupported topics.
+
+    The graph handles these before calling the model; the node fallback handles inputs that
+    still reach the loop. Model-generated text is never published through this path.
+    """
+    text = _normalized(run.request.question)
+    if _is_capability_question(text):
+        return _capability_text(run) if include_capability else None
+    if _SOCIAL_GREETING.fullmatch(text):
+        return "您好，我是物业工作对话助手。" + _guidance_text(run)
+    if _SOCIAL_THANKS.fullmatch(text):
+        return "不客气。如需继续查询，请告诉我月份和查询条件。"
+    if _SOCIAL_IDENTITY.fullmatch(text):
+        return "我是物业工作对话助手。" + _capability_text(run)
+    if _SOCIAL_FAREWELL.fullmatch(text):
+        return "再见。需要时随时找我查询物业费用。"
+    if _SOCIAL_ACK.fullmatch(text):
+        return "好的。如需查询，请告诉我月份和查询条件。"
+    if not is_non_query_question(run.request.question):
+        return None
+    return _guidance_text(run)
+
+
+def capability_answer(run: Run) -> str | None:
+    return _capability_text(run) if _is_capability_question(run.request.question) else None
 
 
 def recent_months(today: date) -> list[str]:

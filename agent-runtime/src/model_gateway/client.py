@@ -23,14 +23,13 @@ from model_gateway.contracts import Completion
 from model_gateway.observability import emit_call_observation
 from model_gateway.policy import CircuitBreaker, CircuitState, TokenBucket
 from model_gateway.schemas import (
-    DEFAULT_MODEL,
     ChatCompletionResponse,
     ErrorCategory,
     ModelCallObservation,
     StructuredRequest,
     UsageInfo,
 )
-from model_gateway.settings import DEFAULT_BASE_URL, validated_endpoint
+from model_gateway.settings import ModelGatewaySettings, validated_endpoint
 
 _DEFAULT_TIMEOUT_SECONDS = 15.0  # Agent Spec §5.1：单次请求超时 15 秒
 _MAX_RETRIES = 1  # Agent Spec §5.1：仅无副作用请求重试 1 次
@@ -100,9 +99,9 @@ class ModelGatewayClient:
         self,
         client: httpx.AsyncClient,
         *,
-        base_url: str = DEFAULT_BASE_URL,
+        base_url: str | None = None,
         api_key: str | None = None,
-        model: str = DEFAULT_MODEL,
+        model: str | None = None,
         timeout: float = _DEFAULT_TIMEOUT_SECONDS,
         max_retries: int = _MAX_RETRIES,
         rate_limit_capacity: int = 10,
@@ -110,11 +109,17 @@ class ModelGatewayClient:
         circuit_failure_threshold: int = 5,
         circuit_recovery_timeout: float = 30.0,
     ) -> None:
-        validated_endpoint(base_url, model)
+        resolved_base_url = base_url
+        resolved_model = model
+        if resolved_base_url is None or resolved_model is None:
+            settings = ModelGatewaySettings.from_env()
+            resolved_base_url = resolved_base_url or settings.base_url
+            resolved_model = resolved_model or settings.model
+        validated_endpoint(resolved_base_url, resolved_model)
         self._client = client
-        self._base_url = base_url.rstrip("/")
+        self._base_url = resolved_base_url.rstrip("/")
         self._api_key = api_key.strip() if api_key else None
-        self._model = model
+        self._model = resolved_model
         self._timeout = timeout
         self._max_retries = max_retries
 

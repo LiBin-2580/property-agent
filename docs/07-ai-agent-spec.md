@@ -80,13 +80,14 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN → SUCCEEDED | FAILED |
 
 ## 3. 统一模型与调用约束
 
-1. 项目统一使用 DeepSeek，默认模型 ID 为 `deepseek-flash`，通过 OpenAI-compatible Model Gateway 访问。业务模块与 Agent 不直接调用供应商 API；缺少凭据或供应商未就绪时按既有失败规则降级，不改投其他模型服务。
+1. 项目统一使用 DeepSeek；当前部署使用 `deepseek-flash`，网关地址与模型名称由本地环境配置提供，不写死在代码或启动脚本中。通过 OpenAI-compatible Model Gateway 访问。业务模块与 Agent 不直接调用供应商 API；缺少凭据或供应商未就绪时按既有失败规则降级，不改投其他模型服务。
 2. V1 使用非流式结构化输出（JSON mode）；面向业主的普通回答可在后续版本评估流式，不改变本规格其余约束。
 3. 所有模型输出必须通过本地 JSON Schema、枚举、长度与权限校验后才允许进入工具执行管线；校验失败视为模型输出无效，按第 5.4 节降级处理。
 4. Model Gateway 负责：密钥管理、超时、重试、限流、熔断、Prompt 版本、结构化输出拼接与 Schema 校验、Token/时延/结束原因/错误分类观测、供应商响应到内部稳定 DTO 的转换。
 5. 只对未产生业务副作用的模型请求重试：首轮意图/分类请求可按 Model Gateway 默认策略重试；`knowledge-search` 后的回答模型调用必须显式 `max_retries=0`，失败立即转人工。
 6. 模型上下文只包含完成任务所需的最小必要、已脱敏信息；密钥、密码、跨 Tenant 数据与无权财务字段永不进入 Prompt（System Design §13.3、NFR-SEC-002）。
 7. V1 结构化业务调用通过 Model Gateway 显式关闭 DeepSeek deep thinking（`thinking.type=disabled`），以满足 15 秒单次请求门禁；当前客服分类和知识回答不依赖额外推理 Token。
+8. 模型配置就绪与调用分离。Runtime 启动预检只做本地能力、密钥是否存在和部署指纹校验，不调用供应商；`/livez` 仅进程存活，`/healthz` 仅 Checkpoint 存储，`/readyz` 聚合模型配置并在不可用时返回 503 和稳定失败码。配置不可用时新模型轮次返回 `MODEL_UNAVAILABLE`，管理端只读展示失败码和下一步建议；不自动切换供应商或型号。
 
 ## 4. 统一工具执行与风险门禁
 
@@ -449,7 +450,7 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 
 ## 14. 模型、Prompt 与 Schema 版本管理
 
-- 模型版本：DeepSeek，默认 `deepseek-flash`；升级必须执行第 12 节全量 eval + 黄金场景回归，并更新本文档模型版本记录。
+- 模型版本：DeepSeek，当前部署 `deepseek-flash`；网关地址与模型名称由本地环境配置提供。升级必须执行第 12 节全量 eval + 黄金场景回归，并更新本文档模型版本记录。
 - Prompt 版本：每个 Subgraph 与顶层 Orchestrator 各一个模板版本（如 `cs-v1`、`wo-v1`、`col-v1`、`orch-v1`）；每次 Run 审计记录实际使用的 Prompt 版本。
 - 工具 Schema 版本：以 API Contract 版本为准（当前 `06-api-contract.yaml` v1.0.5 语义版本）；工具参数变更必须先改契约。
 - 升级回归要求：模型升级、Prompt 修改、工具 Schema 修改三者任一发生时，执行（a）全量固定 eval；（b）黄金场景端到端；（c）跨 Tenant 越权负向用例。
@@ -519,6 +520,8 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 
 **AGENT-005 员工查询循环**。首批工具目录在 `config/staff_tool_catalog.json`，一个引擎按真实角色装配不同工具。DeepSeek 每次经统一网关看到固定版本指令、当前角色的目录、最多 300 字的员工问题及受限工具观察，产出严格 JSON 的 TOOL 或 FINAL。每步先核准签名服务、角色、目录、部署和参数，拒绝工作范围之外的工具。默认最多 6 次工具调用、14 次模型调用、16 个图步，连续两次工具失败或模型连续两次输出不合法时停止。每次工具结果最多 20 行，累计观察按 12000 字符预算从旧到新压缩，仅在有安全证据时报告确定的业务事实。开启循环表示批准在该测试/部署范围把问题和经裁剪的业务结果发送给 DeepSeek，截断本身不等于脱敏。业务子图、直接下钻和确定性场景评测继续各自运行。
 
+问候、致谢、身份或能力咨询以及与物业费用查询无关的输入不进入业务工具：Runtime 以确定性能力说明结束本轮，不采用模型自由文本，也不发布未经工具核实的业务数字、姓名或单号。未缴查询缺少账期或逾期门槛、模型又连续选择工具时，Runtime 以确定性澄清卡结束，不把决策协议失败暴露为通用查询错误。该兜底不改变工具权限、观察预算、模型调用上限或历史外发白名单。
+
 原 `finance-intent` 已从运行路由卸载，保留的正则文件与历史测试仅解释旧轮。
 
 责任人展开、候选翻页和人工点选属于授权页面操作；按原成功轮规范化条件实时查账，Java 重验选中对象，精确金额、姓名和引用均不进入模型。
@@ -553,6 +556,7 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 
 ## 19. 修订记录
 
+- 2026-11-23：AGENT-005 增加非查询输入与决策兜底规则。问候、致谢、身份/能力咨询及无关问题返回确定性能力说明；未缴查询缺少条件而模型连续选择工具时返回确定性澄清卡。不改变工具权限、观察预算、模型调用上限或历史外发白名单。
 - 2026-11-19：默认供应商统一为 DeepSeek（`deepseek-flash`），通过统一网关访问。固定评测、权限隔离与真实黄金链路的放行标准不变；历史结果不作为本次真实模型验收。
 
 - 2026-08-07：依据 Active PRD、Product Design、Domain Model、System Design、ADR-002、ADR-003 与 API Contract Draft 创建本文档 v0.1.0；建立统一运行时策略、三个 Subgraph 规格、工具权限总表、固定 eval 与版本管理；提出内部服务认证方案与催缴函草稿承载方案以解决 `BLK-API-002/003`，登记 `BLK-AGT-001` 至 `BLK-AGT-005` 等待项目负责人确认。

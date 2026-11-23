@@ -156,3 +156,22 @@ T03 本地实栈结果：真实财务、客服登录及同浏览器换号通过�
 源码候选树 `7048ad687f4f7f6ad1caa6e7220661f59be27bee` 的 Linux `npm run verify` 通过（Java 1,332 项）；完整安全门禁和候选密钥扫描通过，P017 浏览器回归 36/36。关窗、失焦、导航中失焦和直接进入普通列表分别有回归；未做线上部署或真人签收。
 
 后续查询入口的实现及其外发边界见 [P017-T04 员工查询循环](P017-T04-staff-query-loop.md)。上文 T03 的本地解析是历史基线。
+
+## 模型配置与运行时就绪治理 · 2026-11-23
+
+按负责人确认的 Spec A 仅实施 Phase 1（P0）。范围限定为 Runtime 本地预检与 `/readyz`、Java 只读聚合、模型设置页只读卡片和启动脚本门禁；Phase 2（catalog purposes/pricing/digest）与 Phase 3（密钥轮换、日志脱敏、按模型费用统计）不在本轮，不修改摘要/Pro 型号常量、目录字段或定价来源。
+
+已确认的契约：`/livez` 仅进程存活；`/healthz` 保持 Checkpoint 存储语义；新增 `/readyz` 聚合 Checkpoint 与模型配置，任一不可用返回 503。就绪快照在 Runtime 启动时生成，只读检查目录匹配、`ACTIVE` 状态、密钥是否存在、部署身份和 64 位指纹，不调用供应商、不消耗 token。配置缺失或无效时 Runtime 降级启动，由 `/readyz` 返回稳定失败码，而不是让进程直接退出。管理端只经 Java 聚合读取，浏览器不直连 Runtime；只显示主机名、能力标志和密钥是否存在。
+
+实现记录：
+
+- Runtime 新增 `model_gateway/readiness.py` 与 `/readyz`；`ModelGatewaySettings` 缺失时不再阻断 lifespan，网关、目录或部署身份不可用时保留进程并报告 `MISSING_BASE_URL`、`MISSING_MODEL`、`INVALID_MODEL_CONFIGURATION`、`CATALOG_UNAVAILABLE`、`MODEL_NOT_IN_CATALOG`、`MODEL_REVOKED`、`MODEL_NOT_ACTIVE`、`MISSING_API_KEY`、`MISSING_DEPLOYMENT_KEY` 或 `PROFILE_UNAVAILABLE`。`P017_UNIFIED_GATEWAY_ENABLED=false` 属紧急回退，不阻断 `/readyz`，由卡片显示“统一网关已关闭”。
+- Java 新增 `GET /api/v1/staff-assistant/admin/model-runtime` 与 `AssistantModelRuntimeStatusClient`，仅 ROLE-001 可读；客户端校验所有字段，Runtime 不可达或返回格式非法时降级为 `RUNTIME_UNAVAILABLE` / `RUNTIME_STATUS_INVALID`，不泄露完整地址或密钥。鉴权查询在短事务内完成，Runtime 探测在事务提交后执行。
+- 模型设置页新增只读卡片，展示网关主机、目录匹配、型号状态、工具能力、最大输出、部署指纹、预检时间、密钥是否存在和失败码建议；`start-dev.ps1` 与本机 `start-fast.ps1` 改为等待 `/readyz`，降级时以失败码退出。
+- OpenAPI 以 additive 方式新增端点与 schema（1.1.86），重新生成 Client；System Design、Agent Spec、Product Design 与 CHANGELOG 同步。
+
+验证证据：
+
+- Python 全量 688 项收集、685 项通过、3 项隔离数据库用例按默认门禁跳过；新增 readiness 9 项覆盖缺失地址、缺失密钥、开发占位部署密钥、目录缺型号、`REVOKED`、Checkpoint 不可用、`/livez` 存活、零供应商调用和紧急关闭统一网关。`ruff check` 与 `mypy src` 通过。
+- Java `AssistantModel*Test` 46 项通过（含 Testcontainers 集成测试）；新增客户端 7 项覆盖 200/503、非法指纹、状态码与 body 不一致、非法端点、不可达 Runtime 和紧急关闭统一网关；集成测试验证 ROLE-001 可读、ROLE-002 被拒、响应不含密钥。
+- Web `vue-tsc`、ESLint 与全量 Vitest 396 项（含新增 3 项）通过；OpenAPI `redocly lint` 通过（仅既有 64 项 warning）。未执行浏览器手工验收、真实 DeepSeek 调用和完整 `npm run verify`；启动脚本只做 PowerShell 语法解析，未重启本地服务。

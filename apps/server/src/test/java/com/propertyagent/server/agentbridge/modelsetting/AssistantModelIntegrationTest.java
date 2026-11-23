@@ -40,6 +40,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -98,6 +99,7 @@ class AssistantModelIntegrationTest {
     @Autowired AssistantModelService service;
     @Autowired TransactionTemplate tx;
     @MockitoBean AssistantModelRuntime runtime;
+    @MockitoBean AssistantModelRuntimeStatusClient readiness;
     JdbcTemplate root;
     UUID manager;
     String username;
@@ -213,6 +215,54 @@ VALUES (?,?,?,?,?,?,'ACTIVE',0)
         assertEquals("CHECK_PENDING", turn.get("phase").asString());
         web.perform(get(advice + "/turns/" + turn.get("turnId").asString()).with(a.apply()))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void runtimeStatusIsManagerOnlyAndDoesNotReturnSecrets() throws Exception {
+        when(readiness.read())
+                .thenReturn(
+                        new AssistantModelRuntimeStatusClient.RuntimeStatus(
+                                AssistantModelRuntimeStatusClient.Availability.AVAILABLE,
+                                "degraded",
+                                "ok",
+                                Instant.parse("2026-11-23T10:00:00Z"),
+                                new AssistantModelRuntimeStatusClient.ModelStatus(
+                                        "deepseek-flash",
+                                        true,
+                                        "ACTIVE",
+                                        true,
+                                        8192,
+                                        DEPLOYMENT,
+                                        true,
+                                        "api.deepseek.com",
+                                        true,
+                                        "MISSING_DEPLOYMENT_KEY")));
+        Auth managerAuth = login(username);
+        var body =
+                body(
+                        web.perform(
+                                        get("/api/v1/staff-assistant/admin/model-runtime")
+                                                .with(managerAuth.apply()))
+                                .andExpect(status().isOk())
+                                .andReturn());
+        assertEquals("AVAILABLE", body.get("availability").asString());
+        assertEquals("MISSING_DEPLOYMENT_KEY", body.get("model").get("failureCode").asString());
+        assertEquals(DEPLOYMENT, body.get("model").get("deploymentFingerprint").asString());
+        assertEquals("api.deepseek.com", body.get("model").get("gatewayHost").asString());
+        assertFalse(body.toString().contains("sk-"));
+
+        UUID staff = UUID.randomUUID();
+        account(
+                TENANT,
+                COMMUNITY,
+                staff,
+                "readiness-" + staff.toString().substring(0, 8),
+                "ROLE-002");
+        Auth staffAuth = login("readiness-" + staff.toString().substring(0, 8));
+        web.perform(
+                        get("/api/v1/staff-assistant/admin/model-runtime")
+                                .with(staffAuth.apply()))
+                .andExpect(status().isForbidden());
     }
 
     Auth login(String name) throws Exception {
@@ -1465,7 +1515,15 @@ CREATE TRIGGER fail_p017_test BEFORE INSERT ON audit_event FOR EACH ROW EXECUTE 
         var scope = new TenantContext(TENANT, COMMUNITY, manager);
         UUID key = UUID.randomUUID();
         var accepted = service.accept(scope, key);
-        var stopped = new AssistantModelService(applicationDb, catalog, audit, runtime, tx, false);
+        var stopped =
+                new AssistantModelService(
+                        applicationDb,
+                        catalog,
+                        audit,
+                        runtime,
+                        mock(AssistantModelRuntimeStatusClient.class),
+                        tx,
+                        false);
         assertEquals(accepted.turnId(), tx.execute(status -> stopped.accept(scope, key)).turnId());
         assertThrows(
                 com.propertyagent.server.shared.BusinessException.class,

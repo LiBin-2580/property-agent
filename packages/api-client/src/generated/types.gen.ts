@@ -158,6 +158,45 @@ export type AssistantModelSetting = {
     sessionContext: string;
 };
 
+export type AssistantModelRuntimeStatus = {
+    /**
+     * Java 是否成功读取 Runtime 的本地就绪快照。
+     */
+    availability: 'AVAILABLE' | 'UNAVAILABLE';
+    status: 'ok' | 'degraded';
+    checkpoint: 'ok' | 'unavailable';
+    checkedAt: string;
+    model: AssistantModelRuntimeModel;
+};
+
+export type AssistantModelRuntimeModel = {
+    /**
+     * Runtime 进程配置的模型名称；不包含密钥。
+     */
+    configuredModel: string | null;
+    catalogMatch: boolean;
+    /**
+     * ACTIVE、DRAINING、REVOKED 或未匹配目录时的 null。
+     */
+    state: string | null;
+    supportsTools: boolean;
+    maxOutputTokens: number | null;
+    deploymentFingerprint: string | null;
+    /**
+     * 仅表示密钥是否存在，永远不返回值。
+     */
+    keyConfigured: boolean;
+    /**
+     * 仅主机名，不含协议、路径、查询或 userinfo。
+     */
+    gatewayHost: string | null;
+    /**
+     * 统一模型网关是否启用；紧急回退关闭时不阻断 /readyz。
+     */
+    gatewayEnabled: boolean;
+    failureCode: string | null;
+};
+
 export type AssistantModelChange = {
     modelId: AssistantModelId;
     /**
@@ -5372,6 +5411,41 @@ export type UpdateAssistantModelSettingResponses = {
 };
 
 export type UpdateAssistantModelSettingResponse = UpdateAssistantModelSettingResponses[keyof UpdateAssistantModelSettingResponses];
+
+export type GetAssistantModelRuntimeStatusData = {
+    body?: never;
+    headers?: {
+        /**
+         * 可选的客户端会话前置条件。值由账号 ID、租户 ID、小区 ID 和去重后按字典序排列的角色组成， 四段用斜杠分隔，角色之间用逗号分隔。与当前请求的可信身份不一致时，在查询前返回 403。 查询范围始终由服务端认证和授权决定。
+         */
+        'X-Expected-Overview-Scope'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/staff-assistant/admin/model-runtime';
+};
+
+export type GetAssistantModelRuntimeStatusErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+};
+
+export type GetAssistantModelRuntimeStatusError = GetAssistantModelRuntimeStatusErrors[keyof GetAssistantModelRuntimeStatusErrors];
+
+export type GetAssistantModelRuntimeStatusResponses = {
+    /**
+     * 读取完成；Runtime 不可达时 availability 为 UNAVAILABLE
+     */
+    200: AssistantModelRuntimeStatus;
+};
+
+export type GetAssistantModelRuntimeStatusResponse = GetAssistantModelRuntimeStatusResponses[keyof GetAssistantModelRuntimeStatusResponses];
 
 export type CreateAssistantModelTurnData = {
     body: AssistantTurnRequest;

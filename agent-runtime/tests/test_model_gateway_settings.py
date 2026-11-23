@@ -19,9 +19,18 @@ def _clean_gateway_env(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(setting, raising=False)
 
 
-def test_gateway_defaults_without_credentials() -> None:
-    settings = ModelGatewaySettings.from_env()
+def test_gateway_requires_explicit_endpoint_and_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(ValueError, match="MODEL_GATEWAY_BASE_URL"):
+        ModelGatewaySettings.from_env()
 
+    monkeypatch.setenv("MODEL_GATEWAY_BASE_URL", "https://api.deepseek.com")
+    with pytest.raises(ValueError, match="MODEL_GATEWAY_MODEL"):
+        ModelGatewaySettings.from_env()
+
+    monkeypatch.setenv("MODEL_GATEWAY_MODEL", "deepseek-flash")
+    settings = ModelGatewaySettings.from_env()
     assert settings.base_url == "https://api.deepseek.com"
     assert settings.model == "deepseek-flash"
     assert settings.api_key is None
@@ -39,6 +48,7 @@ def test_official_endpoint_uses_provider_key(
     monkeypatch: pytest.MonkeyPatch, base_url: str,
 ) -> None:
     monkeypatch.setenv("MODEL_GATEWAY_BASE_URL", base_url)
+    monkeypatch.setenv("MODEL_GATEWAY_MODEL", "deepseek-flash")
     monkeypatch.setenv("DEEPSEEK_API_KEY", "test-provider-key")
     monkeypatch.setenv("MODEL_GATEWAY_API_KEY", "test-generic-key")
 
@@ -61,8 +71,11 @@ def test_official_endpoint_uses_provider_key(
 async def test_official_endpoint_never_sends_legacy_gateway_key(
     monkeypatch: pytest.MonkeyPatch, base_url: str | None,
 ) -> None:
+    monkeypatch.setenv(
+        "MODEL_GATEWAY_BASE_URL", base_url or "https://api.deepseek.com"
+    )
+    monkeypatch.setenv("MODEL_GATEWAY_MODEL", "deepseek-flash")
     if base_url is not None:
-        monkeypatch.setenv("MODEL_GATEWAY_BASE_URL", base_url)
         monkeypatch.setenv("DEEPSEEK_API_KEY", " ")
     monkeypatch.setenv("MODEL_GATEWAY_API_KEY", "test-legacy-gateway-key")
     settings = ModelGatewaySettings.from_env()
@@ -88,6 +101,7 @@ def test_unsupported_official_origin_rejected(
     monkeypatch: pytest.MonkeyPatch, base_url: str,
 ) -> None:
     monkeypatch.setenv("MODEL_GATEWAY_BASE_URL", base_url)
+    monkeypatch.setenv("MODEL_GATEWAY_MODEL", "deepseek-flash")
     monkeypatch.setenv("DEEPSEEK_API_KEY", "test-provider-key")
     monkeypatch.setenv("MODEL_GATEWAY_API_KEY", "test-legacy-gateway-key")
 
@@ -106,6 +120,7 @@ async def test_endpoints_with_userinfo_never_send_credentials(
     monkeypatch: pytest.MonkeyPatch, base_url: str,
 ) -> None:
     monkeypatch.setenv("MODEL_GATEWAY_BASE_URL", base_url)
+    monkeypatch.setenv("MODEL_GATEWAY_MODEL", "deepseek-flash")
     monkeypatch.setenv("DEEPSEEK_API_KEY", "test-provider-key")
     monkeypatch.setenv("MODEL_GATEWAY_API_KEY", "test-generic-key")
     with pytest.raises(ValueError, match="DeepSeek"):
@@ -165,6 +180,7 @@ def test_retired_endpoint_or_non_deepseek_model_rejected_before_http(
 
 def test_proxy_rejects_a_copied_official_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MODEL_GATEWAY_BASE_URL", "https://proxy.example.com/v1")
+    monkeypatch.setenv("MODEL_GATEWAY_MODEL", "deepseek-flash")
     key = "test-only-duplicated-secret"
     monkeypatch.setenv("DEEPSEEK_API_KEY", key)
     monkeypatch.setenv("MODEL_GATEWAY_API_KEY", " " + key + " ")

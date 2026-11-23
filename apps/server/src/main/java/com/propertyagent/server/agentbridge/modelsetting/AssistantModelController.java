@@ -46,6 +46,16 @@ public class AssistantModelController {
                 .body(service.setting(scope, sessionContext(request, scope)));
     }
 
+    @GetMapping("/admin/model-runtime")
+    public ResponseEntity<AssistantModelRuntimeStatusClient.RuntimeStatus> getRuntimeStatus(
+            @RequestHeader(name = RequestScopeGuard.OVERVIEW_HEADER, required = false)
+                    String expectedScope) {
+        checkScope(expectedScope);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(service.runtimeStatus(scope()));
+    }
+
     @PutMapping(SETTING)
     public ResponseEntity<AssistantModelService.Saved> save(
             HttpServletRequest request,

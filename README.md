@@ -67,7 +67,7 @@ npm ci --registry=https://registry.npmmirror.com
 
 启动脚本使用本机缓存镜像，不执行镜像拉取或删除容器、镜像、数据库 volume。它会查找 JDK 17，先独立初始化 Agent Checkpoint，再启动 Runtime，并从 Runtime 服务进程环境中移除迁移/业务库凭据。健康检查失败会返回非零退出码。
 
-本项目当前及后续统一使用 DeepSeek。Agent Runtime 和 live 评测默认连接 `https://api.deepseek.com`，模型为 `deepseek-flash`；本地离线测试使用 mock。不提供官方密钥时不能执行真实官方模型调用，不回退到其他供应商。已有部署请删除旧供应商的地址、模型和密钥覆盖；不要把官方密钥写入 `MODEL_GATEWAY_API_KEY`。
+本项目当前及后续统一使用 DeepSeek。Agent Runtime 和 live 评测的网关地址与模型名称必须由本地 `.env` 或进程环境提供（`MODEL_GATEWAY_BASE_URL`、`MODEL_GATEWAY_MODEL`），代码和启动脚本不内置默认端点或默认模型；本地离线测试使用 mock。不提供官方密钥时不能执行真实官方模型调用，不回退到其他供应商。已有部署请删除旧供应商的地址、模型和密钥覆盖；不要把官方密钥写入 `MODEL_GATEWAY_API_KEY`。
 
 ### 员工查询与模型设置
 
@@ -131,7 +131,7 @@ Checkpoint 初始化细节、IDE 配置和健康检查地址见 [架构文档](d
 - **Java（IntelliJ IDEA / VS Code）**：IDE 不会自动读取根 `.env`。先启动 PostgreSQL，再为 Run Configuration 激活 `local` profile；命令行等价写法为 `mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=local`。也可以手动配置 `POSTGRES_APP_PASSWORD` 和 `POSTGRES_MIGRATION_PASSWORD`。
 - **Agent Runtime（PyCharm / VS Code）**：运行配置从 `agent-runtime/.env` 或 IDE 环境变量读取 `AGENT_RUNTIME_DATABASE_URL`（`agent_role`）、`DEEPSEEK_API_KEY`、`MODEL_GATEWAY_*`、`SERVICE_AUTH_KEY_*` 和 `JAVA_TOOL_API_BASE_URL`。不要提供迁移或业务库凭据。推荐运行 `agent-runtime/src/main.py`；使用 Uvicorn 时端口必须与 `AGENT_RUNTIME_PORT` 一致（默认 8081）。
 
-健康检查地址：Java `http://127.0.0.1:8080/actuator/health`、Agent Runtime `http://127.0.0.1:8081/healthz`、Nginx `http://127.0.0.1/healthz`。
+健康检查地址：Java `http://127.0.0.1:8080/actuator/health`、Agent Runtime `http://127.0.0.1:8081/livez`（进程存活）、`http://127.0.0.1:8081/healthz`（Checkpoint 存储）、`http://127.0.0.1:8081/readyz`（Checkpoint + 本地模型配置）、Nginx `http://127.0.0.1/healthz`。
 
 ### 小程序
 
@@ -186,9 +186,11 @@ if (-not $env:DEEPSEEK_API_KEY) {
     $env:DEEPSEEK_API_KEY = [Environment]::GetEnvironmentVariable('DEEPSEEK_API_KEY', 'User')
 }
 if (-not $env:DEEPSEEK_API_KEY) { throw '缺少受控的 DEEPSEEK_API_KEY' }
-$env:MODEL_GATEWAY_BASE_URL = 'https://api.deepseek.com'
-$env:MODEL_GATEWAY_MODEL = 'deepseek-flash'
+if (-not $env:MODEL_GATEWAY_BASE_URL) { throw '缺少本地 MODEL_GATEWAY_BASE_URL' }
+if (-not $env:MODEL_GATEWAY_MODEL) { throw '缺少本地 MODEL_GATEWAY_MODEL' }
 ```
+
+`MODEL_GATEWAY_BASE_URL` 和 `MODEL_GATEWAY_MODEL` 从本地 `.env` 或受控环境注入，不在命令、脚本或源码中写死。
 
 上述变量同时适用于 Runtime 和固定评测；在已配置 `PYTHONPATH` 后，将评测命令的 `--gateway mock` 改为 `--gateway live` 即可调用真实模型。真实调用会产生用量；运行前确认官方 `/models` 仍提供目标模型，并先用单例确认鉴权。遇 401/403/429 时停止排查，不连续重跑评测。官方 [Chat API](https://api-docs.deepseek.com/api/create-chat-completion/) 支持当前请求使用的 `thinking: {"type":"disabled"}`；无需绕过统一网关。模型可调用与效果达标分别验证，历史未达标记录不因更换供应商自动关闭。
 
@@ -242,7 +244,8 @@ PostgreSQL 容器承载两个隔离的逻辑数据库：`property_app` 保存 Ja
 4. Java 登录失败时检查 `.env` 中 `POSTGRES_APP_PASSWORD`、`POSTGRES_MIGRATION_PASSWORD` 是否与初始化数据库时一致。
 5. Runtime Checkpoint 报错时检查 `AGENT_RUNTIME_DATABASE_URL` 是否指向 `agent_runtime`；服务运行身份为 `agent_role`。
 6. Runtime `/healthz` 返回 503 时检查 Checkpoint 初始化、数据库连接和权限；`/livez` 只表示进程存活。
-7. Java 到 Agent 工具调用返回 502 时，确认 Runtime 正常且 `JAVA_TOOL_API_BASE_URL` 指向可访问地址；Java 本机调用保持直连。
+7. Runtime `/readyz` 返回 503 时读取 JSON 中的 `model.failureCode`：`MISSING_BASE_URL`/`MISSING_MODEL` 检查 `MODEL_GATEWAY_*`，`MISSING_API_KEY` 检查本地 `.env` 或密钥服务，`MISSING_DEPLOYMENT_KEY` 检查 `SERVICE_AUTH_KEY_ACTIVE` 是否为正式值，`CATALOG_UNAVAILABLE`/`MODEL_NOT_IN_CATALOG`/`MODEL_REVOKED`/`MODEL_NOT_ACTIVE` 检查 `config/model_catalog.json`。`/readyz` 预检不调用供应商、不消耗 token。
+8. Java 到 Agent 工具调用返回 502 时，确认 Runtime 正常且 `JAVA_TOOL_API_BASE_URL` 指向可访问地址；Java 本机调用保持直连。
 
 完整数据库职责、安全边界和恢复说明以 [System Design](docs/05-system-design.md) 为准。
 

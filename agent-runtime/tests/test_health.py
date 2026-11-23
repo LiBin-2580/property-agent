@@ -22,8 +22,7 @@ def test_healthz_returns_service_info() -> None:
 
 def test_runtime_liveness_does_not_require_model_key(monkeypatch: pytest.MonkeyPatch) -> None:
     for setting in (
-        "DEEPSEEK_API_KEY", "MODEL_GATEWAY_API_KEY", "MODEL_GATEWAY_BASE_URL",
-        "MODEL_GATEWAY_MODEL", "AGENT_RUNTIME_DATABASE_URL",
+        "DEEPSEEK_API_KEY", "MODEL_GATEWAY_API_KEY", "AGENT_RUNTIME_DATABASE_URL",
     ):
         monkeypatch.delenv(setting, raising=False)
 

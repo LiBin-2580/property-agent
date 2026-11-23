@@ -342,6 +342,67 @@ async def test_spaced_month_overrides_a_previous_period_for_a_fresh_unpaid_read(
     assert tools.calls[0][1]["arguments"] == {"period": "2026-04"}
 
 
+@pytest.mark.parametrize(
+    "question,expected",
+    [
+        ("你好！", "物业工作对话助手"),
+        ("在吗？", "物业工作对话助手"),
+        ("谢谢！", "不客气"),
+        ("你是谁", "物业工作对话助手"),
+        ("我是1号楼的", "请告诉我月份和查询条件"),
+        ("今天天气怎么样", "请告诉我月份和查询条件"),
+        ("好的", "好的。如需查询"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_chatter_finishes_with_deterministic_scope_guidance(question, expected):
+    run, model, tools = await exercise([], request=demo(question))
+    assert run.status == "SUCCEEDED" and expected in run.answer
+    assert run.model_calls == 0 and not model.prompts and not tools.calls
+
+
+@pytest.mark.asyncio
+async def test_greeting_prefix_does_not_suppress_a_real_query():
+    run, model, tools = await exercise(
+        [
+            tool("fin.bills.unpaid_query", {"period": "2026-03"}),
+            {"action": "FINAL", "answer": "查到 M01。"},
+        ],
+        request=demo("你好，查三月未缴物业费"),
+    )
+    assert run.status == "SUCCEEDED" and len(tools.calls) == 1 and run.model_calls == 2
+
+
+@pytest.mark.asyncio
+async def test_capability_question_falls_back_when_the_model_does_not_finish():
+    run, model, tools = await exercise([CARD, CARD], request=demo("你能查什么？"))
+    assert run.status == "SUCCEEDED" and "未缴物业费" in run.answer
+    assert run.model_calls == 2 and not tools.calls
+
+
+@pytest.mark.asyncio
+async def test_missing_condition_tool_retry_falls_back_to_a_period_card():
+    guessed = tool("fin.bills.unpaid_query", {"period": "2026-04"})
+    run, model, tools = await exercise([guessed, guessed], request=demo(MISSING))
+    assert run.status == "CLARIFY" and run.progress().clarification.field == "period"
+    assert run.progress().clarification.options[0] == "2026-03"
+    assert run.model_calls == 2 and not tools.calls
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "查三月未缴物业费，逾期至少15天。",
+        "查三月全部未缴物业费。",
+    ],
+)
+@pytest.mark.asyncio
+async def test_complete_query_still_fails_when_the_model_repeats_a_wrong_card(question):
+    run, _, tools = await exercise([OVERDUE_CARD] * 2, request=demo(question))
+    assert run.status == "FAILED" and run.failure_code == "INVALID_MODEL_OUTPUT"
+    assert not tools.calls
+
+
 @pytest.mark.asyncio
 async def test_spaced_month_conflict_still_requires_a_period_card():
     chosen = tool("fin.bills.unpaid_query", {"period": "2026-03"})

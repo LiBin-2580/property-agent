@@ -54,6 +54,24 @@ related_documents:
 
 实收示例明确按收款登记日期汇总自然月内的全部费种。明确要求按特定费种查询实收时，工作对话提示当前只支持全费种汇总，该问句不执行全费种实收查询。同一句话中的独立未缴查询保留它自己的费种条件，明确取消的实收查询不影响其余查询。未缴和催缴沿用已授权的读路径及原验收口径。
 
+## 工作对话非查询输入兜底修复
+
+2026-11-23，依据管理员实测的 `你好` 失败修复非查询输入被 `INVALID_MODEL_OUTPUT` 拒绝的问题（该轮 2 次模型调用、0 个工具步骤）。Runtime 在对话模式进入模型前，对问候、致谢、身份或能力咨询、确认语及无查询信号的无关问题返回确定性能力说明；问候前缀包含真实查询时仍走原查询链路。未缴查询缺少账期或逾期门槛、模型又连续选择工具时，以确定性澄清卡结束。模型自由文本不进入该兜底，工具权限、观察预算、模型调用上限和历史外发白名单不变。Java 补齐 `MODEL_UNAVAILABLE`、`INVALID_MODEL_OUTPUT`、`POLICY_DENIED`、`RATE_LIMITED`、`RESULT_UNKNOWN` 等失败码的中文说明，未知码保留通用提示。Agent 行为规则同步至 `docs/07-ai-agent-spec.md`。
+
+- [x] Runtime 增加非查询确定性引导、缺条件工具重试兜底和能力问题兜底；新增问候、致谢、身份、无关问题、问候加查询、缺账期工具重试及完整查询拒绝回归。
+- [x] Runtime 定向 query loop 5 个文件 269 项通过；全量 676 项通过、3 项隔离数据库用例按默认门禁跳过。一次全量运行出现 `test_stop_keeps_already_completed_steps_without_publishing_late_answer[blocked_next_model]` 瞬时失败，单跑与复跑通过，未修改停止逻辑。`ruff` 与 `mypy` 对变更文件通过。
+- [x] Java 新增失败码文案映射与 `FinanceChatFailureReasonTest` 3 项通过，主代码与测试编译通过。
+- 未执行：完整 Java 集成测试、浏览器与真实 DeepSeek 复验。Java/Runtime 已按后续配置外置步骤重启并加载新代码。
+
+## 模型网关配置外置
+
+2026-11-23，按负责人要求移除模型网关地址、模型名称和密钥的硬编码。`MODEL_GATEWAY_BASE_URL`、`MODEL_GATEWAY_MODEL`、`DEEPSEEK_API_KEY` 只从本地 `.env` 或受控进程环境读取；Runtime `ModelGatewaySettings` 缺少地址或模型时记录本地就绪失败并由 `/readyz` 返回 503（Phase 1 调整；此前为启动失败），低层 `ModelGatewayClient` 未显式传入时从同一环境设置解析。`start-dev.ps1` 与本地 `start-fast.ps1` 删除 DeepSeek 默认值，缺失配置时直接报错。`.env.example` 改为空值模板，README、System Design 与 Agent Spec 同步说明。`.env` 已在 `.gitignore`，未输出密钥、未入库。模型目录与摘要辅助模型的既有型号绑定属于模型策略，不在本次 provider 配置外置范围。
+
+- [x] 本地 `.env` 已写入模型地址、模型名称和密钥（不输出、不提交）；`git check-ignore` 确认忽略。
+- [x] Runtime 全量 676 项通过、3 项隔离数据库用例跳过；settings 定向 29 项通过；`ruff`/`mypy` 通过。
+- [x] 使用新 `.env` 重启 Java/Runtime，健康检查 200，签名 `deployment-profile` 返回 200 与 64 位指纹。
+- 未执行：完整 Java 集成、浏览器与真实模型对话复验。
+
 ## 进度
 
 - [x] 2026-11-23 从经过完整门禁的上一版恢复独立工作区。已核对一期缺口与后两期依赖。

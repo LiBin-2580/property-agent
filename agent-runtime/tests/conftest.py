@@ -6,6 +6,13 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
+def _gateway_test_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Synthetic gateway endpoint/model for tests; production reads local .env."""
+    monkeypatch.setenv("MODEL_GATEWAY_BASE_URL", "https://api.deepseek.com")
+    monkeypatch.setenv("MODEL_GATEWAY_MODEL", "deepseek-flash")
+
+
+@pytest.fixture(autouse=True)
 def _suppress_unawaited_coroutine_warning():
     """抑制 asyncio.run() 退出时的 AsyncMock 未 await 警告。
 

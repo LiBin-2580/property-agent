@@ -27,6 +27,7 @@ public class AssistantModelService {
     private final AuditEventService audit;
     private final boolean accepting;
     private final AssistantModelRuntime runtime;
+    private final AssistantModelRuntimeStatusClient readiness;
     private final TransactionTemplate transactions;
     private final TransactionTemplate withoutCallerTransaction;
 
@@ -35,6 +36,7 @@ public class AssistantModelService {
             AssistantModelCatalog catalog,
             AuditEventService audit,
             AssistantModelRuntime runtime,
+            AssistantModelRuntimeStatusClient readiness,
             TransactionTemplate transactions,
             @Value("${P017_MODEL_CHECK_ACCEPTING:true}") boolean accepting) {
         this.db = db;
@@ -42,6 +44,7 @@ public class AssistantModelService {
         this.audit = audit;
         this.accepting = accepting;
         this.runtime = runtime;
+        this.readiness = readiness;
         this.transactions = transactions;
         this.withoutCallerTransaction =
                 new TransactionTemplate(transactions.getTransactionManager());
@@ -99,6 +102,18 @@ public class AssistantModelService {
     }
 
     private record Proof(String deployment, String capabilities) {}
+
+    /**
+     * Read the Runtime's local model readiness.
+     *
+     * <p>The caller check needs a transaction because the scoped role query uses transaction-local
+     * RLS settings. The Runtime probe then runs after that transaction commits, so a slow or down
+     * Runtime never holds a pooled database connection.
+     */
+    public AssistantModelRuntimeStatusClient.RuntimeStatus runtimeStatus(TenantContext scope) {
+        transactions.executeWithoutResult(status -> requireManager(scope));
+        return readiness.read();
+    }
 
     @Transactional
     public Setting setting(TenantContext scope, String session) {
