@@ -371,6 +371,57 @@ class BillingSecurityIntegrationTest {
         assertBIdMatchesRandom(finance, "/api/v1/bills/" + BILL_B, "GET");
     }
 
+    @Test
+    void staffBillingReads_followCurrentRolesInTheSameSession() throws Exception {
+        seed.update("INSERT INTO role_assignment(id,account_id,tenant_id,role) VALUES(?,?,?,?)",
+                UUID.randomUUID(), uuid(FINANCE_A_ID), uuid(TENANT_A), "ROLE-002");
+        insertInternalAccount(UUID.randomUUID().toString(), uuid(TENANT_A), uuid(COMMUNITY_A),
+                "a-finance-control", "ROLE-003");
+        Auth finance = loginInternal("a-finance");
+        Auth financeControl = loginInternal("a-finance-control");
+        Auth manager = loginInternal("a-manager");
+        List<String> reads = List.of(
+                "/api/v1/bills",
+                "/api/v1/bills/" + BILL_A,
+                "/api/v1/payments/" + PAYMENT_A,
+                "/api/v1/billing/arrears",
+                "/api/v1/billing/stats/collection-rate?periodStart=2026-01-01&periodEnd=2026-12-31",
+                "/api/v1/billing/stats/trend");
+
+        for (String read : reads) {
+            assertEquals(200, authGet(finance, read).getStatus(), read);
+        }
+
+        assertEquals(1, seed.update("UPDATE role_assignment SET effective_to = now()"
+                        + " WHERE tenant_id = ? AND account_id = ? AND role = ? AND effective_to IS NULL",
+                uuid(TENANT_A), uuid(FINANCE_A_ID), "ROLE-003"));
+        for (String read : reads) {
+            MockHttpServletResponse denied = authGet(finance, read);
+            assertEquals(403, denied.getStatus(), read);
+            assertEquals("FORBIDDEN", readJson(denied).get("code").asText(), read);
+            assertEquals(200, authGet(financeControl, read).getStatus(), read);
+            assertEquals(200, authGet(manager, read).getStatus(), read);
+        }
+
+        seed.update("INSERT INTO role_assignment(id,account_id,tenant_id,role) VALUES(?,?,?,?)",
+                UUID.randomUUID(), uuid(FINANCE_A_ID), uuid(TENANT_A), "ROLE-003");
+        for (String read : reads) {
+            assertEquals(200, authGet(finance, read).getStatus(), read);
+        }
+    }
+
+    @Test
+    void staffBillingReads_sameSessionRequiresCurrentCommunityMembership() throws Exception {
+        Auth finance = loginInternal("a-finance");
+        UUID otherCommunity = UUID.randomUUID();
+        seed.update("INSERT INTO community(id,tenant_id,name,status) VALUES(?,?,?,?)",
+                otherCommunity, uuid(TENANT_A), "A其他小区", "INACTIVE");
+        assertEquals(1, seed.update("UPDATE internal_account SET community_id = ? WHERE id = ?",
+                otherCommunity, uuid(FINANCE_A_ID)));
+        assertEquals(403, authGet(finance, "/api/v1/bills").getStatus());
+        assertEquals(403, authGet(finance, "/api/v1/bills/" + BILL_A).getStatus());
+    }
+
     // ---------- 4. Payment ----------
 
     @Test

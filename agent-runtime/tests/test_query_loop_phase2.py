@@ -1,6 +1,7 @@
 """Native tool decisions and cancellation through the admitted query-loop runtime."""
 
 import asyncio
+import json
 
 import pytest
 
@@ -152,7 +153,15 @@ class EvaluationTools(Tools):
                     "netAmount": "120.00",
                 },
             }
-        return await super().business_call(method, path, body, agent_run_id=agent_run_id)
+        result = await super().business_call(method, path, body, agent_run_id=agent_run_id)
+        if path.endswith(UNPAID):
+            arguments = body["arguments"]
+            result["data"]["filters"] = {
+                "period": arguments["period"],
+                "asOfDate": "2026-04-20",
+                "minArrearsDays": arguments.get("minArrearsDays"),
+            }
+        return result
 
 
 @pytest.mark.parametrize(
@@ -226,6 +235,12 @@ class EvaluationTools(Tools):
             "SUCCEEDED", id="combined-fresh-reads",
         ),
         pytest.param(
+            "查三月逾期至少15天的未缴物业费，再查这些账单的催缴任务", {},
+            [tool(UNPAID, {"period": "2026-03", "minArrearsDays": 15}), tool(TASKS), FINAL],
+            [(UNPAID, {"period": "2026-03", "minArrearsDays": 15}), (TASKS, {"billNos": ["M01"]})],
+            "SUCCEEDED", id="combined-threshold-and-collection",
+        ),
+        pytest.param(
             "查未缴物业费", {}, [card("period")], [], "CLARIFY", id="missing-period",
         ),
         pytest.param(
@@ -274,3 +289,84 @@ async def test_fixed_contract_cases_match_across_protocols(
         assert len(run.observations) == len(expected_reads)
         outcomes.append((run.answer, run.clarification, run.unpaid))
     assert outcomes[0] == outcomes[1]
+
+
+@pytest.mark.parametrize("native", [False, True], ids=["json", "native"])
+@pytest.mark.parametrize(("question", "days"), [("至少 15 天", 15), ("超过 15 天", 16)])
+@pytest.mark.asyncio
+async def test_overdue_followup_finishes_without_unrequested_collection(native, question, days):
+    request = submission(
+        nativeTools=native, conversationMode=True, clarifyEnabled=True, question=question,
+        conversationContext={"recentTurns": [{"period": "2026-03", "asOfDate": "2026-04-20"}]},
+    )
+    arguments = {"period": "2026-03", "minArrearsDays": days}
+    frames = [tool(UNPAID, arguments), tool(TASKS), FINAL]
+    model = NativeModel(map(_native_frame, frames)) if native else Model(frames)
+    tools = EvaluationTools()
+    run = Run(request, ToolCatalog.load(), "a" * 64)
+    await build_query_loop_graph(model, tools, lambda r: None)(run)
+
+    assert [(path.rsplit("/", 1)[-1], body["arguments"]) for path, body in tools.calls] == [
+        (UNPAID, arguments),
+    ]
+    assert run.status == "SUCCEEDED" and run.model_calls == 2
+    assert "100.00" in run.answer and f"逾期至少 {days} 天" in run.answer
+    unpaid = run.progress().unpaidResult
+    assert unpaid is not None and unpaid.billNos == ("M01",)
+
+
+@pytest.mark.asyncio
+async def test_overdue_followup_does_not_finish_on_wrong_threshold():
+    request = submission(
+        conversationMode=True, question="超过 15 天",
+        conversationContext={"recentTurns": [{"period": "2026-03", "asOfDate": "2026-04-20"}]},
+    )
+    arguments = {"period": "2026-03", "minArrearsDays": 15}
+    model = Model([tool(UNPAID, arguments), tool(TASKS), tool(TASKS)])
+    tools = EvaluationTools()
+    run = Run(request, ToolCatalog.load(), "a" * 64)
+    await build_query_loop_graph(model, tools, lambda r: None)(run)
+
+    assert len(tools.calls) == 1 and tools.calls[0][0].endswith(UNPAID)
+    assert run.status == "FAILED" and run.failure_code == "INVALID_MODEL_OUTPUT"
+    assert run.progress().unpaidResult is None
+
+
+@pytest.mark.asyncio
+async def test_invalid_decision_retry_preserves_admitted_context_and_exact_tool_parameters():
+    request = submission(
+        conversationMode=True,
+        question="查三月未缴物业费，再看这些账单的催缴",
+        conversationContext={
+            "recentTurns": [
+                {"period": "2026-02", "billNos": ["N01"]},
+                {"period": "2026-03", "billNos": ["M01", "M02", "M03"]},
+            ],
+            "sourceIndex": 1,
+        },
+    )
+    model = Model([
+        "not-json",
+        tool(UNPAID, {"period": "2026-03"}),
+        tool(TASKS, {"billNos": ["M01", "M02", "M03"]}),
+        FINAL,
+    ])
+    tools = EvaluationTools()
+    run = Run(request, ToolCatalog.load(), "a" * 64)
+    await build_query_loop_graph(model, tools, lambda _: None)(run)
+
+    assert run.status == "SUCCEEDED" and run.model_calls == 4
+    assert [(path.rsplit("/", 1)[-1], body["arguments"]) for path, body in tools.calls] == [
+        (UNPAID, {"period": "2026-03"}),
+        (TASKS, {"billNos": ["M01"]}),
+    ]
+    assert len(run.observations) == 2
+    first, corrected = [
+        json.loads(prompt.messages[-1].content) for prompt in model.prompts[:2]
+    ]
+    assert corrected["conversationContext"] == first["conversationContext"]
+    assert [item["period"] for item in corrected["conversationContext"]["recentTurns"]] == [
+        "2026-02", "2026-03",
+    ]
+    assert corrected["asOfDate"] == first["asOfDate"]
+    assert "not-json" not in "".join(m.content for m in model.prompts[1].messages)

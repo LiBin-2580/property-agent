@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page, type Route } from '@playwright/test'
 
 const chatPath = '/admin/assistant/chat'
 const billsPath = '/admin/billing/bills'
@@ -228,4 +228,36 @@ test('懒加载转场时失焦仍进入受限空态，不加载普通账单列�
   await expect(page.getByRole('region', {name:'账单与缴费记录'})).toHaveCount(0)
   await expect(page.getByRole('link', {name:'返回工作对话'})).toBeVisible()
   expect([state.listReads,state.trendReads,state.resolves,state.detailReads]).toEqual([0,0,0,0])
+})
+
+test('账单撤权响应优先于并发读取，权限恢复后可重新查询', async ({ page }) => {
+  await fixture(page)
+  await page.goto(billsPath)
+  const list = page.getByRole('region', { name: '账单与缴费记录' })
+  const query = list.getByRole('button', { name: '查询', exact: true })
+  const bill = list.getByRole('row').filter({ hasText: 'M02' })
+  const summary = page.getByRole('region', { name: '页面摘要' })
+  await expect(bill).toHaveCount(1)
+
+  const match = (url: URL) => url.pathname === '/api/v1/bills'
+  const pending: Route[] = []
+  await page.route(match, route => { pending.push(route) })
+  await query.click()
+  await expect.poll(() => pending.length).toBe(1)
+  await query.click()
+  await expect.poll(() => pending.length).toBe(2)
+
+  await pending[0]!.fulfill({
+    status: 403, json: { type: 'about:blank', status: 403, code: 'FORBIDDEN' },
+  })
+  await pending[1]!.fallback()
+  await expect(list.getByRole('alert')).toContainText('无权')
+  await expect(bill).toHaveCount(0)
+  await expect(summary).toHaveCount(0)
+
+  await page.unroute(match)
+  await query.click()
+  await expect(bill).toHaveCount(1)
+  await expect(summary).toContainText('¥60.00')
+  await expect(list.getByRole('alert')).toHaveCount(0)
 })

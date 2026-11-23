@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 import { getBillTrend } from '@property-agent/api-client'
+import { problemStatus, requireApiData } from '@/shared/api/errors'
 import { channelShare, defaultTrendMonths, trendMoney, useBillTrend } from './billTrend'
 
+const emit = defineEmits<{ readDenied: [error: unknown] }>()
 const range = ref<string[] | null>(defaultTrendMonths())
 const { data, state, error, load, dispose } = useBillTrend(async (startMonth, endMonth) => {
   const result = await getBillTrend({ query: { startMonth, endMonth } })
-  if (result.error || !result.data) throw new Error('查询失败')
-  return result.data
+  return requireApiData(result, '查询失败')
+}, (err) => {
+  if (problemStatus(err) === 403) emit('readDenied', err)
 })
 const names: Record<string, string> = { CASH: '现金', BANK_TRANSFER: '银行转账', WECHAT: '微信', ALIPAY: '支付宝', OTHER: '其他' }
 onMounted(() => { void load(range.value) })

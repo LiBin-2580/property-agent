@@ -1,11 +1,11 @@
 ---
 title: 变更日志
 status: Active
-version: 1.22.12
+version: 1.22.13
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-11-22
+last_updated: 2026-11-23
 last_reviewed: 2026-08-05
 source_of_truth_for:
   - 已交付用户可见变化
@@ -95,6 +95,7 @@ related_documents:
 
 ### Fixed
 
+- Java 新节点启动时保留共享数据库中的有效登录。登录过期、注销和账号停用仍按现有规则生效。
 - 管理端危险语义标签文字调整为满足 WCAG AA 的深红色，浅危险底对比度达到 5.88:1；P013 管理端迁移于 2026-09-25 通过负责人验收。
 
 - 管理端键盘焦点改用品牌靛蓝描边，修正 Element Plus 默认色覆盖设计 Token 的问题；可编辑输入框 placeholder 使用次级文字色，禁用态仍保留禁用文字色。

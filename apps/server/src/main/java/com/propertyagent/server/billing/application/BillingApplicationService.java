@@ -498,8 +498,7 @@ public class BillingApplicationService {
     public BillingDtos.BillPage listBills(String feeType, String status, UUID unitId,
                                            LocalDate periodStart, LocalDate periodEnd,
                                            long offset, int limit) {
-        TenantContext ctx = context();
-        repository.activateContext(ctx);
+        TenantContext ctx = staffBillingReadContext();
         if (feeType != null) validateFeeType(feeType);
         if (status != null) validateBillStatus(status);
         List<Bill> bills = repository.listBills(ctx.tenantId(), feeType, status, unitId,
@@ -512,8 +511,7 @@ public class BillingApplicationService {
 
     @Transactional(readOnly = true)
     public BillingDtos.BillDetailResponse getBill(UUID billId) {
-        TenantContext ctx = context();
-        repository.activateContext(ctx);
+        TenantContext ctx = staffBillingReadContext();
         Bill bill = bill(ctx, billId, "get");
         UnitBillingBrief unit = unitMap(ctx, List.of(bill.getUnitId())).get(bill.getUnitId());
         BillingDtos.BillResponse response = billResponse(bill, unit);
@@ -608,8 +606,7 @@ public class BillingApplicationService {
 
     @Transactional(readOnly = true)
     public BillingDtos.PaymentResponse getPayment(UUID paymentId) {
-        TenantContext ctx = context();
-        repository.activateContext(ctx);
+        TenantContext ctx = staffBillingReadContext();
         PaymentRow payment = repository.findPayment(ctx.tenantId(), paymentId)
                 .orElseThrow(() -> notFound(ctx, "payment", paymentId, "get", "缴费记录不存在"));
         return paymentResponse(payment, allocationSummaries(ctx, payment.id()));
@@ -721,8 +718,7 @@ public class BillingApplicationService {
     public BillingDtos.ArrearsPage listArrears(String feeType, UUID unitId, UUID ownerAccountId,
                                                 LocalDate periodStart, LocalDate periodEnd,
                                                 int minDays, Integer maxDays, long offset, int limit) {
-        TenantContext ctx = context();
-        repository.activateContext(ctx);
+        TenantContext ctx = staffBillingReadContext();
         if (feeType != null) validateFeeType(feeType);
         if (periodStart != null && periodEnd != null && periodEnd.isBefore(periodStart)) {
             throw bad("INVALID_PERIOD", "账期结束日期不得早于开始日期");
@@ -765,6 +761,7 @@ public class BillingApplicationService {
 
     @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public BillingDtos.BillTrendResponse billTrend(String startMonth, String endMonth) {
+        TenantContext ctx = staffBillingReadContext();
         Instant asOf = Instant.now();
         java.time.ZoneId zone = java.time.ZoneId.of("Asia/Shanghai");
         java.time.YearMonth end;
@@ -789,8 +786,6 @@ public class BillingApplicationService {
         if (count < 1 || count > 12 || start.getYear() < 1) {
             throw bad("INVALID_PERIOD", "统计范围必须为连续 1～12 个月");
         }
-        TenantContext ctx = context();
-        repository.activateContext(ctx);
         var rows = repository.receiptTrend(ctx, start.atDay(1).atStartOfDay(zone).toInstant(),
                 end.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant(), asOf);
         List<BillingDtos.ReceiptMonth> months = new ArrayList<>();
@@ -828,8 +823,7 @@ public class BillingApplicationService {
 
     @Transactional(readOnly = true)
     public BillingDtos.CollectionRateStats collectionRate(LocalDate start, LocalDate end) {
-        TenantContext ctx = context();
-        repository.activateContext(ctx);
+        TenantContext ctx = staffBillingReadContext();
         if (end.isBefore(start)) throw bad("INVALID_PERIOD", "统计结束日期不得早于开始日期");
         var stats = repository.stats(ctx.tenantId(), start, end, LocalDate.now());
         BigDecimal rate = stats.confirmed().signum() == 0 ? BigDecimal.ZERO
@@ -1029,6 +1023,17 @@ public class BillingApplicationService {
 
     private void validateDates(LocalDate start, LocalDate end) {
         if (end != null && end.isBefore(start)) throw bad("INVALID_PERIOD", "生效结束日期不得早于开始日期");
+    }
+
+    private TenantContext staffBillingReadContext() {
+        TenantContext ctx = context();
+        repository.activateContext(ctx);
+        List<String> roles = internalAccountQueryService.findActiveRolesInScope(
+                ctx.tenantId(), ctx.communityId(), ctx.operatorId());
+        if (!roles.contains("ROLE-001") && !roles.contains("ROLE-003")) {
+            throw new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN, "当前账号无权查看账单");
+        }
+        return ctx;
     }
 
     private TenantContext context() {

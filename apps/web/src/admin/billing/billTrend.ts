@@ -35,11 +35,15 @@ export function channelShare(amount: string, total: string): string {
 }
 
 /** 查询互不污染；失败清除旧结果，重试沿用用户选定月份。 */
-export function useBillTrend(fetcher: (startMonth: string, endMonth: string) => Promise<BillTrendResponse>) {
+export function useBillTrend(
+  fetcher: (startMonth: string, endMonth: string) => Promise<BillTrendResponse>,
+  onLoadError?: (error: unknown) => void,
+) {
   const data = ref<BillTrendResponse | null>(null)
   const state = ref<'loading' | 'success' | 'empty' | 'error'>('loading')
   const error = ref('')
   let sequence = 0
+  let disposed = false
   async function load(range: string[] | null) {
     const request = ++sequence
     data.value = null
@@ -53,11 +57,17 @@ export function useBillTrend(fetcher: (startMonth: string, endMonth: string) => 
       if (request !== sequence) return
       data.value = result
       state.value = amountCents(result.totals.registeredAmount) === 0n ? 'empty' : 'success'
-    } catch {
+    } catch (err) {
+      if (disposed) return
+      onLoadError?.(err)
       if (request !== sequence) return
       error.value = '趋势统计暂不可用，请重试'
       state.value = 'error'
     }
   }
-  return { data, state, error, load, dispose: () => { ++sequence } }
+  function dispose() {
+    disposed = true
+    sequence++
+  }
+  return { data, state, error, load, dispose }
 }

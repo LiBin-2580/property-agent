@@ -8,6 +8,7 @@ from typing import Any, Protocol, TypedDict, cast
 
 from pydantic import ValidationError
 
+from agents.staffassistant.finance_intent import interpret
 from agents.staffassistant.queryloop.contracts import (
     MAX_MODEL_CALLS,
     SUMMARY_PROMPT_VERSION,
@@ -23,6 +24,7 @@ from agents.staffassistant.queryloop.contracts import (
     UnpaidResult,
     digest,
     parse_decision,
+    strict_load,
 )
 from agents.staffassistant.queryloop.demo import (
     ambiguous_billing_reference,
@@ -362,10 +364,31 @@ class Nodes:
                 return False, None
             run.clarify(decision.field, ["15", "30"])
             return True, None
-        if isinstance(decision, FinalDecision):
+        final = decision.answer if isinstance(decision, FinalDecision) else None
+        if (
+            run.request.demo_mode
+            and isinstance(decision, ToolDecision)
+            and decision.tool_id == "fin.collection.tasks"
+            and run.unpaid is not None
+            and (days := interpret(run.request.question).days) is not None
+        ):
+            # A threshold-only follow-up is complete once Java has applied that threshold.
+            # Leave the model proposal in the audit without creating a tool step.
+            unpaid = next(
+                (row for row in reversed(run.observations)
+                 if row.step.toolId == "fin.bills.unpaid_query"),
+                None,
+            )
+            if unpaid is None or unpaid.step.status != "OK":
+                return False, None
+            filters = (strict_load(unpaid.payload).get("data") or {}).get("filters")
+            if not isinstance(filters, dict) or filters.get("minArrearsDays") != days:
+                return False, None
+            final = ""
+        if final is not None:
             if run.request.demo_mode and incomplete_collection_query(run):
                 return False, None
-            answer = grounded_answer(run, decision.answer)
+            answer = grounded_answer(run, final)
             if run.status != "RUNNING":
                 return True, None
             if answer is None:

@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.1.47
+version: 1.1.48
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-11-22
+last_updated: 2026-11-23
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - V1 系统架构、模块边界与依赖方向
@@ -251,6 +251,7 @@ docs/
 - 内部账号与业主账号使用不同登录端点和 Principal 类型，业主身份不能进入管理端授权链。维修人员仍是拥有 `ROLE-004` 的内部账号，通过 `/repair/*` 独立访问分区进入，不新增第三套账号体系。
 - 采用服务端 Session；浏览器只持有 `Secure`、`HttpOnly`、`SameSite=Lax` Cookie。
 - Session 存入 PostgreSQL `property_app`，支持账号停用后撤销全部会话；Cookie 中不保存 Tenant、角色或业务权限。只有出现多实例高并发 Session 读写瓶颈时才评估 Redis。
+- 同库、同会话序列化格式的 Java 节点共享有效登录，新增节点与重启时保留共享会话表。Spring Session JDBC 拒绝已到期的会话，并定期清理。跨版本发布前验证新旧节点能相互读取会话。旧构建如启动并执行原全表清理器，会使同库全部登录失效。
 - 业主账号登录手机号变更时，旧手机号 principal 下的全部 Session 必须与账号更新及成功 AuditEvent 同事务撤销；实现应使用参与调用方事务的持久化删除，不能使用独立提交的 Session Repository 删除接口。任一写入失败均回滚整项变更。
 - 密码使用 Spring Security 支持的自适应哈希，推荐 Argon2id；禁止明文、可逆加密和日志记录密码。
 - 所有状态修改接口启用 CSRF 防护；登录端点同时采用反向代理限流、账号/IP 失败计数和安全审计。
@@ -897,6 +898,7 @@ Java 与 Python 读取同一份型号能力目录。受理用共享锁固定型�
 - 2026-11-20：v1.1.42，登记员工规则查询、语义许可及部署绑定的本轮变更。
 - 2026-11-20：v1.1.43，补齐 P017 同终点验收、制度对照、回执恢复与滚动发布的本轮口径。
 - 2026-11-22：v1.1.47，登记有限演示范围的双许可与发送前核权。
+- 2026-11-23：v1.1.48，记录共享 JDBC Session 在 Java 滚动发布中的保留和到期规则。
 
 ## 27.d 催缴批量编排（2026-10-18）
 
