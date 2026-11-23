@@ -1,12 +1,12 @@
 ---
 title: P017-T05 工作对话运营只读查询（审计与审批）设计
-status: Review
+status: Active
 version: 0.2.1
 owner: 李彬
 reviewers:
-  - 待指定（建议曾旭辉独立 Review）
+  - 待指定（Level C 独立代码 Review）
 created_at: 2026-11-23
-last_updated: 2026-11-23
+last_updated: 2026-11-24
 plan_id: P017-T05
 governing_document: docs/PLANS.md
 related_documents:
@@ -25,7 +25,7 @@ related_documents:
 
 # P017-T05 工作对话运营只读查询（审计与审批）设计
 
-本文件为 Spec 设计记录，当前状态 Review；未转 Active 前不驱动任何编码，也不构成实施授权。2026-11-23 负责人已按第 11 节建议默认值确认全部原 Blocking 决策。范围是把审计事件与 Agent 审批以**只读、防越权**的方式接入员工工作对话的工具目录，解决"模型只能查财务内容"的产品缺口，同时保证模型提议的任何工具调用都不能绕过既有权限体系。
+本文件为 Active 实施依据，按 v0.2.1 执行。2026-11-23 负责人确认原有 Blocking 决策，2026-11-24 确认当前 Spec 可直接实施，见第 11、12 节。范围是把审计事件与 Agent 审批以**只读、防越权**的方式接入员工工作对话的工具目录，解决"模型只能查财务内容"的产品缺口，同时保证模型提议的任何工具调用都不能绕过既有权限体系。
 
 ## 0. 结论摘要
 
@@ -184,7 +184,9 @@ related_documents:
 12. 目录 digest：Java 与 Runtime 一致；运行中旧轮旧 digest 继续完成、重启后重提交按 409 fail-closed 拒绝；升级后历史锚点仅匹配 v2、旧对话退出滚动历史上下文而本人历史展示不变。
 13. 固定 eval：新增审计/审批各 ≥3 条合成用例（含超范围问题不编造、澄清、零结果口径），纳入既有固定评测清单。
 
-## 10. 实施顺序（批准后）
+## 10. 实施顺序
+
+以包含工作对话兜底的 `0c3600c` 为代码基线，由 T05 独立分支或工作树承接。Spec 已由其直接子提交 `711f24c` 跟踪，也可从该文档提交接手。待 Phase 1 合入后，可改从已包含该兜底的最新 `main` 开始。T05 与 Phase 1 就绪治理分别提交和提审。
 
 - **M1 目录与 Java 工具**：v2 目录、`KNOWN`/switch/白名单裁剪、窗口与跨度校验；Java 定向测试（§9 全部负向 + 1/2/11）。
 - **M2 Runtime 与前端**：`catalog.py`/`contracts.py`/labels、前端 `toolLabel`；Python 定向测试（目录加载、角色过滤、参数黑名单、观察投影）。
@@ -192,9 +194,9 @@ related_documents:
 - **M4 评测与门禁**：固定 eval、Playwright 对话用例、`npm run verify` + `verify:security`；隔离库合成数据验证。
 - 每个里程碑按 PLANS.md 记录定向验证证据；Level C 权限变更须独立 Review。
 
-## 11. 负责人决策记录（2026-11-23 已确认）
+## 11. 负责人决策记录
 
-以下问题原为 Blocking；2026-11-23 负责人（李彬）确认按建议默认值执行：
+2026-11-23，负责人（李彬）确认 D1–D7。2026-11-24，负责人确认当前 v0.2.1 可直接实施，按下表保留 D8、D9。
 
 | # | 问题 | 决定（已确认） |
 |---|---|---|
@@ -211,11 +213,12 @@ related_documents:
 ## 12. 就绪结论
 
 - **独立复核（2026-11-23）：5 Major / 5 Minor，已全部差量处置。** Major：#1 复用对象更正为 `AuditEventQueryService`（`AuditEventServiceImpl` 仅为写入服务）；#2 角色传递机制落为 D8（方案 a，工具端点 HMAC 认证无员工会话，两服务须显式入参）；#3 `actionType` 移除落为 D9；#4 Runtime `_File.tools` 上限与 `_File.version` Literal 补入 §7 第 5 项；#5 时间窗口缺省执行与参数拒绝口径统一，明确不新增澄清字段类型。Minor #6–#10（`version()` getter、contracts.py 措辞、前端 `capabilityTags`/`examples`、demo.py 兜底文案中性化、旧 digest fail-closed 与历史锚点行为、删除跨页 aggregates）已并入 §7/§9。
-- **Coding Readiness：Ready（设计层），待 D8/D9 负责人确认。** D8/D9 为复核新增的权限相关决策，已按负责人"建议默认值"指示落稿；确认或改选后本 Spec 可转 Active。
-- 仍不构成实施授权：实施、Commit、Push、PR 与合并按 §10 与 docs/PLANS.md 另行授权后启动；Level C 权限变更实施时须独立代码 Review。未授权前不修改任何代码。
+- **Coding Readiness：Ready（2026-11-24）。** D8、D9 随 v0.2.1 确认。只读角色边界、可见性等价、目录兼容和定向验收按第 7–11 节执行。实施期测试与门禁结果待登记。
+- **实施授权（2026-11-24）。** 负责人确认当前 Spec 可以直接实施，并要求更新状态，Spec 评审已收口。Level C 独立代码 Review 保留为实施验收项；提交、推送、创建 PR 与合并按仓库规则取得对应授权。
 
 ## 13. 修订记录
 
+- 2026-11-24 v0.2.1：负责人确认实施，记录 D8、D9 和 Coding Readiness，状态由 Review 转为 Active，明确与 Phase 1 的基线及交付边界。
 - 2026-11-23 v0.2.0：负责人（李彬）确认 D1–D7 建议默认值；自查发现 `ops.approval.query` 参数名 `scope` 与 Runtime `_RESERVED` 保留字冲突，改为 `view`；状态 Draft→Review。
 - 2026-11-23 v0.2.1：独立复核（5 Major/5 Minor）后差量修订——复用对象更正为 `AuditEventQueryService`；新增 D8（两读取服务角色/操作者入参显式化，方案 a）与 D9（移除 `actionType`）；Runtime `_File.tools` 上限、`_File.version` Literal 与 Java `version()` getter 补入 lockstep；前端 `capabilityTags`/`examples` 与 demo.py 兜底文案中性化纳入 §7；统一时间窗口缺省执行与非法参数拒绝口径（不新增澄清字段类型）；明确旧 digest 的 fail-closed 与历史锚点行为；删除跨页 aggregates。
 - 2026-11-23：依据管理员实测（工作对话仅能查财务、审计/审批无工具）与代码核对（`StaffToolCatalog.KNOWN` 锁定、角色白名单、`_RESERVED` 参数黑名单、审批/审计 API 角色矩阵）创建 Draft v0.1.0；提出两个 L1 只读工具、可见性等价不变量与 B1–B7 Blocking 清单。
