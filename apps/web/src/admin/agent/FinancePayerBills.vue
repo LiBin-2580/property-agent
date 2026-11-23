@@ -148,7 +148,7 @@ onUnmounted(reset)
             <li v-for="choice in bills.items" :key="choice.billChoiceRef">
               <div class="identity">
                 <strong>{{ choice.no || '未记录编号' }}</strong><span class="unit">{{ choice.unitName }}</span>
-                <span class="status">{{ choice.status === 'PARTIALLY_PAID' ? '部分缴费' : choice.status === 'CONFIRMED_UNPAID' ? '未缴' : choice.status }}</span>
+                <span class="status" :class="choice.status === 'PARTIALLY_PAID' ? 'is-partial' : 'is-unpaid'">{{ choice.status === 'PARTIALLY_PAID' ? '部分缴费' : choice.status === 'CONFIRMED_UNPAID' ? '未缴' : choice.status }}</span>
               </div>
               <div class="amount">未收 {{ choice.unpaidAmount }} 元</div>
               <button type="button" class="link" :disabled="busy" :aria-label="'查看 '+(choice.no || choice.unitName)+' 详情'" @click="openBill(choice)">查看详情</button>
@@ -174,34 +174,80 @@ onUnmounted(reset)
 </template>
 
 <style scoped>
-.drill { margin: 14px 0; font-size: .9rem; }
-.drill button { font: inherit; cursor: pointer; min-height: 32px; }
+.drill { margin: var(--spacing-3) 0; font-size: 0.875rem; }
+.drill button { font: inherit; cursor: pointer; min-height: 34px; }
 .drill button:focus-visible { outline: 2px solid var(--color-brand-600); outline-offset: 2px; }
-.drill button:disabled { cursor: default; opacity: .5; }
-.toggle, .pager button { padding: 3px 10px; background: var(--color-surface); color: var(--color-brand-700); border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); }
-.link { border: 0; background: none; color: var(--color-brand-700); padding: 2px 0; }
+.drill button:disabled { cursor: default; opacity: 0.5; }
+.toggle, .pager button {
+  padding: 5px 12px;
+  background: var(--color-surface);
+  color: var(--color-brand-700);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  font-weight: 500;
+}
+.toggle:hover:not(:disabled), .pager button:hover:not(:disabled) {
+  background: var(--color-brand-50);
+  border-color: var(--color-brand-200);
+}
+.link { border: 0; background: none; color: var(--color-brand-700); padding: 2px 0; font-weight: 500; }
 .link:hover, .link[aria-expanded=true] { text-decoration: underline; }
-.payer-list { margin: 10px 0; }
-table { width:100%; border-collapse: collapse; }
-th, td { text-align:left; padding: 5px 8px; border-bottom: 1px solid var(--color-border); }
-th { color: var(--color-text-secondary); font-size: .8rem; font-weight: 550; }
-.number, .amount { text-align:right; font-variant-numeric:tabular-nums; white-space: nowrap; }
-.unit, .status, .facts { color: var(--color-text-secondary); font-size: .82rem; overflow-wrap: anywhere; }
-.unit { margin-left: .5rem; }
-.status { margin-left: .6rem; }
-.choices h3 { font-size: 1rem; margin: 14px 0 3px; }
-.choices ul { padding: 0; margin: 0; list-style: none; }
-.choices li { display: grid; grid-template-columns: minmax(0,1fr) auto auto; grid-template-areas: "identity amount action" "facts facts facts"; align-items: center; column-gap: 16px; row-gap: 2px; padding: 8px 0 10px; border-bottom: 1px solid var(--color-border); }
-.identity { grid-area:identity; overflow-wrap:anywhere; }
-.choices li .amount { grid-area:amount; }
-.choices li .link { grid-area:action; justify-self:end; }
-.facts { grid-area:facts; display:flex; flex-wrap:wrap; gap:2px 16px; margin:0; }
-.facts div { display:flex; gap:4px; }
-.facts dd { margin:0; font-variant-numeric:tabular-nums; }
-.pager { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:7px; font-size:.82rem; }
+.payer-list {
+  margin: var(--spacing-3) 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  overflow-x: auto;
+  background: var(--color-surface);
+}
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--color-border); }
+tbody tr:last-child td { border-bottom: 0; }
+th { background: var(--color-surface-soft); color: var(--color-text-secondary); font-size: 0.8rem; font-weight: 600; }
+.number, .amount { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.amount { font-weight: 600; color: var(--color-text-primary); }
+.unit, .facts { color: var(--color-text-secondary); font-size: 0.82rem; overflow-wrap: anywhere; }
+.unit { margin-left: 0.5rem; }
+.status {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+.status.is-partial { background: var(--color-warning-soft); color: var(--color-warning-text); }
+.status.is-unpaid { background: var(--color-danger-soft); color: var(--color-danger-text); }
+.choices {
+  margin-top: var(--spacing-3);
+  padding: var(--spacing-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-soft);
+}
+.choices h3 { font-size: 0.95rem; margin: 0 0 var(--spacing-2); color: var(--color-text-primary); }
+.choices ul { padding: 0; margin: 0; list-style: none; display: flex; flex-direction: column; gap: var(--spacing-2); }
+.choices li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: "identity amount action" "facts facts facts";
+  align-items: center;
+  column-gap: 16px;
+  row-gap: 6px;
+  padding: var(--spacing-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+.identity { grid-area: identity; overflow-wrap: anywhere; }
+.choices li .amount { grid-area: amount; }
+.choices li .link { grid-area: action; justify-self: end; }
+.facts { grid-area: facts; display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; }
+.facts div { display: flex; gap: 4px; }
+.facts dd { margin: 0; font-variant-numeric: tabular-nums; color: var(--color-text-regular); }
+.pager { display: flex; align-items: center; gap: var(--spacing-2); flex-wrap: wrap; padding: var(--spacing-2) var(--spacing-3); font-size: 0.82rem; color: var(--color-text-secondary); }
 [role=alert] { color: var(--color-danger-text); }
-@media(max-width:600px) {
-  .choices li { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"identity amount" "facts facts" "action action"; }
-  .facts { row-gap:4px; }
+@media (max-width: 600px) {
+  .choices li { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "identity amount" "facts facts" "action action"; }
+  .facts { row-gap: 4px; }
 }
 </style>

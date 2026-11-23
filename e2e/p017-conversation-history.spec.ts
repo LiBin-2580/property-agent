@@ -88,9 +88,10 @@ async function mockHistory(page: Page, initialHistory = true) {
   await page.goto('/admin/assistant/chat')
   const toggle = page.getByRole('button', { name: '历史对话', exact: true })
   const panel = page.getByRole('region', { name: '历史对话', exact: true })
-  const select = panel.getByRole('combobox', { name: '最近保存的对话（上海时间）' })
+  const list = panel.getByRole('listbox', { name: '最近保存的对话（上海时间）' })
+  const choose = (id: string) => list.locator(`[data-conversation-id="${id}"]`).click()
   return {
-    requests, toggle, panel, select, liveReads, posts: () => posts,
+    requests, toggle, panel, list, choose, liveReads, posts: () => posts,
     receiveOriginal: () => { receiptAvailable = true },
     completeSubmissions: () => { completeSubmissions = true },
     enable: () => { historyEnabled = true }, revoke: () => { historyEnabled = false }, deny: () => { denyDetail = true },
@@ -116,9 +117,9 @@ test('按上海时间只读回看历史，保留草稿且浏览器不保存历�
   await app.toggle.focus()
   await page.keyboard.press('Enter')
   await expect(app.toggle).toHaveAttribute('aria-expanded', 'true')
-  await expect(app.select.locator('option').nth(1)).toHaveText(/16:05:06$/)
-  await expect(app.select.locator('option').nth(2)).toHaveText(/16:05:06（2）$/)
-  await app.select.selectOption(recent)
+  await expect(app.list.getByRole('option').nth(0)).toHaveText(/16:05:06$/)
+  await expect(app.list.getByRole('option').nth(1)).toHaveText(/16:05:06（2）$/)
+  await app.choose(recent)
   const turns = app.panel.getByRole('region', { name: '已保存的问答' })
   await expect(turns.getByText(question, { exact: true })).toBeVisible()
   await expect(turns.getByText(previousAnswer, { exact: true })).toBeVisible()
@@ -145,7 +146,7 @@ test('历史关闭时不请求列表，失焦时清空并在重新聚焦后校�
   app.enable()
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await app.toggle.click()
-  await app.select.selectOption(recent)
+  await app.choose(recent)
   await expect(app.panel.getByText(previousAnswer)).toBeVisible()
   await page.evaluate(() => window.dispatchEvent(new Event('blur')))
   await expect(app.panel).toHaveCount(0)
@@ -161,14 +162,14 @@ test('切换历史会话后，迟到的旧详情不会替换当前选择', async
   const release = app.holdDetail()
   try {
     await app.toggle.click()
-    await app.select.selectOption(recent)
+    await app.choose(recent)
     await expect.poll(() => app.requests.length).toBe(2)
     const canceled = page.waitForEvent('requestfailed', request => new URL(request.url()).pathname === `${endpoint}/${recent}/turns`)
-    await app.select.selectOption(earlier)
+    await app.choose(earlier)
     await canceled
     await expect(app.panel.getByText(otherAnswer)).toBeVisible()
   } finally { release() }
-  await expect(app.select).toHaveValue(earlier)
+  await expect(app.list.locator(`[data-conversation-id="${earlier}"]`)).toHaveAttribute('aria-selected', 'true')
   await expect(app.panel.getByText(otherAnswer)).toBeVisible()
   await expect(app.panel.getByText(previousAnswer)).toHaveCount(0)
 })
@@ -184,7 +185,7 @@ test('同账号换登录会话时，迟到的旧账号详情不会显示', async
   const release = app.holdDetail()
   try {
     await app.toggle.click()
-    await app.select.selectOption(recent)
+    await app.choose(recent)
     await expect.poll(() => app.requests.length).toBe(2)
     app.changeSession()
   } finally { release() }
@@ -194,17 +195,17 @@ test('同账号换登录会话时，迟到的旧账号详情不会显示', async
   await expect(draft).toHaveValue('')
   expect(app.liveReads).toEqual([])
   await app.toggle.click()
-  await expect(app.select).toBeVisible()
+  await expect(app.list).toBeVisible()
   expect(app.requests.at(-1)?.session).toBe('history-session-two')
 })
 
 test('读取详情被拒绝时，清空此前显示的会话和问答', async ({ page }) => {
   const app = await mockHistory(page)
   await app.toggle.click()
-  await app.select.selectOption(recent)
+  await app.choose(recent)
   await expect(app.panel.getByText(previousAnswer)).toBeVisible()
   app.deny()
-  await app.select.selectOption(earlier)
+  await app.choose(earlier)
   await expect(app.panel).toHaveCount(0)
   await expect(app.toggle).toHaveAttribute('aria-expanded', 'false')
   expect(app.requests).toHaveLength(3)
@@ -219,11 +220,11 @@ test('历史详情读取被拒后，只有明确点击才查找原请求', async
   await expect(pending).toBeVisible()
   await draft.fill('继续保留的草稿')
   await app.toggle.click()
-  await app.select.selectOption(recent)
+  await app.choose(recent)
   await expect(app.panel.getByText(previousAnswer)).toBeVisible()
   await expect(pending).toBeEnabled()
   app.deny()
-  await app.select.selectOption(earlier)
+  await app.choose(earlier)
   await expect(app.panel).toHaveCount(0)
   await expect(app.toggle).toHaveAttribute('aria-expanded', 'false')
   await expect(pending).toBeEnabled()
@@ -247,7 +248,7 @@ test('历史详情返回后发现历史许可已撤销，保留同一登录会�
   const release = app.holdDetail()
   try {
     await app.toggle.click()
-    await app.select.selectOption(recent)
+    await app.choose(recent)
     await expect.poll(() => app.requests.length).toBe(2)
     app.revoke()
   } finally { release() }
@@ -278,7 +279,7 @@ test('回看时撤销历史许可，移除旧轮和定位并让当前发送继�
     await expect(activeQuestion).toBeVisible()
     await draft.fill('继续保留的草稿')
     await app.toggle.click()
-    await app.select.selectOption(recent)
+    await app.choose(recent)
     await expect.poll(() => app.requests.length).toBe(2)
     app.revoke()
     releaseDetail()

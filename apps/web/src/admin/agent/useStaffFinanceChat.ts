@@ -70,6 +70,8 @@ export function useStaffFinanceChat() {
   const historyRechecking = ref(false)
   const insightsTurnId = ref('')
   const insightsOrigin = ref<'current' | 'history'>('current')
+  const insightsMode = ref<'trace' | 'feedback'>('trace')
+  const draftHelpful = ref<boolean>()
   const turnTrace = ref<StaffFinanceChatTrace>()
   const insightsLoading = ref(false)
   const insightsError = ref('')
@@ -112,6 +114,8 @@ export function useStaffFinanceChat() {
     insightsRequest?.abort()
     insightsRequest = undefined
     insightsTurnId.value = ''
+    insightsMode.value = 'trace'
+    draftHelpful.value = undefined
     turnTrace.value = undefined
     insightsError.value = ''
     insightsLoading.value = false
@@ -119,7 +123,13 @@ export function useStaffFinanceChat() {
   }
   async function requestTurnInsights(turnId: string, feedback?: StaffFinanceChatFeedback) {
     if (!canReadInsights.value || (insightsTurnId.value === turnId && insightsLoading.value)) return
-    if (turnId !== insightsTurnId.value) closeTurnInsights()
+    if (turnId !== insightsTurnId.value) {
+      insightsRequest?.abort()
+      insightsRequest = undefined
+      turnTrace.value = undefined
+      insightsError.value = ''
+      feedbackSaved.value = false
+    }
     insightsTurnId.value = turnId
     insightsRequest = new window.AbortController()
     const signal = insightsRequest.signal
@@ -163,12 +173,38 @@ export function useStaffFinanceChat() {
     }
   }
   function toggleTurnInsights(turnId: string, origin: 'current' | 'history') {
-    const alreadyOpen = turnId === insightsTurnId.value && origin === insightsOrigin.value
-    closeTurnInsights()
-    if (!alreadyOpen) {
-      insightsOrigin.value = origin
-      void requestTurnInsights(turnId)
+    const alreadyOpen = turnId === insightsTurnId.value && origin === insightsOrigin.value && insightsMode.value === 'trace'
+    if (alreadyOpen) {
+      closeTurnInsights()
+      return
     }
+    if (turnId === insightsTurnId.value && origin === insightsOrigin.value) {
+      insightsMode.value = 'trace'
+      if (!turnTrace.value && !insightsLoading.value) void requestTurnInsights(turnId)
+      return
+    }
+    closeTurnInsights()
+    insightsOrigin.value = origin
+    insightsMode.value = 'trace'
+    void requestTurnInsights(turnId)
+  }
+  function openTurnFeedback(turnId: string, origin: 'current' | 'history', helpful: boolean) {
+    if (turnId === insightsTurnId.value && origin === insightsOrigin.value) {
+      if (insightsMode.value === 'feedback' && draftHelpful.value === helpful) {
+        closeTurnInsights()
+        return
+      }
+      insightsMode.value = 'feedback'
+      draftHelpful.value = helpful
+      feedbackSaved.value = false
+      if (!turnTrace.value && !insightsLoading.value) void requestTurnInsights(turnId)
+      return
+    }
+    closeTurnInsights()
+    insightsOrigin.value = origin
+    insightsMode.value = 'feedback'
+    draftHelpful.value = helpful
+    void requestTurnInsights(turnId)
   }
   async function recheckDeniedHistory(signal: AbortSignal) {
     clearHistoryDisplay()
@@ -740,5 +776,5 @@ export function useStaffFinanceChat() {
     canReadHistory, historyOpen, historyList, historyTurns, historySelection, historyLoading, historyError,
     historyListCursor, historyTurnsCursor, toggleHistory, readHistory, updateSavedConversation,
     streamEnabled, stopping, stopQuery, toolTracePromptEnabled,
-    canReadInsights, insightsTurnId, insightsOrigin, turnTrace, insightsLoading, insightsError, feedbackSaved, toggleTurnInsights, requestTurnInsights }
+    canReadInsights, insightsTurnId, insightsOrigin, insightsMode, draftHelpful, turnTrace, insightsLoading, insightsError, feedbackSaved, toggleTurnInsights, openTurnFeedback, requestTurnInsights }
 }
