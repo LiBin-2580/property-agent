@@ -365,6 +365,8 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 
 V43 将存量轮次标为 REGEX，新轮为 LOOP。租户、小区、员工、目录摘要和准入角色随轮次绑定，已受理的型号、版本与部署固定。步骤表以轮号和步号去重，保存工具标识、参数摘要、状态、耗时与提示模板版本，强制三域 RLS。原问题为处理在途/失败重试短暂加密保存，成功时清除，失败最多 24 小时并定时清理；长期元数据不保存明细正文或答案。返回原状态时仅在受权且短时结果还可取时展示业务数据。真实未缴筛选保留下钻依据；收款汇总或仅查催缴不会凭空产生账单分区。
 
+**P017-T05 运营只读工具（审计/审批）。** 目录升级为 `staff-query-tools-v2`，新增两个 L1 只读工具：`ops.audit.query`（仅 ROLE-001，返回 occurredAt/businessDomain/action/result，Phase 1 排除 SECURITY 域，不含 actorId/actorName/subjectActorId/objectId/objectType/id/payload）与 `ops.approval.query`（ROLE-001/003，返回 approvalRequestId/actionType/status/riskLevel/createdAt，不含 targetId/targetSummary/requesterId/reason/表单快照）。工具×角色矩阵：`ops.audit.query`=ROLE-001；`ops.approval.query`=ROLE-001/003。可见性等价不变量（INV-022）：模型工具返回数据必须是同账号对应管理页可见数据的白名单子集，复用 `AuditEventQueryService`/`ApprovalRequestApplicationService` 既有查询与 SQL，工具分支显式传入轮次角色与 actorId（D8）；任何批准/驳回/退回/撤回/派单/发送等写动作永不注册进目录，写 ID 出现即 `REJECTED`。ROLE-002/004 与 SECURITY 域查询延后至 Phase 2。
+
 T02 使用现有 V42 原轮、账单及当前主要缴费绑定。在一次可重复读快照内按原条件分组或列账单。同一人按账号标识跨房合计，同名异人分别展示；账单选择还需匹配原绑定记录身份和账单版本。短引用无独立数据表。
 
 历史 T03 基线：V42 保存员工财务对话的原轮引用、幂等键、规范化条件和完成状态。轮次归属包含租户、小区及具体员工。数据库读取故障可形成可重试的失败轮；重试沿用原轮统计日和筛选，读取最新余额与绑定。轮次元数据保留 30 天，原话、人员名单、账单号与金额不进入该表。
@@ -426,6 +428,7 @@ V45 的会话与消息绑定同域原轮，沿用原创建时间。新消息按�
 - 2026-11-20：v1.1.31，补齐 P017 同终点验收、制度对照、回执恢复与滚动发布的本轮口径。
 - 2026-11-22：v1.1.35，登记演示会话展示与投影分列、三域本人隔离和 30 天留存规则。
 - 2026-11-22：v1.1.36，登记会话、首轮和幂等定位一起受理的设计约束。
+- 2026-11-24：v1.1.37，新增 P017-T05 运营只读工具（ops.audit.query/ops.approval.query）与可见性等价不变量 INV-022，目录升级 v2。
 
 ## 14.b 收款趋势读取口径（2026-10-13）
 

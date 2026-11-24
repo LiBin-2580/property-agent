@@ -9,6 +9,8 @@ NAMES = {
     "fin.bills.unpaid_query": "未缴物业费",
     "fin.bills.collection_summary": "收款汇总",
     "fin.collection.tasks": "催缴任务",
+    "ops.audit.query": "审计概况",
+    "ops.approval.query": "审批概况",
 }
 _STATUSES = {"ACTIVE": "进行中", "PAUSED": "已暂停", "COMPLETED": "已完成", "CANCELLED": "已取消"}
 _LIMIT = 2000
@@ -135,6 +137,37 @@ def observed_facts(observations: Iterable[Observation], available: Iterable[str]
                     )
                     if timing:
                         value += ("，" if value else "") + timing
+                    if value:
+                        details.append(f"第{o.step.stepNo}步明细：{value}。")
+        elif key == "ops.audit.query":
+            headers.append(f"第{o.step.stepNo}步 · 审计概况：本次筛选共 {o.rows} 条。")
+            for row in rows:
+                if isinstance(row, dict):
+                    value = _fields(
+                        row,
+                        (
+                            ("occurredAt", "时间 ", ""),
+                            ("businessDomain", "业务域 ", ""),
+                            ("action", "动作 ", ""),
+                            ("result", "结果 ", ""),
+                        ),
+                    )
+                    if value:
+                        details.append(f"第{o.step.stepNo}步明细：{value}。")
+        elif key == "ops.approval.query":
+            headers.append(f"第{o.step.stepNo}步 · 审批概况：本次筛选共 {o.rows} 条。")
+            for row in rows:
+                if isinstance(row, dict):
+                    value = _fields(
+                        row,
+                        (
+                            ("approvalRequestId", "审批编号 ", ""),
+                            ("actionType", "类型 ", ""),
+                            ("status", "状态 ", ""),
+                            ("riskLevel", "风险 ", ""),
+                            ("createdAt", "创建时间 ", ""),
+                        ),
+                    )
                     if value:
                         details.append(f"第{o.step.stepNo}步明细：{value}。")
         if (projection.get("truncated") or data.get("truncated")) and (

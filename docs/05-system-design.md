@@ -838,6 +838,8 @@ Java 与 Python 读取同一份型号能力目录。受理用共享锁固定型�
 
 一期员工次数由 Java 在实际受理前计数。会话工具次数由 Java 在有权执行的首次工具尝试时计数，后续失败仍保留计数。进度携带有限的模型审计记录，响应签名绑定本次请求并由 Java 核验。
 
+**P017-T05 运营只读工具目录升级。** `config/staff_tool_catalog.json` 由 `staff-query-tools-v1` 升为 `staff-query-tools-v2`，新增 `ops.audit.query`（ROLE-001）与 `ops.approval.query`（ROLE-001/003）两个只读工具，`maxToolSteps` 仍为 6。Java `StaffToolCatalog`、Runtime `catalog.py`/`contracts.py`、OpenAPI 逐工具路径与前端标签必须同提交原子变更，任一缺失即目录 fail-closed 不可用。工具执行仍走既有校验链（Runtime 目录过滤 → Java `catalog.validate(role, toolId, args)` → `authority.authorize/recheck` → RLS）；`AuditEventQueryService`/`ApprovalRequestApplicationService` 按 D8 显式接收 roles/operatorId，工具分支传入轮次角色与 actorId，复用既有 SQL，不写新全量查询。内部新增 `/internal/agent-tools/staff-query/ops.audit.query` 与 `/internal/agent-tools/staff-query/ops.approval.query` 两个只读端点；审计结果排除 SECURITY 域，审批不提供 `actionType` 筛选。
+
 ## 23. 修订记录
 
 - 2026-09-20：增加 P012 uni-app 小程序增量架构、目录、transport 与 Session/CSRF PoC 门禁；现有 Web、后端和 Agent 边界不变（v1.1.0）。
@@ -901,6 +903,7 @@ Java 与 Python 读取同一份型号能力目录。受理用共享锁固定型�
 - 2026-11-20：v1.1.43，补齐 P017 同终点验收、制度对照、回执恢复与滚动发布的本轮口径。
 - 2026-11-22：v1.1.47，登记有限演示范围的双许可与发送前核权。
 - 2026-11-23：v1.1.48，记录共享 JDBC Session 在 Java 滚动发布中的保留和到期规则。
+- 2026-11-24：v1.1.49，P017-T05 目录升级 v2，新增审计/审批两个只读工具与内部端点，D8 显式角色/操作者入参复用既有 SQL。
 
 ## 27.d 催缴批量编排（2026-10-18）
 

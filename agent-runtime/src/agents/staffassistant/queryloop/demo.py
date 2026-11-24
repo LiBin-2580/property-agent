@@ -62,10 +62,11 @@ _MONTH_REQUEST = re.compile(
     r"(?:哪个月(?:份)?|哪一?个?月份?|具体月份|具体账期|哪个账期|所查月份)"
     r"(?:份|或账期|的|未缴物业费|物业费|账单|呢|吗|是多少)*[？?。]?"
 )
+_OPS_QUERY = r"审计|审批|操作记录|操作日志|登录失败|待审批|驳回|退回|撤回|事件"
 _QUERY_TOKEN = re.compile(
     rf"{_PERIOD.pattern}|{_UNPAID_QUERY.pattern}|{_ARREARS.pattern}|{_RECEIPT.pattern}|"
-    r"催缴|物业费|账单|单据|单号|费种|费用|金额|多少钱|人数|多少人|户数|几户|几个|"
-    rf"欠|到期|{_OTHER_FEE.pattern}|{_DAY_COUNT.pattern}"
+    rf"催缴|物业费|账单|单据|单号|费种|费用|金额|多少钱|人数|多少人|户数|几户|几个|"
+    rf"欠|到期|{_OTHER_FEE.pattern}|{_DAY_COUNT.pattern}|{_OPS_QUERY}"
 )
 # A short reference to an already admitted turn may resolve a follow-up; never treat it as chatter.
 _FOLLOW_UP = re.compile(
@@ -185,6 +186,8 @@ def _capability_text(run: Run) -> str:
         _UNPAID: "未缴物业费",
         "fin.bills.collection_summary": "收款汇总",
         _TASKS: "催缴任务",
+        "ops.audit.query": "审计概况",
+        "ops.approval.query": "审批概况",
     }
     available = [labels[t.id] for t in run.catalog.for_role(run.request.role) if t.id in labels]
     return (
@@ -199,7 +202,7 @@ def _guidance_text(run: Run) -> str:
     return (
         capability
         if capability.endswith("查询工具。")
-        else capability + "请告诉我月份和查询条件。"
+        else capability + "请告诉我需要查询的业务和时间范围。"
     )
 
 
@@ -221,13 +224,13 @@ def non_query_guidance(run: Run, *, include_capability: bool = True) -> str | No
     if _SOCIAL_GREETING.fullmatch(text):
         return "您好，我是物业工作对话助手。" + _guidance_text(run)
     if _SOCIAL_THANKS.fullmatch(text):
-        return "不客气。如需继续查询，请告诉我月份和查询条件。"
+        return "不客气。如需继续查询，请告诉我需要查询的业务和时间范围。"
     if _SOCIAL_IDENTITY.fullmatch(text):
         return "我是物业工作对话助手。" + _capability_text(run)
     if _SOCIAL_FAREWELL.fullmatch(text):
-        return "再见。需要时随时找我查询物业费用。"
+        return "再见。需要时随时找我查询业务数据。"
     if _SOCIAL_ACK.fullmatch(text):
-        return "好的。如需查询，请告诉我月份和查询条件。"
+        return "好的。如需查询，请告诉我需要查询的业务和时间范围。"
     if not is_non_query_question(run.request.question):
         return None
     return _guidance_text(run)

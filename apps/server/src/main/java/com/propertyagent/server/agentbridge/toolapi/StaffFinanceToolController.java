@@ -8,8 +8,10 @@ import com.propertyagent.server.agentbridge.financechat.FinanceChatService;
 import com.propertyagent.server.agentbridge.queryloop.AssistantChatQuota;
 import com.propertyagent.server.agentbridge.queryloop.LoopToolAuthority;
 import com.propertyagent.server.agentbridge.queryloop.StaffToolCatalog;
+import com.propertyagent.server.approval.api.StaffApprovalQueryPort;
 import com.propertyagent.server.billing.api.StaffLoopBillingQuery;
 import com.propertyagent.server.collection.api.StaffCollectionTaskQuery;
+import com.propertyagent.server.operations.api.StaffAuditQueryPort;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
 
@@ -23,8 +25,13 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 @RestController
@@ -43,6 +50,9 @@ public class StaffFinanceToolController {
     private final StaffToolCatalog catalog;
     private final StaffLoopBillingQuery bills;
     private final StaffCollectionTaskQuery collections;
+    private final StaffAuditQueryPort auditEvents;
+    private final StaffApprovalQueryPort approvals;
+    private final Clock clock;
     private final boolean configured;
     private final TransactionTemplate readTool;
     private final TransactionTemplate recheck;
@@ -55,12 +65,15 @@ public class StaffFinanceToolController {
             StaffToolCatalog catalog,
             StaffLoopBillingQuery bills,
             StaffCollectionTaskQuery collections,
+            StaffAuditQueryPort auditEvents,
+            StaffApprovalQueryPort approvals,
             PlatformTransactionManager transactions,
             JdbcTemplate db,
             String active,
             String previous) {
-        this(authority, catalog, bills, collections, transactions, db,
-                new AssistantChatQuota(db, 10, 120, 600, 30, 10), active, previous);
+        this(authority, catalog, bills, collections, auditEvents, approvals, transactions, db,
+                new AssistantChatQuota(db, 10, 120, 600, 30, 10), Clock.systemUTC(),
+                active, previous);
     }
 
     @Autowired
@@ -69,15 +82,21 @@ public class StaffFinanceToolController {
             StaffToolCatalog catalog,
             StaffLoopBillingQuery bills,
             StaffCollectionTaskQuery collections,
+            StaffAuditQueryPort auditEvents,
+            StaffApprovalQueryPort approvals,
             PlatformTransactionManager transactions,
             JdbcTemplate db,
             AssistantChatQuota quota,
+            Clock clock,
             @Value("${service-auth.active-secret:}") String active,
             @Value("${service-auth.previous-secret:}") String previous) {
         this.authority = authority;
         this.catalog = catalog;
         this.bills = bills;
         this.collections = collections;
+        this.auditEvents = auditEvents;
+        this.approvals = approvals;
+        this.clock = clock;
         this.readTool = new TransactionTemplate(transactions);
         this.db = db;
         this.quota = quota;
@@ -231,6 +250,8 @@ public class StaffFinanceToolController {
                                                                                 .textValue())));
                                         case StaffToolCatalog.TASKS ->
                                                 tasks(call.arguments(), grant.fixedBillNos());
+                                        case StaffToolCatalog.AUDIT -> audit(call, grant);
+                                        case StaffToolCatalog.APPROVAL -> approvals(call, grant);
                                         default -> throw StaffToolCatalog.invalid();
                                     };
                                 });
@@ -360,6 +381,108 @@ public class StaffFinanceToolController {
                         total.bills() > data.items().size(),
                         "unpaidResult",
                         total));
+    }
+
+    private static final int MAX_ROWS = 20;
+    private static final DateTimeFormatter INSTANT = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
+
+    private Reply audit(Input call, LoopToolAuthority.Grant grant) {
+        var a = call.arguments();
+        Instant to = a.has("to") ? parseInstant(a.get("to").textValue()) : clock.instant();
+        Instant from =
+                a.has("from") ? parseInstant(a.get("from").textValue()) : to.minus(24, ChronoUnit.HOURS);
+        if (from.isAfter(to) || to.isAfter(from.plus(31, ChronoUnit.DAYS)))
+            throw StaffToolCatalog.invalid();
+        String domain = a.has("businessDomain") ? a.get("businessDomain").textValue() : null;
+        String result = a.has("result") ? a.get("result").textValue() : null;
+        var res =
+                auditEvents.queryAuditForTool(
+                        Set.of(grant.role()), call.actorId(), domain, result, from, to, 0, MAX_ROWS);
+        var items =
+                res.items().stream()
+                        .limit(MAX_ROWS)
+                        .map(
+                                e ->
+                                        Map.of(
+                                                "occurredAt", e.occurredAt(),
+                                                "businessDomain", e.businessDomain(),
+                                                "action", e.action(),
+                                                "result", e.result()))
+                        .toList();
+        Map<String, Object> filters = new LinkedHashMap<>();
+        filters.put("from", from);
+        filters.put("to", to);
+        filters.put("businessDomain", domain);
+        filters.put("result", result);
+        return new Reply(
+                res.total(),
+                Map.of(
+                        "filters",
+                        filters,
+                        "total",
+                        res.total(),
+                        "items",
+                        items,
+                        "truncated",
+                        res.total() > items.size()));
+    }
+
+    private Reply approvals(Input call, LoopToolAuthority.Grant grant) {
+        var a = call.arguments();
+        String view = a.has("view") ? a.get("view").textValue() : "pending";
+        String status = a.has("status") ? a.get("status").textValue() : null;
+        LocalDate createdFrom =
+                a.has("createdFrom") ? LocalDate.parse(a.get("createdFrom").textValue()) : null;
+        LocalDate createdTo =
+                a.has("createdTo") ? LocalDate.parse(a.get("createdTo").textValue()) : null;
+        if (createdFrom != null && createdTo != null) {
+            if (createdFrom.isAfter(createdTo) || createdTo.isAfter(createdFrom.plusDays(30)))
+                throw StaffToolCatalog.invalid();
+        } else if (createdFrom != null) {
+            createdTo = createdFrom.plusDays(30);
+        } else if (createdTo != null) {
+            createdFrom = createdTo.minusDays(30);
+        }
+        var res =
+                approvals.queryApprovalsForTool(
+                        status, view, createdFrom, createdTo, 0, MAX_ROWS,
+                        Set.of(grant.role()), call.actorId());
+        var items =
+                res.items().stream()
+                        .limit(MAX_ROWS)
+                        .map(
+                                r ->
+                                        Map.of(
+                                                "approvalRequestId", r.approvalRequestId(),
+                                                "actionType", r.actionType(),
+                                                "status", r.status(),
+                                                "riskLevel", r.riskLevel(),
+                                                "createdAt", r.createdAt()))
+                        .toList();
+        Map<String, Object> filters = new LinkedHashMap<>();
+        filters.put("view", view);
+        filters.put("status", status);
+        filters.put("createdFrom", createdFrom);
+        filters.put("createdTo", createdTo);
+        return new Reply(
+                res.total(),
+                Map.of(
+                        "filters",
+                        filters,
+                        "total",
+                        res.total(),
+                        "items",
+                        items,
+                        "truncated",
+                        res.total() > items.size()));
+    }
+
+    private static Instant parseInstant(String text) {
+        try {
+            return OffsetDateTime.parse(text, INSTANT).toInstant();
+        } catch (java.time.format.DateTimeParseException invalid) {
+            throw StaffToolCatalog.invalid();
+        }
     }
 
     private Reply tasks(JsonNode a, List<String> fixed) {

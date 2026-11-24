@@ -68,7 +68,10 @@ async def test_native_turn_uses_catalog_alias_and_grounded_text():
     for sent in model.requests:
         assert sent.response_format == "text" and sent.tool_choice == "auto"
         assert {tool.name for tool in sent.tools} == {
-            "fin_bills_unpaid_query", "fin_bills_collection_summary", "fin_collection_tasks",
+            "fin_bills_unpaid_query",
+            "fin_bills_collection_summary",
+            "fin_collection_tasks",
+            "ops_approval_query",
         }
 
 

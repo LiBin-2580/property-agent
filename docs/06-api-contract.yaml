@@ -1038,6 +1038,58 @@ paths:
         '409': {$ref: '#/components/responses/ProblemResponse'}
         '422': {$ref: '#/components/responses/ProblemResponse'}
         '503': {$ref: '#/components/responses/ProblemResponse'}
+  /internal/agent-tools/staff-query/ops.audit.query:
+    post:
+      operationId: readStaffLoopAudit
+      tags: [agent-runtime]
+      x-internal: true
+      summary: 只读查询审计事件概况（仅 ROLE-001，白名单字段，排除 SECURITY）
+      security:
+      - serviceAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StaffLoopToolRequest'}
+      responses:
+        '200':
+          description: 审计事件概况（occurredAt/businessDomain/action/result）
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffLoopToolReply'}
+        '400': {$ref: '#/components/responses/ProblemResponse'}
+        '401': {$ref: '#/components/responses/ProblemResponse'}
+        '403': {$ref: '#/components/responses/ProblemResponse'}
+        '404': {$ref: '#/components/responses/ProblemResponse'}
+        '409': {$ref: '#/components/responses/ProblemResponse'}
+        '422': {$ref: '#/components/responses/ProblemResponse'}
+        '503': {$ref: '#/components/responses/ProblemResponse'}
+  /internal/agent-tools/staff-query/ops.approval.query:
+    post:
+      operationId: readStaffLoopApproval
+      tags: [agent-runtime]
+      x-internal: true
+      summary: 只读查询审批请求概况（ROLE-001/003，白名单字段）
+      security:
+      - serviceAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StaffLoopToolRequest'}
+      responses:
+        '200':
+          description: 审批请求概况（approvalRequestId/actionType/status/riskLevel/createdAt）
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffLoopToolReply'}
+        '400': {$ref: '#/components/responses/ProblemResponse'}
+        '401': {$ref: '#/components/responses/ProblemResponse'}
+        '403': {$ref: '#/components/responses/ProblemResponse'}
+        '404': {$ref: '#/components/responses/ProblemResponse'}
+        '409': {$ref: '#/components/responses/ProblemResponse'}
+        '422': {$ref: '#/components/responses/ProblemResponse'}
+        '503': {$ref: '#/components/responses/ProblemResponse'}
   /internal/runtime/staff-assistant/deployment-profile:
     post:
       operationId: getAssistantDeploymentProfile

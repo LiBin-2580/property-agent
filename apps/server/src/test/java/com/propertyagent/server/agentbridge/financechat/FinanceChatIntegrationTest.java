@@ -55,6 +55,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicReference;
@@ -2858,5 +2859,201 @@ EXECUTE FUNCTION test_fail_finance_chat_audit()
             assertEquals("QUERY_LOOP_DISABLED", rejected.getCode());
             verifyNoInteractions(runtime);
         }
+    }
+
+    // ==================== P017-T05 §9.11 真实隔离库等价性与 F-01 兼容历史回归 ====================
+
+    @Test
+    void v1ConversationReadableInHistoryDrawerButRejectedForFollowUp() throws Exception {
+        var actor = login("ROLE-003");
+        var v1Conv = UUID.randomUUID();
+        var now = Instant.now().minus(2, ChronoUnit.DAYS);
+        var legitimateV1Digest = StaffToolCatalog.V1_DIGEST;
+
+        // 写入具备真实 0c3600c/e58eb98 v1 目录指纹的历史会话记录（turnId == conversationId 作为会话锚点）
+        seedHistory(actor, v1Conv, v1Conv, now, "SUCCEEDED", "旧会话问题", "旧会话回答", "ROLE-003", legitimateV1Digest);
+
+        // 1. 人类历史抽屉：受支持的 v1 历史对话正常列出并读取详情（anchorReadable 通过，HTTP 200）
+        var convs = history(actor, "/conversations");
+        boolean found = false;
+        for (var item : convs.path("items")) {
+            if (v1Conv.toString().equals(item.path("conversationId").asString())) {
+                found = true;
+                break;
+            }
+        }
+        assertTrue(found, "历史会话列表中应包含合法 v1 兼容会话");
+
+        var turns = history(actor, "/conversations/" + v1Conv + "/turns");
+        assertEquals(1, turns.path("items").size());
+        assertEquals("旧会话问题", turns.path("items").get(0).path("question").asString());
+
+        // 2. 模型上下文 / 继续会话：旧会话 digest 与当前 v2 目录不匹配，严禁作为上下文受理（拒绝接入当前模型上下文，HTTP 403 fail-closed）
+        postTurn(actor, UUID.randomUUID(), ask(Map.of("conversationId", v1Conv, "sourceTurnId", v1Conv, "question", "追问旧会话")), 403);
+    }
+
+    @Test
+    void unknownCatalogDigestExcludedFromHistoryDrawerAndReturnsNotFound() throws Exception {
+        var actor = login("ROLE-003");
+        var unknownConv = UUID.randomUUID();
+        var now = Instant.now().minus(2, ChronoUnit.DAYS);
+        var unknownDigest = "0".repeat(64);
+
+        // 写入未知目录摘要记录
+        seedHistory(actor, unknownConv, unknownConv, now, "SUCCEEDED", "未知目录问题", "未知目录回答", "ROLE-003", unknownDigest);
+
+        // 1. 人类历史抽屉：未知/不支持的目录不放行，不出现在会话列表
+        var convs = history(actor, "/conversations");
+        for (var item : convs.path("items")) {
+            assertNotEquals(unknownConv.toString(), item.path("conversationId").asString(),
+                    "未知目录会话严禁出现在历史会话列表中");
+        }
+
+        // 2. 详情端点：直接返回 404 NOT FOUND
+        web.perform(get(BASE + "/conversations/" + unknownConv + "/turns").with(actor.auth())
+                .header("X-Expected-Staff-Session", actor.token()))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void auditToolMatchesAdminPageTotalAndEnforcesFieldWhitelistInRealPostgres() throws Exception {
+        var admin = login("ROLE-001");
+        var eventId = UUID.randomUUID();
+        var targetId = UUID.randomUUID();
+
+        // 插入真实审计事件到 PostgreSQL
+        root.update("""
+                INSERT INTO audit_event (
+                    id, tenant_id, community_id, business_domain, occurred_at, actor_type,
+                    actor_id, actor_name, action, risk_level, object_type, object_id,
+                    result, event_hash, created_at
+                ) VALUES (
+                    ?, ?, ?, 'CUSTOMER_SERVICE', now(), 'STAFF',
+                    ?, '测试员工姓名', 'CREATE_TICKET', 'L1', 'TICKET', ?,
+                    'SUCCESS', '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', now()
+                )
+                """, eventId, TENANT, COMMUNITY, admin.id(), targetId);
+
+        // 1. 管理页查询 (/api/v1/audit-events)
+        var pageJson = json.readTree(web.perform(
+                get("/api/v1/audit-events")
+                        .with(admin.auth())
+                        .param("businessDomain", "CUSTOMER_SERVICE")
+                        .param("result", "SUCCESS"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray());
+        long pageTotal = pageJson.path("total").asLong();
+        assertTrue(pageTotal >= 1);
+
+        // 2. 模型只读工具查询 (ops.audit.query)
+        var turn = start(admin, "查客服审计日志");
+        var reply = tools.read(
+                StaffToolCatalog.AUDIT,
+                "agent-runtime",
+                envelope(admin, turn, Map.of("businessDomain", "CUSTOMER_SERVICE", "result", "SUCCESS")));
+        assertNotNull(reply.getBody());
+
+        @SuppressWarnings("unchecked")
+        var toolData = (Map<String, Object>) reply.getBody().data();
+        long toolTotal = ((Number) toolData.get("total")).longValue();
+
+        // §9.11 核心等价断言：同账号同筛选条件下，工具 total 与管理页计数完全一致
+        assertEquals(pageTotal, toolTotal, "工具 total 必须与管理端页面 API 计数严格一致");
+
+        @SuppressWarnings("unchecked")
+        var items = (List<Map<String, Object>>) toolData.get("items");
+        assertFalse(items.isEmpty());
+        var first = items.get(0);
+
+        // §9.11 白名单断言：仅外发 occurredAt, businessDomain, action, result
+        assertEquals(Set.of("occurredAt", "businessDomain", "action", "result"), first.keySet());
+        assertEquals("CUSTOMER_SERVICE", first.get("businessDomain"));
+        assertEquals("CREATE_TICKET", first.get("action"));
+        assertEquals("SUCCESS", first.get("result"));
+
+        // 严格排除身份与对象敏感标识
+        assertFalse(first.containsKey("actorName"));
+        assertFalse(first.containsKey("actorId"));
+        assertFalse(first.containsKey("subjectActorId"));
+        assertFalse(first.containsKey("objectId"));
+        assertFalse(first.containsKey("objectType"));
+        assertFalse(first.containsKey("id"));
+        assertFalse(first.containsKey("payload"));
+    }
+
+    @Test
+    void approvalToolMatchesAdminPageTotalAndEnforcesFieldWhitelistInRealPostgres() throws Exception {
+        var finance = login("ROLE-003");
+        var reqId = UUID.randomUUID();
+        var targetId = UUID.randomUUID();
+
+        // 插入真实审批单到 PostgreSQL
+        root.update("""
+                INSERT INTO approval_request (
+                    id, tenant_id, community_id, action_type, target_type, target_id, target_summary,
+                    target_version, risk_level, requires_role003, requester_id, requester_name,
+                    reason, created_at, updated_at, expires_at
+                ) VALUES (
+                    ?, ?, ?, 'COLLECTION_RESUME', 'collectionTask', ?, '催缴解冻申请详情',
+                    0, 'L2', true, ?, '申请人员工名',
+                    '业主已补缴申请恢复服务', now(), now(), now() + interval '1 day'
+                )
+                """, reqId, TENANT, COMMUNITY, targetId, finance.id());
+
+        // 1. 管理页查询 (/api/v1/approval-requests?scope=pending)
+        var pageJson = json.readTree(web.perform(
+                get("/api/v1/approval-requests")
+                        .with(finance.auth())
+                        .param("scope", "pending"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray());
+        long pageTotal = pageJson.path("total").asLong();
+        assertTrue(pageTotal >= 1);
+
+        // 2. 模型只读工具查询 (ops.approval.query?view=pending)
+        var turn = start(finance, "查待审批催缴事项");
+        var reply = tools.read(
+                StaffToolCatalog.APPROVAL,
+                "agent-runtime",
+                envelope(finance, turn, Map.of("view", "pending")));
+        assertNotNull(reply.getBody());
+
+        @SuppressWarnings("unchecked")
+        var toolData = (Map<String, Object>) reply.getBody().data();
+        long toolTotal = ((Number) toolData.get("total")).longValue();
+
+        // §9.11 核心等价断言：同账号同筛选条件下，工具 total 与管理页计数完全一致
+        assertEquals(pageTotal, toolTotal, "审批工具 total 必须与审批管理页计数严格一致");
+
+        @SuppressWarnings("unchecked")
+        var items = (List<Map<String, Object>>) toolData.get("items");
+        assertFalse(items.isEmpty());
+        var first = items.get(0);
+
+        // §9.11 白名单断言：仅外发 approvalRequestId, actionType, status, riskLevel, createdAt
+        assertEquals(Set.of("approvalRequestId", "actionType", "status", "riskLevel", "createdAt"), first.keySet());
+        assertEquals("COLLECTION_RESUME", first.get("actionType"));
+        assertEquals("PENDING", first.get("status"));
+        assertEquals("L2", first.get("riskLevel"));
+
+        // 严格排除敏感详情与申请人
+        assertFalse(first.containsKey("targetSummary"));
+        assertFalse(first.containsKey("targetId"));
+        assertFalse(first.containsKey("requesterId"));
+        assertFalse(first.containsKey("requesterName"));
+        assertFalse(first.containsKey("reason"));
+    }
+
+    @Test
+    void nonAdminIsHardRejectedFromAuditToolInRealPostgres() throws Exception {
+        var finance = login("ROLE-003");
+        var turn = start(finance, "财务人员尝试查审计");
+        var ex = assertThrows(com.propertyagent.server.shared.BusinessException.class, () ->
+                tools.read(
+                        StaffToolCatalog.AUDIT,
+                        "agent-runtime",
+                        envelope(finance, turn, Map.of("businessDomain", "BILLING"))));
+        assertEquals(403, ex.getStatus().value());
+        assertEquals("TOOL_DENIED", ex.getCode());
     }
 }

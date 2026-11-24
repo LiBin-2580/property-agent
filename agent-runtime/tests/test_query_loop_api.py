@@ -330,7 +330,10 @@ def test_native_signed_profile_and_provider_wire(real_wire, expected_attempts):
         "tool_choice", "tools",
     }
     assert {t["function"]["name"] for t in wire[0]["tools"]} == {
-        "fin_bills_unpaid_query", "fin_bills_collection_summary", "fin_collection_tasks",
+        "fin_bills_unpaid_query",
+        "fin_bills_collection_summary",
+        "fin_collection_tasks",
+        "ops_approval_query",
     }
     assert "100.00" in wire[-1]["messages"][1]["content"]
     assert "discarded-provider-call-id" not in json.dumps(wire)

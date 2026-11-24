@@ -59,6 +59,23 @@ public final class StaffQueryHistory {
                 """, parameters(scope, conversation, roles, catalog), Boolean.class));
     }
 
+    public static boolean anchorReadable(
+            JdbcTemplate db, TenantContext scope, UUID conversation, List<String> roles, List<String> catalogs) {
+        if (roles.isEmpty() || catalogs == null || catalogs.isEmpty()) return false;
+        var params = parameters(scope, conversation, roles, null).addValue("catalogs", catalogs);
+        return Boolean.TRUE.equals(new NamedParameterJdbcTemplate(db).queryForObject(
+                """
+                SELECT EXISTS(SELECT 1 FROM assistant_finance_chat_turn
+                  WHERE tenant_id=:tenant AND community_id=:community AND actor_id=:actor
+                    AND turn_id=:conversation AND conversation_id=:conversation AND mode='ASK'
+                    AND source_turn_id IS NULL AND engine='LOOP' AND loop_catalog_digest IN (:catalogs)
+                  AND loop_role IN (:roles) AND created_at>statement_timestamp()-interval '30 days'
+                  AND NOT EXISTS (SELECT 1 FROM assistant_chat_conversation c
+                    WHERE c.tenant_id=:tenant AND c.community_id=:community AND c.actor_id=:actor
+                      AND c.conversation_id=:conversation AND c.deleted_at IS NOT NULL))
+                """, params, Boolean.class));
+    }
+
     public static Window latest(
             JdbcTemplate db, TenantContext scope, UUID conversation, List<String> roles,
             String catalog, UUID selected, boolean fixed) {

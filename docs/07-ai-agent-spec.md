@@ -551,12 +551,15 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 | `fin.bills.unpaid_query` | 按账期查看仍未缴物业费，含未到期的正余额；缴费责任人去重 | `{"period":"2026-03","minArrearsDays":15}`。至少 15 天用 15，超过 15 天用 16。未指定账期时只可沿用可信来源或发澄清。 |
 | `fin.bills.collection_summary` | 按上海时间的登记自然月计算登记、已更正和净收 | `{"period":"2026-03"}`。此口径不能回答某个账期现在已收多少。 |
 | `fin.collection.tasks` | 查看一批账单当前已有的催缴任务 | `{"billNos":["M01","M02"]}`。固定来源的追问必须沿用整组仍可授权的来源编号。只在员工明确问整个小区时可以省略编号。 |
+| `ops.audit.query` | 仅 ROLE-001，按时间窗口只读查看审计事件概况 | `{"businessDomain":"BILLING","result":"FAILURE","from":"…","to":"…"}`。返回 occurredAt/businessDomain/action/result，不含操作者/对象标识；Phase 1 不含 SECURITY 域；缺省窗口最近 24 小时、跨度 ≤31 天。 |
+| `ops.approval.query` | ROLE-001/003，只读查看本人可见的审批请求概况 | `{"view":"pending"|"mine","status":"PENDING","createdFrom":"…","createdTo":"…"}`。返回 approvalRequestId/actionType/status/riskLevel/createdAt，不含发起人/对象/原因/表单；审批动作须由人在审批页执行。 |
 
 成功零条、工具失败和没有访问权限须分别展示。步骤过程只显示目录中的工具名和状态，取消后停止后续步骤，保留此前完成的审计。
 
 ## 19. 修订记录
 
 - 2026-11-23：AGENT-005 增加非查询输入与决策兜底规则。问候、致谢、身份/能力咨询及无关问题返回确定性能力说明；未缴查询缺少条件而模型连续选择工具时返回确定性澄清卡。不改变工具权限、观察预算、模型调用上限或历史外发白名单。
+- 2026-11-24：AGENT-005 工具表新增 `ops.audit.query`/`ops.approval.query` 两行（P017-T05）；两者只读、不返回身份字段，写动作永不注册，兜底文案中性化覆盖业务与时间范围。
 - 2026-11-19：默认供应商统一为 DeepSeek（`deepseek-flash`），通过统一网关访问。固定评测、权限隔离与真实黄金链路的放行标准不变；历史结果不作为本次真实模型验收。
 
 - 2026-08-07：依据 Active PRD、Product Design、Domain Model、System Design、ADR-002、ADR-003 与 API Contract Draft 创建本文档 v0.1.0；建立统一运行时策略、三个 Subgraph 规格、工具权限总表、固定 eval 与版本管理；提出内部服务认证方案与催缴函草稿承载方案以解决 `BLK-API-002/003`，登记 `BLK-AGT-001` 至 `BLK-AGT-005` 等待项目负责人确认。

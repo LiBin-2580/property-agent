@@ -268,6 +268,8 @@ T02 从聊天选择账单 → listStaffFinancePayers / listStaffFinancePayerBill
 
 T04 FR-AGT-011 / AGENT-005 / AC-056～060 → submitStaffFinanceChatTurn、getStaffFinanceChatTurn、submitStaffQueryLoop、getStaffQueryLoopProgress、每次发送前再授权以及三种签名只读工具。Python queryloop 测试、Java 轮次/目录/业务服务测试及 p017-query-loop.spec.ts 覆盖。
 
+T05 FR-AGT-012 / AGENT-005 / AC-061 → 目录 `staff-query-tools-v2` 新增 `ops.audit.query`、`ops.approval.query` 两个只读工具，内部端点 `readStaffLoopAudit`/`readStaffLoopApproval`；复用 `AuditEventQueryService`/`ApprovalRequestApplicationService` 既有 SQL，D8 显式 roles/operatorId。测试映射 TEST-AGT-005（Python test_query_loop_ops）、TEST-AGT-006（Java StaffToolCatalogTest/StaffFinanceToolControllerTest）、TEST-WEB-AGT（Playwright 工作对话审计/审批用例）。
+
 历史 T03 工作对话 → submitStaffFinanceChatTurn、getStaffFinanceChatContext、getStaffFinanceChatTurn、findStaffFinanceChatReceipt、interpretStaffFinanceChat；验收由 FinanceChat HTTP 测试、BillingArrearsStatsIntegrationTest、test_staff_finance_intent.py 及 p017-finance-chat.spec.ts 覆盖。
 
 制度对照 → listKnowledgeComparisonOptions / comparePublishedKnowledgeArticles。受理响应丢失 → findAssistantModelTurnReceipt / findDispatchAdviceReceipt，仅本人读原回执。错误代价与工具选择按 tests/agent_eval 中两项任务分别验证。
@@ -357,6 +359,7 @@ T04.1 三期沿用 FR-AGT-011 和 AGENT-005。`renameStaffFinanceChatConversatio
 - 2026-11-22：v1.1.65，关联一期三项决定、现有操作与待执行的验收场景。
 - 2026-11-22：v1.1.66，关联第 7 项首问协议与既有操作及恢复验收。
 - 2026-11-22：v1.1.67，关联本人近期回看的列表和问答接口及权限回归。
+- 2026-11-24：v1.1.68，P017-T05 新增 FR-AGT-012/AC-061 映射到 ops.audit.query/ops.approval.query 工具与内部端点及测试。
 
 ## P016 B05 14.b 增量追踪（2026-10-13）
 

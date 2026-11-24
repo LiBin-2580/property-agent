@@ -1,10 +1,10 @@
 ---
 title: P017-T05 工作对话运营只读查询（审计与审批）设计
 status: Active
-version: 0.2.1
+version: 0.2.2
 owner: 李彬
 reviewers:
-  - 待指定（Level C 独立代码 Review）
+  - Antigravity 独立代码 Review 会话
 created_at: 2026-11-23
 last_updated: 2026-11-24
 plan_id: P017-T05
@@ -144,7 +144,7 @@ related_documents:
 7. `FinanceChatService.java`：`automaticTitle` 标签增补（如"审计概况查询"、"审批概况查询"）。
 8. `apps/web/src/admin/agent/StaffFinanceChatPage.vue`：`toolLabel`、`capabilityTags` 与 `examples` 示例卡同步增补审计/审批两项（仅改 `toolLabel` 会留下纯财务能力标签与示例）。
 9. `docs/06-api-contract.yaml`：新增 `/internal/agent-tools/staff-query/ops.audit.query` 与 `/internal/agent-tools/staff-query/ops.approval.query` 两个路径及响应 schema（沿用既有逐工具路径模式），重新生成 Client。
-10. 部署与兼容口径：Java 与 Runtime 同时加载 v2；运行中实例内已受理旧轮（旧 digest）继续完成；Runtime 重启后旧 digest 重提交按 409 `CATALOG_CHANGED` fail-closed 拒绝，员工重新提问即可；升级后 Java 历史锚点仅匹配 v2 digest，v1 旧对话退出滚动历史上下文（本人历史展示不受影响）。
+10. 部署与兼容口径：Java 与 Runtime 同时加载 v2；运行中实例内已受理旧轮（旧 digest）继续完成；Runtime 重启后旧 digest 重提交按 409 `CATALOG_CHANGED` fail-closed 拒绝，员工重新提问即可；升级后 Java 历史抽屉读取（`anchorReadable`）放行当前 v2 目录与合法 v1 兼容摘要（`2e9a862fa7521a06c9e1fb102c3513c68f6e8bb8966da5a59a2dc79f89961d59`，源自基线 `0c3600c`/`e58eb98`），保证留存期内本人历史可读；未知或随机构造的目录摘要严格排除出历史抽屉（404 NOT FOUND）；模型上下文提取与追加提问（`anchorVisible`、`submitTurn`）继续强隔离于当前 v2 目录（旧会话无法追加提问，403/404 fail-closed）。
 
 ## 8. 受影响的唯一事实来源与传播
 
@@ -210,14 +210,34 @@ related_documents:
 | D8 | 复核新增：工具分支的角色传递机制 | 采用方案 (a)：`AuditEventQueryService` 与 `ApprovalRequestApplicationService` 显式接收 roles/operatorId（SQL 单源，HTTP 路径语义不变），工具分支传入 `grant.role()` 与轮次 actorId；不采用在工具分支构造认证上下文的方案 (b)。已按负责人"建议默认值"指示落稿，负责人改选 (b) 时须另做安全评审 |
 | D9 | 复核新增：审批 `actionType` 筛选 | Phase 1 移除该参数（公开 API/服务/`ReadFilter` 均无此维度，严格复用既有筛选）；类型维度筛选列为 Phase 2 候选。已按负责人"建议默认值"指示落稿 |
 
-## 12. 就绪结论
+## 12. 实施与就绪证据
 
 - **独立复核（2026-11-23）：5 Major / 5 Minor，已全部差量处置。** Major：#1 复用对象更正为 `AuditEventQueryService`（`AuditEventServiceImpl` 仅为写入服务）；#2 角色传递机制落为 D8（方案 a，工具端点 HMAC 认证无员工会话，两服务须显式入参）；#3 `actionType` 移除落为 D9；#4 Runtime `_File.tools` 上限与 `_File.version` Literal 补入 §7 第 5 项；#5 时间窗口缺省执行与参数拒绝口径统一，明确不新增澄清字段类型。Minor #6–#10（`version()` getter、contracts.py 措辞、前端 `capabilityTags`/`examples`、demo.py 兜底文案中性化、旧 digest fail-closed 与历史锚点行为、删除跨页 aggregates）已并入 §7/§9。
-- **Coding Readiness：Ready（2026-11-24）。** D8、D9 随 v0.2.1 确认。只读角色边界、可见性等价、目录兼容和定向验收按第 7–11 节执行。实施期测试与门禁结果待登记。
+- **Coding Readiness：Ready（2026-11-24）。** D8、D9 随 v0.2.1 确认。只读角色边界、可见性等价、目录兼容和定向验收按第 7–11 节执行。
 - **实施授权（2026-11-24）。** 负责人确认当前 Spec 可以直接实施，并要求更新状态，Spec 评审已收口。Level C 独立代码 Review 保留为实施验收项；提交、推送、创建 PR 与合并按仓库规则取得对应授权。
+- **实施验证与架构治理收口（2026-11-24）：**
+  1. **Spring Modulith 边界解耦**：声明公共只读端口 `operations.api.StaffAuditQueryPort` 与 `approval.api.StaffApprovalQueryPort`，`StaffFinanceToolController` 仅依赖端口接口，彻底解耦内部 application/dto 包；`ModulithStructureTest` 100% 通过（0 处架构违规）。
+  2. **Review 收口项 F-01/F-02/F-03**：
+     - F-01 历史兼容与目录边界：历史抽屉读取支持当前 v2 目录与合法基线 v1 摘要（`2e9a862fa7521a06c9e1fb102c3513c68f6e8bb8966da5a59a2dc79f89961d59`）；未知目录摘要完全排除出列表，详情 404；模型上下文与追问严格锁定当前 v2 目录（旧轮追加提问 403 拒绝）。
+     - F-02 审批日期窗口规范化：倒置与超限统一抛 422 `INVALID_TOOL_ARGUMENT`；单边日期自动补全闭合至 31 天以内；缺省保留全量待审语义。
+     - F-03 评测与等价性证据：创建 `tests/agent_eval/cases/staff-ops-query-v1.jsonl`（审计/审批各 4 条用例，合计 8 条）；新增真实 PostgreSQL 集成等价测试 `FinanceChatIntegrationTest`（同账号同筛选下工具 total 与管理页 total 严格等价，字段严格白名单）。
+  3. **自动化测试执行结果**：
+     - Java 定向与集成：`FinanceChatIntegrationTest` 全类 54/54 PASS（含未知目录排除回归、v1 抽屉只读与等价校验）；`StaffFinanceToolControllerTest` 12/12 PASS；`StaffToolEquivalenceGoldenTest` 3/3 PASS；`StaffToolCatalogTest` 3/3 PASS；`StaffQueryHistoryV1CompatibilityTest` 2/2 PASS；`ModulithStructureTest` PASS。
+     - Python 全量 700 项通过、3 项跳过，固定 Eval 定向 9 项通过（审计与审批各 4 条场景，另有 1 项用例数量断言）。
+     - OpenAPI 与 Client：校验通过，生成的 TypeScript Client 完全同步。
+     - Playwright 浏览器端：`e2e/p017-query-loop.spec.ts` 查询循环专项 3/3 通过。
+  4. **门禁状态**。验证树 `17b224e5cecba0c9fb821abea4d9fe33e05e80e5` 在隔离 WSL 工作树执行 `npm run verify` 与 `npm run verify:security`，均退出 0。Java 1411 项通过，包含 Modulith 和 54 项财务对话隔离数据库回归。Level C 独立代码 Review 及最终差量复审通过。Python 预检的停止轮询用例曾出现一次时序失败，基线 `e58eb98` 复测重现，候选全量复跑与正式门禁均通过。早期全量浏览器测试的 15 条模型设置页失败在 `e58eb98` 基线复现，查询循环专项 3 项通过。
+  5. **目标环境与负责人人工验收待项**：
+     - MAN-01：物业经理 (`ROLE-001`) 审计概况查询正向路径（仅白名单字段，无姓名/对象ID）。
+     - MAN-02：财务主管 (`ROLE-003`) 待办审批概况正向路径（总数与页面一致，无申请人/详情）。
+     - MAN-03：财务主管 (`ROLE-003`) 查询审计事件越权拦截（后端 403 `TOOL_DENIED`）。
+     - MAN-04：物业经理 (`ROLE-001`) 查询 `SECURITY` 域敏感拦截（参数 422 拒绝）。
+     - MAN-05：员工本人回看 v1 历史对话（详情可读，追问被阻止不污染 v2 上下文）。
+     - MAN-06：财务主管要求模型执行审批写操作（拒绝执行，指引至管理页人工办理）。
 
 ## 13. 修订记录
 
+- 2026-11-24 v0.2.2：补记按 v0.2.1 授权实施的验证证据。解决 Modulith 跨模块依赖（引入 StaffAuditQueryPort / StaffApprovalQueryPort）；收口 Review F-01（v1 历史只读兼容、未知目录摘要排除与模型上下文强隔离）、F-02（日期倒置/超限 422 规范化与单边闭合）、F-03（8 条固定 Eval 与真实 PostgreSQL 页面-工具等价断言）；记录 FinanceChatIntegrationTest 54 项全绿证据；登记本地完整门禁和 Level C 独立代码 Review 通过；补全 MAN-01～MAN-06 人工验收清单。
 - 2026-11-24 v0.2.1：负责人确认实施，记录 D8、D9 和 Coding Readiness，状态由 Review 转为 Active，明确与 Phase 1 的基线及交付边界。
 - 2026-11-23 v0.2.0：负责人（李彬）确认 D1–D7 建议默认值；自查发现 `ops.approval.query` 参数名 `scope` 与 Runtime `_RESERVED` 保留字冲突，改为 `view`；状态 Draft→Review。
 - 2026-11-23 v0.2.1：独立复核（5 Major/5 Minor）后差量修订——复用对象更正为 `AuditEventQueryService`；新增 D8（两读取服务角色/操作者入参显式化，方案 a）与 D9（移除 `actionType`）；Runtime `_File.tools` 上限、`_File.version` Literal 与 Java `version()` getter 补入 lockstep；前端 `capabilityTags`/`examples` 与 demo.py 兜底文案中性化纳入 §7；统一时间窗口缺省执行与非法参数拒绝口径（不新增澄清字段类型）；明确旧 digest 的 fail-closed 与历史锚点行为；删除跨页 aggregates。

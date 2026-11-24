@@ -5064,6 +5064,104 @@ export type ReadStaffLoopCollectionTasksResponses = {
 
 export type ReadStaffLoopCollectionTasksResponse = ReadStaffLoopCollectionTasksResponses[keyof ReadStaffLoopCollectionTasksResponses];
 
+export type ReadStaffLoopAuditData = {
+    body: StaffLoopToolRequest;
+    path?: never;
+    query?: never;
+    url: '/internal/agent-tools/staff-query/ops.audit.query';
+};
+
+export type ReadStaffLoopAuditErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    503: ProblemDetails;
+};
+
+export type ReadStaffLoopAuditError = ReadStaffLoopAuditErrors[keyof ReadStaffLoopAuditErrors];
+
+export type ReadStaffLoopAuditResponses = {
+    /**
+     * 审计事件概况（occurredAt/businessDomain/action/result）
+     */
+    200: StaffLoopToolReply;
+};
+
+export type ReadStaffLoopAuditResponse = ReadStaffLoopAuditResponses[keyof ReadStaffLoopAuditResponses];
+
+export type ReadStaffLoopApprovalData = {
+    body: StaffLoopToolRequest;
+    path?: never;
+    query?: never;
+    url: '/internal/agent-tools/staff-query/ops.approval.query';
+};
+
+export type ReadStaffLoopApprovalErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    503: ProblemDetails;
+};
+
+export type ReadStaffLoopApprovalError = ReadStaffLoopApprovalErrors[keyof ReadStaffLoopApprovalErrors];
+
+export type ReadStaffLoopApprovalResponses = {
+    /**
+     * 审批请求概况（approvalRequestId/actionType/status/riskLevel/createdAt）
+     */
+    200: StaffLoopToolReply;
+};
+
+export type ReadStaffLoopApprovalResponse = ReadStaffLoopApprovalResponses[keyof ReadStaffLoopApprovalResponses];
+
 export type GetAssistantDeploymentProfileData = {
     body: AssistantProfileRequest;
     path?: never;

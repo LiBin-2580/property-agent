@@ -236,7 +236,7 @@ public class FinanceChatService {
         return read.execute(tx -> {
             var roles = historyRoles(scope);
             var page = FinanceChatPage.from(limit, cursor, FinanceChatPage.LIST);
-            var items = store.recentConversations(scope, roles, catalog.digest(), page);
+            var items = store.recentConversations(scope, roles, catalog.readableDigests(), page);
             if (items.size() <= page.limit()) return new HistoryItems<>(items, null);
             var edge = items.get(page.limit() - 1);
             String next = new FinanceChatPage.Boundary(edge.lastAt(), edge.conversationId())
@@ -253,10 +253,10 @@ public class FinanceChatService {
             TenantContext scope, UUID conversationId, Integer limit, String cursor) {
         return read.execute(tx -> {
             var roles = historyRoles(scope);
-            if (!StaffQueryHistory.anchorVisible(db, scope, conversationId, roles, catalog.digest())
+            if (!StaffQueryHistory.anchorReadable(db, scope, conversationId, roles, catalog.readableDigests())
                     || !store.managed(scope, conversationId)) throw LoopTurnStore.missing();
             var page = FinanceChatPage.from(limit, cursor, conversationId);
-            var items = store.recentTurns(scope, roles, catalog.digest(), conversationId, page);
+            var items = store.recentTurns(scope, roles, catalog.readableDigests(), conversationId, page);
             if (items.isEmpty() && cursor == null) throw LoopTurnStore.missing();
             String next = null;
             if (items.size() > page.limit()) {
@@ -1116,6 +1116,10 @@ public class FinanceChatService {
             return "物业费收款查询";
         if (steps.stream().anyMatch(s -> StaffToolCatalog.TASKS.equals(s.toolId()) && "OK".equals(s.status())))
             return "催缴任务查询";
+        if (steps.stream().anyMatch(s -> StaffToolCatalog.AUDIT.equals(s.toolId()) && "OK".equals(s.status())))
+            return "审计概况查询";
+        if (steps.stream().anyMatch(s -> StaffToolCatalog.APPROVAL.equals(s.toolId()) && "OK".equals(s.status())))
+            return "审批概况查询";
         return null;
     }
 

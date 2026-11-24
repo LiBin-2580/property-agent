@@ -54,7 +54,7 @@ loop_failed_month,loop_failed_as_of,loop_failed_days,
                 (t.tenant_id,t.community_id,t.actor_id,t.conversation_id,t.turn_id) AND answer.role='ASSISTANT')
             WHERE t.tenant_id=:tenant AND t.community_id=:community AND t.actor_id=:actor
               AND t.engine='LOOP' AND t.conversation_id IS NOT NULL
-              AND t.loop_role IN (:roles) AND t.loop_catalog_digest=:catalog
+              AND t.loop_role IN (:roles) AND t.loop_catalog_digest IN (:catalogs)
               AND t.created_at>statement_timestamp()-interval '30 days'
               AND c.deleted_at IS NULL AND c.created_at>statement_timestamp()-interval '30 days'
               AND t.status IN ('SUCCEEDED','FAILED','CLARIFY','CANCELLED')
@@ -66,7 +66,7 @@ loop_failed_month,loop_failed_as_of,loop_failed_days,
                     AND anchor.tenant_id=t.tenant_id AND anchor.community_id=t.community_id
                     AND anchor.actor_id=t.actor_id AND anchor.engine='LOOP'
                     AND anchor.mode='ASK' AND anchor.source_turn_id IS NULL
-                    AND anchor.loop_role IN (:roles) AND anchor.loop_catalog_digest=:catalog
+                    AND anchor.loop_role IN (:roles) AND anchor.loop_catalog_digest IN (:catalogs)
                     AND anchor.created_at>statement_timestamp()-interval '30 days'
               )
             """;
@@ -167,7 +167,7 @@ loop_failed_month,loop_failed_as_of,loop_failed_days,
                      AND s.step_no=t.loop_last_unpaid_step AND s.tool_id='fin.bills.unpaid_query' AND s.status='OK')
                   THEN length(t.model_projection::text) END),0)>4000
                 """ + VISIBLE_HISTORY + " AND t.conversation_id=:conversation",
-                historyScope(scope, roles, catalog).addValue("conversation", conversation), Boolean.class));
+                historyScope(scope, roles, List.of(catalog)).addValue("conversation", conversation), Boolean.class));
     }
 
     void rememberSummary(TenantContext scope, UUID conversation, List<UUID> sources, String digest, String json) {
@@ -197,8 +197,8 @@ loop_failed_month,loop_failed_as_of,loop_failed_days,
     }
 
     List<FinanceChatService.RecentConversation> recentConversations(
-            TenantContext scope, List<String> roles, String catalog, FinanceChatPage page) {
-        var params = historyScope(scope, roles, catalog).addValue("limit", page.limit() + 1);
+            TenantContext scope, List<String> roles, List<String> catalogs, FinanceChatPage page) {
+        var params = historyScope(scope, roles, catalogs).addValue("limit", page.limit() + 1);
         String boundary = "";
         if (page.before() != null) {
             params.addValue("beforeAt", page.before().sqlTime()).addValue("beforeId", page.before().id());
@@ -220,8 +220,8 @@ loop_failed_month,loop_failed_as_of,loop_failed_days,
     }
 
     List<FinanceChatService.SavedTurn> recentTurns(
-            TenantContext scope, List<String> roles, String catalog, UUID conversationId, FinanceChatPage page) {
-        var params = historyScope(scope, roles, catalog).addValue("conversation", conversationId)
+            TenantContext scope, List<String> roles, List<String> catalogs, UUID conversationId, FinanceChatPage page) {
+        var params = historyScope(scope, roles, catalogs).addValue("conversation", conversationId)
                 .addValue("limit", page.limit() + 1);
         String boundary = "";
         if (page.before() != null) {
@@ -247,12 +247,12 @@ loop_failed_month,loop_failed_as_of,loop_failed_days,
     }
 
     private static MapSqlParameterSource historyScope(
-            TenantContext scope, List<String> roles, String catalog) {
+            TenantContext scope, List<String> roles, List<String> catalogs) {
         return new MapSqlParameterSource("tenant", scope.tenantId())
                 .addValue("community", scope.communityId())
                 .addValue("actor", scope.operatorId())
                 .addValue("roles", roles)
-                .addValue("catalog", catalog);
+                .addValue("catalogs", catalogs);
     }
 
     Row byId(TenantContext s, UUID id, boolean lock) {

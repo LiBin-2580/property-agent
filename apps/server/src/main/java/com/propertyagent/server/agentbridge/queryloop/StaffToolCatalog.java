@@ -26,7 +26,9 @@ public class StaffToolCatalog {
     public static final String UNPAID = "fin.bills.unpaid_query";
     public static final String RECEIPTS = "fin.bills.collection_summary";
     public static final String TASKS = "fin.collection.tasks";
-    private static final Set<String> KNOWN = Set.of(UNPAID, RECEIPTS, TASKS);
+    public static final String AUDIT = "ops.audit.query";
+    public static final String APPROVAL = "ops.approval.query";
+    private static final Set<String> KNOWN = Set.of(UNPAID, RECEIPTS, TASKS, AUDIT, APPROVAL);
     private static final String RESOURCE = "staff_tool_catalog.json";
     private static final JsonMapper JSON =
             JsonMapper.builder()
@@ -55,7 +57,7 @@ public class StaffToolCatalog {
             }
             JsonNode trusted = original.root(), doc = selected.root();
             if (!fields(doc).equals(Set.of("version", "maxToolSteps", "tools"))
-                    || !"staff-query-tools-v1".equals(doc.path("version").textValue())
+                    || !"staff-query-tools-v2".equals(doc.path("version").textValue())
                     || !integer(doc.path("maxToolSteps"), 1, 6)
                     || !doc.path("tools").isArray()) throw new IOException();
             Map<String, JsonNode> knownShapes = new HashMap<>();
@@ -115,12 +117,38 @@ public class StaffToolCatalog {
         }
     }
 
+    private static final String INSTANT_PATTERN =
+            "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]{1,9})?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$";
+    private static final String DATE_PATTERN = "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$";
+    private static final Set<String> AUDIT_DOMAINS =
+            Set.of(
+                    "IDENTITY",
+                    "PROPERTY",
+                    "CUSTOMER_SERVICE",
+                    "WORK_ORDER",
+                    "BILLING",
+                    "COLLECTION",
+                    "APPROVAL",
+                    "AGENT",
+                    "OPERATIONS");
+    private static final Set<String> APPROVAL_STATUSES =
+            Set.of(
+                    "PENDING",
+                    "APPROVED",
+                    "REJECTED",
+                    "RETURNED",
+                    "WITHDRAWN",
+                    "EXPIRED",
+                    "INVALIDATED");
+
     private static boolean closedSchema(String id, JsonNode schema) {
         var allowed =
                 switch (id) {
                     case UNPAID -> Set.of("period", "minArrearsDays");
                     case RECEIPTS -> Set.of("period");
                     case TASKS -> Set.of("billNos", "status");
+                    case AUDIT -> Set.of("from", "to", "businessDomain", "result");
+                    case APPROVAL -> Set.of("view", "status", "createdFrom", "createdTo");
                     default -> Set.<String>of();
                 };
         if (!"object".equals(schema.path("type").textValue())
@@ -165,7 +193,52 @@ public class StaffToolCatalog {
                         || !Set.of("ACTIVE", "PAUSED", "COMPLETED", "CANCELLED")
                                 .contains(value.asText())) return false;
         }
+        if (id.equals(AUDIT)) {
+            for (String field : new String[] {"from", "to"})
+                if (!stringPattern(props, field, INSTANT_PATTERN, Set.of("type", "pattern")))
+                    return false;
+            if (!stringEnum(props, "businessDomain", AUDIT_DOMAINS, Set.of("type", "enum")))
+                return false;
+            if (!stringEnum(props, "result", Set.of("SUCCESS", "FAILURE"), Set.of("type", "enum")))
+                return false;
+        }
+        if (id.equals(APPROVAL)) {
+            if (!stringEnum(props, "view", Set.of("pending", "mine"), Set.of("type", "enum")))
+                return false;
+            if (!stringEnum(props, "status", APPROVAL_STATUSES, Set.of("type", "enum")))
+                return false;
+            for (String field : new String[] {"createdFrom", "createdTo"})
+                if (!stringPattern(props, field, DATE_PATTERN, Set.of("type", "pattern")))
+                    return false;
+        }
         return true;
+    }
+
+    private static boolean stringPattern(
+            JsonNode props, String field, String pattern, Set<String> shape) {
+        var node = props.get(field);
+        if (node == null
+                || !node.isObject()
+                || !fields(node).equals(shape)
+                || !"string".equals(node.path("type").textValue())
+                || !pattern.equals(node.path("pattern").textValue())) return false;
+        return true;
+    }
+
+    private static boolean stringEnum(
+            JsonNode props, String field, Set<String> values, Set<String> shape) {
+        var node = props.get(field);
+        if (node == null
+                || !node.isObject()
+                || !fields(node).equals(shape)
+                || !"string".equals(node.path("type").textValue())
+                || !node.path("enum").isArray()) return false;
+        Set<String> seen = new HashSet<>();
+        for (var value : node.get("enum")) {
+            if (!value.isTextual() || !values.contains(value.asText()) || !seen.add(value.asText()))
+                return false;
+        }
+        return seen.equals(values);
     }
 
     private static Set<String> fields(JsonNode n) {
@@ -179,11 +252,21 @@ public class StaffToolCatalog {
     }
 
     public String version() {
-        return "staff-query-tools-v1";
+        return "staff-query-tools-v2";
     }
+
+    public static final String V1_DIGEST =
+            "2e9a862fa7521a06c9e1fb102c3513c68f6e8bb8966da5a59a2dc79f89961d59";
 
     public String digest() {
         return digest;
+    }
+
+    public List<String> readableDigests() {
+        if (digest == null || digest.isBlank() || V1_DIGEST.equals(digest)) {
+            return List.of(V1_DIGEST);
+        }
+        return List.of(digest, V1_DIGEST);
     }
 
     public int maxToolSteps() {

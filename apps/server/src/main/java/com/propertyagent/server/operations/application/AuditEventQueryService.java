@@ -1,6 +1,7 @@
 package com.propertyagent.server.operations.application;
 
 import com.propertyagent.server.operations.api.AuditEventService;
+import com.propertyagent.server.operations.api.StaffAuditQueryPort;
 import com.propertyagent.server.operations.dto.AuditEventPage;
 import com.propertyagent.server.operations.dto.AuditEventResponse;
 import com.propertyagent.server.operations.dto.AuditEventStatisticsResponse;
@@ -39,9 +40,23 @@ import java.util.stream.Collectors;
  * 错误 businessDomain 不得扩大权限。</p>
  */
 @Service
-public class AuditEventQueryService {
+public class AuditEventQueryService implements StaffAuditQueryPort {
 
     private static final ZoneId STATISTICS_ZONE = ZoneId.of("Asia/Shanghai");
+
+    /** 工具白名单展开时覆盖的全部业务域（不含 SECURITY 的默认集合由排除项动态生成）。 */
+    private static final List<String> ALL_DOMAINS =
+            List.of(
+                    AuditEventService.DOMAIN_IDENTITY,
+                    AuditEventService.DOMAIN_PROPERTY,
+                    AuditEventService.DOMAIN_CUSTOMER_SERVICE,
+                    AuditEventService.DOMAIN_WORK_ORDER,
+                    AuditEventService.DOMAIN_BILLING,
+                    AuditEventService.DOMAIN_COLLECTION,
+                    AuditEventService.DOMAIN_APPROVAL,
+                    AuditEventService.DOMAIN_AGENT,
+                    AuditEventService.DOMAIN_OPERATIONS,
+                    AuditEventService.DOMAIN_SECURITY);
 
     private final AuditEventRepository auditEventRepository;
     private final Clock clock;
@@ -96,14 +111,36 @@ public class AuditEventQueryService {
                                 Instant from, Instant to,
                                 long offset, int limit) {
         TenantContext ctx = TenantContext.current();
+        return list(businessDomain, actorType, actorId, action, objectType, objectId,
+                result, riskLevel, correlationId, from, to, offset, limit,
+                getRoles(), ctx == null ? null : ctx.operatorId(), Set.of());
+    }
+
+    /**
+     * 显式角色/操作者入参版（D8）：工具分支经 HMAC 认证没有员工会话，必须由调用方传入
+     * 等价于管理页可见范围的角色与操作者；HTTP 页面路径仍走上面的 {@link #list} 语义不变。
+     * {@code excludedDomains} 用于工具白名单裁剪（Phase 1 排除 SECURITY）。
+     */
+    @Transactional(readOnly = true)
+    public AuditEventPage list(String businessDomain, String actorType, String actorId,
+                                String action, String objectType, UUID objectId,
+                                String result, String riskLevel, String correlationId,
+                                Instant from, Instant to,
+                                long offset, int limit,
+                                Set<String> roles, UUID operatorId, Set<String> excludedDomains) {
+        TenantContext ctx = TenantContext.current();
         if (ctx == null) {
             return new AuditEventPage(offset, limit, 0, List.of());
         }
 
-        Set<String> roles = getRoles();
         boolean isAdmin = roles.contains("ROLE-001");
-        UUID operatorId = ctx.operatorId();
-        String operatorIdStr = operatorId != null ? operatorId.toString() : null;
+        UUID effectiveOperator = operatorId != null ? operatorId : ctx.operatorId();
+        String operatorIdStr = effectiveOperator != null ? effectiveOperator.toString() : null;
+
+        // 0. 被工具排除的域即使显式请求也 fail-closed（空结果）
+        if (businessDomain != null && excludedDomains.contains(businessDomain)) {
+            return new AuditEventPage(offset, limit, 0, List.of());
+        }
 
         // 1. 域访问校验（非法域 → 空结果）
         if (businessDomain != null && !AuditEventService.DOMAIN_SECURITY.equals(businessDomain)) {
@@ -141,7 +178,7 @@ public class AuditEventQueryService {
 
         // 5. 构建域谓词（权限条件在 SQL 中表达）
         List<DomainPredicate> predicates = buildDomainPredicates(
-                isAdmin, roles, businessDomain, operatorId);
+                isAdmin, roles, businessDomain, effectiveOperator, excludedDomains);
 
         List<AuditEvent> items = auditEventRepository.listByDomainPredicates(
                 ctx.tenantId(), predicates, actorType, globalActorId, action,
@@ -158,9 +195,37 @@ public class AuditEventQueryService {
         return new AuditEventPage(offset, limit, total, responses);
     }
 
+    /**
+     * 工具专用入口（P017-T05）：仅白名单字段，排除 SECURITY，最多 {@code limit} 条。
+     * 复用 {@link #list} 的同一套 SQL 与谓词，不写新全量查询。
+     */
+    @Transactional(readOnly = true)
+    public AuditEventPage listForTool(Set<String> roles, UUID operatorId, String businessDomain,
+                                      String result, Instant from, Instant to,
+                                      long offset, int limit) {
+        return list(businessDomain, null, null, null, null, null,
+                result, null, null, from, to, offset, limit,
+                roles, operatorId, Set.of(AuditEventService.DOMAIN_SECURITY));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public StaffAuditQueryPort.Result queryAuditForTool(
+            Set<String> roles, UUID operatorId, String businessDomain,
+            String result, Instant from, Instant to,
+            long offset, int limit) {
+        var page = listForTool(roles, operatorId, businessDomain, result, from, to, offset, limit);
+        var items = page.items().stream()
+                .map(e -> new StaffAuditQueryPort.Item(
+                        e.occurredAt(), e.businessDomain(), e.action(), e.result()))
+                .toList();
+        return new StaffAuditQueryPort.Result(page.total(), items);
+    }
+
     List<DashboardActivityRow> listDashboardActivity(TenantContext context, Instant from, Instant asOf) {
         Set<String> roles = getRoles();
-        var predicates = buildDomainPredicates(roles.contains("ROLE-001"), roles, null, context.operatorId());
+        var predicates = buildDomainPredicates(
+                roles.contains("ROLE-001"), roles, null, context.operatorId(), Set.of());
         return auditEventRepository.selectDashboardActivity(
                 context.tenantId(), context.communityId(), predicates, from, asOf);
     }
@@ -221,14 +286,22 @@ public class AuditEventQueryService {
      */
     private List<DomainPredicate> buildDomainPredicates(
             boolean isAdmin, Set<String> roles,
-            String businessDomain, UUID operatorId) {
+            String businessDomain, UUID operatorId, Set<String> excludedDomains) {
 
         // 管理员：无额外约束，但显式 businessDomain 仍需过滤
         if (isAdmin) {
             if (businessDomain != null) {
                 return List.of(DomainPredicate.of(businessDomain));
             }
-            return List.of();
+            // 工具白名单（如排除 SECURITY）需把域显式展开；无排除时维持全域空谓词语义。
+            if (excludedDomains.isEmpty()) {
+                return List.of();
+            }
+            List<DomainPredicate> predicates = new ArrayList<>();
+            for (String domain : ALL_DOMAINS) {
+                if (!excludedDomains.contains(domain)) predicates.add(DomainPredicate.of(domain));
+            }
+            return predicates;
         }
 
         List<DomainPredicate> predicates = new ArrayList<>();
@@ -254,7 +327,9 @@ public class AuditEventQueryService {
                     }
                 }
             }
-            predicates.add(DomainPredicate.withActor(AuditEventService.DOMAIN_SECURITY, operatorId));
+            if (!excludedDomains.contains(AuditEventService.DOMAIN_SECURITY)) {
+                predicates.add(DomainPredicate.withActor(AuditEventService.DOMAIN_SECURITY, operatorId));
+            }
         }
 
         return predicates;

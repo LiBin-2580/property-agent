@@ -20,7 +20,13 @@ from agents.staffassistant.queryloop.contracts import (
 from model_gateway.contracts import ToolSpec
 
 _TOOL_PATHS = frozenset(
-    {"fin.bills.unpaid_query", "fin.bills.collection_summary", "fin.collection.tasks"}
+    {
+        "fin.bills.unpaid_query",
+        "fin.bills.collection_summary",
+        "fin.collection.tasks",
+        "ops.audit.query",
+        "ops.approval.query",
+    }
 )
 _RESERVED = {"tenantid", "communityid", "actorid", "role", "turnid", "session", "scope", "stepno"}
 
@@ -133,9 +139,9 @@ class CatalogEntry(Closed):
 
 
 class _File(Closed):
-    version: Literal["staff-query-tools-v1"]
+    version: Literal["staff-query-tools-v2"]
     maxToolSteps: int = Field(strict=True, ge=1, le=6)
-    tools: tuple[CatalogEntry, ...] = Field(min_length=1, max_length=3)
+    tools: tuple[CatalogEntry, ...] = Field(min_length=1, max_length=5)
 
 
 @dataclass(frozen=True, slots=True)

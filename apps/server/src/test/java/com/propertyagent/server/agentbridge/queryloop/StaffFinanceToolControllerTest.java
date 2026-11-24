@@ -5,9 +5,11 @@ import static org.mockito.Mockito.*;
 
 import com.propertyagent.server.agentbridge.financechat.FinanceChatService;
 import com.propertyagent.server.agentbridge.toolapi.StaffFinanceToolController;
+import com.propertyagent.server.approval.api.StaffApprovalQueryPort;
 import com.propertyagent.server.billing.api.StaffLoopBillingQuery;
 import com.propertyagent.server.billing.api.StaffUnpaidQuery;
 import com.propertyagent.server.collection.api.StaffCollectionTaskQuery;
+import com.propertyagent.server.operations.api.StaffAuditQueryPort;
 import com.propertyagent.server.shared.BusinessException;
 
 import org.junit.jupiter.api.*;
@@ -26,6 +28,8 @@ class StaffFinanceToolControllerTest {
     final LoopToolAuthority authority = mock(LoopToolAuthority.class);
     final StaffLoopBillingQuery billing = mock(StaffLoopBillingQuery.class);
     final StaffCollectionTaskQuery tasks = mock(StaffCollectionTaskQuery.class);
+    final StaffAuditQueryPort auditEvents = mock(StaffAuditQueryPort.class);
+    final StaffApprovalQueryPort approvals = mock(StaffApprovalQueryPort.class);
     final PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
     final LocalDate fixed = LocalDate.of(2026, 4, 20);
     final StaffFinanceToolController api =
@@ -34,6 +38,8 @@ class StaffFinanceToolControllerTest {
                     new StaffToolCatalog(""),
                     billing,
                     tasks,
+                    auditEvents,
+                    approvals,
                     manager,
                     mock(JdbcTemplate.class),
                     UUID.randomUUID().toString(),
@@ -163,5 +169,155 @@ class StaffFinanceToolControllerTest {
                                 "agent-runtime",
                                 body("{\"period\":\"2026-03\"}")));
         verifyNoInteractions(billing, tasks);
+    }
+
+    @Test
+    void auditToolIsDeniedForRole003WithoutReading() {
+        // setup() 默认 ROLE-003；ops.audit.query 仅 ROLE-001
+        assertThrows(
+                BusinessException.class,
+                () ->
+                        api.read(
+                                StaffToolCatalog.AUDIT,
+                                "agent-runtime",
+                                body("{}")));
+        verifyNoInteractions(auditEvents, approvals);
+    }
+
+    @Test
+    void auditToolRejectsSecurityDomainAndOverlongWindowBeforeReading() {
+        when(authority.authorize(turn, tenant, community, actor))
+                .thenReturn(new LoopToolAuthority.Grant("ROLE-001", fixed, null, null));
+        // SECURITY 域不在枚举 → catalog 422
+        assertThrows(
+                BusinessException.class,
+                () ->
+                        api.read(
+                                StaffToolCatalog.AUDIT,
+                                "agent-runtime",
+                                body("{\"businessDomain\":\"SECURITY\"}")));
+        // 跨度超过 31 天 → 422
+        assertThrows(
+                BusinessException.class,
+                () ->
+                        api.read(
+                                StaffToolCatalog.AUDIT,
+                                "agent-runtime",
+                                body(
+                                        "{\"from\":\"2026-01-01T00:00:00Z\","
+                                                + "\"to\":\"2026-02-02T00:00:00Z\"}")));
+        verifyNoInteractions(auditEvents);
+    }
+
+    @Test
+    void auditToolReturnsWhitelistedFieldsOnly() {
+        var manager = new LoopToolAuthority.Grant("ROLE-001", fixed, null, null);
+        when(authority.authorize(turn, tenant, community, actor)).thenReturn(manager);
+        when(authority.recheck(turn, tenant, community, actor)).thenReturn(manager);
+        var occurredAt = Instant.parse("2026-11-23T01:00:00Z");
+        var item =
+                new StaffAuditQueryPort.Item(
+                        occurredAt,
+                        "BILLING",
+                        "BILL_CREATED",
+                        "FAILURE");
+        when(auditEvents.queryAuditForTool(eq(Set.of("ROLE-001")), eq(actor), isNull(),
+                eq("FAILURE"), any(Instant.class), any(Instant.class), eq(0L), eq(20)))
+                .thenReturn(new StaffAuditQueryPort.Result(1L, List.of(item)));
+        var reply =
+                api.read(
+                        StaffToolCatalog.AUDIT,
+                        "agent-runtime",
+                        body("{\"result\":\"FAILURE\"}"));
+        assertEquals(1, reply.getBody().rows());
+        var data = (Map<?, ?>) reply.getBody().data();
+        var rows = (List<?>) data.get("items");
+        assertEquals(1, rows.size());
+        var first = (Map<?, ?>) rows.get(0);
+        assertEquals(Set.of("occurredAt", "businessDomain", "action", "result"), first.keySet());
+        assertEquals("FAILURE", first.get("result"));
+        assertFalse(first.containsKey("actorName"));
+        assertFalse(first.containsKey("objectId"));
+        verify(auditEvents)
+                .queryAuditForTool(
+                        eq(Set.of("ROLE-001")), eq(actor), isNull(), eq("FAILURE"),
+                        any(Instant.class), any(Instant.class), eq(0L), eq(20));
+    }
+
+    @Test
+    void approvalToolReturnsWhitelistedFieldsAndIsVisibleToRole003() {
+        var createdAt = Instant.parse("2026-11-23T01:00:00Z");
+        var id = UUID.randomUUID();
+        var item =
+                new StaffApprovalQueryPort.Item(
+                        id,
+                        "COLLECTION_LETTER_SEND",
+                        "PENDING",
+                        "L2",
+                        createdAt);
+        when(approvals.queryApprovalsForTool(isNull(), eq("pending"), isNull(), isNull(), eq(0L), eq(20),
+                eq(Set.of("ROLE-003")), eq(actor)))
+                .thenReturn(
+                        new StaffApprovalQueryPort.Result(
+                                1L, List.of(item)));
+        var reply =
+                api.read(
+                        StaffToolCatalog.APPROVAL,
+                        "agent-runtime",
+                        body("{\"view\":\"pending\"}"));
+        assertEquals(1, reply.getBody().rows());
+        var data = (Map<?, ?>) reply.getBody().data();
+        var rows = (List<?>) data.get("items");
+        var first = (Map<?, ?>) rows.get(0);
+        assertEquals(
+                Set.of("approvalRequestId", "actionType", "status", "riskLevel", "createdAt"),
+                first.keySet());
+        assertEquals(id, first.get("approvalRequestId"));
+        assertEquals("COLLECTION_LETTER_SEND", first.get("actionType"));
+        assertFalse(first.containsKey("requesterId"));
+        assertFalse(first.containsKey("reason"));
+    }
+
+    @Test
+    void approvalToolRejectsInvertedDatesWith422() {
+        var ex = assertThrows(BusinessException.class, () ->
+                api.read(
+                        StaffToolCatalog.APPROVAL,
+                        "agent-runtime",
+                        body("{\"view\":\"pending\",\"createdFrom\":\"2026-11-20\",\"createdTo\":\"2026-11-10\"}")));
+        assertEquals(422, ex.getStatus().value());
+        assertEquals("INVALID_TOOL_ARGUMENT", ex.getCode());
+    }
+
+    @Test
+    void approvalToolRejectsOverspanDatesWith422() {
+        var ex = assertThrows(BusinessException.class, () ->
+                api.read(
+                        StaffToolCatalog.APPROVAL,
+                        "agent-runtime",
+                        body("{\"view\":\"pending\",\"createdFrom\":\"2026-10-01\",\"createdTo\":\"2026-11-15\"}")));
+        assertEquals(422, ex.getStatus().value());
+        assertEquals("INVALID_TOOL_ARGUMENT", ex.getCode());
+    }
+
+    @Test
+    void approvalToolClampsSingleSidedDates() {
+        when(approvals.queryApprovalsForTool(isNull(), eq("pending"), eq(LocalDate.of(2026, 11, 1)), eq(LocalDate.of(2026, 12, 1)), eq(0L), eq(20),
+                eq(Set.of("ROLE-003")), eq(actor)))
+                .thenReturn(new StaffApprovalQueryPort.Result(0L, List.of()));
+        var replyFrom = api.read(
+                StaffToolCatalog.APPROVAL,
+                "agent-runtime",
+                body("{\"view\":\"pending\",\"createdFrom\":\"2026-11-01\"}"));
+        assertEquals(0, replyFrom.getBody().rows());
+
+        when(approvals.queryApprovalsForTool(isNull(), eq("pending"), eq(LocalDate.of(2026, 10, 21)), eq(LocalDate.of(2026, 11, 20)), eq(0L), eq(20),
+                eq(Set.of("ROLE-003")), eq(actor)))
+                .thenReturn(new StaffApprovalQueryPort.Result(0L, List.of()));
+        var replyTo = api.read(
+                StaffToolCatalog.APPROVAL,
+                "agent-runtime",
+                body("{\"view\":\"pending\",\"createdTo\":\"2026-11-20\"}"));
+        assertEquals(0, replyTo.getBody().rows());
     }
 }

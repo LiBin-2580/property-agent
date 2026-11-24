@@ -24,7 +24,7 @@ def submission(**changes):
         "modelId": "deepseek-flash",
         "modelConfigRevision": 2,
         "deploymentFingerprint": "a" * 64,
-        "catalogVersion": "staff-query-tools-v1",
+        "catalogVersion": "staff-query-tools-v2",
         "catalogDigest": ToolCatalog.load().fingerprint,
         "asOfDate": "2026-04-20",
     }
