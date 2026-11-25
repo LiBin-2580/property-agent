@@ -60,11 +60,13 @@ class ModelGatewayClient:
         rate_limit_refill: float = 10.0,
         circuit_failure_threshold: int = 5,
         circuit_recovery_timeout: float = 30.0,
+        repair_vision_enabled: bool = False,
     ) -> None:
         self._client = client
         self._base_url = base_url.rstrip("/")
         self._api_key = api_key
         self._model = model
+        self._repair_vision_enabled = repair_vision_enabled is True and model == "deepseek-flash"
         self._timeout = timeout
         self._max_retries = max_retries
         self._bucket = TokenBucket(
@@ -75,6 +77,10 @@ class ModelGatewayClient:
             failure_threshold=circuit_failure_threshold,
             recovery_timeout=circuit_recovery_timeout,
         )
+
+    @property
+    def repair_vision_enabled(self) -> bool:
+        return self._repair_vision_enabled
 
     async def chat_structured(
         self,
@@ -88,6 +94,8 @@ class ModelGatewayClient:
         重试仅在无副作用请求时允许；调用方可用 max_retries 缩小实例默认值，
         但不能扩大实例级上限。每次重试记录 attempt 和分类。
         """
+        if request.images and not self.repair_vision_enabled:
+            raise ModelGatewayError(ErrorCategory.INVALID_REQUEST, "Repair vision is not enabled")
         if max_retries is not None and max_retries < 0:
             raise ValueError("max_retries 不能小于 0")
         retry_limit = self._max_retries if max_retries is None else min(
@@ -163,6 +171,21 @@ class ModelGatewayClient:
     ) -> ChatCompletionResponse:
         """单次模型请求。"""
         payload = request.model_dump(exclude_none=True)
+        if request.images:
+            parts: list[dict[str, object]] = [
+                {"type": "text", "text": request.messages[0].content},
+            ]
+            parts.extend(
+                {
+                    "type": "image_url",
+                    "image_url": {
+                        "url": f"data:{image.media_type};base64,{image.base64_data}",
+                        "detail": "low",
+                    },
+                }
+                for image in request.images
+            )
+            payload["messages"] = [{"role": "user", "content": parts}]
         # Provider/model selection is an environment concern. Call sites build a
         # provider-neutral StructuredRequest whose schema default must not
         # override the configured gateway model.
@@ -180,6 +203,7 @@ class ModelGatewayClient:
                 json=payload,
                 headers={"Authorization": f"Bearer {self._api_key}"},
                 timeout=self._timeout,
+                follow_redirects=False if request.images else httpx.USE_CLIENT_DEFAULT,
             )
         except httpx.TimeoutException as exc:
             raise ModelGatewayError(
@@ -190,9 +214,9 @@ class ModelGatewayClient:
         except httpx.TransportError as exc:
             raise ModelGatewayError(
                 ErrorCategory.PROVIDER_ERROR,
-                f"model_transport_error:{type(exc).__name__}:{exc}",
+                f"model_transport_error:{type(exc).__name__}",
                 retryable=True,
-            ) from exc
+            ) from None
 
         if response.status_code == 429:
             raise ModelGatewayError(
@@ -207,14 +231,23 @@ class ModelGatewayClient:
                 retryable=True,
             )
         if response.status_code != 200:
-            error_body = response.text.replace("\n", " ")[:500]
             raise ModelGatewayError(
                 ErrorCategory.PROVIDER_ERROR,
-                f"model_http_status_{response.status_code}:{error_body}",
+                f"model_http_status_{response.status_code}",
                 retryable=False,
             )
 
-        return _parse_and_validate(response.json(), request)
+        try:
+            raw = response.json()
+        except ValueError:
+            raise ModelGatewayError(
+                ErrorCategory.INVALID_MODEL_OUTPUT, "供应商响应格式非法"
+            ) from None
+        if not isinstance(raw, dict):
+            raise ModelGatewayError(
+                ErrorCategory.INVALID_MODEL_OUTPUT, "供应商响应格式非法"
+            )
+        return _parse_and_validate(raw, request)
 
 
 def _parse_and_validate(
@@ -240,12 +273,10 @@ def _parse_and_validate(
         if request.response_format.type == "json_object":
             try:
                 json.loads(content)
-            except json.JSONDecodeError as exc:
+            except json.JSONDecodeError:
                 raise ModelGatewayError(
-                    ErrorCategory.INVALID_MODEL_OUTPUT,
-                    f"模型输出非法 JSON：{exc}",
-                    retryable=False,
-                ) from exc
+                    ErrorCategory.INVALID_MODEL_OUTPUT, "模型输出非法 JSON"
+                ) from None
             # TODO: M4-4b 用具体 Schema 校验 parsed；M4-4a 只验证 JSON 可解析
 
         finish_reason_raw = first.get("finish_reason")
@@ -270,12 +301,10 @@ def _parse_and_validate(
                 completion_tokens=completion_tokens,
             ),
         )
-    except (KeyError, TypeError, ValueError) as exc:
+    except (KeyError, TypeError, ValueError):
         raise ModelGatewayError(
-            ErrorCategory.INVALID_MODEL_OUTPUT,
-            f"供应商响应格式非法：{exc}",
-            retryable=False,
-        ) from exc
+            ErrorCategory.INVALID_MODEL_OUTPUT, "供应商响应格式非法"
+        ) from None
 
 
 async def _async_jitter() -> None:

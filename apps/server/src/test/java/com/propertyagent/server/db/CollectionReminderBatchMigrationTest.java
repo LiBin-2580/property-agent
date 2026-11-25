@@ -72,7 +72,7 @@ class CollectionReminderBatchMigrationTest {
 
     @Test
     void incrementalUpgradePreservesExistingTaskAndEnablesForceRls() throws SQLException {
-        assertEquals(5, incrementalCount, "V32之后执行 V33～V37（含 15.c/29、16.d、31 本轮迁移）");
+        assertEquals(7, incrementalCount, "V32 之后执行 V33～V37、V48 和 V49");
         try (Connection connection = admin()) {
             assertEquals(1, scalar(connection, "SELECT count(*) FROM collection_task WHERE id=? "
                     + "AND current_stage=7 AND source='MANUAL' AND status='ACTIVE'", TASK));

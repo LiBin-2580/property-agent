@@ -71,6 +71,7 @@ class WorkOrderContextQueryRequest(BaseModel):
     """query-work-order-context 请求（L1 只读）。"""
 
     workOrderId: str = Field(description="工单 ID（UUID）")
+    includeRepairImages: bool = False
 
 
 class AgentCreateWorkOrderRequest(BaseModel):

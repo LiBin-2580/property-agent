@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 
 from agents.repair.schemas import AssignmentDecision, RiskLevel
+from agents.repair.state import RepairCandidate
 from agents.risk_rules import L3_SAFETY_KEYWORDS, match_l3_safety_risk
 
 logger = logging.getLogger("repair.routing")
@@ -23,7 +24,7 @@ def validate_decision(
     l3_reason: str | None,
     recommended_repairer_id: str | None,
     confidence: float,
-    valid_candidates: list[dict[str, str]],
+    valid_candidates: list[RepairCandidate],
     rejected_repairer_ids: list[str],
 ) -> tuple[bool, str]:
     """校验模型输出决策的合法性。
@@ -52,9 +53,20 @@ def validate_decision(
             and recommended_repairer_id in rejected_repairer_ids):
         return False, "不得重复推荐已拒单人员"
 
+    # An upgraded server supplies skill profiles; older server contexts still have id/name.
+    if any("primarySkill" in candidate for candidate in valid_candidates):
+        valid_candidates = [
+            candidate for candidate in valid_candidates
+            if candidate.get("primarySkill") == category
+            or category in candidate.get("secondarySkills", [])
+        ]
+        if (assignment_decision == AssignmentDecision.AUTO_ASSIGN and len(valid_candidates) == 1
+                and valid_candidates[0].get("primarySkill") != category):
+            return False, "辅专长匹配须由经理确认"
+
     # AUTO_ASSIGN 时推荐人员必须在候选列表中
     if assignment_decision == AssignmentDecision.AUTO_ASSIGN:
-        candidate_ids = {c["id"] for c in valid_candidates}
+        candidate_ids = {c.get("id") for c in valid_candidates}
         if recommended_repairer_id not in candidate_ids:
             return False, "推荐人员不在有效候选列表中"
 

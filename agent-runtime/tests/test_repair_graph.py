@@ -5,13 +5,17 @@
 
 from __future__ import annotations
 
+import json
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
 from agents.repair.graph import build_repair_graph
+from agents.repair.nodes import classify_and_recommend
 from agents.repair.routing import check_l3_risk, route_assignment_decision, validate_decision
 from model_gateway.client import ModelGatewayClient
+from model_gateway.schemas import InlineImage
 from tool_client.schemas import ToolOutcome, ToolResult
 from tool_client.tools import ToolExecutor
 
@@ -285,3 +289,37 @@ async def test_finalize():
     })
     assert result["current_node"] == "finalize"
     assert result["state_version"] == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("vision_fails", [False, True])
+async def test_repair_photo_conflict_or_single_text_fallback(
+    mock_model_gateway: AsyncMock, vision_fails: bool,
+):
+    image = InlineImage(media_type="image/jpeg", base64_data="/9j/2Q==")
+    reply = SimpleNamespace(content=json.dumps({
+        "category": "PLUMBING", "riskLevel": "NORMAL",
+        "recommendedRepairerId": "r1", "recommendationReason": "synthetic private output",
+        "assignmentDecision": "AUTO_ASSIGN", "confidence": 0.95, "evidenceConflict": True,
+    }))
+    mock_model_gateway.chat_structured.side_effect = (
+        [TimeoutError("image unavailable"), reply] if vision_fails else [reply]
+    )
+
+    result = await classify_and_recommend({
+        "work_order_description": "张三 13800000001 厨房水管漏水",
+        "valid_candidates": [{"id": "r1", "primarySkill": "PLUMBING"}],
+    }, mock_model_gateway, (image,))
+
+    first = mock_model_gateway.chat_structured.await_args_list[0].args[0]
+    assert first.images == (image,)
+    assert "水管" in first.messages[0].content and "漏水" in first.messages[0].content
+    assert "张三" not in first.messages[0].content
+    assert "13800000001" not in first.messages[0].content
+    if vision_fails:
+        assert mock_model_gateway.chat_structured.await_count == 2
+        assert mock_model_gateway.chat_structured.await_args.args[0].images == ()
+    else:
+        assert result["assignment_decision"] == "REQUEST_APPROVAL"
+        assert result["confidence"] < 0.85
+        assert "synthetic private output" not in result["recommendation_reason"]

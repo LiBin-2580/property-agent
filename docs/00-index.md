@@ -75,13 +75,13 @@ related_documents:
 
 ## 活跃计划与归档状态
 
-无活跃 ExecPlan。P012、P013（小程序）、P015、P016 已于 2026-11-19 经负责人确认收口并归档；P012/P013 遗留项（三端范围、正式录屏、ADR-017 采用、PR #73 候选）延期、不计交付，详见各计划头部归档记录。
+当前活跃 [P018 维修图文分类与技能派单](plans/active/p018-repair-vision-and-skills.md)。P012、P013（小程序）、P015、P016 已于 2026-11-19 经负责人确认收口并归档；P012/P013 遗留项（三端范围、正式录屏、ADR-017 采用、PR #73 候选）延期、不计交付，详见各计划头部归档记录。
 
 - `docs/features/F001-owner-repair-miniapp.md`（Active；业主/维修微信小程序渠道增量需求 FR-MP-001～006）
 
 已归档 ExecPlan：P001～P016（含 P013 编号复用的两份计划）与 P016 B02～B04 的 13 份 Candidate 计划共 30 份位于 `docs/plans/completed/`；P016 B01 主 Spec 与 C01～C03、B02/B03 主 Spec 及部分 Candidate 执行计划归档于 `tasks/completed/`（本地材料）。收口结论以各计划头部归档记录与首节为准；`docs/reviews/`、`tasks/`、`evidence/` 中的对应材料只作追溯，不并行维护状态副本。编号说明：P013 存在编号复用——管理端前端迁移计划与小程序计划（`plans/completed/P013-owner-repair-miniapp.md`）共用同一编号；历史文档中"P013"按上下文区分，两份计划以完整文件名标识，双方 plan_id 保持不变以保留历史引用。
 
-Migration 编号占用（并行计划纪律）：P006→V12~V13、P005→V16~V17、P007→V18~V20、P008→V21~V22、P009→V23~V24、P016-B01-C03→V25～V27、P016-B02-C09→V28、P016-B02-C05→V29、P016-B04-21.b→V30、P016-B04-23.c→V31、P016-B05-27.c→V32、27.d→V33、27.d-S1→V34、B05 Phase 7～9：31→V35（charge_standard_import_batch）、15.c/29→V36（collection_strategy）、16.d→V37（charge_standard_adjustment，含 V19 两约束扩展）。V12～V37 均已在 main 源码（`apps/server/src/main/resources/db/migration`）；新 Migration 实施前重查最新 main 与并行占用，不假定编号永远可用。见PLANS §2.1。
+Migration 编号占用（并行计划纪律）：P006→V12~V13、P005→V16~V17、P007→V18~V20、P008→V21~V22、P009→V23~V24、P016-B01-C03→V25～V27、P016-B02-C09→V28、P016-B02-C05→V29、P016-B04-21.b→V30、P016-B04-23.c→V31、P016-B05-27.c→V32、27.d→V33、27.d-S1→V34、B05 Phase 7～9：31→V35（charge_standard_import_batch）、15.c/29→V36（collection_strategy）、16.d→V37（charge_standard_adjustment，含 V19 两约束扩展）。并行 P017 占用至 V47，P018 附件就绪占用 V48、技能档案占用 V49。V12～V37 均已在 main 源码（`apps/server/src/main/resources/db/migration`）；新 Migration 实施前重查最新 main 与并行占用，不假定编号永远可用。见PLANS §2.1。
 
 关键业务决策：`docs/decisions/ADR-018-work-order-batch-reason-lifecycle.md`（Active；批量派单 reason 在 WorkflowTask 暂存、批次完成后清除；未完成任务可能无固定期限保留）；`docs/decisions/ADR-019-batch-assignment-manual-retry-limit.md`（Active；批量派单最多 3 次独立人工 Retry，其他任务策略不变）；`docs/decisions/ADR-020-import-preview-request-temp-files.md`（Active；导入预检使用请求期容器临时缓冲、结束清理，不进入持久存储）；`docs/decisions/ADR-021-b04-conversation-statistics-readonly-query.md`（Active；仅 P016-B04 07.b 使用 `customerservice` 专用、受 Tenant/Community 与 FORCE RLS 保护的只读组合 Mapper，不授权其他 Candidate、Migration 或编码）。
 

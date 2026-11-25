@@ -39,7 +39,7 @@ public class OwnerWorkOrderController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public ResponseEntity<Object> createOwnerWorkOrder(
-            @Valid @RequestBody WorkOrderDtos.CreateWorkOrderRequest request,
+            @Valid @RequestBody WorkOrderDtos.CreateOwnerWorkOrderRequest request,
             @RequestHeader("Idempotency-Key") String idempotencyKey) {
         WorkOrderDtos.CreationResult result = service.createOwnerWorkOrder(request, idempotencyKey);
         ResponseEntity.BodyBuilder response = ResponseEntity.status(HttpStatus.CREATED);
@@ -66,6 +66,13 @@ public class OwnerWorkOrderController {
             @PathVariable UUID workOrderId,
             @RequestParam("files") List<MultipartFile> files) {
         return service.uploadOwnerAttachments(workOrderId, files);
+    }
+
+    @PostMapping("/{workOrderId}/attachments/complete")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void completeAttachments(@PathVariable UUID workOrderId,
+            @Valid @RequestBody WorkOrderDtos.CompleteOwnerAttachmentsRequest request) {
+        service.completeOwnerAttachments(workOrderId, request.attachmentIds());
     }
 
     @PostMapping("/{workOrderId}/feedback")

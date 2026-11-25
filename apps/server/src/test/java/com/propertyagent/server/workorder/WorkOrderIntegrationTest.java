@@ -30,6 +30,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -50,6 +51,9 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -218,6 +222,98 @@ class WorkOrderIntegrationTest {
         assertEquals(1, detail.get("timeline").size());
         assertEquals("CREATED", detail.get("timeline").get(0).get("action").asText());
         assertEquals("PENDING_ASSIGNMENT", detail.get("timeline").get(0).get("toState").asText());
+    }
+
+    @Test
+    void ownerSelectionWaitsForUploadAndKeepsFirstTwoVerifiedPhotos() throws Exception {
+        Auth owner = loginOwner();
+        UUID orderId = createOrderAwaitingAttachments(owner, "owner-photos");
+        String path = "/api/v1/owner/work-orders/" + orderId + "/attachments";
+        assertEquals(0, repairRunCount(orderId));
+        assertEquals(1, seed.queryForObject("""
+                SELECT count(*) FROM workflow_task WHERE business_key=? AND type='workorder_attachment_timeout'
+                """, Integer.class, "work-order:" + orderId + ":attachment-timeout"));
+        assertEquals(1, seed.queryForObject("""
+                SELECT count(*) FROM workflow_task WHERE tenant_id=? AND type='workorder_timeout_scan'
+                """, Integer.class, TENANT));
+
+        Auth otherOwner = login("/api/v1/auth/owner/login",
+                "{\"phone\":\"13800000002\",\"password\":\"" + PASSWORD + "\"}");
+        mockMvc.perform(post(path + "/complete").with(xsrf(otherOwner))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"attachmentIds\":[]}"))
+                .andExpect(status().isNotFound());
+        completeAttachments(owner, path, List.of(TENANT_B_FILE)).andExpect(status().isBadRequest());
+
+        var upload = multipart(path);
+        for (int index = 0; index < 3; index++) {
+            upload.file(new MockMultipartFile("files", "photo-" + index + ".jpg", "image/jpeg",
+                    new byte[]{(byte) 0xff, (byte) 0xd8, 0x01}));
+        }
+        JsonNode result = json(mockMvc.perform(upload.with(xsrf(owner))).andExpect(status().isCreated()).andReturn());
+        List<UUID> uploaded = new ArrayList<>();
+        for (JsonNode file : result) {
+            uploaded.add(UUID.fromString(file.get("fileId").asText()));
+        }
+        assertEquals(3, uploaded.size());
+        assertEquals(0, repairRunCount(orderId));
+        completeAttachments(owner, path, List.of(uploaded.get(0), uploaded.get(0)))
+                .andExpect(status().isBadRequest());
+        completeAttachments(owner, path, uploaded).andExpect(status().isNoContent());
+        completeAttachments(owner, path, List.of(uploaded.get(2))).andExpect(status().isNoContent());
+        assertEquals(1, repairRunCount(orderId));
+        assertEquals(uploaded.subList(0, 2), storedAttachmentSelection(orderId));
+    }
+
+    @Test
+    void expiredOwnerSelectionRegistersOneTextRunAndIgnoresLateCompletion() throws Exception {
+        Auth owner = loginOwner();
+        when(clock.instant()).thenReturn(Instant.now().minusSeconds(180));
+        UUID orderId = createOrderAwaitingAttachments(owner, "owner-photos-timeout");
+        assertEquals(0, repairRunCount(orderId));
+        when(clock.instant()).thenAnswer(invocation -> Instant.now());
+        workerDispatcher.poll();
+        String path = "/api/v1/owner/work-orders/" + orderId + "/attachments";
+        assertEquals(1, repairRunCount(orderId));
+        assertEquals(List.of(), storedAttachmentSelection(orderId));
+        completeAttachments(owner, path, List.of()).andExpect(status().isNoContent());
+        workerDispatcher.poll();
+        assertEquals(1, repairRunCount(orderId));
+
+        JsonNode oldClientOrder = createOwnerOrder(owner, "owner-no-photos", "检修水表");
+        assertEquals(1, repairRunCount(UUID.fromString(oldClientOrder.get("id").asText())));
+    }
+
+    private UUID createOrderAwaitingAttachments(Auth owner, String key) throws Exception {
+        String body = "{\"unitId\":\"" + UNIT + "\",\"description\":\"厨房水管漏水\","
+                + "\"contactPhone\":\"13800000001\",\"attachmentsPending\":true}";
+        var response = mockMvc.perform(post("/api/v1/owner/work-orders").with(xsrf(owner))
+                        .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated()).andReturn();
+        var replay = mockMvc.perform(post("/api/v1/owner/work-orders").with(xsrf(owner))
+                        .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated()).andExpect(header().string("Idempotency-Replayed", "true")).andReturn();
+        UUID id = UUID.fromString(json(response).get("id").asText());
+        assertEquals(id.toString(), json(replay).get("id").asText());
+        return id;
+    }
+
+    private ResultActions completeAttachments(Auth owner, String path,
+            List<UUID> ids) throws Exception {
+        return mockMvc.perform(post(path + "/complete").with(xsrf(owner)).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("attachmentIds", ids))));
+    }
+
+    private int repairRunCount(UUID orderId) {
+        return seed.queryForObject("SELECT count(*) FROM agent_run WHERE registration_key=? AND agent_type='WORK_ORDER'",
+                Integer.class, "work-order:" + orderId + ":created");
+    }
+
+    private List<UUID> storedAttachmentSelection(UUID orderId) {
+        assertTrue(seed.queryForObject("""
+                SELECT attachment_ids IS NOT NULL FROM work_order_attachment_readiness WHERE work_order_id=?
+                """, Boolean.class, orderId));
+        return seed.query("SELECT unnest(attachment_ids) FROM work_order_attachment_readiness WHERE work_order_id=?",
+                (rs, n) -> rs.getObject(1, UUID.class), orderId);
     }
 
     @Test

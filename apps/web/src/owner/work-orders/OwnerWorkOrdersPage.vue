@@ -50,7 +50,11 @@ async function submit() {
     formVisible.value = false
     submissionKey.value = ''
     if (result.attachmentFailed) { await load(); ElMessage.error('工单已创建，附件上传失败'); return }
-    ElMessage.success('报修已提交')
+    if (result.attachmentCompletionFailed) {
+      ElMessage.warning('报修已创建，附件状态未确认，系统稍后处理')
+    } else {
+      ElMessage.success('报修已提交')
+    }
     await load()
   } catch (error) { ElMessage.error(errorMessage(error, '提交报修失败')) } finally { submitting.value = false }
 }

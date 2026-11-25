@@ -99,3 +99,37 @@ async def test_repair_graph_context_success_continues_to_approval(
     assert result["context_status"] == "SUCCESS"
     assert result["last_error_code"] == ""
     assert result["approval_request_id"] == "approval-id"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("risk", ["NORMAL", "L3_RISK"])
+async def test_model_unavailable_preserves_trusted_risk(
+    dependencies: tuple[AsyncMock, AsyncMock], risk: str,
+) -> None:
+    gateway, executor = dependencies
+    gateway.chat_structured.side_effect = TimeoutError("synthetic model unavailable")
+    executor.query_work_order_context.return_value = ToolResult(
+        requestId="context", outcome=ToolOutcome.EXECUTED, result={
+            "workOrder": {"status": "PENDING_ASSIGNMENT", "riskLevel": risk, "version": 3},
+            "validCandidates": [],
+        },
+    )
+    executor.create_work_item.return_value = ToolResult(
+        requestId="l3", outcome=ToolOutcome.WORK_ITEM_CREATED, result={"workItemId": "l3-item"},
+    )
+
+    result = await build_repair_graph(gateway, executor).compile().ainvoke({
+        "agent_run_id": "run-id", "work_order_id": "work-order-id",
+    })
+
+    if risk == "L3_RISK":
+        assert result["risk_level"] == "L3_RISK"
+        assert result["work_item_id"] == "l3-item"
+        executor.classify_work_order.assert_awaited_once()
+        executor.create_work_item.assert_awaited_once()
+    else:
+        assert result["last_error_code"] == "MODEL_CALL_FAILED"
+        executor.classify_work_order.assert_not_awaited()
+        executor.create_work_item.assert_not_awaited()
+    executor.request_approval.assert_not_awaited()
+    executor.auto_assign_work_order.assert_not_awaited()

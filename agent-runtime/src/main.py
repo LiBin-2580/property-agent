@@ -67,6 +67,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         base_url=os.environ.get("MODEL_GATEWAY_BASE_URL", "http://localhost:8000"),
         api_key=os.environ.get("MODEL_GATEWAY_API_KEY", "dev-placeholder"),
         model=os.environ.get("MODEL_GATEWAY_MODEL", "mimo-v2.5"),
+        repair_vision_enabled=os.environ.get("REPAIR_VISION_ENABLED", "").strip().lower() == "true",
     )
 
     # Tool Client

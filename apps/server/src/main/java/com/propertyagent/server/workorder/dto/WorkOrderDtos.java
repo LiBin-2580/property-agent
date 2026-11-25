@@ -16,6 +16,15 @@ public final class WorkOrderDtos {
     public record CreateWorkOrderRequest(@NotNull UUID unitId, @Size(max = 64) String category,
             @NotBlank @Size(max = 2000) String description,
             @NotBlank @Pattern(regexp = "^1[3-9]\\d{9}$") @Size(max = 20) String contactPhone) { }
+    public record CreateOwnerWorkOrderRequest(@NotNull UUID unitId, @Size(max = 64) String category,
+            @NotBlank @Size(max = 2000) String description,
+            @NotBlank @Pattern(regexp = "^1[3-9]\\d{9}$") @Size(max = 20) String contactPhone,
+            Boolean attachmentsPending) {
+        public CreateWorkOrderRequest order() {
+            return new CreateWorkOrderRequest(unitId, category, description, contactPhone);
+        }
+    }
+    public record CompleteOwnerAttachmentsRequest(@NotNull @Size(max = 9) List<@NotNull UUID> attachmentIds) { }
     public record CancelWorkOrderRequest(@NotBlank @Size(max = 500) String reason) { }
     public record RejectWorkOrderRequest(@NotBlank @Size(max = 500) String reason) { }
     public record ExpectedCompletionRequest(@NotNull Instant expectedCompletionAt, @Size(max = 500) String reason) { }

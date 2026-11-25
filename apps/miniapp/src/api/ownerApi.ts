@@ -5,6 +5,7 @@ import type {
   OwnerBillPage,
   OwnerCancelRequest,
   OwnerFeedbackRequest,
+  OwnerWorkOrderAttachmentsCompleteRequest,
   OwnerWorkOrderCreateRequest,
   OwnerWorkOrderDetailResponse,
   OwnerWorkOrderPage,
@@ -73,6 +74,16 @@ export function submitOwnerWorkOrderFeedback(
     method: 'POST',
     body,
     headers: { 'If-Match': version },
+  })
+}
+
+export function completeOwnerWorkOrderAttachments(
+  workOrderId: string,
+  body: OwnerWorkOrderAttachmentsCompleteRequest,
+): Promise<void> {
+  return httpClient.request(`${resource('/owner/work-orders', workOrderId)}/attachments/complete`, {
+    method: 'POST',
+    body,
   })
 }
 
