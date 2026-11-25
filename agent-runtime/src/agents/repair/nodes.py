@@ -11,6 +11,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from agents.repair.routing import LEAK_GROWING, leak_status_clue
 from agents.repair.schemas import AssignmentDecision, WorkOrderDecisionSchemaV1
 from agents.repair.state import RepairState
 from model_gateway.client import ModelGatewayClient
@@ -26,7 +27,7 @@ from tool_client.tools import ToolExecutor
 
 logger = logging.getLogger("repair.nodes")
 
-PROMPT_VERSION = "wo-v1"
+PROMPT_VERSION = "wo-v1.1"
 SCHEMA_VERSION = "agent-output-schema-v1"
 
 REPAIR_CATEGORIES = frozenset({
@@ -56,6 +57,9 @@ def fault_clues(description: str) -> str:
             if not _NEGATED_PREFIX.search(prefix):
                 terms.append(term)
                 break
+    water_status = leak_status_clue(description)
+    if water_status:
+        terms.append(water_status)
     return "、".join(terms)
 
 
@@ -275,6 +279,10 @@ async def validate_decision_node(state: RepairState) -> dict[str, Any]:
                 f"L3 安全网命中关键词: {matched_keyword}"
                 if matched_keyword else "高风险报修需人工核实"
             )
+
+    if risk_level != "L3_RISK" and leak_status_clue(description) == LEAK_GROWING:
+        risk_level = "EMERGENCY"
+        assignment_decision = "REQUEST_APPROVAL"
 
     if state.get("last_error_code") == "MODEL_CALL_FAILED" and risk_level == "L3_RISK":
         return {

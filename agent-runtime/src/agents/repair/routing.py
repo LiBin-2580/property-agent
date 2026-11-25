@@ -6,6 +6,7 @@ Agent Spec §7.5：派单决策路由与 L3 清单校验。
 from __future__ import annotations
 
 import logging
+import re
 
 from agents.repair.schemas import AssignmentDecision, RiskLevel
 from agents.repair.state import RepairCandidate
@@ -15,6 +16,65 @@ logger = logging.getLogger("repair.routing")
 
 # L3 高风险清单（Agent Spec §7.4）
 L3_KEYWORDS = list(L3_SAFETY_KEYWORDS)
+
+
+LEAK_GROWING = "报告称积水仍在扩大或关水后仍持续漏水"
+LEAK_STABLE = "报告称关水后积水未扩大或漏水已停止"
+
+_WATER_CONTEXT = re.compile(r"漏水|滴水|积水|水管|水龙头|存水弯|排水")
+_SHUTOFF = re.compile(r"关(?:闭|掉)?(?:水龙头|水阀|总阀|水源|水)|停水")
+_GROWING_WATER = re.compile(
+    r"积水(?:面积)?(?:还在|仍在|仍然|正在|持续|继续|不断)"
+    r"(?:持续|继续|不断)?(?:扩大|上涨|蔓延)"
+)
+_CONTINUING_LEAK = re.compile(r"^(?:仍|依然|还是)(?:然|在|持续)?(?:漏水|滴水|喷水)")
+_STABLE_WATER = re.compile(
+    r"(?:没有|并未|未|没|不再)(?:再|继续)?(?:扩大|上涨|蔓延)"
+    r"|不再(?:漏水|滴水|喷水)|(?:已|已经)停止(?:漏水|滴水|扩大|上涨)"
+)
+_NEGATED_ACTION = re.compile(r"(?:没有|并未|未|无|没|不是|尚未)(?:发生|发现|出现)?$")
+_SEVERE_WATER = re.compile(
+    r"(?:爆管|水管(?:道)?(?:突然)?(?:爆裂|爆开|炸裂))"
+    r"|(?:大量喷水|高压喷水).{0,20}(?:严重积水|漫过|淹没)"
+)
+
+
+def _reported_shutoff(clause: str, shutoff: re.Match[str]) -> bool:
+    prefix = clause[:shutoff.start()]
+    if re.search(r"(?:如果|假如|要是|请|建议|打算|准备|需要|不要|别|没能|未能)[^，,]*$", prefix):
+        return False
+    if _NEGATED_ACTION.search(prefix):
+        return False
+    suffix = clause[shutoff.end():]
+    return bool(re.search(r"(?:已经|已|刚刚|刚)$", prefix) or re.match(r"(?:后|以后|之后)", suffix))
+
+
+def leak_status_clue(description: str) -> str:
+    """Return a bounded observation, without forwarding the original text."""
+    if not _WATER_CONTEXT.search(description):
+        return ""
+    clauses = [c.strip() for c in re.split(r"[，,。！？；]", description) if c.strip()]
+    stable = False
+    for index, clause in enumerate(clauses):
+        growth = _GROWING_WATER.search(clause)
+        if growth and not re.search(
+            r"原来|之前|此前|曾经|否认|没有迹象|未见|没发现|如果|假如|要是",
+            clause[:growth.start()],
+        ):
+            return LEAK_GROWING
+        for shutoff in _SHUTOFF.finditer(clause):
+            if not _reported_shutoff(clause, shutoff):
+                continue
+            suffix = re.sub(r"^(?:以后|之后|后)\s*", "", clause[shutoff.end():])
+            next_clause = clauses[index + 1] if index + 1 < len(clauses) else ""
+            if _CONTINUING_LEAK.match(suffix or next_clause):
+                return LEAK_GROWING
+            current_trend = (
+                _STABLE_WATER.search(suffix)
+                or re.match(r"^积水(?:面积)?", next_clause) and _STABLE_WATER.search(next_clause)
+            )
+            stable = stable or bool(current_trend)
+    return LEAK_STABLE if stable else ""
 
 
 def validate_decision(
@@ -87,7 +147,14 @@ def check_l3_risk(description: str) -> tuple[bool, str]:
     返回 (is_l3, matched_keyword)。
     作为安全兜底，不依赖模型判断。
     """
-    return match_l3_safety_risk(description)
+    is_risk, keyword = match_l3_safety_risk(description)
+    if is_risk:
+        return is_risk, keyword
+    for match in _SEVERE_WATER.finditer(description):
+        prefix = description[max(0, match.start() - 8):match.start()]
+        if not _NEGATED_ACTION.search(prefix):
+            return True, "爆管或大量喷水伴明显水淹"
+    return False, ""
 
 
 def route_after_context(state: dict[str, object]) -> str:
