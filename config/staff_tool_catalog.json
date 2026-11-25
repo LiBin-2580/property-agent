@@ -1,5 +1,5 @@
 {
-  "version": "staff-query-tools-v2",
+  "version": "staff-query-tools-v4",
   "maxToolSteps": 6,
   "tools": [
     {
@@ -162,6 +162,108 @@
           "createdTo": {
             "type": "string",
             "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "toolId": "ops.audit_exception.query",
+      "description": "只读查询审计异常处置队列概况，最多 20 条。默认查待处置（OPEN 与 IN_PROGRESS），可按 status 查 OPEN/IN_PROGRESS/CLOSED；assignment 可选 all（默认）、mine（我负责）、unassigned（未认领）。返回状态、归属状态、源事件的域/动作/结果/时间、更新时间与关闭结论枚举，不含处理人身份、关闭原因、对象标识或版本；不含 SECURITY 域的源事件。建案、认领、转派、关闭、重开必须由人在异常处置页完成，本工具不能执行任何处置动作。答案只能基于本次返回条目，不得把小计说成全量。",
+      "roles": [
+        "ROLE-001"
+      ],
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "IN_PROGRESS",
+              "CLOSED"
+            ]
+          },
+          "assignment": {
+            "type": "string",
+            "enum": [
+              "all",
+              "mine",
+              "unassigned"
+            ]
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "toolId": "wo.work_order.overview",
+      "description": "只读查询本小区工单概况：工单总数、逾期数与时间事实不完整数，附最近 7 天新建趋势及最多 20 条工单摘要（编号、分类、状态、风险等级、是否申请取消、预计完成时间、创建与更新时间、是否已派单）。不返回业主姓名、房号、工单描述、维修员身份、附件或时间线。可按工单状态与风险等级筛选。只读；派单、接单、完成、驳回、取消等写动作必须由人在工单页完成。答案只能基于本次返回条目，不得把小计说成全量。",
+      "roles": [
+        "ROLE-001",
+        "ROLE-002"
+      ],
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING_INFO",
+              "PENDING_ASSIGNMENT",
+              "PENDING_ACCEPTANCE",
+              "IN_PROGRESS",
+              "PENDING_INSPECTION",
+              "CLOSED",
+              "CANCELLED",
+              "REJECTED"
+            ]
+          },
+          "riskLevel": {
+            "type": "string",
+            "enum": [
+              "NORMAL",
+              "EMERGENCY",
+              "L3_RISK"
+            ]
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "toolId": "cs.conversation.overview",
+      "description": "只读查询客服会话统计概况：指定上海自然日（默认今日）的会话总数、未解决、人工接管、已解决、未回复数、首次响应中位数与样本数，以及各来源渠道计数，可按会话状态与接管状态筛选。仅返回聚合数据，不含会话正文、业主姓名、房号、会话标识或最后消息预览。只读；接管、回复、暂停等动作必须由人在客服会话页完成。答案只能基于本次返回的聚合值，不得编造个体会话。",
+      "roles": [
+        "ROLE-001",
+        "ROLE-002"
+      ],
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "statDate": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "WAITING_OWNER",
+              "WAITING_STAFF",
+              "RESOLVED"
+            ]
+          },
+          "controlState": {
+            "type": "string",
+            "enum": [
+              "AGENT_ACTIVE",
+              "HUMAN_TAKEOVER",
+              "PAUSED"
+            ]
           }
         },
         "required": []

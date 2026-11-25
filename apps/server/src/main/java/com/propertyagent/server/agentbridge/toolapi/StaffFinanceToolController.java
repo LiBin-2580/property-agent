@@ -11,7 +11,10 @@ import com.propertyagent.server.agentbridge.queryloop.StaffToolCatalog;
 import com.propertyagent.server.approval.api.StaffApprovalQueryPort;
 import com.propertyagent.server.billing.api.StaffLoopBillingQuery;
 import com.propertyagent.server.collection.api.StaffCollectionTaskQuery;
+import com.propertyagent.server.operations.api.StaffAuditExceptionQueryPort;
 import com.propertyagent.server.operations.api.StaffAuditQueryPort;
+import com.propertyagent.server.customerservice.api.StaffConversationStatsPort;
+import com.propertyagent.server.workorder.api.StaffWorkOrderQueryPort;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
 
@@ -52,6 +55,9 @@ public class StaffFinanceToolController {
     private final StaffCollectionTaskQuery collections;
     private final StaffAuditQueryPort auditEvents;
     private final StaffApprovalQueryPort approvals;
+    private final StaffAuditExceptionQueryPort auditExceptions;
+    private final StaffWorkOrderQueryPort workOrders;
+    private final StaffConversationStatsPort conversations;
     private final Clock clock;
     private final boolean configured;
     private final TransactionTemplate readTool;
@@ -67,11 +73,15 @@ public class StaffFinanceToolController {
             StaffCollectionTaskQuery collections,
             StaffAuditQueryPort auditEvents,
             StaffApprovalQueryPort approvals,
+            StaffAuditExceptionQueryPort auditExceptions,
+            StaffWorkOrderQueryPort workOrders,
+            StaffConversationStatsPort conversations,
             PlatformTransactionManager transactions,
             JdbcTemplate db,
             String active,
             String previous) {
-        this(authority, catalog, bills, collections, auditEvents, approvals, transactions, db,
+        this(authority, catalog, bills, collections, auditEvents, approvals, auditExceptions,
+                workOrders, conversations, transactions, db,
                 new AssistantChatQuota(db, 10, 120, 600, 30, 10), Clock.systemUTC(),
                 active, previous);
     }
@@ -84,6 +94,9 @@ public class StaffFinanceToolController {
             StaffCollectionTaskQuery collections,
             StaffAuditQueryPort auditEvents,
             StaffApprovalQueryPort approvals,
+            StaffAuditExceptionQueryPort auditExceptions,
+            StaffWorkOrderQueryPort workOrders,
+            StaffConversationStatsPort conversations,
             PlatformTransactionManager transactions,
             JdbcTemplate db,
             AssistantChatQuota quota,
@@ -96,6 +109,9 @@ public class StaffFinanceToolController {
         this.collections = collections;
         this.auditEvents = auditEvents;
         this.approvals = approvals;
+        this.auditExceptions = auditExceptions;
+        this.workOrders = workOrders;
+        this.conversations = conversations;
         this.clock = clock;
         this.readTool = new TransactionTemplate(transactions);
         this.db = db;
@@ -252,6 +268,12 @@ public class StaffFinanceToolController {
                                                 tasks(call.arguments(), grant.fixedBillNos());
                                         case StaffToolCatalog.AUDIT -> audit(call, grant);
                                         case StaffToolCatalog.APPROVAL -> approvals(call, grant);
+                                        case StaffToolCatalog.AUDIT_EXCEPTION ->
+                                                auditExceptionCases(call, grant);
+                                        case StaffToolCatalog.WORK_ORDER ->
+                                                workOrderOverview(call, grant);
+                                        case StaffToolCatalog.CONVERSATION ->
+                                                conversationOverview(call, grant);
                                         default -> throw StaffToolCatalog.invalid();
                                     };
                                 });
@@ -287,7 +309,7 @@ public class StaffFinanceToolController {
                                         call.tenantId(),
                                         call.communityId(),
                                         call.actorId());
-                        catalog.validate(current.role(), toolId, call.arguments());
+                        catalog.validateAny(current.roles(), toolId, call.arguments());
                     });
             return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
         }
@@ -306,9 +328,16 @@ public class StaffFinanceToolController {
     }
 
     private void validateTool(String toolId, Input call, LoopToolAuthority.Grant grant) {
-        catalog.validate(grant.role(), toolId, call.arguments());
+        catalog.validateAny(grant.roles(), toolId, call.arguments());
         if (grant.fixedBillNos() != null && !StaffToolCatalog.TASKS.equals(toolId))
             throw StaffToolCatalog.invalid();
+    }
+
+    private Set<String> toolRoles(LoopToolAuthority.Grant grant, String toolId) {
+        var roles = new LinkedHashSet<String>();
+        for (String role : grant.roles()) if (catalog.permits(role, toolId)) roles.add(role);
+        if (roles.isEmpty()) throw StaffToolCatalog.invalid();
+        return Set.copyOf(roles);
     }
 
     private FinanceChatService.Filters unpaidFilters(Input call, LoopToolAuthority.Grant grant) {
@@ -397,7 +426,7 @@ public class StaffFinanceToolController {
         String result = a.has("result") ? a.get("result").textValue() : null;
         var res =
                 auditEvents.queryAuditForTool(
-                        Set.of(grant.role()), call.actorId(), domain, result, from, to, 0, MAX_ROWS);
+                        toolRoles(grant, StaffToolCatalog.AUDIT), call.actorId(), domain, result, from, to, 0, MAX_ROWS);
         var items =
                 res.items().stream()
                         .limit(MAX_ROWS)
@@ -446,7 +475,7 @@ public class StaffFinanceToolController {
         var res =
                 approvals.queryApprovalsForTool(
                         status, view, createdFrom, createdTo, 0, MAX_ROWS,
-                        Set.of(grant.role()), call.actorId());
+                        toolRoles(grant, StaffToolCatalog.APPROVAL), call.actorId());
         var items =
                 res.items().stream()
                         .limit(MAX_ROWS)
@@ -475,6 +504,120 @@ public class StaffFinanceToolController {
                         items,
                         "truncated",
                         res.total() > items.size()));
+    }
+
+    private Reply auditExceptionCases(Input call, LoopToolAuthority.Grant grant) {
+        var a = call.arguments();
+        String status = a.has("status") ? a.get("status").textValue() : null;
+        String assignment = a.has("assignment") ? a.get("assignment").textValue() : "all";
+        var res =
+                auditExceptions.queryCasesForTool(
+                        toolRoles(grant, StaffToolCatalog.AUDIT_EXCEPTION), call.actorId(), status, assignment, 0, MAX_ROWS);
+        var items =
+                res.items().stream()
+                        .limit(MAX_ROWS)
+                        .map(
+                                r -> {
+                                    Map<String, Object> item = new LinkedHashMap<>();
+                                    item.put("caseId", r.caseId());
+                                    item.put("status", r.status());
+                                    item.put("assigneeState", r.assigneeState());
+                                    item.put("sourceOccurredAt", r.sourceOccurredAt());
+                                    item.put("sourceBusinessDomain", r.sourceBusinessDomain());
+                                    item.put("sourceAction", r.sourceAction());
+                                    item.put("sourceResult", r.sourceResult());
+                                    item.put("resolution", r.resolution());
+                                    item.put("createdAt", r.createdAt());
+                                    item.put("updatedAt", r.updatedAt());
+                                    return item;
+                                })
+                        .toList();
+        Map<String, Object> filters = new LinkedHashMap<>();
+        filters.put("status", status);
+        filters.put("assignment", assignment);
+        return new Reply(
+                res.total(),
+                Map.of(
+                        "filters",
+                        filters,
+                        "total",
+                        res.total(),
+                        "items",
+                        items,
+                        "truncated",
+                        res.total() > items.size()));
+    }
+
+    private Reply workOrderOverview(Input call, LoopToolAuthority.Grant grant) {
+        var a = call.arguments();
+        String status = a.has("status") ? a.get("status").textValue() : null;
+        String riskLevel = a.has("riskLevel") ? a.get("riskLevel").textValue() : null;
+        var data = workOrders.queryWorkOrderOverview(
+                toolRoles(grant, StaffToolCatalog.WORK_ORDER), call.actorId(), status, riskLevel);
+        var items = data.items().stream()
+                .limit(MAX_ROWS)
+                .map(
+                        i -> {
+                            Map<String, Object> item = new LinkedHashMap<>();
+                            item.put("workOrderNo", i.workOrderNo());
+                            item.put("category", i.category());
+                            item.put("status", i.status());
+                            item.put("riskLevel", i.riskLevel());
+                            item.put("cancelRequested", i.cancelRequested());
+                            item.put("expectedCompletionAt", i.expectedCompletionAt());
+                            item.put("createdAt", i.createdAt());
+                            item.put("updatedAt", i.updatedAt());
+                            item.put("assignmentState", i.assignmentState());
+                            return item;
+                        })
+                .toList();
+        Map<String, Object> filters = new LinkedHashMap<>();
+        filters.put("status", status);
+        filters.put("riskLevel", riskLevel);
+        return new Reply(
+                data.total(),
+                Map.of(
+                        "filters",
+                        filters,
+                        "total",
+                        data.total(),
+                        "overdueCount",
+                        data.overdueCount(),
+                        "incompleteTimeFactCount",
+                        data.incompleteTimeFactCount(),
+                        "dailyCreatedTrend",
+                        data.dailyCreatedTrend(),
+                        "items",
+                        items,
+                        "truncated",
+                        data.total() > items.size()));
+    }
+
+    private Reply conversationOverview(Input call, LoopToolAuthority.Grant grant) {
+        var a = call.arguments();
+        String rawDate = a.has("statDate") ? a.get("statDate").textValue() : null;
+        LocalDate statDate;
+        try {
+            statDate = rawDate == null ? null : LocalDate.parse(rawDate);
+        } catch (java.time.format.DateTimeParseException invalid) {
+            throw StaffToolCatalog.invalid();
+        }
+        String status = a.has("status") ? a.get("status").textValue() : null;
+        String controlState = a.has("controlState") ? a.get("controlState").textValue() : null;
+        var data = conversations.queryConversationOverview(
+                toolRoles(grant, StaffToolCatalog.CONVERSATION), statDate, status, controlState);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("statDate", data.statDate());
+        result.put("timeZone", data.timeZone());
+        result.put("totalCount", data.totalCount());
+        result.put("openCount", data.openCount());
+        result.put("humanTakeoverCount", data.humanTakeoverCount());
+        result.put("resolvedCount", data.resolvedCount());
+        result.put("unansweredCount", data.unansweredCount());
+        result.put("firstResponseMedianSeconds", data.firstResponseMedianSeconds());
+        result.put("firstResponseSampleCount", data.firstResponseSampleCount());
+        result.put("sourceCounts", data.sourceCounts());
+        return new Reply(data.totalCount(), result);
     }
 
     private static Instant parseInstant(String text) {

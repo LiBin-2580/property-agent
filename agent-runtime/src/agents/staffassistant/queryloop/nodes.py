@@ -37,6 +37,9 @@ from agents.staffassistant.queryloop.demo import (
     recent_months,
     required_clarification,
     scoped_decision,
+    support_domain_guidance,
+    unanswerable_follow_up,
+    unsupported_guidance,
 )
 from agents.staffassistant.queryloop.facts import verified_answer
 from agents.staffassistant.queryloop.native import parse_native_decision
@@ -99,7 +102,7 @@ def grounded_answer(run: Run, answer: str) -> str | None:
         return None
 
     return verified_answer(
-        answer, run.observations, (t.id for t in run.catalog.for_role(run.request.role))
+        answer, run.observations, (t.id for t in run.catalog.for_roles(run.request.effective_roles))
     )
 
 
@@ -240,7 +243,7 @@ class Nodes:
             if run.request.nativeTools:
                 decision = parse_native_decision(
                     result,
-                    run.catalog.for_role(run.request.role),
+                    run.catalog.for_roles(run.request.effective_roles),
                     clarify_enabled=run.request.clarifyEnabled,
                 )
             else:
@@ -278,6 +281,11 @@ class Nodes:
                 return {"decision": None}
             if (guidance := non_query_guidance(run)) is not None:
                 run.finish(guidance)
+                return {"decision": None}
+            if isinstance(decision, FinalDecision) and unanswerable_follow_up(run):
+                # 只有“追问词 + 无业务标记”的超范围问题落确定性引导；其他无证据 FINAL
+                # 仍按无效输出处理，避免放宽既有的可核实性边界。
+                run.finish(unsupported_guidance(run))
                 return {"decision": None}
         run.fail("INVALID_MODEL_OUTPUT", "本轮未能确认模型输出，请重试。")
         return {"decision": None}
@@ -377,6 +385,9 @@ class Nodes:
                 return False, None
             if isinstance(decision, FinalDecision):
                 # Admitted history can resolve a reference but cannot supply current facts.
+                if guidance := support_domain_guidance(run.request.question):
+                    run.finish(guidance)
+                    return True, None
                 return False, None
         if isinstance(decision, ClarifyDecision) and run.observations:
             if decision.field != "minArrearsDays" or not needs_narrower_bill_set(run):
@@ -440,7 +451,12 @@ class Nodes:
         arguments = decision.arguments
         args_digest = digest(arguments)
         allowed = next(
-            (t for t in run.catalog.for_role(run.request.role) if t.id == decision.tool_id), None
+            (
+                t
+                for t in run.catalog.for_roles(run.request.effective_roles)
+                if t.id == decision.tool_id
+            ),
+            None,
         )
         tool_id = allowed.id if allowed else "unregistered"
         key = (tool_id, args_digest)

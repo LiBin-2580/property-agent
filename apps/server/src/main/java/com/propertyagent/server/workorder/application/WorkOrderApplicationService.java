@@ -12,6 +12,7 @@ import com.propertyagent.server.workorder.api.WorkOrderApprovalExecutionService;
 import com.propertyagent.server.workorder.api.AgentWorkOrderService;
 import com.propertyagent.server.workorder.api.ManualWorkOrderCommands;
 import com.propertyagent.server.workorder.api.ApprovedWorkOrderAssignment;
+import com.propertyagent.server.workorder.api.StaffWorkOrderQueryPort;
 import com.propertyagent.server.workorder.api.WorkOrderAssignmentPayload;
 import com.propertyagent.server.property.api.UnitOwnerBindingQueryService;
 import com.propertyagent.server.property.api.ConversationUnitQueryService;
@@ -62,7 +63,8 @@ import java.util.UUID;
 
 /** M5-1 work-order creation, query and atomic image upload service. */
 @Service
-public class WorkOrderApplicationService implements WorkOrderApprovalExecutionService, AgentWorkOrderService {
+public class WorkOrderApplicationService implements WorkOrderApprovalExecutionService, AgentWorkOrderService,
+        StaffWorkOrderQueryPort {
     private static final Logger log = LoggerFactory.getLogger(WorkOrderApplicationService.class);
     private static final Set<String> MIME = Set.of("image/jpeg", "image/png", "image/webp");
     private static final long MAX_BYTES = 10L * 1024 * 1024;
@@ -211,6 +213,54 @@ public class WorkOrderApplicationService implements WorkOrderApprovalExecutionSe
                 asOf, slaCounts.overdueCount(), slaCounts.incompleteTimeFactCount());
         return new WorkOrderDtos.WorkOrderStatistics(
                 timeZone.getId(), startDate, endDate, trend, snapshot);
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public StaffWorkOrderQueryPort.Result queryWorkOrderOverview(
+            Set<String> roles, UUID operatorId, String status, String riskLevel) {
+        if (roles == null || roles.isEmpty()
+                || !Set.of("ROLE-001", "ROLE-002").containsAll(roles)) {
+            throw new BusinessException(
+                    "TOOL_DENIED", HttpStatus.FORBIDDEN, "当前角色无工单查询权限");
+        }
+        TenantContext current = TenantContext.current();
+        if (current == null || !Objects.equals(current.operatorId(), operatorId)) {
+            throw new BusinessException(
+                    "TOOL_DENIED", HttpStatus.FORBIDDEN, "当前角色无工单查询权限");
+        }
+        TenantContext ctx = context();
+        repository.activateContext(ctx.tenantId(), ctx.communityId());
+        ZoneId timeZone = ZoneId.of("Asia/Shanghai");
+        Instant asOf = clock.instant();
+        LocalDate endDate = asOf.atZone(timeZone).toLocalDate();
+        LocalDate startDate = endDate.minusDays(6);
+        Instant startInclusive = startDate.atStartOfDay(timeZone).toInstant();
+        Instant endExclusive = endDate.plusDays(1).atStartOfDay(timeZone).toInstant();
+        Map<LocalDate, Long> dailyCounts = repository.countDailyCreated(
+                ctx.tenantId(), ctx.communityId(), startInclusive, endExclusive);
+        var sla = repository.countCurrentSla(ctx.tenantId(), ctx.communityId(), asOf);
+        List<StaffWorkOrderQueryPort.DailyCreated> trend = new ArrayList<>(7);
+        for (int day = 0; day < 7; day++) {
+            LocalDate date = startDate.plusDays(day);
+            trend.add(new StaffWorkOrderQueryPort.DailyCreated(
+                    date, dailyCounts.getOrDefault(date, 0L)));
+        }
+        var page = listWorkOrders(status, riskLevel, null, null, null, 0, 20);
+        List<StaffWorkOrderQueryPort.Item> items = page.items().stream()
+                .map(item -> new StaffWorkOrderQueryPort.Item(
+                        item.no(),
+                        item.category(),
+                        item.status(),
+                        item.riskLevel(),
+                        item.cancelRequested(),
+                        item.expectedCompletionAt(),
+                        item.createdAt(),
+                        item.updatedAt(),
+                        item.assignedRepairerId() == null ? "UNASSIGNED" : "ASSIGNED"))
+                .toList();
+        return new StaffWorkOrderQueryPort.Result(
+                page.total(), sla.overdueCount(), sla.incompleteTimeFactCount(), trend, items);
     }
 
     /** Resolve cross-module filters before entering workorder persistence; repository only sees work_order IDs. */

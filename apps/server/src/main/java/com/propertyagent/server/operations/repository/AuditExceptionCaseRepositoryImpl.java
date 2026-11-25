@@ -37,15 +37,18 @@ public class AuditExceptionCaseRepositoryImpl implements AuditExceptionCaseRepos
     @Override
     @Transactional(readOnly = true)
     public List<AuditExceptionCase> page(UUID tenantId, UUID communityId, List<String> statuses,
-                                         UUID assigneeActorId, boolean unassigned, long offset, int limit) {
-        return mapper.selectPage(tenantId, communityId, statuses, assigneeActorId, unassigned, offset, limit);
+                                         UUID assigneeActorId, boolean unassigned, boolean excludeSecurity,
+                                         long offset, int limit) {
+        return mapper.selectPage(tenantId, communityId, statuses, assigneeActorId, unassigned,
+                excludeSecurity, offset, limit);
     }
 
     @Override
     @Transactional(readOnly = true)
     public long count(UUID tenantId, UUID communityId, List<String> statuses,
-                      UUID assigneeActorId, boolean unassigned) {
-        return mapper.countPage(tenantId, communityId, statuses, assigneeActorId, unassigned);
+                      UUID assigneeActorId, boolean unassigned, boolean excludeSecurity) {
+        return mapper.countPage(tenantId, communityId, statuses, assigneeActorId, unassigned,
+                excludeSecurity);
     }
 
     @Override

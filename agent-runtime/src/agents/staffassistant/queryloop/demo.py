@@ -62,11 +62,26 @@ _MONTH_REQUEST = re.compile(
     r"(?:哪个月(?:份)?|哪一?个?月份?|具体月份|具体账期|哪个账期|所查月份)"
     r"(?:份|或账期|的|未缴物业费|物业费|账单|呢|吗|是多少)*[？?。]?"
 )
-_OPS_QUERY = r"审计|审批|操作记录|操作日志|登录失败|待审批|驳回|退回|撤回|事件"
+_OPS_QUERY = (
+    r"审计|审批|异常处置|异常件|未认领|已认领|操作记录|操作日志|登录失败|待审批|驳回|"
+    r"退回|撤回|事件"
+)
+_WORK_ORDER_QUERY = re.compile(r"工单|派单|接单|维修单|报修单|报修")
+_CONVERSATION_QUERY = re.compile(
+    r"会话|积压|首响|首次响应|响应时长|接管|未回复|未读|客服|咨询量"
+)
+_SUPPORT_DOMAIN = re.compile(
+    rf"{_WORK_ORDER_QUERY.pattern}|{_CONVERSATION_QUERY.pattern}"
+)
+_SUPPORT_TOOL_IDS = frozenset({"wo.work_order.overview", "cs.conversation.overview"})
+_FINANCE_HINT = re.compile(
+    rf"{_UNPAID_QUERY.pattern}|物业费|账单|单据|催缴|{_RECEIPT.pattern}|欠费"
+)
 _QUERY_TOKEN = re.compile(
     rf"{_PERIOD.pattern}|{_UNPAID_QUERY.pattern}|{_ARREARS.pattern}|{_RECEIPT.pattern}|"
     rf"催缴|物业费|账单|单据|单号|费种|费用|金额|多少钱|人数|多少人|户数|几户|几个|"
-    rf"欠|到期|{_OTHER_FEE.pattern}|{_DAY_COUNT.pattern}|{_OPS_QUERY}"
+    rf"欠|到期|{_OTHER_FEE.pattern}|{_DAY_COUNT.pattern}|{_OPS_QUERY}|"
+    rf"{_SUPPORT_DOMAIN.pattern}"
 )
 # A short reference to an already admitted turn may resolve a follow-up; never treat it as chatter.
 _FOLLOW_UP = re.compile(
@@ -118,8 +133,29 @@ def unsupported_receipt_scope(question: str) -> str | None:
     return None
 
 
+def _support_only(request: TurnInput) -> bool:
+    question = request.question
+    if _SUPPORT_DOMAIN.search(question) and _FINANCE_HINT.search(question) is None:
+        return True
+    return (
+        request.lastToolId in _SUPPORT_TOOL_IDS
+        and _FINANCE_HINT.search(question) is None
+        and (_ARREARS.search(question) is not None or _FOLLOW_UP.search(question) is not None)
+    )
+
+
+def _support_non_query_guidance(text: str) -> str | None:
+    if _SUPPORT_DOMAIN.search(text) is None:
+        return None
+    if _SUPPORT_DOMAIN.fullmatch(text):
+        return "工单、派单与会话统计是只读查询；具体办理请到对应页面由人工操作。"
+    return None
+
+
 def missing_unpaid_period(request: TurnInput) -> bool:
     question = request.question
+    if _support_only(request):
+        return False
     if not (_UNPAID_QUERY.search(question) or _ARREARS.search(question)):
         return False
     if "物业费" not in question and _OTHER_FEE.search(question):
@@ -143,6 +179,8 @@ def required_clarification(request: TurnInput) -> ClarificationField | None:
     if missing_unpaid_period(request):
         return "period"
     question = request.question
+    if _support_only(request):
+        return None
     if not _ARREARS.search(question) or ("物业费" not in question and _OTHER_FEE.search(question)):
         return None
     source = request.sourceFilters or latest_source(request)
@@ -188,8 +226,15 @@ def _capability_text(run: Run) -> str:
         _TASKS: "催缴任务",
         "ops.audit.query": "审计概况",
         "ops.approval.query": "审批概况",
+        "ops.audit_exception.query": "审计异常处置",
+        "wo.work_order.overview": "工单概况",
+        "cs.conversation.overview": "会话统计",
     }
-    available = [labels[t.id] for t in run.catalog.for_role(run.request.role) if t.id in labels]
+    available = [
+        labels[t.id]
+        for t in run.catalog.for_roles(run.request.effective_roles)
+        if t.id in labels
+    ]
     return (
         "当前账号可查询" + "、".join(available) + "。"
         if available
@@ -204,6 +249,24 @@ def _guidance_text(run: Run) -> str:
         if capability.endswith("查询工具。")
         else capability + "请告诉我需要查询的业务和时间范围。"
     )
+
+
+def unsupported_guidance(run: Run) -> str:
+    """确定性能力引导，供 0 工具步骤的兜底使用（不含业务事实）。"""
+    return _guidance_text(run)
+
+
+def support_domain_guidance(question: str) -> str | None:
+    """Deterministic guidance for a support-domain FINAL that has no tool evidence."""
+    if _SUPPORT_DOMAIN.search(question) is None:
+        return None
+    return "工单、派单与会话统计是只读查询；具体办理请到对应页面由人工操作。"
+
+
+def unanswerable_follow_up(run: Run) -> bool:
+    """带追问词但没有任何业务标记的问题（如“再看看天气”）。"""
+    text = _normalized(run.request.question)
+    return _FOLLOW_UP.search(text) is not None and _QUERY_TOKEN.search(text) is None
 
 
 def is_non_query_question(question: str) -> bool:
@@ -221,6 +284,8 @@ def non_query_guidance(run: Run, *, include_capability: bool = True) -> str | No
     text = _normalized(run.request.question)
     if _is_capability_question(text):
         return _capability_text(run) if include_capability else None
+    if (support := _support_non_query_guidance(text)) is not None:
+        return support + _guidance_text(run)
     if _SOCIAL_GREETING.fullmatch(text):
         return "您好，我是物业工作对话助手。" + _guidance_text(run)
     if _SOCIAL_THANKS.fullmatch(text):

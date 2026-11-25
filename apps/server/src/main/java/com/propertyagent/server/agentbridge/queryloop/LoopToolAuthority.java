@@ -125,15 +125,21 @@ public class LoopToolAuthority {
         return roles;
     }
 
-    public String firstRole(List<String> roles) {
-        for (String role : List.of("ROLE-001", "ROLE-003", "ROLE-002")) {
-            if (roles.contains(role) && catalog.hasTools(role)) return role;
-        }
-        return null;
+    public List<String> queryRoles(List<String> roles) {
+        return List.of("ROLE-001", "ROLE-003", "ROLE-002").stream()
+                .filter(roles::contains)
+                .filter(catalog::hasTools)
+                .toList();
+    }
+
+    public void requireRoles(List<String> current, List<String> admitted) {
+        if (admitted == null || admitted.isEmpty() || !current.containsAll(admitted))
+            throw denied();
+        for (String role : admitted) if (!catalog.hasTools(role)) throw denied();
     }
 
     public void requireRole(List<String> current, String admitted) {
-        if (!current.contains(admitted) || !catalog.hasTools(admitted)) throw denied();
+        requireRoles(current, admitted == null ? List.of() : List.of(admitted));
     }
 
     public static BusinessException denied() {
@@ -146,13 +152,25 @@ public class LoopToolAuthority {
             FinanceChatService.Filters sourceFilters,
             FinanceChatService.Filters retryUnpaidFilters,
             boolean saveSelection,
-            List<String> fixedBillNos) {
+            List<String> fixedBillNos,
+            List<String> roles) {
+        public Grant(
+                String role,
+                LocalDate asOfDate,
+                FinanceChatService.Filters sourceFilters,
+                FinanceChatService.Filters retryUnpaidFilters,
+                boolean saveSelection,
+                List<String> fixedBillNos) {
+            this(role, asOfDate, sourceFilters, retryUnpaidFilters, saveSelection, fixedBillNos,
+                    List.of(role));
+        }
+
         public Grant(
                 String role,
                 LocalDate day,
                 FinanceChatService.Filters source,
                 FinanceChatService.Filters pinned) {
-            this(role, day, source, pinned, false, null);
+            this(role, day, source, pinned, false, null, List.of(role));
         }
     }
 
@@ -163,6 +181,11 @@ public class LoopToolAuthority {
     @Transactional(propagation = Propagation.MANDATORY)
     public Grant authorize(UUID turnId, UUID tenantId, UUID communityId, UUID actorId) {
         return grant(turnId, tenantId, communityId, actorId, true);
+    }
+
+    private static List<String> parseRoles(String csv) {
+        if (csv == null || csv.isBlank()) return List.of();
+        return java.util.Arrays.stream(csv.split(",")).filter(s -> !s.isBlank()).toList();
     }
 
     /** Fresh publication/egress check. No state will be changed, so it does not lock the turn. */
@@ -217,7 +240,8 @@ public class LoopToolAuthority {
                         """
 SELECT loop_role,loop_as_of_date,loop_source_month,loop_source_as_of,loop_source_days,
        loop_retry_pinned AND loop_last_unpaid_step IS NULL,conversation_id,history_source_id,fixed_selection,source_turn_id,
-       array_to_string(context_source_ids,','),context_digest,context_trace_digest
+       array_to_string(context_source_ids,','),context_digest,context_trace_digest,
+       array_to_string(coalesce(loop_roles,ARRAY[loop_role]),',')
   FROM assistant_finance_chat_turn WHERE turn_id=? AND tenant_id=? AND community_id=? AND actor_id=?
    AND engine='LOOP' AND status IN ('SUBMITTED','RUNNING') AND loop_deployment IS NOT NULL AND loop_catalog_digest=?
    AND created_at>statement_timestamp()-interval '120 seconds'
@@ -234,14 +258,17 @@ SELECT loop_role,loop_as_of_date,loop_source_month,loop_source_as_of,loop_source
                                                     rs.getObject(4, LocalDate.class),
                                                     rs.getObject(5, Integer.class));
                             String contextIds = rs.getString(11);
+                            String admitted = rs.getString(14);
                             return new Binding(
                                     new Grant(
                                             rs.getString(1),
                                             rs.getObject(2, LocalDate.class),
                                             filters,
-                                            rs.getBoolean(6) ? filters : null),
-                                    rs.getObject(7, UUID.class),
-                                    rs.getObject(8, UUID.class),
+                                            rs.getBoolean(6) ? filters : null,
+                                            false,
+                                            null,
+                                            parseRoles(admitted)),
+                                    rs.getObject(7, UUID.class),                                    rs.getObject(8, UUID.class),
                                     rs.getBoolean(9),
                                     rs.getObject(10, UUID.class),
                                     contextIds == null || contextIds.isEmpty()
@@ -258,7 +285,7 @@ SELECT loop_role,loop_as_of_date,loop_source_month,loop_source_as_of,loop_source
         if (grants.isEmpty()) throw denied();
         Binding binding = grants.get(0);
         Grant grant = binding.grant();
-        requireRole(roles, grant.role());
+        requireRoles(roles, grant.roles());
         if (binding.conversation() == null) return grant;
         if (!conversationEnabled(scope)
                 || !StaffQueryHistory.anchorVisible(db, scope, binding.conversation(), roles, catalog.digest()))
@@ -271,7 +298,7 @@ SELECT loop_role,loop_as_of_date,loop_source_month,loop_source_as_of,loop_source
         if (binding.traceDigest() != null
                 && !binding.traceDigest().equals(StaffQueryHistory.traceDigest(
                         StaffQueryHistory.traceHints(db, scope, binding.conversation(), roles,
-                                catalog, grant.role(), binding.contextSources()))))
+                                catalog, grant.roles(), binding.contextSources()))))
             throw denied();
         List<String> fixed = null;
         var filters = grant.sourceFilters();
@@ -280,7 +307,9 @@ SELECT loop_role,loop_as_of_date,loop_source_month,loop_source_as_of,loop_source
             var sources =
                     db.query(
                             """
-                    SELECT s.loop_role,s.model_projection::text,s.bill_month,s.as_of_date,s.min_arrears_days,via.loop_role
+                    SELECT s.loop_role,s.model_projection::text,s.bill_month,s.as_of_date,s.min_arrears_days,via.loop_role,
+                           array_to_string(coalesce(s.loop_roles,ARRAY[s.loop_role]),','),
+                           array_to_string(coalesce(via.loop_roles,ARRAY[via.loop_role]),',')
                     FROM assistant_finance_chat_turn s JOIN assistant_finance_chat_turn via
                       USING (tenant_id,community_id,actor_id,conversation_id)
                     WHERE s.tenant_id=? AND s.community_id=? AND s.actor_id=? AND s.conversation_id=?
@@ -290,8 +319,8 @@ SELECT loop_role,loop_as_of_date,loop_source_month,loop_source_as_of,loop_source
                       AND least(s.created_at,via.created_at)>statement_timestamp()-interval '30 days'
                     """,
                             (rs, n) -> {
-                                requireRole(roles, rs.getString(1));
-                                requireRole(roles, rs.getString(6));
+                                requireRoles(roles, parseRoles(rs.getString(7)));
+                                requireRoles(roles, parseRoles(rs.getString(8)));
                                 var month = rs.getObject(3, LocalDate.class);
                                 if (month == null) throw denied();
                                 var original =
@@ -326,7 +355,8 @@ SELECT loop_role,loop_as_of_date,loop_source_month,loop_source_as_of,loop_source
                 filters,
                 grant.retryUnpaidFilters(),
                 historyEnabled(scope),
-                fixed);
+                fixed,
+                grant.roles());
     }
 
     /** Called by the unpaid tool only after a successful read in its authorized transaction. */

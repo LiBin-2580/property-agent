@@ -20,6 +20,7 @@ async function simulatedChat(page: Page, clarify = false, loseReceipt = false) {
     if (path.endsWith('/auth/internal/me')) return route.fulfill({json:staff})
     if (path === base+'/context') return route.fulfill({json:{
       sessionContext:session, enabled:true, loopEnabled:true, catalogAvailable:true, canQuery:true, canStartLoop:true,
+      availableTools:['fin.bills.unpaid_query','fin.bills.collection_summary','fin.collection.tasks','ops.approval.query'],
       conversationEnabled:true, historyEnabled:history, historyEgressEnabled:history,
     }})
     if (path === base+'/turns' && req.method()==='POST') {

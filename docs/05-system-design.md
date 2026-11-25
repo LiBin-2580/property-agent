@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.1.48
+version: 1.1.51
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-11-23
+last_updated: 2026-11-25
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - V1 系统架构、模块边界与依赖方向
@@ -839,6 +839,8 @@ Java 与 Python 读取同一份型号能力目录。受理用共享锁固定型�
 一期员工次数由 Java 在实际受理前计数。会话工具次数由 Java 在有权执行的首次工具尝试时计数，后续失败仍保留计数。进度携带有限的模型审计记录，响应签名绑定本次请求并由 Java 核验。
 
 **P017-T05 运营只读工具目录升级。** `config/staff_tool_catalog.json` 由 `staff-query-tools-v1` 升为 `staff-query-tools-v2`，新增 `ops.audit.query`（ROLE-001）与 `ops.approval.query`（ROLE-001/003）两个只读工具，`maxToolSteps` 仍为 6。Java `StaffToolCatalog`、Runtime `catalog.py`/`contracts.py`、OpenAPI 逐工具路径与前端标签必须同提交原子变更，任一缺失即目录 fail-closed 不可用。工具执行仍走既有校验链（Runtime 目录过滤 → Java `catalog.validate(role, toolId, args)` → `authority.authorize/recheck` → RLS）；`AuditEventQueryService`/`ApprovalRequestApplicationService` 按 D8 显式接收 roles/operatorId，工具分支传入轮次角色与 actorId，复用既有 SQL，不写新全量查询。内部新增 `/internal/agent-tools/staff-query/ops.audit.query` 与 `/internal/agent-tools/staff-query/ops.approval.query` 两个只读端点；审计结果排除 SECURITY 域，审批不提供 `actionType` 筛选。
+**P017-T06 审计异常处置工具。** 目录升为 `staff-query-tools-v3`，新增 `ops.audit_exception.query`（仅 ROLE-001）与内部端点 `/internal/agent-tools/staff-query/ops.audit_exception.query`。新增 Modulith 公共只读端口 `operations.api.StaffAuditExceptionQueryPort`，由 `AuditExceptionCaseServiceImpl` 显式接收 `(roles, operatorId)`；仓储/Mapper 增加 `excludeSecurity` 条件（`countPage` 按需联表），工具分支强制排除 SECURITY 源事件，页面路径默认不排除、语义不变。`readableDigests()` 同时兼容 v1/v2 历史抽屉，旧目录会话追问继续 fail-closed。
+**P017-T08 客服只读工具与多角色并集。** 目录升为 `staff-query-tools-v4`（8 个只读工具，`maxToolSteps` 仍 6），新增 `wo.work_order.overview` 与 `cs.conversation.overview`（均 ROLE-001/002）及各自内部端点。新增 Modulith 端口 `workorder.api.StaffWorkOrderQueryPort` 与 `customerservice.api.StaffConversationStatsPort`，端口内再次断言角色仅 001/002，并复用 `WorkOrderApplicationService`/`ConversationApplicationService` 既有只读查询与白名单投影（不含业主、房号、描述、维修员、会话正文/标识）。Migration V48 为 `assistant_finance_chat_turn` 增加 `loop_roles text[]`（回填 `ARRAY[loop_role]`；expand 阶段允许旧实例写 NULL，读取回退主角色，收紧留待后续 contract Migration）；轮次受理记录角色并集，`LoopTurnAuthority`/`LoopTurnStore`/`StaffQueryHistory` 以"当前角色包含全部受理角色"过滤轮次与历史，`StaffToolCatalog.permitsAny` 与工具分支的"工具允许角色子集"共同保证只读边界。Runtime `TurnInput.roles` 与 `ToolCatalog.for_roles` 按并集装配工具，提示词展示多角色；旧请求缺 `roles` 回退 `[role]`。
 
 ## 23. 修订记录
 
@@ -904,6 +906,8 @@ Java 与 Python 读取同一份型号能力目录。受理用共享锁固定型�
 - 2026-11-22：v1.1.47，登记有限演示范围的双许可与发送前核权。
 - 2026-11-23：v1.1.48，记录共享 JDBC Session 在 Java 滚动发布中的保留和到期规则。
 - 2026-11-24：v1.1.49，P017-T05 目录升级 v2，新增审计/审批两个只读工具与内部端点，D8 显式角色/操作者入参复用既有 SQL。
+- 2026-11-24：v1.1.50，P017-T06 目录升级 v3，新增审计异常处置工具、只读端口与 SECURITY 源事件排除；兼容 v1/v2 历史抽屉。
+- 2026-11-25：v1.1.51，P017-T08 目录升级 v4，新增工单/会话只读端口与端点；V48 `loop_roles` 支持多角色并集与全角色存续校验。
 
 ## 27.d 催缴批量编排（2026-10-18）
 

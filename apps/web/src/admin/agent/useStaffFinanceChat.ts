@@ -44,6 +44,7 @@ export function useStaffFinanceChat() {
   const canQuery = ref(false)
   const loopEnabled = ref(false)
   const canStartLoop = ref(false)
+  const availableTools = ref<string[]>([])
   const catalogAvailable = ref(false)
   const busy = ref(false)
   const alert = ref('')
@@ -352,6 +353,7 @@ export function useStaffFinanceChat() {
     enabled.value = false
     canQuery.value = false
     canStartLoop.value = false
+    availableTools.value = []
     catalogAvailable.value = false
     loopEnabled.value = false
     busy.value = false
@@ -449,6 +451,7 @@ export function useStaffFinanceChat() {
       loopEnabled.value = current.loopEnabled
       catalogAvailable.value = current.catalogAvailable
       canStartLoop.value = current.loopEnabled && current.canStartLoop
+      availableTools.value = Array.isArray(current.availableTools) ? current.availableTools : []
       conversationEnabled.value = !!current.conversationEnabled
       historyEnabled.value = !!current.historyEnabled
       historyEgressEnabled.value = !!current.historyEgressEnabled
@@ -771,7 +774,7 @@ export function useStaffFinanceChat() {
     suspend()
     clearConversation(false)
   })
-  return { entries, draft, verified, enabled, canQuery, loopEnabled, canStartLoop, catalogAvailable, busy, alert, receiptState, pendingKey, canAsk, drillAccess, historyEgressEnabled,
+  return { entries, draft, verified, enabled, canQuery, loopEnabled, canStartLoop, availableTools, catalogAvailable, busy, alert, receiptState, pendingKey, canAsk, drillAccess, historyEgressEnabled,
     ask, retry, clarify, recover, abandon, refresh, startNew,
     canReadHistory, historyOpen, historyList, historyTurns, historySelection, historyLoading, historyError,
     historyListCursor, historyTurnsCursor, toggleHistory, readHistory, updateSavedConversation,

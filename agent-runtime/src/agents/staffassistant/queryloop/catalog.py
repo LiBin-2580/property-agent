@@ -3,6 +3,7 @@
 import hashlib
 import os
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -26,6 +27,9 @@ _TOOL_PATHS = frozenset(
         "fin.collection.tasks",
         "ops.audit.query",
         "ops.approval.query",
+        "ops.audit_exception.query",
+        "wo.work_order.overview",
+        "cs.conversation.overview",
     }
 )
 _RESERVED = {"tenantid", "communityid", "actorid", "role", "turnid", "session", "scope", "stepno"}
@@ -139,9 +143,9 @@ class CatalogEntry(Closed):
 
 
 class _File(Closed):
-    version: Literal["staff-query-tools-v2"]
+    version: Literal["staff-query-tools-v4"]
     maxToolSteps: int = Field(strict=True, ge=1, le=6)
-    tools: tuple[CatalogEntry, ...] = Field(min_length=1, max_length=5)
+    tools: tuple[CatalogEntry, ...] = Field(min_length=1, max_length=8)
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,6 +179,10 @@ class ToolCatalog:
 
     def for_role(self, role: Role) -> tuple[Tool, ...]:
         return tuple(t for t in self.tools if role in t.roles)
+
+    def for_roles(self, roles: Iterable[Role]) -> tuple[Tool, ...]:
+        admitted = set(roles)
+        return tuple(t for t in self.tools if any(role in admitted for role in t.roles))
 
     @classmethod
     def from_json(cls, raw: str | bytes) -> "ToolCatalog":

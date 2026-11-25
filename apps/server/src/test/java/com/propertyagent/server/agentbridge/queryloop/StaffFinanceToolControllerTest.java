@@ -9,8 +9,11 @@ import com.propertyagent.server.approval.api.StaffApprovalQueryPort;
 import com.propertyagent.server.billing.api.StaffLoopBillingQuery;
 import com.propertyagent.server.billing.api.StaffUnpaidQuery;
 import com.propertyagent.server.collection.api.StaffCollectionTaskQuery;
+import com.propertyagent.server.customerservice.api.StaffConversationStatsPort;
+import com.propertyagent.server.operations.api.StaffAuditExceptionQueryPort;
 import com.propertyagent.server.operations.api.StaffAuditQueryPort;
 import com.propertyagent.server.shared.BusinessException;
+import com.propertyagent.server.workorder.api.StaffWorkOrderQueryPort;
 
 import org.junit.jupiter.api.*;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -30,6 +33,9 @@ class StaffFinanceToolControllerTest {
     final StaffCollectionTaskQuery tasks = mock(StaffCollectionTaskQuery.class);
     final StaffAuditQueryPort auditEvents = mock(StaffAuditQueryPort.class);
     final StaffApprovalQueryPort approvals = mock(StaffApprovalQueryPort.class);
+    final StaffAuditExceptionQueryPort auditExceptions = mock(StaffAuditExceptionQueryPort.class);
+    final StaffWorkOrderQueryPort workOrders = mock(StaffWorkOrderQueryPort.class);
+    final StaffConversationStatsPort conversations = mock(StaffConversationStatsPort.class);
     final PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
     final LocalDate fixed = LocalDate.of(2026, 4, 20);
     final StaffFinanceToolController api =
@@ -40,6 +46,9 @@ class StaffFinanceToolControllerTest {
                     tasks,
                     auditEvents,
                     approvals,
+                    auditExceptions,
+                    workOrders,
+                    conversations,
                     manager,
                     mock(JdbcTemplate.class),
                     UUID.randomUUID().toString(),
@@ -169,6 +178,86 @@ class StaffFinanceToolControllerTest {
                                 "agent-runtime",
                                 body("{\"period\":\"2026-03\"}")));
         verifyNoInteractions(billing, tasks);
+    }
+
+    @Test
+    void workOrderOverviewIsWhitelistedForRole002AndUsesOnlyToolRoles() {
+        var union =
+                new LoopToolAuthority.Grant(
+                        "ROLE-003", fixed, null, null, false, null,
+                        List.of("ROLE-003", "ROLE-002"));
+        when(authority.authorize(turn, tenant, community, actor)).thenReturn(union);
+        when(authority.recheck(turn, tenant, community, actor)).thenReturn(union);
+        var created = Instant.parse("2026-11-24T01:00:00Z");
+        var item =
+                new StaffWorkOrderQueryPort.Item(
+                        "WO-1", "REPAIR", "PENDING_ASSIGNMENT", "NORMAL", false,
+                        null, created, created, "UNASSIGNED");
+        var result =
+                new StaffWorkOrderQueryPort.Result(
+                        1, 1, 0,
+                        List.of(new StaffWorkOrderQueryPort.DailyCreated(LocalDate.of(2026, 4, 20), 1)),
+                        List.of(item));
+        when(workOrders.queryWorkOrderOverview(Set.of("ROLE-002"), actor, null, null))
+                .thenReturn(result);
+        @SuppressWarnings("unchecked")
+        var data =
+                (Map<String, Object>)
+                        api.read(StaffToolCatalog.WORK_ORDER, "agent-runtime", body("{}"))
+                                .getBody()
+                                .data();
+        assertEquals(Set.of("filters", "total", "overdueCount", "incompleteTimeFactCount",
+                "dailyCreatedTrend", "items", "truncated"), data.keySet());
+        @SuppressWarnings("unchecked")
+        var items = (List<Map<String, Object>>) data.get("items");
+        assertEquals(Set.of("workOrderNo", "category", "status", "riskLevel", "cancelRequested",
+                "expectedCompletionAt", "createdAt", "updatedAt", "assignmentState"),
+                items.get(0).keySet());
+        verify(workOrders).queryWorkOrderOverview(Set.of("ROLE-002"), actor, null, null);
+    }
+
+    @Test
+    void conversationOverviewReturnsAggregatesOnlyForRole002() {
+        var grant = new LoopToolAuthority.Grant("ROLE-002", fixed, null, null);
+        when(authority.authorize(turn, tenant, community, actor)).thenReturn(grant);
+        when(authority.recheck(turn, tenant, community, actor)).thenReturn(grant);
+        var stats =
+                new StaffConversationStatsPort.Result(
+                        LocalDate.of(2026, 4, 20), "Asia/Shanghai", 10, 3, 2, 5, 2, 12.5, 4,
+                        Map.of("OWNER_WEB", 6L, "WECHAT", 4L));
+        when(conversations.queryConversationOverview(Set.of("ROLE-002"), null, null, null))
+                .thenReturn(stats);
+        @SuppressWarnings("unchecked")
+        var data =
+                (Map<String, Object>)
+                        api.read(StaffToolCatalog.CONVERSATION, "agent-runtime", body("{}"))
+                                .getBody()
+                                .data();
+        assertEquals(Set.of("statDate", "timeZone", "totalCount", "openCount",
+                "humanTakeoverCount", "resolvedCount", "unansweredCount",
+                "firstResponseMedianSeconds", "firstResponseSampleCount", "sourceCounts"),
+                data.keySet());
+        assertEquals(10L, data.get("totalCount"));
+        assertEquals(12.5, data.get("firstResponseMedianSeconds"));
+        verify(conversations).queryConversationOverview(Set.of("ROLE-002"), null, null, null);
+    }
+
+    @Test
+    void conversationOverviewRejectsInvalidCalendarDateBeforeReading() {
+        var grant = new LoopToolAuthority.Grant("ROLE-002", fixed, null, null);
+        when(authority.authorize(turn, tenant, community, actor)).thenReturn(grant);
+        when(authority.recheck(turn, tenant, community, actor)).thenReturn(grant);
+        var invalid =
+                assertThrows(
+                        BusinessException.class,
+                        () ->
+                                api.read(
+                                        StaffToolCatalog.CONVERSATION,
+                                        "agent-runtime",
+                                        body("{\"statDate\":\"2026-02-31\"}")));
+        assertEquals(422, invalid.getStatus().value());
+        assertEquals("INVALID_TOOL_ARGUMENT", invalid.getCode());
+        verifyNoInteractions(conversations);
     }
 
     @Test
@@ -319,5 +408,82 @@ class StaffFinanceToolControllerTest {
                 "agent-runtime",
                 body("{\"view\":\"pending\",\"createdTo\":\"2026-11-20\"}"));
         assertEquals(0, replyTo.getBody().rows());
+    }
+
+    @Test
+    void auditExceptionToolIsDeniedForRole003WithoutReading() {
+        // setup() 默认 ROLE-003；ops.audit_exception.query 仅 ROLE-001
+        assertThrows(
+                BusinessException.class,
+                () -> api.read(StaffToolCatalog.AUDIT_EXCEPTION, "agent-runtime", body("{}")));
+        verifyNoInteractions(auditExceptions);
+    }
+
+    @Test
+    void auditExceptionToolRejectsOutOfEnumArguments() {
+        var grant = new LoopToolAuthority.Grant("ROLE-001", fixed, null, null);
+        when(authority.authorize(turn, tenant, community, actor)).thenReturn(grant);
+        for (String invalid :
+                new String[] {
+                    "{\"status\":\"UNKNOWN\"}",
+                    "{\"assignment\":\"other\"}",
+                    "{\"assigneeActorId\":\"" + UUID.randomUUID() + "\"}"
+                }) {
+            var ex = assertThrows(
+                    BusinessException.class,
+                    () -> api.read(StaffToolCatalog.AUDIT_EXCEPTION, "agent-runtime", body(invalid)));
+            assertEquals(422, ex.getStatus().value());
+        }
+        verifyNoInteractions(auditExceptions);
+    }
+
+    @Test
+    void auditExceptionToolReturnsWhitelistedFieldsAndDerivedAssigneeState() {
+        var grant = new LoopToolAuthority.Grant("ROLE-001", fixed, null, null);
+        when(authority.authorize(turn, tenant, community, actor)).thenReturn(grant);
+        when(authority.recheck(turn, tenant, community, actor)).thenReturn(grant);
+        var caseId = UUID.randomUUID();
+        var occurredAt = Instant.parse("2026-11-24T01:00:00Z");
+        var updatedAt = Instant.parse("2026-11-24T02:00:00Z");
+        when(auditExceptions.queryCasesForTool(eq(Set.of("ROLE-001")), eq(actor), isNull(),
+                eq("all"), eq(0L), eq(20)))
+                .thenReturn(new StaffAuditExceptionQueryPort.Result(1L, List.of(
+                        new StaffAuditExceptionQueryPort.Item(
+                                caseId, "CLOSED", "MINE", occurredAt, "BILLING",
+                                "BILL_CREATED", "SUCCESS", "FIXED", occurredAt, updatedAt))));
+        var reply =
+                api.read(StaffToolCatalog.AUDIT_EXCEPTION, "agent-runtime", body("{}"));
+        assertEquals(1, reply.getBody().rows());
+        @SuppressWarnings("unchecked")
+        var data = (Map<String, Object>) reply.getBody().data();
+        @SuppressWarnings("unchecked")
+        var items = (List<Map<String, Object>>) data.get("items");
+        assertEquals(
+                Set.of("caseId", "status", "assigneeState", "sourceOccurredAt",
+                        "sourceBusinessDomain", "sourceAction", "sourceResult", "resolution",
+                        "createdAt", "updatedAt"),
+                items.get(0).keySet());
+        assertEquals("MINE", items.get(0).get("assigneeState"));
+        assertEquals("FIXED", items.get(0).get("resolution"));
+        assertFalse(items.get(0).containsKey("assigneeActorId"));
+        assertFalse(items.get(0).containsKey("reason"));
+        assertFalse(items.get(0).containsKey("version"));
+    }
+
+    @Test
+    void auditExceptionToolPassesOperatorForMineAssignment() {
+        var grant = new LoopToolAuthority.Grant("ROLE-001", fixed, null, null);
+        when(authority.authorize(turn, tenant, community, actor)).thenReturn(grant);
+        when(authority.recheck(turn, tenant, community, actor)).thenReturn(grant);
+        when(auditExceptions.queryCasesForTool(eq(Set.of("ROLE-001")), eq(actor), isNull(),
+                eq("mine"), eq(0L), eq(20)))
+                .thenReturn(new StaffAuditExceptionQueryPort.Result(0L, List.of()));
+
+        var reply = api.read(StaffToolCatalog.AUDIT_EXCEPTION, "agent-runtime",
+                body("{\"assignment\":\"mine\"}"));
+
+        assertEquals(0, reply.getBody().rows());
+        verify(auditExceptions).queryCasesForTool(eq(Set.of("ROLE-001")), eq(actor), isNull(),
+                eq("mine"), eq(0L), eq(20));
     }
 }

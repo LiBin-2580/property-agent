@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useStaffFinanceChat } from './useStaffFinanceChat'
+import { useAuthStore } from '@/stores/auth'
+import { chatCapabilityDescription, chatCapabilityTags, role002WithoutChatTools, visibleChatExamples } from './staffChatCapabilities'
 import FinancePayerBills from './FinancePayerBills.vue'
 import StaffFinanceChatHistory from './StaffFinanceChatHistory.vue'
 import StaffPeriodClarification from './StaffPeriodClarification.vue'
 import StaffFinanceTurnInsights from './StaffFinanceTurnInsights.vue'
 
+const auth = useAuthStore()
+
 const {
-  entries, draft, verified, enabled, loopEnabled, canStartLoop, catalogAvailable, busy, alert, receiptState, pendingKey, canAsk,
+  entries, draft, verified, enabled, loopEnabled, canStartLoop, availableTools, catalogAvailable, busy, alert, receiptState, pendingKey, canAsk,
   ask, retry, clarify, recover, abandon, refresh, startNew, drillAccess, historyEgressEnabled,
   canReadHistory, historyOpen, historyList, historyTurns, historySelection, historyLoading, historyError, toggleHistory, readHistory,
   historyListCursor, historyTurnsCursor, updateSavedConversation, streamEnabled, stopping, stopQuery,
@@ -21,16 +25,13 @@ const formatter = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'medium',
 })
 
-const examples = [
-  { tag: '未缴查询', icon: 'bill', prompt: '3 月还有几个人没交物业费？' },
-  { tag: '实收统计', icon: 'chart', prompt: '按收款登记日期，3 月全部费种实收多少？' },
-  { tag: '逾期筛查', icon: 'clock', prompt: '3 月逾期满 15 天的未缴账单有哪些？' },
-  { tag: '催缴进度', icon: 'bell', prompt: '查一下 3 月未缴账单对应的催缴任务进度' },
-  { tag: '审计概况', icon: 'chart', prompt: '最近一天有多少条审计失败记录？' },
-  { tag: '审批概况', icon: 'bell', prompt: '我当前有哪些待审批的请求？' },
-]
+const examples = computed(() => visibleChatExamples(availableTools.value))
 
-const capabilityTags = ['未缴账单', '收款汇总', '催缴任务', '审计概况', '审批概况']
+const capabilityTags = computed(() => chatCapabilityTags(availableTools.value))
+
+const capabilityDescription = computed(() => chatCapabilityDescription(availableTools.value))
+
+const role002Fallback = computed(() => role002WithoutChatTools(auth.user?.roles ?? [], availableTools.value))
 
 function toolLabel(id: string) {
   const names: Record<string, string> = {
@@ -39,6 +40,9 @@ function toolLabel(id: string) {
     'fin.collection.tasks': '查询催缴任务',
     'ops.audit.query': '查询审计概况',
     'ops.approval.query': '查询审批概况',
+    'ops.audit_exception.query': '查询审计异常处置',
+    'wo.work_order.overview': '查询工单概况',
+    'cs.conversation.overview': '查询会话统计',
   }
   return names[id] || '查询工具'
 }
@@ -198,7 +202,13 @@ watch([
           <p class="notice" role="alert">查询服务不可用，请联系管理员核对工具目录。</p>
         </div>
         <div v-else-if="!canStartLoop" class="state-card">
-          <p class="notice" role="status">当前角色暂无可用查询工具。</p>
+          <template v-if="role002Fallback">
+            <p class="notice" role="status">当前角色暂未开通工作对话查询工具。客服可使用「待派工单与候选查询」完成派单辅助。</p>
+            <RouterLink class="toolbar-btn state-link" to="/admin/staff-assistant/dispatch-advice">
+              前往待派工单与候选查询
+            </RouterLink>
+          </template>
+          <p v-else class="notice" role="status">当前角色暂无可用查询工具。</p>
         </div>
 
         <template v-else>
@@ -207,7 +217,7 @@ watch([
               <div class="starting-inner">
                 <div class="starting-head">
                   <h2>查询物业业务</h2>
-                  <p>可查询未缴物业费、按收款登记日期汇总的全费种实收金额、催缴任务，以及审计与审批概况。所有查询均实时读取当前权限内的业务数据。</p>
+                  <p v-if="capabilityDescription">{{ capabilityDescription }}</p>
                 </div>
                 <div class="example-grid">
                   <button
@@ -641,6 +651,10 @@ watch([
 .state-card-danger {
   background: var(--color-danger-soft);
   color: var(--color-danger-text);
+}
+
+.state-link {
+  text-decoration: none;
 }
 
 .notice {

@@ -22,7 +22,7 @@ from model_gateway.contracts import FinishReason, ModelBinding, ModelId, Revisio
 from model_gateway.deployment import DeploymentFingerprint
 from model_gateway.schemas import DEFAULT_MODEL
 
-VERSION = "staff-query-tools-v2"
+VERSION = "staff-query-tools-v4"
 PROMPT_VERSION = "staff-query-loop-reason-v1"
 DEMO_PROMPT_VERSION = "staff-query-loop-reason-v2"
 SUMMARY_PROMPT_VERSION = "staff-query-loop-summary-v1"
@@ -123,6 +123,8 @@ class TurnInput(Closed):
     communityId: UUID
     actorId: UUID
     role: Role
+    roles: tuple[Role, ...] = Field(default=(), max_length=3)
+    lastToolId: ToolId | None = None
     question: str = Field(min_length=1, max_length=300)
     modelId: ModelId
     modelConfigRevision: Revision
@@ -171,6 +173,18 @@ class TurnInput(Closed):
     @property
     def demo_mode(self) -> bool:
         return self.conversationMode or self.clarifyEnabled
+
+    @property
+    def effective_roles(self) -> tuple[Role, ...]:
+        return self.roles or (self.role,)
+
+    @model_validator(mode="after")
+    def admitted_roles(self) -> "TurnInput":
+        if self.roles and (
+            len(set(self.roles)) != len(self.roles) or self.role not in self.roles
+        ):
+            raise ValueError("Invalid admitted role union")
+        return self
 
     @property
     def prompt_version(self) -> str:

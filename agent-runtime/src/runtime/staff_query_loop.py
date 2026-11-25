@@ -71,7 +71,7 @@ class LoopRegistry:
             or request.catalogDigest != self.catalog.fingerprint
         ):
             raise LoopUnavailable(409, "CATALOG_CHANGED")
-        allowed = self.catalog.for_role(request.role)
+        allowed = self.catalog.for_roles(request.effective_roles)
         if not allowed:
             raise LoopUnavailable(403, "NO_AVAILABLE_TOOLS")
         tool_ids = {entry.id for entry in allowed}

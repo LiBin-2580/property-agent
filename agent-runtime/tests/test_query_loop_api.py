@@ -642,7 +642,11 @@ def test_role_catalog_deployment_and_signature_fail_before_egress(real_wire):
         send(client, "GET", PATH + "/" + request["turnId"], caller="agent-runtime").status_code
         == 403
     )
-    assert send(client, "POST", PATH, {**request, "role": "ROLE-002"}).status_code == 403
+    assert send(client, "POST", PATH, {**request, "roles": ["ROLE-002"]}).status_code == 422
+    assert (
+        send(client, "POST", PATH, {**request, "roles": ["ROLE-003", "ROLE-004"]}).status_code
+        == 422
+    )
     assert send(client, "POST", PATH, {**request, "catalogDigest": "0" * 64}).status_code == 409
     assert send(client, "POST", PATH, {**request, "catalogVersion": "old"}).status_code == 409
     assert (

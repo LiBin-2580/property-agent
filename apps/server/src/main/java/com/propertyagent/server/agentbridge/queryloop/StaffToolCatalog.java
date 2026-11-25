@@ -28,7 +28,11 @@ public class StaffToolCatalog {
     public static final String TASKS = "fin.collection.tasks";
     public static final String AUDIT = "ops.audit.query";
     public static final String APPROVAL = "ops.approval.query";
-    private static final Set<String> KNOWN = Set.of(UNPAID, RECEIPTS, TASKS, AUDIT, APPROVAL);
+    public static final String AUDIT_EXCEPTION = "ops.audit_exception.query";
+    public static final String WORK_ORDER = "wo.work_order.overview";
+    public static final String CONVERSATION = "cs.conversation.overview";
+    private static final Set<String> KNOWN =
+            Set.of(UNPAID, RECEIPTS, TASKS, AUDIT, APPROVAL, AUDIT_EXCEPTION, WORK_ORDER, CONVERSATION);
     private static final String RESOURCE = "staff_tool_catalog.json";
     private static final JsonMapper JSON =
             JsonMapper.builder()
@@ -57,13 +61,13 @@ public class StaffToolCatalog {
             }
             JsonNode trusted = original.root(), doc = selected.root();
             if (!fields(doc).equals(Set.of("version", "maxToolSteps", "tools"))
-                    || !"staff-query-tools-v2".equals(doc.path("version").textValue())
+                    || !"staff-query-tools-v4".equals(doc.path("version").textValue())
                     || !integer(doc.path("maxToolSteps"), 1, 6)
                     || !doc.path("tools").isArray()) throw new IOException();
             Map<String, JsonNode> knownShapes = new HashMap<>();
             trusted.path("tools")
                     .forEach(t -> knownShapes.put(t.path("toolId").asText(), t.path("parameters")));
-            Map<String, Entry> entries = new HashMap<>();
+            Map<String, Entry> entries = new LinkedHashMap<>();
             for (JsonNode t : doc.path("tools")) {
                 String id = t.path("toolId").textValue();
                 if (!fields(t).equals(Set.of("toolId", "description", "roles", "parameters"))
@@ -77,7 +81,7 @@ public class StaffToolCatalog {
                 Set<String> roles = new HashSet<>();
                 for (var role : t.path("roles")) {
                     if (!role.isTextual()
-                            || !Set.of("ROLE-001", "ROLE-003").contains(role.asText())
+                            || !Set.of("ROLE-001", "ROLE-002", "ROLE-003").contains(role.asText())
                             || !roles.add(role.asText())) throw new IOException();
                 }
                 if (roles.isEmpty()
@@ -86,7 +90,7 @@ public class StaffToolCatalog {
                                 != null) throw new IOException();
             }
             if (!entries.keySet().equals(KNOWN)) throw new IOException();
-            loaded = Map.copyOf(entries);
+            loaded = Collections.unmodifiableMap(entries);
             maximum = doc.get("maxToolSteps").intValue();
             loadedDigest = selected.digest();
         } catch (IOException | IllegalArgumentException ex) {
@@ -140,6 +144,26 @@ public class StaffToolCatalog {
                     "WITHDRAWN",
                     "EXPIRED",
                     "INVALIDATED");
+    private static final Set<String> AUDIT_EXCEPTION_STATUSES =
+            Set.of("OPEN", "IN_PROGRESS", "CLOSED");
+    private static final Set<String> AUDIT_EXCEPTION_ASSIGNMENTS =
+            Set.of("all", "mine", "unassigned");
+    private static final Set<String> WORK_ORDER_STATUSES =
+            Set.of(
+                    "PENDING_INFO",
+                    "PENDING_ASSIGNMENT",
+                    "PENDING_ACCEPTANCE",
+                    "IN_PROGRESS",
+                    "PENDING_INSPECTION",
+                    "CLOSED",
+                    "CANCELLED",
+                    "REJECTED");
+    private static final Set<String> WORK_ORDER_RISKS =
+            Set.of("NORMAL", "EMERGENCY", "L3_RISK");
+    private static final Set<String> CONVERSATION_STATUSES =
+            Set.of("OPEN", "WAITING_OWNER", "WAITING_STAFF", "RESOLVED");
+    private static final Set<String> CONVERSATION_CONTROL_STATES =
+            Set.of("AGENT_ACTIVE", "HUMAN_TAKEOVER", "PAUSED");
 
     private static boolean closedSchema(String id, JsonNode schema) {
         var allowed =
@@ -149,6 +173,9 @@ public class StaffToolCatalog {
                     case TASKS -> Set.of("billNos", "status");
                     case AUDIT -> Set.of("from", "to", "businessDomain", "result");
                     case APPROVAL -> Set.of("view", "status", "createdFrom", "createdTo");
+                    case AUDIT_EXCEPTION -> Set.of("status", "assignment");
+                    case WORK_ORDER -> Set.of("status", "riskLevel");
+                    case CONVERSATION -> Set.of("statDate", "status", "controlState");
                     default -> Set.<String>of();
                 };
         if (!"object".equals(schema.path("type").textValue())
@@ -211,6 +238,29 @@ public class StaffToolCatalog {
                 if (!stringPattern(props, field, DATE_PATTERN, Set.of("type", "pattern")))
                     return false;
         }
+        if (id.equals(AUDIT_EXCEPTION)) {
+            if (!stringEnum(
+                    props, "status", AUDIT_EXCEPTION_STATUSES, Set.of("type", "enum")))
+                return false;
+            if (!stringEnum(
+                    props, "assignment", AUDIT_EXCEPTION_ASSIGNMENTS, Set.of("type", "enum")))
+                return false;
+        }
+        if (id.equals(WORK_ORDER)) {
+            if (!stringEnum(props, "status", WORK_ORDER_STATUSES, Set.of("type", "enum")))
+                return false;
+            if (!stringEnum(props, "riskLevel", WORK_ORDER_RISKS, Set.of("type", "enum")))
+                return false;
+        }
+        if (id.equals(CONVERSATION)) {
+            if (!stringPattern(props, "statDate", DATE_PATTERN, Set.of("type", "pattern")))
+                return false;
+            if (!stringEnum(props, "status", CONVERSATION_STATUSES, Set.of("type", "enum")))
+                return false;
+            if (!stringEnum(
+                    props, "controlState", CONVERSATION_CONTROL_STATES, Set.of("type", "enum")))
+                return false;
+        }
         return true;
     }
 
@@ -252,9 +302,13 @@ public class StaffToolCatalog {
     }
 
     public String version() {
-        return "staff-query-tools-v2";
+        return "staff-query-tools-v4";
     }
 
+    public static final String V3_DIGEST =
+            "dc849bc04f891700ce8e9d05715e609cdc3b1f286a1617358d40a8c21cd01525";
+    public static final String V2_DIGEST =
+            "fc40d6174e9ab7ca31595006c44cf3bcfa2c7477e06639b352c0bdf86a9357ad";
     public static final String V1_DIGEST =
             "2e9a862fa7521a06c9e1fb102c3513c68f6e8bb8966da5a59a2dc79f89961d59";
 
@@ -263,10 +317,13 @@ public class StaffToolCatalog {
     }
 
     public List<String> readableDigests() {
-        if (digest == null || digest.isBlank() || V1_DIGEST.equals(digest)) {
-            return List.of(V1_DIGEST);
+        if (digest == null || digest.isBlank()) {
+            return List.of(V3_DIGEST, V2_DIGEST, V1_DIGEST);
         }
-        return List.of(digest, V1_DIGEST);
+        if (V1_DIGEST.equals(digest)) return List.of(V1_DIGEST);
+        if (V2_DIGEST.equals(digest)) return List.of(V2_DIGEST, V1_DIGEST);
+        if (V3_DIGEST.equals(digest)) return List.of(V3_DIGEST, V2_DIGEST, V1_DIGEST);
+        return List.of(digest, V3_DIGEST, V2_DIGEST, V1_DIGEST);
     }
 
     public int maxToolSteps() {
@@ -275,6 +332,26 @@ public class StaffToolCatalog {
 
     public boolean hasTools(String role) {
         return tools.values().stream().anyMatch(t -> t.roles().contains(role));
+    }
+
+    /** Read-only tool IDs permitted to the role, in catalog order. */
+    public List<String> toolIds(String role) {
+        return toolIds(List.of(role));
+    }
+
+    /** Union of the read-only tool IDs permitted to any role, in catalog order. */
+    public List<String> toolIds(Collection<String> roles) {
+        if (roles.isEmpty()) return List.of();
+        return tools.entrySet().stream()
+                .filter(t -> t.getValue().roles().stream().anyMatch(roles::contains))
+                .map(Map.Entry::getKey)
+                .toList();
+    }
+
+    public boolean permitsAny(Collection<String> roles, String id) {
+        if (id == null || roles.isEmpty()) return false;
+        Entry entry = tools.get(id);
+        return entry != null && entry.roles().stream().anyMatch(roles::contains);
     }
 
     public boolean permits(String role, String id) {
@@ -296,6 +373,14 @@ public class StaffToolCatalog {
             JsonNode shape = schema.path("properties").get(key);
             if (shape == null || !valid(shape, args.get(key))) throw invalid();
         }
+    }
+
+    /** Validates against any admitted role that may use the tool (multi-role union). */
+    public void validateAny(Collection<String> roles, String id, JsonNode args) {
+        String role = roles.stream().filter(candidate -> permits(candidate, id)).findFirst()
+                .orElseThrow(() -> new BusinessException(
+                        "TOOL_DENIED", HttpStatus.FORBIDDEN, "当前角色无此查询工具"));
+        validate(role, id, args);
     }
 
     private static boolean integer(JsonNode value, int min, int max) {

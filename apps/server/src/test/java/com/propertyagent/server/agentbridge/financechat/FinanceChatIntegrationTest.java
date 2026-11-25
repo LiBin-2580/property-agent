@@ -199,16 +199,29 @@ class FinanceChatIntegrationTest {
     }
 
     @Test
-    void customerCanOpenTheConversationButCannotReadFinancialDetails() throws Exception {
+    void customerCanUseReadOnlyWorkOrderToolsButCannotReadFinancialDetails() throws Exception {
         var staff = login("ROLE-002");
-        web.perform(
-                        post(BASE + "/turns")
-                                .with(staff.auth())
-                                .header("Idempotency-Key", UUID.randomUUID())
-                                .header("X-Expected-Staff-Session", staff.token)
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content("{\"mode\":\"ASK\",\"question\":\"查3月未缴人数\"}"))
-                .andExpect(status().isForbidden());
+        var turn =
+                UUID.fromString(
+                        postTurn(
+                                        staff,
+                                        UUID.randomUUID(),
+                                        ask(
+                                                Map.of(
+                                                        "question", "查今天逾期工单",
+                                                        "startConversation", true)),
+                                        202)
+                                .get("turnId")
+                                .asString());
+        var denied =
+                assertThrows(
+                        BusinessException.class,
+                        () ->
+                                tools.read(
+                                        StaffToolCatalog.UNPAID,
+                                        "agent-runtime",
+                                        envelope(staff, turn, Map.of("period", "2026-03"))));
+        assertEquals(403, denied.getStatus().value());
         web.perform(get(BASE + "/turns/" + UUID.randomUUID()).with(staff.auth()))
                 .andExpect(status().isNotFound());
     }
@@ -506,7 +519,7 @@ class FinanceChatIntegrationTest {
         String check = json.writeValueAsString(Map.of(
                 "turnId", followup, "tenantId", TENANT, "communityId", COMMUNITY, "actorId", actor.id()));
         assertEquals(200, tools.maySend("agent-runtime", check).getStatusCode().value());
-        root.update("UPDATE assistant_finance_chat_turn SET loop_role='ROLE-001' WHERE turn_id=?", turns.get(1));
+        root.update("UPDATE assistant_finance_chat_turn SET loop_role='ROLE-001',loop_roles=ARRAY['ROLE-001'] WHERE turn_id=?", turns.get(1));
         var rejected = assertThrows(BusinessException.class, () -> tools.maySend("agent-runtime", check));
         assertEquals(403, rejected.getStatus().value());
     }
@@ -619,6 +632,191 @@ class FinanceChatIntegrationTest {
         assertTrue(history(actor, "/conversations").path("items").get(0).path("title").asString()
                 .startsWith("工作对话"));
         assertEquals(1, history(actor, "/conversations/" + anchor + "/turns").path("items").size());
+    }
+
+    @Test
+    void contextReportsOnlyTheEffectiveRolesChatTools() throws Exception {
+        var manager = login("ROLE-001");
+        var finance = login("ROLE-003");
+        var service = login("ROLE-002");
+        var managerContext = chat.context(new TenantContext(TENANT, COMMUNITY, manager.id()), "manager");
+        assertEquals(
+                List.of(
+                        StaffToolCatalog.UNPAID,
+                        StaffToolCatalog.RECEIPTS,
+                        StaffToolCatalog.TASKS,
+                        StaffToolCatalog.AUDIT,
+                        StaffToolCatalog.APPROVAL,
+                        StaffToolCatalog.AUDIT_EXCEPTION,
+                        StaffToolCatalog.WORK_ORDER,
+                        StaffToolCatalog.CONVERSATION),
+                managerContext.availableTools());
+        assertTrue(managerContext.canStartLoop());
+        var financeContext = chat.context(new TenantContext(TENANT, COMMUNITY, finance.id()), "finance");
+        assertEquals(
+                List.of(
+                        StaffToolCatalog.UNPAID,
+                        StaffToolCatalog.RECEIPTS,
+                        StaffToolCatalog.TASKS,
+                        StaffToolCatalog.APPROVAL),
+                financeContext.availableTools());
+        assertTrue(financeContext.canStartLoop());
+        var serviceContext = chat.context(new TenantContext(TENANT, COMMUNITY, service.id()), "service");
+        assertEquals(
+                List.of(StaffToolCatalog.WORK_ORDER, StaffToolCatalog.CONVERSATION),
+                serviceContext.availableTools());
+        assertTrue(serviceContext.canStartLoop());
+    }
+
+    @Test
+    void multiRoleAccountUsesTheToolUnionAndFailsClosedWhenARoleIsRevoked() throws Exception {
+        var actor = login("ROLE-003");
+        root.update(
+                "INSERT INTO role_assignment(id,account_id,tenant_id,role) VALUES(?,?,?,'ROLE-002')",
+                UUID.randomUUID(), actor.id(), TENANT);
+        var scope = new TenantContext(TENANT, COMMUNITY, actor.id());
+        var context = chat.context(scope, "union");
+        assertEquals(
+                List.of(
+                        StaffToolCatalog.UNPAID,
+                        StaffToolCatalog.RECEIPTS,
+                        StaffToolCatalog.TASKS,
+                        StaffToolCatalog.APPROVAL,
+                        StaffToolCatalog.WORK_ORDER,
+                        StaffToolCatalog.CONVERSATION),
+                context.availableTools());
+        var turn = start(actor, "查今天逾期的工单");
+        assertEquals(
+                "ROLE-003,ROLE-002",
+                root.queryForObject(
+                        "SELECT array_to_string(loop_roles,',') FROM assistant_finance_chat_turn"
+                                + " WHERE turn_id=?",
+                        String.class,
+                        turn));
+        tools.read(
+                StaffToolCatalog.UNPAID,
+                "agent-runtime",
+                envelope(actor, turn, 1, Map.of("period", "2026-03")));
+        tools.read(
+                StaffToolCatalog.WORK_ORDER,
+                "agent-runtime",
+                envelope(actor, turn, 2, Map.of()));
+        var finished = start(actor, "查今天逾期工单");
+        finish(actor, finished, StaffToolCatalog.WORK_ORDER);
+        assertTrue(
+                chat.recentConversations(scope).items().stream()
+                        .anyMatch(item -> item.conversationId().equals(finished)));
+        clearInvocations(runtime);
+        follow(actor, finished, finished, "今天有多少逾期的");
+        verify(runtime)
+                .start(
+                        argThat(
+                                launch ->
+                                        StaffToolCatalog.WORK_ORDER.equals(
+                                                launch.lastToolId())));
+        root.update(
+                "UPDATE role_assignment SET effective_to=now()"
+                        + " WHERE account_id=? AND role='ROLE-002'",
+                actor.id());
+        assertTrue(chat.recentConversations(scope).items().isEmpty());
+        assertThrows(BusinessException.class, () -> chat.recentTurns(scope, finished));
+        var revoked =
+                assertThrows(
+                        BusinessException.class, () -> chat.readSource(scope, turn));
+        assertEquals(403, revoked.getStatus().value());
+    }
+
+    @Test
+    void legacyTurnWithoutLoopRolesFallsBackToPrimaryRole() throws Exception {
+        var actor = login("ROLE-003");
+        var turn = start(actor, "查2026-03收款");
+        root.update(
+                "UPDATE assistant_finance_chat_turn SET loop_roles=NULL WHERE turn_id=?", turn);
+        var scope = new TenantContext(TENANT, COMMUNITY, actor.id());
+        assertEquals("RUNNING", chat.readSource(scope, turn).status());
+        finish(actor, turn, StaffToolCatalog.RECEIPTS);
+        assertTrue(
+                chat.recentConversations(scope).items().stream()
+                        .anyMatch(item -> item.conversationId().equals(turn)));
+    }
+
+    @Test
+    void roleTwoReadsWhitelistedWorkOrderAndConversationSummaries() throws Exception {
+        var service = login("ROLE-002");
+        var workTurn = start(service, "查今天逾期工单");
+        @SuppressWarnings("unchecked")
+        var work =
+                (Map<String, Object>)
+                        tools.read(
+                                        StaffToolCatalog.WORK_ORDER,
+                                        "agent-runtime",
+                                        envelope(service, workTurn, Map.of()))
+                                .getBody()
+                                .data();
+        assertEquals(
+                Set.of("filters", "total", "overdueCount", "incompleteTimeFactCount",
+                        "dailyCreatedTrend", "items", "truncated"),
+                work.keySet());
+        var conversationTurn = start(service, "查今天会话统计");
+        @SuppressWarnings("unchecked")
+        var conversation =
+                (Map<String, Object>)
+                        tools.read(
+                                        StaffToolCatalog.CONVERSATION,
+                                        "agent-runtime",
+                                        envelope(service, conversationTurn, Map.of()))
+                                .getBody()
+                                .data();
+        assertEquals(
+                Set.of("statDate", "timeZone", "totalCount", "openCount",
+                        "humanTakeoverCount", "resolvedCount", "unansweredCount",
+                        "firstResponseMedianSeconds", "firstResponseSampleCount", "sourceCounts"),
+                conversation.keySet());
+        String serialized = json.writeValueAsString(work) + json.writeValueAsString(conversation);
+        for (String forbidden :
+                new String[] {"ownerName", "unitName", "description", "assignedRepairerName",
+                        "lastMessagePreview", "keyword"}) {
+            assertFalse(serialized.contains(forbidden));
+        }
+        var workPage =
+                json.readTree(
+                        web.perform(get("/api/v1/work-orders").with(service.auth()))
+                                .andExpect(status().isOk())
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsByteArray());
+        assertEquals(
+                workPage.get("total").asLong(), ((Number) work.get("total")).longValue());
+        var statsPage =
+                json.readTree(
+                        web.perform(get("/api/v1/conversations/statistics").with(service.auth()))
+                                .andExpect(status().isOk())
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsByteArray());
+        assertEquals(
+                statsPage.get("totalCount").asLong(),
+                ((Number) conversation.get("totalCount")).longValue());
+        var finance = login("ROLE-003");
+        var financeTurn = start(finance, "查今天逾期工单");
+        var denied =
+                assertThrows(
+                        BusinessException.class,
+                        () ->
+                                tools.read(
+                                        StaffToolCatalog.WORK_ORDER,
+                                        "agent-runtime",
+                                        envelope(finance, financeTurn, Map.of())));
+        assertEquals(403, denied.getStatus().value());
+        var deniedConversation =
+                assertThrows(
+                        BusinessException.class,
+                        () ->
+                                tools.read(
+                                        StaffToolCatalog.CONVERSATION,
+                                        "agent-runtime",
+                                        envelope(finance, financeTurn, Map.of())));
+        assertEquals(403, deniedConversation.getStatus().value());
     }
 
     @Test
@@ -1243,14 +1441,17 @@ class FinanceChatIntegrationTest {
             web.perform(get(BASE + path).with(renewed.auth())
                             .header("X-Expected-Staff-Session", owner.token()))
                     .andExpect(status().isForbidden());
-            web.perform(get(BASE + path).with(support.auth())
-                            .header("X-Expected-Staff-Session", support.token()))
-                    .andExpect(status().isForbidden());
             web.perform(get(BASE + path).with(owner.auth())
                             .header("X-Expected-Staff-Session", owner.token())
                             .header("X-Expected-Overview-Scope", "stale-scope"))
                     .andExpect(status().isForbidden());
         }
+        web.perform(get(BASE + "/conversations").with(support.auth())
+                        .header("X-Expected-Staff-Session", support.token()))
+                .andExpect(status().isOk());
+        web.perform(get(BASE + detail).with(support.auth())
+                        .header("X-Expected-Staff-Session", support.token()))
+                .andExpect(status().isNotFound());
 
         doReturn(false).when(authority).historyEgressEnabled(scope);
         assertEquals(items, history(owner, "/conversations").get("items"));
@@ -1401,11 +1602,11 @@ class FinanceChatIntegrationTest {
         root.update("""
                 INSERT INTO assistant_finance_chat_turn
                     (turn_id,tenant_id,community_id,actor_id,request_key,request_digest,mode,status,created_at,
-                     engine,loop_role,loop_model_id,loop_model_revision,loop_catalog_digest,loop_as_of_date,
+                     engine,loop_role,loop_roles,loop_model_id,loop_model_revision,loop_catalog_digest,loop_as_of_date,
                      conversation_id,display_question,display_content)
-                VALUES (?,?,?,?,?,?,'ASK',?,?,'LOOP',?,'deepseek-flash',1,?,current_date,?,?,?)
+                VALUES (?,?,?,?,?,?,'ASK',?,?,'LOOP',?,ARRAY[?],'deepseek-flash',1,?,current_date,?,?,?)
                 """, turn, TENANT, COMMUNITY, actor.id(), UUID.randomUUID(), digest,
-                status, at.atOffset(ZoneOffset.UTC), role, digest, conversation, question, answer);
+                status, at.atOffset(ZoneOffset.UTC), role, role, digest, conversation, question, answer);
         if (turn.equals(conversation))
             root.update("""
                     INSERT INTO assistant_chat_conversation(tenant_id,community_id,actor_id,conversation_id,created_at)
@@ -1545,6 +1746,11 @@ class FinanceChatIntegrationTest {
     }
 
     private String envelope(Actor actor, UUID turn, Map<String, Object> arguments) {
+        return envelope(actor, turn, 1, arguments);
+    }
+
+    private String envelope(
+            Actor actor, UUID turn, int stepNo, Map<String, Object> arguments) {
         return json.writeValueAsString(
                 Map.of(
                         "tenantId",
@@ -1556,7 +1762,7 @@ class FinanceChatIntegrationTest {
                         "turnId",
                         turn,
                         "stepNo",
-                        1,
+                        stepNo,
                         "arguments",
                         arguments));
     }
@@ -2847,6 +3053,7 @@ EXECUTE FUNCTION test_fail_finance_chat_audit()
             assertTrue(ctx.canQuery());
             assertFalse(ctx.loopEnabled());
             assertFalse(ctx.canStartLoop());
+            assertEquals(List.of(), ctx.availableTools());
             assertEquals("REGEX", chat.readSource(scope, turn).engine());
             var rejected =
                     assertThrows(
@@ -2950,7 +3157,10 @@ EXECUTE FUNCTION test_fail_finance_chat_audit()
         var reply = tools.read(
                 StaffToolCatalog.AUDIT,
                 "agent-runtime",
-                envelope(admin, turn, Map.of("businessDomain", "CUSTOMER_SERVICE", "result", "SUCCESS")));
+                envelope(admin, turn, Map.of(
+                        "businessDomain", "CUSTOMER_SERVICE",
+                        "result", "SUCCESS",
+                        "to", Instant.now().plusSeconds(60).toString())));
         assertNotNull(reply.getBody());
 
         @SuppressWarnings("unchecked")
@@ -3055,5 +3265,151 @@ EXECUTE FUNCTION test_fail_finance_chat_audit()
                         envelope(finance, turn, Map.of("businessDomain", "BILLING"))));
         assertEquals(403, ex.getStatus().value());
         assertEquals("TOOL_DENIED", ex.getCode());
+    }
+
+    @Test
+    void auditExceptionToolExcludesSecuritySourceAndKeepsWhitelistInRealPostgres() throws Exception {
+        var admin = login("ROLE-001");
+        var billingEvent = seedAuditEvent(admin, "BILLING", "BILL_CREATED", "FAILURE");
+        var securityEvent = seedAuditEvent(admin, "SECURITY", "LOGIN_FAILED", "FAILURE");
+        var billingCase = UUID.randomUUID();
+        var securityCase = UUID.randomUUID();
+        seedExceptionCase(admin, billingCase, billingEvent);
+        seedExceptionCase(admin, securityCase, securityEvent);
+
+        var pageJson = json.readTree(web.perform(
+                get("/api/v1/audit-exception-cases")
+                        .with(admin.auth()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray());
+        long pageTotal = pageJson.path("total").asLong();
+        Long allCases = root.queryForObject("SELECT count(*) FROM audit_exception_case", Long.class);
+        Long securityCases = root.queryForObject("""
+                SELECT count(*) FROM audit_exception_case c JOIN audit_event e
+                  ON e.tenant_id = c.tenant_id AND e.community_id = c.community_id
+                  AND e.id = c.source_audit_event_id
+                WHERE e.business_domain = 'SECURITY'
+                """, Long.class);
+        assertNotNull(allCases);
+        assertNotNull(securityCases);
+        assertEquals(allCases, pageTotal);
+        assertTrue(securityCases >= 1);
+
+        var turn = start(admin, "当前有哪些未处理的审计异常");
+        var reply = tools.read(
+                StaffToolCatalog.AUDIT_EXCEPTION, "agent-runtime",
+                envelope(admin, turn, Map.of()));
+        @SuppressWarnings("unchecked")
+        var data = (Map<String, Object>) reply.getBody().data();
+        long toolTotal = ((Number) data.get("total")).longValue();
+        assertEquals(pageTotal - securityCases, toolTotal,
+                "工具 total 必须等于页面计数扣除非 SECURITY 源事件后的数量");
+
+        @SuppressWarnings("unchecked")
+        var items = (List<Map<String, Object>>) data.get("items");
+        assertFalse(items.isEmpty());
+        var caseIds = items.stream().map(m -> (UUID) m.get("caseId")).toList();
+        assertTrue(caseIds.contains(billingCase));
+        assertFalse(caseIds.contains(securityCase), "SECURITY 源事件的异常件不得进入模型观察");
+        var first = items.get(0);
+        assertEquals(
+                Set.of("caseId", "status", "assigneeState", "sourceOccurredAt",
+                        "sourceBusinessDomain", "sourceAction", "sourceResult", "resolution",
+                        "createdAt", "updatedAt"),
+                first.keySet());
+        assertFalse(first.containsKey("assigneeActorId"));
+        assertFalse(first.containsKey("createdByActorId"));
+        assertFalse(first.containsKey("reason"));
+        assertFalse(first.containsKey("version"));
+        assertNotEquals("SECURITY", first.get("sourceBusinessDomain"));
+
+        var otherStaff = login("ROLE-003");
+        var mineEvent = seedAuditEvent(admin, "BILLING", "BILL_CREATED", "SUCCESS");
+        var otherEvent = seedAuditEvent(admin, "BILLING", "BILL_CREATED", "SUCCESS");
+        var mineCase = UUID.randomUUID();
+        var otherCase = UUID.randomUUID();
+        seedExceptionCase(admin, mineCase, mineEvent, admin.id());
+        seedExceptionCase(admin, otherCase, otherEvent, otherStaff.id());
+
+        Long mineExpected = root.queryForObject("""
+                SELECT count(*) FROM audit_exception_case c JOIN audit_event e
+                  ON e.tenant_id = c.tenant_id AND e.community_id = c.community_id
+                  AND e.id = c.source_audit_event_id
+                WHERE c.tenant_id = ? AND c.community_id = ?
+                  AND c.assignee_actor_id = ? AND c.status IN ('OPEN','IN_PROGRESS')
+                  AND e.business_domain <> 'SECURITY'
+                """, Long.class, TENANT, COMMUNITY, admin.id());
+        Long unassignedExpected = root.queryForObject("""
+                SELECT count(*) FROM audit_exception_case c JOIN audit_event e
+                  ON e.tenant_id = c.tenant_id AND e.community_id = c.community_id
+                  AND e.id = c.source_audit_event_id
+                WHERE c.tenant_id = ? AND c.community_id = ?
+                  AND c.assignee_actor_id IS NULL AND c.status IN ('OPEN','IN_PROGRESS')
+                  AND e.business_domain <> 'SECURITY'
+                """, Long.class, TENANT, COMMUNITY);
+        assertNotNull(mineExpected);
+        assertNotNull(unassignedExpected);
+
+        var mineReply = tools.read(
+                StaffToolCatalog.AUDIT_EXCEPTION, "agent-runtime",
+                envelope(admin, start(admin, "我负责的审计异常处置"),
+                        Map.of("assignment", "mine")));
+        @SuppressWarnings("unchecked")
+        var mineData = (Map<String, Object>) mineReply.getBody().data();
+        assertEquals(mineExpected.longValue(),
+                ((Number) mineData.get("total")).longValue());
+        @SuppressWarnings("unchecked")
+        var mineItems = (List<Map<String, Object>>) mineData.get("items");
+        var mineIds = mineItems.stream().map(m -> (UUID) m.get("caseId")).toList();
+        assertTrue(mineIds.contains(mineCase));
+        assertFalse(mineIds.contains(otherCase));
+        assertFalse(mineIds.contains(billingCase));
+        assertTrue(mineItems.stream().allMatch(m -> "MINE".equals(m.get("assigneeState"))));
+
+        var unassignedReply = tools.read(
+                StaffToolCatalog.AUDIT_EXCEPTION, "agent-runtime",
+                envelope(admin, start(admin, "未认领的审计异常处置"),
+                        Map.of("assignment", "unassigned")));
+        @SuppressWarnings("unchecked")
+        var unassignedData = (Map<String, Object>) unassignedReply.getBody().data();
+        assertEquals(unassignedExpected.longValue(),
+                ((Number) unassignedData.get("total")).longValue());
+        @SuppressWarnings("unchecked")
+        var unassignedItems = (List<Map<String, Object>>) unassignedData.get("items");
+        var unassignedIds = unassignedItems.stream().map(m -> (UUID) m.get("caseId")).toList();
+        assertTrue(unassignedIds.contains(billingCase));
+        assertFalse(unassignedIds.contains(mineCase));
+        assertFalse(unassignedIds.contains(otherCase));
+        assertFalse(unassignedIds.contains(securityCase));
+        assertTrue(unassignedItems.stream()
+                .allMatch(m -> "UNASSIGNED".equals(m.get("assigneeState"))));
+    }
+
+    private UUID seedAuditEvent(Actor actor, String domain, String action, String result) {
+        UUID id = UUID.randomUUID();
+        root.update("""
+                INSERT INTO audit_event (
+                    id, tenant_id, community_id, business_domain, occurred_at, actor_type,
+                    actor_id, actor_name, action, risk_level, object_type, object_id,
+                    result, event_hash, created_at
+                ) VALUES (?, ?, ?, ?, now(), 'STAFF', ?, '测试员工', ?, 'L1', 'CASE_TEST', ?,
+                    ?, ?, now())
+                """, id, TENANT, COMMUNITY, domain, actor.id(), action, UUID.randomUUID(),
+                result, "b".repeat(64));
+        return id;
+    }
+
+    private void seedExceptionCase(Actor actor, UUID caseId, UUID sourceEventId) {
+        seedExceptionCase(actor, caseId, sourceEventId, null);
+    }
+
+    private void seedExceptionCase(
+            Actor actor, UUID caseId, UUID sourceEventId, UUID assigneeActorId) {
+        root.update("""
+                INSERT INTO audit_exception_case (
+                    id, tenant_id, community_id, source_audit_event_id, status,
+                    assignee_actor_id, created_by_actor_id, created_at, updated_at, version
+                ) VALUES (?, ?, ?, ?, 'OPEN', ?, ?, now(), now(), 0)
+                """, caseId, TENANT, COMMUNITY, sourceEventId, assigneeActorId, actor.id());
     }
 }

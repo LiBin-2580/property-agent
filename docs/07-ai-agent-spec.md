@@ -1,13 +1,13 @@
 ---
 title: 物业 Agent V1 AI Agent 规格
 status: Active
-version: 1.3.17
+version: 1.3.19
 owner: 李彬
 reviewers:
   - 曾旭辉
   - opencode（受李彬委托代曾旭辉执行独立 Review）
   - ZCode（受李彬委托执行 v1.1.0 Review）
-last_updated: 2026-11-22
+last_updated: 2026-11-25
 last_reviewed: 2026-09-09
 source_of_truth_for:
   - Agent 目标、业务职责与禁止事项
@@ -553,6 +553,11 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 | `fin.collection.tasks` | 查看一批账单当前已有的催缴任务 | `{"billNos":["M01","M02"]}`。固定来源的追问必须沿用整组仍可授权的来源编号。只在员工明确问整个小区时可以省略编号。 |
 | `ops.audit.query` | 仅 ROLE-001，按时间窗口只读查看审计事件概况 | `{"businessDomain":"BILLING","result":"FAILURE","from":"…","to":"…"}`。返回 occurredAt/businessDomain/action/result，不含操作者/对象标识；Phase 1 不含 SECURITY 域；缺省窗口最近 24 小时、跨度 ≤31 天。 |
 | `ops.approval.query` | ROLE-001/003，只读查看本人可见的审批请求概况 | `{"view":"pending"|"mine","status":"PENDING","createdFrom":"…","createdTo":"…"}`。返回 approvalRequestId/actionType/status/riskLevel/createdAt，不含发起人/对象/原因/表单；审批动作须由人在审批页执行。 |
+| `ops.audit_exception.query` | 仅 ROLE-001，只读查看审计异常处置队列概况 | `{"status":"OPEN"|"IN_PROGRESS"|"CLOSED","assignment":"all"|"mine"|"unassigned"}`。默认待处置（OPEN+IN_PROGRESS）；返回 caseId/status/assigneeState/源事件域动作结果/resolution/时间，不含处理人身份/关闭原因/版本；排除 SECURITY 源事件；建案/认领/转派/关闭/重开须由人在异常处置页执行。 |
+| `wo.work_order.overview` | ROLE-001/002，只读查看本小区工单概况与摘要 | `{"status":"PENDING_ASSIGNMENT","riskLevel":"NORMAL"}`。返回 total/overdueCount/incompleteTimeFactCount/最近 7 天趋势/≤20 条摘要（编号/分类/状态/风险/时间/是否已派单），不含业主、房号、描述、维修员、附件或时间线；派单/接单/完成/驳回/取消须由人在工单页执行。 |
+| `cs.conversation.overview` | ROLE-001/002，只读查看客服会话统计概况 | `{"statDate":"2026-11-24","status":"OPEN","controlState":"HUMAN_TAKEOVER"}`。仅返回聚合计数、首响中位数与样本数、来源计数；不含正文/业主/房号/会话 ID/最后消息预览；`keyword` 永不入参；接管/回复/暂停须由人在客服会话页执行。 |
+
+多角色账号按所持角色的工具并集装配目录，轮次受理时记录角色集合；任一受理角色被撤后，该轮及其历史不可继续读取。旧请求未携带 `roles` 时按主角色单角色处理。
 
 成功零条、工具失败和没有访问权限须分别展示。步骤过程只显示目录中的工具名和状态，取消后停止后续步骤，保留此前完成的审计。
 
@@ -560,6 +565,8 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 
 - 2026-11-23：AGENT-005 增加非查询输入与决策兜底规则。问候、致谢、身份/能力咨询及无关问题返回确定性能力说明；未缴查询缺少条件而模型连续选择工具时返回确定性澄清卡。不改变工具权限、观察预算、模型调用上限或历史外发白名单。
 - 2026-11-24：AGENT-005 工具表新增 `ops.audit.query`/`ops.approval.query` 两行（P017-T05）；两者只读、不返回身份字段，写动作永不注册，兜底文案中性化覆盖业务与时间范围。
+- 2026-11-24：AGENT-005 工具表新增 `ops.audit_exception.query`（P017-T06）；只读、排除 SECURITY 源事件、不含人员身份与关闭原因，写动作永不注册；系统提示补异常处置只读边界，追问词超范围问题落确定性引导。
+- 2026-11-25：AGENT-005 工具表新增 `wo.work_order.overview`/`cs.conversation.overview`（P017-T08），支持多角色工具并集与角色集合存续校验；写动作永不注册。
 - 2026-11-19：默认供应商统一为 DeepSeek（`deepseek-flash`），通过统一网关访问。固定评测、权限隔离与真实黄金链路的放行标准不变；历史结果不作为本次真实模型验收。
 
 - 2026-08-07：依据 Active PRD、Product Design、Domain Model、System Design、ADR-002、ADR-003 与 API Contract Draft 创建本文档 v0.1.0；建立统一运行时策略、三个 Subgraph 规格、工具权限总表、固定 eval 与版本管理；提出内部服务认证方案与催缴函草稿承载方案以解决 `BLK-API-002/003`，登记 `BLK-AGT-001` 至 `BLK-AGT-005` 等待项目负责人确认。

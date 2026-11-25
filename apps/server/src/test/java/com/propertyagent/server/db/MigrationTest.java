@@ -85,8 +85,8 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(51, result.migrationsExecuted, "全部迁移均执行，含工作对话反馈和模型调用时间线");
-        assertEquals("47", result.targetSchemaVersion, "包含反馈、摘要来源和调用时间线");
+        assertEquals(52, result.migrationsExecuted, "全部迁移均执行，含工作对话反馈和多角色并集");
+        assertEquals("48", result.targetSchemaVersion, "包含反馈、摘要来源、调用时间线和 loop_roles");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()
@@ -667,9 +667,58 @@ class MigrationTest {
                     SELECT tenant_id,community_id,actor_id,turn_id,1,'deepseek-flash','staff-query-loop-reason-v2',12,false
                     FROM assistant_finance_chat_turn WHERE conversation_id IS NOT NULL
                     """);
-            var v47 = Flyway.configure().dataSource(url, user, pass).load();
-            assertEquals(1, v47.migrate().migrationsExecuted);
-            assertEquals("V47__assistant_chat_feedback_trace_and_summary.sql", v47.info().current().getScript());
+            var finalTarget = Flyway.configure().dataSource(url, user, pass).load();
+            assertEquals(2, finalTarget.migrate().migrationsExecuted);
+            assertEquals("V48__assistant_query_loop_roles.sql", finalTarget.info().current().getScript());
+            try (ResultSet rows = st.executeQuery("""
+                    SELECT count(*) FROM assistant_finance_chat_turn
+                     WHERE engine='LOOP' AND loop_roles IS DISTINCT FROM ARRAY[loop_role]
+                    """)) {
+                assertTrue(rows.next());
+                assertEquals(0, rows.getInt(1), "旧 LOOP 轮次按主角色回填 loop_roles");
+            }
+            try (ResultSet rows = st.executeQuery("""
+                    SELECT count(*) FROM assistant_finance_chat_turn
+                     WHERE engine='REGEX' AND loop_roles IS NOT NULL
+                    """)) {
+                assertTrue(rows.next());
+                assertEquals(0, rows.getInt(1), "REGEX 轮次不写 loop_roles");
+            }
+            // expand 阶段：旧实例仍可不写 loop_roles 完成 INSERT，读取侧回退主角色
+            st.executeUpdate("""
+                    INSERT INTO assistant_finance_chat_turn
+                        (turn_id,tenant_id,community_id,actor_id,request_key,request_digest,mode,engine,status,
+                         loop_role,loop_model_id,loop_model_revision,loop_catalog_digest,loop_as_of_date)
+                    SELECT gen_random_uuid(),tenant_id,community_id,id,gen_random_uuid(),repeat('e',64),
+                           'ASK','LOOP','RUNNING','ROLE-003','deepseek-flash',2,repeat('c',64),
+                           DATE '2026-04-20'
+                      FROM internal_account WHERE username='test-user'
+                    """);
+            try (ResultSet rows = st.executeQuery("""
+                    SELECT count(*) FROM assistant_finance_chat_turn
+                     WHERE request_digest=repeat('e',64) AND loop_roles IS NULL
+                    """)) {
+                assertTrue(rows.next());
+                assertEquals(1, rows.getInt(1), "旧实例 INSERT 不写 loop_roles 仍成功");
+            }
+            for (String invalid : new String[] {
+                "ARRAY[]::text[]", "ARRAY['ROLE-004']", "ARRAY['ROLE-001']"}) {
+                assertThrows(
+                        SQLException.class,
+                        () ->
+                                st.executeUpdate(
+                                        """
+                                        INSERT INTO assistant_finance_chat_turn
+                                            (turn_id,tenant_id,community_id,actor_id,request_key,request_digest,
+                                             mode,engine,status,loop_role,loop_roles,loop_model_id,
+                                             loop_model_revision,loop_catalog_digest,loop_as_of_date)
+                                        SELECT gen_random_uuid(),tenant_id,community_id,id,gen_random_uuid(),
+                                               repeat('f',64),'ASK','LOOP','RUNNING','ROLE-003',%s,
+                                               'deepseek-flash',2,repeat('c',64),DATE '2026-04-20'
+                                          FROM internal_account WHERE username='test-user'
+                                        """
+                                                .formatted(invalid)));
+            }
             try (ResultSet rows = st.executeQuery("""
                     SELECT count(*) FROM assistant_chat_model_call WHERE purpose='QUERY'
                       AND started_offset_ms IS NULL AND estimated_cost_micros_cny IS NULL AND latency_ms=12

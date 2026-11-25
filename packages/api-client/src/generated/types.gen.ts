@@ -309,6 +309,10 @@ export type StaffFinanceChatContext = {
      */
     canStartLoop: boolean;
     /**
+     * 当前生效角色并集在已加载目录中实际可用的只读工具 ID，供页面过滤示例与能力标签；不含描述、参数或业务数据。目录不可用、未开通查询或角色无工具时为空数组。
+     */
+    availableTools: Array<'fin.bills.unpaid_query' | 'fin.bills.collection_summary' | 'fin.collection.tasks' | 'ops.audit.query' | 'ops.approval.query' | 'ops.audit_exception.query' | 'wo.work_order.overview' | 'cs.conversation.overview'>;
+    /**
      * Java 目录已成功载入并通过校验。
      */
     catalogAvailable: boolean;
@@ -370,6 +374,14 @@ export type StaffLoopRuntimeSubmission = {
     communityId: string;
     actorId: string;
     role: 'ROLE-001' | 'ROLE-002' | 'ROLE-003';
+    /**
+     * 受理时的多角色工具并集；缺省时按 role 单角色处理。必须包含 role。
+     */
+    roles?: Array<'ROLE-001' | 'ROLE-002' | 'ROLE-003'>;
+    /**
+     * 上一来源轮次最后成功的工具 ID，供省略名词的追问保持业务域；无来源时省略。
+     */
+    lastToolId?: string;
     question: string;
     modelId: string;
     modelConfigRevision: number;
@@ -5161,6 +5173,153 @@ export type ReadStaffLoopApprovalResponses = {
 };
 
 export type ReadStaffLoopApprovalResponse = ReadStaffLoopApprovalResponses[keyof ReadStaffLoopApprovalResponses];
+
+export type ReadStaffLoopAuditExceptionData = {
+    body: StaffLoopToolRequest;
+    path?: never;
+    query?: never;
+    url: '/internal/agent-tools/staff-query/ops.audit_exception.query';
+};
+
+export type ReadStaffLoopAuditExceptionErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    503: ProblemDetails;
+};
+
+export type ReadStaffLoopAuditExceptionError = ReadStaffLoopAuditExceptionErrors[keyof ReadStaffLoopAuditExceptionErrors];
+
+export type ReadStaffLoopAuditExceptionResponses = {
+    /**
+     * 异常处置概况（caseId/status/assigneeState/源事件摘要/resolution/时间）
+     */
+    200: StaffLoopToolReply;
+};
+
+export type ReadStaffLoopAuditExceptionResponse = ReadStaffLoopAuditExceptionResponses[keyof ReadStaffLoopAuditExceptionResponses];
+
+export type ReadStaffLoopWorkOrderOverviewData = {
+    body: StaffLoopToolRequest;
+    path?: never;
+    query?: never;
+    url: '/internal/agent-tools/staff-query/wo.work_order.overview';
+};
+
+export type ReadStaffLoopWorkOrderOverviewErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    503: ProblemDetails;
+};
+
+export type ReadStaffLoopWorkOrderOverviewError = ReadStaffLoopWorkOrderOverviewErrors[keyof ReadStaffLoopWorkOrderOverviewErrors];
+
+export type ReadStaffLoopWorkOrderOverviewResponses = {
+    /**
+     * 工单概况（total/overdueCount/incompleteTimeFactCount/dailyCreatedTrend/≤20 条摘要）
+     */
+    200: StaffLoopToolReply;
+};
+
+export type ReadStaffLoopWorkOrderOverviewResponse = ReadStaffLoopWorkOrderOverviewResponses[keyof ReadStaffLoopWorkOrderOverviewResponses];
+
+export type ReadStaffLoopConversationOverviewData = {
+    body: StaffLoopToolRequest;
+    path?: never;
+    query?: never;
+    url: '/internal/agent-tools/staff-query/cs.conversation.overview';
+};
+
+export type ReadStaffLoopConversationOverviewErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    503: ProblemDetails;
+};
+
+export type ReadStaffLoopConversationOverviewError = ReadStaffLoopConversationOverviewErrors[keyof ReadStaffLoopConversationOverviewErrors];
+
+export type ReadStaffLoopConversationOverviewResponses = {
+    /**
+     * 会话统计（statDate/计数/首响中位数与样本数/来源计数）
+     */
+    200: StaffLoopToolReply;
+};
+
+export type ReadStaffLoopConversationOverviewResponse = ReadStaffLoopConversationOverviewResponses[keyof ReadStaffLoopConversationOverviewResponses];
 
 export type GetAssistantDeploymentProfileData = {
     body: AssistantProfileRequest;

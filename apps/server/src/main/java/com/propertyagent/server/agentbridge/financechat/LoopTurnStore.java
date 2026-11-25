@@ -31,7 +31,7 @@ class LoopTurnStore {
     static final String COLUMNS =
             """
 turn_id,tenant_id,community_id,actor_id,conversation_id,history_source_id,fixed_selection,request_digest,engine,status,bill_month,as_of_date,min_arrears_days,
-loop_role,loop_as_of_date,loop_source_month,loop_source_as_of,loop_source_days,
+loop_role,loop_roles,loop_as_of_date,loop_source_month,loop_source_as_of,loop_source_days,
 loop_model_calls,loop_failure,loop_last_unpaid_step,loop_catalog_digest,loop_retry_pinned,
 loop_failed_month,loop_failed_as_of,loop_failed_days,
  loop_clarify_field,loop_clarify_period,loop_clarify_days,loop_active_tool_no,loop_active_tool_id,
@@ -54,7 +54,8 @@ loop_failed_month,loop_failed_as_of,loop_failed_days,
                 (t.tenant_id,t.community_id,t.actor_id,t.conversation_id,t.turn_id) AND answer.role='ASSISTANT')
             WHERE t.tenant_id=:tenant AND t.community_id=:community AND t.actor_id=:actor
               AND t.engine='LOOP' AND t.conversation_id IS NOT NULL
-              AND t.loop_role IN (:roles) AND t.loop_catalog_digest IN (:catalogs)
+              AND coalesce(t.loop_roles,ARRAY[t.loop_role]) <@ string_to_array(:rolesCsv,',')
+              AND t.loop_catalog_digest IN (:catalogs)
               AND t.created_at>statement_timestamp()-interval '30 days'
               AND c.deleted_at IS NULL AND c.created_at>statement_timestamp()-interval '30 days'
               AND t.status IN ('SUCCEEDED','FAILED','CLARIFY','CANCELLED')
@@ -66,7 +67,8 @@ loop_failed_month,loop_failed_as_of,loop_failed_days,
                     AND anchor.tenant_id=t.tenant_id AND anchor.community_id=t.community_id
                     AND anchor.actor_id=t.actor_id AND anchor.engine='LOOP'
                     AND anchor.mode='ASK' AND anchor.source_turn_id IS NULL
-                    AND anchor.loop_role IN (:roles) AND anchor.loop_catalog_digest IN (:catalogs)
+                    AND coalesce(anchor.loop_roles,ARRAY[anchor.loop_role]) <@ string_to_array(:rolesCsv,',')
+                    AND anchor.loop_catalog_digest IN (:catalogs)
                     AND anchor.created_at>statement_timestamp()-interval '30 days'
               )
             """;
@@ -78,6 +80,7 @@ loop_failed_month,loop_failed_as_of,loop_failed_days,
             String status,
             FinanceChatService.Filters filters,
             String role,
+            List<String> roles,
             LocalDate asOf,
             FinanceChatService.Filters source,
             int modelCalls,
@@ -251,7 +254,7 @@ loop_failed_month,loop_failed_as_of,loop_failed_days,
         return new MapSqlParameterSource("tenant", scope.tenantId())
                 .addValue("community", scope.communityId())
                 .addValue("actor", scope.operatorId())
-                .addValue("roles", roles)
+                .addValue("rolesCsv", String.join(",", roles))
                 .addValue("catalogs", catalogs);
     }
 
@@ -298,13 +301,15 @@ loop_failed_month,loop_failed_as_of,loop_failed_days,
 
     private static Row row(ResultSet r, int n) throws SQLException {
         Integer activeStep = r.getObject("loop_active_tool_no", Integer.class);
+        String role = r.getString("loop_role");
         return new Row(
                 r.getObject("turn_id", UUID.class),
                 r.getString("request_digest"),
                 r.getString("engine"),
                 r.getString("status"),
                 filters(r, "bill_month", "as_of_date", "min_arrears_days"),
-                r.getString("loop_role"),
+                role,
+                roles(r, role),
                 r.getObject("loop_as_of_date", LocalDate.class),
                 filters(r, "loop_source_month", "loop_source_as_of", "loop_source_days"),
                 r.getInt("loop_model_calls"),
@@ -332,6 +337,12 @@ loop_failed_month,loop_failed_as_of,loop_failed_days,
                 r.getString("loop_summary_deployment"));
     }
 
+    private static List<String> roles(ResultSet r, String role) throws SQLException {
+        java.sql.Array array = r.getArray("loop_roles");
+        if (array == null) return role == null ? List.of() : List.of(role);
+        return List.of((String[]) array.getArray());
+    }
+
     boolean reserve(
             UUID id,
             TenantContext s,
@@ -339,6 +350,7 @@ loop_failed_month,loop_failed_as_of,loop_failed_days,
             FinanceChatCommand c,
             QueryLoopBinding b,
             String role,
+            List<String> roles,
             String cat,
             LocalDate day,
             FinanceChatService.Filters source,
@@ -354,10 +366,10 @@ loop_failed_month,loop_failed_as_of,loop_failed_days,
         boolean inserted = db.update(
                         """
 INSERT INTO assistant_finance_chat_turn(turn_id,tenant_id,community_id,actor_id,request_key,request_digest,
-mode,source_turn_id,engine,status,loop_role,loop_model_id,loop_model_revision,loop_deployment,loop_catalog_digest,
+mode,source_turn_id,engine,status,loop_role,loop_roles,loop_model_id,loop_model_revision,loop_deployment,loop_catalog_digest,
 loop_as_of_date,loop_source_month,loop_source_as_of,loop_source_days,loop_retry_pinned,loop_retry_cipher,
  conversation_id,history_source_id,fixed_selection,is_clarification_reply,loop_clarify_period,loop_clarify_days,loop_native_tools)
- VALUES (?,?,?,?,?,?,?,?,'LOOP','SUBMITTED',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING
+ VALUES (?,?,?,?,?,?,?,?,'LOOP','SUBMITTED',?,string_to_array(?,','),?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING
 """,
                         id,
                         s.tenantId(),
@@ -368,6 +380,7 @@ loop_as_of_date,loop_source_month,loop_source_as_of,loop_source_days,loop_retry_
                         c.mode(),
                         c.source(),
                         role,
+                        String.join(",", roles),
                         b.modelId(),
                         b.revision(),
                         b.deployment(),

@@ -1,7 +1,7 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.86
+  version: 1.1.88
   owner: 李彬
   reviewers:
     - 曾旭辉
@@ -61,7 +61,7 @@ x-p017-t041-phase1-design:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.85
+  version: 1.1.88
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -1080,6 +1080,84 @@ paths:
       responses:
         '200':
           description: 审批请求概况（approvalRequestId/actionType/status/riskLevel/createdAt）
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffLoopToolReply'}
+        '400': {$ref: '#/components/responses/ProblemResponse'}
+        '401': {$ref: '#/components/responses/ProblemResponse'}
+        '403': {$ref: '#/components/responses/ProblemResponse'}
+        '404': {$ref: '#/components/responses/ProblemResponse'}
+        '409': {$ref: '#/components/responses/ProblemResponse'}
+        '422': {$ref: '#/components/responses/ProblemResponse'}
+        '503': {$ref: '#/components/responses/ProblemResponse'}
+  /internal/agent-tools/staff-query/ops.audit_exception.query:
+    post:
+      operationId: readStaffLoopAuditException
+      tags: [agent-runtime]
+      x-internal: true
+      summary: 只读查询审计异常处置队列概况（仅 ROLE-001，白名单字段，排除 SECURITY 源事件）
+      security:
+      - serviceAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StaffLoopToolRequest'}
+      responses:
+        '200':
+          description: 异常处置概况（caseId/status/assigneeState/源事件摘要/resolution/时间）
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffLoopToolReply'}
+        '400': {$ref: '#/components/responses/ProblemResponse'}
+        '401': {$ref: '#/components/responses/ProblemResponse'}
+        '403': {$ref: '#/components/responses/ProblemResponse'}
+        '404': {$ref: '#/components/responses/ProblemResponse'}
+        '409': {$ref: '#/components/responses/ProblemResponse'}
+        '422': {$ref: '#/components/responses/ProblemResponse'}
+        '503': {$ref: '#/components/responses/ProblemResponse'}
+  /internal/agent-tools/staff-query/wo.work_order.overview:
+    post:
+      operationId: readStaffLoopWorkOrderOverview
+      tags: [agent-runtime]
+      x-internal: true
+      summary: 只读查询工单概况与摘要（ROLE-001/002，白名单字段，不含业主与维修员身份）
+      security:
+      - serviceAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StaffLoopToolRequest'}
+      responses:
+        '200':
+          description: 工单概况（total/overdueCount/incompleteTimeFactCount/dailyCreatedTrend/≤20 条摘要）
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffLoopToolReply'}
+        '400': {$ref: '#/components/responses/ProblemResponse'}
+        '401': {$ref: '#/components/responses/ProblemResponse'}
+        '403': {$ref: '#/components/responses/ProblemResponse'}
+        '404': {$ref: '#/components/responses/ProblemResponse'}
+        '409': {$ref: '#/components/responses/ProblemResponse'}
+        '422': {$ref: '#/components/responses/ProblemResponse'}
+        '503': {$ref: '#/components/responses/ProblemResponse'}
+  /internal/agent-tools/staff-query/cs.conversation.overview:
+    post:
+      operationId: readStaffLoopConversationOverview
+      tags: [agent-runtime]
+      x-internal: true
+      summary: 只读查询客服会话统计概况（ROLE-001/002，仅聚合计数，不含会话正文与业主信息）
+      security:
+      - serviceAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StaffLoopToolRequest'}
+      responses:
+        '200':
+          description: 会话统计（statDate/计数/首响中位数与样本数/来源计数）
           content:
             application/json:
               schema: {$ref: '#/components/schemas/StaffLoopToolReply'}
@@ -7788,13 +7866,21 @@ components:
               answer: {type: string, maxLength: 2000}
     StaffFinanceChatContext:
       type: object
-      required: [sessionContext, canQuery, enabled, loopEnabled, canStartLoop, catalogAvailable]
+      required: [sessionContext, canQuery, enabled, loopEnabled, canStartLoop, availableTools, catalogAvailable]
       properties:
         sessionContext: {type: string}
         canQuery: {type: boolean}
         enabled: {type: boolean, description: 当前小区是否显式开启了财务工作对话。}
         loopEnabled: {type: boolean, description: 当前小区已允许向模型提交查询。}
         canStartLoop: {type: boolean, description: 当前身份在首批目录有可用工具并允许新受理。}
+        availableTools:
+          type: array
+          maxItems: 8
+          uniqueItems: true
+          items:
+            type: string
+            enum: [fin.bills.unpaid_query, fin.bills.collection_summary, fin.collection.tasks, ops.audit.query, ops.approval.query, ops.audit_exception.query, wo.work_order.overview, cs.conversation.overview]
+          description: 当前生效角色并集在已加载目录中实际可用的只读工具 ID，供页面过滤示例与能力标签；不含描述、参数或业务数据。目录不可用、未开通查询或角色无工具时为空数组。
         catalogAvailable: {type: boolean, description: Java 目录已成功载入并通过校验。}
         conversationEnabled: {type: boolean, description: 当前员工可在演示范围创建与继续会话。}
         historyEnabled: {type: boolean, description: 允许保存和回读本人展示内容。}
@@ -7833,6 +7919,14 @@ components:
         communityId: {type: string, format: uuid}
         actorId: {type: string, format: uuid}
         role: {type: string, enum: [ROLE-001, ROLE-002, ROLE-003]}
+        roles:
+          type: array
+          minItems: 1
+          maxItems: 3
+          uniqueItems: true
+          items: {type: string, enum: [ROLE-001, ROLE-002, ROLE-003]}
+          description: 受理时的多角色工具并集；缺省时按 role 单角色处理。必须包含 role。
+        lastToolId: {type: string, maxLength: 64, description: 上一来源轮次最后成功的工具 ID，供省略名词的追问保持业务域；无来源时省略。}
         question: {type: string, maxLength: 300, minLength: 1}
         modelId: {type: string}
         modelConfigRevision: {type: integer, minimum: 1}

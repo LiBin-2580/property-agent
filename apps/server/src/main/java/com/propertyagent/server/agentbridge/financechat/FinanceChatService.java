@@ -124,6 +124,7 @@ public class FinanceChatService {
             boolean enabled,
             boolean loopEnabled,
             boolean canStartLoop,
+            List<String> availableTools,
             boolean catalogAvailable,
             boolean conversationEnabled,
             boolean historyEnabled,
@@ -186,14 +187,15 @@ public class FinanceChatService {
                     var roles = authority.roles(scope);
                     boolean old = authority.legacyEnabled(scope),
                             loop = authority.loopEnabled(scope);
-                    boolean eligible =
-                            loop && catalog.available() && authority.firstRole(roles) != null;
+                    var queryRoles = authority.queryRoles(roles);
+                    boolean eligible = loop && catalog.available() && !queryRoles.isEmpty();
                     return new Context(
                             token,
                             old && finance(roles),
                             old,
                             loop,
                             eligible,
+                            eligible ? catalog.toolIds(queryRoles) : List.of(),
                             catalog.available(),
                             eligible && authority.conversationEnabled(scope),
                             eligible && authority.historyEnabled(scope),
@@ -429,8 +431,10 @@ public class FinanceChatService {
         var origin = c.source() == null ? null : store.byId(scope, c.source(), false);
         if (origin != null) permission(scope, roles, origin);
         if (!catalog.available()) throw unavailable();
-        String role = authority.firstRole(roles);
+        var queryRoles = authority.queryRoles(roles);
+        String role = queryRoles.isEmpty() ? null : queryRoles.get(0);
         if (role == null) throw LoopToolAuthority.denied();
+        String lastToolId = lastTool(origin);
         String question = c.question();
         LocalDate asOf = LocalDate.now(clock.withZone(SHANGHAI));
         Filters source = origin == null ? null : origin.filters();
@@ -488,7 +492,7 @@ public class FinanceChatService {
                 && c.clarificationAnswer() == null && authority.historyEgressEnabled(scope)
                 && difficultChoice(question, asOf);
         var model = models.bindQueryLoop(scope, preferPro, nativeTools);
-        var options = historyOptions(scope, conversation, roles, role, history, longHistory, cached);
+        var options = historyOptions(scope, conversation, roles, queryRoles, history, longHistory, cached);
         byte[] protectedInput = retryInput.seal(question, scope, id);
         quota.admitTurn(scope, id);
         if (!store.reserve(
@@ -498,6 +502,7 @@ public class FinanceChatService {
                     c,
                     model,
                     role,
+                    queryRoles,
                     catalog.digest(),
                     asOf,
                     source,
@@ -523,6 +528,8 @@ public class FinanceChatService {
                         scope.communityId(),
                         scope.operatorId(),
                         role,
+                        queryRoles,
+                        lastToolId,
                         question,
                         model.modelId(),
                         model.revision(),
@@ -536,6 +543,15 @@ public class FinanceChatService {
                         history == null ? null : history.context(),
                         nativeTools,
                         options));
+    }
+
+    private String lastTool(LoopTurnStore.Row origin) {
+        if (origin == null || !origin.loop()) return null;
+        String last = null;
+        for (Step step : store.steps(origin.id())) {
+            if ("OK".equals(step.status())) last = step.toolId();
+        }
+        return last;
     }
 
     private UUID conversation(
@@ -562,11 +578,11 @@ public class FinanceChatService {
     private record History(UUID id, boolean fixed, ConversationContext context, List<UUID> sourceIds) {}
 
     private HistoryOptions historyOptions(
-            TenantContext scope, UUID conversation, List<String> roles, String role, History history,
+            TenantContext scope, UUID conversation, List<String> roles, List<String> queryRoles, History history,
             boolean useSummary, LoopTurnStore.SavedSummary cached) {
         if (history == null || !authority.historyEgressEnabled(scope)) return null;
         var hints = toolTracePromptEnabled
-                ? StaffQueryHistory.traceHints(db, scope, conversation, roles, catalog, role, history.sourceIds())
+                ? StaffQueryHistory.traceHints(db, scope, conversation, roles, catalog, queryRoles, history.sourceIds())
                 : List.<TraceHint>of();
         if (hints.isEmpty() && !useSummary) return null;
         List<Integer> reuse = reusableSummary(history, cached);
@@ -1031,7 +1047,7 @@ public class FinanceChatService {
         var activeTool = progress.activeTool();
         if (activeTool != null && (activeTool.stepNo() != safe.size() + 1
                 || activeTool.stepNo() > catalog.maxToolSteps()
-                || !catalog.permits(row.role(), activeTool.toolId()))) activeTool = null;
+                || !catalog.permitsAny(row.roles(), activeTool.toolId()))) activeTool = null;
         if (row.active()) {
             for (Step step : safe.subList(persisted.size(), safe.size())) store.append(s, id, step);
             if ("RUNNING".equals(progress.status())) {
@@ -1098,7 +1114,7 @@ public class FinanceChatService {
         var safe = new ArrayList<Step>();
         for (Step step : progress.steps()) {
             if (step.stepNo() != safe.size() + 1 || !expectedPrompt.equals(step.promptVersion())) return null;
-            if (!catalog.permits(row.role(), step.toolId())) {
+            if (!catalog.permitsAny(row.roles(), step.toolId())) {
                 if (!"REJECTED".equals(step.status())) return null;
                 step = new Step(step.stepNo(), "unregistered", step.argsDigest(), step.status(),
                         step.durationMs(), step.promptVersion(), step.startedOffsetMs());
@@ -1120,6 +1136,12 @@ public class FinanceChatService {
             return "审计概况查询";
         if (steps.stream().anyMatch(s -> StaffToolCatalog.APPROVAL.equals(s.toolId()) && "OK".equals(s.status())))
             return "审批概况查询";
+        if (steps.stream().anyMatch(s -> StaffToolCatalog.AUDIT_EXCEPTION.equals(s.toolId()) && "OK".equals(s.status())))
+            return "审计异常处置查询";
+        if (steps.stream().anyMatch(s -> StaffToolCatalog.WORK_ORDER.equals(s.toolId()) && "OK".equals(s.status())))
+            return "工单概况查询";
+        if (steps.stream().anyMatch(s -> StaffToolCatalog.CONVERSATION.equals(s.toolId()) && "OK".equals(s.status())))
+            return "会话统计查询";
         return null;
     }
 
@@ -1252,7 +1274,7 @@ public class FinanceChatService {
         if (row.loop()) {
             authority.requireLoop(s);
             if (!catalog.available()) throw unavailable();
-            authority.requireRole(roles, row.role());
+            authority.requireRoles(roles, row.roles());
             if (!Objects.equals(catalog.digest(), row.catalogDigest()))
                 throw LoopToolAuthority.denied();
             if (row.conversation() != null && !StaffQueryHistory.anchorVisible(

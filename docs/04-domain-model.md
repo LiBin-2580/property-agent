@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 领域模型
 status: Active
-version: 1.1.36
+version: 1.1.39
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-11-22
+last_updated: 2026-11-25
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 领域实体、关系与术语
@@ -366,6 +366,8 @@ FAILED ──→ TAKEN_OVER ──→ RETRY_SUBMITTED ──→ RECOVERED
 V43 将存量轮次标为 REGEX，新轮为 LOOP。租户、小区、员工、目录摘要和准入角色随轮次绑定，已受理的型号、版本与部署固定。步骤表以轮号和步号去重，保存工具标识、参数摘要、状态、耗时与提示模板版本，强制三域 RLS。原问题为处理在途/失败重试短暂加密保存，成功时清除，失败最多 24 小时并定时清理；长期元数据不保存明细正文或答案。返回原状态时仅在受权且短时结果还可取时展示业务数据。真实未缴筛选保留下钻依据；收款汇总或仅查催缴不会凭空产生账单分区。
 
 **P017-T05 运营只读工具（审计/审批）。** 目录升级为 `staff-query-tools-v2`，新增两个 L1 只读工具：`ops.audit.query`（仅 ROLE-001，返回 occurredAt/businessDomain/action/result，Phase 1 排除 SECURITY 域，不含 actorId/actorName/subjectActorId/objectId/objectType/id/payload）与 `ops.approval.query`（ROLE-001/003，返回 approvalRequestId/actionType/status/riskLevel/createdAt，不含 targetId/targetSummary/requesterId/reason/表单快照）。工具×角色矩阵：`ops.audit.query`=ROLE-001；`ops.approval.query`=ROLE-001/003。可见性等价不变量（INV-022）：模型工具返回数据必须是同账号对应管理页可见数据的白名单子集，复用 `AuditEventQueryService`/`ApprovalRequestApplicationService` 既有查询与 SQL，工具分支显式传入轮次角色与 actorId（D8）；任何批准/驳回/退回/撤回/派单/发送等写动作永不注册进目录，写 ID 出现即 `REJECTED`。ROLE-002/004 与 SECURITY 域查询延后至 Phase 2。
+**P017-T06 审计异常处置只读工具。** 目录升级为 `staff-query-tools-v3`，新增 `ops.audit_exception.query`（仅 ROLE-001）：默认 `OPEN`+`IN_PROGRESS`，`assignment` 仅 `all/mine/unassigned`；返回 `caseId/status/assigneeState/源事件域动作结果/resolution/时间`，不含 `assigneeActorId/createdByActorId/closedByActorId/reason/version`。新增不变量 INV-023：工具可见范围是 `/admin/audit-exceptions` 同账号可见数据的白名单子集，且强制排除源事件为 SECURITY 域的异常件（与 T05 D2 同口径）；`assigneeState` 在 Java 层派生，人员身份不出工具边界；任何建案/认领/转派/关闭/重开写动作永不注册。
+**P017-T08 客服只读工具与多角色并集。** 目录升级为 `staff-query-tools-v4`，新增 `wo.work_order.overview`（ROLE-001/002：total/overdueCount/incompleteTimeFactCount/最近 7 天趋势/≤20 条工单摘要，不含 ownerName/unitName/unitId/description/维修员/附件/时间线）与 `cs.conversation.overview`（ROLE-001/002：指定上海自然日的聚合计数、首响中位数与样本数、来源计数，不含正文/业主/房号/会话 ID/最后消息预览；keyword 永不入参）。工具×角色矩阵新增两行，写动作（派单/接单/完成/驳回/取消/接管/回复）永不注册。新增不变量 INV-024：一个轮次可用的工具集合是该账号受理时全部有效角色的并集；`assistant_finance_chat_turn.loop_roles` 记录受理角色集合（`loop_role` 保留为主角色），轮次读取、工具调用与历史回看要求当前仍持有全部受理角色，任一撤权即 fail-closed；工具分支向业务端口只传递该工具允许的角色子集。
 
 T02 使用现有 V42 原轮、账单及当前主要缴费绑定。在一次可重复读快照内按原条件分组或列账单。同一人按账号标识跨房合计，同名异人分别展示；账单选择还需匹配原绑定记录身份和账单版本。短引用无独立数据表。
 
@@ -429,6 +431,8 @@ V45 的会话与消息绑定同域原轮，沿用原创建时间。新消息按�
 - 2026-11-22：v1.1.35，登记演示会话展示与投影分列、三域本人隔离和 30 天留存规则。
 - 2026-11-22：v1.1.36，登记会话、首轮和幂等定位一起受理的设计约束。
 - 2026-11-24：v1.1.37，新增 P017-T05 运营只读工具（ops.audit.query/ops.approval.query）与可见性等价不变量 INV-022，目录升级 v2。
+- 2026-11-24：v1.1.38，新增 P017-T06 审计异常处置工具与 INV-023（白名单子集、排除 SECURITY 源事件、写动作永不注册），目录升级 v3。
+- 2026-11-25：v1.1.39，新增 P017-T08 客服工单/会话只读工具、Migration V48 `loop_roles` 与 INV-024（多角色并集、全角色存续校验）。
 
 ## 14.b 收款趋势读取口径（2026-10-13）
 

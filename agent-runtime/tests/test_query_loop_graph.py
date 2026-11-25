@@ -6,7 +6,8 @@ from uuid import uuid4
 import pytest
 
 from agents.staffassistant.queryloop.catalog import ToolCatalog
-from agents.staffassistant.queryloop.contracts import TurnInput
+from agents.staffassistant.queryloop.contracts import VERSION, TurnInput
+from agents.staffassistant.queryloop.demo import required_clarification
 from agents.staffassistant.queryloop.graph import build_query_loop_graph
 from agents.staffassistant.queryloop.state import Run
 from model_gateway.contracts import Completion, CompletionUsage
@@ -24,7 +25,7 @@ def submission(**changes):
         "modelId": "deepseek-flash",
         "modelConfigRevision": 2,
         "deploymentFingerprint": "a" * 64,
-        "catalogVersion": "staff-query-tools-v2",
+        "catalogVersion": VERSION,
         "catalogDigest": ToolCatalog.load().fingerprint,
         "asOfDate": "2026-04-20",
     }
@@ -523,3 +524,358 @@ async def test_live_authority_revoked_before_each_send(first_decision, expected_
     assert all(
         set(check) == {"turnId", "tenantId", "communityId", "actorId"} for check in tools.checks
     )
+
+
+def test_multi_role_union_exposes_both_roles_tools():
+    request = submission(role="ROLE-003", roles=["ROLE-003", "ROLE-002"])
+    ids = [t.id for t in ToolCatalog.load().for_roles(request.effective_roles)]
+    assert ids == [
+        "fin.bills.unpaid_query",
+        "fin.bills.collection_summary",
+        "fin.collection.tasks",
+        "ops.approval.query",
+        "wo.work_order.overview",
+        "cs.conversation.overview",
+    ]
+
+
+def test_admitted_roles_must_include_the_primary_role():
+    with pytest.raises(ValueError):
+        submission(role="ROLE-003", roles=["ROLE-002"])
+
+
+@pytest.mark.asyncio
+async def test_work_order_and_conversation_write_ids_are_never_registered():
+    catalog = ToolCatalog.load()
+    registered = {t.id for t in catalog.tools}
+    for write_id in (
+        "wo.work_order.assign",
+        "wo.work_order.create",
+        "wo.work_order.complete",
+        "cs.conversation.takeover",
+        "cs.conversation.reply",
+    ):
+        assert write_id not in registered
+    run, _, tools = await exercise(
+        [
+            tool("wo.work_order.assign", {}),
+            {"action": "FINAL", "answer": "写操作需在工单页由人执行。"},
+        ],
+        request=submission(role="ROLE-002"),
+    )
+    assert not tools.calls
+    assert any(step.status == "REJECTED" for step in run.progress().steps)
+
+
+@pytest.mark.asyncio
+async def test_customer_service_reads_work_order_overview_only():
+    class WorkOrderTools(Tools):
+        async def business_call(self, method, path, body, *, agent_run_id):
+            self.calls.append((path, body))
+            return {
+                "rows": 1,
+                "data": {
+                    "total": 1,
+                    "overdueCount": 1,
+                    "incompleteTimeFactCount": 0,
+                    "dailyCreatedTrend": [{"date": "2026-04-20", "count": 1}],
+                    "items": [
+                        {
+                            "workOrderNo": "WO-1",
+                            "category": "REPAIR",
+                            "status": "PENDING_ASSIGNMENT",
+                            "riskLevel": "NORMAL",
+                            "cancelRequested": False,
+                            "expectedCompletionAt": None,
+                            "createdAt": "2026-04-20T01:00:00Z",
+                            "updatedAt": "2026-04-20T01:00:00Z",
+                            "assignmentState": "UNASSIGNED",
+                        }
+                    ],
+                    "truncated": False,
+                },
+            }
+
+    tools = WorkOrderTools()
+    run, _, _ = await exercise(
+        [
+            tool("wo.work_order.overview", {}),
+            {"action": "FINAL", "answer": "当前有 1 条工单，WO-1 待派单。"},
+        ],
+        tools,
+        request=submission(role="ROLE-002"),
+    )
+    assert run.status == "SUCCEEDED" and not run.failure_code
+    assert tools.calls[0][0].endswith("wo.work_order.overview")
+    assert "WO-1" in run.answer
+
+
+class SupportTools(Tools):
+    async def business_call(self, method, path, body, *, agent_run_id):
+        self.calls.append((path, body))
+        if path.endswith("cs.conversation.overview"):
+            return {
+                "rows": 10,
+                "data": {
+                    "statDate": "2026-04-20",
+                    "timeZone": "Asia/Shanghai",
+                    "totalCount": 10,
+                    "openCount": 3,
+                    "humanTakeoverCount": 2,
+                    "resolvedCount": 5,
+                    "unansweredCount": 2,
+                    "firstResponseMedianSeconds": 12.5,
+                    "firstResponseSampleCount": 4,
+                    "sourceCounts": {"OWNER_WEB": 6, "WECHAT": 4},
+                },
+            }
+        return {
+            "rows": 1,
+            "data": {
+                "total": 1,
+                "overdueCount": 1,
+                "incompleteTimeFactCount": 0,
+                "dailyCreatedTrend": [],
+                "items": [
+                    {
+                        "workOrderNo": "WO-1",
+                        "category": "REPAIR",
+                        "status": "PENDING_ASSIGNMENT",
+                        "riskLevel": "NORMAL",
+                        "cancelRequested": False,
+                        "expectedCompletionAt": None,
+                        "createdAt": "2026-04-20T01:00:00Z",
+                        "updatedAt": "2026-04-20T01:00:00Z",
+                        "assignmentState": "UNASSIGNED",
+                    }
+                ],
+                "truncated": False,
+            },
+        }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("question", "tool_id"),
+    [
+        ("今天有多少逾期工单", "wo.work_order.overview"),
+        ("待派单的紧急工单有哪些", "wo.work_order.overview"),
+        ("今天有多少报修", "wo.work_order.overview"),
+        ("帮我查工单", "wo.work_order.overview"),
+        ("工单现在是什么状态", "wo.work_order.overview"),
+        ("工单今天是什么情况", "wo.work_order.overview"),
+        ("客服你好，帮我查工单", "wo.work_order.overview"),
+        ("今天的会话积压和首次响应情况怎么样？", "cs.conversation.overview"),
+        ("今天人工接管的已解决会话有多少", "cs.conversation.overview"),
+        ("客服今天咨询量", "cs.conversation.overview"),
+        ("客服会话量", "cs.conversation.overview"),
+        ("会话现在是什么情况", "cs.conversation.overview"),
+        ("你好客服，今天有多少未回复会话", "cs.conversation.overview"),
+        ("找客服查一下今天的会话", "cs.conversation.overview"),
+        ("工单概况", "wo.work_order.overview"),
+        ("工单总数", "wo.work_order.overview"),
+        ("工单数量", "wo.work_order.overview"),
+        ("工单列表", "wo.work_order.overview"),
+        ("工单明细", "wo.work_order.overview"),
+        ("工单状态", "wo.work_order.overview"),
+        ("工单状态有哪些", "wo.work_order.overview"),
+        ("工单有什么状态", "wo.work_order.overview"),
+        ("工单有哪几种状态", "wo.work_order.overview"),
+        ("已完成工单", "wo.work_order.overview"),
+        ("待完成工单", "wo.work_order.overview"),
+        ("工单完成率", "wo.work_order.overview"),
+        ("工单取消率", "wo.work_order.overview"),
+        ("工单派单率", "wo.work_order.overview"),
+        ("工单接单量", "wo.work_order.overview"),
+        ("完成工单列表", "wo.work_order.overview"),
+        ("帮我算一下工单完成率", "wo.work_order.overview"),
+        ("帮我看下工单完成率", "wo.work_order.overview"),
+        ("工单是什么时候创建的", "wo.work_order.overview"),
+        ("工单是什么时间", "wo.work_order.overview"),
+        ("工单有哪几种分类", "wo.work_order.overview"),
+        ("工单有哪几种类型", "wo.work_order.overview"),
+        ("工单是什么分类", "wo.work_order.overview"),
+        ("工单是什么类型", "wo.work_order.overview"),
+        ("工单是什么情况", "wo.work_order.overview"),
+        ("工单是什么进度", "wo.work_order.overview"),
+        ("客服是什么情况", "cs.conversation.overview"),
+        ("会话是什么情况", "cs.conversation.overview"),
+        ("客服你好，工单是什么时候创建的", "wo.work_order.overview"),
+        ("客服你好，工单是什么分类", "wo.work_order.overview"),
+        ("客服你好，已完成工单", "wo.work_order.overview"),
+        ("你好客服，工单是什么时间", "wo.work_order.overview"),
+        ("帮我分析已完成工单", "wo.work_order.overview"),
+        ("帮我分析派单", "wo.work_order.overview"),
+        ("帮我检查已完成工单", "wo.work_order.overview"),
+        ("帮我对比已取消工单", "wo.work_order.overview"),
+        ("帮我审阅派单", "wo.work_order.overview"),
+        ("帮我复核派单", "wo.work_order.overview"),
+        ("帮我浏览派单", "wo.work_order.overview"),
+        ("帮我复盘派单", "wo.work_order.overview"),
+        ("帮我评价派单", "wo.work_order.overview"),
+        ("帮我讲解工单派单", "wo.work_order.overview"),
+        ("帮我说明工单派单", "wo.work_order.overview"),
+        ("工单是什么级别", "wo.work_order.overview"),
+        ("工单是什么等级", "wo.work_order.overview"),
+        ("帮我工单复核派单", "wo.work_order.overview"),
+        ("帮我工单审阅派单", "wo.work_order.overview"),
+        ("帮我工单浏览派单", "wo.work_order.overview"),
+        ("帮我工单复盘派单", "wo.work_order.overview"),
+        ("帮我工单评价派单", "wo.work_order.overview"),
+        ("帮我工单讲解派单", "wo.work_order.overview"),
+        ("帮我工单说明派单", "wo.work_order.overview"),
+        ("客服你好，帮我审阅派单", "wo.work_order.overview"),
+        ("客服你好，帮我复核派单", "wo.work_order.overview"),
+        ("客服你好，帮我浏览派单", "wo.work_order.overview"),
+        ("客服你好，帮我讲解工单派单", "wo.work_order.overview"),
+    ],
+)
+async def test_support_domain_examples_reach_tools_in_demo_mode(question, tool_id):
+    tools = SupportTools()
+    run, model, _ = await exercise(
+        [tool(tool_id, {}), {"action": "FINAL", "answer": "查询完毕。"}],
+        tools,
+        request=submission(
+            role="ROLE-002", conversationMode=True, question=question
+        ),
+    )
+    assert run.status == "SUCCEEDED" and not run.failure_code
+    assert tools.calls[0][0].endswith(tool_id)
+    assert model.prompts
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "question",
+    [
+        "工单是什么",
+        "工单怎么派",
+        "会话统计怎么用",
+        "工单怎么处理",
+        "客服怎么联系",
+        "客服联系方式",
+        "派单规则",
+        "工单怎么创建",
+        "工单今天怎么处理",
+        "客服今天怎么联系",
+    ],
+)
+async def test_support_domain_meta_questions_fall_back_to_guidance(question):
+    run, model, tools = await exercise(
+        [{"action": "FINAL", "answer": "unused"}],
+        request=submission(role="ROLE-002", conversationMode=True, question=question),
+    )
+    assert run.status == "SUCCEEDED"
+    assert model.prompts and not tools.calls
+    assert "只读查询" in run.answer and "unused" not in run.answer
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "question",
+    [
+        "我要报修",
+        "帮我报修",
+        "帮我派工单",
+        "帮我派单",
+        "帮我创建工单",
+        "帮我提交工单",
+        "帮我申请工单",
+        "帮我建个工单",
+        "给我派个工单",
+        "客服你好",
+        "找客服",
+        "你好客服",
+        "客服在线吗",
+        "客服在不在",
+    ],
+)
+async def test_support_domain_write_or_contact_final_falls_back_to_guidance(question):
+    run, model, tools = await exercise(
+        [{"action": "FINAL", "answer": "unused"}],
+        request=submission(role="ROLE-002", conversationMode=True, question=question),
+    )
+    assert run.status == "SUCCEEDED"
+    assert model.prompts and not tools.calls
+    assert "只读查询" in run.answer and "unused" not in run.answer
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("question", ["工单", "报修", "派单", "会话", "客服"])
+async def test_bare_support_nouns_return_guidance(question):
+    run, model, tools = await exercise(
+        [{"action": "FINAL", "answer": "unused"}],
+        request=submission(role="ROLE-002", conversationMode=True, question=question),
+    )
+    assert run.status == "SUCCEEDED"
+    assert not model.prompts and not tools.calls
+    assert "只读查询" in run.answer
+
+
+@pytest.mark.asyncio
+async def test_unclassified_support_final_returns_deterministic_guidance():
+    run, model, tools = await exercise(
+        [{"action": "FINAL", "answer": "unused"}],
+        request=submission(role="ROLE-002", conversationMode=True, question="工单帮我看看"),
+    )
+    assert run.status == "SUCCEEDED"
+    assert "只读查询" in run.answer
+    assert "unused" not in run.answer
+    assert model.prompts and not tools.calls
+
+
+@pytest.mark.asyncio
+async def test_support_follow_up_without_noun_stays_in_support_domain():
+    tools = SupportTools()
+    run, model, _ = await exercise(
+        [tool("wo.work_order.overview", {}), {"action": "FINAL", "answer": "查询完毕。"}],
+        tools,
+        request=submission(
+            role="ROLE-002",
+            conversationMode=True,
+            question="今天有多少逾期的",
+            lastToolId="wo.work_order.overview",
+        ),
+    )
+    assert run.status == "SUCCEEDED" and not run.failure_code
+    assert tools.calls[0][0].endswith("wo.work_order.overview")
+    assert any(
+        "上一轮工具：wo.work_order.overview" in message.content
+        for message in model.prompts[0].messages
+    )
+
+
+@pytest.mark.asyncio
+async def test_finance_follow_up_still_requires_period():
+    tools = SupportTools()
+    _, _, _ = await exercise(
+        [
+            tool("wo.work_order.overview", {}),
+            tool("wo.work_order.overview", {}),
+            {"action": "FINAL", "answer": "查询完毕。"},
+        ],
+        tools,
+        request=submission(
+            role="ROLE-002",
+            conversationMode=True,
+            question="今天有多少逾期的",
+            lastToolId="fin.bills.unpaid_query",
+        ),
+    )
+    assert not tools.calls
+    assert required_clarification(
+        submission(
+            role="ROLE-002",
+            conversationMode=True,
+            question="今天有多少逾期的",
+            lastToolId="fin.bills.unpaid_query",
+        )
+    ) == "period"
+    assert required_clarification(
+        submission(
+            role="ROLE-002",
+            conversationMode=True,
+            question="今天有多少逾期的",
+            lastToolId="wo.work_order.overview",
+        )
+    ) is None

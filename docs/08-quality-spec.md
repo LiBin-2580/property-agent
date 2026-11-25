@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.69
+version: 1.4.74
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-11-22
+last_updated: 2026-11-25
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - Definition of Done 与质量门禁
@@ -482,7 +482,10 @@ T03 用财务和客服实际登录：检查同一责任人多套房、未来到�
 
 **T04.1 分期验收口径。** 缩小演示的实际覆盖见[本地验收记录](reviews/P017-T04.1/reduced-demo-acceptance.md)，完整三期见[实施计划](plans/active/p017-t041-full-delivery.md)。
 
-**P017-T05 审计/审批只读查询（AC-061）。** 越权负向：ROLE-003 提议 `ops.audit.query` 返回 `TOOL_DENIED` 且无读取；参数提交 `tenantId`/`actorId`/`role`/`view=all` 或请求 `businessDomain=SECURITY` 返回 422/`REJECTED`；提议 `ops.approval.approve` 等未注册写 ID 在 Runtime 即 `REJECTED` 且无网络调用；会话中途撤权读取后 `recheck` 失败本轮不返回结果；跨租户/跨小区 RLS 空结果。可见性等价 golden：同一账号同筛选下工具 `total` 与 `/admin/audit-events`、`/admin/approvals` 列表计数一致（含 ROLE-003 域裁剪与 SECURITY 非管理员仅本人样本）。目录兼容：Java 与 Runtime digest 一致，运行中旧轮旧 digest 继续完成、重启后重提交按 409 fail-closed 拒绝，升级后历史锚点仅匹配 v2。固定 eval 新增审计/审批各 ≥3 条合成用例（含超范围不编造、澄清、零结果口径）。Playwright 覆盖工作对话审计/审批对话正向与拒绝步骤；测试映射 TEST-AGT-005（Python queryloop ops）、TEST-AGT-006（Java 目录/工具控制器）、TEST-WEB-AGT（Playwright）。
+**P017-T05 审计/审批只读查询（AC-061）。** 越权负向：ROLE-003 提议 `ops.audit.query` 返回 `TOOL_DENIED` 且无读取；参数提交 `tenantId`/`actorId`/`role`/`view=all` 或请求 `businessDomain=SECURITY` 返回 422/`REJECTED`；提议 `ops.approval.approve` 等未注册写 ID 在 Runtime 即 `REJECTED` 且无网络调用；会话中途撤权读取后 `recheck` 失败本轮不返回结果；跨租户/跨小区 RLS 空结果。可见性等价 golden：同一账号、同一时间窗与同一域集合下工具 `total` 与 `/admin/audit-events`、`/admin/approvals` 列表计数一致（审计工具强制排除 SECURITY 域且缺省窗口为最近 24 小时，对照时必须显式对齐时间窗；含 ROLE-003 域裁剪与 SECURITY 非管理员仅本人样本）。目录兼容：Java 与 Runtime digest 一致，运行中旧轮旧 digest 继续完成、重启后重提交按 409 fail-closed 拒绝，升级后历史锚点仅匹配 v2。固定 eval 新增审计/审批各 ≥3 条合成用例（含超范围不编造、澄清、零结果口径），当前由 Python 确定性契约测试消费，尚未接入 `agent_eval.runner` 的真实模型 suite。Playwright 覆盖工作对话审计正向步骤；审批正向与写动作拒绝由 Python/Java 定向测试覆盖。测试映射 TEST-AGT-005（Python queryloop ops）、TEST-AGT-006（Java 目录/工具控制器）、TEST-WEB-AGT（Playwright 审计用例）。
+**P017-T06 审计异常处置只读查询（AC-062）。** 越权负向：ROLE-003 提议 `ops.audit_exception.query` 返回 TOOL_DENIED 且零读取；参数提交 `tenantId`/`actorId`/`assigneeActorId`/非法枚举返回 422/REJECTED；提议 `ops.audit_exception.claim/close/reassign/reopen` 在 Runtime 即 REJECTED 且无网络调用；中途撤权 recheck 失败；跨租户/跨小区 RLS 空结果。可见性：真实 PostgreSQL 断言工具 total = 页面 total − SECURITY 源事件数，白名单字段严格一致且不含人员 UUID/姓名、reason、version、源事件 payload；SECURITY 源事件的 caseId 不出现在工具结果。目录兼容：Java/Runtime digest 一致，v1/v2 历史抽屉可回看、旧目录追问 403/404 fail-closed。B4 回归：含追问词的非业务问题（如「再看看工单」）落确定性能力引导而非 INVALID_MODEL_OUTPUT。固定 eval 新增异常处置 ≥4 条。测试映射 TEST-AGT-007（Python test_query_loop_ops_exception）、TEST-AGT-008（Java StaffToolCatalogTest/StaffFinanceToolControllerTest/FinanceChatIntegrationTest）。
+**P017-T07 工作对话角色感知。** `GET /finance-chat/context` 的 `availableTools` 只含当前生效角色并集在已加载目录中的工具 ID，目录不可用、未开通查询或角色无工具时为空数组，不返回描述、参数或业务数据，且与 `canStartLoop` 一致。P017-T08 目录 v4 下 ROLE-001 看到 8 项能力与 9 张示例卡；ROLE-003 只看到 4 项能力与 5 张示例卡，不含审计、异常处置、工单与会话统计；ROLE-002 只看到 2 项能力与 2 张示例卡；未知工具 ID 不渲染；多角色账号按并集展示，不出现可点但必被拒的入口；`catalogAvailable=false` 时仍显示服务故障而非权限说明。T07 的客服权限说明仅保留为目录未升级或未开通查询时的兜底。Java 断言三角色工具集与空目录；Web 单测覆盖过滤、未知 ID 与客服兜底；Playwright 覆盖财务四项与客服工单/会话能力。
+**P017-T08 客服工单与会话只读工具（AC-063）。** 越权负向：ROLE-003 提议 `wo.work_order.overview`/`cs.conversation.overview` 返回 TOOL_DENIED 且零读取；参数提交 `tenantId`/`actorId`/`role`/`keyword`/`ownerName` 返回 422/REJECTED；提议 `wo.work_order.assign/create/complete` 或 `cs.conversation.takeover/reply` 在 Runtime 即 REJECTED 且无网络调用；中途撤权 recheck 失败；跨租户/跨小区 RLS 空结果。白名单：工单结果仅 total/overdueCount/incompleteTimeFactCount/dailyCreatedTrend/≤20 条 workOrderNo/category/status/riskLevel/cancelRequested/expectedCompletionAt/createdAt/updatedAt/assignmentState；会话结果仅 statDate/timeZone/计数/首响中位数与样本数/sourceCounts；断言不含 ownerName/unitName/description/assignedRepairerName/lastMessagePreview。并集：003+002 账号工具并集包含财务与工单/会话工具，`loop_roles` 记录两个角色；撤销 002 后该轮与历史不可读。Demo 路径：`conversationMode=True` 的工单/会话精确示例不得被财务澄清或非业务词过滤拦截；支持域元问题（“工单是什么/怎么处理/规则/联系方式”，含带时间词的过程问题）返回确定性引导；明确查询意图（时间/数量/列表/查询/情况/状态/分类/时间/率/量/分析/审阅/复核/浏览等）优先进入工具；写操作/联系/问候不再正则预路由，交给模型，未调工具而返回 FINAL 时统一落确定性引导，不报 `INVALID_MODEL_OUTPUT`；状态/指标查询不得被写规则拦截；省略名词的追问按 `lastToolId` 保持支持域，财务上下文仍要求账期。目录兼容：Java/Runtime digest 一致，v1/v2/v3 历史抽屉可回看、旧目录追问 fail-closed。固定 eval 新增工单/会话各 ≥3 条。测试映射 TEST-AGT-009（Python 多角色并集/工单步骤/demo 示例）、TEST-AGT-010（Java 目录/控制器/真实库 integration）。
 
 冻结同一组合成账单、工具目录及提示词版本，验证三月未缴去重、二月空结果、逾期边界、账单结清后的固定集合、澄清后续问及无工具证据的拒答。JSON 和原生协议比较已授权工具、参数和终态。三期另测跨过长会话触发点、有效旧来源复用、到期和撤权后零外发、缺少辅助预算时的回退，以及反馈、异步审计与角色变化。统计用例通过率时注明模型替身或真实 DeepSeek；工具结果与假账单对照，无客户数据。
 
@@ -575,6 +578,10 @@ T03 用财务和客服实际登录：检查同一责任人多套房、未来到�
 - 2026-11-22：v1.4.68，登记首问原子受理、并发回放、恢复原会话和新旧协议兼容验收。
 - 2026-11-22：v1.4.69，登记本地近期历史回看的权限、顺序、期限和只读验证。
 - 2026-11-24：v1.4.70，登记 P017-T05 审计/审批只读查询（AC-061）的越权负向、可见性等价 golden、目录兼容与固定 eval 验收。
+- 2026-11-24：v1.4.71，按独立实施审查 Minor 修正 T05 验收措辞——等价对照限定同一时间窗与域集合（审计默认 24 小时、排除 SECURITY），如实说明 Playwright 仅覆盖审计正向步骤、固定 eval 尚未接入真实模型 suite。
+- 2026-11-24：v1.4.72，登记 P017-T06 审计异常处置只读查询（AC-062）的越权负向、SECURITY 排除与计数口径、目录兼容及 B4 兜底回归。
+- 2026-11-25：v1.4.73，登记 P017-T07 工作对话角色感知：`availableTools` 与三角色可见集合、客服权限说明、未知 ID 容错及目录不可用区分。
+- 2026-11-25：v1.4.74，登记 P017-T08 客服工单/会话只读工具（AC-063）：白名单、越权、多角色并集与撤销、目录 v4 兼容。
 
 ## TEST-BILL-14B：账单趋势定向验收
 

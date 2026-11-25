@@ -125,6 +125,9 @@ class StaffQueryLoopClientTest {
             assertFalse(startBody.get().has("clarifyEnabled"));
             assertFalse(startBody.get().has("conversationContext"));
             assertFalse(startBody.get().has("nativeTools"));
+            assertFalse(startBody.get().has("lastToolId"));
+            assertEquals(1, startBody.get().get("roles").size());
+            assertEquals("ROLE-003", startBody.get().get("roles").get(0).asText());
             assertTrue(startBody.get().get("modelCallAuditEnabled").asBoolean());
             assertEquals(7, startBody.get().path("modelConfigRevision").asInt());
             assertEquals(15, startBody.get().path("sourceFilters").path("minArrearsDays").asInt());

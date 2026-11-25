@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.67
+version: 1.1.71
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-11-22
+last_updated: 2026-11-24
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
@@ -268,7 +268,9 @@ T02 从聊天选择账单 → listStaffFinancePayers / listStaffFinancePayerBill
 
 T04 FR-AGT-011 / AGENT-005 / AC-056～060 → submitStaffFinanceChatTurn、getStaffFinanceChatTurn、submitStaffQueryLoop、getStaffQueryLoopProgress、每次发送前再授权以及三种签名只读工具。Python queryloop 测试、Java 轮次/目录/业务服务测试及 p017-query-loop.spec.ts 覆盖。
 
-T05 FR-AGT-012 / AGENT-005 / AC-061 → 目录 `staff-query-tools-v2` 新增 `ops.audit.query`、`ops.approval.query` 两个只读工具，内部端点 `readStaffLoopAudit`/`readStaffLoopApproval`；复用 `AuditEventQueryService`/`ApprovalRequestApplicationService` 既有 SQL，D8 显式 roles/operatorId。测试映射 TEST-AGT-005（Python test_query_loop_ops）、TEST-AGT-006（Java StaffToolCatalogTest/StaffFinanceToolControllerTest）、TEST-WEB-AGT（Playwright 工作对话审计/审批用例）。
+T05 FR-AGT-012 / AGENT-005 / AC-061 → 目录 `staff-query-tools-v2` 新增 `ops.audit.query`、`ops.approval.query` 两个只读工具，内部端点 `readStaffLoopAudit`/`readStaffLoopApproval`；复用 `AuditEventQueryService`/`ApprovalRequestApplicationService` 既有 SQL，D8 显式 roles/operatorId。测试映射 TEST-AGT-005（Python test_query_loop_ops）、TEST-AGT-006（Java StaffToolCatalogTest/StaffFinanceToolControllerTest/FinanceChatIntegrationTest）、TEST-WEB-AGT（Playwright 工作对话审计正向用例；审批与写动作拒绝由 TEST-AGT-005/006 覆盖）。
+T06 FR-AGT-013 / AGENT-005 / AC-062 → 目录 `staff-query-tools-v3` 新增 `ops.audit_exception.query`，内部端点 `readStaffLoopAuditException`；新增 `StaffAuditExceptionQueryPort` 显式 roles/operatorId，复用 `AuditExceptionCaseServiceImpl` 与既有 Mapper SQL（`excludeSecurity` 条件），排除 SECURITY 源事件。测试映射 TEST-AGT-007（Python test_query_loop_ops_exception）、TEST-AGT-008（Java StaffToolCatalogTest/StaffFinanceToolControllerTest/FinanceChatIntegrationTest 真实库等价）。
+T08 FR-AGT-014 / AGENT-005 / AC-063 → 目录 `staff-query-tools-v4` 新增 `wo.work_order.overview`、`cs.conversation.overview`（ROLE-001/002），内部端点 `readStaffLoopWorkOrderOverview`/`readStaffLoopConversationOverview`；新增 `StaffWorkOrderQueryPort`/`StaffConversationStatsPort`，复用 `WorkOrderApplicationService`/`ConversationApplicationService` 白名单投影；Migration V48 `loop_roles` 与 `LoopTurnAuthority`/`StaffQueryHistory`/Runtime `TurnInput.roles` 实现多角色并集。测试映射 TEST-AGT-009（Python 多角色并集/工单步骤）、TEST-AGT-010（Java 目录/控制器/真实库 integration）、TEST-WEB-AGT（Playwright 客服工单/会话能力）。
 
 历史 T03 工作对话 → submitStaffFinanceChatTurn、getStaffFinanceChatContext、getStaffFinanceChatTurn、findStaffFinanceChatReceipt、interpretStaffFinanceChat；验收由 FinanceChat HTTP 测试、BillingArrearsStatsIntegrationTest、test_staff_finance_intent.py 及 p017-finance-chat.spec.ts 覆盖。
 
@@ -360,6 +362,9 @@ T04.1 三期沿用 FR-AGT-011 和 AGENT-005。`renameStaffFinanceChatConversatio
 - 2026-11-22：v1.1.66，关联第 7 项首问协议与既有操作及恢复验收。
 - 2026-11-22：v1.1.67，关联本人近期回看的列表和问答接口及权限回归。
 - 2026-11-24：v1.1.68，P017-T05 新增 FR-AGT-012/AC-061 映射到 ops.audit.query/ops.approval.query 工具与内部端点及测试。
+- 2026-11-24：v1.1.69，按独立实施审查修正 T05 测试映射口径——Playwright 仅覆盖审计正向，审批与写动作拒绝由 Python/Java 测试覆盖，并补真实 PostgreSQL 集成测试。
+- 2026-11-24：v1.1.70，P017-T06 新增 FR-AGT-013/AC-062 映射到 ops.audit_exception.query、内部端点与测试。
+- 2026-11-25：v1.1.71，P017-T08 新增 FR-AGT-014/AC-063 映射到工单/会话只读工具、V48 `loop_roles` 并集与测试。
 
 ## P016 B05 14.b 增量追踪（2026-10-13）
 

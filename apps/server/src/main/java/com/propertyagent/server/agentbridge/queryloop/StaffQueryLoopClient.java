@@ -64,6 +64,8 @@ public class StaffQueryLoopClient {
             UUID communityId,
             UUID actorId,
             String role,
+            List<String> roles,
+            String lastToolId,
             String question,
             String modelId,
             long modelConfigRevision,
@@ -81,7 +83,7 @@ public class StaffQueryLoopClient {
                 String question, String modelId, long revision, String fingerprint, String catalogVersion,
                 String catalogDigest, FinanceChatService.Filters source, LocalDate asOf, boolean clarifyEnabled,
                 boolean conversationMode, ConversationContext context, boolean nativeTools) {
-            this(turnId, tenantId, communityId, actorId, role, question, modelId, revision, fingerprint,
+            this(turnId, tenantId, communityId, actorId, role, List.of(role), null, question, modelId, revision, fingerprint,
                     catalogVersion, catalogDigest, source, asOf, clarifyEnabled, conversationMode, context,
                     nativeTools, null);
         }
@@ -105,6 +107,8 @@ public class StaffQueryLoopClient {
                     communityId,
                     actorId,
                     role,
+                    List.of(role),
+                    null,
                     question,
                     modelId,
                     modelConfigRevision,
@@ -116,23 +120,24 @@ public class StaffQueryLoopClient {
                     false,
                     false,
                     null,
-                    false);
+                    false,
+                    null);
         }
 
         public Launch(UUID turnId, UUID tenantId, UUID communityId, UUID actorId, String role,
                 String question, String modelId, long revision, String fingerprint, String catalogVersion,
                 String catalogDigest, FinanceChatService.Filters source, LocalDate asOf, boolean clarifyEnabled,
                 ConversationContext context) {
-            this(turnId, tenantId, communityId, actorId, role, question, modelId, revision, fingerprint,
-                    catalogVersion, catalogDigest, source, asOf, clarifyEnabled, clarifyEnabled, context, false);
+            this(turnId, tenantId, communityId, actorId, role, List.of(role), null, question, modelId, revision, fingerprint,
+                    catalogVersion, catalogDigest, source, asOf, clarifyEnabled, clarifyEnabled, context, false, null);
         }
 
         public Launch(UUID turnId, UUID tenantId, UUID communityId, UUID actorId, String role,
                 String question, String modelId, long revision, String fingerprint, String catalogVersion,
                 String catalogDigest, FinanceChatService.Filters source, LocalDate asOf, boolean clarifyEnabled,
                 boolean conversationMode, ConversationContext context) {
-            this(turnId, tenantId, communityId, actorId, role, question, modelId, revision, fingerprint,
-                    catalogVersion, catalogDigest, source, asOf, clarifyEnabled, conversationMode, context, false);
+            this(turnId, tenantId, communityId, actorId, role, List.of(role), null, question, modelId, revision, fingerprint,
+                    catalogVersion, catalogDigest, source, asOf, clarifyEnabled, conversationMode, context, false, null);
         }
 
         public Launch pinned(String fingerprint) {
@@ -142,6 +147,8 @@ public class StaffQueryLoopClient {
                     communityId,
                     actorId,
                     role,
+                    roles,
+                    lastToolId,
                     question,
                     modelId,
                     modelConfigRevision,
@@ -158,7 +165,7 @@ public class StaffQueryLoopClient {
         }
 
         public Launch withHistoryOptions(HistoryOptions options) {
-            return new Launch(turnId, tenantId, communityId, actorId, role, question, modelId,
+            return new Launch(turnId, tenantId, communityId, actorId, role, roles, lastToolId, question, modelId,
                     modelConfigRevision, deploymentFingerprint, catalogVersion, catalogDigest, sourceFilters,
                     asOfDate, clarifyEnabled, conversationMode, conversationContext, nativeTools, options);
         }
@@ -491,6 +498,9 @@ public class StaffQueryLoopClient {
                         .put("catalogDigest", launch.catalogDigest())
                         .put("modelCallAuditEnabled", true)
                         .put("asOfDate", launch.asOfDate().toString());
+        var rolesNode = q.putArray("roles");
+        launch.roles().forEach(rolesNode::add);
+        if (launch.lastToolId() != null) q.put("lastToolId", launch.lastToolId());
         if (launch.sourceFilters() != null) {
             var f = launch.sourceFilters();
             var node =

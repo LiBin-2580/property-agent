@@ -26,9 +26,12 @@ _SYSTEM = """你是物业工作对话的只读查询助手。每次只选一个�
 询问「这些单据」的催缴时用前一步实际查得的 billNos，只能引用实际返回的单号；截断的行不能当作全部。
 未查、无权、工具失败和成功但零条必须区分。不要重复相同的失败操作。
 已足够就用中文回答，金额与数量写阿拉伯数字；数值、单号、姓名须有成功观察依据，不能编造或承诺写操作。
-问候、致谢、身份或能力咨询以及与可查业务（财务、审计、审批）无关的问题不调用工具，直接返回 FINAL，
-用一句话礼貌说明可查询范围；不得包含任何业务数字、姓名、单号或业务结论。审计与审批均为只读概况，
-不含操作者身份与对象标识，任何批准、驳回、退回、撤回等写动作只能由人在对应管理页完成。"""
+问候、致谢、身份或能力咨询以及与可查业务（财务、审计、审批、审计异常处置、工单与客服会话概况）
+无关的问题不调用工具，直接返回 FINAL，
+用一句话礼貌说明可查询范围；不得包含任何业务数字、姓名、单号或业务结论。审计、审批与审计异常处置均为只读概况，
+不含操作者身份与对象标识；工单与会话统计不含业主姓名、房号、正文或处理人身份。
+任何批准、驳回、退回、撤回、认领、转派、关闭、重开、派单、接单、完成、接管、回复等写动作
+只能由人在对应管理页完成。"""
 _LEGACY_OUTPUT = (
     '输出恰好一个 JSON 对象，仅允许 {"action":"TOOL","tool_id":"目录ID","arguments":{...}}\n'
     '或 {"action":"FINAL","answer":"..."}。不输出推理过程、Markdown 或其它字段。'
@@ -130,7 +133,7 @@ class QueryLoopGrant:
     ) -> None:
         if issuer is not _ISSUER:
             raise ValueError("Query-loop permission requires an admitted turn")
-        tools = catalog.for_role(request.role)
+        tools = catalog.for_roles(request.effective_roles)
         if (
             not tools
             or request.catalogVersion != catalog.version
@@ -166,8 +169,10 @@ class QueryLoopGrant:
             + "\n模板 "
             + request.prompt_version
             + "\n角色："
-            + _ROLE_LABELS[request.role]
+            + "、".join(_ROLE_LABELS[role] for role in request.effective_roles)
         )
+        if request.lastToolId is not None:
+            system += "\n上一轮工具：" + request.lastToolId
         if not request.nativeTools:
             system += "\n可用工具：" + canonical([strict_load(t.specification) for t in tools])
         # Model never receives tenant, community, actor, service credentials, or internal turn IDs.

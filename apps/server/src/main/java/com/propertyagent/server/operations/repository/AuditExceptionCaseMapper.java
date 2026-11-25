@@ -57,6 +57,7 @@ public interface AuditExceptionCaseMapper {
             + "<foreach item='s' collection='statuses' open='(' separator=',' close=')'>#{s}</foreach></if>"
             + "<if test='assigneeActorId != null'> AND c.assignee_actor_id = #{assigneeActorId}</if>"
             + "<if test='unassigned'> AND c.assignee_actor_id IS NULL</if>"
+            + "<if test='excludeSecurity'> AND e.business_domain != 'SECURITY'</if>"
             + " ORDER BY c.updated_at DESC, c.id DESC LIMIT #{limit} OFFSET #{offset}"
             + "</script>")
     List<AuditExceptionCase> selectPage(@Param("tenantId") UUID tenantId,
@@ -64,22 +65,27 @@ public interface AuditExceptionCaseMapper {
                                         @Param("statuses") List<String> statuses,
                                         @Param("assigneeActorId") UUID assigneeActorId,
                                         @Param("unassigned") boolean unassigned,
+                                        @Param("excludeSecurity") boolean excludeSecurity,
                                         @Param("offset") long offset,
                                         @Param("limit") int limit);
 
     @Select("<script>"
             + "SELECT count(*) FROM audit_exception_case c "
+            + "<if test='excludeSecurity'> JOIN audit_event e ON e.tenant_id = c.tenant_id "
+            + "AND e.community_id = c.community_id AND e.id = c.source_audit_event_id</if> "
             + "WHERE c.tenant_id = #{tenantId} AND c.community_id = #{communityId}"
             + "<if test='statuses != null and statuses.size() > 0'> AND c.status IN "
             + "<foreach item='s' collection='statuses' open='(' separator=',' close=')'>#{s}</foreach></if>"
             + "<if test='assigneeActorId != null'> AND c.assignee_actor_id = #{assigneeActorId}</if>"
             + "<if test='unassigned'> AND c.assignee_actor_id IS NULL</if>"
+            + "<if test='excludeSecurity'> AND e.business_domain != 'SECURITY'</if>"
             + "</script>")
     long countPage(@Param("tenantId") UUID tenantId,
                    @Param("communityId") UUID communityId,
                    @Param("statuses") List<String> statuses,
                    @Param("assigneeActorId") UUID assigneeActorId,
-                   @Param("unassigned") boolean unassigned);
+                   @Param("unassigned") boolean unassigned,
+                   @Param("excludeSecurity") boolean excludeSecurity);
 
     /** 乐观锁更新；版本不匹配返回 0 行。 */
     @Update("UPDATE audit_exception_case SET status = #{c.status}, assignee_actor_id = #{c.assigneeActorId}, "

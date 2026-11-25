@@ -93,7 +93,7 @@ class Run:
     def limited(self, reason: str) -> str:
         prefix = reason + "，未完成的查询仍待确认。\n"
         facts = observed_facts(
-            self.observations, (t.id for t in self.catalog.for_role(self.request.role))
+            self.observations, (t.id for t in self.catalog.for_roles(self.request.effective_roles))
         )
         return prefix + facts.summarize(2000 - len(prefix))
 

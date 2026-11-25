@@ -39,7 +39,9 @@ public final class StaffQueryHistory {
             WHERE t.tenant_id=:tenant AND t.community_id=:community AND t.actor_id=:actor
               AND t.conversation_id=:conversation AND t.engine='LOOP' AND t.status='SUCCEEDED'
               AND t.created_at>statement_timestamp()-interval '30 days'
-              AND t.loop_catalog_digest=:catalog AND t.loop_role IN (:roles) AND t.model_projection IS NOT NULL
+              AND t.loop_catalog_digest=:catalog
+              AND coalesce(t.loop_roles,ARRAY[t.loop_role]) <@ string_to_array(:rolesCsv,',')
+              AND t.model_projection IS NOT NULL
               AND step.tool_id='fin.bills.unpaid_query' AND step.status='OK'
             """;
 
@@ -52,7 +54,8 @@ public final class StaffQueryHistory {
                   WHERE tenant_id=:tenant AND community_id=:community AND actor_id=:actor
                     AND turn_id=:conversation AND conversation_id=:conversation AND mode='ASK'
                     AND source_turn_id IS NULL AND engine='LOOP' AND loop_catalog_digest=:catalog
-                  AND loop_role IN (:roles) AND created_at>statement_timestamp()-interval '30 days'
+                  AND coalesce(loop_roles,ARRAY[loop_role]) <@ string_to_array(:rolesCsv,',')
+                  AND created_at>statement_timestamp()-interval '30 days'
                   AND NOT EXISTS (SELECT 1 FROM assistant_chat_conversation c
                     WHERE c.tenant_id=:tenant AND c.community_id=:community AND c.actor_id=:actor
                       AND c.conversation_id=:conversation AND c.deleted_at IS NOT NULL))
@@ -69,7 +72,8 @@ public final class StaffQueryHistory {
                   WHERE tenant_id=:tenant AND community_id=:community AND actor_id=:actor
                     AND turn_id=:conversation AND conversation_id=:conversation AND mode='ASK'
                     AND source_turn_id IS NULL AND engine='LOOP' AND loop_catalog_digest IN (:catalogs)
-                  AND loop_role IN (:roles) AND created_at>statement_timestamp()-interval '30 days'
+                  AND coalesce(loop_roles,ARRAY[loop_role]) <@ string_to_array(:rolesCsv,',')
+                  AND created_at>statement_timestamp()-interval '30 days'
                   AND NOT EXISTS (SELECT 1 FROM assistant_chat_conversation c
                     WHERE c.tenant_id=:tenant AND c.community_id=:community AND c.actor_id=:actor
                       AND c.conversation_id=:conversation AND c.deleted_at IS NOT NULL))
@@ -125,19 +129,22 @@ public final class StaffQueryHistory {
 
     public static List<TraceHint> traceHints(
             JdbcTemplate db, TenantContext scope, UUID conversation, List<String> roles, StaffToolCatalog catalog,
-            String targetRole, List<UUID> ids) {
-        if (ids.isEmpty() || roles.isEmpty()) return List.of();
+            List<String> targetRoles, List<UUID> ids) {
+        if (ids.isEmpty() || roles.isEmpty() || targetRoles.isEmpty()) return List.of();
         var hints = new NamedParameterJdbcTemplate(db).query("""
-                SELECT s.tool_id,s.status,t.loop_role FROM assistant_chat_step s
+                SELECT s.tool_id,s.status,
+                       array_to_string(coalesce(t.loop_roles,ARRAY[t.loop_role]),',')
+                  FROM assistant_chat_step s
                 JOIN assistant_finance_chat_turn t USING (tenant_id,community_id,actor_id,turn_id)
                  WHERE t.tenant_id=:tenant AND t.community_id=:community AND t.actor_id=:actor
                    AND t.conversation_id=:conversation AND t.turn_id IN (:ids)
                    AND t.engine='LOOP' AND t.status='SUCCEEDED' AND t.loop_catalog_digest=:catalog
-                   AND t.loop_role IN (:roles) AND t.created_at>statement_timestamp()-interval '30 days'
+                   AND coalesce(t.loop_roles,ARRAY[t.loop_role]) <@ string_to_array(:rolesCsv,',')
+                   AND t.created_at>statement_timestamp()-interval '30 days'
                  ORDER BY t.created_at DESC,t.turn_id DESC,s.step_no DESC
                 """, parameters(scope, conversation, roles, catalog.digest()).addValue("ids", ids),
-                (rs, index) -> catalog.permits(rs.getString(3), rs.getString(1))
-                        && catalog.permits(targetRole, rs.getString(1))
+                (rs, index) -> catalog.permitsAny(parseRoles(rs.getString(3)), rs.getString(1))
+                        && catalog.permitsAny(targetRoles, rs.getString(1))
                         ? new TraceHint(rs.getString(1), rs.getString(2)) : null);
         var recent = new java.util.ArrayList<>(hints.stream().filter(Objects::nonNull).limit(6).toList());
         java.util.Collections.reverse(recent);
@@ -188,6 +195,12 @@ public final class StaffQueryHistory {
             TenantContext scope, UUID conversation, List<String> roles, String catalog) {
         return new MapSqlParameterSource("tenant", scope.tenantId())
                 .addValue("community", scope.communityId()).addValue("actor", scope.operatorId())
-                .addValue("conversation", conversation).addValue("roles", roles).addValue("catalog", catalog);
+                .addValue("conversation", conversation)
+                .addValue("rolesCsv", String.join(",", roles)).addValue("catalog", catalog);
+    }
+
+    private static List<String> parseRoles(String csv) {
+        if (csv == null || csv.isBlank()) return List.of();
+        return java.util.Arrays.stream(csv.split(",")).filter(s -> !s.isBlank()).toList();
     }
 }

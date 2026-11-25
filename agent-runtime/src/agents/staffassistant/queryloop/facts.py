@@ -11,6 +11,9 @@ NAMES = {
     "fin.collection.tasks": "催缴任务",
     "ops.audit.query": "审计概况",
     "ops.approval.query": "审批概况",
+    "ops.audit_exception.query": "审计异常处置",
+    "wo.work_order.overview": "工单概况",
+    "cs.conversation.overview": "会话统计",
 }
 _STATUSES = {"ACTIVE": "进行中", "PAUSED": "已暂停", "COMPLETED": "已完成", "CANCELLED": "已取消"}
 _LIMIT = 2000
@@ -170,6 +173,80 @@ def observed_facts(observations: Iterable[Observation], available: Iterable[str]
                     )
                     if value:
                         details.append(f"第{o.step.stepNo}步明细：{value}。")
+        elif key == "ops.audit_exception.query":
+            headers.append(
+                f"第{o.step.stepNo}步 · 审计异常处置：本次筛选共 {o.rows} 条（不含安全域异常件）。"
+            )
+            for row in rows:
+                if isinstance(row, dict):
+                    value = _fields(
+                        row,
+                        (
+                            ("status", "状态 ", ""),
+                            ("assigneeState", "归属 ", ""),
+                            ("sourceBusinessDomain", "业务域 ", ""),
+                            ("sourceAction", "动作 ", ""),
+                            ("sourceResult", "结果 ", ""),
+                            ("resolution", "结论 ", ""),
+                            ("updatedAt", "更新时间 ", ""),
+                        ),
+                    )
+                    if value:
+                        details.append(f"第{o.step.stepNo}步明细：{value}。")
+        elif key == "wo.work_order.overview":
+            totals = _fields(
+                data,
+                (
+                    ("total", "工单 ", " 条"),
+                    ("overdueCount", "逾期 ", " 条"),
+                    ("incompleteTimeFactCount", "时间事实不完整 ", " 条"),
+                ),
+            )
+            headers.append(
+                f"第{o.step.stepNo}步 · 工单概况：{totals or '没有可核对的汇总字段'}。"
+            )
+            for row in rows:
+                if isinstance(row, dict):
+                    value = _fields(
+                        row,
+                        (
+                            ("workOrderNo", "工单 ", ""),
+                            ("category", "分类 ", ""),
+                            ("status", "状态 ", ""),
+                            ("riskLevel", "风险 ", ""),
+                            ("assignmentState", "派单 ", ""),
+                            ("expectedCompletionAt", "预计完成 ", ""),
+                            ("createdAt", "创建 ", ""),
+                        ),
+                    )
+                    if value:
+                        details.append(f"第{o.step.stepNo}步明细：{value}。")
+        elif key == "cs.conversation.overview":
+            totals = _fields(
+                data,
+                (
+                    ("statDate", "统计日 ", ""),
+                    ("totalCount", "会话 ", " 个"),
+                    ("openCount", "未解决 ", " 个"),
+                    ("humanTakeoverCount", "人工接管 ", " 个"),
+                    ("resolvedCount", "已解决 ", " 个"),
+                    ("unansweredCount", "未回复 ", " 个"),
+                    ("firstResponseMedianSeconds", "首响中位数 ", " 秒"),
+                    ("firstResponseSampleCount", "样本 ", " 个"),
+                ),
+            )
+            headers.append(
+                f"第{o.step.stepNo}步 · 会话统计：{totals or '没有可核对的汇总字段'}。"
+            )
+            sources = data.get("sourceCounts")
+            if isinstance(sources, dict):
+                parts = [
+                    f"{name} {value}"
+                    for name, value in sources.items()
+                    if type(value) is int and value >= 0
+                ]
+                if parts:
+                    details.append(f"第{o.step.stepNo}步来源：{'，'.join(parts)}。")
         if (projection.get("truncated") or data.get("truncated")) and (
             key != "fin.bills.collection_summary"
         ):
