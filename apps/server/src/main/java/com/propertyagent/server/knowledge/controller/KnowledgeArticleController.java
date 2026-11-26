@@ -2,8 +2,9 @@ package com.propertyagent.server.knowledge.controller;
 
 import com.propertyagent.server.knowledge.application.KnowledgeArticleApplicationService;
 import com.propertyagent.server.knowledge.application.KnowledgeComparisonService;
-import com.propertyagent.server.knowledge.application.DocumentImportOutcome;
 import com.propertyagent.server.knowledge.application.KnowledgeDocumentImportApplicationService;
+import com.propertyagent.server.knowledge.application.SourceWorkflowOutcome;
+import com.propertyagent.server.knowledge.dto.KnowledgeDocumentImportResponse;
 import com.propertyagent.server.knowledge.dto.KnowledgeArticleCreateRequest;
 import com.propertyagent.server.knowledge.dto.KnowledgeArticlePage;
 import com.propertyagent.server.knowledge.dto.KnowledgeArticleResponse;
@@ -17,7 +18,6 @@ import com.propertyagent.server.shared.RequestScopeGuard;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.CacheControl;
-import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -84,21 +84,15 @@ public class KnowledgeArticleController {
             @RequestParam("title") String title,
             @RequestParam(value = "category", required = false) String category,
             @RequestHeader("Idempotency-Key") String idempotencyKey) {
-        DocumentImportOutcome outcome = documentImportService.importDocument(file, title, category, idempotencyKey);
+        SourceWorkflowOutcome<KnowledgeDocumentImportResponse> outcome =
+                documentImportService.importDocument(file, title, category, idempotencyKey);
         boolean replayed = outcome.replayed();
         if (outcome.success() != null) {
             return ResponseEntity.status(HttpStatus.CREATED)
                     .header("Idempotency-Replayed", Boolean.toString(replayed))
                     .body(outcome.success());
         }
-        var failure = outcome.failure();
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(failure.status(), failure.detail());
-        problem.setType(java.net.URI.create("urn:problem:" + failure.code().toLowerCase(java.util.Locale.ROOT)));
-        problem.setTitle(failure.code());
-        problem.setProperty("code", failure.code());
-        return ResponseEntity.status(failure.status())
-                .header("Idempotency-Replayed", Boolean.toString(replayed))
-                .body(problem);
+        return KnowledgeUploadProblemResponses.failure(outcome);
     }
 
     /**

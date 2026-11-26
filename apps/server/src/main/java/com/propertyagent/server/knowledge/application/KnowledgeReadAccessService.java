@@ -69,6 +69,15 @@ public class KnowledgeReadAccessService {
         return new ReadAccess(context, roles.contains("ROLE-001"), Set.copyOf(roles));
     }
 
+    /** ROLE-001 专属操作的库内活角色复核；不同入口可提供各自的安全文案。 */
+    public ReadAccess requireManager(String forbiddenDetail) {
+        ReadAccess access = resolve();
+        if (!access.manager()) {
+            throw new BusinessException("FORBIDDEN", HttpStatus.FORBIDDEN, forbiddenDetail);
+        }
+        return access;
+    }
+
     /** 详情/制度对照的可见性判定（受众来自数据库，角色来自库内活角色）。 */
     public boolean canView(ReadAccess access, List<KnowledgeAudienceRule> audiences) {
         if (access.manager()) {

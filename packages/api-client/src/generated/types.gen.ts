@@ -13954,9 +13954,25 @@ export type CurateKnowledgeChunkData = {
 
 export type CurateKnowledgeChunkErrors = {
     /**
-     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     * 服务签名无效
      */
-    503: ProblemDetails;
+    401: StaffRuntimeAuthError;
+    /**
+     * 调用方不是受信任的 java-api
+     */
+    403: StaffRuntimeError;
+    /**
+     * 请求字段未通过校验
+     */
+    422: StaffRuntimeValidationError;
+    /**
+     * 模型输出不符合 knowledge-wiki-draft-v1，未降级写入
+     */
+    502: StaffRuntimeError;
+    /**
+     * 模型、依赖或出站许可不可用，详见安全错误码
+     */
+    503: StaffRuntimeError;
 };
 
 export type CurateKnowledgeChunkError = CurateKnowledgeChunkErrors[keyof CurateKnowledgeChunkErrors];

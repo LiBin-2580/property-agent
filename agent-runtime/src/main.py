@@ -48,6 +48,7 @@ from model_gateway.readiness import (
     build_model_readiness,
 )
 from model_gateway.settings import ModelGatewaySettings
+from runtime.knowledge_curation import router as knowledge_curation_router
 from runtime.routes import router as runtime_router
 from runtime.service import RuntimeService
 from runtime.staff_dispatch_advice import router as staff_advice_router
@@ -262,6 +263,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     # 存入 app.state 供路由 Depends 注入
     app.state.model_gateway = model_gateway
+    # P018 策展端点需要直接访问独立故障域与 per-call http_timeout 的客户端。
+    app.state.model_gateway_client = legacy_gateway
     app.state.tool_client = tool_client
     app.state.tool_registry = tool_registry
     app.state.checkpoint_manager = checkpoint_manager
@@ -359,6 +362,9 @@ def create_app(auth_verifier: ServiceAuthVerifier | None = None) -> FastAPI:
 
     # 所有 Runtime 端点先验签，再进入存储就绪与业务校验；共用 Nonce 去重。
     app.include_router(runtime_router, dependencies=[Depends(require_service_auth(verifier))])
+    app.include_router(
+        knowledge_curation_router, dependencies=[Depends(require_service_auth(verifier))]
+    )
     app.include_router(staff_check_router, dependencies=[Depends(require_service_auth(verifier))])
     app.include_router(staff_advice_router, dependencies=[Depends(require_service_auth(verifier))])
     app.include_router(

@@ -61,6 +61,7 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -140,6 +141,8 @@ class KnowledgeDocumentImportIntegrationTest {
         seed.update("DELETE FROM knowledge_citation");
         seed.update("DELETE FROM knowledge_section");
         seed.update("DELETE FROM knowledge_article_audience");
+        seed.update("DELETE FROM knowledge_article_source_link");
+        seed.update("DELETE FROM knowledge_source_document");
         seed.update("DELETE FROM knowledge_article_source");
         seed.update("DELETE FROM knowledge_import_credential");
         seed.update("DELETE FROM knowledge_article_event");
@@ -169,14 +172,20 @@ class KnowledgeDocumentImportIntegrationTest {
         assertEquals("false", first.getResponse().getHeader("Idempotency-Replayed"));
 
         UUID articleId = UUID.fromString(response.get("articleId").asText());
-        var sources = seed.queryForList("SELECT import_claim_token, object_key, file_sha256, file_size_bytes "
-                        + "FROM knowledge_article_source WHERE article_id = ?", articleId);
+        var sources = seed.queryForList("SELECT d.import_claim_token, d.object_key, d.file_sha256, "
+                        + "d.file_size_bytes, d.extracted_text FROM knowledge_source_document d "
+                        + "JOIN knowledge_article_source_link l ON l.tenant_id = d.tenant_id "
+                        + "AND l.community_id = d.community_id AND l.source_document_id = d.id "
+                        + "WHERE l.article_id = ?", articleId);
         assertEquals(1, sources.size());
         assertNotNull(sources.get(0).get("import_claim_token"));
         assertEquals((long) pdf.length, ((Number) sources.get(0).get("file_size_bytes")).longValue());
+        assertTrue(((String) sources.get(0).get("extracted_text")).contains("SAFE_IMPORT_BODY_SENTINEL"));
         String objectKey = (String) sources.get(0).get("object_key");
         MinioClient client = minio();
         client.statObject(StatObjectArgs.builder().bucket("knowledge-import-test").object(objectKey).build());
+        // V30 旧表冻结：新导入只写 knowledge_source_document + 1:N 链接。
+        assertEquals(0, seed.queryForObject("SELECT count(*) FROM knowledge_article_source", Integer.class));
 
         String audit = seed.queryForObject("SELECT context::text FROM audit_event WHERE object_id = ? "
                 + "AND action = 'KNOWLEDGE_DOCUMENT_IMPORTED'", String.class, articleId);
@@ -242,7 +251,7 @@ class KnowledgeDocumentImportIntegrationTest {
         try (Connection connection = DriverManagerDataSourceBuilder.applicationConnection(POSTGRES.getJdbcUrl());
              PreparedStatement setTenant = connection.prepareStatement("SELECT set_config('app.tenant_id', ?, true)");
              PreparedStatement setCommunity = connection.prepareStatement("SELECT set_config('app.community_id', ?, true)");
-             PreparedStatement query = connection.prepareStatement("SELECT count(*) FROM knowledge_article_source "
+             PreparedStatement query = connection.prepareStatement("SELECT count(*) FROM knowledge_article_source_link "
                      + "WHERE article_id = ?")) {
             connection.setAutoCommit(false);
             setTenant.setString(1, TENANT); setTenant.execute();
@@ -264,8 +273,10 @@ class KnowledgeDocumentImportIntegrationTest {
         MvcResult first = upload(admin, "expiry-key", "到期重领", "first.pdf", content)
                 .andExpect(status().isCreated()).andReturn();
         UUID firstArticle = UUID.fromString(body(first).get("articleId").asText());
-        String firstObject = seed.queryForObject("SELECT object_key FROM knowledge_article_source WHERE article_id = ?",
-                String.class, firstArticle);
+        String firstObject = seed.queryForObject("SELECT d.object_key FROM knowledge_source_document d "
+                + "JOIN knowledge_article_source_link l ON l.tenant_id = d.tenant_id "
+                + "AND l.community_id = d.community_id AND l.source_document_id = d.id "
+                + "WHERE l.article_id = ?", String.class, firstArticle);
         String physicalKey = physicalKey(adminUser, "expiry-key");
         seed.update("UPDATE knowledge_import_credential SET expires_at = clock_timestamp() - INTERVAL '1 second' "
                 + "WHERE tenant_id = ? AND idem_key = ?", UUID.fromString(TENANT), physicalKey);
@@ -274,8 +285,10 @@ class KnowledgeDocumentImportIntegrationTest {
                 .andExpect(status().isCreated()).andReturn();
         assertEquals("false", reclaimed.getResponse().getHeader("Idempotency-Replayed"));
         UUID secondArticle = UUID.fromString(body(reclaimed).get("articleId").asText());
-        String secondObject = seed.queryForObject("SELECT object_key FROM knowledge_article_source WHERE article_id = ?",
-                String.class, secondArticle);
+        String secondObject = seed.queryForObject("SELECT d.object_key FROM knowledge_source_document d "
+                + "JOIN knowledge_article_source_link l ON l.tenant_id = d.tenant_id "
+                + "AND l.community_id = d.community_id AND l.source_document_id = d.id "
+                + "WHERE l.article_id = ?", String.class, secondArticle);
         assertFalse(firstObject.equals(secondObject));
         assertEquals(2, seed.queryForObject("SELECT count(*) FROM knowledge_article", Integer.class));
     }
@@ -286,7 +299,10 @@ class KnowledgeDocumentImportIntegrationTest {
         MvcResult created = upload(admin, "source-visibility-key", "来源可见性", "source.pdf", content)
                 .andExpect(status().isCreated()).andReturn();
         UUID articleId = UUID.fromString(body(created).get("articleId").asText());
-        seed.update("DELETE FROM knowledge_article_source WHERE article_id = ?", articleId);
+        UUID sourceDocumentId = seed.queryForObject("SELECT source_document_id "
+                + "FROM knowledge_article_source_link WHERE article_id = ?", UUID.class, articleId);
+        seed.update("DELETE FROM knowledge_article_source_link WHERE article_id = ?", articleId);
+        seed.update("DELETE FROM knowledge_source_document WHERE id = ?", sourceDocumentId);
 
         MvcResult replay = upload(admin, "source-visibility-key", "来源可见性", "renamed.pdf", content)
                 .andExpect(status().isNotFound()).andReturn();
@@ -299,12 +315,13 @@ class KnowledgeDocumentImportIntegrationTest {
     @Test
     void sourceFailureRollsBackArticleAuditAndCredentialCompletionWithoutDeletingObject() throws Exception {
         int articlesBefore = seed.queryForObject("SELECT count(*) FROM knowledge_article", Integer.class);
-        int sourcesBefore = seed.queryForObject("SELECT count(*) FROM knowledge_article_source", Integer.class);
+        int sourcesBefore = seed.queryForObject("SELECT count(*) FROM knowledge_source_document", Integer.class);
+        int linksBefore = seed.queryForObject("SELECT count(*) FROM knowledge_article_source_link", Integer.class);
         int auditsBefore = seed.queryForObject("SELECT count(*) FROM audit_event "
                 + "WHERE action = 'KNOWLEDGE_DOCUMENT_IMPORTED'", Integer.class);
         seed.execute("CREATE OR REPLACE FUNCTION test_fail_import_source() RETURNS trigger "
                 + "LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected source failure'; END $$");
-        seed.execute("CREATE TRIGGER test_fail_import_source BEFORE INSERT ON knowledge_article_source "
+        seed.execute("CREATE TRIGGER test_fail_import_source BEFORE INSERT ON knowledge_source_document "
                 + "FOR EACH ROW EXECUTE FUNCTION test_fail_import_source()");
         byte[] content = pdf("ROLLBACK_SENTINEL");
         String physicalKey = physicalKey(adminUser, "rollback-key");
@@ -313,11 +330,12 @@ class KnowledgeDocumentImportIntegrationTest {
                     .andExpect(status().isConflict()).andReturn();
             assertTrue(failed.getResponse().getContentAsString().contains("IMPORT_RECOVERING"));
         } finally {
-            seed.execute("DROP TRIGGER IF EXISTS test_fail_import_source ON knowledge_article_source");
+            seed.execute("DROP TRIGGER IF EXISTS test_fail_import_source ON knowledge_source_document");
             seed.execute("DROP FUNCTION IF EXISTS test_fail_import_source()");
         }
         assertEquals(articlesBefore, seed.queryForObject("SELECT count(*) FROM knowledge_article", Integer.class));
-        assertEquals(sourcesBefore, seed.queryForObject("SELECT count(*) FROM knowledge_article_source", Integer.class));
+        assertEquals(sourcesBefore, seed.queryForObject("SELECT count(*) FROM knowledge_source_document", Integer.class));
+        assertEquals(linksBefore, seed.queryForObject("SELECT count(*) FROM knowledge_article_source_link", Integer.class));
         assertEquals(auditsBefore, seed.queryForObject("SELECT count(*) FROM audit_event "
                 + "WHERE action = 'KNOWLEDGE_DOCUMENT_IMPORTED'", Integer.class));
         var credential = seed.queryForMap("SELECT status, object_pending, object_key FROM knowledge_import_credential "
@@ -394,24 +412,29 @@ class KnowledgeDocumentImportIntegrationTest {
                 .andExpect(status().isCreated()).andReturn();
         UUID articleId = UUID.fromString(body(created).get("articleId").asText());
         String physicalKey = physicalKey(adminUser, "retention-key");
-        var source = seed.queryForMap("SELECT id, object_key FROM knowledge_article_source WHERE article_id = ?",
-                articleId);
+        var source = seed.queryForMap("SELECT d.id, d.object_key, d.extracted_text "
+                + "FROM knowledge_source_document d JOIN knowledge_article_source_link l "
+                + "ON l.tenant_id = d.tenant_id AND l.community_id = d.community_id "
+                + "AND l.source_document_id = d.id WHERE l.article_id = ?", articleId);
         UUID sourceId = (UUID) source.get("id");
         String objectKey = (String) source.get("object_key");
+        assertNotNull(source.get("extracted_text"));
 
         seed.update("UPDATE knowledge_import_credential SET expires_at = clock_timestamp() - INTERVAL '1 second' "
                 + "WHERE tenant_id = ? AND idem_key = ?", UUID.fromString(TENANT), physicalKey);
         runMaintenance();
         assertEquals(0, seed.queryForObject("SELECT count(*) FROM knowledge_import_credential "
                 + "WHERE tenant_id = ? AND idem_key = ?", Integer.class, UUID.fromString(TENANT), physicalKey));
-        assertEquals("PENDING", seed.queryForObject("SELECT cleanup_status FROM knowledge_article_source "
+        assertEquals("PENDING", seed.queryForObject("SELECT cleanup_status FROM knowledge_source_document "
                 + "WHERE id = ?", String.class, sourceId));
         assertTrue(objectExists(objectKey));
 
-        seed.update("UPDATE knowledge_article_source SET original_expires_at = clock_timestamp() - INTERVAL '1 second' "
+        seed.update("UPDATE knowledge_source_document SET original_expires_at = clock_timestamp() - INTERVAL '1 second' "
                 + "WHERE id = ?", sourceId);
         runMaintenance();
-        assertEquals("DELETED", seed.queryForObject("SELECT cleanup_status FROM knowledge_article_source "
+        assertEquals("DELETED", seed.queryForObject("SELECT cleanup_status FROM knowledge_source_document "
+                + "WHERE id = ?", String.class, sourceId));
+        assertNull(seed.queryForObject("SELECT extracted_text FROM knowledge_source_document "
                 + "WHERE id = ?", String.class, sourceId));
         assertObjectMissing(objectKey);
     }

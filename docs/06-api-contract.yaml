@@ -1,7 +1,7 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.92
+  version: 1.1.93
   owner: 李彬
   reviewers:
     - 曾旭辉
@@ -61,7 +61,7 @@ x-p017-t041-phase1-design:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.92
+  version: 1.1.93
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -7184,7 +7184,36 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KnowledgeCurateChunkResponse'
-        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
+        '401':
+          description: 服务签名无效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRuntimeAuthError'
+        '403':
+          description: 调用方不是受信任的 java-api
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRuntimeError'
+        '422':
+          description: 请求字段未通过校验
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRuntimeValidationError'
+        '502':
+          description: 模型输出不符合 knowledge-wiki-draft-v1，未降级写入
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRuntimeError'
+        '503':
+          description: 模型、依赖或出站许可不可用，详见安全错误码
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRuntimeError'
   /internal/runtime/ops/snapshot:
     post:
       operationId: readRuntimeOperationsSnapshot
@@ -12387,3 +12416,6 @@ x-revisions:
   - 版本: 1.1.92
     日期: 2026-11-26
     内容: P018 Phase 1 Ticket 02 契约收口——下线旧 /internal/agent-tools/knowledge-search（ToolWhitelist 与控制器同步移除，消除跨受众旁路）；Wiki 目录 pageType 允许为空以兼容未标注类型的存量已发布页。
+  - 版本: 1.1.93
+    日期: 2026-11-26
+    内容: P018 Phase 1 Ticket 04 契约对齐——curate-chunk 补 401/403/422/502/503 错误响应与统一安全错误体，与模型输出不合规即报错的实现一致。
