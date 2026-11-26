@@ -1266,7 +1266,10 @@ export type WikiIndexRequest = {
 export type WikiIndexPageItem = {
     pageId: string;
     title: string;
-    pageType: KnowledgePageType;
+    /**
+     * 存量页可能未标注类型；null 表示未分类页面类型，不影响受众与发布态。
+     */
+    pageType: KnowledgePageType | null;
     category?: string | null;
     summary: string;
     aliases: Array<string>;
@@ -3513,20 +3516,6 @@ export type AgentBillSummary = {
     paidAmount: Money;
     dueDate: string;
     status: BillStatus;
-};
-
-export type KnowledgeSearchRequest = {
-    query: string;
-    limit?: number;
-};
-
-export type KnowledgeSearchResponse = {
-    items: Array<{
-        articleId: string;
-        title: string;
-        snippet: string;
-        score?: number;
-    }>;
 };
 
 export type AgentReplyRequest = {
@@ -13439,37 +13428,6 @@ export type AgentQueryContextResponses = {
 };
 
 export type AgentQueryContextResponse = AgentQueryContextResponses[keyof AgentQueryContextResponses];
-
-export type AgentKnowledgeSearchData = {
-    body: KnowledgeSearchRequest;
-    headers: {
-        /**
-         * Agent Run 唯一标识，用于审计与幂等关联
-         */
-        'X-Agent-Run-Id': string;
-    };
-    path?: never;
-    query?: never;
-    url: '/internal/agent-tools/knowledge-search';
-};
-
-export type AgentKnowledgeSearchErrors = {
-    /**
-     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
-     */
-    503: ProblemDetails;
-};
-
-export type AgentKnowledgeSearchError = AgentKnowledgeSearchErrors[keyof AgentKnowledgeSearchErrors];
-
-export type AgentKnowledgeSearchResponses = {
-    /**
-     * 检索结果
-     */
-    200: KnowledgeSearchResponse;
-};
-
-export type AgentKnowledgeSearchResponse = AgentKnowledgeSearchResponses[keyof AgentKnowledgeSearchResponses];
 
 export type AgentReadWikiIndexData = {
     body: WikiIndexRequest;

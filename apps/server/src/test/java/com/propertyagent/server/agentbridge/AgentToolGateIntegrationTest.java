@@ -186,12 +186,18 @@ class AgentToolGateIntegrationTest {
     }
 
     @Test
-    void whitelist_knowledgeSearch_registered() {
-        assertTrue(toolWhitelist.isRegistered("knowledge-search"));
-        ToolWhitelist.ToolSpec spec = toolWhitelist.get("knowledge-search").orElse(null);
-        assertNotNull(spec);
-        assertEquals("L1", spec.riskLevel());
-        assertEquals(false, spec.writable());
+    void whitelist_wikiTools_registeredForCustomerServiceOnly() {
+        assertFalse(toolWhitelist.isRegistered("knowledge-search"), "旧 knowledge-search 已下线");
+        ToolWhitelist.ToolSpec indexSpec = toolWhitelist.get("wiki-index").orElse(null);
+        assertNotNull(indexSpec);
+        assertEquals("L1", indexSpec.riskLevel());
+        assertEquals(false, indexSpec.writable());
+        assertEquals(java.util.Set.of("CUSTOMER_SERVICE"), indexSpec.allowedAgentTypes());
+        ToolWhitelist.ToolSpec readSpec = toolWhitelist.get("wiki-read-pages").orElse(null);
+        assertNotNull(readSpec);
+        assertEquals("L1", readSpec.riskLevel());
+        assertEquals(false, readSpec.writable());
+        assertEquals(java.util.Set.of("CUSTOMER_SERVICE"), readSpec.allowedAgentTypes());
     }
 
     @Test

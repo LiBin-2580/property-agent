@@ -1,6 +1,7 @@
 package com.propertyagent.server.customerservice.api;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -30,12 +31,25 @@ public interface AgentMessageService {
                         String idempotencyKey);
 
     /**
+     * 读取 Run 绑定对话中的业主原消息正文（知识缺口脱敏样本来源）。
+     *
+     * <p>只返回 {@code senderType=OWNER} 的消息；消息不存在、跨双域或非业主消息返回空，
+     * 由调用方决定降级方式。</p>
+     */
+    Optional<String> findOwnerMessageContent(UUID tenantId, UUID communityId,
+                                             UUID conversationId, UUID messageId);
+
+    /**
      * Agent 来源引用（API 层 DTO）。
      */
     record AgentReplySource(
             String reference,
             String title,
-            String snippet
+            String snippet,
+            UUID versionId,
+            UUID sectionId,
+            String anchor,
+            List<String> headingPath
     ) {
     }
 

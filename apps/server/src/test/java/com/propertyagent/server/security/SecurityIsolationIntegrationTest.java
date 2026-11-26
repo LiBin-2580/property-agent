@@ -40,6 +40,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import com.propertyagent.server.shared.ServiceAuthSigner;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -958,11 +959,18 @@ class SecurityIsolationIntegrationTest {
                 "{\"conversationId\":\"" + CONV_A_ID + "\"}", AGENT_RUN_B_ID,
                 "query-context(Tenant A via Tenant B run)");
 
-        // knowledge-search：返回 200（RLS 过滤后空集，不泄露 Tenant A 知识库条目）
+        // wiki-index：返回 200（RLS 过滤后只含 Tenant B 自己的目录，不泄露 Tenant A 知识页）
         MockHttpServletResponse ksResponse = performToolRequest("POST",
-                "/internal/agent-tools/knowledge-search",
-                "{\"query\":\"测试\",\"limit\":5}", AGENT_RUN_B_ID);
-        assertEquals(200, ksResponse.getStatus(), "knowledge-search(Tenant B) 应返回 200（空集）");
+                "/internal/agent-tools/wiki-index",
+                "{\"mode\":\"FLAT\"}", AGENT_RUN_B_ID);
+        assertEquals(200, ksResponse.getStatus(), "wiki-index(Tenant B) 应返回 200");
+        JsonNode wikiIndex = readJson(ksResponse);
+        assertEquals(1, wikiIndex.path("totalPages").asInt(),
+                "wiki-index(Tenant B) 只应看到本租户目录");
+        for (JsonNode page : wikiIndex.path("pages")) {
+            assertFalse(ARTICLE_A_ID.equals(page.path("pageId").asText()),
+                    "wiki-index(Tenant B) 不得看到 Tenant A 的知识页");
+        }
 
         // reply-message / create-work-item：参数校验或幂等键依赖更复杂，
         // 跨 Tenant 隔离已由 query-context 验证（Tenant 从 agent_run 可信记录建立）。

@@ -68,6 +68,29 @@ public class AgentRunHandoffService {
         }
     }
 
+    /**
+     * 已验证的 Run 源消息 ID（知识缺口样本来源）。
+     *
+     * <p>先复核 {@code payload.conversationId} 与请求对话一致，再返回
+     * {@code payload.messageId}；缺字段时按载荷不可用处理，绝不猜测。</p>
+     */
+    @Transactional(readOnly = true)
+    public UUID sourceMessageId(ToolContext context, UUID conversationId) {
+        assertConversationSourceBinding(context, conversationId);
+        Map<String, Object> payload = parsePayload(requireRun(context).getPayload());
+        Object messageId = payload.get("messageId");
+        if (messageId == null) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
+                    "原始 Agent Run 载荷缺少源消息");
+        }
+        try {
+            return UUID.fromString(messageId.toString());
+        } catch (IllegalArgumentException failure) {
+            throw new BusinessException("STATE_CONFLICT", HttpStatus.CONFLICT,
+                    "原始 Agent Run 载荷的源消息无效");
+        }
+    }
+
     private AgentRun requireSourceBinding(ToolContext context, UUID conversationId, UUID messageId) {
         AgentRun run = requireRun(context);
         Map<String, Object> payload = parsePayload(run.getPayload());

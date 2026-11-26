@@ -4,6 +4,8 @@ import com.propertyagent.server.agentbridge.application.AgentRunContextResolver;
 import com.propertyagent.server.agentbridge.application.AgentRunHandoffService;
 import com.propertyagent.server.agentbridge.application.AuditTarget;
 import com.propertyagent.server.agentbridge.application.ControlGate;
+import com.propertyagent.server.agentbridge.application.KnowledgeEvidenceGate;
+import com.propertyagent.server.agentbridge.application.KnowledgeGapRecorder;
 import com.propertyagent.server.agentbridge.application.ToolContext;
 import com.propertyagent.server.agentbridge.application.ToolPipeline;
 import com.propertyagent.server.agentbridge.application.ToolWhitelist;
@@ -14,7 +16,7 @@ import com.propertyagent.server.customerservice.api.AgentMessageService;
 import com.propertyagent.server.customerservice.api.ConversationContextQueryService;
 import com.propertyagent.server.customerservice.api.ConversationProcessingStateUpdater;
 import com.propertyagent.server.identity.api.RepairerQueryService;
-import com.propertyagent.server.knowledge.api.KnowledgeSearchService;
+import com.propertyagent.server.knowledge.api.KnowledgeWikiService;
 import com.propertyagent.server.knowledge.api.WikiScope;
 import com.propertyagent.server.operations.api.AuditEventService;
 import com.propertyagent.server.operations.api.WorkItemService;
@@ -24,10 +26,12 @@ import com.propertyagent.server.workorder.api.WorkOrderApprovalCoordinationPort;
 import com.propertyagent.server.workorder.api.WorkOrderAssignmentPayload;
 import com.propertyagent.server.workorder.api.WorkOrderQueryService;
 import com.propertyagent.server.workorder.domain.WorkOrderAssignment;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -50,7 +54,8 @@ import java.util.UUID;
 /**
  * Agent 工具端点（x-internal + serviceAuth，X-Agent-Run-Id 必填）。
  *
- * <p>M4 阶段 4 个工具：query-context/knowledge-search/reply-message/create-work-item；
+ * <p>M4 工具：query-context/reply-message/create-work-item；P018 以
+ * wiki-index/wiki-read-pages（仅 CUSTOMER_SERVICE）替代已下线的 knowledge-search；
  * M5 新增维修 Agent 工具：query-work-order-context/classify-work-order/auto-assign-work-order/request-approval；
  * M7 新增财务追缴 Agent 工具：record-payment-promise/pause-collection-dispute/suggest-collection-recovery/send-reminder。</p>
  */
@@ -66,7 +71,9 @@ public class AgentToolController {
     private final AgentRunHandoffService handoffService;
     private final ToolPipeline toolPipeline;
     private final ConversationContextQueryService conversationContextQueryService;
-    private final KnowledgeSearchService knowledgeSearchService;
+    private final KnowledgeWikiService knowledgeWikiService;
+    private final KnowledgeEvidenceGate knowledgeEvidenceGate;
+    private final KnowledgeGapRecorder knowledgeGapRecorder;
     private final BillSummaryQueryService billSummaryQueryService;
     private final WorkItemService workItemService;
     private final AgentMessageService agentMessageService;
@@ -83,7 +90,9 @@ public class AgentToolController {
                                AgentRunHandoffService handoffService,
                                ToolPipeline toolPipeline,
                                ConversationContextQueryService conversationContextQueryService,
-                               KnowledgeSearchService knowledgeSearchService,
+                               KnowledgeWikiService knowledgeWikiService,
+                               KnowledgeEvidenceGate knowledgeEvidenceGate,
+                               KnowledgeGapRecorder knowledgeGapRecorder,
                                BillSummaryQueryService billSummaryQueryService,
                                WorkItemService workItemService,
                                AgentMessageService agentMessageService,
@@ -99,7 +108,9 @@ public class AgentToolController {
         this.handoffService = handoffService;
         this.toolPipeline = toolPipeline;
         this.conversationContextQueryService = conversationContextQueryService;
-        this.knowledgeSearchService = knowledgeSearchService;
+        this.knowledgeWikiService = knowledgeWikiService;
+        this.knowledgeEvidenceGate = knowledgeEvidenceGate;
+        this.knowledgeGapRecorder = knowledgeGapRecorder;
         this.billSummaryQueryService = billSummaryQueryService;
         this.workItemService = workItemService;
         this.agentMessageService = agentMessageService;
@@ -180,44 +191,118 @@ public class AgentToolController {
     }
 
     /**
-     * knowledge-search（L1 只读）：知识库检索。
+     * wiki-index（L1 只读）：读取当前 {@link WikiScope} 的紧凑 Wiki 目录（P018 §5.2）。
      *
-     * <p>P018 §5.1：可信范围只由服务端从 agent_run 记录推导的 {@link ToolContext} 构造，
-     * 请求体只承载 query/limit，绝不携带 Tenant/Community/受众/角色。</p>
+     * <p>请求体只允许 {@code mode/category}；受众、租户与状态一律由服务端从 agent_run
+     * 推导，出现任何额外字段即拒绝（防止越过 WikiScope 的旁路）。</p>
      */
-    @PostMapping("/knowledge-search")
-    public Map<String, Object> agentKnowledgeSearch(
+    @PostMapping("/wiki-index")
+    public Map<String, Object> agentWikiIndex(
             @RequestHeader("X-Agent-Run-Id") String agentRunIdHeader,
-            @RequestBody KnowledgeSearchRequest request) {
+            @RequestBody Map<String, Object> body) {
 
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
+        WikiIndexRequest request = WikiIndexRequest.fromBody(body);
 
-        return (Map<String, Object>) toolPipeline.run(ctx, "knowledge-search", request, () -> {
-            // 客服 Agent（AGENT-001）只可见 OWNER 受众，scope 不来自请求体。
-            List<KnowledgeSearchService.KnowledgeSearchResult> results =
-                    knowledgeSearchService.searchPublished(
-                            WikiScope.customerService(ctx.tenantId(), ctx.communityId()),
-                            request.query(), request.limit());
-
-            List<Map<String, Object>> items = results.stream()
-                    .map(r -> {
-                        Map<String, Object> item = new HashMap<>();
-                        item.put("articleId", r.articleId());
-                        item.put("title", r.title());
-                        item.put("snippet", r.snippet());
-                        item.put("category", r.category());
-                        return item;
-                    })
-                    .toList();
+        return (Map<String, Object>) toolPipeline.run(ctx, "wiki-index", request, () -> {
+            KnowledgeWikiService.WikiIndexResult index = knowledgeWikiService.index(
+                    WikiScope.customerService(ctx.tenantId(), ctx.communityId()),
+                    request.mode(), request.category());
 
             Map<String, Object> response = new HashMap<>();
-            response.put("items", items);
+            response.put("mode", index.mode());
+            response.put("totalPages", index.totalPages());
+            if (!index.pages().isEmpty()) {
+                response.put("pages", index.pages().stream()
+                        .map(page -> {
+                            Map<String, Object> item = new HashMap<>();
+                            item.put("pageId", page.pageId().toString());
+                            item.put("title", page.title());
+                            item.put("pageType", page.pageType());
+                            item.put("category", page.category());
+                            item.put("summary", page.summary());
+                            item.put("aliases", page.aliases());
+                            item.put("headings", page.headings());
+                            item.put("supersededByPageId",
+                                    page.supersededByPageId() == null
+                                            ? null : page.supersededByPageId().toString());
+                            return item;
+                        })
+                        .toList());
+            }
+            if (!index.categories().isEmpty()) {
+                response.put("categories", index.categories().stream()
+                        .map(category -> Map.of(
+                                "category", category.category(),
+                                "pageCount", category.pageCount(),
+                                "sampleTitles", category.sampleTitles()))
+                        .toList());
+            }
+            return response;
+        });
+    }
+
+    /**
+     * wiki-read-pages（L1 只读）：按页读取已发布章节与 1 跳强关联摘要（P018 §5.2）。
+     *
+     * <p>1～3 页；总正文硬上限 12,000 字；不属于当前双域或已停用/移出受众的页面
+     * 静默省略（TOCTOU 竞态下不泄露目标存在性）。</p>
+     */
+    @PostMapping("/wiki-read-pages")
+    public Map<String, Object> agentWikiReadPages(
+            @RequestHeader("X-Agent-Run-Id") String agentRunIdHeader,
+            @RequestBody Map<String, Object> body) {
+
+        ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
+        WikiReadPagesRequest request = WikiReadPagesRequest.fromBody(body);
+
+        return (Map<String, Object>) toolPipeline.run(ctx, "wiki-read-pages", request, () -> {
+            KnowledgeWikiService.WikiPageContentResult content = knowledgeWikiService.readPages(
+                    WikiScope.customerService(ctx.tenantId(), ctx.communityId()),
+                    request.pageIds());
+
+            Map<String, Object> response = new HashMap<>();
+            response.put("pages", content.pages().stream()
+                    .map(page -> {
+                        Map<String, Object> item = new HashMap<>();
+                        item.put("pageId", page.pageId().toString());
+                        item.put("versionId", page.versionId().toString());
+                        item.put("title", page.title());
+                        item.put("category", page.category());
+                        item.put("sections", page.sections().stream()
+                                .map(section -> {
+                                    Map<String, Object> mapped = new HashMap<>();
+                                    mapped.put("sectionId", section.sectionId().toString());
+                                    mapped.put("versionId", section.versionId().toString());
+                                    mapped.put("articleId", section.articleId().toString());
+                                    mapped.put("anchor", section.anchor());
+                                    mapped.put("heading", section.heading());
+                                    mapped.put("headingPath", section.headingPath());
+                                    mapped.put("content", section.content());
+                                    return mapped;
+                                })
+                                .toList());
+                        item.put("linkedHints", page.linkedHints().stream()
+                                .map(hint -> Map.of(
+                                        "relation", hint.relation(),
+                                        "targetPageId", hint.targetPageId().toString(),
+                                        "targetTitle", hint.targetTitle(),
+                                        "summary", hint.summary()))
+                                .toList());
+                        return item;
+                    })
+                    .toList());
+            response.put("truncated", content.truncated());
             return response;
         });
     }
 
     /**
      * reply-message（L1 写）：自动回答/追问（P006-M4-4b 前置，方案 A′）。
+     *
+     * <p>P018 TOCTOU 硬门禁：{@code CUSTOMER_SERVICE + ANSWER} 必须在幂等 claim 之前
+     * 具备非空且仍有效的章节引用，否则 409 {@code KNOWLEDGE_EVIDENCE_INVALID}
+     * （不写幂等记录、不写消息、记 REJECTED 审计）。</p>
      */
     @PostMapping("/reply-message")
     public Map<String, Object> agentReplyMessage(
@@ -227,14 +312,17 @@ public class AgentToolController {
 
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
-        return (Map<String, Object>) toolPipeline.run(ctx, "reply-message", request, idempotencyKey, request.conversationId(),
-                auditTargetOrAgentRun(ctx, "conversation", request.conversationId()), () -> {
-            // 组装来源引用
+        return (Map<String, Object>) toolPipeline.run(ctx, "reply-message", request, idempotencyKey,
+                request.conversationId(),
+                auditTargetOrAgentRun(ctx, "conversation", request.conversationId()),
+                () -> assertKnowledgeEvidence(ctx, request), () -> {
+            // 组装来源引用（强类型，保留 versionId/sectionId/anchor/headingPath 供追溯）
             List<AgentMessageService.AgentReplySource> sources = null;
             if (request.sources() != null) {
                 sources = request.sources().stream()
                         .map(s -> new AgentMessageService.AgentReplySource(
-                                s.get("reference"), s.get("title"), s.get("snippet")))
+                                s.reference(), s.title(), s.snippet(),
+                                s.versionId(), s.sectionId(), s.anchor(), s.headingPath()))
                         .toList();
             }
 
@@ -259,8 +347,21 @@ public class AgentToolController {
         });
     }
 
+    /** 协议适配：抽取来源章节 ID 后交应用层证据门禁判定（P018 §5.2）。 */
+    private void assertKnowledgeEvidence(ToolContext ctx, AgentReplyRequest request) {
+        List<UUID> sectionIds = request.sources() == null
+                ? null
+                : request.sources().stream()
+                        .map(source -> source == null ? null : source.sectionId())
+                        .toList();
+        knowledgeEvidenceGate.assertEvidence(ctx, request.kind(), sectionIds);
+    }
+
     /**
      * create-work-item（L3）：创建人工任务。
+     *
+     * <p>P018：客服携带 {@code knowledgeGapReason} 时，在幂等 claim 之后、同一事务内由
+     * 服务端读取源业主消息并写入脱敏缺口（不依赖 Run 结束回调）。</p>
      */
     @PostMapping("/create-work-item")
     public Map<String, Object> agentCreateWorkItem(
@@ -276,6 +377,7 @@ public class AgentToolController {
         return (Map<String, Object>) toolPipeline.run(ctx, "create-work-item", request, idempotencyKey,
                 conversationId, auditTargetForWorkItem(ctx, request),
                 () -> {
+                    knowledgeGapRecorder.assertAllowed(ctx, request.knowledgeGapReason());
                     if (customerServiceEscalation) {
                         validateCustomerServiceWorkItem(request);
                         handoffService.assertConversationSourceBinding(ctx, request.objectId());
@@ -287,6 +389,8 @@ public class AgentToolController {
                     trustedBusinessDomain(ctx));
             if (customerServiceEscalation) {
                 conversationStateUpdater.markWaitingStaff(ctx.tenantId(), request.objectId());
+                knowledgeGapRecorder.recordIfRequested(ctx, request.objectId(),
+                        request.knowledgeGapReason());
             }
 
             Map<String, Object> result = new HashMap<>();
@@ -694,18 +798,97 @@ public class AgentToolController {
         }
     }
 
-    public record KnowledgeSearchRequest(
-            @NotBlank @Size(max = 200) String query,
-            @Min(1) @Max(10) int limit
+    /**
+     * wiki-index 请求（{@code additionalProperties: false}）。
+     *
+     * <p>额外字段（如 {@code audience/tenantId/communityId/status/role}）由
+     * {@link #fromBody} 直接拒绝，避免任何越过服务端推导范围的旁路。</p>
+     */
+    public record WikiIndexRequest(
+            @NotBlank @Pattern(regexp = "FLAT|CATEGORIES|CATEGORY_PAGES",
+                    message = "mode 必须为 FLAT/CATEGORIES/CATEGORY_PAGES") String mode,
+            @Size(max = 64) String category
     ) {
+        private static final Set<String> ALLOWED_FIELDS = Set.of("mode", "category");
+
+        static WikiIndexRequest fromBody(Map<String, Object> body) {
+            rejectUnexpectedFields(body, ALLOWED_FIELDS);
+            return new WikiIndexRequest(text(body.get("mode")), text(body.get("category")));
+        }
+    }
+
+    /** wiki-read-pages 请求（1～3 页，去重后校验）。 */
+    public record WikiReadPagesRequest(
+            @NotNull @Size(min = 1, max = 3) List<UUID> pageIds
+    ) {
+        private static final Set<String> ALLOWED_FIELDS = Set.of("pageIds");
+
+        static WikiReadPagesRequest fromBody(Map<String, Object> body) {
+            rejectUnexpectedFields(body, ALLOWED_FIELDS);
+            Object raw = body.get("pageIds");
+            if (!(raw instanceof List<?> values) || values.isEmpty()) {
+                throw new BusinessException("INVALID_TOOL_ARGUMENT", HttpStatus.BAD_REQUEST,
+                        "pageIds 必须为 1～3 个页面 ID");
+            }
+            List<UUID> pageIds = new ArrayList<>(values.size());
+            for (Object value : values) {
+                try {
+                    pageIds.add(UUID.fromString(String.valueOf(value)));
+                } catch (IllegalArgumentException failure) {
+                    throw new BusinessException("INVALID_TOOL_ARGUMENT", HttpStatus.BAD_REQUEST,
+                            "pageIds 含非法页面 ID");
+                }
+            }
+            // 数量上限与去重由 @Size 与 KnowledgeWikiService.readPages 统一裁决。
+            return new WikiReadPagesRequest(pageIds);
+        }
+    }
+
+    /**
+     * 拒绝工具请求体中的非白名单字段（P018 §5.1：禁止请求体携带
+     * {@code tenantId/communityId/audience/status/role/agentType}）。
+     */
+    private static void rejectUnexpectedFields(Map<String, Object> body, Set<String> allowed) {
+        if (body == null) {
+            throw new BusinessException("INVALID_TOOL_ARGUMENT", HttpStatus.BAD_REQUEST,
+                    "请求体不能为空");
+        }
+        for (String field : body.keySet()) {
+            if (!allowed.contains(field)) {
+                throw new BusinessException("INVALID_TOOL_ARGUMENT", HttpStatus.BAD_REQUEST,
+                        "不支持的请求字段: " + field);
+            }
+        }
+    }
+
+    private static String text(Object value) {
+        return value == null ? null : value.toString();
     }
 
     public record AgentReplyRequest(
             @NotNull UUID conversationId,
             @NotBlank @Size(max = 4000) String content,
-            @NotBlank String kind, // ANSWER/CLARIFY
+            @NotBlank @Pattern(regexp = "ANSWER|CLARIFY", message = "kind 必须为 ANSWER/CLARIFY")
+            String kind,
             List<String> followUpQuestions,
-            List<Map<String, String>> sources
+            @Valid List<AgentReplySource> sources
+    ) {
+    }
+
+    /**
+     * Agent 回答引用（P018 强类型 DTO，契约 AgentReplySource）。
+     *
+     * <p>{@code sectionId} 是 TOCTOU 复核锚点；{@code versionId/anchor/headingPath}
+     * 用于管理端追溯与审计，业主端响应必须裁剪 {@code versionId/sectionId}。</p>
+     */
+    public record AgentReplySource(
+            @NotBlank @Size(max = 200) String reference,
+            @Size(max = 200) String title,
+            @Size(max = 1000) String snippet,
+            UUID versionId,
+            UUID sectionId,
+            @Size(max = 160) String anchor,
+            List<@Size(max = 120) String> headingPath
     ) {
     }
 
@@ -764,7 +947,9 @@ public class AgentToolController {
             @NotBlank String type, // WorkItemType 枚举
             UUID objectId,
             @NotBlank @Size(max = 2000) String summary,
-            List<UUID> attachmentIds
+            List<UUID> attachmentIds,
+            @Pattern(regexp = "NO_MATCH|INSUFFICIENT", message = "knowledgeGapReason 必须为 NO_MATCH/INSUFFICIENT")
+            String knowledgeGapReason
     ) {
     }
 

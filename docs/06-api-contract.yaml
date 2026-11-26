@@ -1,7 +1,7 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.91
+  version: 1.1.92
   owner: 李彬
   reviewers:
     - 曾旭辉
@@ -61,7 +61,7 @@ x-p017-t041-phase1-design:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.91
+  version: 1.1.92
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -6754,32 +6754,6 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
-  /internal/agent-tools/knowledge-search:
-    post:
-      operationId: agentKnowledgeSearch
-      deprecated: true
-      tags: [agent-tools]
-      x-internal: true
-      summary: 知识库检索（P018 Phase 1 下线）
-      description: 已由 /internal/agent-tools/wiki-index 与 /internal/agent-tools/wiki-read-pages 替代；P018 Phase 1 随客服切换后从 ToolWhitelist 与控制器下线以消除跨受众旁路（ADR-024）。
-      security:
-        - serviceAuth: []
-      parameters:
-        - { $ref: '#/components/parameters/AgentRunHeader' }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/KnowledgeSearchRequest'
-      responses:
-        '200':
-          description: 检索结果
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/KnowledgeSearchResponse'
-        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /internal/agent-tools/wiki-index:
     post:
       operationId: agentReadWikiIndex
@@ -9460,7 +9434,11 @@ components:
       properties:
         pageId: { type: string, format: uuid }
         title: { type: string }
-        pageType: { $ref: '#/components/schemas/KnowledgePageType' }
+        pageType:
+          anyOf:
+            - $ref: '#/components/schemas/KnowledgePageType'
+            - type: 'null'
+          description: 存量页可能未标注类型；null 表示未分类页面类型，不影响受众与发布态。
         category: { type: [string, "null"] }
         summary: { type: string }
         aliases:
@@ -11764,26 +11742,6 @@ components:
         paidAmount: { $ref: '#/components/schemas/Money' }
         dueDate: { type: string, format: date-time }
         status: { $ref: '#/components/schemas/BillStatus' }
-    KnowledgeSearchRequest:
-      type: object
-      required: [query]
-      properties:
-        query: { type: string, minLength: 1, maxLength: 500 }
-        limit: { type: integer, minimum: 1, maximum: 10, default: 5 }
-    KnowledgeSearchResponse:
-      type: object
-      required: [items]
-      properties:
-        items:
-          type: array
-          items:
-            type: object
-            required: [articleId, title, snippet]
-            properties:
-              articleId: { type: string, format: uuid }
-              title: { type: string }
-              snippet: { type: string }
-              score: { type: number }
     AgentReplyRequest:
       type: object
       required: [conversationId, content, kind]
@@ -12426,3 +12384,6 @@ x-revisions:
   - 版本: 1.1.90
     日期: 2026-11-26
     内容: P018 Phase 0 契约传播——新增管理端修订版微调/丢弃/审核发布、受众配置、外发安全开关、待编译来源上传与异步策展作业契约；新增内部 wiki-index、wiki-read-pages、curate-chunk，扩展 AgentReplySource 与 create-work-item(knowledgeGapReason)，标注旧 knowledge-search 废弃下线并同步 ROLE-002/003 读权限收紧。
+  - 版本: 1.1.92
+    日期: 2026-11-26
+    内容: P018 Phase 1 Ticket 02 契约收口——下线旧 /internal/agent-tools/knowledge-search（ToolWhitelist 与控制器同步移除，消除跨受众旁路）；Wiki 目录 pageType 允许为空以兼容未标注类型的存量已发布页。

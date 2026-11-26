@@ -11,7 +11,8 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * 工具注册表（Agent Spec §11 工具表为唯一来源）。
  *
- * <p>M4 只注册 4 个工具：query-context/knowledge-search/reply-message/create-work-item；
+ * <p>M4 注册 query-context/reply-message/create-work-item；P018 以
+ * wiki-index/wiki-read-pages（仅 CUSTOMER_SERVICE）替代已下线的 knowledge-search；
  * M5/M7 按 Agent Spec §11 增量注册（配置驱动，扩展不改管线代码）。</p>
  */
 @Component
@@ -35,12 +36,16 @@ public class ToolWhitelist {
 
     @PostConstruct
     public void init() {
-        // M4 注册 4 个工具（Agent Spec §11，允许所有 Agent 类型）
+        // M4 注册 3 个工具（Agent Spec §11，允许所有 Agent 类型）
         register(new ToolSpec("query-context", "L1", false, Set.of()));
-        register(new ToolSpec("knowledge-search", "L1", false, Set.of()));
         register(new ToolSpec("reply-message", "L1", true, Set.of()));
         register(new ToolSpec("create-work-item", "L3", true,
                 Set.of("CUSTOMER_SERVICE", "WORK_ORDER", "COLLECTION")));
+
+        // P018 客服受控两步式 LLM Wiki 导航（ADR-024）：显式仅限 CUSTOMER_SERVICE，
+        // 旧 knowledge-search 已下线以关闭跨受众旁路。
+        register(new ToolSpec("wiki-index", "L1", false, Set.of("CUSTOMER_SERVICE")));
+        register(new ToolSpec("wiki-read-pages", "L1", false, Set.of("CUSTOMER_SERVICE")));
 
         // M5 注册维修 Agent 工具（Agent Spec §11 AGENT-002，仅 WORK_ORDER 类型）
         register(new ToolSpec("query-work-order-context", "L1", false, Set.of("WORK_ORDER")));
