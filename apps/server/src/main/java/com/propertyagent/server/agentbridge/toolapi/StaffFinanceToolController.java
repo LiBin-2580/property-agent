@@ -13,6 +13,7 @@ import com.propertyagent.server.billing.api.StaffBillingQueryPort;
 import com.propertyagent.server.billing.api.StaffLoopBillingQuery;
 import com.propertyagent.server.collection.api.StaffCollectionTaskQuery;
 import com.propertyagent.server.knowledge.api.KnowledgeSearchService;
+import com.propertyagent.server.knowledge.api.WikiScope;
 import com.propertyagent.server.operations.api.StaffAuditExceptionQueryPort;
 import com.propertyagent.server.operations.api.StaffAuditQueryPort;
 import com.propertyagent.server.operations.api.StaffDashboardQueryPort;
@@ -841,7 +842,9 @@ public class StaffFinanceToolController {
         var a = call.arguments();
         String keyword = a.get("keyword").textValue();
         int limit = a.has("limit") ? a.get("limit").intValue() : 5;
-        var rows = knowledge.searchPublished(call.tenantId(), keyword, limit);
+        // P018 §5.1：检索范围只取自服务端可信上下文与库内活角色，不读工具载荷里的 Tenant/角色。
+        var scope = WikiScope.internalStaff(call.tenantId(), call.communityId(), Set.copyOf(grant.roles()));
+        var rows = knowledge.searchPublished(scope, keyword, limit);
         var items =
                 rows.stream()
                         .limit(limit)

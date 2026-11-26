@@ -15,6 +15,7 @@ import com.propertyagent.server.customerservice.api.ConversationContextQueryServ
 import com.propertyagent.server.customerservice.api.ConversationProcessingStateUpdater;
 import com.propertyagent.server.identity.api.RepairerQueryService;
 import com.propertyagent.server.knowledge.api.KnowledgeSearchService;
+import com.propertyagent.server.knowledge.api.WikiScope;
 import com.propertyagent.server.operations.api.AuditEventService;
 import com.propertyagent.server.operations.api.WorkItemService;
 import com.propertyagent.server.shared.BusinessException;
@@ -180,6 +181,9 @@ public class AgentToolController {
 
     /**
      * knowledge-search（L1 只读）：知识库检索。
+     *
+     * <p>P018 §5.1：可信范围只由服务端从 agent_run 记录推导的 {@link ToolContext} 构造，
+     * 请求体只承载 query/limit，绝不携带 Tenant/Community/受众/角色。</p>
      */
     @PostMapping("/knowledge-search")
     public Map<String, Object> agentKnowledgeSearch(
@@ -189,8 +193,11 @@ public class AgentToolController {
         ToolContext ctx = contextResolver.resolve(agentRunIdHeader);
 
         return (Map<String, Object>) toolPipeline.run(ctx, "knowledge-search", request, () -> {
+            // 客服 Agent（AGENT-001）只可见 OWNER 受众，scope 不来自请求体。
             List<KnowledgeSearchService.KnowledgeSearchResult> results =
-                    knowledgeSearchService.searchPublished(ctx.tenantId(), request.query(), request.limit());
+                    knowledgeSearchService.searchPublished(
+                            WikiScope.customerService(ctx.tenantId(), ctx.communityId()),
+                            request.query(), request.limit());
 
             List<Map<String, Object>> items = results.stream()
                     .map(r -> {

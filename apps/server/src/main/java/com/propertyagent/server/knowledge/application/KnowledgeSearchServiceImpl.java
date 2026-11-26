@@ -1,6 +1,7 @@
 package com.propertyagent.server.knowledge.application;
 
 import com.propertyagent.server.knowledge.api.KnowledgeSearchService;
+import com.propertyagent.server.knowledge.api.WikiScope;
 import com.propertyagent.server.knowledge.domain.KnowledgeArticle;
 import com.propertyagent.server.knowledge.repository.KnowledgeArticleRepository;
 import org.springframework.stereotype.Service;
@@ -10,13 +11,14 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
  * 知识库只读检索服务实现（@NamedInterface knowledge.api，供 agentKnowledgeSearch 工具调用）。
  *
- * <p>仅检索 PUBLISHED 状态的条目（BR-008），无依据返回空列表（不编造，FR-CS-005）。</p>
+ * <p>仅检索 PUBLISHED 状态的条目（BR-008），无依据返回空列表（不编造，FR-CS-005）。
+ * P018 §5.1：检索必须显式传入服务端推导的 {@link WikiScope}，不再接受裸 Tenant，
+ * 结果按调用方可见受众与库内活角色裁剪。</p>
  */
 @Service
 @Transactional(readOnly = true)
@@ -63,14 +65,23 @@ public class KnowledgeSearchServiceImpl implements KnowledgeSearchService {
     }
 
     @Override
-    public List<KnowledgeSearchResult> searchPublished(UUID tenantId, String keyword, int limit) {
-        List<KnowledgeArticle> articles = articleRepository.searchPublished(tenantId, keyword, limit);
+    public List<KnowledgeSearchResult> searchPublished(WikiScope scope, String keyword, int limit) {
+        // 无查询词或次数上限为 0 时直接返回空集：不编造依据，也不做无界候选扫描。
+        if (scope == null || keyword == null || keyword.isBlank()) {
+            return List.of();
+        }
+        int safeLimit = Math.max(0, Math.min(limit, MAX_LIMIT));
+        if (safeLimit == 0) {
+            return List.of();
+        }
+
+        List<KnowledgeArticle> articles = articleRepository.searchPublished(scope, keyword, safeLimit);
         if (articles.isEmpty()) {
             articles = rankNaturalLanguageMatches(
                     articleRepository.findPublishedSearchCandidates(
-                            tenantId, MAX_CANDIDATES, MAX_CANDIDATE_CONTENT_LENGTH),
+                            scope, MAX_CANDIDATES, MAX_CANDIDATE_CONTENT_LENGTH),
                     keyword,
-                    limit);
+                    safeLimit);
         }
 
         return articles.stream()

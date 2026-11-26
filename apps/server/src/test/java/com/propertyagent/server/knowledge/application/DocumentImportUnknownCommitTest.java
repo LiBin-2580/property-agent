@@ -103,7 +103,9 @@ class DocumentImportUnknownCommitTest {
 
         KnowledgeDocumentImportApplicationService service = new KnowledgeDocumentImportApplicationService(
                 codec, new DocumentImportTempFileService(tempRoot.toString()), parser, credentials, transactions,
-                new DocumentImportActivityRegistry(), objects, articles, actors, audits, json);
+                new DocumentImportActivityRegistry(), objects, articles,
+                mock(com.propertyagent.server.knowledge.application.KnowledgePageBootstrap.class),
+                actors, audits, json);
         TenantContext scope = new TenantContext(tenantId, communityId, actorId);
         try (TenantContext.Scope ignored = TenantContext.bind(scope)) {
             DocumentImportOutcome outcome = service.importDocument(new MockMultipartFile("file", "private.pdf",

@@ -85,8 +85,8 @@ class MigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(52, result.migrationsExecuted, "全部迁移均执行，含工作对话反馈和多角色并集");
-        assertEquals("48", result.targetSchemaVersion, "包含反馈、摘要来源、调用时间线和 loop_roles");
+        assertEquals(53, result.migrationsExecuted, "全部迁移均执行，含 P018 知识 Wiki 底座");
+        assertEquals("49", result.targetSchemaVersion, "包含反馈、摘要来源、调用时间线、loop_roles 与 Wiki 底座");
         for (MigrationInfo info : Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load()
@@ -668,8 +668,8 @@ class MigrationTest {
                     FROM assistant_finance_chat_turn WHERE conversation_id IS NOT NULL
                     """);
             var finalTarget = Flyway.configure().dataSource(url, user, pass).load();
-            assertEquals(2, finalTarget.migrate().migrationsExecuted);
-            assertEquals("V48__assistant_query_loop_roles.sql", finalTarget.info().current().getScript());
+            assertEquals(3, finalTarget.migrate().migrationsExecuted);
+            assertEquals("V49__knowledge_wiki_foundation.sql", finalTarget.info().current().getScript());
             try (ResultSet rows = st.executeQuery("""
                     SELECT count(*) FROM assistant_finance_chat_turn
                      WHERE engine='LOOP' AND loop_roles IS DISTINCT FROM ARRAY[loop_role]

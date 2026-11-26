@@ -2,6 +2,7 @@ package com.propertyagent.server.knowledge.application;
 
 import com.propertyagent.server.identity.api.CurrentActorService;
 import com.propertyagent.server.knowledge.domain.KnowledgeArticle;
+import com.propertyagent.server.knowledge.domain.KnowledgeRevision;
 import com.propertyagent.server.knowledge.dto.KnowledgeDocumentImportResponse;
 import com.propertyagent.server.knowledge.repository.DocumentImportCredentialRepository;
 import com.propertyagent.server.knowledge.repository.KnowledgeArticleRepository;
@@ -41,6 +42,7 @@ public class KnowledgeDocumentImportApplicationService {
     private final DocumentImportActivityRegistry activity;
     private final DocumentImportObjectStorage objects;
     private final KnowledgeArticleRepository articles;
+    private final KnowledgePageBootstrap pageBootstrap;
     private final CurrentActorService actors;
     private final AuditEventService audits;
     private final ObjectMapper json;
@@ -53,6 +55,7 @@ public class KnowledgeDocumentImportApplicationService {
                                                       DocumentImportActivityRegistry activity,
                                                       DocumentImportObjectStorage objects,
                                                       KnowledgeArticleRepository articles,
+                                                      KnowledgePageBootstrap pageBootstrap,
                                                       CurrentActorService actors,
                                                       AuditEventService audits,
                                                       ObjectMapper json) {
@@ -64,6 +67,7 @@ public class KnowledgeDocumentImportApplicationService {
         this.activity = activity;
         this.objects = objects;
         this.articles = articles;
+        this.pageBootstrap = pageBootstrap;
         this.actors = actors;
         this.audits = audits;
         this.json = json;
@@ -201,6 +205,7 @@ public class KnowledgeDocumentImportApplicationService {
             article.setId(response.articleId());
             article.setTenantId(context.tenantId());
             article.setCommunityId(context.communityId());
+            article.setSlug("page-" + response.articleId().toString().replace("-", "").substring(0, 12));
             article.setTitle(response.title());
             article.setContent(content);
             article.setCategory(response.category());
@@ -214,6 +219,15 @@ public class KnowledgeDocumentImportApplicationService {
                 articles.insertArticle(article);
             } catch (RuntimeException failure) {
                 log.error("ops_alert event=knowledge_document_import status=transaction_stage_failed stage=article "
+                        + "failureType={}", failure.getClass().getSimpleName());
+                throw failure;
+            }
+            try {
+                // P018：草稿页同步生成修订版 1、确定性章节与默认 STAFF 受众（仅 ROLE-001 可见）。
+                pageBootstrap.initializeDraft(article, null, java.util.List.of(), java.util.List.of(),
+                        KnowledgeRevision.SOURCE_IMPORT, actor.accountId());
+            } catch (RuntimeException failure) {
+                log.error("ops_alert event=knowledge_document_import status=transaction_stage_failed stage=revision "
                         + "failureType={}", failure.getClass().getSimpleName());
                 throw failure;
             }

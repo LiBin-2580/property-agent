@@ -1,5 +1,6 @@
 package com.propertyagent.server.knowledge.repository;
 
+import com.propertyagent.server.knowledge.api.WikiScope;
 import com.propertyagent.server.knowledge.domain.KnowledgeArticle;
 
 import java.util.List;
@@ -7,59 +8,79 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * 知识库仓库接口（knowledge 模块内部使用）。
+ * 知识页仓库接口（knowledge 模块内部使用）。
  *
- * <p>所有查询显式携带租户条件（编码约定 §2.6，RLS 之外的双保险）；
- * 查询一律 selectList（P003 §12 发现 1，spec Always do）。管理列表查询
- * （11.b）显式携带 Tenant/Community 双域条件，keyword 字面子串转义在
- * Repository 实现内完成（M0 取证 evidence §2.2）。</p>
+ * <p>所有查询显式携带租户/小区条件（编码约定 §2.6，RLS 之外的双保险）；
+ * 管理列表与制度对照显式接收可见性谓词参数（P018 §5.1）；
+ * 检索路径强制传入 {@link WikiScope}（P018 §5.1）。</p>
  */
 public interface KnowledgeArticleRepository {
 
     Optional<KnowledgeArticle> findArticleById(UUID tenantId, UUID articleId);
 
+    Optional<KnowledgeArticle> findArticleInScope(UUID tenantId, UUID communityId, UUID articleId);
+
+    /** I5/I6 发布/停用事务的知识页行锁；缺失返回空。 */
+    Optional<KnowledgeArticle> lockArticleInScope(UUID tenantId, UUID communityId, UUID articleId);
+
     List<KnowledgeArticle> findPublishedPair(UUID tenantId, UUID communityId, UUID leftId, UUID rightId);
 
-    List<KnowledgeArticle> listComparisonOptions(UUID tenantId, UUID communityId, String keyword, long offset, int limit);
+    List<KnowledgeArticle> listComparisonOptions(UUID tenantId, UUID communityId, String keyword,
+                                                 String visibilityAudiencesCsv, String visibilityRolesCsv,
+                                                 long offset, int limit);
 
-    long countComparisonOptions(UUID tenantId, UUID communityId, String keyword);
+    long countComparisonOptions(UUID tenantId, UUID communityId, String keyword,
+                                String visibilityAudiencesCsv, String visibilityRolesCsv);
 
     /**
-     * 管理列表分页（契约 listKnowledgeArticles，ROLE-001/002/003）。
+     * 管理列表分页（契约 listKnowledgeArticles）。
      *
-     * @param status   显式状态值；null 表示默认 DRAFT/PUBLISHED
-     * @param keyword  原始 keyword（实现内做字面转义）；null/空白表示不按关键词过滤
-     * @param category 显式分类精确匹配（空串匹配空串）；null 表示不按分类过滤
+     * @param status        显式状态值；null 表示默认 DRAFT/PUBLISHED
+     * @param keyword       原始 keyword（实现内做字面转义）；null/空白表示不按关键词过滤
+     * @param category      显式分类精确匹配（空串匹配空串）；null 表示不按分类过滤
+     * @param audience      可选受众筛选（OWNER/STAFF/REPAIR/COLLECTION）
+     * @param pageType      可选知识页类型筛选
+     * @param visibilityAudiencesCsv ROLE-001 传 null 表示不受限；否则为允许受众 CSV
+     * @param visibilityRolesCsv     调用方库内活角色 CSV（空集用 {@code "-"}）
      */
     List<KnowledgeArticle> listArticles(UUID tenantId, UUID communityId, String status,
-                                        String keyword, String category, long offset, int limit);
+                                        String keyword, String category, String audience,
+                                        String pageType, String visibilityAudiencesCsv,
+                                        String visibilityRolesCsv, long offset, int limit);
 
     /** 与 {@link #listArticles} 共谓词的总数。 */
     long countArticles(UUID tenantId, UUID communityId, String status,
-                       String keyword, String category);
+                       String keyword, String category, String audience, String pageType,
+                       String visibilityAudiencesCsv, String visibilityRolesCsv);
 
     /** 当前可信 Tenant/Community 中是否已有该分类值。 */
     boolean categoryExists(UUID tenantId, UUID communityId, String category);
 
     void insertArticle(KnowledgeArticle article);
 
-    /** 乐观锁更新（@Version，返回受影响行数，0 表示版本冲突）。 */
-    int updateArticle(KnowledgeArticle article);
+    /** 草稿页编辑：投影列随草稿同步并递增 Lock Version（I8 仅约束工作草稿）。 */
+    int updateDraftProjection(UUID tenantId, UUID communityId, UUID articleId,
+                              String title, String content, String category, UUID updatedBy);
+
+    /** 页面类型（路由元数据）变更；不改变对外发布内容，不递增 Lock Version。 */
+    int updatePageType(UUID tenantId, UUID communityId, UUID articleId,
+                       String pageType, UUID updatedBy);
+
+    /** I5 发布：status/published_version_id/投影列同一语句更新。 */
+    int markPublished(UUID tenantId, UUID communityId, UUID articleId, UUID versionId,
+                      String title, String content, String category, String pageType,
+                      UUID publishedBy);
+
+    /** I6 停用：同语句清空 published_version_id 并置 DISABLED。 */
+    int markDisabled(UUID tenantId, UUID communityId, UUID articleId, UUID updatedBy);
 
     /**
      * 返回有界 PUBLISHED 搜索候选（BR-008）。候选数和正文长度都由调用方显式限制，
-     * 防止自然语言回退扫描无界知识正文。
+     * 防止自然语言回退扫描无界知识正文；结果按 {@link WikiScope} 受众裁剪。
      */
     List<KnowledgeArticle> findPublishedSearchCandidates(
-            UUID tenantId, int limit, int contentLength);
+            WikiScope scope, int limit, int contentLength);
 
-    /**
-     * 按关键词搜索已发布知识库条目（P006-M4-2 agentKnowledgeSearch 工具）。
-     *
-     * @param tenantId 租户 ID
-     * @param keyword  关键词（title/content LIKE %keyword%，转义 %/_）
-     * @param limit    返回条目上限（≤10）
-     * @return 匹配的知识库条目列表（可能为空）
-     */
-    List<KnowledgeArticle> searchPublished(UUID tenantId, String keyword, int limit);
+    /** 按关键词搜索已发布知识页，结果按 {@link WikiScope} 受众裁剪。 */
+    List<KnowledgeArticle> searchPublished(WikiScope scope, String keyword, int limit);
 }

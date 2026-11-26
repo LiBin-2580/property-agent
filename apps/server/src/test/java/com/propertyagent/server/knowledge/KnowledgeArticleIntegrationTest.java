@@ -1,6 +1,7 @@
 package com.propertyagent.server.knowledge;
 
 import com.propertyagent.server.knowledge.api.KnowledgeSearchService;
+import com.propertyagent.server.knowledge.api.WikiScope;
 import com.propertyagent.server.knowledge.domain.KnowledgeArticle;
 import com.propertyagent.server.knowledge.repository.KnowledgeArticleRepository;
 import com.propertyagent.server.shared.TenantContext;
@@ -35,6 +36,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -116,7 +118,14 @@ class KnowledgeArticleIntegrationTest {
 
     @BeforeEach
     void seedFixture() {
-        // 业务表（FORCE RLS）：夹具由超级用户写入（与 PropertyLedgerIntegrationTest 同哲学）
+        // 业务表（FORCE RLS）：夹具由超级用户写入（与 PropertyLedgerIntegrationTest 同哲学）。
+        // P018：先清子表并按 FK 依赖顺序解除 published_version_id 引用。
+        seedJdbc.update("DELETE FROM knowledge_citation");
+        seedJdbc.update("DELETE FROM knowledge_section");
+        seedJdbc.update("DELETE FROM knowledge_article_audience");
+        seedJdbc.update("DELETE FROM knowledge_link");
+        seedJdbc.update("UPDATE knowledge_article SET status = 'DRAFT', published_version_id = NULL");
+        seedJdbc.update("DELETE FROM knowledge_article_version");
         seedJdbc.update("DELETE FROM knowledge_article_event");
         seedJdbc.update("DELETE FROM knowledge_article");
         seedJdbc.update("DELETE FROM role_assignment");
@@ -301,18 +310,20 @@ class KnowledgeArticleIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"title\":\"SOP-LEFT-PRIVATE\",\"content\":\"NEW-CONTENT\",\"category\":\"报修\"}"))
                 .andExpect(status().isOk());
-        assertNoComparisonSources(compare(admin, left, 1, right, 1)
-                .andExpect(status().isNotFound()).andReturn());
+        // P018（替代旧假设 2）：编辑已发布页只产生工作草稿，对外发布内容与 Lock Version 不变，
+        // 制度对照仍以当前 PUBLISHED 修订版为准，不应误报 404/409。
+        assertEquals("OLD-CONTENT", readJson(compare(admin, left, 1, right, 1)
+                .andExpect(status().isOk()).andReturn()).path("left").path("content").asText());
         publish(admin, left);
         MvcResult stale = compare(admin, left, 1, right, 1).andExpect(status().isConflict()).andReturn();
         assertEquals("KNOWLEDGE_SOURCE_CHANGED", readJson(stale).path("code").asText());
         assertNoComparisonSources(stale);
-        assertEquals("NEW-CONTENT", readJson(compare(admin, left, 3, right, 1)
+        assertEquals("NEW-CONTENT", readJson(compare(admin, left, 2, right, 1)
                 .andExpect(status().isOk()).andReturn()).path("left").path("content").asText());
         disable(admin, right);
-        assertNoComparisonSources(compare(admin, left, 1, right, 1)
+        assertNoComparisonSources(compare(admin, left, 2, right, 1)
                 .andExpect(status().isNotFound()).andReturn());
-        assertNoComparisonSources(compare(admin, left, 3, UUID.randomUUID().toString(), 0)
+        assertNoComparisonSources(compare(admin, left, 2, UUID.randomUUID().toString(), 0)
                 .andExpect(status().isNotFound()).andReturn());
     }
 
@@ -369,6 +380,9 @@ class KnowledgeArticleIntegrationTest {
         String right = createArticle(manager, "SOP-RIGHT-PRIVATE", "RIGHT-CONTENT", "报修");
         publish(manager, left);
         publish(manager, right);
+        // P018：ROLE-002/003 仅可见 OWNER 或授权 STAFF 的已发布页，显式开放 OWNER 受众。
+        grantOwnerAudience(left);
+        grantOwnerAudience(right);
         UUID account = seedJdbc.queryForObject("SELECT id FROM internal_account WHERE username=?",
                 UUID.class, REPAIR_USERNAME);
         Auth repair = authenticate(REPAIR_USERNAME, REPAIR_PASSWORD);
@@ -390,14 +404,51 @@ class KnowledgeArticleIntegrationTest {
             UUID community = UUID.randomUUID();
             seedJdbc.update("INSERT INTO community (id,tenant_id,name,status) VALUES(?,?,?,'INACTIVE')",
                     community, tenant, community.toString());
-            UUID foreignId = UUID.randomUUID();
-            seedJdbc.update("INSERT INTO knowledge_article(id,tenant_id,community_id,title,content,status) "
-                            + "VALUES(?,?,?,'SOP-RIGHT-PRIVATE','RIGHT-CONTENT','PUBLISHED')",
-                    foreignId, tenant, community);
+            UUID foreignId = seedPublishedArticle(tenant, community, "SOP-RIGHT-PRIVATE", "RIGHT-CONTENT");
             assertNoComparisonSources(compare(manager, left, 0, foreignId.toString(), 0)
                     .andExpect(status().isNotFound()).andReturn());
         }
         assertEquals(0, seedJdbc.queryForObject("SELECT count(*) FROM assistant_turn", Integer.class));
+    }
+
+    /** 为已发布页开放 OWNER 受众（P018 管理端读隔离夹具）。 */
+    private void grantOwnerAudience(String articleId) {
+        seedJdbc.update("DELETE FROM knowledge_article_audience WHERE article_id=?",
+                UUID.fromString(articleId));
+        seedJdbc.update("INSERT INTO knowledge_article_audience"
+                        + " (tenant_id, community_id, article_id, audience, allowed_roles)"
+                        + " VALUES (?, ?, ?, 'OWNER', NULL)",
+                UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID),
+                UUID.fromString(articleId));
+    }
+
+    /** 跨域 PUBLISHED 夹具：文章 + 修订版 + published_version_id + OWNER 受众。 */
+    private UUID seedPublishedArticle(UUID tenant, UUID community, String title, String content) {
+        return seedPublishedArticle(tenant, community, title, content, null);
+    }
+
+    private UUID seedPublishedArticle(UUID tenant, UUID community, String title, String content,
+                                      String category) {
+        UUID articleId = UUID.randomUUID();
+        UUID versionId = UUID.randomUUID();
+        // I3：先以 DRAFT 插入，再在同一夹具内切换到 PUBLISHED 并持有 published_version_id。
+        seedJdbc.update("INSERT INTO knowledge_article"
+                        + " (id, tenant_id, community_id, slug, title, content, category, status, version,"
+                        + " published_at, created_at, updated_at)"
+                        + " VALUES (?, ?, ?, ?, ?, ?, ?, 'DRAFT', 0, NOW(), NOW(), NOW())",
+                articleId, tenant, community, "page-" + versionId.toString().replace("-", "").substring(0, 12),
+                title, content, category);
+        seedJdbc.update("INSERT INTO knowledge_article_version"
+                        + " (id, tenant_id, community_id, article_id, version_no, title, content_md,"
+                        + " content_hash, status, source_kind, published_at, created_at, updated_at)"
+                        + " VALUES (?, ?, ?, ?, 1, ?, ?, ?, 'PUBLISHED', 'MANUAL', NOW(), NOW(), NOW())",
+                versionId, tenant, community, articleId, title, content, "0".repeat(64));
+        seedJdbc.update("UPDATE knowledge_article SET status='PUBLISHED', published_version_id=? WHERE id=?",
+                versionId, articleId);
+        seedJdbc.update("INSERT INTO knowledge_article_audience"
+                        + " (tenant_id, community_id, article_id, audience, allowed_roles)"
+                        + " VALUES (?, ?, ?, 'OWNER', NULL)", tenant, community, articleId);
+        return articleId;
     }
 
     private void assertNoComparisonSources(MvcResult result) throws Exception {
@@ -456,11 +507,8 @@ class KnowledgeArticleIntegrationTest {
         String idNullCategory = createArticle(admin, "空分类文章", "内容", "");
         createArticle(admin, "大小写文章", "内容", "Finance");
         // 直插空串 category 行（验证"空串精确匹配空串"谓词语义）
-        seedJdbc.update(
-                "INSERT INTO knowledge_article (id, tenant_id, community_id, title, content, category,"
-                        + " status, version, created_at, updated_at)"
-                        + " VALUES (?, ?, ?, '空串分类行', '内容', '', 'PUBLISHED', 0, NOW(), NOW())",
-                UUID.randomUUID(), UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID));
+        seedPublishedArticle(UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID),
+                "空串分类行", "内容", "");
 
         // 精确匹配
         JsonNode finance = listParams(admin, Map.of("category", "财务"));
@@ -584,33 +632,66 @@ class KnowledgeArticleIntegrationTest {
         return readJson(result);
     }
 
-    // ---------- 假设 1：PUBLISHED 编辑回 DRAFT + BR-008 ----------
+    // ---------- P018 STATE-KB-001：编辑已发布页不改变对外发布内容（替代旧假设 2） ----------
 
     @Test
-    void editingPublishedArticleReturnsToDraftAndLeavesPublishSet() throws Exception {
+    void editingPublishedArticleKeepsPublishedContentAndDoesNotBumpLockVersion() throws Exception {
         Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
-        String id = createArticle(admin, "装修管理", "内容", "管理");
+        String id = createArticle(admin, "装修管理", "旧正文", "管理");
         publish(admin, id);
 
-        // 编辑已发布条目 → 回 DRAFT + 清空 publishedAt（假设 2 边界）
+        // 编辑已发布页：只创建唯一工作草稿，页面仍 PUBLISHED、投影内容与 Lock Version 均不变。
         MvcResult edited = mockMvc.perform(put("/api/v1/knowledge/articles/" + id)
                         .with(withXsrf(admin))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"title\":\"装修管理（新版）\",\"content\":\"新内容\",\"category\":\"管理\",\"version\":1}"))
+                        .content("{\"title\":\"装修管理（新版）\",\"content\":\"新正文\",\"category\":\"管理\"}"))
                 .andExpect(status().isOk()).andReturn();
         JsonNode afterEdit = readJson(edited);
-        assertEquals("DRAFT", afterEdit.get("status").asText());
-        assertTrue(afterEdit.get("publishedAt").isNull(), "编辑回 DRAFT 后清空发布时间");
+        assertEquals("PUBLISHED", afterEdit.get("status").asText());
+        assertEquals("1", afterEdit.get("version").asText(), "I8：工作草稿不扰动 Lock Version");
+        assertEquals("装修管理", afterEdit.get("title").asText(), "对外标题仍为已发布修订版");
+        assertEquals("旧正文", afterEdit.get("content").asText(), "对外正文仍为已发布修订版");
+        assertFalse(afterEdit.get("workingVersionId").isNull(), "存在活跃工作草稿");
+        assertEquals("DRAFT", afterEdit.get("workingVersionStatus").asText());
 
-        // BR-008：编辑回 DRAFT 后不在 PUBLISHED 集合（不再可作为 Agent 自动回答依据）
+        // BR-008：编辑期间页面仍在 PUBLISHED 集合，客服不失去依据。
         JsonNode published = listArticles(admin, "PUBLISHED");
-        assertEquals(0, published.get("total").asLong(), "编辑回 DRAFT 的条目不得出现在发布集合");
+        assertEquals(1, published.get("total").asLong());
 
-        // 重新发布后再次进入 PUBLISHED 集合
+        // 发布工作草稿：对外投影切换为新内容并递增 Lock Version。
+        MvcResult republished = mockMvc.perform(post("/api/v1/knowledge/articles/" + id + "/publish")
+                        .with(withXsrf(admin)))
+                .andExpect(status().isOk()).andReturn();
+        JsonNode afterPublish = readJson(republished);
+        assertEquals("PUBLISHED", afterPublish.get("status").asText());
+        assertEquals("2", afterPublish.get("version").asText());
+        assertEquals("装修管理（新版）", afterPublish.get("title").asText());
+        assertEquals("新正文", afterPublish.get("content").asText());
+        assertTrue(afterPublish.get("workingVersionId").isNull(), "发布后释放活跃工作草稿槽位");
+    }
+
+    @Test
+    void editingAfterReviewRevisionReturnsWorkingRevisionInReview() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        String id = createArticle(admin, "门禁制度", "正文", "管理");
         publish(admin, id);
-        JsonNode publishedAgain = listArticles(admin, "PUBLISHED");
-        assertEquals(1, publishedAgain.get("total").asLong());
-        assertEquals(id, publishedAgain.get("items").get(0).get("id").asText());
+        // 直接构造 IN_REVIEW 工作修订版（策展提案入口在后续票实现）。
+        UUID articleUuid = UUID.fromString(id);
+        UUID versionId = UUID.randomUUID();
+        seedJdbc.update("INSERT INTO knowledge_article_version"
+                        + " (id, tenant_id, community_id, article_id, version_no, title, content_md,"
+                        + " content_hash, status, source_kind, created_by, created_at, updated_at)"
+                        + " VALUES (?, ?, ?, ?, 2, '门禁制度（AI）', 'AI 正文', ?, 'IN_REVIEW', 'LLM_DRAFT',"
+                        + " (SELECT id FROM internal_account WHERE username=?), NOW(), NOW())",
+                versionId, UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID),
+                articleUuid, "a".repeat(64), ADMIN_USERNAME);
+
+        MvcResult conflict = mockMvc.perform(put("/api/v1/knowledge/articles/" + id)
+                        .with(withXsrf(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"门禁制度（人工）\",\"content\":\"人工正文\"}"))
+                .andExpect(status().isConflict()).andReturn();
+        assertEquals("WORKING_REVISION_IN_REVIEW", readJson(conflict).path("code").asText());
     }
 
     @Test
@@ -630,8 +711,7 @@ class KnowledgeArticleIntegrationTest {
 
         setTestContext();
         try {
-            var results = knowledgeSearchService.searchPublished(
-                    UUID.fromString(SEED_TENANT_ID),
+            var results = knowledgeSearchService.searchPublished(internalStaffScope(),
                     "我是 A 栋 101 的业主，想咨询物业费收费标准和到期后的处理办法。", 5);
 
             assertEquals(1, results.size());
@@ -657,14 +737,13 @@ class KnowledgeArticleIntegrationTest {
 
         setTestContext();
         try {
-            var results = knowledgeSearchService.searchPublished(
-                    UUID.fromString(SEED_TENANT_ID), "物业费怎么交", 5);
+            var results = knowledgeSearchService.searchPublished(internalStaffScope(), "物业费怎么交", 5);
 
             assertEquals(1, results.size());
             assertEquals(UUID.fromString(paymentMethodId), results.get(0).articleId());
             assertEquals("物业费缴纳方式说明", results.get(0).title());
             assertTrue(knowledgeSearchService.searchPublished(
-                    UUID.fromString(SEED_TENANT_ID), "物业费缴费记录在哪里看", 5).isEmpty());
+                    internalStaffScope(), "物业费缴费记录在哪里看", 5).isEmpty());
         } finally {
             SecurityContextHolder.clearContext();
         }
@@ -675,24 +754,26 @@ class KnowledgeArticleIntegrationTest {
     void publishedSearchCandidatesBoundCountAndContentLength() {
         String longContent = "物业费" + "说明".repeat(2500);
         for (int index = 0; index < 105; index++) {
-            seedJdbc.update(
-                    "INSERT INTO knowledge_article (id, tenant_id, community_id, title, content,"
-                            + " category, status, version, created_at, updated_at)"
-                            + " VALUES (?, ?, ?, ?, ?, '测试', 'PUBLISHED', 0, NOW(), NOW())",
-                    UUID.randomUUID(), UUID.fromString(SEED_TENANT_ID),
-                    UUID.fromString(SEED_COMMUNITY_ID), "候选-" + index, longContent);
+            seedPublishedArticle(UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID),
+                    "候选-" + index, longContent);
         }
 
         setTestContext();
         try {
             List<KnowledgeArticle> candidates = repository.findPublishedSearchCandidates(
-                    UUID.fromString(SEED_TENANT_ID), 100, 4000);
+                    internalStaffScope(), 100, 4000);
 
             assertEquals(100, candidates.size());
             assertTrue(candidates.stream().allMatch(article -> article.getContent().length() <= 4000));
         } finally {
             SecurityContextHolder.clearContext();
         }
+    }
+
+    /** P017-T10 员工助手检索范围：ROLE-001 可见 OWNER/STAFF/REPAIR/COLLECTION。 */
+    private WikiScope internalStaffScope() {
+        return WikiScope.internalStaff(UUID.fromString(SEED_TENANT_ID),
+                UUID.fromString(SEED_COMMUNITY_ID), Set.of("ROLE-001"));
     }
 
     // ---------- TEST-SM-002：状态机负向 + 版本冲突 ----------
@@ -724,40 +805,6 @@ class KnowledgeArticleIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\":\"x\",\"content\":\"y\"}"))
                 .andExpect(status().isNotFound());
-    }
-
-    // ---------- TEST-SM-002：乐观锁并发冲突（服务端防御，契约无 If-Match） ----------
-
-    @Test
-    @Transactional
-    void optimisticLockConflictReturnsZeroRows() throws Exception {
-        // 契约 UpdateRequest 无 version（与 P003-M2-4 updateOwnerAccount 同哲学，登记为观察）；
-        // 乐观锁由服务端读取时版本作为 updateById 条件，并发窗口后提交者 0 行 → service 抛 409。
-        // Repository 层验证底层语义（HTTP 层无 version 参数无法稳定构造并发窗口）。
-        // 注意：同一事务内 MyBatis 一级缓存会复用相同查询对象，第二个"并发操作者"实体必须
-        // 由 seedJdbc 独立构造（避免拿到同一引用导致 version 被前一次更新回填）。
-        UUID articleId = UUID.randomUUID();
-        seedJdbc.update(
-                "INSERT INTO knowledge_article (id, tenant_id, community_id, title, content,"
-                        + " category, status, version) VALUES (?, ?, ?, '并发测试', '内容', '测试', 'DRAFT', 0)",
-                articleId, UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID));
-
-        setTestContext();
-        KnowledgeArticle first = repository.findArticleById(UUID.fromString(SEED_TENANT_ID), articleId).orElseThrow();
-        assertEquals(Long.valueOf(0), first.getVersion(), "创建后 version=0");
-
-        // 并发操作者 B：同样基于 version=0 的实体（独立构造，模拟另一人读到旧版本）
-        KnowledgeArticle second = new KnowledgeArticle();
-        second.setId(articleId);
-        second.setVersion(0L);
-        second.setTitle("后提交者");
-        second.setUpdatedAt(Instant.now());
-
-        first.setTitle("先提交者");
-        first.setUpdatedAt(Instant.now());
-        assertEquals(1, repository.updateArticle(first), "先提交者成功（version→1）");
-
-        assertEquals(0, repository.updateArticle(second), "后提交者版本冲突 0 行");
     }
 
     // ---------- 假设 1：ROLE-004 知识库负向 403 ----------

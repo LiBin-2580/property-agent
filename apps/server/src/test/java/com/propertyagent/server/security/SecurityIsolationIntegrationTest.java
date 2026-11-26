@@ -238,11 +238,8 @@ class SecurityIsolationIntegrationTest {
                 UUID.randomUUID(), UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID));
 
         // Tenant A M3 资源：知识条目、对话、消息、账单
-        seedJdbc.update(
-                "INSERT INTO knowledge_article (id, tenant_id, community_id, title, content, status, version, created_by, created_at, updated_by, updated_at)"
-                        + " VALUES (?, ?, ?, 'A 知识条目', 'A 内容', 'PUBLISHED', 1, ?, NOW(), ?, NOW())",
-                UUID.fromString(ARTICLE_A_ID), UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID),
-                UUID.fromString(ACCOUNT_A_ID), UUID.fromString(ACCOUNT_A_ID));
+        seedPublishedArticle(ARTICLE_A_ID, SEED_TENANT_ID, SEED_COMMUNITY_ID,
+                "A 知识条目", "A 内容", ACCOUNT_A_ID, "page-security-a");
         seedJdbc.update(
                 "INSERT INTO conversation (id, tenant_id, community_id, owner_account_id, status, control_state, version, created_at, updated_at)"
                         + " VALUES (?, ?, ?, ?, 'OPEN', 'AGENT_ACTIVE', 0, NOW(), NOW())",
@@ -283,11 +280,8 @@ class SecurityIsolationIntegrationTest {
                 UUID.fromString(CONV_A2_ID), UUID.fromString(ACCOUNT_A2_ID));
 
         // Tenant B M3 资源：知识条目、对话、消息、账单
-        seedJdbc.update(
-                "INSERT INTO knowledge_article (id, tenant_id, community_id, title, content, status, version, created_by, created_at, updated_by, updated_at)"
-                        + " VALUES (?, ?, ?, 'B 知识条目', 'B 内容', 'PUBLISHED', 1, ?, NOW(), ?, NOW())",
-                UUID.fromString(ARTICLE_B_ID), UUID.fromString(TENANT_B_ID), UUID.fromString(COMMUNITY_B_ID),
-                UUID.fromString(ACCOUNT_B_ID), UUID.fromString(ACCOUNT_B_ID));
+        seedPublishedArticle(ARTICLE_B_ID, TENANT_B_ID, COMMUNITY_B_ID,
+                "B 知识条目", "B 内容", ACCOUNT_B_ID, "page-security-b");
         seedJdbc.update(
                 "INSERT INTO conversation (id, tenant_id, community_id, owner_account_id, status, control_state, version, created_at, updated_at)"
                         + " VALUES (?, ?, ?, ?, 'OPEN', 'AGENT_ACTIVE', 0, NOW(), NOW())",
@@ -303,6 +297,30 @@ class SecurityIsolationIntegrationTest {
                         + " VALUES (?, ?, ?, ?, 'PROPERTY_FEE', 800.00, 0.00, 800.00, '2026-01-01', '2026-01-31', '2026-02-15', 'CONFIRMED_UNPAID', 0, NOW(), NOW())",
                 UUID.fromString(BILL_B_ID), UUID.fromString(TENANT_B_ID), UUID.fromString(COMMUNITY_B_ID),
                 UUID.fromString(UNIT_B_ID));
+    }
+
+    /** P018 V49 夹具：PUBLISHED 知识页需同时具备修订版、published_version_id 与受众。 */
+    private void seedPublishedArticle(String articleId, String tenantId, String communityId,
+                                      String title, String content, String createdBy, String slug) {
+        UUID versionId = UUID.randomUUID();
+        seedJdbc.update("INSERT INTO knowledge_article"
+                        + " (id, tenant_id, community_id, slug, title, content, status, version,"
+                        + " created_by, created_at, updated_by, updated_at)"
+                        + " VALUES (?, ?, ?, ?, ?, ?, 'DRAFT', 1, ?, NOW(), ?, NOW())",
+                UUID.fromString(articleId), UUID.fromString(tenantId), UUID.fromString(communityId),
+                slug, title, content, UUID.fromString(createdBy), UUID.fromString(createdBy));
+        seedJdbc.update("INSERT INTO knowledge_article_version"
+                        + " (id, tenant_id, community_id, article_id, version_no, title, content_md,"
+                        + " content_hash, status, source_kind, created_at, updated_at)"
+                        + " VALUES (?, ?, ?, ?, 1, ?, ?, ?, 'PUBLISHED', 'MANUAL', NOW(), NOW())",
+                versionId, UUID.fromString(tenantId), UUID.fromString(communityId),
+                UUID.fromString(articleId), title, content, "0".repeat(64));
+        seedJdbc.update("UPDATE knowledge_article SET status = 'PUBLISHED', published_version_id = ? WHERE id = ?",
+                versionId, UUID.fromString(articleId));
+        seedJdbc.update("INSERT INTO knowledge_article_audience"
+                        + " (tenant_id, community_id, article_id, audience, allowed_roles)"
+                        + " VALUES (?, ?, ?, 'OWNER', NULL)",
+                UUID.fromString(tenantId), UUID.fromString(communityId), UUID.fromString(articleId));
     }
 
     private String hash(String password) {
@@ -753,12 +771,8 @@ class SecurityIsolationIntegrationTest {
         // uq_community_one_active_per_tenant：第二社区用非 ACTIVE 状态（隔离语义与 status 无关）
         seedJdbc.update("INSERT INTO community (id, tenant_id, name, status) VALUES (?, ?, '第二社区', 'INACTIVE')",
                 UUID.fromString(community2Id), UUID.fromString(SEED_TENANT_ID));
-        seedJdbc.update(
-                "INSERT INTO knowledge_article (id, tenant_id, community_id, title, content, status, version,"
-                        + " created_by, created_at, updated_by, updated_at)"
-                        + " VALUES (?, ?, ?, 'A2 知识条目', '隔离探针内容', 'PUBLISHED', 1, ?, NOW(), ?, NOW())",
-                UUID.fromString(articleA2Id), UUID.fromString(SEED_TENANT_ID), UUID.fromString(community2Id),
-                UUID.fromString(ACCOUNT_A_ID), UUID.fromString(ACCOUNT_A_ID));
+        seedPublishedArticle(articleA2Id, SEED_TENANT_ID, community2Id,
+                "A2 知识条目", "隔离探针内容", ACCOUNT_A_ID, "page-security-a2");
 
         Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
 

@@ -9,11 +9,15 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * 知识库条目 DO（Domain Model ENTITY-KB-001，FR-CS-001）。
+ * 知识页 DO（Domain Model ENTITY-KB-001，FR-CS-001；P018 §1 规范术语）。
  *
- * <p>只有 PUBLISHED 可作为 Agent 自动回答依据（BR-008）；状态机 STATE-KB-001
- * （DRAFT→PUBLISHED→DISABLED，DISABLED 重新发布产生新事件）；版本递增 + 编辑回
- * DRAFT 语义见任务 spec 假设 2。</p>
+ * <p>本行只承载知识页身份与运营元数据：{@code slug} 路由标识、{@code page_type}、
+ * 受众在 {@code knowledge_article_audience}，正文快照在不可变的
+ * {@code knowledge_article_version}。{@code title/content/category} 是旧 API 的
+ * 当前可见投影列：已发布页保持当前 PUBLISHED 修订版内容，纯草稿页同步草稿。</p>
+ *
+ * <p>{@code version} 是乐观锁版本（Lock Version），仅用于页面级并发控制与制度对照
+ * 来源一致性校验；工作草稿编辑不递增（I8）。</p>
  */
 @TableName("knowledge_article")
 public class KnowledgeArticle {
@@ -24,6 +28,19 @@ public class KnowledgeArticle {
     private UUID tenantId;
 
     private UUID communityId;
+
+    /** 路由标识，同 (tenant, community) 唯一（P018）。 */
+    private String slug;
+
+    /** FAQ/POLICY/SOP/TROUBLESHOOTING/GLOSSARY（P018，可空）。 */
+    private String pageType;
+
+    private UUID ownerId;
+
+    private Instant reviewDueAt;
+
+    /** 当前已发布修订版；PUBLISHED ⇔ 非空（I3）。 */
+    private UUID publishedVersionId;
 
     private String title;
 
@@ -37,7 +54,6 @@ public class KnowledgeArticle {
     @Version
     private Long version;
 
-    /** 最近一次发布时间（编辑回 DRAFT 时清空，spec 假设 2）。 */
     private Instant publishedAt;
 
     private UUID publishedBy;
@@ -72,6 +88,46 @@ public class KnowledgeArticle {
 
     public void setCommunityId(UUID communityId) {
         this.communityId = communityId;
+    }
+
+    public String getSlug() {
+        return slug;
+    }
+
+    public void setSlug(String slug) {
+        this.slug = slug;
+    }
+
+    public String getPageType() {
+        return pageType;
+    }
+
+    public void setPageType(String pageType) {
+        this.pageType = pageType;
+    }
+
+    public UUID getOwnerId() {
+        return ownerId;
+    }
+
+    public void setOwnerId(UUID ownerId) {
+        this.ownerId = ownerId;
+    }
+
+    public Instant getReviewDueAt() {
+        return reviewDueAt;
+    }
+
+    public void setReviewDueAt(Instant reviewDueAt) {
+        this.reviewDueAt = reviewDueAt;
+    }
+
+    public UUID getPublishedVersionId() {
+        return publishedVersionId;
+    }
+
+    public void setPublishedVersionId(UUID publishedVersionId) {
+        this.publishedVersionId = publishedVersionId;
     }
 
     public String getTitle() {

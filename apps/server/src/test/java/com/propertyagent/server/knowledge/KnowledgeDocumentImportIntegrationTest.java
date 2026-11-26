@@ -136,9 +136,15 @@ class KnowledgeDocumentImportIntegrationTest {
 
     @BeforeEach
     void seedUsersAndCleanImportRows() throws Exception {
+        // P018 V49：先按 FK 依赖清修订版/章节/受众，再解除 published_version_id 引用。
+        seed.update("DELETE FROM knowledge_citation");
+        seed.update("DELETE FROM knowledge_section");
+        seed.update("DELETE FROM knowledge_article_audience");
         seed.update("DELETE FROM knowledge_article_source");
         seed.update("DELETE FROM knowledge_import_credential");
         seed.update("DELETE FROM knowledge_article_event");
+        seed.update("UPDATE knowledge_article SET status = 'DRAFT', published_version_id = NULL");
+        seed.update("DELETE FROM knowledge_article_version");
         seed.update("DELETE FROM knowledge_article");
         seed.update("DELETE FROM spring_session_attributes");
         seed.update("DELETE FROM spring_session");

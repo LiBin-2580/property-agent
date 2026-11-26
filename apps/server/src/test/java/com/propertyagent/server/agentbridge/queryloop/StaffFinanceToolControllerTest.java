@@ -12,6 +12,7 @@ import com.propertyagent.server.billing.api.StaffUnpaidQuery;
 import com.propertyagent.server.collection.api.StaffCollectionTaskQuery;
 import com.propertyagent.server.customerservice.api.StaffConversationStatsPort;
 import com.propertyagent.server.knowledge.api.KnowledgeSearchService;
+import com.propertyagent.server.knowledge.api.WikiScope;
 import com.propertyagent.server.operations.api.StaffAuditExceptionQueryPort;
 import com.propertyagent.server.operations.api.StaffAuditQueryPort;
 import com.propertyagent.server.operations.api.StaffDashboardQueryPort;
@@ -644,7 +645,9 @@ class StaffFinanceToolControllerTest {
         var grant = new LoopToolAuthority.Grant("ROLE-001", fixed, null, null);
         when(authority.authorize(turn, tenant, community, actor)).thenReturn(grant);
         when(authority.recheck(turn, tenant, community, actor)).thenReturn(grant);
-        when(knowledge.searchPublished(tenant, "装修押金", 5))
+        // P018 §5.1：工具只接受服务端可信范围（Tenant/Community + 库内活角色），不再是裸 Tenant。
+        var scope = WikiScope.internalStaff(tenant, community, Set.of("ROLE-001"));
+        when(knowledge.searchPublished(scope, "装修押金", 5))
                 .thenReturn(List.of(new KnowledgeSearchService.KnowledgeSearchResult(
                         UUID.randomUUID(), "装修押金规定", "装修前需缴纳押金。", "装修")));
         @SuppressWarnings("unchecked")
@@ -662,6 +665,6 @@ class StaffFinanceToolControllerTest {
                 BusinessException.class,
                 () -> api.read(StaffToolCatalog.KNOWLEDGE, "agent-runtime",
                         body("{\"keyword\":\"装修押金\"}")));
-        verify(knowledge).searchPublished(tenant, "装修押金", 5);
+        verify(knowledge).searchPublished(scope, "装修押金", 5);
     }
 }
