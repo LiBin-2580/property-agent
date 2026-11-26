@@ -1,15 +1,18 @@
 ---
 title: P018 LLM Wiki 知识库与多 Agent 检索改造
-status: Draft
-version: 0.1.0
+status: Active
+version: 1.0.0
 owner: 李彬
 reviewers:
-  - 待指定
+  - 独立只读 Spec Review（docs/reviews/P018/design-review.md，差量复审 PASS）
 created_at: 2026-11-25
-last_updated: 2026-11-25
+last_updated: 2026-11-26
 plan_id: P018
 governing_document: docs/PLANS.md
 related_documents:
+  - docs/decisions/ADR-024-llm-native-wiki-two-step-retrieval.md
+  - docs/decisions/ADR-025-llm-wiki-curation-draft-only-and-immutable-revisions.md
+  - docs/reviews/P018/design-review.md
   - docs/plans/active/P017-T10-ops-dashboard-knowledge-spec.md
   - docs/02-v1-prd.md
   - docs/03-product-design.md
@@ -23,319 +26,303 @@ related_documents:
 
 # P018 LLM Wiki 知识库与多 Agent 检索改造
 
-> **状态：Draft。** 本文件只作为设计讨论稿，不驱动编码。Phase 0 完成独立 Spec Review、Coding Readiness 和负责人明确实施授权后，才可修改 Migration、Java/Python 代码、OpenAPI、Agent 工具权限或 Active 文档。
+> **状态：Active（v1.0.0，2026-11-26 Phase 0 定稿）。** 独立 Level C Spec Review 与差量复审已 PASS（[design-review.md](../../reviews/P018/design-review.md)），Active 文档与 OpenAPI 传播已完成，达成 **Coding Ready**；代码、Migration 与测试实施须待负责人明确授予 Phase 1 实施授权后启动。
 
 ## 0. 结论摘要
 
-1. **把“文章库”升级为 Wiki 数据层**：页面身份（`knowledge_article`）与内容版本（`knowledge_article_version`）分离，章节（`knowledge_section`）成为检索和引用的最小单元，并增加受众、链接、引用、缺口与策展作业。
-2. **只有当前发布版本可检索**：已发布版本不可变；编辑已发布页面生成新的 `DRAFT` 版本，旧发布版本继续服务，发布新版本后原子切换。
-3. **章节切分使用确定性规则**，不依赖 LLM；标题/段落切分、锚点和 `heading_path` 可复现，保证“编辑所见即 Agent 所检”。
-4. **第一阶段不引入向量库**：以章节级词法召回、别名/FAQ 变体、主题锚点和证据分级为主；向量检索作为可选 Phase 4，且必须通过评测证明必要。
-5. **受众由服务端推导**：客服只查 `OWNER`；员工助手查 `OWNER + STAFF` 并按角色收窄；维修/追缴分别查 `REPAIR/COLLECTION`。请求体不得传 `audience`、`status` 或租户信息。
-6. **客服只使用 `STRONG` 证据并强制引用校验**：回答模型返回 `usedSectionIds`，必须是非空的、本次检索返回的 `STRONG` section 子集；`sources` 只从这些 section 生成，未知引用直接转人工。
-7. **员工助手、维修、追缴共用同一检索门面**，但工具入口、角色/受众和业务边界分别配置；维修不得用 Wiki 覆盖 L3 硬规则，追缴不得据此承诺减免或改变账单。
-8. **LLM 策展只产草稿**：`KNOWLEDGE_CURATOR` 生成页面/章节/FAQ/链接/引用草稿，经确定性校验与 ROLE-001 审核后发布；LLM 永不直接发布。
-9. **V30 导入来源的 1:1 约束必须处理**：一篇导入文档对应多个 Wiki 页面的目标模型使用“来源文档 + 页面关联表”，不能在现有 `UNIQUE(article_id)` 上直接拆页。
-10. **Phase 1 拆成 1a/1b**：1a 完成数据层、回填和检索门面（行为不变），1b 才切换客服章节引用，降低一次上线风险。
+1. **LLM 原生 Wiki 范式（替代 SQL 全文/LIKE 检索）**：以 **LLM 为底座维护结构化 Wiki 知识体系**（紧凑 Wiki 目录 Index + 结构化 Markdown 知识页 + 章节 + 页面链接 + 来源引用），运行时由 **LLM 按 Wiki 目录主动检索并调用知识**，优先打通 **客服 Agent（`AGENT-001`）** 回答业主咨询；同时完整保留手工新增/编辑/导入/发布等基础文档管理能力。
+2. **PostgreSQL + FORCE RLS 唯一存储底座，零数据库扩展依赖**：所有知识页、内容修订版、章节、链接与目录摘要均托管在 PostgreSQL 双域隔离表中（不落盘本地 `.md` 文件库），**Phase 1 不引入 `pg_trgm`、不引入向量库/embedding**；仅在真实评测集证明两步目录导航仍无法达标（`Recall@3 < 90%` 或 `Precision@1 < 85%`）时另行立项评估向量层（见 `ADR-024`）。
+3. **受控两步式 LLM Wiki 导航（客服核心检索链路）**：Step 1 由 SQL + FORCE RLS 严格筛出本小区 `PUBLISHED + OWNER` 知识页构成紧凑 Wiki Index，交 `deepseek-flash`（`thinking: disabled`、`attempt_timeout=8.0s`、`max_retries=0`）一次性选出 0～3 个候选页或 `NO_MATCH`；Step 2 由 Java 拉取候选页 `PUBLISHED` 章节（总量硬上限 ≤12,000 字，及最多 1 跳 `ACTIVE` 且同域同受众的 `SUPERSEDES`/`PREREQUISITE` 摘要提示），交回答模型生成带引用回复。单小区 `OWNER` 页面超出预算（>150 页或 >6000 token）时切换两级目录（`CATEGORIES` → `CATEGORY_PAGES`），不回退 SQL LIKE。
+4. **3 层防幻觉、TOCTOU 闭环与端侧裁剪**：Step 1 `NO_MATCH` 直接转人工；Step 2 回答模型显式判定 `evidenceSufficiency: SUFFICIENT | INSUFFICIENT` 并返回 `usedSectionIds`；Python 校验 `usedSectionIds` 非空且属本次下发章节、由系统从真实章节原样构造 `sources[].snippet`；Java `reply-message` 在 `IdempotentCommand` 前强制校验 `CUSTOMER_SERVICE + ANSWER` 必含非空 `sources` 且每条 `sectionId` 仍归属当前双域、`PUBLISHED` 与 `OWNER`，不通过返回 `409 KNOWLEDGE_EVIDENCE_INVALID` 并由 `customerservice/graph.py` 条件边路由至 `create_work_item` 转人工；业主端响应经 `ConversationResponseAssembler.ownerMessage()` 裁剪内部 `versionId/sectionId`。
+5. **LLM 编译维护只产待审修订版，手工草稿允许经理直发**：`KNOWLEDGE_CURATOR` 通过 Java 后台 Worker（90 秒可续约租约）分块调用独立 serviceAuth 接口 `POST /internal/runtime/knowledge/curate-chunk`（60 秒超时、独立限流/熔断与独立 `curation_templates.py`），结合新来源与当前 Wiki Index 生成 `IN_REVIEW` 提案并整作业原子落库；支持逐页独立审核发布、遇已有活跃工作修订版标 `CONFLICT_SKIPPED` 不覆盖；经理（`ROLE-001`）手工草稿允许直接 `DRAFT → PUBLISHED`（见 `ADR-025`）。
+6. **V30 单一归口 1:N 切换与外发门禁落地**：Phase 1 保留 `POST /api/v1/knowledge/documents/import` 兼容 `AC-049`，新增 `POST /api/v1/knowledge/curation-sources` 复用 V30 解析；`knowledge_source_document` 作为唯一原件清理权威（90 天同步删 MinIO 原件并将 `extracted_text` 置 `NULL`），回填存量 `knowledge_article_source` 并冻结旧表；新增 `knowledge_outbound_setting` 表与 `ROLE-001` 配置接口落实小区级外发开关（默认关闭，双点 fail-closed `403 EXTERNAL_SEND_DISABLED`）。
+7. **清晰领域术语、安全收口与 3 期交付**：统一使用 **知识页 / 内容修订版（Revision）/ 章节（Section）/ 乐观锁版本（Lock Version）**；Phase 1 下线旧 `/internal/agent-tools/knowledge-search` 消除跨受众旁路，同步收紧管理端 `ROLE-002/003` 人工读接口与制度对照，并复用既有 `P017-T10` 的 `kb.article.search`（`staff-query-tools-v6`）；按 Phase 1（核心闭环 MVP）→ Phase 2（完整工作台）→ Phase 3（多 Agent 与批量维护）交付。
 
-## 1. 背景与已核实事实
+## 1. 领域术语约定（Canonical Vocabulary）
 
-| 事实 | 证据 |
+本节在 Phase 0 同步传播至 `docs/04-domain-model.md`，作为文档、API 说明与代码评审的统一语言：
+
+| 规范术语 | 英文 / 底层载体 | 精确定义 | 避免混用 |
+|---|---|---|---|
+| **知识页** | Knowledge Page（底层兼容表 `knowledge_article`） | 一条独立主题知识的长期身份、路由标识（`slug`）、受众与运营元数据 | 扁平文章、普通文档 |
+| **内容修订版** | Revision（表 `knowledge_article_version`，序号 `version_no` / 语义 `revisionNo`） | 知识页在某一时刻的不可变内容快照（标题、摘要、别名、分类、Markdown 正文与章节集合） | 简称“版本”（易与乐观锁混淆） |
+| **章节** | Section（表 `knowledge_section`） | 按确定性规则从修订版 Markdown 切分出的最小检索、引用与核验单元 | 片段、chunk |
+| **乐观锁版本** | Lock Version（字段 `knowledge_article.version`） | 仅用于页面级并发控制与制度对照（`compare`）来源一致性校验的递增整数 | 内容版本、version（不加限定） |
+| **Wiki 目录** | Wiki Index | 按当前调用方 `WikiScope` 由 SQL + FORCE RLS 装配的紧凑页面目录（`pageId/title/pageType/summary/aliases/headings`），供 LLM 导航选页与编译查重 | 全文索引、向量索引 |
+| **编译提案** | Curation Proposal（`knowledge_curation_job` 产出） | `KNOWLEDGE_CURATOR` 结合新来源与当前 Wiki Index 生成的结构化草稿集合（新建页、已有页修订、提案链接与来源引用），供 `ROLE-001` 逐页审核 | 自动发布结果 |
+
+## 2. 背景与已核实代码事实（2026-11-26 基线）
+
+| 事实 | 代码/文档证据 |
 |---|---|
-| 现有知识是扁平文章：标题 + 纯文本正文 + 分类 + `DRAFT/PUBLISHED/DISABLED` | `apps/server/src/main/resources/db/migration/V9__knowledge_articles.sql` |
-| 文档导入完成后只生成一篇 DRAFT Article；`knowledge_article_source` 对 `article_id` 唯一，即 1 篇 Article 至多 1 个导入来源 | `V30__knowledge_document_import.sql`（`uk_kb_source_article UNIQUE (article_id)`） |
-| 检索为精确 LIKE + 最新 100 条 PUBLISHED 的三元组回退，正文候选截断 4000 字符，回退最多返回 1 条；无章节、受众、版本概念 | `apps/server/src/main/java/com/propertyagent/server/knowledge/application/KnowledgeSearchServiceImpl.java` |
-| 当前 `knowledge-search` 在 Java 白名单中允许所有 Agent 类型；`ToolContext` 已能提供 `agentType` | `ToolWhitelist.java`、`ToolPipeline.java`、`ToolContext.java` |
-| 客服只在 `compose_answer` 把检索条目整体写入 `sources`，没有校验模型实际使用了哪些条目 | `agent-runtime/src/agents/customerservice/nodes.py`、`prompts/cs-answer-v1.txt` |
-| 员工助手工具目录当前为 `staff-query-tools-v4`，最多 8 个工具且已满；工具执行走 `StaffToolCatalog` / `StaffFinanceToolController` / `LoopToolAuthority`，不经过 `ToolWhitelist` | `config/staff_tool_catalog.json`、`StaffToolCatalog.java`、`StaffFinanceToolController.java`、`catalog.py`（`max_length=8`） |
-| P017-T10 目前是 Draft，计划给 ROLE-001 增加 `kb.article.search`，返回 `articleId/title/snippet/category/total` | `docs/plans/active/P017-T10-ops-dashboard-knowledge-spec.md` |
-| 当前无 pgvector、无全文检索扩展；DeepSeek 默认模型无 embedding 接口 | `infra/compose/docker-compose.yml`、Model Gateway |
-| V48 尚未合并（当前为未跟踪文件）；Migration 编号必须按合入时下一个可用版本确定 | `apps/server/src/main/resources/db/migration/V48__assistant_query_loop_roles.sql`、`docs/00-index.md` |
+| 现有知识为扁平文章：标题 + 纯文本正文 + 分类 + `DRAFT/PUBLISHED/DISABLED`，双域 FORCE RLS；`V30` 已补充 `uq_kb_article_tenant_community_id UNIQUE (tenant_id, community_id, id)` | `V9__knowledge_articles.sql`、`V30__knowledge_document_import.sql` |
+| 现有 `POST /api/v1/knowledge/documents/import` 原子创建 1 篇 `DRAFT` 文章 + 1 行 `knowledge_article_source`（`UNIQUE(article_id)`）；`DocumentImportCredentialRepository.successSourceVisible()` 与 `DocumentImportMaintenanceService` 90 天 MinIO 清理当前均绑定 `knowledge_article_source` | `KnowledgeDocumentImportApplicationService.java`、`DocumentImportCredentialRepository.java`、`DocumentImportMaintenanceService.java`、`docs/05-system-design.md §11.3` |
+| 旧假设 2 现状：编辑 `PUBLISHED` 文章直接退回 `DRAFT` 并清空 `publishedAt/publishedBy`；`KnowledgeArticle.version` 标有 MyBatis-Plus `@Version`；`KnowledgeComparisonService` 依赖 `article.version` 校验 `409 KNOWLEDGE_SOURCE_CHANGED` | `KnowledgeArticle.java:37-38`、`KnowledgeArticleApplicationService.java:82-87`、`KnowledgeComparisonService.java:45-62` |
+| 管理端人工读接口目前允许 `ROLE-001/002/003` 读取本小区全部条目（含草稿）；`KnowledgeArticleApplicationService` 尚未按活角色查询过滤（`KnowledgeComparisonService` 已使用 `InternalAccountQueryService.findActiveRolesInScope`） | `SecurityConfig.java:141-146`、`KnowledgeArticleController.java:57-141`、`KnowledgeComparisonService.java:64-74` |
+| `ToolWhitelist` 中 `knowledge-search` 当前 `allowedAgentTypes = Set.of()`；`customerservice/graph.py` 存在无条件边 `reply_message → finalize`；`AgentReplyRequest.sources` 当前为 `List<Map<String, String>>`；`MessageSendService` 与 `ConversationResponseAssembler` 各有一份 `parseSources()` 且业主端与管理端共用 `message()` | `ToolWhitelist.java:40`、`AgentToolController.java:184-253, 701`、`MessageSendService.java:431-450`、`ConversationResponseAssembler.java:24-82`、`customerservice/graph.py:154-155` |
+| **P017-T10 已合入本分支并 Active**：目录已为 **`staff-query-tools-v6`**（13 工具，Python `max_length=16`）；`kb.article.search` 已上线（仅 `ROLE-001`），T10 D6 约定 P018 复用扩展 `kb.article.search` | `config/staff_tool_catalog.json`、`StaffToolCatalog.java`、`StaffFinanceToolController.java:839-867`、`P017-T10-ops-dashboard-knowledge-spec.md` |
+| `ModelGatewayClient._post()` 硬编码 `timeout=self._timeout`（`15.0s`）；`new_assistant_model_policy()` 共享 `_assistant_bucket`；`staff_templates.py` 参与 P017 `deployment_proof` AST 哈希；`RunQuotaTracker` 尚未在 `RuntimeService` 实例化；Java ↔ Runtime 无 Run 结束回调（仅轮询 `GET /internal/runtime/runs/{runId}`） | `model_gateway/client.py:139-141, 282`、`model_gateway/policy.py:131`、`model_gateway/deployment.py:71-108`、`runtime/service.py:72`、`AgentRunDispatcher.java` |
+| 数据库镜像为 `postgres:18.4`，无 `pg_trgm` / `pgvector`；最新已跟踪 Migration 为 `V48__assistant_query_loop_roles.sql`，下一可用编号从 **`V49`** 起按合入顺序登记 | `infra/compose/docker-compose.yml`、`V48__assistant_query_loop_roles.sql` |
 
-## 2. 目标与非目标
+## 3. 目标与非目标
 
-### 2.1 目标
+### 3.1 目标
 
-1. 经理可以把现有文章、PDF/DOCX 导入内容和知识缺口组织成可审核、可版本化、可引用的 Wiki 页面。
-2. 客服 Agent 能基于已发布 Wiki 章节回答业主问题，并给出可追溯的 `articleId/versionId/sectionId/anchor` 引用；无强证据时继续转人工。
-3. 员工 AI 助手能查询制度、SOP、FAQ 等内部知识，并按员工角色限制可见范围；与财务/审计/审批查询工具并存。
-4. 维修 Agent 能读取维修 SOP/安全排查清单作为辅助；追缴 Agent 能读取催缴政策/话术边界作为辅助；两者不得越过既有 L3/L2 规则。
-5. LLM 能参与文档拆页、存量重组、缺口转 FAQ、制度变更 Diff，但只能在人工审核后发布。
-6. 所有租户/小区/受众隔离在 SQL 层和 FORCE RLS 下强制，不依赖模型或前端。
+1. **LLM 维护的 Wiki 知识体系**：经理通过导入 PDF/DOCX、粘贴制度文本或手工编辑，由 `KNOWLEDGE_CURATOR` 结合当前小区 Wiki Index 编译生成结构化知识页、修订版、摘要/别名、提案链接与来源引用，经 `ROLE-001` 逐页审核发布；手工增删改发同步完整可用。
+2. **客服 LLM 主动检索与严格引用（第一优先）**：客服 Agent（`AGENT-001`）通过受控两步 LLM Wiki 导航调用已发布 `OWNER` 知识页章节并给出可追溯引用；无依据、依据不足或 TOCTOU 复核失败时转人工并幂等记录脱敏缺口。
+3. **严格租户/小区/受众隔离**：所有 Wiki Index 装配、章节读取、管理端人工读接口与引用复核均在 SQL 层与 FORCE RLS 下强制执行，不依赖模型或前端。
+4. **演进至多 Agent 共享底座**：Phase 2 完善管理端 Wiki 工作台体验；Phase 3 将同一 Wiki 底座扩展到员工助手（升级 `kb.article.search`）、维修 Agent（`REPAIR`）与追缴 Agent（`COLLECTION`），不破坏既定 L2/L3 硬边界。
 
-### 2.2 非目标（V1 明确不做）
+### 3.2 非目标（V1 明确不做）
 
-- 不让 LLM 直接发布或修改已发布内容。
-- 不把实时账单、欠费金额、工单状态等动态业务事实复制进 Wiki；这些继续走业务工具。
-- 不引入外部 Wiki 服务（Outline/BookStack/Wiki.js 等），避免多租户、RLS、审计和 Agent 权限失控。
-- 不在 Phase 1 引入 embedding/pgvector；只有评测证明必要后另行授权。
-- 不改变维修 L3 硬规则、追缴 L2 审批边界、客服接管/暂停门禁。
-- 不做多 Tenant/多小区切换；继续单 Tenant 单小区。
+- 不让 LLM 直接发布、停用或覆盖任何已发布修订版与人工未发布草稿。
+- 不把实时账单、欠费金额、工单状态、审批/审计记录等动态业务事实复制进 Wiki；继续走业务工具。
+- 不引入外部 Wiki 服务（Outline/BookStack/Wiki.js 等），也不采用本地磁盘 `.md` 文件库作为事实来源。
+- Phase 1 不安装 `pg_trgm`、不引入 `pgvector`/embedding，也不采用开放式无界 ReAct 检索循环。
+- 不在 V1 做运行时多跳图谱检索（仅支持 1 跳 `ACTIVE` 的 `SUPERSEDES`/`PREREQUISITE` 摘要提示）。
+- 不改变维修 L3 硬规则、追缴 L2 审批边界、客服接管/暂停门禁；继续单 Tenant 单小区。
 
-## 3. 数据模型
+## 4. 数据模型与状态机
 
-不另起 `wiki_*` 平行模块，在现有 `knowledge` 模块内扩展。所有新表使用 `(tenant_id, community_id)` 双域列、FORCE RLS，并对 `knowledge_article` 使用三列复合外键。
+不另起 `wiki_*` 平行模块，在现有 `knowledge` 模块内扩展。按 `ADR-009 #8`：所有新表强制包含 `(tenant_id, community_id)` 双域列、`ENABLE + FORCE ROW LEVEL SECURITY`，**全部唯一索引与跨表外键均包含 `(tenant_id, community_id)` 前缀**。
 
-### 3.1 表清单
+### 4.1 表清单（Phase 1 一次性落齐核心表与 V30 1:N 切换）
 
-| 表 | 职责 | 关键字段与约束 |
+| 表 | 职责 | 关键字段与双域约束 |
 |---|---|---|
-| `knowledge_article`（扩展） | 页面身份与运营元数据 | `slug`（同小区唯一）、`page_type`（`FAQ/POLICY/SOP/TROUBLESHOOTING/GLOSSARY`）、`owner_id`、`review_due_at`、`status`、`version`（页面乐观锁）、`published_version_id`；保留 `title/content/category` 作为旧 API 的当前可见投影 |
-| `knowledge_article_version` | 不可变内容版本 | `version_no`、`title`、`summary`、`aliases TEXT[]`、`category`、`content_md`、`content_hash`、`status`（`DRAFT/IN_REVIEW/PUBLISHED/SUPERSEDED/REJECTED`）、`source_kind`（`MANUAL/IMPORT/LLM_DRAFT/ROLLBACK`）、`parent_version_id`、`curation_job_id`、`reviewed_by/at`、`published_by/at`、`reject_reason`；`UNIQUE(article_id, version_no)` |
-| `knowledge_section` | 检索与引用最小单元 | `version_id`、`ordinal`、`heading`、`heading_path TEXT[]`、`anchor`、`content`、`char_count`、`content_hash`；`UNIQUE(version_id, anchor)` |
-| `knowledge_article_audience` | 页面受众与角色限制 | 复合主键 `(tenant_id, community_id, article_id, audience)`；`audience IN ('OWNER','STAFF','REPAIR','COLLECTION')`；`allowed_roles TEXT[]` 仅约束 `STAFF` 页面 |
-| `knowledge_link` | 页面关系 | `from_article_id`、`to_article_id`、`relation`（`RELATED/PREREQUISITE/SUPERSEDES/SEE_ALSO`）、`label`；复合外键保证同域，`CHECK (from_article_id <> to_article_id)` |
-| `knowledge_citation` | 内容来源 | `version_id`、`section_id`（可空）、`source_type`（`IMPORT_DOCUMENT/ARTICLE/POLICY_REF/CONVERSATION_REDACTED`）、`source_ref_id`、`source_ref_text`、`locator`、`quote`、`verified` |
-| `knowledge_gap` | 未命中问题闭环 | `fingerprint`（同小区+受众+归一化问法）、`sample_question_redacted`、`agent_type`、`audience`、`occurrence_count`、`last_seen_at`、`status`、`resolved_article_id` |
-| `knowledge_curation_job` | LLM 策展作业 | `idem_key`（同小区唯一）、`job_type`（`SPLIT_IMPORT/REORGANIZE/GAP_TO_FAQ/REFRESH_DIFF`）、`status`、`source_type/id`、`model_id`、`prompt_version`、`output_json`、`error_code`、`created_by` |
-| `knowledge_source_document`（Phase 4） | 一次导入/一份原件 | 复用 V30 凭据与对象元数据，保存解析文本或稳定引用；与页面通过 `knowledge_article_source_link` 多对多关联 |
-| `knowledge_article_source_link`（Phase 4） | 文档 ↔ 页面 | `source_document_id`、`article_id`、`locator_hint`；替代现有 1:1 语义 |
+| `knowledge_article`（扩展） | **知识页**身份与运营元数据 | `slug VARCHAR(128) NOT NULL`（`UNIQUE (tenant_id, community_id, slug)`）、`page_type`（`FAQ/POLICY/SOP/TROUBLESHOOTING/GLOSSARY`）、`owner_id`、`review_due_at`、`status`（`CHECK IN ('DRAFT','PUBLISHED','DISABLED')`）、`version`（**乐观锁版本**）、`published_version_id`；`CHECK ((status = 'PUBLISHED') = (published_version_id IS NOT NULL))`；保留 `title/content/category` 作为旧 API 当前可见投影 |
+| `knowledge_article_version` | 不可变**内容修订版** | `id UUID PK`、`tenant_id`、`community_id`、`article_id`、`version_no INT NOT NULL`、`title`、`summary VARCHAR(300)`、`aliases TEXT[]`、`category`、`content_md TEXT NOT NULL`、`headings_json JSONB NOT NULL DEFAULT '[]'`、`content_hash`、`status`（`CHECK IN ('DRAFT','IN_REVIEW','PUBLISHED','SUPERSEDED','REJECTED')`）、`source_kind`（`CHECK IN ('MANUAL','IMPORT','LLM_DRAFT','ROLLBACK')`）、`parent_version_id`、`curation_job_id`、`reviewed_by/at`、`published_by/at`、`reject_reason`；复合外键 `(tenant_id, community_id, article_id) → knowledge_article(tenant_id, community_id, id)`；`UNIQUE (tenant_id, community_id, article_id, version_no)`、`UNIQUE (tenant_id, community_id, article_id, id)`、`UNIQUE (tenant_id, community_id, id)` |
+| `knowledge_section` | 最小检索与引用**章节** | `id UUID PK`、`tenant_id`、`community_id`、`version_id`、`ordinal`、`heading`、`heading_path TEXT[]`、`anchor`、`content`、`char_count`、`content_hash`；复合外键 `(tenant_id, community_id, version_id) → knowledge_article_version(tenant_id, community_id, id)`；`UNIQUE (tenant_id, community_id, version_id, anchor)`、`UNIQUE (tenant_id, community_id, version_id, id)` |
+| `knowledge_article_audience` | 页面受众与角色限制 | 复合主键 `(tenant_id, community_id, article_id, audience)`；`audience CHECK IN ('OWNER','STAFF','REPAIR','COLLECTION')`；`allowed_roles TEXT[]`；**`CHECK (audience = 'STAFF' OR allowed_roles IS NULL)`**（当 `audience='STAFF'` 且 `allowed_roles IS NULL` 或 `'{}'` 时，**默认拒绝 `ROLE-002/003`，仅 `ROLE-001` 可见**）；复合外键至 `knowledge_article` |
+| `knowledge_link` | 页面关系（含提案生命周期） | `id UUID PK`、`tenant_id`、`community_id`、`from_article_id`、`to_article_id`、`relation`（`RELATED/PREREQUISITE/SUPERSEDES/SEE_ALSO`）、`status`（`CHECK IN ('PROPOSED','ACTIVE','REJECTED')`，默认 `ACTIVE`）、`curation_job_id`、`label`；双端复合外键至 `knowledge_article`；`CHECK (from_article_id <> to_article_id)`；`UNIQUE (tenant_id, community_id, from_article_id, to_article_id, relation)`。**方向锁定**：`SUPERSEDES` 为“新页 `from` → 被替代旧页 `to`”；`PREREQUISITE` 为“当前页 `from` → 前置背景页 `to`” |
+| `knowledge_citation` | 来源引用与核验 | `id UUID PK`、`tenant_id`、`community_id`、`version_id`、`section_id`（可空）、`source_type`（`IMPORT_DOCUMENT/ARTICLE/POLICY_REF/CONVERSATION_REDACTED`）、`source_ref_id`、`source_ref_text`、`locator`、`quote`、`verified BOOLEAN NOT NULL DEFAULT FALSE`；复合外键 `(tenant_id, community_id, version_id) → knowledge_article_version`；当 `section_id IS NOT NULL` 时经复合外键 `(tenant_id, community_id, version_id, section_id) → knowledge_section(tenant_id, community_id, version_id, id)` 约束同修订版同域；`source_archived` 状态在读取时由 `LEFT JOIN knowledge_source_document` 的 `cleanup_status = 'DELETED'` 派生（单一事实源，不冗余维护） |
+| `knowledge_source_document` | 1 份导入/原始文本（V30 1:N 单一清理权威） | `id UUID PK`、`tenant_id`、`community_id`、`import_claim_token UUID`（`text` 可空）、`source_format`（`pdf/docx/text`）、`file_sha256`、`file_size_bytes`、`object_key`（`text` 可空）、**`extracted_text TEXT`**（仅存 V30 安全解析校验后的纯文本，≤100,000 字符；**90 天原件清理删除 MinIO 二进制时同事务置 `NULL`**）、`imported_by/at`、`original_expires_at`（`text` 可空）、`cleanup_status`（`PENDING/DELETED/NOT_APPLICABLE`）、`cleanup_attempts`、`cleanup_next_attempt_at`；`CHECK (source_format = 'text' OR (import_claim_token IS NOT NULL AND object_key IS NOT NULL AND original_expires_at IS NOT NULL))`；`UNIQUE (tenant_id, community_id, id)`；部分索引 `idx_kb_src_doc_cleanup` 供 `DocumentImportMaintenanceService` 单一归口清理 |
+| `knowledge_article_source_link` | 来源文档 ↔ 知识页（1:N） | 复合主键 `(tenant_id, community_id, source_document_id, article_id)`、`locator_hint`；复合外键分别引用 `knowledge_source_document(tenant_id, community_id, id)` 与 `knowledge_article(tenant_id, community_id, id)`；替代 `knowledge_article_source` 的 1:1 `UNIQUE(article_id)` 语义 |
+| `knowledge_outbound_setting` | 小区级外发安全开关 | 复合主键 `(tenant_id, community_id)`、`curation_outbound_enabled BOOLEAN NOT NULL DEFAULT FALSE`、`internal_wiki_outbound_enabled BOOLEAN NOT NULL DEFAULT FALSE`、`version BIGINT NOT NULL DEFAULT 0`、`updated_by`、`updated_at`；FORCE RLS |
+| `knowledge_curation_job` | LLM 编译/策展作业 | `id UUID PK`、`tenant_id`、`community_id`、`idem_key`（`UNIQUE (tenant_id, community_id, idem_key)`）、`job_type`（`COMPILE_IMPORT/COMPILE_TEXT/ENRICH_LEGACY/GAP_TO_FAQ/REORGANIZE/REFRESH_DIFF`）、`status`（`QUEUED/RUNNING/SUCCEEDED/FAILED`）、`claim_token`、`claim_expires_at`（90 秒可续约租约）、`source_type/id`、`model_id`、`model_config_revision`、`prompt_version`、`proposal_summary_json`（含逐页结果与 `CONFLICT_SKIPPED` 记录）、`error_code`、`created_by` |
+| `knowledge_gap` + `knowledge_gap_occurrence` | 未命中问题闭环与严格每 Run 幂等 | `knowledge_gap`：`UNIQUE (tenant_id, community_id, audience, fingerprint)`、`sample_question_redacted`、`agent_type`、`audience`、`occurrence_count`、`last_seen_at`、`status`（`OPEN/RESOLVED/IGNORED/ARCHIVED`）、`resolved_article_id`、`archived_at`；**`knowledge_gap_occurrence`**：`UNIQUE (tenant_id, community_id, agent_run_id)` + 复合外键至 `knowledge_gap`，确保并发交错重试下绝不重复累加 `occurrence_count` |
 
-### 3.2 状态机与不变量
+> **兼容 `slug` 生成规则**：通过旧 `createKnowledgeArticle` / `importKnowledgeDocument` 未显式传 `slug` 时，由服务端确定性生成 `page-<uuid 前 12 位>`（或标题规范化转写 + 冲突序号后缀），并在 `(tenant_id, community_id, slug)` 下保证唯一。
 
-**页面级**：`DRAFT → PUBLISHED → DISABLED`，`DISABLED → PUBLISHED` 必须产生新版本。
-**版本级**：`DRAFT → IN_REVIEW → PUBLISHED → SUPERSEDED`，审核可 `REJECTED`；`REJECTED` 版本不可直接发布，需新建版本。
+### 4.2 状态机、完整转移表与不变量（I1～I9）
 
-必须由数据库约束和事务共同保证：
+- **知识页级**：`DRAFT → PUBLISHED → DISABLED`，`DISABLED → PUBLISHED` 必须通过产生并发布新修订版完成。
+- **内容修订版级**：
+  - `ROLE-001` 手工草稿（`source_kind IN ('MANUAL','IMPORT','ROLLBACK')`）：允许 **`DRAFT → PUBLISHED`** 直接发布，也可按需走 `DRAFT → IN_REVIEW → PUBLISHED`。
+  - LLM 生成草稿（`source_kind = 'LLM_DRAFT'`，及未来非经理投稿）：**强制 `IN_REVIEW → PUBLISHED`**（禁止跳过审核直发），须通过服务端引用核验；退回置 `REJECTED`，`REJECTED` 不可直接发布。
 
-1. **I1 每页至多一个 PUBLISHED 版本**：部分唯一索引 `(article_id) WHERE status = 'PUBLISHED'`。
-2. **I2 页面发布态一致**：`article.status = 'PUBLISHED'` 当且仅当 `published_version_id` 非空且该版本为 `PUBLISHED`；`article.status = 'DISABLED'` 时 `published_version_id` 必须为空且不存在 `PUBLISHED` 版本。
-3. **I3 版本归属一致**：`published_version_id` 使用复合外键 `(tenant_id, community_id, article_id, published_version_id)` 引用版本的 `(tenant_id, community_id, article_id, id)`，版本表需有对应唯一键。
-4. **I4 发布事务顺序**：锁页面 → 旧 PUBLISHED 版本置 `SUPERSEDED` → 新版本置 `PUBLISHED` → 更新 `published_version_id` → 更新页面 `status` → 写事件/审计。顺序不可颠倒，否则会撞 I1。
-5. **I5 停用事务**：锁页面 → 当前 PUBLISHED 版本置 `SUPERSEDED` → `published_version_id = NULL` → `status = 'DISABLED'` → 写事件/审计。
-6. **I6 已发布内容不可变**：`PUBLISHED/SUPERSEDED` 版本的 `title/summary/aliases/category/content_md` 禁止更新；任何修改都创建新版本。
+#### 核心写操作状态转移表
 
-### 3.3 章节切分
+| 操作 | 页面当前状态 | 活跃工作修订版现状 | 明确行为与错误码 |
+|---|---|---|---|
+| `updateKnowledgeArticle`（兼容编辑） | `DRAFT` | `DRAFT` | 更新该 `DRAFT` 修订版与章节，同步旧投影列 |
+| `updateKnowledgeArticle`（兼容编辑） | `PUBLISHED` | 无 或 `DRAFT` | 创建或更新唯一 `DRAFT` 修订版；**旧 `PUBLISHED` 修订版、页面 `status`、投影列与 `Lock Version` 均不变**（显式替代旧假设 2） |
+| `updateKnowledgeArticle`（兼容编辑） | `DRAFT` / `PUBLISHED` / `DISABLED` | `IN_REVIEW` | 拒绝 **`409 WORKING_REVISION_IN_REVIEW`**，引导使用待审修订版编辑或退回接口 |
+| `updateKnowledgeArticle`（兼容编辑） | `DISABLED` | 无 或 `DRAFT` | 创建或更新唯一 `DRAFT` 修订版，页面保持 `DISABLED` 直到发布 |
+| `editReviewRevision`（审核页微调） | 任意 | `IN_REVIEW` | 仅 `ROLE-001` 原地修订 `IN_REVIEW` 内容；**保留 `IN_REVIEW` 与 `source_kind='LLM_DRAFT'`**，重跑确定性切分、引用落地核验与 PII/动态事实扫描 |
+| `discardWorkingRevision`（丢弃草稿/退回） | `PUBLISHED` / `DISABLED` | `DRAFT` / `IN_REVIEW` | 将工作修订版置 `REJECTED`（`reject_reason = 'DISCARDED_BY_MANAGER'` 或经理退回原因），释放 I2 槽位；不改 `Lock Version` |
+| `discardWorkingRevision` | `DRAFT`（从未发布） | `DRAFT` / `IN_REVIEW` | 若该页无历史发布版本且仅此唯一草稿，拒绝 **`409 CANNOT_DISCARD_ONLY_DRAFT`**（防止 0 修订版孤儿页） |
+| `publishKnowledgeArticle` | `DRAFT` / `PUBLISHED` / `DISABLED` | 存在 `DRAFT`（`MANUAL/IMPORT/ROLLBACK`） | 按 I5 原子发布该修订版并同步投影列 |
+| `publishKnowledgeArticle` / `approveRevision` | `DRAFT` / `PUBLISHED` / `DISABLED` | 存在 `IN_REVIEW`（`LLM_DRAFT`） | 仅允许显式审核批准入口触发；若存在 `verified=false` 引用且未提供带原因的显式人工覆写，Java 服务端拒绝 **`409 UNVERIFIED_CITATION`**；通过后按 I5 发布并将该页关联 `PROPOSED` 链接（对端已 `PUBLISHED`）转 `ACTIVE` |
+| `publishKnowledgeArticle` | `DISABLED` | **无**活跃工作修订版 | 为兼容 `STATE-KB-001`/`TEST-SM-002`，在锁页事务内原子克隆最新 `SUPERSEDED` 修订版为 `version_no + 1`（`source_kind='MANUAL'`）并按 I5 发布 |
+| `publishKnowledgeArticle` | `PUBLISHED` | **无**活跃工作修订版 | 返回 **`409 STATE_CONFLICT`** |
+| `disableKnowledgeArticle`（I6） | `PUBLISHED` | 无 或 存在 `DRAFT`/`IN_REVIEW` | 锁页 → 当前 `PUBLISHED` 修订版置 `SUPERSEDED` → **若同时存在活跃工作修订版，将其置 `REJECTED`（`reject_reason='ARTICLE_DISABLED'`）防止后续误发未完成草稿** → `published_version_id = NULL` → `status='DISABLED'` → 递增 `Lock Version` → 写事件与审计 |
 
-`SectionSplitter` 在保存/发布版本时运行，纯确定性：
+#### 数据库约束与事务不变量（I1～I9）
 
-1. 按 Markdown `H1/H2/H3` 切分，维护完整 `heading_path`。
-2. 无标题的存量纯文本：整篇作为主章节；超过约 800 字符时按空行/自然段聚合切分为 300～800 字符子块，保留父标题路径。
-3. `anchor` 由规范化标题 + 重名序号生成，同版本唯一；历史版本保留自己的 section/anchor。
-4. 不对切分结果调用 LLM；LLM 只能生成 Markdown 草稿，切分仍由确定性代码完成。
+1. **I1 每页至多 1 个 `PUBLISHED` 修订版**：部分唯一索引 `UNIQUE (tenant_id, community_id, article_id) WHERE status = 'PUBLISHED'`。
+2. **I2 每页至多 1 个活跃工作修订版**：部分唯一索引 `UNIQUE (tenant_id, community_id, article_id) WHERE status IN ('DRAFT','IN_REVIEW')`。LLM 编译提案遇已有活跃工作修订版时标 `CONFLICT_SKIPPED`，绝不覆盖。
+3. **I3 页面发布态一致**：`knowledge_article` 表级 `CHECK ((status = 'PUBLISHED') = (published_version_id IS NOT NULL))`，配合 I5/I6 固定事务顺序保证 `published_version_id` 必指向 `PUBLISHED` 修订版。
+4. **I4 修订版归属一致**：`knowledge_article` 复合外键 `(tenant_id, community_id, id, published_version_id) REFERENCES knowledge_article_version(tenant_id, community_id, article_id, id)`。
+5. **I5 发布事务顺序**：`SELECT ... FOR UPDATE` 锁知识页 → 旧 `PUBLISHED` 修订版置 `SUPERSEDED` → 新修订版置 `PUBLISHED` → 更新 `published_version_id`、投影列与 `status='PUBLISHED'` → 递增 `Lock Version` → 写事件与 `AuditEvent`。
+6. **I6 停用事务顺序**：按上表 `disableKnowledgeArticle` 顺序在同一事务原子提交。
+7. **I7 已发布/已替代修订版不可变**：数据库层在 `knowledge_article_version` 上挂 **`BEFORE UPDATE` 触发器**，禁止修改 `OLD.status IN ('PUBLISHED','SUPERSEDED')` 行的内容列（`title/summary/aliases/category/content_md/headings_json/content_hash`），仅允许合法状态跃迁 `PUBLISHED → SUPERSEDED`。
+8. **I8 工作草稿不扰动 `Lock Version`**：新增/编辑/提审/退回工作修订版仅写 `knowledge_article_version`（**严禁调用 `articleMapper.updateById()`**，因 MyBatis-Plus `@Version` 会自动递增 `knowledge_article.version`），仅页面元数据变更、发布切换与停用递增，保护 `KnowledgeComparisonService` 不误报 409。
+9. **I9 受众扩大受控**：修改 `knowledge_article_audience`（尤其是向 `OWNER` 开放或放宽 `STAFF.allowed_roles`）仅限 `ROLE-001`、前端二次确认并强制写含 `before/after` 差量的 `AuditEvent`；移除 `OWNER` 后立即从客服 Wiki Index 消失并被 `reply-message` TOCTOU 复核拦下。
 
-### 3.4 存量迁移与回填
+### 4.3 确定性章节切分、存量回填与默认受众
 
-- 为现有 Article 生成 `slug`，回填 `version_no = 1` 版本和 sections。
-- 原 `PUBLISHED`：版本 `PUBLISHED`，回填 `published_version_id`，切分 sections，受众默认 `OWNER`。
-- 原 `DRAFT`：版本 `DRAFT`，`published_version_id = NULL`。
-- 原 `DISABLED`：版本置 `SUPERSEDED`（保留“曾发布”事实），页面 `DISABLED`，`published_version_id = NULL`。
-- 旧 `content/title/category` 投影列按“当前可见内容”同步：已发布页面保持发布内容，草稿页面同步最新草稿；发布时再同步为新区发布内容。
-- 迁移采用 forward-only、分批回填；不宣称零停机，按实际锁表/回填时间评估。
+- **`SectionSplitter`（纯确定性，不调 LLM）**：按 Markdown `H1/H2/H3` 切分，维护 `heading_path` 与同修订版唯一 `anchor`，同步提取 H2 标题写入 `headings_json`；无标题存量纯文本超 800 字按空行/自然段聚合切分为 300～800 字子块。
+- **存量平滑回填（Phase 1 Migration，100% 确定性，零 LLM 调用）**：
+  - 原 `PUBLISHED` → `version_no = 1`（`PUBLISHED`），受众默认 **`OWNER`**，自动截取正文前 ~120 字符作为初始 `summary`、`aliases = []`（上线首日目录即用）；
+  - 原 `DRAFT` → `version_no = 1`（`DRAFT`），`published_version_id = NULL`，受众默认 **`STAFF`（`allowed_roles = NULL`，仅 `ROLE-001` 可见，绝不默认暴露 `OWNER`）**；
+  - 原 `DISABLED` → `version_no = 1`（`SUPERSEDED`），`published_version_id = NULL`，受众默认 **`STAFF`（`allowed_roles = NULL`）**；
+  - 存量 `knowledge_article_source` 全部回填至 `knowledge_source_document` + `knowledge_article_source_link`，`DocumentImportCredentialRepository.successSourceVisible()` 与 `DocumentImportMaintenanceService` 90 天清理单一归口至 `knowledge_source_document`（冻结旧 `knowledge_article_source` 不再写入）。
+- **新建页默认受众规则**：
+  - 兼容 `POST /api/v1/knowledge/articles` 与 `POST /api/v1/knowledge/documents/import` 未指定受众时默认 **`STAFF`（`allowed_roles = NULL`，仅经理可见）**；向 `OWNER` 开放或配置 `STAFF.allowed_roles` 须由 `ROLE-001` 显式勾选（向 `OWNER` 开放触发 I9 二次确认）。
+  - `KNOWLEDGE_CURATOR` 新建提案页默认建议受众标记在提案中，落库默认 `STAFF（allowed_roles = NULL）`，若提案建议 `OWNER`，必须在 `ROLE-001` 批准时经 I9 显式确认方写入 `OWNER`。
 
-## 4. 检索与引用契约
+## 5. LLM Wiki 检索与防幻觉契约
 
-### 4.1 统一检索门面
+### 5.1 受众可见性与管理端读隔离矩阵（服务端推导，禁止请求体传入）
 
-新增 `KnowledgeRetrievalService`（`knowledge.api`），保留现有 `KnowledgeSearchService.searchPublished` 作为兼容 facade，供 T10 等旧调用方逐步迁移。
+禁止任何检索或内部工具请求体携带 `tenantId/communityId/audience/status/role/agentType`。所有路径均通过服务端 `WikiScope(tenantId, communityId, allowedAudiences, activeStaffRoles, callerType)` 强制过滤：
 
-请求：
+| 消费方 | 入口与白名单 | 可见已发布受众与活角色规则 | 边界与错误码 |
+|---|---|---|---|
+| **客服 `AGENT-001`**（Phase 1） | `/internal/agent-tools/wiki-index` + `/internal/agent-tools/wiki-read-pages`（`ToolWhitelist` 显式 **`Set.of("CUSTOMER_SERVICE")`**；Phase 1 下线旧 `knowledge-search`） | 仅 `{OWNER}` | 3 层硬门禁；TOCTOU 失败返 `409 KNOWLEDGE_EVIDENCE_INVALID` 并路由转人工 |
+| **管理端人工读与制度对照**（Phase 1 收紧） | `GET /api/v1/knowledge/articles*`、`/compare*` | 先经 `InternalAccountQueryService.findActiveRolesInScope` 查库活角色取并集：含 **`ROLE-001`** → 可见本小区全部页与草稿；仅 **`ROLE-002/003`** → 仅可见 `PUBLISHED` 且受众为 `OWNER` 或 `STAFF` 且 `allowed_roles` 包含自身任一活角色的页 | `ROLE-002/003` 查询 `?status=DRAFT\|DISABLED` 返回 `200` 空列表；访问无权或草稿详情/`compare` 返回 **`404`**（隐藏目标存在性，与既有 `KnowledgeComparisonService` 一致） |
+| **员工助手**（Phase 1 兼容，Phase 3 升级） | `/internal/agent-tools/staff-query/kb.article.search`（复用 T10 工具 ID） | `KnowledgeSearchService.searchPublished` 改为强制接收 `WikiScope`：`ROLE-001` 传入 `{OWNER, STAFF, REPAIR, COLLECTION}`；Phase 3 评估向 `ROLE-002/003` 开放时按 `{OWNER}` + 活角色匹配 `STAFF.allowed_roles` | 必须标注“内部知识/修订版/非实时业务数据”，不得替代财务/审计/审批查询 |
+| **维修 `AGENT-002`**（Phase 3） | `wiki-index` + `wiki-read-pages`（Phase 3 白名单扩展 `WORK_ORDER`） | 仅 `{REPAIR}` | 2～3 秒软超时静默降级；永不覆盖 L3 安全硬规则 |
+| **追缴 `AGENT-003`**（Phase 3） | `wiki-index` + `wiki-read-pages`（Phase 3 白名单扩展 `COLLECTION`） | 仅 `{COLLECTION}` | 2～3 秒软超时静默降级；不承诺减免/分期、不改账单、L2 不变 |
 
-```json
-{ "query": "物业费逾期后怎么处理？", "limit": 5, "category": "缴费" }
-```
+### 5.2 客服受控两步式 LLM Wiki 导航与工具契约（Phase 1 核心）
 
-禁止请求体携带 `tenantId/communityId/audience/status/role/agentType`。
+1. **内部工具契约（均受 `X-Agent-Run-Id` + HMAC serviceAuth + FORCE RLS 保护）**：
+   - **`POST /internal/agent-tools/wiki-index`**（L1 只读）：
+     - 请求：`{ "mode": "FLAT | CATEGORIES | CATEGORY_PAGES", "category": "可选（CATEGORY_PAGES 必填）" }`（`additionalProperties: false`）。
+     - 响应：
+       - 若本小区当前 `WikiScope` 下 `PUBLISHED` 页数 ≤150 且序列化目录 ≤6000 token（约 12,000 字符），`FLAT` 返回 `{ "mode": "FLAT", "totalPages": N, "pages": [{ "pageId", "title", "pageType", "category", "summary", "aliases", "headings", "supersededByPageId" }] }`；
+       - 超出预算时 `FLAT` 自动返回 `{ "mode": "CATEGORIES_REQUIRED", "categories": [{ "category", "pageCount", "sampleTitles" }] }`，由 Runtime 按分类选 1～2 个分类后调用 `CATEGORY_PAGES` 拉取该分类下的页目录（不回退 SQL LIKE）。
+     - **目录排序与替代**：不做通用时间新鲜度降权；`supersededByPageId` 仅查询**入向** `knowledge_link(relation='SUPERSEDES', status='ACTIVE')` 且 `from_article_id` 为 `PUBLISHED` 且同 `WikiScope` 的替代页。
+   - **`POST /internal/agent-tools/wiki-read-pages`**（L1 只读）：
+     - 请求：`{ "pageIds": ["uuid", ...] }`（必填，长度 1～3，去重）。
+     - 响应：只返回归属当前双域、`PUBLISHED` 且符合 `WikiScope` 的页面章节，总返回字符硬上限 **12,000 字符**（防止 3 篇超长页撑爆 `input=16000` 与 5 秒工具超时）；对每页存在 `status='ACTIVE'` 且对端 `PUBLISHED` 且同 `WikiScope` 的 `SUPERSEDES`（入向）或 `PREREQUISITE`（出向）链接，最多附带 **1 跳**目标页摘要提示（每条 ≤300 字符）。
+2. **Step 1 — 目录导航（`wiki_navigate`）**：
+   - `StructuredGateway.chat_structured()` 新增显式 `attempt_timeout` 参数；`wiki_navigate` 固定使用 `deepseek-flash`、`thinking: disabled`、**`attempt_timeout=8.0s`、`max_retries=0`**（避免超时重试翻倍到 16 秒）。
+   - 输出 JSON：`{ "matchStatus": "MATCHED | NO_MATCH", "selectedPageIds": ["..."], "reason": "..." }`（最多 3 页）。
+   - 若 `NO_MATCH`、超时、报错或返回非法 `pageId` → 直接转人工并带 `knowledgeGapReason: NO_MATCH` 调 `create-work-item`。
+3. **Step 2 — 章节作答与 3 层防幻觉硬门禁**：
+   - 回答模型（`cs-answer-v2`，`max_retries=0`）输出 JSON：`{ "evidenceSufficiency": "SUFFICIENT | INSUFFICIENT", "content": "...", "usedSectionIds": ["..."] }`。`INSUFFICIENT` → 直接转人工并带 `knowledgeGapReason: INSUFFICIENT`。
+   - **Python 侧硬校验**：`usedSectionIds` 必须非空、去重、数量 ≤5、且全部属于 Step 2 实际拉取章节；**`sources[].snippet` 由系统直接从真实章节原文截取（≤300 字，不让 LLM 手写摘录）**；引用格式 `knowledge:{articleId}#{anchor}`。
+   - **Java `reply-message` 前置硬复核（在 `IdempotentCommand` 之前执行）**：
+     - 当 `ctx.agentType() == "CUSTOMER_SERVICE"` 且 `kind == "ANSWER"` 时，**强制要求 `sources` 非空且每条均含合法 `sectionId`**（`CLARIFY` 追问保持允许空 `sources`）；
+     - 复核每个 `sectionId` 归属当前 `(tenant_id, community_id)`、对应修订版等于页面 `published_version_id` 且页面 `status='PUBLISHED'` 且具备 `OWNER` 受众（防 TOCTOU 竞态）；
+     - 任一不满足 → **抛出 `409 KNOWLEDGE_EVIDENCE_INVALID`**（不写 `idempotency_record`、不写 `Message`、记 `REJECTED` 审计）。
+   - **Python `customerservice/graph.py` 闭环条件边**：将原无条件边 `reply_message → finalize` 改为条件边——`EXECUTED` → `finalize`；`KNOWLEDGE_EVIDENCE_INVALID`（或 `ANSWER` 的其他非暂停/非接管拒绝）→ **`create_work_item` 转人工**；`SKIPPED` / `AGENT_PAUSED` / `HUMAN_TAKEOVER` → `finalize`（绝不重复建人工任务）。
+   - **DTO 统一与业主端裁剪**：将 `AgentReplyRequest.sources` 由 `List<Map<String, String>>` 升级为强类型 `AgentReplySource`（含 `reference/title/snippet` 与可选 `versionId/sectionId/anchor/headingPath: List<String>`）；统一 `MessageSendService` 与 `ConversationResponseAssembler` 的 `parseSources()` 实现，拆分 `staffMessage()` 与 `ownerMessage()`，**所有业主端响应强制裁剪内部 `versionId / sectionId`**。
+4. **知识缺口（`knowledge_gap`）写入、幂等与上限**：
+   - 扩展 `/internal/agent-tools/create-work-item`（仅 `CUSTOMER_SERVICE`）接收可选字段 `knowledgeGapReason: NO_MATCH | INSUFFICIENT`（不依赖不存在的 Run 结束回调，不在只读检索工具内写库）；
+   - 在 `create-work-item` 的 `ToolPipeline` 幂等事务内，由 Java 经已验证的 `AgentRun` 源对话绑定读取业主原消息，执行服务端确定性 PII 脱敏（手机号/身份证/房号等强标识符）与归一化 `fingerprint` 计算，写入 **`knowledge_gap_occurrence(tenant_id, community_id, agent_run_id UNIQUE)`** 并原子 upsert `knowledge_gap`（杜绝并发交错重试双计数）；
+   - 单小区 `OPEN` 缺口上限 **200 条**（满额时既有指纹继续累加 `occurrence_count`，新指纹不新增并记录运营告警日志直到处理或归档）；每日定时维护任务自动将超 90 天未再触发的 `OPEN` 缺口置 `ARCHIVED`。
 
-服务端注入 `RetrievalScope(tenantId, communityId, allowedAudiences, staffRoles, agentType)`：
+### 5.3 多 Agent 扩展（Phase 3）
 
-| 消费方 | `allowedAudiences` | 说明 |
+- **员工助手**：沿用并升级 `kb.article.search`（不新建 `kb.wiki.search`）；同步更新 `StaffToolCatalog`、`config/staff_tool_catalog.json`、`StaffFinanceToolController`、`LoopToolAuthority`、`catalog.py` 与历史 digest 兼容；内部页外发受 `knowledge_outbound_setting.internal_wiki_outbound_enabled` 控制。
+- **维修 / 追缴 Agent**：在 `repair/graph.py`（`query_work_order_context` 后）与 `collection/graph.py`（`query_context` 后）插入固定只读 Wiki 检索节点，受众 `{REPAIR}` / `{COLLECTION}`，受 `internal_wiki_outbound_enabled` 控制；**2～3 秒软超时、目录为空或异常均静默跳过知识注入并继续原派单/催缴主流程**，永不覆盖 L3 安全规则或 L2 审批边界。
+
+## 6. LLM 维护 Wiki 知识体系（`KNOWLEDGE_CURATOR`）
+
+### 6.1 编译与维护作业类型与来源入口
+
+| 作业 | 阶段 | 来源入口与输入 | 输出（均落为 `IN_REVIEW` 提案） |
+|---|---|---|---|
+| `COMPILE_IMPORT` | **Phase 1** | 传入 `sourceDocumentId`（可来自既有 `POST /api/v1/knowledge/documents/import`，或新专用 `POST /api/v1/knowledge/curation-sources` 复用 V30 解析与凭据但不强建空草稿文章）读取 `extracted_text` + **当前小区 Wiki Index** | 新建页草稿 + 已有页更新修订版（含段落 Diff）+ `PROPOSED` 链接 + `citation` 摘录 |
+| `COMPILE_TEXT` | **Phase 1** | 经理粘贴的原始政策/通知文本（写入 `knowledge_source_document(source_format='text')`）+ **当前小区 Wiki Index** | 同上 |
+| `ENRICH_LEGACY` | **Phase 1** | 存量回填页正文 + 当前 Wiki Index | 摘要、别名、Markdown 章节化与链接提案修订版 |
+| `GAP_TO_FAQ` | **Phase 2** | 勾选的脱敏 `knowledge_gap` + 经理要点 + Wiki Index | FAQ 新建页或已有 FAQ 补充修订版 |
+| `REORGANIZE` / `REFRESH_DIFF` | **Phase 3** | 多篇存量页 / 到期提醒页 + 新制度文本 + Wiki Index | 拆分/合并重组提案或制度变更段落级 Diff 修订版 |
+
+### 6.2 编排拓扑、逐页审核与 90 天清理
+
+1. **Java Worker + 分块 serviceAuth 编排**：
+   - `POST /api/v1/knowledge/curation-jobs` 校验 `ROLE-001`、`knowledge_outbound_setting.curation_outbound_enabled == true`（否则 **`403 EXTERNAL_SEND_DISABLED`**）、`idem_key` 与小区日额度后创建 `QUEUED` 作业并返回 **`202 Accepted`**（符合 System Design §12）；
+   - Java 后台 Worker 抢占作业时写入 `claim_token` 与 **90 秒可续约租约**（`claim_expires_at = now() + 90s`，并在每个分块请求前续约，避免 4～6 分钟长文档作业被对账任务误杀）；派发前再次校验 `curation_outbound_enabled`；
+   - Worker 将来源纯文本确定性分块（8,000～12,000 字/块，总输入 ≤60,000 字，总输出 ≤20 页/200 章节），逐块调用新增 serviceAuth 端点 **`POST /internal/runtime/knowledge/curate-chunk`**（单次 HTTP 超时 60 秒），携带当前 Wiki Index 与本次作业已生成 `slug` 摘要；
+   - **整作业原子落库与去重**：全部块成功后，Java 完成作业内 `slug` 冲突去重、确定性 `SectionSplitter`、`citation.quote` 核验与 PII/动态事实扫描，并在单一数据库事务内写入全部 `IN_REVIEW` 修订版与 `PROPOSED` 链接；**任一分块失败则整作业标 `FAILED`，零孤儿草稿**。
+2. **逐页独立审核与冲突保护**：作业落库后的各页 `IN_REVIEW` 修订版相互独立，可逐页批准发布、微调后发布或退回；若目标已有页已存在活跃工作修订版（I2），该页提案记录在 `proposal_summary_json` 中标为 `CONFLICT_SKIPPED`，不覆盖人工草稿也不阻塞其他页面。
+3. **V30 90 天清理单一所有权**：`DocumentImportMaintenanceService` 90 天到期时，针对 `knowledge_source_document` 单一执行 MinIO `objects.delete(objectKey)`，并在 `markOriginalDeleted()` 同事务将 `cleanup_status = 'DELETED'` 且 **`extracted_text = NULL`**；`knowledge_citation` 永久保留 `source_ref_text + locator + quote`，读取时通过 `knowledge_source_document.cleanup_status = 'DELETED'` 派生“原件已归档清理”标记。
+
+### 6.3 Model Gateway 隔离与确定性内容护栏
+
+1. **客服在线配额接线**：Phase 1 在 `RuntimeService` 中正式实例化并接线 `RunQuotaTracker`（客服放宽为 `calls=4, input=16000`），覆盖意图 + `wiki_navigate` + `compose_answer`。
+2. **策展独立故障域与模板注册**：
+   - `ModelGatewayClient._post()` 新增受策略白名单上限约束的 `http_timeout` 参数（允许 `KNOWLEDGE_CURATION` 放宽至 60s，不放开在线业务 15s 上限）；
+   - 新建完全独立的 `(curation_bucket, curation_circuit)` 策略（**绝不共享 `_business_policy` 或 `_assistant_bucket`**）；
+   - `KNOWLEDGE_CURATION` 注册在独立封闭模板模块 `model_gateway/curation_templates.py`（**不修改 P017 `staff_templates.py`，避免影响 P017 `deployment_proof` AST 哈希**）；
+   - 策展 `model_id` / `model_config_revision` 由统一网关策展模型配置解析（默认 `deepseek-flash`，大文档可按网关配置切 Pro），并全量记录 `model_run_id / model_id / prompt_version / token` 审计。
+3. **确定性内容护栏（Java 服务端强制执行）**：
+   - **零自动发布**：Runtime 只返回固定 JSON Schema `knowledge-wiki-draft-v1`，Java 只写 `IN_REVIEW`；
+   - **引用落地核验与解阻路径**：对 `citation.quote` 与来源 `extracted_text` 执行确定性归一化（Unicode NFKC、去除换行与控制字符、折叠连续空白）后做子串匹配，未命中标 `verified = false`；**Java 审核发布服务强拦截（`409 UNVERIFIED_CITATION`）**；解阻路径仅限：① 经理编辑引用使其落地、② 删除无效引用、或 ③ 经理提交带必填原因的显式 `overrideUnverifiedCitations: true` 并写高风险 `AuditEvent`；
+   - **PII 与动态业务事实**：手机号/身份证/银行卡/房号/账号确定性扫描拦截（中文姓名交审核人确认）；疑似账单号/欠费明细触发告警；文档内容严格作为 user data 隔离 Prompt 注入。
+
+## 7. 管理端界面边界（Phase 1 最小闭环 vs Phase 2 完整工作台）
+
+- **Phase 1（在现有 `apps/web/src/admin/knowledge/KnowledgeBasePage.vue` 增量交付最小闭环）**：
+  1. 页面列表增加受众、页面类型、修订版状态筛选与标识；`ROLE-002/003` 仅见有权限的已发布页；
+  2. 编辑器支持 Markdown 正文、摘要、别名、受众/角色设置（向 `OWNER` 开放或放宽角色触发 I9 二次确认弹窗）及 `ROLE-001` 手工草稿直发；
+  3. 外发设置入口（`ROLE-001` 控制 `knowledge_outbound_setting`，明确风险提示与审计说明）；
+  4. 极简 **“AI 编译入库与待审列表”**：触发导入文档或粘贴文本编译 → 展示作业进度、逐页提案、`CONFLICT_SKIPPED` 提示、引用核验状态（含未落地解阻操作）与 PII/动态事实告警 → 逐页批准发布、原地微调后发布或退回。
+- **Phase 2（完整 Wiki 工作台）**：分类/页面树与双向链接视图、实时章节预览、段落级可视化 Diff 与一键历史回滚中心、脱敏知识缺口一键转 FAQ、ROLE-001 检索调试沙盒（限当前双域并写审计）。
+
+## 8. 兼容性与 Migration 策略
+
+### 8.1 旧 API 与既有门面兼容
+
+- `createKnowledgeArticle` / `updateKnowledgeArticle` / `publishKnowledgeArticle` / `disableKnowledgeArticle`：遵循 §4.2 状态转移表；旧投影列对已发布页始终保持当前 `PUBLISHED` 修订版内容，纯草稿页同步草稿，发布时同事务刷新。
+- `POST /api/v1/knowledge/documents/import`：保持 `AC-049`/`TEST-KB-003` 全部输入输出与 24h 幂等重放契约不变，底层写入 `knowledge_source_document` + `knowledge_article_source_link`。
+- `get/listKnowledgeArticle` 与 `compare-options` / `compare`：保留既有响应字段不破坏旧 Client，新增可选修订版/受众字段；Phase 1 按 §5.1 活角色规则收紧 `ROLE-002/003` 可见范围。
+- `KnowledgeSearchService.searchPublished`：改为显式接收 `WikiScope`，Phase 1 继续作为 `P017-T10` `kb.article.search`（`ROLE-001` 内部受众）的兼容门面；**下线旧 `/internal/agent-tools/knowledge-search`** 消除跨受众旁路。
+
+### 8.2 Migration 编号
+
+- 当前已跟踪最新 Migration 为 `V48__assistant_query_loop_roles.sql`，实施时按合入顺序从 `V49` 起登记到 `docs/00-index.md`；Phase 1 一次性包含核心表、`knowledge_source_document` / `knowledge_article_source_link`、`knowledge_outbound_setting`、`knowledge_gap_occurrence`、I7 触发器与确定性存量回填；全部 forward-only，不改 V9/V30。
+
+## 9. 分期交付计划
+
+| 阶段 | 交付范围 | 退出门禁 |
 |---|---|---|
-| 客服 `AGENT-001` | `{OWNER}` | 只答业主可见内容 |
-| 员工助手 | `{OWNER, STAFF}` | `OWNER` 对全体员工可见；`STAFF` 再按 `allowed_roles` 收窄 |
-| 维修 `AGENT-002` | `{REPAIR}` | 仅内部维修知识 |
-| 追缴 `AGENT-003` | `{COLLECTION}` | 仅内部催缴知识 |
+| **Phase 0** | 本 Spec v0.4.0 定稿；`ADR-024`、`ADR-025`；独立 Spec Review & 差量复审 PASS；Level C Coding Readiness；Active 文档传播与 `V49+` 登记 | 独立 Spec Review PASS + Coding Readiness + 负责人明确实施授权 |
+| **Phase 1（核心闭环 MVP）** | 核心表/1:N 来源/外发开关/缺口幂等/I7 触发器 Migration 与确定性回填；`SectionSplitter`；管理端 `ROLE-002/003` 读隔离、旧假设 2 迁移与旧 `knowledge-search` 下线；`KNOWLEDGE_CURATOR`（Java Worker + 90s 续约 + `curate-chunk` + 独立网关故障域/模板 + 逐页审核与 `CONFLICT_SKIPPED`）；**客服两步式 LLM Wiki 导航（接线 `RunQuotaTracker`、`8s/max_retries=0`）、3 层防幻觉、`reply-message` TOCTOU `409` → `create_work_item`、强类型 `AgentReplySource` 业主端裁剪、`knowledge_gap` 脱敏幂等落库**；Phase 1 最小管理端 UI | Java RLS/I1～I9/TOCTOU/V30 90 天清理与 `extracted_text` 置空/外发开关/管理端读隔离与制度对照全绿；Python 客服两步导航与 `KNOWLEDGE_CURATOR` 契约/护栏测试通过；≥100 条评测基线完成；Web 单测 + 负责人手工闭环验收 |
+| **Phase 2（管理端完整工作台）** | 分类/页面树、反链导航、实时章节预览、段落级 Diff 与历史回滚中心、`knowledge_gap` 一键转 FAQ、ROLE-001 检索调试沙盒 | Web Vitest + Playwright E2E；负责人视觉与工作台验收 |
+| **Phase 3（多 Agent 扩展与高级维护）** | 员工助手 `kb.article.search` 升级（共享 Wiki 检索、按需放开 `ROLE-002/003` 与目录升级）；维修 `REPAIR` 与追缴 `COLLECTION` 接入（2～3 秒软超时静默降级）；批量 `REORGANIZE` 与 `REFRESH_DIFF`；按评测数据决定是否立项可选向量层 | 多 Agent 越权与 L2/L3 边界回归；软超时降级回归；固定 Eval；全量 `verify` + `verify:security` + 负责人端到端验收 |
 
-### 4.2 检索管线
-
-1. SQL 层过滤：租户/小区、页面 `PUBLISHED`、`published_version_id`、受众集合、`STAFF` 角色；候选上限按小区配置（初值 500 sections）。
-2. 查询归一化：保留现有缴费方式/缴费记录/缴费状态词表，并扩展为可维护的物业领域词典；匹配 `title/summary/aliases/heading_path/section.content`。
-3. 打分：标题/别名精确命中 + 标题路径覆盖 + 章节三元组重叠 + 主题锚点一致性 + 新鲜度；输出 `STRONG/WEAK/NONE`。
-4. 动态 snippet：章节 ≤600 字返回全文；更长时以最高命中密度区为中心截取 ≤600 字，避免只返回正文开头。
-5. 返回 `total`、`evidenceLevel` 和 items；items 至少包含 `articleId/versionId/sectionId/anchor/title/headingPath/category/pageType/snippet/score/publishedAt`。保留现有 `articleId/title/snippet/category` 兼容字段。
-
-### 4.3 客服引用校验
-
-1. `knowledge-search` 顶层 `evidenceLevel != 'STRONG'` → 直接 `ESCALATE`，不进入回答模型；异步记录脱敏 `knowledge_gap`。
-2. 回答模型输出：
-
-```json
-{ "content": "...", "usedSectionIds": ["..."] }
-```
-
-3. 确定性校验：
-   - `usedSectionIds` 非空、去重、数量有上限；
-   - 每个 ID 必须属于本次返回的 `STRONG` section（非空子集，不要求严格子集）；
-   - 每条 `snippet` 必须是对应 section 正文的子串；
-   - 任一校验失败 → 不发送自动回复，转人工并记录失败原因。
-4. `sources` 只从校验通过的 section 生成，引用格式建议 `knowledge:{articleId}#{anchor}`，并持久化 `versionId/sectionId` 供审计；不得把未使用条目写入 sources。
-
-### 4.4 员工助手、维修、追缴
-
-- 员工助手：`STRONG/WEAK` 都可展示，但必须标注“内部知识/页面版本/非实时业务数据”；无结果时如实说明，不得用知识回答替代财务/审计/审批查询。
-- 维修：只作为分类、风险说明、排查建议的辅助；L3 安全规则继续保持确定性代码控制，Wiki 不得覆盖“电梯困人/燃气泄漏/火灾等不得自动派单”。
-- 追缴：只提供政策、话术边界、合规提示；不得据此承诺减免、分期或修改账单，L2 审批边界不变。
-- 所有 Agent 的动态业务事实仍走既有工具；Wiki 只放稳定政策/流程/FAQ。
-
-## 5. 多 Agent 接入与安全门禁
-
-### 5.1 权限矩阵
-
-| 消费方 | 入口 | 受众/角色 | 证据策略 | 不可逾越边界 |
-|---|---|---|---|---|
-| 客服 `AGENT-001` | `/internal/agent-tools/knowledge-search` | `OWNER` | 仅 `STRONG` 自动答；`WEAK/NONE` 转人工 | 不读 `STAFF/REPAIR/COLLECTION`；账单/工单走业务工具 |
-| 员工助手 | `/internal/agent-tools/staff-query/{toolId}` | `OWNER+STAFF`，`STAFF` 按角色 | `STRONG/WEAK` 可返回，必须标注内部知识 | 独立外发 scope；不能替代财务/审计/审批查询 |
-| 维修 `AGENT-002` | `/internal/agent-tools/knowledge-search` | `REPAIR` | 辅助分类/排查建议 | 不覆盖 L3；不自动派单 |
-| 追缴 `AGENT-003` | `/internal/agent-tools/knowledge-search` | `COLLECTION` | 政策/话术边界 | 不承诺减免/分期；不改账单；L2 不变 |
-
-### 5.2 安全前置（P0，必须全部完成）
-
-1. **收紧旧 Agent 工具白名单**：`ToolWhitelist` 中 `knowledge-search` 从 `Set.of()` 改为显式 `CUSTOMER_SERVICE/WORK_ORDER/COLLECTION`，由 `ToolContext.agentType()` 推导受众；请求体不得传受众。
-2. **员工助手链路同步收紧**：`StaffToolCatalog.KNOWN`、`config/staff_tool_catalog.json`、`StaffFinanceToolController` 的 `switch/validate/projection`、`LoopToolAuthority` 的角色校验和外发 scope 必须一起改；只改 `ToolWhitelist` 不够。
-3. **内部知识外发开关**：`STAFF/REPAIR/COLLECTION` 页面进入 DeepSeek 属于新的数据外发场景；按小区/部署设置独立 scope，默认关闭，开启后审计。
-4. **目录版本原子升级**：当前目录为 `staff-query-tools-v4`，最多 8 个工具且已满。T10 计划 v5 并增加 2 个工具；P018 若在其后合入需升 v6。必须同步 `catalog.py` 的 `version`/`max_length`/`_TOOL_PATHS`、`contracts.py`、Java `StaffToolCatalog`、`config`、OpenAPI、前端标签和 digest 历史兼容。具体版本在 Phase 0 按合入顺序确定。
-5. **T10 工具归属先定**：T10 的 `kb.article.search` 与 P018 的 `kb.wiki.search` 只能保留一个。若 T10 先落地，P018 扩展同一工具 ID；若 P018 先落地，T10 只保留 `ops.dashboard.overview`。T10 的 `total` 字段和“经理可看 OWNER+STAFF”语义必须保留。
-6. **审计**：检索、发布、停用、回滚、策展、缺口写入都记录 AuditEvent；员工助手和维修/追缴的 Wiki 外发按现有模型调用审计记录。
-
-### 5.3 禁止项
-
-- 禁止 `knowledge-search` 接受请求体中的 `audience/status/role/tenantId/communityId`。
-- 禁止客服检索 `STAFF/REPAIR/COLLECTION` 页面。
-- 禁止 LLM 直接写 `PUBLISHED` 版本或调用发布接口。
-- 禁止用 Wiki 内容替代实时账单、工单、审批、审计查询。
-
-## 6. LLM 策展
-
-### 6.1 作业类型
-
-| 作业 | 输入 | 输出 |
-|---|---|---|
-| `SPLIT_IMPORT` | 导入文档解析文本 | 1～N 个页面草稿 + 章节 + FAQ/别名 + 链接 + 引用 |
-| `REORGANIZE` | 存量长文/多篇文章 | 拆分/合并/章节化页面草稿 |
-| `GAP_TO_FAQ` | 勾选的 `knowledge_gap` + 人工要点 | FAQ 页面草稿 |
-| `REFRESH_DIFF` | 当前发布版本 + 新制度/到期提醒 | 新版本草稿与段落级 Diff |
-
-### 6.2 Runtime 契约
-
-新增非对话型 `KNOWLEDGE_CURATOR` 任务：
-
-- 只通过 Model Gateway 调用模型，记录 `model_run_id/model_id/prompt_version/token`；
-- 无业务写工具，只能读取指定来源；
-- 输出固定 JSON Schema `knowledge-wiki-draft-v1`；
-- 单次输入上限初值 60,000 字符，超长分批；单次输出上限初值 20 页/200 章节，超限 `FAILED`；
-- 每个作业使用 `idem_key` 防重复；同一作业内页面/版本建议 all-or-nothing，避免留下孤儿草稿；
-- 模型 purpose 使用 `KNOWLEDGE_CURATION`，默认 `deepseek-flash`，大文档可按配置切换 Pro，但必须经 P017 统一网关绑定；
-- 作业异步执行，不占用对话 Run 的 10 秒状态反馈预算。
-
-### 6.3 确定性护栏
-
-1. **零自动发布**：Runtime 只能返回结构化 JSON；Java 只写 `DRAFT/IN_REVIEW`。
-2. **引用落地核验**：`citation.quote` 必须在来源文本中做规范化子串匹配；未命中标记 `verified=false`，审核页阻断一键批准。
-3. **PII 拦截**：手机号、身份证、银行卡、房号、账号等强标识符确定性扫描；中文姓名不承诺自动识别，交审核人确认。
-4. **动态业务事实告警**：检测疑似账单号、欠费金额明细，提示“应走业务工具，勿写死进 Wiki”。
-5. **Prompt 注入隔离**：文档/问题只作为 user data；输出强约束 Schema，解析失败直接 `FAILED`，不降级写入垃圾文本。
-6. **额度与审计**：按小区限制每日策展次数、输入字符和模型调用；全过程 AuditEvent。
-
-## 7. 管理端 Wiki 工作台
-
-升级现有 `apps/web/src/admin/knowledge/KnowledgeBasePage.vue`，Phase 2 拆为：
-
-1. **Wiki 工作台**：受众/分类页面树、Markdown 编辑、实时章节切分预览、页面元数据（类型/受众/角色/别名/来源/反向链接）。
-2. **版本与审核中心**：待审队列、当前发布版本 vs 草稿的段落级 Diff、未核验引用/PII/动态事实告警、ROLE-001 批准发布/退回、基于历史版本创建新版本回滚。
-3. **知识缺口与策展任务**：脱敏缺口列表、一键生成 FAQ 草稿、关联已有页面、忽略；策展作业状态与模型审计。
-4. **检索调试沙盒**：ROLE-001 输入问题并模拟受众，查看 section、分数、证据等级、snippet；只能使用当前 Tenant/Community，操作审计，不构成权限绕过。
-
-## 8. 兼容性与迁移
-
-### 8.1 旧 API 映射
-
-| 旧操作 | 新行为 |
-|---|---|
-| `createKnowledgeArticle` | 创建页面 + `DRAFT` 版本 1；旧投影列同步草稿 |
-| `updateKnowledgeArticle` | 若页面已 `PUBLISHED`：创建/更新新 `DRAFT` 版本，旧发布版本继续服务；若页面为 `DRAFT`：更新草稿版本并同步投影列 |
-| `publishKnowledgeArticle` | 发布最新 `DRAFT` 版本；允许页面本身已 `PUBLISHED` 但存在新草稿；按 I4 原子切换 |
-| `disableKnowledgeArticle` | 按 I5 停用；旧版本置 `SUPERSEDED` |
-| `get/listKnowledgeArticle` | 继续返回旧投影列（当前可见内容）；新增可选 `publishedVersionId/draftVersionId/contentVersion`，不破坏旧 Client |
-| `KnowledgeSearchService.searchPublished` | 保留为兼容 facade；新逻辑由 `KnowledgeRetrievalService` 提供 |
-
-### 8.2 `content/title/category` 投影列
-
-旧列保留为兼容投影，不作为唯一事实来源：
-
-- 已发布页面：投影列始终等于当前 `PUBLISHED` 版本；
-- 纯草稿页面：投影列等于最新 `DRAFT` 版本；
-- 已发布页面存在新草稿时：投影列不随草稿变化，避免旧 API 提前暴露未发布内容；
-- 发布时在同一事务内同步投影列。
-
-### 8.3 Migration 编号
-
-- V48 当前尚未合并；P018 不预先声明 V49 永久可用，实施时按合入时下一个可用编号登记到 `docs/00-index.md`。
-- 建议 Phase 1a 只做页面/版本/章节/受众/引用/缺口/作业核心表与回填；Phase 4 再做 `knowledge_source_document` + 关联表迁移。
-- 所有 Migration forward-only，不改 V9/V30 历史文件。
-
-## 9. 分期实施
-
-| 阶段 | 交付 | 退出门禁 |
-|---|---|---|
-| **Phase 0** | 本 Spec 定稿；PRD/Domain/System Design/OpenAPI/Agent Spec/Quality/Traceability 变更清单；2 份 ADR（章节级词法检索优先；LLM 只产草稿）；Migration 编号登记 | 独立 Spec Review + Coding Readiness + 负责人确认 D1～D8 + 明确实施授权 |
-| **Phase 1a** | 核心表 Migration、存量回填、`SectionSplitter`、`KnowledgeRetrievalService` 门面、兼容 facade、RLS/复合外键测试 | 行为不变；Java 集成测试覆盖 RLS/回填/状态机；无前端/Agent 行为变化 |
-| **Phase 1b** | 客服 `knowledge-search` 章节响应、`usedSectionIds` 校验、`sources` 精确化、`cs-answer-v1` 升级 | 客服回归 + TEST-AGENT-002 扩充；无依据/未知引用/内部知识泄漏测试通过；≥100 条检索评测基线 |
-| **Phase 2** | Wiki 工作台、版本/Diff/审核/发布/回滚、缺口、检索沙盒 | Web Vitest + Playwright E2E；负责人视觉验收 |
-| **Phase 3** | 员工助手知识工具、维修 `REPAIR`、追缴 `COLLECTION`、角色/外发 scope、T10 收口 | 多 Agent 越权与 L2/L3 边界回归；固定 Eval；目录 digest 兼容 |
-| **Phase 4** | `KNOWLEDGE_CURATOR`、文档拆页、存量重组、缺口转 FAQ、变更 Diff、来源文档 1:N 迁移；可选 `KnowledgeEmbeddingPort` | 端到端人工验收；全量 `verify` + `verify:security`；评测证明是否需要向量检索 |
-
-## 10. 验收与测试
+## 10. 验收与质量门槛
 
 | 维度 | 验收标准 |
 |---|---|
-| 客服依据 | 自动回答 100% 至少引用一个 PUBLISHED section；引用必须来自本次检索；snippet 为 section 子串；无 `STRONG` 证据转人工 |
-| 不编造 | 无依据编造率 0；未知 `sectionId`、空引用、内部页面泄漏均拒答 |
-| 隔离 | 跨 Tenant/Community/受众泄漏 0；CS 不能检索内部页面；员工助手不越角色 |
-| 版本 | 已发布版本不可变；每页至多一个 PUBLISHED；发布/停用/回滚/禁用状态机测试通过 |
-| 检索质量 | ≥100 条标注问题集：Recall@5、Precision@1/MRR、无答案识别率；阈值在 Phase 1b 前由负责人确认 |
-| 回答忠实度 | 回答只使用引用 section；不引入未引用数字/日期/承诺 |
-| 员工助手 | 工具目录 v5/v6 原子升级；角色过滤、外发 scope、历史 digest 兼容 |
-| 维修/追缴 | L3 安全规则不被 Wiki 覆盖；L2 审批边界不变；越权工具调用 0 |
-| 性能 | 检索 P95 在既定 NFR 预算内；不因全表扫描拖慢客服 Run |
-| 人工验收 | ROLE-001 完成“导入/编辑 → 生成草稿 → 审核 → 发布 → 客服带引用回答”闭环 |
+| 客服 LLM 检索与依据 | 自动回答 100% 引用 ≥1 个 `PUBLISHED + OWNER` 章节；Python `usedSectionIds` 校验 + 系统原样 `snippet` + Java `reply-message` 前置 TOCTOU 复核（空 `sources`/缺 `sectionId`/停用/移除 `OWNER` 均返 `409 KNOWLEDGE_EVIDENCE_INVALID` 并路由 `create_work_item`）；`NO_MATCH`/`INSUFFICIENT` 100% 转人工 |
+| 不编造与端侧隔离 | 无依据编造率 0；非法 `pageId`/`sectionId`、内部页泄漏均拒答；所有业主端消息响应不含内部 `versionId/sectionId` |
+| 租户与角色隔离 | 跨 Tenant/Community/受众泄漏 0；旧 `knowledge-search` 下线；`ROLE-002/003` 按库内活角色过滤且对无权/草稿详情返 `404`、列表 `?status=DRAFT\|DISABLED` 返空 |
+| 状态机与不变量 | I1～I9 全部由 DB 约束/触发器与集成测试覆盖；`DISABLED` 无草稿重发兼容 `STATE-KB-001/TEST-SM-002`；停用时自动拒绝并发草稿；`CONFLICT_SKIPPED` 保护人工草稿；草稿不扰动 `Lock Version` |
+| V30 90 天清理与外发门禁 | `AC-049`/`TEST-KB-003` 全部回归通过；90 天清理单一归口 `knowledge_source_document` 并同步将 `extracted_text` 置 `NULL`；外发开关关闭时创建与派发均返 `403 EXTERNAL_SEND_DISABLED` |
+| 检索质量（向量立项门槛） | ≥100 条真实小区标注问题集：**`Recall@3 ≥ 90%`、`Precision@1 ≥ 85%`**、无答案识别与回答忠实度 100%；持续不达标再评估向量层 |
+| 策展与缺口 | `KNOWLEDGE_CURATION` 独立限流/熔断/模板不波及在线通道与 P017 `deployment_proof`；未核验引用服务端 `409 UNVERIFIED_CITATION` 拦截；`knowledge_gap_occurrence` 保证交错重试幂等、PII 脱敏、200 上限与 90 天归档 |
+| 多 Agent 边界（Phase 3） | 维修 L3 与追缴 L2 永不被 Wiki 覆盖；2～3 秒软超时或空结果静默降级不阻断派单/催缴 |
+| 人工闭环验收 | `ROLE-001` 完成“开启外发 → 导入文档/粘贴文本 → LLM 编译提案 → 逐页核验发布 → 业主向客服提问命中并带安全引用回复 → 缺口脱敏记录”完整闭环 |
 
-## 11. 风险
+## 11. 风险与缓解
 
-1. **V30 1:1 来源模型**：不先解决就做 `SPLIT_IMPORT`，必然在完成事务或 Citation 处返工。
-2. **双状态机漂移**：页面状态、版本状态、投影列三者不同步会导致发布/停用不可用；用 I1～I6 和事务测试锁死。
-3. **受众语义错误**：员工助手只查 `STAFF` 会让存量 `OWNER` 文章消失；必须使用允许受众集合。
-4. **T10/P018 工具重复**：两个 Spec 同时新增 `kb.article.search` 和 `kb.wiki.search` 会造成目录与契约冲突。
-5. **目录容量**：当前 `staff-query-tools-v4` 已满 8 个工具，新增工具必须同步提升 Runtime/Java 上限。
-6. **pg_trgm 运维依赖**：目标镜像/迁移角色权限未验证前，不要把向量或扩展作为唯一召回路径。
-7. **LLM 引用幻觉**：`citation.quote` 必须做来源子串核验；否则 LLM 会生成看似合理但不可追溯的依据。
-8. **PII 进入 Wiki**：缺口样本、会话来源、导入文档都可能带个人信息；强标识符自动拦截，姓名类人工确认。
+1. **Wiki 目录体积膨胀**：单小区超过 150 页或 6000 token 时自动切换两级目录（`CATEGORIES` → `CATEGORY_PAGES`），不回退 SQL LIKE。
+2. **客服响应延迟与配额**：`wiki_navigate` 固定 `deepseek-flash`、`attempt_timeout=8.0s`、`max_retries=0`，`RuntimeService` 接线 `RunQuotaTracker`（`calls=4, input=16000`），`wiki-read-pages` 硬上限 12,000 字，超时直接转人工。
+3. **双状态机与投影列漂移**：靠 I1～I9 数据库约束、I7 `BEFORE UPDATE` 触发器、I5/I6 固定事务顺序与状态转移回归测试锁死。
+4. **旧入口与管理端旁路泄漏**：Phase 1 下线旧 `/internal/agent-tools/knowledge-search` 并同步收紧管理端读接口与制度对照，全路径统一经 `WikiScope` 与活角色校验。
+5. **长文档策展超时/孤儿草稿/故障外溢**：`ModelGatewayClient._post()` 支持受控 `http_timeout=60s`、独立 `(curation_bucket, curation_circuit)` 与 `curation_templates.py`、Java Worker 90s 续约与整作业原子落库。
+6. **V30 双轨清理竞态与 PII 渗漏**：单一归口 `knowledge_source_document` 并在 90 天同步清 `extracted_text`；缺口与策展强标识符确定性拦截。
 
-## 12. 开放决策（Phase 0 需负责人确认）
+## 12. 已确认决策总览（2026-11-26 `/grill-with-docs` 锁定）
 
-| 编号 | 决策 | 建议 |
-|---|---|---|
-| D1 | V30 导入来源 1:N 采用哪种模型 | **A：`knowledge_source_document` + `knowledge_article_source_link`**；Phase 4 迁移，Phase 1 保留旧 1:1 |
-| D2 | 哪些字段必须版本化 | `title/summary/aliases/category/content_md` 全部版本化；页面只留身份/运营/受众元数据 |
-| D3 | 员工助手可见受众 | `OWNER + STAFF`；`STAFF` 按 `allowed_roles` 收窄；不能只查 `STAFF` |
-| D4 | T10 与 P018 的工具归属/目录版本 | 先定一个工具 ID；T10 先落地则扩展 `kb.article.search`，否则 T10 只保留 dashboard；版本 v5/v6 按合入顺序 |
-| D5 | 是否启用 pg_trgm | 先验证镜像与迁移角色权限；不可用则纯 Java 召回 + 打分，不阻塞 Phase 1 |
-| D6 | 策展模型/用途 | 默认 `deepseek-flash`，purpose `KNOWLEDGE_CURATION`；大文档按配置切换 Pro，需网关绑定与外发 scope |
-| D7 | 90 天清理后的 Citation | 永久保留来源元数据 + `quote` + `source_ref_text`；标注“原件已归档清理” |
-| D8 | 向量检索引入阈值 | ≥100 条评测集上 Recall@5 ≥90%、Precision@1 ≥85%、回答忠实度 100% 仍不达标时才引入 |
+| 编号 | 决策主题 | 已确认结论 | 对应 ADR / 章节 |
+|---|---|---|---|
+| C1 | 核心形态与 Wiki 边界 | **LLM 原生 Wiki**：LLM 维护结构化 Wiki 知识体系 + 运行时 LLM 主动导航调用知识（替代 SQL 全文/LIKE），客服 Agent 为第一优先，保留基础手工文档管理 | `ADR-024`、§0/§5/§6 |
+| C2 | 客服运行时检索形态 | 受控两步式 LLM Wiki 导航（`PUBLISHED+OWNER` 目录选 0～3 页 → 拉章节作答，1 跳 `ACTIVE` `SUPERSEDES/PREREQUISITE` 摘要提示；超限切两级目录） | `ADR-024`、§5.2 |
+| C3 | 检索存储与零扩展策略 | PostgreSQL + FORCE RLS 为唯一存储底座（不落盘 `.md`）；**Phase 1 零扩展（不装 `pg_trgm`、不上向量库）**；≥100 条评测 `Recall@3 < 90%` 或 `Precision@1 < 85%` 再评估向量 | `ADR-024`、§4/§10 |
+| C4 | 检索排序与新鲜度 | 去掉通用时间新鲜度加权，不误伤常青制度；`review_due_at` 仅作复审提醒，替代靠 `SUPERSEDES` 与新修订版治理 | §5.2 |
+| C5 | 3 层防幻觉与双端校验 | Step 1 `NO_MATCH` 截断 + Step 2 `evidenceSufficiency` 自检 + 系统原样截 `snippet` + Java `reply-message` TOCTOU `409` → `create_work_item` + 业主端裁剪 `versionId/sectionId` | `ADR-024`、§5.2 |
+| C6 | LLM 维护与 V30 1:N 前置 | `KNOWLEDGE_CURATOR` 必读新来源 + 当前 Wiki Index 产出提案，仅落 `IN_REVIEW`（零自动发布）；逐页独立审核，遇已有工作草稿标 `CONFLICT_SKIPPED`；V30 1:N 单一清理权威前置至 Phase 1 | `ADR-025`、§4.1/§6 |
+| C7 | 单工作草稿与经理手工直发 | 每页至多 1 个活跃工作修订版（I2）；`ROLE-001` 手工 `DRAFT` 允许直发，`LLM_DRAFT` 强制 `IN_REVIEW` + 服务端引用核验 | `ADR-025`、§4.2 |
+| C8 | 领域术语消歧 | 统一为 **知识页 / 内容修订版（Revision）/ 章节（Section）/ 乐观锁版本（Lock Version）**，落本仓库 `docs/decisions/` 与 `04-domain-model.md` | §1 |
+| C9 | 受众可见性与管理端读收紧 | `ROLE-001` 可见全部已发布内部受众；`ROLE-002/003` 按库内活角色仅见 `OWNER` + 授权 `STAFF.allowed_roles`；Phase 1 下线旧 `knowledge-search` 并收紧管理端读接口与制度对照 | §5.1/§8.1 |
+| C10 | P017-T10 工具归属与分期重排 | 遵守 T10 D6 复用扩展 `kb.article.search`（不新建 `kb.wiki.search`）；重排为 Phase 1（核心闭环 MVP）、Phase 2（完整工作台）、Phase 3（多 Agent 与批量维护） | §7/§8/§9 |
+| C11 | 存量回填与 90 天原件清理 | Migration 纯确定性回填（初始 `summary` 截取前 ~120 字，非已发布页默认 `STAFF/NULL`）；90 天清理单一归口 `knowledge_source_document` 并置空 `extracted_text`，引用永久保留且派生已归档标识 | §4.3/§6.2 |
+| C12 | 模型网关、外发与软降级 | 接线 `RunQuotaTracker`（`calls=4/input=16000`）、`wiki_navigate` 8s/`max_retries=0`；`KNOWLEDGE_CURATION` 独立 `http_timeout=60s`/限流/熔断/`curation_templates.py` + 90s 续约；`knowledge_outbound_setting` 双点 `403`；维修/追缴 2～3s 软超时降级；`knowledge_gap_occurrence` 幂等落库（上限 200 + 90 天归档） | §5.2/§5.3/§6.3 |
 
-## 13. 文档传播清单（Phase 0）
+## 13. 文档传播清单（Phase 0，实施授权前同步）
 
-- `docs/02-v1-prd.md`：知识页面/版本/受众/引用语义，FR-CS-001/005 增补与 AC。
-- `docs/03-product-design.md`：Wiki 工作台、审核/版本/缺口/沙盒页面与状态。
-- `docs/04-domain-model.md`：ENTITY-KB-001 扩展、新实体、STATE-KB-001 版本状态机。
-- `docs/05-system-design.md`：knowledge 模块、检索门面、策展任务、存储/RLS/索引。
-- `docs/06-api-contract.yaml`：管理端版本/审核/缺口 API；内部检索响应新增字段；旧接口兼容说明。
-- `docs/07-ai-agent-spec.md`：客服/员工助手/维修/追缴的知识工具、Prompt、权限、Eval。
-- `docs/08-quality-spec.md`：TEST-KB/TEST-AGENT 新用例、RLS/受众隔离、检索质量、性能。
-- `docs/traceability-matrix.md`：需求覆盖。
-- `docs/00-index.md` / `docs/CURRENT.md`：Phase 0 立项与 Migration 编号登记。
+- `docs/decisions/ADR-024-llm-native-wiki-two-step-retrieval.md`、`docs/decisions/ADR-025-llm-wiki-curation-draft-only-and-immutable-revisions.md`（评审通过后转 Active；`ADR-024` 明确标注对 `ADR-014` 客服 `knowledge-search` 工具边界的局部修订）。
+- `docs/02-v1-prd.md`：FR-CS-001/005 增补与 AC；显式声明替代旧假设 2；**显式更新 `AC-048` 中 `ROLE-002/003` 读取草稿/停用文章的旧条款**（改为仅见有权限 `PUBLISHED`）；声明 `AC-049` 保持向后兼容并扩展至 1:N 来源文档与 `extracted_text` 90 天置空。
+- `docs/03-product-design.md`：`PAGE-KB-001` 更新为 Phase 1 最小 AI 编译待审/外发设置/受众扩大二次确认交互与 Phase 2 完整工作台规划；同步更新 `ROLE-002/003` 读范围说明。
+- `docs/04-domain-model.md`：§1 规范术语、ENTITY-KB-001 扩展、新实体（含 `knowledge_outbound_setting`、`knowledge_source_document`、`knowledge_gap_occurrence`）、`STATE-KB-001` 双状态机完整转移表（含 `DISABLED` 无草稿重发兼容）与不变量 I1～I9。
+- `docs/05-system-design.md`：`knowledge` 模块、Wiki Index 装配、§11.3 V30 单一归口 1:N 清理升级、Java Worker 90s 续约编排与 Model Gateway 独立故障域/模板、双域复合外键与 I7 触发器。
+- `docs/06-api-contract.yaml`：管理端修订版/编译来源/编译作业/逐页审核/外发开关/缺口 API；内部 `wiki-index`、`wiki-read-pages`、`curate-chunk`、`create-work-item(knowledgeGapReason)`、`reply-message(AgentReplySource + 409 KNOWLEDGE_EVIDENCE_INVALID)` 与业主端裁剪说明；标注旧 `knowledge-search` 下线。
+- `docs/07-ai-agent-spec.md`：**显式替代 §6.4 中旧词法检索条款**（SQL LIKE/3-gram 100 候选 4000 字/200 UTF-16/缴费同义词并列截断/2 次调用限制），替换为两步式 LLM Wiki 导航、3 层防幻觉、`RunQuotaTracker` 接线与 `KNOWLEDGE_CURATOR` 契约；同步 Phase 3 员工助手/维修/追缴边界与 Eval。
+- `docs/08-quality-spec.md`：**显式更新 `TEST-AGENT-002`（以两步 LLM 导航、3 层门禁、`409 KNOWLEDGE_EVIDENCE_INVALID` → `create_work_item` 及 `Recall@3 ≥ 90%` 替代旧 3-gram 词法条款）与 `TEST-KB-002`（以 `ROLE-002/003` 仅见有权限 `PUBLISHED` 且草稿/无权返回空列表/`404` 替代原读草稿条款）**；补充 `TEST-KB` 新用例（I1～I9、V30 90 天清理 `extracted_text` 置空、外发开关、策展故障域隔离）。
+- `docs/traceability-matrix.md`、`docs/00-index.md`、`docs/CURRENT.md`：需求覆盖、ADR-024/025 索引与 Migration 编号（`V49+`）登记。
 - `CHANGELOG.md`：仅在用户可见变化交付后更新。
 
 ## 14. 修订记录
 
-- 2026-11-25：创建 P018 Draft Spec v0.1.0，整合 LLM Wiki 方案与评审修正（V30 1:N、版本化边界、双状态机、受众集合、T10 工具归属、员工助手安全链路）。
+- 2026-11-26（v0.4.0）：按首轮独立 Level C Spec Review（[design-review.md](../../reviews/P018/design-review.md)）闭环全部 7 Blocking + 6 Major + 3 Minor 修订——补齐 V30 单一清理归口与 `extracted_text` 90 天置空（`B-01`）、Phase 1 下线旧 `knowledge-search` 消除旁路（`B-02`）、`reply-message` 前置 `409 KNOWLEDGE_EVIDENCE_INVALID` 与 `customerservice/graph.py` 转人工条件边及强类型 `AgentReplySource`（`B-03`）、完整状态转移表含 `DISABLED` 重发与停用拒绝并发草稿（`B-04`）、`knowledge_outbound_setting` 表与 API（`B-05`）、Java Worker 90s 续约 + `curate-chunk` + `ModelGatewayClient._post()` `http_timeout` + 独立故障域/模板（`B-06`）、`create-work-item(knowledgeGapReason)` + `knowledge_gap_occurrence` 真幂等（`B-07`），以及 `M-01`～`M-06`、`m-01`～`m-03`。
+- 2026-11-26（v0.3.0）：经 3 轮 `/grill-with-docs` 深度收敛并对照分支代码核实，升级为 LLM 原生 Wiki 范式并起草 `ADR-024`、`ADR-025`。
+- 2026-11-25（v0.2.0）：对照现行代码补充 8 项设计与安全边界与 D9～D11。
+- 2026-11-25（v0.1.0）：创建 P018 Draft Spec v0.1.0。

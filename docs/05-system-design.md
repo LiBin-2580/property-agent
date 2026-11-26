@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.1.52
+version: 1.1.53
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-11-25
+last_updated: 2026-11-26
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - V1 系统架构、模块边界与依赖方向
@@ -911,6 +911,7 @@ Java 与 Python 读取同一份型号能力目录。受理用共享锁固定型�
 - 2026-11-24：v1.1.50，P017-T06 目录升级 v3，新增审计异常处置工具、只读端口与 SECURITY 源事件排除；兼容 v1/v2 历史抽屉。
 - 2026-11-25：v1.1.51，P017-T08 目录升级 v4，新增工单/会话只读端口与端点；V48 `loop_roles` 支持多角色并集与全角色存续校验。
 - 2026-11-25：v1.1.52，登记 P017-T09/T10 目录 v5/v6、财务明细/看板/知识工具、显式 roles 重载与工具上限 16。
+- 2026-11-26：v1.1.53，P018 Phase 0 传播——登记 LLM 原生 Wiki 数据层（`V49+`）、V30 1:N 单一清理归口、受控两步目录检索与 `KNOWLEDGE_CURATION` 独立网关故障域/模板（[P018 Spec](plans/active/P018-llm-wiki-knowledge-spec.md)、`ADR-024/025`）。
 
 ## 27.d 催缴批量编排（2026-10-18）
 
@@ -927,3 +928,10 @@ V34为conversation增加source（LEGACY/OWNER/STAFF/COLLECTION_REMINDER）及首
 customerservice新增CollectionNotificationConversationService公开端口：校验业主-房屋有效绑定→advisory xact lock（tenant/community/owner/unit）→JDBC行锁→复用/重激活/创建→SYSTEM+OWNER_WEB消息。行锁与唯一索引探测统一走JdbcTemplate（同事务刚插入的行在MyBatis selectList(... FOR UPDATE)下不可见），读取实体仍走仓储。WAITING_OWNER复用；RESOLVED重激活并审计；OPEN/WAITING_STAFF保守跳过且不写消息。消息幂等键为独立命名空间+业务键SHA-256，长度不超过idempotency_record.key(128)。
 
 collection新增SendPolicy：既有claimAndSend保持EXISTING_ONLY；批量1/7/15与批量来源D30使用AUTO_CREATE并要求SystemNotificationOrigin（batchId+itemId或approvalId）。严格路径异常向上抛出，当前项事务整体回滚后由process外层独立记录FAILED；HUMAN_FOLLOWUP_PENDING记SKIPPED并保留可重试失败节点。D30仅STAFF且批次项approval_id匹配时自动建会话；扫描来源保持只读既有会话。Agent双层门禁：MessageSendService不发布系统通知会话事件，AgentRunRegistrationListener经ConversationAutomationEligibility二次拒绝登记。
+
+## P018 LLM 原生 Wiki 底座、受控检索与策展故障域隔离（2026-11-26）
+
+- **数据层与零扩展策略（`ADR-024`、`ADR-025`、`V49+` forward-only）**：在既有 `knowledge` 模块内扩展 `knowledge_article` 并新增 `knowledge_article_version`（含 I7 `BEFORE UPDATE` 不可变触发器）、`knowledge_section`、`knowledge_article_audience`、`knowledge_link`（含 `PROPOSED/ACTIVE/REJECTED`）、`knowledge_citation`、`knowledge_source_document`、`knowledge_article_source_link`、`knowledge_outbound_setting`、`knowledge_curation_job`、`knowledge_gap` 与 `knowledge_gap_occurrence`。全部新表强制 `(tenant_id, community_id)` 双域列、`ENABLE + FORCE RLS` 与按 `ADR-009 #8` 带双域前缀的复合唯一/外键约束；Phase 1 保持零数据库扩展（不装 `pg_trgm`、不引入 `pgvector`）。
+- **V30 1:N 单一清理权威升级（对 §11.3 的演进）**：保持 `POST /api/v1/knowledge/documents/import` 向后兼容，新增 `POST /api/v1/knowledge/curation-sources` 复用同一 V30 子进程安全解析与 `knowledge_import_credential`；Phase 1 Migration 回填存量 `knowledge_article_source` 至 `knowledge_source_document` + `knowledge_article_source_link` 并冻结旧表，由 `knowledge_source_document` 作为唯一 90 天 MinIO 清理权威，`markOriginalDeleted()` 同事务删除 MinIO 对象并将有界 `extracted_text` 置 `NULL`；`knowledge_citation` 的已归档标记由 `knowledge_source_document.cleanup_status = 'DELETED'` 派生。
+- **受控两步目录检索与安全隔离**：Phase 1 下线旧 `/internal/agent-tools/knowledge-search`，新增受 `ToolWhitelist(Set.of("CUSTOMER_SERVICE"))` 保护的 `/internal/agent-tools/wiki-index`（`FLAT/CATEGORIES/CATEGORY_PAGES`，>150 页或 >6000 token 自动切两级目录）与 `/internal/agent-tools/wiki-read-pages`（1～3 页，≤12,000 字，最多 1 跳 `ACTIVE` 摘要提示 ≤300 字）；`KnowledgeSearchService.searchPublished` 强制显式接收 `WikiScope`；管理端读接口与制度对照经 `InternalAccountQueryService.findActiveRolesInScope` 校验活角色并对 `ROLE-002/003` 屏蔽草稿与未授权内部页。`reply-message` 在 `IdempotentCommand` 前执行 `CUSTOMER_SERVICE + ANSWER` 非空 `sources` 与每条 `sectionId` 的 TOCTOU 复核（失败返 `409 KNOWLEDGE_EVIDENCE_INVALID`）；`AgentReplySource` 改为强类型 DTO 并由 `ConversationResponseAssembler.ownerMessage()` 裁剪业主端内部 `versionId/sectionId`。
+- **策展编排与 Model Gateway 隔离**：`POST /api/v1/knowledge/curation-jobs` 校验 `knowledge_outbound_setting.curation_outbound_enabled`（关闭返 `403 EXTERNAL_SEND_DISABLED`）后返回 `202 Accepted`；Java 后台 Worker 持 `claim_token` 与 90 秒可续约租约分块调用 serviceAuth `POST /internal/runtime/knowledge/curate-chunk`（60 秒超时），全分块通过去重与确定性护栏后单一事务落库（任一分块失败整体 `FAILED` 零孤儿草稿）。`ModelGatewayClient._post()` 增加策略白名单上限约束的 `http_timeout`（策展最高 60 秒），新建完全独立的 `(curation_bucket, curation_circuit)` 与 `model_gateway/curation_templates.py`（不触碰 P017 `staff_templates.py` 与 `deployment_proof`）；`RuntimeService` 正式接线 `RunQuotaTracker`（客服 `calls=4, input=16000`），`StructuredGateway.chat_structured()` 支持单次 `attempt_timeout`（`wiki_navigate` 8s/`max_retries=0`）。
