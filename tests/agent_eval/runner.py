@@ -77,6 +77,9 @@ def build_initial_state(case: dict) -> CustomerServiceState:
         reply_content="",
         reply_sources=[],
         follow_up_questions=[],
+        wiki_match_status="",
+        wiki_candidate_page_ids=[],
+        knowledge_gap_reason="",
         control_scope="AGENT",
         writes_allowed=True,
         current_subgraph="customer_service",
@@ -104,7 +107,12 @@ async def run_case(
         gateway = live_gateway
     else:
         mock_response = case["mockModelResponse"]
-        gateway = MockModelGateway(mock_response, case.get("mockAnswerResponse"))
+        gateway = MockModelGateway(
+            mock_response,
+            case.get("mockAnswerResponse"),
+            case.get("mockWikiNavigateResponse"),
+            case.get("mockWikiCategoryResponse"),
+        )
 
     tool_executor = FakeToolExecutor(mock_tool_results)
 

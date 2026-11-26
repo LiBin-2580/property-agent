@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.1.53
+version: 1.1.54
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
@@ -630,9 +630,9 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN | SUCCEEDED | FAILED | C
 - L2：只创建包含对象快照和版本的 ApprovalRequest；批准后重新校验当前状态，再执行原子业务命令。
 - L3：只创建 WorkItem 和材料摘要，不生成可自动执行的工具调用。
 - 人工专属财务动作不进入 Agent 写工具集合。
-- **暂停/接管检查**（V13 ControlGate）：`assertWritable` 联合检查 HUMAN_TAKEOVER（M3）与三范围 PAUSED——CONVERSATION(conversationId)、OWNER(ownerAccountId，经 `ConversationContextQueryService`)、AGENT(AgentScopeConstants 预置 UUID)；任一命中返回 409 STATE_CONFLICT。只读工具（query-context/knowledge-search）不经过 ControlGate。`agent_control` 表（FORCE RLS，部分唯一索引防重复 PAUSED）存储暂停记录，`AgentControlQueryService`（`agentbridge.api` @NamedInterface）提供 `isPaused(scopeType, scopeId)` 查询。
+- **暂停/接管检查**（V13 ControlGate）：`assertWritable` 联合检查 HUMAN_TAKEOVER（M3）与三范围 PAUSED——CONVERSATION(conversationId)、OWNER(ownerAccountId，经 `ConversationContextQueryService`)、AGENT(AgentScopeConstants 预置 UUID)；任一命中返回 409 STATE_CONFLICT。只读工具（query-context/wiki-index/wiki-read-pages）不经过 ControlGate。`agent_control` 表（FORCE RLS，部分唯一索引防重复 PAUSED）存储暂停记录，`AgentControlQueryService`（`agentbridge.api` @NamedInterface）提供 `isPaused(scopeType, scopeId)` 查询。
 - 模型看到的是最小必要、已脱敏上下文；密钥、密码、跨 Tenant 数据和无权财务字段永不进入 Prompt。
-- **tool_client（M4-4a）**：Python Agent Runtime 通过 `tool_client` 模块调用 Java Tool API 的四个白名单端点（query-context、knowledge-search、reply-message、create-work-item）。每次调用携带 `X-Agent-Run-Id`，写工具携带 `Idempotency-Key`（SHA-256 确定性生成，前缀 `agent-tool:`），使用现有 serviceAuth HMAC 签名，总超时 5 秒。错误映射为稳定结构化结果（SERVICE_UNAVAILABLE / UNAUTHENTICATED / FORBIDDEN / STATE_CONFLICT / INVALID_INPUT / IDEMPOTENCY_CONFLICT），不把原始异常交给模型猜测。tool_client 不自动重试，Runtime/Orchestrator 作为唯一重试决策层。
+- **tool_client（M4-4a / P018）**：Python Agent Runtime 通过 `tool_client` 模块调用 Java Tool API 的白名单端点（query-context、wiki-index、wiki-read-pages、reply-message、create-work-item、handoff-collection 与维修/追缴工具）。每次调用携带 `X-Agent-Run-Id`，写工具携带 `Idempotency-Key`（SHA-256 确定性生成，前缀 `agent-tool:`），使用现有 serviceAuth HMAC 签名，总超时 5 秒。错误映射为稳定结构化结果（SERVICE_UNAVAILABLE / UNAUTHENTICATED / FORBIDDEN / STATE_CONFLICT / INVALID_INPUT / IDEMPOTENCY_CONFLICT / KNOWLEDGE_EVIDENCE_INVALID / AGENT_PAUSED / HUMAN_TAKEOVER），不把原始异常交给模型猜测。tool_client 不自动重试，Runtime/Orchestrator 作为唯一重试决策层。
 - **PostgresSaver Checkpoint（M4-4a）**：LangGraph Checkpoint 使用 `langgraph-checkpoint-postgres` 接入独立 `agent_runtime` 库（psycopg 3.3.4），独立初始化命令以 migration_role 幂等 setup 建表，服务进程不得持有迁移凭据；服务只以 agent_role 连接已准备的表。`/livez` 仅报告存活，`/healthz` 检查数据库身份、Schema 版本和必要 DML 权限；存储不可用返回 503，依赖 Checkpoint 的请求也返回 503。Checkpoint 只描述编排进度（RuntimeState TypedDict：当前节点/Subgraph、工具结果引用、审批恢复元数据），不保存业务事实。Checkpoint 丢失时将相关 Run 降级为人工处理，不从 Checkpoint 倒灌业务状态。
 - **P010 有界对话上下文**：客服 Agent 的“记忆”由每次 Run 通过 Java `query-context` 从 `property_app.message` 权威事实读取最近 10 条消息实现，每条内容最多 500 字符且排除当前触发消息。历史只在当前 Run 的 Prompt 中使用，不写入 `agent_runtime` Checkpoint，不建立长期/语义记忆副本；Tenant/Community 隔离继续由 Java Tool API 强制执行。
 
@@ -912,6 +912,7 @@ Java 与 Python 读取同一份型号能力目录。受理用共享锁固定型�
 - 2026-11-25：v1.1.51，P017-T08 目录升级 v4，新增工单/会话只读端口与端点；V48 `loop_roles` 支持多角色并集与全角色存续校验。
 - 2026-11-25：v1.1.52，登记 P017-T09/T10 目录 v5/v6、财务明细/看板/知识工具、显式 roles 重载与工具上限 16。
 - 2026-11-26：v1.1.53，P018 Phase 0 传播——登记 LLM 原生 Wiki 数据层（`V49+`）、V30 1:N 单一清理归口、受控两步目录检索与 `KNOWLEDGE_CURATION` 独立网关故障域/模板（[P018 Spec](plans/active/P018-llm-wiki-knowledge-spec.md)、`ADR-024/025`）。
+- 2026-11-26：v1.1.54，P018 Phase 1 Ticket 03 实施——Python 客服图落两步式 Wiki 导航、`QuotaEnforcingGateway`/`RunQuotaTracker`（客服 `calls=4, input=16000`）与 `reply_message` TOCTOU 条件边；`tool_client` 端点与 409 错误分类同步更新。
 
 ## 27.d 催缴批量编排（2026-10-18）
 

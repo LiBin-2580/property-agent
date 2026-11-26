@@ -65,9 +65,15 @@ class CustomerServiceState(TypedDict, total=False):
     # 回复草稿（调用 reply-message 前暂存）
     reply_kind: str  # ANSWER | CLARIFY
     reply_content: str
-    reply_sources: list[dict[str, str]]  # [{reference, title, snippet}]
-    knowledge_results: list[dict[str, str]]  # 本次 Run 的真实检索结果
+    reply_sources: list[dict[str, object]]  # AgentReplySource 序列化（含 sectionId/versionId）
     follow_up_questions: list[str]
+
+    # P018 受控两步式 LLM Wiki 导航
+    # 只保存导航结论与缺口原因；章节正文与完整目录只在 wiki 节点内部流转，
+    # 不进入 State/Checkpoint（coding-conventions §3.5.2）。
+    wiki_match_status: str  # MATCHED | NO_MATCH
+    wiki_candidate_page_ids: list[str]  # Step 1 选中的 0～3 页
+    knowledge_gap_reason: str  # "" | NO_MATCH | INSUFFICIENT
 
     # 控制与恢复
     control_scope: str  # AGENT | OWNER | CONVERSATION | COLLECTION

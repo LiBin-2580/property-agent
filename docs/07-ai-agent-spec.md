@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 AI Agent 规格
 status: Active
-version: 1.3.21
+version: 1.3.22
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -84,7 +84,7 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN → SUCCEEDED | FAILED |
 2. V1 使用非流式结构化输出（JSON mode）；面向业主的普通回答可在后续版本评估流式，不改变本规格其余约束。
 3. 所有模型输出必须通过本地 JSON Schema、枚举、长度与权限校验后才允许进入工具执行管线；校验失败视为模型输出无效，按第 5.4 节降级处理。
 4. Model Gateway 负责：密钥管理、超时、重试、限流、熔断、Prompt 版本、结构化输出拼接与 Schema 校验、Token/时延/结束原因/错误分类观测、供应商响应到内部稳定 DTO 的转换。
-5. 只对未产生业务副作用的模型请求重试：首轮意图/分类请求可按 Model Gateway 默认策略重试；`knowledge-search` 后的回答模型调用必须显式 `max_retries=0`，失败立即转人工。
+5. 只对未产生业务副作用的模型请求重试：首轮意图/分类请求可按 Model Gateway 默认策略重试；`wiki_navigate`（目录导航与两级目录分类选择）固定 `max_retries=0` 且 `attempt_timeout=8.0s`；`wiki-read-pages` 后的回答模型调用（`cs-answer-v2`）必须显式 `max_retries=0`，失败立即转人工。
 6. 模型上下文只包含完成任务所需的最小必要、已脱敏信息；密钥、密码、跨 Tenant 数据与无权财务字段永不进入 Prompt（System Design §13.3、NFR-SEC-002）。
 7. V1 结构化业务调用通过 Model Gateway 显式关闭 DeepSeek deep thinking（`thinking.type=disabled`），以满足 15 秒单次请求门禁；当前客服分类和知识回答不依赖额外推理 Token。
 8. 模型配置就绪与调用分离。Runtime 启动预检只做本地能力、密钥是否存在和部署指纹校验，不调用供应商；`/livez` 仅进程存活，`/healthz` 仅 Checkpoint 存储，`/readyz` 聚合模型配置并在不可用时返回 503 和稳定失败码。配置不可用时新模型轮次返回 `MODEL_UNAVAILABLE`，管理端只读展示失败码和下一步建议；不自动切换供应商或型号。
@@ -601,3 +601,4 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 - 2026-11-21：v1.3.14，补充 T03 按月查未缴人数的口语问法与逾期天数的包含、严格大于边界。
 - 2026-11-22：v1.3.17，登记一期历史出站字段白名单及 JSON 澄清续问规则。
 - 2026-11-26：v1.3.21，P018 Phase 0 传播——显式替代 §6.4 旧词法检索条款为受控两步式 LLM Wiki 导航、3 层防幻觉、TOCTOU 409 条件边与 `RunQuotaTracker` 接线；工具表新增 `wiki-index`/`wiki-read-pages` 并标注旧 `knowledge-search` 下线；登记 `KNOWLEDGE_CURATOR` 独立网关模板/故障域与 Phase 3 软降级边界（`ADR-024/025`）。
+- 2026-11-26：v1.3.22，P018 Phase 1 Ticket 03 实施——§3.5 重试条款改用 `wiki_navigate`（8s/`max_retries=0`）与 `cs-answer-v2`；Python 客服图已落两步导航、`RunQuotaTracker` 接线与 `reply_message` TOCTOU 条件边。

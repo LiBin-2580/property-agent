@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.73
+version: 1.1.74
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -76,7 +76,7 @@ related_documents:
 | FR-CS-002 | BR-001、BR-002 | PAGE-OWN-003、PAGE-CS-001、FLOW-003 | ENTITY-CS-001、ENTITY-CS-002、STATE-CS-001 | createOwnerConversation、createOwnerMessage、createStaffMessage、listOwnerConversations、listConversations、getConversation | 不适用（补录为人工） | AC-005、AC-006 | TEST-CS-001 | Ready |
 | FR-CS-003 | BR-009 | PAGE-CS-002、FLOW-003 | ENTITY-CS-003、ENTITY-CS-001 | agentQueryContext、agentReplyMessage | AGENT-001（意图识别）；query-context、reply-message | AC-006 | TEST-AGENT-001 | Ready |
 | FR-CS-004 | BR-009 | PAGE-CS-002、FLOW-003 | ENTITY-CS-002、ENTITY-CS-003 | agentReplyMessage | AGENT-001（追问）；reply-message | AC-006 | TEST-AGENT-001 | Ready |
-| FR-CS-005 | BR-008、BR-009 | PAGE-CS-002、FLOW-003 | ENTITY-KB-001、ENTITY-CS-002 | agentKnowledgeSearch、agentReplyMessage | AGENT-001（回答）；knowledge-search、reply-message | AC-007 | TEST-AGENT-002、KnowledgeSearchServiceImplTest、KnowledgeArticleIntegrationTest | Ready |
+| FR-CS-005 | BR-008、BR-009 | PAGE-CS-002、FLOW-003 | ENTITY-KB-001、ENTITY-CS-002 | agentReadWikiIndex、agentReadWikiPages、agentReplyMessage | AGENT-001（回答）；wiki-index、wiki-read-pages、reply-message | AC-007 | TEST-AGENT-002、KnowledgeWikiToolIntegrationTest、KnowledgeSearchServiceImplTest、KnowledgeArticleIntegrationTest | Ready |
 | FR-CS-006 | BR-001、BR-002 | PAGE-CS-002 | ENTITY-BILL-002、ENTITY-WO-001 | agentQueryContext、getCustomerServiceBillSummary | AGENT-001（业务查询）；query-context | AC-031 | TEST-SEC-010 | Ready |
 | FR-CS-007 | BR-009 | PAGE-CS-002、FLOW-003 | ENTITY-OPS-001、STATE-CS-001 | agentCreateWorkItem | AGENT-001（转人工）；create-work-item | AC-007 | TEST-AGENT-002、AgentToolE2EIntegrationTest、conversation-escalation-banner.spec.ts | Ready |
 | FR-CS-008 | BR-009、INV-006 | PAGE-CS-002、FLOW-003 | ENTITY-AGT-002、STATE-CS-001 | takeoverConversation、releaseConversation | AGENT-001（接管期间只读建议） | AC-008 | TEST-CS-001、TEST-SM-003、AgentControlIntegrationTest | Ready |
@@ -369,6 +369,7 @@ T04.1 三期沿用 FR-AGT-011 和 AGENT-005。`renameStaffFinanceChatConversatio
 - 2026-11-25：v1.1.71，P017-T08 新增 FR-AGT-014/AC-063 映射到工单/会话只读工具、V48 `loop_roles` 并集与测试。
 - 2026-11-25：v1.1.72，P017-T09/T10 新增 FR-AGT-015/016、AC-064/065 映射到财务明细、看板与制度检索只读工具及测试。
 - 2026-11-26：v1.1.73，P018 Phase 0 传播——新增 `FR-KB-001`～`004`、`AC-066`～`068` 到 `PAGE-KB-001`、`ENTITY-KB-001`～`010`、`STATE-KB-001`、OpenAPI v1.1.90、`ADR-024/025` 与 `TEST-KB-004/005`/`TEST-AGENT-002` 的完整追踪映射（Coding Ready，待 Phase 1 实施授权）。
+- 2026-11-26：v1.1.74，P018 Phase 1 Ticket 03 实施——`FR-CS-005` 主表 API/Agent 列由 `agentKnowledgeSearch`/`knowledge-search` 更新为 `agentReadWikiIndex`/`agentReadWikiPages`/`wiki-index`/`wiki-read-pages`，测试列补 `KnowledgeWikiToolIntegrationTest`（`TEST-AGENT-002` 口径不变）。
 
 ## P016 B05 14.b 增量追踪（2026-10-13）
 

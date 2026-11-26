@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.76
+version: 1.4.77
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -236,7 +236,7 @@ P016-B04 新增集成验证责任（尚未实现、未运行）：
 
 按 Agent Spec §12 执行，本文件只规定运行门禁：
 
-1. 评测集位于 `tests/agent-eval/`，JSONL 格式，每用例含输入、期望输出、断言规则与关联 `AGENT-xxx` 能力编号；至少覆盖 Agent Spec §12.1 表内七类用例数量下限，对应用例组编号 `TEST-AGENT-001`（意图识别，含同一对话有界历史、避免重复追问、上下文失败在模型调用前转人工及 history Prompt 注入隔离）、`TEST-AGENT-002`（**P018 升级，2026-11-26，替代旧 3-gram 词法条款**：知识库回答，含纯高置信咨询确定性先进入两步式 LLM Wiki 导航、误标为 CONSULTATION 的 L3 安全场景仍转人工、`wiki-index` 单级与 >150 页两级目录切换、`wiki_navigate` 8s/`max_retries=0` 超时降级、`wiki-read-pages` 12,000 字上限与 1 跳 `ACTIVE` 关联摘要、回答模型 `evidenceSufficiency` 自检与 `max_retries=0`、`usedSectionIds` 校验与系统原样 `snippet`、知识数据 Prompt 注入不得伪造来源、Java `reply-message` 空 `sources`/非法 `sectionId`/TOCTOU 停用或移除 `OWNER` 返 `409 KNOWLEDGE_EVIDENCE_INVALID` 并经条件边路由 `create_work_item`、业主端裁剪内部 `versionId/sectionId`、`knowledge_gap_occurrence` 幂等脱敏落库，以及 ≥100 条真实小区标注评测集 `Recall@3 ≥ 90%`、`Precision@1 ≥ 85%`、无答案识别与回答忠实度 100%）、`TEST-AGENT-003`（报修分类与派单决策，含 classify→assign 分离、L3 不得产生 auto-assign/request-approval 调用、无依据不得重复推荐）、`TEST-AGENT-004`（承诺争议与催缴函草稿）、`TEST-AGENT-005`（工具选择与越权拒绝）。
+1. 评测集位于 `tests/agent-eval/`，JSONL 格式，每用例含输入、期望输出、断言规则与关联 `AGENT-xxx` 能力编号；至少覆盖 Agent Spec §12.1 表内七类用例数量下限，对应用例组编号 `TEST-AGENT-001`（意图识别，含同一对话有界历史、避免重复追问、上下文失败在模型调用前转人工及 history Prompt 注入隔离）、`TEST-AGENT-002`（**P018 升级，2026-11-26，替代旧 3-gram 词法条款**：知识库回答，含纯高置信咨询确定性先进入两步式 LLM Wiki 导航、误标为 CONSULTATION 的 L3 安全场景仍转人工、`wiki-index` 单级与 >150 页两级目录切换、`wiki_navigate`（含两级目录分类选择）8s/`max_retries=0` 超时降级、`wiki-read-pages` 12,000 字上限与 1 跳 `ACTIVE` 关联摘要、回答模型 `evidenceSufficiency` 自检与 `max_retries=0`、`usedSectionIds` 非空/去重/≤5/全属本次下发章节校验与系统从真实章节原文截取 `snippet`（≤300 字）、知识数据 Prompt 注入不得伪造来源、`RunQuotaTracker` 客服 `calls=4`/`input=16000` 超限保护降级转人工、Java `reply-message` 空 `sources`/非法 `sectionId`/TOCTOU 停用或移除 `OWNER` 返 `409 KNOWLEDGE_EVIDENCE_INVALID` 并经条件边路由 `create_work_item`、`AGENT_PAUSED`/`HUMAN_TAKEOVER` 进 `finalize` 不重复建单、无命中与依据不足分别携带 `knowledgeGapReason=NO_MATCH|INSUFFICIENT` 随 `create-work-item` 传递、业主端裁剪内部 `versionId/sectionId`、`knowledge_gap_occurrence` 幂等脱敏落库，以及 ≥100 条真实小区标注评测集 `Recall@3 ≥ 90%`、`Precision@1 ≥ 85%`、无答案识别与回答忠实度 100%）、`TEST-AGENT-003`（报修分类与派单决策，含 classify→assign 分离、L3 不得产生 auto-assign/request-approval 调用、无依据不得重复推荐）、`TEST-AGENT-004`（承诺争议与催缴函草稿）、`TEST-AGENT-005`（工具选择与越权拒绝）。
 2. 指标阈值以 Agent Spec §12.2 为准：意图识别精确率/召回率 ≥ 0.90/0.90；L3 风险判定 ≥ 0.95 且不允许漏判；无依据编造回答率 0；承诺/争议识别召回率 ≥ 0.85；L2 批准后动作执行成功率 100%；10 秒状态可见 100%。`TEST-COL-002` 另须验证来源对话可信房屋约束账单、同租户跨房屋 fail closed、承诺与确认消息原子成功、幂等重放不重复，以及失败/暂停/接管/来源或业务校验拒绝均不产生成功确认；`TEST-COL-008` 必须通过生产 `collection_daily_scan` 入口验证过期承诺转为 `DUE`、生成唯一跟进 WorkItem、重复扫描防重，并强制交错到期扫描与缴费，验证行锁等待、最终 `FULFILLED`、WorkItem `DONE` 和完成审计；还必须通过公开 `POST /api/v1/payments` 覆盖真实 `BillPaidEvent BEFORE_COMMIT` 链路，强制 `WORK_ITEM_COMPLETED` 审计写入失败时须验证账单保持 `CONFIRMED_UNPAID`、Payment 不落库、承诺保持 `DUE`、WorkItem 保持 `PENDING`，证明缴费业务状态与完成审计同事务回滚。
 3. 触发条件：模型升级、Prompt 版本变更、工具 Schema 变更任一发生时，必须全量运行固定 eval + 黄金场景端到端 + 跨 Tenant 越权负向用例（Agent Spec §14）。
 4. 比赛演示前至少完成一次全量运行并保留结果记录。
@@ -650,9 +650,10 @@ T03 用财务和客服实际登录：检查同一责任人多套房、未来到�
 - TEST-WEB-14F：详情沟通概要卡展示通知会话计数/最近沟通/方向、同期沟通标注"非任务专属"、零计数空态如实、无正文入口。
 - 完整npm run verify、npm run verify:security、git diff --check及独立Code Review无Blocking/Major后才交负责人人工验收。
 
-## P018 LLM Wiki 验证增量（2026-11-26，设计定稿，待 Phase 1 授权后执行）
+## P018 LLM Wiki 验证增量（2026-11-26，Phase 1 分批执行中）
 
 - `TEST-KB-004`（Wiki 状态机、不变量 I1～I9 与隔离）：真实 PostgreSQL（`application_role` + FORCE RLS）验证全双域复合外键/唯一索引、I1/I2 部分唯一索引、I3 `CHECK`、I7 `BEFORE UPDATE` 不可变触发器、编辑已发布页不中断旧发布版且不递增 `Lock Version`（保护 `compare` 不误报 409）、`DISABLED` 无草稿重发自动克隆最新 `SUPERSEDED`、停用自动拒绝并发草稿、`discardWorkingRevision` 拒丢弃未发布页唯一草稿、`ROLE-002/003` 活角色过滤与空列表/`404`、受众扩大至 `OWNER` 二次确认与差量审计、以及旧 `/internal/agent-tools/knowledge-search` 下线无旁路。
 - `TEST-KB-005`（V30 1:N 单一清理与外发/策展护栏）：验证 `AC-049`/`TEST-KB-003` 向后兼容、存量 `knowledge_article_source` 回填、90 天清理单一归口 `knowledge_source_document` 并同事务将 `extracted_text` 置 `NULL`、`source_archived` 派生正确；`knowledge_outbound_setting` 默认关闭，作业创建与 Worker 派发双点返 `403 EXTERNAL_SEND_DISABLED`；Java Worker 90s 续约、分块失败整体 `FAILED` 零孤儿草稿、`CONFLICT_SKIPPED` 保护人工草稿、未核验引用服务端 `409 UNVERIFIED_CITATION` 及三条解阻路径审计、`KNOWLEDGE_CURATION` 独立限流/熔断/模板不波及在线通道与 P017 `deployment_proof`。
 - `TEST-AGENT-002`（P018 扩充）：按 §12.1 覆盖客服两步式 LLM Wiki 导航、`RunQuotaTracker` 接线、`reply-message` TOCTOU `409 KNOWLEDGE_EVIDENCE_INVALID` → `create_work_item`、强类型 `AgentReplySource` 业主端裁剪、`knowledge_gap_occurrence` 交错重试真幂等与 PII 脱敏/200 上限/90 天归档，以及 ≥100 条评测集 `Recall@3 ≥ 90%`、`Precision@1 ≥ 85%`、忠实度 100%。
 - 2026-11-26：v1.4.76，P018 Phase 0 传播——更新 `TEST-KB-002` 与 `TEST-AGENT-002` 替代条款，新增 `TEST-KB-004`/`TEST-KB-005` 验收口径（仅更新测试规格，未运行）。
+- 2026-11-26：v1.4.77，P018 Phase 1 Ticket 03 实施——`TEST-AGENT-002` 主条款补齐 `usedSectionIds` 边界、系统截取 `snippet`（≤300 字）、客服 `RunQuotaTracker` `calls=4`/`input=16000` 超限降级、`AGENT_PAUSED`/`HUMAN_TAKEOVER` 不重复建单与 `knowledgeGapReason` 传递口径；Python 单测已按新口径通过（见 CURRENT P018 条目）。

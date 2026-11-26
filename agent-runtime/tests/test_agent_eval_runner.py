@@ -104,7 +104,7 @@ def test_existing_mock_cases_all_pass_current_graph() -> None:
         for filename in ["test-agent-001-intent.jsonl", "test-agent-002-knowledge.jsonl"]
         for case in runner.load_cases(cases_dir / filename)
     ]
-    assert len(cases) == 39
+    assert len(cases) == 43
     metrics = asyncio.run(runner.run_suite(cases))
     assert metrics.failed_cases == 0, [
         result for result in metrics.case_results if not result["passed"]
@@ -124,18 +124,33 @@ def test_frozen_holdout_fixtures_follow_the_production_graph_contract() -> None:
     assert check_thresholds(metrics) == (True, [])
 
 
-def test_fake_knowledge_tool_does_not_invent_default_evidence() -> None:
-    result = asyncio.run(FakeToolExecutor().knowledge_search({"query": "missing"}))
-    assert result.result == {"items": []}
+def test_fake_wiki_tools_do_not_invent_default_evidence() -> None:
+    executor = FakeToolExecutor()
+    index = asyncio.run(executor.wiki_index({"mode": "FLAT"}))
+    pages = asyncio.run(executor.wiki_read_pages({"pageIds": ["missing"]}))
+    assert index.result == {
+        "mode": "FLAT", "totalPages": 0, "pages": [], "categories": [],
+    }
+    assert pages.result == {"pages": [], "truncated": False}
 
 
 def test_mock_gateway_requires_explicit_second_stage_answer() -> None:
     gateway = MockModelGateway({"intents": []})
     request = StructuredRequest(
-        messages=[], prompt_version="cs-answer-v1", schema_version="agent-answer-schema-v1",
+        messages=[], prompt_version="cs-answer-v2", schema_version="agent-answer-schema-v2",
     )
     with pytest.raises(ValueError, match="mockAnswerResponse"):
         asyncio.run(gateway.chat_structured(request, max_retries=0))
+
+
+def test_mock_gateway_requires_explicit_wiki_navigation() -> None:
+    gateway = MockModelGateway({"intents": []})
+    request = StructuredRequest(
+        messages=[], prompt_version="cs-wiki-nav-v1",
+        schema_version="agent-wiki-navigate-schema-v1",
+    )
+    with pytest.raises(ValueError, match="mockWikiNavigateResponse"):
+        asyncio.run(gateway.chat_structured(request, max_retries=0, attempt_timeout=8.0))
 
 
 def test_live_adapter_forwards_no_retry_policy_without_network() -> None:
@@ -144,13 +159,13 @@ def test_live_adapter_forwards_no_retry_policy_without_network() -> None:
         id="answer", model="mock-model", content='{"content":"依据"}',
     ))
     request = StructuredRequest(
-        messages=[], prompt_version="cs-answer-v1", schema_version="agent-answer-schema-v1",
+        messages=[], prompt_version="cs-answer-v2", schema_version="agent-answer-schema-v2",
     )
     asyncio.run(LiveModelGateway(client).chat_structured(
-        request, agent_run_id="run-test", max_retries=0,
+        request, agent_run_id="run-test", max_retries=0, attempt_timeout=8.0,
     ))
     client.chat_structured.assert_awaited_once_with(
-        request, agent_run_id="run-test", max_retries=0,
+        request, agent_run_id="run-test", max_retries=0, attempt_timeout=8.0,
     )
 
 

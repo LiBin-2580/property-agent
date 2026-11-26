@@ -24,9 +24,10 @@ from tool_client.schemas import (
     AgentRequestApprovalRequest,
     AgentSendReminderRequest,
     AgentSuggestRecoveryRequest,
-    KnowledgeSearchRequest,
     ToolOutcome,
     ToolResult,
+    WikiIndexRequest,
+    WikiReadPagesRequest,
     WorkOrderContextQueryRequest,
 )
 
@@ -64,14 +65,36 @@ class ToolExecutor:
         except ToolClientError as exc:
             return _error_result(exc.code, exc.message)
 
-    async def knowledge_search(
+    async def wiki_index(
         self,
-        request: KnowledgeSearchRequest,
+        request: WikiIndexRequest,
         *,
         agent_run_id: str = "",
     ) -> ToolResult:
-        """agentKnowledgeSearch（L1 只读，无需幂等键）。"""
-        spec = self._registry.get("knowledge-search")
+        """agentReadWikiIndex（L1 只读，无需幂等键）。"""
+        spec = self._registry.get("wiki-index")
+        if not spec:
+            return _error_result(ToolErrorCode.FORBIDDEN, "工具未注册")
+
+        try:
+            data = await self._client.call(
+                "POST",
+                spec.endpoint,
+                request.model_dump(exclude_none=True),
+                agent_run_id=agent_run_id,
+            )
+            return _success_result(data)
+        except ToolClientError as exc:
+            return _error_result(exc.code, exc.message)
+
+    async def wiki_read_pages(
+        self,
+        request: WikiReadPagesRequest,
+        *,
+        agent_run_id: str = "",
+    ) -> ToolResult:
+        """agentReadWikiPages（L1 只读，无需幂等键）。"""
+        spec = self._registry.get("wiki-read-pages")
         if not spec:
             return _error_result(ToolErrorCode.FORBIDDEN, "工具未注册")
 
@@ -434,6 +457,9 @@ def _error_result(code: ToolErrorCode, message: str) -> ToolResult:
     outcome_map = {
         ToolErrorCode.FORBIDDEN: ToolOutcome.REJECTED,
         ToolErrorCode.STATE_CONFLICT: ToolOutcome.REJECTED,
+        ToolErrorCode.KNOWLEDGE_EVIDENCE_INVALID: ToolOutcome.REJECTED,
+        ToolErrorCode.AGENT_PAUSED: ToolOutcome.NEEDS_HUMAN,
+        ToolErrorCode.HUMAN_TAKEOVER: ToolOutcome.NEEDS_HUMAN,
         ToolErrorCode.UNAUTHENTICATED: ToolOutcome.FAILED,
         ToolErrorCode.SERVICE_UNAVAILABLE: ToolOutcome.FAILED,
         ToolErrorCode.INVALID_INPUT: ToolOutcome.FAILED,

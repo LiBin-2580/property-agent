@@ -92,7 +92,7 @@ def normalize_consultation_action(
 ) -> AgentOutputSchemaV1:
     """把纯高置信咨询的提前 ESCALATE 归一化为先检索。
 
-    模型在 knowledge-search 之前无法判断是否无依据。仅当全部意图都是有证据、
+    模型在 Wiki 目录导航之前无法判断知识库是否无依据。仅当全部意图都是有证据、
     高置信 CONSULTATION，且原消息不含已知敏感词时归一化；投诉、低置信度、
     多意图风险及 CLARIFY 均保持原决策并继续 fail closed。
     """
@@ -190,7 +190,7 @@ def route_action(state: dict[str, object]) -> str:
         return "create_work_item"
 
     if action_plan == ActionPlan.ANSWER:
-        return "knowledge_search"
+        return "wiki_navigate"
     elif action_plan == ActionPlan.CLARIFY:
         return "compose_clarify"
     elif action_plan == ActionPlan.ROUTE_TO_COLLECTION.value:
@@ -218,3 +218,27 @@ def deduplicate_questions(
     """
     confirmed_set = {fact.lower().strip() for fact in confirmed_facts}
     return [q for q in new_questions if q.lower().strip() not in confirmed_set]
+
+
+# P018：控制态拒绝（暂停/接管）不重复建人工任务，其余 ANSWER 拒绝一律转人工。
+_FINALIZE_OUTCOMES = {"EXECUTED", "SKIPPED", "NEEDS_HUMAN"}
+_CONTROL_REJECTION_CODES = {"AGENT_PAUSED", "HUMAN_TAKEOVER"}
+
+
+def route_after_reply_message(state: dict[str, object]) -> str:
+    """按 reply-message 结果路由（P018 Spec §5.2）。
+
+    - `EXECUTED`：消息已发送，直接结束；
+    - `SKIPPED` / `NEEDS_HUMAN`（AGENT_PAUSED、HUMAN_TAKEOVER）：人工已接管或暂停，
+      不重复建人工任务；
+    - `ANSWER` 的其他拒绝与失败（含 `409 KNOWLEDGE_EVIDENCE_INVALID`）：转人工；
+    - `CLARIFY` 的拒绝不生成新任务（追问失败不等于需要人工案件）。
+    """
+    outcome = str(state.get("last_tool_outcome", "") or "")
+    if outcome in _FINALIZE_OUTCOMES:
+        return "finalize"
+    if str(state.get("last_error_code", "") or "") in _CONTROL_REJECTION_CODES:
+        return "finalize"
+    if str(state.get("reply_kind", "")) != "ANSWER":
+        return "finalize"
+    return "create_work_item"

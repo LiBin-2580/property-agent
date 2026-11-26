@@ -7,8 +7,15 @@
 from __future__ import annotations
 
 from enum import StrEnum
+from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+
+type KnowledgeGapReason = Literal["NO_MATCH", "INSUFFICIENT"]
+"""P018 客服知识缺口原因（契约 create-work-item.knowledgeGapReason）。
+
+只在人工创建工单时由 Java 落库；不是检索工具的副作用。
+"""
 
 # ==================== 工具输入模型 ====================
 
@@ -23,19 +30,39 @@ class AgentContextQueryRequest(BaseModel):
     )
 
 
-class KnowledgeSearchRequest(BaseModel):
-    """agentKnowledgeSearch 请求（L1 只读）。"""
+class WikiIndexRequest(BaseModel):
+    """agentReadWikiIndex 请求（L1 只读，P018 §5.2）。"""
 
-    query: str = Field(min_length=1, max_length=200, description="搜索关键词")
-    limit: int = Field(default=5, ge=1, le=10, description="返回结果数量")
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["FLAT", "CATEGORIES", "CATEGORY_PAGES"] = Field(description="目录模式")
+    category: str | None = Field(
+        default=None, max_length=64, description="CATEGORY_PAGES 必填；空串代表未分类",
+    )
+
+
+class WikiReadPagesRequest(BaseModel):
+    """agentReadWikiPages 请求（L1 只读，P018 §5.2）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    pageIds: list[str] = Field(min_length=1, max_length=3, description="去重后的页 ID 列表")
 
 
 class AgentReplySource(BaseModel):
-    """来源引用（契约 AgentReplySource）。"""
+    """来源引用（契约 AgentReplySource）。
+
+    P018：`sectionId` 是 Java TOCTOU 复核锚点；`snippet` 必须由系统从
+    真实章节原文截取，`versionId/anchor/headingPath` 供管理端追溯。
+    """
 
     reference: str = Field(min_length=1, max_length=200, description="引用标识")
     title: str | None = Field(default=None, max_length=200, description="标题")
     snippet: str | None = Field(default=None, max_length=1000, description="片段")
+    versionId: str | None = Field(default=None, description="知识修订版 ID（UUID）")
+    sectionId: str | None = Field(default=None, description="知识章节 ID（UUID）")
+    anchor: str | None = Field(default=None, max_length=160, description="章节锚点")
+    headingPath: list[str] | None = Field(default=None, description="章节标题路径")
 
 
 class AgentReplyRequest(BaseModel):
@@ -55,6 +82,9 @@ class AgentCreateWorkItemRequest(BaseModel):
     objectId: str | None = Field(default=None, description="关联对象 ID（可空）")
     summary: str = Field(min_length=1, max_length=2000, description="材料摘要")
     attachmentIds: list[str] = Field(default_factory=list, description="附件 ID 列表")
+    knowledgeGapReason: KnowledgeGapReason | None = Field(
+        default=None, description="P018 客服无命中/依据不足的缺口原因",
+    )
 
 
 class AgentCollectionHandoffRequest(BaseModel):
@@ -199,6 +229,78 @@ class ToolResult(BaseModel):
     approvalRequestId: str | None = Field(default=None, description="审批请求 ID")
     workItemId: str | None = Field(default=None, description="工单 ID")
     error: dict[str, object] | None = Field(default=None, description="错误信息（code + message）")
+
+
+# ==================== Wiki 目录与章节响应模型（P018 §5.2） ====================
+
+
+class WikiIndexPageItem(BaseModel):
+    """紧凑 Wiki 目录页条目。"""
+
+    pageId: str
+    title: str
+    pageType: str | None = None
+    category: str | None = None
+    summary: str = ""
+    aliases: list[str] = Field(default_factory=list)
+    headings: list[str] = Field(default_factory=list)
+    supersededByPageId: str | None = None
+
+
+class WikiIndexCategoryItem(BaseModel):
+    """两级目录的分类摘要。"""
+
+    category: str
+    pageCount: int
+    sampleTitles: list[str] = Field(default_factory=list)
+
+
+class WikiIndexResponse(BaseModel):
+    """wiki-index 响应；FLAT 超预算时 mode=CATEGORIES_REQUIRED。"""
+
+    mode: Literal["FLAT", "CATEGORIES_REQUIRED", "CATEGORY_PAGES"]
+    totalPages: int
+    pages: list[WikiIndexPageItem] = Field(default_factory=list)
+    categories: list[WikiIndexCategoryItem] = Field(default_factory=list)
+
+
+class WikiSectionItem(BaseModel):
+    """已发布知识页章节（正文由 Java 按 PUBLISHED 修订版返回）。"""
+
+    sectionId: str
+    versionId: str
+    articleId: str
+    anchor: str
+    heading: str | None = None
+    headingPath: list[str] = Field(default_factory=list)
+    content: str
+
+
+class WikiLinkedHint(BaseModel):
+    """1 跳强关联摘要提示（≤300 字符）。"""
+
+    relation: Literal["SUPERSEDES", "PREREQUISITE"]
+    targetPageId: str
+    targetTitle: str
+    summary: str
+
+
+class WikiReadPageItem(BaseModel):
+    """wiki-read-pages 的单页内容。"""
+
+    pageId: str
+    versionId: str
+    title: str
+    category: str | None = None
+    sections: list[WikiSectionItem] = Field(default_factory=list)
+    linkedHints: list[WikiLinkedHint] = Field(default_factory=list)
+
+
+class WikiReadPagesResponse(BaseModel):
+    """wiki-read-pages 响应；truncated 表示命中 12,000 字硬上限。"""
+
+    pages: list[WikiReadPageItem] = Field(default_factory=list)
+    truncated: bool = False
 
 
 # ==================== 工具风险级别 ====================

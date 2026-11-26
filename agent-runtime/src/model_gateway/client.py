@@ -85,7 +85,7 @@ class StructuredGateway(Protocol):
 
     async def chat_structured(
         self, request: StructuredRequest, *, agent_run_id: str = "",
-        max_retries: int | None = None,
+        max_retries: int | None = None, attempt_timeout: float | None = None,
     ) -> ChatCompletionResponse: ...
 
 
@@ -154,12 +154,17 @@ class ModelGatewayClient:
         *,
         agent_run_id: str = "",
         max_retries: int | None = None,
+        attempt_timeout: float | None = None,
     ) -> ChatCompletionResponse:
         """执行一次结构化对话补全（JSON mode + Schema 校验）。
 
         重试仅在无副作用请求时允许；调用方可用 max_retries 缩小实例默认值，
         但不能扩大实例级上限。每次重试记录 attempt 和分类。
+        attempt_timeout 覆盖单次尝试的墙钟上限（P018 wiki_navigate 固定 8s），
+        输入不合法时不发起 HTTP 请求。
         """
+        if attempt_timeout is not None and attempt_timeout <= 0:
+            raise ValueError("attempt_timeout 必须大于 0")
         payload = request.model_dump(exclude_none=True)
         payload["model"] = self._model
         payload["thinking"] = {"type": "disabled"}
@@ -169,7 +174,7 @@ class ModelGatewayClient:
             model_id=self._model, model_config_revision=None, agent_run_id=agent_run_id,
             policy=self._business_policy,
             prompt_version=request.prompt_version, schema_version=request.schema_version,
-            max_retries=max_retries,
+            max_retries=max_retries, attempt_timeout=attempt_timeout,
         )
 
     async def send_prepared[T: (Completion, ChatCompletionResponse)](

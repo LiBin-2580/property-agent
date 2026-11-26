@@ -1,6 +1,7 @@
 """tool_client 白名单注册表（Agent Spec §11）。
 
-审查修订第 4 条：只注册四个 M4 工具，拒绝未注册工具和人工专属动作。
+审查修订第 4 条：只注册白名单工具，拒绝未注册工具和人工专属动作。
+P018：客服知识检索由 `knowledge-search` 升级为 `wiki-index` + `wiki-read-pages`。
 """
 
 from __future__ import annotations
@@ -30,12 +31,19 @@ _TOOLS: dict[str, ToolSpec] = {
         requires_idempotency_key=False,
         endpoint="/internal/agent-tools/query-context",
     ),
-    "knowledge-search": ToolSpec(
-        name="knowledge-search",
+    "wiki-index": ToolSpec(
+        name="wiki-index",
         risk_level=ToolRiskLevel.L1_READ,
         writable=False,
         requires_idempotency_key=False,
-        endpoint="/internal/agent-tools/knowledge-search",
+        endpoint="/internal/agent-tools/wiki-index",
+    ),
+    "wiki-read-pages": ToolSpec(
+        name="wiki-read-pages",
+        risk_level=ToolRiskLevel.L1_READ,
+        writable=False,
+        requires_idempotency_key=False,
+        endpoint="/internal/agent-tools/wiki-read-pages",
     ),
     "reply-message": ToolSpec(
         name="reply-message",
