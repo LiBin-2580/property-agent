@@ -29,7 +29,6 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -40,7 +39,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * P018 双状态机集成测试（STATE-KB-001 完整转移表 / I1～I9 / ADR-025）。
  *
- * <p>覆盖：I5 发布与 I6 停用顺序、{@code DISABLED} 无草稿重发克隆、停用拒绝并发草稿、
+ * <p>对应 TEST-SM-002 / TEST-SM-003（STATE-KB-001 状态机与事件审计）。
+ * 覆盖：I5 发布与 I6 停用顺序、{@code DISABLED} 无草稿重发克隆、停用拒绝并发草稿、
  * 未发布页唯一草稿不可丢弃、{@code IN_REVIEW} 微调与未落地引用覆写、I9 受众二次确认与
  * 差量审计。事件、修订版与审计行由容器超级用户直读断言。</p>
  */
@@ -325,6 +325,81 @@ class KnowledgeStateMachineIntegrationTest {
                 "90 天清理后 extracted_text 为 NULL，必须按未核验处理而不是 500");
     }
 
+    @Test
+    void discardRejectsInReviewRevisionAndReleasesSlot() throws Exception {
+        Auth admin = authenticate();
+        String id = createArticle(admin, "待审制度", "旧正文");
+        publish(admin, id);
+        seedInReviewRevision(id, "待审正文");
+
+        discard(admin, id, "内容不符合制度").andExpect(status().isNoContent());
+        assertEquals(1, versionCount(id, "REJECTED"));
+        assertEquals("内容不符合制度", jdbc.queryForObject(
+                "SELECT reject_reason FROM knowledge_article_version WHERE article_id=? AND status='REJECTED'",
+                String.class, UUID.fromString(id)));
+        assertEquals("1", jdbc.queryForObject("SELECT version FROM knowledge_article WHERE id=?",
+                String.class, UUID.fromString(id)), "丢弃待审修订版不递增 Lock Version");
+    }
+
+    @Test
+    void publishingActivatesProposedLinksToPublishedCounterpart() throws Exception {
+        Auth admin = authenticate();
+        String superseded = createArticle(admin, "旧访客制度", "旧正文");
+        publish(admin, superseded);
+        String replacement = createArticle(admin, "新访客制度", "新正文");
+        UUID linkId = UUID.randomUUID();
+        jdbc.update("""
+                        INSERT INTO knowledge_link
+                            (id, tenant_id, community_id, from_article_id, to_article_id, relation, status)
+                        VALUES (?, ?, ?, ?, ?, 'SUPERSEDES', 'PROPOSED')
+                        """,
+                linkId, UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID),
+                UUID.fromString(replacement), UUID.fromString(superseded));
+
+        publish(admin, replacement);
+        assertEquals("ACTIVE", jdbc.queryForObject(
+                "SELECT status FROM knowledge_link WHERE id=?", String.class, linkId),
+                "对端已发布时 PROPOSED 链接随发布转 ACTIVE");
+    }
+
+    @Test
+    void editingPublishedPageTwiceReusesSingleWorkingRevision() throws Exception {
+        Auth admin = authenticate();
+        String id = createArticle(admin, "门禁制度", "旧正文");
+        publish(admin, id);
+
+        JsonNode first = readJson(updateArticle(admin, id, "门禁制度（一）", "正文一")
+                .andExpect(status().isOk()).andReturn());
+        JsonNode second = readJson(updateArticle(admin, id, "门禁制度（二）", "正文二")
+                .andExpect(status().isOk()).andReturn());
+
+        assertEquals(first.get("workingVersionId").asText(), second.get("workingVersionId").asText(),
+                "I2：同一页只允许一个活跃工作修订版");
+        assertEquals(1, versionCount(id, "DRAFT"));
+        assertEquals("1", second.get("version").asText(), "两次编辑均不递增 Lock Version");
+        assertEquals("旧正文", second.get("content").asText(), "对外投影保持已发布内容");
+    }
+
+    @Test
+    void revisionResponseDerivesSourceArchivedFromCleanedDocument() throws Exception {
+        Auth admin = authenticate();
+        String id = createArticle(admin, "归档来源制度", "旧正文");
+        publish(admin, id);
+        UUID versionId = seedInReviewRevision(id, "原件已清理的条款。");
+        UUID sourceId = seedCleanedSourceDocument();
+        seedVerifiedCitation(versionId, sourceId, "原件已清理的条款。");
+
+        JsonNode edited = readJson(mockMvc.perform(put("/api/v1/knowledge/articles/" + id + "/working-revision")
+                        .with(xsrf(admin)).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title":"归档来源制度（微调）","contentMd":"原件已清理的条款。"}
+                                """))
+                .andExpect(status().isOk()).andReturn());
+        assertTrue(edited.get("citations").get(0).get("sourceArchived").asBoolean(),
+                "cleanup_status=DELETED 必须派生 sourceArchived=true");
+        assertFalse(edited.get("citations").get(0).get("verified").asBoolean());
+    }
+
     // ---------- I9 受众二次确认与差量审计 ----------
 
     @Test
@@ -488,6 +563,24 @@ class KnowledgeStateMachineIntegrationTest {
                         """,
                 sourceId, UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID),
                 extractedText, jdbc.queryForObject("SELECT id FROM internal_account WHERE username=?",
+                        UUID.class, ADMIN_USERNAME));
+        return sourceId;
+    }
+
+    /** 已执行 90 天原件清理的来源文档（cleanup_status=DELETED，extracted_text=NULL）。 */
+    private UUID seedCleanedSourceDocument() {
+        UUID sourceId = UUID.randomUUID();
+        jdbc.update("""
+                        INSERT INTO knowledge_source_document
+                            (id, tenant_id, community_id, import_claim_token, source_format, file_sha256,
+                             file_size_bytes, object_key, extracted_text, imported_by, imported_at,
+                             original_expires_at, cleanup_status)
+                        VALUES (?, ?, ?, gen_random_uuid(), 'pdf', repeat('a', 64), 1024, ?,
+                                NULL, ?, NOW(), NOW() + interval '90 days', 'DELETED')
+                        """,
+                sourceId, UUID.fromString(SEED_TENANT_ID), UUID.fromString(SEED_COMMUNITY_ID),
+                "knowledge-import/cleaned/" + sourceId,
+                jdbc.queryForObject("SELECT id FROM internal_account WHERE username=?",
                         UUID.class, ADMIN_USERNAME));
         return sourceId;
     }

@@ -329,7 +329,9 @@ CREATE TABLE knowledge_article_source_link (
 CREATE INDEX idx_kb_source_link_article
     ON knowledge_article_source_link (tenant_id, community_id, article_id);
 
--- V30 旧表冻结：V49 起不再写入（Ticket 04 完成调用方切换与清理归口）。
+-- V30 旧表冻结口径：新代码与 90 天清理以 knowledge_source_document 为唯一权威；
+-- 在 Phase 1 Ticket 04 完成调用方切换前，历史导入入口仍会写本表（不双写新表），
+-- 因此 Ticket 04 必须为 V49 之后新增的历史行补做 1:N 回填。本表不再新增业务逻辑。
 COMMENT ON TABLE knowledge_article_source IS
     'V30 历史 1:1 导入来源表，P018 V49 起冻结只读；写入与 90 天清理单一归口 knowledge_source_document。';
 
@@ -503,9 +505,9 @@ BEGIN
         -- 无标题纯文本：按空行分段，再贪心聚合为 <= 800 字符子块
         -- （使用 regexp 分段，避免逐行拼装的空行歧义）。
         FOR v_para IN
-            SELECT btrim(block)
-              FROM regexp_split_to_table(v_content, E'\n[ \\t]*\n') AS block
-             WHERE btrim(block) <> ''
+            SELECT btrim(block, E' \t\r\n')
+              FROM regexp_split_to_table(v_content, E'\n[ \t]*\n') AS block
+             WHERE btrim(block, E' \t\r\n') <> ''
         LOOP
             IF v_buf = '' THEN
                 v_buf := v_para;
@@ -539,7 +541,7 @@ BEGIN
         IF v_line ~ '^#{1,3}[ \t]+[^# \t]' THEN
             -- flush 当前章节
             IF v_cur_open THEN
-                v_text := btrim(array_to_string(v_body, E'\n'));
+                v_text := btrim(array_to_string(v_body, E'\n'), E' \t\r\n');
                 IF v_text <> '' THEN
                     v_ord := v_ord + 1;
                     INSERT INTO knowledge_section (id, tenant_id, community_id, version_id, ordinal,
@@ -552,9 +554,10 @@ BEGIN
             v_body := '{}';
 
             v_level := char_length(substring(v_line from '^#+'));
-            v_title := btrim(regexp_replace(
+            -- VARCHAR(300) 上限：超长标题截断，与 Java SectionSplitter 保持一致。
+            v_title := left(btrim(regexp_replace(
                            regexp_replace(v_line, '^#{1,3}[ \t]+', ''),
-                           '[ \t]*#+[ \t]*$', ''));
+                           '[ \t]*#+[ \t]*$', ''), E' \t\r\n'), 300);
             IF v_level = 2 THEN
                 v_headings := v_headings || v_title;
             END IF;
@@ -571,7 +574,7 @@ BEGIN
             v_body := ARRAY[v_line];
         ELSIF v_cur_open THEN
             v_body := v_body || v_line;
-        ELSIF btrim(v_line) <> '' THEN
+        ELSIF btrim(v_line, E' \t\r\n') <> '' THEN
             -- 首个标题前的导言：作为无标题章节开启。
             v_cur_heading := NULL;
             v_cur_path := '{}';
@@ -581,7 +584,7 @@ BEGIN
     END LOOP;
 
     IF v_cur_open THEN
-        v_text := btrim(array_to_string(v_body, E'\n'));
+        v_text := btrim(array_to_string(v_body, E'\n'), E' \t\r\n');
         IF v_text <> '' THEN
             v_ord := v_ord + 1;
             INSERT INTO knowledge_section (id, tenant_id, community_id, version_id, ordinal,

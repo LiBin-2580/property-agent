@@ -47,10 +47,6 @@ public record KnowledgeRevision(
     public static final String SOURCE_LLM_DRAFT = "LLM_DRAFT";
     public static final String SOURCE_ROLLBACK = "ROLLBACK";
 
-    public boolean activeWorking() {
-        return STATUS_DRAFT.equals(status) || STATUS_IN_REVIEW.equals(status);
-    }
-
     public boolean llmDraft() {
         return SOURCE_LLM_DRAFT.equals(sourceKind);
     }

@@ -5,7 +5,7 @@ import com.propertyagent.server.knowledge.domain.KnowledgeCitation;
 import com.propertyagent.server.knowledge.domain.KnowledgeRevision;
 import com.propertyagent.server.knowledge.domain.KnowledgeRevisionSummary;
 import com.propertyagent.server.knowledge.domain.KnowledgeSection;
-import com.propertyagent.server.knowledge.domain.SectionSplitter;
+import com.propertyagent.server.knowledge.domain.KnowledgeSectionDraft;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -48,16 +48,8 @@ public class KnowledgeRevisionRepositoryImpl implements KnowledgeRevisionReposit
     }
 
     @Override
-    public Optional<KnowledgeRevision> findById(UUID tenantId, UUID communityId, UUID versionId) {
-        activate(tenantId, communityId);
-        return jdbc.query("SELECT " + COLUMNS + " FROM knowledge_article_version"
-                        + " WHERE tenant_id = ? AND community_id = ? AND id = ?",
-                revisionMapper(), tenantId, communityId, versionId).stream().findFirst();
-    }
-
-    @Override
     public Optional<KnowledgeRevision> findWorkingVersion(UUID tenantId, UUID communityId, UUID articleId) {
-        activate(tenantId, communityId);
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
         return jdbc.query("SELECT " + COLUMNS + " FROM knowledge_article_version"
                         + " WHERE tenant_id = ? AND community_id = ? AND article_id = ?"
                         + " AND status IN ('DRAFT', 'IN_REVIEW')"
@@ -67,7 +59,7 @@ public class KnowledgeRevisionRepositoryImpl implements KnowledgeRevisionReposit
 
     @Override
     public Optional<KnowledgeRevision> findPublishedVersion(UUID tenantId, UUID communityId, UUID articleId) {
-        activate(tenantId, communityId);
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
         return jdbc.query("SELECT " + prefixedColumns("v") + " FROM knowledge_article_version v"
                         + " JOIN knowledge_article a ON a.tenant_id = v.tenant_id"
                         + " AND a.community_id = v.community_id AND a.id = v.article_id"
@@ -78,7 +70,7 @@ public class KnowledgeRevisionRepositoryImpl implements KnowledgeRevisionReposit
 
     @Override
     public Optional<KnowledgeRevision> findLatestSuperseded(UUID tenantId, UUID communityId, UUID articleId) {
-        activate(tenantId, communityId);
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
         return jdbc.query("SELECT " + COLUMNS + " FROM knowledge_article_version"
                         + " WHERE tenant_id = ? AND community_id = ? AND article_id = ?"
                         + " AND status = 'SUPERSEDED'"
@@ -88,7 +80,7 @@ public class KnowledgeRevisionRepositoryImpl implements KnowledgeRevisionReposit
 
     @Override
     public int countVersions(UUID tenantId, UUID communityId, UUID articleId) {
-        activate(tenantId, communityId);
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
         Integer count = jdbc.queryForObject("SELECT count(*) FROM knowledge_article_version"
                         + " WHERE tenant_id = ? AND community_id = ? AND article_id = ?",
                 Integer.class, tenantId, communityId, articleId);
@@ -97,7 +89,7 @@ public class KnowledgeRevisionRepositoryImpl implements KnowledgeRevisionReposit
 
     @Override
     public int maxVersionNo(UUID tenantId, UUID communityId, UUID articleId) {
-        activate(tenantId, communityId);
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
         Integer max = jdbc.queryForObject("SELECT coalesce(max(version_no), 0)"
                         + " FROM knowledge_article_version"
                         + " WHERE tenant_id = ? AND community_id = ? AND article_id = ?",
@@ -107,7 +99,7 @@ public class KnowledgeRevisionRepositoryImpl implements KnowledgeRevisionReposit
 
     @Override
     public void insertVersion(KnowledgeRevision revision) {
-        activate(revision.tenantId(), revision.communityId());
+        KnowledgeJdbcScope.activate(jdbc, revision.tenantId(), revision.communityId());
         jdbc.update(con -> {
             var ps = con.prepareStatement("""
                     INSERT INTO knowledge_article_version
@@ -144,7 +136,7 @@ public class KnowledgeRevisionRepositoryImpl implements KnowledgeRevisionReposit
 
     @Override
     public void updateWorkingContent(KnowledgeRevision revision) {
-        activate(revision.tenantId(), revision.communityId());
+        KnowledgeJdbcScope.activate(jdbc, revision.tenantId(), revision.communityId());
         jdbc.update(con -> {
             var ps = con.prepareStatement("""
                     UPDATE knowledge_article_version
@@ -170,7 +162,7 @@ public class KnowledgeRevisionRepositoryImpl implements KnowledgeRevisionReposit
     @Override
     public void updateStatus(UUID tenantId, UUID communityId, UUID versionId, String status,
                              UUID reviewedBy, UUID publishedBy, String rejectReason) {
-        activate(tenantId, communityId);
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
         StringBuilder sql = new StringBuilder(
                 "UPDATE knowledge_article_version SET status = ?, updated_at = now()");
         List<Object> args = new ArrayList<>();
@@ -193,7 +185,7 @@ public class KnowledgeRevisionRepositoryImpl implements KnowledgeRevisionReposit
 
     @Override
     public void deleteSections(UUID tenantId, UUID communityId, UUID versionId) {
-        activate(tenantId, communityId);
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
         jdbc.update("DELETE FROM knowledge_section"
                         + " WHERE tenant_id = ? AND community_id = ? AND version_id = ?",
                 tenantId, communityId, versionId);
@@ -201,11 +193,11 @@ public class KnowledgeRevisionRepositoryImpl implements KnowledgeRevisionReposit
 
     @Override
     public void insertSections(UUID tenantId, UUID communityId, UUID versionId,
-                               List<SectionSplitter.SectionDraft> sections) {
+                               List<KnowledgeSectionDraft> sections) {
         if (sections.isEmpty()) {
             return;
         }
-        activate(tenantId, communityId);
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
         jdbc.batchUpdate("""
                         INSERT INTO knowledge_section
                             (id, tenant_id, community_id, version_id, ordinal, heading, heading_path,
@@ -225,7 +217,7 @@ public class KnowledgeRevisionRepositoryImpl implements KnowledgeRevisionReposit
 
     @Override
     public List<KnowledgeSection> listSections(UUID tenantId, UUID communityId, UUID versionId) {
-        activate(tenantId, communityId);
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
         return jdbc.query("""
                         SELECT id, version_id, ordinal, heading, heading_path, anchor, content,
                                char_count, content_hash
@@ -249,7 +241,7 @@ public class KnowledgeRevisionRepositoryImpl implements KnowledgeRevisionReposit
     @Override
     public Map<String, UUID> copySections(UUID tenantId, UUID communityId,
                                           UUID fromVersionId, UUID toVersionId) {
-        activate(tenantId, communityId);
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
         jdbc.update("""
                         INSERT INTO knowledge_section
                             (id, tenant_id, community_id, version_id, ordinal, heading, heading_path,
@@ -272,7 +264,7 @@ public class KnowledgeRevisionRepositoryImpl implements KnowledgeRevisionReposit
 
     @Override
     public List<KnowledgeCitation> listCitations(UUID tenantId, UUID communityId, UUID versionId) {
-        activate(tenantId, communityId);
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
         return jdbc.query("""
                         SELECT c.id, c.version_id, c.section_id, c.source_type, c.source_ref_id,
                                c.source_ref_text, c.locator, c.quote, c.verified,
@@ -302,7 +294,7 @@ public class KnowledgeRevisionRepositoryImpl implements KnowledgeRevisionReposit
 
     @Override
     public void updateCitationVerified(UUID tenantId, UUID communityId, UUID citationId, boolean verified) {
-        activate(tenantId, communityId);
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
         jdbc.update("UPDATE knowledge_citation SET verified = ?"
                         + " WHERE tenant_id = ? AND community_id = ? AND id = ?",
                 verified, tenantId, communityId, citationId);
@@ -319,29 +311,31 @@ public class KnowledgeRevisionRepositoryImpl implements KnowledgeRevisionReposit
         for (KnowledgeSection section : listSections(tenantId, communityId, fromVersionId)) {
             anchorByOldSection.put(section.id(), section.anchor());
         }
-        activate(tenantId, communityId);
-        for (KnowledgeCitation citation : source) {
-            UUID newSectionId = null;
-            if (citation.sectionId() != null) {
-                String anchor = anchorByOldSection.get(citation.sectionId());
-                newSectionId = anchor == null ? null : sectionIdByAnchor.get(anchor);
-            }
-            UUID targetSection = newSectionId;
-            jdbc.update("""
-                            INSERT INTO knowledge_citation
-                                (id, tenant_id, community_id, version_id, section_id, source_type,
-                                 source_ref_id, source_ref_text, locator, quote, verified)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                            """,
-                    UUID.randomUUID(), tenantId, communityId, toVersionId, targetSection,
-                    citation.sourceType(), citation.sourceRefId(), citation.sourceRefText(),
-                    citation.locator(), citation.quote(), citation.verified());
-        }
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
+        // 批量写入（编码约定 §2.6：禁止循环单条 insert）。
+        jdbc.batchUpdate("""
+                        INSERT INTO knowledge_citation
+                            (id, tenant_id, community_id, version_id, section_id, source_type,
+                             source_ref_id, source_ref_text, locator, quote, verified)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                source.stream().map(citation -> {
+                    UUID targetSection = null;
+                    if (citation.sectionId() != null) {
+                        String anchor = anchorByOldSection.get(citation.sectionId());
+                        targetSection = anchor == null ? null : sectionIdByAnchor.get(anchor);
+                    }
+                    return new Object[]{
+                            UUID.randomUUID(), tenantId, communityId, toVersionId, targetSection,
+                            citation.sourceType(), citation.sourceRefId(), citation.sourceRefText(),
+                            citation.locator(), citation.quote(), citation.verified()
+                    };
+                }).toList());
     }
 
     @Override
     public Optional<String> findSourceDocumentText(UUID tenantId, UUID communityId, UUID sourceDocumentId) {
-        activate(tenantId, communityId);
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
         // extracted_text 在 90 天原件清理时置 NULL：显式过滤，避免 null 元素进入 Optional。
         return jdbc.query("SELECT extracted_text FROM knowledge_source_document"
                         + " WHERE tenant_id = ? AND community_id = ? AND id = ?"
@@ -352,7 +346,7 @@ public class KnowledgeRevisionRepositoryImpl implements KnowledgeRevisionReposit
 
     @Override
     public Optional<String> findVersionContent(UUID tenantId, UUID communityId, UUID versionId) {
-        activate(tenantId, communityId);
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
         return jdbc.query("SELECT content_md FROM knowledge_article_version"
                         + " WHERE tenant_id = ? AND community_id = ? AND id = ?",
                 (rs, rowNum) -> rs.getString(1), tenantId, communityId, versionId)
@@ -365,7 +359,7 @@ public class KnowledgeRevisionRepositoryImpl implements KnowledgeRevisionReposit
         if (articleIds == null || articleIds.isEmpty()) {
             return List.of();
         }
-        activate(tenantId, communityId);
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
         UUID[] ids = articleIds.toArray(new UUID[0]);
         return jdbc.query(con -> {
             var ps = con.prepareStatement("""
@@ -395,12 +389,6 @@ public class KnowledgeRevisionRepositoryImpl implements KnowledgeRevisionReposit
 
     // ---------- 私有辅助 ----------
 
-    private void activate(UUID tenantId, UUID communityId) {
-        jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class,
-                tenantId.toString());
-        jdbc.queryForObject("SELECT set_config('app.community_id', ?, true)", String.class,
-                communityId.toString());
-    }
 
     private RowMapper<KnowledgeRevision> revisionMapper() {
         return (rs, rowNum) -> new KnowledgeRevision(

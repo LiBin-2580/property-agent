@@ -1,7 +1,8 @@
 package com.propertyagent.server.knowledge.dto;
 
-import com.propertyagent.server.knowledge.domain.KnowledgeAudienceRule;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.util.List;
@@ -17,8 +18,9 @@ public record KnowledgeArticleCreateRequest(
         @NotBlank String content,
         @Size(max = 64) String category,
         @Size(max = 128) String slug,
-        String pageType,
+        @Pattern(regexp = "FAQ|POLICY|SOP|TROUBLESHOOTING|GLOSSARY",
+                message = "知识页类型无效") String pageType,
         @Size(max = 300) String summary,
         List<@Size(max = 100) String> aliases,
-        List<KnowledgeAudienceRule> audiences) {
+        List<@Valid KnowledgeAudienceRuleRequest> audiences) {
 }

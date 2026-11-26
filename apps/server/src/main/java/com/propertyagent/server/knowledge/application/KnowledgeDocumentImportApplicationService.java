@@ -42,7 +42,7 @@ public class KnowledgeDocumentImportApplicationService {
     private final DocumentImportActivityRegistry activity;
     private final DocumentImportObjectStorage objects;
     private final KnowledgeArticleRepository articles;
-    private final KnowledgePageBootstrap pageBootstrap;
+    private final KnowledgePageBootstrapService pageBootstrap;
     private final CurrentActorService actors;
     private final AuditEventService audits;
     private final ObjectMapper json;
@@ -55,7 +55,7 @@ public class KnowledgeDocumentImportApplicationService {
                                                       DocumentImportActivityRegistry activity,
                                                       DocumentImportObjectStorage objects,
                                                       KnowledgeArticleRepository articles,
-                                                      KnowledgePageBootstrap pageBootstrap,
+                                                      KnowledgePageBootstrapService pageBootstrap,
                                                       CurrentActorService actors,
                                                       AuditEventService audits,
                                                       ObjectMapper json) {

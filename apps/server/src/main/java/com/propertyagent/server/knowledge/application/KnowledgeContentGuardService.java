@@ -1,4 +1,4 @@
-package com.propertyagent.server.knowledge.domain;
+package com.propertyagent.server.knowledge.application;
 
 import org.springframework.stereotype.Component;
 
@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
  * 中文姓名命中交由人工审核确认，不做自动判定。</p>
  */
 @Component
-public class KnowledgeContentGuard {
+public class KnowledgeContentGuardService {
 
     private static final Pattern PHONE = Pattern.compile("(?<!\\d)1[3-9]\\d{9}(?!\\d)");
     private static final Pattern ID_CARD = Pattern.compile("(?<!\\d)\\d{17}[\\dXx](?!\\d)");

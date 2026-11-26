@@ -46,11 +46,12 @@ public interface KnowledgeArticleMapper extends BaseMapper<KnowledgeArticle> {
                      AND aud.article_id = a.id
                      AND aud.audience = ANY(string_to_array(#{visibilityAudiencesCsv}, ','))
                      AND (aud.audience &lt;&gt; 'STAFF'
+                          -- ROLE-001 是唯一经理角色：可见本小区全部内部受众，
+                          -- 不受 STAFF.allowed_roles 限制（P018 §5.1）。
+                          OR 'ROLE-001' = ANY(string_to_array(#{visibilityRolesCsv}, ','))
                           OR (aud.allowed_roles IS NOT NULL
                               AND cardinality(aud.allowed_roles) &gt; 0
-                              AND aud.allowed_roles &amp;&amp; string_to_array(#{visibilityRolesCsv}, ','))
-                          OR ((aud.allowed_roles IS NULL OR cardinality(aud.allowed_roles) = 0)
-                              AND 'ROLE-001' = ANY(string_to_array(#{visibilityRolesCsv}, ',')))))
+                              AND aud.allowed_roles &amp;&amp; string_to_array(#{visibilityRolesCsv}, ','))))
             </if>
             """;
 
@@ -181,6 +182,17 @@ public interface KnowledgeArticleMapper extends BaseMapper<KnowledgeArticle> {
             @Param("visibilityRolesCsv") String visibilityRolesCsv,
             @Param("offset") long offset,
             @Param("limit") int limit);
+
+    /** 仅刷新页面元数据时间戳（受众变更等），不改变内容与 Lock Version。 */
+    @Update("""
+            UPDATE knowledge_article
+               SET updated_by = #{updatedBy}, updated_at = now()
+             WHERE tenant_id = #{tenantId} AND community_id = #{communityId} AND id = #{articleId}
+            """)
+    int touchMetadata(@Param("tenantId") UUID tenantId,
+                      @Param("communityId") UUID communityId,
+                      @Param("articleId") UUID articleId,
+                      @Param("updatedBy") UUID updatedBy);
 
     /**
      * 页面元数据（页面类型）变更；与内容编辑分离。

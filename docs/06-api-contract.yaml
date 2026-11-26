@@ -1,7 +1,7 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.90
+  version: 1.1.91
   owner: 李彬
   reviewers:
     - 曾旭辉
@@ -61,7 +61,7 @@ x-p017-t041-phase1-design:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.89
+  version: 1.1.91
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -2888,7 +2888,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/KnowledgeArticlePage'
         '400':
-          description: 非法或空 status、category 超长、offset/limit 负值、越界、非整数或类型错误；固定 detail“知识列表查询参数无效”，code=VALIDATION_FAILED；不包含 rejectedValue、查询词或 SQL。
+          description: 非法或空 status、category 超长、audience/pageType 枚举外值、offset/limit 负值、越界、非整数或类型错误；固定 detail“知识列表查询参数无效”，code=VALIDATION_FAILED；不包含 rejectedValue、查询词或 SQL。
           content:
             application/problem+json:
               schema:
@@ -2934,6 +2934,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KnowledgeArticleResponse'
+        '409':
+          description: >-
+            slug 在 (tenant_id, community_id) 下已存在（code=SLUG_CONFLICT）；
+            或向 OWNER 开放受众缺少显式确认（code=OWNER_EXPOSURE_CONFIRMATION_REQUIRED）。
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /knowledge/articles/{articleId}:
     get:

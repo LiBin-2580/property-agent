@@ -1,6 +1,6 @@
 package com.propertyagent.server.knowledge.dto;
 
-import com.propertyagent.server.knowledge.domain.KnowledgeAudienceRule;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 
 import java.util.List;
@@ -13,7 +13,7 @@ import java.util.List;
  * {@code before/after} 差量的 {@code AuditEvent}（I9）。</p>
  */
 public record KnowledgeAudienceUpdateRequest(
-        @NotEmpty List<KnowledgeAudienceRule> audiences,
+        @NotEmpty List<@Valid KnowledgeAudienceRuleRequest> audiences,
         Boolean confirmOwnerExposure) {
 
     public boolean ownerExposureConfirmed() {

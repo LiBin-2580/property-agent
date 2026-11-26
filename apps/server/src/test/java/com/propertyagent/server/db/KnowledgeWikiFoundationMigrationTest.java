@@ -60,6 +60,8 @@ class KnowledgeWikiFoundationMigrationTest {
             UUID.fromString("aaaaaaaa-0000-0000-0000-000000000003");
     private static final UUID DISABLED_ARTICLE =
             UUID.fromString("aaaaaaaa-0000-0000-0000-000000000004");
+    private static final UUID LONG_HEADING_ARTICLE =
+            UUID.fromString("aaaaaaaa-0000-0000-0000-000000000005");
 
     private static final String HEADING_CONTENT = """
             # 小区装修管理
@@ -112,6 +114,10 @@ class KnowledgeWikiFoundationMigrationTest {
                     null, "DRAFT", null);
             seedArticle(ps, DISABLED_ARTICLE, "旧版访客制度", "访客登记制度旧版本。",
                     "SOP", "DISABLED", Instant.parse("2026-04-01T02:00:00Z"));
+            // VARCHAR(300) 边界：超长标题必须按 code point 截断而不是中断迁移。
+            seedArticle(ps, LONG_HEADING_ARTICLE, "超长标题制度",
+                    "# " + "长".repeat(400) + "\n\n正文。", "SOP", "PUBLISHED",
+                    Instant.parse("2026-05-03T02:00:00Z"));
         }
         try (Connection conn = DriverManager.getConnection(url, user, pass);
              PreparedStatement ps = conn.prepareStatement("""
@@ -220,7 +226,34 @@ class KnowledgeWikiFoundationMigrationTest {
                             + " ON v.id = s.version_id WHERE v.article_id = '" + PUBLISHED_HEADING_ARTICLE
                             + "' AND s.ordinal = 2"));
 
-            // 4. 无标题长文本按空行段落聚合为 <= 800 字符子块。
+            // 3.1 SQL 回填切分与 Java SectionSplitterService 完全一致（anchor/内容/字数/哈希）。
+            var javaSections = new com.propertyagent.server.knowledge.application.SectionSplitterService()
+                    .split(HEADING_CONTENT).sections();
+            assertEquals(javaSections.size(), singleInt(st,
+                    "SELECT count(*) FROM knowledge_section s JOIN knowledge_article_version v"
+                            + " ON v.id = s.version_id WHERE v.article_id = '" + PUBLISHED_HEADING_ARTICLE + "'"));
+            for (var draft : javaSections) {
+                assertEquals(draft.content(), singleString(st,
+                        "SELECT s.content FROM knowledge_section s JOIN knowledge_article_version v"
+                                + " ON v.id = s.version_id WHERE v.article_id = '" + PUBLISHED_HEADING_ARTICLE
+                                + "' AND s.anchor = '" + draft.anchor() + "'"),
+                        "SQL 与 Java 切分内容必须一致: " + draft.anchor());
+                assertEquals(draft.charCount(), singleInt(st,
+                        "SELECT s.char_count FROM knowledge_section s JOIN knowledge_article_version v"
+                                + " ON v.id = s.version_id WHERE v.article_id = '" + PUBLISHED_HEADING_ARTICLE
+                                + "' AND s.anchor = '" + draft.anchor() + "'"));
+                assertEquals(draft.contentHash(), singleString(st,
+                        "SELECT s.content_hash FROM knowledge_section s JOIN knowledge_article_version v"
+                                + " ON v.id = s.version_id WHERE v.article_id = '" + PUBLISHED_HEADING_ARTICLE
+                                + "' AND s.anchor = '" + draft.anchor() + "'"));
+            }
+
+            // 3.2 超长标题截断为 300 字符，迁移不中断。
+            assertEquals(300, singleInt(st,
+                    "SELECT char_length(heading) FROM knowledge_section s JOIN knowledge_article_version v"
+                            + " ON v.id = s.version_id WHERE v.article_id = '" + LONG_HEADING_ARTICLE + "'"));
+
+            // 4. 无标题长文本按空行聚合为 <= 800 字符子块。
             assertEquals(2, singleInt(st,
                     "SELECT count(*) FROM knowledge_section s JOIN knowledge_article_version v"
                             + " ON v.id = s.version_id WHERE v.article_id = '" + PUBLISHED_PLAIN_ARTICLE + "'"));
@@ -377,9 +410,9 @@ class KnowledgeWikiFoundationMigrationTest {
                 }
                 st.execute("SELECT set_config('app.tenant_id', '" + TENANT_A + "', true)");
                 st.execute("SELECT set_config('app.community_id', '" + COMMUNITY_A + "', true)");
-                assertEquals(4, singleInt(st, "SELECT count(*) FROM knowledge_article_version"),
-                        "本域修订版可见");
-                assertEquals(4, singleInt(st, "SELECT count(*) FROM knowledge_article_audience"));
+                assertEquals(5, singleInt(st, "SELECT count(*) FROM knowledge_article_version"),
+                        "本域修订版可见（含超长标题回填）");
+                assertEquals(5, singleInt(st, "SELECT count(*) FROM knowledge_article_audience"));
                 assertTrue(singleInt(st, "SELECT count(*) FROM knowledge_section") > 0);
 
                 st.execute("SELECT set_config('app.tenant_id', '" + TENANT_B + "', true)");

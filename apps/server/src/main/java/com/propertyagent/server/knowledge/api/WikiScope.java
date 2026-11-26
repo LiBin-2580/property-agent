@@ -23,6 +23,9 @@ public record WikiScope(
         Set<String> activeStaffRoles,
         CallerType callerType) {
 
+    /** 空角色集合的哨兵：SQL 侧经 {@code string_to_array} 后不与任何已知角色匹配。 */
+    public static final String NO_ROLE = "-";
+
     /** 调用方类型（Phase 1 仅客服与内部员工；维修/追缴在 Phase 3 接入）。 */
     public enum CallerType {
         CUSTOMER_SERVICE,

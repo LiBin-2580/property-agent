@@ -1,5 +1,6 @@
-package com.propertyagent.server.knowledge.domain;
+package com.propertyagent.server.knowledge.application;
 
+import com.propertyagent.server.knowledge.domain.KnowledgeSectionDraft;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
@@ -24,10 +25,12 @@ import java.util.regex.Pattern;
  * </ol>
  */
 @Component
-public class SectionSplitter {
+public class SectionSplitterService {
 
     /** 无标题文本的段落聚合上限（字符）。 */
     public static final int MAX_BLOCK_CHARS = 800;
+    /** 章节标题上限，与 `knowledge_section.heading VARCHAR(300)` 对齐。 */
+    public static final int MAX_HEADING_CHARS = 300;
 
     private static final Pattern HEADING_LINE =
             Pattern.compile("^(#{1,3})[ \\t]+(.*?)[ \\t]*#*[ \\t]*$");
@@ -36,28 +39,17 @@ public class SectionSplitter {
             Pattern.compile("^#{1,3}[ \\t]+[^# \\t]");
     private static final Pattern BLANK_LINES = Pattern.compile("\\n[ \\t]*\\n");
 
-    /** 一个待落库的章节草稿（尚未分配数据库主键）。 */
-    public record SectionDraft(
-            int ordinal,
-            String heading,
-            List<String> headingPath,
-            String anchor,
-            String content,
-            int charCount,
-            String contentHash) {
-    }
-
     /** 切分结果：章节草稿与 H2 标题列表。 */
-    public record SplitResult(List<SectionDraft> sections, List<String> h2Headings) {
+    public record SplitResult(List<KnowledgeSectionDraft> sections, List<String> h2Headings) {
     }
 
     public SplitResult split(String contentMd) {
         String content = normalizeLineEndings(contentMd == null ? "" : contentMd);
         List<String> lines = List.of(content.split("\\n", -1));
-        boolean headingMode = lines.stream().anyMatch(SectionSplitter::isHeading);
+        boolean headingMode = lines.stream().anyMatch(SectionSplitterService::isHeading);
 
         if (!headingMode) {
-            List<SectionDraft> sections = splitPlainText(content);
+            List<KnowledgeSectionDraft> sections = splitPlainText(content);
             return new SplitResult(sections, List.of());
         }
         return splitHeadings(lines);
@@ -65,8 +57,8 @@ public class SectionSplitter {
 
     // ---------- 无标题：段落聚合 ----------
 
-    private List<SectionDraft> splitPlainText(String content) {
-        List<SectionDraft> sections = new ArrayList<>();
+    private List<KnowledgeSectionDraft> splitPlainText(String content) {
+        List<KnowledgeSectionDraft> sections = new ArrayList<>();
         StringBuilder buffer = new StringBuilder();
         for (String paragraph : BLANK_LINES.split(content)) {
             String trimmed = paragraph.strip();
@@ -75,7 +67,7 @@ public class SectionSplitter {
             }
             if (buffer.isEmpty()) {
                 buffer.append(trimmed);
-            } else if (buffer.length() + 2 + trimmed.length() <= MAX_BLOCK_CHARS) {
+            } else if (codePoints(buffer) + 2 + codePoints(trimmed) <= MAX_BLOCK_CHARS) {
                 buffer.append("\n\n").append(trimmed);
             } else {
                 addPlainSection(sections, buffer.toString());
@@ -89,7 +81,7 @@ public class SectionSplitter {
         return sections;
     }
 
-    private void addPlainSection(List<SectionDraft> sections, String text) {
+    private void addPlainSection(List<KnowledgeSectionDraft> sections, String text) {
         String trimmed = text.strip();
         if (trimmed.isEmpty()) {
             return;
@@ -100,7 +92,7 @@ public class SectionSplitter {
     // ---------- 标题：H1/H2/H3 切分 ----------
 
     private SplitResult splitHeadings(List<String> lines) {
-        List<SectionDraft> sections = new ArrayList<>();
+        List<KnowledgeSectionDraft> sections = new ArrayList<>();
         List<String> h2Headings = new ArrayList<>();
         List<Integer> levelStack = new ArrayList<>();
         List<String> textStack = new ArrayList<>();
@@ -121,7 +113,7 @@ public class SectionSplitter {
                     continue;
                 }
                 int level = matcher.group(1).length();
-                String title = matcher.group(2).strip();
+                String title = truncateCodePoints(matcher.group(2).strip(), MAX_HEADING_CHARS);
                 if (level == 2) {
                     h2Headings.add(title);
                 }
@@ -152,7 +144,7 @@ public class SectionSplitter {
         return new SplitResult(sections, List.copyOf(h2Headings));
     }
 
-    private void addHeadingSection(List<SectionDraft> sections, String heading,
+    private void addHeadingSection(List<KnowledgeSectionDraft> sections, String heading,
                                    List<String> headingPath, String body) {
         String text = body.strip();
         if (text.isEmpty()) {
@@ -161,8 +153,8 @@ public class SectionSplitter {
         sections.add(section(sections.size() + 1, heading, headingPath, text));
     }
 
-    private SectionDraft section(int ordinal, String heading, List<String> headingPath, String content) {
-        return new SectionDraft(ordinal, heading, headingPath, "sec-" + ordinal, content,
+    private KnowledgeSectionDraft section(int ordinal, String heading, List<String> headingPath, String content) {
+        return new KnowledgeSectionDraft(ordinal, heading, headingPath, "sec-" + ordinal, content,
                 content.codePointCount(0, content.length()), sha256Hex(content));
     }
 
@@ -170,6 +162,18 @@ public class SectionSplitter {
 
     static boolean isHeading(String line) {
         return HEADING_PREFIX.matcher(line).lookingAt();
+    }
+
+    private static int codePoints(CharSequence value) {
+        return Character.codePointCount(value, 0, value.length());
+    }
+
+    static String truncateCodePoints(String value, int maxCodePoints) {
+        if (value == null || codePoints(value) <= maxCodePoints) {
+            return value;
+        }
+        int end = value.offsetByCodePoints(0, maxCodePoints);
+        return value.substring(0, end);
     }
 
     static String normalizeLineEndings(String value) {

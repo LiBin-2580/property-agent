@@ -16,8 +16,6 @@ import java.util.UUID;
  */
 public interface KnowledgeArticleRepository {
 
-    Optional<KnowledgeArticle> findArticleById(UUID tenantId, UUID articleId);
-
     Optional<KnowledgeArticle> findArticleInScope(UUID tenantId, UUID communityId, UUID articleId);
 
     /** I5/I6 发布/停用事务的知识页行锁；缺失返回空。 */
@@ -61,6 +59,9 @@ public interface KnowledgeArticleRepository {
     /** 草稿页编辑：投影列随草稿同步并递增 Lock Version（I8 仅约束工作草稿）。 */
     int updateDraftProjection(UUID tenantId, UUID communityId, UUID articleId,
                               String title, String content, String category, UUID updatedBy);
+
+    /** 仅刷新页面的 updated_at/updated_by（如受众变更），不改变内容与 Lock Version。 */
+    int touchMetadata(UUID tenantId, UUID communityId, UUID articleId, UUID updatedBy);
 
     /** 页面类型（路由元数据）变更；不改变对外发布内容，不递增 Lock Version。 */
     int updatePageType(UUID tenantId, UUID communityId, UUID articleId,

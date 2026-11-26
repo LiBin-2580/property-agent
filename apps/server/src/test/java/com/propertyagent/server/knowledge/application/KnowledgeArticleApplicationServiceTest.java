@@ -1,7 +1,5 @@
 package com.propertyagent.server.knowledge.application;
 
-import com.propertyagent.server.knowledge.domain.KnowledgeContentGuard;
-import com.propertyagent.server.knowledge.domain.SectionSplitter;
 import com.propertyagent.server.knowledge.dto.KnowledgeArticlePage;
 import com.propertyagent.server.knowledge.repository.KnowledgeArticleEventMapper;
 import com.propertyagent.server.knowledge.repository.KnowledgeArticleRepository;
@@ -56,10 +54,10 @@ class KnowledgeArticleApplicationServiceTest {
                 Mockito.mock(KnowledgeRevisionRepository.class),
                 Mockito.mock(KnowledgeAudienceRepository.class),
                 Mockito.mock(KnowledgeLinkRepository.class),
-                Mockito.mock(KnowledgePageBootstrap.class),
-                new SectionSplitter(),
-                new KnowledgeContentGuard(),
-                Mockito.mock(KnowledgeCitationVerifier.class),
+                Mockito.mock(KnowledgePageBootstrapService.class),
+                new SectionSplitterService(),
+                new KnowledgeContentGuardService(),
+                Mockito.mock(KnowledgeCitationVerifierService.class),
                 readAccess,
                 Mockito.mock(AuditEventService.class));
         TenantContext context = new TenantContext(TENANT, COMMUNITY, OPERATOR);

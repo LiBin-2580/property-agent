@@ -19,6 +19,4 @@ public interface KnowledgeAudienceRepository {
     /** 原子替换某页受众集合（已存在行先删后插）。 */
     void replace(UUID tenantId, UUID communityId, UUID articleId,
                  List<KnowledgeAudienceRule> rules);
-
-    boolean hasAudience(UUID tenantId, UUID communityId, UUID articleId, String audience);
 }

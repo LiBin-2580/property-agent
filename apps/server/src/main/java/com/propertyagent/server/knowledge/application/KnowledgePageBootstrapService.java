@@ -3,7 +3,6 @@ package com.propertyagent.server.knowledge.application;
 import com.propertyagent.server.knowledge.domain.KnowledgeArticle;
 import com.propertyagent.server.knowledge.domain.KnowledgeAudienceRule;
 import com.propertyagent.server.knowledge.domain.KnowledgeRevision;
-import com.propertyagent.server.knowledge.domain.SectionSplitter;
 import com.propertyagent.server.knowledge.repository.KnowledgeAudienceRepository;
 import com.propertyagent.server.knowledge.repository.KnowledgeRevisionRepository;
 import org.springframework.stereotype.Component;
@@ -20,15 +19,15 @@ import java.util.UUID;
  * ROLE-001 可见）。手工新建、文档导入与后续策展提案共用同一初始化规则。</p>
  */
 @Component
-public class KnowledgePageBootstrap {
+public class KnowledgePageBootstrapService {
 
     private final KnowledgeRevisionRepository revisions;
     private final KnowledgeAudienceRepository audiences;
-    private final SectionSplitter splitter;
+    private final SectionSplitterService splitter;
 
-    public KnowledgePageBootstrap(KnowledgeRevisionRepository revisions,
+    public KnowledgePageBootstrapService(KnowledgeRevisionRepository revisions,
                                   KnowledgeAudienceRepository audiences,
-                                  SectionSplitter splitter) {
+                                  SectionSplitterService splitter) {
         this.revisions = revisions;
         this.audiences = audiences;
         this.splitter = splitter;
@@ -48,13 +47,13 @@ public class KnowledgePageBootstrap {
                                              List<String> aliases, List<KnowledgeAudienceRule> rules,
                                              String sourceKind, UUID operatorId) {
         String content = article.getContent();
-        SectionSplitter.SplitResult split = splitter.split(content);
+        SectionSplitterService.SplitResult split = splitter.split(content);
         Instant now = Instant.now();
         KnowledgeRevision revision = new KnowledgeRevision(UUID.randomUUID(),
                 article.getTenantId(), article.getCommunityId(), article.getId(), 1,
                 article.getTitle(), summary, aliases == null ? List.of() : aliases,
                 article.getCategory(), content, split.h2Headings(),
-                SectionSplitter.sha256Hex(content), KnowledgeRevision.STATUS_DRAFT, sourceKind,
+                SectionSplitterService.sha256Hex(content), KnowledgeRevision.STATUS_DRAFT, sourceKind,
                 null, null, null, null, null, null, null, operatorId, now, now);
         revisions.insertVersion(revision);
         revisions.insertSections(article.getTenantId(), article.getCommunityId(),

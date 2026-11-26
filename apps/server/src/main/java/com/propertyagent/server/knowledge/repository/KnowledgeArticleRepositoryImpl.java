@@ -22,22 +22,10 @@ import java.util.UUID;
 @Repository
 public class KnowledgeArticleRepositoryImpl implements KnowledgeArticleRepository {
 
-    /** 空角色集合的哨兵：避免 {@code string_to_array('')} 产生空数组歧义。 */
-    private static final String NO_ROLE = "-";
-
     private final KnowledgeArticleMapper articleMapper;
 
     public KnowledgeArticleRepositoryImpl(KnowledgeArticleMapper articleMapper) {
         this.articleMapper = articleMapper;
-    }
-
-    @Override
-    public Optional<KnowledgeArticle> findArticleById(UUID tenantId, UUID articleId) {
-        return articleMapper.selectList(new LambdaQueryWrapper<KnowledgeArticle>()
-                        .eq(KnowledgeArticle::getTenantId, tenantId)
-                        .eq(KnowledgeArticle::getId, articleId)
-                        .last("LIMIT 1"))
-                .stream().findFirst();
     }
 
     @Override
@@ -129,6 +117,11 @@ public class KnowledgeArticleRepositoryImpl implements KnowledgeArticleRepositor
     }
 
     @Override
+    public int touchMetadata(UUID tenantId, UUID communityId, UUID articleId, UUID updatedBy) {
+        return articleMapper.touchMetadata(tenantId, communityId, articleId, updatedBy);
+    }
+
+    @Override
     public int updatePageType(UUID tenantId, UUID communityId, UUID articleId,
                               String pageType, UUID updatedBy) {
         return articleMapper.updatePageType(tenantId, communityId, articleId, pageType, updatedBy);
@@ -170,12 +163,10 @@ public class KnowledgeArticleRepositoryImpl implements KnowledgeArticleRepositor
     }
 
     private static String audiencesCsv(WikiScope scope) {
-        return scope.allowedAudiences() == null || scope.allowedAudiences().isEmpty()
-                ? NO_ROLE : String.join(",", scope.allowedAudiences());
+        return KnowledgeJdbcScope.csvOrNone(scope.allowedAudiences());
     }
 
     private static String rolesCsv(WikiScope scope) {
-        return scope.activeStaffRoles() == null || scope.activeStaffRoles().isEmpty()
-                ? NO_ROLE : String.join(",", scope.activeStaffRoles());
+        return KnowledgeJdbcScope.csvOrNone(scope.activeStaffRoles());
     }
 }

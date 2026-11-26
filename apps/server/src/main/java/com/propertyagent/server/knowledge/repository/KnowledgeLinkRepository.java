@@ -21,7 +21,7 @@ public class KnowledgeLinkRepository {
      * @return 转正行数
      */
     public int activateProposedLinks(UUID tenantId, UUID communityId, UUID articleId) {
-        activate(tenantId, communityId);
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
         return jdbc.update("""
                 UPDATE knowledge_link l
                    SET status = 'ACTIVE', updated_at = now()
@@ -37,10 +37,4 @@ public class KnowledgeLinkRepository {
                 """, tenantId, communityId, articleId, articleId, articleId);
     }
 
-    private void activate(UUID tenantId, UUID communityId) {
-        jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class,
-                tenantId.toString());
-        jdbc.queryForObject("SELECT set_config('app.community_id', ?, true)", String.class,
-                communityId.toString());
-    }
 }

@@ -1,6 +1,7 @@
 package com.propertyagent.server.knowledge.application;
 
 import com.propertyagent.server.identity.api.InternalAccountQueryService;
+import com.propertyagent.server.knowledge.api.WikiScope;
 import com.propertyagent.server.knowledge.domain.KnowledgeAudienceRule;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.shared.TenantContext;
@@ -47,7 +48,9 @@ public class KnowledgeReadAccessService {
 
         /** 以 CSV 传入 MyBatis {@code string_to_array}；空角色用哨兵避免空数组歧义。 */
         public String visibilityRolesCsv() {
-            return activeRoles.isEmpty() ? "-" : String.join(",", activeRoles);
+            return activeRoles.isEmpty()
+                    ? WikiScope.NO_ROLE
+                    : String.join(",", activeRoles);
         }
     }
 

@@ -7986,7 +7986,7 @@ export type ListKnowledgeArticlesData = {
 
 export type ListKnowledgeArticlesErrors = {
     /**
-     * 非法或空 status、category 超长、offset/limit 负值、越界、非整数或类型错误；固定 detail“知识列表查询参数无效”，code=VALIDATION_FAILED；不包含 rejectedValue、查询词或 SQL。
+     * 非法或空 status、category 超长、audience/pageType 枚举外值、offset/limit 负值、越界、非整数或类型错误；固定 detail“知识列表查询参数无效”，code=VALIDATION_FAILED；不包含 rejectedValue、查询词或 SQL。
      */
     400: ProblemDetails & {
         code: 'VALIDATION_FAILED';
@@ -8029,6 +8029,10 @@ export type CreateKnowledgeArticleData = {
 };
 
 export type CreateKnowledgeArticleErrors = {
+    /**
+     * slug 在 (tenant_id, community_id) 下已存在（code=SLUG_CONFLICT）； 或向 OWNER 开放受众缺少显式确认（code=OWNER_EXPOSURE_CONFIRMATION_REQUIRED）。
+     */
+    409: ProblemDetails;
     /**
      * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
      */

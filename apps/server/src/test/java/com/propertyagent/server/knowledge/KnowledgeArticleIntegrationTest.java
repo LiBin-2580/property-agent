@@ -43,7 +43,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -765,6 +764,28 @@ class KnowledgeArticleIntegrationTest {
 
             assertEquals(100, candidates.size());
             assertTrue(candidates.stream().allMatch(article -> article.getContent().length() <= 4000));
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
+    void customerServiceScopeExcludesInternalAudiencePages() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        String ownerPage = createArticle(admin, "业主可见制度", "业主装修须知内容", null);
+        publish(admin, ownerPage);
+        grantOwnerAudience(ownerPage);
+        String staffPage = createArticle(admin, "员工内部制度", "业主装修须知内容", null);
+        publish(admin, staffPage);
+
+        setTestContext();
+        try {
+            var results = knowledgeSearchService.searchPublished(
+                    WikiScope.customerService(UUID.fromString(SEED_TENANT_ID),
+                            UUID.fromString(SEED_COMMUNITY_ID)),
+                    "业主装修须知内容", 5);
+            assertEquals(1, results.size(), "客服仅可检索 OWNER 受众页");
+            assertEquals(UUID.fromString(ownerPage), results.get(0).articleId());
         } finally {
             SecurityContextHolder.clearContext();
         }

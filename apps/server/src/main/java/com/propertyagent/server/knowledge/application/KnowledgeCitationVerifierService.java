@@ -18,11 +18,11 @@ import java.util.UUID;
  * 强制拦截（{@code 409 UNVERIFIED_CITATION}）。</p>
  */
 @Component
-public class KnowledgeCitationVerifier {
+public class KnowledgeCitationVerifierService {
 
     private final KnowledgeRevisionRepository revisions;
 
-    public KnowledgeCitationVerifier(KnowledgeRevisionRepository revisions) {
+    public KnowledgeCitationVerifierService(KnowledgeRevisionRepository revisions) {
         this.revisions = revisions;
     }
 

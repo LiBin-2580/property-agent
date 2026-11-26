@@ -4,14 +4,13 @@ import com.propertyagent.server.knowledge.domain.KnowledgeArticle;
 import com.propertyagent.server.knowledge.domain.KnowledgeArticleEvent;
 import com.propertyagent.server.knowledge.domain.KnowledgeAudienceRule;
 import com.propertyagent.server.knowledge.domain.KnowledgeCitation;
-import com.propertyagent.server.knowledge.domain.KnowledgeContentGuard;
 import com.propertyagent.server.knowledge.domain.KnowledgeRevision;
 import com.propertyagent.server.knowledge.domain.KnowledgeRevisionSummary;
-import com.propertyagent.server.knowledge.domain.SectionSplitter;
 import com.propertyagent.server.knowledge.dto.KnowledgeArticleCreateRequest;
 import com.propertyagent.server.knowledge.dto.KnowledgeArticlePage;
 import com.propertyagent.server.knowledge.dto.KnowledgeArticleResponse;
 import com.propertyagent.server.knowledge.dto.KnowledgeArticleUpdateRequest;
+import com.propertyagent.server.knowledge.dto.KnowledgeAudienceRuleRequest;
 import com.propertyagent.server.knowledge.dto.KnowledgeAudienceUpdateRequest;
 import com.propertyagent.server.knowledge.dto.KnowledgeCitationResponse;
 import com.propertyagent.server.knowledge.dto.KnowledgeRevisionApproveRequest;
@@ -36,7 +35,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -81,10 +79,10 @@ public class KnowledgeArticleApplicationService {
     private final KnowledgeRevisionRepository revisions;
     private final KnowledgeAudienceRepository audiences;
     private final KnowledgeLinkRepository links;
-    private final KnowledgePageBootstrap bootstrap;
-    private final SectionSplitter splitter;
-    private final KnowledgeContentGuard contentGuard;
-    private final KnowledgeCitationVerifier citationVerifier;
+    private final KnowledgePageBootstrapService bootstrap;
+    private final SectionSplitterService splitter;
+    private final KnowledgeContentGuardService contentGuard;
+    private final KnowledgeCitationVerifierService citationVerifier;
     private final KnowledgeReadAccessService readAccess;
     private final AuditEventService auditEvents;
 
@@ -93,10 +91,10 @@ public class KnowledgeArticleApplicationService {
                                               KnowledgeRevisionRepository revisions,
                                               KnowledgeAudienceRepository audiences,
                                               KnowledgeLinkRepository links,
-                                              KnowledgePageBootstrap bootstrap,
-                                              SectionSplitter splitter,
-                                              KnowledgeContentGuard contentGuard,
-                                              KnowledgeCitationVerifier citationVerifier,
+                                              KnowledgePageBootstrapService bootstrap,
+                                              SectionSplitterService splitter,
+                                              KnowledgeContentGuardService contentGuard,
+                                              KnowledgeCitationVerifierService citationVerifier,
                                               KnowledgeReadAccessService readAccess,
                                               AuditEventService auditEvents) {
         this.repository = repository;
@@ -185,7 +183,7 @@ public class KnowledgeArticleApplicationService {
         String category = blankToNull(request.category());
         String summary = normalizeSummary(request.summary());
         List<String> aliases = normalizeAliases(request.aliases());
-        SectionSplitter.SplitResult split = splitter.split(content);
+        SectionSplitterService.SplitResult split = splitter.split(content);
 
         if (working == null) {
             KnowledgeRevision created = newRevision(article, revisions.maxVersionNo(
@@ -197,7 +195,7 @@ public class KnowledgeArticleApplicationService {
         } else {
             KnowledgeRevision updated = new KnowledgeRevision(working.id(), working.tenantId(),
                     working.communityId(), working.articleId(), working.versionNo(), title, summary,
-                    aliases, category, content, split.h2Headings(), SectionSplitter.sha256Hex(content),
+                    aliases, category, content, split.h2Headings(), SectionSplitterService.sha256Hex(content),
                     working.status(), working.sourceKind(), working.parentVersionId(),
                     working.curationJobId(), working.reviewedBy(), working.reviewedAt(),
                     working.publishedBy(), working.publishedAt(), working.rejectReason(),
@@ -279,6 +277,8 @@ public class KnowledgeArticleApplicationService {
         repository.markDisabled(ctx.tenantId(), ctx.communityId(), articleId, ctx.operatorId());
         KnowledgeArticle updated = reload(ctx, articleId, article);
         insertEvent(ctx, updated, "DISABLED", STATUS_PUBLISHED);
+        audit(articleId, "KNOWLEDGE_ARTICLE_DISABLED", STATUS_PUBLISHED, STATUS_DISABLED, "L2", null,
+                Map.of("versionId", published.id().toString(), "revisionNo", published.versionNo()));
         log.info("停用知识页 operatorId={} articleId={}", ctx.operatorId(), articleId);
         return toResponse(updated);
     }
@@ -303,12 +303,12 @@ public class KnowledgeArticleApplicationService {
         }
 
         String content = request.contentMd();
-        SectionSplitter.SplitResult split = splitter.split(content);
+        SectionSplitterService.SplitResult split = splitter.split(content);
         KnowledgeRevision updated = new KnowledgeRevision(working.id(), working.tenantId(),
                 working.communityId(), working.articleId(), working.versionNo(),
                 request.title().trim(), normalizeSummary(request.summary()),
                 normalizeAliases(request.aliases()), blankToNull(request.category()), content,
-                split.h2Headings(), SectionSplitter.sha256Hex(content), working.status(),
+                split.h2Headings(), SectionSplitterService.sha256Hex(content), working.status(),
                 working.sourceKind(), working.parentVersionId(), working.curationJobId(),
                 working.reviewedBy(), working.reviewedAt(), working.publishedBy(),
                 working.publishedAt(), working.rejectReason(), working.createdBy(),
@@ -390,14 +390,20 @@ public class KnowledgeArticleApplicationService {
                     request.overrideReason().trim(),
                     Map.of("unverifiedCitationCount", unverified.size()));
         }
+        String fromStatus = article.getStatus();
         List<KnowledgeAudienceRule> rules = audiences.list(ctx.tenantId(), ctx.communityId(), articleId);
-        if (request != null && request.ownerExposureConfirmed()
-                && rules.stream().anyMatch(rule -> KnowledgeAudienceRule.OWNER.equals(rule.audience()))) {
-            audit(articleId, "KNOWLEDGE_OWNER_EXPOSURE_CONFIRMED", STATUS_DRAFT, STATUS_PUBLISHED,
+        boolean ownerExposed = rules.stream()
+                .anyMatch(rule -> KnowledgeAudienceRule.OWNER.equals(rule.audience()));
+        boolean firstOwnerExposure = ownerExposed && !STATUS_PUBLISHED.equals(fromStatus);
+        if (firstOwnerExposure && (request == null || !request.ownerExposureConfirmed())) {
+            throw new BusinessException("OWNER_EXPOSURE_CONFIRMATION_REQUIRED", HttpStatus.CONFLICT,
+                    "首次向业主开放知识内容需要显式二次确认");
+        }
+        if (ownerExposed && request != null && request.ownerExposureConfirmed()) {
+            audit(articleId, "KNOWLEDGE_OWNER_EXPOSURE_CONFIRMED", fromStatus, STATUS_PUBLISHED,
                     "L2", null, Map.of("audiences", describeRules(rules)));
         }
 
-        String fromStatus = article.getStatus();
         KnowledgeArticle published = publishWorkingRevision(ctx, article, working, fromStatus);
         return toResponse(published);
     }
@@ -412,7 +418,7 @@ public class KnowledgeArticleApplicationService {
     public KnowledgeArticleResponse updateKnowledgeArticleAudiences(
             UUID articleId, KnowledgeAudienceUpdateRequest request) {
         TenantContext ctx = requireManager();
-        lockArticle(articleId, "updateKnowledgeArticleAudiences");
+        KnowledgeArticle article = lockArticle(articleId, "updateKnowledgeArticleAudiences");
         List<KnowledgeAudienceRule> before = audiences.list(ctx.tenantId(), ctx.communityId(), articleId);
         List<KnowledgeAudienceRule> after = normalizeAudienceRules(request.audiences());
 
@@ -423,11 +429,15 @@ public class KnowledgeArticleApplicationService {
             throw new BusinessException("OWNER_EXPOSURE_CONFIRMATION_REQUIRED", HttpStatus.CONFLICT,
                     "向业主开放或放宽角色需要显式二次确认");
         }
-        audiences.replace(ctx.tenantId(), ctx.communityId(), articleId, after);
-        auditAudience(articleId, "KNOWLEDGE_AUDIENCE_UPDATED", before, after, "L2", null);
-        log.info("更新知识页受众 operatorId={} articleId={} broadened={}",
-                ctx.operatorId(), articleId, broadened);
-        return toResponse(lockArticleAfterUpdate(ctx, articleId));
+        boolean changed = !sameAudienceRules(before, after);
+        if (changed) {
+            audiences.replace(ctx.tenantId(), ctx.communityId(), articleId, after);
+            repository.touchMetadata(ctx.tenantId(), ctx.communityId(), articleId, ctx.operatorId());
+            auditAudience(articleId, "KNOWLEDGE_AUDIENCE_UPDATED", before, after, "L2", null);
+        }
+        log.info("更新知识页受众 operatorId={} articleId={} broadened={} changed={}",
+                ctx.operatorId(), articleId, broadened, changed);
+        return toResponse(reload(ctx, articleId, article));
     }
 
     // =====================================================================
@@ -532,6 +542,8 @@ public class KnowledgeArticleApplicationService {
                 article.getPageType(), ctx.operatorId());
         KnowledgeArticle updated = reload(ctx, article.getId(), article);
         insertEvent(ctx, updated, "PUBLISHED", fromStatus);
+        audit(article.getId(), "KNOWLEDGE_ARTICLE_PUBLISHED", fromStatus, STATUS_PUBLISHED, "L2", null,
+                Map.of("versionId", working.id().toString(), "revisionNo", working.versionNo()));
         links.activateProposedLinks(ctx.tenantId(), ctx.communityId(), article.getId());
         log.info("发布知识页 operatorId={} articleId={} versionId={}",
                 ctx.operatorId(), article.getId(), working.id());
@@ -575,7 +587,7 @@ public class KnowledgeArticleApplicationService {
         Instant now = Instant.now();
         return new KnowledgeRevision(UUID.randomUUID(), article.getTenantId(), article.getCommunityId(),
                 article.getId(), versionNo, title, summary, aliases, category, content, headings,
-                SectionSplitter.sha256Hex(content), status, sourceKind, parentVersionId, null,
+                SectionSplitterService.sha256Hex(content), status, sourceKind, parentVersionId, null,
                 null, null, null, null, null, operatorId, now, now);
     }
 
@@ -625,7 +637,7 @@ public class KnowledgeArticleApplicationService {
 
     private KnowledgeRevisionResponse toRevisionResponse(KnowledgeRevision revision,
                                                         List<KnowledgeCitation> citations) {
-        KnowledgeContentGuard.Warnings warnings = contentGuard.scan(revision.contentMd());
+        KnowledgeContentGuardService.Warnings warnings = contentGuard.scan(revision.contentMd());
         List<KnowledgeCitationResponse> citationResponses = citations.stream()
                 .map(citation -> new KnowledgeCitationResponse(citation.id(), citation.sectionId(),
                         citation.sourceType(), citation.sourceRefText(), citation.locator(),
@@ -656,6 +668,30 @@ public class KnowledgeArticleApplicationService {
                 Instant.now(), AuditEventService.DOMAIN_CUSTOMER_SERVICE, AuditEventService.ACTOR_STAFF,
                 ctx.operatorId(), null, null, action, riskLevel, "knowledge_article", articleId,
                 fromState, toState, AuditEventService.RESULT_SUCCESS, reason, null, context));
+    }
+
+    /** 受众集合是否等价（audience → 角色集合），避免无变更写入与审计噪音。 */
+    private static boolean sameAudienceRules(List<KnowledgeAudienceRule> before,
+                                             List<KnowledgeAudienceRule> after) {
+        if (before.size() != after.size()) {
+            return false;
+        }
+        for (KnowledgeAudienceRule rule : after) {
+            KnowledgeAudienceRule existing = before.stream()
+                    .filter(candidate -> candidate.audience().equals(rule.audience()))
+                    .findFirst().orElse(null);
+            if (existing == null) {
+                return false;
+            }
+            Set<String> existingRoles = Set.copyOf(
+                    existing.allowedRoles() == null ? List.of() : existing.allowedRoles());
+            Set<String> newRoles = Set.copyOf(
+                    rule.allowedRoles() == null ? List.of() : rule.allowedRoles());
+            if (!existingRoles.equals(newRoles)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static List<Map<String, Object>> describeRules(List<KnowledgeAudienceRule> rules) {
@@ -690,11 +726,6 @@ public class KnowledgeArticleApplicationService {
         TenantContext ctx = requireContext();
         return repository.lockArticleInScope(ctx.tenantId(), ctx.communityId(), articleId)
                 .orElseThrow(() -> notFound(ctx, articleId, action));
-    }
-
-    private KnowledgeArticle lockArticleAfterUpdate(TenantContext ctx, UUID articleId) {
-        return repository.findArticleInScope(ctx.tenantId(), ctx.communityId(), articleId)
-                .orElseThrow(() -> notFound(ctx, articleId, "updateKnowledgeArticleAudiences"));
     }
 
     private BusinessException notFound(TenantContext ctx, UUID articleId, String action) {
@@ -813,20 +844,34 @@ public class KnowledgeArticleApplicationService {
         return normalized;
     }
 
-    private List<KnowledgeAudienceRule> normalizeAudienceRules(List<KnowledgeAudienceRule> rules) {
+    private List<KnowledgeAudienceRule> normalizeAudienceRules(List<KnowledgeAudienceRuleRequest> rules) {
         if (rules == null || rules.isEmpty()) {
             throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST, "至少需要一个受众");
         }
         Map<String, KnowledgeAudienceRule> deduped = new LinkedHashMap<>();
-        for (KnowledgeAudienceRule rule : rules) {
+        for (KnowledgeAudienceRuleRequest rule : rules) {
             if (rule == null || rule.audience() == null) {
                 throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST, "受众规则无效");
             }
-            if (deduped.putIfAbsent(rule.audience(), rule) != null) {
+            if (deduped.putIfAbsent(rule.audience(), toAudienceRule(rule)) != null) {
                 throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST, "受众不可重复");
             }
         }
         return List.copyOf(deduped.values());
+    }
+
+    /** 入参 DTO → 领域值对象；跨字段规则（仅 STAFF 可配置角色）在此映射为安全 400。 */
+    private KnowledgeAudienceRule toAudienceRule(KnowledgeAudienceRuleRequest rule) {
+        if (!KnowledgeAudienceRule.STAFF.equals(rule.audience())
+                && rule.allowedRoles() != null && !rule.allowedRoles().isEmpty()) {
+            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
+                    "仅 STAFF 受众可配置角色");
+        }
+        try {
+            return new KnowledgeAudienceRule(rule.audience(), rule.allowedRoles());
+        } catch (IllegalArgumentException invalid) {
+            throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST, "受众规则无效");
+        }
     }
 
     private String normalizeSummary(String raw) {

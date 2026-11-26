@@ -4,7 +4,7 @@ import com.propertyagent.server.knowledge.domain.KnowledgeCitation;
 import com.propertyagent.server.knowledge.domain.KnowledgeRevision;
 import com.propertyagent.server.knowledge.domain.KnowledgeRevisionSummary;
 import com.propertyagent.server.knowledge.domain.KnowledgeSection;
-import com.propertyagent.server.knowledge.domain.SectionSplitter;
+import com.propertyagent.server.knowledge.domain.KnowledgeSectionDraft;
 
 import java.util.Collection;
 import java.util.List;
@@ -20,8 +20,6 @@ import java.util.UUID;
  * {@code knowledge_article.version}（I8）。</p>
  */
 public interface KnowledgeRevisionRepository {
-
-    Optional<KnowledgeRevision> findById(UUID tenantId, UUID communityId, UUID versionId);
 
     /** 当前活跃工作修订版（DRAFT / IN_REVIEW），每页至多一条（I2）。 */
     Optional<KnowledgeRevision> findWorkingVersion(UUID tenantId, UUID communityId, UUID articleId);
@@ -48,7 +46,7 @@ public interface KnowledgeRevisionRepository {
     void deleteSections(UUID tenantId, UUID communityId, UUID versionId);
 
     void insertSections(UUID tenantId, UUID communityId, UUID versionId,
-                        List<SectionSplitter.SectionDraft> sections);
+                        List<KnowledgeSectionDraft> sections);
 
     List<KnowledgeSection> listSections(UUID tenantId, UUID communityId, UUID versionId);
 

@@ -43,7 +43,7 @@ public class KnowledgeAudienceRepositoryImpl implements KnowledgeAudienceReposit
         if (articleIds == null || articleIds.isEmpty()) {
             return result;
         }
-        activate(tenantId, communityId);
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
         UUID[] ids = articleIds.toArray(new UUID[0]);
         jdbc.query(con -> {
             PreparedStatement ps = con.prepareStatement(
@@ -62,7 +62,7 @@ public class KnowledgeAudienceRepositoryImpl implements KnowledgeAudienceReposit
     @Override
     public void replace(UUID tenantId, UUID communityId, UUID articleId,
                         List<KnowledgeAudienceRule> rules) {
-        activate(tenantId, communityId);
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
         jdbc.update("DELETE FROM knowledge_article_audience"
                         + " WHERE tenant_id = ? AND community_id = ? AND article_id = ?",
                 tenantId, communityId, articleId);
@@ -78,23 +78,6 @@ public class KnowledgeAudienceRepositoryImpl implements KnowledgeAudienceReposit
                         tenantId, communityId, articleId, rule.audience(),
                         textArrayLiteral(rule.allowedRoles())
                 }).toList());
-    }
-
-    @Override
-    public boolean hasAudience(UUID tenantId, UUID communityId, UUID articleId, String audience) {
-        activate(tenantId, communityId);
-        Boolean exists = jdbc.queryForObject("SELECT EXISTS ("
-                        + "SELECT 1 FROM knowledge_article_audience"
-                        + " WHERE tenant_id = ? AND community_id = ? AND article_id = ? AND audience = ?)",
-                Boolean.class, tenantId, communityId, articleId, audience);
-        return Boolean.TRUE.equals(exists);
-    }
-
-    private void activate(UUID tenantId, UUID communityId) {
-        jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class,
-                tenantId.toString());
-        jdbc.queryForObject("SELECT set_config('app.community_id', ?, true)", String.class,
-                communityId.toString());
     }
 
     private static KnowledgeAudienceRule rule(ResultSet rs) throws SQLException {
