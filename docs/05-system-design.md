@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.1.51
+version: 1.1.52
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
@@ -842,6 +842,8 @@ Java 与 Python 读取同一份型号能力目录。受理用共享锁固定型�
 **P017-T06 审计异常处置工具。** 目录升为 `staff-query-tools-v3`，新增 `ops.audit_exception.query`（仅 ROLE-001）与内部端点 `/internal/agent-tools/staff-query/ops.audit_exception.query`。新增 Modulith 公共只读端口 `operations.api.StaffAuditExceptionQueryPort`，由 `AuditExceptionCaseServiceImpl` 显式接收 `(roles, operatorId)`；仓储/Mapper 增加 `excludeSecurity` 条件（`countPage` 按需联表），工具分支强制排除 SECURITY 源事件，页面路径默认不排除、语义不变。`readableDigests()` 同时兼容 v1/v2 历史抽屉，旧目录会话追问继续 fail-closed。
 **P017-T08 客服只读工具与多角色并集。** 目录升为 `staff-query-tools-v4`（8 个只读工具，`maxToolSteps` 仍 6），新增 `wo.work_order.overview` 与 `cs.conversation.overview`（均 ROLE-001/002）及各自内部端点。新增 Modulith 端口 `workorder.api.StaffWorkOrderQueryPort` 与 `customerservice.api.StaffConversationStatsPort`，端口内再次断言角色仅 001/002，并复用 `WorkOrderApplicationService`/`ConversationApplicationService` 既有只读查询与白名单投影（不含业主、房号、描述、维修员、会话正文/标识）。Migration V48 为 `assistant_finance_chat_turn` 增加 `loop_roles text[]`（回填 `ARRAY[loop_role]`；expand 阶段允许旧实例写 NULL，读取回退主角色，收紧留待后续 contract Migration）；轮次受理记录角色并集，`LoopTurnAuthority`/`LoopTurnStore`/`StaffQueryHistory` 以"当前角色包含全部受理角色"过滤轮次与历史，`StaffToolCatalog.permitsAny` 与工具分支的"工具允许角色子集"共同保证只读边界。Runtime `TurnInput.roles` 与 `ToolCatalog.for_roles` 按并集装配工具，提示词展示多角色；旧请求缺 `roles` 回退 `[role]`。
 
+**P017-T09 财务只读明细与 P017-T10 看板/制度检索。** 目录继续升为 `staff-query-tools-v5`/`staff-query-tools-v6`（最终 13 个只读工具，`maxToolSteps` 仍 6，Runtime `_File.tools` 上限由 8 调至 16）。T09 新增 `fin.bills.query`/`fin.arrears.query`/`fin.charge_standard.query`（ROLE-001/003）与 Modulith 端口 `billing.api.StaffBillingQueryPort`；实现复用 `BillingApplicationService.listBills/listArrears/listChargeStandards` 与 `ChargeStandardAdjustmentService.listHistory`，固定前 20 条、账期成对且 ≤31 天、调价历史仅前 10 个标准的最近一条，不写新 SQL。T10 新增 `ops.dashboard.overview`（仅 ROLE-001）与 `kb.article.search`（仅 ROLE-001）：`operations.api.StaffDashboardQueryPort` 复用 `DashboardQueryService`/`DashboardOperationsService`，两者增加显式 `roles` 重载，避免内部工具无 SecurityContext 时指标失效；知识检索直接复用 `knowledge.api.KnowledgeSearchService.searchPublished`。`StaffToolCatalog.readableDigests()` 保留 v5/v4/v3/v2/v1 历史摘要；OpenAPI 五个内部端点、Client、Runtime facts/demo/prompt 与前端标签同批更新。
+
 ## 23. 修订记录
 
 - 2026-09-20：增加 P012 uni-app 小程序增量架构、目录、transport 与 Session/CSRF PoC 门禁；现有 Web、后端和 Agent 边界不变（v1.1.0）。
@@ -908,6 +910,7 @@ Java 与 Python 读取同一份型号能力目录。受理用共享锁固定型�
 - 2026-11-24：v1.1.49，P017-T05 目录升级 v2，新增审计/审批两个只读工具与内部端点，D8 显式角色/操作者入参复用既有 SQL。
 - 2026-11-24：v1.1.50，P017-T06 目录升级 v3，新增审计异常处置工具、只读端口与 SECURITY 源事件排除；兼容 v1/v2 历史抽屉。
 - 2026-11-25：v1.1.51，P017-T08 目录升级 v4，新增工单/会话只读端口与端点；V48 `loop_roles` 支持多角色并集与全角色存续校验。
+- 2026-11-25：v1.1.52，登记 P017-T09/T10 目录 v5/v6、财务明细/看板/知识工具、显式 roles 重载与工具上限 16。
 
 ## 27.d 催缴批量编排（2026-10-18）
 

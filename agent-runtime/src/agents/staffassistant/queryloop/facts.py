@@ -8,10 +8,15 @@ from agents.staffassistant.queryloop.contracts import Observation, strict_load
 NAMES = {
     "fin.bills.unpaid_query": "未缴物业费",
     "fin.bills.collection_summary": "收款汇总",
+    "fin.bills.query": "账单明细",
+    "fin.arrears.query": "欠费概况",
+    "fin.charge_standard.query": "收费标准",
     "fin.collection.tasks": "催缴任务",
     "ops.audit.query": "审计概况",
     "ops.approval.query": "审批概况",
     "ops.audit_exception.query": "审计异常处置",
+    "ops.dashboard.overview": "运营看板",
+    "kb.article.search": "制度检索",
     "wo.work_order.overview": "工单概况",
     "cs.conversation.overview": "会话统计",
 }
@@ -27,6 +32,15 @@ def _field(row: dict[str, object], key: str) -> str | None:
         return None
     # A database label is one field, not an opportunity to inject additional fact lines.
     return " ".join(value.split())
+
+
+def _long_field(row: dict[str, object], key: str, limit: int) -> str | None:
+    """Published knowledge titles/snippets may exceed the generic label limit."""
+    value = row.get(key)
+    if not isinstance(value, str):
+        return None
+    text = " ".join(value.split())
+    return text if text and len(text) <= limit else None
 
 
 def _fields(data: dict[str, object], fields: tuple[tuple[str, str, str], ...]) -> str:
@@ -127,6 +141,102 @@ def observed_facts(observations: Iterable[Observation], available: Iterable[str]
                 ),
             )
             headers.append(f"第{o.step.stepNo}步 · 收款汇总：{totals or '没有可核对的金额字段'}。")
+        elif key == "fin.bills.query":
+            totals = _fields(data, (("total", "账单 ", " 张"),))
+            headers.append(
+                f"第{o.step.stepNo}步 · 账单明细：{totals or '没有可核对的汇总字段'}。"
+            )
+            for row in rows:
+                if isinstance(row, dict):
+                    value = _fields(
+                        row,
+                        (
+                            ("billNo", "账单 ", ""),
+                            ("feeType", "费种 ", ""),
+                            ("periodStart", "账期起 ", ""),
+                            ("periodEnd", "至 ", ""),
+                            ("amount", "应收 ", " 元"),
+                            ("paidAmount", "已收 ", " 元"),
+                            ("unpaidAmount", "未收 ", " 元"),
+                            ("dueDate", "到期 ", ""),
+                            ("status", "状态 ", ""),
+                        ),
+                    )
+                    if value:
+                        details.append(f"第{o.step.stepNo}步明细：{value}。")
+        elif key == "fin.arrears.query":
+            totals = _fields(data, (("asOfDate", "统计日 ", ""), ("total", "欠费 ", " 张")))
+            stages = data.get("stageCounts")
+            stage_text = ""
+            if isinstance(stages, dict):
+                stage_parts = []
+                for stage_key, label in (
+                    ("days1To6", "1–6 天 "),
+                    ("days7To14", "7–14 天 "),
+                    ("days15To29", "15–29 天 "),
+                    ("days30Plus", "30 天以上 "),
+                ):
+                    stage_value = stages.get(stage_key)
+                    if type(stage_value) is int and stage_value >= 0:
+                        stage_parts.append(f"{label}{stage_value} 张")
+                stage_text = "，".join(stage_parts)
+            header = f"第{o.step.stepNo}步 · 欠费概况：{totals or '没有可核对的汇总字段'}。"
+            if stage_text:
+                header += f"阶段分布：{stage_text}。"
+            headers.append(header)
+            for row in rows:
+                if isinstance(row, dict):
+                    value = _fields(
+                        row,
+                        (
+                            ("billNo", "账单 ", ""),
+                            ("feeType", "费种 ", ""),
+                            ("dueDate", "到期 ", ""),
+                            ("unpaidAmount", "未收 ", " 元"),
+                            ("arrearsDays", "逾期 ", " 天"),
+                        ),
+                    )
+                    if value:
+                        details.append(f"第{o.step.stepNo}步明细：{value}。")
+        elif key == "fin.charge_standard.query":
+            totals = _fields(data, (("total", "标准 ", " 条"),))
+            headers.append(
+                f"第{o.step.stepNo}步 · 收费标准：{totals or '没有可核对的汇总字段'}。"
+            )
+            for row in rows:
+                if isinstance(row, dict):
+                    value = _fields(
+                        row,
+                        (
+                            ("standardName", "标准 ", ""),
+                            ("feeType", "费种 ", ""),
+                            ("unitPrice", "单价 ", " 元"),
+                            ("billingPeriod", "周期 ", ""),
+                            ("status", "状态 ", ""),
+                            ("effectiveFrom", "生效 ", ""),
+                            ("effectiveTo", "截止 ", ""),
+                        ),
+                    )
+                    if value:
+                        details.append(f"第{o.step.stepNo}步明细：{value}。")
+            history = data.get("history")
+            if isinstance(history, list):
+                for row in history:
+                    if isinstance(row, dict):
+                        value = _fields(
+                            row,
+                            (
+                                ("standardName", "标准 ", ""),
+                                ("oldUnitPrice", "原价 ", " 元"),
+                                ("newUnitPrice", "新价 ", " 元"),
+                                ("effectiveFrom", "生效 ", ""),
+                                ("createdAt", "创建 ", ""),
+                            ),
+                        )
+                        if value:
+                            details.append(f"第{o.step.stepNo}步调价历史：{value}。")
+            if data.get("historyTruncated") is True:
+                details.append(f"第{o.step.stepNo}步调价历史：仅展示前 10 个标准。")
         elif key == "fin.collection.tasks":
             headers.append(f"第{o.step.stepNo}步 · 催缴任务：本次筛选共 {o.rows} 条。")
             for row in rows:
@@ -193,6 +303,69 @@ def observed_facts(observations: Iterable[Observation], available: Iterable[str]
                     )
                     if value:
                         details.append(f"第{o.step.stepNo}步明细：{value}。")
+        elif key == "ops.dashboard.overview":
+            metrics = data.get("metrics")
+            parts = []
+            if isinstance(metrics, dict):
+                for field, label in (
+                    ("pendingWorkItems", "待办 "),
+                    ("overdueWorkOrders", "逾期工单 "),
+                    ("pendingApprovals", "待审批 "),
+                    ("activeDisputes", "活跃争议 "),
+                    ("arrearsBillCount", "欠费账单 "),
+                ):
+                    metric_value = _field(metrics, field)
+                    parts.append(
+                        f"{label}{metric_value} 条"
+                        if metric_value is not None
+                        else f"{label}暂不可用"
+                    )
+                amount = _field(metrics, "arrearsAmount")
+                parts.append(
+                    f"欠费金额 {amount} 元" if amount is not None else "欠费金额暂不可用"
+                )
+            as_of = _field(data, "asOf")
+            health = _field(data, "health")
+            health_label = {
+                "ATTENTION": "需关注",
+                "NO_ALERT": "无告警",
+                "UNAVAILABLE": "暂不可用",
+            }.get(health or "", health or "未知")
+            headers.append(
+                f"第{o.step.stepNo}步 · 运营看板"
+                + (f"（{as_of}）" if as_of else "")
+                + f"：健康度 {health_label}；"
+                + ("，".join(parts) if parts else "没有可核对的指标字段")
+                + "。"
+            )
+            if "activityAvailable" in data:
+                if data.get("activityAvailable") is False:
+                    details.append(f"第{o.step.stepNo}步动态：当前暂不可用。")
+                else:
+                    activity = data.get("activity")
+                    for row in activity if isinstance(activity, list) else []:
+                        if isinstance(row, dict):
+                            value = _fields(
+                                row, (("type", "类型 ", ""), ("occurredAt", "时间 ", ""))
+                            )
+                            if value:
+                                details.append(f"第{o.step.stepNo}步动态：{value}。")
+        elif key == "kb.article.search":
+            headers.append(f"第{o.step.stepNo}步 · 制度检索：本次返回 {o.rows} 条。")
+            for row in rows:
+                if isinstance(row, dict):
+                    parts = []
+                    title = _long_field(row, "title", 200)
+                    category = _field(row, "category")
+                    snippet = _long_field(row, "snippet", 203)
+                    if title:
+                        parts.append(f"标题 {title}")
+                    if category:
+                        parts.append(f"分类 {category}")
+                    if snippet:
+                        parts.append(f"摘要 {snippet}")
+                    if parts:
+                        details.append(f"第{o.step.stepNo}步明细：{'，'.join(parts)}。")
         elif key == "wo.work_order.overview":
             totals = _fields(
                 data,

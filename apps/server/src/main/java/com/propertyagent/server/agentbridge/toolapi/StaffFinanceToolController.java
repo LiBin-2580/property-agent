@@ -9,10 +9,13 @@ import com.propertyagent.server.agentbridge.queryloop.AssistantChatQuota;
 import com.propertyagent.server.agentbridge.queryloop.LoopToolAuthority;
 import com.propertyagent.server.agentbridge.queryloop.StaffToolCatalog;
 import com.propertyagent.server.approval.api.StaffApprovalQueryPort;
+import com.propertyagent.server.billing.api.StaffBillingQueryPort;
 import com.propertyagent.server.billing.api.StaffLoopBillingQuery;
 import com.propertyagent.server.collection.api.StaffCollectionTaskQuery;
+import com.propertyagent.server.knowledge.api.KnowledgeSearchService;
 import com.propertyagent.server.operations.api.StaffAuditExceptionQueryPort;
 import com.propertyagent.server.operations.api.StaffAuditQueryPort;
+import com.propertyagent.server.operations.api.StaffDashboardQueryPort;
 import com.propertyagent.server.customerservice.api.StaffConversationStatsPort;
 import com.propertyagent.server.workorder.api.StaffWorkOrderQueryPort;
 import com.propertyagent.server.shared.BusinessException;
@@ -56,6 +59,9 @@ public class StaffFinanceToolController {
     private final StaffAuditQueryPort auditEvents;
     private final StaffApprovalQueryPort approvals;
     private final StaffAuditExceptionQueryPort auditExceptions;
+    private final StaffBillingQueryPort billingDetails;
+    private final StaffDashboardQueryPort dashboard;
+    private final KnowledgeSearchService knowledge;
     private final StaffWorkOrderQueryPort workOrders;
     private final StaffConversationStatsPort conversations;
     private final Clock clock;
@@ -74,6 +80,9 @@ public class StaffFinanceToolController {
             StaffAuditQueryPort auditEvents,
             StaffApprovalQueryPort approvals,
             StaffAuditExceptionQueryPort auditExceptions,
+            StaffBillingQueryPort billingDetails,
+            StaffDashboardQueryPort dashboard,
+            KnowledgeSearchService knowledge,
             StaffWorkOrderQueryPort workOrders,
             StaffConversationStatsPort conversations,
             PlatformTransactionManager transactions,
@@ -81,7 +90,7 @@ public class StaffFinanceToolController {
             String active,
             String previous) {
         this(authority, catalog, bills, collections, auditEvents, approvals, auditExceptions,
-                workOrders, conversations, transactions, db,
+                billingDetails, dashboard, knowledge, workOrders, conversations, transactions, db,
                 new AssistantChatQuota(db, 10, 120, 600, 30, 10), Clock.systemUTC(),
                 active, previous);
     }
@@ -95,6 +104,9 @@ public class StaffFinanceToolController {
             StaffAuditQueryPort auditEvents,
             StaffApprovalQueryPort approvals,
             StaffAuditExceptionQueryPort auditExceptions,
+            StaffBillingQueryPort billingDetails,
+            StaffDashboardQueryPort dashboard,
+            KnowledgeSearchService knowledge,
             StaffWorkOrderQueryPort workOrders,
             StaffConversationStatsPort conversations,
             PlatformTransactionManager transactions,
@@ -110,6 +122,9 @@ public class StaffFinanceToolController {
         this.auditEvents = auditEvents;
         this.approvals = approvals;
         this.auditExceptions = auditExceptions;
+        this.billingDetails = billingDetails;
+        this.dashboard = dashboard;
+        this.knowledge = knowledge;
         this.workOrders = workOrders;
         this.conversations = conversations;
         this.clock = clock;
@@ -264,12 +279,22 @@ public class StaffFinanceToolController {
                                                                         call.arguments()
                                                                                 .get("period")
                                                                                 .textValue())));
+                                        case StaffToolCatalog.BILLS ->
+                                                billDetails(call, grant);
+                                        case StaffToolCatalog.ARREARS ->
+                                                arrears(call, grant);
+                                        case StaffToolCatalog.CHARGE_STANDARD ->
+                                                chargeStandards(call, grant);
                                         case StaffToolCatalog.TASKS ->
                                                 tasks(call.arguments(), grant.fixedBillNos());
                                         case StaffToolCatalog.AUDIT -> audit(call, grant);
                                         case StaffToolCatalog.APPROVAL -> approvals(call, grant);
                                         case StaffToolCatalog.AUDIT_EXCEPTION ->
                                                 auditExceptionCases(call, grant);
+                                        case StaffToolCatalog.DASHBOARD ->
+                                                dashboardOverview(call, grant);
+                                        case StaffToolCatalog.KNOWLEDGE ->
+                                                knowledgeSearch(call, grant);
                                         case StaffToolCatalog.WORK_ORDER ->
                                                 workOrderOverview(call, grant);
                                         case StaffToolCatalog.CONVERSATION ->
@@ -618,6 +643,235 @@ public class StaffFinanceToolController {
         result.put("firstResponseSampleCount", data.firstResponseSampleCount());
         result.put("sourceCounts", data.sourceCounts());
         return new Reply(data.totalCount(), result);
+    }
+
+    private Reply billDetails(Input call, LoopToolAuthority.Grant grant) {
+        var a = call.arguments();
+        String feeType = a.has("feeType") ? a.get("feeType").textValue() : null;
+        String status = a.has("status") ? a.get("status").textValue() : null;
+        LocalDate periodStart =
+                a.has("periodStart") ? parseDate(a.get("periodStart").textValue()) : null;
+        LocalDate periodEnd = a.has("periodEnd") ? parseDate(a.get("periodEnd").textValue()) : null;
+        if ((periodStart == null) != (periodEnd == null)
+                || (periodStart != null
+                        && (periodEnd.isBefore(periodStart)
+                                || ChronoUnit.DAYS.between(periodStart, periodEnd) > 31)))
+            throw StaffToolCatalog.invalid();
+        var data =
+                billingDetails.queryBills(
+                        toolRoles(grant, StaffToolCatalog.BILLS),
+                        call.actorId(),
+                        feeType,
+                        status,
+                        periodStart,
+                        periodEnd);
+        var items =
+                data.items().stream()
+                        .limit(MAX_ROWS)
+                        .map(
+                                row -> {
+                                    Map<String, Object> item = new LinkedHashMap<>();
+                                    item.put("billNo", row.billNo());
+                                    item.put("feeType", row.feeType());
+                                    item.put("periodStart", row.periodStart());
+                                    item.put("periodEnd", row.periodEnd());
+                                    item.put("amount", row.amount());
+                                    item.put("paidAmount", row.paidAmount());
+                                    item.put("unpaidAmount", row.unpaidAmount());
+                                    item.put("dueDate", row.dueDate());
+                                    item.put("status", row.status());
+                                    return item;
+                                })
+                        .toList();
+        Map<String, Object> filters = new LinkedHashMap<>();
+        filters.put("feeType", feeType);
+        filters.put("status", status);
+        filters.put("periodStart", periodStart);
+        filters.put("periodEnd", periodEnd);
+        return new Reply(
+                data.total(),
+                Map.of(
+                        "filters",
+                        filters,
+                        "total",
+                        data.total(),
+                        "items",
+                        items,
+                        "truncated",
+                        data.total() > items.size()));
+    }
+
+    private Reply arrears(Input call, LoopToolAuthority.Grant grant) {
+        var a = call.arguments();
+        String feeType = a.has("feeType") ? a.get("feeType").textValue() : null;
+        var data =
+                billingDetails.queryArrears(
+                        toolRoles(grant, StaffToolCatalog.ARREARS), call.actorId(), feeType);
+        var items =
+                data.items().stream()
+                        .limit(MAX_ROWS)
+                        .map(
+                                row -> {
+                                    Map<String, Object> item = new LinkedHashMap<>();
+                                    item.put("billNo", row.billNo());
+                                    item.put("feeType", row.feeType());
+                                    item.put("dueDate", row.dueDate());
+                                    item.put("unpaidAmount", row.unpaidAmount());
+                                    item.put("arrearsDays", row.arrearsDays());
+                                    return item;
+                                })
+                        .toList();
+        var stages = data.stageCounts();
+        Map<String, Object> stageCounts = new LinkedHashMap<>();
+        stageCounts.put("days1To6", stages.days1To6());
+        stageCounts.put("days7To14", stages.days7To14());
+        stageCounts.put("days15To29", stages.days15To29());
+        stageCounts.put("days30Plus", stages.days30Plus());
+        Map<String, Object> filters = new LinkedHashMap<>();
+        filters.put("feeType", feeType);
+        return new Reply(
+                data.total(),
+                Map.of(
+                        "filters",
+                        filters,
+                        "asOfDate",
+                        data.asOfDate(),
+                        "total",
+                        data.total(),
+                        "stageCounts",
+                        stageCounts,
+                        "items",
+                        items,
+                        "truncated",
+                        data.total() > items.size()));
+    }
+
+    private Reply chargeStandards(Input call, LoopToolAuthority.Grant grant) {
+        var a = call.arguments();
+        String feeType = a.has("feeType") ? a.get("feeType").textValue() : null;
+        String status = a.has("status") ? a.get("status").textValue() : null;
+        boolean includeHistory = a.has("includeHistory") && a.get("includeHistory").booleanValue();
+        var data =
+                billingDetails.queryChargeStandards(
+                        toolRoles(grant, StaffToolCatalog.CHARGE_STANDARD),
+                        call.actorId(),
+                        feeType,
+                        status,
+                        includeHistory);
+        var items =
+                data.items().stream()
+                        .limit(MAX_ROWS)
+                        .map(
+                                row -> {
+                                    Map<String, Object> item = new LinkedHashMap<>();
+                                    item.put("standardName", row.standardName());
+                                    item.put("feeType", row.feeType());
+                                    item.put("unitPrice", row.unitPrice());
+                                    item.put("billingPeriod", row.billingPeriod());
+                                    item.put("status", row.status());
+                                    item.put("effectiveFrom", row.effectiveFrom());
+                                    item.put("effectiveTo", row.effectiveTo());
+                                    return item;
+                                })
+                        .toList();
+        var history =
+                data.history().stream()
+                        .limit(10)
+                        .map(
+                                row -> {
+                                    Map<String, Object> item = new LinkedHashMap<>();
+                                    item.put("standardName", row.standardName());
+                                    item.put("feeType", row.feeType());
+                                    item.put("oldUnitPrice", row.oldUnitPrice());
+                                    item.put("newUnitPrice", row.newUnitPrice());
+                                    item.put("effectiveFrom", row.effectiveFrom());
+                                    item.put("createdAt", row.createdAt());
+                                    return item;
+                                })
+                        .toList();
+        Map<String, Object> filters = new LinkedHashMap<>();
+        filters.put("feeType", feeType);
+        filters.put("status", status);
+        filters.put("includeHistory", includeHistory);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("filters", filters);
+        result.put("total", data.total());
+        result.put("items", items);
+        result.put("history", history);
+        result.put("historyTruncated", data.historyTruncated());
+        result.put("truncated", data.total() > items.size());
+        return new Reply(data.total(), result);
+    }
+
+    private Reply dashboardOverview(Input call, LoopToolAuthority.Grant grant) {
+        var a = call.arguments();
+        boolean includeActivity = a.has("includeActivity") && a.get("includeActivity").booleanValue();
+        // Approval visibility follows the account's admitted role union on the page;
+        // the catalog/port still require ROLE-001 before this branch is reachable.
+        var data =
+                dashboard.queryOverview(
+                        Set.copyOf(grant.roles()),
+                        call.actorId(),
+                        includeActivity);
+        Map<String, Object> metrics = new LinkedHashMap<>();
+        metrics.put("pendingWorkItems", data.metrics().pendingWorkItems());
+        metrics.put("overdueWorkOrders", data.metrics().overdueWorkOrders());
+        metrics.put("pendingApprovals", data.metrics().pendingApprovals());
+        metrics.put("activeDisputes", data.metrics().activeDisputes());
+        metrics.put("arrearsBillCount", data.metrics().arrearsBillCount());
+        metrics.put("arrearsAmount", data.metrics().arrearsAmount());
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("asOf", data.asOf());
+        result.put("health", data.health());
+        result.put("metrics", metrics);
+        if (includeActivity) {
+            result.put("activityAvailable", data.activityAvailable());
+            result.put(
+                    "activity",
+                    data.activity().stream()
+                            .limit(10)
+                            .map(item -> Map.of("type", item.type(), "occurredAt", item.occurredAt()))
+                            .toList());
+        }
+        return new Reply(1, result);
+    }
+
+    private Reply knowledgeSearch(Input call, LoopToolAuthority.Grant grant) {
+        toolRoles(grant, StaffToolCatalog.KNOWLEDGE);
+        var a = call.arguments();
+        String keyword = a.get("keyword").textValue();
+        int limit = a.has("limit") ? a.get("limit").intValue() : 5;
+        var rows = knowledge.searchPublished(call.tenantId(), keyword, limit);
+        var items =
+                rows.stream()
+                        .limit(limit)
+                        .map(
+                                row -> {
+                                    Map<String, Object> item = new LinkedHashMap<>();
+                                    item.put("articleId", row.articleId());
+                                    item.put("title", row.title());
+                                    item.put("snippet", row.snippet());
+                                    item.put("category", row.category());
+                                    return item;
+                                })
+                        .toList();
+        return new Reply(
+                items.size(),
+                Map.of(
+                        "keyword",
+                        keyword,
+                        "total",
+                        items.size(),
+                        "items",
+                        items));
+    }
+
+    private static LocalDate parseDate(String text) {
+        try {
+            return LocalDate.parse(text);
+        } catch (java.time.format.DateTimeParseException invalid) {
+            throw StaffToolCatalog.invalid();
+        }
     }
 
     private static Instant parseInstant(String text) {

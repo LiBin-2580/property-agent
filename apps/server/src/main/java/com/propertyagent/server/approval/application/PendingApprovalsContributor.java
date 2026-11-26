@@ -26,13 +26,15 @@ public class PendingApprovalsContributor implements DashboardMetricContributor {
 
     @Override
     public boolean isApplicable(DashboardContext context) {
-        return approvals.hasVisiblePendingScope();
+        return approvals.hasVisiblePendingScope(context.roles(), context.operatorId());
     }
 
     @Override
     public DashboardMetricResult contribute(DashboardContext context) {
         try {
-            return DashboardMetricResult.success(Math.toIntExact(approvals.countVisiblePending()));
+            return DashboardMetricResult.success(
+                    Math.toIntExact(
+                            approvals.countVisiblePending(context.roles(), context.operatorId())));
         } catch (Exception ex) {
             return DashboardMetricResult.failure("QUERY_ERROR", ex.getMessage());
         }

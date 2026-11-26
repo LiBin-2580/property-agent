@@ -44,6 +44,12 @@ _QUERY_TOPIC = re.compile(
 )
 _QUERY_FRAGMENT = re.compile(r"[，,。；;！？?!\r\n]")
 _ARREARS = re.compile(r"逾期|拖欠")
+_ARREARS_OVERVIEW = re.compile(
+    r"欠费(?:阶段|分布|账龄|概况|情况|总额|规模|明细)|"
+    r"逾期(?:阶段|分布|账龄|概况)|"
+    r"(?:欠费|逾期)[^，,。；;！？?!\r\n]{0,12}"
+    r"(?:[0-9零〇一二两三四五六七八九十百千]+|[超多于大]+)\s*天以上"
+)
 _OTHER_READ = re.compile(rf"{_UNPAID_QUERY.pattern}|{_ARREARS.pattern}|催缴")
 _DAY_COUNT = re.compile(r"([0-9]+|[零〇一二两三四五六七八九十百千万]+)\s*(?:天|日)")
 _OVER_DAY_CAP = re.compile(r"(?:超过|大于|多于)\s*3650\s*(?:天|日)")
@@ -74,14 +80,25 @@ _SUPPORT_DOMAIN = re.compile(
     rf"{_WORK_ORDER_QUERY.pattern}|{_CONVERSATION_QUERY.pattern}"
 )
 _SUPPORT_TOOL_IDS = frozenset({"wo.work_order.overview", "cs.conversation.overview"})
+_FINANCE_DETAIL_QUERY = re.compile(
+    r"账单明细|账单情况|欠费(?:明细|阶段|分布|情况)|收费标准|收费|单价|调价|费率|计费"
+)
+_DASHBOARD_QUERY = re.compile(
+    r"运营|看板|健康度|待办|待审批|活跃争议|逾期工单|欠费规模|业务概况"
+)
+_KNOWLEDGE_QUERY = re.compile(
+    r"制度|规定|办法|流程|知识库|知识条目|公约|守则|押金|装修"
+)
 _FINANCE_HINT = re.compile(
-    rf"{_UNPAID_QUERY.pattern}|物业费|账单|单据|催缴|{_RECEIPT.pattern}|欠费"
+    rf"{_UNPAID_QUERY.pattern}|物业费|账单|单据|催缴|{_RECEIPT.pattern}|欠费|"
+    rf"收费标准|收费|单价|调价"
 )
 _QUERY_TOKEN = re.compile(
     rf"{_PERIOD.pattern}|{_UNPAID_QUERY.pattern}|{_ARREARS.pattern}|{_RECEIPT.pattern}|"
     rf"催缴|物业费|账单|单据|单号|费种|费用|金额|多少钱|人数|多少人|户数|几户|几个|"
     rf"欠|到期|{_OTHER_FEE.pattern}|{_DAY_COUNT.pattern}|{_OPS_QUERY}|"
-    rf"{_SUPPORT_DOMAIN.pattern}"
+    rf"{_SUPPORT_DOMAIN.pattern}|{_FINANCE_DETAIL_QUERY.pattern}|"
+    rf"{_DASHBOARD_QUERY.pattern}|{_KNOWLEDGE_QUERY.pattern}"
 )
 # A short reference to an already admitted turn may resolve a follow-up; never treat it as chatter.
 _FOLLOW_UP = re.compile(
@@ -160,6 +177,13 @@ def missing_unpaid_period(request: TurnInput) -> bool:
         return False
     if "物业费" not in question and _OTHER_FEE.search(question):
         return False
+    # 欠费阶段/账龄是聚合概况，不依赖账单账期；只有明确指向账单清单时才要求账期。
+    if (
+        _ARREARS_OVERVIEW.search(question)
+        and _PERIOD.search(question) is None
+        and ("账单" not in question or "欠费账单" in question)
+    ):
+        return False
     if _DATED_PERIOD_CONFLICT.search(question):
         return True
     if _PERIOD.search(question) or request.sourceFilters is not None:
@@ -223,10 +247,15 @@ def _capability_text(run: Run) -> str:
     labels = {
         _UNPAID: "未缴物业费",
         "fin.bills.collection_summary": "收款汇总",
+        "fin.bills.query": "账单明细",
+        "fin.arrears.query": "欠费概况",
+        "fin.charge_standard.query": "收费标准",
         _TASKS: "催缴任务",
         "ops.audit.query": "审计概况",
         "ops.approval.query": "审批概况",
         "ops.audit_exception.query": "审计异常处置",
+        "ops.dashboard.overview": "运营看板",
+        "kb.article.search": "制度检索",
         "wo.work_order.overview": "工单概况",
         "cs.conversation.overview": "会话统计",
     }

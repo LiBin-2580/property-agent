@@ -2,6 +2,7 @@ package com.propertyagent.server.identity.application;
 
 import com.propertyagent.server.operations.api.AuditEventService;
 import com.propertyagent.server.operations.api.ExceptionCaseAssigneeEligibilityPort;
+import com.propertyagent.server.operations.api.StaffDashboardRoleEligibilityPort;
 import com.propertyagent.server.operations.api.OperationsEvent;
 import com.propertyagent.server.identity.domain.InternalAccount;
 import com.propertyagent.server.identity.api.InternalAccountQueryService;
@@ -57,7 +58,9 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 @Service
 public class InternalAccountApplicationService
-        implements InternalAccountQueryService, ExceptionCaseAssigneeEligibilityPort {
+        implements InternalAccountQueryService,
+                ExceptionCaseAssigneeEligibilityPort,
+                StaffDashboardRoleEligibilityPort {
 
     private static final Logger log = LoggerFactory.getLogger(InternalAccountApplicationService.class);
 
@@ -117,6 +120,13 @@ public class InternalAccountApplicationService
                         && InternalAccount.STATUS_ACTIVE.equals(account.getStatus()))
                 .map(account -> accountRepository.findEffectiveRoles(tenantId, account.getId()))
                 .orElseGet(List::of);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean hasActiveRole(UUID tenantId, UUID communityId, UUID accountId, String role) {
+        return role != null
+                && findActiveRolesInScope(tenantId, communityId, accountId).contains(role);
     }
 
     /**

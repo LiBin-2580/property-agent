@@ -1,13 +1,13 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.88
+  version: 1.1.89
   owner: 李彬
   reviewers:
     - 曾旭辉
     - opencode（受李彬委托代曾旭辉执行独立 Review）
     - ZCode（受李彬委托执行 v1.0.3 Review）
-  last_updated: 2026-11-23
+  last_updated: 2026-11-25
   last_reviewed: 2026-10-04
   source_of_truth_for:
     - HTTP API 字段与协议
@@ -61,7 +61,7 @@ x-p017-t041-phase1-design:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.88
+  version: 1.1.89
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -1158,6 +1158,136 @@ paths:
       responses:
         '200':
           description: 会话统计（statDate/计数/首响中位数与样本数/来源计数）
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffLoopToolReply'}
+        '400': {$ref: '#/components/responses/ProblemResponse'}
+        '401': {$ref: '#/components/responses/ProblemResponse'}
+        '403': {$ref: '#/components/responses/ProblemResponse'}
+        '404': {$ref: '#/components/responses/ProblemResponse'}
+        '409': {$ref: '#/components/responses/ProblemResponse'}
+        '422': {$ref: '#/components/responses/ProblemResponse'}
+        '503': {$ref: '#/components/responses/ProblemResponse'}
+  /internal/agent-tools/staff-query/fin.bills.query:
+    post:
+      operationId: readStaffLoopBills
+      tags: [agent-runtime]
+      x-internal: true
+      summary: 只读查询账单明细概况（ROLE-001/003，白名单字段，不含业主/房号/单元）
+      security:
+      - serviceAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StaffLoopToolRequest'}
+      responses:
+        '200':
+          description: 账单明细（total/≤20 条账单编号、费种、账期、金额、到期日、状态）
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffLoopToolReply'}
+        '400': {$ref: '#/components/responses/ProblemResponse'}
+        '401': {$ref: '#/components/responses/ProblemResponse'}
+        '403': {$ref: '#/components/responses/ProblemResponse'}
+        '404': {$ref: '#/components/responses/ProblemResponse'}
+        '409': {$ref: '#/components/responses/ProblemResponse'}
+        '422': {$ref: '#/components/responses/ProblemResponse'}
+        '503': {$ref: '#/components/responses/ProblemResponse'}
+  /internal/agent-tools/staff-query/fin.arrears.query:
+    post:
+      operationId: readStaffLoopArrears
+      tags: [agent-runtime]
+      x-internal: true
+      summary: 只读查询欠费阶段分布与摘要（ROLE-001/003，不含业主/房号）
+      security:
+      - serviceAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StaffLoopToolRequest'}
+      responses:
+        '200':
+          description: 欠费概况（asOfDate/total/阶段计数/≤20 条账单摘要）
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffLoopToolReply'}
+        '400': {$ref: '#/components/responses/ProblemResponse'}
+        '401': {$ref: '#/components/responses/ProblemResponse'}
+        '403': {$ref: '#/components/responses/ProblemResponse'}
+        '404': {$ref: '#/components/responses/ProblemResponse'}
+        '409': {$ref: '#/components/responses/ProblemResponse'}
+        '422': {$ref: '#/components/responses/ProblemResponse'}
+        '503': {$ref: '#/components/responses/ProblemResponse'}
+  /internal/agent-tools/staff-query/fin.charge_standard.query:
+    post:
+      operationId: readStaffLoopChargeStandards
+      tags: [agent-runtime]
+      x-internal: true
+      summary: 只读查询收费标准与已生效调价历史（ROLE-001/003，不含审批人）
+      security:
+      - serviceAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StaffLoopToolRequest'}
+      responses:
+        '200':
+          description: 收费标准（total/≤20 条标准/可选 ≤10 条已生效代际历史）
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffLoopToolReply'}
+        '400': {$ref: '#/components/responses/ProblemResponse'}
+        '401': {$ref: '#/components/responses/ProblemResponse'}
+        '403': {$ref: '#/components/responses/ProblemResponse'}
+        '404': {$ref: '#/components/responses/ProblemResponse'}
+        '409': {$ref: '#/components/responses/ProblemResponse'}
+        '422': {$ref: '#/components/responses/ProblemResponse'}
+        '503': {$ref: '#/components/responses/ProblemResponse'}
+  /internal/agent-tools/staff-query/ops.dashboard.overview:
+    post:
+      operationId: readStaffLoopDashboardOverview
+      tags: [agent-runtime]
+      x-internal: true
+      summary: 只读查询运营看板聚合指标与动态（仅 ROLE-001，不含暂停原因与指标错误原文）
+      security:
+      - serviceAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StaffLoopToolRequest'}
+      responses:
+        '200':
+          description: 看板概况（asOf/health/metrics/可选 activity）
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffLoopToolReply'}
+        '400': {$ref: '#/components/responses/ProblemResponse'}
+        '401': {$ref: '#/components/responses/ProblemResponse'}
+        '403': {$ref: '#/components/responses/ProblemResponse'}
+        '404': {$ref: '#/components/responses/ProblemResponse'}
+        '409': {$ref: '#/components/responses/ProblemResponse'}
+        '422': {$ref: '#/components/responses/ProblemResponse'}
+        '503': {$ref: '#/components/responses/ProblemResponse'}
+  /internal/agent-tools/staff-query/kb.article.search:
+    post:
+      operationId: readStaffLoopKnowledgeSearch
+      tags: [agent-runtime]
+      x-internal: true
+      summary: 只读检索已发布制度条目（仅 ROLE-001，仅标题/摘要/分类）
+      security:
+      - serviceAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StaffLoopToolRequest'}
+      responses:
+        '200':
+          description: 制度检索结果（keyword/total/≤10 条标题与摘要）
           content:
             application/json:
               schema: {$ref: '#/components/schemas/StaffLoopToolReply'}
@@ -11659,3 +11789,6 @@ x-revisions:
   - 版本: 1.1.85
     日期: 2026-11-23
     内容: 增加本人轮次反馈与时间线、受控摘要与工具提示、签名模型与工具起始跨度。
+  - 版本: 1.1.89
+    日期: 2026-11-25
+    内容: 增加财务账单、欠费、收费标准与运营看板、制度检索五个内部只读工具端点；目录 v6。

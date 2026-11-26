@@ -9,10 +9,15 @@ import {
 const role001Tools = [
   'fin.bills.unpaid_query',
   'fin.bills.collection_summary',
+  'fin.bills.query',
+  'fin.arrears.query',
+  'fin.charge_standard.query',
   'fin.collection.tasks',
   'ops.audit.query',
   'ops.approval.query',
   'ops.audit_exception.query',
+  'ops.dashboard.overview',
+  'kb.article.search',
   'wo.work_order.overview',
   'cs.conversation.overview',
 ]
@@ -20,6 +25,9 @@ const role001Tools = [
 const role003Tools = [
   'fin.bills.unpaid_query',
   'fin.bills.collection_summary',
+  'fin.bills.query',
+  'fin.arrears.query',
+  'fin.charge_standard.query',
   'fin.collection.tasks',
   'ops.approval.query',
 ]
@@ -29,9 +37,10 @@ const role002Tools = ['wo.work_order.overview', 'cs.conversation.overview']
 describe('staff chat capabilities', () => {
   it('shows every tool, example and capability to the manager', () => {
     expect(chatCapabilityTags(role001Tools)).toEqual([
-      '未缴账单', '收款汇总', '催缴任务', '审计概况', '审批概况', '异常处置', '工单概况', '会话统计',
+      '未缴账单', '收款汇总', '账单明细', '欠费概况', '收费标准', '催缴任务',
+      '审计概况', '审批概况', '异常处置', '运营看板', '制度检索', '工单概况', '会话统计',
     ])
-    expect(visibleChatExamples(role001Tools)).toHaveLength(9)
+    expect(visibleChatExamples(role001Tools)).toHaveLength(14)
     const description = chatCapabilityDescription(role001Tools)
     expect(description).toContain('审计异常处置概况')
     expect(description).toContain('工单概况')
@@ -49,16 +58,19 @@ describe('staff chat capabilities', () => {
 
   it('merges finance and customer service tools for a multi-role account', () => {
     expect(chatCapabilityTags([...role003Tools, ...role002Tools])).toEqual([
-      '未缴账单', '收款汇总', '催缴任务', '审批概况', '工单概况', '会话统计',
+      '未缴账单', '收款汇总', '账单明细', '欠费概况', '收费标准', '催缴任务',
+      '审批概况', '工单概况', '会话统计',
     ])
   })
 
   it('hides audit and exception entries from finance', () => {
     expect(chatCapabilityTags(role003Tools)).toEqual([
-      '未缴账单', '收款汇总', '催缴任务', '审批概况',
+      '未缴账单', '收款汇总', '账单明细', '欠费概况', '收费标准', '催缴任务',
+      '审批概况',
     ])
     expect(visibleChatExamples(role003Tools).map(example => example.tag)).toEqual([
-      '未缴查询', '实收统计', '逾期筛查', '催缴进度', '审批概况',
+      '未缴查询', '实收统计', '账单明细', '逾期筛查', '欠费概况', '收费标准',
+      '催缴进度', '审批概况',
     ])
     const description = chatCapabilityDescription(role003Tools)
     expect(description).not.toContain('审计')

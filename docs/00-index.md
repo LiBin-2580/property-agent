@@ -1,7 +1,7 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.88.117
+version: 1.88.118
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -87,6 +87,8 @@ related_documents:
 
 [P017 T08 客服工单与会话只读工具](plans/active/P017-T08-role002-workorder-conversation-spec.md) 目录升级 `staff-query-tools-v4`，新增 `wo.work_order.overview` 与 `cs.conversation.overview`（ROLE-001/002）；Migration V48 增加 `loop_roles` 支持多角色工具并集与全角色存续校验；写动作永不注册。
 
+[P017 T09 财务只读明细](plans/active/P017-T09-finance-detail-readonly-spec.md) 新增 `fin.bills.query`/`fin.arrears.query`/`fin.charge_standard.query`（ROLE-001/003），目录 v5（T10 同批最终 v6），端口复用 billing 既有只读服务与历史查询，无新增 Migration。
+[P017 T10 运营看板与制度检索](plans/active/P017-T10-ops-dashboard-knowledge-spec.md) 新增 `ops.dashboard.overview` 与 `kb.article.search`（仅 ROLE-001），看板服务补显式 roles 重载，知识复用 `KnowledgeSearchService`，目录 v6（13 工具），无新增 Migration。
 - `docs/features/F001-owner-repair-miniapp.md`（Active；业主/维修微信小程序渠道增量需求 FR-MP-001～006）
 
 已归档 ExecPlan：P001～P016（含 P013 编号复用的两份计划）与 P016 B02～B04 的 13 份 Candidate 计划共 30 份位于 `docs/plans/completed/`；P016 B01 主 Spec 与 C01～C03、B02/B03 主 Spec 及部分 Candidate 执行计划归档于 `tasks/completed/`（本地材料）。收口结论以各计划头部归档记录与首节为准；`docs/reviews/`、`tasks/`、`evidence/` 中的对应材料只作追溯，不并行维护状态副本。编号说明：P013 存在编号复用——管理端前端迁移计划与小程序计划（`plans/completed/P013-owner-repair-miniapp.md`）共用同一编号；历史文档中"P013"按上下文区分，两份计划以完整文件名标识，双方 plan_id 保持不变以保留历史引用。
@@ -137,3 +139,4 @@ Migration 编号占用（并行计划纪律）：P006→V12~V13、P005→V16~V17
 - 2026-11-24：登记 P017-T06 审计异常处置只读查询为活跃计划（目录 v3、单一只读工具、无新增 Migration）。
 - 2026-11-25：登记 P017-T07 工作对话角色感知为活跃计划（context 只读 `availableTools`、前端按有效工具集渲染、无新工具/Migration）。
 - 2026-11-25：登记 P017-T08 客服工单与会话只读工具为活跃计划（目录 v4、V48 `loop_roles`、多角色并集）。
+- 2026-11-25：登记 P017-T09/T10 财务明细、运营看板与制度检索只读工具为活跃计划（目录 v5/v6、无新增 Migration）。

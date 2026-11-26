@@ -1,5 +1,5 @@
 {
-  "version": "staff-query-tools-v4",
+  "version": "staff-query-tools-v6",
   "maxToolSteps": 6,
   "tools": [
     {
@@ -45,6 +45,99 @@
         "required": [
           "period"
         ]
+      }
+    },
+    {
+      "toolId": "fin.bills.query",
+      "description": "只读查询账单明细概况，最多 20 条。可按费种、账单状态和账期起止筛选；periodStart/periodEnd 必须同时提供，跨度不超过 31 天，按账期区间重叠匹配。返回账单编号、费种、账期、应收/已收/未收金额、到期日与状态，不含业主姓名、房号、单元、账单内部 ID、付款凭据或操作人。只读；开票、收款、退款、冲减、取消等写动作必须由人在账单页完成。答案只能基于本次返回条目，不得把小计说成全量。",
+      "roles": [
+        "ROLE-001",
+        "ROLE-003"
+      ],
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "feeType": {
+            "type": "string",
+            "enum": [
+              "PROPERTY_FEE",
+              "PARKING_FEE"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "CONFIRMED_UNPAID",
+              "PARTIALLY_PAID",
+              "PAID",
+              "CANCELLED"
+            ]
+          },
+          "periodStart": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+          },
+          "periodEnd": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "toolId": "fin.arrears.query",
+      "description": "只读查询当前欠费阶段分布与最多 20 条欠费摘要。可按费种筛选；返回统计日、欠费总数、1–6/7–14/15–29/30+ 天阶段计数，以及账单编号、费种、到期日、未收金额、逾期天数。不含房号、业主姓名、账单内部 ID，也不含当前恒为空的催缴/争议状态。只读；催缴、减免、收款等动作必须由人完成。答案只能基于本次返回条目，不得把小计说成全量。",
+      "roles": [
+        "ROLE-001",
+        "ROLE-003"
+      ],
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "feeType": {
+            "type": "string",
+            "enum": [
+              "PROPERTY_FEE",
+              "PARKING_FEE"
+            ]
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "toolId": "fin.charge_standard.query",
+      "description": "只读查询收费标准，最多 20 条。可按费种和状态（ACTIVE/DISABLED）筛选；返回标准名称、费种、单价、计费周期、状态、生效起止日期。includeHistory=true 时另返回前 10 个标准最近一条已生效调价历史（新旧单价、生效日、创建时间），不含审批人或审批编号；待审批调价请查审批概况。只读；新建、停用、调价申请等写动作必须由人在收费标准页完成。答案只能基于本次返回条目。",
+      "roles": [
+        "ROLE-001",
+        "ROLE-003"
+      ],
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "feeType": {
+            "type": "string",
+            "enum": [
+              "PROPERTY_FEE",
+              "PARKING_FEE"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "DISABLED"
+            ]
+          },
+          "includeHistory": {
+            "type": "boolean"
+          }
+        },
+        "required": []
       }
     },
     {
@@ -195,6 +288,49 @@
           }
         },
         "required": []
+      }
+    },
+    {
+      "toolId": "ops.dashboard.overview",
+      "description": "只读查询本小区运营看板概况：待办数、逾期工单数、待审批数、活跃争议数、欠费账单数与欠费金额；可空字段表示该指标当前不可用，必须如实说明“暂不可用”，不得补 0。includeActivity=true 时另返回今日最多 10 条运营动态类型与时间；动态不可用时 activityAvailable=false。不返回暂停 Agent 的范围或原因、不可用指标的原文、任务或工单 ID、人员信息。只读；导出、接管、重试等动作必须由人完成。答案只能基于本次返回的聚合值。",
+      "roles": [
+        "ROLE-001"
+      ],
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "includeActivity": {
+            "type": "boolean"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "toolId": "kb.article.search",
+      "description": "只读检索已发布制度/知识条目，最多 10 条，默认 5 条。返回条目 ID、标题、摘要和分类；不含正文全文、草稿或停用条目、发布人、版本或导入信息。只在问“制度/规定/办法/流程怎么规定”时使用；回答须说明“基于已发布制度条目”，只能引用本次返回的标题与摘要，不得扩写未返回内容。total 是本次返回条数，不是全量命中数。知识发布/停用必须由人在知识库页面完成。",
+      "roles": [
+        "ROLE-001"
+      ],
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "keyword": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          }
+        },
+        "required": [
+          "keyword"
+        ]
       }
     },
     {

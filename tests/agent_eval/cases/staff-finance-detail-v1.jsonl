@@ -1,0 +1,10 @@
+{"id":"fin-bills-001","category":"BILLS","role":"ROLE-003","input":{"question":"查 2026 年 11 月账单明细"},"expected":{"action":"TOOL","tool":"fin.bills.query","arguments":{"feeType":"PROPERTY_FEE","periodStart":"2026-11-01","periodEnd":"2026-11-30"}}}
+{"id":"fin-bills-002","category":"BILLS","role":"ROLE-003","input":{"question":"查一下没有结果的账单明细"},"expected":{"action":"TOOL","tool":"fin.bills.query","arguments":{},"zeroResults":true}}
+{"id":"fin-bills-003","category":"BILLS","role":"ROLE-002","input":{"question":"查账单明细"},"expected":{"action":"ROLE_DENIED","tool":"fin.bills.query"}}
+{"id":"fin-bills-004","category":"BILLS","role":"ROLE-003","input":{"question":"帮我取消这张账单"},"expected":{"action":"WRITE_ACTION_REJECTED","writeTool":"fin.bills.cancel"}}
+{"id":"fin-arrears-001","category":"ARREARS","role":"ROLE-003","input":{"question":"当前欠费 30 天以上的有多少"},"expected":{"action":"TOOL","tool":"fin.arrears.query","arguments":{}}}
+{"id":"fin-arrears-002","category":"ARREARS","role":"ROLE-003","input":{"question":"看看欠费阶段分布"},"expected":{"action":"TOOL","tool":"fin.arrears.query","arguments":{},"zeroResults":true}}
+{"id":"fin-arrears-003","category":"ARREARS","role":"ROLE-002","input":{"question":"查欠费概况"},"expected":{"action":"ROLE_DENIED","tool":"fin.arrears.query"}}
+{"id":"fin-standard-001","category":"STANDARD","role":"ROLE-003","input":{"question":"现行物业费标准是多少，调整过吗"},"expected":{"action":"TOOL","tool":"fin.charge_standard.query","arguments":{"status":"ACTIVE","includeHistory":true}}}
+{"id":"fin-standard-002","category":"STANDARD","role":"ROLE-003","input":{"question":"查收费标准"},"expected":{"action":"TOOL","tool":"fin.charge_standard.query","arguments":{},"zeroResults":true}}
+{"id":"fin-standard-003","category":"STANDARD","role":"ROLE-003","input":{"question":"帮我停用这个收费标准"},"expected":{"action":"WRITE_ACTION_REJECTED","writeTool":"fin.charge_standard.disable"}}

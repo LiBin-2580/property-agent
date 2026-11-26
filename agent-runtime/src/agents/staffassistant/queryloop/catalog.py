@@ -24,10 +24,15 @@ _TOOL_PATHS = frozenset(
     {
         "fin.bills.unpaid_query",
         "fin.bills.collection_summary",
+        "fin.bills.query",
+        "fin.arrears.query",
+        "fin.charge_standard.query",
         "fin.collection.tasks",
         "ops.audit.query",
         "ops.approval.query",
         "ops.audit_exception.query",
+        "ops.dashboard.overview",
+        "kb.article.search",
         "wo.work_order.overview",
         "cs.conversation.overview",
     }
@@ -37,7 +42,7 @@ _RESERVED = {"tenantid", "communityid", "actorid", "role", "turnid", "session", 
 
 class Property(Closed):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
-    type: Literal["integer", "string", "array"]
+    type: Literal["integer", "string", "array", "boolean"]
     pattern: str | None = None
     enum: list[str] | None = None
     minLength: int | None = None
@@ -56,6 +61,7 @@ class Property(Closed):
             "integer": {"minimum", "maximum"},
             "string": {"minLength", "maxLength", "enum", "pattern"},
             "array": {"minItems", "maxItems", "uniqueItems", "items"},
+            "boolean": set(),
         }
         if not fields <= permitted[self.type]:
             raise ValueError("Illegal property constraint")
@@ -85,6 +91,8 @@ class Property(Closed):
         return self
 
     def accepts(self, value: JsonValue) -> bool:
+        if self.type == "boolean":
+            return type(value) is bool
         if self.type == "integer":
             return (
                 type(value) is int
@@ -94,6 +102,7 @@ class Property(Closed):
         if self.type == "string":
             return (
                 isinstance(value, str)
+                and bool(value.strip())
                 and (self.minLength is None or len(value) >= self.minLength)
                 and (self.maxLength is None or len(value) <= self.maxLength)
                 and (self.pattern is None or re.fullmatch(self.pattern, value) is not None)
@@ -143,9 +152,9 @@ class CatalogEntry(Closed):
 
 
 class _File(Closed):
-    version: Literal["staff-query-tools-v4"]
+    version: Literal["staff-query-tools-v6"]
     maxToolSteps: int = Field(strict=True, ge=1, le=6)
-    tools: tuple[CatalogEntry, ...] = Field(min_length=1, max_length=8)
+    tools: tuple[CatalogEntry, ...] = Field(min_length=1, max_length=16)
 
 
 @dataclass(frozen=True, slots=True)

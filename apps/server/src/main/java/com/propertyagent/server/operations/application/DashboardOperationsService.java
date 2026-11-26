@@ -41,36 +41,75 @@ public class DashboardOperationsService {
 
     // 摘要和动态分别执行只读事务，单边失败不影响另一路结果。
     public DashboardOperationsResponse getOperations() {
+        TenantContext context = requireContext();
+        return response(context, currentRoles(), readFacts());
+    }
+
+    /** 供内部只读工具显式传入角色，不依赖 SecurityContext。 */
+    public DashboardOperationsResponse getOperations(Set<String> roles) {
+        TenantContext context = requireContext();
+        return response(context, roles, readFacts(roles));
+    }
+
+    private static TenantContext requireContext() {
         TenantContext context = TenantContext.current();
         if (context == null || context.tenantId() == null || context.communityId() == null
                 || context.operatorId() == null) {
             throw new BusinessException("UNAUTHENTICATED", HttpStatus.UNAUTHORIZED, "缺少可信内部账号上下文");
         }
+        return context;
+    }
 
+    private static Set<String> currentRoles() {
+        var authentication = org.springframework.security.core.context.SecurityContextHolder
+                .getContext().getAuthentication();
+        if (authentication == null) return Set.of();
+        return authentication.getAuthorities().stream()
+                .map(org.springframework.security.core.GrantedAuthority::getAuthority)
+                .collect(java.util.stream.Collectors.toSet());
+    }
+
+    private DashboardOperationsResponse response(
+            TenantContext context, Set<String> roles, List<Fact> facts) {
         Instant asOf = clock.instant();
-        List<Fact> facts = readFacts();
-        return new DashboardOperationsResponse(asOf, health(facts), facts, readActivity(context, asOf));
+        return new DashboardOperationsResponse(
+                asOf, health(facts), facts, readActivity(context, roles, asOf));
     }
 
     private List<Fact> readFacts() {
         try {
-            var briefing = dashboardQueryService.getBriefingSummary();
-            var summary = briefing.summary();
-            Set<String> applicable = briefing.applicableMetrics();
-            var facts = new ArrayList<Fact>(6);
-            addFact(facts, applicable, "pendingWorkItems", Metric.PENDING_WORK_ITEMS, summary.pendingWorkItems());
-            addFact(facts, applicable, "overdueWorkOrders", Metric.OVERDUE_WORK_ORDERS, summary.overdueWorkOrders());
-            addFact(facts, applicable, "pendingApprovals", Metric.PENDING_APPROVALS, summary.pendingApprovals());
-            addFact(facts, applicable, "activeDisputes", Metric.ACTIVE_DISPUTES, summary.activeDisputes());
-            addFact(facts, applicable, "pausedAgents", Metric.PAUSED_AGENTS,
-                    summary.pausedAgents() == null ? null : summary.pausedAgents().size());
-            addFact(facts, applicable, "arrearsSummary", Metric.ARREARS_BILLS,
-                    summary.arrearsSummary() == null ? null : summary.arrearsSummary().count());
-            return List.copyOf(facts);
+            return facts(dashboardQueryService.getBriefingSummary());
         } catch (RuntimeException exception) {
-            log.warn("dashboard_operations_facts_unavailable errorType={}", exception.getClass().getSimpleName());
-            return List.of();
+            return unavailableFacts(exception);
         }
+    }
+
+    private List<Fact> readFacts(Set<String> roles) {
+        try {
+            return facts(dashboardQueryService.getBriefingSummary(roles));
+        } catch (RuntimeException exception) {
+            return unavailableFacts(exception);
+        }
+    }
+
+    private static List<Fact> unavailableFacts(RuntimeException exception) {
+        log.warn("dashboard_operations_facts_unavailable errorType={}", exception.getClass().getSimpleName());
+        return List.of();
+    }
+
+    private static List<Fact> facts(DashboardQueryService.BriefingSummary briefing) {
+        var summary = briefing.summary();
+        Set<String> applicable = briefing.applicableMetrics();
+        var facts = new ArrayList<Fact>(6);
+        addFact(facts, applicable, "pendingWorkItems", Metric.PENDING_WORK_ITEMS, summary.pendingWorkItems());
+        addFact(facts, applicable, "overdueWorkOrders", Metric.OVERDUE_WORK_ORDERS, summary.overdueWorkOrders());
+        addFact(facts, applicable, "pendingApprovals", Metric.PENDING_APPROVALS, summary.pendingApprovals());
+        addFact(facts, applicable, "activeDisputes", Metric.ACTIVE_DISPUTES, summary.activeDisputes());
+        addFact(facts, applicable, "pausedAgents", Metric.PAUSED_AGENTS,
+                summary.pausedAgents() == null ? null : summary.pausedAgents().size());
+        addFact(facts, applicable, "arrearsSummary", Metric.ARREARS_BILLS,
+                summary.arrearsSummary() == null ? null : summary.arrearsSummary().count());
+        return List.copyOf(facts);
     }
 
     private static void addFact(List<Fact> facts, Set<String> applicable, String key, Metric metric, Integer count) {
@@ -90,10 +129,10 @@ public class DashboardOperationsService {
         return Health.NO_ALERT;
     }
 
-    private Activity readActivity(TenantContext context, Instant asOf) {
+    private Activity readActivity(TenantContext context, Set<String> roles, Instant asOf) {
         Instant dayStart = asOf.atZone(SHANGHAI).toLocalDate().atStartOfDay(SHANGHAI).toInstant();
         try {
-            var items = auditEventQueryService.listDashboardActivity(context, dayStart, asOf).stream()
+            var items = auditEventQueryService.listDashboardActivity(context, roles, dayStart, asOf).stream()
                     .map(row -> new ActivityItem(row.type(), row.occurredAt()))
                     .toList();
             return new Activity(ActivityStatus.AVAILABLE, items);

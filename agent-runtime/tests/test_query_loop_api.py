@@ -332,6 +332,9 @@ def test_native_signed_profile_and_provider_wire(real_wire, expected_attempts):
     assert {t["function"]["name"] for t in wire[0]["tools"]} == {
         "fin_bills_unpaid_query",
         "fin_bills_collection_summary",
+        "fin_bills_query",
+        "fin_arrears_query",
+        "fin_charge_standard_query",
         "fin_collection_tasks",
         "ops_approval_query",
     }

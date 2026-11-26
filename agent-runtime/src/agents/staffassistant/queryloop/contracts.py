@@ -22,7 +22,7 @@ from model_gateway.contracts import FinishReason, ModelBinding, ModelId, Revisio
 from model_gateway.deployment import DeploymentFingerprint
 from model_gateway.schemas import DEFAULT_MODEL
 
-VERSION = "staff-query-tools-v4"
+VERSION = "staff-query-tools-v6"
 PROMPT_VERSION = "staff-query-loop-reason-v1"
 DEMO_PROMPT_VERSION = "staff-query-loop-reason-v2"
 SUMMARY_PROMPT_VERSION = "staff-query-loop-summary-v1"

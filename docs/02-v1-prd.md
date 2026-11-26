@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 产品需求文档
 status: Active
-version: 1.1.59
+version: 1.1.60
 owner: 李彬
 reviewers:
   - Codex（受李彬委托执行独立 Review）
-last_updated: 2026-11-24
+last_updated: 2026-11-25
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - 完整 V1 产品范围
@@ -566,6 +566,8 @@ FR-AGT-011：同一条问题可以因第一步结果不同而选择不同下一�
 FR-AGT-012：经理（ROLE-001）可在工作对话只读查询审计事件概况，经理与财务（ROLE-001/003）可只读查询本人可见的审批请求概况。模型只能提议工具、Java 执行并复用审计/审批管理页同一套查询与 SQL（可见性等价），返回白名单字段（审计仅 occurredAt/businessDomain/action/result，不含操作者/对象标识；审批仅 approvalRequestId/actionType/status/riskLevel/createdAt，不含发起人/对象/原因/表单）。任何批准、驳回、退回、撤回、派单、发送等写动作永不注册进目录。AC-061 覆盖越权、字段脱敏与同账号页面等价验收。
 FR-AGT-013：经理（ROLE-001）可在工作对话只读查询审计异常处置队列概况，默认待处置（OPEN 与 IN_PROGRESS），可按状态与归属（全部/我负责/未认领）筛选；返回 caseId、状态、归属状态、源事件的域/动作/结果/时间、关闭结论枚举与更新时间，不含处理人身份、关闭原因、对象标识与版本，且不含 SECURITY 源事件。建案、认领、转派、关闭、重开永不注册进目录。AC-062 覆盖越权、脱敏、SECURITY 排除与计数口径。
 FR-AGT-014：经理与客服（ROLE-001/002）可在工作对话只读查询本小区工单概况（总数、逾期数、时间事实不完整数、最近 7 天新建趋势与 ≤20 条摘要）和客服会话统计（指定上海自然日的会话计数、首次响应中位数与样本数、来源计数）。工单摘要不含业主姓名、房号、描述、维修员身份、附件或时间线；会话统计不含正文、业主/房号、会话标识或最后消息预览；`keyword` 永不入参。派单、接单、完成、驳回、取消、接管、回复等写动作永不注册进目录。多角色账号按所持角色的工具并集查询，轮次记录受理角色集合；任一受理角色被撤后，该轮及其历史 fail-closed。AC-063 覆盖越权、白名单、并集与旧目录兼容。
+FR-AGT-015：经理与财务（ROLE-001/003）可在工作对话只读查询账单明细（按费种/状态/账期，账期跨度 ≤31 天或省略）、欠费阶段分布（1–6/7–14/15–29/30+ 天与 ≤20 条摘要）和收费标准（含可选已生效调价历史）。工具返回仅含账单编号、费种、账期、金额、到期日、状态、逾期天数、标准名称、单价、计费周期、生效区间与代际历史；不含业主姓名、房号、单元、账单内部 ID、付款凭据、备注、操作人、审批人或审批编号。开票、收款、退款、冲减、取消、调价、停用等写动作永不注册。AC-064 覆盖越权、白名单、账期边界与写动作拒绝。
+FR-AGT-016：经理（ROLE-001）可在工作对话只读查询运营看板聚合指标（待办、逾期工单、待审批、活跃争议、欠费账单数与金额）与可选今日动态类型/时间，并可检索已发布制度条目的标题、摘要与分类。看板可空指标必须如实说明暂不可用，不补 0；不返回暂停 Agent 范围/原因、不可用指标错误原文、任务/工单 ID 或人员信息。制度检索不含正文全文、草稿/停用条目、发布人或导入信息；`total` 仅表示本次返回条数。导出、接管、重试、知识发布/停用等写动作永不注册。AC-065 覆盖越权、null 语义、知识仅 PUBLISHED 与写动作拒绝。
 
 T02 从每条成功的未缴统计结果展开责任人和其候选账单。逾期门槛、账期和统计日来自服务端原轮；员工明确选择后打开原账单详情。未绑定的账款保留在汇总的待分配项中。
 
@@ -584,6 +586,8 @@ T02 从每条成功的未缴统计结果展开责任人和其候选账单。逾�
 AC-061（P017-T05 审计/审批只读查询）：ROLE-001 问审计失败记录返回轮次 `SUCCEEDED` 且只含数量/域/动作/结果，观察与本地展示均无 `actorName`/`objectId`/`id`/payload；ROLE-003 查待审批仅返回其可审批范围（与 `/admin/approvals` 同账号同筛选一致的 ≤20 条概况），看不到 WORK_ORDER_ASSIGNMENT 审批；ROLE-003 提议 `ops.audit.query` 返回 `TOOL_DENIED` 且无读取；模型在参数中提交 `tenantId`/`actorId`/`role`/`view=all` 或请求 `businessDomain=SECURITY` 返回 422/`REJECTED`；提议 `ops.approval.approve` 等未注册写 ID 在 Runtime 即 `REJECTED` 且无网络调用；会话中途撤权读取后 `recheck` 失败本轮不返回结果；跨租户/跨小区 RLS 空结果；同一账号同筛选下工具 `total` 与审计/审批页面列表计数一致；目录 digest Java 与 Runtime 一致，旧轮旧 digest 兼容、重启后重提交 409 fail-closed；固定 eval 新增审计/审批各 ≥3 条合成用例（含超范围不编造、澄清、零结果口径）。
 AC-062（P017-T06 审计异常处置只读查询）：ROLE-001 问未处理异常返回轮次 SUCCEEDED 且仅含白名单字段，观察与展示均无 assigneeActorId/createdByActorId/reason/version；默认查 OPEN+IN_PROGRESS；assignment=mine 仅返回本人负责、unassigned 仅返回未认领；status=CLOSED 返回 resolution 枚举；ROLE-003 提议该工具返回 TOOL_DENIED 且零读取；非法参数与写动作 ID 返回 422/REJECTED；SECURITY 源事件的异常件不进入工具结果与模型观察；跨租户/跨小区 RLS 空结果；同账号同筛选下工具 total = 页面 total − SECURITY 源事件数；目录 digest Java/Runtime 一致且 v1/v2 历史抽屉可回看、旧目录追问 fail-closed；固定 eval 新增异常处置 ≥4 条。
 AC-063（P017-T08 工单与会话只读工具）：ROLE-002 问今日逾期工单返回 `wo.work_order.overview`，只含 total/overdueCount/incompleteTimeFactCount/dailyCreatedTrend 与 ≤20 条白名单摘要；问会话积压返回 `cs.conversation.overview`，只含聚合计数、首响中位数与来源计数；两者观察与展示均无业主姓名/房号/描述/维修员/正文/会话标识/最后消息预览。ROLE-003 提议两工具返回 TOOL_DENIED 且零读取；参数提交 `tenantId/actorId/role/keyword` 返回 422/REJECTED；写动作 ID 在 Runtime 即 REJECTED；003+002 账号看到并集且 `loop_roles` 记录两个角色，撤销 002 后该轮与历史不可读；目录 v4 digest Java/Runtime 一致，v1/v2/v3 历史可回看、旧目录追问 fail-closed；真实库断言工具计数与页面同筛选一致。
+AC-064（P017-T09 财务只读明细）：ROLE-003 问“2026-11 有哪些未缴的物业费账单”返回 `fin.bills.query`，只含 total 与 ≤20 条账单编号/费种/账期/金额/到期日/状态；问“当前欠费 30 天以上的有多少”返回 `fin.arrears.query`，含阶段计数与摘要且不含恒为 null 的催缴/争议状态；问“现行物业费标准”返回 `fin.charge_standard.query`，`includeHistory=true` 时仅含已生效代际历史。ROLE-002 提议三工具返回 TOOL_DENIED 且零读取；参数提交 `tenantId/actorId/unitId/ownerName/keyword` 返回 422/REJECTED；账期单边界或跨度 >31 天返回 422；写动作（收款/冲减/取消/调价/停用）在 Runtime 即 REJECTED；返回体无 ownerName/unitName/unitId/reference/note/operatorName/approvalId/decidedBy；真实库断言工具 total 与 /bills、/billing/arrears、/charge-standards 页面计数一致；目录 v6 digest Java/Runtime 一致，v4/v5 历史可回看；固定 eval 账单/欠费/标准各 ≥3 条。
+AC-065（P017-T10 看板与制度检索）：ROLE-001 问“今天运营有什么要关注的”返回 `ops.dashboard.overview`，含 asOf/health/可空指标与可选 activity；null 指标如实回答“暂不可用”且不补 0，动态不可用不表述为没有动态；返回体无 pausedAgents、unavailableMetrics 原文、任务/工单 ID 或人员信息。ROLE-001 问“制度里装修押金怎么规定”返回 `kb.article.search`，只含 ≤10 条已发布条目的 articleId/title/snippet/category，`total` 仅表示本次返回条数；无结果如实说明未检索到已发布制度。ROLE-002/003 提议两工具返回 TOOL_DENIED 且零读取；导出/接管/知识发布等写动作在 Runtime 即 REJECTED；真实库断言看板指标与 /dashboard/summary 同账号一致、知识检索与既有 knowledge-search 同为 PUBLISHED；目录 v6 digest Java/Runtime 一致，v4/v5 历史可回看；固定 eval 看板/知识各 ≥3 条。
 
 ## 19. 修订记录
 
@@ -661,3 +665,4 @@ AC-063（P017-T08 工单与会话只读工具）：ROLE-002 问今日逾期工�
 - AC-058：给定小区无策略配置行，查询返回 SYSTEM_DEFAULT 且四节点全部启用；ROLE-003 提交全量节点配置（含停用某节点）后来源转 CUSTOM、同事务恰有一条 COLLECTION_STRATEGY_UPDATED 审计；每日扫描命中停用节点时不创建提醒、不推进任务阶段，恢复启用后下一扫描可正常触达；人工批量命中停用节点时逐项 SKIPPED(NODE_DISABLED)，不重发不推进；节点键非法或渠道非法返回 400；If-Match 版本不符 409；非 ROLE-003 修改返回 403，未认证 401，跨小区配置不可见。页面在催缴管理面板提供策略查看（ROLE-001/003）与编辑（仅 ROLE-003），加载防重，保存成功即时刷新。
 - AC-060：给定含催缴通知专用会话（多条消息）、同业主/房屋普通会话（窗口内与窗口外消息）的样本，催缴任务详情返回沟通摘要：通知会话计数为全量、最近方向为最近消息 sender_type，普通会话计数仅含任务窗口内（近 30 天约束）消息且不含通知会话；摘要不含消息正文；摘要节点为可选（collection_task 恒有业主，null 为防御语义）；跨 Tenant/Community 会话不计入。页面在催缴详情新增沟通概要卡（通知会话消息数/最近沟通/近期沟通计数），无数据如实展示，不提供正文查看入口。
 - AC-059：给定既有 ACTIVE 收费标准，ROLE-003 发起调价申请（新价 ≠ 当前价、生效日期 ≥ 当日）后申请 PENDING 且生成仅 ROLE-003 可审批的 L2 审批请求；同价、过期生效日期、已停用标准或已有 PENDING 申请被拒（400/409）。批准后原子生效：原标准在生效日前一天收口、新标准行生效且继承名称/费类型/周期、恰有一条追加式历史记录与一条 CHARGE_STANDARD_ADJUSTED 审计，历史账单不回算；拒绝/过期仅终止申请且不产生任何收费标准或历史变化。版本冲突或标准停用时审批执行失效且不产生部分生效数据。ROLE-001 审批 403、发起 403，未认证 401，跨域数据不可见。页面在收费标准页为 ROLE-003 提供行内调价入口（新价+生效日期）与申请列表/历史查看（ROLE-001/003），加载防重，版本冲突刷新，审批跳转至既有审批中心。
+- 2026-11-25：v1.1.60，P017-T09/T10 新增 FR-AGT-015/016 与 AC-064/065：财务账单/欠费/收费标准、运营看板与制度检索只读接入；目录 v6，写动作永不注册，看板 null 指标不补 0，知识仅 PUBLISHED 摘要。

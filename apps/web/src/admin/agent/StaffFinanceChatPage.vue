@@ -37,10 +37,15 @@ function toolLabel(id: string) {
   const names: Record<string, string> = {
     'fin.bills.unpaid_query': '查询未缴账单',
     'fin.bills.collection_summary': '查询收款汇总',
+    'fin.bills.query': '查询账单明细',
+    'fin.arrears.query': '查询欠费概况',
+    'fin.charge_standard.query': '查询收费标准',
     'fin.collection.tasks': '查询催缴任务',
     'ops.audit.query': '查询审计概况',
     'ops.approval.query': '查询审批概况',
     'ops.audit_exception.query': '查询审计异常处置',
+    'ops.dashboard.overview': '查询运营看板',
+    'kb.article.search': '检索制度知识',
     'wo.work_order.overview': '查询工单概况',
     'cs.conversation.overview': '查询会话统计',
   }

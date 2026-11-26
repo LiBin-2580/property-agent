@@ -70,6 +70,9 @@ async def test_native_turn_uses_catalog_alias_and_grounded_text():
         assert {tool.name for tool in sent.tools} == {
             "fin_bills_unpaid_query",
             "fin_bills_collection_summary",
+            "fin_bills_query",
+            "fin_arrears_query",
+            "fin_charge_standard_query",
             "fin_collection_tasks",
             "ops_approval_query",
         }

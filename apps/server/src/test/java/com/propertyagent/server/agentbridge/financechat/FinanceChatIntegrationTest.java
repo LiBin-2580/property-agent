@@ -143,11 +143,16 @@ class FinanceChatIntegrationTest {
     }
 
     Actor login(String role) throws Exception {
-        UUID id = UUID.randomUUID();
-        return authenticate(id, seedAccount(new TenantContext(TENANT, COMMUNITY, id), role), role);
+        return loginRoles(role);
     }
 
-    private String seedAccount(TenantContext scope, String role) {
+    Actor loginRoles(String... roles) throws Exception {
+        UUID id = UUID.randomUUID();
+        return authenticate(
+                id, seedAccount(new TenantContext(TENANT, COMMUNITY, id), roles), roles[0]);
+    }
+
+    private String seedAccount(TenantContext scope, String... roles) {
         String name = "t03-" + scope.operatorId().toString().substring(0, 8);
         root.update(
                 "INSERT INTO"
@@ -159,12 +164,14 @@ class FinanceChatIntegrationTest {
                 name,
                 name,
                 encoder.encode(PASSWORD));
-        root.update(
-                "INSERT INTO role_assignment(id,account_id,tenant_id,role) VALUES(?,?,?,?)",
-                UUID.randomUUID(),
-                scope.operatorId(),
-                scope.tenantId(),
-                role);
+        for (String role : roles) {
+            root.update(
+                    "INSERT INTO role_assignment(id,account_id,tenant_id,role) VALUES(?,?,?,?)",
+                    UUID.randomUUID(),
+                    scope.operatorId(),
+                    scope.tenantId(),
+                    role);
+        }
         return name;
     }
 
@@ -644,10 +651,15 @@ class FinanceChatIntegrationTest {
                 List.of(
                         StaffToolCatalog.UNPAID,
                         StaffToolCatalog.RECEIPTS,
+                        StaffToolCatalog.BILLS,
+                        StaffToolCatalog.ARREARS,
+                        StaffToolCatalog.CHARGE_STANDARD,
                         StaffToolCatalog.TASKS,
                         StaffToolCatalog.AUDIT,
                         StaffToolCatalog.APPROVAL,
                         StaffToolCatalog.AUDIT_EXCEPTION,
+                        StaffToolCatalog.DASHBOARD,
+                        StaffToolCatalog.KNOWLEDGE,
                         StaffToolCatalog.WORK_ORDER,
                         StaffToolCatalog.CONVERSATION),
                 managerContext.availableTools());
@@ -657,6 +669,9 @@ class FinanceChatIntegrationTest {
                 List.of(
                         StaffToolCatalog.UNPAID,
                         StaffToolCatalog.RECEIPTS,
+                        StaffToolCatalog.BILLS,
+                        StaffToolCatalog.ARREARS,
+                        StaffToolCatalog.CHARGE_STANDARD,
                         StaffToolCatalog.TASKS,
                         StaffToolCatalog.APPROVAL),
                 financeContext.availableTools());
@@ -680,6 +695,9 @@ class FinanceChatIntegrationTest {
                 List.of(
                         StaffToolCatalog.UNPAID,
                         StaffToolCatalog.RECEIPTS,
+                        StaffToolCatalog.BILLS,
+                        StaffToolCatalog.ARREARS,
+                        StaffToolCatalog.CHARGE_STANDARD,
                         StaffToolCatalog.TASKS,
                         StaffToolCatalog.APPROVAL,
                         StaffToolCatalog.WORK_ORDER,
@@ -817,6 +835,338 @@ class FinanceChatIntegrationTest {
                                         "agent-runtime",
                                         envelope(finance, financeTurn, Map.of())));
         assertEquals(403, deniedConversation.getStatus().value());
+    }
+
+    @Test
+    void financeDetailDashboardAndKnowledgeToolsMatchPagesWithoutSensitiveFields()
+            throws Exception {
+        var finance = login("ROLE-003");
+        UUID p3p4Building = UUID.randomUUID();
+        UUID p3p4Unit = UUID.randomUUID();
+        String p3p4Suffix = UUID.randomUUID().toString().substring(0, 8);
+        root.update(
+                "INSERT INTO building(id,tenant_id,community_id,name,code) VALUES(?,?,?,?,?)",
+                p3p4Building, TENANT, COMMUNITY, "T09楼" + p3p4Suffix, "T09" + p3p4Suffix);
+        root.update(
+                "INSERT INTO property_unit(id,tenant_id,community_id,building_id,name,area)"
+                        + " VALUES(?,?,?,?,?,80)",
+                p3p4Unit, TENANT, COMMUNITY, p3p4Building, "T09-" + p3p4Suffix);
+        root.update(
+                """
+                INSERT INTO bill(id,tenant_id,community_id,unit_id,no,fee_type,amount,
+                    paid_amount,unpaid_amount,period_start,period_end,due_date,status,
+                    confirmed_at,version)
+                VALUES(?,?,?,?,?,'PROPERTY_FEE',300,0,300,'2026-11-01','2026-11-30',
+                    DATE '2020-01-01','CONFIRMED_UNPAID',NOW(),0)
+                """,
+                UUID.randomUUID(), TENANT, COMMUNITY, p3p4Unit, "T09B001");
+        root.update(
+                """
+                INSERT INTO charge_standard(id,tenant_id,community_id,name,fee_type,
+                    unit_price,billing_period,effective_from,status,version)
+                VALUES(?,?,?,?, 'PROPERTY_FEE',2.50,'MONTH',CURRENT_DATE,'ACTIVE',0)
+                """,
+                UUID.randomUUID(), TENANT, COMMUNITY, "T09物业费" + p3p4Suffix);
+        UUID publishedArticle = UUID.randomUUID();
+        UUID draftArticle = UUID.randomUUID();
+        root.update(
+                """
+                INSERT INTO knowledge_article(id,tenant_id,community_id,title,content,
+                    category,status,version,published_at)
+                VALUES(?,?,?,?,?,?,'PUBLISHED',1,NOW())
+                """,
+                publishedArticle, TENANT, COMMUNITY, "T09装修押金制度",
+                "装修押金按每户定额收取，退还需验收。", "装修");
+        root.update(
+                """
+                INSERT INTO knowledge_article(id,tenant_id,community_id,title,content,
+                    category,status,version)
+                VALUES(?,?,?,?,?,?,'DRAFT',0)
+                """,
+                draftArticle, TENANT, COMMUNITY, "T09草稿制度",
+                "草稿内容不得被检索。", "装修");
+        var billTurn = start(finance, "查当前账单明细");
+        @SuppressWarnings("unchecked")
+        var bills =
+                (Map<String, Object>)
+                        tools.read(
+                                        StaffToolCatalog.BILLS,
+                                        "agent-runtime",
+                                        envelope(finance, billTurn, 1, Map.of("feeType", "PROPERTY_FEE")))
+                                .getBody()
+                                .data();
+        var billPage =
+                json.readTree(
+                        web.perform(get("/api/v1/bills?feeType=PROPERTY_FEE&limit=20")
+                                        .with(finance.auth()))
+                                .andExpect(status().isOk())
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsByteArray());
+        assertEquals(billPage.get("total").asLong(), ((Number) bills.get("total")).longValue());
+        String billJson = json.writeValueAsString(bills);
+        for (String forbidden :
+                new String[] {"ownerName", "unitName", "unitId", "reference", "note",
+                        "operatorName", "billId"}) {
+            assertFalse(billJson.contains(forbidden));
+        }
+        @SuppressWarnings("unchecked")
+        var billItems = (List<Map<String, Object>>) bills.get("items");
+        assertFalse(billItems.isEmpty());
+        assertEquals(
+                Set.of("billNo", "feeType", "periodStart", "periodEnd", "amount", "paidAmount",
+                        "unpaidAmount", "dueDate", "status"),
+                billItems.get(0).keySet());
+
+        @SuppressWarnings("unchecked")
+        var arrears =
+                (Map<String, Object>)
+                        tools.read(
+                                        StaffToolCatalog.ARREARS,
+                                        "agent-runtime",
+                                        envelope(finance, billTurn, 2, Map.of("feeType", "PROPERTY_FEE")))
+                                .getBody()
+                                .data();
+        var arrearsPage =
+                json.readTree(
+                        web.perform(get("/api/v1/billing/arrears?feeType=PROPERTY_FEE&limit=20")
+                                        .with(finance.auth()))
+                                .andExpect(status().isOk())
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsByteArray());
+        assertEquals(
+                arrearsPage.get("total").asLong(), ((Number) arrears.get("total")).longValue());
+        assertFalse(json.writeValueAsString(arrears).contains("collectionStatus"));
+        @SuppressWarnings("unchecked")
+        var arrearsItems = (List<Map<String, Object>>) arrears.get("items");
+        assertFalse(arrearsItems.isEmpty());
+        assertEquals(
+                Set.of("billNo", "feeType", "dueDate", "unpaidAmount", "arrearsDays"),
+                arrearsItems.get(0).keySet());
+
+        @SuppressWarnings("unchecked")
+        var standards =
+                (Map<String, Object>)
+                        tools.read(
+                                        StaffToolCatalog.CHARGE_STANDARD,
+                                        "agent-runtime",
+                                        envelope(
+                                                finance,
+                                                billTurn,
+                                                3,
+                                                Map.of(
+                                                        "feeType",
+                                                        "PROPERTY_FEE",
+                                                        "includeHistory",
+                                                        true)))
+                                .getBody()
+                                .data();
+        var standardPage =
+                json.readTree(
+                        web.perform(get("/api/v1/charge-standards?feeType=PROPERTY_FEE&limit=20")
+                                .with(finance.auth()))
+                                .andExpect(status().isOk())
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsByteArray());
+        assertEquals(
+                standardPage.get("total").asLong(),
+                ((Number) standards.get("total")).longValue());
+        assertFalse(json.writeValueAsString(standards).contains("approvalId"));
+        @SuppressWarnings("unchecked")
+        var standardItems = (List<Map<String, Object>>) standards.get("items");
+        assertFalse(standardItems.isEmpty());
+        assertEquals(
+                Set.of("standardName", "feeType", "unitPrice", "billingPeriod", "status",
+                        "effectiveFrom", "effectiveTo"),
+                standardItems.get(0).keySet());
+
+        var manager = login("ROLE-001");
+        root.update(
+                """
+                INSERT INTO audit_event (
+                    tenant_id, community_id, business_domain, occurred_at, actor_type, actor_id,
+                    action, object_type, object_id, result, event_hash
+                ) VALUES (?, ?, 'CUSTOMER_SERVICE', NOW(), 'STAFF', ?,
+                    'STAFF_CONVERSATION_CREATED', 'conversation', ?, 'SUCCESS', ?)
+                """,
+                TENANT,
+                COMMUNITY,
+                manager.id(),
+                UUID.randomUUID(),
+                UUID.randomUUID().toString().replace("-", "") + "a".repeat(32));
+        root.update(
+                """
+                INSERT INTO approval_request (
+                    id, tenant_id, community_id, action_type, target_type, target_id,
+                    target_summary, target_version, risk_level, requires_role003,
+                    requester_id, requester_name, reason, created_at, updated_at, expires_at
+                ) VALUES (?, ?, ?, 'WORK_ORDER_ASSIGNMENT', 'workOrder', ?, 'snapshot', 0,
+                    'L2', false, ?, '发起人', '测试审批', NOW(), NOW(), NOW() + interval '1 day')
+                """,
+                UUID.randomUUID(),
+                TENANT,
+                COMMUNITY,
+                UUID.randomUUID(),
+                manager.id());
+        var dashboardTurn = start(manager, "今天运营看板");
+        @SuppressWarnings("unchecked")
+        var dashboard =
+                (Map<String, Object>)
+                        tools.read(
+                                        StaffToolCatalog.DASHBOARD,
+                                        "agent-runtime",
+                                        envelope(
+                                                manager,
+                                                dashboardTurn,
+                                                Map.of("includeActivity", true)))
+                                .getBody()
+                                .data();
+        var summary =
+                json.readTree(
+                        web.perform(get("/api/v1/dashboard/summary").with(manager.auth()))
+                                .andExpect(status().isOk())
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsByteArray());
+        @SuppressWarnings("unchecked")
+        var metrics = (Map<String, Object>) dashboard.get("metrics");
+        assertEquals(
+                summary.path("pendingWorkItems").isNull() ? null : summary.path("pendingWorkItems").asLong(),
+                nullableLong(metrics.get("pendingWorkItems")));
+        assertEquals(
+                summary.path("overdueWorkOrders").isNull() ? null : summary.path("overdueWorkOrders").asLong(),
+                nullableLong(metrics.get("overdueWorkOrders")));
+        assertEquals(
+                summary.path("pendingApprovals").isNull() ? null : summary.path("pendingApprovals").asLong(),
+                nullableLong(metrics.get("pendingApprovals")));
+        assertTrue(((Number) metrics.get("pendingApprovals")).longValue() > 0);
+        assertEquals(
+                summary.path("activeDisputes").isNull() ? null : summary.path("activeDisputes").asLong(),
+                nullableLong(metrics.get("activeDisputes")));
+        var summaryArrears = summary.path("arrearsSummary");
+        assertEquals(
+                summaryArrears.isMissingNode() || summaryArrears.isNull()
+                        ? null : summaryArrears.path("count").asLong(),
+                nullableLong(metrics.get("arrearsBillCount")));
+        assertEquals(
+                summaryArrears.isMissingNode() || summaryArrears.isNull()
+                        ? null : summaryArrears.path("amount").asText(),
+                metrics.get("arrearsAmount"));
+        assertFalse(json.writeValueAsString(dashboard).contains("pausedAgents"));
+        assertFalse(json.writeValueAsString(dashboard).contains("unavailableMetrics"));
+        var operations =
+                json.readTree(
+                        web.perform(get("/api/v1/dashboard/operations").with(manager.auth()))
+                                .andExpect(status().isOk())
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsByteArray());
+        assertEquals(operations.path("health").asString(), dashboard.get("health"));
+        assertEquals(
+                operations.path("activity").path("status").asString().equals("AVAILABLE"),
+                dashboard.get("activityAvailable"));
+        var pageActivityTypes =
+                java.util.stream.StreamSupport.stream(
+                                operations.path("activity").path("items").spliterator(), false)
+                        .map(item -> item.path("type").asString())
+                        .limit(10)
+                        .toList();
+        @SuppressWarnings("unchecked")
+        var toolActivityTypes =
+                ((List<Map<String, Object>>) dashboard.get("activity"))
+                        .stream().map(item -> (String) item.get("type")).toList();
+        assertEquals(pageActivityTypes, toolActivityTypes);
+        assertTrue(pageActivityTypes.contains("STAFF_CONVERSATION_CREATED"));
+
+        @SuppressWarnings("unchecked")
+        var knowledge =
+                (Map<String, Object>)
+                        tools.read(
+                                        StaffToolCatalog.KNOWLEDGE,
+                                        "agent-runtime",
+                                        envelope(manager, dashboardTurn, 2, Map.of("keyword", "装修")))
+                                .getBody()
+                                .data();
+        assertEquals(
+                ((List<?>) knowledge.get("items")).size(),
+                ((Number) knowledge.get("total")).intValue());
+        String knowledgeJson = json.writeValueAsString(knowledge);
+        for (String forbidden : new String[] {"content", "publishedBy", "version"}) {
+            assertFalse(knowledgeJson.contains(forbidden));
+        }
+        @SuppressWarnings("unchecked")
+        var knowledgeItems = (List<Map<String, Object>>) knowledge.get("items");
+        assertFalse(knowledgeItems.isEmpty());
+        assertEquals(
+                Set.of("articleId", "title", "snippet", "category"),
+                knowledgeItems.get(0).keySet());
+        assertTrue(knowledgeItems.stream()
+                .anyMatch(item -> publishedArticle.toString().equals(String.valueOf(item.get("articleId")))));
+        assertFalse(knowledgeItems.stream()
+                .anyMatch(item -> draftArticle.toString().equals(String.valueOf(item.get("articleId")))));
+        var denied =
+                assertThrows(
+                        BusinessException.class,
+                        () ->
+                                tools.read(
+                                        StaffToolCatalog.KNOWLEDGE,
+                                        "agent-runtime",
+                                        envelope(finance, billTurn, 4, Map.of("keyword", "装修"))));
+        assertEquals(403, denied.getStatus().value());
+    }
+
+    @Test
+    void multiRoleManagerDashboardCountsApprovalUnionLikeThePage() throws Exception {
+        var manager = loginRoles("ROLE-001", "ROLE-003");
+        for (boolean finance : new boolean[] {false, true}) {
+            root.update(
+                    """
+                    INSERT INTO approval_request (
+                        id, tenant_id, community_id, action_type, target_type, target_id,
+                        target_summary, target_version, risk_level, requires_role003,
+                        requester_id, requester_name, reason, created_at, updated_at, expires_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, 'snapshot', 0,
+                        'L2', ?, ?, '发起人', '多角色测试审批', NOW(), NOW(),
+                        NOW() + interval '1 day')
+                    """,
+                    UUID.randomUUID(),
+                    TENANT,
+                    COMMUNITY,
+                    finance ? "CHARGE_STANDARD_ADJUSTMENT" : "WORK_ORDER_ASSIGNMENT",
+                    finance ? "chargeStandard" : "workOrder",
+                    UUID.randomUUID(),
+                    finance,
+                    manager.id());
+        }
+        var turn = start(manager, "今天运营看板");
+        @SuppressWarnings("unchecked")
+        var dashboard =
+                (Map<String, Object>)
+                        tools.read(
+                                        StaffToolCatalog.DASHBOARD,
+                                        "agent-runtime",
+                                        envelope(manager, turn, 1, Map.of()))
+                                .getBody()
+                                .data();
+        @SuppressWarnings("unchecked")
+        var metrics = (Map<String, Object>) dashboard.get("metrics");
+        var summary =
+                json.readTree(
+                        web.perform(get("/api/v1/dashboard/summary").with(manager.auth()))
+                                .andExpect(status().isOk())
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsByteArray());
+        assertEquals(
+                summary.path("pendingApprovals").asLong(),
+                ((Number) metrics.get("pendingApprovals")).longValue());
+        assertTrue(((Number) metrics.get("pendingApprovals")).longValue() >= 2);
+    }
+
+    private static Long nullableLong(Object value) {
+        return value instanceof Number number ? number.longValue() : null;
     }
 
     @Test

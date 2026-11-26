@@ -26,10 +26,15 @@ class StaffToolCatalogTest {
                 List.of(
                         StaffToolCatalog.UNPAID,
                         StaffToolCatalog.RECEIPTS,
+                        StaffToolCatalog.BILLS,
+                        StaffToolCatalog.ARREARS,
+                        StaffToolCatalog.CHARGE_STANDARD,
                         StaffToolCatalog.TASKS,
                         StaffToolCatalog.AUDIT,
                         StaffToolCatalog.APPROVAL,
                         StaffToolCatalog.AUDIT_EXCEPTION,
+                        StaffToolCatalog.DASHBOARD,
+                        StaffToolCatalog.KNOWLEDGE,
                         StaffToolCatalog.WORK_ORDER,
                         StaffToolCatalog.CONVERSATION),
                 c.toolIds("ROLE-001"));
@@ -37,6 +42,9 @@ class StaffToolCatalogTest {
                 List.of(
                         StaffToolCatalog.UNPAID,
                         StaffToolCatalog.RECEIPTS,
+                        StaffToolCatalog.BILLS,
+                        StaffToolCatalog.ARREARS,
+                        StaffToolCatalog.CHARGE_STANDARD,
                         StaffToolCatalog.TASKS,
                         StaffToolCatalog.APPROVAL),
                 c.toolIds("ROLE-003"));
@@ -47,6 +55,9 @@ class StaffToolCatalogTest {
                 List.of(
                         StaffToolCatalog.UNPAID,
                         StaffToolCatalog.RECEIPTS,
+                        StaffToolCatalog.BILLS,
+                        StaffToolCatalog.ARREARS,
+                        StaffToolCatalog.CHARGE_STANDARD,
                         StaffToolCatalog.TASKS,
                         StaffToolCatalog.APPROVAL,
                         StaffToolCatalog.WORK_ORDER,
@@ -90,18 +101,32 @@ class StaffToolCatalogTest {
     void v4CatalogueRegistersOpsAndStaffReadToolsAndRejectsWrongRolesOrArguments() throws Exception {
         var c = new StaffToolCatalog("");
         assertTrue(c.available());
-        assertEquals("staff-query-tools-v4", c.version());
+        assertEquals("staff-query-tools-v6", c.version());
         assertTrue(c.permits("ROLE-001", StaffToolCatalog.AUDIT));
         assertTrue(c.permits("ROLE-001", StaffToolCatalog.APPROVAL));
         assertTrue(c.permits("ROLE-001", StaffToolCatalog.AUDIT_EXCEPTION));
+        assertTrue(c.permits("ROLE-001", StaffToolCatalog.BILLS));
+        assertTrue(c.permits("ROLE-001", StaffToolCatalog.ARREARS));
+        assertTrue(c.permits("ROLE-001", StaffToolCatalog.CHARGE_STANDARD));
+        assertTrue(c.permits("ROLE-001", StaffToolCatalog.DASHBOARD));
+        assertTrue(c.permits("ROLE-001", StaffToolCatalog.KNOWLEDGE));
         assertTrue(c.permits("ROLE-001", StaffToolCatalog.WORK_ORDER));
         assertTrue(c.permits("ROLE-001", StaffToolCatalog.CONVERSATION));
         assertTrue(c.permits("ROLE-003", StaffToolCatalog.APPROVAL));
+        assertTrue(c.permits("ROLE-003", StaffToolCatalog.BILLS));
+        assertTrue(c.permits("ROLE-003", StaffToolCatalog.ARREARS));
+        assertTrue(c.permits("ROLE-003", StaffToolCatalog.CHARGE_STANDARD));
         assertFalse(c.permits("ROLE-003", StaffToolCatalog.AUDIT));
         assertFalse(c.permits("ROLE-003", StaffToolCatalog.AUDIT_EXCEPTION));
+        assertFalse(c.permits("ROLE-003", StaffToolCatalog.DASHBOARD));
+        assertFalse(c.permits("ROLE-003", StaffToolCatalog.KNOWLEDGE));
         assertFalse(c.permits("ROLE-003", StaffToolCatalog.WORK_ORDER));
         assertFalse(c.permits("ROLE-003", StaffToolCatalog.CONVERSATION));
         assertFalse(c.permits("ROLE-002", StaffToolCatalog.AUDIT));
+        assertFalse(c.permits("ROLE-002", StaffToolCatalog.BILLS));
+        assertFalse(c.permits("ROLE-002", StaffToolCatalog.KNOWLEDGE));
+        assertTrue(c.readableDigests().contains(StaffToolCatalog.V5_DIGEST));
+        assertTrue(c.readableDigests().contains(StaffToolCatalog.V4_DIGEST));
         assertTrue(c.readableDigests().contains(StaffToolCatalog.V3_DIGEST));
         assertTrue(c.readableDigests().contains(StaffToolCatalog.V2_DIGEST));
         assertTrue(c.readableDigests().contains(StaffToolCatalog.V1_DIGEST));
@@ -136,6 +161,28 @@ class StaffToolCatalogTest {
                 json.readTree(
                         "{\"statDate\":\"2026-11-24\",\"status\":\"OPEN\","
                                 + "\"controlState\":\"AGENT_ACTIVE\"}"));
+        c.validate(
+                "ROLE-003",
+                StaffToolCatalog.BILLS,
+                json.readTree(
+                        "{\"feeType\":\"PROPERTY_FEE\",\"status\":\"CONFIRMED_UNPAID\","
+                                + "\"periodStart\":\"2026-11-01\",\"periodEnd\":\"2026-11-30\"}"));
+        c.validate(
+                "ROLE-003",
+                StaffToolCatalog.ARREARS,
+                json.readTree("{\"feeType\":\"PROPERTY_FEE\"}"));
+        c.validate(
+                "ROLE-001",
+                StaffToolCatalog.CHARGE_STANDARD,
+                json.readTree("{\"status\":\"ACTIVE\",\"includeHistory\":true}"));
+        c.validate(
+                "ROLE-001",
+                StaffToolCatalog.DASHBOARD,
+                json.readTree("{\"includeActivity\":false}"));
+        c.validate(
+                "ROLE-001",
+                StaffToolCatalog.KNOWLEDGE,
+                json.readTree("{\"keyword\":\"装修押金\",\"limit\":5}"));
         assertThrows(
                 BusinessException.class,
                 () -> c.validate("ROLE-003", StaffToolCatalog.WORK_ORDER, json.createObjectNode()));
@@ -188,6 +235,70 @@ class StaffToolCatalogTest {
                                 "ROLE-003",
                                 StaffToolCatalog.APPROVAL,
                                 json.readTree("{\"view\":\"all\"}")));
+        // 财务明细：越角色、未声明字段、非法枚举
+        assertThrows(
+                BusinessException.class,
+                () -> c.validate("ROLE-002", StaffToolCatalog.BILLS, json.createObjectNode()));
+        assertThrows(
+                BusinessException.class,
+                () ->
+                        c.validate(
+                                "ROLE-003",
+                                StaffToolCatalog.BILLS,
+                                json.readTree("{\"unitId\":\"b3d4c0f8-6e2a-4a4f-a4b8-3d5d8b8f7f18\"}")));
+        assertThrows(
+                BusinessException.class,
+                () ->
+                        c.validate(
+                                "ROLE-003",
+                                StaffToolCatalog.BILLS,
+                                json.readTree("{\"status\":\"DRAFT_PREVIEW\"}")));
+        assertThrows(
+                BusinessException.class,
+                () ->
+                        c.validate(
+                                "ROLE-003",
+                                StaffToolCatalog.ARREARS,
+                                json.readTree("{\"unitId\":\"x\"}")));
+        assertThrows(
+                BusinessException.class,
+                () ->
+                        c.validate(
+                                "ROLE-001",
+                                StaffToolCatalog.CHARGE_STANDARD,
+                                json.readTree("{\"includeHistory\":\"yes\"}")));
+        // 看板与知识：仅 ROLE-001、布尔与长度/范围
+        assertThrows(
+                BusinessException.class,
+                () -> c.validate("ROLE-003", StaffToolCatalog.DASHBOARD, json.createObjectNode()));
+        assertThrows(
+                BusinessException.class,
+                () ->
+                        c.validate(
+                                "ROLE-001",
+                                StaffToolCatalog.DASHBOARD,
+                                json.readTree("{\"includeActivity\":\"true\"}")));
+        assertThrows(
+                BusinessException.class,
+                () ->
+                        c.validate(
+                                "ROLE-002",
+                                StaffToolCatalog.KNOWLEDGE,
+                                json.readTree("{\"keyword\":\"制度\"}")));
+        assertThrows(
+                BusinessException.class,
+                () ->
+                        c.validate(
+                                "ROLE-001",
+                                StaffToolCatalog.KNOWLEDGE,
+                                json.readTree("{\"keyword\":\"\",\"limit\":5}")));
+        assertThrows(
+                BusinessException.class,
+                () ->
+                        c.validate(
+                                "ROLE-001",
+                                StaffToolCatalog.KNOWLEDGE,
+                                json.readTree("{\"keyword\":\"制度\",\"limit\":11}")));
         // 未注册写工具 ID 恒拒
         assertThrows(
                 BusinessException.class,

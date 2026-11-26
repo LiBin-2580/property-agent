@@ -532,6 +532,9 @@ def test_multi_role_union_exposes_both_roles_tools():
     assert ids == [
         "fin.bills.unpaid_query",
         "fin.bills.collection_summary",
+        "fin.bills.query",
+        "fin.arrears.query",
+        "fin.charge_standard.query",
         "fin.collection.tasks",
         "ops.approval.query",
         "wo.work_order.overview",

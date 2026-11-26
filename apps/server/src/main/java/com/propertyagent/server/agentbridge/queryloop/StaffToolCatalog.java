@@ -25,15 +25,34 @@ public class StaffToolCatalog {
     private static final Logger LOG = LoggerFactory.getLogger(StaffToolCatalog.class);
     public static final String UNPAID = "fin.bills.unpaid_query";
     public static final String RECEIPTS = "fin.bills.collection_summary";
+    public static final String BILLS = "fin.bills.query";
+    public static final String ARREARS = "fin.arrears.query";
+    public static final String CHARGE_STANDARD = "fin.charge_standard.query";
     public static final String TASKS = "fin.collection.tasks";
     public static final String AUDIT = "ops.audit.query";
     public static final String APPROVAL = "ops.approval.query";
     public static final String AUDIT_EXCEPTION = "ops.audit_exception.query";
+    public static final String DASHBOARD = "ops.dashboard.overview";
+    public static final String KNOWLEDGE = "kb.article.search";
     public static final String WORK_ORDER = "wo.work_order.overview";
     public static final String CONVERSATION = "cs.conversation.overview";
     private static final Set<String> KNOWN =
-            Set.of(UNPAID, RECEIPTS, TASKS, AUDIT, APPROVAL, AUDIT_EXCEPTION, WORK_ORDER, CONVERSATION);
+            Set.of(
+                    UNPAID,
+                    RECEIPTS,
+                    BILLS,
+                    ARREARS,
+                    CHARGE_STANDARD,
+                    TASKS,
+                    AUDIT,
+                    APPROVAL,
+                    AUDIT_EXCEPTION,
+                    DASHBOARD,
+                    KNOWLEDGE,
+                    WORK_ORDER,
+                    CONVERSATION);
     private static final String RESOURCE = "staff_tool_catalog.json";
+    public static final String VERSION = "staff-query-tools-v6";
     private static final JsonMapper JSON =
             JsonMapper.builder()
                     .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
@@ -61,7 +80,7 @@ public class StaffToolCatalog {
             }
             JsonNode trusted = original.root(), doc = selected.root();
             if (!fields(doc).equals(Set.of("version", "maxToolSteps", "tools"))
-                    || !"staff-query-tools-v4".equals(doc.path("version").textValue())
+                    || !VERSION.equals(doc.path("version").textValue())
                     || !integer(doc.path("maxToolSteps"), 1, 6)
                     || !doc.path("tools").isArray()) throw new IOException();
             Map<String, JsonNode> knownShapes = new HashMap<>();
@@ -124,6 +143,10 @@ public class StaffToolCatalog {
     private static final String INSTANT_PATTERN =
             "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]{1,9})?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$";
     private static final String DATE_PATTERN = "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$";
+    private static final Set<String> FEE_TYPES = Set.of("PROPERTY_FEE", "PARKING_FEE");
+    private static final Set<String> BILL_STATUSES =
+            Set.of("CONFIRMED_UNPAID", "PARTIALLY_PAID", "PAID", "CANCELLED");
+    private static final Set<String> STANDARD_STATUSES = Set.of("ACTIVE", "DISABLED");
     private static final Set<String> AUDIT_DOMAINS =
             Set.of(
                     "IDENTITY",
@@ -170,10 +193,15 @@ public class StaffToolCatalog {
                 switch (id) {
                     case UNPAID -> Set.of("period", "minArrearsDays");
                     case RECEIPTS -> Set.of("period");
+                    case BILLS -> Set.of("feeType", "status", "periodStart", "periodEnd");
+                    case ARREARS -> Set.of("feeType");
+                    case CHARGE_STANDARD -> Set.of("feeType", "status", "includeHistory");
                     case TASKS -> Set.of("billNos", "status");
                     case AUDIT -> Set.of("from", "to", "businessDomain", "result");
                     case APPROVAL -> Set.of("view", "status", "createdFrom", "createdTo");
                     case AUDIT_EXCEPTION -> Set.of("status", "assignment");
+                    case DASHBOARD -> Set.of("includeActivity");
+                    case KNOWLEDGE -> Set.of("keyword", "limit");
                     case WORK_ORDER -> Set.of("status", "riskLevel");
                     case CONVERSATION -> Set.of("statDate", "status", "controlState");
                     default -> Set.<String>of();
@@ -187,7 +215,13 @@ public class StaffToolCatalog {
         for (var key : schema.get("required"))
             if (!key.isTextual() || !allowed.contains(key.asText()) || !required.add(key.asText()))
                 return false;
-        if (!required.equals(RECEIPTS.equals(id) ? Set.of("period") : Set.of())) return false;
+        Set<String> expectedRequired =
+                switch (id) {
+                    case RECEIPTS -> Set.of("period");
+                    case KNOWLEDGE -> Set.of("keyword");
+                    default -> Set.of();
+                };
+        if (!required.equals(expectedRequired)) return false;
         var props = schema.get("properties");
         if (props.has("period")
                 && (!"string".equals(props.path("period").path("type").textValue())
@@ -261,7 +295,58 @@ public class StaffToolCatalog {
                     props, "controlState", CONVERSATION_CONTROL_STATES, Set.of("type", "enum")))
                 return false;
         }
+        if (id.equals(BILLS)) {
+            if (!stringEnum(props, "feeType", FEE_TYPES, Set.of("type", "enum"))) return false;
+            if (!stringEnum(props, "status", BILL_STATUSES, Set.of("type", "enum"))) return false;
+            for (String field : new String[] {"periodStart", "periodEnd"})
+                if (!stringPattern(props, field, DATE_PATTERN, Set.of("type", "pattern")))
+                    return false;
+        }
+        if (id.equals(ARREARS)) {
+            if (!stringEnum(props, "feeType", FEE_TYPES, Set.of("type", "enum"))) return false;
+        }
+        if (id.equals(CHARGE_STANDARD)) {
+            if (!stringEnum(props, "feeType", FEE_TYPES, Set.of("type", "enum"))) return false;
+            if (!stringEnum(props, "status", STANDARD_STATUSES, Set.of("type", "enum")))
+                return false;
+            if (!booleanField(props, "includeHistory")) return false;
+        }
+        if (id.equals(DASHBOARD)) {
+            if (!booleanField(props, "includeActivity")) return false;
+        }
+        if (id.equals(KNOWLEDGE)) {
+            if (!stringLength(props, "keyword", 1, 50)) return false;
+            if (!integerRange(props, "limit", 1, 10)) return false;
+        }
         return true;
+    }
+
+    private static boolean booleanField(JsonNode props, String field) {
+        var node = props.get(field);
+        return node != null
+                && node.isObject()
+                && fields(node).equals(Set.of("type"))
+                && "boolean".equals(node.path("type").textValue());
+    }
+
+    private static boolean stringLength(JsonNode props, String field, int min, int max) {
+        var node = props.get(field);
+        return node != null
+                && node.isObject()
+                && fields(node).equals(Set.of("type", "minLength", "maxLength"))
+                && "string".equals(node.path("type").textValue())
+                && integer(node.get("minLength"), min, min)
+                && integer(node.get("maxLength"), max, max);
+    }
+
+    private static boolean integerRange(JsonNode props, String field, int min, int max) {
+        var node = props.get(field);
+        return node != null
+                && node.isObject()
+                && fields(node).equals(Set.of("type", "minimum", "maximum"))
+                && "integer".equals(node.path("type").textValue())
+                && integer(node.get("minimum"), min, min)
+                && integer(node.get("maximum"), max, max);
     }
 
     private static boolean stringPattern(
@@ -302,15 +387,22 @@ public class StaffToolCatalog {
     }
 
     public String version() {
-        return "staff-query-tools-v4";
+        return VERSION;
     }
 
+    /** T09-only intermediate catalog (11 tools); kept for builds that ran before T10 landed. */
+    public static final String V5_DIGEST =
+            "de3aa95d47a1baf725a1c010d309b7a0e09d82c70f0f7f4fcde2e784719ffa14";
+    public static final String V4_DIGEST =
+            "f294004e6c55efd115c1dddab22f3d7e269f2de9094b750225660dbf2d109096";
     public static final String V3_DIGEST =
             "dc849bc04f891700ce8e9d05715e609cdc3b1f286a1617358d40a8c21cd01525";
     public static final String V2_DIGEST =
             "fc40d6174e9ab7ca31595006c44cf3bcfa2c7477e06639b352c0bdf86a9357ad";
     public static final String V1_DIGEST =
             "2e9a862fa7521a06c9e1fb102c3513c68f6e8bb8966da5a59a2dc79f89961d59";
+    private static final List<String> KNOWN_DIGESTS =
+            List.of(V5_DIGEST, V4_DIGEST, V3_DIGEST, V2_DIGEST, V1_DIGEST);
 
     public String digest() {
         return digest;
@@ -318,12 +410,17 @@ public class StaffToolCatalog {
 
     public List<String> readableDigests() {
         if (digest == null || digest.isBlank()) {
-            return List.of(V3_DIGEST, V2_DIGEST, V1_DIGEST);
+            return KNOWN_DIGESTS;
         }
         if (V1_DIGEST.equals(digest)) return List.of(V1_DIGEST);
         if (V2_DIGEST.equals(digest)) return List.of(V2_DIGEST, V1_DIGEST);
         if (V3_DIGEST.equals(digest)) return List.of(V3_DIGEST, V2_DIGEST, V1_DIGEST);
-        return List.of(digest, V3_DIGEST, V2_DIGEST, V1_DIGEST);
+        if (V4_DIGEST.equals(digest))
+            return List.of(V4_DIGEST, V3_DIGEST, V2_DIGEST, V1_DIGEST);
+        if (V5_DIGEST.equals(digest))
+            return List.of(V5_DIGEST, V4_DIGEST, V3_DIGEST, V2_DIGEST, V1_DIGEST);
+        return List.of(
+                digest, V5_DIGEST, V4_DIGEST, V3_DIGEST, V2_DIGEST, V1_DIGEST);
     }
 
     public int maxToolSteps() {
@@ -408,6 +505,7 @@ public class StaffToolCatalog {
                         && length >= shape.path("minLength").asInt(0)
                         && length <= shape.path("maxLength").asInt(Integer.MAX_VALUE);
             }
+            case "boolean" -> v.isBoolean();
             case "array" -> {
                 if (!v.isArray()
                         || v.size() < shape.get("minItems").intValue()

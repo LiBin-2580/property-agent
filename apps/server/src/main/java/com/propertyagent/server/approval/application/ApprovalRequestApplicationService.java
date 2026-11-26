@@ -285,19 +285,28 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
     @Transactional(readOnly = true, propagation = Propagation.NESTED)
     public long countVisiblePending() {
         TenantContext c = context();
+        return countVisiblePending(currentRoles(), c.operatorId());
+    }
+
+    /** 供内部看板工具显式传入角色与操作者，不依赖 SecurityContext。 */
+    @Transactional(readOnly = true, propagation = Propagation.NESTED)
+    public long countVisiblePending(Set<String> roles, UUID operatorId) {
+        TenantContext c = context();
         activate(c.tenantId(), c.communityId());
-        ApprovalVisibilityScope visibleScope = visibleScope(c);
+        ApprovalVisibilityScope visibleScope = visibleScope(roles, operatorId);
         if (visibleScope.conditions().isEmpty()) return 0;
         return repository.count(new ApprovalRequestRepository.ReadFilter(c.tenantId(), c.communityId(), "PENDING",
                 null, null, null, visibleScope.conditions(), visibleScope.parameters()));
     }
 
     boolean hasVisiblePendingScope() {
-        return !visibleScope(context()).conditions().isEmpty();
+        return hasVisiblePendingScope(currentRoles(), context().operatorId());
     }
 
-    private ApprovalVisibilityScope visibleScope(TenantContext context) {
-        return visibleScope(currentRoles(), context.operatorId());
+    /** 供内部看板工具显式传入角色与操作者，不依赖 SecurityContext。 */
+    boolean hasVisiblePendingScope(Set<String> roles, UUID operatorId) {
+        context();
+        return !visibleScope(roles, operatorId).conditions().isEmpty();
     }
 
     private ApprovalVisibilityScope visibleScope(Set<String> roles, UUID operatorId) {

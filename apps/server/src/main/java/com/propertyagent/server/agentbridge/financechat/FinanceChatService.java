@@ -1130,6 +1130,12 @@ public class FinanceChatService {
             return filters.period() + " 未缴物业费";
         if (steps.stream().anyMatch(s -> StaffToolCatalog.RECEIPTS.equals(s.toolId()) && "OK".equals(s.status())))
             return "物业费收款查询";
+        if (steps.stream().anyMatch(s -> StaffToolCatalog.BILLS.equals(s.toolId()) && "OK".equals(s.status())))
+            return "账单明细查询";
+        if (steps.stream().anyMatch(s -> StaffToolCatalog.ARREARS.equals(s.toolId()) && "OK".equals(s.status())))
+            return "欠费概况查询";
+        if (steps.stream().anyMatch(s -> StaffToolCatalog.CHARGE_STANDARD.equals(s.toolId()) && "OK".equals(s.status())))
+            return "收费标准查询";
         if (steps.stream().anyMatch(s -> StaffToolCatalog.TASKS.equals(s.toolId()) && "OK".equals(s.status())))
             return "催缴任务查询";
         if (steps.stream().anyMatch(s -> StaffToolCatalog.AUDIT.equals(s.toolId()) && "OK".equals(s.status())))
@@ -1138,6 +1144,10 @@ public class FinanceChatService {
             return "审批概况查询";
         if (steps.stream().anyMatch(s -> StaffToolCatalog.AUDIT_EXCEPTION.equals(s.toolId()) && "OK".equals(s.status())))
             return "审计异常处置查询";
+        if (steps.stream().anyMatch(s -> StaffToolCatalog.DASHBOARD.equals(s.toolId()) && "OK".equals(s.status())))
+            return "运营看板查询";
+        if (steps.stream().anyMatch(s -> StaffToolCatalog.KNOWLEDGE.equals(s.toolId()) && "OK".equals(s.status())))
+            return "制度知识检索";
         if (steps.stream().anyMatch(s -> StaffToolCatalog.WORK_ORDER.equals(s.toolId()) && "OK".equals(s.status())))
             return "工单概况查询";
         if (steps.stream().anyMatch(s -> StaffToolCatalog.CONVERSATION.equals(s.toolId()) && "OK".equals(s.status())))

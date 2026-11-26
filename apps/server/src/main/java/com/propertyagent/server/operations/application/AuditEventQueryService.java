@@ -223,7 +223,12 @@ public class AuditEventQueryService implements StaffAuditQueryPort {
     }
 
     List<DashboardActivityRow> listDashboardActivity(TenantContext context, Instant from, Instant asOf) {
-        Set<String> roles = getRoles();
+        return listDashboardActivity(context, getRoles(), from, asOf);
+    }
+
+    /** 供内部看板工具显式传入角色，不依赖 SecurityContext。 */
+    List<DashboardActivityRow> listDashboardActivity(
+            TenantContext context, Set<String> roles, Instant from, Instant asOf) {
         var predicates = buildDomainPredicates(
                 roles.contains("ROLE-001"), roles, null, context.operatorId(), Set.of());
         return auditEventRepository.selectDashboardActivity(

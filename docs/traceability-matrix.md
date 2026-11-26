@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.71
+version: 1.1.72
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -272,6 +272,8 @@ T05 FR-AGT-012 / AGENT-005 / AC-061 → 目录 `staff-query-tools-v2` 新增 `op
 T06 FR-AGT-013 / AGENT-005 / AC-062 → 目录 `staff-query-tools-v3` 新增 `ops.audit_exception.query`，内部端点 `readStaffLoopAuditException`；新增 `StaffAuditExceptionQueryPort` 显式 roles/operatorId，复用 `AuditExceptionCaseServiceImpl` 与既有 Mapper SQL（`excludeSecurity` 条件），排除 SECURITY 源事件。测试映射 TEST-AGT-007（Python test_query_loop_ops_exception）、TEST-AGT-008（Java StaffToolCatalogTest/StaffFinanceToolControllerTest/FinanceChatIntegrationTest 真实库等价）。
 T08 FR-AGT-014 / AGENT-005 / AC-063 → 目录 `staff-query-tools-v4` 新增 `wo.work_order.overview`、`cs.conversation.overview`（ROLE-001/002），内部端点 `readStaffLoopWorkOrderOverview`/`readStaffLoopConversationOverview`；新增 `StaffWorkOrderQueryPort`/`StaffConversationStatsPort`，复用 `WorkOrderApplicationService`/`ConversationApplicationService` 白名单投影；Migration V48 `loop_roles` 与 `LoopTurnAuthority`/`StaffQueryHistory`/Runtime `TurnInput.roles` 实现多角色并集。测试映射 TEST-AGT-009（Python 多角色并集/工单步骤）、TEST-AGT-010（Java 目录/控制器/真实库 integration）、TEST-WEB-AGT（Playwright 客服工单/会话能力）。
 
+T09 FR-AGT-015 / AGENT-005 / AC-064 → 目录 `staff-query-tools-v5`（T10 同批最终 v6）新增 `fin.bills.query`、`fin.arrears.query`、`fin.charge_standard.query`（ROLE-001/003），内部端点 `readStaffLoopBills`/`readStaffLoopArrears`/`readStaffLoopChargeStandards`；新增 `StaffBillingQueryPort` 显式 roles/operatorId，复用 `BillingApplicationService.listBills/listArrears/listChargeStandards` 与 `ChargeStandardAdjustmentService.listHistory`，固定 20 条、账期成对 ≤31 天、历史前 10 标准。测试映射 TEST-AGT-011（Python test_query_loop_p3_p4/test_p3_p4_eval）、TEST-AGT-012（Java StaffToolCatalogTest/StaffFinanceToolControllerTest/FinanceChatIntegrationTest 真实库等价）。
+T10 FR-AGT-016 / AGENT-005 / AC-065 → 目录 `staff-query-tools-v6` 新增 `ops.dashboard.overview`、`kb.article.search`（仅 ROLE-001），内部端点 `readStaffLoopDashboardOverview`/`readStaffLoopKnowledgeSearch`；新增 `StaffDashboardQueryPort`，`DashboardQueryService`/`DashboardOperationsService` 增加显式 roles 重载，知识复用 `KnowledgeSearchService.searchPublished`；看板 null 指标不补 0，知识仅 PUBLISHED 摘要。测试映射 TEST-AGT-013（Python test_query_loop_p3_p4/test_p3_p4_eval）、TEST-AGT-014（Java 目录/控制器/真实库 integration）。
 历史 T03 工作对话 → submitStaffFinanceChatTurn、getStaffFinanceChatContext、getStaffFinanceChatTurn、findStaffFinanceChatReceipt、interpretStaffFinanceChat；验收由 FinanceChat HTTP 测试、BillingArrearsStatsIntegrationTest、test_staff_finance_intent.py 及 p017-finance-chat.spec.ts 覆盖。
 
 制度对照 → listKnowledgeComparisonOptions / comparePublishedKnowledgeArticles。受理响应丢失 → findAssistantModelTurnReceipt / findDispatchAdviceReceipt，仅本人读原回执。错误代价与工具选择按 tests/agent_eval 中两项任务分别验证。
@@ -365,6 +367,7 @@ T04.1 三期沿用 FR-AGT-011 和 AGENT-005。`renameStaffFinanceChatConversatio
 - 2026-11-24：v1.1.69，按独立实施审查修正 T05 测试映射口径——Playwright 仅覆盖审计正向，审批与写动作拒绝由 Python/Java 测试覆盖，并补真实 PostgreSQL 集成测试。
 - 2026-11-24：v1.1.70，P017-T06 新增 FR-AGT-013/AC-062 映射到 ops.audit_exception.query、内部端点与测试。
 - 2026-11-25：v1.1.71，P017-T08 新增 FR-AGT-014/AC-063 映射到工单/会话只读工具、V48 `loop_roles` 并集与测试。
+- 2026-11-25：v1.1.72，P017-T09/T10 新增 FR-AGT-015/016、AC-064/065 映射到财务明细、看板与制度检索只读工具及测试。
 
 ## P016 B05 14.b 增量追踪（2026-10-13）
 

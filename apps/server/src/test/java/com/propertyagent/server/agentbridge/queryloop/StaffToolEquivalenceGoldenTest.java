@@ -5,11 +5,14 @@ import static org.mockito.Mockito.*;
 
 import com.propertyagent.server.agentbridge.toolapi.StaffFinanceToolController;
 import com.propertyagent.server.approval.api.StaffApprovalQueryPort;
+import com.propertyagent.server.billing.api.StaffBillingQueryPort;
 import com.propertyagent.server.billing.api.StaffLoopBillingQuery;
 import com.propertyagent.server.collection.api.StaffCollectionTaskQuery;
 import com.propertyagent.server.customerservice.api.StaffConversationStatsPort;
+import com.propertyagent.server.knowledge.api.KnowledgeSearchService;
 import com.propertyagent.server.operations.api.StaffAuditExceptionQueryPort;
 import com.propertyagent.server.operations.api.StaffAuditQueryPort;
+import com.propertyagent.server.operations.api.StaffDashboardQueryPort;
 import com.propertyagent.server.workorder.api.StaffWorkOrderQueryPort;
 import com.propertyagent.server.shared.BusinessException;
 
@@ -40,6 +43,9 @@ class StaffToolEquivalenceGoldenTest {
     final StaffAuditQueryPort auditPort = mock(StaffAuditQueryPort.class);
     final StaffApprovalQueryPort approvalPort = mock(StaffApprovalQueryPort.class);
     final StaffAuditExceptionQueryPort auditExceptionPort = mock(StaffAuditExceptionQueryPort.class);
+    final StaffBillingQueryPort billingDetailPort = mock(StaffBillingQueryPort.class);
+    final StaffDashboardQueryPort dashboardPort = mock(StaffDashboardQueryPort.class);
+    final KnowledgeSearchService knowledgeService = mock(KnowledgeSearchService.class);
     final StaffWorkOrderQueryPort workOrderPort = mock(StaffWorkOrderQueryPort.class);
     final StaffConversationStatsPort conversationPort = mock(StaffConversationStatsPort.class);
     final StaffLoopBillingQuery billing = mock(StaffLoopBillingQuery.class);
@@ -71,6 +77,9 @@ class StaffToolEquivalenceGoldenTest {
                 auditPort,
                 approvalPort,
                 auditExceptionPort,
+                billingDetailPort,
+                dashboardPort,
+                knowledgeService,
                 workOrderPort,
                 conversationPort,
                 manager,

@@ -6,12 +6,15 @@ import static org.mockito.Mockito.*;
 import com.propertyagent.server.agentbridge.financechat.FinanceChatService;
 import com.propertyagent.server.agentbridge.toolapi.StaffFinanceToolController;
 import com.propertyagent.server.approval.api.StaffApprovalQueryPort;
+import com.propertyagent.server.billing.api.StaffBillingQueryPort;
 import com.propertyagent.server.billing.api.StaffLoopBillingQuery;
 import com.propertyagent.server.billing.api.StaffUnpaidQuery;
 import com.propertyagent.server.collection.api.StaffCollectionTaskQuery;
 import com.propertyagent.server.customerservice.api.StaffConversationStatsPort;
+import com.propertyagent.server.knowledge.api.KnowledgeSearchService;
 import com.propertyagent.server.operations.api.StaffAuditExceptionQueryPort;
 import com.propertyagent.server.operations.api.StaffAuditQueryPort;
+import com.propertyagent.server.operations.api.StaffDashboardQueryPort;
 import com.propertyagent.server.shared.BusinessException;
 import com.propertyagent.server.workorder.api.StaffWorkOrderQueryPort;
 
@@ -34,6 +37,9 @@ class StaffFinanceToolControllerTest {
     final StaffAuditQueryPort auditEvents = mock(StaffAuditQueryPort.class);
     final StaffApprovalQueryPort approvals = mock(StaffApprovalQueryPort.class);
     final StaffAuditExceptionQueryPort auditExceptions = mock(StaffAuditExceptionQueryPort.class);
+    final StaffBillingQueryPort billingDetails = mock(StaffBillingQueryPort.class);
+    final StaffDashboardQueryPort dashboard = mock(StaffDashboardQueryPort.class);
+    final KnowledgeSearchService knowledge = mock(KnowledgeSearchService.class);
     final StaffWorkOrderQueryPort workOrders = mock(StaffWorkOrderQueryPort.class);
     final StaffConversationStatsPort conversations = mock(StaffConversationStatsPort.class);
     final PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
@@ -47,6 +53,9 @@ class StaffFinanceToolControllerTest {
                     auditEvents,
                     approvals,
                     auditExceptions,
+                    billingDetails,
+                    dashboard,
+                    knowledge,
                     workOrders,
                     conversations,
                     manager,
@@ -485,5 +494,174 @@ class StaffFinanceToolControllerTest {
         assertEquals(0, reply.getBody().rows());
         verify(auditExceptions).queryCasesForTool(eq(Set.of("ROLE-001")), eq(actor), isNull(),
                 eq("mine"), eq(0L), eq(20));
+    }
+
+    @Test
+    void financeDetailToolsReturnWhitelistedProjectionForRole003() {
+        var start = LocalDate.of(2026, 11, 1);
+        var end = LocalDate.of(2026, 11, 30);
+        when(billingDetails.queryBills(
+                Set.of("ROLE-003"), actor, "PROPERTY_FEE", "CONFIRMED_UNPAID", start, end))
+                .thenReturn(new StaffBillingQueryPort.BillResult(1L, List.of(
+                        new StaffBillingQueryPort.Bill(
+                                "B001", "PROPERTY_FEE", start, end, "300.00", "0.00",
+                                "300.00", LocalDate.of(2026, 11, 30), "CONFIRMED_UNPAID"))));
+        @SuppressWarnings("unchecked")
+        var bills = (Map<String, Object>)
+                api.read(StaffToolCatalog.BILLS, "agent-runtime",
+                        body("{\"feeType\":\"PROPERTY_FEE\",\"status\":\"CONFIRMED_UNPAID\","
+                                + "\"periodStart\":\"2026-11-01\",\"periodEnd\":\"2026-11-30\"}"))
+                        .getBody().data();
+        var billItems = (List<?>) bills.get("items");
+        assertEquals(
+                Set.of("billNo", "feeType", "periodStart", "periodEnd", "amount", "paidAmount",
+                        "unpaidAmount", "dueDate", "status"),
+                ((Map<?, ?>) billItems.get(0)).keySet());
+        assertFalse(((Map<?, ?>) billItems.get(0)).containsKey("unitName"));
+        assertFalse(((Map<?, ?>) billItems.get(0)).containsKey("ownerName"));
+
+        when(billingDetails.queryArrears(Set.of("ROLE-003"), actor, null))
+                .thenReturn(new StaffBillingQueryPort.ArrearsResult(
+                        fixed,
+                        1L,
+                        new StaffBillingQueryPort.ArrearsStageCounts(0, 0, 0, 1),
+                        List.of(new StaffBillingQueryPort.ArrearsItem(
+                                "B001", "PROPERTY_FEE", LocalDate.of(2026, 3, 1), "300.00", 50))));
+        @SuppressWarnings("unchecked")
+        var arrears = (Map<String, Object>)
+                api.read(StaffToolCatalog.ARREARS, "agent-runtime", body("{}")).getBody().data();
+        var arrearsItems = (List<?>) arrears.get("items");
+        assertEquals(
+                Set.of("billNo", "feeType", "dueDate", "unpaidAmount", "arrearsDays"),
+                ((Map<?, ?>) arrearsItems.get(0)).keySet());
+        assertFalse(((Map<?, ?>) arrearsItems.get(0)).containsKey("collectionStatus"));
+
+        when(billingDetails.queryChargeStandards(Set.of("ROLE-003"), actor, null, "ACTIVE", true))
+                .thenReturn(new StaffBillingQueryPort.ChargeStandardResult(
+                        1L,
+                        List.of(new StaffBillingQueryPort.ChargeStandard(
+                                "物业费", "PROPERTY_FEE", "2.50", "MONTH", "ACTIVE",
+                                LocalDate.of(2026, 1, 1), null)),
+                        List.of(new StaffBillingQueryPort.ChargeStandardHistory(
+                                "物业费", "PROPERTY_FEE", "2.00", "2.50",
+                                LocalDate.of(2026, 1, 1), Instant.parse("2026-01-01T00:00:00Z"))),
+                        false));
+        @SuppressWarnings("unchecked")
+        var standards = (Map<String, Object>)
+                api.read(StaffToolCatalog.CHARGE_STANDARD, "agent-runtime",
+                        body("{\"status\":\"ACTIVE\",\"includeHistory\":true}")).getBody().data();
+        var history = (List<?>) standards.get("history");
+        assertEquals(
+                Set.of("standardName", "feeType", "oldUnitPrice", "newUnitPrice",
+                        "effectiveFrom", "createdAt"),
+                ((Map<?, ?>) history.get(0)).keySet());
+        assertFalse(((Map<?, ?>) history.get(0)).containsKey("decidedBy"));
+        assertFalse(standards.get("items").toString().contains("approvalId"));
+        verify(billingDetails).queryBills(
+                Set.of("ROLE-003"), actor, "PROPERTY_FEE", "CONFIRMED_UNPAID", start, end);
+        verify(billingDetails).queryArrears(Set.of("ROLE-003"), actor, null);
+        verify(billingDetails).queryChargeStandards(Set.of("ROLE-003"), actor, null, "ACTIVE", true);
+    }
+
+    @Test
+    void financeDetailRejectsPartialOrOverlongPeriodBeforeReading() {
+        for (String invalid :
+                new String[] {
+                    "{\"periodStart\":\"2026-11-01\"}",
+                    "{\"periodStart\":\"2026-11-01\",\"periodEnd\":\"2026-12-03\"}"
+                }) {
+            var ex = assertThrows(
+                    BusinessException.class,
+                    () -> api.read(StaffToolCatalog.BILLS, "agent-runtime", body(invalid)));
+            assertEquals(422, ex.getStatus().value());
+        }
+        verifyNoInteractions(billingDetails);
+    }
+
+    @Test
+    void financeDetailRejectsRole002BeforeReading() {
+        var grant = new LoopToolAuthority.Grant("ROLE-002", fixed, null, null);
+        when(authority.authorize(turn, tenant, community, actor)).thenReturn(grant);
+        var ex = assertThrows(
+                BusinessException.class,
+                () -> api.read(StaffToolCatalog.BILLS, "agent-runtime", body("{}")));
+        assertEquals(403, ex.getStatus().value());
+        verifyNoInteractions(billingDetails);
+    }
+
+    @Test
+    void dashboardProjectionKeepsNullMetricsAndDropsPausedAgents() {
+        var grant = new LoopToolAuthority.Grant("ROLE-001", fixed, null, null);
+        when(authority.authorize(turn, tenant, community, actor)).thenReturn(grant);
+        when(authority.recheck(turn, tenant, community, actor)).thenReturn(grant);
+        when(dashboard.queryOverview(Set.of("ROLE-001"), actor, true))
+                .thenReturn(new StaffDashboardQueryPort.Result(
+                        Instant.parse("2026-11-25T01:00:00Z"),
+                        "ATTENTION",
+                        new StaffDashboardQueryPort.Metrics(3, 1, 2, 0, null, null),
+                        true,
+                        true,
+                        List.of(new StaffDashboardQueryPort.ActivityItem(
+                                "BILL_REGISTERED", Instant.parse("2026-11-25T00:30:00Z")))));
+        @SuppressWarnings("unchecked")
+        var data = (Map<String, Object>)
+                api.read(StaffToolCatalog.DASHBOARD, "agent-runtime",
+                        body("{\"includeActivity\":true}")).getBody().data();
+        assertEquals("ATTENTION", data.get("health"));
+        assertTrue(data.containsKey("activity"));
+        assertEquals(true, data.get("activityAvailable"));
+        @SuppressWarnings("unchecked")
+        var metrics = (Map<String, Object>) data.get("metrics");
+        assertNull(metrics.get("arrearsBillCount"));
+        assertNull(metrics.get("arrearsAmount"));
+        assertFalse(data.containsKey("pausedAgents"));
+        assertFalse(data.containsKey("unavailableMetrics"));
+        verify(dashboard).queryOverview(Set.of("ROLE-001"), actor, true);
+    }
+
+    @Test
+    void dashboardUsesAllAdmittedRolesForApprovalUnion() {
+        var union =
+                new LoopToolAuthority.Grant(
+                        "ROLE-001", fixed, null, null, false, null,
+                        List.of("ROLE-001", "ROLE-003"));
+        when(authority.authorize(turn, tenant, community, actor)).thenReturn(union);
+        when(authority.recheck(turn, tenant, community, actor)).thenReturn(union);
+        when(dashboard.queryOverview(Set.of("ROLE-001", "ROLE-003"), actor, false))
+                .thenReturn(new StaffDashboardQueryPort.Result(
+                        Instant.parse("2026-11-25T01:00:00Z"),
+                        "NO_ALERT",
+                        new StaffDashboardQueryPort.Metrics(0, 0, 2, 0, 0, "0.00"),
+                        false,
+                        false,
+                        List.of()));
+        api.read(StaffToolCatalog.DASHBOARD, "agent-runtime", body("{}"));
+        verify(dashboard).queryOverview(Set.of("ROLE-001", "ROLE-003"), actor, false);
+    }
+
+    @Test
+    void knowledgeSearchIsWhitelistedForRole001Only() {
+        var grant = new LoopToolAuthority.Grant("ROLE-001", fixed, null, null);
+        when(authority.authorize(turn, tenant, community, actor)).thenReturn(grant);
+        when(authority.recheck(turn, tenant, community, actor)).thenReturn(grant);
+        when(knowledge.searchPublished(tenant, "装修押金", 5))
+                .thenReturn(List.of(new KnowledgeSearchService.KnowledgeSearchResult(
+                        UUID.randomUUID(), "装修押金规定", "装修前需缴纳押金。", "装修")));
+        @SuppressWarnings("unchecked")
+        var data = (Map<String, Object>)
+                api.read(StaffToolCatalog.KNOWLEDGE, "agent-runtime",
+                        body("{\"keyword\":\"装修押金\"}")).getBody().data();
+        var items = (List<?>) data.get("items");
+        assertEquals(Set.of("articleId", "title", "snippet", "category"),
+                ((Map<?, ?>) items.get(0)).keySet());
+        assertEquals(1, data.get("total"));
+
+        var finance = new LoopToolAuthority.Grant("ROLE-003", fixed, null, null);
+        when(authority.authorize(turn, tenant, community, actor)).thenReturn(finance);
+        assertThrows(
+                BusinessException.class,
+                () -> api.read(StaffToolCatalog.KNOWLEDGE, "agent-runtime",
+                        body("{\"keyword\":\"装修押金\"}")));
+        verify(knowledge).searchPublished(tenant, "装修押金", 5);
     }
 }

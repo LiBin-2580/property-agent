@@ -5321,6 +5321,251 @@ export type ReadStaffLoopConversationOverviewResponses = {
 
 export type ReadStaffLoopConversationOverviewResponse = ReadStaffLoopConversationOverviewResponses[keyof ReadStaffLoopConversationOverviewResponses];
 
+export type ReadStaffLoopBillsData = {
+    body: StaffLoopToolRequest;
+    path?: never;
+    query?: never;
+    url: '/internal/agent-tools/staff-query/fin.bills.query';
+};
+
+export type ReadStaffLoopBillsErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    503: ProblemDetails;
+};
+
+export type ReadStaffLoopBillsError = ReadStaffLoopBillsErrors[keyof ReadStaffLoopBillsErrors];
+
+export type ReadStaffLoopBillsResponses = {
+    /**
+     * 账单明细（total/≤20 条账单编号、费种、账期、金额、到期日、状态）
+     */
+    200: StaffLoopToolReply;
+};
+
+export type ReadStaffLoopBillsResponse = ReadStaffLoopBillsResponses[keyof ReadStaffLoopBillsResponses];
+
+export type ReadStaffLoopArrearsData = {
+    body: StaffLoopToolRequest;
+    path?: never;
+    query?: never;
+    url: '/internal/agent-tools/staff-query/fin.arrears.query';
+};
+
+export type ReadStaffLoopArrearsErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    503: ProblemDetails;
+};
+
+export type ReadStaffLoopArrearsError = ReadStaffLoopArrearsErrors[keyof ReadStaffLoopArrearsErrors];
+
+export type ReadStaffLoopArrearsResponses = {
+    /**
+     * 欠费概况（asOfDate/total/阶段计数/≤20 条账单摘要）
+     */
+    200: StaffLoopToolReply;
+};
+
+export type ReadStaffLoopArrearsResponse = ReadStaffLoopArrearsResponses[keyof ReadStaffLoopArrearsResponses];
+
+export type ReadStaffLoopChargeStandardsData = {
+    body: StaffLoopToolRequest;
+    path?: never;
+    query?: never;
+    url: '/internal/agent-tools/staff-query/fin.charge_standard.query';
+};
+
+export type ReadStaffLoopChargeStandardsErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    503: ProblemDetails;
+};
+
+export type ReadStaffLoopChargeStandardsError = ReadStaffLoopChargeStandardsErrors[keyof ReadStaffLoopChargeStandardsErrors];
+
+export type ReadStaffLoopChargeStandardsResponses = {
+    /**
+     * 收费标准（total/≤20 条标准/可选 ≤10 条已生效代际历史）
+     */
+    200: StaffLoopToolReply;
+};
+
+export type ReadStaffLoopChargeStandardsResponse = ReadStaffLoopChargeStandardsResponses[keyof ReadStaffLoopChargeStandardsResponses];
+
+export type ReadStaffLoopDashboardOverviewData = {
+    body: StaffLoopToolRequest;
+    path?: never;
+    query?: never;
+    url: '/internal/agent-tools/staff-query/ops.dashboard.overview';
+};
+
+export type ReadStaffLoopDashboardOverviewErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    503: ProblemDetails;
+};
+
+export type ReadStaffLoopDashboardOverviewError = ReadStaffLoopDashboardOverviewErrors[keyof ReadStaffLoopDashboardOverviewErrors];
+
+export type ReadStaffLoopDashboardOverviewResponses = {
+    /**
+     * 看板概况（asOf/health/metrics/可选 activity）
+     */
+    200: StaffLoopToolReply;
+};
+
+export type ReadStaffLoopDashboardOverviewResponse = ReadStaffLoopDashboardOverviewResponses[keyof ReadStaffLoopDashboardOverviewResponses];
+
+export type ReadStaffLoopKnowledgeSearchData = {
+    body: StaffLoopToolRequest;
+    path?: never;
+    query?: never;
+    url: '/internal/agent-tools/staff-query/kb.article.search';
+};
+
+export type ReadStaffLoopKnowledgeSearchErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    503: ProblemDetails;
+};
+
+export type ReadStaffLoopKnowledgeSearchError = ReadStaffLoopKnowledgeSearchErrors[keyof ReadStaffLoopKnowledgeSearchErrors];
+
+export type ReadStaffLoopKnowledgeSearchResponses = {
+    /**
+     * 制度检索结果（keyword/total/≤10 条标题与摘要）
+     */
+    200: StaffLoopToolReply;
+};
+
+export type ReadStaffLoopKnowledgeSearchResponse = ReadStaffLoopKnowledgeSearchResponses[keyof ReadStaffLoopKnowledgeSearchResponses];
+
 export type GetAssistantDeploymentProfileData = {
     body: AssistantProfileRequest;
     path?: never;

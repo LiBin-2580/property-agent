@@ -1,7 +1,7 @@
 ---
 title: 物业 Agent V1 AI Agent 规格
 status: Active
-version: 1.3.19
+version: 1.3.20
 owner: 李彬
 reviewers:
   - 曾旭辉
@@ -556,6 +556,11 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 | `ops.audit_exception.query` | 仅 ROLE-001，只读查看审计异常处置队列概况 | `{"status":"OPEN"|"IN_PROGRESS"|"CLOSED","assignment":"all"|"mine"|"unassigned"}`。默认待处置（OPEN+IN_PROGRESS）；返回 caseId/status/assigneeState/源事件域动作结果/resolution/时间，不含处理人身份/关闭原因/版本；排除 SECURITY 源事件；建案/认领/转派/关闭/重开须由人在异常处置页执行。 |
 | `wo.work_order.overview` | ROLE-001/002，只读查看本小区工单概况与摘要 | `{"status":"PENDING_ASSIGNMENT","riskLevel":"NORMAL"}`。返回 total/overdueCount/incompleteTimeFactCount/最近 7 天趋势/≤20 条摘要（编号/分类/状态/风险/时间/是否已派单），不含业主、房号、描述、维修员、附件或时间线；派单/接单/完成/驳回/取消须由人在工单页执行。 |
 | `cs.conversation.overview` | ROLE-001/002，只读查看客服会话统计概况 | `{"statDate":"2026-11-24","status":"OPEN","controlState":"HUMAN_TAKEOVER"}`。仅返回聚合计数、首响中位数与样本数、来源计数；不含正文/业主/房号/会话 ID/最后消息预览；`keyword` 永不入参；接管/回复/暂停须由人在客服会话页执行。 |
+| `fin.bills.query` | ROLE-001/003，只读查看账单明细概况 | `{"feeType":"PROPERTY_FEE","status":"CONFIRMED_UNPAID","periodStart":"2026-11-01","periodEnd":"2026-11-30"}`。账期起止必须同时提供且跨度 ≤31 天，或同时省略；返回 ≤20 条账单编号/费种/账期/应收/已收/未收/到期日/状态；不含业主、房号、单元、账单内部 ID、凭据或操作人；收款/冲减/取消须由人在账单页执行。 |
+| `fin.arrears.query` | ROLE-001/003，只读查看欠费阶段分布 | `{"feeType":"PROPERTY_FEE"}`。返回 asOfDate/欠费总数/1–6、7–14、15–29、30+ 天阶段计数/≤20 条摘要；不含房号、业主、账单内部 ID，也不含当前恒为空的催缴/争议状态；催缴/收款须由人执行。 |
+| `fin.charge_standard.query` | ROLE-001/003，只读查看收费标准与已生效调价历史 | `{"feeType":"PROPERTY_FEE","status":"ACTIVE","includeHistory":true}`。≤20 条标准；includeHistory 时对前 10 个标准返回最近一条已生效代际历史；不含 id/version/审批人/审批编号；新建/停用/调价须由人在收费标准页执行。 |
+| `ops.dashboard.overview` | 仅 ROLE-001，只读查看运营看板聚合指标 | `{"includeActivity":true}`。返回 asOf/health/待办/逾期工单/待审批/活跃争议/欠费账单数与金额，可空字段表示暂不可用；可选今日 ≤10 条动态类型与时间；不返回 pausedAgents 范围或原因、unavailableMetrics 原文、任务/工单 ID 或人员信息；导出/接管/重试须由人执行。 |
+| `kb.article.search` | 仅 ROLE-001，只读检索已发布制度条目 | `{"keyword":"装修押金","limit":5}`。keyword 1–50 字符、limit 1–10；返回 articleId/title/snippet/category；不含正文全文、草稿/停用条目、publishedBy、版本或导入信息；total 仅表示本次返回条数；发布/停用须由人在知识库页执行。 |
 
 多角色账号按所持角色的工具并集装配目录，轮次受理时记录角色集合；任一受理角色被撤后，该轮及其历史不可继续读取。旧请求未携带 `roles` 时按主角色单角色处理。
 
@@ -567,6 +572,7 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 - 2026-11-24：AGENT-005 工具表新增 `ops.audit.query`/`ops.approval.query` 两行（P017-T05）；两者只读、不返回身份字段，写动作永不注册，兜底文案中性化覆盖业务与时间范围。
 - 2026-11-24：AGENT-005 工具表新增 `ops.audit_exception.query`（P017-T06）；只读、排除 SECURITY 源事件、不含人员身份与关闭原因，写动作永不注册；系统提示补异常处置只读边界，追问词超范围问题落确定性引导。
 - 2026-11-25：AGENT-005 工具表新增 `wo.work_order.overview`/`cs.conversation.overview`（P017-T08），支持多角色工具并集与角色集合存续校验；写动作永不注册。
+- 2026-11-25：AGENT-005 工具表新增 `fin.bills.query`/`fin.arrears.query`/`fin.charge_standard.query`/`ops.dashboard.overview`/`kb.article.search`（P017-T09/T10），目录升级 v6；看板 null 指标不补 0，知识仅 PUBLISHED 摘要，写动作永不注册。
 - 2026-11-19：默认供应商统一为 DeepSeek（`deepseek-flash`），通过统一网关访问。固定评测、权限隔离与真实黄金链路的放行标准不变；历史结果不作为本次真实模型验收。
 
 - 2026-08-07：依据 Active PRD、Product Design、Domain Model、System Design、ADR-002、ADR-003 与 API Contract Draft 创建本文档 v0.1.0；建立统一运行时策略、三个 Subgraph 规格、工具权限总表、固定 eval 与版本管理；提出内部服务认证方案与催缴函草稿承载方案以解决 `BLK-API-002/003`，登记 `BLK-AGT-001` 至 `BLK-AGT-005` 等待项目负责人确认。
