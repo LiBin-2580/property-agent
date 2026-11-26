@@ -216,6 +216,26 @@ public class KnowledgeRevisionRepositoryImpl implements KnowledgeRevisionReposit
     }
 
     @Override
+    public void insertCitations(UUID tenantId, UUID communityId, UUID versionId,
+                                List<KnowledgeCitation> citations) {
+        if (citations.isEmpty()) {
+            return;
+        }
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
+        jdbc.batchUpdate("""
+                        INSERT INTO knowledge_citation
+                            (id, tenant_id, community_id, version_id, section_id, source_type,
+                             source_ref_id, source_ref_text, locator, quote, verified)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                citations.stream().map(citation -> new Object[]{
+                        citation.id(), tenantId, communityId, versionId, citation.sectionId(),
+                        citation.sourceType(), citation.sourceRefId(), citation.sourceRefText(),
+                        citation.locator(), citation.quote(), citation.verified()
+                }).toList());
+    }
+
+    @Override
     public List<KnowledgeSection> listSections(UUID tenantId, UUID communityId, UUID versionId) {
         KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
         return jdbc.query("""
@@ -298,6 +318,23 @@ public class KnowledgeRevisionRepositoryImpl implements KnowledgeRevisionReposit
         jdbc.update("UPDATE knowledge_citation SET verified = ?"
                         + " WHERE tenant_id = ? AND community_id = ? AND id = ?",
                 verified, tenantId, communityId, citationId);
+    }
+
+    @Override
+    public int updateCitationContent(UUID tenantId, UUID communityId, UUID citationId,
+                                     String quote, String locator) {
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
+        return jdbc.update("UPDATE knowledge_citation SET quote = ?, locator = ?"
+                        + " WHERE tenant_id = ? AND community_id = ? AND id = ?",
+                quote, locator, tenantId, communityId, citationId);
+    }
+
+    @Override
+    public int deleteCitation(UUID tenantId, UUID communityId, UUID citationId) {
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
+        return jdbc.update("DELETE FROM knowledge_citation"
+                        + " WHERE tenant_id = ? AND community_id = ? AND id = ?",
+                tenantId, communityId, citationId);
     }
 
     @Override

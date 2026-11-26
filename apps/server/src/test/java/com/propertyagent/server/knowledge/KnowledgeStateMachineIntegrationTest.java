@@ -257,6 +257,42 @@ class KnowledgeStateMachineIntegrationTest {
     }
 
     @Test
+    void editReviewRevisionCanFixThenDeleteUnverifiedCitationBeforeApproval() throws Exception {
+        Auth admin = authenticate();
+        String id = createArticle(admin, "停车收费公示", "旧正文");
+        publish(admin, id);
+        UUID versionId = seedInReviewRevision(id, "临停首小时免费。");
+        UUID sourceId = seedSourceDocument("临停首小时免费。");
+        seedVerifiedCitation(versionId, sourceId, "错误摘录");
+        UUID citationId = jdbc.queryForObject(
+                "SELECT id FROM knowledge_citation WHERE version_id = ?", UUID.class, versionId);
+
+        JsonNode fixed = readJson(mockMvc.perform(put("/api/v1/knowledge/articles/" + id
+                        + "/working-revision").with(xsrf(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title":"停车收费公示","contentMd":"临停首小时免费。",
+                                 "citations":[{"id":"%s","quote":"临停首小时免费。","locator":"第一条"}]}
+                                """.formatted(citationId)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(true, fixed.get("citations").get(0).get("verified").asBoolean());
+
+        JsonNode removed = readJson(mockMvc.perform(put("/api/v1/knowledge/articles/" + id
+                        + "/working-revision").with(xsrf(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"停车收费公示\",\"contentMd\":\"临停首小时免费。\","
+                                + "\"citations\":[]}"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(0, removed.get("citations").size());
+
+        JsonNode approved = readJson(mockMvc.perform(post("/api/v1/knowledge/articles/" + id
+                        + "/working-revision/approve").with(xsrf(admin))
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("PUBLISHED", approved.get("status").asText());
+    }
+
+    @Test
     void approveRejectsUnverifiedCitationUntilExplicitOverride() throws Exception {
         Auth admin = authenticate();
         String id = createArticle(admin, "装修押金制度", "旧正文");

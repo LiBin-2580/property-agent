@@ -4,6 +4,7 @@ import com.propertyagent.server.knowledge.dto.KnowledgeArticlePage;
 import com.propertyagent.server.knowledge.repository.KnowledgeArticleEventMapper;
 import com.propertyagent.server.knowledge.repository.KnowledgeArticleRepository;
 import com.propertyagent.server.knowledge.repository.KnowledgeAudienceRepository;
+import com.propertyagent.server.knowledge.repository.KnowledgeCurationJobRepository;
 import com.propertyagent.server.knowledge.repository.KnowledgeLinkRepository;
 import com.propertyagent.server.knowledge.repository.KnowledgeRevisionRepository;
 import com.propertyagent.server.operations.api.AuditEventService;
@@ -59,6 +60,7 @@ class KnowledgeArticleApplicationServiceTest {
                 new KnowledgeContentGuardService(),
                 Mockito.mock(KnowledgeCitationVerifierService.class),
                 readAccess,
+                Mockito.mock(KnowledgeCurationJobRepository.class),
                 Mockito.mock(AuditEventService.class));
         TenantContext context = new TenantContext(TENANT, COMMUNITY, OPERATOR);
         TenantContext.set(context);

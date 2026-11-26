@@ -29,6 +29,11 @@ public class DocumentImportDatabaseTransactions {
         return run(scope, budget.transactionTimeoutSeconds(), work);
     }
 
+    /** 长事务（如策展整作业原子落库）显式放宽超时；仍使用同一可信双域 GUC。 */
+    public <T> T runWithTimeout(TenantContext scope, int timeoutSeconds, Supplier<T> work) {
+        return run(scope, timeoutSeconds, work);
+    }
+
     private <T> T run(TenantContext scope, int timeoutSeconds, Supplier<T> work) {
         TransactionTemplate transactions = new TransactionTemplate(manager);
         transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);

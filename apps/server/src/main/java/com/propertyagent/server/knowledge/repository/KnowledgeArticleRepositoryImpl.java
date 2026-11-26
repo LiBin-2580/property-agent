@@ -86,6 +86,11 @@ public class KnowledgeArticleRepositoryImpl implements KnowledgeArticleRepositor
         return articleMapper.categoryExists(tenantId, communityId, category);
     }
 
+    @Override
+    public Optional<KnowledgeArticle> findBySlug(UUID tenantId, UUID communityId, String slug) {
+        return Optional.ofNullable(articleMapper.findBySlug(tenantId, communityId, slug));
+    }
+
     /**
      * keyword → 字面子串 LIKE pattern（M0 取证 evidence §2.2 冻结算法）。
      *

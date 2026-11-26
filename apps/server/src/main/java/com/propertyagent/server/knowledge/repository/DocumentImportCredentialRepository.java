@@ -181,6 +181,10 @@ public class DocumentImportCredentialRepository {
     public record OriginalCleanupCandidate(UUID sourceId, UUID tenantId, UUID communityId,
                                            String objectKey, int attempts) { }
 
+    /** 来源文档快照；{@code extractedText} 在 90 天清理后为 NULL。 */
+    public record SourceDocument(UUID id, String sourceFormat, String extractedText,
+                                 String cleanupStatus, Instant importedAt) { }
+
     /** 成功重放可见性：来源文档仍在本域且仍由本次 claim 代次创建，并经 1:N 链接触达目标知识页。 */
     public boolean successSourceVisible(UUID tenantId, UUID communityId, UUID articleId, UUID claimToken) {
         Boolean found = jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM knowledge_source_document d "
@@ -200,6 +204,42 @@ public class DocumentImportCredentialRepository {
                         + "WHERE tenant_id = ? AND community_id = ? AND id = ? AND import_claim_token = ?)",
                 Boolean.class, tenantId, communityId, sourceDocumentId, claimToken);
         return Boolean.TRUE.equals(found);
+    }
+
+    /** 读取来源文档（策展作业受理/Worker 校验正文是否仍可用）。 */
+    public Optional<SourceDocument> findSourceDocument(UUID tenantId, UUID communityId,
+                                                       UUID sourceDocumentId) {
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
+        return jdbc.query("SELECT id, source_format, extracted_text, cleanup_status, imported_at "
+                        + "FROM knowledge_source_document WHERE tenant_id = ? AND community_id = ? AND id = ?",
+                (rs, rowNum) -> new SourceDocument(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("source_format"),
+                        rs.getString("extracted_text"),
+                        rs.getString("cleanup_status"),
+                        instant(rs.getTimestamp("imported_at"))),
+                tenantId, communityId, sourceDocumentId).stream().findFirst();
+    }
+
+    /** COMPILE_TEXT/ENRICH_LEGACY 的文本快照：无原件、无需 90 天清理。 */
+    public void insertTextSourceDocument(UUID sourceId, UUID tenantId, UUID communityId, String text,
+                                         UUID importedBy, Instant importedAt) {
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
+        jdbc.update("INSERT INTO knowledge_source_document "
+                        + "(id, tenant_id, community_id, source_format, extracted_text, imported_by, "
+                        + "imported_at, cleanup_status) "
+                        + "VALUES (?, ?, ?, 'text', ?, ?, ?, 'NOT_APPLICABLE')",
+                sourceId, tenantId, communityId, text, importedBy,
+                java.sql.Timestamp.from(importedAt));
+    }
+
+    /** 幂等竞争失败时清理本事务刚建的文本快照，避免产生孤儿来源。 */
+    public int deleteTextSourceDocument(UUID tenantId, UUID communityId, UUID sourceId) {
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
+        return jdbc.update("DELETE FROM knowledge_source_document "
+                        + "WHERE tenant_id = ? AND community_id = ? AND id = ? "
+                        + "AND source_format = 'text' AND cleanup_status = 'NOT_APPLICABLE'",
+                tenantId, communityId, sourceId);
     }
 
     /** 写入 V30 单一来源权威表（PDF/DOCX 导入与待编译来源共用）。 */

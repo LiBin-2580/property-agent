@@ -1,7 +1,7 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.93
+  version: 1.1.94
   owner: 李彬
   reviewers:
     - 曾旭辉
@@ -61,7 +61,7 @@ x-p017-t041-phase1-design:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.93
+  version: 1.1.94
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -3199,8 +3199,8 @@ paths:
       tags: [knowledge]
       summary: 提交 LLM Wiki 编译策展作业（P018）
       description: >-
-        仅 ROLE-001；提交前校验 knowledge_outbound_setting.curation_outbound_enabled（关闭返 403 EXTERNAL_SEND_DISABLED）与日额度，
-        异步受理返回 202 Accepted；仅产出 IN_REVIEW 提案，永不自动发布。
+        仅 ROLE-001；提交前校验 knowledge_outbound_setting.curation_outbound_enabled（关闭返 403 EXTERNAL_SEND_DISABLED）与日额度（超限 429 CURATION_DAILY_LIMIT_EXCEEDED），
+        异步受理返回 202 Accepted；同 Idempotency-Key 同载荷重放返回既有作业，异载荷 409 IDEMPOTENCY_CONFLICT；仅产出 IN_REVIEW 提案，永不自动发布。
       x-roles: [ROLE-001]
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKeyParam' }
@@ -3218,6 +3218,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/KnowledgeCurationJobResponse'
         '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
         '403': { $ref: '#/components/responses/ProblemResponse' }
         '409': { $ref: '#/components/responses/ProblemResponse' }
         '429': { $ref: '#/components/responses/ProblemResponse' }
@@ -3240,6 +3241,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KnowledgeCurationJobResponse'
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
         '404': { $ref: '#/components/responses/ProblemResponse' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /conversations:
@@ -9335,6 +9338,18 @@ components:
           items: { type: string, maxLength: 100 }
         category: { type: [string, "null"], maxLength: 64 }
         contentMd: { type: string }
+        citations:
+          type: array
+          description: 可选整体替换；提供时只允许修改既有引用 quote/locator，未列出的引用删除。
+          items: { $ref: '#/components/schemas/KnowledgeCitationEditRequest' }
+    KnowledgeCitationEditRequest:
+      type: object
+      additionalProperties: false
+      required: [id, quote]
+      properties:
+        id: { type: string, format: uuid }
+        quote: { type: string, maxLength: 2000 }
+        locator: { type: [string, "null"], maxLength: 300 }
     KnowledgeCitationResponse:
       type: object
       required: [id, sourceType, quote, verified, sourceArchived]
@@ -9437,6 +9452,8 @@ components:
         status: { type: string, enum: [IN_REVIEW, CONFLICT_SKIPPED] }
         unverifiedCitationCount: { type: integer, format: int32 }
         warningCount: { type: integer, format: int32 }
+        conflictReason: { type: [string, "null"], description: CONFLICT_SKIPPED 的内部原因（如 ACTIVE_WORKING_REVISION/SLUG_CONFLICT） }
+        suggestedAudience: { type: [string, "null"], enum: [OWNER, STAFF, null], description: 提案建议受众；落库仍默认 STAFF，向 OWNER 开放须批准时经 I9 显式确认 }
     KnowledgeCurationJobResponse:
       type: object
       required: [jobId, jobType, status, createdAt]
@@ -9444,7 +9461,13 @@ components:
         jobId: { type: string, format: uuid }
         jobType: { type: string, enum: [COMPILE_IMPORT, COMPILE_TEXT, ENRICH_LEGACY, GAP_TO_FAQ, REORGANIZE, REFRESH_DIFF] }
         status: { type: string, enum: [QUEUED, RUNNING, SUCCEEDED, FAILED] }
-        errorCode: { type: [string, "null"] }
+        errorCode:
+          type: [string, "null"]
+          description: >-
+            失败时稳定错误码：EXTERNAL_SEND_DISABLED / FORBIDDEN / CURATION_MODEL_UNAVAILABLE /
+            INVALID_MODEL_OUTPUT / CURATION_SOURCE_UNAVAILABLE / CURATION_LEASE_EXPIRED /
+            CURATION_LEASE_LOST / CURATION_OUTPUT_LIMIT_EXCEEDED / CURATION_TARGET_NOT_FOUND /
+            CURATION_AUTH_FAILED / CURATION_REQUEST_INVALID / CURATION_FAILED
         proposals:
           type: array
           items: { $ref: '#/components/schemas/KnowledgeCurationProposalItem' }
@@ -12419,3 +12442,6 @@ x-revisions:
   - 版本: 1.1.93
     日期: 2026-11-26
     内容: P018 Phase 1 Ticket 04 契约对齐——curate-chunk 补 401/403/422/502/503 错误响应与统一安全错误体，与模型输出不合规即报错的实现一致。
+  - 版本: 1.1.94
+    日期: 2026-11-26
+    内容: P018 Phase 1 Ticket 05——策展作业逐页提案补 conflictReason/suggestedAudience；待审修订版微调支持可选 citations 整体替换（修正或删除未落地引用）。

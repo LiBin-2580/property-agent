@@ -84,6 +84,15 @@ class KnowledgeSourceDocumentBackfillMigrationTest {
                     assertEquals("PENDING", rows.getString(3));
                 }
             }
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT count(*) FROM information_schema.columns "
+                            + "WHERE table_name = 'knowledge_curation_job' "
+                            + "AND column_name IN ('request_hash', 'request_json')")) {
+                try (ResultSet rows = ps.executeQuery()) {
+                    assertTrue(rows.next());
+                    assertEquals(2, rows.getInt(1), "V51 必须补齐策展请求快照列");
+                }
+            }
         }
     }
 

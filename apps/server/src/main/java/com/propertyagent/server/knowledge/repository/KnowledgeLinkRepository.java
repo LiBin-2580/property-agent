@@ -37,4 +37,22 @@ public class KnowledgeLinkRepository {
                 """, tenantId, communityId, articleId, articleId, articleId);
     }
 
+    /** 策展提案链接：落 {@code PROPOSED}，重复关系幂等跳过。 */
+    public int insertProposed(UUID tenantId, UUID communityId, UUID fromArticleId, UUID toArticleId,
+                              String relation, String label, UUID curationJobId) {
+        if (fromArticleId.equals(toArticleId)) {
+            return 0;
+        }
+        KnowledgeJdbcScope.activate(jdbc, tenantId, communityId);
+        return jdbc.update("""
+                INSERT INTO knowledge_link
+                    (id, tenant_id, community_id, from_article_id, to_article_id, relation,
+                     status, curation_job_id, label)
+                VALUES (?, ?, ?, ?, ?, ?, 'PROPOSED', ?, ?)
+                ON CONFLICT (tenant_id, community_id, from_article_id, to_article_id, relation)
+                DO NOTHING
+                """, UUID.randomUUID(), tenantId, communityId, fromArticleId, toArticleId, relation,
+                curationJobId, label);
+    }
+
 }

@@ -51,6 +51,9 @@ public interface KnowledgeArticleRepository {
                        String keyword, String category, String audience, String pageType,
                        String visibilityAudiencesCsv, String visibilityRolesCsv);
 
+    /** 按 slug 读取知识页（策展链接目标解析）。 */
+    Optional<KnowledgeArticle> findBySlug(UUID tenantId, UUID communityId, String slug);
+
     /** 当前可信 Tenant/Community 中是否已有该分类值。 */
     boolean categoryExists(UUID tenantId, UUID communityId, String category);
 

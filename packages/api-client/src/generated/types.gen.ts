@@ -1166,6 +1166,16 @@ export type KnowledgeWorkingRevisionEditRequest = {
     aliases?: Array<string>;
     category?: string | null;
     contentMd: string;
+    /**
+     * 可选整体替换；提供时只允许修改既有引用 quote/locator，未列出的引用删除。
+     */
+    citations?: Array<KnowledgeCitationEditRequest>;
+};
+
+export type KnowledgeCitationEditRequest = {
+    id: string;
+    quote: string;
+    locator?: string | null;
 };
 
 export type KnowledgeCitationResponse = {
@@ -1246,12 +1256,23 @@ export type KnowledgeCurationProposalItem = {
     status: 'IN_REVIEW' | 'CONFLICT_SKIPPED';
     unverifiedCitationCount?: number;
     warningCount?: number;
+    /**
+     * CONFLICT_SKIPPED 的内部原因（如 ACTIVE_WORKING_REVISION/SLUG_CONFLICT）
+     */
+    conflictReason?: string | null;
+    /**
+     * 提案建议受众；落库仍默认 STAFF，向 OWNER 开放须批准时经 I9 显式确认
+     */
+    suggestedAudience?: 'OWNER' | 'STAFF' | null;
 };
 
 export type KnowledgeCurationJobResponse = {
     jobId: string;
     jobType: 'COMPILE_IMPORT' | 'COMPILE_TEXT' | 'ENRICH_LEGACY' | 'GAP_TO_FAQ' | 'REORGANIZE' | 'REFRESH_DIFF';
     status: 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED';
+    /**
+     * 失败时稳定错误码：EXTERNAL_SEND_DISABLED / FORBIDDEN / CURATION_MODEL_UNAVAILABLE / INVALID_MODEL_OUTPUT / CURATION_SOURCE_UNAVAILABLE / CURATION_LEASE_EXPIRED / CURATION_LEASE_LOST / CURATION_OUTPUT_LIMIT_EXCEEDED / CURATION_TARGET_NOT_FOUND / CURATION_AUTH_FAILED / CURATION_REQUEST_INVALID / CURATION_FAILED
+     */
     errorCode?: string | null;
     proposals?: Array<KnowledgeCurationProposalItem>;
     createdAt: string;
@@ -8451,6 +8472,10 @@ export type CreateKnowledgeCurationJobErrors = {
     /**
      * RFC 9457 错误响应
      */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
     403: ProblemDetails;
     /**
      * RFC 9457 错误响应
@@ -8487,6 +8512,14 @@ export type GetKnowledgeCurationJobData = {
 };
 
 export type GetKnowledgeCurationJobErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
     /**
      * RFC 9457 错误响应
      */

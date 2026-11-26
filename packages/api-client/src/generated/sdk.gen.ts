@@ -1715,7 +1715,7 @@ export const uploadKnowledgeCurationSource = <ThrowOnError extends boolean = fal
 /**
  * 提交 LLM Wiki 编译策展作业（P018）
  *
- * 仅 ROLE-001；提交前校验 knowledge_outbound_setting.curation_outbound_enabled（关闭返 403 EXTERNAL_SEND_DISABLED）与日额度， 异步受理返回 202 Accepted；仅产出 IN_REVIEW 提案，永不自动发布。
+ * 仅 ROLE-001；提交前校验 knowledge_outbound_setting.curation_outbound_enabled（关闭返 403 EXTERNAL_SEND_DISABLED）与日额度（超限 429 CURATION_DAILY_LIMIT_EXCEEDED）， 异步受理返回 202 Accepted；同 Idempotency-Key 同载荷重放返回既有作业，异载荷 409 IDEMPOTENCY_CONFLICT；仅产出 IN_REVIEW 提案，永不自动发布。
  */
 export const createKnowledgeCurationJob = <ThrowOnError extends boolean = false>(options: Options<CreateKnowledgeCurationJobData, ThrowOnError>): RequestResult<CreateKnowledgeCurationJobResponses, CreateKnowledgeCurationJobErrors, ThrowOnError> => (options.client ?? client).post<CreateKnowledgeCurationJobResponses, CreateKnowledgeCurationJobErrors, ThrowOnError>({
     security: [{

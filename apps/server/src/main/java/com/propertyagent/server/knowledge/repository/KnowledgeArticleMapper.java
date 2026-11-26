@@ -84,6 +84,12 @@ public interface KnowledgeArticleMapper extends BaseMapper<KnowledgeArticle> {
                            @Param("communityId") UUID communityId,
                            @Param("category") String category);
 
+    @Select("SELECT " + COLUMNS + " FROM knowledge_article"
+            + " WHERE tenant_id = #{tenantId} AND community_id = #{communityId} AND slug = #{slug}")
+    KnowledgeArticle findBySlug(@Param("tenantId") UUID tenantId,
+                                @Param("communityId") UUID communityId,
+                                @Param("slug") String slug);
+
     /** 双域内按主键读取知识页（RLS 之外的双保险）。 */
     @Select("SELECT " + COLUMNS + " FROM knowledge_article"
             + " WHERE tenant_id = #{tenantId} AND community_id = #{communityId} AND id = #{articleId}")

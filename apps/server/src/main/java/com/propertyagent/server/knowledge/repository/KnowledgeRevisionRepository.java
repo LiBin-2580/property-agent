@@ -48,6 +48,10 @@ public interface KnowledgeRevisionRepository {
     void insertSections(UUID tenantId, UUID communityId, UUID versionId,
                         List<KnowledgeSectionDraft> sections);
 
+    /** 批量写入来源引用（策展提案落库；section_id 由调用方决定，可空）。 */
+    void insertCitations(UUID tenantId, UUID communityId, UUID versionId,
+                         List<KnowledgeCitation> citations);
+
     List<KnowledgeSection> listSections(UUID tenantId, UUID communityId, UUID versionId);
 
     /** 复制章节到新修订版，返回 {@code anchor → 新章节 ID} 映射（重发克隆用）。 */
@@ -57,6 +61,13 @@ public interface KnowledgeRevisionRepository {
     List<KnowledgeCitation> listCitations(UUID tenantId, UUID communityId, UUID versionId);
 
     void updateCitationVerified(UUID tenantId, UUID communityId, UUID citationId, boolean verified);
+
+    /** 审核微调：仅改摘录/定位，来源类型与 sourceRefId 保持不变。 */
+    int updateCitationContent(UUID tenantId, UUID communityId, UUID citationId,
+                              String quote, String locator);
+
+    /** 审核微调：删除无效引用。 */
+    int deleteCitation(UUID tenantId, UUID communityId, UUID citationId);
 
     /** 复制来源引用到新修订版，并按 {@code anchor → 章节 ID} 重映射 section_id。 */
     void copyCitations(UUID tenantId, UUID communityId, UUID fromVersionId, UUID toVersionId,

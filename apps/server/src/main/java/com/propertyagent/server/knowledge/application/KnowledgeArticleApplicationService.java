@@ -13,12 +13,14 @@ import com.propertyagent.server.knowledge.dto.KnowledgeArticleUpdateRequest;
 import com.propertyagent.server.knowledge.dto.KnowledgeAudienceRuleRequest;
 import com.propertyagent.server.knowledge.dto.KnowledgeAudienceUpdateRequest;
 import com.propertyagent.server.knowledge.dto.KnowledgeCitationResponse;
+import com.propertyagent.server.knowledge.dto.KnowledgeCitationEditRequest;
 import com.propertyagent.server.knowledge.dto.KnowledgeRevisionApproveRequest;
 import com.propertyagent.server.knowledge.dto.KnowledgeRevisionResponse;
 import com.propertyagent.server.knowledge.dto.KnowledgeWorkingRevisionEditRequest;
 import com.propertyagent.server.knowledge.repository.KnowledgeArticleEventMapper;
 import com.propertyagent.server.knowledge.repository.KnowledgeArticleRepository;
 import com.propertyagent.server.knowledge.repository.KnowledgeAudienceRepository;
+import com.propertyagent.server.knowledge.repository.KnowledgeCurationJobRepository;
 import com.propertyagent.server.knowledge.repository.KnowledgeLinkRepository;
 import com.propertyagent.server.knowledge.repository.KnowledgeRevisionRepository;
 import com.propertyagent.server.operations.api.AuditEventService;
@@ -84,6 +86,7 @@ public class KnowledgeArticleApplicationService {
     private final KnowledgeContentGuardService contentGuard;
     private final KnowledgeCitationVerifierService citationVerifier;
     private final KnowledgeReadAccessService readAccess;
+    private final KnowledgeCurationJobRepository curationJobs;
     private final AuditEventService auditEvents;
 
     public KnowledgeArticleApplicationService(KnowledgeArticleRepository repository,
@@ -96,6 +99,7 @@ public class KnowledgeArticleApplicationService {
                                               KnowledgeContentGuardService contentGuard,
                                               KnowledgeCitationVerifierService citationVerifier,
                                               KnowledgeReadAccessService readAccess,
+                                              KnowledgeCurationJobRepository curationJobs,
                                               AuditEventService auditEvents) {
         this.repository = repository;
         this.eventMapper = eventMapper;
@@ -107,6 +111,7 @@ public class KnowledgeArticleApplicationService {
         this.contentGuard = contentGuard;
         this.citationVerifier = citationVerifier;
         this.readAccess = readAccess;
+        this.curationJobs = curationJobs;
         this.auditEvents = auditEvents;
     }
 
@@ -316,6 +321,9 @@ public class KnowledgeArticleApplicationService {
         revisions.updateWorkingContent(updated);
         revisions.deleteSections(ctx.tenantId(), ctx.communityId(), working.id());
         revisions.insertSections(ctx.tenantId(), ctx.communityId(), working.id(), split.sections());
+        if (request.citations() != null) {
+            replaceCitations(ctx, working.id(), request.citations());
+        }
         List<KnowledgeCitation> citations = citationVerifier.verifyAll(
                 ctx.tenantId(), ctx.communityId(), working.id());
         log.info("微调待审修订版 operatorId={} articleId={} versionId={}",
@@ -391,7 +399,25 @@ public class KnowledgeArticleApplicationService {
                     Map.of("unverifiedCitationCount", unverified.size()));
         }
         String fromStatus = article.getStatus();
-        List<KnowledgeAudienceRule> rules = audiences.list(ctx.tenantId(), ctx.communityId(), articleId);
+        List<KnowledgeAudienceRule> rules = new ArrayList<>(
+                audiences.list(ctx.tenantId(), ctx.communityId(), articleId));
+        boolean suggestedOwner = working.curationJobId() != null
+                && curationJobs.suggestedAudience(ctx.tenantId(), ctx.communityId(),
+                        working.curationJobId(), working.id())
+                        .filter(KnowledgeAudienceRule.OWNER::equals).isPresent();
+        boolean hasOwner = rules.stream()
+                .anyMatch(rule -> KnowledgeAudienceRule.OWNER.equals(rule.audience()));
+        if (suggestedOwner && !hasOwner) {
+            if (request == null || !request.ownerExposureConfirmed()) {
+                throw new BusinessException("OWNER_EXPOSURE_CONFIRMATION_REQUIRED", HttpStatus.CONFLICT,
+                        "提案建议向业主开放，批准前需要显式二次确认");
+            }
+            List<KnowledgeAudienceRule> after = new ArrayList<>(rules);
+            after.add(new KnowledgeAudienceRule(KnowledgeAudienceRule.OWNER, null));
+            audiences.replace(ctx.tenantId(), ctx.communityId(), articleId, after);
+            auditAudience(articleId, "KNOWLEDGE_OWNER_EXPOSURE_GRANTED", rules, after, "L2", null);
+            rules = after;
+        }
         boolean ownerExposed = rules.stream()
                 .anyMatch(rule -> KnowledgeAudienceRule.OWNER.equals(rule.audience()));
         boolean firstOwnerExposure = ownerExposed && !STATUS_PUBLISHED.equals(fromStatus);
@@ -635,9 +661,35 @@ public class KnowledgeArticleApplicationService {
                 article.getCreatedAt());
     }
 
+    /**
+     * 审核微调引用：提供列表即整体替换。只允许修改既有引用的 quote/locator，
+     * 未列出的引用删除；来源类型与 sourceRefId 不可由客户端改写。
+     */
+    private void replaceCitations(TenantContext ctx, UUID versionId,
+                                  List<KnowledgeCitationEditRequest> edits) {
+        Map<UUID, KnowledgeCitation> existing = new LinkedHashMap<>();
+        for (KnowledgeCitation citation : revisions.listCitations(ctx.tenantId(), ctx.communityId(), versionId)) {
+            existing.put(citation.id(), citation);
+        }
+        Set<UUID> retained = new LinkedHashSet<>();
+        for (KnowledgeCitationEditRequest edit : edits) {
+            if (edit == null || edit.id() == null || !existing.containsKey(edit.id())
+                    || !retained.add(edit.id())) {
+                throw new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST,
+                        "引用不存在或重复");
+            }
+            revisions.updateCitationContent(ctx.tenantId(), ctx.communityId(), edit.id(),
+                    edit.quote(), edit.locator());
+        }
+        for (UUID citationId : existing.keySet()) {
+            if (!retained.contains(citationId)) {
+                revisions.deleteCitation(ctx.tenantId(), ctx.communityId(), citationId);
+            }
+        }
+    }
+
     private KnowledgeRevisionResponse toRevisionResponse(KnowledgeRevision revision,
-                                                        List<KnowledgeCitation> citations) {
-        KnowledgeContentGuardService.Warnings warnings = contentGuard.scan(revision.contentMd());
+                                                        List<KnowledgeCitation> citations) {        KnowledgeContentGuardService.Warnings warnings = contentGuard.scan(revision.contentMd());
         List<KnowledgeCitationResponse> citationResponses = citations.stream()
                 .map(citation -> new KnowledgeCitationResponse(citation.id(), citation.sectionId(),
                         citation.sourceType(), citation.sourceRefText(), citation.locator(),
