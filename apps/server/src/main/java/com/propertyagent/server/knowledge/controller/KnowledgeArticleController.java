@@ -107,10 +107,11 @@ public class KnowledgeArticleController {
             @RequestParam(required = false) String category,
             @RequestParam(required = false) String audience,
             @RequestParam(required = false) String pageType,
+            @RequestParam(required = false) String revisionStatus,
             @RequestParam(required = false) String offset,
             @RequestParam(required = false) String limit) {
         return applicationService.listKnowledgeArticles(status, keyword, category, audience,
-                pageType, offset, limit);
+                pageType, revisionStatus, offset, limit);
     }
 
     @PostMapping("/knowledge/articles")
@@ -140,6 +141,12 @@ public class KnowledgeArticleController {
     @PostMapping("/knowledge/articles/{articleId}/disable")
     public KnowledgeArticleResponse disableKnowledgeArticle(@PathVariable UUID articleId) {
         return applicationService.disableKnowledgeArticle(articleId);
+    }
+
+    /** 查询当前工作修订版详情（契约 getKnowledgeWorkingRevision，P018）。 */
+    @GetMapping("/knowledge/articles/{articleId}/working-revision")
+    public KnowledgeRevisionResponse getKnowledgeWorkingRevision(@PathVariable UUID articleId) {
+        return applicationService.getKnowledgeWorkingRevision(articleId);
     }
 
     /** 原地微调待审修订版（契约 editKnowledgeReviewRevision，P018）。 */

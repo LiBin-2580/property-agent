@@ -44,6 +44,12 @@ const CODE_MESSAGES: Record<string, string> = {
   PRIMARY_PAYER_CONFLICT: '该房屋已存在有效的主要缴费责任人',
   RATE_LIMITED: '操作过于频繁，请稍后重试',
   INTERNAL_ERROR: '系统繁忙，请稍后重试',
+  WORKING_REVISION_IN_REVIEW: '该页存在待审修订版，请先在待审列表中审核处理',
+  OWNER_EXPOSURE_CONFIRMATION_REQUIRED: '受众扩大需要二次确认，请重新勾选确认后保存',
+  UNVERIFIED_CITATION: '存在未落地的来源引用，请修正或删除后再发布',
+  CANNOT_DISCARD_ONLY_DRAFT: '从未发布的知识页不可丢弃唯一草稿',
+  EXTERNAL_SEND_DISABLED: '策展外发开关未开启，请先开启后重试',
+  CURATION_DAILY_LIMIT_EXCEEDED: '今日策展作业已达上限，请明日再试',
 }
 
 class ApiResponseError extends Error {
@@ -75,7 +81,9 @@ function toProblemDetails(err: unknown): ProblemDetails | null {
   const body = err instanceof ApiResponseError ? err.body : err
   if (body && typeof body === 'object') {
     const candidate = body as Partial<ProblemDetails>
-    if (typeof candidate.type === 'string' && typeof candidate.status === 'number') {
+    // 真实 ProblemDetails 必带 type；测试替身/部分错误体可能只有 status + code，按稳定码同样处理
+    if (typeof candidate.status === 'number'
+      && (typeof candidate.type === 'string' || typeof candidate.code === 'string')) {
       return candidate as ProblemDetails
     }
   }
@@ -101,6 +109,11 @@ export function errorMessage(err: unknown, fallback: string): string {
 
 export function problemStatus(err: unknown): number | undefined {
   return err instanceof ApiResponseError ? err.status : toProblemDetails(err)?.status
+}
+
+/** 稳定业务错误码（非 2xx 响应或抛出的 ProblemDetails）；无则 undefined。 */
+export function problemCode(err: unknown): string | undefined {
+  return toProblemDetails(err)?.code
 }
 
 export function isStateOrVersionConflict(err: unknown): boolean {

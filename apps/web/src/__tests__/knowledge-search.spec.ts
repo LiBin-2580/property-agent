@@ -69,12 +69,15 @@ describe('知识列表搜索行为（11.b，FR-CS-012/BR-035）', () => {
     })
   })
 
-  it('清空筛选省略 keyword/category/status 参数并回第一页', async () => {
+  it('清空筛选省略 keyword/category/status/audience/pageType 参数并回第一页', async () => {
     api.listKnowledgeArticles.mockResolvedValue(pageOf(100))
     const search = useKnowledgeSearch({ listKnowledgeArticles: api.listKnowledgeArticles })
     search.query.keyword = '词'
     search.query.category = '分类'
     search.query.status = 'DRAFT'
+    search.query.audience = 'OWNER'
+    search.query.pageType = 'POLICY'
+    search.query.revisionStatus = 'IN_REVIEW'
     search.page.value = 3
 
     search.clearFilters()
@@ -86,6 +89,35 @@ describe('知识列表搜索行为（11.b，FR-CS-012/BR-035）', () => {
         keyword: expect.anything(),
         category: expect.anything(),
         status: expect.anything(),
+        audience: expect.anything(),
+        pageType: expect.anything(),
+        revisionStatus: expect.anything(),
+      }),
+    })
+  })
+
+  it('P018 受众/页面类型/修订版状态筛选随请求提交，未选择时省略', async () => {
+    api.listKnowledgeArticles.mockResolvedValue(pageOf(0))
+    const search = useKnowledgeSearch({ listKnowledgeArticles: api.listKnowledgeArticles })
+
+    search.query.audience = 'STAFF'
+    search.query.pageType = 'SOP'
+    search.query.revisionStatus = 'IN_REVIEW'
+    await search.load()
+    expect(api.listKnowledgeArticles).toHaveBeenCalledWith({
+      query: expect.objectContaining({ audience: 'STAFF', pageType: 'SOP', revisionStatus: 'IN_REVIEW' }),
+    })
+
+    api.listKnowledgeArticles.mockClear()
+    search.query.audience = ''
+    search.query.pageType = ''
+    search.query.revisionStatus = ''
+    await search.load()
+    expect(api.listKnowledgeArticles).toHaveBeenCalledWith({
+      query: expect.not.objectContaining({
+        audience: expect.anything(),
+        pageType: expect.anything(),
+        revisionStatus: expect.anything(),
       }),
     })
   })

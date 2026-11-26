@@ -65,19 +65,21 @@ public class KnowledgeArticleRepositoryImpl implements KnowledgeArticleRepositor
     @Override
     public List<KnowledgeArticle> listArticles(UUID tenantId, UUID communityId, String status,
                                                String keyword, String category, String audience,
-                                               String pageType, String visibilityAudiencesCsv,
+                                               String pageType, String revisionStatus,
+                                               String visibilityAudiencesCsv,
                                                String visibilityRolesCsv, long offset, int limit) {
         return articleMapper.selectManagedPage(tenantId, communityId, status,
-                toLikePattern(keyword), category, audience, pageType,
+                toLikePattern(keyword), category, audience, pageType, revisionStatus,
                 visibilityAudiencesCsv, visibilityRolesCsv, offset, limit);
     }
 
     @Override
     public long countArticles(UUID tenantId, UUID communityId, String status,
                               String keyword, String category, String audience, String pageType,
-                              String visibilityAudiencesCsv, String visibilityRolesCsv) {
+                              String revisionStatus, String visibilityAudiencesCsv,
+                              String visibilityRolesCsv) {
         return articleMapper.countManaged(tenantId, communityId, status,
-                toLikePattern(keyword), category, audience, pageType,
+                toLikePattern(keyword), category, audience, pageType, revisionStatus,
                 visibilityAudiencesCsv, visibilityRolesCsv);
     }
 

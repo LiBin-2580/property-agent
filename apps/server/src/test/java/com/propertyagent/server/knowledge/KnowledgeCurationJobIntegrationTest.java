@@ -205,6 +205,42 @@ class KnowledgeCurationJobIntegrationTest {
     }
 
     @Test
+    void workingRevisionReadShowsCitationsAndWarningsForManagerOnly() throws Exception {
+        when(runtime.curateChunk(any())).thenReturn(chunk(
+                proposal("CREATE_PAGE", null, "arrears-notice", "欠费通知口径",
+                        "# 欠费通知\n\n联系电话13800138000，当前欠费 320 元。", "STAFF",
+                        "未落地的引用条款", null, null)));
+        JsonNode job = readJson(createJob(admin, "review-read", compileText("消防通道不得堆放杂物。"))
+                .andExpect(status().isAccepted()).andReturn());
+        UUID jobId = UUID.fromString(job.get("jobId").asText());
+        assertTrue(worker.processOne(scope()));
+
+        JsonNode proposal = readJson(mvc.perform(get(JOB_PATH + "/" + jobId).with(xsrf(admin)))
+                .andExpect(status().isOk()).andReturn()).get("proposals").get(0);
+        UUID articleId = UUID.fromString(proposal.get("articleId").asText());
+        assertEquals(1, proposal.get("unverifiedCitationCount").asInt());
+        assertEquals(2, proposal.get("warningCount").asInt());
+
+        JsonNode revision = readJson(mvc.perform(get("/api/v1/knowledge/articles/" + articleId
+                        + "/working-revision").with(xsrf(admin)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("IN_REVIEW", revision.get("status").asText());
+        assertEquals("LLM_DRAFT", revision.get("sourceKind").asText());
+        assertEquals(1, revision.get("citations").size());
+        assertEquals("未落地的引用条款", revision.get("citations").get(0).get("quote").asText());
+        assertTrue(!revision.get("citations").get(0).get("verified").asBoolean());
+        assertEquals("PHONE_NUMBER", revision.get("piiWarnings").get(0).asText());
+        assertEquals("DYNAMIC_BILLING_FACT", revision.get("dynamicFactWarnings").get(0).asText());
+
+        mvc.perform(get("/api/v1/knowledge/articles/" + articleId + "/working-revision")
+                        .with(xsrf(customerService)))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/knowledge/articles/" + UUID.randomUUID() + "/working-revision")
+                        .with(xsrf(admin)))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void secondChunkFailureLeavesNoDraftOrLink() throws Exception {
         String rawText = "制度条款。".repeat(2_500);
         when(runtime.curateChunk(any()))

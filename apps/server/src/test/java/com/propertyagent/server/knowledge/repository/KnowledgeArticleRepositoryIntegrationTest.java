@@ -211,19 +211,19 @@ class KnowledgeArticleRepositoryIntegrationTest {
 
         inTenant1(() -> {
             // ROLE-001 经理视图：audience/pageType/可见性 CSV 均为 null（不受限）
-            assertEquals(1, repository.countArticles(T1, C1, null, "100%", null, null, null, null, null),
+            assertEquals(1, repository.countArticles(T1, C1, null, "100%", null, null, null, null, null, null),
                     "% 字面");
-            assertEquals(1, repository.countArticles(T1, C1, null, "a_b", null, null, null, null, null),
+            assertEquals(1, repository.countArticles(T1, C1, null, "a_b", null, null, null, null, null, null),
                     "_ 字面不命中 aXb");
-            assertEquals(1, repository.countArticles(T1, C1, null, "back\\slash", null, null, null, null, null),
+            assertEquals(1, repository.countArticles(T1, C1, null, "back\\slash", null, null, null, null, null, null),
                     "反斜杠字面");
-            assertEquals(1, repository.countArticles(T1, C1, null, "tail\\", null, null, null, null, null),
+            assertEquals(1, repository.countArticles(T1, C1, null, "tail\\", null, null, null, null, null, null),
                     "尾部反斜杠字面");
-            assertEquals(1, repository.countArticles(T1, C1, null, "50%_off\\promo", null, null, null, null, null),
+            assertEquals(1, repository.countArticles(T1, C1, null, "50%_off\\promo", null, null, null, null, null, null),
                     "混合特殊字符字面");
             // 大小写不敏感
             insertViaSql("大小写探针", "内容含 ABC 字样");
-            assertEquals(1, repository.countArticles(T1, C1, null, "abc", null, null, null, null, null),
+            assertEquals(1, repository.countArticles(T1, C1, null, "abc", null, null, null, null, null, null),
                     "ILIKE 大小写不敏感");
             return null;
         });
@@ -246,25 +246,25 @@ class KnowledgeArticleRepositoryIntegrationTest {
 
         inTenant1(() -> {
             // keyword 括号 OR：标题命中（文章1）+ 正文命中（文章2）= 2；“电梯相关”不含子串“电梯困人”
-            assertEquals(2, repository.countArticles(T1, C1, null, "电梯困人", null, null, null, null, null),
+            assertEquals(2, repository.countArticles(T1, C1, null, "电梯困人", null, null, null, null, null, null),
                     "标题/正文 OR");
             // AND category（两篇都是应急）
-            assertEquals(2, repository.countArticles(T1, C1, null, "电梯困人", "应急", null, null, null, null),
+            assertEquals(2, repository.countArticles(T1, C1, null, "电梯困人", "应急", null, null, null, null, null),
                     "AND category");
             // AND status（仅文章1 PUBLISHED）
-            assertEquals(1, repository.countArticles(T1, C1, "PUBLISHED", "电梯困人", "应急", null, null, null, null),
+            assertEquals(1, repository.countArticles(T1, C1, "PUBLISHED", "电梯困人", "应急", null, null, null, null, null),
                     "AND status");
             // 默认不含 DISABLED（应急的 1+2+4，DISABLED 的 4 不含）
-            assertEquals(2, repository.countArticles(T1, C1, null, null, "应急", null, null, null, null),
+            assertEquals(2, repository.countArticles(T1, C1, null, null, "应急", null, null, null, null, null),
                     "默认 DRAFT/PUBLISHED");
             // 显式 DISABLED
-            assertEquals(1, repository.countArticles(T1, C1, "DISABLED", null, "应急", null, null, null, null),
+            assertEquals(1, repository.countArticles(T1, C1, "DISABLED", null, "应急", null, null, null, null, null),
                     "显式 DISABLED");
             // count 与 page 共谓词：total 与 items 数一致（limit 足够时）
             List<KnowledgeArticle> items = repository.listArticles(T1, C1, null, "电梯困人", "应急",
-                    null, null, null, null, 0, 100);
+                    null, null, null, null, null, 0, 100);
             assertEquals(items.size(), repository.countArticles(T1, C1, null, "电梯困人", "应急",
-                    null, null, null, null));
+                    null, null, null, null, null));
             return null;
         });
     }
@@ -281,7 +281,7 @@ class KnowledgeArticleRepositoryIntegrationTest {
 
         inTenant1(() -> {
             List<KnowledgeArticle> items = repository.listArticles(T1, C1, null, null, null,
-                    null, null, null, null, 0, 100);
+                    null, null, null, null, null, 0, 100);
             assertEquals(4, items.size());
             // 最后一条应是较早文章（updated_at DESC 首要排序）
             assertEquals("较早文章", items.get(3).getTitle());
@@ -304,18 +304,18 @@ class KnowledgeArticleRepositoryIntegrationTest {
         insertArticle(T2, C3, "T2 缴费说明", "T2C3 内容", "财务", "PUBLISHED", now);
 
         assertEquals(1L, inTenant(T1, C1, () -> repository.countArticles(T1, C1, null, "缴费", null,
-                        null, null, null, null)),
+                        null, null, null, null, null)),
                 "T1C1 只见自己的 1 行");
         assertEquals(1L, inTenant(T1, C2, () -> repository.countArticles(T1, C2, null, "缴费", null,
-                        null, null, null, null)),
+                        null, null, null, null, null)),
                 "T1C2 只见自己的 1 行（跨社区隔离）");
         assertEquals(1L, inTenant(T2, C3, () -> repository.countArticles(T2, C3, null, "缴费", null,
-                        null, null, null, null)),
+                        null, null, null, null, null)),
                 "T2C3 只见自己的 1 行（跨租户隔离）");
 
         // RLS 之外的显式条件防御：GUC=T1/C1 却显式查 T2/C3 → 0
         assertEquals(0L, inTenant(T1, C1, () -> repository.countArticles(T2, C3, null, null, null,
-                        null, null, null, null)),
+                        null, null, null, null, null)),
                 "显式双域与 GUC 不一致必须 0 行");
     }
 
@@ -341,7 +341,7 @@ class KnowledgeArticleRepositoryIntegrationTest {
             TenantContext.set(new TenantContext(T1, C1, OPERATOR));
             try {
                 totalRef.set(repository.countArticles(T1, C1, null, null, null,
-                        null, null, null, null));
+                        null, null, null, null, null));
                 counted.countDown();
                 try {
                     assertTrue(writerDone.await(10, TimeUnit.SECONDS), "写事务应完成");
@@ -350,7 +350,7 @@ class KnowledgeArticleRepositoryIntegrationTest {
                     throw new IllegalStateException(e);
                 }
                 pageSizeRef.set(repository.listArticles(T1, C1, null, null, null,
-                        null, null, null, null, 0, 100).size());
+                        null, null, null, null, null, 0, 100).size());
                 return null;
             } finally {
                 TenantContext.clear();
@@ -370,11 +370,11 @@ class KnowledgeArticleRepositoryIntegrationTest {
 
     @Test
     void listServiceDeclaresRepeatableReadReadOnlyTransaction() throws Exception {
-        // P018 契约扩展后 listKnowledgeArticles 接收 status/keyword/category/audience/pageType
-        // 与 offset/limit 共 7 个 String 参数；事务语义断言保持不变。
+        // P018 契约扩展后 listKnowledgeArticles 接收 status/keyword/category/audience/pageType/
+        // revisionStatus 与 offset/limit 共 8 个 String 参数；事务语义断言保持不变。
         Method method = KnowledgeArticleApplicationService.class.getMethod(
                 "listKnowledgeArticles", String.class, String.class, String.class, String.class,
-                String.class, String.class, String.class);
+                String.class, String.class, String.class, String.class);
         org.springframework.transaction.annotation.Transactional tx =
                 method.getAnnotation(org.springframework.transaction.annotation.Transactional.class);
         assertTrue(tx != null, "listKnowledgeArticles 必须有 @Transactional");
@@ -389,7 +389,7 @@ class KnowledgeArticleRepositoryIntegrationTest {
         insertArticle(T1, C1, "裸查探针", "内容", "分类", "PUBLISHED", Instant.now());
         TransactionTemplate template = new TransactionTemplate(transactionManager);
         Long rows = template.execute(status -> repository.countArticles(T1, C1, null, null, null,
-                null, null, null, null));
+                null, null, null, null, null));
         assertEquals(0L, rows == null ? -1 : rows, "无 GUC 时 FORCE RLS 必须 0 行");
     }
 }

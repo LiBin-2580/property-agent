@@ -43,13 +43,15 @@ public interface KnowledgeArticleRepository {
      */
     List<KnowledgeArticle> listArticles(UUID tenantId, UUID communityId, String status,
                                         String keyword, String category, String audience,
-                                        String pageType, String visibilityAudiencesCsv,
-                                        String visibilityRolesCsv, long offset, int limit);
+                                        String pageType, String revisionStatus,
+                                        String visibilityAudiencesCsv, String visibilityRolesCsv,
+                                        long offset, int limit);
 
     /** 与 {@link #listArticles} 共谓词的总数。 */
     long countArticles(UUID tenantId, UUID communityId, String status,
                        String keyword, String category, String audience, String pageType,
-                       String visibilityAudiencesCsv, String visibilityRolesCsv);
+                       String revisionStatus, String visibilityAudiencesCsv,
+                       String visibilityRolesCsv);
 
     /** 按 slug 读取知识页（策展链接目标解析）。 */
     Optional<KnowledgeArticle> findBySlug(UUID tenantId, UUID communityId, String slug);

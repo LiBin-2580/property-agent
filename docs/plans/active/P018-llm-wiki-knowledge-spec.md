@@ -243,6 +243,7 @@ related_documents:
   2. 编辑器支持 Markdown 正文、摘要、别名、受众/角色设置（向 `OWNER` 开放或放宽角色触发 I9 二次确认弹窗）及 `ROLE-001` 手工草稿直发；
   3. 外发设置入口（`ROLE-001` 控制 `knowledge_outbound_setting`，明确风险提示与审计说明）；
   4. 极简 **“AI 编译入库与待审列表”**：触发导入文档或粘贴文本编译 → 展示作业进度、逐页提案、`CONFLICT_SKIPPED` 提示、引用核验状态（含未落地解阻操作）与 PII/动态事实告警 → 逐页批准发布、原地微调后发布或退回。
+  审核详情的只读事实（正文、引用核验/来源归档、PII/动态事实告警）经 `GET /api/v1/knowledge/articles/{articleId}/working-revision`（仅 `ROLE-001`）读取；作业列表只提供计数与冲突原因，不重复下发正文。
 - **Phase 2（完整 Wiki 工作台）**：分类/页面树与双向链接视图、实时章节预览、段落级可视化 Diff 与一键历史回滚中心、脱敏知识缺口一键转 FAQ、ROLE-001 检索调试沙盒（限当前双域并写审计）。
 
 ## 8. 兼容性与 Migration 策略
@@ -251,7 +252,7 @@ related_documents:
 
 - `createKnowledgeArticle` / `updateKnowledgeArticle` / `publishKnowledgeArticle` / `disableKnowledgeArticle`：遵循 §4.2 状态转移表；旧投影列对已发布页始终保持当前 `PUBLISHED` 修订版内容，纯草稿页同步草稿，发布时同事务刷新。
 - `POST /api/v1/knowledge/documents/import`：保持 `AC-049`/`TEST-KB-003` 全部输入输出与 24h 幂等重放契约不变，底层写入 `knowledge_source_document` + `knowledge_article_source_link`。
-- `get/listKnowledgeArticle` 与 `compare-options` / `compare`：保留既有响应字段不破坏旧 Client，新增可选修订版/受众字段；Phase 1 按 §5.1 活角色规则收紧 `ROLE-002/003` 可见范围。
+- `get/listKnowledgeArticle` 与 `compare-options` / `compare`：保留既有响应字段不破坏旧 Client，新增可选修订版/受众字段与 `revisionStatus`（`DRAFT/IN_REVIEW/PUBLISHED`）筛选（与列表修订版标签同语义；`ROLE-002/003` 对 `DRAFT/IN_REVIEW` 返回空列表）；Phase 1 按 §5.1 活角色规则收紧 `ROLE-002/003` 可见范围。
 - `KnowledgeSearchService.searchPublished`：改为显式接收 `WikiScope`，Phase 1 继续作为 `P017-T10` `kb.article.search`（`ROLE-001` 内部受众）的兼容门面；**下线旧 `/internal/agent-tools/knowledge-search`** 消除跨受众旁路。
 
 ### 8.2 Migration 编号

@@ -121,6 +121,25 @@ public interface KnowledgeArticleMapper extends BaseMapper<KnowledgeArticle> {
               </choose>
               <if test="category != null">AND a.category = #{category}</if>
               <if test="pageType != null">AND a.page_type = #{pageType}</if>
+              <if test="revisionStatus != null">
+                <choose>
+                  <when test="revisionStatus == 'PUBLISHED'">
+                    AND a.status = 'PUBLISHED'
+                    AND NOT EXISTS (SELECT 1 FROM knowledge_article_version w
+                                     WHERE w.tenant_id = a.tenant_id
+                                       AND w.community_id = a.community_id
+                                       AND w.article_id = a.id
+                                       AND w.status IN ('DRAFT', 'IN_REVIEW'))
+                  </when>
+                  <otherwise>
+                    AND EXISTS (SELECT 1 FROM knowledge_article_version w
+                                 WHERE w.tenant_id = a.tenant_id
+                                   AND w.community_id = a.community_id
+                                   AND w.article_id = a.id
+                                   AND w.status = #{revisionStatus})
+                  </otherwise>
+                </choose>
+              </if>
               <if test="keywordPattern != null">
                 AND (a.title ILIKE #{keywordPattern} ESCAPE '\\'
                   OR a.content ILIKE #{keywordPattern} ESCAPE '\\')
@@ -140,6 +159,7 @@ public interface KnowledgeArticleMapper extends BaseMapper<KnowledgeArticle> {
                       @Param("category") String category,
                       @Param("audience") String audience,
                       @Param("pageType") String pageType,
+                      @Param("revisionStatus") String revisionStatus,
                       @Param("visibilityAudiencesCsv") String visibilityAudiencesCsv,
                       @Param("visibilityRolesCsv") String visibilityRolesCsv);
 
@@ -162,6 +182,25 @@ public interface KnowledgeArticleMapper extends BaseMapper<KnowledgeArticle> {
               </choose>
               <if test="category != null">AND a.category = #{category}</if>
               <if test="pageType != null">AND a.page_type = #{pageType}</if>
+              <if test="revisionStatus != null">
+                <choose>
+                  <when test="revisionStatus == 'PUBLISHED'">
+                    AND a.status = 'PUBLISHED'
+                    AND NOT EXISTS (SELECT 1 FROM knowledge_article_version w
+                                     WHERE w.tenant_id = a.tenant_id
+                                       AND w.community_id = a.community_id
+                                       AND w.article_id = a.id
+                                       AND w.status IN ('DRAFT', 'IN_REVIEW'))
+                  </when>
+                  <otherwise>
+                    AND EXISTS (SELECT 1 FROM knowledge_article_version w
+                                 WHERE w.tenant_id = a.tenant_id
+                                   AND w.community_id = a.community_id
+                                   AND w.article_id = a.id
+                                   AND w.status = #{revisionStatus})
+                  </otherwise>
+                </choose>
+              </if>
               <if test="keywordPattern != null">
                 AND (a.title ILIKE #{keywordPattern} ESCAPE '\\'
                   OR a.content ILIKE #{keywordPattern} ESCAPE '\\')
@@ -184,6 +223,7 @@ public interface KnowledgeArticleMapper extends BaseMapper<KnowledgeArticle> {
             @Param("category") String category,
             @Param("audience") String audience,
             @Param("pageType") String pageType,
+            @Param("revisionStatus") String revisionStatus,
             @Param("visibilityAudiencesCsv") String visibilityAudiencesCsv,
             @Param("visibilityRolesCsv") String visibilityRolesCsv,
             @Param("offset") long offset,

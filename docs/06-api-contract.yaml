@@ -1,7 +1,7 @@
 x-doc:
   title: 物业 Agent V1 HTTP API 契约
   status: Active
-  version: 1.1.94
+  version: 1.1.96
   owner: 李彬
   reviewers:
     - 曾旭辉
@@ -61,7 +61,7 @@ x-p017-t041-phase1-design:
 openapi: 3.1.0
 info:
   title: 物业 Agent V1 API
-  version: 1.1.94
+  version: 1.1.96
   description: |
     物业 Agent V1 的完整 HTTP API 契约，覆盖物业管理端（/admin）、维修移动端（/repair）、
     业主移动端（/owner）、后台任务管理入口与内部 Agent 工具/Runtime 契约。
@@ -2880,6 +2880,15 @@ paths:
           in: query
           description: P018 可选知识页类型筛选。
           schema: { $ref: '#/components/schemas/KnowledgePageType' }
+        - name: revisionStatus
+          in: query
+          description: >-
+            P018 可选修订版状态筛选（DRAFT/IN_REVIEW/PUBLISHED），与列表“修订版”标签同语义：
+            DRAFT/IN_REVIEW 匹配当前活跃工作修订版；PUBLISHED 匹配无活跃工作修订版的已发布页。
+            ROLE-002/003 对 DRAFT/IN_REVIEW 一律返回 200 空列表，不泄露草稿状态。
+          schema:
+            type: string
+            enum: [DRAFT, IN_REVIEW, PUBLISHED]
       responses:
         '200':
           description: 相同过滤谓词与同一快照的知识条目分页列表；无结果为 total=0、items=[]，超 total 空页保留真实 total。
@@ -3024,6 +3033,28 @@ paths:
         '409': { $ref: '#/components/responses/ProblemResponse' }
         '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
   /knowledge/articles/{articleId}/working-revision:
+    get:
+      operationId: getKnowledgeWorkingRevision
+      tags: [knowledge]
+      summary: 查询当前工作修订版详情（P018 管理端审核）
+      description: >-
+        仅 ROLE-001 只读查询活跃工作修订版（DRAFT/IN_REVIEW），含正文、引用核验状态、
+        来源归档标识与 PII/动态事实告警，供逐页审核页展示未落地引用的修正/删除与覆写入口。
+        不改变修订版状态，不触发重新核验。无活跃工作修订版返回 404。
+      x-roles: [ROLE-001]
+      parameters:
+        - { $ref: '#/components/parameters/ArticleIdParam' }
+      responses:
+        '200':
+          description: 当前工作修订版详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeRevisionResponse'
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '503': { $ref: '#/components/responses/InfrastructureUnavailableResponse' }
     put:
       operationId: editKnowledgeReviewRevision
       tags: [knowledge]
@@ -12445,3 +12476,9 @@ x-revisions:
   - 版本: 1.1.94
     日期: 2026-11-26
     内容: P018 Phase 1 Ticket 05——策展作业逐页提案补 conflictReason/suggestedAudience；待审修订版微调支持可选 citations 整体替换（修正或删除未落地引用）。
+  - 版本: 1.1.95
+    日期: 2026-11-27
+    内容: P018 Phase 1 Ticket 06——新增只读 getKnowledgeWorkingRevision（仅 ROLE-001），供管理端逐页审核展示引用核验与 PII/动态事实告警详情。
+  - 版本: 1.1.96
+    日期: 2026-11-27
+    内容: P018 Phase 1 Ticket 06——listKnowledgeArticles 新增 revisionStatus（DRAFT/IN_REVIEW/PUBLISHED）筛选，与修订版状态标签同语义。

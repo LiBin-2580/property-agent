@@ -7990,6 +7990,10 @@ export type ListKnowledgeArticlesData = {
          * P018 可选知识页类型筛选。
          */
         pageType?: KnowledgePageType;
+        /**
+         * P018 可选修订版状态筛选（DRAFT/IN_REVIEW/PUBLISHED），与列表“修订版”标签同语义： DRAFT/IN_REVIEW 匹配当前活跃工作修订版；PUBLISHED 匹配无活跃工作修订版的已发布页。 ROLE-002/003 对 DRAFT/IN_REVIEW 一律返回 200 空列表，不泄露草稿状态。
+         */
+        revisionStatus?: 'DRAFT' | 'IN_REVIEW' | 'PUBLISHED';
     };
     url: '/knowledge/articles';
 };
@@ -8223,6 +8227,45 @@ export type DiscardKnowledgeWorkingRevisionResponses = {
 };
 
 export type DiscardKnowledgeWorkingRevisionResponse = DiscardKnowledgeWorkingRevisionResponses[keyof DiscardKnowledgeWorkingRevisionResponses];
+
+export type GetKnowledgeWorkingRevisionData = {
+    body?: never;
+    path: {
+        articleId: string;
+    };
+    query?: never;
+    url: '/knowledge/articles/{articleId}/working-revision';
+};
+
+export type GetKnowledgeWorkingRevisionErrors = {
+    /**
+     * RFC 9457 错误响应
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 错误响应
+     */
+    404: ProblemDetails;
+    /**
+     * 数据库连接不可用，服务暂时无法处理请求；安全提示不包含内部异常、SQL 或连接信息
+     */
+    503: ProblemDetails;
+};
+
+export type GetKnowledgeWorkingRevisionError = GetKnowledgeWorkingRevisionErrors[keyof GetKnowledgeWorkingRevisionErrors];
+
+export type GetKnowledgeWorkingRevisionResponses = {
+    /**
+     * 当前工作修订版详情
+     */
+    200: KnowledgeRevisionResponse;
+};
+
+export type GetKnowledgeWorkingRevisionResponse = GetKnowledgeWorkingRevisionResponses[keyof GetKnowledgeWorkingRevisionResponses];
 
 export type EditKnowledgeReviewRevisionData = {
     body: KnowledgeWorkingRevisionEditRequest;

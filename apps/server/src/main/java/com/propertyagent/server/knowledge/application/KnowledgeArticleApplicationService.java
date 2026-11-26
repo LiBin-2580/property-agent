@@ -289,6 +289,25 @@ public class KnowledgeArticleApplicationService {
     }
 
     /**
+     * 查询当前工作修订版详情（契约 getKnowledgeWorkingRevision，仅 ROLE-001）。
+     *
+     * <p>只读返回正文、引用核验状态与 PII/动态事实告警，供审核页展示未落地引用的
+     * 修正/删除与覆写入口；不改变修订版状态，不触发重新核验。无活跃工作修订版
+     * （含从不存在或跨域页面）统一 404，不泄露差异。</p>
+     */
+    @Transactional(readOnly = true)
+    public KnowledgeRevisionResponse getKnowledgeWorkingRevision(UUID articleId) {
+        TenantContext ctx = requireManager();
+        KnowledgeRevision working = revisions.findWorkingVersion(
+                        ctx.tenantId(), ctx.communityId(), articleId)
+                .orElseThrow(() -> new BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND,
+                        "当前没有工作修订版"));
+        List<KnowledgeCitation> citations = revisions.listCitations(
+                ctx.tenantId(), ctx.communityId(), working.id());
+        return toRevisionResponse(working, citations);
+    }
+
+    /**
      * 原地微调待审修订版（契约 editKnowledgeReviewRevision，仅 ROLE-001）。
      *
      * <p>保留 {@code IN_REVIEW} 与 {@code source_kind}，重跑确定性切分、引用落地核验
@@ -497,7 +516,7 @@ public class KnowledgeArticleApplicationService {
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public KnowledgeArticlePage listKnowledgeArticles(String status, String keyword, String category,
-                                                      String audience, String pageType,
+                                                      String audience, String pageType, String revisionStatus,
                                                       String offsetParam, String limitParam) {
         KnowledgeReadAccessService.ReadAccess access = readAccess.resolve();
         TenantContext ctx = access.context();
@@ -507,20 +526,26 @@ public class KnowledgeArticleApplicationService {
         String validatedCategory = validateCategory(category);
         String validatedAudience = validateAudience(audience);
         String validatedPageType = validatePageTypeParam(pageType);
+        String validatedRevisionStatus = validateRevisionStatus(revisionStatus);
         String normalizedKeyword = normalizeKeyword(keyword);
 
         if (!readAccess.canQueryStatus(access, validatedStatus)) {
+            return new KnowledgeArticlePage(offset, limit, 0, List.of());
+        }
+        // 工作修订版（DRAFT/IN_REVIEW）仅经理可见；非经理按修订版状态筛选一律空结果，避免泄露草稿状态
+        if (!access.manager() && validatedRevisionStatus != null
+                && !STATUS_PUBLISHED.equals(validatedRevisionStatus)) {
             return new KnowledgeArticlePage(offset, limit, 0, List.of());
         }
         String effectiveStatus = access.manager() ? validatedStatus : STATUS_PUBLISHED;
 
         long total = repository.countArticles(ctx.tenantId(), ctx.communityId(), effectiveStatus,
                 normalizedKeyword, validatedCategory, validatedAudience, validatedPageType,
-                access.visibilityAudiencesCsv(), access.visibilityRolesCsv());
+                validatedRevisionStatus, access.visibilityAudiencesCsv(), access.visibilityRolesCsv());
         List<KnowledgeArticle> articles = repository.listArticles(ctx.tenantId(), ctx.communityId(),
                 effectiveStatus, normalizedKeyword, validatedCategory, validatedAudience,
-                validatedPageType, access.visibilityAudiencesCsv(), access.visibilityRolesCsv(),
-                offset, limit);
+                validatedPageType, validatedRevisionStatus, access.visibilityAudiencesCsv(),
+                access.visibilityRolesCsv(), offset, limit);
         if (articles.isEmpty()) {
             return new KnowledgeArticlePage(offset, limit, total, List.of());
         }
@@ -858,6 +883,17 @@ public class KnowledgeArticleApplicationService {
             return null;
         }
         if (!KnowledgeAudienceRule.KNOWN_AUDIENCES.contains(raw)) {
+            throw validationFailed();
+        }
+        return raw;
+    }
+
+    private String validateRevisionStatus(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        if (!Set.of(KnowledgeRevision.STATUS_DRAFT, KnowledgeRevision.STATUS_IN_REVIEW,
+                KnowledgeRevision.STATUS_PUBLISHED).contains(raw)) {
             throw validationFailed();
         }
         return raw;

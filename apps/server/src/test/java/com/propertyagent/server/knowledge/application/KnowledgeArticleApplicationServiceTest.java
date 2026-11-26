@@ -80,49 +80,49 @@ class KnowledgeArticleApplicationServiceTest {
     }
 
     private void stubEmptyPage() {
-        when(repository.countArticles(any(), any(), any(), any(), any(), any(), any(), any(), any()))
+        when(repository.countArticles(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(0L);
         when(repository.listArticles(any(), any(), any(), any(), any(), any(), any(), any(), any(),
-                anyLong(), anyInt())).thenReturn(List.of());
+                any(), anyLong(), anyInt())).thenReturn(List.of());
     }
 
     @Test
     void defaultsAppliedWhenAllParamsOmitted() {
         stubEmptyPage();
 
-        KnowledgeArticlePage page = service.listKnowledgeArticles(null, null, null, null, null, null, null);
+        KnowledgeArticlePage page = service.listKnowledgeArticles(null, null, null, null, null, null, null, null);
 
         assertEquals(0L, page.offset());
         assertEquals(20, page.limit());
         assertEquals(0L, page.total());
         verify(repository).countArticles(eq(TENANT), eq(COMMUNITY), isNull(), isNull(), isNull(),
-                isNull(), isNull(), isNull(), eq("ROLE-001"));
+                isNull(), isNull(), isNull(), isNull(), eq("ROLE-001"));
     }
 
     @Test
     void keywordTrimmedAndBlankBecomesNull() {
         stubEmptyPage();
 
-        service.listKnowledgeArticles(null, "  缴费  ", null, null, null, null, null);
+        service.listKnowledgeArticles(null, "  缴费  ", null, null, null, null, null, null);
         verify(repository).countArticles(eq(TENANT), eq(COMMUNITY), isNull(), eq("缴费"), isNull(),
-                isNull(), isNull(), isNull(), eq("ROLE-001"));
+                isNull(), isNull(), isNull(), isNull(), eq("ROLE-001"));
 
-        service.listKnowledgeArticles(null, "   ", null, null, null, null, null);
+        service.listKnowledgeArticles(null, "   ", null, null, null, null, null, null);
         verify(repository).countArticles(eq(TENANT), eq(COMMUNITY), isNull(), isNull(), isNull(),
-                isNull(), isNull(), isNull(), eq("ROLE-001"));
+                isNull(), isNull(), isNull(), isNull(), eq("ROLE-001"));
     }
 
     @Test
     void categoryNotTrimmedAndEmptyStringPreserved() {
         stubEmptyPage();
 
-        service.listKnowledgeArticles(null, null, " 财务 ", null, null, null, null);
+        service.listKnowledgeArticles(null, null, " 财务 ", null, null, null, null, null);
         verify(repository).countArticles(eq(TENANT), eq(COMMUNITY), isNull(), isNull(), eq(" 财务 "),
-                isNull(), isNull(), isNull(), eq("ROLE-001"));
+                isNull(), isNull(), isNull(), isNull(), eq("ROLE-001"));
 
-        service.listKnowledgeArticles(null, null, "", null, null, null, null);
+        service.listKnowledgeArticles(null, null, "", null, null, null, null, null);
         verify(repository).countArticles(eq(TENANT), eq(COMMUNITY), isNull(), isNull(), eq(""),
-                isNull(), isNull(), isNull(), eq("ROLE-001"));
+                isNull(), isNull(), isNull(), isNull(), eq("ROLE-001"));
     }
 
     @Test
@@ -130,9 +130,9 @@ class KnowledgeArticleApplicationServiceTest {
         stubEmptyPage();
 
         for (String status : List.of("DRAFT", "PUBLISHED", "DISABLED")) {
-            service.listKnowledgeArticles(status, null, null, "OWNER", "FAQ", null, null);
+            service.listKnowledgeArticles(status, null, null, "OWNER", "FAQ", null, null, null);
             verify(repository).countArticles(eq(TENANT), eq(COMMUNITY), eq(status), isNull(), isNull(),
-                    eq("OWNER"), eq("FAQ"), isNull(), eq("ROLE-001"));
+                    eq("OWNER"), eq("FAQ"), isNull(), isNull(), eq("ROLE-001"));
         }
     }
 
@@ -146,7 +146,8 @@ class KnowledgeArticleApplicationServiceTest {
                 new String[]{"status", ""}, new String[]{"status", "NOT_A_STATUS"},
                 new String[]{"category", "c".repeat(65)},
                 new String[]{"audience", "PUBLIC"},
-                new String[]{"pageType", "WIKI"});
+                new String[]{"pageType", "WIKI"},
+                new String[]{"revisionStatus", "REJECTED"});
 
         for (String[] bad : badInputs) {
             BusinessException ex = assertThrows(BusinessException.class,
@@ -156,6 +157,7 @@ class KnowledgeArticleApplicationServiceTest {
                             "category".equals(bad[0]) ? bad[1] : null,
                             "audience".equals(bad[0]) ? bad[1] : null,
                             "pageType".equals(bad[0]) ? bad[1] : null,
+                            "revisionStatus".equals(bad[0]) ? bad[1] : null,
                             "offset".equals(bad[0]) ? bad[1] : null,
                             "limit".equals(bad[0]) ? bad[1] : null),
                     "输入应拒绝: " + bad[0] + "=" + bad[1]);
@@ -173,31 +175,31 @@ class KnowledgeArticleApplicationServiceTest {
     void offsetLimitSemantics() {
         stubEmptyPage();
 
-        service.listKnowledgeArticles(null, null, null, null, null, "9223372036854775807", "100");
+        service.listKnowledgeArticles(null, null, null, null, null, null, "9223372036854775807", "100");
         verify(repository).listArticles(eq(TENANT), eq(COMMUNITY), isNull(), isNull(), isNull(),
-                isNull(), isNull(), isNull(), eq("ROLE-001"), eq(Long.MAX_VALUE), eq(100));
+                isNull(), isNull(), isNull(), isNull(), eq("ROLE-001"), eq(Long.MAX_VALUE), eq(100));
 
-        service.listKnowledgeArticles(null, null, null, null, null, "0", "1");
+        service.listKnowledgeArticles(null, null, null, null, null, null, "0", "1");
         verify(repository).listArticles(eq(TENANT), eq(COMMUNITY), isNull(), isNull(), isNull(),
-                isNull(), isNull(), isNull(), eq("ROLE-001"), eq(0L), eq(1));
+                isNull(), isNull(), isNull(), isNull(), eq("ROLE-001"), eq(0L), eq(1));
     }
 
     @Test
     void countAndPageShareSamePredicate() {
-        when(repository.countArticles(any(), any(), any(), any(), any(), any(), any(), any(), any()))
+        when(repository.countArticles(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(1L);
         when(repository.listArticles(any(), any(), any(), any(), any(), any(), any(), any(), any(),
-                anyLong(), anyInt())).thenReturn(List.of());
+                any(), anyLong(), anyInt())).thenReturn(List.of());
 
         KnowledgeArticlePage page = service.listKnowledgeArticles(
-                "PUBLISHED", "缴费", "财务", "OWNER", "POLICY", null, null);
+                "PUBLISHED", "缴费", "财务", "OWNER", "POLICY", null, null, null);
 
         assertEquals(1L, page.total());
         // count 与 page 必须同谓词（keyword/category/status/audience/pageType/双域完全一致）
         verify(repository).countArticles(eq(TENANT), eq(COMMUNITY), eq("PUBLISHED"), eq("缴费"), eq("财务"),
-                eq("OWNER"), eq("POLICY"), isNull(), eq("ROLE-001"));
+                eq("OWNER"), eq("POLICY"), isNull(), isNull(), eq("ROLE-001"));
         verify(repository).listArticles(eq(TENANT), eq(COMMUNITY), eq("PUBLISHED"), eq("缴费"), eq("财务"),
-                eq("OWNER"), eq("POLICY"), isNull(), eq("ROLE-001"), eq(0L), eq(20));
+                eq("OWNER"), eq("POLICY"), isNull(), isNull(), eq("ROLE-001"), eq(0L), eq(20));
     }
 
     @Test
@@ -208,16 +210,16 @@ class KnowledgeArticleApplicationServiceTest {
         when(readAccess.canQueryStatus(any(), any())).thenCallRealMethod();
 
         KnowledgeArticlePage draft = service.listKnowledgeArticles(
-                "DRAFT", null, null, null, null, null, null);
+                "DRAFT", null, null, null, null, null, null, null);
         KnowledgeArticlePage disabled = service.listKnowledgeArticles(
-                "DISABLED", null, null, null, null, null, null);
+                "DISABLED", null, null, null, null, null, null, null);
 
         assertEquals(0L, draft.total());
         assertTrue(draft.items().isEmpty());
         assertEquals(0L, disabled.total());
         assertTrue(disabled.items().isEmpty());
         verify(repository, Mockito.never()).countArticles(any(), any(), any(), any(), any(), any(), any(),
-                any(), any());
+                any(), any(), any());
     }
 
     @Test
@@ -228,10 +230,10 @@ class KnowledgeArticleApplicationServiceTest {
         when(readAccess.canQueryStatus(any(), any())).thenCallRealMethod();
         stubEmptyPage();
 
-        service.listKnowledgeArticles(null, null, null, null, null, null, null);
+        service.listKnowledgeArticles(null, null, null, null, null, null, null, null);
 
         verify(repository).countArticles(eq(TENANT), eq(COMMUNITY), eq("PUBLISHED"), isNull(), isNull(),
-                isNull(), isNull(), eq("OWNER,STAFF"), eq("ROLE-002"));
+                isNull(), isNull(), isNull(), eq("OWNER,STAFF"), eq("ROLE-002"));
     }
 
     @Test
@@ -242,7 +244,7 @@ class KnowledgeArticleApplicationServiceTest {
                 HttpStatus.UNAUTHORIZED, "请重新登录"));
 
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> service.listKnowledgeArticles(null, null, null, null, null, null, null));
+                () -> service.listKnowledgeArticles(null, null, null, null, null, null, null, null));
         assertEquals("UNAUTHENTICATED", ex.getCode());
     }
 }

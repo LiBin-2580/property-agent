@@ -272,6 +272,37 @@ class KnowledgeArticleIntegrationTest {
                 .andExpect(status().isNotFound());
     }
 
+    @Test
+    void listFiltersByRevisionStatus() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        // 已发布页 + 活跃 DRAFT 工作修订版（编辑已发布页只写工作草稿）
+        String withWorkingDraft = createArticle(admin, "门禁制度", "正文A", "制度");
+        publish(admin, withWorkingDraft);
+        mockMvc.perform(put("/api/v1/knowledge/articles/" + withWorkingDraft)
+                        .with(withXsrf(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"门禁制度（草稿）\",\"content\":\"正文A2\",\"category\":\"制度\"}"))
+                .andExpect(status().isOk());
+
+        // 纯已发布页（无活跃工作修订版）
+        String publishedClean = createArticle(admin, "消防制度", "正文B", "制度");
+        publish(admin, publishedClean);
+
+        JsonNode drafts = listArticlesByRevision(admin, "DRAFT");
+        assertEquals(1, drafts.get("total").asLong());
+        assertEquals(withWorkingDraft, drafts.get("items").get(0).get("id").asText());
+
+        JsonNode published = listArticlesByRevision(admin, "PUBLISHED");
+        assertEquals(1, published.get("total").asLong());
+        assertEquals(publishedClean, published.get("items").get(0).get("id").asText());
+
+        JsonNode inReview = listArticlesByRevision(admin, "IN_REVIEW");
+        assertEquals(0, inReview.get("total").asLong());
+
+        mockMvc.perform(get("/api/v1/knowledge/articles?revisionStatus=REJECTED").with(withXsrf(admin)))
+                .andExpect(status().isBadRequest());
+    }
+
     // ---------- TEST-KB-002：管理搜索 keyword/category/组合/边界（P016-B04 11.b，FR-CS-012/BR-035） ----------
 
     @Test
@@ -877,6 +908,13 @@ class KnowledgeArticleIntegrationTest {
     private void disable(Auth admin, String articleId) throws Exception {
         mockMvc.perform(post("/api/v1/knowledge/articles/" + articleId + "/disable").with(withXsrf(admin)))
                 .andExpect(status().isOk());
+    }
+
+    private JsonNode listArticlesByRevision(Auth admin, String revisionStatus) throws Exception {
+        MvcResult result = mockMvc.perform(get("/api/v1/knowledge/articles?revisionStatus=" + revisionStatus)
+                        .with(withXsrf(admin)))
+                .andExpect(status().isOk()).andReturn();
+        return readJson(result);
     }
 
     private JsonNode listArticles(Auth admin, String status) throws Exception {
