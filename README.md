@@ -67,7 +67,43 @@ npm ci --registry=https://registry.npmmirror.com
 
 启动脚本使用本机缓存镜像，不执行镜像拉取或删除容器、镜像、数据库 volume。它会查找 JDK 17，先独立初始化 Agent Checkpoint，再启动 Runtime，并从 Runtime 服务进程环境中移除迁移/业务库凭据。健康检查失败会返回非零退出码。
 
-没有配置真实 `MODEL_GATEWAY_API_KEY` 时，Agent Runtime 使用开发占位值 `dev-placeholder`；真实 MiMo 联调需通过 `.env` 或受控环境变量提供凭据。
+本项目当前及后续统一使用 DeepSeek。Agent Runtime 和 live 评测的网关地址与模型名称必须由本地 `.env` 或进程环境提供（`MODEL_GATEWAY_BASE_URL`、`MODEL_GATEWAY_MODEL`），代码和启动脚本不内置默认端点或默认模型；本地离线测试使用 mock。不提供官方密钥时不能执行真实官方模型调用，不回退到其他供应商。已有部署请删除旧供应商的地址、模型和密钥覆盖；不要把官方密钥写入 `MODEL_GATEWAY_API_KEY`。
+
+### 员工查询与模型设置
+
+经理、客服打开「AI 助手 → 待派工单与候选查询」，一次读取当前小区的待派状态与合格名单；有待派工单时可直接进入已过滤的工单页。此查询不排序推荐、不执行派单，零模型调用，也无需启用数据外发。原两步 AI 任务保留在 `/admin/staff-assistant/dispatch-advice/verification`，供经授权的小区回看、恢复和验证型号切换。此前已知的 Run 定位仍按登录身份核权。[三入口同题实验与复跑方法](tests/dispatch_benchmark/README.md)
+
+物业经理／管理员打开「AI 助手 → 模型设置」可查看两种型号的公开合成题实测正确数、用时和费用估算；这份参考报告不向供应商发送新请求。真实合成评测与本小区的候选验证用途独立。选候选、验证工具调用、显式保存后才影响新任务。当前型号遇到部署变化时也可重新验证并保存，实现同型号重新绑定。[评测口径和复跑方法](tests/agent_eval/README-staff.md)
+
+Java 与 Python 使用同版本的 [型号目录](config/model_catalog.json)；部署外部文件时向两个进程指定 `P017_MODEL_CATALOG_PATH` 的绝对路径。旧 `defaultModel` 字段可兼容读取。受理轮次记录型号与设置版本。新的成功候选证明同时绑定实际供应商端点、选中的凭据、有效 HTTPS 代理、目标型号能力及 Runtime 协议和发布标识。Java 在短事务外重新查询签名部署信息，保存时再核本人、范围、版本、时效与证明；已绑定的新轮在实际执行实例放行前再次比对。部署变更会以 DEPLOYMENT_CHANGED 拒绝，额外校验不消耗供应商 token。指纹只在受信内网和业务库使用，不能证明供应商内部权重不变。可选 `P017_GATEWAY_RELEASE` 用于标识发布，可选的独立 `P017_DEPLOYMENT_PROOF_KEY` 由 Runtime 安全注入（32 字节随机密钥，以 64 位十六进制表示）；未配置时沿用签名活动密钥，签名轮换使旧证明过期。指纹覆盖可执行语法、关键依赖和显式代次，单改注释或排版不会使之失效。首次从旧算法升级应排空、逐小区重新验证同名型号，不沿用无法验证的旧证明。
+
+默认关闭两步 AI 工作流。只有对特定环境、小区与一项布尔观察取得许可后，才在 Java 与 Runtime 设置 `P017_DISPATCH_ADVICE_ENABLED=true`，并在 Java 的 `P017_DISPATCH_ADVICE_SCOPES` 明确列出 `租户UUID/小区UUID`。规则查询、候选验证与 T04 公开合成评测均不发送姓名、账务或工单明细。
+
+部署顺序为兼容新旧请求的 Runtime、V40/V41 迁移、新 Java、管理端。V40 的旧版派单领取入口停止接新步骤，新 worker 可排空历史；V41 后旧 Java 不能写新设置或受理无协议的新轮。历史协议的普通诊断可排空；旧候选成功不产生可提升证明。升级前尚未绑定部署的设置保留原兼容语义，可用“重新验证当前部署”完成首次绑定。普通 `DRAINING` 可排空；紧急撤销须封锁相关外发并更新所有执行实例。回退时先 `P017_MODEL_CHECK_ACCEPTING=false` 停新受理，保留能识别新许可、步骤及指纹的兼容 worker 直至排空，之后才关闭 `P017_UNIFIED_GATEWAY_ENABLED`。
+
+### 员工查询工作对话
+
+管理端「AI 助手 → 工作对话」对获准角色显示只读工具和执行轨迹。财务或经理可以问“查三月未缴物业费，如果有未缴，再查这些账单的催缴任务”，也可以按实际收款登记月份查询登记、更正和净收金额。没有未缴时可以直接回答。客服首批没有财务工具。页面轮询进度，已成功的未缴结果仍可按该轮原条件点责任人、看候选账单并打开原详情。财务写入、发送催缴仍走原业务页。
+
+Java 与 Runtime 共用有效服务签名密钥，Python Runtime 配置受控的 `DEEPSEEK_API_KEY` 并启用统一网关，Java 的 `AGENT_RUNTIME_URL` 与 Runtime 的 `JAVA_TOOL_API_BASE_URL` 应指向能够相互访问的实际服务。Java 只有在 `P017_FINANCE_CHAT_SCOPES`（历史与业务权限范围）及 `P017_QUERY_LOOP_SCOPES`（本次模型外发授权）同时列入相应 `tenantUUID/communityUUID` 后才受理新查询。两项配置默认空，不能把原有本地正则查询的批准当作上传业务资料的同意。工具目录默认读取构建内置版本，使用 `P017_STAFF_TOOL_CATALOG_PATH` 时两端的目录内容须一致。已绑定旧部署的设置在升级前应排空任务并在新部署重新验证。
+
+员工问题及每次查询的有限结果会发送至 DeepSeek，收款与催缴状态均以 Java 的行级隔离业务查询为依据。历史 REGEX 元数据仍可查询；新轮没有正则快路径。开启生产前确认该环境允许外发的业务数据，并完成页面告知和负责人实机验收。
+
+**隔离财务对话演示。** 在上述两项范围的基础上，Java 的 `P017_CHAT_HISTORY_SCOPES` 允许按当前登录身份保存与回看本人的问答（最长 30 天），`P017_CHAT_CONTEXT_SCOPES` 单独允许向 DeepSeek 发送历史查询条件及已核实的合成账单号。两项默认空。要测试完整流程，只在隔离测试库把四项范围均设为同一组演示 `tenantUUID/communityUUID`。用 `start-dev.ps1` 启动时在根目录 `.env` 配置有效的 `SERVICE_AUTH_KEY_ACTIVE`，Java 和 Python 分开启动时给各自的进程配置相同的服务密钥。DeepSeek 凭据只提供给 Runtime。
+
+用财务账号打开「AI 助手 → 工作对话」，问“3 月还有谁没交物业费？”，再问“这些账单有催缴吗？”。后一句查询刚才那批账单当前的催缴状态。刷新仍可找回同一段对话。点「新对话」后只问“帮我查未缴”，选择澄清卡里的账期即可继续。客户端只保存登录范围内的定位信息。每个员工默认每分钟受理 10 轮、每小时 120 轮、每 24 小时 600 轮。每段会话默认 10 分钟内可调用 30 次业务工具，单轮最多 6 次业务工具调用。
+
+已开启历史保存的演示小区可点「历史对话」回看、改名或删除本人会话。在答复下打开「执行时间线与反馈」，可查看本轮型号、模型和工具的耗时，以及已记录的用量，也可保存本人的反馈。展示和反馈只需要开启历史保存。演示澄清另需配置 `P017_CHAT_CLARIFY_ENABLED=true`。更新调用审计契约时先部署兼容 Runtime，再更新 Java。
+
+隔离演示可单独开启 `P017_CHAT_STREAM_ENABLED`（实时进度和停止）、`P017_QUERY_LOOP_NATIVE_TOOLS`（原生工具协议）、`P017_CHAT_SUMMARY_ENABLED`（白名单历史压缩）、`P017_CHAT_TOOL_TRACE_PROMPT`（工具类别和状态）和 `P017_CHAT_AMBIGUITY_PRO_ENABLED`（已验证 Pro 的新歧义轮）。这些开关默认关闭。压缩、历史工具提示和歧义型号灰度要求同时开启本小区的历史保存和外发许可。Runtime 可通过 `P017_CHAT_ESTIMATE_CNY_PER_MTOKENS` 提供部署费率。界面将已知用量按未缓存输入费率和输出费率粗估，未配置或用量缺失时标记不可用。
+
+### 办理、对照与滚动发布
+
+客服从工作台直接进入工单页即可办理；需要确认小区待派状态和合格人员时使用「待派工单与候选查询」。从同一工作台到同一张单、同一人员已选且未提交的三路实验与真人包操作说明见[派单基准](tests/dispatch_benchmark/README.md)。真实员工操作与浏览器驱动分别统计。
+
+「知识库 → 对照已发布制度」适用于经理、客服和财务。选择两篇当前已发布的制度，查看两边的版本与正文；刷新只保存编号和版本并重新读取。版本变化请重选，任一来源不可见即隐藏旧对照。当前制度库没有替代关系或适用范围证据，时限不一致应由知识负责人确认，不能用发布时间推断。
+
+普通发布可保持旧 Runtime 服务在受控网络内短暂排空。Java 同时配置 `P017_DRAIN_RUNTIME_URL` 与带时区的 `P017_DRAIN_ACCEPTED_BEFORE` 才能启用该路由。到截点后，只有数据库受理时间不晚于截点且带已绑定指纹的任务可尝试旧节点。主节点须对该用途返回有效资料；与原绑定不同时才查旧节点，旧节点精确匹配才发送。主节点拒绝、撤销或未知时不转发；真正的模型调用发出后禁止跨节点补发。候选和未绑定任务始终使用主节点。两侧需先支持用途感知的签名资料查询。排空结束移除两项配置。三小区的操作数、恢复与拒发统计及重跑方法见[发布演练](tests/staff_rollout/README.md)。紧急撤销或疑似凭据泄露时应关闭旧路由并封锁出站，不能以排空续用已撤销许可。
 
 ### 手动启动
 
@@ -93,9 +129,9 @@ Checkpoint 初始化细节、IDE 配置和健康检查地址见 [架构文档](d
 ### IDE 启动
 
 - **Java（IntelliJ IDEA / VS Code）**：IDE 不会自动读取根 `.env`。先启动 PostgreSQL，再为 Run Configuration 激活 `local` profile；命令行等价写法为 `mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=local`。也可以手动配置 `POSTGRES_APP_PASSWORD` 和 `POSTGRES_MIGRATION_PASSWORD`。
-- **Agent Runtime（PyCharm / VS Code）**：运行配置从 `agent-runtime/.env` 或 IDE 环境变量读取 `AGENT_RUNTIME_DATABASE_URL`（`agent_role`）、`MODEL_GATEWAY_*`、`SERVICE_AUTH_KEY_*` 和 `JAVA_TOOL_API_BASE_URL`。不要提供迁移或业务库凭据。推荐运行 `agent-runtime/src/main.py`；使用 Uvicorn 时端口必须与 `AGENT_RUNTIME_PORT` 一致（默认 8081）。
+- **Agent Runtime（PyCharm / VS Code）**：运行配置从 `agent-runtime/.env` 或 IDE 环境变量读取 `AGENT_RUNTIME_DATABASE_URL`（`agent_role`）、`DEEPSEEK_API_KEY`、`MODEL_GATEWAY_*`、`SERVICE_AUTH_KEY_*` 和 `JAVA_TOOL_API_BASE_URL`。不要提供迁移或业务库凭据。推荐运行 `agent-runtime/src/main.py`；使用 Uvicorn 时端口必须与 `AGENT_RUNTIME_PORT` 一致（默认 8081）。
 
-健康检查地址：Java `http://127.0.0.1:8080/actuator/health`、Agent Runtime `http://127.0.0.1:8081/healthz`、Nginx `http://127.0.0.1/healthz`。
+健康检查地址：Java `http://127.0.0.1:8080/actuator/health`、Agent Runtime `http://127.0.0.1:8081/livez`（进程存活）、`http://127.0.0.1:8081/healthz`（Checkpoint 存储）、`http://127.0.0.1:8081/readyz`（Checkpoint + 本地模型配置）、Nginx `http://127.0.0.1/healthz`。
 
 ### 小程序
 
@@ -143,19 +179,18 @@ uv run --project agent-runtime --locked python -m agent_eval --suite all --gatew
 
 39 条用例覆盖生产客服图的意图、回答引用、无依据转人工与 COLLECTION 交接。任何断言失败、图执行异常、空评测集或指标未达标均返回非零退出码；不能只看精确率/召回率判断通过。Mock 模式不调用外部模型或业务服务，分类与二阶段回答分别由 `mockModelResponse`、`mockAnswerResponse` 提供，检索夹具遵循 `items/articleId/title/snippet` 工具契约。报告中的 P/R 是意图识别指标；即使使用 `--gateway live`，工具仍为 fake，不能据此宣称真实检索效果、真实回复质量或端到端业务验收通过。Live 模式需受控凭据并产生真实模型调用，不属于上述离线检查。
 
-V1 确认的生产模型仍是小米 `mimo-v2.5`（见 [AI Agent Spec §3](docs/07-ai-agent-spec.md) 与 `.env.example`），运行时默认值亦为该模型。DeepSeek 是负责人已授权对照的评测候选，固定 eval 尚未全部通过、未采纳为生产默认（见 [docs/CURRENT.md](docs/CURRENT.md) 「真实模型质量与M9」阻塞）；切换生产模型必须先通过 AI Agent Spec §12 的全量 eval 与黄金场景回归并更新模型版本记录。以下仅说明如何在受控进程内用 DeepSeek 跑真实模型评测，不改变生产默认。
-
-DeepSeek 使用相同 Model Gateway。现有 `DEEPSEEK_API_KEY` 可仅在当前进程映射到统一凭据变量，不需要把密钥写入项目文件：
+正式默认配置见 [AI Agent Spec §3](docs/07-ai-agent-spec.md) 和 [.env.example](.env.example)。运行时与 live 评测使用同一 Model Gateway：官方 HTTPS 端点只读取 `DEEPSEEK_API_KEY`；如使用受控的 DeepSeek 代理，仅为代理设置它自己的 `MODEL_GATEWAY_API_KEY`。以下示例从受控环境取得官方凭据，不复制到通用变量：
 
 ```powershell
 if (-not $env:DEEPSEEK_API_KEY) {
     $env:DEEPSEEK_API_KEY = [Environment]::GetEnvironmentVariable('DEEPSEEK_API_KEY', 'User')
 }
 if (-not $env:DEEPSEEK_API_KEY) { throw '缺少受控的 DEEPSEEK_API_KEY' }
-$env:MODEL_GATEWAY_BASE_URL = 'https://api.deepseek.com'
-$env:MODEL_GATEWAY_MODEL = 'deepseek-flash'
-$env:MODEL_GATEWAY_API_KEY = $env:DEEPSEEK_API_KEY
+if (-not $env:MODEL_GATEWAY_BASE_URL) { throw '缺少本地 MODEL_GATEWAY_BASE_URL' }
+if (-not $env:MODEL_GATEWAY_MODEL) { throw '缺少本地 MODEL_GATEWAY_MODEL' }
 ```
+
+`MODEL_GATEWAY_BASE_URL` 和 `MODEL_GATEWAY_MODEL` 从本地 `.env` 或受控环境注入，不在命令、脚本或源码中写死。
 
 上述变量同时适用于 Runtime 和固定评测；在已配置 `PYTHONPATH` 后，将评测命令的 `--gateway mock` 改为 `--gateway live` 即可调用真实模型。真实调用会产生用量；运行前确认官方 `/models` 仍提供目标模型，并先用单例确认鉴权。遇 401/403/429 时停止排查，不连续重跑评测。官方 [Chat API](https://api-docs.deepseek.com/api/create-chat-completion/) 支持当前请求使用的 `thinking: {"type":"disabled"}`；无需绕过统一网关。模型可调用与效果达标分别验证，历史未达标记录不因更换供应商自动关闭。
 
@@ -209,7 +244,8 @@ PostgreSQL 容器承载两个隔离的逻辑数据库：`property_app` 保存 Ja
 4. Java 登录失败时检查 `.env` 中 `POSTGRES_APP_PASSWORD`、`POSTGRES_MIGRATION_PASSWORD` 是否与初始化数据库时一致。
 5. Runtime Checkpoint 报错时检查 `AGENT_RUNTIME_DATABASE_URL` 是否指向 `agent_runtime`；服务运行身份为 `agent_role`。
 6. Runtime `/healthz` 返回 503 时检查 Checkpoint 初始化、数据库连接和权限；`/livez` 只表示进程存活。
-7. Java 到 Agent 工具调用返回 502 时，确认 Runtime 正常且 `JAVA_TOOL_API_BASE_URL` 指向可访问地址；Java 本机调用保持直连。
+7. Runtime `/readyz` 返回 503 时读取 JSON 中的 `model.failureCode`：`MISSING_BASE_URL`/`MISSING_MODEL` 检查 `MODEL_GATEWAY_*`，`MISSING_API_KEY` 检查本地 `.env` 或密钥服务，`MISSING_DEPLOYMENT_KEY` 检查 `SERVICE_AUTH_KEY_ACTIVE` 是否为正式值，`CATALOG_UNAVAILABLE`/`MODEL_NOT_IN_CATALOG`/`MODEL_REVOKED`/`MODEL_NOT_ACTIVE` 检查 `config/model_catalog.json`。`/readyz` 预检不调用供应商、不消耗 token。
+8. Java 到 Agent 工具调用返回 502 时，确认 Runtime 正常且 `JAVA_TOOL_API_BASE_URL` 指向可访问地址；Java 本机调用保持直连。
 
 完整数据库职责、安全边界和恢复说明以 [System Design](docs/05-system-design.md) 为准。
 

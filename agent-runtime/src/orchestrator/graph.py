@@ -17,7 +17,7 @@ from agents.customerservice.graph import build_customer_service_graph
 from agents.customerservice.state import CustomerServiceState
 from agents.repair.graph import build_repair_graph
 from agents.repair.state import RepairState
-from model_gateway.client import ModelGatewayClient
+from model_gateway.client import StructuredGateway
 from orchestrator.routing import route_after_customer_service, route_by_agent_type
 from orchestrator.state import OrchestratorState
 from tool_client.tools import ToolExecutor
@@ -39,7 +39,7 @@ async def create_recovery_work_item(state: OrchestratorState) -> dict[str, objec
 
 
 def build_orchestrator_graph(
-    model_gateway: ModelGatewayClient,
+    model_gateway: StructuredGateway,
     tool_executor: ToolExecutor,
 ) -> StateGraph[OrchestratorState]:
     """构建顶层 Orchestrator 图。
@@ -90,7 +90,7 @@ def build_orchestrator_graph(
 
 
 def _build_customer_service_subgraph(
-    model_gateway: ModelGatewayClient,
+    model_gateway: StructuredGateway,
     tool_executor: ToolExecutor,
 ) -> Any:
     """构建客服 Subgraph 包装函数。"""
@@ -132,7 +132,7 @@ def _build_customer_service_subgraph(
 
 
 def _build_repair_subgraph(
-    model_gateway: ModelGatewayClient,
+    model_gateway: StructuredGateway,
     tool_executor: ToolExecutor,
 ) -> Any:
     """构建维修 Subgraph 包装函数（M5 AGENT-002）。"""
@@ -167,7 +167,7 @@ def _build_repair_subgraph(
 
 
 def _build_collection_subgraph(
-    model_gateway: ModelGatewayClient,
+    model_gateway: StructuredGateway,
     tool_executor: ToolExecutor,
 ) -> Any:
     """构建财务追缴 Subgraph 包装函数（M7 AGENT-003）。"""

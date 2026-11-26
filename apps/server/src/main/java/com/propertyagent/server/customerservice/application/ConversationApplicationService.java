@@ -12,6 +12,7 @@ import com.propertyagent.server.customerservice.dto.ConversationStatisticsRespon
 import com.propertyagent.server.customerservice.dto.ConversationSummaryResponse;
 import com.propertyagent.server.customerservice.dto.StaffMessageCreateRequest;
 import com.propertyagent.server.customerservice.dto.TakeoverRequest;
+import com.propertyagent.server.customerservice.api.StaffConversationStatsPort;
 import com.propertyagent.server.customerservice.repository.ConversationControlEventRepository;
 import com.propertyagent.server.customerservice.repository.ConversationRepository;
 import com.propertyagent.server.customerservice.repository.ConversationStatsMapper;
@@ -51,7 +52,7 @@ import java.util.stream.Collectors;
  * displayName（审查建议 6）。</p>
  */
 @Service
-public class ConversationApplicationService {
+public class ConversationApplicationService implements StaffConversationStatsPort {
 
     private static final Logger log = LoggerFactory.getLogger(ConversationApplicationService.class);
 
@@ -174,6 +175,27 @@ public class ConversationApplicationService {
                 agg.getResolvedCount(), agg.getUnansweredCount(),
                 agg.getFirstResponseMedianSeconds(), agg.getFirstResponseSampleCount(),
                 sourceCounts, ConversationStatisticsResponse.INTENT_UNAVAILABLE);
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public StaffConversationStatsPort.Result queryConversationOverview(
+            Set<String> roles, LocalDate statDate, String status, String controlState) {
+        if (roles == null || roles.isEmpty()
+                || !Set.of("ROLE-001", "ROLE-002").containsAll(roles)) {
+            throw new BusinessException(
+                    "TOOL_DENIED", HttpStatus.FORBIDDEN, "当前角色无会话统计权限");
+        }
+        if (statDate != null && statDate.isAfter(LocalDate.now(ZONE_SHANGHAI))) {
+            throw new BusinessException(
+                    "VALIDATION_FAILED", HttpStatus.UNPROCESSABLE_ENTITY, "statDate 不能晚于今日");
+        }
+        var stats = getConversationStatistics(statDate, status, controlState, null);
+        return new StaffConversationStatsPort.Result(
+                stats.statDate(), stats.timeZone(), stats.totalCount(), stats.openCount(),
+                stats.humanTakeoverCount(), stats.resolvedCount(), stats.unansweredCount(),
+                stats.firstResponseMedianSeconds(), stats.firstResponseSampleCount(),
+                stats.sourceCounts());
     }
 
     /** 当前页批量暂停标记（有界输入；AGENT scope 全局命中时全部为 true，D26）。 */

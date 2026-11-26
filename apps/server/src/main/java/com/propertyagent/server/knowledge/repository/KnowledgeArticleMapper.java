@@ -20,6 +20,22 @@ import java.util.UUID;
 @Mapper
 public interface KnowledgeArticleMapper extends BaseMapper<KnowledgeArticle> {
 
+    String COMPARISON_FILTER = """
+            FROM knowledge_article
+            WHERE tenant_id = #{tenantId} AND community_id = #{communityId} AND status = 'PUBLISHED'
+            <if test="pattern != null">AND title ILIKE #{pattern} ESCAPE '\\'</if>
+            """;
+
+    @Select("<script> SELECT id, title, category, version, published_at " + COMPARISON_FILTER
+            + " ORDER BY published_at DESC NULLS LAST, id ASC LIMIT #{limit} OFFSET #{offset} </script>")
+    List<KnowledgeArticle> comparisonOptions(@Param("tenantId") UUID tenantId, @Param("communityId") UUID communityId,
+                                            @Param("pattern") String pattern, @Param("offset") long offset,
+                                            @Param("limit") int limit);
+
+    @Select("<script> SELECT count(*) " + COMPARISON_FILTER + " </script>")
+    long countComparisonOptions(@Param("tenantId") UUID tenantId, @Param("communityId") UUID communityId,
+                                @Param("pattern") String pattern);
+
     @Select("SELECT EXISTS (SELECT 1 FROM knowledge_article WHERE tenant_id = #{tenantId} "
             + "AND community_id = #{communityId} AND category = #{category})")
     boolean categoryExists(@Param("tenantId") UUID tenantId,

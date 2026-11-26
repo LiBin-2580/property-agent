@@ -56,7 +56,7 @@ related_documents:
 1. JDK 17 + Spring Boot 业务系统负责全部可信业务事实、权限、状态机、事务、幂等和审计。
 2. Python 3.13.12 Agent Runtime 使用 LangGraph，包含一个顶层 Orchestrator Graph，以及客服、维修、财务追缴三个 Agent Subgraph。
 3. 三个逻辑 Agent 共用一个 Agent Runtime 服务，V1 不拆成三个微服务。
-4. Model Gateway 位于 Agent Runtime，统一接入小米 `mimo-v2.5`。
+4. Model Gateway 位于 Agent Runtime，统一接入 DeepSeek，默认 `deepseek-flash`。
 5. Agent Runtime 不直接读写业务表，只能调用 Java 提供的内部 Agent Tool API。
 6. Java Tool API 在每次调用时重新执行 Tenant、角色、字段范围、对象版本、暂停状态和 L1/L2/L3 风险门禁。
 7. L2 通过 LangGraph interrupt 与业务 ApprovalRequest 配合：Graph 暂停，Java 完成人工审批，合法结果再恢复对应 Run。
@@ -76,7 +76,7 @@ related_documents:
 
 ## 验证与复审条件
 
-1. MiMo Spike 验证结构化输出、函数调用、图片输入、超时和错误响应。
+1. 通过 DeepSeek 验证结构化输出、工具调用、超时和错误响应。图片输入只在明确使用该能力时单独验证。
 2. 黄金场景能够在三个 Subgraph 间流转，并在 L2 处暂停、审批后恢复。
 3. Agent Runtime 重启后可从持久化 Checkpoint 恢复，不重复产生业务副作用。
 4. Agent Runtime 无业务数据库权限，跨 Tenant Tool 调用全部被 Java 拒绝并审计。
@@ -87,3 +87,4 @@ related_documents:
 ## 修订记录
 
 - 2026-08-12：Python 运行时版本随 `ADR-004` 同步为 3.13.12（Agent Runtime 实际采用，uv standalone 最高支持）。
+- 2026-11-19：项目当前及后续模型供应商统一为 DeepSeek，默认 `deepseek-flash`；既有编排边界、质量门禁及历史验收事实不变。

@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 需求追踪矩阵
 status: Active
-version: 1.1.58
+version: 1.1.72
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-11-16
+last_updated: 2026-11-24
 last_reviewed: 2026-10-03
 source_of_truth_for:
   - V1 需求到设计、API、Agent、验收和测试的映射
@@ -258,6 +258,34 @@ related_documents:
 
 2026 年 8 月 7 日，Claude Code 受李彬委托代曾旭辉执行独立 Review，检查范围包括：73 个 `FR` 全覆盖且编号一致、35 个 `AC` 与 14 个 `NFR` 三处一致、矩阵引用的 51 个 `TEST` 编号全部在 Quality Spec 定义、API operationId 与 `ENTITY/STATE`/`AGENT`/工具名引用有效、全部"不适用"均为显式声明、Blocking 状态合理、元数据合规。未发现新增 Blocking 或非争议一致性问题，本文档满足转为 `Active` 的条件。
 
+## P017 员工助手网关
+
+型号候选验证与显式启用 → getAssistantModelSetting / createAssistantModelTurn / getAssistantModelTurn / updateAssistantModelSetting → executeAssistantModelCheck。只读派单建议 → getDispatchAdviceContext / createDispatchAdviceTurn / getDispatchAdviceTurn → decideDispatchAdviceStep。验收覆盖两步工具决策、绑定、恢复、读写权限、前端结果与安全失败提示；定向与全量证据记录在 P017 活跃计划。
+
+直接查询由 getCurrentDispatchQueue 提供。候选提升关联 getAssistantDeploymentProfile 与发送端绑定。规则/AI/原页面重放见 tests/dispatch_benchmark，第二个语义消费者与型号评测见 tests/agent_eval/README-staff.md。
+
+T02 从聊天选择账单 → listStaffFinancePayers / listStaffFinancePayerBills / resolveStaffFinanceBill / getBill；数据库筛选见 BillingArrearsStatsIntegrationTest，身份与引用见 FinanceChatIntegrationTest、FinanceDrilldownRefsTest，页面见 p017-finance-drilldown.spec.ts。
+
+T04 FR-AGT-011 / AGENT-005 / AC-056～060 → submitStaffFinanceChatTurn、getStaffFinanceChatTurn、submitStaffQueryLoop、getStaffQueryLoopProgress、每次发送前再授权以及三种签名只读工具。Python queryloop 测试、Java 轮次/目录/业务服务测试及 p017-query-loop.spec.ts 覆盖。
+
+T05 FR-AGT-012 / AGENT-005 / AC-061 → 目录 `staff-query-tools-v2` 新增 `ops.audit.query`、`ops.approval.query` 两个只读工具，内部端点 `readStaffLoopAudit`/`readStaffLoopApproval`；复用 `AuditEventQueryService`/`ApprovalRequestApplicationService` 既有 SQL，D8 显式 roles/operatorId。测试映射 TEST-AGT-005（Python test_query_loop_ops）、TEST-AGT-006（Java StaffToolCatalogTest/StaffFinanceToolControllerTest/FinanceChatIntegrationTest）、TEST-WEB-AGT（Playwright 工作对话审计正向用例；审批与写动作拒绝由 TEST-AGT-005/006 覆盖）。
+T06 FR-AGT-013 / AGENT-005 / AC-062 → 目录 `staff-query-tools-v3` 新增 `ops.audit_exception.query`，内部端点 `readStaffLoopAuditException`；新增 `StaffAuditExceptionQueryPort` 显式 roles/operatorId，复用 `AuditExceptionCaseServiceImpl` 与既有 Mapper SQL（`excludeSecurity` 条件），排除 SECURITY 源事件。测试映射 TEST-AGT-007（Python test_query_loop_ops_exception）、TEST-AGT-008（Java StaffToolCatalogTest/StaffFinanceToolControllerTest/FinanceChatIntegrationTest 真实库等价）。
+T08 FR-AGT-014 / AGENT-005 / AC-063 → 目录 `staff-query-tools-v4` 新增 `wo.work_order.overview`、`cs.conversation.overview`（ROLE-001/002），内部端点 `readStaffLoopWorkOrderOverview`/`readStaffLoopConversationOverview`；新增 `StaffWorkOrderQueryPort`/`StaffConversationStatsPort`，复用 `WorkOrderApplicationService`/`ConversationApplicationService` 白名单投影；Migration V48 `loop_roles` 与 `LoopTurnAuthority`/`StaffQueryHistory`/Runtime `TurnInput.roles` 实现多角色并集。测试映射 TEST-AGT-009（Python 多角色并集/工单步骤）、TEST-AGT-010（Java 目录/控制器/真实库 integration）、TEST-WEB-AGT（Playwright 客服工单/会话能力）。
+
+T09 FR-AGT-015 / AGENT-005 / AC-064 → 目录 `staff-query-tools-v5`（T10 同批最终 v6）新增 `fin.bills.query`、`fin.arrears.query`、`fin.charge_standard.query`（ROLE-001/003），内部端点 `readStaffLoopBills`/`readStaffLoopArrears`/`readStaffLoopChargeStandards`；新增 `StaffBillingQueryPort` 显式 roles/operatorId，复用 `BillingApplicationService.listBills/listArrears/listChargeStandards` 与 `ChargeStandardAdjustmentService.listHistory`，固定 20 条、账期成对 ≤31 天、历史前 10 标准。测试映射 TEST-AGT-011（Python test_query_loop_p3_p4/test_p3_p4_eval）、TEST-AGT-012（Java StaffToolCatalogTest/StaffFinanceToolControllerTest/FinanceChatIntegrationTest 真实库等价）。
+T10 FR-AGT-016 / AGENT-005 / AC-065 → 目录 `staff-query-tools-v6` 新增 `ops.dashboard.overview`、`kb.article.search`（仅 ROLE-001），内部端点 `readStaffLoopDashboardOverview`/`readStaffLoopKnowledgeSearch`；新增 `StaffDashboardQueryPort`，`DashboardQueryService`/`DashboardOperationsService` 增加显式 roles 重载，知识复用 `KnowledgeSearchService.searchPublished`；看板 null 指标不补 0，知识仅 PUBLISHED 摘要。测试映射 TEST-AGT-013（Python test_query_loop_p3_p4/test_p3_p4_eval）、TEST-AGT-014（Java 目录/控制器/真实库 integration）。
+历史 T03 工作对话 → submitStaffFinanceChatTurn、getStaffFinanceChatContext、getStaffFinanceChatTurn、findStaffFinanceChatReceipt、interpretStaffFinanceChat；验收由 FinanceChat HTTP 测试、BillingArrearsStatsIntegrationTest、test_staff_finance_intent.py 及 p017-finance-chat.spec.ts 覆盖。
+
+制度对照 → listKnowledgeComparisonOptions / comparePublishedKnowledgeArticles。受理响应丢失 → findAssistantModelTurnReceipt / findDispatchAdviceReceipt，仅本人读原回执。错误代价与工具选择按 tests/agent_eval 中两项任务分别验证。
+
+**T04.1 分期映射。** 缩小演示的执行证据见[本地验收记录](reviews/P017-T04.1/reduced-demo-acceptance.md)。 沿用 FR-AGT-011 / AGENT-005。1a 本人保存对应领域模型三域 RLS 和来源 TTL，用跨人/跨租户、经理及到期用例验收。1b 历史外发对应系统双许可与 Agent 白名单，用四种范围组合、3 轮/2000 字符、敏感标记的模型出站捕获验收。3 轮询及补答关联 `getStaffFinanceChatContext`、`submitStaffFinanceChatTurn`、`findStaffFinanceChatReceipt`、`getStaffFinanceChatTurn`，验缺账期及指代不明、补答新轮与同键回执。7 关联同一提交、回执和轮次读取操作，用空白页退出、原子受理、并发/丢包与旧客户端对照验收。[决策来源](plans/active/P017-T04.1-chat-optimization-spec.md#19-决策记录) · [验收要求](08-quality-spec.md#p017-型号切换与两步员工任务验收)
+
+T04.1 本人近期回看沿用 FR-AGT-011。通过 `listStaffFinanceChatConversations` 和 `getStaffFinanceChatConversationTurns` 验证已授权员工的历史展示、跨人 404、保存开关、旧登录和过期限制。
+
+T04.1 三期沿用 FR-AGT-011 和 AGENT-005。`renameStaffFinanceChatConversation`、`deleteStaffFinanceChatConversation` 验证本人管理和来源清理。`streamStaffFinanceChatTurn`、`stopStaffFinanceChatTurn` 验证同轮重连、取消终态和原授权。`getStaffFinanceChatTrace`、`submitStaffFinanceChatFeedback` 验证当前登录、本人终态、留存期限和反馈隔离。摘要、轨迹提示、路由和用量以 Java/PostgreSQL、签名 Runtime 和真实浏览器用例交叉验证，逐期证据见[三期实施计划](plans/active/p017-t041-full-delivery.md)。
+
+一期完整扩展沿用 FR-AGT-011 / AGENT-005，受理 429 关联 `submitStaffFinanceChatTurn`，模型调用审计关联 `getStaffQueryLoopProgress`，期限、授权和并发边界在隔离 PostgreSQL 联调及浏览器回归中验证。
+
 ## 9. 修订记录
 
 - 2026-08-07：依据 Active PRD、Product Design、Domain Model、System Design、API Contract、AI Agent Spec 与 Quality Spec Draft 创建 Draft v0.1.0，建立 73 个 `FR`、10 个 `US`、14 个 `NFR` 的完整追踪，登记 `BLK-TM-001` 至 `BLK-TM-003`。
@@ -329,6 +357,17 @@ related_documents:
 - 2026-10-09：负责人二轮 Review 确认 B04-D32～D36 并完成文档同步：FR-CS-014 转 Ready，BLK-TM-B04-004 关闭（设计门槛闭合；C8/C9/R1～R6 运行结果归实施期验收，不得预标通过）（v1.1.47）。
 
 - 2026-10-12：23.c负责人D1～D4规则/契约/质量映射已传播，FR-CS-015设计Ready；BLK-TM-B04-005缩为定向复审/Readiness门禁，不宣称实现或Coding Ready。
+- 2026-11-20：v1.1.59，建立 P017 设置、预验证、员工任务与内部决策的验收对应关系。
+- 2026-11-20：v1.1.60，登记员工规则查询、语义许可及部署绑定的本轮变更。
+- 2026-11-20：v1.1.61，补齐 P017 同终点验收、制度对照、回执恢复与滚动发布的本轮口径。
+- 2026-11-22：v1.1.65，关联一期三项决定、现有操作与待执行的验收场景。
+- 2026-11-22：v1.1.66，关联第 7 项首问协议与既有操作及恢复验收。
+- 2026-11-22：v1.1.67，关联本人近期回看的列表和问答接口及权限回归。
+- 2026-11-24：v1.1.68，P017-T05 新增 FR-AGT-012/AC-061 映射到 ops.audit.query/ops.approval.query 工具与内部端点及测试。
+- 2026-11-24：v1.1.69，按独立实施审查修正 T05 测试映射口径——Playwright 仅覆盖审计正向，审批与写动作拒绝由 Python/Java 测试覆盖，并补真实 PostgreSQL 集成测试。
+- 2026-11-24：v1.1.70，P017-T06 新增 FR-AGT-013/AC-062 映射到 ops.audit_exception.query、内部端点与测试。
+- 2026-11-25：v1.1.71，P017-T08 新增 FR-AGT-014/AC-063 映射到工单/会话只读工具、V48 `loop_roles` 并集与测试。
+- 2026-11-25：v1.1.72，P017-T09/T10 新增 FR-AGT-015/016、AC-064/065 映射到财务明细、看板与制度检索只读工具及测试。
 
 ## P016 B05 14.b 增量追踪（2026-10-13）
 

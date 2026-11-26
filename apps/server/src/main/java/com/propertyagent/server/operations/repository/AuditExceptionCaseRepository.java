@@ -16,10 +16,11 @@ public interface AuditExceptionCaseRepository {
     Optional<AuditExceptionCase> findBySourceEvent(UUID tenantId, UUID communityId, UUID sourceAuditEventId);
 
     List<AuditExceptionCase> page(UUID tenantId, UUID communityId, List<String> statuses,
-                                  UUID assigneeActorId, boolean unassigned, long offset, int limit);
+                                  UUID assigneeActorId, boolean unassigned, boolean excludeSecurity,
+                                  long offset, int limit);
 
     long count(UUID tenantId, UUID communityId, List<String> statuses,
-               UUID assigneeActorId, boolean unassigned);
+               UUID assigneeActorId, boolean unassigned, boolean excludeSecurity);
 
     /** 乐观锁更新；返回 0 表示版本已被并发修改。 */
     int update(AuditExceptionCase row, long expectedVersion);

@@ -67,8 +67,10 @@ class CollectionNotificationConversationMigrationTest {
 
     @Test
     void incrementalUpgradePreservesLegacyConversationAsLegacySource() throws SQLException {
-        assertEquals(4, incrementalCount, "V33之后执行 V34～V37（含 15.c/29、16.d、31 本轮迁移）");
+        assertEquals(15, incrementalCount, "从 V33 升级时完整执行 V34 至 V48");
         try (Connection connection = admin()) {
+            assertEquals(1, scalar(connection, "SELECT count(*) FROM flyway_schema_history WHERE success "
+                    + "AND version='44' AND script='V44__staff_finance_demo_conversation.sql'"));
             assertEquals(1, scalar(connection, "SELECT count(*) FROM conversation WHERE id=? "
                     + "AND source='LEGACY' AND source_batch_id IS NULL AND source_item_id IS NULL "
                     + "AND source_approval_id IS NULL", LEGACY_CONVERSATION));

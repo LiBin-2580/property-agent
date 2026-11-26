@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   cancelBill, createPaymentAdjustment, getBill, listBills, listUnits, registerPayment,
@@ -7,7 +7,9 @@ import {
   type BillStatus, type FeeType, type PaymentSummary, type UnitResponse,
 } from '@property-agent/api-client'
 import { useAuthStore } from '@/stores/auth'
-import { errorMessage, isStateOrVersionConflict, isUserCancellation } from '@/shared/api/errors'
+import { staffSessionScope } from '@/shared/api/sessionScope'
+import { readSelectedBill, resolveBill, takeBillSelection, type FinanceBillSelection } from '@/admin/agent/financeBillNavigation'
+import { errorMessage, isStateOrVersionConflict, isUserCancellation, problemStatus } from '@/shared/api/errors'
 import { centsToMoney, moneyToCents } from '@/shared/money'
 import PrototypeStatGrid from '@/admin/components/PrototypeStatGrid.vue'
 import BillTrendPanel from './BillTrendPanel.vue'
@@ -21,8 +23,12 @@ import {
 } from './billingLogic'
 
 const auth = useAuthStore()
-const canFinance = auth.hasAnyRole(['ROLE-003'])
+const canFinance = computed(() => auth.hasAnyRole(['ROLE-003']))
+const staffScope = computed(() => auth.user ? staffSessionScope(auth.user) : '')
 const loading = ref(false)
+const billingAccessError = ref('')
+let listRead = 0
+let billingAccessVersion = 0
 const items = ref<BillResponse[]>([])
 const payableBills = ref<BillResponse[]>([])
 const units = ref<UnitResponse[]>([])
@@ -31,6 +37,14 @@ const page = ref(1)
 const query = reactive({ feeType: '', status: '', unitId: '', periodStart: '', periodEnd: '', limit: 20 })
 const detailVisible = ref(false)
 const detail = ref<BillDetailResponse | null>(null)
+let handoff = takeBillSelection()
+const chatOrigin = Boolean(handoff)
+const fromChat = ref(false)
+const selectionError = ref('')
+let chatSelection: FinanceBillSelection | undefined
+let chatRequest: InstanceType<typeof window.AbortController> | undefined
+let selectionTimer: number | undefined
+let detailRead = 0
 const billDetailTab = ref('overview')
 const paymentVisible = ref(false)
 const payment = reactive({ amount: 0, paidAt: '', method: 'BANK_TRANSFER', reference: '', note: '', allocations: [] as Array<{billId:string;amount:number}> })
@@ -91,7 +105,7 @@ async function loadPayableBills() {
       if (offset + data.items.length >= data.total || data.items.length === 0) break
     }
   }
-  payableBills.value = loaded
+  return loaded
 }
 
 function allocationError(row:{billId:string;amount:number},index:number){
@@ -104,13 +118,44 @@ function paymentAllocationForBill(paymentRecord: PaymentSummary) {
   return amounts.join('、') || '—'
 }
 
+function clearBillingReads() {
+  billingAccessVersion++
+  listRead++
+  detailRead++
+  loading.value = false
+  items.value = []
+  total.value = 0
+  payableBills.value = []
+  detail.value = null
+  detailVisible.value = false
+  paymentVisible.value = false
+  adjustmentVisible.value = false
+}
+
+function handleReadDenied(err: unknown, accessVersion = billingAccessVersion): boolean {
+  if (accessVersion !== billingAccessVersion) return true
+  if (problemStatus(err) !== 403) return false
+  clearBillingReads()
+  billingAccessError.value = errorMessage(err, '当前账号无权查看账单')
+  return true
+}
+
 async function load() {
+  const generation = ++listRead
+  const accessVersion = billingAccessVersion
   loading.value = true
   try {
     const q = buildBillListQuery({ ...query, offset: (page.value - 1) * query.limit })
     const { data } = await listBills({ query: q as { feeType?: FeeType; status?: BillStatus; unitId?: string; periodStart?: string; periodEnd?: string; offset: number; limit: number } })
-    if (data) { items.value = data.items; total.value = data.total }
-  } catch (err) { ElMessage.error(errorMessage(err, '加载账单失败')) } finally { loading.value = false }
+    if (generation !== listRead || !data) return
+    items.value = data.items
+    total.value = data.total
+    billingAccessError.value = ''
+  } catch (err) {
+    if (!handleReadDenied(err, accessVersion) && generation === listRead) ElMessage.error(errorMessage(err, '加载账单失败'))
+  } finally {
+    if (generation === listRead) loading.value = false
+  }
 }
 function resetFilters() {
   Object.assign(query, { feeType: '', status: '', unitId: '', periodStart: '', periodEnd: '' })
@@ -118,37 +163,55 @@ function resetFilters() {
   load()
 }
 async function openDetail(row: BillResponse) {
+  clearChatSelection()
+  selectionError.value = ''
+  const generation = ++detailRead
+  const accessVersion = billingAccessVersion
   try {
     const { data } = await getBill({ path: { billId: row.id } })
+    if (generation !== detailRead) return
     detail.value = data || null
     billDetailTab.value = 'overview'
     detailVisible.value = true
   } catch (err) {
-    ElMessage.error(errorMessage(err, '加载账单详情失败'))
+    if (!handleReadDenied(err, accessVersion) && generation === detailRead) ElMessage.error(errorMessage(err, '加载账单详情失败'))
   }
 }
 async function refreshBill(billId?: string) {
+  if (fromChat.value) return
+  const generation = ++detailRead
+  const accessVersion = billingAccessVersion
   await load()
-  if (!billId) return
+  if (!billId || generation !== detailRead) return
   try {
     const { data } = await getBill({ path: { billId } })
+    if (generation !== detailRead) return
     detail.value = data || null
     detailVisible.value = Boolean(data)
-  } catch {
+  } catch (err) {
+    if (handleReadDenied(err, accessVersion) || generation !== detailRead) return
     detail.value = null
     detailVisible.value = false
   }
 }
 async function openPayment(row?: BillResponse) {
+  if (fromChat.value && (!row || row === detail.value)) return
+  clearChatSelection()
   const target = row || detail.value
   if (!target) return
+  const generation = detailRead
+  const accessVersion = billingAccessVersion
   try {
-    await loadPayableBills()
+    const loaded = await loadPayableBills()
+    if (generation !== detailRead) return
+    payableBills.value = loaded
     Object.assign(payment, { amount: Number(target.unpaidAmount), paidAt: new Date().toISOString().slice(0, 16), method: 'BANK_TRANSFER', reference: '', note: '', allocations: [{ billId: target.id, amount: Number(target.unpaidAmount) }] })
     paymentSubmissionKey.value = ''
     paymentSubmissionFingerprint.value = ''
     paymentVisible.value = true
-  } catch (err) { ElMessage.error(errorMessage(err, '加载可缴账单失败')) }
+  } catch (err) {
+    if (!handleReadDenied(err, accessVersion) && generation === detailRead) ElMessage.error(errorMessage(err, '加载可缴账单失败'))
+  }
 }
 function addAllocation(){payment.allocations.push({billId:'',amount:0})}
 function removeAllocation(index:number){payment.allocations.splice(index,1)}
@@ -188,6 +251,7 @@ async function submitPayment() {
   }
 }
 function openAdjustment(paymentId:string) {
+  if (fromChat.value) return
   Object.assign(adjustment, { paymentId, type: 'REVERSAL', amount: 0, reason: '' })
   adjustmentSubmissionKey.value = ''
   adjustmentSubmissionFingerprint.value = ''
@@ -220,9 +284,9 @@ async function submitAdjustment() {
     adjustmentSubmitting.value = false
   }
 }
-const canCancelDetail=computed(()=>calcCanCancelDetail(detail.value, canFinance))
+const canCancelDetail=computed(()=>!fromChat.value && calcCanCancelDetail(detail.value, canFinance.value))
 async function doCancel(row:BillResponse) {
-  if (cancelSubmitting.value) return
+  if (fromChat.value || cancelSubmitting.value) return
   cancelSubmitting.value = true
   try {
     const { value } = await ElMessageBox.prompt('请输入取消原因', '取消账单', { inputValidator: (input) => !!input.trim() || '请输入原因' })
@@ -239,27 +303,109 @@ async function doCancel(row:BillResponse) {
   }
 }
 const asBill=(row:unknown)=>row as BillResponse
-onMounted(()=>{load();loadUnits().catch(err=>ElMessage.error(errorMessage(err,'加载房屋列表失败')))})
+function clearChatSelection(message = '') {
+  if (!chatSelection) return
+  chatSelection = undefined
+  chatRequest?.abort()
+  chatRequest = undefined
+  window.clearInterval(selectionTimer)
+  fromChat.value = false
+  detail.value = null
+  detailVisible.value = false
+  selectionError.value = message
+}
+
+async function openChatSelection(target: FinanceBillSelection) {
+  detailRead++
+  chatSelection = target
+  fromChat.value = true
+  if (target.scope !== staffScope.value || document.visibilityState === 'hidden' || !document.hasFocus()) {
+    clearChatSelection('当前会话已变更，请返回工作对话重新选择账单。')
+    return
+  }
+  const request = chatRequest = new window.AbortController()
+  try {
+    const selected = await readSelectedBill(target, request.signal)
+    if (request.signal.aborted || target.scope !== staffScope.value) return
+    detail.value = selected
+    billDetailTab.value = 'overview'
+    detailVisible.value = true
+    let checking = false
+    selectionTimer = window.setInterval(async () => {
+      if (checking || request.signal.aborted) return
+      checking = true
+      try {
+        const fresh = await resolveBill(target, request.signal)
+        if (!request.signal.aborted && (fresh.billId !== selected.id || fresh.version !== selected.version)) {
+          clearChatSelection('账单已变更，请返回工作对话重新选择。')
+        }
+      } catch {
+        if (!request.signal.aborted) clearChatSelection('暂时无法核对这张账单，请返回工作对话重新选择。')
+      } finally { checking = false }
+    }, 20000)
+  } catch {
+    if (!request.signal.aborted) clearChatSelection('暂时无法打开这张账单，请返回工作对话重新选择。')
+  }
+}
+function suspendChat() { clearChatSelection('请返回工作对话重新选择账单。') }
+function chatVisibility() { if (document.visibilityState === 'hidden') suspendChat() }
+watch(staffScope, () => {
+  clearBillingReads()
+  billingAccessError.value = ''
+  suspendChat()
+}, {flush:'sync'})
+watch(detailVisible, visible => { if (!visible) clearChatSelection() }, {flush:'sync'})
+onMounted(() => {
+  window.addEventListener('blur', suspendChat)
+  window.addEventListener('pagehide', suspendChat)
+  document.addEventListener('visibilitychange', chatVisibility)
+  if (handoff?.selection) {
+    const selected = handoff.selection
+    handoff = undefined
+    void openChatSelection(selected)
+  } else if (chatOrigin) {
+    selectionError.value = '本次账单查看已取消，请返回工作对话重新选择。'
+  } else {
+    void load()
+    void loadUnits().catch(err=>ElMessage.error(errorMessage(err,'加载房屋列表失败')))
+  }
+})
+onUnmounted(() => {
+  billingAccessVersion++
+  listRead++
+  detailRead++
+  clearChatSelection()
+  window.removeEventListener('blur', suspendChat)
+  window.removeEventListener('pagehide', suspendChat)
+  document.removeEventListener('visibilitychange', chatVisibility)
+})
 </script>
 
 <template>
   <section class="bills-page">
-    <header><p class="page-path">收费管理 / 账单与缴费</p><h1>账单与缴费</h1><p>管理账单、缴费记录和支付状态；线下收款与更正轨迹在此留痕。</p></header>
-    <PrototypeStatGrid :items="summaryStats" />
-    <BillTrendPanel />
-    <div class="bills-workspace">
+    <header><p class="page-path">收费管理 / 账单与缴费</p><h1>账单与缴费</h1><p v-if="!chatOrigin">管理账单、缴费记录和支付状态；线下收款与更正轨迹在此留痕。</p></header>
+    <section v-if="chatOrigin" aria-label="工作对话账单">
+      <p v-if="fromChat && !detailVisible" role="status">正在核对选中的账单…</p>
+      <p v-else-if="selectionError" role="alert">{{ selectionError }}</p>
+      <p v-else-if="!detailVisible">本次账单查看已关闭。</p>
+      <RouterLink to="/admin/assistant/chat">返回工作对话</RouterLink>
+    </section>
+    <PrototypeStatGrid v-if="!chatOrigin && !billingAccessError" :items="summaryStats" />
+    <BillTrendPanel v-if="!chatOrigin && !billingAccessError" :key="staffScope" @read-denied="handleReadDenied" />
+    <div v-if="!chatOrigin" class="bills-workspace" :class="{ 'bills-workspace-denied': billingAccessError }">
       <section class="bills-panel" aria-label="账单与缴费记录">
-        <div class="panel-heading"><h2>账单列表</h2><span>当前筛选共 {{ total }} 条</span></div>
-        <div class="bill-status-summary" aria-label="本页缴费状态">
+        <div class="panel-heading"><h2>账单列表</h2><span v-if="!billingAccessError">当前筛选共 {{ total }} 条</span></div>
+        <div v-if="!billingAccessError" class="bill-status-summary" aria-label="本页缴费状态">
           <span>本页 {{ items.length }} 条</span>
           <span>已缴清 <strong>{{ items.filter((item) => item.status === 'PAID').length }}</strong></span>
           <span>部分缴费 <strong>{{ items.filter((item) => item.status === 'PARTIALLY_PAID').length }}</strong></span>
           <span>未缴 <strong>{{ items.filter((item) => item.status === 'CONFIRMED_UNPAID').length }}</strong></span>
         </div>
         <div class="toolbar"><el-select v-model="query.feeType" clearable placeholder="全部费用类型"><el-option label="物业费" value="PROPERTY_FEE" /><el-option label="停车费" value="PARKING_FEE" /></el-select><el-select v-model="query.status" clearable placeholder="全部状态"><el-option v-for="(label,key) in STATUS_TEXT" :key="key" :label="label" :value="key" /></el-select><el-select v-model="query.unitId" clearable filterable placeholder="全部房屋"><el-option v-for="unit in units" :key="unit.id" :label="`${unit.buildingName || ''}${unit.buildingName ? ' / ' : ''}${unit.name}`" :value="unit.id" /></el-select><el-date-picker v-model="query.periodStart" value-format="YYYY-MM-DD" clearable placeholder="账期开始" /><el-date-picker v-model="query.periodEnd" value-format="YYYY-MM-DD" clearable placeholder="账期结束" /><el-button type="primary" @click="page = 1; load()">查询</el-button><el-button @click="resetFilters">重置</el-button></div>
-        <el-table v-loading="loading" :data="items" border><el-table-column prop="no" label="账单号" min-width="170" /><el-table-column prop="unitName" label="房屋" /><el-table-column prop="ownerName" label="责任人" /><el-table-column label="费用"><template #default="{ row }">{{ FEE_TYPE_TEXT[row.feeType] ?? row.feeType }}</template></el-table-column><el-table-column prop="amount" label="应缴" /><el-table-column prop="paidAmount" label="已缴" /><el-table-column prop="unpaidAmount" label="未缴" /><el-table-column label="状态"><template #default="{row}"><el-tag :type="STATUS_TAG[row.status]">{{ STATUS_TEXT[row.status] }}</el-tag></template></el-table-column><el-table-column label="操作" width="180"><template #default="{row}"><el-button link type="primary" @click="openDetail(asBill(row))">详情</el-button><el-button v-if="canFinance&&['CONFIRMED_UNPAID','PARTIALLY_PAID'].includes(row.status)" link type="success" @click="openPayment(asBill(row))">登记缴费</el-button></template></el-table-column></el-table><el-pagination v-model:current-page="page" :page-size="query.limit" :total="total" layout="total,prev,pager,next" @current-change="load" />
+        <el-alert v-if="billingAccessError" class="billing-access-alert" type="error" :title="billingAccessError" description="权限恢复后可重新查询。" :closable="false" show-icon />
+        <el-table v-else v-loading="loading" :data="items" border><el-table-column prop="no" label="账单号" min-width="170" /><el-table-column prop="unitName" label="房屋" /><el-table-column prop="ownerName" label="责任人" /><el-table-column label="费用"><template #default="{ row }">{{ FEE_TYPE_TEXT[row.feeType] ?? row.feeType }}</template></el-table-column><el-table-column prop="amount" label="应缴" /><el-table-column prop="paidAmount" label="已缴" /><el-table-column prop="unpaidAmount" label="未缴" /><el-table-column label="状态"><template #default="{row}"><el-tag :type="STATUS_TAG[row.status]">{{ STATUS_TEXT[row.status] }}</el-tag></template></el-table-column><el-table-column label="操作" width="180"><template #default="{row}"><el-button link type="primary" @click="openDetail(asBill(row))">详情</el-button><el-button v-if="canFinance&&['CONFIRMED_UNPAID','PARTIALLY_PAID'].includes(row.status)" link type="success" @click="openPayment(asBill(row))">登记缴费</el-button></template></el-table-column></el-table><el-pagination v-if="!billingAccessError" v-model:current-page="page" :page-size="query.limit" :total="total" layout="total,prev,pager,next" @current-change="load" />
       </section>
-      <aside class="bills-side-panels" aria-label="账单辅助信息">
+      <aside v-if="!billingAccessError" class="bills-side-panels" aria-label="账单辅助信息">
         <section class="bill-side-panel">
           <div class="panel-heading"><h2>最近缴费记录</h2></div>
           <el-empty description="请打开账单详情查看实际缴费记录" :image-size="58" />
@@ -283,7 +429,7 @@ onMounted(()=>{load();loadUnits().catch(err=>ElMessage.error(errorMessage(err,'�
               <el-tag v-if="detail.disputeId" type="danger">关联服务争议</el-tag>
             </div>
           </div>
-          <div class="bill-detail-actions">
+          <div v-if="!fromChat" class="bill-detail-actions">
             <el-button v-if="canFinance && ['CONFIRMED_UNPAID', 'PARTIALLY_PAID'].includes(detail.status)" type="primary" @click="openPayment(detail)">登记缴费</el-button>
             <el-button v-if="canCancelDetail" type="danger" plain :loading="cancelSubmitting" :disabled="cancelSubmitting" @click="doCancel(detail)">取消账单</el-button>
           </div>
@@ -329,7 +475,7 @@ onMounted(()=>{load();loadUnits().catch(err=>ElMessage.error(errorMessage(err,'�
                 <el-table-column label="收款总额" width="140"><template #default="{ row }">¥ {{ row.amount }}</template></el-table-column>
                 <el-table-column label="凭据" min-width="160"><template #default="{ row }">{{ row.reference || '—' }}</template></el-table-column>
                 <el-table-column label="本账单入账" min-width="160"><template #default="{ row }">{{ paymentAllocationForBill(row as PaymentSummary) }}</template></el-table-column>
-                <el-table-column label="操作" width="130"><template #default="{ row }"><el-button v-if="canFinance" link type="primary" @click="openAdjustment(row.id)">冲销/更正</el-button><span v-else>—</span></template></el-table-column>
+                <el-table-column label="操作" width="130"><template #default="{ row }"><el-button v-if="canFinance && !fromChat" link type="primary" @click="openAdjustment(row.id)">冲销/更正</el-button><span v-else>—</span></template></el-table-column>
               </el-table>
             </section>
           </el-tab-pane>
@@ -358,6 +504,8 @@ onMounted(()=>{load();loadUnits().catch(err=>ElMessage.error(errorMessage(err,'�
 .bills-page { display: grid; gap: var(--spacing-5); }
 .bill-overview-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: var(--spacing-4); align-items: stretch; }
 .bills-workspace { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: var(--spacing-4); align-items: start; }
+.bills-workspace-denied { grid-template-columns: minmax(0, 1fr); }
+.billing-access-alert { --el-color-error: var(--color-danger-text); }
 header h1 { margin: var(--spacing-1) 0; color: var(--color-text-primary); font-size: var(--font-size-h1); line-height: var(--line-height-h1); }
 header p { margin: var(--spacing-2) 0 0; color: var(--color-text-secondary); }
 .page-path { margin: 0; font-size: var(--font-size-secondary); }

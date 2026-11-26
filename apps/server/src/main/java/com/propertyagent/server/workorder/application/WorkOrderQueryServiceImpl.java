@@ -28,6 +28,13 @@ public class WorkOrderQueryServiceImpl implements WorkOrderQueryService {
 
     @Override
     @Transactional(readOnly = true)
+    public boolean hasPendingAssignment(UUID tenantId, UUID communityId) {
+        repository.activateContext(tenantId, communityId);
+        return repository.hasPendingAssignment(tenantId, communityId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Optional<WorkOrderBrief> findBrief(UUID tenantId, UUID communityId, UUID workOrderId) {
         repository.activateContext(tenantId, communityId);
         return repository.findWorkOrder(tenantId, workOrderId)

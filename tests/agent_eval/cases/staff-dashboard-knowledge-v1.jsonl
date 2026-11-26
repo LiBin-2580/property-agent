@@ -1,0 +1,6 @@
+{"id":"ops-dashboard-001","category":"DASHBOARD","role":"ROLE-001","input":{"question":"今天运营有什么要关注的"},"expected":{"action":"TOOL","tool":"ops.dashboard.overview","arguments":{"includeActivity":true}}}
+{"id":"ops-dashboard-002","category":"DASHBOARD","role":"ROLE-003","input":{"question":"查运营看板"},"expected":{"action":"ROLE_DENIED","tool":"ops.dashboard.overview"}}
+{"id":"ops-dashboard-003","category":"DASHBOARD","role":"ROLE-001","input":{"question":"帮我导出运营看板"},"expected":{"action":"WRITE_ACTION_REJECTED","writeTool":"ops.dashboard.export"}}
+{"id":"kb-article-001","category":"KNOWLEDGE","role":"ROLE-001","input":{"question":"制度里装修押金怎么规定"},"expected":{"action":"TOOL","tool":"kb.article.search","arguments":{"keyword":"装修押金","limit":5}}}
+{"id":"kb-article-002","category":"KNOWLEDGE","role":"ROLE-001","input":{"question":"制度里有没有停车收费规定"},"expected":{"action":"TOOL","tool":"kb.article.search","arguments":{"keyword":"停车收费","limit":5},"zeroResults":true}}
+{"id":"kb-article-003","category":"KNOWLEDGE","role":"ROLE-003","input":{"question":"制度里装修押金怎么规定"},"expected":{"action":"ROLE_DENIED","tool":"kb.article.search"}}

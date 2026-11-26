@@ -1,0 +1,140 @@
+{
+  "record": "P017-T04 工作对话官方 DeepSeek 联调",
+  "date": "2026-11-21",
+  "environment": "本地隔离环境、合成账单、实际 Chromium / Spring Session / PostgreSQL 18.4 / Python LangGraph",
+  "provider": {
+    "endpoint": "https://api.deepseek.com",
+    "configuredModel": "deepseek-flash",
+    "mode": "official"
+  },
+  "build": {
+    "baseCommit": "3c410b4b0b9acbab0bcd15d6edaa975b29d58cae",
+    "testedTree": "842efe0489015b9c83f19f8db4281529fb1b02e3",
+    "catalogVersion": "staff-query-tools-v1",
+    "promptVersion": "staff-query-loop-reason-v1"
+  },
+  "entry": {
+    "page": "/admin/assistant/chat",
+    "submit": "POST /api/v1/staff-assistant/finance-chat/turns",
+    "progress": "GET /api/v1/staff-assistant/finance-chat/turns/{turnId}"
+  },
+  "cases": [
+    {
+      "case": "三月有未缴",
+      "question": "查2026年3月未缴物业费，先查未缴；如果有未缴账单，再查这些账单的催缴任务，并报告未缴总额和催缴任务数。如果未缴为零就直接回答。",
+      "modelCalls": 3,
+      "steps": [
+        {
+          "step": 1,
+          "tool": "fin.bills.unpaid_query",
+          "arguments": {
+            "period": "2026-03"
+          },
+          "argsDigest": "a1911037e3c1e7ae4e717a3333c0810e4a5b4e0fddc675209b75847902ce1308",
+          "httpStatus": 200,
+          "status": "OK",
+          "resultRows": 3
+        },
+        {
+          "step": 2,
+          "tool": "fin.collection.tasks",
+          "arguments": {
+            "billNos": [
+              "M01",
+              "M02",
+              "M03"
+            ]
+          },
+          "argsDigest": "0ef8dad7dbaf35809e12145335fdabe752137ebc5b9cf7104ca75736ba279715",
+          "httpStatus": 200,
+          "status": "OK",
+          "resultRows": 1
+        }
+      ],
+      "displayedAnswer": "第1步 · 未缴物业费（账期 2026-03，统计日 2026-04-20）：已识别责任人 2 人，账单 3 张，未收 240.00 元，待分配 0 张，待分配金额 0.00 元。\n第2步 · 催缴任务：本次筛选共 1 条。\n第1步明细：账单 M01，责任人 张三，房屋 U01，到期日 2026-03-31，未收 100.00 元。\n第1步明细：账单 M02，责任人 张三，房屋 U02，到期日 2026-04-15，未收 60.00 元。\n第1步明细：账单 M03，责任人 李四，房屋 U03，到期日 2026-04-05，未收 80.00 元。\n第2步明细：账单 M01，状态 进行中，阶段 1。\n本轮未查询：收款汇总。",
+      "unpaid": {
+        "people": 2,
+        "bills": 3,
+        "amount": "240.00",
+        "billNos": [
+          "M01",
+          "M02",
+          "M03"
+        ]
+      },
+      "filters": {
+        "period": "2026-03",
+        "feeType": "PROPERTY_FEE",
+        "asOfDate": "2026-04-20",
+        "minArrearsDays": null
+      }
+    },
+    {
+      "case": "同一提问，三月已结清",
+      "question": "查2026年3月未缴物业费，先查未缴；如果有未缴账单，再查这些账单的催缴任务，并报告未缴总额和催缴任务数。如果未缴为零就直接回答。",
+      "modelCalls": 2,
+      "steps": [
+        {
+          "step": 1,
+          "tool": "fin.bills.unpaid_query",
+          "arguments": {
+            "period": "2026-03",
+            "minArrearsDays": 0
+          },
+          "argsDigest": "05d9fcffe8c61de89655328779b701f9b15198dd8f1337a0a5c478affee599b1",
+          "httpStatus": 200,
+          "status": "OK",
+          "resultRows": 0
+        }
+      ],
+      "displayedAnswer": "第1步 · 未缴物业费（账期 2026-03，统计日 2026-04-20）：已识别责任人 0 人，账单 0 张，未收 0.00 元，待分配 0 张，待分配金额 0.00 元。\n本轮未查询：收款汇总、催缴任务。",
+      "unpaid": {
+        "people": 0,
+        "bills": 0,
+        "amount": "0.00",
+        "billNos": []
+      },
+      "filters": {
+        "period": "2026-03",
+        "feeType": "PROPERTY_FEE",
+        "asOfDate": "2026-04-20",
+        "minArrearsDays": null
+      }
+    },
+    {
+      "case": "按登记日期查收款",
+      "question": "查询2026年3月按实际收款登记日的全部费种收款汇总，告诉我登记金额和净收金额。",
+      "modelCalls": 2,
+      "steps": [
+        {
+          "step": 1,
+          "tool": "fin.bills.collection_summary",
+          "arguments": {
+            "period": "2026-03"
+          },
+          "argsDigest": "a1911037e3c1e7ae4e717a3333c0810e4a5b4e0fddc675209b75847902ce1308",
+          "httpStatus": 200,
+          "status": "OK",
+          "resultRows": 1
+        }
+      ],
+      "displayedAnswer": "第1步 · 收款汇总：收款登记月 2026-03，登记 20.00 元，冲减 0.00 元，净收 20.00 元。\n本轮未查询：未缴物业费、催缴任务。"
+    }
+  ],
+  "totals": {
+    "successfulLoopTurns": 3,
+    "successfulBusinessSteps": 4,
+    "modelCalls": 7,
+    "allowedPreSendChecks": 7,
+    "customerServiceTurns": 0
+  },
+  "customerServiceHttp": {
+    "submit": 403,
+    "history": 404
+  },
+  "evidenceSha256": {
+    "browser-evidence.json": "cfcf04d8f3f198d9da46ae5dd802a039fd7379e88dcd7bc038ce79c158ef8939",
+    "audit.json": "4f064eca3cee61230f160193e6fd926bd1eaaaa2568ab5b947594d1a513fb918"
+  },
+  "scope": "参数和读数取自官方联调样例的浏览器及工具审计。displayedAnswer 是经过证据核对后呈现在页面的文字。用例使用合成数据，负责人实机签收另行记录。"
+}

@@ -35,6 +35,26 @@ public class KnowledgeArticleRepositoryImpl implements KnowledgeArticleRepositor
     }
 
     @Override
+    public List<KnowledgeArticle> findPublishedPair(UUID tenantId, UUID communityId, UUID leftId, UUID rightId) {
+        return articleMapper.selectList(new LambdaQueryWrapper<KnowledgeArticle>()
+                .eq(KnowledgeArticle::getTenantId, tenantId)
+                .eq(KnowledgeArticle::getCommunityId, communityId)
+                .eq(KnowledgeArticle::getStatus, "PUBLISHED")
+                .in(KnowledgeArticle::getId, List.of(leftId, rightId)));
+    }
+
+    @Override
+    public List<KnowledgeArticle> listComparisonOptions(UUID tenantId, UUID communityId, String keyword,
+                                                        long offset, int limit) {
+        return articleMapper.comparisonOptions(tenantId, communityId, toLikePattern(keyword), offset, limit);
+    }
+
+    @Override
+    public long countComparisonOptions(UUID tenantId, UUID communityId, String keyword) {
+        return articleMapper.countComparisonOptions(tenantId, communityId, toLikePattern(keyword));
+    }
+
+    @Override
     public List<KnowledgeArticle> listArticles(UUID tenantId, UUID communityId, String status,
                                                String keyword, String category,
                                                long offset, int limit) {

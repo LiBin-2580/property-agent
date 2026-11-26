@@ -8,6 +8,7 @@ start-dev.ps1 - 物业 Agent 本地开发环境一键脚本（开发用，非生
 
 说明:
   - 环境变量默认值取自 .env.example；若根目录存在 .env，则以其覆盖（.env 不入库）。
+  - Model Gateway 默认使用 DeepSeek，已注入的模型配置优先于 .env。
   - Java 使用 $env:JAVA_HOME（不存在时探测常见安装路径），Agent Runtime 使用 uv。
   - 启动日志写入 %TEMP%\property-agent-dev\。
 #>
@@ -47,21 +48,32 @@ $env:SERVER_PORT = "8080"
 $env:AGENT_RUNTIME_PORT = "8081"
 $env:AGENT_RUNTIME_DATABASE_URL = "postgresql://agent_role:agent_placeholder_2026@127.0.0.1:5432/agent_runtime"
 $env:AGENT_RUNTIME_MIGRATION_DATABASE_URL = "postgresql://migration_role:mig_placeholder_2026@127.0.0.1:5432/agent_runtime"
-if (-not $env:MODEL_GATEWAY_BASE_URL) { $env:MODEL_GATEWAY_BASE_URL = "https://token-plan-cn.xiaomimimo.com/v1" }
-if (-not $env:MODEL_GATEWAY_MODEL) { $env:MODEL_GATEWAY_MODEL = "mimo-v2.5" }
 if (-not $env:JAVA_TOOL_API_BASE_URL) { $env:JAVA_TOOL_API_BASE_URL = "http://127.0.0.1:8080" }
 # MinIO 默认凭证与 infra/compose 的 MINIO_ROOT_USER/PASSWORD 一致（本地占位）
 $env:MINIO_ACCESS_KEY = "minioadmin"
 $env:MINIO_SECRET_KEY = "minioadmin"
 
-# 加载 .env（若存在）覆盖默认值
+# 模型网关地址、模型名称和密钥只从本地 .env / 进程环境读取，不在脚本里写默认值。
+$modelGatewayKeys = @("DEEPSEEK_API_KEY", "MODEL_GATEWAY_API_KEY", "MODEL_GATEWAY_BASE_URL", "MODEL_GATEWAY_MODEL")
 $envFile = Join-Path $Root ".env"
 if (Test-Path $envFile) {
     Get-Content $envFile | ForEach-Object {
         if ($_ -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$' -and $_ -notmatch '^\s*#') {
-            Set-Item -Path ("Env:" + $matches[1]) -Value ($matches[2].Trim().Trim('"'))
+            $name = $matches[1]
+            $envPath = "Env:$name"
+            if (($modelGatewayKeys -notcontains $name) -or (-not (Test-Path -LiteralPath $envPath))) {
+                Set-Item -LiteralPath $envPath -Value ($matches[2].Trim().Trim('"'))
+            }
         }
     }
+}
+foreach ($name in @("MODEL_GATEWAY_BASE_URL", "MODEL_GATEWAY_MODEL")) {
+    if (-not [Environment]::GetEnvironmentVariable($name)) {
+        throw "缺少 $name：请在本地 .env 中配置（不要提交）。"
+    }
+}
+if (-not $env:DEEPSEEK_API_KEY -and -not $env:MODEL_GATEWAY_API_KEY) {
+    throw "缺少模型密钥：请在本地 .env 中配置 DEEPSEEK_API_KEY 或 MODEL_GATEWAY_API_KEY（不要提交）。"
 }
 
 # ---- 探测 JDK 17（JAVA_HOME 无效或不是 17 时）----
@@ -128,9 +140,58 @@ function Test-ServiceHealth([string]$Uri, [string]$ExpectedStatus) {
     } catch { return $false }
 }
 
+# 读取 /readyz，无论 200 还是 503 都返回状态码和 JSON，便于报告模型失败码。
+function Get-RuntimeReadiness {
+    try {
+        if (-not $script:ReadyClient) {
+            Add-Type -AssemblyName System.Net.Http -ErrorAction SilentlyContinue | Out-Null
+            $script:ReadyClient = New-Object System.Net.Http.HttpClient
+            $script:ReadyClient.Timeout = [TimeSpan]::FromSeconds(2)
+        }
+        $uri = "http://127.0.0.1:$env:AGENT_RUNTIME_PORT/readyz"
+        $response = $script:ReadyClient.GetAsync($uri).GetAwaiter().GetResult()
+        try {
+            $content = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+            $payload = $null
+            try { $payload = $content | ConvertFrom-Json } catch { }
+            return [pscustomobject]@{ StatusCode = [int]$response.StatusCode; Body = $payload }
+        } finally {
+            $response.Dispose()
+        }
+    } catch {
+        return [pscustomobject]@{ StatusCode = 0; Body = $null }
+    }
+}
+
+function Get-RuntimeFailureCode($Readiness) {
+    if ($Readiness.Body -and $Readiness.Body.model -and $Readiness.Body.model.failureCode) {
+        return $Readiness.Body.model.failureCode
+    }
+    if ($Readiness.StatusCode -eq 0) { return "RUNTIME_UNREACHABLE" }
+    return "RUNTIME_NOT_READY"
+}
+
 function Assert-ServicesReady([bool]$RuntimeReady, [bool]$JavaReady) {
     if (-not ($RuntimeReady -and $JavaReady)) {
         throw "后端未就绪，请检查服务错误日志。"
+    }
+}
+
+function Invoke-WithoutModelCredentials([scriptblock]$Action) {
+    $removedModelCredentials = @{}
+    try {
+        foreach ($name in @("DEEPSEEK_API_KEY", "MODEL_GATEWAY_API_KEY", "P017_DEPLOYMENT_PROOF_KEY")) {
+            $envPath = "Env:$name"
+            if (Test-Path -LiteralPath $envPath) {
+                $removedModelCredentials[$name] = (Get-Item -LiteralPath $envPath).Value
+                Remove-Item -LiteralPath $envPath
+            }
+        }
+        & $Action
+    } finally {
+        foreach ($name in $removedModelCredentials.Keys) {
+            Set-Item -LiteralPath "Env:$name" -Value $removedModelCredentials[$name]
+        }
     }
 }
 
@@ -138,10 +199,13 @@ function Show-Status {
     $pg    = Test-PortOpen $env:POSTGRES_PORT
     $java  = Test-ServiceHealth "http://127.0.0.1:$env:SERVER_PORT/actuator/health" "UP"
     $py    = Test-ServiceHealth "http://127.0.0.1:$env:AGENT_RUNTIME_PORT/healthz" "ok"
+    $ready = Get-RuntimeReadiness
+    $model = if ($ready.StatusCode -eq 200) { "OK" } elseif ($ready.StatusCode -eq 0) { "DOWN" } else { "DEGRADED ($(Get-RuntimeFailureCode $ready))" }
     Write-Host "=== 服务状态 ==="
     Write-Host ("PostgreSQL  {0}:5432   {1}" -f $env:POSTGRES_HOST, $(if ($pg) { "UP" } else { "DOWN" }))
     Write-Host ("Java API    :{0}        {1}" -f $env:SERVER_PORT, $(if ($java) { "UP" } else { "DOWN" }))
     Write-Host ("AgentRuntime:{0}        {1}" -f $env:AGENT_RUNTIME_PORT, $(if ($py) { "UP" } else { "DOWN" }))
+    Write-Host ("Model config:{0}        {1}" -f $env:AGENT_RUNTIME_PORT, $model)
 }
 
 # ---- 主流程 ----
@@ -159,8 +223,10 @@ if ($Status) {
 # 1. Docker 基础设施
 Write-Host "==> 检查 Docker 基础设施（compose: $ComposeDir）" -ForegroundColor Cyan
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { throw "未找到 docker 命令，请先安装并启动 Docker Desktop。" }
-& docker compose -f (Join-Path $ComposeDir "docker-compose.yml") up -d --pull never
-if ($LASTEXITCODE -ne 0) { throw "docker compose up 失败，请检查 Docker 是否已启动。" }
+Invoke-WithoutModelCredentials {
+    & docker compose -f (Join-Path $ComposeDir "docker-compose.yml") up -d --pull never
+    if ($LASTEXITCODE -ne 0) { throw "docker compose up 失败，请检查 Docker 是否已启动。" }
+}
 
 # 2. 等待 PostgreSQL
 Write-Host "==> 等待 PostgreSQL 就绪（$env:POSTGRES_HOST:$env:POSTGRES_PORT）" -ForegroundColor Cyan
@@ -177,15 +243,17 @@ $pyLog = Join-Path $LogDir "agent-runtime.log"
 if (-not (Test-Path $RuntimePython)) { throw "Agent Runtime 虚拟环境不存在：$RuntimePython" }
 Push-Location (Join-Path $RuntimeDir "src")
 try {
-    & $RuntimePython -m checkpoints.bootstrap
-    if ($LASTEXITCODE -ne 0) { throw "Checkpoint 初始化失败，后端未启动。" }
+    Invoke-WithoutModelCredentials {
+        & $RuntimePython -m checkpoints.bootstrap
+        if ($LASTEXITCODE -ne 0) { throw "Checkpoint 初始化失败，后端未启动。" }
+    }
 } finally { Pop-Location }
 # 运行子进程继承环境前剥离业务库和迁移凭据；父进程恢复供 Java 使用。
 $runtimeKeys = @(
     "AGENT_RUNTIME_DATABASE_URL", "AGENT_RUNTIME_PORT",
-    "MODEL_GATEWAY_API_KEY", "MODEL_GATEWAY_BASE_URL", "MODEL_GATEWAY_MODEL",
+    "P017_MODEL_CATALOG_PATH", "P017_UNIFIED_GATEWAY_ENABLED", "P017_DISPATCH_ADVICE_ENABLED", "P017_GATEWAY_RELEASE", "P017_DEPLOYMENT_PROOF_KEY",
     "SERVICE_AUTH_KEY_ACTIVE", "SERVICE_AUTH_KEY_PREVIOUS", "JAVA_TOOL_API_BASE_URL"
-)
+) + $modelGatewayKeys
 $projectKeys = @()
 if (Test-Path $envFile) {
     $projectKeys = Get-Content $envFile | ForEach-Object {
@@ -216,23 +284,31 @@ Resolve-JavaHome
 Write-Host "  JAVA_HOME=$env:JAVA_HOME"
 Stop-PortProcess ($env:SERVER_PORT) "Java API"
 $javaLog = Join-Path $LogDir "server.log"
-Start-Process -FilePath "cmd.exe" -ArgumentList "/c","mvnw.cmd spring-boot:run" `
-    -WorkingDirectory $ServerDir -RedirectStandardOutput $javaLog -RedirectStandardError "$javaLog.err" -WindowStyle Hidden | Out-Null
+Invoke-WithoutModelCredentials {
+    Start-Process -FilePath "cmd.exe" -ArgumentList "/c","mvnw.cmd spring-boot:run" `
+        -WorkingDirectory $ServerDir -RedirectStandardOutput $javaLog -RedirectStandardError "$javaLog.err" -WindowStyle Hidden | Out-Null
+}
 Write-Host "  日志: $javaLog"
 
 # 5. 健康检查轮询
 Write-Host "==> 等待服务健康检查" -ForegroundColor Cyan
 $deadline = (Get-Date).AddSeconds(150)
 $pyOk = $javaOk = $false
+$ready = $null
 while ((Get-Date) -lt $deadline) {
     $pyOk = Test-ServiceHealth "http://127.0.0.1:$env:AGENT_RUNTIME_PORT/healthz" "ok"
     $javaOk = Test-ServiceHealth "http://127.0.0.1:$env:SERVER_PORT/actuator/health" "UP"
-    if ($pyOk -and $javaOk) { break }
+    $ready = Get-RuntimeReadiness
+    if ($pyOk -and $javaOk -and $ready.StatusCode -eq 200) { break }
     Start-Sleep -Seconds 5
 }
 
 Show-Status
 $pyOk = Test-ServiceHealth "http://127.0.0.1:$env:AGENT_RUNTIME_PORT/healthz" "ok"
 $javaOk = Test-ServiceHealth "http://127.0.0.1:$env:SERVER_PORT/actuator/health" "UP"
+$ready = Get-RuntimeReadiness
 Assert-ServicesReady $pyOk $javaOk
+if ($ready.StatusCode -ne 200) {
+    throw "模型配置不可用（$(Get-RuntimeFailureCode $ready)）。请检查本地 .env 与 Runtime 日志 $LogDir\agent-runtime.log(.err)。"
+}
 Write-Host "全部就绪。停止: .\start-dev.ps1 -Stop | 状态: .\start-dev.ps1 -Status" -ForegroundColor Cyan

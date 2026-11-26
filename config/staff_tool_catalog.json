@@ -1,0 +1,409 @@
+{
+  "version": "staff-query-tools-v6",
+  "maxToolSteps": 6,
+  "tools": [
+    {
+      "toolId": "fin.bills.unpaid_query",
+      "description": "查指定账期当前未缴物业费明细及汇总，含尚未到期的正余额，按当前主要缴费责任人去重。period 是 YYYY-MM，省略年份按受理时上海业务年；无来源时需提供账期。单独追问沿用原账期/统计日。minArrearsDays 是包含当天的下限，至少15天填15，超过15天填16，0代表全部。显式指定月份且不设门槛时查全部。",
+      "roles": [
+        "ROLE-001",
+        "ROLE-003"
+      ],
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "period": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{3}-(0[1-9]|1[0-2])$"
+          },
+          "minArrearsDays": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3650
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "toolId": "fin.bills.collection_summary",
+      "description": "按实际收款登记日期汇总指定自然月（上海）的全部费种，给出登记金额、已更正金额和净收金额。只有在问题指向收款登记时间时使用；按账期实收与应收不是此口径。",
+      "roles": [
+        "ROLE-001",
+        "ROLE-003"
+      ],
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "period": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{3}-(0[1-9]|1[0-2])$"
+          }
+        },
+        "required": [
+          "period"
+        ]
+      }
+    },
+    {
+      "toolId": "fin.bills.query",
+      "description": "只读查询账单明细概况，最多 20 条。可按费种、账单状态和账期起止筛选；periodStart/periodEnd 必须同时提供，跨度不超过 31 天，按账期区间重叠匹配。返回账单编号、费种、账期、应收/已收/未收金额、到期日与状态，不含业主姓名、房号、单元、账单内部 ID、付款凭据或操作人。只读；开票、收款、退款、冲减、取消等写动作必须由人在账单页完成。答案只能基于本次返回条目，不得把小计说成全量。",
+      "roles": [
+        "ROLE-001",
+        "ROLE-003"
+      ],
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "feeType": {
+            "type": "string",
+            "enum": [
+              "PROPERTY_FEE",
+              "PARKING_FEE"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "CONFIRMED_UNPAID",
+              "PARTIALLY_PAID",
+              "PAID",
+              "CANCELLED"
+            ]
+          },
+          "periodStart": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+          },
+          "periodEnd": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "toolId": "fin.arrears.query",
+      "description": "只读查询当前欠费阶段分布与最多 20 条欠费摘要。可按费种筛选；返回统计日、欠费总数、1–6/7–14/15–29/30+ 天阶段计数，以及账单编号、费种、到期日、未收金额、逾期天数。不含房号、业主姓名、账单内部 ID，也不含当前恒为空的催缴/争议状态。只读；催缴、减免、收款等动作必须由人完成。答案只能基于本次返回条目，不得把小计说成全量。",
+      "roles": [
+        "ROLE-001",
+        "ROLE-003"
+      ],
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "feeType": {
+            "type": "string",
+            "enum": [
+              "PROPERTY_FEE",
+              "PARKING_FEE"
+            ]
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "toolId": "fin.charge_standard.query",
+      "description": "只读查询收费标准，最多 20 条。可按费种和状态（ACTIVE/DISABLED）筛选；返回标准名称、费种、单价、计费周期、状态、生效起止日期。includeHistory=true 时另返回前 10 个标准最近一条已生效调价历史（新旧单价、生效日、创建时间），不含审批人或审批编号；待审批调价请查审批概况。只读；新建、停用、调价申请等写动作必须由人在收费标准页完成。答案只能基于本次返回条目。",
+      "roles": [
+        "ROLE-001",
+        "ROLE-003"
+      ],
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "feeType": {
+            "type": "string",
+            "enum": [
+              "PROPERTY_FEE",
+              "PARKING_FEE"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "DISABLED"
+            ]
+          },
+          "includeHistory": {
+            "type": "boolean"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "toolId": "fin.collection.tasks",
+      "description": "查关联催缴任务及其状态，不发送催缴。问「这些账单」时用未缴结果中真实的 billNos；无账单时直接如实收口。只有明确查整个小区才可省略 billNos，不把部分样本的结果说成全部。",
+      "roles": [
+        "ROLE-001",
+        "ROLE-003"
+      ],
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "billNos": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "PAUSED",
+              "COMPLETED",
+              "CANCELLED"
+            ]
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "toolId": "ops.audit.query",
+      "description": "只读查询审计事件概况：按时间窗口返回命中数与最多 20 条概况，字段仅含发生时间、业务域、动作和结果，不含操作者、对象标识等身份信息。from/to 为带时区的 ISO 时间（如 2026-11-23T00:00:00Z），可省略；均省略时默认最近 24 小时，窗口跨度上限 31 天。businessDomain 可选，本期不含 SECURITY；result 可选 SUCCESS/FAILURE。答案只能基于本次返回条目，不得把小计说成全量。",
+      "roles": [
+        "ROLE-001"
+      ],
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]{1,9})?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]{1,9})?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
+          },
+          "businessDomain": {
+            "type": "string",
+            "enum": [
+              "IDENTITY",
+              "PROPERTY",
+              "CUSTOMER_SERVICE",
+              "WORK_ORDER",
+              "BILLING",
+              "COLLECTION",
+              "APPROVAL",
+              "AGENT",
+              "OPERATIONS"
+            ]
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "SUCCESS",
+              "FAILURE"
+            ]
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "toolId": "ops.approval.query",
+      "description": "只读查询当前账号可见的审批请求概况，最多 20 条。view 可选 pending（待审批，默认）或 mine；status 可选审批状态，仅在 view=mine 时用于筛选具体状态（view=pending 时忽略 status）；createdFrom/createdTo 为上海自然日（含起止），跨度上限 31 天。返回仅含审批编号、动作类型、状态、风险等级和创建时间，不含对象、发起人、原因或表单。审批动作必须由人在审批页执行，本工具不能批准、驳回、退回或撤回。答案只能基于本次返回条目，不得把小计说成全量。",
+      "roles": [
+        "ROLE-001",
+        "ROLE-003"
+      ],
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "view": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "mine"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "RETURNED",
+              "WITHDRAWN",
+              "EXPIRED",
+              "INVALIDATED"
+            ]
+          },
+          "createdFrom": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+          },
+          "createdTo": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "toolId": "ops.audit_exception.query",
+      "description": "只读查询审计异常处置队列概况，最多 20 条。默认查待处置（OPEN 与 IN_PROGRESS），可按 status 查 OPEN/IN_PROGRESS/CLOSED；assignment 可选 all（默认）、mine（我负责）、unassigned（未认领）。返回状态、归属状态、源事件的域/动作/结果/时间、更新时间与关闭结论枚举，不含处理人身份、关闭原因、对象标识或版本；不含 SECURITY 域的源事件。建案、认领、转派、关闭、重开必须由人在异常处置页完成，本工具不能执行任何处置动作。答案只能基于本次返回条目，不得把小计说成全量。",
+      "roles": [
+        "ROLE-001"
+      ],
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "IN_PROGRESS",
+              "CLOSED"
+            ]
+          },
+          "assignment": {
+            "type": "string",
+            "enum": [
+              "all",
+              "mine",
+              "unassigned"
+            ]
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "toolId": "ops.dashboard.overview",
+      "description": "只读查询本小区运营看板概况：待办数、逾期工单数、待审批数、活跃争议数、欠费账单数与欠费金额；可空字段表示该指标当前不可用，必须如实说明“暂不可用”，不得补 0。includeActivity=true 时另返回今日最多 10 条运营动态类型与时间；动态不可用时 activityAvailable=false。不返回暂停 Agent 的范围或原因、不可用指标的原文、任务或工单 ID、人员信息。只读；导出、接管、重试等动作必须由人完成。答案只能基于本次返回的聚合值。",
+      "roles": [
+        "ROLE-001"
+      ],
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "includeActivity": {
+            "type": "boolean"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "toolId": "kb.article.search",
+      "description": "只读检索已发布制度/知识条目，最多 10 条，默认 5 条。返回条目 ID、标题、摘要和分类；不含正文全文、草稿或停用条目、发布人、版本或导入信息。只在问“制度/规定/办法/流程怎么规定”时使用；回答须说明“基于已发布制度条目”，只能引用本次返回的标题与摘要，不得扩写未返回内容。total 是本次返回条数，不是全量命中数。知识发布/停用必须由人在知识库页面完成。",
+      "roles": [
+        "ROLE-001"
+      ],
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "keyword": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          }
+        },
+        "required": [
+          "keyword"
+        ]
+      }
+    },
+    {
+      "toolId": "wo.work_order.overview",
+      "description": "只读查询本小区工单概况：工单总数、逾期数与时间事实不完整数，附最近 7 天新建趋势及最多 20 条工单摘要（编号、分类、状态、风险等级、是否申请取消、预计完成时间、创建与更新时间、是否已派单）。不返回业主姓名、房号、工单描述、维修员身份、附件或时间线。可按工单状态与风险等级筛选。只读；派单、接单、完成、驳回、取消等写动作必须由人在工单页完成。答案只能基于本次返回条目，不得把小计说成全量。",
+      "roles": [
+        "ROLE-001",
+        "ROLE-002"
+      ],
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING_INFO",
+              "PENDING_ASSIGNMENT",
+              "PENDING_ACCEPTANCE",
+              "IN_PROGRESS",
+              "PENDING_INSPECTION",
+              "CLOSED",
+              "CANCELLED",
+              "REJECTED"
+            ]
+          },
+          "riskLevel": {
+            "type": "string",
+            "enum": [
+              "NORMAL",
+              "EMERGENCY",
+              "L3_RISK"
+            ]
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "toolId": "cs.conversation.overview",
+      "description": "只读查询客服会话统计概况：指定上海自然日（默认今日）的会话总数、未解决、人工接管、已解决、未回复数、首次响应中位数与样本数，以及各来源渠道计数，可按会话状态与接管状态筛选。仅返回聚合数据，不含会话正文、业主姓名、房号、会话标识或最后消息预览。只读；接管、回复、暂停等动作必须由人在客服会话页完成。答案只能基于本次返回的聚合值，不得编造个体会话。",
+      "roles": [
+        "ROLE-001",
+        "ROLE-002"
+      ],
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "statDate": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "WAITING_OWNER",
+              "WAITING_STAFF",
+              "RESOLVED"
+            ]
+          },
+          "controlState": {
+            "type": "string",
+            "enum": [
+              "AGENT_ACTIVE",
+              "HUMAN_TAKEOVER",
+              "PAUSED"
+            ]
+          }
+        },
+        "required": []
+      }
+    }
+  ]
+}

@@ -31,7 +31,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
-public class ApprovalRequestApplicationService implements ApprovalRequestService {
+public class ApprovalRequestApplicationService implements ApprovalRequestService, StaffApprovalQueryPort {
     private static final ZoneId SHANGHAI = ZoneId.of("Asia/Shanghai");
     private static final Set<String> RISK_LEVELS = Set.of("L1", "L2", "L3");
 
@@ -223,11 +223,24 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
     public ApprovalDtos.ApprovalRequestPage list(String status, String scope, LocalDate createdFrom,
             LocalDate createdTo, String riskLevel, long offset, int limit) {
         TenantContext c = context();
+        return list(status, scope, createdFrom, createdTo, riskLevel, offset, limit,
+                currentRoles(), c.operatorId());
+    }
+
+    /**
+     * 显式角色/操作者入参版（D8）：工具分支经 HMAC 认证没有员工会话，须由调用方传入
+     * {@code roles} 与 {@code operatorId} 以复用管理页同等的可见范围；HTTP 路径语义不变。
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public ApprovalDtos.ApprovalRequestPage list(String status, String scope, LocalDate createdFrom,
+            LocalDate createdTo, String riskLevel, long offset, int limit,
+            Set<String> roles, UUID operatorId) {
+        TenantContext c = context();
         activate(c.tenantId(), c.communityId());
         validateListFilters(createdFrom, createdTo, riskLevel);
         String effectiveStatus = "pending".equals(scope) ? "PENDING" : status;
         // 三种 scope 沿用相同的角色可见并集，pending 额外限定状态。
-        ApprovalVisibilityScope visibleScope = visibleScope(c);
+        ApprovalVisibilityScope visibleScope = visibleScope(roles, operatorId);
         if (visibleScope.conditions().isEmpty()) {
             return new ApprovalDtos.ApprovalRequestPage(offset, limit, 0, List.of(),
                     new ApprovalDtos.ApprovalRiskCounts(0, 0, 0));
@@ -239,6 +252,20 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
         var items = repository.list(filter, offset, limit);
         var riskCounts = repository.countByRisk(filter);
         return new ApprovalDtos.ApprovalRequestPage(offset, limit, riskCounts.total(), items, riskCounts);
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public StaffApprovalQueryPort.Result queryApprovalsForTool(
+            String status, String scope, LocalDate createdFrom,
+            LocalDate createdTo, long offset, int limit,
+            Set<String> roles, UUID operatorId) {
+        var page = list(status, scope, createdFrom, createdTo, null, offset, limit, roles, operatorId);
+        var items = page.items().stream()
+                .map(r -> new StaffApprovalQueryPort.Item(
+                        r.id(), r.actionType(), r.status(), r.riskLevel(), r.createdAt()))
+                .toList();
+        return new StaffApprovalQueryPort.Result(page.total(), items);
     }
 
     private void validateListFilters(LocalDate createdFrom, LocalDate createdTo, String riskLevel) {
@@ -258,27 +285,48 @@ public class ApprovalRequestApplicationService implements ApprovalRequestService
     @Transactional(readOnly = true, propagation = Propagation.NESTED)
     public long countVisiblePending() {
         TenantContext c = context();
+        return countVisiblePending(currentRoles(), c.operatorId());
+    }
+
+    /** 供内部看板工具显式传入角色与操作者，不依赖 SecurityContext。 */
+    @Transactional(readOnly = true, propagation = Propagation.NESTED)
+    public long countVisiblePending(Set<String> roles, UUID operatorId) {
+        TenantContext c = context();
         activate(c.tenantId(), c.communityId());
-        ApprovalVisibilityScope visibleScope = visibleScope(c);
+        ApprovalVisibilityScope visibleScope = visibleScope(roles, operatorId);
         if (visibleScope.conditions().isEmpty()) return 0;
         return repository.count(new ApprovalRequestRepository.ReadFilter(c.tenantId(), c.communityId(), "PENDING",
                 null, null, null, visibleScope.conditions(), visibleScope.parameters()));
     }
 
     boolean hasVisiblePendingScope() {
-        return !visibleScope(context()).conditions().isEmpty();
+        return hasVisiblePendingScope(currentRoles(), context().operatorId());
     }
 
-    private ApprovalVisibilityScope visibleScope(TenantContext context) {
+    /** 供内部看板工具显式传入角色与操作者，不依赖 SecurityContext。 */
+    boolean hasVisiblePendingScope(Set<String> roles, UUID operatorId) {
+        context();
+        return !visibleScope(roles, operatorId).conditions().isEmpty();
+    }
+
+    private ApprovalVisibilityScope visibleScope(Set<String> roles, UUID operatorId) {
         java.util.List<String> conditions = new java.util.ArrayList<>();
         java.util.List<Object> parameters = new java.util.ArrayList<>();
-        if (has("ROLE-002")) {
+        if (roles.contains("ROLE-002")) {
             conditions.add("requester_id=?");
-            parameters.add(context.operatorId());
+            parameters.add(operatorId);
         }
-        if (has("ROLE-001")) conditions.add("requires_role003=false");
-        if (has("ROLE-003")) conditions.add("requires_role003=true");
+        if (roles.contains("ROLE-001")) conditions.add("requires_role003=false");
+        if (roles.contains("ROLE-003")) conditions.add("requires_role003=true");
         return new ApprovalVisibilityScope(conditions, parameters);
+    }
+
+    private Set<String> currentRoles() {
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null) return Set.of();
+        return auth.getAuthorities().stream()
+                .map(org.springframework.security.core.GrantedAuthority::getAuthority)
+                .collect(Collectors.toSet());
     }
 
     private record ApprovalVisibilityScope(java.util.List<String> conditions, java.util.List<Object> parameters) { }

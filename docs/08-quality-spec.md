@@ -1,12 +1,12 @@
 ---
 title: 物业 Agent V1 质量规格
 status: Active
-version: 1.4.59
+version: 1.4.75
 owner: 李彬
 reviewers:
   - 曾旭辉
   - Claude Code（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-10-18
+last_updated: 2026-11-25
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - Definition of Done 与质量门禁
@@ -247,7 +247,7 @@ P016-B04 新增集成验证责任（尚未实现、未运行）：
 1. 幂等重放：同幂等键重复提交返回首次结果；Worker 重试不产生重复账单、缴费、派单或提醒（NFR-REL-001、FR-AGT-010）。
 2. 并发冲突：陈旧版本写入返回 409，不自动覆盖（System Design §9.2）。
 3. Worker 崩溃重领：租约过期任务可重新领取，副作用由幂等键与业务约束保护（System Design §10.2）。
-4. 外部依赖超时：MiMo、对象存储失败时保留原业务状态，创建可见失败任务或人工待办（NFR-REL-002、System Design §15.2）。
+4. 外部依赖超时：DeepSeek、对象存储失败时保留原业务状态，创建可见失败任务或人工待办（NFR-REL-002、System Design §15.2）。
 5. 模型输出无效/低置信度：安全停止 Run，创建 WorkItem，不执行 L1 写动作（Agent Spec §5.2、§5.4）。
 6. L2 审批过期/失效/拒绝：原待执行动作不执行，Run 不恢复或转人工（STATE-APR-001、AC-023）。
 7. 暂停/接管拒绝：暂停或接管范围内写工具一律拒绝，不产生副作用（AC-008、FR-AGT-007）。
@@ -450,7 +450,7 @@ AgentControl 的客服 Agent PAUSED 覆盖全部目标 cohort 是 D26 的预期�
 
 ### 22.2 假设（不改变业务含义）
 
-1. `TEST-E2E-001` 黄金场景端到端依赖 Agent Runtime 与 MiMo 联调，比赛前至少以 mock 网关跑通一次、以真实网关完成一次。
+1. `TEST-E2E-001` 黄金场景端到端依赖 Agent Runtime 与 DeepSeek 联调，比赛前至少以 mock 网关跑通一次、以真实网关完成一次。
 2. 状态机测试按 Domain Model §5 状态机一对一建立 `TEST-SM-001~011`（含 `TEST-SM-010` FailedTask 状态机，M8；`TEST-SM-011` 审计异常 Case，C05），实现时按模块拆分测试类，编号不变。
 3. Agent eval 用例组 `TEST-AGENT-001~005` 与 Agent Spec §12.1 表内六类业务用例及工具选择用例对应，实现时可按 Subgraph 拆分 JSONL 文件，编号前缀不变。
 
@@ -465,6 +465,43 @@ AgentControl 的客服 Agent PAUSED 覆盖全部目标 cohort 是 D26 的预期�
 ## 23.1 独立 Review 结果
 
 2026 年 8 月 7 日，Claude Code 受李彬委托代曾旭辉执行独立 Review，检查范围包括：73 个 `FR` 与 35 个 `AC` 全覆盖、14 个 `NFR` 三处一致、矩阵引用的 51 个 `TEST` 编号与 §21 索引双向一致、API operationId 与 `ENTITY/STATE`/`AGENT`/工具引用有效、无留空、测试层级与 System Design/Domain Model/Agent Spec 无冲突、未发现虚构验证命令、Blocking 状态合理、元数据合规。未发现新增 Blocking 或非争议一致性问题，本文档满足转为 `Active` 的条件。
+
+## P017 型号切换与两步员工任务验收
+
+AGENT-005 使用完全相同的提问分别测试有未缴及空集合，核对实际供应商请求、工具执行次序和步骤表。催缴加入跨月干扰项，按账单编号核对选集。另测收款登记日期、原条件重试、丢回执、并发受理、断线超时、旧轮兼容、越权、作用域/角色撤销、非法决策、重复失败、预算及输出事实归属。真实供应商使用合成数据，和受控 HTTP 替身、自动化浏览器、负责人实机签收分别记录。
+
+T02 核对张三名下全部 M01/M02 与逾期满 15 天仅 M01，再从原回答选 M02 对照单笔 60/0/60。覆盖分页超出百项预览、同名、旧版本或旧绑定、换人换轮、后台列表隔离、普通账单列表已有操作及详情迟到响应。
+
+T03 用财务和客服实际登录：检查同一责任人多套房、未来到期的未缴、恰好满 15 天、跨日重试保留原口径但重读余额、客服无法取得原轮及拒绝响应无数据。幂等重放只给回执，并核对审计随事务成功或回滚。
+
+使用同一任务和有／无待派两组合成数据，核对真实受控 HTTP 发出的两次决定、模型及观察。第一步后切换设置，旧轮第二步仍用原型号，新轮按新设置。验证已确认决定的恢复、未知发送不重发、工具参数拒绝、双域 RLS、撤权、候选凭据过期／跨人／旧版拒绝及审计。隔离环境完成浏览器到供应商替身的走查，真实供应商能力按部署记录。
+
+按同一客服和样本比较原页面、规则页面和 AI 验证页的点击数、结论、请求数和耗时，自动化与真人结果分别记录。核对构建前和构建后的额外字段、预验后的部署漂移及不同执行实例的实际出站次数。型号质量按固定真实合成题集单列，替身响应不作型号质量证据。
+
+同终点派单验证从工作台到指定工单和维修员待确认，有人／无人／无工单分开，禁止提交派单。记录真人与自动化的不同证据。多小区发布演练统计受理、零外发拒绝、在途排空和恢复时长，验证用途被撤销或上游回执未知时绝不转旧实例重试。
+
+**T04.1 分期验收口径。** 缩小演示的实际覆盖见[本地验收记录](reviews/P017-T04.1/reduced-demo-acceptance.md)，完整三期见[实施计划](plans/active/p017-t041-full-delivery.md)。
+
+**P017-T05 审计/审批只读查询（AC-061）。** 越权负向：ROLE-003 提议 `ops.audit.query` 返回 `TOOL_DENIED` 且无读取；参数提交 `tenantId`/`actorId`/`role`/`view=all` 或请求 `businessDomain=SECURITY` 返回 422/`REJECTED`；提议 `ops.approval.approve` 等未注册写 ID 在 Runtime 即 `REJECTED` 且无网络调用；会话中途撤权读取后 `recheck` 失败本轮不返回结果；跨租户/跨小区 RLS 空结果。可见性等价 golden：同一账号、同一时间窗与同一域集合下工具 `total` 与 `/admin/audit-events`、`/admin/approvals` 列表计数一致（审计工具强制排除 SECURITY 域且缺省窗口为最近 24 小时，对照时必须显式对齐时间窗；含 ROLE-003 域裁剪与 SECURITY 非管理员仅本人样本）。目录兼容：Java 与 Runtime digest 一致，运行中旧轮旧 digest 继续完成、重启后重提交按 409 fail-closed 拒绝，升级后历史锚点仅匹配 v2。固定 eval 新增审计/审批各 ≥3 条合成用例（含超范围不编造、澄清、零结果口径），当前由 Python 确定性契约测试消费，尚未接入 `agent_eval.runner` 的真实模型 suite。Playwright 覆盖工作对话审计正向步骤；审批正向与写动作拒绝由 Python/Java 定向测试覆盖。测试映射 TEST-AGT-005（Python queryloop ops）、TEST-AGT-006（Java 目录/工具控制器）、TEST-WEB-AGT（Playwright 审计用例）。
+**P017-T06 审计异常处置只读查询（AC-062）。** 越权负向：ROLE-003 提议 `ops.audit_exception.query` 返回 TOOL_DENIED 且零读取；参数提交 `tenantId`/`actorId`/`assigneeActorId`/非法枚举返回 422/REJECTED；提议 `ops.audit_exception.claim/close/reassign/reopen` 在 Runtime 即 REJECTED 且无网络调用；中途撤权 recheck 失败；跨租户/跨小区 RLS 空结果。可见性：真实 PostgreSQL 断言工具 total = 页面 total − SECURITY 源事件数，白名单字段严格一致且不含人员 UUID/姓名、reason、version、源事件 payload；SECURITY 源事件的 caseId 不出现在工具结果。目录兼容：Java/Runtime digest 一致，v1/v2 历史抽屉可回看、旧目录追问 403/404 fail-closed。B4 回归：含追问词的非业务问题（如「再看看工单」）落确定性能力引导而非 INVALID_MODEL_OUTPUT。固定 eval 新增异常处置 ≥4 条。测试映射 TEST-AGT-007（Python test_query_loop_ops_exception）、TEST-AGT-008（Java StaffToolCatalogTest/StaffFinanceToolControllerTest/FinanceChatIntegrationTest）。
+**P017-T07 工作对话角色感知。** `GET /finance-chat/context` 的 `availableTools` 只含当前生效角色并集在已加载目录中的工具 ID，目录不可用、未开通查询或角色无工具时为空数组，不返回描述、参数或业务数据，且与 `canStartLoop` 一致。P017-T10 目录 v6 下 ROLE-001 看到 13 项能力与 14 张示例卡；ROLE-003 看到 7 项能力与 8 张示例卡，不含审计、异常处置、运营看板、制度检索、工单与会话统计；ROLE-002 只看到 2 项能力与 2 张示例卡；未知工具 ID 不渲染；多角色账号按并集展示，不出现可点但必被拒的入口；`catalogAvailable=false` 时仍显示服务故障而非权限说明。T07 的客服权限说明仅保留为目录未升级或未开通查询时的兜底。Java 断言三角色工具集与空目录；Web 单测覆盖过滤、未知 ID 与客服兜底；Playwright 覆盖财务四项与客服工单/会话能力。
+**P017-T08 客服工单与会话只读工具（AC-063）。** 越权负向：ROLE-003 提议 `wo.work_order.overview`/`cs.conversation.overview` 返回 TOOL_DENIED 且零读取；参数提交 `tenantId`/`actorId`/`role`/`keyword`/`ownerName` 返回 422/REJECTED；提议 `wo.work_order.assign/create/complete` 或 `cs.conversation.takeover/reply` 在 Runtime 即 REJECTED 且无网络调用；中途撤权 recheck 失败；跨租户/跨小区 RLS 空结果。白名单：工单结果仅 total/overdueCount/incompleteTimeFactCount/dailyCreatedTrend/≤20 条 workOrderNo/category/status/riskLevel/cancelRequested/expectedCompletionAt/createdAt/updatedAt/assignmentState；会话结果仅 statDate/timeZone/计数/首响中位数与样本数/sourceCounts；断言不含 ownerName/unitName/description/assignedRepairerName/lastMessagePreview。并集：003+002 账号工具并集包含财务与工单/会话工具，`loop_roles` 记录两个角色；撤销 002 后该轮与历史不可读。Demo 路径：`conversationMode=True` 的工单/会话精确示例不得被财务澄清或非业务词过滤拦截；支持域元问题（“工单是什么/怎么处理/规则/联系方式”，含带时间词的过程问题）返回确定性引导；明确查询意图（时间/数量/列表/查询/情况/状态/分类/时间/率/量/分析/审阅/复核/浏览等）优先进入工具；写操作/联系/问候不再正则预路由，交给模型，未调工具而返回 FINAL 时统一落确定性引导，不报 `INVALID_MODEL_OUTPUT`；状态/指标查询不得被写规则拦截；省略名词的追问按 `lastToolId` 保持支持域，财务上下文仍要求账期。目录兼容：Java/Runtime digest 一致，v1/v2/v3 历史抽屉可回看、旧目录追问 fail-closed。固定 eval 新增工单/会话各 ≥3 条。测试映射 TEST-AGT-009（Python 多角色并集/工单步骤/demo 示例）、TEST-AGT-010（Java 目录/控制器/真实库 integration）。
+**P017-T09 财务只读明细（AC-064）。** 越权负向：ROLE-002 提议 `fin.bills.query`/`fin.arrears.query`/`fin.charge_standard.query` 返回 TOOL_DENIED 且零读取；参数提交 `tenantId/actorId/unitId/ownerName/keyword` 返回 422/REJECTED；账期单边界、倒置或跨度 >31 天返回 422；提议 `fin.bills.cancel`/`fin.bills.register_payment`/`fin.charge_standard.disable` 在 Runtime 即 REJECTED 且无网络调用。白名单：账单仅 billNo/feeType/periodStart/periodEnd/amount/paidAmount/unpaidAmount/dueDate/status；欠费仅 billNo/feeType/dueDate/unpaidAmount/arrearsDays 与阶段计数（不返回恒为 null 的 collectionStatus/disputeStatus）；标准仅 standardName/feeType/unitPrice/billingPeriod/status/effectiveFrom/effectiveTo，历史仅 standardName/feeType/oldUnitPrice/newUnitPrice/effectiveFrom/createdAt；断言不含 ownerName/unitName/unitId/reference/note/operatorName/approvalId/decidedBy。可见性：真实 PostgreSQL 断言工具 total 与 `/api/v1/bills`、`/api/v1/billing/arrears`、`/api/v1/charge-standards` 同账号同 `feeType` 筛选一致（分页截断另标）。目录兼容：Java/Runtime digest 一致，v4/v5 历史抽屉可回看、旧目录追问 fail-closed。固定 eval 账单/欠费/标准各 ≥3 条。测试映射 TEST-AGT-011（Python test_query_loop_p3_p4/test_p3_p4_eval）、TEST-AGT-012（Java 目录/控制器/真实库 integration）。
+**P017-T10 运营看板与制度检索（AC-065）。** 越权负向：ROLE-002/003 提议 `ops.dashboard.overview`/`kb.article.search` 返回 TOOL_DENIED 且零读取；参数提交 `tenantId/actorId/role/status` 返回 422/REJECTED；`includeActivity` 非布尔、`keyword` 为空/超长、`limit` 越界返回 422；提议 `ops.dashboard.export`/`kb.article.publish` 在 Runtime 即 REJECTED 且无网络调用。白名单/null 语义：看板仅 asOf/health/可空指标/可选 activity 与 activityAvailable，null 指标不补 0，activityAvailable=false 不得表述为没有动态；断言不含 pausedAgents、unavailableMetrics 原文、任务/工单 ID。知识仅 PUBLISHED 的 articleId/title/snippet/category，断言不含正文全文、publishedBy、版本或导入信息，`total` 等于本次返回条数。可见性：真实 PostgreSQL 断言看板六项指标与 `/dashboard/summary` 同账号一致（含 ROLE-001+003 多角色审批并集用例），health 与 `/dashboard/operations` 一致且动态类型集合一致（动态不可用时 activityAvailable=false），知识检索复用同一 `searchPublished` 服务并仅返回 PUBLISHED 白名单（命中集合一致性由同一实现保证）。目录兼容：Java/Runtime digest 一致，v4/v5 历史抽屉可回看。固定 eval 看板/知识各 ≥3 条。测试映射 TEST-AGT-013（Python test_query_loop_p3_p4/test_p3_p4_eval）、TEST-AGT-014（Java 目录/控制器/真实库 integration）。
+
+冻结同一组合成账单、工具目录及提示词版本，验证三月未缴去重、二月空结果、逾期边界、账单结清后的固定集合、澄清后续问及无工具证据的拒答。JSON 和原生协议比较已授权工具、参数和终态。三期另测跨过长会话触发点、有效旧来源复用、到期和撤权后零外发、缺少辅助预算时的回退，以及反馈、异步审计与角色变化。统计用例通过率时注明模型替身或真实 DeepSeek；工具结果与假账单对照，无客户数据。
+
+收到负面反馈时，在原权限范围内由员工或验收人复现误差，将输入、必要滤镜与期望结果改写为合成用例，再加进冻结场景集。保留提示词版本号和发生的工具类型即可核对应修逻辑。反馈原文、账单数据和未脱敏对话不进入评测仓库。
+
+完整一期追加额度并发边界、同键恢复不扣次数、工具失败计数、V44 旧数据和新会话消息、拒绝错误响应签名、审计幂等及天数澄清补答验证。
+
+二期本地近期回看：用同一员工的多个已保存会话检查列表顺序、10 项上限、问答顺序和空态。用不同员工、经理、原账号的新登录实例、失去保存许可和已过期的首轮验证范围。页面关闭、切换或失焦后，迟到响应不得恢复旧问答。回看过程中不得新增对话轮次或调用模型。
+
+- 在隔离演示小区验证保存/历史外发四种组合。都关时无会话正文或最近对话段，只开保存时本人可看，单开外发时没有服务端历史可发，双开才发送字段白名单。把可区分的合成标记只放在上一轮展示版及原问中，抓取下一轮实际网关出站，确认姓名、房号、电话、逐笔金额、主键、SQL 和完整工具响应没有经历史带出。本轮受权工具返回另行核对。
+- 以两名员工及一个经理账号覆盖跨员工、跨小区、跨租户、同账号重新登录、失权后迟到响应。在两次模型调用之间撤销外发许可，再核对出站和仍授权的本人展示。生产小区不参与本期试验。
+- 成对验证 3/4 轮、2000/2001 字符和 20/21 个合成单号，只选完整合规字段。让本轮结果与历史不同，核对姓名、金额以本轮查询为准。模拟满 30 天，验读取、清理及标题/摘要随来源到期，打开或改题不续期。
+- 对缺账期和指代不清分别验证 JSON `CLARIFY`。用户答复以新 `ASK` 携带 `sourceTurnId`、`clarificationAnswer`。验证重复点击与同键回放、丢响应按原键找回执、轮询展示终态。
+- 第 7 项须在实施后核对数据库与页面。只开空白页再退出、首问校验失败或同一事务回滚都留下 0 个新会话。已受理首问同键并发只产生 1 个会话和 1 个轮次。丢首个响应后由原键回执和轮次 GET 恢复同一对 ID，暂时 404 不新建。续问沿用同一会话，互斥字段混用按 422 拒绝。旧 ASK、旧来源续问和 RETRY 沿用原有契约。
 
 ## 24. 修订记录
 
@@ -536,6 +573,18 @@ AgentControl 的客服 Agent PAUSED 覆盖全部目标 cohort 是 D26 的预期�
 - 2026-10-11：TEST-KB-003 补编码前定向修正三项验收断言（孤儿对象防护：标记后崩溃不重 claim/补偿 120 秒宽限期收敛；双域复合外键：跨域 SQL 拒绝与 1:1 唯一；失败重放：返回首次错误状态码非 201、过期重 claim、异载荷 409 优先），契约引用更新 OpenAPI v1.1.44。未新增 TEST 编号（v1.4.48）。
 
 - 2026-10-12：按负责人23.c D1～D4设计决策定向传播：规范化/历史重放唯一分支、持久回源及端口/来源/事务/清理；两项Major修订待独立复审，未授权业务编码或运行验证。
+- 2026-11-20：v1.4.61，补充两步切型、候选预验和未知回执的验收口径。
+- 2026-11-20：v1.4.62，登记员工规则查询、语义许可及部署绑定的本轮变更。
+- 2026-11-20：v1.4.63，补齐 P017 同终点验收、制度对照、回执恢复与滚动发布的本轮口径。
+- 2026-11-22：v1.4.67，登记一期双许可、字段投影、本人读权与期限、澄清和回执的待执行用例。
+- 2026-11-22：v1.4.68，登记首问原子受理、并发回放、恢复原会话和新旧协议兼容验收。
+- 2026-11-22：v1.4.69，登记本地近期历史回看的权限、顺序、期限和只读验证。
+- 2026-11-24：v1.4.70，登记 P017-T05 审计/审批只读查询（AC-061）的越权负向、可见性等价 golden、目录兼容与固定 eval 验收。
+- 2026-11-24：v1.4.71，按独立实施审查 Minor 修正 T05 验收措辞——等价对照限定同一时间窗与域集合（审计默认 24 小时、排除 SECURITY），如实说明 Playwright 仅覆盖审计正向步骤、固定 eval 尚未接入真实模型 suite。
+- 2026-11-24：v1.4.72，登记 P017-T06 审计异常处置只读查询（AC-062）的越权负向、SECURITY 排除与计数口径、目录兼容及 B4 兜底回归。
+- 2026-11-25：v1.4.73，登记 P017-T07 工作对话角色感知：`availableTools` 与三角色可见集合、客服权限说明、未知 ID 容错及目录不可用区分。
+- 2026-11-25：v1.4.74，登记 P017-T08 客服工单/会话只读工具（AC-063）：白名单、越权、多角色并集与撤销、目录 v4 兼容。
+- 2026-11-25：v1.4.75，登记 P017-T09/T10 财务明细、运营看板与制度检索（AC-064/065）的白名单、越权、null 语义、知识 PUBLISHED 与目录 v6 兼容；同步 T07 能力数量。
 
 ## TEST-BILL-14B：账单趋势定向验收
 

@@ -25,14 +25,14 @@ from agents.customerservice.nodes import (
 )
 from agents.customerservice.routing import route_action
 from agents.customerservice.state import CustomerServiceState
-from model_gateway.client import ModelGatewayClient
+from model_gateway.client import StructuredGateway
 from tool_client.tools import ToolExecutor
 
 logger = logging.getLogger("customerservice.graph")
 
 
 def build_customer_service_graph(
-    model_gateway: ModelGatewayClient,
+    model_gateway: StructuredGateway,
     tool_executor: ToolExecutor,
 ) -> StateGraph[CustomerServiceState]:
     """构建客服 Subgraph。

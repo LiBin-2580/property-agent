@@ -1,0 +1,9 @@
+{
+  "defaultModel": "deepseek-flash",
+  "models": [
+    {"modelId": "deepseek-flash", "displayName": "Flash", "state": "ACTIVE", "supportsTools": true, "maxOutputTokens": 1024},
+    {"modelId": "deepseek-v4-pro", "displayName": "Pro", "state": "ACTIVE", "supportsTools": true, "maxOutputTokens": 4096},
+    {"modelId": "deepseek-fixture", "displayName": "Fixture", "state": "ACTIVE", "supportsTools": true, "maxOutputTokens": 1024},
+    {"modelId": "deepseek-retired", "displayName": "Retired", "state": "REVOKED", "supportsTools": true, "maxOutputTokens": 1024}
+  ]
+}

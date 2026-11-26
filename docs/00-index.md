@@ -1,11 +1,11 @@
 ---
 title: 项目文档地图
 status: Active
-version: 1.88.110
+version: 1.88.118
 owner: 李彬
 reviewers:
   - 曾旭辉
-last_updated: 2026-11-19
+last_updated: 2026-11-25
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - 文档清单
@@ -49,15 +49,15 @@ related_documents:
 | 文档 | 权威范围 | 状态 | 负责人 |
 |---|---|---|---|
 | `docs/01-project-context.md` | 产品定位、用户、问题、长期边界和约束 | Active | 李彬 |
-| `docs/02-v1-prd.md` | 完整 V1 范围、需求和产品验收目标（Active v1.1.48；含27.d批量催缴FR-COL-012～014、Phase 7～9 FR-BILL-016/017与FR-COL-016、B06/B07 FR-AGT-003/006与FR-OPS-006） | Active | 李彬 |
-| `docs/03-product-design.md` | 页面、流程和交互状态（Active v1.1.55；含PAGE-COL-001 27.d跨页选择与批量结果、B06/B07页面及PR #79错误反馈、操作保护、超时与旧快照规则） | Active | 李彬 |
-| `docs/04-domain-model.md` | 实体、状态机和业务不变量（Active v1.1.28；含27.d节点防重、批次/逐项状态和安全重试、15.c/29 CollectionStrategy与16.d调价状态） | Active | 李彬 |
-| `docs/05-system-design.md` | 架构、模块、依赖和工程约束（Active v1.1.39；含27.d异步编排、V33与同事务站内消息、解析进程保守恢复、B06 Runtime运维快照与单Run状态只读契约） | Active | 李彬 |
+| `docs/02-v1-prd.md` | 完整 V1 范围、需求和产品验收目标（Active v1.1.51；含27.d批量催缴FR-COL-012～014、Phase 7～9 FR-BILL-016/017与FR-COL-016、B06/B07 FR-AGT-003/006与FR-OPS-006） | Active | 李彬 |
+| `docs/03-product-design.md` | 页面、流程和交互状态（Active v1.1.58；含PAGE-COL-001 27.d跨页选择与批量结果、B06/B07页面及PR #79错误反馈、操作保护、超时与旧快照规则） | Active | 李彬 |
+| `docs/04-domain-model.md` | 实体、状态机和业务不变量（Active v1.1.31；含27.d节点防重、批次/逐项状态和安全重试、15.c/29 CollectionStrategy与16.d调价状态） | Active | 李彬 |
+| `docs/05-system-design.md` | 架构、模块、依赖和工程约束（Active v1.1.43；含27.d异步编排、V33与同事务站内消息、解析进程保守恢复、B06 Runtime运维快照与单Run状态只读契约） | Active | 李彬 |
 | `docs/06-api-contract.yaml` | HTTP API 字段和协议（Active x-doc v1.1.71；含27.d批量受理/查询/重试、Phase 7～9收费标准导入/调价与催缴策略、B06/B07运维概览与工作台契约） | Active | 李彬 |
-| `docs/07-ai-agent-spec.md` | Agent 行为、工具权限、降级和评测（Active v1.3.8；含员工创建会话不触发 Agent） | Active | 李彬 |
-| `docs/08-quality-spec.md` | 测试、质量门禁和验收方法（Active v1.4.59；含TEST-COL-27D/TEST-SEC-27D/TEST-WEB-27D及TEST-BILL-31/TEST-COL-29/TEST-BILL-16D/TEST-COL-14F） | Active | 李彬 |
+| `docs/07-ai-agent-spec.md` | Agent 行为、工具权限、降级和评测（Active v1.3.12；含员工创建会话不触发 Agent） | Active | 李彬 |
+| `docs/08-quality-spec.md` | 测试、质量门禁和验收方法（Active v1.4.63；含TEST-COL-27D/TEST-SEC-27D/TEST-WEB-27D及TEST-BILL-31/TEST-COL-29/TEST-BILL-16D/TEST-COL-14F） | Active | 李彬 |
 | `docs/09-delivery-plan.md` | 完整 V1 里程碑和交付顺序 | Active | 李彬 |
-| `docs/traceability-matrix.md` | 需求到设计、API、验收和测试的映射（Active v1.1.58；含27.d、B05 Phase 7～9与B06/B07增量追踪） | Active | 李彬 |
+| `docs/traceability-matrix.md` | 需求到设计、API、验收和测试的映射（Active v1.1.61；含27.d、B05 Phase 7～9与B06/B07增量追踪） | Active | 李彬 |
 | `docs/design-system.md` | 三端“可信智能运营”视觉基线：Design Token、布局、Agent/Risk 语义与 Review 门禁（Active v2.1.1，含管理端原型局部规则及小程序基线） | Active | 李彬 |
 | `docs/coding-conventions.md` | Java、Python 与三端前端编码约定（含管理端局部 Token、小程序工程约定及截图 Review 纪律，Active v1.4.3；引用 ADR-021/023 的独立限定只读查询例外） | Active | 李彬 |
 
@@ -75,13 +75,25 @@ related_documents:
 
 ## 活跃计划与归档状态
 
-无活跃 ExecPlan。P012、P013（小程序）、P015、P016 已于 2026-11-19 经负责人确认收口并归档；P012/P013 遗留项（三端范围、正式录屏、ADR-017 采用、PR #73 候选）延期、不计交付，详见各计划头部归档记录。
+[P017 T04.1 三期实施计划](plans/active/p017-t041-full-delivery.md)登记 V42～V44 已有基线；P017 会话历史/流/反馈占用 V45～V47，P017-T08 占用 V48（`loop_roles`）。合入前复核目标主线对同一版本号的占用。
 
+[P017 统一模型网关](plans/active/P017-unified-model-gateway.md) 负责员工助手型号设置、逐轮绑定及两步派单建议，登记 Migration V38～V41。P012、P013（小程序）、P015、P016 已于 2026-11-19 经负责人确认收口并归档；P012/P013 遗留项（三端范围、正式录屏、ADR-017 采用、PR #73 候选）延期、不计交付，详见各计划头部归档记录。
+
+[P017 T05 运营只读查询](plans/active/P017-T05-ops-readonly-query-spec.md) 负责工作对话只读接入 `ops.audit.query`（仅 ROLE-001）与 `ops.approval.query`（ROLE-001/003），目录升级 `staff-query-tools-v2`，无新增 Migration；实现与独立审查记录见 [implementation-review](reviews/P017-T05/implementation-review.md)。
+
+[P017 T06 审计异常处置只读查询](plans/active/P017-T06-audit-exception-readonly-spec.md) 在 T05 基础上新增 `ops.audit_exception.query`（仅 ROLE-001），目录升级 `staff-query-tools-v3`（同批 T08 继续升 v4），排除 SECURITY 源事件，无新增 Migration；含 B4 追问词兜底修复。
+
+[P017 T07 工作对话角色感知](plans/active/P017-T07-role-aware-chat-ui-spec.md) 为 `GET /finance-chat/context` 增加只读 `availableTools`，前端示例卡、能力标签与说明按有效工具集渲染，并为无工具的 ROLE-002 提供权限说明与待派工单入口；不新增工具、不改角色矩阵、无 Migration。
+
+[P017 T08 客服工单与会话只读工具](plans/active/P017-T08-role002-workorder-conversation-spec.md) 目录升级 `staff-query-tools-v4`，新增 `wo.work_order.overview` 与 `cs.conversation.overview`（ROLE-001/002）；Migration V48 增加 `loop_roles` 支持多角色工具并集与全角色存续校验；写动作永不注册。
+
+[P017 T09 财务只读明细](plans/active/P017-T09-finance-detail-readonly-spec.md) 新增 `fin.bills.query`/`fin.arrears.query`/`fin.charge_standard.query`（ROLE-001/003），目录 v5（T10 同批最终 v6），端口复用 billing 既有只读服务与历史查询，无新增 Migration。
+[P017 T10 运营看板与制度检索](plans/active/P017-T10-ops-dashboard-knowledge-spec.md) 新增 `ops.dashboard.overview` 与 `kb.article.search`（仅 ROLE-001），看板服务补显式 roles 重载，知识复用 `KnowledgeSearchService`，目录 v6（13 工具），无新增 Migration。
 - `docs/features/F001-owner-repair-miniapp.md`（Active；业主/维修微信小程序渠道增量需求 FR-MP-001～006）
 
 已归档 ExecPlan：P001～P016（含 P013 编号复用的两份计划）与 P016 B02～B04 的 13 份 Candidate 计划共 30 份位于 `docs/plans/completed/`；P016 B01 主 Spec 与 C01～C03、B02/B03 主 Spec 及部分 Candidate 执行计划归档于 `tasks/completed/`（本地材料）。收口结论以各计划头部归档记录与首节为准；`docs/reviews/`、`tasks/`、`evidence/` 中的对应材料只作追溯，不并行维护状态副本。编号说明：P013 存在编号复用——管理端前端迁移计划与小程序计划（`plans/completed/P013-owner-repair-miniapp.md`）共用同一编号；历史文档中"P013"按上下文区分，两份计划以完整文件名标识，双方 plan_id 保持不变以保留历史引用。
 
-Migration 编号占用（并行计划纪律）：P006→V12~V13、P005→V16~V17、P007→V18~V20、P008→V21~V22、P009→V23~V24、P016-B01-C03→V25～V27、P016-B02-C09→V28、P016-B02-C05→V29、P016-B04-21.b→V30、P016-B04-23.c→V31、P016-B05-27.c→V32、27.d→V33、27.d-S1→V34、B05 Phase 7～9：31→V35（charge_standard_import_batch）、15.c/29→V36（collection_strategy）、16.d→V37（charge_standard_adjustment，含 V19 两约束扩展）。V12～V37 均已在 main 源码（`apps/server/src/main/resources/db/migration`）；新 Migration 实施前重查最新 main 与并行占用，不假定编号永远可用。见PLANS §2.1。
+Migration 编号占用（并行计划纪律）：P006→V12~V13、P005→V16~V17、P007→V18~V20、P008→V21~V22、P009→V23~V24、P016-B01-C03→V25～V27、P016-B02-C09→V28、P016-B02-C05→V29、P016-B04-21.b→V30、P016-B04-23.c→V31、P016-B05-27.c→V32、27.d→V33、27.d-S1→V34、B05 Phase 7～9：31→V35（charge_standard_import_batch）、15.c/29→V36（collection_strategy）、16.d→V37（charge_standard_adjustment，含 V19 两约束扩展）、P017 会话演示/历史/流/反馈→V42～V47、P017-T08→V48（`loop_roles`）。V12～V48 均已在源码（`apps/server/src/main/resources/db/migration`）；新 Migration 实施前重查最新 main 与并行占用，不假定编号永远可用。见PLANS §2.1。
 
 关键业务决策：`docs/decisions/ADR-018-work-order-batch-reason-lifecycle.md`（Active；批量派单 reason 在 WorkflowTask 暂存、批次完成后清除；未完成任务可能无固定期限保留）；`docs/decisions/ADR-019-batch-assignment-manual-retry-limit.md`（Active；批量派单最多 3 次独立人工 Retry，其他任务策略不变）；`docs/decisions/ADR-020-import-preview-request-temp-files.md`（Active；导入预检使用请求期容器临时缓冲、结束清理，不进入持久存储）；`docs/decisions/ADR-021-b04-conversation-statistics-readonly-query.md`（Active；仅 P016-B04 07.b 使用 `customerservice` 专用、受 Tenant/Community 与 FORCE RLS 保护的只读组合 Mapper，不授权其他 Candidate、Migration 或编码）。
 
@@ -120,3 +132,11 @@ Migration 编号占用（并行计划纪律）：P006→V12~V13、P005→V16~V17
 - 2026-10-12：登记23.c单文件Spec例外、复审材料与现有Phase6执行章节，补V30实际占用及核查后的V31设计占用（实施前重查）。
 - 2026-11-19：文档清洗——同步 8 份核心文档版本声明与内容概述、P016 B05～B07 收口状态、Migration 占用补至 V37（V31 已实施）、归档计划数量与位置如实改为 26 份并注明 tasks/completed 归档、补 ADR-015/022 条目、登记 P013 编号复用说明。
 - 2026-11-19：负责人确认 P012/P013/P015/P016 收口，四份计划加归档记录后移入 completed/（归档总数 30）；P012/P013 遗留项延期不计交付；全仓库计划路径引用、CURRENT 阻塞/下一步/活跃计划表同步更新；docs/history/ 快照与 docs/runbooks/ 两份手册删除并清理引用。
+- 2026-11-20：同步 P017 员工助手分步任务、候选启用、接口版本与 V38～V39 迁移登记。
+- 2026-11-20：同步 P017 规则查询、实际部署证明、型号对照以及 V40/V41。
+- 2026-11-20：同步 P017 已发布制度对照、回执读取和发布排空口径；沿用 V41，无新增 Migration。
+- 2026-11-24：登记 P017-T05 运营只读查询为活跃计划（目录 v2、两个只读工具、无新增 Migration），并链接独立实施审查记录。
+- 2026-11-24：登记 P017-T06 审计异常处置只读查询为活跃计划（目录 v3、单一只读工具、无新增 Migration）。
+- 2026-11-25：登记 P017-T07 工作对话角色感知为活跃计划（context 只读 `availableTools`、前端按有效工具集渲染、无新工具/Migration）。
+- 2026-11-25：登记 P017-T08 客服工单与会话只读工具为活跃计划（目录 v4、V48 `loop_roles`、多角色并集）。
+- 2026-11-25：登记 P017-T09/T10 财务明细、运营看板与制度检索只读工具为活跃计划（目录 v5/v6、无新增 Migration）。

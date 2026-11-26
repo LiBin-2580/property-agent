@@ -21,6 +21,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -38,6 +39,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -263,6 +265,148 @@ class KnowledgeArticleIntegrationTest {
     }
 
     // ---------- TEST-KB-002：管理搜索 keyword/category/组合/边界（P016-B04 11.b，FR-CS-012/BR-035） ----------
+
+    @Test
+    void comparesOnlySelectedPublishedVersionsAndNeverInfersPrecedence() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        String left = createArticle(admin, "报修时限（甲）", "本规范写明 24 小时。", "报修");
+        String right = createArticle(admin, "报修时限（乙）", "本规范写明 48 小时。", "报修");
+        publish(admin, left);
+        publish(admin, right);
+
+        MvcResult result = compare(admin, left, 1, right, 1)
+                .andExpect(status().isOk()).andReturn();
+        assertEquals("no-store", result.getResponse().getHeader("Cache-Control"));
+        JsonNode view = readJson(result);
+        assertEquals("MANUAL_CONFIRMATION_REQUIRED", view.path("determination").asText());
+        assertNotNull(Instant.parse(view.path("readAt").asText()));
+        assertEquals(left, view.path("left").path("id").asText());
+        assertEquals("本规范写明 24 小时。", view.path("left").path("content").asText());
+        assertEquals("本规范写明 48 小时。", view.path("right").path("content").asText());
+        assertEquals(1L, view.path("right").path("version").asLong());
+        assertNotNull(Instant.parse(view.path("left").path("publishedAt").asText()));
+        compare(admin, left, 1, left, 1).andExpect(status().isBadRequest());
+        compare(admin, left, -1, right, 1).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void reopenedComparisonVerifiesVisibilityBeforeVersionAndLeaksNeitherSourceOnFailure() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        String left = createArticle(admin, "SOP-LEFT-PRIVATE", "OLD-CONTENT", "报修");
+        String right = createArticle(admin, "SOP-RIGHT-PRIVATE", "RIGHT-CONTENT", "报修");
+        publish(admin, left);
+        publish(admin, right);
+        compare(admin, left, 1, right, 1).andExpect(status().isOk());
+        mockMvc.perform(put("/api/v1/knowledge/articles/" + left).with(withXsrf(admin))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\":\"SOP-LEFT-PRIVATE\",\"content\":\"NEW-CONTENT\",\"category\":\"报修\"}"))
+                .andExpect(status().isOk());
+        assertNoComparisonSources(compare(admin, left, 1, right, 1)
+                .andExpect(status().isNotFound()).andReturn());
+        publish(admin, left);
+        MvcResult stale = compare(admin, left, 1, right, 1).andExpect(status().isConflict()).andReturn();
+        assertEquals("KNOWLEDGE_SOURCE_CHANGED", readJson(stale).path("code").asText());
+        assertNoComparisonSources(stale);
+        assertEquals("NEW-CONTENT", readJson(compare(admin, left, 3, right, 1)
+                .andExpect(status().isOk()).andReturn()).path("left").path("content").asText());
+        disable(admin, right);
+        assertNoComparisonSources(compare(admin, left, 1, right, 1)
+                .andExpect(status().isNotFound()).andReturn());
+        assertNoComparisonSources(compare(admin, left, 3, UUID.randomUUID().toString(), 0)
+                .andExpect(status().isNotFound()).andReturn());
+    }
+
+    @Test
+    void comparisonOptionsExposeOnlyPublishedMetadataAndMatchLiteralTitle() throws Exception {
+        Auth admin = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        String published = createArticle(admin, "处理_进度 100%", "不可见正文搜索词", "报修");
+        publish(admin, published);
+        // V9 permits older published records without a publication timestamp or category.
+        seedJdbc.update("UPDATE knowledge_article SET published_at=NULL, category=NULL WHERE id=?",
+                UUID.fromString(published));
+        createArticle(admin, "处理_进度 80%", "草稿", "报修");
+        String withdrawn = createArticle(admin, "处理_进度 50%", "停用", "报修");
+        publish(admin, withdrawn);
+        disable(admin, withdrawn);
+        String other = createArticle(admin, "处理x进度", "仅正文含 _ 和 %", "报修");
+        publish(admin, other);
+        for (String literal : List.of("_", "%")) {
+            MvcResult result = mockMvc.perform(get("/api/v1/knowledge/articles/compare-options")
+                            .param("keyword", literal).with(withXsrf(admin)))
+                    .andExpect(status().isOk()).andReturn();
+            assertEquals("no-store", result.getResponse().getHeader("Cache-Control"));
+            JsonNode options = readJson(result);
+            assertEquals(1, options.path("total").asInt());
+            assertEquals(1, options.path("items").size());
+            assertEquals(published, options.path("items").get(0).path("id").asText());
+            assertFalse(options.path("items").get(0).has("content"));
+            assertTrue(options.path("items").get(0).path("category").isNull());
+            assertTrue(options.path("items").get(0).path("publishedAt").isNull());
+        }
+        var legacy = readJson(compare(admin, published, 1, other, 1).andExpect(status().isOk()).andReturn());
+        assertTrue(legacy.path("left").path("category").isNull());
+        assertTrue(legacy.path("left").path("publishedAt").isNull());
+        mockMvc.perform(get("/api/v1/knowledge/articles/compare-options").param("limit", "101")
+                .with(withXsrf(admin))).andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/v1/knowledge/articles/compare-options").param("offset", "-1")
+                .with(withXsrf(admin))).andExpect(status().isBadRequest());
+        assertEquals(0, readJson(mockMvc.perform(get("/api/v1/knowledge/articles/compare-options")
+                        .param("keyword", "不可见正文搜索词").with(withXsrf(admin))).andExpect(status().isOk())
+                .andReturn()).path("total").asInt());
+    }
+
+    private ResultActions compare(
+            Auth auth, String left, long leftVersion, String right, long rightVersion) throws Exception {
+        return mockMvc.perform(get("/api/v1/knowledge/articles/compare").with(withXsrf(auth))
+                .param("leftId", left).param("leftVersion", Long.toString(leftVersion))
+                .param("rightId", right).param("rightVersion", Long.toString(rightVersion)));
+    }
+
+    @Test
+    void comparisonChecksLiveRoleAndBothScopeKeysEvenWithExistingSession() throws Exception {
+        Auth manager = authenticate(ADMIN_USERNAME, ADMIN_PASSWORD);
+        String left = createArticle(manager, "SOP-LEFT-PRIVATE", "OLD-CONTENT", "报修");
+        String right = createArticle(manager, "SOP-RIGHT-PRIVATE", "RIGHT-CONTENT", "报修");
+        publish(manager, left);
+        publish(manager, right);
+        UUID account = seedJdbc.queryForObject("SELECT id FROM internal_account WHERE username=?",
+                UUID.class, REPAIR_USERNAME);
+        Auth repair = authenticate(REPAIR_USERNAME, REPAIR_PASSWORD);
+        compare(repair, left, 1, right, 1).andExpect(status().isForbidden());
+        for (String role : List.of("ROLE-002", "ROLE-003")) {
+            seedJdbc.update("UPDATE role_assignment SET role=? WHERE account_id=?", role, account);
+            Auth reader = authenticate(REPAIR_USERNAME, REPAIR_PASSWORD);
+            compare(reader, left, 1, right, 1).andExpect(status().isOk());
+            mockMvc.perform(get("/api/v1/knowledge/articles/compare-options").with(withXsrf(reader))
+                    .header("X-Expected-Overview-Scope", "old-login-scope")).andExpect(status().isForbidden());
+            seedJdbc.update("UPDATE role_assignment SET role='ROLE-004' WHERE account_id=?", account);
+            compare(reader, left, 1, right, 1).andExpect(status().isForbidden());
+            mockMvc.perform(get("/api/v1/knowledge/articles/compare-options").with(withXsrf(reader)))
+                    .andExpect(status().isForbidden());
+        }
+        UUID outsider = UUID.randomUUID();
+        seedJdbc.update("INSERT INTO tenant (id,name,status) VALUES(?,?,'ACTIVE')", outsider, outsider.toString());
+        for (UUID tenant : List.of(UUID.fromString(SEED_TENANT_ID), outsider)) {
+            UUID community = UUID.randomUUID();
+            seedJdbc.update("INSERT INTO community (id,tenant_id,name,status) VALUES(?,?,?,'INACTIVE')",
+                    community, tenant, community.toString());
+            UUID foreignId = UUID.randomUUID();
+            seedJdbc.update("INSERT INTO knowledge_article(id,tenant_id,community_id,title,content,status) "
+                            + "VALUES(?,?,?,'SOP-RIGHT-PRIVATE','RIGHT-CONTENT','PUBLISHED')",
+                    foreignId, tenant, community);
+            assertNoComparisonSources(compare(manager, left, 0, foreignId.toString(), 0)
+                    .andExpect(status().isNotFound()).andReturn());
+        }
+        assertEquals(0, seedJdbc.queryForObject("SELECT count(*) FROM assistant_turn", Integer.class));
+    }
+
+    private void assertNoComparisonSources(MvcResult result) throws Exception {
+        String payload = result.getResponse().getContentAsString();
+        for (String marker : List.of("SOP-LEFT-PRIVATE", "SOP-RIGHT-PRIVATE", "OLD-CONTENT",
+                "NEW-CONTENT", "RIGHT-CONTENT")) {
+            assertFalse(payload.contains(marker), "隐藏的标题/正文不能出现在拒绝响应");
+        }
+    }
 
     @Test
     void adminKeywordSearchIsLiteralSubstringIncludingSpecialChars() throws Exception {

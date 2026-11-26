@@ -1,0 +1,18 @@
+{
+  "models": [
+    {
+      "modelId": "deepseek-flash",
+      "displayName": "DeepSeek Flash",
+      "state": "ACTIVE",
+      "supportsTools": true,
+      "maxOutputTokens": 8192
+    },
+    {
+      "modelId": "deepseek-v4-pro",
+      "displayName": "DeepSeek V4 Pro",
+      "state": "ACTIVE",
+      "supportsTools": true,
+      "maxOutputTokens": 8192
+    }
+  ]
+}

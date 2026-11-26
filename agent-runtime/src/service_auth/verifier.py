@@ -10,12 +10,20 @@ from __future__ import annotations
 import hashlib
 import hmac
 import time
+from dataclasses import dataclass
 
 from service_auth.nonce_store import NonceStore
-from service_auth.signing import SIGNATURE_STRING_TEMPLATE
+from service_auth.signing import SIGNATURE_STRING_TEMPLATE, sign_headers
 
 MAX_CLOCK_SKEW_SECONDS = 300  # 时间窗口 ±5 分钟（契约）
 TRUSTED_SERVICE_IDS = ("java-api", "agent-runtime")
+
+
+@dataclass(frozen=True, slots=True)
+class VerifiedServiceRequest:
+    service_id: str
+    timestamp: int
+    nonce: str
 
 
 class ServiceAuthError(Exception):
@@ -51,7 +59,7 @@ class ServiceAuthVerifier:
         path: str,
         body: bytes,
         headers: dict[str, str],
-    ) -> None:
+    ) -> VerifiedServiceRequest:
         """校验请求头；失败抛 ServiceAuthError（reason 仅为日志分类，不返回给客户端）。
 
         HTTP 头名大小写不敏感（RFC 9110），验签统一按小写 key 查找。
@@ -65,6 +73,8 @@ class ServiceAuthVerifier:
 
         if service_id not in self._trusted_service_ids:
             raise ServiceAuthError("untrusted_service_id")
+        if not nonce:
+            raise ServiceAuthError("missing_nonce")
         try:
             timestamp = int(timestamp_raw)
         except ValueError as exc:
@@ -90,6 +100,13 @@ class ServiceAuthVerifier:
         )
         if not self._matches_any_secret(signature_string, signature):
             raise ServiceAuthError("signature_mismatch")
+        return VerifiedServiceRequest(service_id=service_id, timestamp=timestamp, nonce=nonce)
+
+    def sign_response(self, request: VerifiedServiceRequest, path: str, body: bytes) -> str:
+        return sign_headers(
+            "RESPONSE", path, body, "agent-runtime", self._active_secret,
+            timestamp=request.timestamp, nonce=request.nonce,
+        )["Authorization"]
 
     def _matches_any_secret(self, signature_string: str, provided: str) -> bool:
         candidates = [self._active_secret]

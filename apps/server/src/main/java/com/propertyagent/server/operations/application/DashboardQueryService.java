@@ -57,21 +57,33 @@ public class DashboardQueryService {
 
     @Transactional(readOnly = true)
     public DashboardSummaryResponse getSummary() {
+        return getSummary(getRoles());
+    }
+
+    /** 供内部只读工具显式传入角色，不依赖 SecurityContext。 */
+    @Transactional(readOnly = true)
+    public DashboardSummaryResponse getSummary(Set<String> roles) {
         TenantContext ctx = TenantContext.current();
         if (ctx == null) {
             return emptySummary();
         }
-        return readSummary(ctx, dashboardContext(ctx));
+        return readSummary(ctx, dashboardContext(ctx, roles));
     }
 
     /** 简报和运营事实的各项指标共用同一数据库快照。 */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public BriefingSummary getBriefingSummary() {
+        return getBriefingSummary(getRoles());
+    }
+
+    /** 供内部只读工具显式传入角色，不依赖 SecurityContext。 */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public BriefingSummary getBriefingSummary(Set<String> roles) {
         TenantContext ctx = TenantContext.current();
         if (ctx == null) {
             return new BriefingSummary(emptySummary(), Set.of());
         }
-        DashboardContext dashCtx = dashboardContext(ctx);
+        DashboardContext dashCtx = dashboardContext(ctx, roles);
         Set<String> applicableMetrics = contributors.entrySet().stream()
                 .filter(entry -> entry.getValue().isApplicable(dashCtx))
                 .map(Map.Entry::getKey)
@@ -79,8 +91,7 @@ public class DashboardQueryService {
         return new BriefingSummary(readSummary(ctx, dashCtx), applicableMetrics);
     }
 
-    private static DashboardContext dashboardContext(TenantContext ctx) {
-        Set<String> roles = getRoles();
+    private static DashboardContext dashboardContext(TenantContext ctx, Set<String> roles) {
         return new DashboardContext(ctx.tenantId(), ctx.communityId(), ctx.operatorId(),
                 roles, resolveAllowedDomains(roles));
     }

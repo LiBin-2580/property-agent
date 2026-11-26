@@ -33,6 +33,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
+import org.testcontainers.containers.wait.strategy.WaitAllStrategy;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
@@ -91,7 +92,11 @@ class KnowledgeDocumentImportIntegrationTest {
             .withEnv("MINIO_CONSOLE_PORT_NUMBER", "9001")
             .withCommand("/opt/bitnami/scripts/minio/run.sh")
             .withExposedPorts(9000)
-            .waitingFor(Wait.forHttp("/minio/health/ready").forPort(9000)
+            // Bitnami setup starts a temporary server on the same port and stops it before run.sh.
+            // Its 200 response cannot establish readiness for the subsequent import requests.
+            .waitingFor(new WaitAllStrategy()
+                    .withStrategy(Wait.forLogMessage(".*\\*\\* Starting MinIO \\*\\*.*\\n", 1))
+                    .withStrategy(Wait.forHttp("/minio/health/ready").forPort(9000))
                     .withStartupTimeout(Duration.ofSeconds(90)));
 
     @DynamicPropertySource

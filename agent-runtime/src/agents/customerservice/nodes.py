@@ -20,7 +20,7 @@ from agents.customerservice.routing import (
 )
 from agents.customerservice.schemas import AgentOutputSchemaV1
 from agents.customerservice.state import CustomerServiceState
-from model_gateway.client import ModelGatewayClient
+from model_gateway.client import StructuredGateway
 from tool_client.schemas import (
     AgentCollectionHandoffRequest,
     AgentContextQueryRequest,
@@ -174,7 +174,7 @@ async def query_context(
 
 async def classify_intent(
     state: CustomerServiceState,
-    model_gateway: ModelGatewayClient,
+    model_gateway: StructuredGateway,
 ) -> dict[str, Any]:
     """调用模型进行意图分类。
 
@@ -426,7 +426,7 @@ def _truncate_utf16(value: str, max_units: int) -> str:
 
 async def compose_answer(
     state: CustomerServiceState,
-    model_gateway: ModelGatewayClient,
+    model_gateway: StructuredGateway,
 ) -> dict[str, Any]:
     """组装回答。
 

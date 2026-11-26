@@ -29,7 +29,7 @@ def require_service_auth(
         body = await request.body()
         headers = {k: v for k, v in request.headers.items()}
         try:
-            verifier.verify(
+            request.state.verified_service_request = verifier.verify(
                 method=request.method,
                 path=request.url.path,
                 body=body,
@@ -39,7 +39,7 @@ def require_service_auth(
             # 审计只记分类原因与服务标识，不记密钥、Nonce、签名与 Body。
             _AUDIT_LOGGER.warning(
                 "service_auth_rejected service=%s reason=%s path=%s",
-                headers.get("X-Service-Id", "unknown"),
+                headers.get("x-service-id", "unknown"),
                 exc.reason,
                 request.url.path,
             )

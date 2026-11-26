@@ -46,6 +46,13 @@ public class WorkOrderRepository {
 
     // ── work_order ──
 
+    public boolean hasPendingAssignment(UUID tenantId, UUID communityId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM work_order
+                  WHERE tenant_id=? AND community_id=? AND status='PENDING_ASSIGNMENT')
+                """, Boolean.class, tenantId, communityId));
+    }
+
     public void insertWorkOrder(WorkOrder wo) {
         jdbc.update("""
                 INSERT INTO work_order

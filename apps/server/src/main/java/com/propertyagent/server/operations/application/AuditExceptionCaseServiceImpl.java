@@ -3,6 +3,7 @@ package com.propertyagent.server.operations.application;
 import com.propertyagent.server.operations.api.AuditEventService;
 import com.propertyagent.server.operations.api.ExceptionCaseAssigneeEligibilityPort;
 import com.propertyagent.server.operations.api.OperationsEvent;
+import com.propertyagent.server.operations.api.StaffAuditExceptionQueryPort;
 import com.propertyagent.server.operations.domain.AuditExceptionCase;
 import com.propertyagent.server.operations.dto.AuditExceptionCaseListItem;
 import com.propertyagent.server.operations.dto.AuditExceptionCasePage;
@@ -36,7 +37,7 @@ import java.util.stream.Collectors;
  * 成功处置审计使用 {@code append}（与 Case 写入同事务）；拒绝审计使用 {@code appendIsolated}（独立事务）。</p>
  */
 @Service
-public class AuditExceptionCaseServiceImpl implements AuditExceptionCaseService {
+public class AuditExceptionCaseServiceImpl implements AuditExceptionCaseService, StaffAuditExceptionQueryPort {
 
     private static final String ACTION_CREATED = "AUDIT_EXCEPTION_CASE_CREATED";
     private static final String ACTION_CLAIMED = "AUDIT_EXCEPTION_CASE_CLAIMED";
@@ -116,11 +117,65 @@ public class AuditExceptionCaseServiceImpl implements AuditExceptionCaseService 
             throw validation("unassigned 与 assigneeActorId 不能同时使用");
         }
         List<String> statuses = resolveStatuses(status);
-        long total = repository.count(ctx.tenantId(), ctx.communityId(), statuses, assigneeActorId, unassigned);
+        long total = repository.count(
+                ctx.tenantId(), ctx.communityId(), statuses, assigneeActorId, unassigned, false);
         List<AuditExceptionCaseListItem> items = repository
-                .page(ctx.tenantId(), ctx.communityId(), statuses, assigneeActorId, unassigned, offset, limit)
+                .page(ctx.tenantId(), ctx.communityId(), statuses, assigneeActorId, unassigned, false,
+                        offset, limit)
                 .stream().map(AuditExceptionCaseServiceImpl::toListItem).toList();
         return new AuditExceptionCasePage(offset, limit, total, items);
+    }
+
+    /**
+     * 模型工具专用入口（P017-T06）：显式接收角色与操作者（D8），排除 SECURITY 源事件，
+     * 只返回白名单概况，最多 {@code limit} 条。
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public StaffAuditExceptionQueryPort.Result queryCasesForTool(
+            Set<String> roles, UUID operatorId, String status, String assignment,
+            long offset, int limit) {
+        TenantContext ctx = requireContext();
+        if (roles == null || !roles.contains("ROLE-001")) {
+            throw forbidden();
+        }
+        if (assignment == null || assignment.isBlank()) {
+            assignment = "all";
+        }
+        if (!Set.of("all", "mine", "unassigned").contains(assignment)) {
+            throw toolArgument("assignment 必须是 all、mine 或 unassigned");
+        }
+        if ("mine".equals(assignment) && operatorId == null) {
+            // fail-closed：缺操作者时 mine 会退化为 all，不能把他人的案件当成“我负责”。
+            throw toolArgument("assignment=mine 需要操作者");
+        }
+        List<String> statuses = resolveStatuses(status);
+        UUID assigneeActorId = "mine".equals(assignment) ? operatorId : null;
+        boolean unassigned = "unassigned".equals(assignment);
+        long total = repository.count(
+                ctx.tenantId(), ctx.communityId(), statuses, assigneeActorId, unassigned, true);
+        List<StaffAuditExceptionQueryPort.Item> items = repository
+                .page(ctx.tenantId(), ctx.communityId(), statuses, assigneeActorId, unassigned, true,
+                        offset, limit)
+                .stream()
+                .map(row -> new StaffAuditExceptionQueryPort.Item(
+                        row.getId(),
+                        row.getStatus(),
+                        assigneeState(row.getAssigneeActorId(), operatorId),
+                        row.getSourceOccurredAt(),
+                        row.getSourceBusinessDomain(),
+                        row.getSourceAction(),
+                        row.getSourceResult(),
+                        row.getResolution(),
+                        row.getCreatedAt(),
+                        row.getUpdatedAt()))
+                .toList();
+        return new StaffAuditExceptionQueryPort.Result(total, items);
+    }
+
+    private static String assigneeState(UUID assigneeActorId, UUID operatorId) {
+        if (assigneeActorId == null) return "UNASSIGNED";
+        return assigneeActorId.equals(operatorId) ? "MINE" : "OTHER";
     }
 
     @Override
@@ -395,6 +450,10 @@ public class AuditExceptionCaseServiceImpl implements AuditExceptionCaseService 
 
     private static BusinessException validation(String message) {
         return new BusinessException("VALIDATION_FAILED", HttpStatus.BAD_REQUEST, message);
+    }
+
+    private static BusinessException toolArgument(String message) {
+        return new BusinessException("INVALID_TOOL_ARGUMENT", HttpStatus.UNPROCESSABLE_ENTITY, message);
     }
 
     private static BusinessException forbidden() {

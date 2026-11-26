@@ -58,6 +58,28 @@ describe('账单趋势', () => {
     expect(requests).toBe(3)
     expect(model.data.value).toBeNull()
   })
+  it('仍挂载时报告较早请求的拒绝，卸载后忽略迟到的拒绝', async () => {
+    const denied = { type: 'about:blank', status: 403, code: 'FORBIDDEN' }
+    const errors: unknown[] = []
+    let rejectRequest!: (reason: unknown) => void
+    const delayed = () => new Promise<BillTrendResponse>((_, reject) => { rejectRequest = reject })
+    const model = useBillTrend(
+      startMonth => startMonth === '2026-02' ? Promise.resolve(result('20')) : delayed(),
+      err => errors.push(err),
+    )
+    const earlier = model.load(['2026-01', '2026-01'])
+    await model.load(['2026-02', '2026-02'])
+    rejectRequest(denied)
+    await earlier
+    expect(errors).toEqual([denied])
+    expect(model.data.value?.totals.registeredAmount).toBe('20')
+
+    const late = model.load(['2026-01', '2026-01'])
+    model.dispose()
+    rejectRequest(denied)
+    await late
+    expect(errors).toEqual([denied])
+  })
   it('旧请求晚返回不能覆盖新请求，卸载后不更新', async () => {
     let firstResolve: (data: BillTrendResponse) => void = () => { throw new Error('测试回调尚未初始化') }
     let calls = 0

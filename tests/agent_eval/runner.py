@@ -9,9 +9,9 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import os
 import sys
 import time
+from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import Any
 
@@ -120,7 +120,7 @@ async def run_case(
         return {
             "id": case["id"],
             "passed": False,
-            "error": str(exc),
+            "error": type(exc).__name__ if gateway_mode == "live" else str(exc),
             "duration_ms": (time.monotonic() - start) * 1000,
         }
     duration_ms = (time.monotonic() - start) * 1000
@@ -217,9 +217,9 @@ def print_report(metrics: EvalMetrics, suite_name: str) -> None:
 
     passed, failures = check_thresholds(metrics)
     if passed:
-        print("\n✅ 阈值达标")
+        print("\n阈值达标")
     else:
-        print("\n❌ 阈值未达标:")
+        print("\n阈值未达标:")
         for f in failures:
             print(f"  - {f}")
 
@@ -244,18 +244,23 @@ def main() -> None:
         default=None,
         help="JSON 结果报告输出路径",
     )
-    args = parser.parse_args()
+    sys.exit(asyncio.run(_run_eval(parser.parse_args())))
 
-    live_gw: LiveModelGateway | None = None
-    if args.gateway == "live":
-        try:
-            live_gw = LiveModelGateway.from_env()
-            base_url = os.environ.get("MODEL_GATEWAY_BASE_URL", "")
-            print(f"live 模式：MODEL_GATEWAY_BASE_URL={base_url}")
-        except RuntimeError as exc:
-            print(f"ERROR: {exc}", file=sys.stderr)
-            sys.exit(1)
 
+async def _run_eval(args: argparse.Namespace) -> int:
+    async with AsyncExitStack() as resources:
+        live_gw: LiveModelGateway | None = None
+        if args.gateway == "live":
+            try:
+                live_gw = await resources.enter_async_context(LiveModelGateway.from_env())
+            except RuntimeError as exc:
+                print(f"ERROR: {exc}", file=sys.stderr)
+                return 1
+            print("live 模式：使用 Runtime 的模型网关配置")
+        return await _run_selected_suites(args, live_gw)
+
+
+async def _run_selected_suites(args: argparse.Namespace, live_gw: LiveModelGateway | None) -> int:
     cases_dir = Path(__file__).parent / "cases"
 
     suite_files = {
@@ -269,11 +274,11 @@ def main() -> None:
         for name, path in suite_files.items():
             cases = load_cases(path)
             print(f"\n加载 {name}: {len(cases)} 例")
-            metrics = asyncio.run(run_suite(
+            metrics = await run_suite(
                 cases,
                 gateway_mode=args.gateway,
                 live_gateway=live_gw,
-            ))
+            )
             print_report(metrics, f"TEST-AGENT-{'001' if name == 'intent' else '002'}")
             suite_passed, failures = check_thresholds(metrics)
             if not suite_passed:
@@ -331,17 +336,17 @@ def main() -> None:
                 json.dump(report, f, ensure_ascii=False, indent=2)
             print(f"\nJSON 报告已写入: {report_path}")
 
-        sys.exit(0 if passed else 1)
+        return 0 if passed else 1
 
     else:
         path = suite_files[args.suite]
         cases = load_cases(path)
         print(f"加载 {args.suite}: {len(cases)} 例")
-        metrics = asyncio.run(run_suite(
+        metrics = await run_suite(
             cases,
             gateway_mode=args.gateway,
             live_gateway=live_gw,
-        ))
+        )
         suite_label = f"TEST-AGENT-{'001' if args.suite == 'intent' else '002'}"
         print_report(metrics, suite_label)
 
@@ -367,7 +372,7 @@ def main() -> None:
             print(f"\nJSON 报告已写入: {report_path}")
 
         passed, _ = check_thresholds(metrics)
-        sys.exit(0 if passed else 1)
+        return 0 if passed else 1
 
 
 if __name__ == "__main__":

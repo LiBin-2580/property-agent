@@ -43,7 +43,7 @@ class MockModelGateway:
             response = self._mock_answer_response
         return ChatCompletionResponse(
             id=f"mock-{uuid.uuid4()}",
-            model="mimo-v2.5-mock",
+            model="fixed-eval-mock",
             content=json.dumps(response, ensure_ascii=False),
             finish_reason="stop",
         )

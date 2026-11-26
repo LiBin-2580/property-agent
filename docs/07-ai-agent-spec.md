@@ -1,13 +1,13 @@
 ---
 title: 物业 Agent V1 AI Agent 规格
 status: Active
-version: 1.3.8
+version: 1.3.20
 owner: 李彬
 reviewers:
   - 曾旭辉
   - opencode（受李彬委托代曾旭辉执行独立 Review）
   - ZCode（受李彬委托执行 v1.1.0 Review）
-last_updated: 2026-10-04
+last_updated: 2026-11-25
 last_reviewed: 2026-09-09
 source_of_truth_for:
   - Agent 目标、业务职责与禁止事项
@@ -50,7 +50,7 @@ Agent Runtime（Python 3.13.12 + LangGraph）
 │   ├── 客服 Agent Subgraph（AGENT-001）
 │   ├── 维修 Agent Subgraph（AGENT-002）
 │   └── 财务追缴 Agent Subgraph（AGENT-003）
-├── Model Gateway（mimo-v2.5，唯一模型出口）
+├── Model Gateway（deepseek-flash，唯一模型出口）
 └── Tool Client（Java Agent Tool API，白名单工具）
 ```
 
@@ -80,13 +80,14 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN → SUCCEEDED | FAILED |
 
 ## 3. 统一模型与调用约束
 
-1. 模型固定为小米 `mimo-v2.5`，通过 OpenAI-compatible 协议经 Model Gateway 调用；业务模块与 Agent 不得直接调用 MiMo API。
+1. 项目统一使用 DeepSeek；当前部署使用 `deepseek-flash`，网关地址与模型名称由本地环境配置提供，不写死在代码或启动脚本中。通过 OpenAI-compatible Model Gateway 访问。业务模块与 Agent 不直接调用供应商 API；缺少凭据或供应商未就绪时按既有失败规则降级，不改投其他模型服务。
 2. V1 使用非流式结构化输出（JSON mode）；面向业主的普通回答可在后续版本评估流式，不改变本规格其余约束。
 3. 所有模型输出必须通过本地 JSON Schema、枚举、长度与权限校验后才允许进入工具执行管线；校验失败视为模型输出无效，按第 5.4 节降级处理。
 4. Model Gateway 负责：密钥管理、超时、重试、限流、熔断、Prompt 版本、结构化输出拼接与 Schema 校验、Token/时延/结束原因/错误分类观测、供应商响应到内部稳定 DTO 的转换。
 5. 只对未产生业务副作用的模型请求重试：首轮意图/分类请求可按 Model Gateway 默认策略重试；`knowledge-search` 后的回答模型调用必须显式 `max_retries=0`，失败立即转人工。
 6. 模型上下文只包含完成任务所需的最小必要、已脱敏信息；密钥、密码、跨 Tenant 数据与无权财务字段永不进入 Prompt（System Design §13.3、NFR-SEC-002）。
-7. V1 结构化业务调用通过 Model Gateway 显式关闭 MiMo deep thinking（`thinking.type=disabled`），以满足 15 秒单次请求门禁；当前客服分类和知识回答不依赖额外推理 Token。
+7. V1 结构化业务调用通过 Model Gateway 显式关闭 DeepSeek deep thinking（`thinking.type=disabled`），以满足 15 秒单次请求门禁；当前客服分类和知识回答不依赖额外推理 Token。
+8. 模型配置就绪与调用分离。Runtime 启动预检只做本地能力、密钥是否存在和部署指纹校验，不调用供应商；`/livez` 仅进程存活，`/healthz` 仅 Checkpoint 存储，`/readyz` 聚合模型配置并在不可用时返回 503 和稳定失败码。配置不可用时新模型轮次返回 `MODEL_UNAVAILABLE`，管理端只读展示失败码和下一步建议；不自动切换供应商或型号。
 
 ## 4. 统一工具执行与风险门禁
 
@@ -449,7 +450,7 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 
 ## 14. 模型、Prompt 与 Schema 版本管理
 
-- 模型版本：`mimo-v2.5` 固定；升级必须执行第 12 节全量 eval + 黄金场景回归，并更新本文档模型版本记录。
+- 模型版本：DeepSeek，当前部署 `deepseek-flash`；网关地址与模型名称由本地环境配置提供。升级必须执行第 12 节全量 eval + 黄金场景回归，并更新本文档模型版本记录。
 - Prompt 版本：每个 Subgraph 与顶层 Orchestrator 各一个模板版本（如 `cs-v1`、`wo-v1`、`col-v1`、`orch-v1`）；每次 Run 审计记录实际使用的 Prompt 版本。
 - 工具 Schema 版本：以 API Contract 版本为准（当前 `06-api-contract.yaml` v1.0.5 语义版本）；工具参数变更必须先改契约。
 - 升级回归要求：模型升级、Prompt 修改、工具 Schema 修改三者任一发生时，执行（a）全量固定 eval；（b）黄金场景端到端；（c）跨 Tenant 越权负向用例。
@@ -515,7 +516,64 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 - [x] 与 API Contract 完成交叉校准，`BLK-API-002/003` 与 `BLK-AGT-002/003` 已关闭。
 - [x] 独立 Review 完成，Blocking 为零。
 
+## 员工助手的模型调用与派单建议
+
+**AGENT-005 员工查询循环**。首批工具目录在 `config/staff_tool_catalog.json`，一个引擎按真实角色装配不同工具。DeepSeek 每次经统一网关看到固定版本指令、当前角色的目录、最多 300 字的员工问题及受限工具观察，产出严格 JSON 的 TOOL 或 FINAL。每步先核准签名服务、角色、目录、部署和参数，拒绝工作范围之外的工具。默认最多 6 次工具调用、14 次模型调用、16 个图步，连续两次工具失败或模型连续两次输出不合法时停止。每次工具结果最多 20 行，累计观察按 12000 字符预算从旧到新压缩，仅在有安全证据时报告确定的业务事实。开启循环表示批准在该测试/部署范围把问题和经裁剪的业务结果发送给 DeepSeek，截断本身不等于脱敏。业务子图、直接下钻和确定性场景评测继续各自运行。
+
+问候、致谢、身份或能力咨询以及与物业费用查询无关的输入不进入业务工具：Runtime 以确定性能力说明结束本轮，不采用模型自由文本，也不发布未经工具核实的业务数字、姓名或单号。未缴查询缺少账期或逾期门槛、模型又连续选择工具时，Runtime 以确定性澄清卡结束，不把决策协议失败暴露为通用查询错误。该兜底不改变工具权限、观察预算、模型调用上限或历史外发白名单。
+
+原 `finance-intent` 已从运行路由卸载，保留的正则文件与历史测试仅解释旧轮。
+
+责任人展开、候选翻页和人工点选属于授权页面操作；按原成功轮规范化条件实时查账，Java 重验选中对象，精确金额、姓名和引用均不进入模型。
+
+历史 T03 基线：工作对话的本地 T03 支持按月查未缴人数，以及针对本人已有成功查询的逾期天数追问。“至少 N 天”“满 N 天”和“N 天以上”取包含当天的下限 N；“超过 N 天”取下限 N+1。有效下限为 1～3650 个自然日，页面和重试使用同一下限。对不明确的账期、费种、金额问法、互相冲突或超出范围的门槛请求澄清。原问句只在内部受签名的 Runtime 调用中短暂使用，筛选由 Java 绑定到员工原轮，精确结果直接交给授权页面。
+
+旧图在边缘把结构化请求映射到统一适配器，保留原有模型绑定和输出语义。普通文本任务按实际输出预算校验；带工具的任务才要求工具支持。助手每个型号单独熔断，同一型号跨版本沿用状态，助手共用其总限流额度。
+
+固定诊断检查文本应答，候选预验证要求恰好一次指定的 `verify_candidate` 原生调用，参数必须为空对象。业务任务第一步只允许 `query_pending`，Java 执行后持久化有无待派；第二次决定根据获准的布尔观察，选择 `list_candidates` 或 FINISH。多余工具／参数和不符合观察的决定均被拒绝。业务身份与目录及外发许可由可信服务复核，人员与工单明细只在业务域展示。
+
+受信任务声明允许的语义投影，网关独立反解实际出站内容并核对消息、工具、参数、型号和协议控制字段。新调用的合法动作为 Java 签发的 permittedAction，该值不发给模型；旧签名请求保留被冻结的 v1 校验。独立的公开收费题评测只接受已发布的合成题号，分类为账期、登记日、须澄清或超范围，禁止生成金额或发送员工原话。
+
+新助手代码不能注入自选授权回调。工具评测记录“应停止却提议调用”和“应列人却未取得合法调用”；未取得可观察答复与提议错误分开统计，模型提议不能视为业务执行成功。SOP 对照只读业务库，正文不送模型。
+
+**AGENT-005 的 T04.1 隔离财务演示。** 演示服务端历史出站需保存和外发两项许可及既有财务/Loop 权限。白名单仅含账期、费种、统计日、逾期下限、已核实的合成账单号（最多 20 个）和必要的规范化澄清回答。最近最多 3 轮，序列化历史整体 ≤2000 字符。原问、展示版、姓名、房号、电话、逐笔金额、数据库主键、SQL、完整工具响应均不进入模型历史。人数、姓名、金额等事实要以本轮授权工具重新查询。演示使用当前提问明确引用的已授权来源轮。固定集合追问的单号来自原轮，最新催缴状态来自本轮工具。标题、摘要及工具轨迹进入模型时也须通过同一外发许可。本轮问题与本轮获准的工具观察仍按已有通道核验。一期 JSON `CLARIFY` 卡结束本轮，员工答复以新 `ASK` 关联来源。
+
+三期摘要调用使用 `staff-query-loop-summary-v1`，从已获准的窗口按 0 起始索引选择条件。Runtime 校验索引后只组装白名单条件，明确引用的来源始终单独保留。Java 保存前重新绑定来源、摘要投影和期限。摘要失败或跳过时回退到最近两轮和明确引用的来源。仅保留工具轨迹的受权工具类别和状态，最多六条且无补充业务字段。辅助模型每次实际发送计入原有推理预算和签名审计。可选 Pro 路由只对有明确冲突条件的新轮生效，按受理时已验证的部署及型号版本执行。
+
+调用用量未知时留空，禁存提示词或模型答复。工具额度耗尽后结束当前轮，不发起下一次模型调用。无账期和无有效逾期下限分别以可识别的字段澄清。
+
+### 员工查询工具使用说明
+
+每种使用说明对应 `config/staff_tool_catalog.json` 目录项。Runtime 只把当前角色获准的条目提供给 DeepSeek，Java 在实际执行前复核所有参数。JSON 与原生协议调用同一目录。
+
+| 工具 | 适用范围 | 参数示例与边界 |
+|---|---|---|
+| `fin.bills.unpaid_query` | 按账期查看仍未缴物业费，含未到期的正余额；缴费责任人去重 | `{"period":"2026-03","minArrearsDays":15}`。至少 15 天用 15，超过 15 天用 16。未指定账期时只可沿用可信来源或发澄清。 |
+| `fin.bills.collection_summary` | 按上海时间的登记自然月计算登记、已更正和净收 | `{"period":"2026-03"}`。此口径不能回答某个账期现在已收多少。 |
+| `fin.collection.tasks` | 查看一批账单当前已有的催缴任务 | `{"billNos":["M01","M02"]}`。固定来源的追问必须沿用整组仍可授权的来源编号。只在员工明确问整个小区时可以省略编号。 |
+| `ops.audit.query` | 仅 ROLE-001，按时间窗口只读查看审计事件概况 | `{"businessDomain":"BILLING","result":"FAILURE","from":"…","to":"…"}`。返回 occurredAt/businessDomain/action/result，不含操作者/对象标识；Phase 1 不含 SECURITY 域；缺省窗口最近 24 小时、跨度 ≤31 天。 |
+| `ops.approval.query` | ROLE-001/003，只读查看本人可见的审批请求概况 | `{"view":"pending"|"mine","status":"PENDING","createdFrom":"…","createdTo":"…"}`。返回 approvalRequestId/actionType/status/riskLevel/createdAt，不含发起人/对象/原因/表单；审批动作须由人在审批页执行。 |
+| `ops.audit_exception.query` | 仅 ROLE-001，只读查看审计异常处置队列概况 | `{"status":"OPEN"|"IN_PROGRESS"|"CLOSED","assignment":"all"|"mine"|"unassigned"}`。默认待处置（OPEN+IN_PROGRESS）；返回 caseId/status/assigneeState/源事件域动作结果/resolution/时间，不含处理人身份/关闭原因/版本；排除 SECURITY 源事件；建案/认领/转派/关闭/重开须由人在异常处置页执行。 |
+| `wo.work_order.overview` | ROLE-001/002，只读查看本小区工单概况与摘要 | `{"status":"PENDING_ASSIGNMENT","riskLevel":"NORMAL"}`。返回 total/overdueCount/incompleteTimeFactCount/最近 7 天趋势/≤20 条摘要（编号/分类/状态/风险/时间/是否已派单），不含业主、房号、描述、维修员、附件或时间线；派单/接单/完成/驳回/取消须由人在工单页执行。 |
+| `cs.conversation.overview` | ROLE-001/002，只读查看客服会话统计概况 | `{"statDate":"2026-11-24","status":"OPEN","controlState":"HUMAN_TAKEOVER"}`。仅返回聚合计数、首响中位数与样本数、来源计数；不含正文/业主/房号/会话 ID/最后消息预览；`keyword` 永不入参；接管/回复/暂停须由人在客服会话页执行。 |
+| `fin.bills.query` | ROLE-001/003，只读查看账单明细概况 | `{"feeType":"PROPERTY_FEE","status":"CONFIRMED_UNPAID","periodStart":"2026-11-01","periodEnd":"2026-11-30"}`。账期起止必须同时提供且跨度 ≤31 天，或同时省略；返回 ≤20 条账单编号/费种/账期/应收/已收/未收/到期日/状态；不含业主、房号、单元、账单内部 ID、凭据或操作人；收款/冲减/取消须由人在账单页执行。 |
+| `fin.arrears.query` | ROLE-001/003，只读查看欠费阶段分布 | `{"feeType":"PROPERTY_FEE"}`。返回 asOfDate/欠费总数/1–6、7–14、15–29、30+ 天阶段计数/≤20 条摘要；不含房号、业主、账单内部 ID，也不含当前恒为空的催缴/争议状态；催缴/收款须由人执行。 |
+| `fin.charge_standard.query` | ROLE-001/003，只读查看收费标准与已生效调价历史 | `{"feeType":"PROPERTY_FEE","status":"ACTIVE","includeHistory":true}`。≤20 条标准；includeHistory 时对前 10 个标准返回最近一条已生效代际历史；不含 id/version/审批人/审批编号；新建/停用/调价须由人在收费标准页执行。 |
+| `ops.dashboard.overview` | 仅 ROLE-001，只读查看运营看板聚合指标 | `{"includeActivity":true}`。返回 asOf/health/待办/逾期工单/待审批/活跃争议/欠费账单数与金额，可空字段表示暂不可用；可选今日 ≤10 条动态类型与时间；不返回 pausedAgents 范围或原因、unavailableMetrics 原文、任务/工单 ID 或人员信息；导出/接管/重试须由人执行。 |
+| `kb.article.search` | 仅 ROLE-001，只读检索已发布制度条目 | `{"keyword":"装修押金","limit":5}`。keyword 1–50 字符、limit 1–10；返回 articleId/title/snippet/category；不含正文全文、草稿/停用条目、publishedBy、版本或导入信息；total 仅表示本次返回条数；发布/停用须由人在知识库页执行。 |
+
+多角色账号按所持角色的工具并集装配目录，轮次受理时记录角色集合；任一受理角色被撤后，该轮及其历史不可继续读取。旧请求未携带 `roles` 时按主角色单角色处理。
+
+成功零条、工具失败和没有访问权限须分别展示。步骤过程只显示目录中的工具名和状态，取消后停止后续步骤，保留此前完成的审计。
+
 ## 19. 修订记录
+
+- 2026-11-23：AGENT-005 增加非查询输入与决策兜底规则。问候、致谢、身份/能力咨询及无关问题返回确定性能力说明；未缴查询缺少条件而模型连续选择工具时返回确定性澄清卡。不改变工具权限、观察预算、模型调用上限或历史外发白名单。
+- 2026-11-24：AGENT-005 工具表新增 `ops.audit.query`/`ops.approval.query` 两行（P017-T05）；两者只读、不返回身份字段，写动作永不注册，兜底文案中性化覆盖业务与时间范围。
+- 2026-11-24：AGENT-005 工具表新增 `ops.audit_exception.query`（P017-T06）；只读、排除 SECURITY 源事件、不含人员身份与关闭原因，写动作永不注册；系统提示补异常处置只读边界，追问词超范围问题落确定性引导。
+- 2026-11-25：AGENT-005 工具表新增 `wo.work_order.overview`/`cs.conversation.overview`（P017-T08），支持多角色工具并集与角色集合存续校验；写动作永不注册。
+- 2026-11-25：AGENT-005 工具表新增 `fin.bills.query`/`fin.arrears.query`/`fin.charge_standard.query`/`ops.dashboard.overview`/`kb.article.search`（P017-T09/T10），目录升级 v6；看板 null 指标不补 0，知识仅 PUBLISHED 摘要，写动作永不注册。
+- 2026-11-19：默认供应商统一为 DeepSeek（`deepseek-flash`），通过统一网关访问。固定评测、权限隔离与真实黄金链路的放行标准不变；历史结果不作为本次真实模型验收。
 
 - 2026-08-07：依据 Active PRD、Product Design、Domain Model、System Design、ADR-002、ADR-003 与 API Contract Draft 创建本文档 v0.1.0；建立统一运行时策略、三个 Subgraph 规格、工具权限总表、固定 eval 与版本管理；提出内部服务认证方案与催缴函草稿承载方案以解决 `BLK-API-002/003`，登记 `BLK-AGT-001` 至 `BLK-AGT-005` 等待项目负责人确认。
 - 2026-08-07：项目负责人确认 `BLK-AGT-002`（服务间认证 HMAC 方案，形成 ADR-013）、`BLK-AGT-003`（催缴函草稿承载方案）、`BLK-AGT-004`（效果指标与成本时延基线）、`BLK-AGT-005`（send-reminder 双入口语义）；同步冻结到 API Contract v0.2.0；本文档升级为 Review v0.2.0，等待独立 Review 后转 Active。
@@ -533,3 +591,8 @@ Schema 版本：`agent-output-schema-v1`（JSON Schema 文件与 Prompt 模板�
 - 2026-09-14：P010 客服可用性 follow-up（v1.3.6，P010-13/14）——客服转人工必须可信绑定源对话、同事务进入 `WAITING_STAFF` 并受接管/暂停门禁；知识检索增加缴费动作同义表达归一，同时保留三元组阈值、主题锚点和唯一领先三项 fail-closed 约束。
 - 2026-09-15：P010-13/14 Review follow-up（v1.3.7）——缴费归一增加方式/记录/状态子意图证据门禁；CUSTOMER_SERVICE `create-work-item` 增加 objectId 与类型白名单校验，最终状态更新复核 `AGENT_ACTIVE`，关闭门禁后并发接管写入窗口。
 - 2026-10-04：传播 P016-B04-D08，明确员工新建会话的首条 STAFF Message 不触发 Agent Run/派发/自动处理；未来新增触发需单独 Review（v1.3.8）。
+- 2026-11-20：v1.3.10，登记候选工具验证和派单建议两步决策的外发及工具约束。
+- 2026-11-20：v1.3.11，登记员工规则查询、语义许可及部署绑定的本轮变更。
+- 2026-11-20：v1.3.12，补齐 P017 同终点验收、制度对照、回执恢复与滚动发布的本轮口径。
+- 2026-11-21：v1.3.14，补充 T03 按月查未缴人数的口语问法与逾期天数的包含、严格大于边界。
+- 2026-11-22：v1.3.17，登记一期历史出站字段白名单及 JSON 澄清续问规则。

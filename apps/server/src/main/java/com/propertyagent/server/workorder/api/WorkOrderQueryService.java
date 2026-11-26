@@ -9,6 +9,9 @@ import java.util.UUID;
  */
 public interface WorkOrderQueryService {
 
+    /** Whether this community currently has a work order waiting for assignment. */
+    boolean hasPendingAssignment(UUID tenantId, UUID communityId);
+
     /** 按工单 ID 查询当前状态（供客服 Agent 工单状态查询）。 */
     Optional<WorkOrderBrief> findBrief(UUID tenantId, UUID communityId, UUID workOrderId);
 

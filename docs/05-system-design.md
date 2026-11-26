@@ -1,11 +1,11 @@
 ---
 title: 物业 Agent V1 系统设计
 status: Active
-version: 1.1.39
+version: 1.1.52
 owner: 李彬
 reviewers:
   - opencode（受李彬委托代曾旭辉执行独立 Review）
-last_updated: 2026-11-16
+last_updated: 2026-11-25
 last_reviewed: 2026-10-04
 source_of_truth_for:
   - V1 系统架构、模块边界与依赖方向
@@ -55,7 +55,7 @@ related_documents:
 2. V1 面向一个 200—500 户小区、1000 名业主联系人和 20 个内部账号；比赛后继续产品化。
 3. 系统采用多租户逻辑底座，V1 每个 Tenant 最多一个有效 Community，不提供多小区产品入口。
 4. 所有人工、后台任务和 Agent 工具必须遵守相同的权限、状态机、不变量、幂等和审计规则。
-5. Agent 使用小米 `mimo-v2.5`，业务模块只能通过统一 Model Gateway 和 Agent Orchestrator 调用模型。
+5. Agent 使用DeepSeek（当前部署 `deepseek-flash`，网关地址与模型名称由本地环境配置提供），业务模块只能通过统一 Model Gateway 和 Agent Orchestrator 调用模型。
 6. Agent 写操作执行 `L1 自动执行 / L2 人工审批 / L3 人工处理` 风险门禁。
 7. 模型或 Agent 不可用时，核心人工业务必须继续可用。
 8. 2026 年 9 月 5 日前完成比赛交付，开发团队为两人，不允许用不必要的分布式复杂度换“架构看起来高级”。
@@ -106,7 +106,7 @@ flowchart LR
     AR --> TOOL["Java Agent Tool API"]
     TOOL --> API
     AR --> GW["Model Gateway"]
-    GW --> MIMO["小米 MiMo API"]
+    GW --> DEEPSEEK["DeepSeek API"]
 ```
 
 ### 3.2 运行单元
@@ -153,7 +153,7 @@ JDK 17 与 Python 3.13.12 已由 `ADR-004` 确认，前端技术栈已由 `ADR-0
 | 后端构建 | Maven Wrapper（已确认） | Windows 与 CI 使用相同 Maven 版本；不依赖开发机全局 Maven |
 | 模块治理 | Spring Modulith 2.1.x（已确认） | 校验模块依赖无环、限制内部实现泄露，并支持模块级集成测试和可靠事件记录 |
 | Agent Runtime | Python 3.13.12 + LangGraph 1.2.10 + langgraph-checkpoint-postgres 3.1.2 + psycopg 3.3.4 + FastAPI + Pydantic + HTTPX（已确认） | Python 版本已确认；LangGraph 已由 ADR-003 确认，Checkpoint 依赖由决策 2 批准（P006-M4-4a 实现）；FastAPI/Pydantic 作为其 HTTP 与 Schema 依赖；提供显式多 Agent 状态图、Subgraph、PostgresSaver Checkpoint 和人工中断恢复 |
-| Agent HTTP | HTTPX + 版本化内部 REST/JSON（已确认） | 调用 MiMo 与 Java Agent Tool API；统一超时、相关 ID 和幂等键 |
+| Agent HTTP | HTTPX + 版本化内部 REST/JSON（已确认） | 调用 DeepSeek 与 Java Agent Tool API；统一超时、相关 ID 和幂等键 |
 | 数据访问 | MyBatis-Plus 3.5.x；复杂与安全关键查询使用显式 Mapper SQL/XML（已确认） | 常规 CRUD 减少样板；账务统计、任务领取、RLS 设置等关键路径保留显式 SQL 控制 |
 | 数据库 | PostgreSQL 18.x（已确认） | 支持事务、约束、JSONB、`SKIP LOCKED` 和 RLS；单实例内分离业务库与 Agent Checkpoint 库 |
 | Migration | Flyway（已确认） | 所有结构、索引、约束、数据库角色、RLS Policy 和种子配置通过版本化 Migration 落地 |
@@ -212,7 +212,7 @@ apps/
     src/
       orchestrator/       # 顶层 Graph 与路由
       agents/             # 客服、维修和财务追缴 Subgraph
-      model_gateway/      # MiMo 统一适配
+      model_gateway/      # DeepSeek 统一适配
       tool_client/        # Java Agent Tool API Client
       checkpoints/        # Checkpoint 配置与持久化适配
 packages/
@@ -251,6 +251,7 @@ docs/
 - 内部账号与业主账号使用不同登录端点和 Principal 类型，业主身份不能进入管理端授权链。维修人员仍是拥有 `ROLE-004` 的内部账号，通过 `/repair/*` 独立访问分区进入，不新增第三套账号体系。
 - 采用服务端 Session；浏览器只持有 `Secure`、`HttpOnly`、`SameSite=Lax` Cookie。
 - Session 存入 PostgreSQL `property_app`，支持账号停用后撤销全部会话；Cookie 中不保存 Tenant、角色或业务权限。只有出现多实例高并发 Session 读写瓶颈时才评估 Redis。
+- 同库、同会话序列化格式的 Java 节点共享有效登录，新增节点与重启时保留共享会话表。Spring Session JDBC 拒绝已到期的会话，并定期清理。跨版本发布前验证新旧节点能相互读取会话。旧构建如启动并执行原全表清理器，会使同库全部登录失效。
 - 业主账号登录手机号变更时，旧手机号 principal 下的全部 Session 必须与账号更新及成功 AuditEvent 同事务撤销；实现应使用参与调用方事务的持久化删除，不能使用独立提交的 Session Repository 删除接口。任一写入失败均回滚整项变更。
 - 密码使用 Spring Security 支持的自适应哈希，推荐 Argon2id；禁止明文、可逆加密和日志记录密码。
 - 所有状态修改接口启用 CSRF 防护；登录端点同时采用反向代理限流、账号/IP 失败计数和安全审计。
@@ -577,7 +578,7 @@ Redis 能用于 Session、缓存、限流、分布式锁、任务队列和 Agent
 | Java → Agent Runtime 恢复 | 审批完成后调用 Run Resume，或由 Runtime 查询已授权恢复结果 | ApprovalRequest ID、Run ID 和对象版本必须匹配 |
 | Java → Agent Runtime 运维快照 | 从管理端只读入口查询 Runtime 聚合 | Java 用 HMAC 签名的 POST 请求体携带服务端推导的租户、小区及 Agent 类型。Runtime 从自身数据库读取最新运行元数据聚合，不返回 Run 标识、模型上下文或运行日志 |
 | Java → Agent Runtime 单 Run 状态 | 复用管理端角色门禁及 AGENT_RUN 任务详情授权。授权后用签名 POST 请求读取指定 Runtime Run | Runtime 校验 Run ID、可信双域和 Agent 类型完全匹配，仅返回状态和时间戳。作用域内无记录、Runtime 不可用、Java 任务无权查询分别处理 |
-| Agent Runtime → MiMo | 官方 HTTPS OpenAI-compatible API | Model Gateway 管理密钥、超时、限流、结构化输出和脱敏日志 |
+| Agent Runtime → DeepSeek | 官方 HTTPS OpenAI-compatible API | Model Gateway 管理密钥、超时、限流、结构化输出和脱敏日志 |
 
 服务间认证使用独立服务身份、私有网络、内部 HTTPS 和可轮换签名凭证；仍不得仅凭“端口没暴露”视为可信。精确 Header、签名格式、时间窗口、重放防护和错误 Schema 进入 API Contract。
 
@@ -587,7 +588,7 @@ Redis 能用于 Session、缓存、限流、分布式锁、任务队列和 Agent
 
 ### 13.1 Model Gateway
 
-Model Gateway 位于 Python Agent Runtime，是唯一模型出口，封装小米 MiMo 的 OpenAI-compatible 协议，负责：
+Model Gateway 位于 Python Agent Runtime，是唯一模型出口，封装DeepSeek 的 OpenAI-compatible 协议，负责：
 
 - Provider、模型 ID、超时、重试、限流和熔断；
 - Prompt 模板版本、结构化输出、完整 JSON 拼接与 Schema 校验；
@@ -595,7 +596,9 @@ Model Gateway 位于 Python Agent Runtime，是唯一模型出口，封装小米
 - 将供应商响应转换为内部稳定 DTO，不向业务模块泄露 SDK 类型；
 - 只对未产生业务副作用的模型请求重试。
 
-MiMo 官方文档显示 `mimo-v2.5` 支持 JSON mode、函数调用和 OpenAI-compatible Chat Completions。V1 推荐先使用非流式结构化响应完成分类与计划；面向用户的普通回答可在后续评估流式输出。所有 JSON 输出仍须本地 Schema、枚举、长度和权限校验。
+V1 经 DeepSeek 的 OpenAI-compatible Chat Completions 获取非流式结构化响应，完成分类与计划。所有 JSON 输出仍须本地 Schema、枚举、长度和权限校验；普通回答是否启用流式输出另行评估。
+
+模型配置分层与就绪检查：进程环境只负责网关地址、密钥和默认模型；`config/model_catalog.json` 负责型号能力；小区设置负责各小区主模型。Runtime 启动时生成本地只读就绪快照，覆盖 Checkpoint 存储、目录匹配、型号状态、密钥是否存在和部署指纹，不调用供应商、不消耗 token。`GET /livez` 仅报告进程存活；`GET /healthz` 保持 Checkpoint 存储语义；`GET /readyz` 聚合两者，任一不可用返回 503，并以稳定失败码区分缺失地址、缺失模型、密钥缺失、目录不可用、型号撤销/非 ACTIVE 和部署身份未配置。管理端只经 Java 聚合并读取该快照，只显示网关主机名和密钥是否存在，不返回密钥或完整网关地址。配置不可用时新模型轮次继续返回 `MODEL_UNAVAILABLE`，不自动切换供应商或型号。`P017_UNIFIED_GATEWAY_ENABLED=false` 属紧急回退：`/readyz` 不因此阻断，管理端卡片显示“统一网关已关闭”。
 
 ### 13.2 Agent Orchestrator
 
@@ -650,8 +653,8 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN | SUCCEEDED | FAILED | C
 
 ### 14.2 最小运行观测
 
-- Spring Boot Actuator 提供存活和就绪探针；就绪检查区分数据库、对象存储和 MiMo。
-- MiMo 不可用只降低 Agent 自动化状态，不让核心人工 API 整体失去就绪。
+- Spring Boot Actuator 提供存活和就绪探针；就绪检查区分数据库、对象存储和 DeepSeek。
+- DeepSeek 不可用只降低 Agent 自动化状态，不让核心人工 API 整体失去就绪。
 - 看板展示任务积压、失败任务、Agent 暂停、审批积压和外部依赖状态。
 - V1 先使用结构化日志与健康检查；Prometheus/OpenTelemetry 等外部平台在部署环境确定后评估，不作为首版强依赖。
 
@@ -668,7 +671,7 @@ QUEUED → RUNNING → WAITING_APPROVAL | WAITING_HUMAN | SUCCEEDED | FAILED | C
 
 - API、Worker 和 Migration 均支持安全重启；数据库是唯一业务事实来源。
 - 外部依赖调用使用连接、响应和总时限；重试带抖动并有上限。
-- 对象存储或 MiMo 失败时保留原业务状态，创建可见失败任务或人工待办。
+- 对象存储或 DeepSeek 失败时保留原业务状态，创建可见失败任务或人工待办。
 - 每日自动备份 PostgreSQL 和对象存储元数据；比赛环境执行 `RPO ≤ 24 小时、RTO ≤ 4 小时`，交付前至少完成一次恢复演练并记录结果。
 
 ### 15.3 安全
@@ -731,11 +734,11 @@ System Design 只规定验证能力，不在产品代码初始化前虚构可执
 | `BLK-SYS-004`（Closed） | 比赛部署拓扑与存储边界 | 单台 Linux VM + Docker Compose + Nginx；PostgreSQL 与应用容器同机但不暴露公网；文件进入私有 S3-compatible 对象存储。云厂商、地域、域名和证书属于部署配置 | 已由项目负责人确认并形成 ADR-012 |
 | `BLK-SYS-005`（Closed） | 文件限制 | 报修 JPEG/PNG/WebP，10 MiB/张、最多 9 张；Excel 仅 `.xlsx`、10 MiB | 已由项目负责人确认并形成 ADR-012 |
 | `BLK-SYS-006`（Closed） | 可靠性目标 | 比赛环境 RPO 不超过 24 小时、RTO 不超过 4 小时；每日备份，交付前做一次恢复演练 | 已由项目负责人确认并形成 ADR-012 |
-| `BLK-SYS-007`（Closed） | MiMo 架构接入基线 | Model Gateway 独占官方 OpenAI-compatible API 与 `mimo-v2.5`；结构化输出和 Tool Calling 必须经本地 Schema 与风险门禁；失败降级为人工任务。真实密钥下的图片、超时、限流和错误响应验证进入 Agent 实现门禁 | 架构边界已由已确认模型选择、Model Gateway 和 Agent Runtime 设计覆盖；联调证据不再作为 System Design Blocking |
+| `BLK-SYS-007`（Closed） | 模型网关架构接入基线 | Model Gateway 独占官方 OpenAI-compatible API 与 `deepseek-flash`；结构化输出和 Tool Calling 必须经本地 Schema 与风险门禁；失败降级为人工任务。真实密钥下的图片、超时、限流和错误响应验证进入 Agent 实现门禁 | 架构边界已由已确认模型选择、Model Gateway 和 Agent Runtime 设计覆盖；联调证据不再作为 System Design Blocking |
 | `BLK-SYS-008`（Closed） | 认证方案 | 同源服务端 Session + PostgreSQL Session + HttpOnly Cookie + CSRF；不使用前端持久化 JWT | 已由项目负责人确认并形成 ADR-012 |
 | `BLK-SYS-009`（Closed） | 服务通信与中间件 | PostgreSQL Outbox + 数据库租约 + `SKIP LOCKED` + at-least-once + 幂等内部 HTTPS/REST；V1 不引入 Redis、RabbitMQ 或 Kafka | 已由项目负责人确认并形成 ADR-005、ADR-010 |
 
-`BLK-SYS-001` 至 `BLK-SYS-009` 已全部关闭。精确依赖、锁文件、真实数据库集成和 MiMo 联调属于后续实现门禁，不再混入架构决策。部署供应商、域名、证书和备份工具属于 Delivery Plan 的交付配置。
+`BLK-SYS-001` 至 `BLK-SYS-009` 已全部关闭。精确依赖、锁文件、真实数据库集成和 DeepSeek 联调属于后续实现门禁，不再混入架构决策。部署供应商、域名、证书和备份工具属于 Delivery Plan 的交付配置。
 
 ## 19. Assumption 与后续边界
 
@@ -777,8 +780,8 @@ Blocking：
 - [LangGraph Subgraphs](https://docs.langchain.com/oss/python/langgraph/use-subgraphs)：多 Agent Subgraph 与 Checkpoint 边界。
 - [PostgreSQL Row Security Policies](https://www.postgresql.org/docs/current/ddl-rowsecurity.html)：RLS 默认拒绝、Policy 与绕过条件。
 - [Vue with TypeScript](https://vuejs.org/guide/typescript/overview)：Vue 3、Vite、TypeScript 与 `vue-tsc` 官方工具链。
-- [Xiaomi MiMo OpenAI-compatible API](https://mimo.mi.com/docs/zh-CN/api/chat/openai-api)：`mimo-v2.5` 的 OpenAI-compatible、函数调用与多模态接口。
-- [Xiaomi MiMo Structured Output](https://mimo.mi.com/docs/en-US/quick-start/usage-guide/text-generation/structured-output)：`mimo-v2.5` 的 JSON mode 与结构化输出要求。
+- [DeepSeek API 接入](https://api-docs.deepseek.com/)：官方端点和模型名称。
+- [DeepSeek JSON 输出](https://api-docs.deepseek.com/guides/json_mode/)：结构化请求的格式要求。
 - [Amazon S3 Presigned URLs](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html)：私有对象的时效访问和上传授权机制。
 
 外部资料只用于验证技术能力，不替代本项目的产品、权限、状态机和验收事实。引入具体依赖时仍需检查许可证、版本兼容和安全公告。
@@ -796,7 +799,7 @@ Blocking：
 - [x] 项目负责人确认 Spring Boot 模块化 Java 后端与 MyBatis-Plus 数据访问技术栈，形成 `ADR-011` 并替代 `ADR-008`。
 - [x] 项目负责人确认 PostgreSQL 18.x、业务/Checkpoint 数据库边界与共享 Schema RLS，关闭 `BLK-SYS-003` 并形成 `ADR-009`。
 - [x] 项目负责人确认 Outbox、at-least-once、幂等内部 HTTP 与 V1 不引入 RabbitMQ/Kafka，关闭 `BLK-SYS-009` 并形成 `ADR-010`。
-- [x] 将精确 patch、锁文件、真实数据库测试与 MiMo 联调归入实现门禁，关闭架构层 `BLK-SYS-001`、`BLK-SYS-007`。
+- [x] 将精确 patch、锁文件、真实数据库测试与 供应商模型联调归入实现门禁，关闭架构层 `BLK-SYS-001`、`BLK-SYS-007`。
 - [x] 项目负责人确认其余 System Design Blocking。
 - [x] 核心技术选择形成 ADR。
 - [x] 与 Active Product Design、Domain Model 完成交叉校准。
@@ -812,6 +815,34 @@ Blocking：
 - 财务领域 L2 仅允许 `ROLE-003` 审批等权限不变量已由 Active Domain Model 承载，不在此重复定义。
 
 已顺手修正不改变既有架构决策的表述问题：技术栈表补齐 Agent Runtime 与 Agent HTTP 行的"（已确认）"标注；架构图中明确任务、事件与 Outbox 表位于 `property_app` 内。独立 Review 未发现新增 Blocking，本文档满足转为 `Active` 的条件。
+
+## P017 模型网关与受理
+
+T04 替换新工作对话的执行路径。Java 先提交受理、固化型号与目录，再签名通知 Runtime。在单轮内 Python 用统一 LangGraph 的 reason 和 execute_tool 节点经真实网关选择 TOOL 或 FINAL，执行后回到 reason。Java 工具端点逐次重验实际员工权限、活动轮、启用范围及参数；供应商请求发送前另走签名权限复核。Python 不持业务库凭据。前端轮询同一轮，Java 增量吸纳步骤和唯一终态。Runtime 终态短时保存在实例内，失联轮由 120 秒超时机制收口；显式重试另建轮。
+
+T02 三个财务只读操作由 Java 处理，复用 T03 账单筛选和物业模块的主要责任人查询。引用绑定租户、小区、员工、登录实例、来源轮次与用途，通过认证加密保护。页面只在内存传递选择，调用原 getBill 前后均核对目标；导航地址不含账单 ID、引用或金额。
+
+历史 T03 基线：工作对话的 T03 路径通过受签名的内部调用在 Python Runtime 本地识别已登记问法；没有外部模型发包。Java 从登录态查当前有效能力，在同一可重复读事务内按真实账单和物业绑定标识计算人数与未收。提交前受理键防重；成功提交后重新鉴权再返回财务数。原有逾期清单继续按既有业务定义筛选。
+
+Java 与 Python 读取同一份型号能力目录。受理用共享锁固定型号，管理员启用通过检查的候选时用排他锁。统一网关开启时，三条既有业务图及助手通过共同的协议适配器和 HTTP 传输；旧 DTO 在入口转换，原重试预算、默认型号及输出校验继续适用。探针和业务工具各自验证本用途所需的能力。
+
+派单建议由独立 Python 图产生类型化决定，Java 在持久化决定后读取权威工单与人员数据。每次外发均核授权和固定消息模板。处理进程重启后可以从下一次待决定或待执行的只读步骤继续；可能已发送的尝试超时后以结果未知收口。
+
+确定性的员工候选查询使用一个受权一致性快照，无需模型。两步 AI 对照的业务许可在 Java 领取实际尝试时固定；图声明规范化消息和一项允许的布尔信息，网关独立核准发送的精确字节。Runtime 还对受保护请求核对本实例配置指纹；配置提升跨节点失配时保持现有设置。
+
+助手 complete 仅接受固定用途、受理绑定及受限参数（布尔观察或公开题号）。登记模板分别在进入适配器和网络发送前重建并校验；调用方不能提交任意请求作为许可；原业务使用专门的兼容入口。部署绑定基于实际实现的 Python 语法树、关键运行依赖、已配置的发布代次与原有路由／型号能力。可独立管理部署证明密钥。可选排空路由仅供截止前已受理且有固定指纹的旧任务：主节点先验用途和可用性，旧节点须再验完整匹配，只在一个确定目标发送一次。
+
+**T04.1 隔离财务演示的许可。** 仅使用隔离演示库和合成数据。在既有财务/Loop 范围及实时权限核验之上，Java 分别以 `P017_CHAT_HISTORY_SCOPES` 控制保存与本人展示、`P017_CHAT_CONTEXT_SCOPES` 控制 DeepSeek 历史外发。默认两项均空。只开保存可展示，只开外发不能读取或落库服务端历史。两项同时开启才允许发送经验证的最小投影。Java 处理身份和来源归属，Runtime 在模型调用前复核许可。中途撤销外发后阻止后续带历史的发包，本地可见性继续按保存范围和当前读权判断。标题、摘要、工具轨迹不能绕过同一许可。
+
+终态反馈和诊断绑定原轮、本人与登录实例。页面核对后端当前有效角色的摘要，角色变化时清除已显示的旧对话和定位。历史与实时轨迹均使用现有隔离和到期规则。模型调用明细在签名进度验证后异步写入，诊断以 Runtime 报告的执行次数和已落库的明细分别显示。
+
+一期员工次数由 Java 在实际受理前计数。会话工具次数由 Java 在有权执行的首次工具尝试时计数，后续失败仍保留计数。进度携带有限的模型审计记录，响应签名绑定本次请求并由 Java 核验。
+
+**P017-T05 运营只读工具目录升级。** `config/staff_tool_catalog.json` 由 `staff-query-tools-v1` 升为 `staff-query-tools-v2`，新增 `ops.audit.query`（ROLE-001）与 `ops.approval.query`（ROLE-001/003）两个只读工具，`maxToolSteps` 仍为 6。Java `StaffToolCatalog`、Runtime `catalog.py`/`contracts.py`、OpenAPI 逐工具路径与前端标签必须同提交原子变更，任一缺失即目录 fail-closed 不可用。工具执行仍走既有校验链（Runtime 目录过滤 → Java `catalog.validate(role, toolId, args)` → `authority.authorize/recheck` → RLS）；`AuditEventQueryService`/`ApprovalRequestApplicationService` 按 D8 显式接收 roles/operatorId，工具分支传入轮次角色与 actorId，复用既有 SQL，不写新全量查询。内部新增 `/internal/agent-tools/staff-query/ops.audit.query` 与 `/internal/agent-tools/staff-query/ops.approval.query` 两个只读端点；审计结果排除 SECURITY 域，审批不提供 `actionType` 筛选。
+**P017-T06 审计异常处置工具。** 目录升为 `staff-query-tools-v3`，新增 `ops.audit_exception.query`（仅 ROLE-001）与内部端点 `/internal/agent-tools/staff-query/ops.audit_exception.query`。新增 Modulith 公共只读端口 `operations.api.StaffAuditExceptionQueryPort`，由 `AuditExceptionCaseServiceImpl` 显式接收 `(roles, operatorId)`；仓储/Mapper 增加 `excludeSecurity` 条件（`countPage` 按需联表），工具分支强制排除 SECURITY 源事件，页面路径默认不排除、语义不变。`readableDigests()` 同时兼容 v1/v2 历史抽屉，旧目录会话追问继续 fail-closed。
+**P017-T08 客服只读工具与多角色并集。** 目录升为 `staff-query-tools-v4`（8 个只读工具，`maxToolSteps` 仍 6），新增 `wo.work_order.overview` 与 `cs.conversation.overview`（均 ROLE-001/002）及各自内部端点。新增 Modulith 端口 `workorder.api.StaffWorkOrderQueryPort` 与 `customerservice.api.StaffConversationStatsPort`，端口内再次断言角色仅 001/002，并复用 `WorkOrderApplicationService`/`ConversationApplicationService` 既有只读查询与白名单投影（不含业主、房号、描述、维修员、会话正文/标识）。Migration V48 为 `assistant_finance_chat_turn` 增加 `loop_roles text[]`（回填 `ARRAY[loop_role]`；expand 阶段允许旧实例写 NULL，读取回退主角色，收紧留待后续 contract Migration）；轮次受理记录角色并集，`LoopTurnAuthority`/`LoopTurnStore`/`StaffQueryHistory` 以"当前角色包含全部受理角色"过滤轮次与历史，`StaffToolCatalog.permitsAny` 与工具分支的"工具允许角色子集"共同保证只读边界。Runtime `TurnInput.roles` 与 `ToolCatalog.for_roles` 按并集装配工具，提示词展示多角色；旧请求缺 `roles` 回退 `[role]`。
+
+**P017-T09 财务只读明细与 P017-T10 看板/制度检索。** 目录继续升为 `staff-query-tools-v5`/`staff-query-tools-v6`（最终 13 个只读工具，`maxToolSteps` 仍 6，Runtime `_File.tools` 上限由 8 调至 16）。T09 新增 `fin.bills.query`/`fin.arrears.query`/`fin.charge_standard.query`（ROLE-001/003）与 Modulith 端口 `billing.api.StaffBillingQueryPort`；实现复用 `BillingApplicationService.listBills/listArrears/listChargeStandards` 与 `ChargeStandardAdjustmentService.listHistory`，固定前 20 条、账期成对且 ≤31 天、调价历史仅前 10 个标准的最近一条，不写新 SQL。T10 新增 `ops.dashboard.overview`（仅 ROLE-001）与 `kb.article.search`（仅 ROLE-001）：`operations.api.StaffDashboardQueryPort` 复用 `DashboardQueryService`/`DashboardOperationsService`，两者增加显式 `roles` 重载，避免内部工具无 SecurityContext 时指标失效；知识检索直接复用 `knowledge.api.KnowledgeSearchService.searchPublished`。`StaffToolCatalog.readableDigests()` 保留 v5/v4/v3/v2/v1 历史摘要；OpenAPI 五个内部端点、Client、Runtime facts/demo/prompt 与前端标签同批更新。
 
 ## 23. 修订记录
 
@@ -871,6 +902,15 @@ Blocking：
 - 2026-10-11：M1 Migration 来源追溯字段定为 `import_claim_token UUID NOT NULL`，保存成功处理代次的 `claim_token`；不依赖 24 小时清理的凭据行，保留长期追溯语义（v1.1.33）。
 
 - 2026-10-12：按负责人23.c D1～D4设计决策定向传播：规范化/历史重放唯一分支、持久回源及端口/来源/事务/清理；两项Major修订待独立复审，未授权业务编码或运行验证。
+- 2026-11-20：v1.1.41，补充统一协议适配器、受理绑定及分步恢复的服务边界。
+- 2026-11-20：v1.1.42，登记员工规则查询、语义许可及部署绑定的本轮变更。
+- 2026-11-20：v1.1.43，补齐 P017 同终点验收、制度对照、回执恢复与滚动发布的本轮口径。
+- 2026-11-22：v1.1.47，登记有限演示范围的双许可与发送前核权。
+- 2026-11-23：v1.1.48，记录共享 JDBC Session 在 Java 滚动发布中的保留和到期规则。
+- 2026-11-24：v1.1.49，P017-T05 目录升级 v2，新增审计/审批两个只读工具与内部端点，D8 显式角色/操作者入参复用既有 SQL。
+- 2026-11-24：v1.1.50，P017-T06 目录升级 v3，新增审计异常处置工具、只读端口与 SECURITY 源事件排除；兼容 v1/v2 历史抽屉。
+- 2026-11-25：v1.1.51，P017-T08 目录升级 v4，新增工单/会话只读端口与端点；V48 `loop_roles` 支持多角色并集与全角色存续校验。
+- 2026-11-25：v1.1.52，登记 P017-T09/T10 目录 v5/v6、财务明细/看板/知识工具、显式 roles 重载与工具上限 16。
 
 ## 27.d 催缴批量编排（2026-10-18）
 
